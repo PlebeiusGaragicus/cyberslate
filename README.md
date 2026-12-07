@@ -1,0 +1,72 @@
+# CyberSlate
+
+**Turn a jailbroken Kindle into a distraction-free, e-ink AI & daily companion.**
+
+CyberSlate runs as a full-screen X window over Amazon's Kindle UI (which stays intact underneath — tap **Kindle** to return at any time). It ships as **source code only** and is designed to be cloned and installed with the help of a coding agent.
+
+- **Interactive Showcase & App Walkthroughs:** [plebeiusgaragicus.github.io/cyberslate](https://plebeiusgaragicus.github.io/cyberslate/)
+- **Setup Procedure (Agent-Guided, BYOK):** [INSTALL.md](INSTALL.md)
+- **User Guide (every feature & screenshot):** [docs/guide/README.md](docs/guide/README.md)
+- **Porting to Other Kindles:** [docs/porting-other-kindles.md](docs/porting-other-kindles.md)
+
+---
+
+## What It Includes
+
+- **Agent & Voice Mode** — Chat with a self-hosted LLM (OpenAI-compatible) or Claude; attach up to four books, arXiv papers, articles, or audio transcripts; call the Agent hands-free through a Bluetooth headset with barge-in and push-to-talk.
+- **Read Along, Audiobooks, Podcasts, Storytime & Papers** — Custom e-ink reader (EPUB/AZW3/MOBI/KFX) with offline/Studio read-aloud, cassette audiobook player (+ YouTube audio import), podcast manager with bookmark clips, AI-authored stories, and arXiv paper feeds.
+- **Journal, Calendar, To-do & Today** — Daily journal with voice memos, real-time microphone dot-waveform glyph, automatic transcription & agent briefs; Google Calendar & two-way CalDAV To-do sync; glanceable **Today** sleep screen.
+- **Vibe Code (On-Device App Builder)** — Build, modify, and preview custom Python apps right on the Kindle using the typed SDK (`slate.py`, `kit.py`, `agentkit.py`, `web.py`, `views.py`), plus starter vibe-coded apps (`Quizme`, `Bitcoin`, `Eyeball`) and a built-in Vibe Store gallery.
+- **Talk & Debate** — Full-duplex conversational voice calls (`Talk`) and structured spoken debate practice (`Debate`) over Bluetooth headsets.
+- **Messages, Photos, Pink Noise & Settings** — White Noise (MLS over Nostr) & Bitchat (BLE mesh), AI photo albums, procedural sound mixer, Wi-Fi manager, Piggyback cellular relay, Web Config from your phone, Boondocking / No Emissions radio controls, PIN/pattern lock, Night Shift, and Power telemetry.
+
+---
+
+## Quickstart (Clone & Open with a Coding Agent)
+
+CyberSlate ships **zero prebuilt binaries** and has **no one-click installer**. Instead:
+
+1. **Bring Your Own Jailbroken Kindle (BYOK):** Reference hardware is the **Kindle Basic 2024** (`rossini`). Other ARMv7 Kindles can be adapted by your agent using [docs/porting-other-kindles.md](docs/porting-other-kindles.md).
+2. **Clone this repository** on macOS or Linux (with `zig`, `python3`, `curl`, and `git` installed):
+   ```sh
+   git clone https://github.com/PlebeiusGaragicus/cyberslate.git
+   cd cyberslate
+   ```
+3. **Open it in your coding agent** (Claude Code, Codex, Antigravity, pi, etc.) and say:
+   > *"Read `AGENTS.md` and `INSTALL.md` and walk me through building and deploying CyberSlate to my jailbroken Kindle."*
+
+Your agent will generate your local SSH key (`tools/init-ssh.sh`), cross-compile Dropbear + helpers from source (`tools/build-sshd.sh`), guide SSH setup on your Kindle, probe your device's hardware, adapt code if you're on another Kindle model, cross-compile CyberSlate (`tools/build-rossini.sh`), and deploy (`tools/deploy-rossini.sh`).
+
+---
+
+## Repository Layout
+
+| Path | Contents |
+|---|---|
+| `src/` | Core C application (`system/`, `apps/`, `reader/`, `toolkit/`), standalone glibc helpers (`helpers/`), optional MT8110 SCO kernel module (`kmod/`), and vendored MIT/CC0/Apache libs (`third_party/`). |
+| `py/` | Python app SDK (`slate.py`, `kit.py`, `agentkit.py`, `web.py`, `views.py`, `run.py`, `zygote.py`, `skills/`). |
+| `pyapps/` | Built-in first-party Python apps (`calendar`, `journal`, `debate`, `talk`, `photos`, `vibecoder`, `youtube`, `viewshot`, `demo`). |
+| `vibe/` | Included starter vibe-coded apps (`quizme`, `blockclock`, `eyeball`). |
+| `examples/` | Vibe Store gallery (`hangman`, `dario`, `nsa-press`, `eyeball`, `blockclock`, `life-left`). |
+| `device/` | Device scripts, fonts, dictionary, icons, conversational skill prompts, Piggyback web page, SSH server scripts/sources (`sshd/`), White Noise bridge (`whitenoise/`), and Library scriptlet (`scriptlets/ssh.sh`). |
+| `tools/` | Build scripts (`build-rossini.sh`, `build-sshd.sh`, `build-python.sh`, `build-hostapd.sh`, `build-kmod.sh`), `init-ssh.sh`, `kssh`, `deploy-rossini.sh`, `check.sh`, host preview (`drive.py`, `shots-rossini.sh`, `guide.py`), site builder (`build-site.py`), and tap test suite. |
+| `agent-skills/` | Agent skills for BYOK setup (`cyberslate-setup`), SSH bringup (`kindle-ssh`), and porting (`cyberslate-porting`). |
+| `docs/` | User guide (`docs/guide/`), app developer contracts (`writing-an-app.md`, `writing-a-python-app.md`), hardware/firmware docs, and porting reference (`porting-other-kindles.md`). |
+| `site/` | Static GitHub Pages showcase with scroll-driven 3D Kindle preview and clickable app walkthroughs. |
+
+---
+
+## Local Host Preview (No Kindle Required)
+
+Try CyberSlate right on macOS or Linux without touching a Kindle:
+
+```sh
+tools/build-rossini.sh --host .build/rossini
+tools/check.sh --quick
+```
+
+This builds `.build/rossini/rossini-host`, validates all device shell scripts, and renders 152 screenshots to `.build/rossini/shots-now/`.
+
+## License
+
+Original source code is MIT-licensed ([LICENSE](LICENSE)). Third-party libraries and fonts retain their upstream licenses ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).

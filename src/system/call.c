@@ -1,0 +1,226 @@
+/*
+ * call.c — system voice-call manager (one active call at a time; pauses/restores other audio).
+ * Drives either the turn-based LLM call helper (call_cmd) or ABVStudio's full-duplex helper
+ * (talk_cmd, when CallOpts.contact is set). Prompt and tools pass via 0600 /var/tmp files.
+ */
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "apps.h"
+#include "call.h"
+#include "cfg.h"
+#include "helper.h"
+#include "json.h"
+#include "llm_core.h"
+#include "rossini.h"
+
+const char *call_cmd, *talk_cmd;
+#ifdef __linux__
+#define CALL_TMP "/var/tmp"
+#else
+#define CALL_TMP "/tmp"
+#endif
+static char prompt_f[64], tools_f[64];
+static void tmp_paths(void) {
+	if (!prompt_f[0]) {
+		snprintf(prompt_f, sizeof(prompt_f), CALL_TMP "/call-prompt-%ld.txt", (long)getpid());
+		snprintf(tools_f, sizeof(tools_f), CALL_TMP "/call-tools-%ld.json", (long)getpid());
+	}
+}
+static Helper h = HELPER_INIT;
+static CallLine cb;
+static void *cb_ctx;
+static char owner[48];
+static int on, duplex;   /* a call is on; … with one of the Studio's voices (rossini-duplex) */
+static double ending_at;   /* (now_ms() when `end` was sent; 0: not ending) */
+
+int call_busy(void) { return on; }
+const char *call_owner(void) { return on ? owner : ""; }
+
+int call_model_ok(const char *m) { return llm_model_id_ok(m); }
+void call_defaults(char *model, size_t mn, char *voice, size_t vn, double *speed) {
+	char p[700], v[64];
+	cfg_path(p, sizeof(p), "butler.conf");
+	if (model) {
+		char def[200] = "", cur[200];
+		llm_models(def, sizeof(def), cur, sizeof(cur));
+		snprintf(model, mn, "%s", call_model_ok(def) ? def : "default");
+	}
+	if (voice) {
+		const char *rv = readaloud_voice();
+		if (rv && rv[0] && strncmp(rv, "kindle:", 7)) snprintf(voice, vn, "%s", rv);
+		else if (cfg_get(p, "voice", v, sizeof(v)) && v[0] && strncmp(v, "kindle:", 7)) snprintf(voice, vn, "%s", v);
+		else snprintf(voice, vn, "bm_george");
+	}
+	if (speed) {
+		char bp[700];
+		cfg_path(bp, sizeof(bp), "bot-voice.conf");
+		double f = cfg_get(bp, "rate", v, sizeof(v)) ? readaloud_rate_x(readaloud_rate()) :
+			   cfg_get(p, "speed", v, sizeof(v)) ? atof(v) : 1.0;
+		*speed = f < 0.6 ? 0.6 : f > 2.0 ? 2.0 : f;
+	}
+}
+
+static int put_file(const char *path, const char *text) {
+	unlink(path);
+	int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+	if (fd < 0) return 0;
+	size_t n = strlen(text);
+	int ok = write(fd, text, n) == (ssize_t)n;
+	close(fd);
+	return ok;
+}
+static void one_line(char *o, size_t n, const char *s) {   /* S on a line of the helper's stdin */
+	snprintf(o, n, "%s", s);
+	for (char *p = o; *p; p++)
+		if (*p == '\n' || *p == '\r') *p = ' ';
+}
+static void line_in(char *l) {
+	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard"};
+	if (!cb) return;
+	if (!strcmp(l, "unheard")) { cb("unheard", "", cb_ctx); return; }
+	for (size_t i = 0; i < sizeof(W) / sizeof(W[0]); i++) {
+		size_t k = strlen(W[i]);
+		if (!strncmp(l, W[i], k) && l[k] == ' ') {
+			if (i == 5) logm("call: %s", l);
+			cb(W[i], l + k + 1, cb_ctx);
+			return;
+		}
+	}
+	if (!strncmp(l, "note ", 5)) logm("call: %s", l + 5);   /* (the helper's own account, for the log) */
+	else if (!strcmp(l, "cut")) cb("cut", "", cb_ctx);
+	else if (!strcmp(l, "ended") || !strcmp(l, "hangup")) cb("ending", "", cb_ctx);
+}
+static void finish(void) {
+	CallLine c = cb;
+	ending_at = 0;
+	void *x = cb_ctx;
+	logm("call: ended (%s)", owner);
+	on = 0, cb = NULL;
+	if (prompt_f[0]) unlink(prompt_f);
+	if (tools_f[0]) unlink(tools_f);
+	audio_back("call");
+	if (c) c("ended", "", x);
+}
+static void poll(void) { if (helper_poll(&h, line_in) < 0 && on) finish(); }
+int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n) {
+	char model[64], voice[64], sp[16], one[4000], effort[16] = "";
+	double speed = 1;
+	int studio = o->contact && o->contact[0];
+#define NO(...) do { snprintf(why, n, __VA_ARGS__); return 0; } while (0)
+	if (studio ? !talk_cmd : !call_cmd) NO("Calls aren't on this Kindle");
+	if (on) NO("A call is on in %s", owner);
+	if (lock_showing()) NO("The Kindle is locked");
+	if (!wifi_online()) NO("Calls need Wi-Fi");
+	if ((pyapp_sound_busy() & 1) || pyapp_record_early_on() || dictate_state() > 0) NO("A recording is on");
+	call_defaults(model, sizeof(model), voice, sizeof(voice), &speed);
+	if (o->model && call_model_ok(o->model)) snprintf(model, sizeof(model), "%s", o->model);
+	int studio_model = !llm_is_claude(model);
+	if (studio_model) {
+		LlmModel lm;
+		llm_model_meta(model, &lm);
+		snprintf(effort, sizeof(effort), "%s", llm_effort_for(&lm, "none"));
+	}
+	if (o->voice && o->voice[0] && strlen(o->voice) < sizeof(voice)) snprintf(voice, sizeof(voice), "%s", o->voice);
+	if (o->speed >= 0.5 && o->speed <= 2) speed = o->speed;
+	snprintf(sp, sizeof(sp), "%.2f", speed);
+	char *av[20];
+	int k = 0;
+	if (studio) {   /* (the contact's id and the model's go on the command line: the helper checks them again) */
+		av[k++] = (char *)talk_cmd, av[k++] = "call", av[k++] = (char *)o->contact;
+		if (o->engine && o->engine[0]) av[k++] = "--engine", av[k++] = (char *)o->engine;
+	} else {
+		tmp_paths();
+		av[k++] = (char *)call_cmd, av[k++] = model, av[k++] = voice, av[k++] = sp;
+		if (o->prompt && o->prompt[0]) {
+			if (!put_file(prompt_f, o->prompt)) NO("The call couldn't be set up");
+			av[k++] = "--prompt", av[k++] = prompt_f;
+		}
+		if (o->tools && o->tools[0]) {
+			char *oa = studio_model ? llm_tools_to_openai(o->tools) : NULL;
+			int ok = put_file(tools_f, oa ? oa : o->tools);
+			free(oa);
+			if (!ok) NO("The call couldn't be set up");
+			av[k++] = "--tools", av[k++] = tools_f;
+		}
+		if (o->can_end) av[k++] = "--end-tool";
+		if (o->wave) av[k++] = "--wave";
+		if (o->ptt) av[k++] = "--ptt";
+		if (o->long_replies) av[k++] = "--long";
+		if (effort[0]) av[k++] = "--effort", av[k++] = effort;
+	}
+	av[k] = NULL;
+	audio_quiet("call");
+	if (!helper_start(&h, av, NULL)) {
+		audio_back("call");
+		NO("The call didn't start");
+	}
+#undef NO
+	helper_watch(&h, poll);
+	on = 1, duplex = studio, cb = line, cb_ctx = ctx;
+	snprintf(owner, sizeof(owner), "%s", o->owner && o->owner[0] ? o->owner : "an app");
+	if (studio) {
+		logm("call: %s (the Studio's %s%s%s)", owner, o->contact, o->engine && o->engine[0] ? ", answered by " : "", o->engine && o->engine[0] ? o->engine : "");
+		return 1;
+	}
+	logm("call: %s (%s, %s at %s×%s%s%s%s)", owner, model, voice, sp, o->prompt && o->prompt[0] ? ", its prompt" : "",
+	     o->tools && o->tools[0] ? ", tools" : "", o->can_end ? ", may hang up" : "", o->ptt ? ", push to talk" : "");
+	if (o->first && o->first[0]) one_line(one, sizeof(one), o->first), helper_sendf(&h, "first %s", one);
+	else if (o->open && o->open[0]) one_line(one, sizeof(one), o->open), helper_sendf(&h, "open %s", one);
+	return 1;
+}
+void call_end(void) {
+	if (!on) return;
+	if (!helper_running(&h)) { finish(); return; }
+	helper_sendf(&h, "end");
+	if (!ending_at) ending_at = now_ms();
+	if (cb) cb("ending", "", cb_ctx);
+}
+/* (rossini.h; prog_tick, once a second) a helper that hasn't ended 6 s after `end` is stopped (SIGTERM, then SIGKILL),
+ * and the call is over (2026-12-04: rossini-butler hung at its end, a lock its cancelled thread held, and Voice mode
+ * stayed at "Ending…", every other call refused as "a call is on", until the app was closed) */
+void call_tick(void) {
+	if (!on || !ending_at || now_ms() - ending_at < 6000) return;
+	logm("call: the helper didn't end 6 s after `end` (%s): stopped", owner);
+	helper_stop(&h);
+	finish();
+}
+void call_ptt(int p) {
+	if (on && !duplex) helper_sendf(&h, "ptt %d", p ? 1 : 0);
+}
+void call_talk(void) {
+	if (on && !duplex) helper_sendf(&h, "talk");
+}
+void call_pause(void) {
+	if (on && !duplex) helper_sendf(&h, "pause");
+}
+void call_send(void) {
+	if (on && !duplex) helper_sendf(&h, "send");
+}
+void call_mute(int m) {
+	if (on && duplex) helper_sendf(&h, "mute %d", m ? 1 : 0);
+}
+void call_say(const char *text) {
+	char one[2100];
+	if (!on || duplex || !text || !text[0]) return;
+	one_line(one, 2001, text);
+	helper_sendf(&h, "say %s", one);
+}
+void call_speed(double f) {
+	if (on && !duplex && f >= 0.5 && f <= 2) helper_sendf(&h, "speed %.2f", f);
+}
+void call_tool_result(const char *id, const char *text) {
+	/* (a result is a how-to, a page, a table: up to 7.5 kB of it (a helper's line is 8 kB), its line ends kept as \v, which
+	 * the helper makes line ends again. 2 kB with spaces for line ends until 2026-12-02: a skill arrived cut, a view's
+	 * language, "a statement a line", as one line) */
+	static char one[7600];
+	if (!on || duplex || !id || !id[0]) return;
+	snprintf(one, sizeof(one), "%s", text ? text : "");
+	for (char *p = one; *p; p++)
+		if (*p == '\n') *p = '\v';
+		else if (*p == '\r') *p = ' ';
+	helper_sendf(&h, "result %s %s", id, one);
+}

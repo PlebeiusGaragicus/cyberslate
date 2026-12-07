@@ -1,0 +1,7 @@
+{
+ "name": "Quizme",
+ "what": "Study decks the AI writes",
+ "icon": "cards",
+ "after": "eyeball",
+ "net": 1
+}

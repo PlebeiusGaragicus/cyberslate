@@ -1,0 +1,7 @@
+{
+ "name": "Demo",
+ "what": "The CyberSlate shows itself: tours, told by a voice",
+ "icon": "icon.svg",
+ "after": "about",
+ "util": 1
+}

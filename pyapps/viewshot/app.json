@@ -1,0 +1,6 @@
+{
+ "name": "View shot",
+ "what": "Draws one of the Agent's views with no screen, for its chat's picture (agenttools.c)",
+ "icon": "robot",
+ "tile": 0
+}

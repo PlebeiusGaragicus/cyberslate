@@ -1,0 +1,120 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//shots-seed//invented//EN
+X-WR-CALNAME:Home
+BEGIN:VEVENT
+UID:seed-home-recycling
+DTSTART;VALUE=DATE:20261112
+DTEND;VALUE=DATE:20261113
+RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TH
+SUMMARY:Recycling and glass out
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-lunch
+DTSTART:20261112T123000
+DTEND:20261112T134500
+SUMMARY:Lunch with the reading group at the long-named café on the corner 
+ of Juniper Street and Third\, upstairs by the window
+LOCATION:Café Almanac\, 12 Juniper Street
+DESCRIPTION:Bring the annotated copy of The Lantern Keeper.\n\nAgenda:\n- 
+ chapters 4 to 6\n- who hosts in December\n- the spring reading list (ev
+ eryone brings two titles)\n\nThe upstairs room is booked until two\; orde
+ r at the counter first.
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-dentist
+DTSTART:20261112T123000
+DTEND:20261112T130000
+SUMMARY:Call the dentist back
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-pottery
+DTSTART:20261105T180000
+DTEND:20261105T193000
+RRULE:FREQ=WEEKLY;BYDAY=TH
+SUMMARY:Pottery class
+LOCATION:Kiln Room\, Old Mill
+DESCRIPTION:Glazing week. Wear something that can get dusty.
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-lighthouse
+DTSTART;VALUE=DATE:20261113
+DTEND;VALUE=DATE:20261116
+SUMMARY:Lighthouse trip
+LOCATION:Cape Marrow
+DESCRIPTION:Ferry at 9:10 from pier 4. Pack the tide tables and the big t
+ hermos.
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-nighttrain
+DTSTART:20261114T221500
+DTEND:20261115T063000
+SUMMARY:Night train back
+LOCATION:Cape Marrow station\, platform 2
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-market
+DTSTART:20261114T090000
+DTEND:20261114T103000
+RRULE:FREQ=WEEKLY;BYDAY=SA;COUNT=8
+SUMMARY:Farmers market
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-run
+DTSTART:20261109T070000
+DTEND:20261109T074500
+RRULE:FREQ=DAILY;INTERVAL=2;UNTIL=20261130T235959
+SUMMARY:Morning run
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-birthday
+DTSTART;VALUE=DATE:20261117
+DTEND;VALUE=DATE:20261118
+SUMMARY:Aunt Marigold's birthday
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-film
+DTSTART:20261116T193000
+DTEND:20261116T220000
+SUMMARY:Film night: The Clockmaker's Apprentice
+LOCATION:The Orpheum
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-plumber
+DTSTART:20261118T080000
+DTEND:20261118T100000
+SUMMARY:Plumber (kitchen tap)
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-library
+DTSTART;VALUE=DATE:20261120
+DTEND;VALUE=DATE:20261121
+SUMMARY:Library books due
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-dinner
+DTSTART:20261121T183000
+DTEND:20261121T213000
+SUMMARY:Dinner at Wren and Pilar's
+LOCATION:48 Orchard Lane
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-holiday
+DTSTART;VALUE=DATE:20261126
+DTEND;VALUE=DATE:20261130
+SUMMARY:Long weekend at the cabin
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-cancelled
+DTSTART:20261112T160000
+DTEND:20261112T170000
+STATUS:CANCELLED
+SUMMARY:Cancelled: piano tuner
+END:VEVENT
+BEGIN:VEVENT
+UID:seed-home-december
+DTSTART:20261205T110000
+DTEND:20261205T123000
+SUMMARY:Winter fair set-up
+END:VEVENT
+END:VCALENDAR

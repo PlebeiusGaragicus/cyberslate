@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberSlate Piggyback</title>
+<!-- Piggyback's page (rossini/src/system/piggyback_serve.c serves it; docs/proposal-connect.md). It runs in a phone's
+     browser, the phone joined to the Kindle's own network and keeping its cellular: it asks the Kindle for the next
+     request, fetches its file from the Kindle, posts it where the Kindle says with the key the Kindle gives, and
+     posts the answer back. It keeps nothing: the key and the files live in this tab's memory until it closes. -->
+<style>
+body { font: 17px/1.45 -apple-system, system-ui, sans-serif; margin: 20px; color: #111; background: #fff; }
+h1 { font-size: 22px; margin: 0 0 2px; }
+small { color: #555; }
+#state { font-size: 21px; font-weight: 700; padding: 14px; border: 2px solid #111; border-radius: 10px; margin: 16px 0 8px; }
+#hint { margin: 0 0 14px; }
+#log div { border-top: 1px solid #ccc; padding: 7px 2px; }
+.ok { color: #0a6b2d; } .no { color: #b00020; } .wait { color: #555; }
+</style>
+</head>
+<body>
+<h1>CyberSlate Piggyback</h1>
+<small>This phone's internet, lent to the Kindle while this page is open.</small>
+<div id="state" class="wait">Asking the Kindle…</div>
+<p id="hint"></p>
+<div id="log"></div>
+<script>
+var sid = "", state = "", lost = false, carried = 0, misses = 0;
+try { sid = sessionStorage.getItem("pb-sid") || ""; } catch (e) {}
+function show(cls, text, hint) {
+  var s = document.getElementById("state");
+  s.className = cls; s.textContent = text;
+  document.getElementById("hint").textContent = hint || "";
+}
+function log(text, cls) {
+  var d = document.createElement("div"), l = document.getElementById("log");
+  d.textContent = new Date().toTimeString().slice(0, 8) + "  " + text;
+  if (cls) d.className = cls;
+  l.insertBefore(d, l.firstChild);
+  return d;
+}
+function mb(n) { return n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB"; }
+function timed(url, opts, ms) {
+  var ctl = null, o = opts || {};
+  try { ctl = new AbortController(); o.signal = ctl.signal; } catch (e) {}
+  var t = setTimeout(function () { if (ctl) ctl.abort(); }, ms);
+  o.cache = "no-store";
+  return fetch(url, o).then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
+}
+function hello() {
+  return timed("hello", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "sid=" + encodeURIComponent(sid) }, 8000)
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      if (j.sid) { sid = j.sid; try { sessionStorage.setItem("pb-sid", sid); } catch (e) {} }
+      return j.state;
+    });
+}
+function paint() {
+  if (lost) show("no", "The Kindle isn't answering", "Is this phone still on the Kindle's Wi-Fi? Still trying…");
+  else if (state === "wait") show("wait", "Waiting for the Kindle", "Tap Allow on the Kindle's screen.");
+  else if (state === "ok") show("ok", "Linked" + (carried ? ": " + carried + " carried" : ""), "Keep this page open and the phone unlocked. Close it when you are done.");
+  else if (state === "denied") show("no", "The Kindle said no", "Reload this page to ask again.");
+  else if (state === "busy") show("no", "Another browser is linked", "Close that page first, then reload this one.");
+}
+function result(job, status, body) {
+  return timed("result/" + job.id + "?sid=" + sid + "&status=" + status, { method: "POST", body: body }, 20000);
+}
+function carry(job) {
+  var line = log("Fetching " + job.name + " from the Kindle…", "wait"), t0 = Date.now();
+  timed(job.file + "?sid=" + sid, {}, 60000)
+    .then(function (r) { if (!r.ok) throw new Error("the Kindle answered " + r.status); return r.blob(); })
+    .then(function (blob) {
+      line.textContent = line.textContent.replace("Fetching", "Sending").replace(" from the Kindle…", " (" + mb(blob.size) + ") out…");
+      var fd = new FormData(), k;
+      fd.append("file", blob, job.name);
+      for (k in job.fields) fd.append(k, job.fields[k]);
+      return timed(job.url, { method: "POST", headers: { Authorization: job.auth }, body: fd }, 240000);
+    })
+    .then(function (r) { return r.text().then(function (text) { return { status: r.status, text: text }; }); })
+    .then(function (a) {
+      return result(job, a.status, a.text).then(function () {
+        var ok = a.status >= 200 && a.status < 300;
+        if (ok) carried++;
+        line.className = ok ? "ok" : "no";
+        line.textContent = line.textContent.split("  ")[0] + "  " + job.name + ": " +
+          (ok ? "answer back to the Kindle (" + a.text.length + " characters, " + ((Date.now() - t0) / 1000).toFixed(1) + " s)" : "the server answered " + a.status);
+      });
+    })
+    .catch(function (e) {
+      line.className = "no";
+      line.textContent = line.textContent.split("  ")[0] + "  " + job.name + ": failed (" + (e && e.message || e) + ")";
+      return result(job, 0, String(e && e.message || e)).catch(function () {});
+    })
+    .then(paint);
+}
+function tick() {
+  var p;
+  if (!sid || state === "" || state === "gone") p = hello();
+  else if (state === "denied" || state === "busy") return;
+  else p = timed("next?sid=" + sid, {}, 8000).then(function (r) { return r.json(); }).then(function (j) {
+    if (j.job) carry(j.job);
+    return j.state;
+  });
+  p.then(function (s) { misses = 0; if (s !== state || lost) { state = s; lost = false; paint(); } },
+         function () { if (++misses >= 4 && !lost) { lost = true; paint(); } })
+   .then(function () { setTimeout(tick, 1000); });
+}
+tick();
+</script>
+</body>
+</html>

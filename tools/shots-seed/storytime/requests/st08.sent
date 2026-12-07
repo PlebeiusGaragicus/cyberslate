@@ -1,0 +1,8 @@
+id=st08
+book=b-st08
+dir=@HOME@/cache/books/none
+minutes=60
+model=open-model-large
+book_title=Kettle Logic
+author=Bram Tolliver
+created=1794505800

@@ -1,0 +1,7 @@
+{
+ "name": "Photos",
+ "what": "ABVStudio's pictures",
+ "icon": "picture",
+ "after": "messages",
+ "net": 1
+}

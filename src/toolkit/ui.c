@@ -1,0 +1,1379 @@
+/*
+ * ui.c — refreshes, screens, widgets, input and the main loop.
+ *
+ * One loop: poll the input FIFO (kinput serve's lines), the pipes of
+ * background jobs, and a 1 s tick. Input becomes taps / swipes / drags for the
+ * screen on top of the stack. After each batch of input the screen is redrawn
+ * if anything asked for it: draw everything into the framebuffer (a few ms in
+ * C), then one refresh. A tapped button turns black at once (a fast DU
+ * refresh of just its area) so the Kindle feels responsive even while the
+ * slower full-screen refresh runs.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "fbink.h"
+#include "helper.h"
+#include "icons.h"
+#include "ui.h"
+
+int screen_dpi = 212, fb_rotate = -1;
+int ui_mode_pause = 1;
+int ui_power_exit;
+int exit_code;
+int quit;
+
+static int fbfd = -1;
+static FBInkConfig cfg;
+static FBInkState st;
+
+/* ---- framebuffer --------------------------------------------------------------- */
+static int geometry(void) {
+	fbink_get_state(&cfg, &st);
+	size_t size;
+	fb = fbink_get_fb_pointer(fbfd, &size);
+	W = (int)st.screen_width, H = (int)st.screen_height, stride = (int)st.scanline_stride;
+	inv_gray = st.inverted_grayscale;
+	screen_dpi = st.screen_dpi ? st.screen_dpi : 212;
+	fb_rotate = st.current_rota;
+	if (!fb || st.bpp != 8 || (size_t)stride * H > size) {
+		logm("unsupported framebuffer: %u bpp, %dx%d stride %d", st.bpp, W, H, stride);
+		return -1;
+	}
+	U = fmin(W / DW, H / DH);
+	OX = (W - DW * U) / 2, OY = (H - DH * U) / 2;
+	clear_clip();
+	return 0;
+}
+
+/* ---- refresh -------------------------------------------------------------------- */
+static int nupdates;
+static uint8_t wfm_of(int wf) {
+	switch (wf) {
+	case WF_DU: return WFM_DU;
+	case WF_GC16: return WFM_GC16;
+	case WF_GL16: return WFM_GL16;
+	case WF_A2: return WFM_A2;
+	case WF_REAGL: return WFM_REAGL;
+	case WF_DU4: return WFM_DU4;
+	default: return WFM_AUTO;
+	}
+}
+const char *wf_name(int wf) {
+	static const char *n[] = {"AUTO", "DU", "GC16", "GL16", "A2", "REAGL", "DU4"};
+	return wf >= 0 && wf <= WF_DU4 ? n[wf] : "?";
+}
+/* The touch recorder also times each refresh to its completion on the panel ("ink" lines): a thread
+ * waits for the updates' markers in turn, so the loop never blocks. (Is a key's un-invert sent while its
+ * invert is still inking? The Kindle Basic, 2026-11-02.) */
+#define INKQ 256
+static struct { uint32_t marker; int wf; double t; Rect r; } inkq[INKQ];
+static int inkq_head, inkq_tail, ink_thread;
+static pthread_mutex_t inkq_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t inkq_cv = PTHREAD_COND_INITIALIZER;
+static void *ink_waiter(void *arg) {
+	(void)arg;
+	for (;;) {
+		pthread_mutex_lock(&inkq_mu);
+		while (inkq_head == inkq_tail) pthread_cond_wait(&inkq_cv, &inkq_mu);
+		int i = inkq_tail;
+		pthread_mutex_unlock(&inkq_mu);
+		fbink_wait_for_complete(fbfd, inkq[i].marker);
+		double done = now_ms();
+		tlog("ink #%u %s %d,%d %dx%d done %.0f ms after it was sent", inkq[i].marker, wf_name(inkq[i].wf), inkq[i].r.x, inkq[i].r.y,
+		     inkq[i].r.w, inkq[i].r.h, done - inkq[i].t);
+		pthread_mutex_lock(&inkq_mu);
+		inkq_tail = (inkq_tail + 1) % INKQ;
+		pthread_mutex_unlock(&inkq_mu);
+	}
+	return NULL;
+}
+static void ink_track(int wf, double t, Rect r) {
+	if (!ink_thread) {
+		pthread_t th;
+		if (pthread_create(&th, NULL, ink_waiter, NULL) != 0) return;
+		pthread_detach(th);
+		ink_thread = 1;
+	}
+	pthread_mutex_lock(&inkq_mu);
+	int next = (inkq_head + 1) % INKQ;
+	if (next != inkq_tail) {   /* (full: this one isn't timed) */
+		inkq[inkq_head].marker = fbink_get_last_marker(), inkq[inkq_head].wf = wf, inkq[inkq_head].t = t, inkq[inkq_head].r = r;
+		inkq_head = next;
+		pthread_cond_signal(&inkq_cv);
+	}
+	pthread_mutex_unlock(&inkq_mu);
+}
+
+/* ---- refreshes that never land on one still inking (the Kindle Basic's swipe trail, 2026-11-04) ----------------
+ * Its HWTCON holds an update sent over one still inking, and the swipe trail was little else: each segment's rect
+ * overlaps the last one's at the joint, one every ~13 ms, each 120+ ms (touch recorder: an A2 sent onto nothing took
+ * 119 ms, onto an inking A2 295 ms). The user saw keys along the path flash black for a moment. Sending one A2 at a
+ * time stopped that but made the trail slow and chunky. So, once ui_track_ink() is on, the screen is a grid of
+ * CELL px cells, each with the time it's done inking: every update() sets it for the cells it covers, from the
+ * recorder's times (a little over: A2 ~120 ms, DU ~213, GL16 ~298, GC16 ~366) and, when it lands on cells still
+ * inking, from their end (HWTCON holds it: ~140 ms more, as a key's un-press behind its press). update_free()
+ * marks the cells it changed; the free ones go at once (a few rects), the rest when they're done (the loop's poll
+ * timeout wakes it). A later update over a wanted cell shows it, so it's no longer wanted (the keyboard's GC16 at
+ * the end of a swipe drops what's left of the trail). Estimates only: no markers (the driver has overflowed its
+ * marker store before); the recorder's "ink" lines tell if they're too short. */
+#define CELL 24
+static double *cell_end;
+static unsigned char *cell_want;
+static int cw, chh, track_ink, want_wf = WF_A2;
+static double want_at;   /* the soonest a wanted cell is done (0: none wanted) */
+static double ink_ms(int wf) { return wf == WF_A2 ? 160 : wf == WF_DU ? 260 : wf == WF_GL16 ? 360 : wf == WF_GC16 ? 440 : 480; }
+void ui_track_ink(void) {
+	if (track_ink) return;
+	cw = (W + CELL - 1) / CELL, chh = (H + CELL - 1) / CELL;
+	cell_end = calloc((size_t)(cw * chh), sizeof(double)), cell_want = calloc((size_t)(cw * chh), 1);
+	if (!cell_end || !cell_want) { free(cell_end), free(cell_want), cell_end = NULL, cell_want = NULL; return; }
+	track_ink = 1;
+}
+static void cells_of(Rect r, int *x0, int *y0, int *x1, int *y1) {   /* (x1, y1 exclusive) */
+	*x0 = r.x / CELL, *y0 = r.y / CELL, *x1 = (r.x + r.w + CELL - 1) / CELL, *y1 = (r.y + r.h + CELL - 1) / CELL;
+	if (*x1 > cw) *x1 = cw;
+	if (*y1 > chh) *y1 = chh;
+}
+static void cells_mark(Rect r, int wf, double now) {   /* an update went out over R */
+	int x0, y0, x1, y1;
+	cells_of(r, &x0, &y0, &x1, &y1);
+	double start = now;
+	for (int y = y0; y < y1; y++)
+		for (int x = x0; x < x1; x++)
+			if (cell_end[y * cw + x] > now && cell_end[y * cw + x] + 140 > start) start = cell_end[y * cw + x] + 140;
+	double end = start + ink_ms(wf);
+	if (end > now + 2000) end = now + 2000;
+	for (int y = y0; y < y1; y++)
+		for (int x = x0; x < x1; x++) {
+			if (cell_end[y * cw + x] < end) cell_end[y * cw + x] = end;
+			cell_want[y * cw + x] = 0;
+		}
+}
+
+void update(Rect r, int wf, int flash) {
+	r = rect_clamp(r);
+	if (rect_empty(r)) return;
+	cfg.wfm_mode = wfm_of(wf);
+	cfg.is_flashing = flash;
+	double t0 = tlog_on || track_ink ? now_ms() : 0;
+	fbink_refresh(fbfd, (uint32_t)r.y, (uint32_t)r.x, (uint32_t)r.w, (uint32_t)r.h, &cfg);
+	if (tlog_on) {
+		tlog("upd #%u %s%s %d,%d %dx%d %.1f ms", fbink_get_last_marker(), wf_name(wf), flash ? " flash" : "", r.x, r.y, r.w, r.h, now_ms() - t0);
+		ink_track(wf, t0, r);
+	}
+	if (ink_wait_estimated && !track_ink) ui_track_ink();   /* (wait_ink's estimates: from the first update on) */
+	if (track_ink) cells_mark(r, wf, t0 ? t0 : now_ms());
+	cfg.is_flashing = false;
+	nupdates++;
+}
+void update_all(int wf, int flash) { update(full_screen(), wf, flash); }
+
+/* the wanted cells that are done inking, as few rects as is easy: each row's runs of done cells (a done cell
+ * between two wanted ones goes too: nothing changed there, and nothing inks), a run with the same ends as the
+ * row above's joins it. The rest waits: want_at. */
+static void send_wanted(void) {
+	double now = now_ms();
+	want_at = 0;
+	Rect open[64], out[64];
+	int no = 0, nout = 0;
+	for (int y = 0; y < chh; y++) {
+		Rect row[32];
+		int nr = 0;
+		for (int x = 0; x < cw; x++) {
+			if (!cell_want[y * cw + x]) continue;
+			if (cell_end[y * cw + x] > now) {
+				if (!want_at || cell_end[y * cw + x] < want_at) want_at = cell_end[y * cw + x];
+				continue;
+			}
+			int e = x, last = x;   /* a run: done cells from x, to the last wanted one */
+			while (e + 1 < cw && cell_end[y * cw + e + 1] <= now) {
+				e++;
+				if (cell_want[y * cw + e]) last = e;
+			}
+			if (nr < 32) row[nr++] = (Rect){x * CELL, y * CELL, (last - x + 1) * CELL, CELL};
+			x = last;
+		}
+		Rect still[64];
+		int ns = 0;
+		for (int i = 0; i < no; i++) {   /* the rects from the rows above: one under it with the same ends extends it */
+			int j = 0;
+			while (j < nr && !(row[j].x == open[i].x && row[j].w == open[i].w)) j++;
+			if (j < nr) { open[i].h += CELL; row[j] = row[--nr]; still[ns++] = open[i]; }
+			else if (nout < 64) out[nout++] = open[i];
+		}
+		for (int j = 0; j < nr && ns < 64; j++) still[ns++] = row[j];
+		memcpy(open, still, sizeof(Rect) * (size_t)ns), no = ns;
+	}
+	for (int i = 0; i < no && nout < 64; i++) out[nout++] = open[i];
+	for (int i = 0; i < nout; i++) update(out[i], want_wf, 0);   /* (update clears their want) */
+	if (nout == 64) want_at = now;   /* (more than fit: the rest next time round) */
+}
+/* R changed: it goes now where nothing inks, the rest when it's done; 1 if some of it waits */
+int update_free(Rect r, int wf) {
+	r = rect_clamp(r);
+	if (rect_empty(r)) return 0;
+	if (!track_ink) { update(r, wf, 0); return 0; }
+	int x0, y0, x1, y1;
+	cells_of(r, &x0, &y0, &x1, &y1);
+	for (int y = y0; y < y1; y++) memset(cell_want + y * cw + x0, 1, (size_t)(x1 - x0));
+	want_wf = wf;
+	send_wanted();
+	return want_at > 0;
+}
+int ink_busy(Rect r) {   /* (ui.h) some of R is still inking, by the cells' estimates (0 where none are kept) */
+	r = rect_clamp(r);
+	if (!track_ink || rect_empty(r)) return 0;
+	int x0, y0, x1, y1;
+	cells_of(r, &x0, &y0, &x1, &y1);
+	double now = now_ms();
+	for (int y = y0; y < y1; y++)
+		for (int x = x0; x < x1; x++)
+			if (cell_end[y * cw + x] > now) return 1;
+	return 0;
+}
+/* ink_wait_estimated (the Kindle Basic 2024, 2026-11-05): wait_ink() waits for the cells' estimated ends (≤ 2 s), not
+ * the driver's markers. Its HWTCON keeps completed markers in a 512-entry store that overflows after ~512 updates in a
+ * session (dmesg: "Marker Store overflow", the session's first marker never collected); a wait after that can miss
+ * its marker and stall until the driver's 5 s timeout ("wait marker[N] update timeout"). Every wait_ink() froze the
+ * loop: the Apps drag (lift, 5.08 s of nothing, drop: touch recorder 2026-11-05 14:19), Eyeball's close. */
+int ink_wait_estimated;
+void wait_ink(void) {
+	if (ink_wait_estimated) {
+		double end = 0, now = now_ms();
+		for (int i = 0; track_ink && i < cw * chh; i++)
+			if (cell_end[i] > end) end = cell_end[i];
+		if (end > now) usleep((useconds_t)(fmin(end - now, 2000) * 1000));
+		return;
+	}
+	if (fbink_get_last_marker() != LAST_MARKER) fbink_wait_for_complete(fbfd, LAST_MARKER);
+}
+
+/* Partial (non-flashing) full-screen refreshes leave faint ghosts behind;
+ * every few screen changes one flashes to clean them. */
+#define FLASH_EVERY 7
+static int since_flash;
+/* (ui.h) an older, slower panel (the credit chit's PW4, 2026-11-13, the user: "much slower to update … very muddy and
+ * prone to ghosting - esp in dark mode"): a new screen (push, pop) is one flashing GC16, clean at once, instead of a
+ * GL16 over the last one; a redraw within a screen flashes every 4th, not 7th; in dark mode (white on black, where
+ * GL16 smears worst) redraws are GC16. KAPPS_SLOW_PANEL=0/1 overrides the app's choice */
+int ui_slow_panel;
+static int slow(void) {
+	static int env = -2;
+	if (env == -2) { const char *v = getenv("KAPPS_SLOW_PANEL"); env = v && *v ? atoi(v) : -1; }
+	return env >= 0 ? env : ui_slow_panel;
+}
+void present(int how) {
+	if (how == RD_NONE) return;
+	if (how != RD_FLASH && ++since_flash >= (slow() ? 4 : FLASH_EVERY)) how = RD_FLASH;
+	if (how == RD_FLASH) since_flash = 0;
+	update_all(how == RD_FAST && !(slow() && inv_gray) ? WF_GL16 : WF_GC16, how == RD_FLASH);
+}
+
+/* ---- hotspots ------------------------------------------------------------------------ */
+typedef struct { int id; Rect r; double radius; int feedback; Screen *owner; Rect fx; } Hot;   /* (fx: what a press
+										  * inverts, r unless hot_shape) */
+#define MAXHOT 200
+static Hot hots[MAXHOT];
+static int nhot;
+static Screen *drawing;   /* the screen whose draw() is running */
+
+/* only while a screen's draw() runs: partial redraws keep the hotspots they have */
+static double hot_band_y, hot_band_h;   /* (hots_band) */
+void hots_band(double y, double h) { hot_band_y = y, hot_band_h = h; }
+static void add_hot(int id, double x, double y, double w, double h, double radius, int fb_) {
+	if (hot_band_h > 0) {   /* cut to the band; one with under 20 units left in it isn't there */
+		double y0 = y < hot_band_y ? hot_band_y : y, y1 = y + h > hot_band_y + hot_band_h ? hot_band_y + hot_band_h : y + h;
+		if (y1 - y0 < 20) return;
+		y = y0, h = y1 - y0;
+	}
+	if (nhot >= MAXHOT && drawing) {   /* (said once a screen: its later buttons don't answer) */
+		static Screen *said;
+		if (said != drawing) said = drawing, logm("ui: %s draws more than %d hotspots: the rest are dropped", drawing->name, MAXHOT);
+	}
+	if (nhot >= MAXHOT || !drawing) return;
+	hots[nhot] = (Hot){id, drect(x, y, w, h), radius, fb_, drawing, {0, 0, 0, 0}};
+	hots[nhot].fx = hots[nhot].r, nhot++;
+}
+/* (ui.h) a tap anywhere in X,Y,W,H; the press inverts only the button's own shape SX,SY,SW,SH (radius R: a circle when
+ * R is half its side). The rule (the user, 2026-11-15, Podcasts' ›: "make its highlight inversion shape be the shape
+ * of the button - this should be a rule throughout") */
+void hot_shape(int id, double x, double y, double w, double h, double sx, double sy, double sw, double sh, double r) {
+	if (nhot >= MAXHOT || !drawing) return;
+	add_hot(id, x, y, w, h, r, 1);
+	hots[nhot - 1].fx = drect(sx, sy, sw, sh);
+}
+void hot(int id, double x, double y, double w, double h, double radius) { add_hot(id, x, y, w, h, radius, 1); }
+void hot_plain(int id, double x, double y, double w, double h) { add_hot(id, x, y, w, h, 0, 0); }
+static Hot *hot_find(double x, double y) {
+	int dx = (int)lround(X(x)), dy = (int)lround(Y(y));
+	for (int i = nhot - 1; i >= 0; i--) {
+		Hot *h = &hots[i];
+		if (h->owner != top()) continue;
+		if (dx >= h->r.x && dx < h->r.x + h->r.w && dy >= h->r.y && dy < h->r.y + h->r.h) return h;
+	}
+	return NULL;
+}
+int hot_at(double x, double y) {
+	Hot *h = hot_find(x, y);
+	return h ? h->id : -1;
+}
+
+/* ---- screens -------------------------------------------------------------------------- */
+static Screen *stack[16];
+static int sp;
+static int pending = RD_NONE;
+static int overlay_fresh;   /* an overlay was just pushed: draw/refresh only it */
+/* a tapped control's highlight, undone in the framebuffer while a redraw was due: the panel still shows it inverted until
+ * this is refreshed too. An overlay's fresh draw refreshes only its own area, so it does this as well (the user,
+ * 2026-11-07: the Hobbit's cover stayed half inverted under the book popup) */
+static Rect press_dirty;
+
+Screen *top(void) { return sp ? stack[sp - 1] : NULL; }
+Screen *top_base(void) {
+	int i = sp - 1;
+	while (i > 0 && stack[i]->overlay) i--;
+	return i >= 0 ? stack[i] : NULL;
+}
+int depth(void) { return sp; }
+Screen *screen_under(const Screen *s) {   /* (ui.h) the screen just under S on the stack; NULL: S is the bottom, or not on it */
+	for (int i = sp - 1; i > 0; i--)
+		if (stack[i] == s) return stack[i - 1];
+	return NULL;
+}
+int stack_has(const Screen *s) {   /* (ui.h) S's place on the stack, 1 the bottom; 0: not on it */
+	for (int i = sp - 1; i >= 0; i--)
+		if (stack[i] == s) return i + 1;
+	return 0;
+}
+Screen *top_drawn(void) { return drawing ? drawing : top(); }
+int depth_drawn(void) {
+	for (int i = sp - 1; drawing && i >= 0; i--)
+		if (stack[i] == drawing) return i + 1;
+	return sp;
+}
+void redraw(int how) {
+	if (how > pending) pending = how;
+}
+int redraw_pending(void) { return pending != RD_NONE; }
+void redraw_overlay(void) {
+	Screen *t = top();
+	if (t && t->overlay && t->area && pending == RD_NONE) overlay_fresh = 1;
+	redraw(RD_FAST);
+}
+
+/* Popups blurred behind (2026-11-13, the user: "a blur behind the … popup … a standard behaviour behind popups like
+ * this"): an overlay with .blur gets the screen below it, blurred (ui_blur), made at its first draw from what the fb
+ * shows then (the screen below, drawn), put back in under it at each draw, freed when it closes. Its first draw
+ * refreshes the whole screen; later ones (redraw_overlay) only its area. */
+unsigned char *(*ui_blur)(const unsigned char *src, size_t stride, int inv, int fade);
+#define BLUR_WASH 70   /* (the control center's BLUR_FADE: the same wash toward white) */
+static unsigned char *blur_bg[16];
+static int blur_new;   /* a blur just made: the next refresh is the whole screen */
+static void blur_under(int i) {   /* (stack[i] is about to draw) */
+	if (!stack[i]->overlay || !stack[i]->blur || !ui_blur) return;
+	if (!blur_bg[i] && (blur_bg[i] = ui_blur(fb, (size_t)stride, inv_gray, BLUR_WASH))) blur_new = 1;
+	if (blur_bg[i]) for (int y = 0; y < H; y++) memcpy(fb + (size_t)y * stride, blur_bg[i] + (size_t)y * W, (size_t)W);
+}
+static void blur_drop(int i) { free(blur_bg[i]), blur_bg[i] = NULL; }
+/* (ui.h) the screen as the fb shows it now, blurred and washed as a popup's backdrop (W × H bytes, malloc'd; NULL: no
+ * blur here), and one put back as the whole screen: a sheet over what was in front (pyapp.c's backdrop) */
+unsigned char *blur_take(void) { return ui_blur ? ui_blur(fb, (size_t)stride, inv_gray, BLUR_WASH) : NULL; }
+void blur_put(const unsigned char *b) {
+	for (int y = 0; b && y < H; y++) memcpy(fb + (size_t)y * stride, b + (size_t)y * W, (size_t)W);
+}
+static void draw_stack(void) {
+	int base = sp - 1;
+	while (base > 0 && stack[base]->overlay) base--;
+	nhot = 0;
+	ui_kb_up = 0;   /* (kb_draw sets it again) */
+	for (int i = base; i < sp; i++) {
+		drawing = stack[i];
+		clear_clip();
+		blur_under(i);
+		if (stack[i]->draw) stack[i]->draw();
+	}
+	drawing = NULL;
+	clear_clip();
+}
+void (*ui_after_draw)(void);   /* (app) drawn over every full redraw, after the screens: rossini's "Waking…" pill */
+static void do_redraw(void) {
+	int how = pending;
+	pending = RD_NONE;
+	if (!sp || how == RD_NONE) return;
+	Screen *t = top();
+	if (overlay_fresh && t->overlay && t->area) {
+		overlay_fresh = 0;
+		int k = 0;   /* (its hotspots from an earlier draw go: redraw_overlay draws it again) */
+		for (int i = 0; i < nhot; i++) if (hots[i].owner != t) hots[k++] = hots[i];
+		nhot = k;
+		drawing = t;
+		clear_clip();
+		blur_under(sp - 1);
+		t->draw();
+		drawing = NULL;
+		clear_clip();
+		update(blur_new ? (Rect){0, 0, W, H} : t->area(), how == RD_FLASH ? WF_GC16 : WF_GL16, how == RD_FLASH);   /* (a flash asked: status.c's blank) */
+		blur_new = 0;
+		if (press_dirty.w > 0) update(press_dirty, WF_GL16, 0), press_dirty.w = 0;
+		return;
+	}
+	overlay_fresh = 0;
+	draw_stack();
+	if (ui_after_draw) ui_after_draw();
+	present(how);
+	press_dirty.w = 0, blur_new = 0;
+}
+/* everything drawn again, but only R refreshed (GL16): a small thing over the screen taken away. A full redraw on its
+ * way does it instead */
+void redraw_area(Rect r) {
+	if (!sp || pending != RD_NONE) return;
+	draw_stack();
+	if (ui_after_draw) ui_after_draw();
+	update(r, WF_GL16, 0);
+}
+/* one timer: FN once, MS from now (another call replaces it; 0 FN cancels) */
+static double after_at;
+static void (*after_fn)(void);
+void ui_after(double ms, void (*fn)(void)) { after_fn = fn, after_at = fn ? now_ms() + ms : 0; }
+void redraw_now(int how) {
+	redraw(how);
+	do_redraw();
+}
+
+void push(Screen *s) {
+	if (sp >= (int)(sizeof(stack) / sizeof(stack[0]))) { logm("ui: %d screens deep: %s not opened", sp, s->name); return; }
+	stack[sp++] = s;
+	logm("open %s", s->name);
+	set_moves(s->moves);
+	set_fingers(s->fingers);
+	if (s->enter) s->enter();
+	if (top() != s) return;   /* enter() moved on already */
+	if (s->overlay) overlay_fresh = 1;
+	redraw(slow() && !s->overlay ? RD_FLASH : RD_FAST);
+}
+/* a deep clean: the whole panel driven to black and back to white, each with a
+ * flashing GC16, so no trace of a simulation's frames survives (the screen below
+ * is then drawn with one more flash) */
+static void deghost(void) {
+	wait_ink();
+	clear_screen(BLACK);
+	update_all(WF_GC16, 1);
+	wait_ink();
+	clear_screen(WHITE);
+	update_all(WF_GC16, 1);
+	wait_ink();
+}
+int (*pop_root)(void);
+void pop(void) {
+	if (sp <= 1) {
+		if (pop_root && pop_root()) return;   /* (the Kindle Basic 2024: the Today page takes its place) */
+		quit = 1;
+		return;
+	}
+	Screen *s = stack[--sp];
+	blur_drop(sp);
+	if (s->leave) s->leave();
+	int k = 0;
+	for (int i = 0; i < nhot; i++)
+		if (hots[i].owner != s) hots[k++] = hots[i];
+	nhot = k;
+	set_moves(top()->moves);
+	set_fingers(top()->fingers);
+	overlay_fresh = 0;
+	tap_reset();   /* a second tap meant for the closed screen doesn't land here */
+	if (top()->resume) top()->resume();
+	if (s->deghost) deghost();
+	redraw(s->deghost || (slow() && !s->overlay) ? RD_FLASH : slow() ? RD_FULL : RD_FAST);   /* (slow: an overlay
+		closed is GC16 without the flash) */
+}
+void replace_top(Screen *s) {   /* the top screen goes (leave; the one below isn't resumed), S in its place */
+	if (!sp) { push(s); return; }
+	Screen *old = stack[--sp];
+	blur_drop(sp);
+	if (old->leave) old->leave();
+	int k = 0;
+	for (int i = 0; i < nhot; i++)
+		if (hots[i].owner != old) hots[k++] = hots[i];
+	nhot = k;
+	overlay_fresh = 0;
+	tap_reset();
+	push(s);
+}
+void replace_root(Screen *s) {   /* the only screen left goes, S in its place */
+	if (sp == 1) replace_top(s);
+}
+
+/* ---- widgets ------------------------------------------------------------------------------ */
+double header_extra_w;
+void (*header_extra_draw)(double x, double y, double w, double h);
+void (*header_extra_tap)(void);
+int (*ui_home)(void);   /* (ui.h) */
+int ui_kb_up;
+int (*header_extra_show)(void);
+int (*header_is_close)(void);
+int (*header_no_back)(void);
+double header_extra2_w;
+void (*header_extra2_draw)(double x, double y, double w, double h);
+void (*header_extra2_tap)(void);
+int (*header_extra2_show)(void);
+static double hx_x, hx_w, hx2_x, hx2_w, hr_x;   /* (design units) */
+Rect header_extra_rect(void) { return hx_w > 0 ? drect(hx_x, 8, hx_w, HEADER_H - 16) : (Rect){0, 0, 0, 0}; }
+Rect header_extra2_rect(void) { return hx2_w > 0 ? drect(hx2_x, 8, hx2_w, HEADER_H - 16) : (Rect){0, 0, 0, 0}; }
+double header_right_x(void) { return hr_x; }
+void header(const char *title, const char *right_label, int right_hot) {
+	HeaderBtn b = {right_label, right_hot};
+	header_n(title, &b, right_label ? 1 : 0);
+}
+#define HB_ICON_W 64.0
+static double header_btn_w(const char *l) {
+	return !strcmp(l, "+") || !strcmp(l, "\xe2\x80\xa6") || !strcmp(l, "trash") ? HB_ICON_W : text_w(SEMI, 10, l) + 44;
+}
+static void header_btn(const HeaderBtn *b, double x, double w) {
+	double y = 16, h = HEADER_H - 32, cx = x + w / 2, cy = y + h / 2;
+	int plus = !strcmp(b->label, "+"), dots = !strcmp(b->label, "\xe2\x80\xa6"), bin = !strcmp(b->label, "trash");
+	if (!plus && !dots && !bin) { small_button(b->hot, x, y, w, h, b->label, 0); return; }
+	int g = b->hot ? BLACK : GRAY;   /* (hot 0: grey, not tappable) */
+	round_rect(x, y, w, h, h / 2, WHITE);
+	round_frame(x, y, w, h, h / 2, 3, g);
+	if (plus) line(cx - 13, cy, cx + 13, cy, 4.5, g), line(cx, cy - 13, cx, cy + 13, 4.5, g);
+	else if (bin) icon_trash(cx, cy + 2, 36, g);
+	else for (int i = -1; i <= 1; i++) disc(cx + i * 13, cy, 4, g);
+	if (b->hot) hot(b->hot, x, y, w, h, h / 2);
+}
+/* "‹ LABEL" in bold in an outlined pill, its left edge at X (ui.h); its touch is the pill's own shape, 10 round it */
+double end_pill(int id, double x, double y, double h, const char *label) {
+	double tw = text_w(BOLD, 11.5, label), w = 30 + 18 + 12 + tw + 26, cy = y + h / 2;
+	round_rect(x, y, w, h, h / 2, WHITE);
+	round_frame(x, y, w, h, h / 2, 3.5, BLACK);
+	line(x + 40, cy - 13, x + 28, cy, 5, BLACK);
+	line(x + 28, cy, x + 40, cy + 13, 5, BLACK);
+	text_box(BOLD, 11.5, x + 30 + 18 + 12, y, tw + 6, h, LEFT, BLACK, label);
+	hot_shape(id, x - 10, y - 10, w + 20, h + 20, x, y, w, h, h / 2);
+	return w;
+}
+static const char *end_label;   /* (header_end: the next header's ‹ is this pill) */
+static char end_buf[64];         /* (its words, kept: a caller's buffer may be used again before the header) */
+void header_end(const char *label) { snprintf(end_buf, sizeof(end_buf), "%s", label ? label : "End"), end_label = end_buf; }
+/* a checkbox button in the header, its right edge at RIGHT: a ☐ (☑ on) and two small lines (ui.h) */
+double header_toggle(int on, const char *l1, const char *l2, int hot_id, double right) {
+	double fs = 8.5, box = 26, pad = 14, gap = 10;
+	double tw = fmax(text_w(SEMI, fs, l1), text_w(SEMI, fs, l2));
+	double w = pad + box + gap + tw + pad, h = HEADER_H - 16, y = 8, x = right - w, cy = y + h / 2;
+	round_rect(x, y, w, h, 18, WHITE);
+	round_frame(x, y, w, h, 18, 3, BLACK);
+	double bx = x + pad, by = cy - box / 2;
+	if (on) {
+		round_rect(bx, by, box, box, 5, BLACK);
+		line(bx + 6, by + 13.5, bx + 11, by + 19, 3.5, WHITE), line(bx + 11, by + 19, bx + 20.5, by + 7.5, 3.5, WHITE);   /* ✓ */
+	} else round_frame(bx, by, box, box, 5, 3, BLACK);
+	double lh = line_h(SEMI, fs), tx = bx + box + gap;
+	text_box(SEMI, fs, tx, cy - lh, tw + 4, lh, LEFT, BLACK, l1);
+	text_box(SEMI, fs, tx, cy, tw + 4, lh, LEFT, BLACK, l2);
+	hot(hot_id, x, y, w, h, 18);
+	return x;
+}
+void header_n(const char *title, const HeaderBtn *b, int n) {
+	fill_rect(0, 0, DW, HEADER_H, WHITE);
+	double tx = 76;   /* (the title's left edge: past ‹, or past the end pill) */
+	/* ‹ (back) or ✕ (close: leaves the app), centred at (44, 44); only its circle highlights */
+	if (end_label) {
+		tx = 12 + end_pill(HOT_BACK, 12, 14, HEADER_H - 28 - 4, end_label) + 20;
+		end_label = NULL;
+	} else if (header_no_back && header_no_back()) {
+	} else if ((hot(HOT_BACK, 12, 12, 64, HEADER_H - 24, 32), header_is_close && header_is_close())) {
+		line(32, 32, 56, 56, 5, BLACK);
+		line(56, 32, 32, 56, 5, BLACK);
+	} else {
+		line(52, 28, 34, 44, 5, BLACK);
+		line(34, 44, 52, 60, 5, BLACK);
+	}
+	/* from the right edge: the extra slot (the Kindle Basic's Wi-Fi icon: the user, 2026-11-08, "the rightmost"), the
+	 * second one (Calendar's sync arrows), then the buttons, b[0] first */
+	double rw = 0;
+	double ew = header_extra_draw && (!header_extra_show || header_extra_show()) ? header_extra_w : 0;
+	hx_w = ew;
+	if (ew > 0) {
+		hx_x = DW - MARGIN - ew;
+		header_extra_draw(hx_x, 8, ew, HEADER_H - 16);
+		/* its tap: the whole header's height, out to the screen's edge, 6 into the gap at its left (the user,
+		 * 2026-11-13: "widen control center button"; the slot alone until then) */
+		/* (the press inverts the slot's box as its hook draws it, status.c's: from 4 down, 74 high, to 3 from the edge) */
+		hot_shape(HOT_HEADER_EXTRA, hx_x - 6, 0, DW - hx_x + 6, HEADER_H - 2, hx_x, 4, DW - 3 - hx_x, HEADER_H - 14, 18);
+		rw += ew;
+	}
+	double ew2 = header_extra2_draw && (!header_extra2_show || header_extra2_show()) ? header_extra2_w : 0;
+	hx2_w = ew2;
+	if (ew2 > 0) {
+		hx2_x = DW - MARGIN - (rw > 0 ? rw + 12 : 0) - ew2;
+		header_extra2_draw(hx2_x, 8, ew2, HEADER_H - 16);
+		hot(HOT_HEADER_EXTRA2, hx2_x, 8, ew2, HEADER_H - 16, 18);
+		rw += (rw > 0 ? 12 : 0) + ew2;
+	}
+	for (int i = 0; i < n; i++) {
+		if (!b[i].label) continue;
+		double w = header_btn_w(b[i].label);
+		if (rw > 0) rw += 12;
+		rw += w;
+		header_btn(&b[i], DW - MARGIN - rw, w);
+	}
+	hr_x = DW - MARGIN - rw;
+	if (title && title[0]) text_box(SEMI, 15, tx, 0, DW - tx - MARGIN - rw - 16, HEADER_H, LEFT, BLACK, title);
+	hline(0, DW, HEADER_H - 2, 2, BLACK);
+}
+/* a title that is a button (the Kindle Basic's Messages, 2026-11-11: the protocol's name, a tap switches to the other):
+ * the name in an outlined pill with a down chevron, where header()'s title goes; returns the pill's right edge */
+double header_switch(const char *title, const char *right_label, int right_hot, int pill_hot) {
+	header("", right_label, right_hot);
+	double x = 84, y = 14, h = HEADER_H - 28, cw = 40;
+	double tw = fmin(text_w(SEMI, 14, title), hr_x - 16 - x - 24 - cw);
+	double w = 24 + tw + cw;
+	round_rect(x, y, w, h, h / 2, WHITE);
+	round_frame(x, y, w, h, h / 2, 3, BLACK);
+	text_box(SEMI, 14, x + 22, y, tw + 4, h, LEFT, BLACK, title);
+	double cx = x + 24 + tw + cw / 2 - 4, cy = y + h / 2 + 1;   /* (the chevron) */
+	line(cx - 9, cy - 5, cx, cy + 5, 4, BLACK), line(cx, cy + 5, cx + 9, cy - 5, 4, BLACK);
+	hot(pill_hot, x, y, w, h, h / 2);
+	return x + w;
+}
+
+static void button_(int id, double x, double y, double w, double h, const char *label, int primary, double pt) {
+	double r = h < 70 ? h / 2 : 18;
+	if (primary) round_rect(x, y, w, h, r, BLACK);
+	else {
+		round_rect(x, y, w, h, r, WHITE);
+		round_frame(x, y, w, h, r, 3, BLACK);
+	}
+	text_box(SEMI, pt, x + 8, y, w - 16, h, CENTRE, primary ? WHITE : BLACK, label);
+	if (id >= 0) hot(id, x, y, w, h, r);
+}
+void button(int id, double x, double y, double w, double h, const char *label, int primary) {
+	button_(id, x, y, w, h, label, primary, 13);
+}
+void small_button(int id, double x, double y, double w, double h, const char *label, int primary) {
+	button_(id, x, y, w, h, label, primary, 10);
+}
+void footer_note(const char *s) { text_wrap(SANS, 8, MARGIN, DH - 58, DW - 2 * MARGIN, 2, 0, CENTRE, DARK, s); }
+void panel(double x, double y, double w, double h) { round_frame(x, y, w, h, 18, 2, BLACK); }
+void kv_row(double x, double y, double w, const char *k, const char *v) {
+	double kw = text_w(SANS, 10, k) + 24;
+	text_box(SANS, 10, x, y, w, 44, LEFT, DARK, k);
+	text_box(SEMI, 10, x + kw, y, w - kw, 44, RIGHT, BLACK, v);
+}
+void progress_bar(double x, double y, double w, double h, double frac) {
+	if (frac < 0) frac = 0;
+	if (frac > 1) frac = 1;
+	round_frame(x, y, w, h, h / 2, 2.5, BLACK);
+	double iw = (w - 10) * frac;
+	if (iw > 0) round_rect(x + 5, y + 5, iw < h - 10 ? h - 10 : iw, h - 10, (h - 10) / 2, BLACK);
+}
+/* page dots (or "2 / 15") between two wide ‹ › buttons (the user, 2026-10-31: so it's clear the band turns pages;
+ * grey at the first and last page); swipe or page keys turn too */
+void pager(double y, int page, int npages) {
+	if (npages < 2) return;
+	double cy = y + 32, bw = 150, bh = 52;
+	for (int side = 0; side < 2; side++) {
+		int on = side ? page < npages - 1 : page > 0;
+		double x = side ? DW - MARGIN - bw : MARGIN, cx = x + bw / 2, d = side ? 1 : -1;
+		round_frame(x, cy - bh / 2, bw, bh, bh / 2, 2.5, on ? BLACK : LIGHT);
+		line(cx - 6 * d, cy - 12, cx + 6 * d, cy, 4.5, on ? BLACK : LIGHT);
+		line(cx + 6 * d, cy, cx - 6 * d, cy + 12, 4.5, on ? BLACK : LIGHT);
+	}
+	if (npages <= 12) {
+		double gap = 22, x0 = DW / 2 - gap * (npages - 1) / 2;
+		for (int i = 0; i < npages; i++)
+			if (i == page) disc(x0 + i * gap, cy, 6, BLACK);
+			else ring(x0 + i * gap, cy, 5, 1.8, GRAY);
+	} else {
+		char s[32];
+		snprintf(s, sizeof(s), "%d / %d", page + 1, npages);
+		text_box(SANS, 8.5, MARGIN + bw, y, DW - 2 * MARGIN - 2 * bw, 64, CENTRE, GRAY, s);
+	}
+	hot(HOT_PREV, 0, y, DW / 2, 64, 0);   /* (taps either side of the cue still turn) */
+	hot(HOT_NEXT, DW / 2, y, DW / 2, 64, 0);
+}
+int pager_event(const Ev *e, int *page, int npages, int flags) {
+	int d;
+	if (npages < 1) npages = 1;
+	if (e->type == EV_TAP && (e->hot == HOT_PREV || e->hot == HOT_NEXT)) d = e->hot == HOT_NEXT ? 1 : -1;
+	else if (flags & PG_TAPS) return 0;
+	else if (e->type == EV_SWIPE) {
+		/* (PG_POP, PG_POP1: a swipe right that went back, until 2026-12-05: no swipe goes back now, ticket #183) */
+		if ((flags & (PG_POP | PG_POP1)) && e->dir == 'r' && (((flags & PG_POP) && *page == 0) || npages < 2)) return 1;
+		d = e->dir == 'l' || e->dir == 'u' ? 1 : -1;
+	} else if (e->type == EV_KEY) d = !strcmp(e->key, "pageup") ? -1 : 1;
+	else return 0;
+	int p = *page + d;
+	if (flags & PG_WRAP) p = (p + npages) % npages;
+	else p = p < 0 ? 0 : p >= npages ? npages - 1 : p;
+	if (p != *page) *page = p, redraw(flags & PG_FULL ? RD_FULL : RD_FAST);
+	return 1;
+}
+#define SCROLL_POP_MS 250
+void scroller_tick(Scroller *s) {
+	if (!s->scrolling || fabs(s->want - *s->off) < 0.5 || now_ms() - s->pop < SCROLL_POP_MS) return;
+	*s->off = s->want, s->pop = now_ms();
+	s->draw(0);
+	update(drect(0, s->y, DW, s->h), WF_GL16, 0);
+}
+int scroller_event(Scroller *s, const Ev *e, int on) {
+	switch (e->type) {
+	case EV_DOWN:
+		s->scrolled = 0;   /* (a new gesture) */
+		if (e->y >= s->y && on) s->scrolling = 1, s->off0 = s->want = *s->off, s->pop = 0, s->screen->tick_ms = 100;
+		return 1;
+	case EV_MOVE: {
+		if (!s->scrolling) return 1;
+		double dy = e->y - e->y0;
+		if (!s->scrolled && fabs(dy) < 16) return 1;
+		s->scrolled = 1;
+		s->want = s->stop(s->off0 - dy, 0);
+		return 1;
+	}
+	case EV_UP:
+		if (!s->scrolling) return 1;
+		s->scrolling = 0, s->screen->tick_ms = 0;
+		if (s->scrolled) *s->off = s->want, redraw(RD_FAST);   /* (the last step, and the hotspots where the rows are now) */
+		return 1;
+	case EV_HOLD:
+	case EV_SWIPE:   /* (no swiping: a drag scrolls) */
+		return 1;
+	case EV_KEY:   /* a screen on: the row cut at the bottom comes to the top (or back) */
+		*s->off = !strcmp(e->key, "pageup") ? s->stop(*s->off - s->h + 1, 1) : s->stop(*s->off + s->h - 1, -1);
+		redraw(RD_FAST);
+		return 1;
+	case EV_TAP: return s->scrolled;
+	default: return 0;
+	}
+}
+void scroller_bar(const Scroller *s, double content_h, double max_off) {
+	if (content_h <= s->h) return;
+	double t = s->y + 8, th = s->h - 16, h = th * s->h / content_h, w = 6;
+	if (h < 44) h = 44;
+	round_rect(DW - w - 6, t + (th - h) * *s->off / max_off, w, h, w / 2, DARK);
+}
+void card_frame(double x, double y, double w, double h) {
+	round_rect(x + 4, y + 6, w, h, 22, 0x44);   /* (a shadow: it's over a screen) */
+	round_rect(x, y, w, h, 22, WHITE);
+	round_frame(x, y, w, h, 22, 3, BLACK);
+}
+/* a confirmation (2026-11-16, ticket #67, the user: "Quick note saved pop up like vibe code has"; "a saved confirmation
+ * when a journal entry or todo item is saved"): a small card in the middle, a ✓ and MSG, over whatever is there for
+ * TOAST_MS (a tap closes it sooner). MSG too long for one line takes two.
+ * A note (toast_note, 2026-12-05; the user: "the words are cutoff … Maybe we want the ability have multiline popups":
+ * "# Recording in progress / (italics) Stop recording to return to home screen"): no ✓, its title in bold and a line
+ * or two in italics under it, both centred, for TOAST_NOTE_MS */
+#define TOAST_MS 1600.0
+#define TOAST_NOTE_MS 2600.0
+#define TN_PT 14.0
+#define TN_SUB_PT 11.0
+#define TN_SUB_LH 36.0
+static char toast_msg[120], toast_sub[160];
+static double toast_at;
+extern Screen toast_screen;
+static void toast_box(double *x, double *y, double *w, double *h) {
+	if (toast_sub[0]) {
+		*x = MARGIN + 40, *w = DW - 2 * MARGIN - 80;
+		int n = text_lines(SANS_I, TN_SUB_PT, *w - 60, toast_sub);
+		*h = 30 + 50 + 6 + (n > 3 ? 3 : n) * TN_SUB_LH + 26;
+	} else {
+		*x = MARGIN + 70, *w = DW - 2 * MARGIN - 140;
+		*h = text_w(SEMI, 12, toast_msg) > *w - 130 ? 150 : 112;
+	}
+	*y = DH / 2 - 4 - *h / 2;
+}
+static Rect toast_area(void) {
+	double x, y, w, h;
+	toast_box(&x, &y, &w, &h);
+	return drect(x - 10, y - 10, w + 24, h + 26);
+}
+static void toast_draw(void) {
+	double x, y, w, h;
+	toast_box(&x, &y, &w, &h);
+	card_frame(x, y, w, h);
+	if (toast_sub[0]) {
+		text_box(BOLD, TN_PT, x + 30, y + 30, w - 60, 50, CENTRE, BLACK, toast_msg);
+		text_wrap(SANS_I, TN_SUB_PT, x + 30, y + 30 + 50 + 6, w - 60, 3, TN_SUB_LH, CENTRE, DARK, toast_sub);
+	} else {
+		disc(x + 62, y + h / 2, 30, BLACK);
+		line(x + 48, y + h / 2, x + 58, y + h / 2 + 10, 6, WHITE), line(x + 58, y + h / 2 + 10, x + 77, y + h / 2 - 11, 6, WHITE);
+		const char *m = toast_msg[0] ? toast_msg : "Saved";
+		if (h > 112) text_wrap(SEMI, 12, x + 110, y + h / 2 - 41, w - 130, 2, 42, LEFT, BLACK, m);
+		else text_box(SEMI, 12, x + 110, y, w - 130, h, LEFT, BLACK, m);
+	}
+	hot(1, x, y, w, h, 18);
+}
+static void toast_event(const Ev *e) { if (e->type == EV_TAP || e->type == EV_SWIPE) pop(); }
+static void toast_tick(void) {
+	if (now_ms() - toast_at >= (toast_sub[0] ? TOAST_NOTE_MS : TOAST_MS) && top() == &toast_screen) pop();
+}
+Screen toast_screen = {.name = "toast", .draw = toast_draw, .event = toast_event, .tick = toast_tick, .overlay = 1,
+		       .area = toast_area, .tick_ms = 250};
+void toast_note(const char *msg, const char *sub) {
+	snprintf(toast_msg, sizeof(toast_msg), "%s", msg);
+	snprintf(toast_sub, sizeof(toast_sub), "%s", sub ? sub : "");
+	toast_at = now_ms();
+	if (top() != &toast_screen) push(&toast_screen);
+	overlay_fresh = 0, redraw(RD_FAST);   /* (all of it, not its area alone: the screen under it has just changed, an
+						 * editor closed) */
+}
+void toast(const char *msg) { toast_note(msg, NULL); }
+
+/* ---- confirm popup (opposite vertical half from trigger tap) -------------------------------- */
+#define CONFIRM_W 600.0
+#define CONFIRM_H 330.0
+enum { HOT_CONFIRM_NO = 9301, HOT_CONFIRM_YES = 9300 };
+static struct {
+	double y;
+	char title[120], note[220], yes[48];
+	void (*on_yes)(void *);
+	void *ctx;
+} cf;
+static Rect confirm_area(void) {
+	double x = (DW - CONFIRM_W) / 2;
+	return drect(x - 10, cf.y - 10, CONFIRM_W + 24, CONFIRM_H + 26);
+}
+static void confirm_draw(void) {
+	double x = (DW - CONFIRM_W) / 2, y = cf.y > 0 ? cf.y : 250.0, w = CONFIRM_W, h = CONFIRM_H;
+	const char *title = cf.title[0] ? cf.title : "Delete this bookmark?";
+	const char *note = cf.title[0] ? cf.note : "Its note is removed with it.";
+	const char *yes = cf.yes[0] ? cf.yes : "Delete";
+	round_rect(x, y, w, h, 34, WHITE);
+	round_frame(x, y, w, h, 34, 3, BLACK);
+	text_box(BOLD, 14, x + 30, y + 26, w - 60, 60, CENTRE, BLACK, title);
+	if (note[0]) text_wrap(SANS, 10, x + 40, y + 94, w - 80, 2, 0, CENTRE, DARK, note);
+	double bw = (w - 60 - 20) / 2;
+	button(HOT_CONFIRM_NO, x + 30, y + h - 34 - 88, bw, 88, "Cancel", 0);
+	button(HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, yes, 1);
+}
+static void confirm_event(const Ev *e) {
+	if (e->type != EV_TAP) return;
+	double x = (DW - CONFIRM_W) / 2;
+	if (e->hot != HOT_CONFIRM_YES && e->hot != HOT_CONFIRM_NO &&
+	    e->x >= x && e->x <= x + CONFIRM_W && e->y >= cf.y && e->y <= cf.y + CONFIRM_H) return;
+	void (*fn)(void *) = e->hot == HOT_CONFIRM_YES ? cf.on_yes : NULL;
+	void *ctx = cf.ctx;
+	pop();
+	if (fn) fn(ctx);
+}
+Screen confirm_screen = {.name = "confirm", .draw = confirm_draw, .event = confirm_event,
+			 .overlay = 1, .blur = 1, .area = confirm_area};
+void ui_confirm(double at_y, const char *title, const char *note, const char *yes_label,
+		void (*on_yes)(void *), void *ctx) {
+	cf.y = at_y >= DH / 2 ? 250.0 : 560.0;
+	snprintf(cf.title, sizeof(cf.title), "%s", title ? title : "Delete?");
+	snprintf(cf.note, sizeof(cf.note), "%s", note ? note : "");
+	snprintf(cf.yes, sizeof(cf.yes), "%s", (yes_label && *yes_label) ? yes_label : "Delete");
+	cf.on_yes = on_yes;
+	cf.ctx = ctx;
+	if (top() != &confirm_screen) push(&confirm_screen);
+	else redraw_overlay();
+}
+void switch_pill(double x, double y, int on, int g) {
+	double w = SWITCH_W, h = SWITCH_H, r = h / 2;
+	if (on) round_rect(x, y, w, h, r, g);
+	else round_frame(x, y, w, h, r, 3, g);
+	disc(on ? x + w - r : x + r, y + r, r - 9, on ? WHITE : g);
+}
+double text_tabs(int hot0, const char *const *labels, int n, int sel) {
+	double tx = MARGIN;
+	for (int k = 0; k < n; k++) {
+		double w = text_w(SEMI, 11, labels[k]);
+		text_box(k == sel ? SEMI : SANS, 11, tx, HEADER_H + 6, w + 4, 44, LEFT, k == sel ? BLACK : GRAY, labels[k]);
+		if (k == sel) fill_rect(tx, HEADER_H + 48, w, 4, BLACK);
+		hot_plain(hot0 + k, tx - 10, HEADER_H, w + 26, 56);
+		tx += w + 34;
+	}
+	return tx;
+}
+void segmented_pill(int hot0, double x, double y, double w, double h, const char **labels, const int *fonts, int n, int sel) {
+	round_frame(x, y, w, h, h / 2, 2.5, BLACK);
+	double sw = w / n;
+	for (int i = 0; i < n; i++) {
+		double sx = x + i * sw;
+		if (i == sel) round_rect(sx + 4, y + 4, sw - 8, h - 8, (h - 8) / 2, BLACK);
+		text_box(fonts ? fonts[i] : SANS, 10, sx, y, sw, h, CENTRE, i == sel ? WHITE : BLACK, labels[i]);
+		hot_shape(hot0 + i, sx, y, sw, h, sx + 4, y + 4, sw - 8, h - 8, (h - 8) / 2);   /* (the segment's own pill: the rule) */
+	}
+}
+
+/* ---- input --------------------------------------------------------------------------------- */
+static int in_fd = -1;
+static char moves_flag[300], own_fifo[64];
+static pid_t serve_pid;
+static char inbuf[16384];
+static int inlen;
+static long accept_cs;      /* input stamped before this is ignored */
+static double last_input_ms;
+
+void tap_reset(void) { accept_cs = boot_cs(); }
+void set_moves(int on) {
+	if (!moves_flag[0]) return;
+	if (on) close(open(moves_flag, O_WRONLY | O_CREAT, 0644));
+	else unlink(moves_flag);
+}
+
+/* ---- each finger (2026-12-03, the user's music app: "could I have three-finger gestures …?"): X gives us one pointer,
+ * the first finger; a screen with fingers on gets every finger apart, read from the touch panel itself beside X (as
+ * watch.c reads it: never grabbed, X and Amazon go on getting every touch). Multi-touch protocol B: a slot each finger
+ * (ABS_MT_SLOT), its tracking id (-1: lifted), its position; after each SYN_REPORT what changed goes out as
+ * EV_FDOWN / EV_FMOVE / EV_FUP with finger = the slot. The Kindle Basic's pt_mt tells two fingers at most (2026-10-30:
+ * three-finger holds came as two); its raw touch is the screen's own pixels (no turn), as X's. Opened while such a
+ * screen is on top, closed otherwise. The Mac's runs take "CS finger down|move|up N X Y" lines on KAPPS_INPUT instead. */
+#define FG_MAX 10
+static int fg_fd = -1, fg_cur;
+static struct { int id, x, y, was, sx, sy; } fg[FG_MAX];
+typedef struct { unsigned long sec, usec; unsigned short type, code; int value; } RawEv;   /* (linux/input.h's: its
+	names clash with ours) */
+void set_fingers(int on) {
+	if (on && fg_fd < 0) {
+		const char *dev = dev_input("ROSSINI_TOUCH", "pt_mt cyttsp goodix", NULL);
+		fg_fd = dev ? open(dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC) : -1;
+		for (int i = 0; i < FG_MAX; i++) fg[i].id = -1, fg[i].was = 0;
+		fg_cur = 0;
+		if (fg_fd >= 0) logm("fingers: reading %s", dev);
+	} else if (!on && fg_fd >= 0) close(fg_fd), fg_fd = -1;
+}
+static void deliver(Ev *e);
+static void finger_ev(int type, int finger, int devx, int devy, long cs) {
+	Screen *t = top();
+	if (!t || !t->fingers || cs < accept_cs) return;
+	Ev e = {.type = type, .cs = cs, .hot = -1, .finger = finger, .devx = devx, .devy = devy, .rawx = devx, .rawy = devy};
+	e.x = e.x0 = ux(devx), e.y = e.y0 = uy(devy);
+	last_input_ms = now_ms();
+	if (type != EV_FMOVE) keep_awake();
+	deliver(&e);
+}
+static void fingers_read(void) {
+	RawEv ev[64];
+	ssize_t n;
+	while ((n = read(fg_fd, ev, sizeof(ev))) > 0) {
+		for (int k = 0; k < (int)(n / (ssize_t)sizeof(ev[0])); k++) {
+			const RawEv *e = &ev[k];
+			if (e->type == 3) {   /* EV_ABS */
+				if (e->code == 0x2f) fg_cur = e->value >= 0 && e->value < FG_MAX ? e->value : 0;   /* ABS_MT_SLOT */
+				else if (e->code == 0x39) fg[fg_cur].id = e->value;      /* ABS_MT_TRACKING_ID */
+				else if (e->code == 0x35) fg[fg_cur].x = e->value;       /* ABS_MT_POSITION_X */
+				else if (e->code == 0x36) fg[fg_cur].y = e->value;       /* ABS_MT_POSITION_Y */
+				continue;
+			}
+			if (e->type != 0 || e->code != 0) continue;   /* (EV_SYN SYN_REPORT: the frame is whole) */
+			long cs = boot_cs();
+			for (int i = 0; i < FG_MAX; i++) {
+				if (fg[i].id >= 0 && !fg[i].was) {
+					fg[i].was = 1, fg[i].sx = fg[i].x, fg[i].sy = fg[i].y;
+					finger_ev(EV_FDOWN, i, fg[i].x, fg[i].y, cs);
+				} else if (fg[i].id >= 0 && (fg[i].x != fg[i].sx || fg[i].y != fg[i].sy)) {
+					fg[i].sx = fg[i].x, fg[i].sy = fg[i].y;
+					finger_ev(EV_FMOVE, i, fg[i].x, fg[i].y, cs);
+				} else if (fg[i].id < 0 && fg[i].was) {
+					fg[i].was = 0;
+					finger_ev(EV_FUP, i, fg[i].sx, fg[i].sy, cs);
+				}
+				if (fg_fd < 0) return;   /* (the event closed the screen) */
+			}
+		}
+	}
+	if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) {
+		logm("fingers: the panel went away");
+		close(fg_fd), fg_fd = -1;
+	}
+}
+
+static int open_input(void) {
+	if (getenv("KAPPS_NO_INPUT")) return -1;
+	const char *fifo = getenv("KAPPS_INPUT");
+	if (!fifo || !*fifo) {
+		/* not under the launcher: run our own input server */
+		snprintf(own_fifo, sizeof(own_fifo), "/var/run/kapps-input.%d", getpid());
+		if (mkfifo(own_fifo, 0600) != 0) { own_fifo[0] = 0; return -1; }
+		fifo = own_fifo;
+		char kinput[512];
+		snprintf(kinput, sizeof(kinput), "%s/bin/kinput", kapps_dir);
+		serve_pid = fork();
+		if (serve_pid == 0) { execl(kinput, "kinput", "serve", fifo, (char *)NULL); _exit(127); }
+	}
+	snprintf(moves_flag, sizeof(moves_flag), "%s.moves", fifo);
+	unlink(moves_flag);
+	return open(fifo, O_RDWR | O_NONBLOCK);   /* RDWR: never blocks, never EOF */
+}
+
+/* press feedback */
+static struct { int active, id; Saved saved; Rect r; } press;
+int press_feedback = 1;
+static void press_start(double x, double y) {
+	if (!press_feedback) return;
+	Hot *h = hot_find(x, y);
+	if (!h || !h->feedback) return;
+	press.saved = save_rect(h->fx);
+	invert_round(h->fx, h->radius);
+	update(h->fx, WF_DU, 0);
+	press.active = 1, press.id = h->id, press.r = h->fx;
+}
+static void press_end(int keep) {   /* keep: the tap fires; else just undo */
+	if (!press.active) return;
+	press.active = 0;
+	restore_rect(&press.saved);
+	if (!keep) update(press.r, WF_GL16, 0);
+	else press_dirty = press.r;   /* (refreshed after the tap: below, or by the redraw it causes) */
+}
+
+static void deliver(Ev *e) {
+	Screen *t = top();
+	if (t && t->event) t->event(e);
+}
+
+int hw_keyboard;
+Screen *type_screen;
+void (*hw_keyboard_changed)(void);
+static void typed(long cs, const char *k) {
+	Screen *t = top();
+	Ev e = {.type = EV_TYPE, .cs = cs, .hot = -1};
+	if (t && t == type_screen) {
+		snprintf(e.key, sizeof(e.key), "%s", k);
+		deliver(&e);
+		return;
+	}
+	const char *pg = !strcmp(k, "left") || !strcmp(k, "up") ? "pageup"
+		       : !strcmp(k, "right") || !strcmp(k, "down") || !strcmp(k, " ") ? "pagedown" : NULL;
+	if (!pg) return;
+	e.type = EV_KEY;
+	snprintf(e.key, sizeof(e.key), "%s", pg);
+	deliver(&e);
+}
+
+static int touching;
+static double tx0, ty0;
+/* long press: armed on a down, disarmed by moving away; fires from the loop */
+static int hold_armed, hold_fired;
+static double hold_at;
+static Ev hold_ev;
+static void wake_global(void);
+extern void on_power(const char *what, int value);   /* main.c: stop mode sleeps */
+
+int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
+static void do_redraw(void);
+static void handle_line(char *line) {
+	/* `CS shot PATH` (only with KAPPS_SHOT_LINES set: the Mac's driven sessions, tools/drive.py): the screen as it is
+	 * now, any redraw due drawn first, saved as a PNG. How a tap-driven test or the guide gets its pictures (2026-11-15) */
+	if (getenv("KAPPS_SHOT_LINES")) {
+		char *sp = strstr(line, " shot ");
+		if (sp && sp - line < 24) {
+			do_redraw();
+			int ok = stbi_write_png(sp + 6, W, H, 1, fb, stride);
+			logm("shot: %s%s", sp + 6, ok ? "" : " (not written)");
+			return;
+		}
+	}
+	if (tlog_on) tlog("in %s", line);   /* (the input process's line: its cs stamp, and on the Basic X's ms) */
+	long cs;
+	char what[16] = "", a[24] = "";
+	int b = 0, c = 0, d = 0;
+	int k = sscanf(line, "%ld %15s %23s %d %d %d", &cs, what, a, &b, &c, &d);
+	if (k < 2) return;
+	if (!strcmp(what, "wake")) {
+		touching = 0;
+		if (press.active) { press.active = 0; free_saved(&press.saved); }
+		wake_global();
+		Ev e = {.type = EV_WAKE, .cs = cs, .hot = -1};
+		deliver(&e);
+		return;
+	}
+	if (!strcmp(what, "kbd")) {
+		if (hw_keyboard == (atoi(a) > 0)) return;
+		hw_keyboard = atoi(a) > 0;
+		logm("keyboard %s", hw_keyboard ? "connected" : "gone");
+		if (hw_keyboard_changed) hw_keyboard_changed();
+		return;
+	}
+	if (!strcmp(what, "radio") || !strcmp(what, "hpbutton") || !strcmp(what, "vis") || !strcmp(what, "wakesrc") || !strcmp(what, "resumed") ||
+	    !strcmp(what, "headset")) {
+		on_power(what, atoi(a));   /* (the Kindle Basic: a radio's change, a headphone button, what woke it: not input) */
+		return;
+	}
+	if (cs < accept_cs) return;
+	last_input_ms = now_ms();
+	if (!strcmp(what, "type")) {
+		keep_awake();
+		typed(cs, !strcmp(a, "space") ? " " : a);
+		return;
+	}
+	if (!strcmp(what, "power") || !strcmp(what, "cover") || !strcmp(what, "powerkey")) { on_power(what, atoi(a)); return; }
+	if (!strcmp(what, "key")) {
+		Ev e = {.type = EV_KEY, .cs = cs, .hot = -1};
+		snprintf(e.key, sizeof(e.key), "%s", a);
+		keep_awake();
+		deliver(&e);
+		return;
+	}
+	if (!strcmp(what, "finger") && k == 6) {   /* (the Mac's: "finger down|move|up N X Y") */
+		int ty = !strcmp(a, "down") ? EV_FDOWN : !strcmp(a, "move") ? EV_FMOVE : !strcmp(a, "up") ? EV_FUP : 0;
+		if (ty) finger_ev(ty, b, c, d, cs);
+		return;
+	}
+	if (k < 4) return;
+	int devx = atoi(a), devy = b;
+	Ev e = {.cs = cs, .devx = devx, .devy = devy, .rawx = c, .rawy = d, .hot = -1};
+	e.x = ux(devx), e.y = uy(devy);
+	Screen *t = top();
+	if (!strcmp(what, "down")) {
+		touching = 1;
+		tx0 = e.x, ty0 = e.y;
+		e.type = EV_DOWN, e.x0 = e.x, e.y0 = e.y;
+		e.hot = hot_at(e.x, e.y);
+		hold_fired = 0;
+		hold_armed = t && t->moves;
+		hold_at = now_ms() + HOLD_MS, hold_ev = e;
+		if (t && t->moves) deliver(&e);
+		press_start(e.x, e.y);
+		return;
+	}
+	if (!touching) return;
+	e.x0 = tx0, e.y0 = ty0;
+	if (!strcmp(what, "move")) {
+		e.type = EV_MOVE;
+		if (hold_armed && fabs(e.x - tx0) + fabs(e.y - ty0) > 30) hold_armed = 0;
+		if (t && t->moves) deliver(&e);
+		return;
+	}
+	if (strcmp(what, "up") != 0) return;
+	touching = 0;
+	hold_armed = 0;
+	keep_awake();
+	if (t && t->moves) {
+		e.type = EV_UP;
+		deliver(&e);
+	}
+	if (hold_fired) { hold_fired = 0; return; }   /* the hold was the gesture */
+	double ddx = e.x - tx0, ddy = e.y - ty0, ax = fabs(ddx), ay = fabs(ddy);
+	if (ax + ay <= 40) {
+		e.type = EV_TAP;
+		e.x = tx0, e.y = ty0;
+		e.hot = hot_at(tx0, ty0);
+		int was = press.active && press.id == e.hot;
+		press_end(was);
+		if (top() != t) return;   /* (screen changed under us) */
+		if (e.hot == HOT_HEADER_EXTRA && header_extra_tap) { header_extra_tap(); return; }
+		if (e.hot == HOT_HEADER_EXTRA2 && header_extra2_tap) { header_extra2_tap(); return; }
+		deliver(&e);
+		if (was && pending == RD_NONE && press_dirty.w > 0) update(press_dirty, WF_GL16, 0), press_dirty.w = 0;
+		return;
+	}
+	press_end(0);
+	if (ay >= 120 && ay > 2 * ax) e.type = EV_SWIPE, e.dir = ddy < 0 ? 'u' : 'd';
+	else if (ax >= 120 && ax > 2 * ay) e.type = EV_SWIPE, e.dir = ddx < 0 ? 'l' : 'r';
+	else return;
+	if (top() != t) return;   /* (the UP closed the screen it was meant for, 2026-11-12: the lock's slide was a Back) */
+	/* down from the header slot: its tap (the Kindle Basic's quick-settings panel; the user, 2026-11-13: "a swipe down
+	 * from the top right corner to activate control center"), on a screen that shows the slot (none on the lock, a
+	 * book's page, an overlay). Only from the slot's own touch area (the user, 2026-12-04: "should be limited to
+	 * **only** when the swipe is initiated right over the control center shortcut"; the header's right half until then) */
+	if (e.dir == 'd' && header_extra_tap && hot_at(tx0, ty0) == HOT_HEADER_EXTRA) {
+		header_extra_tap();
+		return;
+	}
+	/* up from the bottom edge to the top: Home (ui.h's ui_home) */
+	if (e.dir == 'u' && ty0 > DH - HOME_EDGE_H && e.y < HOME_TOP_H && ui_home && !t->overlay && !t->no_home && !ui_kb_up && ui_home()) return;
+	deliver(&e);
+}
+
+static void read_input(void) {
+	for (;;) {
+		ssize_t n = read(in_fd, inbuf + inlen, sizeof(inbuf) - 1 - inlen);
+		if (n <= 0) break;
+		inlen += (int)n;
+		inbuf[inlen] = 0;
+		char *line = inbuf, *nl;
+		while ((nl = strchr(line, '\n'))) {
+			*nl = 0;
+			handle_line(line);
+			line = nl + 1;
+			if (quit) return;
+		}
+		inlen = (int)strlen(line);
+		memmove(inbuf, line, inlen + 1);
+		if (inlen >= (int)sizeof(inbuf) - 1) inlen = 0;   /* garbage: drop */
+	}
+}
+
+static void check_hold(void) {
+	if (!hold_armed || !touching || now_ms() < hold_at) return;
+	hold_armed = 0, hold_fired = 1;
+	press_end(0);
+	Screen *t = top();
+	hold_ev.type = EV_HOLD;
+	if (t && t->moves) deliver(&hold_ev);
+}
+
+/* During long work in a screen (e-ink lab runs), keep up with the input:
+ * returns after handling what's queued (taps reach the screen as usual). */
+void dispatch_pending(void) {
+	if (in_fd >= 0) read_input();
+	extern void jobs_reap(void);
+	jobs_reap();
+}
+
+/* ---- global housekeeping ----------------------------------------------------------------------- */
+extern void ui_wake_hook(void);       /* main.c: light, clock lock */
+extern void ui_tick_hook(void);       /* main.c: USB, rotation, settle, idle */
+static void wake_global(void) {
+	tap_reset();
+	last_input_ms = now_ms();
+	ui_wake_hook();
+}
+double ui_last_input(void) { return last_input_ms; }
+
+
+static void cleanup(void) {
+	if (moves_flag[0]) unlink(moves_flag);
+	if (serve_pid > 0) kill(serve_pid, SIGTERM);
+	if (own_fifo[0]) unlink(own_fifo);
+}
+static volatile sig_atomic_t got_signal;
+static void on_signal(int sig) { got_signal = sig; quit = 1; }
+
+int ui_init(void) {
+	kapps_dir = env_or("KAPPS_DIR", "/mnt/us/kapps");
+	kapps_home = env_or("KAPPS_HOME", "/mnt/us/kapps");
+	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);   /* the device clock is UTC; show Pacific */
+	tzset();
+	tlog_check();
+	ui_mode_pause = strcmp(env_or("KAPPS_UI_MODE", "pause"), "stop") != 0;
+	ui_power_exit = ui_mode_pause && !strcmp(env_or("POWER_EXIT", "0"), "1");
+
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.is_quiet = true;
+	fbfd = fbink_open();
+	if (fbfd < 0 || fbink_init(fbfd, &cfg) < 0) { logm("fbink init failed"); return -1; }
+	if (geometry() < 0) return -1;
+	if (fonts_load() < 0) return -1;
+
+	struct sigaction sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = on_signal;
+	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGINT, &sa, NULL);
+	sigaction(SIGHUP, &sa, NULL);
+	signal(SIGPIPE, SIG_IGN);
+	atexit(cleanup);
+
+	in_fd = open_input();
+	tap_reset();
+	last_input_ms = now_ms();
+	logm("ui: %s %s %dx%d stride %d @ %d dpi, rotate %d, scale %.3f, %s mode", st.device_name,
+	     st.device_codename, W, H, stride, screen_dpi, fb_rotate, U, ui_mode_pause ? "pause" : "stop");
+	return 0;
+}
+
+void ui_close(void) {
+	wait_ink();
+	fbink_close(fbfd);
+	cleanup();
+}
+
+void ui_draw_now(void) {
+	pending = pending == RD_NONE ? RD_FAST : pending;
+	draw_stack();
+	pending = RD_NONE;
+}
+
+extern int jobs_fds(int *fds, int max);
+extern void jobs_read(int fd);
+extern void jobs_reap(void);
+
+void ui_run_jobs(double ms) { ui_run_since(0, ms); }
+/* (ui.h) wait, input unread, for the jobs started after MARK only. A screen's enter that wanted its own answer before
+ * its first draw waited on every job until 2026-11-15: with a download or a sync running, always the whole MS */
+void ui_run_since(unsigned mark, double ms) {
+	double end = now_ms() + ms;
+	while (jobs_running_since(mark) && now_ms() < end) {
+		struct pollfd p[JOBS_MAX];
+		int fds[JOBS_MAX], n = jobs_fds(fds, JOBS_MAX);
+		for (int i = 0; i < n; i++) p[i] = (struct pollfd){fds[i], POLLIN, 0};
+		if (poll(p, n, 100) > 0)
+			for (int i = 0; i < n; i++)
+				if (p[i].revents) jobs_read(p[i].fd);
+		jobs_reap();
+		jobs_flush_failed();
+	}
+}
+
+void ui_loop(void) {
+	double next_tick = now_ms() + 1000, next_fast = next_tick;   /* fast: a screen's own tick_ms */
+	while (!quit) {
+		/* a hung loop (busy) is killed after 30 s of CPU; the launcher restarts us */
+		struct itimerval it = {{0, 0}, {30, 0}};
+		setitimer(ITIMER_VIRTUAL, &it, NULL);
+
+		jobs_flush_failed();   /* (before the poll: a job that couldn't start is answered at once) */
+		if (pending != RD_NONE) do_redraw();
+		struct pollfd p[2 + JOBS_MAX + HELPERS_WATCHED];
+		int n = 0;
+		if (in_fd >= 0) p[n++] = (struct pollfd){in_fd, POLLIN, 0};
+		int fgi = fg_fd >= 0 ? n : -1;   /* (each finger: set_fingers) */
+		if (fg_fd >= 0) p[n++] = (struct pollfd){fg_fd, POLLIN, 0};
+		int fds[JOBS_MAX + HELPERS_WATCHED];
+		int nj = jobs_fds(fds, JOBS_MAX);
+		nj += helpers_fds(fds + nj, HELPERS_WATCHED);   /* (the voice's, the player's, …: helper_watch) */
+		for (int i = 0; i < nj; i++) p[n++] = (struct pollfd){fds[i], POLLIN, 0};
+		Screen *ts = top();
+		double due = ts && ts->tick_ms > 0 && next_fast < next_tick ? next_fast : next_tick;
+		int timeout = (int)(due - now_ms());
+		if (hold_armed && hold_at - now_ms() < timeout) timeout = (int)(hold_at - now_ms()) + 1;
+		if (want_at > 0 && want_at - now_ms() < timeout) timeout = (int)(want_at - now_ms()) + 1;   /* (update_free's rest) */
+		if (after_fn && after_at - now_ms() < timeout) timeout = (int)(after_at - now_ms()) + 1;   /* (ui_after) */
+		if (timeout < 0) timeout = 0;
+		if (timeout > 1000) timeout = 1000;
+		int r = poll(p, n, timeout);
+		if (r < 0 && errno != EINTR) break;
+		jobs_reap();
+		check_hold();
+		if (want_at > 0 && now_ms() >= want_at) send_wanted();
+		if (after_fn && now_ms() >= after_at) {
+			void (*f)(void) = after_fn;
+			after_fn = NULL, after_at = 0;
+			f();
+		}
+		if (r > 0) {
+			for (int i = 0; i < n && !quit; i++) {
+				if (!(p[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+				if (in_fd >= 0 && p[i].fd == in_fd) {
+					read_input();
+					Screen *t = top();
+					if (t && t->flush) t->flush();
+				} else if (i == fgi) {
+					if (fg_fd >= 0 && p[i].fd == fg_fd) fingers_read();
+				} else if (!helpers_ready(p[i].fd)) {
+					jobs_read(p[i].fd);
+				}
+			}
+		}
+		if (now_ms() >= next_tick) {
+			next_tick = now_ms() + 1000;
+			tlog_check();
+			ui_tick_hook();
+			Screen *t = top();
+			if (t && t->tick && !t->tick_ms) t->tick();
+		}
+		Screen *t = top();
+		if (t && t->tick && t->tick_ms > 0 && now_ms() >= next_fast) {
+			next_fast = now_ms() + t->tick_ms;
+			t->tick();
+		}
+	}
+	if (got_signal) logm("signal %d: exiting", (int)got_signal);
+	struct itimerval off = {{0, 0}, {0, 0}};
+	setitimer(ITIMER_VIRTUAL, &off, NULL);
+}

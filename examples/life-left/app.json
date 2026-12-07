@@ -1,0 +1,11 @@
+{
+ "name": "Life left",
+ "what": "Every month of your life as a block",
+ "icon": "icon.svg",
+ "by": "Claude Opus 5.5, on the slate, 2026-12-01 (as Life in Months)",
+ "shows": [
+  "a birthday and a number as settings (kit.Date, kit.Number)",
+  "a grid that fits the screen",
+  "the same picture as a sleep face"
+ ]
+}

@@ -1,0 +1,3 @@
+open-model-large	Open Model Large	200000	low,medium,high	medium
+open-model-small	Open Model Small	128000	-	
+open-model-tiny	Open Model Tiny	32000	-	

@@ -1,0 +1,75 @@
+/*
+ * field.c — one line of text typed in (a URL, a login, a password, a place): apps_field (rossini.h) pushes field_screen,
+ * the editor in its plain mode (no autocorrect, no capitals, no suggestions), [‹] (not saved) and Save (DONE called
+ * with the text, its ends trimmed, tabs and new lines as spaces). Cut from app_apps.c (2026-11-13) so Bitchit's Night
+ * Shift can ask for its location without the CyberSlate's Apps. apps_note_field (2026-11-16, ticket #60): words, not a
+ * login: the keyboard's suggestions, autocorrect and a capital at a sentence's start (a bookmark's note).
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "editor.h"
+#include "keyboard.h"
+#include "rossini.h"
+
+static char f_title[64], f_hint[200];
+static int f_prose;   /* apps_note_field's: words (suggestions, autocorrect, capitals) */
+static void (*f_done)(const char *text);
+extern Screen field_screen;
+static void field_kb_changed(int on) { (void)on, redraw(RD_FAST); }
+#define F_TOP (HEADER_H + 120)
+static void field_draw(void) {
+	clear_screen(WHITE);
+	header(f_title, "Save", 1);
+	text_wrap(SANS, 9.5, MARGIN, HEADER_H + 20, DW - 2 * MARGIN, 3, 0, LEFT, DARK, f_hint);
+	round_frame(MARGIN - 6, F_TOP - 12, DW - 2 * MARGIN + 12, KB_TOP - 30 - F_TOP + 12, 12, 2, GRAY);
+	ed_draw();
+}
+static void field_event(const Ev *e) {
+	if (ed_event(e)) return;
+	if (e->type != EV_TAP) return;
+	if (e->hot == HOT_BACK) { pop(); return; }   /* (not saved) */
+	if (e->hot == 1) {
+		int n;
+		const char *t = ed_text(&n);
+		char *v = strndup(t, (size_t)n);
+		for (char *c = v; v && *c; c++) if (*c == '\n' || *c == '\r' || *c == '\t') *c = ' ';
+		size_t k = v ? strlen(v) : 0;   /* (no spaces at the ends) */
+		while (k && v[k - 1] == ' ') v[--k] = 0;
+		char *b = v;
+		while (b && *b == ' ') b++;
+		void (*done)(const char *) = f_done;
+		pop();
+		if (done && b) done(b);
+		free(v);
+	}
+}
+static void field_tick(void) { ed_tick(); }
+static void field_flush(void) { ed_flush(); }
+static char f_text[1024];
+static void field_enter(void) {
+	EdOpts o = {.screen = &field_screen, .x = MARGIN, .w = DW - 2 * MARGIN, .pt = 11, .y = F_TOP, .bottom = KB_TOP - 30,
+		    .bottom_kb = KB_TOP - 30, .fx = MARGIN - 4, .fw = DW - 2 * MARGIN + 8, .kb_changed = field_kb_changed, .plain = !f_prose};
+	ed_open(&o, f_text, (int)strlen(f_text), 0);
+	ed_set_kb(1);
+}
+static void field_leave(void) {
+	ed_close();
+	memset(f_text, 0, sizeof(f_text));
+}
+Screen field_screen = {.name = "field", .enter = field_enter, .draw = field_draw, .event = field_event, .tick = field_tick,
+		       .flush = field_flush, .leave = field_leave, .moves = 1};
+static void field_(const char *title, const char *hint, const char *text, void (*done)(const char *)) {
+	snprintf(f_title, sizeof(f_title), "%s", title);
+	snprintf(f_hint, sizeof(f_hint), "%s", hint);
+	snprintf(f_text, sizeof(f_text), "%s", text ? text : "");
+	f_done = done;
+	push(&field_screen);
+}
+void apps_field(const char *title, const char *hint, const char *text, void (*done)(const char *)) {
+	f_prose = 0, field_(title, hint, text, done);
+}
+void apps_note_field(const char *title, const char *hint, const char *text, void (*done)(const char *)) {
+	f_prose = 1, field_(title, hint, text, done);
+}

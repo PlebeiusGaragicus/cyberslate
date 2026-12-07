@@ -1,0 +1,26 @@
+#!/bin/sh
+# kssh — SSH into your CyberSlate Kindle with your local Ed25519 key.
+#
+#   tools/kssh [IP | NAME.local] [command...]
+#
+# Host lookup order: CLI argument -> $CYBERSLATE_HOST -> ssh/host -> ssh/last_ip -> cyberslate.local
+# Generate your local key first with: tools/init-ssh.sh
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+
+KEY="$ROOT/ssh/cyberslate_ed25519"
+[ -f "$KEY" ] || KEY="$ROOT/ssh/kindle_ed25519"
+[ -f "$KEY" ] || { echo "kssh: no SSH key in $ROOT/ssh/ — run tools/init-ssh.sh first" >&2; exit 1; }
+
+case "$1" in
+[0-9]*.* | *.local) IP=$1; shift ;;
+*)
+	if [ -n "$CYBERSLATE_HOST" ]; then IP=$CYBERSLATE_HOST
+	elif [ -s "$ROOT/ssh/host" ]; then IP=$(cat "$ROOT/ssh/host")
+	elif [ -s "$ROOT/ssh/last_ip" ]; then IP=$(cat "$ROOT/ssh/last_ip")
+	else IP=cyberslate.local; fi
+	;;
+esac
+
+exec ssh -i "$KEY" -p 2222 \
+	-o UserKnownHostsFile="$ROOT/ssh/known_hosts" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
+	root@"$IP" "$@"

@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""
+tools/journal-voice-test.py — Journal's voice memos (2026-11-30: Voice Memo joined Journal) on the Mac by real taps, the
+recorder and the player stood in for by scripts (ROSSINI_MIC_CMD, ROSSINI_PLAY_CMD) and ABVStudio's transcription by a
+server here (voice.env's TRANSCRIBE_URL; Wi-Fi "online": KAPPS_WIFI_IF=lo0):
+  + (a new entry), a few words typed, Voice memo: the recording starts, the glyph moves with the voice (the layer's
+  frames, A2, unwaited; none while the voice doesn't change); Stop: one flash, an entry with those words, its
+  recording in audio/, its length; its words come and follow what was typed (heard); the list shows it; opened (a
+  memo's own screen: no keyboard), Play plays it, its words open whole; the bin asks in a card, whose Delete takes
+  the entry and its recording. The entry is in the file from the recording's start ("rec"); one left "rec" by a cut
+  (a dead battery) is mended when Journal opens and its words fetched by themselves. The headset's voice button over
+  another app records a memo; again: it is saved, with Wi-Fi or none, no card (since 2026-12-05). The power button while a memo records: it stops and is saved.
+Usage: python3 -I tools/journal-voice-test.py [BUILD_DIR/rossini-host]
+"""
+import http.server, json, os, struct, sys, threading, time
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, f"{root}/tools")
+import drive
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+ok = []
+def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
+
+got = {}
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        got["auth"], got["wav"] = self.headers.get("Authorization", ""), b"RIFF" in body and b"WAVE" in body
+        out = b"It was low tide and the herons were out.\n"
+        if b'name="response_format"' in body and b"\r\n\r\nndjson" in body:   # (times asked for: Parakeet's JSON, a word every 0.2 s)
+            got["times"] = got.get("times", 0) + 1
+            ws = "It was low tide and the herons were out.".split()
+            out = json.dumps({"text": " ".join(ws), "sentences": [{"text": " ".join(ws), "start": 0.1, "end": 0.1 + 0.2 * len(ws),
+                              "tokens": [{"text": " " + w, "start": 0.1 + 0.2 * i, "end": 0.28 + 0.2 * i} for i, w in enumerate(ws)]}]}).encode()
+        self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+import shutil, tempfile
+tmp = tempfile.mkdtemp(prefix="jv-")
+os.makedirs(f"{tmp}/sec")
+with open(f"{tmp}/sec/voice.env", "w") as f: f.write("API_KEY=test-key\nTRANSCRIBE_URL=http://127.0.0.1:%d/t\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n" % srv.server_port)   # (VOICE_URL: never the real Studio with a stand-in key)
+mic, play = f"{tmp}/mic", f"{tmp}/play"
+# (with MIC_WAVE, as the real one: a `wave` line every 0.18 s, a loud voice and a quiet one in turn for 5 s, then
+# the same line over and over: a voice that doesn't change)
+LOUD = "wave 99 8 6 16 30 43 54 89 93 51 71 96 99 77 54 26 20 16 7 6 3"
+QUIET = "wave 19 13 10 11 19 11 18 17 13 12 14 12 15 13 15 13 10 9 13 18 13"
+with open(mic, "w") as f: f.write('''#!/bin/sh
+[ "$1" = record ] || exit 2
+echo started >> '%s/mic-starts'
+sleep 0.4; echo rec
+[ -n "$MIC_WAVE" ] && { { for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do echo "%s"; sleep 0.18; echo "%s"; sleep 0.18; done; while :; do echo "%s"; sleep 0.18; done; } & }
+while read l; do [ "$l" = stop ] && break; done
+[ -n "$MIC_WAVE" ] && kill $!
+''' % (tmp, LOUD, QUIET, QUIET) + '''python3 -I -c "
+import os, struct, sys
+n = 32000
+o = sys.argv[1]
+f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')   # (rossini hands it the file open: @FD)
+f.write(b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))
+if len(sys.argv) > 2:   # (the cleaned copy: the same length)
+    o = sys.argv[2]
+    f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')
+    f.write(b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))" "$2" $4
+echo "done 2.0"
+''')
+with open(play, "w") as f: f.write('''#!/bin/sh
+echo ready
+while read a b c; do [ "$a" = go ] && { sleep 0.6; echo "pos 0 1000"; sleep 0.6; echo end; }; done
+''')
+os.chmod(mic, 0o755); os.chmod(play, 0o755)
+s = drive.Slate("journal", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": mic, "ROSSINI_PLAY_CMD": play,
+                                           "ROSSINI_SECRETS": f"{tmp}/sec", "KAPPS_WIFI_IF": "lo0"})
+jf, ad = f"{s.home}/journal/journal.jsonl", f"{s.home}/journal/audio"
+os.makedirs(f"{s.home}/journal", exist_ok=True)
+open(f"{s.home}/journal/settings.conf", "w").write("brief=0\n")   # (no agent's brief here: tools/journal-brief-test.py has it)
+def entries(): return [json.loads(l) for l in open(jf) if l.strip()]
+open(f"{s.home}/touchlog", "w").close()   # (the touch recorder: every refresh in logs/touch.txt; looked for every 2 s)
+time.sleep(2.2)
+def upds():   # the refreshes so far: [waveform, ("flash",) "x,y", "WxH", …]
+    try: return [l.split("upd #", 1)[1].split()[1:] for l in open(f"{s.home}/logs/touch.txt") if "upd #" in l]
+    except OSError: return []
+before = len(entries())
+s.tap(534, 44, 1.2)                      # + : a new entry
+s.type("by the river")
+s.tap(460, 44, 1.2)                      # Voice memo (at the header's right)
+check("the recording starts", s.logged("record: listening"))
+r = entries()[-1] if len(entries()) == before + 1 else {}
+check("its entry is in the file from the start", r.get("rec") == 1 and r.get("text") == "by the river" and r.get("audio", "").endswith(".wav"))
+time.sleep(2.8)                          # (no frame lands on the ink of what was typed: up to 2 s by ui.c's estimates)
+a2 = [u for u in upds() if u[0] == "A2"]
+check("the glyph moves with the voice: its dots alone, in A2 (%d frames)" % len(a2),
+      len(a2) >= 3 and all(int(u[2].split("x")[0]) < 900 and int(u[2].split("x")[1]) < 320 for u in a2))
+time.sleep(3.0)                          # (the voice the same from here on)
+n1 = len([u for u in upds() if u[0] == "A2"])
+time.sleep(1.2)
+n2 = len([u for u in upds() if u[0] == "A2"])
+check("a voice that doesn't change: no frames (%d, then %d)" % (n1, n2), n2 == n1)
+s.shot(os.environ["JV_SHOTS"] + "/recording.png") if os.environ.get("JV_SHOTS") else None
+s.tap(110, 192, 2.5)                     # ‹ Stop (the sheet's top left, since 2026-12-04 evening)
+u = upds()
+last = max([i for i, x in enumerate(u) if x[0] == "A2"] or [0])
+check("Stop: one flash of the whole screen takes the glyph's traces", any(x[:2] == ["GC16", "flash"] and x[3] == "1072x1448" for x in u[last:]))
+e = entries()
+v = e[-1] if len(e) == before + 1 else {}
+check("an entry with what was typed, its recording and its length", v.get("text", "").startswith("by the river") and v.get("audio", "").endswith(".wav") and v.get("secs") == 2.0)
+check("the recording is in audio/, and its cleaned copy beside it (the recorder asked for one)", bool(v.get("audio")) and os.path.exists(f"{ad}/{v.get('audio')}")
+      and os.path.getsize(f"{ad}/{v.get('audio', '?')[:-4]}.kindle.wav") == 44 + 64000)
+check("no second entry of the typed words", sum(1 for x in e if x.get("text", "").startswith("by the river")) == 1)
+t = time.time()
+while time.time() - t < 8 and not entries()[-1].get("heard"): time.sleep(0.3)
+v = entries()[-1]
+check("its words came, after what was typed", v.get("heard") == 1 and v.get("text") == "by the river\nIt was low tide and the herons were out.")
+check("the key went on the request, the recording with it", got.get("auth") == "Bearer test-key" and got.get("wav") is True)
+mv = v.get("audio", "?")
+wj = json.load(open(f"{ad}/{mv[:-4]}.words.json")) if os.path.exists(f"{ad}/{mv[:-4]}.words.json") else []
+check("… its words' times asked for and kept (a sentence, nine words, ms)", got.get("times", 0) >= 1 and len(wj) == 1 and len(wj[0]["words"]) == 9
+      and wj[0]["words"][6][0] == "herons" and wj[0]["words"][6][1] == 1300)
+check("back in the list", s.logged("open journal") and not s.logged("CRASH"))
+time.sleep(2.0)                          # (the note "Saved in Journal" gone: a tap on it only closes it)
+s.tap(400, 180, 1.2)                     # the entry (the newest: the first row)
+s.tap(594, 163, 0.9)                     # ⏯ (the compact player's, since 2026-12-05)
+check("it plays", s.logged("play: ") and s.logged("hold: playing on (a voice memo)"))
+check("… its cleaned copy is what plays", s.logged(".kindle.wav"))
+time.sleep(1.2)
+s.shot(os.environ["JV_SHOTS"] + "/memo.png") if os.environ.get("JV_SHOTS") else None
+time.sleep(1.5)
+s.tap(379, 270, 1.2)                     # its words' box: they have times, so they open (Read along)
+check("its words open to read along", s.logged("journal: its words, to read along"))
+s.shot(os.environ["JV_SHOTS"] + "/words.png") if os.environ.get("JV_SHOTS") else None
+s.tap(int(os.environ.get("JV_HX", 450)), int(os.environ.get("JV_HY", 208)), 1.2)   # "herons"
+check("a word tapped: played from it (1.3 s, a breath before)", s.logged("journal: played from a word at 1.3 s"))
+s.shot(os.environ["JV_SHOTS"] + "/words-playing.png") if os.environ.get("JV_SHOTS") else None
+s.tap(40, 44, 1.0)                       # ‹ back to the memo
+time.sleep(1.2)
+s.tap(534, 44, 1.0); s.tap(534, 44, 1.0)   # the bin (in the header since 2026-12-05), and the same spot again (beside the card: it closes)
+check("the bin twice in the same spot: nothing deleted", len(entries()) == before + 1 and sorted(os.listdir(ad)) == sorted([mv, mv[:-4] + ".kindle.wav", mv[:-4] + ".words.json"]))
+s.tap(534, 44, 1.0); s.tap(519, 812, 1.2)   # the bin; the card's Delete
+check("the card's Delete: the entry and its recording, its copy and its times", len(entries()) == before and not os.listdir(ad))
+# a memo cut short (the Kindle died while it recorded): its entry still "rec", its header 2 s behind the file
+n = 16000 * 3
+with open(f"{ad}/V-20261130-090000.wav", "wb") as f:
+    f.write(b"RIFF" + struct.pack("<I", 36 + 32000) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)
+            + b"data" + struct.pack("<I", 32000) + bytes(2 * n))
+os.utime(f"{ad}/V-20261130-090000.wav", (time.time() - 60, time.time() - 60))
+with open(jf, "a") as f: f.write(json.dumps({"date": "2026-11-30", "time": "09:00", "text": "", "audio": "V-20261130-090000.wav", "secs": 0, "rec": 1}) + "\n")
+seed2 = f"{tmp}/seed2"
+shutil.copytree(s.home, seed2, ignore=shutil.ignore_patterns("logs"))
+print(s.logtext()[-1800:]) if not all(ok) else None
+s.close()
+s = drive.Slate("journal", host=host, seed=seed2, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": mic, "ROSSINI_PLAY_CMD": play,
+                                                       "ROSSINI_SECRETS": f"{tmp}/sec", "KAPPS_WIFI_IF": "lo0"})
+jf = f"{s.home}/journal/journal.jsonl"
+t = time.time()
+while time.time() - t < 8 and not any(x.get("heard") for x in entries() if x.get("audio") == "V-20261130-090000.wav"): time.sleep(0.3)
+m = [x for x in entries() if x.get("audio") == "V-20261130-090000.wav"]
+m = m[0] if m else {}
+with open(f"{s.home}/journal/audio/V-20261130-090000.wav", "rb") as f: h = f.read(44)
+check("mended as Journal opens: its length from the file, the header put right", not m.get("rec") and m.get("secs") == 3.0 and struct.unpack("<I", h[40:44])[0] == 2 * n)
+check("and its words fetched by themselves (Wi-Fi up)", m.get("heard") == 1 and "herons" in m.get("text", ""))
+print(s.logtext()[-1800:]) if not all(ok) else None
+s.close()
+# the headset's voice button over another app (Pink Noise): a memo recorded over it; the button again: saved, back there
+s = drive.Slate("pinknoise", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": mic, "ROSSINI_PLAY_CMD": play,
+                                             "ROSSINI_SECRETS": f"{tmp}/sec", "KAPPS_WIFI_IF": "lo0"})
+jf = f"{s.home}/journal/journal.jsonl"
+n0 = len(entries()) if os.path.exists(jf) else 0
+def starts(): return open(f"{tmp}/mic-starts").read().count("started") if os.path.exists(f"{tmp}/mic-starts") else 0
+m0 = starts()
+s._line("headset 2"); time.sleep(2.0)
+check("the headset's button: a voice memo, over what was in front", s.logged("journal: the headset's button") and s.logged("record: listening")
+      and len(entries()) == n0 + 1 and entries()[-1].get("rec") == 1)
+# (2026-12-03: the recorder starts at the press, before Journal is up and asks; Journal's request takes it over)
+lt = s.logtext()
+i0, i1, i2 = lt.find("record: started at the press"), lt.find("journal: a voice memo: opening the microphone"), lt.find("record: taken over from the press")
+check("… the recorder started at the press, before Journal asked; its request took that one over (one recorder, not two)",
+      0 <= i0 < i1 < i2 and starts() == m0 + 1 and "record: started (" not in lt)
+check("… and Journal was told it listens", lt.count("record: listening") == 1)
+s._line("headset 2"); time.sleep(2.5)
+h = entries()[-1] if os.path.exists(jf) else {}
+check("the button again: saved, and back to what was in front", not h.get("rec") and h.get("secs") == 2.0 and s.logged("record: 2.0 s written")
+      and not s.logged("CRASH"))
+wav = f"{s.home}/journal/audio/{h.get('audio', '?')}"
+check("… the recording is under the name Journal gave it, whole, and nothing is left of the early file",
+      os.path.exists(wav) and os.path.getsize(wav) == 44 + 64000 and not os.path.exists(f"{s.home}/journal/.early.wav")
+      and os.path.getsize(wav[:-4] + ".kindle.wav") == 44 + 64000 and not os.path.exists(f"{s.home}/journal/.early-copy.wav"))
+ok_shot = s.shot(f"{tmp}/after.png")
+print(s.logtext()[-2500:]) if not all(ok) else None
+s.close()
+# the same with no Wi-Fi: no card (there is no conversation to start): saved, said, back to what was in front
+s = drive.Slate("pinknoise", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": mic, "ROSSINI_PLAY_CMD": play,
+                                             "ROSSINI_SECRETS": f"{tmp}/sec"})
+jf = f"{s.home}/journal/journal.jsonl"
+n0 = len(entries()) if os.path.exists(jf) else 0
+s._line("headset 2"); time.sleep(2.0)
+s._line("headset 2"); time.sleep(3.0)
+h = entries()[-1] if os.path.exists(jf) and len(entries()) == n0 + 1 else {}
+check("no Wi-Fi: saved with no card, Journal closed again", not h.get("rec") and h.get("secs") == 2.0 and s.logged("open toast")
+      and s.logged("pyapp journal: ended") and not s.logged("CRASH"))
+print(s.logtext()[-2500:]) if not ok[-1] else None
+# stray gestures while a memo records (2026-12-05, the user: "under no circumstances … should we be able to cancel
+# recording"): a swipe right, the swipe up home, a tap beside the sheet: it records on; the button again: saved
+s._line("headset 2"); time.sleep(2.0)
+n1 = len(entries())
+s.swipe(200, 500, 650, 500, 0.8)
+t0 = s.logtext().count("open toast")
+s.swipe(379, 1018, 379, 40, 0.4, steps=12)
+if os.environ.get("SHOTS"): s.shot(os.environ["SHOTS"] + "/voice-swipe-up-note.png", wait=0.1)
+check("…the swipe up says so: Recording in progress (a note, its words whole)", s.logtext().count("open toast") == t0 + 1)
+time.sleep(2.8)   # (past the note)
+s.tap(379, 990, 0.8)
+h = entries()[-1]
+check("a swipe right, the swipe up home, a tap beside it: still recording", h.get("rec") == 1 and len(entries()) == n1
+      and s.logged("a recording is on, it goes on") and not s.logged("home: a swipe up from the bottom edge over journal\n")
+      and not s.logged("record: 2.0 s written\n" * 2))
+s._line("headset 2"); time.sleep(3.0)
+h = entries()[-1]
+check("… and the button again: saved", not h.get("rec") and h.get("secs") == 2.0 and len(entries()) == n1)
+print(s.logtext()[-2500:]) if not all(ok[-2:]) else None
+# the power button while a memo records (2026-12-02): the recording stops and is saved, then the press does its own
+s._line("headset 2"); time.sleep(2.0)
+n1 = len(entries())
+s._line("powerkey 1 0 0 0"); time.sleep(3.0)
+h = entries()[-1]
+check("the power button while a memo records: it stops, saved (never thrown away), and the shortcuts come",
+      s.logged("power button: a recording is on: it stops, saved") and len(entries()) == n1 and not h.get("rec") and h.get("secs") == 2.0
+      and s.logged("power button: the menu") and not s.logged("CRASH"))
+print(s.logtext()[-2500:]) if not ok[-1] else None
+s.close()
+# the press with a recorder that fails at once (no headset for calls): Journal gets the fault to show, whichever came
+# first (its request taking the early recorder over, or the fault: then the early one is let go and Journal's own
+# request starts another, which says the same), and no file is left
+bad = f"{tmp}/mic-bad"
+with open(bad, "w") as f: f.write("#!/bin/sh\necho started >> '%s/mic-starts'\necho 'err no headset connected for calls'\n" % tmp)
+os.chmod(bad, 0o755)
+s = drive.Slate("pinknoise", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": bad, "ROSSINI_PLAY_CMD": play,
+                                             "ROSSINI_SECRETS": f"{tmp}/sec"})
+m0 = starts()
+s._line("headset 2"); time.sleep(2.5)
+lt = s.logtext()
+took = "record: taken over from the press" in lt
+check("the press, the recorder fails: Journal says why, nothing left behind",
+      "record: started at the press" in lt and "journal: the voice memo: No headset connected for calls" in lt
+      and starts() == m0 + (1 if took else 2) and (took or "is let go (err no headset connected for calls)" in lt)
+      and not os.path.exists(f"{s.home}/journal/.early.wav") and not [f for f in os.listdir(f"{s.home}/journal/audio") if f.startswith(time.strftime("V-%Y%m%d-%H%M"))]
+      and "CRASH" not in lt)
+print(lt[-2500:]) if not ok[-1] else None
+s.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+print("all as expected" if all(ok) else "NOT as expected")

@@ -1,0 +1,1597 @@
+/*
+ * Turn-based LLM voice call helper (driven by system/call.c over stdin/stdout lines).
+ *
+ * Pipeline: headset SCO mic (mSBC 16 kHz or CVSD 8 kHz via sco_session.c) -> RNNoise VAD
+ * -> ABVStudio STT (/v1/audio/transcriptions) -> Claude (/v1/messages) or OpenAI-compatible
+ * Studio model (llm.env) streamed -> ABVStudio TTS (/v1/audio/speech) -> headset SCO speaker.
+ * Supports barge-in, push-to-talk (ptt/talk/pause/send), tool call round-trips, and --wave output.
+ *
+ * Usage:
+ *   <helper> [MODEL [VOICE [SPEED]]] [--prompt FILE] [--tools FILE] [--end-tool] [--effort E]
+ *            [--wave] [--ptt] [--long] [--body]
+ * Stdin:  ptt 1|0 | talk | pause | send | speed F | first/open/say TEXT | result ID TEXT | end
+ * Stdout: state listening|hearing|thinking|speaking | you/typed/heard/agent TEXT | cut |
+ *         tool ID NAME JSON | hangup | err TEXT | ended | wave L B0..B19 | unheard
+ * Secrets: ROSSINI_SECRETS (claude.env, llm.env, voice.env); passed to curl via 0600 /var/tmp headers.
+ */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "cvsd.h"
+#include "memo_clean.h"
+#include "mic_wave.h"
+#include "sco_session.h"
+#include "third_party/sonic.h"
+#define ROSSINI_HELPER_ONLY
+#include "system/llm_core.h"
+
+#define CLAUDE_URL LLM_CLAUDE_URL
+#define HDR_CLAUDE "/var/tmp/butler-claude.hdr"
+#define HDR_ABV "/var/tmp/butler-abv.hdr"
+#define HDR_LLM "/var/tmp/butler-llm.hdr"
+#define UTT_WAV "/var/tmp/butler-utt.wav"
+#define REQ_JSON "/var/tmp/butler-req.json"
+#define TTS_JSON "/var/tmp/butler-tts.json"
+
+static char model[64] = "default", stt_url[300], tts_url[300], voice[64] = "bm_george", llm_url[600];
+static int oai;   /* MODEL is the endpoint's (llm.env), not Claude: chat completions */
+static int model_ok(const char *m) { return llm_model_id_ok(m); }
+static int voice_given;      /* (VOICE on the command line: voice.env's BUTLER_VOICE not read) */
+static double speed = 1;     /* (mu) the voice's speed, Kokoro's: the request's "speed" */
+static int voice_ok(const char *v)   /* a voice id: letters, digits and _ . : - (rossini-tts's rule) */
+{
+	if (!*v || strlen(v) >= sizeof voice)
+		return 0;
+	for (; *v; v++)
+		if (!((*v >= 'a' && *v <= 'z') || (*v >= 'A' && *v <= 'Z') || (*v >= '0' && *v <= '9') || strchr("_.:-", *v)))
+			return 0;
+	return 1;
+}
+static double speed_ok(double f) { return f != f ? 1 : f < 0.5 ? 0.5 : f > 2 ? 2 : f; }
+static volatile sig_atomic_t quitting;
+
+/* ---- lines out (write() only: the glibc helpers' rule) ------------------------------------------------------------ */
+static pthread_mutex_t out_mu = PTHREAD_MUTEX_INITIALIZER;
+static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void say(const char *fmt, ...)
+{
+	char b[2048];
+	va_list ap;
+
+	va_start(ap, fmt);
+	int n = vsnprintf(b, sizeof b - 1, fmt, ap);
+	va_end(ap);
+	if (n < 0)
+		return;
+	if (n > (int)sizeof b - 2)
+		n = sizeof b - 2;
+	for (int i = 0; i < n; i++)
+		if (b[i] == '\n' || b[i] == '\r')
+			b[i] = ' ';
+	b[n++] = '\n';
+	pthread_mutex_lock(&out_mu);
+	if (write(1, b, (size_t)n) < 0) {
+	}
+	pthread_mutex_unlock(&out_mu);
+}
+
+/* ---- secrets ------------------------------------------------------------------------------------------------------- */
+#include "secret_env.h"
+static int write_hdr(const char *path, const char *text)
+{
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (fd < 0)
+		return -1;
+	ssize_t n = (ssize_t)strlen(text), w = write(fd, text, (size_t)n);
+	close(fd);
+	return w == n ? 0 : -1;
+}
+static int keys(void)
+{
+	char ck[300] = "", ak[300] = "", h[700];
+	if (oai) {
+		char lk[300] = "";
+		if (!secret_env_get("llm.env", "LLM_URL", llm_url, sizeof llm_url) && !secret_env_get("llm.env", "URL", llm_url, sizeof llm_url)) {
+			say("err No Studio set up: LLM_URL in llm.env");
+			return -1;
+		}
+		llm_oai_completions_url(llm_url, llm_url, sizeof llm_url);
+		if (!secret_env_get("llm.env", "API_KEY", lk, sizeof lk))
+			secret_env_get("llm.env", "KEY", lk, sizeof lk);
+		snprintf(h, sizeof h, "%s%s%scontent-type: application/json\n", lk[0] ? "Authorization: Bearer " : "", lk, lk[0] ? "\n" : "");
+		if (write_hdr(HDR_LLM, h))
+			return -1;
+	} else if (!secret_env_get("claude.env", "ANTHROPIC_API_KEY", ck, sizeof ck)) {
+		say("err No Claude key: ANTHROPIC_API_KEY in claude.env");
+		return -1;
+	}
+	secret_abv_key(ak, sizeof ak);
+	if (!ak[0]) {
+		say("err No ABVStudio key (llm.env): it hears and speaks for Claude");
+		return -1;
+	}
+	if (!secret_env_get("voice.env", "TRANSCRIBE_URL", stt_url, sizeof stt_url))
+		snprintf(stt_url, sizeof stt_url, "https://api.abvstudio.net/v1/audio/transcriptions");
+	if (!secret_env_get("voice.env", "VOICE_URL", tts_url, sizeof tts_url))
+		snprintf(tts_url, sizeof tts_url, "https://api.abvstudio.net/v1/audio/speech");
+	if (!voice_given)
+		secret_env_get("voice.env", "BUTLER_VOICE", voice, sizeof voice);
+	snprintf(h, sizeof h, "x-api-key: %s\nanthropic-version: " LLM_ANTHROPIC_VERSION "\nanthropic-beta: " LLM_ANTHROPIC_BETA "\n"
+			      "content-type: application/json\n", ck);
+	if (!oai && write_hdr(HDR_CLAUDE, h))
+		return -1;
+	snprintf(h, sizeof h, "Authorization: Bearer %s\n", ak);
+	return write_hdr(HDR_ABV, h);
+}
+
+/* ---- curl children (killed at a barge-in) ----------------------------------------------------------------------------- */
+static pthread_mutex_t kid_mu = PTHREAD_MUTEX_INITIALIZER;
+static pid_t kids[4];
+static pid_t curl_start(char *const argv[], int *rfd)   /* its stdout on *RFD */
+{
+	int p[2];
+	if (pipe(p))
+		return -1;
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(p[1], 1);
+		int dn = open("/dev/null", O_WRONLY);
+		if (dn >= 0)
+			dup2(dn, 2);
+		close(p[0]), close(p[1]);
+		execvp("curl", argv);
+		_exit(127);
+	}
+	close(p[1]);
+	if (pid < 0) {
+		close(p[0]);
+		return -1;
+	}
+	*rfd = p[0];
+	pthread_mutex_lock(&kid_mu);
+	for (int i = 0; i < 4; i++)
+		if (!kids[i]) {
+			kids[i] = pid;
+			break;
+		}
+	pthread_mutex_unlock(&kid_mu);
+	return pid;
+}
+static int curl_end(pid_t pid, int rfd)   /* its exit status (-1: killed) */
+{
+	int st = 0;
+	close(rfd);
+	waitpid(pid, &st, 0);
+	pthread_mutex_lock(&kid_mu);
+	for (int i = 0; i < 4; i++)
+		if (kids[i] == pid)
+			kids[i] = 0;
+	pthread_mutex_unlock(&kid_mu);
+	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+static void kill_kids(void)
+{
+	pthread_mutex_lock(&kid_mu);
+	for (int i = 0; i < 4; i++)
+		if (kids[i])
+			kill(kids[i], SIGTERM);
+	pthread_mutex_unlock(&kid_mu);
+}
+
+/* ---- the call's state ------------------------------------------------------------------------------------------------- */
+enum { LISTENING, HEARING, THINKING, SPEAKING };
+static const char *const STATE[] = {"listening", "hearing", "thinking", "speaking"};
+static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
+static int state = LISTENING;
+static unsigned turn;              /* a new turn (a phrase heard, a barge-in): work for an older one is dropped */
+static int hangup;                 /* (mu) Claude called end_call: the call ends once its last sentence is said */
+static void set_state(int s)       /* (under mu) */
+{
+	if (s == state)
+		return;
+	state = s;
+	say("state %s", STATE[s]);
+}
+
+/* the phrase being heard (16 kHz, cleaned), handed to the worker when it ends */
+#define UTT_MAX (16000 * 30)
+static int16_t utt[UTT_MAX], utt_copy[UTT_MAX];   /* (copy: the phrase handed over, while the next is heard) */
+static size_t nutt, ncopy;
+static int utt_ready, answer_done = 1;
+static int sq_head, sq_len;   /* (mu) the sentences waiting to be said (sentq, below) */
+static int barge_held, barge_state, barge_hangup, utt_barge;   /* (mu) paused by a barge-in (barge_hold, below); the
+		state and the hang-up it paused; the phrase handed is the barge-in's */
+static char *first_msg;
+static int first_kind;   /* 0 `first` (shown as yours), 1 `open` (not shown), 2 `say` (typed) */
+   /* (under mu) the app's `first TEXT`: the call's first turn, as if said (Journal's "Send to Agent") */      /* answer_done: Claude's stream for the turn has ended */
+#define PRE (16000 * 3 / 10)       /* 0.3 s before the VAD was sure: the phrase's first sound */
+static int16_t pre[PRE];
+static size_t pre_pos;
+
+/* ---- what is said: samples to the headset, at the link's rate (8 kHz on CVSD, 16 kHz on mSBC) ------------------------- */
+#define TXQ (16000 * 60)
+static int16_t txq[TXQ];
+static size_t tx_head, tx_len;     /* (under mu) */
+static double tx_busy_until;       /* sco_now() when the last queued sample will have been heard */
+static void tx_push(const int16_t *s, size_t n, unsigned for_turn)
+{
+	pthread_mutex_lock(&mu);
+	if (for_turn == turn)
+		for (size_t i = 0; i < n && tx_len < TXQ; i++)
+			txq[(tx_head + tx_len++) % TXQ] = s[i];
+	pthread_cond_broadcast(&cv);
+	pthread_mutex_unlock(&mu);
+}
+/* the mute switch's sound (push to talk): two short notes, rising at `talk` (unmuted), falling when the phrase ends
+ * (muted); in the call's audio after anything still queued (at `talk` the answer has just been cut: nothing). Under mu */
+static double cue_until;   /* (mu) the cue's own sound back through the microphone until then: it is no sure voice */
+static void cue(int up)
+{
+	static const double HZ[2] = {523.25, 783.99}, MS[2] = {70, 90};
+	double rate = sco_tx_rate();
+	for (int k = 0; k < 2; k++) {
+		double hz = HZ[up ? k : 1 - k];
+		size_t n = (size_t)(rate * MS[k] / 1000), fade = (size_t)(rate * 0.008), gap = (size_t)(rate * 0.02);
+		for (size_t i = 0; i < n + gap && tx_len < TXQ; i++) {
+			double env = i >= n ? 0 : i < fade ? 0.5 - 0.5 * cos(M_PI * i / fade) : i > n - fade ? 0.5 - 0.5 * cos(M_PI * (n - i) / fade) : 1;
+			txq[(tx_head + tx_len++) % TXQ] = (int16_t)(7000 * env * sin(2 * M_PI * hz * i / rate));
+		}
+	}
+	cue_until = sco_now() + (double)tx_len / rate + 0.45;
+	pthread_cond_broadcast(&cv);
+}
+static int sco_fd = -1;
+static void *tx_main(void *arg)
+{
+	(void)arg;
+	ScoTx tx;
+	size_t per = (size_t)sco_tx_samples();
+	sco_tx_init(&tx);
+	for (;;) {
+		int16_t pcm[SCO_RX_MAX];
+		uint8_t air[60];
+		pthread_mutex_lock(&mu);
+		while (!quitting && (tx_len < per || barge_held))
+			pthread_cond_wait(&cv, &mu);
+		if (quitting) {
+			pthread_mutex_unlock(&mu);
+			return NULL;
+		}
+		for (size_t i = 0; i < per; i++)
+			pcm[i] = txq[tx_head], tx_head = (tx_head + 1) % TXQ, tx_len--;
+		tx_busy_until = sco_now() + (double)tx_len / sco_tx_rate() + 0.15;
+		pthread_mutex_unlock(&mu);
+		sco_tx_packet(&tx, pcm, air);
+		if (write(sco_fd, air, 60) != 60 && errno != EINTR)
+			usleep(7500);
+	}
+}
+
+/* ---- hearing: the mic, cleaned, and the VAD's state machine ---------------------------------------------------------- */
+#define FRAMES_START 5      /* 50 ms of voice: a phrase begins (listening) */
+#define FRAMES_BARGE 25     /* 250 ms of sure voice: you cut in (thinking, speaking) */
+#define FRAMES_END 85       /* 0.85 s under the VAD: the phrase is over */
+/* … 1.2 s when under a second of it was sure voice: "I mean", "Well," and "When you get these, um" are someone still
+ * thinking, and each was answered as a turn (the user's first calls by hand, 2026-11-30 18:53–18:56: "Go ahead, take
+ * your time. I'll wait."); a "Yes." waits that half second longer */
+#define FRAMES_END_SHORT 120
+#define FRAMES_SHORT 100
+/* 0.25 s of sure voice in it, or the phrase was a noise: dropped, never transcribed (2026-11-30, the user: "the headphones
+ * pick up background noise and it transcribes it. For example 'What would you think?' or 'Yeah' or 'Okay'": a 50 ms
+ * blip and the 0.7 s of quiet after it passed the old "a third of a second" test, and the transcriber, given almost
+ * nothing, made up a short phrase) */
+#define FRAMES_SURE 25
+#define VAD_SURE 0.7f
+#define FRAMES_PTT 10   /* (push to talk: you meant to speak, so a tenth of a second of sure voice is enough) */
+static int waves;   /* --wave */
+static int ptt;     /* (mu) push to talk: `talk` begins a phrase and `send` ends it; the voice alone starts nothing */
+static int utt_hold, send_req;   /* (mu) the phrase handed is a held one (`pause`: written out, kept, not answered); `send` asked */
+static char held[8000];          /* (mu) the held phrases' words so far, for `send` */
+static int voiced, quiet, sure;   /* (mu) the VAD's run of voice, of quiet, and the sure voice in the phrase */
+/* A barge-in is a pause until your words come (2026-12-04, the user: "it will think that it's hearing voice and kind of
+ * cut the agent off, but then it doesn't actually find any voice. No words come back and then it just resumes, but the
+ * agent doesn't resume what they were saying … if no words come back, it should just resume the agent"): what it says
+ * stops at once (nothing more is sent to the headset, no next sentence begins) but nothing is thrown away; the answer
+ * goes on being written and made into sound behind the pause. Words in what you said: then it is cut (`cut`, as
+ * before) and answered. No words, or too little sure voice: it carries on from where it paused. */
+static void cut_in(void)   /* (under mu) what it is saying or about to say stops, and whatever it was doing for the turn */
+{
+	if (state == THINKING || state == SPEAKING || (barge_held && (barge_state == THINKING || barge_state == SPEAKING)))
+		say("cut");
+	barge_held = 0;
+	turn++, tx_len = 0;
+	kill_kids();
+}
+static void barge_hold(void)   /* (under mu) a barge-in: what it says pauses (a second one before the first's words: a cut) */
+{
+	if (barge_held) {
+		cut_in();
+		say("note barge-in again: cut");
+		return;
+	}
+	barge_held = 1, barge_state = state, barge_hangup = hangup;
+	say("note barge-in: the answer paused");
+}
+static void barge_resume(void)   /* (under mu) no words in it: the answer goes on from where it paused */
+{
+	barge_held = 0, hangup = barge_hangup;
+	set_state(barge_state == SPEAKING || tx_len || sq_len ? SPEAKING : !answer_done ? THINKING : LISTENING);
+	say("note barge-in without words: the answer goes on");
+	pthread_cond_broadcast(&cv);
+}
+static void phrase_begin(void)   /* (under mu) a phrase from here, the 0.3 s before it in front */
+{
+	nutt = 0;
+	for (size_t i = 0; i < PRE; i++)
+		utt[nutt++] = pre[(pre_pos + i) % PRE];
+	hangup = 0;   /* (you went on: the call doesn't end under you) */
+	quiet = 0, sure = voiced;
+	set_state(HEARING);
+}
+static void phrase_end(int need)   /* (under mu) handed over when there is enough of it and NEED frames were sure voice */
+{
+	if (nutt > PRE + 16000 / 3 && sure >= need) {
+		memcpy(utt_copy, utt, nutt * sizeof utt[0]), ncopy = nutt;
+		utt_ready = 1, utt_hold = 0, utt_barge = barge_held;
+		if (!barge_held)
+			turn++;   /* (a barge-in's: the answer's turn is ended only once its words have come) */
+		set_state(THINKING);
+		pthread_cond_broadcast(&cv);
+	} else if (barge_held)
+		barge_resume();
+	else {
+		set_state(LISTENING);
+		if (ptt)
+			say("unheard");
+	}
+	nutt = 0, voiced = 0;
+}
+static void phrase_hold(void)   /* (under mu) a held phrase ends (`pause`, `send`): written out and kept, not answered */
+{
+	if (barge_held)   /* (push to talk turned on while a barge-in was being heard: you meant it) */
+		cut_in();
+	cue(0);
+	if (nutt > PRE + 16000 / 5 && sure >= FRAMES_PTT) {
+		memcpy(utt_copy, utt, nutt * sizeof utt[0]), ncopy = nutt;
+		utt_ready = 1, utt_hold = 1;
+		pthread_cond_broadcast(&cv);
+	} else
+		say("unheard");
+	set_state(LISTENING);
+	nutt = 0, voiced = 0;
+}
+static void *rx_main(void *arg)
+{
+	(void)arg;
+	ScoRx rx;
+	MemoClean *mc = memo_clean_new();
+	size_t got_frames = 0;
+	float hp_x = 0, hp_y = 0;   /* (the high-pass's state) */
+	const float HP_A = expf(-2 * (float)M_PI * 150.f / 16000.f);
+	MicWave wave;
+	double last_wave = 0;
+	mic_wave_init(&wave);
+	sco_rx_init(&rx);
+	while (!quitting) {
+		uint8_t b[32 * 8];
+		int16_t raw[SCO_RX_MAX * 8], cl[SCO_RX_MAX * 8 + 480];
+		/* (a tenth of a second at most in the read, so the end is seen here and the thread returns by itself: it was
+		 * pthread_cancel'ed until 2026-12-04, and a cancel that landed in say()'s write left out_mu (or mu) locked: the
+		 * helper hung at its own `ended` and the call's screen stayed at "Ending…" until the app was closed) */
+		struct pollfd pf = {sco_fd, POLLIN, 0};
+		if (poll(&pf, 1, 100) == 0)
+			continue;
+		ssize_t r = read(sco_fd, b, sizeof b);
+		if (r <= 0) {
+			if (r < 0 && (errno == EINTR || errno == EAGAIN))
+				continue;
+			say("err the headset stopped sending (%s)", r ? strerror(errno) : "end");
+			quitting = 1;
+			break;
+		}
+		size_t m = 0;
+		for (ssize_t i = 0; i + 32 <= r; i += 32)
+			m += sco_rx(&rx, b + i, raw + m);
+		if (waves) {   /* (what the mic hears, as rossini-mic's `record` tells it: the screen's glyph) */
+			mic_wave_feed(&wave, raw, m);
+			if (sco_now() - last_wave >= WAVE_S) {
+				char wl[160];
+				wl[mic_wave_line(&wave, wl, sizeof wl - 1)] = 0;
+				say("%s", wl);
+				last_wave = sco_now();
+			}
+		}
+		size_t k = memo_clean(mc, raw, m, cl);
+		got_frames += k;
+		/* one VAD look per 10 ms frame (160 samples out) */
+		int frames = (int)(got_frames / 160);
+		got_frames %= 160;
+		float v = memo_clean_vad(mc);
+		pthread_mutex_lock(&mu);
+		/* the pre-roll, and the phrase while it's heard: the mic's own samples, only the rumble under 150 Hz taken out
+		 * as a memo's are (2026-12-04, docs/eval-2026-12-04-voice-isolation.md: RNNoise's cleaning cost the
+		 * transcriber words in traffic and a cafeteria, 27.9% WER against 19.7% sent as heard; RNNoise stays the VAD) */
+		for (size_t i = 0; i < m; i++) {
+			hp_y = HP_A * (hp_y + raw[i] - hp_x), hp_x = raw[i];
+			int16_t sv = (int16_t)fmaxf(-32767.f, fminf(32767.f, hp_y));
+			pre[pre_pos] = sv, pre_pos = (pre_pos + 1) % PRE;
+			if (state == HEARING && nutt < UTT_MAX)
+				utt[nutt++] = sv;
+		}
+		for (int f = 0; f < frames; f++) {
+			int talking_back = state == THINKING || state == SPEAKING;
+			float need = talking_back ? 0.9f : 0.6f;   /* (its own voice in your ear: surer before it stops) */
+			voiced = v >= need ? voiced + 1 : 0;
+			quiet = v < 0.35f ? quiet + 1 : 0;
+			if (state == HEARING && v >= VAD_SURE && sco_now() >= cue_until)
+				sure++;
+			/* (push to talk: the voice starts nothing and cuts nothing; the phrase ends at `send`, or when full) */
+			if (!ptt && ((state == LISTENING && voiced >= FRAMES_START) || (talking_back && voiced >= FRAMES_BARGE))) {
+				if (talking_back)   /* barge-in: the answer pauses (it goes once your words come) */
+					barge_hold();
+				phrase_begin();
+			} else if (state == HEARING && (nutt >= UTT_MAX || (!ptt && quiet >= (sure < FRAMES_SHORT ? FRAMES_END_SHORT : FRAMES_END))))
+				phrase_end(ptt ? FRAMES_PTT : FRAMES_SURE);   /* (a phrase: enough of it, and sure enough) */
+		}
+		pthread_mutex_unlock(&mu);
+	}
+	memo_clean_free(mc);
+	pthread_mutex_lock(&mu);
+	pthread_cond_broadcast(&cv);
+	pthread_mutex_unlock(&mu);
+	return NULL;
+}
+
+/* ---- the conversation (text) --------------------------------------------------------------------------------------- */
+typedef struct { char role[12]; char *text; int raw; } Msg;   /* raw: TEXT is the content's JSON (tool use, its results);
+	a Studio model's: whole messages, comma-joined (the assistant's with its tool_calls, then a "tool" one a result) */
+#define MAXMSG 200
+static Msg hist[MAXMSG];
+static int nhist;
+static void hist_add_(const char *role, const char *text);
+static void hist_room(void)   /* room for one more: the oldest go, until the first is something you said (never a
+				 tool's result whose call has gone) */
+{
+	if (nhist < MAXMSG - 1)
+		return;
+	do {
+		free(hist[0].text);
+		memmove(hist, hist + 1, sizeof(Msg) * (size_t)(nhist - 1));
+		nhist--;
+	} while (nhist && (hist[0].raw || strcmp(hist[0].role, "user")));
+}
+/* What you say is kept with the local time it was said at (2026-11-30). Until then only the request's last message
+ * carried it, and a turn that used a tool ends in the tool's result: Claude, asked again, had no time anywhere and
+ * said "I guessed the time and date … I don't have the current time on my end" of a reminder it had just set right
+ * (the user's first Assistant call, 18:52). Kept, not added at each request: the history stays the same bytes, so
+ * the cache holds */
+static void hist_add(const char *role, const char *said)
+{
+	char *stamped = NULL;
+	const char *text = said;
+	if (role[0] == 'u') {
+		char when[80];
+		time_t t = time(NULL);
+		strftime(when, sizeof when, "%A %d %B %Y, %H:%M", localtime(&t));
+		if (asprintf(&stamped, "%s\n\n(Local time: %s)", said, when) > 0)
+			text = stamped;
+	}
+	hist_add_(role, text);
+	free(stamped);
+}
+static void hist_add_(const char *role, const char *text)
+{
+	if (nhist && !strcmp(hist[nhist - 1].role, role) && !hist[nhist - 1].raw) {   /* (two in a row: joined) */
+		size_t a = strlen(hist[nhist - 1].text), b = strlen(text);
+		char *s = realloc(hist[nhist - 1].text, a + b + 2);
+		if (!s)
+			return;
+		s[a] = ' ', memcpy(s + a + 1, text, b + 1);
+		hist[nhist - 1].text = s;
+		return;
+	}
+	hist_room();
+	snprintf(hist[nhist].role, sizeof hist[nhist].role, "%s", role);
+	hist[nhist].raw = 0;
+	hist[nhist++].text = strdup(text);
+}
+static void hist_add_raw(const char *role, const char *json)   /* a message whose content is JSON blocks (tools) */
+{
+	hist_room();
+	snprintf(hist[nhist].role, sizeof hist[nhist].role, "%s", role);
+	hist[nhist].raw = 1;
+	hist[nhist++].text = strdup(json);
+}
+
+/* JSON */
+typedef struct { char *s; size_t n, cap; } Buf;
+/* the tools' calls in a turn and their results (the app's `result ID TEXT`, under mu) */
+#define NTOOL 4
+static struct { char id[64], name[32]; Buf in; char *result; } tc[NTOOL];
+static int ntc;
+static void bput(Buf *b, const char *s, size_t n)
+{
+	if (b->n + n + 1 > b->cap) {
+		size_t c = (b->cap ? b->cap * 2 : 4096) + n;
+		char *x = realloc(b->s, c);
+		if (!x)
+			return;
+		b->s = x, b->cap = c;
+	}
+	memcpy(b->s + b->n, s, n);
+	b->n += n;
+	b->s[b->n] = 0;
+}
+static void bputs(Buf *b, const char *s) { bput(b, s, strlen(s)); }
+static void bquote(Buf *b, const char *s)
+{
+	bputs(b, "\"");
+	for (; *s; s++) {
+		unsigned char c = (unsigned char)*s;
+		char e[8];
+		if (c == '"' || c == '\\')
+			e[0] = '\\', e[1] = (char)c, bput(b, e, 2);
+		else if (c == '\n')
+			bputs(b, "\\n");
+		else if (c < 0x20)
+			snprintf(e, sizeof e, "\\u%04x", c), bputs(b, e);
+		else
+			bput(b, (const char *)&c, 1);
+	}
+	bputs(b, "\"");
+}
+static size_t json_unstr_(const char *p, char *out, size_t on, int keep_nl);
+static size_t json_unstr(const char *p, char *out, size_t on) { return json_unstr_(p, out, on, 0); }   /* (\n as a space) */
+static size_t json_unstr_(const char *p, char *out, size_t on, int keep_nl)   /* the string value starting after its opening quote */
+{
+	size_t k = 0;
+	while (*p && *p != '"' && k + 4 < on) {
+		if (*p != '\\') {
+			out[k++] = *p++;
+			continue;
+		}
+		p++;
+		char c = *p ? *p++ : 0;
+		if (c == 'n')
+			out[k++] = keep_nl ? '\n' : ' ';
+		else if (c == 't')
+			out[k++] = ' ';
+		else if (c == 'u' && strlen(p) >= 4) {
+			unsigned u = (unsigned)strtoul((char[5]){p[0], p[1], p[2], p[3], 0}, NULL, 16);
+			p += 4;
+			if (u < 0x80)
+				out[k++] = (char)u;
+			else if (u < 0x800)
+				out[k++] = (char)(0xC0 | u >> 6), out[k++] = (char)(0x80 | (u & 63));
+			else
+				out[k++] = (char)(0xE0 | u >> 12), out[k++] = (char)(0x80 | ((u >> 6) & 63)), out[k++] = (char)(0x80 | (u & 63));
+		} else if (c)
+			out[k++] = c;
+	}
+	out[k] = 0;
+	return k;
+}
+
+/* What the caller gave (2026-11-30 evening, docs/proposal-debate.md: until then Voice mode's identity, its Assistant
+ * paragraph and the To-do's and Calendar's tools were constants here): its instructions, its tools (the inside of a
+ * JSON array), whether Claude may hang up, the effort */
+static char *prompt_extra, *tools_inner;
+static int end_tool;
+static char effort[12] = "low";
+#define END_DESC "Hang up, after the sentence you are saying in this reply. For when what the user asked for is done and nothing is left to ask them."
+static const char *END_TOOL =
+	"{\"name\":\"end_call\",\"description\":\"" END_DESC "\",\"input_schema\":{\"type\":\"object\",\"properties\":{}}}";
+static const char *END_TOOL_OAI =
+	"{\"type\":\"function\",\"function\":{\"name\":\"end_call\",\"description\":\"" END_DESC "\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}";
+static char *file_text(const char *path, size_t max)   /* a file's text, MAX bytes at most; NULL: none */
+{
+	FILE *f = fopen(path, "r");
+	char *b = f ? malloc(max + 1) : NULL;
+	if (!b) {
+		if (f)
+			fclose(f);
+		return NULL;
+	}
+	size_t n = fread(b, 1, max, f);
+	fclose(f);
+	while (n && (b[n - 1] == '\n' || b[n - 1] == ' '))
+		n--;
+	b[n] = 0;
+	return b;
+}
+
+/* how to talk on a call: every caller's. Who is talking and what for is the caller's --prompt. --long (2026-12-04, the
+ * user: "I might want to TALK to the agent.. but get back a more detailed assessment", Short replies off): the length
+ * line is LONG_TURNS instead of the phone call's short turns */
+static int long_replies;
+static const char *SHORT_TURNS = "Usually one to three short sentences; go longer only when they ask for it.";
+static const char *LONG_TURNS = "They asked for full answers: give a complete, considered assessment, as long as the "
+	"question deserves, in clear spoken paragraphs; it is said aloud and shown to them as text too.";
+static const char *MEDIUM =
+	"You are talking with the user through their headphones in a live spoken conversation, on their Kindle. Everything "
+	"you write is spoken aloud by a voice, sentence by sentence, as you write it. "
+	"Latency-sensitive: begin your answer immediately.\n\n"
+	"- Talk the way a thoughtful person talks on a phone call: natural, warm, direct. %s\n"
+	"- Plain spoken words only: no Markdown, lists, headings, emoji, or symbols a voice would read out. Write numbers, "
+	"units and abbreviations the way they are said.\n"
+	"- What they say comes from speech recognition over a phone-quality line, so a word may be misheard: go by the "
+	"sense, and ask when it really matters.\n"
+	"- They can talk over you at any time. When a reply of yours ends with \"…\" in the history, they cut in there and "
+	"didn't hear the rest.\n"
+	"- Each thing they say ends with the local time it was said at, in brackets: use it for dates and times, and "
+	"don't read it out.\n"
+	"- Ask a short follow-up question when it helps the conversation along; don't end every reply with one.";
+
+static void system_text(Buf *sy)   /* the medium's rules, then the caller's, then the one rule again (last: a long book or
+					   paper in the caller's part, and an open model that forgets the first lines, 2026-12-04) */
+{
+	char *med = malloc(strlen(MEDIUM) + strlen(LONG_TURNS) + 1);
+	if (med) sprintf(med, MEDIUM, long_replies ? LONG_TURNS : SHORT_TURNS), bputs(sy, med), free(med);
+	if (prompt_extra)
+		bputs(sy, "\n\n"), bputs(sy, prompt_extra);
+	bputs(sy, "\n\nRemember: this is a spoken conversation and every word you write is read aloud as it is. Write plain "
+		  "spoken sentences only: never Markdown (no #, *, **, bullet points, numbered lists, tables or code), never "
+		  "emoji. Say a list as a sentence (\"first…, then…, and last…\").");
+}
+/* a Studio model's request (chat completions): the same instructions as a system message, thinking as low as the model
+ * goes (--effort, call.c's), no prompt cache to mark (llama-server keeps the prefix by itself) */
+static char *openai_body(void)
+{
+	Buf b = {0}, sy = {0};
+	bputs(&b, "{\"model\":");
+	bquote(&b, model);
+	bputs(&b, ",\"max_tokens\":2000,\"stream\":true");
+	if (effort[0])
+		bputs(&b, ",\"reasoning_effort\":"), bquote(&b, effort);
+	if (tools_inner || end_tool) {
+		bputs(&b, ",\"tools\":[");
+		if (tools_inner)
+			bputs(&b, tools_inner);
+		if (end_tool)
+			bputs(&b, tools_inner ? "," : ""), bputs(&b, END_TOOL_OAI);
+		bputs(&b, "]");
+	}
+	bputs(&b, ",\"messages\":[{\"role\":\"system\",\"content\":");
+	system_text(&sy);
+	bquote(&b, sy.s);
+	free(sy.s);
+	bputs(&b, "}");
+	for (int i = 0; i < nhist; i++) {
+		bputs(&b, ",");
+		if (hist[i].raw) {
+			bputs(&b, hist[i].text);
+			continue;
+		}
+		bputs(&b, "{\"role\":");
+		bquote(&b, hist[i].role);
+		bputs(&b, ",\"content\":");
+		bquote(&b, hist[i].text);
+		bputs(&b, "}");
+	}
+	bputs(&b, "]}");
+	return b.s;
+}
+static char *claude_body(void)
+{
+	if (oai)
+		return openai_body();
+	Buf b = {0};
+	char head[200];
+	snprintf(head, sizeof head, "{\"model\":\"%s\",\"max_tokens\":2000,\"stream\":true,\"output_config\":{\"effort\":\"%s\"}", model, effort);
+	bputs(&b, head);
+	if (strncmp(model, "claude-haiku", 12))
+		bputs(&b, ",\"fallbacks\":\"default\"");
+	if (tools_inner || end_tool) {
+		bputs(&b, ",\"tools\":[");
+		if (tools_inner)
+			bputs(&b, tools_inner);
+		if (end_tool)
+			bputs(&b, tools_inner ? "," : ""), bputs(&b, END_TOOL);
+		bputs(&b, "]");
+	}
+	bputs(&b, ",\"cache_control\":{\"type\":\"ephemeral\"},\"system\":[{\"type\":\"text\",\"text\":");
+	{
+		Buf sy = {0};
+		system_text(&sy);
+		bquote(&b, sy.s);
+		free(sy.s);
+	}
+	bputs(&b, ",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[");
+	for (int i = 0; i < nhist; i++) {
+		bputs(&b, i ? ",{\"role\":" : "{\"role\":");
+		bquote(&b, hist[i].role);
+		bputs(&b, ",\"content\":");
+		if (hist[i].raw)
+			bputs(&b, hist[i].text);
+		else bquote(&b, hist[i].text);   /* (yours end with the local time they were said at: hist_add) */
+		bputs(&b, "}");
+	}
+	bputs(&b, "]}");
+	return b.s;
+}
+
+/* ---- speaking: sentences to ABVStudio's voice, its 24 kHz PCM down to the link's rate (8 or 16 kHz) --------------------- */
+#define SQ 64
+static char *sentq[SQ];
+static unsigned sentq_turn[SQ];
+static void sent_push(const char *s, unsigned for_turn)
+{
+	pthread_mutex_lock(&mu);
+	if (for_turn == turn && sq_len < SQ) {
+		int i = (sq_head + sq_len++) % SQ;
+		sentq[i] = strdup(s), sentq_turn[i] = for_turn;
+		pthread_cond_broadcast(&cv);
+	}
+	pthread_mutex_unlock(&mu);
+}
+static float lp24[63];
+/* 24 → 16 kHz is 2/3: the samples as if at 48 kHz (a zero between each two), low-passed at 7 kHz, every third kept.
+ * lp48's even taps make the outputs that fall on an input sample, its odd taps the ones that fall between two */
+static float lp48[126];
+static void lp_init(void)   /* 3.4 kHz at 24 kHz and 7 kHz at 48 kHz, Hamming, unity at DC */
+{
+	double g = 0;
+	for (int n = 0; n < 63; n++) {
+		double t = n - 31, fc = 3400.0 / 24000.0;
+		double s = t ? sin(2 * M_PI * fc * t) / (M_PI * t) : 2 * fc;
+		lp24[n] = (float)(s * (0.54 - 0.46 * cos(2 * M_PI * n / 62)));
+		g += lp24[n];
+	}
+	for (int n = 0; n < 63; n++)
+		lp24[n] = (float)(lp24[n] / g);
+	g = 0;
+	for (int n = 0; n < 126; n++) {
+		double t = n - 62.5, fc = 7000.0 / 48000.0;
+		double s = sin(2 * M_PI * fc * t) / (M_PI * t);
+		lp48[n] = (float)(s * (0.54 - 0.46 * cos(2 * M_PI * n / 125)));
+		g += lp48[n];
+	}
+	for (int n = 0; n < 126; n++)
+		lp48[n] = (float)(lp48[n] / g * 2);   /* (×2: half the 48 kHz samples are the zeros) */
+}
+/* 24 kHz samples → the link's rate, pushed to the headset (the state carried from one piece of a reply to the next) */
+typedef struct { float hist24[63]; int hp, phase, wide; } Down;
+static void down_push(Down *d, const int16_t *x, size_t nx, unsigned for_turn)
+{
+	int16_t out[4096 / 3 + 8];
+	size_t m = 0;
+	for (size_t i = 0; i < nx; i++) {   /* s16 24 kHz → low-passed → every third: 8 kHz */
+		d->hist24[d->hp] = x[i], d->hp = (d->hp + 1) % 63;
+		if (d->wide) {   /* … or 16 kHz: of each three input samples' six 48 kHz places, the first and the fourth */
+			if (d->phase != 2) {
+				float acc = 0;
+				const float *h = lp48 + (d->phase == 1);   /* (the fourth place is the one after the second sample) */
+				for (int t = 0; t < 63; t++)
+					acc += h[2 * t] * d->hist24[(d->hp + 62 - t) % 63];
+				acc *= 0.45f;
+				out[m++] = (int16_t)fmaxf(-32767.f, fminf(32767.f, acc));
+			}
+			d->phase = (d->phase + 1) % 3;
+		} else if (++d->phase == 3) {
+			float acc = 0;
+			d->phase = 0;
+			for (int t = 0; t < 63; t++)
+				acc += lp24[t] * d->hist24[(d->hp + t) % 63];
+			acc *= 0.45f;   /* (CVSD's slope limit, and the ear: a calm level) */
+			out[m++] = (int16_t)fmaxf(-32767.f, fminf(32767.f, acc));
+		}
+		if (m >= sizeof out / sizeof out[0] - 2)
+			tx_push(out, m, for_turn), m = 0;
+	}
+	if (m)
+		tx_push(out, m, for_turn);
+}
+/* Kokoro's voices (bm_george: a language's letter, f or m, _name) take the request's "speed"; the Studio's cloned voices
+ * (mine:…) don't (measured 2026-11-30: 1.6 gave the same length), so for them the speed is ours: Sonic, the pitch kept */
+static int kokoro(const char *v) { return v[0] >= 'a' && v[0] <= 'z' && (v[1] == 'f' || v[1] == 'm') && v[2] == '_' && v[3]; }
+static void speak(const char *text, unsigned for_turn)
+{
+	pthread_mutex_lock(&mu);
+	double sp = speed;
+	pthread_mutex_unlock(&mu);
+	int ours = !kokoro(voice) && fabs(sp - 1) > 0.01;
+	Buf j = {0};
+	bputs(&j, "{\"input\":");
+	bquote(&j, text);
+	bputs(&j, ",\"voice\":");
+	bquote(&j, voice);
+	char spj[48];
+	snprintf(spj, sizeof spj, ",\"speed\":%.2f", ours ? 1.0 : sp);
+	bputs(&j, spj);
+	bputs(&j, ",\"response_format\":\"pcm\"}");
+	int fd = open(TTS_JSON, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (fd < 0 || write(fd, j.s, j.n) != (ssize_t)j.n) {
+		if (fd >= 0)
+			close(fd);
+		free(j.s);
+		return;
+	}
+	close(fd);
+	free(j.s);
+	char *const av[] = {"curl", "-sS", "-f", "-N", "-m", "60", "-H", "@" HDR_ABV, "-H", "content-type: application/json",
+			    "--data-binary", "@" TTS_JSON, tts_url, NULL};
+	int rfd;
+	pid_t pid = curl_start(av, &rfd);
+	if (pid < 0)
+		return;
+	Down d = {.wide = sco_tx_rate() == 16000};
+	sonicStream so = ours ? sonicCreateStream(24000, 1) : NULL;
+	if (so)
+		sonicSetSpeed(so, (float)sp);
+	unsigned char carry = 0;
+	int have_carry = 0, stale = 0;
+	uint8_t b[4096 + 1];
+	int16_t x[4096 / 2 + 1], y[8192];
+	ssize_t r;
+	while ((r = read(rfd, b + have_carry, 4096)) > 0) {
+		if (have_carry)
+			b[0] = carry;
+		size_t n = (size_t)r + (size_t)have_carry, nx = 0;
+		have_carry = n & 1;
+		if (have_carry)
+			carry = b[n - 1];
+		for (size_t i = 0; i + 1 < n; i += 2)
+			x[nx++] = (int16_t)(b[i] | b[i + 1] << 8);
+		pthread_mutex_lock(&mu);
+		stale = for_turn != turn;
+		pthread_mutex_unlock(&mu);
+		if (stale)
+			break;
+		if (!so) {
+			down_push(&d, x, nx, for_turn);
+			continue;
+		}
+		sonicWriteShortToStream(so, x, (int)nx);
+		int got;
+		while ((got = sonicReadShortFromStream(so, y, (int)(sizeof y / sizeof y[0]))) > 0)
+			down_push(&d, y, (size_t)got, for_turn);
+	}
+	if (so) {
+		if (!stale) {
+			int got;
+			sonicFlushStream(so);
+			while ((got = sonicReadShortFromStream(so, y, (int)(sizeof y / sizeof y[0]))) > 0)
+				down_push(&d, y, (size_t)got, for_turn);
+		}
+		sonicDestroyStream(so);
+	}
+	curl_end(pid, rfd);
+}
+static void *tts_main(void *arg)
+{
+	(void)arg;
+	for (;;) {
+		pthread_mutex_lock(&mu);
+		while (!quitting && (!sq_len || barge_held))
+			pthread_cond_wait(&cv, &mu);
+		if (quitting) {
+			pthread_mutex_unlock(&mu);
+			return NULL;
+		}
+		char *s = sentq[sq_head];
+		unsigned t = sentq_turn[sq_head];
+		sq_head = (sq_head + 1) % SQ, sq_len--;
+		int live = t == turn;
+		if (live && state == THINKING)
+			set_state(SPEAKING);
+		pthread_mutex_unlock(&mu);
+		if (live) {
+			say("agent %s", s);
+			speak(s, t);
+		}
+		free(s);
+	}
+}
+
+/* ---- a turn: what you said → text → Claude → sentences ------------------------------------------------------------- */
+static void write_utt(const int16_t *s, size_t n)
+{
+	uint8_t h[44];
+	int fd = open(UTT_WAV, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (fd < 0)
+		return;
+	/* the level up for the transcriber (the OpenMove's mic is ~40 dB down): the peak to -3 dBFS, ×30 at most */
+	int16_t *v = malloc(n * sizeof *v);
+	int peak = 1;
+	for (size_t i = 0; i < n; i++)
+		if (abs(s[i]) > peak)
+			peak = abs(s[i]);
+	float g = fminf(23000.f / (float)peak, 30.f);
+	for (size_t i = 0; v && i < n; i++)
+		v[i] = (int16_t)fmaxf(-32767.f, fminf(32767.f, s[i] * g));
+	sco_wav_header(h, 16000, (uint32_t)n);
+	if (write(fd, h, 44) != 44 || !v || write(fd, v, n * 2) != (ssize_t)(n * 2)) {
+	}
+	free(v);
+	close(fd);
+}
+static int transcribe(char *out, size_t on)
+{
+	char *const av[] = {"curl", "-sS", "-f", "-m", "30", "-H", "@" HDR_ABV, "-F", "file=@" UTT_WAV, "-F", "response_format=text",
+			    stt_url, NULL};
+	int rfd;
+	pid_t pid = curl_start(av, &rfd);
+	size_t k = 0;
+	ssize_t r;
+	if (pid < 0)
+		return -1;
+	while (k + 1 < on && (r = read(rfd, out + k, on - 1 - k)) > 0)
+		k += (size_t)r;
+	out[k] = 0;
+	int st = curl_end(pid, rfd);
+	while (k && (out[k - 1] == '\n' || out[k - 1] == ' '))
+		out[--k] = 0;
+	return st == 0 ? 0 : -1;
+}
+/* the end of a sentence in S (a spoken unit: . ! ? then a space; or a clause long enough to start speaking): its length */
+static size_t sentence_end(const char *s, size_t n, int first)
+{
+	for (size_t i = 0; i + 1 < n; i++) {
+		if ((s[i] == '.' || s[i] == '!' || s[i] == '?' || s[i] == ':' || s[i] == ';') && (s[i + 1] == ' ' || s[i + 1] == '\n') &&
+		    i >= 2)
+			return i + 1;
+		if (s[i] == '\n')   /* (a line's end: a heading, a list's item, a paragraph: said apart, its markup taken off) */
+			return i + 1;
+	}
+	if (n > (first ? 70u : 160u))   /* (the first words out soon: a long opening clause is spoken at its comma) */
+		for (size_t i = n - 1; i > 30; i--)
+			if (s[i] == ',' && s[i + 1] == ' ')
+				return i + 1;
+	return 0;
+}
+static void claude_turn(unsigned my_turn);
+static void tools_run(unsigned my_turn, const char *said);
+/* a Studio model's stream (chat completions' SSE, read without a parser, as Claude's is) */
+static const char *key_str(const char *l, const char *key)   /* "KEY":"… in L as a key of its own (not reasoning_KEY): its
+									string's first character; NULL */
+{
+	char k[40];
+	snprintf(k, sizeof k, "\"%s\":\"", key);
+	for (const char *p = strstr(l, k); p; p = strstr(p + 1, k))
+		if (p > l && (p[-1] == '{' || p[-1] == ',' || p[-1] == ' '))
+			return p + strlen(k);
+	return NULL;
+}
+static const char *json_close(const char *p)   /* P at a [ or {: just past the one that closes it (strings skipped); NULL */
+{
+	int depth = 0, str = 0;
+	for (; *p; p++) {
+		if (str) {
+			if (*p == '\\' && p[1])
+				p++;
+			else if (*p == '"')
+				str = 0;
+		} else if (*p == '"')
+			str = 1;
+		else if (*p == '[' || *p == '{')
+			depth++;
+		else if ((*p == ']' || *p == '}') && --depth == 0)
+			return p + 1;
+	}
+	return NULL;
+}
+/* a delta's tool_calls: each by its index, its id and name when they come, its arguments a piece at a time (PIECE: room) */
+static void oai_tool_calls(const char *l, char *piece, size_t pn)
+{
+	const char *a = strstr(l, "\"tool_calls\":["), *end;
+	if (!a || !(end = json_close(a + 13)))
+		return;
+	for (const char *p = a + 14; p < end;) {
+		while (p < end && *p != '{')
+			p++;
+		const char *e = p < end ? json_close(p) : NULL;
+		if (!e || e > end)
+			break;
+		char *one = strndup(p, (size_t)(e - p)), *ix = one ? strstr(one, "\"index\":") : NULL;
+		int i = ix ? atoi(ix + 8) : 0;
+		if (one && i >= 0 && i < NTOOL) {
+			for (; ntc <= i; ntc++)
+				memset(&tc[ntc], 0, sizeof tc[ntc]);
+			const char *v;
+			if ((v = key_str(one, "id")))
+				json_unstr(v, tc[i].id, sizeof tc[i].id);
+			if ((v = key_str(one, "name")))
+				json_unstr(v, tc[i].name, sizeof tc[i].name);
+			if ((v = key_str(one, "arguments")))
+				json_unstr(v, piece, pn), bputs(&tc[i].in, piece);
+		}
+		free(one);
+		p = e;
+	}
+}
+static void converse(unsigned my_turn, size_t n, int barge)
+{
+	char said[4000];
+	write_utt(utt_copy, n);
+	if (transcribe(said, sizeof said) || !said[0]) {
+		pthread_mutex_lock(&mu);
+		if (barge && barge_held)   /* (a barge-in with no words: the answer goes on) */
+			barge_resume();
+		else if (my_turn == turn)
+			set_state(LISTENING);
+		pthread_mutex_unlock(&mu);
+		return;
+	}
+	if (barge) {   /* (words: the answer it paused is cut now, and this is the turn) */
+		pthread_mutex_lock(&mu);
+		if (barge_held)
+			cut_in();
+		my_turn = turn;
+		pthread_mutex_unlock(&mu);
+	}
+	say("you %s", said);
+	pthread_mutex_lock(&mu);
+	int stale = my_turn != turn;
+	pthread_mutex_unlock(&mu);
+	if (stale) {   /* (you went on talking: this phrase joins the next) */
+		hist_add("user", said);
+		return;
+	}
+	hist_add("user", said);
+	claude_turn(my_turn);
+}
+/* the turn asked for tools: the call and what it said kept as one message, each call told to the app (`tool ID NAME
+ * JSON`: it does it and answers `result ID TEXT`, 30 s at most), the results as the next message, and Claude asked
+ * again (it then says what it did) */
+static void tools_run(unsigned my_turn, const char *said)
+{
+	Buf c = {0}, r = {0};
+	for (int i = 0; i < ntc; i++)   /* (a server that gave a call no id: one of ours) */
+		if (!tc[i].id[0])
+			snprintf(tc[i].id, sizeof tc[i].id, "call_%u_%d", my_turn, i);
+	if (oai) {   /* a Studio model's: the assistant's message with its tool_calls (the arguments as a string) */
+		bputs(&c, "{\"role\":\"assistant\",\"content\":");
+		if (*said)
+			bquote(&c, said);
+		else bputs(&c, "null");
+		bputs(&c, ",\"tool_calls\":[");
+		for (int i = 0; i < ntc; i++) {
+			bputs(&c, i ? ",{\"id\":" : "{\"id\":");
+			bquote(&c, tc[i].id);
+			bputs(&c, ",\"type\":\"function\",\"function\":{\"name\":");
+			bquote(&c, tc[i].name);
+			bputs(&c, ",\"arguments\":");
+			bquote(&c, tc[i].in.n ? tc[i].in.s : "{}");
+			bputs(&c, "}}");
+		}
+		bputs(&c, "]}");
+	} else bputs(&c, "[");
+	if (!oai && *said) {
+		bputs(&c, "{\"type\":\"text\",\"text\":");
+		bquote(&c, said);
+		bputs(&c, "},");
+	}
+	for (int i = 0; i < ntc; i++) {
+		const char *in = tc[i].in.n ? tc[i].in.s : "{}";
+		if (!oai) {
+			bputs(&c, i ? ",{\"type\":\"tool_use\",\"id\":" : "{\"type\":\"tool_use\",\"id\":");
+			bquote(&c, tc[i].id);
+			bputs(&c, ",\"name\":");
+			bquote(&c, tc[i].name);
+			bputs(&c, ",\"input\":");
+			bputs(&c, in);
+			bputs(&c, "}");
+		}
+		for (char *p = tc[i].in.s; p && *p; p++)
+			if (*p == '\n' || *p == '\r')
+				*p = ' ';
+		say("tool %s %s %s", tc[i].id, tc[i].name, in);
+	}
+	if (!oai)
+		bputs(&c, "]");
+	pthread_mutex_lock(&mu);
+	hist_add_raw("assistant", c.s);
+	struct timespec dl;
+	clock_gettime(CLOCK_REALTIME, &dl);
+	dl.tv_sec += 30;
+	for (;;) {
+		int all = 1;
+		for (int i = 0; i < ntc; i++)
+			if (!tc[i].result)
+				all = 0;
+		if (all || quitting || pthread_cond_timedwait(&cv, &mu, &dl))
+			break;
+	}
+	if (!oai)
+		bputs(&r, "[");
+	for (int i = 0; i < ntc; i++) {
+		if (oai)   /* (a "tool" message a result) */
+			bputs(&r, i ? ",{\"role\":\"tool\",\"tool_call_id\":" : "{\"role\":\"tool\",\"tool_call_id\":");
+		else bputs(&r, i ? ",{\"type\":\"tool_result\",\"tool_use_id\":" : "{\"type\":\"tool_result\",\"tool_use_id\":");
+		bquote(&r, tc[i].id);
+		bputs(&r, ",\"content\":");
+		bquote(&r, tc[i].result ? tc[i].result : "It didn't answer in time: it may not have been done.");
+		bputs(&r, "}");
+		free(tc[i].result), free(tc[i].in.s);
+		memset(&tc[i], 0, sizeof tc[i]);
+	}
+	if (!oai)
+		bputs(&r, "]");
+	ntc = 0;
+	hist_add_raw("user", r.s);
+	int stale = my_turn != turn || quitting;
+	pthread_mutex_unlock(&mu);
+	free(c.s), free(r.s);
+	if (!stale)
+		claude_turn(my_turn);
+}
+/* A sentence as it is to be said and shown (2026-12-04, the user: "our voice chat feature doesn't display markdown. I
+ * get ** and # and the TTS speaks those"): Markdown's marks taken off whatever the model wrote despite being asked not
+ * to: a heading's #, a quote's >, a list's - * + or "1." at a line's start, ** __ ` ~~ and lone * anywhere, a link's
+ * [words](address) as its words, a table's | as a comma, a rule (---) as nothing; spaces made single. "" when nothing
+ * is left to say */
+static void speakable(const char *in, char *o, size_t on)
+{
+	size_t k = 0;
+	int bol = 1;
+	for (const char *p = in; *p && k + 4 < on;) {
+		if (bol) {   /* (a line's start: its block marks) */
+			while (*p == ' ' || *p == '\t')
+				p++;
+			if (*p == '#') { while (*p == '#') p++; }
+			else if (*p == '>') p++;
+			else if ((*p == '-' || *p == '*' || *p == '+') && p[1] == ' ') p += 2;
+			else if (*p >= '0' && *p <= '9') {
+				const char *q = p;
+				while (*q >= '0' && *q <= '9') q++;
+				if ((*q == '.' || *q == ')') && q[1] == ' ') p = q + 2;
+			}
+			if ((*p == '-' || *p == '=' || *p == '_' || *p == '*') && strspn(p, "-=_* ") >= 3 && (!p[strspn(p, "-=_* ")] || p[strspn(p, "-=_* ")] == '\n'))
+				p += strspn(p, "-=_* ");   /* (a rule) */
+			bol = 0;
+			continue;
+		}
+		if (*p == '\n') { o[k++] = ' ', p++, bol = 1; continue; }
+		if (*p == '*' || *p == '`' || (*p == '_' && p[1] == '_') || (*p == '~' && p[1] == '~')) {
+			p += *p == '_' || *p == '~' ? 2 : 1;
+			continue;
+		}
+		if (*p == '|') {   /* (a table's cell: a comma after it) */
+			while (k && o[k - 1] == ' ')
+				k--;
+			if (k && o[k - 1] != ',')
+				o[k++] = ',', o[k++] = ' ';
+			p++;
+			continue;
+		}
+		if (*p == '[') {   /* [words](address): the words */
+			const char *cb = strchr(p, ']');
+			if (cb && cb[1] == '(' && strchr(cb, ')')) {
+				for (const char *q = p + 1; q < cb && k + 4 < on; q++) o[k++] = *q;
+				p = strchr(cb, ')') + 1;
+				continue;
+			}
+		}
+		o[k++] = *p++;
+	}
+	o[k] = 0;
+	size_t w = 0;   /* (spaces made single, none at the ends; a comma before a space only once) */
+	for (size_t i = 0; i < k; i++) {
+		if (o[i] == ' ' && (!w || o[w - 1] == ' ')) continue;
+		o[w++] = o[i];
+	}
+	while (w && (o[w - 1] == ' ' || o[w - 1] == ','))
+		w--;
+	o[w] = 0;
+}
+/* a piece of the answer's words: kept (ALL), and each sentence it completes (PEND) queued to be said, plain */
+static void words(Buf *pend, Buf *all, const char *piece, int *first, unsigned my_turn)
+{
+	size_t e;
+	bputs(pend, piece), bputs(all, piece);
+	while (pend->n && (e = sentence_end(pend->s, pend->n, *first))) {
+		char s[2048], plain[2048];
+		size_t sl = e < sizeof s - 1 ? e : sizeof s - 1;
+		memcpy(s, pend->s, sl), s[sl] = 0;
+		memmove(pend->s, pend->s + e, pend->n - e + 1), pend->n -= e;
+		while (pend->n && (pend->s[0] == ' ' || pend->s[0] == '\n'))
+			memmove(pend->s, pend->s + 1, pend->n--);
+		speakable(s, plain, sizeof plain);
+		if (plain[0])
+			sent_push(plain, my_turn), *first = 0;
+	}
+}
+static void claude_turn(unsigned my_turn)
+{
+	int stale;
+	pthread_mutex_lock(&mu);
+	answer_done = 0;
+	pthread_mutex_unlock(&mu);
+	char *body = claude_body();
+	int fd = open(REQ_JSON, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (fd < 0 || write(fd, body, strlen(body)) != (ssize_t)strlen(body)) {
+		if (fd >= 0)
+			close(fd);
+		free(body);
+		pthread_mutex_lock(&mu);
+		answer_done = 1;
+		pthread_mutex_unlock(&mu);
+		return;
+	}
+	close(fd);
+	free(body);
+	char *const av[] = {"curl", "-sS", "-N", "-m", "120", "-H", oai ? "@" HDR_LLM : "@" HDR_CLAUDE, "--data-binary", "@" REQ_JSON,
+			    oai ? llm_url : CLAUDE_URL, NULL};
+	int rfd;
+	pid_t pid = curl_start(av, &rfd);
+	if (pid < 0) {
+		pthread_mutex_lock(&mu);
+		answer_done = 1;
+		pthread_mutex_unlock(&mu);
+		return;
+	}
+	Buf line = {0}, pend = {0}, all = {0};
+	char buf[8192], piece[8192], err[300] = "";
+	int first = 1, end_asked = 0, in_end = 0;   /* end_call in this answer; its (empty) input is coming */
+	ssize_t r;
+	while ((r = read(rfd, buf, sizeof buf)) > 0) {
+		for (ssize_t i = 0; i < r; i++) {
+			if (buf[i] != '\n') {
+				bput(&line, buf + i, 1);
+				continue;
+			}
+			const char *l = line.s ? line.s : "";
+			static const char TD[] = "\"type\":\"text_delta\",\"text\":\"";
+			static const char PJ[] = "\"type\":\"input_json_delta\",\"partial_json\":\"";
+			const char *tx = strstr(l, TD), *pj = strstr(l, PJ);
+			if (oai) {   /* a Studio model's: delta.content (its words), delta.tool_calls, an error */
+				int data = !strncmp(l, "data:", 5);
+				const char *ct = data ? key_str(l, "content") : NULL;
+				if (data && strstr(l, "\"tool_calls\":["))
+					oai_tool_calls(l, piece, sizeof piece);
+				if ((l[0] == '{' || data) && strstr(l, "\"error\"")) {
+					const char *m = key_str(l, "message");
+					json_unstr(m ? m : "Your Studio refused it\"", err, sizeof err);
+				} else if (ct)
+					json_unstr_(ct, piece, sizeof piece, 1), words(&pend, &all, piece, &first, my_turn);
+				line.n = 0;
+				if (line.s)
+					line.s[0] = 0;
+				continue;
+			}
+			if (!strncmp(l, "data:", 5) && strstr(l, "\"content_block_start\""))
+				in_end = 0;
+			if (!strncmp(l, "data:", 5) && strstr(l, "\"content_block_start\"") && strstr(l, "\"type\":\"tool_use\"") &&
+			    strstr(l, "\"name\":\"end_call\"")) {
+				/* the call's own tool: nothing asked of the app, nothing kept in the history (the call is over) */
+				end_asked = in_end = 1;
+			} else if (!strncmp(l, "data:", 5) && strstr(l, "\"content_block_start\"") && strstr(l, "\"type\":\"tool_use\"") && ntc < NTOOL) {
+				const char *i = strstr(l, "\"id\":\""), *n = strstr(l, "\"name\":\"");
+				memset(&tc[ntc], 0, sizeof tc[ntc]);
+				if (i)
+					json_unstr(i + 6, tc[ntc].id, sizeof tc[ntc].id);
+				if (n)
+					json_unstr(n + 8, tc[ntc].name, sizeof tc[ntc].name);
+				ntc++;
+			} else if (pj && in_end) {
+				;
+			} else if (pj && ntc && !strncmp(l, "data:", 5)) {
+				json_unstr(pj + sizeof PJ - 1, piece, sizeof piece);
+				bputs(&tc[ntc - 1].in, piece);
+			} else if (tx && !strncmp(l, "data:", 5)) {
+				json_unstr_(tx + sizeof TD - 1, piece, sizeof piece, 1);
+				words(&pend, &all, piece, &first, my_turn);
+			} else if (strstr(l, "\"type\":\"error\"") || (l[0] == '{' && strstr(l, "\"error\""))) {
+				const char *m = strstr(l, "\"message\":\"");
+				if (m)
+					json_unstr(m + 11, err, sizeof err);
+			} else if (strstr(l, "\"stop_reason\":\"refusal\""))
+				snprintf(err, sizeof err, "Claude declined to answer that");
+			line.n = 0;
+			if (line.s)
+				line.s[0] = 0;
+		}
+	}
+	int cst = curl_end(pid, rfd);
+	if (pend.n && pend.s[0]) {
+		char plain[8192];
+		speakable(pend.s, plain, sizeof plain);
+		if (plain[0])
+			sent_push(plain, my_turn);
+	}
+	if (oai) {   /* a Studio model's end_call: out of the calls (nothing asked of the app, nothing kept) */
+		int k = 0;
+		for (int i = 0; i < ntc; i++) {
+			if (!strcmp(tc[i].name, "end_call")) {
+				end_asked = 1;
+				free(tc[i].in.s);
+				continue;
+			}
+			if (k != i)
+				tc[k] = tc[i];
+			k++;
+		}
+		ntc = k;
+		if (!all.n && !ntc && !end_asked && !err[0] && cst >= 0)   /* (nothing came: a busy or stopped server) */
+			snprintf(err, sizeof err, cst ? "Your Studio didn't answer" : "Your Studio's model said nothing");
+	}
+	pthread_mutex_lock(&mu);
+	stale = my_turn != turn;
+	answer_done = !(ntc && !stale);   /* (tools to run: Claude is asked again, and the answer goes on) */
+	if (end_asked && !stale && !err[0])
+		hangup = 1;   /* (the main loop ends the call once all of it is said; a word from you first: not) */
+	pthread_mutex_unlock(&mu);
+	if (err[0] && !stale)
+		say("err %s", err);
+	/* the history: what it said, "…" where you cut in (what was queued and not heard is lost either way) */
+	if (ntc && !stale) {
+		tools_run(my_turn, all.s ? all.s : "");
+		free(line.s), free(pend.s), free(all.s);
+		return;
+	}
+	ntc = 0;
+	if (all.n) {
+		if (stale)
+			bputs(&all, " …");
+		hist_add("assistant", all.s);
+	} else if (!stale) {
+		pthread_mutex_lock(&mu);
+		if (barge_held)   /* (you are being heard: the pause comes back to nothing to say) */
+			barge_state = LISTENING;
+		else
+			set_state(LISTENING);
+		pthread_mutex_unlock(&mu);
+	}
+	free(line.s), free(pend.s), free(all.s);
+}
+static void *worker_main(void *arg)
+{
+	(void)arg;
+	for (;;) {
+		pthread_mutex_lock(&mu);
+		while (!quitting && !utt_ready && !first_msg && !send_req)
+			pthread_cond_wait(&cv, &mu);
+		if (quitting) {
+			pthread_mutex_unlock(&mu);
+			return NULL;
+		}
+		char *fm = first_msg;
+		int fk = first_kind;
+		first_msg = NULL;
+		if (!fm && !utt_ready) {   /* `send`, with every held phrase written out: what was kept is the turn */
+			char *all = held[0] ? strdup(held) : NULL;
+			held[0] = 0, send_req = 0;
+			unsigned st = turn;
+			if (all)
+				set_state(THINKING);
+			pthread_mutex_unlock(&mu);
+			if (all) {
+				hist_add("user", all);
+				claude_turn(st);
+				free(all);
+			}
+			continue;
+		}
+		int hold = !fm && utt_hold, barge = !fm && !hold && utt_barge;
+		if (!fm)
+			utt_ready = 0;
+		unsigned t = turn;
+		size_t n = ncopy;
+		if (fm)
+			set_state(THINKING);
+		pthread_mutex_unlock(&mu);
+		if (hold) {   /* a held phrase: its words shown and kept for `send` */
+			char said[4000];
+			write_utt(utt_copy, n);
+			int bad = transcribe(said, sizeof said) || !said[0];
+			pthread_mutex_lock(&mu);
+			if (bad)
+				say("unheard");
+			else {
+				size_t k = strlen(held);
+				if (k + strlen(said) + 2 < sizeof held)
+					snprintf(held + k, sizeof held - k, "%s%s", k ? " " : "", said);
+				say("heard %s", said);
+			}
+			pthread_mutex_unlock(&mu);
+			continue;
+		}
+		if (fm) {   /* (what the app handed: the call's first turn, as if said) */
+			if (fk != 1)
+				say(fk == 2 ? "typed %s" : "you %s", fm);
+			hist_add("user", fm);
+			claude_turn(t);
+			free(fm);
+			continue;
+		}
+		converse(t, n, barge);
+	}
+}
+
+/* ---- the call ------------------------------------------------------------------------------------------------------ */
+static void on_term(int s) { (void)s; quitting = 1; }
+
+int main(int argc, char **argv)
+{
+	char addr[18];
+	int effort_given = 0;
+	if (argc > 1 && argv[1][0] != '-' && model_ok(argv[1]))
+		snprintf(model, sizeof model, "%s", argv[1]);
+	oai = !llm_is_claude(model);
+	if (argc > 2 && voice_ok(argv[2]))
+		snprintf(voice, sizeof voice, "%s", argv[2]), voice_given = 1;
+	if (argc > 3)
+		speed = speed_ok(atof(argv[3]));
+	for (int i = 1; i < argc; i++) {   /* (the options, after the positional three) */
+		if (!strcmp(argv[i], "--end-tool"))
+			end_tool = 1;
+		else if (!strcmp(argv[i], "--wave"))
+			waves = 1;
+		else if (!strcmp(argv[i], "--long"))
+			long_replies = 1;
+		else if (!strcmp(argv[i], "--ptt"))
+			ptt = 1;
+		else if (i + 1 < argc && !strcmp(argv[i], "--prompt"))
+			prompt_extra = file_text(argv[++i], 4 << 20);   /* (16 KB until 2026-12-03: what a call is about goes in it now) */
+		else if (i + 1 < argc && !strcmp(argv[i], "--effort")) {
+			i++;
+			int word = argv[i][0] && strlen(argv[i]) < sizeof effort && strspn(argv[i], "abcdefghijklmnopqrstuvwxyz") == strlen(argv[i]);
+			if (oai ? word : !strcmp(argv[i], "low") || !strcmp(argv[i], "medium") || !strcmp(argv[i], "high"))
+				snprintf(effort, sizeof effort, "%s", argv[i]), effort_given = 1;   /* (a Studio model's: its reasoning_effort) */
+		} else if (i + 1 < argc && !strcmp(argv[i], "--tools")) {
+			char *t = file_text(argv[++i], 256 << 10), *a = t ? strchr(t, '[') : NULL, *z = t ? strrchr(t, ']') : NULL;
+			if (a && z && z > a) {   /* (the array's inside: the call's own tool may join it) */
+				*z = 0;
+				tools_inner = strdup(a + 1);
+				for (char *q = tools_inner; *q; q++)
+					if (*q != ' ' && *q != '\n' && *q != '\t')
+						goto has;
+				free(tools_inner), tools_inner = NULL;
+			has:;
+			}
+			free(t);
+		}
+	}
+	if (oai && !effort_given)
+		effort[0] = 0;   /* (a Studio model: the server's own default) */
+	if (argc > 1 && !strcmp(argv[argc - 1], "--body")) {   /* (by hand: the request a first "Hello" would make, and out) */
+		hist_add("user", "Hello");
+		puts(claude_body());
+		return 0;
+	}
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGTERM, on_term);
+	lp_init();
+	if (keys())
+		return 1;
+	sco_fd = sco_open(addr, NULL);
+	if (sco_fd < 0)
+		return 1;
+	pthread_t rx, tx, tts, wk;
+	pthread_create(&tx, NULL, tx_main, NULL);
+	pthread_create(&tts, NULL, tts_main, NULL);
+	pthread_create(&rx, NULL, rx_main, NULL);
+	pthread_create(&wk, NULL, worker_main, NULL);
+	/* the call starts by listening (2026-11-30, the user: "I don't like the agent starts the conversation by talking.. it
+	 * should start by listening"; until then Claude's turn came first: "greet me in a few words") */
+	say("state listening");
+	/* stdin: `end`, or EOF (the app gone), `speed F`; ten times a second: an answer all said → listening again */
+	static char in[20000];   /* (a tool's result is a line of up to 8 kB) */
+	size_t nin = 0;
+	while (!quitting) {
+		struct pollfd p = {0, POLLIN, 0};
+		if (poll(&p, 1, 100) > 0) {
+			ssize_t r = read(0, in + nin, sizeof in - 1 - nin);
+			if (r <= 0)
+				quitting = 1;
+			else {
+				nin += (size_t)r;
+				in[nin] = 0;
+				char *l = in, *nl;
+				while ((nl = strchr(l, '\n'))) {
+					*nl = 0;
+					if (!strcmp(l, "end"))
+						quitting = 1;
+					else if (!strncmp(l, "result ", 7)) {   /* `result ID TEXT`: a tool's answer */
+						char *sp = strchr(l + 7, ' ');
+						pthread_mutex_lock(&mu);
+						for (int i = 0; sp && i < ntc; i++)
+							if (!tc[i].result && (size_t)(sp - (l + 7)) == strlen(tc[i].id) && !strncmp(l + 7, tc[i].id, strlen(tc[i].id))) {
+								tc[i].result = strdup(sp + 1);
+								for (char *c = tc[i].result; c && *c; c++)   /* (its line ends came as \v: one line a result) */
+									if (*c == '\v') *c = '\n';
+							}
+						pthread_cond_broadcast(&cv);
+						pthread_mutex_unlock(&mu);
+					} else if ((!strncmp(l, "first ", 6) && l[6]) || (!strncmp(l, "open ", 5) && l[5]) ||
+						   (!strncmp(l, "say ", 4) && l[4])) {
+						/* a turn in text: the call's first (as if said), a stage direction (not shown: Claude
+						 * opens), or typed at any time: that one cuts in as a voice would */
+						int k = l[0] == 'f' ? 0 : l[0] == 'o' ? 1 : 2;
+						pthread_mutex_lock(&mu);
+						if (k == 2)
+							cut_in(), hangup = 0;
+						free(first_msg);
+						first_msg = strdup(strchr(l, ' ') + 1), first_kind = k;
+						pthread_cond_broadcast(&cv);
+						pthread_mutex_unlock(&mu);
+					} else if (!strncmp(l, "ptt ", 4)) {   /* push to talk on or off (a phrase being heard goes on) */
+						pthread_mutex_lock(&mu);
+						ptt = l[4] == '1';
+						if (!ptt && held[0])   /* (words held and not sent: answered now, the voice's turns from here) */
+							send_req = 1, pthread_cond_broadcast(&cv);
+						say("note push to talk %s", ptt ? "on" : "off");
+						pthread_mutex_unlock(&mu);
+					} else if (!strcmp(l, "talk")) {   /* a phrase begins now: an answer being said or thought stops */
+						pthread_mutex_lock(&mu);
+						/* (an answer being thought or said stops; nothing else: a held phrase still being written
+						 * out goes on, its words kept, when you talk again at once) */
+						if (state == THINKING || state == SPEAKING)
+							cut_in();
+						if (state != HEARING) {
+							phrase_begin();
+							if (ptt)
+								cue(1);
+						}
+						pthread_mutex_unlock(&mu);
+					} else if (!strcmp(l, "pause")) {   /* … ends, written out and kept: more can be said */
+						pthread_mutex_lock(&mu);
+						if (state == HEARING)
+							phrase_hold();
+						pthread_mutex_unlock(&mu);
+					} else if (!strcmp(l, "send")) {   /* … and ends: answered (push to talk: with all that was kept) */
+						pthread_mutex_lock(&mu);
+						if (ptt) {
+							if (state == HEARING)
+								phrase_hold();
+							send_req = 1;
+							pthread_cond_broadcast(&cv);
+						} else if (state == HEARING)
+							phrase_end(FRAMES_SURE);
+						pthread_mutex_unlock(&mu);
+					} else if (!strncmp(l, "speed ", 6)) {
+						pthread_mutex_lock(&mu);
+						speed = speed_ok(atof(l + 6));
+						pthread_mutex_unlock(&mu);
+					}
+					l = nl + 1;
+				}
+				nin = strlen(l);
+				memmove(in, l, nin + 1);
+				if (nin == sizeof in - 1)
+					nin = 0;   /* (a line too long: dropped) */
+			}
+		}
+		pthread_mutex_lock(&mu);
+		/* (less than a packet left is all said: the sender waits for a whole one, so with `!tx_len` here the call
+		 * stayed "speaking" after every answer whose samples didn't fill the last packet, and a short reply, which
+		 * isn't a barge-in's quarter second of sure voice, went unheard: the first real call, 2026-11-30) */
+		if (state == SPEAKING && answer_done && !sq_len && tx_len < (size_t)sco_tx_samples() && sco_now() > tx_busy_until) {
+			tx_len = 0;
+			set_state(LISTENING);
+		}
+		if (hangup && state == LISTENING && answer_done) {   /* (end_call: its last sentence has been said) */
+			say("hangup");
+			quitting = 1;
+		}
+		pthread_mutex_unlock(&mu);
+	}
+	pthread_mutex_lock(&mu);
+	turn++, tx_len = 0;
+	pthread_cond_broadcast(&cv);
+	pthread_mutex_unlock(&mu);
+	kill_kids();
+	pthread_join(wk, NULL);
+	pthread_join(tts, NULL);
+	pthread_join(tx, NULL);
+	pthread_join(rx, NULL);
+	sco_close(sco_fd, addr);
+	unlink(HDR_CLAUDE), unlink(HDR_LLM), unlink(HDR_ABV), unlink(UTT_WAV), unlink(REQ_JSON), unlink(TTS_JSON);
+	say("ended");
+	return 0;
+}

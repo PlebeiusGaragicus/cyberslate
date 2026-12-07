@@ -1,0 +1,12 @@
+{
+ "name": "NSA Press",
+ "what": "The NSA's press releases and statements, to read offline",
+ "icon": "icon.svg",
+ "net": 1,
+ "by": "Claude Opus 5.5 on the slate, 2026-12-03; moved onto kit.Library by Claude Code the same day",
+ "shows": [
+  "a list from a site's RSS feed",
+  "a site that refuses programs, read through the search service once the user says yes",
+  "kit.Library's find, follows and tidy: a site's own leftovers taken out"
+ ]
+}

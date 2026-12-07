@@ -1,0 +1,11 @@
+{
+ "name": "Eyeball",
+ "what": "How good are your eyes?",
+ "icon": "eye",
+ "by": "Claude Code, 2026-11-29: the C game made Python, move for move",
+ "shows": [
+  "dragging something under the finger without covering it (a layer the slate redraws as the finger moves)",
+  "seven puzzles, each scored",
+  "geometry drawn with lines and discs"
+ ]
+}

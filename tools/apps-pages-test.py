@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""
+tools/apps-pages-test.py — Apps in pages (2026-11-30: "allow for the app home screen to scroll left and right … just
+have a dot(s)") on the Mac by real touches, two rows a page (KAPPS_APPS_ROWS=2) so the seed's apps make more than one:
+a swipe left shows the next page, its first tile opens the ninth app (Papers), a swipe right goes back, and there is no
+page before the first or after the last. The pages are in two parts (2026-12-02: "The first page is for 'first party'
+apps … the first app on the second page is the 'Vibe code' app and all vibe coded apps follow it and are never shown
+on the first page"): the built-in apps end with Settings, the page they end on keeps its empty places, and the next
+page starts with Vibe code, the vibe-coded apps after it.
+Usage: python3 -I tools/apps-pages-test.py [BUILD_DIR/rossini-host]
+"""
+import os, sys
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, f"{root}/tools")
+import drive
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+ok = []
+def check(n, g, why=""): ok.append(g); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + why))
+s = drive.Slate("apps", host=host, env={"KAPPS_APPS_ROWS": "2"})
+def pages(): return [l.split("apps: page ")[1] for l in s.logtext().splitlines() if "apps: page " in l]
+s.swipe(150, 500, 600, 500)                      # right, on the first page: nowhere to go
+check("no page before the first", pages() == [])
+s.swipe(600, 500, 150, 500)                      # left: the second page
+check("a swipe left: the second page", pages() == ["2 of 3"])
+s.tap(117, 148, 1.2)                             # its first tile: the ninth app
+check("its first tile opens Papers", s.logged("apps: open papers") or s.logged("open papers"))
+s.tap(40, 44, 1.0)                               # ✕: back to Apps, the page as it was
+s.swipe(600, 500, 150, 500)                      # (the tiles fill a third page with 2 rows a page)
+s.swipe(600, 500, 150, 500)
+check("back in Apps on that page; a swipe left: the third, and no page after the last", pages() == ["2 of 3", "3 of 3"])
+s.tap(117, 148, 1.5)                             # the third page's first tile: the Vibe code app
+check("the page after the built-in apps starts with Vibe code", s.logged("apps: open vibecoder"))
+s.tap(40, 44, 1.0)
+s.tap(292, 148, 1.2)                             # … then the vibe-coded apps: Pink Noise
+check("… and a vibe-coded app follows it", s.logged("apps: open pinknoise"))
+s.tap(40, 44, 1.0)
+s.swipe(150, 500, 600, 500)                      # the second page: Papers … Talk, Settings, and two places left empty
+n = len(s.logtext())
+s.tap(466, 324, 1.0); s.tap(641, 324, 1.0)       # (its seventh and eighth places)
+check("the built-in apps' last page keeps its empty places: no vibe-coded app there", pages()[-1] == "2 of 3" and "apps: open" not in s.logtext()[n:], s.logtext()[n:])
+s.tap(292, 324, 1.2)                             # its sixth: Settings, the last of the built-in
+s.tap(117, 148, 1.2)                             # (the folder's first: Wi-Fi)
+check("Settings is the last of the built-in apps", "apps: open wifi" in s.logtext()[n:], s.logtext()[n:])
+s.tap(40, 44, 1.0); s.tap(40, 44, 1.0)
+s.swipe(600, 500, 150, 500)
+s.swipe(150, 500, 600, 500)
+s.swipe(150, 500, 600, 500)
+check("two swipes right: the first", pages() == ["2 of 3", "3 of 3", "2 of 3", "3 of 3", "2 of 3", "1 of 3"], str(pages()))
+s.tap(117, 148, 0.8)
+check("the first page's first tile is Kindle's", s.logged("apps: return to Kindle"))
+print(s.logtext()[-1500:]) if not all(ok) else None
+s.close()
+print("all as expected" if all(ok) else "NOT as expected")

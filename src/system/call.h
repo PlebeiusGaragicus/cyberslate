@@ -1,0 +1,54 @@
+/*
+ * call.h — a spoken call through the headset, for whoever starts one (call.c; docs/proposal-debate.md).
+ * One call at a time on the slate. With Claude: the caller says who Claude is and what the call is for (prompt),
+ * what it can do (tools) and gets every line of the call back; rossini-butler does the audio, the ears, the voice and
+ * the turns. With one of ABVStudio's voices (`contact`, 2026-12-01, docs/proposal-duplex-call.md): a full-duplex
+ * speech model answers, listening and talking at once; rossini-duplex carries the sound both ways. No prompt, no
+ * tools, nothing typed: the Studio knows the contact.
+ */
+#ifndef CALL_H
+#define CALL_H
+#include <stddef.h>
+
+/* WHAT, V: "state" listening|hearing|thinking|speaking (a Studio voice: ringing|listening|speaking) · "you" TEXT (heard, or the `first` handed) · "typed" TEXT
+ * (call_say's) · "heard" TEXT (a held phrase written out, after call_pause: kept for call_send) · "agent" TEXT (a sentence as it starts to be said) · "cut" (you cut in: what was being said stops) ·
+ * "tool" `ID NAME JSON` (Claude called one of the caller's tools: do it, answer with call_tool_result) · "err" TEXT ·
+ * "ending" (hanging up) · "ended" (over: the last line, always) · "wave" `L B0 … B19` (asked for with CallOpts.wave:
+ * what the microphone hears, every 0.18 s all the call: vglyph.h draws it) · "unheard" (push to talk: a phrase sent held
+ * no voice) */
+typedef void (*CallLine)(const char *what, const char *v, void *ctx);
+typedef struct {
+	const char *owner;    /* who starts it, for the log and the refusals ("Voice mode", a Python app's name) */
+	const char *model;    /* claude-…, or one of the Studio's (llm.env's endpoint: its tools given as Claude's all the
+				 same, turned into chat completions' here); NULL: call_defaults' */
+	const char *voice;    /* one of the Studio's voice ids; NULL: call_defaults' */
+	double speed;         /* 0.5–2; 0: call_defaults' */
+	const char *prompt;   /* the caller's instructions, after the medium's rules (NULL: none) */
+	const char *tools;    /* a JSON array of Claude tools (NULL: none) */
+	int can_end;          /* Claude may hang up itself (end_call) */
+	int wave;             /* "wave" lines wanted (the caller shows the voice's glyph) */
+	int ptt;              /* push to talk from the start (call_ptt: the caller's toggle) */
+	int long_replies;     /* full, detailed answers (said and shown) instead of a phone call's short turns */
+	const char *first;    /* the call's first turn, as if said (shown as yours); NULL: it starts by listening */
+	const char *open;     /* … or a stage direction, not shown: Claude speaks first */
+	const char *contact;  /* one of ABVStudio's voices instead of Claude: a contact's id in its Phone (the rest above unused) */
+	const char *engine;   /* … answered by this model (haru, personaplex, moshi); NULL: the contact's own */
+} CallOpts;
+int call_start(const CallOpts *o, CallLine cb, void *ctx, char *why, size_t n);   /* 0: refused, WHY a sentence to show */
+void call_end(void);                                   /* hang up: "ending", then "ended" */
+void call_tick(void);                                  /* (rossini's tick) a helper that won't end is stopped */
+void call_say(const char *text);                       /* a typed turn: answered aloud as speech is */
+void call_speed(double f);                             /* from the next sentence on */
+void call_mute(int on);                                /* a Studio voice's call: silence is sent instead of the mic */
+void call_ptt(int on);                                 /* push to talk on (the voice alone starts no turn) or off */
+void call_talk(void);                                  /* … a phrase begins now (an answer being said stops) */
+void call_pause(void);                                 /* … and ends, written out (`heard`), not answered: say more */
+void call_send(void);                                  /* … and what was said is answered (a phrase being heard ends) */
+int call_model_ok(const char *m);                      /* a model id the call takes (letters, digits, _ . : / -) */
+void call_tool_result(const char *id, const char *text);
+int call_busy(void);                                   /* a call is on, whoever's */
+const char *call_owner(void);                          /* … whose ("" when none) */
+void call_defaults(char *model, size_t mn, char *voice, size_t vn, double *speed);   /* Voice mode's settings (butler.conf) */
+extern const char *call_cmd;                           /* rossini-butler (set by rossini); NULL: none here */
+extern const char *talk_cmd;                           /* rossini-duplex, a Studio voice's call; NULL: none here */
+#endif

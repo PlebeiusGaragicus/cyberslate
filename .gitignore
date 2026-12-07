@@ -1,0 +1,22 @@
+# Build outputs & local caches (no binaries in git)
+.build/
+bin/
+*.o
+*.d
+*.a
+*.so
+*.ko
+
+# User-local SSH keys, host config, and device state
+ssh/
+config/
+vibecode/
+firmware/
+
+# Python & macOS junk
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+._*
+*.swp

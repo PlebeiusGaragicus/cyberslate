@@ -1,0 +1,82 @@
+{
+ "resultCount": 11,
+ "results": [
+  {
+   "collectionName": "The Tidewater Hour",
+   "artistName": "Marrow Community Radio",
+   "feedUrl": "https://feeds.radio-marrow.invalid/tidewater.xml",
+   "artworkUrl100": "",
+   "artworkUrl600": ""
+  },
+  {
+   "collectionName": "Slow Machines",
+   "artistName": "Ansel Brightwater & Odile Ferrant",
+   "feedUrl": "https://slowmachines.invalid/feed",
+   "artworkUrl100": "",
+   "artworkUrl600": ""
+  },
+  {
+   "collectionName": "Tide and Time",
+   "artistName": "The Marrow Harbour Board",
+   "feedUrl": "https://tide-and-time.invalid/feed",
+   "artworkUrl100": "",
+   "artworkUrl600": ""
+  },
+  {
+   "collectionName": "High Tide, Low Budget",
+   "artistName": "Fenwick Dale",
+   "feedUrl": "https://high-tide-low-budget.invalid/feed",
+   "artworkUrl100": "",
+   "artworkUrl600": ""
+  },
+  {
+   "collectionName": "The Tidal Zone: Conversations at the Edge of the Water With People Who Stayed Too Long",
+   "artistName": "Isolde Penhallow",
+   "feedUrl": "https://the-tidal-zone:-conversations-at-the-edge-of-the-water-with-people-who-stayed-too-long.invalid/feed",
+   "artworkUrl100": "",
+   "artworkUrl600": ""
+  },
+  {
+   "collectionName": "Tidewrack",
+   "artistName": "Petra Vance",
+   "feedUrl": "https://tidewrack.invalid/feed",
+   "artworkUrl100": "",
+   "artworkUrl600": ""
+  },
+  {
+   "collectionName": "Neap",
+   "artistName": "Caspian Wray",
+   "feedUrl": "https://neap.invalid/feed",
+   "artworkUrl100": "",
+   "artworkUrl600": ""
+  },
+  {
+   "collectionName": "Spring Tides for Beginners",
+   "artistName": "Dorothea Lark",
+   "feedUrl": "https://spring-tides-for-beginners.invalid/feed",
+   "artworkUrl100": "",
+   "artworkUrl600": ""
+  },
+  {
+   "collectionName": "Tidy",
+   "artistName": "Rufus Calloway",
+   "feedUrl": "https://tidy.invalid/feed",
+   "artworkUrl100": "",
+   "artworkUrl600": ""
+  },
+  {
+   "collectionName": "Riptide Radio",
+   "artistName": "Sunniva Holt",
+   "feedUrl": "https://riptide-radio.invalid/feed",
+   "artworkUrl100": "",
+   "artworkUrl600": ""
+  },
+  {
+   "collectionName": "Betide",
+   "artistName": "Anselm Pike",
+   "feedUrl": "https://betide.invalid/feed",
+   "artworkUrl100": "",
+   "artworkUrl600": ""
+  }
+ ]
+}

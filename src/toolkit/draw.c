@@ -1,0 +1,477 @@
+/*
+ * draw.c — the framebuffer, scaling, and antialiased shapes.
+ *
+ * Shapes are drawn by signed distance: for each pixel near the shape, the
+ * distance d (device px, negative inside) from the pixel centre to the edge
+ * gives the coverage clamp(0.5 - d, 0, 1), which is blended towards the grey.
+ * Rows are limited to the span the shape can touch, so a long thin line or a
+ * big card costs little more than its edge pixels.
+ */
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "ui.h"
+
+int W, H, stride;
+double U = 1, OX, OY;
+unsigned char *fb;
+int inv_gray;   /* the fb stores 255 - grey (some Kindles) */
+
+static Rect clip;
+
+double X(double x) { return OX + x * U; }
+double Y(double y) { return OY + y * U; }
+int px(double v) { return (int)lround(v * U); }
+double ux(int devx) { return (devx - OX) / U; }
+double uy(int devy) { return (devy - OY) / U; }
+
+Rect drect(double x, double y, double w, double h) {
+	int x0 = (int)lround(X(x)), y0 = (int)lround(Y(y));
+	int x1 = (int)lround(X(x + w)), y1 = (int)lround(Y(y + h));
+	return (Rect){x0, y0, x1 - x0, y1 - y0};
+}
+Rect rect_clamp(Rect r) {
+	if (r.x < 0) r.w += r.x, r.x = 0;
+	if (r.y < 0) r.h += r.y, r.y = 0;
+	if (r.x + r.w > W) r.w = W - r.x;
+	if (r.y + r.h > H) r.h = H - r.y;
+	if (r.w < 0) r.w = 0;
+	if (r.h < 0) r.h = 0;
+	return r;
+}
+int rect_empty(Rect r) { return r.w <= 0 || r.h <= 0; }
+Rect rect_union(Rect a, Rect b) {
+	if (rect_empty(a)) return b;
+	if (rect_empty(b)) return a;
+	int x0 = a.x < b.x ? a.x : b.x, y0 = a.y < b.y ? a.y : b.y;
+	int x1 = a.x + a.w > b.x + b.w ? a.x + a.w : b.x + b.w;
+	int y1 = a.y + a.h > b.y + b.h ? a.y + a.h : b.y + b.h;
+	return (Rect){x0, y0, x1 - x0, y1 - y0};
+}
+Rect full_screen(void) { return (Rect){0, 0, W, H}; }
+
+void set_clip(Rect r) { clip = rect_clamp(r); }
+void clear_clip(void) { clip = full_screen(); }
+Rect current_clip(void) { return clip; }
+
+/* ---- pixels ------------------------------------------------------------------ */
+static inline unsigned char enc(int g) { return (unsigned char)(inv_gray ? 255 - g : g); }
+static inline int dec(unsigned char v) { return inv_gray ? 255 - v : v; }
+
+/* blend pixel (x,y) towards g by coverage a (0..255); no clip check */
+static inline void blend(int x, int y, int g, int a) {
+	unsigned char *p = fb + (size_t)y * stride + x;
+	if (a >= 255) { *p = enc(g); return; }
+	int d = dec(*p);
+	*p = enc(d + ((g - d) * a + 127) / 255);
+}
+static void span(int y, int x0, int x1, int g) {   /* solid, [x0, x1) */
+	if (y < clip.y || y >= clip.y + clip.h) return;
+	if (x0 < clip.x) x0 = clip.x;
+	if (x1 > clip.x + clip.w) x1 = clip.x + clip.w;
+	if (x1 > x0) memset(fb + (size_t)y * stride + x0, enc(g), x1 - x0);
+}
+
+void clear_screen(int g) {
+	for (int y = 0; y < H; y++) memset(fb + (size_t)y * stride, enc(g), W);
+}
+
+void fill_rect(double x, double y, double w, double h, int g) {
+	Rect r = drect(x, y, w, h);
+	for (int j = r.y; j < r.y + r.h; j++) span(j, r.x, r.x + r.w, g);
+}
+void hline(double x0, double x1, double y, double t, int g) {
+	int th = px(t);
+	if (th < 1) th = 1;
+	int yy = (int)lround(Y(y));
+	for (int j = yy; j < yy + th; j++) span(j, (int)lround(X(x0)), (int)lround(X(x1)), g);
+}
+
+/* ---- signed distance shapes ------------------------------------------------------ */
+typedef double (*sdf_fn)(double x, double y, const double *k);
+
+/* draw the shape whose sdf is f over device bbox [x0,x1)x[y0,y1); the optional
+ * row function narrows each row to [*a, *b) */
+typedef void (*row_fn)(int y, const double *k, double *a, double *b);
+static void shade(int x0, int y0, int x1, int y1, sdf_fn f, row_fn rf, const double *k, int g) {
+	if (x0 < clip.x) x0 = clip.x;
+	if (y0 < clip.y) y0 = clip.y;
+	if (x1 > clip.x + clip.w) x1 = clip.x + clip.w;
+	if (y1 > clip.y + clip.h) y1 = clip.y + clip.h;
+	for (int y = y0; y < y1; y++) {
+		int a = x0, b = x1;
+		if (rf) {
+			double fa, fb_;
+			rf(y, k, &fa, &fb_);
+			if (fa > a) a = (int)floor(fa);
+			if (fb_ < b) b = (int)ceil(fb_);
+		}
+		for (int x = a; x < b; x++) {
+			double d = f(x + 0.5, y + 0.5, k);
+			if (d >= 0.5) continue;
+			if (d <= -0.5) {
+				/* run of solid pixels: find its end cheaply by stepping */
+				blend(x, y, g, 255);
+				continue;
+			}
+			blend(x, y, g, (int)((0.5 - d) * 255 + 0.5));
+		}
+	}
+}
+
+/* rounded box: k = cx, cy, half w, half h, radius */
+static double sdf_rbox(double x, double y, const double *k) {
+	double qx = fabs(x - k[0]) - k[2] + k[4], qy = fabs(y - k[1]) - k[3] + k[4];
+	double ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
+	double in = qx > qy ? qx : qy;
+	return hypot(ox, oy) + (in < 0 ? in : 0) - k[4];
+}
+
+static void rbox(double x0, double y0, double x1, double y1, double r, int g) {   /* device coords */
+	double hw = (x1 - x0) / 2, hh = (y1 - y0) / 2;
+	if (hw <= 0 || hh <= 0) return;
+	if (r > hw) r = hw;
+	if (r > hh) r = hh;
+	if (r < 0) r = 0;
+	double k[5] = {(x0 + x1) / 2, (y0 + y1) / 2, hw, hh, r};
+	int iy0 = (int)floor(y0), iy1 = (int)ceil(y1), ix0 = (int)floor(x0), ix1 = (int)ceil(x1);
+	/* middle rows (below the corners) are solid between the AA edges */
+	int sy0 = (int)ceil(y0 + r + 1), sy1 = (int)floor(y1 - r - 1);
+	int sx0 = (int)ceil(x0 + 1), sx1 = (int)floor(x1 - 1);
+	for (int y = iy0; y < iy1; y++) {
+		/* a row through the corners (a pill and a disc are nothing else; 2026-11-15: every pixel of such a row went
+		 * through the SDF): its pixels at least 1.5 px inside the edge are solid, the same grey the SDF gives them,
+		 * found from the corner's circle; only the few at each end are shaded */
+		if (r >= 2 && !(y >= sy0 && y < sy1 && sx1 > sx0)) {
+			double qy = fabs(y + 0.5 - k[1]) - hh + r, in = r - 1.5;
+			if (qy < 0) qy = 0;
+			if (qy < in) {
+				double ws = hw - r + sqrt(in * in - qy * qy) - 1.0;   /* half the solid run */
+				int xa = (int)ceil(k[0] - ws - 0.5), xb = (int)floor(k[0] + ws - 0.5);   /* (pixel centres within it) */
+				if (ws > 0 && xb >= xa) {
+					shade(ix0, y, xa, y + 1, sdf_rbox, NULL, k, g);
+					span(y, xa, xb + 1, g);
+					shade(xb + 1, y, ix1, y + 1, sdf_rbox, NULL, k, g);
+					continue;
+				}
+			}
+		}
+		if (y >= sy0 && y < sy1 && sx1 > sx0) {
+			shade(ix0, y, sx0, y + 1, sdf_rbox, NULL, k, g);
+			span(y, sx0, sx1, g);
+			shade(sx1, y, ix1, y + 1, sdf_rbox, NULL, k, g);
+		} else {
+			shade(ix0, y, ix1, y + 1, sdf_rbox, NULL, k, g);
+		}
+	}
+}
+
+void round_rect(double x, double y, double w, double h, double r, int g) {
+	rbox(X(x), Y(y), X(x + w), Y(y + h), r * U, g);
+}
+
+/* outline: k = outer box (5) + inner box (5) */
+static double sdf_rframe(double x, double y, const double *k) {
+	double o = sdf_rbox(x, y, k), i = sdf_rbox(x, y, k + 5);
+	return o > -i ? o : -i;
+}
+void round_frame(double x, double y, double w, double h, double r, double t, int g) {
+	double x0 = X(x), y0 = Y(y), x1 = X(x + w), y1 = Y(y + h), tt = t * U, rr = r * U;
+	double hw = (x1 - x0) / 2, hh = (y1 - y0) / 2;
+	if (hw <= 0 || hh <= 0) return;
+	if (rr > hw) rr = hw;
+	if (rr > hh) rr = hh;
+	double ri = rr - tt;
+	if (ri < 0) ri = 0;
+	double k[10] = {(x0 + x1) / 2, (y0 + y1) / 2, hw, hh, rr, (x0 + x1) / 2, (y0 + y1) / 2, hw - tt, hh - tt, ri};
+	int iy0 = (int)floor(y0), iy1 = (int)ceil(y1), ix0 = (int)floor(x0), ix1 = (int)ceil(x1);
+	int sy0 = (int)ceil(y0 + rr + 1), sy1 = (int)floor(y1 - rr - 1);
+	int ex = (int)ceil(tt + 2);
+	/* the columns between the corners (1 px inside them, for both boxes): there the SDF doesn't change along a row of
+	 * the top and bottom bands, so it's worked out once a row (2026-11-15: a card's frame cost 3× its fill) */
+	double hc = fmin(hw - rr, (hw - tt) - ri) - 1.0;
+	int ca = (int)ceil(k[0] - hc - 0.5), cb = (int)floor(k[0] + hc - 0.5);
+	for (int y = iy0; y < iy1; y++) {
+		if (hc > 0 && cb >= ca && !(y >= sy0 && y < sy1 && ix1 - ix0 > 2 * ex)) {
+			double qo = fabs(y + 0.5 - k[1]) - k[3] + k[4], qi = fabs(y + 0.5 - k[6]) - k[8] + k[9];
+			int known = 0, a = 0;   /* a: the coverage there, 0–255 */
+			if (qo > 0 && qi > 0) {   /* (as sdf_rbox with no x part: hypot(0, q) = q) */
+				double o = qo - k[4], i = qi - k[9], d = o > -i ? o : -i;
+				known = 1, a = d >= 0.5 ? 0 : d <= -0.5 ? 255 : (int)((0.5 - d) * 255 + 0.5);
+			} else if (qi <= 0 && k[9] >= 0.5) known = 1, a = 0;   /* (inside the inner box: nothing) */
+			if (known) {
+				shade(ix0, y, ca, y + 1, sdf_rframe, NULL, k, g);
+				if (a >= 255) span(y, ca, cb + 1, g);
+				else if (a > 0 && y >= clip.y && y < clip.y + clip.h) {
+					int xa = ca < clip.x ? clip.x : ca, xb = cb + 1 > clip.x + clip.w ? clip.x + clip.w : cb + 1;
+					for (int x = xa; x < xb; x++) blend(x, y, g, a);
+				}
+				shade(cb + 1, y, ix1, y + 1, sdf_rframe, NULL, k, g);
+				continue;
+			}
+		}
+		if (y >= sy0 && y < sy1 && ix1 - ix0 > 2 * ex) {
+			shade(ix0, y, ix0 + ex, y + 1, sdf_rframe, NULL, k, g);
+			shade(ix1 - ex, y, ix1, y + 1, sdf_rframe, NULL, k, g);
+		} else {
+			shade(ix0, y, ix1, y + 1, sdf_rframe, NULL, k, g);
+		}
+	}
+}
+
+/* capsule: k = ax, ay, bx, by, radius */
+static double sdf_capsule(double x, double y, const double *k) {
+	double pax = x - k[0], pay = y - k[1], bax = k[2] - k[0], bay = k[3] - k[1];
+	double l2 = bax * bax + bay * bay;
+	double h = l2 > 0 ? (pax * bax + pay * bay) / l2 : 0;
+	if (h < 0) h = 0;
+	if (h > 1) h = 1;
+	return hypot(pax - bax * h, pay - bay * h) - k[4];
+}
+/* the row's x-range within reach of the (infinite) line */
+static void row_capsule(int y, const double *k, double *a, double *b) {
+	double dx = k[2] - k[0], dy = k[3] - k[1], L = hypot(dx, dy), R = k[4] + 1.5;
+	if (fabs(dy) < 1e-6 || L == 0) { *a = -1e9, *b = 1e9; return; }
+	double yc = y + 0.5;
+	double xa = k[0] + ((yc - k[1]) * dx - R * L) / dy, xb = k[0] + ((yc - k[1]) * dx + R * L) / dy;
+	if (xa > xb) { double t = xa; xa = xb; xb = t; }
+	*a = xa - 1, *b = xb + 2;
+}
+static void capsule_dev(double ax, double ay, double bx, double by, double r, int g) {
+	double k[5] = {ax, ay, bx, by, r};
+	int x0 = (int)floor(fmin(ax, bx) - r - 1), x1 = (int)ceil(fmax(ax, bx) + r + 1);
+	int y0 = (int)floor(fmin(ay, by) - r - 1), y1 = (int)ceil(fmax(ay, by) + r + 1);
+	shade(x0, y0, x1, y1, sdf_capsule, row_capsule, k, g);
+}
+void line(double x0, double y0, double x1, double y1, double t, int g) {
+	capsule_dev(X(x0), Y(y0), X(x1), Y(y1), t * U / 2, g);
+}
+void dashed_line(double x0, double y0, double x1, double y1, double t, double dash, int g) {
+	double L = hypot(x1 - x0, y1 - y0);
+	if (L <= 0) return;
+	double ux_ = (x1 - x0) / L, uy_ = (y1 - y0) / L;
+	for (double s = 0; s < L; s += 2 * dash) {
+		double e = s + dash > L ? L : s + dash;
+		line(x0 + ux_ * s, y0 + uy_ * s, x0 + ux_ * e, y0 + uy_ * e, t, g);
+	}
+}
+
+static double sdf_disc(double x, double y, const double *k) { return hypot(x - k[0], y - k[1]) - k[2]; }
+void disc(double cx, double cy, double r, int g) {
+	double k[3] = {X(cx), Y(cy), r * U};
+	rbox(k[0] - k[2], k[1] - k[2], k[0] + k[2], k[1] + k[2], k[2], g);
+	(void)sdf_disc;
+}
+static double sdf_ring(double x, double y, const double *k) {
+	return fabs(hypot(x - k[0], y - k[1]) - k[2]) - k[3];
+}
+/* a ring's or an arc's pixels, a row at a time: only those within 1.5 px of the stroke are shaded (the rest of its
+ * square, the hole and the corners, can't be touched: 2026-11-15, every pixel of the square had its hypot or atan2) */
+static void shade_band(double cx, double cy, double rr, double half, sdf_fn f, const double *k, int g) {
+	double ro = rr + half + 1.5, ri = rr - half - 1.5;
+	for (int y = (int)floor(cy - ro); y < (int)ceil(cy + ro); y++) {
+		double dy = fabs(y + 0.5 - cy);
+		if (dy >= ro) continue;
+		double xo = sqrt(ro * ro - dy * dy);
+		if (ri > 0 && dy < ri) {
+			double xi = sqrt(ri * ri - dy * dy);
+			shade((int)floor(cx - xo) - 1, y, (int)ceil(cx - xi) + 1, y + 1, f, NULL, k, g);
+			shade((int)floor(cx + xi) - 1, y, (int)ceil(cx + xo) + 1, y + 1, f, NULL, k, g);
+		} else shade((int)floor(cx - xo) - 1, y, (int)ceil(cx + xo) + 1, y + 1, f, NULL, k, g);
+	}
+}
+void ring(double cx, double cy, double r, double t, int g) {
+	double k[4] = {X(cx), Y(cy), r * U, t * U / 2};
+	shade_band(k[0], k[1], k[2], k[3], sdf_ring, k, g);
+}
+/* arc: k = cx, cy, r, half t, a0, a1 (radians, a0 < a1), endpoints */
+static double sdf_arc(double x, double y, const double *k) {
+	double a = atan2(y - k[1], x - k[0]);
+	while (a < k[4]) a += 2 * M_PI;
+	if (a <= k[5]) return fabs(hypot(x - k[0], y - k[1]) - k[2]) - k[3];
+	double d0 = hypot(x - k[6], y - k[7]), d1 = hypot(x - k[8], y - k[9]);
+	return (d0 < d1 ? d0 : d1) - k[3];
+}
+void arc(double cx, double cy, double r, double t, double a0, double a1, int g) {
+	double A0 = a0 * M_PI / 180, A1 = a1 * M_PI / 180;
+	while (A1 < A0) A1 += 2 * M_PI;
+	double c = X(cx), d = Y(cy), rr = r * U;
+	double k[10] = {c, d, rr, t * U / 2, A0, A1, c + rr * cos(A0), d + rr * sin(A0), c + rr * cos(A1),
+			d + rr * sin(A1)};
+	shade_band(c, d, rr, k[3], sdf_arc, k, g);
+}
+
+/* ---- polygons: scanline with 5 sub-rows, exact horizontal coverage -------------------- */
+#define SUB 5
+void polygon(const double *xy, int n, int g) {
+	if (n < 3) return;
+	double *p = malloc(sizeof(double) * 2 * n);
+	if (!p) return;
+	double minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+	for (int i = 0; i < n; i++) {
+		p[2 * i] = X(xy[2 * i]), p[2 * i + 1] = Y(xy[2 * i + 1]);
+		minx = fmin(minx, p[2 * i]), maxx = fmax(maxx, p[2 * i]);
+		miny = fmin(miny, p[2 * i + 1]), maxy = fmax(maxy, p[2 * i + 1]);
+	}
+	int x0 = (int)floor(minx), x1 = (int)ceil(maxx), y0 = (int)floor(miny), y1 = (int)ceil(maxy);
+	if (x0 < clip.x) x0 = clip.x;
+	if (x1 > clip.x + clip.w) x1 = clip.x + clip.w;
+	if (y0 < clip.y) y0 = clip.y;
+	if (y1 > clip.y + clip.h) y1 = clip.y + clip.h;
+	int w = x1 - x0;
+	if (w <= 0 || y1 <= y0) { free(p); return; }
+	float *cov = calloc(w + 2, sizeof(float));
+	double *xs = malloc(sizeof(double) * n);
+	for (int y = y0; y < y1; y++) {
+		memset(cov, 0, sizeof(float) * (w + 2));
+		for (int s = 0; s < SUB; s++) {
+			double sy = y + (s + 0.5) / SUB;
+			int k = 0;
+			for (int i = 0, j = n - 1; i < n; j = i++) {
+				double ya = p[2 * j + 1], yb = p[2 * i + 1];
+				if ((ya <= sy && yb > sy) || (yb <= sy && ya > sy)) {
+					double xa = p[2 * j], xb = p[2 * i];
+					xs[k++] = xa + (sy - ya) * (xb - xa) / (yb - ya);
+				}
+			}
+			for (int i = 1; i < k; i++)   /* insertion sort: k is tiny */
+				for (int j = i; j > 0 && xs[j - 1] > xs[j]; j--) { double t = xs[j]; xs[j] = xs[j - 1]; xs[j - 1] = t; }
+			for (int i = 0; i + 1 < k; i += 2) {
+				double a = xs[i] - x0, b = xs[i + 1] - x0;
+				if (a < 0) a = 0;
+				if (b > w) b = w;
+				if (b <= a) continue;
+				int ia = (int)a, ib = (int)b;
+				if (ia == ib) { cov[ia] += (float)(b - a); continue; }
+				cov[ia] += (float)(ia + 1 - a);
+				for (int q = ia + 1; q < ib; q++) cov[q] += 1;
+				if (ib < w) cov[ib] += (float)(b - ib);
+			}
+		}
+		for (int i = 0; i < w; i++) {
+			float c = cov[i] / SUB;
+			if (c <= 0.002f) continue;
+			blend(x0 + i, y, g, c >= 0.998f ? 255 : (int)(c * 255 + 0.5f));
+		}
+	}
+	free(cov);
+	free(xs);
+	free(p);
+}
+
+/* ---- press feedback: invert inside a rounded rect ------------------------------------- */
+void invert_round(Rect r, double radius) {
+	r = rect_clamp(r);
+	double k[5] = {r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, r.h / 2.0, radius * U};
+	if (k[4] > k[2]) k[4] = k[2];
+	if (k[4] > k[3]) k[4] = k[3];
+	for (int y = r.y; y < r.y + r.h; y++) {
+		unsigned char *row = fb + (size_t)y * stride;
+		/* the run of the row that is wholly inside (as rbox: a square corner, all of it; a round one, from its
+		 * circle): inverted outright, no SDF; a tap's highlight waits on this loop (2026-11-15) */
+		int xa = r.x + r.w, xb = r.x - 1;   /* (none) */
+		if (k[4] == 0) xa = r.x, xb = r.x + r.w - 1;
+		else if (k[4] >= 2) {
+			double qy = fabs(y + 0.5 - k[1]) - k[3] + k[4], in = k[4] - 1.5;
+			if (qy < 0) qy = 0;
+			if (qy < in) {
+				double ws = k[2] - k[4] + sqrt(in * in - qy * qy) - 1.0;
+				if (ws > 0) xa = (int)ceil(k[0] - ws - 0.5), xb = (int)floor(k[0] + ws - 0.5);
+			}
+		}
+		for (int x = r.x; x < r.x + r.w; x++) {
+			if (x >= xa && x <= xb) { row[x] = enc(255 - dec(row[x])); continue; }
+			double d = sdf_rbox(x + 0.5, y + 0.5, k);
+			if (d >= 0.5) continue;
+			int v = dec(row[x]), nv = 255 - v;
+			if (d <= -0.5) row[x] = enc(nv);
+			else {
+				int a = (int)((0.5 - d) * 255);
+				row[x] = enc(v + ((nv - v) * a) / 255);
+			}
+		}
+	}
+}
+
+Saved save_rect(Rect r) {
+	Saved s = {rect_clamp(r), NULL};
+	if (rect_empty(s.r)) return s;
+	s.px = malloc((size_t)s.r.w * s.r.h);
+	if (!s.px) return s;
+	for (int y = 0; y < s.r.h; y++) memcpy(s.px + (size_t)y * s.r.w, fb + (size_t)(s.r.y + y) * stride + s.r.x, s.r.w);
+	return s;
+}
+void restore_rect(Saved *s) {
+	if (s->px)
+		for (int y = 0; y < s->r.h; y++)
+			memcpy(fb + (size_t)(s->r.y + y) * stride + s->r.x, s->px + (size_t)y * s->r.w, s->r.w);
+	free_saved(s);
+}
+void free_saved(Saved *s) {
+	free(s->px);
+	s->px = NULL;
+}
+
+/* ---- images: ordered dither to the panel's 16 levels ---------------------------------- */
+static const unsigned char bayer4[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+
+/* soften what is already in R (a popup's background, 2026-11-07: the Read Along book over the grid, "blur out the
+ * background so the other book covers aren't a distraction"): a box blur of radius RAD device px, twice (near a
+ * Gaussian), washed toward white by FADE (0–255), then dithered back to the panel's 16 levels */
+static void box_pass(const unsigned char *src, unsigned char *dst, int n, int step, int rad) {
+	int sum = 0, cnt = 0;
+	for (int i = 0; i <= rad && i < n; i++) sum += src[i * step], cnt++;
+	for (int i = 0; i < n; i++) {
+		dst[i * step] = (unsigned char)(sum / cnt);
+		int add = i + rad + 1, rem = i - rad;
+		if (add < n) sum += src[add * step], cnt++;
+		if (rem >= 0) sum -= src[rem * step], cnt--;
+	}
+}
+void blur_rect(Rect r, int rad, int fade) {
+	r = rect_clamp(r);
+	if (rect_empty(r) || rad < 1) return;
+	int w = r.w, h = r.h;
+	unsigned char *a = malloc((size_t)w * h), *b = malloc((size_t)w * h);
+	if (!a || !b) { free(a), free(b); return; }
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) a[(size_t)y * w + x] = (unsigned char)dec(fb[(size_t)(r.y + y) * stride + r.x + x]);
+	for (int k = 0; k < 2; k++) {
+		for (int y = 0; y < h; y++) box_pass(a + (size_t)y * w, b + (size_t)y * w, w, 1, rad);
+		for (int x = 0; x < w; x++) box_pass(b + x, a + x, h, w, rad);
+	}
+	for (int y = 0; y < h; y++) {
+		unsigned char *row = fb + (size_t)(r.y + y) * stride + r.x;
+		for (int x = 0; x < w; x++) {
+			int g = a[(size_t)y * w + x];
+			g += (255 - g) * fade / 255;
+			int v = g * 15, q = v / 255, f = v % 255;   /* (the level below, and how far to the next) */
+			if (q < 15 && f * 16 > (bayer4[((r.y + y) & 3) * 4 + ((r.x + x) & 3)] * 2 + 1) * 255 / 2) q++;
+			row[x] = enc(q * 17);
+		}
+	}
+	free(a), free(b);
+}
+/* the panel inverts everything shown (the Kindle Basic in Amazon's dark mode; NULL elsewhere): pictures (book covers,
+ * photos) are then written inverted, so they show as they are (the user, 2026-11-07: "the book covers should not be
+ * inverted") */
+int (*panel_inverted)(void);
+void image_draw(const Gray *g, int devx, int devy) {
+	if (!g || !g->px) return;
+	int flip = panel_inverted && panel_inverted();
+	for (int y = 0; y < g->h; y++) {
+		int yy = devy + y;
+		if (yy < clip.y || yy >= clip.y + clip.h) continue;
+		unsigned char *row = fb + (size_t)yy * stride;
+		const unsigned char *src = g->px + (size_t)y * g->w;
+		for (int x = 0; x < g->w; x++) {
+			int xx = devx + x;
+			if (xx < clip.x || xx >= clip.x + clip.w) continue;
+			int v = src[x] + (bayer4[(y & 3) * 4 + (x & 3)] - 7) * 17 / 16;
+			v = (v + 8) / 17 * 17;
+			v = v < 0 ? 0 : v > 255 ? 255 : v;
+			row[xx] = enc(flip ? 255 - v : v);
+		}
+	}
+}

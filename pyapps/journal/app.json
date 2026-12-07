@@ -1,0 +1,11 @@
+{
+ "name": "Journal",
+ "what": "The flow of your mind",
+ "icon": "journal",
+ "after": "calendar",
+ "online": 1,
+ "switches": [
+  {"key": "auto", "name": "Auto-send for transcription", "sub": "Uploads voice memos when Wi-Fi is on", "on": 1},
+  {"key": "brief", "name": "Agent brief", "sub": "Each memo's words go to your Studio's own model: a summary, drafts, a quick search", "on": 1}
+ ]
+}

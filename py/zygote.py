@@ -1,0 +1,121 @@
+"""
+zygote.py — Warm Python process (`rossini pyapp-zygote`).
+
+Preloads core SDK and stdlib modules, prints "ready" on its datagram socket (fd 0),
+and forks on each {"id", "dir", "uid"} request with transferred stdio/log/namespace fds.
+On Linux/Kindle, each child joins its mount namespace and permanently drops root before
+importing app code.
+"""
+import os
+import signal
+import socket
+import sys
+
+here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, here)
+import slate   # noqa: E402  (and what the apps import: loaded once, shared by every fork)
+import json, math, random, re, struct, time, traceback, datetime, textwrap, select, typing   # noqa: E401,E402,F401
+import run   # noqa: E402
+import kit, agentkit   # noqa: E401,E402,F401  (preloaded & byte-compiled while writable)
+import py_compile   # noqa: E402
+# Optional SDK modules: byte-compile only, never preload into sys.modules,
+# so app-local modules with the same name (e.g. calendar/views.py) are not shadowed.
+for _m in ("views", "web"):
+    try: py_compile.compile(os.path.join(here, _m + ".py"), doraise=False, quiet=2)
+    except Exception: pass   # noqa: E722
+
+
+kids = []   # (the apps forked, alive or not: pruned at each fork)
+
+
+def on_hup(signum, frame):
+    """rossini gone (PR_SET_PDEATHSIG): its apps end with it (one stuck in a loop would never read its pipe's EOF)."""
+    for p in kids:
+        try: os.kill(p, signal.SIGTERM)
+        except OSError: pass
+    os._exit(0)
+
+
+def main():
+    sock = socket.socket(fileno=0)
+    signal.signal(signal.SIGCHLD, signal.SIG_IGN)   # (the apps it forks: reaped by the kernel as they end)
+    signal.signal(signal.SIGHUP, on_hup)
+    slate.log("the warm Python: ready")
+    sock.send(b"ready")
+    # On non-Linux (no PR_SET_PDEATHSIG), poll parent PID every 2 s so host test runs never leak orphan zygotes.
+    parent, look = os.getppid(), None if sys.platform.startswith("linux") else 2.0
+    while True:
+        while look and not select.select([sock], [], [], look)[0]:
+            if os.getppid() != parent or parent == 1: on_hup(0, None)   # (1: it was gone before we got this far)
+        try:
+            msg, fds, _, _ = socket.recv_fds(sock, 4096, 4)
+        except OSError as e:
+            slate.log("the warm Python: its socket:", e)
+            return 1
+        if not msg: return 0   # (rossini closed it)
+        try:
+            req = json.loads(msg)
+            app_id, d = req["id"], req["dir"]
+        except (ValueError, KeyError):
+            slate.log("the warm Python: a bad request:", msg[:200])
+            for f in fds: os.close(f)
+            continue
+        uid = req.get("uid", 0)
+        if len(fds) != (4 if uid else 3) or not isinstance(uid, int) or (os.getuid() == 0 and uid <= 0):
+            for f in fds: os.close(f)
+            sock.send(b"error fds")
+            continue
+        pid = os.fork()
+        if pid == 0:   # the app
+            try:
+                sock.close()
+                os.dup2(fds[0], 0); os.dup2(fds[1], 1); os.dup2(fds[2], 2)
+                for f in fds[:3]:   # (not the fourth: its namespace, which confine joins and closes)
+                    if f > 2: os.close(f)
+                signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+                signal.signal(signal.SIGHUP, signal.SIG_DFL)
+                os.setpgid(0, 0)
+                if uid: confine(fds[3], uid)
+                os.chdir(d)
+                slate._t0 = time.monotonic()
+                code = run.run_app(app_id, d)
+            except SystemExit as e:
+                code = e.code if isinstance(e.code, int) else 0
+            except BaseException:
+                sys.stderr.write(traceback.format_exc())
+                code = 1
+            try: sys.stdout.flush(); sys.stderr.flush()
+            except Exception: pass
+            os._exit(code or 0)
+        for f in fds: os.close(f)
+        kids[:] = [p for p in kids if _alive(p)] + [pid]
+        sock.send(b"pid %d" % pid)
+
+
+def confine(ns, uid):
+    """The fork into its app's namespace, then no longer root (its uid and gid UID, no other group, no way back).
+    Anything not as it should be: the fork ends here."""
+    try:
+        os.setns(ns, os.CLONE_NEWNS)
+        os.close(ns)
+        os.setgroups([])
+        os.setgid(uid)
+        os.setuid(uid)
+    except Exception as e:
+        sys.stderr.write("the warm Python: the app not started: its namespace or uid failed (%r)\n" % (e,))
+        os._exit(126)
+    back = True
+    try: os.setuid(0)
+    except OSError: back = False
+    if back or os.getuid() != uid or os.geteuid() != uid or os.getgid() != uid:
+        sys.stderr.write("the warm Python: the app not started: still root\n")
+        os._exit(126)
+
+
+def _alive(p):
+    try: os.kill(p, 0); return True
+    except OSError: return False
+
+
+if __name__ == "__main__":
+    sys.exit(main())
