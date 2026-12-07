@@ -1119,7 +1119,7 @@ static void setup_hooks(const Start *st, int shot) {
 	kb_swipe_dist = 45;   /* (0.6 key from where it landed, over another letter: a swipe at any speed; 2026-11-04) */
 	ssh_script = "/mnt/us/sshd/sshd.sh", ssh_keys_file = "/mnt/us/sshd/authorized_keys";
 	ssh_dropbear = "/mnt/us/sshd/dropbearmulti";
-	{   /* the name sshd/kmdns answers for while SSH is on: /mnt/us/sshd/name (the PW4: chit-pw4), as sshd.sh reads it */
+	{   /* the name sshd/kmdns answers for while SSH is on: /mnt/us/sshd/name, else cyberslate-<last4-of-/proc/usid>, else cyberslate */
 		static char nm[48];
 		char raw[64] = "";
 		int k = 0;
@@ -1127,6 +1127,21 @@ static void setup_hooks(const Start *st, int shot) {
 		if (f) { if (!fgets(raw, 41, f)) raw[0] = 0; fclose(f); }
 		for (char *p = raw; *p; p++)
 			if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '-') nm[k++] = *p;
+		if (!k && (f = fopen("/proc/usid", "r"))) {
+			char id[64] = "", clean[64];
+			int n = 0;
+			if (fgets(id, sizeof(id), f)) {
+				for (char *p = id; *p && n < 63; p++) {
+					if (*p >= 'A' && *p <= 'Z') clean[n++] = (char)(*p + ('a' - 'A'));
+					else if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9')) clean[n++] = *p;
+				}
+			}
+			fclose(f);
+			if (n >= 4) {
+				clean[n] = 0;
+				k = snprintf(nm, sizeof(nm) - 7, "cyberslate-%s", clean + n - 4);
+			}
+		}
 		snprintf(nm + k, sizeof(nm) - (size_t)k, "%s.local", k ? "" : "cyberslate");
 		ssh_name = nm;
 	}

@@ -10,7 +10,7 @@ Use this skill when a user asks you to install or deploy CyberSlate onto their j
 ## Workflow
 
 1. **Check host tools:**
-   Verify `zig`, `cc`, `python3`, `curl`, `git`, `ssh-keygen`, and `ssh` are available. If `zig` is missing, instruct the user to install Zig 0.13+ (e.g., `brew install zig` on macOS or package manager/tarball on Linux).
+   Verify `zig`, `cc`, `python3`, `curl`, `git`, `ssh-keygen`, `ssh`, and (for Basic 2024 Bluetooth headset mic support) `docker` are available. If `zig` is missing, instruct the user to install Zig 0.13+ (e.g., `brew install zig` on macOS or package manager/tarball on Linux).
 2. **Prove host build works first:**
    Run `tools/build-rossini.sh --host .build/rossini` and `tools/check.sh --quick`. Confirm zero warnings and 0 failed renders.
 3. **Generate local SSH key & build SSH binaries from source:**
@@ -24,7 +24,7 @@ Use this skill when a user asks you to install or deploy CyberSlate onto their j
    - `tools/build-rossini.sh .build/rossini`
    - `tools/build-hostapd.sh .build/hostapd`
    - `tools/build-python.sh .build/python && tools/deploy-python.sh`
-   - *(Optional Basic 2024 headset mic)* `tools/build-kmod.sh` (requires Docker)
+   - **Basic 2024 Bluetooth headset mic (core for Voice Mode, Dictation, Journal memos, Debate, Talk):** `tools/build-kmod.sh` (requires Docker; fetches `/proc/config.gz` + stock `.ko` from the Kindle over SSH and verifies CRCs)
    - `tools/deploy-rossini.sh --no-build --dry` → review with user → `tools/deploy-rossini.sh --no-build`
 7. **Launch & configure:**
    - `tools/kssh 'sh /mnt/us/rossini/launch.sh apps'`

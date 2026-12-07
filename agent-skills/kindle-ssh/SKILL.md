@@ -11,7 +11,7 @@ Sets up key-only SSH on port `2222` on a jailbroken Kindle without modifying the
 
 1. **Generate a local Ed25519 keypair:**
    ```sh
-   tools/init-ssh.sh cyberslate.local
+   tools/init-ssh.sh
    ```
 2. **Cross-compile `dropbearmulti`, `kmdns`, and `pwrkey` from source:**
    ```sh
@@ -25,16 +25,17 @@ Sets up key-only SSH on port `2222` on a jailbroken Kindle without modifying the
      - `bin/sshd/kmdns`
      - `bin/sshd/pwrkey`
      - `ssh/authorized_keys`
-   - Optional custom hostname: write `mykindle` to `/mnt/us/sshd/name` (default: `cyberslate` → `cyberslate.local`).
+   - Default mDNS hostname is `cyberslate-XXXX.local` (last 4 characters of `/proc/usid`, lowercase). Optional custom hostname: write `mykindle` to `/mnt/us/sshd/name`.
    - Copy `device/scriptlets/ssh.sh` into `/mnt/us/documents/`.
 4. **Start SSH on the Kindle:**
    Disconnect USB, connect to Wi-Fi, and tap **SSH** in the Kindle Library.
-   Status and IP are written to `/mnt/us/sshd/STATUS.txt` and `/mnt/us/sshd/ssh.txt`.
+   Status, hostname (`name: cyberslate-XXXX.local`), and IP are written to `/mnt/us/sshd/STATUS.txt` and `/mnt/us/sshd/ssh.txt`.
 5. **Verify from your workstation:**
    ```sh
-   tools/kssh cyberslate.local 'uname -a; id'
+   echo cyberslate-XXXX.local > ssh/host
+   tools/kssh 'uname -a; id'
    ```
-   If `.local` mDNS does not resolve on your network, pass the Kindle's IP directly (`tools/kssh 192.168.x.y`) and save it in `ssh/host`.
+   If `.local` mDNS does not resolve on your network, save the Kindle's IP (`192.168.x.y`) in `ssh/host` instead.
 6. **Safety:**
    - Password authentication is compiled out (`DROPBEAR_SVR_PASSWORD_AUTH 0`).
    - Firewall opens port 2222 / UDP 5353 only while SSH is running.

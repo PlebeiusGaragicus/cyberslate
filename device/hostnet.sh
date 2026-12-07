@@ -95,7 +95,13 @@ stop_net() {
 	if [ -f /var/run/kmdns.pid ] && kill "$(cat /var/run/kmdns.pid)" 2>/dev/null; then   # (its socket went with wlan0)
 		i=0   # (gone before the start: start-stop-daemon starts nothing while the old one is still there)
 		while [ $i -lt 5 ] && kill -0 "$(cat /var/run/kmdns.pid)" 2>/dev/null; do sleep 1; i=$((i + 1)); done
-		start-stop-daemon -S -b -m -p /var/run/kmdns.pid -x /mnt/us/sshd/kmdns -- cyberslate /mnt/us/sshd/ssh.txt 8>&-
+		nm=
+		[ -s /mnt/us/sshd/name ] && nm=$(head -c 40 /mnt/us/sshd/name | tr -cd 'a-z0-9-')
+		if [ -z "$nm" ] && [ -r /proc/usid ]; then
+			id=$(tr -cd 'A-Za-z0-9' < /proc/usid | tr 'A-Z' 'a-z')
+			[ ${#id} -ge 4 ] && nm="cyberslate-${id#${id%????}}"
+		fi
+		start-stop-daemon -S -b -m -p /var/run/kmdns.pid -x /mnt/us/sshd/kmdns -- "${nm:-cyberslate}" /mnt/us/sshd/ssh.txt 8>&-
 	fi
 	rm -f $R/wireless
 	wifi_apply

@@ -2,7 +2,7 @@
 # sshd.sh — SSH server on Wi-Fi WITHOUT kapps: a standalone copy of the logic in
 # kapps/apps/ssh.sh, for Kindles that should get SSH only (the Kindle Basic 2024).
 #
-#   sh /mnt/us/sshd/sshd.sh start|stop|toggle|ip   (toggle: on if off, off if on; a name other than cyberslate: $DIR/name)
+#   sh /mnt/us/sshd/sshd.sh start|stop|toggle|ip   (toggle: on if off, off if on; custom name: $DIR/name, default cyberslate-xxxx)
 #   sh /mnt/us/sshd/sshd.sh button   (internal) the power-button watcher started by `start`
 #   KSSH_IDLE=SECS sh /mnt/us/sshd/sshd.sh start   also stops after SECS with no SSH login (`idle`, below)
 #
@@ -22,7 +22,7 @@
 #     A hold is left to Amazon (its restart menu): pwrkey tells a tap from a hold (2026-10-30, sshd/pwrkey.c).
 #     While Podcasts or Audiobooks plays on the Kindle Basic (their sleep screen, 2026-11-08), /var/run/rossini-powerkey holds its pid: the
 #     tap is the app's (SSH stays on), and a stop leaves the keep-awake hold, which the app needs too.
-#   - the Mac finds it as cyberslate.local (NAME): kmdns, our mDNS responder, runs with SSH and
+#   - the Mac finds it as cyberslate-xxxx.local (NAME, from /proc/usid): kmdns, our mDNS responder, runs with SSH and
 #     answers for that name only; UDP 5353 is opened in the firewall only meanwhile (2026-10-30)
 #   - nothing runs at boot
 #   - "Back on after sleep" (the Kindle Basic's SSH app, 2026-11-10): while /mnt/us/sshd/on-wake exists, rossini's
@@ -50,9 +50,14 @@
 DIR=/mnt/us/sshd
 DB=$DIR/dropbearmulti
 PORT=2222
-NAME=cyberslate
-# another Kindle (the credit chits, 2026-11-12) answers to its own name: $DIR/name (a-z 0-9 -), else cyberslate
+# Default mDNS name: /mnt/us/sshd/name (a-z 0-9 -, override), else cyberslate-xxxx from /proc/usid, else cyberslate
+NAME=
 [ -s $DIR/name ] && NAME=$(head -c 40 $DIR/name | tr -cd 'a-z0-9-')
+if [ -z "$NAME" ] && [ -r /proc/usid ]; then
+	USID=$(tr -cd 'A-Za-z0-9' < /proc/usid | tr 'A-Z' 'a-z')
+	[ ${#USID} -ge 4 ] && NAME="cyberslate-${USID#${USID%????}}"
+fi
+[ -z "$NAME" ] && NAME=cyberslate
 MDNSPID=/var/run/kmdns.pid
 HOSTKEYS=/var/local/kssh
 AUTHDIRS="/var/run/kssh /dev/kssh"

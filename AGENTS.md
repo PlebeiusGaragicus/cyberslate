@@ -29,6 +29,7 @@ If the user cloned this repository to install CyberSlate on their jailbroken Kin
 - **Quick check (build + `sh -n` + 152 screenshots):** `tools/check.sh --quick`
 - **Full check (+ all tap tests):** `tools/check.sh`
 - **Kindle ARM cross-compile:** `tools/build-rossini.sh .build/rossini` → `bin/rossini` + glibc helpers
+- **BT headset-mic kernel module (Basic 2024, Docker):** `tools/build-kmod.sh` → `bin/rossini_sco.ko` (fetches `/proc/config.gz` + stock `.ko` CRCs over SSH)
 - **SSH server binaries (from source):** `tools/build-sshd.sh .build/sshd` → `bin/sshd/{dropbearmulti,kmdns,pwrkey}`
 - **Deploy to Kindle:** `tools/deploy-rossini.sh [--no-build] [--dry] [HOST]`
 - **User guide & showcase site:**

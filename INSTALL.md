@@ -14,7 +14,7 @@ CyberSlate does not ship prebuilt binaries or an automated installer. This proce
   - `cc` (Clang or GCC, for local `--host` preview/tests)
   - `python3` (3.11+, for host tests, guide generation, and building cross-CPython)
   - `curl`, `git`, `tar`, `bzip2`, `ssh-keygen`, `ssh`
-  - *(Optional)* `docker` — only needed if building the optional Bluetooth headset mic kernel module (`src/kmod/rossini_sco.c`) for Basic 2024.
+  - `docker` — required on Kindle Basic 2024 to build the Bluetooth headset-mic kernel module (`src/kmod/rossini_sco.c`, core for Voice Mode, Dictation, Journal voice memos, Debate, and Talk).
 
 ---
 
@@ -36,7 +36,7 @@ Expected result: `build --host ok`, all device scripts pass `sh -n`, and 152 scr
 Generate a per-workstation Ed25519 keypair (kept locally in gitignored `ssh/`):
 
 ```sh
-tools/init-ssh.sh cyberslate.local
+tools/init-ssh.sh
 ```
 
 Cross-compile key-only Dropbear (`dropbearmulti`), the mDNS responder (`kmdns`), and the power-button watcher (`pwrkey`) from verified upstream sources into `bin/sshd/`:
@@ -59,11 +59,13 @@ Follow `agent-skills/kindle-ssh/SKILL.md` to copy the SSH bundle to your Kindle 
    - `ssh/authorized_keys` (your local public key from Step 2)
 2. Copy `device/scriptlets/ssh.sh` (or a minimal start scriptlet `KSSH_CARD=1 sh /mnt/us/sshd/sshd.sh start`) into `/mnt/us/documents/`.
 3. Disconnect USB, make sure Wi-Fi is connected, and tap the **SSH** scriptlet in your Kindle Library.
+   Each CyberSlate automatically advertises `cyberslate-XXXX.local` (last 4 characters of `/proc/usid`, lowercase — shown on the SSH card and in `/mnt/us/sshd/STATUS.txt`). Save that hostname in `ssh/host` (or override it by writing a custom name to `/mnt/us/sshd/name` on the Kindle).
 4. Verify SSH connectivity from your workstation:
    ```sh
-   tools/kssh cyberslate.local 'uname -a; cat /etc/version.txt'
+   echo cyberslate-XXXX.local > ssh/host
+   tools/kssh 'uname -a; cat /etc/version.txt'
    ```
-   *(If mDNS `.local` doesn't resolve on your network, pass the Kindle's IP printed in `/mnt/us/sshd/STATUS.txt` and save it in `ssh/host`.)*
+   *(If mDNS `.local` doesn't resolve on your network, save the Kindle's IP from `/mnt/us/sshd/STATUS.txt` in `ssh/host` instead.)*
 5. **Confirm OTA updates are blocked** before proceeding (check `/usr/bin/otaupd` / `/usr/bin/otav3` are disabled or renamed by your jailbreak).
 
 ---
@@ -105,10 +107,11 @@ echo "=== BT ==="; ls /usr/lib/libace_bt.so* /usr/lib/libbsa.so* 2>/dev/null'
    tools/build-python.sh .build/python
    tools/deploy-python.sh
    ```
-4. *(Optional, Basic 2024 only)* **Build BT-CVSD SCO kernel module** (only needed for Bluetooth headset microphone input):
+4. **Build the Bluetooth headset-mic kernel module** *(Basic 2024 — core for Voice Mode, Dictation, Journal voice memos, Debate, and Talk; requires Docker)*:
    ```sh
    tools/build-kmod.sh
    ```
+   *(Pulls `/proc/config.gz` and stock `.ko` CRCs from your Kindle over SSH once into `.build/kmod/`, fetches Amazon's checksummed 5.19.6 GPL kernel source, compiles `bin/rossini_sco.ko` inside Docker with `gcc-4.9`, and verifies MODVERSIONS CRCs + vermagic before deploying. First kernel build takes ~25 min on Apple Silicon, faster on x86_64 Linux; subsequent module builds take seconds.)*
 5. **Deploy CyberSlate over SSH:**
    ```sh
    tools/deploy-rossini.sh --no-build
