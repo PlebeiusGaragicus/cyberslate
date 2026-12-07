@@ -1,0 +1,29 @@
+[package]
+name = "rossini-vault"
+version = "0.1.0"
+edition = "2021"
+description = "CyberSlate isolated Cashu ecash & Seeds vault (Argon2id + XChaCha20-Poly1305 + CDK/redb)"
+publish = false
+
+[dependencies]
+anyhow = "1.0"
+argon2 = "0.5"
+bip39 = { version = "2.2", features = ["rand"] }
+bitcoin = { version = "0.32", features = ["base64", "serde", "rand", "rand-std"] }
+cdk = { version = "0.18.3", default-features = false, features = ["wallet"] }
+cdk-redb = { version = "0.18.3", default-features = false, features = ["wallet"] }
+chacha20poly1305 = "0.10"
+getrandom = "0.2"
+hex = "0.4"
+libc = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["rt", "macros", "time", "io-util", "io-std"] }
+zeroize = { version = "1.8", features = ["derive"] }
+
+[profile.release]
+panic = "abort"
+lto = "thin"
+opt-level = "s"
+codegen-units = 1
