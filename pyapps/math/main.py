@@ -619,9 +619,29 @@ class Ask(kit.KitScreen):
         self.app.redraw()
         ask.explain(self.app, q, self.app.settings.model or "", self.progress, self.written)
 
+    NOTE_Y = HEADER_H + 24 + 140   # (where draw() puts the note)
+
     def progress(self, note: str) -> None:
+        """The note under the question, changed while the model writes: called for every piece of text it streams, so
+        the screen is touched only when the words change, at most every 2 s, and only the note's box, in GL16 (a full
+        redraw each time made the panel flash itself clean again and again)."""
+        if note == self.note: return
         self.note = note
-        self.app.redraw()
+        now = time.monotonic()
+        wait = getattr(self, "shown", 0.0) + 2.0 - now
+        if wait > 0:
+            if not getattr(self, "pending", False):
+                self.pending = True
+                self.app.after(wait, self.show_note)
+            return
+        self.show_note()
+
+    def show_note(self) -> None:
+        self.pending = False
+        if self.state == "idle" or self.app.top() is not self: return
+        self.shown = time.monotonic()
+        self.app.redraw(slate.RD_QUIET)
+        self.app.update(0, self.NOTE_Y - 40, DW, 220, "GL16")
 
     def written(self, ok: bool, code_or_why: str) -> None:
         a = self.app

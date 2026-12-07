@@ -84,7 +84,7 @@ def explain(app, q: str, model: str, progress, done) -> None:
             state["text"] += v
             n = state["text"].count("self.play")
             progress(("Writing the explainer…" if state["round"] == 0 else "Fixing what didn't work…") +
-                     (" %d animations so far" % n if n else ""))
+                     (" %d animation%s so far" % (n, "" if n == 1 else "s") if n else ""))
         elif what == "message": conv.append(v)
         elif what == "err": done(False, "The model didn't answer: %s" % v)
         elif what == "done":
