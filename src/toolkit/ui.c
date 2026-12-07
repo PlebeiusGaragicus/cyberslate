@@ -19,6 +19,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -456,6 +459,11 @@ void redraw_now(int how) {
 void push(Screen *s) {
 	if (sp >= (int)(sizeof(stack) / sizeof(stack[0]))) { logm("ui: %d screens deep: %s not opened", sp, s->name); return; }
 	stack[sp++] = s;
+	if (s->secure) {
+#ifdef __linux__
+		prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+#endif
+	}
 	logm("open %s", s->name);
 	set_moves(s->moves);
 	set_fingers(s->fingers);
@@ -493,11 +501,19 @@ void pop(void) {
 	set_moves(top()->moves);
 	set_fingers(top()->fingers);
 	overlay_fresh = 0;
-	tap_reset();   /* a second tap meant for the closed screen doesn't land here */
 	if (top()->resume) top()->resume();
-	if (s->deghost) deghost();
-	redraw(s->deghost || (slow() && !s->overlay) ? RD_FLASH : slow() ? RD_FULL : RD_FAST);   /* (slow: an overlay
+	if (s->deghost || s->secure) deghost();
+	tap_reset();   /* a tap meant for the closed screen (or during deghost) doesn't land here */
+	redraw((s->deghost || s->secure) || (slow() && !s->overlay) ? RD_FLASH : slow() ? RD_FULL : RD_FAST);   /* (slow: an overlay
 		closed is GC16 without the flash) */
+}
+int stack_has_secure(void) {
+	for (int i = 0; i < sp; i++)
+		if (stack[i]->secure) return 1;
+	return 0;
+}
+void ui_pop_secure(void) {
+	while (sp > 1 && stack[sp - 1]->secure) pop();
 }
 void replace_top(Screen *s) {   /* the top screen goes (leave; the one below isn't resumed), S in its place */
 	if (!sp) { push(s); return; }

@@ -201,6 +201,7 @@ struct Screen {
 	int blur;                   /* an overlay: the screen below blurred behind it (with ui_blur set) */
 	int fingers;                /* wants EV_FDOWN/EV_FMOVE/EV_FUP: each finger apart, two at once (set_fingers) */
 	int no_home;                /* a full swipe up from the bottom edge is its own, not Home (the lock, a canvas): ui_home */
+	int secure;                 /* trusted secret screen: blocks screenshots/sleep-capture, PR_SET_DUMPABLE=0, flashes on leave */
 };
 /* (the app: the CyberSlate's status.c blur_backdrop; NULL: no blur, Bitchit) SRC, W × H fb bytes STRIDE apart, blurred
  * and washed by FADE: W × H bytes, malloc'd */
@@ -216,6 +217,8 @@ Screen *top(void);
 Screen *top_base(void);         /* the top screen under any overlays (cards, the control center) */
 int depth(void);
 int stack_has(const Screen *s);   /* S's place on the stack (1: the bottom); 0: not on it */
+int stack_has_secure(void);       /* 1 if any screen on the stack has .secure */
+void ui_pop_secure(void);         /* pop any top .secure screens (called before sleep) */
 Screen *screen_under(const Screen *s);   /* the screen just under S on the stack (NULL: the bottom, or not on it) */
 /* the screen whose draw() is running and its depth (else top() and depth()): a screen under an overlay is drawn as
  * though on top (header hooks: ✕ or ‹, the Wi-Fi icon) */

@@ -30,6 +30,7 @@
 #include "shell.h"
 #include "editor.h"
 #include "speak.h"
+#include "vault.h"
 
 const char *const prog_dir = "/mnt/us/rossini", *const prog_exe = "rossini";
 static int last_state(char *t, size_t tn, char *s, size_t sn);   /* (the last played: below) */
@@ -96,6 +97,7 @@ static void headphones_watch(const char *launch) {
  * from a wake (ticket #62, 2026-11-16: a quick wake, power again): the fb is the lock, and under it the screen the
  * last sleep's frame shows. That frame stays (.keep), never a grab of the lock */
 static void sleeping_grab(void) {
+	vault_on_sleep();   /* (lock Cashu vault and close any .secure screens before sleep or screensaver grab) */
 	power_sleeping();   /* (powermenu.c: the button's presses are powerd's till the wake) */
 	awake_sleeping();   /* (awake.c: the wake's reason is looked for from here) */
 	if (strcmp(screensaver_mode(), "none")) return;
@@ -406,6 +408,7 @@ static void on_charger(int on) {
 static const char *app_alias(const char *app) {
 	static char b[80];
 	if (!strcmp(app, "agent")) return "chat";
+	if (!strcmp(app, "wallet")) return "cashu";
 	if (!strcmp(app, "tickets")) return "vibecode";
 	if (!strcmp(app, "settings")) return "utilities";
 	if (!strcmp(app, "todo")) return CAL_APP ":todo";
@@ -723,12 +726,17 @@ void prog_tick(void) {
 	power_tick();        /* (the power button held, the idle sleep: powermenu.c) */
 	awake_tick();        /* (after it: who keeps the Kindle awake, seen and logged; decides nothing: awake.c) */
 }
-void prog_closing(void) { agent_stop_turn(); }   /* (if Chat has an answer coming: Wi-Fi goes, its message back in the draft) */
-void prog_closed(void) { podcasts_quit(); }   /* (a background download stopped, its .part kept: it goes on at the next open) */
+void prog_closing(void) { agent_stop_turn(); vault_on_sleep(); }   /* (if Chat has an answer coming: Wi-Fi goes, its message back in the draft) */
+void prog_closed(void) { podcasts_quit(); vault_shutdown(); }   /* (a background download stopped, its .part kept: it goes on at the next open) */
 #define NO_CMD (-999)
 static int command(const char *app, int argc, char **argv) {   /* (children with no window) */
 	if (!strcmp(app, "web-config")) return web_config_main(argc, argv);   /* (Web Config's page, a child) */
 	if (!strcmp(app, "piggyback-serve")) return piggyback_serve_main(argc, argv);   /* (Piggyback's page, a child) */
+	if (!strcmp(app, "cashu-receive-serve")) {
+		kapps_dir = env_or("KAPPS_DIR", prog_dir);
+		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		return cashu_receive_serve_main(argc, argv);
+	}
 	if (!strcmp(app, "agent-tool")) {   /* (no window: one of the Agent's tools for Voice mode, a child: agenttools.c) */
 		kapps_dir = env_or("KAPPS_DIR", prog_dir);
 		kapps_home = env_or("KAPPS_HOME", kapps_dir);

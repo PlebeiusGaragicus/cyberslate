@@ -23,7 +23,7 @@ own code, on invented data and a fixed clock: `python3 -I tools/guide.py APP` ru
 | Debate | Practise out loud with Claude through the headset: a job interview, tough questions, Street Epistemology; Hint, Switch sides, Wrap up | no page yet |
 | Talk | Call one of ABVStudio's voices through the headset: speech models that listen and talk at once (Grandma June, Tony's Pizza, your own contacts); each contact's page (who they are, which model answers); make a contact by saying who it is in a line, or fill it in, change it, delete it; Mute; a busy tone when the Studio is busy | no page yet |
 | Photos | ABVStudio's pictures as albums, full screen, with a thumbs up or down; your screenshots too | [Photos](photos.md) |
-| Cashu | A stand-in for an eCash wallet, not built here; hidden until you switch it on | no page yet |
+| Cashu | Hardware-isolated Cashu eCash purse, offline Wi-Fi receive, mint manager (NIP-87), and Bitcoin seed / watch-only tools; hidden until you switch it on | [Cashu](cashu.md) |
 
 ## Listening
 

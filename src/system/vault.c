@@ -1,0 +1,235 @@
+/*
+ * vault.c — persistent IPC bridge to `rossini-vault` + shared QR code renderer (`draw_qr_box`).
+ *
+ * Launches `rossini-vault` inside its own mount namespace (`jail_enter_with`) as `jail_uid("cashu-vault")`
+ * with access ONLY to `/var/local/cashu` (0700, vault UID) and a private RAM tmpfs at `/tmp` (no `/mnt/us`,
+ * no other app data, no filesystem socket path). On macOS host builds or when `KAPPS_PREVIEW` /
+ * `ROSSINI_VAULT_MOCK=1` is set, launches `rossini-vault-host` (with `--mock` in preview mode).
+ */
+#define _GNU_SOURCE
+#include "vault.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "helper.h"
+#include "jail.h"
+#include "json.h"
+#include "qrcodegen.h"
+#include "rossini.h"
+#include "ui.h"
+
+/* ---- shared QR drawer (used by pyapp.c `d.qr` and vault_ui.c trusted Send QR) ----------------------------------- */
+int draw_qr_box(double x, double y, double size, const char *text, int invert) {
+	if (!text || !*text || size < 40) return -1;
+	uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
+	if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX, qrcodegen_Mask_AUTO, true))
+		return -1;
+	int n = qrcodegen_getSize(qr);
+	int quiet = 4;
+	double cell = size / (n + 2 * quiet);
+	int bg = invert ? BLACK : WHITE, fg = invert ? WHITE : BLACK;
+	fill_rect(x, y, size, size, bg);
+	double ox = x + quiet * cell, oy = y + quiet * cell;
+	for (int r = 0; r < n; r++)
+		for (int c = 0; c < n; c++)
+			if (qrcodegen_getModule(qr, c, r)) fill_rect(ox + c * cell, oy + r * cell, cell + 0.35, cell + 0.35, fg);
+	return 0;
+}
+
+/* ---- persistent `rossini-vault` child over private pipes + helper_watch ----------------------------------------- */
+#define VAULT_QMAX 32
+typedef struct {
+	unsigned long id;
+	vault_cb cb;
+	void *ctx;
+} VaultWait;
+
+static Helper vh = HELPER_INIT;
+static VaultWait vq[VAULT_QMAX];
+static int vqn;
+static unsigned long vseq = 1;
+static int vwatched;
+
+static void vq_fail_all(const char *msg) {
+	char err[256];
+	snprintf(err, sizeof(err), "{\"error\":\"%s\"}", msg);
+	int n = vqn;
+	VaultWait copy[VAULT_QMAX];
+	memcpy(copy, vq, (size_t)n * sizeof(copy[0]));
+	vqn = 0;
+	for (int i = 0; i < n; i++)
+		if (copy[i].cb) copy[i].cb(0, err, copy[i].ctx);
+}
+
+static void on_vault_line(char *l) {
+	static jtok t[4096];
+	int nt = json_parse(l, strlen(l), t, 4096);
+	if (nt < 1 || t[0].type != J_OBJ) return;
+	int ik = json_get(l, t, 0, "id"), okk = json_get(l, t, 0, "ok");
+	unsigned long id = ik >= 0 ? (unsigned long)json_int(l, t, ik) : 0;
+	int ok = okk >= 0 && t[okk].type == J_PRIM && (t[okk].end - t[okk].start) == 4 && !memcmp(l + t[okk].start, "true", 4);
+	for (int i = 0; i < vqn; i++) {
+		if (vq[i].id != id) continue;
+		vault_cb cb = vq[i].cb;
+		void *ctx = vq[i].ctx;
+		memmove(&vq[i], &vq[i + 1], (size_t)(vqn - 1 - i) * sizeof(vq[0]));
+		vqn--;
+		if (cb) cb(ok, l, ctx);
+		return;
+	}
+}
+
+static void vault_poll(void) {
+	if (!vh.pid) return;
+	if (helper_poll(&vh, on_vault_line) < 0) {
+		logm("vault: process ended");
+		vq_fail_all("vault process stopped");
+	}
+}
+
+static int find_vault_bin(char *out, size_t n) {
+	const char *env = getenv("ROSSINI_VAULT_BIN");
+	if (env && !access(env, X_OK)) { snprintf(out, n, "%s", env); return 0; }
+#ifndef __linux__
+	/* Mac host builds: prefer host Mach-O binary relative to rossini-host or cwd */
+	if (self_exe[0]) {
+		char dir[600];
+		snprintf(dir, sizeof(dir), "%s", self_exe);
+		char *sl = strrchr(dir, '/');
+		if (sl) {
+			*sl = 0;
+			snprintf(out, n, "%s/rossini-vault-host", dir);
+			if (!access(out, X_OK)) return 0;
+			snprintf(out, n, "%s/../cashu/rossini-vault-host", dir);
+			if (!access(out, X_OK)) return 0;
+		}
+	}
+	const char *try[] = {
+		".build/cashu/rossini-vault-host",
+		"../.build/cashu/rossini-vault-host",
+		"../../.build/cashu/rossini-vault-host",
+	};
+	for (size_t i = 0; i < sizeof(try) / sizeof(try[0]); i++)
+		if (!access(try[i], X_OK)) { snprintf(out, n, "%s", try[i]); return 0; }
+#endif
+	snprintf(out, n, "%s/bin/rossini-vault", env_or("KAPPS_DIR", kapps_dir));
+	if (!access(out, X_OK)) return 0;
+	return -1;
+}
+
+static int vault_start(void) {
+	if (helper_running(&vh)) return 1;
+	char bin[700];
+	if (find_vault_bin(bin, sizeof(bin)) != 0) {
+		logm("vault: binary not found");
+		return 0;
+	}
+	int mock = getenv("KAPPS_PREVIEW") != NULL || (getenv("ROSSINI_VAULT_MOCK") && getenv("ROSSINI_VAULT_MOCK")[0] == '1');
+	int mock_locked = getenv("ROSSINI_VAULT_MOCK_LOCKED") && getenv("ROSSINI_VAULT_MOCK_LOCKED")[0] == '1';
+	char data_dir[700];
+	snprintf(data_dir, sizeof(data_dir), "%s", env_or("ROSSINI_VAULT_DIR", "/var/local/cashu"));
+#ifndef __linux__
+	if (!getenv("ROSSINI_VAULT_DIR")) snprintf(data_dir, sizeof(data_dir), "%s/.vault", kapps_home);
+#endif
+	mkdir(data_dir, 0700);
+	uid_t vuid = jail_uid("cashu-vault");
+#ifdef __linux__
+	if (geteuid() == 0) {
+		if (chown(data_dir, vuid, vuid) != 0) logm("vault: chown %s failed (%d)", data_dir, errno);
+		chmod(data_dir, 0700);
+	}
+#else
+	(void)vuid;
+#endif
+	int in[2], out[2];
+	if (pipe(in) || pipe(out)) return 0;
+	pid_t p = fork();
+	if (p < 0) { close(in[0]), close(in[1]), close(out[0]), close(out[1]); return 0; }
+	if (p == 0) {
+		dup2(in[0], 0);
+		dup2(out[1], 1);
+		int devnull = open("/dev/null", O_WRONLY);
+		if (devnull >= 0) dup2(devnull, 2), close(devnull);
+		close(in[0]), close(in[1]), close(out[0]), close(out[1]);
+#ifdef __linux__
+		if (!mock && geteuid() == 0) {
+			/* Bind-mount ONLY the binary (ro), data_dir (rw), and TLS certs/DNS (ro). Private RAM tmpfs at /tmp. */
+			char bindir[700];
+			snprintf(bindir, sizeof(bindir), "%s", bin);
+			char *sl = strrchr(bindir, '/');
+			if (sl && sl != bindir) *sl = 0;
+			JailPath jp[3] = {{bindir, 0}, {data_dir, 1}, {"/etc/ssl", 0}};
+			if (jail_enter_with(jp, 3, JAIL_DNS) != 0 || priv_drop_to(vuid, vuid) != 0) _exit(126);
+		}
+#endif
+		if (mock) {
+			if (mock_locked) execl(bin, bin, "--mock", "--locked", (char *)NULL);
+			else execl(bin, bin, "--mock", (char *)NULL);
+		} else {
+			execl(bin, bin, "--dir", data_dir, "--work", "/tmp/vault", (char *)NULL);
+		}
+		_exit(127);
+	}
+	close(in[0]), close(out[1]);
+	fcntl(in[1], F_SETFL, O_NONBLOCK), fcntl(out[0], F_SETFL, O_NONBLOCK);
+	fcntl(in[1], F_SETFD, FD_CLOEXEC), fcntl(out[0], F_SETFD, FD_CLOEXEC);
+	vh.pid = p, vh.wfd = in[1], vh.rfd = out[0], vh.gen++, vh.line_max = 256 * 1024;
+	if (!vwatched) helper_watch(&vh, vault_poll), vwatched = 1;
+	logm("vault: started pid %d (%s)", (int)p, mock ? "mock" : data_dir);
+	return 1;
+}
+
+unsigned long vault_req(const char *role, const char *cmd, const char *args_json, vault_cb cb, void *ctx) {
+	if (!role || !cmd || (strcmp(role, "app") && strcmp(role, "trusted"))) {
+		if (cb) cb(0, "{\"error\":\"invalid vault role\"}", ctx);
+		return 0;
+	}
+	if (vqn >= VAULT_QMAX) {
+		if (cb) cb(0, "{\"error\":\"vault busy\"}", ctx);
+		return 0;
+	}
+	if (!vault_start()) {
+		if (cb) cb(0, "{\"error\":\"vault unavailable\"}", ctx);
+		return 0;
+	}
+	unsigned long id = vseq++;
+	const char *aj = (args_json && *args_json) ? args_json : "{}";
+	size_t need = strlen(role) + strlen(cmd) + strlen(aj) + 96;
+	char *msg = malloc(need);
+	if (!msg) {
+		if (cb) cb(0, "{\"error\":\"out of memory\"}", ctx);
+		return 0;
+	}
+	int len = snprintf(msg, need, "{\"id\":%lu,\"role\":\"%s\",\"cmd\":\"%s\",\"args\":%s}\n", id, role, cmd, aj);
+	if (cb) vq[vqn++] = (VaultWait){id, cb, ctx};
+	helper_send(&vh, msg, (size_t)len);
+	free(msg);
+	return id;
+}
+
+void vault_on_sleep(void) {
+	ui_pop_secure();
+	if (helper_running(&vh)) {
+		const char *msg = "{\"id\":0,\"role\":\"trusted\",\"cmd\":\"lock\",\"args\":{}}\n";
+		helper_send(&vh, msg, strlen(msg));
+		helper_flush(&vh, 300);
+		logm("vault: locked before sleep");
+	}
+}
+
+void vault_shutdown(void) {
+	if (helper_running(&vh)) {
+		const char *msg = "{\"id\":0,\"role\":\"trusted\",\"cmd\":\"lock\",\"args\":{}}\n";
+		helper_send(&vh, msg, strlen(msg));
+		helper_flush(&vh, 200);
+		helper_stop(&vh);
+	}
+	vqn = 0;
+}

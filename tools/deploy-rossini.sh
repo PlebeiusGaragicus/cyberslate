@@ -56,6 +56,7 @@ manifest() {
 	for f in rossini-mic rossini-call rossini-duplex rossini-hfp.so rossini-kaf; do echo "bin/$f rossini/bin/$f p"; done
 	[ -f bin/rossini_sco.ko ] && echo "bin/rossini_sco.ko rossini/bin/rossini_sco.ko p"
 	[ -f bin/hostapd ] && echo "bin/hostapd rossini/bin/hostapd p"
+	[ -f bin/rossini-vault ] && echo "bin/rossini-vault rossini/bin/rossini-vault p"
 	echo "device/btstack.sh rossini/btstack.sh p"
 	echo "device/launch.sh rossini/launch.sh r"
 	for f in autostart.sh cmds.sh bt-keyboard.sh storytime-sync.sh hostnet.sh transcribe.sh; do echo "device/$f rossini/$f p"; done

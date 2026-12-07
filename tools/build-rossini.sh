@@ -142,6 +142,7 @@ CYBERSLATE_FILES="
 	shell.c cyberslate.c x11.c stubs.c app_apps.c tiles.c status.c statusrow.c light.c wifi.c wifi_need.c radio.c awake.c battlog.c
 	ourside.c cover.c lockscreen.c sleepscreen.c powermenu.c screenshot.c datepick.c field.c
 	pyapp.c pyapp_media.c pyapp_net.c pyapp_check.c headset.c dictate.c vglyph.c call.c llm_core.c llm_stream.c voice.c piggyback.c piggyback_serve.c ownnet.c transcript.c
+	vault.c vault_ui.c cashu_serve.c
 	agent_chat.c agent_picker.c agent_home.c agent_call.c llm.c agenttools.c agentopts.c
 	app_reader.c app_books.c booktools.c speak.c
 	app_audiobooks.c player_ui.c abook.c abook_serve.c mp4.c app_podcasts.c pod.c app_pinknoise.c noise_synth.c

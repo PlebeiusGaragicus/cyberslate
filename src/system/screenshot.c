@@ -33,6 +33,10 @@ static char done_photos[64], done_mark;   /* what's been done with it: said on i
 static Gray preview;
 
 int screenshot_take(void) {
+	if (stack_has_secure()) {
+		logm("screenshot: refused (secure screen)");
+		return -1;
+	}
 	if (!fb || W <= 0 || H <= 0) return -1;
 	if (shot_w != W || shot_h != H) free(shot), shot = NULL;
 	if (!shot && !(shot = malloc((size_t)W * H))) return -1;

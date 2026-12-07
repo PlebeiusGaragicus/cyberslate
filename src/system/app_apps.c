@@ -878,7 +878,6 @@ static const RApp C_APPS[] = {
 	{"audiobooks", "Audiobooks", "Remember cassette tapes?", icon_audiobooks, 0, &audiobooks_screen, 0, .settings = audiobooks_settings, .settings_tap = audiobooks_settings_tap},
 	{"papers", "Papers", "the latest arXiv papers", icon_papers, 0, &papers_screen, 1, .settings = papers_settings, .settings_tap = papers_settings_tap},
 	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap},
-	{"wallet", "Cashu", "eCash, not here yet", icon_wallet_stub, 0, &wallet_stub_screen, 0},
 	{"butler", "Voice mode", "Talk with the Agent", icon_agent_call, -1, &agent_call_screen, 1},
 	{"utilities", "Settings", "Wi-Fi, SSH and more!", icon_utilities, 0, NULL, 0},
 	/* Vibe-coded C apps placed after Settings on page 2 until ported to Python */
@@ -933,6 +932,7 @@ static const struct { const char *name; void (*fn)(double cx, double cy, double 
 	{"eye", icon_cyber_eye}, {"checklist", icon_todo}, {"book", icon_readalong}, {"robot", icon_robot}, {"agent", icon_agent},
 	{"calendar", icon_calendar_page}, {"newspapers", icon_news_pile}, {"papers", icon_papers}, {"podcast", icon_podcasts},
 	{"cassette", icon_audiobooks}, {"storybook", icon_storytime}, {"dreamcatcher", icon_dreamcatcher}, {"compass", icon_hotspot},
+	{"cashu", icon_wallet_stub},
 };
 static int apps_find(const char *id) {
 	for (int i = 0; i < napps; i++)
@@ -967,7 +967,7 @@ static void apps_build(void) {
 	}
 	for (int i = 0; i < n; i++) {   /* the rest, in the order found: the last of the apps; no tile: the table's end */
 		if (placed[i] || py[i].last) continue;
-		int at = py[i].tile ? apps_find("wallet") : napps;
+		int at = py[i].tile ? apps_find("cashu") : napps;
 		if (py[i].tile && py[i].vibe) {   /* (a vibe-coded app: the last of those, after Settings) */
 			at = apps_find("utilities") + 1;
 			while (at < napps && APPS_[at].vibe) at++;

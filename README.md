@@ -18,6 +18,7 @@ CyberSlate runs as a full-screen X window over Amazon's Kindle UI (which stays i
 - **Journal, Calendar, To-do & Today** — Daily journal with voice memos, real-time microphone dot-waveform glyph, automatic transcription & agent briefs; Google Calendar & two-way CalDAV To-do sync; glanceable **Today** sleep screen.
 - **Vibe Code (On-Device App Builder)** — Build, modify, and preview custom Python apps right on the Kindle using the typed SDK (`slate.py`, `kit.py`, `agentkit.py`, `web.py`, `views.py`), plus starter vibe-coded apps (`Quizme`, `Bitcoin`, `Eyeball`) and a built-in Vibe Store gallery.
 - **Talk & Debate** — Full-duplex conversational voice calls (`Talk`) and structured spoken debate practice (`Debate`) over Bluetooth headsets.
+- **Cashu & Seeds** — Hardware-isolated Cashu eCash purse (`rossini-vault` in Rust + `.secure` C screens + core Python UI), offline Wi-Fi P2PK receive, NIP-87 Nostr mint discovery, and Bitcoin testnet/watch-only seed tools (ephemeral mainnet generator, never saved).
 - **Messages, Photos, Pink Noise & Settings** — White Noise (MLS over Nostr) & Bitchat (BLE mesh), AI photo albums, procedural sound mixer, Wi-Fi manager, Piggyback cellular relay, Web Config from your phone, Boondocking / No Emissions radio controls, PIN/pattern lock, Night Shift, and Power telemetry.
 
 ---
@@ -43,13 +44,13 @@ Your agent will generate your local SSH key (`tools/init-ssh.sh`), cross-compile
 
 | Path | Contents |
 |---|---|
-| `src/` | Core C application (`system/`, `apps/`, `reader/`, `toolkit/`), standalone glibc helpers (`helpers/`), optional MT8110 SCO kernel module (`kmod/`), and vendored MIT/CC0/Apache libs (`third_party/`). |
+| `src/` | Core C application (`system/`, `apps/`, `reader/`, `toolkit/`), isolated Rust Cashu/Seeds vault (`vault/`), standalone glibc helpers (`helpers/`), optional MT8110 SCO kernel module (`kmod/`), and vendored MIT/CC0/Apache libs (`third_party/`). |
 | `py/` | Python app SDK (`slate.py`, `kit.py`, `agentkit.py`, `web.py`, `views.py`, `run.py`, `zygote.py`, `skills/`). |
-| `pyapps/` | Built-in first-party Python apps (`calendar`, `journal`, `debate`, `talk`, `photos`, `vibecoder`, `youtube`, `viewshot`, `demo`). |
+| `pyapps/` | Built-in first-party Python apps (`calendar`, `journal`, `debate`, `talk`, `photos`, `cashu`, `vibecoder`, `youtube`, `viewshot`, `demo`). |
 | `vibe/` | Included starter vibe-coded apps (`quizme`, `blockclock`, `eyeball`). |
 | `examples/` | Vibe Store gallery (`hangman`, `dario`, `nsa-press`, `eyeball`, `blockclock`, `life-left`). |
 | `device/` | Device scripts, fonts, dictionary, icons, conversational skill prompts, Piggyback web page, SSH server scripts/sources (`sshd/`), White Noise bridge (`whitenoise/`), and Library scriptlet (`scriptlets/ssh.sh`). |
-| `tools/` | Build scripts (`build-rossini.sh`, `build-sshd.sh`, `build-python.sh`, `build-hostapd.sh`, `build-kmod.sh`), `init-ssh.sh`, `kssh`, `deploy-rossini.sh`, `check.sh`, host preview (`drive.py`, `shots-rossini.sh`, `guide.py`), site builder (`build-site.py`), and tap test suite. |
+| `tools/` | Build scripts (`build-rossini.sh`, `build-vault.sh`, `build-sshd.sh`, `build-python.sh`, `build-hostapd.sh`, `build-kmod.sh`), `init-ssh.sh`, `kssh`, `deploy-rossini.sh`, `check.sh`, host preview (`drive.py`, `shots-rossini.sh`, `guide.py`), site builder (`build-site.py`), and tap test suite. |
 | `agent-skills/` | Agent skills for BYOK setup (`cyberslate-setup`), SSH bringup (`kindle-ssh`), and porting (`cyberslate-porting`). |
 | `docs/` | User guide (`docs/guide/`), app developer contracts (`writing-an-app.md`, `writing-a-python-app.md`), hardware/firmware docs, and porting reference (`porting-other-kindles.md`). |
 | `site/` | Static GitHub Pages showcase (`index.html`, `style.css`, `app.js`, `slate3d.js`; `data/showcase.json` and `assets/{img,demo}` are written by `tools/build-site.py`; `assets/fonts` are the slate's own typefaces as web fonts): one CSS-3D slate that follows the scroll through the demo and then takes taps for the app walkthroughs. No library, nothing loaded from another site. |

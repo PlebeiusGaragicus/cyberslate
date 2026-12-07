@@ -42,7 +42,7 @@ def hidden(tap, conf, home, logged):
     check("Calendar shown again", "calendar=0" in conf() and logged("hidden apps: calendar shown"))
     tap(650, 980)                           # the pager's next
     tap(379, ROW_Y(3))                      # Cashu (page 2: Photos, Debate, Talk (since 2026-12-01), then Cashu; the Vibe code app and the vibe-coded apps after it)
-    check("Cashu (hidden by default) shown", "wallet=0" in conf() and logged("hidden apps: wallet shown"))
+    check("Cashu (hidden by default) shown", "cashu=0" in conf() and logged("hidden apps: cashu shown"))
 run("hidden", hidden)
 
 def vibe(tap, conf, home, logged):

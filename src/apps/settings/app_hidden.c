@@ -20,7 +20,7 @@
 #include "icons.h"
 #include "rossini.h"
 
-static const char *const HIDE_DEFAULT[] = {"wallet"};   /* hidden until switched on */
+static const char *const HIDE_DEFAULT[] = {"cashu"};   /* hidden until switched on (testnet Cashu) */
 
 /* ---- hidden or not (asked by Apps' grid at each draw and by the ticks each second: remembered until a switch) ------- */
 #define MEMO 128   /* (Apps' table: 96 rows at most) */

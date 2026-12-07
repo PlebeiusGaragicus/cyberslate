@@ -2,6 +2,7 @@
  * pyapp.c — Python app runtime core: registry, lifecycle, rendering, zygote, sleep faces, sync, settings, inbox.
  */
 #include "pyapp_internal.h"
+#include "vault.h"
 
 #define PA_MAX 32             /* (the slots: an app each, in the order they were found) */
 static PyApp PA[PA_MAX];
@@ -118,6 +119,129 @@ static int mf_flag(const char *b, const jtok *t, const char *key, int def);
 /* a core app whose app.json says "builder": 1 (the Vibe code app) may write the vibe-coded apps: KAPPS_DIR/vibe is in
  * its namespace, writable (2026-11-30, docs/proposal-vibe-apps.md). Asked of pyapps/ID/app.json alone, which only a
  * deploy writes: nothing in vibe/ can say it of itself */
+/* core-only manifest check for Cashu vault access ("vault": 1 in pyapps/ID/app.json — never vibe/) */
+static int pa_vault(const char *id) {
+	char p[800];
+	static char b[64 * 1024];
+	static jtok t[1024];
+	snprintf(p, sizeof(p), "%s/pyapps/%s/app.json", env_or("KAPPS_DIR", kapps_dir), id);
+	int n = read_file(p, b, sizeof(b));
+	return n > 0 && json_parse(b, (size_t)n, t, 1024) > 0 && t[0].type == J_OBJ && mf_flag(b, t, "vault", 0);
+}
+typedef struct { PyApp *a; long id; const char *ev; } PaVaultCtx;
+static void pa_vault_cb(int ok, const char *raw, void *ctx) {
+	PaVaultCtx *vc = ctx;
+	PyApp *a = vc->a;
+	long id = vc->id;
+	const char *ev = vc->ev;
+	free(vc);
+	if (!pa_alive(a)) return;
+	char *o = NULL, head[96];
+	size_t ol = 0, oc = 0;
+	snprintf(head, sizeof(head), "{\"ev\":\"%s\",\"id\":%ld,\"ok\":%s,\"data\":", ev, id, ok ? "true" : "false");
+	json_put(&o, &ol, &oc, head, strlen(head));
+	if (raw && raw[0] == '{') json_put(&o, &ol, &oc, raw, strlen(raw));
+	else json_put(&o, &ol, &oc, "{}", 2);
+	json_put(&o, &ol, &oc, "}", 1);
+	if (o) pa_send_json(a, o), free(o);
+}
+static void pa_vault_cmd(PyApp *a, const char *l, const jtok *t) {
+	int id = json_get(l, t, 0, "id"), cm = json_get(l, t, 0, "cmd"), ar = json_get(l, t, 0, "args");
+	if (id < 0 || cm < 0) return;
+	PaVaultCtx *vc = malloc(sizeof(PaVaultCtx));
+	if (!vc) return;
+	*vc = (PaVaultCtx){a, (long)json_int(l, t, id), "vault"};
+	if (a->vibe || !pa_vault(a->id)) { pa_vault_cb(0, "{\"error\":\"vault access denied\"}", vc); return; }
+	char cmd[64] = "";
+	json_str(l, t, cm, cmd, sizeof(cmd));
+	char *aj = ar >= 0 ? strndup(l + t[ar].start, (size_t)(t[ar].end - t[ar].start)) : strdup("{}");
+	vault_req("app", cmd, aj ? aj : "{}", pa_vault_cb, vc);
+	free(aj);
+}
+static void pa_secure_cmd(PyApp *a, const char *l, const jtok *t) {
+	int id = json_get(l, t, 0, "id"), ac = json_get(l, t, 0, "action"), ar = json_get(l, t, 0, "args");
+	if (id < 0 || ac < 0) return;
+	PaVaultCtx *vc = malloc(sizeof(PaVaultCtx));
+	if (!vc) return;
+	*vc = (PaVaultCtx){a, (long)json_int(l, t, id), "secure"};
+	if (a->vibe || !pa_vault(a->id) || !a->visible) { pa_vault_cb(0, "{\"error\":\"secure screen denied\"}", vc); return; }
+	char act[48] = "";
+	json_str(l, t, ac, act, sizeof(act));
+	char *aj = ar >= 0 ? strndup(l + t[ar].start, (size_t)(t[ar].end - t[ar].start)) : strdup("{}");
+	vault_ui_open(act, aj ? aj : "{}", pa_vault_cb, vc);
+	free(aj);
+}
+static Helper crx_h = HELPER_INIT;
+static PyApp *crx_owner;
+static int crx_watched;
+static void crx_on_line(char *l) {
+	if (!crx_owner || !pa_alive(crx_owner)) return;
+	char *o = NULL;
+	size_t ol = 0, oc = 0;
+	json_put(&o, &ol, &oc, "{\"ev\":\"cashu_rx\",\"line\":", 24);
+	json_quote(&o, &ol, &oc, l, strlen(l));
+	json_put(&o, &ol, &oc, "}", 1);
+	if (o) pa_send_json(crx_owner, o), free(o);
+}
+static void crx_poll(void) {
+	if (!crx_h.pid) return;
+	if (helper_poll(&crx_h, crx_on_line) < 0) crx_owner = NULL;
+}
+static int crx_want_ap, crx_ap_sent;
+static void crx_check_ap(void) {
+	if (!crx_owner || !crx_want_ap || crx_ap_sent || !pa_alive(crx_owner)) return;
+	const AbNet *n = ownnet_state();
+	if (n && n->state == 2) {
+		char j[256];
+		snprintf(j, sizeof(j), "{\"ev\":\"cashu_rx\",\"ap\":{\"ssid\":\"%s\",\"psk\":\"%s\",\"ip\":\"%s\"}}", n->ssid, n->psk, n->ip);
+		pa_send_json(crx_owner, j);
+		crx_ap_sent = 1;
+	} else if (n && n->state < 0) {
+		char *o = NULL;
+		size_t ol = 0, oc = 0;
+		json_put(&o, &ol, &oc, "{\"ev\":\"cashu_rx\",\"error\":", 25);
+		json_quote(&o, &ol, &oc, n->why, strlen(n->why));
+		json_put(&o, &ol, &oc, "}", 1);
+		if (o) pa_send_json(crx_owner, o), free(o);
+		crx_ap_sent = 1;
+	}
+}
+static void pa_cashu_rx_stop(PyApp *a) {
+	if (crx_owner != a && a) return;
+	helper_stop(&crx_h);
+	if (crx_want_ap) ownnet_onoff(0);
+	crx_want_ap = 0, crx_ap_sent = 0;
+	crx_owner = NULL;
+}
+static void pa_cashu_rx_start(PyApp *a, const char *l, const jtok *t) {
+	if (a->vibe || !pa_vault(a->id)) return;
+	pa_cashu_rx_stop(NULL);
+	char mint[256] = "", pub[128] = "", creq[1024] = "", amt_s[32] = "0", port_s[16] = "80";
+	int k;
+	if ((k = json_get(l, t, 0, "mint")) >= 0) json_str(l, t, k, mint, sizeof(mint));
+	if ((k = json_get(l, t, 0, "pubkey")) >= 0) json_str(l, t, k, pub, sizeof(pub));
+	if ((k = json_get(l, t, 0, "creq")) >= 0) json_str(l, t, k, creq, sizeof(creq));
+	if ((k = json_get(l, t, 0, "amount")) >= 0) snprintf(amt_s, sizeof(amt_s), "%lld", json_int(l, t, k));
+	if ((k = json_get(l, t, 0, "port")) >= 0) snprintf(port_s, sizeof(port_s), "%lld", json_int(l, t, k));
+	crx_want_ap = (k = json_get(l, t, 0, "ap")) >= 0 && json_int(l, t, k);
+	crx_ap_sent = 0;
+	if (crx_want_ap) ownnet_onoff(1);
+	crx_owner = a;
+	if (getenv("KAPPS_PREVIEW")) {
+		pa_send_json(a, "{\"ev\":\"cashu_rx\",\"line\":\"ready 80\"}");
+		crx_check_ap();
+		return;
+	}
+	char *argv[8] = {(char *)self_exe, "cashu-receive-serve", port_s, mint, amt_s, pub, creq[0] ? creq : NULL, NULL};
+	if (!helper_start(&crx_h, argv, NULL)) {
+		crx_owner = NULL;
+		if (crx_want_ap) ownnet_onoff(0), crx_want_ap = 0;
+		pa_send_json(a, "{\"ev\":\"cashu_rx\",\"error\":\"Could not start receive server\"}");
+		return;
+	}
+	if (!crx_watched) helper_watch(&crx_h, crx_poll), crx_watched = 1;
+	crx_check_ap();
+}
 int pa_builder(const char *id) {
 	char p[800];
 	static char b[64 * 1024];
@@ -781,6 +905,10 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "secret_set")) pa_secret_set(a, l, t);
 	else if (json_eq(l, t, c, "ws_open")) pa_ws_open(a, l, t);
 	else if (json_eq(l, t, c, "ws_send") || json_eq(l, t, c, "ws_close")) pa_ws_cmd(a, l, t, json_eq(l, t, c, "ws_close"));
+	else if (json_eq(l, t, c, "vault")) pa_vault_cmd(a, l, t);
+	else if (json_eq(l, t, c, "secure")) pa_secure_cmd(a, l, t);
+	else if (json_eq(l, t, c, "cashu_rx_start")) pa_cashu_rx_start(a, l, t);
+	else if (json_eq(l, t, c, "cashu_rx_stop")) pa_cashu_rx_stop(a);
 	else if (json_eq(l, t, c, "sync_state")) {   /* {"c":"sync_state","busy":0|1,"result":1|0|-1|2}: its own sync, as it goes */
 		int b = json_get(l, t, 0, "busy"), r = json_get(l, t, 0, "result");
 		if (b >= 0) a->sync_busy = (int)json_int(l, t, b);
@@ -1045,6 +1173,7 @@ static void pa_ended(PyApp *a) {   /* the process is gone */
 	pa_ws_close_all(a);
 	pa_turn_close_all(a);
 	pa_snd_gone(a);
+	pa_cashu_rx_stop(a);
 	int clean = a->exiting && !a->crashed;
 	double ran = a->first_at ? now_ms() - a->first_at : 0;
 	pa_log(a, "%s (%s, %u frames, %.0f s after its first frame)", clean ? "ended" : "STOPPED", a->fallback ? "the good copy" : "the newest version",
@@ -1221,6 +1350,7 @@ static void promote(PyApp *a) {   /* this version works: the good copy */
 /* the app's row's tick (each second, whatever is in front): versions proven, closed apps stopped */
 void pyapp_tick(void) {
 	pa_media_tick();
+	crx_check_ap();
 	zygote_tick();
 	if (pa_turns_running() || pyapp_net_busy()) keep_awake();   /* (an answer streaming, a download: powerd would sleep, and Wi-Fi with it) */
 	late_kills();
@@ -1416,6 +1546,9 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
 			polygon(xy, n, (int)N(1));
 			free(xy);
 		}
+		break;
+	case 'q':
+		if (!strcmp(op, "qr") && S(4, s1)) draw_qr_box(N(1), N(2), N(3), s1, json_at(t, 0, 5) >= 0 && (int)N(5));
 		break;
 	case 'r':
 		if (!strcmp(op, "round_rect")) round_rect(N(1), N(2), N(3), N(4), N(5), (int)N(6));

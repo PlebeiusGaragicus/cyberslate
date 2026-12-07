@@ -168,10 +168,135 @@ impl MockVault {
             }
             "seeds_list" => Ok(json!({
                 "items": [
-                    {"id": "s-73c5da0a-test", "kind": "seed", "label": "Practice (testnet)", "net": "test", "fp": "73c5da0a", "nwords": 12, "path": "m/84'/1'/0'"},
-                    {"id": "w-e99b8628", "kind": "watch", "label": "Sparrow (watch-only)", "net": "test", "fp": "e99b8628", "path": "m/84'/1'/0'"},
+                    {"id": "s-73c5da0a-test", "kind": "seed", "label": "Practice (testnet)", "net": "test", "fp": "73c5da0a", "nwords": 12, "path": "m/84'/1'/0'", "confirmed": 125000, "unconfirmed": 0, "utxos": 2, "next_receive": 3, "next_change": 1},
+                    {"id": "w-e99b8628", "kind": "watch", "label": "Sparrow (watch-only)", "net": "test", "fp": "e99b8628", "path": "m/84'/1'/0'", "confirmed": 420000, "unconfirmed": 0, "utxos": 3, "next_receive": 5, "next_change": 2},
                 ]
             })),
+            "seeds_xpub" => {
+                let id = req.args.get("id").and_then(|v| v.as_str()).unwrap_or("s-73c5da0a-test");
+                let fp = if id.contains("e99b") { "e99b8628" } else { "73c5da0a" };
+                let xpub = "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M";
+                let zpub = "vpub5Y6cjg78GGstN3TCgYWCAHTw384J2m3b2v6fH4X2G6uP2R2bW9P5P8S1w4jX3Q2J8nL9K2V3B4N5M6Q7W8E9R0T1Y2U3I4O5P6A7S8D9F";
+                Ok(json!({
+                    "id": id,
+                    "net": "test",
+                    "fp": fp,
+                    "path": "m/84'/1'/0'",
+                    "xpub": xpub,
+                    "zpub": zpub,
+                    "descriptor": format!("wpkh([{fp}/84h/1h/0h]{xpub}/<0;1>/*)"),
+                }))
+            }
+            "seeds_addresses" => {
+                let chain = req.args.get("chain").and_then(|v| v.as_u64()).unwrap_or(0);
+                let from = req.args.get("from").and_then(|v| v.as_u64()).unwrap_or(0);
+                let count = req.args.get("count").and_then(|v| v.as_u64()).unwrap_or(10).min(20);
+                let addrs: Vec<Value> = (from..from + count)
+                    .map(|i| json!({
+                        "index": i,
+                        "chain": chain,
+                        "path": format!("m/84'/1'/0'/{chain}/{i}"),
+                        "address": format!("tb1qmockaddr{chain}x{i:04}000000000000000000000000"),
+                    }))
+                    .collect();
+                Ok(json!({ "addresses": addrs }))
+            }
+            "seeds_follow" => Ok(json!({
+                "confirmed": 125000,
+                "unconfirmed": 0,
+                "utxos": 2,
+                "next_receive": 3,
+                "next_change": 1,
+                "checked_at": 1765065600,
+            })),
+            "seeds_watch_add" => Ok(json!({ "id": "w-mock0001", "fp": "00112233", "net": "test" })),
+            "seeds_delete" => Ok(json!({ "deleted": true })),
+            "seeds_show_words" => {
+                if req.role != Role::Trusted {
+                    return Err("seeds_show_words requires a trusted screen".to_string());
+                }
+                Ok(json!({
+                    "words": ["abandon", "abandon", "abandon", "abandon", "abandon", "abandon", "abandon", "abandon", "abandon", "abandon", "abandon", "about"],
+                }))
+            }
+            "seeds_generate_ephemeral" => {
+                if req.role != Role::Trusted {
+                    return Err("seeds_generate_ephemeral requires a trusted screen".to_string());
+                }
+                let net = req.args.get("net").and_then(|v| v.as_str()).unwrap_or("test");
+                let words = seeds::random_words(12).map_err(|e| e.to_string())?;
+                let acct = seeds::derive_account_info(&words, net).map_err(|e| e.to_string())?;
+                Ok(json!({ "words": words, "account": acct, "saved": false }))
+            }
+            "seeds_save_testnet" => {
+                if req.role != Role::Trusted {
+                    return Err("seeds_save_testnet requires a trusted screen".to_string());
+                }
+                Ok(json!({ "id": "s-mock-new", "fp": "11223344", "net": "test" }))
+            }
+            "mint_quote_create" => {
+                let amount = req.args.get("amount").and_then(|v| v.as_u64()).unwrap_or(1000);
+                Ok(json!({
+                    "quote": "mock-quote-001",
+                    "request": format!("lntb{amount}0n1pmockinvoice000000000000000000000000000000000000000000000"),
+                    "amount": amount,
+                    "state": "UNPAID",
+                }))
+            }
+            "mint_quote_check" => Ok(json!({ "state": "PAID", "paid": true })),
+            "mint_quote_mint" => {
+                self.coins.push(1000);
+                Ok(json!({ "minted": 1000, "coins": [512, 256, 128, 64, 32, 8] }))
+            }
+            "claim" => {
+                let got = self.inbox_sats;
+                self.inbox_count = 0;
+                self.inbox_sats = 0;
+                Ok(json!({ "claimed": got, "entries": 1 }))
+            }
+            "tidy" | "restock" => Ok(json!({ "ok": true, "balance": bal })),
+            "takeback" => Ok(json!({ "reclaimed": 210 })),
+            "pending_qr" => {
+                if req.role != Role::Trusted {
+                    return Err("pending_qr requires a trusted screen".to_string());
+                }
+                Ok(json!({
+                    "mint": mint,
+                    "amount": 210,
+                    "qr": "cashuBo2F0gaJhaUgAbW9jay1wZW5kaW5n",
+                }))
+            }
+            "add_mint_confirm" => {
+                if req.role != Role::Trusted {
+                    return Err("add_mint_confirm requires a trusted screen".to_string());
+                }
+                let url = req.args.get("url").and_then(|v| v.as_str()).unwrap_or(mint);
+                Ok(json!({ "url": url, "name": "Test Mint", "fee_ppk": 100, "keysets": 1 }))
+            }
+            "remove_mint_confirm" => {
+                if req.role != Role::Trusted {
+                    return Err("remove_mint_confirm requires a trusted screen".to_string());
+                }
+                Ok(json!({ "removed": true }))
+            }
+            "restore_mints" => {
+                if req.role != Role::Trusted {
+                    return Err("restore_mints requires a trusted screen".to_string());
+                }
+                Ok(json!({ "restored": 0 }))
+            }
+            "backup_verified" => {
+                if req.role != Role::Trusted {
+                    return Err("backup_verified requires a trusted screen".to_string());
+                }
+                Ok(json!({ "backup_verified": true, "wipe_after": 10 }))
+            }
+            "change_passphrase" | "wipe_vault" => {
+                if req.role != Role::Trusted {
+                    return Err("requires a trusted screen".to_string());
+                }
+                Ok(json!({ "ok": true }))
+            }
             "set_advisory_cap" => {
                 let cap = req.args.get("cap_sats").and_then(|v| v.as_u64()).unwrap_or(50_000);
                 self.advisory_cap_sats = cap;

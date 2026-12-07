@@ -445,6 +445,10 @@ class Draw:
         """A sharp horizontal rule from x0 to x1 at y, t thick (a divider between rows)."""
         self._op("hline", x0, x1, y, t, g)
 
+    def qr(self, x: float, y: float, size: float, text: str, invert: bool = False) -> None:
+        """A crisp QR code (with quiet zone) fitted in the square (x, y, size, size). INVERT swaps black/white."""
+        self._op("qr", x, y, size, text, 1 if invert else 0)
+
     # ---- text ----
     def text(self, f: int, pt: float, x: float, y: float, g: int, s: str) -> float:
         """One line of text, its top left at (x, y); returns the x after it. Not wrapped, not fitted: for a line in a
@@ -691,6 +695,9 @@ class App:
         self.sleep_face, self.sleep_sync, self.sync_fn, self.inbox_fn = sleep, sleep_sync, sync, inbox
         self._syncing, self._sync_again = False, False
         self._ws = {}   # id → WebSocket
+        self._vault: "dict[int, Callable[[bool, dict[str, Any]], None]]" = {}   # id → callback(ok, data)
+        self._secure: "dict[int, Callable[[bool, dict[str, Any]], None]]" = {}  # id → callback(ok, data)
+        self._cashu_rx: "Callable[[dict[str, Any]], None] | None" = None        # cashu_rx event handler
         self.sleeping = False   # (drawing the sleep face: its process ends after that one frame)
         self._mode = "app"
         self.stack = []
@@ -1028,6 +1035,41 @@ class App:
         self._ws[w.id] = w
         self._send({"c": "ws_open", "id": w.id, "url": url})
         return w
+
+    def vault(self, cmd: str, args: "dict[str, Any] | None" = None,
+              cb: "Callable[[bool, dict[str, Any]], None] | None" = None) -> int:
+        """Call the isolated `rossini-vault` helper as role `app` (core apps with `"vault": 1` only).
+        CB(ok, data) runs on the app's loop with the unwrapped result dict (when ok) or error dict."""
+        self._jid += 1
+        j = self._jid
+        if cb:
+            self._vault[j] = cb
+        self._send({"c": "vault", "id": j, "cmd": cmd, "args": args or {}})
+        return j
+
+    def secure(self, action: str, args: "dict[str, Any] | None" = None,
+               cb: "Callable[[bool, dict[str, Any]], None] | None" = None) -> int:
+        """Open a `.secure` trusted C screen (`unlock`, `init`, `restore`, `change_passphrase`,
+        `backup_words`, `pay`, `pay_amount`, `pending_qr`, `add_mint`, `remove_mint`, `restore_mints`,
+        `wipe`, `seeds_gen`, `seeds_show`). Core apps with `"vault": 1` only. CB(ok, data) runs on close."""
+        self._jid += 1
+        j = self._jid
+        if cb:
+            self._secure[j] = cb
+        self._send({"c": "secure", "id": j, "action": action, "args": args or {}})
+        return j
+
+    def cashu_rx_start(self, mint: str, amount: int, pubkey: str, creq: str = "", port: int = 80,
+                       ap: bool = True, on_event: "Callable[[dict[str, Any]], None] | None" = None) -> None:
+        """Start the `nobody` Cashu offline receive HTTP server (and optionally the Kindle's local Wi-Fi AP)."""
+        self._cashu_rx = on_event
+        self._send({"c": "cashu_rx_start", "mint": mint, "amount": int(amount), "pubkey": pubkey,
+                    "creq": creq, "port": int(port), "ap": 1 if ap else 0})
+
+    def cashu_rx_stop(self) -> None:
+        """Stop the Cashu offline receive server and local Wi-Fi AP."""
+        self._cashu_rx = None
+        self._send({"c": "cashu_rx_stop"})
 
     def inbox_items(self):
         """What the system handed the app (pyapp.c's pyapp_inbox), oldest first: [(path, item dict)]. File each, then
@@ -1688,6 +1730,20 @@ class App:
                 w.closed, w.why = True, d.get("why", "")
                 self._ws.pop(w.id, None)
                 if w.on_close: w.on_close(w.why)
+        elif ev == "vault" or ev == "secure":
+            tbl = self._vault if ev == "vault" else self._secure
+            fn = tbl.pop(d.get("id"), None)
+            if fn:
+                ok = bool(d.get("ok"))
+                raw = d.get("data")
+                if not isinstance(raw, dict): raw = {}
+                if ok and isinstance(raw.get("result"), dict):
+                    fn(True, raw["result"])
+                else:
+                    fn(ok, raw)
+        elif ev == "cashu_rx":
+            if self._cashu_rx:
+                self._cashu_rx(d)
         elif ev == "turn":   # (a streamed request's event: llm_turn())
             j, what = d.get("id"), d.get("e", "")
             fn = self._turns.get(j)
