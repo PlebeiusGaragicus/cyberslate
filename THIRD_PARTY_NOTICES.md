@@ -11,7 +11,7 @@ Because this repository ships **source code only**, upstream libraries are fetch
 - **QR Code Generator** (`src/toolkit/qrcodegen.{c,h}`): MIT License (Project Nayuki).
 - **stb_truetype / stb_image** (`src/toolkit/stb_impl.c`, headers from FBInk): MIT / Public Domain.
 - **Kernel module `rossini_sco.c`** (`src/kmod/rossini_sco.c`): GPL-2.0 (Linux kernel module interfacing with Amazon's GPL kernel tree).
-- **Fonts** (`device/fonts/`): IBM Plex (SIL OFL 1.1), Noto Sans Math / Symbols 2 (SIL OFL 1.1), Audiowide (SIL OFL 1.1), Allura (SIL OFL 1.1), Permanent Marker (Apache-2.0). License texts live alongside the fonts.
+- **Fonts** (`device/fonts/`): IBM Plex (SIL OFL 1.1), Noto Sans Math / Symbols 2 (SIL OFL 1.1), Audiowide (SIL OFL 1.1), Allura (SIL OFL 1.1), Permanent Marker (Apache-2.0). License texts live alongside the fonts. The showcase site (`site/assets/fonts/`) serves IBM Plex Sans, IBM Plex Mono and Audiowide as WOFF2 (the Fontsource builds, Latin subset), each with its OFL text beside it.
 - **Keyboard dictionary** (`device/dict/en.txt`): Derived from SCOWL + wordfreq (`device/dict/LICENSE.txt`).
 
 ## Fetched & Built from Source at Build Time (Not Shipped)

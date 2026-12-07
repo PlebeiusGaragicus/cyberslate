@@ -34,5 +34,6 @@ If the user cloned this repository to install CyberSlate on their jailbroken Kin
 - **Deploy to Kindle:** `tools/deploy-rossini.sh [--no-build] [--dry] [HOST]`
 - **User guide & showcase site:**
   - Feature pages live in `docs/guide/src/APP.md`; regenerate with `python3 -I tools/guide.py APP`.
-  - Any user-visible UI change updates its guide page and rebuilds the showcase site manifest (`python3 -I tools/build-site.py`).
+  - Any user-visible UI change updates its guide page and rebuilds the showcase site manifest (`python3 -I tools/build-site.py`; it exits 1 and lists any picture it was asked for and could not find).
+  - Look at the site before pushing (a push to `main` publishes it): `python3 -m http.server -d site 8765`, then `http://127.0.0.1:8765/`. It needs HTTP; `file://` cannot load its data.
 - **Adding apps:** See `docs/writing-an-app.md` (C) and `docs/writing-a-python-app.md` (Python). Core apps live in `src/apps/` or `pyapps/` (Apps Page 1, ending with Settings); vibe-coded apps live in `vibe/` (Apps Page 2, after Vibe Code).

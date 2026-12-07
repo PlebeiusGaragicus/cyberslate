@@ -52,7 +52,7 @@ Your agent will generate your local SSH key (`tools/init-ssh.sh`), cross-compile
 | `tools/` | Build scripts (`build-rossini.sh`, `build-sshd.sh`, `build-python.sh`, `build-hostapd.sh`, `build-kmod.sh`), `init-ssh.sh`, `kssh`, `deploy-rossini.sh`, `check.sh`, host preview (`drive.py`, `shots-rossini.sh`, `guide.py`), site builder (`build-site.py`), and tap test suite. |
 | `agent-skills/` | Agent skills for BYOK setup (`cyberslate-setup`), SSH bringup (`kindle-ssh`), and porting (`cyberslate-porting`). |
 | `docs/` | User guide (`docs/guide/`), app developer contracts (`writing-an-app.md`, `writing-a-python-app.md`), hardware/firmware docs, and porting reference (`porting-other-kindles.md`). |
-| `site/` | Static GitHub Pages showcase with scroll-driven 3D Kindle preview and clickable app walkthroughs. |
+| `site/` | Static GitHub Pages showcase (`index.html`, `style.css`, `app.js`, `slate3d.js`; `data/showcase.json` and `assets/{img,demo}` are written by `tools/build-site.py`; `assets/fonts` are the slate's own typefaces as web fonts): one CSS-3D slate that follows the scroll through the demo and then takes taps for the app walkthroughs. No library, nothing loaded from another site. |
 
 ---
 

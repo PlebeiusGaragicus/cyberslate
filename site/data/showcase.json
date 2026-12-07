@@ -1,277 +1,516 @@
 {
+  "hero": {
+    "src": "assets/demo/tour-112.png",
+    "label": "Software, made on demand"
+  },
   "demo_chapters": [
     {
       "id": "sleep",
-      "eyebrow": "01 · ALWAYS GLANCEABLE",
+      "eyebrow": "ALWAYS GLANCEABLE",
       "title": "A calm e-ink slate that wakes in an instant.",
       "body": "Runs over Amazon's Kindle UI without ever erasing your library. Wake straight into Today's agenda, a Bitcoin Block Clock, your current book cover, or a custom sleep face written on the device.",
       "frames": [
-        "assets/demo/ch0-today.png",
-        "assets/demo/ch0-btc.png"
+        {
+          "src": "assets/demo/sleep-today.png",
+          "label": "Today, asleep"
+        },
+        {
+          "src": "assets/demo/sleep-blockclock.png",
+          "label": "Block Clock, asleep"
+        },
+        {
+          "src": "assets/demo/lock-today.png",
+          "label": "Slide to unlock"
+        },
+        {
+          "src": "assets/demo/apps.png",
+          "label": "Apps"
+        }
       ],
-      "camera": {
-        "rotY": -0.48,
-        "rotX": 0.14,
-        "rotZ": -0.04,
+      "pose": {
+        "ry": -20,
+        "rx": 5,
+        "rz": 1.5,
         "scale": 1.0
       }
     },
     {
       "id": "agent",
-      "eyebrow": "02 · AGENT & VOICE MODE",
+      "eyebrow": "AGENT & VOICE MODE",
       "title": "Read, search, and talk with your own AI.",
       "body": "Point CyberSlate at your self-hosted OpenAI-compatible server (or opt in to Claude per chat). Discuss books chapter-by-chapter, pull arXiv papers, generate e-ink charts, or tap Talk for hands-free voice calls over Bluetooth.",
       "frames": [
-        "assets/demo/ch1-agent.png",
-        "assets/demo/ch1-voice.png"
+        {
+          "src": "assets/demo/chat.png",
+          "label": "Agent"
+        },
+        {
+          "src": "assets/demo/apps-bookchat.png",
+          "label": "Book chat"
+        },
+        {
+          "src": "assets/demo/butler.png",
+          "label": "Voice mode"
+        },
+        {
+          "src": "assets/demo/providers.png",
+          "label": "Your AI server"
+        }
       ],
-      "camera": {
-        "rotY": 0.42,
-        "rotX": 0.08,
-        "rotZ": 0.03,
-        "scale": 1.04
+      "pose": {
+        "ry": 14,
+        "rx": 4,
+        "rz": -1.2,
+        "scale": 1.0
       }
     },
     {
       "id": "read-listen",
-      "eyebrow": "03 · READING & LISTENING",
+      "eyebrow": "READING & LISTENING",
       "title": "Read Along, Audiobooks, Podcasts & Storytime.",
       "body": "A custom EPUB/AZW3/KFX reader with synced word-by-word read-aloud, cassette audiobooks (+ YouTube audio import), podcasts with 1-minute bookmark clips, and AI-authored stories.",
       "frames": [
-        "assets/demo/ch2-reader.png",
-        "assets/demo/ch2-audio.png",
-        "assets/demo/ch2-story.png"
+        {
+          "src": "assets/demo/reader-listen.png",
+          "label": "Read Along"
+        },
+        {
+          "src": "assets/demo/reader-player.png",
+          "label": "Listening"
+        },
+        {
+          "src": "assets/demo/audiobooks.png",
+          "label": "Audiobooks"
+        },
+        {
+          "src": "assets/demo/podcasts.png",
+          "label": "Podcasts"
+        },
+        {
+          "src": "assets/demo/storytime.png",
+          "label": "Storytime"
+        }
       ],
-      "camera": {
-        "rotY": -0.36,
-        "rotX": -0.06,
-        "rotZ": -0.02,
-        "scale": 1.02
+      "pose": {
+        "ry": -18,
+        "rx": -3,
+        "rz": 1,
+        "scale": 1.0
       }
     },
     {
       "id": "journal",
-      "eyebrow": "04 · JOURNAL & VOICE MEMOS",
+      "eyebrow": "JOURNAL & VOICE MEMOS",
       "title": "Speak a thought. Let the slate organize it.",
       "body": "Hold your Bluetooth headset button anywhere to capture a voice memo with a live A2 dot-waveform glyph. When you're back on Wi-Fi, CyberSlate transcribes it and drafts actionable summaries, to-dos, and events.",
       "frames": [
-        "assets/demo/ch3-journal.png",
-        "assets/demo/ch3-memo.png"
+        {
+          "src": "assets/demo/journal-list.png",
+          "label": "Journal"
+        },
+        {
+          "src": "assets/demo/journal-voice.png",
+          "label": "Voice memo"
+        },
+        {
+          "src": "assets/demo/journal-memo.png",
+          "label": "Agent synopsis"
+        },
+        {
+          "src": "assets/demo/todo.png",
+          "label": "To-do"
+        },
+        {
+          "src": "assets/demo/calendar-week.png",
+          "label": "Calendar"
+        }
       ],
-      "camera": {
-        "rotY": 0.34,
-        "rotX": 0.05,
-        "rotZ": 0.02,
-        "scale": 1.04
+      "pose": {
+        "ry": 12,
+        "rx": 3,
+        "rz": -1,
+        "scale": 1.0
       }
     },
     {
       "id": "vibecode",
-      "eyebrow": "05 · VIBE CODE ON DEVICE",
+      "eyebrow": "VIBE CODE ON DEVICE",
       "title": "Ask for a new app. Watch your Kindle build it.",
       "body": "CyberSlate's built-in coding agent writes sandboxed Python apps right on the Kindle, verifies every screen visually with scripted taps, auto-repairs bugs, and drops the finished app onto Page 2.",
       "frames": [
-        "assets/demo/tour-001.png",
-        "assets/demo/tour-006.png",
-        "assets/demo/tour-016.png",
-        "assets/demo/tour-029.png",
-        "assets/demo/tour-045.png",
-        "assets/demo/tour-061.png",
-        "assets/demo/tour-075.png"
+        {
+          "src": "assets/demo/tour-024.png",
+          "label": "Vibe code"
+        },
+        {
+          "src": "assets/demo/tour-057.png",
+          "label": "Describe it"
+        },
+        {
+          "src": "assets/demo/tour-063.png",
+          "label": "Being written"
+        },
+        {
+          "src": "assets/demo/tour-066.png",
+          "label": "What the agent saw"
+        },
+        {
+          "src": "assets/demo/tour-078.png",
+          "label": "Ready"
+        },
+        {
+          "src": "assets/demo/tour-079.png",
+          "label": "The new app"
+        },
+        {
+          "src": "assets/demo/tour-004.png",
+          "label": "On page 2"
+        }
       ],
-      "camera": {
-        "rotY": -0.22,
-        "rotX": 0.04,
-        "rotZ": 0.0,
-        "scale": 1.06
+      "pose": {
+        "ry": -12,
+        "rx": 2,
+        "rz": 0,
+        "scale": 1.02
       }
     },
     {
       "id": "privacy",
-      "eyebrow": "06 · RADIO CONTROL & ZERO CLOUD LOCK-IN",
+      "eyebrow": "RADIO CONTROL & ZERO CLOUD LOCK-IN",
       "title": "Source-only. Local-first. Yours to inspect.",
       "body": "Smart Wi-Fi sleeps radios automatically, Boondocking locks Wi-Fi off while keeping Bluetooth audio, and No Emissions goes dark completely. Zero shipped binaries — clone with your coding agent and build from source.",
-      "frames": [],
-      "camera": {
-        "rotY": 0.14,
-        "rotX": 0.02,
-        "rotZ": 0.0,
-        "scale": 1.02
+      "frames": [
+        {
+          "src": "assets/demo/apps-status.png",
+          "label": "Control center"
+        },
+        {
+          "src": "assets/demo/power-boondocking.png",
+          "label": "Boondocking"
+        },
+        {
+          "src": "assets/demo/wifi.png",
+          "label": "Wi-Fi"
+        },
+        {
+          "src": "assets/demo/ssh.png",
+          "label": "SSH"
+        }
+      ],
+      "pose": {
+        "ry": 7,
+        "rx": 2,
+        "rz": 0,
+        "scale": 1.0
       }
     }
   ],
+  "home": {
+    "status": {
+      "x": 76.253,
+      "y": 0.391,
+      "w": 23.351,
+      "h": 7.227
+    },
+    "dots": {
+      "x": 42.084,
+      "y": 93.945,
+      "w": 15.831,
+      "h": 5.078
+    }
+  },
   "home_pages": [
     {
       "page": 1,
-      "label": "First-Party Apps",
+      "label": "Built-in apps",
       "image": "assets/img/home-page-1.png",
       "tiles": [
         {
           "id": "kindle",
           "name": "Kindle",
-          "x": 3.958,
-          "y": 8.984,
-          "w": 23.021,
-          "h": 17.188
+          "x": 4.485,
+          "y": 9.375,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 9.664,
+            "y": 10.156,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "agent",
           "name": "Agent",
-          "x": 26.979,
-          "y": 8.984,
-          "w": 23.021,
-          "h": 17.188
+          "x": 27.507,
+          "y": 9.375,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 32.685,
+            "y": 10.156,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "calendar",
           "name": "Calendar",
-          "x": 50.0,
-          "y": 8.984,
-          "w": 23.021,
-          "h": 17.188
+          "x": 50.528,
+          "y": 9.375,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 55.706,
+            "y": 10.156,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "journal",
           "name": "Journal",
-          "x": 73.021,
-          "y": 8.984,
-          "w": 23.021,
-          "h": 17.188
+          "x": 73.549,
+          "y": 9.375,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 78.727,
+            "y": 10.156,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "reader",
           "name": "Read Along",
-          "x": 3.958,
-          "y": 26.172,
-          "w": 23.021,
-          "h": 17.188
+          "x": 4.485,
+          "y": 26.562,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 9.664,
+            "y": 27.344,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "storytime",
           "name": "Storytime",
-          "x": 26.979,
-          "y": 26.172,
-          "w": 23.021,
-          "h": 17.188
+          "x": 27.507,
+          "y": 26.562,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 32.685,
+            "y": 27.344,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "podcasts",
           "name": "Podcasts",
-          "x": 50.0,
-          "y": 26.172,
-          "w": 23.021,
-          "h": 17.188
+          "x": 50.528,
+          "y": 26.562,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 55.706,
+            "y": 27.344,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "audiobooks",
           "name": "Audiobooks",
-          "x": 73.021,
-          "y": 26.172,
-          "w": 23.021,
-          "h": 17.188
+          "x": 73.549,
+          "y": 26.562,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 78.727,
+            "y": 27.344,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "papers",
           "name": "Papers",
-          "x": 3.958,
-          "y": 43.359,
-          "w": 23.021,
-          "h": 17.188
+          "x": 4.485,
+          "y": 43.75,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 9.664,
+            "y": 44.531,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "messages",
           "name": "Messages",
-          "x": 26.979,
-          "y": 43.359,
-          "w": 23.021,
-          "h": 17.188
+          "x": 27.507,
+          "y": 43.75,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 32.685,
+            "y": 44.531,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "photos",
           "name": "Photos",
-          "x": 50.0,
-          "y": 43.359,
-          "w": 23.021,
-          "h": 17.188
+          "x": 50.528,
+          "y": 43.75,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 55.706,
+            "y": 44.531,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "debate",
           "name": "Debate",
-          "x": 73.021,
-          "y": 43.359,
-          "w": 23.021,
-          "h": 17.188
+          "x": 73.549,
+          "y": 43.75,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 78.727,
+            "y": 44.531,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "talk",
           "name": "Talk",
-          "x": 3.958,
-          "y": 60.547,
-          "w": 23.021,
-          "h": 17.188
+          "x": 4.485,
+          "y": 60.938,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 9.664,
+            "y": 61.719,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "settings",
           "name": "Settings",
-          "x": 26.979,
-          "y": 60.547,
-          "w": 23.021,
-          "h": 17.188
+          "x": 27.507,
+          "y": 60.938,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 32.685,
+            "y": 61.719,
+            "w": 11.609,
+            "h": 8.594
+          }
         }
       ]
     },
     {
       "page": 2,
-      "label": "Vibe Code & Vibe Apps",
+      "label": "Vibe code & vibe-coded apps",
       "image": "assets/img/home-page-2.png",
       "tiles": [
         {
           "id": "vibecoder",
           "name": "Vibe code",
-          "x": 3.958,
-          "y": 8.984,
-          "w": 23.021,
-          "h": 17.188
+          "x": 4.485,
+          "y": 9.375,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 9.664,
+            "y": 10.156,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "pinknoise",
           "name": "Pink Noise",
-          "x": 26.979,
-          "y": 8.984,
-          "w": 23.021,
-          "h": 17.188
+          "x": 27.507,
+          "y": 9.375,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 32.685,
+            "y": 10.156,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "eyeball",
           "name": "Eyeball",
-          "x": 50.0,
-          "y": 8.984,
-          "w": 23.021,
-          "h": 17.188
+          "x": 50.528,
+          "y": 9.375,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 55.706,
+            "y": 10.156,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "quizme",
           "name": "Quizme",
-          "x": 73.021,
-          "y": 8.984,
-          "w": 23.021,
-          "h": 17.188
+          "x": 73.549,
+          "y": 9.375,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 78.727,
+            "y": 10.156,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "hotspot",
           "name": "Hotspot Hunt",
-          "x": 3.958,
-          "y": 26.172,
-          "w": 23.021,
-          "h": 17.188
+          "x": 4.485,
+          "y": 26.562,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 9.664,
+            "y": 27.344,
+            "w": 11.609,
+            "h": 8.594
+          }
         },
         {
           "id": "blockclock",
           "name": "Bitcoin",
-          "x": 26.979,
-          "y": 26.172,
-          "w": 23.021,
-          "h": 17.188
+          "x": 27.507,
+          "y": 26.562,
+          "w": 21.966,
+          "h": 16.016,
+          "icon": {
+            "x": 32.685,
+            "y": 27.344,
+            "w": 11.609,
+            "h": 8.594
+          }
         }
       ]
     }
@@ -286,22 +525,26 @@
       "steps": [
         {
           "title": "Always Reversible",
+          "group": "",
           "image": "assets/img/shot-apps.png",
-          "summary": "CyberSlate runs as a full-screen X window over Amazon's UI without ever stopping it. Tap Kindle to drop right back into your stock Library; swipe up from the bottom edge to return to CyberSlate.",
+          "summary": "CyberSlate runs as a full-screen X window over Amazon's UI without ever stopping it. Tap **Kindle** to drop right back into your stock Library; swipe up from the bottom edge to return to CyberSlate.",
           "bullets": [
             "Stock Kindle library & books stay untouched",
             "Swipe up from bottom edge reopens CyberSlate instantly",
             "Settings › Start up chooses whether power-on enters Apps or Kindle"
-          ]
+          ],
+          "more": ""
         },
         {
           "title": "Apps Launcher & Wordmark",
-          "image": "assets/img/shot-apps.png",
+          "group": "",
+          "image": "assets/img/shot-apps-page2.png",
           "summary": "Page 1 holds built-in first-party apps ending with Settings; Page 2 begins with Vibe code and your custom vibe-coded apps.",
           "bullets": [
             "Hold any tile to open its dedicated Settings page",
             "Tap the top-right status indicator box for the Control Center"
-          ]
+          ],
+          "more": ""
         }
       ]
     },
@@ -310,157 +553,206 @@
       "name": "Agent",
       "tagline": "Self-hosted AI chat, book/paper tools, and live Voice Mode",
       "category": "AI & Voice",
-      "intro": "Ask anything, or talk about a book or a paper. Bot is the CyberSlate's AI chat: answers stream in as they're written, in Markdown, on the e-ink screen. It needs Wi-Fi (Send greys out without it) and the AI key set up over SSH or",
+      "intro": "Ask anything, or talk about a book or a paper. Bot is the CyberSlate's AI chat: answers stream in as they're written, in Markdown, on the e-ink screen. It needs Wi-Fi (Send greys out without it) and the AI key set up over SSH or Web Config.",
       "steps": [
         {
-          "title": "Starting",
-          "image": "assets/img/bot-home.png",
-          "summary": "Bot opens on its home: Leaving a chat (‹) files it away; it's in Recent chats from then on. + in a chat's header files it away too and",
-          "bullets": [
-            "New chat: just ask.",
-            "Book chat: about a book or a paper (below).",
-            "Recent chats: the last three; Recent chats › shows them all."
-          ]
-        },
-        {
-          "title": "Asking",
-          "image": "assets/img/bot-new-chat.png",
-          "summary": "Tap the box and type. The keyboard has autocorrect, suggestions and swipe typing. The box grows to four lines as you write (a longer message scrolls inside it); the round button sends it.",
-          "bullets": []
-        },
-        {
-          "title": "Asking (2)",
-          "image": "assets/img/bot-typing.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Asking (3)",
-          "image": "assets/img/bot-streaming.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Asking (4)",
-          "image": "assets/img/bot-answer.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Skills",
-          "image": "assets/img/bot-skill.png",
-          "summary": "A new chat offers skills: Explain simply, Wikipedia article, Story, Lecture notes, Evidence check and Steelman. Tap one, then type the subject. The skill shows as a chip above the box, with the thinking and length",
-          "bullets": []
-        },
-        {
-          "title": "Skills (2)",
-          "image": "assets/img/bot-skill-answer.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Books",
-          "image": "assets/img/bot-choose-book.png",
-          "summary": "Book chat asks which book or paper to talk about: your EPUBs and documents, the papers you've opened in Papers first. A new book chat offers questions to start with (This chapter, The story so far, Who's who?,",
-          "bullets": [
-            "Whole book: the whole text goes with every question. The first answer takes a while (\"Reading… 35%\"), later ones",
-            "Search the book: the model looks things up as it needs them (search, grep, read: the chapters it read show under"
-          ]
-        },
-        {
-          "title": "Books (2)",
-          "image": "assets/img/bot-book-start.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Books (3)",
-          "image": "assets/img/bot-book-reading.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Books (4)",
-          "image": "assets/img/bot-book-answer.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Papers",
-          "image": "assets/img/bot-paper-start.png",
-          "summary": "From a paper in Papers, Chat opens one of its chats: Bot gets the whole paper with every question (arXiv's HTML version, made into a book on the Kindle). Its starters: Summarize, What's new?, The method, simply,",
-          "bullets": []
-        },
-        {
-          "title": "Papers (2)",
-          "image": "assets/img/bot-paper-summary.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Chat settings",
-          "image": "assets/img/bot-settings.png",
-          "summary": "The … in the header: better.",
-          "bullets": [
-            "Thinking: Off, or how much the model reasons first (On / Off with models that have only that). Slower, often",
-            "Short replies: concise answers.",
-            "Books: Search the book or Whole book (above). A paper always goes whole.",
-            "Model: the models your AI endpoint offers, and Claude's when a Claude key is set up (below). The list is the"
-          ]
-        },
-        {
-          "title": "Read aloud",
-          "image": "assets/img/bot-voice.png",
-          "summary": "The speaking head beside the title reads each answer aloud as it arrives (it turns black while on). Its ▾ sets the reading speed and the voice (the same voices as Read Along).",
-          "bullets": []
-        },
-        {
-          "title": "Editing and history",
-          "image": "assets/img/bot-edit.png",
-          "summary": "Hold one of your questions: Edit puts it back in the box to change and ask again (the old version stays: ‹ › under the question switch between them); Delete (two taps) removes it and its answer.",
-          "bullets": []
-        },
-        {
-          "title": "Editing and history (2)",
-          "image": "assets/img/bot-recent.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "In Apps",
-          "image": "assets/img/bot-app-page.png",
-          "summary": "Hold the Agent's tile in Apps for its page: Default model (your server's models only: every new chat, call and app starts on it, Quizme's decks too) and Chat settings ›, the defaults a new chat starts with (Thinking, high",
-          "bullets": []
-        },
-        {
-          "title": "Butler",
-          "image": "assets/img/butler-call.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "The app's page",
-          "image": "assets/img/butler-settings.png",
-          "summary": "Hold Butler in Apps to choose the model: Claude Opus 5.5 (the default), Sonnet 5.5, Haiku 5.5 (the quickest to answer) or Fable 5.2.",
-          "bullets": []
-        },
-        {
-          "title": "New Chat & Model Options",
-          "image": "assets/img/shot-chat-bookchat.png",
+          "title": "Agent Home",
+          "group": "",
+          "image": "assets/img/shot-chat.png",
           "summary": "Start on your self-hosted Studio default model or pick Anthropic Claude per chat, toggle thinking effort, conversational mode skills, and attach books, arXiv papers, articles, or audio transcripts.",
           "bullets": [
             "Web search, Calendar/To-do tools, and generative data views",
             "Tap Talk beside the composer to continue the same chat hands-free over Bluetooth"
-          ]
+          ],
+          "more": ""
+        },
+        {
+          "title": "Talking About a Book",
+          "group": "",
+          "image": "assets/img/shot-apps-bookchat.png",
+          "summary": "A book chat keeps the book at the top of the conversation: ask about the chapter you're reading, a phrase, a character.",
+          "bullets": [
+            "**Read ›** opens the book in Read Along where you left it"
+          ],
+          "more": ""
         },
         {
           "title": "Voice Mode Call",
+          "group": "",
           "image": "assets/img/shot-butler.png",
           "summary": "Talk hands-free through Bluetooth headphones with barge-in, push-to-talk, live dot-waveform glyph, and transcript saved straight back into the chat.",
           "bullets": [
             "Full book search & calendar tools available while speaking",
             "Switch voice or playback speed mid-call from the header"
-          ]
+          ],
+          "more": ""
+        },
+        {
+          "title": "Starting",
+          "group": "Bot",
+          "image": "assets/img/bot-home.png",
+          "summary": "Bot opens on its home:",
+          "bullets": [
+            "**New chat**: just ask.",
+            "**Book chat**: about a book or a paper (below).",
+            "**Recent chats**: the last three; **Recent chats ›** shows them all."
+          ],
+          "more": "Leaving a chat (‹) files it away; it's in Recent chats from then on. **+** in a chat's header files it away too and starts a new one."
+        },
+        {
+          "title": "Asking",
+          "group": "Bot",
+          "image": "assets/img/bot-new-chat.png",
+          "summary": "Tap the box and type. The keyboard has autocorrect, suggestions and swipe typing. The box grows to four lines as you write (a longer message scrolls inside it); the round button sends it.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Asking (2)",
+          "group": "Bot",
+          "image": "assets/img/bot-typing.png",
+          "summary": "Tap the box and type. The keyboard has autocorrect, suggestions and swipe typing. The box grows to four lines as you write (a longer message scrolls inside it); the round button sends it.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Asking (3)",
+          "group": "Bot",
+          "image": "assets/img/bot-streaming.png",
+          "summary": "Your question sits at the top while the answer streams in below it, so you can start reading at once. While it's coming, Send turns into **Stop** (what came so far is kept). The **↓** jumps to the end and then follows the answer. Drag to scroll, or hold the bar along the right edge to jump. A sideways swipe jumps between your questions.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Asking (4)",
+          "group": "Bot",
+          "image": "assets/img/bot-answer.png",
+          "summary": "Your question sits at the top while the answer streams in below it, so you can start reading at once. While it's coming, Send turns into **Stop** (what came so far is kept). The **↓** jumps to the end and then follows the answer. Drag to scroll, or hold the bar along the right edge to jump. A sideways swipe jumps between your questions.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Skills",
+          "group": "Bot",
+          "image": "assets/img/bot-skill.png",
+          "summary": "A new chat offers skills: **Explain simply**, **Wikipedia article**, **Story**, **Lecture notes**, **Evidence check** and **Steelman**. Tap one, then type the subject. The skill shows as a chip above the box, with the thinking and length it uses; the × takes it off. Explain simply answers as for a curious 12-year-old, then goes \"one level deeper\".",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Skills (2)",
+          "group": "Bot",
+          "image": "assets/img/bot-skill-answer.png",
+          "summary": "A new chat offers skills: **Explain simply**, **Wikipedia article**, **Story**, **Lecture notes**, **Evidence check** and **Steelman**. Tap one, then type the subject. The skill shows as a chip above the box, with the thinking and length it uses; the × takes it off. Explain simply answers as for a curious 12-year-old, then goes \"one level deeper\".",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Books",
+          "group": "Bot",
+          "image": "assets/img/bot-choose-book.png",
+          "summary": "**Book chat** asks which book or paper to talk about: your EPUBs and documents, the papers you've opened in Papers first. A new book chat offers questions to start with (**This chapter**, **The story so far**, **Who's who?**, **Themes**), or ask your own.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Books (2)",
+          "group": "Bot",
+          "image": "assets/img/bot-book-start.png",
+          "summary": "**Book chat** asks which book or paper to talk about: your EPUBs and documents, the papers you've opened in Papers first. A new book chat offers questions to start with (**This chapter**, **The story so far**, **Who's who?**, **Themes**), or ask your own.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Books (3)",
+          "group": "Bot",
+          "image": "assets/img/bot-book-reading.png",
+          "summary": "Two ways to read a book (Chat settings › Books):",
+          "bullets": [
+            "**Whole book**: the whole text goes with every question. The first answer takes a while (\"Reading… 35%\"), later ones are quick while the server keeps it. Best for questions about the whole story:",
+            "**Search the book**: the model looks things up as it needs them (search, grep, read: the chapters it read show under its lines). Quicker to start with a long book, but it can miss things."
+          ],
+          "more": ""
+        },
+        {
+          "title": "Books (4)",
+          "group": "Bot",
+          "image": "assets/img/bot-book-answer.png",
+          "summary": "Two ways to read a book (Chat settings › Books):",
+          "bullets": [
+            "**Whole book**: the whole text goes with every question. The first answer takes a while (\"Reading… 35%\"), later ones are quick while the server keeps it. Best for questions about the whole story:",
+            "**Search the book**: the model looks things up as it needs them (search, grep, read: the chapters it read show under its lines). Quicker to start with a long book, but it can miss things."
+          ],
+          "more": ""
+        },
+        {
+          "title": "Papers",
+          "group": "Bot",
+          "image": "assets/img/bot-paper-start.png",
+          "summary": "From a paper in **Papers**, **Chat** opens one of its chats: Bot gets the whole paper with every question (arXiv's HTML version, made into a book on the Kindle). Its starters: **Summarize**, **What's new?**, **The method, simply**, **The results**, **Limitations**, **Key terms**. Here, a summary of Attention Is All You Need.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Papers (2)",
+          "group": "Bot",
+          "image": "assets/img/bot-paper-summary.png",
+          "summary": "From a paper in **Papers**, **Chat** opens one of its chats: Bot gets the whole paper with every question (arXiv's HTML version, made into a book on the Kindle). Its starters: **Summarize**, **What's new?**, **The method, simply**, **The results**, **Limitations**, **Key terms**. Here, a summary of Attention Is All You Need.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Chat settings",
+          "group": "Bot",
+          "image": "assets/img/bot-settings.png",
+          "summary": "The **…** in the header:",
+          "bullets": [
+            "**Thinking**: Off, or how much the model reasons first (On / Off with models that have only that). Slower, often better.",
+            "**Short replies**: concise answers.",
+            "**Books**: Search the book or Whole book (above). A paper always goes whole.",
+            "**Model**: the models your AI endpoint offers, and Claude's when a Claude key is set up (below). The list is the server's own, asked for again whenever you open the Bot, Storytime's New story or this screen, so it changes as the…"
+          ],
+          "more": "The line under the box always says which model, thinking and book mode the next answer uses."
+        },
+        {
+          "title": "Read aloud",
+          "group": "Bot",
+          "image": "assets/img/bot-voice.png",
+          "summary": "The speaking head beside the title reads each answer aloud as it arrives (it turns black while on). Its **▾** sets the reading speed and the voice (the same voices as Read Along).",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Editing and history",
+          "group": "Bot",
+          "image": "assets/img/bot-edit.png",
+          "summary": "Hold one of your questions: **Edit** puts it back in the box to change and ask again (the old version stays: ‹ › under the question switch between them); **Delete** (two taps) removes it and its answer. **Recent chats** lists every chat, newest first: **All**, **Chats** or **Book chats**. Tap one to carry on with it; hold one to delete it (it asks first).",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Editing and history (2)",
+          "group": "Bot",
+          "image": "assets/img/bot-recent.png",
+          "summary": "Hold one of your questions: **Edit** puts it back in the box to change and ask again (the old version stays: ‹ › under the question switch between them); **Delete** (two taps) removes it and its answer. **Recent chats** lists every chat, newest first: **All**, **Chats** or **Book chats**. Tap one to carry on with it; hold one to delete it (it asks first).",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "In Apps",
+          "group": "Bot",
+          "image": "assets/img/bot-app-page.png",
+          "summary": "Hold the Agent's tile in Apps for its page: **Default model** (your server's models only: every new chat, call and app starts on it, Quizme's decks too) and **Chat settings ›**, the defaults a new chat starts with (Thinking, high unless you change it; Terse replies, off; Books).",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "The app's page",
+          "group": "Butler",
+          "image": "assets/img/butler-settings.png",
+          "summary": "Hold Butler in Apps to choose **the model**: Claude Opus 5.5 (the default), Sonnet 5.5, Haiku 5.5 (the quickest to answer) or Fable 5.2.",
+          "bullets": [],
+          "more": ""
         }
       ]
     },
@@ -469,133 +761,174 @@
       "name": "Calendar",
       "tagline": "Day, Week, Month views, Google Calendar edits & To-do sync",
       "category": "Daily",
-      "intro": "Your calendars on the Kindle, by the day, the week and the month, with the to-dos that are due on them. It reads calendars you already keep somewhere else (Google Calendar, or anything with an iCal address) and shows the copy it",
+      "intro": "Your calendars on the Kindle, by the day, the week and the month, with the to-dos that are due on them. It reads calendars you already keep somewhere else (Google Calendar, or anything with an iCal address) and shows the copy it last downloaded, so it works without Wi-Fi. It can add events to one Google calendar, once that is set up.",
       "steps": [
         {
           "title": "Month",
+          "group": "Calendar",
           "image": "assets/img/calendar-month.png",
-          "summary": "month begins, the day says so: Dec 1. shown.",
+          "summary": "",
           "bullets": [
-            "Five weeks, starting with this one. Today's number is in a black pill; the days already past are grey. Where a",
+            "Five weeks, starting with this one. Today's number is in a black pill; the days already past are grey. Where a month begins, the day says so: **Dec 1**.",
             "An all-day event is a black bar across the days it covers. So is anything a day long or longer.",
             "A timed event is its name on the day it starts, without its time.",
-            "A day shows four at most. +1 beside its number: one more that didn't fit."
-          ]
+            "A day shows four at most. **+1** beside its number: one more that didn't fit.",
+            "A due to-do is an all-day bar, **Due: …**, on its due date. Done ones and ones without a date aren't shown.",
+            "Tap a day to open Week from that day. Nothing in Month opens an event."
+          ],
+          "more": ""
         },
         {
           "title": "Week",
+          "group": "Calendar",
           "image": "assets/img/calendar-week.png",
-          "summary": "that runs past midnight goes on in the next day's column. that time when you lift. Hold a day's head, or the all-day rows, for an all-day event.",
+          "summary": "",
           "bullets": [
             "Five days: today and the next four, today's head in black.",
-            "All-day events are bars along the top, three rows of them. +1 more under a day: tap it for that day's Day tab.",
-            "Timed events are boxes on their hours, side by side where they overlap. A tall box also says when it starts. One",
-            "The hours shown are 7 AM to 10 PM, more when an event is earlier or later."
-          ]
+            "All-day events are bars along the top, three rows of them. **+1 more** under a day: tap it for that day's Day tab.",
+            "Timed events are boxes on their hours, side by side where they overlap. A tall box also says when it starts. One that runs past midnight goes on in the next day's column.",
+            "The hours shown are 7 AM to 10 PM, more when an event is earlier or later.",
+            "The black line with a dot is now.",
+            "Tap an event, or a bar, for its details."
+          ],
+          "more": ""
         },
         {
           "title": "Day",
+          "group": "Calendar",
           "image": "assets/img/calendar-day.png",
-          "summary": "One day: its all-day events listed, up to eight, over its hours. A box starts with its time; a tall one has the time under the name. ‹ › and swipes move a day; a hold on the grid starts a new event, as in Week.",
-          "bullets": []
+          "summary": "One day: its all-day events listed, up to eight, over its hours. A box starts with its time; a tall one has the time under the name. **‹ ›** and swipes move a day; a hold on the grid starts a new event, as in Week.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "An event",
+          "group": "Calendar",
           "image": "assets/img/calendar-event.png",
-          "summary": "Its name, the day, the times and how long, the calendar it's from, then Location and Notes if it has them. ‹ goes back.",
+          "summary": "Its name, the day, the times and how long, the calendar it's from, then **Location** and **Notes** if it has them. **‹** goes back.",
           "bullets": [
-            "A due to-do opens the same way: its name, its due date, To-do as its calendar, and its notes. It can't be",
-            "Edit shows at the top right only on events this Kindle may change (below)."
-          ]
+            "A due to-do opens the same way: its name, its due date, **To-do** as its calendar, and its notes. It can't be ticked from here.",
+            "**Edit** shows at the top right only on events this Kindle may change (below)."
+          ],
+          "more": ""
         },
         {
           "title": "A new event",
+          "group": "Calendar",
           "image": "assets/img/calendar-new.png",
-          "summary": "Tap +, or hold a place in Week or Day. From + it starts on today when today is in view, else on the first day shown; at the next full hour today, at 9 AM on another day; an hour long.",
+          "summary": "Tap **+**, or hold a place in Week or Day. From **+** it starts on today when today is in view, else on the first day shown; at the next full hour today, at 9 AM on another day; an hour long.",
           "bullets": [
-            "The first line is the name. Enter moves on to Notes.",
-            "Date: tap for a month, then tap the day.",
-            "All day: the switch. On, the times go away and the event is that one day.",
-            "Starts and Ends: tap for the time. Moving the start moves the end with it, so the length stays. An end at"
-          ]
+            "The first line is the name. Enter moves on to **Notes**.",
+            "**Date**: tap for a month, then tap the day.",
+            "**All day**: the switch. On, the times go away and the event is that one day.",
+            "**Starts** and **Ends**: tap for the time. Moving the start moves the end with it, so the length stays. An end at or before the start counts as the next day and says so."
+          ],
+          "more": ""
         },
         {
           "title": "A new event (2)",
+          "group": "Calendar",
           "image": "assets/img/calendar-date.png",
-          "summary": "",
-          "bullets": []
+          "summary": "**‹ ›** or a swipe left or right change the month. **Cancel**, or a tap outside the card, leaves the date as it was.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "A new event (3)",
+          "group": "Calendar",
           "image": "assets/img/calendar-time.png",
-          "summary": "",
-          "bullets": []
+          "summary": "An hour, **AM** or **PM**, and minutes in fives, then **Done**. What Save needs:",
+          "bullets": [
+            "**A name.** Without one it says \"Give it a title first.\"",
+            "**Wi-Fi, already on.** Save doesn't turn it on: it tells you to tap the Wi-Fi icon and Save again.",
+            "**A script of your own in your Google account**, which this Kindle sends the event to. It writes to one calendar of yours and nothing else."
+          ],
+          "more": ""
         },
         {
           "title": "Your calendars",
+          "group": "Calendar",
           "image": "assets/img/calendar-settings.png",
-          "summary": "In Apps, hold the Calendar tile. Up to eight calendars, each a name and its secret iCal address. hidden in the picture.",
+          "summary": "In Apps, hold the **Calendar** tile. Up to eight calendars, each a name and its secret iCal address.",
           "bullets": [
-            "The switch shows or hides a calendar, here and on Today. A hidden one still syncs. Garden-club is",
-            "Tap a calendar to change its line; clear the line and Save to remove it.",
-            "Add a calendar: a name without spaces, a space, then the address. In Google Calendar the address is under",
-            "Utilities › Web Config has the same list, to fill in from a phone's browser."
-          ]
+            "The switch shows or hides a calendar, here and on Today. A hidden one still syncs. Garden-club is hidden in the picture.",
+            "Tap a calendar to change its line; clear the line and **Save** to remove it.",
+            "**Add a calendar**: a name without spaces, a space, then the address. In Google Calendar the address is under Settings › the calendar › Secret address in iCal format. Anyone who has it can read that calendar.",
+            "**Utilities › Web Config** has the same list, to fill in from a phone's browser."
+          ],
+          "more": "With no calendars it is a plain calendar: the grids, your due to-dos, and **+**. With calendars added and nothing downloaded yet, it says **No data yet** and to tap the sync arrows."
         },
         {
           "title": "The list",
+          "group": "To-do",
           "image": "assets/img/todo-list.png",
-          "summary": "Kindle's alone and lapses the next day.",
+          "summary": "",
           "bullets": [
-            "Three bands: ASAP, Priority and Soon. An item that's overdue or due today says so under its name.",
-            "Tap the circle to tick an item off.",
-            "Tap the star to say \"I'll do this today\": the starred ones show on Today, the sleep screen. The star is this",
-            "Drag the list to scroll it."
-          ]
+            "Three bands: **ASAP**, **Priority** and **Soon**. An item that's overdue or due today says so under its name.",
+            "Tap the **circle** to tick an item off.",
+            "Tap the **star** to say \"I'll do this today\": the starred ones show on Today, the sleep screen. The star is this Kindle's alone and lapses the next day.",
+            "Drag the list to scroll it.",
+            "The tabs along the top go to Calendar's Day, Week and Month."
+          ],
+          "more": ""
         },
         {
           "title": "Ticking one off",
+          "group": "To-do",
           "image": "assets/img/todo-ticked.png",
           "summary": "The circle fills and the name is struck through; it moves to the end of its band. Tap it again to bring it back.",
-          "bullets": []
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "One item",
+          "group": "To-do",
           "image": "assets/img/todo-item.png",
-          "summary": "Tap an item's name to open it: its name, its band (ASAP, Priority or Soon), a due date and notes. Done saves. Delete this to-do opens a confirmation card (Cancel / Delete) before it deletes.",
-          "bullets": []
+          "summary": "Tap an item's name to open it: its name, its band (ASAP, Priority or Soon), a due date and notes. **Done** saves. **Delete this to-do** opens a confirmation card (**Cancel** / **Delete**) before it deletes.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "A new one",
+          "group": "To-do",
           "image": "assets/img/todo-new.png",
-          "summary": "Tap + and type. The keyboard corrects as you go and offers words above the keys; swipe across the letters to write a word in one stroke.",
-          "bullets": []
+          "summary": "Tap **+** and type. The keyboard corrects as you go and offers words above the keys; swipe across the letters to write a word in one stroke.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "Syncing with Reminders",
+          "group": "To-do",
           "image": "assets/img/todo-settings.png",
-          "summary": "The list can sync both ways with a CalDAV list of reminders, such as a Radicale server that an iPhone's Reminders also uses. Hold the Calendar tile in Apps and tap To-do's sync, then set:",
+          "summary": "The list can sync both ways with a CalDAV list of reminders, such as a Radicale server that an iPhone's Reminders also uses. Hold the **Calendar** tile in Apps and tap **To-do's sync**, then set:",
           "bullets": [
-            "Server: the list's address (the collection), for example https://example.org/radicale/me/todo/.",
-            "Username and Password: the server's login. The password is shown only while you type it, then as dots."
-          ]
+            "**Server**: the list's address (the collection), for example https://example.org/radicale/me/todo/.",
+            "**Username** and **Password**: the server's login. The password is shown only while you type it, then as dots. It is kept readable by root only and is sent only to that server."
+          ],
+          "more": "Once it's set up, the list syncs when it opens, a few seconds after each change, when it closes with something still to send, and whenever the Kindle wakes to sync while asleep (Sync › Updates while asleep)."
         },
         {
           "title": "The page",
+          "group": "Today",
           "image": "assets/img/today-page.png",
-          "summary": "that has ended is grey. is drawn full size, so an early flight still shows.",
+          "summary": "",
           "bullets": [
-            "The top: the day and the date. No clock: a sleeping Kindle couldn't keep one right.",
-            "NEXT 24 HOURS: from the start of this hour to the same hour tomorrow.",
-            "All-day events are in a band at the top, every one of them. Tomorrow's start with Tomorrow ·.",
-            "Timed events are boxes on their hours, side by side where they overlap, with times on the 24-hour clock. One"
-          ]
+            "**The top**: the day and the date. No clock: a sleeping Kindle couldn't keep one right.",
+            "**NEXT 24 HOURS**: from the start of this hour to the same hour tomorrow.",
+            "All-day events are in a band at the top, every one of them. Tomorrow's start with **Tomorrow ·**.",
+            "Timed events are boxes on their hours, side by side where they overlap, with times on the 24-hour clock. One that has ended is grey.",
+            "The line with the **NOW** tab is the time the page was drawn.",
+            "22 to 07 is a black **SLEEP** block, squeezed to a fifth of its height. An hour of the night with an event in it is drawn full size, so an early flight still shows."
+          ],
+          "more": "What it leaves out: calendars you've hidden (Calendar › Your calendars), to-dos in Priority and Soon unless starred, and the **Due: …** bars Calendar draws for to-dos."
         },
         {
           "title": "Late in the day",
+          "group": "Today",
           "image": "assets/img/today-night.png",
-          "summary": "The same day at eleven at night. The line is at the top with SLEEP right under it, and the hours below are tomorrow's.",
-          "bullets": []
+          "summary": "The same day at eleven at night. The line is at the top with SLEEP right under it, and the hours below are tomorrow's. When the starred cards don't all fit between now and SLEEP they become one card: **TODO**, their names, and **×2** for how many. After ten at night the cards sit on the SLEEP block, under the line.",
+          "bullets": [],
+          "more": ""
         }
       ]
     },
@@ -604,69 +937,84 @@
       "name": "Journal",
       "tagline": "Notes, quick notes, voice memos with live glyph & AI briefs",
       "category": "Daily",
-      "intro": "A place for whatever is on your mind: notes, thoughts, a line about your day, and voice memos spoken into your headphones. It all stays on the Kindle. Only what you write or say is here: a bookmark you make while listening or reading is kept by its own app (Podcasts' Bookmarks tab;",
+      "intro": "A place for whatever is on your mind: notes, thoughts, a line about your day, and voice memos spoken into your headphones. It all stays on the Kindle. Only what you write or say is here: a bookmark you make while listening or reading is kept by its own app (Podcasts' **Bookmarks** tab; the **Bookmarks** list in the Audiobooks and Read Along players), with its note.",
       "steps": [
         {
           "title": "The list",
+          "group": "",
           "image": "assets/img/journal-list.png",
-          "summary": "Open Journal from Apps.",
+          "summary": "Open **Journal** from Apps.",
           "bullets": [
-            "Newest first, each day under its own heading: Today, Yesterday, then the date.",
+            "Newest first, each day under its own heading: **Today**, **Yesterday**, then the date.",
             "Each entry shows its time and up to four lines of its text; tap it to read the rest or change it.",
             "Drag the list to scroll it.",
-            "+ writes a new one."
-          ]
+            "**+** writes a new one."
+          ],
+          "more": ""
         },
         {
           "title": "An entry",
+          "group": "",
           "image": "assets/img/journal-entry.png",
-          "summary": "button: closing it is saving it. them (with no headphones for calls, the Agent's chat).",
+          "summary": "",
           "bullets": [
             "Its date and time at the top, the text below. Tap the text to put the cursor there and type.",
-            "‹ closes it and saves what you changed; it says Saved in Journal. There is no Done",
+            "**‹** closes it and saves what you changed; it says **Saved in Journal**. There is no Done button: closing it is saving it.",
             "Clear all the text and close it, and the entry is deleted.",
-            "Share with Agent (an entry with words): a spoken call with the Agent through your headphones that begins with"
-          ]
+            "**Share with Agent** (an entry with words): a spoken call with the Agent through your headphones that begins with them (with no headphones for calls, the Agent's chat).",
+            "The bin, at the right of the top bar (as on a voice memo), deletes it: a card asks first, with Delete away from where your finger was."
+          ],
+          "more": ""
         },
         {
           "title": "Its date",
+          "group": "",
           "image": "assets/img/journal-date.png",
-          "summary": "Tap the date for a month. Tap a day to move the entry there; the time stays. ‹ and › go to the month before and after, Cancel or a tap outside leaves it as it was. Today has a ring.",
-          "bullets": []
+          "summary": "Tap the date for a month. Tap a day to move the entry there; the time stays. **‹** and **›** go to the month before and after, **Cancel** or a tap outside leaves it as it was. Today has a ring.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "A new one",
+          "group": "",
           "image": "assets/img/journal-new.png",
-          "summary": "Tap +: the keyboard is up at once, and the entry is dated now. Type, then ‹. A new entry with nothing written isn't kept. Keyboard says how the keyboard corrects and suggests.",
-          "bullets": []
+          "summary": "Tap **+**: the keyboard is up at once, and the entry is dated now. Type, then **‹**. A new entry with nothing written isn't kept. Keyboard says how the keyboard corrects and suggests. From any screen, **Dream catcher** in the control center opens a quick note like this one over whatever you were doing; **‹** goes back there.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "Voice memos",
+          "group": "",
           "image": "assets/img/journal-voice.png",
-          "summary": "A voice memo is a thought said out loud into your Bluetooth headphones' microphone: the recording is kept in Journal as an entry, and its words are written out for you (over Wi-Fi, by ABVStudio).",
+          "summary": "A voice memo is a thought said out loud into your Bluetooth headphones' microphone: the recording is kept in Journal as an entry, and its words are written out for you (over Wi-Fi, by ABVStudio). What it needs:",
           "bullets": [
-            "Headphones that work for phone calls, connected to the Kindle. The Kindle has no microphone of its own; the",
-            "The headset mic switched on: hold Bluetooth in Utilities, Headset mic (on by default). It runs the",
-            "The dots move with your voice while it records. Under your words, Recording · 1:20 says how long it has been",
-            "Stop, the headphones' button or the power button ends it, and so does saying \"stop recording\" at a pause."
-          ]
+            "**Headphones that work for phone calls, connected to the Kindle.** The Kindle has no microphone of its own; the headphones' call microphone is used.",
+            "**The headset mic switched on**: hold **Bluetooth** in Utilities, **Headset mic** (on by default). It runs the CyberSlate's own Bluetooth stack; switching it restarts Bluetooth, so the headphones drop for a few seconds.",
+            "The dots move with your voice while it records. Under your words, **Recording · 1:20** says how long it has been recording, in steps of ten seconds.",
+            "**Stop**, the headphones' button or the power button ends it, and so does saying \"stop recording\" at a pause. **Two beeps** say it has stopped. Nothing else does:"
+          ],
+          "more": "There are two ways to start one. **From your headphones, anywhere.** Hold the headphones' voice-assistant button (the one that would call up a phone's assistant). Journal opens over whatever you were doing and starts recording at once."
         },
         {
           "title": "A voice memo, opened",
+          "group": "",
           "image": "assets/img/journal-memolist.png",
-          "summary": "A memo has the microphone beside its time in the list; once the agent has briefed it, its row starts with the brief's kind and title, in bold until you open it. Open it for:",
-          "bullets": [
-            "The top bar: the brief's title (cut with … where it meets the bin; \"Voice memo\" until there is a brief) and the",
-            "A player: the slider, with the time played and the time left under its ends and the speed (− and +)",
-            "Transcribe, while it has no words yet: sends it to be written out now.",
-            "Its words in a dotted bubble, four lines at a time. While it plays, the sentence being heard is underlined, and"
-          ]
+          "summary": "",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "A voice memo, opened (2)",
+          "group": "",
           "image": "assets/img/journal-memo.png",
-          "summary": "",
-          "bullets": []
+          "summary": "A memo has the microphone beside its time in the list; once the agent has briefed it, its row starts with the brief's kind and title, in bold until you open it. Open it for:",
+          "bullets": [
+            "The top bar: the brief's title (cut with … where it meets the bin; \"Voice memo\" until there is a brief) and the bin, which asks first.",
+            "A player: the slider, with the time played and the time left under its ends and the speed (**−** and **+**) between them; beside it play and pause, large, with back 15 s and forward 15 s, smaller, either side.",
+            "**Transcribe**, while it has no words yet: sends it to be written out now.",
+            "Its words in a dotted bubble, four lines at a time. While it plays, the sentence being heard is underlined, and when the words reach the bubble's last line it turns the page to the next four."
+          ],
+          "more": "Its words can't be typed over (they are what was said). With **Agent brief** off, its day and time are under the bubble and **Share with Agent** at its foot. On Journal's page in Apps (hold its tile):"
         }
       ]
     },
@@ -679,89 +1027,105 @@
       "steps": [
         {
           "title": "Your books",
+          "group": "",
           "image": "assets/img/reader-list.png",
-          "summary": "Apps › Read Along opens on your books. a books folder beside it). Books bought in Amazon's store, books still in the cloud and PDFs aren't listed.",
+          "summary": "**Apps › Read Along** opens on your books.",
           "bullets": [
-            "Listed: the books you put on the Kindle yourself, sent with Send to Kindle or copied into its documents folder (or",
-            "A book shows its cover where Amazon's library has one, else its title on a card. The bar under a book is how far",
-            "The button at the top says the order: Recent (the last opened first) or A–Z. Tap it to switch; it's",
-            "A page holds twenty cards. With more books the last card is ›, with the page it turns to; on later pages the"
-          ]
+            "Listed: the books you put on the Kindle yourself, sent with Send to Kindle or copied into its documents folder (or a books folder beside it). Books bought in Amazon's store, books still in the cloud and PDFs aren't listed.",
+            "A book shows its cover where Amazon's library has one, else its title on a card. The bar under a book is how far you've read it.",
+            "The button at the top says the order: **Recent** (the last opened first) or **A–Z**. Tap it to switch; it's remembered.",
+            "A page holds twenty cards. With more books the last card is **›**, with the page it turns to; on later pages the first card is **‹**. A swipe turns the page too."
+          ],
+          "more": "With no books it says \"No books yet\" and how to add some."
         },
         {
           "title": "Opening a book",
+          "group": "",
           "image": "assets/img/reader-sheet.png",
-          "summary": "Tap a book and it lifts off the shelf. The ribbon says how far you are, once you've started it. Along the foot: A tap beside the book, or a swipe down, puts it back. A tap on the book itself does nothing.",
+          "summary": "Tap a book and it lifts off the shelf. The ribbon says how far you are, once you've started it. Along the foot:",
           "bullets": [
-            "Read: the page, silently.",
-            "Read and Listen: the page, read aloud.",
-            "Listen: the player, as for an audiobook.",
-            "Chat: Bot's chat about this book."
-          ]
+            "**Read**: the page, silently.",
+            "**Read and Listen**: the page, read aloud.",
+            "**Listen**: the player, as for an audiobook.",
+            "**Chat**: Bot's chat about this book."
+          ],
+          "more": "A tap beside the book, or a swipe down, puts it back. A tap on the book itself does nothing. The first time a book is opened it is made ready (\"Preparing …\" on a card over the cover), then opens by itself. After that it opens at once."
         },
         {
           "title": "Reading",
+          "group": "",
           "image": "assets/img/reader-page.png",
           "summary": "The page is the book and little else: its title and how far you are along the top, and a thin line across the top edge that fills as you read.",
           "bullets": [
-            "Tap the right third of the page for the next page, the left third for the one before. A swipe left or up goes on,",
+            "Tap the right third of the page for the next page, the left third for the one before. A swipe left or up goes on, right or down goes back. The next chapter follows the last page of a chapter.",
             "Tap the middle for the menu.",
-            "Read Along, at the foot, starts reading aloud from this page."
-          ]
+            "**Read Along**, at the foot, starts reading aloud from this page."
+          ],
+          "more": "Your place is kept at every page turn, and a book reopens where you left it. A book's pictures are shown. To leave the book, open the menu and tap **‹**: you're back at your books."
         },
         {
           "title": "The menu",
+          "group": "",
           "image": "assets/img/reader-menu.png",
-          "summary": "Along the top: ‹ leaves the book, then the title and four buttons. Under them, where you are and a way through the book:",
+          "summary": "Along the top: **‹** leaves the book, then the title and four buttons.",
           "bullets": [
-            "Aa: how the text looks.",
+            "**Aa**: how the text looks.",
             "The list: Contents.",
             "The sun: the light.",
             "The speaking head: reading aloud, on and off. It's black while the book is being read to you."
-          ]
+          ],
+          "more": "Under them, where you are and a way through the book: After a jump (the slider, ‹ ›, Contents) **Back to N%** shows under the band, as here after a jump from 5%. It returns to where you were; tap it again to go forward again."
         },
         {
           "title": "Text style",
+          "group": "",
           "image": "assets/img/reader-aa.png",
-          "summary": "Aa sets how every book looks: The page behind changes as you choose, and stays at the same paragraph. Tap the page above the sheet to close it. The",
+          "summary": "**Aa** sets how every book looks:",
           "bullets": [
-            "Size: ten steps. Drag the knob.",
-            "Bold: off, or four weights.",
-            "Font: Sans or Serif.",
-            "Spacing: Tight, Normal or Loose, between the lines."
-          ]
+            "**Size**: ten steps. Drag the knob.",
+            "**Bold**: off, or four weights.",
+            "**Font**: Sans or Serif.",
+            "**Spacing**: Tight, Normal or Loose, between the lines."
+          ],
+          "more": "The page behind changes as you choose, and stays at the same paragraph. Tap the page above the sheet to close it. The style is one for all your books, and for the papers that Papers opens here."
         },
         {
           "title": "Being read to",
+          "group": "",
           "image": "assets/img/reader-aloud.png",
-          "summary": "Read Along reads the book aloud in the Kindle's own voice. This Kindle plays only through Bluetooth headphones. Start it with Read and Listen on the book, Read Along at the foot of the page, or the speaking head in the",
+          "summary": "Read Along reads the book aloud in the Kindle's own voice. This Kindle plays only through Bluetooth headphones. Start it with **Read and Listen** on the book, **Read Along** at the foot of the page, or the speaking head in the menu. Then:",
           "bullets": [
-            "What's being read is underlined, a sentence at a time. The page turns itself when the voice reaches the next one,",
-            "The foot of the page becomes three controls: the volume (−, ten bars, +), the speed (− 1× +) and",
-            "Turn a page yourself and the voice reads on from the top of the new page. Paused, it stays paused there until",
-            "The menu gains two buttons at its foot: Audiobook, the player, and Voice."
-          ]
+            "What's being read is underlined, a sentence at a time. The page turns itself when the voice reaches the next one, and the next chapter follows. At the end of the book it stops.",
+            "The foot of the page becomes three controls: the volume (**−**, ten bars, **+**), the speed (**−** 1× **+**) and **Pause** or **Play**.",
+            "Turn a page yourself and the voice reads on from the top of the new page. Paused, it stays paused there until **Play**.",
+            "The menu gains two buttons at its foot: **Audiobook**, the player, and **Voice**."
+          ],
+          "more": "The volume is Read Along's own; your headphones' volume is separate. The speed goes from 0.6× to 3.4× in steps of 0.2, and a change re-reads from the sentence being heard. Both are remembered. Picture captions and footnote marks aren't read."
         },
         {
           "title": "The voice",
+          "group": "",
           "image": "assets/img/reader-voice.png",
-          "summary": "Voice in the menu while it reads (here, under the card, beside Audiobook), or the waveform in the player: slower, and the pauses differ after a sentence, a paragraph, a heading and a scene. Unticked, everything is read",
+          "summary": "**Voice** in the menu while it reads (here, under the card, beside **Audiobook**), or the waveform in the player:",
           "bullets": [
-            "Expressive: ticked, what's said inside quotation marks is read apart from the narration, headings are read",
-            "Narrator: the voice that reads the book. Deep lowers it.",
-            "Characters: the voice for what's inside quotation marks. Deep lowers it. With the narrator's own voice and",
-            "Voices: Studio, ABVStudio's voices over Wi-Fi, or Kindle, its own, which need no Wi-Fi."
-          ]
+            "**Expressive**: ticked, what's said inside quotation marks is read apart from the narration, headings are read slower, and the pauses differ after a sentence, a paragraph, a heading and a scene.",
+            "**Narrator**: the voice that reads the book. **Deep** lowers it.",
+            "**Characters**: the voice for what's inside quotation marks. **Deep** lowers it. With the narrator's own voice and the same Deep, speech is read a little lower and slower than the narration.",
+            "**Voices**: **Studio**, ABVStudio's voices over Wi-Fi, or **Kindle**, its own, which need no Wi-Fi."
+          ],
+          "more": "Joanna is the Kindle Basic's own voice, and the only one in this picture. Where Salli's voice is on the Kindle too, Narrator and Characters each offer **Joanna** or **Salli**. A change is heard from the sentence being read. Tap outside the card to close it."
         },
         {
           "title": "Bookmarks",
+          "group": "",
           "image": "assets/img/reader-marks.png",
-          "summary": "In the player, the ribbon with + bookmarks the sentence being read. A card confirms it, \"Bookmarked at\" and the section:",
+          "summary": "In the player, the ribbon with **+** bookmarks the sentence being read. A card confirms it, \"Bookmarked at\" and the section:",
           "bullets": [
-            "Add a note: type a note to keep with it. The reading pauses while you type and goes on after.",
-            "Done, or a tap outside the card: nothing more.",
-            "The bin: tap it, then Delete?, to take the bookmark back."
-          ]
+            "**Add a note**: type a note to keep with it. The reading pauses while you type and goes on after.",
+            "**Done**, or a tap outside the card: nothing more.",
+            "The bin: tap it, then **Delete?**, to take the bookmark back."
+          ],
+          "more": "The three bars open **Contents** and **Bookmarks**. Contents is the book's sections, the one playing marked: tap one to play from it. Bookmarks are newest first, each with its section, its day and its first words: tap one to play from there."
         }
       ]
     },
@@ -774,20 +1138,34 @@
       "steps": [
         {
           "title": "Your Story Shelf",
+          "group": "",
           "image": "assets/img/shot-storytime.png",
           "summary": "Commission new 30–90 minute stories inspired by any book on your Kindle, written in stages by your self-hosted model with e-ink toned covers.",
           "bullets": [
             "Stories open in Read Along or straight into Listen mode",
             "EPUBs stay neatly separated from your main Reader library"
-          ]
+          ],
+          "more": ""
         },
         {
           "title": "Request a New Story",
+          "group": "",
           "image": "assets/img/shot-storytime-new.png",
           "summary": "Pick a source book, listening length, and writer model — or tap Surprise me.",
           "bullets": [
             "Progress syncs automatically over Wi-Fi while writing"
-          ]
+          ],
+          "more": ""
+        },
+        {
+          "title": "Story Details",
+          "group": "",
+          "image": "assets/img/shot-storytime-story-st03.png",
+          "summary": "Read the teaser, author model, word count, and start listening or reading immediately.",
+          "bullets": [
+            "Popup confirmation protects against accidental deletion"
+          ],
+          "more": ""
         }
       ]
     },
@@ -800,29 +1178,35 @@
       "steps": [
         {
           "title": "Episodes & Downloads",
+          "group": "",
           "image": "assets/img/shot-podcasts.png",
           "summary": "Clean episode queue with background downloads, playback progress, and a persistent mini-player.",
           "bullets": [
             "Smart Speed & Voice Boost built into the native audio player",
             "Hold any episode or show for actions"
-          ]
+          ],
+          "more": ""
         },
         {
           "title": "Shows Grid",
+          "group": "",
           "image": "assets/img/shot-podcasts-shows.png",
           "summary": "Browse subscribed shows with dithered cover art, add new feeds by search, and manage per-show settings.",
           "bullets": [
             "Bookmarks save a 1-minute local audio clip + your note",
             "AI button transcribes an episode so you can discuss it with Agent"
-          ]
+          ],
+          "more": ""
         },
         {
           "title": "Audio Player & Bookmarks",
-          "image": "assets/img/shot-audiobooks-audiobook.png",
+          "group": "",
+          "image": "assets/img/shot-podcasts-audiobook.png",
           "summary": "Dedicated e-ink player with playback dimming, sleep timer, headphone controls, and popup-confirmed bookmark management.",
           "bullets": [
             "Press power button while listening to lock the screen with playback controls"
-          ]
+          ],
+          "more": ""
         }
       ]
     },
@@ -835,20 +1219,24 @@
       "steps": [
         {
           "title": "Cassette Library",
+          "group": "",
           "image": "assets/img/shot-audiobooks.png",
           "summary": "Every folder or M4B audiobook appears as a custom e-ink cassette with progress and chapters.",
           "bullets": [
             "Upload books over Wi-Fi or the Kindle's own ad-hoc network",
             "Search YouTube from + to download talks & lectures as chaptered audiobooks"
-          ]
+          ],
+          "more": ""
         },
         {
           "title": "Audiobook Player",
+          "group": "",
           "image": "assets/img/shot-audiobooks-audiobook.png",
           "summary": "Full-screen player with chapter list, bookmarks, Smart Speed, Voice Boost, and sleep timer.",
           "bullets": [
             "Playback resumes automatically across deploys and headset Play presses"
-          ]
+          ],
+          "more": ""
         }
       ]
     },
@@ -861,49 +1249,61 @@
       "steps": [
         {
           "title": "The list",
+          "group": "",
           "image": "assets/img/papers-list.png",
-          "summary": "Papers opens on the topic you chose last, at first All my topics: every topic you follow, mixed, newest first. or PDF, and how long ago it came out. PDF, in bold, means arXiv has no HTML version of it: Papers can show",
+          "summary": "Papers opens on the topic you chose last, at first **All my topics**: every topic you follow, mixed, newest first.",
           "bullets": [
-            "Each paper has its title, its first authors (three, then + how many more), and a grey line: its topic, HTML",
-            "A black dot marks a paper newer than the newest one you'd seen in that topic. The dots last while Papers is",
-            "A title in a lighter weight is a paper you've opened in the Reader or the Bot before. A ★ at the right is one",
-            "The line under the bar says how fresh the list is: when it was updated and how many of arXiv's papers are loaded,"
-          ]
+            "Each paper has its title, its first authors (three, then **+** how many more), and a grey line: its topic, **HTML** or **PDF**, and how long ago it came out. **PDF**, in bold, means arXiv has no HTML version of it:",
+            "A **black dot** marks a paper newer than the newest one you'd seen in that topic. The dots last while Papers is open.",
+            "A title in a lighter weight is a paper you've opened in the Reader or the Bot before. A **★** at the right is one you saved.",
+            "The line under the bar says how fresh the list is: when it was updated and how many of arXiv's papers are loaded, or that it's offline (the list you see is the last one fetched), waiting for Wi-Fi, or that arXiv didn't answer."
+          ],
+          "more": "Papers needs the internet: opening it asks for Wi-Fi, as Apps explains. Without it, the list from last time still shows and every abstract in it can be read."
         },
         {
           "title": "Topics",
+          "group": "",
           "image": "assets/img/papers-topics.png",
-          "summary": "Tap the bar under the header (the topic's name, Topics ›) for the menu: All my topics, each topic you follow with its arXiv code, and ★ Saved with how many you've saved. Tap one to show it; tap outside the menu to close it.",
-          "bullets": []
+          "summary": "Tap the bar under the header (the topic's name, **Topics ›**) for the menu: **All my topics**, each topic you follow with its arXiv code, and **★ Saved** with how many you've saved. Tap one to show it; tap outside the menu to close it.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "Topics (2)",
+          "group": "",
           "image": "assets/img/papers-choose.png",
-          "summary": "",
-          "bullets": []
+          "summary": "**Choose topics** (at the menu's foot) has every arXiv category, in arXiv's eight groups. The first line says how many you follow; a group you follow from is in bold with its count. The line at the foot lists the codes you follow now.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "Topics (3)",
+          "group": "",
           "image": "assets/img/papers-group.png",
-          "summary": "",
-          "bullets": []
+          "summary": "A group lists its topics with a switch each, nine to a page: tap a row to follow it or stop. You follow at least one topic and at most 24; past either limit a black note says so. **‹** goes back to the groups, then to Papers. The new topics show at once, each with its line in the menu. Holding the Papers tile on Apps opens the same choice:",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "A paper",
+          "group": "",
           "image": "assets/img/papers-paper.png",
-          "summary": "Tap a paper for its page: the title, every author, its arXiv number, its topics, the day it came out and the authors' note (pages, figures, where it was published), then the abstract. A long abstract has pages: swipe or use the arrows;",
+          "summary": "Tap a paper for its page: the title, every author, its arXiv number, its topics, the day it came out and the authors' note (pages, figures, where it was published), then the abstract. A long abstract has pages: swipe or use the arrows; **‹** goes back to the list. **PDF only** above the abstract means arXiv has no HTML version.",
           "bullets": [
-            "☆ Save keeps the paper in Saved; it turns to ★ Saved. Tap it again to take it out.",
-            "Read opens the whole paper in the Reader, as a book: its sections, figures and equations. The",
-            "Chat starts a new chat with the Bot about this paper, with the whole paper in front of it. It offers",
-            "History lists your earlier chats about this paper, each with its first question and when. Tap one to go on"
-          ]
+            "**☆ Save** keeps the paper in Saved; it turns to **★ Saved**. Tap it again to take it out.",
+            "**Read** opens the whole paper in the Reader, as a book: its sections, figures and equations. The first time, it downloads arXiv's HTML version of the paper and makes the book (a line above the buttons says so); after that it…",
+            "**Chat** starts a new chat with the Bot about this paper, with the whole paper in front of it. It offers starter questions, **Summarize** among them.",
+            "**History** lists your earlier chats about this paper, each with its first question and when. Tap one to go on with it. It's grey until there is one."
+          ],
+          "more": "Only one paper downloads at a time; leaving the page doesn't stop it, and the paper is ready next time. Without Wi-Fi, Read and Chat say so: tap again once it's connected."
         },
         {
           "title": "Saved",
+          "group": "",
           "image": "assets/img/papers-saved.png",
-          "summary": "★ Saved is your reading list, the last saved first. A saved paper keeps its title, authors and abstract on the Kindle, so it opens without Wi-Fi, even once it has dropped out of its topic's list. Saved has no Refresh.",
-          "bullets": []
+          "summary": "**★ Saved** is your reading list, the last saved first. A saved paper keeps its title, authors and abstract on the Kindle, so it opens without Wi-Fi, even once it has dropped out of its topic's list. Saved has no Refresh.",
+          "bullets": [],
+          "more": ""
         }
       ]
     },
@@ -912,67 +1312,84 @@
       "name": "Messages",
       "tagline": "White Noise (MLS over Nostr) & Bitchat (offline BLE mesh)",
       "category": "Messaging",
-      "intro": "Two ways to write to people, behind one tile in Apps. White Noise: private chats with friends anywhere, over the internet. Bitchat: a chat with people nearby, over Bluetooth, with no internet. One is in use at a time,",
+      "intro": "Two ways to write to people, behind one tile in Apps. **White Noise**: private chats with friends anywhere, over the internet. **Bitchat**: a chat with people nearby, over Bluetooth, with no internet. One is in use at a time, and nothing connects until you've chosen.",
       "steps": [
         {
           "title": "Choosing a protocol",
+          "group": "",
           "image": "assets/img/messages-choose.png",
-          "summary": "The first time you open Messages it asks How should this CyberSlate talk?, with a card for each protocol.",
+          "summary": "The first time you open Messages it asks **How should this CyberSlate talk?**, with a card for each protocol.",
           "bullets": [
             "Nothing is started on this screen: no Wi-Fi, no relays, no Bluetooth.",
             "Tap a card to choose it. It opens, and from then on the Messages tile opens it straight away.",
             "Only White Noise has a card until you turn Bitchat on."
-          ]
+          ],
+          "more": ""
         },
         {
           "title": "Turning Bitchat on",
+          "group": "",
           "image": "assets/img/messages-switch.png",
-          "summary": "Bitchat is off until you turn it on. In Apps, hold the Messages tile: its page has one switch, Bitchat. use it.",
+          "summary": "Bitchat is off until you turn it on. In Apps, hold the Messages tile: its page has one switch, **Bitchat**.",
           "bullets": [
             "Off: Bitchat has no card and no place in the list of protocols, and nothing of it runs.",
             "On: it's one of Messages' protocols, to choose like White Noise.",
-            "The page says why it's a switch: Bitchat's security on the CyberSlate isn't proven. Turn it on only when you mean to",
+            "The page says why it's a switch: Bitchat's security on the CyberSlate isn't proven. Turn it on only when you mean to use it.",
             "Turn it off while Bitchat is the protocol in use and nothing is chosen any more: Messages asks again."
-          ]
+          ],
+          "more": ""
         },
         {
           "title": "White Noise",
+          "group": "",
           "image": "assets/img/messages-chats.png",
-          "summary": "Chats with people who use White Noise on their phones, one person or a group. The messages are encrypted (MLS) and travel over Nostr relays, so White Noise needs Wi-Fi.",
+          "summary": "Chats with people who use White Noise on their phones, one person or a group. The messages are encrypted (MLS) and travel over Nostr relays, so White Noise needs Wi-Fi. ### Setting it up, once The first time, White Noise makes this Kindle's key from a scribble. Nothing is typed: no name, no password.",
           "bullets": [
-            "Make this Kindle's key: scribble in the box with a finger until the bar under it is full, then lift. The key is",
-            "Setting up White Noise… follows while the key is published to the relays. It says Waiting for Wi-Fi… until",
-            "That didn't work shows the reason and Try again.",
-            "The key stays on this Kindle. Others see the Kindle as Kindle."
-          ]
+            "**Make this Kindle's key**: scribble in the box with a finger until the bar under it is full, then lift. The key is made from your strokes, their timing and the Kindle's own randomness.",
+            "**Setting up White Noise…** follows while the key is published to the relays. It says **Waiting for Wi-Fi…** until there's a connection.",
+            "**That didn't work** shows the reason and **Try again**.",
+            "The key stays on this Kindle. Others see the Kindle as **Kindle**."
+          ],
+          "more": "### The chats ### My code"
         },
         {
           "title": "White Noise (2)",
+          "group": "",
           "image": "assets/img/messages-code.png",
-          "summary": "",
-          "bullets": []
+          "summary": "**My code** shows this Kindle's code. A chat starts from a phone: in White Noise there, New chat › Scan QR Code, and scan this. Under the code is the Kindle's public key (npub). There's no New chat on the Kindle: you can't start a chat or invite anyone from it. ### A chat Tap a chat to open it.",
+          "bullets": [
+            "Your messages are in dotted bubbles on the right. The others' are plain text on the left, under the sender's name and the time, with their Markdown formatting (bold, lists).",
+            "A line marks each new day (**Today**, **Yesterday**, a weekday, a date). **New messages** sits above the first one you haven't read, and the chat opens there. Opening a chat marks it read.",
+            "A reply shows the message it answers as a grey line above it. A changed message says **edited**.",
+            "Under each of yours: the time and a tick once a relay has it. Until then **Sending…**, or **Waiting for connection** while no relay is connected."
+          ],
+          "more": "### What it does by itself, and what it can't"
         },
         {
           "title": "Changing the protocol",
+          "group": "",
           "image": "assets/img/messages-menu.png",
-          "summary": "The protocol's name at the top is a button. Tap it for Messaging protocol: the protocols, the one in use ticked.",
+          "summary": "The protocol's name at the top is a button. Tap it for **Messaging protocol**: the protocols, the one in use ticked.",
           "bullets": [
             "Tap the other one: this one closes and that one opens in its place. Messages opens that one from now on.",
             "Closing White Noise this way stops it; closing Bitchat leaves the mesh and forgets its messages.",
             "A tap outside the list, or on the ticked one, just closes it.",
             "With Bitchat off the list has White Noise alone."
-          ]
+          ],
+          "more": ""
         },
         {
           "title": "Bitchat",
+          "group": "",
           "image": "assets/img/messages-name.png",
-          "summary": "The bitchat phone app's Bluetooth chat: who's near, one public chat with all of them, and private chats with each. No internet, no account, no Wi-Fi. The Kindle links to one phone running bitchat within reach and talks to everyone else",
+          "summary": "The bitchat phone app's Bluetooth chat: who's near, one public chat with all of them, and private chats with each. No internet, no account, no Wi-Fi. The Kindle links to one phone running bitchat within reach and talks to everyone else through it, so at least one such phone has to be near. The line under the header says where things are:",
           "bullets": [
-            "Looking for bitchat phones nearby…, Connecting to a phone…, then Connected · 4 people nearby.",
-            "The phone went away · looking again… when the link is lost.",
-            "Bluetooth didn't answer · tap to try again and Bitchat stopped · tap to start it again: tap the line.",
-            "You: and your name, at the right. Tap it to change the name."
-          ]
+            "**Looking for bitchat phones nearby…**, **Connecting to a phone…**, then **Connected · 4 people nearby**.",
+            "**The phone went away · looking again…** when the link is lost.",
+            "**Bluetooth didn't answer · tap to try again** and **Bitchat stopped · tap to start it again**: tap the line.",
+            "**You:** and your name, at the right. Tap it to change the name."
+          ],
+          "more": "The names under it are the people within reach. Tap one for a private chat. The public chat: ### A private chat ### Your name What bitchat phones nearby show for this Kindle: up to 29 letters, then **Save**. It's \"kindle\" until you set one."
         }
       ]
     },
@@ -985,37 +1402,45 @@
       "steps": [
         {
           "title": "The albums",
+          "group": "",
           "image": "assets/img/photos-albums.png",
           "summary": "The albums' covers, the newest first, fitted together like a puzzle: nothing cropped, no names. Tap a cover to open the album.",
           "bullets": [
-            "Tests shows the picture tests; All every canvas. The tab you chose stays chosen.",
-            "Screenshots appears as a third tab once you've taken a screenshot with the power button, and opens that album.",
-            "At the right, what Photos is doing: how many albums, Saving albums 3/12 while it keeps them on the Kindle,",
-            "Swipe left or use the arrows for more covers; ✕ closes Photos."
-          ]
+            "**Tests** shows the picture tests; **All** every canvas. The tab you chose stays chosen.",
+            "**Screenshots** appears as a third tab once you've taken a screenshot with the power button, and opens that album.",
+            "At the right, what Photos is doing: how many albums, **Saving albums 3/12** while it keeps them on the Kindle, **Syncing…**, **Waiting for Wi-Fi…**, or what went wrong (ABVStudio can't be reached, refused the key, or no key is…",
+            "Swipe left or use the arrows for more covers; **✕** closes Photos."
+          ],
+          "more": ""
         },
         {
           "title": "An album",
+          "group": "",
           "image": "assets/img/photos-album.png",
-          "summary": "The album's name in the header, how many pictures, and how many you've given a thumbs up and down. A black disc on a picture's corner shows your vote. Tap a picture to see it whole. A grey box with … is a picture still coming.",
-          "bullets": []
+          "summary": "The album's name in the header, how many pictures, and how many you've given a thumbs up and down. A black disc on a picture's corner shows your vote. Tap a picture to see it whole. A grey box with **…** is a picture still coming.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "A picture",
+          "group": "",
           "image": "assets/img/photos-picture.png",
-          "summary": "The picture fills the screen, with the bar at the foot: right on the first one goes back to the album.",
+          "summary": "The picture fills the screen, with the bar at the foot:",
           "bullets": [
-            "‹ and ›, or a tap on the left or right third, or a swipe, turn to the previous and next picture. A swipe",
+            "**‹** and **›**, or a tap on the left or right third, or a swipe, turn to the previous and next picture. A swipe right on the first one goes back to the album.",
             "The number is where you are in the album.",
-            "👎 and 👍 vote; the one you chose turns black, and tapping it again takes the vote back. Votes are sent to",
-            "A tap in the middle hides the bar and ✕, for the picture alone; another brings them back."
-          ]
+            "**👎** and **👍** vote; the one you chose turns black, and tapping it again takes the vote back. Votes are sent to ABVStudio at the next sync, so they work without Wi-Fi too.",
+            "A tap in the middle hides the bar and **✕**, for the picture alone; another brings them back."
+          ],
+          "more": "While the full picture loads, its small version shows enlarged, with **Loading the full picture…** at the top."
         },
         {
           "title": "Info",
+          "group": "",
           "image": "assets/img/photos-info.png",
-          "summary": "Info opens a card over the picture: its caption, its details (style, engine, seed, how long it took, the day), and the prompt it was made from. A long prompt has pages: tap the card for the next. Hide, or a tap anywhere else,",
-          "bullets": []
+          "summary": "**Info** opens a card over the picture: its caption, its details (style, engine, seed, how long it took, the day), and the prompt it was made from. A long prompt has pages: tap the card for the next. **Hide**, or a tap anywhere else, closes it. **Use as sleep screen** makes this picture what the sleeping Kindle shows:",
+          "bullets": [],
+          "more": ""
         }
       ]
     },
@@ -1025,7 +1450,20 @@
       "tagline": "Practise spoken arguments and tough interviews over Bluetooth",
       "category": "AI & Voice",
       "intro": "Practise spoken arguments and tough interviews over Bluetooth",
-      "steps": []
+      "steps": [
+        {
+          "title": "Debate Modes",
+          "group": "",
+          "image": "assets/img/shot-debate.png",
+          "summary": "Choose Job Interview, Tough Questions, or Street Epistemology to practise speaking out loud with your self-hosted AI.",
+          "bullets": [
+            "Uses the shared voice-call engine with live dot-waveform glyph",
+            "Hint, Switch sides, and Wrap up controls right on screen",
+            "Every session transcript is saved locally"
+          ],
+          "more": ""
+        }
+      ]
     },
     "talk": {
       "id": "talk",
@@ -1033,300 +1471,388 @@
       "tagline": "Full-duplex real-time voice calls with self-hosted speech models",
       "category": "AI & Voice",
       "intro": "Full-duplex real-time voice calls with self-hosted speech models",
-      "steps": []
+      "steps": [
+        {
+          "title": "Full-Duplex Contacts",
+          "group": "",
+          "image": "assets/img/shot-talk.png",
+          "summary": "Call full-duplex conversational models (Haru, PersonaPlex, Moshi) that listen and speak simultaneously over your Bluetooth headset.",
+          "bullets": [
+            "Create custom characters by describing them in a single sentence",
+            "Adaptive audio playout buffer handles Wi-Fi jitter cleanly",
+            "Mute, contact editor, and popup-confirmed deletion"
+          ],
+          "more": ""
+        }
+      ]
     },
     "settings": {
       "id": "settings",
       "name": "Settings",
       "tagline": "Wi-Fi, SSH, Bluetooth, Providers, Web Config, Power, Lock & Tickets",
       "category": "System",
-      "intro": "Where the CyberSlate's AI comes from, to read at a glance. Every AI feature (the Agent, voice memos' words and briefs, read-aloud voices, Storytime, Photos, the apps you build) uses your own server: an ABVStudio you run on",
+      "intro": "Where the CyberSlate's AI comes from, to read at a glance. Every AI feature (the Agent, voice memos' words and briefs, read-aloud voices, Storytime, Photos, the apps you build) uses **your own server**: an ABVStudio you run on your own computer. Nothing here is typed: the address and keys are set in **Web Config**.",
       "steps": [
         {
-          "title": "Getting here",
-          "image": "assets/img/providers-where.png",
-          "summary": "Apps › Settings › Providers.",
-          "bullets": []
-        },
-        {
-          "title": "The screen",
-          "image": "assets/img/providers-providers.png",
-          "summary": "The values in this picture are samples. ‹ goes back. YOUR AI SERVER · ABVSTUDIO, marked Self-hosted:",
-          "bullets": [
-            "Address: the server the Kindle talks to.",
-            "Key: the last four characters of its key, or Not set.",
-            "Status: whether it answers, and how many of its model servers are up. It is asked each time the screen opens,",
-            "Default model: the model every new chat, call and app starts on. A tap opens the list of your server's models"
-          ]
-        },
-        {
-          "title": "Its models",
-          "image": "assets/img/providers-models.png",
-          "summary": "Your server's models as it lists them: each name, its id under it, default beside the one new chats start on.",
-          "bullets": []
-        },
-        {
-          "title": "On your Wi-Fi",
-          "image": "assets/img/webconfig-home.png",
-          "summary": "When the Kindle is on Wi-Fi, the page is served there. Scan the code with your phone's camera, on the same Wi-Fi, and the settings open in its browser. The address is under the code, for a computer.",
-          "bullets": []
-        },
-        {
-          "title": "Directly",
-          "image": "assets/img/webconfig-direct.png",
-          "summary": "With no Wi-Fi, or after Connect directly instead, the Kindle makes a Wi-Fi network of its own, with a password, and leaves yours meanwhile. \"Making the Kindle's own Wi-Fi network…\" shows while it starts.",
-          "bullets": []
-        },
-        {
-          "title": "The page",
-          "image": "assets/img/power-page.png",
-          "summary": "and the wait before a playing player's sleep screen. The time counts from your last touch, or from the moment the sound stopped if that was later.",
-          "bullets": [
-            "Sleep after, untouched: 2, 5, 10 or 30 minutes. One time for everything: whatever app is open, a paused player,",
-            "Auto Sleep while listening: while something plays and you haven't touched the Kindle for that long, the player's",
-            "Bluetooth off when unused: Bluetooth turns itself off after 15 minutes on with nothing connected. Headphones",
-            "Keeping it awake now: what holds it awake at this moment, each with its end: a podcast playing, a download (30"
-          ]
-        },
-        {
-          "title": "Boondocking",
-          "image": "assets/img/power-boondocking.png",
-          "summary": "For days away from Wi-Fi. Wi-Fi stays off, whatever asks: no app turns it on, no sync, no download, no sleep-screen update, no SSH. Bluetooth works as always, so you can still listen. Apps open on what they have saved (saved articles,",
-          "bullets": []
-        },
-        {
-          "title": "Choosing",
-          "image": "assets/img/screensaver-cards.png",
-          "summary": "Apps › Utilities › Screensaver. Each choice is a card with a picture of that sleep screen. Tap one to choose it: it's framed black with ✓ before its name, and it's in use from the next sleep. There is no Save. Today is the",
-          "bullets": [
-            "Today: the date, the next 24 hours of your calendars and the to-dos. Its own page: Today.",
-            "Block Clock: Bitcoin's block height, its price, sats to the dollar and the price's chart: the Bitcoin app's",
-            "Book cover: Amazon's own sleep screen, left alone: the cover of the book you're reading, if Amazon's \"Show covers",
-            "Photo: a picture from Photos, filling the screen. It's cropped to fit, never framed by bars."
-          ]
-        },
-        {
-          "title": "A photo",
-          "image": "assets/img/screensaver-photos.png",
-          "summary": "With no photo chosen, the Photo card says \"Tap to choose one in Photos\". Tapping it opens Photos: open an album, then a picture.",
-          "bullets": []
-        },
-        {
-          "title": "A photo (2)",
-          "image": "assets/img/screensaver-use.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "A photo (3)",
-          "image": "assets/img/screensaver-chosen.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Choosing",
-          "image": "assets/img/unlock-modes.png",
-          "summary": "Apps › Utilities › Unlock. Tap a card to choose it; the filled dot is the one in use. Slide is the choice until you make one. ‹ goes back.",
-          "bullets": [
-            "None: a wake shows what was open, at once.",
-            "Slide: slide the knob across.",
-            "Pattern: join at least 4 of the 9 dots.",
-            "PIN: 4 to 8 digits."
-          ]
-        },
-        {
-          "title": "A PIN",
-          "image": "assets/img/unlock-pin.png",
-          "summary": "Choosing PIN asks for a new one: \"Choose a PIN: 4 to 8 digits\". Each digit shows as a dot, never the digit. Delete takes the last one back, and OK is black once there are four. Then \"Enter it again\", the same: it's",
-          "bullets": []
-        },
-        {
-          "title": "A PIN (2)",
-          "image": "assets/img/unlock-pin-set.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Leaving a PIN or a pattern",
-          "image": "assets/img/unlock-check.png",
-          "summary": "Choosing anything else asks for the PIN (or the pattern) in use first. Then it's deleted, so a forgotten one can't lock you out later. Choosing Pattern from PIN, as here, goes on to a new pattern; the PIN is deleted once the",
-          "bullets": []
-        },
-        {
-          "title": "A pattern",
-          "image": "assets/img/unlock-pattern.png",
-          "summary": "Draw with one finger, from dot to dot, and lift. Each dot you reach fills black, and passing straight over a dot takes it too. At least four dots: three, as here, isn't enough. Draw it once, then again the same (\"Draw it again\"),",
-          "bullets": []
-        },
-        {
-          "title": "The lock",
-          "image": "assets/img/unlock-lock.png",
-          "summary": "As the Kindle goes to sleep, the lock goes over whatever was open, so the wake shows the lock and never the app under it. Turning the Kindle on asks for nothing.",
-          "bullets": [
-            "Slide: put your finger on the black knob and drag it to the far end of the track, then lift. The knob stays",
-            "Behind the lock is the sleep screen, blurred. With Book cover as the sleep screen it is the time and date, as",
-            "Not unlocked within 10 seconds of the wake, the Kindle goes back to sleep. Every touch gives it 10 seconds more.",
-            "On the slide, a touch anywhere but the knob draws the lock again, in case the screen didn't show it."
-          ]
-        },
-        {
-          "title": "The lock (2)",
-          "image": "assets/img/unlock-lock-pattern.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "The lock (3)",
-          "image": "assets/img/unlock-lock-pin.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Choosing when",
-          "image": "assets/img/nightshift-off.png",
-          "summary": "Open Utilities in Apps, then Night Shift. Tap a card to choose: ‹ goes back to Settings. The choice takes effect at once: choose Custom at ten at night,",
-          "bullets": [
-            "Off: dark mode only when you switch it yourself.",
-            "Sunset to sunrise: dark from sunset to sunrise where you are.",
-            "Custom: dark between two times you choose."
-          ]
-        },
-        {
-          "title": "Sunset to sunrise",
-          "image": "assets/img/nightshift-sun.png",
-          "summary": "A map of the world, the side where it is night now shaded darker, a line for every hour of time zone. Tap where you are; roughly is fine, as the sun's times move only a few minutes a degree. Or tap Tap where you are … or type it",
-          "bullets": []
-        },
-        {
-          "title": "Sunset to sunrise (2)",
-          "image": "assets/img/nightshift-here.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Custom",
-          "image": "assets/img/nightshift-custom.png",
-          "summary": "Dark from and Light from, each with − and +: half an hour a tap. 9:00 PM and 7:00 AM until you change them.",
-          "bullets": []
-        },
-        {
-          "title": "Utilities › Keyboard",
-          "image": "assets/img/keyboard-settings.png",
-          "summary": "Open Utilities in Apps, then Keyboard. The choice is kept, and every app's keyboard follows it. The keyboard has a key to switch too (below).",
-          "bullets": [
-            "KEY STYLE has two cards, each showing a few keys as they'll look. Tap one to use it:",
-            "Tap typing: outlined keys, and every touch is a key, so typing fast with two fingers never turns into a swipe.",
-            "Swipe typing: the letters bare and bigger, and a slide across them types a word.",
-            "The line under the cards says what the chosen one does."
-          ]
-        },
-        {
-          "title": "Typing",
-          "image": "assets/img/keyboard-typing.png",
-          "summary": "tap it twice quickly for caps lock (a line under the arrow), once more to end it. dictionary's correction of it. The word as typed is in quotes beside it, and another word or a completion on the",
-          "bullets": [
-            "The keys always show capitals; the shift arrow shows when the next letter is one. Tap shift for one capital,",
-            "A sentence starts with a capital by itself. Two spaces after a word make a full stop and a space.",
-            "The strip above the keys shows what the next space will type, in bold: the word as you typed it, or the",
-            "A space or punctuation takes the correction. A backspace straight after it undoes it and the keyboard learns your"
-          ]
-        },
-        {
-          "title": "Numbers and symbols",
-          "image": "assets/img/keyboard-numbers.png",
-          "summary": "123 gives digits and common punctuation; #+= on it the rest, brackets, maths and currency signs; ABC goes back to the letters.",
-          "bullets": []
-        },
-        {
-          "title": "Numbers and symbols (2)",
-          "image": "assets/img/keyboard-symbols.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "Selecting, copying and pasting",
-          "image": "assets/img/keyboard-select.png",
-          "summary": "or backspace replaces the selection. could have meant and spellings near it. Tap one to put it in the word's place.",
-          "bullets": [
-            "Double-tap or hold a word to select it. Drag the handles at its ends to select more or less.",
-            "The strip then has Cut, Copy and Paste (Paste once something has been cut or copied). Typing, a swipe",
-            "With something cut or copied, tap a blank spot and the strip offers Paste.",
-            "Tap a word, or slide the cursor onto it along the space bar, and the strip offers other words for it: ones a swipe"
-          ]
-        },
-        {
-          "title": "Swipe typing",
-          "image": "assets/img/keyboard-swipe.png",
-          "summary": "matches best is typed, with a space before it when one is needed. is on.",
-          "bullets": [
-            "Slide across the letters of a word without lifting your finger; a trail follows it. Lift, and the word that path",
-            "The strip offers the next best two; tap one to swap it in.",
-            "A backspace straight after a swiped word deletes the whole word.",
-            "Tapping still types letter by letter."
-          ]
-        },
-        {
-          "title": "Dictation",
-          "image": "assets/img/keyboard-dictation.png",
-          "summary": "While headphones with a microphone are connected for calls, the keyboard has a microphone key, left of the comma, in every place you type.",
-          "bullets": [
-            "Tap it: Listening… comes up over the screen, with dots that move with your voice. One beep in your",
-            "Done: your words are written out and typed where the cursor was.",
-            "Cancel: nothing is typed.",
-            "Nothing under the card can be tapped while it's up, so the words always go into the text you started in."
-          ]
-        },
-        {
-          "title": "The list",
-          "image": "assets/img/vibecode-list.png",
-          "summary": "Apps › Settings › Tickets. with it.",
-          "bullets": [
-            "Newest first, seven a page. With more, arrows at the bottom turn the page.",
-            "The tabs filter: Open, Done, Ignored and All, each with its count. It opens on Open every time.",
-            "A row: the ticket's first line, then its number, its state and when it was written, and \"screenshot\" when one goes",
-            "✓ in a black disc: the agent has a copy. New instead of Open: it hasn't yet."
-          ]
-        },
-        {
-          "title": "One ticket",
-          "image": "assets/img/vibecode-ticket.png",
-          "summary": "Tap a row for the whole ticket: its state, when it was written, whether the agent has it yet, the text and, under it, the screenshot. ‹ goes back.",
-          "bullets": [
-            "Mark as done and Mark as ignored. On a ticket that's done (or ignored) already, that button says **Mark as",
-            "Delete opens a confirmation card in the opposite half of the screen so a stray double-tap cannot delete by",
-            "A tap outside the menu closes it."
-          ]
-        },
-        {
-          "title": "One ticket (2)",
-          "image": "assets/img/vibecode-more.png",
-          "summary": "",
-          "bullets": []
-        },
-        {
-          "title": "A new one",
-          "image": "assets/img/vibecode-new.png",
-          "summary": "Tap +, type, then Save. The keyboard corrects as you go and offers words above the keys; lines are kept. ‹ leaves without saving, and an empty ticket isn't saved.",
-          "bullets": []
-        },
-        {
-          "title": "With a picture of the screen",
-          "image": "assets/img/vibecode-newshot.png",
-          "summary": "On the screen in question, open the control center and tap Tickets. The control center closes, the screen under it is saved, and a new ticket opens with it at the right, small. The app you were in is noted on the ticket.",
-          "bullets": [
-            "Tap the small picture to see it whole; tap again to go back to the text.",
-            "Include is ticked: untick it to file the text alone. The picture is then thrown away.",
-            "Save files it and goes back to where you were, with \"Ticket #N filed\" for two seconds (a tap closes it sooner)."
-          ]
-        },
-        {
           "title": "Settings Folder",
+          "group": "",
           "image": "assets/img/shot-apps-utilities.png",
           "summary": "All system tools live inside Settings with dotted utility frames: Wi-Fi, SSH, Bluetooth, Screensaver, Sync, Start up, Button, Battery, Keyboard, Unlock, Night Shift, Tickets, Web Config, Providers, Piggyback, Demo, Wordmark, Hidden apps, Power, Cover, and About.",
           "bullets": [
             "Boondocking turns Wi-Fi off everywhere; No Emissions disables all radios",
             "Web Config lets you enter API keys and feeds from your phone"
-          ]
+          ],
+          "more": ""
+        },
+        {
+          "title": "Getting here",
+          "group": "Providers",
+          "image": "assets/img/providers-where.png",
+          "summary": "Apps › Settings › **Providers**.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "The screen",
+          "group": "Providers",
+          "image": "assets/img/providers-providers.png",
+          "summary": "The values in this picture are samples. **‹** goes back. YOUR AI SERVER · ABVSTUDIO, marked **Self-hosted**:",
+          "bullets": [
+            "**Address**: the server the Kindle talks to.",
+            "**Key**: the last four characters of its key, or **Not set**.",
+            "**Status**: whether it answers, and how many of its model servers are up. It is asked each time the screen opens, over Wi-Fi, without the key; **No Wi-Fi** when there is none.",
+            "**Default model**: the model every new chat, call and app starts on. A tap opens the list of your server's models to choose another; that choice stays until you change it (it is the Agent's **Default model** too)."
+          ],
+          "more": "WHAT IT ANSWERS: the Agent and apps, **Transcription** (a voice memo's words), **Voices** (reading aloud) and **Storytime, Photos**."
+        },
+        {
+          "title": "Its models",
+          "group": "Providers",
+          "image": "assets/img/providers-models.png",
+          "summary": "Your server's models as it lists them: each name, its id under it, **default** beside the one new chats start on.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "On your Wi-Fi",
+          "group": "Web Config",
+          "image": "assets/img/webconfig-home.png",
+          "summary": "When the Kindle is on Wi-Fi, the page is served there. Scan the code with your phone's camera, on the same Wi-Fi, and the settings open in its browser. The address is under the code, for a computer. The address has a long random part, new each time you open Web Config: only someone who can see this screen can open the page.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Directly",
+          "group": "Web Config",
+          "image": "assets/img/webconfig-direct.png",
+          "summary": "With no Wi-Fi, or after **Connect directly instead**, the Kindle makes a Wi-Fi network of its own, with a password, and leaves yours meanwhile. \"Making the Kindle's own Wi-Fi network…\" shows while it starts. 1. Scan **1. Join** with the phone's camera: the phone joins the Kindle's network. Its name and password are under the code. 2. Scan **2. Open**:",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "The page",
+          "group": "Power",
+          "image": "assets/img/power-page.png",
+          "summary": "",
+          "bullets": [
+            "**Sleep after, untouched**: 2, 5, 10 or 30 minutes. One time for everything: whatever app is open, a paused player, and the wait before a playing player's sleep screen.",
+            "**Auto Sleep while listening**: while something plays and you haven't touched the Kindle for that long, the player's sleep screen comes up by itself (the light goes out, the sound goes on).",
+            "**Bluetooth off when unused**: Bluetooth turns itself off after 15 minutes on with nothing connected. Headphones connected for calls count as connected, even when nothing has played for a while, so their voice button and…",
+            "**Keeping it awake now**: what holds it awake at this moment, each with its end: a podcast playing, a download (30 minutes untouched at most), SSH, the lock screen. With nothing there, when it will sleep."
+          ],
+          "more": ""
+        },
+        {
+          "title": "Boondocking",
+          "group": "Power",
+          "image": "assets/img/power-boondocking.png",
+          "summary": "For days away from Wi-Fi. **Wi-Fi stays off, whatever asks**: no app turns it on, no sync, no download, no sleep-screen update, no SSH. Bluetooth works as always, so you can still listen. Apps open on what they have saved (saved articles, downloaded episodes, past conversations) and say \"Boondocking: Wi-Fi is off\" where they would fetch.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Choosing",
+          "group": "Screensaver",
+          "image": "assets/img/screensaver-cards.png",
+          "summary": "Apps › Utilities › **Screensaver**. Each choice is a card with a picture of that sleep screen. Tap one to choose it: it's framed black with **✓** before its name, and it's in use from the next sleep. There is no Save. **Today** is the choice until you make one. **‹** goes back.",
+          "bullets": [
+            "**Today**: the date, the next 24 hours of your calendars and the to-dos. Its own page: Today.",
+            "**Block Clock**: Bitcoin's block height, its price, sats to the dollar and the price's chart: the Bitcoin app's numbers, fetched again while it sleeps (Sync › Updates while asleep). Its own page: Block Clock.",
+            "**Book cover**: Amazon's own sleep screen, left alone: the cover of the book you're reading, if Amazon's \"Show covers on lock screen\" is on. Its card shows the cover of the last book you opened.",
+            "**Photo**: a picture from Photos, filling the screen. It's cropped to fit, never framed by bars."
+          ],
+          "more": "The cards for Today and Block Clock are examples, not your own day and numbers. **Apps' own sleep screens.** An app can have a sleep screen of its own; Bitcoin's is the Block Clock. Its card shows up here, under its app's name, once the app has been opened."
+        },
+        {
+          "title": "A photo",
+          "group": "Screensaver",
+          "image": "assets/img/screensaver-photos.png",
+          "summary": "With no photo chosen, the **Photo** card says \"Tap to choose one in Photos\". Tapping it opens Photos: open an album, then a picture.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "A photo (2)",
+          "group": "Screensaver",
+          "image": "assets/img/screensaver-use.png",
+          "summary": "In the picture, tap **Info**, then **Use as sleep screen**. It turns black, \"✓ The sleep screen\", and Photo is the sleep screen now.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "A photo (3)",
+          "group": "Screensaver",
+          "image": "assets/img/screensaver-chosen.png",
+          "summary": "Back in Screensaver, the Photo card shows it as it will sleep. The Kindle keeps its own copy, so the picture stays even when Photos lets it go. Tap the Photo card again, while it's chosen, to pick another; with another choice in use, a tap on Photo goes back to the picture you kept.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Choosing",
+          "group": "Unlock",
+          "image": "assets/img/unlock-modes.png",
+          "summary": "Apps › Utilities › **Unlock**. Tap a card to choose it; the filled dot is the one in use. **Slide** is the choice until you make one. **‹** goes back. The lock is the CyberSlate's, so it works only with Start up set to **Apps**, as here. With **Kindle**, Unlock says so in grey, and a wake is Amazon's.",
+          "bullets": [
+            "**None**: a wake shows what was open, at once.",
+            "**Slide**: slide the knob across.",
+            "**Pattern**: join at least 4 of the 9 dots.",
+            "**PIN**: 4 to 8 digits."
+          ],
+          "more": ""
+        },
+        {
+          "title": "A PIN",
+          "group": "Unlock",
+          "image": "assets/img/unlock-pin.png",
+          "summary": "Choosing **PIN** asks for a new one: \"Choose a PIN: 4 to 8 digits\". Each digit shows as a dot, never the digit. **Delete** takes the last one back, and **OK** is black once there are four. Then \"Enter it again\", the same: it's saved and PIN is in use. If the two differ it says so, and you start again. **‹** leaves with nothing changed.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "A PIN (2)",
+          "group": "Unlock",
+          "image": "assets/img/unlock-pin-set.png",
+          "summary": "With a PIN or a pattern in use, a button under the cards changes it: **Change the PIN** asks for the one you have, then a new one twice.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Leaving a PIN or a pattern",
+          "group": "Unlock",
+          "image": "assets/img/unlock-check.png",
+          "summary": "Choosing anything else asks for the PIN (or the pattern) in use first. Then it's deleted, so a forgotten one can't lock you out later. Choosing **Pattern** from **PIN**, as here, goes on to a new pattern; the PIN is deleted once the pattern is saved. Only one of the two is ever kept. Wrong five times in a row, here or on the lock: \"Wait 30 seconds\".",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "A pattern",
+          "group": "Unlock",
+          "image": "assets/img/unlock-pattern.png",
+          "summary": "Draw with one finger, from dot to dot, and lift. Each dot you reach fills black, and passing straight over a dot takes it too. At least four dots: three, as here, isn't enough. Draw it once, then again the same (\"Draw it again\"), and it's saved. The pattern and the PIN are kept only as a scrambled check, never as themselves.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "The lock",
+          "group": "Unlock",
+          "image": "assets/img/unlock-lock.png",
+          "summary": "As the Kindle goes to sleep, the lock goes over whatever was open, so the wake shows the lock and never the app under it. Turning the Kindle on asks for nothing.",
+          "bullets": [
+            "**Slide**: put your finger on the black knob and drag it to the far end of the track, then lift. The knob stays where it is while you drag: it opens when you lift.",
+            "Behind the lock is the sleep screen, blurred. With **Book cover** as the sleep screen it is the time and date, as here.",
+            "Not unlocked within 10 seconds of the wake, the Kindle goes back to sleep. Every touch gives it 10 seconds more.",
+            "On the slide, a touch anywhere but the knob draws the lock again, in case the screen didn't show it."
+          ],
+          "more": ""
+        },
+        {
+          "title": "The lock (2)",
+          "group": "Unlock",
+          "image": "assets/img/unlock-lock-pattern.png",
+          "summary": "**Pattern**: draw it on the dots. A wrong one clears them: \"Wrong pattern: try again\".",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "The lock (3)",
+          "group": "Unlock",
+          "image": "assets/img/unlock-lock-pin.png",
+          "summary": "**PIN**: type it, then **OK**. A wrong one: \"Wrong PIN: try again\".",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Choosing when",
+          "group": "Night Shift",
+          "image": "assets/img/nightshift-off.png",
+          "summary": "Open **Utilities** in Apps, then **Night Shift**. Tap a card to choose:",
+          "bullets": [
+            "**Off**: dark mode only when you switch it yourself.",
+            "**Sunset to sunrise**: dark from sunset to sunrise where you are.",
+            "**Custom**: dark between two times you choose."
+          ],
+          "more": "**‹** goes back to Settings. The choice takes effect at once: choose **Custom** at ten at night, and the screen goes dark straight away."
+        },
+        {
+          "title": "Sunset to sunrise",
+          "group": "Night Shift",
+          "image": "assets/img/nightshift-sun.png",
+          "summary": "A map of the world, the side where it is night now shaded darker, a line for every hour of time zone. Tap where you are; roughly is fine, as the sun's times move only a few minutes a degree. Or tap **Tap where you are … or type it** to type a latitude and longitude, in degrees, south and west negative: **51.5, -0.13** is London. **Save** keeps it.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Sunset to sunrise (2)",
+          "group": "Night Shift",
+          "image": "assets/img/nightshift-here.png",
+          "summary": "The place shows as a dot, its latitude and longitude beside **Location** (tap the row to type it again), and under it today's sunrise and sunset there, in the Kindle's own time zone. Where the sun doesn't set or rise that day, it says so, and it is dark or light all day by the season.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Custom",
+          "group": "Night Shift",
+          "image": "assets/img/nightshift-custom.png",
+          "summary": "**Dark from** and **Light from**, each with **−** and **+**: half an hour a tap. 9:00 PM and 7:00 AM until you change them.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Utilities › Keyboard",
+          "group": "Keyboard",
+          "image": "assets/img/keyboard-settings.png",
+          "summary": "Open **Utilities** in Apps, then **Keyboard**.",
+          "bullets": [
+            "**KEY STYLE** has two cards, each showing a few keys as they'll look. Tap one to use it:",
+            "**Tap typing**: outlined keys, and every touch is a key, so typing fast with two fingers never turns into a swipe.",
+            "**Swipe typing**: the letters bare and bigger, and a slide across them types a word.",
+            "The line under the cards says what the chosen one does."
+          ],
+          "more": "The choice is kept, and every app's keyboard follows it. The keyboard has a key to switch too (below)."
+        },
+        {
+          "title": "Typing",
+          "group": "Keyboard",
+          "image": "assets/img/keyboard-typing.png",
+          "summary": "",
+          "bullets": [
+            "The keys always show capitals; the **shift** arrow shows when the next letter is one. Tap shift for one capital, tap it twice quickly for caps lock (a line under the arrow), once more to end it.",
+            "A sentence starts with a capital by itself. Two spaces after a word make a full stop and a space.",
+            "The strip above the keys shows what the next space will type, in bold: the word as you typed it, or the dictionary's correction of it. The word as typed is in quotes beside it, and another word or a completion on the other side.",
+            "A space or punctuation takes the correction. A backspace straight after it undoes it and the keyboard learns your word; so does tapping your word in quotes.",
+            "**Backspace** deletes as you touch it and keeps deleting while you hold it.",
+            "Slide a finger along the **space** bar to move the cursor through the text, a letter at a time."
+          ],
+          "more": ""
+        },
+        {
+          "title": "Numbers and symbols",
+          "group": "Keyboard",
+          "image": "assets/img/keyboard-numbers.png",
+          "summary": "**123** gives digits and common punctuation; **#+=** on it the rest, brackets, maths and currency signs; **ABC** goes back to the letters.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Numbers and symbols (2)",
+          "group": "Keyboard",
+          "image": "assets/img/keyboard-symbols.png",
+          "summary": "",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "Selecting, copying and pasting",
+          "group": "Keyboard",
+          "image": "assets/img/keyboard-select.png",
+          "summary": "",
+          "bullets": [
+            "Double-tap or hold a word to select it. Drag the handles at its ends to select more or less.",
+            "The strip then has **Cut**, **Copy** and **Paste** (Paste once something has been cut or copied). Typing, a swipe or backspace replaces the selection.",
+            "With something cut or copied, tap a blank spot and the strip offers **Paste**.",
+            "Tap a word, or slide the cursor onto it along the space bar, and the strip offers other words for it: ones a swipe could have meant and spellings near it. Tap one to put it in the word's place."
+          ],
+          "more": ""
+        },
+        {
+          "title": "Swipe typing",
+          "group": "Keyboard",
+          "image": "assets/img/keyboard-swipe.png",
+          "summary": "",
+          "bullets": [
+            "Slide across the letters of a word without lifting your finger; a trail follows it. Lift, and the word that path matches best is typed, with a space before it when one is needed.",
+            "The strip offers the next best two; tap one to swap it in.",
+            "A backspace straight after a swiped word deletes the whole word.",
+            "Tapping still types letter by letter.",
+            "The key left of the comma, a finger's path, switches between tap and swipe typing. It is black while swipe typing is on."
+          ],
+          "more": ""
+        },
+        {
+          "title": "Dictation",
+          "group": "Keyboard",
+          "image": "assets/img/keyboard-dictation.png",
+          "summary": "While headphones with a microphone are connected for calls, the keyboard has a **microphone** key, left of the comma, in every place you type.",
+          "bullets": [
+            "Tap it: **Listening…** comes up over the screen, with dots that move with your voice. **One beep** in your headphones says the microphone is listening: talk after it.",
+            "**Done**: your words are written out and typed where the cursor was.",
+            "**Cancel**: nothing is typed.",
+            "Nothing under the card can be tapped while it's up, so the words always go into the text you started in."
+          ],
+          "more": "The words are written out by ABVStudio, so dictation needs Wi-Fi (or a phone linked with Piggyback). The recording stays on the Kindle and is deleted once its words are in."
+        },
+        {
+          "title": "The list",
+          "group": "Tickets",
+          "image": "assets/img/vibecode-list.png",
+          "summary": "Apps › Settings › **Tickets**.",
+          "bullets": [
+            "Newest first, seven a page. With more, arrows at the bottom turn the page.",
+            "The tabs filter: **Open**, **Done**, **Ignored** and **All**, each with its count. It opens on **Open** every time.",
+            "A row: the ticket's first line, then its number, its state and when it was written, and \"screenshot\" when one goes with it.",
+            "**✓** in a black disc: the agent has a copy. **New** instead of Open: it hasn't yet."
+          ],
+          "more": ""
+        },
+        {
+          "title": "One ticket",
+          "group": "Tickets",
+          "image": "assets/img/vibecode-ticket.png",
+          "summary": "Tap a row for the whole ticket: its state, when it was written, whether the agent has it yet, the text and, under it, the screenshot. **‹** goes back.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "One ticket (2)",
+          "group": "Tickets",
+          "image": "assets/img/vibecode-more.png",
+          "summary": "**…** opens its menu:",
+          "bullets": [
+            "**Mark as done** and **Mark as ignored**. On a ticket that's done (or ignored) already, that button says **Mark as open** instead.",
+            "**Delete** opens a confirmation card in the opposite half of the screen so a stray double-tap cannot delete by mistake; tap **Delete** on the card to remove the ticket and its screenshot, or **Cancel** / outside to keep it.",
+            "A tap outside the menu closes it."
+          ],
+          "more": ""
+        },
+        {
+          "title": "A new one",
+          "group": "Tickets",
+          "image": "assets/img/vibecode-new.png",
+          "summary": "Tap **+**, type, then **Save**. The keyboard corrects as you go and offers words above the keys; lines are kept. **‹** leaves without saving, and an empty ticket isn't saved.",
+          "bullets": [],
+          "more": ""
+        },
+        {
+          "title": "With a picture of the screen",
+          "group": "Tickets",
+          "image": "assets/img/vibecode-newshot.png",
+          "summary": "On the screen in question, open the control center and tap **Tickets**. The control center closes, the screen under it is saved, and a new ticket opens with it at the right, small. The app you were in is noted on the ticket.",
+          "bullets": [
+            "Tap the small picture to see it whole; tap again to go back to the text.",
+            "**Include** is ticked: untick it to file the text alone. The picture is then thrown away.",
+            "**Save** files it and goes back to where you were, with \"Ticket #N filed\" for two seconds (a tap closes it sooner)."
+          ],
+          "more": "The power button's **Screenshot** shortcut offers **Tickets** too, with its picture."
         }
       ]
     },
@@ -1339,38 +1865,64 @@
       "steps": [
         {
           "title": "Vibe Code Home",
-          "image": "assets/img/vibecoder-002.png",
+          "group": "",
+          "image": "assets/img/vibecoder-024.png",
           "summary": "Build brand-new Python apps right on your Kindle, change existing vibe-coded apps, or browse the Vibe Store gallery.",
           "bullets": [
             "Apps run in isolated Linux mount namespaces with dedicated UIDs",
             "First-party core apps stay read-only on Page 1"
-          ]
+          ],
+          "more": ""
         },
         {
           "title": "Describe an App",
-          "image": "assets/img/vibecoder-016.png",
-          "summary": "Type a name and what you want the app to do, pick your self-hosted or Claude model, and tap Build.",
+          "group": "",
+          "image": "assets/img/vibecoder-057.png",
+          "summary": "Type a name and what you want the app to do, pick your self-hosted or Claude model, and tap **Build**.",
           "bullets": [
             "The agent writes Python using the typed slate.py & kit.py SDK",
             "Uses web search/assets tools for icons & data when needed"
-          ]
+          ],
+          "more": ""
+        },
+        {
+          "title": "Being Written",
+          "group": "",
+          "image": "assets/img/vibecoder-063.png",
+          "summary": "Every step the agent takes is listed as it happens: the skills it reads, the files it writes, each check — and the errors it finds and fixes by itself.",
+          "bullets": [
+            "**Stop** ends the build; what was written so far is kept"
+          ],
+          "more": ""
         },
         {
           "title": "Sandboxed Visual Check",
-          "image": "assets/img/vibecoder-038.png",
+          "group": "",
+          "image": "assets/img/vibecoder-066.png",
           "summary": "Before finishing, CyberSlate launches the generated app in an empty sandbox, taps its buttons, inspects rendered PNGs, and auto-repairs crashes.",
           "bullets": [
             "Real user data is never exposed to the coding agent",
             "One-tap Put it back restores the previous version if a change breaks"
-          ]
+          ],
+          "more": ""
         },
         {
-          "title": "Ready on Page 2",
-          "image": "assets/img/vibecoder-075.png",
-          "summary": "Finished apps appear immediately as outline tiles on Apps Page 2, ready to open, tweak, or use as a sleep screen.",
+          "title": "Ready",
+          "group": "",
+          "image": "assets/img/vibecoder-078.png",
+          "summary": "When the checks pass, the agent says what it made. **Open** runs it; **Change** asks for something different.",
           "bullets": [
             "Zero app store, zero compilation on device"
-          ]
+          ],
+          "more": ""
+        },
+        {
+          "title": "The Finished App",
+          "group": "",
+          "image": "assets/img/vibecoder-079.png",
+          "summary": "Finished apps appear immediately as outline tiles on Apps Page 2, ready to open, tweak, or use as a sleep screen.",
+          "bullets": [],
+          "more": ""
         }
       ]
     },
@@ -1383,20 +1935,24 @@
       "steps": [
         {
           "title": "Sound Mixer",
+          "group": "",
           "image": "assets/img/shot-pinknoise-mix.png",
           "summary": "Mix up to five procedural sounds simultaneously — rain, fire, ocean, crickets, wind, cafe, brown/pink/white noise — synthesized live on the Kindle with zero audio files.",
           "bullets": [
             "Save custom mixes and set a fade-out sleep timer",
             "Dedicated low-power lock/sleep screen while playing"
-          ]
+          ],
+          "more": ""
         },
         {
           "title": "Saved Mixes & Presets",
+          "group": "",
           "image": "assets/img/shot-pinknoise-mixes.png",
           "summary": "Switch instantly between built-in ambient presets and your own saved mixes.",
           "bullets": [
             "Popup confirmation before deleting saved mixes"
-          ]
+          ],
+          "more": ""
         }
       ]
     },
@@ -1409,9 +1965,11 @@
       "steps": [
         {
           "title": "Starting",
+          "group": "",
           "image": "assets/img/eyeball-intro.png",
-          "summary": "The first screen says how it works and lists the seven puzzles, with your best score on this Kindle once you have one. Start begins a game; ✕ closes Eyeball.",
-          "bullets": []
+          "summary": "The first screen says how it works and lists the seven puzzles, with your best score on this Kindle once you have one. **Start** begins a game; **✕** closes Eyeball.",
+          "bullets": [],
+          "more": ""
         }
       ]
     },
@@ -1420,64 +1978,80 @@
       "name": "Quizme",
       "tagline": "AI-generated study decks with multiple-choice & graded free-text answers",
       "category": "Vibe Apps",
-      "intro": "Study decks the AI writes for you. Type a subject, and it makes a deck of question cards about it; go through them by tapping one of four answers or by answering in your own words. No points and no timer: what you missed comes back",
+      "intro": "Study decks the AI writes for you. Type a subject, and it makes a deck of question cards about it; go through them by tapping one of four answers or by answering in your own words. No points and no timer: what you missed comes back until you know it.",
       "steps": [
         {
           "title": "The decks",
+          "group": "",
           "image": "assets/img/quizme-list.png",
-          "summary": "Your decks, the newest first, each with how many cards it has and the day it was made. Tap one to open it. If there are more than fit, swipe or use the arrows at the foot.",
-          "bullets": []
+          "summary": "Your decks, the newest first, each with how many cards it has and the day it was made. Tap one to open it. If there are more than fit, swipe or use the arrows at the foot. While a deck's cards are being written, its line says so and counts them as they come: **Making cards…**, then **Checking the cards…** while the AI goes over its own drafts for mistakes.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "A new deck",
+          "group": "",
           "image": "assets/img/quizme-new.png",
-          "summary": "Tap +. Choose How many cards (10, 20 or 40) and type what the cards should be about: a subject and what to focus on. Make starts the AI writing and takes you back to the decks, where the new one counts its cards as they",
+          "summary": "Tap **+**. Choose **How many cards** (10, 20 or 40) and type what the cards should be about: a subject and what to focus on. **Make** starts the AI writing and takes you back to the decks, where the new one counts its cards as they come. The AI also gives the deck its title.",
           "bullets": [
-            "One deck is made at a time: while one is being made, Make leaves a note to make this one after.",
-            "The AI is the one the Bot uses, with its model: it needs Wi-Fi and the AI key set up. The Mac these",
-            "How many cards a new deck starts with is in Quizme's settings: hold its tile on Apps, tap Settings,"
-          ]
+            "One deck is made at a time: while one is being made, **Make** leaves a note to make this one after.",
+            "The AI is the one the Bot uses, with its model: it needs Wi-Fi and the AI key set up. The Mac these pictures come from has neither, so a deck being made isn't pictured here.",
+            "How many cards a new deck starts with is in Quizme's settings: hold its tile on Apps, tap **Settings**, then **Cards to start with**."
+          ],
+          "more": ""
         },
         {
           "title": "A deck",
+          "group": "",
           "image": "assets/img/quizme-deck.png",
-          "summary": "The deck's subject as you typed it, how many cards, and how you've done. is being made it waits; a deck whose cards never came has Make the cards instead.",
+          "summary": "The deck's subject as you typed it, how many cards, and how you've done.",
           "bullets": [
-            "Study all N cards goes through every card, shuffled.",
-            "Review the N I missed (once you've missed some) goes through the cards whose last answer wasn't right.",
-            "Add 10 more cards asks the AI for ten more, none repeating a question already in the deck. While another deck",
-            "Delete this deck opens a confirmation card (Cancel / Delete) in the opposite half of the screen."
-          ]
+            "**Study all N cards** goes through every card, shuffled.",
+            "**Review the N I missed** (once you've missed some) goes through the cards whose last answer wasn't right.",
+            "**Add 10 more cards** asks the AI for ten more, none repeating a question already in the deck. While another deck is being made it waits; a deck whose cards never came has **Make the cards** instead.",
+            "**Delete this deck** opens a confirmation card (**Cancel** / **Delete**) in the opposite half of the screen."
+          ],
+          "more": ""
         },
         {
           "title": "A card",
+          "group": "",
           "image": "assets/img/quizme-card.png",
-          "summary": "The question and four answers, A to D, in a new order each time. Tap the one you think is right. End stops here and shows how you did; ‹ goes back to the deck.",
-          "bullets": []
+          "summary": "The question and four answers, **A** to **D**, in a new order each time. Tap the one you think is right. **End** stops here and shows how you did; **‹** goes back to the deck.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "A card (2)",
+          "group": "",
           "image": "assets/img/quizme-wrong.png",
-          "summary": "",
-          "bullets": []
+          "summary": "The right answer turns black with a tick. If yours was wrong, it stays, with a cross, and the line says **Not quite**. Under it, why the answer is right. **Next card** goes on; on the last card it's **Finish**.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "Your own words",
+          "group": "",
           "image": "assets/img/quizme-answer.png",
-          "summary": "Or type your own answer opens a page with the question above and the keyboard. Type, then Check: the AI reads your answer and says Right., Partly right. or Not quite., with a few sentences on why, and the card's own",
-          "bullets": []
+          "summary": "**Or type your own answer** opens a page with the question above and the keyboard. Type, then **Check**: the AI reads your answer and says **Right.**, **Partly right.** or **Not quite.**, with a few sentences on why, and the card's own answer under it. While it checks, **Skip** goes on without waiting.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "The end",
+          "group": "",
           "image": "assets/img/quizme-done.png",
-          "summary": "After the last card, or End: how many you answered, how many right, partly right and wrong, and the ones to go over again with their answers. Review these N again goes straight through those; Back to the deck returns.",
-          "bullets": []
+          "summary": "After the last card, or **End**: how many you answered, how many right, partly right and wrong, and the ones to go over again with their answers. **Review these N again** goes straight through those; **Back to the deck** returns.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "The end (2)",
+          "group": "",
           "image": "assets/img/quizme-deck-after.png",
-          "summary": "",
-          "bullets": []
+          "summary": "The deck remembers each card's last answer, across sessions: here one right and one to go over again, so **Review the 1 I missed** has appeared. Answer a missed card right later and it drops out of the review.",
+          "bullets": [],
+          "more": ""
         }
       ]
     },
@@ -1486,22 +2060,26 @@
       "name": "Hotspot Hunt",
       "tagline": "Signal-strength compass to locate your Wi-Fi access point",
       "category": "Vibe Apps",
-      "intro": "Which way is the Wi-Fi base station? Stand up, hold the Kindle to your chest and turn around twice: your body blocks the signal from behind, so the Kindle hears a base station best when you face it. Hotspot Hunt says which way that",
+      "intro": "Which way is the Wi-Fi base station? Stand up, hold the Kindle to your chest and turn around twice: your body blocks the signal from behind, so the Kindle hears a base station best when you face it. Hotspot Hunt says which way that was, as a clock hour.",
       "steps": [
         {
           "title": "Getting here",
+          "group": "",
           "image": "assets/img/hotspot-where.png",
-          "summary": "Apps › Utilities › Hotspot Hunt. ‹ goes back.",
-          "bullets": []
+          "summary": "Apps › Utilities › **Hotspot Hunt**. **‹** goes back.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "Finding the base stations",
+          "group": "",
           "image": "assets/img/hotspot-nowifi.png",
           "summary": "It needs Wi-Fi switched on, not the internet. Opening it asks for Wi-Fi, then listens for base stations for a few seconds.",
           "bullets": [
-            "Connected to a network: that network's base stations, up to four. A base station's 2.4 GHz and 5 GHz radios count",
+            "Connected to a network: that network's base stations, up to four. A base station's 2.4 GHz and 5 GHz radios count as one.",
             "Not connected: the three strongest it hears."
-          ]
+          ],
+          "more": "With no Wi-Fi after 30 seconds it says so. Turn Wi-Fi on in the control center, go back, and open Hotspot Hunt again. The rest can't be drawn on the Mac, which has no Wi-Fi radio for it to hear, so it isn't pictured here."
         }
       ]
     },
@@ -1510,30 +2088,36 @@
       "name": "Bitcoin",
       "tagline": "Live Block Clock, price chart & glanceable sleep screen",
       "category": "Vibe Apps",
-      "intro": "A Block Clock: Bitcoin's newest block height, its price in dollars, how many sats a dollar buys, and the price's past years as a black mountain filling the bottom of the screen. Opened from the Bitcoin tile in Apps.",
+      "intro": "A Block Clock: Bitcoin's newest block height, its price in dollars, how many sats a dollar buys, and the price's past years as a black mountain filling the bottom of the screen. Opened from the **Bitcoin** tile in Apps.",
       "steps": [
         {
           "title": "The screen",
+          "group": "",
           "image": "assets/img/blockclock-open.png",
-          "summary": "From the top down: Updating…, Connecting to Wi-Fi…, Couldn't update · retrying, No data yet.",
+          "summary": "From the top down:",
           "bullets": [
-            "✕ closes it, back to Apps.",
-            "A line saying when the numbers are from (Updated 9:41 AM; another day's has its date), or what is happening:",
-            "Refresh fetches the numbers now.",
+            "**✕** closes it, back to Apps.",
+            "A line saying when the numbers are from (**Updated 9:41 AM**; another day's has its date), or what is happening: **Updating…**, **Connecting to Wi-Fi…**, **Couldn't update · retrying**, **No data yet**.",
+            "**Refresh** fetches the numbers now.",
             "The block height, large, in white digits with a heavy black outline."
-          ]
+          ],
+          "more": "The numbers come from mempool.space over the internet. These pictures can't reach it, so the numbers in them are invented. Before anything has been fetched, **Block Clock** shows in grey where the numbers go, and the top line says what it is waiting for."
         },
         {
           "title": "How many years",
+          "group": "",
           "image": "assets/img/blockclock-page.png",
-          "summary": "Hold the Bitcoin tile in Apps and tap Settings. PRICE CHART sets how many years the mountain shows, 1 to 8; four until you change it. A longer span than the Kindle has fetches the history again the next time Bitcoin opens.",
-          "bullets": []
+          "summary": "Hold the **Bitcoin** tile in Apps and tap **Settings**. **PRICE CHART** sets how many years the mountain shows, 1 to 8; four until you change it. A longer span than the Kindle has fetches the history again the next time Bitcoin opens.",
+          "bullets": [],
+          "more": ""
         },
         {
           "title": "As the sleep screen",
+          "group": "",
           "image": "assets/img/blockclock-sleep.png",
-          "summary": "Screensaver can show the Block Clock while the Kindle sleeps: the last numbers fetched, and when they're from, without ✕ or Refresh.",
-          "bullets": []
+          "summary": "Screensaver can show the Block Clock while the Kindle sleeps: the last numbers fetched, and when they're from, without ✕ or **Refresh**. While it's the sleep screen, the Kindle wakes when Apps › Utilities › Sync › **Updates while asleep** says (at midnight, or at midnight, 6 AM, noon and 6 PM), joins Wi-Fi, fetches the height and the price, draws the screen…",
+          "bullets": [],
+          "more": ""
         }
       ]
     },
@@ -1545,12 +2129,25 @@
       "intro": "Front light, Wi-Fi, Bluetooth, SSH, Boondocking & quick shortcuts",
       "steps": [
         {
+          "title": "Control Center",
+          "group": "",
+          "image": "assets/img/shot-apps-status.png",
+          "summary": "Tap the top-right indicator box (or swipe down from the top-right corner) anywhere on CyberSlate to adjust the front light, toggle Bluetooth/Wi-Fi/SSH/Boondocking, check battery, file a Ticket, or jump to Today, To-do, and Dream Catcher.",
+          "bullets": [
+            "Live audio playback controls appear when listening",
+            "Shows connected Bluetooth headset battery and volume"
+          ],
+          "more": ""
+        },
+        {
           "title": "Power Button Menu",
+          "group": "",
           "image": "assets/img/shot-apps-power_menu.png",
           "summary": "A short press of the power button pops a quick menu for Home, Screenshot (+ Markup), Sleep screen picker, and Restart/Power off.",
           "bullets": [
             "Double-press sleeps immediately"
-          ]
+          ],
+          "more": ""
         }
       ]
     }

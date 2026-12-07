@@ -5,183 +5,180 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>CyberSlate — Open-Source E-Ink AI &amp; Daily Companion for Jailbroken Kindles</title>
   <meta name="description" content="Turn a jailbroken Kindle into a distraction-free, self-hosted e-ink AI and daily companion. Source-only, built and deployed by your coding agent." />
+  <meta name="theme-color" content="#f2f1eb" />
+  <meta name="color-scheme" content="light" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="CyberSlate — your Kindle, reborn as a calm e-ink computer" />
+  <meta property="og:description" content="AI agent and voice mode, Read Along, audiobooks, podcasts, journal, calendar, and an on-device coding agent. Open source, built from source by your own coding agent." />
+  <meta property="og:image" content="assets/demo/tour-112.png" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="assets/fonts/ibm-plex-sans-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="data/showcase.json" as="fetch" crossorigin />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <a class="skip-link" href="#explore">Skip to the apps</a>
+
   <header class="topbar">
-    <a class="brand" href="#top" aria-label="CyberSlate home">CYBERSLATE</a>
-    <nav class="nav">
-      <a href="#showcase">Demo</a>
-      <a href="#explore">Explore Apps</a>
-      <a href="#install">BYOK Install</a>
-      <a href="https://github.com/PlebeiusGaragicus/cyberslate" target="_blank" rel="noopener">GitHub</a>
+    <a class="brand" href="#top" aria-label="CyberSlate, top of the page">CYBERSLATE</a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#demo" data-nav="demo">Demo</a>
+      <a href="#explore" data-nav="explore">Apps</a>
+      <a href="#install" data-nav="install">Install</a>
+      <a class="nav-gh" href="https://github.com/PlebeiusGaragicus/cyberslate" target="_blank" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
   </header>
 
   <main id="top">
-    <!-- Hero -->
-    <section class="hero">
-      <div class="hero-inner">
-        <p class="eyebrow">OPEN-SOURCE · SOURCE-ONLY · BYOK JAILBROKEN KINDLE</p>
-        <h1>Your Kindle, reborn as a calm e-ink computer.</h1>
-        <p class="lede">
-          AI agent &amp; voice mode, Read Along, audiobooks, podcasts, journal with voice memos,
-          calendar, and an on-device coding agent that builds new apps on the slate itself.
-          Amazon's Kindle stays intact underneath.
-        </p>
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="#explore">Tap through the Apps</a>
-          <a class="btn btn-secondary" href="#install">Clone &amp; Build with an Agent</a>
-        </div>
-        <p class="scroll-cue">Scroll to rotate the slate &amp; watch Demo mode ↓</p>
-      </div>
-    </section>
+    <!-- One slate for the whole way down: it stays beside the hero and the demo's chapters, turning and
+         changing its screen as they pass, then lies flat beside Explore, where its screen takes taps. -->
+    <div class="journey" id="journey">
+      <div class="slate-col" id="slate-col">
+        <div class="slate-stage">
+          <div class="slate-scene" id="slate-scene">
+            <div class="slate-shadow" aria-hidden="true"></div>
+            <div class="slate-float">
+              <div class="slate" id="slate">
+                <div class="slate-face">
+                  <div class="slate-screen" id="slate-screen">
+                    <img id="slate-img" class="slate-img" alt="" draggable="false" />
+                    <div id="slate-flash" class="eink-flash" aria-hidden="true"></div>
 
-    <!-- Scroll-choreographed 3D Kindle Showcase -->
-    <section id="showcase" class="showcase" aria-label="Scroll-driven CyberSlate Demo">
-      <div class="showcase-grid">
-        <div class="stage-col">
-          <div class="stage-sticky">
-            <div id="kindle-stage" class="kindle-stage" aria-live="polite">
-              <canvas id="kindle-canvas" class="kindle-canvas"></canvas>
-              <!-- Zero-dependency CSS 3D fallback (active if WebGL/Three.js unavailable or reduced-motion) -->
-              <div id="kindle-css3d" class="kindle-css3d" hidden>
-                <div class="css-bezel">
-                  <div class="css-screen-frame">
-                    <img id="css-screen-img" alt="CyberSlate screen preview" />
-                    <div id="css-flash" class="eink-flash"></div>
+                    <!-- Home: a button over every tile, the control center's box, the page dots -->
+                    <div id="home-hotspots" class="hotspots" hidden></div>
+
+                    <!-- In an app's walkthrough: back (top left), the previous screen (left), the next (right) -->
+                    <div id="walk-hotspots" class="hotspots" hidden>
+                      <button class="walk-hot walk-back" id="walk-back-hot" aria-label="Back to Apps"><span aria-hidden="true">✕</span></button>
+                      <button class="walk-hot walk-prev" id="walk-prev-hot" aria-label="Previous screen"><span aria-hidden="true">‹</span></button>
+                      <button class="walk-hot walk-next" id="walk-next-hot" aria-label="Next screen"><span aria-hidden="true">›</span></button>
+                    </div>
                   </div>
-                  <div class="css-chin">CYBERSLATE</div>
                 </div>
               </div>
             </div>
-            <div class="stage-caption">
-              <span id="stage-chapter-pill" class="pill">DEMO MODE</span>
-              <span id="stage-frame-label" class="stage-frame-label">Scroll to explore</span>
-            </div>
-          </div>
-        </div>
-
-        <div id="chapters-col" class="chapters-col">
-          <!-- Populated dynamically from data/showcase.json -->
-        </div>
-      </div>
-    </section>
-
-    <!-- Settled Interactive Home Screen & App Walkthroughs -->
-    <section id="explore" class="explore">
-      <div class="explore-head">
-        <p class="eyebrow">INTERACTIVE SLATE</p>
-        <h2>Tap any app icon on the Kindle.</h2>
-        <p class="lede-sm">
-          The slate settles on the real CyberSlate Home screen. Click any tile on Page 1 (first-party apps)
-          or Page 2 (Vibe Code &amp; vibe-coded apps), or tap the top-right status box for the Control Center.
-        </p>
-      </div>
-
-      <div class="explore-grid">
-        <!-- Interactive Flat Kindle Hardware Frame -->
-        <div class="interactive-col">
-          <div class="kindle-hardware" id="interactive-kindle">
-            <div class="kindle-screen-wrap">
-              <img id="interactive-img" class="kindle-screen-img" alt="CyberSlate Home Screen" />
-              <div id="interactive-flash" class="eink-flash"></div>
-
-              <!-- Home screen clickable hotspots (shown in home mode) -->
-              <div id="home-hotspots" class="hotspots-layer" aria-label="CyberSlate app icons"></div>
-
-              <!-- Walkthrough screen hotspots: top-left Back arrow, left/right page turn -->
-              <div id="walk-hotspots" class="hotspots-layer" hidden>
-                <button class="walk-back-hot" id="walk-back-hot" title="Back to Apps" aria-label="Back to Apps"></button>
-                <button class="walk-prev-hot" id="walk-prev-hot" title="Previous screen" aria-label="Previous screen"></button>
-                <button class="walk-next-hot" id="walk-next-hot" title="Next screen" aria-label="Next screen"></button>
-              </div>
-            </div>
-            <div class="kindle-chin">
-              <span class="kindle-brand-etch">CYBERSLATE</span>
-            </div>
           </div>
 
-          <div class="page-switch" id="home-page-controls">
-            <button class="page-btn active" data-page="0">Page 1 · Built-in Apps</button>
-            <button class="page-btn" data-page="1">Page 2 · Vibe Code &amp; Vibe Apps</button>
-            <button class="page-btn" id="open-cc-btn">Control Center</button>
-          </div>
-        </div>
-
-        <!-- Walkthrough Guide / App Index Panel -->
-        <aside class="guide-panel" id="guide-panel">
-          <!-- Home state -->
-          <div id="panel-home" class="panel-home">
-            <div class="panel-tag">LIVE HOME SCREEN</div>
-            <h3>20 Apps, Zero Distractions</h3>
-            <p>
-              Every screenshot on this site is rendered directly by CyberSlate's own C &amp; Python engine
-              at 300 dpi grayscale. Click any icon on the Kindle bezel — or choose an app below — to walk
-              through its real screens.
+          <div class="stage-foot">
+            <p class="stage-caption" aria-live="polite">
+              <span id="stage-pill" class="pill">CS-01</span>
+              <span id="stage-label" class="stage-label">CyberSlate</span>
             </p>
-            <div id="quick-app-list" class="quick-app-list"></div>
+            <ol class="stage-rail" id="stage-rail" aria-label="Where you are in the demo"></ol>
+          </div>
+        </div>
+      </div>
+
+      <div class="copy-col">
+        <!-- Hero -->
+        <section class="hero scene" data-scene="hero" aria-labelledby="hero-title">
+          <p class="eyebrow">Open source · Source only · Bring your own Kindle</p>
+          <h1 id="hero-title">Your Kindle, reborn as a calm e&#8209;ink computer.</h1>
+          <p class="lede">
+            An AI agent with a voice mode, Read Along, audiobooks, podcasts, a journal with voice memos,
+            a calendar, and an on-device coding agent that builds new apps on the slate itself.
+            Amazon's Kindle stays intact underneath.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#explore">Tap through the apps</a>
+            <a class="btn btn-secondary" href="#install">Build it with your agent</a>
+          </div>
+          <dl class="specs">
+            <div><dt>Hardware</dt><dd>Kindle Basic 2024</dd></div>
+            <div><dt>Screen</dt><dd>6″ e-ink, 300 ppi</dd></div>
+            <div><dt>Made of</dt><dd>C + Python</dd></div>
+            <div><dt>License</dt><dd>MIT</dd></div>
+          </dl>
+          <p class="scroll-cue" aria-hidden="true"><span class="scroll-cue-arrow">↓</span> Scroll: the slate comes with you</p>
+        </section>
+
+        <!-- The demo's chapters (made from data/showcase.json) -->
+        <section id="demo" class="chapters" aria-label="A tour of CyberSlate">
+          <noscript><p class="notice">This tour needs JavaScript. The same screens are in the <a href="https://github.com/PlebeiusGaragicus/cyberslate/blob/main/docs/guide/README.md">user guide</a>.</p></noscript>
+        </section>
+
+        <!-- Explore: the slate's own Home screen, and every app's walkthrough -->
+        <section id="explore" class="explore scene" data-scene="explore" aria-labelledby="explore-title">
+          <div class="hazard" aria-hidden="true"></div>
+          <p class="eyebrow">Hands on</p>
+          <h2 id="explore-title">Now tap the slate.</h2>
+          <p class="lede-sm">
+            It has settled on its real Home screen. Tap any tile on it, or pick an app here, to walk through
+            that app's own screens. Every picture is drawn by CyberSlate's C and Python code, on invented data.
+          </p>
+
+          <!-- Home: the pages, and the list of apps -->
+          <div id="panel-home" class="panel-home">
+            <div class="segmented" id="home-page-controls" role="group" aria-label="What the slate shows">
+              <button class="seg-btn active" data-page="0">Page 1 · Built-in</button>
+              <button class="seg-btn" data-page="1">Page 2 · Vibe-coded</button>
+              <button class="seg-btn" id="open-cc-btn">Control center</button>
+            </div>
+            <div id="app-index" class="app-index"></div>
           </div>
 
-          <!-- Active App Walkthrough state -->
+          <!-- An app's walkthrough -->
           <div id="panel-walk" class="panel-walk" hidden>
             <div class="walk-top">
-              <button class="btn-back" id="panel-back-btn">‹ All Apps</button>
-              <span class="panel-tag" id="walk-category">APP</span>
+              <button class="btn-back" id="panel-back-btn"><span aria-hidden="true">‹</span> All apps</button>
+              <span class="tag" id="walk-category">App</span>
             </div>
-            <h3 id="walk-name">App Name</h3>
+            <h3 id="walk-name" tabindex="-1">App</h3>
             <p class="walk-tagline" id="walk-tagline"></p>
 
             <div class="step-card">
               <div class="step-meta">
                 <span id="walk-step-counter">Screen 1 of 1</span>
                 <div class="step-arrows">
-                  <button class="step-btn" id="walk-prev-btn" aria-label="Previous screen">‹ Prev</button>
-                  <button class="step-btn" id="walk-next-btn" aria-label="Next screen">Next ›</button>
+                  <button class="step-btn" id="walk-prev-btn"><span aria-hidden="true">‹</span> Prev</button>
+                  <button class="step-btn" id="walk-next-btn">Next <span aria-hidden="true">›</span></button>
                 </div>
               </div>
               <h4 id="walk-step-title"></h4>
               <p id="walk-step-summary"></p>
               <ul id="walk-step-bullets" class="step-bullets"></ul>
+              <p id="walk-step-more" class="step-more"></p>
             </div>
 
-            <div id="walk-dots" class="walk-dots" role="tablist" aria-label="Walkthrough screens"></div>
+            <nav id="walk-contents" class="walk-contents" aria-label="This app's screens"></nav>
+            <p class="walk-hint">On the slate: tap the right side for the next screen, the left for the one before, ✕ to go back. <kbd>←</kbd> <kbd>→</kbd> and <kbd>Esc</kbd> work too.</p>
           </div>
-        </aside>
+        </section>
       </div>
-    </section>
+    </div>
 
-    <!-- Agent-Guided BYOK Install -->
-    <section id="install" class="install">
+    <!-- Install -->
+    <section id="install" class="install" aria-labelledby="install-title">
       <div class="install-inner">
-        <p class="eyebrow">ZERO SHIPPED BINARIES · BUILT BY YOUR AGENT</p>
-        <h2>Bring your own jailbroken Kindle.</h2>
+        <p class="eyebrow">Zero shipped binaries · Built by your agent</p>
+        <h2 id="install-title">Bring your own jailbroken Kindle.</h2>
         <p class="lede-sm">
-          CyberSlate ships as clean source code only. Clone it, open it in Claude Code, Codex, Antigravity,
-          or pi, and let your agent guide SSH setup, hardware probing, cross-compilation, and deployment.
+          CyberSlate ships as source code only. Clone it, open it in Claude Code, Codex, Antigravity or pi, and
+          your agent guides the SSH setup, probes the hardware, cross-compiles, and deploys.
         </p>
 
-        <div class="install-steps">
-          <article class="install-card">
+        <ol class="install-steps">
+          <li class="install-card">
             <span class="step-num">01</span>
-            <h3>BYOK &amp; Clone</h3>
-            <p>Start with an already-jailbroken Kindle (reference: <strong>Kindle Basic 2024</strong>) with OTA updates disabled, and clone the repo on macOS or Linux with <code>zig</code> installed.</p>
-          </article>
-          <article class="install-card">
+            <h3>Bring a Kindle, clone</h3>
+            <p>Start with an already-jailbroken Kindle with OTA updates disabled (the reference is the <strong>Kindle Basic 2024</strong>), and clone the repo on macOS or Linux with <code>zig</code> installed.</p>
+          </li>
+          <li class="install-card">
             <span class="step-num">02</span>
-            <h3>Agent Sets Up SSH</h3>
-            <p>Your agent generates your local Ed25519 key, cross-compiles key-only Dropbear + <code>kmdns</code> from source, and walks you through bringing up port-2222 SSH.</p>
-          </article>
-          <article class="install-card">
+            <h3>Your agent sets up SSH</h3>
+            <p>It generates your local Ed25519 key, cross-compiles key-only Dropbear and <code>kmdns</code> from source, and walks you through bringing up SSH on port 2222.</p>
+          </li>
+          <li class="install-card">
             <span class="step-num">03</span>
-            <h3>Build, Adapt &amp; Deploy</h3>
-            <p>On a Basic 2024, it builds and deploys directly. On another Kindle model, your agent probes inputs, screen rotation, and Bluetooth and adapts runtime discovery using <code>docs/porting-other-kindles.md</code>.</p>
-          </article>
-        </div>
+            <h3>Build, adapt, deploy</h3>
+            <p>On a Basic 2024 it builds and deploys directly. On another Kindle, your agent probes the inputs, the screen's rotation and Bluetooth, and adapts with <code>docs/porting-other-kindles.md</code>.</p>
+          </li>
+        </ol>
 
         <div class="prompt-box">
           <div class="prompt-head">
-            <span>Clone &amp; open in your coding agent</span>
+            <span>Clone, then open it in your coding agent</span>
             <button id="copy-prompt-btn" class="copy-btn">Copy</button>
           </div>
           <pre id="agent-prompt">git clone https://github.com/PlebeiusGaragicus/cyberslate.git
@@ -190,17 +187,42 @@ cd cyberslate
 # Then tell your coding agent:
 "Read AGENTS.md and INSTALL.md and walk me through building and deploying CyberSlate to my jailbroken Kindle."</pre>
         </div>
+
+        <div class="install-extras">
+          <div class="extra">
+            <h3>What you need</h3>
+            <ul>
+              <li>A jailbroken Kindle, OTA updates off</li>
+              <li>macOS or Linux, with <code>zig</code>, <code>python3</code>, <code>git</code>, <code>curl</code></li>
+              <li>Docker, on a Basic 2024, for the Bluetooth headset-mic module</li>
+              <li>For the AI: your own OpenAI-compatible server (an Anthropic key is optional, chosen per chat)</li>
+            </ul>
+          </div>
+          <div class="extra">
+            <h3>No Kindle yet?</h3>
+            <p>The same program runs on your Mac or Linux box with a framebuffer in memory, and draws every screen to a PNG:</p>
+            <pre>tools/build-rossini.sh --host .build/rossini
+tools/check.sh --quick</pre>
+          </div>
+        </div>
+
+        <p class="install-links">
+          <a href="https://github.com/PlebeiusGaragicus/cyberslate/blob/main/INSTALL.md" target="_blank" rel="noopener">Read INSTALL.md <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/PlebeiusGaragicus/cyberslate/blob/main/docs/guide/README.md" target="_blank" rel="noopener">The user guide <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/PlebeiusGaragicus/cyberslate/blob/main/docs/porting-other-kindles.md" target="_blank" rel="noopener">Porting to another Kindle <span aria-hidden="true">↗</span></a>
+        </p>
       </div>
     </section>
   </main>
 
   <footer class="footer">
+    <div class="hazard" aria-hidden="true"></div>
     <div class="footer-inner">
-      <span><strong>CYBERSLATE</strong> · MIT License · Source-only</span>
+      <span><span class="brand brand-sm">CYBERSLATE</span> · MIT License · Source only · Not affiliated with Amazon</span>
       <div class="footer-links">
         <a href="https://github.com/PlebeiusGaragicus/cyberslate/blob/main/INSTALL.md" target="_blank" rel="noopener">INSTALL.md</a>
-        <a href="https://github.com/PlebeiusGaragicus/cyberslate/blob/main/docs/guide/README.md" target="_blank" rel="noopener">User Guide</a>
-        <a href="https://github.com/PlebeiusGaragicus/cyberslate/blob/main/docs/porting-other-kindles.md" target="_blank" rel="noopener">Porting Guide</a>
+        <a href="https://github.com/PlebeiusGaragicus/cyberslate/blob/main/docs/guide/README.md" target="_blank" rel="noopener">User guide</a>
+        <a href="https://github.com/PlebeiusGaragicus/cyberslate/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">Third-party notices</a>
         <a href="https://github.com/PlebeiusGaragicus/cyberslate" target="_blank" rel="noopener">GitHub</a>
       </div>
     </div>
