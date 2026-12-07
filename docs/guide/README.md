@@ -20,6 +20,7 @@ own code, on invented data and a fixed clock: `python3 -I tools/guide.py APP` ru
 | Vibe code | Build and change vibe-coded apps right on the Kindle (Apps' second page), or add from the Vibe store | no page yet |
 | Bitcoin | A Block Clock: the newest block, the price, sats per dollar, the price's past years | [Bitcoin](blockclock.md) |
 | Eyeball | A game of judging shapes by eye: seven geometry puzzles, scored by how far off you are | [Eyeball](eyeball.md) |
+| Math | Practice by level (17 skills, middle school to college) answered by choices, typing or voice, with Hint and Show me how (each step's sentence beside its line); animated lessons read aloud in Micah v1's voice; Ask: any question made into an explainer | [Math](math.md) |
 | Debate | Practise out loud with Claude through the headset: a job interview, tough questions, Street Epistemology; Hint, Switch sides, Wrap up | no page yet |
 | Talk | Call one of ABVStudio's voices through the headset: speech models that listen and talk at once (Grandma June, Tony's Pizza, your own contacts); each contact's page (who they are, which model answers); make a contact by saying who it is in a line, or fill it in, change it, delete it; Mute; a busy tone when the Studio is busy | no page yet |
 | Photos | ABVStudio's pictures as albums, full screen, with a thumbs up or down; your screenshots too | [Photos](photos.md) |

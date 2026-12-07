@@ -74,6 +74,8 @@ manifest() {
 		[ -f "$f" ] && echo "$f rossini/$f p"
 	done
 	for f in pyapps/*/assets/tours/*/*; do [ -f "$f" ] && echo "$f rossini/$f p"; done
+	for f in pyapps/*/lessons/*.py pyapps/*/lessons/*.json; do [ -f "$f" ] && echo "$f rossini/$f p"; done   # (Math's lessons and cards)
+	[ -f bin/rossini-texd ] && echo "bin/rossini-texd rossini/pyapps/math/texd p"   # (TeX for Math: in its own folder, which its jail sees)
 	for f in device/migrations/*.sh; do [ -f "$f" ] && echo "$f rossini/migrations/${f##*/} r"; done
 }
 

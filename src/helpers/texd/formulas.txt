@@ -1,0 +1,13 @@
+D f'(1) = \lim_{h\to 0} \frac{(1+h)^2 - 1}{h}
+D \int_0^1 x^2\,dx = \left[\frac{x^3}{3}\right]_0^1 = \frac13
+D \begin{aligned} 2x + 3 &= 7 \\ 2x &= 4 \\ x &= 2 \end{aligned}
+D \sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}
+D \begin{pmatrix} a & b \\ c & d \end{pmatrix}^{-1} = \frac{1}{ad-bc}\begin{pmatrix} d & -b \\ -c & a \end{pmatrix}
+D \ce{2H2 + O2 -> 2H2O}
+D \cancel{x} \cdot \frac{\cancel{x}}{2}
+D x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}
+D \mathbb{R}^n \subseteq \mathcal{F} \cap \mathfrak{g}
+D f(x)=\begin{cases} x^2 & x\ge0\\ -x & x<0\end{cases}
+I \alpha + \beta = \gamma
+D \frac{1}{\undefinedmacro}
+D \frac{1}{2

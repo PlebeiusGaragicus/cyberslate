@@ -1,0 +1,38 @@
+# title: Adding fractions
+# line: Why a half plus a third is five sixths
+self.add_subcaption("What is a half plus a third? Let's see it with bars.")
+q = MathTex(r"\frac{1}{2}", "+", r"\frac{1}{3}", "=", "?").to_edge(UP, buff=0.4)
+self.play(Write(q), run_time=1.5)
+W = 4.4
+def bar(n, k, y):
+    g = VGroup()
+    for i in range(n):
+        r = Rectangle(width=W / n, height=0.7).move_to(RIGHT * (-3.6 + W / n * (i + 0.5)) + UP * y)
+        if i < k: r.set_fill(GREY, opacity=0.6)
+        g.add(r)
+    return g
+half = bar(2, 1, 1.8)
+third = bar(3, 1, 0.5)
+self.add_subcaption("Here is one half of a bar, and one third of the same bar.")
+self.play(Create(half), run_time=1.5)
+self.play(Create(third), run_time=1.5)
+self.wait(1)
+self.add_subcaption("The pieces are different sizes, so we can't just add them. Cut both bars into sixths.")
+h6 = bar(6, 3, 1.8)
+t6 = bar(6, 2, 0.5)
+self.play(Transform(half, h6), Transform(third, t6), run_time=2.5)
+self.wait(1)
+self.add_subcaption("A half is three sixths. A third is two sixths.")
+l1 = MathTex(r"\frac{1}{2}", "=", r"\frac{3}{6}", font_size=40).next_to(half, RIGHT, buff=0.35)
+l2 = MathTex(r"\frac{1}{3}", "=", r"\frac{2}{6}", font_size=40).next_to(third, RIGHT, buff=0.35)
+self.play(Write(l1), Write(l2), run_time=2)
+self.wait(1)
+self.add_subcaption("Now the pieces match: three sixths and two sixths make five sixths.")
+total = bar(6, 5, -1.0)
+self.play(FadeIn(MathTex(r"\frac{5}{6}", font_size=40).next_to(total, RIGHT, buff=0.35)))
+self.play(Create(total), run_time=2)
+ans = MathTex(r"\frac{1}{2}", "+", r"\frac{1}{3}", "=", r"\frac{3}{6}", "+", r"\frac{2}{6}", "=", r"\frac{5}{6}").next_to(total, DOWN, buff=0.5).set_x(0)
+self.play(Write(ans), run_time=2.5)
+self.play(Circumscribe(ans[8]))
+self.add_subcaption("To add fractions, first make the pieces the same size: a common denominator.")
+self.wait(3)

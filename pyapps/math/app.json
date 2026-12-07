@@ -1,0 +1,7 @@
+{
+ "name": "Math",
+ "what": "Practice, lessons, and any question explained on the board",
+ "icon": "icon.svg",
+ "after": "cashu",
+ "net": 1
+}
