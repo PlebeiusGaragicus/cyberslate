@@ -462,7 +462,7 @@ class Lessons(kit.ListScreen):
             d.hline(x + 14, x + cw - 14, y + 230, 1, PALE)
             ty = d.text_wrap(BOLD, 11, x + 18, y + 242, cw - 36, 2, 0, LEFT, BLACK, c["title"])
             d.text_wrap(SANS, 9, x + 18, ty + 8, cw - 36, 2 if ty < y + 285 else 1, 0, LEFT, GRAY, c["line"] or ("%d s" % c["secs"] if c["secs"] else ""))
-            d.hot(HOT_SKILL0 + c["i"], x, y + 8, cw, self.CARD_H, 22)
+            d.hot_plain(HOT_SKILL0 + c["i"], x, y + 8, cw, self.CARD_H)   # (in a list's row only a plain touch area works)
 
     def thumb(self, c):
         if c["path"] not in self.thumbs:

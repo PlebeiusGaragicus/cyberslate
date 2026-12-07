@@ -567,7 +567,8 @@ class Draw:
     def hot(self, id: int, x: float, y: float, w: float, h: float, radius: float = 0) -> None:
         """A touch area over something you drew yourself: a tap in (x, y, w, h) is e.hot == id, and a press inverts that
         rectangle with corners RADIUS, so make it exactly the drawn thing's box (a disc of radius r: w = h = 2r,
-        radius = r). d.button and d.small_button make their own."""
+        radius = r). d.button and d.small_button make their own. Not inside `with d.row()` (a scroll list's row):
+        there only hot_plain is a touch area."""
         self._op("hot", id, x, y, w, h, radius)
 
     def hot_plain(self, id: int, x: float, y: float, w: float, h: float) -> None:
