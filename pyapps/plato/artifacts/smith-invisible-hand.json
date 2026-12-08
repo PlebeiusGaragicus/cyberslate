@@ -2,7 +2,8 @@
  "id": "smith-invisible-hand",
  "title": "The invisible hand",
  "question": "What did Adam Smith actually mean by the invisible hand?",
- "series": "Reading Adam Smith, lecture 6",
+ "series": "Reading Adam Smith, lecture 5",
+ "order": 5,
  "book": "won",
  "pin": {
   "year": 1776,

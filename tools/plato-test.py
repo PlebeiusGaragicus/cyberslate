@@ -10,7 +10,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Slate
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ART = json.load(open(os.path.join(ROOT, "pyapps/plato/artifacts/smith-invisible-hand.json")))
+_ARTS = [json.load(open(os.path.join(ROOT, "pyapps/plato/artifacts", n))) for n in os.listdir(os.path.join(ROOT, "pyapps/plato/artifacts")) if n.endswith(".json")]
+ART = min(_ARTS, key=lambda a: a.get("order", 99))   # (the first card on Home)
 NEXT, CONT, PLAIN, ANSWER, CARD, BACK, ASK = (379, 936), (597, 940), (160, 940), (378, 940), (379, 400), (40, 44), (520, 44)   # Next; the pause card's Continue, Another way; the lesson's card
 
 
@@ -41,7 +42,7 @@ def main():
                     answered = True
                 s.tap(*CONT)
             elif "think" in st:
-                if not s.logged("step %d (%s): a thinking pause" % (i, "puzzle")): fails.append("think step %d" % i)
+                if not s.logged("step %d (" % i) or not s.logged("a thinking pause"): fails.append("think step %d" % i)
                 s.tap(*CONT)
             else:
                 s.tap(*NEXT)

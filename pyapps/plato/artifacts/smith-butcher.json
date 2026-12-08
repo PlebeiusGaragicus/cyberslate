@@ -1,0 +1,202 @@
+{
+ "id": "smith-butcher",
+ "title": "The butcher, the brewer and the baker",
+ "question": "Why do strangers work for each other, and did Adam Smith really say greed is good?",
+ "series": "Reading Adam Smith, lecture 2",
+ "order": 2,
+ "book": "won",
+ "pin": {
+  "year": 1776,
+  "threshold": 8,
+  "label": "The Wealth of Nations"
+ },
+ "sources": {
+  "won": {
+   "title": "An Inquiry into the Nature and Causes of the Wealth of Nations (1776)",
+   "by": "Adam Smith",
+   "short": "The Wealth of Nations",
+   "where": "Project Gutenberg eBook #3300",
+   "url": "https://www.gutenberg.org/ebooks/3300"
+  }
+ },
+ "voice": "mine:0ccfdfea1671",
+ "parts": [
+  {
+   "id": "dinner",
+   "title": "A dinner made by strangers",
+   "flow": [
+    {
+     "say": "Think about the last meal you ate. Not the cooking, the ingredients. The wheat in the bread was grown by a farmer you've never met, milled by someone else, carried by a driver you'll never see, and sold to you by a person whose name you probably didn't catch. Dozens of people had a hand in that meal, and you don't know a single one of them."
+    },
+    {
+     "say": "Now here's the odd thing. None of those people did it because they care about you. They don't even know you exist. And yet the food arrived, more or less when you wanted it, more or less the way you wanted it. How do complete strangers end up working for each other like this, every single day, without anyone asking them to?"
+    },
+    {
+     "think": "Before Smith answers: why do you think all those strangers did their part in getting your dinner to you?",
+     "look_for": "Any honest guess counts: they get paid, it's their job, they make a living from it, both sides gain from the trade. The point is to notice that kindness isn't what drives it, and to wonder what does."
+    },
+    {
+     "say": "Adam Smith asked this question in 1776, in the second chapter of The Wealth of Nations. In the first chapter he had shown how much more people can make when work is split into small pieces, with his famous example of a pin factory. But that left him with a puzzle. Who decided to split the work up in the first place? Who handed out the jobs?"
+    }
+   ]
+  },
+  {
+   "id": "nobody",
+   "title": "Nobody planned it",
+   "flow": [
+    {
+     "say": "You might expect the answer to be some wise ruler, or a clever elder who looked around a village and said, you make the arrows and you build the huts. Smith says no. Nobody planned it at all. Here's how he opens the chapter."
+    },
+    {
+     "quote": "This division of labour, from which so many advantages are derived, is not originally the effect of any human wisdom, which foresees and intends that general opulence to which it gives occasion. It is the necessary, though very slow and gradual, consequence of a certain propensity in human nature, which has in view no such extensive utility; the propensity to truck, barter, and exchange one thing for another.",
+     "source": "won",
+     "cite": "Book I, Chapter 2",
+     "plain": "Said another way: nobody sat down and designed the way we split up our work, because nobody could see how rich it would make us all. It grew, very slowly, out of something built into people, the urge to trade. Truck is an old word that just means trade, barter means swapping one thing for another, and opulence means wealth.",
+     "think": "Smith says the division of labour was never anyone's plan. Can you think of something else in your life that works well but that nobody designed?",
+     "look_for": "An open question. A good answer names something that grew out of many people's small choices rather than one plan, such as a language, a footpath worn across a park, a busy market or the web, and notices, as Smith does, that it works without anyone seeing the whole of it."
+    },
+    {
+     "say": "Notice what he's doing here. He doesn't say people specialise because they're clever, or because someone told them to. He says they specialise because they like to trade, and once you can trade, it pays to get good at one thing. He even admits he isn't sure where the urge comes from. Maybe it's simply part of us, he says, or more likely it grows out of our power to reason and to speak."
+    }
+   ]
+  },
+  {
+   "id": "dogs",
+   "title": "Dogs don't trade bones",
+   "flow": [
+    {
+     "say": "To show how unusual this habit is, Smith goes looking for it in animals, and he can't find it. He describes two greyhounds chasing the same hare. They seem to work as a team, one turning the hare towards the other. But that isn't an agreement, he says. They just happen to want the same thing at the same moment. And then he writes one of the most charming lines in the whole book."
+    },
+    {
+     "quote": "Nobody ever saw a dog make a fair and deliberate exchange of one bone for another with another dog.",
+     "source": "won",
+     "cite": "Book I, Chapter 2",
+     "plain": "Said another way: no one has ever watched one dog offer another dog a bone in return for a different bone, as a fair and thought-out deal. Animals may fight over things, or end up sharing by accident, but they don't strike bargains.",
+     "think": "What does a bargain need that a dog doesn't have? What would a dog have to be able to do to make a deal?",
+     "look_for": "A good answer points to what a bargain requires: a sense of this is mine and that is yours, some way to say I'll give you this for that, and trust that the other side will keep its word. Smith himself ties the urge to trade to reason and speech."
+    },
+    {
+     "say": "So what does an animal do when it wants something? It begs. A puppy fawns on its mother, Smith says, and a spaniel puts on a show for its master at the dinner table. People do this too. We flatter, we plead. But here's the catch. You can only charm so many people. In a society like ours, Smith points out, you need the help of great multitudes, and a whole life is barely long enough to win the friendship of a few."
+    }
+   ]
+  },
+  {
+   "id": "butcher",
+   "title": "The butcher, the brewer and the baker",
+   "flow": [
+    {
+     "say": "So if you can't be friends with everyone who feeds you, how do you get them to help? This is where Smith gives his answer, in one of the most famous passages in all of economics. You don't ask for a favour. You offer a deal. Give me what I want, and you shall have what you want. Every bargain, he says, comes down to that sentence."
+    },
+    {
+     "quote": "It is not from the benevolence of the butcher, the brewer, or the baker that we expect our dinner, but from their regard to their own interest. We address ourselves, not to their humanity, but to their self-love, and never talk to them of our own necessities, but of their advantages.",
+     "source": "won",
+     "cite": "Book I, Chapter 2",
+     "plain": "Said another way: the butcher sells you meat, the brewer sells you beer and the baker sells you bread, not because they're being kind, but because that's how they earn their living. So when we deal with them, we don't plead about how hungry we are. We show them what's in it for them. Benevolence means kindness, and self-love here means looking after your own interest.",
+     "think": "Next time you buy something, what are you really offering the seller? And what are they offering you?",
+     "look_for": "Each side gives up something it values less for something it values more: the buyer offers money, the seller offers the goods. Both come away better off, which is why neither needs to be kind for the deal to happen. As Smith says, we talk of their advantages, not our needs."
+    },
+    {
+     "say": "Think about what this makes possible. You can get bread from a baker who has never met you and never will. Today you can order a book from a seller on the other side of the world, and neither of you has to like the other. That's today's comparison, not Smith's, but it's the same idea carried a long way. The deal works because it's good for both of you."
+    },
+    {
+     "say": "And Smith adds a lovely twist. Only a beggar, he says, relies mainly on other people's kindness, and even a beggar doesn't rely on it entirely. He takes the coins someone gives him and buys food with them. He swaps the old clothes he's given for ones that suit him better. Even charity, it turns out, gets passed along through trade."
+    }
+   ]
+  },
+  {
+   "id": "porter",
+   "title": "The philosopher and the street porter",
+   "flow": [
+    {
+     "say": "Now Smith takes the idea somewhere you might not expect. Picture a tribe of hunters. One of them makes bows and arrows a little better than anyone else. He trades them for meat, and he finds he gets more meat that way than by going out to hunt. So making bows becomes his job. Another becomes the builder of huts, another the smith. Each one settles into what he does best, because he can count on trading for the rest."
+    },
+    {
+     "say": "So here's a question. Were they different to begin with? Was the bow maker born a bow maker? You might think so. Smith thinks the differences between people are much smaller than they look, and to make the point he picks the most extreme pair he can think of."
+    },
+    {
+     "quote": "The difference between the most dissimilar characters, between a philosopher and a common street porter, for example, seems to arise not so much from nature, as from habit, custom, and education.",
+     "source": "won",
+     "cite": "Book I, Chapter 2",
+     "plain": "Said another way: take a great thinker and a man who carries loads through the streets for a living. They seem like completely different kinds of people. But the gap between them comes mostly from how they were raised, what they were taught and what they got used to doing, not from what they were born with.",
+     "think": "Do you agree with Smith? Think of something you're good at. How much of it came from what you were born with, and how much from practice and the life you've had?",
+     "look_for": "An open question. A good answer takes a side with a real example and weighs both inborn ability and practice, habit and schooling. It notices that Smith's claim is that differences start small and grow with different work, not that everyone is exactly the same."
+    },
+    {
+     "say": "Smith goes on. When the two of them were small children, for the first six or eight years of life, nobody could have told them apart. Then they were set to very different work, and the gap grew little by little, until the philosopher, out of vanity, could hardly see any likeness at all. That's a striking thing for a philosopher to write. He's poking fun at his own kind."
+    },
+    {
+     "say": "And there's a quiet point underneath it. Breeds of dog really are very different. A mastiff is strong, a greyhound is fast, a spaniel is clever. But they can't pool what they're good at, because they can't trade. People can. Through trade, everyone's talents go into a kind of common stock, and anyone can draw on the rest."
+    }
+   ]
+  },
+  {
+   "id": "justice",
+   "title": "What Smith didn't say",
+   "flow": [
+    {
+     "say": "You'll sometimes hear the butcher passage boiled down to greed is good. That isn't what it says. Smith is describing how strangers help each other through fair exchange, not praising grabbing whatever you can get. Elsewhere in the same book he's sharp about business people. When people in the same trade get together, he warns, the conversation tends to end in a scheme against the public, or a plan to raise prices."
+    },
+    {
+     "say": "In 1759, seventeen years before The Wealth of Nations, he had published a book called The Theory of Moral Sentiments, which is all about sympathy, how we feel for other people and care what they think of us. He never stopped believing in kindness. He just knew you can't feed a city on it. And when he describes the free system he's arguing for, he puts a condition right at the front."
+    },
+    {
+     "quote": "Every man, as long as he does not violate the laws of justice, is left perfectly free to pursue his own interest his own way, and to bring both his industry and capital into competition with those of any other man, or order of men.",
+     "source": "won",
+     "cite": "Book IV, Chapter 9",
+     "plain": "Said another way: as long as you don't break the rules of justice, which means no cheating, no stealing and no harming other people, you're free to look after your own interest however you like, and to compete with anyone else who's doing the same. Industry here means your work, and capital means your money.",
+     "think": "What would happen to the butcher's deal if there were no laws of justice, if the butcher could short-change you, or you could simply walk off with the meat?",
+     "look_for": "The trade would break down. Without honesty and enforced rules there's no reason to trust a bargain, so people would grab or cheat instead of exchanging. The mutual advantage Smith describes depends on fair dealing and on competition, not on self-interest alone."
+    },
+    {
+     "say": "But it's worth being fair the other way too. Some people read Smith's warnings about merchants and decide he was an enemy of markets. He wasn't. He thought trade between free people, under fair rules, was one of the best things humans had ever stumbled into. His point is that it works because of self-interest and justice together, not self-interest on its own."
+    }
+   ]
+  },
+  {
+   "id": "end",
+   "title": "Back to your dinner",
+   "flow": [
+    {
+     "say": "So go back to that meal. Nobody planned the long chain of people who brought it to you. They didn't do it out of love for you. And they didn't do it out of greed either, at least not the kind that cheats. Each of them offered something the others wanted, under rules everyone could count on, and your dinner was the result."
+    },
+    {
+     "say": "Before you go, Socrates would like a word. He won't ask you to repeat what Smith said. He'll ask whether you can use it."
+    }
+   ]
+  }
+ ],
+ "socrates": [
+  {
+   "ask": "In your own words: why does the butcher sell you meat, and why does that make it easier, not harder, to get your dinner from strangers?",
+   "parts": [
+    "butcher",
+    "dogs"
+   ],
+   "look_for": "Because it's in his own interest: he earns his living by it. You don't need his friendship or kindness, only a deal that's good for both sides, so you can get help from great multitudes you'll never meet, where charm or begging would only reach a few."
+  },
+  {
+   "ask": "Someone tells you Adam Smith said greed is good. What would you tell them, and what would you point to?",
+   "parts": [
+    "justice",
+    "butcher"
+   ],
+   "look_for": "Not so: the butcher passage is about mutual advantage in fair exchange, and Smith's freedom to pursue your own interest holds only 'as long as he does not violate the laws of justice'. He warned that traders conspire against the public and wrote The Theory of Moral Sentiments on sympathy. Fair answers also avoid the opposite mistake: he wasn't against markets."
+  },
+  {
+   "ask": "Think of something you bought recently from someone you've never met, maybe online. Use Smith's idea to explain why the deal happened, and say what rules had to be in place for you to trust it.",
+   "parts": [
+    "butcher",
+    "justice"
+   ],
+   "look_for": "Names a real purchase; explains that each side gave something it valued less for something it valued more, appealing to the seller's interest, not kindness; and names the rules or guarantees that made it safe, such as laws against fraud, refunds, reviews or a payment system, which is Smith's laws of justice in today's form."
+  },
+  {
+   "ask": "Smith says the philosopher and the street porter were hardly different as young children. If he's right, what does that say about how a person's work shapes them, and why does trade make those differences useful?",
+   "parts": [
+    "porter",
+    "nobody"
+   ],
+   "look_for": "Differences in talent come mostly from habit, custom and education and grow with the work people are set to, rather than from birth; trade lets different talents go into a common stock that everyone can draw on, unlike dog breeds, which can't pool their strengths."
+  }
+ ]
+}

@@ -52,7 +52,7 @@ def artifacts() -> "list[dict]":
             out.append(a)
         except (OSError, ValueError, KeyError, TypeError) as e:
             slate.log("artifact %s: %s" % (n, e))
-    out.sort(key=lambda a: (shelf_of(a) == "Topics", shelf_of(a)))
+    out.sort(key=lambda a: (shelf_of(a) == "Topics", shelf_of(a), a.get("order", 99)))
     return out
 
 
@@ -85,44 +85,50 @@ def minutes(a: dict) -> int:
     return max(1, round(sum(len(t.split()) for t in said_texts(a) if not t.startswith("Said another way")) / 180))
 
 
-class Home(kit.KitScreen):
-    """The lessons there are, as cards; Ask (any question becomes an artifact) is the next step."""
+class Home(kit.ListScreen):
+    """The lessons there are, as cards filed under where they come from (a source book, or Topics), scrolled; Ask
+    Plato anything (any question becomes an artifact) is the next step, greyed until then."""
     name = "plato"
+    title = "Plato"
     app: "PlatoApp"
+    ASK = "ask"
 
-    def draw(self, d: Draw) -> None:
+    def items(self) -> list: return [self.ASK] + self.app.arts
+
+    def section(self, item) -> str: return "" if item == self.ASK else shelf_of(item)
+
+    def draw_head(self, d, label, y, h):
+        if label: kit.ListScreen.draw_head(self, d, label, y, h)
+
+    def row_h(self, item) -> float:
+        if item == self.ASK: return 136.0
         a = self.app
-        d.clear(WHITE)
-        d.header("Plato")
-        y = HEADER_H + 24
-        d.round_frame(MARGIN, y, W, 120, 26, 2, LIGHT)
-        d.text_box(BOLD, 13, MARGIN + 30, y + 18, W - 60, 46, LEFT, GRAY, "Ask Plato anything")
-        n_later = len(a.later)
-        d.text_box(SANS, 9.5, MARGIN + 30, y + 66, W - 60, 34, LEFT, GRAY,
-                   "Soon: any question becomes a lesson like these" + (" · %d saved for later" % n_later if n_later else ""))
-        y += 120 + 16
-        shelf = None
-        for i, art in enumerate(a.arts):
-            if shelf_of(art) != shelf:
-                shelf = shelf_of(art)
-                y += 24
-                d.text_box(SEMI, 10, MARGIN, y, W, 30, LEFT, DARK, shelf)
-                y += 44
-            h = 76 + min(2, a.text_lines(SANS, 11, W - 60, art["question"])) * a.line_h(SANS, 11) + 70
-            d.round_frame(MARGIN, y, W, h, 26, 3, BLACK)
-            d.text_box(BOLD, 15, MARGIN + 30, y + 20, W - 60, 50, LEFT, BLACK, art["title"])
-            y2 = d.text_wrap(SANS, 11, MARGIN + 30, y + 76, W - 60, 2, 0, LEFT, DARK, art["question"])
-            at = a.progress.get(art["id"], 0)
-            n = len(art["steps"])
-            where = ("Part %d of %d" % (art["steps"][at]["part"] + 1, len(art["parts"]))) if 0 < at < n else \
-                    "Finished" if at >= n else "About %d min" % minutes(art)
-            d.text_box(SANS, 9.5, MARGIN + 30, y2 + 12, W - 60, 32, LEFT, GRAY,
-                       "%s · %s" % (art.get("series", ""), where) if art.get("series") else where)
-            d.hot(HOT_ART0 + i, MARGIN, y, W, h, 26)
-            y += h + 24
+        return 76 + min(2, a.text_lines(SANS, 11, W - 60, item["question"])) * a.line_h(SANS, 11) + 70 + 24
 
-    def tap(self, hot: int, e: Ev) -> None:
-        if HOT_ART0 <= hot < HOT_ART0 + len(self.app.arts): self.app.push(Lesson, self.app.arts[hot - HOT_ART0])
+    def draw_row(self, d: Draw, item, y: float, h: float) -> None:
+        a = self.app
+        if item == self.ASK:
+            d.round_frame(MARGIN, y + 8, W, 120, 26, 2, LIGHT)
+            d.text_box(BOLD, 13, MARGIN + 30, y + 26, W - 60, 46, LEFT, GRAY, "Ask Plato anything")
+            n = len(a.later)
+            d.text_box(SANS, 9.5, MARGIN + 30, y + 74, W - 60, 34, LEFT, GRAY,
+                       "Soon: any question becomes a lesson like these" + (" · %d saved for later" % n if n else ""))
+            return
+        art = item
+        h -= 24
+        d.round_frame(MARGIN, y, W, h, 26, 3, BLACK)
+        d.text_box(BOLD, 15, MARGIN + 30, y + 20, W - 60, 50, LEFT, BLACK, art["title"])
+        y2 = d.text_wrap(SANS, 11, MARGIN + 30, y + 76, W - 60, 2, 0, LEFT, DARK, art["question"])
+        at = a.progress.get(art["id"], 0)
+        n = len(art["steps"])
+        where = ("Part %d of %d" % (art["steps"][at]["part"] + 1, len(art["parts"]))) if 0 < at < n else \
+                "Finished" if at >= n else "About %d min" % minutes(art)
+        d.text_box(SANS, 9.5, MARGIN + 30, y2 + 12, W - 60, 32, LEFT, GRAY,
+                   "%s · %s" % (art.get("series", ""), where) if art.get("series") else where)
+
+    def on_row(self, item) -> None:
+        if item == self.ASK: self.app.toast("Coming soon: ask anything and it becomes a lesson")
+        else: self.app.push(Lesson, item)
 
     def resume(self) -> None: self.app.redraw(slate.RD_FLASH)
 
