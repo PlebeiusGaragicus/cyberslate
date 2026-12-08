@@ -106,6 +106,12 @@ class Net:
     def studio_create_batch(self, payload, cb):
         self.api_json("POST", "/studio/batches", lambda ok, d, e, _: cb(ok, d, e), body=payload, timeout=60)
 
+    def studio_submit(self, payload, cb):
+        """POST /studio/submit {compile, batch}: ABVStudio keeps it and does the rest (Qwen4's prompts, the batch), so
+        the Kindle may close once it's answered (202: the sending as a batch summary, id "s-…"). cb(ok, data, err, code):
+        code 404 from a server without it."""
+        self.api_json("POST", "/studio/submit", cb, body=payload, timeout=45)
+
     def studio_cancel_batch(self, bid, include_running, cb):
         self.api_json("POST", "/studio/batches/%s/cancel" % urllib.parse.quote(bid, safe=""),
                       lambda ok, d, e, _: cb(ok, d, e), body={"include_running": bool(include_running)}, timeout=30)

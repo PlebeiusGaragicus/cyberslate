@@ -847,6 +847,7 @@ class ImagesHome(Screen):
                 if active:
                     eta = fmt_eta(b.get("est_remaining_s"))
                     sub += (" · " + eta) if eta else " running"
+                if b.get("pending"): sub = b.get("status_text") or "Qwen4 writing the prompts…"   # (a sending)
                 d.text_box(SANS, 8.6, tx, by + 35, DW - MARGIN - tx - 86, 22, LEFT, DARK, sub)
                 d.text_box(SEMI, 9.0, DW - MARGIN - 80, by, 68, bh, RIGHT, BLACK if active else DARK,
                            "Live ›" if active else "Open ›")
@@ -1002,6 +1003,7 @@ class BatchesListScreen(Screen):
                 eta = fmt_eta(b.get("est_remaining_s"))
                 if eta:
                     sub += " · " + eta
+            if b.get("pending"): sub = b.get("status_text") or "Qwen4 writing the prompts…"   # (a sending)
             d.text_box(SANS, 9.0, tx, by + 42, DW - MARGIN - tx - 20, 22, LEFT, DARK, sub)
             if active and tot > 0:
                 d.progress_bar(tx, by + 74, DW - MARGIN - tx - 18, 8, done / float(tot))

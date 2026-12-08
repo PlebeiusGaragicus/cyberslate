@@ -142,7 +142,7 @@ def make_batch(bid="b1", title="Mara Turnaround", extra_group=False):
     }
 
 
-state = {"extra_group": False}
+state = {"extra_group": False, "submit": False}   # submit: the server has POST /studio/submit (the first Queue: not)
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -182,6 +182,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 {"id": "st1", "width": 1344, "height": 768, "title": "Mara", "starred": "st1" in starred, "vote": 1, "created": 1796000000},
                 {"id": "st2", "width": 768, "height": 1024, "title": "Cliff", "starred": False, "vote": 0, "created": 1796000000},
             ], "total": 2})
+        elif p == "/photos/studio/batches/s-1":   # (the sending: its batch, made at once here)
+            self.send_json(200, make_batch("b1", "Mara Turnaround", extra_group=state["extra_group"]))
         elif p == "/photos/studio/batches/b1" or p == "/photos/studio/batches/bfin":
             b = make_batch("bfin" if p.endswith("/bfin") else "b1",
                            "Finish · Mara" if p.endswith("/bfin") else "Mara Turnaround",
@@ -220,7 +222,11 @@ class H(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n).decode() or "{}")
         p = self.path
         calls.append(("POST", p, body))
-        if p == "/photos/studio/compile":
+        if p == "/photos/studio/submit":
+            if not state["submit"]: self.send_json(404, {"detail": "Not Found"}); return
+            self.send_json(202, {"id": "s-1", "title": "Mara", "pending": "writing", "active": 1, "total": 6, "done": 0,
+                                 "slots": [], "groups": [], "status_text": "Qwen4 writing the prompts…"})
+        elif p == "/photos/studio/compile":
             self.send_json(200, {
                 "title": "Mara Turnaround",
                 "engine": "qwen-image-2.1",
@@ -302,8 +308,14 @@ s.tap(500, 578, wait=0.6)
 s.type("holding a yellow umbrella")
 s.tap(508, 44, wait=0.6)
 s.tap(500, 710, wait=0.6)
-# Tap Queue button (bottom right ~x=608, y=960) -> auto-compiles with Qwen4 (3 varieties, Auto model, asset note) & queues 3×2=6 batch!
+# Tap Queue button (bottom right ~x=608, y=960) -> the Sending card; this server has no /studio/submit, so Qwen4's
+# compile and the batch are asked from the Kindle (3 varieties, Auto model, asset note, 3×2=6), the card waiting
 s.tap(608, 960, wait=2.2)
+s.shot(f"{TMP}/sent.png")
+check("2a. the card: not closable while sending, then Close Images | See progress",
+      not any(m == "GET" and p.startswith("/photos/studio/batches/b1") for m, p, _ in calls)
+      and any(m == "POST" and p == "/photos/studio/submit" for m, p, _ in calls))
+s.tap(470, 664, wait=1.2)   # See progress
 comp_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/compile"), None)
 batch_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/batches"), None)
 check("2. Auto Qwen4 compile sends engine=auto, varieties=3 & per-asset note",
@@ -351,11 +363,18 @@ s.tap(48, 48, wait=0.6)      # pop Finish batch -> View
 s.tap(48, 48, wait=0.6)      # pop View -> BatchScreen b1
 s.tap(508, 44, wait=0.8)     # Edit -> CreateScreen pre-populated with sketch & draft!
 s.tap(618, 426, wait=0.5)    # Medium sketch adherence toggle inside Sketch card
+state["submit"] = True       # (now a server with /studio/submit: the Kindle hands it all over)
+n_compile = sum(1 for m, p, _ in calls if p == "/photos/studio/compile")
 s.tap(608, 960, wait=1.8)    # Queue again with Medium sketch adherence!
-edit_batch = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/batches"][-1]
-check("10. Batch Edit restores sketch/draft & toggles Medium adherence",
-      edit_batch is not None and edit_batch.get("sketch_mode") == "control_turbo_loose"
-      and "Mara" in (edit_batch.get("intent") or ""), edit_batch)
+edit_sub = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/submit"][-1]
+edit_batch = edit_sub.get("batch") or {}
+check("10. Batch Edit restores sketch/draft & toggles Medium adherence (sent whole: /studio/submit)",
+      edit_batch.get("sketch_mode") == "control_turbo_loose" and "Mara" in (edit_batch.get("intent") or "")
+      and (edit_sub.get("compile") or {}).get("sketch_mode") == "control_turbo_loose"
+      and sum(1 for m, p, _ in calls if p == "/photos/studio/compile") == n_compile, edit_sub)
+s.tap(470, 664, wait=1.2)   # See progress: the sending, then its batch
+check("10a. See progress follows the sending to its batch",
+      any(m == "GET" and p == "/photos/studio/batches/s-1" for m, p, _ in calls), calls[-6:])
 
 # 7. Pop back to Home -> tap ★ Favorites hero button (right hero ~x=560, y=139) -> queries /studio/assets?starred=1
 for _ in range(4):

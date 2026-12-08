@@ -1328,6 +1328,160 @@ def draw_queue_bar(d, y, varieties, seeds, total, busy_msg="", enabled=True, com
 
 
 # ---- Streamlined Create Screen (Voice + Live Sketch + Assets w/ Notes + Style/Aspect + n×m Queue) --------------------
+def batch_from_compile(batch, cdata):
+    """The batch, with what Qwen4 wrote (ABVStudio's submit_batch_body does the same; this for a server without
+    /studio/submit)."""
+    b = dict(batch)
+    intent = (b.get("intent") or "").strip()
+    if b.get("engine") != "compare_all":
+        req = b.get("engine_requested") or "auto"
+        b["engine"] = cdata.get("engine") or (req if req != "auto" else "qwen-image-2.1")
+        b["variants"] = cdata.get("variants") or []
+    b["engine_reason"] = cdata.get("engine_reason") or ""
+    b["prompt"] = (cdata.get("prompt") or intent).strip()
+    b["negative_prompt"] = cdata.get("negative_prompt") or b.get("negative_prompt") or ""
+    b["title"] = cdata.get("title") or b.get("title") or intent[:48]
+    return b
+
+
+class SendingPopup(Screen):
+    """Queue's card (2026-12-08, ticket #190, the user: "When is it safe to close the app? I want to send and close and
+    wait for the batch... Need a popup to wait processing ... when it closes it's safe to close app and come back
+    later"). Over Create, blurred: the sketch uploaded, the idea handed to ABVStudio (POST /studio/submit: Qwen4 and
+    the batch then happen there), and it says so: "Keep Images open" while sending, "Safe to close" once ABVStudio has
+    it, with Close Images | See progress. A server without /studio/submit: Qwen4 and the batch asked from here, the
+    card waiting for both (~25 s). A failure: why, and OK back to Create with the draft as it was."""
+    name, ticks = "images-sending", False
+
+    @classmethod
+    def over(cls, app, create):
+        app.backdrop()
+        app.push(cls, create)
+
+    def __init__(self, app, create):
+        Screen.__init__(self, app)
+        self.create = create
+        self.state = "sending"   # sending | sent | failed
+        self.step = ""
+        self.err = ""
+        self.sent = None         # the sending (or the batch) as ABVStudio answered
+
+    def enter(self):
+        self._sketch()
+
+    def _say(self, step):
+        self.step = step
+        if self.app.top() is self: self.app.redraw(RD_FAST)
+
+    def _fail(self, err):
+        self.state, self.err = "failed", err
+        if self.app.top() is self: self.app.redraw(RD_FAST)
+
+    def _sketch(self):
+        dr = self.create.dr
+        if not dr.has_sketch() or (dr.sketch_id and not dr.sketch_dirty):
+            self._send()
+            return
+        self._say("Uploading your sketch…")
+        payload = {"title": dr.title or (dr.intent[:40] if dr.intent else "Composition"), "width": dr.width,
+                   "height": dr.height, "strokes": dr.sketch_strokes, "pins": dr.sketch_pins,
+                   "project_id": dr.project_id, "project_name": dr.project_name}
+
+        def done(ok, data, err):
+            if not ok or not isinstance(data, dict) or not data.get("sketch_id"):
+                self._fail(err or "The sketch couldn't be uploaded")
+                return
+            dr.sketch_id = data["sketch_id"]
+            if data.get("project_id") and not dr.project_id: dr.project_id = data["project_id"]
+            dr.sketch_dirty = False
+            self._send()
+        self.app.L.ensure_net().studio_create_sketch(payload, done)
+
+    def _send(self):
+        self._say("Sending your idea to the Studio…")
+        comp, batch = self.create.send_payloads()
+
+        def done(ok, data, err, code):
+            if ok and isinstance(data, dict) and data.get("id"):
+                self._sent(data)
+            elif code == 404 and "refused" not in (err or ""):
+                self._here(comp, batch)   # (a server from before /studio/submit)
+            else:
+                self._fail(err or "ABVStudio didn't take it")
+        self.app.L.ensure_net().studio_submit({"compile": comp, "batch": batch}, done)
+
+    def _here(self, comp, batch):
+        net = self.app.L.ensure_net()
+        self._say("Qwen4 is writing the prompts…")
+
+        def got_compile(ok, cdata, err):
+            if not ok or not isinstance(cdata, dict):
+                self._fail(err or "Qwen4 couldn't write the prompts")
+                return
+            self._say("Queueing %d pictures…" % int(batch.get("count") or 0))
+
+            def got_batch(ok2, bdata, err2):
+                if not ok2 or not isinstance(bdata, dict):
+                    self._fail(err2 or "The batch couldn't be started")
+                    return
+                self._sent(bdata)
+            net.studio_create_batch(batch_from_compile(batch, cdata), got_batch)
+        net.studio_compile(comp, got_compile)
+
+    def _sent(self, data):
+        self.sent = data
+        self.state = "sent"
+        self.app.L.remember_batch(data)
+        if self.app.top() is self: self.app.redraw(RD_FAST)
+
+    def _box(self):
+        w, h = 600.0, 430.0
+        return (DW - w) / 2.0, (DH - h) / 2.0, w, h
+
+    def draw(self, d):
+        x, y, w, h = self._box()
+        d.backdrop()
+        d.round_rect(x, y, w, h, 28, WHITE)
+        d.round_frame(x, y, w, h, 28, 3.0, BLACK)
+        ix, iw = x + 34, w - 68
+        dr = self.create.dr
+        n = dr.total_drafts
+        if self.state == "sending":
+            d.text_box(BOLD, 14.0, ix, y + 30, iw, 48, CENTRE, BLACK, "Sending to the Studio…")
+            d.text_box(SEMI, 10.5, ix, y + 100, iw, 40, CENTRE, DARK, self.step)
+            d.round_rect(ix, y + 170, iw, 130, 18, PALE)
+            d.text_wrap(SEMI, 11.0, ix + 20, y + 190, iw - 40, 3, 0, CENTRE, BLACK,
+                        "Keep Images open a moment.\nThis card says when it's safe to close.")
+            return
+        if self.state == "failed":
+            d.text_box(BOLD, 14.0, ix, y + 30, iw, 48, CENTRE, BLACK, "Not sent")
+            d.text_wrap(SANS, 10.5, ix, y + 100, iw, 5, 0, CENTRE, DARK,
+                        (self.err or "Something went wrong.") + "\n\nYour idea and sketch are still here: try again.")
+            pill(d, 30, ix + iw / 2 - 110, y + h - 96, 220, 62, "OK", True, pt=12.0)
+            return
+        d.text_box(BOLD, 14.0, ix, y + 30, iw, 48, CENTRE, BLACK, "Sent: safe to close Images")
+        what = ("Qwen4 is writing %d prompts, then %d pictures are made" % (dr.varieties, n)
+                if (self.sent or {}).get("pending") else "%d pictures are being made" % n)
+        d.text_wrap(SANS, 10.5, ix, y + 96, iw, 5, 0, CENTRE, DARK,
+                    "%s on ABVStudio, with Images closed or not.\nThey'll be in Images, under Recent batches." % what)
+        bw = (iw - 20) / 2.0
+        pill(d, 31, ix, y + h - 96, bw, 62, "Close Images", True, pt=11.5)
+        pill(d, 32, ix + bw + 20, y + h - 96, bw, 62, "See progress", False, pt=11.5)
+
+    def event(self, e):
+        if e.type != "tap": return
+        if self.state == "sending": return   # (nothing closes it before ABVStudio has it)
+        if self.state == "failed":
+            if e.hot in (30, HOT_BACK): self.app.pop()
+            return
+        if e.hot == 31:
+            self.app.close()
+        elif e.hot == 32 or e.hot == HOT_BACK:
+            b = self.sent or {}
+            self.app.pop()   # (the card)
+            self.app.replace_top(BatchScreen, b.get("id"), b)
+
+
 class CreateScreen(Screen):
     name, ticks = "images-create", True
 
@@ -1429,100 +1583,59 @@ class CreateScreen(Screen):
             self.err = "Wi-Fi is off: connect to reach ABVStudio."
             self.app.redraw(RD_FAST)
             return
+        self.err = ""
+        SendingPopup.over(self.app, self)
 
+    def send_payloads(self):
+        """What goes to ABVStudio for this draft: (what Qwen4 is asked, the batch it's for, less what Qwen4 writes)."""
+        dr = self.dr
         is_cmp = dr.has_sketch() and dr.engine == "compare_all"
         eff_sketch_mode = "compare_all" if is_cmp else (dr.sketch_mode if dr.has_sketch() else "")
-
-        def run_compile_and_batch():
-            self.busy_msg = "Qwen4 writing…"
-            self.err = ""
-            self.app.redraw(RD_FAST)
-            comp_payload = {
-                "intent": dr.intent.strip(),
-                "engine": "auto" if is_cmp else dr.engine,
-                "template": dr.template,
-                "style": dr.style,
-                "refs": [
-                    {"take_id": r["take_id"], "role": "source" if r.get("kind") == "source" else "reference", "note": r.get("note") or ""}
-                    for r in dr.refs
-                ],
-                "parent_take_id": dr.parent_take_id,
-                "feedback": dr.intent.strip() if dr.parent_take_id else "",
-                "varieties": 1 if is_cmp else dr.varieties,
-                "spread": "seeds" if is_cmp else "explore",
-                "sketch_id": dr.sketch_id if dr.has_sketch() else "",
-                "sketch_mode": eff_sketch_mode,
-                "sketch_pins": dr.sketch_pins if dr.has_sketch() else [],
-            }
-            def got_compile(ok, cdata, err):
-                if not ok or not isinstance(cdata, dict):
-                    self.busy_msg = ""
-                    self.err = err or "Qwen4 rewrite failed"
-                    if self.app.top() is self:
-                        self.app.redraw(RD_FAST)
-                    return
-                chosen_engine = "compare_all" if is_cmp else (cdata.get("engine") or (dr.engine if dr.engine != "auto" else "qwen-image-2.1"))
-                chosen_reason = cdata.get("engine_reason") or ""
-                variants = cdata.get("variants") or []
-                prompt = (cdata.get("prompt") or dr.intent).strip()
-                neg = cdata.get("negative_prompt") or dr.negative_prompt
-                title = cdata.get("title") or dr.title or dr.intent[:48]
-                self.busy_msg = "Queueing %d…" % dr.total_drafts
-                if self.app.top() is self:
-                    self.app.redraw(RD_FAST)
-                batch_payload = {
-                    "title": title,
-                    "intent": dr.intent.strip(),
-                    "prompt": prompt,
-                    "negative_prompt": neg,
-                    "variants": [] if is_cmp else variants,
-                    "varieties": 1 if is_cmp else dr.varieties,
-                    "seeds": dr.seeds,
-                    "count": dr.total_drafts,
-                    "template": dr.template,
-                    "style": dr.style,
-                    "engine": chosen_engine,
-                    "engine_requested": dr.engine,
-                    "engine_reason": chosen_reason,
-                    "fast": dr.fast,
-                    "width": dr.width,
-                    "height": dr.height,
-                    "steps": dr.steps,
-                    "guidance": dr.guidance if dr.guidance > 1.0 else None,
-                    "step_cache": dr.step_cache if dr.step_cache > 0 else None,
-                    "strength": dr.strength,
-                    "seed": dr.seed,
-                    "enhance_prompt": dr.enhance_prompt,
-                    "verify": dr.verify,
-                    "refs": [
-                        {
-                            "take_id": r["take_id"],
-                            "title": r.get("title") or "Asset",
-                            "kind": r.get("kind") or "reference",
-                            "role": "source" if r.get("kind") == "source" else "reference",
-                            "note": r.get("note") or "",
-                        }
-                        for r in dr.refs
-                    ],
-                    "parent_take_id": dr.parent_take_id,
-                    "sketch_id": dr.sketch_id if dr.has_sketch() else "",
-                    "sketch_mode": eff_sketch_mode,
-                    "project_id": dr.project_id,
-                    "project_name": dr.project_name,
-                }
-                def got_batch(ok2, bdata, err2):
-                    self.busy_msg = ""
-                    if not ok2 or not isinstance(bdata, dict):
-                        self.err = err2 or "Could not start batch"
-                        if self.app.top() is self:
-                            self.app.redraw(RD_FAST)
-                        return
-                    self.app.L.remember_batch(bdata)
-                    self.app.replace_top(BatchScreen, bdata["id"], bdata)
-                self.app.L.ensure_net().studio_create_batch(batch_payload, got_batch)
-            self.app.L.ensure_net().studio_compile(comp_payload, got_compile)
-
-        self._ensure_sketch_uploaded(run_compile_and_batch)
+        refs = [{"take_id": r["take_id"], "role": "source" if r.get("kind") == "source" else "reference",
+                 "note": r.get("note") or ""} for r in dr.refs]
+        comp = {
+            "intent": dr.intent.strip(),
+            "engine": "auto" if is_cmp else dr.engine,
+            "template": dr.template,
+            "style": dr.style,
+            "refs": refs,
+            "parent_take_id": dr.parent_take_id,
+            "feedback": dr.intent.strip() if dr.parent_take_id else "",
+            "varieties": 1 if is_cmp else dr.varieties,
+            "spread": "seeds" if is_cmp else "explore",
+            "sketch_id": dr.sketch_id if dr.has_sketch() else "",
+            "sketch_mode": eff_sketch_mode,
+            "sketch_pins": dr.sketch_pins if dr.has_sketch() else [],
+        }
+        batch = {
+            "title": dr.title or dr.intent.strip()[:48],
+            "intent": dr.intent.strip(),
+            "negative_prompt": dr.negative_prompt,
+            "varieties": 1 if is_cmp else dr.varieties,
+            "seeds": dr.seeds,
+            "count": dr.total_drafts,
+            "template": dr.template,
+            "style": dr.style,
+            "engine": "compare_all" if is_cmp else dr.engine,
+            "engine_requested": dr.engine,
+            "fast": dr.fast,
+            "width": dr.width,
+            "height": dr.height,
+            "steps": dr.steps,
+            "guidance": dr.guidance if dr.guidance > 1.0 else None,
+            "step_cache": dr.step_cache if dr.step_cache > 0 else None,
+            "strength": dr.strength,
+            "seed": dr.seed,
+            "enhance_prompt": dr.enhance_prompt,
+            "verify": dr.verify,
+            "refs": [dict(r2, title=r.get("title") or "Asset", kind=r.get("kind") or "reference") for r, r2 in zip(dr.refs, refs)],
+            "parent_take_id": dr.parent_take_id,
+            "sketch_id": dr.sketch_id if dr.has_sketch() else "",
+            "sketch_mode": eff_sketch_mode,
+            "project_id": dr.project_id,
+            "project_name": dr.project_name,
+        }
+        return comp, batch
 
     def draw(self, d):
         dr = self.dr
@@ -2106,6 +2219,7 @@ class BatchScreen(Screen):
         def got(ok, data, err):
             self.polling = False
             if ok and isinstance(data, dict):
+                if data.get("id") and not data.get("pending"): self.bid = data["id"]   # (a sending's batch, once made)
                 self.batch = data
                 self.app.L.remember_batch(data)
                 self._fetch_done_thumbs()
@@ -2195,6 +2309,7 @@ class BatchScreen(Screen):
 
     def _subtitle(self):
         b = self.batch
+        if b.get("pending"): return b.get("status_text") or "Qwen4 writing the prompts…"
         eng = engine_label(b.get("engine"))
         if (b.get("engine_requested") or "") == "auto" and b.get("engine"):
             parts = ["Auto → " + eng]
@@ -2218,7 +2333,9 @@ class BatchScreen(Screen):
         edge = 10.0
         d.clear(WHITE)
         active = int(b.get("active") or 0)
-        if active:
+        if b.get("pending"):   # (a sending: Qwen4 still writing, or it failed; nothing to stop or edit yet)
+            d.header(b.get("title") or "Batch")
+        elif active:
             d.header_n(b.get("title") or "Batch", [("Stop", HOT_RIGHT), ("Edit", 4)])
         else:
             d.header(b.get("title") or "Batch", "Edit", HOT_RIGHT)
@@ -2247,7 +2364,11 @@ class BatchScreen(Screen):
         if not groups:
             d.text_wrap(SANS, 11, MARGIN, y0 + 80, DW - 2 * MARGIN, 4, 0, CENTRE, DARK,
                         "No starred images in this batch yet.\n\nTap any image and tap ★ to favorite it."
-                        if self.flt == "starred" else "No drafts here yet.")
+                        if self.flt == "starred" else
+                        ("Didn't start: %s\n\nOpen Create to send it again." % (b.get("error") or "ABVStudio failed")
+                         if b.get("pending") == "failed" else
+                         "Qwen4 is writing the prompts.\n\nThe pictures follow on ABVStudio: Images may be closed."
+                         if b.get("pending") else "No drafts here yet."))
         else:
             page_groups = groups[self.page * self.GROUPS_PER_PAGE : (self.page + 1) * self.GROUPS_PER_PAGE]
             slot_h = (add_y - 10.0 - y0) / self.GROUPS_PER_PAGE
@@ -2349,6 +2470,7 @@ class BatchScreen(Screen):
             return
 
         active = int(self.batch.get("active") or 0)
+        if self.batch.get("pending") and e.hot in (HOT_RIGHT, 4): return
         if (e.hot == HOT_RIGHT and not active) or e.hot == 4:
             # Re-open CreateScreen with EVERY saved variable of this batch!
             self.app.push(CreateScreen, CreateDraft.from_batch(self.batch))
