@@ -80,6 +80,12 @@ class Net:
 
         self.app.https(url, got, method=method, body=body, auth="keys", timeout=timeout)
 
+    def studio_upload(self, data, name, cb):
+        """POST /studio/uploads?name=NAME, the picture's bytes as they are: it becomes a take on ABVStudio's canvas
+        "From the Kindle" ({"take_id", "project_id", "width", "height"}), to be a reference like any other."""
+        self.api_json("POST", "/studio/uploads?name=%s" % urllib.parse.quote(name[:120], safe=""),
+                      lambda ok, d, e, _: cb(ok, d, e), body=bytes(data), timeout=120)
+
     def studio_caps(self, cb):
         def done(ok, data, err, code):
             if ok and isinstance(data, dict):

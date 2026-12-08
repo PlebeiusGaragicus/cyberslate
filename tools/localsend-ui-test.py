@@ -5,8 +5,8 @@ taps, the phone's LocalSend app stood in for by this test (its requests, as prot
   the LocalSend app (Settings) › Receive: the card, its receiver started (and only now), Wi-Fi asked for;
   a send: nothing answered and nothing written until the Kindle's card (who, how many, how big) is answered;
   Decline: 403, nothing kept; Accept: the files come, each to where it belongs (a book to the Reader's folder, an
-  audio file to Audiobooks as a book of its own, a picture and a file of no kind to `received`, a "book" that isn't
-  one to `received` too, a name already there kept beside it), the list says so; a text: in the list, To Journal
+  audio file to Audiobooks as a book of its own, a picture to Images' inbox, a file of no kind to `received`, a "book"
+  that isn't one to `received` too, a name already there kept beside it), the list says so; a text: in the list, To Journal
   files it as an entry (Journal's inbox); Done: the receiver gone, the spool empty;
   Cancel with nothing sent: nothing changed.
 Audiobooks › + › From the LocalSend app: the card asks for audio; of a book and two audio files the two are taken,
@@ -92,13 +92,16 @@ nb, na = [f for f in tree(books) if f not in b0], [f for f in tree(audio) if f n
 check("Done: a book to the Reader's folder (a second of its name beside it), audio to Audiobooks as its own book",
       nb == ["The Odyssey (2).epub", "The Odyssey.epub"] and na == ["Walden/Walden.m4b"]
       and open(f"{books}/The Odyssey (2).epub", "rb").read() == EPUB + b"2", (nb, na))
-check("a picture, a file of no kind and a book that isn't one: the `received` folder",
-      tree(recv) == ["IMG_1.PNG", "IMG_2.HEIC", "fake.epub"], tree(recv))
+check("a file of no kind and a book that isn't one: the `received` folder", tree(recv) == ["IMG_2.HEIC", "fake.epub"], tree(recv))
+inbox = f"{s.home}/photos/inbox"
+items = [json.load(open(f"{inbox}/{f}")) for f in sorted(os.listdir(inbox)) if f.endswith(".json")] if os.path.isdir(inbox) else []
+check("a picture: handed to Images (its inbox: the file, and an item naming it)",
+      items == [{"kind": "localsend", "files": ["IMG_1.PNG"]}] and open(f"{inbox}/localsend/IMG_1.PNG", "rb").read() == JPG, (items, tree(inbox)))
 check("the receiver is gone, the spool empty", wait(lambda: not serving()) and tree(spool) == [] and s.logged("localsend: closed (done, 7 things)"), tree(spool))
 s.shot(f"{tmp}/list.png")
 hist = open(f"{s.home}/localsend/received.tsv").read()
 check("the list: what came, from whom, where it went", hist.count("\n") == 7 and "\tThe Odyssey.epub\tBooks" in hist and "\tWalden.m4b\tAudiobooks" in hist
-      and "\tIMG_2.HEIC\treceived" in hist and "Read this: https://example.com/a" in hist, hist)
+      and "\tIMG_2.HEIC\treceived" in hist and "\tIMG_1.PNG\tImages" in hist and "Read this: https://example.com/a" in hist, hist)
 inbox = f"{s.home}/journal/inbox"
 n0 = len(os.listdir(inbox)) if os.path.isdir(inbox) else 0
 s.tap(640, 563, 1.5)   # To Journal (the newest row: the text)

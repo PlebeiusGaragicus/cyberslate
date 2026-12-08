@@ -2,6 +2,6 @@
  "name": "Academy",
  "what": "Where Plato teaches: lessons read aloud from the sources, pauses to think, a teacher to ask",
  "icon": "academy",
- "after": "math",
+ "after": "debate",
  "net": 1
 }

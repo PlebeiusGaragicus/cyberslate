@@ -2,7 +2,7 @@
  * app_apps.c — Apps launcher, Settings folder, app registry (C_APPS + discovered Python apps),
  * per-app Settings page (hold a tile), Wordmark picker, and built-in tile icons.
  *
- * First page(s): first-party built-in apps ending with Settings.
+ * First page(s): first-party built-in apps (Settings, then Music and Talk, last).
  * Next page(s): Vibe code followed by vibe-coded apps (outline tiles, never on the first page).
  */
 #include <ctype.h>
@@ -873,11 +873,11 @@ void icon_photos(double cx, double cy, double s, int g) {
 
 /* the C apps: in Apps (util 0) in this order, then the Utilities folder's (util 1). The Python apps have no row here:
  * each is found in its folder and put among these by its app.json (apps_build, below). The order is the user's
- * (2026-11-30, four to a row): Kindle · Agent · Calendar · Journal / Read Along · Storytime · Podcasts · Audiobooks /
- * Papers · Messages · Photos · Debate / Talk · Settings (Calendar, Journal, Photos, Debate and Talk are Python: their
- * app.json's "after"). Those are the first-party apps, built in, which the slate can't change: Apps' first page(s).
- * What follows Settings in this table starts a page of its own (apps_slots): the Vibe code app, then the vibe-coded
- * apps (the user, 2026-12-02). */
+ * (2026-12-08, four to a row): Kindle · Agent · Calendar · Journal / Read Along · Storytime · Podcasts · Audiobooks /
+ * Papers · Messages · Images · Agora / Academy · Math · Cashu · Settings / Music · Talk (the Python ones: their
+ * app.json's "after"; Music and Talk after Settings, the user: "Move Music and Talk last.. after settings"). Those are
+ * the first-party apps, built in, which the slate can't change: Apps' first page(s). The Vibe code app and the
+ * vibe-coded apps after it start a page of their own (apps_slots; the user, 2026-12-02). */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
@@ -982,7 +982,7 @@ static void apps_build(void) {
 		int at = py[i].tile ? apps_find("cashu") : napps;
 		if (py[i].tile && py[i].vibe) {   /* (a vibe-coded app: the last of those, after Settings) */
 			at = apps_find("utilities") + 1;
-			while (at < napps && APPS_[at].vibe) at++;
+			while (at < napps && APPS_[at].util == 0) at++;   /* (past the core apps after Settings: Music, Talk) */
 		} else if (at < 0) at = apps_find("utilities");
 		apps_insert(at < 0 ? napps : at, &py[i]), placed[i] = 1;
 	}
@@ -990,7 +990,9 @@ static void apps_build(void) {
 					 * app: the first of their page (before Settings until 2026-12-02) */
 		if (placed[i]) continue;
 		int at = apps_find("utilities");
-		apps_insert(at < 0 || !py[i].tile ? napps : at + 1, &py[i]);
+		if (at >= 0) for (at++; at < napps && APPS_[at].util == 0 && !APPS_[at].vibe; at++) {}   /* (after the core apps
+			   * that follow Settings: Music, Talk; the user, 2026-12-08) */
+		apps_insert(at < 0 || !py[i].tile ? napps : at, &py[i]);
 	}
 }
 static int apps_n(void) {
@@ -1141,9 +1143,9 @@ static void unread_badge(double cx, double cy) {   /* Messages: White Noise's un
  * e-ink rule), a dot a page at the foot, the one shown filled. Utilities is one page.
  * Two parts (the user, 2026-12-02: "The first page is for 'first party' apps which are built-in and cannot be
  * modified"; the Vibe code app the first of the second page, "all vibe coded apps follow it and are never shown on the
- * first page"): the table's tiles up to Settings fill the first page (more than a page of them: the next ones), and
- * what follows Settings (apps_build: the Vibe code app, the vibe-coded apps) starts on a new page however much room
- * the one before has left. Nothing shown after Settings: no page for it. */
+ * first page"): the core tiles (Settings, then Music and Talk since 2026-12-08) fill the first page (more than a page
+ * of them: the next ones), and the Vibe code app and the vibe-coded apps start on a new page however much room the one
+ * before has left. No vibe-coded tile shown: no page for it. */
 #define PAGE_ROWS 5
 static int apps_page = -1;   /* (-1: not looked at yet: the first, or KAPPS_APPS_PAGE's, counted from 1: a picture of another) */
 static int page_size(void) {   /* (KAPPS_APPS_ROWS: the tests' small pages) */
@@ -1152,14 +1154,13 @@ static int page_size(void) {   /* (KAPPS_APPS_ROWS: the tests' small pages) */
 	return (r >= 1 && r <= PAGE_ROWS ? r : PAGE_ROWS) * COLS;
 }
 static int apps_slots(int *slot) {   /* the pages; SLOT[row] (if asked): its page * page_size() + its place there, -1 no tile in Apps */
-	int ps = page_size(), n = 0, past = 0, second = 0;
+	int ps = page_size(), n = 0, second = 0;
 	for (int i = 0; i < NAPPS; i++) {
 		if (slot) slot[i] = -1;
 		if (APPS_[i].util != 0) continue;
-		int after = past;
-		if (!strcmp(APPS_[i].id, "utilities")) past = 1;   /* (hidden or not: the next row is the second part's first) */
+		int vibe = APPS_[i].vibe || !strcmp(APPS_[i].id, "vibecoder");   /* (hidden or not: the second part's first) */
 		if (app_hidden(APPS_[i].id)) continue;   /* (Utilities › Hidden apps) */
-		if (after && !second) second = 1, n = (n + ps - 1) / ps * ps;   /* (the second part: from the top of a page) */
+		if (vibe && !second) second = 1, n = (n + ps - 1) / ps * ps;   /* (the second part: from the top of a page) */
 		if (slot) slot[i] = n;
 		n++;
 	}

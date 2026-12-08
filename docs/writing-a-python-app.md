@@ -27,8 +27,8 @@ open it by name. 32 Python apps at most.
 
 `rossini/pyapps/ID/` holds the core Python apps (Calendar, Journal, Photos, Debate, Vibe code): changed only by a deploy.
 `rossini/vibe/ID/` holds the vibe-coded ones (Quizme, Eyeball, Bitcoin, and what the slate's agent makes):
-the ones that may be changed on the slate. Everything below is the same for both. Of one id in both folders the core app stands. On Apps the core apps are the first page, ending with
-Settings; the next page starts with the Vibe code app and the vibe-coded apps follow it (outline tiles), never on the first page. An `"after"` works within a
+the ones that may be changed on the slate. Everything below is the same for both. Of one id in both folders the core app stands. On Apps the core apps are the first page (Settings near
+its end); the next page starts with the Vibe code app and the vibe-coded apps follow it (outline tiles), never on the first page. An `"after"` works within a
 kind: a vibe-coded app that names a core one is the last of the vibe-coded. docs/proposal-vibe-apps.md.
 
 **The docstrings are the reference** (the user, 2026-11-30: "our app kit classes and data structures likely need

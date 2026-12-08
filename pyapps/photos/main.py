@@ -6,10 +6,18 @@ and mflux engines.
 Home (ImagesHome, Agent-style):
   - Top hero buttons: [+ Create]  |  [★ Favorites]
   - Middle: Recent batches › (live & recent prompt-grouped batches)
-  - Bottom: Gallery › (Albums / Lab Tests / Screenshots) + packed mosaic of recent images
+  - Bottom: Gallery › (Albums / Lab Tests / Screenshots / Received) + packed mosaic of recent images
+
+Two albums are the Kindle's own (kind "local"): Screenshots (screenshots/shot-….png, written by the system) and
+Received (2026-12-08): pictures sent from a phone or computer with the LocalSend app, asked for here (Received › +
+Receive: app.localsend) or sent to the LocalSend app in Settings (which hands them over: the inbox). Each is kept
+twice in received/: orig/ID.EXT as it came (what ABVStudio gets) and ID.jpg, grey and screen-sized, made by
+app.image_shrink in a process that can reach nothing (what is drawn: a stranger's file is never decoded here).
+A local picture's Use sends it to ABVStudio once (POST /studio/uploads → a take) and opens Create with it as a
+reference, as Refine › Compose does for a picture of ABVStudio's.
 
 Full-screen View:
-  - Bottom bar: ‹  N/M  ★  👎  👍  Refine  Info  ›  (screenshots: Delete in place of ★/votes)
+  - Bottom bar: ‹  N/M  ★  👎  👍  Refine  Info  ›  (the Kindle's own pictures: Delete, Use, Info)
   - Refine sheet: Finish 6-step Draft -> 40-step Full (plain or TeaCache 1.4x), Upscale 2x
     (SeedVR2), Edit/Refine with Voice, Compose Scene with This, Tag & Save as Asset.
   - Info card: caption, details, Color Palette (from full-color master), tags, tappable
@@ -32,6 +40,9 @@ from studio_ui import (BatchScreen, CreateDraft, CreateScreen, DEFAULT_STYLES, D
                        PromptEditScreen, TagAssetScreen, draw_star, fmt_eta, pill, star_badge)
 
 LOCAL_ALBUM = "screenshots"
+RECV_ALBUM = "received"
+RECV_EXT = (".jpg", ".jpeg", ".png", ".gif", ".bmp")
+UPLOAD_MAX = 24 << 20   # a local picture sent to ABVStudio (Use): its file, at most
 EDGE, GAP = 12.0, 8.0
 GRID_W = DW - 2 * EDGE
 PAGER_Y = DH - 74
@@ -65,7 +76,8 @@ def unesc(s):
 
 
 def field(s): return "" if s == "-" else s
-def local_pic(pid): return pid.startswith("shot-")
+def local_pic(pid): return pid.startswith(("shot-", "recv-"))   # the Kindle's own: a screenshot, a picture received
+def recv_pic(pid): return pid.startswith("recv-")
 
 
 def read_text(p, limit=None):
@@ -207,6 +219,7 @@ class Lib:
         self.studio_busy = False
         self.pic_drawn_at, self.pic_due = -1e12, 0.0
         self.albums_key, self.alayout_dirty = None, True
+        self._recv = None   # received/index.json, read when first wanted (recv_index)
 
     def ensure_net(self):
         if self.net is None:
@@ -274,13 +287,58 @@ class Lib:
 
     def pdir(self, sub=None): return os.path.join(self.app.data, sub) if sub else self.app.data
     def pic_path(self, sub, pid):
+        if recv_pic(pid): return os.path.join(self.app.data, RECV_ALBUM, pid + ".jpg")
         if local_pic(pid): return os.path.join(self.app.data, LOCAL_ALBUM, pid + ".png")
         return os.path.join(self.app.data, sub, pid + ".jpg")
     def have(self, sub, pid): return os.path.exists(self.pic_path(sub, pid))
     def have_real(self, sub, pid):
         try: return os.path.getsize(self.pic_path(sub, pid)) > 0
         except OSError: return False
-    def is_local(self): return self.cur_album == LOCAL_ALBUM
+    def is_local(self): return self.cur_album in (LOCAL_ALBUM, RECV_ALBUM)
+
+    # ---- Received: received/index.json {ID: {"w","h","name","orig","take_id"}}, the pictures beside it ----
+    def recv_index(self):
+        if self._recv is None:
+            try:
+                with open(os.path.join(self.pdir(RECV_ALBUM), "index.json"), encoding="utf-8") as f: v = json.load(f)
+            except (OSError, ValueError): v = {}
+            self._recv = v if isinstance(v, dict) else {}
+        return self._recv
+
+    def recv_save(self):
+        d = self.pdir(RECV_ALBUM)
+        os.makedirs(d, exist_ok=True)
+        tmp = os.path.join(d, "index.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f: json.dump(self.recv_index(), f)
+        os.replace(tmp, os.path.join(d, "index.json"))
+
+    def recv_list(self):
+        ix = self.recv_index()
+        return sorted((i for i in ix if recv_pic(i) and safe_id(i) and self.have_real("full", i)), reverse=True)[:2000]
+
+    def local_source(self, pid):
+        """A local picture as ABVStudio should get it: (path, a name for it, the take it became there or "")."""
+        if recv_pic(pid):
+            it = self.recv_index().get(pid) or {}
+            orig = os.path.join(self.pdir(RECV_ALBUM), "orig", os.path.basename(it.get("orig") or ""))
+            return (orig if it.get("orig") and os.path.isfile(orig) else self.pic_path("full", pid)), it.get("name") or pid, it.get("take_id") or ""
+        try:
+            with open(os.path.join(self.pdir(LOCAL_ALBUM), "uploaded.json"), encoding="utf-8") as f: up = json.load(f)
+        except (OSError, ValueError): up = {}
+        return self.pic_path("full", pid), pid + ".png", (up.get(pid) or "") if isinstance(up, dict) else ""
+
+    def local_uploaded(self, pid, take_id):   # (kept: the same picture isn't sent twice)
+        if recv_pic(pid):
+            if pid in self.recv_index(): self.recv_index()[pid]["take_id"] = take_id; self.recv_save()
+            return
+        p = os.path.join(self.pdir(LOCAL_ALBUM), "uploaded.json")
+        try:
+            with open(p, encoding="utf-8") as f: up = json.load(f)
+        except (OSError, ValueError): up = {}
+        if not isinstance(up, dict): up = {}
+        up[pid] = take_id
+        with open(p + ".tmp", "w", encoding="utf-8") as f: json.dump(up, f)
+        os.replace(p + ".tmp", p)
 
     def studio_styles(self):
         return (self.caps.get("styles") or DEFAULT_STYLES)
@@ -420,10 +478,10 @@ class Lib:
     def albums_load(self):
         """albums.tsv read into self.albums (again only when it or the screenshots changed: 210 albums cost ~0.3 s on
         the Kindle); whether each is filled is read when wanted, Gallery's layout made when Gallery draws."""
-        shots = self.shots_list()
+        shots, recv = self.shots_list(), self.recv_list()
         try: st = os.stat(self.pdir("albums.tsv")); tsv = (st.st_mtime_ns, st.st_size, st.st_ino)
         except OSError: tsv = None
-        key = (tsv, len(shots), shots[0] if shots else "", self.gallery_sub)
+        key = (tsv, len(shots), shots[0] if shots else "", len(recv), recv[0] if recv else "", self.gallery_sub)
         if key == self.albums_key: return
         self.albums_key, self.alayout_dirty = key, True
         self.albums, self.shown = [], []
@@ -432,6 +490,11 @@ class Lib:
             a = Album()
             a.id, a.title, a.kind, a.cover = LOCAL_ALBUM, "Screenshots", "local", shots[0]
             a.count, a.cw, a.ch, a.filled = len(shots), self.app.hello.get("fb_w", 1072), self.app.hello.get("fb_h", 1448), True
+            self.albums.append(a)
+        if recv:
+            a, it = Album(), self.recv_index().get(recv[0]) or {}
+            a.id, a.title, a.kind, a.cover = RECV_ALBUM, "Received", "local", recv[0]
+            a.count, a.cw, a.ch, a.filled = len(recv), int(it.get("w") or 1072), int(it.get("h") or 1448), True
             self.albums.append(a)
         for l in b.split("\n"):
             if not l: continue
@@ -479,6 +542,17 @@ class Lib:
     def photos_load(self):
         self.photos = []
         self.photos_mtime = self.tsv_mtime()
+        if self.cur_album == RECV_ALBUM:
+            ix = self.recv_index()
+            for pid in self.recv_list():
+                q, it = Photo(), ix.get(pid) or {}
+                q.id, q.caption = pid, str(it.get("name") or "Received")
+                q.w, q.h = int(it.get("w") or 1072), int(it.get("h") or 1448)
+                try: q.created = int(time.mktime(time.strptime(pid[5:20], "%Y%m%d-%H%M%S")))
+                except ValueError: pass
+                self.photos.append(q)
+            self.photos_layout()
+            return
         if self.is_local():
             for pid in self.shots_list():
                 q = Photo()
@@ -775,7 +849,7 @@ class ImagesHome(Screen):
             L.refresh_studio(on_done=self.settle)
 
     def have_shots(self):
-        return bool(self.app.L.albums) and self.app.L.albums[0].kind == "local"
+        return self.app.L.album_of(LOCAL_ALBUM) is not None
 
     def _mosaic_items(self):
         L = self.app.L
@@ -1223,7 +1297,7 @@ class GalleryScreen(Screen):
         self.app.L.albums_load()
 
     def have_shots(self):
-        return bool(self.app.L.albums) and self.app.L.albums[0].kind == "local"
+        return self.app.L.album_of(LOCAL_ALBUM) is not None
 
     def status_text(self):
         L = self.app.L
@@ -1252,6 +1326,8 @@ class GalleryScreen(Screen):
         if self.have_shots():
             pill(d, 272, sx, y, 168, 38, "Screenshots", False, pt=9.0)
             sx += 176
+        pill(d, 273, sx, y, 132, 38, "Received", False, pt=9.0)   # (always: it is also where pictures are asked for)
+        sx += 140
         st = self.status_text()
         if st:
             d.text_box(SANS, 8.5, sx, y, DW - MARGIN - sx, 38, RIGHT, DARK,
@@ -1316,6 +1392,10 @@ class GalleryScreen(Screen):
             L.cur_album = LOCAL_ALBUM
             self.app.push(AlbumScreen)
             return
+        if e.hot == 273:
+            L.cur_album = RECV_ALBUM
+            self.app.push(AlbumScreen)
+            return
         if HOT_CARD0 <= e.hot < HOT_CARD0 + len(L.shown):
             L.cur_album = L.albums[L.shown[e.hot - HOT_CARD0]].id
             self.app.push(AlbumScreen)
@@ -1369,8 +1449,9 @@ class AlbumScreen(Screen):
         L, a = self.app.L, self.app
         al = L.album_of(L.cur_album)
         d.clear(WHITE)
-        hdr = a.fit_text(L.short_title(al) if al else "Album", SEMI, 14, DW - 2 * MARGIN - 160)
-        d.header(hdr, None if L.is_local() else "+ Create", 0 if L.is_local() else HOT_RIGHT)
+        recv = L.cur_album == RECV_ALBUM
+        hdr = a.fit_text(L.short_title(al) if al else "Received" if recv else "Album", SEMI, 14, DW - 2 * MARGIN - 160)
+        d.header(hdr, "+ Receive" if recv else None if L.is_local() else "+ Create", HOT_RIGHT if recv or not L.is_local() else 0)
         st = "" if L.is_local() else L.status_line()
         up = sum(1 for p in L.photos if p.vote > 0)
         stars = sum(1 for p in L.photos if L.is_starred(p.id, p.starred))
@@ -1387,8 +1468,12 @@ class AlbumScreen(Screen):
         vis = self._filtered()
         L.photos_layout(vis)
         if not vis:
-            L.page_waits = not n
-            if n:
+            L.page_waits = not n and not L.is_local()
+            if recv:
+                d.text_wrap(SANS, 11, MARGIN + 20, P_GRID_Y + 80, DW - 2 * MARGIN - 40, 5, 0, CENTRE, DARK,
+                            "Pictures sent from your phone or computer are kept here. Tap + Receive, then send them "
+                            "with the LocalSend app.")
+            elif n:
                 d.text_wrap(SANS, 11, MARGIN, P_GRID_Y + 80, DW - 2 * MARGIN, 4, 0, CENTRE, DARK,
                             "No %s pictures in this album yet." % self.flt)
             return
@@ -1412,6 +1497,12 @@ class AlbumScreen(Screen):
         L = self.app.L
         vis = self._filtered()
         if e.type == "tap" and e.hot == HOT_BACK: self.app.pop(); return
+        if e.type == "localsend":   # (the LocalSend card closed: what came is made ours, then shown)
+            self.app.take_received(e.data.get("files") or [])
+            return
+        if e.type == "tap" and e.hot == HOT_RIGHT and L.cur_album == RECV_ALBUM:
+            self.app.localsend(kinds=["image"])
+            return
         if e.type == "tap" and e.hot == HOT_RIGHT and not L.is_local():
             al = L.album_of(L.cur_album)
             dr = CreateDraft("freeform", "photo_color", project_name=al.title if al else "CyberSlate Studio")
@@ -1444,7 +1535,7 @@ class AlbumScreen(Screen):
 # ---- Full-Screen Viewer: ★ Star, 👎/👍, Refine sheet, Rich Info + Palette + Lineage -----------------------------------
 (HOT_V_PREV, HOT_V_NEXT, HOT_V_INFO, HOT_V_UP, HOT_V_DOWN, HOT_V_CLOSE, HOT_V_SLEEP, HOT_V_DEL,
  HOT_V_STAR, HOT_V_REFINE, HOT_R_FIN40, HOT_R_FIN_TC, HOT_R_UPSCALE, HOT_R_EDIT, HOT_R_COMPOSE,
- HOT_R_TAG, HOT_R_CANCEL) = range(1, 18)
+ HOT_R_TAG, HOT_R_CANCEL, HOT_V_USE) = range(1, 19)
 HOT_LIN_PARENT0 = 40
 HOT_LIN_CHILD0 = 60
 SLEEP_ROW = 80.0
@@ -1456,6 +1547,7 @@ class View(Screen):
     def enter(self):
         L = self.app.L
         self.chrome, self.info_on, self.refine_on = True, False, False
+        self.using = ""   # a local picture on its way to ABVStudio (Use)
         self.info_page = self.info_pages = 0
         self.card_y0 = self.card_y1 = 0.0
         self.rich_info = {}
@@ -1693,8 +1785,8 @@ class View(Screen):
             x += rw + gap
             self.bar_button(d, HOT_V_INFO, x, by, iw, bh, "Hide" if self.info_on else "Info", self.info_on, pt=10.5)
         else:
-            dw_, iw = 180, 120
-            tot_w = nw + dw_ + iw + 2 * gap
+            dw_, uw, iw = 140, 110, 100
+            tot_w = nw + dw_ + uw + iw + 3 * gap
             x = (DW - tot_w) / 2
             d.round_rect(x, by + 10, nw, bh - 20, (bh - 20) / 2, WHITE)
             d.round_frame(x, by + 10, nw, bh - 20, (bh - 20) / 2, 1.5, GRAY)
@@ -1702,6 +1794,8 @@ class View(Screen):
             x += nw + gap
             self.bar_button(d, HOT_V_DEL, x, by, dw_, bh, "Delete", False, pt=11.0)
             x += dw_ + gap
+            self.bar_button(d, HOT_V_USE, x, by, uw, bh, "Sending\u2026" if self.using == q.id else "Use", self.using == q.id, pt=11.0)
+            x += uw + gap
             self.bar_button(d, HOT_V_INFO, x, by, iw, bh, "Hide" if self.info_on else "Info", self.info_on, pt=11.0)
 
         if self.refine_on: self._refine_card(d, q)
@@ -1762,14 +1856,54 @@ class View(Screen):
         L = self.app.L
         q = self._cur()
         if not q or not local_pic(q.id): return
+        orig = L.local_source(q.id)[0]
         try: os.unlink(L.pic_path("full", q.id))
         except OSError: self.app.logm("photos: %s not deleted" % q.id); self.app.redraw(RD_FAST); return
-        self.app.logm("photos: screenshot %s deleted" % q.id)
+        if recv_pic(q.id):   # (as it came, and its line in the index)
+            try: os.unlink(orig)
+            except OSError: pass
+            L.recv_index().pop(q.id, None); L.recv_save()
+        L.albums_key = None
+        self.app.logm("photos: %s %s deleted" % ("received picture" if recv_pic(q.id) else "screenshot", q.id))
         L.photos_load()
         if not L.photos: self.app.pop(); return
         L.view_i = min(L.view_i, len(L.photos) - 1)
         self.load()
         self.app.redraw(RD_FULL)
+
+    def _use_local(self):
+        """A picture of the Kindle's own as a reference for a new image: sent to ABVStudio once (it becomes a take
+        there), then Create opens with it, as Refine › Compose does for ABVStudio's own."""
+        L, a = self.app.L, self.app
+        q = self._cur()
+        if not q or not local_pic(q.id) or self.using: return
+        path, name, tid = L.local_source(q.id)
+        title = os.path.splitext(name)[0][:60] or "Picture"
+
+        def compose(take_id):
+            a.push(CreateScreen, CreateDraft("scene_compose", "photo_color", refs=[{"take_id": take_id, "title": title, "kind": "reference"}]))
+        if tid: compose(tid); return
+        if not a.wifi()[1]: a.toast("Wi-Fi is off", "Sending a picture to ABVStudio needs it"); return
+        try:
+            with open(path, "rb") as f: data = f.read(UPLOAD_MAX + 1)
+        except OSError: data = b""
+        if not data or len(data) > UPLOAD_MAX: a.toast("This picture can't be sent", "It is missing, or over 24 MB"); return
+        pid = q.id
+        self.using = pid
+
+        def done(ok, d_, err):
+            self.using = ""
+            take = (d_ or {}).get("take_id") if ok and isinstance(d_, dict) else ""
+            a.logm("photos: %s %s" % (pid, "is take %s at ABVStudio" % take if take else "not sent: %s" % err))
+            if take: L.local_uploaded(pid, take)
+            if a.top() is not self: return
+            if take: compose(take)
+            else:   # (an ABVStudio from before 2026-12-08 has no POST /studio/uploads: it answers 405, "Method Not Allowed")
+                a.toast("Could not send the picture", "ABVStudio needs its update first" if err in ("Not Found", "Method Not Allowed") else err or "")
+                a.redraw(RD_FAST)
+        a.logm("photos: sending %s to ABVStudio (%d bytes)" % (pid, len(data)))
+        L.ensure_net().studio_upload(data, name, done)
+        a.redraw(RD_FAST)
 
     def _jump_lineage(self, item):
         self.info_on = False
@@ -1817,8 +1951,10 @@ class View(Screen):
             self.app.redraw(RD_FLASH); return
 
         if e.hot == HOT_V_DEL and local_pic(q.id):
-            kit.Confirm.ask(self.app, e, "Delete this screenshot?", "The image file is removed from the Kindle.", self._do_delete)
+            kit.Confirm.ask(self.app, e, "Delete this picture?" if recv_pic(q.id) else "Delete this screenshot?",
+                            "The image file is removed from the Kindle.", self._do_delete)
             return
+        if e.hot == HOT_V_USE and local_pic(q.id): self._use_local(); return
 
         if self.info_on and e.hot == HOT_V_SLEEP: self.sleep_choose(q); self.app.redraw(RD_FAST); return
         if self.info_on and HOT_LIN_PARENT0 <= e.hot < HOT_LIN_PARENT0 + 4:
@@ -1860,10 +1996,61 @@ class View(Screen):
         else: self.chrome = not self.chrome; self.app.redraw(RD_FLASH)
 
 
+def take_inbox(a):
+    """What the system handed Images (slate's App(inbox=)): pictures sent to the LocalSend app in Settings
+    ({"kind":"localsend","files":[NAME…]}: the files in inbox/localsend/). Made ours, the item gone."""
+    for path, it in a.inbox_items():
+        if it.get("kind") == "localsend" and isinstance(it.get("files"), list):
+            a.take_received([os.path.join(a.inbox_dir(), "localsend", os.path.basename(str(n))) for n in it["files"]])
+        else: slate.log("photos: an inbox item that isn't pictures (%s): dropped" % it.get("kind", "?"))
+        try: os.unlink(path)
+        except OSError: pass
+
+
 class ImagesApp(slate.App):
     def __init__(self):
-        slate.App.__init__(self, "photos", ImagesHome)
+        slate.App.__init__(self, "photos", ImagesHome, inbox=take_inbox)
         self.L = Lib(self)
+
+    def take_received(self, paths):
+        """Pictures that came by LocalSend (paths in inbox/localsend/) into the Received album: each kept as it came
+        (received/orig/) and as a grey, screen-sized JPEG beside it (image_shrink: decoded apart). What isn't a
+        picture is deleted. The album shows them as each is ready."""
+        L = self.L
+        rd = L.pdir(RECV_ALBUM)
+        os.makedirs(os.path.join(rd, "orig"), exist_ok=True)
+        W, H = self.hello.get("fb_w", 1072), self.hello.get("fb_h", 1448)
+        stamp, n = time.strftime("%Y%m%d-%H%M%S"), 0
+        for src in paths:
+            name = os.path.basename(src)
+            ext = os.path.splitext(name)[1].lower()
+            if ext not in RECV_EXT or not os.path.isfile(src):
+                try: os.unlink(src)
+                except OSError: pass
+                continue
+            while True:
+                n += 1
+                pid = "recv-%s-%02d" % (stamp, n)
+                if pid not in L.recv_index() and not os.path.exists(os.path.join(rd, pid + ".jpg")): break
+            orig = os.path.join(rd, "orig", pid + ext)
+            try: os.replace(src, orig)
+            except OSError: self.logm("photos: %s not kept" % name); continue
+
+            def shrunk(v, err, pid=pid, orig=orig, name=name):
+                if not v:   # (not a picture after all)
+                    self.logm("photos: %s isn't a picture (%s): dropped" % (name, err))
+                    for f in (orig, os.path.join(rd, pid + ".jpg")):
+                        try: os.unlink(f)
+                        except OSError: pass
+                    return
+                L.recv_index()[pid] = {"w": v["w"], "h": v["h"], "name": name[:120], "orig": os.path.basename(orig), "take_id": ""}
+                L.recv_save()
+                L.albums_key = None
+                self.logm("photos: received %s as %s (%dx%d)" % (name, pid, v["w"], v["h"]))
+                t = self.top()
+                if isinstance(t, AlbumScreen) and L.cur_album == RECV_ALBUM: L.photos_load(); self.redraw(RD_FULL)
+                elif isinstance(t, (GalleryScreen, ImagesHome)): L.albums_load(); self.redraw(RD_FAST)
+            self.image_shrink(orig, os.path.join(rd, pid + ".jpg"), W, H, shrunk, 85)
 
     def open_take_list(self, items, chosen_id, title=""):
         """Open View on an arbitrary list of studio takes (from BatchScreen, Favorites, or Lineage)."""

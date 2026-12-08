@@ -2,6 +2,6 @@
  "name": "Talk",
  "what": "Call the Studio's voices: they listen and talk at once",
  "icon": [["arc", 0, 18, 37, 13, 200, 340, 1], ["disc", -35, 6, 12, 1], ["disc", 35, 6, 12, 1], ["arc", 0, -6, 27, 5, 232, 308, 1]],
- "after": "debate",
+ "after": "music",
  "net": 1
 }

@@ -14,7 +14,8 @@
  *       is deleted.
  *   A Python app: app.localsend(kinds=…) (pyapp.c), the files moved into its own inbox folder.
  *   The LocalSend app (Settings): the same card with every kind, and where each thing goes: a book to the Reader's
- *       folder, audio to Audiobooks (one book a send), anything else to the Kindle's `received` folder; a text is
+ *       folder, audio to Audiobooks (one book a send), a picture to Images (its inbox: it files them into its
+ *       Received album), anything else to the Kindle's `received` folder; a text is
  *       kept and can go to Journal. Its list says what came and where it went. Nothing here deletes.
  *
  * The helper is not trusted: a path it names must be SESSION/NAME under the spool and a plain file (never a link)
@@ -487,7 +488,9 @@ static void books_dir(char *o, size_t n) {   /* the Reader's first folder (app_r
 /* (rossini.h) each thing to where it belongs, and into the LocalSend app's list: a book to the Reader's folder, audio
  * to Audiobooks (a folder of its own a send), a text kept for Journal, anything else to `received` */
 void localsend_route(const LsItem *it, int n) {
-	char dst[1200], dir[900], adir[900] = "", folder[100], day[16];
+	char dst[1200], dir[900], adir[900] = "", folder[100], day[16], *pics = NULL;   /* PICS: Images' inbox item, as it grows */
+	size_t pl = 0, pc = 0;
+	int npics = 0;
 	hist_load();
 	int naudio = 0, moved = 0;
 	time_t now = time(NULL);
@@ -526,7 +529,8 @@ void localsend_route(const LsItem *it, int n) {
 				for (int k = 2; k < 100 && !lstat(adir, &st); k++) snprintf(adir, sizeof(adir), "%s/%s (%d)", abook_root(), folder, k);   /* (never into a book that is there) */
 			}
 			snprintf(dir, sizeof(dir), "%s", adir), where = "Audiobooks";
-		} else snprintf(dir, sizeof(dir), "%s", received_dir());
+		} else if (it[i].kind == LS_IMAGE && !pyapp_inbox_path("photos", "localsend", dir, sizeof(dir))) where = "Images";   /* (its inbox: it files them) */
+		else snprintf(dir, sizeof(dir), "%s", received_dir());
 		if (localsend_move(it[i].path, dir, dst, sizeof(dst))) {   /* (its place won't take it: not lost) */
 			logm("localsend: %s couldn't be moved to %s (%s)", base, dir, strerror(errno));
 			where = "received";
@@ -534,7 +538,14 @@ void localsend_route(const LsItem *it, int n) {
 		}
 		hist_add(it[i].kind, it[i].from, strrchr(dst, '/') + 1, where), moved++;
 		logm("localsend: %s is %s", base, dst);
+		if (!strcmp(where, "Images")) {
+			const char *b = strrchr(dst, '/') + 1;
+			const char *lead = npics++ ? "," : "{\"kind\":\"localsend\",\"files\":[";
+			json_put(&pics, &pl, &pc, lead, strlen(lead));
+			json_quote(&pics, &pl, &pc, b, strlen(b));
+		}
 	}
+	if (pics) json_put(&pics, &pl, &pc, "]}", 2), pyapp_inbox("photos", pics), free(pics);   /* Images takes them: now if it runs, else as it opens */
 	if (moved) hist_save();
 }
 static void app_done(const LsItem *it, int n, const char *why, void *ctx) { (void)why, (void)ctx, localsend_route(it, n); }
@@ -572,13 +583,14 @@ static void app_draw(void) {
 		else snprintf(l, sizeof(l), "%s", r->name);
 		text_box(SEMI, 11, MARGIN, y + 4, nw, 36, LEFT, BLACK, l);
 		snprintf(l, sizeof(l), "from %s \xc2\xb7 %s", r->from, text ? (r->where[0] ? "a text" : "a text, in Journal") : !strcmp(r->where, "received") ?
-			 "in the folder \xe2\x80\x9creceived\xe2\x80\x9d" : !strcmp(r->where, "Books") ? "in Books" : "in Audiobooks");
+			 "in the folder \xe2\x80\x9creceived\xe2\x80\x9d" : !strcmp(r->where, "Books") ? "in Books" : !strcmp(r->where, "Images") ?
+			 "in Images \xe2\x80\xba Received" : "in Audiobooks");
 		text_box(SANS, 9, MARGIN, y + 38, nw, 30, LEFT, DARK, l);
 		if (journal) small_button(HOT_JOURNAL0 + i, DW - MARGIN - 176, y + 8, 176, 54, "To Journal", 0);
 		line(MARGIN, y + 72, DW - MARGIN, y + 72, 1, GRAY);
 	}
 	text_wrap(SANS, 9, MARGIN, DH - 96, w, 2, 0, CENTRE, GRAY,
-		  "Books go to Books, audio to Audiobooks, everything else to the Kindle's \xe2\x80\x9creceived\xe2\x80\x9d folder.");
+		  "Books go to Books, audio to Audiobooks, pictures to Images, everything else to the Kindle's \xe2\x80\x9creceived\xe2\x80\x9d folder.");
 }
 static void app_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
