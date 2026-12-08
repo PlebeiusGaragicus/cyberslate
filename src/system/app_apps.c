@@ -2,7 +2,7 @@
  * app_apps.c — Apps launcher, Settings folder, app registry (C_APPS + discovered Python apps),
  * per-app Settings page (hold a tile), Wordmark picker, and built-in tile icons.
  *
- * First page(s): first-party built-in apps (Settings, then Music and Talk, last).
+ * First page(s): first-party built-in apps (Settings, then the Experiments folder, last).
  * Next page(s): Vibe code followed by vibe-coded apps (outline tiles, never on the first page).
  */
 #include <ctype.h>
@@ -871,11 +871,11 @@ void icon_photos(double cx, double cy, double s, int g) {
 	disc(x + w * 0.74, y + h * 0.3, s * 0.07, g);
 }
 
-/* the C apps: in Apps (util 0) in this order, then the Utilities folder's (util 1). The Python apps have no row here:
+/* the C apps: in Apps (util 0) in this order, then the Utilities folder's (util 1; Experiments' are util 2). The Python apps have no row here:
  * each is found in its folder and put among these by its app.json (apps_build, below). The order is the user's
  * (2026-12-08, four to a row): Kindle · Agent · Calendar · Journal / Read Along · Storytime · Podcasts · Audiobooks /
- * Papers · Messages · Images · Agora / Academy · Math · Cashu · Settings / Music · Talk (the Python ones: their
- * app.json's "after"; Music and Talk after Settings, the user: "Move Music and Talk last.. after settings"). Those are
+ * Papers · Messages · Images · Agora / Academy · Math · Settings · Experiments (the Python ones: their app.json's
+ * "after"; Experiments a folder, util 2: Cashu, Talk, Music, the user, 2026-12-08). Those are
  * the first-party apps, built in, which the slate can't change: Apps' first page(s). The Vibe code app and the
  * vibe-coded apps after it start a page of their own (apps_slots; the user, 2026-12-02). */
 #pragma GCC diagnostic push
@@ -891,6 +891,7 @@ static const RApp C_APPS[] = {
 	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap},
 	{"butler", "Voice mode", "Talk with the Agent", icon_agent_call, -1, &agent_call_screen, 1},
 	{"utilities", "Settings", "Wi-Fi, SSH and more!", icon_utilities, 0, NULL, 0},
+	{"experiments", "Experiments", "Cashu, Talk, Music", icon_experiments, 0, NULL, 0},   /* (a folder: util 2; the user, 2026-12-08) */
 	/* Vibe-coded C apps placed after Settings on page 2 until ported to Python */
 	{"pinknoise", "Pink Noise", "Rain, fire, waves… mixed", icon_pinknoise, 0, &pinknoise_screen, 0, pinknoise_tick, .vibe = 1},
 	{"hotspot", "Hotspot Hunt", "Which way is the router?", icon_hotspot, 0, &hotspot_screen, 0, .vibe = 1},
@@ -954,7 +955,7 @@ static int apps_find(const char *id) {
 static void apps_insert(int at, const PyRow *r) {
 	if (napps == APPS_MAX) return;
 	memmove(&APPS_[at + 1], &APPS_[at], (size_t)(napps - at) * sizeof(RApp));
-	RApp a = {.id = r->id, .name = r->name, .what = r->what, .util = r->tile ? (r->util ? 1 : 0) : -1, .screen = r->screen, .net = r->net,
+	RApp a = {.id = r->id, .name = r->name, .what = r->what, .util = r->tile ? (r->util == 2 ? 2 : r->util ? 1 : 0) : -1, .screen = r->screen, .net = r->net,
 		  .py_settings = r->settings, .py = 1, .icon_ops = r->icon_ops, .vibe = r->vibe, .icon_svg = r->icon_svg,
 		  .making = r->making, .unmade = r->unmade};
 	for (size_t i = 0; i < sizeof(GLYPHS) / sizeof(GLYPHS[0]); i++)
@@ -979,10 +980,10 @@ static void apps_build(void) {
 	}
 	for (int i = 0; i < n; i++) {   /* the rest, in the order found: the last of the apps; no tile: the table's end */
 		if (placed[i] || py[i].last) continue;
-		int at = py[i].tile ? apps_find("cashu") : napps;
+		int at = py[i].tile ? apps_find("utilities") : napps;
 		if (py[i].tile && py[i].vibe) {   /* (a vibe-coded app: the last of those, after Settings) */
 			at = apps_find("utilities") + 1;
-			while (at < napps && APPS_[at].util == 0) at++;   /* (past the core apps after Settings: Music, Talk) */
+			while (at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2)) at++;   /* (past the Experiments folder and its apps) */
 		} else if (at < 0) at = apps_find("utilities");
 		apps_insert(at < 0 ? napps : at, &py[i]), placed[i] = 1;
 	}
@@ -990,8 +991,8 @@ static void apps_build(void) {
 					 * app: the first of their page (before Settings until 2026-12-02) */
 		if (placed[i]) continue;
 		int at = apps_find("utilities");
-		if (at >= 0) for (at++; at < napps && APPS_[at].util == 0 && !APPS_[at].vibe; at++) {}   /* (after the core apps
-			   * that follow Settings: Music, Talk; the user, 2026-12-08) */
+		if (at >= 0) for (at++; at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2) && !APPS_[at].vibe; at++) {}   /* (after
+			   * the core rows that follow Settings: the Experiments folder and its apps; 2026-12-08) */
 		apps_insert(at < 0 || !py[i].tile ? napps : at, &py[i]);
 	}
 }
@@ -1143,7 +1144,7 @@ static void unread_badge(double cx, double cy) {   /* Messages: White Noise's un
  * e-ink rule), a dot a page at the foot, the one shown filled. Utilities is one page.
  * Two parts (the user, 2026-12-02: "The first page is for 'first party' apps which are built-in and cannot be
  * modified"; the Vibe code app the first of the second page, "all vibe coded apps follow it and are never shown on the
- * first page"): the core tiles (Settings, then Music and Talk since 2026-12-08) fill the first page (more than a page
+ * first page"): the core tiles (Settings, then Experiments since 2026-12-08) fill the first page (more than a page
  * of them: the next ones), and the Vibe code app and the vibe-coded apps start on a new page however much room the one
  * before has left. No vibe-coded tile shown: no page for it. */
 #define PAGE_ROWS 5
@@ -1188,10 +1189,11 @@ static void making_ring(double cx, double cy, double r, double p) {   /* how far
 	ring(cx, cy, r, 5, LIGHT);
 	if (p > 0.01) arc(cx, cy, r, 5, -90, -90 + 360 * (p > 0.999 ? 0.999 : p), BLACK);
 }
-static int util_page;   /* the Settings folder's page shown (more than a page of tiles since 2026-12-05: Providers) */
+static int util_page, folder = 1;   /* (folder: 1 Settings, 2 Experiments) */
+/* the Settings folder's page shown (more than a page of tiles since 2026-12-05: Providers) */
 static int util_count(void) {
 	int n = 0;
-	for (int i = 0; i < NAPPS; i++) n += APPS_[i].util == 1 && !app_hidden(APPS_[i].id);
+	for (int i = 0; i < NAPPS; i++) n += APPS_[i].util == folder && !app_hidden(APPS_[i].id);
 	return n;
 }
 static int util_pages(void) { int n = util_count(), ps = page_size(); return n ? (n + ps - 1) / ps : 1; }
@@ -1243,7 +1245,7 @@ int apps_info(const char *id) {   /* app ID's page (the deep link apps:info:ID, 
 static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was one */
 	if (e->hot < HOT_APP0 || e->hot >= HOT_APP0 + NAPPS) return 0;
 	const RApp *a = &APPS_[e->hot - HOT_APP0];
-	int special = !strcmp(a->id, "kindle") || !strcmp(a->id, "utilities");
+	int special = !strcmp(a->id, "kindle") || !strcmp(a->id, "utilities") || !strcmp(a->id, "experiments");
 	if (a->py && a->making >= 0 && a->unmade && (e->type == EV_TAP || e->type == EV_HOLD)) {   /* (being written: how it goes) */
 		char link[96];
 		snprintf(link, sizeof(link), "vibecoder:build:%s", a->id);
@@ -1258,6 +1260,7 @@ static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was 
 	if (!strcmp(a->id, "kindle")) { logm("apps: return to Kindle"); quit = 1; }   /* (no delay: a 2.5 s guard was tried and
 						removed the same evening, the user: "not having it return … a poor choice") */
 	else if (!strcmp(a->id, "utilities")) push(&settings_screen);
+	else if (!strcmp(a->id, "experiments")) push(&experiments_screen);
 	else rossini_open(a->id);
 	return 1;
 }
@@ -1513,10 +1516,10 @@ Screen apps_screen = {.name = "apps", .enter = apps_enter, .draw = apps_draw, .e
  * opened", and Screensaver) */
 static void util_draw(void) {
 	clear_screen(WHITE);
-	header("Settings", NULL, 0);
+	header(folder == 2 ? "Experiments" : "Settings", NULL, 0);
 	int n = util_pages();
 	if (util_page >= n) util_page = n - 1;
-	grid(1, GRID_Y);   /* (where Apps' grid is: HEADER_H + 30 until 2026-11-11, the user: "not aligned perfectly with the app picker") */
+	grid(folder, GRID_Y);   /* (where Apps' grid is: HEADER_H + 30 until 2026-11-11, the user: "not aligned perfectly with the app picker") */
 	double gap = 34, x0 = DW / 2 - (n - 1) * gap / 2;   /* (its pages' dots, as Apps': only when there are two) */
 	for (int i = 0; n > 1 && i < n; i++) {
 		if (i == util_page) disc(x0 + i * gap, DH - 36, 7, BLACK);
@@ -1535,9 +1538,13 @@ static void util_event(const Ev *e) {
 	}
 	if (e->type == EV_TAP && e->hot == HOT_BACK) pop();
 }
-static void util_enter(void) { util_page = 0; }
+static void util_enter(void) { util_page = 0, folder = 1; }
+static void exp_enter(void) { util_page = 0, folder = 2; }
 static void util_resume(void) { rossini_app_closed(); }
 Screen settings_screen = {.name = "utilities", .enter = util_enter, .draw = util_draw, .event = util_event, .resume = util_resume, .moves = 1};
+/* Experiments: the same folder, its apps the ones not yet settled (the user, 2026-12-08: "an 'expiriment' folder that
+ * comes after Settings and we can put Cashu, Talk and Music inside it"): app.json "util": 2 */
+Screen experiments_screen = {.name = "experiments", .enter = exp_enter, .draw = util_draw, .event = util_event, .resume = util_resume, .moves = 1};
 
 /* (the field, one line typed in: apps_field, field.c since 2026-11-13, shared with Bitchit) */
 

@@ -5,7 +5,7 @@ have a dot(s)") on the Mac by real touches, two rows a page (KAPPS_APPS_ROWS=2) 
 a swipe left shows the next page, its first tile opens the ninth app (Papers), a swipe right goes back, and there is no
 page before the first or after the last. The pages are in two parts (2026-12-02: "The first page is for 'first party'
 apps … the first app on the second page is the 'Vibe code' app and all vibe coded apps follow it and are never shown
-on the first page"): the built-in apps end with Settings, the page they end on keeps its empty places, and the next
+on the first page"): the built-in apps end with Settings and the Experiments folder (2026-12-08), and the next
 page starts with Vibe code, the vibe-coded apps after it.
 Usage: python3 -I tools/apps-pages-test.py [BUILD_DIR/rossini-host]
 """
@@ -34,13 +34,16 @@ s.tap(40, 44, 1.0)
 s.tap(292, 148, 1.2)                             # … then the vibe-coded apps: Pink Noise
 check("… and a vibe-coded app follows it", s.logged("apps: open pinknoise"))
 s.tap(40, 44, 1.0)
-s.swipe(150, 500, 600, 500)                      # the second page: Papers … Talk, Settings, and two places left empty
+s.swipe(150, 500, 600, 500)                      # the second page: Papers … Math, Settings, Experiments
 n = len(s.logtext())
-s.tap(466, 324, 1.0); s.tap(641, 324, 1.0)       # (its seventh and eighth places)
-check("the built-in apps' last page keeps its empty places: no vibe-coded app there", pages()[-1] == "2 of 3" and "apps: open" not in s.logtext()[n:], s.logtext()[n:])
-s.tap(292, 324, 1.2)                             # its sixth: Settings, the last of the built-in
+s.tap(466, 324, 1.2)                             # its seventh: Settings
 s.tap(117, 148, 1.2)                             # (the folder's first: Wi-Fi)
-check("Settings is the last of the built-in apps", "apps: open wifi" in s.logtext()[n:], s.logtext()[n:])
+check("Settings is the second-last of the built-in apps", "apps: open wifi" in s.logtext()[n:], s.logtext()[n:])
+s.tap(40, 44, 1.0); s.tap(40, 44, 1.0)
+n = len(s.logtext())
+s.tap(641, 324, 1.2)                             # its eighth: the Experiments folder (2026-12-08), the last of the built-in
+s.tap(117, 148, 1.2)                             # (the folder's first shown: Talk; Cashu is hidden in the seed)
+check("Experiments is the last of the built-in apps: Talk inside", "open talk" in s.logtext()[n:], s.logtext()[n:])
 s.tap(40, 44, 1.0); s.tap(40, 44, 1.0)
 s.swipe(600, 500, 150, 500)
 s.swipe(150, 500, 600, 500)

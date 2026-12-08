@@ -2,7 +2,8 @@
  "name": "Cashu",
  "what": "eCash purse, mints and seeds",
  "icon": "cashu",
- "after": "math",
+ "after": "experiments",
  "vault": 1,
- "net": 1
+ "net": 1,
+ "util": 2
 }

@@ -2097,6 +2097,10 @@ static void manifest_load(PyApp *a) {
 		else if (k >= 0 && t[k].type == J_ARR) a->icon_ops = strndup(b + t[k].start, (size_t)(t[k].end - t[k].start));
 		a->net = mf_flag(b, t, "net", 0), a->notile = !mf_flag(b, t, "tile", 1), a->online = mf_flag(b, t, "online", 0);
 		a->last = mf_flag(b, t, "last", 0), a->util = !a->vibe && mf_flag(b, t, "util", 0);
+		if (a->util) {   /* ("util": 2: the Experiments folder, 2026-12-08) */
+			int k = json_get(b, t, 0, "util");
+			if (k >= 0 && t[k].type == J_PRIM && json_int(b, t, k) == 2) a->util = 2;
+		}
 		k = json_get(b, t, 0, "switches");
 		for (int i = 0, e; k >= 0 && t[k].type == J_ARR && a->nsw < PA_NSW && (e = json_at(t, k, i)) >= 0; i++) {
 			if (t[e].type != J_OBJ) continue;

@@ -52,6 +52,21 @@ void icon_utilities(double cx, double cy, double s, int g) {
 	disc(gx, gy, m * 0.36, g);
 	disc(gx, gy, m * 0.15, ink);
 }
+/* Experiments (2026-12-08): a flask, a third full, two bubbles over it (a folder of apps not yet settled) */
+void icon_experiments(double cx, double cy, double s, int g) {
+	int ink = g == WHITE ? BLACK : WHITE;
+	double t = s * 0.06, nw = s * 0.16, top = cy - s * 0.30, neck = cy - s * 0.06, bot = cy + s * 0.30, bw = s * 0.30;
+	double body[] = {cx - nw / 2, top, cx + nw / 2, top, cx + nw / 2, neck, cx + bw, bot, cx - bw, bot, cx - nw / 2, neck};
+	polygon(body, 6, g);
+	double in = t * 1.1, k = (bot - neck) / (bw - nw / 2), ly = cy + s * 0.08;   /* (the glass: the shape again, inside) */
+	double lx = nw / 2 + (ly - neck) / k;
+	double glass[] = {cx - nw / 2 + in, top, cx + nw / 2 - in, top, cx + nw / 2 - in, neck + in * 0.4, cx + lx - in * 0.6, ly,
+			  cx - lx + in * 0.6, ly, cx - nw / 2 + in, neck + in * 0.4};
+	polygon(glass, 6, ink);
+	line(cx - nw / 2 - t * 0.8, top, cx + nw / 2 + t * 0.8, top, t, g);   /* (its lip) */
+	disc(cx + s * 0.02, cy - s * 0.42, s * 0.035, g);
+	disc(cx + s * 0.10, cy - s * 0.48, s * 0.025, g);
+}
 void icon_wifi_tile(double cx, double cy, double s, int g) { icon_wifi(cx, cy + s * 0.06, s, 1, g); }
 void icon_battery_tile(double cx, double cy, double s, int g) {   /* (2026-11-08) a battery, three quarters full */
 	double w = s * 0.62, h = s * 0.34, x = cx - w / 2 - s * 0.03, y = cy - h / 2, t = s * 0.05;

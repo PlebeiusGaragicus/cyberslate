@@ -31,7 +31,7 @@ int app_hideable(const char *id) {   /* an app with a tile on Apps; not Kindle, 
 				      * 2026-11-30, ticket #121: "I don't think that we should allow for the option of
 				      * hiding or disabling settings or utility apps"): one hidden before then is shown again */
 	const RApp *r = rapp(id);
-	return strcmp(id, "kindle") && strcmp(id, "utilities") && !(r && r->util == 1);
+	return strcmp(id, "kindle") && strcmp(id, "utilities") && strcmp(id, "experiments") && !(r && r->util == 1);
 }
 int app_hidden(const char *id) {
 	for (int i = 0; i < nmemo; i++)
@@ -67,7 +67,7 @@ static int rows(int *out) {   /* the hideable apps with a tile, in Apps' order *
 	int n = 0;
 	for (int i = 0; i < rapps_n(); i++) {
 		const RApp *a = rapp_at(i);
-		if (a->util == 0 && (a->icon || a->py) && app_hideable(a->id)) out[n++] = i;
+		if ((a->util == 0 || a->util == 2) && (a->icon || a->py) && app_hideable(a->id)) out[n++] = i;
 	}
 	return n;
 }
@@ -83,10 +83,10 @@ static void hidden_draw(void) {
 		int shown = !app_hidden(a->id);
 		double cx = MARGIN + 30, cy = y + ROW / 2, s = 56;
 		tile_dark_begin();   /* (dark mode: as in light, tiles.c) */
-		if (a->util) dotted_frame(cx, cy, s, 0), rapp_icon(a, cx, cy, s * 0.78, shown ? BLACK : GRAY);   /* (as in the grid) */
+		if (a->util == 1) dotted_frame(cx, cy, s, 0), rapp_icon(a, cx, cy, s * 0.78, shown ? BLACK : GRAY);   /* (as in the grid) */
 		else if (shown) icon_tile(cx, cy, s), rapp_icon(a, cx, cy, s * 0.78, WHITE);
 		else round_frame(cx - s / 2, cy - s / 2, s, s, s * 0.24, 2, GRAY), rapp_icon(a, cx, cy, s * 0.78, GRAY);
-		tile_dark_end(cx, cy, s, a->util || !shown);
+		tile_dark_end(cx, cy, s, a->util == 1 || !shown);
 		double tx = MARGIN + 80, tw = DW - MARGIN - SWITCH_W - 20 - tx;
 		text_box(SEMI, 10.5, tx, y + 4, tw, 40, LEFT, shown ? BLACK : GRAY, a->name);
 		char sub[120];

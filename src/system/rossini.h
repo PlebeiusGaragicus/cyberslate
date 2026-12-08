@@ -28,7 +28,7 @@ void icon_journal(double cx, double cy, double s, int g), icon_dreamcatcher(doub
 
 /* tiles.c: shared app tile icons and dark-mode tile wrappers */
 void icon_bitcoin_b(double cx, double cy, double s, int g);
-void icon_utilities(double cx, double cy, double s, int g);
+void icon_utilities(double cx, double cy, double s, int g), icon_experiments(double cx, double cy, double s, int g);
 void icon_wifi_tile(double cx, double cy, double s, int g);
 void icon_battery_tile(double cx, double cy, double s, int g);
 void dotted_frame(double cx, double cy, double s, double out);
@@ -76,11 +76,11 @@ void icon_wordmark(double cx, double cy, double s, int g);
 void apps_wordmark_next(int draw);   /* cycle CYBERSLATE wordmark font; DRAW refreshes bar now */
 int rossini_awake(void);             /* 0 from sleep power 1 until wake repaint */
 void apps_page_head(const char *id, int hot_open);   /* (app_apps.c) the top row of app ID's page: tile, name, a small Open (for a page a Python app draws) */
-extern Screen apps_screen, settings_screen, news_screen, app_info_screen;   /* (app_info_screen: an app's Settings, from holding it) */
+extern Screen apps_screen, settings_screen, experiments_screen, news_screen, app_info_screen;   /* (app_info_screen: an app's Settings, from holding it) */
 /* THE table of apps (app_apps.c APPS_, 2026-11-12: until then main.c had its own list of names and screens, an if-chain
  * in rossini_open and a list of the ones that need Wi-Fi, and launch.sh a fourth list). id: what `rossini ID`,
- * rossini_open(ID) and launch.sh take; name, what, icon: its tile; util: 0 on Apps' grid, 1 in the Utilities folder, -1
- * no tile; screen: its first screen (NULL: opened by code of its own: rossini_open, Apps); net: opening it turns Wi-Fi
+ * rossini_open(ID) and launch.sh take; name, what, icon: its tile; util: 0 on Apps' grid, 1 in the Utilities folder, 2
+ * in the Experiments folder, -1 no tile; screen: its first screen (NULL: opened by code of its own: rossini_open, Apps); net: opening it turns Wi-Fi
  * on if it's off; tick: called each second whatever is in front (work that outlives its screens); online: called when
  * Wi-Fi connects or drops (both NULL for most; until 2026-11-12 main.c named them one by one) */
 typedef struct {

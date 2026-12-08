@@ -18,7 +18,7 @@ typedef struct {
 	const char *icon_svg;   /* path to icon.svg, or NULL */
 	double making;          /* build progress 0..1; < 0 if not building */
 	int unmade;             /* pending tile with no code yet */
-	int util;               /* Settings folder tile ("util": 1; core apps only) */
+	int util;               /* Settings folder tile ("util": 1), Experiments folder ("util": 2); core apps only */
 } PyRow;
 
 #define PYSET_MAX 64

@@ -320,7 +320,7 @@ static void headphones(int b) {   /* (prog_headphones: Play, with none of our pl
 static int from_apps;   /* `rossini apps`: Apps is at the bottom of the stack, the app chosen above it */
 static int closes_app(void) {
 	Screen *t = top_drawn();   /* (the screen drawn: under a menu too, 2026-10-31) */
-	if (t == &settings_screen) return 0;   /* (a folder: ‹ back to Apps) */
+	if (t == &settings_screen || t == &experiments_screen) return 0;   /* (a folder: ‹ back to Apps) */
 	if (pyapp_depth(t) > 1) return 0;       /* (a Python app's screen further in: ‹, as its C screens had) */
 	return depth_drawn() == (from_apps ? 2 : 1) ||
 	       (apps_depth && depth_drawn() == apps_depth + 1 && t != &app_info_screen)   /* (an app of Apps', not its Settings) */
@@ -548,7 +548,7 @@ int prog_start_parse(const char *app, Start *st) {
 		app = pyid;
 	}
 	st->light = !strcmp(app, "apps:status") || !strcmp(app, "apps:light");
-	st->util = !strcmp(app, "apps:utilities") || !strcmp(app, "apps:settings");
+	st->util = !strcmp(app, "apps:utilities") || !strcmp(app, "apps:settings") ? 1 : !strcmp(app, "apps:experiments") ? 2 : 0;
 	st->info = !strncmp(app, "apps:info:", 10) ? app + 10 : NULL;
 	if (st->light || st->util || st->info) app = "apps";
 	for (size_t i = 0; i < sizeof(OPENS) / sizeof(OPENS[0]); i++)
@@ -575,7 +575,7 @@ void prog_start_push(const Start *st) {
 		resume_last(1, "a deploy");
 	}
 	if (st->light) status_open_soon();
-	if (st->util) push(&settings_screen);
+	if (st->util) push(st->util == 2 ? &experiments_screen : &settings_screen);
 	if (st->info && !apps_info(st->info)) fprintf(stderr, "rossini: no app %s\n", st->info);
 	if (st->st == 3) push(&storytime_story_screen);
 	else if (st->st) push(&storytime_new_screen);
@@ -688,7 +688,7 @@ Screen *prog_inner_screen(const char *n) {   /* `shot APP+NAME`: a screen furthe
 		{"podcast_show", &podcast_show_screen}, {"podcast_search", &podcast_search_screen},
 		{"podcast_notes", &podcast_notes_screen}, {"podcast_actions", &podcast_actions_screen}, {"podcast_sleep", &ab_doze_screen}, {"player_mark", &player_mark_screen}, {"ssh_share", &ssh_share_screen}, {"ssh_forget", &ssh_forget_screen}, {"listen_sleep", &reader_doze_screen},
 		{"bitchat_dm", &bitchat_dm_screen}, {"bitchat_name", &bitchat_name_screen},
-		{"utilities", &settings_screen}, {"settings", &settings_screen}, {"status", &status_screen},
+		{"utilities", &settings_screen}, {"settings", &settings_screen}, {"experiments", &experiments_screen}, {"status", &status_screen},
 		{"lock", &lock_screen}, {"power_menu", &power_menu_screen}, {"power_opts", &power_opts_screen}, {"screenshot", &screenshot_screen}, {"markup", &markup_screen}, {"button", &button_screen}, {"unlock_set", &unlock_set_screen}, {"unlock_check", &unlock_check_screen}, {"ticket", &ticket_screen}, {"ticket_more", &ticket_more_screen}, {"vibecode_new", &tickets_new_screen}, {"tickets_new", &tickets_new_screen}, {"vibecode_filed", &tickets_filed_screen}, {"tickets_filed", &tickets_filed_screen}, {"wifinet", &wifinet_screen},
 		{"pn_mixes", &pn_mixes_screen}, {"pn_timer", &pn_timer_screen}, {"pn_doze", &pn_doze_screen}, {"pn_headphones", &pn_out_screen},
 		{"confirm", &confirm_screen},
@@ -716,7 +716,7 @@ Screen *prog_sleep_screen(const char **mode_) {   /* today, photo, none or a Pyt
 	*mode_ = mode;
 	return s;
 }
-int prog_is_apps(Screen *t) { return t == &apps_screen || t == &settings_screen; }
+int prog_is_apps(Screen *t) { return t == &apps_screen || t == &settings_screen || t == &experiments_screen; }
 void prog_tick(void) {
 	calsync_tick();      /* (the header's sync arrows, where an app asks for them) */
 	nightshift_tick();   /* (dark mode at the night's start and end: app_nightshift.c) */
