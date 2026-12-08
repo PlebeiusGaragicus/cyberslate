@@ -814,9 +814,9 @@ static void corner_mask(double kx, double ky, int sx, int sy, double r, int g) {
  * and make a new photos app icon"); Photos' is icons/photos.png (Hokusai's Great Wave as a tilted polaroid, once the
  * user has picked one of tools/make-photos-icon.py's candidates), the drawn print until then */
 static int tile_picture(int k, const char *file, double cx, double cy, double s, int g) {
-	static Gray pics[2];
-	static int tried_ws[2];
-	static long tried_mts[2];   /* (the file's time: a new one, deployed while we run, is loaded again) */
+	static Gray pics[3];
+	static int tried_ws[3];
+	static long tried_mts[3];   /* (the file's time: a new one, deployed while we run, is loaded again) */
 #define pic pics[k]
 #define tried_w tried_ws[k]
 #define tried_mt tried_mts[k]
@@ -849,6 +849,16 @@ void icon_socrates(double cx, double cy, double s, int g) {   /* Debate's: Socra
 	round_frame(cx - s * 0.36, cy - s * 0.30, s * 0.72, s * 0.50, s * 0.12, s * 0.05, g);
 	double tl[] = {cx - s * 0.16, cy + s * 0.18, cx - s * 0.26, cy + s * 0.36, cx + s * 0.02, cy + s * 0.18};
 	polygon(tl, 3, g);
+}
+void icon_academy(double cx, double cy, double s, int g) {   /* the Academy's (Plato's app): Raphael's Plato, finger
+	raised (The School of Athens; the user, 2026-12-08: "a new image for the Academy app … a famous depiction"), or (no
+	file) a pediment on three columns */
+	if (tile_picture(2, "academy.png", cx, cy, s, g)) return;
+	double w = s * 0.70, x = cx - w / 2, top = cy - s * 0.30, t = s * 0.05;
+	double ped[] = {x - t, top + s * 0.16, cx, top, x + w + t, top + s * 0.16};
+	polygon(ped, 3, g);
+	for (int c = 0; c < 3; c++) fill_rect(x + t + c * (w - 3 * t) / 2, top + s * 0.20, t * 1.4, s * 0.34, g);
+	fill_rect(x - t, cy + s * 0.26, w + 2 * t, t * 1.2, g);
 }
 void icon_photos(double cx, double cy, double s, int g) {
 	if (tile_picture(1, "photos.png", cx, cy, s, g)) return;
@@ -930,7 +940,7 @@ static RApp APPS_[APPS_MAX];
 static int napps, apps_built = -1;   /* (pyapp_scans() as the table was built) */
 /* the system's glyphs an app.json may name ("icon": "book"); its own shapes: icon_ops_draw */
 static const struct { const char *name; void (*fn)(double cx, double cy, double s, int g); } GLYPHS[] = {
-	{"cards", icon_quizme}, {"journal", icon_journal_paper}, {"picture", icon_photos}, {"socrates", icon_socrates}, {"bitcoin", icon_bitcoin_b},
+	{"cards", icon_quizme}, {"journal", icon_journal_paper}, {"picture", icon_photos}, {"socrates", icon_socrates}, {"academy", icon_academy}, {"bitcoin", icon_bitcoin_b},
 	{"eye", icon_cyber_eye}, {"checklist", icon_todo}, {"book", icon_readalong}, {"robot", icon_robot}, {"agent", icon_agent},
 	{"calendar", icon_calendar_page}, {"newspapers", icon_news_pile}, {"papers", icon_papers}, {"podcast", icon_podcasts},
 	{"cassette", icon_audiobooks}, {"storybook", icon_storytime}, {"dreamcatcher", icon_dreamcatcher}, {"compass", icon_hotspot},
@@ -1111,7 +1121,7 @@ static void app_tile(int i, double cx, double cy, double s) {
 		glyph on white in a ring of dots, no line under its name; the user, 2026-11-13) */
 	else if (a->vibe) {   /* a vibe-coded app: an outline, the glyph in black (a picture: framed). The Vibe code app,
 				* the first of their page, is core: a black tile as the first page's */
-		if (a->icon == icon_socrates) rapp_icon(a, cx, cy, s * 0.78, WHITE);
+		if (a->icon == icon_socrates || a->icon == icon_academy) rapp_icon(a, cx, cy, s * 0.78, WHITE);
 		else round_rect(cx - s / 2, cy - s / 2, s, s, s * 0.24, WHITE), rapp_icon(a, cx, cy, s * 0.78, BLACK);
 		round_frame(cx - s / 2, cy - s / 2, s, s, s * 0.24, 4 * k, BLACK);
 	} else tile(i, cx, cy, s);

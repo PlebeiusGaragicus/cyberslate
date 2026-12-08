@@ -1,5 +1,9 @@
 """
-Plato — ask a question, get a lesson, meet Socrates (2026-12-08; ../docs/proposal-plato.md in kindle-hacking).
+The Academy — where Plato teaches us: ask a question, get a lesson, meet Socrates (2026-12-08;
+../docs/proposal-plato.md in kindle-hacking). Named "Plato" until the user, 2026-12-08: "Agora is where we debate
+Socrates.. and the Academy is where Plato teaches us! … Two apps that work off each other!" (its id stays "plato").
+The Agora (app id "debate") hands it the questions a dialogue left open (aporia: inbox kind "question", filed with
+the saved ones); a finished lesson's "Teach it to Socrates" hands the Agora the lesson (../docs/proposal-agora.md).
 
 A lesson here is an **artifact**: a JSON file in artifacts/ (made for you, out of sources, kept), not code. Its parts
 each have an id; each part's flow is a list of steps:
@@ -35,7 +39,8 @@ import talk
 import voiceover
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HOT_ART0, HOT_PAUSE, HOT_GO, HOT_PLAIN, HOT_AGAIN, HOT_NEXT, HOT_RESTART, HOT_ASK, HOT_ANSWER = 100, 1, 2, 3, 4, 5, 6, 7, 8
+HOT_ART0, HOT_PAUSE, HOT_GO, HOT_PLAIN, HOT_AGAIN, HOT_NEXT, HOT_RESTART, HOT_ASK, HOT_ANSWER, HOT_TEACH = 100, 1, 2, 3, 4, 5, 6, 7, 8, 9
+AGORA = "debate"                     # the Agora's app id (Socrates' conversations)
 TEXT_Y = HEADER_H + 96               # the passage's top
 W = DW - 2 * MARGIN
 
@@ -89,7 +94,7 @@ class Home(kit.ListScreen):
     """The lessons there are, as cards filed under where they come from (a source book, or Topics), scrolled; Ask
     Plato anything (any question becomes an artifact) is the next step, greyed until then."""
     name = "plato"
-    title = "Plato"
+    title = "Academy"
     app: "PlatoApp"
     ASK = "ask"
 
@@ -341,11 +346,15 @@ class Lesson(kit.KitScreen):
         y = HEADER_H + 50
         d.text_box(BOLD, 15, MARGIN, y, W, 50, LEFT, BLACK, "Socrates would like a word")
         y = d.text_wrap(SANS, 10.5, MARGIN, y + 60, W, 0, 0, LEFT, DARK,
-                        "He won't ask what the passage says. He'll ask whether you can use it. Next: you'll answer him by voice.") + 24
+                        "He knows nothing about it, he says. In the Agora, teach it to him: he'll ask until you find "
+                        "what you can explain, and what you can't yet.") + 24
+        a, stop = self.app, DH - 250   # (his questions, two lines each, as many as fit above the buttons)
         for k, q in enumerate(self.art.get("socrates", [])):
-            d.text_box(BOLD, 11, MARGIN, y, 40, 34, LEFT, BLACK, "%d" % (k + 1))
-            y = d.text_wrap(SANS, 11, MARGIN + 44, y, W - 44, 0, 0, LEFT, BLACK, q["ask"]) + 22
-        d.button(HOT_RESTART, MARGIN, DH - 130, W, 84, "Hear the lesson again")
+            if y + min(2, a.text_lines(SANS, 10.5, W - 44, q["ask"])) * a.line_h(SANS, 10.5) > stop: break
+            d.text_box(BOLD, 10.5, MARGIN, y, 40, 32, LEFT, BLACK, "%d" % (k + 1))
+            y = d.text_wrap(SANS, 10.5, MARGIN + 44, y, W - 44, 2, 0, LEFT, BLACK, q["ask"]) + 18
+        d.button(HOT_TEACH, MARGIN, DH - 230, W, 84, "Teach it to Socrates")
+        d.small_button(HOT_RESTART, MARGIN, DH - 120, W, 72, "Hear the lesson again")
 
     # ---- taps ----
 
@@ -377,6 +386,7 @@ class Lesson(kit.KitScreen):
             if self.st[self.i].get("quote") and self.app.pauses():   # (silent too)
                 self.state = "pause"; self.app.logm("step %d: a thinking pause after the quotation" % self.i); self.app.redraw()
             else: self.go(self.i + 1)
+        elif hot == HOT_TEACH and self.state == "end": self.app.teach(self.art)
         elif hot == HOT_RESTART and self.state == "end":
             self.why = ""
             self.app.redraw(slate.RD_FLASH)
@@ -387,7 +397,7 @@ class Lesson(kit.KitScreen):
 
 
 class PlatoSettings(kit.Settings):
-    title = "Plato"
+    title = "Academy"
     pauses: bool = kit.Switch("Thinking pauses", default=True, heading="Lessons",
                               note="Stop after each quotation to chew on it, answer it, or hear it another way.")
     voice: str = kit.VoicePick("Voice", default=voiceover.VOICE, default_name=voiceover.VOICE_NAME,
@@ -405,6 +415,7 @@ class PlatoApp(kit.App):
     id = "plato"
     home = Home
     settings = PlatoSettings
+    inbox = lambda a: a.file_inbox()   # (the Agora's open questions: below)
     later: "list[dict]"           # questions saved for a lesson of their own: {"q", "from", "at"}
     arts: "list[dict]"            # the artifacts, read once as the app starts
     progress: "dict[str, int]"    # artifact id → the step reached
@@ -429,11 +440,36 @@ class PlatoApp(kit.App):
         import time
         self.later.append({"q": q, "from": aid, "at": int(time.time())})
         self.toast("Saved for later: it can be a lesson of its own")
+        self.save_later()
+
+    def file_inbox(self) -> None:
+        """What the Agora handed over (its aporia's To the Academy): {"kind": "question", "q", "from": "agora"}, kept
+        with the questions saved for a lesson of their own."""
+        import time
+        n = 0
+        for path, it in self.inbox_items():
+            q = " ".join(str(it.get("q", "")).split())[:300] if it.get("kind") == "question" else ""
+            if q: self.later.append({"q": q, "from": str(it.get("from", "agora"))[:40], "at": int(time.time())}); n += 1
+            try: os.unlink(path)
+            except OSError: pass
+        if n:
+            self.save_later()
+            self.logm("academy: %d question%s from the Agora" % (n, "" if n == 1 else "s"))
+
+    def save_later(self) -> None:
         p = os.path.join(self.data, "later.json")
         try:
             with open(p + ".tmp", "w") as f: json.dump(self.later, f, indent=1)
             os.replace(p + ".tmp", p)
         except OSError: pass
+
+    def teach(self, art: dict) -> None:
+        """Teach it to Socrates: the lesson's title, question and Socrates' questions to the Agora, which opens Teach
+        Socrates about it over the lesson (keep: back here when it closes)."""
+        asks = [str(q.get("ask", "")) for q in art.get("socrates", []) if q.get("ask")][:5]
+        self.logm("academy: %s, taught to Socrates" % art["id"])
+        self.hand(AGORA, {"kind": "teach", "id": art["id"], "title": art["title"], "question": art.get("question", ""),
+                          "asks": asks}, open="teach", keep=True)
 
     def keep_progress(self, aid: str, i: int) -> None:
         self.progress[aid] = i

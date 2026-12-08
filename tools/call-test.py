@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
 tools/call-test.py — the voice call for a Python app (call.c, pyapp.c's `call`, slate's app.call) on the Mac by taps,
-from Debate, rossini-butler stood in for (it logs its arguments, its prompt file and every line it is sent):
+from the Agora (Debate until 2026-12-08), rossini-butler stood in for (it logs its arguments, its prompt file and every line it is sent):
   a mode's card starts a call on Opus with the mode's instructions and its stage direction (`open`, not shown);
   the call's lines reach the screen and the session's file; Hint sends a typed turn (`say (Hint)`);
-  the speed (the Agent's, its ▾ in the header) changed in the call; ‹ End ends the call (`end`), ‹ then goes back and the app's process doesn't linger.
+  the speed (the Agent's, its ▾ in the header) changed in the call; ‹ End ends the call (`end`), ‹ then goes back and the app's process doesn't linger;
+  Teach Socrates has the aporia tool: the gap it names shows in a band, and To the Academy hands it to Plato's app.
 Usage: python3 -I tools/call-test.py [BUILD_DIR/rossini-host] [SHOTS_DIR]
 """
 import glob, json, os, shutil, sys, tempfile, time
@@ -23,9 +24,13 @@ log = open(sys.argv[1], "a")
 a = sys.argv[2:]
 log.write("args %s\\n" % " ".join(a)); log.flush()
 if "--prompt" in a: open(sys.argv[1] + ".prompt", "w").write(open(a[a.index("--prompt") + 1]).read())
+if "--tools" in a: open(sys.argv[1] + ".tools", "w").write(open(a[a.index("--tools") + 1]).read())
 def say(l): print(l, flush=True)
 say("state thinking")
 first = sys.stdin.readline(); log.write("in " + first); log.flush()
+if "--tools" in a:   # (a Socratic mode: Socrates names a gap; its result logged)
+    say('tool t1 aporia {"question": "Which alternative counts as the cost?"}')
+    log.write("in " + sys.stdin.readline()); log.flush()
 say("state speaking")
 say("agent Good morning.")
 say("agent What role are you interviewing for?")
@@ -51,7 +56,7 @@ s = drive.Slate("debate", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSIN
                                           "KAPPS_FAKE_IP": "10.0.0.5"})
 def shot(name):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{name}.png")
-s.tap(379, 290, 3.0)                      # Job interview
+s.tap(379, 729, 3.0)                      # Job interview (the fourth card since 2026-12-08)
 a = bl()
 pr = open(f"{tmp}/butler.log.prompt").read() if os.path.exists(f"{tmp}/butler.log.prompt") else ""
 check("a mode's card: a call on the Studio's default model (never a paid one by itself, 2026-12-05) with a prompt file", a.startswith("args ") and not a.startswith("args claude-") and "--prompt" in a.split("\n")[0]); print(a[:300]) if not ok[-1] else None
@@ -73,11 +78,24 @@ check("faster: `speed 1.20` to the call, kept as the Agent's", "in speed 1.20" i
 s.tap(100, 700, 0.8)                      # (beside the card: it closes)
 shot("call-hint")
 s.tap(60, 44, 2.5)                        # ‹ End
-check("‹ End ends the call", "in end" in bl() and s.logged("call: ended (Debate)"))
+check("‹ End ends the call", "in end" in bl() and s.logged("call: ended (Agora)"))
 s.tap(40, 44, 1.5)                        # ‹ (out of a call: back)
-s.tap(379, 536, 3.0)                      # Tough questions: a second call, a second session
+s.tap(379, 577, 3.0)                      # The arena: a second call, a second session
 check("another mode: another call, its own session", bl().count("args ") == 2 and len(glob.glob(f"{s.home}/debate/sessions/*.jsonl")) == 2
       and "in open (The session starts now." in bl())
+s.tap(60, 44, 2.5)                        # ‹ End
+s.tap(40, 44, 1.5)                        # ‹
+s.tap(379, 273, 3.0)                      # Teach Socrates: the aporia tool
+args3 = bl().split("args ")[-1].split("\n")[0]
+tl = open(f"{tmp}/butler.log.tools").read() if os.path.exists(f"{tmp}/butler.log.tools") else ""
+check("Teach Socrates: a call with the aporia tool, Socrates in the prompt", "--tools" in args3 and "aporia" in tl
+      and "You are Socrates" in open(f"{tmp}/butler.log.prompt").read())
+check("…the tool answered, the gap logged", "in result t1 " in bl() and s.logged("agora: aporia (6 words)"))
+shot("call-aporia")
+s.tap(560, 159, 2.0)                      # the band's To the Academy
+check("To the Academy: handed to Plato's app", s.logged("agora: an aporia to the Academy") and s.logged("hand: to plato"))
+inbox = glob.glob(f"{s.home}/plato/inbox/*.json")
+check("…in the Academy's inbox", len(inbox) == 1 and json.load(open(inbox[0])).get("q") == "Which alternative counts as the cost?")
 if not all(ok): print(s.logtext()[-2500:], bl())
 s.close()
 shutil.rmtree(tmp, ignore_errors=True)

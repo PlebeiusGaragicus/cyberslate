@@ -1,7 +1,7 @@
 {
- "name": "Plato",
- "what": "Lessons read aloud from the sources, with pauses to think, a teacher to ask, and Socrates at the end",
- "icon": "socrates",
+ "name": "Academy",
+ "what": "Where Plato teaches: lessons read aloud from the sources, pauses to think, a teacher to ask",
+ "icon": "academy",
  "after": "math",
  "net": 1
 }
