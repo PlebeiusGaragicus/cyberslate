@@ -682,6 +682,7 @@ Screen *prog_inner_screen(const char *n) {   /* `shot APP+NAME`: a screen furthe
 		{"reader", &reader_screen}, {"reader_toc", &reader_toc_screen},
 		{"audiobook", &audiobook_screen}, {"audiobook_contents", &audiobook_contents_screen},
 		{"audiobook_sleep", &ab_sleep_screen}, {"audiobook_light", &ab_light_screen}, {"audiobook_headphones", &ab_out_screen},
+		{"localsend_receive", &localsend_screen}, {"localsend_ask", &localsend_ask},
 		{"audiobook_actions", &ab_actions_screen}, {"audiobook_add", &ab_add_screen}, {"audiobook_source", &ab_src_screen}, {"audiobook_effects", &ab_fx_screen},
 		{"podcast_show", &podcast_show_screen}, {"podcast_search", &podcast_search_screen},
 		{"podcast_notes", &podcast_notes_screen}, {"podcast_actions", &podcast_actions_screen}, {"podcast_sleep", &ab_doze_screen}, {"player_mark", &player_mark_screen}, {"ssh_share", &ssh_share_screen}, {"ssh_forget", &ssh_forget_screen}, {"listen_sleep", &reader_doze_screen},
@@ -732,6 +733,7 @@ void prog_closed(void) { podcasts_quit(); vault_shutdown(); }   /* (a background
 static int command(const char *app, int argc, char **argv) {   /* (children with no window) */
 	if (!strcmp(app, "web-config")) return web_config_main(argc, argv);   /* (Web Config's page, a child) */
 	if (!strcmp(app, "piggyback-serve")) return piggyback_serve_main(argc, argv);   /* (Piggyback's page, a child) */
+	if (!strcmp(app, "localsend-serve")) return localsend_serve_main(argc, argv);   /* (a LocalSend receiver: the spike, by hand) */
 	if (!strcmp(app, "cashu-receive-serve")) {
 		kapps_dir = env_or("KAPPS_DIR", prog_dir);
 		kapps_home = env_or("KAPPS_HOME", kapps_dir);

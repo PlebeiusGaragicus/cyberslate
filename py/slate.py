@@ -218,6 +218,13 @@ unless it tunes them: kick 30–160 Hz, snare 100–400 Hz): kick, snare, hat, c
 by themselves; the others sound until let go (note_off) or for the note's ms."""
 
 
+class LocalSendResult(TypedDict):
+    """What a `localsend` event carries (e.data), when the card App.localsend opened has closed."""
+    why: str             # "done": something came | "cancel": the user closed it, nothing came | "timeout": nothing came in 5 minutes
+    files: "list[str]"   # the files that came: full paths in the app's own folder (inbox_dir()/localsend/). The app's now: move or delete each
+    texts: "list[str]"   # texts that were sent (LocalSend's "Text"), oldest first
+
+
 class Note(TypedDict):
     """One note in a loop's step (App.loop)."""
     hz: float      # the pitch in Hz: note_hz("A4") is 440.0; a drum: 0 (its own)
@@ -292,6 +299,7 @@ class Ev:
          "key"     a page-turn button: key "pageup" | "pagedown"
          "kb"      the editor's keyboard came up or went away (kb)         "enter": Enter in a one-line editor (text)
          "scroll"  a scroll view came to rest: data["off"]                 "date" / "time": a picker closed (data)
+         "localsend"  the LocalSend card closed (App.localsend): data is a LocalSendResult (why, files, texts)
          "down" "move" "up"   the finger itself, only on a screen with `moves = True` (a drag): x, y now; cs its time
          "finger_down" "finger_move" "finger_up"   each finger apart, only on a screen with `fingers = True`: finger
                    says which (0 or 1: two at once at most on this Kindle; the same number from its down to its up),
@@ -992,6 +1000,20 @@ class App:
         tapped, and YMD itself, unchanged, if the user cancelled. YEARS: « » too, a year at a step (a birthday, a
         date years away)."""
         self._send({"c": "datepick", "ymd": ymd, "none": 1 if allow_none else 0, "years": 1 if years else 0})
+
+    def localsend(self, kinds: "list[str] | str" = "any", max_files: int = 0, max_bytes: int = 0) -> None:
+        """Be sent files from a phone, tablet or computer over Wi-Fi, with the LocalSend app (free, every platform): a
+        card pops up over the screen ("<the app's name> wants pictures · this Kindle is CyberSlate-XXXX"), the user sends
+        from their device and accepts each send on the Kindle. KINDS: what to take, any of "book" (epub, mobi, azw3,
+        kfx), "audio" (mp3, m4b, m4a), "image" (jpg, png, gif, bmp), "text" (a typed text or a link), or "any" (every
+        file, whatever it is); files of other kinds are never sent to the app. MAX_FILES, MAX_BYTES: a send's most (0:
+        no limit). When the card closes the screen gets a `localsend` event: e.data is a LocalSendResult (why, files,
+        texts). The files are the app's own from then on, in inbox_dir()/localsend/: move the ones to keep into
+        app.data and delete the rest. Each has the name its sender gave it, and no two there share one: keep that name,
+        or check a new one is free (several arrive in the same millisecond). The app never sees the network; Wi-Fi is
+        on only while the card is up."""
+        self._send({"c": "localsend", "kinds": kinds if isinstance(kinds, str) else ",".join(kinds),
+                    "max_files": int(max_files), "max_bytes": int(max_bytes)})
 
     def timepick(self, minutes: int, title: str = "", id: str = "") -> None:
         """A time of day over the screen (hours, AM/PM, five minutes), opened at MINUTES past midnight; if Done is
@@ -1879,7 +1901,9 @@ class App:
             if fn: fn(ok, d.get("out", ""))
             if self._closing and not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)
         elif ev in ("tap", "swipe", "hold", "key", "type", "kb", "down", "move", "up", "layer", "scroll", "date", "time",
-                    "editor_tap", "enter", "finger_down", "finger_move", "finger_up"):
+                    "editor_tap", "enter", "finger_down", "finger_move", "finger_up", "localsend"):
+            if ev == "localsend":   # (names → paths, in the app's own folder)
+                d["files"] = [os.path.join(self.inbox_dir(), "localsend", n) for n in d.get("files", []) if "/" not in n]
             e = Ev(d)
             self._input_at = time.monotonic()
             if e.text is not None: self.text = e.text

@@ -61,6 +61,7 @@ LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screen
 	quizme+qdeck quizme+qdeck+qcard quizme+qdeck+qcard+qanswer quizme+qnew apps+lock apps+lock+power_menu apps+power_menu apps+power_menu+power_opts apps+screenshot apps+screenshot+markup button lock-today lock-pattern lock-pin unlock unlock+unlock_set unlock+unlock_check unlock-pin unlock-pin-set unlock-pin-check nightshift vibecode vibecode+ticket vibecode+ticket+ticket_more vibecode-new vibecode-new-shot hidden about providers cover wallet example apps:info:example webconfig webconfig-direct piggyback
 	pinknoise pinknoise-mix pinknoise-five pinknoise-mixes pinknoise-timer pinknoise-doze pinknoise-headphones
 	butler apps:info:butler apps:info:bluetooth
+	localsend localsend+localsend_receive localsend+localsend_receive+localsend_ask
 	sleep-today sleep-blockclock"
 # (the first 31: every app by its name; the rest: screens further in, which the seed fills; sleep-MODE: a sleep screen
 # as `rossini sleepscreen MODE --png` draws it, Python apps' faces too)

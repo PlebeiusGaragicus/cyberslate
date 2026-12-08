@@ -761,6 +761,7 @@ static void layer_update(PyApp *a, long cs, int nowait);
 static PyApp *sc_app;   /* (the app whose scroll view is the one: pa_sc's) */
 static void sc_take(PyApp *a, const char *l);
 static int kb_quiet;   /* (our own ed_set_kb, frame_editor's and the app's {"c":"kb"}: no kb event back to the app) */
+static void pa_localsend(PyApp *a, const char *l, const jtok *t);
 static void on_line(char *l) {
 	PyApp *a = cur;
 	if (!a) { logm("pyapp: a line with no app to read it (dropped): %.80s", l); return; }
@@ -984,7 +985,8 @@ static void on_line(char *l) {
 		if (ti >= 0) json_str(l, t, ti, title, sizeof(title));
 		if (ii >= 0) json_str(l, t, ii, a->tpick_id, sizeof(a->tpick_id));
 		if (a->visible && top() == a->screen) a->tpicking = 1, a->tpick = -1, time_pick(&a->tpick, m >= 0 ? (int)json_int(l, t, m) : 0, title);
-	} else if (json_eq(l, t, c, "secret_url_set")) pa_secret_url_set(a, l, t);
+	} else if (json_eq(l, t, c, "localsend")) pa_localsend(a, l, t);
+	else if (json_eq(l, t, c, "secret_url_set")) pa_secret_url_set(a, l, t);
 	else if (json_eq(l, t, c, "wifi")) {   /* {"c":"wifi","do":"auto_on"|"note_online"|"check_soon"} */
 		int d = json_get(l, t, 0, "do");
 		if (d >= 0 && json_eq(l, t, d, "auto_on")) wifi_auto_on();
@@ -2669,6 +2671,54 @@ int pyapp_inbox_path(const char *id, const char *name, char *p, size_t n) {   /*
 	snprintf(p, n, "%s/%s", d, name);
 	return 0;
 }
+/* ---- {"c":"localsend","kinds":"audio,image","max_files":N,"max_bytes":B} (2026-12-08): the LocalSend card over the
+ * app (localsend.c): a phone sends it files of the kinds it asked for. When the card closes:
+ * {"ev":"localsend","why":"done"|"cancel"|"timeout","files":[NAME…],"texts":[…]}, the files moved into the app's own
+ * KAPPS_HOME/ID/inbox/localsend/ (a folder of their own: a file named like an inbox item is not one). The app never
+ * sees the receiver, a port or an address; a check's run (the sandbox) gets "cancel" at once. */
+static char ls_id[32];
+static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
+	(void)ctx;
+	PyApp *a = pa_by_id(ls_id);
+	char d[700], dir[760], dst[1200], *o = NULL, *texts = NULL, *t = malloc(8001);
+	size_t ol = 0, oc = 0, tl = 0, tc = 0;
+	int nf = 0, nt = 0, have = inbox_dir(ls_id, d, sizeof(d));
+	snprintf(dir, sizeof(dir), "%s/localsend", d);
+#define PUT(s_) json_put(&o, &ol, &oc, s_, strlen(s_))
+	PUT("{\"ev\":\"localsend\",\"why\":\""), PUT(why), PUT("\",\"files\":[");
+	for (int i = 0; i < n && have; i++) {
+		if (it[i].kind == LS_TEXT) {
+			int fd = open(it[i].path, O_RDONLY | O_NOFOLLOW);
+			ssize_t r = t && fd >= 0 ? read(fd, t, 8000) : -1;
+			if (fd >= 0) close(fd);
+			if (r <= 0) continue;
+			if (nt++) json_put(&texts, &tl, &tc, ",", 1);
+			json_quote(&texts, &tl, &tc, t, (size_t)r);
+		} else if (!localsend_move(it[i].path, dir, dst, sizeof(dst))) {
+			const char *b = strrchr(dst, '/') + 1;
+			if (nf++) PUT(",");
+			json_quote(&o, &ol, &oc, b, strlen(b));
+		}
+	}
+	PUT("],\"texts\":[");
+	if (texts) json_put(&o, &ol, &oc, texts, tl);
+	PUT("]}");
+#undef PUT
+	logm("pyapp %s: localsend: %s, %d files, %d texts", ls_id, why, nf, nt);
+	if (a && o && a->state == PA_RUNNING && pa_alive(a)) pa_send_json(a, o);
+	free(o), free(texts), free(t);
+}
+static void pa_localsend(PyApp *a, const char *l, const jtok *t) {
+	int k = json_get(l, t, 0, "kinds"), mf = json_get(l, t, 0, "max_files"), mb = json_get(l, t, 0, "max_bytes");
+	char kinds[60] = "any";
+	if (k >= 0 && t[k].type == J_STR) json_str(l, t, k, kinds, sizeof(kinds));
+	LsAsk ask = {.who = a->name[0] ? a->name : a->id, .kinds = kinds, .max_files = mf >= 0 ? (int)json_int(l, t, mf) : 0,
+		     .max_bytes = mb >= 0 ? json_int(l, t, mb) : 0};
+	snprintf(ls_id, sizeof(ls_id), "%s", a->id);
+	if (!a->visible || top() != a->screen || pa_sandboxed() || !localsend_receive(&ask, pa_ls_done, NULL))
+		pa_send_json(a, "{\"ev\":\"localsend\",\"why\":\"cancel\",\"files\":[],\"texts\":[]}");
+}
+
 void pyapp_inbox(const char *id, const char *json) {   /* (rossini.h) an item for app ID */
 	char d[700], dd[700], p[760];
 	pa_data(id, dd, sizeof(dd));

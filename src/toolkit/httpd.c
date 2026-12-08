@@ -158,7 +158,10 @@ void httpd_loop_privsep(int s, void (*serve)(int fd), int port, int idle_s,
 	httpd_firewall(port, 0);
 }
 
-int httpd_read(int fd, HttpReq *q, size_t max_body) {
+static int read_req(int fd, HttpReq *q, size_t max_body, int head_only);
+int httpd_read(int fd, HttpReq *q, size_t max_body) { return read_req(fd, q, max_body, 0); }
+int httpd_read_head(int fd, HttpReq *q) { return read_req(fd, q, 0, 1); }
+static int read_req(int fd, HttpReq *q, size_t max_body, int head_only) {
 	static char h[16384];
 	static char *big;
 	memset(q, 0, sizeof(*q));
@@ -190,7 +193,7 @@ int httpd_read(int fd, HttpReq *q, size_t max_body) {
 	q->head = h;
 	char *body = end + 4;
 	size_t have = n - (size_t)(body - h);
-	if (strcmp(q->method, "POST") != 0 || q->length < 0) {   /* (PUT's body is read by its handler: big uploads) */
+	if (head_only || strcmp(q->method, "POST") != 0 || q->length < 0) {   /* (PUT's body is read by its handler: big uploads) */
 		q->body = body, q->nbody = have;
 		return 0;
 	}
@@ -216,8 +219,14 @@ static const char *status_text(int code) {
 	case 204: return "No Content";
 	case 303: return "See Other";
 	case 400: return "Bad Request";
+	case 401: return "Unauthorized";
+	case 403: return "Forbidden";
 	case 404: return "Not Found";
+	case 409: return "Conflict";
 	case 413: return "Payload Too Large";
+	case 422: return "Unprocessable Entity";
+	case 429: return "Too Many Requests";
+	case 500: return "Internal Server Error";
 	case 507: return "Insufficient Storage";
 	default: return "Error";
 	}

@@ -235,6 +235,12 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   that body only to the grant's hosts. For a service that takes its key in the request (a Google Apps Script).
 - **Pickers**: `app.datepick(ymd, allow_none)` (a `date` event) and `app.timepick(minutes, title, id)` (a `time`
   event with `min` and `id`, if Done was tapped): the toolkit's cards over the screen.
+- **Files from a phone**: `app.localsend(kinds=["image"], max_files=0, max_bytes=0)` opens the LocalSend card over the
+  screen ("<the app> wants pictures · this Kindle is CyberSlate-XXXX"): the user sends from the LocalSend app on a
+  phone or computer and accepts each send on the Kindle. Kinds: `book`, `audio`, `image`, `text`, `any`; nothing of
+  another kind reaches the app. When the card closes, a `localsend` event: `e.data` is a `LocalSendResult` (`why`:
+  done, cancel or timeout; `files`: paths in the app's own `inbox_dir()/localsend/`, its to move or delete; `texts`).
+  The app sees no network; a check's run (the sandbox) gets `cancel` at once.
 - `app.battery()` is `(percent, charging)` or None.
 - **Its inbox**: what the system hands the app to file itself (an entry of text for Journal: `{"kind":"entry","text":…}`) comes as
   JSON files in `data/inbox/` (C's `pyapp_inbox(id, json)`, `pyapp_inbox_path` for a file to go with one).

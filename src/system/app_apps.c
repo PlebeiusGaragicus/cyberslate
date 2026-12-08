@@ -901,6 +901,7 @@ static const RApp C_APPS[] = {
 	{"webconfig", "Web Config", "direct-connect to config", icon_webconfig, 1, &webconfig_screen, 0},
 	{"providers", "Providers", "Your AI server", icon_providers, 1, &providers_screen, 0},
 	{"piggyback", "Piggyback", "Your phone's internet, no hotspot", icon_piggyback, 1, &piggyback_screen, 0},
+	{"localsend", "LocalSend", "Files from your phone, no cable", icon_localsend, 1, &localsend_app_screen, 0},
 	{"wordmark", "Wordmark", "CYBERSLATE's lettering", icon_wordmark, 1, &wordmark_screen, 0},
 	{"hidden", "Hidden apps", "Apps you don't use, off", icon_hidden, 1, &hidden_screen, 0},
 	{"about", "About", "This build and this Kindle", icon_about, 1, &about_screen, 0},

@@ -236,6 +236,32 @@ int piggyback_post_file(const char *url, const char *key, const char *file, cons
 			void (*done)(int status, const char *out, void *ctx), void *ctx);   /* FILE posted to URL (multipart: `file`,
 	and FIELDS "k=v&k=v") with KEY as its Bearer, by the phone: 1 = on its way, DONE(0, the answer | 1, why) later; 0: not linked */
 int piggyback_serve_main(int argc, char **argv);
+/* localsend_serve.c: the LocalSend receiver, a helper child (2026-12-08, docs/proposal-localsend.md of kindle-hacking) */
+int localsend_serve_main(int argc, char **argv);
+enum { LS_BOOK = 1, LS_AUDIO = 2, LS_IMAGE = 4, LS_TEXT = 8, LS_ANY = 16 };   /* the kinds a receive asks for, or'ed */
+int localsend_kind(const char *name);        /* a file's, by its name: LS_BOOK, LS_AUDIO, LS_IMAGE, or 0 (something else) */
+int localsend_kinds(const char *list);       /* "audio,image" → LS_AUDIO | LS_IMAGE; "", "any", a word unknown: LS_ANY */
+int localsend_looks(int kind, const char *name, const unsigned char *first, size_t n);   /* its first bytes (68 are enough) are of KIND */
+/* localsend.c: the card any screen opens to be sent files from a phone's LocalSend app, and the LocalSend app (Settings) */
+typedef struct {
+	const char *who;       /* who asks, as the card says it: "Audiobooks" ("Audiobooks wants audio files"); NULL: no one by name */
+	const char *kinds;     /* "audio", "book,image", "text", "any" (NULL: any): only files of these are taken */
+	int max_files;         /* a send's files, at most (0: any number) */
+	long long max_bytes;   /* a send's bytes, at most (0: any) */
+} LsAsk;
+typedef struct {
+	const char *path;      /* in the system's spool: to be moved (localsend_move); a text (LS_TEXT): the file that holds it */
+	int kind;              /* LS_BOOK, LS_AUDIO, LS_IMAGE (its name and its first bytes agree), LS_TEXT, 0: something else */
+	const char *from;      /* the sender's name for itself */
+} LsItem;
+/* the card closed: N things came. WHY "done" (something came) | "cancel" | "timeout". Called as the card leaves:
+ * file what is wanted and ask for a redraw, never push or pop. What isn't moved out of the spool is deleted after. */
+typedef void (*ls_done_fn)(const LsItem *items, int n, const char *why, void *ctx);
+int localsend_receive(const LsAsk *ask, ls_done_fn done, void *ctx);   /* the card over the top screen; 0: one is up already */
+int localsend_move(const char *src, const char *dir, char *dst, size_t n);   /* SRC into DIR (made if missing) under its own
+	name, never over a file ("name (2).ext"); 0: moved, DST where; -1 */
+extern Screen localsend_screen, localsend_ask, localsend_app_screen;
+void icon_localsend(double cx, double cy, double s, int g);
 int web_config_main(int argc, char **argv);
 
 /* main.c: TEXT as a QR code, centred on CX, in a BOX-high square whose top is Y (Add audiobooks, Web Config) */

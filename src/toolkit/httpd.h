@@ -26,6 +26,9 @@ int httpd_listen(int port, char *err, size_t n);
 void httpd_loop(int s, void (*serve)(int fd), int port, int idle_s);   /* IDLE_S: a read's timeout (one connection at
 									       a time: a browser's idle extra connection holds the next request that long) */
 int httpd_read(int fd, HttpReq *q, size_t max_body);   /* 0: a request; -1: none (closed, too big, malformed) */
+/* the same, but a POST's body is never read here: BODY is what came with the header lines, the rest is the handler's to
+ * read from FD (an upload of any size, a chunked body: localsend_serve.c) */
+int httpd_read_head(int fd, HttpReq *q);
 void httpd_reply(int fd, int code, const char *type, const char *body, size_t n);
 void httpd_text(int fd, int code, const char *s);
 /* the same, readable by a page from anywhere (CORS, and Chrome's Private Network Access): a wallet that is a web page
