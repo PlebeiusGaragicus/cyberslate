@@ -3,6 +3,7 @@
  "title": "The invisible hand",
  "question": "What did Adam Smith actually mean by the invisible hand?",
  "series": "Reading Adam Smith, lecture 6",
+ "book": "won",
  "pin": {
   "year": 1776,
   "threshold": 8,
@@ -30,7 +31,8 @@
      "say": "But nobody is in charge of this. There's no Minister of Breakfast counting how many loaves the city will need tomorrow and telling the bakers how much flour to buy. So how does it work? How does a city feed itself when no one is running the whole thing?"
     },
     {
-     "think": "Before Smith answers: how do you think a city feeds itself, when nobody is in charge?"
+     "think": "Before Smith answers: how do you think a city feeds itself, when nobody is in charge?",
+     "look_for": "Any honest guess counts: prices, shops and suppliers each looking after their own customers, people trading because both sides gain, nobody needing to see the whole. The point is to notice that nobody plans it and wonder how it works."
     },
     {
      "say": "In 1776, a Scottish professor named Adam Smith gave an answer, in a phrase that has followed him around ever since: the invisible hand. You've probably heard it. You may even have heard it used to win an argument."
@@ -73,7 +75,8 @@
      "source": "won",
      "cite": "Book IV, Chapter 2",
      "plain": "Said another way: when the merchant keeps his money at home, all he's thinking about is keeping it safe. When he puts it into whatever will sell best, all he's thinking about is his profit. But by doing both, he ends up helping his whole country, which was never his plan. It's as if a hand nobody can see steered him there.",
-     "think": "Before we go on: what was the merchant actually trying to do? And what did he end up doing without meaning to?"
+     "think": "Before we go on: what was the merchant actually trying to do? And what did he end up doing without meaning to?",
+     "look_for": "He wants security (his money close to home, where he can watch it) and gain (the use that earns the most, i.e. produces what people value most). Without meaning to, he supports industry at home and makes his country's produce as valuable as he can: what the import laws claimed to do."
     }
    ]
   },
@@ -95,7 +98,8 @@
      "source": "won",
      "cite": "Book IV, Chapter 2",
      "plain": "Said another way: I've rarely seen much good come from people who claim they're doing business for the good of everyone. The word affected there means pretended. Smith is telling you to be suspicious of anyone who says their deal is really for the public.",
-     "think": "Can you think of someone today who says their business is really for the public good? Do you believe them? Why?"
+     "think": "Can you think of someone today who says their business is really for the public good? Do you believe them? Why?",
+     "look_for": "An open question with no single answer. A good one names a real case and weighs it the way Smith would: look at what the business gains, whether competition still keeps it honest, and why claims of serving the public deserve suspicion ('affected' means pretended)."
     }
    ]
   },
@@ -117,7 +121,8 @@
      "source": "won",
      "cite": "Book IV, Chapter 2",
      "plain": "Said another way: if something is smart for a family, it can hardly be foolish for a whole country. And if another country can make something more cheaply than we can, we should buy it from them, and pay for it with the things we're good at making.",
-     "think": "Is a country really like a family? Where might that comparison break down?"
+     "think": "Is a country really like a family? Where might that comparison break down?",
+     "look_for": "It holds in that both should buy what others make more cheaply and pay with what they do well. It can break down because a country has to defend itself (Smith's own exception), workers in an industry can be hurt by a sudden change, and a government isn't a single household with one purse and one judgement."
     },
     {
      "say": "Pause on that for a moment, because it turns the old idea upside down. The question is no longer, how do we keep the gold at home? It's, how do we get the most out of our own work?"
@@ -139,7 +144,8 @@
      "source": "won",
      "cite": "Book IV, Chapter 2",
      "plain": "Said another way: being able to defend ourselves matters far more than being rich. So the law that kept our trade in British ships, even though it cost us money, may be the wisest trade law England ever made.",
-     "think": "If Smith were alive today, which industries do you think he'd protect for the sake of defence? Which wouldn't make the cut?"
+     "think": "If Smith were alive today, which industries do you think he'd protect for the sake of defence? Which wouldn't make the cut?",
+     "look_for": "An open question. A good answer picks industries tied to defence or security today (ships, steel, chips, medicines, energy are common answers) and says why, and names ones that wouldn't qualify because they only want protection from competition, which Smith distrusted."
     },
     {
      "say": "He allows a matching tax on imports when the same goods made at home are already taxed, so the foreign ones don't get an unfair edge. He thinks threatening a tariff of your own can sometimes be good policy, if it's likely to get another country to drop theirs."

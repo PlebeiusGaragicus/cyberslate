@@ -12,11 +12,16 @@ and its "socrates" questions each name the parts that teach them (the way back f
 **Thinking pauses** (the user, 2026-12-08: "an on-by-default 'Thinking Pause' … I can say 'continue' or 'Say this
 another way' - and the menu holding until I tap can be my 'Pause' where I digest what's being said … it's almost
 asking 'hey, student.. are you still there?'"): after a quotation and at a think step the lesson stops and waits for
-a tap: Continue, Another way (the quotation in today's words: its "plain", said), Again. The manifest's switch
-"pauses" turns them off (then a quotation's plain isn't said either). The header's Pause holds the voice anywhere.
+a tap: Another way (the quotation in today's words: its "plain", said; then "Hear it again", the quotation once more),
+Answer it (the student tries the pause's question aloud and the teacher says what they've got: talk.py), Continue.
+The settings' Thinking pauses turns them off. The header's Ask (raising your hand: talk.py) and Pause work anywhere.
 Without headphones, Wi-Fi or the voice's key the lesson goes on silent, a passage at a time, by Next.
 
-Data (app.data): vo/ (the voice's audio, kept: voiceover.py), progress.json ({artifact id: the step reached}).
+Home groups the lessons by where they come from (the user, 2026-12-08: "we have a source book … by which we extract
+lessons **out of it**"): an artifact with "book": SOURCE_ID is filed under that book's title, the rest under Topics.
+
+Data (app.data): vo/ (the voice's audio, kept: voiceover.py), progress.json ({artifact id: the step reached}),
+talks/ (each step's conversation with the teacher), later.json (questions saved for a lesson of their own).
 """
 import json
 import os
@@ -26,10 +31,11 @@ import slate
 from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, SANS, SEMI, SERIF_I, WHITE,
                    Draw, Ev)
 
+import talk
 import voiceover
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HOT_ART0, HOT_PAUSE, HOT_GO, HOT_PLAIN, HOT_AGAIN, HOT_NEXT, HOT_RESTART = 100, 1, 2, 3, 4, 5, 6
+HOT_ART0, HOT_PAUSE, HOT_GO, HOT_PLAIN, HOT_AGAIN, HOT_NEXT, HOT_RESTART, HOT_ASK, HOT_ANSWER = 100, 1, 2, 3, 4, 5, 6, 7, 8
 TEXT_Y = HEADER_H + 96               # the passage's top
 W = DW - 2 * MARGIN
 
@@ -37,7 +43,7 @@ W = DW - 2 * MARGIN
 def artifacts() -> "list[dict]":
     """The artifacts shipped in artifacts/ (each read whole; a broken one is left out and logged)."""
     out = []
-    d = os.path.join(HERE, "artifacts")
+    d = os.path.join(HERE, "artifacts")   # (sorted by shelf below, then by file name)
     for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         if not n.endswith(".json"): continue
         try:
@@ -46,6 +52,7 @@ def artifacts() -> "list[dict]":
             out.append(a)
         except (OSError, ValueError, KeyError, TypeError) as e:
             slate.log("artifact %s: %s" % (n, e))
+    out.sort(key=lambda a: (shelf_of(a) == "Topics", shelf_of(a)))
     return out
 
 
@@ -68,6 +75,12 @@ def said_texts(a: dict) -> "list[str]":
     return out
 
 
+def shelf_of(a: dict) -> str:
+    """Where Home files it: "From <the book>" for a lesson drawn out of one source book, else "Topics"."""
+    b = a.get("sources", {}).get(a.get("book", ""), {})
+    return "From %s" % (b.get("short") or b.get("title", "")) if b else "Topics"
+
+
 def minutes(a: dict) -> int:
     return max(1, round(sum(len(t.split()) for t in said_texts(a) if not t.startswith("Said another way")) / 180))
 
@@ -84,11 +97,17 @@ class Home(kit.KitScreen):
         y = HEADER_H + 24
         d.round_frame(MARGIN, y, W, 120, 26, 2, LIGHT)
         d.text_box(BOLD, 13, MARGIN + 30, y + 18, W - 60, 46, LEFT, GRAY, "Ask Plato anything")
-        d.text_box(SANS, 9.5, MARGIN + 30, y + 66, W - 60, 34, LEFT, GRAY, "Soon: any question becomes a lesson like these")
-        y += 120 + 40
-        d.text_box(SEMI, 10, MARGIN, y, W, 30, LEFT, DARK, "Lessons")
-        y += 44
+        n_later = len(a.later)
+        d.text_box(SANS, 9.5, MARGIN + 30, y + 66, W - 60, 34, LEFT, GRAY,
+                   "Soon: any question becomes a lesson like these" + (" · %d saved for later" % n_later if n_later else ""))
+        y += 120 + 16
+        shelf = None
         for i, art in enumerate(a.arts):
+            if shelf_of(art) != shelf:
+                shelf = shelf_of(art)
+                y += 24
+                d.text_box(SEMI, 10, MARGIN, y, W, 30, LEFT, DARK, shelf)
+                y += 44
             h = 76 + min(2, a.text_lines(SANS, 11, W - 60, art["question"])) * a.line_h(SANS, 11) + 70
             d.round_frame(MARGIN, y, W, h, 26, 3, BLACK)
             d.text_box(BOLD, 15, MARGIN + 30, y + 20, W - 60, 50, LEFT, BLACK, art["title"])
@@ -121,7 +140,7 @@ class Lesson(kit.KitScreen):
     def __init__(self, app: "PlatoApp", art: dict, at: "int | None" = None, state: str = ""):
         super().__init__(app)
         self.art, self.st = art, art["steps"]
-        self.vo = voiceover.VoiceOver(app, art.get("voice") or voiceover.VOICE)
+        self.vo = voiceover.VoiceOver(app, app.settings.voice_id() or art.get("voice") or voiceover.VOICE)
         self.why = ""                 # why it's silent ("": it isn't)
         self.shown_plain = False      # the pause's plain is on the screen
         self.i = app.progress.get(art["id"], 0) if at is None else at
@@ -130,6 +149,7 @@ class Lesson(kit.KitScreen):
             p = self.st[self.i]["part"]
             while self.i and self.st[self.i - 1]["part"] == p: self.i -= 1
         self.state = state or "voice"
+        self.replay = False           # (held after the teacher spoke: Resume says the passage again from its start)
         self.gen = 0                  # (a callback from a passage no longer playing finds another number here)
 
     # ---- the voice ----
@@ -235,8 +255,7 @@ class Lesson(kit.KitScreen):
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
-        right = "Pause" if self.state == "playing" else "Resume" if self.state == "held" else None
-        d.header(self.art["title"], right, HOT_PAUSE)
+        d.header(self.art["title"], "Ask" if self.state not in ("voice", "waiting") else None, HOT_ASK)
         n = len(self.st)
         d.progress_bar(MARGIN, HEADER_H + 12, W, 16, min(self.i, n) / n)
         if self.state == "end": self.draw_end(d); return
@@ -266,8 +285,9 @@ class Lesson(kit.KitScreen):
         elif "think" in s and self.i and self.text(self.i - 1):   # (a pause by itself: what was just said, above it)
             d.text_wrap(SANS, 12.5, MARGIN, y, W, 0, 0, LEFT, GRAY, self.text(self.i - 1))
         if self.state in ("pause", "plain", "again"): self.draw_pause(d, s)
-        elif self.state == "held":
-            d.text_box(SANS, 10, MARGIN, DH - 70, W, 40, CENTRE, GRAY, "Paused. Take your time.")
+        elif self.state in ("playing", "held"):   # (Pause and Resume at the foot, where a thumb is)
+            if self.state == "held": d.text_box(SANS, 9.5, MARGIN, DH - 176, W, 34, CENTRE, GRAY, "Paused. Take your time.")
+            d.button(HOT_PAUSE, MARGIN + 140, DH - 130, W - 280, 84, "Pause" if self.state == "playing" else "Resume", self.state == "held")
         elif self.state == "silent":
             if self.why: d.text_box(SANS, 9, MARGIN, DH - 180, W, 30, CENTRE, GRAY, self.why + ": reading on silently")
             d.button(HOT_NEXT, MARGIN, DH - 130, W, 84, "Next", 1)
@@ -304,10 +324,11 @@ class Lesson(kit.KitScreen):
         by = y + h - 96
         bw = (W - 56 - 2 * 16) / 3
         x = MARGIN + 28
-        if s.get("plain"):
+        if s.get("plain") and not self.shown_plain:
             d.small_button(HOT_PLAIN, x, by, bw, 72, "Saying it…" if self.state == "plain" else "Another way")
-        if s.get("quote"):
-            d.small_button(HOT_AGAIN, x + bw + 16, by, bw, 72, "Saying it…" if self.state == "again" else "Again")
+        elif s.get("quote"):   # (Another way heard: the slot says the quotation again; ticket #191)
+            d.small_button(HOT_AGAIN, x, by, bw, 72, "Saying it…" if self.state == "again" else "Hear it again")
+        d.small_button(HOT_ANSWER, x + bw + 16, by, bw, 72, "Answer it")
         d.small_button(HOT_GO, x + 2 * (bw + 16), by, bw, 72, "Continue", 0 if busy else 1)
 
     def draw_end(self, d: Draw) -> None:
@@ -322,11 +343,26 @@ class Lesson(kit.KitScreen):
 
     # ---- taps ----
 
+    def talk(self, mode: str) -> None:
+        """The teacher, over the lesson (talk.py): what was being said stops; back here it is said again from its start."""
+        if self.state in ("playing", "held", "plain", "again"):
+            self.gen += 1
+            self.vo.stop()
+            if self.state in ("playing", "held"): self.state, self.replay = "held", True
+            else: self.state = "pause"
+        self.app.logm("step %d: %s" % (self.i, "a raised hand" if mode == "ask" else "answering the pause"))
+        self.app.push(talk.Talk, self.art, min(self.i, len(self.st) - 1), mode)
+
+    def resume(self) -> None: self.app.redraw(slate.RD_FLASH)
+
     def tap(self, hot: int, e: Ev) -> None:
+        if hot == HOT_ASK: self.talk("ask"); return
+        if hot == HOT_ANSWER and self.state == "pause": self.talk("answer"); return
         if hot == HOT_PAUSE and self.state == "playing":
             self.app.play_pause(); self.state = "held"; self.app.redraw()
         elif hot == HOT_PAUSE and self.state == "held":
-            self.app.play_resume(); self.state = "playing"; self.app.redraw()
+            if self.replay: self.replay = False; self.go(self.i)
+            else: self.app.play_resume(); self.state = "playing"; self.app.redraw()
         elif hot == HOT_GO and self.state in ("pause", "plain", "again"):
             self.vo.stop(); self.go(self.i + 1)
         elif hot == HOT_PLAIN and self.state == "pause": self.from_pause("plain")
@@ -344,22 +380,54 @@ class Lesson(kit.KitScreen):
         self.app.pop()
 
 
+class PlatoSettings(kit.Settings):
+    title = "Plato"
+    pauses: bool = kit.Switch("Thinking pauses", default=True, heading="Lessons",
+                              note="Stop after each quotation to chew on it, answer it, or hear it another way.")
+    voice: str = kit.VoicePick("Voice", default=voiceover.VOICE, default_name=voiceover.VOICE_NAME,
+                               note="The lessons' and the teacher's voice, through headphones.")
+    push_to_talk: bool = kit.Switch("Push to talk", default=True, heading="Talking with the teacher",
+                                    note=lambda on: "Hold the button while you talk." if on else "Tap to start talking, tap again to send.")
+    model: str = kit.ModelPick("Model", note="The teacher who answers when you raise your hand.")
+
+    def voice_id(self) -> str:
+        v = self.voice
+        return voiceover.VOICE if v in ("", "1") else "" if v == kit.NO_VOICE else v
+
+
 class PlatoApp(kit.App):
     id = "plato"
     home = Home
+    settings = PlatoSettings
+    later: "list[dict]"           # questions saved for a lesson of their own: {"q", "from", "at"}
     arts: "list[dict]"            # the artifacts, read once as the app starts
     progress: "dict[str, int]"    # artifact id → the step reached
 
     def setup(self) -> None:
         self.arts = artifacts()
+        self.later = []
+        try:
+            with open(os.path.join(self.data, "later.json")) as f: self.later = json.load(f)
+        except (OSError, ValueError): pass
         self.progress = {}
         try:
             with open(os.path.join(self.data, "progress.json")) as f: self.progress = json.load(f)
         except (OSError, ValueError): pass
 
     def pauses(self) -> bool:
-        """Thinking pauses on (the manifest's switch; on unless turned off)."""
-        return bool(self.setting("pauses", True))
+        """Thinking pauses on (the settings' switch; on unless turned off)."""
+        return bool(self.settings.pauses)
+
+    def keep_later(self, q: str, aid: str) -> None:
+        """A question the teacher saved for a lesson of its own (talk.py: the student said yes)."""
+        import time
+        self.later.append({"q": q, "from": aid, "at": int(time.time())})
+        self.toast("Saved for later: it can be a lesson of its own")
+        p = os.path.join(self.data, "later.json")
+        try:
+            with open(p + ".tmp", "w") as f: json.dump(self.later, f, indent=1)
+            os.replace(p + ".tmp", p)
+        except OSError: pass
 
     def keep_progress(self, aid: str, i: int) -> None:
         self.progress[aid] = i
@@ -378,3 +446,9 @@ def goto_lesson(a: PlatoApp, aid: str = "smith-invisible-hand", at: str = "0", s
     art = next(x for x in a.arts if x["id"] == aid)
     a.push(Lesson, art, int(at), state)
     a.top().shown_plain = bool(plain)
+
+
+def goto_talk(a: PlatoApp, aid: str = "smith-invisible-hand", at: str = "11", mode: str = "answer") -> None:
+    """(`shot plato+talk:ID:STEP:MODE`: the teacher's conversation at step STEP, as data/talks/ID-STEP.jsonl has it)"""
+    art = next(x for x in a.arts if x["id"] == aid)
+    a.push(talk.Talk, art, int(at), mode)
