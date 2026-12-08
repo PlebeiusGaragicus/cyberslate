@@ -1,0 +1,8 @@
+{
+ "name": "Plato",
+ "what": "Lessons read aloud from the sources, with pauses to think, and Socrates at the end",
+ "icon": "socrates",
+ "after": "math",
+ "net": 1,
+ "switches": [{"key": "pauses", "name": "Thinking pauses", "sub": "Stop after each quotation to chew on it", "on": 1}]
+}

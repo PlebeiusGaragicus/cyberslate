@@ -268,6 +268,9 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   - `app.transcribe(path, done)`: the recording's words by ABVStudio's transcription over Wi-Fi, `done(ok, text)`
     later. The key is rossini's (on curl's stdin); the app never has it. A WAV longer than 1.5 × `slate.TR_PIECE_S`
     (150 s) goes in pieces cut in pauses, one after another, the words joined: any length works.
+  - **Narration in one of the Studio's voices** (`py/voiceover.py`, 2026-12-08: Math's lessons, Plato's artifacts):
+    `v = voiceover.VoiceOver(app, voice)`; `v.prepare(texts, step, done)` fetches each text's MP3 once (kept in
+    `data/vo/`; needs the app's grant: "System keys" above), `v.ready(t)`, `v.have(t)`, `v.say(t, done)`, `v.stop()`.
   - `app.speak(text, on=None, rate=1.0)` says a text through the headphones in the Kindle's own voice (rossini-tts,
     Joanna): offline, no key. Markdown is said as its words, a sentence at a time; a new text takes the place of the
     one being said. `on("end", 0)` (all said, or something else took the audio) or `on("err", why)` ("No headphones

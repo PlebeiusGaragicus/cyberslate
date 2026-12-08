@@ -6,7 +6,7 @@ lab/scene's demos). Three parts:
              time, Show me how all of it (each step's sentence beside its line, a copy of the line above flying down
              to become the next). Five right in a row: mastered.
   Lessons    short animated explainers (lessons/*.py: py/scene.py's manim-style scenes), read aloud in the settings'
-             voice (Micah v1's unless changed: vo.py; captions on the screen without headphones or Wi-Fi); cards
+             voice (Micah v1's unless changed: py/voiceover.py; captions on the screen without headphones or Wi-Fi); cards
              with each one's last picture.
   Ask        any math question: a model writes an explainer as a scene (ask.py), checked by running it (one round
              of its errors sent back), kept with the lessons as a card of its own.
@@ -28,7 +28,7 @@ import ask
 import scene
 import sceneplay
 import skills
-import vo
+import voiceover as vo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAP_H = 170.0                                              # a lesson's caption strip (its narration's words)

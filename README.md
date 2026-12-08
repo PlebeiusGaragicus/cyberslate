@@ -47,7 +47,7 @@ Your agent will generate your local SSH key (`tools/init-ssh.sh`), cross-compile
 |---|---|
 | `src/` | Core C application (`system/`, `apps/`, `reader/`, `toolkit/`), isolated Rust Cashu/Seeds vault (`vault/`), standalone glibc helpers (`helpers/`), optional MT8110 SCO kernel module (`kmod/`), and vendored MIT/CC0/Apache libs (`third_party/`). |
 | `py/` | Python app SDK (`slate.py`, `kit.py`, `agentkit.py`, `web.py`, `views.py`, `scene.py` (manim-style animated scenes, TeX by rossini-texd), `sceneplay.py` (a scene's frames on the panel: A2, GC16, a settling flash, a voice-over), `run.py`, `zygote.py`, `skills/`). |
-| `pyapps/` | Built-in first-party Python apps (`calendar`, `journal`, `debate`, `talk`, `math`, `photos`, `cashu`, `vibecoder`, `youtube`, `viewshot`, `demo`). |
+| `pyapps/` | Built-in first-party Python apps (`calendar`, `journal`, `debate`, `talk`, `math`, `plato` (lessons as artifacts: read aloud, Thinking pauses, Socrates at the end), `photos`, `cashu`, `vibecoder`, `youtube`, `viewshot`, `demo`). |
 | `vibe/` | Included starter vibe-coded apps (`quizme`, `blockclock`, `eyeball`). |
 | `examples/` | Vibe Store gallery (`hangman`, `dario`, `nsa-press`, `eyeball`, `blockclock`, `life-left`). |
 | `device/` | Device scripts, fonts, dictionary, icons, conversational skill prompts, Piggyback web page, SSH server scripts/sources (`sshd/`), White Noise bridge (`whitenoise/`), and Library scriptlet (`scriptlets/ssh.sh`). |

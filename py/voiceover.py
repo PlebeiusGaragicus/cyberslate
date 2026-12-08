@@ -1,15 +1,15 @@
 """
-vo.py — the lessons' voice-over: each caption said by one of the Studio's voices (Micah v1, the user's cloned voice:
-the user, 2026-12-07, "We can also use the "Micah v1" voice as a voice over for lessons"; the default since then:
-"instead of a read aloud toggle we select our voice": the settings' Voice), through the headphones.
+voiceover.py — narration said in one of the Studio's voices (Micah v1, the user's cloned voice, by default), a passage
+at a time, through the headphones: Math's lessons (since 2026-12-07; its vo.py until 2026-12-08) and Plato's
+artifacts. The user, 2026-12-07: "We can also use the "Micah v1" voice as a voice over for lessons".
 
-A caption's audio depends only on its voice and its words, so it is kept: app.data/vo/VOICE-HASH.mp3, asked for once
+A passage's audio depends only on its voice and its words, so it is kept: app.data/vo/VOICE-HASH.mp3, asked for once
 (POST VOICE_URL {"voice", "response_format": "mp3", "input"}: rossini-tts's request, with the system's Studio key as
-the app's grant sends it: SECRETS/grants/math). prepare() fetches what a lesson needs, in order, while it plays (a
-cloned voice takes seconds a sentence): the lesson starts once the first is here, and the board waits at a sentence
-whose audio is still coming (ready()). say() plays one. What was fetched stays when a lesson is left or a later
-sentence fails (Wi-Fi, the Studio): next time only the rest is asked for. Without the grant, Wi-Fi or headphones the
-lesson plays silent, its captions on the screen.
+the app's grant sends it: SECRETS/grants/ID, keys voice.env:API_KEY or llm.env's, host api.abvstudio.net). prepare()
+fetches what a lesson needs, in order, while it plays (a cloned voice takes seconds a sentence): the lesson starts
+once the first is here, and the player waits at a passage whose audio is still coming (ready()). say() plays one.
+What was fetched stays when a lesson is left or a later passage fails (Wi-Fi, the Studio): next time only the rest is
+asked for. Without the grant, Wi-Fi or headphones the lesson goes on silent, its words on the screen.
 """
 import hashlib
 import json

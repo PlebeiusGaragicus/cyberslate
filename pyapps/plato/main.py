@@ -1,0 +1,380 @@
+"""
+Plato — ask a question, get a lesson, meet Socrates (2026-12-08; ../docs/proposal-plato.md in kindle-hacking).
+
+A lesson here is an **artifact**: a JSON file in artifacts/ (made for you, out of sources, kept), not code. Its parts
+each have an id; each part's flow is a list of steps:
+  {"say": TEXT}                               narration, said in the artifact's voice (py/voiceover.py: Micah v1)
+  {"quote": TEXT, "source": ID, "cite": "Book IV, Chapter 2", "plain": "Said another way: …", "think": QUESTION}
+                                              a source's own words, said, shown as a quotation; then a Thinking pause
+  {"think": QUESTION}                         a Thinking pause by itself (a question to chew on)
+and its "socrates" questions each name the parts that teach them (the way back from a gap: the next step).
+
+**Thinking pauses** (the user, 2026-12-08: "an on-by-default 'Thinking Pause' … I can say 'continue' or 'Say this
+another way' - and the menu holding until I tap can be my 'Pause' where I digest what's being said … it's almost
+asking 'hey, student.. are you still there?'"): after a quotation and at a think step the lesson stops and waits for
+a tap: Continue, Another way (the quotation in today's words: its "plain", said), Again. The manifest's switch
+"pauses" turns them off (then a quotation's plain isn't said either). The header's Pause holds the voice anywhere.
+Without headphones, Wi-Fi or the voice's key the lesson goes on silent, a passage at a time, by Next.
+
+Data (app.data): vo/ (the voice's audio, kept: voiceover.py), progress.json ({artifact id: the step reached}).
+"""
+import json
+import os
+
+import kit
+import slate
+from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, SANS, SEMI, SERIF_I, WHITE,
+                   Draw, Ev)
+
+import voiceover
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+HOT_ART0, HOT_PAUSE, HOT_GO, HOT_PLAIN, HOT_AGAIN, HOT_NEXT, HOT_RESTART = 100, 1, 2, 3, 4, 5, 6
+TEXT_Y = HEADER_H + 96               # the passage's top
+W = DW - 2 * MARGIN
+
+
+def artifacts() -> "list[dict]":
+    """The artifacts shipped in artifacts/ (each read whole; a broken one is left out and logged)."""
+    out = []
+    d = os.path.join(HERE, "artifacts")
+    for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if not n.endswith(".json"): continue
+        try:
+            with open(os.path.join(d, n)) as f: a = json.load(f)
+            a["steps"] = steps(a)
+            out.append(a)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            slate.log("artifact %s: %s" % (n, e))
+    return out
+
+
+def steps(a: dict) -> "list[dict]":
+    """The artifact's flow, flat: each step with its part's index, id and title."""
+    out = []
+    for k, p in enumerate(a["parts"]):
+        for s in p["flow"]:
+            out.append(dict(s, part=k, part_id=p["id"], part_title=p["title"]))
+    return out
+
+
+def said_texts(a: dict) -> "list[str]":
+    """Everything the voice says, in the order it's needed: each step's words, a quotation's plain after it."""
+    out = []
+    for s in a["steps"]:
+        t = s.get("say") or s.get("quote")
+        if t: out.append(t)
+        if s.get("plain"): out.append(s["plain"])
+    return out
+
+
+def minutes(a: dict) -> int:
+    return max(1, round(sum(len(t.split()) for t in said_texts(a) if not t.startswith("Said another way")) / 180))
+
+
+class Home(kit.KitScreen):
+    """The lessons there are, as cards; Ask (any question becomes an artifact) is the next step."""
+    name = "plato"
+    app: "PlatoApp"
+
+    def draw(self, d: Draw) -> None:
+        a = self.app
+        d.clear(WHITE)
+        d.header("Plato")
+        y = HEADER_H + 24
+        d.round_frame(MARGIN, y, W, 120, 26, 2, LIGHT)
+        d.text_box(BOLD, 13, MARGIN + 30, y + 18, W - 60, 46, LEFT, GRAY, "Ask Plato anything")
+        d.text_box(SANS, 9.5, MARGIN + 30, y + 66, W - 60, 34, LEFT, GRAY, "Soon: any question becomes a lesson like these")
+        y += 120 + 40
+        d.text_box(SEMI, 10, MARGIN, y, W, 30, LEFT, DARK, "Lessons")
+        y += 44
+        for i, art in enumerate(a.arts):
+            h = 76 + min(2, a.text_lines(SANS, 11, W - 60, art["question"])) * a.line_h(SANS, 11) + 70
+            d.round_frame(MARGIN, y, W, h, 26, 3, BLACK)
+            d.text_box(BOLD, 15, MARGIN + 30, y + 20, W - 60, 50, LEFT, BLACK, art["title"])
+            y2 = d.text_wrap(SANS, 11, MARGIN + 30, y + 76, W - 60, 2, 0, LEFT, DARK, art["question"])
+            at = a.progress.get(art["id"], 0)
+            n = len(art["steps"])
+            where = ("Part %d of %d" % (art["steps"][at]["part"] + 1, len(art["parts"]))) if 0 < at < n else \
+                    "Finished" if at >= n else "About %d min" % minutes(art)
+            d.text_box(SANS, 9.5, MARGIN + 30, y2 + 12, W - 60, 32, LEFT, GRAY,
+                       "%s · %s" % (art.get("series", ""), where) if art.get("series") else where)
+            d.hot(HOT_ART0 + i, MARGIN, y, W, h, 26)
+            y += h + 24
+
+    def tap(self, hot: int, e: Ev) -> None:
+        if HOT_ART0 <= hot < HOT_ART0 + len(self.app.arts): self.app.push(Lesson, self.app.arts[hot - HOT_ART0])
+
+    def resume(self) -> None: self.app.redraw(slate.RD_FLASH)
+
+
+class Lesson(kit.KitScreen):
+    """An artifact played: its narration said a passage at a time, the passage on the screen; a quotation shown as one
+    and followed by a Thinking pause (Continue, Another way, Again); at the end, Socrates' questions.
+
+    state: "voice" (the first passage's audio still coming), "playing", "waiting" (this passage's audio still coming),
+    "held" (the header's Pause), "pause" (a Thinking pause), "plain" / "again" (said from a pause, back to it after),
+    "silent" (no voice for this passage: Next), "end"."""
+    name = "plato_lesson"
+    app: "PlatoApp"
+
+    def __init__(self, app: "PlatoApp", art: dict, at: "int | None" = None, state: str = ""):
+        super().__init__(app)
+        self.art, self.st = art, art["steps"]
+        self.vo = voiceover.VoiceOver(app, art.get("voice") or voiceover.VOICE)
+        self.why = ""                 # why it's silent ("": it isn't)
+        self.shown_plain = False      # the pause's plain is on the screen
+        self.i = app.progress.get(art["id"], 0) if at is None else at
+        if self.i >= len(self.st): self.i = 0
+        if at is None and self.i:     # (back in a lesson left part-way: from the start of its part)
+            p = self.st[self.i]["part"]
+            while self.i and self.st[self.i - 1]["part"] == p: self.i -= 1
+        self.state = state or "voice"
+        self.gen = 0                  # (a callback from a passage no longer playing finds another number here)
+
+    # ---- the voice ----
+
+    def enter(self) -> None:
+        if self.state != "voice": return   # (a picture of a state: the shots')
+        if self.app.preview: self.state = "silent"; return
+        self.vo.prepare(said_texts(self.art)[self.text_index(self.i):], self.fetching, self.fetched)
+        self.wait_first()
+
+    def text_index(self, i: int) -> int:
+        """Where step I's words are in said_texts (what comes before it is already there or isn't needed)."""
+        n = 0
+        for s in self.st[:i]: n += (1 if (s.get("say") or s.get("quote")) else 0) + (1 if s.get("plain") else 0)
+        return n
+
+    def wait_first(self) -> None:
+        if self.state != "voice" or self.app.top() is not self: return
+        t = self.text(self.i)
+        if not t or self.vo.ready(t): self.go(self.i); return
+        self.app.after(0.4, self.wait_first)
+
+    def fetching(self, k: int, n: int) -> None:
+        if self.state == "voice": self.app.redraw()
+
+    def fetched(self, ok: bool, why: str) -> None:
+        if not ok: self.why = why
+
+    def leave(self) -> None:
+        self.gen += 1
+        self.vo.stop()
+        self.app.keep_progress(self.art["id"], self.i)
+
+    def text(self, i: int) -> str:
+        s = self.st[i]
+        return s.get("say") or s.get("quote") or ""
+
+    def speak(self, text: str, then) -> bool:
+        """TEXT said, THEN() when it ends; False (nothing said) when it can't be: no voice for it."""
+        if self.why or self.vo.why or not self.vo.have(text): return False
+        g = self.gen
+
+        def done():
+            if g != self.gen: return
+            if self.vo.why: self.why = self.vo.why   # (no headphones: the rest silent)
+            then()
+        self.vo.say(text, done)
+        return True
+
+    # ---- the flow ----
+
+    def go(self, i: int) -> None:
+        self.gen += 1
+        self.i, self.shown_plain = i, False
+        if i >= len(self.st):
+            self.state = "end"
+            self.app.logm("the end: Socrates' questions")
+            self.app.keep_progress(self.art["id"], i)
+            self.app.redraw(slate.RD_FULL)
+            return
+        s = self.st[i]
+        if "think" in s and not s.get("quote"):
+            self.state = "pause" if self.app.pauses() else "playing"
+            self.app.logm("step %d (%s): a thinking pause%s" % (i, s["part_id"], "" if self.state == "pause" else ", off"))
+            if self.state == "playing": self.app.after(0, lambda: self.go(i + 1)); return
+            self.app.redraw()
+            return
+        t = self.text(i)
+        if not self.why and not self.vo.ready(t):   # (still coming: wait here)
+            self.state = "waiting"
+            g = self.gen
+            self.app.after(0.4, lambda: g == self.gen and self.go(i))
+            self.app.redraw()
+            return
+        self.state = "playing"
+        if not self.speak(t, lambda: self.passage_said(i)): self.state = "silent"
+        self.app.logm("step %d (%s): %s" % (i, s["part_id"], self.state))
+        self.app.redraw()
+
+    def passage_said(self, i: int) -> None:
+        if self.why: self.state = "silent"; self.app.redraw(); return
+        if self.st[i].get("quote") and self.app.pauses():
+            self.state = "pause"
+            self.app.logm("step %d: a thinking pause after the quotation" % i)
+            self.app.redraw()
+        else: self.go(i + 1)
+
+    def from_pause(self, what: str) -> None:
+        s = self.st[self.i]
+        t = s.get("plain") if what == "plain" else self.text(self.i)
+        self.shown_plain = what == "plain"
+        self.app.logm("step %d: %s" % (self.i, "another way" if what == "plain" else "again"))
+        self.gen += 1
+        self.state = what
+
+        def back():
+            self.state = "pause"
+            self.app.redraw()
+        if not t or not self.speak(t, back): self.state = "pause"
+        self.app.redraw()
+
+    # ---- drawing ----
+
+    def draw(self, d: Draw) -> None:
+        d.clear(WHITE)
+        right = "Pause" if self.state == "playing" else "Resume" if self.state == "held" else None
+        d.header(self.art["title"], right, HOT_PAUSE)
+        n = len(self.st)
+        d.progress_bar(MARGIN, HEADER_H + 12, W, 16, min(self.i, n) / n)
+        if self.state == "end": self.draw_end(d); return
+        if self.state == "voice":
+            d.text_box(SANS, 11, MARGIN, 420, W, 60, CENTRE, DARK, "Getting the voice ready…")
+            return
+        s = self.st[self.i]
+        d.text_box(SANS, 9.5, MARGIN, HEADER_H + 34, W, 34, LEFT, GRAY,
+                   "Part %d of %d · %s" % (s["part"] + 1, len(self.art["parts"]), s["part_title"]))
+        y = TEXT_Y
+        room = (self.card_top(s) if self.state in ("pause", "plain", "again") else DH - 40) - y - 20
+        if s.get("quote") and self.shown_plain:   # (today's words in front; Smith's below, small, for comparing)
+            y = d.text_wrap(SANS, 12.5, MARGIN, y, W, 0, 0, LEFT, BLACK, s["plain"]) + 24
+            y0 = y
+            n = max(1, int((TEXT_Y + room - y) // self.app.line_h(SERIF_I, 9.5)) - 1)
+            y = d.text_wrap(SERIF_I, 9.5, MARGIN + 24, y, W - 24, n, 0, LEFT, GRAY, "“%s”" % s["quote"])
+            d.fill_rect(MARGIN, y0 + 4, 3, y - y0 - 4, GRAY)
+        elif s.get("quote"):
+            q = "“%s”" % s["quote"]
+            qpt = self.fit(q, room - 50)
+            y0 = y
+            y = d.text_wrap(SERIF_I, qpt, MARGIN + 24, y, W - 24, 0, 0, LEFT, BLACK, q)
+            d.fill_rect(MARGIN, y0 + 4, 4, y - y0 - 4, BLACK)
+            d.text_box(SANS, 9, MARGIN + 24, y + 8, W - 24, 28, LEFT, GRAY, self.cite(s))
+        elif s.get("say"):
+            d.text_wrap(SANS, 12.5, MARGIN, y, W, 0, 0, LEFT, BLACK, s["say"])
+        elif "think" in s and self.i and self.text(self.i - 1):   # (a pause by itself: what was just said, above it)
+            d.text_wrap(SANS, 12.5, MARGIN, y, W, 0, 0, LEFT, GRAY, self.text(self.i - 1))
+        if self.state in ("pause", "plain", "again"): self.draw_pause(d, s)
+        elif self.state == "held":
+            d.text_box(SANS, 10, MARGIN, DH - 70, W, 40, CENTRE, GRAY, "Paused. Take your time.")
+        elif self.state == "silent":
+            if self.why: d.text_box(SANS, 9, MARGIN, DH - 180, W, 30, CENTRE, GRAY, self.why + ": reading on silently")
+            d.button(HOT_NEXT, MARGIN, DH - 130, W, 84, "Next", 1)
+        elif self.state == "waiting":
+            d.text_box(SANS, 9.5, MARGIN, DH - 70, W, 40, CENTRE, GRAY, "The voice is still coming…")
+
+    def fit(self, quote: str, room: float) -> float:
+        """The quotation's size: the largest whose lines fit ROOM high."""
+        a = self.app
+        for pt in (12.5, 11.5, 10.5, 9.5):
+            if a.text_lines(SERIF_I, pt, W - 24, quote) * a.line_h(SERIF_I, pt) <= room: break
+        return pt
+
+    def cite(self, s: dict) -> str:
+        src = self.art.get("sources", {}).get(s.get("source", ""), {})
+        return ", ".join(x for x in (src.get("by", ""), src.get("short") or src.get("title", ""), s.get("cite", "")) if x)
+
+    def think_text(self, s: dict) -> str: return s.get("think") or "Take a moment with that."
+
+    def card_top(self, s: dict) -> float:
+        n = self.app.text_lines(BOLD, 10.5, W - 56, self.think_text(s))
+        return DH - 24 - (50 + n * self.app.line_h(BOLD, 10.5) + 24 + 72 + 24)
+
+    def draw_pause(self, d: Draw, s: dict) -> None:
+        """The Thinking pause: its question to chew on, and what next (tapped, not timed: it waits as long as you
+        think)."""
+        y = self.card_top(s)
+        h = DH - 24 - y
+        d.round_rect(MARGIN, y, W, h, 26, WHITE)
+        d.round_frame(MARGIN, y, W, h, 26, 3, BLACK)
+        d.text_box(SEMI, 9.5, MARGIN + 28, y + 16, W - 56, 30, LEFT, GRAY, "Thinking pause")
+        d.text_wrap(BOLD, 10.5, MARGIN + 28, y + 50, W - 56, 0, 0, LEFT, BLACK, self.think_text(s))
+        busy = self.state != "pause"
+        by = y + h - 96
+        bw = (W - 56 - 2 * 16) / 3
+        x = MARGIN + 28
+        if s.get("plain"):
+            d.small_button(HOT_PLAIN, x, by, bw, 72, "Saying it…" if self.state == "plain" else "Another way")
+        if s.get("quote"):
+            d.small_button(HOT_AGAIN, x + bw + 16, by, bw, 72, "Saying it…" if self.state == "again" else "Again")
+        d.small_button(HOT_GO, x + 2 * (bw + 16), by, bw, 72, "Continue", 0 if busy else 1)
+
+    def draw_end(self, d: Draw) -> None:
+        y = HEADER_H + 50
+        d.text_box(BOLD, 15, MARGIN, y, W, 50, LEFT, BLACK, "Socrates would like a word")
+        y = d.text_wrap(SANS, 10.5, MARGIN, y + 60, W, 0, 0, LEFT, DARK,
+                        "He won't ask what the passage says. He'll ask whether you can use it. Next: you'll answer him by voice.") + 24
+        for k, q in enumerate(self.art.get("socrates", [])):
+            d.text_box(BOLD, 11, MARGIN, y, 40, 34, LEFT, BLACK, "%d" % (k + 1))
+            y = d.text_wrap(SANS, 11, MARGIN + 44, y, W - 44, 0, 0, LEFT, BLACK, q["ask"]) + 22
+        d.button(HOT_RESTART, MARGIN, DH - 130, W, 84, "Hear the lesson again")
+
+    # ---- taps ----
+
+    def tap(self, hot: int, e: Ev) -> None:
+        if hot == HOT_PAUSE and self.state == "playing":
+            self.app.play_pause(); self.state = "held"; self.app.redraw()
+        elif hot == HOT_PAUSE and self.state == "held":
+            self.app.play_resume(); self.state = "playing"; self.app.redraw()
+        elif hot == HOT_GO and self.state in ("pause", "plain", "again"):
+            self.vo.stop(); self.go(self.i + 1)
+        elif hot == HOT_PLAIN and self.state == "pause": self.from_pause("plain")
+        elif hot == HOT_AGAIN and self.state == "pause": self.from_pause("again")
+        elif hot == HOT_NEXT and self.state == "silent":
+            if self.st[self.i].get("quote") and self.app.pauses():   # (silent too)
+                self.state = "pause"; self.app.logm("step %d: a thinking pause after the quotation" % self.i); self.app.redraw()
+            else: self.go(self.i + 1)
+        elif hot == HOT_RESTART and self.state == "end":
+            self.why = ""
+            self.app.redraw(slate.RD_FLASH)
+            self.go(0)
+
+    def back(self) -> None:
+        self.app.pop()
+
+
+class PlatoApp(kit.App):
+    id = "plato"
+    home = Home
+    arts: "list[dict]"            # the artifacts, read once as the app starts
+    progress: "dict[str, int]"    # artifact id → the step reached
+
+    def setup(self) -> None:
+        self.arts = artifacts()
+        self.progress = {}
+        try:
+            with open(os.path.join(self.data, "progress.json")) as f: self.progress = json.load(f)
+        except (OSError, ValueError): pass
+
+    def pauses(self) -> bool:
+        """Thinking pauses on (the manifest's switch; on unless turned off)."""
+        return bool(self.setting("pauses", True))
+
+    def keep_progress(self, aid: str, i: int) -> None:
+        self.progress[aid] = i
+        p = os.path.join(self.data, "progress.json")
+        try:
+            with open(p + ".tmp", "w") as f: json.dump(self.progress, f)
+            os.replace(p + ".tmp", p)
+        except OSError: pass
+
+
+app = PlatoApp()
+
+
+def goto_lesson(a: PlatoApp, aid: str = "smith-invisible-hand", at: str = "0", state: str = "silent", plain: str = "") -> None:
+    """(`shot plato+lesson:ID:STEP:STATE[:plain]`: a lesson at step STEP in STATE, nothing said: the shots')"""
+    art = next(x for x in a.arts if x["id"] == aid)
+    a.push(Lesson, art, int(at), state)
+    a.top().shown_plain = bool(plain)

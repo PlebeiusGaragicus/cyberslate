@@ -1,7 +1,7 @@
 """
 ask.py — a math question made into an explainer: a model writes a scene (py/scene.py: manim's Python, read by ast,
 nothing executed), the scene is run here, and if lines fail their errors go back to the model once for the whole scene
-again. The scene's narration is its subcaptions (read aloud by vo.py). The model: the app's setting (the Studio's own
+again. The scene's narration is its subcaptions (read aloud by py/voiceover.py). The model: the app's setting (the Studio's own
 by default).
 
     explain(app, "Why is 0.999… = 1?", model, progress(note), done(ok, code_or_why))
