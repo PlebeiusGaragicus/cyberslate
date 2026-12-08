@@ -9,9 +9,14 @@ taps, the phone's LocalSend app stood in for by this test (its requests, as prot
   one to `received` too, a name already there kept beside it), the list says so; a text: in the list, To Journal
   files it as an entry (Journal's inbox); Done: the receiver gone, the spool empty;
   Cancel with nothing sent: nothing changed.
+Audiobooks › + › From the LocalSend app: the card asks for audio; of a book and two audio files the two are taken,
+  filed as one book (the sender's name and the day), and the library has it. Read Along › +: books only; the book is in
+  the Reader's folder and in the library when the card closes.
 A Python app (Quizme, in the test's copy only) asks for pictures, two at most (app.localsend): the card says who wants
   what; of a book and three pictures only two pictures are offered a place; they land in the app's own
   inbox/localsend/ and its `localsend` event names them; nothing went to Books.
+  In a check's run (`rossini app-check`, the sandbox): no card and no receiver; two sample pictures arrive at once in
+  the check's own folder.
 Usage: python3 -I tools/localsend-ui-test.py [BUILD_DIR/rossini-host]
 """
 import http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
@@ -108,6 +113,57 @@ check("Cancel with nothing sent: the receiver gone, nothing changed", wait(lambd
       and [f for f in tree(books) if f not in b0] == nb)
 s.close()
 
+# ---- Audiobooks' + and Read Along's +: the card for their kind
+import re
+def session(app):
+    global port, s
+    port = free_port()
+    s = drive.Slate(app, host=host, env={"KAPPS_LOCALSEND_PORT": str(port), "KAPPS_LOCALSEND_IF": "none", "KAPPS_FAKE_IP": "127.0.0.1",
+                                         "KAPPS_RECEIVED": f"{tmp}/received-{app}"}, wait=2.5)
+def send(key, n_asked):
+    th = threading.Thread(target=ask, args=(key,)); th.start()
+    wait(lambda: s.logged("asks to send %d files" % n_asked))
+    s.tap(*ACCEPT, 1.0); th.join(8)
+    st, body = res.get(key, (0, b""))
+    ses = json.loads(body) if st == 200 else {}
+    toks = ses.get("files", {})
+    up = [req("POST", "upload?sessionId=%s&fileId=%s&token=%s" % (ses.get("sessionId"), k, toks[k]), FILES[k][1])[0] for k in toks]
+    wait(lambda: s.logged("is in (%d files so far)" % n_asked))
+    s.tap(*CLOSE, 2.5)   # Done
+    return sorted(toks), up
+MP3 = b"ID3" + bytes(300)
+FILES = {"e": ("The Odyssey.epub", EPUB), "a": ("Walden 1.m4b", M4B), "b": ("Walden 2.mp3", MP3), "p": ("a.jpg", JPG)}
+session("audiobooks")
+audio, books = f"{s.home}/media/audiobooks", f"{s.home}/media/books"
+a0, b0 = tree(audio), tree(books)
+s.tap(534, 44, 1.2)    # +
+s.shot(f"{tmp}/ab-source.png")
+s.tap(379, 583, 1.5)   # From the LocalSend app
+check("Audiobooks' + › From the LocalSend app: the card, for audio", wait(serving) and s.logged("for Audiobooks: audio"), s.logtext()[-300:])
+toks, up = send("ab", 2)
+na = [f for f in tree(audio) if f not in a0]
+day = time.strftime("%Y-%m-%d")
+check("of a book, two audio files and a picture: the two audio files, as one book; the library looks again; Books untouched",
+      toks == ["a", "b"] and up == [200, 200] and na == [f"Ana's iPhone {day}/Walden 1.m4b", f"Ana's iPhone {day}/Walden 2.mp3"]
+      and tree(books) == b0 and not os.path.exists(f"{tmp}/received-audiobooks") and wait(lambda: not serving()), (toks, up, na))
+s.shot(f"{tmp}/ab-after.png")
+check("the new book is in Audiobooks' index", wait(lambda: "Ana's iPhone" in open(f"{s.home}/cache/audiobooks/index.tsv").read(), 10))
+s.close()
+session("reader")
+books = f"{s.home}/media/books"
+b0 = tree(books)
+def nbooks():
+    m = re.findall(r"books: (\d+) \(", s.logtext())
+    return int(m[-1]) if m else -1
+n0 = nbooks()
+s.tap(382, 44, 1.5)    # +
+check("Read Along's +: the card, for books", wait(serving) and s.logged("for Read Along: book"), s.logtext()[-300:])
+toks, up = send("rd", 1)
+nb = [f for f in tree(books) if f not in b0]
+check("only the book is taken, into the Reader's folder; the library has one more", toks == ["e"] and up == [200] and nb == ["The Odyssey.epub"]
+      and wait(lambda: nbooks() == n0 + 1) and wait(lambda: not serving()), (toks, up, nb, n0, nbooks()))
+s.close()
+
 # ---- a Python app asks: Quizme's copy, at a tap on nothing
 KD = f"{tmp}/dir"
 os.makedirs(KD)
@@ -160,6 +216,16 @@ check("its event: done, the two pictures in its own inbox/localsend/, there; not
       and r.get("there") == [True, True] and r.get("inbox") == [] and r.get("texts") == [] and tree(books) == b0, (toks, up, r))
 check("the receiver is gone", wait(lambda: not serving()))
 s.close()
+home = f"{tmp}/check-home"
+os.makedirs(home)
+r = subprocess.run([host, "app-check", "quizme", "379,1010"], capture_output=True, text=True, timeout=60,
+                   env=dict(os.environ, KAPPS_DIR=KD, KAPPS_HOME=home, KAPPS_SCREEN="1072x1448@300", KAPPS_LOCALSEND_PORT=str(port)))
+cj = f"{home}/.check/quizme/ls.json"
+c = json.load(open(cj)) if os.path.exists(cj) else {}
+check("a check's run: no receiver; two sample pictures in the check's own folder, its event says done",
+      c.get("why") == "done" and [os.path.basename(p) for p in c.get("files", [])] == ["sample-1.png", "sample-2.png"]
+      and c.get("there") == [True, True] and all("/.check/quizme/inbox/localsend/" in p for p in c.get("files", [])) and not serving()
+      and '"ok":1' in r.stdout, (c, r.stdout[-300:], r.stderr[-200:]))
 if all(ok): shutil.rmtree(tmp, ignore_errors=True)
 else: print("its pictures:", tmp)
 print("all as expected" if all(ok) else "NOT as expected")

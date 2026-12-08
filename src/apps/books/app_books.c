@@ -57,7 +57,7 @@ extern Screen book_sheet_screen;
 #define RH ((GRID_BOT - GRID_Y) / ROWS)
 #define CB_H (RH - 26)
 #define CB_W (CW - 16)
-enum { HOT_SORT = 1, HOT_BOOK0 = 100, HOT_READ = 50, HOT_KINDLE = 51 };
+enum { HOT_SORT = 1, HOT_LOCALSEND = 2, HOT_BOOK0 = 100, HOT_READ = 50, HOT_KINDLE = 51 };
 
 /* pages: first page 19 + ›, middle pages ‹ + 18 + ›, last ‹ + up to 19 (single page: all 20) */
 static int npages(void) {
@@ -316,7 +316,8 @@ static void arrow_card(int slot, int d) {
 
 static void draw(void) {
 	clear_screen(WHITE);
-	header("Read Along", strcmp(sort_mode, "az") ? "Recent" : "A–Z", HOT_SORT);
+	HeaderBtn hb[] = {{strcmp(sort_mode, "az") ? "Recent" : "A–Z", HOT_SORT}, {"+", HOT_LOCALSEND}};   /* (+: books from a phone, LocalSend) */
+	header_n("Read Along", hb, 2);
 	if (!loaded_once) {
 		text_box(SANS, 12, MARGIN, 420, DW - 2 * MARGIN, 60, CENTRE, DARK, "Loading…");
 		return;
@@ -324,8 +325,8 @@ static void draw(void) {
 	if (!nbooks) {
 		text_box(SEMI, 14, MARGIN, 380, DW - 2 * MARGIN, 60, CENTRE, BLACK, "No books yet");
 		text_wrap(SANS, 10, MARGIN + 30, 460, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK,
-			  "Copy books over USB or use Send to Kindle. Books only in the cloud aren't listed: "
-			  "download them in Amazon's Library first.");
+			  "Tap + to send books from your phone or computer with the LocalSend app, copy them over USB, or use "
+			  "Send to Kindle. Books only in the cloud aren't listed: download them in Amazon's Library first.");
 		return;
 	}
 	covers_for_page();
@@ -346,6 +347,7 @@ static void event(const Ev *e) {
 	if (pager_event(e, &page, npages(), PG_WRAP | PG_POP1 | PG_FULL)) return;   /* (covers: greys need GC16) */
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) { pop(); return; }
+	if (e->hot == HOT_LOCALSEND) { localsend_books(); return; }   /* (what comes is in the library at the card's close: resume) */
 	if (e->hot == HOT_SORT) {
 		const char *m = strcmp(sort_mode, "az") ? "az" : "recent";
 		snprintf(sort_mode, sizeof(sort_mode), "%s", m);

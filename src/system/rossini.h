@@ -260,6 +260,9 @@ typedef void (*ls_done_fn)(const LsItem *items, int n, const char *why, void *ct
 int localsend_receive(const LsAsk *ask, ls_done_fn done, void *ctx);   /* the card over the top screen; 0: one is up already */
 int localsend_move(const char *src, const char *dir, char *dst, size_t n);   /* SRC into DIR (made if missing) under its own
 	name, never over a file ("name (2).ext"); 0: moved, DST where; -1 */
+void localsend_route(const LsItem *items, int n);   /* a DONE's whole work where things go to their usual places (and the app's list) */
+void localsend_audiobooks(void);   /* the card for Audiobooks: audio files, filed as books (Audiobooks' + › LocalSend) */
+void localsend_books(void);        /* … for Read Along: books, to the Reader's folder (its +) */
 extern Screen localsend_screen, localsend_ask, localsend_app_screen;
 void icon_localsend(double cx, double cy, double s, int g);
 int web_config_main(int argc, char **argv);

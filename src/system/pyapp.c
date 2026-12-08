@@ -830,7 +830,8 @@ static void on_line(char *l) {
 	if (c < 0) return;
 	if (pa_checking && json_eq(l, t, c, "close")) { pa_check_closed = 1; return; }   /* (a check's tap closed it: said, not done) */
 	if (pa_checking && !json_eq(l, t, c, "exit") && !json_eq(l, t, c, "caps") && !json_eq(l, t, c, "settings") && !json_eq(l, t, c, "log") &&
-	    !json_eq(l, t, c, "crash")) return;   /* (a check: it draws and says what it offers; nothing else of it is done) */
+	    !json_eq(l, t, c, "crash") && !json_eq(l, t, c, "localsend"))   /* (localsend: its stock answer, pa_localsend) */
+		return;   /* (a check: it draws and says what it offers; nothing else of it is done) */
 	if (json_eq(l, t, c, "close")) {
 		if (a->visible && a->over && top() == a->screen) a->over = 0, pop();   /* (a quick note: back to what was there) */
 		else if (a->visible && stack_has(a->screen)) rossini_close_app();
@@ -2675,7 +2676,10 @@ int pyapp_inbox_path(const char *id, const char *name, char *p, size_t n) {   /*
  * app (localsend.c): a phone sends it files of the kinds it asked for. When the card closes:
  * {"ev":"localsend","why":"done"|"cancel"|"timeout","files":[NAME…],"texts":[…]}, the files moved into the app's own
  * KAPPS_HOME/ID/inbox/localsend/ (a folder of their own: a file named like an inbox item is not one). The app never
- * sees the receiver, a port or an address; a check's run (the sandbox) gets "cancel" at once. */
+ * sees the receiver, a port or an address. A check's run (the sandbox) has no phone and opens no card: two stock
+ * pictures (asked for images, or anything) and a stock text (texts, or anything) "arrive" at once, so the model sees
+ * its screen with something in it (2026-12-08: an app it wrote crashed drawing its first received picture, a path its
+ * check never took); asked for books or audio only: "cancel". */
 static char ls_id[32];
 static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 	(void)ctx;
@@ -2708,14 +2712,36 @@ static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 	if (a && o && a->state == PA_RUNNING && pa_alive(a)) pa_send_json(a, o);
 	free(o), free(texts), free(t);
 }
+static int ls_sample(const char *id, const char *rel, const char *name) {   /* KAPPS_DIR/REL into the check's inbox/localsend/NAME: 1 */
+	char dd[700], dir[760], src[760], dst[860], b[65536];
+	pa_data(id, dd, sizeof(dd));
+	snprintf(dir, sizeof(dir), "%s/inbox", dd), mkdir(dir, 0777);
+	snprintf(dir, sizeof(dir), "%s/inbox/localsend", dd), mkdir(dir, 0777);
+	snprintf(src, sizeof(src), "%s/%s", pa_root(), rel), snprintf(dst, sizeof(dst), "%s/%s", dir, name);
+	FILE *in = fopen(src, "rb"), *out = in ? fopen(dst, "wb") : NULL;
+	size_t r, ok = out != NULL;
+	while (ok && (r = fread(b, 1, sizeof(b), in)) > 0) ok = fwrite(b, 1, r, out) == r;
+	if (in) fclose(in);
+	if (out && fclose(out) != 0) ok = 0;
+	return (int)ok;
+}
 static void pa_localsend(PyApp *a, const char *l, const jtok *t) {
 	int k = json_get(l, t, 0, "kinds"), mf = json_get(l, t, 0, "max_files"), mb = json_get(l, t, 0, "max_bytes");
 	char kinds[60] = "any";
 	if (k >= 0 && t[k].type == J_STR) json_str(l, t, k, kinds, sizeof(kinds));
 	LsAsk ask = {.who = a->name[0] ? a->name : a->id, .kinds = kinds, .max_files = mf >= 0 ? (int)json_int(l, t, mf) : 0,
 		     .max_bytes = mb >= 0 ? json_int(l, t, mb) : 0};
+	if (pa_sandboxed()) {
+		int m = localsend_kinds(kinds), txt = m & (LS_TEXT | LS_ANY);
+		int img = (m & (LS_IMAGE | LS_ANY)) && ls_sample(a->id, "icons/world.png", "sample-1.png") && ls_sample(a->id, "icons/socrates.png", "sample-2.png");
+		char j[240];
+		snprintf(j, sizeof(j), "{\"ev\":\"localsend\",\"why\":\"%s\",\"files\":[%s],\"texts\":[%s]}", img || txt ? "done" : "cancel",
+			 img ? "\"sample-1.png\",\"sample-2.png\"" : "", txt ? "\"A sample text, sent from a phone.\"" : "");
+		pa_send_json(a, j);
+		return;
+	}
 	snprintf(ls_id, sizeof(ls_id), "%s", a->id);
-	if (!a->visible || top() != a->screen || pa_sandboxed() || !localsend_receive(&ask, pa_ls_done, NULL))
+	if (!a->visible || top() != a->screen || !localsend_receive(&ask, pa_ls_done, NULL))
 		pa_send_json(a, "{\"ev\":\"localsend\",\"why\":\"cancel\",\"files\":[],\"texts\":[]}");
 }
 

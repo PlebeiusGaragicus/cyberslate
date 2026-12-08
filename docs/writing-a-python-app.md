@@ -240,7 +240,8 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   phone or computer and accepts each send on the Kindle. Kinds: `book`, `audio`, `image`, `text`, `any`; nothing of
   another kind reaches the app. When the card closes, a `localsend` event: `e.data` is a `LocalSendResult` (`why`:
   done, cancel or timeout; `files`: paths in the app's own `inbox_dir()/localsend/`, its to move or delete; `texts`).
-  The app sees no network; a check's run (the sandbox) gets `cancel` at once.
+  The app sees no network. A check's run (the sandbox) opens no card: two sample pictures and a sample text arrive at
+  once (for kinds that include them), so the model sees its screen filled.
 - `app.battery()` is `(percent, charging)` or None.
 - **Its inbox**: what the system hands the app to file itself (an entry of text for Journal: `{"kind":"entry","text":…}`) comes as
   JSON files in `data/inbox/` (C's `pyapp_inbox(id, json)`, `pyapp_inbox_path` for a file to go with one).

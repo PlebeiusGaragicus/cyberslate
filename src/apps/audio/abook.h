@@ -86,6 +86,7 @@ double ab_saved_now(void);            /* Smart Speed's ms left out of the book i
  * sets (NULL: not offered). The Kindle's own network (ownnet.c): state -1 failed (why), 0 off, 1 starting, 2 up */
 typedef struct AbNet { int state; char ssid[64], psk[32], ip[64], why[200]; } AbNet;
 extern void (*audiobooks_youtube)(void);            /* YouTube's search (the Python app `youtube`) over the library */
+extern void (*audiobooks_localsend)(void);          /* the LocalSend card, audio only (localsend.c): files from a phone's LocalSend app */
 extern void (*audiobooks_ownnet)(int on);           /* the Kindle's own network: started (1), stopped (0) */
 extern const AbNet *(*audiobooks_ownnet_state)(void);
 void audiobooks_added(void);          /* (pyapp.c's add_audiobook) a book came in: the library looks again */

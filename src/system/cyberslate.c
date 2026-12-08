@@ -662,6 +662,7 @@ static void listen_at(const char *dir, double s) {
 }
 void prog_setup_late(void) {
 	audiobooks_ai = audio_ai, agent_listen_at = listen_at;
+	audiobooks_localsend = localsend_audiobooks;   /* (Audiobooks › + › From the LocalSend app; 2026-12-08) */
 	audiobooks_youtube = open_youtube;   /* (Audiobooks › +: YouTube, the Kindle's own network; 2026-12-03) */
 	audiobooks_ownnet = ownnet_onoff, audiobooks_ownnet_state = ownnet_state;
 	screensaver_photos = pyapp_screen("photos");   /* (Screensaver › Photo picks one in Photos; NULL: not installed) */

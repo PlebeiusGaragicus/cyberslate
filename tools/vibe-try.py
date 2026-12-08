@@ -32,7 +32,11 @@ effort = "auto"
 if "--effort" in a: i = a.index("--effort"); effort = a[i + 1]; del a[i:i + 2]
 if len(a) < 4: sys.exit(__doc__)
 out, model, name, about, icon = os.path.abspath(a[0]), a[1], a[2], a[3], a[4] if len(a) > 4 else ""
-kindle = os.environ.get("VIBE_HOST", "cyberslate.local")
+def _host():   # VIBE_HOST, else the Kindle tools/kssh would reach (ssh/host: cyberslate-XXXX.local), else cyberslate.local
+    try: h = open(f"{ROOT}/ssh/host").read().strip()
+    except OSError: h = ""
+    return os.environ.get("VIBE_HOST") or h or "cyberslate.local"
+kindle = _host()
 
 work = tempfile.mkdtemp(prefix="vibetry-")
 KD, seed = f"{work}/kd", f"{work}/seed"

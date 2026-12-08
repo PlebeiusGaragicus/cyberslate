@@ -31,6 +31,7 @@ const char *audiobooks_play_cmd;   /* rossini-play (set by rossini); NULL: the s
 void (*audiobooks_wifi_on)(void);    /* Wi-Fi on, if it's off (rossini's wifi_auto_on); NULL: no Add audiobooks */
 void (*audiobooks_qr)(const char *text, double cx, double y, double box);   /* a QR code (rossini's qrcodegen) */
 void (*audiobooks_powerkey)(int on);   /* the power button taken from powerd, or given back (rossini's); NULL: never */
+void (*audiobooks_localsend)(void);          /* Audiobooks › + › From the LocalSend app (rossini's: localsend.c's card, audio only) */
 void (*audiobooks_youtube)(void);            /* Audiobooks › + › Search YouTube (rossini's: the Python app `youtube`) */
 void (*audiobooks_ownnet)(int on);           /* … › Over the Kindle's own network (rossini's ownnet.c) */
 const AbNet *(*audiobooks_ownnet_state)(void);
@@ -956,7 +957,7 @@ static void lib_event(const Ev *e) {
 	}
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) { pop(); return; }
-	if (e->hot == HOT_ADD && audiobooks_wifi_on) { push(audiobooks_youtube || audiobooks_ownnet ? &ab_src_screen : &ab_add_screen); return; }
+	if (e->hot == HOT_ADD && audiobooks_wifi_on) { push(audiobooks_youtube || audiobooks_ownnet || audiobooks_localsend ? &ab_src_screen : &ab_add_screen); return; }
 	if (e->hot == HOT_MINI) { push(&audiobook_screen); return; }
 	if (e->hot == HOT_MINI_PLAY) { ab_toggle_tap(); redraw(RD_FAST); return; }
 	if (e->hot >= HOT_ROW0 && e->hot < HOT_ROW0 + nbk) {
@@ -2297,7 +2298,7 @@ Screen ab_actions_screen = {.name = "audiobook_actions", .enter = ba_enter, .dra
  * A card over the library: Search YouTube (the Python app `youtube`, over Audiobooks: its Back comes here), Over Wi-Fi
  * (the upload page on the home Wi-Fi), Over the Kindle's own network (the same page on a network of its own: ownnet.c).
  * A choice is offered only where rossini set its hook. */
-enum { HOT_SRC_YT = 1, HOT_SRC_WIFI, HOT_SRC_OWN, HOT_SRC_CARD };
+enum { HOT_SRC_YT = 1, HOT_SRC_WIFI, HOT_SRC_OWN, HOT_SRC_CARD, HOT_SRC_LS };
 static int add_own;   /* ab_add_screen on the Kindle's own network (set by the card, until it closes) */
 #define SRC_W (DW - 2 * MARGIN)
 typedef struct { int hot; const char *label, *sub; } SrcRow;
@@ -2305,13 +2306,14 @@ static int src_rows(SrcRow *r) {
 	int n = 0;
 	if (audiobooks_youtube) r[n++] = (SrcRow){HOT_SRC_YT, "Search YouTube", "A video's sound, kept as a book"};
 	r[n++] = (SrcRow){HOT_SRC_WIFI, "Over Wi-Fi", "From a computer or phone on this Wi-Fi"};
+	if (audiobooks_localsend) r[n++] = (SrcRow){HOT_SRC_LS, "From the LocalSend app", "A phone or computer on this Wi-Fi sends them"};
 	if (audiobooks_ownnet) r[n++] = (SrcRow){HOT_SRC_OWN, "Over the Kindle's own network", "From a phone, where there's no Wi-Fi"};
 	return n;
 }
-static double src_h(void) { SrcRow r[3]; return 110 + src_rows(r) * 128.0 + 40; }
+static double src_h(void) { SrcRow r[4]; return 110 + src_rows(r) * 128.0 + 40; }
 static Rect src_area(void) { double h = src_h(); return drect(MARGIN - 8, (DH - h) / 2 - 8, SRC_W + 16, h + 16); }
 static void src_draw(void) {
-	SrcRow r[3];
+	SrcRow r[4];
 	int n = src_rows(r);
 	double h = src_h(), x = MARGIN, y = (DH - h) / 2, bw = SRC_W - 60;
 	card_frame(x, y, SRC_W, h);
@@ -2328,6 +2330,7 @@ static void src_event(const Ev *e) {
 	if (e->type != EV_TAP || e->hot == HOT_SRC_CARD) return;
 	pop();
 	if (e->hot == HOT_SRC_YT && audiobooks_youtube) audiobooks_youtube();
+	else if (e->hot == HOT_SRC_LS && audiobooks_localsend) audiobooks_localsend();
 	else if (e->hot == HOT_SRC_WIFI) add_own = 0, push(&ab_add_screen);
 	else if (e->hot == HOT_SRC_OWN && audiobooks_ownnet) add_own = 1, push(&ab_add_screen);
 	else redraw(RD_FAST);

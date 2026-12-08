@@ -484,9 +484,11 @@ static void books_dir(char *o, size_t n) {   /* the Reader's first folder (app_r
 	snprintf(o, n, "%s", env_or("KAPPS_BOOKS", "/mnt/us/documents /mnt/us/books"));
 	o[strcspn(o, " ")] = 0;
 }
-static void app_done(const LsItem *it, int n, const char *why, void *ctx) {
-	(void)ctx, (void)why;
+/* (rossini.h) each thing to where it belongs, and into the LocalSend app's list: a book to the Reader's folder, audio
+ * to Audiobooks (a folder of its own a send), a text kept for Journal, anything else to `received` */
+void localsend_route(const LsItem *it, int n) {
 	char dst[1200], dir[900], adir[900] = "", folder[100], day[16];
+	hist_load();
 	int naudio = 0, moved = 0;
 	time_t now = time(NULL);
 	struct tm tm;
@@ -535,6 +537,15 @@ static void app_done(const LsItem *it, int n, const char *why, void *ctx) {
 	}
 	if (moved) hist_save();
 }
+static void app_done(const LsItem *it, int n, const char *why, void *ctx) { (void)why, (void)ctx, localsend_route(it, n); }
+/* the card for an app that takes one kind: Audiobooks' + (its hook, audiobooks_localsend), Read Along's + */
+static void ab_done(const LsItem *it, int n, const char *why, void *ctx) {
+	(void)why, (void)ctx;
+	localsend_route(it, n);
+	if (n) audiobooks_added();   /* (the library looks again) */
+}
+void localsend_audiobooks(void) { localsend_receive(&(LsAsk){.who = "Audiobooks", .kinds = "audio"}, ab_done, NULL); }
+void localsend_books(void) { localsend_receive(&(LsAsk){.who = "Read Along", .kinds = "book"}, app_done, NULL); }
 static void app_enter(void) {
 	char p[600], v[8];
 	cfg_path(p, sizeof(p), "localsend.conf");

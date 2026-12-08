@@ -1,0 +1,11 @@
+{
+ "name": "Phone Pics",
+ "what": "A gallery of pictures sent from your phone with LocalSend",
+ "icon": "icon.svg",
+ "by": "Qwen4 MoE, the Vibe code app on the Mac build (tools/vibe-try.py), 2026-12-08",
+ "shows": [
+  "files sent from a phone: app.localsend and its localsend event",
+  "moving what arrived out of the inbox into the app's own folder",
+  "a grid of pictures and a full-screen view"
+ ]
+}

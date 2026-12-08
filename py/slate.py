@@ -1011,7 +1011,9 @@ class App:
         texts). The files are the app's own from then on, in inbox_dir()/localsend/: move the ones to keep into
         app.data and delete the rest. Each has the name its sender gave it, and no two there share one: keep that name,
         or check a new one is free (several arrive in the same millisecond). The app never sees the network; Wi-Fi is
-        on only while the card is up."""
+        on only while the card is up. In a check's run there is no phone and no card: two sample pictures (KINDS with
+        "image" or "any") and a sample text ("text" or "any") arrive at once, so tap the button that asks and look at
+        the screen with something in it."""
         self._send({"c": "localsend", "kinds": kinds if isinstance(kinds, str) else ",".join(kinds),
                     "max_files": int(max_files), "max_bytes": int(max_bytes)})
 
