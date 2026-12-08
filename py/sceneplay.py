@@ -18,6 +18,7 @@ from slate import DARK, LEFT, SANS
 import scene
 
 SETTLE = 1.2   # seconds with nothing playing before the deghosting flash
+PAD_MAX = 20   # design units around a box refreshed (a play's closing GC16; A2 frames: 8)
 
 
 class Playback:
@@ -61,7 +62,9 @@ class Playback:
 
     def step(self, g):
         if g != self.gen: return
-        if not self.queue and self.more and self.more():   # (the scene is still being made: its next frames soon)
+        if len(self.queue) < 2 and self.more and self.more() and len(self.queue) < 2:   # (the scene is still being made:
+            # its next frames soon. The frame after this one says whether a play ends here: without it, a maker slower
+            # than the player (the Kindle) had a play's half GC16'd in its middle, 2026-12-07)
             self.app.after(0.15, lambda g=g: self.step(g))
             return
         if self.queue and self.voice and self.queue[0].caption != self.voiced:   # (a new sentence: said, once the last is)
@@ -95,7 +98,7 @@ class Playback:
         end = not self.queue or self.queue[0].play != fr.play
         if end:   # (the play's whole box, clean)
             if self.pbox:
-                self.app.update(*self.rect(self.pbox, pad=20), wf="GC16")
+                self.app.update(*self.rect(self.pbox, pad=PAD_MAX), wf="GC16")
                 if self.only is not None: self.only = scene._union(self.only, self.pbox)
             self.pbox = None
         self.dirty_since_flash = True
@@ -111,9 +114,13 @@ class Playback:
         self.speaking = False
 
     def take_only(self):
-        """For the screen's draw(): the box to draw the scene in alone (None: all of it), once."""
+        """For the screen's draw(): the box to draw the scene in alone (None: all of it), once. Grown by the widest pad
+        a refresh of it gets (rect()'s, + strokes' width): a refresh must never show framebuffer left undrawn (2026-12-07:
+        a play's closing GC16, padded 20, wiped the minus signs of the line above, drawn only 14 units out)."""
         o, self.only = self.only, None
-        return o
+        if o is None: return None
+        m = (PAD_MAX + 8) * scene.FRAME_W / self.box[2]
+        return (o[0] - m, o[1] - m, o[2] + m, o[3] + m)
 
     def settle(self, g):
         if g != self.gen or self.playing or not self.dirty_since_flash: return

@@ -250,37 +250,26 @@ void logs_each(const char *name, const char *from, void (*fn)(const char *path, 
 	snprintf(p, sizeof(p), "%s/%s", logs, name);
 	if (exists(p)) fn(p, ctx);
 }
-/* 1 the first time WHAT is asked today, by any process (logs/.said-WHAT holds the day): a line worth one a day */
-static int once_a_day(const char *what) {
-	char p[700], day[16], was[16] = "";
-	time_t t = time(NULL);
-	struct tm tm;
-	localtime_r(&t, &tm);
-	strftime(day, sizeof(day), "%Y-%m-%d", &tm);
-	snprintf(p, sizeof(p), "%s/logs/.said-%s", kapps_home, what);
-	read_file(p, was, sizeof(was));
-	if (!strncmp(was, day, 10)) return 0;
-	write_file(p, day);
-	return 1;
-}
 
 /* ---- the touch recorder ------------------------------------------------------------------
  * On while the file KAPPS_HOME/touchlog exists (checked every 2 s): every input line, every
  * screen refresh (and how long the call took) and what the keyboard and the editor made of the
  * touches, each stamped with CLOCK_BOOTTIME in ms (the input lines' own clock, in cs), go to
- * KAPPS_HOME/logs/touch.txt. Stops by itself at 8 MB. For tuning the keyboard from real typing.
+ * KAPPS_HOME/logs/touch.txt. For tuning the keyboard from real typing, and the panel's refreshes (sceneplay).
  * Kept by month (logs_keep, 2026-11-20): touch.txt moves to logs/YYYY-MM/ with the other logs and the recorder starts
- * a new one, so the 8 MB are a month's, not for ever; nothing is deleted. The cap stays: recording is a write to the
- * storage for every line of input (8 MB took about a day of use, 2026-11-10 → 11), a keyboard-tuning tool and not
- * power evidence (battery.tsv's IDLE_s says whether it was touched). "…is 8 MB: not recording" is said once a day,
- * by whichever process finds it first (it was once per process: three times a sleep, the sleep screen's renders). */
+ * a new one. At 8 MB (about a day of use) it rotates (2026-12-07): touch.txt becomes touch.txt.1 (the one before is
+ * replaced) and a new touch.txt starts, so the newest day or so is always there and the two never pass 16 MB. It used
+ * to stop at 8 MB till next month's: full on Dec 3, nothing of the Math app's refreshes on Dec 7. Recording is a
+ * write to the storage for every line of input: take the flag away when nothing is being tuned. Several processes
+ * write to it (rossini, the sleep screen's renders): the one that finds it full renames it only if its file is still
+ * touch.txt (another may have rotated it already; then it just opens the new one). */
 int tlog_on;
 static int tlog_month;   /* month_now() when touch.txt was opened */
 static FILE *tlog_f;
+static char tlog_path[512];
 static pthread_mutex_t tlog_mu = PTHREAD_MUTEX_INITIALIZER;   /* (ui.c's ink waiter writes from its own thread) */
 static double tlog_checked = -1e9;
-static int tlog_full;   /* touch.txt reached 8 MB: not recording until it's deleted (it used to flap: on, full, off,
-			 * every 2 s, two log lines each time; 2026-11-07) */
+#define TLOG_CAP (8L * 1024 * 1024)
 static double boot_ms(void) {
 	struct timespec ts;
 #ifdef CLOCK_BOOTTIME
@@ -289,40 +278,38 @@ static double boot_ms(void) {
 		clock_gettime(CLOCK_MONOTONIC, &ts);
 	return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
 }
+static void tlog_rotate(void) {   /* touch.txt → touch.txt.1 */
+	char old[sizeof(tlog_path) + 4];
+	snprintf(old, sizeof(old), "%s.1", tlog_path);
+	rename(tlog_path, old);
+}
 void tlog_check(void) {
 	if (now_ms() - tlog_checked < 2000) return;
 	tlog_checked = now_ms();
 	char flag[512];
 	snprintf(flag, sizeof(flag), "%s/touchlog", kapps_home);
 	int want = storage_present() && exists(flag);
-	if (logs_keep && want && (tlog_on || tlog_full) && month_now(NULL, 0) != tlog_month) {   /* (a new month: touch.txt has
-		moved, or is about to: closed, and opened again below) */
+	if (logs_keep && want && tlog_on && month_now(NULL, 0) != tlog_month) {   /* (a new month: touch.txt has moved, or
+		is about to: closed, and opened again below) */
 		pthread_mutex_lock(&tlog_mu);
 		if (tlog_f) fclose(tlog_f);
-		tlog_f = NULL, tlog_on = 0, tlog_full = 0;
+		tlog_f = NULL, tlog_on = 0;
 		pthread_mutex_unlock(&tlog_mu);
 	}
 	if (want == tlog_on) return;
 	if (want) {
-		char path[512];
-		snprintf(path, sizeof(path), "%s/logs/touch.txt", kapps_home);
+		snprintf(tlog_path, sizeof(tlog_path), "%s/logs/touch.txt", kapps_home);
 		struct stat st;
 		logs_month();
 		tlog_month = month_now(NULL, 0);
-		if (stat(path, &st) == 0 && st.st_size > 8L * 1024 * 1024) {
-			if (!tlog_full && once_a_day("touch-full"))
-				logm("touch recorder: logs/touch.txt is 8 MB: not recording (%s)",
-				     logs_keep ? "till next month's; or take the flag away" : "delete it, or the flag");
-			tlog_full = 1;
-			return;
-		}
-		tlog_full = 0;
-		FILE *f = fopen(path, "a");
+		int rotated = stat(tlog_path, &st) == 0 && st.st_size > TLOG_CAP;
+		if (rotated) tlog_rotate();
+		FILE *f = fopen(tlog_path, "a");
 		if (!f) return;
 		pthread_mutex_lock(&tlog_mu);
 		tlog_f = f, tlog_on = 1;
 		pthread_mutex_unlock(&tlog_mu);
-		logm("touch recorder: on (%s)", path);
+		logm("touch recorder: on (%s)%s", tlog_path, rotated ? "; the full one is touch.txt.1 now" : "");
 		tlog("start pid %d", (int)getpid());
 	} else {
 		tlog("stop");
@@ -344,10 +331,18 @@ void tlog(const char *fmt, ...) {
 	va_end(ap);
 	fputc('\n', tlog_f);
 	fflush(tlog_f);
-	int full = ftell(tlog_f) > 8L * 1024 * 1024;
-	if (full) fclose(tlog_f), tlog_f = NULL, tlog_on = 0, tlog_full = 1;
+	int rotated = 0;
+	if (ftell(tlog_f) > TLOG_CAP) {
+		struct stat mine, now;
+		int same = fstat(fileno(tlog_f), &mine) == 0 && stat(tlog_path, &now) == 0 &&
+			   mine.st_ino == now.st_ino && mine.st_dev == now.st_dev;
+		fclose(tlog_f);
+		if (same) tlog_rotate(), rotated = 1;
+		tlog_f = fopen(tlog_path, "a");
+		if (!tlog_f) tlog_on = 0;
+	}
 	pthread_mutex_unlock(&tlog_mu);
-	if (full) logm("touch recorder: 8 MB, stopped (%s)", logs_keep ? "till next month's logs/touch.txt" : "delete logs/touch.txt and the flag");
+	if (rotated) logm("touch recorder: 8 MB, now touch.txt.1; a new touch.txt started");
 }
 
 /* ---- files -------------------------------------------------------------------------- */

@@ -1619,6 +1619,30 @@ def _union(a, b):
     return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
 
 
+def _shapes(f):
+    """F's shapes as a count by what they look like (kind, grey, width, point count, box, a middle point): the same
+    glyph in the same place is the same key from one frame to the next."""
+    k = {}
+    for p, g, bb in f.fills:
+        key = (0, g, 0, len(p), bb, p[len(p) // 2]); k[key] = k.get(key, 0) + 1
+    for p, w, g, bb in f.strokes:
+        key = (1, g, w, len(p), bb, p[len(p) // 2]); k[key] = k.get(key, 0) + 1
+    return k
+
+
+def _changed(a, b):
+    """The box of what differs between frames A and B (gone from A, new in B): what a refresh must cover going from A
+    to B, and nothing more (2026-12-07: a new sentence, an add() or an always_redraw play marked the whole board, so
+    every one was an A2 over all of it and a GC16 after). None: nothing changed."""
+    if a is None: return _bounds(b)
+    ka, kb = _shapes(a), _shapes(b)
+    box = None
+    for x, y in ((ka, kb), (kb, ka)):
+        for key, n in x.items():
+            if y.get(key, 0) < n: box = _union(box, key[4])
+    return box
+
+
 class Scene:
     frame_h = 10.0   # (set by Scene(box_aspect))
 
@@ -1695,6 +1719,7 @@ class Scene:
         trackers = [(a.mobject, a) for a in anims if isinstance(a.mobject, ValueTracker)]
         self.n_play += 1
         prev_anim = None
+        last = self.frames[-1] if self.frames else None   # (what is on the board before this play)
         for k in range(1, n + 1):
             for m, a in trackers:
                 m.value = _lerp(a._v0, a._v1, a.rate_func(min(1.0, k / n * rt / a.run_time)))
@@ -1707,9 +1732,13 @@ class Scene:
             fr = _render(self._static_items(hidden))
             mv = _render(items)
             fr.fills.extend(mv.fills); fr.strokes.extend(mv.strokes)
-            moving = _bounds(fr) if trackers else _bounds(mv)
-            fr.dirty = _union(prev_anim, moving)
-            prev_anim = moving
+            if trackers:   # (an always_redraw follows a value: what changed since the last frame, not all of it)
+                fr.dirty = _changed(last, fr)
+            else:
+                moving = _bounds(mv)
+                fr.dirty = _union(prev_anim, moving)
+                prev_anim = moving
+            last = fr
             fr.play, fr.caption = self.n_play, self.caption
             self.frames.append(fr)
         for a in anims: a.finish(self)
@@ -1738,8 +1767,10 @@ class Scene:
             fr = self._snapshot(); fr.hold = float(duration); self.frames.append(fr)
 
     def add_and_show(self, flash=False):   # (an add() between plays shows at the next frame: give it one)
-        fr = self._snapshot(_union(_bounds(self.frames[-1]) if self.frames else None, None))
-        fr.dirty = _union(fr.dirty, _bounds(fr))   # (what was there and what is there now: both refreshed)
+        fr = self._snapshot()
+        fr.dirty = _changed(self.frames[-1] if self.frames else None, fr)   # (what was added or taken away: None for a
+        # new sentence alone, which changes only the caption strip)
+        fr.play = -fr.play - 1   # (a step of its own: the play before it ends (its GC16) without taking this in)
         fr.flash = flash
         self.frames.append(fr)
 
