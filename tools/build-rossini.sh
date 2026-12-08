@@ -45,7 +45,7 @@ w() {
 	echo "build-rossini.sh: no source named $1" >&2; echo "/nonexistent/$1"
 }
 sha256_check() {
-	if command -v shasum >/dev/null 2>&1; then sha256_check "$1" "$2"
+	if command -v shasum >/dev/null 2>&1; then echo "$1  $2" | shasum -a 256 -c - >/dev/null
 	else echo "$1  $2" | sha256sum -c - >/dev/null; fi
 }
 B=${1:?usage: tools/build-rossini.sh [--host] BUILD_DIR}
