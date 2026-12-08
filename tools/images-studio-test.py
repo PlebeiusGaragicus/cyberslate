@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """
-tools/images-studio-test.py — End-to-end tap + network test of CyberSlate's Images Studio
-(pyapps/photos/: Studio templates, Qwen4 prompt rewriter, Style picker, Params, Batch creation
-& live streaming contact sheet, Star/Favorite, Refine -> Finish 40-step, Rich Info/Palette/Lineage,
-and Favorites cross-canvas search) against a local mock ABVStudio /photos/studio server.
+tools/images-studio-test.py — End-to-end tap + network test of CyberSlate's Images Studio v2:
+  1. Agent-style Home fetches capabilities, batches & recent images mosaic
+  2. CreateScreen: Template dropdown, Idea typing, Asset attach + Per-Asset Scene Note,
+     Style & Aspect cards, `[n varieties ▾] × [m seeds ▾] = n·m [Queue]` bar -> Qwen4 Auto compile + grouped batch
+  3. Prompt-grouped BatchScreen polls status
+  4. Per-group `+ Seeds` calls POST /studio/batches/{id}/groups/{node_id}/more
+  5. `+ Make Another Prompt Variety` opens AddVarietiesScreen, submits direction + n×m to /studio/batches/{id}/varieties
+  6. `Edit` on BatchScreen restores saved draft into CreateScreen (including sketch & asset notes)
+  7. View: ★ Star, Info (palette & lineage), Refine -> Finish 40-step
+  8. ★ Favorites hero button queries /studio/assets?starred=1
+  9. Sketch Pad pins + Loose/Medium toggle uploads /studio/sketches and queues Medium ControlNet batch
 
 Usage: python3 -I tools/images-studio-test.py [BUILD_DIR/rossini-host]
 """
@@ -35,10 +42,13 @@ starred = set()
 
 CAPS = {
     "engines": [
-        {"id": "qwen-image-2.1", "label": "Qwen 2.1", "ops": ["generate", "edit"], "default_steps": 40,
+        {"id": "qwen-image-2.1", "label": "Qwen 2.1", "ops": ["generate", "edit", "control"], "default_steps": 40,
          "supports_negative": True, "available": True, "missing": [], "has_fast": True, "fast_steps": 6,
          "step_cache": True, "edit_assist": True, "guidance": True, "max_inputs": 10},
-        {"id": "flux3-klein", "label": "Klein", "ops": ["generate", "edit"], "default_steps": 16,
+        {"id": "qwen-image-2.1-turbo", "label": "Qwen 2.1 Turbo", "ops": ["generate", "edit", "control"], "default_steps": 8,
+         "supports_negative": False, "available": True, "missing": [], "has_fast": False, "fast_steps": None,
+         "step_cache": False, "edit_assist": True, "guidance": False, "max_inputs": 10},
+        {"id": "flux3-klein", "label": "FLUX Klein", "ops": ["generate", "edit"], "default_steps": 16,
          "supports_negative": False, "available": True, "missing": [], "has_fast": False, "fast_steps": None,
          "step_cache": False, "edit_assist": False, "guidance": False, "max_inputs": 10},
     ],
@@ -49,10 +59,10 @@ CAPS = {
         {"id": "concept", "label": "Concept Art", "short": "Painterly illustration", "color": True, "has_sample": True},
     ],
     "templates": [
-        {"id": "freeform", "label": "Freeform", "short": "Any picture from words", "width": 768, "height": 1024, "count": 4, "asset_kind": "", "needs_refs": False},
+        {"id": "freeform", "label": "Freeform", "short": "Any picture from words", "width": 768, "height": 1024, "count": 6, "asset_kind": "", "needs_refs": False},
         {"id": "character_sheet", "label": "Character Sheet", "short": "Multi-view turnaround", "width": 1344, "height": 768, "count": 6, "asset_kind": "character", "needs_refs": False},
         {"id": "location", "label": "Location / Set", "short": "Empty scene plate", "width": 1024, "height": 768, "count": 6, "asset_kind": "scene", "needs_refs": False},
-        {"id": "prop", "label": "Prop / Object", "short": "Isolated hero object", "width": 1024, "height": 1024, "count": 4, "asset_kind": "prop", "needs_refs": False},
+        {"id": "prop", "label": "Prop / Object", "short": "Isolated hero object", "width": 1024, "height": 1024, "count": 6, "asset_kind": "prop", "needs_refs": False},
         {"id": "scene_compose", "label": "Compose Scene", "short": "Combine tagged assets", "width": 1024, "height": 768, "count": 6, "asset_kind": "", "needs_refs": True},
         {"id": "portrait", "label": "Portrait", "short": "Character study", "width": 768, "height": 1024, "count": 6, "asset_kind": "character", "needs_refs": False},
     ],
@@ -60,40 +70,79 @@ CAPS = {
     "tags": [{"tag": "cyberpunk", "count": 3}, {"tag": "detective", "count": 2}],
 }
 
-BATCH_1 = {
-    "id": "b1",
-    "title": "Mara Turnaround",
-    "project_id": "p1",
-    "project_name": "CyberSlate Studio",
-    "template": "character_sheet",
-    "style": "cinematic",
-    "intent": "weary courier Mara",
-    "engine": "qwen-image-2.1",
-    "fast": True,
-    "created_at": 1796000000,
-    "updated_at": 1796000000,
-    "total": 2,
-    "done": 2,
-    "running": 0,
-    "queued": 0,
-    "failed": 0,
-    "cancelled": 0,
-    "active": 0,
-    "cover_take_id": "st1",
-    "current_step": 0,
-    "current_total_steps": 0,
-    "est_remaining_s": 0.0,
-    "slots": [
-        {"index": 0, "job_id": "j1", "node_id": "n1", "seed": 42, "label": "Low angle", "status": "done",
-         "step": 6, "total_steps": 6, "take_id": "st1", "width": 1344, "height": 768, "vote": 0, "starred": False,
+
+def make_batch(bid="b1", title="Mara Turnaround", extra_group=False):
+    slots_g1 = [
+        {"index": 0, "job_id": "j1", "node_id": "n1", "seed": 42, "label": "Golden hour low angle", "status": "done",
+         "step": 6, "total_steps": 6, "take_id": "st1", "width": 1344, "height": 768, "vote": 0, "starred": "st1" in starred,
          "tags": ["character"], "is_preview": True, "details": "qwen-image-2.1 · generate · 1344×768 · seed 42 · 6 steps",
-         "prompt": "Character turnaround sheet of Mara in a patched green canvas coat."},
-        {"index": 1, "job_id": "j2", "node_id": "n1", "seed": 43, "label": "Dusk key", "status": "done",
-         "step": 6, "total_steps": 6, "take_id": "st2", "width": 1344, "height": 768, "vote": 1, "starred": False,
+         "prompt": "Low-angle golden hour character turnaround of Mara."},
+        {"index": 1, "job_id": "j2", "node_id": "n1", "seed": 43, "label": "Golden hour low angle", "status": "done",
+         "step": 6, "total_steps": 6, "take_id": "st2", "width": 1344, "height": 768, "vote": 1, "starred": "st2" in starred,
          "tags": ["character"], "is_preview": True, "details": "qwen-image-2.1 · generate · 1344×768 · seed 43 · 6 steps",
-         "prompt": "Character turnaround sheet of Mara in dusk light."},
-    ],
-}
+         "prompt": "Low-angle golden hour character turnaround of Mara."},
+    ]
+    slots_g2 = [
+        {"index": 2, "job_id": "j3", "node_id": "n2", "seed": 44, "label": "Misty harbor wide", "status": "done",
+         "step": 6, "total_steps": 6, "take_id": "st3", "width": 1344, "height": 768, "vote": 0, "starred": "st3" in starred,
+         "tags": ["character"], "is_preview": True, "details": "qwen-image-2.1 · generate · 1344×768 · seed 44 · 6 steps",
+         "prompt": "Misty harbor wide view of Mara."},
+    ]
+    groups = [
+        {"node_id": "n1", "index": 0, "label": "Golden hour low angle", "prompt": slots_g1[0]["prompt"],
+         "engine": "qwen-image-2.1", "done": len(slots_g1), "total": len(slots_g1), "active": 0, "slots": slots_g1},
+        {"node_id": "n2", "index": 1, "label": "Misty harbor wide", "prompt": slots_g2[0]["prompt"],
+         "engine": "qwen-image-2.1", "done": len(slots_g2), "total": len(slots_g2), "active": 0, "slots": slots_g2},
+    ]
+    all_slots = list(slots_g1) + list(slots_g2)
+    if extra_group:
+        s3 = {"index": 3, "job_id": "j4", "node_id": "n3", "seed": 45, "label": "Rainstorm close-up", "status": "done",
+              "step": 6, "total_steps": 6, "take_id": "st4", "width": 1344, "height": 768, "vote": 0, "starred": False,
+              "tags": ["character"], "is_preview": True, "details": "qwen-image-2.1 · 6 steps",
+              "prompt": "Close-up of Mara in a rainstorm."}
+        groups.append({"node_id": "n3", "index": 2, "label": "Rainstorm close-up", "prompt": s3["prompt"],
+                       "engine": "qwen-image-2.1", "done": 1, "total": 1, "active": 0, "slots": [s3]})
+        all_slots.append(s3)
+    return {
+        "id": bid,
+        "title": title,
+        "project_id": "p1",
+        "project_name": "CyberSlate Studio",
+        "template": "character_sheet",
+        "style": "cinematic",
+        "intent": "weary courier Mara in patched green coat",
+        "engine": "qwen-image-2.1",
+        "engine_requested": "auto",
+        "engine_reason": "Best for character sheet + attached ref",
+        "sketch_id": "sk1",
+        "sketch_mode": "guided_edit",
+        "fast": True,
+        "created_at": 1796000000,
+        "updated_at": 1796000000,
+        "group_count": len(groups),
+        "total": len(all_slots),
+        "done": len(all_slots),
+        "running": 0, "queued": 0, "failed": 0, "cancelled": 0, "active": 0,
+        "cover_take_id": "st1",
+        "current_step": 0, "current_total_steps": 0, "est_remaining_s": 0.0,
+        "slots": all_slots,
+        "groups": groups,
+        "draft": {
+            "intent": "weary courier Mara in patched green coat",
+            "template": "character_sheet",
+            "style": "cinematic",
+            "width": 1344, "height": 768,
+            "engine": "auto", "fast": True, "varieties": 3, "seeds": 2,
+            "sketch_id": "sk1", "sketch_mode": "guided_edit",
+            "sketch_strokes": [{"size": "thin", "erase": False, "pts": [[0.1, 0.8], [0.9, 0.7]]}],
+            "sketch_pins": [{"x": 0.7, "y": 0.3, "label": "lighthouse", "take_id": ""}],
+            "refs": [{"take_id": "st1", "title": "Mara", "kind": "character", "note": "yellow umbrella"}],
+            "project_id": "p1", "project_name": "CyberSlate Studio",
+        },
+    }
+
+
+state = {"extra_group": False}
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -122,21 +171,27 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path
         calls.append(("GET", p, None))
         if p == "/photos/albums.tsv":
-            self.send_bytes(200, b"p1\tCyberSlate Studio\timages\t2\t1796000000\tst1\t1344\t768\n")
+            self.send_bytes(200, b"p1\tCyberSlate Studio\timages\t3\t1796000000\tst1\t1344\t768\n")
         elif p == "/photos/studio/capabilities":
             self.send_json(200, CAPS)
         elif p.startswith("/photos/studio/batches?"):
-            self.send_json(200, {"batches": [{k: v for k, v in BATCH_1.items() if k != "slots"}]})
+            b = make_batch(extra_group=state["extra_group"])
+            self.send_json(200, {"batches": [{k: v for k, v in b.items() if k not in ("slots", "groups", "draft")}]})
+        elif p.startswith("/photos/studio/recent"):
+            self.send_json(200, {"items": [
+                {"id": "st1", "width": 1344, "height": 768, "title": "Mara", "starred": "st1" in starred, "vote": 1, "created": 1796000000},
+                {"id": "st2", "width": 768, "height": 1024, "title": "Cliff", "starred": False, "vote": 0, "created": 1796000000},
+            ], "total": 2})
         elif p == "/photos/studio/batches/b1" or p == "/photos/studio/batches/bfin":
-            b = dict(BATCH_1)
-            if p.endswith("/bfin"): b["id"], b["title"], b["fast"] = "bfin", "Finish · Mara", False
-            b["slots"] = [{**s, "starred": s["take_id"] in starred} for s in BATCH_1["slots"]]
+            b = make_batch("bfin" if p.endswith("/bfin") else "b1",
+                           "Finish · Mara" if p.endswith("/bfin") else "Mara Turnaround",
+                           extra_group=state["extra_group"])
             self.send_json(200, b)
         elif p.startswith("/photos/studio/assets"):
             items = [
                 {"id": "st1", "node_id": "n1", "project_id": "p1", "project_name": "CyberSlate Studio",
                  "title": "Mara", "width": 1344, "height": 768, "created": 1796000000, "vote": 1,
-                 "starred": "st1" in starred or True, "tags": ["cyberpunk"], "asset_kind": "character",
+                 "starred": True, "tags": ["cyberpunk"], "asset_kind": "character",
                  "asset_name": "Mara", "is_preview": True, "details": "qwen-image-2.1 · 6 steps", "prompt": "Mara"}
             ]
             self.send_json(200, {"items": items, "total": len(items), "tags": CAPS["tags"]})
@@ -148,7 +203,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 "vote": 0, "starred": tid in starred, "tags": ["cyberpunk", "courier"], "asset_kind": "character",
                 "asset_name": "Mara", "visual_summary": "Courier Mara in green canvas coat", "is_preview": True,
                 "can_finish": True, "can_upscale": True, "details": "qwen-image-2.1 · 1344×768 · seed 42 · 6 steps",
-                "prompt": "Character turnaround sheet of Mara in a patched green canvas coat.",
+                "prompt": "Low-angle golden hour character turnaround of Mara.",
                 "palette": {"names": ["warm amber", "forest", "slate blue"], "hex": ["#c87a32", "#2d5234", "#4a6580"]},
                 "parents": [], "children": [],
             })
@@ -168,12 +223,19 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/photos/studio/compile":
             self.send_json(200, {
                 "title": "Mara Turnaround",
-                "prompt": "Compiled Qwen 2.1 character model sheet of Mara in full rich color.",
+                "engine": "qwen-image-2.1",
+                "engine_requested": body.get("engine", "auto"),
+                "engine_reason": "Best for character sheet + attached ref",
+                "prompt": "Compiled Qwen 2.1 character sheet of Mara.",
                 "negative_prompt": "", "visual_summary": "Mara in patched green coat",
-                "tags": ["character", "courier"], "variants": [],
-                "engine": body.get("engine", "qwen-image-2.1"), "family": "qwen21",
-                "template": body.get("template", "character_sheet"), "style": body.get("style", "cinematic"),
-                "by": "Qwen4 MoE", "seconds": 1.2,
+                "tags": ["character", "courier"],
+                "variants": [
+                    {"label": "Golden hour low angle", "prompt": "Low-angle golden hour turnaround of Mara."},
+                    {"label": "Misty harbor wide", "prompt": "Misty harbor turnaround of Mara."},
+                    {"label": "Lantern twilight", "prompt": "Twilight lantern turnaround of Mara."},
+                ][: max(1, int(body.get("varieties") or 3))],
+                "family": "qwen21", "template": body.get("template", "freeform"), "style": body.get("style", "cinematic"),
+                "by": "Qwen4 MoE", "seconds": 1.1,
             })
         elif p == "/photos/studio/sketches":
             self.send_json(201, {
@@ -183,16 +245,19 @@ class H(http.server.BaseHTTPRequestHandler):
                 "pins": body.get("pins") or [],
             })
         elif p == "/photos/studio/batches":
-            self.send_json(201, BATCH_1)
+            self.send_json(201, make_batch())
+        elif p.startswith("/photos/studio/batches/") and p.endswith("/more"):
+            self.send_json(201, make_batch())
+        elif p.startswith("/photos/studio/batches/") and p.endswith("/varieties"):
+            state["extra_group"] = True
+            self.send_json(201, make_batch(extra_group=True))
         elif p.startswith("/photos/studio/takes/") and p.endswith("/star"):
             tid = p.split("/")[-2]
             if body.get("starred"): starred.add(tid)
             else: starred.discard(tid)
             self.send_json(200, {"id": tid, "starred": tid in starred})
         elif p.startswith("/photos/studio/takes/") and p.endswith("/finish"):
-            fin = dict(BATCH_1)
-            fin["id"], fin["title"], fin["fast"] = "bfin", "Finish · Mara", False
-            self.send_json(201, fin)
+            self.send_json(201, make_batch("bfin", "Finish · Mara"))
         else:
             self.send_json(200, {})
 
@@ -212,94 +277,92 @@ open(f"{sec}/grants/photos", "w").write("keys=photos.env:PHOTOS_KEY\nhost=127.0.
 s = Slate("photos", host=host, seed=seed, env={"KAPPS_FAKE_IP": "192.168.1.9", "ROSSINI_SECRETS": sec}, wait=2.5)
 time.sleep(1.0)
 
-# 1. Opening Studio tab fetches capabilities & batches after albums list.
-check("1. Studio fetches capabilities & batches",
+# 1. Agent-style Home fetches capabilities, batches & recent images mosaic.
+check("1. Home fetches capabilities, batches & recent mosaic",
       any(p == "/photos/studio/capabilities" for _, p, _ in calls)
-      and any(p.startswith("/photos/studio/batches") for _, p, _ in calls), calls[:8])
+      and any(p.startswith("/photos/studio/batches") for _, p, _ in calls)
+      and any(p.startswith("/photos/studio/recent") for _, p, _ in calls), calls[:10])
 
-# 2. Tap Character Sheet template (top-right card: ~x=550, y=234) -> opens CreateScreen.
-s.tap(550, 234, wait=0.8)
-# Tap Type button inside prompt card (~x=234, y=175) -> type description -> Save (~x=492, y=44).
-s.tap(234, 175, wait=0.6)
+# 2. Tap "+ Create" hero button (left hero ~x=198, y=139) -> CreateScreen!
+s.tap(198, 139, wait=0.8)
+# Tap Template pill ("Freeform ▾", right end of Assets strip ~x=640, y=502) -> ChoicePopup -> Character Sheet (row 0, col 1 ~x=500, y=446)
+s.tap(640, 502, wait=0.6)
+s.tap(500, 446, wait=0.6)
+# Tap Idea box text area (~x=200, y=220) -> type idea -> Save (~x=508, y=44)
+s.tap(200, 220, wait=0.6)
 s.type("weary courier Mara in patched green coat")
-s.tap(492, 44, wait=0.8)
-# Tap Qwen4 Rewrite (~x=414, y=175).
-s.tap(414, 175, wait=1.5)
-compile_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/compile"), None)
-check("2. Qwen4 prompt rewriter called for character_sheet + qwen-image-2.1",
-      compile_call is not None and compile_call.get("template") == "character_sheet"
-      and "Mara" in compile_call.get("intent", ""), compile_call)
-
-# 3. Tap Visual Style card (left card ~x=220, y=450) -> StylePicker (frameless 3x4 grid, no "No Style") -> pick Cinematic (row 0, col 1 ~x=380, y=200).
-s.tap(220, 450, wait=0.8)
-s.tap(380, 200, wait=0.8)
-# 3b. Tap Visual Aspect Ratio card (right card ~x=550, y=450) -> AspectPickerScreen -> pick 16:9 (row 1, col 2 ~x=470, y=880) -> Done (x=492, y=44).
-s.tap(550, 450, wait=0.8)
-s.tap(470, 880, wait=0.6)
-s.tap(492, 44, wait=0.8)
-
-# 4. Tap Generate bottom CTA (~x=380, y=964) -> creates batch and opens BatchScreen!
-s.tap(380, 964, wait=2.0)
+s.tap(508, 44, wait=0.8)
+# Tap "+ Asset" (~x=82, y=502) -> AssetPickerScreen -> pick Mara (row 0, col 0 ~x=200, y=300) -> Done (1) (~x=508, y=44)
+s.tap(82, 502, wait=0.8)
+s.tap(200, 300, wait=0.5)
+s.tap(508, 44, wait=0.8)
+# Tap attached Mara chip (~x=190, y=502) -> AssetNoteSheet -> Type Note (~x=500, y=578) -> type note -> Save (~x=508, y=44) -> Save Note (~x=500, y=710)
+s.tap(190, 502, wait=0.6)
+s.tap(500, 578, wait=0.6)
+s.type("holding a yellow umbrella")
+s.tap(508, 44, wait=0.6)
+s.tap(500, 710, wait=0.6)
+# Tap Queue button (bottom right ~x=608, y=960) -> auto-compiles with Qwen4 (3 varieties, Auto model, asset note) & queues 3×2=6 batch!
+s.tap(608, 960, wait=2.2)
+comp_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/compile"), None)
 batch_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/batches"), None)
-check("3. Generate queues 6-step Draft batch with compiled prompt",
-      batch_call is not None and batch_call.get("fast") is True and batch_call.get("template") == "character_sheet",
-      batch_call)
-check("4. Live BatchScreen polls batch status",
+check("2. Auto Qwen4 compile sends engine=auto, varieties=3 & per-asset note",
+      comp_call is not None and comp_call.get("engine") == "auto" and comp_call.get("varieties") == 3
+      and any("yellow umbrella" in (r.get("note") or "") for r in (comp_call.get("refs") or [])), comp_call)
+check("3. Queue submits 3 varieties × 2 seeds grouped batch",
+      batch_call is not None and batch_call.get("varieties") == 3 and batch_call.get("seeds") == 2
+      and batch_call.get("engine_requested") == "auto", batch_call)
+check("4. Grouped BatchScreen polls /studio/batches/b1",
       any(m == "GET" and p == "/photos/studio/batches/b1" for m, p, _ in calls), calls[-6:])
 
-# 5. Tap first finished draft in BatchScreen (~x=200, y=300) -> opens View!
-s.tap(200, 300, wait=1.0)
-# Tap Star button in bottom bar (~x=222, y=958) -> sends POST /studio/takes/st1/star!
-s.tap(222, 958, wait=0.8)
-check("5. Starring a draft calls /studio/takes/st1/star",
-      any(m == "POST" and p == "/photos/studio/takes/st1/star" and b.get("starred") is True for m, p, b in calls),
-      calls[-5:])
+# 3. Tap "+ Seeds" tile on Group 1 (col 2 ~x=470, y=300) -> ChoicePopup -> "+2 seeds" (row 0, col 1 ~x=500, y=482)
+s.tap(470, 300, wait=0.6)
+s.tap(500, 482, wait=1.0)
+check("5. Per-group + Seeds calls /studio/batches/b1/groups/n1/more",
+      any(m == "POST" and p == "/photos/studio/batches/b1/groups/n1/more" and b.get("count") == 2 for m, p, b in calls), calls[-6:])
 
-# 6. Tap Info (~x=589, y=958) -> fetches rich info with palette & lineage!
+# 4. Tap "+ Make Another Prompt Variety" (bottom ~x=379, y=982) -> AddVarietiesScreen -> type steering -> Queue (~x=608, y=960)
+s.tap(379, 982, wait=0.8)
+s.tap(379, 440, wait=0.6)
+s.type("darker rainstorm, closer camera")
+s.tap(508, 44, wait=0.6)
+s.tap(608, 960, wait=1.5)
+var_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/batches/b1/varieties"), None)
+check("6. Add Prompt Varieties sends direction + varieties × seeds",
+      var_call is not None and "darker rainstorm" in (var_call.get("direction") or "")
+      and var_call.get("varieties") == 2 and var_call.get("seeds") == 2, var_call)
+
+# 5. Tap first thumbnail in Group 1 (~x=100, y=310) -> View -> ★ Star (~x=222, y=958) -> Info (~x=589, y=958) -> Refine -> Finish 40-step
+s.tap(100, 310, wait=1.0)
+s.tap(222, 958, wait=0.8)
+check("7. Starring a draft calls /studio/takes/st1/star",
+      any(m == "POST" and p == "/photos/studio/takes/st1/star" and b.get("starred") is True for m, p, b in calls), calls[-5:])
 s.tap(589, 958, wait=1.0)
-check("6. Info fetches palette & lineage (/studio/takes/st1/info)",
+check("8. Info fetches palette & lineage (/studio/takes/st1/info)",
       any(m == "GET" and p == "/photos/studio/takes/st1/info" for m, p, _ in calls), calls[-5:])
-# Close Info by tapping top-right empty spot, then tap Refine (~x=475, y=958) -> tap Finish 40-step (~x=380, y=427)!
-s.tap(620, 120, wait=0.6)
-s.tap(475, 958, wait=0.8)
-s.tap(380, 427, wait=1.5)
-check("7. Refine -> Finish in 40-step Full calls /studio/takes/st1/finish",
+s.tap(620, 120, wait=0.6)    # close Info
+s.tap(475, 958, wait=0.8)    # Refine
+s.tap(380, 427, wait=1.2)    # Finish 40-step
+check("9. Refine -> Finish 40-step calls /studio/takes/st1/finish",
       any(m == "POST" and p == "/photos/studio/takes/st1/finish" for m, p, _ in calls), calls[-6:])
 
-# 7. Pop back to Home and tap Favorites tab (~x=215, y=114) -> calls /studio/assets?starred=1!
-for _ in range(4):
-    s.tap(48, 48, wait=0.5)
-s.tap(215, 114, wait=1.2)
-check("8. Favorites tab queries /studio/assets?starred=1",
-      any(m == "GET" and p.startswith("/photos/studio/assets") and "starred=1" in p for m, p, _ in calls), calls[-6:])
+# 6. Pop back to BatchScreen -> tap "Edit" in header (~x=508, y=44) -> restores CreateScreen with sketch -> toggle Medium (~x=618, y=426) -> Queue!
+s.tap(48, 48, wait=0.6)      # pop Finish batch -> View
+s.tap(48, 48, wait=0.6)      # pop View -> BatchScreen b1
+s.tap(508, 44, wait=0.8)     # Edit -> CreateScreen pre-populated with sketch & draft!
+s.tap(618, 426, wait=0.5)    # Medium sketch adherence toggle inside Sketch card
+s.tap(608, 960, wait=1.8)    # Queue again with Medium sketch adherence!
+edit_batch = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/batches"][-1]
+check("10. Batch Edit restores sketch/draft & toggles Medium adherence",
+      edit_batch is not None and edit_batch.get("sketch_mode") == "control_turbo_loose"
+      and "Mara" in (edit_batch.get("intent") or ""), edit_batch)
 
-# 8. Open Freeform -> Sketch Pad -> Pin -> drop a label pin -> Done -> Compare All -> Generate!
-shot_dir = os.environ.get("SHOT_DIR", "")
-s.tap(85, 114, wait=0.6)    # Studio tab
-s.tap(200, 234, wait=0.8)   # Freeform card -> CreateScreen
-s.tap(534, 115, wait=0.8)   # "+ Sketch" pill -> SketchScreen
-s.tap(436, 953, wait=0.5)   # Pin tool
-s.tap(380, 420, wait=0.6)   # Tap canvas -> PinActionSheet
-s.tap(380, 482, wait=0.6)   # "Type / Speak Label"
-s.type("lighthouse")
-s.tap(492, 44, wait=0.8)    # Save label -> back on SketchScreen
-if shot_dir:
-    os.makedirs(shot_dir, exist_ok=True)
-    s.shot(f"{shot_dir}/sketch_pad.png")
-s.tap(492, 44, wait=0.8)    # Done on SketchScreen -> back on CreateScreen with Sketch (1)
-s.tap(234, 195, wait=0.6)   # Type description
-s.type("stormy coastal cliff at twilight")
-s.tap(492, 44, wait=0.8)    # Save description
-s.tap(670, 650, wait=0.6)   # "All 5" sketch strategy pill
-if shot_dir:
-    s.shot(f"{shot_dir}/create_with_sketch.png")
-s.tap(380, 964, wait=2.2)   # "Compare All 5 Strategies" -> uploads sketch & queues batch!
-sk_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/sketches"), None)
-cmp_call = next((b for m, p, b in reversed(calls) if m == "POST" and p == "/photos/studio/batches"), None)
-check("9. Sketch Pad uploads pins via /studio/sketches & queues compare_all batch",
-      sk_call is not None and any(p.get("label") == "lighthouse" for p in (sk_call.get("pins") or []))
-      and cmp_call is not None and cmp_call.get("sketch_id") == "sk1" and cmp_call.get("sketch_mode") == "compare_all",
-      (sk_call, cmp_call))
+# 7. Pop back to Home -> tap ★ Favorites hero button (right hero ~x=560, y=139) -> queries /studio/assets?starred=1
+for _ in range(4):
+    s.tap(48, 48, wait=0.4)
+s.tap(560, 139, wait=1.2)
+check("11. Favorites hero button queries /studio/assets?starred=1",
+      any(m == "GET" and p.startswith("/photos/studio/assets") and "starred=1" in p for m, p, _ in calls), calls[-6:])
 
 s.close()
 shutil.rmtree(TMP, ignore_errors=True)

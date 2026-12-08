@@ -16,7 +16,22 @@ import os
 import re
 import urllib.parse
 
-PARALLEL = 4   # (pictures in flight: each request is its own TLS handshake, ~0.5 s on the Kindle)
+PARALLEL = 4   # (pictures in flight: each is a process and a TLS handshake, ~0.47 s of CPU on the Kindle's two cores)
+# Thumbnails (grid/): ~THUMB_PX pixels whatever their shape, JPEG quality THUMB_Q (2026-12-08, the user: "decrease the size
+# of the thumbnails … fullscreen view to show full detail and thumbnail view to just show a quick snippet (still high
+# res …)"). Until then 600 wide at q88: a 3:4 picture 480 k pixels, 60–230 KB, ~50 ms to decode on the Basic.
+# Those already kept stay (rossini keeps their decodes); new ones come at this size.
+THUMB_PX, THUMB_Q, THUMB_W_UNKNOWN = 200_000, 80, 448
+THUMBS_PER_REQ = 8   # (GET thumbs: ~40 KB each; a few requests at once still, so the first come early)
+
+
+def thumb_w(w=0, h=0):
+    """The width a thumbnail is asked at: THUMB_PX pixels at its shape (unknown: THUMB_W_UNKNOWN)."""
+    if not (w and h and w > 0 and h > 0): return THUMB_W_UNKNOWN
+    return max(240, min(720, int(round((THUMB_PX * w / h) ** 0.5 / 8)) * 8))
+
+
+FILL_CHUNK = 12   # (a background fill's pictures a job: a picture on screen waits for one chunk at most, not an album)
 SAFE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
 
@@ -27,6 +42,10 @@ class Net:
         for d in ("albums", "grid", "full", "votes", "stars", "styles", "studio", ".get"):
             os.makedirs(os.path.join(self.P, d), exist_ok=True)
         self.tone = "color" if app.hello.get("color") else "eink"
+        self.on_pic = None   # on_pic(KIND, ID): a picture just came ("grid" or "full"), before its job ends
+        self.sizes = {}      # ID: (w, h), what the app knows of a picture's shape (its thumbnail's width: thumb_w)
+        self.batch_ok = None # GET thumbs answered (True), or the server hasn't it (False: one picture a request)
+        self.more = False
 
     def base(self):
         u = self.app.secret_env("photos.env", "PHOTOS_URL")
@@ -94,6 +113,21 @@ class Net:
     def studio_more_batch(self, bid, count, cb):
         self.api_json("POST", "/studio/batches/%s/more" % urllib.parse.quote(bid, safe=""),
                       lambda ok, d, e, _: cb(ok, d, e), body={"count": int(count)}, timeout=45)
+
+    def studio_group_more(self, bid, node_id, count, cb):
+        self.api_json("POST", "/studio/batches/%s/groups/%s/more" % (urllib.parse.quote(bid, safe=""), urllib.parse.quote(node_id, safe="")),
+                      lambda ok, d, e, _: cb(ok, d, e), body={"count": int(count)}, timeout=45)
+
+    def studio_add_varieties(self, bid, payload, cb):
+        self.api_json("POST", "/studio/batches/%s/varieties" % urllib.parse.quote(bid, safe=""),
+                      lambda ok, d, e, _: cb(ok, d, e), body=payload or {}, timeout=120)
+
+    def studio_recent(self, cb, limit=24):
+        def done(ok, data, err, code):
+            if ok and isinstance(data, dict):
+                self._save_json("studio/recent.json", data)
+            cb(ok, data, err)
+        self.api_json("GET", "/studio/recent?limit=%d" % limit, done, timeout=25)
 
     def studio_finish(self, tid, payload, cb):
         self.api_json("POST", "/studio/takes/%s/finish" % urllib.parse.quote(tid, safe=""),
@@ -172,10 +206,10 @@ class Net:
         else: self.fail = "net"
 
     def start(self, done):
-        self.url, self.fail, self.n, self.done_cb = self.base(), "", 0, done
+        self.url, self.fail, self.n, self.done_cb, self.more = self.base(), "", 0, done, False
 
-    def end(self):
-        line = self.fail or "ok %d" % self.n
+    def end(self):   # "ok N", "ok N more" (a fill that has pictures left for its next job), or what failed
+        line = self.fail or "ok %d%s" % (self.n, " more" if self.more else "")
         if self.fail: self.app.logm("photos: %s" % line)
         self.done_cb(True, line)
 
@@ -186,9 +220,11 @@ class Net:
         elif args[0] == "album":
             if not SAFE.match(args[1]): self.fail = "server bad-id"; self.end(); return
             self.photos_tsv(args[1], lambda upd: self.end())
-        elif args[0] == "get":
-            w = int(args[1]) if args[1].isdigit() else 1072
-            self.fetch(w, "grid" if w <= 800 else "full", args[2:], self.end)
+        elif args[0] == "get":   # get thumb ID… (grid/) | get 1072 ID… (full/)
+            if args[1] == "thumb": self.fetch(0, "grid", args[2:], self.end)
+            else:
+                w = int(args[1]) if args[1].isdigit() else 1072
+                self.fetch(w, "grid" if w <= 800 else "full", args[2:], self.end)
         elif args[0] == "fill":
             aid, kind = args[1], args[2] if len(args) > 2 else "grid"
             if not SAFE.match(aid): self.fail = "server bad-id"; self.end(); return
@@ -196,14 +232,19 @@ class Net:
             def listed(upd):
                 if self.fail: self.end(); return
                 ids = []
-                try: ids = [l.split("\t")[0] for l in open(os.path.join(self.P, "albums", aid, "photos.tsv")) if l.strip()]
+                try:
+                    for l in open(os.path.join(self.P, "albums", aid, "photos.tsv")):
+                        f = l.split("\t")
+                        if not l.strip(): continue
+                        ids.append(f[0])
+                        if len(f) > 2 and f[1].isdigit() and f[2].isdigit(): self.sizes.setdefault(f[0], (int(f[1]), int(f[2])))
                 except OSError: pass
 
                 def fetched():
-                    if not self.fail:
+                    if not self.fail and not self.more:
                         with open(os.path.join(self.P, "albums", aid, "filled." + kind), "w") as f: f.write(upd + "\n")
                     self.end()
-                self.fetch(1072 if kind == "full" else 600, kind, ids, fetched)
+                self.fetch(1072 if kind == "full" else 0, kind, ids, fetched, FILL_CHUNK)
             self.photos_tsv(aid, listed)
         else: self.fail = "server bad-job"; self.end()
 
@@ -232,30 +273,84 @@ class Net:
             then(upd)
         self.req("GET", "/albums/%s/photos.tsv" % aid, got, save=os.path.join(A, "photos.tsv.part"))
 
-    def fetch(self, w, d, ids, then):   # those not here yet, PARALLEL at a time
+    def fetch(self, w, d, ids, then, limit=0):   # those not here yet, PARALLEL at a time (LIMIT: the first so many)
+        """W 0: thumbnails (grid/), THUMBS_PER_REQ to a request (GET thumbs: one handshake for several; one at a time
+        at thumb_w from a server without it); else each picture W wide."""
         todo = [i for i in dict.fromkeys(ids) if SAFE.match(i) and not os.path.exists(os.path.join(self.P, d, i + ".jpg"))]
+        if limit and len(todo) > limit: todo, self.more = todo[:limit], True
+        if not w and self.batch_ok is not False:
+            todo = [todo[k:k + THUMBS_PER_REQ] for k in range(0, len(todo), THUMBS_PER_REQ)]
         st = {"next": 0, "inflight": 0, "ended": False}
         tone_q = "" if self.tone == "eink" else "&tone=" + self.tone
 
+        def came(pid, tmp):   # (a picture whole in TMP: put in place)
+            os.replace(tmp, os.path.join(self.P, d, pid + ".jpg"))
+            self.n += 1
+            if self.on_pic: self.on_pic(d, pid)
+
+        def gone(pid): open(os.path.join(self.P, d, pid + ".jpg"), "w").close()   # (gone there: not asked again)
+
         def pump():
             while st["inflight"] < PARALLEL and st["next"] < len(todo) and not self.fail:
-                pid = todo[st["next"]]
+                unit = todo[st["next"]]
                 st["next"] += 1
                 st["inflight"] += 1
+                if isinstance(unit, list):
+                    tmp = os.path.join(self.P, ".get", "thumbs-%s.bin" % unit[0])
+
+                    def got_many(r, unit=unit, tmp=tmp):
+                        if r.ok: self.split_thumbs(tmp, unit, came, gone)
+                        elif r.status == 404 and self.batch_ok is not True:   # (a server from before it: one at a time)
+                            self.batch_ok = False
+                            todo.extend(unit)
+                        else: self.bad(r)
+                        if r.ok: self.batch_ok = True
+                        try: os.unlink(tmp)
+                        except OSError: pass
+                        st["inflight"] -= 1
+                        pump()
+                    self.req("GET", "/thumbs?ids=%s&px=%d&q=%d%s" % (",".join(unit), THUMB_PX, THUMB_Q, tone_q), got_many,
+                             save=tmp, timeout=120)
+                    continue
+                pid = unit
                 tmp = os.path.join(self.P, ".get", pid + ".jpg")
 
                 def got(r, pid=pid, tmp=tmp):
-                    if r.ok: os.replace(tmp, os.path.join(self.P, d, pid + ".jpg")); self.n += 1
-                    elif r.status == 404: open(os.path.join(self.P, d, pid + ".jpg"), "w").close()   # (gone there: not asked again)
+                    if r.ok: came(pid, tmp)
+                    elif r.status == 404: gone(pid)
                     else: self.bad(r)
                     st["inflight"] -= 1
                     pump()
-                self.req("GET", "/%s.jpg?w=%d%s" % (pid, w, tone_q), got, save=tmp, timeout=120)
+                q = "?w=%d%s" % (w, tone_q) if w else "?w=%d&q=%d%s" % (thumb_w(*self.sizes.get(pid, (0, 0))), THUMB_Q, tone_q)
+                self.req("GET", "/%s.jpg%s" % (pid, q), got, save=tmp, timeout=120)
             if not st["inflight"] and not st["ended"] and (st["next"] >= len(todo) or self.fail):
                 st["ended"] = True
                 if d == "full": self.trim()
                 then()
         pump()
+
+    def split_thumbs(self, path, asked, came, gone):
+        """GET thumbs' answer: for each id in turn "ID\tLENGTH\n" and LENGTH bytes (0: none such). Only ids asked
+        for, only whole JPEGs; anything else ends the reading (what's missing is asked for again later)."""
+        try:
+            with open(path, "rb") as f: b = f.read()
+        except OSError: return
+        pos, want = 0, set(asked)
+        while pos < len(b):
+            nl = b.find(b"\n", pos, pos + 200)
+            if nl < 0: return
+            try:
+                pid, n = b[pos:nl].decode("ascii").split("\t")
+                n = int(n)
+            except ValueError: return
+            pos = nl + 1
+            if pid not in want or n < 0 or pos + n > len(b): return
+            if n == 0: gone(pid)
+            elif b[pos:pos + 2] == b"\xff\xd8":
+                tmp = os.path.join(self.P, ".get", pid + ".jpg")
+                with open(tmp, "wb") as o: o.write(b[pos:pos + n])
+                came(pid, tmp)
+            pos += n
 
     def trim(self):   # the newest 400 full pictures kept (~80 MB)
         F = os.path.join(self.P, "full")

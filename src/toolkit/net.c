@@ -13,15 +13,18 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "bearssl.h"
+#include "pixcache.h"
 
 /* ---- trust anchors from a PEM bundle ------------------------------------------------ */
 static br_x509_trust_anchor *tas;
@@ -65,10 +68,111 @@ static void add_anchor(const unsigned char *der, size_t len) {
 	tas[ntas++] = ta;
 }
 
+/* ---- the anchors kept, parsed (2026-12-08): the bundle's 123 certificates took ~0.25 s of CPU on the Basic in every
+ * https process, half of what a request costs. Kept in root's own folder (pixcache.h's priv_dir), with the bundle's
+ * size, time and inode: a changed bundle is parsed again. Read back only whole and in bounds; else the bundle is parsed */
+#ifdef __APPLE__
+#define st_mtim st_mtimespec
+#endif
+static void bundle_id(const struct stat *st, uint64_t id[4]) {
+	id[0] = (uint64_t)st->st_size, id[1] = (uint64_t)st->st_mtim.tv_sec, id[2] = (uint64_t)st->st_mtim.tv_nsec, id[3] = (uint64_t)st->st_ino;
+}
+typedef struct { const unsigned char *b, *e; } Rd;
+static int rd_u32(Rd *r, uint32_t *v) {
+	if (r->e - r->b < 4) return -1;
+	memcpy(v, r->b, 4), r->b += 4;
+	return 0;
+}
+static unsigned char *rd_bytes(Rd *r, size_t *n) {   /* a u32 length, then that many bytes, copied */
+	uint32_t l;
+	if (rd_u32(r, &l) || l > 8192 || (size_t)(r->e - r->b) < l) return NULL;
+	unsigned char *p = dupmem(r->b, l);
+	r->b += l, *n = l;
+	return p;
+}
+static void free_anchors(br_x509_trust_anchor *t, size_t n) {
+	for (size_t i = 0; i < n; i++) {
+		free(t[i].dn.data);
+		if (t[i].pkey.key_type == BR_KEYTYPE_RSA) free(t[i].pkey.key.rsa.n), free(t[i].pkey.key.rsa.e);
+		else free(t[i].pkey.key.ec.q);
+	}
+	free(t);
+}
+static int ca_cache_read(const char *cp, const struct stat *bs) {
+	int fd = open(cp, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0) return -1;
+	struct stat st;
+	static unsigned char buf[1 << 20];
+	ssize_t n = fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size > (off_t)sizeof(buf) ? -1 : read(fd, buf, sizeof(buf));
+	close(fd);
+	uint64_t id[4], had[4];
+	bundle_id(bs, id);
+	if (n < 4 + 32 + 4 || n != st.st_size || memcmp(buf, "RCA1", 4)) return -1;
+	memcpy(had, buf + 4, 32);
+	if (memcmp(id, had, 32)) return -1;   /* (the bundle changed since) */
+	Rd r = {buf + 36, buf + n};
+	uint32_t cnt;
+	if (rd_u32(&r, &cnt) || cnt == 0 || cnt > 2000) return -1;
+	br_x509_trust_anchor *t = calloc(cnt, sizeof(*t));
+	if (!t) return -1;
+	size_t i = 0;
+	for (; i < cnt; i++) {
+		uint32_t fl, kt, cv;
+		size_t a = 0, b = 0;
+		if (rd_u32(&r, &fl) || rd_u32(&r, &kt) || rd_u32(&r, &cv)) break;
+		t[i].flags = fl, t[i].pkey.key_type = (unsigned char)kt;
+		if (!(t[i].dn.data = rd_bytes(&r, &a))) break;
+		t[i].dn.len = a;
+		if (kt == BR_KEYTYPE_RSA) {
+			t[i].pkey.key.rsa.n = rd_bytes(&r, &a), t[i].pkey.key.rsa.nlen = a;
+			t[i].pkey.key.rsa.e = t[i].pkey.key.rsa.n ? rd_bytes(&r, &b) : NULL, t[i].pkey.key.rsa.elen = b;
+			if (!t[i].pkey.key.rsa.e) break;
+		} else if (kt == BR_KEYTYPE_EC) {
+			t[i].pkey.key.ec.curve = (int)cv;
+			if (!(t[i].pkey.key.ec.q = rd_bytes(&r, &a))) break;
+			t[i].pkey.key.ec.qlen = a;
+		} else break;
+	}
+	if (i < cnt || r.b != r.e) { free_anchors(t, cnt); return -1; }
+	tas = t, ntas = cnt;
+	return 0;
+}
+static int put_bytes(FILE *f, const void *p, size_t n) {
+	uint32_t l = (uint32_t)n;
+	return fwrite(&l, 4, 1, f) == 1 && (!n || fwrite(p, n, 1, f) == 1) ? 0 : -1;
+}
+static void ca_cache_write(const char *cp, const struct stat *bs) {
+	char tmp[460];
+	snprintf(tmp, sizeof(tmp), "%s.tmp%d", cp, (int)getpid());
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+	FILE *f = fd >= 0 ? fdopen(fd, "wb") : NULL;
+	if (!f) { if (fd >= 0) close(fd); return; }
+	uint64_t id[4];
+	bundle_id(bs, id);
+	uint32_t cnt = (uint32_t)ntas;
+	int bad = fwrite("RCA1", 4, 1, f) != 1 || fwrite(id, 32, 1, f) != 1 || fwrite(&cnt, 4, 1, f) != 1;
+	for (size_t i = 0; i < ntas && !bad; i++) {
+		const br_x509_trust_anchor *a = &tas[i];
+		uint32_t v[3] = {a->flags, a->pkey.key_type, a->pkey.key_type == BR_KEYTYPE_EC ? (uint32_t)a->pkey.key.ec.curve : 0};
+		bad = fwrite(v, sizeof(v), 1, f) != 1 || put_bytes(f, a->dn.data, a->dn.len);
+		if (!bad && a->pkey.key_type == BR_KEYTYPE_RSA)
+			bad = put_bytes(f, a->pkey.key.rsa.n, a->pkey.key.rsa.nlen) || put_bytes(f, a->pkey.key.rsa.e, a->pkey.key.rsa.elen);
+		else if (!bad) bad = put_bytes(f, a->pkey.key.ec.q, a->pkey.key.ec.qlen);
+	}
+	if (fclose(f) || bad || rename(tmp, cp)) unlink(tmp);
+}
+
 int net_ca_load(void) {
 	if (ntas) return 0;
 	const char *path = getenv("KAPPS_CA_FILE");
 	if (!path) path = "/etc/ssl/certs/ca-certificates.crt";
+	struct stat bs;
+	char cp[420] = "";
+	const char *pd = priv_dir();
+	if (pd && !stat(path, &bs)) {
+		snprintf(cp, sizeof(cp), "%s/ca-anchors.bin", pd);
+		if (!ca_cache_read(cp, &bs)) return 0;
+	}
 	FILE *f = fopen(path, "rb");
 	if (!f) return -1;
 	br_pem_decoder_context pc;
@@ -98,6 +202,7 @@ int net_ca_load(void) {
 	}
 	fclose(f);
 	free(der.b);
+	if (ntas && cp[0]) ca_cache_write(cp, &bs);
 	return ntas ? 0 : -1;
 }
 

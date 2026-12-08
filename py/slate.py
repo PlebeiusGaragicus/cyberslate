@@ -727,6 +727,7 @@ class App:
         self._busy = 0
         self._closing = False
         self._tick_at = 0.0
+        self._input_at = -1e12  # (the last touch, key or typing: idle_for())
         self._timers = []       # (when, fn): after()'s, not yet due
         self._layer = None      # (fn, cs): the layer to send once the input waiting is read
         self._inks = []         # [(pts, t, g, clip)]: fast additive A2 finger-ink segments to send on flush
@@ -1124,8 +1125,14 @@ class App:
         self._send({"c": "screensaver", "mode": mode, "picture": picture} if picture else {"c": "screensaver", "mode": mode})
 
     def preload(self, items):
-        """Pictures to decode ahead, [(path, x, y, w, h), …] as they'll be drawn: rossini decodes them while idle."""
-        if items: self._send({"c": "preload", "items": [[p, x, y, w, h] for p, x, y, w, h in items[:16]]})
+        """Pictures to decode ahead, [(path, x, y, w, h), …] as they'll be drawn (at most 64): rossini decodes them while
+        idle, and keeps what it decoded for the app's next opens too."""
+        if items: self._send({"c": "preload", "items": [[p, x, y, w, h] for p, x, y, w, h in items[:64]]})
+
+    def idle_for(self) -> float:
+        """Seconds since the last touch, key or typed word. A screen that changes by itself (pictures, a list that
+        came) waits until this is a second or two, so what's under the finger doesn't move as it taps."""
+        return time.monotonic() - self._input_at
 
     def logm(self, msg):
         """A line in rossini's own log (logs/kapps.txt, "pyapp ID: …") as well as the app's."""
@@ -1856,6 +1863,7 @@ class App:
         elif ev in ("tap", "swipe", "hold", "key", "type", "kb", "down", "move", "up", "layer", "scroll", "date", "time",
                     "editor_tap", "enter", "finger_down", "finger_move", "finger_up"):
             e = Ev(d)
+            self._input_at = time.monotonic()
             if e.text is not None: self.text = e.text
             self.kb = e.kb
             s = self.top()

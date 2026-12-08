@@ -5,7 +5,8 @@ until then) on the Mac against a local server shaped like ABVStudio's /photos, t
 the system grants it (SECRETS/grants/photos): photos.env's PHOTOS_KEY as Bearer, the URL from photos.env's PHOTOS_URL):
   1. opening lists the albums (GET /albums.tsv), the key on it, never in the app's hands;
   2. a vote waiting (photos/votes/PID) is sent (POST /PID/vote {"vote":1}), its file gone;
-  3. the covers come (GET /PID.jpg?w=600 into grid/), several at once;
+  3. the covers come (GET thumbs?ids=…&px=…&q=80 into grid/: several in one answer); a server without it is asked
+     one at a time (GET /PID.jpg?w=W&q=80: tools/images-studio-test.py's server);
   4. a refused key (401): "auth", and not sent again until a key file changes.
 Usage: python3 -I tools/photos-net-test.py [BUILD_DIR/rossini-host]
 """
@@ -48,6 +49,10 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/photos/albums.tsv": self.answer(200, ALBUMS.encode())
         elif p == "/photos/albums/net1/photos.tsv": self.answer(200, PHOTOS.encode())
         elif p.startswith("/photos/np") and ".jpg?w=" in p: time.sleep(0.2); self.answer(200, JPG, "image/jpeg")
+        elif p.startswith("/photos/thumbs?ids="):   # (ABVStudio's: "ID\tLENGTH\n" and the bytes, each in turn)
+            ids = p.split("ids=")[1].split("&")[0].split(",")
+            self.answer(200, b"".join(b"%s\t%d\n" % (i.encode(), len(JPG) if i.startswith("np") else 0) +
+                                      (JPG if i.startswith("np") else b"") for i in ids), "application/octet-stream")
         else: self.answer(404, b"no such")
 
     def do_POST(self):
@@ -95,8 +100,9 @@ check("   … the list kept", os.path.exists(f"{s.home}/photos/albums.tsv") and 
 body = next((b for m, p, b in seen if m == "BODY" and p == "/photos/ph002/vote"), "")
 check("2. a vote waiting: sent ({\"vote\": 1}), its file gone", json.loads(body or "{}") == {"vote": 1} and
       not os.path.exists(f"{s.home}/photos/votes/ph002"), (body, os.listdir(f"{s.home}/photos/votes")))
-check("3. the covers came (grid/, w=600)", os.path.getsize(f"{s.home}/photos/grid/np1.jpg") == len(JPG) if
-      os.path.exists(f"{s.home}/photos/grid/np1.jpg") else False, gets)
+check("3. the covers came (grid/, several in one answer)", (os.path.getsize(f"{s.home}/photos/grid/np1.jpg") == len(JPG) if
+      os.path.exists(f"{s.home}/photos/grid/np1.jpg") else False) and any(p.startswith("/photos/thumbs?ids=") and "np1" in p
+      for p in gets) and not any(p.startswith("/photos/np1.jpg") for p in gets), gets)
 log = s.logtext() + (open(f"{s.home}/logs/pyapp-photos.txt").read() if os.path.exists(f"{s.home}/logs/pyapp-photos.txt") else "")
 check("   … the key in no log", "k-123" not in log)
 home1 = f"{TMP}/h1"

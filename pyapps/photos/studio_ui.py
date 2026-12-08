@@ -1,16 +1,16 @@
 """
-studio_ui.py — CyberSlate Images Studio screens:
-  - CreateScreen: voice-first & template-driven image composer (Speak + Qwen4 model-family
-    prompt rewriter + Visual Style picker + 6-step Draft / Turbo / Full 40 / Klein + Count
-    1..100 + Seeds/Explore spread + Attached Assets for multi-asset composition)
-  - StylePickerScreen: 2x3 visual sample grid of color & monochrome styles
-  - ParamsScreen: full hyperparameters (Model, 6-step LoRA, Steps, TeaCache, Guidance CFG,
-    Count 1..100, Seed, Edit Strength, Edit Assist, Negative Prompt, Project)
-  - BatchScreen: live streaming contact sheet (polls ABVStudio every 2.5s, shows each draft
-    as it lands, filters All / Starred / Liked, +More seeds, Stop remaining queued)
-  - AssetPickerScreen: fast cross-canvas search by Starred / Liked / Kind / Tags / query
-  - TagAssetScreen: star, name, asset kind (Character/Scene/Prop/Style), tag chips, summary
-  - PromptEditScreen: full-screen text editor (with keyboard dictation)
+studio_ui.py — CyberSlate Images Studio v2 screens:
+  - CreateScreen: streamlined voice + live vector sketch composer (Idea card w/ Speak/Done +
+    Live Sketch card w/ Loose|Medium toggle + Assets strip w/ per-asset scene notes +
+    Style & Aspect cards + `[ n varieties ▾ ] × [ m seeds ▾ ] = n·m [ Queue ]` bar).
+    Qwen4 ALWAYS rewrites ideas behind the scenes and auto-picks the best model by default.
+  - OptionsScreen: hides rare controls (Model: Auto or override, Fast Draft vs Full, Canvas,
+    and only the advanced hyperparameters supported by the selected model).
+  - BatchScreen: prompt-grouped strips (Group 1, Group 2, Group 3...), per-group `+ Seeds`,
+    group header `›` -> GroupGridScreen (full 3-col grid + compiled prompt viewer),
+    header `Edit` -> restores every batch variable into CreateScreen, and bottom
+    `+ Add Prompt Varieties` -> AddVarietiesScreen (Qwen4 steering note + n×m Queue bar).
+  - StylePickerScreen, AspectPickerScreen, AssetPickerScreen, TagAssetScreen, PromptEditScreen.
 """
 import math
 import os
@@ -19,17 +19,17 @@ import time
 import kit
 import sketch_ui
 import slate
-from slate import (BLACK, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT, MARGIN, PALE, PG_POP, RD_FAST,
-                   RD_FLASH, RD_FULL, RD_QUIET, RIGHT, SANS, SEMI, SERIF, WHITE, Screen, log)
+from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT, MARGIN, PALE, PG_POP,
+                   RD_FAST, RD_FLASH, RD_FULL, RD_QUIET, RIGHT, SANS, SEMI, SERIF, WHITE, Screen, log)
 
 HOT_RIGHT = 900
 PAGER_Y = DH - 74
 
 DEFAULT_TEMPLATES = [
-    {"id": "freeform", "label": "Freeform", "short": "Any picture from words", "width": 768, "height": 1024, "count": 4, "asset_kind": "", "needs_refs": False},
+    {"id": "freeform", "label": "Freeform", "short": "Any picture from words", "width": 768, "height": 1024, "count": 6, "asset_kind": "", "needs_refs": False},
     {"id": "character_sheet", "label": "Character Sheet", "short": "Multi-view turnaround", "width": 1344, "height": 768, "count": 6, "asset_kind": "character", "needs_refs": False},
     {"id": "location", "label": "Location / Set", "short": "Empty scene plate", "width": 1024, "height": 768, "count": 6, "asset_kind": "scene", "needs_refs": False},
-    {"id": "prop", "label": "Prop / Object", "short": "Isolated hero object", "width": 1024, "height": 1024, "count": 4, "asset_kind": "prop", "needs_refs": False},
+    {"id": "prop", "label": "Prop / Object", "short": "Isolated hero object", "width": 1024, "height": 1024, "count": 6, "asset_kind": "prop", "needs_refs": False},
     {"id": "scene_compose", "label": "Compose Scene", "short": "Combine tagged assets", "width": 1024, "height": 768, "count": 6, "asset_kind": "", "needs_refs": True},
     {"id": "portrait", "label": "Portrait", "short": "Character study", "width": 768, "height": 1024, "count": 6, "asset_kind": "character", "needs_refs": False},
 ]
@@ -42,7 +42,7 @@ DEFAULT_STYLES = [
     {"id": "watercolor", "label": "Watercolor", "short": "Ink & color washes", "color": True, "has_sample": True},
     {"id": "oil", "label": "Oil Painting", "short": "Classic rich brushwork", "color": True, "has_sample": True},
     {"id": "anime", "label": "Anime / Cel", "short": "Crisp line & cel color", "color": True, "has_sample": True},
-    {"id": "crayon", "label": "Wax Crayon", "short": "Expressive oil pastel", "color": True, "has_sample": True},
+    {"id": "crayon", "label": "Wax Crayon", "short": "Vibrant storybook crayon", "color": True, "has_sample": True},
     {"id": "colored_pencil", "label": "Colored Pencil", "short": "Warm hatched sketch", "color": True, "has_sample": True},
     {"id": "photo_bw", "label": "B&W 35mm", "short": "Grainy monochrome", "color": False, "has_sample": True},
     {"id": "charcoal", "label": "Charcoal", "short": "Loose charcoal sketch", "color": False, "has_sample": True},
@@ -60,6 +60,23 @@ ASPECTS = [
     ("16:9", 1344, 768),
     ("21:9", 1472, 640),
 ]
+
+VARIETY_CHOICES = [1, 2, 3, 4, 6, 8]
+SEED_CHOICES = [1, 2, 3, 4, 6, 8, 12, 16]
+MORE_SEED_CHOICES = [1, 2, 4, 8]
+ASSET_KINDS = [("", "None"), ("character", "Character"), ("scene", "Scene"), ("prop", "Prop"), ("style", "Style")]
+
+ENGINE_LABELS = {
+    "auto": "Auto (Qwen picks)",
+    "qwen-image-2.1": "Qwen 2.1",
+    "qwen-image-2.1-turbo": "Qwen Turbo",
+    "flux3-klein": "FLUX Klein",
+    "compare_all": "Compare All 5",
+}
+
+
+def engine_label(eid):
+    return ENGINE_LABELS.get(eid or "auto", eid or "Auto")
 
 
 def aspect_label(w, h):
@@ -103,15 +120,30 @@ def draw_aspect_box(d, cx, cy, max_w, max_h, w, h, filled=False, stroke=2.6, fil
         d.round_frame(x, y, rw, rh, 6, stroke, BLACK)
     return x, y, rw, rh
 
-MODES = [
-    ("draft", "6-step Draft", "qwen-image-2.1", True),
-    ("turbo", "Turbo 8", "qwen-image-2.1-turbo", False),
-    ("full", "Full 40", "qwen-image-2.1", False),
-    ("klein", "Klein 16", "flux3-klein", False),
-]
 
-QUICK_COUNTS = [1, 4, 6, 8, 20, 50]
-ASSET_KINDS = [("", "None"), ("character", "Character"), ("scene", "Scene"), ("prop", "Prop"), ("style", "Style")]
+def draw_mini_sketch(d, cx, cy, max_w, max_h, w, h, strokes, pins):
+    """Render a crisp live miniature of vector strokes + pins inside an aspect-locked box."""
+    bx, by, rw, rh = draw_aspect_box(d, cx, cy, max_w, max_h, w, h, filled=False, stroke=2.0, fill_g=WHITE)
+    for st in (strokes or []):
+        pts_raw = st.get("pts") or []
+        if not pts_raw:
+            continue
+        erase = bool(st.get("erase", False))
+        col = WHITE if erase else BLACK
+        sw = 6.0 if erase else (4.2 if st.get("size") == "thick" else 2.2)
+        pts = [(bx + float(p[0]) * rw, by + float(p[1]) * rh) for p in pts_raw if len(p) >= 2]
+        if len(pts) == 1:
+            d.disc(pts[0][0], pts[0][1], sw / 2.0, col)
+        else:
+            for i in range(len(pts) - 1):
+                d.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], sw, col)
+    for p in (pins or []):
+        px = bx + float(p.get("x", 0.5)) * rw
+        py = by + float(p.get("y", 0.5)) * rh
+        d.disc(px, py, 5.5, WHITE)
+        d.disc(px, py, 3.8, BLACK)
+    d.round_frame(bx, by, rw, rh, 6, 2.0, BLACK)
+    return bx, by, rw, rh
 
 
 def star_pts(cx, cy, r_out, r_in):
@@ -133,10 +165,11 @@ def draw_star(d, cx, cy, r, filled, g=BLACK, bg=WHITE):
 
 
 def star_badge(d, cx, cy, starred):
-    if not starred: return
-    d.disc(cx, cy, 20, WHITE)
-    d.disc(cx, cy, 17, BLACK)
-    draw_star(d, cx, cy, 11, True, WHITE, BLACK)
+    if not starred:
+        return
+    d.disc(cx, cy, 18, WHITE)
+    d.disc(cx, cy, 15, BLACK)
+    draw_star(d, cx, cy, 9.5, True, WHITE, BLACK)
 
 
 def pill(d, hot, x, y, w, h, label, on=False, enabled=True, pt=9.5):
@@ -154,42 +187,42 @@ def pill(d, hot, x, y, w, h, label, on=False, enabled=True, pt=9.5):
 
 def fmt_eta(sec):
     s = int(round(sec or 0))
-    if s <= 0: return ""
-    if s < 60: return "~%ds left" % s
+    if s <= 0:
+        return ""
+    if s < 60:
+        return "~%ds left" % s
     m, r = divmod(s, 60)
-    if m < 60: return "~%dm %02ds left" % (m, r) if r else "~%dm left" % m
+    if m < 60:
+        return "~%dm %02ds left" % (m, r) if r else "~%dm left" % m
     h, m = divmod(m, 60)
     return "~%dh %dm left" % (h, m)
 
 
 class CreateDraft:
-    """Mutable working state for CreateScreen / ParamsScreen / StylePicker / AssetPicker."""
+    """Mutable working state for CreateScreen / OptionsScreen / StylePicker / AspectPicker / SketchScreen."""
     def __init__(self, template="freeform", style="photo_color", parent_take=None, refs=None, project_name="CyberSlate Studio"):
         tpl = next((t for t in DEFAULT_TEMPLATES if t["id"] == template), DEFAULT_TEMPLATES[0])
         self.template = tpl["id"]
         self.style = style
-        self.mode = "draft"
-        self.engine = "qwen-image-2.1"
+        self.engine = "auto"        # "auto" | "qwen-image-2.1" | "qwen-image-2.1-turbo" | "flux3-klein" | "compare_all"
         self.fast = True
         self.width = tpl["width"]
         self.height = tpl["height"]
-        self.count = tpl["count"]
-        self.spread = "seeds"   # "seeds" | "explore"
-        self.auto_rewrite = True
+        self.custom_aspect = False
+        self.varieties = 3
+        self.seeds = 2
         self.intent = ""
-        self.compiled_prompt = ""
         self.negative_prompt = ""
         self.title = ""
-        self.suggested_tags = []
-        self.variants = []
-        self.compiled_for = ""
-        self.refs = list(refs or [])   # list of {"take_id", "title", "kind"}
+        self.refs = [dict(r) for r in (refs or [])]   # [{"take_id", "title", "kind", "note"}]
+        for r in self.refs:
+            r.setdefault("note", "")
         self.parent_take_id = parent_take["id"] if parent_take else ""
         self.parent_title = (parent_take.get("title") or "") if parent_take else ""
         self.op = "edit" if (self.refs or self.parent_take_id) else "generate"
         self.steps = None
         self.guidance = 1.0
-        self.step_cache = 0.0   # 0.0, 0.3, 0.4
+        self.step_cache = 0.0
         self.strength = 0.75 if self.parent_take_id else None
         self.seed = None
         self.enhance_prompt = False
@@ -199,32 +232,139 @@ class CreateDraft:
         self.sketch_strokes = []
         self.sketch_pins = []
         self.sketch_id = ""
-        self.sketch_mode = "guided_edit"
+        self.sketch_mode = "guided_edit"   # "guided_edit" (Loose) | "control_turbo_loose" (Medium)
         self.sketch_dirty = False
         if parent_take and not self.refs:
-            self.refs = [{"take_id": parent_take["id"], "title": parent_take.get("title") or "Parent", "kind": "source"}]
+            self.refs = [{"take_id": parent_take["id"], "title": parent_take.get("title") or "Parent", "kind": "source", "note": ""}]
+
+    @property
+    def total_drafts(self):
+        if self.has_sketch() and self.engine == "compare_all":
+            return 5 * max(1, min(4, int(self.seeds or 1)))
+        return min(100, max(1, int(self.varieties or 1)) * max(1, int(self.seeds or 1)))
+
+    def set_varieties(self, n):
+        self.varieties = max(1, min(12, int(n)))
+        while self.varieties * self.seeds > 100 and self.seeds > 1:
+            self.seeds -= 1
+
+    def set_seeds(self, n):
+        self.seeds = max(1, min(32, int(n)))
+        while self.varieties * self.seeds > 100 and self.seeds > 1:
+            self.seeds -= 1
 
     def has_sketch(self):
         return bool(self.sketch_strokes or self.sketch_pins or self.sketch_id)
 
-    def apply_mode(self, mode_id):
-        for mid, _, eng, fast in MODES:
-            if mid == mode_id:
-                self.mode, self.engine, self.fast = mid, eng, fast
-                if fast:
-                    self.steps = None
-                    self.guidance = 1.0
-                    self.step_cache = 0.0
-                return
+    def sketch_adherence(self):
+        return "medium" if (self.sketch_mode or "").startswith("control_") else "loose"
 
-    def aspect_index(self):
-        for i, (_, w, h) in enumerate(ASPECTS):
-            if abs(self.width - w) <= 64 and abs(self.height - h) <= 64:
-                return i
-        return -1
+    def set_sketch_adherence(self, level):
+        self.sketch_mode = "control_turbo_loose" if level == "medium" else "guided_edit"
 
     def invalidate_compile(self):
-        self.compiled_for = ""
+        # Kept for compatibility with SketchScreen; Qwen4 always compiles fresh on Queue.
+        pass
+
+    @classmethod
+    def from_batch(cls, batch):
+        """Restore every saved variable from a batch so `Edit` jumps right back into CreateScreen."""
+        b = batch or {}
+        d = b.get("draft") or {}
+        tpl = d.get("template") or b.get("template") or "freeform"
+        if tpl not in {t["id"] for t in DEFAULT_TEMPLATES}:
+            tpl = "freeform"
+        sty = d.get("style") if "style" in d else (b.get("style") or "photo_color")
+        dr = cls(tpl, sty, project_name=d.get("project_name") or b.get("project_name") or "CyberSlate Studio")
+        dr.project_id = d.get("project_id") or b.get("project_id") or ""
+        dr.intent = d.get("intent") or b.get("intent") or ""
+        dr.title = b.get("title") or ""
+        if d.get("width") and d.get("height"):
+            dr.width = int(d["width"])
+            dr.height = int(d["height"])
+            dr.custom_aspect = True
+        dr.engine = d.get("engine") or b.get("engine_requested") or "auto"
+        dr.fast = bool(d.get("fast", b.get("fast", True)))
+        dr.varieties = max(1, min(12, int(d.get("varieties") or b.get("group_count") or 3)))
+        dr.seeds = max(1, min(32, int(d.get("seeds") or 2)))
+        dr.sketch_id = d.get("sketch_id") or b.get("sketch_id") or ""
+        dr.sketch_strokes = [dict(s) for s in (d.get("sketch_strokes") or [])]
+        dr.sketch_pins = [dict(p) for p in (d.get("sketch_pins") or [])]
+        sm = d.get("sketch_mode") or b.get("sketch_mode") or "guided_edit"
+        if sm == "compare_all":
+            dr.engine = "compare_all"
+            dr.sketch_mode = "guided_edit"
+        elif sm in ("medium", "control_turbo_loose", "control_turbo_med", "control_turbo_strict", "control_full"):
+            dr.sketch_mode = "control_turbo_loose"
+        else:
+            dr.sketch_mode = "guided_edit"
+        dr.sketch_dirty = False
+        dr.refs = []
+        for r in (d.get("refs") or []):
+            if isinstance(r, dict) and r.get("take_id"):
+                dr.refs.append({
+                    "take_id": r["take_id"],
+                    "title": r.get("title") or "Asset",
+                    "kind": r.get("kind") or "reference",
+                    "note": r.get("note") or "",
+                })
+        dr.parent_take_id = d.get("parent_take_id") or ""
+        dr.steps = d.get("steps")
+        dr.guidance = float(d.get("guidance") or 1.0)
+        dr.step_cache = float(d.get("step_cache") or 0.0)
+        dr.strength = d.get("strength")
+        dr.seed = d.get("seed")
+        dr.negative_prompt = d.get("negative_prompt") or ""
+        dr.op = "edit" if (dr.refs or dr.parent_take_id) else "generate"
+        return dr
+
+
+# ---- Reusable Compact Choice Popup (for Varieties, Seeds, Templates, +Seeds) -----------------------------------------
+class ChoicePopup(Screen):
+    name, ticks = "images-choice", False
+
+    def __init__(self, app, title, options, current, on_pick, cols=2):
+        Screen.__init__(self, app)
+        self.title = title
+        self.options = list(options)   # [(val, label), ...]
+        self.current = current
+        self.on_pick = on_pick
+        self.cols = max(1, min(4, cols))
+
+    def _box(self):
+        rows = (len(self.options) + self.cols - 1) // self.cols
+        w = 540.0 if self.cols <= 2 else 600.0
+        bh, gap = 60.0, 12.0
+        h = 92.0 + rows * bh + max(0, rows - 1) * gap + 56.0
+        return (DW - w) / 2.0, (DH - h) / 2.0, w, h
+
+    def draw(self, d):
+        x, y, w, h = self._box()
+        d.backdrop()
+        d.round_rect(x, y, w, h, 24, WHITE)
+        d.round_frame(x, y, w, h, 24, 3.0, BLACK)
+        d.text_box(BOLD, 13.0, x + 24, y + 20, w - 48, 44, CENTRE, BLACK, self.title)
+        pad, gap, bh = 24.0, 12.0, 60.0
+        cw = (w - 2 * pad - (self.cols - 1) * gap) / self.cols
+        y0 = y + 80.0
+        for idx, (val, lab) in enumerate(self.options):
+            r, c = divmod(idx, self.cols)
+            bx = x + pad + c * (cw + gap)
+            by = y0 + r * (bh + gap)
+            pill(d, 100 + idx, bx, by, cw, bh, lab, val == self.current, pt=10.5)
+        d.text_box(SEMI, 9.5, x + 24, y + h - 44, w - 48, 32, CENTRE, DARK, "Tap outside to cancel")
+
+    def event(self, e):
+        if e.type != "tap":
+            return
+        x, y, w, h = self._box()
+        if e.hot == HOT_BACK or not (x <= e.x <= x + w and y <= e.y <= y + h):
+            self.app.pop()
+            return
+        if 100 <= e.hot < 100 + len(self.options):
+            val = self.options[e.hot - 100][0]
+            self.app.pop()
+            self.on_pick(val)
 
 
 # ---- Reusable Text Editor Screen (typing + keyboard dictation) -------------------------------------------------------
@@ -268,6 +408,164 @@ class PromptEditScreen(Screen):
             self.on_save(txt)
 
 
+# ---- Per-Asset Scene Note Sheet (explain what you want from this attached asset) -------------------------------------
+class AssetNoteSheet(Screen):
+    name, ticks = "images-asset-note", True
+
+    def __init__(self, app, ref, on_save, on_remove):
+        Screen.__init__(self, app)
+        self.ref = dict(ref)
+        self.note = self.ref.get("note") or ""
+        self.on_save = on_save
+        self.on_remove = on_remove
+        self.rec_state = "off"
+        self.rec_path = ""
+        self.err = ""
+
+    def leave(self):
+        if self.app.recording():
+            self.app.record_stop()
+
+    def _box(self):
+        w, h = 620.0, 500.0
+        return (DW - w) / 2.0, (DH - h) / 2.0, w, h
+
+    def _toggle_voice(self):
+        a = self.app
+        if self.rec_state == "listening":
+            a.record_stop()
+            return
+        if self.rec_state != "off":
+            return
+        self.err = ""
+        self.rec_path = os.path.join(a.data, ".get", "asset-note-%d.wav" % int(time.time()))
+        os.makedirs(os.path.dirname(self.rec_path), exist_ok=True)
+        self.rec_state = "listening"
+        a.redraw(RD_FAST)
+
+        def on_rec(what, val):
+            if what == "rec":
+                self.rec_state = "listening"
+                a.redraw(RD_FAST)
+            elif what == "err":
+                self.rec_state = "off"
+                self.err = str(val or "Could not record")
+                a.redraw(RD_FAST)
+            elif what == "done":
+                self.rec_state = "transcribing"
+                a.redraw(RD_FAST)
+                def on_tr(ok, txt):
+                    self.rec_state = "off"
+                    if ok and txt and txt.strip():
+                        self.note = (self.note + " " + txt.strip()).strip() if self.note else txt.strip()
+                    else:
+                        self.err = str(txt or "Transcription failed")
+                    if a.top() is self:
+                        a.redraw(RD_FAST)
+                a.transcribe(self.rec_path, on_tr)
+        a.record(self.rec_path, on_rec, max_s=60, clean=False, wave=True)
+
+    def draw(self, d):
+        x, y, w, h = self._box()
+        d.backdrop()
+        d.round_rect(x, y, w, h, 24, WHITE)
+        d.round_frame(x, y, w, h, 24, 3.0, BLACK)
+        title = "Asset: " + (self.ref.get("title") or "Reference")[:26]
+        d.text_box(BOLD, 13.0, x + 24, y + 18, w - 48, 40, LEFT, BLACK, title)
+        d.text_box(SANS, 9.0, x + 24, y + 58, w - 48, 28, LEFT, DARK,
+                   "Tell Qwen how to use this asset in this scene (pose, outfit, what to keep):")
+
+        # Note preview box
+        ny, nh = y + 96, 176
+        d.round_rect(x + 24, ny, w - 48, nh, 14, PALE if not self.note else WHITE)
+        d.round_frame(x + 24, ny, w - 48, nh, 14, 1.8, BLACK)
+        if self.rec_state == "listening":
+            d.vglyph(x + 40, ny + 34, rows=2, cols=18)
+            d.text_box(SANS, 9.5, x + 36, ny + 126, w - 72, 30, CENTRE, DARK, "Listening… tap Done when finished")
+        else:
+            ph = "e.g. 'keep her face and red scarf, holding a brass lantern, ignore studio background'"
+            d.text_wrap(SERIF if self.note else SANS, 10.5, x + 38, ny + 14, w - 76, 5, 0, LEFT,
+                        BLACK if self.note else GRAY, self.note or ph)
+            d.hot_plain(2, x + 24, ny, w - 48, nh)
+
+        # Speak & Type row
+        by = ny + nh + 16
+        bw = (w - 48 - 12) / 2.0
+        spk = "■ Done" if self.rec_state == "listening" else ("Transcribing…" if self.rec_state == "transcribing" else "● Speak Note")
+        pill(d, 1, x + 24, by, bw, 56, spk, self.rec_state == "listening", enabled=self.rec_state != "transcribing", pt=10.0)
+        pill(d, 2, x + 24 + bw + 12, by, bw, 56, "Type Note", False, pt=10.0)
+
+        if self.err:
+            d.text_box(SANS, 8.8, x + 24, by + 64, w - 48, 26, CENTRE, BLACK, self.err)
+
+        # Bottom Remove & Done row
+        fy = y + h - 80
+        pill(d, 4, x + 24, fy, 176, 56, "Remove", False, pt=10.0)
+        pill(d, 3, x + 24 + 190, fy, w - 48 - 190, 56, "Save Note", True, pt=11.0)
+
+    def event(self, e):
+        if e.type != "tap":
+            return
+        x, y, w, h = self._box()
+        if e.hot == HOT_BACK or not (x <= e.x <= x + w and y <= e.y <= y + h):
+            self.app.pop()
+            return
+        if e.hot == 1:
+            self._toggle_voice()
+            return
+        if e.hot == 2:
+            def saved(txt):
+                self.note = txt
+                self.app.redraw(RD_FAST)
+            self.app.push(PromptEditScreen, "Asset Scene Note", self.note, saved,
+                          "What should Qwen take or do with %s?" % (self.ref.get("title") or "this asset"), False)
+            return
+        if e.hot == 3:
+            self.app.pop()
+            self.on_save(self.note)
+            return
+        if e.hot == 4:
+            self.app.pop()
+            self.on_remove()
+
+
+# ---- Read-only Compiled Prompt Viewer (for GroupGridScreen) ----------------------------------------------------------
+class PromptViewSheet(Screen):
+    name, ticks = "images-prompt-view", False
+
+    def __init__(self, app, title, prompt, engine_note=""):
+        Screen.__init__(self, app)
+        self.title = title or "Prompt"
+        self.prompt = prompt or "(no prompt recorded)"
+        self.engine_note = engine_note or ""
+
+    def _box(self):
+        w, h = 660.0, 640.0
+        return (DW - w) / 2.0, (DH - h) / 2.0, w, h
+
+    def draw(self, d):
+        x, y, w, h = self._box()
+        d.backdrop()
+        d.round_rect(x, y, w, h, 24, WHITE)
+        d.round_frame(x, y, w, h, 24, 3.0, BLACK)
+        d.text_box(BOLD, 13.0, x + 26, y + 20, w - 52, 40, LEFT, BLACK, self.app.fit_text(self.title, BOLD, 13.0, w - 52))
+        ty = y + 64
+        if self.engine_note:
+            d.text_box(SANS, 9.0, x + 26, ty, w - 52, 26, LEFT, DARK, self.engine_note)
+            ty += 32
+        d.hline(x + 26, x + w - 26, ty, 1.2, LIGHT)
+        ty += 12
+        d.text_wrap(SERIF, 10.5, x + 26, ty, w - 52, 14, 0, LEFT, BLACK, self.prompt)
+        pill(d, 1, x + 26, y + h - 76, w - 52, 54, "Close", True, pt=11.0)
+
+    def event(self, e):
+        if e.type != "tap":
+            return
+        x, y, w, h = self._box()
+        if e.hot in (HOT_BACK, 1) or not (x <= e.x <= x + w and y <= e.y <= y + h):
+            self.app.pop()
+
+
 # ---- Visual Style Picker (frameless 3x4 showcase grid: no "No Style" tile, B&W first on monochrome) ------------------
 class StylePickerScreen(Screen):
     name, ticks = "images-styles", True
@@ -299,13 +597,16 @@ class StylePickerScreen(Screen):
 
     def _fetch_page(self):
         L = self.app.L
-        if not self.app.wifi()[1]: return
+        if not self.app.wifi()[1]:
+            return
         st = self.styles()
         for s in st[self.page * self.PER : (self.page + 1) * self.PER]:
             sid = s["id"]
-            if sid in self.fetching: continue
+            if sid in self.fetching:
+                continue
             p = os.path.join(L.pdir("styles"), sid + ".jpg")
-            if os.path.exists(p): continue
+            if os.path.exists(p):
+                continue
             self.fetching.add(sid)
             L.ensure_net().studio_style_thumb(sid, lambda ok, sid=sid: self._got_thumb(sid, ok))
 
@@ -327,7 +628,7 @@ class StylePickerScreen(Screen):
         bottom = (PAGER_Y - 8) if npages > 1 else (DH - 14)
         cw = (DW - 2 * edge - (self.COLS - 1) * gx) / self.COLS
         ch = (bottom - y0 - (self.ROWS - 1) * gy) / self.ROWS
-        ih = min(ch - 30, cw * 0.76)   # 4:3 showcase height tightly matching 768x576 samples
+        ih = min(ch - 30, cw * 0.76)
         items = st[self.page * self.PER : (self.page + 1) * self.PER]
         for idx, s in enumerate(items):
             r, c = divmod(idx, self.COLS)
@@ -341,7 +642,6 @@ class StylePickerScreen(Screen):
                 d.text_box(SANS, 9.5, x + 8, y, cw - 16, ih, CENTRE, GRAY, s["label"])
             if sel:
                 d.round_frame(x - 2, y - 2, cw + 4, ih + 4, 4, 3.2, BLACK)
-            # Clean frameless 1-line title underneath (no card boxes or corner badges)
             lbl = ("✓ " + s["label"]) if sel else s["label"]
             d.text_box(SEMI if sel else SANS, 9.5, x + 2, y + ih + 3, cw - 4, 26, CENTRE, BLACK, lbl)
             d.hot(100 + idx, x, y, cw, ih + 28, 6)
@@ -352,7 +652,8 @@ class StylePickerScreen(Screen):
         st = self.styles()
         npages = max(1, (len(st) + self.PER - 1) // self.PER)
         if e.type == "tap" and e.hot == HOT_BACK:
-            self.app.pop(); return
+            self.app.pop()
+            return
         if e.type == "tap" and e.hot == HOT_RIGHT and self.current_id != "none":
             self.app.pop()
             self.on_pick("none")
@@ -398,15 +699,12 @@ class AspectPickerScreen(Screen):
         x, y, rw, rh = self._stage_rect()
         d.round_rect(x, y, rw, rh, 8, WHITE)
         d.round_frame(x, y, rw, rh, 8, 3.2, BLACK)
-        # Centered proportion & pixel readout inside the live rectangle
         lbl = aspect_label(self.w, self.h)
         d.text_box(SEMI, 15.0, x + 8, y + rh / 2.0 - 34, rw - 16, 32, CENTRE, BLACK, lbl)
         d.text_box(SANS, 9.5, x + 8, y + rh / 2.0 + 6, rw - 16, 26, CENTRE, DARK, "%d×%d" % (self.w, self.h))
-        # Grab knob on bottom-right corner
         kx, ky = x + rw, y + rh
         d.disc(kx, ky, 22.0, WHITE)
         d.disc(kx, ky, 19.0, BLACK)
-        # Crisp white resize arrows inside knob
         d.line(kx - 7, ky - 7, kx + 7, ky + 7, 2.5, WHITE)
         d.line(kx + 1, ky + 7, kx + 7, ky + 7, 2.5, WHITE)
         d.line(kx + 7, ky + 1, kx + 7, ky + 7, 2.5, WHITE)
@@ -416,19 +714,13 @@ class AspectPickerScreen(Screen):
     def draw(self, d):
         d.clear(WHITE)
         d.header("Aspect Ratio", "Done", HOT_RIGHT)
-
-        # Soft stage backdrop
         d.round_rect(MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 412, 16, PALE)
         with d.layer():
             self._draw_stage_layer(d)
-
-        # Helper line + Swap Portrait/Landscape pill
         sy = HEADER_H + 438
         d.text_box(SANS, 9.0, MARGIN, sy, DW - 2 * MARGIN - 156, 40, LEFT, DARK,
                    "Drag the corner knob for any custom shape")
         pill(d, 5, DW - MARGIN - 146, sy, 146, 40, "Swap ⇄", False, pt=9.5)
-
-        # Visual proportional presets (2 rows x 4 cols)
         y0 = sy + 56
         cols, rows = 4, 2
         gap = 12
@@ -487,165 +779,185 @@ class AspectPickerScreen(Screen):
             self.app.redraw(RD_FAST)
 
 
-# ---- Full Hyperparameters & Project Settings Screen ------------------------------------------------------------------
-class ParamsScreen(Screen):
+# ---- Options Screen (hides model routing, quality, canvas & model-specific hyperparameters) ----------------------------
+class OptionsScreen(Screen):
     name, ticks = "images-params", False
 
     def __init__(self, app, draft):
         Screen.__init__(self, app)
         self.dr = draft
 
+    def _model_choices(self):
+        choices = [("auto", "Auto (Qwen)")]
+        caps_e = (self.app.L.caps.get("engines") or [])
+        seen = {"auto"}
+        for e in caps_e:
+            eid = e.get("id") or ""
+            if not eid or eid in seen or eid.startswith("fake") or "generate" not in (e.get("ops") or []):
+                continue
+            if not e.get("available", True):
+                continue
+            seen.add(eid)
+            choices.append((eid, engine_label(eid)))
+        if len(choices) == 1:
+            choices.extend([("qwen-image-2.1", "Qwen 2.1"), ("qwen-image-2.1-turbo", "Qwen Turbo"), ("flux3-klein", "FLUX Klein")])
+        if self.dr.has_sketch():
+            choices.append(("compare_all", "Compare All 5"))
+        return choices[:6]
+
     def draw(self, d):
         dr = self.dr
         w = DW - 2 * MARGIN
         d.clear(WHITE)
-        d.header("Parameters", "Done", HOT_RIGHT)
-        y = HEADER_H + 14
+        d.header("Options", "Done", HOT_RIGHT)
+        y = HEADER_H + 16
 
-        # 1. Model
-        d.text(SANS, 8.5, MARGIN, y, GRAY, "MODEL FAMILY")
+        # 1. Model Selection (Auto by default)
+        d.text(SANS, 8.5, MARGIN, y, GRAY, "IMAGE MODEL (AUTO LETS QWEN4 CHOOSE)")
         y += 28
-        engs = [("qwen-image-2.1", "Qwen 2.1"), ("qwen-image-2.1-turbo", "Qwen Turbo"), ("flux3-klein", "FLUX 3 Klein")]
-        bw = (w - 16) / 3
-        for i, (eid, lab) in enumerate(engs):
-            pill(d, 10 + i, MARGIN + i * (bw + 8), y, bw, 46, lab, dr.engine == eid, pt=9.5)
-        y += 62
+        choices = self._model_choices()
+        cols = 3 if len(choices) >= 3 else len(choices)
+        bw = (w - (cols - 1) * 8) / cols
+        for i, (eid, lab) in enumerate(choices):
+            r, c = divmod(i, cols)
+            pill(d, 10 + i, MARGIN + c * (bw + 8), y + r * 54, bw, 46, lab, dr.engine == eid, pt=9.2)
+        rows_m = (len(choices) + cols - 1) // cols
+        y += rows_m * 54 + 14
 
-        # 2. 6-step LoRA & Steps
-        d.text(SANS, 8.5, MARGIN, y, GRAY, "SAMPLING & SPEED")
+        # 2. Quality (Fast Draft vs Full Quality)
+        d.text(SANS, 8.5, MARGIN, y, GRAY, "QUALITY")
         y += 28
-        is_q21 = dr.engine == "qwen-image-2.1"
-        pill(d, 20, MARGIN, y, 260, 46, "6-step Preview", dr.fast and is_q21, enabled=is_q21, pt=9.5)
-        # Steps stepper
-        def_steps = 6 if (dr.fast and is_q21) else (8 if "turbo" in dr.engine else 16 if "klein" in dr.engine else 40)
-        cur_steps = dr.steps or def_steps
-        sx = MARGIN + 276
-        pill(d, 21, sx, y, 56, 46, "−", False, enabled=not (dr.fast and is_q21), pt=13)
-        d.text_box(SEMI, 10.5, sx + 60, y, 130, 46, CENTRE, BLACK, "%d steps" % cur_steps)
-        pill(d, 22, sx + 194, y, 56, 46, "+", False, enabled=not (dr.fast and is_q21), pt=13)
-        y += 62
+        qw = (w - 10) / 2.0
+        pill(d, 20, MARGIN, y, qw, 48, "Fast Draft (6-step)", dr.fast, pt=9.5)
+        pill(d, 21, MARGIN + qw + 10, y, qw, 48, "Full Quality", not dr.fast, pt=9.5)
+        y += 66
 
-        # 3. TeaCache & Guidance (Qwen 2.1 non-fast)
-        d.text(SANS, 8.5, MARGIN, y, GRAY, "TEACACHE SPEEDUP (QWEN 2.1 FULL)")
+        # 3. Canvas / Album destination
+        d.text(SANS, 8.5, MARGIN, y, GRAY, "ABVSTUDIO CANVAS / ALBUM")
         y += 28
-        tc_en = is_q21 and not dr.fast
-        tcs = [(0.0, "Off"), (0.3, "Balanced 1.4×"), (0.4, "Fast 1.6×")]
-        for i, (v, lab) in enumerate(tcs):
-            pill(d, 30 + i, MARGIN + i * (bw + 8), y, bw, 44, lab, abs(dr.step_cache - v) < 0.05 and tc_en, enabled=tc_en, pt=9.0)
-        y += 58
+        pill(d, 81, MARGIN, y, w, 48, "Canvas: " + (dr.project_name or "CyberSlate Studio"), False, pt=9.8)
+        y += 68
 
-        d.text(SANS, 8.5, MARGIN, y, GRAY, "GUIDANCE (CFG)")
-        y += 28
-        cfgs = [1.0, 1.5, 2.0, 2.5, 3.0]
-        cw = (w - 32) / 5
-        for i, v in enumerate(cfgs):
-            pill(d, 40 + i, MARGIN + i * (cw + 8), y, cw, 44, "%.1f" % v, abs(dr.guidance - v) < 0.05 and tc_en, enabled=tc_en, pt=9.5)
-        y += 60
-
-        # 4. Batch Count (1..100)
-        d.text(SANS, 8.5, MARGIN, y, GRAY, "BATCH SIZE (1–100 ATTEMPTS)")
-        y += 28
-        pill(d, 50, MARGIN, y, 64, 46, "−", False, pt=13)
-        d.text_box(SEMI, 12, MARGIN + 70, y, 100, 46, CENTRE, BLACK, str(dr.count))
-        pill(d, 51, MARGIN + 176, y, 64, 46, "+", False, pt=13)
-        presets = [6, 12, 25, 50, 100]
-        px = MARGIN + 256
-        pw = (w - 256 - 24) / 5
-        for i, c in enumerate(presets):
-            pill(d, 52 + i, px + i * (pw + 6), y, pw, 46, str(c), dr.count == c, pt=9.0)
-        y += 62
-
-        # 5. Seed & Edit Strength / Assist
-        d.text(SANS, 8.5, MARGIN, y, GRAY, "SEED & EDIT OPTIONS")
+        # 4. Seed lock (always available)
+        d.text(SANS, 8.5, MARGIN, y, GRAY, "SEED & ADVANCED (FOR SELECTED MODEL)")
         y += 28
         seed_lab = ("Seed: %d" % dr.seed) if dr.seed is not None else "Seed: Random"
-        pill(d, 60, MARGIN, y, 220, 44, seed_lab, dr.seed is not None, pt=9.5)
+        pill(d, 60, MARGIN, y, 240, 46, seed_lab, dr.seed is not None, pt=9.5)
         if dr.seed is not None:
-            pill(d, 61, MARGIN + 230, y, 110, 44, "Random", False, pt=9.0)
-        if dr.refs or dr.parent_take_id:
-            pill(d, 62, MARGIN + 356, y, 160, 44, "VLM Enhance", dr.enhance_prompt, enabled=is_q21 or "turbo" in dr.engine, pt=9.0)
-            pill(d, 63, MARGIN + 524, y, 150, 44, "Self-Verify", dr.verify, enabled=is_q21 or "turbo" in dr.engine, pt=9.0)
-        y += 58
+            pill(d, 61, MARGIN + 250, y, 130, 46, "Random", False, pt=9.2)
+        y += 62
 
-        if dr.refs or dr.parent_take_id:
-            d.text(SANS, 8.5, MARGIN, y, GRAY, "EDIT / IMG2IMG STRENGTH")
+        # Model-specific knobs: ONLY drawn when relevant to the chosen engine!
+        is_q21 = dr.engine == "qwen-image-2.1"
+        is_qwen = is_q21 or dr.engine == "qwen-image-2.1-turbo"
+        if dr.engine not in ("auto", "compare_all") and not (dr.fast and is_q21):
+            def_steps = 8 if "turbo" in dr.engine else 16 if "klein" in dr.engine else 40
+            cur_steps = dr.steps or def_steps
+            d.text(SANS, 8.5, MARGIN, y, GRAY, "DENOISING STEPS")
+            y += 28
+            pill(d, 22, MARGIN, y, 64, 44, "−", False, pt=13)
+            d.text_box(SEMI, 10.5, MARGIN + 70, y, 140, 44, CENTRE, BLACK, "%d steps" % cur_steps)
+            pill(d, 23, MARGIN + 216, y, 64, 44, "+", False, pt=13)
+            y += 60
+
+        if is_q21 and not dr.fast:
+            d.text(SANS, 8.5, MARGIN, y, GRAY, "TEACACHE SPEEDUP (QWEN 2.1 FULL)")
+            y += 28
+            tcs = [(0.0, "Off"), (0.3, "Balanced 1.4×"), (0.4, "Fast 1.6×")]
+            tw = (w - 16) / 3.0
+            for i, (v, lab) in enumerate(tcs):
+                pill(d, 30 + i, MARGIN + i * (tw + 8), y, tw, 44, lab, abs(dr.step_cache - v) < 0.05, pt=9.0)
+            y += 58
+
+            d.text(SANS, 8.5, MARGIN, y, GRAY, "GUIDANCE (CFG) & NEGATIVE PROMPT")
+            y += 28
+            cfgs = [1.0, 1.5, 2.0, 2.5, 3.0]
+            cw = (w - 32) / 5.0
+            for i, v in enumerate(cfgs):
+                pill(d, 40 + i, MARGIN + i * (cw + 8), y, cw, 44, "%.1f" % v, abs(dr.guidance - v) < 0.05, pt=9.5)
+            y += 54
+            neg_lab = ("Negative: " + dr.negative_prompt[:28] + ("…" if len(dr.negative_prompt) > 28 else "")) if dr.negative_prompt else "Negative prompt: (none)"
+            pill(d, 80, MARGIN, y, w, 44, neg_lab, bool(dr.negative_prompt), pt=9.2)
+            y += 58
+
+        if (dr.refs or dr.parent_take_id) and (dr.engine == "auto" or is_qwen):
+            d.text(SANS, 8.5, MARGIN, y, GRAY, "EDIT STRENGTH & ASSIST")
             y += 28
             strs = [(None, "Auto"), (0.45, "Subtle"), (0.65, "Medium"), (0.85, "Strong"), (1.0, "Full")]
-            sw = (w - 32) / 5
+            sw = (w - 32) / 5.0
             for i, (sv, lab) in enumerate(strs):
                 on = (dr.strength is None and sv is None) or (dr.strength is not None and sv is not None and abs(dr.strength - sv) < 0.05)
                 pill(d, 70 + i, MARGIN + i * (sw + 8), y, sw, 42, lab, on, pt=9.0)
-            y += 56
-
-        # 6. Negative Prompt & Project Canvas
-        d.text(SANS, 8.5, MARGIN, y, GRAY, "NEGATIVE PROMPT & CANVAS")
-        y += 28
-        neg_lab = ("Neg: " + dr.negative_prompt[:24] + ("…" if len(dr.negative_prompt) > 24 else "")) if dr.negative_prompt else "Negative prompt: (none)"
-        pill(d, 80, MARGIN, y, w, 46, neg_lab, bool(dr.negative_prompt), enabled=dr.engine != "flux3-klein", pt=9.5)
-        y += 56
-        pill(d, 81, MARGIN, y, w, 46, "Canvas / Album: " + (dr.project_name or "CyberSlate Studio"), False, pt=9.5)
+            y += 52
+            pill(d, 62, MARGIN, y, 220, 42, "VLM Enhance", dr.enhance_prompt, pt=9.0)
+            pill(d, 63, MARGIN + 230, y, 220, 42, "Self-Verify", dr.verify, pt=9.0)
 
     def event(self, e):
         dr = self.dr
-        if e.type != "tap": return
+        if e.type != "tap":
+            return
         if e.hot in (HOT_BACK, HOT_RIGHT):
-            self.app.pop(); return
-        if 10 <= e.hot < 13:
-            eng = ["qwen-image-2.1", "qwen-image-2.1-turbo", "flux3-klein"][e.hot - 10]
-            dr.engine = eng
-            if eng != "qwen-image-2.1":
-                dr.fast, dr.step_cache, dr.guidance = False, 0.0, 1.0
-                dr.mode = "turbo" if "turbo" in eng else "klein"
-            else:
-                dr.mode = "draft" if dr.fast else "full"
+            self.app.pop()
+            return
+        choices = self._model_choices()
+        if 10 <= e.hot < 10 + len(choices):
+            eid = choices[e.hot - 10][0]
+            dr.engine = eid
             dr.steps = None
-            dr.invalidate_compile()
-            self.app.redraw(RD_FAST); return
-        if e.hot == 20 and dr.engine == "qwen-image-2.1":
-            dr.fast = not dr.fast
-            dr.mode = "draft" if dr.fast else "full"
-            if dr.fast: dr.steps, dr.guidance, dr.step_cache = None, 1.0, 0.0
-            self.app.redraw(RD_FAST); return
-        if e.hot in (21, 22):
+            if eid != "qwen-image-2.1":
+                dr.step_cache, dr.guidance = 0.0, 1.0
+            self.app.redraw(RD_FAST)
+            return
+        if e.hot == 20:
+            dr.fast = True
+            dr.steps, dr.guidance, dr.step_cache = None, 1.0, 0.0
+            self.app.redraw(RD_FAST)
+            return
+        if e.hot == 21:
+            dr.fast = False
+            self.app.redraw(RD_FAST)
+            return
+        if e.hot in (22, 23):
             base = dr.steps or (8 if "turbo" in dr.engine else 16 if "klein" in dr.engine else 40)
             step = 4 if base >= 12 else 2
-            dr.steps = max(4, min(60, base + (step if e.hot == 22 else -step)))
-            self.app.redraw(RD_FAST); return
+            dr.steps = max(4, min(60, base + (step if e.hot == 23 else -step)))
+            self.app.redraw(RD_FAST)
+            return
         if 30 <= e.hot < 33:
             dr.step_cache = [0.0, 0.3, 0.4][e.hot - 30]
-            self.app.redraw(RD_FAST); return
+            self.app.redraw(RD_FAST)
+            return
         if 40 <= e.hot < 45:
             dr.guidance = [1.0, 1.5, 2.0, 2.5, 3.0][e.hot - 40]
-            self.app.redraw(RD_FAST); return
-        if e.hot == 50:
-            dr.count = max(1, dr.count - (10 if dr.count > 20 else 2 if dr.count > 4 else 1))
-            self.app.redraw(RD_FAST); return
-        if e.hot == 51:
-            dr.count = min(100, dr.count + (10 if dr.count >= 20 else 2 if dr.count >= 4 else 1))
-            self.app.redraw(RD_FAST); return
-        if 52 <= e.hot < 57:
-            dr.count = [6, 12, 25, 50, 100][e.hot - 52]
-            self.app.redraw(RD_FAST); return
+            self.app.redraw(RD_FAST)
+            return
         if e.hot == 60:
             def save_seed(txt):
                 dr.seed = int(txt) if txt.isdigit() else None
                 self.app.redraw(RD_FAST)
-            self.app.push(PromptEditScreen, "Lock Seed", str(dr.seed) if dr.seed is not None else "", save_seed, "Enter an integer seed (blank for random).", True)
+            self.app.push(PromptEditScreen, "Lock Seed", str(dr.seed) if dr.seed is not None else "", save_seed, "Integer seed (blank for random).", True)
             return
         if e.hot == 61:
-            dr.seed = None; self.app.redraw(RD_FAST); return
+            dr.seed = None
+            self.app.redraw(RD_FAST)
+            return
         if e.hot == 62:
-            dr.enhance_prompt = not dr.enhance_prompt; self.app.redraw(RD_FAST); return
+            dr.enhance_prompt = not dr.enhance_prompt
+            self.app.redraw(RD_FAST)
+            return
         if e.hot == 63:
-            dr.verify = not dr.verify; self.app.redraw(RD_FAST); return
+            dr.verify = not dr.verify
+            self.app.redraw(RD_FAST)
+            return
         if 70 <= e.hot < 75:
             dr.strength = [None, 0.45, 0.65, 0.85, 1.0][e.hot - 70]
-            self.app.redraw(RD_FAST); return
+            self.app.redraw(RD_FAST)
+            return
         if e.hot == 80:
             def save_neg(txt):
                 dr.negative_prompt = txt
                 self.app.redraw(RD_FAST)
-            self.app.push(PromptEditScreen, "Negative Prompt", dr.negative_prompt, save_neg, "Used when Guidance > 1.0 on Qwen 2.1.", False)
+            self.app.push(PromptEditScreen, "Negative Prompt", dr.negative_prompt, save_neg, "Used when Guidance > 1.0 on Qwen 2.1 Full.", False)
             return
         if e.hot == 81:
             def save_proj(txt):
@@ -653,6 +965,9 @@ class ParamsScreen(Screen):
                 dr.project_id = ""
                 self.app.redraw(RD_FAST)
             self.app.push(PromptEditScreen, "Canvas / Album Name", dr.project_name, save_proj, "Images land on this ABVStudio canvas.", True)
+
+
+ParamsScreen = OptionsScreen
 
 
 # ---- Tag & Save Asset Screen -----------------------------------------------------------------------------------------
@@ -675,7 +990,8 @@ class TagAssetScreen(Screen):
         top = [t["tag"] for t in self.app.L.studio_tags()][:12]
         out = list(self.tags)
         for t in top:
-            if t not in out: out.append(t)
+            if t not in out:
+                out.append(t)
         return out[:14]
 
     def draw(self, d):
@@ -683,8 +999,6 @@ class TagAssetScreen(Screen):
         d.clear(WHITE)
         d.header("Tag & Save Asset", "Saving…" if self.saving else "Save", 0 if self.saving else HOT_RIGHT)
         y = HEADER_H + 16
-
-        # Star toggle card
         d.round_rect(MARGIN, y, w, 62, 14, BLACK if self.starred else WHITE)
         d.round_frame(MARGIN, y, w, 62, 14, 2.2, BLACK)
         draw_star(d, MARGIN + 34, y + 31, 14, True, WHITE if self.starred else BLACK, BLACK if self.starred else WHITE)
@@ -693,7 +1007,6 @@ class TagAssetScreen(Screen):
         d.hot(1, MARGIN, y, w, 62, 14)
         y += 78
 
-        # Asset Name
         d.text(SANS, 8.5, MARGIN, y, GRAY, "ASSET NAME")
         y += 24
         d.round_rect(MARGIN, y, w, 54, 12, WHITE)
@@ -703,7 +1016,6 @@ class TagAssetScreen(Screen):
         d.hot(2, MARGIN, y, w, 54, 12)
         y += 70
 
-        # Asset Kind
         d.text(SANS, 8.5, MARGIN, y, GRAY, "ASSET KIND (FOR COMPOSITIONS)")
         y += 24
         kw = (w - 32) / 5
@@ -711,7 +1023,6 @@ class TagAssetScreen(Screen):
             pill(d, 10 + i, MARGIN + i * (kw + 8), y, kw, 44, kl, self.asset_kind == kv, pt=9.0)
         y += 62
 
-        # Tags
         d.text(SANS, 8.5, MARGIN, y, GRAY, "TAGS (TAP TO TOGGLE)")
         y += 26
         choices = self.all_choices()
@@ -730,7 +1041,6 @@ class TagAssetScreen(Screen):
         pill(d, 25, x, y, tw, 40, "+ New tag", False, pt=9.5)
         y += 62
 
-        # Visual summary
         d.text(SANS, 8.5, MARGIN, y, GRAY, "VISUAL SUMMARY (REUSED IN COMPOSITIONS)")
         y += 24
         sh = min(170, DH - y - 54)
@@ -744,7 +1054,8 @@ class TagAssetScreen(Screen):
             d.footer_note(self.err)
 
     def _save(self):
-        if self.saving: return
+        if self.saving:
+            return
         self.saving, self.err = True, ""
         self.app.redraw(RD_FAST)
         payload = {
@@ -762,35 +1073,51 @@ class TagAssetScreen(Screen):
                 return
             self.app.L.apply_local_meta(self.tid, data)
             self.app.pop()
-            if self.on_saved: self.on_saved(data)
+            if self.on_saved:
+                self.on_saved(data)
         self.app.L.ensure_net().studio_patch_meta(self.tid, payload, done)
 
     def event(self, e):
-        if e.type != "tap": return
-        if e.hot == HOT_BACK: self.app.pop(); return
-        if e.hot == HOT_RIGHT: self._save(); return
-        if e.hot == 1: self.starred = not self.starred; self.app.redraw(RD_FAST); return
+        if e.type != "tap":
+            return
+        if e.hot == HOT_BACK:
+            self.app.pop()
+            return
+        if e.hot == HOT_RIGHT:
+            self._save()
+            return
+        if e.hot == 1:
+            self.starred = not self.starred
+            self.app.redraw(RD_FAST)
+            return
         if e.hot == 2:
-            self.app.push(PromptEditScreen, "Asset Name", self.asset_name, lambda t: self._set("asset_name", t), "", True); return
+            self.app.push(PromptEditScreen, "Asset Name", self.asset_name, lambda t: self._set("asset_name", t), "", True)
+            return
         if e.hot == 3:
-            self.app.push(PromptEditScreen, "Visual Summary", self.summary, lambda t: self._set("summary", t), "Short description of appearance/colors for reuse.", False); return
+            self.app.push(PromptEditScreen, "Visual Summary", self.summary, lambda t: self._set("summary", t), "Short description of appearance/colors for reuse.", False)
+            return
         if 10 <= e.hot < 15:
             self.asset_kind = ASSET_KINDS[e.hot - 10][0]
-            self.app.redraw(RD_FAST); return
+            self.app.redraw(RD_FAST)
+            return
         if e.hot == 25:
             def add_t(txt):
                 for part in txt.replace("#", " ").split(","):
                     t = " ".join(part.lower().split())[:40]
-                    if t and t not in self.tags: self.tags.append(t)
+                    if t and t not in self.tags:
+                        self.tags.append(t)
                 self.app.redraw(RD_FAST)
-            self.app.push(PromptEditScreen, "Add Tag(s)", "", add_t, "Comma-separated tags (e.g. cyberpunk, detective).", True); return
+            self.app.push(PromptEditScreen, "Add Tag(s)", "", add_t, "Comma-separated tags (e.g. cyberpunk, detective).", True)
+            return
         if 30 <= e.hot < 50:
             ch = self.all_choices()
             idx = e.hot - 30
             if idx < len(ch):
                 tg = ch[idx]
-                if tg in self.tags: self.tags.remove(tg)
-                else: self.tags.append(tg)
+                if tg in self.tags:
+                    self.tags.remove(tg)
+                else:
+                    self.tags.append(tg)
                 self.app.redraw(RD_FAST)
 
     def _set(self, k, v):
@@ -806,7 +1133,7 @@ class AssetPickerScreen(Screen):
         Screen.__init__(self, app)
         self.selected = {r["take_id"]: dict(r) for r in (selected_refs or [])}
         self.on_done = on_done
-        self.scope = "starred"   # "starred" | "liked" | "all"
+        self.scope = "starred"
         self.kind = ""
         self.tag = ""
         self.query = ""
@@ -856,8 +1183,6 @@ class AssetPickerScreen(Screen):
         d.clear(WHITE)
         d.header("Attach Assets", "Done (%d)" % len(self.selected), HOT_RIGHT)
         y = HEADER_H + 8
-
-        # Row 1: Scope + Search
         scopes = [("starred", "★ Starred"), ("liked", "Liked"), ("all", "All")]
         sw = 148
         for i, (sv, sl) in enumerate(scopes):
@@ -866,14 +1191,14 @@ class AssetPickerScreen(Screen):
         pill(d, 15, DW - MARGIN - 170, y, 170, 40, q_lab, bool(self.query), pt=9.0)
         y += 50
 
-        # Row 2: Kind + Top Tags
         chips = [("k:", "All"), ("k:character", "Char"), ("k:scene", "Scene"), ("k:prop", "Prop")]
         for t in self.tags[:4]:
             chips.append(("t:" + t["tag"], "#" + t["tag"]))
         x = MARGIN
         for i, (ck, cl) in enumerate(chips):
             cw = max(72, min(140, self.app.text_w(SEMI, 8.5, cl) + 22))
-            if x + cw > DW - MARGIN: break
+            if x + cw > DW - MARGIN:
+                break
             is_on = (ck.startswith("k:") and self.kind == ck[2:] and not self.tag) or (ck.startswith("t:") and self.tag == ck[2:])
             pill(d, 20 + i, x, y, cw, 34, cl, is_on, pt=8.5)
             x += cw + 6
@@ -921,7 +1246,9 @@ class AssetPickerScreen(Screen):
 
     def event(self, e):
         npages = max(1, (len(self.items) + 5) // 6)
-        if e.type == "tap" and e.hot == HOT_BACK: self.app.pop(); return
+        if e.type == "tap" and e.hot == HOT_BACK:
+            self.app.pop()
+            return
         if e.type == "tap" and e.hot == HOT_RIGHT:
             self.app.pop()
             self.on_done(list(self.selected.values()))
@@ -929,12 +1256,16 @@ class AssetPickerScreen(Screen):
         p = slate.pager_event(e, self.page, npages, PG_POP)
         if p is not None:
             if p >= 0 and p != self.page:
-                self.page = p; self._fetch_thumbs(); self.app.redraw(RD_FAST)
+                self.page = p
+                self._fetch_thumbs()
+                self.app.redraw(RD_FAST)
             return
-        if e.type != "tap": return
+        if e.type != "tap":
+            return
         if 10 <= e.hot < 13:
             self.scope = ["starred", "liked", "all"][e.hot - 10]
-            self._load(); return
+            self._load()
+            return
         if e.hot == 15:
             def set_q(txt):
                 self.query = txt
@@ -943,12 +1274,15 @@ class AssetPickerScreen(Screen):
             return
         if 20 <= e.hot < 30:
             chips = [("k:", "All"), ("k:character", "Char"), ("k:scene", "Scene"), ("k:prop", "Prop")]
-            for t in self.tags[:4]: chips.append(("t:" + t["tag"], "#" + t["tag"]))
+            for t in self.tags[:4]:
+                chips.append(("t:" + t["tag"], "#" + t["tag"]))
             idx = e.hot - 20
             if idx < len(chips):
                 ck = chips[idx][0]
-                if ck.startswith("k:"): self.kind, self.tag = ck[2:], ""
-                else: self.tag, self.kind = ("" if self.tag == ck[2:] else ck[2:]), ""
+                if ck.startswith("k:"):
+                    self.kind, self.tag = ck[2:], ""
+                else:
+                    self.tag, self.kind = ("" if self.tag == ck[2:] else ck[2:]), ""
                 self._load()
             return
         if 100 <= e.hot < 106:
@@ -956,17 +1290,44 @@ class AssetPickerScreen(Screen):
             if idx < len(self.items):
                 it = self.items[idx]
                 tid = it["id"]
-                if tid in self.selected: del self.selected[tid]
+                if tid in self.selected:
+                    del self.selected[tid]
                 elif len(self.selected) < 6:
                     self.selected[tid] = {
                         "take_id": tid,
                         "title": it.get("asset_name") or it.get("title") or tid[:8],
                         "kind": it.get("asset_kind") or "reference",
+                        "note": "",
                     }
                 self.app.redraw(RD_FAST)
 
 
-# ---- Create / Compose Screen (Voice-first + Qwen4 Prompt Rewriter + Styles + Fast Controls) --------------------------
+# ---- Reusable Bottom Queue Bar: `[ n varieties ▾ ] × [ m seeds ▾ ] = n·m   [ Queue ]` -------------------------------
+def draw_queue_bar(d, y, varieties, seeds, total, busy_msg="", enabled=True, compare_all=False,
+                   hot_var=30, hot_seed=31, hot_go=70, go_label="Queue"):
+    w = DW - 2 * MARGIN
+    h = 64.0
+    if compare_all:
+        d.text_box(SEMI, 10.0, MARGIN, y, 360, h, LEFT, DARK, "Compare all 5 strategies (%d)" % total)
+        pill(d, hot_go, MARGIN + 370, y, w - 370, h, busy_msg or go_label, True, enabled=enabled and not busy_msg, pt=12.0)
+        return
+    vw, xw, sw, eqw = 186.0, 24.0, 152.0, 74.0
+    x = float(MARGIN)
+    vlab = "%d %s ▾" % (varieties, "variety" if varieties == 1 else "varieties")
+    slab = "%d %s ▾" % (seeds, "seed" if seeds == 1 else "seeds")
+    pill(d, hot_var, x, y, vw, h, vlab, False, enabled=enabled and not busy_msg, pt=9.5)
+    x += vw + 2.0
+    d.text_box(SEMI, 12.0, x, y, xw, h, CENTRE, DARK, "×")
+    x += xw + 2.0
+    pill(d, hot_seed, x, y, sw, h, slab, False, enabled=enabled and not busy_msg, pt=9.5)
+    x += sw + 2.0
+    d.text_box(SEMI, 11.0, x, y, eqw, h, CENTRE, BLACK, "= %d" % total)
+    x += eqw + 6.0
+    gw = DW - MARGIN - x
+    pill(d, hot_go, x, y, gw, h, busy_msg or go_label, True, enabled=enabled and not busy_msg, pt=12.0)
+
+
+# ---- Streamlined Create Screen (Voice + Live Sketch + Assets w/ Notes + Style/Aspect + n×m Queue) --------------------
 class CreateScreen(Screen):
     name, ticks = "images-create", True
 
@@ -977,8 +1338,6 @@ class CreateScreen(Screen):
         self.rec_path = ""
         self.busy_msg = ""
         self.err = ""
-        self.wave_vals = None
-        self.show_compiled = False
 
     def leave(self):
         if self.app.recording():
@@ -998,34 +1357,30 @@ class CreateScreen(Screen):
         if self.rec_state != "off":
             return
         self.err = ""
-        self.rec_path = os.path.join(self.app.data, ".get", "voice-%d.wav" % int(time.time()))
+        self.rec_path = os.path.join(a.data, ".get", "voice-%d.wav" % int(time.time()))
         os.makedirs(os.path.dirname(self.rec_path), exist_ok=True)
         self.rec_state = "listening"
-        self.app.redraw(RD_FAST)
+        a.redraw(RD_FAST)
 
         def on_rec(what, val):
             if what == "rec":
                 self.rec_state = "listening"
-                self.app.redraw(RD_FAST)
-            elif what == "wave":
-                self.wave_vals = val
+                a.redraw(RD_FAST)
             elif what == "err":
                 self.rec_state = "off"
                 self.err = str(val or "Could not record")
-                self.app.redraw(RD_FAST)
+                a.redraw(RD_FAST)
             elif what == "done":
                 self.rec_state = "transcribing"
-                self.app.redraw(RD_FAST)
+                a.redraw(RD_FAST)
                 def on_tr(ok, txt):
                     self.rec_state = "off"
                     if ok and txt and txt.strip():
                         self.dr.intent = (self.dr.intent + " " + txt.strip()).strip() if self.dr.intent else txt.strip()
-                        self.dr.invalidate_compile()
-                        self.show_compiled = False
                     else:
                         self.err = str(txt or "Transcription failed")
-                    if self.app.top() is self:
-                        self.app.redraw(RD_FAST)
+                    if a.top() is self:
+                        a.redraw(RD_FAST)
                 a.transcribe(self.rec_path, on_tr)
         a.record(self.rec_path, on_rec, max_s=120, clean=False, wave=True)
 
@@ -1054,7 +1409,8 @@ class CreateScreen(Screen):
             if not ok or not isinstance(data, dict) or not data.get("sketch_id"):
                 self.busy_msg = ""
                 self.err = err or "Could not upload sketch"
-                if self.app.top() is self: self.app.redraw(RD_FAST)
+                if self.app.top() is self:
+                    self.app.redraw(RD_FAST)
                 return
             dr.sketch_id = data["sketch_id"]
             if data.get("project_id") and not dr.project_id:
@@ -1063,10 +1419,10 @@ class CreateScreen(Screen):
             then_fn()
         self.app.L.ensure_net().studio_create_sketch(payload, done)
 
-    def _compile(self, then_generate=False):
+    def _queue(self):
         dr = self.dr
-        if not dr.intent.strip() and not dr.compiled_prompt.strip():
-            self.err = "Speak or type a description first."
+        if not dr.intent.strip():
+            self.err = "Speak or type an idea first."
             self.app.redraw(RD_FAST)
             return
         if not self.app.wifi()[1]:
@@ -1074,112 +1430,99 @@ class CreateScreen(Screen):
             self.app.redraw(RD_FAST)
             return
 
-        def run_compile():
-            self.busy_msg = "Qwen4 is rewriting…"
+        is_cmp = dr.has_sketch() and dr.engine == "compare_all"
+        eff_sketch_mode = "compare_all" if is_cmp else (dr.sketch_mode if dr.has_sketch() else "")
+
+        def run_compile_and_batch():
+            self.busy_msg = "Qwen4 writing…"
             self.err = ""
             self.app.redraw(RD_FAST)
-            payload = {
-                "intent": dr.intent or dr.compiled_prompt,
-                "engine": dr.engine,
+            comp_payload = {
+                "intent": dr.intent.strip(),
+                "engine": "auto" if is_cmp else dr.engine,
                 "template": dr.template,
                 "style": dr.style,
-                "refs": [{"take_id": r["take_id"], "role": "reference"} for r in dr.refs],
+                "refs": [
+                    {"take_id": r["take_id"], "role": "source" if r.get("kind") == "source" else "reference", "note": r.get("note") or ""}
+                    for r in dr.refs
+                ],
                 "parent_take_id": dr.parent_take_id,
-                "feedback": dr.intent if dr.parent_take_id else "",
-                "spread": dr.spread,
-                "count": dr.count,
+                "feedback": dr.intent.strip() if dr.parent_take_id else "",
+                "varieties": 1 if is_cmp else dr.varieties,
+                "spread": "seeds" if is_cmp else "explore",
                 "sketch_id": dr.sketch_id if dr.has_sketch() else "",
-                "sketch_mode": dr.sketch_mode if dr.has_sketch() else "",
+                "sketch_mode": eff_sketch_mode,
                 "sketch_pins": dr.sketch_pins if dr.has_sketch() else [],
             }
-            def done(ok, data, err):
-                self.busy_msg = ""
-                if not ok or not isinstance(data, dict):
-                    self.err = err or "Rewrite failed"
-                    if self.app.top() is self: self.app.redraw(RD_FAST)
+            def got_compile(ok, cdata, err):
+                if not ok or not isinstance(cdata, dict):
+                    self.busy_msg = ""
+                    self.err = err or "Qwen4 rewrite failed"
+                    if self.app.top() is self:
+                        self.app.redraw(RD_FAST)
                     return
-                dr.compiled_prompt = data.get("prompt") or dr.intent
-                if data.get("negative_prompt"): dr.negative_prompt = data["negative_prompt"]
-                if data.get("title"): dr.title = data["title"]
-                dr.suggested_tags = data.get("tags") or []
-                dr.variants = data.get("variants") or []
-                dr.compiled_for = self._compile_key()
-                self.show_compiled = True
-                if then_generate:
-                    self._submit_batch()
-                elif self.app.top() is self:
+                chosen_engine = "compare_all" if is_cmp else (cdata.get("engine") or (dr.engine if dr.engine != "auto" else "qwen-image-2.1"))
+                chosen_reason = cdata.get("engine_reason") or ""
+                variants = cdata.get("variants") or []
+                prompt = (cdata.get("prompt") or dr.intent).strip()
+                neg = cdata.get("negative_prompt") or dr.negative_prompt
+                title = cdata.get("title") or dr.title or dr.intent[:48]
+                self.busy_msg = "Queueing %d…" % dr.total_drafts
+                if self.app.top() is self:
                     self.app.redraw(RD_FAST)
-            self.app.L.ensure_net().studio_compile(payload, done)
+                batch_payload = {
+                    "title": title,
+                    "intent": dr.intent.strip(),
+                    "prompt": prompt,
+                    "negative_prompt": neg,
+                    "variants": [] if is_cmp else variants,
+                    "varieties": 1 if is_cmp else dr.varieties,
+                    "seeds": dr.seeds,
+                    "count": dr.total_drafts,
+                    "template": dr.template,
+                    "style": dr.style,
+                    "engine": chosen_engine,
+                    "engine_requested": dr.engine,
+                    "engine_reason": chosen_reason,
+                    "fast": dr.fast,
+                    "width": dr.width,
+                    "height": dr.height,
+                    "steps": dr.steps,
+                    "guidance": dr.guidance if dr.guidance > 1.0 else None,
+                    "step_cache": dr.step_cache if dr.step_cache > 0 else None,
+                    "strength": dr.strength,
+                    "seed": dr.seed,
+                    "enhance_prompt": dr.enhance_prompt,
+                    "verify": dr.verify,
+                    "refs": [
+                        {
+                            "take_id": r["take_id"],
+                            "title": r.get("title") or "Asset",
+                            "kind": r.get("kind") or "reference",
+                            "role": "source" if r.get("kind") == "source" else "reference",
+                            "note": r.get("note") or "",
+                        }
+                        for r in dr.refs
+                    ],
+                    "parent_take_id": dr.parent_take_id,
+                    "sketch_id": dr.sketch_id if dr.has_sketch() else "",
+                    "sketch_mode": eff_sketch_mode,
+                    "project_id": dr.project_id,
+                    "project_name": dr.project_name,
+                }
+                def got_batch(ok2, bdata, err2):
+                    self.busy_msg = ""
+                    if not ok2 or not isinstance(bdata, dict):
+                        self.err = err2 or "Could not start batch"
+                        if self.app.top() is self:
+                            self.app.redraw(RD_FAST)
+                        return
+                    self.app.L.remember_batch(bdata)
+                    self.app.replace_top(BatchScreen, bdata["id"], bdata)
+                self.app.L.ensure_net().studio_create_batch(batch_payload, got_batch)
+            self.app.L.ensure_net().studio_compile(comp_payload, got_compile)
 
-        self._ensure_sketch_uploaded(run_compile)
-
-    def _compile_key(self):
-        dr = self.dr
-        sk = (dr.sketch_mode + ":" + str(len(dr.sketch_pins))) if dr.has_sketch() else ""
-        return "%s|%s|%s|%s|%s" % (dr.engine, dr.template, dr.style, dr.spread, sk)
-
-    def _submit_batch(self):
-        dr = self.dr
-        prompt = (dr.compiled_prompt if dr.compiled_prompt else dr.intent).strip()
-        if not prompt:
-            self.err = "Speak or type a description first."
-            self.app.redraw(RD_FAST)
-            return
-        if not self.app.wifi()[1]:
-            self.err = "Wi-Fi is off: connect to reach ABVStudio."
-            self.app.redraw(RD_FAST)
-            return
-
-        def run_submit():
-            is_cmp = dr.has_sketch() and dr.sketch_mode == "compare_all"
-            self.busy_msg = "Queueing 5 strategies…" if is_cmp else ("Queueing %d %s…" % (dr.count, "draft" if dr.count == 1 else "drafts"))
-            self.err = ""
-            self.app.redraw(RD_FAST)
-            payload = {
-                "title": dr.title or (dr.intent[:48] if dr.intent else prompt[:48]),
-                "intent": dr.intent,
-                "prompt": prompt,
-                "negative_prompt": dr.negative_prompt,
-                "variants": dr.variants if (dr.spread == "explore" and not is_cmp) else [],
-                "template": dr.template,
-                "style": dr.style,
-                "engine": dr.engine,
-                "fast": dr.fast,
-                "width": dr.width,
-                "height": dr.height,
-                "count": 5 if is_cmp else dr.count,
-                "steps": dr.steps,
-                "guidance": dr.guidance if dr.guidance > 1.0 else None,
-                "step_cache": dr.step_cache if dr.step_cache > 0 else None,
-                "strength": dr.strength,
-                "seed": dr.seed,
-                "enhance_prompt": dr.enhance_prompt,
-                "verify": dr.verify,
-                "refs": [{"take_id": r["take_id"], "role": "source" if r.get("kind") == "source" else "reference"} for r in dr.refs],
-                "parent_take_id": dr.parent_take_id,
-                "sketch_id": dr.sketch_id if dr.has_sketch() else "",
-                "sketch_mode": dr.sketch_mode if dr.has_sketch() else "",
-                "project_id": dr.project_id,
-                "project_name": dr.project_name,
-            }
-            def done(ok, data, err):
-                self.busy_msg = ""
-                if not ok or not isinstance(data, dict):
-                    self.err = err or "Could not start batch"
-                    if self.app.top() is self: self.app.redraw(RD_FAST)
-                    return
-                self.app.L.remember_batch(data)
-                self.app.replace_top(BatchScreen, data["id"], data)
-            self.app.L.ensure_net().studio_create_batch(payload, done)
-
-        self._ensure_sketch_uploaded(run_submit)
-
-    def _go(self):
-        dr = self.dr
-        if dr.auto_rewrite and dr.compiled_for != self._compile_key() and (dr.intent.strip() or dr.compiled_prompt.strip()):
-            self._compile(then_generate=True)
-        else:
-            self._submit_batch()
+        self._ensure_sketch_uploaded(run_compile_and_batch)
 
     def draw(self, d):
         dr = self.dr
@@ -1188,203 +1531,186 @@ class CreateScreen(Screen):
         tpl = self._template_obj()
         sty = self._style_obj()
         d.clear(WHITE)
-        hdr = ("Refine: " + dr.parent_title[:18]) if dr.parent_take_id else tpl["label"]
-        d.header(hdr, "Params", HOT_RIGHT)
-        y = HEADER_H + 12
+        hdr = ("Refine: " + dr.parent_title[:14]) if dr.parent_take_id else "Create"
+        d.header(hdr, "Options", HOT_RIGHT)
 
-        # 1. Attached Assets & Finger Sketch strip
-        sk_on = dr.has_sketch()
-        sk_lab = ("Sketch (%d)" % len(dr.sketch_pins)) if (sk_on and dr.sketch_pins) else ("Sketch ✓" if sk_on else "+ Sketch")
-        if dr.refs or dr.template == "scene_compose" or sk_on:
-            d.text(SANS, 8.0, MARGIN, y, GRAY, "SKETCH & ATTACHED ASSETS")
-            y += 26
-            x = MARGIN
-            sk_w = 136 if sk_on else 122
-            pill(d, 11, x, y, sk_w, 36, sk_lab, sk_on, pt=8.5)
-            x += sk_w + 6
-            if sk_on:
-                pill(d, 12, x, y, 36, 36, "✕", False, pt=8.5)
-                x += 44
-            for i, r in enumerate(dr.refs[:4]):
-                lbl = self.app.fit_text(r.get("title") or "Asset", SEMI, 8.5, 118) + " ✕"
-                cw = max(84, min(160, self.app.text_w(SEMI, 8.5, lbl) + 20))
-                if x + cw > DW - MARGIN - 116: break
-                pill(d, 200 + i, x, y, cw, 36, lbl, True, pt=8.5)
-                x += cw + 6
-            pill(d, 10, x, y, 112, 36, "+ Asset", False, pt=8.5)
-            y += 46
-        else:
-            # Compact template blurb + Sketch & Asset buttons
-            d.text_box(SANS, 9.0, MARGIN, y, w - 266, 34, LEFT, DARK, tpl.get("short") or "")
-            pill(d, 11, DW - MARGIN - 258, y, 128, 34, "+ Sketch", False, pt=8.5)
-            pill(d, 10, DW - MARGIN - 122, y, 122, 34, "+ Asset", False, pt=8.5)
-            y += 42
+        # ---- Row 1: Side-by-side Idea Card (left) + Live Vector Sketch Card (right) ----
+        y = HEADER_H + 16
+        row1_h = 360.0
+        gap = 12.0
+        idea_w = 398.0
+        sk_w = w - idea_w - gap
+        sk_x = MARGIN + idea_w + gap
 
-        # 2. Voice & Prompt Card (roomier now that Style & Aspect share one row!)
-        box_h = 216
-        d.round_rect(MARGIN, y, w, box_h, 16, WHITE)
-        d.round_frame(MARGIN, y, w, box_h, 16, 2.0, BLACK)
-        # Top action row inside card: Speak | Type | Qwen4 Rewrite | Prompt/Intent
-        ay = y + 12
-        spk_lab = "■ Stop" if self.rec_state == "listening" else ("Listening…" if self.rec_state == "transcribing" else "Speak")
-        pill(d, 1, MARGIN + 12, ay, 128, 42, spk_lab, self.rec_state == "listening", enabled=self.rec_state != "transcribing" and not self.busy_msg, pt=10.0)
-        pill(d, 2, MARGIN + 148, ay, 100, 42, "Type", False, enabled=not self.busy_msg, pt=10.0)
-        rw_lab = "Rewriting…" if self.busy_msg.startswith("Qwen4") else ("✓ Rewritten" if dr.compiled_for else "Qwen4 Rewrite")
-        pill(d, 3, MARGIN + 256, ay, 244, 42, rw_lab, bool(dr.compiled_for), enabled=not self.busy_msg, pt=9.5)
-        if dr.compiled_prompt:
-            pill(d, 4, DW - MARGIN - 134, ay, 122, 42, "Intent" if self.show_compiled else "Prompt", False, pt=9.0)
-
-        ty = ay + 52
+        # Left: Idea card
+        d.round_rect(MARGIN, y, idea_w, row1_h, 16, WHITE)
+        d.round_frame(MARGIN, y, idea_w, row1_h, 16, 2.0, BLACK)
         if self.rec_state == "listening":
-            d.vglyph(MARGIN + 20, ty + 18, rows=3, cols=22)
-            d.text_box(SANS, 9.5, MARGIN + 16, ty + 96, w - 32, 32, CENTRE, DARK, "Listening through headset… tap Stop when done.")
+            d.vglyph(MARGIN + 22, y + 60, rows=3, cols=13)
+            d.text_box(SANS, 9.5, MARGIN + 14, y + 216, idea_w - 28, 34, CENTRE, DARK, "Listening… tap Done")
         else:
-            shown = dr.compiled_prompt if (self.show_compiled and dr.compiled_prompt) else dr.intent
-            placeholder = (
-                "Tap Speak to describe your refinement (e.g. 'older, warmer rain light, lower camera')…"
+            ph = (
+                "Speak or tap to describe how to refine this image…"
                 if dr.parent_take_id else
-                "Tap Speak to describe the scene with your attached assets…"
-                if dr.template == "scene_compose" else
-                "Tap Speak or Type to describe your image (color, light, mood, details)…"
+                "Speak or tap to type your idea.\n\nQwen4 will write the full prompt automatically."
             )
-            d.text_wrap(SERIF if shown else SANS, 10.5, MARGIN + 16, ty, w - 32, 5, 0, LEFT,
-                        BLACK if shown else GRAY, shown or placeholder)
-            if dr.compiled_for and dr.variants and dr.spread == "explore":
-                d.text_box(SANS, 8.5, MARGIN + 16, y + box_h - 30, w - 32, 24, LEFT, DARK,
-                           "Explore: %d Qwen4 variations ready · tap text to edit" % len(dr.variants))
-            d.hot_plain(5, MARGIN + 10, ty, w - 20, box_h - 68)
-        y += box_h + 14
+            d.text_wrap(SERIF if dr.intent else SANS, 10.8, MARGIN + 16, y + 16, idea_w - 32, 9, 0, LEFT,
+                        BLACK if dr.intent else GRAY, dr.intent or ph)
+            d.hot_plain(2, MARGIN + 6, y + 6, idea_w - 12, row1_h - 76)
+        spk_lab = "■ Done" if self.rec_state == "listening" else ("Transcribing…" if self.rec_state == "transcribing" else "● Speak")
+        pill(d, 1, MARGIN + 14, y + row1_h - 68, idea_w - 28, 54, spk_lab,
+             self.rec_state == "listening", enabled=self.rec_state != "transcribing" and not self.busy_msg, pt=10.5)
 
-        # 3. Side-by-side Style Card (with top-left ✕ to clear) + Visual Aspect Ratio Card
-        card_h = 178
-        card_gap = 14
+        # Right: Live Vector Sketch Card
+        sk_on = dr.has_sketch()
+        d.round_rect(sk_x, y, sk_w, row1_h, 16, WHITE if sk_on else PALE)
+        d.round_frame(sk_x, y, sk_w, row1_h, 16, 2.0, BLACK)
+        if sk_on:
+            draw_mini_sketch(d, sk_x + sk_w / 2.0, y + 148.0, sk_w - 26.0, 256.0,
+                             dr.width, dr.height, dr.sketch_strokes, dr.sketch_pins)
+            d.hot_plain(11, sk_x + 4, y + 4, sk_w - 8, row1_h - 72)
+            # Bottom Loose | Medium | ✕ bar
+            adh = dr.sketch_adherence()
+            by = y + row1_h - 62
+            pill(d, 80, sk_x + 10, by, 112, 48, "Loose", adh == "loose", pt=9.0)
+            pill(d, 81, sk_x + 128, by, 112, 48, "Medium", adh == "medium", pt=9.0)
+            pill(d, 12, sk_x + 246, by, 44, 48, "✕", False, pt=9.5)
+        else:
+            bx, by_, brw, brh = draw_aspect_box(d, sk_x + sk_w / 2.0, y + 142.0, sk_w - 58.0, 210.0,
+                                                dr.width, dr.height, filled=False, stroke=1.8, fill_g=WHITE)
+            d.text_box(SEMI, 11.5, bx + 4, by_ + brh / 2.0 - 16, brw - 8, 32, CENTRE, BLACK, "+ Sketch")
+            d.text_box(SANS, 8.8, sk_x + 12, y + row1_h - 62, sk_w - 24, 36, CENTRE, DARK, "Optional rough sketch")
+            d.hot(11, sk_x, y, sk_w, row1_h, 16)
+        y += row1_h + 16
+
+        # ---- Row 2: Assets Strip + Template pill on right ----
+        tpl_w = 186.0 if not dr.parent_take_id else 0.0
+        max_ax = DW - MARGIN - (tpl_w + 8.0 if tpl_w else 0.0)
+        ax = float(MARGIN)
+        pill(d, 10, ax, y, 116, 44, "+ Asset", False, enabled=not self.busy_msg, pt=9.2)
+        ax += 124.0
+        if not dr.refs:
+            d.text_box(SANS, 8.8, ax + 4, y, max_ax - ax - 6, 44, LEFT, GRAY,
+                       self.app.fit_text("Attach characters, sets, props", SANS, 8.8, max_ax - ax - 6))
+        else:
+            for i, r in enumerate(dr.refs[:4]):
+                nm = r.get("title") or "Asset"
+                nt = (r.get("note") or "").strip()
+                raw_lbl = ("★ %s · %s" % (nm, nt)) if nt else ("★ " + nm)
+                lbl = self.app.fit_text(raw_lbl, SEMI, 8.8, 168)
+                cw = max(84.0, min(186.0, self.app.text_w(SEMI, 8.8, lbl) + 22.0))
+                if ax + cw > max_ax:
+                    break
+                pill(d, 200 + i, ax, y, cw, 44, lbl, True, pt=8.8)
+                ax += cw + 8.0
+        if tpl_w:
+            tpl_lbl = self.app.fit_text(tpl["label"], SEMI, 9.0, tpl_w - 30) + " ▾"
+            pill(d, 9, DW - MARGIN - tpl_w, y, tpl_w, 44, tpl_lbl, dr.template != "freeform", enabled=not self.busy_msg, pt=9.0)
+        y += 60
+
+        # ---- Row 3: Side-by-side Style Card + Visual Aspect Ratio Card ----
+        card_h = 212.0
+        card_gap = 14.0
         card_w = (w - card_gap) / 2.0
 
-        # Left card: Visual Style
-        sx = MARGIN
+        sx = float(MARGIN)
         has_sty = sty["id"] != "none"
         d.round_rect(sx, y, card_w, card_h, 14, WHITE)
         d.round_frame(sx, y, card_w, card_h, 14, 1.8, BLACK)
         sp = os.path.join(L.pdir("styles"), sty["id"] + ".jpg")
-        img_w, img_h = 172.0, 124.0
-        ix, iy = sx + (card_w - img_w) / 2.0, y + 10.0
+        img_w, img_h = 196.0, 142.0
+        ix, iy = sx + (card_w - img_w) / 2.0, y + 12.0
         if has_sty and os.path.exists(sp) and os.path.getsize(sp) > 0:
             d.image(sp, ix, iy, img_w, img_h, 0, None)
         else:
             d.round_rect(ix, iy, img_w, img_h, 8, PALE)
-            d.text_box(SEMI, 10.0, ix + 8, iy, img_w - 16, img_h, CENTRE, DARK, sty["label"] if has_sty else "No Style")
+            d.text_box(SEMI, 10.5, ix + 8, iy, img_w - 16, img_h, CENTRE, DARK, sty["label"] if has_sty else "No Style")
         s_lbl = (sty["label"] + " ›") if has_sty else "Choose Style ›"
-        d.text_box(SEMI, 10.0, sx + 10, y + card_h - 38, card_w - 20, 30, CENTRE, BLACK, s_lbl)
+        d.text_box(SEMI, 10.5, sx + 10, y + card_h - 42, card_w - 20, 32, CENTRE, BLACK, s_lbl)
         d.hot(6, sx, y, card_w, card_h, 14)
         if has_sty:
-            # Top-left ✕ pill removes the selected style in one tap (registered last so it wins over card hot=6)
             pill(d, 7, sx + 10, y + 10, 38, 38, "✕", False, pt=10.0)
 
-        # Right card: Visual Aspect Ratio
-        ax = MARGIN + card_w + card_gap
-        d.round_rect(ax, y, card_w, card_h, 14, WHITE)
-        d.round_frame(ax, y, card_w, card_h, 14, 1.8, BLACK)
-        bx, by_, brw, brh = draw_aspect_box(d, ax + card_w / 2.0, y + 72.0, 186.0, 104.0, dr.width, dr.height, filled=False, stroke=2.6, fill_g=PALE)
+        ax2 = MARGIN + card_w + card_gap
+        d.round_rect(ax2, y, card_w, card_h, 14, WHITE)
+        d.round_frame(ax2, y, card_w, card_h, 14, 1.8, BLACK)
+        bx, by_, brw, brh = draw_aspect_box(d, ax2 + card_w / 2.0, y + 84.0, 200.0, 118.0,
+                                            dr.width, dr.height, filled=False, stroke=2.6, fill_g=PALE)
         ar_lbl = aspect_label(dr.width, dr.height)
         if brw >= 54 and brh >= 34:
-            d.text_box(SEMI, 10.0, bx + 2, by_, brw - 4, brh, CENTRE, BLACK, ar_lbl)
-        # Subtle corner resize knob hint on bottom-right of the preview box
+            d.text_box(SEMI, 10.5, bx + 2, by_, brw - 4, brh, CENTRE, BLACK, ar_lbl)
         d.disc(bx + brw, by_ + brh, 6.0, BLACK)
-        d.text_box(SEMI, 9.8, ax + 10, y + card_h - 38, card_w - 20, 30, CENTRE, BLACK,
+        d.text_box(SEMI, 10.0, ax2 + 10, y + card_h - 42, card_w - 20, 32, CENTRE, BLACK,
                    "%s · %d×%d ›" % (ar_lbl, dr.width, dr.height))
-        d.hot(8, ax, y, card_w, card_h, 14)
+        d.hot(8, ax2, y, card_w, card_h, 14)
         y += card_h + 18
 
-        # 4. Sketch Strategy (when sketch attached) OR Engine & Speed pills
-        if dr.has_sketch():
-            d.text(SANS, 8.0, MARGIN, y, GRAY, "SKETCH STRATEGY (TAP TO COMPARE METHODS)")
-            y += 28
-            smodes = sketch_ui.SKETCH_MODES_UI
-            sw = (w - 5 * 6) / 6
-            for i, (smid, smlab) in enumerate(smodes):
-                pill(d, 80 + i, MARGIN + i * (sw + 6), y, sw, 44, smlab, dr.sketch_mode == smid, pt=8.0)
-            y += 60
-        else:
-            d.text(SANS, 8.0, MARGIN, y, GRAY, "ENGINE & SPEED")
-            y += 28
-            mw = (w - 24) / 4
-            for i, (mid, mlab, _, _) in enumerate(MODES):
-                pill(d, 20 + i, MARGIN + i * (mw + 8), y, mw, 44, mlab, dr.mode == mid, pt=9.0)
-            y += 60
-
-        # 5. Draft Count pills
-        d.text(SANS, 8.0, MARGIN, y, GRAY, "DRAFTS (UP TO 100 IN PARAMS)")
-        y += 28
-        cw = (w - 40) / 6
-        for i, c in enumerate(QUICK_COUNTS):
-            pill(d, 30 + i, MARGIN + i * (cw + 8), y, cw, 44, str(c), dr.count == c, pt=9.5)
-        y += 60
-
-        # 6. Variation spread + Auto-rewrite row
-        d.text(SANS, 8.0, MARGIN, y, GRAY, "VARIATIONS & QWEN4 REWRITER")
-        y += 28
-        pill(d, 40, MARGIN, y, 116, 44, "Seeds", dr.spread == "seeds", pt=9.0)
-        pill(d, 41, MARGIN + 124, y, 132, 44, "Explore", dr.spread == "explore", pt=9.0)
-        pill(d, 60, MARGIN + 272, y, w - 272, 44, "Auto-rewrite with Qwen4", dr.auto_rewrite, pt=9.0)
-        y += 56
-        meta = "Canvas: %s" % (dr.project_name[:38])
-        d.text_box(SANS, 8.5, MARGIN, y, w, 26, LEFT, DARK, meta)
-        y += 28
+        # ---- Subtle Options summary strip (tappable -> Options) ----
+        q_lbl = "Fast Drafts" if dr.fast else "Full Quality"
+        meta = "Model: %s · %s · %s" % (engine_label(dr.engine), q_lbl, dr.project_name[:22])
+        d.text_box(SANS, 8.8, MARGIN, y, w, 32, CENTRE, DARK, self.app.fit_text(meta, SANS, 8.8, w))
+        d.hot_plain(HOT_RIGHT, MARGIN, y, w, 36)
+        y += 40
 
         if self.err:
-            d.text_box(SANS, 9.5, MARGIN, y, w, 30, CENTRE, BLACK, self.err)
+            d.text_box(SANS, 9.5, MARGIN, y, w, 32, CENTRE, BLACK, self.err)
         elif self.busy_msg:
-            d.text_box(SEMI, 10, MARGIN, y, w, 30, CENTRE, BLACK, self.busy_msg)
+            d.text_box(SEMI, 10.0, MARGIN, y, w, 32, CENTRE, BLACK, self.busy_msg)
 
-        # Bottom primary button
-        by = DH - 92
-        if self.busy_msg:
-            btn_lab = self.busy_msg
-        elif dr.has_sketch() and dr.sketch_mode == "compare_all":
-            btn_lab = "Compare All 5 Strategies"
-        elif dr.fast:
-            btn_lab = "Generate %d %s" % (dr.count, "Draft" if dr.count == 1 else "Drafts")
-        else:
-            btn_lab = "Generate %d %s" % (dr.count, "Image" if dr.count == 1 else "Images")
-        pill(d, 70, MARGIN, by, w, 64, btn_lab, True, enabled=not self.busy_msg and self.rec_state == "off", pt=12.0)
+        # ---- Bottom Bar: [ n varieties ▾ ] × [ m seeds ▾ ] = n·m   [ Queue ] ----
+        draw_queue_bar(
+            d, DH - 92, dr.varieties, dr.seeds, dr.total_drafts,
+            busy_msg=self.busy_msg,
+            enabled=self.rec_state == "off",
+            compare_all=dr.has_sketch() and dr.engine == "compare_all",
+        )
 
     def event(self, e):
         dr = self.dr
-        if e.type != "tap": return
-        if e.hot == HOT_BACK: self.app.pop(); return
-        if e.hot == HOT_RIGHT: self.app.push(ParamsScreen, dr); return
-        if e.hot == 1: self._toggle_voice(); return
-        if e.hot in (2, 5):
-            editing_compiled = (e.hot == 5 and self.show_compiled and bool(dr.compiled_prompt))
-            def save_txt(txt):
-                if editing_compiled:
-                    dr.compiled_prompt = txt
-                else:
-                    dr.intent = txt
-                    dr.invalidate_compile()
-                    self.show_compiled = False
-                self.app.redraw(RD_FAST)
-            self.app.push(PromptEditScreen, "Compiled Prompt" if editing_compiled else "Describe Image",
-                          dr.compiled_prompt if editing_compiled else dr.intent, save_txt,
-                          "Speak via the keyboard mic or type.", False)
+        if e.type != "tap":
             return
-        if e.hot == 3: self._compile(then_generate=False); return
-        if e.hot == 4: self.show_compiled = not self.show_compiled; self.app.redraw(RD_FAST); return
+        if e.hot == HOT_BACK:
+            self.app.pop()
+            return
+        if e.hot == HOT_RIGHT:
+            self.app.push(OptionsScreen, dr)
+            return
+        if e.hot == 9:
+            tpls = [(t["id"], t["label"]) for t in self.app.L.studio_templates()[:6]]
+            def picked_tpl(tid):
+                dr.template = tid
+                if not dr.custom_aspect:
+                    t = next((x for x in self.app.L.studio_templates() if x["id"] == tid), None)
+                    if t:
+                        dr.width, dr.height = t.get("width", 768), t.get("height", 1024)
+                self.app.redraw(RD_FAST)
+            self.app.backdrop()
+            self.app.push(ChoicePopup, "Template", tpls, dr.template, picked_tpl, 2)
+            return
+        if e.hot == 1:
+            self._toggle_voice()
+            return
+        if e.hot == 2:
+            def save_txt(txt):
+                dr.intent = txt
+                self.app.redraw(RD_FAST)
+            self.app.push(PromptEditScreen, "Describe Your Idea", dr.intent, save_txt,
+                          "Speak via the keyboard mic or type. Qwen4 will expand this into prompts.", False)
+            return
         if e.hot == 6:
             def picked_style(sid):
                 dr.style = sid
-                dr.invalidate_compile()
                 self.app.redraw(RD_FAST)
             self.app.push(StylePickerScreen, dr.style, picked_style)
             return
         if e.hot == 7:
             dr.style = "none"
-            dr.invalidate_compile()
             self.app.redraw(RD_FAST)
             return
         if e.hot == 8:
             def picked_aspect(nw, nh):
                 dr.width, dr.height = nw, nh
+                dr.custom_aspect = True
                 if dr.has_sketch():
                     dr.sketch_id = ""
                     dr.sketch_dirty = True
@@ -1392,73 +1718,374 @@ class CreateScreen(Screen):
             self.app.push(AspectPickerScreen, dr.width, dr.height, picked_aspect)
             return
         if e.hot == 11:
-            def sketch_done():
-                self.app.redraw(RD_FLASH)
-            self.app.push(sketch_ui.SketchScreen, dr, sketch_done)
+            self.app.push(sketch_ui.SketchScreen, dr, lambda: self.app.redraw(RD_FLASH))
             return
         if e.hot == 12:
             def drop_sketch():
                 dr.sketch_strokes, dr.sketch_pins, dr.sketch_id, dr.sketch_dirty = [], [], "", False
-                dr.invalidate_compile()
+                if dr.engine == "compare_all":
+                    dr.engine = "auto"
                 self.app.redraw(RD_FAST)
             kit.Confirm.ask(self.app, e, "Remove sketch?", "Clear the attached sketch from this draft.", drop_sketch, yes="Remove")
             return
-        if 80 <= e.hot < 80 + len(sketch_ui.SKETCH_MODES_UI):
-            dr.sketch_mode = sketch_ui.SKETCH_MODES_UI[e.hot - 80][0]
-            dr.invalidate_compile()
-            self.app.redraw(RD_FAST); return
+        if e.hot in (80, 81):
+            dr.set_sketch_adherence("loose" if e.hot == 80 else "medium")
+            self.app.redraw(RD_FAST)
+            return
         if e.hot == 10:
             def picked_refs(refs):
+                old_notes = {r["take_id"]: r.get("note", "") for r in dr.refs}
+                for r in refs:
+                    r["note"] = r.get("note") or old_notes.get(r["take_id"], "")
                 dr.refs = refs
                 dr.op = "edit" if (dr.refs or dr.parent_take_id) else "generate"
-                dr.invalidate_compile()
                 self.app.redraw(RD_FAST)
             self.app.push(AssetPickerScreen, dr.refs, picked_refs)
             return
         if 200 <= e.hot < 210:
             idx = e.hot - 200
             if idx < len(dr.refs):
-                dr.refs.pop(idx)
-                dr.op = "edit" if (dr.refs or dr.parent_take_id) else "generate"
-                dr.invalidate_compile()
+                ref = dr.refs[idx]
+                def save_note(txt):
+                    if idx < len(dr.refs):
+                        dr.refs[idx]["note"] = txt
+                    self.app.redraw(RD_FAST)
+                def remove_ref():
+                    if idx < len(dr.refs):
+                        dr.refs.pop(idx)
+                        dr.op = "edit" if (dr.refs or dr.parent_take_id) else "generate"
+                    self.app.redraw(RD_FAST)
+                self.app.backdrop()
+                self.app.push(AssetNoteSheet, ref, save_note, remove_ref)
+            return
+        if e.hot == 30:
+            opts = [(n, "%d %s" % (n, "variety" if n == 1 else "varieties")) for n in VARIETY_CHOICES]
+            def set_v(n):
+                dr.set_varieties(n)
+                self.app.redraw(RD_FAST)
+            self.app.backdrop()
+            self.app.push(ChoicePopup, "Prompt Varieties", opts, dr.varieties, set_v, 3)
+            return
+        if e.hot == 31:
+            opts = [(n, "%d %s" % (n, "seed" if n == 1 else "seeds")) for n in SEED_CHOICES]
+            def set_s(n):
+                dr.set_seeds(n)
+                self.app.redraw(RD_FAST)
+            self.app.backdrop()
+            self.app.push(ChoicePopup, "Seeds per Variety", opts, dr.seeds, set_s, 4)
+            return
+        if e.hot == 70:
+            self._queue()
+
+
+# ---- Add More Prompt Varieties Screen (steering note for Qwen4 + n×m Queue bar) --------------------------------------
+class AddVarietiesScreen(Screen):
+    name, ticks = "images-add-varieties", True
+
+    def __init__(self, app, batch, on_done):
+        Screen.__init__(self, app)
+        self.batch = batch
+        self.on_done = on_done
+        self.direction = ""
+        self.varieties = 2
+        self.seeds = max(1, min(8, int((batch.get("draft") or {}).get("seeds") or 2)))
+        self.rec_state = "off"
+        self.rec_path = ""
+        self.busy_msg = ""
+        self.err = ""
+
+    def leave(self):
+        if self.app.recording():
+            self.app.record_stop()
+
+    def _toggle_voice(self):
+        a = self.app
+        if self.rec_state == "listening":
+            a.record_stop()
+            return
+        if self.rec_state != "off":
+            return
+        self.err = ""
+        self.rec_path = os.path.join(a.data, ".get", "var-dir-%d.wav" % int(time.time()))
+        os.makedirs(os.path.dirname(self.rec_path), exist_ok=True)
+        self.rec_state = "listening"
+        a.redraw(RD_FAST)
+
+        def on_rec(what, val):
+            if what == "rec":
+                self.rec_state = "listening"
+                a.redraw(RD_FAST)
+            elif what == "err":
+                self.rec_state = "off"
+                self.err = str(val or "Could not record")
+                a.redraw(RD_FAST)
+            elif what == "done":
+                self.rec_state = "transcribing"
+                a.redraw(RD_FAST)
+                def on_tr(ok, txt):
+                    self.rec_state = "off"
+                    if ok and txt and txt.strip():
+                        self.direction = (self.direction + " " + txt.strip()).strip() if self.direction else txt.strip()
+                    else:
+                        self.err = str(txt or "Transcription failed")
+                    if a.top() is self:
+                        a.redraw(RD_FAST)
+                a.transcribe(self.rec_path, on_tr)
+        a.record(self.rec_path, on_rec, max_s=60, clean=False, wave=True)
+
+    def _submit(self):
+        if not self.app.wifi()[1]:
+            self.err = "Wi-Fi is off."
+            self.app.redraw(RD_FAST)
+            return
+        self.busy_msg = "Qwen4 writing…"
+        self.err = ""
+        self.app.redraw(RD_FAST)
+        payload = {"varieties": self.varieties, "seeds": self.seeds, "direction": self.direction.strip()}
+        def done(ok, data, err):
+            self.busy_msg = ""
+            if not ok or not isinstance(data, dict):
+                self.err = err or "Could not add prompt varieties"
+                if self.app.top() is self:
+                    self.app.redraw(RD_FAST)
+                return
+            self.app.L.remember_batch(data)
+            self.app.pop()
+            if self.on_done:
+                self.on_done(data)
+        self.app.L.ensure_net().studio_add_varieties(self.batch["id"], payload, done)
+
+    def draw(self, d):
+        w = DW - 2 * MARGIN
+        d.clear(WHITE)
+        d.header("Add Prompt Varieties")
+        y = HEADER_H + 16
+
+        # Context: original idea + existing group labels
+        idea = (self.batch.get("intent") or self.batch.get("title") or "").strip()
+        if idea:
+            d.text(SANS, 8.5, MARGIN, y, GRAY, "ORIGINAL IDEA")
+            y += 24
+            y = d.text_wrap(SANS, 9.8, MARGIN, y, w, 2, 0, LEFT, DARK, idea) + 12
+
+        groups = self.batch.get("groups") or []
+        if groups:
+            tried = " · ".join((g.get("label") or ("Variety %d" % (i + 1))) for i, g in enumerate(groups[:6]))
+            d.text(SANS, 8.5, MARGIN, y, GRAY, "ALREADY TRIED (%d)" % len(groups))
+            y += 24
+            y = d.text_wrap(SANS, 9.0, MARGIN, y, w, 2, 0, LEFT, GRAY, tried) + 16
+
+        # Steering box for Qwen4
+        d.text(SANS, 8.5, MARGIN, y, GRAY, "HOW SHOULD QWEN VARY THE PROMPT? (OPTIONAL)")
+        y += 26
+        bh = 330.0
+        d.round_rect(MARGIN, y, w, bh, 16, WHITE)
+        d.round_frame(MARGIN, y, w, bh, 16, 2.0, BLACK)
+        if self.rec_state == "listening":
+            d.vglyph(MARGIN + 24, y + 60, rows=3, cols=22)
+            d.text_box(SANS, 9.5, MARGIN + 16, y + 196, w - 32, 34, CENTRE, DARK, "Listening… tap Done")
+        else:
+            ph = "Optional steering (e.g. 'darker stormy mood, closer camera, silhouette backlight').\n\nLeave blank and Qwen4 will automatically pick fresh angles distinct from earlier groups."
+            d.text_wrap(SERIF if self.direction else SANS, 10.8, MARGIN + 18, y + 18, w - 36, 7, 0, LEFT,
+                        BLACK if self.direction else GRAY, self.direction or ph)
+            d.hot_plain(2, MARGIN + 8, y + 8, w - 16, bh - 80)
+        spk_lab = "■ Done" if self.rec_state == "listening" else ("Transcribing…" if self.rec_state == "transcribing" else "● Speak Direction")
+        pill(d, 1, MARGIN + 16, y + bh - 68, w - 32, 54, spk_lab,
+             self.rec_state == "listening", enabled=self.rec_state != "transcribing" and not self.busy_msg, pt=10.5)
+        y += bh + 20
+
+        if self.err:
+            d.text_box(SANS, 9.5, MARGIN, y, w, 32, CENTRE, BLACK, self.err)
+        elif self.busy_msg:
+            d.text_box(SEMI, 10.0, MARGIN, y, w, 32, CENTRE, BLACK, self.busy_msg)
+
+        draw_queue_bar(
+            d, DH - 92, self.varieties, self.seeds, self.varieties * self.seeds,
+            busy_msg=self.busy_msg, enabled=self.rec_state == "off",
+        )
+
+    def event(self, e):
+        if e.type != "tap":
+            return
+        if e.hot == HOT_BACK:
+            self.app.pop()
+            return
+        if e.hot == 1:
+            self._toggle_voice()
+            return
+        if e.hot == 2:
+            def save_dir(txt):
+                self.direction = txt
+                self.app.redraw(RD_FAST)
+            self.app.push(PromptEditScreen, "How to Vary Prompt", self.direction, save_dir,
+                          "Optional guidance for Qwen4 on these new prompt varieties.", False)
+            return
+        if e.hot == 30:
+            opts = [(n, "%d %s" % (n, "variety" if n == 1 else "varieties")) for n in VARIETY_CHOICES]
+            def set_v(n):
+                self.varieties = n
+                self.app.redraw(RD_FAST)
+            self.app.backdrop()
+            self.app.push(ChoicePopup, "New Varieties", opts, self.varieties, set_v, 3)
+            return
+        if e.hot == 31:
+            opts = [(n, "%d %s" % (n, "seed" if n == 1 else "seeds")) for n in SEED_CHOICES]
+            def set_s(n):
+                self.seeds = n
+                self.app.redraw(RD_FAST)
+            self.app.backdrop()
+            self.app.push(ChoicePopup, "Seeds per Variety", opts, self.seeds, set_s, 4)
+            return
+        if e.hot == 70:
+            self._submit()
+
+
+# ---- Single Prompt Group Grid Screen (all seeds of one prompt + full prompt viewer) ----------------------------------
+class GroupGridScreen(Screen):
+    name, ticks = "images-group", True
+
+    def __init__(self, app, batch_id, node_id, batch):
+        Screen.__init__(self, app)
+        self.bid = batch_id
+        self.nid = node_id
+        self.batch = batch or {}
+        self.page = 0
+        self.polling = False
+        self.last_poll = 0.0
+
+    def _group(self):
+        for g in (self.batch.get("groups") or []):
+            if g.get("node_id") == self.nid:
+                return g
+        return {"node_id": self.nid, "label": "Group", "prompt": "", "slots": []}
+
+    def resume(self):
+        self.app.redraw(RD_FLASH)
+        self._poll(force=True)
+
+    def _poll(self, force=False):
+        if self.polling or not self.app.wifi()[1]:
+            return
+        now_t = time.monotonic()
+        if not force and now_t - self.last_poll < 2.5:
+            return
+        self.polling, self.last_poll = True, now_t
+        def got(ok, data, err):
+            self.polling = False
+            if ok and isinstance(data, dict):
+                self.batch = data
+                self.app.L.remember_batch(data)
+                self._fetch_thumbs()
+            if self.app.top() is self:
+                self.app.redraw(RD_FAST)
+        self.app.L.ensure_net().studio_batch(self.bid, got)
+
+    def _fetch_thumbs(self):
+        L = self.app.L
+        slots = self._group().get("slots") or []
+        ids = [s["take_id"] for s in slots[self.page * 9 : (self.page + 2) * 9] if s.get("take_id") and not L.have("grid", s["take_id"])]
+        if ids:
+            L.want_thumbs = " ".join(ids[:12])
+            L.kick()
+
+    def _add_seeds(self, n):
+        self.app.toast("Queueing +%d seeds…" % n)
+        def done(ok, data, err):
+            if ok and isinstance(data, dict):
+                self.batch = data
+                self.app.L.remember_batch(data)
+            if self.app.top() is self:
+                self.app.redraw(RD_FAST)
+        self.app.L.ensure_net().studio_group_more(self.bid, self.nid, n, done)
+
+    def draw(self, d):
+        L = self.app.L
+        g = self._group()
+        d.clear(WHITE)
+        d.header_n(g.get("label") or "Group", [("+ Seeds", HOT_RIGHT), ("Prompt", 5)])
+
+        slots = g.get("slots") or []
+        per = 9
+        npages = max(1, (len(slots) + per - 1) // per)
+        self.page = min(self.page, npages - 1)
+        edge, gap = 8.0, 6.0
+        y0 = HEADER_H + 10.0
+        foot_y = (PAGER_Y - 6.0) if npages > 1 else (DH - 10.0)
+        cols, rows = 3, 3
+        cw = (DW - 2 * edge - (cols - 1) * gap) / cols
+        ch = (foot_y - y0 - (rows - 1) * gap) / rows
+
+        page_slots = slots[self.page * per : (self.page + 1) * per]
+        for idx, s in enumerate(page_slots):
+            r, c = divmod(idx, cols)
+            x, y = edge + c * (cw + gap), y0 + r * (ch + gap)
+            tid = s.get("take_id")
+            st = s.get("status") or "queued"
+            if tid and L.have_real("grid", tid):
+                d.image(L.pic_path("grid", tid), x, y, cw, ch, 0, None)
+                if L.is_starred(tid, s.get("starred", False)):
+                    star_badge(d, x + 22, y + 22, True)
+                d.hot_plain(100 + idx, x, y, cw, ch)
+            else:
+                d.round_rect(x, y, cw, ch, 8, PALE if st == "queued" else WHITE)
+                d.round_frame(x, y, cw, ch, 8, 1.5, GRAY if st == "queued" else BLACK)
+                txt = ("%d/%d" % (s.get("step") or 0, s.get("total_steps") or 0)) if st == "running" else ("Loading…" if tid else "Queued")
+                d.text_box(SEMI if st == "running" else SANS, 9.5, x + 6, y, cw - 12, ch, CENTRE, DARK, txt)
+                if tid:
+                    d.hot_plain(100 + idx, x, y, cw, ch)
+        if npages > 1:
+            d.pager(PAGER_Y, self.page, npages)
+
+    def tick(self):
+        self.app.L.kick()
+        if int(self.batch.get("active") or 0) > 0:
+            self._poll(False)
+
+    def event(self, e):
+        g = self._group()
+        slots = g.get("slots") or []
+        per = 9
+        npages = max(1, (len(slots) + per - 1) // per)
+        if e.type == "tap" and e.hot == HOT_BACK:
+            self.app.pop()
+            return
+        if e.type == "tap" and e.hot == 5:
+            self.app.backdrop()
+            eng_note = "Engine: %s" % engine_label(g.get("engine") or self.batch.get("engine"))
+            self.app.push(PromptViewSheet, g.get("label") or "Prompt", g.get("prompt") or "", eng_note)
+            return
+        if e.type == "tap" and e.hot == HOT_RIGHT:
+            opts = [(n, "+%d %s" % (n, "seed" if n == 1 else "seeds")) for n in MORE_SEED_CHOICES]
+            self.app.backdrop()
+            self.app.push(ChoicePopup, "More Seeds for Group", opts, 2, self._add_seeds, 2)
+            return
+        p = slate.pager_event(e, self.page, npages, PG_POP)
+        if p is not None:
+            if p >= 0 and p != self.page:
+                self.page = p
+                self._fetch_thumbs()
                 self.app.redraw(RD_FAST)
             return
-        if 20 <= e.hot < 24:
-            dr.apply_mode(MODES[e.hot - 20][0])
-            dr.invalidate_compile()
-            self.app.redraw(RD_FAST); return
-        if 30 <= e.hot < 36:
-            dr.count = QUICK_COUNTS[e.hot - 30]
-            self.app.redraw(RD_FAST); return
-        if e.hot in (40, 41):
-            dr.spread = "seeds" if e.hot == 40 else "explore"
-            dr.invalidate_compile()
-            self.app.redraw(RD_FAST); return
-        if 50 <= e.hot < 55:
-            _, dr.width, dr.height = ASPECTS[e.hot - 50]
-            if dr.has_sketch():
-                dr.sketch_id = ""
-                dr.sketch_dirty = True
-            self.app.redraw(RD_FAST); return
-        if e.hot == 60:
-            dr.auto_rewrite = not dr.auto_rewrite; self.app.redraw(RD_FAST); return
-        if e.hot == 70:
-            self._go()
+        if e.type == "tap" and 100 <= e.hot < 100 + per:
+            idx = self.page * per + (e.hot - 100)
+            if idx < len(slots) and slots[idx].get("take_id"):
+                done_items = [s for s in slots if s.get("take_id")]
+                self.app.open_take_list(done_items, slots[idx]["take_id"], title=g.get("label") or "")
 
 
-# ---- Live Streaming Batch Contact Sheet Screen -----------------------------------------------------------------------
+# ---- Live Prompt-Grouped Batch Screen (Grouped by Prompt, Listed by Seed + Edit + Add Varieties) ---------------------
 class BatchScreen(Screen):
     name, ticks = "images-batch", True
+    GROUPS_PER_PAGE = 3
 
     def __init__(self, app, batch_id, initial=None):
         Screen.__init__(self, app)
         self.bid = batch_id
-        self.batch = initial or {"id": batch_id, "title": "Batch", "slots": [], "total": 0, "done": 0, "active": 1}
+        self.batch = initial or {"id": batch_id, "title": "Batch", "slots": [], "groups": [], "total": 0, "done": 0, "active": 1}
         self.flt = "all"   # "all" | "starred" | "liked"
         self.page = 0
         self.last_poll = 0.0
         self.polling = False
-        self.more_on = False
         self.err = ""
 
     def enter(self):
@@ -1469,9 +2096,11 @@ class BatchScreen(Screen):
         self._poll(force=True)
 
     def _poll(self, force=False):
-        if self.polling or not self.app.wifi()[1]: return
+        if self.polling or not self.app.wifi()[1]:
+            return
         now_t = time.monotonic()
-        if not force and now_t - self.last_poll < 2.5: return
+        if not force and now_t - self.last_poll < 2.5:
+            return
         self.polling = True
         self.last_poll = now_t
         def got(ok, data, err):
@@ -1487,55 +2116,59 @@ class BatchScreen(Screen):
                 self.app.redraw(RD_FAST)
         self.app.L.ensure_net().studio_batch(self.bid, got)
 
-    def _batch_aspect(self):
-        for s in self.batch.get("slots") or []:
-            if s.get("width") and s.get("height"):
-                return float(s["width"]) / float(s["height"])
-        tpl = self.batch.get("template") or ""
-        if tpl == "character_sheet": return 1344.0 / 768.0
-        if tpl in ("location", "scene_compose"): return 1024.0 / 768.0
-        if tpl == "prop": return 1.0
-        return 768.0 / 1024.0
-
-    def _grid_spec(self, n):
-        """Aspect-aware tight packing: maximize photo size & count with zero letterbox waste."""
-        ar = min(2.2, max(0.5, self._batch_aspect()))
-        if ar < 0.92:            # portrait (3:4, Tall) -> 3 columns side by side!
-            cols, rows = (2, 2) if n <= 4 else (3, 2) if n <= 6 else (3, 3)
-        elif ar <= 1.15:         # square (1:1) -> 3x3
-            cols, rows = (2, 2) if n <= 4 else (3, 3)
-        elif ar <= 1.50:         # landscape (4:3) -> 2x3 or 3x4
-            cols, rows = (2, 3) if n <= 6 else (3, 4)
-        else:                    # wide (16:9 character sheets) -> 2x4
-            cols, rows = (2, 3) if n <= 6 else (2, 4)
-        return cols, rows, cols * rows, ar
+    def _groups(self):
+        raw = self.batch.get("groups") or []
+        if not raw and (self.batch.get("slots") or []):
+            # Fallback grouping for older batch summaries without explicit `groups`.
+            by_nid = {}
+            order = []
+            for s in self.batch.get("slots") or []:
+                nid = s.get("node_id") or "g0"
+                if nid not in by_nid:
+                    order.append(nid)
+                    by_nid[nid] = {
+                        "node_id": nid,
+                        "label": s.get("label") or ("Variety %d" % len(order)),
+                        "prompt": s.get("prompt") or "",
+                        "slots": [],
+                    }
+                by_nid[nid]["slots"].append(s)
+            raw = [by_nid[nid] for nid in order]
+        if self.flt == "all":
+            return raw
+        out = []
+        for g in raw:
+            sl = [
+                s for s in (g.get("slots") or [])
+                if (self.flt == "starred" and self.app.L.is_starred(s.get("take_id") or "", bool(s.get("starred"))))
+                or (self.flt == "liked" and (s.get("vote") or 0) > 0)
+            ]
+            if sl:
+                out.append({**g, "slots": sl})
+        return out
 
     def _fetch_done_thumbs(self):
         L = self.app.L
-        vis = self._visible_slots()
-        _, _, per, _ = self._grid_spec(len(vis))
-        page_slots = vis[self.page * per : (self.page + 2) * per]
-        ids = [s["take_id"] for s in page_slots if s.get("take_id") and not L.have("grid", s["take_id"])]
+        groups = self._groups()
+        vis_g = groups[self.page * self.GROUPS_PER_PAGE : (self.page + 2) * self.GROUPS_PER_PAGE]
+        ids = []
+        for g in vis_g:
+            for s in (g.get("slots") or [])[:4]:
+                tid = s.get("take_id")
+                if tid and not L.have("grid", tid):
+                    ids.append(tid)
         if ids:
-            L.want_thumbs = " ".join(ids[:12])
+            L.want_thumbs = " ".join(list(dict.fromkeys(ids))[:12])
             L.kick()
             return
-        # Once grid thumbs are cached, quietly prefetch full-res for visible drafts so tapping them is instant!
         if not L.busy and not L.want_ahead:
-            for s in vis[self.page * per : (self.page + 1) * per]:
-                tid = s.get("take_id")
-                if tid and not L.have("full", tid):
-                    L.want_ahead = tid
-                    L.kick()
-                    break
-
-    def _visible_slots(self):
-        slots = self.batch.get("slots") or []
-        if self.flt == "starred":
-            return [s for s in slots if s.get("starred")]
-        if self.flt == "liked":
-            return [s for s in slots if (s.get("vote") or 0) > 0]
-        return slots
+            for g in groups[self.page * self.GROUPS_PER_PAGE : (self.page + 1) * self.GROUPS_PER_PAGE]:
+                for s in (g.get("slots") or [])[:3]:
+                    tid = s.get("take_id")
+                    if tid and not L.have("full", tid):
+                        L.want_ahead = tid
+                        L.kick()
+                        return
 
     def _stop_batch(self):
         def do_stop():
@@ -1547,137 +2180,225 @@ class BatchScreen(Screen):
         else:
             do_stop()
 
-    def _add_more(self, n):
-        self.more_on = False
-        self.app.toast("Queueing +%d drafts…" % n)
-        self.app.L.ensure_net().studio_more_batch(self.bid, n, lambda ok, d, e: self._after_action(ok, d, e))
+    def _add_group_seeds(self, node_id, n):
+        self.app.L.ensure_net().studio_group_more(self.bid, node_id, n, lambda ok, d, e: self._after_action(ok, d, e))
 
     def _after_action(self, ok, data, err):
         if ok and isinstance(data, dict):
             self.batch = data
             self.app.L.remember_batch(data)
+            self._fetch_done_thumbs()
         elif err:
             self.err = err
         if self.app.top() is self:
             self.app.redraw(RD_FAST)
 
+    def _subtitle(self):
+        b = self.batch
+        eng = engine_label(b.get("engine"))
+        if (b.get("engine_requested") or "") == "auto" and b.get("engine"):
+            parts = ["Auto → " + eng]
+        else:
+            parts = [eng]
+        if b.get("sketch_mode"):
+            sm = b["sketch_mode"]
+            parts.append("Medium sketch" if sm.startswith("control_") else ("All 5 sketch" if sm == "compare_all" else "Loose sketch"))
+        done, tot = int(b.get("done") or 0), int(b.get("total") or 0)
+        active = int(b.get("active") or 0)
+        if active:
+            eta = fmt_eta(b.get("est_remaining_s"))
+            parts.append("%d/%d%s" % (done, tot, (" · " + eta) if eta else " running"))
+        else:
+            parts.append("%d/%d done" % (done, tot))
+        return " · ".join(p for p in parts if p)
+
     def draw(self, d):
         L = self.app.L
         b = self.batch
-        edge, gap = 8.0, 6.0
+        edge = 10.0
         d.clear(WHITE)
         active = int(b.get("active") or 0)
-        d.header(self.app.fit_text(b.get("title") or "Batch", SEMI, 14, DW - 2 * MARGIN - 140),
-                 "Stop" if active else "+ More", HOT_RIGHT)
+        if active:
+            d.header_n(b.get("title") or "Batch", [("Stop", HOT_RIGHT), ("Edit", 4)])
+        else:
+            d.header(b.get("title") or "Batch", "Edit", HOT_RIGHT)
 
-        # Compact filter pills directly under header (zero wasted status/bottom bars!)
+        # Compact model / progress subtitle
+        d.text_box(SANS, 8.5, edge + 4, HEADER_H + 2, DW - 2 * edge - 8, 26, LEFT, DARK,
+                   self.app.fit_text(self._subtitle(), SANS, 8.5, DW - 2 * edge - 8))
+
+        # Filter pills
         slots_all = b.get("slots") or []
-        n_star = sum(1 for s in slots_all if s.get("starred"))
+        n_star = sum(1 for s in slots_all if L.is_starred(s.get("take_id") or "", bool(s.get("starred"))))
         n_like = sum(1 for s in slots_all if (s.get("vote") or 0) > 0)
         flts = [("all", "All (%d)" % len(slots_all)), ("starred", "★ Starred (%d)" % n_star), ("liked", "Liked (%d)" % n_like)]
-        fy = HEADER_H + 6
-        fw = (DW - 2 * edge - 12) / 3
+        fy = HEADER_H + 30
+        fw = (DW - 2 * edge - 12) / 3.0
         for i, (fk, fl) in enumerate(flts):
             pill(d, 10 + i, edge + i * (fw + 6), fy, fw, 34, fl, self.flt == fk, pt=8.8)
 
-        y0 = fy + 40
-        vis = self._visible_slots()
-        if not vis:
+        groups = self._groups()
+        npages = max(1, (len(groups) + self.GROUPS_PER_PAGE - 1) // self.GROUPS_PER_PAGE)
+        self.page = min(self.page, npages - 1)
+        y0 = fy + 42
+        add_h = 50.0
+        add_y = (PAGER_Y - add_h - 10.0) if npages > 1 else (DH - add_h - 16.0)
+
+        if not groups:
             d.text_wrap(SANS, 11, MARGIN, y0 + 80, DW - 2 * MARGIN, 4, 0, CENTRE, DARK,
-                        "No starred drafts in this batch yet.\n\nTap any draft and tap ★ to mark your favorites."
+                        "No starred images in this batch yet.\n\nTap any image and tap ★ to favorite it."
                         if self.flt == "starred" else "No drafts here yet.")
         else:
-            cols, rows, per, ar = self._grid_spec(len(vis))
-            npages = max(1, (len(vis) + per - 1) // per)
-            self.page = min(self.page, npages - 1)
-            foot_y = (PAGER_Y - 6) if npages > 1 else (DH - 8)
-            avail_w = DW - 2 * edge
-            avail_h = foot_y - y0
-            # Fit exact aspect ratio tightly into the full available rectangle.
-            max_cw = (avail_w - (cols - 1) * gap) / cols
-            max_ch = (avail_h - (rows - 1) * gap) / rows
-            if max_cw / ar <= max_ch:
-                cw, ch = max_cw, max_cw / ar
-            else:
-                ch, cw = max_ch, max_ch * ar
-            grid_w = cols * cw + (cols - 1) * gap
-            x0 = (DW - grid_w) / 2.0
+            page_groups = groups[self.page * self.GROUPS_PER_PAGE : (self.page + 1) * self.GROUPS_PER_PAGE]
+            slot_h = (add_y - 10.0 - y0) / self.GROUPS_PER_PAGE
+            strip_gap = 6.0
+            cols = 4
+            cw = (DW - 2 * edge - (cols - 1) * strip_gap) / cols
 
-            page_slots = vis[self.page * per : (self.page + 1) * per]
-            for idx, s in enumerate(page_slots):
-                r, c = divmod(idx, cols)
-                cx, cy = x0 + c * (cw + gap), y0 + r * (ch + gap)
-                tid = s.get("take_id")
-                if tid:
-                    p = L.pic_path("grid", tid) if L.have_real("grid", tid) else ""
-                    d.image(p, cx, cy, cw, ch, 0, "…")
-                    if s.get("starred"): star_badge(d, cx + 18, cy + 18, True)
-                    if s.get("vote"):
-                        d.disc(cx + cw - 18, cy + 18, 15, WHITE)
-                        d.disc(cx + cw - 18, cy + 18, 12.5, BLACK)
-                        d.text_box(SEMI, 8.5, cx + cw - 30, cy + 6, 24, 24, CENTRE, WHITE, "+" if s["vote"] > 0 else "−")
-                    if s.get("label"):
-                        d.round_rect(cx + 4, cy + ch - 26, cw - 8, 22, 6, WHITE)
-                        d.text_box(SEMI, 7.8, cx + 8, cy + ch - 26, cw - 16, 22, CENTRE, BLACK,
-                                   self.app.fit_text(s["label"], SEMI, 7.8, cw - 16))
-                    d.hot_plain(100 + idx, cx, cy, cw, ch)
-                else:
-                    d.round_rect(cx, cy, cw, ch, 8, PALE)
-                    d.round_frame(cx, cy, cw, ch, 8, 1.2, GRAY)
-                    st_lbl = "#%d" % (s.get("index", idx) + 1)
-                    if s.get("status") == "running":
-                        st_lbl += "\n%d/%d" % (s.get("step") or 0, s.get("total_steps") or 0) if s.get("total_steps") else "\n…"
-                    elif s.get("status") == "queued": st_lbl += "\nQueued"
-                    elif s.get("status") == "cancelled": st_lbl += "\nStopped"
-                    elif s.get("status") == "failed": st_lbl += "\nFailed"
-                    if s.get("label"): st_lbl += "\n" + s["label"]
-                    d.text_wrap(SANS, 8.8, cx + 6, cy + ch / 2 - 28, cw - 12, 4, 0, CENTRE, DARK, st_lbl)
-            if npages > 1:
-                d.pager(PAGER_Y, self.page, npages)
+            for gi, g in enumerate(page_groups):
+                abs_gi = self.page * self.GROUPS_PER_PAGE + gi
+                gy = y0 + gi * slot_h
+                # Group header row: "1. Golden hour low angle"   "2 pics ›"
+                glabel = "%d. %s" % (abs_gi + 1, g.get("label") or ("Variety %d" % (abs_gi + 1)))
+                gslots = g.get("slots") or []
+                cnt_txt = "%d %s ›" % (len(gslots), "pic" if len(gslots) == 1 else "pics")
+                d.text_box(SEMI, 9.8, edge + 2, gy, DW - 2 * edge - 110, 30, LEFT, BLACK,
+                           self.app.fit_text(glabel, SEMI, 9.8, DW - 2 * edge - 110))
+                d.text_box(SEMI, 8.8, DW - edge - 104, gy, 102, 30, RIGHT, DARK, cnt_txt)
+                d.hot_plain(50 + gi, edge, gy - 2, DW - 2 * edge, 34)
 
-        if self.more_on:
-            mx, mw, mh = DW - MARGIN - 240, 240, 246
-            my = HEADER_H + 10
-            d.round_rect(mx, my, mw, mh, 16, WHITE)
-            d.round_frame(mx, my, mw, mh, 16, 2.5, BLACK)
-            d.text_box(SEMI, 10.5, mx + 16, my + 12, mw - 32, 28, LEFT, BLACK, "Queue More Drafts")
-            pill(d, 20, mx + 16, my + 48, mw - 32, 46, "+ 4 More", False, pt=10.0)
-            pill(d, 21, mx + 16, my + 102, mw - 32, 46, "+ 8 More", False, pt=10.0)
-            pill(d, 22, mx + 16, my + 156, mw - 32, 46, "+ 20 More", False, pt=10.0)
-            d.text_box(SANS, 8.5, mx + 16, my + 210, mw - 32, 24, CENTRE, DARK, "Tap outside to close")
+                # Strip of up to 3 seed thumbnails + "+ Seeds" tile
+                sy = gy + 32.0
+                ch = slot_h - 42.0
+                shown_slots = gslots[:3]
+                for si, s in enumerate(shown_slots):
+                    sx = edge + si * (cw + strip_gap)
+                    tid = s.get("take_id")
+                    st = s.get("status") or "queued"
+                    hot_id = 100 + gi * 4 + si
+                    if tid and L.have_real("grid", tid):
+                        d.image(L.pic_path("grid", tid), sx, sy, cw, ch, 0, None)
+                        if L.is_starred(tid, s.get("starred", False)):
+                            star_badge(d, sx + 20, sy + 20, True)
+                        d.hot_plain(hot_id, sx, sy, cw, ch)
+                    else:
+                        d.round_rect(sx, sy, cw, ch, 8, PALE if st == "queued" else WHITE)
+                        d.round_frame(sx, sy, cw, ch, 8, 1.5, GRAY if st == "queued" else BLACK)
+                        if st == "running":
+                            step, tot_s = int(s.get("step") or 0), int(s.get("total_steps") or 0)
+                            d.text_box(SEMI, 9.5, sx + 4, sy + ch / 2 - 20, cw - 8, 24, CENTRE, BLACK,
+                                       ("%d/%d" % (step, tot_s)) if tot_s else "Running")
+                            if tot_s > 0:
+                                d.progress_bar(sx + 14, sy + ch / 2 + 12, cw - 28, 6, step / float(tot_s))
+                        elif st == "failed":
+                            d.text_box(SANS, 9.0, sx + 4, sy, cw - 8, ch, CENTRE, DARK, "Failed")
+                        elif st == "cancelled":
+                            d.text_box(SANS, 9.0, sx + 4, sy, cw - 8, ch, CENTRE, GRAY, "Stopped")
+                        elif tid:
+                            d.text_box(SANS, 9.0, sx + 4, sy, cw - 8, ch, CENTRE, DARK, "Loading…")
+                            d.hot_plain(hot_id, sx, sy, cw, ch)
+                        else:
+                            d.text_box(SANS, 9.0, sx + 4, sy, cw - 8, ch, CENTRE, GRAY, "Queued")
+
+                # "+ Seeds" tile right after the last shown thumbnail (column len(shown_slots), max col 3)
+                if self.flt == "all":
+                    plus_col = min(3, len(shown_slots))
+                    px = edge + plus_col * (cw + strip_gap)
+                    if len(gslots) > 3:
+                        # Top half: "+N more ›" (opens GroupGrid), Bottom half: "+ Seeds"
+                        hh = (ch - 6.0) / 2.0
+                        d.round_rect(px, sy, cw, hh, 10, PALE)
+                        d.round_frame(px, sy, cw, hh, 10, 1.8, BLACK)
+                        d.text_box(SEMI, 9.5, px + 6, sy, cw - 12, hh, CENTRE, BLACK, "+%d more ›" % (len(gslots) - 3))
+                        d.hot(50 + gi, px, sy, cw, hh, 10)
+                        d.round_rect(px, sy + hh + 6.0, cw, hh, 10, WHITE)
+                        d.round_frame(px, sy + hh + 6.0, cw, hh, 10, 1.8, BLACK)
+                        d.text_box(SEMI, 9.5, px + 6, sy + hh + 6.0, cw - 12, hh, CENTRE, BLACK, "+ Seeds")
+                        d.hot(60 + gi, px, sy + hh + 6.0, cw, hh, 10)
+                    else:
+                        d.round_rect(px, sy, cw, ch, 10, WHITE)
+                        d.round_frame(px, sy, cw, ch, 10, 1.8, BLACK)
+                        d.text_box(BOLD, 16.0, px, sy + ch / 2 - 28, cw, 30, CENTRE, BLACK, "+")
+                        d.text_box(SEMI, 9.0, px + 4, sy + ch / 2 + 4, cw - 8, 26, CENTRE, DARK, "More seeds")
+                        d.hot(60 + gi, px, sy, cw, ch, 10)
+
+        # Bottom "+ Add Prompt Varieties" button
+        pill(d, 70, MARGIN, add_y, DW - 2 * MARGIN, add_h, "+ Make Another Prompt Variety", False, pt=10.5)
+        if npages > 1:
+            d.pager(PAGER_Y, self.page, npages)
 
     def tick(self):
-        L = self.app.L
-        L.kick()
+        self.app.L.kick()
         if int(self.batch.get("active") or 0) > 0:
-            self._poll(force=False)
-        self._fetch_done_thumbs()
+            self._poll(False)
 
     def event(self, e):
-        vis = self._visible_slots()
-        _, _, per, _ = self._grid_spec(len(vis))
-        npages = max(1, (len(vis) + per - 1) // per)
-        if e.type == "tap" and self.more_on:
-            if e.hot in (20, 21, 22): self._add_more([4, 8, 20][e.hot - 20]); return
-            self.more_on = False; self.app.redraw(RD_FAST); return
-        if e.type == "tap" and e.hot == HOT_BACK: self.app.pop(); return
+        groups = self._groups()
+        npages = max(1, (len(groups) + self.GROUPS_PER_PAGE - 1) // self.GROUPS_PER_PAGE)
+        if e.type == "tap" and e.hot == HOT_BACK:
+            self.app.pop()
+            return
         p = slate.pager_event(e, self.page, npages, PG_POP)
         if p is not None:
             if p >= 0 and p != self.page:
-                self.page = p; self._fetch_done_thumbs(); self.app.redraw(RD_FAST)
+                self.page = p
+                self._fetch_done_thumbs()
+                self.app.redraw(RD_FAST)
             return
-        if e.type != "tap": return
-        if e.hot == HOT_RIGHT:
-            if int(self.batch.get("active") or 0) > 0: self._stop_batch()
-            else: self.more_on = not self.more_on; self.app.redraw(RD_FAST)
+        if e.type != "tap":
+            return
+
+        active = int(self.batch.get("active") or 0)
+        if (e.hot == HOT_RIGHT and not active) or e.hot == 4:
+            # Re-open CreateScreen with EVERY saved variable of this batch!
+            self.app.push(CreateScreen, CreateDraft.from_batch(self.batch))
+            return
+        if e.hot == HOT_RIGHT and active:
+            self._stop_batch()
             return
         if 10 <= e.hot < 13:
             self.flt = ["all", "starred", "liked"][e.hot - 10]
             self.page = 0
-            self.app.redraw(RD_FAST); return
-        if 100 <= e.hot < 100 + per:
-            idx = self.page * per + (e.hot - 100)
-            if idx < len(vis) and vis[idx].get("take_id"):
-                done_items = [s for s in vis if s.get("take_id")]
-                chosen = vis[idx]["take_id"]
-                self.app.open_take_list(done_items, chosen, title=self.batch.get("title") or "Batch")
+            self.app.redraw(RD_FAST)
+            return
+
+        page_groups = groups[self.page * self.GROUPS_PER_PAGE : (self.page + 1) * self.GROUPS_PER_PAGE]
+        # Tap group header (or "+N more ›") -> GroupGridScreen
+        if 50 <= e.hot < 50 + len(page_groups):
+            g = page_groups[e.hot - 50]
+            self.app.push(GroupGridScreen, self.bid, g["node_id"], self.batch)
+            return
+        # Tap "+ Seeds" on a group -> ChoicePopup [1, 2, 4, 8]
+        if 60 <= e.hot < 60 + len(page_groups):
+            g = page_groups[e.hot - 60]
+            nid = g["node_id"]
+            opts = [(n, "+%d %s" % (n, "seed" if n == 1 else "seeds")) for n in MORE_SEED_CHOICES]
+            self.app.backdrop()
+            self.app.push(ChoicePopup, "More Seeds · " + (g.get("label") or "Group")[:18], opts, 2,
+                          lambda n, nid=nid: self._add_group_seeds(nid, n), 2)
+            return
+        # Tap "+ Make Another Prompt Variety" -> AddVarietiesScreen
+        if e.hot == 70:
+            def after_added(new_batch):
+                self.batch = new_batch
+                self.flt = "all"
+                new_groups = self._groups()
+                self.page = max(0, (len(new_groups) - 1) // self.GROUPS_PER_PAGE)
+                self._fetch_done_thumbs()
+                self.app.redraw(RD_FAST)
+            self.app.push(AddVarietiesScreen, self.batch, after_added)
+            return
+        # Tap a thumbnail inside a group strip -> View
+        if 100 <= e.hot < 100 + self.GROUPS_PER_PAGE * 4:
+            gi = (e.hot - 100) // 4
+            si = (e.hot - 100) % 4
+            if gi < len(page_groups):
+                gslots = page_groups[gi].get("slots") or []
+                if si < len(gslots) and gslots[si].get("take_id"):
+                    chosen_tid = gslots[si]["take_id"]
+                    done_items = []
+                    for g in groups:
+                        for s in (g.get("slots") or []):
+                            if s.get("take_id"):
+                                done_items.append(s)
+                    self.app.open_take_list(done_items, chosen_tid, title=self.batch.get("title") or "")

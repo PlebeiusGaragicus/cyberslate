@@ -1,15 +1,12 @@
 """
-Images (app id: photos) — First-class AI image studio & gallery for the CyberSlate,
-backed natively by ABVStudio's canvases, GPU queue, Qwen4 MoE prompt compiler, and mflux engines.
+Images (app id: photos) — Voice + Finger Sketch AI image studio & gallery for the CyberSlate,
+backed natively by ABVStudio's canvases, GPU queue, Qwen4 MoE prompt compiler & auto-router,
+and mflux engines.
 
-Tabs on Home (ImagesHome):
-  - Studio:    Quick-start templates (Freeform, Character Sheet, Location, Prop, Compose Scene,
-               Portrait) + live & recent batches with progress and 1-tap resume.
-  - Favorites: Fast cross-canvas browser over ALL images with Starred / Liked / All scope,
-               Asset Kind (Character / Scene / Prop), Tag chips, and Search.
-  - Gallery:   Every ABVStudio canvas as an album (All / Tests / Screenshots), justified mosaic,
-               offline caching, and per-album Starred / Liked filter.
-  - Screenshots (when present): local power-button screenshots, with popup confirm Delete.
+Home (ImagesHome, Agent-style):
+  - Top hero buttons: [+ Create]  |  [★ Favorites]
+  - Middle: Recent batches › (live & recent prompt-grouped batches)
+  - Bottom: Gallery › (Albums / Lab Tests / Screenshots) + packed mosaic of recent images
 
 Full-screen View:
   - Bottom bar: ‹  N/M  ★  👎  👍  Refine  Info  ›  (screenshots: Delete in place of ★/votes)
@@ -21,6 +18,7 @@ Full-screen View:
 import json
 import math
 import os
+import re
 import struct
 import time
 
@@ -47,11 +45,15 @@ HOT_STATUS, HOT_TAB0, HOT_CARD0 = 1, 50, 100
 def f32(v): return struct.unpack("f", struct.pack("f", v))[0]
 
 
-def safe_id(s):
-    return bool(s) and s[0] != "." and all(c.isascii() and (c.isalnum() or c in "_-.") for c in s)
+SAFE_ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
+
+
+def safe_id(s):   # (letters, digits, _ - . and not a leading dot: a regex, the Kindle reads 200 albums' at each list)
+    return bool(s) and SAFE_ID.fullmatch(s) is not None
 
 
 def unesc(s):
+    if "\\" not in s: return s
     out, i = [], 0
     while i < len(s):
         if s[i] == "\\" and i + 1 < len(s):
@@ -75,11 +77,19 @@ def read_text(p, limit=None):
 
 
 class Album:
-    def __init__(self):
+    def __init__(self, lib=None):
         self.id = self.title = self.kind = self.cover = ""
         self.count = self.cw = self.ch = 0
         self.updated = 0
-        self.filled = False
+        self._lib, self._filled = lib, None
+
+    @property
+    def filled(self):   # (its pictures all here: read when first wanted, not for every album at each load)
+        if self._filled is None: self._filled = bool(self._lib and self._lib.filled(self.id, self.updated, "grid"))
+        return self._filled
+
+    @filled.setter
+    def filled(self, v): self._filled = bool(v)
 
 
 class Photo:
@@ -186,18 +196,81 @@ class Lib:
         self.apage, self.ppage = 0, 0
         self.view_i, self.want_view = 0, -1
         self.net = None
-        # Studio state (cached from /studio/capabilities, /studio/batches, /studio/assets)
+        # Studio state (cached from /studio/capabilities, /studio/batches, /studio/recent, /studio/assets)
         self.caps = {}
         self.batches = []
+        self.recent_items = []
         self.fav_items = []
         self.fav_tags = []
         self.star_map = {}   # tid -> bool (hydrated from studio/assets & local actions)
         self.studio_loaded_at = -1e12
         self.studio_busy = False
+        self.pic_drawn_at, self.pic_due = -1e12, 0.0
+        self.albums_key, self.alayout_dirty = None, True
 
     def ensure_net(self):
-        if self.net is None: self.net = net.Net(self.app)
+        if self.net is None:
+            self.net = net.Net(self.app)
+            self.net.on_pic = self.pic_came
         return self.net
+
+    def note_sizes(self):
+        """What is known of the pictures' shapes, for their thumbnails' widths (net.thumb_w): the recent ones, the
+        favourites, the album open, the albums' covers, and the lists of the screens open (a batch's slots)."""
+        sz = self.ensure_net().sizes
+        def put(i, w, h):
+            if i and w and h: sz[i] = (int(w), int(h))
+        for it in self.recent_items + self.fav_items: put(it.get("id"), it.get("width"), it.get("height"))
+        for p in self.photos: put(p.id, p.w, p.h)
+        for a in self.albums: put(a.cover, a.cw, a.ch)
+        for scr in self.app.stack:
+            b = getattr(scr, "batch", None)
+            for it in (b.get("slots") or []) if isinstance(b, dict) else []:
+                put(it.get("take_id"), it.get("width"), it.get("height"))
+            for it in getattr(scr, "items", None) or []:
+                if isinstance(it, dict): put(it.get("take_id") or it.get("id"), it.get("width"), it.get("height"))
+
+    def shows_pics(self, top):   # (a screen of thumbnails: drawn again as they come)
+        return isinstance(top, (ImagesHome, GalleryScreen, FavoritesScreen, BatchesListScreen, AlbumScreen, BatchScreen,
+                                studio_ui.GroupGridScreen, studio_ui.AssetPickerScreen))
+
+    def pic_came(self, kind, pid):
+        """A thumbnail came while its job runs: the screen drawn again soon, not only when the job's last one is in;
+        Home settles instead (ImagesHome.settle)."""
+        top = self.app.top()
+        if kind != "grid" or isinstance(top, ImagesHome): return
+        if self.job != "fill" or self.page_waits: self.pic_redraw_soon()
+
+    PIC_IDLE, PIC_EVERY = 1.5, 1.5
+
+    def pic_redraw_soon(self):
+        """Pictures came for the screen in front: drawn in one go for those that come together, at most every
+        PIC_EVERY s (each is a refresh of the panel), and never within PIC_IDLE s of a touch (what's under the finger
+        doesn't move as it taps)."""
+        if self.pic_due: return
+        self.pic_due = time.monotonic()
+        self.app.after(max(0.3, self.pic_drawn_at + self.PIC_EVERY - self.pic_due), self.pic_redraw)
+
+    def pic_redraw(self):
+        due, self.pic_due = self.pic_due, 0.0
+        if self.pic_drawn_at > due: return   # (drawn since)
+        idle = self.app.idle_for()
+        if idle < self.PIC_IDLE:
+            self.pic_due = due
+            self.app.after(self.PIC_IDLE - idle + 0.05, self.pic_redraw)
+            return
+        top = self.app.top()
+        if self.shows_pics(top) and not isinstance(top, ImagesHome):
+            self.pic_drawn_at = time.monotonic()
+            self.app.redraw(RD_FAST)
+
+    def want_pics(self, ids, most=16):
+        """Thumbnails this screen shows, first first: asked for (with the ones a running job is fetching left out)."""
+        busy = set(self.started_ids.split()) if self.busy and self.job == "thumbs" else set()
+        ids = [i for i in dict.fromkeys(ids) if i and i not in busy and not self.have("grid", i)][:most]
+        s = " ".join(ids)
+        if s and s == self.zero_ids and time.monotonic() - self.thumbs_failed_at < 60: return   # (they failed just now)
+        if s and s != self.want_thumbs: self.want_thumbs = s; self.kick()
 
     def pdir(self, sub=None): return os.path.join(self.app.data, sub) if sub else self.app.data
     def pic_path(self, sub, pid):
@@ -223,27 +296,35 @@ class Lib:
         self.caps = n.load_json("studio/capabilities.json", {}) or {}
         b = n.load_json("studio/batches.json", {}) or {}
         self.batches = b.get("batches") or []
+        rc = n.load_json("studio/recent.json", {}) or {}
+        self.recent_items = rc.get("items") or []
         a = n.load_json("studio/assets-starred.json", {}) or n.load_json("studio/assets-all.json", {}) or {}
         self.fav_items = a.get("items") or []
         self.fav_tags = a.get("tags") or []
-        for it in self.fav_items:
-            if it.get("starred"): self.star_map[it["id"]] = True
+        for it in self.fav_items + self.recent_items:
+            if it.get("starred"):
+                self.star_map[it["id"]] = True
 
-    def refresh_studio(self, on_done=None):
+    def refresh_studio(self, on_done=None, on_recent=None):
+        """The studio's recent pictures, then its batches and capabilities (ON_RECENT: when the first are in)."""
         if not self.app.wifi()[1] or self.studio_busy:
-            if on_done: on_done()
+            if on_done:
+                on_done()
             return
         self.studio_busy = True
         self.studio_loaded_at = time.monotonic()
         n = self.ensure_net()
-        pending = {"n": 2}
+        pending = {"n": 3}
 
         def finish_one():
             pending["n"] -= 1
             if pending["n"] <= 0:
                 self.studio_busy = False
-                if on_done: on_done()
+                if on_done:
+                    on_done()
                 elif isinstance(self.app.top(), ImagesHome):
+                    self.app.top().settle()
+                elif isinstance(self.app.top(), BatchesListScreen):
                     self.app.redraw(RD_FAST)
 
         def got_caps(ok, data, err):
@@ -256,8 +337,24 @@ class Lib:
                 self.batches = data.get("batches") or []
             finish_one()
 
-        n.studio_caps(got_caps)
-        n.studio_batches(got_batches)
+        def got_recent(ok, data, err):
+            if ok and isinstance(data, dict):
+                self.recent_items = data.get("items") or []
+                for it in self.recent_items:
+                    if it.get("starred"):
+                        self.star_map[it["id"]] = True
+            finish_one()
+
+        def first(ok, data, err):   # (one request first: a refused key is sent once, not three times at once)
+            got_recent(ok, data, err)
+            if ok:
+                n.studio_batches(got_batches)
+                n.studio_caps(got_caps)
+                if on_recent: on_recent()
+            else:
+                pending["n"] = 1
+                finish_one()
+        n.studio_recent(first)
 
     def remember_batch(self, b):
         if not isinstance(b, dict) or not b.get("id"): return
@@ -321,9 +418,16 @@ class Lib:
         return sorted(ids, reverse=True)[:2000]
 
     def albums_load(self):
+        """albums.tsv read into self.albums (again only when it or the screenshots changed: 210 albums cost ~0.3 s on
+        the Kindle); whether each is filled is read when wanted, Gallery's layout made when Gallery draws."""
+        shots = self.shots_list()
+        try: st = os.stat(self.pdir("albums.tsv")); tsv = (st.st_mtime_ns, st.st_size, st.st_ino)
+        except OSError: tsv = None
+        key = (tsv, len(shots), shots[0] if shots else "", self.gallery_sub)
+        if key == self.albums_key: return
+        self.albums_key, self.alayout_dirty = key, True
         self.albums, self.shown = [], []
         b = read_text(self.pdir("albums.tsv"), 256 * 1024) or ""
-        shots = self.shots_list()
         if shots:
             a = Album()
             a.id, a.title, a.kind, a.cover = LOCAL_ALBUM, "Screenshots", "local", shots[0]
@@ -333,18 +437,16 @@ class Lib:
             if not l: continue
             f = (l.split("\t", 7) + ["-"] * 8)[:8]
             if len(l.split("\t")) < 6 or not safe_id(f[0]): continue
-            a = Album()
+            a = Album(self)
             a.id, a.title, a.kind, a.cover = f[0], unesc(field(f[1])), field(f[2]), field(f[5])
             if not safe_id(a.cover): a.cover = ""
             a.count = int(f[3] or 0) if f[3].lstrip("-").isdigit() else 0
             a.updated = int(f[4]) if f[4].lstrip("-").isdigit() else 0
             a.cw = int(f[6]) if f[6].isdigit() else 0
             a.ch = int(f[7]) if f[7].isdigit() else 0
-            a.filled = self.filled(a.id, a.updated, "grid")
             self.albums.append(a)
         # gallery_sub: 0 = All canvases, 1 = Tests (kind=lab)
         self.shown = [i for i, a in enumerate(self.albums) if a.kind != "local" and (self.gallery_sub == 0 or a.kind == "lab")]
-        self.albums_layout()
 
     def album_of(self, aid): return next((a for a in self.albums if a.id == aid), None)
 
@@ -361,10 +463,12 @@ class Lib:
             if s and s[0] > 0 and s[1] > 0: return s[0] / s[1]
         return 1.5
 
-    def albums_layout(self):
+    def albums_layout(self):   # (Gallery's mosaic of every album: made when it's drawn and something changed)
+        if not self.alayout_dirty: return
+        self.alayout_dirty = False
         keep = self.afirst[self.apage] if self.apage < len(self.afirst) else 0
         n = min(len(self.shown), MAXSHOW)
-        y0 = HEADER_H + 104
+        y0 = HEADER_H + 60
         self.acells, self.afirst = mosaic([self.cover_aspect(self.albums[self.shown[k]]) for k in range(n)], y0, PAGER_Y - 8 - y0)
         self.apage = self.acells[keep][4] if 0 <= keep < n else 0
 
@@ -444,24 +548,30 @@ class Lib:
                     self.refresh_studio()
         elif self.job == "album" and ok: self.photos_load()
         elif self.job == "thumbs" and ok:
-            if isinstance(top, ImagesHome) and self.home_tab == 2: self.albums_layout()
+            came = set(self.started_ids.split())
+            if any(a.cover in came and not (a.cw and a.ch) for a in self.albums):
+                self.alayout_dirty = True   # (a cover whose shape the list didn't say: Gallery laid out again)
         if self.job == "thumbs" and ok and n == 0: self.zero_ids, self.thumbs_failed_at = self.started_ids, time.monotonic()
+        if self.job == "thumbs": self.started_ids = ""
         if self.job == "fill":
             fa = self.album_of(self.fill_id)
             if not ok: self.fill_paused_at = time.monotonic()
             elif fa: fa.filled = self.filled(fa.id, fa.updated, "grid")
-            if ok and fa and not fa.filled and not self.filled(fa.id, fa.updated, "full"): self.fill_paused_at = time.monotonic()
+            if ok and fa and "more" not in words and not fa.filled and not self.filled(fa.id, fa.updated, "full"):
+                self.fill_paused_at = time.monotonic()
             if ok and n > 0 and self.fill_id == self.cur_album and isinstance(top, AlbumScreen) and self.tsv_mtime() != self.photos_mtime:
                 self.photos_load()
         elif self.job == "full" and isinstance(top, View): top.arrived()
-        if isinstance(top, (ImagesHome, AlbumScreen, BatchScreen, studio_ui.AssetPickerScreen)) and (self.job != "fill" or (n > 0 and self.page_waits)):
-            self.app.redraw(RD_FAST)
-        elif self.job == "fill" and isinstance(top, ImagesHome) and self.home_tab == 2:
+        if isinstance(top, ImagesHome): top.settle()
+        elif self.shows_pics(top) and (self.job != "fill" or (n > 0 and self.page_waits)):
+            self.pic_redraw_soon()
+        elif self.job == "fill" and isinstance(top, GalleryScreen):
             top.status_repaint()
         self.kick()
 
     def start(self, what, args):
         self.job, self.started_args, self.busy = what, args, True
+        if what == "list": self.listed_at = time.monotonic()   # (not asked again by a tick while it runs)
         self.ensure_net().run(args, self.done)
 
     def kick(self):
@@ -478,7 +588,8 @@ class Lib:
             self.want_album = False
             self.start("album", ["album", self.cur_album])
         elif self.want_thumbs:
-            a, self.started_ids, self.want_thumbs = ["get", "600"] + self.want_thumbs.split(), self.want_thumbs, ""
+            a, self.started_ids, self.want_thumbs = ["get", "thumb"] + self.want_thumbs.split(), self.want_thumbs, ""
+            self.note_sizes()
             self.start("thumbs", a)
         elif self.want_list:
             self.want_list = False
@@ -486,7 +597,8 @@ class Lib:
         elif self.want_ahead:
             a, self.want_ahead = ["get", "1072", self.want_ahead], ""
             self.start("full", a)
-        elif time.monotonic() - self.fill_paused_at > 60:
+        elif time.monotonic() - self.fill_paused_at > 60 and self.listed_at > 0 and not self.studio_busy:
+            # (the background fill only after this open's list, and not ahead of the studio's first requests)
             c = self.album_of(self.cur_album) if self.cur_album else None
             aid, kind = None, "grid"
             if c and not c.filled: aid = c.id
@@ -546,7 +658,7 @@ class Lib:
         self.app.preload(items)
 
 
-# ---- Images Home: Studio | Favorites | Gallery (| Screenshots) -------------------------------------------------------
+# ---- Images Home: Agent-style ([ + Create ] | [ ★ Favorites ] -> Recent batches › -> Gallery › + recent mosaic) -----
 class ImagesHome(Screen):
     name, ticks = "photos", True
 
@@ -557,10 +669,381 @@ class ImagesHome(Screen):
         L.apage = 0
         L.albums_load()
         L.was_online = self.app.wifi()[1]
-        L.ask_list()
-        self.status_x = 0
-        # Favorites filter state
-        self.fav_scope = "starred"   # "starred" | "liked" | "all"
+        self.rcells, self.rfirst = [], [0]
+        self.recent_mode = "recent"   # "recent" | "albums"
+        self.take_view()
+        if L.was_online: self.refresh()
+        else: L.ask_list()   # (when Wi-Fi comes)
+
+    # ---- what the screen shows: the view, taken from the newest data only when it has settled (2026-12-08, the user:
+    # "a pet peeve where the UI settles.. then updates and flashes a change right as I tap"). The Home opens on what
+    # was kept; what comes from ABVStudio waits until its first page's pictures are here (decoded ahead, kept by
+    # rossini for the next opens) and nobody has touched the screen for SETTLE_IDLE s, then shows in one redraw.
+    SETTLE_IDLE, SETTLE_WAIT = 2.0, 20.0
+
+    def take_view(self):
+        L = self.app.L
+        self.view_recent, self.view_batches = list(L.recent_items[:24]), list(L.batches)
+        self.view_status = self.status_key()
+        self.fresh_at = self.swap_at = 0.0
+        self.drawn_missing = set()
+
+    def status_key(self):
+        st = self.app.L.status_line()
+        return "" if st == "Syncing…" else st   # (a sync starting and ending isn't worth a refresh)
+
+    @staticmethod
+    def recent_key(items): return [(it.get("id"), bool(it.get("starred")), it.get("vote") or 0) for it in items[:24]]
+
+    @staticmethod
+    def batches_key(bs):
+        return [(b.get("id"), b.get("title"), b.get("done"), b.get("total"), b.get("active"), b.get("cover_take_id"),
+                 b.get("group_count")) for b in bs[:2]] + [len(bs)]
+
+    def newer(self):
+        L = self.app.L
+        return (self.recent_key(L.recent_items) != self.recent_key(self.view_recent)
+                or self.batches_key(L.batches) != self.batches_key(self.view_batches)
+                or self.status_key() != self.view_status
+                or any(L.have("grid", i) for i in self.drawn_missing))
+
+    def mosaic_y(self, batches):   # (where the mosaic starts: as draw() lays the screen out)
+        y = HEADER_H + 14 + 74.0 + 18
+        if batches: y += 36 + len(batches[:2]) * 72.0 + 8
+        return y + 40
+
+    def cells_of(self, recent, batches):   # (the first page's [(id, x, y, w, h)] for RECENT under BATCHES)
+        items = recent[:24]
+        y0 = self.mosaic_y(batches)
+        if not items or DH - 14 - y0 < 90: return []
+        cells, _ = mosaic([(it.get("width") or 4) / max(1, it.get("height") or 3) for it in items], y0, DH - 14 - y0)
+        return [(items[k].get("id"), c[0], c[1], c[2], c[3]) for k, c in enumerate(cells) if c[4] == 0]
+
+    def settle(self):
+        L = self.app.L
+        if self.app.top() is not self or not self.newer():
+            self.fresh_at = self.swap_at = 0.0
+            return
+        now = time.monotonic()
+        if not self.fresh_at: self.fresh_at = now
+        new = self.cells_of(L.recent_items, L.batches)
+        covers = [b.get("cover_take_id") for b in L.batches[:2] if b.get("cover_take_id")]
+        missing = [c[0] for c in new if not L.have("grid", c[0])] + [i for i in covers if not L.have("grid", i)]
+        if missing and now - self.fresh_at < self.SETTLE_WAIT:   # (its pictures first: one change, not a few)
+            L.want_pics(missing, 24)
+            return
+        if self.app.idle_for() < self.SETTLE_IDLE: return
+        if not self.swap_at:   # (decoded ahead, so the swap's redraw doesn't hold the screen)
+            ahead = [(L.pic_path("grid", i), x, y, w, h) for i, x, y, w, h in new if L.have_real("grid", i)]
+            ahead += [(L.pic_path("grid", i), 0, 0, 50, 50) for i in covers if L.have_real("grid", i)]
+            self.app.preload(ahead)
+            self.swap_at = now + 0.4 + 0.06 * len(ahead)
+            return
+        if now < self.swap_at: return
+        self.take_view()
+        self.app.redraw(RD_FAST)
+
+    def refresh(self):
+        """What the screen shows first: the studio's batches and recent pictures (three requests at once), then their
+        thumbnails, then the gallery's sync (queued votes, the albums' list), which only Gallery's count waits for."""
+        self.app.L.refresh_studio(on_done=self.studio_came, on_recent=self.recent_came)
+
+    def recent_came(self):   # (the newest pictures asked for at once, while the batches and capabilities come)
+        self.ask_pics()
+        self.settle()
+
+    def studio_came(self):
+        self.ask_pics(then_list=True)
+        self.settle()
+
+    def ask_pics(self, then_list=False):   # (what this screen shows or will: batches' covers, the mosaic's first page)
+        L = self.app.L
+        if self.app.top() is self:
+            ids = [b.get("cover_take_id") for b in (L.batches[:2] + self.view_batches[:2])]
+            ids += [c[0] for c in self.cells_of(L.recent_items, L.batches)]
+            mode, items = self._mosaic_items()
+            n0 = sum(1 for c in self.rcells if c[4] == 0) or 12
+            ids += [it.get("id") for it in items[:n0]] if mode == "recent" else [a.cover for a in items[:n0]]
+            L.want_pics(ids, 32)
+        if then_list: L.ask_list()
+
+    def resume(self):   # (back from another screen: it's drawn anew anyway, so the newest is shown)
+        L = self.app.L
+        L.albums_load()
+        self.take_view()
+        if self.app.wifi()[1]:
+            L.refresh_studio(on_done=self.settle)
+
+    def have_shots(self):
+        return bool(self.app.L.albums) and self.app.L.albums[0].kind == "local"
+
+    def _mosaic_items(self):
+        L = self.app.L
+        if self.view_recent:
+            return "recent", self.view_recent[:24]
+        return "albums", [L.albums[k] for k in L.shown[:16]]
+
+    def _layout_recent(self, y0):
+        mode, items = self._mosaic_items()
+        self.recent_mode = mode
+        if not items or DH - 14 - y0 < 90:
+            self.rcells, self.rfirst = [], [0]
+            return
+        if mode == "recent":
+            asps = [(it.get("width") or 4) / max(1, it.get("height") or 3) for it in items]
+        else:
+            asps = [self.app.L.cover_aspect(a) for a in items]
+        self.rcells, self.rfirst = mosaic(asps, y0, DH - 14 - y0)
+
+    def draw(self, d):
+        L = self.app.L
+        w = DW - 2 * MARGIN
+        d.clear(WHITE)
+        d.header("Images", "Shots" if self.have_shots() else None, HOT_RIGHT if self.have_shots() else 0)
+
+        # ---- Top Hero Row: [ + Create ]  |  [ ★ Favorites ] ----
+        y = HEADER_H + 14
+        hb = 74.0
+        hw = (w - 14.0) / 2.0
+        # + Create (solid primary)
+        d.round_rect(MARGIN, y, hw, hb, 18, BLACK)
+        d.text_box(SEMI, 13.0, MARGIN + 12, y, hw - 24, hb, CENTRE, WHITE, "+ Create")
+        d.hot(200, MARGIN, y, hw, hb, 18)
+        # ★ Favorites (outlined)
+        fx = MARGIN + hw + 14.0
+        d.round_rect(fx, y, hw, hb, 18, WHITE)
+        d.round_frame(fx, y, hw, hb, 18, 2.2, BLACK)
+        d.text_box(SEMI, 13.0, fx + 12, y, hw - 24, hb, CENTRE, BLACK, "★ Favorites")
+        d.hot(201, fx, y, hw, hb, 18)
+        y += hb + 18
+
+        # ---- Optional Recent Batches strip (up to 2 compact rows, like Agent's "Recent chats ›") ----
+        self.drawn_missing = set()
+        batches = self.view_batches
+        if batches:
+            d.text_box(SEMI, 10.5, MARGIN, y, w - 120, 32, LEFT, BLACK, "Recent batches")
+            d.text_box(SEMI, 9.2, DW - MARGIN - 120, y, 120, 32, RIGHT, DARK, "All (%d) ›" % len(batches))
+            d.hot_plain(205, MARGIN, y - 4, w, 38)
+            y += 36
+            bh = 64.0
+            for i, b in enumerate(batches[:2]):
+                by = y + i * (bh + 8.0)
+                active = int(b.get("active") or 0)
+                d.round_rect(MARGIN, by, w, bh, 12, WHITE)
+                d.round_frame(MARGIN, by, w, bh, 12, 2.2 if active else 1.5, BLACK if active else GRAY)
+                cid = b.get("cover_take_id") or ""
+                if cid and L.have_real("grid", cid):
+                    d.image(L.pic_path("grid", cid), MARGIN + 7, by + 7, 50, 50, 0, None)
+                else:
+                    if cid: self.drawn_missing.add(cid)
+                    d.round_rect(MARGIN + 7, by + 7, 50, 50, 8, PALE)
+                    d.text_box(SEMI, 8.5, MARGIN + 7, by + 7, 50, 50, CENTRE, DARK, "…" if active else "★")
+                tx = MARGIN + 68
+                title = self.app.fit_text(b.get("title") or "Untitled", SEMI, 10.5, DW - MARGIN - tx - 86)
+                d.text_box(SEMI, 10.5, tx, by + 7, DW - MARGIN - tx - 86, 26, LEFT, BLACK, title)
+                gc = int(b.get("group_count") or 1)
+                done, tot = int(b.get("done") or 0), int(b.get("total") or 0)
+                sub = "%d %s · %d/%d" % (gc, "variety" if gc == 1 else "varieties", done, tot)
+                if active:
+                    eta = fmt_eta(b.get("est_remaining_s"))
+                    sub += (" · " + eta) if eta else " running"
+                d.text_box(SANS, 8.6, tx, by + 35, DW - MARGIN - tx - 86, 22, LEFT, DARK, sub)
+                d.text_box(SEMI, 9.0, DW - MARGIN - 80, by, 68, bh, RIGHT, BLACK if active else DARK,
+                           "Live ›" if active else "Open ›")
+                d.hot(220 + i, MARGIN, by, w, bh, 12)
+            y += len(batches[:2]) * (bh + 8.0) + 8
+
+        # ---- Gallery › Header + Packed Mosaic of Recent Images ----
+        st_err = L.status_line()
+        self.view_status = self.status_key()
+        d.text_box(SEMI, 10.8, MARGIN, y, 220, 34, LEFT, BLACK, "Gallery ›")
+        d.hot_plain(206, MARGIN, y - 4, 240, 40)
+        if st_err:
+            d.text_box(SANS, 8.5, MARGIN + 230, y + 2, w - 230, 30, RIGHT, DARK,
+                       self.app.fit_text(st_err, SANS, 8.5, w - 230))
+            d.hot_plain(HOT_STATUS, MARGIN + 230, y - 4, w - 230, 40)
+        else:
+            cnt_lbl = "%d albums ›" % len(L.shown) if L.shown else "Albums ›"
+            d.text_box(SEMI, 9.2, DW - MARGIN - 180, y + 2, 180, 30, RIGHT, DARK, cnt_lbl)
+            d.hot_plain(206, DW - MARGIN - 180, y - 4, 180, 40)
+        y += 40
+
+        self._layout_recent(y)
+        mode, items = self._mosaic_items()
+        if not items:
+            d.round_rect(MARGIN, y + 8, w, 200, 14, PALE)
+            d.text_wrap(SANS, 10.5, MARGIN + 24, y + 40, w - 48, 5, 0, CENTRE, DARK,
+                        "No images yet.\n\nTap + Create above to speak an idea or draw a rough sketch.")
+            return
+
+        if mode == "recent":
+            pid = lambda k: items[k]["id"]
+            self.drawn_missing |= {pid(k) for k in range(len(self.rcells)) if self.rcells[k][4] == 0 and not L.have("grid", pid(k))}
+            L.page_waits = bool(self.drawn_missing)
+            def mark_r(idx, c):
+                it = items[idx]
+                if L.is_starred(it["id"], it.get("starred", False)):
+                    star_badge(d, f32(c[0] + 20), f32(c[1] + 20), True)
+                if it.get("vote"):
+                    vote_mark(d, f32(f32(c[0] + c[2]) - 20), f32(c[1] + 20), it["vote"])
+            L.cell_ops(d, self.rcells, self.rfirst, 0, pid, lambda k: "…", mark_r)
+        else:
+            cover = lambda k: items[k].cover
+            self.drawn_missing |= {items[k].cover for k in range(len(self.rcells))
+                                   if self.rcells[k][4] == 0 and items[k].cover and not L.have("grid", items[k].cover)}
+            L.page_waits = bool(self.drawn_missing)
+            L.cell_ops(d, self.rcells, self.rfirst, 0, cover,
+                       lambda k: "…" if cover(k) and not L.have("grid", cover(k)) else L.short_title(items[k]))
+
+    def event(self, e):
+        L = self.app.L
+        if e.type != "tap":
+            return
+        if e.hot == HOT_BACK:
+            self.app.pop()
+            return
+        if e.hot == HOT_RIGHT and self.have_shots():
+            L.cur_album = LOCAL_ALBUM
+            self.app.push(AlbumScreen)
+            return
+        if e.hot == HOT_STATUS:
+            L.ask_list()
+            L.refresh_studio()
+            self.app.redraw(RD_FAST)
+            return
+        if e.hot == 200:
+            self.app.push(CreateScreen, CreateDraft("freeform", "photo_color"))
+            return
+        if e.hot == 201:
+            self.app.push(FavoritesScreen)
+            return
+        if e.hot == 205:
+            self.app.push(BatchesListScreen)
+            return
+        if e.hot == 206:
+            self.app.push(GalleryScreen)
+            return
+        if 220 <= e.hot < 230:
+            idx = e.hot - 220
+            if idx < len(self.view_batches):
+                b = self.view_batches[idx]
+                self.app.push(BatchScreen, b["id"], b)
+            return
+        mode, items = self._mosaic_items()
+        if HOT_CARD0 <= e.hot < HOT_CARD0 + len(items):
+            idx = e.hot - HOT_CARD0
+            if mode == "recent":
+                self.app.open_take_list(items, items[idx]["id"], title="Recent")
+            else:
+                L.cur_album = items[idx].id
+                self.app.push(AlbumScreen)
+
+    def tick(self):
+        L = self.app.L
+        on = self.app.wifi()[1]
+        self.ask_pics()
+        self.settle()
+        if on and not L.was_online: self.refresh()
+        elif on and not L.studio_busy and time.monotonic() - L.listed_at > 600:
+            L.ask_list()
+        else:
+            L.kick()
+        L.was_online = on   # (Wi-Fi's word in the header: settle() shows it, when the screen is left alone)
+
+
+# ---- All Recent Batches Screen ---------------------------------------------------------------------------------------
+class BatchesListScreen(Screen):
+    name, ticks = "photos-batches", True
+    PER = 7
+
+    def __init__(self, app):
+        Screen.__init__(self, app)
+        self.page = 0
+
+    def enter(self):
+        if self.app.wifi()[1]:
+            self.app.L.refresh_studio()
+
+    def resume(self):
+        if self.app.wifi()[1]:
+            self.app.L.refresh_studio()
+
+    def draw(self, d):
+        L = self.app.L
+        w = DW - 2 * MARGIN
+        d.clear(WHITE)
+        d.header("Recent Batches", "+ Create", HOT_RIGHT)
+        if not L.batches:
+            d.text_wrap(SANS, 11, MARGIN, HEADER_H + 120, w, 4, 0, CENTRE, DARK,
+                        "No studio batches yet.\n\nTap + Create to generate your first set of prompt varieties.")
+            return
+        npages = max(1, (len(L.batches) + self.PER - 1) // self.PER)
+        self.page = min(self.page, npages - 1)
+        items = L.batches[self.page * self.PER : (self.page + 1) * self.PER]
+        y = HEADER_H + 14
+        bh = 104.0
+        for i, b in enumerate(items):
+            by = y + i * (bh + 10.0)
+            active = int(b.get("active") or 0)
+            d.round_rect(MARGIN, by, w, bh, 14, WHITE)
+            d.round_frame(MARGIN, by, w, bh, 14, 2.4 if active else 1.6, BLACK if active else GRAY)
+            cid = b.get("cover_take_id") or ""
+            if cid and L.have_real("grid", cid):
+                d.image(L.pic_path("grid", cid), MARGIN + 10, by + 10, 84, 84, 0, None)
+            else:
+                d.round_rect(MARGIN + 10, by + 10, 84, 84, 10, PALE)
+                d.text_box(SEMI, 9.5, MARGIN + 10, by + 10, 84, 84, CENTRE, DARK, "…" if active else "Batch")
+            tx = MARGIN + 106
+            title = self.app.fit_text(b.get("title") or "Untitled", SEMI, 11.5, DW - MARGIN - tx - 86)
+            d.text_box(SEMI, 11.5, tx, by + 10, DW - MARGIN - tx - 86, 28, LEFT, BLACK, title)
+            gc = int(b.get("group_count") or 1)
+            done, tot = int(b.get("done") or 0), int(b.get("total") or 0)
+            sub = "%d %s · %d/%d ready" % (gc, "variety" if gc == 1 else "varieties", done, tot)
+            if active:
+                eta = fmt_eta(b.get("est_remaining_s"))
+                if eta:
+                    sub += " · " + eta
+            d.text_box(SANS, 9.0, tx, by + 42, DW - MARGIN - tx - 20, 22, LEFT, DARK, sub)
+            if active and tot > 0:
+                d.progress_bar(tx, by + 74, DW - MARGIN - tx - 18, 8, done / float(tot))
+            else:
+                d.text_box(SANS, 8.2, tx, by + 68, DW - MARGIN - tx - 20, 22, LEFT, GRAY, b.get("project_name") or "")
+            d.text_box(SEMI, 9.0, DW - MARGIN - 80, by + 12, 68, 26, RIGHT, BLACK if active else DARK, "Live" if active else "Open ›")
+            d.hot(100 + i, MARGIN, by, w, bh, 14)
+        if npages > 1:
+            d.pager(PAGER_Y, self.page, npages)
+
+    def tick(self):
+        self.app.L.kick()
+
+    def event(self, e):
+        L = self.app.L
+        npages = max(1, (len(L.batches) + self.PER - 1) // self.PER)
+        if e.type == "tap" and e.hot == HOT_BACK:
+            self.app.pop()
+            return
+        if e.type == "tap" and e.hot == HOT_RIGHT:
+            self.app.push(CreateScreen, CreateDraft("freeform", "photo_color"))
+            return
+        p = slate.pager_event(e, self.page, npages, PG_POP)
+        if p is not None:
+            if p >= 0 and p != self.page:
+                self.page = p
+                self.app.redraw(RD_FAST)
+            return
+        if e.type == "tap" and 100 <= e.hot < 100 + self.PER:
+            idx = self.page * self.PER + (e.hot - 100)
+            if idx < len(L.batches):
+                b = L.batches[idx]
+                self.app.push(BatchScreen, b["id"], b)
+
+
+# ---- Favorites & Cross-Canvas Asset Browser Screen -------------------------------------------------------------------
+class FavoritesScreen(Screen):
+    name, ticks = "photos-favorites", True
+
+    def enter(self):
+        self.fav_scope = "starred"
         self.fav_kind = ""
         self.fav_tag = ""
         self.fav_query = ""
@@ -569,20 +1052,15 @@ class ImagesHome(Screen):
         self.fav_err = ""
         self.fcells, self.ffirst = [], [0]
         self._fav_layout()
+        self._load_favorites()
 
     def resume(self):
-        L = self.app.L
-        L.albums_load()
-        if L.home_tab == 0 and self.app.wifi()[1]:
-            L.refresh_studio()
-        elif L.home_tab == 1 and self.app.wifi()[1]:
+        if self.app.wifi()[1]:
             self._load_favorites()
-
-    def have_shots(self): return bool(self.app.L.albums) and self.app.L.albums[0].kind == "local"
 
     def _fav_layout(self):
         items = self.app.L.fav_items
-        y0 = HEADER_H + 158
+        y0 = HEADER_H + 108
         n = min(len(items), MAXPH)
         self.fcells, self.ffirst = mosaic(
             [(it.get("width") or 4) / max(1, it.get("height") or 3) for it in items[:n]],
@@ -610,128 +1088,24 @@ class ImagesHome(Screen):
                 L.fav_items = data.get("items") or []
                 L.fav_tags = data.get("tags") or L.fav_tags
                 for it in L.fav_items:
-                    if it.get("starred"): L.star_map[it["id"]] = True
+                    if it.get("starred"):
+                        L.star_map[it["id"]] = True
                 self.fav_page = 0
                 self._fav_layout()
                 L.ask_ids(self.fcells, self.ffirst, self.fav_page, lambda k: L.fav_items[k]["id"])
             else:
                 self.fav_err = err or "Offline"
-            if self.app.top() is self and L.home_tab == 1:
+            if self.app.top() is self:
                 self.app.redraw(RD_FAST)
         L.ensure_net().studio_assets(params, got)
 
-    def status_text(self):
-        L = self.app.L
-        st = L.status_line()
-        if st: return self.app.fit_text(st, SANS, 8.5, max(80, DW - MARGIN - self.status_x - 4))
-        if L.home_tab == 0:
-            q = (L.caps.get("queue") or {})
-            act = int(q.get("running") or 0) + int(q.get("queued") or 0)
-            s = ("%d in queue" % act) if act else "Studio ready"
-        elif L.home_tab == 1:
-            s = "%d found" % len(L.fav_items)
-        else:
-            nf = sum(1 for k in L.shown if L.albums[k].filled)
-            if L.albums and nf < len(L.shown) and self.app.wifi()[1]: s = "Saving %d/%d" % (nf, len(L.shown))
-            elif L.albums: s = "%d album%s" % (len(L.shown), "" if len(L.shown) == 1 else "s")
-            else: s = ""
-        return self.app.fit_text(s, SANS, 8.5, max(80, DW - MARGIN - self.status_x - 4))
-
-    def status_repaint(self):
-        if self.status_x <= 0: return
-        self.app.redraw(RD_QUIET)
-        self.app.update(self.status_x, HEADER_H + 4, DW - MARGIN - self.status_x, 44, "GL16", False)
-
     def draw(self, d):
         L = self.app.L
+        w = DW - 2 * MARGIN
         d.clear(WHITE)
-        d.header("Images", "+ Create", HOT_RIGHT)
-        tabs = ["Studio", "Favorites", "Gallery"] + (["Shots"] if self.have_shots() else [])
-        self.status_x = tx = d.text_tabs(HOT_TAB0, tabs, L.home_tab)
-        d.text_box(SANS, 8.5, tx, HEADER_H + 8, DW - MARGIN - tx, 40, RIGHT, DARK, self.status_text())
-        d.hot_plain(HOT_STATUS, tx, HEADER_H, DW - MARGIN - tx, 52)
+        d.header("Favorites", "+ Create", HOT_RIGHT)
+        y = HEADER_H + 10
 
-        if L.home_tab == 0:
-            self._draw_studio(d)
-        elif L.home_tab == 1:
-            self._draw_favorites(d)
-        else:
-            self._draw_gallery(d)
-
-    def _draw_studio(self, d):
-        L = self.app.L
-        w = DW - 2 * MARGIN
-        y = HEADER_H + 64
-        d.text(SANS, 8.5, MARGIN, y, GRAY, "TEMPLATES · TAP TO CREATE WITH VOICE & QWEN4")
-        y += 30
-
-        tpls = L.studio_templates()[:6]
-        cols, gap = 2, 12
-        cw = (w - gap) / cols
-        ch = 104
-        for i, t in enumerate(tpls):
-            r, c = divmod(i, cols)
-            cx, cy = MARGIN + c * (cw + gap), y + r * (ch + gap)
-            d.round_rect(cx, cy, cw, ch, 14, WHITE)
-            d.round_frame(cx, cy, cw, ch, 14, 2.0, BLACK)
-            d.text_box(SEMI, 11.5, cx + 14, cy + 12, cw - 28, 30, LEFT, BLACK, t["label"])
-            d.text_box(SANS, 9.0, cx + 14, cy + 46, cw - 28, 24, LEFT, DARK, t.get("short") or "")
-            meta = "%d×%d · %d drafts" % (t.get("width", 768), t.get("height", 1024), t.get("count", 4))
-            d.text_box(SANS, 8.0, cx + 14, cy + 72, cw - 28, 22, LEFT, GRAY, meta)
-            d.hot(200 + i, cx, cy, cw, ch, 14)
-        y += 3 * (ch + gap) + 14
-
-        # Active & Recent Batches
-        d.text(SANS, 8.5, MARGIN, y, GRAY, "ACTIVE & RECENT BATCHES")
-        y += 30
-        if not L.batches:
-            d.round_rect(MARGIN, y, w, 250, 14, PALE)
-            d.text_wrap(SANS, 10.5, MARGIN + 22, y + 26, w - 44, 6, 0, CENTRE, DARK,
-                        "No studio batches yet.\n\nPick a template above (like Character Sheet), speak what you want, "
-                        "and Qwen4 will draft 6 fast previews you can refine and finish in 40 steps.")
-            return
-
-        bh = 98
-        max_rows = max(1, int((DH - 26 - y) / (bh + 10)))
-        for i, b in enumerate(L.batches[:max_rows]):
-            by = y + i * (bh + 10)
-            active = int(b.get("active") or 0)
-            d.round_rect(MARGIN, by, w, bh, 14, WHITE)
-            d.round_frame(MARGIN, by, w, bh, 14, 2.4 if active else 1.6, BLACK if active else GRAY)
-            cid = b.get("cover_take_id") or ""
-            tx = MARGIN + 14
-            if cid and L.have_real("grid", cid):
-                d.image(L.pic_path("grid", cid), MARGIN + 10, by + 10, 78, 78, 0, None)
-                tx = MARGIN + 100
-            else:
-                d.round_rect(MARGIN + 10, by + 10, 78, 78, 10, PALE)
-                d.text_box(SEMI, 9, MARGIN + 10, by + 10, 78, 78, CENTRE, DARK, "…" if active else "Batch")
-                tx = MARGIN + 100
-            title = self.app.fit_text(b.get("title") or "Untitled", SEMI, 11.5, DW - MARGIN - tx - 86)
-            d.text_box(SEMI, 11.5, tx, by + 10, DW - MARGIN - tx - 86, 28, LEFT, BLACK, title)
-            done, tot = int(b.get("done") or 0), int(b.get("total") or 0)
-            sub = "%d / %d ready" % (done, tot)
-            if active:
-                eta = fmt_eta(b.get("est_remaining_s"))
-                if eta: sub += " · " + eta
-            elif b.get("fast"):
-                sub += " · 6-step Drafts"
-            d.text_box(SANS, 9.0, tx, by + 40, DW - MARGIN - tx - 20, 22, LEFT, DARK, sub)
-            if active and tot > 0:
-                d.progress_bar(tx, by + 70, DW - MARGIN - tx - 18, 8, done / float(tot))
-            else:
-                d.text_box(SANS, 8.0, tx, by + 66, DW - MARGIN - tx - 20, 22, LEFT, GRAY, b.get("project_name") or "")
-            # Status badge top-right
-            badge = "Live" if active else "Open ›"
-            d.text_box(SEMI, 9.0, DW - MARGIN - 80, by + 12, 68, 26, RIGHT, BLACK if active else DARK, badge)
-            d.hot(220 + i, MARGIN, by, w, bh, 14)
-
-    def _draw_favorites(self, d):
-        L = self.app.L
-        w = DW - 2 * MARGIN
-        y = HEADER_H + 58
-
-        # Row 1: ★ Starred | Liked | All | Search
         scopes = [("starred", "★ Starred"), ("liked", "Liked"), ("all", "All")]
         sw = 148
         for i, (sv, sl) in enumerate(scopes):
@@ -740,14 +1114,14 @@ class ImagesHome(Screen):
         pill(d, 245, DW - MARGIN - 166, y, 166, 40, q_lab, bool(self.fav_query), pt=9.0)
         y += 48
 
-        # Row 2: Kind + Top Tags
         chips = [("k:", "All"), ("k:character", "Char"), ("k:scene", "Scene"), ("k:prop", "Prop")]
         for t in L.studio_tags()[:4]:
             chips.append(("t:" + t["tag"], "#" + t["tag"]))
         x = MARGIN
         for i, (ck, cl) in enumerate(chips):
             cw = max(72, min(140, self.app.text_w(SEMI, 8.5, cl) + 22))
-            if x + cw > DW - MARGIN: break
+            if x + cw > DW - MARGIN:
+                break
             is_on = (ck.startswith("k:") and self.fav_kind == ck[2:] and not self.fav_tag) or (ck.startswith("t:") and self.fav_tag == ck[2:])
             pill(d, 250 + i, x, y, cw, 34, cl, is_on, pt=8.5)
             x += cw + 6
@@ -769,7 +1143,8 @@ class ImagesHome(Screen):
         L.page_waits = False
         k = self.ffirst[self.fav_page]
         while k < len(self.fcells) and self.fcells[k][4] == self.fav_page:
-            if not L.have("grid", pid(k)): L.page_waits = True
+            if not L.have("grid", pid(k)):
+                L.page_waits = True
             k += 1
         def mark_fav(idx, c):
             it = L.fav_items[idx]
@@ -778,150 +1153,171 @@ class ImagesHome(Screen):
             if it.get("vote"):
                 vote_mark(d, f32(f32(c[0] + c[2]) - 22), f32(c[1] + 22), it["vote"])
         L.cell_ops(d, self.fcells, self.ffirst, self.fav_page, pid, lambda k: "…", mark_fav)
-        if len(self.ffirst) > 1: d.pager(PAGER_Y, self.fav_page, len(self.ffirst))
+        if len(self.ffirst) > 1:
+            d.pager(PAGER_Y, self.fav_page, len(self.ffirst))
 
-    def _draw_gallery(self, d):
+    def tick(self):
         L = self.app.L
-        y = HEADER_H + 58
-        pill(d, 270, MARGIN, y, 160, 36, "All Albums", L.gallery_sub == 0, pt=9.0)
-        pill(d, 271, MARGIN + 168, y, 150, 36, "Lab Tests", L.gallery_sub == 1, pt=9.0)
+        if self.app.top() is self and L.fav_items:
+            L.ask_ids(self.fcells, self.ffirst, self.fav_page, lambda k: L.fav_items[k]["id"])
+        L.kick()
+
+    def event(self, e):
+        L = self.app.L
+        if e.type == "tap" and e.hot == HOT_BACK:
+            self.app.pop()
+            return
+        if e.type == "tap" and e.hot == HOT_RIGHT:
+            self.app.push(CreateScreen, CreateDraft("freeform", "photo_color"))
+            return
+        p = slate.pager_event(e, self.fav_page, len(self.ffirst), PG_POP)
+        if p is not None:
+            if p >= 0 and p != self.fav_page:
+                self.fav_page = p
+                L.ask_ids(self.fcells, self.ffirst, self.fav_page, lambda k: L.fav_items[k]["id"])
+                self.app.redraw(RD_FAST)
+            return
+        if e.type != "tap":
+            return
+        if 240 <= e.hot < 243:
+            self.fav_scope = ["starred", "liked", "all"][e.hot - 240]
+            self._load_favorites()
+            self.app.redraw(RD_FAST)
+            return
+        if e.hot == 245:
+            def set_q(txt):
+                self.fav_query = txt
+                self._load_favorites()
+            self.app.push(PromptEditScreen, "Search Images", self.fav_query, set_q, "Search by tag, asset name, or prompt.", True)
+            return
+        if 250 <= e.hot < 262:
+            chips = [("k:", "All"), ("k:character", "Char"), ("k:scene", "Scene"), ("k:prop", "Prop")]
+            for t in L.studio_tags()[:4]:
+                chips.append(("t:" + t["tag"], "#" + t["tag"]))
+            idx = e.hot - 250
+            if idx < len(chips):
+                ck = chips[idx][0]
+                if ck.startswith("k:"):
+                    self.fav_kind, self.fav_tag = ck[2:], ""
+                else:
+                    self.fav_tag, self.fav_kind = ("" if self.fav_tag == ck[2:] else ck[2:]), ""
+                self._load_favorites()
+                self.app.redraw(RD_FAST)
+            return
+        if HOT_CARD0 <= e.hot < HOT_CARD0 + len(L.fav_items):
+            chosen = L.fav_items[e.hot - HOT_CARD0]["id"]
+            self.app.open_take_list(L.fav_items, chosen, title="Favorites")
+
+
+# ---- Gallery (All ABVStudio Albums / Lab Tests / Screenshots) --------------------------------------------------------
+class GalleryScreen(Screen):
+    name, ticks = "photos-gallery", True
+
+    def enter(self):
+        L = self.app.L
+        L.albums_load()
+        self.status_x = DW - MARGIN - 200
+
+    def resume(self):
+        self.app.L.albums_load()
+
+    def have_shots(self):
+        return bool(self.app.L.albums) and self.app.L.albums[0].kind == "local"
+
+    def status_text(self):
+        L = self.app.L
+        st = L.status_line()
+        if st:
+            return st
+        nf = sum(1 for k in L.shown if L.albums[k].filled)
+        if L.albums and nf < len(L.shown) and self.app.wifi()[1]:
+            return "Saving %d/%d" % (nf, len(L.shown))
+        if L.albums:
+            return "%d album%s" % (len(L.shown), "" if len(L.shown) == 1 else "s")
+        return ""
+
+    def status_repaint(self):
+        self.app.redraw(RD_QUIET)
+        self.app.update(MARGIN + 340, HEADER_H + 8, DW - MARGIN - (MARGIN + 340), 42, "GL16", False)
+
+    def draw(self, d):
+        L = self.app.L
+        d.clear(WHITE)
+        d.header("Gallery", "+ Create", HOT_RIGHT)
+        y = HEADER_H + 10
+        pill(d, 270, MARGIN, y, 152, 38, "All Albums", L.gallery_sub == 0, pt=9.0)
+        pill(d, 271, MARGIN + 160, y, 144, 38, "Lab Tests", L.gallery_sub == 1, pt=9.0)
+        sx = MARGIN + 312
         if self.have_shots():
-            pill(d, 272, MARGIN + 326, y, 174, 36, "Screenshots", False, pt=9.0)
+            pill(d, 272, sx, y, 168, 38, "Screenshots", False, pt=9.0)
+            sx += 176
+        st = self.status_text()
+        if st:
+            d.text_box(SANS, 8.5, sx, y, DW - MARGIN - sx, 38, RIGHT, DARK,
+                       self.app.fit_text(st, SANS, 8.5, max(80, DW - MARGIN - sx)))
+            d.hot_plain(HOT_STATUS, sx, y, max(80, DW - MARGIN - sx), 40)
+
         if not L.shown:
             d.text_wrap(SANS, 12, MARGIN, y + 80, DW - 2 * MARGIN, 8, 0, LEFT, DARK,
                         "No albums yet.\n\nImages created here or on ABVStudio appear as albums once synced."
                         if not L.albums else "No lab test albums yet. Tap All Albums to see every canvas.")
             return
+        L.albums_layout()
         L.apage = min(L.apage, len(L.afirst) - 1)
         cover = lambda k: L.albums[L.shown[k]].cover
         L.page_waits = False
         k = L.afirst[L.apage]
         while k < len(L.acells) and L.acells[k][4] == L.apage:
             a = L.albums[L.shown[k]]
-            if a.cover and not L.have("grid", a.cover): L.page_waits = True
+            if a.cover and not L.have("grid", a.cover):
+                L.page_waits = True
             k += 1
         L.cell_ops(d, L.acells, L.afirst, L.apage, cover,
                    lambda k: "…" if cover(k) and not L.have("grid", cover(k)) else L.short_title(L.albums[L.shown[k]]))
-        if len(L.afirst) > 1: d.pager(PAGER_Y, L.apage, len(L.afirst))
-
-    def event(self, e):
-        L = self.app.L
-        if e.type == "tap" and e.hot == HOT_BACK: self.app.pop(); return
-        if e.type == "tap" and e.hot == HOT_RIGHT:
-            self.app.push(CreateScreen, CreateDraft("freeform", "photo_color"))
-            return
-        if L.home_tab == 1:
-            p = slate.pager_event(e, self.fav_page, len(self.ffirst), PG_POP)
-            if p is not None:
-                if p >= 0 and p != self.fav_page:
-                    self.fav_page = p
-                    L.ask_ids(self.fcells, self.ffirst, self.fav_page, lambda k: L.fav_items[k]["id"])
-                    self.app.redraw(RD_FAST)
-                return
-        elif L.home_tab == 2:
-            p = slate.pager_event(e, L.apage, len(L.afirst), PG_POP)
-            if p is not None:
-                if p >= 0 and p != L.apage: L.apage = p; self.app.redraw(RD_FAST)
-                return
-        if e.type != "tap": return
-
-        if e.hot == HOT_STATUS:
-            L.ask_list()
-            L.refresh_studio()
-            if L.home_tab == 1: self._load_favorites()
-            self.app.redraw(RD_FAST)
-            return
-
-        # Top Tabs: Studio (0), Favorites (1), Gallery (2), Shots (3)
-        if e.hot == HOT_TAB0 + 3 and self.have_shots():
-            L.cur_album = LOCAL_ALBUM
-            self.app.push(AlbumScreen)
-            return
-        if HOT_TAB0 <= e.hot < HOT_TAB0 + 3:
-            nt = e.hot - HOT_TAB0
-            if nt != L.home_tab:
-                L.home_tab = nt
-                if nt == 0: L.refresh_studio()
-                elif nt == 1: self._load_favorites()
-                elif nt == 2: L.albums_load()
-                self.app.redraw(RD_FULL)
-            return
-
-        # Studio Tab actions
-        if L.home_tab == 0:
-            if 200 <= e.hot < 206:
-                tpls = L.studio_templates()[:6]
-                idx = e.hot - 200
-                if idx < len(tpls):
-                    self.app.push(CreateScreen, CreateDraft(tpls[idx]["id"], "photo_color"))
-                return
-            if 220 <= e.hot < 235:
-                idx = e.hot - 220
-                if idx < len(L.batches):
-                    b = L.batches[idx]
-                    self.app.push(BatchScreen, b["id"], b)
-                return
-
-        # Favorites Tab actions
-        if L.home_tab == 1:
-            if 240 <= e.hot < 243:
-                self.fav_scope = ["starred", "liked", "all"][e.hot - 240]
-                self._load_favorites(); self.app.redraw(RD_FAST); return
-            if e.hot == 245:
-                def set_q(txt):
-                    self.fav_query = txt
-                    self._load_favorites()
-                self.app.push(PromptEditScreen, "Search Images", self.fav_query, set_q, "Search by tag, asset name, or prompt.", True)
-                return
-            if 250 <= e.hot < 262:
-                chips = [("k:", "All"), ("k:character", "Char"), ("k:scene", "Scene"), ("k:prop", "Prop")]
-                for t in L.studio_tags()[:4]: chips.append(("t:" + t["tag"], "#" + t["tag"]))
-                idx = e.hot - 250
-                if idx < len(chips):
-                    ck = chips[idx][0]
-                    if ck.startswith("k:"): self.fav_kind, self.fav_tag = ck[2:], ""
-                    else: self.fav_tag, self.fav_kind = ("" if self.fav_tag == ck[2:] else ck[2:]), ""
-                    self._load_favorites(); self.app.redraw(RD_FAST)
-                return
-            if HOT_CARD0 <= e.hot < HOT_CARD0 + len(L.fav_items):
-                chosen = L.fav_items[e.hot - HOT_CARD0]["id"]
-                self.app.open_take_list(L.fav_items, chosen, title="Favorites")
-                return
-
-        # Gallery Tab actions
-        if L.home_tab == 2:
-            if e.hot in (270, 271):
-                L.gallery_sub, L.apage = e.hot - 270, 0
-                L.albums_load()
-                self.app.redraw(RD_FULL); return
-            if e.hot == 272 and self.have_shots():
-                L.cur_album = LOCAL_ALBUM
-                self.app.push(AlbumScreen); return
-            if HOT_CARD0 <= e.hot < HOT_CARD0 + len(L.shown):
-                L.cur_album = L.albums[L.shown[e.hot - HOT_CARD0]].id
-                self.app.push(AlbumScreen)
+        if len(L.afirst) > 1:
+            d.pager(PAGER_Y, L.apage, len(L.afirst))
 
     def tick(self):
         L = self.app.L
-        if self.app.top() is self:
-            if L.home_tab == 2 and L.shown:
-                L.ask_ids(L.acells, L.afirst, L.apage, lambda k: L.albums[L.shown[k]].cover)
-                L.preload_page(L.acells, L.afirst, L.apage + 1, lambda k: L.albums[L.shown[k]].cover)
-            elif L.home_tab == 1 and L.fav_items:
-                L.ask_ids(self.fcells, self.ffirst, self.fav_page, lambda k: L.fav_items[k]["id"])
-            elif L.home_tab == 0 and L.shown:
-                # Always keep album covers & batch covers prefetched in background (also keeps photos-net-test happy!)
-                ids = [b["cover_take_id"] for b in L.batches[:4] if b.get("cover_take_id") and not L.have("grid", b["cover_take_id"])]
-                ids += [L.albums[k].cover for k in L.shown[:6] if L.albums[k].cover and not L.have("grid", L.albums[k].cover)]
-                if ids and not L.want_thumbs:
-                    L.want_thumbs = " ".join(dict.fromkeys(ids))[:580]
-        on = self.app.wifi()[1]
-        if on and (not L.was_online or time.monotonic() - L.listed_at > 600):
+        if self.app.top() is self and L.shown:
+            L.albums_layout()
+            L.ask_ids(L.acells, L.afirst, L.apage, lambda k: L.albums[L.shown[k]].cover)
+            L.preload_page(L.acells, L.afirst, L.apage + 1, lambda k: L.albums[L.shown[k]].cover)
+        L.kick()
+
+    def event(self, e):
+        L = self.app.L
+        if e.type == "tap" and e.hot == HOT_BACK:
+            self.app.pop()
+            return
+        if e.type == "tap" and e.hot == HOT_RIGHT:
+            self.app.push(CreateScreen, CreateDraft("freeform", "photo_color"))
+            return
+        L.albums_layout()
+        p = slate.pager_event(e, L.apage, len(L.afirst), PG_POP)
+        if p is not None:
+            if p >= 0 and p != L.apage:
+                L.apage = p
+                self.app.redraw(RD_FAST)
+            return
+        if e.type != "tap":
+            return
+        if e.hot == HOT_STATUS:
             L.ask_list()
-        else:
-            L.kick()
-        if on != L.was_online: self.app.redraw(RD_FAST)
-        L.was_online = on
+            self.app.redraw(RD_FAST)
+            return
+        if e.hot in (270, 271):
+            L.gallery_sub, L.apage = e.hot - 270, 0
+            L.albums_load()
+            self.app.redraw(RD_FULL)
+            return
+        if e.hot == 272 and self.have_shots():
+            L.cur_album = LOCAL_ALBUM
+            self.app.push(AlbumScreen)
+            return
+        if HOT_CARD0 <= e.hot < HOT_CARD0 + len(L.shown):
+            L.cur_album = L.albums[L.shown[e.hot - HOT_CARD0]].id
+            self.app.push(AlbumScreen)
 
 
 # ---- An Album: its pictures + Starred / Liked filter -----------------------------------------------------------------
@@ -1338,7 +1734,6 @@ class View(Screen):
         q = self._cur()
         if not q: return
         self.refine_on = False
-        self.app.toast("Queueing 40-step Full…")
         payload = {"step_cache": step_cache} if step_cache > 0 else {}
         def done(ok, data, err):
             if ok and isinstance(data, dict):
@@ -1353,7 +1748,6 @@ class View(Screen):
         q = self._cur()
         if not q: return
         self.refine_on = False
-        self.app.toast("Queueing 2× Upscale…")
         def done(ok, data, err):
             if ok and isinstance(data, dict):
                 self.app.L.remember_batch(data)
@@ -1512,8 +1906,8 @@ def goto_create(a, tpl="freeform"):   # deep link photos:create[:TEMPLATE]
 
 
 def goto_favorites(a):                # deep link photos:favorites
-    a.L.home_tab = 1
+    a.push(FavoritesScreen)
 
 
 def goto_gallery(a):                  # deep link photos:gallery
-    a.L.home_tab = 2
+    a.push(GalleryScreen)

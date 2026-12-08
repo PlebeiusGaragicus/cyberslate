@@ -2,6 +2,7 @@
  * pyapp.c — Python app runtime core: registry, lifecycle, rendering, zygote, sleep faces, sync, settings, inbox.
  */
 #include "pyapp_internal.h"
+#include "pixcache.h"
 #include "vault.h"
 
 #define PA_MAX 32             /* (the slots: an app each, in the order they were found) */
@@ -655,8 +656,9 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 #define CACHE_MB 48
 typedef struct { char path[600]; int w, h, turn; long mtime; Gray g; double used; } Pic;
 static Pic pics[CACHE_N];
-static char preload_q[16][600];
-static int preload_wh[16][2], npreload;
+#define PRELOAD_N 64   /* (a screen of thumbnails and the next: Images' Home ~26) */
+static char preload_q[PRELOAD_N][600];
+static int preload_wh[PRELOAD_N][2], npreload;
 static long file_mtime(const char *p) {
 	struct stat st;
 	return stat(p, &st) ? -1 : (long)st.st_mtime;
@@ -687,9 +689,13 @@ static Gray *pic_get_turned(const char *path, int w, int h, int turn) {   /* TUR
 	}
 	(void)old;
 	Pic *p = &pics[free_i];
-	p->g = turn == 90 || turn == 270 ? image_load(path, h, w) : image_load(path, w, h);   /* (on its side: fitted the other way) */
-	if (!p->g.px) return NULL;
-	if (turn) p->g = gray_turn(p->g, turn);
+	if (!pixcache_get(path, w, h, turn, &p->g)) {   /* (decoded by an earlier process: kept, pixcache.c) */
+		double t0 = now_ms();
+		p->g = turn == 90 || turn == 270 ? image_load(path, h, w) : image_load(path, w, h);   /* (on its side: fitted the other way) */
+		if (!p->g.px) return NULL;
+		if (turn) p->g = gray_turn(p->g, turn);
+		if (now_ms() - t0 > 8) pixcache_put(path, w, h, turn, &p->g);   /* (only what was slow to make) */
+	}
 	snprintf(p->path, sizeof(p->path), "%s", path);
 	p->w = w, p->h = h, p->turn = turn, p->mtime = mt, p->used = now_ms();
 	return &p->g;
@@ -697,7 +703,7 @@ static Gray *pic_get_turned(const char *path, int w, int h, int turn) {   /* TUR
 static void preload_add(const char *path, int w, int h) {
 	for (int i = 0; i < npreload; i++)
 		if (!strcmp(preload_q[i], path) && preload_wh[i][0] == w && preload_wh[i][1] == h) return;
-	if (npreload == 16) return;
+	if (npreload == PRELOAD_N) return;
 	snprintf(preload_q[npreload], sizeof(preload_q[0]), "%s", path);
 	preload_wh[npreload][0] = w, preload_wh[npreload][1] = h, npreload++;
 }

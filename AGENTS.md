@@ -32,8 +32,8 @@ If the user cloned this repository to install CyberSlate on their jailbroken Kin
 - **BT headset-mic kernel module (Basic 2024, Docker):** `tools/build-kmod.sh` → `bin/rossini_sco.ko` (fetches `/proc/config.gz` + stock `.ko` CRCs over SSH)
 - **SSH server binaries (from source):** `tools/build-sshd.sh .build/sshd` → `bin/sshd/{dropbearmulti,kmdns,pwrkey}`
 - **Deploy to Kindle:** `tools/deploy-rossini.sh [--no-build] [--dry] [HOST]`
-- **User guide & showcase site:**
-  - Feature pages live in `docs/guide/src/APP.md`; regenerate with `python3 -I tools/guide.py APP`.
-  - Any user-visible UI change updates its guide page and rebuilds the showcase site manifest (`python3 -I tools/build-site.py`; it exits 1 and lists any picture it was asked for and could not find).
-  - Look at the site before pushing (a push to `main` publishes it): `python3 -m http.server -d site 8765`, then `http://127.0.0.1:8765/`. It needs HTTP; `file://` cannot load its data.
+- **User guide & showcase site (release-only, 2026-12-07):**
+  - **Skip updating `docs/guide/` and regenerating screenshots during normal UI/feature changes.**
+  - Only regenerate feature pages (`docs/guide/src/APP.md` via `python3 -I tools/guide.py APP`) and rebuild the showcase site manifest (`python3 -I tools/build-site.py`) when cutting a specific release / version bump (or when explicitly requested).
+  - When cutting a release, preview the site before pushing (`python3 -m http.server -d site 8765`, then `http://127.0.0.1:8765/`).
 - **Adding apps:** See `docs/writing-an-app.md` (C) and `docs/writing-a-python-app.md` (Python). Core apps live in `src/apps/` or `pyapps/` (Apps Page 1, ending with Settings); vibe-coded apps live in `vibe/` (Apps Page 2, after Vibe Code).

@@ -703,15 +703,17 @@ static int host_listed(const char *list, const char *host) {   /* HOST is one of
 	return 0;
 }
 static int ho_dropped;
-static int ho_drop(const char *root) {   /* 0: nobody now, in a namespace that holds ROOT alone (the Kindle); the CAs loaded first */
+static int ho_drop_ca(const char *root, int ca) {   /* 0: nobody now, in a namespace that holds ROOT alone (the Kindle);
+							      * CA: the CAs loaded first (what fetches nothing needn't) */
 	if (ho_dropped) return 0;
-	net_ca_load();   /* (before nobody: the bundle stays readable; none on the Mac without KAPPS_CA_FILE) */
+	if (ca) net_ca_load();   /* (before nobody: the bundle stays readable; none on the Mac without KAPPS_CA_FILE) */
 	JailPath jp = {root, 1};
 	if (geteuid() == 0 && root && jail_enter_with(&jp, 1, JAIL_DNS)) { printf("Can't shut itself in (%s): not sent\n", strerror(errno)); return 1; }
 	if (getuid() == 0 && priv_drop() != 0) { printf("Can't stop being root: not sent\n"); return 1; }
 	ho_dropped = 1;
 	return 0;
 }
+static int ho_drop(const char *root) { return ho_drop_ca(root, 1); }
 static FILE *ho_fopen(const char *root, const char *p, int write) {   /* a file the app named: beneath ROOT if there is one */
 	if (!root) return fopen(p, write ? "wb" : "rb");
 	int fd = open_beneath(root, p, write ? O_WRONLY | O_CREAT | O_TRUNC : O_RDONLY, 0644);
@@ -729,7 +731,7 @@ int image_fit_main(int argc, char **argv) {
 	if (argc < 8) { fprintf(stderr, "usage: rossini image-fit ROOT SRC DST W H QUALITY\n"); return 2; }
 	const char *root = argv[2][0] ? argv[2] : NULL, *src = argv[3], *dst = argv[4];
 	int w = atoi(argv[5]), h = atoi(argv[6]), q = atoi(argv[7]);
-	if (ho_drop(root)) return 1;
+	if (ho_drop_ca(root, 0)) return 1;   /* (a picture: no network, no CAs: ~0.25 s of CPU saved on the Basic) */
 	FILE *f = ho_fopen(root, src, 0);
 	if (!f) { printf("No such file\n"); return 1; }
 	unsigned char *b = malloc(FIT_MAX_FILE + 1);
