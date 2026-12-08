@@ -11,7 +11,8 @@ lab/scene's demos). Three parts:
   Ask        any math question: a model writes an explainer as a scene (ask.py), checked by running it (one round
              of its errors sent back), kept with the lessons as a card of its own.
 TeX is set by texd (MathJax 4 in QuickJS) beside this file. Data (app.data): progress.json (per skill: streak, best,
-right, tries), asked/ID.py + ID.json (an explainer asked for: its scene and card), vo/ (the voice's audio, kept).
+right, tries), asked/ID.py + ID.json (an explainer asked for: its scene and card), vo/ (the voice's audio, kept),
+scenes/ (a lesson's frames, made once: scene.frames_key).
 """
 import json
 import os
@@ -56,21 +57,43 @@ class MathSettings(kit.Settings):
         return vo.VOICE if v in ("", "1") else "" if v in (kit.NO_VOICE, "0") else v
 
 
-def run_scene(code: str, box, on_done=None):
-    """CODE made into a scene in a thread (its frames appear in sc.frames as they are made; sc.done once all are)."""
-    sc = scene.Scene(aspect=box[3] / box[2])
-    sc.done, sc.ms = False, 0.0
+KEEP_SCENES = 40   # (lessons' frames kept in app.data/scenes/: the newest; each ~30–90 KB)
+
+
+def run_scene(code: str, box, on_done=None, keep: "str | None" = None):
+    """CODE made into a scene in a thread (its frames appear in sc.frames as they are made; sc.done once all are).
+    KEEP: a folder where the frames are kept once made, and read from the next time (a lesson: made in ~2 s on the
+    Kindle, read in well under one; the user, 2026-12-07: "Why can't we cache it so it only builds once?")."""
+    aspect = box[3] / box[2]
+    sc = scene.Scene(aspect=aspect)
+    sc.done, sc.ms, sc.kept = False, 0.0, False
 
     def make():
         t = time.monotonic()
-        try: sc.run(code)
+        path = os.path.join(keep, scene.frames_key(code, aspect) + ".frames") if keep else None
+        try:
+            frames = scene.load_frames(path) if path else None
+            if frames: sc.frames, sc.kept = frames, True
+            else:
+                sc.run(code)
+                if path and sc.frames and not sc.errors: keep_frames(sc.frames, keep, path)
         except Exception as e: sc.errors.append("the scene stopped: %s" % e)
         finally:
             sc.ms, sc.done = (time.monotonic() - t) * 1000, True
-            slate.log("scene: %d frames in %.0f ms; errors: %s" % (len(sc.frames), sc.ms, sc.errors[:3]))
+            slate.log("scene: %d frames %s in %.0f ms; errors: %s" % (len(sc.frames), "read" if sc.kept else "made", sc.ms, sc.errors[:3]))
             if on_done: on_done(sc)
     threading.Thread(target=make, daemon=True).start()
     return sc
+
+
+def keep_frames(frames, folder, path):
+    """FRAMES kept at PATH; the folder trimmed to the newest KEEP_SCENES (a lesson changed, or the engine: old keys)."""
+    try:
+        os.makedirs(folder, exist_ok=True)
+        scene.save_frames(frames, path)
+        fs = sorted((os.path.join(folder, f) for f in os.listdir(folder) if f.endswith(".frames")), key=os.path.getmtime)
+        for f in fs[:-KEEP_SCENES]: os.remove(f)
+    except OSError as e: slate.log("scene: not kept (%s)" % e)
 
 
 def header_comment(code: str, key: str) -> str:
@@ -505,7 +528,8 @@ class Lesson(kit.KitScreen):
         self.vo = vo.VoiceOver(app, app.settings.lesson_voice() or vo.VOICE)
         self.state, self.note, self.label = "making", "", ""
         self.pb = sceneplay.Playback(app, BOX_CAP, CAP, on_idle=self.ended)
-        if still is None: self.sc = run_scene(code, BOX_CAP, on_done=lambda sc: app.after(0, self.made))
+        if still is None:
+            self.sc = run_scene(code, BOX_CAP, on_done=lambda sc: app.after(0, self.made), keep=os.path.join(app.data, "scenes"))
         else:   # (a picture of frame STILL: the guide's; made at once, nothing plays)
             self.sc = scene.Scene(aspect=BOX_CAP[3] / BOX_CAP[2]).run(code)
             self.state = "done"
@@ -517,10 +541,10 @@ class Lesson(kit.KitScreen):
     def made(self):
         if self.state != "making": return
         self.keep_card()
-        texts = [f.caption for f in self.sc.frames if f.caption]
-        if self.app.settings.lesson_voice() and texts and not self.app.preview:
-            self.state = "voice"
-            self.vo.prepare(texts, self.preparing, self.prepared)
+        self.texts = [f.caption for f in self.sc.frames if f.caption]
+        if self.app.settings.lesson_voice() and self.texts and not self.app.preview:
+            self.state = "voice"   # (until the first sentence's audio is here: the rest come while it plays)
+            self.vo.prepare(self.texts, self.preparing, self.prepared)
         else: self.play(False)
         self.app.redraw()
 
@@ -532,18 +556,21 @@ class Lesson(kit.KitScreen):
         except OSError: pass
 
     def preparing(self, k, n):
-        self.note = "Getting the voice ready: %d of %d" % (k + 1, n)
+        if self.state != "voice" or self.app.top() is not self: return   # (fetching on after Skip voice or Back: kept)
+        if self.vo.ready(self.texts[0]): self.play(True); return   # (the first sentence is here: go)
+        self.note = "Getting the voice ready"
         self.app.redraw()
 
     def prepared(self, ok, why):
-        if self.state != "voice": return
-        self.note = "" if ok else why + ": the lesson plays silent"
-        self.play(ok)
+        if not ok and (self.state == "voice" or self.pb.voice):
+            self.note = why + (": the lesson plays silent" if self.state == "voice" else ": the rest plays silent")
+        if self.state == "voice" and self.app.top() is self: self.play(ok)
 
     def play(self, voiced: bool):
         self.state, self.label = "playing", ""
         self.pb.stop()
         self.pb.voice = self.vo.say if voiced else None
+        self.pb.ready = self.vo.ready if voiced else None   # (a sentence still being fetched: the board waits for it)
         self.pb.show(None)
         self.app.redraw(slate.RD_FULL)
         frames = list(self.sc.frames)

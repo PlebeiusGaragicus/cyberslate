@@ -86,9 +86,13 @@ sum that ends**, **Slope and graphing a line**. Explainers you asked for (below)
 > shot lesson
 
 A lesson draws itself while a voice reads its words, which are also shown under the board. The voice is the one in
-the settings (Micah v1's unless you pick another of the Studio's): the first time a lesson plays in a voice, its sentences are fetched (**Getting the voice ready: 3 of 9**;
-**Skip voice** plays it silent) and kept, so it plays at once the next time. Without headphones or Wi-Fi it plays
-silent, with its words. **Again** plays it once more.
+the settings (Micah v1's unless you pick another of the Studio's). The first time a lesson opens, its animation is
+worked out (**Drawing the lesson…**, a few seconds) and kept, so it opens at once after that. The first time it plays
+in a voice, its first sentence is fetched before it starts (**Getting the voice ready**; **Skip voice** plays it
+silent) and the rest while it plays: if a sentence isn't there yet when the lesson reaches it, the board waits for it.
+Every sentence fetched is kept, even when the lesson is left early or Wi-Fi drops halfway, so the next time only the
+missing ones are asked for. Without headphones or Wi-Fi it plays silent, with its words. **Again** plays it once
+more.
 
 ## Ask
 

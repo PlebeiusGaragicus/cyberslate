@@ -22,15 +22,16 @@ PAD_MAX = 20   # design units around a box refreshed (a play's closing GC16; A2 
 
 
 class Playback:
-    def __init__(self, app, box, cap=None, on_idle=None, on_pause=None, more=None, voice=None):
+    def __init__(self, app, box, cap=None, on_idle=None, on_pause=None, more=None, voice=None, ready=None):
         """ON_PAUSE(): a frame that waits for the reader (next_slide) is on screen: the screen offers Start or Next, and
         calls resume(). Without it, such a frame doesn't wait. MORE(): True while frames are still being made (the
         scene runs as it plays): an empty queue then waits for them instead of settling. VOICE(text, done): a
         caption said aloud as it appears (a voice-over); the next caption waits until done() (the narration sets the
-        pace: what a sentence is about is drawn while it is said)."""
+        pace: what a sentence is about is drawn while it is said). READY(text): False while that caption's voice is
+        still coming (fetched as the scene plays): the board waits for it."""
         self.app, self.box, self.cap, self.on_idle, self.on_pause, self.more = app, box, cap, on_idle, on_pause, more
         self.paused = False
-        self.voice, self.voiced, self.speaking = voice, "", False
+        self.voice, self.voiced, self.speaking, self.ready = voice, "", False, ready
         self.only = None         # (scene units: the box this frame refreshes; the screen draws only what touches it)
         self.said = ""           # (the caption on the panel now)
         self.queue, self.current, self.playing, self.pbox = [], None, False, None
@@ -68,7 +69,7 @@ class Playback:
             self.app.after(0.15, lambda g=g: self.step(g))
             return
         if self.queue and self.voice and self.queue[0].caption != self.voiced:   # (a new sentence: said, once the last is)
-            if self.speaking:
+            if self.speaking or (self.ready and not self.ready(self.queue[0].caption)):
                 self.app.after(0.15, lambda g=g: self.step(g))
                 return
             self.voiced = self.queue[0].caption

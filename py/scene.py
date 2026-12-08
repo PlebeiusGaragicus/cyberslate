@@ -13,13 +13,17 @@ in scene units, drawn by slate's d.polygon / d.line.
 Inspired by 3b1b/manim (MIT) and ManimCE (MIT); no code copied.
 """
 import ast
+import hashlib
 import json
+import marshal
 import math
 import os
 import re
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
+import zlib
 
 FPS = 5                     # frames a second of a play(): A2 frames are ≥0.17 s apart on the Basic
 FRAME_W = 8.0               # the scene is 8 units wide (manim: 14.2 across a 16:9 frame; ours stands portrait)
@@ -2215,6 +2219,47 @@ def _draw_at(d, fr, u, ox, oy, only=None):
         t = max(1.0, sw * 0.8 * min(1.0, u / 90))
         for a, b in zip(pts, pts[1:]):
             d.line(round(ox + a[0] * u, 2), round(oy - a[1] * u, 2), round(ox + b[0] * u, 2), round(oy - b[1] * u, 2), t, g)
+
+
+# ---------------------------------------------------------------- frames kept (a scene made once)
+
+_ENGINE = None
+
+
+def frames_key(code, aspect):
+    """The name a scene's frames are kept under: its code, the board's shape, this engine (scene.py itself), texd's
+    build and Python's version (marshal's format is Python's own). Any of them changed: made again."""
+    global _ENGINE
+    if _ENGINE is None:
+        with open(os.path.abspath(__file__), "rb") as f: _ENGINE = hashlib.sha1(f.read()).hexdigest()[:12]
+    t = texd_path()
+    try: tx = os.path.getsize(t) if t else 0
+    except OSError: tx = 0
+    k = "%s\n%.6f\n%d\n%s\n%s" % (_ENGINE, aspect, tx, sys.version_info[:2], code)
+    return hashlib.sha1(k.encode()).hexdigest()[:20]
+
+
+def save_frames(frames, path):
+    """FRAMES into PATH (marshal, zlib: a lesson's ~90 frames are ~30 KB), written whole or not at all."""
+    rows = [(f.fills, f.strokes, f.dirty, f.hold, f.play, f.caption, f.pause, f.flash) for f in frames]
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f: f.write(zlib.compress(marshal.dumps((1, rows)), 1))
+    os.replace(tmp, path)
+
+
+def load_frames(path):
+    """The frames save_frames kept in PATH; None when there are none (or they can't be read)."""
+    try:
+        with open(path, "rb") as f: v, rows = marshal.loads(zlib.decompress(f.read()))
+    except (OSError, ValueError, EOFError, TypeError, zlib.error): return None
+    if v != 1: return None
+    out = []
+    for fills, strokes, dirty, hold, play, caption, pause, flash in rows:
+        fr = Frame()
+        fr.fills, fr.strokes, fr.dirty, fr.hold, fr.play, fr.caption, fr.pause, fr.flash = \
+            fills, strokes, dirty, hold, play, caption, pause, flash
+        out.append(fr)
+    return out or None
 
 
 def frame_json(fr, digits=3):
