@@ -230,9 +230,13 @@ check("2. Qwen4 prompt rewriter called for character_sheet + qwen-image-2.1",
       compile_call is not None and compile_call.get("template") == "character_sheet"
       and "Mara" in compile_call.get("intent", ""), compile_call)
 
-# 3. Tap Visual Style card (~x=380, y=398) -> StylePicker -> pick Cinematic (row 1, col 0 ~x=200, y=520).
-s.tap(380, 398, wait=0.8)
-s.tap(200, 520, wait=0.8)
+# 3. Tap Visual Style card (left card ~x=220, y=450) -> StylePicker (frameless 3x4 grid, no "No Style") -> pick Cinematic (row 0, col 1 ~x=380, y=200).
+s.tap(220, 450, wait=0.8)
+s.tap(380, 200, wait=0.8)
+# 3b. Tap Visual Aspect Ratio card (right card ~x=550, y=450) -> AspectPickerScreen -> pick 16:9 (row 1, col 2 ~x=470, y=880) -> Done (x=492, y=44).
+s.tap(550, 450, wait=0.8)
+s.tap(470, 880, wait=0.6)
+s.tap(492, 44, wait=0.8)
 
 # 4. Tap Generate bottom CTA (~x=380, y=964) -> creates batch and opens BatchScreen!
 s.tap(380, 964, wait=2.0)
@@ -286,7 +290,7 @@ s.tap(492, 44, wait=0.8)    # Done on SketchScreen -> back on CreateScreen with 
 s.tap(234, 195, wait=0.6)   # Type description
 s.type("stormy coastal cliff at twilight")
 s.tap(492, 44, wait=0.8)    # Save description
-s.tap(670, 562, wait=0.6)   # "Compare All" sketch strategy pill
+s.tap(670, 650, wait=0.6)   # "All 5" sketch strategy pill
 if shot_dir:
     s.shot(f"{shot_dir}/create_with_sketch.png")
 s.tap(380, 964, wait=2.2)   # "Compare All 5 Strategies" -> uploads sketch & queues batch!

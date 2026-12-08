@@ -133,7 +133,7 @@ class Net:
         dst = os.path.join(self.P, "styles", sid + ".jpg")
         if os.path.exists(dst): cb(os.path.getsize(dst) > 0); return
         tmp = os.path.join(self.P, ".get", "style-" + sid + ".jpg")
-        q = "?w=320" + ("" if self.tone == "eink" else "&tone=" + self.tone)
+        q = "?w=600" + ("" if self.tone == "eink" else "&tone=" + self.tone)
         def got(r):
             if r.ok:
                 try: os.replace(tmp, dst)

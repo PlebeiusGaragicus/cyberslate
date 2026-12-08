@@ -42,7 +42,8 @@ DEFAULT_STYLES = [
     {"id": "watercolor", "label": "Watercolor", "short": "Ink & color washes", "color": True, "has_sample": True},
     {"id": "oil", "label": "Oil Painting", "short": "Classic rich brushwork", "color": True, "has_sample": True},
     {"id": "anime", "label": "Anime / Cel", "short": "Crisp line & cel color", "color": True, "has_sample": True},
-    {"id": "crayon", "label": "Wax Crayon", "short": "Rough expressive crayon", "color": True, "has_sample": True},
+    {"id": "crayon", "label": "Wax Crayon", "short": "Expressive oil pastel", "color": True, "has_sample": True},
+    {"id": "colored_pencil", "label": "Colored Pencil", "short": "Warm hatched sketch", "color": True, "has_sample": True},
     {"id": "photo_bw", "label": "B&W 35mm", "short": "Grainy monochrome", "color": False, "has_sample": True},
     {"id": "charcoal", "label": "Charcoal", "short": "Loose charcoal sketch", "color": False, "has_sample": True},
     {"id": "inkwash", "label": "Ink Wash", "short": "Bold brush & sumi", "color": False, "has_sample": True},
@@ -50,12 +51,57 @@ DEFAULT_STYLES = [
 ]
 
 ASPECTS = [
+    ("9:16", 640, 1152),
+    ("2:3", 704, 1056),
     ("3:4", 768, 1024),
     ("1:1", 1024, 1024),
     ("4:3", 1024, 768),
+    ("3:2", 1152, 768),
     ("16:9", 1344, 768),
-    ("Tall", 768, 1056),
+    ("21:9", 1472, 640),
 ]
+
+
+def aspect_label(w, h):
+    if not w or not h:
+        return "3:4"
+    r = float(w) / float(h)
+    for lab, pw, ph in ASPECTS:
+        if abs(r - (float(pw) / float(ph))) <= 0.045:
+            return lab
+    g = math.gcd(int(w), int(h)) or 1
+    rw, rh = int(w) // g, int(h) // g
+    if rw <= 24 and rh <= 24:
+        return "%d:%d" % (rw, rh)
+    return "%.2f:1" % r if r >= 1.0 else "1:%.2f" % (1.0 / r)
+
+
+def _ratio_to_wh(ratio, area=920000.0):
+    """Snap a desired aspect ratio to valid 64-px model dimensions near ~0.92 MP."""
+    r = max(0.42, min(2.40, float(ratio)))
+    w = int(round(math.sqrt(area * r) / 64.0)) * 64
+    h = int(round(math.sqrt(area / r) / 64.0)) * 64
+    w = max(512, min(1536, w))
+    h = max(512, min(1536, h))
+    return w, h
+
+
+def draw_aspect_box(d, cx, cy, max_w, max_h, w, h, filled=False, stroke=2.6, fill_g=PALE):
+    """Draw a proportionally accurate rectangle centered at (cx, cy) inside max_w x max_h. Returns (x, y, rw, rh)."""
+    r = float(w or 768) / float(h or 1024)
+    if (max_w / max_h) > r:
+        rh = max_h
+        rw = rh * r
+    else:
+        rw = max_w
+        rh = rw / r
+    x, y = cx - rw / 2.0, cy - rh / 2.0
+    if filled:
+        d.round_rect(x, y, rw, rh, 6, BLACK)
+    else:
+        d.round_rect(x, y, rw, rh, 6, fill_g)
+        d.round_frame(x, y, rw, rh, 6, stroke, BLACK)
+    return x, y, rw, rh
 
 MODES = [
     ("draft", "6-step Draft", "qwen-image-2.1", True),
@@ -222,9 +268,11 @@ class PromptEditScreen(Screen):
             self.on_save(txt)
 
 
-# ---- Visual Style Picker (2x3 sample grid) ---------------------------------------------------------------------------
+# ---- Visual Style Picker (frameless 3x4 showcase grid: no "No Style" tile, B&W first on monochrome) ------------------
 class StylePickerScreen(Screen):
     name, ticks = "images-styles", True
+    COLS, ROWS = 3, 4
+    PER = 12
 
     def __init__(self, app, current_id, on_pick):
         Screen.__init__(self, app)
@@ -234,13 +282,18 @@ class StylePickerScreen(Screen):
         self.fetching = set()
 
     def styles(self):
-        return self.app.L.studio_styles()
+        raw = self.app.L.studio_styles()
+        bw_s = [s for s in raw if s["id"] != "none" and not s.get("color", True)]
+        col_s = [s for s in raw if s["id"] != "none" and s.get("color", True)]
+        if self.app.hello.get("color"):
+            return col_s + bw_s
+        return bw_s + col_s
 
     def enter(self):
         st = self.styles()
         for i, s in enumerate(st):
             if s["id"] == self.current_id:
-                self.page = i // 6
+                self.page = i // self.PER
                 break
         self._fetch_page()
 
@@ -248,9 +301,9 @@ class StylePickerScreen(Screen):
         L = self.app.L
         if not self.app.wifi()[1]: return
         st = self.styles()
-        for s in st[self.page * 6 : (self.page + 1) * 6]:
+        for s in st[self.page * self.PER : (self.page + 1) * self.PER]:
             sid = s["id"]
-            if sid == "none" or sid in self.fetching: continue
+            if sid in self.fetching: continue
             p = os.path.join(L.pdir("styles"), sid + ".jpg")
             if os.path.exists(p): continue
             self.fetching.add(sid)
@@ -264,54 +317,46 @@ class StylePickerScreen(Screen):
     def draw(self, d):
         L = self.app.L
         st = self.styles()
-        npages = max(1, (len(st) + 5) // 6)
+        npages = max(1, (len(st) + self.PER - 1) // self.PER)
         self.page = min(self.page, npages - 1)
         d.clear(WHITE)
-        d.header("Choose a Style")
-        d.text_box(SANS, 9.2, MARGIN, HEADER_H + 6, DW - 2 * MARGIN, 30, LEFT, DARK,
-                   "Full-color styles stay color on ABVStudio & color e-ink.")
-        y0 = HEADER_H + 44
-        cols, rows = 2, 3
-        gap = 16
-        cw = (DW - 2 * MARGIN - gap) / cols
-        ch = (PAGER_Y - 14 - y0 - (rows - 1) * gap) / rows
-        items = st[self.page * 6 : (self.page + 1) * 6]
+        has_sel = bool(self.current_id and self.current_id != "none")
+        d.header("Choose a Style", "✕ Clear" if has_sel else None, HOT_RIGHT if has_sel else 0)
+        edge, gx, gy = 10, 8, 10
+        y0 = HEADER_H + 10
+        bottom = (PAGER_Y - 8) if npages > 1 else (DH - 14)
+        cw = (DW - 2 * edge - (self.COLS - 1) * gx) / self.COLS
+        ch = (bottom - y0 - (self.ROWS - 1) * gy) / self.ROWS
+        ih = min(ch - 30, cw * 0.76)   # 4:3 showcase height tightly matching 768x576 samples
+        items = st[self.page * self.PER : (self.page + 1) * self.PER]
         for idx, s in enumerate(items):
-            r, c = divmod(idx, cols)
-            x, y = MARGIN + c * (cw + gap), y0 + r * (ch + gap)
+            r, c = divmod(idx, self.COLS)
+            x, y = edge + c * (cw + gx), y0 + r * (ch + gy)
             sel = s["id"] == self.current_id
-            d.round_rect(x, y, cw, ch, 14, WHITE)
-            d.round_frame(x, y, cw, ch, 14, 4.0 if sel else 1.8, BLACK if sel else GRAY)
-            ih = ch - 68
             p = os.path.join(L.pdir("styles"), s["id"] + ".jpg")
-            if s["id"] == "none":
-                d.round_rect(x + 10, y + 10, cw - 20, ih - 12, 10, PALE)
-                d.text_box(SEMI, 12, x + 16, y + 10, cw - 32, ih - 12, CENTRE, DARK, "Prompt Only")
-            elif os.path.exists(p) and os.path.getsize(p) > 0:
-                d.image(p, x + 8, y + 8, cw - 16, ih - 8, 0, None)
+            if os.path.exists(p) and os.path.getsize(p) > 0:
+                d.image(p, x, y, cw, ih, 0, None)
             else:
-                d.round_rect(x + 10, y + 10, cw - 20, ih - 12, 10, PALE)
-                d.text_box(SANS, 10, x + 16, y + 10, cw - 32, ih - 12, CENTRE, GRAY, s["label"])
-            # Color / B&W badge
-            badge = "Color" if s.get("color", True) else "B&W"
-            bw = 64
-            d.round_rect(x + cw - bw - 14, y + 14, bw, 26, 13, WHITE)
-            d.round_frame(x + cw - bw - 14, y + 14, bw, 26, 13, 1.5, BLACK)
-            d.text_box(SEMI, 7.5, x + cw - bw - 14, y + 14, bw, 26, CENTRE, BLACK, badge)
-            # Label + short note
-            ty = y + ih + 6
+                d.round_rect(x, y, cw, ih, 6, PALE)
+                d.text_box(SANS, 9.5, x + 8, y, cw - 16, ih, CENTRE, GRAY, s["label"])
+            if sel:
+                d.round_frame(x - 2, y - 2, cw + 4, ih + 4, 4, 3.2, BLACK)
+            # Clean frameless 1-line title underneath (no card boxes or corner badges)
             lbl = ("✓ " + s["label"]) if sel else s["label"]
-            d.text_box(SEMI, 11, x + 12, ty, cw - 24, 28, LEFT, BLACK, lbl)
-            d.text_box(SANS, 8.5, x + 12, ty + 28, cw - 24, 26, LEFT, DARK, s.get("short") or "")
-            d.hot(100 + idx, x, y, cw, ch, 14)
+            d.text_box(SEMI if sel else SANS, 9.5, x + 2, y + ih + 3, cw - 4, 26, CENTRE, BLACK, lbl)
+            d.hot(100 + idx, x, y, cw, ih + 28, 6)
         if npages > 1:
             d.pager(PAGER_Y, self.page, npages)
 
     def event(self, e):
         st = self.styles()
-        npages = max(1, (len(st) + 5) // 6)
+        npages = max(1, (len(st) + self.PER - 1) // self.PER)
         if e.type == "tap" and e.hot == HOT_BACK:
             self.app.pop(); return
+        if e.type == "tap" and e.hot == HOT_RIGHT and self.current_id != "none":
+            self.app.pop()
+            self.on_pick("none")
+            return
         p = slate.pager_event(e, self.page, npages, PG_POP)
         if p is not None:
             if p >= 0 and p != self.page:
@@ -319,11 +364,127 @@ class StylePickerScreen(Screen):
                 self._fetch_page()
                 self.app.redraw(RD_FAST)
             return
-        if e.type == "tap" and 100 <= e.hot < 106:
-            idx = self.page * 6 + (e.hot - 100)
+        if e.type == "tap" and 100 <= e.hot < 100 + self.PER:
+            idx = self.page * self.PER + (e.hot - 100)
             if idx < len(st):
                 self.app.pop()
                 self.on_pick(st[idx]["id"])
+
+
+# ---- Visual Aspect Ratio Picker (proportional shapes + draggable A2 corner knob) -------------------------------------
+class AspectPickerScreen(Screen):
+    name, moves = "images-aspect", True
+    STAGE_CX, STAGE_CY = DW / 2.0, 308.0
+    STAGE_MW, STAGE_MH = 520.0, 360.0
+
+    def __init__(self, app, w, h, on_pick):
+        Screen.__init__(self, app)
+        self.w = int(w or 768)
+        self.h = int(h or 1024)
+        self.on_pick = on_pick
+        self.dragging = False
+
+    def _stage_rect(self):
+        r = float(self.w) / float(self.h)
+        if (self.STAGE_MW / self.STAGE_MH) > r:
+            rh = self.STAGE_MH
+            rw = rh * r
+        else:
+            rw = self.STAGE_MW
+            rh = rw / r
+        return self.STAGE_CX - rw / 2.0, self.STAGE_CY - rh / 2.0, rw, rh
+
+    def _draw_stage_layer(self, d):
+        x, y, rw, rh = self._stage_rect()
+        d.round_rect(x, y, rw, rh, 8, WHITE)
+        d.round_frame(x, y, rw, rh, 8, 3.2, BLACK)
+        # Centered proportion & pixel readout inside the live rectangle
+        lbl = aspect_label(self.w, self.h)
+        d.text_box(SEMI, 15.0, x + 8, y + rh / 2.0 - 34, rw - 16, 32, CENTRE, BLACK, lbl)
+        d.text_box(SANS, 9.5, x + 8, y + rh / 2.0 + 6, rw - 16, 26, CENTRE, DARK, "%d×%d" % (self.w, self.h))
+        # Grab knob on bottom-right corner
+        kx, ky = x + rw, y + rh
+        d.disc(kx, ky, 22.0, WHITE)
+        d.disc(kx, ky, 19.0, BLACK)
+        # Crisp white resize arrows inside knob
+        d.line(kx - 7, ky - 7, kx + 7, ky + 7, 2.5, WHITE)
+        d.line(kx + 1, ky + 7, kx + 7, ky + 7, 2.5, WHITE)
+        d.line(kx + 7, ky + 1, kx + 7, ky + 7, 2.5, WHITE)
+        d.line(kx - 7, ky - 1, kx - 7, ky - 7, 2.5, WHITE)
+        d.line(kx - 1, ky - 7, kx - 7, ky - 7, 2.5, WHITE)
+
+    def draw(self, d):
+        d.clear(WHITE)
+        d.header("Aspect Ratio", "Done", HOT_RIGHT)
+
+        # Soft stage backdrop
+        d.round_rect(MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 412, 16, PALE)
+        with d.layer():
+            self._draw_stage_layer(d)
+
+        # Helper line + Swap Portrait/Landscape pill
+        sy = HEADER_H + 438
+        d.text_box(SANS, 9.0, MARGIN, sy, DW - 2 * MARGIN - 156, 40, LEFT, DARK,
+                   "Drag the corner knob for any custom shape")
+        pill(d, 5, DW - MARGIN - 146, sy, 146, 40, "Swap ⇄", False, pt=9.5)
+
+        # Visual proportional presets (2 rows x 4 cols)
+        y0 = sy + 56
+        cols, rows = 4, 2
+        gap = 12
+        cw = (DW - 2 * MARGIN - (cols - 1) * gap) / cols
+        ch = (DH - 22 - y0 - (rows - 1) * gap) / rows
+        cur_r = float(self.w) / float(self.h)
+        for idx, (lab, pw, ph) in enumerate(ASPECTS):
+            rr, cc = divmod(idx, cols)
+            x, y = MARGIN + cc * (cw + gap), y0 + rr * (ch + gap)
+            sel = abs(cur_r - (float(pw) / float(ph))) <= 0.045
+            box_cy = y + (ch - 58) / 2.0
+            draw_aspect_box(d, x + cw / 2.0, box_cy, cw - 24, ch - 72, pw, ph, filled=sel, stroke=2.4, fill_g=WHITE)
+            d.text_box(SEMI if sel else SANS, 10.5, x + 2, y + ch - 48, cw - 4, 24, CENTRE, BLACK, ("✓ " + lab) if sel else lab)
+            d.text_box(SANS, 7.8, x + 2, y + ch - 24, cw - 4, 20, CENTRE, GRAY, "%d×%d" % (pw, ph))
+            d.hot(100 + idx, x, y, cw, ch, 10)
+
+    def event(self, e):
+        if e.type == "layer":
+            return
+        if e.type == "down":
+            x, y, rw, rh = self._stage_rect()
+            kx, ky = x + rw, y + rh
+            if math.hypot(e.x - kx, e.y - ky) <= 78.0:
+                self.dragging = True
+            return
+        if e.type == "move":
+            if not self.dragging:
+                return
+            hw = max(56.0, min(self.STAGE_MW / 2.0, abs(e.x - self.STAGE_CX)))
+            hh = max(56.0, min(self.STAGE_MH / 2.0, abs(e.y - self.STAGE_CY)))
+            nw, nh = _ratio_to_wh(hw / hh)
+            if (nw, nh) != (self.w, self.h):
+                self.w, self.h = nw, nh
+                self.app.layer(self._draw_stage_layer, e.cs)
+            return
+        if e.type == "up":
+            if self.dragging:
+                self.dragging = False
+                self.app.redraw(RD_FLASH)
+            return
+        if e.type != "tap":
+            return
+        if e.hot == HOT_BACK:
+            self.app.pop()
+            return
+        if e.hot == HOT_RIGHT:
+            self.app.pop()
+            self.on_pick(self.w, self.h)
+            return
+        if e.hot == 5:
+            self.w, self.h = self.h, self.w
+            self.app.redraw(RD_FAST)
+            return
+        if 100 <= e.hot < 100 + len(ASPECTS):
+            _, self.w, self.h = ASPECTS[e.hot - 100]
+            self.app.redraw(RD_FAST)
 
 
 # ---- Full Hyperparameters & Project Settings Screen ------------------------------------------------------------------
@@ -1059,8 +1220,8 @@ class CreateScreen(Screen):
             pill(d, 10, DW - MARGIN - 122, y, 122, 34, "+ Asset", False, pt=8.5)
             y += 42
 
-        # 2. Voice & Prompt Card
-        box_h = 192
+        # 2. Voice & Prompt Card (roomier now that Style & Aspect share one row!)
+        box_h = 216
         d.round_rect(MARGIN, y, w, box_h, 16, WHITE)
         d.round_frame(MARGIN, y, w, box_h, 16, 2.0, BLACK)
         # Top action row inside card: Speak | Type | Qwen4 Rewrite | Prompt/Intent
@@ -1075,8 +1236,8 @@ class CreateScreen(Screen):
 
         ty = ay + 52
         if self.rec_state == "listening":
-            d.vglyph(MARGIN + 20, ty + 14, rows=3, cols=22)
-            d.text_box(SANS, 9.5, MARGIN + 16, ty + 86, w - 32, 32, CENTRE, DARK, "Listening through headset… tap Stop when done.")
+            d.vglyph(MARGIN + 20, ty + 18, rows=3, cols=22)
+            d.text_box(SANS, 9.5, MARGIN + 16, ty + 96, w - 32, 32, CENTRE, DARK, "Listening through headset… tap Stop when done.")
         else:
             shown = dr.compiled_prompt if (self.show_compiled and dr.compiled_prompt) else dr.intent
             placeholder = (
@@ -1086,7 +1247,7 @@ class CreateScreen(Screen):
                 if dr.template == "scene_compose" else
                 "Tap Speak or Type to describe your image (color, light, mood, details)…"
             )
-            d.text_wrap(SERIF if shown else SANS, 10.5, MARGIN + 16, ty, w - 32, 4, 0, LEFT,
+            d.text_wrap(SERIF if shown else SANS, 10.5, MARGIN + 16, ty, w - 32, 5, 0, LEFT,
                         BLACK if shown else GRAY, shown or placeholder)
             if dr.compiled_for and dr.variants and dr.spread == "explore":
                 d.text_box(SANS, 8.5, MARGIN + 16, y + box_h - 30, w - 32, 24, LEFT, DARK,
@@ -1094,24 +1255,45 @@ class CreateScreen(Screen):
             d.hot_plain(5, MARGIN + 10, ty, w - 20, box_h - 68)
         y += box_h + 14
 
-        # 3. Visual Style Card
-        sh = 100
-        d.round_rect(MARGIN, y, w, sh, 14, WHITE)
-        d.round_frame(MARGIN, y, w, sh, 14, 1.8, BLACK)
+        # 3. Side-by-side Style Card (with top-left ✕ to clear) + Visual Aspect Ratio Card
+        card_h = 178
+        card_gap = 14
+        card_w = (w - card_gap) / 2.0
+
+        # Left card: Visual Style
+        sx = MARGIN
+        has_sty = sty["id"] != "none"
+        d.round_rect(sx, y, card_w, card_h, 14, WHITE)
+        d.round_frame(sx, y, card_w, card_h, 14, 1.8, BLACK)
         sp = os.path.join(L.pdir("styles"), sty["id"] + ".jpg")
-        if sty["id"] != "none" and os.path.exists(sp) and os.path.getsize(sp) > 0:
-            d.image(sp, MARGIN + 12, y + 14, 72, 72, 0, None)
+        img_w, img_h = 172.0, 124.0
+        ix, iy = sx + (card_w - img_w) / 2.0, y + 10.0
+        if has_sty and os.path.exists(sp) and os.path.getsize(sp) > 0:
+            d.image(sp, ix, iy, img_w, img_h, 0, None)
         else:
-            d.round_rect(MARGIN + 12, y + 14, 72, 72, 10, PALE)
-            d.text_box(SEMI, 8.5, MARGIN + 12, y + 14, 72, 72, CENTRE, DARK, "Style")
-        tx = MARGIN + 98
-        d.text(SANS, 8.0, tx, y + 10, GRAY, "VISUAL STYLE")
-        tone_tag = "" if ("color" in sty["label"].lower() or "b&w" in sty["label"].lower()) else (" · Color" if sty.get("color", True) else " · B&W")
-        d.text(SEMI, 11.5, tx, y + 34, BLACK, sty["label"] + tone_tag)
-        d.text(SANS, 8.8, tx, y + 64, DARK, sty.get("short") or "")
-        d.text_box(SEMI, 10, DW - MARGIN - 140, y, 124, sh, RIGHT, BLACK, "Change ›")
-        d.hot(6, MARGIN, y, w, sh, 14)
-        y += sh + 16
+            d.round_rect(ix, iy, img_w, img_h, 8, PALE)
+            d.text_box(SEMI, 10.0, ix + 8, iy, img_w - 16, img_h, CENTRE, DARK, sty["label"] if has_sty else "No Style")
+        s_lbl = (sty["label"] + " ›") if has_sty else "Choose Style ›"
+        d.text_box(SEMI, 10.0, sx + 10, y + card_h - 38, card_w - 20, 30, CENTRE, BLACK, s_lbl)
+        d.hot(6, sx, y, card_w, card_h, 14)
+        if has_sty:
+            # Top-left ✕ pill removes the selected style in one tap (registered last so it wins over card hot=6)
+            pill(d, 7, sx + 10, y + 10, 38, 38, "✕", False, pt=10.0)
+
+        # Right card: Visual Aspect Ratio
+        ax = MARGIN + card_w + card_gap
+        d.round_rect(ax, y, card_w, card_h, 14, WHITE)
+        d.round_frame(ax, y, card_w, card_h, 14, 1.8, BLACK)
+        bx, by_, brw, brh = draw_aspect_box(d, ax + card_w / 2.0, y + 72.0, 186.0, 104.0, dr.width, dr.height, filled=False, stroke=2.6, fill_g=PALE)
+        ar_lbl = aspect_label(dr.width, dr.height)
+        if brw >= 54 and brh >= 34:
+            d.text_box(SEMI, 10.0, bx + 2, by_, brw - 4, brh, CENTRE, BLACK, ar_lbl)
+        # Subtle corner resize knob hint on bottom-right of the preview box
+        d.disc(bx + brw, by_ + brh, 6.0, BLACK)
+        d.text_box(SEMI, 9.8, ax + 10, y + card_h - 38, card_w - 20, 30, CENTRE, BLACK,
+                   "%s · %d×%d ›" % (ar_lbl, dr.width, dr.height))
+        d.hot(8, ax, y, card_w, card_h, 14)
+        y += card_h + 18
 
         # 4. Sketch Strategy (when sketch attached) OR Engine & Speed pills
         if dr.has_sketch():
@@ -1121,40 +1303,31 @@ class CreateScreen(Screen):
             sw = (w - 5 * 6) / 6
             for i, (smid, smlab) in enumerate(smodes):
                 pill(d, 80 + i, MARGIN + i * (sw + 6), y, sw, 44, smlab, dr.sketch_mode == smid, pt=8.0)
-            y += 58
+            y += 60
         else:
             d.text(SANS, 8.0, MARGIN, y, GRAY, "ENGINE & SPEED")
             y += 28
             mw = (w - 24) / 4
             for i, (mid, mlab, _, _) in enumerate(MODES):
                 pill(d, 20 + i, MARGIN + i * (mw + 8), y, mw, 44, mlab, dr.mode == mid, pt=9.0)
-            y += 58
+            y += 60
 
         # 5. Draft Count pills
         d.text(SANS, 8.0, MARGIN, y, GRAY, "DRAFTS (UP TO 100 IN PARAMS)")
         y += 28
         cw = (w - 40) / 6
         for i, c in enumerate(QUICK_COUNTS):
-            pill(d, 30 + i, MARGIN + i * (cw + 8), y, cw, 42, str(c), dr.count == c, pt=9.5)
-        y += 56
+            pill(d, 30 + i, MARGIN + i * (cw + 8), y, cw, 44, str(c), dr.count == c, pt=9.5)
+        y += 60
 
-        # 6. Aspect ratio row
-        d.text(SANS, 8.0, MARGIN, y, GRAY, "ASPECT RATIO")
-        y += 28
-        aw = (w - 32) / 5
-        ai = dr.aspect_index()
-        for i, (alab, _, _) in enumerate(ASPECTS):
-            pill(d, 50 + i, MARGIN + i * (aw + 8), y, aw, 42, alab, ai == i, pt=9.0)
-        y += 56
-
-        # 7. Variation spread + Auto-rewrite row
+        # 6. Variation spread + Auto-rewrite row
         d.text(SANS, 8.0, MARGIN, y, GRAY, "VARIATIONS & QWEN4 REWRITER")
         y += 28
-        pill(d, 40, MARGIN, y, 116, 42, "Seeds", dr.spread == "seeds", pt=9.0)
-        pill(d, 41, MARGIN + 124, y, 132, 42, "Explore", dr.spread == "explore", pt=9.0)
-        pill(d, 60, MARGIN + 272, y, w - 272, 42, "Auto-rewrite with Qwen4", dr.auto_rewrite, pt=9.0)
-        y += 52
-        meta = "%d×%d · Canvas: %s" % (dr.width, dr.height, dr.project_name[:28])
+        pill(d, 40, MARGIN, y, 116, 44, "Seeds", dr.spread == "seeds", pt=9.0)
+        pill(d, 41, MARGIN + 124, y, 132, 44, "Explore", dr.spread == "explore", pt=9.0)
+        pill(d, 60, MARGIN + 272, y, w - 272, 44, "Auto-rewrite with Qwen4", dr.auto_rewrite, pt=9.0)
+        y += 56
+        meta = "Canvas: %s" % (dr.project_name[:38])
         d.text_box(SANS, 8.5, MARGIN, y, w, 26, LEFT, DARK, meta)
         y += 28
 
@@ -1203,6 +1376,20 @@ class CreateScreen(Screen):
                 dr.invalidate_compile()
                 self.app.redraw(RD_FAST)
             self.app.push(StylePickerScreen, dr.style, picked_style)
+            return
+        if e.hot == 7:
+            dr.style = "none"
+            dr.invalidate_compile()
+            self.app.redraw(RD_FAST)
+            return
+        if e.hot == 8:
+            def picked_aspect(nw, nh):
+                dr.width, dr.height = nw, nh
+                if dr.has_sketch():
+                    dr.sketch_id = ""
+                    dr.sketch_dirty = True
+                self.app.redraw(RD_FAST)
+            self.app.push(AspectPickerScreen, dr.width, dr.height, picked_aspect)
             return
         if e.hot == 11:
             def sketch_done():

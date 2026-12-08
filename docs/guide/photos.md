@@ -60,13 +60,20 @@ The **Studio** tab is your starting point:
 - **Undo** steps back through strokes and pins; **Clear** asks in a confirmation popup before wiping the sketch.
 - Tap **Done** to return to the composer and choose a **Sketch Strategy** (or **All 5** to compare every method at once).
 
-## Visual styles & parameters
+## Visual styles, aspect ratio & parameters
 
 <img src="img/photos-styles.png" width="268">
 
+<img src="img/photos-aspect.png" width="268">
+
 <img src="img/photos-params.png" width="268">
 
-- **Choose a Style** previews each preset with its sample picture and **Color** / **B&W** badge.
+- **Choose a Style** packs all 12 visual styles into a tight frameless 3×4 showcase (monochrome styles come first on
+  black-and-white Kindles, and full-color styles come first on color e-ink). Tap the top-left **✕** on the style card
+  (or **✕ Clear** in the picker header) to remove a selected style. Only the style's text art-direction cue is passed to
+  the prompt compiler so your subject stays pure.
+- **Aspect Ratio** shows each preset (`9:16`, `2:3`, `3:4`, `1:1`, `4:3`, `3:2`, `16:9`, `21:9`) as its true visual
+  shape, plus a live center frame with a draggable **corner knob** for any custom proportion and a **Swap ⇄** button.
 - **Params** exposes full hyperparameter control: Model family, 6-step Preview LoRA toggle, exact step count,
   **TeaCache** speedup (Balanced 1.4× / Fast 1.6× on Qwen 2.1), **Guidance (CFG)**, batch size up to 100, Seed lock,
   Edit strength, VLM Enhance & Self-Verify for Qwen 2.1 edits, Negative prompt, and target ABVStudio Canvas name.
