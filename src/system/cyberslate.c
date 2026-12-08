@@ -311,7 +311,7 @@ static void headphones(int b) {   /* (prog_headphones: Play, with none of our pl
 	if (call_busy()) { logm("the headphones' Play: in a call: it ends"); call_end(); return; }
 	if (pyapp_sound_busy() & 1) { logm("the headphones' Play: a recording: it stops"); journal_voice_press(); return; }
 	if (pyapp_speak_button(b)) return;   /* (an app reading aloud, or paused by this button: Play pauses and plays it) */
-	if (ab_ticking() || reader_hears_buttons() || pinknoise_hears_buttons()) return;   /* (a player's helper heard it: it's theirs) */
+	if (ab_ticking() || reader_hears_buttons() || pinknoise_hears_buttons() || pyapp_play_hears_buttons()) return;   /* (a player's helper heard it: it's theirs) */
 	if (!rossini_awake()) { logm("the headphones' Play: asleep: nothing"); return; }
 	resume_last(1, "the headphones' Play");
 }

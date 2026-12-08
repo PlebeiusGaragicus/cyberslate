@@ -735,6 +735,7 @@ class App:
         self._rec = None        # the recording's callback (record()), while one is on
         self._call = None       # the voice call's callback (call()), while one is on
         self._play = None       # the playing's (play())
+        self._play_keep = False  # (play(keep=True): the process stays up while it plays)
         self._speak = None      # the speaking's (speak()), while a text is being said
         self._voice = None      # voice_pick()'s, while the picker is up
         self._speak_btn = None  # speak_buttons()': the headphones' Play while this app reads aloud
@@ -1325,12 +1326,27 @@ class App:
 
     def recording(self): return self._rec is not None
 
-    def play(self, path, on=None, at=0, rate=1.0):
-        """Play PATH (a WAV, an MP3… in app.data) through the headphones, from AT ms, at RATE (0.5–4, the pitch kept).
-        ON(what, value): "pos" (ms, once a second), "end" (over, or stopped by something else that needed the audio),
-        "err" (why not). play_stop() stops it; play_seek(ms), play_pause(), play_resume(), play_rate(r) steer it."""
+    def play(self, path: str, on: "Callable[[str, Any], None] | None" = None, at: float = 0, rate: float = 1.0,
+             keep: bool = False) -> None:
+        """Play PATH (a WAV, an MP3, an M4A… in app.data) through the headphones, from AT ms, at RATE (0.5–4, the pitch
+        kept). ON(what, value) comes on the app's loop, shown or not:
+          "pos"     ms, once a second while it plays
+          "len"     the file's length in ms, as it begins to be heard
+          "button"  a headphone button while it plays or is paused (0 Play, 1 Pause, 2 Stop, 3 Next, 4 Previous):
+                    the app decides (toggle, skip); only while the Kindle is awake
+          "end"     0: played to its end (the next song); 1: something else took the headphones (an audiobook, a
+                    call, another app's play()): stop, don't go on
+          "err"     why not, a sentence to show ("No headphones connected", "It can't be played")
+        play_stop() stops it (ON hears nothing more); play_seek(ms), play_pause(), play_resume(), play_rate(r) steer it.
+        One player on the whole slate: another app's play() ends this one ("end" 1).
+        KEEP (a music player): it plays on after the app is closed; the process stays up while it plays (and for 10
+        minutes paused), so the app's "end" can start the next file. Keep that logic in the App, not in a screen: the
+        screens are gone once it is closed. Without KEEP the sound stops with the app."""
         self._play = on or (lambda what, v: None)
-        self._send({"c": "play", "path": path, "at": int(max(0, at)), "rate": float(rate)})
+        self._play_keep = bool(keep)
+        m: dict = {"c": "play", "path": path, "at": int(max(0, at)), "rate": float(rate)}
+        if keep: m["keep"] = 1
+        self._send(m)
 
     def speak(self, text: str, on: "Callable[[str, object], None] | None" = None, rate: float = 1.0,
               parts: "list[str] | None" = None, chosen: bool = False, append: bool = False,
@@ -1648,8 +1664,9 @@ class App:
         self._send({"c": "kb", "on": self.kb})
 
     def busy(self):
-        """Work under way (an AI answer to wait for): the process stays up after the app closes, until it's done."""
-        return self._busy > 0
+        """Work under way (an AI answer to wait for, a play(keep=True)): the process stays up after the app closes,
+        until it's done."""
+        return self._busy > 0 or (self._play is not None and self._play_keep)
 
     def after(self, seconds: float, fn: "Callable[[], None]") -> None:
         """FN() once, about SECONDS from now, on the app's loop. It comes whether or not the app is in front: an app
@@ -1813,6 +1830,7 @@ class App:
                 fn = self._play
                 if what in ("end", "err"): self._play = None
                 if fn: fn(what, v)
+                if what in ("end", "err") and self._closing and not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)
         elif ev == "call":   # (a line of the voice call: call())
             what, v = d.get("what", ""), d.get("v", "")
             fn = self._call

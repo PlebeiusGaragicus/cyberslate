@@ -259,9 +259,12 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
     from its size: Journal's `mend`). The app closing stops it and keeps what was said. Every player on the slate lets
     go of the audio first, and no music starts in the headset while it records. One recording at a time on the whole
     slate (the keyboard's dictation key is one too).
-  - `app.play(path, on, at=0, rate=1.0)` plays a WAV, MP3 or M4A of the app's through the headphones from `at` ms:
-    `on("pos", ms)` once a second, `"end"` (over, or something else needed the audio), `"err"` ("No headphones
-    connected", …). `app.play_stop()`, `app.play_seek(ms)`, `app.play_pause()`, `app.play_resume()`,
+  - `app.play(path, on, at=0, rate=1.0, keep=False)` plays a WAV, MP3 or M4A of the app's through the headphones from
+    `at` ms: `on("pos", ms)` once a second, `"len"` (the file's length in ms), `"button"` (a headphone button: 0 Play,
+    1 Pause, 2 Stop, 3 Next, 4 Previous), `"end"` (0: over; 1: something else took the audio: don't go on), `"err"`
+    ("No headphones connected", …). `keep=True` (a music player, 2026-12-08): it plays on after the app is closed, the
+    process kept up while it plays (and 10 minutes paused): start the next file from the App, not a screen (Music's
+    `pyapps/music/main.py` is the example). `app.play_stop()`, `app.play_seek(ms)`, `app.play_pause()`, `app.play_resume()`,
     `app.play_rate(r)`. The audio players' controls as draw calls: `d.ptransport(cy, playing, prev, back, play, fwd,
     next, back_s, fwd_s)` (⏮ 15 ⏯ 15 ⏭, their glyphs and hot shapes) and `d.pspeed(x, ry, rate_ix, slower, faster)`
     (`slate.PLAYER_RATES[rate_ix]`). Journal's voice entry is the example.

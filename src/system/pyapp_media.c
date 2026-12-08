@@ -16,19 +16,27 @@
  *   {"c":"record_stop"}                           it ends ("done" follows at once: the file is whole; the recorder
  *        goes on for a moment, playing the end beeps and closing the headset's microphone: a new recording
  *        started meanwhile ends that first, a call waits for it, sco_session.c's lock)
- *   {"c":"play","path":P}, {"c":"play_stop"}      rossini-play plays P (a WAV, an MP3…) through the headphones
+ *   {"c":"play","path":P[,"keep":1]}, {"c":"play_stop"}   rossini-play plays P (a WAV, an MP3…) through the headphones.
+ *        KEEP (2026-12-08, Music: "music files I'd like to … listen to"): it plays on after the app closes (its process
+ *        kept up while it plays, no 30-minute cap; paused and closed: stopped after PLY_KEEP_PAUSED_MS)
  *   {"c":"transcribe","id":N,"path":P[,"times":1]}   P sent to ABVStudio's transcription (the key rossini's, on curl's
  *        stdin: never the app's); its words come as the job's answer ({"ev":"job","id":N,"status":0,"out":"…"}). TIMES
  *        (2026-12-04): the answer is the transcriber's own (mlx_audio's ndjson: a line {"text","sentences":[{"text",
  *        "start","end","tokens":[…]}]}, seconds: Parakeet's), not plain text
  * What happens is told as {"ev":"sound","kind":"record","what":"rec"|"done"|"err","v":…} (done: its seconds; err: why)
- * and {"ev":"sound","kind":"play","what":"pos"|"end"|"err","v":…} (pos: ms, once a second), a text's speaking (below)
+ * and {"ev":"sound","kind":"play","what":"pos"|"len"|"button"|"end"|"err","v":…} (pos: ms, once a second; len: the
+ * file's length in ms, as it begins to be heard; button: a headphone button, rossini-play's numbers: 0 Play, 1 Pause,
+ * 2 Stop, 3 Next, 4 Previous, only while the Kindle is awake; end: 0 it played to its end, 1 another sound or app took
+ * the headphones), a text's speaking (below)
  * as {"ev":"sound","kind":"speak","what":"end"|"err","v":…}. One recorder and one player
  * for all the apps; dictation (dictate.c) has the recorder too, so not both at once. An app that ends stops its
  * recording (what was said is kept in P) and its playing. */
 Helper pa_snd_mic = HELPER_INIT;
 static Helper snd_ply = HELPER_INIT;
 static PyApp *mic_app, *ply_app;
+static int ply_keep, ply_paused;   /* (play's KEEP; paused by play_ctl) */
+static double ply_paused_at;
+#define PLY_KEEP_PAUSED_MS (10 * 60 * 1000.0)   /* a kept player paused with its app closed: the app stopped after this */
 static char mic_dest[700], mic_dest2[700];   /* (P; its cleaned copy: "" none) */
 static double ply_ms;
 static void snd_say(PyApp *a, const char *kind, const char *what, const char *v, int quoted) {
@@ -140,7 +148,7 @@ static void mic_poll(void) {
 	audio_back("record");   /* (the headset's microphone closed: what was playing before plays on) */
 }
 void pa_ply_stop(void) {	if (helper_running(&snd_ply)) helper_stop(&snd_ply);
-	ply_app = NULL, ply_ms = 0;
+	ply_app = NULL, ply_ms = 0, ply_keep = ply_paused = 0;
 }
 static void ply_line(char *l) {
 	PyApp *a = ply_app;
@@ -154,6 +162,17 @@ static void ply_line(char *l) {
 			snd_say(a, "play", "pos", v, 0);
 		}
 		ply_ms = ms;
+	} else if (sscanf(l, "file %d %lf", &n, &ms) == 2) {
+		char v[32];
+		snprintf(v, sizeof(v), "%.0f", ms);
+		snd_say(a, "play", "len", v, 0);
+	} else if (sscanf(l, "button %d", &n) == 1) {
+		/* (not while the Kindle sleeps: Audiobooks' rule of 2026-11-13, a paused player played under the sleep screen) */
+		if (!rossini_awake()) { pa_log(a, "play: headphone button %d: the Kindle sleeps: nothing", n); return; }
+		char v[16];
+		snprintf(v, sizeof(v), "%d", n);
+		pa_log(a, "play: headphone button %d", n);
+		snd_say(a, "play", "button", v, 0);
 	} else if (!strcmp(l, "end")) pa_ply_stop(), snd_say(a, "play", "end", "0", 0);
 	else if (!strcmp(l, "out 0")) pa_ply_stop(), pa_log(a, "play: no headphones"), snd_say(a, "play", "err", "No headphones connected", 1);
 	else if (!strncmp(l, "err ", 4)) pa_ply_stop(), pa_log(a, "play: %s", l), snd_say(a, "play", "err", "It can't be played", 1);
@@ -301,7 +320,9 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	pa_log(a, "record: started (%s s at most)", maxs);
 }
 void pa_snd_play(PyApp *a, const char *l, const jtok *t) {	char p[700];
+	PyApp *was = ply_app;
 	pa_ply_stop();
+	if (was && was != a && pa_alive(was)) snd_say(was, "play", "end", "1", 0);   /* (another app's: taken, it hears so) */
 	if (!voice_play_cmd) { snd_say(a, "play", "err", "No player on this Kindle", 1); return; }
 	if (mic_app || dictate_state() > 0) { snd_say(a, "play", "err", "A recording is on: stop it first", 1); return; }
 	if (!snd_path(a, l, t, p, sizeof(p), 1)) { snd_say(a, "play", "err", "It isn't there to play", 1); return; }
@@ -315,8 +336,9 @@ void pa_snd_play(PyApp *a, const char *l, const jtok *t) {	char p[700];
 	helper_sendf(&snd_ply, "add %s", p);
 	if (r >= 0.5 && r <= 4 && (r < 0.99 || r > 1.01)) helper_sendf(&snd_ply, "rate %.2f", r);
 	helper_sendf(&snd_ply, "go 0 %ld", ms < 0 ? 0L : ms);
-	ply_app = a, ply_ms = ms;
-	pa_log(a, "play: %s", p);
+	int kp = json_get(l, t, 0, "keep");
+	ply_app = a, ply_ms = ms, ply_keep = kp >= 0 && json_int(l, t, kp), ply_paused = 0;
+	pa_log(a, "play: %s%s", p, ply_keep ? " (kept playing when closed)" : "");
 }
 /* {"c":"play_ctl","op":"seek"|"pause"|"resume"|"rate","v":N}: the one playing, moved (ms), paused, on again, sped (the
  * players' controls in an app: 2026-11-30, the user: "voice memo playback to use elements from our audio player so we
@@ -325,8 +347,8 @@ void pa_snd_play_ctl(PyApp *a, const char *l, const jtok *t) {	int o = json_get(
 	double x = v >= 0 ? strtod(l + t[v].start, NULL) : 0;
 	if (ply_app != a || !helper_running(&snd_ply) || o < 0) return;
 	if (json_eq(l, t, o, "seek")) helper_sendf(&snd_ply, "go 0 %ld", x < 0 ? 0L : (long)x), ply_ms = x;
-	else if (json_eq(l, t, o, "pause")) helper_sendf(&snd_ply, "pause");
-	else if (json_eq(l, t, o, "resume")) helper_sendf(&snd_ply, "resume");
+	else if (json_eq(l, t, o, "pause")) helper_sendf(&snd_ply, "pause"), ply_paused = 1, ply_paused_at = now_ms();
+	else if (json_eq(l, t, o, "resume")) helper_sendf(&snd_ply, "resume"), ply_paused = 0;
 	else if (json_eq(l, t, o, "rate") && x >= 0.5 && x <= 4) helper_sendf(&snd_ply, "rate %.2f", x);
 }
 /* ---- the instrument (2026-12-03, the user's music app: "touch on certain spots on the screen and you get music out
@@ -713,7 +735,11 @@ void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not ke
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
 	if (call_app == a) call_app = NULL, call_end(), pa_log(a, "call: ended with the app");
 }
-int pyapp_sound_busy(void) { return (mic_app ? 1 : 0) | (ply_app ? 2 : 0); }   /* (rossini.h) */
+int pyapp_sound_busy(void) { return (mic_app ? 1 : 0) | (ply_app && !ply_paused ? 2 : 0); }   /* (rossini.h; paused: nothing heard, the Kindle may sleep) */
+int pyapp_play_hears_buttons(void) { return ply_app && helper_running(&snd_ply); }   /* (pyapp.h: rossini-play hears the headphones' buttons) */
+int pa_ply_holds(const PyApp *a) {   /* a kept player keeps its closed app up: playing, or paused for less than PLY_KEEP_PAUSED_MS */
+	return ply_app == a && ply_keep && (!ply_paused || now_ms() - ply_paused_at < PLY_KEEP_PAUSED_MS);
+}
 void pyapp_sound_quiet(void) {   /* (rossini.h: audio_quiet) the player lets go; its app hears "end" */
 	PyApp *a = spk_app;
 	pa_spk_owner = NULL, pa_spk_btn = 0;   /* (another sound has the headphones: their Play is that one's) */
@@ -722,6 +748,6 @@ void pyapp_sound_quiet(void) {   /* (rossini.h: audio_quiet) the player lets go;
 	a = ply_app;
 	if (!a) return;
 	pa_ply_stop();
-	snd_say(a, "play", "end", "0", 0);
+	snd_say(a, "play", "end", "1", 0);   /* (1: taken, not over) */
 }
 

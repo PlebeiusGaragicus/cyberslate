@@ -1429,13 +1429,13 @@ void pyapp_tick(void) {
 			 * (until 2026-11-30 nothing counted, and an app closed while it waited was stopped after 3 s: a voice
 			 * memo left while it was being written would have been lost) */
 			double gone = now_ms() - a->hidden_at;
-			int working = pa_mic_is(a);
+			int working = pa_mic_is(a) || pa_ply_holds(a);   /* (a kept player: Music plays on, 2026-12-08) */
 			for (int j = 0; j < PA_JOBS && !working; j++) working = pa_jobs[j] && pa_jobs[j]->a == a;
 			if (!working) working = pa_turns_of(a);   /* (a model's answer streaming: until 2026-11-30 night this didn't
 				count, and an app closed while its agent worked was stopped after 3 s) */
 			if (working) a->worked_at = now_ms();
 			double idle = now_ms() - (a->worked_at > a->hidden_at ? a->worked_at : a->hidden_at);
-			if (gone > PA_BG_MAX_MS) pa_stop(a, "closed and still working after 30 minutes");
+			if (gone > PA_BG_MAX_MS && !pa_ply_holds(a)) pa_stop(a, "closed and still working after 30 minutes");
 			else if (!a->busy && !working && idle > PA_IDLE_MS && !a->exiting) pa_stop(a, "closed, and it didn't end by itself");
 		}
 	}

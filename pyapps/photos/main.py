@@ -854,8 +854,7 @@ class ImagesHome(Screen):
             y += len(batches[:2]) * (bh + 8.0) + 8
 
         # ---- Gallery › Header + Packed Mosaic of Recent Images ----
-        st_err = L.status_line()
-        self.view_status = self.status_key()
+        st_err = self.view_status = self.status_key()   # (not "Syncing…": the Home would say it after it's over)
         d.text_box(SEMI, 10.8, MARGIN, y, 220, 34, LEFT, BLACK, "Gallery ›")
         d.hot_plain(206, MARGIN, y - 4, 240, 40)
         if st_err:

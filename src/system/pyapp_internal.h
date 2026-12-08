@@ -174,6 +174,7 @@ extern int pa_vg_on, pa_spk_btn;
 void pa_early_clear(const char *why, int stop);
 void pa_media_tick(void);
 int pa_mic_is(const PyApp *a);
+int pa_ply_holds(const PyApp *a);
 void pa_snd_record_stop(PyApp *a);
 void pa_snd_play_stop(PyApp *a);
 void pa_snd_speak_stop(PyApp *a);

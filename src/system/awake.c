@@ -190,7 +190,8 @@ static const char *sounding(void) {   /* what plays; NULL: nothing */
 	if (ab_state() == 1) return "the player";
 	if (reader_listen_state() == 1) return "Read Along's Listen";
 	if (pinknoise_playing()) return "Pink Noise";
-	if (pyapp_sound_busy()) return "a voice memo";
+	if (pyapp_sound_busy() & 1) return "a voice memo";
+	if (pyapp_sound_busy() & 2) return "an app's player";   /* (app.play: Music, a memo played back) */
 	if (call_busy()) return "a call";
 	if (speak_busy()) return "read aloud";
 	return NULL;

@@ -1,0 +1,6 @@
+{
+ "name": "Music",
+ "what": "Your own songs, through the headphones",
+ "icon": "icon.svg",
+ "after": "podcasts"
+}
