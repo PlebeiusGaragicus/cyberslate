@@ -1,6 +1,6 @@
 {
- "name": "Photos",
- "what": "ABVStudio's pictures",
+ "name": "Images",
+ "what": "Create, refine and browse AI images",
  "icon": "picture",
  "after": "messages",
  "net": 1

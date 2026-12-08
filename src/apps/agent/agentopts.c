@@ -39,6 +39,23 @@ double model_row(double y, int studio, const char *aname, const char *sname, int
 	return y + MR_H;
 }
 
+/* one provider's pill, the whole width (an app's Model or Voice setting, on its page in Apps: 2026-12-07, the user:
+ * "the model selector should look like that of the Agents app in the new chat screen"): as model_row's half in use */
+double pick_pill(double y, const char *kicker, const char *name, int hot_id) {
+	double w = DW - 2 * MARGIN, ix = MARGIN + 4, iw = w - 8, ih = MR_H - 8;
+	char nm[160];
+	snprintf(nm, sizeof(nm), "%s", name && name[0] ? name : "Choose");
+	round_frame(MARGIN, y, w, MR_H, MR_H / 2, 2.5, BLACK);
+	round_rect(ix, y + 4, iw, ih, ih / 2, BLACK);
+	text_box(SEMI, 10, ix + 34, y + 10, iw - 84, 38, LEFT, WHITE, kicker);
+	fit_text(nm, sizeof(nm), SANS, 9, iw - 84);
+	text_box(SANS, 9, ix + 34, y + 46, iw - 84, 34, LEFT, WHITE, nm);
+	double cx = ix + iw - 36, cy = y + MR_H / 2;
+	line(cx - 5, cy - 10, cx + 5, cy, 3.5, WHITE), line(cx + 5, cy, cx - 5, cy + 10, 3.5, WHITE);
+	hot(hot_id, ix, y + 4, iw, ih, ih / 2);
+	return y + MR_H;
+}
+
 /* ---- the card ---- */
 #define MC_MAX 64
 #define MC_ROW 84.0

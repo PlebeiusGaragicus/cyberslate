@@ -76,7 +76,13 @@ void kb_settings_load(void);
 int kb_settings_save(void);          /* 0: written */
 /* the user's average tap offset (editor.c learns it from finished words): a tap picks its key at (x - dx, y - dy) */
 void kb_offset(double dx, double dy);
-void kb_reset(int cap);              /* letters page; shift on for the first letter if cap (no drawing) */
+/* the keys a field wants (the editor, before each kb_reset; the user, 2026-12-07, Math's typed answers: "I dont want
+ * [the suggestion bar] - we should be able to disable word suggestion … a 10 key number pad"). NUMPAD: the keyboard
+ * opens on a ten-key pad (7 8 9 on top; − / , . space, ABC for the letters, whose 123 comes back to it). STRIP 0: no
+ * suggestion strip: the keyboard is only its keys (from KB_Y), the band above them the screen's */
+void kb_layout(int numpad, int strip);
+int kb_strip_on(void);               /* the strip is there (the keyboard's top: KB_TOP, else KB_Y) */
+void kb_reset(int cap);              /* the first page (letters, or the pad); shift on for the first letter if cap (no drawing) */
 void kb_draw(void);                  /* the whole keyboard (no refresh) */
 /* a touch event: 1 if it was the keyboard's; OUT = the first keystroke it made (KB_NONE if none),
  * kb_next() the others (a glide can make two) */

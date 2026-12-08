@@ -134,9 +134,15 @@ static int vault_start(void) {
 	int mock = getenv("KAPPS_PREVIEW") != NULL || (getenv("ROSSINI_VAULT_MOCK") && getenv("ROSSINI_VAULT_MOCK")[0] == '1');
 	int mock_locked = getenv("ROSSINI_VAULT_MOCK_LOCKED") && getenv("ROSSINI_VAULT_MOCK_LOCKED")[0] == '1';
 	char data_dir[700];
-	snprintf(data_dir, sizeof(data_dir), "%s", env_or("ROSSINI_VAULT_DIR", "/var/local/cashu"));
-#ifndef __linux__
-	if (!getenv("ROSSINI_VAULT_DIR")) snprintf(data_dir, sizeof(data_dir), "%s/.vault", kapps_home);
+	const char *env_dir = getenv("ROSSINI_VAULT_DIR");
+	if (env_dir && env_dir[0]) snprintf(data_dir, sizeof(data_dir), "%s", env_dir);
+#ifdef __linux__
+	/* On Kindle 5.19+, /var/local is fscrypt-encrypted under root's keyring (ENOKEY for non-root UIDs);
+	 * /var/base-local is the same persistent ext4 partition without root-only fscrypt (vault.enc is Argon2id+XChaCha20). */
+	else if (!access("/var/base-local", W_OK)) snprintf(data_dir, sizeof(data_dir), "/var/base-local/cashu");
+	else snprintf(data_dir, sizeof(data_dir), "/var/local/cashu");
+#else
+	else snprintf(data_dir, sizeof(data_dir), "%s/.vault", kapps_home);
 #endif
 	mkdir(data_dir, 0700);
 	uid_t vuid = jail_uid("cashu-vault");

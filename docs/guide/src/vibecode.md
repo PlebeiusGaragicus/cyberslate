@@ -43,6 +43,8 @@ it, the screenshot. **‹** goes back.
 
 - **Mark as done** and **Mark as ignored**. On a ticket that's done (or ignored) already, that button says **Mark as
   open** instead.
+- **Mark up the screenshot** (a ticket with one): draw on it, as below, to point the agent at something. Its marks
+  so far are on it, and Undo takes those off too.
 - **Delete** opens a confirmation card in the opposite half of the screen so a stray double-tap cannot delete by
   mistake; tap **Delete** on the card to remove the ticket and its screenshot, or **Cancel** / outside to keep it.
 - A tap outside the menu closes it.
@@ -78,6 +80,36 @@ under it is saved, and a new ticket opens with it at the right, small. The app y
 
 - Tap the small picture to see it whole; tap again to go back to the text.
 - **Include** is ticked: untick it to file the text alone. The picture is then thrown away.
+- **Markup** draws on the picture, below.
 - **Save** files it and goes back to where you were, with "Ticket #N filed" for two seconds (a tap closes it sooner).
 
-The power button's **Screenshot** shortcut offers **Tickets** too, with its picture.
+The power button's **Screenshot** shortcut offers **Ticket** too, with its picture (and its **Markup**, if you drew on
+it there).
+
+## Pointing at something: Markup
+
+> tap 653 467
+> wait 1
+> swipe 60 30 330 30
+> swipe 330 30 330 110
+> swipe 330 110 60 110
+> swipe 60 110 60 30
+> wait 1
+> shot markup
+
+**Markup** shows the picture a little smaller than the screen, framed, with **Cancel**, **Undo** and **Done** under
+it, so nothing covers it and a circle can go round something at its very edge (only what lands on the picture is
+kept). Draw with a finger: the marker is a broad, see-through grey, so what's under it still reads. **Undo** takes
+the last stroke off; **Cancel** leaves the picture as it was; **Done** keeps the marks.
+
+> tap 549 972
+> wait 1
+> tap 650 230
+> wait 1
+> shot marked
+> tap 379 500
+
+The ticket's picture then carries the marks (tap it to see it whole), and the ticket says it was marked up. The agent sees the picture in
+colour: the screen in grey, your marks in a faint red, so it can tell what you mean ("this", "here") from what the
+screen showed. The picture as taken and the strokes are kept beside it, so you can mark it up again later from the
+ticket's **…** menu.

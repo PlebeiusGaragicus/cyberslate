@@ -153,7 +153,7 @@ int jail_enter_with(const JailPath *p, int n, int flags) {
 	if (unshare(CLONE_NEWNS)) return -1;
 	if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL)) return -1;
 	if (mount("jail", JROOT, "tmpfs", MS_NOSUID | MS_NODEV, "mode=755,size=256k")) return -1;
-	if (mkdir(JROOT "/tmp", 01777) || mount("tmp", JROOT "/tmp", "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "mode=1777,size=2m"))
+	if (mkdir(JROOT "/tmp", 01777) || mount("tmp", JROOT "/tmp", "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "mode=1777,size=16m"))
 		return -1;
 	if (bind_at("/lib", "/lib", 0, 0)) return -1;
 	static const char *const DEV[] = {"/dev/null", "/dev/zero", "/dev/urandom", "/dev/random"};

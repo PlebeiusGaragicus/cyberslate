@@ -1,6 +1,7 @@
 """
 vo.py — the lessons' voice-over: each caption said by one of the Studio's voices (Micah v1, the user's cloned voice:
-the user, 2026-12-07, "We can also use the "Micah v1" voice as a voice over for lessons"), through the headphones.
+the user, 2026-12-07, "We can also use the "Micah v1" voice as a voice over for lessons"; the default since then:
+"instead of a read aloud toggle we select our voice": the settings' Voice), through the headphones.
 
 A caption's audio depends only on its voice and its words, so it is kept: app.data/vo/VOICE-HASH.mp3, asked for once
 (POST VOICE_URL {"voice", "response_format": "mp3", "input"}: rossini-tts's request, with the system's Studio key as
@@ -12,7 +13,7 @@ import hashlib
 import json
 import os
 
-VOICE = "mine:0ccfdfea1671"        # Micah v1 (the Studio's cache/studio-voices.json)
+VOICE = "mine:0ccfdfea1671"        # Micah v1, the default (the Studio's cache/studio-voices.json)
 VOICE_NAME = "Micah v1"
 URL = "https://api.abvstudio.net/v1/audio/speech"
 

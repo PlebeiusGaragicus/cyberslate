@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -82,7 +83,17 @@ static size_t priv_accept(char *body, size_t n, char *out, size_t on) {
 		return strlen(out);
 	}
 	int mock = getenv("KAPPS_PREVIEW") != NULL || (getenv("ROSSINI_VAULT_MOCK") && getenv("ROSSINI_VAULT_MOCK")[0] == '1');
-	const char *dir = env_or("ROSSINI_VAULT_DIR", "/var/local/cashu");
+	const char *env_dir = getenv("ROSSINI_VAULT_DIR");
+	const char *dir = (env_dir && env_dir[0]) ? env_dir
+	                : (!access("/var/base-local", W_OK) ? "/var/base-local/cashu" : "/var/local/cashu");
+#ifdef __linux__
+	if (!mock && geteuid() == 0) {
+		uid_t vuid = jail_uid("cashu-vault");
+		mkdir(dir, 0700);
+		if (chown(dir, vuid, vuid) != 0) {}
+		chmod(dir, 0700);
+	}
+#endif
 	int in[2], rd[2];
 	if (pipe(in) || pipe(rd)) return 0;
 	pid_t p = fork();

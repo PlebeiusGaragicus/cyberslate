@@ -867,6 +867,45 @@ static void on_line(char *l) {
 		int mode = !strcmp(wf, "A2") ? WF_A2 : !strcmp(wf, "DU") ? WF_DU : !strcmp(wf, "GC16") ? WF_GC16 : WF_GL16;
 		wait_ink();
 		update(rect_clamp(drect(v[0], v[1], v[2], v[3])), mode, fl >= 0 && json_int(l, t, fl));
+	} else if (json_eq(l, t, c, "ink")) {   /* {"c":"ink","pts":[x0,y0,…],"t":5,"g":0,"clip":[x,y,w,h]}: fast A2 live ink */
+		int pk = json_get(l, t, 0, "pts"), tk = json_get(l, t, 0, "t"), gk = json_get(l, t, 0, "g"), ck = json_get(l, t, 0, "clip");
+		if (pk < 0 || t[pk].type != J_ARR || t[pk].size < 2 || !a->visible || top() != a->screen) return;
+		double th = tk >= 0 ? strtod(l + t[tk].start, NULL) : 5.0;
+		if (th < 1.0) th = 1.0;
+		if (th > 64.0) th = 64.0;
+		int col = gk >= 0 ? (int)json_int(l, t, gk) : BLACK;
+		if (col < 0) col = 0;
+		if (col > 255) col = 255;
+		Rect cl = {0, 0, W, H};
+		int has_clip = ck >= 0 && t[ck].type == J_ARR && t[ck].size == 4;
+		if (has_clip) {
+			double cv[4];
+			for (int i = 0; i < 4; i++) cv[i] = strtod(l + t[json_at(t, ck, i)].start, NULL);
+			cl = rect_clamp(drect(cv[0], cv[1], cv[2], cv[3]));
+			set_clip(cl);
+		}
+		int np = t[pk].size / 2;
+		double x0 = 0, y0 = 0, xmin = 1e9, ymin = 1e9, xmax = -1e9, ymax = -1e9;
+		for (int i = 0; i < np; i++) {
+			double x = strtod(l + t[json_at(t, pk, 2 * i)].start, NULL);
+			double y = strtod(l + t[json_at(t, pk, 2 * i + 1)].start, NULL);
+			if (x < xmin) xmin = x;
+			if (x > xmax) xmax = x;
+			if (y < ymin) ymin = y;
+			if (y > ymax) ymax = y;
+			if (i == 0 && np == 1) disc(x, y, th / 2.0, col);
+			else if (i > 0) line(x0, y0, x, y, th, col);
+			x0 = x, y0 = y;
+		}
+		if (has_clip) clear_clip();
+		ui_track_ink();
+		Rect r = drect(xmin, ymin, xmax - xmin, ymax - ymin);
+		int p = px(th / 2.0) + 3;
+		r.x -= p, r.y -= p, r.w += 2 * p + 1, r.h += 2 * p + 1;
+		int rx0 = r.x > cl.x ? r.x : cl.x, ry0 = r.y > cl.y ? r.y : cl.y;
+		int rx1 = (r.x + r.w) < (cl.x + cl.w) ? (r.x + r.w) : (cl.x + cl.w);
+		int ry1 = (r.y + r.h) < (cl.y + cl.h) ? (r.y + r.h) : (cl.y + cl.h);
+		if (rx1 > rx0 && ry1 > ry0) update_free((Rect){rx0, ry0, rx1 - rx0, ry1 - ry0}, WF_A2);
 	} else if (json_eq(l, t, c, "kb")) {
 		int on = json_get(l, t, 0, "on");
 		if (a->ed_on && on >= 0) kb_quiet = 1, ed_set_kb((int)json_int(l, t, on)), kb_quiet = 0;
@@ -1249,8 +1288,8 @@ static void hello(PyApp *a, const char *goto_names) {
 		json_put(&o, &ol, &oc, m, strlen(m));
 	}
 	json_put(&o, &ol, &oc, ",\"data\":", 8), json_quote(&o, &ol, &oc, data, strlen(data));
-	snprintf(b, sizeof(b), ",\"preview\":%d,\"kb_top\":%.3f,\"fb_w\":%d,\"fb_h\":%d,\"version\":\"%llx\",\"fallback\":%d,\"over\":%d,\"goto\":[",
-		 getenv("KAPPS_PREVIEW") || pa_sandboxed() ? 1 : 0, (double)KB_TOP, W, H, a->ver, a->fallback, a->over);   /* (a check is a
+	snprintf(b, sizeof(b), ",\"preview\":%d,\"kb_top\":%.3f,\"kb_keys\":%.3f,\"fb_w\":%d,\"fb_h\":%d,\"version\":\"%llx\",\"fallback\":%d,\"over\":%d,\"goto\":[",
+		 getenv("KAPPS_PREVIEW") || pa_sandboxed() ? 1 : 0, (double)KB_TOP, (double)KB_Y, W, H, a->ver, a->fallback, a->over);   /* (a check is a
 		  * preview too: nothing of it is done, so a call's screen shows its `preview` lines, not "Calling…" for ever) */
 	json_put(&o, &ol, &oc, b, strlen(b));
 	char names[200];
@@ -1599,7 +1638,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
 }
 #undef N
 #undef S
-/* a frame's editor op (id x w pt y bottom bottom_kb kb text fx fw page_keys plain): a new id opens one (with its text,
+/* a frame's editor op (id x w pt y bottom bottom_kb kb text fx fw page_keys plain single suggest numpad): a new id opens one (with its text,
  * the keyboard up if kb); a frame without one closes it. At a frame's end, never inside a draw */
 static void frame_editor(PyApp *a) {
 	const char *l = NULL;
@@ -1620,6 +1659,7 @@ static void frame_editor(PyApp *a) {
 	static EdOpts o;
 	o = (EdOpts){.screen = a->screen, .x = N(2), .w = N(3), .pt = N(4), .y = N(5), .bottom = N(6), .bottom_kb = N(7), .fx = N(10),
 		     .fw = N(11), .page_keys = (int)N(12), .plain = (int)N(13), .kb_changed = kb_changed};
+	if (json_at(t, 0, 16) >= 0) o.nostrip = (int)N(15) == 0, o.numpad = (int)N(16);   /* (suggest, keys: 2026-12-07) */
 	if (a->ed_on) ed_close();
 	json_str(l, t, json_at(t, 0, 9), s1, sizeof(s1));
 	ed_open(&o, s1, (int)strlen(s1), 0);
@@ -2404,7 +2444,7 @@ void pyapp_switch_flip(const char *id, int i) {   /* (rossini.h) switch I turned
 }
 /* ---- an app's settings, declared in its code (kit.Settings; 2026-11-30, the user: "I do not want a nested settings on
  * that screen. I just want them displayed"): the app says what they are as it starts ({"c":"settings","fields":[{"key",
- * "kind": "choice"|"model"|"switch", "label", "heading", "values": […], "names": […], "default", "note" | "notes": […]}]};
+ * "kind": "choice"|"model"|"voice"|"switch", "label", "heading", "values": […], "names": […], "default", "note" | "notes": […]}]};
  * a "model" is picked from the system's list of models, whatever that is when the page is drawn; since 2026-12-01
  * "date" (a row that opens the month, with years), "number" ("min", "max", "step": − value +) and "text" (a row
  * that opens a line to type): values of their own, kept as their text)
@@ -2447,10 +2487,10 @@ static int setting_load(const char *id, int i, PySetting *o, char vals[PYSET_MAX
 	mf_field(b, t, f, "kind", kind, sizeof(kind)), mf_field(b, t, f, "key", o->key, sizeof(o->key));
 	mf_field(b, t, f, "label", o->label, sizeof(o->label)), mf_field(b, t, f, "heading", o->heading, sizeof(o->heading));
 	mf_field(b, t, f, "note", o->note, sizeof(o->note)), mf_field(b, t, f, "default", def, sizeof(def));
-	o->kind = kind[0] == 's' ? 's' : kind[0] == 'm' ? 'm' : kind[0] == 'd' ? 'd' : kind[0] == 'n' ? 'n' : kind[0] == 't' ? 't' : 'c';
+	o->kind = kind[0] == 's' ? 's' : kind[0] == 'm' ? 'm' : kind[0] == 'v' ? 'v' : kind[0] == 'd' ? 'd' : kind[0] == 'n' ? 'n' : kind[0] == 't' ? 't' : 'c';
 	if (!pa_id_ok(o->key)) return 0;   /* (a word: it is a key in a file) */
 	int kv = json_get(b, t, f, "values"), kn = json_get(b, t, f, "names"), ko = json_get(b, t, f, "notes");
-	for (int k = 0; o->kind != 'm' && kv >= 0 && t[kv].type == J_ARR && k < t[kv].size && o->n < PYSET_MAX; k++) {
+	for (int k = 0; o->kind != 'm' && o->kind != 'v' && kv >= 0 && t[kv].type == J_ARR && k < t[kv].size && o->n < PYSET_MAX; k++) {
 		int e = json_at(t, kv, k), en = kn >= 0 && t[kn].type == J_ARR ? json_at(t, kn, k) : -1;
 		vals[o->n][0] = 0;
 		if (e >= 0 && t[e].type == J_STR) json_str(b, t, e, vals[o->n], sizeof(vals[0]));
@@ -2478,6 +2518,25 @@ static int setting_load(const char *id, int i, PySetting *o, char vals[PYSET_MAX
 		}
 		if (!def[0]) snprintf(def, sizeof(def), "default");   /* (none chosen: the endpoint's own default, if it lists one) */
 	}
+	if (o->kind == 'v') {   /* a voice (kit.VoicePick, 2026-12-07: Math's lessons): "No voice", then the Studio's (yours
+				 * first), as the Reader's picker lists them; the app's default too while the list lacks it */
+		const char *vid, *vnm;
+		int mine, have_def = !def[0] || !strcmp(def, "none");
+		for (int k = 0; !have_def && studio_voice_at(k, &vid, &vnm, &mine); k++) have_def = !strcmp(vid, def);
+		snprintf(vals[0], sizeof(vals[0]), "none"), snprintf(o->names[0], sizeof(o->names[0]), "No voice"), o->n = 1;
+		if (!have_def) {   /* (next, with the app's name for it: "names"[0], else its id) */
+			int e = kn >= 0 && t[kn].type == J_ARR ? json_at(t, kn, 0) : -1;
+			snprintf(vals[1], sizeof(vals[0]), "%s", def), snprintf(o->names[1], sizeof(o->names[0]), "%s", def);
+			if (e >= 0 && t[e].type == J_STR) json_str(b, t, e, o->names[1], sizeof(o->names[0]));
+			o->n = 2;
+		}
+		for (int k = 0; o->n < PYSET_MAX && studio_voice_at(k, &vid, &vnm, &mine); k++) {
+			snprintf(vals[o->n], sizeof(vals[0]), "%s", vid);
+			snprintf(o->names[o->n], sizeof(o->names[0]), "%s%s", vnm, mine ? " (yours)" : "");
+			o->n++;
+		}
+		if (!def[0]) snprintf(def, sizeof(def), "none");
+	}
 	sw_path(id, p, sizeof(p));
 	if (!cfg_get(p, o->key, v, sizeof(v))) snprintf(v, sizeof(v), "%s", def);
 	if (o->kind == 'd' || o->kind == 'n' || o->kind == 't') {   /* (a value of its own, not one of a list) */
@@ -2497,7 +2556,7 @@ static int setting_load(const char *id, int i, PySetting *o, char vals[PYSET_MAX
 			if (!strcmp(vals[k], v)) o->cur = k;
 		for (int k = 0; o->cur < 0 && k < o->n; k++)
 			if (!strcmp(vals[k], def)) o->cur = k;
-		if (o->kind == 'm' && o->cur < 0 && o->n) o->cur = 0;   /* (none chosen, no "default" listed: the first) */
+		if ((o->kind == 'm' || o->kind == 'v') && o->cur < 0 && o->n) o->cur = 0;   /* (none chosen, no "default" listed: the first) */
 	}
 	int e = ko >= 0 && t[ko].type == J_ARR && o->cur >= 0 ? json_at(t, ko, o->cur) : -1;
 	if (e >= 0 && t[e].type == J_STR) json_str(b, t, e, o->note, sizeof(o->note));   /* (a note that depends on the value) */

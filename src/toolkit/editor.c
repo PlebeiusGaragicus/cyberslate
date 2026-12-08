@@ -397,6 +397,10 @@ static void target_of(const char *typed, const DictCand *c, int nc, char *o, siz
 	if (strlen(typed) < 2 || !nc || c[0].cost > CORRECT_MAX) return;
 	cased(typed, c[0].word, o, n);
 }
+static void kb_start(void) {   /* the keyboard as this field wants it (its keys, its strip), on its first page */
+	kb_layout(eo.numpad, !eo.nostrip && !eo.numpad);
+	kb_reset(!eo.plain && sentence_start());
+}
 static void suggest(void) {
 	if (!osk()) return;   /* (no strip to show them in; hw_changed suggests when it comes back) */
 	if (eo.plain) {   /* (a URL, a login: no words offered) */
@@ -721,7 +725,7 @@ static void apply_one(const KbOut *o) {
 }
 static void set_kb(int on) {
 	kb_on = on && !readonly;
-	if (kb_on) kb_reset(sentence_start()), suggest(), kb_set_back_hides(len == 0);
+	if (kb_on) kb_start(), suggest(), kb_set_back_hides(len == 0);
 	if (eo.kb_changed) eo.kb_changed(kb_on);
 	redraw(RD_FAST);
 }
@@ -913,12 +917,12 @@ static void back_to_covered(void) {   /* (ed_close) the one kept last, as it was
 	ntaps = 0, ac.on = 0, sw.on = 0, sel_s = sel_e = -1, tapword = 0, drag_handle = dragged = 0, auto_space = -1;
 	layout();
 	ed_is_open = 1, type_screen = eo.screen;
-	if (osk()) kb_reset(sentence_start()), suggest();
+	if (osk()) kb_start(), suggest();
 	kb_set_back_hides(len == 0);
 }
 static void hw_changed(void) {
 	if (!ed_is_open) return;
-	if (osk()) kb_reset(sentence_start()), suggest();
+	if (osk()) kb_start(), suggest();
 	if (kb_on && eo.kb_changed) eo.kb_changed(kb_on);
 	keep_cursor_visible();
 	redraw(RD_FAST);
@@ -1007,6 +1011,7 @@ void ed_tick(void) {
 void ed_open(const EdOpts *o, const char *text, int n, int ro) {
 	keep_covered(o);
 	eo = *o;
+	if (eo.numpad || eo.nostrip) eo.plain = 1;   /* (no strip: no words to offer in it either) */
 	LH = line_h(SANS, eo.pt);
 	dict_load_bg();   /* (the screen doesn't wait for it) */
 	offset_load();

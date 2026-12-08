@@ -337,7 +337,16 @@ extern Screen *screensaver_photos;      /* app_screensaver.c: Photos, to pick th
 extern void (*watch_started)(const char *launch);   /* watch.c: the program's, as its watcher starts (NULL: none) */
 extern int ourside_always;         /* ourside.c: stay through sleep whatever Start up says (Bitchit: 1) */
 void tickets_from_panel(void), icon_tickets(double cx, double cy, double s, int g);
-void tickets_from_pixels(const unsigned char *px, int w, int h, int stride);   /* a new ticket with that picture */
+/* a new ticket with that picture, and its marks (markup.c's strokes: NP points; 0 none) */
+void tickets_from_pixels(const unsigned char *px, int w, int h, int stride, const float *pts, int np);
+/* markup.c: drawn on with a finger, a marker's strokes (points in the picture's px, x MARKUP_UP a pen-up) */
+#define MARKUP_MAX 30000
+#define MARKUP_UP (-1e9f)
+void markup_open(const unsigned char *gray, int w, int h, int stride, float *pts, int *np, int max, void (*done)(void));
+int markup_png(const char *path, const unsigned char *gray, int w, int h, int stride, const float *pts, int np);   /* 0 written */
+void markup_gray(unsigned char *dst, const unsigned char *gray, int w, int h, int stride, const float *pts, int np);
+int markup_save(const char *path, const float *pts, int np);
+int markup_load(const char *path, float *pts, int max);
 /* an app's crash, filed as a ticket by itself (the screen with it if SHOT): its number; 0 when the same crash's ticket
  * is still open, -1 when it couldn't be written */
 int tickets_crash(const char *app, const char *err, const char *where, const char *ev, const char *tb, int shot);

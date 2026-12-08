@@ -34,11 +34,20 @@ and the skill says **Mastered ✓**. Tap a skill for a problem.
 The question, the problem, and your streak. Answer one of three ways (the tabs; the first one is the app's setting):
 
 - **Choices**: tap one of four answers. The wrong ones are the usual mistakes.
-- **Type**: type the answer and tap **Check**. A fraction as 3/4, a negative with a minus (-3/4), two answers with
-  a comma (2, -1); "x =" can be left out.
+- **Type**: type the answer and tap **Check** (or the keyboard's return). A fraction as 3/4, a negative with a minus
+  (−3/4), two answers with a comma (2, −1); "x =" can be left out.
 - **Say**: tap, say the answer ("x equals minus three halves", "two and minus one"), then **Done**. It needs a
   headset with a microphone and Wi-Fi (your words are written out by the Studio). The voice's dots show while the
   microphone is on.
+
+> app math:problem:hs-both-sides:7:type
+> wait 1
+> shot type
+
+Typing opens a number pad instead of the keyboard: the digits as on a calculator's ten keys (7 8 9 on top), with
+**−**, **/**, **,** and **.** beside them, the backspace at the top right and return at the bottom right. No words
+are suggested over it. **ABC** switches to the letters (their **123** comes back to the pad); the key under the
+comma is the microphone while a headset with one is connected (dictation), a space otherwise.
 
 > app math:problem:hs-both-sides:7
 > wait 1
@@ -76,8 +85,8 @@ sum that ends**, **Slope and graphing a line**. Explainers you asked for (below)
 > wait 1
 > shot lesson
 
-A lesson draws itself while a voice reads its words, which are also shown under the board. The voice is Micah v1's,
-one of the Studio's: the first time a lesson plays, its sentences are fetched (**Getting the voice ready: 3 of 9**;
+A lesson draws itself while a voice reads its words, which are also shown under the board. The voice is the one in
+the settings (Micah v1's unless you pick another of the Studio's): the first time a lesson plays in a voice, its sentences are fetched (**Getting the voice ready: 3 of 9**;
 **Skip voice** plays it silent) and kept, so it plays at once the next time. Without headphones or Wi-Fi it plays
 silent, with its words. **Again** plays it once more.
 
@@ -95,9 +104,19 @@ two, depending on the model. It needs Wi-Fi.
 
 Hold the Math tile in Apps:
 
+> app apps:info:math
+> wait 1
+> shot settings
+> tap 379 650
+> wait 1
+> shot voices
+
 - **Answer by**: how a problem asks for its answer first: Choices, Typing or Saying it.
-- **Read lessons aloud**: the lessons in Micah v1's voice (on), or silent with their words (off).
-- **Ask's model**: who writes the explainers you ask for; the Studio's own unless you pick another.
+- **Voice** (Lessons): who reads the lessons aloud. Tap it for a card of the Studio's voices, yours (cloned) first,
+  **No voice** at the top for silent lessons with their words. Micah v1 unless you pick another; the list is the
+  Studio's, fetched again (once a minute at most) while this page is open.
+- **Model** (Ask): who writes the explainers you ask for. Tap it for a card of the Studio's models; the Studio's
+  own default unless you pick one. Claude isn't offered here: an app's model is always the Studio's.
 
 ## Good to know
 

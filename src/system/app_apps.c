@@ -17,6 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "agentopts.h"
 #include "cfg.h"
 #include "editor.h"
 #include "icons.h"
@@ -1589,10 +1590,10 @@ static double info_rows(const RApp *a, double y) {
 			continue;
 		}
 		if (s.kind == 'c') y = setting_choice(y, s.label, labs, s.n, s.cur, HOT_PYF + 20 * i);
-		else {   /* (a model: a row each) */
-			if (s.label[0]) text_box(SEMI, 10.5, MARGIN, y + 6, DW - 2 * MARGIN, 44, LEFT, BLACK, s.label), y += 52;
-			for (int k = 0; k < s.n; k++) y = setting_check(y, HOT_PYF + 20 * i + k, labs[k], k == s.cur);
-			y += 14;
+		else {   /* (a model or a voice: the Agent's pill, a card of them: 2026-12-07) */
+			if (s.kind == 'v') studio_voices_fetch();   /* (once a minute at most; the page is drawn again when it changed) */
+			y = opt_caption(y + 8, s.label[0] ? s.label : s.kind == 'v' ? "Voice" : "Model");
+			y = pick_pill(y, "Studio", s.cur >= 0 ? s.names[s.cur] : NULL, HOT_PYF + 20 * i) + 24;
 		}
 		if (s.note[0]) text_box(SANS, 9, MARGIN, y - 10, DW - 2 * MARGIN, 36, LEFT, GRAY, s.note), y += 34;
 	}
@@ -1673,6 +1674,17 @@ static void info_resume(void) {
 	if (set_dating && strcmp(set_date, set_was)) pyapp_setting_set(info_py(&APPS_[info_app]), set_i, set_date);
 	set_dating = 0;
 }
+static void pick_card_picked(const char *k) {   /* (a row of the card: its index) */
+	pyapp_setting_pick(info_py(&APPS_[info_app]), set_i, atoi(k));
+}
+static void pick_card(const PySetting *s) {   /* a model's or a voice's card: its rows are the setting's choices by index */
+	static char ks[PYSET_MAX][8];
+	const char *ids[PYSET_MAX], *names[PYSET_MAX];
+	for (int k = 0; k < s->n; k++) snprintf(ks[k], sizeof(ks[k]), "%d", k), ids[k] = ks[k], names[k] = s->names[k];
+	model_card_open(s->kind == 'v' ? "Voices" : "Your Studio",
+			s->kind == 'v' ? "Your Studio's voices, yours first. Heard through headphones." : "Answered by your ABVStudio.",
+			ids, names, s->n, s->cur >= 0 ? ks[s->cur] : "", pick_card_picked);
+}
 static void info_event(const Ev *e) {
 	const RApp *a = &APPS_[info_app];
 	double band = DH - INFO_TOP - (a->vibe ? ARCHIVE_H : 0), max = info_h > band ? info_h - band : 0;
@@ -1710,6 +1722,7 @@ static void info_event(const Ev *e) {
 			apps_note_field(s.label, s.note, s.value, set_text_done);
 			return;
 		}
+		if (s.kind == 'm' || s.kind == 'v') { set_i = i, pick_card(&s); return; }
 		pyapp_setting_pick(info_py(a), i, (e->hot - HOT_PYF) % 20);
 		redraw(RD_FAST);
 		return;

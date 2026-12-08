@@ -145,4 +145,7 @@ to typing. These pictures can't show one: a Mac build has no Bluetooth.
 ## Where it's plainer
 
 A line of a setting, such as a server's address or a password on an app's page, uses the same keyboard with no
-corrections, no capitals and no suggestions.
+corrections, no capitals and no suggestions. A field an app asks numbers in (Math's typed answers) opens a **number pad** instead:
+the digits three across as on a calculator (7 8 9 on top), − / , and . beside them, backspace and return at the
+right, no strip of suggestions; **ABC** gives the letters, whose **123** comes back to the pad. An app may also turn
+the suggestions off for a field of its own: the strip is then gone too.

@@ -6,7 +6,9 @@
  *
  * screenshot_take (powermenu.c, at the press) copies the screen as it is (the fb, W × H) and screenshot_screen opens:
  * the picture, and
- *   Markup     markup_screen: the picture whole, drawn on with a finger; Undo, Cancel, Done (the strokes go into it)
+ *   Markup     markup.c: the picture, a little smaller, drawn on with a finger as with a marker (Undo, Cancel, Done);
+ *              what is made of it after that has the marks: faintly red in the PNGs (Photos, Journal, a ticket),
+ *              a ticket keeping them apart too (marked up again later)
  *   Photos     Photos' Screenshots album (photos/screenshots/shot-YYYYMMDD-HHMMSS.png, app_photos.c)
  *   Journal    a new Journal entry with it (journal_quick_note_image), the keyboard up
  *   Vibe code  a new ticket with it (vibecode_from_pixels)
@@ -25,10 +27,10 @@
 #include "rossini.h"
 #include "shell.h"
 
-int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
-
-static unsigned char *shot;   /* the screenshot, W × H (stride W), the markup in it once Done */
+static unsigned char *shot;   /* the screenshot, W × H (stride W) */
 static int shot_w, shot_h;
+static float *marks;          /* its markup (markup.c's strokes; MARKUP_MAX points) */
+static int nmarks;
 static char done_photos[64], done_mark;   /* what's been done with it: said on its button */
 static Gray preview;
 
@@ -42,7 +44,7 @@ int screenshot_take(void) {
 	if (!shot && !(shot = malloc((size_t)W * H))) return -1;
 	shot_w = W, shot_h = H;
 	for (int y = 0; y < H; y++) memcpy(shot + (size_t)y * W, fb + (size_t)y * stride, (size_t)W);
-	done_photos[0] = done_mark = 0;
+	done_photos[0] = done_mark = 0, nmarks = 0;
 	gray_free(&preview);
 	logm("screenshot: taken (%dx%d)", W, H);
 	return 0;
@@ -55,13 +57,16 @@ static void shot_name(const char *prefix, char *o, size_t n) {
 	strftime(s, sizeof(s), "%Y%m%d-%H%M%S", &tm);
 	snprintf(o, n, "%s%s", prefix, s);
 }
-static int write_png(const char *p) { return stbi_write_png(p, shot_w, shot_h, 1, shot, shot_w) ? 0 : -1; }
-static Gray shrink(int maxw, int maxh) {   /* the screenshot fitted into MAXW × MAXH device px: each pixel a box's mean */
+static int write_png(const char *p) { return markup_png(p, shot, shot_w, shot_h, shot_w, marks, nmarks); }
+static Gray shrink(int maxw, int maxh) {   /* the screenshot (its marks on it) fitted into MAXW × MAXH device px: each pixel a box's mean */
 	Gray g = {0};
+	unsigned char *src = nmarks ? malloc((size_t)shot_w * shot_h) : NULL;
+	if (src) markup_gray(src, shot, shot_w, shot_h, shot_w, marks, nmarks);
+	const unsigned char *pic = src ? src : shot;
 	double s = fmin((double)maxw / shot_w, (double)maxh / shot_h);
 	if (s > 1) s = 1;
 	g.w = (int)(shot_w * s), g.h = (int)(shot_h * s);
-	if (g.w < 1 || g.h < 1 || !(g.px = malloc((size_t)g.w * g.h))) return (Gray){0};
+	if (g.w < 1 || g.h < 1 || !(g.px = malloc((size_t)g.w * g.h))) { free(src); return (Gray){0}; }
 	for (int y = 0; y < g.h; y++) {
 		int y0 = (int)(y / s), y1 = (int)((y + 1) / s);
 		if (y1 <= y0) y1 = y0 + 1;
@@ -72,10 +77,11 @@ static Gray shrink(int maxw, int maxh) {   /* the screenshot fitted into MAXW ×
 			if (x1 > shot_w) x1 = shot_w;
 			unsigned sum = 0, k = 0;
 			for (int yy = y0; yy < y1; yy += 2)
-				for (int xx = x0; xx < x1; xx += 2) sum += shot[(size_t)yy * shot_w + xx], k++;
+				for (int xx = x0; xx < x1; xx += 2) sum += pic[(size_t)yy * shot_w + xx], k++;
 			g.px[(size_t)y * g.w + x] = (unsigned char)(k ? sum / k : 255);
 		}
 	}
+	free(src);
 	return g;
 }
 
@@ -102,7 +108,7 @@ static void ss_draw(void) {
 		round_frame(x - 2, top - 2, w + 4, h + 4, 3, 2, BLACK);
 	}
 	double y = btn_top(), hw = (DW - 2 * MARGIN - BTN_GAP) / 2, x2 = MARGIN + hw + BTN_GAP;
-	button(HOT_MARKUP, MARGIN, y, hw, BTN_H, "Markup", 0);
+	button(HOT_MARKUP, MARGIN, y, hw, BTN_H, nmarks ? "\xe2\x9c\x93 Marked up" : "Markup", 0);
 	button(HOT_PHOTOS, x2, y, hw, BTN_H, done_photos[0] ? "\xe2\x9c\x93 In Photos" : "Save to Photos", 0);
 	y += BTN_H + BTN_GAP;
 	button(HOT_JOURNAL, MARGIN, y, hw, BTN_H, "Journal entry", 0);
@@ -117,7 +123,10 @@ static void ss_event(const Ev *e) {
 	char p[700], name[64];
 	switch (e->hot) {
 	case HOT_BACK: pop(); return;
-	case HOT_MARKUP: push(&markup_screen); return;
+	case HOT_MARKUP:
+		if (!marks && !(marks = malloc(sizeof(float) * 2 * MARKUP_MAX))) return;
+		markup_open(shot, shot_w, shot_h, shot_w, marks, &nmarks, MARKUP_MAX, NULL);   /* (back here: ss_resume) */
+		return;
 	case HOT_PHOTOS:
 		if (done_photos[0]) return;
 		snprintf(p, sizeof(p), "%s/photos", kapps_home), mkdir(p, 0755);
@@ -138,7 +147,7 @@ static void ss_event(const Ev *e) {
 	case HOT_VIBE:
 		logm("screenshot: a vibe code ticket");
 		pop();
-		tickets_from_pixels(shot, shot_w, shot_h, shot_w);
+		tickets_from_pixels(shot, shot_w, shot_h, shot_w, marks, nmarks);
 		return;
 	case HOT_BOOKMARK:
 		if (done_mark || !can_bookmark()) return;
@@ -160,105 +169,5 @@ static void ss_enter(void) {   /* (the Mac's shots: no press, so a picture of th
 	gray_free(&g);
 }
 static void ss_leave(void) { gray_free(&preview); }
-static void ss_resume(void) { gray_free(&preview); }   /* (back from Markup: the strokes in it) */
+static void ss_resume(void) { gray_free(&preview), done_photos[0] = 0; }   /* (back from Markup: the marks on it, to save anew) */
 Screen screenshot_screen = {.name = "screenshot", .enter = ss_enter, .draw = ss_draw, .event = ss_event, .leave = ss_leave, .resume = ss_resume};
-
-/* ---- Markup: drawn on with a finger ------------------------------------------------------------------------------ */
-/* The strokes are kept as points (design units; a pen-up between strokes) and drawn over the picture at each draw, so
- * Undo takes the last off; Done draws them into the screenshot. The toolbar floats at the foot */
-#define MAXP 30000
-#define PEN 5.0
-static float *pts;   /* x, y pairs; x < 0: the next point starts a stroke */
-static int np, drawing;
-static Rect dirty;
-enum { HOT_UNDO = 300, HOT_CANCEL, HOT_DONE };
-#define TB_W 520.0
-#define TB_H 84.0
-#define TB_X ((DW - TB_W) / 2)
-#define TB_Y (DH - TB_H - 24)
-static int on_toolbar(double x, double y) { return x >= TB_X - 10 && x <= TB_X + TB_W + 10 && y >= TB_Y - 10; }
-static void blit_shot(void) {
-	if (!shot || shot_w != W || shot_h != H) return;
-	for (int y = 0; y < H; y++) memcpy(fb + (size_t)y * stride, shot + (size_t)y * W, (size_t)W);
-}
-static void strokes_draw(void) {
-	for (int i = 0; i < np; i++) {
-		float x = pts[2 * i], y = pts[2 * i + 1];
-		if (x < 0) continue;
-		if (i == 0 || pts[2 * (i - 1)] < 0) disc(x, y, PEN / 2, BLACK);
-		else line(pts[2 * (i - 1)], pts[2 * (i - 1) + 1], x, y, PEN, BLACK);
-	}
-}
-static int strokes(void) {
-	int n = 0;
-	for (int i = 0; i < np; i++) n += pts[2 * i] < 0;
-	return n;
-}
-static void toolbar(void) {
-	round_rect(TB_X + 6, TB_Y + 6, TB_W, TB_H, TB_H / 2, BLACK);
-	round_rect(TB_X, TB_Y, TB_W, TB_H, TB_H / 2, WHITE);
-	round_frame(TB_X, TB_Y, TB_W, TB_H, TB_H / 2, 3, BLACK);
-	double bw = (TB_W - 40) / 3, y = TB_Y + 10, h = TB_H - 20;
-	button(HOT_CANCEL, TB_X + 10, y, bw, h, "Cancel", 0);
-	button(HOT_UNDO, TB_X + 20 + bw, y, bw, h, "Undo", 0);
-	button(HOT_DONE, TB_X + 30 + 2 * bw, y, bw, h, "Done", 1);
-}
-static void mk_draw(void) {
-	clear_screen(WHITE);
-	blit_shot();
-	strokes_draw();
-	toolbar();
-}
-static void dirty_add(double x0, double y0, double x1, double y1) {
-	Rect r = drect(fmin(x0, x1) - PEN, fmin(y0, y1) - PEN, fabs(x1 - x0) + 2 * PEN, fabs(y1 - y0) + 2 * PEN);
-	dirty = rect_empty(dirty) ? r : rect_union(dirty, r);
-}
-static void add_point(double x, double y) {
-	if (np >= MAXP) return;
-	pts[2 * np] = (float)x, pts[2 * np + 1] = (float)y, np++;
-}
-static void mk_event(const Ev *e) {
-	if (e->type == EV_DOWN && !on_toolbar(e->x, e->y) && pts) {
-		if (np) add_point(-1, -1);   /* (a pen-up first) */
-		add_point(e->x, e->y);
-		drawing = 1;
-		disc(e->x, e->y, PEN / 2, BLACK);
-		dirty_add(e->x, e->y, e->x, e->y);
-		return;
-	}
-	if (e->type == EV_MOVE && drawing) {
-		double x0 = pts[2 * (np - 1)], y0 = pts[2 * (np - 1) + 1];
-		if (fabs(e->x - x0) + fabs(e->y - y0) < 2) return;
-		add_point(e->x, e->y);
-		line(x0, y0, e->x, e->y, PEN, BLACK);
-		dirty_add(x0, y0, e->x, e->y);
-		return;
-	}
-	if (e->type == EV_UP) { drawing = 0; return; }
-	if (e->type != EV_TAP) return;
-	if (e->hot == HOT_CANCEL) { np = 0; logm("screenshot: markup cancelled"); pop(); return; }
-	if (e->hot == HOT_UNDO) {   /* the last stroke off */
-		int i = np - 1;
-		while (i > 0 && pts[2 * i] >= 0) i--;
-		np = i > 0 ? i : 0;
-		redraw(RD_FAST);
-		return;
-	}
-	if (e->hot == HOT_DONE) {   /* the strokes into the screenshot */
-		int n = strokes() + (np > 0);
-		blit_shot(), strokes_draw();
-		for (int y = 0; y < H && shot; y++) memcpy(shot + (size_t)y * W, fb + (size_t)y * stride, (size_t)W);
-		logm("screenshot: markup done (%d stroke%s)", n, n == 1 ? "" : "s");
-		np = 0;
-		pop();
-	}
-}
-static void mk_flush(void) {
-	if (!rect_empty(dirty)) update(dirty, WF_DU, 0), dirty = (Rect){0, 0, 0, 0};
-}
-static void mk_enter(void) {
-	if (!pts) pts = malloc(sizeof(float) * 2 * MAXP);
-	np = drawing = 0, dirty = (Rect){0, 0, 0, 0};
-}
-Screen markup_screen = {.name = "markup", .enter = mk_enter, .draw = mk_draw, .event = mk_event, .flush = mk_flush, .moves = 1,
-		       .no_home = 1};   /* (a stroke up from the bottom is ink, not Home) */

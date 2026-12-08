@@ -9,6 +9,8 @@ double opt_caption(double y, const char *label);
 /* "Model": a pill of two halves, Anthropic and Studio, each with its model's name under it (NULL: none chosen there),
  * the provider in use black; a tap on a half is HOT_A or HOT_S. Returns the row's bottom */
 double model_row(double y, int studio, const char *anthropic_name, const char *studio_name, int hot_a, int hot_s);
+/* the same look, one provider the whole width (an app's Model or Voice setting): KICKER over NAME, a tap is HOT_ID */
+double pick_pill(double y, const char *kicker, const char *name, int hot_id);
 /* a card over the screen: TITLE, a note under it, a row a model (IDS, NAMES: copied), CUR's black; a tap on a row is
  * PICK(id), then the card closes; a tap beside it closes it */
 void model_card_open(const char *title, const char *note, const char *const *ids, const char *const *names, int n, const char *cur,

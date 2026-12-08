@@ -3,7 +3,10 @@
  * synced to the dev machine via tools/vibecode.sh.
  *
  * Stored in KAPPS_HOME/vibecode/T-YYYYMMDD-HHMMSS.txt (plus optional .png), numbered sequentially
- * via vibecode/.last, with header fields: number, created, from, screenshot, status (open|done|ignored), seen.
+ * via vibecode/.last, with header fields: number, created, from, screenshot, markup, status (open|done|ignored), seen.
+ * A screenshot marked up (markup.c; 2026-12-07, the user: "I might highlight a section or point something out to let
+ * the agent know what I'm referring to"): ID.png is it with the marks faintly red, ID.orig.png as it was taken, ID.marks
+ * the strokes (marked up again later: Undo takes old ones off too), and the header says so ("markup: …").
  */
 #include <dirent.h>
 #include <math.h>
@@ -19,6 +22,7 @@
 #include "rossini.h"
 
 int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
+int stbi_info(char const *filename, int *x, int *y, int *comp);
 
 #define MAXT 400
 typedef struct { char id[32], first[120], status[16]; int shot, num, seen; } Ticket;
@@ -32,6 +36,42 @@ static void path_of(const char *id, const char *ext, char *p, size_t n) {
 	char d[600];
 	dir(d, sizeof(d));
 	snprintf(p, n, "%s/%s.%s", d, id, ext);
+}
+/* ---- a screenshot's markup ------------------------------------------------------------------------------------- */
+static float *mk_pts;
+static int mk_n;
+static Gray mk_base;   /* the picture as taken, full size (while it's marked up) */
+static char mk_id[32];
+static void (*mk_after)(void);
+#define MK_LINE "markup: red marks on the screenshot (what the note points at)"
+static void mark_header(const char *id);
+static void marked(void) {   /* Done: ID.png the picture with its marks, ID.orig.png as taken, ID.marks the strokes */
+	char png[700], orig[700], mk[700];
+	path_of(mk_id, "png", png, sizeof(png)), path_of(mk_id, "orig.png", orig, sizeof(orig)), path_of(mk_id, "marks", mk, sizeof(mk));
+	if (mk_base.px) {
+		if (!exists(orig) && !stbi_write_png(orig, mk_base.w, mk_base.h, 1, mk_base.px, mk_base.w)) logm("tickets: can't keep %s", orig);
+		else if (markup_png(png, mk_base.px, mk_base.w, mk_base.h, mk_base.w, mk_pts, mk_n) != 0) logm("tickets: can't write %s", png);
+		if (mk_n) markup_save(mk, mk_pts, mk_n);
+		else unlink(mk);
+		logm("tickets: %s marked up (%d points)", mk_id, mk_n);
+	}
+	gray_free(&mk_base);
+	mark_header(mk_id);
+	if (mk_after) mk_after();
+}
+/* ID's screenshot marked up (its marks so far on it); AFTER once it's Done */
+static void shot_markup(const char *id, void (*after)(void)) {
+	char png[700], orig[700], mk[700];
+	int w, h, n;
+	path_of(id, "png", png, sizeof(png)), path_of(id, "orig.png", orig, sizeof(orig)), path_of(id, "marks", mk, sizeof(mk));
+	const char *base = exists(orig) ? orig : png;
+	gray_free(&mk_base);
+	if (!stbi_info(base, &w, &h, &n)) { logm("tickets: no screenshot to mark up (%s)", base); return; }
+	mk_base = image_load(base, w, h);
+	if (!mk_base.px || (!mk_pts && !(mk_pts = malloc(sizeof(float) * 2 * MARKUP_MAX)))) { gray_free(&mk_base); return; }
+	mk_n = exists(orig) ? markup_load(mk, mk_pts, MARKUP_MAX) : 0;
+	snprintf(mk_id, sizeof(mk_id), "%s", id), mk_after = after;
+	markup_open(mk_base.px, mk_base.w, mk_base.h, mk_base.w, mk_pts, &mk_n, MARKUP_MAX, marked);
 }
 static void new_id(char *o, size_t n) {
 	time_t t = time(NULL);
@@ -128,8 +168,10 @@ static void save(const char *text) {
 	struct tm tm;
 	localtime_r(&t, &tm);
 	strftime(when, sizeof(when), "%Y-%m-%d %H:%M %Z", &tm);
-	snprintf(b, sizeof(b), "number: %d\ncreated: %s\nfrom: %s\n%s%s%sstatus: open\n\n%s\n", num, when, pend_from[0] ? pend_from : "vibecode",
-		 pend_shot[0] ? "screenshot: " : "", pend_shot, pend_shot[0] ? "\n" : "", text);
+	char mk[700];
+	path_of(id, "marks", mk, sizeof(mk));
+	snprintf(b, sizeof(b), "number: %d\ncreated: %s\nfrom: %s\n%s%s%s%sstatus: open\n\n%s\n", num, when, pend_from[0] ? pend_from : "vibecode",
+		 pend_shot[0] ? "screenshot: " : "", pend_shot, pend_shot[0] ? "\n" : "", pend_shot[0] && exists(mk) ? MK_LINE "\n" : "", text);
 	path_of(id, "txt", p, sizeof(p));
 	if (write_file(p, b) != 0) logm("vibe code: can't write %s", p);
 	else set_last(num), logm("vibe code: #%d %s filed (%s%s)", num, id, pend_from[0] ? pend_from : "vibecode", pend_shot[0] ? ", a screenshot" : "");
@@ -146,7 +188,7 @@ static void save(const char *text) {
 #define C_TOP (HEADER_H + 76)
 #define C_TW 150.0
 #define C_TH (C_TW * 1448 / 1072)
-enum { HOT_CSAVE = 1, HOT_CSHOT = 2, HOT_CINC = 3 };
+enum { HOT_CSAVE = 1, HOT_CSHOT = 2, HOT_CINC = 3, HOT_CMARK = 4 };
 static Gray c_thumb, c_whole;
 static int c_view;   /* the screenshot shown whole */
 static int c_include = 1;   /* the screenshot goes with it (ticket #76, 2026-11-16: "I might not want/need a screenshot"):
@@ -197,6 +239,7 @@ static void c_draw(void) {
 			if (c_include) line(bx + 20, by + 28, bx + 26, by + 35, 4, BLACK), line(bx + 26, by + 35, bx + 37, by + 20, 4, BLACK);
 			text_box(SEMI, 9.5, bx + 50, by, bw - 56, 56, LEFT, BLACK, "Include");
 			hot(HOT_CINC, bx, by, bw, 56, 14);
+			if (c_include) small_button(HOT_CMARK, bx, by + 70, bw, 56, "Markup", 0);   /* (point at something) */
 		}
 	}
 	ed_draw();
@@ -210,6 +253,12 @@ static void c_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) pop();   /* (not saved) */
 	else if (e->hot == HOT_CSHOT) c_view = 1, ed_set_kb(0), redraw(RD_FAST);
+	else if (e->hot == HOT_CMARK && pend_shot[0]) {
+		char id[32];
+		snprintf(id, sizeof(id), "%.*s", (int)(strlen(pend_shot) - 4), pend_shot);
+		ed_set_kb(0);
+		shot_markup(id, NULL);   /* (back here: c_resume) */
+	}
 	else if (e->hot == HOT_CINC) c_include = !c_include, logm("vibe code: the screenshot %s", c_include ? "included" : "left out"), redraw(RD_FAST);
 	else if (e->hot == HOT_CSAVE) {
 		int n;
@@ -222,9 +271,12 @@ static void c_event(const Ev *e) {
 		while (*b == ' ' || *b == '\n') b++;
 		pop();
 		if (!c_include && pend_shot[0]) {   /* (left out: the picture taken for it goes; nothing was filed with it) */
-			char p[700];
+			char p[700], id[32];
 			c_shot_path(p, sizeof(p));
 			unlink(p);
+			snprintf(id, sizeof(id), "%.*s", (int)(strlen(pend_shot) - 4), pend_shot);
+			path_of(id, "orig.png", p, sizeof(p)), unlink(p);
+			path_of(id, "marks", p, sizeof(p)), unlink(p);
 			pend_shot[0] = 0;
 		}
 		save(b);
@@ -245,8 +297,9 @@ static void c_enter(void) {
 	ed_set_kb(!c_view);
 }
 static void c_leave(void) { ed_close(), gray_free(&c_thumb), gray_free(&c_whole); }
+static void c_resume(void) { gray_free(&c_thumb), gray_free(&c_whole), ed_set_kb(1); }   /* (back from Markup: its marks on it) */
 Screen tickets_new_screen = {.name = "vibecode_new", .enter = c_enter, .draw = c_draw, .event = c_event, .tick = c_tick,
-			      .flush = c_flush, .leave = c_leave, .moves = 1};
+			      .flush = c_flush, .leave = c_leave, .resume = c_resume, .moves = 1};
 static void compose(void) { push(&tickets_new_screen); }
 /* (status.c) the panel's row: the panel gone, the screen under it drawn and saved, then the text */
 void tickets_from_panel(void) {
@@ -267,7 +320,7 @@ void tickets_from_panel(void) {
 
 /* (rossini.h) the power button's screenshot (screenshot.c): PX (W × H, STRIDE apart) saved as the new ticket's PNG, then
  * the text, as from the panel */
-void tickets_from_pixels(const unsigned char *px_, int w, int h, int stride_) {
+void tickets_from_pixels(const unsigned char *px_, int w, int h, int stride_, const float *pts, int np) {
 	char d[600], id[32], p[700], from[32] = "";
 	read_file("/tmp/rossini-front", from, sizeof(from));
 	from[strcspn(from, "\n")] = 0;
@@ -276,8 +329,14 @@ void tickets_from_pixels(const unsigned char *px_, int w, int h, int stride_) {
 	new_id(id, sizeof(id));
 	path_of(id, "png", p, sizeof(p));
 	snprintf(pend_from, sizeof(pend_from), "%s", from);
-	if (stbi_write_png(p, w, h, 1, px_, stride_)) snprintf(pend_shot, sizeof(pend_shot), "%s.png", id), logm("vibe code: screenshot %s (the power button's)", p);
+	if (markup_png(p, px_, w, h, stride_, pts, np) == 0) snprintf(pend_shot, sizeof(pend_shot), "%s.png", id), logm("vibe code: screenshot %s (the power button's)", p);
 	else pend_shot[0] = 0, logm("vibe code: the screenshot wasn't saved");
+	if (pend_shot[0] && np > 0) {   /* (marked up: as taken, and the strokes, apart) */
+		path_of(id, "orig.png", p, sizeof(p));
+		stbi_write_png(p, w, h, 1, px_, stride_);
+		path_of(id, "marks", p, sizeof(p));
+		markup_save(p, pts, np);
+	}
 	compose();
 }
 
@@ -457,13 +516,14 @@ static void one_event(const Ev *e) {
 	else if (e->hot == HOT_MORE) push(&ticket_more_screen);
 }
 static void one_leave(void) { gray_free(&shot); }
-Screen ticket_screen = {.name = "ticket", .draw = one_draw, .event = one_event, .leave = one_leave};
+static void one_resume(void) { gray_free(&shot); }   /* (back from Markup: the picture with its marks) */
+Screen ticket_screen = {.name = "ticket", .draw = one_draw, .event = one_event, .leave = one_leave, .resume = one_resume};
 
 /* ---- its … menu: Mark as done, Mark as ignored ("Mark as open" for the one it is), Delete (a second tap) ---------- */
-enum { HOT_M_DONE = 1, HOT_M_IGN, HOT_M_DEL };
+enum { HOT_M_DONE = 1, HOT_M_IGN, HOT_M_DEL, HOT_M_MARK };
 #define MO_X (MARGIN - 14)
 #define MO_W (DW - 2 * MARGIN + 28)
-#define MO_H 440.0
+#define MO_H (tk[cur].shot ? 548.0 : 440.0)   /* (Mark up the screenshot, when it has one) */
 #define MO_Y (HEADER_H + 10)
 static Rect mo_area(void) { return drect(MO_X - 4, MO_Y - 4, MO_W + 16, MO_H + 16); }
 static void set_status(const char *st) {   /* the file's status line, then the list's */
@@ -479,6 +539,26 @@ static void set_status(const char *st) {   /* the file's status line, then the l
 	snprintf(tk[cur].status, sizeof(tk[cur].status), "%s", st);
 	logm("vibe code: #%d %s", tk[cur].num, st);
 }
+/* ID's header says it's marked up (a "markup:" line after its screenshot's), or no longer (its marks all undone) */
+static void mark_header(const char *id) {
+	char p[700], mk[700], buf[4400], out[4600];
+	path_of(id, "txt", p, sizeof(p)), path_of(id, "marks", mk, sizeof(mk));
+	int n = read_file(p, buf, sizeof(buf));
+	if (n <= 0) return;   /* (not filed yet: save() writes it) */
+	char *body = strstr(buf, "\n\n"), *l = strstr(buf, "\nmarkup: ");
+	if (!body) return;
+	if (l && l < body) {   /* (out first) */
+		char *end = strchr(l + 1, '\n');
+		memmove(l, end, strlen(end) + 1);
+		body = strstr(buf, "\n\n");
+	}
+	char *sh = strstr(buf, "\nscreenshot: ");
+	if (exists(mk) && sh && sh < body) {
+		char *end = strchr(sh + 1, '\n');
+		snprintf(out, sizeof(out), "%.*s\n" MK_LINE "%s", (int)(end - buf), buf, end);
+	} else snprintf(out, sizeof(out), "%s", buf);
+	if (strcmp(out, buf) || l) write_file(p, out);
+}
 static void mo_draw(void) {
 	card_frame(MO_X, MO_Y, MO_W, MO_H);
 	double x = MO_X + 28, w = MO_W - 56;
@@ -487,13 +567,16 @@ static void mo_draw(void) {
 	text_box(BOLD, 13, x, MO_Y + 18, w, 50, LEFT, BLACK, t);
 	button(HOT_M_DONE, x, MO_Y + 84, w, 92, is_done(&tk[cur]) ? "Mark as open" : "Mark as done", 0);
 	button(HOT_M_IGN, x, MO_Y + 192, w, 92, is_ignored(&tk[cur]) ? "Mark as open" : "Mark as ignored", 0);
-	button(HOT_M_DEL, x, MO_Y + 316, w, 92, "Delete", 0);
+	if (tk[cur].shot) button(HOT_M_MARK, x, MO_Y + 300, w, 92, "Mark up the screenshot", 0);
+	button(HOT_M_DEL, x, MO_Y + MO_H - 124, w, 92, "Delete", 0);
 }
 static void mo_del_yes(void *ctx) {
 	(void)ctx;
 	char p[700];
 	path_of(tk[cur].id, "txt", p, sizeof(p)), unlink(p);
 	path_of(tk[cur].id, "png", p, sizeof(p)), unlink(p);
+	path_of(tk[cur].id, "orig.png", p, sizeof(p)), unlink(p);
+	path_of(tk[cur].id, "marks", p, sizeof(p)), unlink(p);
 	logm("vibe code: %s deleted", tk[cur].id);
 	pop(), pop();   /* (the menu, the ticket: back to the list) */
 }
@@ -501,6 +584,11 @@ static void mo_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_M_DEL) {
 		ui_confirm(e->y, "Delete this ticket?", "Its note and screenshot are removed.", "Delete", mo_del_yes, NULL);
+		return;
+	}
+	if (e->hot == HOT_M_MARK && tk[cur].shot) {
+		pop();   /* (the menu: Done comes back to the ticket) */
+		shot_markup(tk[cur].id, NULL);
 		return;
 	}
 	if (e->hot == HOT_M_DONE) set_status(is_done(&tk[cur]) ? "open" : "done");

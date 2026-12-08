@@ -21,9 +21,9 @@ typedef struct {
 	int util;               /* Settings folder tile ("util": 1; core apps only) */
 } PyRow;
 
-#define PYSET_MAX 16
+#define PYSET_MAX 64
 typedef struct {
-	char kind;              /* 'c' choice, 'm' model, 's' switch, 'd' date, 'n' number, 't' text */
+	char kind;              /* 'c' choice, 'm' model, 'v' voice, 's' switch, 'd' date, 'n' number, 't' text */
 	char key[32], label[96], heading[64], note[200];
 	char value[200];        /* 'd', 'n', 't' stored value */
 	double lo, hi, step;    /* 'n' bounds and step */

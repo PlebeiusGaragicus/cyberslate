@@ -48,7 +48,11 @@ enum { K_CHAR, K_SHIFT, K_BACK, K_ENTER, K_SPACE, K_P_ABC, K_P_NUM, K_P_SYM, K_M
 typedef struct { double x, y, w, h; int row, code; char text[8]; } Key;
 
 static Key keys[40];
-static int nkeys, page, shift;   /* page: 0 letters, 1 123, 2 #+=; shift: 0 off, 1 once, 2 lock */
+static int nkeys, page, shift;   /* page: 0 letters, 1 123, 2 #+=, 3 the ten-key pad; shift: 0 off, 1 once, 2 lock */
+static int numpad, strip = 1;    /* (kb_layout: the pad first, its 123 back to it; the suggestion strip shown) */
+#define PAD_PAGE 3
+void kb_layout(int pad, int st) { numpad = !!pad, strip = !!st; }
+int kb_strip_on(void) { return strip; }
 #define GLIDE 25.0   /* design units between two touch reports: a second finger */
 static int down = -1, repeating, built_for = -1, from_back;
 static double last_x, last_y;
@@ -112,6 +116,16 @@ static void build(void) {
 	static const char *const s0[] = {"[", "]", "{", "}", "#", "%", "^", "*", "+", "="};
 	static const char *const s1[] = {"_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•"};
 	static const char *const p2[] = {".", ",", "?", "!", "'"};
+	if (page == PAD_PAGE) {   /* a ten-key pad: digits three across (two pitches each), a column of signs, one of actions */
+		static const char *const d[3][3] = {{"7", "8", "9"}, {"4", "5", "6"}, {"1", "2", "3"}};
+		for (int r = 0; r < 3; r++)
+			for (int c = 0; c < 3; c++) add(r, 2 * c, 2, K_CHAR, d[r][c]);
+		add(0, 6, 2, K_CHAR, "-"), add(0, 8, 2, K_BACK, NULL);
+		add(1, 6, 2, K_CHAR, "/"), add(1, 8, 2, K_CHAR, ",");
+		add(2, 6, 2, built_mic ? K_MIC : K_SPACE, NULL), add(2, 8, 2, K_P_ABC, NULL);
+		add(3, 0, 4, K_CHAR, "0"), add(3, 4, 2, K_CHAR, "."), add(3, 6, 4, K_ENTER, NULL);
+		return;
+	}
 	if (page == 0) {
 		add_row(0, 0, 1, r0, 10);
 		add_row(1, 0.5, 1, r1, 9);
@@ -149,6 +163,7 @@ static void label_of(const Key *k, char *o, size_t n) {   /* what the key types 
 }
 static void face_of(const Key *k, char *o, size_t n) {   /* what is drawn on it */
 	label_of(k, o, n);
+	if (page == PAD_PAGE && !strcmp(o, "-")) snprintf(o, n, "\xe2\x88\x92");   /* (types -, shows a true minus) */
 	if (kb_caps_keys && k->code == K_CHAR && page == 0 && o[0] >= 'a' && o[0] <= 'z' && !o[1]) o[0] -= 32;
 }
 
@@ -218,7 +233,8 @@ static void draw_key(int i, int pressed) {
 	switch (k->code) {
 	case K_CHAR:
 		face_of(k, l, sizeof(l));
-		text_box(large ? SEMI : SANS, large ? 20 : 14, k->x, k->y - (large ? 4 : 2), k->w, k->h, CENTRE, fg, l);
+		if (page == PAD_PAGE) text_box(SEMI, 18, k->x, k->y - 3, k->w, k->h, CENTRE, fg, l);
+		else text_box(large ? SEMI : SANS, large ? 20 : 14, k->x, k->y - (large ? 4 : 2), k->w, k->h, CENTRE, fg, l);
 		break;
 	case K_SHIFT:
 		icon_shift(cx, cy, shift != 0, fg);
@@ -276,7 +292,7 @@ void kb_suggest(const char *const s[3], int bold, int refresh) {
 		snprintf(sug[i], sizeof(sug[i]), "%s", t);
 	}
 	sug_bold = bold;
-	if (same || !refresh) return;
+	if (same || !refresh || !strip) return;
 	draw_strip();
 	Rect r = drect(0, KB_TOP, DW, KB_STRIP_H);
 	update(r, WF_DU, 0);
@@ -286,7 +302,7 @@ void kb_suggest(const char *const s[3], int bold, int refresh) {
 void kb_draw(void) {
 	kb_shown = 1, ui_kb_up = 1;   /* (ui_kb_up: no swipe up to Home while it's up, ui.c) */
 	build();
-	draw_strip();
+	if (strip) draw_strip();
 	fill_rect(0, KB_Y, DW, KB_H, WHITE);
 	hline(0, DW, KB_Y, 2, BLACK);
 	for (int i = 0; i < nkeys; i++) draw_key(i, i == down);
@@ -386,7 +402,7 @@ static int type(int i, KbOut *o) {
 		show_shift();
 		return 1;
 	case K_P_ABC: page = 0; show_all(WF_GC16); return 1;
-	case K_P_NUM: page = 1; show_all(WF_GC16); return 1;
+	case K_P_NUM: page = numpad ? PAD_PAGE : 1; show_all(WF_GC16); return 1;
 	case K_P_SYM: page = 2; show_all(WF_GC16); return 1;
 	case K_MODE:   /* (2026-11-15: outlined keys, every touch a key | bare letters, swipe typing) */
 		kb_set_swipe_mode(!kb_swipe_on);
@@ -639,7 +655,7 @@ static int touch(const Ev *e) {
 		return 1;
 	}
 	case EV_TAP:
-	case EV_SWIPE: return e->y0 >= KB_TOP;   /* (already handled as down/up) */
+	case EV_SWIPE: return e->y0 >= (strip ? KB_TOP : KB_Y);   /* (already handled as down/up) */
 	}
 	return 0;
 }
@@ -649,7 +665,7 @@ int kb_event(const Ev *e, KbOut *o) {
 	qn = qi = 0;
 	build();
 	/* the strip: a slot inverts while pressed, picks on lift */
-	if (e->type == EV_DOWN && e->y >= KB_TOP && e->y < KB_Y) {
+	if (strip && e->type == EV_DOWN && e->y >= KB_TOP && e->y < KB_Y) {
 		sug_down = (int)(e->x / SLOT_W);
 		if (sug_down > 2) sug_down = 2;
 		if (!sug[sug_down][0]) { sug_down = -1; return 1; }
@@ -698,7 +714,7 @@ void kb_reset(int cap) {
 	if (sd && *sd) kb_swipe_dist = atof(sd);
 	if (kb_trail_pace) ui_track_ink();   /* (from the first press on: the trail must know what the keys sent) */
 	kb_settings_load();
-	page = 0, shift = cap ? 1 : 0, down = -1, repeating = 0, pend = -1;
+	page = numpad ? PAD_PAGE : 0, shift = cap && !numpad ? 1 : 0, down = -1, repeating = 0, pend = -1;
 	built_for = -1;
 	dirty = (Rect){0, 0, 0, 0};
 }

@@ -664,7 +664,8 @@ class TxDetailScreen(kit.KitScreen):
     def _do_takeback(self) -> None:
         def done(ok: bool, data: dict[str, Any]) -> None:
             if ok:
-                self.app.toast(f"Reclaimed {fmt_sats(int(data.get('reclaimed', 0)))} sat")
+                got = int(data.get("back", data.get("reclaimed", 0)))
+                self.app.toast(f"Reclaimed {fmt_sats(got)} sat")
                 self.app.pop()
             else:
                 self.status = str(data.get("error", "Could not reclaim"))

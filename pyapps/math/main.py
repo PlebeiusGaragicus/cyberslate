@@ -5,8 +5,9 @@ lab/scene's demos). Three parts:
              numbers: never a model). Answer by choices, typed, or said aloud; Hint plays the solution a step at a
              time, Show me how all of it (each step's sentence beside its line, a copy of the line above flying down
              to become the next). Five right in a row: mastered.
-  Lessons    short animated explainers (lessons/*.py: py/scene.py's manim-style scenes), read aloud in Micah v1's voice
-             (vo.py; captions on the screen without headphones or Wi-Fi); cards with each one's last picture.
+  Lessons    short animated explainers (lessons/*.py: py/scene.py's manim-style scenes), read aloud in the settings'
+             voice (Micah v1's unless changed: vo.py; captions on the screen without headphones or Wi-Fi); cards
+             with each one's last picture.
   Ask        any math question: a model writes an explainer as a scene (ask.py), checked by running it (one round
              of its errors sent back), kept with the lessons as a card of its own.
 TeX is set by texd (MathJax 4 in QuickJS) beside this file. Data (app.data): progress.json (per skill: streak, best,
@@ -44,10 +45,15 @@ EXAMPLES = ["Why is 0.999… equal to 1?", "What does a derivative mean?", "How 
 class MathSettings(kit.Settings):
     title = "Math"
     answer: str = kit.Choice("Answer by", ["choices", "type", "say"], default="choices", names=["Choices", "Typing", "Saying it"],
-                             heading="Practice", note="How a problem asks for its answer first (each problem can switch).")
-    voice: bool = kit.Switch("Read lessons aloud", default=True, heading="Lessons",
-                             note="In Micah v1's voice, through headphones. Their words are on the screen too.")
-    model: str = kit.ModelPick(heading="Ask", note="Who writes the explainers you ask for. The Studio's own unless you pick one.")
+                             heading="Practice", note="How a problem first asks for its answer.")
+    voice: str = kit.VoicePick("Voice", default=vo.VOICE, default_name=vo.VOICE_NAME, heading="Lessons",
+                               note="Reads the lessons aloud, through headphones.")
+    model: str = kit.ModelPick("Model", heading="Ask", note="Writes the explainers you ask for.")
+
+    def lesson_voice(self) -> str:
+        """The voice's id; "" for none (a value from before 2026-12-07, when this was a switch: "1" on, "0" off)."""
+        v = self.voice
+        return vo.VOICE if v in ("", "1") else "" if v in (kit.NO_VOICE, "0") else v
 
 
 def run_scene(code: str, box, on_done=None):
@@ -233,7 +239,9 @@ class Problem(kit.KitScreen):
         d.text_wrap(SANS, 9.5, MARGIN, y - 8, w, 2, 0, LEFT, GRAY, "%s   (a fraction as 3/4, a pair as 2, -1)" % self.p.ask.replace("?", "…"))
         y += 40
         d.round_frame(MARGIN - 10, y, w - 170, 84, 14, 2.5, BLACK)
-        d.editor(self.ed, MARGIN, w - 190, 14, y + 18, y + 66, y + 66, kb=True, text=self.typed, page_keys=0, single=1)
+        d.editor(self.ed, MARGIN + 6, w - 196, 14, y + 12, y + 80, y + 80, kb=True, text=self.typed, page_keys=0, single=1,
+                 fx=MARGIN - 6, fw=w - 178,
+                 keys="number")   # (the ten-key pad, no suggestions: the field ends above slate.KB_KEYS)
         d.button(HOT_CHECK, DW - MARGIN - 150, y, 150, 84, "Check", 1)
 
     def draw_say(self, d, y):
@@ -483,7 +491,7 @@ class Lessons(kit.ListScreen):
 
 
 class Lesson(kit.KitScreen):
-    """A lesson played: made (a thread), its narration fetched in Micah v1's voice (once: kept), then played, each
+    """A lesson played: made (a thread), its narration fetched in the settings' voice (once: kept), then played, each
     caption said as it appears; its words in the strip at the foot."""
     name = "math_lesson"
     app: "MathApp"
@@ -494,7 +502,7 @@ class Lesson(kit.KitScreen):
         if code is None:
             with open(c["path"]) as f: code = f.read()
         self.code = code
-        self.vo = vo.VoiceOver(app)
+        self.vo = vo.VoiceOver(app, app.settings.lesson_voice() or vo.VOICE)
         self.state, self.note, self.label = "making", "", ""
         self.pb = sceneplay.Playback(app, BOX_CAP, CAP, on_idle=self.ended)
         if still is None: self.sc = run_scene(code, BOX_CAP, on_done=lambda sc: app.after(0, self.made))
@@ -510,7 +518,7 @@ class Lesson(kit.KitScreen):
         if self.state != "making": return
         self.keep_card()
         texts = [f.caption for f in self.sc.frames if f.caption]
-        if self.app.settings.voice and texts and not self.app.preview:
+        if self.app.settings.lesson_voice() and texts and not self.app.preview:
             self.state = "voice"
             self.vo.prepare(texts, self.preparing, self.prepared)
         else: self.play(False)

@@ -18,6 +18,8 @@ extern const char *ssh_name;        /* mDNS hostname shown in SSH command */
 
 /* Reader & Library (app_reader.c, app_books.c) */
 void reader_find_cmd(char *cmd, size_t n);
+int studio_voice_at(int i, const char **id, const char **name, int *mine);   /* the Studio's voice I (yours: MINE); 0: none */
+void studio_voices_fetch(void);              /* its list asked for again (once a minute at most) */
 int reader_cached(const char *path, char sha[65]);
 void reader_remember(const char *path, const char *sha);
 void reader_open(const char *path, const char *title, void (*failed)(const char *why));

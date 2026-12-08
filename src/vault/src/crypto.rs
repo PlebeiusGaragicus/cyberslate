@@ -1,6 +1,6 @@
 //! At-rest vault encryption:
 //! - Passphrase: >= 5 BIP-39 words (6 default) + optional extra ASCII word.
-//! - KDF: Argon2id (default 128 MiB, t=2, p=1; overridable for tests via CS_VAULT_KDF_FAST=1).
+//! - KDF: Argon2id (default 64 MiB, t=2, p=1; ~2.75 s on Basic 2024 Cortex-A7; overridable via CS_VAULT_KDF_FAST=1).
 //! - Master key wrapping: random 32-byte master key wrapped under the KDF key with XChaCha20-Poly1305.
 //! - Vault file (`vault.enc`): magic "CSVAULT1" + u32 LE header length + JSON header + XChaCha20-Poly1305 ciphertext.
 //! - Atomic writes (0600 temp file + fsync + rename) and zero-overwrite wipe.
@@ -44,7 +44,7 @@ impl KdfParams {
                 .ok()
                 .and_then(|s| s.parse::<u32>().ok())
                 .map(|mb| mb.clamp(16, 256) * 1024)
-                .unwrap_or(131_072);
+                .unwrap_or(65_536);
             let t = std::env::var("CS_VAULT_KDF_T")
                 .ok()
                 .and_then(|s| s.parse::<u32>().ok())

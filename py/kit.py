@@ -157,6 +157,12 @@ class _Choice(_Field):
 class _Model(_Field): pass
 
 
+class _Voice(_Field):
+    def __init__(self, label: str, default: str, heading: str, note: str, default_name: str) -> None:
+        _Field.__init__(self, label, default, heading, note)
+        self.default_name = default_name
+
+
 class _Switch(_Field): pass
 
 
@@ -197,6 +203,17 @@ def ModelPick(label: str = "", default: str = "", heading: str = "", note: str =
     """A setting that is a model's id (for agentkit.run_turn's `model`, app.call's): picked from the system's list of
     models on the app's page, whatever that list is then. "": none chosen, the endpoint's own default."""
     return _Model(label, default, heading, note)
+
+
+NO_VOICE = "none"
+
+
+def VoicePick(label: str = "", default: str = "", heading: str = "", note: str = "", default_name: str = "") -> Any:
+    """A setting that is one of the Studio's voices (its id: "bm_george", a cloned one's "mine:…"; for its speech
+    endpoint's `voice`), or kit.NO_VOICE ("none": the app says nothing aloud). Drawn as the Agent's model pill: a tap
+    opens a card of the voices the Studio lists (yours first), with "No voice" at its top. DEFAULT: a voice id;
+    DEFAULT_NAME: what to call it until the Kindle has the Studio's list (a cloned voice's id says nothing)."""
+    return _Voice(label, default, heading, note, default_name)
 
 
 def Switch(label: str, default: bool = False, heading: str = "", note: "str | Callable[[bool], str]" = "") -> Any:
@@ -306,12 +323,13 @@ class Settings:
         for f in self.fields():
             if not f.row: continue
             own = "date" if isinstance(f, _Date) else "number" if isinstance(f, _Number) else "text" if isinstance(f, _Text) else ""   # (a value of its own, not one of a list)
-            d = {"key": f.key, "kind": own or ("switch" if isinstance(f, _Switch) else "model" if isinstance(f, _Model) else "choice"), "label": f.label, "heading": f.heading,
+            d = {"key": f.key, "kind": own or ("switch" if isinstance(f, _Switch) else "model" if isinstance(f, _Model) else "voice" if isinstance(f, _Voice) else "choice"), "label": f.label, "heading": f.heading,
                  "default": text(f.default)}
             if isinstance(f, _Number): d["min"], d["max"], d["step"] = text(f.lo), text(f.hi), text(f.step)
-            vals = f.values if isinstance(f, _Choice) else [] if isinstance(f, _Model) or own else [False, True]
+            vals = f.values if isinstance(f, _Choice) else [] if isinstance(f, (_Model, _Voice)) or own else [False, True]
             d["values"] = [text(v) for v in vals]
             if isinstance(f, _Choice): d["names"] = list(f.names)
+            if isinstance(f, _Voice) and f.default_name: d["names"] = [f.default_name]
             if callable(f.note) and not own: d["notes"] = [f.note(v) for v in vals]
             elif callable(f.note): d["note"] = ""
             else: d["note"] = f.note

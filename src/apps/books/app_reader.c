@@ -3266,6 +3266,7 @@ static int pk_layout(int draw, int *sel_page) {
 	}
 	return page + 1;
 }
+extern Screen app_info_screen;   /* (app_apps.c: an app's page in Apps) */
 static void pv_got(int status, const char *out, void *ctx) {   /* the Studio's list is here (or isn't) */
 	(void)out, (void)ctx;
 	unsigned was = pv_sig;
@@ -3274,6 +3275,7 @@ static void pv_got(int status, const char *out, void *ctx) {   /* the Studio's l
 	int mine = 0;
 	for (int i = 0; i < npv; i++) mine += pv[i].group == PG_MINE;
 	if (pv_sig != was) logm("listen: the Studio's voices: %d, %d of them cloned", npv, mine);
+	if (pv_sig != was && top() == &app_info_screen) redraw(RD_FAST);   /* (an app's voice setting shows them) */
 	if (pv_sig == was || top() != &pick_screen) return;
 	pk_pages = pk_layout(0, NULL);
 	if (pk_page >= pk_pages) pk_page = pk_pages - 1;
@@ -3295,6 +3297,16 @@ static void pv_fetch(void) {
 	spawn(cmd, pv_got, NULL);
 	unsetenv("ST_KEY");
 }
+/* (rossini.h) the Studio's voices for an app's voice setting (pyapp.c, kit.VoicePick): voice I's id and name, its
+ * group's (MINE: a cloned voice); 0 past the last. The list as kept; studio_voices_fetch asks the Studio again (at
+ * most once a minute) */
+int studio_voice_at(int i, const char **id, const char **name, int *mine) {
+	if (!pv_loaded) pv_load();
+	if (i < 0 || i >= npv) return 0;
+	*id = pv[i].id, *name = pv[i].name, *mine = pv[i].group == PG_MINE;
+	return 1;
+}
+void studio_voices_fetch(void) { pv_fetch(); }
 static void pk_sample(int k) {   /* voice K of the list speaks the sample */
 	if (k < 0 || k >= npv) return;
 	pk_note[0] = 0, pk_due = -1;

@@ -131,7 +131,8 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   without one closes it. Typing stays in rossini and never round-trips. `app.keyboard(False)` hides the keyboard.
   `with d.when("empty"):` (or `"kb_on"`, `"kb_off"`) draws a placeholder rossini shows only while that holds.
   `single=1` makes a one-line field: a newline typed comes as an `enter` event with the text (the To-do's title moves
-  on to its notes).
+  on to its notes). `keys="number"`: the keyboard opens on a ten-key number pad (ABC for letters); `suggest=False`:
+  no autocorrect, no capitals and no suggestion strip. Either way the keys start at `slate.KB_KEYS`, not `KB_TOP`.
 - **Clipping**: `with d.clip(x, y, w, h):` cuts what's drawn inside to that box.
 - **Paging**: `slate.pager_event(e, page, npages, flags)` matches the C function.
 - **Drags** (Eyeball): a screen with `moves = True` also gets `down`, `move` and `up` events, with `cs` (the touch's

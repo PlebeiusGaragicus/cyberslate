@@ -78,10 +78,10 @@ shutil.copytree(f"{ROOT}/tools/shots-seed", seed)
 os.makedirs(f"{seed}/photos/screenshots")
 shutil.copy(f"{ROOT}/device/icons/ss-today.png", f"{seed}/photos/screenshots/shot-20261116-120000.png")
 s = Slate("photos", host=host, env=env, seed=seed)
-s.tap(300, 116); time.sleep(0.6)                   # Screenshots, the third tab
+s.tap(495, 116); time.sleep(0.6)                   # Shots, the fourth tab
 check("Photos: the Screenshots tab opens the screenshots", s.logged("photos: album screenshots (1 here)"))
 s.tap(130, 300); time.sleep(0.6)                   # the screenshot, whole
-s.tap(358, 958)                                    # Delete -> confirm card in upper half
+s.tap(365, 958)                                    # Delete -> confirm card in upper half
 check("… Delete once: kept", os.path.exists(f"{s.home}/photos/screenshots/shot-20261116-120000.png"))
 s.tap(519, 502); time.sleep(0.5)                   # confirm card's Delete
 check("… confirm card Delete: deleted (#78)", not os.path.exists(f"{s.home}/photos/screenshots/shot-20261116-120000.png")

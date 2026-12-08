@@ -199,6 +199,7 @@ HOT_BACK, HOT_PREV, HOT_NEXT = 9000, 9001, 9002
 RD_NONE, RD_FAST, RD_FULL, RD_FLASH = 0, 1, 2, 3
 RD_QUIET = -1   # drawn into the framebuffer, not refreshed: the app's own update() refreshes what it wants
 KB_TOP = 600.0   # (the keyboard's top: the hello's)
+KB_KEYS = 626.0  # (its keys' top: the keyboard's top with no suggestion strip, editor(suggest=False) or keys="number")
 PG_WRAP, PG_POP, PG_POP1, PG_FULL, PG_TAPS = 1, 2, 4, 8, 16
 RICH_SERIF, RICH_JUSTIFY, RICH_TIGHT, RICH_LOOSE = 1, 2, 4, 8   # d.rich's STYLE (or'd; and + 16 × a bold level 1–4): the type
                                                                 # kit.ArticleScreen's Aa sets, as the Reader's (2026-12-03)
@@ -621,13 +622,19 @@ class Draw:
         return _When(self, "L")
 
     def editor(self, id: str, x: float, w: float, pt: float, y: float, bottom: float, bottom_kb: float, kb: bool = True, text: str = "",
-               fx: float = 0, fw: float = DW, page_keys: int = 1, plain: int = 0, single: bool | int = 0) -> None:
+               fx: float = 0, fw: float = DW, page_keys: int = 1, plain: int = 0, single: bool | int = 0,
+               suggest: bool = True, keys: str = "text") -> None:
         """The system's text editor (its keyboard, autocorrect, selection) in the area x..x+w, y..BOTTOM (..BOTTOM_KB
         while the keyboard is up: slate.KB_TOP - 10). One a screen. ID: a text of your own; a new id opens a fresh
         editor holding TEXT, with the keyboard up if KB. What is typed is not sent letter by letter: it comes with
         every event while the screen shows the editor (e.text, also app.text). SINGLE: a one-line field: Enter comes
-        as an "enter" event (e.text with it) for the screen to act on. PT: its font size."""
-        self._op("editor", id, x, w, pt, y, bottom, bottom_kb, 1 if kb else 0, text, fx, fw, page_keys, plain, 1 if single else 0)
+        as an "enter" event (e.text with it) for the screen to act on. PT: its font size. PLAIN: typed as is (no
+        autocorrect, no capitals). SUGGEST=False: as plain, and no suggestion strip over the keys: the keyboard's top
+        is then slate.KB_KEYS (its band from KB_TOP down is the screen's). KEYS="number": a number field: the keyboard
+        opens on a ten-key pad (digits, − / , . and ABC for the letters), with no strip (an answer, an amount)."""
+        number = keys == "number"
+        self._op("editor", id, x, w, pt, y, bottom, bottom_kb, 1 if kb else 0, text, fx, fw, page_keys, plain, 1 if single else 0,
+                 0 if number or not suggest else 1, 1 if number else 0)
 
 
 class _Row:
@@ -722,6 +729,7 @@ class App:
         self._tick_at = 0.0
         self._timers = []       # (when, fn): after()'s, not yet due
         self._layer = None      # (fn, cs): the layer to send once the input waiting is read
+        self._inks = []         # [(pts, t, g, clip)]: fast additive A2 finger-ink segments to send on flush
         self._inbuf = b""
         self._rec = None        # the recording's callback (record()), while one is on
         self._call = None       # the voice call's callback (call()), while one is on
@@ -808,6 +816,23 @@ class App:
         "layer" event with data["drawn"] == 0 and sends its next one when it has one. Keep everything a layer draws
         black on white (A2 has no greys, and turns a grey it touches black or white)."""
         self._layer = (fn, cs, wait)
+
+    def ink(self, pts: "list[tuple[float, float]]", t: float = 5.0, g: int = BLACK,
+            clip: "tuple[float, float, float, float] | None" = None) -> None:
+        """Draw a live finger-ink dot or polyline straight onto the panel in non-blocking A2 (update_free), with no
+        full-frame redraw and no wait_ink stall: for responsive freehand drawing on screens with `moves = True`.
+        PTS: [(x, y), …] in design units (1 point draws a dot; 2+ draws connected round-capped segments of width T in
+        grey G — keep G BLACK or WHITE for A2). CLIP: optional (x, y, w, h) drawing box. Consecutive calls in the same
+        input batch with the same style merge into one polyline. Persist the finished stroke in draw() on "up"."""
+        if not pts: return
+        c = tuple(float(v) for v in clip) if clip is not None else None
+        key = (float(t), int(g), c)
+        if self._inks and self._inks[-1][0] == key and len(self._inks[-1][1]) < 40:
+            prev = self._inks[-1][1]
+            start = 1 if (len(pts) >= 2 and prev[-1] == pts[0]) else 0
+            prev.extend((round(float(x), 1), round(float(y), 1)) for x, y in pts[start:])
+        else:
+            self._inks.append((key, [(round(float(x), 1), round(float(y), 1)) for x, y in pts]))
 
     def update(self, x, y, w, h, wf="GC16", flash=False):
         """Refresh that part of the panel (design units), after the ink before it is done: wf "GC16" (clean),
@@ -1681,8 +1706,8 @@ class App:
         if _trace and ev not in (None, "tick"): log("ev", json.dumps(d)[:200])
         if ev == "hello":
             self.hello = d
-            global KB_TOP
-            KB_TOP = d.get("kb_top", KB_TOP)
+            global KB_TOP, KB_KEYS
+            KB_TOP, KB_KEYS = d.get("kb_top", KB_TOP), d.get("kb_keys", KB_KEYS)
             self.preview = bool(d.get("preview"))
             self.over = bool(d.get("over"))   # (opened over another app: its close goes back there; d.backdrop() shows it)
             self.data = d["data"]
@@ -1840,9 +1865,10 @@ class App:
 
     def _flush(self):
         """After the input waiting is read: the frame, else the layer; then the asks that follow them."""
-        if not self.visible: self._layer = None; self._after = []; return
+        if not self.visible: self._layer = None; self._inks = []; self._after = []; return
         if self._want != RD_NONE:
             self._layer = None
+            self._inks = []
             self._frame()
             if self._mode == "sleep":   # (the sleep face: one frame, then gone; rossini keeps it)
                 sys.stdout.flush()
@@ -1857,6 +1883,14 @@ class App:
             self._send({"l": "begin"})
             sys.stdout.write("\n".join(d.ops) + ("\n" if d.ops else ""))
             self._send({"l": "end", "cs": cs} if wait else {"l": "end", "cs": cs, "nowait": 1})
+        if self._inks:
+            for (th, col, cl), pts in self._inks:
+                flat = []
+                for x, y in pts: flat.append(x); flat.append(y)
+                msg = {"c": "ink", "pts": flat, "t": th, "g": col}
+                if cl is not None: msg["clip"] = list(cl)
+                self._send(msg)
+            self._inks = []
         for c in self._after: self._send(c)
         self._after = []
 

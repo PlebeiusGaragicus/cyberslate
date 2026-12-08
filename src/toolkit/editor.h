@@ -21,6 +21,9 @@ typedef struct {
 	int plain;                     /* typed as is: no autocorrect, no capital at a sentence's start, no suggestions (a URL,
 	                                * a login, a password: Apps' settings, 2026-11-04) */
 	int (*enter)(void);            /* Enter on a physical keyboard: 1 = taken (BookChat: Send); shift+Enter is a new line */
+	int nostrip;                   /* plain, and no suggestion strip over the keys (its band is the screen's: KB_Y) */
+	int numpad;                    /* a number: the keyboard opens on its ten-key pad (ABC for letters); as nostrip
+	                                * (Math's typed answers, 2026-12-07) */
 } EdOpts;
 
 void ed_open(const EdOpts *o, const char *text, int n, int readonly);   /* the keyboard starts hidden */
