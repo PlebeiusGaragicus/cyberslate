@@ -4,18 +4,24 @@ book on device (DRM free, of course) into a book report or lesson series like ou
 "get the lessons to build on device with our studio server (or any provider model)".
 
 Pure logic, no slate: the same code makes a series on the Kindle (the Academy, through app.llm_turn) and on the Mac
-(tools/academy-book.py, its requests sent by the Kindle with its keys). How a series is made:
+(tools/academy-book.py, its requests sent by the Kindle with its keys). It's a harness for the Studio's own model
+(the user: "improve the ability for our default model to make these lessons … a pipeline where it checks its work,
+double checks book quotes … and has enough token budget to work"), so a lesson is made in steps, each checked:
 
   1. read_epub(PATH): the book's chapters as text (refused if its text is encrypted: DRM).
-  2. The plan: system(book) + plan_message() → a series of lessons, each with its question and what it covers.
-     check_plan() says what's wrong with it.
-  3. Each lesson: the same system text (the model's cache: the book is read once) + lesson_message(plan, k) → an
-     artifact (main.py's shape). check_lesson() lists its faults: the shape, a step too long, a phrase an AI would
-     use, and **every quotation looked for word for word in the book** (Quotes); fix_message(faults) sends them back.
+  2. Job.plan(): system(book) + plan_message() → the series (each lesson's title, question, what it covers).
+  3. Job.lesson(plan, k), each request with the same system text (a model's cache reads the book once):
+     a. the draft (maker.md says how; a finished lesson is the example);
+     b. the program's checks (check_lesson: the shape, a passage over one screen, an AI's phrases, every quotation
+        looked for word for word in the book; repair() first makes a near-miss quotation the book's exact passage),
+        faults sent back up to ROUNDS times;
+     c. the editor's review: the model, in a fresh conversation, reads the draft against the book (maker.md's "The
+        editor's check"), listing the claims it makes with the author's words that support each; the program looks
+        for every one in the book (review_issues: a claim without evidence is an issue);
+     d. the revision, in the draft's conversation, checked as in b; c and d up to REVIEWS times.
   4. finish(): the artifact's id, series, order, its book and sources, the voice.
 
-The model is told how to write in maker.md (the voice rule: "lessons must sound like Grant Sanderson … This is where
-our whole project would fail"), with a finished lesson as the example (artifacts/smith-invisible-hand.json).
+Budgets are generous (PLAN_TOKENS …): a model that thinks at length must still have room to write.
 """
 import json
 import os
@@ -194,10 +200,16 @@ def norm(s: str) -> str:
 
 
 class Quotes:
-    """The book, made ready for finding quotations in it."""
+    """The book, made ready for finding quotations in it: the whole text for an exact search, and its sentences for
+    the nearest passage when a quotation isn't exact (a model's near-miss: a word changed, a comma moved)."""
 
     def __init__(self, book: Book) -> None:
         self.text = norm(" ".join(c["text"] for c in book["chapters"]))
+        self.sents: "list[str]" = []
+        for c in book["chapters"]:
+            self.sents += [x.strip() for x in re.split(r"(?<=[.!?])[\"'\u201d\u2019)]?\s+|\n+", c["text"]) if x.strip()]
+        self.nsents = [norm(x) for x in self.sents]
+        self.words = [set(re.findall(r"[a-z0-9']+", x)) for x in self.nsents]
 
     def missing(self, quote: str) -> "list[str]":
         """The pieces of QUOTE not found in the book (none: it's the author's words). An ellipsis or [an insertion]
@@ -207,6 +219,47 @@ class Quotes:
             p = norm(piece).strip(" ,;:.!?-")
             if len(p.split()) >= 3 and p not in self.text: out.append(piece.strip())
         return out
+
+    def nearest(self, piece: str) -> "tuple[float, str]":
+        """The book's passage (one to three whole sentences) most like PIECE, and how alike (0 to 1)."""
+        import difflib
+        q = norm(piece)
+        qw = set(re.findall(r"[a-z0-9']+", q))
+        if not qw: return 0.0, ""
+        cands = []
+        for i in range(len(self.sents)):
+            for n in (1, 2, 3):
+                if i + n > len(self.sents): break
+                w = set().union(*self.words[i:i + n])
+                cands.append((len(qw & w) / len(qw | w), i, n))
+        cands.sort(reverse=True)
+        best = (0.0, "")
+        for _, i, n in cands[:25]:
+            r = difflib.SequenceMatcher(None, q, " ".join(self.nsents[i:i + n]), autojunk=False).ratio()
+            if r > best[0]: best = (r, " ".join(self.sents[i:i + n]))
+        return best
+
+    def found(self, text: str) -> bool:
+        """TEXT is the book's words: exactly, or as one of its passages but for a few characters."""
+        return not self.missing(text) or self.nearest(text)[0] >= REPAIR
+
+
+REPAIR = 0.93                         # a quotation this like one of the book's passages is made that passage
+
+
+def repair(a: dict, quotes: Quotes) -> "list[str]":
+    """A quotation of lesson A that is nearly one of the book's passages (a word or a mark off, no ellipsis) is made
+    exactly that passage: the program's own double check, so a model's slip costs no round. Says what it changed."""
+    out = []
+    for p in a.get("parts") or []:
+        for s in (p.get("flow") or []) if isinstance(p, dict) else []:
+            q = s.get("quote") if isinstance(s, dict) else None
+            if not isinstance(q, str) or not quotes.missing(q) or re.search(r"\.\.\.|\u2026|\[", q): continue
+            r, best = quotes.nearest(q)
+            if r >= REPAIR and abs(len(best) - len(q)) <= 0.15 * len(q):
+                s["quote"] = best
+                out.append("%r → %r" % (q, best))
+    return out
 
 
 # ---- the requests ----
@@ -237,10 +290,12 @@ def plan_message(book: Book) -> str:
 
 
 def lesson_message(plan: Plan, k: int) -> str:
-    lines = ["%d. %s: %s (%s)" % (i + 1, l["title"], l["question"], l["covers"]) for i, l in enumerate(plan["lessons"])]
+    lines = ["%d. %s: %s (%s) %s" % (i + 1, l["title"], l["question"], l["covers"], l["sketch"]) for i, l in enumerate(plan["lessons"])]
     l = plan["lessons"][k]
     return ("The series, %s:\n%s\n\nWrite lesson %d, \"%s\".\nIts question: %s\nIt covers: %s\nWhat it teaches: %s\n\n"
-            "Draw it from those pages; you may point briefly to what an earlier lesson taught, or ahead to the next. "
+            "Draw it from those pages: an idea from pages outside them belongs to the lesson that covers it. You may "
+            "point briefly back to what an earlier lesson taught, or ahead to a later one, by what the plan above says it "
+            "teaches. "
             "Answer with the lesson as JSON only, in one ```json block, in the example's shape: "
             '{"title", "question", "parts": [{"id", "title", "flow": [...]}], "socrates": [...]}; '
             'every quotation\'s "source" is "book".'
@@ -251,6 +306,48 @@ def fix_message(faults: "list[str]") -> str:
     return ("Your lesson has these problems:\n- %s\n\nFix them all and send the whole lesson again as JSON only, in one "
             "```json block. A quotation not found in the book: find the author's exact words in the book text and copy "
             "them character for character, or choose another passage." % "\n- ".join(faults))
+
+
+def review_message(plan: Plan, k: int, draft: dict) -> str:
+    l = plan["lessons"][k]
+    lines = ["%d. %s: %s (%s) %s" % (i + 1, x["title"], x["question"], x["covers"], x["sketch"]) for i, x in enumerate(plan["lessons"])]
+    return ("You are the editor now (see \"The editor's check\"). The series, %s:\n%s\n\nThe draft of lesson %d, \"%s\" "
+            "(it covers %s):\n```json\n%s\n```\n\n"
+            "First list the claims the narration makes about what the author says or argues (the ten that matter most), "
+            "each with the author's words from the book that support it, copied character for character (a sentence or "
+            "two; \"\" if you can't find any). A program looks for each in the book. Then list the problems.\n\n"
+            "Answer with JSON only, in one ```json block:\n"
+            '{"claims": [{"where": PART ID, "claim": "…", "evidence": "the author\'s exact words"}], '
+            '"issues": [{"where": PART ID, "problem": "…", "fix": "…"}]}'
+            % (plan["series"], "\n".join(lines), k + 1, l["title"], l["covers"], json.dumps(draft, ensure_ascii=False, indent=1)))
+
+
+def check_review(r) -> "list[str]":
+    if not isinstance(r, dict) or not isinstance(r.get("claims"), list) or not isinstance(r.get("issues"), list):
+        return ['the review must be {"claims": [...], "issues": [...]}']
+    return []
+
+
+def review_issues(r: dict, quotes: "Quotes") -> "list[str]":
+    """The editor's problems, and each claim whose evidence isn't in the book (the program's double check)."""
+    out = []
+    for c in r["claims"]:
+        if not isinstance(c, dict) or not isinstance(c.get("claim"), str): continue
+        ev = c.get("evidence") if isinstance(c.get("evidence"), str) else ""
+        if not ev.strip() or not quotes.found(ev):
+            out.append("(%s) UNSUPPORTED: %s. No passage of the book says it%s. Find what the author actually says and "
+                       "follow it, or present it plainly as your own reading, or drop it."
+                       % (c.get("where", "?"), c["claim"].rstrip(". "), " (the evidence given isn't in the book)" if ev.strip() else ""))
+    for i in r["issues"]:
+        if isinstance(i, dict) and isinstance(i.get("problem"), str):
+            out.append("(%s) %s%s" % (i.get("where", "?"), i["problem"], " Fix: %s" % i["fix"] if isinstance(i.get("fix"), str) and i["fix"] else ""))
+    return out
+
+
+def revise_message(issues: "list[str]") -> str:
+    return ("An editor read your lesson against the book and found these problems:\n- %s\n\nRevise the lesson to fix "
+            "every one; keep everything that works. Send the whole lesson again as JSON only, in one ```json block."
+            % "\n- ".join(issues))
 
 
 def parse_json(text: str):
@@ -305,7 +402,9 @@ def check_lesson(a, quotes: Quotes) -> "list[str]":
                     if not isinstance(s.get(k), str) or not s[k].strip(): out.append("the quotation %r… in %s has no %s" % (q[:50], where, k))
                 if isinstance(s.get("plain"), str) and not s["plain"].startswith("Said another way: "): out.append("the plain of %r… must begin \"Said another way: \"" % q[:50])
                 if _wc(q) > QUOTE_MAX: out.append("the quotation %r… is %d words (at most 80)" % (q[:50], _wc(q)))
-                for m in quotes.missing(q): out.append("NOT IN THE BOOK word for word (%s): %r" % (where, m))
+                for m in quotes.missing(q):
+                    r, best = quotes.nearest(m)
+                    out.append("NOT IN THE BOOK word for word (%s): %r%s" % (where, m, "; the nearest passage in the book is: %r" % best if r >= 0.6 else ""))
                 said += [x for x in (s.get("plain"), s.get("think")) if isinstance(x, str)]
             elif isinstance(s.get("think"), str):
                 if not isinstance(s.get("look_for"), str): out.append("the think step %r… in %s has no look_for" % (s["think"][:50], where))
@@ -353,3 +452,97 @@ def finish(a: dict, book: Book, plan: Plan, k: int) -> dict:
     out["made"] = {"from": book["file"]}
     out["parts"], out["socrates"] = a["parts"], a["socrates"]
     return out
+
+
+# ---- the pipeline: a job a step at a time (the Mac's driver and the Academy run the same steps) ----
+
+PLAN_TOKENS, LESSON_TOKENS, REVIEW_TOKENS = 64000, 96000, 64000   # generous: a model that thinks at length still writes
+
+
+class Ask(TypedDict):
+    label: str                        # "plan", "lesson 3 draft", "lesson 3 review 1" …
+    messages: list                    # the conversation so far (its system text: system(book), the same for all)
+    max_tokens: int
+
+
+class Answer(TypedDict, total=False):
+    text: str                         # the answer's text
+    message: dict                     # the answer as it goes back into the conversation
+    done: str                         # why it ended ("end_turn", "max_tokens" …)
+    err: str                          # it failed (the driver has already tried again)
+    usage: dict
+    s: float                          # seconds
+
+
+class Job:
+    """A plan or a lesson, made by a model and checked. plan() and lesson() are generators: each yields an Ask and is
+    sent its Answer, and returns the plan or the finished artifact (None: it couldn't be made). The Mac's driver
+    (tools/academy-book.py) answers them by the Kindle's keys; the Academy will by app.llm_turn.
+    log: every step (its time, tokens, faults, repairs, the editor's issues); convs: every conversation."""
+
+    def __init__(self, book: Book, quotes: Quotes, rounds: int = 2, reviews: int = 1, note=None) -> None:
+        self.book, self.quotes, self.rounds, self.reviews = book, quotes, rounds, reviews
+        self.note = note or (lambda m: None)
+        self.log: "list[dict]" = []
+        self.convs: "dict[str, list]" = {}
+
+    def checked(self, label: str, conv: list, max_tokens: int, check):
+        """Ask (CONV ends with the user's request), check what came and send its faults back, up to ROUNDS times:
+        the parsed answer, or None."""
+        self.convs[label] = conv
+        for rnd in range(self.rounds + 1):
+            a: Answer = yield {"label": label, "messages": conv, "max_tokens": max_tokens}
+            e = {"step": label, "round": rnd + 1, "s": a.get("s"), "usage": a.get("usage"), "done": a.get("done")}
+            self.log.append(e)
+            if a.get("err") or not a.get("message"):
+                e["err"] = a.get("err") or "no answer"
+                self.note("%s: failed (%s)" % (label, e["err"]))
+                return None
+            conv.append(a["message"])
+            try:
+                got = parse_json(a.get("text", ""))
+                faults = check(got)
+            except ValueError as x:
+                got = None
+                faults = (["your answer was cut off at the length limit before its JSON ended: think less, write the JSON sooner"]
+                          if a.get("done") == "max_tokens" else ["your answer isn't valid JSON (%s)" % x])
+            e["faults"] = faults
+            if isinstance(got, dict) and "_repaired" in got: e["repaired"] = got.pop("_repaired")
+            self.note("%s, round %d: %s s, %s, %d faults%s" % (label, rnd + 1, a.get("s"), a.get("usage"), len(faults),
+                                                               ", %d quotations repaired" % len(e["repaired"]) if e.get("repaired") else ""))
+            for f in faults[:10]: self.note("    " + f[:240])
+            if not faults: return got
+            if rnd < self.rounds: conv.append({"role": "user", "content": fix_message(faults)})
+        return None
+
+    def check_lesson(self, a) -> "list[str]":
+        fixed = repair(a, self.quotes) if isinstance(a, dict) else []
+        out = check_lesson(a, self.quotes)
+        if fixed: a["_repaired"] = fixed   # (taken off by checked(), into the log)
+        return out
+
+    def plan(self):
+        return (yield from self.checked("plan", [{"role": "user", "content": plan_message(self.book)}], PLAN_TOKENS, check_plan))
+
+    def lesson(self, plan: Plan, k: int):
+        """Draft → the program's checks (faults sent back) → the editor's review against the book (each claim's
+        evidence looked for by the program) → a revision → the program's checks again; up to REVIEWS times. A
+        revision that doesn't pass leaves the last good draft."""
+        name = "lesson %d" % (k + 1)
+        conv = [{"role": "user", "content": lesson_message(plan, k)}]
+        draft = yield from self.checked(name + " draft", conv, LESSON_TOKENS, self.check_lesson)
+        if draft is None: return None
+        for n in range(1, self.reviews + 1):
+            r = yield from self.checked("%s review %d" % (name, n), [{"role": "user", "content": review_message(plan, k, draft)}],
+                                        REVIEW_TOKENS, check_review)
+            if r is None: break
+            issues = review_issues(r, self.quotes)
+            self.log[-1]["issues"], self.log[-1]["claims"] = issues, len(r["claims"])
+            self.note("%s review %d: %d claims, %d issues" % (name, n, len(r["claims"]), len(issues)))
+            for i in issues: self.note("    " + i[:240])
+            if not issues: break
+            conv.append({"role": "user", "content": revise_message(issues)})
+            better = yield from self.checked("%s revision %d" % (name, n), conv, LESSON_TOKENS, self.check_lesson)
+            if better is None: break
+            draft = better
+        return finish(draft, self.book, plan, k)
