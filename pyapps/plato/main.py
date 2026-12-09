@@ -25,7 +25,8 @@ Without headphones, Wi-Fi or the voice's key the lesson goes on silent, a passag
 Home groups the lessons by where they come from (the user, 2026-12-08: "we have a source book … by which we extract
 lessons **out of it**"): an artifact with "book": SOURCE_ID is filed under that book's title, the rest under Topics.
 
-Data (app.data): vo/ (the voice's audio, kept: voiceover.py), progress.json ({artifact id: the step reached}),
+Data (app.data): artifacts/ (lessons made out of the reader's own books: bookmaker.py), vo/ (the voice's audio, kept:
+voiceover.py), progress.json ({artifact id: the step reached}),
 talks/ (each step's conversation with the teacher), later.json (questions saved for a lesson of their own).
 """
 import json
@@ -46,18 +47,22 @@ TEXT_Y = HEADER_H + 96               # the passage's top
 W = DW - 2 * MARGIN
 
 
-def artifacts() -> "list[dict]":
-    """The artifacts shipped in artifacts/ (each read whole; a broken one is left out and logged)."""
-    out = []
-    d = os.path.join(HERE, "artifacts")   # (sorted by shelf below, then by file name)
-    for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-        if not n.endswith(".json"): continue
-        try:
-            with open(os.path.join(d, n)) as f: a = json.load(f)
-            a["steps"] = steps(a)
-            out.append(a)
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            slate.log("artifact %s: %s" % (n, e))
+def artifacts(data: str = "") -> "list[dict]":
+    """The artifacts shipped in artifacts/, then those made for this reader in DATA/artifacts/ (a series made out of
+    one of their books: bookmaker.py; never in git: the book is theirs). Each read whole; a broken one is left out and
+    logged; one made with a shipped one's id is left out."""
+    out, seen = [], set()
+    for d in (os.path.join(HERE, "artifacts"), os.path.join(data, "artifacts") if data else ""):
+        for n in sorted(os.listdir(d)) if d and os.path.isdir(d) else []:   # (sorted by shelf below, then by file name)
+            if not n.endswith(".json"): continue
+            try:
+                with open(os.path.join(d, n)) as f: a = json.load(f)
+                if a["id"] in seen: continue
+                a["steps"] = steps(a)
+                seen.add(a["id"])
+                out.append(a)
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                slate.log("artifact %s: %s" % (n, e))
     out.sort(key=lambda a: (shelf_of(a) == "Topics", shelf_of(a), a.get("order", 99)))
     return out
 
@@ -422,7 +427,7 @@ class PlatoApp(kit.App):
     progress: "dict[str, int]"    # artifact id → the step reached
 
     def setup(self) -> None:
-        self.arts = artifacts()
+        self.arts = artifacts(self.data)
         self.later = []
         try:
             with open(os.path.join(self.data, "later.json")) as f: self.later = json.load(f)
