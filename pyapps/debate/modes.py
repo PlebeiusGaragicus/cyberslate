@@ -56,7 +56,7 @@ MODES: list[Mode] = [
          " " + RULES),
      "opening": "(The conversation starts now. Greet them as Socrates in one sentence and ask what they'll teach you.)",
      "taps": [DONT_KNOW, WRAP], "aporia": True},
-    {"id": SPECTRUM_ID, "title": "Spectrum", "line": "Street Epistemology: stand on a line, two others, a facilitator",
+    {"id": SPECTRUM_ID, "title": "Spectrum", "line": "Street Epistemology: stand on a line, say why",
      "instructions": "", "opening": "", "taps": [], "aporia": False},   # (its own screen and prompts: square.py, spectrum.py)
     {"id": "tough", "title": "The arena", "line": "Defend your thesis against its strongest rival",
      "instructions": (
