@@ -157,6 +157,7 @@ def spoken(text: str) -> str:
     def one(m: "re.Match[str]") -> str:
         start = m.group(1) == "" or m.group(1)[0] in ".!?\n"
         return m.group(1) + (m.group(2).upper() if start else m.group(2))
+    text = re.sub(r",\s*%s\b(?=\s*[.?!,])" % PLAYER, "", text)   # ("Thank you, Player." on the Kindle, 2026-12-08)
     return re.sub(r"(^|[.!?\n]\s*|\s)%s\s*[,—–-]\s*(\w)" % PLAYER, one, text)
 
 
