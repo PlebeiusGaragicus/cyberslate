@@ -1,5 +1,6 @@
 """
-The Agora's modes: the only place its prompts live (the app was Debate until 2026-12-08; its id stays "debate"). Each: `id`, `title`, `line` (under the title on the home screen),
+The Agora's modes: where its call prompts live (Spectrum Street Epistemology's, a game of several agents, are in
+spectrum.py; the app was Debate until 2026-12-08; its id stays "debate"). Each: `id`, `title`, `line` (under the title on the home screen),
 `instructions` (who Claude is in the call: slate's app.call adds how to talk on a call), `opening` (a stage direction,
 not shown: Claude speaks first), `taps` (the buttons under the conversation: label, the typed turn it sends, the note
 shown for it). First drafts (2026-11-30, docs/proposal-debate.md); Street Epistemology to be refined from Boghossian's
