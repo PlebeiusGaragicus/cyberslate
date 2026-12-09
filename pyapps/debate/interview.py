@@ -157,7 +157,7 @@ class Interview(stage.Stage):
         self.welcome, self.busy = w, ""
         self.voice[CHAIR] = self.pick(str(w.get("voice", "")), set())
         self.app.logm("interview: welcome, %d jobs" % len(jobs))
-        self.say(CHAIR, w["say"], lambda: None)
+        self.say(CHAIR, w["say"], self.your_turn)   # (then the glyph: say a job of your own, or tap one)
         self.app.redraw()
 
     def pick(self, kind: str, used: set) -> str:

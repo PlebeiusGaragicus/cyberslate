@@ -37,7 +37,8 @@ LINES: list[str] = ["Strongly disagree", "Disagree", "Slightly disagree", "Neutr
                     "Slightly agree", "Agree", "Strongly agree"]
 NEUTRAL_LINE = 3
 FACILITATOR = "Facilitator"       # the facilitator's name in the talk (an agent, or the user in that seat)
-PLAYER = "Player"                 # the user's name in the talk when they stand on a line
+PLAYER = "Human"                  # the user's name in the talk (the user, 2026-12-09: "refer to the human as the human … When they
+                                  # use the word you it's confusing"); "Player" until then
 
 
 class Card(TypedDict, total=False):
@@ -152,13 +153,9 @@ def addressed(text: str, names: list[str]) -> str:
 
 
 def spoken(text: str) -> str:
-    """A turn as it is shown and said: "Player, what…" becomes "What…" (the user's label is never said; the prompts ask
-    for "you", and models still address them by it)."""
-    def one(m: "re.Match[str]") -> str:
-        start = m.group(1) == "" or m.group(1)[0] in ".!?\n"
-        return m.group(1) + (m.group(2).upper() if start else m.group(2))
-    text = re.sub(r",\s*%s\b(?=\s*[.?!,])" % PLAYER, "", text)   # ("Thank you, Player." on the Kindle, 2026-12-08)
-    return re.sub(r"(^|[.!?\n]\s*|\s)%s\s*[,—–-]\s*(\w)" % PLAYER, one, text)
+    """A turn as it is shown and said. (Until 2026-12-09 it took "Player, …" out: the user was to be "you"; now they
+    are "Human", said aloud.)"""
+    return text
 
 
 def vocative(text: str, names: list[str]) -> str:
@@ -353,8 +350,10 @@ def parse_cast(text: str) -> dict:
 # ---- the facilitator ---------------------------------------------------------------------------------------------
 
 def facilitator_system(names: list[str], player_seat: str) -> str:
-    you = ("The user is also on a line, as \"%s\": that's only their label here, so speak to them as \"you\" and never "
-           "say the word %s aloud; of them, say \"they\". Treat them exactly as the others." % (PLAYER, PLAYER)
+    you = ("The person using this app is also on a line, as \"%s\". Call them that, aloud: speak to them as \"%s\" "
+           "(\"%s, what has you on that line?\") and of them as \"the human\". Never call anyone just \"you\" without their "
+           "name first: with two people on the lines it is unclear whom you mean. Treat the human exactly as the others."
+           % (PLAYER, PLAYER, PLAYER)
            if player_seat != "facilitator" else "")
     return (
         "You are the facilitator of a game of Spectrum Street Epistemology, in the manner of Peter Boghossian. The "
@@ -412,8 +411,8 @@ def participant_system(card: Card, others: list[str]) -> str:
         "read out, people stand on one of seven lines (%s), and a facilitator asks them about it. The others: %s. "
         "This is role-play, for practice in conversation and rhetoric: hold your line sincerely as this person would, "
         "with the reasons and the blind spots such a person really has, not the most polished case. "
-        "%s is only a label for the person using this app: never say the word aloud; speak to them as \"you\", and of "
-        "them say \"they\". Stay %s the whole time. You are a person, not an AI and not a debater: speak the way people really talk "
+        "%s is the person using this app: call them that aloud, speak to them as \"Human\" (\"Human, have you ever…\") "
+        "and of them as \"the human\", never as a bare \"you\" (it would be unclear whom you mean). Stay %s the whole time. You are a person, not an AI and not a debater: speak the way people really talk "
         "out loud, one to four sentences (never more than about 80 words), only words said aloud (no actions in asterisks), sometimes unsure, sometimes a story from your life. Answer what you're "
         "asked; you may put a question to someone else.\n\n"
         "What you believe, and why (this is yours alone; never mention it as a list or say you have a card):\n"

@@ -145,11 +145,21 @@ class Stage(kit.KitScreen):
                 self.app.redraw()
                 then(); return
             if not vo.ready(ss[k]): self.app.after(0.15, lambda: nxt(k)); return
-            self.view["at"] = k
+            self.view["at"], self.view["frac"] = k, 0.0
             self.app.redraw(slate.RD_FAST)
             if vo.why or not vo.have(ss[k]):   # (no voice for it: time to read it, then on)
                 self.app.after(max(0.6, PACE * len(ss[k].split())), lambda: nxt(k + 1)); return
-            vo.say(ss[k], lambda: nxt(k + 1), self.rate())
+            ln = [0.0]
+
+            def pos(what: str, ms: float) -> None:   # (the player's length and its place, once a second)
+                if gen != self.gen or self.view.get("at") != k: return
+                if what == "len": ln[0] = float(ms or 0); return
+                if ln[0] <= 0: return
+                p0 = self.view.get("page")
+                self.view["frac"] = min(1.0, float(ms) / ln[0])
+                b = self.boxes[k] if k < len(self.boxes) else []
+                if b and self.page_of(b[min(len(b) - 1, int(self.view["frac"] * len(b)))][1]) != p0: self.app.redraw(slate.RD_FAST)
+            vo.say(ss[k], lambda: nxt(k + 1), self.rate(), pos)
         nxt(0)
 
     def hush(self) -> None:
@@ -334,6 +344,7 @@ class Stage(kit.KitScreen):
     def send(self) -> None:
         if self.draft and self.mic == "idle":
             t, self.draft = " ".join(self.draft), []
+            self.yours = False
             self.sent(t)
 
     # ---- for a mode to fill in ----
@@ -345,6 +356,14 @@ class Stage(kit.KitScreen):
     def draw_top(self, d: Draw, top: float) -> float: return top   # a band of the mode's over the speaker (the claim): its foot
     def foot(self) -> str: return "ptt"               # "ptt" (the glyph and Send), "free" (a running answer), "end", "" (none)
     def draw_end(self, d: Draw, y: float) -> None: pass
+
+    def foot_now(self) -> str:
+        """The foot as drawn: the glyph only when it's the user's turn, or they're talking or have words to send (the
+        user, 2026-12-09: "when it's the human's turn to speak … the visual glyph appear … Otherwise, we can use the
+        full screen to show the dialogue")."""
+        f = self.foot()
+        if f == "ptt" and not (self.yours or self.draft or self.held or self.mic != "idle" or self.note): return ""
+        return f
     def name_of(self, who: str) -> str: return who
 
     # ---- what's on the screen ----
@@ -354,8 +373,8 @@ class Stage(kit.KitScreen):
         if self.right_label: d.header(self.title, self.right_label, HOT_RIGHT)
         else: d.header(self.title)
         top = self.draw_top(d, HEADER_H + 18)
-        f = self.foot()
-        bottom = FOOT_Y - 12 if f in ("ptt", "free") else DH - 130 if f == "end" else DH - 40
+        f = self.foot_now()
+        bottom = FOOT_Y - 12 if f in ("ptt", "free") else DH - 130 - 58 if f == "end" else DH - 84
         if not self.draw_body(d, top, bottom): self.draw_speaker(d, top, bottom)
         if f == "ptt": self.draw_ptt(d)
         elif f == "free": self.draw_free(d)
@@ -373,12 +392,7 @@ class Stage(kit.KitScreen):
         a, md = self.app, md_escape(v["text"])
         cuts = a.rich_cuts(w, md, TEXT_PT, 1.0)
         height = float(cuts[0]) if cuts else 0.0
-        starts, prev = [0.0], 0.0
-        for t in sorted(float(c) for c in cuts[1:]) + [height]:
-            if t - starts[-1] > band: starts.append(prev if prev > starts[-1] else t)
-            prev = t
-        if len(starts) > 1 and height - starts[-1] < 1: starts.pop()
-        self.pages = starts + [height + 1]
+        lines = sorted(float(c) for c in cuts[1:]) + [height]
         words = a.rich_words(w, md, TEXT_PT, 0.0, height + 1)
         boxes: "list[list[tuple]]" = [[] for _ in v["ss"]]
         k, need, got = 0, [len(re.sub(r"\s", "", s)) for s in v["ss"]], 0
@@ -388,6 +402,12 @@ class Stage(kit.KitScreen):
             got += len(re.sub(r"\s", "", wd[5].replace("\\", "")))
             if got >= need[k]: k, got = k + 1, 0
         self.boxes = boxes
+        starts, prev = [0.0], 0.0
+        for t in lines:
+            if t - starts[-1] > band: starts.append(prev if prev > starts[-1] else t)
+            prev = t
+        if len(starts) > 1 and height - starts[-1] < 1: starts.pop()
+        self.pages = starts + [height + 1]
 
     def page_of(self, y: float) -> int:
         n = 0
@@ -409,7 +429,8 @@ class Stage(kit.KitScreen):
         band = bottom - y - draft_h
         self.lay_out(W, band)
         if v["at"] >= 0 and self.boxes and v["at"] < len(self.boxes) and self.boxes[v["at"]]:
-            v["page"] = self.page_of(self.boxes[v["at"]][0][1])
+            b = self.boxes[v["at"]]   # (the word being said, by how far into the sentence the player is: the page turns
+            v["page"] = self.page_of(b[min(len(b) - 1, int(v.get("frac", 0.0) * len(b)))][1])   # as it runs off, 2026-12-09)
         n = len(self.pages) - 1
         p = max(0, min(v["page"], n - 1))
         y0, y1 = self.pages[p], self.pages[p + 1]
@@ -422,7 +443,7 @@ class Stage(kit.KitScreen):
                 l[0], l[1], l[2] = min(l[0], bx), max(l[1], bx + bw), max(l[2], bh)
             for by, (lx0, lx1, bh) in lines.items(): d.hline(MARGIN + lx0, MARGIN + lx1, y + by - y0 + bh * 0.93, 2.5, BLACK)
         if n > 1:
-            d.text_box(SANS, 8.5, MARGIN, y + band - 4, W, 26, RIGHT, GRAY, "%d of %d" % (p + 1, n))
+            d.text_box(SANS, 8.5, MARGIN, y + band + 2, W / 2, 26, LEFT, GRAY, "Page %d of %d" % (p + 1, n))
             if self.speaking != v["who"]: d.hot_plain(HOT_WORDS, 0, y, DW, band)
         if self.draft:
             dy = y + band + 8
@@ -494,7 +515,7 @@ class Stage(kit.KitScreen):
         self.tap_own(hot, e)
 
     def other(self, e: Ev) -> None:
-        if self.foot() != "ptt" or self.free_: return
+        if self.foot_now() != "ptt" or self.free_: return
         if e.type == "down" and self.in_glyph(e) and self.mic in ("idle", "warming", "ready"):
             self.held = True
             self.press_down()

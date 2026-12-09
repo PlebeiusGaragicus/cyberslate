@@ -4,7 +4,7 @@ tools/fake_spectrum.py REQ.json [ROOT] — a stand-in for every model call of th
 (pyapps/debate/spectrum.py), run in `rossini llm-stream`'s place (ROSSINI_LLM_STREAM_CMD) by tools/spectrum-test.py.
 It reads the request, tells by its system prompt which call it is, and prints llm-stream's events (a line of JSON
 each): the welcome (three claims), the casting (Ben, a man, on Agree: on the user's side, so the game must put him
-across), the facilitator (asks Ben and Player in turn; in the closing, each where they stand), the participant (his
+across), the facilitator (asks Ben and Human in turn; in the closing, each where they stand), the participant (his
 first answer a refusal, to be asked again; his second steps toward true), the coach (with an APORIA line).
 """
 import json, sys
@@ -29,7 +29,7 @@ def answer(req):
         return "You asked more than you told, and Ben moved when you asked him why.\nAPORIA: What makes a pet good for a person?"
     if system.startswith("You are the facilitator"):
         n = user.count("\nFacilitator:")
-        who = ["Ben", "Player"][(n - 1) % 2]   # (n: the opening counts)
+        who = ["Ben", "Human"][(n - 1) % 2]   # (n: the opening counts)
         if "Close the game" in user: return "We're nearly done. %s, where do you stand now?\nNEXT: %s" % (who, who)
         return "Thanks. %s, what has you on that line and not one further out?\nNEXT: %s" % (who, who)
     if system.startswith("You are Ben"):

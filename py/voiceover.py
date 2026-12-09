@@ -93,14 +93,16 @@ class VoiceOver:
             self.app.https(url, got, method="POST", headers={"Content-Type": "application/json"}, body=body,
                            save=self.path(t), auth="keys", timeout=int(12 + 0.06 * len(t)) + 8)
 
-    def say(self, text: str, done, rate: float = 1.0) -> None:
+    def say(self, text: str, done, rate: float = 1.0, pos=None) -> None:
         """TEXT said (its audio kept already) at RATE (1.2: a fifth faster, the pitch kept): DONE() when it ends, or
-        at once when it can't be."""
+        at once when it can't be. POS(what, ms): the player's "len" as it begins, then "pos" once a second (how far
+        in: a long sentence's page turned when its words run off it)."""
         if not text or self.why or not self.have(text): done(); return
 
         def on(what, v):
             if what == "end": done()
             elif what == "err": self.why = str(v); done()
+            elif what in ("pos", "len") and pos: pos(what, v)
         self.app.play(self.path(text), on=on, rate=rate)
 
     def stop(self) -> None:

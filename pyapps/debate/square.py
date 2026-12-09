@@ -91,7 +91,7 @@ class Square(stage.Stage):
         except ValueError: self.busy, self.note = "", "The facilitator lost their words: go back and try again"; self.app.redraw(); return
         self.busy = ""
         self.app.logm("spectrum: welcome, %d claims" % len(self.welcome["claims"]))
-        self.say(sp.FACILITATOR, self.welcome["say"], lambda: None)
+        self.say(sp.FACILITATOR, self.welcome["say"], self.your_turn)   # (then the glyph: a claim of your own, or tap one)
         self.app.redraw()
 
     def choose(self, claim: str) -> None:
