@@ -2,7 +2,7 @@
 """tools/spectrum-test.py — the Agora's Street Epistemology (Boghossian's Spectrum game, pyapps/debate/square.py)
 driven by taps on the Mac (rossini-host), every model call answered by tools/fake_spectrum.py (ROSSINI_LLM_STREAM_CMD),
 no voice (SPECTRUM_PACE=0) and no microphone (SPECTRUM_HEARD: what each hold of the glyph "hears"): the card opens it,
-the welcome's three claims come, a tap on one shows the lines, a tap on a line puts the user there and casts one
+opened at `debate:spectrum`, the welcome's three claims come, a tap on one shows the lines, a tap on a line puts the user there and casts one
 person across from them (the model put him on the user's side: the game mirrors him), the turns go round (his refusal
 is asked again; his step toward true is taken), a hold of the glyph keeps its words grey until Send sends them, Wrap
 up closes it, the coach's debrief comes with its aporia, and To the Academy hands it over.
@@ -13,7 +13,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Slate
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CARD = (379, 424)          # Home's second card: Street Epistemology
 CLAIM0 = (379, 250)        # the welcome's first claim (under its two lines of words)
 GLYPH, SEND, WRAP, ACADEMY = (200, 946), (653, 946), (488, 44), (200, 946)   # (Wrap up: left of the status panel)
 SAID = ["Ben, why would a dog be better for someone who lives alone?", "I'm staying where I am."]
@@ -34,7 +33,7 @@ def main():
     host = a[0] if a else None
     env = {"ROSSINI_LLM_STREAM_CMD": os.path.join(ROOT, "tools/fake_spectrum.py"), "SPECTRUM_PACE": "0",
            "SPECTRUM_HEARD": "|".join(SAID)}
-    s = Slate("debate", env=env, **({"host": host} if host else {}))
+    s = Slate("debate:spectrum", env=env, **({"host": host} if host else {}))
     fails = []
 
     def shot(name):
@@ -48,7 +47,6 @@ def main():
         shot("draft")
         s.tap(*SEND)
     try:
-        s.tap(*CARD)
         if not wait_for(s, "spectrum: welcome, 3 claims"): fails.append("no welcome"); return
         shot("1-welcome")
         s.tap(*CLAIM0)

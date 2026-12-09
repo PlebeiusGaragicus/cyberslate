@@ -27,7 +27,9 @@ class VoiceOver:
         os.makedirs(self.dir, exist_ok=True)
         self.why = ""          # why it can't speak now ("" while it can: the audio doesn't play, no headphones)
         self.on_end = None
-        self.pending = set()   # (the texts prepare() is still to fetch, in order)
+        self.pending = set()   # (the texts prepare() or want() are still to fetch)
+        self.queue: list = []  # (want()'s texts not asked for yet)
+        self.flying = 0        # (want()'s requests under way)
 
     def path(self, text: str) -> str:
         h = hashlib.sha1(("%s\n%s" % (self.voice, text)).encode()).hexdigest()[:16]
@@ -68,14 +70,38 @@ class VoiceOver:
                            save=self.path(t), auth="keys", timeout=int(12 + 0.06 * len(t)) + 8)
         one(0)
 
-    def say(self, text: str, done) -> None:
-        """TEXT said (its audio kept already): DONE() when it ends, or at once when it can't be."""
+    def want(self, texts: "list[str]", parallel: int = 2) -> None:
+        """TEXTS' audio asked for as soon as they're known, PARALLEL at a time, in order, without waiting for a whole
+        passage (2026-12-09, the Agora's spoken modes: each sentence of a model's answer as it streams in, the next
+        speaker's while this one speaks). Those kept already, or already wanted, are skipped; ready() says when each
+        has come (or failed: then have() is False and it is said silently)."""
+        for t in texts:
+            if t and t not in self.pending and not self.have(t): self.pending.add(t); self.queue.append(t)
+        url = self.app.secret_env("voice.env", "VOICE_URL") or URL
+        while self.queue and self.flying < parallel:
+            t = self.queue.pop(0)
+            self.flying += 1
+            body = json.dumps({"voice": self.voice, "response_format": "mp3", "input": t})
+
+            def got(r, t=t):
+                self.flying -= 1
+                if not r.ok or not os.path.exists(self.path(t)) or os.path.getsize(self.path(t)) < 200:
+                    try: os.remove(self.path(t))
+                    except OSError: pass
+                self.pending.discard(t)
+                self.want([], parallel)
+            self.app.https(url, got, method="POST", headers={"Content-Type": "application/json"}, body=body,
+                           save=self.path(t), auth="keys", timeout=int(12 + 0.06 * len(t)) + 8)
+
+    def say(self, text: str, done, rate: float = 1.0) -> None:
+        """TEXT said (its audio kept already) at RATE (1.2: a fifth faster, the pitch kept): DONE() when it ends, or
+        at once when it can't be."""
         if not text or self.why or not self.have(text): done(); return
 
         def on(what, v):
             if what == "end": done()
             elif what == "err": self.why = str(v); done()
-        self.app.play(self.path(text), on=on)
+        self.app.play(self.path(text), on=on, rate=rate)
 
     def stop(self) -> None:
         try: self.app.play_stop()

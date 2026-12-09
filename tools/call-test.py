@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/call-test.py — the voice call for a Python app (call.c, pyapp.c's `call`, slate's app.call) on the Mac by taps,
-from the Agora (Debate until 2026-12-08), rossini-butler stood in for (it logs its arguments, its prompt file and every line it is sent):
+from the Agora's call modes (`debate:calls`: off its Home since 2026-12-09), rossini-butler stood in for (it logs its arguments, its prompt file and every line it is sent):
   a mode's card starts a call on Opus with the mode's instructions and its stage direction (`open`, not shown);
   the call's lines reach the screen and the session's file; Hint sends a typed turn (`say (Hint)`);
   the speed (the Agent's, its ▾ in the header) changed in the call; ‹ End ends the call (`end`), ‹ then goes back and the app's process doesn't linger;
@@ -52,11 +52,11 @@ with open(f"{tmp}/butler", "w") as f: f.write('#!/bin/sh\nexec python3 -I "%s/bu
 os.chmod(f"{tmp}/butler", 0o755)
 def bl(): return open(f"{tmp}/butler.log").read() if os.path.exists(f"{tmp}/butler.log") else ""
 
-s = drive.Slate("debate", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_CALL_CMD": f"{tmp}/butler", "KAPPS_WIFI_IF": "lo0",
+s = drive.Slate("debate:calls", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_CALL_CMD": f"{tmp}/butler", "KAPPS_WIFI_IF": "lo0",
                                           "KAPPS_FAKE_IP": "10.0.0.5"})
 def shot(name):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{name}.png")
-s.tap(379, 729, 3.0)                      # Job interview (the fourth card since 2026-12-08)
+s.tap(379, 577, 3.0)                      # Job interview (the call modes' third card, `debate:calls` since 2026-12-09)
 a = bl()
 pr = open(f"{tmp}/butler.log.prompt").read() if os.path.exists(f"{tmp}/butler.log.prompt") else ""
 check("a mode's card: a call on the Studio's default model (never a paid one by itself, 2026-12-05) with a prompt file", a.startswith("args ") and not a.startswith("args claude-") and "--prompt" in a.split("\n")[0]); print(a[:300]) if not ok[-1] else None
@@ -80,7 +80,7 @@ shot("call-hint")
 s.tap(60, 44, 2.5)                        # ‹ End
 check("‹ End ends the call", "in end" in bl() and s.logged("call: ended (Agora)"))
 s.tap(40, 44, 1.5)                        # ‹ (out of a call: back)
-s.tap(379, 577, 3.0)                      # The arena: a second call, a second session
+s.tap(379, 424, 3.0)                      # The arena: a second call, a second session
 check("another mode: another call, its own session", bl().count("args ") == 2 and len(glob.glob(f"{s.home}/debate/sessions/*.jsonl")) == 2
       and "in open (The session starts now." in bl())
 s.tap(60, 44, 2.5)                        # ‹ End

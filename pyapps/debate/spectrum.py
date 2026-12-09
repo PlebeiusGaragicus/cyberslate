@@ -569,6 +569,10 @@ class Game:
                                  % self.cast.get("key_words", "ask them"))
         to = last.get("to", "")
         if last["who"] == FACILITATOR and not to: to = addressed(last.get("text", ""), self.people())   # (NEXT forgotten)
+        if last["who"] == FACILITATOR and not to and last.get("text", "").rstrip().endswith("?"):
+            # (no name either: "Thank you. So when you say…?" is a follow-up to whoever spoke before it, 2026-12-09:
+            # it went to the facilitator again, which answered for the user)
+            to = next((s["who"] for s in reversed(talk[:-1]) if s["who"] != FACILITATOR), "")
         if last["who"] == FACILITATOR and to in self.where:
             return to, "(Your turn, %s. Answer the facilitator.)" % to
         if last["who"] != FACILITATOR and to in self.where and to != last["who"] and run < 3 and not self.closing:

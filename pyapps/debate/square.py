@@ -16,10 +16,10 @@ How it goes, on one screen:
            ("Dolores, …") asks that person; "I'm stepping to Neutral" moves you. Wrap up (the header) closes it.
   coach    the coach's debrief, said aloud, with each one's path across the lines; a gap the user found goes To the
            Academy (on their tap, as the Agora's aporia does); Play again.
-Each agent's turn is one request (slate's app.llm_turn, the Studio's default model), with its own prompt and walls;
-the next one is asked for while this one is being said. Voices (voiceover.py): the facilitator and the coach in
-Micah v1, the participant in a Studio voice, a woman's or a man's as cast. Without the voice the words are on the
-screen, given time to be read.
+The screen and its voices are stage.py's (one person's words at a time, the sentence being said underlined, the
+speed in the header, the mic opened ahead for the user's turn). Each agent's turn is one request (the Studio's default
+model) with its own prompt and walls; the next one is asked for (its words and their audio) while this one is said.
+Voices: the facilitator and the coach bm_george, the participant a woman's or a man's kokoro voice, as cast.
 
 Data (app.data): sessions/spectrum-YYYY-MM-DD-HHMMSS.json, the whole game as it goes: claim, cast (the card), said,
 paths, coach. The voices' audio is kept in vo/ (voiceover.py).
@@ -29,40 +29,23 @@ import os
 import re
 import time
 
-import kit
 import slate
-from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, RIGHT, SANS, SEMI, WHITE, Draw, Ev)
+from slate import BLACK, BOLD, DARK, DH, DW, GRAY, LEFT, LIGHT, MARGIN, RIGHT, SANS, SEMI, WHITE, Draw, Ev
 
 import spectrum as sp
-import voiceover
+import stage
 
-HOT_SEND, HOT_WRAP, HOT_ACADEMY, HOT_AGAIN, HOT_CLAIM0, HOT_LINE0 = 2, 3, 4, 5, 10, 20
+HOT_ACADEMY, HOT_AGAIN, HOT_CLAIM0, HOT_LINE0 = 11, 12, 20, 30
 W = DW - 2 * MARGIN
-GLYPH_H = 7 * 12.0 + 24                     # the voice's glyph in its frame (kit.CallScreen's push to talk)
-GLYPH_Y = DH - 24 - GLYPH_H
-SEND_W = 150.0
-FOOT_Y = GLYPH_Y - 56                       # the line of what's happening, over the glyph
 ACADEMY = "plato"
 VOICES = {"woman": ["af_heart", "bf_emma"], "man": ["am_michael", "bm_lewis"]}   # (the Studio's kokoro voices)
-MODEL = ""          # the Studio's default model (never a paid one unless asked)
-PACE = float(os.environ.get("SPECTRUM_PACE", "0.25"))   # seconds a word, to read a turn that can't be heard (tests: 0)
-HEARD = [t for t in os.environ.get("SPECTRUM_HEARD", "").split("|") if t]   # (tests only: what each hold "hears")
+FACILITATOR_VOICE = "bm_george"   # (kokoro: ~1 s a sentence; Micah v1, cloned, ~3 s: too slow between turns, 2026-12-09)
 
 
-def sentences(text: str) -> "list[str]":
-    """TEXT in sentences to be said one at a time (short ones joined to the next)."""
-    parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", " ".join(re.sub(r"[*_#`]+", "", text).split())) if p.strip()]
-    out: "list[str]" = []
-    for p in parts:
-        if out and len(out[-1]) < 40: out[-1] += " " + p
-        else: out.append(p)
-    return out
-
-
-class Square(kit.KitScreen):
-    """One game of Spectrum Street Epistemology: the user on a line, two cast participants, a facilitator, a coach."""
+class Square(stage.Stage):
+    """One game of Street Epistemology (the Spectrum game): the user on a line, one cast participant, a facilitator, a coach."""
     name = "debate_spectrum"
-    moves = True   # (the finger's down and up: push to talk)
+    title = "Street Epistemology"
 
     def __init__(self, app) -> None:
         super().__init__(app)
@@ -70,31 +53,28 @@ class Square(kit.KitScreen):
 
     def reset(self) -> None:
         """A new game, from the welcome."""
-        app = self.app
-        self.phase = "topics"     # topics · casting · lines · talk · coach
-        self.state = "idle"       # the user's mic: idle · starting · listening · hearing
-        self.held = False         # a finger is on the glyph
-        self.draft: list[str] = []   # what the user said, not sent yet (each hold a piece; Send sends them)
-        self.player_line = -1     # the line the user stepped onto
-        self.opening = ""         # the facilitator's countdown, said when the claim is chosen
-        self.busy = ""            # what's being waited for, shown at the foot ("Dolores is thinking…")
-        self.note = ""            # why something didn't work
+        self.stage_reset()
+        self.phase = "topics"     # topics · lines · casting · placed · talk · coach
         self.welcome: dict = {}   # {"say", "claims"}
         self.claim = ""
+        self.player_line = -1     # the line the user stepped onto
+        self.opening = ""         # the facilitator's countdown, said when the claim is chosen
         self.game: "sp.Game | None" = None
-        self.voice: dict[str, str] = {}   # who → a Studio voice id
-        self.vos: dict[str, voiceover.VoiceOver] = {}
-        self.speaking = ""        # who is being heard now
-        self.pre: "dict | None" = None   # the next agent's turn, asked for ahead: {"key", "who", "text", "status", "job", "again"}
+        self.pre: "dict | None" = None   # the next agent's turn, asked for ahead: {"key", "who", "direction", "text", "status", "job", "again"}
         self.waiting = False      # the game waits for self.pre
-        self.yours = False        # someone asked the user
         self.coach = ""
         self.gap = ""             # the coach's APORIA line
-        self.sent = False
-        self.scroll = 0           # the coach's text: lines scrolled
-        self.gen = 0              # a newer generation cancels callbacks from an older one (the user cut in)
-        self.wav = os.path.join(app.data, "said.wav")
+        self.sent_ = False
         self.file = ""
+
+    @property
+    def right_label(self) -> str:   # (Wrap up while the game is on)
+        return "Wrap up" if self.phase == "talk" and self.game and not self.game.closing else ""
+
+    def right_tap(self) -> None: self.wrap()
+
+    def name_of(self, who: str) -> str:
+        return {sp.FACILITATOR: "The facilitator", sp.PLAYER: "You", "Coach": "The coach"}.get(who, who)
 
     # ---- the flow ----
 
@@ -103,7 +83,7 @@ class Square(kit.KitScreen):
 
     def ask_topics(self) -> None:
         self.busy = "The facilitator is coming over…"
-        self.one("topics", sp.topics_system(), "(A person has just walked up. Welcome them.)", 1200, self.got_topics)
+        self.request(sp.FACILITATOR, sp.topics_system(), "(A person has just walked up. Welcome them.)", self.got_topics, 1200, voiced=False)
 
     def got_topics(self, ok: bool, text: str) -> None:
         if not ok: self.busy, self.note = "", "The facilitator didn't come: %s" % text; self.app.redraw(); return
@@ -125,8 +105,8 @@ class Square(kit.KitScreen):
         self.app.redraw()
 
     def cast(self, again: bool = True) -> None:
-        self.one("casting", sp.cast_system(), sp.cast_one_request(self.claim, self.player_line), 2500,
-                 lambda ok, t: self.got_cast(ok, t, again))
+        self.request("", sp.cast_system(), sp.cast_one_request(self.claim, self.player_line),
+                     lambda ok, t: self.got_cast(ok, t, again), 2500, voiced=False)
 
     def got_cast(self, ok: bool, text: str, again: bool = True) -> None:
         if ok:
@@ -142,9 +122,9 @@ class Square(kit.KitScreen):
         g = sp.Game(cast, "participant", self.player_line)
         self.game, self.claim = g, cast.get("claim") or self.claim
         used: set = set()
-        self.voice = {sp.FACILITATOR: voiceover.VOICE}
+        self.voice = {sp.FACILITATOR: FACILITATOR_VOICE, "Coach": FACILITATOR_VOICE}
         for n, c in g.cards.items():
-            pick = next((v for v in VOICES.get(str(c.get("voice", "")).lower(), VOICES["woman"] + VOICES["man"]) if v not in used),
+            pick = next((v for v in VOICES.get(str(c.get("voice", "")).lower(), VOICES["woman"] + VOICES["man"]) if v not in used and v != FACILITATOR_VOICE),
                         VOICES["man"][-1])
             used.add(pick)
             self.voice[n] = pick
@@ -173,8 +153,9 @@ class Square(kit.KitScreen):
         who, direction = g.next()
         if g.over: return self.ask_coach()
         if g.user_turn(who):
-            self.yours, self.busy = True, ""
+            self.busy = ""
             self.app.logm("spectrum: the user's turn")
+            self.your_turn()
             self.app.redraw(); return
         self.yours = False
         key = len(g.said)
@@ -198,19 +179,15 @@ class Square(kit.KitScreen):
         self.pre = p
         gen = self.gen
 
-        def on(what, v):
+        def done(ok: bool, t: str) -> None:
             if gen != self.gen or self.pre is not p: return
-            if what == "text": p["text"] += v
-            elif what in ("done", "err", "stopped"):
-                t = p["text"]
-                if what == "done" and not again and (sp.refused(t) or not sp.parse_turn(t, who, g.people()).get("text")):
-                    self.app.logm("spectrum: %s stepped out of the game; asked again" % who)
-                    return self.agent(who, direction, key, sp.STAY)
-                p["status"] = "done" if what == "done" and t.strip() else "err"
-                if what == "err": p["text"] = str(v)
-                if self.waiting: self.deliver()
-        p["job"] = self.app.llm_turn({"model": MODEL, "system": self.system_for(who), "effort": "none", "max_tokens": 600,
-                                      "messages": [{"role": "user", "content": user}]}, on)
+            if ok and not again and (sp.refused(t) or not sp.parse_turn(t, who, g.people()).get("text")):
+                self.app.logm("spectrum: %s stepped out of the game; asked again" % who)
+                return self.agent(who, direction, key, sp.STAY)
+            p["status"], p["text"] = ("done" if ok else "err"), t
+            if ok: self.ahead(who, self.speech(p))   # (every sentence's audio, before its turn comes)
+            if self.waiting: self.deliver()
+        p["job"] = self.request(who, self.system_for(who), user, done, 600)
 
     def deliver(self) -> None:
         """The awaited turn has come: kept, shown, said; the one after it asked for ahead."""
@@ -220,10 +197,7 @@ class Square(kit.KitScreen):
             self.busy, self.note = "", "%s didn't answer (%s): hold to talk, or Wrap up" % (p["who"], p["text"][:80])
             self.yours = True
             self.app.redraw(); return
-        s = sp.parse_turn(p["text"], p["who"], g.people())
-        if p["who"] == sp.FACILITATOR and not s.get("to"): s["to"] = sp.addressed(s.get("text", ""), g.people())   # (before "Player, …" goes)
-        if not s.get("to"): s.pop("to", None)
-        s["text"] = sp.spoken(s.get("text", ""))
+        s = self.turn_of(p)
         g.add(s)
         if self.phase == "placed": self.phase = "talk"
         mv = " and steps to %s" % sp.LINES[s["move"]] if "move" in s else ""
@@ -235,6 +209,18 @@ class Square(kit.KitScreen):
         self.say(p["who"], s.get("text", ""), self.ask_next)
         self.app.redraw()
 
+    def turn_of(self, p: dict) -> "sp.Said":
+        """A model's turn as it is kept and said: its tags taken out, whom it addressed, "Player, …" not said."""
+        g = self.game
+        s = sp.parse_turn(p["text"], p["who"], g.people())
+        if p["who"] == sp.FACILITATOR and not s.get("to"): s["to"] = sp.addressed(s.get("text", ""), g.people())
+        if not s.get("to"): s.pop("to", None)
+        s["text"] = sp.spoken(s.get("text", ""))
+        return s
+
+    def speech(self, p: dict) -> str:
+        return sp.spoken(sp.parse_turn(p["text"], p["who"], self.game.people()).get("text", ""))
+
     def prefetch(self) -> None:
         """While a turn is being said, the next agent's turn is asked for (the e-ink and the voice both take seconds)."""
         g = self.game
@@ -244,8 +230,8 @@ class Square(kit.KitScreen):
         g.closing, g.closed_at, g.over = snap   # (only looking ahead: the game moves on when the turn is taken)
         if who and not g.user_turn(who) and direction: self.agent(who, direction, len(g.said))
 
-    def user_said(self, text: str) -> None:
-        """The user's words, said or typed, at any moment: a turn of theirs (a step said aloud counts)."""
+    def sent(self, text: str) -> None:
+        """The user's words, sent, at any moment: a turn of theirs (a step said aloud counts)."""
         g = self.game
         self.hush()
         if self.phase == "topics": self.choose(text); return
@@ -257,6 +243,7 @@ class Square(kit.KitScreen):
         else: s.pop("to", None)
         g.add(s)
         self.yours = False
+        self.show(sp.PLAYER, s.get("text", ""))
         self.app.logm("spectrum: the user speaks (%d words)%s" % (len(text.split()), " and steps to %s" % sp.LINES[s["move"]] if "move" in s else ""))
         self.save()
         self.ask_next()
@@ -278,7 +265,7 @@ class Square(kit.KitScreen):
         self.phase, self.busy, self.yours = "coach", "The coach is looking back over it…", False
         self.drop_pre()
         self.app.logm("spectrum: the game is over; the coach")
-        self.one("coach", sp.coach_system(), sp.coach_request(g.claim, "participant", g.cast, g.said, g.paths), 1800, self.got_coach)
+        self.request("Coach", sp.coach_system(), sp.coach_request(g.claim, "participant", g.cast, g.said, g.paths), self.got_coach, 1800)
         self.app.redraw()
 
     def got_coach(self, ok: bool, text: str) -> None:
@@ -288,29 +275,22 @@ class Square(kit.KitScreen):
             m = re.search(r"^\W*APORIA:\s*(.+)$", text, re.M)
             self.gap = " ".join(m.group(1).split()) if m else ""
             self.coach = re.sub(r"[*_#`]+", "", text[:m.start()] if m else text).strip()
-            self.say(sp.FACILITATOR, self.coach, lambda: None)
+            self.say("Coach", self.coach, lambda: None)
         self.app.logm("spectrum: the coach's debrief (%d words)%s" % (len(self.coach.split()), ", an aporia" if self.gap else ""))
         self.save()
         self.app.redraw()
-
-    def one(self, what: str, system: str, user: str, max_tokens: int, done) -> None:
-        """A single request (the welcome, the casting, the coach): DONE(ok, text) on the loop."""
-        buf: list[str] = []
-        gen = self.gen
-
-        def on(w, v):
-            if w == "text": buf.append(v)
-            elif w in ("done", "err", "stopped"):
-                if what != "coach" and gen != self.gen: return
-                done(w == "done" and bool("".join(buf).strip()), "".join(buf) if w == "done" else str(v))
-        self.app.llm_turn({"model": MODEL, "system": system, "effort": "none", "max_tokens": max_tokens,
-                           "messages": [{"role": "user", "content": user}]}, on)
 
     def drop_pre(self) -> None:
         if self.pre and self.pre.get("job") and self.pre["status"] == "running":
             try: self.app.cancel(self.pre["job"])
             except Exception: pass
         self.pre, self.waiting = None, False
+
+    def hush(self) -> None:
+        """What's being said stops (the user talks, or leaves); a turn asked for ahead is dropped."""
+        super().hush()
+        if self.pre and self.pre["status"] == "running": self.drop_pre()
+        self.waiting = False
 
     def save(self) -> None:
         g = self.game
@@ -320,58 +300,37 @@ class Square(kit.KitScreen):
             json.dump({"claim": g.claim, "cast": g.cast, "said": g.said, "paths": g.paths, "coach": self.coach,
                        "aporia": self.gap}, f, ensure_ascii=False, indent=1)
 
-    # ---- the voices ----
-
-    def vo(self, who: str) -> voiceover.VoiceOver:
-        v = self.voice.get(who, voiceover.VOICE)
-        if v not in self.vos: self.vos[v] = voiceover.VoiceOver(self.app, v)
-        return self.vos[v]
-
-    def say(self, who: str, text: str, then) -> None:
-        """TEXT said in WHO's voice, a sentence at a time; THEN() after (at once when it can't be heard)."""
-        ss = sentences(text)
-        gen = self.gen
-        quiet = max(1.0, PACE * len(text.split()))   # (no voice: time to read it)
-        if not ss or self.app.preview: self.app.after(quiet, lambda: gen == self.gen and then()); return
-        vo = self.vo(who)
-        self.speaking = who
-        vo.prepare(ss, lambda k, n: None, lambda ok, why: None)
-
-        def nxt(k):
-            if gen != self.gen: return
-            if k >= len(ss):
-                self.speaking = ""
-                then(); return
-            if vo.ready(ss[k]) and not vo.have(ss[k]) or vo.why:   # (the voice failed: the words are on the screen)
-                self.speaking = ""
-                rest = " ".join(ss[k:])
-                self.app.after(max(1.0, PACE * len(rest.split())), lambda: gen == self.gen and then()); return
-            if not vo.ready(ss[k]): self.app.after(0.3, lambda: nxt(k)); return
-            vo.say(ss[k], lambda: nxt(k + 1))
-        nxt(0)
-
-    def hush(self) -> None:
-        """What's being said stops (the user talks, types, or leaves); the game goes on from where it is."""
-        self.gen += 1
-        for vo in self.vos.values(): vo.stop()
-        self.speaking = ""
-        if self.pre and self.pre["status"] == "running": self.drop_pre()
-        self.waiting = False
-
     # ---- what's on the screen ----
 
-    def draw(self, d: Draw) -> None:
-        d.clear(WHITE)
-        right = ("Wrap up", HOT_WRAP) if self.phase == "talk" and self.game and not self.game.closing else (None, 0)
-        d.header("Street Epistemology", right[0], right[1])
-        y = HEADER_H + 20
-        if self.phase == "topics": self.draw_topics(d, y)
-        elif self.phase == "coach": self.draw_coach(d, y)
+    def foot(self) -> str:
+        if self.phase == "topics": return "ptt" if self.welcome else ""
+        if self.phase == "talk": return "ptt"
+        if self.phase == "coach": return "end" if self.coach else ""
+        return ""
+
+    def draw_top(self, d: Draw, top: float) -> float:
+        if self.phase not in ("talk", "coach") or not self.game: return top
+        g = self.game
+        y = d.text_wrap(BOLD, 11.5, MARGIN, top, W, 2, 0, LEFT, BLACK, "\u201c%s\u201d" % self.claim) + 6
+        if self.phase == "coach":
+            for n, p in g.paths.items():
+                d.text_wrap(SANS, 9, MARGIN, y, W, 1, 0, LEFT, DARK, "%s: %s" % ("You" if n == sp.PLAYER else n, " \u2192 ".join(sp.LINES[i] for i in p)))
+                y += 30
         else:
-            y = d.text_wrap(BOLD, 12.5, MARGIN, y, W, 3, 0, LEFT, BLACK, "\u201c%s\u201d" % self.claim) + 10
-            if self.phase in ("lines", "casting", "placed"): self.draw_lines(d, y)
-            else: self.draw_talk(d, y)
-        if self.phase in ("topics", "talk") and (self.welcome or self.phase == "talk"): self.draw_foot(d)
+            d.text_wrap(SANS, 9, MARGIN, y, W, 1, 0, LEFT, GRAY, "   ".join("%s: %s" % ("You" if n == sp.PLAYER else n, sp.LINES[i]) for n, i in g.where.items()))
+            y += 32
+        d.hline(MARGIN, DW - MARGIN, y + 4, 1.5, LIGHT)
+        return y + 18
+
+    def draw_body(self, d: Draw, top: float, bottom: float) -> bool:
+        if self.phase == "topics": self.draw_topics(d, top); return True
+        if self.phase in ("lines", "casting", "placed"):
+            y = d.text_wrap(BOLD, 12.5, MARGIN, top, W, 3, 0, LEFT, BLACK, "\u201c%s\u201d" % self.claim) + 10
+            self.draw_lines(d, y)
+            return True
+        if self.phase == "coach" and not self.coach:
+            d.text_wrap(SANS, 11, MARGIN, top + 10, W, 0, 0, LEFT, GRAY, self.busy); return True
+        return False
 
     def draw_topics(self, d: Draw, y: float) -> None:
         if not self.welcome:
@@ -388,7 +347,7 @@ class Square(kit.KitScreen):
         if self.draft:
             d.text_wrap(SANS, 11, MARGIN, y + 6, W, 3, 0, LEFT, DARK, "Your own: " + " ".join(self.draft))
         else:
-            d.text_wrap(SANS, 10, MARGIN, y + 6, W, 2, 0, LEFT, GRAY, self.note or "Or hold the glyph below, say a claim of your own, then Send.")
+            d.text_wrap(SANS, 10, MARGIN, y + 6, W, 2, 0, LEFT, GRAY, "Or hold the glyph below, say a claim of your own, then Send.")
 
     def draw_lines(self, d: Draw, y: float) -> None:
         g = self.game
@@ -411,188 +370,36 @@ class Square(kit.KitScreen):
             if self.phase == "lines": d.hot(HOT_LINE0 + i, MARGIN, y, W, rh, 18)
             y += rh + 12
 
-    def standing_line(self) -> str:
-        g = self.game
-        return "   ".join("%s: %s" % ("You" if n == sp.PLAYER else n, sp.LINES[i]) for n, i in g.where.items())
-
-    def draw_talk(self, d: Draw, y: float) -> None:
-        d.text_wrap(SANS, 9, MARGIN, y, W, 2, 0, LEFT, GRAY, self.standing_line())
-        y += 44
-        d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
-        self.draw_messages(d, y + 14, FOOT_Y - 18)
-
-    def draw_messages(self, d: Draw, top: float, bottom: float) -> None:
-        """The newest turns that fit, bottom up: each with its speaker's name; the user's grey and indented; what the
-        user has said but not sent, last."""
-        a = self.app
-        ms = [(s["who"], s.get("text", ""), s.get("move")) for s in self.game.said if s.get("who") and s.get("text")]
-        if self.draft: ms.append(("draft", " ".join(self.draft), None))
-        y = bottom
-        name_h = 30.0
-        rows = []
-        for who, t, mv in reversed(ms):
-            you = who in (sp.PLAYER, "draft")
-            x, w, pt, g = (MARGIN + 60, W - 60, 10.5, DARK) if you else (MARGIN, W, 11, BLACK)
-            label = ("You, not sent yet: Send, or hold to say more" if who == "draft" else "You" if you else who) + \
-                ("  \u00b7 steps to %s" % sp.LINES[mv] if mv is not None else "")
-            lh = a.line_h(SANS, pt)
-            n = a.text_lines(SANS, pt, w, t)
-            h = n * lh + name_h
-            if y - h < top:
-                k = int((y - top - name_h) // lh)
-                if k > 0: rows.append((x, y - k * lh - name_h, w, pt, g, t, k, n, label))
-                break
-            y -= h
-            rows.append((x, y, w, pt, g, t, 0, n, label))
-            y -= 20
-        for x, yy, w, pt, g, t, k, n, label in rows:
-            d.text_box(SEMI, 9, x, yy, w, name_h, LEFT, GRAY, label)
-            if k:
-                lh = a.line_h(SANS, pt)
-                with d.clip(0, yy + name_h, DW, k * lh):
-                    d.text_wrap(SANS, pt, x, yy + name_h - (n - k) * lh, w, 0, 0, LEFT, g, t)
-            else: d.text_wrap(SANS, pt, x, yy + name_h, w, 0, 0, LEFT, g, t)
-
-    def foot_line(self) -> str:
-        if self.note: return self.note
-        if self.state == "starting": return "Wait for the beep…"
-        if self.state == "listening": return "Listening… let go when you're done"
-        if self.state == "hearing": return "Hearing you…"
-        if self.busy: return self.busy
-        if self.speaking and self.phase == "talk": return "%s is speaking" % ("The facilitator" if self.speaking == sp.FACILITATOR else self.speaking)
-        if self.draft: return "Send it, or hold the glyph to say more"
-        if self.yours: return "Your turn: hold the glyph to talk"
-        return "Hold the glyph to talk"
-
-    def draw_foot(self, d: Draw) -> None:
-        """Push to talk as in a call (kit.CallScreen): the voice's glyph, held to talk (its frame thick while held, its
-        dots moving with the voice); each hold's words wait above; Send sends them."""
-        cols = int((W - SEND_W - 20 - 24) / 12)
-        gw = cols * 12 + 24
-        d.text_box(SEMI, 10, MARGIN, FOOT_Y, W, 44, LEFT, BLACK, self.foot_line())
-        d.round_frame(MARGIN, GLYPH_Y, gw, GLYPH_H, 22, 7 if self.held or self.yours and not self.draft else 2.5, BLACK)
-        d.vglyph(MARGIN + 12, GLYPH_Y + 12, 3, cols)
-        d.button(HOT_SEND, DW - MARGIN - SEND_W, GLYPH_Y, SEND_W, GLYPH_H, "Send", 1 if self.draft else 0)
-
-    def in_glyph(self, e: Ev) -> bool:
-        cols = int((W - SEND_W - 20 - 24) / 12)
-        x, y = getattr(e, "x0", e.x), getattr(e, "y0", e.y)
-        return MARGIN <= x < MARGIN + cols * 12 + 24 and GLYPH_Y <= y < GLYPH_Y + GLYPH_H
-
-    def draw_coach(self, d: Draw, y: float) -> None:
-        a, g = self.app, self.game
-        y = d.text_wrap(BOLD, 12, MARGIN, y, W, 2, 0, LEFT, BLACK, "\u201c%s\u201d" % g.claim) + 10
-        for n, p in g.paths.items():
-            d.text_wrap(SANS, 9.5, MARGIN, y, W, 1, 0, LEFT, DARK, "%s: %s" % ("You" if n == sp.PLAYER else n, " \u2192 ".join(sp.LINES[i] for i in p)))
-            y += 32
-        y += 8
-        d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
-        y += 16
-        foot = DH - 130
-        if not self.coach:
-            d.text_wrap(SANS, 11, MARGIN, y + 10, W, 0, 0, LEFT, GRAY, self.busy)
-            return
-        lh = a.line_h(SANS, 10.5)
-        n = a.text_lines(SANS, 10.5, W, self.coach)
-        rows = int((foot - 20 - y) // lh)
-        self.scroll = max(0, min(self.scroll, n - rows))
-        with d.clip(0, y, DW, rows * lh):
-            d.text_wrap(SANS, 10.5, MARGIN, y - self.scroll * lh, W, 0, 0, LEFT, BLACK, self.coach)
-        if n > rows: d.text_box(SANS, 8.5, MARGIN, y + rows * lh, W, 22, RIGHT, GRAY, "swipe up for more" if self.scroll < n - rows else "")
+    def draw_end(self, d: Draw, y: float) -> None:
         bw = (W - 20) / 2
         if self.gap:
-            if self.sent: d.text_box(SANS, 10, MARGIN, foot + 10, bw, 84, CENTRE, GRAY, "In the Academy")
-            else: d.button(HOT_ACADEMY, MARGIN, foot + 10, bw, 84, "To the Academy")
-        d.button(HOT_AGAIN, MARGIN + bw + 20, foot + 10, bw, 84, "Play again", 1)
+            if self.sent_: d.text_box(SANS, 10, MARGIN, y, bw, 84, 1, GRAY, "In the Academy")
+            else: d.button(HOT_ACADEMY, MARGIN, y, bw, 84, "To the Academy")
+        d.button(HOT_AGAIN, MARGIN + bw + 20, y, bw, 84, "Play again", 1)
 
-    # ---- taps and the finger ----
+    # ---- taps ----
 
-    def tap(self, hot: int, e: Ev) -> None:
+    def tap_own(self, hot: int, e: Ev) -> None:
         a = self.app
-        if hot == HOT_SEND:
-            if self.draft and self.state == "idle":
-                t, self.draft = " ".join(self.draft), []
-                self.user_said(t)
-            return
-        if hot == HOT_WRAP: self.wrap(); return
         if HOT_CLAIM0 <= hot < HOT_CLAIM0 + 3 and self.welcome and self.phase == "topics":
             self.draft = []
             self.choose(self.welcome["claims"][hot - HOT_CLAIM0]); return
         if HOT_LINE0 <= hot < HOT_LINE0 + len(sp.LINES): self.stand(hot - HOT_LINE0); return
-        if hot == HOT_ACADEMY and self.gap and not self.sent:
+        if hot == HOT_ACADEMY and self.gap and not self.sent_:
             a.hand(ACADEMY, {"kind": "question", "q": self.gap, "from": "agora", "mode": "spectrum"})
-            self.sent = True
+            self.sent_ = True
             a.logm("agora: an aporia to the Academy (spectrum)")
             a.toast("In the Academy: Plato has your question")
             a.redraw(); return
-        if hot == HOT_AGAIN: self.again(); return
-
-    def again(self) -> None:
-        self.hush()
-        self.reset()
-        self.app.logm("spectrum: play again")
-        self.ask_topics()
-        self.app.redraw()
-
-    def other(self, e: Ev) -> None:
-        a = self.app
-        if e.type == "swipe" and self.phase == "coach":
-            self.scroll += 8 if e.dir == "u" else -8 if e.dir == "d" else 0
-            a.redraw(); return
-        talking = self.phase == "talk" or self.phase == "topics" and self.welcome
-        if e.type == "down" and talking and self.in_glyph(e) and self.state == "idle":
-            self.held = True
-            self.listen()
-        elif e.type == "up" and self.held:
-            self.held = False
-            if self.state in ("starting", "listening"): a.record_stop()
-            a.redraw()
-
-    # ---- listening ----
-
-    def listen(self) -> None:
-        a = self.app
-        if HEARD:   # (tests: no microphone on the Mac; the next words as if heard)
+        if hot == HOT_AGAIN:
             self.hush()
-            self.state = "hearing"
+            self.reset()
+            a.logm("spectrum: play again")
+            self.ask_topics()
             a.redraw()
-            a.after(0.3, lambda: self.heard(True, HEARD.pop(0)))
-            return
-        m = a.mic()
-        if m < 2:
-            self.held = False
-            self.note = "Connect your headset to talk" if m == 1 else "No microphone here: the headset's is switched off"
-            a.redraw(); return
-        self.hush()
-        self.note, self.state = "", "starting"
-
-        def on(what, v):
-            if what == "rec": self.state = "listening"; a.redraw()
-            elif what == "done":
-                if float(v or 0) < 0.6: self.state, self.note = "idle", "That was too short: hold while you talk"; a.redraw(); return
-                self.state = "hearing"; a.redraw()
-                a.transcribe(self.wav, lambda ok, text, *r: self.heard(ok, text))
-            elif what == "err": self.state, self.note = "idle", str(v); a.redraw()
-        a.record(self.wav, on, max_s=180, wave=True)
-        a.redraw()
-
-    def heard(self, ok: bool, text: str) -> None:
-        """A hold's words: kept with the others not sent yet (Send sends them all, as a call's push to talk does)."""
-        self.state = "idle"
-        t = " ".join((text or "").split())
-        if not ok or not t:
-            self.note = text if not ok else "I didn't catch that. Try again?"
-            self.app.redraw(); return
-        self.note = ""
-        self.draft.append(t)
-        self.app.logm("spectrum: heard %d words (not sent)" % len(t.split()))
-        self.app.redraw()
 
     def back(self) -> None:
-        self.hush()
+        self.leave()
         self.drop_pre()
-        if self.state in ("starting", "listening"):
-            try: self.app.record_stop()
-            except Exception: pass
         self.save()
         self.app.pop()

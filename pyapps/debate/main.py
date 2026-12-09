@@ -3,19 +3,22 @@ Agora — where we debate Socrates, out loud through the headset (the app was De
 "debate", so its sessions stay where they were). The user, 2026-12-08: "Agora is where we debate Socrates.. and the
 Academy is where Plato teaches us! … Two apps that work off each other!" (../docs/proposal-agora.md in kindle-hacking).
 
-The cycle: a conviction → the Agora (Socrates questions it, or you teach it to him) → aporia (now you know what you
-don't know) → the question goes to the Academy (Plato, app id "plato") → a lesson → back to the Agora to teach it.
-Both ways go by slate's app.hand, on the user's tap: an aporia's "To the Academy" files it in Plato's saved
-questions; a lesson's "Teach it to Socrates" opens Teach Socrates here, about that lesson (goto_teach).
+The cycle: a conviction → the Agora (defend it, examine it) → aporia (now you know what you don't know) → the
+question goes to the Academy (Plato, app id "plato") → a lesson → back to the Agora to defend it. Both ways go by
+slate's app.hand, on the user's tap: "To the Academy" files a gap in Plato's saved questions; a lesson's "Defend it
+in an oral exam" opens the Oral exam here, about that lesson (goto_teach).
 
-Home: four modes, each a card (modes.py: Teach Socrates, Street Epistemology, The arena, Job interview). A tap opens the
-conversation and starts the call; Claude opens (the mode's stage direction). Street Epistemology is a screen of its own instead
-(square.py: Boghossian's Spectrum game, a facilitator and one cast participant, each its own request and voice). The mode's buttons at the foot are
-typed turns. Socratic modes have the aporia tool: the gap Claude names shows in a band under the header, with
-To the Academy. The Studio's default model (never a paid one unless asked).
+Home since 2026-12-09: three spoken modes, each a screen built on stage.py (one person's words at a time, the
+sentence being said underlined, voices fetched ahead, the speed at the foot, push to talk with the glyph, the mic
+opened ahead for the user's turn):
+  Street Epistemology  square.py + spectrum.py: Boghossian's Spectrum game, a facilitator and one everyday person
+  Oral exam            exam.py: a thesis defended before a panel of three (the Novice, the Rival, the Expert), a verdict
+  Job interview        interview.py: a panel of three, one multipart question each, five minutes an answer, cut off
+The old call modes (Teach Socrates, the arena, the call interview: modes.MODES, kit.CallScreen) are off Home, reached
+only at `debate:calls` (tools/call-test.py). The Studio's default model (never a paid one unless asked).
 
-Data (app.data): sessions/YYYY-MM-DD-HHMMSS.jsonl, a first line {"mode","model","started"}, then a line for each thing
-said, {"who": "you"|"agent"|"note", "text"} (kit.CallScreen's log). settings.json: {"speed", "ptt"}.
+Data (app.data): sessions/spectrum-*.json, exam-*.json, interview-*.json (each game whole, written as it goes);
+sessions/YYYY-MM-DD-HHMMSS.jsonl (the old calls: kit.CallScreen's log); stage.json {"rate"}; vo/ (the voices' audio).
 """
 import os
 
@@ -24,7 +27,6 @@ from slate import BLACK, BOLD, CENTRE, DARK, DW, GRAY, HEADER_H, HOT_BACK, LEFT,
 
 import modes
 from modes import Mode
-from square import Square
 
 HOT_MODE0: int = 10                         # a mode's card is touch area HOT_MODE0 + its number
 HOT_ACADEMY: int = 1                        # the aporia band's To the Academy
@@ -46,13 +48,13 @@ class Home(Screen):
         d.text_wrap(SANS, 10.5, MARGIN, y, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
                     "Step into the marketplace and talk it out. Where you get stuck, the Academy can teach you.")
         y += 92
-        for i, m in enumerate(modes.MODES):
+        for i, m in enumerate(modes.STAGES):
             d.round_frame(MARGIN, y, DW - 2 * MARGIN, CARD_H, 26, 3, BLACK)
             d.text_box(BOLD, 14, MARGIN + 30, y + 18, DW - 2 * MARGIN - 60, 52, LEFT, BLACK, m["title"])
             d.text_box(SANS, 10, MARGIN + 30, y + 72, DW - 2 * MARGIN - 60, 42, LEFT, DARK, m["line"])
             d.hot(HOT_MODE0 + i, MARGIN, y, DW - 2 * MARGIN, CARD_H, 26)
             y += CARD_H + CARD_GAP
-        why = "" if a.preview else "Calls need a headset connected for calls" if a.mic() <= 0 else "Calls need Wi-Fi" if not a.wifi()[1] else ""
+        why = "" if a.preview else "Talking needs a headset connected for calls" if a.mic() <= 0 else "It needs Wi-Fi" if not a.wifi()[1] else ""
         if why: d.text_wrap(SANS, 9.5, MARGIN, y + 6, DW - 2 * MARGIN, 2, 0, CENTRE, GRAY, why)   # (only when it can't: the user, 2026-12-05)
 
     def event(self, e: Ev) -> None:
@@ -60,9 +62,7 @@ class Home(Screen):
         if e.type != "tap": return
         if e.hot == HOT_BACK: a.close(); return
         i = e.hot - HOT_MODE0
-        if 0 <= i < len(modes.MODES):
-            if modes.MODES[i]["id"] == modes.SPECTRUM_ID: a.push(Square)
-            else: a.push(Talk, modes.MODES[i])
+        if 0 <= i < len(modes.STAGES): open_stage(a, modes.STAGES[i]["id"])
 
 
 class Talk(kit.CallScreen):
@@ -110,6 +110,28 @@ class Talk(kit.CallScreen):
         a.toast("In the Academy: Plato has your question")
 
 
+class Calls(Home):
+    """The call modes (modes.MODES), off Home since 2026-12-09: `debate:calls` (tools/call-test.py)."""
+    name = "debate_calls"
+
+    def draw(self, d: Draw) -> None:
+        d.clear(WHITE)
+        d.header("Calls")
+        y = HEADER_H + 26 + 92
+        for i, m in enumerate(modes.MODES):
+            d.round_frame(MARGIN, y, DW - 2 * MARGIN, CARD_H, 26, 3, BLACK)
+            d.text_box(BOLD, 14, MARGIN + 30, y + 18, DW - 2 * MARGIN - 60, 52, LEFT, BLACK, m["title"])
+            d.text_box(SANS, 10, MARGIN + 30, y + 72, DW - 2 * MARGIN - 60, 42, LEFT, DARK, m["line"])
+            d.hot(HOT_MODE0 + i, MARGIN, y, DW - 2 * MARGIN, CARD_H, 26)
+            y += CARD_H + CARD_GAP
+
+    def event(self, e: Ev) -> None:
+        if e.type != "tap": return
+        if e.hot == HOT_BACK: self.app.pop(); return
+        i = e.hot - HOT_MODE0
+        if 0 <= i < len(modes.MODES): self.app.push(Talk, modes.MODES[i])
+
+
 class Agora(kit.App):
     id = "debate"
     home = Home
@@ -118,21 +140,39 @@ class Agora(kit.App):
 app = Agora()
 
 
-def goto_spectrum(a: Agora) -> None:   # (`shot debate+spectrum`, tests: Spectrum's screen)
-    a.push(Square)
+def open_stage(a: Agora, mode: str, lesson: "dict | None" = None) -> None:
+    """One of the spoken modes (stage.py's screens), its module loaded when first opened."""
+    if mode == "exam":
+        from exam import Exam
+        a.push(Exam, lesson)
+    elif mode == "interview":
+        from interview import Interview
+        a.push(Interview)
+    else:
+        from square import Square
+        a.push(Square)
 
 
-def goto_talk(a: Agora, n: str = "0") -> None:   # (`shot debate+talk`: a mode's conversation; in previews, seeded)
+def goto_spectrum(a: Agora) -> None: open_stage(a, "spectrum")     # (`debate:spectrum`: tests, shots)
+def goto_exam(a: Agora) -> None: open_stage(a, "exam")             # (`debate:exam`)
+def goto_calls(a: Agora) -> None: a.push(Calls)                    # (`debate:calls`: tools/call-test.py)
+def goto_interview(a: Agora) -> None: open_stage(a, "interview")   # (`debate:interview`)
+
+
+def goto_talk(a: Agora, n: str = "0") -> None:
+    """A call mode (modes.MODES: Teach Socrates, the arena, the old job interview), off Home since 2026-12-09 (the
+    Oral exam took Teach Socrates' and the arena's place): kept for tools/call-test.py, the slate's test of a
+    Python app's call with a tool (`debate:talk`), and as the example of one."""
     a.push(Talk, modes.MODES[min(int(n) if n.isdigit() else 0, len(modes.MODES) - 1)])
 
 
 def goto_teach(a: Agora) -> None:
-    """Teach Socrates about a lesson the Academy handed over (Plato's "Teach it to Socrates", slate's app.hand): the
-    newest one in the inbox; older ones go. Nothing handed: Teach Socrates as it is."""
+    """The Oral exam about a lesson the Academy handed over (Plato's "Teach it to Socrates", slate's app.hand; it was
+    Teach Socrates until 2026-12-09): the newest one in the inbox; older ones go. Nothing handed: the Oral exam."""
     lesson = None
     for path, it in a.inbox_items():
         if it.get("kind") == "teach": lesson = it
         try: os.unlink(path)
         except OSError: pass
     a.logm("agora: teach %s" % ("a lesson from the Academy" if lesson else "(nothing handed)"))
-    a.push(Talk, modes.from_academy(lesson) if lesson else modes.MODES[0])
+    open_stage(a, "exam", lesson)

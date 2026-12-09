@@ -3,7 +3,8 @@ The Academy — where Plato teaches us: ask a question, get a lesson, meet Socra
 ../docs/proposal-plato.md in kindle-hacking). Named "Plato" until the user, 2026-12-08: "Agora is where we debate
 Socrates.. and the Academy is where Plato teaches us! … Two apps that work off each other!" (its id stays "plato").
 The Agora (app id "debate") hands it the questions a dialogue left open (aporia: inbox kind "question", filed with
-the saved ones); a finished lesson's "Teach it to Socrates" hands the Agora the lesson (../docs/proposal-agora.md).
+the saved ones); a finished lesson's "Defend it in an oral exam" (Teach it to Socrates until 2026-12-09) hands the
+Agora the lesson (../docs/proposal-agora.md).
 
 A lesson here is an **artifact**: a JSON file in artifacts/ (made for you, out of sources, kept), not code. Its parts
 each have an id; each part's flow is a list of steps:
@@ -353,7 +354,7 @@ class Lesson(kit.KitScreen):
             if y + min(2, a.text_lines(SANS, 10.5, W - 44, q["ask"])) * a.line_h(SANS, 10.5) > stop: break
             d.text_box(BOLD, 10.5, MARGIN, y, 40, 32, LEFT, BLACK, "%d" % (k + 1))
             y = d.text_wrap(SANS, 10.5, MARGIN + 44, y, W - 44, 2, 0, LEFT, BLACK, q["ask"]) + 18
-        d.button(HOT_TEACH, MARGIN, DH - 230, W, 84, "Teach it to Socrates")
+        d.button(HOT_TEACH, MARGIN, DH - 230, W, 84, "Defend it in an oral exam")
         d.small_button(HOT_RESTART, MARGIN, DH - 120, W, 72, "Hear the lesson again")
 
     # ---- taps ----
@@ -464,10 +465,10 @@ class PlatoApp(kit.App):
         except OSError: pass
 
     def teach(self, art: dict) -> None:
-        """Teach it to Socrates: the lesson's title, question and Socrates' questions to the Agora, which opens Teach
-        Socrates about it over the lesson (keep: back here when it closes)."""
+        """Defend it in an oral exam: the lesson's title, question and Socrates' questions to the Agora, which opens its
+        Oral exam about it over the lesson (keep: back here when it closes; Teach Socrates until 2026-12-09)."""
         asks = [str(q.get("ask", "")) for q in art.get("socrates", []) if q.get("ask")][:5]
-        self.logm("academy: %s, taught to Socrates" % art["id"])
+        self.logm("academy: %s, to the oral exam" % art["id"])
         self.hand(AGORA, {"kind": "teach", "id": art["id"], "title": art["title"], "question": art.get("question", ""),
                           "asks": asks}, open="teach", keep=True)
 

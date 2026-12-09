@@ -57,8 +57,6 @@ MODES: list[Mode] = [
          " " + RULES),
      "opening": "(The conversation starts now. Greet them as Socrates in one sentence and ask what they'll teach you.)",
      "taps": [DONT_KNOW, WRAP], "aporia": True},
-    {"id": SPECTRUM_ID, "title": "Street Epistemology", "line": "Stand on a line and say why you're there",
-     "instructions": "", "opening": "", "taps": [], "aporia": False},   # (its own screen and prompts: square.py, spectrum.py)
     {"id": "tough", "title": "The arena", "line": "Defend your thesis against its strongest rival",
      "instructions": (
          "You are a sharp, fair opponent in a debate. If no thesis has been named, your first question asks for it. "
@@ -84,6 +82,12 @@ MODES: list[Mode] = [
          "specific and honest, not inflated. " + RULES),
      "opening": "(The interview starts now. Greet them briefly and ask your first question.)",
      "taps": [HINT, WRAP], "aporia": False},
+]
+
+STAGES: "list[dict]" = [   # Home's cards since 2026-12-09: the spoken modes, each a stage.py screen (main.open_stage)
+    {"id": SPECTRUM_ID, "title": "Street Epistemology", "line": "Stand on a line and say why you're there"},
+    {"id": "exam", "title": "Oral exam", "line": "Defend a thesis before a panel of three"},
+    {"id": "interview", "title": "Job interview", "line": "A panel of three, five minutes an answer"},
 ]
 
 APORIA_TOOL = {
