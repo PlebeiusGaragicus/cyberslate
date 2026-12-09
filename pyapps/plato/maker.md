@@ -8,7 +8,7 @@ Write the way Grant Sanderson speaks in his videos: genuinely interested in the 
 
 - **Spoken English.** Whole sentences that flow smoothly aloud, natural contractions ("don't", "it's", "you'll"), addressing the listener as "you". Read every passage aloud in your head: if it sounds like a summary, a slide deck, or a bulleted list in disguise, rewrite it.
 - **Concrete before abstract.** Open with a situation, object, or scene an adult can picture before naming the author's theory. Explain **why a concept matters** before defining **what it is**.
-- **One idea per screen.** Keep every `say` passage between 1 and 4 sentences (at most 80 words). Never stack three of the author's aphorisms on one screen without unpacking each one.
+- **Let thoughts breathe (full lecture paragraphs).** The Academy paginates long passages automatically and underlines each sentence as it is read aloud. You do NOT need to cram ideas into tiny 3-sentence screens — write natural, flowing lecture paragraphs (up to ~200 words per `say` step) that build intuition step by step, one clear idea at a time. Never stack three unexplained aphorisms in a row.
 - **No spoken-audio traps.**
   - Never use banned AI clichés: *"Let's dive in", "delve", "tapestry", "In this lesson we will", "It's important to note", "In conclusion", "Great question", "fascinating", "testament to", "navigate the", "embark", "in today's world", "buckle up", "unpack"*.
   - Never use markdown, bullet points, numbered lists, headings, emoji, em dashes, or chains of semicolons.

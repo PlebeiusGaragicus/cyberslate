@@ -117,13 +117,16 @@ class Talk(kit.KitScreen):
     name = "plato_talk"
     moves = True   # (the finger's down and up: push to talk)
 
-    def __init__(self, app, art: dict, i: int, mode: str):
+    def __init__(self, app, art: dict, i: int, mode: str, initial_question: str = "", on_answered=None):
         super().__init__(app)
         self.art, self.i, self.mode = art, i, mode
+        self.initial_question = " ".join((initial_question or "").split())
+        self.on_answered = on_answered
         self.step = art["steps"][i]
         os.makedirs(os.path.join(app.data, "talks"), exist_ok=True)
         self.conv = agentkit.Conversation(os.path.join(app.data, "talks", "%s-%d.jsonl" % (art["id"], i)))
-        self.vo = voiceover.VoiceOver(app, app.settings.voice_id())
+        vid = app.active_voice() if hasattr(app, "active_voice") else app.settings.voice_id()
+        self.vo = voiceover.VoiceOver(app, vid or voiceover.VOICE)
         self.state = "idle"      # idle · starting (the mic opening) · listening · hearing (transcribing) · thinking · speaking
         self.note = ""           # a line under the button (why something didn't work)
         self.reply = ""          # the teacher's answer as it streams
@@ -132,6 +135,11 @@ class Talk(kit.KitScreen):
         self.gen = 0
         self.wav = os.path.join(app.data, "talks", "said.wav")
         self.redraw_due = False
+
+    def enter(self) -> None:
+        if self.initial_question:
+            q, self.initial_question = self.initial_question, ""
+            self.ask(q)
 
     # ---- what's on the screen ----
 
@@ -199,20 +207,25 @@ class Talk(kit.KitScreen):
 
     def draw_mic(self, d: Draw) -> None:
         ptt = self.app.settings.push_to_talk
-        words = {"idle": "Hold to talk" if ptt else "Tap to talk",
-                 "starting": "Wait for the beep…",
-                 "listening": "Listening… let go to send" if ptt else "Listening… tap to send",
-                 "hearing": "Hearing you…", "thinking": "Thinking…",
-                 "speaking": "Hold to talk" if ptt else "Tap to talk"}[self.state]
-        x, w = MARGIN + 130, W - 130
+        status = self.note or {
+            "idle": "Hold the glyph to talk" if ptt else "Tap the glyph to talk",
+            "starting": "Wait for the beep…",
+            "listening": "Listening… let go to send" if ptt else "Listening… tap to send",
+            "hearing": "Hearing you…",
+            "thinking": "Thinking…",
+            "speaking": "Speaking… hold glyph to cut in",
+        }[self.state]
+        d.text_box(SEMI, 9.5, MARGIN, MIC_Y - 40, W, 32, LEFT, DARK, status)
+        x, w, h = MARGIN + 130, W - 130, 108.0
+        y = DH - 22 - h
         on = self.state in ("starting", "listening")
-        d.round_rect(x, MIC_Y, w, MIC_H, MIC_H / 2, BLACK if on else WHITE)
-        d.round_frame(x, MIC_Y, w, MIC_H, MIC_H / 2, 3, BLACK)
-        d.text_box(BOLD, 12, x, MIC_Y, w, MIC_H, CENTRE, WHITE if on else BLACK, words)
-        d.hot(HOT_MIC, x, MIC_Y, w, MIC_H, MIC_H / 2)
-        d.small_button(HOT_TYPE, MARGIN, MIC_Y + (MIC_H - 64) / 2, 110, 64, "Type")
-        status = self.note or ("Speaking… talk again to cut in" if self.state == "speaking" else "")
-        if status: d.text_box(SANS, 9, MARGIN, MIC_Y + MIC_H + 8, W, 30, CENTRE, GRAY, status)
+        cols = max(8, int((w - 24) / 12))
+        gw = cols * 12 + 24
+        d.round_frame(x, y, gw, h, 24, 7 if on else 3, BLACK)
+        d.vglyph(x + 12, y + 12, 3, cols)
+        if not ptt:
+            d.hot(HOT_MIC, x, y, gw, h, 24)
+        d.small_button(HOT_TYPE, MARGIN, y + (h - 72) / 2, 110, 72, "Type")
 
     # ---- taps and the finger ----
 
@@ -224,7 +237,8 @@ class Talk(kit.KitScreen):
             elif self.state == "listening": self.app.record_stop()
 
     def on_mic(self, e: Ev) -> bool:
-        return MARGIN + 130 <= e.x <= DW - MARGIN and MIC_Y <= e.y <= MIC_Y + MIC_H
+        x, y = getattr(e, "x0", e.x), getattr(e, "y0", e.y)
+        return MARGIN + 130 <= x <= DW - MARGIN and DH - 130 <= y <= DH - 22
 
     def other(self, e: Ev) -> None:
         if e.type == "enter":
@@ -260,7 +274,7 @@ class Talk(kit.KitScreen):
                 self.state = "hearing"; self.app.redraw()
                 self.app.transcribe(self.wav, lambda ok, text, *r: self.heard(g, ok, text))
             elif what == "err": self.state, self.note = "idle", str(v); self.app.redraw()
-        self.app.record(self.wav, on, max_s=180)
+        self.app.record(self.wav, on, max_s=180, wave=True)
         self.app.redraw()
 
     def heard(self, g: int, ok: bool, text: str) -> None:
@@ -303,6 +317,9 @@ class Talk(kit.KitScreen):
         self.app.after(0.8, go)
 
     def answered(self, g: int) -> None:
+        if self.on_answered:
+            try: self.on_answered()
+            except Exception: pass
         later = LATER.findall(self.reply)
         if later: self.app.keep_later(later[-1].strip(), self.art["id"])
         said = clean(self.reply)
@@ -312,8 +329,10 @@ class Talk(kit.KitScreen):
         if not ss: self.state = "idle"; self.app.redraw(); return
         self.state = "speaking"
         self.app.redraw()
-        if not self.app.settings.voice_id(): self.state = "idle"; return
-        self.vo.prepare(ss, lambda k, n: None, lambda ok, why: None)
+        vid = self.app.active_voice() if hasattr(self.app, "active_voice") else self.app.settings.voice_id()
+        if not vid: self.state = "idle"; return
+        if self.vo.voice != vid: self.vo = voiceover.VoiceOver(self.app, vid)
+        self.vo.want(ss, parallel=2)
         self.say_next(g, ss, 0)
 
     def say_next(self, g: int, ss: "list[str]", k: int) -> None:
@@ -321,11 +340,12 @@ class Talk(kit.KitScreen):
         if k >= len(ss):
             self.state = "idle"; self.app.redraw(); return
         if not self.vo.ready(ss[k]):
-            self.app.after(0.3, lambda: self.say_next(g, ss, k)); return
+            self.app.after(0.25, lambda: self.say_next(g, ss, k)); return
         if not self.vo.have(ss[k]):   # (the voice failed: the rest is on the screen)
             self.state, self.note = "idle", "The voice isn't reachable: read the answer above"
             self.app.redraw(); return
-        self.vo.say(ss[k], lambda: self.say_next(g, ss, k + 1))
+        rate = self.app.active_rate() if hasattr(self.app, "active_rate") else 1.0
+        self.vo.say(ss[k], lambda: self.say_next(g, ss, k + 1), rate=rate)
 
     def hush(self) -> None:
         """Whatever the teacher is saying stops (the student talks again, types, or leaves)."""

@@ -43,8 +43,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EXAMPLE = os.path.join(HERE, "artifacts", "smith-invisible-hand.json")
 VOICE = "mine:0ccfdfea1671"           # Micah v1 (voiceover.VOICE)
 
-SAY_MAX, QUOTE_MAX = 90, 85           # words per screen / quotation (maker.md targets 80)
-MIN_WORDS, MAX_WORDS = 750, 1750      # spoken narration length bounds
+SAY_MAX, QUOTE_MAX = 260, 85          # rich flowing lecture paragraphs (player paginates + underlines live); concise quotes
+MIN_WORDS, MAX_WORDS = 750, 2600      # spoken narration length bounds (target 1,200-2,000 words)
 CHUNK_MAX_WORDS = 3800                # ~5k tokens per chunk: fast & KV-friendly on modest local servers
 
 BLOOM_LEVELS = ("remember", "understand", "apply", "analyze", "evaluate", "create")
@@ -927,15 +927,15 @@ def narration_prompt(bp: Blueprint, k: int, ol: dict, index: BookIndex) -> str:
         "    {\n"
         '      "id": "exact-part-id-from-outline",\n'
         '      "steps": [\n'
-        '        {"say": "1-4 spoken sentences, <=80 words"},\n'
+        '        {"say": "A rich, flowing spoken lecture paragraph (3-8 sentences, up to ~200 words — the player paginates automatically)"},\n'
         '        {"quote_idx": 0, "plain": "Said another way: ... (only if this part has quote 0 in outline)"}\n'
         "      ]\n"
         "    }\n"
         "  ]\n"
         "}\n"
         "Rules:\n"
-        "- Match every part id in order. Write 1,000 to 1,400 words total across all `say` steps (2 to 4 `say` steps per part).\n"
-        "- Every `say` step: 1 to 4 sentences, AT MOST 80 words, one concrete idea per screen.\n"
+        "- Match every part id in order. Write 1,200 to 2,000 words total across all `say` steps (1 to 3 rich paragraphs per part).\n"
+        "- Let each `say` step flow naturally as a full thought (up to ~220 words — the player paginates and underlines each sentence aloud).\n"
         "- Every part that has a quote in the outline MUST include `{\"quote_idx\": 0, \"plain\": \"Said another way: ...\"}`.\n"
         "- Every `plain` must start with \"Said another way: \" and restate ONLY what that quote says (no extra examples or claims).\n"
         "- Part 1 opens with the concrete puzzle. Last part resolves that exact puzzle and leaves one thing to notice in real life.\n"
@@ -997,7 +997,7 @@ def check_narration(nar: Any, ol: dict, unit: UnitPlan) -> "tuple[list[str], set
                 w = _wc(st["say"])
                 total_words += w
                 if w > SAY_MAX:
-                    faults.append("part %r has a say step of %d words (max 80): %r…" % (pid, w, st["say"][:60]))
+                    faults.append("part %r has a say step of %d words (max %d): %r…" % (pid, w, SAY_MAX, st["say"][:60]))
                     bad_parts.add(pid)
                 pf = _check_spoken_text(st["say"], "part %r" % pid, forbidden)
                 if pf: faults.extend(pf); bad_parts.add(pid)
@@ -1023,9 +1023,9 @@ def check_narration(nar: Any, ol: dict, unit: UnitPlan) -> "tuple[list[str], set
             faults.append("part %r must include quote_idx 0..%d" % (pid, want_q - 1)); bad_parts.add(pid)
 
     if total_words < MIN_WORDS:
-        faults.append("total spoken narration is only %d words (target 1,000-1,400)" % total_words)
+        faults.append("total spoken narration is only %d words (target 1,200-2,000)" % total_words)
     elif total_words > MAX_WORDS:
-        faults.append("total spoken narration is %d words (target 1,000-1,400; trim wordy screens)" % total_words)
+        faults.append("total spoken narration is %d words (target 1,200-2,000; trim repetition)" % total_words)
     return faults, bad_parts
 
 
@@ -1298,7 +1298,7 @@ def patch_prompt(draft: dict, issues: "list[dict]", bad_parts: "set[str]", fix_s
     if fix_socrates: payload["socrates"] = draft["socrates"]
     return (
         "Apply ONLY these editor fixes to the listed parts/socrates below. Keep all verbatim `quote`, `cite`, and "
-        "`para_id` fields EXACTLY unchanged! Keep every `say` <= 80 words and preserve `plain`, `kind`, `think`, "
+        "`para_id` fields EXACTLY unchanged! Keep every `say` <= 240 words and preserve `plain`, `kind`, `think`, "
         "`look_for`, `misconceptions`, and `hint`.\n\n"
         "Issues to fix:\n- %s\n\n"
         "Current JSON to patch:\n```json\n%s\n```\n\n"
@@ -1336,7 +1336,7 @@ def apply_patch(draft: dict, patched: Any, bad_parts: "set[str]", fix_socrates: 
                 if isinstance(s.get("say"), str):
                     s["say"] = normalize_spoken(s["say"])
                     if _wc(s["say"]) > SAY_MAX:
-                        faults.append("patched part %r say is %d words (max 80)" % (pid, _wc(s["say"])))
+                        faults.append("patched part %r say is %d words (max %d)" % (pid, _wc(s["say"]), SAY_MAX))
                     faults.extend(_check_spoken_text(s["say"], "patched %r" % pid, forbidden))
                 if isinstance(s.get("quote"), str):
                     qid = s.get("para_id", "")
