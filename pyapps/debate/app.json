@@ -1,7 +1,7 @@
 {
- "name": "Agora",
+ "name": "Debate",
  "what": "Where we debate Socrates: teach him, stand on a line in Spectrum Street Epistemology, defend a thesis, rehearse an interview",
  "icon": "socrates",
- "after": "photos",
+ "after": "papers",
  "net": 1
 }

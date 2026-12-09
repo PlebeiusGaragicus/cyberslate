@@ -2,9 +2,9 @@
 The Academy — where Plato teaches us: ask a question, get a lesson, meet Socrates (2026-12-08;
 ../docs/proposal-plato.md in kindle-hacking). Named "Plato" until the user, 2026-12-08: "Agora is where we debate
 Socrates.. and the Academy is where Plato teaches us! … Two apps that work off each other!" (its id stays "plato").
-The Agora (app id "debate") hands it the questions a dialogue left open (aporia: inbox kind "question", filed with
+Debate (app id "debate") hands it the questions a dialogue left open (aporia: inbox kind "question", filed with
 the saved ones); a finished lesson's "Defend it in an oral exam" (Teach it to Socrates until 2026-12-09) hands the
-Agora the lesson (../docs/proposal-agora.md).
+Debate the lesson (../docs/proposal-agora.md).
 
 A lesson here is an **artifact**: a JSON file in artifacts/ (made for you, out of sources, kept), not code. Its parts
 each have an id; each part's flow is a list of steps:
@@ -41,7 +41,7 @@ import voiceover
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOT_ART0, HOT_PAUSE, HOT_GO, HOT_PLAIN, HOT_AGAIN, HOT_NEXT, HOT_RESTART, HOT_ASK, HOT_ANSWER, HOT_TEACH = 100, 1, 2, 3, 4, 5, 6, 7, 8, 9
-AGORA = "debate"                     # the Agora's app id (Socrates' conversations)
+AGORA = "debate"                     # Debate's app id (Socrates' conversations)
 TEXT_Y = HEADER_H + 96               # the passage's top
 W = DW - 2 * MARGIN
 
@@ -347,7 +347,7 @@ class Lesson(kit.KitScreen):
         y = HEADER_H + 50
         d.text_box(BOLD, 15, MARGIN, y, W, 50, LEFT, BLACK, "Socrates would like a word")
         y = d.text_wrap(SANS, 10.5, MARGIN, y + 60, W, 0, 0, LEFT, DARK,
-                        "He knows nothing about it, he says. In the Agora, teach it to him: he'll ask until you find "
+                        "He knows nothing about it, he says. In Debate, teach it to him: he'll ask until you find "
                         "what you can explain, and what you can't yet.") + 24
         a, stop = self.app, DH - 250   # (his questions, two lines each, as many as fit above the buttons)
         for k, q in enumerate(self.art.get("socrates", [])):
@@ -416,7 +416,7 @@ class PlatoApp(kit.App):
     id = "plato"
     home = Home
     settings = PlatoSettings
-    inbox = lambda a: a.file_inbox()   # (the Agora's open questions: below)
+    inbox = lambda a: a.file_inbox()   # (Debate's open questions: below)
     later: "list[dict]"           # questions saved for a lesson of their own: {"q", "from", "at"}
     arts: "list[dict]"            # the artifacts, read once as the app starts
     progress: "dict[str, int]"    # artifact id → the step reached
@@ -444,7 +444,7 @@ class PlatoApp(kit.App):
         self.save_later()
 
     def file_inbox(self) -> None:
-        """What the Agora handed over (its aporia's To the Academy): {"kind": "question", "q", "from": "agora"}, kept
+        """What Debate handed over (its aporia's To the Academy): {"kind": "question", "q", "from": "agora"}, kept
         with the questions saved for a lesson of their own."""
         import time
         n = 0
@@ -455,7 +455,7 @@ class PlatoApp(kit.App):
             except OSError: pass
         if n:
             self.save_later()
-            self.logm("academy: %d question%s from the Agora" % (n, "" if n == 1 else "s"))
+            self.logm("academy: %d question%s from Debate" % (n, "" if n == 1 else "s"))
 
     def save_later(self) -> None:
         p = os.path.join(self.data, "later.json")
@@ -465,7 +465,7 @@ class PlatoApp(kit.App):
         except OSError: pass
 
     def teach(self, art: dict) -> None:
-        """Defend it in an oral exam: the lesson's title, question and Socrates' questions to the Agora, which opens its
+        """Defend it in an oral exam: the lesson's title, question and Socrates' questions to Debate, which opens its
         Oral exam about it over the lesson (keep: back here when it closes; Teach Socrates until 2026-12-09)."""
         asks = [str(q.get("ask", "")) for q in art.get("socrates", []) if q.get("ask")][:5]
         self.logm("academy: %s, to the oral exam" % art["id"])

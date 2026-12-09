@@ -2,6 +2,6 @@
  "name": "Images",
  "what": "Create, refine and browse AI images",
  "icon": "picture",
- "after": "messages",
+ "after": "math",
  "net": 1
 }

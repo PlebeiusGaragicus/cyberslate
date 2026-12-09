@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/fake_spectrum.py REQ.json [ROOT] — a stand-in for every model call of the Agora's Spectrum game
+tools/fake_spectrum.py REQ.json [ROOT] — a stand-in for every model call of Debate's Spectrum game
 (pyapps/debate/spectrum.py), run in `rossini llm-stream`'s place (ROSSINI_LLM_STREAM_CMD) by tools/spectrum-test.py.
 It reads the request, tells by its system prompt which call it is, and prints llm-stream's events (a line of JSON
 each): the welcome (three claims), the casting (Ben, a man, on Agree: on the user's side, so the game must put him

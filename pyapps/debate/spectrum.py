@@ -1,5 +1,5 @@
 """
-Spectrum Street Epistemology: the Agora's game of seven lines (2026-12-08, ../docs/proposal-agora.md in kindle-hacking).
+Spectrum Street Epistemology: Debate's game of seven lines (2026-12-08, ../docs/proposal-agora.md in kindle-hacking).
 A claim is read; everyone steps onto a line from Strongly disagree to Strongly agree; a facilitator asks why each is
 standing where they stand and what would move them one line; people repeat each other back, ask each other questions,
 and sometimes move. The user, 2026-12-08: "there should be a facilitator agent.. but also the other participant should
@@ -302,7 +302,7 @@ EVERYDAY = ("an everyday person, not an expert or an activist: average intellige
 
 
 def cast_one_request(claim: str, player_line: int, rnd: Optional[random.Random] = None) -> str:
-    """The Agora's game (the user, 2026-12-08: "play with one other participant instead of two … whatever position the
+    """Debate's game (the user, 2026-12-08: "play with one other participant instead of two … whatever position the
     user … takes … another participant, which is the AI that really takes a neutral stance or takes an opposite
     stance"): one everyday person, on Neutral or across from the user's line. Whether their reasons are sturdy is
     drawn here (about one game in three)."""

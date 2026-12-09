@@ -1,10 +1,11 @@
 """
-Agora — where we debate Socrates, out loud through the headset (the app was Debate until 2026-12-08; its id stays
-"debate", so its sessions stay where they were). The user, 2026-12-08: "Agora is where we debate Socrates.. and the
-Academy is where Plato teaches us! … Two apps that work off each other!" (../docs/proposal-agora.md in kindle-hacking).
+Debate — where we debate Socrates, out loud through the headset (named Agora 2026-12-08 to 2026-12-09; its id stays
+"debate", so its sessions stay where they were). The user, 2026-12-08, naming it the Agora: "Agora is where we debate
+Socrates.. and the Academy is where Plato teaches us! … Two apps that work off each other!"; 2026-12-09: "adjust the
+name of 'Agora' to 'Debate'" (../docs/proposal-agora.md in kindle-hacking).
 
-The cycle: a conviction → the Agora (defend it, examine it) → aporia (now you know what you don't know) → the
-question goes to the Academy (Plato, app id "plato") → a lesson → back to the Agora to defend it. Both ways go by
+The cycle: a conviction → Debate (defend it, examine it) → aporia (now you know what you don't know) → the
+question goes to the Academy (Plato, app id "plato") → a lesson → back to Debate to defend it. Both ways go by
 slate's app.hand, on the user's tap: "To the Academy" files a gap in Plato's saved questions; a lesson's "Defend it
 in an oral exam" opens the Oral exam here, about that lesson (goto_teach).
 
@@ -38,12 +39,12 @@ ACADEMY = "plato"                           # the Academy's app id
 
 class Home(Screen):
     name = "debate"
-    app: "Agora"
+    app: "Debate"
 
     def draw(self, d: Draw) -> None:
         a = self.app
         d.clear(WHITE)
-        d.header("Agora")
+        d.header("Debate")
         y = HEADER_H + 26
         d.text_wrap(SANS, 10.5, MARGIN, y, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
                     "Step into the marketplace and talk it out. Where you get stuck, the Academy can teach you.")
@@ -76,7 +77,7 @@ class Talk(kit.CallScreen):
                ["agent", "Wonderful: now we both know exactly what we don't know. I've put it as a question you could take to the Academy."]]
     preview_gap = "When we give something up, which of the alternatives counts as its cost, and who decides?"
 
-    def __init__(self, app: "Agora", mode: Mode) -> None:
+    def __init__(self, app: "Debate", mode: Mode) -> None:
         kit.CallScreen.__init__(self, app)
         self.title, self.instructions, self.opening = mode["title"], mode["instructions"], mode["opening"]
         self.buttons, self.meta = mode["taps"], {"mode": mode["id"]}
@@ -132,15 +133,15 @@ class Calls(Home):
         if 0 <= i < len(modes.MODES): self.app.push(Talk, modes.MODES[i])
 
 
-class Agora(kit.App):
+class Debate(kit.App):
     id = "debate"
     home = Home
 
 
-app = Agora()
+app = Debate()
 
 
-def open_stage(a: Agora, mode: str, lesson: "dict | None" = None) -> None:
+def open_stage(a: Debate, mode: str, lesson: "dict | None" = None) -> None:
     """One of the spoken modes (stage.py's screens), its module loaded when first opened."""
     if mode == "exam":
         from exam import Exam
@@ -153,20 +154,20 @@ def open_stage(a: Agora, mode: str, lesson: "dict | None" = None) -> None:
         a.push(Square)
 
 
-def goto_spectrum(a: Agora) -> None: open_stage(a, "spectrum")     # (`debate:spectrum`: tests, shots)
-def goto_exam(a: Agora) -> None: open_stage(a, "exam")             # (`debate:exam`)
-def goto_calls(a: Agora) -> None: a.push(Calls)                    # (`debate:calls`: tools/call-test.py)
-def goto_interview(a: Agora) -> None: open_stage(a, "interview")   # (`debate:interview`)
+def goto_spectrum(a: Debate) -> None: open_stage(a, "spectrum")     # (`debate:spectrum`: tests, shots)
+def goto_exam(a: Debate) -> None: open_stage(a, "exam")             # (`debate:exam`)
+def goto_calls(a: Debate) -> None: a.push(Calls)                    # (`debate:calls`: tools/call-test.py)
+def goto_interview(a: Debate) -> None: open_stage(a, "interview")   # (`debate:interview`)
 
 
-def goto_talk(a: Agora, n: str = "0") -> None:
+def goto_talk(a: Debate, n: str = "0") -> None:
     """A call mode (modes.MODES: Teach Socrates, the arena, the old job interview), off Home since 2026-12-09 (the
     Oral exam took Teach Socrates' and the arena's place): kept for tools/call-test.py, the slate's test of a
     Python app's call with a tool (`debate:talk`), and as the example of one."""
     a.push(Talk, modes.MODES[min(int(n) if n.isdigit() else 0, len(modes.MODES) - 1)])
 
 
-def goto_teach(a: Agora) -> None:
+def goto_teach(a: Debate) -> None:
     """The Oral exam about a lesson the Academy handed over (Plato's "Teach it to Socrates", slate's app.hand; it was
     Teach Socrates until 2026-12-09): the newest one in the inbox; older ones go. Nothing handed: the Oral exam."""
     lesson = None

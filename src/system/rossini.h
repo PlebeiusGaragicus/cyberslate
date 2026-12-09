@@ -518,7 +518,7 @@ void storytime_show(const char *id, int read);   /* the story page's story, befo
 void icon_storytime(double cx, double cy, double s, int g);   /* (app_apps.c: a big open book, three twinkles, Aa) */
 /* Photos (2026-11-09): ABVStudio's canvases as albums, their pictures full screen, 👍/👎 sent back (pyapps/photos:
  * its network over app.https with the keys the system grants it: SECRETS/grants/photos) */
-void icon_socrates(double cx, double cy, double s, int g);   /* (app_apps.c: the Agora's tile, the painting's Socrates) */
+void icon_socrates(double cx, double cy, double s, int g);   /* (app_apps.c: Debate's tile, the painting's Socrates) */
 void icon_academy(double cx, double cy, double s, int g);   /* (app_apps.c: the Academy's tile, Raphael's Plato) */
 void icon_photos(double cx, double cy, double s, int g);   /* (app_apps.c: a mountain and the sun in a print) */
 /* app_pinknoise.c: Pink Noise (2026-11-14): sounds made as they play (noise_synth.c, by rossini-noise), mixed, a sleep

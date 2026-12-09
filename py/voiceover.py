@@ -72,7 +72,7 @@ class VoiceOver:
 
     def want(self, texts: "list[str]", parallel: int = 2) -> None:
         """TEXTS' audio asked for as soon as they're known, PARALLEL at a time, in order, without waiting for a whole
-        passage (2026-12-09, the Agora's spoken modes: each sentence of a model's answer as it streams in, the next
+        passage (2026-12-09, Debate's spoken modes: each sentence of a model's answer as it streams in, the next
         speaker's while this one speaks). Those kept already, or already wanted, are skipped; ready() says when each
         has come (or failed: then have() is False and it is said silently)."""
         for t in texts:

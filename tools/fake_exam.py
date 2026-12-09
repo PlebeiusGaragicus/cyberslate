@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/fake_exam.py REQ.json [ROOT] — a stand-in for every model call of the Agora's Oral exam (pyapps/debate/exam.py),
+tools/fake_exam.py REQ.json [ROOT] — a stand-in for every model call of Debate's Oral exam (pyapps/debate/exam.py),
 run in `rossini llm-stream`'s place (ROSSINI_LLM_STREAM_CMD) by tools/exam-test.py. It tells the calls apart by their
 system prompt and prints llm-stream's events (a line of JSON each): the welcome (three theses), Nora's and Dr. Hale's
 questions, Marcus's (his first a refusal, to be asked again with the role-play note), the verdict (Passed with

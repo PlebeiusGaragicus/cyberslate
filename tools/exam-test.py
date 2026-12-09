@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/exam-test.py — the Agora's Oral exam (pyapps/debate/exam.py) driven by taps on the Mac (rossini-host), every
+"""tools/exam-test.py — Debate's Oral exam (pyapps/debate/exam.py) driven by taps on the Mac (rossini-host), every
 model call answered by tools/fake_exam.py (ROSSINI_LLM_STREAM_CMD), no voice (SPECTRUM_PACE=0) and no microphone
 (SPECTRUM_HEARD: what each hold of the glyph "hears"):
   1. the welcome's three theses come; a tap on one starts the exam; Nora asks 2, Marcus 3 (his first a refusal, asked

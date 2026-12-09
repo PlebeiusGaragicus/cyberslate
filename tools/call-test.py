@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/call-test.py — the voice call for a Python app (call.c, pyapp.c's `call`, slate's app.call) on the Mac by taps,
-from the Agora's call modes (`debate:calls`: off its Home since 2026-12-09), rossini-butler stood in for (it logs its arguments, its prompt file and every line it is sent):
+from Debate's call modes (`debate:calls`: off its Home since 2026-12-09), rossini-butler stood in for (it logs its arguments, its prompt file and every line it is sent):
   a mode's card starts a call on Opus with the mode's instructions and its stage direction (`open`, not shown);
   the call's lines reach the screen and the session's file; Hint sends a typed turn (`say (Hint)`);
   the speed (the Agent's, its ▾ in the header) changed in the call; ‹ End ends the call (`end`), ‹ then goes back and the app's process doesn't linger;
@@ -78,7 +78,7 @@ check("faster: `speed 1.20` to the call, kept as the Agent's", "in speed 1.20" i
 s.tap(100, 700, 0.8)                      # (beside the card: it closes)
 shot("call-hint")
 s.tap(60, 44, 2.5)                        # ‹ End
-check("‹ End ends the call", "in end" in bl() and s.logged("call: ended (Agora)"))
+check("‹ End ends the call", "in end" in bl() and s.logged("call: ended (Debate)"))
 s.tap(40, 44, 1.5)                        # ‹ (out of a call: back)
 s.tap(379, 424, 3.0)                      # The arena: a second call, a second session
 check("another mode: another call, its own session", bl().count("args ") == 2 and len(glob.glob(f"{s.home}/debate/sessions/*.jsonl")) == 2

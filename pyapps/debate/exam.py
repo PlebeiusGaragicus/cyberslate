@@ -1,5 +1,5 @@
 """
-exam.py — the Agora's Oral exam (2026-12-09): you state a thesis and defend it, out loud, before a panel of three; it
+exam.py — Debate's Oral exam (2026-12-09): you state a thesis and defend it, out loud, before a panel of three; it
 took the place of Teach Socrates and the arena. The user: "I pretend I am a student and I propose a thesis and I stand
 in front of a panel … they try to question me and I … defend my thesis … the novice … can play an ignorant person
 that really is asking you to the best of your ability to explain your position … Then … a rival that challenges you

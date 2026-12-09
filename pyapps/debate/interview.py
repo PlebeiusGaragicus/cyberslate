@@ -1,5 +1,5 @@
 """
-interview.py — the Agora's Job interview: a panel of three, one multipart question each, five minutes an answer, cut
+interview.py — Debate's Job interview: a panel of three, one multipart question each, five minutes an answer, cut
 off at five; then the panel's honest feedback (2026-12-09; the shared screen: stage.py). The user: "the user should
 initially say this is the job that I am trying to be hired for … If the user doesn't know, the facilitator should say
 hey I have three options for jobs so click one"; "it should be a panel interview … three individuals that ask a

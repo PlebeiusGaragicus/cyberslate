@@ -1,5 +1,5 @@
 """
-stage.py — what the Agora's spoken modes share (2026-12-09): Street Epistemology (square.py), the Oral exam
+stage.py — what Debate's spoken modes share (2026-12-09): Street Epistemology (square.py), the Oral exam
 (exam.py) and the Job interview (interview.py). The user, after a game on the Kindle: "really powerful … the biggest
 clumsy point … is the pauses that happen for the text to speech … The text from the facilitator and the opponent
 appeared on screen a while before I started hearing the voice … I would love an adjuster such that I can make the
@@ -66,7 +66,7 @@ def md_escape(t: str) -> str:
 class Stage(kit.KitScreen):
     """The shared screen; a mode subclasses it (see the module's words)."""
     moves = True                 # (the finger's down and up on the glyph)
-    title = "Agora"
+    title = "Debate"
     right_label = ""             # the header's text button (Wrap up, End): right_tap(). The speed: a pill at the foot
 
     def __init__(self, app) -> None:

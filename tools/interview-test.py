@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/interview-test.py — the Agora's Job interview (pyapps/debate/interview.py) driven by taps on the Mac
+"""tools/interview-test.py — Debate's Job interview (pyapps/debate/interview.py) driven by taps on the Mac
 (rossini-host), every model call answered by tools/fake_interview.py (ROSSINI_LLM_STREAM_CMD), no voice
 (SPECTRUM_PACE=0) and no microphone (SPECTRUM_HEARD: each free answer, heard at once): the chair's welcome with three
 jobs, a tap on one makes the panel of three, each asks in turn and each answer is kept (words, seconds), the panel's

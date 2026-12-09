@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/spectrum-try.py OUT_DIR SCENARIO "claim" [--model default] [--budget 24] [--line "Agree"] [--cast CAST.json] — a whole game of the
-Agora's Spectrum Street Epistemology (pyapps/debate/spectrum.py) played by real models, on the Mac: every call sent by
+Debate's Spectrum Street Epistemology (pyapps/debate/spectrum.py) played by real models, on the Mac: every call sent by
 the Kindle with its own keys (tools/llm-via-kindle.sh; VIBE_HOST: the Kindle). The user's seat is played by a scripted
 user, a model told how to play (its prompts are here, not in the app):
 

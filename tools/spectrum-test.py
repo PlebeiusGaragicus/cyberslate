@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/spectrum-test.py — the Agora's Street Epistemology (Boghossian's Spectrum game, pyapps/debate/square.py)
+"""tools/spectrum-test.py — Debate's Street Epistemology (Boghossian's Spectrum game, pyapps/debate/square.py)
 driven by taps on the Mac (rossini-host), every model call answered by tools/fake_spectrum.py (ROSSINI_LLM_STREAM_CMD),
 no voice (SPECTRUM_PACE=0) and no microphone (SPECTRUM_HEARD: what each hold of the glyph "hears"): the card opens it,
 opened at `debate:spectrum`, the welcome's three claims come, a tap on one shows the lines, a tap on a line puts the user there and casts one

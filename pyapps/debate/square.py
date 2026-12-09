@@ -1,5 +1,5 @@
 """
-square.py — Street Epistemology in the Agora, played as Peter Boghossian's Spectrum game, by voice (2026-12-08; the
+square.py — Street Epistemology in Debate, played as Peter Boghossian's Spectrum game, by voice (2026-12-08; the
 game and its prompts: spectrum.py). The user: "the user should play against a pretend participant and there should
 be an AI facilitator … the agent facilitator should probably come up with a few possibility subjects"; then "play with
 one other participant instead of two", push to talk "with the visual glyph" as in the other apps, no typing ("the act
@@ -15,7 +15,7 @@ How it goes, on one screen:
            to talk at any time (what's being said stops); each hold's words wait, grey, until Send. A name first
            ("Dolores, …") asks that person; "I'm stepping to Neutral" moves you. Wrap up (the header) closes it.
   coach    the coach's debrief, said aloud, with each one's path across the lines; a gap the user found goes To the
-           Academy (on their tap, as the Agora's aporia does); Play again.
+           Academy (on their tap, as Debate's aporia does); Play again.
 The screen and its voices are stage.py's (one person's words at a time, the sentence being said underlined, the
 speed in the header, the mic opened ahead for the user's turn). Each agent's turn is one request (the Studio's default
 model) with its own prompt and walls; the next one is asked for (its words and their audio) while this one is said.

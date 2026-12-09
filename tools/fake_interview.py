@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/fake_interview.py REQ.json [ROOT] — a stand-in for every model call of the Agora's Job interview
+tools/fake_interview.py REQ.json [ROOT] — a stand-in for every model call of Debate's Job interview
 (pyapps/debate/interview.py), run in `rossini llm-stream`'s place (ROSSINI_LLM_STREAM_CMD) by tools/interview-test.py.
 It tells the calls apart by their system prompts and prints llm-stream's events: the chair's welcome (three jobs),
 the panel (three people, a multipart question each), the feedback (which says how many answers it was given, and a
