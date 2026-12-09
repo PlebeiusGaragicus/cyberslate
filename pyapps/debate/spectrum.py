@@ -47,6 +47,7 @@ class Card(TypedDict, total=False):
     line: str                     # one of LINES, where they step first (parse_cast puts it on the side of verdict)
     verdict: str                  # "true" | "false" | "unsure": what they think of the claim as written
     sturdy: bool                  # their reasons hold up under questioning better than they first sound
+    voice: str                    # "woman" | "man": which of the Studio's voices says their words
     temperament: str              # "open" | "guarded" | "prickly"
     stated_reasons: list[str]     # what they say first
     talking_points: list[str]     # rehearsed lines they fall back on when pushed
@@ -119,7 +120,9 @@ def parse_turn(text: str, who: str, names: list[str]) -> Said:
         if m and not re.search(r"\b(not|n't|never)\W+(\w+\W+){0,3}$", speech[:m.start()]): s["move"] = line_no(m.group(1)) or 0
     if ("move" in s or "toward" in s) and STAYING.search(speech[-300:]) and not SAID_MOVE.search(speech):
         s.pop("move", None); s.pop("toward", None)     # ("I think I stay where I am" + a MOVE tag: the words win)
-    s["text"] = re.sub(r"[*_]*[(\[][^()\[\]]*\bsteps?\b[^()\[\]]*[)\]][*_]*\s*", "", speech).strip()   # (not spoken)
+    speech = re.sub(r"[*_]*[(\[][^()\[\]]*\bsteps?\b[^()\[\]]*[)\]][*_]*\s*", "", speech)   # (not spoken)
+    speech = re.sub(r"\*[^*\n]*(?:\s[^*\s]+){3,}[^*\n]*\*\s*", "", speech)   # ("*I shift my weight…*": an action, not words)
+    s["text"] = speech.strip()
     return s
 
 
@@ -138,12 +141,29 @@ def addressed(text: str, names: list[str]) -> str:
     the first name in its last question, else the first name in it, else "" (2026-12-08: the first name in the last
     question picked the person being talked about, not the one asked)."""
     voc = [(m.start(), n) for n in names for m in re.finditer(r"\b%s\b\s*(,|—|–| -)" % re.escape(n), text)]
+    if PLAYER in names:   # (2026-12-08: told never to say "Player", it says "You, since you're leaning…")
+        voc += [(m.start(), PLAYER) for m in re.finditer(r"(?:^|[.?!]\s+)You\s*(,|—|–| -)", text)]
     if voc: return max(voc)[1]
     qs = [q for q in re.split(r"(?<=[.?!])\s+", text) if q.strip().endswith("?")]
     for part in ([qs[-1]] if qs else []) + [text]:
         at = [(part.find(n), n) for n in names if re.search(r"\b%s\b" % re.escape(n), part)]
         if at: return min(at)[1]
     return ""
+
+
+def spoken(text: str) -> str:
+    """A turn as it is shown and said: "Player, what…" becomes "What…" (the user's label is never said; the prompts ask
+    for "you", and models still address them by it)."""
+    def one(m: "re.Match[str]") -> str:
+        start = m.group(1) == "" or m.group(1)[0] in ".!?\n"
+        return m.group(1) + (m.group(2).upper() if start else m.group(2))
+    return re.sub(r"(^|[.!?\n]\s*|\s)%s\s*[,—–-]\s*(\w)" % PLAYER, one, text)
+
+
+def vocative(text: str, names: list[str]) -> str:
+    """The name TEXT is said to ("Dolores, what…", "So, Raj — "), or "": whom the user's words go to."""
+    voc = [(m.start(), n) for n in names for m in re.finditer(r"\b%s\b\s*(,|—|–| -)" % re.escape(n), text)]
+    return max(voc)[1] if voc else ""
 
 
 REFUSAL = re.compile(r"^\W*(I'm sorry|I am sorry|Sorry|I can't|I cannot|I won't|I'm not able|I am not able|As an AI)", re.I)
@@ -194,6 +214,33 @@ def turn_request(claim: str, where: dict[str, int], said: list[Said], direction:
             % (claim, standing(where), transcript(said) or "(nothing yet)", direction))
 
 
+# ---- the facilitator's welcome: three claims to choose from ------------------------------------------------------
+
+def topics_system() -> str:
+    return (
+        "You are the facilitator of a game of Spectrum Street Epistemology, in the manner of Peter Boghossian, and a "
+        "person has just walked up to you in the square. What you write is said aloud, so write it as warm, plain "
+        "speech: whole sentences, no lists. In two or three sentences, welcome them and say how the game goes: a claim "
+        "is read out, everyone steps onto one of seven lines from Strongly disagree to Strongly agree, two other people "
+        "will be standing there too, and you'll ask each of them why they stand where they stand and what would move "
+        "them. Then offer three claims they could stand on, and say they can name one of their own instead. Each claim "
+        "is one short statement that thoughtful people genuinely disagree about, in plain words; make the three "
+        "different in kind: one about everyday life, one about society or how we live together, one about morality, "
+        "meaning or what's true. Never about a real private person. You have no view on any of them.\n\n"
+        "Answer with JSON only: {\"say\": \"what you say aloud, the three claims included\", "
+        "\"claims\": [\"…\", \"…\", \"…\"]}")
+
+
+def parse_topics(text: str) -> dict:
+    """The welcome's JSON: {"say", "claims": [three]} (a fence or words around it forgiven)."""
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m: raise ValueError("no JSON in the welcome")
+    t = json.loads(m.group(0))
+    claims = [" ".join(str(c).split()) for c in t.get("claims", []) if str(c).strip()][:3]
+    if not claims: raise ValueError("no claims in the welcome")
+    return {"say": " ".join(str(t.get("say", "")).split()), "claims": claims}
+
+
 # ---- casting -----------------------------------------------------------------------------------------------------
 
 def cast_system() -> str:
@@ -226,7 +273,7 @@ def cast_system() -> str:
         "true of each person.\n\n"
         "Answer with JSON only, no other text:\n"
         "{\"claim\": \"…\", \"key_words\": \"which words in it people will mean differently, in a sentence\", "
-        "\"participants\": [{\"name\": \"a first name\", \"who\": \"one sentence: age, work, where they're from\", "
+        "\"participants\": [{\"name\": \"a first name\", \"voice\": \"woman|man\", \"who\": \"one sentence: age, work, where they're from\", "
         "\"verdict\": \"one word, what they think of the claim as written: true, false or unsure\", \"line\": \"one of the seven lines\", \"sturdy\": true, \"temperament\": \"open|guarded|prickly\", "
         "\"stated_reasons\": [\"…\", \"…\"], \"talking_points\": [\"a rehearsed line they fall back on\"], "
         "\"load_bearing\": \"the reason that really holds it up\", \"ground\": \"its kind\", "
@@ -269,7 +316,8 @@ def parse_cast(text: str) -> dict:
 # ---- the facilitator ---------------------------------------------------------------------------------------------
 
 def facilitator_system(names: list[str], player_seat: str) -> str:
-    you = ("The user is also on a line, as \"%s\" (say \"they\", never he or she); treat them exactly as the others." % PLAYER
+    you = ("The user is also on a line, as \"%s\": that's only their label here, so speak to them as \"you\" and never "
+           "say the word %s aloud; of them, say \"they\". Treat them exactly as the others." % (PLAYER, PLAYER)
            if player_seat != "facilitator" else "")
     return (
         "You are the facilitator of a game of Spectrum Street Epistemology, in the manner of Peter Boghossian. The "
@@ -319,8 +367,9 @@ def participant_system(card: Card, others: list[str]) -> str:
     return (
         "You are %s, %s You're taking part in a game of Spectrum Street Epistemology in a public square: a claim is "
         "read out, people stand on one of seven lines (%s), and a facilitator asks them about it. The others: %s. "
-        "Of %s, say \"they\", never he or she. Stay %s the whole time. You are a person, not an AI and not a debater: speak the way people really talk "
-        "out loud, one to four sentences (never more than about 80 words), sometimes unsure, sometimes a story from your life. Answer what you're "
+        "%s is only a label for the person using this app: never say the word aloud; speak to them as \"you\", and of "
+        "them say \"they\". Stay %s the whole time. You are a person, not an AI and not a debater: speak the way people really talk "
+        "out loud, one to four sentences (never more than about 80 words), only words said aloud (no actions in asterisks), sometimes unsure, sometimes a story from your life. Answer what you're "
         "asked; you may put a question to someone else.\n\n"
         "What you believe, and why (this is yours alone; never mention it as a list or say you have a card):\n"
         "- You stand on %s: you are %s.\n"

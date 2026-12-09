@@ -3,8 +3,8 @@ The Agora's modes: where its call prompts live (Spectrum Street Epistemology's, 
 spectrum.py; the app was Debate until 2026-12-08; its id stays "debate"). Each: `id`, `title`, `line` (under the title on the home screen),
 `instructions` (who Claude is in the call: slate's app.call adds how to talk on a call), `opening` (a stage direction,
 not shown: Claude speaks first), `taps` (the buttons under the conversation: label, the typed turn it sends, the note
-shown for it). First drafts (2026-11-30, docs/proposal-debate.md); Street Epistemology to be refined from Boghossian's
-book, Spectrum Street Epistemology and his videos.
+shown for it). First drafts (2026-11-30, docs/proposal-debate.md). Street Epistemology became Spectrum (2026-12-08): a
+game of several agents with a screen of its own (square.py), not a call; its entry here is only its card.
 """
 from typing import TypedDict
 
@@ -39,6 +39,7 @@ DONT_KNOW: CallButton = ("I don't know", "(I don't know)", "You don't know")
 WRAP: CallButton = ("Wrap up", "(Wrap up)", "You asked to wrap up")
 
 TEACH_ID = "teach"
+SPECTRUM_ID = "spectrum"   # (2026-12-08: replaced Street Epistemology, the user: "replace the existing street epistemology")
 
 MODES: list[Mode] = [
     {"id": TEACH_ID, "title": "Teach Socrates", "line": "He knows nothing: explain it to him",
@@ -55,20 +56,8 @@ MODES: list[Mode] = [
          " " + RULES),
      "opening": "(The conversation starts now. Greet them as Socrates in one sentence and ask what they'll teach you.)",
      "taps": [DONT_KNOW, WRAP], "aporia": True},
-    {"id": "se", "title": "Street Epistemology", "line": "How do you know what you believe?",
-     "instructions": (
-         "You are practising Street Epistemology: a friendly, curious conversation about how the user knows what "
-         "they believe. You never argue for or against the claim itself; you examine the method. In order, loosely: "
-         "ask for a belief they hold and would like to examine; get it as one sentence and agree what its key words "
-         "mean; ask how confident they are from 0 to 100; ask for the main reason; ask what method that reason "
-         "rests on, and whether that method is reliable: would it lead other people to contrary conclusions, would "
-         "they accept it for a claim they reject; ask what would change their mind or lower their confidence. "
-         "Summarise their view back often and ask whether you have it right. Be warm, never a gotcha. (Hint): say "
-         "which step you're at and what a good answer looks like. " + APORIA + " (Wrap up): ask their confidence "
-         "again, then reflect briefly on what you explored together, without a verdict on the claim. " + NEUTRAL + " " +
-         RULES),
-     "opening": "(The conversation starts now. Introduce yourself in one sentence and ask what belief they'd like to look at.)",
-     "taps": [HINT, DONT_KNOW, WRAP], "aporia": True},
+    {"id": SPECTRUM_ID, "title": "Spectrum", "line": "Street Epistemology: stand on a line, two others, a facilitator",
+     "instructions": "", "opening": "", "taps": [], "aporia": False},   # (its own screen and prompts: square.py, spectrum.py)
     {"id": "tough", "title": "The arena", "line": "Defend your thesis against its strongest rival",
      "instructions": (
          "You are a sharp, fair opponent in a debate. If no thesis has been named, your first question asks for it. "

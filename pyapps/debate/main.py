@@ -8,8 +8,9 @@ don't know) → the question goes to the Academy (Plato, app id "plato") → a l
 Both ways go by slate's app.hand, on the user's tap: an aporia's "To the Academy" files it in Plato's saved
 questions; a lesson's "Teach it to Socrates" opens Teach Socrates here, about that lesson (goto_teach).
 
-Home: four modes, each a card (modes.py: Teach Socrates, Street Epistemology, The arena, Job interview). A tap opens
-the conversation and starts the call; Claude opens (the mode's stage direction). The mode's buttons at the foot are
+Home: four modes, each a card (modes.py: Teach Socrates, Spectrum, The arena, Job interview). A tap opens the
+conversation and starts the call; Claude opens (the mode's stage direction). Spectrum is a screen of its own instead
+(square.py: a facilitator and two cast participants, each its own request and voice). The mode's buttons at the foot are
 typed turns. Socratic modes have the aporia tool: the gap Claude names shows in a band under the header, with
 To the Academy. The Studio's default model (never a paid one unless asked).
 
@@ -23,6 +24,7 @@ from slate import BLACK, BOLD, CENTRE, DARK, DW, GRAY, HEADER_H, HOT_BACK, LEFT,
 
 import modes
 from modes import Mode
+from square import Square
 
 HOT_MODE0: int = 10                         # a mode's card is touch area HOT_MODE0 + its number
 HOT_ACADEMY: int = 1                        # the aporia band's To the Academy
@@ -58,7 +60,9 @@ class Home(Screen):
         if e.type != "tap": return
         if e.hot == HOT_BACK: a.close(); return
         i = e.hot - HOT_MODE0
-        if 0 <= i < len(modes.MODES): a.push(Talk, modes.MODES[i])
+        if 0 <= i < len(modes.MODES):
+            if modes.MODES[i]["id"] == modes.SPECTRUM_ID: a.push(Square)
+            else: a.push(Talk, modes.MODES[i])
 
 
 class Talk(kit.CallScreen):
@@ -112,6 +116,10 @@ class Agora(kit.App):
 
 
 app = Agora()
+
+
+def goto_spectrum(a: Agora) -> None:   # (`shot debate+spectrum`, tests: Spectrum's screen)
+    a.push(Square)
 
 
 def goto_talk(a: Agora, n: str = "0") -> None:   # (`shot debate+talk`: a mode's conversation; in previews, seeded)
