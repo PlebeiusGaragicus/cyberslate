@@ -1,26 +1,27 @@
 """
-square.py — Spectrum Street Epistemology in the Agora, by voice (2026-12-08; the game and its prompts: spectrum.py).
-The user: "the user should play against a pretend participant and there should be an AI facilitator … I don't think
-that we'd necessarily need a user interface that shows the mat other than initially when the conversation begins. I
-think that the agent facilitator should probably come up with a few possibility subjects and should open it up to the
-participant to what they should like to discuss." It replaces the Agora's Street Epistemology mode.
+square.py — Street Epistemology in the Agora, played as Peter Boghossian's Spectrum game, by voice (2026-12-08; the
+game and its prompts: spectrum.py). The user: "the user should play against a pretend participant and there should
+be an AI facilitator … the agent facilitator should probably come up with a few possibility subjects"; then "play with
+one other participant instead of two", push to talk "with the visual glyph" as in the other apps, no typing ("the act
+of speaking out loud is so important"), and the name stays Street Epistemology.
 
 How it goes, on one screen:
   topics   the facilitator welcomes the user (said aloud) and offers three claims as cards; tap one, or hold the
-           button and say your own (or Type it)
-  casting  two people are cast for the claim (spectrum's casting call: their hidden cards)
-  lines    the facilitator reads the claim and counts down; the seven lines show who stands where; tap yours
-  talk     the game: the facilitator asks, the two participants answer and ask each other; when someone asks you,
-           "Your turn"; hold the button to talk at any time (what's being said stops). Say "I'm stepping to Neutral"
-           to move. Wrap up (the header) starts the closing round.
-  coach    the coach's debrief, said aloud, with each one's path across the lines; a gap the user found in what they
-           know goes To the Academy (on their tap, as the Agora's aporia does); Play again.
+           glyph, say your own, Send
+  lines    the facilitator reads the claim and counts down; the seven lines; tap yours
+  casting  one everyday person is cast (spectrum.cast_one_request): on Neutral or across from the user, with the
+           reasons and blind spots such a person really has; the lines show both of you until the facilitator begins
+  talk     the facilitator asks, the participant answers and asks; "Your turn" when someone asks you. Hold the glyph
+           to talk at any time (what's being said stops); each hold's words wait, grey, until Send. A name first
+           ("Dolores, …") asks that person; "I'm stepping to Neutral" moves you. Wrap up (the header) closes it.
+  coach    the coach's debrief, said aloud, with each one's path across the lines; a gap the user found goes To the
+           Academy (on their tap, as the Agora's aporia does); Play again.
 Each agent's turn is one request (slate's app.llm_turn, the Studio's default model), with its own prompt and walls;
-the next agent's turn is asked for while this one is being said. Voices (voiceover.py, the Studio): the facilitator
-and the coach in Micah v1, the participants in two of the Studio's voices, a woman's or a man's as cast. Without a
-headset or the voice, the game goes on silent, its words on the screen.
+the next one is asked for while this one is being said. Voices (voiceover.py): the facilitator and the coach in
+Micah v1, the participant in a Studio voice, a woman's or a man's as cast. Without the voice the words are on the
+screen, given time to be read.
 
-Data (app.data): sessions/spectrum-YYYY-MM-DD-HHMMSS.json, the whole game as it goes: claim, cast (the cards), said,
+Data (app.data): sessions/spectrum-YYYY-MM-DD-HHMMSS.json, the whole game as it goes: claim, cast (the card), said,
 paths, coach. The voices' audio is kept in vo/ (voiceover.py).
 """
 import json
@@ -30,18 +31,22 @@ import time
 
 import kit
 import slate
-from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, SANS, SEMI, WHITE, Draw, Ev)
+from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, RIGHT, SANS, SEMI, WHITE, Draw, Ev)
 
 import spectrum as sp
 import voiceover
 
-HOT_MIC, HOT_TYPE, HOT_WRAP, HOT_ACADEMY, HOT_AGAIN, HOT_CLAIM0, HOT_LINE0 = 1, 2, 3, 4, 5, 10, 20
+HOT_SEND, HOT_WRAP, HOT_ACADEMY, HOT_AGAIN, HOT_CLAIM0, HOT_LINE0 = 2, 3, 4, 5, 10, 20
 W = DW - 2 * MARGIN
-MIC_Y, MIC_H = DH - 150, 104.0
+GLYPH_H = 7 * 12.0 + 24                     # the voice's glyph in its frame (kit.CallScreen's push to talk)
+GLYPH_Y = DH - 24 - GLYPH_H
+SEND_W = 150.0
+FOOT_Y = GLYPH_Y - 56                       # the line of what's happening, over the glyph
 ACADEMY = "plato"
 VOICES = {"woman": ["af_heart", "bf_emma"], "man": ["am_michael", "bm_lewis"]}   # (the Studio's kokoro voices)
 MODEL = ""          # the Studio's default model (never a paid one unless asked)
 PACE = float(os.environ.get("SPECTRUM_PACE", "0.25"))   # seconds a word, to read a turn that can't be heard (tests: 0)
+HEARD = [t for t in os.environ.get("SPECTRUM_HEARD", "").split("|") if t]   # (tests only: what each hold "hears")
 
 
 def sentences(text: str) -> "list[str]":
@@ -68,6 +73,10 @@ class Square(kit.KitScreen):
         app = self.app
         self.phase = "topics"     # topics · casting · lines · talk · coach
         self.state = "idle"       # the user's mic: idle · starting · listening · hearing
+        self.held = False         # a finger is on the glyph
+        self.draft: list[str] = []   # what the user said, not sent yet (each hold a piece; Send sends them)
+        self.player_line = -1     # the line the user stepped onto
+        self.opening = ""         # the facilitator's countdown, said when the claim is chosen
         self.busy = ""            # what's being waited for, shown at the foot ("Dolores is thinking…")
         self.note = ""            # why something didn't work
         self.welcome: dict = {}   # {"say", "claims"}
@@ -83,7 +92,6 @@ class Square(kit.KitScreen):
         self.gap = ""             # the coach's APORIA line
         self.sent = False
         self.scroll = 0           # the coach's text: lines scrolled
-        self.typing = False
         self.gen = 0              # a newer generation cancels callbacks from an older one (the user cut in)
         self.wav = os.path.join(app.data, "said.wav")
         self.file = ""
@@ -109,26 +117,29 @@ class Square(kit.KitScreen):
     def choose(self, claim: str) -> None:
         """The claim the game is about: a card tapped, or the user's own words."""
         self.hush()
-        self.claim, self.phase, self.busy = claim, "casting", "Finding two people who see it differently…"
+        self.claim, self.phase, self.busy = claim, "lines", ""
+        self.opening = "The claim is: %s Three, two, one: step onto the line where you stand." % claim.rstrip() \
+            if claim.rstrip()[-1:] in ".!?" else "The claim is: %s. Three, two, one: step onto the line where you stand." % claim.rstrip()
         self.app.logm("spectrum: the claim chosen (%d words)" % len(claim.split()))
-        self.one("casting", sp.cast_system(), sp.cast_request(claim, "participant"), 4000, self.got_cast)
+        self.say(sp.FACILITATOR, self.opening, lambda: None)
         self.app.redraw()
+
+    def cast(self, again: bool = True) -> None:
+        self.one("casting", sp.cast_system(), sp.cast_one_request(self.claim, self.player_line), 2500,
+                 lambda ok, t: self.got_cast(ok, t, again))
 
     def got_cast(self, ok: bool, text: str, again: bool = True) -> None:
         if ok:
             try: cast = sp.parse_cast(text)
             except ValueError: cast = None
-            if cast and len(cast.get("participants", [])) >= 2: return self.cast_ready(cast)
-            if again:   # (2026-12-08: once its JSON broke off; asked again)
-                self.one("casting", sp.cast_system(), sp.cast_request(self.claim, "participant"), 4000,
-                         lambda ok2, t2: self.got_cast(ok2, t2, False))
-                return
-        self.busy, self.phase, self.note = "", "topics", "Nobody could be found for that one: try another claim"
+            if cast and cast.get("participants"): return self.cast_ready(cast)
+            if again: self.cast(False); return   # (2026-12-08: once its JSON broke off; asked again)
+        self.busy, self.phase, self.note = "", "topics", "Nobody stepped up for that one: try another claim"
         self.app.redraw()
 
     def cast_ready(self, cast: dict) -> None:
-        cast["participants"] = cast["participants"][:2]
-        g = sp.Game(cast, "participant", sp.NEUTRAL_LINE)
+        cast = sp.opposite(cast, self.player_line)
+        g = sp.Game(cast, "participant", self.player_line)
         self.game, self.claim = g, cast.get("claim") or self.claim
         used: set = set()
         self.voice = {sp.FACILITATOR: voiceover.VOICE}
@@ -139,29 +150,25 @@ class Square(kit.KitScreen):
             self.voice[n] = pick
         self.file = os.path.join(self.app.data, "sessions", time.strftime("spectrum-%Y-%m-%d-%H%M%S.json"))
         self.app.logm("spectrum: cast %s" % ", ".join("%s on %s" % (n, c["line"]) for n, c in g.cards.items()))
-        self.busy, self.phase = "", "lines"
+        g.said.append({"who": sp.FACILITATOR, "text": self.opening})
+        g.stepped()
+        self.busy, self.phase = "", "placed"   # (the lines, both on them, until the facilitator begins)
         self.save()
-        self.ask_next()   # (the facilitator's opening: the claim and the countdown)
+        self.ask_next()
         self.app.redraw()
 
     def stand(self, i: int) -> None:
-        """The user stepped onto line I: the game begins."""
-        g = self.game
-        if not g or self.phase != "lines" or any(s.get("who") == sp.PLAYER for s in g.said): return
-        if not any(s.get("who") for s in g.said): return   # (not before the countdown)
-        g.where[sp.PLAYER], g.paths[sp.PLAYER] = i, [i]
-        g.stepped()
-        self.phase = "talk"
+        """The user stepped onto line I: the other one is cast to stand on Neutral or across from them."""
+        if self.phase != "lines": return
+        self.player_line, self.phase, self.busy = i, "casting", "Someone is stepping into the square…"
         self.app.logm("spectrum: the user stands on %s" % sp.LINES[i])
-        self.save()
-        if not self.speaking: self.ask_next()
+        self.cast()
         self.app.redraw()
 
     def ask_next(self) -> None:
         """Whose turn it is now: the user's (wait for them), an agent's (its answer, asked for ahead or now), or the end."""
         g = self.game
         if not g: return
-        if self.phase == "lines" and any(s.get("who") for s in g.said): return   # (the countdown is done: waiting for a tap)
         if g.over: return self.ask_coach()
         who, direction = g.next()
         if g.over: return self.ask_coach()
@@ -218,6 +225,7 @@ class Square(kit.KitScreen):
         if not s.get("to"): s.pop("to", None)
         s["text"] = sp.spoken(s.get("text", ""))
         g.add(s)
+        if self.phase == "placed": self.phase = "talk"
         mv = " and steps to %s" % sp.LINES[s["move"]] if "move" in s else ""
         self.app.logm("spectrum: %s speaks (%d words)%s" % ("the facilitator" if p["who"] == sp.FACILITATOR else "a participant",
                                                             len(s.get("text", "").split()), mv))
@@ -230,7 +238,7 @@ class Square(kit.KitScreen):
     def prefetch(self) -> None:
         """While a turn is being said, the next agent's turn is asked for (the e-ink and the voice both take seconds)."""
         g = self.game
-        if not g or g.over or self.phase == "lines" and len([s for s in g.said if s.get("who")]) <= 1: return
+        if not g or g.over: return
         snap = (g.closing, g.closed_at, g.over)
         who, direction = g.next()
         g.closing, g.closed_at, g.over = snap   # (only looking ahead: the game moves on when the turn is taken)
@@ -241,7 +249,8 @@ class Square(kit.KitScreen):
         g = self.game
         self.hush()
         if self.phase == "topics": self.choose(text); return
-        if not g or self.phase != "talk": return
+        if not g or self.phase not in ("talk", "placed"): return
+        if self.phase == "placed": self.phase = "talk"
         s = sp.parse_turn(text, sp.PLAYER, g.people())
         to = sp.vocative(text, list(g.cards) + [sp.FACILITATOR])
         if to and to != sp.FACILITATOR: s["to"] = to
@@ -354,17 +363,15 @@ class Square(kit.KitScreen):
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
         right = ("Wrap up", HOT_WRAP) if self.phase == "talk" and self.game and not self.game.closing else (None, 0)
-        d.header("Spectrum", right[0], right[1])
+        d.header("Street Epistemology", right[0], right[1])
         y = HEADER_H + 20
         if self.phase == "topics": self.draw_topics(d, y)
         elif self.phase == "coach": self.draw_coach(d, y)
         else:
-            y = d.text_wrap(BOLD, 12.5, MARGIN, y, W, 3, 0, LEFT, BLACK, "“%s”" % self.claim) + 10
-            if self.phase == "casting": d.text_wrap(SANS, 11, MARGIN, y + 30, W, 0, 0, LEFT, GRAY, self.busy)
-            elif self.phase == "lines": self.draw_lines(d, y)
+            y = d.text_wrap(BOLD, 12.5, MARGIN, y, W, 3, 0, LEFT, BLACK, "\u201c%s\u201d" % self.claim) + 10
+            if self.phase in ("lines", "casting", "placed"): self.draw_lines(d, y)
             else: self.draw_talk(d, y)
-        if self.phase in ("topics", "talk") and not self.typing: self.draw_mic(d)
-        if self.typing: self.draw_editor(d)
+        if self.phase in ("topics", "talk") and (self.welcome or self.phase == "talk"): self.draw_foot(d)
 
     def draw_topics(self, d: Draw, y: float) -> None:
         if not self.welcome:
@@ -378,23 +385,30 @@ class Square(kit.KitScreen):
             d.text_wrap(BOLD, 12, MARGIN + 30, y + 18, W - 60, 3, 0, LEFT, BLACK, c)
             d.hot(HOT_CLAIM0 + i, MARGIN, y, W, h, 22)
             y += h + 18
-        d.text_wrap(SANS, 10, MARGIN, y + 6, W, 2, 0, LEFT, GRAY, self.note or "Or hold the button and say a claim of your own.")
+        if self.draft:
+            d.text_wrap(SANS, 11, MARGIN, y + 6, W, 3, 0, LEFT, DARK, "Your own: " + " ".join(self.draft))
+        else:
+            d.text_wrap(SANS, 10, MARGIN, y + 6, W, 2, 0, LEFT, GRAY, self.note or "Or hold the glyph below, say a claim of your own, then Send.")
 
     def draw_lines(self, d: Draw, y: float) -> None:
         g = self.game
-        counted = any(s.get("who") for s in g.said)
-        d.text_box(SEMI, 10, MARGIN, y, W, 34, LEFT, GRAY, "Tap the line you stand on" if counted else "The facilitator is reading the claim…")
+        word = {"lines": "Tap the line you stand on", "casting": self.busy or "Someone is stepping into the square…",
+                "placed": ""}[self.phase]
+        if self.phase == "placed" and g:
+            n = next(iter(g.cards), "")
+            word = "%s steps onto %s" % (n, g.cards[n]["line"]) if n else ""
+        d.text_box(SEMI, 10, MARGIN, y, W, 34, LEFT, GRAY, word)
         y += 46
-        rh = min(92.0, (MIC_Y + MIC_H - y - 7 * 12) / 7)
+        rh = min(92.0, (DH - 40 - y - 7 * 12) / 7)
         for i in range(len(sp.LINES) - 1, -1, -1):   # (Strongly agree at the top)
-            who = [("You" if n == sp.PLAYER else n) for n, k in g.where.items() if k == i and (n != sp.PLAYER or len(g.paths.get(n, [])) > 0 and self.phase != "lines")]
-            mine = sp.PLAYER in g.where and g.where[sp.PLAYER] == i and self.phase != "lines"
-            d.round_frame(MARGIN, y, W, rh, 18, 3 if i != sp.NEUTRAL_LINE else 4, BLACK)
+            who = [n for n, k in (g.where.items() if g else []) if k == i and n != sp.PLAYER]
+            mine = i == self.player_line
+            if mine: who = ["You"] + who
+            d.round_frame(MARGIN, y, W, rh, 18, 4 if i == sp.NEUTRAL_LINE else 3, BLACK)
             if mine: d.round_rect(MARGIN, y, W, rh, 18, BLACK)
             d.text_box(BOLD if i == sp.NEUTRAL_LINE else SANS, 11, MARGIN + 26, y, W / 2, rh, LEFT, WHITE if mine else BLACK, sp.LINES[i])
-            if who: d.text_box(SEMI, 10, MARGIN + W / 2, y, W / 2 - 26, rh, slate.RIGHT if hasattr(slate, "RIGHT") else LEFT,
-                               WHITE if mine else DARK, ", ".join(who))
-            if counted: d.hot(HOT_LINE0 + i, MARGIN, y, W, rh, 18)
+            if who: d.text_box(SEMI, 10, MARGIN + W / 2, y, W / 2 - 26, rh, RIGHT, WHITE if mine else DARK, ", ".join(who))
+            if self.phase == "lines": d.hot(HOT_LINE0 + i, MARGIN, y, W, rh, 18)
             y += rh + 12
 
     def standing_line(self) -> str:
@@ -405,19 +419,22 @@ class Square(kit.KitScreen):
         d.text_wrap(SANS, 9, MARGIN, y, W, 2, 0, LEFT, GRAY, self.standing_line())
         y += 44
         d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
-        self.draw_messages(d, y + 14, (slate.KB_TOP - 150) if self.typing else (MIC_Y - 54))
+        self.draw_messages(d, y + 14, FOOT_Y - 18)
 
     def draw_messages(self, d: Draw, top: float, bottom: float) -> None:
-        """The newest turns that fit, bottom up: each with its speaker's name; the user's grey and indented."""
+        """The newest turns that fit, bottom up: each with its speaker's name; the user's grey and indented; what the
+        user has said but not sent, last."""
         a = self.app
         ms = [(s["who"], s.get("text", ""), s.get("move")) for s in self.game.said if s.get("who") and s.get("text")]
+        if self.draft: ms.append(("draft", " ".join(self.draft), None))
         y = bottom
         name_h = 30.0
         rows = []
         for who, t, mv in reversed(ms):
-            you = who == sp.PLAYER
+            you = who in (sp.PLAYER, "draft")
             x, w, pt, g = (MARGIN + 60, W - 60, 10.5, DARK) if you else (MARGIN, W, 11, BLACK)
-            label = ("You" if you else who) + ("  · steps to %s" % sp.LINES[mv] if mv is not None else "")
+            label = ("You, not sent yet: Send, or hold to say more" if who == "draft" else "You" if you else who) + \
+                ("  \u00b7 steps to %s" % sp.LINES[mv] if mv is not None else "")
             lh = a.line_h(SANS, pt)
             n = a.text_lines(SANS, pt, w, t)
             h = n * lh + name_h
@@ -436,32 +453,37 @@ class Square(kit.KitScreen):
                     d.text_wrap(SANS, pt, x, yy + name_h - (n - k) * lh, w, 0, 0, LEFT, g, t)
             else: d.text_wrap(SANS, pt, x, yy + name_h, w, 0, 0, LEFT, g, t)
 
-    def draw_mic(self, d: Draw) -> None:
-        if self.phase == "topics" and not self.welcome: return
-        words = {"idle": "Your turn: hold to talk" if self.yours else "Hold to talk",
-                 "starting": "Wait for the beep…", "listening": "Listening… let go to send", "hearing": "Hearing you…"}[self.state]
-        x, w = MARGIN + 130, W - 130
-        on = self.state in ("starting", "listening") or (self.yours and self.state == "idle")
-        d.round_rect(x, MIC_Y, w, MIC_H, MIC_H / 2, BLACK if on else WHITE)
-        d.round_frame(x, MIC_Y, w, MIC_H, MIC_H / 2, 3, BLACK)
-        d.text_box(BOLD, 12, x, MIC_Y, w, MIC_H, CENTRE, WHITE if on else BLACK, words)
-        d.hot(HOT_MIC, x, MIC_Y, w, MIC_H, MIC_H / 2)
-        d.small_button(HOT_TYPE, MARGIN, MIC_Y + (MIC_H - 64) / 2, 110, 64, "Type")
-        status = self.note or self.busy or (("%s is speaking" % ("The facilitator" if self.speaking == sp.FACILITATOR else self.speaking))
-                                             if self.speaking and self.phase == "talk" else "")
-        if status: d.text_box(SANS, 9, MARGIN, MIC_Y + MIC_H + 8, W, 30, CENTRE, GRAY, status)
+    def foot_line(self) -> str:
+        if self.note: return self.note
+        if self.state == "starting": return "Wait for the beep…"
+        if self.state == "listening": return "Listening… let go when you're done"
+        if self.state == "hearing": return "Hearing you…"
+        if self.busy: return self.busy
+        if self.speaking and self.phase == "talk": return "%s is speaking" % ("The facilitator" if self.speaking == sp.FACILITATOR else self.speaking)
+        if self.draft: return "Send it, or hold the glyph to say more"
+        if self.yours: return "Your turn: hold the glyph to talk"
+        return "Hold the glyph to talk"
 
-    def draw_editor(self, d: Draw) -> None:
-        ey = slate.KB_TOP - 130
-        d.round_frame(MARGIN - 10, ey - 10, W + 20, 104, 14, 2.5, BLACK)
-        with d.when("empty"): d.text(SANS, 11, MARGIN, ey + 24, LIGHT, "Type, then Enter")
-        d.editor("spectrum-say", MARGIN, W, 11, ey, ey + 84, ey + 84, kb=True, single=1)
+    def draw_foot(self, d: Draw) -> None:
+        """Push to talk as in a call (kit.CallScreen): the voice's glyph, held to talk (its frame thick while held, its
+        dots moving with the voice); each hold's words wait above; Send sends them."""
+        cols = int((W - SEND_W - 20 - 24) / 12)
+        gw = cols * 12 + 24
+        d.text_box(SEMI, 10, MARGIN, FOOT_Y, W, 44, LEFT, BLACK, self.foot_line())
+        d.round_frame(MARGIN, GLYPH_Y, gw, GLYPH_H, 22, 7 if self.held or self.yours and not self.draft else 2.5, BLACK)
+        d.vglyph(MARGIN + 12, GLYPH_Y + 12, 3, cols)
+        d.button(HOT_SEND, DW - MARGIN - SEND_W, GLYPH_Y, SEND_W, GLYPH_H, "Send", 1 if self.draft else 0)
+
+    def in_glyph(self, e: Ev) -> bool:
+        cols = int((W - SEND_W - 20 - 24) / 12)
+        x, y = getattr(e, "x0", e.x), getattr(e, "y0", e.y)
+        return MARGIN <= x < MARGIN + cols * 12 + 24 and GLYPH_Y <= y < GLYPH_Y + GLYPH_H
 
     def draw_coach(self, d: Draw, y: float) -> None:
         a, g = self.app, self.game
-        y = d.text_wrap(BOLD, 12, MARGIN, y, W, 2, 0, LEFT, BLACK, "“%s”" % g.claim) + 10
+        y = d.text_wrap(BOLD, 12, MARGIN, y, W, 2, 0, LEFT, BLACK, "\u201c%s\u201d" % g.claim) + 10
         for n, p in g.paths.items():
-            d.text_wrap(SANS, 9.5, MARGIN, y, W, 1, 0, LEFT, DARK, "%s: %s" % ("You" if n == sp.PLAYER else n, " → ".join(sp.LINES[i] for i in p)))
+            d.text_wrap(SANS, 9.5, MARGIN, y, W, 1, 0, LEFT, DARK, "%s: %s" % ("You" if n == sp.PLAYER else n, " \u2192 ".join(sp.LINES[i] for i in p)))
             y += 32
         y += 8
         d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
@@ -476,8 +498,7 @@ class Square(kit.KitScreen):
         self.scroll = max(0, min(self.scroll, n - rows))
         with d.clip(0, y, DW, rows * lh):
             d.text_wrap(SANS, 10.5, MARGIN, y - self.scroll * lh, W, 0, 0, LEFT, BLACK, self.coach)
-        if n > rows: d.text_box(SANS, 8.5, MARGIN, y + rows * lh, W, 22, slate.RIGHT if hasattr(slate, "RIGHT") else LEFT, GRAY,
-                                "swipe up for more" if self.scroll < n - rows else "")
+        if n > rows: d.text_box(SANS, 8.5, MARGIN, y + rows * lh, W, 22, RIGHT, GRAY, "swipe up for more" if self.scroll < n - rows else "")
         bw = (W - 20) / 2
         if self.gap:
             if self.sent: d.text_box(SANS, 10, MARGIN, foot + 10, bw, 84, CENTRE, GRAY, "In the Academy")
@@ -488,9 +509,14 @@ class Square(kit.KitScreen):
 
     def tap(self, hot: int, e: Ev) -> None:
         a = self.app
-        if hot == HOT_TYPE: self.typing = True; a.redraw(); return
+        if hot == HOT_SEND:
+            if self.draft and self.state == "idle":
+                t, self.draft = " ".join(self.draft), []
+                self.user_said(t)
+            return
         if hot == HOT_WRAP: self.wrap(); return
         if HOT_CLAIM0 <= hot < HOT_CLAIM0 + 3 and self.welcome and self.phase == "topics":
+            self.draft = []
             self.choose(self.welcome["claims"][hot - HOT_CLAIM0]); return
         if HOT_LINE0 <= hot < HOT_LINE0 + len(sp.LINES): self.stand(hot - HOT_LINE0); return
         if hot == HOT_ACADEMY and self.gap and not self.sent:
@@ -508,56 +534,59 @@ class Square(kit.KitScreen):
         self.ask_topics()
         self.app.redraw()
 
-    def on_mic(self, e: Ev) -> bool:
-        return MARGIN + 130 <= e.x <= DW - MARGIN and MIC_Y <= e.y <= MIC_Y + MIC_H and self.phase in ("topics", "talk")
-
     def other(self, e: Ev) -> None:
         a = self.app
-        if e.type == "enter":
-            t = " ".join((e.text or "").split())
-            self.typing = False
-            a.keyboard(False)
-            if t: self.user_said(t)
-            else: a.redraw()
-            return
-        if e.type == "kb":
-            if not getattr(e, "kb", True) and self.typing: self.typing = False
-            a.redraw(); return
         if e.type == "swipe" and self.phase == "coach":
             self.scroll += 8 if e.dir == "u" else -8 if e.dir == "d" else 0
             a.redraw(); return
-        if self.typing: return
-        if e.type == "down" and self.on_mic(e) and self.state == "idle": self.listen()
-        elif e.type == "up" and self.state in ("starting", "listening"): a.record_stop()
+        talking = self.phase == "talk" or self.phase == "topics" and self.welcome
+        if e.type == "down" and talking and self.in_glyph(e) and self.state == "idle":
+            self.held = True
+            self.listen()
+        elif e.type == "up" and self.held:
+            self.held = False
+            if self.state in ("starting", "listening"): a.record_stop()
+            a.redraw()
 
     # ---- listening ----
 
     def listen(self) -> None:
-        m = self.app.mic()
+        a = self.app
+        if HEARD:   # (tests: no microphone on the Mac; the next words as if heard)
+            self.hush()
+            self.state = "hearing"
+            a.redraw()
+            a.after(0.3, lambda: self.heard(True, HEARD.pop(0)))
+            return
+        m = a.mic()
         if m < 2:
-            self.note = "Connect your headset to talk (or tap Type)" if m == 1 else "No microphone here: tap Type"
-            self.app.redraw(); return
+            self.held = False
+            self.note = "Connect your headset to talk" if m == 1 else "No microphone here: the headset's is switched off"
+            a.redraw(); return
         self.hush()
         self.note, self.state = "", "starting"
-        g = self.gen
 
         def on(what, v):
-            if what == "rec": self.state = "listening"; self.app.redraw()
+            if what == "rec": self.state = "listening"; a.redraw()
             elif what == "done":
-                if float(v or 0) < 0.6: self.state, self.note = "idle", "That was too short: hold while you talk"; self.app.redraw(); return
-                self.state = "hearing"; self.app.redraw()
-                self.app.transcribe(self.wav, lambda ok, text, *r: self.heard(ok, text))
-            elif what == "err": self.state, self.note = "idle", str(v); self.app.redraw()
-        self.app.record(self.wav, on, max_s=180)
-        self.app.redraw()
+                if float(v or 0) < 0.6: self.state, self.note = "idle", "That was too short: hold while you talk"; a.redraw(); return
+                self.state = "hearing"; a.redraw()
+                a.transcribe(self.wav, lambda ok, text, *r: self.heard(ok, text))
+            elif what == "err": self.state, self.note = "idle", str(v); a.redraw()
+        a.record(self.wav, on, max_s=180, wave=True)
+        a.redraw()
 
     def heard(self, ok: bool, text: str) -> None:
+        """A hold's words: kept with the others not sent yet (Send sends them all, as a call's push to talk does)."""
         self.state = "idle"
         t = " ".join((text or "").split())
         if not ok or not t:
             self.note = text if not ok else "I didn't catch that. Try again?"
             self.app.redraw(); return
-        self.user_said(t)
+        self.note = ""
+        self.draft.append(t)
+        self.app.logm("spectrum: heard %d words (not sent)" % len(t.split()))
+        self.app.redraw()
 
     def back(self) -> None:
         self.hush()
@@ -565,6 +594,5 @@ class Square(kit.KitScreen):
         if self.state in ("starting", "listening"):
             try: self.app.record_stop()
             except Exception: pass
-        self.app.keyboard(False)
         self.save()
         self.app.pop()

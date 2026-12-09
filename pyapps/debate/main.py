@@ -8,9 +8,9 @@ don't know) → the question goes to the Academy (Plato, app id "plato") → a l
 Both ways go by slate's app.hand, on the user's tap: an aporia's "To the Academy" files it in Plato's saved
 questions; a lesson's "Teach it to Socrates" opens Teach Socrates here, about that lesson (goto_teach).
 
-Home: four modes, each a card (modes.py: Teach Socrates, Spectrum, The arena, Job interview). A tap opens the
-conversation and starts the call; Claude opens (the mode's stage direction). Spectrum is a screen of its own instead
-(square.py: a facilitator and two cast participants, each its own request and voice). The mode's buttons at the foot are
+Home: four modes, each a card (modes.py: Teach Socrates, Street Epistemology, The arena, Job interview). A tap opens the
+conversation and starts the call; Claude opens (the mode's stage direction). Street Epistemology is a screen of its own instead
+(square.py: Boghossian's Spectrum game, a facilitator and one cast participant, each its own request and voice). The mode's buttons at the foot are
 typed turns. Socratic modes have the aporia tool: the gap Claude names shows in a band under the header, with
 To the Academy. The Studio's default model (never a paid one unless asked).
 

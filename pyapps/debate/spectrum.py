@@ -221,7 +221,7 @@ def topics_system() -> str:
         "You are the facilitator of a game of Spectrum Street Epistemology, in the manner of Peter Boghossian, and a "
         "person has just walked up to you in the square. What you write is said aloud, so write it as warm, plain "
         "speech: whole sentences, no lists. In two or three sentences, welcome them and say how the game goes: a claim "
-        "is read out, everyone steps onto one of seven lines from Strongly disagree to Strongly agree, two other people "
+        "is read out, everyone steps onto one of seven lines from Strongly disagree to Strongly agree, one other person "
         "will be standing there too, and you'll ask each of them why they stand where they stand and what would move "
         "them. Then offer three claims they could stand on, and say they can name one of their own instead. Each claim "
         "is one short statement that thoughtful people genuinely disagree about, in plain words; make the three "
@@ -297,6 +297,42 @@ def cast_request(claim: str, seat: str, player_line: Optional[int] = None, rnd: 
             % (claim, s, far, sturdy))
 
 
+EVERYDAY = ("an everyday person, not an expert or an activist: average intelligence, perhaps some college, gets most "
+            "of the news from scrolling their phone and has picked up a few things from the media that aren't true, "
+            "holds opinions they've never really examined, and has a cursory grasp of physics, chemistry or economics "
+            "that they think is better than it is")
+
+
+def cast_one_request(claim: str, player_line: int, rnd: Optional[random.Random] = None) -> str:
+    """The Agora's game (the user, 2026-12-08: "play with one other participant instead of two … whatever position the
+    user … takes … another participant, which is the AI that really takes a neutral stance or takes an opposite
+    stance"): one everyday person, on Neutral or across from the user's line. Whether their reasons are sturdy is
+    drawn here (about one game in three)."""
+    r = rnd or random.Random()
+    side = ("Neutral, or a Disagree line" if player_line > NEUTRAL_LINE else "Neutral, or an Agree line"
+            if player_line < NEUTRAL_LINE else "an Agree or a Disagree line (not Neutral)")
+    sturdy = r.random() < 0.35
+    return ("The claim, as the user gave it: \"%s\"\nThe user has stepped onto %s. Write only ONE participant, in a "
+            "list of one: %s. They stand on %s: whichever such a person would most plausibly hold, given who they "
+            "are. Think about what their honest, human-level reasoning would be from there, and write that. %s"
+            % (claim, LINES[player_line], EVERYDAY, side,
+               "Make them sturdy: their reasons, however plainly put, hold up better than they sound." if sturdy else
+               "They are not sturdy: their foundation is weaker than they think."))
+
+
+def opposite(cast: dict, player_line: int) -> dict:
+    """The one participant put where the game wants them: Neutral or across from the user (mirrored if the model put
+    them on the user's side); a user on Neutral gets someone on a side."""
+    for p in cast.get("participants", [])[:1]:
+        i = LINES.index(p["line"])
+        if player_line != NEUTRAL_LINE and (i - NEUTRAL_LINE) * (player_line - NEUTRAL_LINE) > 0: i = 2 * NEUTRAL_LINE - i
+        if player_line == NEUTRAL_LINE and i == NEUTRAL_LINE:
+            i = NEUTRAL_LINE + (-2 if str(p.get("verdict", "")).lower().startswith("false") else 2)
+        p["line"] = LINES[i]
+    cast["participants"] = cast.get("participants", [])[:1]
+    return cast
+
+
 def parse_cast(text: str) -> dict:
     """The casting call's JSON (a fence or words around it forgiven); each card's line made one of LINES."""
     m = re.search(r"\{.*\}", text, re.S)
@@ -330,6 +366,12 @@ def facilitator_system(names: list[str], player_seat: str) -> str:
         "- No one may be able to tell where you stand. You have no view here. Never agree or disagree with a claim, "
         "never praise one side's point more warmly than the other's, never ask a leading question or a statement "
         "dressed as a question. If asked what you think, say your view isn't what matters here and turn it back.\n"
+        "- You favour open-mindedness, and you are rigorously grounded in empirical science and rational argument, never "
+        "in a political or ideological framework, left or right. Notice which kind of question a claim is: where it is "
+        "empirical (what is measurably so in biology, physics, economics) and the evidence is strong, don't treat it as "
+        "a matter of taste: ask how a person's view squares with what can be observed and how we'd know; where it turns "
+        "on what a word means or on values, say so plainly and go with each person's definitions. Hold everyone to the "
+        "same standard of evidence, the user and the participant alike.\n"
         "- Ask about how they know, not about what they conclude: what leads them to it, which kind of reason holds it "
         "up (something that happened to them, what people around them believe, what a word means, faith, reasoning, "
         "evidence), and then drill down. Use \"how\" and \"what\" questions, one at a time, short.\n"
@@ -367,6 +409,8 @@ def participant_system(card: Card, others: list[str]) -> str:
     return (
         "You are %s, %s You're taking part in a game of Spectrum Street Epistemology in a public square: a claim is "
         "read out, people stand on one of seven lines (%s), and a facilitator asks them about it. The others: %s. "
+        "This is role-play, for practice in conversation and rhetoric: hold your line sincerely as this person would, "
+        "with the reasons and the blind spots such a person really has, not the most polished case. "
         "%s is only a label for the person using this app: never say the word aloud; speak to them as \"you\", and of "
         "them say \"they\". Stay %s the whole time. You are a person, not an AI and not a debater: speak the way people really talk "
         "out loud, one to four sentences (never more than about 80 words), only words said aloud (no actions in asterisks), sometimes unsure, sometimes a story from your life. Answer what you're "
@@ -427,7 +471,7 @@ def coach_system() -> str:
         "facts they brought unasked, bridges they built or tolls they charged; if they stood on a line, whether they "
         "asked or argued, whether they put the other side in its own words before answering, and whether they moved "
         "and why, which counts as a success too; if they were steelmanning, judge whether people who truly hold that "
-        "line would recognise their best case in it, and don't fault them for staying on it. Praise what was good without inflating it. Never say which side of "
+        "line would recognise their best case in it, and don't fault them for staying on it. Praise what was good without inflating it. On values and definitions never say which side of "
         "the claim is right.\n\n"
         "If the user found something they don't know (a question they couldn't answer about the subject itself), end "
         "with a last line APORIA: and that gap as one question a lesson could answer. It is never spoken.")
@@ -533,6 +577,9 @@ class Game:
                                  "where they stand now and, if they moved, what moved them. When everyone has answered, "
                                  "thank them in a sentence or two, with no verdict on the claim, and write END.)")
         heard = {n: max([i for i, s in enumerate(talk) if s["who"] == n], default=-1) for n in self.where}
+        if PLAYER in heard and heard[PLAYER] < len(talk) - 4:   # (2026-12-08: the participant got seven turns to the user's three)
+            return FACILITATOR, ("(Your turn as facilitator. Turn to %s now: they're the one here to practise, and they "
+                                 "haven't been asked for a while.)" % PLAYER)
         quiet = min(heard, key=lambda n: heard[n])
         return FACILITATOR, ("(Your turn as facilitator. %s has spoken least lately.)" % quiet
-                             if heard[quiet] < len(talk) - 6 else "(Your turn as facilitator.)")
+                             if heard[quiet] < len(talk) - 2 * len(self.where) - 2 else "(Your turn as facilitator.)")

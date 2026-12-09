@@ -3,8 +3,9 @@ The Agora's modes: where its call prompts live (Spectrum Street Epistemology's, 
 spectrum.py; the app was Debate until 2026-12-08; its id stays "debate"). Each: `id`, `title`, `line` (under the title on the home screen),
 `instructions` (who Claude is in the call: slate's app.call adds how to talk on a call), `opening` (a stage direction,
 not shown: Claude speaks first), `taps` (the buttons under the conversation: label, the typed turn it sends, the note
-shown for it). First drafts (2026-11-30, docs/proposal-debate.md). Street Epistemology became Spectrum (2026-12-08): a
-game of several agents with a screen of its own (square.py), not a call; its entry here is only its card.
+shown for it). First drafts (2026-11-30, docs/proposal-debate.md). Street Epistemology is played as Boghossian's Spectrum
+game since 2026-12-08 (the user keeps the name Street Epistemology): agents with a screen of their own (square.py), not
+a call; its entry here is only its card.
 """
 from typing import TypedDict
 
@@ -56,7 +57,7 @@ MODES: list[Mode] = [
          " " + RULES),
      "opening": "(The conversation starts now. Greet them as Socrates in one sentence and ask what they'll teach you.)",
      "taps": [DONT_KNOW, WRAP], "aporia": True},
-    {"id": SPECTRUM_ID, "title": "Spectrum", "line": "Street Epistemology: stand on a line, say why",
+    {"id": SPECTRUM_ID, "title": "Street Epistemology", "line": "Stand on a line and say why you're there",
      "instructions": "", "opening": "", "taps": [], "aporia": False},   # (its own screen and prompts: square.py, spectrum.py)
     {"id": "tough", "title": "The arena", "line": "Defend your thesis against its strongest rival",
      "instructions": (
