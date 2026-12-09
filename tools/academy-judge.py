@@ -28,7 +28,7 @@ if len(a) < 3: sys.exit(__doc__)
 book = bm.read_epub(a[0])
 out, files = a[1], a[2:]
 system = bm.system(book)
-DIMS = ("voice", "faithful", "clarity", "pauses", "shape", "socrates")
+DIMS = ("voice", "faithful", "clarity", "pauses", "shape", "socrates", "pedagogy")
 ASK = """You are judging a lesson made for this book by an AI harness, so that the harness can be improved. Hold it to
 the bar of the example lesson and the guide above. Read it against the book.
 
@@ -38,14 +38,15 @@ the bar of the example lesson and the guide above. Read it against the book.
 
 Score each from 1 (fails) to 5 (as good as the example):
 - voice: a human teacher talking (whole thoughts, questions raised before they're answered, concrete), never an AI
-- faithful: what it says the author says is in the book and not bent; nothing important invented
-- clarity: a listener hearing it once, without the text, can follow it
-- pauses: the think questions are worth stopping for; each "plain" is true to its quotation; look_for is right
+- faithful: what it says the author says is in the book and not bent; nothing important invented; no later-chapter leakage
+- clarity: a listener hearing it once, without the text, can follow it (no aphorism stacking, double negatives, or lost pronouns)
+- pauses: pre-instruction predict guesses vs post-instruction diagnostic checks; each "plain" is true to its quote; look_for relies ONLY on what was already taught
 - shape: the opening puzzle, the order of ideas, the return at the end; the right length
-- socrates: the questions test understanding and point at the parts that teach them
+- socrates: the questions test understanding and point strictly at the parts that teach them
+- pedagogy: clear learning objectives, real misconception targeting (not all "any honest answer counts"), constructive alignment
 
 Answer with JSON only, in one ```json block:
-{"voice": N, "faithful": N, "clarity": N, "pauses": N, "shape": N, "socrates": N, "overall": N (1 to 10),
+{"voice": N, "faithful": N, "clarity": N, "pauses": N, "shape": N, "socrates": N, "pedagogy": N, "overall": N (1 to 10),
  "worst": [{"text": "a line of the lesson", "why": "…"}] (the three worst), "errors": ["each factual error about the book"],
  "harness": ["what to change in the writer's instructions or checks so this lesson would have come out better"]}"""
 lock = threading.Lock()
@@ -56,7 +57,7 @@ except (OSError, ValueError): pass
 
 def judge(path: str) -> None:
     art = json.load(open(path))
-    lesson = {k: art[k] for k in ("title", "question", "parts", "socrates") if k in art}
+    lesson = {k: art[k] for k in ("title", "question", "why_it_matters", "enduring_understanding", "objectives", "misconceptions", "parts", "socrates") if k in art}
     r = kindle_llm.ask(model, system, [{"role": "user", "content": ASK % json.dumps(lesson, ensure_ascii=False, indent=1)}], 32000, "medium", label=path)
     try: j = bm.parse_json(r.get("text", ""))
     except ValueError as e: j = {"err": "not JSON: %s" % e, "text": r.get("text", "")[-500:]}

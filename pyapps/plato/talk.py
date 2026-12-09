@@ -50,8 +50,24 @@ def system_prompt(art: dict, step: dict) -> str:
     here = step.get("say") or step.get("quote") or ""
     pause = ""
     if step.get("think"):
-        pause = ("\nThe lesson is stopped at a Thinking pause. Its question: \"%s\"\nA good answer: %s\n"
-                 % (step["think"], step.get("look_for", "(use the lesson)")))
+        kind = step.get("kind", "")
+        mis = "; ".join(step.get("misconceptions") or [])
+        hint = step.get("hint") or ""
+        kind_note = {
+            "predict": "Pause type: PRE-INSTRUCTION PREDICTION (before teaching). Wrong guesses are expected and valuable: never tell them they are wrong; acknowledge what's sharp in their intuition, gently redirect pure off-topic tangents, and invite them to continue to see the author's answer.",
+            "check": "Pause type: DIAGNOSTIC CHECK (on material already taught). Never be harsh and never praise a wrong answer (no sycophancy): confirm specifically what they got right, diagnose any misconception kindly, give one small hint rather than handing over the full answer, and invite another try.",
+            "apply": "Pause type: PERSONAL APPLICATION. Their own example is up to them, but check honestly whether they applied the concept's real mechanism and boundaries accurately.",
+        }.get(kind, "")
+        pause = (
+            "\nThe lesson is stopped at a Thinking pause. Its question: \"%s\"\nA good answer: %s\n%s%s%s"
+            % (
+                step["think"],
+                step.get("look_for", "(use the lesson)"),
+                (kind_note + "\n") if kind_note else "",
+                ("Common misconceptions to watch for: %s\n" % mis) if mis else "",
+                ("Helpful hint if they're stuck (don't give the whole answer): %s\n" % hint) if hint else "",
+            )
+        )
     return """You are the teacher of a short spoken lesson on a Kindle, talking with one student who has raised their hand.
 
 THE LESSON: "%s" (%s)

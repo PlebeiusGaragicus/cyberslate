@@ -1,27 +1,33 @@
 """
-bookmaker.py — a lesson series out of any DRM-free book (2026-12-09). The user: "I wonder if we can turn **any**
-book on device (DRM free, of course) into a book report or lesson series like our 'Wealth of Nations' book"; then
-"get the lessons to build on device with our studio server (or any provider model)".
+bookmaker.py — Compiler-pipeline lesson builder for the Academy (v2, 2026-12-09).
 
-Pure logic, no slate: the same code makes a series on the Kindle (the Academy, through app.llm_turn) and on the Mac
-(tools/academy-book.py, its requests sent by the Kindle with its keys). It's a harness for the Studio's own model
-(the user: "improve the ability for our default model to make these lessons … a pipeline where it checks its work,
-double checks book quotes … and has enough token budget to work"), so a lesson is made in steps, each checked:
+Turns any DRM-free source document (.epub, .txt, .md) of ANY length (short essay to 500k-word classic) into a
+pedagogically structured lesson series using modest local open-source models (KV-cache friendly, small scoped passes,
+never one-shotting a giant whole-book JSON).
 
-  1. read_epub(PATH): the book's chapters as text (refused if its text is encrypted: DRM).
-  2. Job.plan(): system(book) + plan_message() → the series (each lesson's title, question, what it covers).
-  3. Job.lesson(plan, k), each request with the same system text (a model's cache reads the book once):
-     a. the draft (maker.md says how; a finished lesson is the example);
-     b. the program's checks (check_lesson: the shape, a passage over one screen, an AI's phrases, every quotation
-        looked for word for word in the book; repair() first makes a near-miss quotation the book's exact passage),
-        faults sent back up to ROUNDS times;
-     c. the editor's review: the model, in a fresh conversation, reads the draft against the book (maker.md's "The
-        editor's check"), listing the claims it makes with the author's words that support each; the program looks
-        for every one in the book (review_issues: a claim without evidence is an issue);
-     d. the revision, in the draft's conversation, checked as in b; c and d up to REVIEWS times.
-  4. finish(): the artifact's id, series, order, its book and sources, the voice.
+Pipeline (pure Python stdlib — runs identically on the Mac driver and on the Kindle via app.llm_turn):
 
-Budgets are generous (PLAN_TOKENS …): a model that thinks at length must still have room to write.
+  Stage 0  index_book(book)        Deterministic parse into chapter -> section -> paragraph with stable para_ids
+                                   (c1.p003) and balanced chunks (~3,800 words max). Quotes are verified and word-exact
+                                   snapped against indexed paragraphs — never fuzzy-rewritten across semantic words.
+  Stage 1  extract_chunk()   [MAP] One chunk at a time (~4k–6k tokens) -> compact ReadingCard (concepts, claims,
+                                   examples, verified candidate quotes, likely misconceptions).
+  Stage 2  blueprint()    [REDUCE] All compact ReadingCards -> Backward-Design Course Blueprint (enduring
+                                   understandings, Bloom objectives, acyclic prerequisite DAG, target misconceptions,
+                                   in-scope chunks, explicit do_not_introduce terms).
+  Stage 3A outline_unit()          Scoped unit text only -> pedagogical arc (opening predict puzzle -> teaching parts ->
+                                   return) with para_id-verified verbatim quotes and objective-aligned pause slots.
+  Stage 3B write_narration()       Approved outline + maker.md -> spoken human narration (Grant Sanderson voice);
+                                   quotes spliced deterministically by index; stray em-dashes normalized in code;
+                                   faults fixed via surgical part-level repair, never full-lesson rewrites.
+  Stage 3C write_assessments()     Fed ONLY the finished narration (no rest-of-book!) -> typed pauses (predict / check /
+                                   apply) with misconceptions & hints, 4 Socrates oral-exam questions, and FSRS
+                                   retrieval cards. Guarantees assessments never test untaught material.
+  Stage 4  audit_unit()            Scoped fidelity + spoken-clarity + blind-learner audit against in-scope paragraphs,
+                                   applied via targeted part-level patching.
+
+Final artifacts stay 100% compatible with pyapps/plato/main.py and talk.py while adding structured pedagogy metadata
+(objectives, prerequisites, enduring_understanding, why_it_matters, misconceptions, typed pauses, retrieval cards).
 """
 import json
 import os
@@ -30,17 +36,41 @@ import re
 import unicodedata
 import zipfile
 from html.parser import HTMLParser
-from typing import TypedDict
+from typing import Any, Callable, TypedDict
 from xml.etree import ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXAMPLE = os.path.join(HERE, "artifacts", "smith-invisible-hand.json")
 VOICE = "mine:0ccfdfea1671"           # Micah v1 (voiceover.VOICE)
-SAY_MAX, QUOTE_MAX = 90, 85           # words: one screen; a brief quotation (maker.md says 80 to both)
-AI_WORDS = ("let's dive", "dive in", "delve", "tapestry", "in this lesson", "it's important to note", "it is important to note",
-            "in conclusion", "great question", "fascinating", "testament to", "navigate the", "embark", "in today's world",
-            "buckle up", "unpack", "\u2014")   # (the last: an em dash)
-SKIP = re.compile(r"^(cover|title|title page|half ?title|copyright|copyright page|contents|table of contents|index|dedication)$", re.I)
+
+SAY_MAX, QUOTE_MAX = 90, 85           # words per screen / quotation (maker.md targets 80)
+MIN_WORDS, MAX_WORDS = 750, 1750      # spoken narration length bounds
+CHUNK_MAX_WORDS = 3800                # ~5k tokens per chunk: fast & KV-friendly on modest local servers
+
+BLOOM_LEVELS = ("remember", "understand", "apply", "analyze", "evaluate", "create")
+PAUSE_KINDS = ("predict", "check", "apply")
+
+AI_WORDS = (
+    "let's dive", "dive in", "delve", "tapestry", "in this lesson", "it's important to note",
+    "it is important to note", "in conclusion", "great question", "fascinating", "testament to",
+    "navigate the", "embark", "in today's world", "buckle up", "unpack",
+)
+LESSON_REF_BAD = re.compile(r"\b(?:next|previous|earlier|last)\s+(?:section|chapter)\b", re.I)
+SKIP = re.compile(
+    r"^(cover|title|title page|half ?title|copyright|copyright page|contents|table of contents|index|dedication)$",
+    re.I,
+)
+SEC_HEAD = re.compile(r"^(?:section\s+)?(\d{1,4}|[IVXLCDM]{1,7})\.?$", re.I)
+
+# Sensible per-stage output budgets: generous for reasoning models, bounded to prevent 45-min runaway loops
+CARD_TOKENS = 12000
+BLUEPRINT_TOKENS = 20000
+OUTLINE_TOKENS = 16000
+NARRATION_TOKENS = 20000
+REPAIR_TOKENS = 12000
+ASSESS_TOKENS = 16000
+AUDIT_TOKENS = 16000
+PATCH_TOKENS = 14000
 
 
 class Chapter(TypedDict):
@@ -51,32 +81,80 @@ class Chapter(TypedDict):
 class Book(TypedDict):
     title: str
     by: str
-    year: int                         # first published, as the book says (0: not said)
-    file: str                         # the file's name
+    year: int                         # first published (0: unknown)
+    file: str                         # basename
     chapters: "list[Chapter]"
 
 
-class Lesson(TypedDict):              # one lesson of a plan
+class Para(TypedDict):
+    id: str                           # e.g. "c1.p003"
+    chapter: int                      # 1-based chapter index
+    chapter_title: str
+    section: str                      # section number/label if detected, else ""
+    text: str
+
+
+class Chunk(TypedDict):
+    id: str                           # e.g. "ch1a"
+    chapter: int
+    title: str
+    sections: str                     # e.g. "sections 1-11" or ""
+    para_ids: "list[str]"
+    words: int
+
+
+class Objective(TypedDict):
+    id: str                           # "o1", "o2", ...
+    bloom: str                        # BLOOM_LEVELS
+    statement: str
+
+
+class UnitPlan(TypedDict):
+    id: str                           # short slug
     title: str
     question: str
-    covers: str                       # which chapters (and sections) it's drawn from
-    sketch: str                       # what it teaches, in two or three sentences
+    why_it_matters: str
+    enduring_understanding: str
+    objectives: "list[Objective]"
+    prerequisites: "list[str]"        # earlier unit ids (DAG)
+    chunks: "list[str]"               # chunk ids in scope
+    covers: str                       # human-readable span
+    misconceptions: "list[str]"
+    do_not_introduce: "list[str]"     # later-unit concepts forbidden here
+    sketch: str
 
 
-class Plan(TypedDict):
-    series: str                       # "Reading Carse"
-    short: str                        # the book's short title, for the shelf
+class Blueprint(TypedDict):
+    series: str
+    short: str
     year: int
-    lessons: "list[Lesson]"
+    units: "list[UnitPlan]"
 
 
-class NotABook(Exception): pass
+class Ask(TypedDict):
+    label: str
+    system: str
+    messages: list
+    max_tokens: int
 
 
-# ---- the book ----
+class Answer(TypedDict, total=False):
+    text: str
+    message: dict
+    done: str
+    err: str
+    usage: dict
+    s: float
+
+
+class NotABook(Exception):
+    pass
+
+
+# ---- Stage 0: source reading (.epub, .txt, .md) & deterministic paragraph index ----
 
 class _Text(HTMLParser):
-    """An XHTML document's text: a paragraph a line, headings and breaks kept as lines; scripts and styles left out."""
+    """An XHTML document's text: one paragraph per line, scripts/styles excluded."""
     BLOCK = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "br", "tr", "section", "pre", "dt", "dd", "figcaption"}
 
     def __init__(self) -> None:
@@ -100,12 +178,35 @@ class _Text(HTMLParser):
         return "\n".join(l for l in lines if l)
 
 
-def _tag(e) -> str: return e.tag.rsplit("}", 1)[-1]
+def _tag(e) -> str:
+    return e.tag.rsplit("}", 1)[-1]
+
+
+def _toc(z: zipfile.ZipFile, nav: str, ncx: str) -> "dict[str, str]":
+    out: "dict[str, str]" = {}
+
+    def add(base: str, src: str, label: str) -> None:
+        href = posixpath.normpath(posixpath.join(posixpath.dirname(base), src.split("#", 1)[0]))
+        label = re.sub(r"\s+", " ", label).strip()
+        if label and href not in out: out[href] = label
+
+    try:
+        if nav:
+            for e in ET.fromstring(z.read(nav)).iter():
+                if _tag(e) == "a" and e.get("href"): add(nav, e.get("href"), "".join(e.itertext()))
+        elif ncx:
+            for e in ET.fromstring(z.read(ncx)).iter():
+                if _tag(e) == "navPoint":
+                    lab = next((("".join(x.itertext())) for x in e.iter() if _tag(x) == "text"), "")
+                    src = next((x.get("src") for x in e.iter() if _tag(x) == "content"), "")
+                    if src: add(ncx, src, lab)
+    except (KeyError, ET.ParseError):
+        pass
+    return out
 
 
 def read_epub(path: str) -> Book:
-    """The book at PATH (an EPUB) as chapters of text, in reading order, front and back matter left out. Raises
-    NotABook if it isn't an EPUB we can read, or its text is encrypted (DRM; obfuscated fonts are fine)."""
+    """Read a DRM-free EPUB into ordered chapters. Raises NotABook on DRM or unreadable package."""
     try: z = zipfile.ZipFile(path)
     except (OSError, zipfile.BadZipFile) as e: raise NotABook("not an EPUB: %s" % e)
     names = set(z.namelist())
@@ -113,17 +214,20 @@ def read_epub(path: str) -> Book:
     if "META-INF/encryption.xml" in names:
         enc = z.read("META-INF/encryption.xml").decode("utf-8", "replace")
         for uri in re.findall(r'URI="([^"]+)"', enc):
-            if not re.search(r"\.(otf|ttf|woff2?)$", uri, re.I): raise NotABook("it has DRM (its text is encrypted)")
+            if not re.search(r"\.(otf|ttf|woff2?)$", uri, re.I):
+                raise NotABook("it has DRM (its text is encrypted)")
     try:
         cont = ET.fromstring(z.read("META-INF/container.xml"))
         opf_path = next(e.get("full-path") for e in cont.iter() if _tag(e) == "rootfile")
         opf = ET.fromstring(z.read(opf_path))
-    except (KeyError, StopIteration, ET.ParseError) as e: raise NotABook("its package can't be read: %s" % e)
+    except (KeyError, StopIteration, ET.ParseError) as e:
+        raise NotABook("its package can't be read: %s" % e)
     base = posixpath.dirname(opf_path)
     meta = {}
     for e in opf.iter():
         t = _tag(e)
-        if t in ("title", "creator", "date") and t not in meta and (e.text or "").strip(): meta[t] = e.text.strip()
+        if t in ("title", "creator", "date") and t not in meta and (e.text or "").strip():
+            meta[t] = e.text.strip()
     items, spine, ncx, nav = {}, [], "", ""
     for e in opf.iter():
         t = _tag(e)
@@ -132,8 +236,10 @@ def read_epub(path: str) -> Book:
             items[e.get("id")] = href
             if e.get("media-type") == "application/x-dtbncx+xml": ncx = href
             if "nav" in (e.get("properties") or "").split(): nav = href
-        elif t == "itemref" and e.get("linear") != "no": spine.append(e.get("idref"))
-        elif t == "spine" and e.get("toc"): ncx = ncx or items.get(e.get("toc"), "")
+        elif t == "itemref" and e.get("linear") != "no":
+            spine.append(e.get("idref"))
+        elif t == "spine" and e.get("toc"):
+            ncx = ncx or items.get(e.get("toc"), "")
     labels = _toc(z, nav, ncx)
     chapters: "list[Chapter]" = []
     for idref in spine:
@@ -146,237 +252,1134 @@ def read_epub(path: str) -> Book:
         else: chapters[-1]["text"] += "\n" + text
     chapters = [c for c in chapters if len(c["text"].split()) >= 60 and not SKIP.match(c["title"].strip())]
     if not chapters: raise NotABook("no text in it")
-    for k, c in enumerate(chapters):   # (an untitled one is named by its first line)
+    for k, c in enumerate(chapters):
         c["text"] = c["text"].strip()
         if not c["title"]: c["title"] = c["text"].split("\n", 1)[0][:80] or "Part %d" % (k + 1)
     m = re.search(r"\d{4}", meta.get("date", ""))
-    return {"title": meta.get("title", os.path.basename(path)), "by": meta.get("creator", ""), "year": int(m.group()) if m else 0,
-            "file": os.path.basename(path), "chapters": chapters}
+    return {
+        "title": meta.get("title", os.path.basename(path)),
+        "by": meta.get("creator", ""),
+        "year": int(m.group()) if m else 0,
+        "file": os.path.basename(path),
+        "chapters": chapters,
+    }
 
 
-def _toc(z: zipfile.ZipFile, nav: str, ncx: str) -> "dict[str, str]":
-    """{a document's path: the first table-of-contents label pointing into it} (nav.xhtml, else toc.ncx)."""
-    out: "dict[str, str]" = {}
-    def add(base: str, src: str, label: str) -> None:
-        href = posixpath.normpath(posixpath.join(posixpath.dirname(base), src.split("#", 1)[0]))
-        label = re.sub(r"\s+", " ", label).strip()
-        if label and href not in out: out[href] = label
+def read_text_doc(path: str) -> Book:
+    """Read a plain text or Markdown document into chapters (splits on # / ## or 'Chapter ...' headings)."""
     try:
-        if nav:
-            for e in ET.fromstring(z.read(nav)).iter():
-                if _tag(e) == "a" and e.get("href"): add(nav, e.get("href"), "".join(e.itertext()))
-        elif ncx:
-            for e in ET.fromstring(z.read(ncx)).iter():
-                if _tag(e) == "navPoint":
-                    lab = next((("".join(x.itertext())) for x in e.iter() if _tag(x) == "text"), "")
-                    src = next((x.get("src") for x in e.iter() if _tag(x) == "content"), "")
-                    if src: add(ncx, src, lab)
-    except (KeyError, ET.ParseError): pass
-    return out
+        with open(path, encoding="utf-8", errors="replace") as f: raw = f.read()
+    except OSError as e:
+        raise NotABook("can't read %s: %s" % (path, e))
+    base = os.path.splitext(os.path.basename(path))[0].replace("_", " ").replace("-", " ").strip()
+    title, by, year = base or "Document", "", 0
+    chapters: "list[Chapter]" = []
+    cur_title, buf = "", []
+
+    def flush() -> None:
+        nonlocal buf
+        paras = [re.sub(r"[ \t]+", " ", b.strip()) for b in re.split(r"\n\s*\n", "\n".join(buf)) if b.strip()]
+        text = "\n".join(paras)
+        if len(text.split()) >= 40:
+            chapters.append({"title": cur_title or ("Part %d" % (len(chapters) + 1)), "text": text})
+        buf = []
+
+    for line in raw.splitlines():
+        s = line.strip()
+        m_md = re.match(r"^(#{1,2})\s+(.+)$", s)
+        m_ch = re.match(r"^(?:CHAPTER|BOOK|PART)\s+[0-9IVXLCDM]+(?:[:.\s-].*)?$", s, re.I)
+        if m_md:
+            if m_md.group(1) == "#" and not chapters and not buf:
+                title = m_md.group(2).strip()
+                continue
+            flush()
+            cur_title = m_md.group(2).strip()
+        elif m_ch and len(s) < 100:
+            flush()
+            cur_title = s
+        else:
+            buf.append(line)
+    flush()
+    if not chapters:
+        text = "\n".join(l.strip() for l in raw.splitlines() if l.strip())
+        if len(text.split()) < 20: raise NotABook("no text in %s" % path)
+        chapters = [{"title": title, "text": text}]
+    return {"title": title, "by": by, "year": year, "file": os.path.basename(path), "chapters": chapters}
 
 
-def words(book: Book) -> int: return sum(len(c["text"].split()) for c in book["chapters"])
+def read_source(path: str) -> Book:
+    """Read an EPUB, Markdown, or plain-text source document."""
+    if path.lower().endswith(".epub"): return read_epub(path)
+    return read_text_doc(path)
+
+
+def words(book: Book) -> int:
+    return sum(len(c["text"].split()) for c in book["chapters"])
 
 
 def book_text(book: Book) -> str:
-    """The whole book as the model reads it: each chapter under a marked heading (what a lesson's cite names)."""
+    """Whole book with chapter headings (kept for academy-judge.py compatibility)."""
     head = "%s\nby %s%s\n" % (book["title"], book["by"] or "an unknown author", " (%d)" % book["year"] if book["year"] else "")
     return head + "".join("\n\n=== %s ===\n\n%s" % (c["title"], c["text"]) for c in book["chapters"])
 
 
-# ---- quotations, looked for word for word ----
+# ---- Text normalization & word-exact quote verification ----
 
-_TR = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'", "\u201c": '"', "\u201d": '"',
-                     "\u201e": '"', "\u2033": '"', "\u2013": "-", "\u2014": "-", "\u2012": "-", "\u2010": "-", "\u2011": "-",
-                     "\u00ad": None, "\u2026": "..."})
+_TR = str.maketrans({
+    "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'",
+    "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2033": '"',
+    "\u2013": "-", "\u2014": "-", "\u2012": "-", "\u2010": "-", "\u2011": "-",
+    "\u00ad": None, "\u2026": "...",
+})
 
 
 def norm(s: str) -> str:
-    """For finding a quotation: the same letters, words and punctuation; quotes, dashes, case and spaces don't count."""
     s = unicodedata.normalize("NFKC", s).translate(_TR).lower()
     s = re.sub(r"\s*-+\s*", "-", s)
-    s = re.sub(r"[\"']", "", s)   # (a quotation's own marks, and an apostrophe's kind, aren't the author's words)
+    s = re.sub(r"[\"']", "", s)
     return re.sub(r"\s+", " ", s).strip()
 
 
+def _word_spans(text: str) -> "list[tuple[str, int, int]]":
+    """Return [(normalized_word, start_idx, end_idx)] in original TEXT for safe word-exact substring snapping."""
+    out = []
+    for m in re.finditer(r"[A-Za-z0-9]+(?:['\u2019-][A-Za-z0-9]+)*", text):
+        w = unicodedata.normalize("NFKC", m.group(0)).translate(_TR).lower().replace("'", "")
+        if w: out.append((w, m.start(), m.end()))
+    return out
+
+
+def snap_exact_words(quote: str, source: str) -> "str | None":
+    """If QUOTE's exact word sequence appears verbatim in SOURCE (differing only in punctuation, dashes, quotes, or
+    casing), return the exact substring from SOURCE (including trailing sentence punctuation if present). Never alters
+    a single word — returns None if any word differs."""
+    q_words = [w for w, _, _ in _word_spans(quote)]
+    if len(q_words) < 3: return None
+    spans = _word_spans(source)
+    n = len(q_words)
+    for i in range(len(spans) - n + 1):
+        if all(spans[i + j][0] == q_words[j] for j in range(n)):
+            a, b = spans[i][1], spans[i + n - 1][2]
+            while b < len(source) and source[b] in ".!?": b += 1
+            return source[a:b].strip()
+    return None
+
+
 class Quotes:
-    """The book, made ready for finding quotations in it: the whole text for an exact search, and its sentences for
-    the nearest passage when a quotation isn't exact (a model's near-miss: a word changed, a comma moved)."""
+    """Legacy whole-book quote checker (kept for compatibility with check_lesson / external tools)."""
 
     def __init__(self, book: Book) -> None:
         self.text = norm(" ".join(c["text"] for c in book["chapters"]))
-        self.sents: "list[str]" = []
-        for c in book["chapters"]:
-            self.sents += [x.strip() for x in re.split(r"(?<=[.!?])[\"'\u201d\u2019)]?\s+|\n+", c["text"]) if x.strip()]
-        self.nsents = [norm(x) for x in self.sents]
-        self.words = [set(re.findall(r"[a-z0-9']+", x)) for x in self.nsents]
 
     def missing(self, quote: str) -> "list[str]":
-        """The pieces of QUOTE not found in the book (none: it's the author's words). An ellipsis or [an insertion]
-        splits it; each piece of three words or more is looked for."""
         out = []
         for piece in re.split(r"\.\.\.|\u2026|\[[^\]]*\]", quote):
             p = norm(piece).strip(" ,;:.!?-")
             if len(p.split()) >= 3 and p not in self.text: out.append(piece.strip())
         return out
 
-    def nearest(self, piece: str) -> "tuple[float, str]":
-        """The book's passage (one to three whole sentences) most like PIECE, and how alike (0 to 1)."""
-        import difflib
-        q = norm(piece)
-        qw = set(re.findall(r"[a-z0-9']+", q))
-        if not qw: return 0.0, ""
-        cands = []
-        for i in range(len(self.sents)):
-            for n in (1, 2, 3):
-                if i + n > len(self.sents): break
-                w = set().union(*self.words[i:i + n])
-                cands.append((len(qw & w) / len(qw | w), i, n))
-        cands.sort(reverse=True)
-        best = (0.0, "")
-        for _, i, n in cands[:25]:
-            r = difflib.SequenceMatcher(None, q, " ".join(self.nsents[i:i + n]), autojunk=False).ratio()
-            if r > best[0]: best = (r, " ".join(self.sents[i:i + n]))
-        return best
 
-    def found(self, text: str) -> bool:
-        """TEXT is the book's words: exactly, or as one of its passages but for a few characters."""
-        return not self.missing(text) or self.nearest(text)[0] >= REPAIR
+class BookIndex:
+    """Deterministic paragraph-anchored index of a Book (Stage 0). Enables O(1) para_id lookup, scoped rendering,
+    accurate automatic citations, and 100%-safe word-exact quote verification without semantic drift."""
+
+    def __init__(self, book: Book, max_chunk_words: int = CHUNK_MAX_WORDS) -> None:
+        self.book = book
+        self.paras: "dict[str, Para]" = {}
+        self.para_order: "list[str]" = []
+        self.chunks: "list[Chunk]" = []
+        self.chunk_map: "dict[str, Chunk]" = {}
+        self.para_to_chunk: "dict[str, str]" = {}
+
+        for ch_idx, ch in enumerate(book["chapters"], 1):
+            lines = [l.strip() for l in ch["text"].split("\n") if l.strip()]
+            ch_paras: "list[Para]" = []
+            cur_sec = ""
+            pnum = 0
+            for line in lines:
+                m = SEC_HEAD.match(line)
+                if m and len(line) <= 16:
+                    cur_sec = m.group(1)
+                    continue
+                pnum += 1
+                pid = "c%d.p%03d" % (ch_idx, pnum)
+                p: Para = {
+                    "id": pid,
+                    "chapter": ch_idx,
+                    "chapter_title": ch["title"],
+                    "section": cur_sec,
+                    "text": line,
+                }
+                ch_paras.append(p)
+                self.paras[pid] = p
+                self.para_order.append(pid)
+
+            # Group chapter paragraphs into balanced chunks, preferring section boundaries
+            groups: "list[list[Para]]" = []
+            cur: "list[Para]" = []
+            cur_w = 0
+            for i, p in enumerate(ch_paras):
+                pw = len(p["text"].split())
+                prev_sec = ch_paras[i - 1]["section"] if i else p["section"]
+                at_sec_boundary = bool(cur and p["section"] and p["section"] != prev_sec)
+                if cur and (cur_w + pw > max_chunk_words or (at_sec_boundary and cur_w >= int(max_chunk_words * 0.7))):
+                    groups.append(cur)
+                    cur, cur_w = [], 0
+                cur.append(p)
+                cur_w += pw
+            if cur: groups.append(cur)
+
+            # Merge tiny trailing chunk (<600 words) into previous chunk if it stays modest
+            if len(groups) >= 2:
+                last_w = sum(len(p["text"].split()) for p in groups[-1])
+                prev_w = sum(len(p["text"].split()) for p in groups[-2])
+                if last_w < 600 and prev_w + last_w <= int(max_chunk_words * 1.25):
+                    groups[-2].extend(groups.pop())
+
+            for g_idx, g in enumerate(groups):
+                cid = "ch%d" % ch_idx if len(groups) == 1 else "ch%d%s" % (ch_idx, chr(ord("a") + g_idx))
+                secs = [p["section"] for p in g if p["section"]]
+                sec_span = ""
+                if secs:
+                    sec_span = "section %s" % secs[0] if secs[0] == secs[-1] else "sections %s-%s" % (secs[0], secs[-1])
+                chunk: Chunk = {
+                    "id": cid,
+                    "chapter": ch_idx,
+                    "title": ch["title"],
+                    "sections": sec_span,
+                    "para_ids": [p["id"] for p in g],
+                    "words": sum(len(p["text"].split()) for p in g),
+                }
+                self.chunks.append(chunk)
+                self.chunk_map[cid] = chunk
+                for pid in chunk["para_ids"]:
+                    self.para_to_chunk[pid] = cid
+
+    def cite_for(self, para_id: str) -> str:
+        p = self.paras.get(para_id)
+        if not p: return ""
+        short_ch = p["chapter_title"].split(":", 1)[0].strip()
+        return "%s, section %s" % (short_ch, p["section"]) if p["section"] else short_ch
+
+    def render_chunk(self, chunk_id: str) -> str:
+        c = self.chunk_map[chunk_id]
+        head = "=== %s (%s%s) ===" % (c["title"], c["id"], ", " + c["sections"] if c["sections"] else "")
+        out = [head]
+        last_sec = None
+        for pid in c["para_ids"]:
+            p = self.paras[pid]
+            if p["section"] and p["section"] != last_sec:
+                out.append("-- Section %s --" % p["section"])
+                last_sec = p["section"]
+            out.append("[%s] %s" % (pid, p["text"]))
+        return "\n".join(out)
+
+    def render_chunks(self, chunk_ids: "list[str]") -> str:
+        return "\n\n".join(self.render_chunk(cid) for cid in chunk_ids if cid in self.chunk_map)
+
+    def verify_quote(
+        self,
+        para_id: str,
+        quote: str,
+        allowed_chunks: "set[str] | None" = None,
+    ) -> "tuple[bool, str, str]":
+        """Verify QUOTE against PARA_ID (and adjacent paragraph if multi-paragraph).
+        Returns (ok, verbatim_quote, error_message). Word-exact snaps punctuation/casing safely; never alters words."""
+        if para_id not in self.paras:
+            return False, quote, "para_id %r does not exist" % para_id
+        if allowed_chunks is not None and self.para_to_chunk.get(para_id) not in allowed_chunks:
+            return False, quote, "para_id %r is outside this unit's chunks (%s)" % (para_id, sorted(allowed_chunks))
+        idx = self.para_order.index(para_id)
+        p_text = self.paras[para_id]["text"]
+        window = p_text
+        if idx + 1 < len(self.para_order):
+            nxt = self.para_order[idx + 1]
+            if allowed_chunks is None or self.para_to_chunk.get(nxt) in allowed_chunks:
+                window = p_text + " " + self.paras[nxt]["text"]
+
+        if re.search(r"\.\.\.|\u2026|\[[^\]]+\]", quote):
+            pieces = [x.strip() for x in re.split(r"\.\.\.|\u2026|\[[^\]]*\]", quote) if len(norm(x).split()) >= 3]
+            if pieces and all(snap_exact_words(pc, window) is not None for pc in pieces):
+                return True, quote.strip(), ""
+            return False, quote, "spliced quote not found verbatim in [%s]. Exact paragraph: %r" % (para_id, p_text[:320])
+
+        snapped = snap_exact_words(quote, p_text) or snap_exact_words(quote, window)
+        if snapped:
+            return True, snapped, ""
+        # Fallback: check if quote actually lives in another paragraph of the allowed chunks (wrong para_id)
+        if allowed_chunks is not None:
+            for cid in allowed_chunks:
+                for pid in self.chunk_map[cid]["para_ids"]:
+                    s2 = snap_exact_words(quote, self.paras[pid]["text"])
+                    if s2:
+                        return False, quote, "quote was found in [%s], not [%s]; update para_id to %r" % (pid, para_id, pid)
+        return False, quote, "quote not found word-for-word in [%s]. Exact paragraph: %r" % (para_id, p_text[:320])
 
 
-REPAIR = 0.93                         # a quotation this like one of the book's passages is made that passage
+# ---- Deterministic spoken-text normalization & JSON parsing ----
+
+def normalize_spoken(text: str) -> str:
+    """Clean trivial typography (em/en dashes, double spaces) deterministically so formatting slips cost 0 retries."""
+    t = text.replace("\u2014", ", ").replace("\u2013", ", ")
+    t = re.sub(r"\s+,", ",", t)
+    t = re.sub(r",\s*,+", ",", t)
+    return re.sub(r"[ \t]+", " ", t).strip()
 
 
-def repair(a: dict, quotes: Quotes) -> "list[str]":
-    """A quotation of lesson A that is nearly one of the book's passages (a word or a mark off, no ellipsis) is made
-    exactly that passage: the program's own double check, so a model's slip costs no round. Says what it changed."""
-    out = []
-    for p in a.get("parts") or []:
-        for s in (p.get("flow") or []) if isinstance(p, dict) else []:
-            q = s.get("quote") if isinstance(s, dict) else None
-            if not isinstance(q, str) or not quotes.missing(q) or re.search(r"\.\.\.|\u2026|\[", q): continue
-            r, best = quotes.nearest(q)
-            if r >= REPAIR and abs(len(best) - len(q)) <= 0.15 * len(q):
-                s["quote"] = best
-                out.append("%r → %r" % (q, best))
-    return out
-
-
-# ---- the requests ----
-
-def system(book: Book) -> str:
-    """The system text of every request for one book: how to write (maker.md), a finished lesson as the example, and
-    the book. The same for the plan and every lesson, so a model's cache reads the book once."""
-    with open(os.path.join(HERE, "maker.md"), encoding="utf-8") as f: guide = f.read()
-    with open(EXAMPLE, encoding="utf-8") as f: ex = json.load(f)
-    for k in ("id", "series", "order", "book", "pin", "sources", "voice"): ex.pop(k, None)
-    return ("%s\n\n## An example: a finished lesson from another series (Adam Smith's The Wealth of Nations)\n\n"
-            "Its quality is the bar: the voice, the length of a passage, the pauses. Its subject is not yours.\n\n"
-            "```json\n%s\n```\n\n## The book\n\n<book>\n%s\n</book>\n"
-            % (guide.strip(), json.dumps(ex, ensure_ascii=False, indent=1), book_text(book)))
-
-
-def plan_message(book: Book) -> str:
-    n = words(book)
-    want = "5 to 8" if n < 60000 else "8 to 12" if n < 200000 else "10 to 16"
-    return ("Plan a series of %s lessons that together teach this book's central ideas, in an order a newcomer can "
-            "follow (usually the book's own). Each lesson answers one real question a curious reader would ask, and "
-            "is drawn from a stretch of the book you name. No two lessons teach the same idea.\n\n"
-            "Answer with JSON only, in one ```json block:\n"
-            '{"series": "Reading AUTHOR\'S SURNAME", "short": "the book\'s short title", "year": YEAR FIRST PUBLISHED '
-            '(0 if you don\'t know), "lessons": [{"title": "a few words", "question": "the question it answers, as '
-            'the listener would ask it", "covers": "which chapters (and sections)", "sketch": "what it teaches, two '
-            'or three sentences"}]}' % want)
-
-
-def lesson_message(plan: Plan, k: int) -> str:
-    lines = ["%d. %s: %s (%s) %s" % (i + 1, l["title"], l["question"], l["covers"], l["sketch"]) for i, l in enumerate(plan["lessons"])]
-    l = plan["lessons"][k]
-    return ("The series, %s:\n%s\n\nWrite lesson %d, \"%s\".\nIts question: %s\nIt covers: %s\nWhat it teaches: %s\n\n"
-            "Draw it from those pages: an idea from pages outside them belongs to the lesson that covers it. You may "
-            "point briefly back to what an earlier lesson taught, or ahead to a later one, by what the plan above says it "
-            "teaches. "
-            "Answer with the lesson as JSON only, in one ```json block, in the example's shape: "
-            '{"title", "question", "parts": [{"id", "title", "flow": [...]}], "socrates": [...]}; '
-            'every quotation\'s "source" is "book".'
-            % (plan["series"], "\n".join(lines), k + 1, l["title"], l["question"], l["covers"], l["sketch"]))
-
-
-def fix_message(faults: "list[str]") -> str:
-    return ("Your lesson has these problems:\n- %s\n\nFix them all and send the whole lesson again as JSON only, in one "
-            "```json block. A quotation not found in the book: find the author's exact words in the book text and copy "
-            "them character for character, or choose another passage." % "\n- ".join(faults))
-
-
-def review_message(plan: Plan, k: int, draft: dict) -> str:
-    l = plan["lessons"][k]
-    lines = ["%d. %s: %s (%s) %s" % (i + 1, x["title"], x["question"], x["covers"], x["sketch"]) for i, x in enumerate(plan["lessons"])]
-    return ("You are the editor now (see \"The editor's check\"). The series, %s:\n%s\n\nThe draft of lesson %d, \"%s\" "
-            "(it covers %s):\n```json\n%s\n```\n\n"
-            "First list the claims the narration makes about what the author says or argues (the ten that matter most), "
-            "each with the author's words from the book that support it, copied character for character (a sentence or "
-            "two; \"\" if you can't find any). A program looks for each in the book. Then list the problems.\n\n"
-            "Answer with JSON only, in one ```json block:\n"
-            '{"claims": [{"where": PART ID, "claim": "…", "evidence": "the author\'s exact words"}], '
-            '"issues": [{"where": PART ID, "problem": "…", "fix": "…"}]}'
-            % (plan["series"], "\n".join(lines), k + 1, l["title"], l["covers"], json.dumps(draft, ensure_ascii=False, indent=1)))
-
-
-def check_review(r) -> "list[str]":
-    if not isinstance(r, dict) or not isinstance(r.get("claims"), list) or not isinstance(r.get("issues"), list):
-        return ['the review must be {"claims": [...], "issues": [...]}']
-    return []
-
-
-def review_issues(r: dict, quotes: "Quotes") -> "list[str]":
-    """The editor's problems, and each claim whose evidence isn't in the book (the program's double check)."""
-    out = []
-    for c in r["claims"]:
-        if not isinstance(c, dict) or not isinstance(c.get("claim"), str): continue
-        ev = c.get("evidence") if isinstance(c.get("evidence"), str) else ""
-        if not ev.strip() or not quotes.found(ev):
-            out.append("(%s) UNSUPPORTED: %s. No passage of the book says it%s. Find what the author actually says and "
-                       "follow it, or present it plainly as your own reading, or drop it."
-                       % (c.get("where", "?"), c["claim"].rstrip(". "), " (the evidence given isn't in the book)" if ev.strip() else ""))
-    for i in r["issues"]:
-        if isinstance(i, dict) and isinstance(i.get("problem"), str):
-            out.append("(%s) %s%s" % (i.get("where", "?"), i["problem"], " Fix: %s" % i["fix"] if isinstance(i.get("fix"), str) and i["fix"] else ""))
-    return out
-
-
-def revise_message(issues: "list[str]") -> str:
-    return ("An editor read your lesson against the book and found these problems:\n- %s\n\nRevise the lesson to fix "
-            "every one; keep everything that works. Send the whole lesson again as JSON only, in one ```json block."
-            % "\n- ".join(issues))
-
-
-def parse_json(text: str):
-    """The JSON a model answered with: its ```json block, else the first {…} in it. Raises ValueError."""
+def parse_json(text: str) -> Any:
+    """Extract JSON from a ```json block or outermost {...}."""
     m = re.search(r"```(?:json)?\s*\n(.*?)\n```", text, re.S)
     s = m.group(1) if m else text[text.find("{"):text.rfind("}") + 1]
     return json.loads(s)
 
 
-# ---- the checks ----
-
-def check_plan(p) -> "list[str]":
-    if not isinstance(p, dict): return ["the plan isn't a JSON object"]
-    out = ["the plan has no %s" % k for k in ("series", "short") if not isinstance(p.get(k), str) or not p[k].strip()]
-    ls = p.get("lessons")
-    if not isinstance(ls, list) or len(ls) < 2: return out + ["the plan has fewer than two lessons"]
-    for i, l in enumerate(ls):
-        if not isinstance(l, dict) or any(not isinstance(l.get(k), str) or not l[k].strip() for k in ("title", "question", "covers", "sketch")):
-            out.append("lesson %d lacks a title, question, covers or sketch" % (i + 1))
-    return out
+def _wc(s: str) -> int:
+    return len(s.split())
 
 
-def _wc(s: str) -> int: return len(s.split())
+def _guide_text() -> str:
+    with open(os.path.join(HERE, "maker.md"), encoding="utf-8") as f:
+        return f.read().strip()
 
 
-def check_lesson(a, quotes: Quotes) -> "list[str]":
-    """What's wrong with lesson A (empty: nothing): its shape, the length of a passage or a quotation, a phrase an AI
-    would use, and every quotation that isn't the book's own words."""
-    if not isinstance(a, dict): return ["the lesson isn't a JSON object"]
+def system(book: Book) -> str:
+    """Legacy whole-book system text (kept for academy-judge.py compatibility)."""
+    with open(EXAMPLE, encoding="utf-8") as f: ex = json.load(f)
+    for k in ("id", "series", "order", "book", "pin", "sources", "voice"): ex.pop(k, None)
+    return (
+        "%s\n\n## An example: a finished lesson (Adam Smith's The Wealth of Nations)\n\n"
+        "```json\n%s\n```\n\n## The book\n\n<book>\n%s\n</book>\n"
+        % (_guide_text(), json.dumps(ex, ensure_ascii=False, indent=1), book_text(book))
+    )
+
+
+# ---- Stage 1 (Map): Chapter/Chunk Reading Cards ----
+
+STAGE1_SYS = (
+    "You are a careful scholarly extractor building structured Reading Cards from one chunk of a source document. "
+    "Every paragraph is tagged with [para_id], e.g. [c1.p004]. Only extract what is genuinely in this chunk. "
+    "Never invent outside biography or facts. Copy candidate quotes CHARACTER FOR CHARACTER from the tagged paragraph. "
+    "Respond with JSON only, inside one ```json block."
+)
+
+
+def extract_chunk_prompt(book: Book, index: BookIndex, chunk_id: str) -> str:
+    c = index.chunk_map[chunk_id]
+    return (
+        "Book: \"%s\" by %s.\n"
+        "Extract a compact Reading Card for chunk %s (%s%s).\n\n"
+        "Source text:\n<chunk>\n%s\n</chunk>\n\n"
+        "Return JSON only:\n"
+        "{\n"
+        '  "chunk_id": "%s",\n'
+        '  "summary": "2-3 crisp sentences of what the author argues in this chunk",\n'
+        '  "concepts": [{"term": "...", "definition": "author\'s exact sense", "para_id": "..."}],\n'
+        '  "claims": [{"claim": "core claim or argument step", "para_id": "..."}],\n'
+        '  "examples": [{"example": "author\'s own concrete example or analogy", "para_id": "..."}],\n'
+        '  "quotes": [{"para_id": "...", "text": "verbatim 1-3 whole sentences, <=80 words", "why": "why it matters"}],\n'
+        '  "misconceptions": [{"wrong_idea": "what an adult reader commonly misunderstands", "correction": "what the author actually says", "para_id": "..."}]\n'
+        "}\n"
+        "Aim for 3-6 concepts, 4-8 claims, 2-5 examples, 3-6 verbatim quotes, and 2-4 misconceptions."
+        % (book["title"], book["by"] or "unknown author", chunk_id, c["title"],
+           ", " + c["sections"] if c["sections"] else "", index.render_chunk(chunk_id), chunk_id)
+    )
+
+
+def check_card(card: Any, index: BookIndex, chunk_id: str) -> "list[str]":
+    if not isinstance(card, dict): return ["Reading Card must be a JSON object"]
+    allowed = {chunk_id}
+    valid_pids = set(index.chunk_map[chunk_id]["para_ids"])
+    faults: "list[str]" = []
+    if not isinstance(card.get("summary"), str) or len(card["summary"].split()) < 10:
+        faults.append("summary must be 2-3 clear sentences")
+    for field in ("concepts", "claims", "quotes", "misconceptions"):
+        if not isinstance(card.get(field), list) or not card[field]:
+            faults.append("%s must be a non-empty list" % field)
+    for field in ("concepts", "claims", "examples", "misconceptions"):
+        for item in card.get(field) or []:
+            if not isinstance(item, dict): faults.append("an item in %s is not an object" % field); continue
+            pid = item.get("para_id", "")
+            if pid not in valid_pids:
+                faults.append("%s references invalid para_id %r (must be in %s)" % (field, pid, chunk_id))
+    for q in card.get("quotes") or []:
+        if not isinstance(q, dict) or not isinstance(q.get("text"), str) or not isinstance(q.get("para_id"), str):
+            faults.append("a quote item lacks para_id or text"); continue
+        if _wc(q["text"]) > QUOTE_MAX:
+            faults.append("quote in [%s] is %d words (max 80)" % (q["para_id"], _wc(q["text"])))
+            continue
+        ok, snapped, err = index.verify_quote(q["para_id"], q["text"], allowed)
+        if ok: q["text"] = snapped
+        else: faults.append("quote check failed: %s" % err)
+    card["chunk_id"] = chunk_id
+    return faults
+
+
+# ---- Stage 2 (Reduce): Backward-Design Course Blueprint ----
+
+STAGE2_SYS = (
+    "You are a curriculum architect using Backward Design (Wiggins & McTighe), Bloom's Taxonomy (revised), and "
+    "Andragogy (Knowles). Given compact Reading Cards for every chunk of a book, design an ordered sequence of "
+    "focused lessons with explicit learning objectives, an acyclic prerequisite graph, common misconceptions, and "
+    "strict chunk scope boundaries so no lesson leaks concepts from later lessons. "
+    "Respond with JSON only, inside one ```json block."
+)
+
+
+def _fix_series_case(s: str) -> str:
+    """Fix ALL-CAPS surname artifacts like 'Reading CARSE' -> 'Reading Carse'."""
+    parts = s.split()
+    return " ".join(p.title() if len(p) >= 3 and p.isupper() else p for p in parts)
+
+
+def blueprint_prompt(book: Book, index: BookIndex, cards: "list[dict]") -> str:
+    n = words(book)
+    want = "3 to 5" if n < 15000 else "5 to 8" if n < 60000 else "8 to 12" if n < 200000 else "10 to 16"
+    compact = []
+    for c in index.chunks:
+        card = next((x for x in cards if x.get("chunk_id") == c["id"]), {})
+        terms = [x.get("term", "") for x in card.get("concepts", [])[:8] if isinstance(x, dict)]
+        claims = [x.get("claim", "") for x in card.get("claims", [])[:6] if isinstance(x, dict)]
+        mis = [x.get("wrong_idea", "") for x in card.get("misconceptions", [])[:4] if isinstance(x, dict)]
+        compact.append({
+            "chunk_id": c["id"], "chapter": c["title"], "sections": c["sections"], "words": c["words"],
+            "summary": card.get("summary", ""), "concepts": terms, "claims": claims, "misconceptions": mis,
+        })
+    return (
+        "Book: \"%s\" by %s (%s). Total words: %d.\n"
+        "Design a Backward-Design Course Blueprint of %s units in reading order covering ALL chunks without gaps or "
+        "jumping backward. Each unit covers 1 or 2 adjacent chunks.\n\n"
+        "Reading Cards:\n```json\n%s\n```\n\n"
+        "Return JSON only:\n"
+        "{\n"
+        '  "series": "Reading Surname (Title Case, e.g. Reading Carse)",\n'
+        '  "short": "Short book title",\n'
+        '  "year": %d,\n'
+        '  "units": [\n'
+        "    {\n"
+        '      "id": "short-slug",\n'
+        '      "title": "Short engaging title",\n'
+        '      "question": "One real question a curious adult would ask",\n'
+        '      "why_it_matters": "1-2 sentences: why an adult cares in real life",\n'
+        '      "enduring_understanding": "The lasting transferable insight",\n'
+        '      "objectives": [\n'
+        '        {"id": "o1", "bloom": "understand|apply|analyze|evaluate", "statement": "Measurable verb-first objective"}\n'
+        "      ],\n"
+        '      "prerequisites": ["earlier-unit-id"],\n'
+        '      "chunks": ["ch1a"],\n'
+        '      "covers": "Chapter One, sections 1-11",\n'
+        '      "misconceptions": ["Specific wrong assumption adults bring or form"],\n'
+        '      "do_not_introduce": ["Key concepts belonging strictly to LATER units"],\n'
+        '      "sketch": "2-3 sentences of what this unit teaches"\n'
+        "    }\n"
+        "  ]\n"
+        "}\n"
+        "Rules:\n"
+        "- 2 to 4 objectives per unit using valid Bloom levels (%s).\n"
+        "- prerequisites may only reference EARLIER unit ids (valid DAG, no forward references).\n"
+        "- Every chunk_id must be assigned to a unit in order; do not skip chunks.\n"
+        "- do_not_introduce: list 3-6 specific terms from LATER chunks that this unit must NOT leak early."
+        % (book["title"], book["by"] or "unknown author", book["year"] or "year unknown", n, want,
+           json.dumps(compact, ensure_ascii=False, indent=1), book["year"], ", ".join(BLOOM_LEVELS))
+    )
+
+
+def check_blueprint(bp: Any, index: BookIndex) -> "list[str]":
+    if not isinstance(bp, dict): return ["blueprint must be a JSON object"]
+    faults: "list[str]" = []
+    for k in ("series", "short"):
+        if not isinstance(bp.get(k), str) or not bp[k].strip(): faults.append("blueprint lacks %s" % k)
+    if isinstance(bp.get("series"), str):
+        bp["series"] = _fix_series_case(bp["series"])
+    units = bp.get("units")
+    if not isinstance(units, list) or len(units) < 2:
+        return faults + ["blueprint must have at least 2 units"]
+
+    seen_ids: "set[str]" = set()
+    covered_chunks: "set[str]" = set()
+    valid_chunks = set(index.chunk_map.keys())
+    for i, u in enumerate(units):
+        where = "unit %d" % (i + 1)
+        if not isinstance(u, dict): faults.append("%s is not an object" % where); continue
+        uid = u.get("id")
+        if not isinstance(uid, str) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", uid):
+            faults.append("%s id %r must be a lowercase slug" % (where, uid))
+        elif uid in seen_ids:
+            faults.append("duplicate unit id %r" % uid)
+        for k in ("title", "question", "why_it_matters", "enduring_understanding", "covers", "sketch"):
+            if not isinstance(u.get(k), str) or not u[k].strip():
+                faults.append("%s lacks %s" % (where, k))
+        objs = u.get("objectives")
+        if not isinstance(objs, list) or len(objs) < 2 or len(objs) > 4:
+            faults.append("%s must have 2 to 4 objectives" % where)
+        else:
+            oids = set()
+            for o in objs:
+                if not isinstance(o, dict) or not isinstance(o.get("id"), str) or not isinstance(o.get("statement"), str):
+                    faults.append("%s has a malformed objective" % where); continue
+                if o.get("bloom") not in BLOOM_LEVELS:
+                    faults.append("%s objective %r has invalid bloom %r" % (where, o["id"], o.get("bloom")))
+                if o["id"] in oids: faults.append("%s duplicate objective id %r" % (where, o["id"]))
+                oids.add(o["id"])
+        prereqs = u.get("prerequisites")
+        if not isinstance(prereqs, list):
+            faults.append("%s prerequisites must be a list" % where)
+        else:
+            bad_p = [p for p in prereqs if p not in seen_ids]
+            if bad_p: faults.append("%s prerequisites %s must refer only to earlier units" % (where, bad_p))
+        chs = u.get("chunks")
+        if not isinstance(chs, list) or not chs:
+            faults.append("%s must name at least one chunk id" % where)
+        else:
+            bad_c = [c for c in chs if c not in valid_chunks]
+            if bad_c: faults.append("%s has unknown chunk ids: %s" % (where, bad_c))
+            else: covered_chunks.update(chs)
+        if not isinstance(u.get("misconceptions"), list) or not u["misconceptions"]:
+            faults.append("%s must list at least one target misconception" % where)
+        if not isinstance(u.get("do_not_introduce"), list):
+            u["do_not_introduce"] = []
+        if isinstance(uid, str): seen_ids.add(uid)
+
+    missing_chunks = [c["id"] for c in index.chunks if c["id"] not in covered_chunks]
+    if missing_chunks:
+        faults.append("these chunks were not assigned to any unit: %s" % ", ".join(missing_chunks))
+    return faults
+
+
+# ---- Stage 3A: Scoped Lesson Architecture & Verbatim Quote Binding ----
+
+STAGE3A_SYS = (
+    "You are an instructional designer planning ONE spoken lesson from scoped source paragraphs. "
+    "Every learning objective must be taught AND checked. Every quotation MUST be copied CHARACTER FOR CHARACTER "
+    "from one of the tagged [para_id] paragraphs provided — never paraphrase or splice a quote. "
+    "Never introduce concepts listed in do_not_introduce. Respond with JSON only, inside one ```json block."
+)
+
+
+def _series_map(bp: Blueprint) -> str:
+    return "\n".join(
+        "%d. [%s] %s — %s (%s)" % (i + 1, u["id"], u["title"], u["question"], u["covers"])
+        for i, u in enumerate(bp["units"])
+    )
+
+
+def outline_prompt(bp: Blueprint, k: int, index: BookIndex, cards: "list[dict]") -> str:
+    u = bp["units"][k]
+    prereq_recap = [
+        "- %s: %s" % (p["title"], p["enduring_understanding"])
+        for p in bp["units"][:k] if p["id"] in u.get("prerequisites", [])
+    ]
+    cands = []
+    for cid in u["chunks"]:
+        card = next((x for x in cards if x.get("chunk_id") == cid), {})
+        cands.extend(card.get("quotes", []))
+    return (
+        "Series: %s\n%s\n\n"
+        "You are designing Lesson %d: \"%s\"\n"
+        "Question: %s\n"
+        "Why it matters: %s\n"
+        "Enduring understanding: %s\n"
+        "Objectives:\n%s\n"
+        "Target misconceptions to address:\n%s\n"
+        "DO NOT INTRODUCE (belongs to later lessons): %s\n"
+        "%s\n"
+        "Pre-verified candidate quotes from Stage 1 (you may use these or pick other exact sentences from the text):\n%s\n\n"
+        "Scoped source text (ONLY draw from these paragraphs):\n<source>\n%s\n</source>\n\n"
+        "Design a 6-to-8-part lesson outline as JSON:\n"
+        "{\n"
+        '  "title": "%s",\n'
+        '  "question": "%s",\n'
+        '  "puzzle": "The concrete everyday scenario opened in part 1 and resolved in the final part",\n'
+        '  "parts": [\n'
+        "    {\n"
+        '      "id": "short-slug",\n'
+        '      "title": "Short part title",\n'
+        '      "role": "puzzle|teach|return",\n'
+        '      "objectives": ["o1"],\n'
+        '      "goal": "1-2 sentences of the single idea this part teaches (and concrete example to use)",\n'
+        '      "quotes": [{"para_id": "c1.p003", "quote": "exact verbatim sentence(s), <=80 words"}],\n'
+        '      "pause": {"kind": "predict|check|apply", "objective": "o1", "target": "what this pause asks the learner to guess, verify, or apply"} // or null\n'
+        "    }\n"
+        "  ]\n"
+        "}\n"
+        "Rules:\n"
+        "- 6 to 8 parts total. Part 1 has role=\"puzzle\", zero quotes, and a pause with kind=\"predict\" (ungraded guess before teaching).\n"
+        "- Last part has role=\"return\", zero quotes, returns directly to the concrete puzzle from Part 1, and pause=null.\n"
+        "- Middle parts have role=\"teach\", 4 to 5 verbatim quotes across the lesson (at most 1 quote per part).\n"
+        "- Every part with a quote MUST have a pause (kind=\"check\" or \"apply\").\n"
+        "- Every unit objective (%s) MUST be covered by >=1 teaching part AND >=1 check or apply pause.\n"
+        "- Never put two quotes in one part. At least two pauses must be kind=\"check\" (diagnostic comprehension checks)."
+        % (
+            bp["series"], _series_map(bp), k + 1, u["title"], u["question"], u["why_it_matters"],
+            u["enduring_understanding"],
+            "\n".join("- %s (%s): %s" % (o["id"], o["bloom"], o["statement"]) for o in u["objectives"]),
+            "\n".join("- %s" % m for m in u["misconceptions"]),
+            ", ".join(u.get("do_not_introduce") or []) or "(none)",
+            ("Prerequisite units already learned:\n" + "\n".join(prereq_recap) + "\n") if prereq_recap else "",
+            json.dumps(cands[:12], ensure_ascii=False, indent=1),
+            index.render_chunks(u["chunks"]),
+            u["title"], u["question"],
+            ", ".join(o["id"] for o in u["objectives"]),
+        )
+    )
+
+
+def check_outline(ol: Any, unit: UnitPlan, index: BookIndex) -> "list[str]":
+    if not isinstance(ol, dict): return ["outline must be a JSON object"]
+    faults: "list[str]" = []
+    parts = ol.get("parts")
+    if not isinstance(parts, list) or len(parts) < 5 or len(parts) > 9:
+        return ["outline must have 6 to 8 parts"]
+
+    allowed = set(unit["chunks"])
+    obj_ids = {o["id"] for o in unit["objectives"]}
+    taught_objs: "set[str]" = set()
+    checked_objs: "set[str]" = set()
+    seen_pids: "set[str]" = set()
+    quote_count = 0
+    check_count = 0
+
+    for i, p in enumerate(parts):
+        where = "part %d" % (i + 1)
+        if not isinstance(p, dict): faults.append("%s is not an object" % where); continue
+        pid = p.get("id")
+        if not isinstance(pid, str) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", pid):
+            faults.append("%s id %r must be a lowercase slug" % (where, pid))
+        elif pid in seen_pids:
+            faults.append("duplicate part id %r" % pid)
+        else:
+            seen_pids.add(pid); where = "part %r" % pid
+        if not isinstance(p.get("title"), str) or not p["title"].strip():
+            faults.append("%s lacks title" % where)
+        if not isinstance(p.get("goal"), str) or not p["goal"].strip():
+            faults.append("%s lacks goal" % where)
+        p_objs = [o for o in (p.get("objectives") or []) if o in obj_ids]
+        if p.get("role") == "teach": taught_objs.update(p_objs)
+
+        qs = p.get("quotes") or []
+        if not isinstance(qs, list): faults.append("%s quotes must be a list" % where); qs = []
+        if len(qs) > 1: faults.append("%s has %d quotes (at most 1 per part)" % (where, len(qs)))
+        for q in qs:
+            if not isinstance(q, dict) or not isinstance(q.get("para_id"), str) or not isinstance(q.get("quote"), str):
+                faults.append("%s has malformed quote" % where); continue
+            if _wc(q["quote"]) > QUOTE_MAX:
+                faults.append("%s quote is %d words (max 80)" % (where, _wc(q["quote"]))); continue
+            ok, snapped, err = index.verify_quote(q["para_id"], q["quote"], allowed)
+            if ok:
+                q["quote"] = snapped
+                q["cite"] = index.cite_for(q["para_id"])
+                quote_count += 1
+            else:
+                faults.append("%s quote invalid: %s" % (where, err))
+
+        pause = p.get("pause")
+        if qs and not isinstance(pause, dict):
+            faults.append("%s has a quote so it must also have a pause" % where)
+        if isinstance(pause, dict):
+            kind = pause.get("kind")
+            if kind not in PAUSE_KINDS:
+                faults.append("%s pause kind %r must be one of %s" % (where, kind, PAUSE_KINDS))
+            if kind in ("check", "apply"):
+                if kind == "check": check_count += 1
+                po = pause.get("objective")
+                if po in obj_ids: checked_objs.add(po)
+                else: faults.append("%s %s pause must tag a valid objective id (%s)" % (where, kind, sorted(obj_ids)))
+
+    if not isinstance(parts[0].get("pause"), dict) or parts[0]["pause"].get("kind") != "predict":
+        faults.append("part 1 must have a pause with kind='predict' (pre-instruction guess)")
+    if parts[-1].get("role") != "return":
+        faults.append("last part must have role='return' returning to the opening puzzle")
+    if quote_count < 3 or quote_count > 6:
+        faults.append("lesson has %d verified quotes (need 4 to 5)" % quote_count)
+    if check_count < 2:
+        faults.append("lesson needs at least 2 diagnostic 'check' pauses (has %d)" % check_count)
+    untaught = sorted(obj_ids - taught_objs)
+    if untaught: faults.append("objectives not covered by any teach part: %s" % untaught)
+    unchecked = sorted(obj_ids - checked_objs)
+    if unchecked: faults.append("objectives not covered by any check/apply pause: %s" % unchecked)
+    return faults
+
+
+# ---- Stage 3B: Spoken Voice Narration & Surgical Part-Level Repair ----
+
+def narration_system() -> str:
+    return (
+        _guide_text()
+        + "\n\n## Your current task: Spoken Narration ONLY\n"
+        "You are writing ONLY the spoken narration (`say` steps) and each quotation's `plain` translation for a "
+        "pre-approved outline whose verbatim quotes are ALREADY locked in. Do NOT rewrite or re-type quotes: place "
+        "each quote using its exact marker `{\"quote_idx\": 0, \"plain\": \"Said another way: ...\"}`. "
+        "Do NOT write Thinking Pause questions or Socrates questions yet (a separate pass handles assessments). "
+        "Focus 100% on a warm, natural, Grant-Sanderson spoken human voice. Respond with JSON only in one ```json block."
+    )
+
+
+def narration_prompt(bp: Blueprint, k: int, ol: dict, index: BookIndex) -> str:
+    u = bp["units"][k]
+    return (
+        "Series map (only refer to other lessons by what this map says, and always call them 'lessons'):\n%s\n\n"
+        "Lesson %d: \"%s\" — %s\n"
+        "DO NOT MENTION these later-lesson concepts: %s\n\n"
+        "Approved Outline (with locked verbatim quotes):\n```json\n%s\n```\n\n"
+        "Scoped source text (for exact fidelity while narrating):\n<source>\n%s\n</source>\n\n"
+        "Write the spoken narration as JSON:\n"
+        "{\n"
+        '  "parts": [\n'
+        "    {\n"
+        '      "id": "exact-part-id-from-outline",\n'
+        '      "steps": [\n'
+        '        {"say": "1-4 spoken sentences, <=80 words"},\n'
+        '        {"quote_idx": 0, "plain": "Said another way: ... (only if this part has quote 0 in outline)"}\n'
+        "      ]\n"
+        "    }\n"
+        "  ]\n"
+        "}\n"
+        "Rules:\n"
+        "- Match every part id in order. Write 1,000 to 1,400 words total across all `say` steps (2 to 4 `say` steps per part).\n"
+        "- Every `say` step: 1 to 4 sentences, AT MOST 80 words, one concrete idea per screen.\n"
+        "- Every part that has a quote in the outline MUST include `{\"quote_idx\": 0, \"plain\": \"Said another way: ...\"}`.\n"
+        "- Every `plain` must start with \"Said another way: \" and restate ONLY what that quote says (no extra examples or claims).\n"
+        "- Part 1 opens with the concrete puzzle. Last part resolves that exact puzzle and leaves one thing to notice in real life.\n"
+        "- No em dashes, no markdown, no bullet lists, no banned AI phrases, no double negatives."
+        % (_series_map(bp), k + 1, u["title"], u["question"],
+           ", ".join(u.get("do_not_introduce") or []) or "(none)",
+           json.dumps(ol, ensure_ascii=False, indent=1),
+           index.render_chunks(u["chunks"]))
+    )
+
+
+def _check_spoken_text(text: str, where: str, forbidden: "list[str]") -> "list[str]":
+    faults: "list[str]" = []
+    low = text.lower()
+    for w in AI_WORDS:
+        if w in low: faults.append("%s uses banned phrase %r" % (where, w))
+    if re.search(r"(^|\n)\s*([-*\u2022]|\d+\.)\s|\*\*|#", text):
+        faults.append("%s contains markdown or a list" % where)
+    m_ref = LESSON_REF_BAD.search(text)
+    if m_ref:
+        faults.append("%s says %r (call other lessons 'lessons', not sections/chapters)" % (where, m_ref.group(0)))
+    for term in forbidden:
+        t = term.strip()
+        if len(t) >= 4 and re.search(r"\b" + re.escape(t.lower()) + r"\b", low):
+            faults.append("%s leaks out-of-scope later-lesson concept %r" % (where, t))
+    return faults
+
+
+def check_narration(nar: Any, ol: dict, unit: UnitPlan) -> "tuple[list[str], set[str]]":
+    """Validate narration; normalize trivial typography in-place. Returns (faults, bad_part_ids)."""
+    if not isinstance(nar, dict) or not isinstance(nar.get("parts"), list):
+        return ["narration must be {\"parts\": [...]}"], set()
+    ol_parts = {p["id"]: p for p in ol["parts"]}
+    expected_ids = [p["id"] for p in ol["parts"]]
+    got_ids = [p.get("id") for p in nar["parts"] if isinstance(p, dict)]
+    if got_ids != expected_ids:
+        return ["part ids %s do not match outline %s" % (got_ids, expected_ids)], set()
+
+    faults: "list[str]" = []
+    bad_parts: "set[str]" = set()
+    forbidden = [x for x in (unit.get("do_not_introduce") or []) if isinstance(x, str)]
+    total_words = 0
+
+    for p in nar["parts"]:
+        pid = p["id"]
+        op = ol_parts[pid]
+        steps = p.get("steps")
+        if not isinstance(steps, list) or not steps:
+            faults.append("part %r has no steps" % pid); bad_parts.add(pid); continue
+        want_q = len(op.get("quotes") or [])
+        got_q: "set[int]" = set()
+        say_count = 0
+        for st in steps:
+            if not isinstance(st, dict):
+                faults.append("part %r has a non-object step" % pid); bad_parts.add(pid); continue
+            if isinstance(st.get("say"), str):
+                st["say"] = normalize_spoken(st["say"])
+                say_count += 1
+                w = _wc(st["say"])
+                total_words += w
+                if w > SAY_MAX:
+                    faults.append("part %r has a say step of %d words (max 80): %r…" % (pid, w, st["say"][:60]))
+                    bad_parts.add(pid)
+                pf = _check_spoken_text(st["say"], "part %r" % pid, forbidden)
+                if pf: faults.extend(pf); bad_parts.add(pid)
+            elif "quote_idx" in st:
+                qi = st.get("quote_idx")
+                if not isinstance(qi, int) or qi < 0 or qi >= want_q:
+                    faults.append("part %r has invalid quote_idx %r" % (pid, qi)); bad_parts.add(pid); continue
+                got_q.add(qi)
+                pl = st.get("plain")
+                if not isinstance(pl, str) or not pl.strip():
+                    faults.append("part %r quote %d lacks plain" % (pid, qi)); bad_parts.add(pid)
+                else:
+                    st["plain"] = normalize_spoken(pl)
+                    if not st["plain"].startswith("Said another way: "):
+                        st["plain"] = "Said another way: " + re.sub(r"^said another way[:,\s-]+", "", st["plain"], flags=re.I)
+                    pf = _check_spoken_text(st["plain"], "part %r plain" % pid, forbidden)
+                    if pf: faults.extend(pf); bad_parts.add(pid)
+            else:
+                faults.append("part %r has a step with neither say nor quote_idx" % pid); bad_parts.add(pid)
+        if say_count == 0:
+            faults.append("part %r needs at least one say step" % pid); bad_parts.add(pid)
+        if len(got_q) != want_q:
+            faults.append("part %r must include quote_idx 0..%d" % (pid, want_q - 1)); bad_parts.add(pid)
+
+    if total_words < MIN_WORDS:
+        faults.append("total spoken narration is only %d words (target 1,000-1,400)" % total_words)
+    elif total_words > MAX_WORDS:
+        faults.append("total spoken narration is %d words (target 1,000-1,400; trim wordy screens)" % total_words)
+    return faults, bad_parts
+
+
+def repair_parts_prompt(ol: dict, nar: dict, bad_ids: "set[str]", faults: "list[str]") -> str:
+    """Surgical repair: regenerate ONLY the failing parts instead of the entire 1,200-word lesson."""
+    ol_sub = [p for p in ol["parts"] if p["id"] in bad_ids]
+    nar_sub = [p for p in nar["parts"] if p["id"] in bad_ids]
+    return (
+        "Fix ONLY these failing parts of the lesson (do not rewrite other parts):\n"
+        "- %s\n\n"
+        "Outline for those parts:\n```json\n%s\n```\n\n"
+        "Current drafts of those parts:\n```json\n%s\n```\n\n"
+        "Return JSON only with the fixed parts:\n"
+        '{"parts": [{"id": "...", "steps": [...]}]}'
+        % ("\n- ".join(faults), json.dumps(ol_sub, ensure_ascii=False, indent=1),
+           json.dumps(nar_sub, ensure_ascii=False, indent=1))
+    )
+
+
+def render_spoken_script(ol: dict, nar: dict) -> str:
+    """Render the complete spoken lesson (with verified quotes spliced in) for Stage 3C."""
+    ol_map = {p["id"]: p for p in ol["parts"]}
+    out = []
+    for p in nar["parts"]:
+        op = ol_map[p["id"]]
+        out.append("[%s] %s (role=%s, objectives=%s)" % (p["id"], op["title"], op.get("role", "teach"), op.get("objectives", [])))
+        for st in p["steps"]:
+            if "say" in st:
+                out.append("  SAY: %s" % st["say"])
+            elif "quote_idx" in st:
+                q = op["quotes"][st["quote_idx"]]
+                out.append("  QUOTE (%s): \"%s\"" % (q.get("cite", ""), q["quote"]))
+                out.append("  PLAIN: %s" % st["plain"])
+        if isinstance(op.get("pause"), dict):
+            out.append("  >> PAUSE SLOT HERE: kind=%s, objective=%s, target=%s"
+                       % (op["pause"].get("kind"), op["pause"].get("objective"), op["pause"].get("target")))
+    return "\n".join(out)
+
+
+# ---- Stage 3C: Mastery, Misconception & Retrieval Pack (fed ONLY finished narration!) ----
+
+STAGE3C_SYS = (
+    "You are an assessment and pedagogy specialist designing Thinking Pauses, Socrates oral-exam questions, and "
+    "spaced-retrieval cards for a completed spoken lesson. CRITICAL RULE: You are given ONLY the lesson's actual "
+    "spoken text — NEVER test or put into look_for any concept, term, or example that was not explicitly taught "
+    "BEFORE that point in the lesson. Distinguish pre-instruction 'predict' guesses (never graded wrong) from "
+    "post-instruction 'check' mastery items (NEVER say 'any honest answer counts' for a check — specify the exact "
+    "reasoning required, 1-2 realistic misconceptions, and a gentle hint). Respond with JSON only in one ```json block."
+)
+
+
+def assessment_prompt(unit: UnitPlan, ol: dict, nar: dict) -> str:
+    slots = [
+        {"part_id": p["id"], "kind": p["pause"]["kind"], "objective": p["pause"].get("objective", ""),
+         "target": p["pause"].get("target", "")}
+        for p in ol["parts"] if isinstance(p.get("pause"), dict)
+    ]
+    return (
+        "Unit: \"%s\" — %s\n"
+        "Objectives:\n%s\n"
+        "Known misconceptions:\n%s\n"
+        "DO NOT MENTION: %s\n\n"
+        "Finished spoken lesson (your ONLY allowed knowledge base for rubrics):\n<lesson>\n%s\n</lesson>\n\n"
+        "Pause slots to fill:\n```json\n%s\n```\n\n"
+        "Return JSON only:\n"
+        "{\n"
+        '  "pauses": [\n'
+        "    {\n"
+        '      "part_id": "exact part_id",\n'
+        '      "kind": "predict|check|apply",\n'
+        '      "objective": "o1 or empty for predict",\n'
+        '      "think": "One crisp question naming the concept explicitly (never vague \'that\')",\n'
+        '      "look_for": "What a strong answer contains, grounded ONLY in steps BEFORE this pause",\n'
+        '      "misconceptions": ["Specific wrong mental model to catch (empty list allowed for predict)"],\n'
+        '      "hint": "A gentle 1-sentence nudge that guides without giving the answer away"\n'
+        "    }\n"
+        "  ],\n"
+        '  "socrates": [\n'
+        "    {\n"
+        '      "ask": "Oral-exam question (1: explain in own words; 2: apply to life; 3: counter someone who gets it wrong; 4: connect two ideas)",\n'
+        '      "parts": ["part-id-that-teaches-it"],\n'
+        '      "objective": "o1",\n'
+        '      "look_for": "Grounded strictly in those listed parts",\n'
+        '      "misconceptions": ["Common wrong answer"]\n'
+        "    }\n"
+        "  ],\n"
+        '  "retrieval": [\n'
+        "    {\n"
+        '      "objective": "o1",\n'
+        '      "part": "part-id",\n'
+        '      "prompt": "Short standalone recall/application question for spaced review days later",\n'
+        '      "answer": "Concise 1-2 sentence model answer"\n'
+        "    }\n"
+        "  ]\n"
+        "}\n"
+        "Rules:\n"
+        "- Fill EVERY pause slot above in order, keeping its exact part_id and kind.\n"
+        "- For kind=\"predict\": welcome guesses (wrong guesses are expected and useful).\n"
+        "- For kind=\"check\": NEVER write 'any honest answer counts' — give concrete diagnostic criteria, >=1 misconception, and a hint.\n"
+        "- Write exactly 4 socrates questions covering ALL unit objectives (%s), each naming ONLY parts that actually teach its look_for.\n"
+        "- Write 3 to 5 retrieval cards."
+        % (
+            unit["title"], unit["question"],
+            "\n".join("- %s (%s): %s" % (o["id"], o["bloom"], o["statement"]) for o in unit["objectives"]),
+            "\n".join("- %s" % m for m in unit["misconceptions"]),
+            ", ".join(unit.get("do_not_introduce") or []) or "(none)",
+            render_spoken_script(ol, nar),
+            json.dumps(slots, ensure_ascii=False, indent=1),
+            ", ".join(o["id"] for o in unit["objectives"]),
+        )
+    )
+
+
+def check_assessments(ass: Any, unit: UnitPlan, ol: dict) -> "list[str]":
+    if not isinstance(ass, dict): return ["assessments must be a JSON object"]
+    faults: "list[str]" = []
+    valid_parts = {p["id"] for p in ol["parts"]}
+    obj_ids = {o["id"] for o in unit["objectives"]}
+    forbidden = [x for x in (unit.get("do_not_introduce") or []) if isinstance(x, str)]
+    want_slots = [(p["id"], p["pause"]["kind"]) for p in ol["parts"] if isinstance(p.get("pause"), dict)]
+
+    pauses = ass.get("pauses")
+    if not isinstance(pauses, list) or len(pauses) != len(want_slots):
+        faults.append("need exactly %d pauses matching outline slots (got %s)" % (len(want_slots), len(pauses) if isinstance(pauses, list) else "none"))
+    else:
+        for (wpid, wkind), ps in zip(want_slots, pauses):
+            if not isinstance(ps, dict): faults.append("pause for %r is not an object" % wpid); continue
+            if ps.get("part_id") != wpid: faults.append("expected pause for part %r, got %r" % (wpid, ps.get("part_id")))
+            if ps.get("kind") != wkind: faults.append("pause %r kind must be %r" % (wpid, wkind))
+            for k in ("think", "look_for"):
+                if not isinstance(ps.get(k), str) or not ps[k].strip():
+                    faults.append("pause %r lacks %s" % (wpid, k))
+                else:
+                    ps[k] = normalize_spoken(ps[k])
+                    faults.extend(_check_spoken_text(ps[k], "pause %r %s" % (wpid, k), forbidden))
+            if wkind == "check":
+                if "any honest" in (ps.get("look_for") or "").lower():
+                    faults.append("diagnostic 'check' pause %r must NOT say 'any honest answer counts'" % wpid)
+                if not isinstance(ps.get("misconceptions"), list) or not ps["misconceptions"]:
+                    faults.append("check pause %r needs at least one misconception" % wpid)
+                if not isinstance(ps.get("hint"), str) or not ps["hint"].strip():
+                    faults.append("check pause %r needs a non-empty hint" % wpid)
+
+    soc = ass.get("socrates")
+    covered_objs: "set[str]" = set()
+    if not isinstance(soc, list) or len(soc) != 4:
+        faults.append("need exactly 4 socrates questions")
+    else:
+        for i, q in enumerate(soc, 1):
+            if not isinstance(q, dict) or not isinstance(q.get("ask"), str) or not isinstance(q.get("look_for"), str):
+                faults.append("socrates %d lacks ask or look_for" % i); continue
+            q["ask"], q["look_for"] = normalize_spoken(q["ask"]), normalize_spoken(q["look_for"])
+            bad = [x for x in (q.get("parts") or []) if x not in valid_parts]
+            if not q.get("parts") or bad:
+                faults.append("socrates %d names invalid parts: %s" % (i, bad or "none"))
+            if q.get("objective") in obj_ids: covered_objs.add(q["objective"])
+            faults.extend(_check_spoken_text(q["ask"] + " " + q["look_for"], "socrates %d" % i, forbidden))
+    if obj_ids - covered_objs:
+        faults.append("socrates questions do not cover all objectives; missing: %s" % sorted(obj_ids - covered_objs))
+
+    ret = ass.get("retrieval")
+    if not isinstance(ret, list) or len(ret) < 3:
+        faults.append("need 3 to 5 retrieval cards")
+    else:
+        for i, r in enumerate(ret, 1):
+            if not isinstance(r, dict) or not isinstance(r.get("prompt"), str) or not isinstance(r.get("answer"), str):
+                faults.append("retrieval %d lacks prompt or answer" % i)
+            elif r.get("part") not in valid_parts:
+                faults.append("retrieval %d names invalid part %r" % (i, r.get("part")))
+    return faults
+
+
+# ---- Assembly (Outline + Narration + Assessments -> Lesson dict) ----
+
+def assemble_lesson(ol: dict, nar: dict, ass: dict) -> dict:
+    """Deterministically splice locked verbatim quotes, spoken narration, and typed pauses into Academy's lesson shape."""
+    ol_map = {p["id"]: p for p in ol["parts"]}
+    pause_map = {p["part_id"]: p for p in ass["pauses"]}
+    parts_out = []
+    for np in nar["parts"]:
+        pid = np["id"]
+        op = ol_map[pid]
+        ps = pause_map.get(pid)
+        flow = []
+        used_pause = False
+        for st in np["steps"]:
+            if "say" in st:
+                flow.append({"say": st["say"]})
+            elif "quote_idx" in st:
+                q = op["quotes"][st["quote_idx"]]
+                step = {
+                    "quote": q["quote"],
+                    "source": "book",
+                    "cite": q.get("cite", ""),
+                    "para_id": q["para_id"],
+                    "plain": st["plain"],
+                }
+                if ps:
+                    step["kind"] = ps["kind"]
+                    if ps.get("objective"): step["objective"] = ps["objective"]
+                    step["think"] = ps["think"]
+                    step["look_for"] = ps["look_for"]
+                    if ps.get("misconceptions"): step["misconceptions"] = ps["misconceptions"]
+                    if ps.get("hint"): step["hint"] = ps["hint"]
+                    used_pause = True
+                flow.append(step)
+        if ps and not used_pause:
+            step = {
+                "kind": ps["kind"],
+                "think": ps["think"],
+                "look_for": ps["look_for"],
+            }
+            if ps.get("objective"): step["objective"] = ps["objective"]
+            if ps.get("misconceptions"): step["misconceptions"] = ps["misconceptions"]
+            if ps.get("hint"): step["hint"] = ps["hint"]
+            flow.append(step)
+        parts_out.append({
+            "id": pid,
+            "title": op["title"],
+            "objectives": op.get("objectives") or [],
+            "flow": flow,
+        })
+    return {
+        "title": ol["title"],
+        "question": ol["question"],
+        "parts": parts_out,
+        "socrates": ass["socrates"],
+        "retrieval": ass["retrieval"],
+    }
+
+
+# ---- Stage 4: Scoped Fidelity & Blind-Learner Audit + Targeted Patch ----
+
+STAGE4_SYS = (
+    "You are a strict pedagogy and fidelity editor checking ONE finished lesson ONLY against its scoped source "
+    "paragraphs. Do not nitpick style or taste. Flag ONLY real defects: "
+    "(1) factual error, invented biography, or flattened edge vs the scoped source; "
+    "(2) a 'plain' that contradicts or adds claims beyond its quote; "
+    "(3) spoken-audio traps (double negatives, ambiguous pronouns, aphorism stacking); "
+    "(4) a pause or socrates look_for that expects something NOT taught earlier in the lesson; "
+    "(5) an opening puzzle the final part never resolves. "
+    "If the lesson is solid, return an empty issues list. Respond with JSON only in one ```json block."
+)
+
+
+def audit_prompt(bp: Blueprint, k: int, draft: dict, index: BookIndex) -> str:
+    u = bp["units"][k]
+    return (
+        "Series map:\n%s\n\n"
+        "Scoped source paragraphs for Lesson %d (\"%s\"):\n<source>\n%s\n</source>\n\n"
+        "Draft lesson:\n```json\n%s\n```\n\n"
+        "Return JSON only:\n"
+        '{"issues": [{"where": "part-id or socrates", "problem": "specific defect", "fix": "concrete minimal fix"}]}\n'
+        "Return at most 6 genuinely important issues (or [] if clean)."
+        % (_series_map(bp), k + 1, u["title"], index.render_chunks(u["chunks"]),
+           json.dumps(draft, ensure_ascii=False, indent=1))
+    )
+
+
+def check_audit(r: Any) -> "list[str]":
+    if not isinstance(r, dict) or not isinstance(r.get("issues"), list):
+        return ['audit must be {"issues": [...]}']
+    return []
+
+
+def patch_prompt(draft: dict, issues: "list[dict]", bad_parts: "set[str]", fix_socrates: bool) -> str:
+    sub_parts = [p for p in draft["parts"] if p["id"] in bad_parts]
+    payload: "dict[str, Any]" = {}
+    if sub_parts: payload["parts"] = sub_parts
+    if fix_socrates: payload["socrates"] = draft["socrates"]
+    return (
+        "Apply ONLY these editor fixes to the listed parts/socrates below. Keep all verbatim `quote`, `cite`, and "
+        "`para_id` fields EXACTLY unchanged! Keep every `say` <= 80 words and preserve `plain`, `kind`, `think`, "
+        "`look_for`, `misconceptions`, and `hint`.\n\n"
+        "Issues to fix:\n- %s\n\n"
+        "Current JSON to patch:\n```json\n%s\n```\n\n"
+        "Return JSON only with the patched keys (%s)."
+        % (
+            "\n- ".join("(%s) %s Fix: %s" % (x.get("where", "?"), x.get("problem", ""), x.get("fix", "")) for x in issues),
+            json.dumps(payload, ensure_ascii=False, indent=1),
+            ", ".join(payload.keys()),
+        )
+    )
+
+
+def apply_patch(draft: dict, patched: Any, bad_parts: "set[str]", fix_socrates: bool, unit: UnitPlan, index: BookIndex) -> "tuple[dict | None, list[str]]":
+    if not isinstance(patched, dict): return None, ["patch must be a JSON object"]
+    out = json.loads(json.dumps(draft))
+    allowed = set(unit["chunks"])
+    forbidden = [x for x in (unit.get("do_not_introduce") or []) if isinstance(x, str)]
+    faults: "list[str]" = []
+
+    if bad_parts:
+        pp = patched.get("parts")
+        if not isinstance(pp, list): return None, ["patch lacks 'parts' list"]
+        by_id = {p["id"]: p for p in pp if isinstance(p, dict) and isinstance(p.get("id"), str)}
+        for i, orig in enumerate(out["parts"]):
+            pid = orig["id"]
+            if pid not in bad_parts: continue
+            if pid not in by_id: faults.append("patched parts missing %r" % pid); continue
+            cand = by_id[pid]
+            if not isinstance(cand.get("flow"), list) or not cand["flow"]:
+                faults.append("patched part %r has empty flow" % pid); continue
+            # Lock verbatim quotes from original if model kept para_id, or verify strictly
+            orig_quotes = {s.get("para_id"): s for s in orig["flow"] if isinstance(s, dict) and "quote" in s}
+            for s in cand["flow"]:
+                if not isinstance(s, dict): faults.append("patched part %r has non-object step" % pid); continue
+                if isinstance(s.get("say"), str):
+                    s["say"] = normalize_spoken(s["say"])
+                    if _wc(s["say"]) > SAY_MAX:
+                        faults.append("patched part %r say is %d words (max 80)" % (pid, _wc(s["say"])))
+                    faults.extend(_check_spoken_text(s["say"], "patched %r" % pid, forbidden))
+                if isinstance(s.get("quote"), str):
+                    qid = s.get("para_id", "")
+                    if qid in orig_quotes:
+                        s["quote"] = orig_quotes[qid]["quote"]
+                        s["cite"] = orig_quotes[qid]["cite"]
+                    else:
+                        ok, snapped, err = index.verify_quote(qid, s["quote"], allowed)
+                        if ok: s["quote"] = snapped
+                        else: faults.append("patched part %r quote error: %s" % (pid, err))
+                    if isinstance(s.get("plain"), str):
+                        s["plain"] = normalize_spoken(s["plain"])
+                        if not s["plain"].startswith("Said another way: "):
+                            s["plain"] = "Said another way: " + re.sub(r"^said another way[:,\s-]+", "", s["plain"], flags=re.I)
+                        faults.extend(_check_spoken_text(s["plain"], "patched %r plain" % pid, forbidden))
+                for k in ("think", "look_for", "hint"):
+                    if isinstance(s.get(k), str): s[k] = normalize_spoken(s[k])
+            cand["title"] = cand.get("title") or orig["title"]
+            cand["objectives"] = orig.get("objectives") or []
+            out["parts"][i] = cand
+
+    if fix_socrates:
+        sc = patched.get("socrates")
+        valid_ids = {p["id"] for p in out["parts"]}
+        if not isinstance(sc, list) or len(sc) != 4:
+            faults.append("patched socrates must have 4 questions")
+        else:
+            for q in sc:
+                if not isinstance(q, dict) or not isinstance(q.get("ask"), str) or not isinstance(q.get("look_for"), str):
+                    faults.append("patched socrates item invalid"); continue
+                if not q.get("parts") or any(x not in valid_ids for x in q["parts"]):
+                    faults.append("patched socrates references invalid parts")
+                q["ask"], q["look_for"] = normalize_spoken(q["ask"]), normalize_spoken(q["look_for"])
+            out["socrates"] = sc
+
+    return (None, faults) if faults else (out, [])
+
+
+# ---- Legacy check_lesson (compatibility) & final artifact builder ----
+
+def check_lesson(a: Any, quotes: Quotes) -> "list[str]":
+    """Validate a finished Academy lesson dict (compatible with both v1 and v2 artifacts)."""
+    if not isinstance(a, dict): return ["lesson isn't a JSON object"]
     out = ["it has no %s" % k for k in ("title", "question") if not isinstance(a.get(k), str) or not a[k].strip()]
     parts = a.get("parts")
     if not isinstance(parts, list) or len(parts) < 3: return out + ["it needs at least three parts"]
@@ -385,7 +1388,8 @@ def check_lesson(a, quotes: Quotes) -> "list[str]":
         where = "part %d" % (i + 1)
         if not isinstance(p, dict): out.append("%s isn't an object" % where); continue
         pid = p.get("id")
-        if not isinstance(pid, str) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", pid): out.append("%s's id should be a short lowercase word" % where)
+        if not isinstance(pid, str) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", pid):
+            out.append("%s's id should be a short lowercase word" % where)
         elif pid in ids: out.append("two parts are called %r" % pid)
         else: ids.add(pid); where = "part %r" % pid
         if not isinstance(p.get("title"), str) or not p["title"].strip(): out.append("%s has no title" % where)
@@ -395,19 +1399,18 @@ def check_lesson(a, quotes: Quotes) -> "list[str]":
             if not isinstance(s, dict): out.append("a step of %s isn't an object" % where); continue
             if isinstance(s.get("say"), str):
                 said.append(s["say"])
-                if _wc(s["say"]) > SAY_MAX: out.append("a say step of %s is %d words (at most 80: one screen): %r…" % (where, _wc(s["say"]), s["say"][:60]))
+                if _wc(s["say"]) > SAY_MAX: out.append("a say step of %s is %d words (max 80)" % (where, _wc(s["say"])))
             elif isinstance(s.get("quote"), str):
                 q = s["quote"]
                 for k in ("cite", "plain", "think", "look_for"):
-                    if not isinstance(s.get(k), str) or not s[k].strip(): out.append("the quotation %r… in %s has no %s" % (q[:50], where, k))
-                if isinstance(s.get("plain"), str) and not s["plain"].startswith("Said another way: "): out.append("the plain of %r… must begin \"Said another way: \"" % q[:50])
-                if _wc(q) > QUOTE_MAX: out.append("the quotation %r… is %d words (at most 80)" % (q[:50], _wc(q)))
-                for m in quotes.missing(q):
-                    r, best = quotes.nearest(m)
-                    out.append("NOT IN THE BOOK word for word (%s): %r%s" % (where, m, "; the nearest passage in the book is: %r" % best if r >= 0.6 else ""))
+                    if not isinstance(s.get(k), str) or not s[k].strip(): out.append("quote in %s has no %s" % (where, k))
+                if isinstance(s.get("plain"), str) and not s["plain"].startswith("Said another way: "):
+                    out.append("plain in %s must start 'Said another way: '" % where)
+                if _wc(q) > QUOTE_MAX: out.append("quote in %s is %d words (max 80)" % (where, _wc(q)))
+                for m in quotes.missing(q): out.append("NOT IN THE BOOK (%s): %r" % (where, m))
                 said += [x for x in (s.get("plain"), s.get("think")) if isinstance(x, str)]
             elif isinstance(s.get("think"), str):
-                if not isinstance(s.get("look_for"), str): out.append("the think step %r… in %s has no look_for" % (s["think"][:50], where))
+                if not isinstance(s.get("look_for"), str): out.append("think step in %s has no look_for" % where)
                 said.append(s["think"])
             else: out.append("a step of %s is none of say, quote, think" % where)
     soc = a.get("socrates")
@@ -417,132 +1420,262 @@ def check_lesson(a, quotes: Quotes) -> "list[str]":
             if not isinstance(q, dict) or not isinstance(q.get("ask"), str) or not isinstance(q.get("look_for"), str):
                 out.append("a socrates question lacks ask or look_for"); continue
             bad = [x for x in (q.get("parts") or []) if x not in ids]
-            if not q.get("parts") or bad: out.append("the socrates question %r… names parts that aren't there: %s" % (q["ask"][:50], bad or "none"))
+            if not q.get("parts") or bad: out.append("socrates question names invalid parts: %s" % (bad or "none"))
     low = " ".join(said).lower()
     for w in AI_WORDS:
-        if w in low: out.append("it says %r: never (see the voice)" % ("an em dash" if w == "\u2014" else w))
-    if re.search(r"(^|\n)\s*([-*\u2022]|\d+\.)\s|\*\*|#", " \n".join(said)): out.append("it has a list or markdown in what's said")
+        if w in low: out.append("it says %r" % w)
+    if re.search(r"(^|\n)\s*([-*\u2022]|\d+\.)\s|\*\*|#", " \n".join(said)):
+        out.append("it has a list or markdown in what's said")
     n = sum(_wc(s) for s in said)
-    if n < 700: out.append("it's only %d words said: write 1,000 to 1,400" % n)
+    if n < 700: out.append("it's only %d words said" % n)
     return out
 
-
-# ---- the finished artifact ----
 
 def slug(s: str, n: int = 40) -> str:
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
     s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
-    if len(s) > n: s = s[:n + 1].rsplit("-", 1)[0] if "-" in s[:n + 1] else s[:n]   # (cut between words)
+    if len(s) > n: s = s[:n + 1].rsplit("-", 1)[0] if "-" in s[:n + 1] else s[:n]
     return s or "book"
 
 
-def series_id(book: Book, plan: Plan) -> str:
-    return slug(plan.get("short") or book["title"], 24)
+def series_id(book: Book, bp: Blueprint) -> str:
+    return slug(bp.get("short") or book["title"], 24)
 
 
-def finish(a: dict, book: Book, plan: Plan, k: int) -> dict:
-    """The lesson made into an artifact Home files under its book: id, series, order, the book as its source, voice."""
-    year = plan.get("year") or book["year"]
-    out = {"id": "%s-%02d-%s" % (series_id(book, plan), k + 1, slug(a["title"], 30)), "title": a["title"], "question": a["question"],
-           "series": "%s, lesson %d" % (plan["series"], k + 1), "order": k + 1, "book": "book"}
-    if isinstance(year, int) and year > 0: out["pin"] = {"year": year, "threshold": 8, "label": plan["short"]}
-    out["sources"] = {"book": {"title": "%s%s" % (book["title"], " (%d)" % year if year else ""), "by": book["by"],
-                               "short": plan["short"], "where": "Your copy: %s" % book["file"]}}
+def finish(lesson: dict, book: Book, bp: Blueprint, k: int, model: str = "") -> dict:
+    """Wrap assembled lesson into Academy's artifact JSON (100% backward compatible + v2 pedagogy metadata)."""
+    u = bp["units"][k]
+    year = bp.get("year") or book["year"]
+    out: "dict[str, Any]" = {
+        "id": "%s-%02d-%s" % (series_id(book, bp), k + 1, slug(lesson["title"], 30)),
+        "title": lesson["title"],
+        "question": lesson["question"],
+        "series": "%s, lesson %d" % (bp["series"], k + 1),
+        "order": k + 1,
+        "book": "book",
+    }
+    if isinstance(year, int) and year > 0:
+        out["pin"] = {"year": year, "threshold": 8, "label": bp["short"]}
+    out["sources"] = {
+        "book": {
+            "title": "%s%s" % (book["title"], " (%d)" % year if year else ""),
+            "by": book["by"],
+            "short": bp["short"],
+            "where": "Your copy: %s" % book["file"],
+        }
+    }
     out["voice"] = VOICE
-    out["made"] = {"from": book["file"]}
-    out["parts"], out["socrates"] = a["parts"], a["socrates"]
+    out["made"] = {"from": book["file"], "pipeline": "compiler-v2", "model": model}
+    out["why_it_matters"] = u["why_it_matters"]
+    out["enduring_understanding"] = u["enduring_understanding"]
+    out["objectives"] = u["objectives"]
+    out["prerequisites"] = u.get("prerequisites") or []
+    out["misconceptions"] = u.get("misconceptions") or []
+    out["parts"] = lesson["parts"]
+    out["socrates"] = lesson["socrates"]
+    if lesson.get("retrieval"): out["retrieval"] = lesson["retrieval"]
     return out
 
 
-# ---- the pipeline: a job a step at a time (the Mac's driver and the Academy run the same steps) ----
+# ---- Resumable Compiler Job (generator-based: runs on Mac driver AND Kindle app.llm_turn) ----
 
-PLAN_TOKENS, LESSON_TOKENS, REVIEW_TOKENS = 64000, 96000, 64000   # generous: a model that thinks at length still writes
-
-
-class Ask(TypedDict):
-    label: str                        # "plan", "lesson 3 draft", "lesson 3 review 1" …
-    messages: list                    # the conversation so far (its system text: system(book), the same for all)
-    max_tokens: int
+def fix_message(faults: "list[str]") -> str:
+    return (
+        "Fix these problems and return ONLY the corrected JSON inside one ```json block:\n- %s"
+        % "\n- ".join(faults)
+    )
 
 
-class Answer(TypedDict, total=False):
-    text: str                         # the answer's text
-    message: dict                     # the answer as it goes back into the conversation
-    done: str                         # why it ended ("end_turn", "max_tokens" …)
-    err: str                          # it failed (the driver has already tried again)
-    usage: dict
-    s: float                          # seconds
+class CompilerJob:
+    """Staged compiler pipeline as Python generators. Yields Ask dicts and receives Answer dicts.
+    Each stage runs on a small scoped context (~4k–10k tokens) for modest local open-source servers,
+    supports on-disk resumability via optional load/save callbacks, and uses surgical part-level repair."""
 
-
-class Job:
-    """A plan or a lesson, made by a model and checked. plan() and lesson() are generators: each yields an Ask and is
-    sent its Answer, and returns the plan or the finished artifact (None: it couldn't be made). The Mac's driver
-    (tools/academy-book.py) answers them by the Kindle's keys; the Academy will by app.llm_turn.
-    log: every step (its time, tokens, faults, repairs, the editor's issues); convs: every conversation."""
-
-    def __init__(self, book: Book, quotes: Quotes, rounds: int = 2, reviews: int = 1, note=None) -> None:
-        self.book, self.quotes, self.rounds, self.reviews = book, quotes, rounds, reviews
+    def __init__(
+        self,
+        book: Book,
+        index: BookIndex,
+        rounds: int = 2,
+        reviews: int = 1,
+        note: "Callable[[str], None] | None" = None,
+        load: "Callable[[str], Any] | None" = None,
+        save: "Callable[[str, Any], None] | None" = None,
+        model: str = "",
+    ) -> None:
+        self.book, self.index = book, index
+        self.rounds, self.reviews, self.model = rounds, reviews, model
         self.note = note or (lambda m: None)
+        self.load = load or (lambda key: None)
+        self.save = save or (lambda key, val: None)
         self.log: "list[dict]" = []
-        self.convs: "dict[str, list]" = {}
 
-    def checked(self, label: str, conv: list, max_tokens: int, check):
-        """Ask (CONV ends with the user's request), check what came and send its faults back, up to ROUNDS times:
-        the parsed answer, or None."""
-        self.convs[label] = conv
+    def _ask_checked(self, label: str, system_text: str, first_user: str, max_tokens: int, check):
+        conv: "list[dict]" = [{"role": "user", "content": first_user}]
         for rnd in range(self.rounds + 1):
-            a: Answer = yield {"label": label, "messages": conv, "max_tokens": max_tokens}
-            e = {"step": label, "round": rnd + 1, "s": a.get("s"), "usage": a.get("usage"), "done": a.get("done")}
-            self.log.append(e)
+            a: Answer = yield {"label": label, "system": system_text, "messages": conv, "max_tokens": max_tokens}
+            entry: "dict[str, Any]" = {
+                "step": label, "round": rnd + 1, "s": a.get("s"), "usage": a.get("usage"), "done": a.get("done"),
+            }
+            self.log.append(entry)
             if a.get("err") or not a.get("message"):
-                e["err"] = a.get("err") or "no answer"
-                self.note("%s: failed (%s)" % (label, e["err"]))
+                entry["err"] = a.get("err") or "no answer"
+                self.note("%s: failed (%s)" % (label, entry["err"]))
                 return None
             conv.append(a["message"])
             try:
                 got = parse_json(a.get("text", ""))
                 faults = check(got)
-            except ValueError as x:
+            except ValueError as e:
                 got = None
-                faults = (["your answer was cut off at the length limit before its JSON ended: think less, write the JSON sooner"]
-                          if a.get("done") == "max_tokens" else ["your answer isn't valid JSON (%s)" % x])
-            e["faults"] = faults
-            if isinstance(got, dict) and "_repaired" in got: e["repaired"] = got.pop("_repaired")
-            self.note("%s, round %d: %s s, %s, %d faults%s" % (label, rnd + 1, a.get("s"), a.get("usage"), len(faults),
-                                                               ", %d quotations repaired" % len(e["repaired"]) if e.get("repaired") else ""))
-            for f in faults[:10]: self.note("    " + f[:240])
+                faults = (
+                    ["cut off at length limit before JSON ended: think more concisely and write JSON promptly"]
+                    if a.get("done") == "max_tokens"
+                    else ["invalid JSON (%s)" % e]
+                )
+            entry["faults"] = faults
+            self.note("%s, r%d: %ss, %s, %d faults" % (label, rnd + 1, a.get("s"), a.get("usage"), len(faults)))
+            for f in faults[:8]: self.note("    " + f[:220])
             if not faults: return got
             if rnd < self.rounds: conv.append({"role": "user", "content": fix_message(faults)})
         return None
 
-    def check_lesson(self, a) -> "list[str]":
-        fixed = repair(a, self.quotes) if isinstance(a, dict) else []
-        out = check_lesson(a, self.quotes)
-        if fixed: a["_repaired"] = fixed   # (taken off by checked(), into the log)
-        return out
+    def extract_chunk(self, chunk_id: str):
+        key = "cards/%s" % chunk_id
+        cached = self.load(key)
+        if cached is not None:
+            self.note("card %s: cached" % chunk_id)
+            return cached
+        card = yield from self._ask_checked(
+            "card %s" % chunk_id, STAGE1_SYS, extract_chunk_prompt(self.book, self.index, chunk_id),
+            CARD_TOKENS, lambda x: check_card(x, self.index, chunk_id),
+        )
+        if card is not None: self.save(key, card)
+        return card
 
-    def plan(self):
-        return (yield from self.checked("plan", [{"role": "user", "content": plan_message(self.book)}], PLAN_TOKENS, check_plan))
+    def blueprint(self, cards: "list[dict]"):
+        cached = self.load("blueprint")
+        if cached is not None:
+            self.note("blueprint: cached (%d units)" % len(cached.get("units", [])))
+            return cached
+        bp = yield from self._ask_checked(
+            "blueprint", STAGE2_SYS, blueprint_prompt(self.book, self.index, cards),
+            BLUEPRINT_TOKENS, lambda x: check_blueprint(x, self.index),
+        )
+        if bp is not None: self.save("blueprint", bp)
+        return bp
 
-    def lesson(self, plan: Plan, k: int):
-        """Draft → the program's checks (faults sent back) → the editor's review against the book (each claim's
-        evidence looked for by the program) → a revision → the program's checks again; up to REVIEWS times. A
-        revision that doesn't pass leaves the last good draft."""
-        name = "lesson %d" % (k + 1)
-        conv = [{"role": "user", "content": lesson_message(plan, k)}]
-        draft = yield from self.checked(name + " draft", conv, LESSON_TOKENS, self.check_lesson)
-        if draft is None: return None
-        for n in range(1, self.reviews + 1):
-            r = yield from self.checked("%s review %d" % (name, n), [{"role": "user", "content": review_message(plan, k, draft)}],
-                                        REVIEW_TOKENS, check_review)
-            if r is None: break
-            issues = review_issues(r, self.quotes)
-            self.log[-1]["issues"], self.log[-1]["claims"] = issues, len(r["claims"])
-            self.note("%s review %d: %d claims, %d issues" % (name, n, len(r["claims"]), len(issues)))
-            for i in issues: self.note("    " + i[:240])
+    def compile_unit(self, bp: Blueprint, k: int, cards: "list[dict]"):
+        u = bp["units"][k]
+        tag = "unit-%02d" % (k + 1)
+
+        # Stage 3A: Scoped Outline + Verified Quotes
+        ol = self.load("%s/outline" % tag)
+        if ol is None:
+            ol = yield from self._ask_checked(
+                "%s outline" % tag, STAGE3A_SYS, outline_prompt(bp, k, self.index, cards),
+                OUTLINE_TOKENS, lambda x: check_outline(x, u, self.index),
+            )
+            if ol is None: return None
+            self.save("%s/outline" % tag, ol)
+        else:
+            self.note("%s outline: cached" % tag)
+
+        # Stage 3B: Spoken Voice Narration + Surgical Part-Level Repair
+        nar = self.load("%s/narration" % tag)
+        if nar is None:
+            nar_sys = narration_system()
+            conv: "list[dict]" = [{"role": "user", "content": narration_prompt(bp, k, ol, self.index)}]
+            # First turn
+            a: Answer = yield {"label": "%s narration" % tag, "system": nar_sys, "messages": conv, "max_tokens": NARRATION_TOKENS}
+            entry: "dict[str, Any]" = {"step": "%s narration" % tag, "round": 1, "s": a.get("s"), "usage": a.get("usage"), "done": a.get("done")}
+            self.log.append(entry)
+            if a.get("err") or not a.get("message"):
+                entry["err"] = a.get("err") or "no answer"
+                self.note("%s narration: failed (%s)" % (tag, entry["err"]))
+                return None
+            try:
+                nar = parse_json(a.get("text", ""))
+                faults, bad_parts = check_narration(nar, ol, u)
+            except ValueError as e:
+                nar, faults, bad_parts = None, ["invalid JSON (%s)" % e], set()
+            entry["faults"] = faults
+            self.note("%s narration, r1: %ss, %s, %d faults (%d bad parts)" % (tag, a.get("s"), a.get("usage"), len(faults), len(bad_parts)))
+            for f in faults[:8]: self.note("    " + f[:220])
+
+            # Surgical part-level repair when structure & global word count are valid & only specific parts failed
+            for rnd in range(self.rounds):
+                if not faults: break
+                global_len = any("total spoken narration" in f for f in faults)
+                if nar is not None and bad_parts and not global_len and len(bad_parts) < len(ol["parts"]):
+                    patched = yield from self._ask_checked(
+                        "%s repair-parts %d" % (tag, rnd + 1), nar_sys,
+                        repair_parts_prompt(ol, nar, bad_parts, faults), REPAIR_TOKENS,
+                        lambda x: [] if isinstance(x, dict) and isinstance(x.get("parts"), list) else ['return {"parts": [...]}'],
+                    )
+                    if patched:
+                        pmap = {p["id"]: p for p in patched["parts"] if isinstance(p, dict) and "id" in p}
+                        for i, oldp in enumerate(nar["parts"]):
+                            if oldp["id"] in pmap: nar["parts"][i] = pmap[oldp["id"]]
+                        faults, bad_parts = check_narration(nar, ol, u)
+                        self.note("%s after surgical repair: %d faults" % (tag, len(faults)))
+                        continue
+                # Fallback full narration retry if JSON or whole-length failed
+                conv.append(a["message"])
+                conv.append({"role": "user", "content": fix_message(faults)})
+                a = yield {"label": "%s narration r%d" % (tag, rnd + 2), "system": nar_sys, "messages": conv, "max_tokens": NARRATION_TOKENS}
+                self.log.append({"step": "%s narration" % tag, "round": rnd + 2, "s": a.get("s"), "usage": a.get("usage"), "done": a.get("done")})
+                if a.get("err") or not a.get("message"): return None
+                try:
+                    nar = parse_json(a.get("text", ""))
+                    faults, bad_parts = check_narration(nar, ol, u)
+                except ValueError as e:
+                    nar, faults, bad_parts = None, ["invalid JSON (%s)" % e], set()
+                self.log[-1]["faults"] = faults
+                self.note("%s narration, r%d: %ss, %d faults" % (tag, rnd + 2, a.get("s"), len(faults)))
+            if faults or nar is None: return None
+            self.save("%s/narration" % tag, nar)
+        else:
+            self.note("%s narration: cached" % tag)
+
+        # Stage 3C: Mastery, Misconception & Retrieval Pack (fed ONLY finished narration)
+        ass = self.load("%s/assessments" % tag)
+        if ass is None:
+            ass = yield from self._ask_checked(
+                "%s assessments" % tag, STAGE3C_SYS, assessment_prompt(u, ol, nar),
+                ASSESS_TOKENS, lambda x: check_assessments(x, u, ol),
+            )
+            if ass is None: return None
+            self.save("%s/assessments" % tag, ass)
+        else:
+            self.note("%s assessments: cached" % tag)
+
+        draft = assemble_lesson(ol, nar, ass)
+
+        # Stage 4: Scoped Fidelity & Blind-Learner Audit + Targeted Patch
+        for rv in range(1, self.reviews + 1):
+            aud = yield from self._ask_checked(
+                "%s audit %d" % (tag, rv), STAGE4_SYS, audit_prompt(bp, k, draft, self.index),
+                AUDIT_TOKENS, check_audit,
+            )
+            if not aud: break
+            issues = [x for x in aud["issues"] if isinstance(x, dict) and isinstance(x.get("problem"), str)][:6]
+            self.save("%s/audit-%d" % (tag, rv), aud)
+            self.note("%s audit %d: %d issues" % (tag, rv, len(issues)))
+            for iss in issues: self.note("    (%s) %s" % (iss.get("where", "?"), iss.get("problem", "")[:180]))
             if not issues: break
-            conv.append({"role": "user", "content": revise_message(issues)})
-            better = yield from self.checked("%s revision %d" % (name, n), conv, LESSON_TOKENS, self.check_lesson)
-            if better is None: break
-            draft = better
-        return finish(draft, self.book, plan, k)
+            valid_pids = {p["id"] for p in draft["parts"]}
+            bad_p = {iss["where"] for iss in issues if iss.get("where") in valid_pids}
+            fix_soc = any(str(iss.get("where", "")).startswith("socrates") for iss in issues)
+            if not bad_p and not fix_soc: break
+            patched = yield from self._ask_checked(
+                "%s patch %d" % (tag, rv), STAGE4_SYS,
+                patch_prompt(draft, issues, bad_p, fix_soc), PATCH_TOKENS,
+                lambda x: apply_patch(draft, x, bad_p, fix_soc, u, self.index)[1],
+            )
+            if patched is not None:
+                merged, pf = apply_patch(draft, patched, bad_p, fix_soc, u, self.index)
+                if merged is not None and not pf:
+                    draft = merged
+                    self.save("%s/draft-patched-%d" % (tag, rv), draft)
+
+        return finish(draft, self.book, bp, k, model=self.model)

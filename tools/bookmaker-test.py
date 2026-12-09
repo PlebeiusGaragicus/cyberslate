@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+"""
+tools/bookmaker-test.py — Deterministic tests for the v2 compiler-pipeline lesson builder (bookmaker.py) and
+typed Thinking Pause support in pyapps/plato/talk.py & main.py.
+"""
+import json
+import os
+import sys
+import tempfile
+
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+PLATO = os.path.join(TOOLS, "..", "pyapps", "plato")
+PY = os.path.join(TOOLS, "..", "py")
+sys.path[:0] = [PLATO, PY]
+
+import bookmaker as bm   # noqa: E402
+import talk              # noqa: E402
+
+
+SAMPLE_MD = """# The Game of Play
+
+## Chapter One: Two Kinds of Games
+
+1
+
+A finite game is played for the purpose of winning, an infinite game for the purpose of continuing the play.
+
+We know that someone has won the game when all the players have agreed who among them is the winner. No other condition than the agreement of the players is absolutely required in determining who has won the game.
+
+2
+
+It is an invariable principle of all play, finite and infinite, that whoever plays, plays freely. Whoever must play, cannot play.
+
+The rules of an infinite game are changed to prevent anyone from winning the game and to bring as many persons as possible into the play. Finite players play within boundaries; infinite players play with boundaries.
+
+## Chapter Two: Masks and Titles
+
+12
+
+Players who veil their freedom forget that they entered the contest by choice. This self-veiling makes a chosen game feel mandatory.
+
+18
+
+A winner receives a title that records a completed past victory. Power belongs only to finite play and depends on an audience that defers to that title.
+"""
+
+
+def test_stage0_index_and_quote_safety():
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
+        f.write(SAMPLE_MD)
+        path = f.name
+    try:
+        book = bm.read_source(path)
+    finally:
+        os.unlink(path)
+
+    assert book["title"] == "The Game of Play", book
+    assert len(book["chapters"]) == 2
+    idx = bm.BookIndex(book, max_chunk_words=400)
+    assert len(idx.chunks) == 2, idx.chunks
+    p1 = idx.chunks[0]["para_ids"][0]
+    assert idx.cite_for(p1) == "Chapter One, section 1", idx.cite_for(p1)
+
+    # Exact match passes
+    ok, snapped, err = idx.verify_quote(
+        p1, "A finite game is played for the purpose of winning, an infinite game for the purpose of continuing the play.", {"ch1"}
+    )
+    assert ok and snapped.startswith("A finite game"), (ok, snapped, err)
+
+    # Punctuation / case slip snaps cleanly to exact verbatim text
+    ok, snapped, err = idx.verify_quote(
+        p1, "a finite game is played for the purpose of winning — an infinite game for the purpose of continuing the play", {"ch1"}
+    )
+    assert ok and "winning, an infinite" in snapped, (ok, snapped, err)
+
+    # CRITICAL SAFETY CHECK: semantic word swap ("infinite" -> "finite") MUST FAIL (unlike fuzzy ratio repair)
+    ok, _, err = idx.verify_quote(
+        p1, "A finite game is played for the purpose of winning, a finite game for the purpose of continuing the play.", {"ch1"}
+    )
+    assert not ok, "semantic word change must never pass or silently repair!"
+
+    # Out-of-scope chunk para_id MUST FAIL
+    p_ch2 = idx.chunks[1]["para_ids"][0]
+    ok, _, err = idx.verify_quote(p_ch2, "Players who veil their freedom forget that they entered the contest by choice.", {"ch1"})
+    assert not ok and "outside this unit" in err, (ok, err)
+    print("  ok: stage 0 index + word-exact quote safety")
+    return book, idx
+
+
+def test_stage2_blueprint_checks(idx: bm.BookIndex):
+    # Forward prerequisite DAG violation + ALL-CAPS series fix + missing chunk caught
+    bad_bp = {
+        "series": "Reading CARSE",
+        "short": "The Game of Play",
+        "year": 1986,
+        "units": [
+            {
+                "id": "u1", "title": "Two games", "question": "How do they differ?",
+                "why_it_matters": "You play both every day.",
+                "enduring_understanding": "Purpose shapes rules.",
+                "objectives": [
+                    {"id": "o1", "bloom": "understand", "statement": "Distinguish finite and infinite games"},
+                    {"id": "o2", "bloom": "bogus", "statement": "Invalid bloom verb"},
+                ],
+                "prerequisites": ["u2"],   # illegal forward prereq!
+                "chunks": ["ch1"],
+                "covers": "Ch 1",
+                "misconceptions": ["Infinite means no rules"],
+                "do_not_introduce": ["self-veiling", "title"],
+                "sketch": "Introduces both games.",
+            },
+            {
+                "id": "u2", "title": "Masks", "question": "Why does it feel forced?",
+                "why_it_matters": "Helps spot chosen roles.",
+                "enduring_understanding": "Roles are veiled choices.",
+                "objectives": [
+                    {"id": "o1", "bloom": "analyze", "statement": "Explain self-veiling"},
+                    {"id": "o2", "bloom": "evaluate", "statement": "Critique titles as past facts"},
+                ],
+                "prerequisites": ["u1"],
+                "chunks": ["ch1"],   # ch2 skipped!
+                "covers": "Ch 2",
+                "misconceptions": ["Power is physical force"],
+                "do_not_introduce": [],
+                "sketch": "Explains masks.",
+            },
+        ],
+    }
+    faults = bm.check_blueprint(bad_bp, idx)
+    assert bad_bp["series"] == "Reading Carse", bad_bp["series"]
+    assert any("invalid bloom" in f for f in faults), faults
+    assert any("earlier units" in f for f in faults), faults
+    assert any("ch2" in f for f in faults), faults
+    print("  ok: stage 2 blueprint DAG, bloom, coverage, and series casing")
+
+
+def test_end_to_end_compiler_and_surgical_repair(book: bm.Book, idx: bm.BookIndex):
+    ch1_pids = idx.chunks[0]["para_ids"]
+    ch2_pids = idx.chunks[1]["para_ids"]
+
+    # Build a synthetic full compiler run where narration initially leaks a forbidden term & has an em-dash,
+    # verifying: (a) em-dash is auto-cleaned, (b) forbidden leak triggers surgical repair of ONLY 1 part,
+    # (c) Stage 3C check pause rejects "any honest answer counts" and retries cleanly,
+    # (d) Stage 4 audit patches 1 part while locking quotes, (e) resumability caches every stage.
+    store = {}
+    calls = []
+
+    def fake_ask(q: bm.Ask) -> bm.Answer:
+        label = q["label"]
+        calls.append(label)
+        if label == "card ch1":
+            ans = {
+                "chunk_id": "ch1",
+                "summary": "Carse separates finite games played to win from infinite games played to continue playing, grounded in free agreement and rule dynamics.",
+                "concepts": [{"term": "finite game", "definition": "played to win", "para_id": ch1_pids[0]}],
+                "claims": [{"claim": "Whoever must play cannot play", "para_id": ch1_pids[2]}],
+                "examples": [{"example": "winners exist by players' agreement", "para_id": ch1_pids[1]}],
+                "quotes": [
+                    {"para_id": ch1_pids[0], "text": "A finite game is played for the purpose of winning, an infinite game for the purpose of continuing the play.", "why": "Core thesis"},
+                    {"para_id": ch1_pids[2], "text": "It is an invariable principle of all play, finite and infinite, that whoever plays, plays freely. Whoever must play, cannot play.", "why": "Freedom rule"},
+                    {"para_id": ch1_pids[3], "text": "Finite players play within boundaries; infinite players play with boundaries.", "why": "Boundary rule"},
+                ],
+                "misconceptions": [{"wrong_idea": "Infinite games have no rules", "correction": "Their rules change to keep play going", "para_id": ch1_pids[3]}],
+            }
+        elif label == "card ch2":
+            ans = {
+                "chunk_id": "ch2",
+                "summary": "Players veil their freedom so chosen contests feel mandatory, and titles turn completed wins into past-facing power.",
+                "concepts": [{"term": "self-veiling", "definition": "hiding one's own choice to play", "para_id": ch2_pids[0]}],
+                "claims": [{"claim": "Power depends on audience deference to titles", "para_id": ch2_pids[1]}],
+                "examples": [{"example": "title recording past win", "para_id": ch2_pids[1]}],
+                "quotes": [
+                    {"para_id": ch2_pids[0], "text": "Players who veil their freedom forget that they entered the contest by choice.", "why": "Self-veiling"},
+                ],
+                "misconceptions": [{"wrong_idea": "Titles grant future freedom", "correction": "Titles lock in a past win", "para_id": ch2_pids[1]}],
+            }
+        elif label == "blueprint":
+            ans = {
+                "series": "Reading CARSE",
+                "short": "The Game of Play",
+                "year": 1986,
+                "units": [
+                    {
+                        "id": "two-games", "title": "Two kinds of games",
+                        "question": "How can you tell playing to win from playing to keep playing?",
+                        "why_it_matters": "Most workplace and family friction comes from playing the wrong kind of game.",
+                        "enduring_understanding": "A game's purpose dictates whether its rules must freeze or evolve.",
+                        "objectives": [
+                            {"id": "o1", "bloom": "understand", "statement": "Distinguish finite and infinite games by purpose and freedom"},
+                            {"id": "o2", "bloom": "analyze", "statement": "Explain how finite and infinite players treat boundaries and rule changes"},
+                        ],
+                        "prerequisites": [],
+                        "chunks": ["ch1"],
+                        "covers": "Chapter One, sections 1-2",
+                        "misconceptions": ["Infinite games have no rules at all"],
+                        "do_not_introduce": ["self-veiling", "titles"],
+                        "sketch": "Sorts finite from infinite games and examines freedom and boundaries.",
+                    },
+                    {
+                        "id": "masks", "title": "Masks and titles",
+                        "question": "Why do chosen roles feel compulsory?",
+                        "why_it_matters": "Helps you notice where you treat chosen roles as unchangeable fate.",
+                        "enduring_understanding": "Self-veiling hides choice so finite contests stay convincing.",
+                        "objectives": [
+                            {"id": "o1", "bloom": "understand", "statement": "Explain self-veiling"},
+                            {"id": "o2", "bloom": "analyze", "statement": "Contrast titles with ongoing play"},
+                        ],
+                        "prerequisites": ["two-games"],
+                        "chunks": ["ch2"],
+                        "covers": "Chapter Two, sections 12-18",
+                        "misconceptions": ["Power comes from force alone"],
+                        "do_not_introduce": [],
+                        "sketch": "Explores self-veiling and titles.",
+                    },
+                ],
+            }
+        elif label == "unit-01 outline":
+            ans = {
+                "title": "Two kinds of games",
+                "question": "How can you tell playing to win from playing to keep playing?",
+                "puzzle": "A family bending Monopoly rules in hour three vs chess players refusing a rule change.",
+                "parts": [
+                    {"id": "puzzle", "title": "Hour three of Monopoly", "role": "puzzle", "objectives": [], "goal": "Open with Monopoly vs chess.", "quotes": [], "pause": {"kind": "predict", "objective": "", "target": "Guess why changing rules ruins chess but saves family night"}},
+                    {"id": "purpose", "title": "Winning or continuing", "role": "teach", "objectives": ["o1"], "goal": "Core distinction between finite and infinite games.", "quotes": [{"para_id": ch1_pids[0], "quote": "A finite game is played for the purpose of winning, an infinite game for the purpose of continuing the play."}], "pause": {"kind": "check", "objective": "o1", "target": "Distinguish the purpose of both games"}},
+                    {"id": "agreement", "title": "Who decides the winner", "role": "teach", "objectives": ["o1"], "goal": "Agreement settles a finite game.", "quotes": [{"para_id": ch1_pids[1], "quote": "We know that someone has won the game when all the players have agreed who among them is the winner."}], "pause": {"kind": "check", "objective": "o1", "target": "Why a scoreboard alone doesn't end the game"}},
+                    {"id": "freedom", "title": "Play requires freedom", "role": "teach", "objectives": ["o1"], "goal": "Whoever must play cannot play.", "quotes": [{"para_id": ch1_pids[2], "quote": "It is an invariable principle of all play, finite and infinite, that whoever plays, plays freely. Whoever must play, cannot play."}], "pause": {"kind": "apply", "objective": "o1", "target": "Spot a chosen activity vs a coerced one"}},
+                    {"id": "boundaries", "title": "Playing with boundaries", "role": "teach", "objectives": ["o2"], "goal": "Rules change in infinite play to prevent anyone winning.", "quotes": [{"para_id": ch1_pids[3], "quote": "Finite players play within boundaries; infinite players play with boundaries."}], "pause": {"kind": "check", "objective": "o2", "target": "Explain why infinite games still have rules"}},
+                    {"id": "return", "title": "Back to the board", "role": "return", "objectives": ["o2"], "goal": "Resolve the Monopoly vs chess puzzle.", "quotes": [], "pause": None},
+                ],
+            }
+        elif label == "unit-01 narration":
+            s1 = "Think about what happens at a kitchen table when a family board game runs late into the evening and nobody wants the conversation to end. People quietly bend the rules so everyone stays involved, whereas in a tournament chess match bending a single rule ruins the entire contest right away."
+            s2 = "Notice how ordinary that moment feels when you are sitting inside it, yet it reveals a deep split in why human beings enter games in the first place. One group is chasing a final score that closes the book and names a champion, while the other is protecting the shared play itself so everyone can keep returning to the table week after week without anyone getting shut out."
+            ans = {
+                "parts": [
+                    {"id": "puzzle", "steps": [
+                        {"say": s1 + " Why does changing a rule save one evening — and ruin the other?"},   # em-dash auto-cleaned!
+                        {"say": s2},
+                        {"say": "Hold onto that contrast for a moment, because the whole book opens by sorting those two kinds of play apart into completely different worlds."},
+                        {"say": "Before we look at how the author explains this split, picture yourself sitting right at that table when someone pulls far ahead and the room starts to shift."},
+                    ]},
+                    {"id": "purpose", "steps": [
+                        {"say": "Most of us assume every game works like chess, with a clock, a score, and a clear finish line waiting at the end."},
+                        {"say": s2},
+                        {"quote_idx": 0, "plain": "Said another way: some games exist to name a winner and stop, while others exist so that everyone can keep playing."},
+                        {"say": "Notice the difference in direction. A finite game aims directly at its own ending, while an infinite game aims to keep the play alive for everyone involved."},
+                    ]},
+                    {"id": "agreement", "steps": [
+                        {"say": "If a finite game exists to produce a winner, how do you know anyone actually won? Not because an outsider shouted a verdict from the sidelines."},
+                        {"say": s2},
+                        {"quote_idx": 0, "plain": "Said another way: a contest ends with a winner only when the players themselves agree on who won."},
+                        {"say": "Without the players agreeing, even a scoreboard or a trophy leaves the real contest unsettled in everyone's mind."},
+                    ]},
+                    {"id": "freedom", "steps": [
+                        {"say": "That agreement only makes sense if you chose to sit down at the table in the first place instead of being dragged there."},
+                        {"say": s2},
+                        {"quote_idx": 0, "plain": "Said another way: all true play is freely chosen, and anyone forced into an activity is not actually playing."},
+                        {"say": "Once coercion takes over, the game vanishes completely and you are only going through the motions to get past the moment."},
+                    ]},
+                    {"id": "boundaries", "steps": [
+                        {"say": "Here is where self-veiling sneaks in early — wait, that is a forbidden leak we expect the compiler to catch and repair surgically!"},
+                        {"say": s2},
+                        {"quote_idx": 0, "plain": "Said another way: finite players stay inside fixed edges, while infinite players reshape edges so the play can keep going."},
+                        {"say": "Infinite play still has real rules, changed deliberately whenever someone is about to win and end things for everyone else."},
+                    ]},
+                    {"id": "return", "steps": [
+                        {"say": "Now look back at that kitchen table in hour three of Monopoly. The family was not ruining chess; they were changing rules to keep the evening alive."},
+                        {"say": s2},
+                        {"say": "Neither game is inherently bad, because we all need finite contests inside our lives, from sports to projects at work to deadlines that bring things to a clear finish."},
+                        {"say": "Next time a contest in your life gets close to a finish, watch what people do to the rules. That tells you which game they are really playing."},
+                    ]},
+                ]
+            }
+        elif label == "unit-01 repair-parts 1":
+            # Surgical repair fixes ONLY 'boundaries' without touching the other 5 parts!
+            assert "boundaries" in q["messages"][0]["content"] and "puzzle" not in q["messages"][0]["content"]
+            ans = {
+                "parts": [
+                    {"id": "boundaries", "steps": [
+                        {"say": "Now look at what happens to the rules when one player pulls far ahead. In chess, changing the rules breaks the game, because fixed rules are how everyone agrees who won."},
+                        {"say": "Infinite players move in the exact opposite direction: whenever a contest threatens to end with one victor and everyone else pushed out, they rework the rules to keep the table open."},
+                        {"quote_idx": 0, "plain": "Said another way: finite players stay inside fixed edges, while infinite players reshape edges so the play can keep going."},
+                        {"say": "Infinite play still has real rules, changed deliberately whenever someone is about to win and end things for everyone else."},
+                    ]}
+                ]
+            }
+        elif label == "unit-01 assessments":
+            if len(q["messages"]) == 1:
+                # Deliberately violate check rule ("any honest answer counts") on round 1 to test rejection!
+                ans = {
+                    "pauses": [
+                        {"part_id": "puzzle", "kind": "predict", "objective": "", "think": "Why is changing rules fine at the family table but cheating in chess?", "look_for": "Any honest guess counts here.", "misconceptions": [], "hint": "Think about what each group is trying to accomplish."},
+                        {"part_id": "purpose", "kind": "check", "objective": "o1", "think": "What separates a finite game from an infinite game?", "look_for": "Any honest answer counts here.", "misconceptions": [], "hint": ""},
+                        {"part_id": "agreement", "kind": "check", "objective": "o1", "think": "What is strictly required for a finite game to have a winner?", "look_for": "Agreement of all the players.", "misconceptions": ["Thinking a referee or scoreboard settles it alone"], "hint": "Who actually has to accept the verdict?"},
+                        {"part_id": "freedom", "kind": "apply", "objective": "o1", "think": "Pick a routine in your week: are you playing it freely or being forced?", "look_for": "Names a real routine and distinguishes genuine choice from coercion.", "misconceptions": ["Confusing high cost of leaving with absence of choice"], "hint": "Could you refuse, even if refusing costs something?"},
+                        {"part_id": "boundaries", "kind": "check", "objective": "o2", "think": "Why do infinite players change rules?", "look_for": "To prevent anyone from winning and keep more people in play.", "misconceptions": ["Thinking infinite games have no rules"], "hint": "What happens to an infinite game if someone wins?"},
+                    ],
+                    "socrates": [
+                        {"ask": "Explain finite vs infinite games in your own words.", "parts": ["purpose"], "objective": "o1", "look_for": "Winning vs continuing.", "misconceptions": ["Infinite means casual"]},
+                        {"ask": "Apply boundaries to work.", "parts": ["boundaries"], "objective": "o2", "look_for": "Within vs with boundaries.", "misconceptions": ["No rules"]},
+                        {"ask": "Someone says infinite games have no rules. Answer them.", "parts": ["boundaries"], "objective": "o2", "look_for": "Rules change deliberately to keep play going.", "misconceptions": ["Anything goes"]},
+                        {"ask": "How does freedom connect to player agreement?", "parts": ["agreement", "freedom"], "objective": "o1", "look_for": "Both rely on free choice by players.", "misconceptions": ["Scoreboards force agreement"]},
+                    ],
+                    "retrieval": [
+                        {"objective": "o1", "part": "purpose", "prompt": "What is the purpose of a finite game vs an infinite game?", "answer": "Finite games aim to win; infinite games aim to continue play."},
+                        {"objective": "o1", "part": "freedom", "prompt": "Why can't someone forced to participate be playing a game?", "answer": "All play requires free choice; coercion destroys play."},
+                        {"objective": "o2", "part": "boundaries", "prompt": "How do finite and infinite players treat boundaries differently?", "answer": "Finite players stay within fixed boundaries; infinite players play with boundaries to keep play alive."},
+                    ],
+                }
+            else:
+                # Round 2 fixes the check pause properly!
+                ans = {
+                    "pauses": [
+                        {"part_id": "puzzle", "kind": "predict", "objective": "", "think": "Why is changing rules fine at the family table but cheating in chess?", "look_for": "Welcome any intuition; strong guesses notice chess aims to finish with a winner while family night aims to keep going.", "misconceptions": [], "hint": "Ask what each group wants out of the evening."},
+                        {"part_id": "purpose", "kind": "check", "objective": "o1", "think": "In your own words, what separates a finite game from an infinite game?", "look_for": "A finite game is played to reach a win and end; an infinite game is played so that the play keeps continuing.", "misconceptions": ["Thinking infinite just means a very long finite game"], "hint": "Compare what each game is trying to achieve at the end."},
+                        {"part_id": "agreement", "kind": "check", "objective": "o1", "think": "What is strictly required for a finite game to have a winner?", "look_for": "Agreement of all the players, not just a referee or scoreboard.", "misconceptions": ["Thinking a referee or scoreboard settles it alone"], "hint": "Who actually has to accept the verdict?"},
+                        {"part_id": "freedom", "kind": "apply", "objective": "o1", "think": "Pick a routine in your week: are you playing it freely or being forced?", "look_for": "Names a real routine and distinguishes genuine free participation from coercion.", "misconceptions": ["Confusing an unpleasant task with true lack of play"], "hint": "Ask whether you chose to enter the routine."},
+                        {"part_id": "boundaries", "kind": "check", "objective": "o2", "think": "Why do infinite players change the rules during play?", "look_for": "They change rules whenever someone is about to win so the game doesn't end and more people can join.", "misconceptions": ["Thinking infinite games have no rules at all"], "hint": "What happens to an infinite game if someone wins?"},
+                    ],
+                    "socrates": [
+                        {"ask": "Explain finite vs infinite games in your own words.", "parts": ["purpose"], "objective": "o1", "look_for": "Winning vs continuing.", "misconceptions": ["Infinite means casual"]},
+                        {"ask": "Apply playing within vs with boundaries to a real situation.", "parts": ["boundaries"], "objective": "o2", "look_for": "Fixed edges vs reshaping limits to keep play going.", "misconceptions": ["No rules"]},
+                        {"ask": "Someone tells you infinite games have no rules. How do you answer?", "parts": ["boundaries"], "objective": "o2", "look_for": "Infinite games have rules that change deliberately to prevent a final win.", "misconceptions": ["Anything goes"]},
+                        {"ask": "How does free play connect to players agreeing on a winner?", "parts": ["agreement", "freedom"], "objective": "o1", "look_for": "Because entering is free, every outcome rests on players continuing to agree.", "misconceptions": ["Scoreboards force agreement"]},
+                    ],
+                    "retrieval": [
+                        {"objective": "o1", "part": "purpose", "prompt": "What is the purpose of a finite game vs an infinite game?", "answer": "Finite games aim to win; infinite games aim to continue play."},
+                        {"objective": "o1", "part": "freedom", "prompt": "Why can't someone forced to participate be playing a game?", "answer": "All play requires free choice; coercion destroys play."},
+                        {"objective": "o2", "part": "boundaries", "prompt": "How do finite and infinite players treat boundaries differently?", "answer": "Finite players stay within fixed boundaries; infinite players play with boundaries to keep play alive."},
+                    ],
+                }
+        elif label == "unit-01 audit 1":
+            ans = {"issues": [{"where": "return", "problem": "Slightly repetitive phrasing", "fix": "Tighten the return sentence"}]}
+        elif label == "unit-01 patch 1":
+            ans = {
+                "parts": [
+                    {"id": "return", "title": "Back to the board", "flow": [
+                        {"say": "Now look back at that family in hour three of Monopoly. They were not ruining chess; they were bending the rules right when someone was about to win so everyone could stay at the table."},
+                        {"say": "This week, watch what happens to the rules the moment someone starts to pull ahead. That tells you which game is really underway."},
+                    ]}
+                ]
+            }
+        else:
+            raise AssertionError("unexpected call: %s" % label)
+        txt = "```json\n%s\n```" % json.dumps(ans)
+        return {"text": txt, "message": {"role": "assistant", "content": txt}, "done": "end_turn", "s": 1.0, "usage": {"in": 100, "out": 100}}
+
+    def drive(gen):
+        try:
+            q = next(gen)
+            while True: q = gen.send(fake_ask(q))
+        except StopIteration as e:
+            return e.value
+
+    job = bm.CompilerJob(book, idx, rounds=2, reviews=1, load=store.get, save=store.__setitem__, model="test-oss")
+    cards = [drive(job.extract_chunk(c["id"])) for c in idx.chunks]
+    bp = drive(job.blueprint(cards))
+    art = drive(job.compile_unit(bp, 0, cards))
+    assert art is not None, job.log
+
+    # Verify surgical repair ran instead of full narration rewrite
+    assert "unit-01 repair-parts 1" in calls, calls
+    assert "unit-01 narration r2" not in calls, calls
+    assert "self-veiling" not in json.dumps(art).lower(), "forbidden term leaked!"
+    assert "\u2014" not in json.dumps(art), "em dash survived normalization!"
+
+    # Verify compatibility with legacy check_lesson AND talk.py!
+    legacy_faults = bm.check_lesson(art, bm.Quotes(book))
+    assert not legacy_faults, legacy_faults
+
+    # Verify talk.py uses typed pauses ('predict' vs 'check') + misconceptions + hint
+    flat = []
+    for k, p in enumerate(art["parts"]):
+        for s in p["flow"]:
+            flat.append(dict(s, part=k, part_id=p["id"], part_title=p["title"]))
+    predict_step = next(s for s in flat if s.get("kind") == "predict")
+    check_step = next(s for s in flat if s.get("kind") == "check")
+    p_sys = talk.system_prompt(art, predict_step)
+    c_sys = talk.system_prompt(art, check_step)
+    assert "PRE-INSTRUCTION PREDICTION" in p_sys, p_sys
+    assert "DIAGNOSTIC CHECK" in c_sys and "Common misconceptions" in c_sys and "Helpful hint" in c_sys, c_sys
+
+    # Verify resumability: a second run with populated store makes ZERO model calls for cards/blueprint/outline/narration/assessments!
+    before = len(calls)
+    job2 = bm.CompilerJob(book, idx, rounds=2, reviews=0, load=store.get, save=store.__setitem__, model="test-oss")
+    cards2 = [drive(job2.extract_chunk(c["id"])) for c in idx.chunks]
+    bp2 = drive(job2.blueprint(cards2))
+    art2 = drive(job2.compile_unit(bp2, 0, cards2))
+    assert art2 is not None and len(calls) == before, (len(calls), before)
+    print("  ok: end-to-end compiler pipeline, surgical repair, assessment checks, talk.py prompts, resumability")
+
+
+def test_real_epub_if_present():
+    epub = os.path.join(TOOLS, "..", "..", "lab", "plato", "books", "finite-and-infinite-games.epub")
+    if not os.path.exists(epub): return
+    book = bm.read_source(epub)
+    idx = bm.BookIndex(book)
+    assert len(idx.chunks) >= 8 and len(idx.paras) > 500
+    assert all(c["words"] <= int(bm.CHUNK_MAX_WORDS * 1.35) for c in idx.chunks), [(c["id"], c["words"]) for c in idx.chunks]
+    print("  ok: real EPUB indexed into %d balanced chunks (%d paras, max %d words)"
+          % (len(idx.chunks), len(idx.paras), max(c["words"] for c in idx.chunks)))
+
+
+if __name__ == "__main__":
+    print("bookmaker-test.py:")
+    b, i = test_stage0_index_and_quote_safety()
+    test_stage2_blueprint_checks(i)
+    test_end_to_end_compiler_and_surgical_repair(b, i)
+    test_real_epub_if_present()
+    print("ALL PASSED")
