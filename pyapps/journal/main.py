@@ -211,9 +211,9 @@ def next_num():
     return n
 
 
-def entry_meta(a, e):
-    """Date · time · #N metadata line (small subtext beside timestamp, never taking over the title)."""
-    return "%s · %s%s" % (a.date_label(e.date), time_label(e.time), " · #%d" % e.num if e.num else "")
+def entry_header(e, fallback="Journal"):
+    """Entry page top-bar title: 'Journal · #N' so it never clips, unlike multi-word brief titles."""
+    return "Journal · #%d" % e.num if e and e.num else fallback
 
 
 def load():
@@ -507,10 +507,9 @@ def first_words(t, n=8):
     return " ".join(w[:n]) + ("…" if len(w) > n else "")
 
 
-def draw_date(d, a, y, date, tm, num=0):   # the day (a tap: the month) and the time, a rule under them
+def draw_date(d, a, y, date, tm):   # the day (a tap: the month) and the time, a rule under them
     d.text_box(SEMI, 10, MARGIN, y, 170, DATE_H, LEFT, DARK, "Date")
-    lbl = "%s · %s%s" % (a.date_label(date), time_label(tm), " · #%d" % num if num else "")
-    d.text_box(SEMI, 11, MARGIN + 170, y, DW - 2 * MARGIN - 170, DATE_H, LEFT, BLACK, lbl)
+    d.text_box(SEMI, 11, MARGIN + 170, y, DW - 2 * MARGIN - 170, DATE_H, LEFT, BLACK, "%s · %s" % (a.date_label(date), time_label(tm)))
     d.hot(HOT_DATE, MARGIN, y + 4, DW - MARGIN - MARGIN, DATE_H - 8, 14)
     d.hline(MARGIN, DW - MARGIN, y + DATE_H + 4, 1.5, LIGHT)
 
@@ -659,13 +658,13 @@ class EntryScreen(Screen):
                 d.round_frame((DW - fit[0]) / 2 - 1, y - 1, fit[0] + 2, fit[1] + 2, 2, 1.5, GRAY)
             d.hot_plain(HOT_PIC, 0, HEADER_H, DW, DH - HEADER_H)
             return
-        title = "Journal" if self.e else "Quick note" if self.quick else "New journal entry"
+        title = entry_header(self.e, "Journal") if self.e else "Quick note" if self.quick else "New journal entry"
         # (no Done: ‹ keeps what was typed; a written entry's bin in the header, as a memo's, 2026-12-05, the user: "it
         # should be consistent. We don't need a 'Done' button on the top bar, and we should move the trash icon there")
         if self.e: d.header_n(title, [("trash", HOT_DEL)])
         elif self.can_voice: d.header_n("Note", [("Voice memo", HOT_VOICE)])
         else: d.header(title)
-        draw_date(d, a, self.date_top(), self.date, self.time, self.e.num if self.e else 0)
+        draw_date(d, a, self.date_top(), self.date, self.time)
         d.editor(self.ed, MARGIN, self.text_right() - MARGIN, TEXT_PT, self.text_top(), self.text_bottom(), slate.KB_TOP - 10,
                  kb=not self.e, text=self.e.text if self.e else "", fw=self.text_right() + 10 if self.image() else DW)
         if img:   # the picture, small, at the right of the text (a tap: whole)
@@ -848,14 +847,13 @@ class VoiceEntryScreen(Screen):
         # the brief in a solid box)
         a, e = self.app, self.e
         d.clear(WHITE)
-        b = load_brief(e.audio)
-        d.header_n(b["title"] if brief.ready(b) else "Voice memo", [("trash", HOT_DEL)])
+        d.header_n(entry_header(e, "Voice memo"), [("trash", HOT_DEL)])
         y = HEADER_H + 10
         self.player.draw(d, y)
         y += kit.Player.H_COMPACT
         y = self.draw_words(d, y) + 18
         if not brief_on():
-            d.text_box(SEMI, 9.5, MARGIN, y, DW - 2 * MARGIN, 40, LEFT, DARK, entry_meta(a, e))
+            d.text_box(SEMI, 9.5, MARGIN, y, DW - 2 * MARGIN, 40, LEFT, DARK, "%s · %s" % (a.date_label(e.date), time_label(e.time)))
             draw_foot(d, bool(e.text.strip()), bin=False); return
         self.draw_brief(d, y)
 
@@ -908,7 +906,7 @@ class VoiceEntryScreen(Screen):
             d.hot(HOT_READ, rx, by, rw, 60, 30)
             d.small_button(HOT_CONT, cx, by, cw, 60, "Chat  ›", 1)
             y += 76
-            md = brief.markdown(b, entry_meta(a, e))
+            md = brief.markdown(b, "%s · %s" % (a.date_label(e.date), time_label(e.time)))
             c = a.rich_cuts(w, md, BRIEF_PT, 1.0)
             room = DH - 4 - y   # (to the screen's foot: "Continue reading ›" the last line's own height under it)
             if c[0] <= room: d.rich(x, y, w, md, BRIEF_PT); d.hot_plain(HOT_MORE, x, y, w, c[0])
@@ -928,7 +926,7 @@ class VoiceEntryScreen(Screen):
         elif not recent(e): why = "An older memo: its brief is made when you ask."
         elif not a.wifi()[1]: why = "Its brief comes when Wi-Fi is on."
         else: why = "Its brief is on its way."
-        d.text_box(SEMI, 9.5, x, y, w, 40, LEFT, DARK, entry_meta(a, e))
+        d.text_box(SEMI, 9.5, x, y, w, 40, LEFT, DARK, "%s · %s" % (a.date_label(e.date), time_label(e.time)))
         y += 44
         if why: d.text_wrap(SANS, 10, x, y + 4, w, 2, 0, LEFT, GRAY, why)
         if a.briefing != e.audio and e.heard and len(e.text.split()) >= brief.MIN_WORDS and (not recent(e) or (b and b.get("tries", 0) >= brief.MAX_TRIES)):
@@ -1079,8 +1077,9 @@ class BriefScreen(kit.ArticleScreen):
 
     def __init__(self, app, entry, auto_read=False):
         b = load_brief(entry.audio) or {}
-        title = b.get("title") or ("Brief · %s" % time_label(entry.time))
-        md = brief.markdown(b, entry_meta(app, entry))
+        base_title = b.get("title") or ("Brief · %s" % time_label(entry.time))
+        title = "#%d · %s" % (entry.num, base_title) if entry.num else base_title
+        md = brief.markdown(b, "%s · %s" % (app.date_label(entry.date), time_label(entry.time)))
         kit.ArticleScreen.__init__(self, app, md, title=title, key="brief:" + entry.audio, ask=False, header="")
         self.e = entry
         self.auto_read = auto_read
@@ -1141,7 +1140,8 @@ class WordsScreen(kit.ListScreen):
     def leave(self):
         if self.player: self.player.on_pos = None
 
-    def header_title(self): return "%s · %s" % (self.app.date_label(self.e.date), time_label(self.e.time))
+    def header_title(self):
+        return entry_header(self.e, "%s · %s" % (self.app.date_label(self.e.date), time_label(self.e.time)))
     def words(self): return memo_md(self.e)
 
     def buttons(self):

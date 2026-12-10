@@ -123,9 +123,11 @@ def clean(inp: dict) -> Brief:
 
 
 def markdown(b: Brief, head: str = "") -> str:
-    """The brief as the memo's screen and the Agent's chat show it. HEAD: said after its kind in place of its title
-    (the memo's screen: the title is in its header, its day and time here)."""
-    out = ["**%s** · %s" % (KIND_LABEL.get(b.get("kind", ""), "Note"), head or b.get("title", ""))]
+    """The brief as the memo's screen and the Agent's chat show it. HEAD: the entry's day and time (shown after its
+    kind under the full brief title heading, since the memo's top bar shows only the entry number)."""
+    out = []
+    if head and b.get("title"): out.append("### %s" % b["title"])
+    out.append("**%s** · %s" % (KIND_LABEL.get(b.get("kind", ""), "Note"), head or b.get("title", "")))
     if b.get("summary"): out.append("\n".join("- " + x for x in b["summary"]))
     if b.get("answer"): out.append(b["answer"])
     for d in b.get("drafts") or []:
