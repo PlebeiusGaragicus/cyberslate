@@ -1,0 +1,8 @@
+{
+ "name": "Studio",
+ "what": "The Studio's queue, load, memory and heat",
+ "icon": "icon.svg",
+ "after": "providers",
+ "net": 1,
+ "util": 1
+}

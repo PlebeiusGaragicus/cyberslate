@@ -62,6 +62,7 @@ LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screen
 	pinknoise pinknoise-mix pinknoise-five pinknoise-mixes pinknoise-timer pinknoise-doze pinknoise-headphones
 	butler apps:info:butler apps:info:bluetooth
 	localsend localsend+localsend_receive localsend+localsend_receive+localsend_ask
+	studio studio-system
 	sleep-today sleep-blockclock"
 # (the first 31: every app by its name; the rest: screens further in, which the seed fills; sleep-MODE: a sleep screen
 # as `rossini sleepscreen MODE --png` draws it, Python apps' faces too)
@@ -93,6 +94,7 @@ entry() {
 	lock-today) A=apps+lock E="ROSSINI_SLEEP_FRAME=$OUT/today.png" ;;   # (the sleep frame: today.png, drawn earlier in LIST)
 	wifi-net) A=wifi+wifinet E="KAPPS_WIFINET=3" ;;   # (a saved network's page: Ferry Cafe, in range, not joined)
 	webconfig-direct) A=webconfig E="KAPPS_WEBCONFIG_DIRECT=1" ;;
+	studio-system) A=studio E="KAPPS_VIEW=system" ;;   # (Settings › Studio, its System tab: the machine's tiles; an invented Studio)
 	calendar-week) A=calendar E="KAPPS_VIEW=week" ;;
 	calendar-week-next) A=calendar E="KAPPS_VIEW=week KAPPS_DATE=2026-11-17" ;;
 	calendar-day-sat) A=calendar E="KAPPS_VIEW=day KAPPS_DATE=2026-11-14" ;;
