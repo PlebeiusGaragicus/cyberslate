@@ -429,6 +429,82 @@ static int add_audiobook(PyApp *a, const char *file, const char *name, char *dst
 	audiobooks_added();
 	return 1;
 }
+/* ---- device_books / import_book (2026-12-09): first-party apps (the Academy) list DRM-free books (.epub/.txt/.md)
+ * in /mnt/us/documents (or KAPPS_HOME/documents on the Mac) and copy one user-chosen book into app.data/imports/
+ * without opening the mount jail. Sandboxed checks and vibe apps get nothing. */
+static const char *book_ext_ok(const char *name) {
+	const char *dot = strrchr(name, '.');
+	if (!dot) return NULL;
+	return (!strcasecmp(dot, ".epub") || !strcasecmp(dot, ".txt") || !strcasecmp(dot, ".md")) ? dot : NULL;
+}
+static void book_docs_dir(char *out, size_t n) {
+	struct stat st;
+	if (!stat("/mnt/us/documents", &st) && S_ISDIR(st.st_mode)) snprintf(out, n, "/mnt/us/documents");
+	else snprintf(out, n, "%s/documents", kapps_home);
+}
+typedef struct { char rel[360]; long long size; } DevBook;
+static int dev_book_cmp(const void *a, const void *b) {
+	return strcasecmp(((const DevBook *)a)->rel, ((const DevBook *)b)->rel);
+}
+static void scan_books_dir(const char *root, const char *sub, DevBook *out, int *n, int cap, int depth) {
+	char dir[700];
+	if (sub[0]) snprintf(dir, sizeof(dir), "%s/%s", root, sub);
+	else snprintf(dir, sizeof(dir), "%s", root);
+	DIR *d = opendir(dir);
+	if (!d) return;
+	struct dirent *de;
+	while (*n < cap && (de = readdir(d))) {
+		if (de->d_name[0] == '.') continue;
+		char rel[360], full[1080];
+		if (sub[0]) snprintf(rel, sizeof(rel), "%s/%s", sub, de->d_name);
+		else snprintf(rel, sizeof(rel), "%s", de->d_name);
+		snprintf(full, sizeof(full), "%s/%s", root, rel);
+		struct stat st;
+		if (lstat(full, &st) != 0) continue;
+		if (S_ISDIR(st.st_mode) && depth < 1) scan_books_dir(root, rel, out, n, cap, depth + 1);
+		else if (S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= (50LL << 20) && book_ext_ok(de->d_name)) {
+			snprintf(out[*n].rel, sizeof(out[*n].rel), "%s", rel);
+			out[*n].size = (long long)st.st_size;
+			(*n)++;
+		}
+	}
+	closedir(d);
+}
+static int import_device_book(PyApp *a, const char *rel, char *out_rel, size_t on) {
+	out_rel[0] = 0;
+	if (a->vibe || pa_sandboxed() || !rel[0] || rel[0] == '/' || strstr(rel, "..") || !book_ext_ok(rel)) return 0;
+	char root[700], src[1100], dd[700], idir[760], base[220], tmp[1024], dst[1024];
+	book_docs_dir(root, sizeof(root));
+	snprintf(src, sizeof(src), "%s/%s", root, rel);
+	struct stat st;
+	if (lstat(src, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > (50LL << 20)) return 0;
+	const char *bn = strrchr(rel, '/');
+	bn = bn ? bn + 1 : rel;
+	size_t bl = 0;
+	for (const char *p = bn; *p && bl + 1 < sizeof(base); p++)
+		base[bl++] = (*p == '/' || *p == '\\' || (unsigned char)*p < 0x20) ? '_' : *p;
+	base[bl] = 0;
+	if (!base[0] || base[0] == '.') return 0;
+	pa_data(a->id, dd, sizeof(dd));
+	snprintf(idir, sizeof(idir), "%s/imports", dd);
+	mkdir(idir, 0777);
+	snprintf(dst, sizeof(dst), "%s/%s", idir, base);
+	snprintf(tmp, sizeof(tmp), "%s/.%s.tmp", idir, base);
+	int in = open(src, O_RDONLY | O_NOFOLLOW);
+	int out = in >= 0 ? open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644) : -1;
+	int ok = out >= 0;
+	char buf[1 << 16];
+	ssize_t r = 0;
+	while (ok && (r = read(in, buf, sizeof(buf))) > 0) ok = write(out, buf, (size_t)r) == r;
+	if (r < 0) ok = 0;
+	if (out >= 0 && close(out)) ok = 0;
+	if (in >= 0) close(in);
+	if (ok && rename(tmp, dst)) ok = 0;
+	if (!ok) { unlink(tmp); pa_log(a, "import_book: %s failed", rel); return 0; }
+	snprintf(out_rel, on, "imports/%s", base);
+	pa_log(a, "import_book: %s -> %s (%.1f MB)", rel, out_rel, st.st_size / 1e6);
+	return 1;
+}
 /* the answers: {"r":ID,"v":[…]} */
 static void answer(PyApp *a, const char *l, const jtok *t) {
 	int q = json_get(l, t, 0, "q"), fn = json_get(l, t, 0, "fn"), args = json_get(l, t, 0, "a");
@@ -636,6 +712,34 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			char fn[200], nm[120], dst[1400] = "";
 			json_str(l, t, x0, fn, sizeof(fn)), json_str(l, t, x1, nm, sizeof(nm));
 			add_audiobook(a, fn, nm, dst, sizeof(dst));
+			json_quote(&o, &ol, &oc, dst, strlen(dst));
+			continue;
+		} else if (!strcmp(f, "device_books")) {   /* []: [[rel_path, size], …] of .epub/.txt/.md in documents (core only) */
+			json_put(&o, &ol, &oc, "[", 1);
+			if (!a->vibe && !pa_sandboxed()) {
+				char root[700];
+				book_docs_dir(root, sizeof(root));
+				DevBook *list = calloc(200, sizeof(DevBook));
+				int nb = 0;
+				if (list) {
+					scan_books_dir(root, "", list, &nb, 200, 0);
+					if (nb > 1) qsort(list, (size_t)nb, sizeof(DevBook), dev_book_cmp);
+					for (int k = 0; k < nb; k++) {
+						if (k) json_put(&o, &ol, &oc, ",", 1);
+						json_put(&o, &ol, &oc, "[", 1);
+						json_quote(&o, &ol, &oc, list[k].rel, strlen(list[k].rel));
+						snprintf(num, sizeof(num), ",%lld]", list[k].size);
+						json_put(&o, &ol, &oc, num, strlen(num));
+					}
+					free(list);
+				}
+			}
+			json_put(&o, &ol, &oc, "]", 1);
+			continue;
+		} else if (!strcmp(f, "import_book") && x0 >= 0) {   /* [rel_path]: copies one chosen book into app.data/imports/ */
+			char rel[400], dst[300] = "";
+			json_str(l, t, x0, rel, sizeof(rel));
+			import_device_book(a, rel, dst, sizeof(dst));
 			json_quote(&o, &ol, &oc, dst, strlen(dst));
 			continue;
 		} else snprintf(num, sizeof(num), "null");

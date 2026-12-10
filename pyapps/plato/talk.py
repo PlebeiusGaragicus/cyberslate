@@ -45,11 +45,19 @@ def lesson_text(art: dict) -> str:
     return "\n".join(out)
 
 
-def system_prompt(art: dict, step: dict) -> str:
+def system_prompt(art: dict, step: dict, mode: str = "ask") -> str:
     src = "; ".join("%s, %s (%s)" % (v.get("by", ""), v.get("title", ""), v.get("where", "")) for v in art.get("sources", {}).values())
     here = step.get("say") or step.get("quote") or ""
     pause = ""
-    if step.get("think"):
+    if mode == "quote" and step.get("quote"):
+        pause = (
+            '\nThe student is paused on a quotation from the text to make sure they understand it before moving on: "%s"'
+            '\nThey may be trying to put it in their own words, asking for a clearer explanation, or asking follow-up questions. '
+            'Confirm specifically what they got right, clarify anything fuzzy in plain everyday words with a fresh concrete example '
+            'if helpful, and invite any follow-up question until it clicks. Do not jump ahead to quiz questions yet.\n'
+            % step["quote"]
+        )
+    elif step.get("think"):
         kind = step.get("kind", "")
         mis = "; ".join(step.get("misconceptions") or [])
         hint = step.get("hint") or ""
@@ -160,6 +168,9 @@ class Talk(kit.KitScreen):
         if self.step.get("think") and self.mode == "answer":
             d.text_box(SEMI, 9.5, MARGIN, y, W, 28, LEFT, GRAY, "Your turn")
             y = d.text_wrap(BOLD, 11, MARGIN, y + 30, W, 3, 0, LEFT, BLACK, self.step["think"]) + 16
+        elif self.step.get("quote") and self.mode == "quote":
+            d.text_box(SEMI, 9.5, MARGIN, y, W, 28, LEFT, GRAY, "Unpacking the quote")
+            y = d.text_wrap(SANS, 10, MARGIN, y + 30, W, 3, 0, LEFT, DARK, "“%s”" % self.step["quote"]) + 16
         else:
             about = self.step.get("say") or self.step.get("quote") or self.step.get("think") or ""
             d.text_box(SEMI, 9.5, MARGIN, y, W, 28, LEFT, GRAY, "About: %s" % self.step["part_title"])
@@ -181,8 +192,12 @@ class Talk(kit.KitScreen):
         a = self.app
         ms = self.messages()
         if not ms:
-            hint = ("Say your answer, in your own words. The teacher will tell you what you've got."
-                    if self.mode == "answer" else "Ask anything about what you just heard: a word, an example, a doubt.")
+            if self.mode == "answer":
+                hint = "Say your answer, in your own words. The teacher will tell you what you've got."
+            elif self.mode == "quote":
+                hint = "Say what the quote means in your own words, or ask anything that feels unclear."
+            else:
+                hint = "Ask anything about what you just heard: a word, an example, a doubt."
             d.text_wrap(SANS, 11, MARGIN, top + 20, W, 0, 0, LEFT, GRAY, hint)
             return
         y = bottom
@@ -216,16 +231,16 @@ class Talk(kit.KitScreen):
             "speaking": "Speaking… hold glyph to cut in",
         }[self.state]
         d.text_box(SEMI, 9.5, MARGIN, MIC_Y - 40, W, 32, LEFT, DARK, status)
-        x, w, h = MARGIN + 130, W - 130, 108.0
+        h = 108.0
         y = DH - 22 - h
         on = self.state in ("starting", "listening")
-        cols = max(8, int((w - 24) / 12))
+        cols = min(50, max(8, int((W - 24) / 12)))
         gw = cols * 12 + 24
+        x = (DW - gw) / 2.0
         d.round_frame(x, y, gw, h, 24, 7 if on else 3, BLACK)
         d.vglyph(x + 12, y + 12, 3, cols)
         if not ptt:
             d.hot(HOT_MIC, x, y, gw, h, 24)
-        d.small_button(HOT_TYPE, MARGIN, y + (h - 72) / 2, 110, 72, "Type")
 
     # ---- taps and the finger ----
 
@@ -238,7 +253,7 @@ class Talk(kit.KitScreen):
 
     def on_mic(self, e: Ev) -> bool:
         x, y = getattr(e, "x0", e.x), getattr(e, "y0", e.y)
-        return MARGIN + 130 <= x <= DW - MARGIN and DH - 130 <= y <= DH - 22
+        return MARGIN <= x <= DW - MARGIN and DH - 130 <= y <= DH - 22
 
     def other(self, e: Ev) -> None:
         if e.type == "enter":
@@ -289,8 +304,13 @@ class Talk(kit.KitScreen):
 
     def ask(self, text: str) -> None:
         self.hush()
-        first = self.mode == "answer" and not any(m["role"] == "user" for m in self.conv.messages)
-        sent = ('(My answer to the Thinking pause\'s question: "%s")\n%s' % (self.step.get("think", ""), text)) if first else text
+        first = not any(m["role"] == "user" for m in self.conv.messages)
+        if first and self.mode == "answer":
+            sent = '(My answer to the Thinking pause\'s question: "%s")\n%s' % (self.step.get("think", ""), text)
+        elif first and self.mode == "quote":
+            sent = '(About this quote from the book: "%s")\n%s' % (self.step.get("quote", ""), text)
+        else:
+            sent = text
         self.conv.user(text, sent=sent)
         self.state, self.reply, self.note = "thinking", "", ""
         self.app.logm("talk at step %d (%s): %d words asked" % (self.i, self.mode, len(text.split())))
@@ -304,7 +324,7 @@ class Talk(kit.KitScreen):
             elif what == "done": self.answered(g)
             elif what == "err": self.state, self.note = "idle", "The teacher didn't answer: %s" % v; self.app.redraw()
         self.turn = agentkit.run_turn(self.app, self.conv, model=self.app.settings.model or "",
-                                      system=system_prompt(self.art, self.step), on=on, effort="none", max_tokens=900, think=False)
+                                      system=system_prompt(self.art, self.step, self.mode), on=on, effort="none", max_tokens=900, think=False)
         self.app.redraw()
 
     def soon(self) -> None:   # (a redraw at most every 0.8 s while the answer streams: e-ink)

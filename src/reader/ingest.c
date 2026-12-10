@@ -23,6 +23,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 #define MAXITEM 1024
 
@@ -606,4 +607,256 @@ int reader_ingest(const char *epub_path, const char *out_dir, char *log, size_t 
 	free(obuf);
 	zip_close(z);
 	return 0;
+}
+
+/* ---- EPUB cover extraction (fast, cached, no full ingest needed) ----------------------------- */
+static int ci_contains(const char *hay, const char *needle) {
+	if (!hay || !needle || !*needle) return 0;
+	size_t nl = strlen(needle);
+	for (const char *p = hay; *p; p++)
+		if (!strncasecmp(p, needle, nl)) return 1;
+	return 0;
+}
+static int is_raster_media(const char *m) {
+	return m && (!strcasecmp(m, "image/jpeg") || !strcasecmp(m, "image/jpg") ||
+		     !strcasecmp(m, "image/png") || !strcasecmp(m, "image/gif") || !strcasecmp(m, "image/bmp"));
+}
+static int has_prop_word(const char *props, const char *word) {
+	if (!props || !word) return 0;
+	size_t wl = strlen(word);
+	for (const char *p = props; *p;) {
+		while (*p && isspace((unsigned char)*p)) p++;
+		const char *s = p;
+		while (*p && !isspace((unsigned char)*p)) p++;
+		if ((size_t)(p - s) == wl && !strncasecmp(s, word, wl)) return 1;
+	}
+	return 0;
+}
+static const char *sniff_img_ext(const unsigned char *b, size_t n) {
+	if (n >= 3 && b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff) return ".jpg";
+	if (n >= 4 && !memcmp(b, "\x89PNG", 4)) return ".png";
+	if (n >= 4 && !memcmp(b, "GIF8", 4)) return ".gif";
+	if (n >= 2 && b[0] == 'B' && b[1] == 'M') return ".bmp";
+	return NULL;
+}
+static void fnv_bytes(unsigned long long *h, const void *p, size_t n) {
+	const unsigned char *b = (const unsigned char *)p;
+	for (size_t i = 0; i < n; i++) *h = (*h ^ b[i]) * 1099511628211ULL;
+}
+/* First <img src> or <image href/xlink:href> inside a cover XHTML document */
+static const char *first_img_src(XNode *n) {
+	if (!n) return NULL;
+	if (xml_is(n, "img")) {
+		const char *s = xml_attr(n, "src");
+		if (s && *s) return s;
+	} else if (xml_is(n, "image")) {
+		const char *s = xml_attr(n, "xlink:href");
+		if (!s || !*s) s = xml_attr(n, "href");
+		if (s && *s) return s;
+	}
+	for (int i = 0; i < n->nkids; i++) {
+		const char *r = first_img_src(n->kids[i]);
+		if (r) return r;
+	}
+	return NULL;
+}
+static void touch_sentinel(const char *path) {
+	FILE *f = fopen(path, "wb");
+	if (f) fclose(f);
+}
+
+int reader_epub_cover(const char *epub_path, const char *cache_dir, char *out, size_t outn) {
+	if (out && outn) out[0] = 0;
+	if (!epub_path || !cache_dir || !out || !outn) return 0;
+	const char *ext = strrchr(epub_path, '.');
+	if (!ext || strcasecmp(ext, ".epub")) return 0;
+	struct stat st;
+	if (stat(epub_path, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
+
+	unsigned long long h = 14695981039346656037ULL;
+	unsigned long long sz = (unsigned long long)st.st_size, mt = (unsigned long long)st.st_mtime;
+	fnv_bytes(&h, epub_path, strlen(epub_path));
+	fnv_bytes(&h, &sz, sizeof(sz));
+	fnv_bytes(&h, &mt, sizeof(mt));
+	char key[20];
+	snprintf(key, sizeof(key), "%016llx", h);
+
+	char p[1400], nonep[1400];
+	snprintf(nonep, sizeof(nonep), "%s/%s.none", cache_dir, key);
+	if (stat(nonep, &st) == 0) return 0;
+	static const char *const EXTS[] = {".jpg", ".png", ".gif", ".bmp"};
+	for (size_t i = 0; i < sizeof(EXTS) / sizeof(*EXTS); i++) {
+		snprintf(p, sizeof(p), "%s/%s%s", cache_dir, key, EXTS[i]);
+		if (stat(p, &st) == 0 && st.st_size > 0) {
+			snprintf(out, outn, "%s", p);
+			return 1;
+		}
+	}
+
+	mkdir_p(cache_dir);
+	char err[128];
+	Zip *z = zip_open(epub_path, err, sizeof(err));
+	if (!z) { touch_sentinel(nonep); return 0; }
+
+	char opf[600] = "";
+	int ci = zip_find(z, "META-INF/container.xml");
+	if (ci >= 0) {
+		size_t len;
+		unsigned char *buf = zip_read(z, ci, &len, err, sizeof(err));
+		if (buf) {
+			XNode *root = xml_parse((char *)buf, len);
+			XNode *rf = xml_find(root, "rootfile");
+			const char *fp = rf ? xml_attr(rf, "full-path") : NULL;
+			if (fp) snprintf(opf, sizeof(opf), "%s", fp);
+			xml_free(root);
+			free(buf);
+		}
+	}
+	if (!opf[0]) {
+		for (int i = 0; i < zip_count(z); i++) {
+			const ZipEntry *e = zip_entry(z, i);
+			if (ci_contains(e->name, ".opf")) { snprintf(opf, sizeof(opf), "%s", e->name); break; }
+		}
+	}
+	int oi = opf[0] ? zip_find(z, opf) : -1;
+	if (oi < 0) { zip_close(z); touch_sentinel(nonep); return 0; }
+	char opfbase[600] = "";
+	{ char *sl = strrchr(opf, '/'); if (sl) { int n = (int)(sl - opf) + 1; memcpy(opfbase, opf, (size_t)n); opfbase[n] = 0; } }
+
+	size_t olen;
+	unsigned char *obuf = zip_read(z, oi, &olen, err, sizeof(err));
+	if (!obuf) { zip_close(z); touch_sentinel(nonep); return 0; }
+	XNode *pkg = xml_parse((char *)obuf, olen);
+
+	/* Collect manifest items */
+	Item *items = calloc(MAXITEM, sizeof(Item));
+	int ni = 0;
+	XNode *man = items ? xml_find(pkg, "manifest") : NULL;
+	if (man) {
+		for (int i = 0; i < man->nkids && ni < MAXITEM; i++) {
+			XNode *it = man->kids[i];
+			if (!xml_is(it, "item")) continue;
+			Item *e = &items[ni];
+			snprintf(e->id, sizeof(e->id), "%s", xml_attr(it, "id") ? xml_attr(it, "id") : "");
+			snprintf(e->media, sizeof(e->media), "%s", xml_attr(it, "media-type") ? xml_attr(it, "media-type") : "");
+			snprintf(e->props, sizeof(e->props), "%s", xml_attr(it, "properties") ? xml_attr(it, "properties") : "");
+			const char *href = xml_attr(it, "href");
+			if (href) resolve(opfbase, href, e->href, sizeof(e->href));
+			ni++;
+		}
+	}
+
+	char cover_href[600] = "";
+	/* 1. EPUB 3: manifest item with properties="cover-image" */
+	for (int i = 0; i < ni && !cover_href[0]; i++)
+		if (is_raster_media(items[i].media) && has_prop_word(items[i].props, "cover-image"))
+			snprintf(cover_href, sizeof(cover_href), "%s", items[i].href);
+
+	/* 2. EPUB 2: <meta name="cover" content="ID-or-href"/> */
+	if (!cover_href[0]) {
+		XNode *meta = xml_find(pkg, "metadata");
+		char cov_id[256] = "";
+		if (meta) {
+			for (int i = 0; i < meta->nkids && !cov_id[0]; i++) {
+				XNode *k = meta->kids[i];
+				if (!xml_is(k, "meta")) continue;
+				const char *nm = xml_attr(k, "name"), *ct = xml_attr(k, "content");
+				if (nm && ct && !strcasecmp(nm, "cover") && *ct) snprintf(cov_id, sizeof(cov_id), "%s", ct);
+			}
+		}
+		if (cov_id[0]) {
+			for (int i = 0; i < ni && !cover_href[0]; i++)
+				if (is_raster_media(items[i].media) && !strcmp(items[i].id, cov_id))
+					snprintf(cover_href, sizeof(cover_href), "%s", items[i].href);
+			if (!cover_href[0]) {
+				char alt[600];
+				resolve(opfbase, cov_id, alt, sizeof(alt));
+				for (int i = 0; i < ni && !cover_href[0]; i++)
+					if (is_raster_media(items[i].media) && !strcasecmp(items[i].href, alt))
+						snprintf(cover_href, sizeof(cover_href), "%s", items[i].href);
+			}
+		}
+	}
+
+	/* 3. Cover XHTML page (<guide><reference type="cover"> or manifest HTML named *cover*) */
+	if (!cover_href[0]) {
+		char xhtml_href[600] = "";
+		XNode *guide = xml_find(pkg, "guide");
+		if (guide) {
+			for (int i = 0; i < guide->nkids && !xhtml_href[0]; i++) {
+				XNode *k = guide->kids[i];
+				if (!xml_is(k, "reference")) continue;
+				const char *tp = xml_attr(k, "type"), *hr = xml_attr(k, "href");
+				if (tp && hr && !strcasecmp(tp, "cover") && *hr) resolve(opfbase, hr, xhtml_href, sizeof(xhtml_href));
+			}
+		}
+		if (!xhtml_href[0]) {
+			for (int i = 0; i < ni && !xhtml_href[0]; i++)
+				if ((ci_contains(items[i].media, "xhtml") || ci_contains(items[i].media, "html")) &&
+				    (ci_contains(items[i].id, "cover") || ci_contains(items[i].href, "cover")) &&
+				    !ci_contains(items[i].id, "back") && !ci_contains(items[i].href, "back"))
+					snprintf(xhtml_href, sizeof(xhtml_href), "%s", items[i].href);
+		}
+		if (xhtml_href[0]) {
+			int xi = zip_find(z, xhtml_href);
+			if (xi < 0) { url_decode(xhtml_href); xi = zip_find(z, xhtml_href); }
+			if (xi >= 0) {
+				size_t xlen;
+				unsigned char *xbuf = zip_read(z, xi, &xlen, err, sizeof(err));
+				if (xbuf) {
+					XNode *xr = xml_parse((char *)xbuf, xlen);
+					const char *src = first_img_src(xr);
+					if (src && *src) {
+						char xbase[600] = "";
+						char *sl = strrchr(xhtml_href, '/');
+						if (sl) { int n = (int)(sl - xhtml_href) + 1; memcpy(xbase, xhtml_href, (size_t)n); xbase[n] = 0; }
+						resolve(xbase, src, cover_href, sizeof(cover_href));
+					}
+					xml_free(xr);
+					free(xbuf);
+				}
+			}
+		}
+	}
+
+	/* 4. Filename / ID heuristic: raster image containing "cover" (not "back") */
+	if (!cover_href[0]) {
+		for (int i = 0; i < ni && !cover_href[0]; i++)
+			if (is_raster_media(items[i].media) &&
+			    (ci_contains(items[i].id, "cover") || ci_contains(items[i].href, "cover")) &&
+			    !ci_contains(items[i].id, "back") && !ci_contains(items[i].href, "back"))
+				snprintf(cover_href, sizeof(cover_href), "%s", items[i].href);
+	}
+
+	int ok = 0;
+	if (cover_href[0]) {
+		int zi = zip_find(z, cover_href);
+		if (zi < 0) { url_decode(cover_href); zi = zip_find(z, cover_href); }
+		if (zi >= 0 && zip_entry(z, zi)->usize <= PIC_MAX_BYTES) {
+			size_t ilen;
+			unsigned char *ibuf = zip_read(z, zi, &ilen, err, sizeof(err));
+			const char *iext = ibuf ? sniff_img_ext(ibuf, ilen) : NULL;
+			if (ibuf && iext) {
+				char dst[1400], tmp[1420];
+				snprintf(dst, sizeof(dst), "%s/%s%s", cache_dir, key, iext);
+				snprintf(tmp, sizeof(tmp), "%s.tmp", dst);
+				FILE *f = fopen(tmp, "wb");
+				if (f) {
+					int w = fwrite(ibuf, 1, ilen, f) == ilen;
+					if (fclose(f) == 0 && w && rename(tmp, dst) == 0) {
+						snprintf(out, outn, "%s", dst);
+						ok = 1;
+					} else unlink(tmp);
+				}
+			}
+			free(ibuf);
+		}
+	}
+
+	free(items);
+	xml_free(pkg);
+	free(obuf);
+	zip_close(z);
+	if (!ok) touch_sentinel(nonep);
+	return ok;
 }

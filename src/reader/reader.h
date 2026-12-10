@@ -45,6 +45,9 @@ void html_to_blocks(struct XNode *root, Chapter *out, char *log, size_t logn);
 /* Returns 0 on success, -1 on refusal/error. LOG (if given) receives the human
  * ingest report. OUT_DIR is created; the normalised book goes under it. */
 int reader_ingest(const char *epub_path, const char *out_dir, char *log, size_t logn);
+/* Extract & cache an EPUB's embedded cover image (JPEG/PNG/GIF/BMP) under CACHE_DIR, keyed by
+ * path + size + mtime. Writes the cached file path to OUT and returns 1, or returns 0 if none. */
+int reader_epub_cover(const char *epub_path, const char *cache_dir, char *out, size_t outn);
 
 /* ---- arXiv papers (latexml.c) ---------------------------------------------------- */
 /* DIR/info (the Papers app's: id=, title=, authors=, published=, primary=, cats=, comment=, abstract=) and

@@ -117,7 +117,7 @@ static int ext_in(const char *name, const char *const *list) {
 	return 0;
 }
 int localsend_kind(const char *name) {
-	static const char *const BOOK[] = {".epub", ".mobi", ".azw", ".azw3", ".kfx", NULL};   /* (what the Reader finds: reader_find_cmd) */
+	static const char *const BOOK[] = {".epub", NULL};                                   /* (EPUB only: Read Along + Academy + embedded covers; no MOBI/AZW) */
 	static const char *const AUDIO[] = {".mp3", ".m4b", ".m4a", NULL};                    /* (Audiobooks'; not .mp4: a phone's is a video) */
 	static const char *const IMAGE[] = {".jpg", ".jpeg", ".png", ".gif", ".bmp", NULL};   /* (what the slate draws; not HEIC) */
 	return ext_in(name, BOOK) ? LS_BOOK : ext_in(name, AUDIO) ? LS_AUDIO : ext_in(name, IMAGE) ? LS_IMAGE : 0;
@@ -137,14 +137,11 @@ int localsend_kinds(const char *list) {   /* "audio,image" → LS_AUDIO | LS_IMA
 	return m ? m : LS_ANY;
 }
 int localsend_looks(int kind, const char *name, const unsigned char *b, size_t n) {
-	static const char *const MOBI[] = {".mobi", ".azw", ".azw3", NULL}, *const MP3[] = {".mp3", NULL}, *const KFX[] = {".kfx", NULL};
+	static const char *const MP3[] = {".mp3", NULL};
 	if (kind == LS_IMAGE)   /* (a phone's "IMG_1.PNG" may hold a JPEG: any picture will do) */
 		return n >= 4 && (!memcmp(b, "\xff\xd8\xff", 3) || !memcmp(b, "\x89PNG", 4) || !memcmp(b, "GIF8", 4) || !memcmp(b, "BM", 2));
-	if (kind == LS_BOOK) {
-		if (ext_in(name, MOBI)) return n >= 68 && (!memcmp(b + 60, "BOOKMOBI", 8) || !memcmp(b + 60, "TEXtREAd", 8));
-		if (ext_in(name, KFX)) return n >= 8 && (!memcmp(b, "\xea" "DRMION\xee", 8) || !memcmp(b, "CONT", 4));
+	if (kind == LS_BOOK)
 		return n >= 4 && !memcmp(b, "PK\3\4", 4);
-	}
 	if (kind == LS_AUDIO) return ext_in(name, MP3) || (n >= 8 && !memcmp(b + 4, "ftyp", 4));   /* (an MP3 begins too many ways) */
 	return 1;
 }

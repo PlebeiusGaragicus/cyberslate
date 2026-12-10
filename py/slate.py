@@ -1017,6 +1017,18 @@ class App:
         self._send({"c": "localsend", "kinds": kinds if isinstance(kinds, str) else ",".join(kinds),
                     "max_files": int(max_files), "max_bytes": int(max_bytes)})
 
+    def device_books(self) -> "list[tuple[str, int]]":
+        """List DRM-free source books (.epub, .txt, .md) in the Kindle's documents folder (first-party apps only;
+        returns [] in vibe apps and sandboxed checks): [(relative_path, size_bytes), ...]."""
+        v = self._ask("device_books", [[]])[0]
+        return [(str(x[0]), int(x[1])) for x in v if isinstance(x, list) and len(x) == 2] if isinstance(v, list) else []
+
+    def import_book(self, rel: str) -> str:
+        """Copy one user-chosen book REL (from device_books()) into app.data/imports/ without opening the jail.
+        Returns the relative path inside app.data (e.g. 'imports/book.epub'), or '' on failure."""
+        v = self._ask("import_book", [[str(rel)]])[0]
+        return str(v) if isinstance(v, str) else ""
+
     def timepick(self, minutes: int, title: str = "", id: str = "") -> None:
         """A time of day over the screen (hours, AM/PM, five minutes), opened at MINUTES past midnight; if Done is
         tapped a `time` event comes when it closes (e.data["min"], e.data["id"])."""

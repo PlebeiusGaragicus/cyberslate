@@ -135,7 +135,8 @@ def send(key, n_asked):
     s.tap(*CLOSE, 2.5)   # Done
     return sorted(toks), up
 MP3 = b"ID3" + bytes(300)
-FILES = {"e": ("The Odyssey.epub", EPUB), "a": ("Walden 1.m4b", M4B), "b": ("Walden 2.mp3", MP3), "p": ("a.jpg", JPG)}
+MOBI = bytes(60) + b"BOOKMOBI" + bytes(40)
+FILES = {"e": ("The Odyssey.epub", EPUB), "m": ("Old.mobi", MOBI), "a": ("Walden 1.m4b", M4B), "b": ("Walden 2.mp3", MP3), "p": ("a.jpg", JPG)}
 session("audiobooks")
 audio, books = f"{s.home}/media/audiobooks", f"{s.home}/media/books"
 a0, b0 = tree(audio), tree(books)

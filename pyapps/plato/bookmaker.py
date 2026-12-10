@@ -34,6 +34,7 @@ import os
 import posixpath
 import re
 import unicodedata
+import urllib.parse
 import zipfile
 from html.parser import HTMLParser
 from typing import Any, Callable, TypedDict
@@ -44,6 +45,7 @@ EXAMPLE = os.path.join(HERE, "artifacts", "smith-invisible-hand.json")
 VOICE = "mine:0ccfdfea1671"           # Micah v1 (voiceover.VOICE)
 
 SAY_MAX, QUOTE_MAX = 260, 85          # rich flowing lecture paragraphs (player paginates + underlines live); concise quotes
+THINK_MAX, HINT_MAX = 38, 32          # crisp 1-breath spoken Thinking Pause questions & hints (never multi-part exams)
 MIN_WORDS, MAX_WORDS = 750, 2600      # spoken narration length bounds (target 1,200-2,000 words)
 CHUNK_MAX_WORDS = 3800                # ~5k tokens per chunk: fast & KV-friendly on modest local servers
 
@@ -56,6 +58,12 @@ AI_WORDS = (
     "navigate the", "embark", "in today's world", "buckle up", "unpack",
 )
 LESSON_REF_BAD = re.compile(r"\b(?:next|previous|earlier|last)\s+(?:section|chapter)\b", re.I)
+WRITTEN_LEAK = re.compile(
+    r"\b(?:write\s+(?:a\s+guess|down|the\s+one\s+sentence|one\s+sentence|your\s+(?:guess|answer|response))"
+    r"|you\s+will\s+be\s+asked(?:\s+about)?|guessing\s+wrong\s+(?:here\s+)?is"
+    r"|answer\s+(?:two|three)\s+probes|in\s+one\s+sentence\s*:)\b",
+    re.I,
+)
 SKIP = re.compile(
     r"^(cover|title|title page|half ?title|copyright|copyright page|contents|table of contents|index|dedication)$",
     re.I,
@@ -171,7 +179,7 @@ class _Text(HTMLParser):
         elif tag in self.BLOCK: self.out.append("\n")
 
     def handle_data(self, data):
-        if not self.skip: self.out.append(data)
+        if not self.skip: self.out.append(data.replace("\r", " ").replace("\n", " "))
 
     def text(self) -> str:
         lines = (re.sub(r"[ \t\r\f\v\u00a0]+", " ", l).strip() for l in "".join(self.out).split("\n"))
@@ -203,6 +211,128 @@ def _toc(z: zipfile.ZipFile, nav: str, ncx: str) -> "dict[str, str]":
     except (KeyError, ET.ParseError):
         pass
     return out
+
+
+def _sniff_img_ext(data: bytes) -> str:
+    if len(data) >= 3 and data[:3] == b"\xff\xd8\xff": return ".jpg"
+    if len(data) >= 4 and data[:4] == b"\x89PNG": return ".png"
+    if len(data) >= 4 and data[:4] == b"GIF8": return ".gif"
+    if len(data) >= 2 and data[:2] == b"BM": return ".bmp"
+    return ""
+
+
+def extract_epub_cover(epub_path: str, out_dir: str, stem: str) -> str:
+    """Extract an EPUB's embedded raster cover image to OUT_DIR/STEM.<ext>. Returns written path or ''."""
+    if not epub_path or not epub_path.lower().endswith(".epub") or not os.path.isfile(epub_path):
+        return ""
+    try:
+        z = zipfile.ZipFile(epub_path)
+    except (OSError, zipfile.BadZipFile):
+        return ""
+    with z:
+        names = set(z.namelist())
+        low_map = {n.lower(): n for n in names}
+
+        def zfind(p: str) -> str:
+            for cand in (p, urllib.parse.unquote(p)):
+                cand = posixpath.normpath(cand).lstrip("/")
+                if cand in names: return cand
+                if cand.lower() in low_map: return low_map[cand.lower()]
+            return ""
+
+        opf_path = ""
+        try:
+            cont = ET.fromstring(z.read("META-INF/container.xml"))
+            opf_path = next((e.get("full-path") or "" for e in cont.iter() if _tag(e) == "rootfile"), "")
+        except (KeyError, ET.ParseError):
+            pass
+        if not opf_path:
+            opf_path = next((n for n in names if n.lower().endswith(".opf")), "")
+        opf_path = zfind(opf_path)
+        if not opf_path: return ""
+        try:
+            opf = ET.fromstring(z.read(opf_path))
+        except (KeyError, ET.ParseError):
+            return ""
+        base = posixpath.dirname(opf_path)
+        raster = {"image/jpeg", "image/jpg", "image/png", "image/gif", "image/bmp"}
+        items = []
+        for e in opf.iter():
+            if _tag(e) == "item":
+                href = e.get("href") or ""
+                full = posixpath.normpath(posixpath.join(base, href.split("#", 1)[0])) if href else ""
+                items.append({
+                    "id": e.get("id") or "",
+                    "href": full,
+                    "media": (e.get("media-type") or "").lower(),
+                    "props": (e.get("properties") or "").lower().split(),
+                })
+
+        cov_href = ""
+        # 1. EPUB 3: properties="cover-image"
+        for it in items:
+            if it["media"] in raster and "cover-image" in it["props"]:
+                cov_href = it["href"]; break
+        # 2. EPUB 2: <meta name="cover" content="id-or-href"/>
+        if not cov_href:
+            cov_id = ""
+            for e in opf.iter():
+                if _tag(e) == "meta" and (e.get("name") or "").lower() == "cover" and e.get("content"):
+                    cov_id = e.get("content").strip(); break
+            if cov_id:
+                for it in items:
+                    if it["media"] in raster and it["id"] == cov_id:
+                        cov_href = it["href"]; break
+                if not cov_href:
+                    alt = posixpath.normpath(posixpath.join(base, cov_id))
+                    for it in items:
+                        if it["media"] in raster and it["href"].lower() == alt.lower():
+                            cov_href = it["href"]; break
+        # 3. Cover XHTML (<guide type="cover"> or HTML item containing "cover" and not "back")
+        if not cov_href:
+            xhtml = ""
+            for e in opf.iter():
+                if _tag(e) == "reference" and (e.get("type") or "").lower() == "cover" and e.get("href"):
+                    xhtml = posixpath.normpath(posixpath.join(base, e.get("href").split("#", 1)[0])); break
+            if not xhtml:
+                for it in items:
+                    if ("html" in it["media"]) and ("cover" in it["id"].lower() or "cover" in it["href"].lower()) \
+                            and "back" not in it["id"].lower() and "back" not in it["href"].lower():
+                        xhtml = it["href"]; break
+            xf = zfind(xhtml) if xhtml else ""
+            if xf:
+                try:
+                    raw = z.read(xf).decode("utf-8", "replace")
+                    m = re.search(r'<img\b[^>]*\bsrc=["\']([^"\']+)["\']', raw, re.I) or \
+                        re.search(r'<image\b[^>]*\b(?:xlink:)?href=["\']([^"\']+)["\']', raw, re.I)
+                    if m:
+                        cov_href = posixpath.normpath(posixpath.join(posixpath.dirname(xf), m.group(1).split("#", 1)[0]))
+                except KeyError:
+                    pass
+        # 4. Filename/ID heuristic
+        if not cov_href:
+            for it in items:
+                if it["media"] in raster and ("cover" in it["id"].lower() or "cover" in it["href"].lower()) \
+                        and "back" not in it["id"].lower() and "back" not in it["href"].lower():
+                    cov_href = it["href"]; break
+
+        cf = zfind(cov_href) if cov_href else ""
+        if not cf: return ""
+        try:
+            info = z.getinfo(cf)
+            if info.file_size > (8 << 20): return ""
+            data = z.read(cf)
+        except KeyError:
+            return ""
+        ext = _sniff_img_ext(data)
+        if not ext: return ""
+        os.makedirs(out_dir, exist_ok=True)
+        dst = os.path.join(out_dir, stem + ext)
+        tmp = dst + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, dst)
+        return dst
 
 
 def read_epub(path: str) -> Book:
@@ -284,10 +414,17 @@ def read_text_doc(path: str) -> Book:
             chapters.append({"title": cur_title or ("Part %d" % (len(chapters) + 1)), "text": text})
         buf = []
 
+    has_md_h2 = bool(re.search(r"^##\s+", raw, re.M))
     for line in raw.splitlines():
         s = line.strip()
         m_md = re.match(r"^(#{1,2})\s+(.+)$", s)
-        m_ch = re.match(r"^(?:CHAPTER|BOOK|PART)\s+[0-9IVXLCDM]+(?:[:.\s-].*)?$", s, re.I)
+        m_ch = None if has_md_h2 else re.match(r"^(?:CHAPTER|BOOK|PART)\s+[0-9IVXLCDM]+(?:[:.\s-].*)?$", s, re.I)
+        if not chapters and not buf and not cur_title:
+            if s.lower().startswith("author:"): by = s.split(":", 1)[1].strip(); continue
+            if s.lower().startswith("year:"):
+                ym = re.search(r"\d{4}", s)
+                if ym: year = int(ym.group())
+                continue
         if m_md:
             if m_md.group(1) == "#" and not chapters and not buf:
                 title = m_md.group(2).strip()
@@ -598,7 +735,10 @@ def check_card(card: Any, index: BookIndex, chunk_id: str) -> "list[str]":
     for field in ("concepts", "claims", "examples", "misconceptions"):
         for item in card.get(field) or []:
             if not isinstance(item, dict): faults.append("an item in %s is not an object" % field); continue
-            pid = item.get("para_id", "")
+            pid = str(item.get("para_id", "")).strip()
+            if "," in pid:   # (normalize multi-id strings like "c5.p001, c5.p011" to first valid id)
+                cand = next((x.strip() for x in pid.split(",") if x.strip() in valid_pids), "")
+                if cand: pid = cand; item["para_id"] = cand
             if pid not in valid_pids:
                 faults.append("%s references invalid para_id %r (must be in %s)" % (field, pid, chunk_id))
     for q in card.get("quotes") or []:
@@ -674,7 +814,7 @@ def blueprint_prompt(book: Book, index: BookIndex, cards: "list[dict]") -> str:
         "  ]\n"
         "}\n"
         "Rules:\n"
-        "- 2 to 4 objectives per unit using valid Bloom levels (%s).\n"
+        "- 2 to 3 focused objectives per unit (keep each lesson deep and breathable, never crammed) using valid Bloom levels (%s).\n"
         "- prerequisites may only reference EARLIER unit ids (valid DAG, no forward references).\n"
         "- Every chunk_id must be assigned to a unit in order; do not skip chunks.\n"
         "- do_not_introduce: list 3-6 specific terms from LATER chunks that this unit must NOT leak early."
@@ -802,10 +942,11 @@ def outline_prompt(bp: Blueprint, k: int, index: BookIndex, cards: "list[dict]")
         "  ]\n"
         "}\n"
         "Rules:\n"
-        "- 6 to 8 parts total. Part 1 has role=\"puzzle\", zero quotes, and a pause with kind=\"predict\" (ungraded guess before teaching).\n"
+        "- 6 to 8 parts total. Part 1 has role=\"puzzle\", zero quotes, and a pause with kind=\"predict\" (ungraded spoken guess before teaching).%s\n"
+        "- The opening `puzzle` MUST use a familiar, specifically NAMED everyday game, job, or real-world situation an adult immediately recognizes (e.g. chess vs. make-believe, pickup basketball, a bakery, a conversation) — NEVER an unnamed sport/game or a convoluted multi-character fictional soap opera.\n"
         "- Last part has role=\"return\", zero quotes, returns directly to the concrete puzzle from Part 1, and pause=null.\n"
         "- Middle parts have role=\"teach\", 4 to 5 verbatim quotes across the lesson (at most 1 quote per part).\n"
-        "- Every part with a quote MUST have a pause (kind=\"check\" or \"apply\").\n"
+        "- Place 3 to 5 total pauses across the lesson (Part 1 predict + 2 to 4 check/apply pauses at the ENDS of teaching parts — not every quote needs a pause). Every pause sits at the END of its part after all narration and quotes in that part.\n"
         "- Every unit objective (%s) MUST be covered by >=1 teaching part AND >=1 check or apply pause.\n"
         "- Never put two quotes in one part. At least two pauses must be kind=\"check\" (diagnostic comprehension checks)."
         % (
@@ -818,6 +959,7 @@ def outline_prompt(bp: Blueprint, k: int, index: BookIndex, cards: "list[dict]")
             json.dumps(cands[:12], ensure_ascii=False, indent=1),
             index.render_chunks(u["chunks"]),
             u["title"], u["question"],
+            " Because this is Lesson 1, Part 1 also briefly introduces the author and what kind of book this is in 1-2 natural sentences." if k == 0 else "",
             ", ".join(o["id"] for o in u["objectives"]),
         )
     )
@@ -872,8 +1014,6 @@ def check_outline(ol: Any, unit: UnitPlan, index: BookIndex) -> "list[str]":
                 faults.append("%s quote invalid: %s" % (where, err))
 
         pause = p.get("pause")
-        if qs and not isinstance(pause, dict):
-            faults.append("%s has a quote so it must also have a pause" % where)
         if isinstance(pause, dict):
             kind = pause.get("kind")
             if kind not in PAUSE_KINDS:
@@ -957,6 +1097,9 @@ def _check_spoken_text(text: str, where: str, forbidden: "list[str]") -> "list[s
     m_ref = LESSON_REF_BAD.search(text)
     if m_ref:
         faults.append("%s says %r (call other lessons 'lessons', not sections/chapters)" % (where, m_ref.group(0)))
+    m_wr = WRITTEN_LEAK.search(text)
+    if m_wr:
+        faults.append("%s says %r (this is a spoken voice lesson — never say 'write' or break the fourth wall about pedagogy/quizzes)" % (where, m_wr.group(0)))
     for term in forbidden:
         t = term.strip()
         if len(t) >= 4 and re.search(r"\b" + re.escape(t.lower()) + r"\b", low):
@@ -1123,7 +1266,9 @@ def assessment_prompt(unit: UnitPlan, ol: dict, nar: dict) -> str:
         "}\n"
         "Rules:\n"
         "- Fill EVERY pause slot above in order, keeping its exact part_id and kind.\n"
-        "- For kind=\"predict\": welcome guesses (wrong guesses are expected and useful).\n"
+        "- SPOKEN BREVITY (CRITICAL): Every `think` prompt MUST be ONE crisp, natural spoken question (at most 32 words, 1 to 2 short sentences, at most 2 question marks) that a listener can hold in their head and answer aloud. NEVER pack multi-part exam checklists ('first... then answer two probes... and which...') into one pause, and NEVER say 'write' or 'write down'!\n"
+        "- Every `hint` MUST be ONE short spoken nudge (<= 25 words) referencing ONLY ideas and examples already spoken BEFORE that pause slot.\n"
+        "- For kind=\"predict\": welcome spoken guesses naturally (never lecture about why guessing wrong is useful).\n"
         "- For kind=\"check\": NEVER write 'any honest answer counts' — give concrete diagnostic criteria, >=1 misconception, and a hint.\n"
         "- Write exactly 4 socrates questions covering ALL unit objectives (%s), each naming ONLY parts that actually teach its look_for.\n"
         "- Write 3 to 5 retrieval cards."
@@ -1161,6 +1306,16 @@ def check_assessments(ass: Any, unit: UnitPlan, ol: dict) -> "list[str]":
                 else:
                     ps[k] = normalize_spoken(ps[k])
                     faults.extend(_check_spoken_text(ps[k], "pause %r %s" % (wpid, k), forbidden))
+            th = ps.get("think") or ""
+            if _wc(th) > THINK_MAX:
+                faults.append("pause %r think is %d words (max %d — keep it ONE crisp spoken question, never a multi-part exam)" % (wpid, _wc(th), THINK_MAX))
+            if th.count("?") > 2:
+                faults.append("pause %r think asks %d questions at once (max 2 — ask one focused spoken question)" % (wpid, th.count("?")))
+            if isinstance(ps.get("hint"), str) and ps["hint"].strip():
+                ps["hint"] = normalize_spoken(ps["hint"])
+                faults.extend(_check_spoken_text(ps["hint"], "pause %r hint" % wpid, forbidden))
+                if _wc(ps["hint"]) > HINT_MAX:
+                    faults.append("pause %r hint is %d words (max %d — keep it one short spoken nudge)" % (wpid, _wc(ps["hint"]), HINT_MAX))
             if wkind == "check":
                 if "any honest" in (ps.get("look_for") or "").lower():
                     faults.append("diagnostic 'check' pause %r must NOT say 'any honest answer counts'" % wpid)
@@ -1177,7 +1332,8 @@ def check_assessments(ass: Any, unit: UnitPlan, ol: dict) -> "list[str]":
         for i, q in enumerate(soc, 1):
             if not isinstance(q, dict) or not isinstance(q.get("ask"), str) or not isinstance(q.get("look_for"), str):
                 faults.append("socrates %d lacks ask or look_for" % i); continue
-            q["ask"], q["look_for"] = normalize_spoken(q["ask"]), normalize_spoken(q["look_for"])
+            q["ask"] = re.sub(r"^\s*\(?\d+\)?[.)]?\s+", "", normalize_spoken(q["ask"]))
+            q["look_for"] = normalize_spoken(q["look_for"])
             bad = [x for x in (q.get("parts") or []) if x not in valid_parts]
             if not q.get("parts") or bad:
                 faults.append("socrates %d names invalid parts: %s" % (i, bad or "none"))
@@ -1201,7 +1357,9 @@ def check_assessments(ass: Any, unit: UnitPlan, ol: dict) -> "list[str]":
 # ---- Assembly (Outline + Narration + Assessments -> Lesson dict) ----
 
 def assemble_lesson(ol: dict, nar: dict, ass: dict) -> dict:
-    """Deterministically splice locked verbatim quotes, spoken narration, and typed pauses into Academy's lesson shape."""
+    """Deterministically splice locked verbatim quotes, spoken narration, and end-of-part typed pauses.
+    Every Thinking Pause is placed as its own standalone step at the END of its part (after ALL say and quote steps
+    in that part), guaranteeing causal consistency with Stage 3C and clean quote-to-explanation flow."""
     ol_map = {p["id"]: p for p in ol["parts"]}
     pause_map = {p["part_id"]: p for p in ass["pauses"]}
     parts_out = []
@@ -1210,29 +1368,19 @@ def assemble_lesson(ol: dict, nar: dict, ass: dict) -> dict:
         op = ol_map[pid]
         ps = pause_map.get(pid)
         flow = []
-        used_pause = False
         for st in np["steps"]:
             if "say" in st:
                 flow.append({"say": st["say"]})
             elif "quote_idx" in st:
                 q = op["quotes"][st["quote_idx"]]
-                step = {
+                flow.append({
                     "quote": q["quote"],
                     "source": "book",
                     "cite": q.get("cite", ""),
                     "para_id": q["para_id"],
                     "plain": st["plain"],
-                }
-                if ps:
-                    step["kind"] = ps["kind"]
-                    if ps.get("objective"): step["objective"] = ps["objective"]
-                    step["think"] = ps["think"]
-                    step["look_for"] = ps["look_for"]
-                    if ps.get("misconceptions"): step["misconceptions"] = ps["misconceptions"]
-                    if ps.get("hint"): step["hint"] = ps["hint"]
-                    used_pause = True
-                flow.append(step)
-        if ps and not used_pause:
+                })
+        if ps:
             step = {
                 "kind": ps["kind"],
                 "think": ps["think"],
@@ -1264,9 +1412,10 @@ STAGE4_SYS = (
     "paragraphs. Do not nitpick style or taste. Flag ONLY real defects: "
     "(1) factual error, invented biography, or flattened edge vs the scoped source; "
     "(2) a 'plain' that contradicts or adds claims beyond its quote; "
-    "(3) spoken-audio traps (double negatives, ambiguous pronouns, aphorism stacking); "
-    "(4) a pause or socrates look_for that expects something NOT taught earlier in the lesson; "
-    "(5) an opening puzzle the final part never resolves. "
+    "(3) spoken-audio traps (double negatives, ambiguous pronouns, aphorism stacking, or vague unnamed scenarios where the sport/activity is never clearly named); "
+    "(4) a pause, hint, or socrates look_for that expects something NOT taught earlier in the lesson; "
+    "(5) an opening puzzle the final part never resolves; "
+    "(6) written-worksheet phrasing ('write a guess'), pedagogy meta-talk ('you will be asked'), or multi-part exam questions (>35 words) inside a spoken Thinking Pause. "
     "If the lesson is solid, return an empty issues list. Respond with JSON only in one ```json block."
 )
 
@@ -1369,7 +1518,8 @@ def apply_patch(draft: dict, patched: Any, bad_parts: "set[str]", fix_socrates: 
                     faults.append("patched socrates item invalid"); continue
                 if not q.get("parts") or any(x not in valid_ids for x in q["parts"]):
                     faults.append("patched socrates references invalid parts")
-                q["ask"], q["look_for"] = normalize_spoken(q["ask"]), normalize_spoken(q["look_for"])
+                q["ask"] = re.sub(r"^\s*\(?\d+\)?[.)]?\s+", "", normalize_spoken(q["ask"]))
+            q["look_for"] = normalize_spoken(q["look_for"])
             out["socrates"] = sc
 
     return (None, faults) if faults else (out, [])
@@ -1402,8 +1552,10 @@ def check_lesson(a: Any, quotes: Quotes) -> "list[str]":
                 if _wc(s["say"]) > SAY_MAX: out.append("a say step of %s is %d words (max 80)" % (where, _wc(s["say"])))
             elif isinstance(s.get("quote"), str):
                 q = s["quote"]
-                for k in ("cite", "plain", "think", "look_for"):
+                for k in ("cite", "plain"):
                     if not isinstance(s.get(k), str) or not s[k].strip(): out.append("quote in %s has no %s" % (where, k))
+                if isinstance(s.get("think"), str) and (not isinstance(s.get("look_for"), str) or not s["look_for"].strip()):
+                    out.append("quote in %s has no look_for" % where)
                 if isinstance(s.get("plain"), str) and not s["plain"].startswith("Said another way: "):
                     out.append("plain in %s must start 'Said another way: '" % where)
                 if _wc(q) > QUOTE_MAX: out.append("quote in %s is %d words (max 80)" % (where, _wc(q)))

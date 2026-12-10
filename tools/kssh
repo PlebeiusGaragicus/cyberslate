@@ -23,4 +23,5 @@ esac
 
 exec ssh -i "$KEY" -p 2222 \
 	-o UserKnownHostsFile="$ROOT/ssh/known_hosts" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
+	-o ServerAliveInterval=30 -o ServerAliveCountMax=4 \
 	root@"$IP" "$@"

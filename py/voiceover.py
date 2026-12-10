@@ -70,16 +70,29 @@ class VoiceOver:
                            save=self.path(t), auth="keys", timeout=int(12 + 0.06 * len(t)) + 8)
         one(0)
 
-    def want(self, texts: "list[str]", parallel: int = 2) -> None:
+    def want(self, texts: "list[str]", parallel: int = 2, front: bool = False) -> None:
         """TEXTS' audio asked for as soon as they're known, PARALLEL at a time, in order, without waiting for a whole
         passage (2026-12-09, Debate's spoken modes: each sentence of a model's answer as it streams in, the next
-        speaker's while this one speaks). Those kept already, or already wanted, are skipped; ready() says when each
-        has come (or failed: then have() is False and it is said silently)."""
-        for t in texts:
-            if t and t not in self.pending and not self.have(t): self.pending.add(t); self.queue.append(t)
+        speaker's while this one speaks). Those kept already, or already wanted, are skipped; FRONT=True promotes
+        TEXTS to the head of the queue (used when the learner opens or jumps to a lesson while background caching runs).
+        ready() says when each has come (or failed: then have() is False and it is said silently)."""
+        if front:
+            add = []
+            for t in texts:
+                if not t or self.have(t): continue
+                if t in self.queue: self.queue.remove(t)
+                if t not in self.pending: self.pending.add(t); add.append(t)
+                elif t not in add: add.append(t)
+            if add: self.queue = add + self.queue
+        else:
+            for t in texts:
+                if t and t not in self.pending and not self.have(t): self.pending.add(t); self.queue.append(t)
         url = self.app.secret_env("voice.env", "VOICE_URL") or URL
         while self.queue and self.flying < parallel:
             t = self.queue.pop(0)
+            if self.have(t):
+                self.pending.discard(t)
+                continue
             self.flying += 1
             body = json.dumps({"voice": self.voice, "response_format": "mp3", "input": t})
 
@@ -100,7 +113,8 @@ class VoiceOver:
         if not text or self.why or not self.have(text): done(); return
 
         def on(what, v):
-            if what == "end": done()
+            if what == "end":
+                if not v: done()   # v=0: played to natural end; v=1: interrupted (stop/mic/other player) — do NOT advance!
             elif what == "err": self.why = str(v); done()
             elif what in ("pos", "len") and pos: pos(what, v)
         self.app.play(self.path(text), on=on, rate=rate)

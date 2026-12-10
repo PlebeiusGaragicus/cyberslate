@@ -401,10 +401,41 @@ def test_real_epub_if_present():
           % (len(idx.chunks), len(idx.paras), max(c["words"] for c in idx.chunks)))
 
 
+def test_fsrs_and_ask_helpers():
+    import fsrs
+    import ask
+    # FSRS deterministic progression: Good grows interval, Again resets to 10m + increments lapses
+    with tempfile.TemporaryDirectory() as td:
+        deck = fsrs.ReviewDeck(td)
+        art = {
+            "id": "demo-01", "title": "Demo Lesson",
+            "retrieval": [
+                {"objective": "o1", "part": "p1", "prompt": "What is X?", "answer": "Y."},
+                {"objective": "o2", "part": "p2", "prompt": "Why Z?", "answer": "Because W."},
+            ],
+        }
+        assert deck.enroll_artifact(art, now=1000.0) == 2
+        assert len(deck.due_cards(now=1000.0)) == 2
+        c1, iv1 = deck.rate("demo-01:r1", 3, now=1000.0)   # Good -> ~3d
+        assert iv1 >= 1.0 and c1["reps"] == 1 and c1["state"] == "review", (c1, iv1)
+        c2, iv2 = deck.rate("demo-01:r1", 3, now=1000.0 + iv1 * fsrs.DAY)
+        assert iv2 > iv1, (iv1, iv2)
+        c3, iv3 = deck.rate("demo-01:r1", 1, now=1000.0 + (iv1 + iv2) * fsrs.DAY)  # Again -> 10m
+        assert iv3 < 0.02 and c3["lapses"] == 1, (c3, iv3)
+
+    # Ask Plato brief extraction + speech cleanup
+    raw = 'Sounds great, let us explore this!\nBRIEF: {"title":"Entropy","question":"Why does disorder grow?","depth":"single","mode":"understand"}'
+    b = ask.extract_brief(raw)
+    assert b and b["title"] == "Entropy" and b["depth"] == "single", b
+    assert "BRIEF" not in ask.clean_speech(raw)
+    print("  ok: FSRS deterministic scheduler + Ask Plato brief parser")
+
+
 if __name__ == "__main__":
     print("bookmaker-test.py:")
     b, i = test_stage0_index_and_quote_safety()
     test_stage2_blueprint_checks(i)
     test_end_to_end_compiler_and_surgical_repair(b, i)
     test_real_epub_if_present()
+    test_fsrs_and_ask_helpers()
     print("ALL PASSED")

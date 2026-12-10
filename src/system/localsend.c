@@ -262,7 +262,7 @@ enum { HOT_CLOSE = 1, HOT_ACCEPT, HOT_DECLINE };
 static void wants(char *o, size_t n) {   /* "Audiobooks wants audio files" */
 	const char *w[4];
 	int k = 0;
-	if (L.kinds & LS_BOOK) w[k++] = "books";
+	if (L.kinds & LS_BOOK) w[k++] = "EPUB books";
 	if (L.kinds & LS_AUDIO) w[k++] = "audio files";
 	if (L.kinds & LS_IMAGE) w[k++] = "pictures";
 	if (L.kinds & LS_TEXT) w[k++] = "a text";

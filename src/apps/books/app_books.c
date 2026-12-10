@@ -31,11 +31,12 @@
 
 #include "apps.h"
 #include "icons.h"
+#include "reader/reader.h"
 #include "rossini.h"
 
 typedef struct {
 	char *title, *loc, *thumb, *uuid;   /* uuid "" = not in Amazon's catalog (a file only we read) */
-	int pct, sample, tw, th, ours;      /* ours: our Reader reads this format */
+	int pct, sample, tw, th, ours, cov_tried;   /* ours: our Reader reads this format */
 	long recent;                        /* last opened, by either reader */
 	Gray cover;   /* fitted to the grid's card, while on a nearby page */
 } Book;
@@ -121,6 +122,25 @@ static int is_pdf(const char *loc) {
 	low[n] = 0;
 	return strstr(low, ".pdf_") || (n > 4 && !strcmp(low + n - 4, ".pdf"));
 }
+/* Amazon's stock "No image available" smile-arrow placeholder in /mnt/us/system/thumbnails/
+ * (961 bytes, identical across every sideloaded/unmatched entry): skip it so our clean title card draws instead. */
+static int is_amazon_placeholder(const char *path) {
+	struct stat st;
+	if (stat(path, &st) != 0 || st.st_size != 961) return 0;
+	char sha[65];
+	reader_sha256_file(path, sha);
+	return !strcmp(sha, "63ae9f8080d631c04129de52e4525484bd1c54f4fa51c09054eff8a220388210");
+}
+static void ensure_cover(Book *b) {
+	if (!b || b->thumb || b->cov_tried || !b->loc) return;
+	b->cov_tried = 1;
+	const char *e = strrchr(b->loc, '.');
+	if (!e || strcasecmp(e, ".epub")) return;
+	char cdir[600], cp[1024];
+	snprintf(cdir, sizeof(cdir), "%s/cache/books/covers", kapps_home);
+	if (reader_epub_cover(b->loc, cdir, cp, sizeof(cp)) && image_size(cp, &b->tw, &b->th) == 0)
+		b->thumb = strdup(cp);
+}
 static char *catalog;   /* the sqlite3 rows, until the file list arrives */
 static void parse(const char *rows, const char *files) {
 	free_books();
@@ -151,7 +171,7 @@ static void parse(const char *rows, const char *files) {
 				b->sample = !strcmp(f[4], "EBSP");
 				b->recent = atol(f[6]);
 				b->ours = ours_ext(b->loc) && !b->sample;
-				if (f[2][0] && image_size(f[2], &b->tw, &b->th) == 0) b->thumb = strdup(f[2]);
+				if (f[2][0] && !is_amazon_placeholder(f[2]) && image_size(f[2], &b->tw, &b->th) == 0) b->thumb = strdup(f[2]);
 				if (is_pdf(b->loc)) b->ours = -1;   /* dropped below; path stays known so it isn't re-added */
 			}
 		}
@@ -263,8 +283,10 @@ static void covers_for_page(void) {
 	for (int i = 0; i < nbooks; i++) {
 		Book *b = &books[i];
 		if (i < lo || i >= hi) { gray_free(&b->cover); continue; }
-		if (i >= page_start(page) && i < page_end(page) && b->thumb && !b->cover.px)
-			b->cover = image_load(b->thumb, px(CB_W), px(CB_H));
+		if (i >= page_start(page) && i < page_end(page)) {
+			ensure_cover(b);
+			if (b->thumb && !b->cover.px) b->cover = image_load(b->thumb, px(CB_W), px(CB_H));
+		}
 	}
 }
 
@@ -451,6 +473,7 @@ static void book_enter(void) {
 	if (!sel) { pop(); return; }
 	memset(&d, 0, sizeof(d));
 	snprintf(d.title, sizeof(d.title), "%s", sel->title);
+	ensure_cover(sel);
 	if (sel->thumb) big = image_load(sel->thumb, px(COV_W), px(COV_H));
 	if (!sel->uuid[0]) {   /* a file only we read: what the file says */
 		struct stat st;
@@ -616,6 +639,7 @@ static void sheet_enter(void) {
 	if (!sel) { pop(); return; }
 	memset(&d, 0, sizeof(d));
 	snprintf(d.title, sizeof(d.title), "%s", sel->title);
+	ensure_cover(sel);
 	if (sel->thumb) small = image_load(sel->thumb, px(CL_W), px(CL_H));
 	if (!sel->uuid[0]) return;
 	char cmd[1024];   /* (the author, from the catalog: book_enter's query) */

@@ -30,10 +30,13 @@ import time
 import kit
 import slate
 from slate import (
-    BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, RD_FAST, RD_FLASH, RD_FULL, RIGHT,
-    SANS, SEMI, WHITE, Draw, Ev,
+    BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, RD_FAST, RD_FLASH, RD_FULL, RICH_SERIF,
+    RIGHT, SANS, SEMI, WHITE, Draw, Ev,
 )
 
+import ask
+import builder
+import fsrs
 import talk
 import voiceover
 
@@ -46,20 +49,33 @@ TTS_S = getattr(kit, "TTS_S", 68.0)
 TTS_CARET = getattr(kit, "TTS_CARET", 36.0)
 TTS_W = TTS_S + TTS_CARET
 
-# Always-present bottom control dock geometry (centered visual microphone glyph)
+# Always-present voice-first bottom dock:
+#   Left: [ Visual Microphone Glyph ] (396)   Right: [⏮] (84) [⏸/▶] (86) [⏭] (84)
 DOCK_H = 108.0                       # 7 * 12 + 24 (matches stage.py & kit.CallScreen)
 DOCK_Y = DH - 22.0 - DOCK_H          # 894.0
-GLYPH_COLS = 26
-GLYPH_W = GLYPH_COLS * 12.0 + 24.0   # 336.0
-GLYPH_X = (DW - GLYPH_W) / 2.0       # 211.0 (pixel-exact center of 758)
-BTN_Y = DOCK_Y + 12.0                # 906.0 (vertically centered 84px controls beside glyph)
+GLYPH_COLS = 31
+GLYPH_W = GLYPH_COLS * 12.0 + 24.0   # 396.0
+GLYPH_X = MARGIN                     # 36.0..432.0
+BTN_Y = DOCK_Y + 12.0                # 906.0 (vertically centered 84px audio transport)
 BTN_H = 84.0
-PAUSE_X, PAUSE_W = MARGIN, 148.0
-PREV_X, TURN_W = 574.0, 70.0
-NEXT_X = 652.0
+PREV_X, PREV_W = 448.0, 84.0         # 448..532: ⏮ previous section/block
+PAUSE_X, PAUSE_W = 542.0, 86.0       # 542..628: ⏸ / ▶ play/pause vector icon
+NEXT_X, NEXT_W = 638.0, 84.0         # 638..722: ⏭ next section/block
 STATUS_Y = DOCK_Y - 36.0             # 858.0
 
 TEXT_PT = 12.0
+QUOTE_PT = 11.2                      # slightly refined size for italic book quotes (#200, #203)
+
+# Bottom pause card (covers/replaces the bottom transport dock cleanly so it NEVER covers the quote: #200)
+CARD_BOTTOM = DH - 20.0              # 1004.0
+CARD_H = 248.0
+CARD_Y = CARD_BOTTOM - CARD_H        # 756.0 (leaves 545+ px above for italic quotes)
+PAU_GLYPH_COLS = 50
+PAU_GLYPH_W = PAU_GLYPH_COLS * 12.0 + 24.0   # 624.0
+PAU_GLYPH_X = MARGIN + (W - PAU_GLYPH_W) / 2.0
+PAU_GLYPH_Y = CARD_Y + 48.0          # 804.0
+PAU_GLYPH_H = 108.0
+
 PAUSE_VOICE_PRIMARY = "bf_emma"      # distinct voice for Thinking Pause questions (vs Micah v1 lecturer)
 PAUSE_VOICE_ALT = "af_heart"
 
@@ -70,6 +86,8 @@ MODE_DESC = {
     "understand": "Active checks & misconceptions · balanced pace",
     "mastery": "Deep mastery · check understanding before advancing",
 }
+STATUS_LABEL = {"explored": "Explored", "completed": "Completed", "mastered": "Mastered"}
+STATUS_RANK = {"": 0, "explored": 1, "completed": 2, "mastered": 3}
 PAUSE_TITLE = {
     "predict": "Guess first",
     "check": "Check your understanding",
@@ -87,12 +105,37 @@ HOT_AGAIN = 7
 HOT_GO = 8
 HOT_TEACH = 9
 HOT_RESTART = 10
+HOT_HINT = 11
+HOT_HEAR_PAUSE = 12
 HOT_SHELF_PREV = 20
 HOT_SHELF_NEXT = 21
 HOT_ASK_SOON = 22
-HOT_MODE0 = 30                       # 30, 31, 32
+HOT_ADD = 23
+HOT_TIMELINE = 24
+HOT_REVIEW = 25
+HOT_HOME_RESUME = 26
+HOT_SER_RESUME = 27
+HOT_LESSON_MODE = 28
+HOT_MODE0 = 30                       # 30, 31, 32 (SeriesScreen 3-segment pill)
+HOT_MODE_PICK0 = 33                  # 33, 34, 35 (overlay mode switcher card)
 HOT_START = 40
 HOT_EXAM = 41
+HOT_REV_SHOW = 50
+HOT_REV_RATE1 = 51                   # 51..54 (Again, Hard, Good, Easy)
+HOT_PAGE_PREV = 56
+HOT_PAGE_NEXT = 57
+HOT_BUILD0 = 300                     # active/plan-ready build covers on Home
+
+THRESHOLDS = {
+    1: "Threshold 1 · The Big Bang",
+    2: "Threshold 2 · Stars Light Up",
+    3: "Threshold 3 · New Chemical Elements",
+    4: "Threshold 4 · Earth & Solar System",
+    5: "Threshold 5 · Life on Earth",
+    6: "Threshold 6 · Collective Learning",
+    7: "Threshold 7 · Agriculture",
+    8: "Threshold 8 · The Modern Revolution",
+}
 HOT_ITEM0 = 100                      # books / lessons / parts
 
 HEARD = [t for t in os.environ.get("PLATO_HEARD", "").split("|") if t]
@@ -208,6 +251,29 @@ def first_step_of_part(art: dict, part_idx: int) -> int:
     return 0
 
 
+def draw_mode_card(d: Draw, app: "PlatoApp", shelf_key: str) -> None:
+    """Crisp mid-course study-mode picker overlay (Explore / Understand / Mastery)."""
+    cur = app.mode_of(shelf_key)
+    cw, ch = 640.0, 366.0
+    cx, cy = (DW - cw) / 2.0, 210.0
+    d.round_rect(cx, cy, cw, ch, 24, WHITE)
+    d.round_frame(cx, cy, cw, ch, 24, 3, BLACK)
+    d.text_box(BOLD, 13, cx + 28, cy + 20, cw - 56, 36, LEFT, BLACK, "Study mode")
+    d.text_box(SANS, 8.5, cx + 28, cy + 56, cw - 56, 24, LEFT, GRAY, "Switch anytime — your progress stays intact")
+    y = cy + 94.0
+    for i, m in enumerate(MODES):
+        active = (m == cur)
+        rh = 76.0
+        d.round_rect(cx + 22, y, cw - 44, rh, 16, BLACK if active else WHITE)
+        d.round_frame(cx + 22, y, cw - 44, rh, 16, 2.5, BLACK)
+        d.text_box(BOLD, 11, cx + 40, y + 10, cw - 110, 30, LEFT, WHITE if active else BLACK, MODE_LABEL[m])
+        d.text_box(SANS, 8.0, cx + 40, y + 42, cw - 96, 24, LEFT, LIGHT if active else DARK, MODE_DESC[m])
+        if active:
+            d.text_box(BOLD, 12, cx + cw - 70, y, 36, rh, CENTRE, WHITE, "✓")
+        d.hot_shape(HOT_MODE_PICK0 + i, cx + 22, y, cw - 44, rh, cx + 22, y, cw - 44, rh, 16)
+        y += rh + 12.0
+
+
 # ---- Screen 1: Bookshelf Home (Read-Along style) ----
 
 class Home(kit.KitScreen):
@@ -224,92 +290,246 @@ class Home(kit.KitScreen):
     def shelves(self) -> "list[dict]":
         return build_shelves(self.app.arts)
 
+    def entries(self) -> "list[tuple[str, dict]]":
+        """All shelf entries: active/plan-ready builds first, then finished book shelves."""
+        out: "list[tuple[str, dict]]" = [("build", b) for b in self.app.builder.list_builds()]
+        out += [("shelf", s) for s in self.shelves()]
+        return out
+
     def npages(self, n: int) -> int:
         return max(1, (n + self.PER_PAGE - 1) // self.PER_PAGE)
 
-    def draw_book_cover(self, d: Draw, shelf: dict, slot: int, idx: int) -> None:
+    def draw_build_cover(self, d: Draw, b: dict, slot: int, bidx: int, top_y: float, ch: float = 316.0, gap_y: float = 54.0) -> None:
         col, row = slot % 2, slot // 2
-        cw, ch = 310.0, 326.0
-        gap_x, gap_y = W - 2 * cw, 58.0
+        cw = 310.0
+        gap_x = W - 2 * cw
         x = MARGIN + col * (cw + gap_x)
-        y = HEADER_H + 30.0 + row * (ch + gap_y + 44.0)
-
-        # Classic book cover with spine accent
+        y = top_y + row * (ch + gap_y + 40.0)
         d.round_rect(x, y, cw, ch, 12, WHITE)
         d.round_frame(x, y, cw, ch, 12, 3, BLACK)
-        d.line(x + 22, y + 2, x + 22, y + ch - 2, 2, BLACK)
-        d.line(x + 28, y + 2, x + 28, y + ch - 2, 1, LIGHT)
+        d.round_frame(x + 6, y + 6, cw - 12, ch - 12, 8, 1.5, GRAY)
+        tx, tw = x + 24, cw - 48
+        st = b.get("status", "cards")
+        badge = "Plan ready" if st == "plan_ready" else ("Paused" if st == "paused" else ("Error" if st == "error" else "Building…"))
+        bw = self.app.text_w(SEMI, 8.5, badge) + 22
+        d.round_rect(tx, y + 22, bw, 28, 14, BLACK if st == "plan_ready" else DARK)
+        d.text_box(SEMI, 8.5, tx, y + 22, bw, 28, CENTRE, WHITE, badge)
+        d.text_wrap(BOLD, 13.5, tx, y + 64, tw, 4, 0, LEFT, BLACK, b.get("title", "New course"))
+        d.text_wrap(SANS, 8.5, tx, y + ch - 78, tw, 2, 0, LEFT, DARK, b.get("note", "Tap to view progress"))
+        tot = max(1, int(b.get("total_cards") or 1))
+        frac = int(b.get("done_cards") or 0) / tot if st == "cards" else (0.9 if st == "blueprint" else 1.0)
+        py = y + ch + 12
+        d.round_rect(x, py, cw, 8, 4, LIGHT)
+        if frac > 0: d.round_rect(x, py, max(12.0, cw * min(1.0, frac)), 8, 4, BLACK)
+        d.text_box(SANS, 8.5, x, py + 12, cw, 24, LEFT, GRAY, "Tap to open build")
+        d.hot_shape(HOT_BUILD0 + bidx, x, y, cw, ch + 38, x, y, cw, ch, 12)
 
-        tx, tw = x + 40, cw - 54
-        if shelf["author"]:
-            d.text_box(SEMI, 8.5, tx, y + 22, tw, 28, LEFT, GRAY, shelf["author"])
-        d.text_wrap(BOLD, 14, tx, y + 66, tw, 4, 0, LEFT, BLACK, shelf["title"])
+    def shelf_cover(self, shelf: dict) -> str:
+        """Return cached cover image path for SHELF if present (user covers/ first, then shipped covers/)."""
+        keys = [shelf.get("key") or ""]
+        tslug = re.sub(r"[^a-z0-9]+", "-", (shelf.get("title") or "").lower()).strip("-")[:28].rstrip("-")
+        for cand in (tslug, re.sub(r"^the-", "", tslug)):
+            if cand and cand not in keys: keys.append(cand)
+        for root in (os.path.join(self.app.data, "covers"), os.path.join(HERE, "covers")):
+            for k in keys:
+                if not k: continue
+                for ext in (".jpg", ".png", ".gif", ".bmp"):
+                    p = os.path.join(root, k + ext)
+                    if os.path.isfile(p): return p
+        return ""
 
-        # Footer inside cover: lesson count + year + mode badge
+    def draw_book_cover(self, d: Draw, shelf: dict, slot: int, idx: int, top_y: float, ch: float = 316.0, gap_y: float = 54.0) -> None:
+        col, row = slot % 2, slot // 2
+        cw = 310.0
+        gap_x = W - 2 * cw
+        x = MARGIN + col * (cw + gap_x)
+        y = top_y + row * (ch + gap_y + 40.0)
+
         n_less = len(shelf["arts"])
         meta = "%d lesson%s" % (n_less, "" if n_less == 1 else "s")
         if shelf["year"]: meta += " · %d" % shelf["year"]
-        d.text_box(SANS, 9, tx, y + ch - 82, tw, 28, LEFT, DARK, meta)
-
         mode = MODE_LABEL.get(self.app.mode_of(shelf["key"]), "Understand")
-        mw = self.app.text_w(SEMI, 8, mode) + 24
-        d.round_frame(tx, y + ch - 46, mw, 30, 15, 1.5, GRAY)
-        d.text_box(SEMI, 8, tx, y + ch - 46, mw, 30, CENTRE, DARK, mode)
+        cov = self.shelf_cover(shelf)
+
+        if cov:
+            # Real EPUB cover artwork with clean frame + readable bottom strip
+            d.round_rect(x, y, cw, ch, 12, WHITE)
+            d.image(cov, x + 6, y + 6, cw - 12, ch - 50, mode=0)
+            d.round_frame(x, y, cw, ch, 12, 2.5, BLACK)
+            d.fill_rect(x + 2, y + ch - 44, cw - 4, 42, WHITE)
+            d.line(x + 2, y + ch - 44, x + cw - 2, y + ch - 44, 1.5, GRAY)
+            mw = self.app.text_w(SEMI, 7.5, mode) + 18
+            short_meta = "%d lesson%s" % (n_less, "" if n_less == 1 else "s")
+            d.text_box(SEMI, 8.5, x + 12, y + ch - 40, cw - mw - 28, 34, LEFT, BLACK, short_meta)
+            d.round_frame(x + cw - mw - 10, y + ch - 36, mw, 26, 13, 1.5, GRAY)
+            d.text_box(SEMI, 7.5, x + cw - mw - 10, y + ch - 36, mw, 26, CENTRE, DARK, mode)
+        else:
+            # Classic book cover with spine accent
+            d.round_rect(x, y, cw, ch, 12, WHITE)
+            d.round_frame(x, y, cw, ch, 12, 3, BLACK)
+            d.line(x + 22, y + 2, x + 22, y + ch - 2, 2, BLACK)
+            d.line(x + 28, y + 2, x + 28, y + ch - 2, 1, LIGHT)
+
+            tx, tw = x + 40, cw - 54
+            compact = (ch < 300.0)
+            if shelf["author"]:
+                d.text_box(SEMI, 8.5, tx, y + (16 if compact else 22), tw, 26, LEFT, GRAY, shelf["author"])
+            d.text_wrap(BOLD, 12.5 if compact else 14, tx, y + (48 if compact else 62), tw, 3 if compact else 4, 0, LEFT, BLACK, shelf["title"])
+
+            # Footer inside cover: lesson count + year + mode badge
+            d.text_box(SANS, 9, tx, y + ch - 76, tw, 26, LEFT, DARK, meta)
+
+            mw = self.app.text_w(SEMI, 8, mode) + 24
+            d.round_frame(tx, y + ch - 44, mw, 30, 15, 1.5, GRAY)
+            d.text_box(SEMI, 8, tx, y + ch - 44, mw, 30, CENTRE, DARK, mode)
 
         # Progress bar cleanly under the cover
         done = sum(1 for a in shelf["arts"] if self.app.progress.get(a["id"], 0) >= len(a["steps"]))
         started = sum(1 for a in shelf["arts"] if 0 < self.app.progress.get(a["id"], 0) < len(a["steps"]))
         pct = sum(min(1.0, self.app.progress.get(a["id"], 0) / max(1, len(a["steps"]))) for a in shelf["arts"]) / max(1, n_less)
-        py = y + ch + 14
+        py = y + ch + 12
         d.round_rect(x, py, cw, 8, 4, LIGHT)
         if pct > 0:
             d.round_rect(x, py, max(12.0, cw * pct), 8, 4, BLACK)
         status = ("%d of %d finished" % (done, n_less)) if done else (
             "%d in progress" % started if started else "Not started"
         )
-        d.text_box(SANS, 8.5, x, py + 12, cw, 26, LEFT, GRAY, status)
+        d.text_box(SANS, 8.5, x, py + 12, cw, 24, LEFT, GRAY, status)
 
-        d.hot_shape(HOT_ITEM0 + idx, x, y, cw, ch + 40, x, y, cw, ch, 12)
+        d.hot_shape(HOT_ITEM0 + idx, x, y, cw, ch + 38, x, y, cw, ch, 12)
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
         d.header("Academy")
+        # Clean top-bar actions left of the system status pill (x < 562): Timeline + '+' Add
+        hy = (HEADER_H - 52.0) / 2.0
+        add_w, add_x = 56.0, 562.0 - 56.0
+        d.round_rect(add_x, hy, add_w, 52, 16, BLACK)
+        d.text_box(BOLD, 16, add_x, hy - 2, add_w, 52, CENTRE, WHITE, "+")
+        d.hot_shape(HOT_ADD, add_x - 6, hy - 6, add_w + 12, 64, add_x, hy, add_w, 52, 16)
+
+        tl_w = 122.0
+        tl_x = add_x - 12.0 - tl_w
+        d.round_frame(tl_x, hy, tl_w, 52, 16, 2.2, BLACK)
+        d.text_box(SEMI, 9.5, tl_x, hy, tl_w, 52, CENTRE, BLACK, "Timeline")
+        d.hot_shape(HOT_TIMELINE, tl_x - 4, hy - 6, tl_w + 8, 64, tl_x, hy, tl_w, 52, 16)
+
+        top_y = HEADER_H + 20.0
+        due = self.app.deck.due_cards()
+        res = self.app.last_in_progress()
+        if res and due:
+            bh = 74.0
+            rw = 182.0
+            lw = W - rw - 12.0
+            r_art, r_shelf, r_step = res
+            r_part = r_art["steps"][r_step]["part"] + 1
+            # Left: 1-tap Resume banner
+            d.round_rect(MARGIN, top_y, lw, bh, 18, WHITE)
+            d.round_frame(MARGIN, top_y, lw, bh, 18, 2.5, BLACK)
+            d.round_rect(MARGIN + 14, top_y + 15, 44, 44, 22, BLACK)
+            d.polygon([MARGIN + 30, top_y + 27, MARGIN + 30, top_y + 47, MARGIN + 46, top_y + 37], WHITE)
+            d.text_box(BOLD, 10.5, MARGIN + 70, top_y + 10, lw - 84, 28, LEFT, BLACK, "Resume: %s" % r_art["title"])
+            d.text_box(SANS, 8.5, MARGIN + 70, top_y + 40, lw - 84, 24, LEFT, DARK,
+                       "Part %d of %d · %s" % (r_part, len(r_art["parts"]), MODE_LABEL.get(self.app.mode_of(r_shelf), "Understand")))
+            d.hot_shape(HOT_HOME_RESUME, MARGIN, top_y, lw, bh, MARGIN, top_y, lw, bh, 18)
+            # Right: compact Spaced Review card
+            rx = MARGIN + lw + 12.0
+            d.round_rect(rx, top_y, rw, bh, 18, BLACK)
+            d.text_box(BOLD, 10.0, rx + 14, top_y + 12, rw - 28, 26, CENTRE, WHITE, "Review")
+            d.text_box(SANS, 8.5, rx + 14, top_y + 40, rw - 28, 24, CENTRE, LIGHT, "%d due ›" % len(due))
+            d.hot_shape(HOT_REVIEW, rx, top_y, rw, bh, rx, top_y, rw, bh, 18)
+            top_y += bh + 16.0
+        elif res:
+            bh = 74.0
+            r_art, r_shelf, r_step = res
+            r_part = r_art["steps"][r_step]["part"] + 1
+            d.round_rect(MARGIN, top_y, W, bh, 18, WHITE)
+            d.round_frame(MARGIN, top_y, W, bh, 18, 2.5, BLACK)
+            d.round_rect(MARGIN + 16, top_y + 15, 44, 44, 22, BLACK)
+            d.polygon([MARGIN + 32, top_y + 27, MARGIN + 32, top_y + 47, MARGIN + 48, top_y + 37], WHITE)
+            d.text_box(BOLD, 11.0, MARGIN + 74, top_y + 10, W - 150, 28, LEFT, BLACK, "Resume: %s" % r_art["title"])
+            d.text_box(SANS, 8.5, MARGIN + 74, top_y + 40, W - 150, 24, LEFT, DARK,
+                       "%s · Part %d of %d · %s" % (book_title_of(r_art), r_part, len(r_art["parts"]),
+                                                     MODE_LABEL.get(self.app.mode_of(r_shelf), "Understand")))
+            d.text_box(BOLD, 13, DW - MARGIN - 48, top_y, 32, bh, RIGHT, BLACK, "›")
+            d.hot_shape(HOT_HOME_RESUME, MARGIN, top_y, W, bh, MARGIN, top_y, W, bh, 18)
+            top_y += bh + 16.0
+        elif due:
+            bh = 58.0
+            d.round_rect(MARGIN, top_y, W, bh, 18, BLACK)
+            d.text_box(BOLD, 11, MARGIN + 22, top_y, W - 120, bh, LEFT, WHITE,
+                       "Spaced review · %d card%s due" % (len(due), "" if len(due) == 1 else "s"))
+            d.text_box(SEMI, 10, DW - MARGIN - 110, top_y, 90, bh, RIGHT, WHITE, "Start ›")
+            d.hot_shape(HOT_REVIEW, MARGIN, top_y, W, bh, MARGIN, top_y, W, bh, 18)
+            top_y += bh + 18.0
+
+        has_banner = bool(res or due)
+        cov_h = 286.0 if has_banner else 316.0
+        cov_gap = 28.0 if has_banner else 54.0
+
+        items = self.entries()
         shelves = self.shelves()
-        if not shelves:
+        builds = self.app.builder.list_builds()
+        if not items:
             d.text_box(BOLD, 14, MARGIN, 400, W, 50, CENTRE, BLACK, "Your bookshelf is empty")
             d.text_wrap(SANS, 10.5, MARGIN + 30, 460, W - 60, 0, 0, CENTRE, GRAY,
-                        "Add lesson artifacts to your Academy folder to begin studying.")
-            return
-        np = self.npages(len(shelves))
-        self.page = max(0, min(self.page, np - 1))
-        lo = self.page * self.PER_PAGE
-        hi = min(len(shelves), lo + self.PER_PAGE)
-        for slot, idx in enumerate(range(lo, hi)):
-            self.draw_book_cover(d, shelves[idx], slot, idx)
+                        "Tap + to build a lesson series from a Kindle book, or Ask Plato anything below.")
+        else:
+            np = self.npages(len(items))
+            self.page = max(0, min(self.page, np - 1))
+            lo = self.page * self.PER_PAGE
+            hi = min(len(items), lo + self.PER_PAGE)
+            for slot, idx in enumerate(range(lo, hi)):
+                kind, obj = items[idx]
+                if kind == "build":
+                    bidx = builds.index(obj)
+                    self.draw_build_cover(d, obj, slot, bidx, top_y, cov_h, cov_gap)
+                else:
+                    sidx = shelves.index(obj)
+                    self.draw_book_cover(d, obj, slot, sidx, top_y, cov_h, cov_gap)
+            if np > 1:
+                py = DH - 156
+                d.text_box(SANS, 9.5, MARGIN, py, W, 38, CENTRE, DARK, "Shelf %d of %d" % (self.page + 1, np))
+                if self.page > 0: d.small_button(HOT_SHELF_PREV, MARGIN, py - 8, 120, 54, "‹ Prev")
+                if self.page + 1 < np: d.small_button(HOT_SHELF_NEXT, DW - MARGIN - 120, py - 8, 120, 54, "Next ›")
 
-        if np > 1:
-            py = DH - 160
-            d.text_box(SANS, 9.5, MARGIN, py, W, 38, CENTRE, DARK, "Shelf %d of %d" % (self.page + 1, np))
-            if self.page > 0: d.small_button(HOT_SHELF_PREV, MARGIN, py - 8, 120, 54, "‹ Prev")
-            if self.page + 1 < np: d.small_button(HOT_SHELF_NEXT, DW - MARGIN - 120, py - 8, 120, 54, "Next ›")
-
-        # Compact bottom strip: Ask Plato anything / saved questions
-        ay = DH - 104
-        d.round_frame(MARGIN, ay, W, 76, 20, 2, LIGHT)
+        # Active bottom bar: Ask Plato anything (live!)
+        ay = DH - 102
+        d.round_rect(MARGIN, ay, W, 76, 20, WHITE)
+        d.round_frame(MARGIN, ay, W, 76, 20, 2.5, BLACK)
         n = len(self.app.later)
-        d.text_box(BOLD, 11, MARGIN + 24, ay + 12, W - 48, 30, LEFT, GRAY, "Ask Plato anything")
-        d.text_box(SANS, 8.5, MARGIN + 24, ay + 42, W - 48, 24, LEFT, GRAY,
+        d.text_box(BOLD, 11.5, MARGIN + 24, ay + 12, W - 90, 30, LEFT, BLACK, "Ask Plato anything")
+        d.text_box(SANS, 8.5, MARGIN + 24, ay + 42, W - 90, 24, LEFT, DARK,
                    ("Saved for later: %d question%s · " % (n, "" if n == 1 else "s") if n else "")
-                   + "Soon: turn any question or book into a course on device")
+                   + "Talk with Plato to build a sourced lesson")
+        d.text_box(BOLD, 14, DW - MARGIN - 54, ay, 36, 76, RIGHT, BLACK, "›")
         d.hot_shape(HOT_ASK_SOON, MARGIN, ay, W, 76, MARGIN, ay, W, 76, 20)
 
     def tap(self, hot: int, e: Ev) -> None:
+        if hot == HOT_ADD:
+            self.app.push(builder.AddScreen); return
+        if hot == HOT_TIMELINE:
+            self.app.push(TimelineScreen); return
+        if hot == HOT_REVIEW:
+            self.app.push(ReviewScreen); return
+        if hot == HOT_HOME_RESUME:
+            res = self.app.last_in_progress()
+            if res:
+                r_art, r_shelf, _ = res
+                self.app.logm("home: resume %s" % r_art["id"])
+                self.app.push(Lesson, r_art, None, "", r_shelf)
+            return
         if hot == HOT_SHELF_PREV and self.page > 0:
             self.page -= 1; self.app.redraw(RD_FLASH); return
         if hot == HOT_SHELF_NEXT:
             self.page += 1; self.app.redraw(RD_FLASH); return
         if hot == HOT_ASK_SOON:
-            self.app.toast("Coming soon: ask anything and it becomes a lesson"); return
+            self.app.push(ask.AskScreen); return
+        if hot >= HOT_BUILD0:
+            builds = self.app.builder.list_builds()
+            bidx = hot - HOT_BUILD0
+            if 0 <= bidx < len(builds):
+                self.app.push(builder.BuildScreen, builds[bidx]["slug"]); return
         if hot >= HOT_ITEM0:
             shelves = self.shelves()
             idx = hot - HOT_ITEM0
@@ -332,6 +552,9 @@ class SeriesScreen(kit.KitScreen):
         super().__init__(app)
         self.shelf = shelf
         self.page = 0
+
+    def enter(self) -> None:
+        self.app.prefetch_book(self.shelf)
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
@@ -358,13 +581,28 @@ class SeriesScreen(kit.KitScreen):
         d.text_box(SANS, 8.5, MARGIN, y, W, 24, CENTRE, DARK, MODE_DESC[cur_mode])
         y += 34
         d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
-        y += 18
+        y += 14
+
+        res = self.app.book_resume(self.shelf)
+        if res:
+            r_art, r_step = res
+            r_part = r_art["steps"][r_step]["part"] + 1
+            bh = 66.0
+            d.round_rect(MARGIN, y, W, bh, 18, BLACK)
+            d.polygon([MARGIN + 24, y + 22, MARGIN + 24, y + 44, MARGIN + 42, y + 33], WHITE)
+            d.text_box(BOLD, 10.5, MARGIN + 56, y + 8, W - 120, 26, LEFT, WHITE,
+                       "Resume Lesson %02d · Part %d of %d" % (r_art.get("order") or 1, r_part, len(r_art["parts"])))
+            d.text_box(SANS, 8.5, MARGIN + 56, y + 36, W - 120, 22, LEFT, LIGHT, r_art["title"])
+            d.text_box(BOLD, 13, DW - MARGIN - 46, y, 30, bh, RIGHT, WHITE, "›")
+            d.hot_shape(HOT_SER_RESUME, MARGIN, y, W, bh, MARGIN, y, W, bh, 18)
+            y += bh + 14
 
         arts = self.shelf["arts"]
-        np = max(1, (len(arts) + self.PER_PAGE - 1) // self.PER_PAGE)
+        per_page = 3 if res else self.PER_PAGE
+        np = max(1, (len(arts) + per_page - 1) // per_page)
         self.page = max(0, min(self.page, np - 1))
-        lo = self.page * self.PER_PAGE
-        hi = min(len(arts), lo + self.PER_PAGE)
+        lo = self.page * per_page
+        hi = min(len(arts), lo + per_page)
 
         card_h = 166.0
         gap = 12.0
@@ -375,12 +613,20 @@ class SeriesScreen(kit.KitScreen):
             num = "%02d" % (art.get("order") or (idx + 1))
             d.round_rect(MARGIN + 18, y + 14, 48, 36, 10, BLACK)
             d.text_box(BOLD, 10.5, MARGIN + 18, y + 14, 48, 36, CENTRE, WHITE, num)
-            d.text_box(BOLD, 13.5, MARGIN + 80, y + 12, W - 104, 40, LEFT, BLACK, art["title"])
+            st_lbl = STATUS_LABEL.get(self.app.status_of(art["id"]), "")
+            st_w = (self.app.text_w(SEMI, 7.5, st_lbl) + 22.0) if st_lbl else 0.0
+            d.text_box(BOLD, 13.5, MARGIN + 80, y + 12, W - 104 - st_w, 40, LEFT, BLACK, art["title"])
+            if st_lbl:
+                bx = DW - MARGIN - 18 - st_w
+                is_m = (self.app.status_of(art["id"]) == "mastered")
+                d.round_rect(bx, y + 18, st_w, 28, 14, BLACK if is_m else WHITE)
+                d.round_frame(bx, y + 18, st_w, 28, 14, 1.5, BLACK if is_m else GRAY)
+                d.text_box(SEMI, 7.5, bx, y + 18, st_w, 28, CENTRE, WHITE if is_m else DARK, st_lbl)
             d.text_wrap(SANS, 9.5, MARGIN + 22, y + 58, W - 44, 2, 0, LEFT, DARK, art["question"])
             at = self.app.progress.get(art["id"], 0)
             nst = len(art["steps"])
             where = (
-                "Finished" if at >= nst else
+                (st_lbl or "Finished") if at >= nst else
                 "Part %d of %d" % (art["steps"][at]["part"] + 1, len(art["parts"])) if at > 0 else
                 "About %d min" % minutes(art)
             )
@@ -398,6 +644,13 @@ class SeriesScreen(kit.KitScreen):
             if self.page + 1 < np: d.small_button(HOT_SHELF_NEXT, DW - MARGIN - 130, py, 130, 52, "Next ›")
 
     def tap(self, hot: int, e: Ev) -> None:
+        if hot == HOT_SER_RESUME:
+            res = self.app.book_resume(self.shelf)
+            if res:
+                r_art, _ = res
+                self.app.logm("series: resume %s" % r_art["id"])
+                self.app.push(Lesson, r_art, None, "", self.shelf["key"])
+            return
         if HOT_MODE0 <= hot < HOT_MODE0 + len(MODES):
             self.app.set_mode(self.shelf["key"], MODES[hot - HOT_MODE0])
             self.app.logm("series: mode %s" % MODES[hot - HOT_MODE0])
@@ -429,6 +682,11 @@ class LessonOverview(kit.KitScreen):
         self.art = art
         self.shelf_key = shelf_key or shelf_of(art)
         self.part_page = 0
+        self.mode_card = False
+
+    def enter(self) -> None:
+        at = self.app.progress.get(self.art["id"], 0)
+        self.app.prefetch_lesson(self.art, start=at, front=True)
 
     def part_tags(self, part: dict) -> str:
         tags = []
@@ -449,10 +707,18 @@ class LessonOverview(kit.KitScreen):
             y = d.text_wrap(SANS, 9.5, MARGIN, y, W, 3, 0, LEFT, DARK, self.art["why_it_matters"]) + 10
         mode = MODE_LABEL.get(self.app.mode_of(self.shelf_key), "Understand")
         n_obj = len(self.art.get("objectives") or [])
-        meta = "About %d min · %d parts · %s mode" % (minutes(self.art), len(self.art["parts"]), mode)
+        meta = "About %d min · %d parts" % (minutes(self.art), len(self.art["parts"]))
         if n_obj: meta = "%d objectives · %s" % (n_obj, meta)
-        d.text_box(SANS, 8.5, MARGIN, y, W, 24, LEFT, GRAY, meta)
-        y += 32
+        st_lbl = STATUS_LABEL.get(self.app.status_of(self.art["id"]), "")
+        if st_lbl: meta += " · " + st_lbl
+        mp_txt = "%s ▾" % mode
+        mp_w = self.app.text_w(SEMI, 8.5, mp_txt) + 24.0
+        mp_x = DW - MARGIN - mp_w
+        d.text_box(SANS, 8.5, MARGIN, y + 3, W - mp_w - 12, 24, LEFT, GRAY, meta)
+        d.round_frame(mp_x, y - 2, mp_w, 32, 16, 1.8, BLACK)
+        d.text_box(SEMI, 8.5, mp_x, y - 2, mp_w, 32, CENTRE, BLACK, mp_txt)
+        d.hot_shape(HOT_LESSON_MODE, mp_x - 6, y - 8, mp_w + 12, 44, mp_x, y - 2, mp_w, 32, 16)
+        y += 38
         d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
         y += 14
 
@@ -506,8 +772,19 @@ class LessonOverview(kit.KitScreen):
         )
         d.button(HOT_START, MARGIN, by, start_w, 74, label, 1)
         d.button(HOT_EXAM, MARGIN + start_w + 16, by, exam_w, 74, "Oral exam", 0)
+        if self.mode_card:
+            draw_mode_card(d, self.app, self.shelf_key)
 
     def tap(self, hot: int, e: Ev) -> None:
+        if self.mode_card:
+            if HOT_MODE_PICK0 <= hot < HOT_MODE_PICK0 + len(MODES):
+                m = MODES[hot - HOT_MODE_PICK0]
+                self.app.set_mode(self.shelf_key, m)
+                self.app.logm("overview: mode %s" % m)
+            self.mode_card = False
+            self.app.redraw(RD_FAST); return
+        if hot == HOT_LESSON_MODE:
+            self.mode_card = True; self.app.redraw(RD_FAST); return
         if hot == HOT_START:
             self.app.push(Lesson, self.art, None, "", self.shelf_key); return
         if hot == HOT_EXAM:
@@ -538,20 +815,27 @@ class Lesson(kit.KitScreen):
         super().__init__(app)
         self.art, self.st = art, art["steps"]
         self.shelf_key = shelf_key or shelf_of(art)
-        self.vo = voiceover.VoiceOver(app, app.active_voice() or art.get("voice") or voiceover.VOICE)
-        self.pause_vo = voiceover.VoiceOver(app, pause_voice_for(self.vo.voice))
+        vid = app.active_voice() or art.get("voice") or voiceover.VOICE
+        self.vo = app.vo_for(vid)
+        self.pause_vo = app.vo_for(pause_voice_for(self.vo.voice))
         self.why = ""
         self.shown_plain = False
+        self.shown_hint = False
         self.tts_card = False        # Agent TTS voice/speed dropdown card open
+        self.mode_card = False       # Mid-lesson Explore/Understand/Mastery mode card open
         self.i = app.progress.get(art["id"], 0) if at is None else at
         if self.i >= len(self.st): self.i = 0
         if at is None and self.i:
             p = self.st[self.i]["part"]
             while self.i and self.st[self.i - 1]["part"] == p: self.i -= 1
-        self.state = state or "voice"   # voice · playing · waiting · held · pause · plain · again · silent · end
+        st0 = state or "voice"
+        if st0 in ("pause", "quote_pause") and self.i < len(self.st):
+            st0 = "think_pause" if self.st[self.i].get("think") else "silent"
+        self.state = st0             # voice · playing · waiting · held · plain · again · think_pause · silent · end
         self.replay = False
         self.gen = 0
-        # Flowing rich-text pagination + sentence underlining state (matches debate/stage.py)
+        # Flowing rich-text pagination + sentence underlining state (textbook sections)
+        self.run_end = self.i        # last step index in the current contiguous 'say' block
         self.view_text = ""
         self.view_italic = False
         self.ss: "list[str]" = []
@@ -566,7 +850,7 @@ class Lesson(kit.KitScreen):
         self.held = False
         self.mic_note = ""
         self.wav = os.path.join(app.data, "lesson-ask.wav")
-        self.answered_steps: "set[int]" = set()
+        self.answered_steps: "set[int]" = app.answered_of(art["id"])
 
     # ---- voice & speed ----
 
@@ -574,9 +858,10 @@ class Lesson(kit.KitScreen):
         """Align VoiceOver instances with the user's chosen voice in Agent's TTS dropdown."""
         vid = self.app.active_voice() or self.art.get("voice") or voiceover.VOICE
         if vid != self.vo.voice:
-            self.vo = voiceover.VoiceOver(self.app, vid)
-            self.pause_vo = voiceover.VoiceOver(self.app, pause_voice_for(vid))
+            self.vo = self.app.vo_for(vid)
+            self.pause_vo = self.app.vo_for(pause_voice_for(vid))
             self.why = ""
+            self.app.prefetch_lesson(self.art, start=self.i, front=True)
 
     def rate(self) -> float:
         return self.app.active_rate()
@@ -588,14 +873,15 @@ class Lesson(kit.KitScreen):
         self.sync_voice()
         self.app.logm("lesson: voice %s @ %gx" % (self.vo.voice, r))
 
-    def prefetch_step(self, idx: int) -> None:
-        """Eagerly fetch sentences for step IDX (and its plain & pause question in the secondary voice)."""
+    def prefetch_step(self, idx: int, front: bool = False) -> None:
+        """Eagerly fetch sentences for step IDX (and its plain, pause question, and hint)."""
         if self.app.preview or idx < 0 or idx >= len(self.st): return
         s = self.st[idx]
         t = s.get("say") or s.get("quote") or ""
-        if t: self.vo.want(sentences(t), parallel=2)
+        if t: self.vo.want(sentences(t), parallel=2, front=front)
         if s.get("plain"): self.vo.want(sentences(s["plain"]), parallel=2)
-        if s.get("think"): self.pause_vo.want(sentences(s["think"]), parallel=2)
+        if s.get("think"): self.pause_vo.want(sentences(s["think"]), parallel=1, front=front)
+        if s.get("hint"): self.pause_vo.want(sentences(s["hint"]), parallel=1)
 
     # ---- lifecycle ----
 
@@ -607,8 +893,7 @@ class Lesson(kit.KitScreen):
             self.go(self.i, force_silent=True)
             return
         self.sync_voice()
-        self.prefetch_step(self.i)
-        self.prefetch_step(self.i + 1)
+        self.app.prefetch_lesson(self.art, start=self.i, front=True)
         self.go(self.i)
 
     def leave(self) -> None:
@@ -623,15 +908,39 @@ class Lesson(kit.KitScreen):
         self.gen += 1
         self.vo.stop()
         self.pause_vo.stop()
+        if self.mic in ("starting", "listening"):
+            self.mic = "idle"
+            self.held = False
+            try: self.app.record_stop()
+            except Exception: pass
         self.sent_at = -1
 
-    # ---- view & pagination (matches debate/stage.py) ----
+    def should_pause(self, s: dict) -> bool:
+        """Whether to stop on step S's Thinking Pause under the user's pauses switch and study mode."""
+        if not self.app.pauses() or not s.get("think"): return False
+        # Explore mode ("light pauses, no gates"): keep curiosity predictions, skip comprehension checks
+        if self.app.mode_of(self.shelf_key) == "explore" and s.get("kind") in ("check", "apply"):
+            return False
+        return True
+
+    # ---- view & textbook-section pagination ----
+
+    def say_run_end(self, i: int) -> int:
+        """Index of the last contiguous 'say' step in the same part starting at I (rendered as one textbook block)."""
+        if i < 0 or i >= len(self.st) or not self.st[i].get("say"): return i
+        part = self.st[i]["part"]
+        j = i
+        while j + 1 < len(self.st) and self.st[j + 1]["part"] == part and self.st[j + 1].get("say"):
+            j += 1
+        return j
 
     def display_text(self, i: int) -> str:
         s = self.st[i]
         if s.get("quote") and self.shown_plain and s.get("plain"): return s["plain"]
         if s.get("quote"): return "“%s”" % s["quote"]
-        if s.get("say"): return s["say"]
+        if s.get("say"):
+            j = self.say_run_end(i)
+            return "\n\n".join(self.st[k]["say"] for k in range(i, j + 1))
         if "think" in s and i > 0:
             prev = self.st[i - 1]
             return prev.get("say") or prev.get("quote") or ""
@@ -640,7 +949,9 @@ class Lesson(kit.KitScreen):
     def load_view(self, text: str, italic: bool = False) -> None:
         self.view_text = text
         self.view_italic = italic
-        self.ss = sentences(text)
+        self.ss = []
+        for para in (text or "").split("\n\n"):
+            self.ss.extend(sentences(para))
         self.sent_at = -1
         self.sent_frac = 0.0
         self.page = 0
@@ -651,7 +962,9 @@ class Lesson(kit.KitScreen):
         return ("*%s*" % esc) if (self.view_italic and esc) else esc
 
     def lay_out(self, w: float, band: float) -> None:
-        key = (self.view_text, self.view_italic, round(w, 1), round(band, 1))
+        pt = QUOTE_PT if self.view_italic else TEXT_PT
+        style = RICH_SERIF if self.view_italic else 0
+        key = (self.view_text, self.view_italic, pt, style, round(w, 1), round(band, 1))
         if key == self.layout_key: return
         self.layout_key = key
         a = self.app
@@ -659,10 +972,10 @@ class Lesson(kit.KitScreen):
         if not md:
             self.boxes, self.pages = [], [0.0, 1.0]
             return
-        cuts = a.rich_cuts(w, md, TEXT_PT, 1.0)
+        cuts = a.rich_cuts(w, md, pt, 1.0, style)
         height = float(cuts[0]) if cuts else 0.0
         lines = sorted(float(c) for c in cuts[1:]) + [height]
-        words = a.rich_words(w, md, TEXT_PT, 0.0, height + 1)
+        words = a.rich_words(w, md, pt, 0.0, height + 1, style)
         boxes: "list[list[tuple]]" = [[] for _ in self.ss]
         k, need, got = 0, [len(re.sub(r"\s", "", s)) for s in self.ss], 0
         for wd in words:
@@ -705,8 +1018,9 @@ class Lesson(kit.KitScreen):
                 then()
                 return
             if not self.vo.ready(ss[k]):
-                self.state = "waiting"
-                self.app.redraw()
+                if self.state != "waiting":
+                    self.state = "waiting"
+                    self.app.redraw(RD_FAST)
                 self.app.after(0.25, lambda: nxt(k))
                 return
             if self.vo.why or not self.vo.have(ss[k]):
@@ -734,17 +1048,16 @@ class Lesson(kit.KitScreen):
 
         nxt(start_k)
 
-    def speak_pause_question(self, s: dict) -> None:
-        """Speak the Thinking Pause question aloud in a DIFFERENT Studio voice (bf_emma / af_heart)."""
-        q = s.get("think") or ""
-        if not q or self.app.preview or self.why or self.pause_vo.why: return
-        qss = sentences(q)
+    def speak_pause_text(self, text: str) -> None:
+        """Speak a Thinking Pause question or Hint aloud in the secondary Studio voice (bf_emma / af_heart)."""
+        if not text or self.app.preview or self.why or self.pause_vo.why: return
+        qss = sentences(text)
         if not qss: return
-        self.pause_vo.want(qss, parallel=2)
+        self.pause_vo.want(qss, parallel=2, front=True)
         gen = self.gen
 
         def nxt(k: int) -> None:
-            if gen != self.gen or self.state != "pause" or k >= len(qss): return
+            if gen != self.gen or self.state != "think_pause" or k >= len(qss): return
             if not self.pause_vo.ready(qss[k]):
                 self.app.after(0.25, lambda: nxt(k)); return
             if self.pause_vo.have(qss[k]):
@@ -752,29 +1065,50 @@ class Lesson(kit.KitScreen):
 
         nxt(0)
 
+    def speak_pause_question(self, s: dict) -> None:
+        self.speak_pause_text(s.get("think") or "")
+
+    def enter_think_pause(self, i: int) -> None:
+        """Open the dedicated Thinking Pause step (with Hint + Hear again + Voice Glyph + Skip/Continue)."""
+        self.hush()
+        self.shown_hint = False
+        self.mic_note = ""
+        self.state = "think_pause"
+        self.app.logm("step %d (%s): a thinking pause" % (i, self.st[i]["part_id"]))
+        self.app.redraw(RD_FAST)
+        self.speak_pause_question(self.st[i])
+
     def go(self, i: int, force_silent: bool = False) -> None:
         self.hush()
-        self.i, self.shown_plain = i, False
+        self.i, self.shown_plain, self.shown_hint = i, False, False
+        self.run_end = self.say_run_end(i) if i < len(self.st) else i
         self.mic_note = ""
+        if not self.app.preview and i < len(self.st):
+            self.app.keep_progress(self.art["id"], i)
+            self.app.touch_lesson(self.art, self.shelf_key, i)
         if i >= len(self.st):
             self.state = "end"
             self.app.logm("the end: Socrates' questions")
             self.app.keep_progress(self.art["id"], i)
+            m = self.app.mode_of(self.shelf_key)
+            if m == "explore":
+                self.app.upgrade_status(self.art["id"], "explored")
+            else:
+                self.app.upgrade_status(self.art["id"], "completed")
+                self.app.deck.enroll_artifact(self.art)
             self.app.redraw(RD_FULL)
             return
-        self.prefetch_step(i)
-        self.prefetch_step(i + 1)
+        # Promote this step & next step to the front of the background TTS cache queue
+        for k in range(self.run_end, i - 1, -1):
+            self.prefetch_step(k, front=True)
+        self.prefetch_step(self.run_end + 1)
         s = self.st[i]
         if "think" in s and not s.get("quote"):
-            self.load_view(self.display_text(i), False)
-            if not self.app.pauses():
-                self.app.logm("step %d (%s): a thinking pause, off" % (i, s["part_id"]))
+            if not self.should_pause(s):
+                self.app.logm("step %d (%s): a thinking pause, skipped by mode" % (i, s["part_id"]))
                 self.app.after(0, lambda: self.go(i + 1))
                 return
-            self.state = "pause"
-            self.app.logm("step %d (%s): a thinking pause" % (i, s["part_id"]))
-            self.app.redraw()
-            self.speak_pause_question(s)
+            self.enter_think_pause(i)
             return
 
         is_quote = bool(s.get("quote"))
@@ -786,56 +1120,59 @@ class Lesson(kit.KitScreen):
             return
         self.state = "playing"
         self.app.logm("step %d (%s): playing" % (i, s["part_id"]))
-        self.speak_sentences(self.ss, lambda: self.passage_said(i))
+        self.speak_sentences(self.ss, lambda: self.passage_said(self.run_end))
 
     def passage_said(self, i: int) -> None:
         if self.why:
             self.state = "silent"; self.app.redraw(); return
-        if self.st[i].get("quote") and self.app.pauses():
-            self.state = "pause"
-            self.app.logm("step %d: a thinking pause after the quotation" % i)
-            self.app.redraw()
-            self.speak_pause_question(self.st[i])
+        # Quotes flow naturally into the next explanation unless they carry an active Thinking Pause
+        if self.should_pause(self.st[i]):
+            self.enter_think_pause(i)
         else:
             self.go(i + 1)
 
-    def from_pause(self, what: str) -> None:
-        """Another way (plain English) or Hear it again (original quote), spoken sentence-by-sentence with underline."""
+    def toggle_quote_plain(self, what: str) -> None:
+        """On-demand 'Another way' (plain English) or 'Original quote' pill right under the quote."""
         s = self.st[self.i]
+        was_silent = (self.state == "silent")
         self.hush()
         self.shown_plain = (what == "plain")
         self.app.logm("step %d: %s" % (self.i, "another way" if what == "plain" else "again"))
-        self.state = what
         txt = s.get("plain", "") if what == "plain" else ("“%s”" % s["quote"])
         self.load_view(txt, italic=(what != "plain"))
-        if self.app.preview or self.why:
-            self.state = "pause"
-            self.app.redraw()
+        if was_silent or self.app.preview or self.why:
+            self.state = "silent"
+            self.app.redraw(RD_FAST)
             return
-
-        def back() -> None:
-            self.state = "pause"
-            self.app.redraw()
-
-        self.speak_sentences(self.ss, back)
+        self.state = what
+        self.vo.want(self.ss, parallel=2, front=True)
+        self.speak_sentences(self.ss, lambda: self.passage_said(self.run_end))
 
     # ---- always-present microphone glyph (press & hold anytime to ask or answer!) ----
 
+    def is_pause_card(self) -> bool:
+        return self.state == "think_pause"
+
     def in_glyph(self, e: Ev) -> bool:
         x, y = getattr(e, "x0", e.x), getattr(e, "y0", e.y)
+        if self.is_pause_card():
+            return PAU_GLYPH_X <= x < PAU_GLYPH_X + PAU_GLYPH_W and PAU_GLYPH_Y <= y < PAU_GLYPH_Y + PAU_GLYPH_H
         return GLYPH_X <= x < GLYPH_X + GLYPH_W and DOCK_Y <= y < DOCK_Y + DOCK_H
 
     def open_talk(self, mode: str, initial_question: str = "") -> None:
         if self.state in ("playing", "waiting", "plain", "again"):
             self.hush()
-            self.state, self.replay = ("pause" if self.state in ("plain", "again") else "held"), True
-        elif self.state == "pause":
+            self.state, self.replay = "held", True
+        elif self.state == "think_pause":
             self.pause_vo.stop()
         step_idx = min(self.i, len(self.st) - 1)
-        self.app.logm("step %d: %s" % (step_idx, "answering the pause" if mode == "answer" else "a raised hand"))
+        log_why = "answering the pause" if mode == "answer" else ("unpacking the quote" if mode == "quote" else "a raised hand")
+        self.app.logm("step %d: %s" % (step_idx, log_why))
 
         def mark_answered() -> None:
-            if mode == "answer": self.answered_steps.add(step_idx)
+            if mode == "answer":
+                self.answered_steps.add(step_idx)
+                self.app.mark_answered(self.art["id"], step_idx)
 
         self.app.push(talk.Talk, self.art, step_idx, mode, initial_question, mark_answered)
 
@@ -851,7 +1188,7 @@ class Lesson(kit.KitScreen):
         m = a.mic()
         if m < 2:
             self.held = False
-            self.mic_note = "Connect your headset to talk (or tap Type)" if m == 1 else "No microphone: tap Type"
+            self.mic_note = "Connect your Bluetooth headset to talk" if m == 1 else "No microphone connected"
             a.redraw(RD_FAST); return
         self.mic, self.mic_note = "starting", ""
         g = self.gen
@@ -884,7 +1221,9 @@ class Lesson(kit.KitScreen):
             self.mic_note = text if not ok else "Didn't catch that — try holding the glyph again"
             self.app.redraw(RD_FAST); return
         self.mic_note = ""
-        mode = "answer" if self.state == "pause" else "ask"
+        if self.state == "think_pause": mode = "answer"
+        elif self.i < len(self.st) and self.st[self.i].get("quote"): mode = "quote"
+        else: mode = "ask"
         self.open_talk(mode, initial_question=t)
 
     # ---- drawing ----
@@ -920,89 +1259,193 @@ class Lesson(kit.KitScreen):
         if self.state == "end":
             self.draw_end(d)
             if self.tts_card: kit.voice_card(d, self.app, ax)
+            elif self.mode_card: draw_mode_card(d, self.app, self.shelf_key)
             return
 
         s = self.st[self.i]
-        is_pause = self.state in ("pause", "plain", "again")
-        pause_top = (STATUS_Y - 12.0 - self.pause_card_h(s)) if is_pause else STATUS_Y - 10.0
+        is_card = self.is_pause_card()
 
-        # Sub-header: Part N of M · Title  (left)  |  Page X of Y (right)
-        sub_y = HEADER_H + 26.0
-        d.text_box(SANS, 9.5, MARGIN, sub_y, W - 150, 30, LEFT, GRAY,
-                   "Part %d of %d · %s" % (s["part"] + 1, len(self.art["parts"]), s["part_title"]))
+        # Textbook-style section header: eyebrow ("SECTION 1 OF 8") + live Mode Pill + bold heading + accent rule
+        sub_y = HEADER_H + 22.0
+        d.text_box(SEMI, 8.5, MARGIN, sub_y, 200, 26, LEFT, GRAY,
+                   "SECTION %d OF %d" % (s["part"] + 1, len(self.art["parts"])))
+        head_y = sub_y + 28.0
+        d.text_box(BOLD, 14, MARGIN, head_y, W, 42, LEFT, BLACK, s["part_title"])
+        rule_y = head_y + 48.0
+        d.hline(MARGIN, MARGIN + 72, rule_y, 2.5, BLACK)
+        d.hline(MARGIN + 72, DW - MARGIN, rule_y, 1.0, LIGHT)
 
-        body_y = sub_y + 42.0
-        # Quote citation reserves 36px at bottom of body band
-        cite_h = 36.0 if (s.get("quote") and not self.shown_plain) else 0.0
-        band = max(120.0, pause_top - body_y - cite_h - 8.0)
-        text_x = MARGIN + (24.0 if (s.get("quote") and not self.shown_plain) else 0.0)
-        text_w = W - (24.0 if (s.get("quote") and not self.shown_plain) else 0.0)
+        body_y = rule_y + 18.0
+        np = 1
+        if self.state == "think_pause":
+            self.draw_think_body(d, s, body_y)
+            self.draw_think_card(d, s)
+        else:
+            # Flowing lecture or italic quote screen (with optional inline 'Hear it another way' pill on quotes)
+            body_bot = STATUS_Y - 10.0
+            has_q = bool(s.get("quote"))
+            is_q = bool(has_q and not self.shown_plain)
+            has_plain_pill = bool(has_q and s.get("plain"))
+            extra_h = (54.0 if is_q else 0.0) + (62.0 if has_plain_pill else 0.0)
+            band = max(120.0, body_bot - body_y - extra_h - 8.0)
+            text_x = MARGIN + (24.0 if is_q else 0.0)
+            text_w = W - (24.0 if is_q else 0.0)
 
-        self.lay_out(text_w, band)
-        # Auto-follow page as sentence advances
-        if 0 <= self.sent_at < len(self.boxes) and self.boxes[self.sent_at]:
-            b = self.boxes[self.sent_at]
-            self.page = self.page_of(b[min(len(b) - 1, int(self.sent_frac * len(b)))][1])
-        np = self.npages()
-        p = max(0, min(self.page, np - 1))
-        self.page = p
+            self.lay_out(text_w, band)
+            # Auto-follow page as sentence advances
+            if 0 <= self.sent_at < len(self.boxes) and self.boxes[self.sent_at]:
+                b = self.boxes[self.sent_at]
+                self.page = self.page_of(b[min(len(b) - 1, int(self.sent_frac * len(b)))][1])
+            np = self.npages()
+            p = max(0, min(self.page, np - 1))
+            self.page = p
 
-        if np > 1:
-            d.text_box(SANS, 9, DW - MARGIN - 140, sub_y, 140, 30, RIGHT, GRAY, "Page %d of %d" % (p + 1, np))
+            if np > 1:
+                pw = 126.0
+                px = DW - MARGIN - pw
+                d.text_box(SEMI, 9, px + 26, sub_y, pw - 52, 26, CENTRE, DARK, "%d / %d" % (p + 1, np))
+                d.text_box(BOLD, 10.5, px, sub_y - 2, 26, 28, CENTRE, BLACK if p > 0 else LIGHT, "‹")
+                d.text_box(BOLD, 10.5, px + pw - 26, sub_y - 2, 26, 28, CENTRE, BLACK if p + 1 < np else LIGHT, "›")
+                if p > 0: d.hot_shape(HOT_PAGE_PREV, px - 10, sub_y - 8, pw / 2 + 10, 40, px, sub_y - 2, 34, 28, 8)
+                if p + 1 < np: d.hot_shape(HOT_PAGE_NEXT, px + pw / 2, sub_y - 8, pw / 2 + 10, 40, px + pw - 34, sub_y - 2, 34, 28, 8)
 
-        y0, y1 = self.pages[p], self.pages[p + 1]
-        if self.view_text:
-            d.rich(text_x, body_y, text_w, self.rich_md(), TEXT_PT, y0, y1)
-            if s.get("quote") and not self.shown_plain:
-                bar_h = min(band, max(36.0, y1 - y0))
-                d.fill_rect(MARGIN, body_y + 4, 4, bar_h - 8, BLACK)
-                d.text_box(SANS, 9, text_x, body_y + bar_h + 4, text_w, 28, LEFT, GRAY, self.cite(s))
-            # Live underline on the exact sentence currently being read aloud!
-            if 0 <= self.sent_at < len(self.boxes):
-                lines: "dict[float, list[float]]" = {}
-                for bx, by, bw, bh in self.boxes[self.sent_at]:
-                    if not (y0 - 0.5 <= by < y1 - 0.5): continue
-                    l = lines.setdefault(round(by, 1), [bx, bx + bw, bh])
-                    l[0], l[1], l[2] = min(l[0], bx), max(l[1], bx + bw), max(l[2], bh)
-                for by, (lx0, lx1, bh) in lines.items():
-                    d.hline(text_x + lx0, text_x + lx1, body_y + by - y0 + bh * 0.93, 2.5, BLACK)
+            y0, y1 = self.pages[p], self.pages[p + 1]
+            if self.view_text:
+                pt = QUOTE_PT if self.view_italic else TEXT_PT
+                style = RICH_SERIF if self.view_italic else 0
+                d.rich(text_x, body_y, text_w, self.rich_md(), pt, y0, y1, style)
+                below_y = body_y + min(band, max(36.0, y1 - y0))
+                if is_q:
+                    bar_h = min(band, max(36.0, y1 - y0))
+                    d.fill_rect(MARGIN, body_y + 4, 4, bar_h - 8, BLACK)
+                    below_y = d.text_wrap(SANS, 8.5, text_x, body_y + bar_h + 6, text_w, 2, 0, LEFT, GRAY, self.cite(s))
+                elif has_q and self.shown_plain:
+                    d.text_box(SEMI, 8.5, MARGIN, body_y - 18, W, 20, LEFT, GRAY, "IN PLAIN WORDS")
+                if has_plain_pill:
+                    py = min(body_bot - 52.0, below_y + 14.0)
+                    if not self.shown_plain:
+                        lbl = "Hear it another way"
+                        lw = self.app.text_w(SEMI, 9.0, lbl) + 34.0
+                        d.round_frame(text_x, py, lw, 46, 23, 2, BLACK)
+                        d.text_box(SEMI, 9.0, text_x, py, lw, 46, CENTRE, BLACK, lbl)
+                        d.hot_shape(HOT_PLAIN, text_x - 6, py - 6, lw + 12, 58, text_x, py, lw, 46, 23)
+                    else:
+                        lbl = "Show original quote"
+                        lw = self.app.text_w(SEMI, 9.0, lbl) + 34.0
+                        d.round_frame(MARGIN, py, lw, 46, 23, 2, BLACK)
+                        d.text_box(SEMI, 9.0, MARGIN, py, lw, 46, CENTRE, BLACK, lbl)
+                        d.hot_shape(HOT_AGAIN, MARGIN - 6, py - 6, lw + 12, 58, MARGIN, py, lw, 46, 23)
+                # Live underline on the exact sentence currently being read aloud!
+                if 0 <= self.sent_at < len(self.boxes):
+                    lines: "dict[float, list[float]]" = {}
+                    for bx, by, bw, bh in self.boxes[self.sent_at]:
+                        if not (y0 - 0.5 <= by < y1 - 0.5): continue
+                        l = lines.setdefault(round(by, 1), [bx, bx + bw, bh])
+                        l[0], l[1], l[2] = min(l[0], bx), max(l[1], bx + bw), max(l[2], bh)
+                    for by, (lx0, lx1, bh) in lines.items():
+                        d.hline(text_x + lx0, text_x + lx1, body_y + by - y0 + bh * 0.93, 2.5, BLACK)
 
-        if is_pause:
-            self.draw_pause_card(d, s, pause_top)
+            self.draw_dock(d, False)
 
-        self.draw_dock(d, is_pause)
+        # Live mid-lesson Mode Pill on the Section Eyebrow row (left of ‹ 1 / 2 › when multi-page)
+        mp_txt = "%s ▾" % MODE_LABEL.get(self.app.mode_of(self.shelf_key), "Understand")
+        mp_w = self.app.text_w(SEMI, 8.0, mp_txt) + 22.0
+        mp_right = (DW - MARGIN - 138.0) if np > 1 else (DW - MARGIN)
+        mp_x = mp_right - mp_w
+        d.round_frame(mp_x, sub_y - 2, mp_w, 28, 14, 1.5, GRAY)
+        d.text_box(SEMI, 8.0, mp_x, sub_y - 2, mp_w, 28, CENTRE, DARK, mp_txt)
+        d.hot_shape(HOT_LESSON_MODE, mp_x - 6, sub_y - 8, mp_w + 12, 40, mp_x, sub_y - 2, mp_w, 28, 14)
+
         if self.tts_card:
             kit.voice_card(d, self.app, ax)
+        elif self.mode_card:
+            draw_mode_card(d, self.app, self.shelf_key)
 
     def cite(self, s: dict) -> str:
         src = self.art.get("sources", {}).get(s.get("source", ""), {})
         return ", ".join(x for x in (src.get("by", ""), src.get("short") or src.get("title", ""), s.get("cite", "")) if x)
 
-    def draw_pause_card(self, d: Draw, s: dict, y: float) -> None:
-        h = STATUS_Y - 12.0 - y
-        d.round_rect(MARGIN, y, W, h, 24, WHITE)
-        d.round_frame(MARGIN, y, W, h, 24, 3, BLACK)
-        kind = s.get("kind", "")
-        label = PAUSE_TITLE.get(kind, "Thinking pause")
-        d.text_box(SEMI, 9.5, MARGIN + 26, y + 14, W - 52, 28, LEFT, GRAY, label)
-        qy = d.text_wrap(BOLD, 10.5, MARGIN + 26, y + 46, W - 52, 0, 0, LEFT, BLACK, self.think_text(s))
+    def _draw_card_glyph(self, d: Draw, prompt: str) -> None:
+        """Draw the shared bottom pause card frame, status prompt, and full-width Voice Microphone Glyph."""
+        d.round_rect(MARGIN, CARD_Y, W, CARD_H, 24, WHITE)
+        d.round_frame(MARGIN, CARD_Y, W, CARD_H, 24, 3, BLACK)
+        if self.mic_note: msg = self.mic_note
+        elif self.mic == "starting": msg = "Wait for the beep…"
+        elif self.mic == "listening": msg = "Listening… let go to send"
+        elif self.mic == "hearing": msg = "Hearing you…"
+        else: msg = prompt
+        d.text_box(SEMI, 9.0, MARGIN + 24, CARD_Y + 14, W - 48, 28, CENTRE, DARK, msg)
+        active = self.held or self.mic in ("starting", "listening")
+        d.round_rect(PAU_GLYPH_X, PAU_GLYPH_Y, PAU_GLYPH_W, PAU_GLYPH_H, 22, WHITE)
+        d.round_frame(PAU_GLYPH_X, PAU_GLYPH_Y, PAU_GLYPH_W, PAU_GLYPH_H, 22, 7 if active else 3, BLACK)
+        d.vglyph(PAU_GLYPH_X + 12, PAU_GLYPH_Y + 12, 3, PAU_GLYPH_COLS)
 
-        need_check = (self.app.mode_of(self.shelf_key) == "mastery" and kind == "check" and self.i not in self.answered_steps)
-        if need_check:
-            d.text_box(SANS, 8.5, MARGIN + 26, qy + 4, W - 52, 24, LEFT, DARK, "Mastery mode: hold the glyph below to answer first")
-
-        busy = self.state != "pause"
-        by = y + h - 84.0
-        has_quote = bool(s.get("quote"))
-        if has_quote:
-            bw = (W - 52 - 16) / 2.0
-            if s.get("plain") and not self.shown_plain:
-                d.small_button(HOT_PLAIN, MARGIN + 26, by, bw, 68, "Saying it…" if self.state == "plain" else "Another way")
-            else:
-                d.small_button(HOT_AGAIN, MARGIN + 26, by, bw, 68, "Saying it…" if self.state == "again" else "Hear it again")
-            d.small_button(HOT_GO, MARGIN + 26 + bw + 16, by, bw, 68, "Continue", 0 if (busy or need_check) else 1)
+    def draw_quote_card(self, d: Draw, s: dict) -> None:
+        """Quote understanding card covering the bottom dock (NEVER covers the quote: #200, #201)."""
+        if self.state == "plain": prompt = "Saying it in plain words…"
+        elif self.state == "again": prompt = "Reading the quote again…"
+        else: prompt = "Hold glyph to say it in your own words or ask"
+        self._draw_card_glyph(d, prompt)
+        by = CARD_Y + 168.0
+        bw = (W - 48.0 - 16.0) / 2.0
+        busy = self.state != "quote_pause"
+        if s.get("plain") and not self.shown_plain:
+            d.small_button(HOT_PLAIN, MARGIN + 24, by, bw, 64, "Saying it…" if self.state == "plain" else "Another way")
+        elif s.get("plain") and self.shown_plain:
+            d.small_button(HOT_AGAIN, MARGIN + 24, by, bw, 64, "Original quote")
         else:
-            d.small_button(HOT_GO, MARGIN + 26, by, W - 52, 68, "Continue", 0 if (busy or need_check) else 1)
+            d.small_button(HOT_AGAIN, MARGIN + 24, by, bw, 64, "Saying it…" if self.state == "again" else "Hear again")
+        d.small_button(HOT_GO, MARGIN + 24 + bw + 16, by, bw, 64, "Continue", 0 if busy else 1)
+
+    def draw_think_body(self, d: Draw, s: dict, y: float) -> None:
+        """Dedicated Thinking Pause screen — question + always-visible framed Hint box when tapped."""
+        kind = s.get("kind", "")
+        badge = PAUSE_TITLE.get(kind, "Thinking pause")
+        bw = self.app.text_w(SEMI, 9, badge) + 28.0
+        d.round_rect(MARGIN, y + 6, bw, 34, 17, BLACK)
+        d.text_box(SEMI, 9, MARGIN, y + 6, bw, 34, CENTRE, WHITE, badge)
+        q_txt = self.think_text(s)
+        # Scale down gracefully if a long question + revealed hint need more room
+        q_pt = 13.0
+        if self.shown_hint and s.get("hint"):
+            q_h = self.app.text_lines(BOLD, q_pt, W, q_txt) * self.app.line_h(BOLD, q_pt)
+            h_h = self.app.text_lines(SANS, 9.5, W - 36, "Hint: " + s["hint"]) * self.app.line_h(SANS, 9.5) + 28.0
+            if (y + 54 + q_h + 16 + h_h) > CARD_Y - 14:
+                q_pt = 11.2
+        y = d.text_wrap(BOLD, q_pt, MARGIN, y + 54, W, 0, 0, LEFT, BLACK, q_txt) + 16.0
+        if self.shown_hint and s.get("hint"):
+            h_txt = "Hint: " + s["hint"]
+            h_pt = 9.5
+            avail = max(60.0, CARD_Y - 14.0 - y)
+            max_l = max(2, int((avail - 24.0) // self.app.line_h(SANS, h_pt)))
+            hn = min(max_l, self.app.text_lines(SANS, h_pt, W - 36, h_txt))
+            hh = min(avail, hn * self.app.line_h(SANS, h_pt) + 24.0)
+            d.round_rect(MARGIN, y, W, hh, 14, WHITE)
+            d.round_frame(MARGIN, y, W, hh, 14, 2, BLACK)
+            d.text_wrap(SANS, h_pt, MARGIN + 18, y + 12, W - 36, max_l, 0, LEFT, DARK, h_txt)
+            y += hh + 12.0
+        need_check = (self.app.mode_of(self.shelf_key) == "mastery" and kind == "check" and self.i not in self.answered_steps)
+        if need_check and y + 28 < CARD_Y - 8:
+            d.text_box(SEMI, 9, MARGIN, y, W, 28, LEFT, DARK, "Mastery mode: answer aloud before moving on")
+
+    def draw_think_card(self, d: Draw, s: dict) -> None:
+        """Thinking Pause bottom card covering the bottom dock: Voice Glyph + [Hint/Hear again] + [Skip/Continue]."""
+        answered = self.i in self.answered_steps
+        need_check = (self.app.mode_of(self.shelf_key) == "mastery" and s.get("kind") == "check" and not answered)
+        prompt = "Answered · tap Continue when ready" if answered else "Hold glyph to answer aloud"
+        self._draw_card_glyph(d, prompt)
+        by = CARD_Y + 168.0
+        bw = (W - 48.0 - 16.0) / 2.0
+        if s.get("hint") and not self.shown_hint:
+            d.small_button(HOT_HINT, MARGIN + 24, by, bw, 64, "Hint")
+        else:
+            d.small_button(HOT_HEAR_PAUSE, MARGIN + 24, by, bw, 64, "Hear again")
+        if answered:
+            d.small_button(HOT_GO, MARGIN + 24 + bw + 16, by, bw, 64, "Continue", 1)
+        elif need_check:
+            d.small_button(HOT_GO, MARGIN + 24 + bw + 16, by, bw, 64, "Skip", 0)
+        else:
+            d.small_button(HOT_GO, MARGIN + 24 + bw + 16, by, bw, 64, "Skip", 0)
 
     def dock_status(self, is_pause: bool) -> str:
         if self.mic_note: return self.mic_note
@@ -1012,100 +1455,156 @@ class Lesson(kit.KitScreen):
         if self.state == "waiting": return "Getting the voice ready…"
         if self.state == "held": return "Paused · hold the glyph anytime to ask"
         if self.why: return "%s · reading silently" % self.why
-        if is_pause: return "Hold the glyph to answer aloud"
-        return "Hold the glyph anytime to ask a question"
+        if is_pause: return "Hold glyph to answer aloud"
+        return "Hold glyph anytime to ask"
 
     def draw_dock(self, d: Draw, is_pause: bool) -> None:
-        # Status line + compact Type pill at right (for noisy rooms / no mic)
-        tw = 96.0
-        d.text_box(SANS, 8.5, MARGIN, STATUS_Y, W - tw - 12, 28, LEFT, GRAY, self.dock_status(is_pause))
-        d.round_frame(DW - MARGIN - tw, STATUS_Y - 4, tw, 34, 17, 1.8, DARK)
-        d.text_box(SEMI, 8.5, DW - MARGIN - tw, STATUS_Y - 4, tw, 34, CENTRE, DARK, "Type")
-        d.hot_shape(HOT_TYPE, DW - MARGIN - tw - 8, STATUS_Y - 10, tw + 16, 46, DW - MARGIN - tw, STATUS_Y - 4, tw, 34, 17)
+        # Clean status line above dock (mentions swipe when multi-page)
+        st_txt = self.dock_status(is_pause)
+        if self.npages() > 1 and not self.mic_note and self.mic == "idle":
+            st_txt = "Swipe ‹ › for pages · " + st_txt
+        d.text_box(SANS, 8.5, MARGIN, STATUS_Y, W, 28, LEFT, GRAY, st_txt)
 
-        # Left: Pause / Resume
-        paused = self.state in ("held", "silent")
-        p_label = "Resume" if self.state == "held" else ("Play" if self.state == "silent" else "Pause")
-        d.button(HOT_PAUSE, PAUSE_X, BTN_Y, PAUSE_W, BTN_H, p_label, 1 if paused else 0)
-
-        # Center: Always-present Visual Microphone Glyph (press & hold anytime!)
+        # Left: Always-present Visual Microphone Glyph (press & hold anytime!)
         active = self.held or self.mic in ("starting", "listening")
         d.round_rect(GLYPH_X, DOCK_Y, GLYPH_W, DOCK_H, 24, WHITE)
         d.round_frame(GLYPH_X, DOCK_Y, GLYPH_W, DOCK_H, 24, 7 if active else 3, BLACK)
         d.vglyph(GLYPH_X + 12, DOCK_Y + 12, 3, GLYPH_COLS)
 
-        # Right: Page / step turn buttons (‹ and ›)
+        # Right 1: ⏮ Previous section/block
         can_prev = (self.page > 0 or self.i > 0)
-        d.round_rect(PREV_X, BTN_Y, TURN_W, BTN_H, 20, WHITE)
-        d.round_frame(PREV_X, BTN_Y, TURN_W, BTN_H, 20, 2.5, BLACK if can_prev else LIGHT)
-        d.text_box(BOLD, 16, PREV_X, BTN_Y, TURN_W, BTN_H, CENTRE, BLACK if can_prev else LIGHT, "‹")
-        if can_prev: d.hot_shape(HOT_PREV, PREV_X - 4, BTN_Y - 6, TURN_W + 8, BTN_H + 12, PREV_X, BTN_Y, TURN_W, BTN_H, 20)
+        fg_prev = BLACK if can_prev else LIGHT
+        d.round_rect(PREV_X, BTN_Y, PREV_W, BTN_H, 20, WHITE)
+        d.round_frame(PREV_X, BTN_Y, PREV_W, BTN_H, 20, 2.5, fg_prev)
+        cx, cy = PREV_X + PREV_W / 2.0, BTN_Y + BTN_H / 2.0
+        d.fill_rect(cx - 14, cy - 13, 4.5, 26, fg_prev)
+        d.polygon([cx - 8, cy, cx + 13, cy - 13, cx + 13, cy + 13], fg_prev)
+        if can_prev:
+            d.hot_shape(HOT_PREV, PREV_X - 4, BTN_Y - 6, PREV_W + 8, BTN_H + 12, PREV_X, BTN_Y, PREV_W, BTN_H, 20)
 
-        d.round_rect(NEXT_X, BTN_Y, TURN_W, BTN_H, 20, BLACK if self.state == "silent" else WHITE)
-        d.round_frame(NEXT_X, BTN_Y, TURN_W, BTN_H, 20, 2.5, BLACK)
-        d.text_box(BOLD, 16, NEXT_X, BTN_Y, TURN_W, BTN_H, CENTRE, WHITE if self.state == "silent" else BLACK, "›")
-        d.hot_shape(HOT_NEXT, NEXT_X - 4, BTN_Y - 6, TURN_W + 8, BTN_H + 12, NEXT_X, BTN_Y, TURN_W, BTN_H, 20)
+        # Right 2: ⏸ / ▶ Play / Pause vector icon
+        playing = self.state in ("playing", "waiting", "plain", "again")
+        fill_bg = WHITE if playing else BLACK
+        icon_fg = BLACK if playing else WHITE
+        d.round_rect(PAUSE_X, BTN_Y, PAUSE_W, BTN_H, 20, fill_bg)
+        d.round_frame(PAUSE_X, BTN_Y, PAUSE_W, BTN_H, 20, 2.5, BLACK)
+        cx, cy = PAUSE_X + PAUSE_W / 2.0, BTN_Y + BTN_H / 2.0
+        if playing:
+            d.fill_rect(cx - 11, cy - 14, 7, 28, icon_fg)
+            d.fill_rect(cx + 4, cy - 14, 7, 28, icon_fg)
+        else:
+            d.polygon([cx - 9, cy - 14, cx - 9, cy + 14, cx + 15, cy], icon_fg)
+        d.hot_shape(HOT_PAUSE, PAUSE_X - 4, BTN_Y - 6, PAUSE_W + 8, BTN_H + 12, PAUSE_X, BTN_Y, PAUSE_W, BTN_H, 20)
+
+        # Right 3: ⏭ Next section/block
+        nxt_fill = BLACK if self.state == "silent" else WHITE
+        nxt_fg = WHITE if self.state == "silent" else BLACK
+        d.round_rect(NEXT_X, BTN_Y, NEXT_W, BTN_H, 20, nxt_fill)
+        d.round_frame(NEXT_X, BTN_Y, NEXT_W, BTN_H, 20, 2.5, BLACK)
+        cx, cy = NEXT_X + NEXT_W / 2.0, BTN_Y + BTN_H / 2.0
+        d.polygon([cx - 13, cy - 13, cx - 13, cy + 13, cx + 8, cy], nxt_fg)
+        d.fill_rect(cx + 9.5, cy - 13, 4.5, 26, nxt_fg)
+        d.hot_shape(HOT_NEXT, NEXT_X - 4, BTN_Y - 6, NEXT_W + 8, BTN_H + 12, NEXT_X, BTN_Y, NEXT_W, BTN_H, 20)
 
     def draw_end(self, d: Draw) -> None:
-        y = HEADER_H + 50
-        d.text_box(BOLD, 15, MARGIN, y, W, 50, LEFT, BLACK, "Socrates would like a word")
-        y = d.text_wrap(SANS, 10.5, MARGIN, y + 60, W, 0, 0, LEFT, DARK,
-                        "He knows nothing about it, he says. In Debate, teach it to him: he'll ask until you find "
-                        "what you can explain, and what you can't yet.") + 24
-        a, stop = self.app, DH - 250
+        """End of lesson: Socrates' full questions (untruncated, fixing ticket #198) + Oral exam CTA."""
+        y = HEADER_H + 28
+        d.text_box(BOLD, 14.5, MARGIN, y, W, 42, LEFT, BLACK, "Socrates would like a word")
+        y = d.text_wrap(SANS, 9.5, MARGIN, y + 48, W, 0, 0, LEFT, DARK,
+                        "In Debate, defend what you learned: he'll probe until you find what you can explain clearly.") + 18
+        a, stop = self.app, DH - 224
+        pt = 9.0
+        lh = a.line_h(SANS, pt)
         for k, q in enumerate(self.art.get("socrates", [])):
-            if y + min(2, a.text_lines(SANS, 10.5, W - 44, q["ask"])) * a.line_h(SANS, 10.5) > stop: break
-            d.text_box(BOLD, 10.5, MARGIN, y, 40, 32, LEFT, BLACK, "%d" % (k + 1))
-            y = d.text_wrap(SANS, 10.5, MARGIN + 44, y, W - 44, 2, 0, LEFT, BLACK, q["ask"]) + 18
-        d.button(HOT_TEACH, MARGIN, DH - 230, W, 84, "Defend it in an oral exam", 1)
-        d.small_button(HOT_RESTART, MARGIN, DH - 120, W, 72, "Hear the lesson again")
+            lines_needed = a.text_lines(SANS, pt, W - 38, q["ask"])
+            if y + lines_needed * lh > stop:
+                avail = max(1, int((stop - y) // lh))
+                if avail <= 0: break
+                d.text_box(BOLD, pt, MARGIN, y, 34, lh, LEFT, BLACK, "%d." % (k + 1))
+                d.text_wrap(SANS, pt, MARGIN + 38, y, W - 38, avail, 0, LEFT, BLACK, q["ask"])
+                break
+            d.text_box(BOLD, pt, MARGIN, y, 34, lh, LEFT, BLACK, "%d." % (k + 1))
+            y = d.text_wrap(SANS, pt, MARGIN + 38, y, W - 38, 0, 0, LEFT, BLACK, q["ask"]) + 12
+        d.button(HOT_TEACH, MARGIN, DH - 214, W, 82, "Defend it in an oral exam", 1)
+        d.small_button(HOT_RESTART, MARGIN, DH - 114, W, 70, "Hear the lesson again")
 
-    # ---- navigation & events ----
+    # ---- navigation & events (including swipe left/right page turns!) ----
+
+    def event(self, e: Ev) -> None:
+        """Allow left/right swipes to turn pages inside multi-page sections (still never popping back: #183)."""
+        if e.type == "swipe" and not self.tts_card and not self.mode_card and self.state != "end":
+            if e.dir == "l": self.turn_page(1); return
+            if e.dir == "r": self.turn_page(-1); return
+        super().event(e)
+
+    def turn_page(self, delta: int) -> None:
+        """Turn pages within a multi-page section (via swipe or ‹ › page indicator)."""
+        np = self.npages()
+        target = self.page + delta
+        if 0 <= target < np:
+            self.hush()
+            self.page = target
+            if self.state == "playing": self.state = "held"; self.replay = True
+            self.app.redraw(RD_FAST)
+        elif delta > 0:
+            self.step_next()
+        elif delta < 0:
+            self.step_prev()
 
     def step_prev(self) -> None:
+        if self.state == "think_pause" and self.st[self.i].get("quote"):
+            self.go(self.i, force_silent=(self.state == "silent"))
+            return
         if self.page > 0:
-            self.hush()
-            self.page -= 1
-            if self.state == "playing": self.state = "held"; self.replay = True
-            self.app.redraw(RD_FAST)
-        elif self.i > 0:
-            self.go(self.i - 1, force_silent=(self.state == "silent"))
+            self.turn_page(-1); return
+        if self.i <= 0: return
+        # Jump cleanly to the start of the previous block / section
+        k = self.i - 1
+        part = self.st[k]["part"]
+        if self.st[k].get("say"):
+            while k > 0 and self.st[k - 1]["part"] == part and self.st[k - 1].get("say"):
+                k -= 1
+        self.go(k, force_silent=(self.state == "silent"))
 
     def step_next(self) -> None:
-        if self.page + 1 < self.npages():
-            self.hush()
-            self.page += 1
-            if self.state == "playing": self.state = "held"; self.replay = True
-            self.app.redraw(RD_FAST)
-            return
-        s = self.st[self.i]
-        if self.state in ("pause", "plain", "again"):
-            self.hush(); self.go(self.i + 1)
-        elif s.get("quote") and self.app.pauses():
-            self.hush()
-            self.state = "pause"
-            self.app.logm("step %d: a thinking pause after the quotation" % self.i)
-            self.app.redraw()
-            self.speak_pause_question(s)
+        if self.state != "think_pause" and self.page + 1 < self.npages():
+            self.turn_page(1); return
+        s = self.st[self.run_end]
+        if self.state == "think_pause":
+            self.hush(); self.go(self.run_end + 1)
+        elif self.should_pause(s):
+            self.enter_think_pause(self.run_end)
         else:
-            self.go(self.i + 1, force_silent=(self.state == "silent"))
+            self.go(self.run_end + 1, force_silent=(self.state == "silent"))
 
     def resume(self) -> None:
         self.sync_voice()
         self.app.redraw(RD_FLASH)
 
     def tap(self, hot: int, e: Ev) -> None:
+        if self.mode_card:
+            if HOT_MODE_PICK0 <= hot < HOT_MODE_PICK0 + len(MODES):
+                m = MODES[hot - HOT_MODE_PICK0]
+                self.app.set_mode(self.shelf_key, m)
+                self.app.logm("lesson: mode %s" % m)
+                self.mode_card = False
+                # Switching to Explore while on a check/apply quiz immediately resumes continuous listening!
+                if self.state == "think_pause" and not self.should_pause(self.st[self.i]):
+                    self.hush(); self.go(self.run_end + 1); return
+                self.app.redraw(RD_FAST); return
+            self.mode_card = False
+            self.app.redraw(RD_FAST); return
         if self.tts_card:
             if kit.voice_card_tap(self.app, hot, self.voice_changed):
                 self.app.redraw(RD_FAST); return
             self.tts_card = False
             self.app.redraw(RD_FAST); return
+        if hot == HOT_LESSON_MODE:
+            self.mode_card = True; self.app.redraw(RD_FAST); return
         if hot == HOT_TTS:
             self.tts_card = True; self.app.redraw(RD_FAST); return
-        if hot == HOT_TYPE:
-            self.open_talk("answer" if self.state == "pause" else "ask"); return
         if hot == HOT_PAUSE:
-            if self.state in ("playing", "waiting"):
+            if self.state in ("playing", "waiting", "plain", "again"):
                 self.app.play_pause(); self.state = "held"; self.app.redraw(RD_FAST)
             elif self.state == "held":
                 if self.replay:
@@ -1114,21 +1613,34 @@ class Lesson(kit.KitScreen):
                     self.app.play_resume(); self.state = "playing"; self.app.redraw(RD_FAST)
             elif self.state == "silent":
                 self.why = ""; self.go(self.i)
-            elif self.state in ("plain", "again"):
-                self.hush(); self.state = "pause"; self.app.redraw(RD_FAST)
             return
         if hot == HOT_PREV: self.step_prev(); return
         if hot == HOT_NEXT: self.step_next(); return
-        if hot == HOT_GO and self.state in ("pause", "plain", "again"):
-            self.hush(); self.go(self.i + 1); return
-        if hot == HOT_PLAIN and self.state == "pause": self.from_pause("plain"); return
-        if hot == HOT_AGAIN and self.state == "pause": self.from_pause("again"); return
+        if hot == HOT_PAGE_PREV: self.turn_page(-1); return
+        if hot == HOT_PAGE_NEXT: self.turn_page(1); return
+        if hot == HOT_GO and self.state == "think_pause":
+            self.app.logm("step %d: pause continue/skip -> %d" % (self.i, self.run_end + 1))
+            self.hush(); self.go(self.run_end + 1); return
+        if hot == HOT_PLAIN and self.i < len(self.st) and self.st[self.i].get("plain"):
+            self.toggle_quote_plain("plain"); return
+        if hot == HOT_AGAIN and self.i < len(self.st) and self.st[self.i].get("quote"):
+            self.toggle_quote_plain("again"); return
+        if hot == HOT_HINT and self.state == "think_pause":
+            self.shown_hint = True
+            self.app.redraw(RD_FAST)
+            hint = self.st[self.i].get("hint") or ""
+            if hint:
+                self.hush()
+                self.speak_pause_text(hint)
+            return
+        if hot == HOT_HEAR_PAUSE and self.state == "think_pause":
+            self.hush(); self.speak_pause_question(self.st[self.i]); return
         if hot == HOT_TEACH and self.state == "end": self.app.teach(self.art); return
         if hot == HOT_RESTART and self.state == "end":
             self.why = ""; self.app.redraw(RD_FLASH); self.go(0); return
 
     def other(self, e: Ev) -> None:
-        if self.tts_card or self.state == "end": return
+        if self.tts_card or self.mode_card or self.state == "end": return
         if e.type == "down" and self.in_glyph(e) and self.mic == "idle":
             self.held = True
             self.press_down()
@@ -1139,6 +1651,155 @@ class Lesson(kit.KitScreen):
             k = getattr(e, "key", "")
             if k in ("next", "down"): self.step_next()
             elif k in ("prev", "up"): self.step_prev()
+
+
+# ---- Screen 5: FSRS Spaced Review & Screen 6: Universal Timeline ----
+
+class ReviewScreen(kit.KitScreen):
+    """Hands-free FSRS spaced-retrieval session: distinct voice speaks the recall prompt; reveal answer and rate
+    Again / Hard / Good / Easy with deterministic FSRS intervals."""
+    name = "plato_review"
+    app: "PlatoApp"
+
+    def __init__(self, app: "PlatoApp") -> None:
+        super().__init__(app)
+        self.queue = app.deck.due_cards()
+        self.shown = False
+        self.vo = voiceover.VoiceOver(app, PAUSE_VOICE_PRIMARY)
+        self.gen = 0
+
+    def enter(self) -> None:
+        self.speak_current()
+
+    def leave(self) -> None:
+        self.gen += 1
+        self.vo.stop()
+
+    def speak_current(self) -> None:
+        if not self.queue or self.app.preview: return
+        q = self.queue[0]["prompt"]
+        ss = sentences(q)
+        if not ss: return
+        self.vo.want(ss, parallel=2)
+        g = self.gen
+
+        def nxt(k: int) -> None:
+            if g != self.gen or k >= len(ss): return
+            if not self.vo.ready(ss[k]): self.app.after(0.25, lambda: nxt(k)); return
+            if self.vo.have(ss[k]): self.vo.say(ss[k], lambda: nxt(k + 1), rate=self.app.active_rate())
+        nxt(0)
+
+    def draw(self, d: Draw) -> None:
+        d.clear(WHITE)
+        d.header("Spaced review")
+        if not self.queue:
+            d.text_box(BOLD, 15, MARGIN, 380, W, 50, CENTRE, BLACK, "All caught up!")
+            d.text_wrap(SANS, 10.5, MARGIN + 30, 444, W - 60, 0, 0, CENTRE, DARK,
+                        "Your memory schedule is up to date. Finish more lessons or come back when cards are due.")
+            return
+        c = self.queue[0]
+        y = HEADER_H + 22
+        d.text_box(SEMI, 9.5, MARGIN, y, W, 28, LEFT, GRAY,
+                   "%d remaining · From: %s" % (len(self.queue), c.get("art_title", "")))
+        y += 42
+        y = d.text_wrap(BOLD, 13, MARGIN, y, W, 6, 0, LEFT, BLACK, c["prompt"]) + 28
+        if self.shown:
+            d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
+            y += 22
+            d.text_box(SEMI, 9, MARGIN, y, W, 26, LEFT, GRAY, "What a solid recall includes")
+            y += 32
+            d.text_wrap(SANS, 11, MARGIN, y, W, 8, 0, LEFT, DARK, c["answer"])
+            # 4 deterministic FSRS rating buttons with preview intervals
+            by = DH - 122
+            bw = (W - 3 * 12) / 4.0
+            labels = [(1, "Again"), (2, "Hard"), (3, "Good"), (4, "Easy")]
+            for i, (r, name) in enumerate(labels):
+                _, iv = fsrs.schedule(c, r)
+                bx = MARGIN + i * (bw + 12)
+                primary = (r == 3)
+                d.round_rect(bx, by, bw, 88, 18, BLACK if primary else WHITE)
+                d.round_frame(bx, by, bw, 88, 18, 2.5, BLACK)
+                d.text_box(BOLD, 10.5, bx, by + 16, bw, 30, CENTRE, WHITE if primary else BLACK, name)
+                d.text_box(SANS, 8.5, bx, by + 48, bw, 24, CENTRE, WHITE if primary else GRAY, fsrs.fmt_interval(iv))
+                d.hot_shape(HOT_REV_RATE1 + i, bx, by, bw, 88, bx, by, bw, 88, 18)
+        else:
+            d.text_wrap(SANS, 10, MARGIN, y + 10, W, 3, 0, LEFT, GRAY,
+                        "Try recalling the answer in your own words before revealing it.")
+            d.button(HOT_REV_SHOW, MARGIN, DH - 116, W, 84, "Show answer", 1)
+
+    def tap(self, hot: int, e: Ev) -> None:
+        if not self.queue: return
+        if hot == HOT_REV_SHOW and not self.shown:
+            self.shown = True; self.app.redraw(RD_FAST); return
+        if self.shown and HOT_REV_RATE1 <= hot <= HOT_REV_RATE1 + 3:
+            rating = (hot - HOT_REV_RATE1) + 1
+            c = self.queue.pop(0)
+            self.app.deck.rate(c["id"], rating)
+            self.shown = False
+            self.gen += 1
+            self.vo.stop()
+            self.app.redraw(RD_FAST)
+            self.speak_current()
+
+
+class TimelineScreen(kit.KitScreen):
+    """Shared Universal Timeline (Big History's 8 thresholds): every pinned book/topic ordered chronologically."""
+    name = "plato_timeline"
+    app: "PlatoApp"
+
+    def pins(self) -> "list[dict]":
+        by_label: "dict[str, dict]" = {}
+        for a in self.app.arts:
+            pin = a.get("pin")
+            if not isinstance(pin, dict) or not pin.get("year"): continue
+            lab = str(pin.get("label") or book_title_of(a))
+            if lab not in by_label:
+                by_label[lab] = {
+                    "year": int(pin["year"]),
+                    "threshold": int(pin.get("threshold") or 8),
+                    "label": lab,
+                    "shelf_key": shelf_of(a),
+                    "count": 0,
+                }
+            by_label[lab]["count"] += 1
+        return sorted(by_label.values(), key=lambda x: (x["threshold"], x["year"], x["label"]))
+
+    def draw(self, d: Draw) -> None:
+        d.clear(WHITE)
+        d.header("Timeline")
+        pins = self.pins()
+        if not pins:
+            d.text_box(BOLD, 13, MARGIN, 400, W, 44, CENTRE, BLACK, "No timeline pins yet")
+            return
+        y = HEADER_H + 22
+        last_th = None
+        for idx, p in enumerate(pins):
+            if y + 92 > DH - 40: break
+            if p["threshold"] != last_th:
+                last_th = p["threshold"]
+                d.text_box(SEMI, 9, MARGIN, y, W, 28, LEFT, GRAY, THRESHOLDS.get(last_th, "Threshold %d" % last_th))
+                y += 34
+            # Vertical timeline spine + node
+            cx = MARGIN + 56
+            d.line(cx, y, cx, y + 84, 2, LIGHT)
+            d.round_rect(MARGIN, y + 14, 112, 42, 21, BLACK)
+            yr = "%d BCE" % abs(p["year"]) if p["year"] < 0 else str(p["year"])
+            d.text_box(BOLD, 10, MARGIN, y + 14, 112, 42, CENTRE, WHITE, yr)
+            d.round_frame(MARGIN + 128, y + 4, W - 128, 66, 16, 2, BLACK)
+            d.text_box(BOLD, 11.5, MARGIN + 146, y + 10, W - 166, 30, LEFT, BLACK, p["label"])
+            d.text_box(SANS, 8.5, MARGIN + 146, y + 40, W - 166, 24, LEFT, GRAY,
+                       "%d lesson%s · tap to open" % (p["count"], "" if p["count"] == 1 else "s"))
+            d.hot_shape(HOT_ITEM0 + idx, MARGIN + 128, y + 4, W - 128, 66, MARGIN + 128, y + 4, W - 128, 66, 16)
+            y += 84
+
+    def tap(self, hot: int, e: Ev) -> None:
+        if hot >= HOT_ITEM0:
+            pins = self.pins()
+            idx = hot - HOT_ITEM0
+            if 0 <= idx < len(pins):
+                key = pins[idx]["shelf_key"]
+                s = next((x for x in build_shelves(self.app.arts) if x["key"] == key), None)
+                if s: self.app.push(SeriesScreen, s)
 
 
 # ---- Settings & App ----
@@ -1170,6 +1831,9 @@ class PlatoApp(kit.App):
 
     def setup(self) -> None:
         self.arts = artifacts(self.data)
+        self.deck = fsrs.ReviewDeck(self.data)
+        self.builder = builder.BuildManager(self)
+        self._vos: "dict[str, voiceover.VoiceOver]" = {}
         self.later = []
         try:
             with open(os.path.join(self.data, "later.json"), encoding="utf-8") as f: self.later = json.load(f)
@@ -1182,6 +1846,123 @@ class PlatoApp(kit.App):
         try:
             with open(os.path.join(self.data, "modes.json"), encoding="utf-8") as f: self.modes = json.load(f)
         except (OSError, ValueError): pass
+        self.learner: "dict" = {"last": {}, "status": {}, "answered": {}}
+        try:
+            with open(os.path.join(self.data, "learner.json"), encoding="utf-8") as f:
+                ld = json.load(f)
+                if isinstance(ld, dict):
+                    for k in ("last", "status", "answered"):
+                        if isinstance(ld.get(k), dict): self.learner[k] = ld[k]
+        except (OSError, ValueError): pass
+
+    def save_learner(self) -> None:
+        p = os.path.join(self.data, "learner.json")
+        try:
+            with open(p + ".tmp", "w", encoding="utf-8") as f: json.dump(self.learner, f, indent=1)
+            os.replace(p + ".tmp", p)
+        except OSError: pass
+
+    def touch_lesson(self, art: dict, shelf_key: str, step: int) -> None:
+        self.learner["last"] = {"id": art["id"], "shelf": shelf_key, "step": int(step), "at": int(time.time())}
+        self.save_learner()
+
+    def answered_of(self, aid: str) -> "set[int]":
+        return set(int(x) for x in (self.learner["answered"].get(aid) or []))
+
+    def mark_answered(self, aid: str, step: int) -> None:
+        s = self.answered_of(aid)
+        if step not in s:
+            s.add(step)
+            self.learner["answered"][aid] = sorted(s)
+            self.save_learner()
+
+    def status_of(self, aid: str) -> str:
+        st = str(self.learner["status"].get(aid, ""))
+        return st if st in STATUS_RANK else ""
+
+    def upgrade_status(self, aid: str, level: str) -> None:
+        cur = self.status_of(aid)
+        if STATUS_RANK.get(level, 0) > STATUS_RANK.get(cur, 0):
+            self.learner["status"][aid] = level
+            self.save_learner()
+
+    def last_in_progress(self) -> "tuple[dict, str, int] | None":
+        """Return (art, shelf_key, step) for the most recently listened-to unfinished lesson, or None."""
+        by_id = {a["id"]: a for a in self.arts}
+        last = self.learner.get("last") or {}
+        lid = last.get("id") or ""
+        if lid in by_id:
+            a = by_id[lid]
+            step = self.progress.get(lid, 0)
+            if 0 < step < len(a["steps"]):
+                return (a, last.get("shelf") or shelf_of(a), step)
+        for a in self.arts:
+            step = self.progress.get(a["id"], 0)
+            if 0 < step < len(a["steps"]):
+                return (a, shelf_of(a), step)
+        return None
+
+    def book_resume(self, shelf: dict) -> "tuple[dict, int] | None":
+        """Return (art, step) for the active/most-recent in-progress lesson inside SHELF, or None."""
+        last_id = (self.learner.get("last") or {}).get("id") or ""
+        arts = shelf.get("arts") or []
+        for a in arts:
+            if a["id"] == last_id:
+                st = self.progress.get(a["id"], 0)
+                if 0 < st < len(a["steps"]): return (a, st)
+        for a in arts:
+            st = self.progress.get(a["id"], 0)
+            if 0 < st < len(a["steps"]): return (a, st)
+        return None
+
+    def reload_arts(self) -> None:
+        self.arts = artifacts(self.data)
+
+    def vo_for(self, voice: str) -> voiceover.VoiceOver:
+        """Shared VoiceOver pool per voice so background prefetches carry seamlessly into Lesson playback."""
+        vid = voice or voiceover.VOICE
+        vo = self._vos.get(vid)
+        if vo is None:
+            vo = voiceover.VoiceOver(self, vid)
+            self._vos[vid] = vo
+        return vo
+
+    def prefetch_lesson(self, art: dict, start: int = 0, front: bool = False) -> None:
+        """Cache ALL audio for ART in the background (lecturer + pause voice), starting from step START."""
+        if self.preview or not art: return
+        sts = art.get("steps") or []
+        if not sts: return
+        vid = self.active_voice() or art.get("voice") or voiceover.VOICE
+        vo = self.vo_for(vid)
+        pvo = self.vo_for(pause_voice_for(vid))
+        i0 = max(0, min(start, len(sts) - 1))
+        order = list(range(i0, len(sts))) + list(range(0, i0))
+        lec_ss: "list[str]" = []
+        pau_ss: "list[str]" = []
+        for idx in order:
+            s = sts[idx]
+            t = s.get("say") or s.get("quote") or ""
+            if t: lec_ss.extend(sentences(t))
+            if s.get("plain"): lec_ss.extend(sentences(s["plain"]))
+            if s.get("think"): pau_ss.extend(sentences(s["think"]))
+            if s.get("hint"): pau_ss.extend(sentences(s["hint"]))
+        if lec_ss: vo.want(lec_ss, parallel=2, front=front)
+        if pau_ss: pvo.want(pau_ss, parallel=1, front=front)
+
+    def prefetch_book(self, shelf: dict) -> None:
+        """When a book is opened, immediately cache its active/unfinished lesson first, then the rest in background."""
+        if self.preview or not shelf: return
+        arts = shelf.get("arts") or []
+        if not arts: return
+        cur_idx = 0
+        for idx, a in enumerate(arts):
+            if self.progress.get(a["id"], 0) < len(a.get("steps") or []):
+                cur_idx = idx; break
+        cur = arts[cur_idx]
+        self.prefetch_lesson(cur, start=self.progress.get(cur["id"], 0), front=True)
+        for idx, a in enumerate(arts):
+            if idx != cur_idx:
+                self.prefetch_lesson(a, start=0, front=False)
 
     def active_voice(self) -> str:
         """Studio voice from the Agent TTS dropdown (if a Studio voice is chosen), else Academy's setting."""
@@ -1240,6 +2021,8 @@ class PlatoApp(kit.App):
         except OSError: pass
 
     def teach(self, art: dict) -> None:
+        if self.progress.get(art["id"], 0) >= len(art.get("steps") or []):
+            self.upgrade_status(art["id"], "mastered")
         asks = [str(q.get("ask", "")) for q in art.get("socrates", []) if q.get("ask")][:5]
         self.logm("academy: %s, to the oral exam" % art["id"])
         self.hand(AGORA, {"kind": "teach", "id": art["id"], "title": art["title"], "question": art.get("question", ""),
@@ -1276,6 +2059,24 @@ def goto_lesson(a: PlatoApp, aid: str = "smith-invisible-hand", at: str = "0", s
     top.tts_card = bool(tts)
     if state == "playing":
         top.sent_at = 0
+
+
+def goto_add(a: PlatoApp) -> None:
+    a.push(builder.AddScreen)
+
+
+def goto_timeline(a: PlatoApp) -> None:
+    a.push(TimelineScreen)
+
+
+def goto_ask(a: PlatoApp) -> None:
+    a.push(ask.AskScreen)
+
+
+def goto_review(a: PlatoApp) -> None:
+    if not a.deck.cards and a.arts:
+        a.deck.enroll_artifact(a.arts[0])
+    a.push(ReviewScreen)
 
 
 def goto_talk(a: PlatoApp, aid: str = "smith-invisible-hand", at: str = "11", mode: str = "answer") -> None:

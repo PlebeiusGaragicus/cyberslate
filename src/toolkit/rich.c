@@ -159,10 +159,10 @@ static int bech_len(const char *s, int n) {
 }
 
 static void inl(const char *s, int n, int font, int gray, int markdown, int bold0) {
-	int bold = bold0, code = 0;
+	int bold = bold0, ital = 0, code = 0;
 	for (int i = 0; i < n;) {
 		char c = s[i];
-		int f = code ? MONO : bold && font == SANS ? BOLD : font;
+		int f = code ? MONO : bold && font == SANS ? BOLD : ital && font == SANS ? SANS_I : font;
 		int at_word = i == 0 || s[i - 1] == ' ' || s[i - 1] == '(' || s[i - 1] == '\n' || s[i - 1] == '>';
 		if (c == '\x1f' && i + 1 < n) {   /* math's marks (tex_md_rich): a superscript, a subscript, back to the line */
 			cur_lift = s[i + 1] == 's' ? 1 : s[i + 1] == 'u' ? -1 : 0;
@@ -231,11 +231,11 @@ static void inl(const char *s, int n, int font, int gray, int markdown, int bold
 			if (i < n && s[i] == c) i++;   /* *** */
 			continue;
 		}
-		if (c == '*' || c == '_') {   /* emphasis: no italic font, so just drop the marker */
+		if (c == '*' || c == '_') {   /* emphasis: switch to italic (SANS_I / SERIF_I) */
 			int prev = i ? (unsigned char)s[i - 1] : ' ', nx = i + 1 < n ? (unsigned char)s[i + 1] : ' ';
 			int open = !isspace(nx) && (isspace(prev) || is_punct(prev));
 			int close = !isspace(prev) && (isspace(nx) || is_punct(nx));
-			if (c == '*' ? (open || close) : (open || close) && !(isalnum(prev) && isalnum(nx))) { i++; continue; }
+			if (c == '*' ? (open || close) : (open || close) && !(isalnum(prev) && isalnum(nx))) { ital = !ital, i++; continue; }
 		}
 		if (c == '!' && i + 1 < n && s[i + 1] == '[') {   /* ![alt](url) */
 			const char *rb = memchr(s + i, ']', n - i);

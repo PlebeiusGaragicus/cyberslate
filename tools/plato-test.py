@@ -32,16 +32,16 @@ BEGIN = (260, 965)         # Begin lesson button on LessonOverview
 BACK = (40, 44)            # Header ‹ Back
 TTS_PILL = (510, 44)       # Header Agent TTS dropdown pill
 TTS_DISMISS = (200, 500)   # Tap outside TTS dropdown to dismiss
-TYPE_BTN = (674, 870)      # Compact Type pill on status line
-NEXT_BTN = (687, 948)      # Right dock › page/step turn button
-PAUSE_LEFT = (200, 800)    # Pause card left button (Another way / Hear it again)
-PAUSE_RIGHT = (550, 800)   # Pause card right button (Continue)
-PAUSE_CONT = (380, 800)    # Pause card single Continue button (standalone think)
+GLYPH = (230, 948)         # Left dock Visual Microphone Glyph (press & hold)
+NEXT_BTN = (680, 948)      # Right dock ⏭ next section/block button
+PAU_GLYPH = (379, 858)     # Pause card full-width Visual Microphone Glyph (y=804..912)
+PAUSE_LEFT = (215, 956)    # Pause card left button (Another way / Original quote / Hint / Hear again)
+PAUSE_RIGHT = (543, 956)   # Pause card right button (Continue / Skip)
 
 
 def main():
     host = sys.argv[1] if len(sys.argv) > 1 else None
-    s = Slate("plato", **({"host": host} if host else {}))
+    s = Slate("plato", env={"PLATO_HEARD": "Why does that happen?|In my own words it means self-interest guides trade.|He wants security and gain."}, **({"host": host} if host else {}))
     fails = []
     try:
         # 1. Bookshelf Home -> SeriesScreen
@@ -57,43 +57,58 @@ def main():
         # 4. Open & close Agent TTS dropdown in header
         s.tap(*TTS_PILL)
         s.tap(*TTS_DISMISS)
-        # 5. Raised hand via Type pill -> Teacher -> Back
-        s.tap(*TYPE_BTN)
-        if not s.logged("step 0: a raised hand"): fails.append("Type didn't open Teacher (raised hand)")
+        # 5. Raised hand by holding the Visual Microphone Glyph -> Teacher -> Back
+        s.hold(*GLYPH, secs=0.5)
+        if not s.logged("step 0: a raised hand"): fails.append("Holding glyph didn't open Teacher (raised hand)")
         s.tap(*BACK)
 
         answered = False
-        steps = [st for p in ART["parts"] for st in p["flow"]]
-        for i, st in enumerate(steps):
+        unpacked = False
+        steps = [dict(st, part=p_idx, part_id=p["id"]) for p_idx, p in enumerate(ART["parts"]) for st in p["flow"]]
+        i = 0
+        while i < len(steps):
+            st = steps[i]
             if not s.logged("step %d " % i) and not s.logged("step %d:" % i):
                 fails.append("step %d never came" % i)
                 break
             if "quote" in st:
-                # Advance through any extra pages of the quote until the pause opens
-                for _ in range(4):
-                    s.tap(*NEXT_BTN)
-                    if s.logged("step %d: a thinking pause after the quotation" % i): break
-                if not s.logged("step %d: a thinking pause after the quotation" % i):
-                    fails.append("no pause after quotation %d" % i); break
-                s.tap(*PAUSE_LEFT)
-                if not s.logged("step %d: another way" % i): fails.append("Another way at %d" % i)
-                s.tap(*PAUSE_LEFT)   # now Hear it again (#191)
-                if not s.logged("step %d: again" % i): fails.append("Hear it again at %d" % i)
-                if not answered:
-                    s.tap(*TYPE_BTN)
-                    if not s.logged("step %d: answering the pause" % i): fails.append("Type during pause didn't open answer mode")
+                if not unpacked:
+                    s.hold(*GLYPH, secs=0.5)
+                    if not s.logged("step %d: unpacking the quote" % i): fails.append("Holding glyph on quote didn't open quote mode")
                     s.tap(*BACK)
-                    answered = True
-                s.tap(*PAUSE_RIGHT)
-            elif "think" in st:
-                if not s.logged("step %d (" % i) or not s.logged("a thinking pause"):
-                    fails.append("think step %d" % i)
-                s.tap(*PAUSE_CONT)
-            else:
-                for _ in range(4):
+                    unpacked = True
+                if "think" in st:
+                    tp_msg = "step %d (%s): a thinking pause" % (i, st["part_id"])
+                    for _ in range(4):
+                        s.tap(*NEXT_BTN)
+                        if s.logged(tp_msg): break
+                    if not s.logged(tp_msg):
+                        fails.append("no thinking pause at %d" % i); break
+                    if not answered:
+                        s.hold(*PAU_GLYPH, secs=0.5)
+                        if not s.logged("step %d: answering the pause" % i): fails.append("Holding glyph during think pause didn't open answer mode")
+                        s.tap(*BACK)
+                        answered = True
+                    s.tap(*PAUSE_RIGHT)  # Skip / Continue -> next step
+                else:
                     s.tap(*NEXT_BTN)
-                    if i + 1 < len(steps) and (s.logged("step %d " % (i + 1)) or s.logged("step %d:" % (i + 1))): break
-                    if i + 1 == len(steps) and s.logged("the end: Socrates' questions"): break
+                i += 1
+            elif "think" in st:
+                if not s.logged("step %d (%s): a thinking pause" % (i, st["part_id"])):
+                    fails.append("think step %d" % i)
+                s.tap(*PAUSE_RIGHT)
+                i += 1
+            else:
+                # Contiguous 'say' steps in the same part render as one flowing textbook block!
+                j = i
+                while j + 1 < len(steps) and steps[j + 1]["part"] == st["part"] and steps[j + 1].get("say"):
+                    j += 1
+                nxt = j + 1
+                for _ in range(5):
+                    s.tap(*NEXT_BTN)
+                    if nxt < len(steps) and (s.logged("step %d " % nxt) or s.logged("step %d:" % nxt)): break
+                    if nxt == len(steps) and s.logged("the end: Socrates' questions"): break
+                i = nxt
         if not s.logged("the end: Socrates' questions"): fails.append("never reached the end")
     finally:
         s.close()
