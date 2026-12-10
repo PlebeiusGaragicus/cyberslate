@@ -829,6 +829,18 @@ class Player:
 
     def on_play(self, what, v):
         a = self.app
+        if what == "len":
+            if isinstance(v, (int, float)) and v > 0 and self.secs <= 0: self.secs = float(v) / 1000.0
+            return
+        if what == "button":
+            b = int(v) if isinstance(v, (int, float)) else -1
+            if b in (0, 1):
+                if self.playing and not self.paused: a.play_pause(); self.paused = True
+                elif self.playing: a.play_resume(); self.paused = False
+            elif b == 2: self.stop()
+            elif b in (3, 4) and self.playing: self.play(self.ms + (15000 if b == 3 else -15000))
+            if self.shown or self.on_pos: a.redraw(RD_FAST)
+            return
         if what == "pos":
             self.ms = float(v or 0)
             if self.on_pos: self.on_pos(self.ms)
@@ -837,6 +849,7 @@ class Player:
             if self.compact: a.update(MARGIN - 4, self.y, self.tx1 - MARGIN + 30, 110, "GL16")
             else: a.update(MARGIN - 4, self.y, DW - 2 * MARGIN + 8, 110, "GL16")
             return
+        if what not in ("end", "err"): return
         if what == "end": self.ms = 0.0
         self.playing = self.paused = False
         if self.on_pos: self.on_pos(-1.0)   # (over: -1)
@@ -856,7 +869,9 @@ class Player:
             a.play(self.path, self.on_play, at=ms, rate=slate.PLAYER_RATES[self.rate])
 
     def stop(self):
-        if self.playing: self.app.play_stop(); self.playing = self.paused = False
+        if self.playing or self.app._play == self.on_play:
+            self.app.play_stop()
+            self.playing = self.paused = False
 
     def draw(self, d, y):
         self.y = y
