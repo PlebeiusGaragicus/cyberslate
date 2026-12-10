@@ -1074,18 +1074,14 @@ class ScenarioDetailScreen(kit.KitScreen):
                         meta.get("setting") or sc.get("setting") or meta.get("subtitle") or "")
             y += sh + 14.0
 
-        # Primary action buttons
+        # Primary action buttons (every archetype offers offline Walk Take + archetype-native Live mode)
         ready = meta.get("status") == "ready" and bool(sc.get("questions"))
         arch = meta.get("archetype") or sc.get("archetype") or "oral_board"
-        show_live = ready and arch in ("socratic_prompt", "oral_board")
         if ready:
-            if show_live:
-                bw = (W - 18.0) / 2.0
-                live_lbl = "Live Panel" if arch == "oral_board" else "Live Dialogue"
-                d.button(HOT_WALK, MARGIN, y, bw, 76, "Walk Take", 1)
-                d.button(HOT_LIVE, MARGIN + bw + 18.0, y, bw, 76, live_lbl, 0)
-            else:
-                d.button(HOT_WALK, MARGIN, y, W, 76, "Start Walk Take (Offline)", 1)
+            bw = (W - 18.0) / 2.0
+            live_lbl = "Live Panel" if arch == "oral_board" else ("Live Simulation" if arch == "protocol_drill" else "Live Dialogue")
+            d.button(HOT_WALK, MARGIN, y, bw, 76, "Walk Take", 1)
+            d.button(HOT_LIVE, MARGIN + bw + 18.0, y, bw, 76, live_lbl, 0)
             y += 90.0
         else:
             d.round_rect(MARGIN, y, W, 62, 16, PALE)
@@ -1134,6 +1130,8 @@ class ScenarioDetailScreen(kit.KitScreen):
             if arch == "oral_board":
                 from interview import Interview
                 self.app.push(Interview, sc)
+            elif arch == "protocol_drill":
+                self.app.push(ProtocolLiveScreen, self.sid, self.sync)
             else:
                 self.app.push(SocraticLiveScreen, self.sid, self.sync)
             return
@@ -1810,6 +1808,155 @@ class SocraticLiveScreen(stage.Stage):
             self.sync.store.save_take(self.sid, take["id"], take)
             self.sync.grade_or_upload_take(self.sid, take["id"])
             self.app.toast("Dialogue saved · grading now")
+        self.gone = True
+        self.leave()
+        self.app.pop()
+
+    def right_tap(self) -> None:
+        self._finish_and_save()
+
+    def back(self) -> None:
+        self._finish_and_save()
+
+
+# ---- Screen 6: Dynamic Evolving Live Incident / Clinical Simulation (protocol_drill archetype) ----
+
+class ProtocolLiveScreen(stage.Stage):
+    """Live branching incident / clinical case simulation for protocol_drill scenarios (Fire Chief ICS,
+    Doctor Oral Boards, NREMT Trauma): gives realistic radio/exam updates in response to your orders,
+    escalates with authentic curveballs (e.g., Mayday, hemodynamic crash), and grades the finished run
+    against the scenario's hidden Critical Criteria Checklist."""
+    name = "debate_protocol_live"
+    right_label = "End"
+
+    def __init__(self, app, sid: str, sync: ScenarioSync) -> None:
+        super().__init__(app)
+        self.sid = sid
+        self.sync = sync
+        self.sc = sync.store.get_scenario(sid) or {}
+        self.title = str(self.sc.get("title") or "Live Simulation")[:24]
+        q0 = (self.sc.get("questions") or [{}])[0]
+        self.speaker = str(q0.get("speaker") or self.sc.get("chair_name") or "Incident Control")
+        kok = str(q0.get("kokoro") or self.sc.get("chair_kokoro") or "bm_lewis")
+        self.voice = {"control": kok}
+        self.opening = " ".join(x for x in (str(q0.get("intro") or "").strip(), str(q0.get("question") or "").strip()) if x)
+        if not self.opening:
+            self.opening = "You are on scene for %s. Give your initial size-up and first actions." % (self.sc.get("title") or "this incident")
+        self.turns: "list[tuple[str, str]]" = [("Control", self.opening)]
+        self.phase_n = 1
+        self.started_t = time.monotonic()
+        self.gone = False
+
+    def _turn(self) -> None:
+        self.app.logm("protocol_live: your turn")
+        self.your_turn()
+
+    def enter(self) -> None:
+        if not self.view:
+            self.app.logm("protocol_live: started (%s)" % self.title)
+            self.say("control", self.opening, self._turn)
+            self.app.redraw()
+
+    def name_of(self, who: str) -> str:
+        return "You" if who == "you" else self.speaker
+
+    def draw_top(self, d: Draw, top: float) -> float:
+        lbl = "LIVE SIMULATION · UPDATE %d · TAP END TO GRADE" % self.phase_n
+        d.text_box(SEMI, 8.2, MARGIN, top - 6, W, 24, LEFT, GRAY, lbl)
+        return top + 24.0
+
+    def _sim_system(self) -> str:
+        chk = self.sc.get("checklist") or []
+        chk_lines = ", ".join(
+            ("%s%s" % (str(c.get("item", "")), " [CRITICAL]" if c.get("critical") else ""))
+            for c in chk[:14] if isinstance(c, dict)
+        )
+        if self.phase_n == 1:
+            pacing = (
+                "PHASE 1 UPDATE: Briefly acknowledge the exact orders or assessments the candidate just gave, "
+                "report realistic immediate findings (e.g., 360 observations, radio reports, vitals, ECG/imaging, or "
+                "physical findings) ONLY for things they actually asked for or acted on, and add one developing "
+                "operational or clinical pressure. Ask what they order next."
+            )
+        elif self.phase_n == 2:
+            pacing = (
+                "PHASE 2 ESCALATION: Deliver ONE urgent, realistic high-stakes complication appropriate to this "
+                "scenario (for Fire/ICS: an urgent interior radio MAYDAY with a trapped/disoriented firefighter or "
+                "structural roof sag; for medical/trauma: acute shock, arrhythmia, or sudden airway/neuro decline) "
+                "while reporting results of their prior orders. Demand their immediate command."
+            )
+        elif self.phase_n == 3:
+            pacing = (
+                "PHASE 3 FOLLOW-THROUGH: Report the realistic outcome of their emergency intervention (e.g., RIT "
+                "progress & PAR status, or hemodynamic response to medication/procedure). If a major hazard or "
+                "critical step remains unaddressed, press them on it through realistic field/clinical consequences "
+                "without ever naming the checklist item directly."
+            )
+        else:
+            pacing = (
+                "PHASE 4 WRAP-UP: Report the final stabilization or disposition outcome resulting from their orders, "
+                "and concisely tell them the scenario is complete and they can tap End for their checklist debrief."
+            )
+        return (
+            "You are %s running a live, dynamic oral simulation for: %s.\n"
+            "Setting: %s\n"
+            "Hidden Critical Checklist (NEVER recite, hint at, or coach on these — only play the real world truthfully "
+            "so omissions have realistic consequences): %s\n\n"
+            "%s\n"
+            "Rules: speak in crisp, authentic radio/clinical speech (under 85 words, whole sentences, no Markdown, "
+            "no bullet lists, no stage directions). Never break character or praise/grade during the live simulation."
+            % (self.speaker, self.sc.get("title", ""), self.sc.get("setting", ""), chk_lines, pacing)
+        )
+
+    def sent(self, text: str) -> None:
+        if self.gone:
+            return
+        self.hush()
+        self.yours = False
+        self.turns.append(("Candidate", text))
+        self.show("you", text)
+        self.busy = "Field update incoming…"
+        self.app.redraw()
+
+        transcript = "\n".join("%s: %s" % (who, msg) for who, msg in self.turns[-10:])
+        usr = transcript + "\n\n(Deliver the next live operational/clinical update in <=85 crisp spoken words.)"
+
+        def got(ok: bool, raw: str) -> None:
+            if self.gone:
+                return
+            self.busy = ""
+            if not ok or not raw.strip():
+                self.note = "Could not reach model — tap Send to try again"
+                self.your_turn()
+                self.app.redraw()
+                return
+            reply = re.sub(r"[*_#`]+", "", raw).strip()
+            self.phase_n += 1
+            self.turns.append(("Control", reply))
+            self.app.logm("protocol_live: update %d (%d words)" % (self.phase_n, len(reply.split())))
+            self.say("control", reply, self._turn)
+            self.app.redraw()
+
+        self.request("control", self._sim_system(), usr, got, 340, voiced=True)
+
+    def _finish_and_save(self) -> None:
+        cand_turns = [msg for who, msg in self.turns if who == "Candidate" and msg.strip()]
+        if cand_turns:
+            take = self.sync.store.create_take(self.sid, mode="live")
+            full_tr = "\n".join("%s: %s" % (who, msg) for who, msg in self.turns)
+            secs = max(15, int(round(time.monotonic() - self.started_t)))
+            take["answers"] = [{
+                "q_idx": 0,
+                "audio_file": "",
+                "seconds": secs,
+                "cut": False,
+                "transcript": full_tr,
+            }]
+            take["status"] = "pending_upload"
+            take["note"] = "Live simulation (%d orders) · grading…" % len(cand_turns)
+            self.sync.store.save_take(self.sid, take["id"], take)
+            self.sync.grade_or_upload_take(self.sid, take["id"])
+            self.app.toast("Simulation saved · grading checklist")
         self.gone = True
         self.leave()
         self.app.pop()

@@ -575,8 +575,8 @@ def run_e2e(host, shots):
         try:
             time.sleep(0.8)
             save_shot(s, "6-home-focus")
-            # Tap Deliberate Practice Focus card (below 3 stage cards + Scenarios card: y ~ 710..852 -> center y=780)
-            s.tap(379, 780)
+            # Tap bottom-left Skills pill on the flattened tabbed Home (x=28..368, y=954..1002 -> 150, 979)
+            s.tap(150, 979)
             time.sleep(0.8)
             save_shot(s, "7-skills-screen")
             # Tap first "Teach me" button (bottom aporia card) -> verify Academy handoff in log!

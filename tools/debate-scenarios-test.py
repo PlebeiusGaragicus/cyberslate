@@ -124,6 +124,11 @@ if "design a custom spoken-practice Scenario Pack" in system:
         '"setting": "Quiet corner booth at Olive Garden before dinner rush with a friendly shift lead and observant GM.", '
         '"prompt": "Interview me to be a hostess at an Olive Garden restaurant at a quiet booth before dinner rush."}'
     )
+elif "running a live, dynamic oral simulation" in system:
+    if "PHASE 2 ESCALATION" in system:
+        text = "Command from Interior Division, MAYDAY MAYDAY MAYDAY, roof sagging on Charlie side and breath sounds are absent on the right chest! What is your immediate order?"
+    else:
+        text = "Copy your initial orders. Primary crew confirms heavy black smoke pushing from Charlie eaves and pulse is 128 weak radial. What do you order next?"
 elif "NREMT / OSCE oral-station proctor" in system:
     text = json.dumps({
         "items": [
@@ -332,16 +337,21 @@ def main():
             scen_root = os.path.join(s.home, "debate", "scenarios")
             dirs = sorted(os.listdir(scen_root)) if os.path.isdir(scen_root) else []
             assert dirs == ["srv-abcdef1234567890"], "1b: expected untouched starters pruned after Studio sync, got %r" % (dirs,)
-            save_shot(s, "1-home-scenarios")
-            print("ok   1: Home auto-synced Studio scenario + room scene.jpg + audio & pruned duplicate starters")
+            save_shot(s, "1a-tab-debate")
+            # Tap Interview tab (middle of top segmented bar: x=262..496, y=100..150 -> 379, 125)
+            s.tap(379, 125)
+            time.sleep(0.6)
+            save_shot(s, "1b-tab-interview")
+            # Tap Scenario tab (right third: x=496..730, y=100..150 -> 613, 125)
+            s.tap(613, 125)
+            time.sleep(0.5)
+            save_shot(s, "1c-tab-scenario")
+            print("ok   1: Flattened Home tabs (Debate | Interview | Scenario) synced Studio scene & pruned starters")
 
-            # Tap Scenarios & Takes card (y=576..694 -> tap 379, 635)
-            s.tap(379, 635)
-            time.sleep(0.8)
-            save_shot(s, "2-scenarios-list")
-
-            # Tap first scenario card (Olive Garden Hostess, y=104..270 -> tap 379, 190)
-            s.tap(379, 190)
+            # Switch back to Interview tab and tap top-left card (Olive Garden Hostess: x=28..370, y=166..412 -> 199, 289)
+            s.tap(379, 125)
+            time.sleep(0.5)
+            s.tap(199, 289)
             time.sleep(0.8)
             save_shot(s, "3-scenario-detail")
 
@@ -370,12 +380,11 @@ def main():
         }, **({"host": host} if host else {}))
         try:
             time.sleep(0.8)
-            # Starter order on fresh home: 0=Virtue, 1=Firefighter, 2=NREMT Trauma, 3=Startup CTO (each ch=166, gap=16, start y=104)
-            # Card 2 y = 104 + 2*(182) = 468..634 -> tap 379, 550
-            s2.tap(379, 550)
+            # debate:scenarios opens Home on the Scenario tab where NREMT Trauma starter is Card 0 (199, 289)
+            s2.tap(199, 289)
             time.sleep(0.6)
-            # Start Walk Take (full-width button under 174px setting card: y = 102+174+14 = 290..366 -> tap 379, 328)
-            s2.tap(379, 328)
+            # Tap Walk Take (left button under 174px setting card: x=28..370, y=290..366 -> tap 200, 328)
+            s2.tap(200, 328)
             assert wait_for(lambda: "graded locally" in s2.logtext(), 15.0), "3: NREMT local grade failed!\n" + s2.logtext()
             time.sleep(2.8)  # wait for toast to clear
             # Tap Take 1 row on detail screen (y = 290+90+52 = 432..510 -> tap 379, 470)
@@ -385,6 +394,43 @@ def main():
             print("ok   3: Built-in NREMT Trauma Walk Take -> local Critical Miss checklist rendered")
         finally:
             s2.close()
+
+        # ---- 2b. Live Simulation (ProtocolLiveScreen) on Scenario tab: multi-turn updates + escalation + End ----
+        sim_heard = [
+            "BSI scene safe, manual c-spine, check airway and place tourniquet on right thigh.",
+            "Immediate needle decompression right chest, high-flow oxygen, load and go to trauma center.",
+        ]
+        s2b = Slate("debate:scenarios", env={
+            "ROSSINI_LLM_STREAM_CMD": mock_llm,
+            "SPECTRUM_PACE": "0",
+            "SPECTRUM_HEARD": "|".join(sim_heard),
+        }, **({"host": host} if host else {}))
+        try:
+            time.sleep(0.8)
+            s2b.tap(199, 289)  # Scenario tab Card 0 (NREMT Trauma)
+            time.sleep(0.5)
+            # Tap Live Simulation (right button under 174px setting card: x=388..730, y=290..366 -> tap 560, 328)
+            s2b.tap(560, 328)
+            assert wait_for(lambda: "protocol_live: your turn" in s2b.logtext(), 10.0), "3a: Live Simulation did not open!\n" + s2b.logtext()
+            # Hold glyph (200, 946) -> Send (653, 946) for Turn 1
+            s2b.hold(200, 946, 0.5)
+            assert wait_for(lambda: s2b.logtext().count("spectrum: heard") >= 1, 8.0), "3b0: heard 1 missing!\n" + s2b.logtext()
+            s2b.tap(653, 946)
+            assert wait_for(lambda: "protocol_live: update 2" in s2b.logtext(), 12.0), "3b: Live Simulation update 1 failed!\n" + s2b.logtext()
+            assert wait_for(lambda: s2b.logtext().count("protocol_live: your turn") >= 2, 10.0), "3b2: turn 2 missing!\n" + s2b.logtext()
+            save_shot(s2b, "10-protocol-live-sim")
+            # Hold glyph -> Send for Turn 2 (triggers PHASE 2 ESCALATION / Mayday!)
+            s2b.hold(200, 946, 0.5)
+            assert wait_for(lambda: s2b.logtext().count("spectrum: heard") >= 2, 8.0), "3c0: heard 2 missing!\n" + s2b.logtext()
+            s2b.tap(653, 946)
+            assert wait_for(lambda: "protocol_live: update 3" in s2b.logtext(), 12.0), "3c: Live Simulation escalation failed!\n" + s2b.logtext()
+            assert wait_for(lambda: s2b.logtext().count("protocol_live: your turn") >= 3, 10.0), "3c2: turn 3 missing!\n" + s2b.logtext()
+            # Tap End in header (495, 44) -> saves & grades checklist take!
+            s2b.tap(495, 44)
+            assert wait_for(lambda: "graded locally" in s2b.logtext(), 15.0), "3d: Live Simulation End grade failed!\n" + s2b.logtext()
+            print("ok   3b: Live Simulation (ProtocolLiveScreen) ran dynamic updates + escalation + checklist grade")
+        finally:
+            s2b.close()
 
         # ---- 3. Ask Socrates (+ New Scenario) Alignment -> Brief Card -> POST /debate/scenarios ----
         s3 = Slate("debate:ask", env={
@@ -408,11 +454,11 @@ def main():
             s3.close()
 
         # ---- 4. Regression: No headphones -> never claims Recording, Back leaves 0 ghost takes ----
-        s4 = Slate("debate:scenarios", env={}, **({"host": host} if host else {}))
+        s4 = Slate("debate", env={}, **({"host": host} if host else {}))
         try:
             time.sleep(0.8)
-            # Tap first starter scenario -> Detail -> Walk Take
-            s4.tap(379, 190)
+            # Debate tab Card 0 is starter Socrates: What is Virtue? (199, 289) -> Detail -> Walk Take
+            s4.tap(199, 289)
             time.sleep(0.5)
             # Walk Take (left button under 174px setting card: y = 102+174+14 = 290..366 -> tap 200, 328)
             s4.tap(200, 328)
@@ -439,15 +485,15 @@ def main():
             s4.close()
 
         # ---- 4b. Regression (Ticket #209): Live Panel opens Olive Garden Interview (never Oral exam!) ----
-        s5 = Slate("debate:scenarios", env={
+        s5 = Slate("debate:interviews", env={
             "ROSSINI_LLM_STREAM_CMD": mock_llm,
             "ROSSINI_SECRETS": sec_dir,
         }, **({"host": host} if host else {}))
         try:
             assert wait_for(lambda: "GET /scene" in state["events"], 10.0)
             time.sleep(0.8)
-            # Tap Olive Garden Hostess card -> Detail -> Live Panel (right button: x=560, y=445)
-            s5.tap(379, 190)
+            # Interview tab Card 0 is Olive Garden Hostess (199, 289) -> Detail -> Live Panel (right button: 560, 445)
+            s5.tap(199, 289)
             time.sleep(0.6)
             s5.tap(560, 445)
             time.sleep(0.8)

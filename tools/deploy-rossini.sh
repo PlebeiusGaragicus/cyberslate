@@ -73,7 +73,7 @@ manifest() {
 		examples/*/*.py examples/*/app.json examples/*/*.svg examples/*/shot.png; do
 		[ -f "$f" ] && echo "$f rossini/$f p"
 	done
-	for f in pyapps/*/assets/tours/*/*; do [ -f "$f" ] && echo "$f rossini/$f p"; done
+	for f in pyapps/*/assets/*.jpg pyapps/*/assets/*.png pyapps/*/assets/tours/*/*; do [ -f "$f" ] && echo "$f rossini/$f p"; done
 	for f in pyapps/*/lessons/*.py pyapps/*/lessons/*.json; do [ -f "$f" ] && echo "$f rossini/$f p"; done   # (Math's lessons and cards)
 	for f in pyapps/*/artifacts/*.json; do [ -f "$f" ] && echo "$f rossini/$f p"; done   # (Plato's artifacts)
 	[ -f bin/rossini-texd ] && echo "bin/rossini-texd rossini/pyapps/math/texd p"   # (TeX for Math: in its own folder, which its jail sees)

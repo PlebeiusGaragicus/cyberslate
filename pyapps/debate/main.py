@@ -30,104 +30,306 @@ import modes
 from modes import Mode
 import skills
 
-HOT_MODE0: int = 10                         # a mode's card is touch area HOT_MODE0 + its number
+HOT_MODE0: int = 10                         # legacy Calls screen touch area
 HOT_ACADEMY: int = 1                        # the aporia band's To the Academy
-HOT_SKILLS: int = 2                         # Home's deliberate-practice Focus / Skills card
-HOT_SCENARIOS: int = 3                      # Home's Scenarios & Takes library card
+HOT_SKILLS: int = 2                         # Home bottom bar's Skills / Focus pill
+HOT_SYNC: int = 3                           # Home bottom bar's Sync offline takes button
 HOT_NEW_SCEN: int = 4                       # Home header's '+ New' Ask Socrates button
+HOT_PREV: int = 5                           # Home grid previous page
+HOT_NEXT: int = 6                           # Home grid next page
+HOT_TAB0: int = 10                          # Home top category tabs: Debate | Interview | Scenario
+HOT_CARD0: int = 20                         # Home 2x3 visual picture cards (20..25)
 HOT_REMATCH0: int = 30                      # SkillsScreen rematch buttons
 HOT_APORIA0: int = 50                       # SkillsScreen 1-tap Build lesson buttons
-CARD_H: float = 118.0                       # a card's height, in design units (the screen is 758 x 1024)
+CARD_H: float = 118.0                       # legacy Calls card height
 CARD_GAP: float = 14.0
 BAND_H: float = 196.0                       # the aporia band's height
 ACADEMY = "plato"                           # the Academy's app id
 
+ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+TABS = (
+    ("debate", "Debate"),
+    ("interview", "Interview"),
+    ("scenario", "Scenario"),
+)
+
+
+def _asset(name: str) -> str:
+    p = os.path.join(ASSETS_DIR, name)
+    return p if os.path.isfile(p) else ""
+
 
 class Home(Screen):
+    """Flattened Debate home: (Debate | Interview | Scenario) tabs filtering a 2x3 visual picture-card gallery."""
     name = "debate"
     app: "Debate"
+
+    def __init__(self, app: "Debate", initial_tab: int = 0) -> None:
+        super().__init__(app)
+        self.tab: int = max(0, min(len(TABS) - 1, int(initial_tab)))
+        self.page: int = 0
+        self._cards: "list[dict]" = []
+        self._poll_pending: bool = False
 
     def enter(self) -> None:
         if not self.app.preview:
             try:
-                self.app.scenario_sync().sync()
+                sync = self.app.scenario_sync()
+                if self._on_sync_update not in sync._listeners:
+                    sync._listeners.append(self._on_sync_update)
+                sync.sync(lambda _ok: self._schedule_poll())
             except Exception:
                 pass
 
+    def resume(self) -> None:
+        self._schedule_poll()
+        self.app.redraw()
+
+    def _on_sync_update(self) -> None:
+        if self.app.top() is self:
+            self.app.redraw()
+
+    def _schedule_poll(self) -> None:
+        if self._poll_pending or self.app.preview:
+            return
+        try:
+            sync = self.app.scenario_sync()
+            items = sync.store.list_scenarios()
+            active = any(
+                x.get("status") in ("queued", "researching", "writing", "imaging", "voicing")
+                or any(t.get("status") in ("uploading", "queued", "transcribing", "grading", "voicing")
+                       for t in (x.get("takes") or []))
+                for x in items
+            )
+            if active and sync.base():
+                self._poll_pending = True
+                self.app.after(6.0, self._poll_tick)
+        except Exception:
+            pass
+
+    def _poll_tick(self) -> None:
+        self._poll_pending = False
+        if self.app.top() is self:
+            try:
+                self.app.scenario_sync().sync(lambda _ok: self._schedule_poll(), force=True)
+            except Exception:
+                pass
+
+    def _cleanup_listeners(self) -> None:
+        self._poll_pending = False
+        try:
+            sync = self.app.scenario_sync()
+            if self._on_sync_update in sync._listeners:
+                sync._listeners.remove(self._on_sync_update)
+        except Exception:
+            pass
+
+    def _cards_for_tab(self, tab_key: str) -> "list[dict]":
+        sync = self.app.scenario_sync()
+        scens = sync.store.list_scenarios()
+        out: "list[dict]" = []
+        if tab_key == "debate":
+            for sc in scens:
+                if (sc.get("archetype") or "") == "socratic_prompt":
+                    out.append({
+                        "kind": "scenario", "sid": sc["id"], "title": sc.get("title") or "Socratic Prompt",
+                        "img": sync.store.scene_path(sc["id"]), "status": sc.get("status") or "ready",
+                        "note": sc.get("note") or "", "take_count": int(sc.get("take_count") or 0),
+                    })
+            out.append({
+                "kind": "stage", "mode": "spectrum", "title": "Street Epistemology",
+                "img": _asset("street_epistemology.jpg"), "status": "ready", "note": "", "take_count": 0,
+            })
+            out.append({
+                "kind": "stage", "mode": "exam", "title": "Oral Exam",
+                "img": _asset("oral_exam.jpg"), "status": "ready", "note": "", "take_count": 0,
+            })
+        elif tab_key == "interview":
+            for sc in scens:
+                if (sc.get("archetype") or "oral_board") == "oral_board":
+                    out.append({
+                        "kind": "scenario", "sid": sc["id"], "title": sc.get("title") or "Panel Interview",
+                        "img": sync.store.scene_path(sc["id"]), "status": sc.get("status") or "ready",
+                        "note": sc.get("note") or "", "take_count": int(sc.get("take_count") or 0),
+                    })
+            out.append({
+                "kind": "stage", "mode": "interview", "title": "Custom Interview",
+                "img": _asset("open_interview.jpg"), "status": "ready", "note": "", "take_count": 0,
+            })
+        else:  # "scenario"
+            for sc in scens:
+                if (sc.get("archetype") or "") == "protocol_drill":
+                    out.append({
+                        "kind": "scenario", "sid": sc["id"], "title": sc.get("title") or "Oral Scenario",
+                        "img": sync.store.scene_path(sc["id"]), "status": sc.get("status") or "ready",
+                        "note": sc.get("note") or "", "take_count": int(sc.get("take_count") or 0),
+                    })
+        return out
+
     def draw(self, d: Draw) -> None:
         a = self.app
+        w = DW - 2 * MARGIN
         d.clear(WHITE)
         d.header("Debate", "+ New", HOT_NEW_SCEN)
-        y = HEADER_H + 18
-        d.text_wrap(SANS, 10.2, MARGIN, y, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
-                    "Step into the marketplace and talk it out. Where you get stuck, the Academy can teach you.")
-        y += 84
-        for i, m in enumerate(modes.STAGES):
-            d.round_frame(MARGIN, y, DW - 2 * MARGIN, CARD_H, 24, 3, BLACK)
-            d.text_box(BOLD, 13.5, MARGIN + 28, y + 14, DW - 2 * MARGIN - 56, 48, LEFT, BLACK, m["title"])
-            d.text_box(SANS, 9.8, MARGIN + 28, y + 64, DW - 2 * MARGIN - 56, 38, LEFT, DARK, m["line"])
-            d.hot(HOT_MODE0 + i, MARGIN, y, DW - 2 * MARGIN, CARD_H, 24)
-            y += CARD_H + CARD_GAP
 
-        # Scenarios & Takes shelf (offline walk boards, NREMT drills, Socratic prompts, saved threads)
-        sync = a.scenario_sync()
-        scens = sync.store.list_scenarios()
-        pend = sync.store.pending_takes()
-        d.round_frame(MARGIN, y, DW - 2 * MARGIN, CARD_H, 24, 3, BLACK)
-        d.text_box(BOLD, 13.5, MARGIN + 28, y + 14, DW - 2 * MARGIN - 80, 48, LEFT, BLACK, "Scenarios & Takes")
-        if pend:
-            s_line = "%d offline take%s ready to grade · %d saved scenarios" % (
-                len(pend), "" if len(pend) == 1 else "s", len(scens)
-            )
+        # ---- Top Segmented Category Tabs: ( Debate | Interview | Scenario ) ----
+        ty, th = HEADER_H + 12.0, 50.0
+        tw = w / float(len(TABS))
+        d.round_rect(MARGIN, ty, w, th, 16, WHITE)
+        d.round_frame(MARGIN, ty, w, th, 16, 2, BLACK)
+        for idx, (_key, label) in enumerate(TABS):
+            tx = MARGIN + idx * tw
+            if idx == self.tab:
+                d.round_rect(tx + 2, ty + 2, tw - 4, th - 4, 14, BLACK)
+                d.text_box(BOLD, 10.4, tx, ty, tw, th, CENTRE, WHITE, label)
+            else:
+                if idx > 0 and idx - 1 != self.tab:
+                    d.round_rect(tx - 0.75, ty + 10, 1.5, th - 20, 0, LIGHT)
+                d.text_box(SEMI, 10.2, tx, ty, tw, th, CENTRE, BLACK, label)
+            d.hot_shape(HOT_TAB0 + idx, tx, ty, tw, th, tx + 2, ty + 2, tw - 4, th - 4, 14)
+
+        # ---- 2-Column x 3-Row Visual Picture-Card Gallery ----
+        tab_key = TABS[self.tab][0]
+        all_cards = self._cards_for_tab(tab_key)
+        per_page = 6
+        pages = max(1, (len(all_cards) + per_page - 1) // per_page)
+        self.page = max(0, min(self.page, pages - 1))
+        self._cards = all_cards[self.page * per_page:(self.page + 1) * per_page]
+
+        grid_top = ty + th + 16.0
+        gap_x, gap_y = 18.0, 16.0
+        cw = (w - gap_x) / 2.0      # 342 px
+        ch = 246.0                  # 3 rows * 246 + 2 * 16 = 770 px -> 166..936
+        img_h = 180.0               # 332 x 180 (~16:9 native match for 960x540 scenes!)
+
+        if not self._cards:
+            ey = grid_top + 90.0
+            d.round_rect(MARGIN, ey, w, 170, 20, PALE)
+            d.round_frame(MARGIN, ey, w, 170, 20, 2, BLACK)
+            d.text_box(BOLD, 11.5, MARGIN + 24, ey + 28, w - 48, 34, CENTRE, BLACK, "No scenarios here yet")
+            d.text_wrap(SANS, 9.6, MARGIN + 36, ey + 72, w - 72, 2, 0, CENTRE, DARK,
+                        "Tap + New to build a medical oral board, crisis case study, or field drill with Socrates.")
         else:
-            s_line = "%d scenarios ready offline · boards & drills" % len(scens)
-        d.text_box(SANS, 9.5, MARGIN + 28, y + 64, DW - 2 * MARGIN - 80, 38, LEFT, DARK, s_line)
-        d.text_box(BOLD, 14, DW - MARGIN - 52, y, 34, CARD_H, RIGHT, BLACK, "›")
-        d.hot(HOT_SCENARIOS, MARGIN, y, DW - 2 * MARGIN, CARD_H, 24)
-        y += CARD_H + CARD_GAP
+            lh = a.line_h(BOLD, 9.4)
+            for idx, card in enumerate(self._cards):
+                col, row = idx % 2, idx // 2
+                cx = MARGIN + col * (cw + gap_x)
+                cy = grid_top + row * (ch + gap_y)
+                d.round_rect(cx, cy, cw, ch, 18, WHITE)
+                d.round_frame(cx, cy, cw, ch, 18, 2.5, BLACK)
 
-        # Deliberate-practice Focus card (shown once the user has completed >=1 session)
+                # Picture area
+                ix, iy, iw = cx + 5.0, cy + 5.0, cw - 10.0
+                img = card.get("img") or ""
+                if img and os.path.isfile(img):
+                    d.image(img, ix, iy, iw, img_h)
+                else:
+                    d.round_rect(ix, iy, iw, img_h, 12, PALE)
+                    msg = card.get("note") or ("Building scene…" if card.get("status") != "ready" else TABS[self.tab][1])
+                    d.text_wrap(SEMI, 9.0, ix + 18, iy + img_h / 2.0 - 20, iw - 36, 2, 0, CENTRE, DARK, msg)
+
+                # Crisp small top-right badge only when building or when takes exist
+                if card.get("status") not in ("ready", "error"):
+                    bw = 94.0
+                    d.round_rect(cx + cw - bw - 10, cy + 10, bw, 26, 10, BLACK)
+                    d.text_box(BOLD, 7.6, cx + cw - bw - 10, cy + 10, bw, 26, CENTRE, WHITE, "BUILDING")
+                elif card.get("take_count", 0) > 0:
+                    tc = card["take_count"]
+                    lbl = "%d take%s" % (tc, "" if tc == 1 else "s")
+                    bw = 82.0
+                    d.round_rect(cx + cw - bw - 10, cy + 10, bw, 26, 10, WHITE)
+                    d.round_frame(cx + cw - bw - 10, cy + 10, bw, 26, 10, 1.5, BLACK)
+                    d.text_box(BOLD, 7.8, cx + cw - bw - 10, cy + 10, bw, 26, CENTRE, BLACK, lbl)
+
+                # Title band below picture
+                bar_y = cy + img_h + 7.0
+                bar_h = ch - (img_h + 10.0)
+                d.hline(cx + 4, cx + cw - 4, bar_y, 1.2, LIGHT)
+                title = str(card.get("title") or "")
+                n_lines = min(2, max(1, a.text_lines(BOLD, 9.4, cw - 24, title)))
+                ty_txt = bar_y + max(3.0, (bar_h - n_lines * lh) / 2.0)
+                d.text_wrap(BOLD, 9.4, cx + 12, ty_txt, cw - 24, 2, 0, CENTRE, BLACK, title)
+
+                d.hot_shape(HOT_CARD0 + idx, cx, cy, cw, ch, cx, cy, cw, ch, 18)
+
+        # ---- Compact Bottom Utility Strip: Skills + Sync / Pagination / Headset hint ----
+        fy, fh = DH - 64.0, 48.0
         st = skills.SkillStore(a.data)
         tot = st.total_sessions()
-        if tot > 0:
-            fe = st.focus_edge()
-            fh = 142.0
-            d.round_rect(MARGIN, y + 2, DW - 2 * MARGIN, fh, 22, PALE)
-            d.round_frame(MARGIN, y + 2, DW - 2 * MARGIN, fh, 22, 2, BLACK)
-            if fe:
-                _, lbl, ewma, tip = fe
-                d.text_box(SEMI, 8.6, MARGIN + 24, y + 14, DW - 2 * MARGIN - 72, 24, LEFT, GRAY,
-                           "PRACTICE FOCUS · %d SESSION%s" % (tot, "" if tot == 1 else "S"))
-                d.text_box(BOLD, 11.2, MARGIN + 24, y + 40, DW - 2 * MARGIN - 72, 32, LEFT, BLACK,
-                           "%s (%.1f/4)" % (lbl, ewma))
-                d.text_wrap(SANS, 8.8, MARGIN + 24, y + 76, DW - 2 * MARGIN - 76, 2, 0, LEFT, DARK, tip)
-            else:
-                d.text_box(BOLD, 11.2, MARGIN + 24, y + 36, DW - 2 * MARGIN - 72, 34, LEFT, BLACK,
-                           "Practice skills & aporias")
-                d.text_box(SANS, 9.2, MARGIN + 24, y + 74, DW - 2 * MARGIN - 72, 28, LEFT, DARK,
-                           "%d session%s completed" % (tot, "" if tot == 1 else "s"))
-            d.text_box(BOLD, 14, DW - MARGIN - 54, y + 2, 36, fh, RIGHT, BLACK, "›")
-            d.hot_shape(HOT_SKILLS, MARGIN, y + 2, DW - 2 * MARGIN, fh, MARGIN, y + 2, DW - 2 * MARGIN, fh, 22)
-            y += fh + 16
+        fe = st.focus_edge() if tot > 0 else None
+        if fe:
+            _, lbl, ewma, _tip = fe
+            sk_txt = "Skills · %s (%.1f)" % (lbl[:18], ewma)
+            sk_w = 340.0
+        elif tot > 0:
+            sk_txt = "Skills · %d sessions" % tot
+            sk_w = 240.0
+        else:
+            sk_txt = "Skills"
+            sk_w = 120.0
+        d.small_button(HOT_SKILLS, MARGIN, fy, sk_w, fh, sk_txt, 0)
 
-        why = "" if a.preview else "Talking needs a headset connected for calls" if a.mic() <= 0 else "It needs Wi-Fi" if not a.wifi()[1] else ""
-        if why and y + 36 < DH: d.text_wrap(SANS, 9.2, MARGIN, y + 2, DW - 2 * MARGIN, 2, 0, CENTRE, GRAY, why)
+        pend = a.scenario_sync().store.pending_takes()
+        if pend:
+            sw = 176.0
+            d.small_button(HOT_SYNC, DW - MARGIN - sw, fy, sw, fh, "Sync (%d)" % len(pend), 1)
+        elif pages > 1:
+            pw = 66.0
+            if self.page + 1 < pages:
+                d.small_button(HOT_NEXT, DW - MARGIN - pw, fy, pw, fh, "›")
+            d.text_box(SEMI, 9.2, DW - MARGIN - pw - 80, fy, 74, fh, CENTRE, GRAY, "%d/%d" % (self.page + 1, pages))
+            if self.page > 0:
+                d.small_button(HOT_PREV, DW - MARGIN - pw - 80 - pw - 6, fy, pw, fh, "‹")
+        else:
+            why = "" if a.preview else "Connect headphones" if a.mic() <= 0 else "No Wi-Fi" if not a.wifi()[1] else ""
+            if why:
+                d.text_box(SANS, 9.0, MARGIN + sk_w + 14, fy, w - sk_w - 14, fh, RIGHT, GRAY, why)
 
     def event(self, e: Ev) -> None:
         a = self.app
-        if e.type != "tap": return
-        if e.hot == HOT_BACK: a.close(); return
-        if e.hot == HOT_SKILLS: a.push(SkillsScreen); return
-        if e.hot == HOT_SCENARIOS:
-            from scenarios import ScenariosScreen
-            a.push(ScenariosScreen, a.scenario_sync())
+        if e.type != "tap":
+            return
+        if e.hot == HOT_BACK:
+            self._cleanup_listeners()
+            a.close()
+            return
+        if e.hot == HOT_SKILLS:
+            a.push(SkillsScreen)
             return
         if e.hot == HOT_NEW_SCEN:
             from socrates_ask import SocratesAskScreen
             a.push(SocratesAskScreen, a.scenario_sync())
             return
-        i = e.hot - HOT_MODE0
-        if 0 <= i < len(modes.STAGES): open_stage(a, modes.STAGES[i]["id"])
+        if e.hot == HOT_SYNC:
+            sync = a.scenario_sync()
+            sync.sync(force=True)
+            sync.process_pending_takes()
+            a.toast("Syncing & grading takes…")
+            a.redraw()
+            return
+        if e.hot == HOT_PREV and self.page > 0:
+            self.page -= 1
+            a.redraw()
+            return
+        if e.hot == HOT_NEXT:
+            self.page += 1
+            a.redraw()
+            return
+        if HOT_TAB0 <= e.hot < HOT_TAB0 + len(TABS):
+            new_tab = e.hot - HOT_TAB0
+            if new_tab != self.tab:
+                self.tab = new_tab
+                self.page = 0
+                a.redraw()
+            return
+        idx = e.hot - HOT_CARD0
+        if 0 <= idx < len(self._cards):
+            card = self._cards[idx]
+            if card["kind"] == "stage":
+                open_stage(a, card["mode"])
+            else:
+                from scenarios import ScenarioDetailScreen
+                a.push(ScenarioDetailScreen, card["sid"], a.scenario_sync())
 
 
 class SkillsScreen(kit.KitScreen):
@@ -274,9 +476,10 @@ class Talk(kit.CallScreen):
         a.toast("In the Academy: Plato has your question")
 
 
-class Calls(Home):
+class Calls(Screen):
     """The call modes (modes.MODES), off Home since 2026-12-09: `debate:calls` (tools/call-test.py)."""
     name = "debate_calls"
+    app: "Debate"
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
@@ -329,9 +532,10 @@ def goto_exam(a: Debate) -> None: open_stage(a, "exam")             # (`debate:e
 def goto_calls(a: Debate) -> None: a.push(Calls)                    # (`debate:calls`: tools/call-test.py)
 def goto_interview(a: Debate) -> None: open_stage(a, "interview")   # (`debate:interview`)
 def goto_skills(a: Debate) -> None: a.push(SkillsScreen)            # (`debate:skills`)
-def goto_scenarios(a: Debate) -> None:                              # (`debate:scenarios`)
-    from scenarios import ScenariosScreen
-    a.push(ScenariosScreen, a.scenario_sync())
+def goto_scenarios(a: Debate) -> None:                              # (`debate:scenarios` -> Home on Scenario tab)
+    a.push(Home, 2)
+def goto_interviews(a: Debate) -> None:                             # (`debate:interviews` -> Home on Interview tab)
+    a.push(Home, 1)
 def goto_ask(a: Debate) -> None:                                    # (`debate:ask`)
     from socrates_ask import SocratesAskScreen
     a.push(SocratesAskScreen, a.scenario_sync())
