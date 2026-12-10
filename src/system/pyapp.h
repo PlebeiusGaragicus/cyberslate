@@ -70,6 +70,8 @@ int pyapp_inbox_path(const char *id, const char *name, char *p, size_t n);
 int pyapp_net_busy(void);
 int pyapp_speak_button(int b);
 int pyapp_sound_busy(void);
+const char *pyapp_mic_owner(void);    /* app id owning the active/early mic recording, or NULL */
+void pyapp_record_stop_active(void);  /* cleanly stop whichever Python app currently owns the mic */
 int pyapp_play_hears_buttons(void);   /* an app's player (app.play) runs: the headphones' buttons are its */
 int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy);
 int pyapp_record_early_on(void);

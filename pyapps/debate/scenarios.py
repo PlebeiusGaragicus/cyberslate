@@ -1146,7 +1146,7 @@ class ScenarioDetailScreen(kit.KitScreen):
                     self.app.https("%s/scenarios/%s" % (base, rid), lambda _r: None, method="DELETE", auth="keys", timeout=15)
                 self.sync.store.delete_scenario(self.sid)
                 self.back()
-            kit.Confirm.ask(self.app, "Delete scenario?", "Remove this scenario and all its recorded takes?", "Delete", do_del)
+            kit.Confirm.ask(self.app, e, "Delete scenario?", "Remove this scenario and all its recorded takes?", do_del, yes="Delete")
             return
         idx = hot - HOT_TAKE0
         if 0 <= idx < len(self._takes):
@@ -1240,7 +1240,7 @@ class WalkRunScreen(kit.KitScreen):
             def abandon():
                 self._finalize_on_exit()
                 self.app.pop()
-            kit.Confirm.ask(self.app, "Stop this take?", "Your current recording has not finished yet.", "Stop", abandon)
+            kit.Confirm.ask(self.app, None, "Stop this take?", "Your current recording has not finished yet.", abandon, yes="Stop")
             return
         self._finalize_on_exit()
         self.app.pop()
@@ -1457,25 +1457,25 @@ class WalkRunScreen(kit.KitScreen):
             y += 6.0
 
         q_txt = str(q.get("question") or "")
-        avail_h = (DH - 220.0) - y
+        avail_h = (DH - 228.0) - y
         if q_txt and avail_h > 40:
             lines = max(2, int(avail_h // self.app.line_h(SANS, 9.5)))
             d.text_wrap(SANS, 9.5, MARGIN, y, W, lines, 0, LEFT, DARK, q_txt)
 
         # Full-screen dedicated recording footer (no dismissible popup!)
-        fy = DH - 204.0
+        fy = DH - 216.0
         d.hline(MARGIN, DW - MARGIN, fy, 1.5, LIGHT)
-        fy += 14.0
+        fy += 12.0
         if self.phase == "recording":
             lbl = "RECORDING · %s" % self._time_left_label()
             d.text_box(BOLD, 10.2, MARGIN, fy, W, 32, LEFT, BLACK, lbl)
-            gy = fy + 40.0
+            gy = fy + 38.0
             done_w = 196.0
-            cols = int((W - done_w - 18 - 24) / 12)
-            gw = cols * 12 + 24
-            d.round_frame(MARGIN, gy, gw, 96, 20, 6, BLACK)
-            d.vglyph(MARGIN + 12, gy + 16, 3, cols)
-            d.button(HOT_DONE_REC, DW - MARGIN - done_w, gy, done_w, 96, "I'm done", 1)
+            cols = int((W - done_w - 18 - 28) / 12)
+            gw = cols * 12 + 28
+            d.round_frame(MARGIN, gy, gw, 112, 22, 6, BLACK)
+            d.vglyph(MARGIN + 14, gy + 14, 3, cols)
+            d.button(HOT_DONE_REC, DW - MARGIN - done_w, gy, done_w, 112, "I'm done", 1)
         elif self.phase == "starting":
             d.text_box(SEMI, 10.0, MARGIN, fy, W, 36, LEFT, DARK, self.note or "Starting headset microphone…")
             d.round_rect(MARGIN, fy + 44, W, 88, 18, PALE)

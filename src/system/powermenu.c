@@ -72,7 +72,10 @@ void power_tap(void) {
 	 * dictation went on under them into the ticket's text). Dictation: nothing typed. A voice memo: stopped and saved
 	 * (a recording is never thrown away by a press), as the headphones' Play stops it. Then the press does what it does */
 	dictate_cancel("the power button");
-	if (pyapp_sound_busy() & 1) { logm("power button: a recording is on: it stops, saved"); journal_voice_press(); return; }
+	{
+		const char *mic = pyapp_mic_owner();
+		if (mic && !strcmp(mic, "journal")) { logm("power button: a recording is on: it stops, saved"); journal_voice_press(); return; }
+	}
 	/* playing (or its sleep screen up): the player's, whatever Button says (the user: "we need to retain our power button
 	 * to pseudo sleep in podcasts, audiobooks, read along, storytime … while it's playing the 'LOCK' button indicates
 	 * that we can enter pseudo-sleep, no matter our power button setting"); paused: the shortcuts */

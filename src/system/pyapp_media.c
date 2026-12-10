@@ -750,6 +750,11 @@ void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not ke
 	if (call_app == a) call_app = NULL, call_end(), pa_log(a, "call: ended with the app");
 }
 int pyapp_sound_busy(void) { return (mic_app ? 1 : 0) | (ply_app && !ply_paused ? 2 : 0); }   /* (rossini.h; paused: nothing heard, the Kindle may sleep) */
+const char *pyapp_mic_owner(void) { return mic_app ? mic_app->id : early.on ? early.app : NULL; }
+void pyapp_record_stop_active(void) {
+	if (mic_app) pa_snd_record_stop(mic_app);
+	else if (early.on) pa_early_clear("stopped", 1);
+}
 int pyapp_play_hears_buttons(void) { return ply_app && helper_running(&snd_ply); }   /* (pyapp.h: rossini-play hears the headphones' buttons) */
 int pa_ply_holds(const PyApp *a) {   /* a kept player keeps its closed app up: playing, or paused for less than PLY_KEEP_PAUSED_MS */
 	return ply_app == a && ply_keep && (!ply_paused || now_ms() - ply_paused_at < PLY_KEEP_PAUSED_MS);

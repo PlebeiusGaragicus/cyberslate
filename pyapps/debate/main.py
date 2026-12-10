@@ -197,10 +197,10 @@ class Home(Screen):
         self._cards = all_cards[self.page * per_page:(self.page + 1) * per_page]
 
         grid_top = ty + th + 16.0
-        gap_x, gap_y = 18.0, 16.0
+        gap_x, gap_y = 18.0, 12.0
         cw = (w - gap_x) / 2.0      # 342 px
-        ch = 246.0                  # 3 rows * 246 + 2 * 16 = 770 px -> 166..936
-        img_h = 180.0               # 332 x 180 (~16:9 native match for 960x540 scenes!)
+        ch = 252.0                  # 3 rows * 252 + 2 * 12 = 780 px -> 166..946 (room for 2-line titles)
+        img_h = 160.0               # 332 x 160 landscape scene frame -> leaves 82 px title band
 
         if not self._cards:
             ey = grid_top + 90.0
@@ -210,7 +210,7 @@ class Home(Screen):
             d.text_wrap(SANS, 9.6, MARGIN + 36, ey + 72, w - 72, 2, 0, CENTRE, DARK,
                         "Tap + New to build a medical oral board, crisis case study, or field drill with Socrates.")
         else:
-            lh = a.line_h(BOLD, 9.4)
+            lh = a.line_h(BOLD, 9.0)
             for idx, card in enumerate(self._cards):
                 col, row = idx % 2, idx // 2
                 cx = MARGIN + col * (cw + gap_x)
@@ -246,9 +246,9 @@ class Home(Screen):
                 bar_h = ch - (img_h + 10.0)
                 d.hline(cx + 4, cx + cw - 4, bar_y, 1.2, LIGHT)
                 title = str(card.get("title") or "")
-                n_lines = min(2, max(1, a.text_lines(BOLD, 9.4, cw - 24, title)))
-                ty_txt = bar_y + max(3.0, (bar_h - n_lines * lh) / 2.0)
-                d.text_wrap(BOLD, 9.4, cx + 12, ty_txt, cw - 24, 2, 0, CENTRE, BLACK, title)
+                n_lines = min(2, max(1, a.text_lines(BOLD, 9.0, cw - 24, title)))
+                ty_txt = bar_y + max(4.0, (bar_h - n_lines * lh) / 2.0)
+                d.text_wrap(BOLD, 9.0, cx + 12, ty_txt, cw - 24, 2, 0, CENTRE, BLACK, title)
 
                 d.hot_shape(HOT_CARD0 + idx, cx, cy, cw, ch, cx, cy, cw, ch, 18)
 

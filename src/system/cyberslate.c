@@ -207,6 +207,12 @@ void journal_quick_note(void) {   /* (rossini.h) the control center's Dream catc
 }
 void journal_voice_press(void) {   /* (rossini.h) the headset's button: Journal's `record` (starts a memo, or stops the one on) */
 	if (lock_showing()) { logm("journal: the headset's button, but the Kindle is locked"); return; }
+	const char *mic = pyapp_mic_owner();
+	if (mic && strcmp(mic, "journal") != 0) {
+		logm("journal: the headset's button, but %s is recording: stopping it instead", mic);
+		pyapp_record_stop_active();
+		return;
+	}
 	if (top() == &status_screen) pop();
 	logm("journal: the headset's button: a voice memo");
 	/* the recorder at once, before Journal is up and asks (pyapp.c, docs/proposal-headset-start.md task 3): with what
@@ -309,7 +315,12 @@ static void headphones(int b) {   /* (prog_headphones: Play, with none of our pl
 	 * the call or stops the memo, never starts the last played (2026-11-30: a podcast started under each call ended so) */
 	if (call_busy() && agent_call_ptt_button()) return;   /* (push to talk: Play is Talk, then Send) */
 	if (call_busy()) { logm("the headphones' Play: in a call: it ends"); call_end(); return; }
-	if (pyapp_sound_busy() & 1) { logm("the headphones' Play: a recording: it stops"); journal_voice_press(); return; }
+	if (pyapp_sound_busy() & 1) {
+		const char *mic = pyapp_mic_owner();
+		if (mic && !strcmp(mic, "journal")) { logm("the headphones' Play: a recording: it stops"); journal_voice_press(); }
+		else { logm("the headphones' Play: %s recording: it stops", mic ? mic : "app"); pyapp_record_stop_active(); }
+		return;
+	}
 	if (pyapp_speak_button(b)) return;   /* (an app reading aloud, or paused by this button: Play pauses and plays it) */
 	if (ab_ticking() || reader_hears_buttons() || pinknoise_hears_buttons() || pyapp_play_hears_buttons()) return;   /* (a player's helper heard it: it's theirs) */
 	if (!rossini_awake()) { logm("the headphones' Play: asleep: nothing"); return; }
