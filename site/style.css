@@ -1,5 +1,7 @@
 /* CyberSlate's showcase site. Paper and ink, the slate's own typefaces (IBM Plex, Audiowide for the wordmark),
-   and one 3D slate made of plain elements (slate3d.js turns it; nothing here needs WebGL or a CDN). */
+   and one 3D slate made of plain elements (slate3d.js turns it; nothing here needs WebGL or a CDN).
+   The page is itself drawn as an e-ink panel: the system's light or dark mode at the top, a grain over everything,
+   and a front light that warms on the way down (--warm, 0..1 in a Kindle's 24 steps: app.js sets it from the scroll). */
 
 @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-style: normal; font-display: swap; src: url("assets/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-style: normal; font-display: swap; src: url("assets/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2"); }
@@ -17,13 +19,38 @@
   --ink-2: #3f3e3a;
   --ink-3: #6f6e68;
   --line: #d5d2c6;
-  --eink: #e8e6de;            /* an e-ink panel's white */
+  --eink: #e8e6de;            /* an e-ink panel's white (the slate's screen: light in either mode) */
+  --panel-ink: #111111;       /* … and what is drawn over that screen */
+  --term-bg: var(--ink);      /* the box with the commands */
+  --term-fg: var(--paper);
+  --rim: rgba(255, 255, 255, 0.07);   /* the light along the slate's edge */
+  --warm: 0;                  /* the front light's warmth, 0 (cool, the top of the page) .. 1 (amber, the bottom) */
   --bar-h: 56px;
   --stage-h: 48svh;           /* the pinned slate's band on a narrow screen */
   --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-mark: "Audiowide", "IBM Plex Mono", ui-monospace, monospace;
   --hazard: repeating-linear-gradient(135deg, var(--ink) 0 9px, transparent 9px 18px);
+}
+/* Each colour is a mix of its cool and its warm value, by --warm; each of those is light-dark(light mode, dark mode).
+   Light mode: the paper turns amber under black ink. Dark mode: the paper stays black and the ink turns amber, as a
+   Kindle's warm light does to an inverted page. (Without color-mix or light-dark: the plain light page above.) */
+@supports (color: color-mix(in oklab, red, blue)) and (color: light-dark(red, blue)) {
+  :root {
+    color-scheme: light dark;
+    --w: calc(var(--warm) * 100%);
+    --paper:   color-mix(in oklab, light-dark(#f2f1eb, #111214), light-dark(#f4e3c3, #15110c) var(--w));
+    --paper-2: color-mix(in oklab, light-dark(#e9e7df, #0b0c0d), light-dark(#ecd7b0, #0e0b07) var(--w));
+    --card:    color-mix(in oklab, light-dark(#fbfaf6, #1b1c1f), light-dark(#fbeed6, #211a12) var(--w));
+    --ink:     color-mix(in oklab, light-dark(#111111, #e8e6de), light-dark(#1c140a, #f3d9ab) var(--w));
+    --ink-2:   color-mix(in oklab, light-dark(#3f3e3a, #bcbab2), light-dark(#4a3c29, #c8ab7e) var(--w));
+    --ink-3:   color-mix(in oklab, light-dark(#6f6e68, #908e87), light-dark(#6c5b43, #9c8460) var(--w));
+    --line:    color-mix(in oklab, light-dark(#d5d2c6, #37383b), light-dark(#dcc8a2, #43372a) var(--w));
+    --eink:    color-mix(in oklab, #e8e6de, #eddcba var(--w));
+    --term-bg: light-dark(var(--ink), var(--card));
+    --term-fg: light-dark(var(--paper), var(--ink));
+    --rim: light-dark(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.22));
+  }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -39,17 +66,33 @@ body {
   text-rendering: optimizeLegibility;
 }
 [hidden] { display: none !important; }
+
+/* the page as an e-ink panel: its grain (ink through a noise mask), and the warm light coming up from the bottom
+   edge, where a Kindle's LEDs are */
+body::before, body::after { content: ""; position: fixed; inset: 0; z-index: 90; pointer-events: none; }
+body::after {
+  background: radial-gradient(140% 75% at 50% 112%, rgb(255 166 64 / calc(var(--warm) * 0.17)), rgb(255 166 64 / 0) 72%);
+}
+@supports (mask-image: none) or (-webkit-mask-image: none) {
+  body::before {
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2.2 -0.7'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background: var(--ink);
+    opacity: 0.09;
+    -webkit-mask: var(--grain) 0 0 / 220px 220px;
+    mask: var(--grain) 0 0 / 220px 220px;
+  }
+}
 h1, h2, h3, h4, p { margin: 0; }
 button { font: inherit; color: inherit; }
 a { color: inherit; }
 code, kbd, pre { font-family: var(--font-mono); }
-code { font-size: 0.88em; background: rgba(17, 17, 17, 0.06); padding: 0.08em 0.36em; border-radius: 5px; }
+code { font-size: 0.88em; background: color-mix(in srgb, var(--ink) 7%, transparent); padding: 0.08em 0.36em; border-radius: 5px; }
 kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.5px; border-radius: 5px; padding: 0 0.4em; background: var(--card); }
 :focus-visible { outline: 2.5px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
 
 .skip-link {
   position: absolute; left: 12px; top: -60px; z-index: 100;
-  background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 999px; text-decoration: none;
+  background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 999px; text-decoration: none;
 }
 .skip-link:focus { top: 8px; }
 
@@ -62,6 +105,7 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 0 clamp(16px, 3vw, 32px);
   background: rgba(242, 241, 235, 0.88);
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   border-bottom: 1.5px solid var(--ink);
 }
@@ -84,10 +128,10 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   border-radius: 999px;
   white-space: nowrap;
 }
-.nav a:hover { color: var(--ink); background: rgba(17, 17, 17, 0.06); }
-.nav a.current { color: var(--ink); background: rgba(17, 17, 17, 0.09); }
+.nav a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.nav a.current { color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .nav a.nav-gh { color: var(--ink); border: 1.5px solid var(--ink); padding: 5.5px 13px; margin-left: 6px; }
-.nav a.nav-gh:hover { background: var(--ink); color: #fff; }
+.nav a.nav-gh:hover { background: var(--ink); color: var(--paper); }
 
 /* ---- Type ---- */
 .eyebrow {
@@ -113,10 +157,10 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   border: 2px solid var(--ink);
   transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
-.btn-primary { background: var(--ink); color: #fff; box-shadow: 0 0 0 0 var(--ink); }
-.btn-primary:hover { transform: translate(-2px, -2px); box-shadow: 4px 4px 0 0 rgba(17, 17, 17, 0.28); }
+.btn-primary { background: var(--ink); color: var(--paper); box-shadow: 0 0 0 0 var(--ink); }
+.btn-primary:hover { transform: translate(-2px, -2px); box-shadow: 4px 4px 0 0 color-mix(in srgb, var(--ink) 28%, transparent); }
 .btn-secondary { background: transparent; color: var(--ink); }
-.btn-secondary:hover { background: var(--ink); color: #fff; }
+.btn-secondary:hover { background: var(--ink); color: var(--paper); }
 
 /* ---- The journey: the copy on the left, the slate pinned on the right ---- */
 .journey {
@@ -186,7 +230,7 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
     linear-gradient(calc(118deg + var(--ry) * 1.2deg), rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.02) 34%, rgba(255, 255, 255, 0) 60%, rgba(255, 255, 255, 0.05) 100%),
     #17181a;
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    inset 0 0 0 1px var(--rim),
     inset 0 1.5px 0 rgba(255, 255, 255, 0.12);
   transform: translateZ(0.5px);
 }
@@ -262,7 +306,7 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
 .hot-ring {
   position: absolute;
   pointer-events: none;
-  border: 2px solid var(--ink);
+  border: 2px solid var(--panel-ink);
   opacity: 0;
   transition: opacity 0.12s ease;
 }
@@ -282,7 +326,7 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   width: 15%; aspect-ratio: 1;
   transform: translateY(-50%);
   border-radius: 999px;
-  background: var(--ink); color: #fff;
+  background: var(--panel-ink); color: #fff;
   font-size: calc(var(--slate-w) * 0.07); line-height: 1;
   opacity: 0;
   transition: opacity 0.12s ease;
@@ -381,7 +425,7 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
 }
 .chapter-num b {
   font-family: var(--font-mono); font-weight: 600; font-size: 0.78rem; letter-spacing: 0.08em;
-  background: var(--ink); color: #fff; padding: 2px 8px; border-radius: 4px;
+  background: var(--ink); color: var(--paper); padding: 2px 8px; border-radius: 4px;
 }
 .chapter-num .eyebrow { margin: 0; }
 .chapter h2 {
@@ -407,7 +451,7 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
 .frame-chip:hover { border-color: var(--ink); }
-.frame-chip.active { border-color: var(--ink); background: var(--ink); color: #fff; }
+.frame-chip.active { border-color: var(--ink); background: var(--ink); color: var(--paper); }
 
 /* ---- Explore ---- */
 .explore {
@@ -431,8 +475,8 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   cursor: pointer;
   white-space: nowrap;
 }
-.seg-btn:hover { background: rgba(17, 17, 17, 0.07); }
-.seg-btn.active { background: var(--ink); color: #fff; }
+.seg-btn:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.seg-btn.active { background: var(--ink); color: var(--paper); }
 
 .app-index { margin-top: 26px; }
 .app-group + .app-group { margin-top: 26px; }
@@ -470,7 +514,7 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   background: var(--card);
   cursor: pointer;
 }
-.btn-back:hover { background: var(--ink); color: #fff; }
+.btn-back:hover { background: var(--ink); color: var(--paper); }
 .tag {
   font-family: var(--font-mono); font-size: 0.7rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
   color: var(--ink-3);
@@ -501,7 +545,7 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   background: var(--card); color: var(--ink);
   cursor: pointer;
 }
-.step-btn:hover:not(:disabled) { background: var(--ink); color: #fff; }
+.step-btn:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
 .step-btn:disabled { opacity: 0.3; cursor: default; }
 .step-card h4 { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 8px; }
 .step-card p { font-size: 0.96rem; color: var(--ink-2); }
@@ -527,8 +571,8 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
 }
 .contents-chip i { font-style: normal; font-family: var(--font-mono); font-size: 0.7rem; color: var(--ink-3); margin-right: 5px; }
 .contents-chip:hover { border-color: var(--ink); }
-.contents-chip.active { background: var(--ink); border-color: var(--ink); color: #fff; }
-.contents-chip.active i { color: rgba(255, 255, 255, 0.7); }
+.contents-chip.active { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.contents-chip.active i { color: color-mix(in srgb, var(--paper) 72%, transparent); }
 .walk-hint { margin-top: 20px; font-size: 0.84rem; color: var(--ink-3); max-width: 40em; }
 
 /* ---- Install ---- */
@@ -544,26 +588,26 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
 .step-num {
   display: inline-block;
   font-family: var(--font-mono); font-size: 0.76rem; font-weight: 600; letter-spacing: 0.08em;
-  background: var(--ink); color: #fff; padding: 2px 8px; border-radius: 4px;
+  background: var(--ink); color: var(--paper); padding: 2px 8px; border-radius: 4px;
 }
 .install-card h3 { margin: 12px 0 8px; font-size: 1.16rem; font-weight: 700; letter-spacing: -0.01em; }
 .install-card p { font-size: 0.94rem; color: var(--ink-2); }
-.prompt-box { background: #141517; color: #f2f1eb; border-radius: 16px; overflow: hidden; box-shadow: 5px 5px 0 0 rgba(17, 17, 17, 0.22); }
+.prompt-box { background: var(--term-bg); color: var(--term-fg); border: 1.5px solid var(--ink); border-radius: 16px; overflow: hidden; box-shadow: 5px 5px 0 0 color-mix(in srgb, var(--ink) 22%, transparent); }
 .prompt-head {
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
   padding: 11px 14px 11px 18px;
-  border-bottom: 1px solid #2c2e32;
-  font-family: var(--font-mono); font-size: 0.76rem; color: #a9a8a2;
+  border-bottom: 1px solid color-mix(in srgb, var(--term-fg) 20%, var(--term-bg));
+  font-family: var(--font-mono); font-size: 0.76rem; color: color-mix(in srgb, var(--term-fg) 68%, var(--term-bg));
 }
 .copy-btn {
   font-family: var(--font-mono); font-size: 0.76rem;
   padding: 5px 14px;
   border-radius: 999px;
-  border: 1px solid #62625d;
-  background: transparent; color: #fff;
+  border: 1px solid color-mix(in srgb, var(--term-fg) 42%, var(--term-bg));
+  background: transparent; color: var(--term-fg);
   cursor: pointer;
 }
-.copy-btn:hover { background: #fff; color: #111; }
+.copy-btn:hover { background: var(--term-fg); color: var(--term-bg); }
 .prompt-box pre { margin: 0; padding: 18px; overflow-x: auto; font-size: 0.88rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .install-extras { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px 40px; margin-top: 40px; }
 .extra h3 { font-size: 1.05rem; font-weight: 700; margin-bottom: 10px; padding-top: 12px; border-top: 1.5px solid var(--ink); }

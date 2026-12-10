@@ -7,6 +7,8 @@
  *   chapter   that chapter's screens, one after another as the chapter scrolls by (its text is held in view meanwhile)
  *   explore   flat, on its Home screen, taking taps: a tile opens that app's walkthrough (also listed beside it)
  * tools/build-site.py writes data/showcase.json; its header says where each part comes from.
+ *
+ * The page is drawn as an e-ink panel (style.css): how far down the scroll is sets its front light's warmth.
  */
 import { createSlate } from "./slate3d.js";
 
@@ -17,6 +19,27 @@ const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");   /
 
 const HERO_POSE = { ry: -24, rx: 7, rz: 2.5, scale: 0.98 };   // (its screen toward the copy)
 const FLAT_POSE = { ry: 0, rx: 0, rz: 0, scale: 1 };
+
+/** The page's front light: cool at the top, amber at the bottom, in the 24 steps of a Kindle's warmth setting
+ *  (--warm, 0..1: style.css mixes every colour by it). It needs none of the tour's data. */
+function warmth() {
+  const root = document.documentElement;
+  let level = -1;
+  let queued = false;
+  function set() {
+    queued = false;
+    const p = clamp(window.scrollY / Math.max(1, root.scrollHeight - window.innerHeight));
+    const t = clamp((p - 0.06) / 0.86);                      // (the hero stays cool; full warmth just before the end)
+    const next = Math.round(t * t * (3 - 2 * t) * 24);
+    if (next === level) return;
+    level = next;
+    root.style.setProperty("--warm", (level / 24).toFixed(4));
+  }
+  const ask = () => { if (!queued) { queued = true; requestAnimationFrame(set); } };
+  window.addEventListener("scroll", ask, { passive: true });
+  window.addEventListener("resize", ask);
+  set();
+}
 
 async function main() {
   const demo = $("demo");
@@ -466,4 +489,5 @@ async function main() {
   document.documentElement.classList.add("ready");
 }
 
+warmth();
 main();
