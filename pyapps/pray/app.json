@@ -1,0 +1,8 @@
+{
+  "name": "Pray",
+  "what": "Sit with a contemplative guide, walk the timeline of traditions, or pause in a meditation hall",
+  "icon": "icon.svg",
+  "after": "talk",
+  "util": 2,
+  "net": 1
+}
