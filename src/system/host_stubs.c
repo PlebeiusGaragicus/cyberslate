@@ -12,7 +12,8 @@
 
 /* xfbink.c */
 uint32_t xwin;
-int x_direct = 1, rb_hold_refresh, rb_held;
+int x_direct = 1, rb_hold_refresh, rb_held, rb_cover_hold, rb_cover_held;
+double rb_last_refresh_at;
 double rossini_t0;
 void x_rename(void) {}
 int x_show(void) { return 0; }

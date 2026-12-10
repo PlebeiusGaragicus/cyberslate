@@ -263,10 +263,16 @@ int rb_panel_inverted(void) {
  * on the sleep screen the wifi and battery icon show up on the top right": the header's slot repainted itself as Wi-Fi
  * went off 100 s in, or the battery moved). The pixels still land in the fb; the wake's redraw paints them all again */
 int rb_hold_refresh, rb_held;
+int rb_cover_hold, rb_cover_held;   /* (shell.c: another X window covers us partly/fully: never paint over it) */
+double rb_last_refresh_at;          /* now_ms() of the last direct fbink_refresh sent to the panel */
 int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t hh, const FBInkConfig *c) {
 	static int first = 1;
 	if (rb_hold_refresh) {
 		if (!rb_held++) logm("asleep: a refresh held back (%u,%u %ux%u), and any more till the wake", left, top, ww, hh);
+		return 0;
+	}
+	if (rb_cover_hold) {
+		if (!rb_cover_held++) logm("x11: a refresh held back while covered (%u,%u %ux%u), and any more till seen", left, top, ww, hh);
 		return 0;
 	}
 	if (first) first = 0, logm("first frame %.0f ms after start", now_ms() - rossini_t0);
@@ -280,6 +286,7 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 			r = fbink_refresh(fd, top, left, ww, hh, &d);
 		}
 		if (dark_switched) dark_repaint();
+		rb_last_refresh_at = now_ms();
 		if (r < 0 && wk_on) logm("fb: a refresh failed (%d) while the wake is watched", r);
 		if (wk_on) memcpy(wk_snap, fb, (size_t)stride * H);   /* (what the panel was asked to show) */
 		return r;

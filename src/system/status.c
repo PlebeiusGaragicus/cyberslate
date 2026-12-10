@@ -151,7 +151,7 @@ static void repaint(void) {   /* the slot alone, if the screen in front has it *
 }
 void status_open(void) {
 	if (top() == &status_screen) pop();
-	else push(&status_screen), logm("status: the panel opened");
+	else { power_menu_close(); push(&status_screen); logm("status: the panel opened"); }
 }
 static int open_soon;
 void status_open_soon(void) { open_soon = 1; }

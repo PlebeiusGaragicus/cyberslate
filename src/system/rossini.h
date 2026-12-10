@@ -283,6 +283,7 @@ void lock_arm(void);            /* power 1: on top, for the wake */
 void lock_woke(void);           /* power 0 (or started locked): the 10 s start */
 int lock_open(const char *why); /* the lock, if it's up, opened without a slide (cover.c: the cover opened); 1 if it was */
 int x_covered(void);           /* (shell.c) X says our window is covered entirely (the sleep screen, or a window over ours) */
+int x_obscured(void);          /* (shell.c) X says our window is partly or fully covered (an Amazon modal dialog, or sleep) */
 int lock_showing(void);         /* the lock is on the stack: nothing may open over it (the headphones' Play) */
 void icon_unlock(double cx, double cy, double s, int g);
 /* app_nightshift.c (2026-11-13): Utilities › Night Shift, dark mode by itself (sunset to sunrise, or set times) */

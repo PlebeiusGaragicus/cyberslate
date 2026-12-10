@@ -92,13 +92,30 @@ static void said_save(void) {
 	if (!nlines || loading || getenv("KAPPS_PREVIEW")) return;
 	char **l = malloc(sizeof(char *) * (size_t)nlines);
 	int *w = malloc(sizeof(int) * (size_t)nlines);
-	if (!l || !w) { free(l), free(w); return; }
+	int *own = calloc((size_t)nlines, sizeof(int));
+	if (!l || !w || !own) { free(l), free(w), free(own); return; }
+	int m = 0;
 	for (int i = 0; i < nlines; i++) {
-		l[i] = lines[i], w[i] = who[i] ? 1 : 0;
-		if (who[i] == 2) { char b[400]; card_text(lines[i], b, sizeof(b)); l[i] = strdup(b); }
-		if (who[i] == 3) l[i] = strdup("(A view was shown.)");
+		char *s = lines[i];
+		int ag = who[i] ? 1 : 0, alloc = 0;
+		if (who[i] == 2) { char b[400]; card_text(lines[i], b, sizeof(b)); s = strdup(b), alloc = 1; }
+		else if (who[i] == 3) s = strdup("(A view was shown.)"), alloc = 1;
+		if (!s) continue;
+		/* Merge consecutive user PTT bubbles into one alternating user message in the .jsonl file */
+		if (m > 0 && !ag && !w[m - 1]) {
+			size_t a = strlen(l[m - 1]), b = strlen(s);
+			char *cat = malloc(a + b + 2);
+			if (cat) {
+				memcpy(cat, l[m - 1], a), cat[a] = ' ', memcpy(cat + a + 1, s, b + 1);
+				if (own[m - 1]) free(l[m - 1]);
+				l[m - 1] = cat, own[m - 1] = 1;
+			}
+			if (alloc) free(s);
+			continue;
+		}
+		l[m] = s, w[m] = ag, own[m] = alloc, m++;
 	}
-	agent_voice_save(chat, sizeof(chat), (const char *const *)l, w, nlines);
+	if (m) agent_voice_save(chat, sizeof(chat), (const char *const *)l, w, m);
 	if (call_nv && chat[0]) {   /* (what it was about: its .book beside it, as a chat's; History shows it) */
 		char sc[800], b[VMAX * 1000 + 20];
 		int n = 0;
@@ -107,8 +124,8 @@ static void said_save(void) {
 		for (int i = 0; i < call_nv && n < (int)sizeof(b); i++) n += snprintf(b + n, sizeof(b) - n, "%s\t%s\n", vdir[i], vtitle[i]);
 		write_file(sc, b);
 	}
-	for (int i = 0; i < nlines; i++) if (who[i] >= 2) free(l[i]);
-	free(l), free(w);
+	for (int i = 0; i < m; i++) if (own[i]) free(l[i]);
+	free(l), free(w), free(own);
 }
 static void said_clear(void) {
 	for (int i = 0; i < nlines; i++) free(lines[i]);
@@ -143,6 +160,8 @@ enum { C_OFF, C_STARTING, C_LISTENING, C_HEARING, C_THINKING, C_SPEAKING, C_ENDI
 static int call = C_OFF;
 static VGlyph vg = {.rows = 3};
 static int holding, pieces_out, draft_open;   /* push to talk: a finger on the glyph; held phrases being written out; your bubble takes more words */
+static double bt_off, bt_max_off, bt_view_top, bt_view_bot;   /* transcript scroll state */
+static int bt_follow = 1;
 static Rect gbox;                             /* glyph button rect for push-to-talk hold */
 static char note[200];
 static int note_soft;   /* (the note is a hint for one tap: the call's next state clears it) */
@@ -310,15 +329,21 @@ static void on_call(const char *what, const char *v, void *ctx) {
 	if (!strcmp(what, "state")) {
 		if (note_soft) note[0] = 0, note_soft = 0;
 		call = !strcmp(v, "listening") ? C_LISTENING : !strcmp(v, "hearing") ? C_HEARING : !strcmp(v, "thinking") ? C_THINKING : C_SPEAKING;
-		if (call == C_THINKING) draft_open = 0;   /* (sent: the next words are a new bubble) */
-	} else if (!strcmp(what, "heard")) {   /* (a held phrase written out: into your bubble, not yet answered) */
-		if (pieces_out > 0) pieces_out--;
+		if (call == C_THINKING) draft_open = 0, pieces_out = 0, bt_follow = 1;   /* (sent: the next words are a new bubble) */
+	} else if (!strcmp(what, "holding")) {
+		pieces_out = atoi(v);
+	} else if (!strcmp(what, "heard+")) {   /* (continuation chunk of the same >30 s hold: appends to current bubble) */
 		if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, v), said_save();
 		else line_add(0, v), draft_open = 1;
+		bt_follow = 1;
+		logm("butler: held+: %.120s", v);
+		heard(v);
+	} else if (!strcmp(what, "heard")) {   /* (a distinct PTT press written out: its own bubble, kept for Send) */
+		line_add(0, v), draft_open = 1, bt_follow = 1;
 		logm("butler: held: %.120s", v);
 		heard(v);
 	} else if (!strcmp(what, "you") || !strcmp(what, "typed")) {
-		draft_open = 0;
+		draft_open = 0, bt_follow = 1;
 		line_add(0, v);
 		logm("butler: you: %.120s", v);
 		heard(v);
@@ -328,13 +353,12 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		return;
 	} else if (!strcmp(what, "err")) snprintf(note, sizeof(note), "%s", v), note_soft = 0;
 	else if (!strcmp(what, "unheard")) {
-		if (pieces_out > 0) pieces_out--;
 		snprintf(note, sizeof(note), "Nothing was heard: hold the dots while you speak"), note_soft = 1;
 	}
 	else if (!strcmp(what, "tool")) tool_do(v);
 	else if (!strcmp(what, "ending")) { call = C_ENDING; return; }
 	else if (!strcmp(what, "ended")) {   /* (the glyph's two-level frames leave their traces: one flash takes them) */
-		call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = 0;
+		call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = 0, bt_follow = 1, bt_off = 0;
 		/* back to the chat it was talked in, its box under what was said (2026-12-04 evening: "‹ End goes back to
 		 * typing with the whole conversation still there"; the Agent's home until then); an error that ended it is
 		 * read here first */
@@ -481,7 +505,7 @@ void agent_call_open_about(const char *dir, const char *title) {   /* (rossini.h
 }
 int agent_call_ptt_button(void) {   /* (rossini.h) the headset's Play in a Voice mode call with push to talk: Talk, then Send */
 	if (call == C_OFF || call == C_ENDING || call == C_STARTING || !ptt_on()) return 0;
-	if (call == C_HEARING) call_send(), pieces_out++;
+	if (call == C_HEARING) call_send();
 	else call_talk();
 	logm("butler: the headset's Play: %s", call == C_HEARING ? "send" : "talk");
 	return 1;
@@ -670,38 +694,46 @@ static void bt_draw(void) {
 	}
 	bottom = sy - 10;
 	hline(MARGIN, DW - MARGIN, y, 1, LIGHT);
-	/* what was said, the newest at the foot: from it back as many as fit, the oldest of them cut at the top if it
-	 * doesn't fit whole (a long answer alone: its end shows, the words being said) */
-	double top = y + 14, need = 0;
-	int first = nlines;
-	while (first > 0 && need < bottom - top) need += said_h(first - 1, w), first--;
-	double ly = need > bottom - top ? bottom - need : top;
-	if (ly < top && first < nlines && who[first]) {   /* (the cut falls between two of its rows: no half row at the top) */
-		double lh = line_h(SANS, LINE_PT);
-		ly = top - ceil((top - ly) / lh - 0.001) * lh;
-	}
+	/* what was said: scrollable transcript, auto-following the newest at the foot unless the user scrolled up */
+	double top = y + 14, view = bottom - top, total = 0;
+	for (int i = 0; i < nlines; i++) total += said_h(i, w);
+	bt_view_top = top, bt_view_bot = bottom;
+	bt_max_off = total > view ? total - view : 0;
+	if (bt_follow) bt_off = bt_max_off;
+	else if (bt_off < 0) bt_off = 0;
+	else if (bt_off > bt_max_off) bt_off = bt_max_off, bt_follow = 1;
+	double ly = top - bt_off;
 	Rect old = current_clip();
-	set_clip(drect(0, top, DW, bottom - top + 24));
-	for (int i = first; i < nlines; i++) {
+	set_clip(drect(0, top, DW, view));
+	for (int i = 0; i < nlines; i++) {
 		double hgt = said_h(i, w);
-		if (who[i] == 2) tool_card(lines[i], ly, w);
-		else if (who[i] == 3) {   /* a view's picture, whole or not at all */
-			int vw, vh;
-			const char *vp = agent_view_file(lines[i], &vw, &vh);
-			if (vp && ly >= top - 1) {
-				Gray g = image_load(vp, dpx(vw), dpx(vh));
-				if (g.px) image_draw(&g, dpx(MARGIN + (w - vw) / 2), dpx(ly)), gray_free(&g);
+		if (ly + hgt > top - 4 && ly < bottom) {
+			if (who[i] == 2) tool_card(lines[i], ly, w);
+			else if (who[i] == 3) {   /* a view's picture, whole or not at all */
+				int vw, vh;
+				const char *vp = agent_view_file(lines[i], &vw, &vh);
+				if (vp && ly >= top - 1) {
+					Gray g = image_load(vp, dpx(vw), dpx(vh));
+					if (g.px) image_draw(&g, dpx(MARGIN + (w - vw) / 2), dpx(ly)), gray_free(&g);
+				}
+			} else if (who[i]) text_wrap(SANS, LINE_PT, MARGIN, ly, w, 0, 0, LEFT, BLACK, lines[i]);
+			else {   /* yours: a dotted bubble on the right, as your questions in the Agent's chat */
+				double tw = w * 0.8 - 2 * BUB_PX, one = text_w(SANS, LINE_PT, lines[i]);
+				double bw2 = (one < tw ? one : tw) + 2 * BUB_PX, bx = DW - MARGIN - bw2;
+				dotted_bubble(bx, ly, bw2, hgt - 18 - TAIL_H, 20);
+				text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, lines[i]);
 			}
-		} else if (who[i]) text_wrap(SANS, LINE_PT, MARGIN, ly, w, 0, 0, LEFT, BLACK, lines[i]);
-		else {   /* yours: a dotted bubble on the right, as your questions in the Agent's chat */
-			double tw = w * 0.8 - 2 * BUB_PX, one = text_w(SANS, LINE_PT, lines[i]);
-			double bw2 = (one < tw ? one : tw) + 2 * BUB_PX, bx = DW - MARGIN - bw2;
-			dotted_bubble(bx, ly, bw2, hgt - 18 - TAIL_H, 20);
-			text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, lines[i]);
 		}
 		ly += hgt;
 	}
 	set_clip(old);
+	if (bt_max_off > 4 && view > 40) {   /* subtle scrollbar when earlier turns sit above */
+		double sh = view * view / total;
+		if (sh < 32) sh = 32;
+		double sy2 = top + (view - sh) * (bt_off / bt_max_off);
+		round_rect(DW - 12, top, 4, view, 2, LIGHT);
+		round_rect(DW - 12, sy2, 4, sh, 2, GRAY);
+	}
 }
 /* back to the chat it was talked in (its file reopened there: typed on, or talked again) */
 static void back_to_chat(void) {
@@ -714,7 +746,7 @@ static void bt_event(const Ev *e) {
 	/* push to talk: a finger down on the glyph talks, its lift writes it out (the next words join your bubble) */
 	if (e->type == EV_DOWN && call != C_OFF && call != C_STARTING && call != C_ENDING && ptt_on() && gbox.w > 0 &&
 	    e->x0 >= gbox.x && e->x0 < gbox.x + gbox.w && e->y0 >= gbox.y && e->y0 < gbox.y + gbox.h) {
-		holding = 1;
+		holding = 1, bt_follow = 1;
 		call_talk();
 		logm("butler: held to talk");
 		redraw_area(drect(gbox.x - 8, gbox.y - 60, DW - gbox.x, gbox.h + 68));   /* (the frame and the line over it, at once) */
@@ -722,8 +754,30 @@ static void bt_event(const Ev *e) {
 	}
 	if (e->type == EV_UP && holding) {
 		holding = 0;
-		if (call != C_OFF && call != C_ENDING) call_pause(), pieces_out++;
+		if (call == C_HEARING) {
+			call_pause();
+			if (!pieces_out) pieces_out = 1;   /* (synced to exact pending count by helper's `holding N`) */
+		}
 		logm("butler: let go: written out");
+		redraw(RD_FAST);
+		return;
+	}
+	if (e->type == EV_KEY && bt_max_off > 4) {
+		double step = (bt_view_bot - bt_view_top) * 0.8;
+		bt_off += (!strcmp(e->key, "pageup") ? -1 : 1) * step;
+		if (bt_off < 0) bt_off = 0;
+		bt_follow = bt_off >= bt_max_off - 2;
+		if (bt_follow) bt_off = bt_max_off;
+		redraw(RD_FAST);
+		return;
+	}
+	if (e->type == EV_SWIPE && bt_max_off > 4 && (e->dir == 'u' || e->dir == 'd') &&
+	    e->y0 >= bt_view_top && e->y0 <= bt_view_bot) {
+		double step = (bt_view_bot - bt_view_top) * 0.78;
+		bt_off += (e->dir == 'u' ? 1 : -1) * step;
+		if (bt_off < 0) bt_off = 0;
+		bt_follow = bt_off >= bt_max_off - 2;
+		if (bt_follow) bt_off = bt_max_off;
 		redraw(RD_FAST);
 		return;
 	}
@@ -754,6 +808,7 @@ static void bt_event(const Ev *e) {
 static void bt_leave(void) { hang_up(); }   /* (leaving the screen ends the call: the app's other screens don't show it) */
 static void bt_enter(void) {
 	agent_models_refresh();   /* (the Studio's models asked for again: once in 10 minutes) */
+	bt_follow = 1, bt_off = 0;
 	if (call == C_OFF) note[0] = 0, said_clear(), nv = call_nv = 0, talk_set[0] = 0;   /* (a new call, about nothing, unless told) */
 	if (getenv("KAPPS_PREVIEW") && !nlines) {   /* (previews: a conversation under the controls) */
 		line_add(0, "What's a good book for a long train ride?");

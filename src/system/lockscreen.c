@@ -440,12 +440,12 @@ static void lk_tick(void) {   /* (each second) the wait over; not unlocked in ti
 		locked_until = 0, msg[0] = 0;
 		if (top() == &lock_screen && (mode == L_PATTERN || mode == L_PIN)) plate_refresh();
 	}
-	if (woke_at > 0 && x_covered()) {   /* (X: a window over ours, so no touch can reach us: never drawn over it, never
-		back to sleep; the input child closes us if it stays so, shell.c COVERED_WAKE_MS. 2026-11-13: after a forced
-		restart this drew itself over Amazon's UI and slept the Kindle every 10 s, untouchable) */
+	if (woke_at > 0 && x_obscured()) {   /* (X: a window over ours — fully or a modal dialog like pillowAlert/power-hold —
+		so no touch can reach us: never drawn over it, never back to sleep; fully covered closes us via COVERED_WAKE_MS,
+		partly covered stays visible and tappable until dismissed, then vis 0 restores the lock cleanly) */
 		if (!covered_said && now_ms() - woke0 >= 1500)   /* (each wake: X gives it back ~0.1–0.5 s after power 0) */
-			covered_said = 1, logm("lock: our window is covered (X) %.1f s after the wake: not drawn again, no sleep in 10 s",
-					       (now_ms() - woke0) / 1000);
+			covered_said = 1, logm("lock: our window is %s (X) %.1f s after the wake: not drawn again, no sleep in 10 s",
+					       x_covered() ? "covered" : "partly covered", (now_ms() - woke0) / 1000);
 		woke_at = now_ms();   /* (seen again: the full 10 s from then) */
 		return;
 	}

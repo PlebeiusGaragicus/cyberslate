@@ -79,7 +79,7 @@ static void one_line(char *o, size_t n, const char *s) {   /* S on a line of the
 		if (*p == '\n' || *p == '\r') *p = ' ';
 }
 static void line_in(char *l) {
-	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard"};
+	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard+", "heard", "holding"};
 	if (!cb) return;
 	if (!strcmp(l, "unheard")) { cb("unheard", "", cb_ctx); return; }
 	for (size_t i = 0; i < sizeof(W) / sizeof(W[0]); i++) {
@@ -122,7 +122,7 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 	if (studio_model) {
 		LlmModel lm;
 		llm_model_meta(model, &lm);
-		snprintf(effort, sizeof(effort), "%s", llm_effort_for(&lm, "none"));
+		snprintf(effort, sizeof(effort), "%s", llm_effort_for(&lm, "low"));
 	}
 	if (o->voice && o->voice[0] && strlen(o->voice) < sizeof(voice)) snprintf(voice, sizeof(voice), "%s", o->voice);
 	if (o->speed >= 0.5 && o->speed <= 2) speed = o->speed;

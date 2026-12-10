@@ -193,7 +193,9 @@ static void waking_done(void) {
 	if (wk_step == 0) wake_check();   /* (before the pill's rect is redrawn) */
 	waking = 0;
 }
-extern int rb_hold_refresh, rb_held;   /* (xfbink.c: refreshes held back while asleep) */
+extern int rb_hold_refresh, rb_held, rb_cover_hold, rb_cover_held;   /* (xfbink.c: held while asleep or covered) */
+extern double rb_last_refresh_at;
+static double cover_refresh_due, cover_xrefresh_at, cover_batt_at;
 static void hold_release(const char *why) {
 	if (!rb_hold_refresh) return;
 	rb_hold_refresh = 0;
@@ -221,8 +223,12 @@ static void power0_missed_tick(void) {
 }
 void ui_wake_hook(void) {
 	hold_release("the wake");
-	redraw(slept ? RD_FAST : RD_FULL);
 	if (power0_owed) power0_due = now_ms() + POWER0_LATE_MS;   /* (any wake line: one under the sleep screen clears `slept` too) */
+	if (rb_cover_hold) {
+		slept = 0;   /* (covered by an Amazon modal/dialog: don't paint over it; vis 0 redraws once it's dismissed) */
+		return;
+	}
+	redraw(slept ? RD_FAST : RD_FULL);
 	if (slept) {
 		waking = 1, waking_t0 = now_ms(), waking_shown = 0;
 		ui_after_draw = waking_draw;
@@ -267,6 +273,7 @@ static void radio_tick(void) {   /* (ui_tick_hook) the 100 s, if the countdown h
 #define LATE_SS_S 6                     /* covered this soon after a wake: Amazon's sleep screen's window, late */
 int x_vis = -1;   /* (rossini.h) our window's last VisibilityNotify: -1 none yet (the Mac: always) */
 int x_covered(void) { return x_vis == 2; }
+int x_obscured(void) { return x_vis == 1 || x_vis == 2; }
 static int pk_ceded;   /* powerkey_cede (below): the button powerd's till the next wake, whoever wants it */
 void on_power(const char *what, int value) {
 	if (!strcmp(what, "radio")) {   /* (radio_main below: K = kind * 100 + value) */
@@ -285,8 +292,37 @@ void on_power(const char *what, int value) {
 		return;
 	}
 	if (!strcmp(what, "vis")) {   /* (input_main: our window's visibility, X's 0 seen · 1 partly · 2 entirely covered) */
+		int prev = x_vis;
 		if (value != x_vis) logm("x11: our window %s", value == 0 ? "seen" : value == 1 ? "partly covered" : "covered entirely");
 		x_vis = value;
+		if (value == 0) {
+			int was = rb_cover_hold, n = rb_cover_held;
+			rb_cover_hold = 0, rb_cover_held = 0, ui_hold_draw = 0, cover_refresh_due = 0;
+			if (was && n) logm("x11: seen again (%d refresh%s held back while covered)", n, n == 1 ? "" : "es");
+			if (was && !slept) redraw(lock_showing() ? RD_FULL : RD_FAST);
+		} else if (value == 1 || value == 2) {
+			if (!rb_cover_hold) rb_cover_held = 0;
+			rb_cover_hold = 1, ui_hold_draw = 1;
+			/* An Amazon modal (pillowAlert, power-hold Restart/Turn Off dialog, etc.) appeared over us while
+			 * awake: stop drawing to /dev/fb0 immediately so the dialog stays visible and tappable. If we drew
+			 * right before vis 1 arrived, trigger a one-shot xrefresh shortly so the dialog paints on top.
+			 * Also auto-dismiss ONLY Amazon's redundant low-battery alerts by exact alertId (never touching the
+			 * power-hold Restart/Turn Off dialog or any other system modal). */
+			if (value == 1 && !slept && prev != 1) {
+				double now = now_ms();
+				if (rb_last_refresh_at > 0 && now - rb_last_refresh_at < 2000 && now - cover_xrefresh_at > 5000)
+					cover_refresh_due = now + 300;
+				int pct = 0, chg = 0;
+				if (battery_now(&pct, &chg) && !chg && pct <= 15 && now - cover_batt_at > 10000) {
+					cover_batt_at = now;
+					logm("x11: partly covered at %d%% battery: dismissing Amazon low-battery alert if shown", pct);
+					run_bg("lipc-set-prop com.lab126.pillow pillowAlert "
+					       "'{\"clientParams\":{\"alertId\":\"primaryBattPercentLowAlert\",\"hide\":true}}' 2>/dev/null; "
+					       "lipc-set-prop com.lab126.pillow pillowAlert "
+					       "'{\"clientParams\":{\"alertId\":\"primaryBattPercentVeryLowAlert\",\"hide\":true}}' 2>/dev/null");
+				}
+			}
+		}
 		return;
 	}
 	if (!strcmp(what, "headset")) {   /* (extra_main: the program's own watcher) */
@@ -938,6 +974,14 @@ void ui_tick_hook(void) {
 	wake_watch_tick();
 	power0_missed_tick();   /* (a wake without its power 0: above) */
 	rb_x_events();       /* (winmgr's ping answered: xfbink.c) */
+	if (cover_refresh_due > 0 && now_ms() >= cover_refresh_due) {
+		cover_refresh_due = 0;
+		if (x_vis == 1 && !slept) {
+			cover_xrefresh_at = now_ms();
+			logm("x11: re-exposing covering dialog (xrefresh)");
+			run_bg("xrefresh -d :0.0 >/dev/null 2>&1");
+		}
+	}
 	if (up) status_tick();
 	if (up) front_check();
 	prog_tick();         /* (the program's: the CyberSlate's Calendar sync arrows, Night Shift, its sync) */

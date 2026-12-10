@@ -35,6 +35,7 @@ int (*agent_online)(void);
 char ag_conv[600], ag_book_file[600], ag_err_msg[600];
 static char stream[600];
 static char set_file[600];   /* the conversation's own settings, once it has begun (chats/current.set: llm.c's llm_chat_set) */
+static char src_file[600];   /* optional app seed key linking a chat back to its source item (e.g. journal:V-….wav) */
 static char book_dir[700], book_title[256];   /* (the first of the chat's items: the book, if one is there) */
 /* what the chat is about (2026-12-03, the user: "I guess we can add multiple items per chat"): chats/current.book, a
  * "DIR TAB TITLE" line each, the book first (at most one); added before the chat begins, never after it */
@@ -87,6 +88,7 @@ void ag_paths(void) {
 	else snprintf(stream, sizeof(stream), "%s/.stream", d);
 	snprintf(ag_book_file, sizeof(ag_book_file), "%s/current.book", d);
 	snprintf(set_file, sizeof(set_file), "%s/current.set", d);
+	snprintf(src_file, sizeof(src_file), "%s/current.src", d);
 }
 /* a filed chat's settings file: its .jsonl's name with .set */
 void ag_set_of(const char *jsonl, char *o, size_t n) {
@@ -99,6 +101,18 @@ void ag_set_move(const char *from_jsonl, const char *to_jsonl) {   /* (with its 
 	char a[700], b[700];
 	ag_set_of(from_jsonl, a, sizeof(a)), ag_set_of(to_jsonl, b, sizeof(b));
 	unlink(b);   /* (first: a turn's copy there, or an old one) */
+	rename(a, b);
+}
+void ag_src_of(const char *jsonl, char *o, size_t n) {   /* a chat's source seed key (.src beside .jsonl) */
+	snprintf(o, n, "%s", jsonl);
+	char *dot = strrchr(o, '.');
+	if (dot && !strcmp(dot, ".jsonl")) snprintf(dot, n - (size_t)(dot - o), ".src");
+	else snprintf(o + strlen(o), n - strlen(o), ".src");
+}
+void ag_src_move(const char *from_jsonl, const char *to_jsonl) {
+	char a[700], b[700];
+	ag_src_of(from_jsonl, a, sizeof(a)), ag_src_of(to_jsonl, b, sizeof(b));
+	unlink(b);
 	rename(a, b);
 }
 static void tps_forget(void);
@@ -344,14 +358,14 @@ void ag_archive_chat(void) {   /* the conversation, filed away (with its book); 
 	snprintf(cp, sizeof(cp), "%s.ctx", stream);
 	if (!ag_job_on(cur_link)) unlink(cp);   /* (the context indicator starts again) */
 	if (!ag_job_on(cur_link)) tps_forget();
-	if (ag_fsize(ag_conv) <= 0) { ag_versions_delete(ag_conv); unlink(set_file); ag_conv_voice = 0; ag_cur_forget(); return; }
+	if (ag_fsize(ag_conv) <= 0) { ag_versions_delete(ag_conv); unlink(set_file); unlink(src_file); ag_conv_voice = 0; ag_cur_forget(); return; }
 	char to[700];
 	int linked = 0;
 	if (cur_link[0] && same_file(ag_conv, cur_link)) linked = 1, snprintf(to, sizeof(to), "%s", cur_link);   /* (its turn's name: kept) */
 	else if (cur_link[0] && !ag_job_on(cur_link)) unlink(cur_link), snprintf(to, sizeof(to), "%s", cur_link);   /* (rewritten since) */
 	else archive_name(to, sizeof(to));
 	if (linked ? unlink(ag_conv) == 0 : rename(ag_conv, to) == 0) {
-		sidecar_write(to), ag_versions_move(ag_conv, to), ag_set_move(ag_conv, to);
+		sidecar_write(to), ag_versions_move(ag_conv, to), ag_set_move(ag_conv, to), ag_src_move(ag_conv, to);
 		snprintf(last_filed, sizeof(last_filed), "%s", to);
 		if (ag_conv_voice) { char m[720]; ag_voice_path(to, m, sizeof(m)); write_file(m, ""); }   /* (a call's: still one) */
 	}
@@ -384,7 +398,7 @@ static int restore_chat_for(const char *dir) {
 	snprintf(from, sizeof(from), "%s/%.17s.jsonl", d, best);
 	if (!ag_bring_in(from)) return 0;
 	unlink(side);
-	ag_versions_move(from, ag_conv), ag_set_move(from, ag_conv);
+	ag_versions_move(from, ag_conv), ag_set_move(from, ag_conv), ag_src_move(from, ag_conv);
 	logm("bookchat: the chat about %s is back (%s)", dir, best);
 	return 1;
 }
@@ -1945,7 +1959,7 @@ static void new_chat(int delete) {
 		snprintf(cp, sizeof(cp), "%s.ctx", stream);
 		unlink(cp);
 		if (unlink(ag_conv) == 0) logm("bookchat: the chat was deleted");
-		ag_versions_delete(ag_conv), unlink(set_file), tps_forget(), llm_next_reset();
+		ag_versions_delete(ag_conv), unlink(set_file), unlink(src_file), tps_forget(), llm_next_reset();
 	} else ag_archive_chat();
 	unlink(ag_book_file), ag_load_book_choice();
 	chat_over_reader = chat_over_app = 0;
@@ -3200,7 +3214,7 @@ void agent_start(const char *text) {
 	if (turn_pid <= 0) {
 		edit_end(0);
 		ag_archive_chat();
-		unlink(ag_book_file);
+		unlink(ag_book_file), unlink(src_file);
 		ag_load_book_choice();
 		ag_err_msg[0] = 0, ag_follow = 1, ag_pin = -1, ag_off = 0;
 		logm("bookchat: a new chat, its first message handed over (%zu characters)", strlen(text));
@@ -3214,7 +3228,7 @@ void agent_start(const char *text) {
  * `/voice-memo` skill, then our transcription, then the agent reply.. and we can just continue the conversation"): a new
  * chat whose first message is USER and its answer ANSWER (made earlier, by the app's own run), on the Studio's default,
  * open for the next question. Nothing is sent until the user writes */
-void agent_seed(const char *user, const char *answer) {
+void agent_seed(const char *user, const char *answer, const char *key) {
 	ag_paths();
 	if (turn_pid > 0) { toast("The Agent is still answering: try again in a moment"); return; }
 	edit_end(0);
@@ -3232,11 +3246,67 @@ void agent_seed(const char *user, const char *answer) {
 	json_put(&o, &l, &c, "}\n", 2);
 	if (!o || write_file(ag_conv, o) != 0) { free(o); toast("The chat couldn't be made"); return; }
 	free(o);
+	if (key && *key) write_file(src_file, key);
+	else unlink(src_file);
 	set_keep();   /* (its settings: what a new chat starts with, the Studio's default model) */
 	ag_load_transcript();
 	logm("bookchat: a chat begun by an app (%zu + %zu characters)", strlen(user), strlen(answer));
 	if (top() != &agent_screen) push(&agent_screen);
 	else redraw(RD_FAST);
+}
+static int src_matches(const char *path, const char *key) {
+	char b[256] = "";
+	if (read_file(path, b, sizeof(b)) <= 0) return 0;
+	b[strcspn(b, "\r\n")] = 0;
+	return !strcmp(b, key);
+}
+int agent_seeded_find(const char *key, char *out, size_t n) {
+	if (out && n) out[0] = 0;
+	if (!key || !*key) return 0;
+	ag_paths();
+	int count = 0;
+	time_t best_t = 0;
+	char best[64] = "";
+	struct stat st;
+	if (src_matches(src_file, key) && stat(ag_conv, &st) == 0 && st.st_size > 0) {
+		count++;
+		best_t = st.st_mtime;
+		best[0] = 0;   /* "" = current active chat */
+	}
+	char d[600];
+	snprintf(d, sizeof(d), "%s/chats", kapps_home);
+	DIR *dd = opendir(d);
+	struct dirent *de;
+	while (dd && (de = readdir(dd))) {
+		size_t dl = strlen(de->d_name);
+		if (dl < 5 || strcmp(de->d_name + dl - 4, ".src") || !strcmp(de->d_name, "current.src")) continue;
+		char sp[700], jp[700], jn[64];
+		snprintf(sp, sizeof(sp), "%s/%s", d, de->d_name);
+		if (!src_matches(sp, key)) continue;
+		snprintf(jn, sizeof(jn), "%.*s.jsonl", (int)(dl - 4), de->d_name);
+		snprintf(jp, sizeof(jp), "%s/%s", d, jn);
+		if (stat(jp, &st) != 0 || st.st_size <= 0) { unlink(sp); continue; }   /* orphan .src */
+		count++;
+		if (count == 1 || st.st_mtime > best_t) best_t = st.st_mtime, snprintf(best, sizeof(best), "%s", jn);
+	}
+	if (dd) closedir(dd);
+	if (count && out && n) snprintf(out, n, "%s", best);
+	return count;
+}
+int agent_seeded_resume(const char *key) {
+	char name[64] = "";
+	if (!agent_seeded_find(key, name, sizeof(name))) return 0;
+	ag_paths();
+	if (name[0]) {
+		if (turn_pid > 0) { toast("The Agent is still answering: try again in a moment"); return 1; }
+		edit_end(0);
+		if (!ag_reopen_name(name)) return 0;
+	}
+	ag_load_transcript();
+	logm("bookchat: resumed chat for %s (%s)", key, name[0] ? name : "current");
+	if (top() != &agent_screen) push(&agent_screen);
+	else redraw(RD_FAST);
+	return 1;
 }
 void agent_ask(const char *dir, const char *title) {
 	ag_paths();
@@ -3285,7 +3355,7 @@ void agent_open(const char *dir, const char *title, const char *name) {
 		if (name && *name) {
 			snprintf(from, sizeof(from), "%s/chats/%s.jsonl", kapps_home, name);
 			ag_sidecar_path(from, side, sizeof(side));
-			if (ag_bring_in(from)) unlink(side), ag_versions_move(from, ag_conv), ag_set_move(from, ag_conv);
+			if (ag_bring_in(from)) unlink(side), ag_versions_move(from, ag_conv), ag_set_move(from, ag_conv), ag_src_move(from, ag_conv);
 			else logm("bookchat: can't reopen %s", from);
 		}
 		snprintf(b, sizeof(b), "%s\t%s\n", dir, title);

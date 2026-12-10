@@ -708,7 +708,7 @@ def underline(d, m, k, x, top, y0, y1):
 # the memo's screen (2026-12-05): its words in a box of BOX_LINES lines that reads along; the brief under it
 BOX_PT, BOX_LINES, BRIEF_PT = 10.0, 4, 9.5
 TAIL_H = 16.0            # (the words' bubble's tail, under it: d.bubble, the chats')
-HOT_BRIEF, HOT_MORE, HOT_CONT, HOT_MAKE = 8, 9, 10, 11
+HOT_BRIEF, HOT_MORE, HOT_CONT, HOT_MAKE, HOT_RESUME = 8, 9, 10, 11, 12
 
 
 class VoiceEntryScreen(Screen):
@@ -836,9 +836,18 @@ class VoiceEntryScreen(Screen):
         # summary to be in a box … # Agent synopsis (Continue with Agent >) … Continue reading > (small along the
         # bottom right)")
         d.hline(x, x + w, y - 6, 1.5, LIGHT)
-        d.text_box(BOLD, 11, x, y + 8, w - 340, 60, LEFT, BLACK, "Agent synopsis")
+        has_chat = brief.ready(b) and a.chat_seeded_count(e.audio) > 0
+        if has_chat:
+            rw, nw, gap = 232, 156, 12
+            rx, nx = DW - MARGIN - rw, DW - MARGIN - rw - gap - nw
+            d.text_box(BOLD, 11, x, y + 8, nx - x - 10, 60, LEFT, BLACK, "Agent synopsis")
+            d.small_button(HOT_CONT, nx, y + 8, nw, 60, "New chat", 0)
+            d.small_button(HOT_RESUME, rx, y + 8, rw, 60, "Resume chat  ›", 1)
+        else:
+            d.text_box(BOLD, 11, x, y + 8, w - 340, 60, LEFT, BLACK, "Agent synopsis")
         if brief.ready(b):
-            d.small_button(HOT_CONT, DW - MARGIN - 330, y + 8, 330, 60, "Continue with Agent  ›", 1)
+            if not has_chat:
+                d.small_button(HOT_CONT, DW - MARGIN - 330, y + 8, 330, 60, "Continue with Agent  ›", 1)
             y += 76
             md = brief.markdown(b, "%s · %s" % (a.date_label(e.date), time_label(e.time)))
             c = a.rich_cuts(w, md, BRIEF_PT, 1.0)
@@ -883,6 +892,7 @@ class VoiceEntryScreen(Screen):
             self.player.shown = False; self.player.on_pos = None; a.push(WordsScreen, self.e, self.player); return
         if e.hot == HOT_MORE: a.push(BriefScreen, self.e); return
         if e.hot == HOT_CONT: self.player.stop(); continue_chat(a, self.e); return
+        if e.hot == HOT_RESUME: self.player.stop(); a.chat_resume(self.e.audio); return
         if e.hot == HOT_MAKE:
             if not a.wifi()[1]: a.toast("A brief needs Wi-Fi"); return
             p = brief_path(self.e.audio)
@@ -900,7 +910,7 @@ def continue_chat(a, e):
     b = load_brief(e.audio)
     if not brief.ready(b): return
     a.logm("journal: continued with the Agent (%s)" % e.audio)
-    a.chat_seeded(brief.chat_question(e.text, memo_label(e)), brief.markdown(b))
+    a.chat_seeded(brief.chat_question(e.text, memo_label(e)), brief.markdown(b), key=e.audio)
 
 
 class BriefScreen(kit.ListScreen):
@@ -908,14 +918,17 @@ class BriefScreen(kit.ListScreen):
     header's Continue (with the Agent)."""
     name, row_hot = "journal_brief", False
     PT, STEP = 11.0, 150.0
-    HOT_CONT_H = 9
+    HOT_CONT_H, HOT_RESUME_H = 9, 10
 
     def __init__(self, app, entry):
         kit.ListScreen.__init__(self, app)
         self.e = entry
 
     def header_title(self): return "Brief · %s" % time_label(self.e.time)
-    def buttons(self): return [("Continue", self.HOT_CONT_H)]
+    def buttons(self):
+        if self.app.chat_seeded_count(self.e.audio) > 0:
+            return [("Resume", self.HOT_RESUME_H), ("New", self.HOT_CONT_H)]
+        return [("Continue", self.HOT_CONT_H)]
     def md(self): return brief.markdown(load_brief(self.e.audio) or {})
 
     def items(self):
@@ -929,6 +942,7 @@ class BriefScreen(kit.ListScreen):
 
     def on_button(self, id):
         if id == self.HOT_CONT_H: continue_chat(self.app, self.e)
+        elif id == self.HOT_RESUME_H: self.app.chat_resume(self.e.audio)
 
 
 class WordsScreen(kit.ListScreen):

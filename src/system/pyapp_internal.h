@@ -187,6 +187,7 @@ void pa_snd_play_ctl(PyApp *a, const char *l, const jtok *t);
 void pa_snd_tone_cmd(PyApp *a, const char *l, const jtok *t);
 void pa_chat_about(PyApp *a, const char *l, const jtok *t);
 void pa_chat_seed(PyApp *a, const char *l, const jtok *t);
+void pa_chat_resume(PyApp *a, const char *l, const jtok *t);
 void pa_hand(PyApp *a, const char *l, const jtok *t);
 void pa_py_call(PyApp *a, const char *l, const jtok *t);
 void pa_py_call_ctl(PyApp *a, const char *l, const jtok *t, const char *c);

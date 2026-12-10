@@ -27,7 +27,9 @@
 #include <string.h>
 
 #include "abook.h"
+#include "agent.h"
 #include "apps.h"
+#include "call.h"
 #include "cfg.h"
 #include "rossini.h"
 #include "shell.h"
@@ -122,8 +124,10 @@ static const char *needed(void) {   /* the first need still standing, NULL none 
 		if (nd[i].open || nd[i].until > t) return nd[i].who;
 	return NULL;
 }
-static int sound(void) { return ab_state() == 1 || reader_listen_state() == 1 || speak_busy() || pinknoise_playing(); }   /* (Pink
-	Noise since 2026-11-21: Wi-Fi went off under it, the ~6 s headphone drop: the audit's B11) */
+static int sound(void) {
+	return ab_state() == 1 || reader_listen_state() == 1 || speak_busy() || pinknoise_playing() ||
+	       call_busy() || (pyapp_sound_busy() & 1);
+}   /* (Pink Noise since 2026-11-21, voice calls & live recordings since 2026-12-10: Wi-Fi off cuts BT SCO audio and kills the session) */
 static int ssh_up(void) {
 	char b[32];
 	return read_file("/var/run/kssh.pid", b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0;
@@ -161,14 +165,17 @@ void wifi_need_tick(void) {
 	int awake = rossini_awake();
 	if (!awake) { asleep_was = 1; return; }
 	int r = wifi_radio();
-	/* the app in front: a live one is a need while it's there */
-	const char *f = rossini_front_now();
+	/* the app in front: a live one is a need while it's there (also when Agent/Voice mode is pushed over an offline app like Journal) */
+	Screen *tb = top_base();
+	const char *f = (tb == &agent_screen || tb == &agent_call_screen || tb == &agent_home_screen) ? "chat" : rossini_front_now();
 	int is_live = f && *f && needs_net(f);
 	if (is_live && strcmp(live, f)) {
 		if (live[0]) wifi_need_off(live);
 		snprintf(live, sizeof(live), "%s", f);
 		wifi_need_on(live, 0, LINGER_APP);
 	} else if (!is_live && live[0]) wifi_need_off(live), live[0] = 0;
+	if (call_busy()) keep("a call", LINGER_APP);
+	if (pyapp_sound_busy() & 1) keep("a recording", 60000);
 	if (podcasts_net_busy()) keep("podcasts", 60000);
 	if (pyapp_net_busy()) keep("an app's request", 60000);   /* (a download going on after its app closed: YouTube's) */
 	/* on by something we didn't do (as we start, Amazon's side, a wake): a grace before it counts as idle */

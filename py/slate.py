@@ -1444,13 +1444,25 @@ class App:
         if start in ("chat", "voice"): m["start"] = start
         self._send(m)
 
-    def chat_seeded(self, user: str, answer: str) -> None:
+    def chat_seeded(self, user: str, answer: str, key: str = "") -> None:
         """The Agent opened over the app on a chat that has begun: USER its first message (a skill's "/name …" works),
         ANSWER the reply to it (one the app's own run made: agentkit.run_turn), the next question the user's. Nothing
-        is sent until they write. Only from the app in front."""
+        is sent until they write. Optional KEY tags the chat so chat_seeded_count(KEY) / chat_resume(KEY) can reopen
+        it later instead of starting a fresh fork. Only from the app in front."""
         name = "chat-seed.json"
-        with open(os.path.join(self.data, name), "w", encoding="utf-8") as f: json.dump({"user": user, "answer": answer}, f, ensure_ascii=False)
+        payload: dict[str, str] = {"user": user, "answer": answer}
+        if key: payload["key"] = key
+        with open(os.path.join(self.data, name), "w", encoding="utf-8") as f: json.dump(payload, f, ensure_ascii=False)
         self._send({"c": "chat_seed", "file": name})
+
+    def chat_seeded_count(self, key: str) -> int:
+        """Number of Agent chats previously seeded with KEY by this app (0 when none exist or in a sandboxed check)."""
+        if not key: return 0
+        return int(self._ask("chat_seeded", [[key]])[0] or 0)
+
+    def chat_resume(self, key: str) -> None:
+        """Reopen the newest Agent chat previously seeded with KEY by this app. Only from the app in front."""
+        if key: self._send({"c": "chat_resume", "key": key})
 
     def speak_stop(self) -> None:
         """Stop what speak() is saying (its ON is not called)."""

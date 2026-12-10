@@ -370,7 +370,8 @@ int depth_drawn(void) {
 void redraw(int how) {
 	if (how > pending) pending = how;
 }
-int redraw_pending(void) { return pending != RD_NONE; }
+int ui_hold_draw;   /* (ui.h) 1 while covered by another X window (Amazon modal / sleep screen): skip drawing to fb */
+int redraw_pending(void) { return pending != RD_NONE || ui_hold_draw; }
 void redraw_overlay(void) {
 	Screen *t = top();
 	if (t && t->overlay && t->area && pending == RD_NONE) overlay_fresh = 1;
@@ -413,6 +414,7 @@ static void draw_stack(void) {
 }
 void (*ui_after_draw)(void);   /* (app) drawn over every full redraw, after the screens: rossini's "Waking…" pill */
 static void do_redraw(void) {
+	if (ui_hold_draw) return;
 	int how = pending;
 	pending = RD_NONE;
 	if (!sp || how == RD_NONE) return;
@@ -442,7 +444,7 @@ static void do_redraw(void) {
 /* everything drawn again, but only R refreshed (GL16): a small thing over the screen taken away. A full redraw on its
  * way does it instead */
 void redraw_area(Rect r) {
-	if (!sp || pending != RD_NONE) return;
+	if (!sp || redraw_pending()) return;
 	draw_stack();
 	if (ui_after_draw) ui_after_draw();
 	update(r, WF_GL16, 0);

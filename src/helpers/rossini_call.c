@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -36,6 +37,7 @@
 #include "mic_wave.h"
 #include "sco_session.h"
 #include "third_party/sonic.h"
+#include "toolkit/json.h"
 #define ROSSINI_HELPER_ONLY
 #include "system/llm_core.h"
 
@@ -213,7 +215,9 @@ static void set_state(int s)       /* (under mu) */
 static int16_t utt[UTT_MAX], utt_copy[UTT_MAX];   /* (copy: the phrase handed over, while the next is heard) */
 static size_t nutt, ncopy;
 static int utt_ready, answer_done = 1;
-static int sq_head, sq_len;   /* (mu) the sentences waiting to be said (sentq, below) */
+typedef struct SentNode { char *text; unsigned turn; struct SentNode *next; } SentNode;
+static SentNode *sq_head, *sq_tail;   /* (mu) the sentences waiting to be said (unbounded list: long replies never drop) */
+static int sq_len;                    /* (mu) */
 static int barge_held, barge_state, barge_hangup, utt_barge;   /* (mu) paused by a barge-in (barge_hold, below); the
 		state and the hang-up it paused; the phrase handed is the barge-in's */
 static char *first_msg;
@@ -227,14 +231,27 @@ static size_t pre_pos;
 #define TXQ (16000 * 60)
 static int16_t txq[TXQ];
 static size_t tx_head, tx_len;     /* (under mu) */
+static int tx_waiting;             /* (under mu) threads waiting for room / lookahead drain in txq */
 static double tx_busy_until;       /* sco_now() when the last queued sample will have been heard */
 static void tx_push(const int16_t *s, size_t n, unsigned for_turn)
 {
+	size_t off = 0;
 	pthread_mutex_lock(&mu);
-	if (for_turn == turn)
-		for (size_t i = 0; i < n && tx_len < TXQ; i++)
-			txq[(tx_head + tx_len++) % TXQ] = s[i];
-	pthread_cond_broadcast(&cv);
+	while (off < n && for_turn == turn && !quitting) {
+		while (tx_len >= TXQ && for_turn == turn && !quitting) {
+			tx_waiting++;
+			pthread_cond_wait(&cv, &mu);
+			tx_waiting--;
+		}
+		if (for_turn != turn || quitting)
+			break;
+		size_t room = TXQ - tx_len;
+		size_t take = n - off < room ? n - off : room;
+		for (size_t i = 0; i < take; i++)
+			txq[(tx_head + tx_len++) % TXQ] = s[off + i];
+		off += take;
+		pthread_cond_broadcast(&cv);
+	}
 	pthread_mutex_unlock(&mu);
 }
 /* the mute switch's sound (push to talk): two short notes, rising at `talk` (unmuted), falling when the phrase ends
@@ -275,6 +292,8 @@ static void *tx_main(void *arg)
 		for (size_t i = 0; i < per; i++)
 			pcm[i] = txq[tx_head], tx_head = (tx_head + 1) % TXQ, tx_len--;
 		tx_busy_until = sco_now() + (double)tx_len / sco_tx_rate() + 0.15;
+		if (tx_waiting > 0 && tx_len < TXQ - per * 4)
+			pthread_cond_broadcast(&cv);
 		pthread_mutex_unlock(&mu);
 		sco_tx_packet(&tx, pcm, air);
 		if (write(sco_fd, air, 60) != 60 && errno != EINTR)
@@ -300,9 +319,57 @@ static void *tx_main(void *arg)
 #define FRAMES_PTT 10   /* (push to talk: you meant to speak, so a tenth of a second of sure voice is enough) */
 static int waves;   /* --wave */
 static int ptt;     /* (mu) push to talk: `talk` begins a phrase and `send` ends it; the voice alone starts nothing */
-static int utt_hold, send_req;   /* (mu) the phrase handed is a held one (`pause`: written out, kept, not answered); `send` asked */
-static char held[8000];          /* (mu) the held phrases' words so far, for `send` */
+static int send_req;   /* (mu) `send` asked: flush all held chunks and send */
+typedef struct HoldChunk { int16_t *pcm; size_t n; int cont; struct HoldChunk *next; } HoldChunk;
+static HoldChunk *hq_head, *hq_tail;   /* (mu) FIFO of PTT chunks waiting to transcribe (survives >30 s holds & quick taps) */
+static int hold_pending, hold_chunked; /* (mu) chunks queued + transcribing; 1 if a 30 s chunk already flushed in this hold */
+static char *held;                     /* (mu) dynamically-grown accumulated PTT words for `send` */
+static size_t held_len, held_cap;
 static int voiced, quiet, sure;   /* (mu) the VAD's run of voice, of quiet, and the sure voice in the phrase */
+static void held_append(const char *s)   /* (under mu) */
+{
+	size_t sl = strlen(s), need = held_len + sl + (held_len ? 2 : 1);
+	if (need > held_cap) {
+		size_t c = held_cap ? held_cap * 2 : 4096;
+		while (c < need)
+			c *= 2;
+		char *x = realloc(held, c);
+		if (!x)
+			return;
+		held = x, held_cap = c;
+	}
+	if (held_len)
+		held[held_len++] = ' ';
+	memcpy(held + held_len, s, sl + 1);
+	held_len += sl;
+}
+static void hold_enqueue(const int16_t *pcm, size_t n, int cont)   /* (under mu) */
+{
+	HoldChunk *hc = malloc(sizeof *hc);
+	int16_t *cp = hc ? malloc(n * sizeof *cp) : NULL;
+	if (!hc || !cp) {
+		free(hc), free(cp);
+		return;
+	}
+	memcpy(cp, pcm, n * sizeof *cp);
+	hc->pcm = cp, hc->n = n, hc->cont = cont, hc->next = NULL;
+	if (hq_tail)
+		hq_tail->next = hc;
+	else hq_head = hc;
+	hq_tail = hc;
+	hold_pending++;
+	say("holding %d", hold_pending);
+	pthread_cond_broadcast(&cv);
+}
+static void sent_clear(void)   /* (under mu) drop queued sentences on cut-in or exit */
+{
+	while (sq_head) {
+		SentNode *n = sq_head;
+		sq_head = n->next;
+		free(n->text), free(n);
+	}
+	sq_tail = NULL, sq_len = 0;
+}
 /* A barge-in is a pause until your words come (2026-12-04, the user: "it will think that it's hearing voice and kind of
  * cut the agent off, but then it doesn't actually find any voice. No words come back and then it just resumes, but the
  * agent doesn't resume what they were saying … if no words come back, it should just resume the agent"): what it says
@@ -315,6 +382,8 @@ static void cut_in(void)   /* (under mu) what it is saying or about to say stops
 		say("cut");
 	barge_held = 0;
 	turn++, tx_len = 0;
+	sent_clear();
+	pthread_cond_broadcast(&cv);
 	kill_kids();
 }
 static void barge_hold(void)   /* (under mu) a barge-in: what it says pauses (a second one before the first's words: a cut) */
@@ -340,14 +409,14 @@ static void phrase_begin(void)   /* (under mu) a phrase from here, the 0.3 s bef
 	for (size_t i = 0; i < PRE; i++)
 		utt[nutt++] = pre[(pre_pos + i) % PRE];
 	hangup = 0;   /* (you went on: the call doesn't end under you) */
-	quiet = 0, sure = voiced;
+	quiet = 0, sure = voiced, hold_chunked = 0;
 	set_state(HEARING);
 }
 static void phrase_end(int need)   /* (under mu) handed over when there is enough of it and NEED frames were sure voice */
 {
 	if (nutt > PRE + 16000 / 3 && sure >= need) {
 		memcpy(utt_copy, utt, nutt * sizeof utt[0]), ncopy = nutt;
-		utt_ready = 1, utt_hold = 0, utt_barge = barge_held;
+		utt_ready = 1, utt_barge = barge_held;
 		if (!barge_held)
 			turn++;   /* (a barge-in's: the answer's turn is ended only once its words have come) */
 		set_state(THINKING);
@@ -361,19 +430,28 @@ static void phrase_end(int need)   /* (under mu) handed over when there is enoug
 	}
 	nutt = 0, voiced = 0;
 }
+static void phrase_chunk(void)   /* (under mu) PTT reached UTT_MAX while still held: flush chunk cleanly and keep hearing */
+{
+	if (nutt > 0 && sure >= FRAMES_PTT) {
+		hold_enqueue(utt, nutt, hold_chunked);
+		hold_chunked = 1;
+	}
+	nutt = 0, sure = 0, voiced = 0, quiet = 0;
+}
 static void phrase_hold(void)   /* (under mu) a held phrase ends (`pause`, `send`): written out and kept, not answered */
 {
 	if (barge_held)   /* (push to talk turned on while a barge-in was being heard: you meant it) */
 		cut_in();
 	cue(0);
-	if (nutt > PRE + 16000 / 5 && sure >= FRAMES_PTT) {
-		memcpy(utt_copy, utt, nutt * sizeof utt[0]), ncopy = nutt;
-		utt_ready = 1, utt_hold = 1;
-		pthread_cond_broadcast(&cv);
+	if (hold_chunked) {
+		if (nutt > 16000 / 5 && sure >= FRAMES_PTT / 2)
+			hold_enqueue(utt, nutt, 1);
+	} else if (nutt > PRE + 16000 / 5 && sure >= FRAMES_PTT) {
+		hold_enqueue(utt, nutt, 0);
 	} else
 		say("unheard");
 	set_state(LISTENING);
-	nutt = 0, voiced = 0;
+	nutt = 0, voiced = 0, hold_chunked = 0;
 }
 static void *rx_main(void *arg)
 {
@@ -440,13 +518,16 @@ static void *rx_main(void *arg)
 			quiet = v < 0.35f ? quiet + 1 : 0;
 			if (state == HEARING && v >= VAD_SURE && sco_now() >= cue_until)
 				sure++;
-			/* (push to talk: the voice starts nothing and cuts nothing; the phrase ends at `send`, or when full) */
-			if (!ptt && ((state == LISTENING && voiced >= FRAMES_START) || (talking_back && voiced >= FRAMES_BARGE))) {
+			/* (push to talk: never cuts off or auto-sends at 30 s — flushes chunks seamlessly while held) */
+			if (ptt) {
+				if (state == HEARING && nutt >= UTT_MAX)
+					phrase_chunk();
+			} else if ((state == LISTENING && voiced >= FRAMES_START) || (talking_back && voiced >= FRAMES_BARGE)) {
 				if (talking_back)   /* barge-in: the answer pauses (it goes once your words come) */
 					barge_hold();
 				phrase_begin();
-			} else if (state == HEARING && (nutt >= UTT_MAX || (!ptt && quiet >= (sure < FRAMES_SHORT ? FRAMES_END_SHORT : FRAMES_END))))
-				phrase_end(ptt ? FRAMES_PTT : FRAMES_SURE);   /* (a phrase: enough of it, and sure enough) */
+			} else if (state == HEARING && (nutt >= UTT_MAX || quiet >= (sure < FRAMES_SHORT ? FRAMES_END_SHORT : FRAMES_END)))
+				phrase_end(FRAMES_SURE);   /* (a phrase: enough of it, and sure enough) */
 		}
 		pthread_mutex_unlock(&mu);
 	}
@@ -635,6 +716,7 @@ static const char *MEDIUM =
 	"didn't hear the rest.\n"
 	"- Each thing they say ends with the local time it was said at, in brackets: use it for dates and times, and "
 	"don't read it out.\n"
+	"- Speak only your direct answer to the user: never narrate your thinking, plan, or tool use aloud, and don't call tools unless you actually need external information or to add a calendar/to-do item.\n"
 	"- Ask a short follow-up question when it helps the conversation along; don't end every reply with one.";
 
 static void system_text(Buf *sy)   /* the medium's rules, then the caller's, then the one rule again (last: a long book or
@@ -726,16 +808,22 @@ static char *claude_body(void)
 }
 
 /* ---- speaking: sentences to ABVStudio's voice, its 24 kHz PCM down to the link's rate (8 or 16 kHz) --------------------- */
-#define SQ 64
-static char *sentq[SQ];
-static unsigned sentq_turn[SQ];
 static void sent_push(const char *s, unsigned for_turn)
 {
 	pthread_mutex_lock(&mu);
-	if (for_turn == turn && sq_len < SQ) {
-		int i = (sq_head + sq_len++) % SQ;
-		sentq[i] = strdup(s), sentq_turn[i] = for_turn;
-		pthread_cond_broadcast(&cv);
+	if (for_turn == turn && !quitting) {
+		SentNode *n = malloc(sizeof *n);
+		char *cp = n ? strdup(s) : NULL;
+		if (n && cp) {
+			n->text = cp, n->turn = for_turn, n->next = NULL;
+			if (sq_tail)
+				sq_tail->next = n;
+			else sq_head = n;
+			sq_tail = n, sq_len++;
+			pthread_cond_broadcast(&cv);
+		} else {
+			free(n), free(cp);
+		}
 	}
 	pthread_mutex_unlock(&mu);
 }
@@ -823,7 +911,7 @@ static void speak(const char *text, unsigned for_turn)
 	}
 	close(fd);
 	free(j.s);
-	char *const av[] = {"curl", "-sS", "-f", "-N", "-m", "60", "-H", "@" HDR_ABV, "-H", "content-type: application/json",
+	char *const av[] = {"curl", "-sS", "-f", "-N", "-m", "120", "-H", "@" HDR_ABV, "-H", "content-type: application/json",
 			    "--data-binary", "@" TTS_JSON, tts_url, NULL};
 	int rfd;
 	pid_t pid = curl_start(av, &rfd);
@@ -875,17 +963,29 @@ static void speak(const char *text, unsigned for_turn)
 static void *tts_main(void *arg)
 {
 	(void)arg;
+	size_t lookahead = (size_t)sco_tx_rate() * 20;   /* keep ~20 s buffered ahead, leaving 40 s of TXQ headroom */
 	for (;;) {
 		pthread_mutex_lock(&mu);
-		while (!quitting && (!sq_len || barge_held))
+		while (!quitting && (!sq_head || barge_held || (sq_head->turn == turn && tx_len > lookahead))) {
+			int waited = sq_head && sq_head->turn == turn && tx_len > lookahead;
+			if (waited)
+				tx_waiting++;
 			pthread_cond_wait(&cv, &mu);
+			if (waited)
+				tx_waiting--;
+		}
 		if (quitting) {
 			pthread_mutex_unlock(&mu);
 			return NULL;
 		}
-		char *s = sentq[sq_head];
-		unsigned t = sentq_turn[sq_head];
-		sq_head = (sq_head + 1) % SQ, sq_len--;
+		SentNode *node = sq_head;
+		sq_head = node->next;
+		if (!sq_head)
+			sq_tail = NULL;
+		sq_len--;
+		char *s = node->text;
+		unsigned t = node->turn;
+		free(node);
 		int live = t == turn;
 		if (live && state == THINKING)
 			set_state(SPEAKING);
@@ -956,63 +1056,120 @@ static size_t sentence_end(const char *s, size_t n, int first)
 }
 static void claude_turn(unsigned my_turn);
 static void tools_run(unsigned my_turn, const char *said);
-/* a Studio model's stream (chat completions' SSE, read without a parser, as Claude's is) */
-static const char *key_str(const char *l, const char *key)   /* "KEY":"… in L as a key of its own (not reasoning_KEY): its
-									string's first character; NULL */
+/* Streaming stripper for inline <think>...</think> and <thought>...</thought> blocks in delta.content */
+typedef struct { int in_think, skip_ws; char tag[16]; size_t tn; } ThinkFilter;
+static int tag_prefix(const char *s, size_t n, const char *lit) { return n <= strlen(lit) && strncasecmp(s, lit, n) == 0; }
+static void think_feed(ThinkFilter *tf, const char *in, Buf *out)
 {
-	char k[40];
-	snprintf(k, sizeof k, "\"%s\":\"", key);
-	for (const char *p = strstr(l, k); p; p = strstr(p + 1, k))
-		if (p > l && (p[-1] == '{' || p[-1] == ',' || p[-1] == ' '))
-			return p + strlen(k);
-	return NULL;
-}
-static const char *json_close(const char *p)   /* P at a [ or {: just past the one that closes it (strings skipped); NULL */
-{
-	int depth = 0, str = 0;
-	for (; *p; p++) {
-		if (str) {
-			if (*p == '\\' && p[1])
-				p++;
-			else if (*p == '"')
-				str = 0;
-		} else if (*p == '"')
-			str = 1;
-		else if (*p == '[' || *p == '{')
-			depth++;
-		else if ((*p == ']' || *p == '}') && --depth == 0)
-			return p + 1;
-	}
-	return NULL;
-}
-/* a delta's tool_calls: each by its index, its id and name when they come, its arguments a piece at a time (PIECE: room) */
-static void oai_tool_calls(const char *l, char *piece, size_t pn)
-{
-	const char *a = strstr(l, "\"tool_calls\":["), *end;
-	if (!a || !(end = json_close(a + 13)))
-		return;
-	for (const char *p = a + 14; p < end;) {
-		while (p < end && *p != '{')
-			p++;
-		const char *e = p < end ? json_close(p) : NULL;
-		if (!e || e > end)
-			break;
-		char *one = strndup(p, (size_t)(e - p)), *ix = one ? strstr(one, "\"index\":") : NULL;
-		int i = ix ? atoi(ix + 8) : 0;
-		if (one && i >= 0 && i < NTOOL) {
-			for (; ntc <= i; ntc++)
-				memset(&tc[ntc], 0, sizeof tc[ntc]);
-			const char *v;
-			if ((v = key_str(one, "id")))
-				json_unstr(v, tc[i].id, sizeof tc[i].id);
-			if ((v = key_str(one, "name")))
-				json_unstr(v, tc[i].name, sizeof tc[i].name);
-			if ((v = key_str(one, "arguments")))
-				json_unstr(v, piece, pn), bputs(&tc[i].in, piece);
+	for (const char *p = in; *p; p++) {
+		char c = *p;
+		if (tf->tn) {
+			if (tf->tn < sizeof tf->tag - 1)
+				tf->tag[tf->tn++] = c, tf->tag[tf->tn] = 0;
+			int open_m = !tf->in_think && (tag_prefix(tf->tag, tf->tn, "<think>") || tag_prefix(tf->tag, tf->tn, "<thought>"));
+			int close_m = tf->in_think && (tag_prefix(tf->tag, tf->tn, "</think>") || tag_prefix(tf->tag, tf->tn, "</thought>"));
+			if (open_m) {
+				if (!strcasecmp(tf->tag, "<think>") || !strcasecmp(tf->tag, "<thought>"))
+					tf->in_think = 1, tf->tn = 0;
+				continue;
+			}
+			if (close_m) {
+				if (!strcasecmp(tf->tag, "</think>") || !strcasecmp(tf->tag, "</thought>"))
+					tf->in_think = 0, tf->skip_ws = 1, tf->tn = 0;
+				continue;
+			}
+			if (!tf->in_think)
+				bput(out, tf->tag, tf->tn - (c == '<' ? 1 : 0));
+			if (c == '<')
+				tf->tag[0] = '<', tf->tn = 1, tf->tag[1] = 0;
+			else tf->tn = 0;
+			continue;
 		}
-		free(one);
-		p = e;
+		if (c == '<') {
+			tf->tag[0] = '<', tf->tn = 1, tf->tag[1] = 0;
+			continue;
+		}
+		if (tf->in_think)
+			continue;
+		if (tf->skip_ws) {
+			if (c == ' ' || c == '\n' || c == '\r' || c == '\t')
+				continue;
+			tf->skip_ws = 0;
+		}
+		bput(out, &c, 1);
 	}
+}
+static void think_flush(ThinkFilter *tf, Buf *out)
+{
+	if (!tf->in_think && tf->tn)
+		bput(out, tf->tag, tf->tn);
+	tf->tn = 0;
+}
+/* a Studio model's SSE line parsed with json_parse: reads only choices[0].delta.content and delta.tool_calls
+ * (never delta.reasoning_content / delta.reasoning), plus strips inline <think> blocks */
+static int oai_sse_line(const char *l, Buf *clean, char *piece, size_t pn, char *err, size_t errn, ThinkFilter *tf)
+{
+	const char *d = l;
+	if (!strncmp(d, "data:", 5)) {
+		d += 5;
+		while (*d == ' ')
+			d++;
+		if (!strcmp(d, "[DONE]"))
+			return 0;
+	} else if (d[0] != '{')
+		return 0;
+	static jtok t[512];
+	int nt = json_parse(d, strlen(d), t, 512);
+	if (nt < 1 || t[0].type != J_OBJ)
+		return 0;
+	int er = json_get(d, t, 0, "error");
+	if (er >= 0) {
+		int em = t[er].type == J_OBJ ? json_get(d, t, er, "message") : er;
+		if (em >= 0 && t[em].type == J_STR)
+			json_str(d, t, em, err, errn);
+		else snprintf(err, errn, "Your Studio refused it");
+		return 0;
+	}
+	int ch = json_get(d, t, 0, "choices");
+	int c0 = ch >= 0 && t[ch].type == J_ARR ? json_at(t, ch, 0) : -1;
+	int delta = c0 >= 0 && t[c0].type == J_OBJ ? json_get(d, t, c0, "delta") : -1;
+	if (delta < 0 || t[delta].type != J_OBJ)
+		return 0;
+	int tcs = json_get(d, t, delta, "tool_calls");
+	for (int j = 0; tcs >= 0 && t[tcs].type == J_ARR && j < t[tcs].size; j++) {
+		int c = json_at(t, tcs, j);
+		if (c < 0 || t[c].type != J_OBJ)
+			continue;
+		int ix = json_get(d, t, c, "index");
+		int i = ix >= 0 ? (int)json_int(d, t, ix) : 0;
+		if (i < 0 || i >= NTOOL)
+			continue;
+		for (; ntc <= i; ntc++)
+			memset(&tc[ntc], 0, sizeof tc[ntc]);
+		int id = json_get(d, t, c, "id");
+		if (id >= 0 && t[id].type == J_STR)
+			json_str(d, t, id, tc[i].id, sizeof tc[i].id);
+		int fn = json_get(d, t, c, "function");
+		if (fn >= 0 && t[fn].type == J_OBJ) {
+			int nm = json_get(d, t, fn, "name");
+			int ag = json_get(d, t, fn, "arguments");
+			if (nm >= 0 && t[nm].type == J_STR)
+				json_str(d, t, nm, tc[i].name, sizeof tc[i].name);
+			if (ag >= 0 && t[ag].type == J_STR) {
+				json_str(d, t, ag, piece, pn);
+				bputs(&tc[i].in, piece);
+			}
+		}
+	}
+	int ct = json_get(d, t, delta, "content");
+	if (ct >= 0 && t[ct].type == J_STR) {
+		json_str(d, t, ct, piece, pn);
+		if (piece[0]) {
+			think_feed(tf, piece, clean);
+			return clean->n > 0;
+		}
+	}
+	return 0;
 }
 static void converse(unsigned my_turn, size_t n, int barge)
 {
@@ -1235,7 +1392,8 @@ static void claude_turn(unsigned my_turn)
 		pthread_mutex_unlock(&mu);
 		return;
 	}
-	Buf line = {0}, pend = {0}, all = {0};
+	Buf line = {0}, pend = {0}, all = {0}, clean = {0};
+	ThinkFilter tf = {0};
 	char buf[8192], piece[8192], err[300] = "";
 	int first = 1, end_asked = 0, in_end = 0;   /* end_call in this answer; its (empty) input is coming */
 	ssize_t r;
@@ -1249,16 +1407,12 @@ static void claude_turn(unsigned my_turn)
 			static const char TD[] = "\"type\":\"text_delta\",\"text\":\"";
 			static const char PJ[] = "\"type\":\"input_json_delta\",\"partial_json\":\"";
 			const char *tx = strstr(l, TD), *pj = strstr(l, PJ);
-			if (oai) {   /* a Studio model's: delta.content (its words), delta.tool_calls, an error */
-				int data = !strncmp(l, "data:", 5);
-				const char *ct = data ? key_str(l, "content") : NULL;
-				if (data && strstr(l, "\"tool_calls\":["))
-					oai_tool_calls(l, piece, sizeof piece);
-				if ((l[0] == '{' || data) && strstr(l, "\"error\"")) {
-					const char *m = key_str(l, "message");
-					json_unstr(m ? m : "Your Studio refused it\"", err, sizeof err);
-				} else if (ct)
-					json_unstr_(ct, piece, sizeof piece, 1), words(&pend, &all, piece, &first, my_turn);
+			if (oai) {   /* a Studio model's: delta.content (ignoring reasoning_content), delta.tool_calls, an error */
+				clean.n = 0;
+				if (clean.s)
+					clean.s[0] = 0;
+				if (oai_sse_line(l, &clean, piece, sizeof piece, err, sizeof err, &tf))
+					words(&pend, &all, clean.s, &first, my_turn);
 				line.n = 0;
 				if (line.s)
 					line.s[0] = 0;
@@ -1298,6 +1452,15 @@ static void claude_turn(unsigned my_turn)
 		}
 	}
 	int cst = curl_end(pid, rfd);
+	if (oai) {
+		clean.n = 0;
+		if (clean.s)
+			clean.s[0] = 0;
+		think_flush(&tf, &clean);
+		if (clean.n)
+			words(&pend, &all, clean.s, &first, my_turn);
+	}
+	free(clean.s);
 	if (pend.n && pend.s[0]) {
 		char plain[8192];
 		speakable(pend.s, plain, sizeof plain);
@@ -1354,18 +1517,47 @@ static void *worker_main(void *arg)
 	(void)arg;
 	for (;;) {
 		pthread_mutex_lock(&mu);
-		while (!quitting && !utt_ready && !first_msg && !send_req)
+		while (!quitting && !utt_ready && !first_msg && !hq_head && !send_req)
 			pthread_cond_wait(&cv, &mu);
 		if (quitting) {
 			pthread_mutex_unlock(&mu);
 			return NULL;
 		}
+		/* Always drain queued PTT hold chunks first so every spoken chunk is transcribed before `send` */
+		if (hq_head) {
+			HoldChunk *hc = hq_head;
+			hq_head = hc->next;
+			if (!hq_head)
+				hq_tail = NULL;
+			pthread_mutex_unlock(&mu);
+			char said[4000];
+			int cont = hc->cont;
+			write_utt(hc->pcm, hc->n);
+			free(hc->pcm), free(hc);
+			int bad = transcribe(said, sizeof said) || !said[0];
+			pthread_mutex_lock(&mu);
+			if (hold_pending > 0)
+				hold_pending--;
+			say("holding %d", hold_pending);
+			if (bad) {
+				if (!held_len && !hold_pending)
+					say("unheard");
+			} else {
+				held_append(said);
+				say(cont ? "heard+ %s" : "heard %s", said);
+			}
+			pthread_mutex_unlock(&mu);
+			continue;
+		}
 		char *fm = first_msg;
 		int fk = first_kind;
 		first_msg = NULL;
 		if (!fm && !utt_ready) {   /* `send`, with every held phrase written out: what was kept is the turn */
-			char *all = held[0] ? strdup(held) : NULL;
-			held[0] = 0, send_req = 0;
+			char *all = held && held_len ? strdup(held) : NULL;
+			held_len = 0;
+			if (held)
+				held[0] = 0;
+			send_req = 0;
 			unsigned st = turn;
 			if (all)
 				set_state(THINKING);
@@ -1377,7 +1569,7 @@ static void *worker_main(void *arg)
 			}
 			continue;
 		}
-		int hold = !fm && utt_hold, barge = !fm && !hold && utt_barge;
+		int barge = !fm && utt_barge;
 		if (!fm)
 			utt_ready = 0;
 		unsigned t = turn;
@@ -1385,22 +1577,6 @@ static void *worker_main(void *arg)
 		if (fm)
 			set_state(THINKING);
 		pthread_mutex_unlock(&mu);
-		if (hold) {   /* a held phrase: its words shown and kept for `send` */
-			char said[4000];
-			write_utt(utt_copy, n);
-			int bad = transcribe(said, sizeof said) || !said[0];
-			pthread_mutex_lock(&mu);
-			if (bad)
-				say("unheard");
-			else {
-				size_t k = strlen(held);
-				if (k + strlen(said) + 2 < sizeof held)
-					snprintf(held + k, sizeof held - k, "%s%s", k ? " " : "", said);
-				say("heard %s", said);
-			}
-			pthread_mutex_unlock(&mu);
-			continue;
-		}
 		if (fm) {   /* (what the app handed: the call's first turn, as if said) */
 			if (fk != 1)
 				say(fk == 2 ? "typed %s" : "you %s", fm);
@@ -1523,7 +1699,7 @@ int main(int argc, char **argv)
 					} else if (!strncmp(l, "ptt ", 4)) {   /* push to talk on or off (a phrase being heard goes on) */
 						pthread_mutex_lock(&mu);
 						ptt = l[4] == '1';
-						if (!ptt && held[0])   /* (words held and not sent: answered now, the voice's turns from here) */
+						if (!ptt && (held_len || hq_head))   /* (words held and not sent: answered now, the voice's turns from here) */
 							send_req = 1, pthread_cond_broadcast(&cv);
 						say("note push to talk %s", ptt ? "on" : "off");
 						pthread_mutex_unlock(&mu);
@@ -1583,6 +1759,14 @@ int main(int argc, char **argv)
 	}
 	pthread_mutex_lock(&mu);
 	turn++, tx_len = 0;
+	sent_clear();
+	while (hq_head) {
+		HoldChunk *hc = hq_head;
+		hq_head = hc->next;
+		free(hc->pcm), free(hc);
+	}
+	hq_tail = NULL;
+	free(held), held = NULL, held_len = held_cap = 0;
 	pthread_cond_broadcast(&cv);
 	pthread_mutex_unlock(&mu);
 	kill_kids();

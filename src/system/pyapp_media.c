@@ -445,21 +445,33 @@ void pa_chat_about(PyApp *a, const char *l, const jtok *t) {	char file[120] = ""
 	else agent_article(dir, title[0] ? title : "Article");
 }
 /* {"c":"chat_seed","file":NAME} (2026-12-05, Journal's Continue with Agent): NAME (a file at the top of its data folder,
- * {"user": TEXT, "answer": TEXT}, 1 MB at most) as a chat in the Agent that has begun: that question and that answer,
- * the next question the user's. Only from the app in front; not on the check's run */
-void pa_chat_seed(PyApp *a, const char *l, const jtok *t) {	char file[120] = "", dd[700], p[900];
+ * {"user": TEXT, "answer": TEXT[, "key": K]}, 1 MB at most) as a chat in the Agent that has begun: that question and that answer,
+ * the next question the user's. Optional KEY links the chat so the app can resume it later. Only from the app in front; not on the check's run */
+void pa_chat_seed(PyApp *a, const char *l, const jtok *t) {	char file[120] = "", dd[700], p[900], key[160] = "", tag[220] = "";
 	int k = json_get(l, t, 0, "file");
 	if (k >= 0) json_str(l, t, k, file, sizeof(file));
 	if (pa_sandboxed() || !a->visible || !file[0] || strchr(file, '/') || file[0] == '.') { pa_log(a, "chat_seed: refused (%s)", file); return; }
 	pa_data(a->id, dd, sizeof(dd));
 	snprintf(p, sizeof(p), "%s/%s", dd, file);
 	char *js = pa_slurp_beneath(dd, p, 1 << 20);
-	static jtok st[16];
-	int n = js ? json_parse(js, strlen(js), st, 16) : -1, ui = n > 0 ? json_get(js, st, 0, "user") : -1, ai = n > 0 ? json_get(js, st, 0, "answer") : -1;
+	static jtok st[24];
+	int n = js ? json_parse(js, strlen(js), st, 24) : -1, ui = n > 0 ? json_get(js, st, 0, "user") : -1, ai = n > 0 ? json_get(js, st, 0, "answer") : -1;
+	int ki = n > 0 ? json_get(js, st, 0, "key") : -1;
+	if (ki >= 0 && st[ki].type == J_STR) json_str(js, st, ki, key, sizeof(key));
+	if (key[0]) snprintf(tag, sizeof(tag), "%s:%s", a->id, key);
 	char *u = ui >= 0 && st[ui].type == J_STR ? json_strdup(js, st, ui) : NULL, *an = ai >= 0 && st[ai].type == J_STR ? json_strdup(js, st, ai) : NULL;
-	if (u && an && *u && *an) pa_log(a, "chat_seed: a chat begun in the Agent"), agent_seed(u, an);
+	if (u && an && *u && *an) pa_log(a, "chat_seed: a chat begun in the Agent%s%s", tag[0] ? " " : "", tag), agent_seed(u, an, tag[0] ? tag : NULL);
 	else pa_log(a, "chat_seed: %s unreadable", file);
 	free(u), free(an), free(js);
+}
+/* {"c":"chat_resume","key":K}: reopen the newest Agent chat previously seeded with KEY by this app */
+void pa_chat_resume(PyApp *a, const char *l, const jtok *t) {	char key[160] = "", tag[220];
+	int k = json_get(l, t, 0, "key");
+	if (k >= 0) json_str(l, t, k, key, sizeof(key));
+	if (pa_sandboxed() || !a->visible || !key[0]) { pa_log(a, "chat_resume: refused"); return; }
+	snprintf(tag, sizeof(tag), "%s:%s", a->id, key);
+	if (agent_seeded_resume(tag)) pa_log(a, "chat_resume: resumed (%s)", tag);
+	else pa_log(a, "chat_resume: no chat for %s", tag);
 }
 void pa_hand(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l, t, 0, "to"), oi = json_get(l, t, 0, "open"), ii = json_get(l, t, 0, "item");
 	char to[40] = "", op[40] = "";

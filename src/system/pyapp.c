@@ -580,6 +580,17 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			json_put(&o, &ol, &oc, "]", 1);
 			free(wb);
 			continue;
+		} else if (!strcmp(f, "chat_seeded") && x0 >= 0) {   /* [key]: count of Agent chats linked to this app's KEY */
+			char key[160] = "", tag[220];
+			json_str(l, t, x0, key, sizeof(key));
+			int n = 0;
+			if (!pa_sandboxed() && key[0]) {
+				snprintf(tag, sizeof(tag), "%s:%s", a->id, key);
+				n = agent_seeded_find(tag, NULL, 0);
+			}
+			snprintf(num, sizeof(num), "%d", n);
+			json_put(&o, &ol, &oc, num, strlen(num));
+			continue;
 		} else if (!strcmp(f, "voice")) {   /* []: the read-aloud voice (the Agent's): [id, its name, speed step, [speeds…]] */
 			const char *id = readaloud_voice(), *nm = voice_label(id);
 			json_put(&o, &ol, &oc, "[", 1), json_quote(&o, &ol, &oc, id, strlen(id)), json_put(&o, &ol, &oc, ",", 1);
@@ -1036,6 +1047,7 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "hand")) pa_hand(a, l, t);
 	else if (json_eq(l, t, c, "chat_about")) pa_chat_about(a, l, t);
 	else if (json_eq(l, t, c, "chat_seed")) pa_chat_seed(a, l, t);
+	else if (json_eq(l, t, c, "chat_resume")) pa_chat_resume(a, l, t);
 	else if (json_eq(l, t, c, "voice_rate")) {   /* {"i": STEP}: the read-aloud speed (the Agent's: readaloud_rate_set) */
 		int k = json_get(l, t, 0, "i");
 		if (k >= 0) readaloud_rate_set((int)json_int(l, t, k)), pa_log(a, "voice: speed %g×", readaloud_rate_x(readaloud_rate()));

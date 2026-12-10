@@ -72,7 +72,7 @@ void power_tap(void) {
 	 * dictation went on under them into the ticket's text). Dictation: nothing typed. A voice memo: stopped and saved
 	 * (a recording is never thrown away by a press), as the headphones' Play stops it. Then the press does what it does */
 	dictate_cancel("the power button");
-	if (pyapp_sound_busy() & 1) { logm("power button: a recording is on: it stops, saved"); journal_voice_press(); }
+	if (pyapp_sound_busy() & 1) { logm("power button: a recording is on: it stops, saved"); journal_voice_press(); return; }
 	/* playing (or its sleep screen up): the player's, whatever Button says (the user: "we need to retain our power button
 	 * to pseudo sleep in podcasts, audiobooks, read along, storytime … while it's playing the 'LOCK' button indicates
 	 * that we can enter pseudo-sleep, no matter our power button setting"); paused: the shortcuts */
@@ -84,6 +84,7 @@ void power_tap(void) {
 	if (lock_showing() && !menu_up()) { power_sleep("a press over the lock"); return; }   /* (the user: the shortcuts over
 		the slide to unlock "is wrong": a press there sleeps it again, as the Kindle's own does) */
 	if (menu_up()) { logm("power button: %s closed", top()->name); menu_close(); return; }
+	if (top() == &status_screen) pop();   /* (never stack power menu and control center on each other) */
 	logm("power button: the menu");
 	push(&power_menu_screen);
 }

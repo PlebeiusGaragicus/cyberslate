@@ -50,6 +50,8 @@ extern const char *(*ag_pick_for)(const char *dir, const char *title);
 void ag_paths(void);
 void ag_set_of(const char *jsonl, char *o, size_t n);
 void ag_set_move(const char *from_jsonl, const char *to_jsonl);
+void ag_src_of(const char *jsonl, char *o, size_t n);
+void ag_src_move(const char *from_jsonl, const char *to_jsonl);
 long ag_fsize(const char *p);
 char *ag_slurp(const char *p, long max);
 void ag_load_book_choice(void);
@@ -74,4 +76,5 @@ void ag_first_question(const char *path, char *out, size_t n);
 /* Shared home/history helpers (agent_home.c) */
 void ag_icon_voice_bars(double cx, double cy, double s, int g);
 void ag_home_jobs_changed(void);
+int ag_reopen_name(const char *name);
 #endif

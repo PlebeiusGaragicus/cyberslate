@@ -158,7 +158,7 @@ static void history_draw(void) {
 		button(HOT_HDELETE, MARGIN + 60 + bw, py + 170, bw, 90, "Delete", 1);
 	}
 }
-static int reopen_name(const char *name) {   /* chats/NAME becomes the current conversation, its book with it; 0 = it didn't */
+int ag_reopen_name(const char *name) {   /* chats/NAME becomes the current conversation, its book with it; 0 = it didn't */
 	char from[700], sc[720], b[AG_MAX_ITEMS * 1000 + 100];
 	snprintf(from, sizeof(from), "%s/chats/%s", kapps_home, name);
 	if (!ag_chat_empty()) ag_archive_chat();
@@ -166,7 +166,7 @@ static int reopen_name(const char *name) {   /* chats/NAME becomes the current c
 	if (!ag_bring_in(from)) { logm("bookchat: can't reopen %s", from); return 0; }
 	for (int i = 0; i < AG_MAX_JOBS; i++)   /* (its answer ended while it was filed: its calendar notes now) */
 		if (ag_notes_owed[i][0] && !strcmp(ag_notes_owed[i], name)) ag_notes_owed[i][0] = 0, ag_notes_due = 1;
-	ag_versions_move(from, ag_conv), ag_set_move(from, ag_conv);
+	ag_versions_move(from, ag_conv), ag_set_move(from, ag_conv), ag_src_move(from, ag_conv);
 	ag_sidecar_path(from, sc, sizeof(sc));
 	if (read_file(sc, b, sizeof(b)) > 0 && strchr(b, '\t')) {
 		if (b[0] != '\t') write_file(ag_book_file, b);
@@ -180,7 +180,7 @@ static int reopen_name(const char *name) {   /* chats/NAME becomes the current c
 	ag_err_msg[0] = 0, ag_follow = 1, ag_pin = -1, ag_off = 0;
 	return 1;
 }
-static int reopen_file(int i) { return reopen_name(past[i].name); }   /* (PAST[I]) */
+static int reopen_file(int i) { return ag_reopen_name(past[i].name); }   /* (PAST[I]) */
 /* (rossini.h) a call over: the chat it was talked in, chats/NAME, in front again with its box (the screen under the call
  * when it was talked in from there; else opened over what is in front) */
 void agent_back_from_call(const char *name) {
@@ -188,7 +188,7 @@ void agent_back_from_call(const char *name) {
 	ag_paths();
 	snprintf(p, sizeof(p), "%s/chats/%s", kapps_home, name);
 	if (!name[0] || !exists(p)) return;
-	if (!reopen_name(name)) return;
+	if (!ag_reopen_name(name)) return;
 	logm("bookchat: back from the call (%s)", name);
 	if (top() == &agent_screen) ag_load_book_choice(), ag_load_transcript(), redraw(RD_FAST);
 	else push(&agent_screen);
@@ -211,6 +211,7 @@ static void history_event(const Ev *e) {
 			ag_versions_delete(p);
 			char sc[720];
 			ag_set_of(p, sc, sizeof(sc)), unlink(sc);
+			ag_src_of(p, sc, sizeof(sc)), unlink(sc);
 			ag_sidecar_path(p, sc, sizeof(sc));
 			unlink(sc);
 			ag_voice_path(p, sc, sizeof(sc));
