@@ -328,8 +328,12 @@ def main():
         try:
             assert wait_for(lambda: "GET /scene" in state["events"], 12.0), "1: Studio sync/scene failed: %r\n%s" % (state["events"], s.logtext())
             time.sleep(0.6)
+            # Verify Studio sync pruned untouched text-only starter-* duplicates
+            scen_root = os.path.join(s.home, "debate", "scenarios")
+            dirs = sorted(os.listdir(scen_root)) if os.path.isdir(scen_root) else []
+            assert dirs == ["srv-abcdef1234567890"], "1b: expected untouched starters pruned after Studio sync, got %r" % (dirs,)
             save_shot(s, "1-home-scenarios")
-            print("ok   1: Home auto-synced Studio scenario + room scene.jpg + audio")
+            print("ok   1: Home auto-synced Studio scenario + room scene.jpg + audio & pruned duplicate starters")
 
             # Tap Scenarios & Takes card (y=576..694 -> tap 379, 635)
             s.tap(379, 635)
@@ -402,6 +406,82 @@ def main():
             print("ok   4: Ask Socrates (+ New) aligned brief & dispatched POST /debate/scenarios")
         finally:
             s3.close()
+
+        # ---- 4. Regression: No headphones -> never claims Recording, Back leaves 0 ghost takes ----
+        s4 = Slate("debate:scenarios", env={}, **({"host": host} if host else {}))
+        try:
+            time.sleep(0.8)
+            # Tap first starter scenario -> Detail -> Walk Take
+            s4.tap(379, 190)
+            time.sleep(0.5)
+            # Walk Take (left button under 174px setting card: y = 102+174+14 = 290..366 -> tap 200, 328)
+            s4.tap(200, 328)
+            time.sleep(0.6)
+            save_shot(s4, "8-walk-no-headphones")
+            # Tap "Record answer now" button at footer (y = 878..966 -> tap 379, 920)
+            s4.tap(379, 920)
+            time.sleep(0.5)
+            # Tap Back arrow in header (top-left: 44, 44)
+            s4.tap(44, 44)
+            time.sleep(0.5)
+            # Must NOT have created any ghost take.json OR logged a bogus record path error!
+            log4 = s4.logtext()
+            assert "must go in the app's data folder" not in log4, "6a: bogus record path error!\n" + log4
+            scen_root4 = os.path.join(s4.home, "debate", "scenarios")
+            leftover = []
+            for dname in os.listdir(scen_root4):
+                tdir = os.path.join(scen_root4, dname, "takes")
+                if os.path.isdir(tdir):
+                    leftover.extend(os.listdir(tdir))
+            assert not leftover, "6b: ghost take left on disk after Back without recording: %r" % (leftover,)
+            print("ok   5: No-headphones Walk Take refused false recording & Back left 0 ghost takes")
+        finally:
+            s4.close()
+
+        # ---- 4b. Regression (Ticket #209): Live Panel opens Olive Garden Interview (never Oral exam!) ----
+        s5 = Slate("debate:scenarios", env={
+            "ROSSINI_LLM_STREAM_CMD": mock_llm,
+            "ROSSINI_SECRETS": sec_dir,
+        }, **({"host": host} if host else {}))
+        try:
+            assert wait_for(lambda: "GET /scene" in state["events"], 10.0)
+            time.sleep(0.8)
+            # Tap Olive Garden Hostess card -> Detail -> Live Panel (right button: x=560, y=445)
+            s5.tap(379, 190)
+            time.sleep(0.6)
+            s5.tap(560, 445)
+            time.sleep(0.8)
+            save_shot(s5, "9-olive-garden-live-panel")
+            log5 = s5.logtext()
+            assert "interview: scenario panel Carla" in log5, "6c: Live Panel did not launch Olive Garden Interview!\n" + log5
+            assert "Nora" not in log5, "6d: Oral exam Nora leaked into Olive Garden Live Panel!\n" + log5
+            print("ok   5b: Olive Garden Live Panel launches Carla & Marco Interview (never Oral exam)")
+        finally:
+            s5.close()
+
+        # ---- 5. Unit check: ScenarioStore sanitizes stale 'recording' takes left by a crash ----
+        import scenarios as scen_mod
+        with tempfile.TemporaryDirectory() as td_st:
+            st = scen_mod.ScenarioStore(td_st)
+            sid0 = st.list_scenarios()[0]["id"]
+            # Stale empty recording take -> auto-removed
+            empty_td = st.tdir(sid0, "t-ghost")
+            os.makedirs(empty_td, exist_ok=True)
+            open(os.path.join(empty_td, "take.json"), "w").write(json.dumps({
+                "id": "t-ghost", "take_num": 1, "status": "recording", "note": "Recording…", "answers": [], "created": 1.0,
+            }))
+            # Stale partial recording take (1 recorded answer) -> promoted to pending_upload
+            part_td = st.tdir(sid0, "t-partial")
+            os.makedirs(part_td, exist_ok=True)
+            open(os.path.join(part_td, "take.json"), "w").write(json.dumps({
+                "id": "t-partial", "take_num": 2, "status": "recording", "note": "Recording…",
+                "answers": [{"q_idx": 0, "audio_file": "q1.wav", "seconds": 30}], "created": 2.0,
+            }))
+            takes = st.list_takes(sid0)
+            assert len(takes) == 1 and takes[0]["id"] == "t-partial", "7a: stale sanitization failed: %r" % (takes,)
+            assert takes[0]["status"] == "pending_upload", "7b: partial take not promoted: %r" % (takes[0],)
+            assert not os.path.exists(empty_td), "7c: empty ghost take directory not deleted!"
+            print("ok   6: ScenarioStore sanitized stale empty & partial 'recording' takes")
 
     srv.shutdown()
     print("debate-scenarios-test: ok")

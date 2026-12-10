@@ -22,7 +22,7 @@ import skills
 import stage
 from stage import W
 
-HOT_JOB0, HOT_AGAIN, HOT_REDO = 10, 20, 21
+HOT_JOB0, HOT_AGAIN, HOT_REDO, HOT_RETRY_MIC = 10, 20, 21, 22
 ANSWER_S = 300                                # five minutes an answer, cut off then
 VOICES = {"woman": ["af_heart", "bf_emma", "af_bella"], "man": ["bm_lewis", "am_michael", "bm_george"]}
 CHAIR = "chair"                               # who the welcome is said by, before the panel has names
@@ -190,12 +190,13 @@ class Interview(stage.Stage):
     name = "debate_interview"
     title = "Job interview"
 
-    def __init__(self, app) -> None:
+    def __init__(self, app, scenario: "dict | None" = None) -> None:
         super().__init__(app)
+        self._scenario = scenario
         self.reset()
 
     def reset(self) -> None:
-        self.phase = "welcome"        # welcome · panel · ask · answer · hearing · grading · feedback · end · redo_ask · redo_answer · redo_grade
+        self.phase = "welcome"        # welcome · panel · ask · answer · answer_wait · hearing · grading · feedback · end · redo_ask · redo_answer · redo_grade
         self.welcome: dict = {}       # {"name", "voice", "say", "jobs"}
         self.job = ""
         self.company = ""
@@ -213,13 +214,48 @@ class Interview(stage.Stage):
         self.file = os.path.join(self.app.data, "sessions", time.strftime("interview-%Y-%m-%d-%H%M%S.json"))
         self.voice = {}
         self.busy = "The panel is coming in…"
+        if isinstance(self._scenario, dict) and self._scenario.get("questions"):
+            self._load_scenario(self._scenario)
+
+    def _load_scenario(self, sc: dict) -> None:
+        self.title = str(sc.get("title") or "Job interview")[:24]
+        self.job = str(sc.get("title") or "Panel interview")
+        self.company = str(sc.get("subtitle") or "")
+        used: set = set()
+        panel: "list[dict]" = []
+        for i, q in enumerate((sc.get("questions") or [])[:3]):
+            key = "p%d" % i
+            item = {
+                "key": key,
+                "name": str(q.get("speaker") or ("Panelist %d" % (i + 1))),
+                "role": str(q.get("role") or "Panelist"),
+                "voice": str(q.get("voice") or ("woman" if i % 2 == 0 else "man")),
+                "type": str(q.get("type") or QTYPES[i % len(QTYPES)]),
+                "competency": str(q.get("competency") or q.get("role") or "role skill"),
+                "intro": str(q.get("intro") or ""),
+                "question": str(q.get("question") or ""),
+                "parts": [str(s) for s in (q.get("parts") or []) if str(s).strip()][:4],
+                "bars": dict(q.get("bars")) if isinstance(q.get("bars"), dict) else {},
+            }
+            kok = str(q.get("kokoro") or "").strip()
+            self.voice[key] = kok if kok else self.pick(item["voice"], used)
+            used.add(self.voice[key])
+            panel.append(item)
+        self.panel = panel
+        self.busy = ""
 
     # ---- the flow ----
 
     def enter(self) -> None:
-        if self.phase == "welcome" and not self.welcome and self.busy and not getattr(self, "asked", False):
+        if self.phase == "welcome" and not getattr(self, "asked", False):
             self.asked = True
-            self.ask_welcome()
+            if self.panel:
+                self.app.logm("interview: scenario panel %s" % ", ".join("%s (%s)" % (x["name"], x["role"]) for x in self.panel))
+                self.save()
+                self.ahead(self.panel[0]["key"], self.spoken(0))
+                self.ask(0)
+            elif not self.welcome and self.busy:
+                self.ask_welcome()
 
     def ask_welcome(self) -> None:
         self.request(CHAIR, welcome_system(), "(The candidate has sat down. Welcome them.)", self.got_welcome, 900, voiced=False)
@@ -300,7 +336,12 @@ class Interview(stage.Stage):
 
     def answer(self, i: int) -> None:
         if self.gone: return
-        self.phase, self.started = "answer", time.monotonic()
+        if not stage.HEARD and self.app.mic() < 2:
+            self.phase = "answer_wait"
+            self.note = "Connect Bluetooth headphones to answer" if self.app.mic() == 1 else "Headset mic is off (Settings: hold Bluetooth)"
+            self.app.redraw()
+            return
+        self.phase, self.started, self.note = "answer", time.monotonic(), ""
         self.free(ANSWER_S, lambda text: self.answered(i, text))
         self.app.redraw()
 
@@ -466,7 +507,11 @@ class Interview(stage.Stage):
         self.reset()
         self.asked = True
         self.app.logm("interview: again")
-        self.ask_welcome()
+        if self.panel:
+            self.ahead(self.panel[0]["key"], self.spoken(0))
+            self.ask(0)
+        else:
+            self.ask_welcome()
         self.app.redraw()
 
     def save(self) -> None:
@@ -490,7 +535,7 @@ class Interview(stage.Stage):
     def foot(self) -> str:
         if self.phase == "welcome": return "ptt" if self.welcome else ""
         if self.phase in ("answer", "redo_answer"): return "free"
-        if self.phase == "end": return "end"
+        if self.phase in ("end", "answer_wait"): return "end"
         return ""
 
     def draw_top(self, d: Draw, top: float) -> float:
@@ -520,7 +565,7 @@ class Interview(stage.Stage):
         if self.phase in ("grading", "redo_grade") or (self.phase == "feedback" and not self.feedback and not self.speaking):
             d.text_wrap(SANS, 11, MARGIN, top + 20, W, 0, 0, LEFT, GRAY, self.busy)
             return True
-        if self.phase in ("answer", "redo_answer") and 0 <= self.q < len(self.panel):
+        if self.phase in ("answer", "answer_wait", "redo_answer") and 0 <= self.q < len(self.panel):
             self.draw_question(d, top, bottom); return True
         return False
 
@@ -556,6 +601,10 @@ class Interview(stage.Stage):
             d.text_wrap(SANS, 9.5, MARGIN, y + 10, W, int((bottom - y - 10) // self.app.line_h(SANS, 9.5)), 0, LEFT, GRAY, x["question"])
 
     def draw_end(self, d: Draw, y: float) -> None:
+        if self.phase == "answer_wait":
+            d.text_box(SEMI, 9.6, MARGIN, y - 58, W - 190, 44, LEFT, DARK, self.note or "Connect Bluetooth headphones to answer")
+            d.button(HOT_RETRY_MIC, MARGIN, y + 6, W, 84, "Record answer now", 1)
+            return
         if self.verdict:   # (on the speed pill's row, left of it)
             lbl = "move you forward" if self.verdict.startswith("forward") else "not yet"
             if self.avg_bars > 0:
@@ -568,6 +617,8 @@ class Interview(stage.Stage):
     def tap_own(self, hot: int, e: Ev) -> None:
         if HOT_JOB0 <= hot < HOT_JOB0 + 3 and self.phase == "welcome" and self.welcome:
             self.choose(self.welcome["jobs"][hot - HOT_JOB0]); return
+        if hot == HOT_RETRY_MIC and self.phase == "answer_wait":
+            self.answer(self.q); return
         if hot == HOT_REDO and self.phase == "end" and 0 <= self.redo_idx < len(self.panel):
             self.start_redo(); return
         if hot == HOT_AGAIN and self.phase == "end": self.again()

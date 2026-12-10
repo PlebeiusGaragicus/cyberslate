@@ -74,8 +74,33 @@ class ScenarioStore:
 
     def __init__(self, data_dir: str) -> None:
         self.root = os.path.join(data_dir, "scenarios")
+        self.active_take_id: "str | None" = None
         os.makedirs(self.root, exist_ok=True)
-        self._seed_starters()
+        if not self._has_real_scenarios():
+            self._seed_starters()
+
+    def _has_real_scenarios(self) -> bool:
+        if not os.path.isdir(self.root):
+            return False
+        for name in os.listdir(self.root):
+            m = _read_json(os.path.join(self.sdir(name), "meta.json"))
+            if isinstance(m, dict) and not m.get("starter"):
+                return True
+        return False
+
+    def prune_unused_starters(self) -> int:
+        """Remove untouched built-in text-only starter packs once real Studio scenarios exist."""
+        if not self._has_real_scenarios() or not os.path.isdir(self.root):
+            return 0
+        removed = 0
+        for name in list(os.listdir(self.root)):
+            d = self.sdir(name)
+            m = _read_json(os.path.join(d, "meta.json"))
+            if isinstance(m, dict) and m.get("starter"):
+                if not self.list_takes(name):
+                    shutil.rmtree(d, ignore_errors=True)
+                    removed += 1
+        return removed
 
     def _seed_starters(self) -> None:
         base_t = time.time() - 1000.0
@@ -165,17 +190,31 @@ class ScenarioStore:
     def delete_scenario(self, sid: str) -> None:
         shutil.rmtree(self.sdir(sid), ignore_errors=True)
 
+    def delete_take(self, sid: str, tid: str) -> None:
+        shutil.rmtree(self.tdir(sid, tid), ignore_errors=True)
+
     def list_takes(self, sid: str) -> "list[dict[str, Any]]":
         troot = os.path.join(self.sdir(sid), "takes")
         if not os.path.isdir(troot):
             return []
         out = []
-        for name in os.listdir(troot):
-            tm = _read_json(os.path.join(troot, name, "take.json"))
+        for name in list(os.listdir(troot)):
+            td = os.path.join(troot, name)
+            tm = _read_json(os.path.join(td, "take.json"))
             if isinstance(tm, dict):
                 tm = dict(tm)
-                tm["id"] = tm.get("id") or name
-                tm["has_debrief_audio"] = os.path.isfile(os.path.join(troot, name, "debrief.mp3"))
+                tid = tm.get("id") or name
+                tm["id"] = tid
+                # Sanitize any stale recording/in_progress takes left from a crash or abandoned walk
+                if tm.get("status") in ("recording", "in_progress") and tid != self.active_take_id:
+                    ans = tm.get("answers") or []
+                    if not ans:
+                        shutil.rmtree(td, ignore_errors=True)
+                        continue
+                    tm["status"] = "pending_upload"
+                    tm["note"] = "Partial (%d recorded) · tap to grade" % len(ans)
+                    _atomic_json(os.path.join(td, "take.json"), tm)
+                tm["has_debrief_audio"] = os.path.isfile(os.path.join(td, "debrief.mp3"))
                 out.append(tm)
         out.sort(key=lambda x: (int(x.get("take_num") or 0), float(x.get("created") or 0)), reverse=True)
         return out
@@ -187,21 +226,20 @@ class ScenarioStore:
             return tm
         return None
 
-    def create_take(self, sid: str, mode: str = "offline") -> "dict[str, Any]":
+    def next_take_draft(self, sid: str, mode: str = "offline") -> "dict[str, Any]":
+        """Allocate a Take id & take_num in memory without writing an empty take.json to disk yet."""
         existing = self.list_takes(sid)
         tnum = max((int(t.get("take_num") or 0) for t in existing), default=0) + 1
         tid = "t-" + secrets.token_hex(6)
-        td = self.tdir(sid, tid)
-        os.makedirs(td, exist_ok=True)
         now = time.time()
-        take: dict[str, Any] = {
+        return {
             "id": tid,
             "remote_id": "",
             "scenario_id": sid,
             "take_num": tnum,
             "mode": mode,
-            "status": "recording",
-            "note": "Recording…",
+            "status": "in_progress",
+            "note": "In progress…",
             "error": "",
             "answers": [],
             "grades": [],
@@ -215,7 +253,11 @@ class ScenarioStore:
             "created": now,
             "updated": now,
         }
-        self.save_take(sid, tid, take)
+
+    def create_take(self, sid: str, mode: str = "offline") -> "dict[str, Any]":
+        take = self.next_take_draft(sid, mode=mode)
+        os.makedirs(self.tdir(sid, take["id"]), exist_ok=True)
+        self.save_take(sid, take["id"], take)
         return take
 
     def save_take(self, sid: str, tid: str, take: dict) -> None:
@@ -244,6 +286,7 @@ class ScenarioSync:
         self.app = app
         self.store = ScenarioStore(app.data)
         self._syncing = False
+        self._last_sync = 0.0
         self._inflight: "set[str]" = set()
         self._listeners: "list[Any]" = []
 
@@ -261,12 +304,18 @@ class ScenarioSync:
     def base(self) -> str:
         return skills.studio_debate_base(self.app)
 
-    def sync(self, on_done=None) -> None:
+    def sync(self, on_done=None, force: bool = False) -> None:
         base = self.base()
         if not base or self._syncing:
             if on_done:
                 on_done(False)
             return
+        # Avoid hammering Studio on rapid back/forth screen navigation unless forced or work is pending
+        if not force and self._last_sync > 0 and (time.monotonic() - self._last_sync) < 15.0:
+            if not self.store.pending_takes():
+                if on_done:
+                    on_done(False)
+                return
         self._syncing = True
 
         def got(r):
@@ -275,14 +324,19 @@ class ScenarioSync:
                 if on_done:
                     on_done(False)
                 return
+            self._last_sync = time.monotonic()
             try:
                 data = r.json()
                 items = data.get("scenarios") if isinstance(data, dict) else []
             except Exception:
                 items = []
+            mirrored = 0
             for item in items or []:
                 if isinstance(item, dict) and item.get("id"):
                     self._mirror_remote(base, item)
+                    mirrored += 1
+            if mirrored > 0:
+                self.store.prune_unused_starters()
             self.process_pending_takes()
             self.notify()
             if on_done:
@@ -797,7 +851,7 @@ class ScenariosScreen(kit.KitScreen):
         self.sync = sync or ScenarioSync(app)
         self.page = 0
         self._items: "list[dict]" = []
-        self._poll_job = None
+        self._poll_pending = False
 
     def enter(self) -> None:
         if self._on_update not in self.sync._listeners:
@@ -808,40 +862,17 @@ class ScenariosScreen(kit.KitScreen):
         self._schedule_poll()
         self.app.redraw()
 
-    def _schedule_poll(self) -> None:
-        takes = self.sync.store.list_takes(self.sid)
-        meta = self.sync.store.get_meta(self.sid) or {}
-        active = meta.get("status") not in ("ready", "error") or any(
-            t.get("status") in ("uploading", "queued", "transcribing", "grading", "voicing") for t in takes
-        )
-        if active and self.sync.base():
-            self.app.after(2.5, self._poll_tick)
-
-    def _poll_tick(self) -> None:
-        if self.app.top() is self:
-            self.sync.sync(lambda _ok: self._schedule_poll())
-        self._schedule_poll()
-
     def leave_cleanup(self) -> None:
+        self._poll_pending = False
         if self._on_update in self.sync._listeners:
             self.sync._listeners.remove(self._on_update)
-        if self._poll_job is not None:
-            try:
-                self.app.cancel(self._poll_job)
-            except Exception:
-                pass
-            self._poll_job = None
 
     def _on_update(self) -> None:
         self.app.redraw()
 
     def _schedule_poll(self) -> None:
-        if self._poll_job is not None:
-            try:
-                self.app.cancel(self._poll_job)
-            except Exception:
-                pass
-            self._poll_job = None
+        if self._poll_pending:
+            return
         items = self.sync.store.list_scenarios()
         active = any(
             x.get("status") in ("queued", "researching", "writing", "imaging", "voicing")
@@ -849,12 +880,13 @@ class ScenariosScreen(kit.KitScreen):
             for x in items
         )
         if active and self.sync.base():
+            self._poll_pending = True
             self.app.after(8.0, self._poll_tick)
 
     def _poll_tick(self) -> None:
-        self._poll_job = None
+        self._poll_pending = False
         if self.app.top() is self:
-            self.sync.sync(lambda _ok: self._schedule_poll())
+            self.sync.sync(lambda _ok: self._schedule_poll(), force=True)
 
     def back(self) -> None:
         self.leave_cleanup()
@@ -938,7 +970,7 @@ class ScenariosScreen(kit.KitScreen):
             self.app.push(SocratesAskScreen, self.sync)
             return
         if hot == HOT_SYNC:
-            self.sync.sync()
+            self.sync.sync(force=True)
             self.sync.process_pending_takes()
             self.app.toast("Syncing & grading takes…")
             self.app.redraw()
@@ -976,6 +1008,7 @@ class ScenarioDetailScreen(kit.KitScreen):
         self.sid = sid
         self.sync = sync
         self._takes: "list[dict]" = []
+        self._poll_pending = False
 
     def enter(self) -> None:
         if self._on_update not in self.sync._listeners:
@@ -987,17 +1020,21 @@ class ScenarioDetailScreen(kit.KitScreen):
         self.app.redraw()
 
     def _schedule_poll(self) -> None:
+        if self._poll_pending:
+            return
         takes = self.sync.store.list_takes(self.sid)
         meta = self.sync.store.get_meta(self.sid) or {}
         active = meta.get("status") not in ("ready", "error") or any(
             t.get("status") in ("uploading", "queued", "transcribing", "grading", "voicing") for t in takes
         )
         if active and self.sync.base():
+            self._poll_pending = True
             self.app.after(2.5, self._poll_tick)
 
     def _poll_tick(self) -> None:
+        self._poll_pending = False
         if self.app.top() is self:
-            self.sync.sync(lambda _ok: self._schedule_poll())
+            self.sync.sync(lambda _ok: self._schedule_poll(), force=True)
 
     def _on_update(self) -> None:
         self.app.redraw()
@@ -1044,8 +1081,9 @@ class ScenarioDetailScreen(kit.KitScreen):
         if ready:
             if show_live:
                 bw = (W - 18.0) / 2.0
+                live_lbl = "Live Panel" if arch == "oral_board" else "Live Dialogue"
                 d.button(HOT_WALK, MARGIN, y, bw, 76, "Walk Take", 1)
-                d.button(HOT_LIVE, MARGIN + bw + 18.0, y, bw, 76, "Live Dialogue", 0)
+                d.button(HOT_LIVE, MARGIN + bw + 18.0, y, bw, 76, live_lbl, 0)
             else:
                 d.button(HOT_WALK, MARGIN, y, W, 76, "Start Walk Take (Offline)", 1)
             y += 90.0
@@ -1092,10 +1130,12 @@ class ScenarioDetailScreen(kit.KitScreen):
             return
         if hot == HOT_LIVE:
             sc = self.sync.store.get_scenario(self.sid) or {}
-            q0 = (sc.get("questions") or [{}])[0]
-            thesis = sc.get("title", "") + ": " + str(q0.get("question") or "")[:140]
-            from exam import Exam
-            self.app.push(Exam, None, thesis[:180])
+            arch = sc.get("archetype") or (self.sync.store.get_meta(self.sid) or {}).get("archetype") or "oral_board"
+            if arch == "oral_board":
+                from interview import Interview
+                self.app.push(Interview, sc)
+            else:
+                self.app.push(SocraticLiveScreen, self.sid, self.sync)
             return
         if hot == HOT_DEL:
             meta = self.sync.store.get_meta(self.sid) or {}
@@ -1130,7 +1170,7 @@ HOT_START_REC = 12
 
 class WalkRunScreen(kit.KitScreen):
     """Full-screen offline Walk Take runner: plays cached question voice (or built-in offline app.speak),
-    records directly to local WAV files with animated glyph & countdown, and queues grading on Wi-Fi."""
+    records directly to local WAV files with animated glyph & gentle e-ink countdown, and queues grading on Wi-Fi."""
     name = "debate_walk_run"
 
     def __init__(self, app, sid: str, sync: ScenarioSync) -> None:
@@ -1140,17 +1180,32 @@ class WalkRunScreen(kit.KitScreen):
         self.sc = sync.store.get_scenario(sid) or {}
         self.qs = list(self.sc.get("questions") or [])
         self.time_limit = int(self.sc.get("time_limit_s") or 300)
-        self.take = sync.store.create_take(sid, mode="offline")
+        # Keep draft in memory until at least one question is actually recorded — no ghost "Recording…" takes!
+        self.take = sync.store.next_take_draft(sid, mode="offline")
+        self.sync.store.active_take_id = self.take["id"]
         self.q_idx = 0
-        self.phase = "speaking"  # speaking | recording | saving | finished
+        self.phase = "speaking"  # speaking | ready | starting | recording | finished
         self.note = ""
         self.started_t = 0.0
-        self.timer_job = None
+        self.gen = 0
         self.gone = False
 
     def enter(self) -> None:
         if self.phase == "speaking" and self.q_idx == 0 and not self.note:
             self._play_question(0)
+
+    def _mic_state(self) -> int:
+        if stage.HEARD or stage.PACE == 0:
+            return 2
+        try:
+            return int(self.app.mic())
+        except Exception:
+            return 0
+
+    def _mic_error_msg(self, m: int) -> str:
+        if m == 1:
+            return "Connect Bluetooth headphones to hear & record"
+        return "Headset mic is off (Settings: hold Bluetooth)"
 
     def _stop_audio(self) -> None:
         try:
@@ -1161,113 +1216,179 @@ class WalkRunScreen(kit.KitScreen):
             self.app.speak_stop()
         except Exception:
             pass
-        if self.timer_job is not None:
+
+    def _finalize_on_exit(self) -> None:
+        """Clean up active take cleanly on Back: discard empty takes; save partial takes as pending_upload."""
+        self.gone = True
+        self.gen += 1
+        self._stop_audio()
+        if self.phase in ("starting", "recording"):
             try:
-                self.app.cancel(self.timer_job)
+                self.app.record_stop()
             except Exception:
                 pass
-            self.timer_job = None
+        if self.sync.store.active_take_id == self.take["id"]:
+            self.sync.store.active_take_id = None
+        ans = self.take.get("answers") or []
+        if not ans:
+            self.sync.store.delete_take(self.sid, self.take["id"])
+        elif self.take.get("status") in ("recording", "in_progress"):
+            self.take["status"] = "pending_upload"
+            self.take["note"] = "Partial (%d/%d) · tap to grade" % (len(ans), max(1, len(self.qs)))
+            self.sync.store.save_take(self.sid, self.take["id"], self.take)
 
     def back(self) -> None:
-        if self.phase == "recording":
+        if self.phase in ("starting", "recording"):
             def abandon():
-                self.gone = True
-                self._stop_audio()
-                try:
-                    self.app.record_stop()
-                except Exception:
-                    pass
+                self._finalize_on_exit()
                 self.app.pop()
             kit.Confirm.ask(self.app, "Stop this take?", "Your current recording has not finished yet.", "Stop", abandon)
             return
-        self.gone = True
-        self._stop_audio()
+        self._finalize_on_exit()
         self.app.pop()
 
     def _play_question(self, idx: int) -> None:
         if self.gone or idx >= len(self.qs):
             return
+        self.gen += 1
+        g = self.gen
         self.q_idx = idx
-        self.phase = "speaking"
         self.note = ""
         q = self.qs[idx]
         self.app.logm("walk: question %d of %d" % (idx + 1, len(self.qs)))
-        mp3 = self.sync.store.audio_path(self.sid, "q%d.mp3" % (idx + 1))
-
-        def after_prompt() -> None:
-            if not self.gone:
-                self._start_recording()
 
         # In host test mode (SPECTRUM_PACE=0 / SPECTRUM_HEARD), jump straight to recording cleanly
         if stage.HEARD or stage.PACE == 0:
-            self.app.after(0.15, after_prompt)
+            self.phase = "speaking"
+            self.app.after(0.15, lambda: (not self.gone and g == self.gen) and self._start_recording())
             self.app.redraw()
             return
 
+        # Without a Bluetooth headset, don't pretend to speak or record — let the user read & connect headphones
+        m = self._mic_state()
+        if m < 2:
+            self.phase = "ready"
+            self.note = self._mic_error_msg(m)
+            self.app.redraw()
+            return
+
+        self.phase = "speaking"
+        mp3 = self.sync.store.audio_path(self.sid, "q%d.mp3" % (idx + 1))
+
+        def after_prompt() -> None:
+            if not self.gone and g == self.gen and self.phase == "speaking":
+                self._start_recording()
+
         if mp3:
-            def on_play(what, _val):
-                if what == "end" and not self.gone and self.phase == "speaking":
+            def on_play(what, val):
+                if self.gone or g != self.gen or self.phase != "speaking":
+                    return
+                if what == "end":
                     after_prompt()
+                elif what == "err":
+                    self.phase = "ready"
+                    mm = self._mic_state()
+                    self.note = self._mic_error_msg(mm) if mm < 2 else str(val or "Audio unavailable — tap to record")
+                    self.app.redraw()
             self.app.play(mp3, on=on_play)
         else:
             spoken = " ".join(x for x in (str(q.get("intro") or "").strip(), str(q.get("question") or "").strip()) if x)
-            def on_spk(what, _val):
-                if what in ("end", "err") and not self.gone and self.phase == "speaking":
+            def on_spk(what, val):
+                if self.gone or g != self.gen or self.phase != "speaking":
+                    return
+                if what == "end":
                     after_prompt()
+                elif what == "err":
+                    self.phase = "ready"
+                    mm = self._mic_state()
+                    self.note = self._mic_error_msg(mm) if mm < 2 else str(val or "Audio unavailable — tap to record")
+                    self.app.redraw()
             self.app.speak(spoken, on=on_spk)
         self.app.redraw()
 
     def _start_recording(self) -> None:
         if self.gone:
             return
-        self.phase = "recording"
-        self.started_t = time.monotonic()
-        self.note = ""
-        td = self.sync.store.tdir(self.sid, self.take["id"])
-        os.makedirs(td, exist_ok=True)
+        self.gen += 1
+        g = self.gen
         fname = "q%d.wav" % (self.q_idx + 1)
-        wav_path = os.path.join(td, fname)
 
         # Automated test hook (SPECTRUM_HEARD) so rossini-host tests drive WalkRunScreen end-to-end!
         if stage.HEARD:
+            self.phase = "recording"
+            self.started_t = time.monotonic()
+            self.note = ""
             heard_txt = stage.HEARD.pop(0)
             self.app.logm("walk: simulated answer %d (%d words)" % (self.q_idx + 1, len(heard_txt.split())))
-            self.app.after(0.2, lambda: self._finish_answer(fname, 45, False, heard_txt))
+            self.app.after(0.2, lambda: (not self.gone and g == self.gen) and self._finish_answer(fname, 45, False, heard_txt))
             self.app.redraw()
             return
 
+        # Refuse to pretend we're recording when no Bluetooth headset mic is available!
+        m = self._mic_state()
+        if m < 2:
+            self.phase = "ready"
+            self.note = self._mic_error_msg(m)
+            self.app.redraw()
+            return
+
+        td = self.sync.store.tdir(self.sid, self.take["id"])
+        os.makedirs(td, exist_ok=True)
+        wav_path = os.path.join(td, fname)
+
+        self.phase = "starting"
+        self.note = "Starting headset microphone…"
+        self.app.redraw()
+
         def on_rec(kind, val):
             if self.gone:
+                # On vfat (/mnt/us), remove the temp take dir once rossini-mic releases the open wav fd
+                if kind in ("done", "err") and not self.take.get("answers"):
+                    self.sync.store.delete_take(self.sid, self.take["id"])
                 return
-            if kind == "err":
-                self.note = str(val or "Mic unavailable")
-                self.phase = "speaking"
+            if g != self.gen:
+                return
+            if kind == "rec":
+                self.phase = "recording"
+                self.started_t = time.monotonic()
+                self.note = ""
+                self._tick_timer(g)
                 self.app.redraw()
-                return
-            if kind == "done":
-                elapsed = max(1, int(round(time.monotonic() - self.started_t)))
+            elif kind == "err":
+                self.phase = "ready"
+                self.note = str(val or "Microphone unavailable")
+                self.app.redraw()
+            elif kind == "done":
+                secs = float(val or 0.0)
+                if secs < 0.6:
+                    self.phase = "ready"
+                    self.note = "That was too short — tap Record to try again"
+                    self.app.redraw()
+                    return
+                elapsed = max(1, int(round(secs)))
                 cut = elapsed >= self.time_limit - 2
                 self._finish_answer(fname, min(self.time_limit, elapsed), cut, "")
 
-        self.app.record(self.time_limit, on_rec, copy=wav_path)
-        self._tick_timer()
-        self.app.redraw()
+        self.app.record(wav_path, on_rec, max_s=self.time_limit, clean=False, wave=True)
 
-    def _tick_timer(self) -> None:
-        if self.gone or self.phase != "recording":
+    def _tick_timer(self, g: int) -> None:
+        if self.gone or g != self.gen or self.phase != "recording":
             return
+        left = self.time_limit - (time.monotonic() - self.started_t)
         self.app.redraw()
-        self.app.after(1.0, self._tick_timer)
+        if left <= 0:
+            return
+        # Gentle e-ink cadence (matching stage.py): once per minute, then at 30s and 10s
+        nxt = left - (int(left) // 60) * 60 if left > 60 else (left - 30 if left > 30 else left - 10 if left > 10 else left)
+        self.app.after(max(1.0, nxt + 0.05), lambda: self._tick_timer(g))
+
+    def _time_left_label(self) -> str:
+        left = max(0, int(self.time_limit - (time.monotonic() - self.started_t) + 0.5))
+        return "%d min left" % ((left + 59) // 60) if left > 60 else "%d sec left" % left
 
     def _finish_answer(self, fname: str, secs: int, cut: bool, transcript: str) -> None:
         if self.gone:
             return
-        if self.timer_job is not None:
-            try:
-                self.app.cancel(self.timer_job)
-            except Exception:
-                pass
-            self.timer_job = None
         ans = [a for a in (self.take.get("answers") or []) if int(a.get("q_idx", -1)) != self.q_idx]
         ans.append({
             "q_idx": self.q_idx,
@@ -1278,6 +1399,8 @@ class WalkRunScreen(kit.KitScreen):
         })
         ans.sort(key=lambda x: int(x.get("q_idx", 0)))
         self.take["answers"] = ans
+        self.take["status"] = "in_progress"
+        self.take["note"] = "Answered %d of %d…" % (len(ans), max(1, len(self.qs)))
         self.sync.store.save_take(self.sid, self.take["id"], self.take)
         self.app.logm("walk: saved q%d (%ds)" % (self.q_idx + 1, secs))
 
@@ -1287,6 +1410,8 @@ class WalkRunScreen(kit.KitScreen):
 
         # All questions answered! Save cleanly as pending_upload and auto-grade if online!
         self.phase = "finished"
+        if self.sync.store.active_take_id == self.take["id"]:
+            self.sync.store.active_take_id = None
         self.take["status"] = "pending_upload"
         self.take["note"] = "Saved offline · ready to grade"
         self.sync.store.save_take(self.sid, self.take["id"], self.take)
@@ -1344,8 +1469,7 @@ class WalkRunScreen(kit.KitScreen):
         d.hline(MARGIN, DW - MARGIN, fy, 1.5, LIGHT)
         fy += 14.0
         if self.phase == "recording":
-            rem = max(0, self.time_limit - int(time.monotonic() - self.started_t))
-            lbl = "RECORDING · %d:%02d left" % (rem // 60, rem % 60)
+            lbl = "RECORDING · %s" % self._time_left_label()
             d.text_box(BOLD, 10.2, MARGIN, fy, W, 32, LEFT, BLACK, lbl)
             gy = fy + 40.0
             done_w = 196.0
@@ -1354,19 +1478,24 @@ class WalkRunScreen(kit.KitScreen):
             d.round_frame(MARGIN, gy, gw, 96, 20, 6, BLACK)
             d.vglyph(MARGIN + 12, gy + 16, 3, cols)
             d.button(HOT_DONE_REC, DW - MARGIN - done_w, gy, done_w, 96, "I'm done", 1)
+        elif self.phase == "starting":
+            d.text_box(SEMI, 10.0, MARGIN, fy, W, 36, LEFT, DARK, self.note or "Starting headset microphone…")
+            d.round_rect(MARGIN, fy + 44, W, 88, 18, PALE)
+            d.round_frame(MARGIN, fy + 44, W, 88, 18, 2, GRAY)
+            d.text_box(SEMI, 10.2, MARGIN, fy + 44, W, 88, CENTRE, DARK, "Wait for the beep…")
         else:
-            msg = self.note or ("Listening to %s…" % speaker)
-            d.text_box(SEMI, 10.0, MARGIN, fy, W, 36, LEFT, DARK, msg)
+            msg = self.note or ("Listening to %s…" % speaker if self.phase == "speaking" else "Ready to record")
+            d.text_box(SEMI, 9.8, MARGIN, fy, W, 36, LEFT, DARK, msg)
             d.button(HOT_START_REC, MARGIN, fy + 44, W, 88, "Record answer now", 1)
 
     def tap(self, hot: int, e: Ev) -> None:
         if hot == HOT_REPLAY:
-            if self.phase == "recording":
+            if self.phase in ("starting", "recording"):
                 return
             self._stop_audio()
             self._play_question(self.q_idx)
             return
-        if hot == HOT_START_REC and self.phase != "recording":
+        if hot == HOT_START_REC and self.phase not in ("starting", "recording"):
             self._stop_audio()
             self._start_recording()
             return
@@ -1554,9 +1683,12 @@ class TakeReviewScreen(kit.KitScreen):
                 return
             mp3 = os.path.join(self.sync.store.tdir(self.sid, self.tid), "debrief.mp3")
             self.playing = True
-            def done(_what, _val):
-                self.playing = False
-                self.app.redraw()
+            def done(what, val):
+                if what in ("end", "err"):
+                    self.playing = False
+                    if what == "err" and val:
+                        self.app.toast(str(val))
+                    self.app.redraw()
             if os.path.isfile(mp3):
                 self.app.play(mp3, on=done)
             elif t.get("debrief"):
@@ -1574,3 +1706,116 @@ class TakeReviewScreen(kit.KitScreen):
         if hot == HOT_RETRY_TAKE:
             self.back()
             self.app.push(WalkRunScreen, self.sid, self.sync)
+
+
+# ---- Screen 5: Tight-Loop Live Socratic Dialogue (socratic_prompt archetype) ----
+
+class SocraticLiveScreen(stage.Stage):
+    """Tight back-and-forth Socratic elenchus anchored to a socratic_prompt Scenario Pack.
+    Every turn Socrates genuinely responds to the learner's own definition using the scenario's counterexamples
+    and distinctions; tapping End saves and grades the dialogue right into the scenario's Takes thread."""
+    name = "debate_socratic_live"
+    right_label = "End"
+
+    def __init__(self, app, sid: str, sync: ScenarioSync) -> None:
+        super().__init__(app)
+        self.sid = sid
+        self.sync = sync
+        self.sc = sync.store.get_scenario(sid) or {}
+        self.title = str(self.sc.get("title") or "Socrates")[:24]
+        q0 = (self.sc.get("questions") or [{}])[0]
+        self.speaker = str(q0.get("speaker") or self.sc.get("chair_name") or "Socrates")
+        kok = str(q0.get("kokoro") or self.sc.get("chair_kokoro") or "bm_george")
+        self.voice = {"socrates": kok}
+        self.opening = " ".join(x for x in (str(q0.get("intro") or "").strip(), str(q0.get("question") or "").strip()) if x)
+        if not self.opening:
+            self.opening = "Tell me plainly, friend: how would you define %s?" % (self.sc.get("title") or "this idea")
+        self.turns: "list[tuple[str, str]]" = [("Socrates", self.opening)]
+        self.started_t = time.monotonic()
+        self.gone = False
+
+    def enter(self) -> None:
+        if not self.view:
+            self.say("socrates", self.opening, self.your_turn)
+            self.app.redraw()
+
+    def name_of(self, who: str) -> str:
+        return "You" if who == "you" else self.speaker
+
+    def _socrates_system(self) -> str:
+        hooks = self.sc.get("socratic_hooks") or {}
+        cex = "; ".join(str(x) for x in (hooks.get("counterexamples") or [])[:4])
+        dist = "; ".join(str(x) for x in (hooks.get("expected_distinctions") or [])[:4])
+        return (
+            "You are %s conducting a live, tight-loop Socratic dialogue on: %s.\n"
+            "Setting: %s\n"
+            "Rules: speak in plain, warm, crisp speech (under 80 words, whole sentences, no Markdown, no lists). "
+            "First briefly reflect or test ONE exact claim the learner just made; then offer ONE vivid counterexample, "
+            "edge case, or sharp distinction and end with ONE penetrating question. Never lecture or hand over the answer.\n"
+            "%s%s"
+            % (
+                self.speaker,
+                self.sc.get("title", ""),
+                self.sc.get("setting", ""),
+                ("Helpful counterexamples to draw on when apt: " + cex + "\n") if cex else "",
+                ("Key distinctions to test: " + dist + "\n") if dist else "",
+            )
+        )
+
+    def sent(self, text: str) -> None:
+        if self.gone:
+            return
+        self.hush()
+        self.yours = False
+        self.turns.append(("Learner", text))
+        self.show("you", text)
+        self.busy = "%s is reflecting…" % self.speaker
+        self.app.redraw()
+
+        transcript = "\n".join("%s: %s" % (who, msg) for who, msg in self.turns[-10:])
+        usr = transcript + "\n\n(Respond as %s in <=80 spoken words, pressing one distinction or counterexample.)" % self.speaker
+
+        def got(ok: bool, raw: str) -> None:
+            if self.gone:
+                return
+            self.busy = ""
+            if not ok or not raw.strip():
+                self.note = "Could not reach model — tap Send to try again"
+                self.your_turn()
+                self.app.redraw()
+                return
+            reply = re.sub(r"[*_#`]+", "", raw).strip()
+            self.turns.append(("Socrates", reply))
+            self.app.logm("socratic_live: reply (%d words)" % len(reply.split()))
+            self.say("socrates", reply, self.your_turn)
+            self.app.redraw()
+
+        self.request("socrates", self._socrates_system(), usr, got, 320, voiced=True)
+
+    def _finish_and_save(self) -> None:
+        learner_turns = [msg for who, msg in self.turns if who == "Learner" and msg.strip()]
+        if learner_turns:
+            take = self.sync.store.create_take(self.sid, mode="live")
+            full_tr = "\n".join("%s: %s" % (who, msg) for who, msg in self.turns)
+            secs = max(10, int(round(time.monotonic() - self.started_t)))
+            take["answers"] = [{
+                "q_idx": 0,
+                "audio_file": "",
+                "seconds": secs,
+                "cut": False,
+                "transcript": full_tr,
+            }]
+            take["status"] = "pending_upload"
+            take["note"] = "Live dialogue (%d turns) · grading…" % len(learner_turns)
+            self.sync.store.save_take(self.sid, take["id"], take)
+            self.sync.grade_or_upload_take(self.sid, take["id"])
+            self.app.toast("Dialogue saved · grading now")
+        self.gone = True
+        self.leave()
+        self.app.pop()
+
+    def right_tap(self) -> None:
+        self._finish_and_save()
+
+    def back(self) -> None:
+        self._finish_and_save()
