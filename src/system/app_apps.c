@@ -2,7 +2,7 @@
  * app_apps.c — Apps launcher, Settings folder, app registry (C_APPS + discovered Python apps),
  * per-app Settings page (hold a tile), Wordmark picker, and built-in tile icons.
  *
- * First page(s): first-party built-in apps (Settings, then the Experiments folder, last).
+ * First page(s): first-party built-in apps (Experiments folder, then Settings, last).
  * Next page(s): Vibe code followed by vibe-coded apps (outline tiles, never on the first page).
  */
 #include <ctype.h>
@@ -874,8 +874,8 @@ void icon_photos(double cx, double cy, double s, int g) {
 /* the C apps: in Apps (util 0) in this order, then the Utilities folder's (util 1; Experiments' are util 2). The Python apps have no row here:
  * each is found in its folder and put among these by its app.json (apps_build, below). The order is the user's
  * (2026-12-08, four to a row; 2026-12-09 from Papers): Kindle · Agent · Calendar · Journal / Read Along · Storytime ·
- * Podcasts · Audiobooks / Papers · Debate · Academy · Math / Images · Messages · Settings · Experiments (the Python
- * ones: their app.json's "after", a chain: Debate after Papers … Images after Math; Experiments a folder, util 2: Cashu, Talk, Music, the user, 2026-12-08). Those are
+ * Podcasts · Audiobooks / Papers · Debate · Academy · Math / Images · Messages · Experiments · Settings (the Python
+ * ones: their app.json's "after", a chain: Debate after Papers … Images after Math; Experiments a folder, util 2: Cashu, Talk, Pray, Music, the user, 2026-12-08, moved before Settings 2026-12-10). Those are
  * the first-party apps, built in, which the slate can't change: Apps' first page(s). The Vibe code app and the
  * vibe-coded apps after it start a page of their own (apps_slots; the user, 2026-12-02). */
 #pragma GCC diagnostic push
@@ -890,8 +890,8 @@ static const RApp C_APPS[] = {
 	{"papers", "Papers", "the latest arXiv papers", icon_papers, 0, &papers_screen, 1, .settings = papers_settings, .settings_tap = papers_settings_tap},
 	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap},
 	{"butler", "Voice mode", "Talk with the Agent", icon_agent_call, -1, &agent_call_screen, 1},
+	{"experiments", "Experiments", "Cashu, Talk, Pray, Music", icon_experiments, 0, NULL, 0},   /* (a folder: util 2; the user, 2026-12-08; before Settings, 2026-12-10) */
 	{"utilities", "Settings", "Wi-Fi, SSH and more!", icon_utilities, 0, NULL, 0},
-	{"experiments", "Experiments", "Cashu, Talk, Music", icon_experiments, 0, NULL, 0},   /* (a folder: util 2; the user, 2026-12-08) */
 	/* Vibe-coded C apps placed after Settings on page 2 until ported to Python */
 	{"pinknoise", "Pink Noise", "Rain, fire, waves… mixed", icon_pinknoise, 0, &pinknoise_screen, 0, pinknoise_tick, .vibe = 1},
 	{"hotspot", "Hotspot Hunt", "Which way is the router?", icon_hotspot, 0, &hotspot_screen, 0, .vibe = 1},
@@ -980,10 +980,10 @@ static void apps_build(void) {
 	}
 	for (int i = 0; i < n; i++) {   /* the rest, in the order found: the last of the apps; no tile: the table's end */
 		if (placed[i] || py[i].last) continue;
-		int at = py[i].tile ? apps_find("utilities") : napps;
+		int at = !py[i].tile ? napps : py[i].util == 2 ? apps_find("utilities") : apps_find("experiments");
 		if (py[i].tile && py[i].vibe) {   /* (a vibe-coded app: the last of those, after Settings) */
 			at = apps_find("utilities") + 1;
-			while (at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2)) at++;   /* (past the Experiments folder and its apps) */
+			while (at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2)) at++;   /* (past any apps before Settings' own) */
 		} else if (at < 0) at = apps_find("utilities");
 		apps_insert(at < 0 ? napps : at, &py[i]), placed[i] = 1;
 	}
@@ -992,7 +992,7 @@ static void apps_build(void) {
 		if (placed[i]) continue;
 		int at = apps_find("utilities");
 		if (at >= 0) for (at++; at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2) && !APPS_[at].vibe; at++) {}   /* (after
-			   * the core rows that follow Settings: the Experiments folder and its apps; 2026-12-08) */
+			   * any core rows that follow Settings) */
 		apps_insert(at < 0 || !py[i].tile ? napps : at, &py[i]);
 	}
 }
@@ -1144,7 +1144,7 @@ static void unread_badge(double cx, double cy) {   /* Messages: White Noise's un
  * e-ink rule), a dot a page at the foot, the one shown filled. Utilities is one page.
  * Two parts (the user, 2026-12-02: "The first page is for 'first party' apps which are built-in and cannot be
  * modified"; the Vibe code app the first of the second page, "all vibe coded apps follow it and are never shown on the
- * first page"): the core tiles (Settings, then Experiments since 2026-12-08) fill the first page (more than a page
+ * first page"): the core tiles (ending with Experiments, then Settings) fill the first page (more than a page
  * of them: the next ones), and the Vibe code app and the vibe-coded apps start on a new page however much room the one
  * before has left. No vibe-coded tile shown: no page for it. */
 #define PAGE_ROWS 5
@@ -1542,8 +1542,8 @@ static void util_enter(void) { util_page = 0, folder = 1; }
 static void exp_enter(void) { util_page = 0, folder = 2; }
 static void util_resume(void) { rossini_app_closed(); }
 Screen settings_screen = {.name = "utilities", .enter = util_enter, .draw = util_draw, .event = util_event, .resume = util_resume, .moves = 1};
-/* Experiments: the same folder, its apps the ones not yet settled (the user, 2026-12-08: "an 'expiriment' folder that
- * comes after Settings and we can put Cashu, Talk and Music inside it"): app.json "util": 2 */
+/* Experiments: the same folder, its apps the ones not yet settled (the user, 2026-12-08; before Settings 2026-12-10):
+ * app.json "util": 2 */
 Screen experiments_screen = {.name = "experiments", .enter = exp_enter, .draw = util_draw, .event = util_event, .resume = util_resume, .moves = 1};
 
 /* (the field, one line typed in: apps_field, field.c since 2026-11-13, shared with Bitchit) */

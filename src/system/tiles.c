@@ -52,8 +52,8 @@ void icon_utilities(double cx, double cy, double s, int g) {
 	disc(gx, gy, m * 0.36, g);
 	disc(gx, gy, m * 0.15, ink);
 }
-/* Experiments (2026-12-08): a flask, a third full, two bubbles over it (a folder of apps not yet settled) */
-void icon_experiments(double cx, double cy, double s, int g) {
+/* a flask, a third full, two bubbles over it (fallback when Experiments is empty, and in miniature in its 4th corner) */
+static void icon_flask(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	double t = s * 0.06, nw = s * 0.16, top = cy - s * 0.30, neck = cy - s * 0.06, bot = cy + s * 0.30, bw = s * 0.30;
 	double body[] = {cx - nw / 2, top, cx + nw / 2, top, cx + nw / 2, neck, cx + bw, bot, cx - bw, bot, cx - nw / 2, neck};
@@ -66,6 +66,39 @@ void icon_experiments(double cx, double cy, double s, int g) {
 	line(cx - nw / 2 - t * 0.8, top, cx + nw / 2 + t * 0.8, top, t, g);   /* (its lip) */
 	disc(cx + s * 0.02, cy - s * 0.42, s * 0.035, g);
 	disc(cx + s * 0.10, cy - s * 0.48, s * 0.025, g);
+}
+static void icon_flask_mini(double cx, double cy, double m, int g, int ink) {
+	double t = m * 0.085, nw = m * 0.30, top = cy - m * 0.24, neck = cy - m * 0.04, bot = cy + m * 0.44, bw = m * 0.44;
+	double body[] = {cx - nw / 2, top, cx + nw / 2, top, cx + nw / 2, neck, cx + bw, bot, cx - bw, bot, cx - nw / 2, neck};
+	polygon(body, 6, g);
+	double in = t * 0.95, k = (bot - neck) / (bw - nw / 2), ly = cy + m * 0.18;
+	double lx = nw / 2 + (ly - neck) / k;
+	double glass[] = {cx - nw / 2 + in, top, cx + nw / 2 - in, top, cx + nw / 2 - in, neck + in * 0.35, cx + lx - in * 0.55, ly,
+			  cx - lx + in * 0.55, ly, cx - nw / 2 + in, neck + in * 0.35};
+	polygon(glass, 6, ink);
+	line(cx - nw / 2 - t * 0.7, top, cx + nw / 2 + t * 0.7, top, t, g);
+	disc(cx + m * 0.02, cy - m * 0.39, m * 0.055, g);
+	disc(cx + m * 0.15, cy - m * 0.47, m * 0.04, g);
+}
+/* Experiments (2026-12-08; folder preview like Settings, 2026-12-10): up to three visible apps inside the folder as
+ * small tiles in a 2×2 square, and a flask in the bottom-right (mirroring Settings' gear); empty folder: the flask alone */
+void icon_experiments(double cx, double cy, double s, int g) {
+	int ink = g == WHITE ? BLACK : WHITE;
+	const RApp *shown[3];
+	int n = 0;
+	for (int i = 0; i < rapps_n() && n < 3; i++) {
+		const RApp *a = rapp_at(i);
+		if (a->util == 2 && !app_hidden(a->id)) shown[n++] = a;
+	}
+	if (!n) { icon_flask(cx, cy, s, g); return; }
+	double m = s * 0.30, gap = s * 0.10, r = s * 0.08;
+	for (int k = 0; k < n; k++) {
+		double x = cx + (k % 2 ? gap / 2 : -gap / 2 - m), y = cy + (k / 2 ? gap / 2 : -gap / 2 - m);
+		round_rect(x, y, m, m, r, g);
+		rapp_icon(shown[k], x + m / 2, y + m / 2, m * 0.78, ink);
+	}
+	double fx = cx + gap / 2 + m / 2, fy = cy + gap / 2 + m / 2;
+	icon_flask_mini(fx, fy, m, g, ink);
 }
 void icon_wifi_tile(double cx, double cy, double s, int g) { icon_wifi(cx, cy + s * 0.06, s, 1, g); }
 void icon_battery_tile(double cx, double cy, double s, int g) {   /* (2026-11-08) a battery, three quarters full */

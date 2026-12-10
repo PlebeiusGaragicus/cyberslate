@@ -28,7 +28,7 @@ open it by name. 32 Python apps at most.
 `rossini/pyapps/ID/` holds the core Python apps (Calendar, Journal, Photos, Debate, Vibe code): changed only by a deploy.
 `rossini/vibe/ID/` holds the vibe-coded ones (Quizme, Eyeball, Bitcoin, and what the slate's agent makes):
 the ones that may be changed on the slate. Everything below is the same for both. Of one id in both folders the core app stands. On Apps the core apps are the first page (ending with
-Settings and the Experiments folder); the next page starts with the Vibe code app and the vibe-coded apps follow it (outline tiles), never on the first page. An `"after"` works within a
+the Experiments folder, then Settings); the next page starts with the Vibe code app and the vibe-coded apps follow it (outline tiles), never on the first page. An `"after"` works within a
 kind: a vibe-coded app that names a core one is the last of the vibe-coded. docs/proposal-vibe-apps.md.
 
 **The docstrings are the reference** (the user, 2026-11-30: "our app kit classes and data structures likely need
@@ -64,7 +64,7 @@ older calls are being annotated as they are touched.
 | `settings` | The name of its Settings screen (its `goto_NAME`): a Settings row on its page in Apps. |
 | `switches` | On/off rows on its page in Apps, as the C apps' are: `[{"key": "auto", "name": "Auto-send for transcription", "sub": "a line under it", "on": 1}]` (4 at most; `on` the default). Read with `app.setting(key, default)`; turning one over runs its sync. Prefer these to a Settings screen for plain switches. |
 | `tile` | `0`: no tile; opened by name only. |
-| `util` | `1`: its tile is in the Settings folder, not on Apps' pages (a core app only; Demo). `after` then names one of the folder's (`about`, `wordmark`…). `2`: in the Experiments folder, after Settings (Cashu, Talk, Music). |
+| `util` | `1`: its tile is in the Settings folder, not on Apps' pages (a core app only; Demo). `after` then names one of the folder's (`about`, `wordmark`…). `2`: in the Experiments folder, before Settings (Cashu, Talk, Pray, Music). |
 | `online` | `1`: its sync (`App(sync=)`) runs each time Wi-Fi comes up (Journal: memos' words that waited). |
 | `builder` | `1`, a core app only (the Vibe code app): it may write the vibe-coded apps' folder (`KAPPS_DIR/vibe` is in its namespace, writable) and ask `app.app_check`, `app.open_app`, `app.app_free`. Read from `pyapps/ID/app.json` alone: nothing in `vibe/` can say it of itself. |
 
