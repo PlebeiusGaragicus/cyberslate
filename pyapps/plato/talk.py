@@ -21,6 +21,7 @@ import kit
 import slate
 from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, PALE, SANS, SEMI, WHITE, Draw, Ev)
 
+import visuals
 import voiceover
 
 HOT_MIC, HOT_TYPE, HOT_LESSON, HOT_PREREQ = 1, 2, 3, 4
@@ -212,6 +213,8 @@ def lesson_text(art: dict) -> str:
         out.append("[%s] %s" % (p["id"], p["title"]))
         for s in p["flow"]:
             if s.get("say"): out.append(s["say"])
+            if isinstance(s.get("worked_example"), dict):
+                out.append("WORKED EXAMPLE:\n" + visuals.worked_example_summary(s["worked_example"]))
             if s.get("quote"): out.append('QUOTED (%s): "%s"' % (s.get("cite", ""), s["quote"]))
             if s.get("plain"): out.append(s["plain"])
             if s.get("think"): out.append("(Thinking pause: %s)" % s["think"])
@@ -258,18 +261,27 @@ def system_prompt(art: dict, step: dict, mode: str = "ask", rung: int = 1) -> st
             )
         else:
             kind_hdr = (
+                "FADED WORKED-EXAMPLE COMPLETION: the student has seen the opening steps of a worked example and must "
+                "complete the missing final step + explain why it holds."
+                if kind == "faded" else
                 "PERSONAL APPLICATION pause: their own everyday example is up to them, but judge honestly whether they "
                 "applied the concept's real mechanism and boundaries accurately."
                 if kind == "apply" else
                 "DIAGNOSTIC MASTERY CHECK on material ALREADY taught in the lesson above."
             )
+            we_ctx = ""
+            if isinstance(step.get("worked_example"), dict):
+                we = step["worked_example"]
+                we_ctx = "Worked example steps:\n%s\n" % visuals.worked_example_summary(we, we.get("faded_from"))
             pause = (
                 '\nThe lesson is stopped at a %s\n'
+                '%s'
                 'Question: "%s"\n'
                 'What a genuinely correct answer must capture: %s\n'
                 '%s%s\n%s\n%s'
                 % (
                     kind_hdr,
+                    we_ctx,
                     step["think"],
                     step.get("look_for", "(use the lesson)"),
                     ("Common misconceptions to watch for: %s\n" % mis) if mis else "",
@@ -424,7 +436,8 @@ class Talk(kit.KitScreen):
         d.header("Teacher", hdr_btn, HOT_LESSON)
         y = HEADER_H + 20
         if self.step.get("think") and self.mode == "answer":
-            lbl = "Guess first" if self.step.get("kind") == "predict" else "Your turn"
+            k = self.step.get("kind")
+            lbl = "Guess first" if k == "predict" else ("Complete the step" if k == "faded" else "Your turn")
             d.text_box(SEMI, 9.5, MARGIN, y, W, 28, LEFT, GRAY, lbl)
             y = d.text_wrap(BOLD, 10.5, MARGIN, y + 28, W, 4, 0, LEFT, BLACK, self.step["think"]) + 10
             badge = self.fsm.badge()

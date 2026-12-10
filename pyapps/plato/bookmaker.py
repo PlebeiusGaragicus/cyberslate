@@ -33,6 +33,7 @@ import json
 import os
 import posixpath
 import re
+import sys
 import unicodedata
 import urllib.parse
 import zipfile
@@ -41,6 +42,9 @@ from typing import Any, Callable, TypedDict
 from xml.etree import ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import visuals
 EXAMPLE = os.path.join(HERE, "artifacts", "smith-invisible-hand.json")
 VOICE = "mine:0ccfdfea1671"           # Micah v1 (voiceover.VOICE)
 
@@ -50,7 +54,20 @@ MIN_WORDS, MAX_WORDS = 750, 2600      # spoken narration length bounds (target 1
 CHUNK_MAX_WORDS = 3800                # ~5k tokens per chunk: fast & KV-friendly on modest local servers
 
 BLOOM_LEVELS = ("remember", "understand", "apply", "analyze", "evaluate", "create")
-PAUSE_KINDS = ("predict", "check", "apply")
+PAUSE_KINDS = ("predict", "check", "apply", "faded")
+
+STEM_HINT_RE = re.compile(
+    r"\b(?:proposition\s+[0-9ivxlcdm]+|theorem|postulate|common\s+notion|lemma|corollary|proof|"
+    r"equilateral|isosceles|triangle|radius|radii|circle|diameter|angle|hypotenuse|"
+    r"equation|derivative|integral|compound\s+interest|principal|exponential|formula|solve\s+for)\b",
+    re.I,
+)
+
+
+def is_stem_text(text: str) -> bool:
+    """Detect deductive, geometric, mathematical, or quantitative source material suitable for worked examples & scenes."""
+    hits = STEM_HINT_RE.findall(text or "")
+    return len(set(h.lower() for h in hits)) >= 3 or len(hits) >= 5
 
 AI_WORDS = (
     "let's dive", "dive in", "delve", "tapestry", "in this lesson", "it's important to note",
@@ -904,6 +921,8 @@ def _series_map(bp: Blueprint) -> str:
 
 def outline_prompt(bp: Blueprint, k: int, index: BookIndex, cards: "list[dict]") -> str:
     u = bp["units"][k]
+    scoped_txt = index.render_chunks(u["chunks"])
+    stem = is_stem_text(scoped_txt)
     prereq_recap = [
         "- %s: %s" % (p["title"], p["enduring_understanding"])
         for p in bp["units"][:k] if p["id"] in u.get("prerequisites", [])
@@ -912,6 +931,13 @@ def outline_prompt(bp: Blueprint, k: int, index: BookIndex, cards: "list[dict]")
     for cid in u["chunks"]:
         card = next((x for x in cards if x.get("chunk_id") == cid), {})
         cands.extend(card.get("quotes", []))
+    stem_rules = (
+        "\n- STEM / DEDUCTIVE MATERIAL DETECTED: set `\"has_worked_example\": true` on 1 to 2 teaching parts "
+        "(first a complete worked derivation/construction, then optionally a faded worked example paired with a "
+        "`kind: \"faded\"` pause where the learner completes the final step), and `\"has_scene\": true` on 1 to 2 parts "
+        "where a geometric figure, graph, or formula diagram makes the idea click visually."
+        if stem else ""
+    )
     return (
         "Series: %s\n%s\n\n"
         "You are designing Lesson %d: \"%s\"\n"
@@ -936,8 +962,10 @@ def outline_prompt(bp: Blueprint, k: int, index: BookIndex, cards: "list[dict]")
         '      "role": "puzzle|teach|return",\n'
         '      "objectives": ["o1"],\n'
         '      "goal": "1-2 sentences of the single idea this part teaches (and concrete example to use)",\n'
+        '      "has_worked_example": false,\n'
+        '      "has_scene": false,\n'
         '      "quotes": [{"para_id": "c1.p003", "quote": "exact verbatim sentence(s), <=80 words"}],\n'
-        '      "pause": {"kind": "predict|check|apply", "objective": "o1", "target": "what this pause asks the learner to guess, verify, or apply"} // or null\n'
+        '      "pause": {"kind": "predict|check|apply|faded", "objective": "o1", "target": "what this pause asks the learner to guess, verify, complete, or apply"} // or null\n'
         "    }\n"
         "  ]\n"
         "}\n"
@@ -945,10 +973,10 @@ def outline_prompt(bp: Blueprint, k: int, index: BookIndex, cards: "list[dict]")
         "- 6 to 8 parts total. Part 1 has role=\"puzzle\", zero quotes, and a pause with kind=\"predict\" (ungraded spoken guess before teaching).%s\n"
         "- The opening `puzzle` MUST use a familiar, specifically NAMED everyday game, job, or real-world situation an adult immediately recognizes (e.g. chess vs. make-believe, pickup basketball, a bakery, a conversation) — NEVER an unnamed sport/game or a convoluted multi-character fictional soap opera.\n"
         "- Last part has role=\"return\", zero quotes, returns directly to the concrete puzzle from Part 1, and pause=null.\n"
-        "- Middle parts have role=\"teach\", 4 to 5 verbatim quotes across the lesson (at most 1 quote per part).\n"
-        "- Place 3 to 5 total pauses across the lesson (Part 1 predict + 2 to 4 check/apply pauses at the ENDS of teaching parts — not every quote needs a pause). Every pause sits at the END of its part after all narration and quotes in that part.\n"
-        "- Every unit objective (%s) MUST be covered by >=1 teaching part AND >=1 check or apply pause.\n"
-        "- Never put two quotes in one part. At least two pauses must be kind=\"check\" (diagnostic comprehension checks)."
+        "- Middle parts have role=\"teach\", %s verbatim quotes across the lesson (at most 1 quote per part).\n"
+        "- Place 3 to 5 total pauses across the lesson (Part 1 predict + 2 to 4 check/apply/faded pauses at the ENDS of teaching parts — not every quote needs a pause). Every pause sits at the END of its part after all narration and quotes in that part.\n"
+        "- Every unit objective (%s) MUST be covered by >=1 teaching part AND >=1 check, faded, or apply pause.\n"
+        "- Never put two quotes in one part. At least two pauses must be kind=\"check\" or \"faded\" (diagnostic checks).%s"
         % (
             bp["series"], _series_map(bp), k + 1, u["title"], u["question"], u["why_it_matters"],
             u["enduring_understanding"],
@@ -957,10 +985,12 @@ def outline_prompt(bp: Blueprint, k: int, index: BookIndex, cards: "list[dict]")
             ", ".join(u.get("do_not_introduce") or []) or "(none)",
             ("Prerequisite units already learned:\n" + "\n".join(prereq_recap) + "\n") if prereq_recap else "",
             json.dumps(cands[:12], ensure_ascii=False, indent=1),
-            index.render_chunks(u["chunks"]),
+            scoped_txt,
             u["title"], u["question"],
             " Because this is Lesson 1, Part 1 also briefly introduces the author and what kind of book this is in 1-2 natural sentences." if k == 0 else "",
+            "2 to 5" if stem else "4 to 5",
             ", ".join(o["id"] for o in u["objectives"]),
+            stem_rules,
         )
     )
 
@@ -1018,20 +1048,22 @@ def check_outline(ol: Any, unit: UnitPlan, index: BookIndex) -> "list[str]":
             kind = pause.get("kind")
             if kind not in PAUSE_KINDS:
                 faults.append("%s pause kind %r must be one of %s" % (where, kind, PAUSE_KINDS))
-            if kind in ("check", "apply"):
-                if kind == "check": check_count += 1
+            if kind in ("check", "apply", "faded"):
+                if kind in ("check", "faded"): check_count += 1
                 po = pause.get("objective")
                 if po in obj_ids: checked_objs.add(po)
                 else: faults.append("%s %s pause must tag a valid objective id (%s)" % (where, kind, sorted(obj_ids)))
 
+    has_we = any(isinstance(p, dict) and p.get("has_worked_example") for p in parts)
+    min_q = 2 if has_we else 3
     if not isinstance(parts[0].get("pause"), dict) or parts[0]["pause"].get("kind") != "predict":
         faults.append("part 1 must have a pause with kind='predict' (pre-instruction guess)")
     if parts[-1].get("role") != "return":
         faults.append("last part must have role='return' returning to the opening puzzle")
-    if quote_count < 3 or quote_count > 6:
-        faults.append("lesson has %d verified quotes (need 4 to 5)" % quote_count)
+    if quote_count < min_q or quote_count > 6:
+        faults.append("lesson has %d verified quotes (need %d to 5)" % (quote_count, min_q))
     if check_count < 2:
-        faults.append("lesson needs at least 2 diagnostic 'check' pauses (has %d)" % check_count)
+        faults.append("lesson needs at least 2 diagnostic 'check' or 'faded' pauses (has %d)" % check_count)
     untaught = sorted(obj_ids - taught_objs)
     if untaught: faults.append("objectives not covered by any teach part: %s" % untaught)
     unchecked = sorted(obj_ids - checked_objs)
@@ -1055,6 +1087,31 @@ def narration_system() -> str:
 
 def narration_prompt(bp: Blueprint, k: int, ol: dict, index: BookIndex) -> str:
     u = bp["units"][k]
+    want_we = any(isinstance(p, dict) and p.get("has_worked_example") for p in ol.get("parts") or [])
+    want_sc = any(isinstance(p, dict) and p.get("has_scene") for p in ol.get("parts") or [])
+    extra_schema = ""
+    extra_rules = ""
+    if want_we:
+        extra_schema += (
+            ',\n        {"worked_example": {"title": "Short title", "problem": "Concrete problem statement", '
+            '"steps": [{"label": "Step 1", "math": "Concrete step or formula", "why": "Plain-English reason"}], '
+            '"faded_from": 3}, "say": "Warm spoken walkthrough of the revealed steps (never spoil a faded step!)"}'
+        )
+        extra_rules += (
+            "\n- For any part with `has_worked_example: true`, include a `worked_example` step with 2 to 5 clear numbered "
+            "`steps` (each having `label`, `math`, and `why`) plus a concise spoken `say` intro. If that part's pause has "
+            "`kind: \"faded\"`, set `faded_from` to the 1-based step number the learner must complete (and do NOT reveal that step in `say`)."
+        )
+    if want_sc:
+        extra_schema += (
+            ',\n        {"say": "Narration referring to the diagram", "scene": "A = Dot([-1.2, -0.5, 0])\\n...", '
+            '"scene_caption": "One-sentence caption naming what to notice in the figure"}'
+        )
+        extra_rules += (
+            "\n- For any part with `has_scene: true`, attach a short ManimCE `scene` script (using `self.add(...)`, "
+            "colors `BLACK`/`DARK_GREY`/`GREY`/`LIGHT_GREY`, points inside x in [-3.4, 3.4] and y in [-1.5, 1.5], non-overlapping "
+            "labels) and a 1-sentence `scene_caption` to a `say` or `worked_example` step in that part."
+        )
     return (
         "Series map (only refer to other lessons by what this map says, and always call them 'lessons'):\n%s\n\n"
         "Lesson %d: \"%s\" — %s\n"
@@ -1068,7 +1125,7 @@ def narration_prompt(bp: Blueprint, k: int, ol: dict, index: BookIndex) -> str:
         '      "id": "exact-part-id-from-outline",\n'
         '      "steps": [\n'
         '        {"say": "A rich, flowing spoken lecture paragraph (3-8 sentences, up to ~200 words — the player paginates automatically)"},\n'
-        '        {"quote_idx": 0, "plain": "Said another way: ... (only if this part has quote 0 in outline)"}\n'
+        '        {"quote_idx": 0, "plain": "Said another way: ... (only if this part has quote 0 in outline)"}%s\n'
         "      ]\n"
         "    }\n"
         "  ]\n"
@@ -1079,11 +1136,13 @@ def narration_prompt(bp: Blueprint, k: int, ol: dict, index: BookIndex) -> str:
         "- Every part that has a quote in the outline MUST include `{\"quote_idx\": 0, \"plain\": \"Said another way: ...\"}`.\n"
         "- Every `plain` must start with \"Said another way: \" and restate ONLY what that quote says (no extra examples or claims).\n"
         "- Part 1 opens with the concrete puzzle. Last part resolves that exact puzzle and leaves one thing to notice in real life.\n"
-        "- No em dashes, no markdown, no bullet lists, no banned AI phrases, no double negatives."
+        "- No em dashes, no markdown, no bullet lists, no banned AI phrases, no double negatives.%s"
         % (_series_map(bp), k + 1, u["title"], u["question"],
            ", ".join(u.get("do_not_introduce") or []) or "(none)",
            json.dumps(ol, ensure_ascii=False, indent=1),
-           index.render_chunks(u["chunks"]))
+           index.render_chunks(u["chunks"]),
+           extra_schema,
+           extra_rules)
     )
 
 
@@ -1134,7 +1193,21 @@ def check_narration(nar: Any, ol: dict, unit: UnitPlan) -> "tuple[list[str], set
         for st in steps:
             if not isinstance(st, dict):
                 faults.append("part %r has a non-object step" % pid); bad_parts.add(pid); continue
-            if isinstance(st.get("say"), str):
+            if isinstance(st.get("worked_example"), dict):
+                we = st["worked_example"]
+                we_f = visuals.check_worked_example(we, "part %r worked_example" % pid)
+                if we_f:
+                    faults.extend(we_f); bad_parts.add(pid)
+                else:
+                    say_count += 1
+                    if isinstance(st.get("say"), str) and st["say"].strip():
+                        st["say"] = normalize_spoken(st["say"])
+                        total_words += _wc(st["say"])
+                        pf = _check_spoken_text(st["say"], "part %r worked_example say" % pid, forbidden)
+                        if pf: faults.extend(pf); bad_parts.add(pid)
+                    else:
+                        total_words += _wc(visuals.worked_example_speech(we))
+            elif isinstance(st.get("say"), str):
                 st["say"] = normalize_spoken(st["say"])
                 say_count += 1
                 w = _wc(st["say"])
@@ -1159,7 +1232,18 @@ def check_narration(nar: Any, ol: dict, unit: UnitPlan) -> "tuple[list[str], set
                     pf = _check_spoken_text(st["plain"], "part %r plain" % pid, forbidden)
                     if pf: faults.extend(pf); bad_parts.add(pid)
             else:
-                faults.append("part %r has a step with neither say nor quote_idx" % pid); bad_parts.add(pid)
+                faults.append("part %r has a step with neither say, worked_example, nor quote_idx" % pid); bad_parts.add(pid)
+            if isinstance(st.get("scene"), str) and st["scene"].strip():
+                aspect = 0.38 if isinstance(st.get("worked_example"), dict) else 0.42
+                ok_sc, sc_errs, sc_fr = visuals.validate_scene(st["scene"], aspect=aspect)
+                if not ok_sc:
+                    faults.append("part %r scene invalid: %s" % (pid, "; ".join(sc_errs[:2])))
+                    bad_parts.add(pid)
+                elif sc_fr is not None:
+                    fj = visuals.frame_to_json(sc_fr)
+                    if fj: st["scene_frame"] = fj
+                if isinstance(st.get("scene_caption"), str):
+                    st["scene_caption"] = normalize_spoken(st["scene_caption"])
         if say_count == 0:
             faults.append("part %r needs at least one say step" % pid); bad_parts.add(pid)
         if len(got_q) != want_q:
@@ -1196,12 +1280,18 @@ def render_spoken_script(ol: dict, nar: dict) -> str:
         op = ol_map[p["id"]]
         out.append("[%s] %s (role=%s, objectives=%s)" % (p["id"], op["title"], op.get("role", "teach"), op.get("objectives", [])))
         for st in p["steps"]:
-            if "say" in st:
+            if isinstance(st.get("worked_example"), dict):
+                we = st["worked_example"]
+                out.append("  WORKED_EXAMPLE:\n    " + visuals.worked_example_summary(we, we.get("faded_from")).replace("\n", "\n    "))
+                if st.get("say"): out.append("  SAY: %s" % st["say"])
+            elif "say" in st:
                 out.append("  SAY: %s" % st["say"])
             elif "quote_idx" in st:
                 q = op["quotes"][st["quote_idx"]]
                 out.append("  QUOTE (%s): \"%s\"" % (q.get("cite", ""), q["quote"]))
                 out.append("  PLAIN: %s" % st["plain"])
+            if st.get("scene_caption"):
+                out.append("  DIAGRAM: %s" % st["scene_caption"])
         if isinstance(op.get("pause"), dict):
             out.append("  >> PAUSE SLOT HERE: kind=%s, objective=%s, target=%s"
                        % (op["pause"].get("kind"), op["pause"].get("objective"), op["pause"].get("target")))
@@ -1316,13 +1406,13 @@ def check_assessments(ass: Any, unit: UnitPlan, ol: dict) -> "list[str]":
                 faults.extend(_check_spoken_text(ps["hint"], "pause %r hint" % wpid, forbidden))
                 if _wc(ps["hint"]) > HINT_MAX:
                     faults.append("pause %r hint is %d words (max %d — keep it one short spoken nudge)" % (wpid, _wc(ps["hint"]), HINT_MAX))
-            if wkind == "check":
+            if wkind in ("check", "faded"):
                 if "any honest" in (ps.get("look_for") or "").lower():
-                    faults.append("diagnostic 'check' pause %r must NOT say 'any honest answer counts'" % wpid)
+                    faults.append("diagnostic %r pause %r must NOT say 'any honest answer counts'" % (wkind, wpid))
                 if not isinstance(ps.get("misconceptions"), list) or not ps["misconceptions"]:
-                    faults.append("check pause %r needs at least one misconception" % wpid)
+                    faults.append("%s pause %r needs at least one misconception" % (wkind, wpid))
                 if not isinstance(ps.get("hint"), str) or not ps["hint"].strip():
-                    faults.append("check pause %r needs a non-empty hint" % wpid)
+                    faults.append("%s pause %r needs a non-empty hint" % (wkind, wpid))
 
     soc = ass.get("socrates")
     covered_objs: "set[str]" = set()
@@ -1369,17 +1459,29 @@ def assemble_lesson(ol: dict, nar: dict, ass: dict) -> dict:
         ps = pause_map.get(pid)
         flow = []
         for st in np["steps"]:
-            if "say" in st:
-                flow.append({"say": st["say"]})
+            if isinstance(st.get("worked_example"), dict):
+                step_out: "dict[str, Any]" = {"worked_example": st["worked_example"]}
+                if st.get("say"): step_out["say"] = st["say"]
+                for sk in ("scene", "scene_caption", "scene_frame"):
+                    if st.get(sk): step_out[sk] = st[sk]
+                flow.append(step_out)
+            elif "say" in st:
+                step_out = {"say": st["say"]}
+                for sk in ("scene", "scene_caption", "scene_frame"):
+                    if st.get(sk): step_out[sk] = st[sk]
+                flow.append(step_out)
             elif "quote_idx" in st:
                 q = op["quotes"][st["quote_idx"]]
-                flow.append({
+                q_out: "dict[str, Any]" = {
                     "quote": q["quote"],
                     "source": "book",
                     "cite": q.get("cite", ""),
                     "para_id": q["para_id"],
                     "plain": st["plain"],
-                })
+                }
+                for sk in ("scene", "scene_caption", "scene_frame"):
+                    if st.get(sk): q_out[sk] = st[sk]
+                flow.append(q_out)
         if ps:
             step = {
                 "kind": ps["kind"],
@@ -1548,7 +1650,10 @@ def check_lesson(a: Any, quotes: Quotes) -> "list[str]":
         if not isinstance(flow, list) or not flow: out.append("%s has no flow" % where); continue
         for s in flow:
             if not isinstance(s, dict): out.append("a step of %s isn't an object" % where); continue
-            if isinstance(s.get("say"), str):
+            if isinstance(s.get("worked_example"), dict):
+                out.extend(visuals.check_worked_example(s["worked_example"], where))
+                said.append(s.get("say") or visuals.worked_example_speech(s["worked_example"]))
+            elif isinstance(s.get("say"), str):
                 said.append(s["say"])
                 if _wc(s["say"]) > SAY_MAX: out.append("a say step of %s is %d words (max 80)" % (where, _wc(s["say"])))
             elif isinstance(s.get("quote"), str):

@@ -53,3 +53,14 @@ Not every pause has the same job — and **every Thinking Pause must be ONE conc
 - **`check` (after teaching a concept):** Tests whether the listener actually grasped what was just taught. Never write "any honest answer counts" for a `check`! State clearly what a solid answer includes (`look_for`), list 1–2 common wrong mental models (`misconceptions`), and give a gentle 1-sentence nudge (`hint`, ≤ 25 words) that helps without giving the answer away.
 - **`apply` (transfer to real life):** Open in the example the listener chooses, yet still checks whether they applied the concept's real mechanism and limits accurately (`look_for`, `misconceptions`, `hint`).
 - **Rule of preparation:** Every Thinking Pause sits **at the end of its part** (after all narration and quotes in that part). Every `think`, `hint`, `look_for`, and `socrates` rubric may rely **only** on ideas and examples already taught *before* that pause. Name the concept explicitly in the question (never bare *"that idea"*).
+
+
+## 5. Worked Examples, Faded Completion, & Visual Diagrams (STEM & Deductive Material)
+
+When the source teaches a proof, geometric construction, formula, calculation, or step-by-step derivation (e.g. Euclid's *Elements*, physics, calculus, personal finance), follow Sweller's worked-example progression instead of lecturing abstractly:
+
+- **Worked example first, then faded completion:** Show one complete worked derivation (`worked_example` step with `title`, `problem`, and 2 to 5 numbered `steps`, each having `label`, `math` [the concrete step/equation/construction], and `why` [plain-English justification]). On a second or follow-up worked example, set `faded_from` (e.g. `faded_from: 3` or `4`) so the final step is hidden until the learner completes it aloud in a `kind: "faded"` pause.
+- **Visual diagrams (`scene`):** When a figure, geometric construction, graph, or formula makes the idea click in two seconds, attach a short ManimCE-style `scene` script (run by `scene.py` on grayscale e-ink, `8.0` units wide, `(0, 0)` at center, `y` up; keep all points inside `x in [-3.4, 3.4]` and `y in [-1.5, 1.5]`):
+  - Available primitives: `Circle`, `Arc`, `Line`, `DashedLine`, `Arrow`, `Polygon`, `RegularPolygon`, `Square`, `Rectangle`, `Dot`, `Axes`, `Brace`, `Angle`, `RightAngle`, `MathTex`, `Text`, `VGroup`.
+  - Use `self.add(...)` only (no slow animations needed for static diagrams) and ManimCE grayscale colors (`BLACK`, `DARK_GREY`, `GREY`, `LIGHT_GREY`) with clean spacing so labels never overlap.
+  - Pair each `scene` with a concise 1-sentence `scene_caption` explaining what to notice in the figure.

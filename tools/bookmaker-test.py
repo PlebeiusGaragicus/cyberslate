@@ -516,6 +516,87 @@ def test_tier2_learner_model_and_dag():
     print("  ok: Tier 2 per-objective learner model, misconception lifecycle, DAG outer fringe, ZPD placement")
 
 
+def test_tier3_worked_examples_and_scenes():
+    import visuals
+    import talk
+
+    # 1. STEM auto-detection
+    euclid_txt = (
+        "Proposition 1. On a given finite straight line to construct an equilateral triangle. "
+        "Let AB be the given straight line. With centre A and radius AB let the circle BCD be described by Postulate 3. "
+        "By Common Notion 1, things equal to the same thing are equal to one another."
+    )
+    assert bm.is_stem_text(euclid_txt), "Euclid should trigger STEM mode"
+    assert not bm.is_stem_text("A finite game is played for the purpose of winning, an infinite game for continuing the play."), \
+        "Pure prose should not trigger STEM mode"
+
+    # 2. Worked example schema + mode-aware fading + non-leaking speech
+    we = {
+        "title": "Euclid Book I, Proposition 1",
+        "problem": "Construct an equilateral triangle on segment AB using only compass and straightedge.",
+        "steps": [
+            {"label": "Step 1", "math": "Draw circle(A, AB)", "why": "Postulate 3 lets us draw a circle centered at A through B."},
+            {"label": "Step 2", "math": "Draw circle(B, BA)", "why": "Draw a second circle centered at B passing through A."},
+            {"label": "Step 3", "math": "Mark intersection C; join AC and BC", "why": "Postulate 1 connects C to A and B."},
+            {"label": "Step 4", "math": "AC = AB and BC = BA, so AC = BC = AB", "why": "Equal radii (Def. 15) + Common Notion 1."},
+        ],
+        "faded_from": 4,
+    }
+    assert not visuals.check_worked_example(we), visuals.check_worked_example(we)
+    assert visuals.check_worked_example({"problem": "", "steps": []})
+    assert visuals.effective_fade_at(we, "explore") is None
+    assert visuals.effective_fade_at(we, "understand") == 4
+    assert visuals.effective_fade_at(we, "mastery") == 4
+    assert visuals.effective_fade_at(we, "understand", revealed=True) is None
+    assert visuals.effective_fade_at(we, "mastery", answered=True) is None
+
+    sp_faded = visuals.worked_example_speech(we, fade_at=4)
+    assert "Common Notion 1" not in sp_faded, "Faded speech must not spoil hidden Step 4"
+    assert "complete step 4" in sp_faded.lower()
+    sp_full = visuals.worked_example_speech(we, fade_at=None)
+    assert "Common Notion 1" in sp_full
+
+    # 3. Valid ManimCE `scene.py` Euclid diagram + prebake JSON round-trip + invalid scene catch
+    euclid_scene = (
+        "A = [-0.55, -0.32, 0]\n"
+        "B = [0.55, -0.32, 0]\n"
+        "C = [0.0, 0.633, 0]\n"
+        "c1 = Circle(radius=1.1, color=GREY, stroke_width=2).move_to(A)\n"
+        "c2 = Circle(radius=1.1, color=GREY, stroke_width=2).move_to(B)\n"
+        "tri = Polygon(A, B, C, color=BLACK, stroke_width=3.5)\n"
+        "dA = Dot(A, color=BLACK); dB = Dot(B, color=BLACK); dC = Dot(C, color=BLACK)\n"
+        "tA = MathTex('A').scale(0.75).next_to(dA, DL, buff=0.14)\n"
+        "tB = MathTex('B').scale(0.75).next_to(dB, DR, buff=0.14)\n"
+        "tC = MathTex('C').scale(0.75).next_to(dC, UP, buff=0.14)\n"
+        "self.add(c1, c2, tri, dA, dB, dC, tA, tB, tC)\n"
+    )
+    ok, errs, fr = visuals.validate_scene(euclid_scene, aspect=0.42)
+    assert ok and fr is not None, f"Valid Euclid scene failed: {errs}"
+    fj = visuals.frame_to_json(fr)
+    assert fj and (fj.get("fills") or fj.get("strokes"))
+    with tempfile.TemporaryDirectory() as td:
+        fr_disk, e2 = visuals.render_scene(euclid_scene, aspect=0.42, cache_dir=td)
+        assert fr_disk is not None and not e2
+        fr_pre, e3 = visuals.render_scene("", aspect=0.42, prebaked=fj)
+        assert fr_pre is not None and not e3
+
+    bad_ok, bad_errs, _ = visuals.validate_scene("x = UnknownShape()", aspect=0.42)
+    assert not bad_ok and bad_errs
+
+    # 4. Talk prompt injects worked example steps on kind='faded'
+    art_stub = {
+        "title": "Euclid Prop 1", "question": "How do two circles guarantee equal sides?",
+        "sources": {"book": {"by": "Euclid", "title": "Elements", "where": "Book I"}},
+        "parts": [{"id": "p1", "title": "Construction", "flow": [
+            {"worked_example": we, "kind": "faded", "think": "Why must AC equal BC?", "look_for": "Common Notion 1"},
+        ]}],
+    }
+    step = dict(art_stub["parts"][0]["flow"][0], part=0, part_id="p1", part_title="Construction")
+    sprompt = talk.system_prompt(art_stub, step, mode="answer", rung=1)
+    assert "FADED WORKED-EXAMPLE COMPLETION" in sprompt and "STUDENT MUST COMPLETE" in sprompt
+    print("  ok: Tier 3 STEM worked examples, faded completion, scene.py diagram validation & Talk integration")
+
+
 if __name__ == "__main__":
     print("bookmaker-test.py:")
     b, i = test_stage0_index_and_quote_safety()
@@ -524,4 +605,5 @@ if __name__ == "__main__":
     test_real_epub_if_present()
     test_fsrs_and_ask_helpers()
     test_tier2_learner_model_and_dag()
+    test_tier3_worked_examples_and_scenes()
     print("ALL PASSED")

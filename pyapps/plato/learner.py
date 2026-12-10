@@ -105,8 +105,8 @@ def placement_questions(art: dict, limit: int = 2) -> "list[dict]":
     part_by_id = {p.get("id", ""): idx for idx, p in enumerate(parts)}
     cands: "list[dict]" = []
 
-    # 1. Prefer post-instruction 'check' pauses, then 'apply' pauses
-    for prio, want_kind in ((0, "check"), (1, "apply")):
+    # 1. Prefer post-instruction 'check' / 'faded' pauses, then 'apply' pauses
+    for prio, want_kind in ((0, "check"), (0, "faded"), (1, "apply")):
         for pi, p in enumerate(parts):
             pobjs = [str(x) for x in (p.get("objectives") or []) if x]
             for st in p.get("flow") or []:
