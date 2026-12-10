@@ -895,7 +895,7 @@ class VoiceEntryScreen(Screen):
         # bottom right)")
         d.hline(x, x + w, y - 6, 1.5, LIGHT)
         if brief.ready(b):
-            cw, rw, gap, by = 180, 152, 12, y + 8
+            cw, rw, gap, by = 180, 152, 12, y + 6
             cx = DW - MARGIN - cw
             rx = cx - gap - rw
             d.text_box(BOLD, 11, x, by, rx - x - 10, 60, LEFT, BLACK, "Agent synopsis")
@@ -905,7 +905,7 @@ class VoiceEntryScreen(Screen):
             d.text_box(SEMI, 10, rx + 62, by, rw - 76, 60, LEFT, BLACK, "Read")
             d.hot(HOT_READ, rx, by, rw, 60, 30)
             d.small_button(HOT_CONT, cx, by, cw, 60, "Chat  ›", 1)
-            y += 76
+            y += 72
             md = brief.markdown(b, "%s · %s" % (a.date_label(e.date), time_label(e.time)))
             c = a.rich_cuts(w, md, BRIEF_PT, 1.0)
             room = DH - 4 - y   # (to the screen's foot: "Continue reading ›" the last line's own height under it)
@@ -916,8 +916,8 @@ class VoiceEntryScreen(Screen):
                 d.text_box(SEMI, 8, x, y + cut - 4, w, 30, slate.RIGHT, DARK, "Continue reading  ›")
                 d.hot_plain(HOT_MORE, x, y, w, cut + 30)
             return
-        d.text_box(BOLD, 11, x, y + 8, w, 60, LEFT, BLACK, "Agent synopsis")
-        y += 84
+        d.text_box(BOLD, 11, x, y + 6, w, 48, LEFT, BLACK, "Agent synopsis")
+        y += 58
         why = ""
         if a.briefing == e.audio: why = "The agent is reading it…"
         elif not e.heard or not e.text.strip(): why = "Its brief comes after its words." if not e.blank else ""
