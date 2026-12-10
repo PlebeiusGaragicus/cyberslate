@@ -210,12 +210,13 @@ static void *buttons_main(void *arg) {
  * our bin/) looks: an audio device btmanagerd has connected with BTstate not 2 is put in step (~5 s, the audio held
  * meanwhile), and nothing is said if the headphones are there after it. With nothing connected it takes ~0.2 s. Not
  * more than once in 20 s; without the script, as before. */
-static void out_step(void) {
-	static double last;
+static void out_step(int wake) {
+	static double last_step, last_wake;
+	double *lastp = wake ? &last_wake : &last_step;
 	char exe[600], *sl;
 	ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 20);
-	if (n <= 0 || (last && now_s() - last < 20)) return;
-	last = now_s();
+	if (n <= 0 || (*lastp && now_s() - *lastp < 20)) return;
+	*lastp = now_s();
 	exe[n] = 0;
 	if (!(sl = strrchr(exe, '/'))) return;
 	*sl = 0;
@@ -226,7 +227,7 @@ static void out_step(void) {
 	if (p == 0) {
 		int dn = open("/dev/null", O_RDWR);
 		if (dn >= 0) dup2(dn, 0), dup2(dn, 1), dup2(dn, 2);
-		char *const av[] = {"sh", exe, "step", NULL};
+		char *const av[] = {"sh", exe, "step", wake ? "wake" : NULL, NULL};
 		execv("/bin/sh", av);
 		_exit(127);
 	}
@@ -265,10 +266,11 @@ static void *out_main(void *arg) {
 		if (l_int(L, "com.lab126.btfd", "BTstate", &s) != 0) s = -1;   /* (no answer: as we were) */
 		if (s >= 0 && s != 2 && last != 0) {   /* about to say "out 0": held first, then is it true? (out_step) */
 			pthread_mutex_lock(&mu);
+			int want_wake = (last == -1) || AUDIO_GOING;
 			int r = hold_change(&noout, 1);
 			pthread_mutex_unlock(&mu);
 			if (r > 0 && AUDIO_STREAM_OPEN) a_pause(ahandle), bt_stopped();
-			out_step();
+			out_step(want_wake);
 			if (l_int(L, "com.lab126.btfd", "BTstate", &s) != 0) s = 1;
 			if (s == 2 && last == 1) {   /* (there after all, and "out 1" was said before: only the hold let go) */
 				pthread_mutex_lock(&mu);

@@ -2173,6 +2173,7 @@ static const OutCard OC = {.who = "audiobooks", .paused = "Paused. This Kindle p
 			  .lost = &out_lost, .want = &out_want, .asked = &out_asked};
 static void out_card(int lost) {
 	out_lost = lost;
+	out_card_auto(&OC);
 	if (top() == &ab_out_screen) { redraw(RD_FAST); return; }
 	if (top() == &audiobook_screen || top() == &audiobooks_screen) {
 		if (redraw_pending()) redraw_now(RD_FAST);

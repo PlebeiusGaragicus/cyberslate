@@ -1846,7 +1846,17 @@ static void tts_feed(void) {   /* the sentences complete since the last time, to
 	speak_poll();
 	if (speak_out() == 0 && !tts_noted) {
 		tts_noted = 1;
-		snprintf(ag_err_msg, sizeof(ag_err_msg), "No headphones connected: replies are read aloud once they are.");
+		if (bt_state() == 1 && headset_calls() > 0) {
+			bt_connect_last();
+			snprintf(ag_err_msg, sizeof(ag_err_msg), "Reconnecting headphones…");
+		} else {
+			snprintf(ag_err_msg, sizeof(ag_err_msg), "No headphones connected: replies are read aloud once they are.");
+		}
+		stack();
+		redraw(RD_FAST);
+	} else if (speak_out() == 1 && tts_noted) {
+		tts_noted = 0;
+		ag_err_msg[0] = 0;
 		stack();
 		redraw(RD_FAST);
 	}

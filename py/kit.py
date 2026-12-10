@@ -1626,10 +1626,13 @@ class ArticleScreen(KitScreen):
         k = int(v) if isinstance(v, (int, float)) else -1
         if what == "at" and 0 <= k < len(self.queue):
             self.said_at = k
+            if self.note in ("Reconnecting headphones…", "No headphones connected"): self.note = ""
             if self.queue[k]["page"] > self.page: self.go(self.queue[k]["page"], said=True)
             if k >= len(self.queue) - 2: self.queue_more()
         elif what == "mark" and 0 <= k < len(self.queue):   # (the voice reached the next page's first word: turn to it)
             if self.queue[k]["page"] + 1 > self.page: self.go(self.queue[k]["page"] + 1, said=True)
+        elif what == "wait":
+            self.note = str(v)
         elif what == "err":
             self.listening, self.note, self.said_at = False, str(v), -1
         elif what == "end":

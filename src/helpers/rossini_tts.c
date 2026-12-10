@@ -372,11 +372,13 @@ static double tl_end, pause_t, delay_s;
 #define AUDIO_SHARED_PART 2
 #include "audio_shared.h"
 #define BT_IDLE_S 60
+static int out_looked;
 #define CHUNK (srate / 10)   /* 100 ms per hand-over: a stop or a pause lands within it */
 static void *play_main(void *arg) {
 	(void)arg;
 	delay_s = atof(getenv("TTS_DELAY_MS") ? getenv("TTS_DELAY_MS") : "150") / 1000;
 	pthread_mutex_lock(&mu);
+	while (!out_looked && !quitting) pthread_cond_wait(&cv, &mu);   /* (wait for out_main's first check / HFP->A2DP reconnect) */
 	for (;;) {
 		if (need_reset) {   /* (a stop: the audio still in the mixer goes with its stream) */
 			need_reset = 0;

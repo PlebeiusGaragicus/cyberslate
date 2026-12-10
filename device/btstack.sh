@@ -51,6 +51,15 @@ audio_here() {	# the address of an audio device ListPaired says is connected
 	done
 	return 1
 }
+# A headset connected for calls (HFP) in our stack while Amazon's acsbtfd dropped A2DP after 20 minutes idle
+# (ticket #224, 2026-12-10: BTstate is 1, ListPaired says not connected, dictation works, playback failed).
+hfp_here() {
+	ours || return 1
+	[ -r /var/tmp/rossini-hfp.state ] || return 1
+	awk -F= '$1 == "calls" { c = $2 } $1 == "addr" { a = $2 }
+		END { if (c == 1 && length(a) == 17 && a ~ /^[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]$/) print a }' \
+		/var/tmp/rossini-hfp.state 2>/dev/null
+}
 in_step() {
 	[ "$(lipc-get-prop $P BTstate 2>/dev/null)" = 2 ] && return 0
 	LOCK=/var/tmp/rossini-bt-step.lock
@@ -69,6 +78,29 @@ in_step() {
 		j=0
 		while [ $j -lt 10 ] && [ "$(lipc-get-prop $P BTstate 2>/dev/null)" != 2 ]; do sleep 1; j=$((j + 1)); done
 		note "$1: acsbtfd didn't know the headset was connected: Disconnect, Connect → BTstate $(lipc-get-prop $P BTstate 2>/dev/null)"
+	elif [ "$2" = wake ] && [ "$(lipc-get-prop $P BTstate 2>/dev/null)" = 1 ]; then
+		ha=$(hfp_here)
+		if [ -n "$ha" ]; then
+			M=/var/log/messages
+			n=$(grep -c 'No Profiles To Connect' "$M" 2>/dev/null || echo 0)
+			lipc-set-prop $P Connect "$ha"
+			j=0
+			retried=0
+			while [ $j -lt 8 ] && [ "$(lipc-get-prop $P BTstate 2>/dev/null)" != 2 ]; do
+				sleep 1
+				j=$((j + 1))
+				if [ $j = 2 ] && [ $retried = 0 ]; then
+					n2=$(grep -c 'No Profiles To Connect' "$M" 2>/dev/null || echo 0)
+					if [ "${n2:-0}" -gt "${n:-0}" ] 2>/dev/null; then
+						retried=1
+						lipc-set-prop $P Disconnect "$ha"
+						sleep 2
+						lipc-set-prop $P Connect "$ha"
+					fi
+				fi
+			done
+			note "$1: headset $ha was connected for calls (HFP) with A2DP idle: Connect → BTstate $(lipc-get-prop $P BTstate 2>/dev/null) (${j}s)"
+		fi
 	fi
 	rmdir $LOCK 2>/dev/null
 }
@@ -148,7 +180,7 @@ start)
 		sleep 2
 	done
 	[ $i -lt 6 ] || note "start: rossini-hfp didn't take init (no microphone): $(grep ' err init' /var/tmp/rossini-hfp.log | tail -1)"
-	in_step start
+	in_step start wake
 	note "start: ours runs ($(cat $PIDF)), Hands-Free on"
 	;;
 stop)
@@ -168,11 +200,11 @@ stop)
 		i=$((i + 1))
 		[ "$(lipc-get-prop com.lab126.btfd BTstate 2>/dev/null)" = 2 ] && break
 	done
-	in_step stop
+	in_step stop wake
 	note "stop: Amazon's runs again"
 	;;
 step)
-	in_step step
+	in_step step "$2"
 	;;
 acsbtfd)	# (the guard's: acsbtfd restarted, powerd's hold kept)
 	fd_restart

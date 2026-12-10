@@ -34,11 +34,28 @@
 Helper pa_snd_mic = HELPER_INIT;
 static Helper snd_ply = HELPER_INIT;
 static PyApp *mic_app, *ply_app;
-static int ply_keep, ply_paused;   /* (play's KEEP; paused by play_ctl) */
-static double ply_paused_at;
+static int ply_keep, ply_paused, ply_heard;   /* (play's KEEP; paused by play_ctl; audio started) */
+static double ply_paused_at, ply_rate = 1.0;
+static char ply_path[700];
 #define PLY_KEEP_PAUSED_MS (10 * 60 * 1000.0)   /* a kept player paused with its app closed: the app stopped after this */
 static char mic_dest[700], mic_dest2[700];   /* (P; its cleaned copy: "" none) */
 static double ply_ms;
+/* No-headphones card for Python audio (play, speak, tone; ticket #224, 2026-12-10): shares player_ui.h's OutCard with
+ * Audiobooks, Read Along and Pink Noise; connecting headphones automatically pops the card and resumes playback. */
+enum { PA_OUT_NONE = 0, PA_OUT_PLAY, PA_OUT_SPEAK, PA_OUT_TONE };
+static int pa_out_kind;
+static PyApp *pa_out_app, *spk_app;
+static struct { PyApp *app; char path[700]; long ms; double rate; int keep, waiting; } ply_pend;
+static int pa_out_lost, pa_out_want;
+static double pa_out_asked;
+static const OutCard PA_OC = {
+	.who = "pyapp",
+	.paused = "Paused. This Kindle plays only through Bluetooth headphones.",
+	.waiting = "This Kindle plays only through Bluetooth headphones. Playback starts when they connect.",
+	.lost = &pa_out_lost, .want = &pa_out_want, .asked = &pa_out_asked,
+};
+static Screen pa_out_screen;
+static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep);
 static void snd_say(PyApp *a, const char *kind, const char *what, const char *v, int quoted) {
 	char *o = NULL;
 	size_t ol = 0, oc = 0;
@@ -147,8 +164,90 @@ static void mic_poll(void) {
 	}
 	audio_back("record");   /* (the headset's microphone closed: what was playing before plays on) */
 }
-void pa_ply_stop(void) {	if (helper_running(&snd_ply)) helper_stop(&snd_ply);
-	ply_app = NULL, ply_ms = 0, ply_keep = ply_paused = 0;
+static void pa_out_clear(int kind) {
+	if (kind && pa_out_kind != kind) return;
+	if (pa_out_kind == PA_OUT_NONE && !ply_pend.waiting && !pa_out_want && !stack_has(&pa_out_screen)) return;
+	if (!kind || kind == PA_OUT_PLAY) ply_pend.waiting = 0, ply_pend.app = NULL;
+	pa_out_kind = PA_OUT_NONE, pa_out_app = NULL;
+	pa_out_want = 0, pa_out_asked = 0;
+	if (top() == &pa_out_screen) pop();
+}
+static void pa_out_open(PyApp *a, int kind, int lost) {
+	pa_out_kind = kind, pa_out_app = a;
+	pa_out_lost = lost, pa_out_want = 1, pa_out_asked = 0;
+	out_card_auto(&PA_OC);
+	if (top() == &pa_out_screen) { redraw(RD_FAST); return; }
+	if (redraw_pending()) redraw_now(RD_FAST);
+	push(&pa_out_screen);
+}
+static void pa_out_check(void) {
+	if (pa_out_kind == PA_OUT_NONE) return;
+	PyApp *a = pa_out_app;
+	if (!a || !pa_alive(a) || !stack_has(&pa_out_screen)) {
+		if (pa_out_kind == PA_OUT_SPEAK && spk_app == a) spk_app = NULL, speak_stop();
+		pa_out_clear(0);
+		return;
+	}
+	if (bt_state() == 2 && top() == &pa_out_screen) {
+		int k = pa_out_kind;
+		pa_out_kind = PA_OUT_NONE, pa_out_app = NULL;
+		pa_out_want = 0, pa_out_asked = 0;
+		if (k == PA_OUT_PLAY && ply_pend.waiting) {
+			char p[700];
+			long ms = ply_pend.ms;
+			double r = ply_pend.rate;
+			int kp = ply_pend.keep;
+			snprintf(p, sizeof(p), "%s", ply_pend.path);
+			ply_pend.waiting = 0, ply_pend.app = NULL;
+			pop();
+			pa_log(a, "play: headphones connected: starting playback");
+			pa_ply_launch(a, p, ms, r, kp);
+		} else {
+			pop();
+			pa_log(a, "%s: headphones connected: resuming", k == PA_OUT_SPEAK ? "speak" : "tone");
+		}
+	}
+}
+static Rect pa_out_area(void) { return out_card_area(); }
+static void pa_out_draw(void) { out_card_draw(&PA_OC); }
+static void pa_out_event(const Ev *e) {
+	out_card_event(&PA_OC, e);
+	if (!pa_out_want && pa_out_kind != PA_OUT_NONE) {   /* (Not now, or a tap outside: card popped; tell the app) */
+		int k = pa_out_kind;
+		PyApp *a = pa_out_app;
+		pa_out_kind = PA_OUT_NONE, pa_out_app = NULL;
+		if (k == PA_OUT_PLAY) {
+			ply_pend.waiting = 0, ply_pend.app = NULL;
+			pa_log(a, "play: headphones card dismissed");
+			snd_say(a, "play", "err", "No headphones connected", 1);
+		} else if (k == PA_OUT_SPEAK) {
+			if (spk_app == a) spk_app = NULL, speak_stop();
+			pa_log(a, "speak: headphones card dismissed");
+			snd_say(a, "speak", "err", "No headphones connected", 1);
+		} else if (k == PA_OUT_TONE) {
+			if (pa_tone_app == a) pa_tone_stop();
+			pa_log(a, "tone: headphones card dismissed");
+			snd_say(a, "tone", "err", "No headphones connected", 1);
+		}
+	}
+}
+static void pa_out_tick(void) {
+	static int look = -1;
+	bt_tick(3000);
+	pa_out_check();
+	if (top() != &pa_out_screen) { look = -1; return; }
+	int l = out_card_look(&PA_OC);
+	if (l != look && look >= 0 && !redraw_pending()) redraw(RD_FAST);
+	look = l;
+}
+static Screen pa_out_screen = {
+	.name = "pyapp_headphones", .draw = pa_out_draw, .event = pa_out_event,
+	.overlay = 1, .area = pa_out_area, .blur = 1, .tick = pa_out_tick,
+};
+void pa_ply_stop(void) {
+	if (helper_running(&snd_ply)) helper_stop(&snd_ply);
+	ply_app = NULL, ply_ms = 0, ply_keep = ply_paused = ply_heard = 0;
+	pa_out_clear(PA_OUT_PLAY);
 }
 static void ply_line(char *l) {
 	PyApp *a = ply_app;
@@ -156,6 +255,7 @@ static void ply_line(char *l) {
 	double ms;
 	if (!a) return;
 	if (sscanf(l, "pos %d %lf", &n, &ms) == 2) {
+		ply_heard = 1;
 		if ((long)(ms / 1000) != (long)(ply_ms / 1000)) {
 			char v[32];
 			snprintf(v, sizeof(v), "%.0f", ms);
@@ -163,6 +263,7 @@ static void ply_line(char *l) {
 		}
 		ply_ms = ms;
 	} else if (sscanf(l, "file %d %lf", &n, &ms) == 2) {
+		ply_heard = 1;
 		char v[32];
 		snprintf(v, sizeof(v), "%.0f", ms);
 		snd_say(a, "play", "len", v, 0);
@@ -173,9 +274,30 @@ static void ply_line(char *l) {
 		snprintf(v, sizeof(v), "%d", n);
 		pa_log(a, "play: headphone button %d", n);
 		snd_say(a, "play", "button", v, 0);
+	} else if (!strncmp(l, "out 1", 5)) {
+		ply_heard = 1;
 	} else if (!strcmp(l, "end")) pa_ply_stop(), snd_say(a, "play", "end", "0", 0);
-	else if (!strcmp(l, "out 0")) pa_ply_stop(), pa_log(a, "play: no headphones"), snd_say(a, "play", "err", "No headphones connected", 1);
-	else if (!strncmp(l, "err ", 4)) pa_ply_stop(), pa_log(a, "play: %s", l), snd_say(a, "play", "err", "It can't be played", 1);
+	else if (!strcmp(l, "out 0")) {
+		int lost = ply_heard;
+		char p[700];
+		long at_ms = (long)(ply_ms < 0 ? 0 : ply_ms);
+		double r = ply_rate;
+		int kp = ply_keep;
+		snprintf(p, sizeof(p), "%s", ply_path);
+		if (helper_running(&snd_ply)) helper_stop(&snd_ply);
+		ply_app = NULL, ply_ms = 0, ply_keep = ply_paused = ply_heard = 0;
+		if (a->visible && top() == a->screen && !pa_sandboxed() && bt_state() >= 0 && p[0]) {
+			ply_pend.app = a;
+			snprintf(ply_pend.path, sizeof(ply_pend.path), "%s", p);
+			ply_pend.ms = at_ms, ply_pend.rate = r, ply_pend.keep = kp, ply_pend.waiting = 1;
+			pa_log(a, "play: no headphones (%s): showing headphones card", lost ? "disconnected" : "not connected");
+			snd_say(a, "play", "wait", "No headphones connected", 1);
+			pa_out_open(a, PA_OUT_PLAY, lost);
+		} else {
+			pa_log(a, "play: no headphones");
+			snd_say(a, "play", "err", "No headphones connected", 1);
+		}
+	} else if (!strncmp(l, "err ", 4)) pa_ply_stop(), pa_log(a, "play: %s", l), snd_say(a, "play", "err", "It can't be played", 1);
 }
 static void ply_poll(void) {
 	if (helper_poll(&snd_ply, ply_line) < 0 && ply_app) {
@@ -319,26 +441,34 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	if (wv >= 0 && json_int(l, t, wv)) vglyph_reset(&pa_vg, 400);
 	pa_log(a, "record: started (%s s at most)", maxs);
 }
+static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep) {
+	audio_quiet(a->id);
+	if (bt_state() == 1 && headset_calls() == 1) {
+		pa_log(a, "play: headphones on HFP (A2DP idle): reconnecting");
+		snd_say(a, "play", "wait", "Reconnecting headphones…", 1);
+	}
+	char *const av[] = {(char *)voice_play_cmd, NULL};
+	if (!helper_start(&snd_ply, av, NULL)) { snd_say(a, "play", "err", "The player didn't start", 1); return 0; }
+	helper_watch(&snd_ply, ply_poll);
+	helper_sendf(&snd_ply, "add %s", p);
+	if (r >= 0.5 && r <= 4 && (r < 0.99 || r > 1.01)) helper_sendf(&snd_ply, "rate %.2f", r);
+	helper_sendf(&snd_ply, "go 0 %ld", ms < 0 ? 0L : ms);
+	ply_app = a, ply_ms = ms < 0 ? 0 : ms, ply_rate = r, ply_keep = keep, ply_paused = 0, ply_heard = 0;
+	snprintf(ply_path, sizeof(ply_path), "%s", p);
+	pa_log(a, "play: %s%s", p, ply_keep ? " (kept playing when closed)" : "");
+	return 1;
+}
 void pa_snd_play(PyApp *a, const char *l, const jtok *t) {	char p[700];
-	PyApp *was = ply_app;
+	PyApp *was = ply_app ? ply_app : (ply_pend.waiting ? ply_pend.app : NULL);
 	pa_ply_stop();
 	if (was && was != a && pa_alive(was)) snd_say(was, "play", "end", "1", 0);   /* (another app's: taken, it hears so) */
 	if (!voice_play_cmd) { snd_say(a, "play", "err", "No player on this Kindle", 1); return; }
 	if (mic_app || dictate_state() > 0) { snd_say(a, "play", "err", "A recording is on: stop it first", 1); return; }
 	if (!snd_path(a, l, t, p, sizeof(p), 1)) { snd_say(a, "play", "err", "It isn't there to play", 1); return; }
-	audio_quiet(a->id);
-	char *const av[] = {(char *)voice_play_cmd, NULL};
-	if (!helper_start(&snd_ply, av, NULL)) { snd_say(a, "play", "err", "The player didn't start", 1); return; }
-	helper_watch(&snd_ply, ply_poll);
-	int at = json_get(l, t, 0, "at"), rt = json_get(l, t, 0, "rate");
+	int at = json_get(l, t, 0, "at"), rt = json_get(l, t, 0, "rate"), kp = json_get(l, t, 0, "keep");
 	long ms = at >= 0 ? (long)json_int(l, t, at) : 0;
 	double r = rt >= 0 ? strtod(l + t[rt].start, NULL) : 1;
-	helper_sendf(&snd_ply, "add %s", p);
-	if (r >= 0.5 && r <= 4 && (r < 0.99 || r > 1.01)) helper_sendf(&snd_ply, "rate %.2f", r);
-	helper_sendf(&snd_ply, "go 0 %ld", ms < 0 ? 0L : ms);
-	int kp = json_get(l, t, 0, "keep");
-	ply_app = a, ply_ms = ms, ply_keep = kp >= 0 && json_int(l, t, kp), ply_paused = 0;
-	pa_log(a, "play: %s%s", p, ply_keep ? " (kept playing when closed)" : "");
+	pa_ply_launch(a, p, ms, r, kp >= 0 && json_int(l, t, kp));
 }
 /* {"c":"play_ctl","op":"seek"|"pause"|"resume"|"rate","v":N}: the one playing, moved (ms), paused, on again, sped (the
  * players' controls in an app: 2026-11-30, the user: "voice memo playback to use elements from our audio player so we
@@ -358,8 +488,11 @@ void pa_snd_play_ctl(PyApp *a, const char *l, const jtok *t) {	int o = json_get(
  * the app leaves the front or ends, when a recording or another player takes the audio. Its news, as
  * {"ev":"sound","kind":"tone","what":"step"|"err","v":…}: the loop's step heard now; why nothing is heard */
 static Helper snd_tone = HELPER_INIT;
-PyApp *pa_tone_app;void pa_tone_stop(void) {	if (helper_running(&snd_tone)) helper_stop(&snd_tone);
+PyApp *pa_tone_app;
+void pa_tone_stop(void) {
+	if (helper_running(&snd_tone)) helper_stop(&snd_tone);
 	pa_tone_app = NULL;
+	pa_out_clear(PA_OUT_TONE);
 }
 static void tone_line(char *l) {
 	PyApp *a = pa_tone_app;
@@ -368,8 +501,16 @@ static void tone_line(char *l) {
 		char v[16];
 		snprintf(v, sizeof(v), "%d", atoi(l + 5));
 		snd_say(a, "tone", "step", v, 0);
-	} else if (!strcmp(l, "out 0")) pa_log(a, "tone: no headphones"), snd_say(a, "tone", "err", "No headphones connected", 1);
-	else if (!strncmp(l, "err ", 4)) pa_log(a, "tone: %s", l), snd_say(a, "tone", "err", "The instrument can't play now", 1);
+	} else if (!strcmp(l, "out 0")) {
+		if (pa_out_kind == PA_OUT_TONE && pa_out_app == a) return;
+		if (a->visible && top() == a->screen && !pa_sandboxed() && bt_state() >= 0) {
+			pa_log(a, "tone: no headphones: showing headphones card");
+			pa_out_open(a, PA_OUT_TONE, 0);
+		} else {
+			pa_log(a, "tone: no headphones");
+			snd_say(a, "tone", "err", "No headphones connected", 1);
+		}
+	} else if (!strncmp(l, "err ", 4)) pa_log(a, "tone: %s", l), snd_say(a, "tone", "err", "The instrument can't play now", 1);
 }
 static void tone_poll(void) {
 	if (helper_poll(&snd_tone, tone_line) < 0 && pa_tone_app) {
@@ -625,7 +766,7 @@ void pa_snd_transcribe(PyApp *a, const char *l, const jtok *t) {	int id = json_g
  * its words, a sentence at a time, at F × her speed (0.5–3). A new text takes the place of the one being said. Every
  * other player lets go first (audio_quiet), as for "play". Only the app in front speaks. "end": all of it was said, or
  * something else took the audio; "err": why not (no headphones: nothing is kept waiting for them) */
-static PyApp *spk_app, *vp_app;
+static PyApp *vp_app;
 void pa_vp_chosen(void) {
 	PyApp *a = vp_app;
 	vp_app = NULL;
@@ -636,9 +777,12 @@ void pa_snd_record_stop(PyApp *a) {
 	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "stop");
 	if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
 }
-void pa_snd_play_stop(PyApp *a) { if (ply_app == a) pa_ply_stop(); }
-void pa_snd_speak_stop(PyApp *a) { if (spk_app == a) spk_app = NULL, speak_stop(); }
-void pa_media_tick(void) { if (early.on && now_ms() - early.t0 > EARLY_MS) pa_early_clear("no app asked for it in 5 s", 1); }
+void pa_snd_play_stop(PyApp *a) { if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop(); }
+void pa_snd_speak_stop(PyApp *a) { if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK); }
+void pa_media_tick(void) {
+	if (early.on && now_ms() - early.t0 > EARLY_MS) pa_early_clear("no app asked for it in 5 s", 1);
+	pa_out_check();
+}
 int pa_mic_is(const PyApp *a) { return mic_app == a; }
 static int spk_first, spk_at;   /* (parts: the first one's speak.c id; the one last said to have started) */
 static int other_audio(void) { return ab_ticking() || reader_hears_buttons() || pinknoise_hears_buttons(); }   /* (another player has the headphones) */
@@ -664,9 +808,19 @@ static void spk_watch(void) {   /* (speak.c's: its program said something, or en
 			snd_say(a, "speak", "mark", v, 0);
 			spk_mk[k][0] = spk_mk[--spk_nmk][0], spk_mk[k][1] = spk_mk[spk_nmk][1], k--;
 		} else if (wid - spk_first > spk_mk[k][0] && wid > 0) spk_mk[k][0] = spk_mk[--spk_nmk][0], spk_mk[k][1] = spk_mk[spk_nmk][1], k--;
-	if (speak_failed()) spk_app = NULL, pa_log(a, "speak: the voice stopped"), snd_say(a, "speak", "err", "The voice stopped", 1);
-	else if (speak_out() == 0) spk_app = NULL, speak_stop(), pa_log(a, "speak: no headphones"), snd_say(a, "speak", "err", "No headphones connected", 1);
-	else if (!speak_busy()) spk_app = NULL, pa_log(a, "speak: said"), snd_say(a, "speak", "end", "0", 0);
+	if (speak_failed()) spk_app = NULL, pa_out_clear(PA_OUT_SPEAK), pa_log(a, "speak: the voice stopped"), snd_say(a, "speak", "err", "The voice stopped", 1);
+	else if (speak_out() == 0) {
+		if (pa_out_kind == PA_OUT_SPEAK && pa_out_app == a) return;
+		if (a->visible && top() == a->screen && !pa_sandboxed() && bt_state() >= 0) {
+			pa_log(a, "speak: no headphones: showing headphones card");
+			snd_say(a, "speak", "wait", "No headphones connected", 1);
+			pa_out_open(a, PA_OUT_SPEAK, spk_at >= 0);
+		} else {
+			spk_app = NULL, speak_stop();
+			pa_log(a, "speak: no headphones");
+			snd_say(a, "speak", "err", "No headphones connected", 1);
+		}
+	} else if (!speak_busy()) spk_app = NULL, pa_out_clear(PA_OUT_SPEAK), pa_log(a, "speak: said"), snd_say(a, "speak", "end", "0", 0);
 }
 /* "parts": [P0, P1, …] instead of a text (2026-12-03, kit.ArticleScreen: the sentence being said underlined, as Read Along
  * does): each said as one sentence, as it is (plain text), and {"what":"at","v":K} as part K begins. "voice": "chosen":
@@ -727,7 +881,12 @@ void pa_snd_speak(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l,
 	free(s);
 	if (!n || speak_failed()) { spk_app = NULL; pa_log(a, "speak: the voice didn't start"); snd_say(a, "speak", "err", n ? "The voice didn't start" : "Nothing to say", 1); return; }
 	spk_app = a;
+	if (bt_state() == 1 && headset_calls() == 1) {
+		pa_log(a, "speak: headphones on HFP (A2DP idle): reconnecting");
+		snd_say(a, "speak", "wait", "Reconnecting headphones…", 1);
+	}
 	pa_log(a, "speak: %d sentence%s%s", n, n == 1 ? "" : "s", append ? " more" : "");
+	if (speak_out() == 0) spk_watch();
 }
 /* (rossini.h) the headphones' Play (cyberslate.c's headphones): the app's, if it spoke last, still asks for it ("buttons")
  * and is in front: {"what":"button"}; 1 if so */
@@ -743,9 +902,9 @@ void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not ke
 		if (helper_running(&pa_snd_mic)) helper_stop(&pa_snd_mic);   /* (its SIGTERM: what it has is kept, whole) */
 		pa_log(a, "record: ended with the app (what was said is kept)");
 	}
-	if (ply_app == a) pa_ply_stop();
+	if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop();
 	if (pa_tone_app == a) pa_tone_stop();
-	if (spk_app == a) spk_app = NULL, speak_stop();
+	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK);
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
 	if (call_app == a) call_app = NULL, call_end(), pa_log(a, "call: ended with the app");
 }
@@ -762,10 +921,10 @@ int pa_ply_holds(const PyApp *a) {   /* a kept player keeps its closed app up: p
 void pyapp_sound_quiet(void) {   /* (rossini.h: audio_quiet) the player lets go; its app hears "end" */
 	PyApp *a = spk_app;
 	pa_spk_owner = NULL, pa_spk_btn = 0;   /* (another sound has the headphones: their Play is that one's) */
-	if (a) spk_app = NULL, speak_stop(), snd_say(a, "speak", "end", "1", 0);   /* (an app's speaking, "end" 1: taken; speak.c's program is closed by audio_quiet) */
+	if (a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK), snd_say(a, "speak", "end", "1", 0);   /* (an app's speaking, "end" 1: taken; speak.c's program is closed by audio_quiet) */
 	if ((a = pa_tone_app)) pa_tone_stop(), pa_log(a, "tone: stopped (another sound took the headphones)"), snd_say(a, "tone", "err", "Another sound took the headphones", 1);
-	a = ply_app;
-	if (!a) return;
+	a = ply_app ? ply_app : (ply_pend.waiting ? ply_pend.app : NULL);
+	if (!a) { pa_out_clear(0); return; }
 	pa_ply_stop();
 	snd_say(a, "play", "end", "1", 0);   /* (1: taken, not over) */
 }

@@ -1386,6 +1386,7 @@ class App:
                     the app decides (toggle, skip); only while the Kindle is awake
           "end"     0: played to its end (the next song); 1: something else took the headphones (an audiobook, a
                     call, another app's play()): stop, don't go on
+          "wait"    non-fatal status while playback waits on headphones (e.g. "Reconnecting headphones…")
           "err"     why not, a sentence to show ("No headphones connected", "It can't be played")
         play_stop() stops it (ON hears nothing more); play_seek(ms), play_pause(), play_resume(), play_rate(r) steer it.
         One player on the whole slate: another app's play() ends this one ("end" 1).
@@ -1404,7 +1405,8 @@ class App:
         """Say TEXT aloud through the Bluetooth headphones in the Kindle's own voice. It works offline: no Wi-Fi, no
         AI, no key. Markdown is read as its words (no asterisks said), a sentence at a time; RATE 0.5–3 × her speed.
         It returns at once. ON(what, value) comes later, on the app's loop: "end" (all of it was said, or something
-        else took the sound), "err" (value: why not, a sentence to show: "No headphones connected", "A call is on").
+        else took the sound), "wait" (non-fatal headphone status, e.g. "Reconnecting headphones…"), "err" (value: why
+        not, a sentence to show: "No headphones connected", "A call is on").
         A new speak() takes the place of what is being said; speak_stop() stops it; speaking() says if it is still
         talking. Only the app in front speaks, it stops when the app closes, and other sound (a podcast, Read Along)
         stops for it. There are no loudspeakers on a Kindle: always show the words too.

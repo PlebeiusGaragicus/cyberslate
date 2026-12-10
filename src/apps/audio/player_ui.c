@@ -313,6 +313,12 @@ void out_card_event(const OutCard *c, const Ev *e) {
 		pop();
 	}
 }
+void out_card_auto(const OutCard *c) {
+	if (*c->asked > 0 || bt_state() != 1 || !headset_calls() || !reader_bt_connect || !ac_last()[0]) return;
+	logm("%s: headphones on HFP (A2DP idle): auto-connecting %s", c->who, ac_last());
+	*c->want = 1, *c->asked = now_ms();
+	reader_bt_connect();
+}
 
 /* (the paused player's own sleep, player_idle_limit and its gap clock, went 2026-11-21: one sleep for everything,
  * awake.c's. player_sleep_kindle, the Kindle to sleep: lockscreen.c, which the credit chit's build has too) */

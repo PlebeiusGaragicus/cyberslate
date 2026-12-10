@@ -372,6 +372,7 @@ static void *play_main(void *arg) {
 	float son_speed = 1.0f;
 	double last_pos_t = 0, src_mark = 0;   /* (src_mark: the source ms the audio handed so far reaches) */
 	pthread_mutex_lock(&mu);
+	while (!out_looked && !quitting) pthread_cond_wait(&cv, &mu);   /* (wait for out_main's first check / HFP->A2DP reconnect) */
 	for (;;) {
 		if (need_reset) {   /* (a `go` or a `stop`: what the mixer holds goes with its stream) */
 			need_reset = 0;

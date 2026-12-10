@@ -43,6 +43,8 @@ Rect player_volume_area(double ry, double w);                                /* 
  * (OWN, 0–100, squared), as before. */
 int headset_volume(void);                 /* (headset.c, as rossini.h says them) */
 void headset_volume_step(int dir);
+int headset_calls(void);
+int bt_state(void);
 int player_vol_now(int own);              /* the level to draw */
 float player_vol_gain(int own);           /* the gain the player's program gets */
 int player_vol_step(int *own, int dir);   /* a tap on − or +: 1 *OWN changed (the caller sends its gain and saves it); 0 the headset's was stepped */
@@ -99,6 +101,7 @@ Rect out_card_area(void);
 int out_card_look(const OutCard *c);   /* changes when the card should be drawn again (connecting, given up) */
 void out_card_draw(const OutCard *c);
 void out_card_event(const OutCard *c, const Ev *e);   /* (Not now, or a tap outside: pops) */
+void out_card_auto(const OutCard *c);                 /* auto-connect if HFP is alive while A2DP dropped (ticket #224) */
 
 /* the Kindle put to sleep as by its power button (lockscreen.c; SSH's hold on the screen saver let go first, back at the
  * wake). The CyberSlate's code asks awake.c (awake_sleep), which calls this: when it sleeps by itself is awake.c's */

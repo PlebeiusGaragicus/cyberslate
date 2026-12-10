@@ -1535,6 +1535,7 @@ class Lesson(kit.KitScreen):
         self.vo = app.vo_for(vid)
         self.pause_vo = app.vo_for(pause_voice_for(self.vo.voice))
         self.why = ""
+        self.audio_note = ""
         self.shown_plain = False
         self.shown_hint = False
         self.tts_card = False        # Agent TTS voice/speed dropdown card open
@@ -1581,6 +1582,7 @@ class Lesson(kit.KitScreen):
     def clear_voice_errors(self) -> None:
         """Clear transient playback errors (like 'no headphones') on both shared VoiceOver pools."""
         self.why = ""
+        self.audio_note = ""
         self.vo.clear_error()
         self.pause_vo.clear_error()
 
@@ -1687,6 +1689,7 @@ class Lesson(kit.KitScreen):
 
     def hush(self) -> None:
         self.gen += 1
+        self.audio_note = ""
         self.vo.stop()
         self.pause_vo.stop()
         if self.mic in ("starting", "listening"):
@@ -1815,8 +1818,16 @@ class Lesson(kit.KitScreen):
         def nxt(k: int) -> None:
             if gen != self.gen: return
             if k >= len(ss):
+                self.audio_note = ""
                 self.sent_at = -1
                 then()
+                return
+            if self.vo.why:
+                self.audio_note = ""
+                self.why = self.vo.why
+                self.state = "silent"
+                self.sent_at = -1
+                self.app.redraw(RD_FAST)
                 return
             if not self.vo.ready(ss[k]):
                 if self.state != "waiting":
@@ -1825,6 +1836,7 @@ class Lesson(kit.KitScreen):
                 self.app.after(0.25, lambda: nxt(k))
                 return
             if self.vo.why or not self.vo.have(ss[k]):
+                self.audio_note = ""
                 self.why = self.vo.why or "The voice isn't reachable"
                 self.state = "silent"
                 self.sent_at = -1
@@ -1837,6 +1849,9 @@ class Lesson(kit.KitScreen):
 
             def pos(what: str, ms: float) -> None:
                 if gen != self.gen or self.sent_at != k: return
+                if self.audio_note:
+                    self.audio_note = ""
+                    self.app.redraw(RD_FAST)
                 if what == "len": ln[0] = float(ms or 0); return
                 if ln[0] <= 0: return
                 p0 = self.page
@@ -1845,7 +1860,20 @@ class Lesson(kit.KitScreen):
                 if b and self.page_of(b[min(len(b) - 1, int(self.sent_frac * len(b)))][1]) != p0:
                     self.app.redraw(RD_FAST)
 
-            self.vo.say(ss[k], lambda: nxt(k + 1), rate=self.rate(), pos=pos)
+            def on_wait(msg: str) -> None:
+                if gen != self.gen: return
+                self.audio_note = msg
+                self.app.redraw(RD_FAST)
+
+            def on_err(msg: str) -> None:
+                if gen != self.gen: return
+                self.audio_note = ""
+                self.why = msg
+                self.state = "silent"
+                self.sent_at = -1
+                self.app.redraw(RD_FAST)
+
+            self.vo.say(ss[k], lambda: nxt(k + 1), rate=self.rate(), pos=pos, on_err=on_err, on_wait=on_wait)
 
         nxt(start_k)
 
@@ -1857,12 +1885,30 @@ class Lesson(kit.KitScreen):
         self.pause_vo.want(qss, parallel=2, front=True)
         gen = self.gen
 
+        def on_wait(msg: str) -> None:
+            if gen != self.gen or self.state != "think_pause": return
+            self.audio_note = msg
+            self.app.redraw(RD_FAST)
+
+        def on_err(msg: str) -> None:
+            if gen != self.gen or self.state != "think_pause": return
+            self.audio_note = ""
+            self.why = msg
+            self.app.redraw(RD_FAST)
+
+        def on_pos(_what: str, _ms: float) -> None:
+            if gen != self.gen or not self.audio_note: return
+            self.audio_note = ""
+            self.app.redraw(RD_FAST)
+
         def nxt(k: int) -> None:
             if gen != self.gen or self.state != "think_pause" or k >= len(qss): return
+            if self.pause_vo.why:
+                on_err(self.pause_vo.why); return
             if not self.pause_vo.ready(qss[k]):
                 self.app.after(0.25, lambda: nxt(k)); return
             if self.pause_vo.have(qss[k]):
-                self.pause_vo.say(qss[k], lambda: nxt(k + 1), rate=self.rate())
+                self.pause_vo.say(qss[k], lambda: nxt(k + 1), rate=self.rate(), pos=on_pos, on_err=on_err, on_wait=on_wait)
 
         nxt(0)
 
@@ -2467,6 +2513,7 @@ class Lesson(kit.KitScreen):
         if self.mic == "starting": return "Wait for the beep…"
         if self.mic == "listening": return "Listening… let go to send"
         if self.mic == "hearing": return "Hearing you…"
+        if self.audio_note: return self.audio_note
         if self.state == "waiting": return "Getting the voice ready…"
         if self.state == "quote_pause": return "Paused on quote · tap ⏭ for next"
         if self.state == "held": return "Paused · hold the glyph anytime to ask"
@@ -2475,11 +2522,12 @@ class Lesson(kit.KitScreen):
         return "Hold glyph anytime to ask"
 
     def draw_dock(self, d: Draw, is_pause: bool) -> None:
-        # Clean status line above dock (mentions swipe when multi-page)
+        # Clean status line above dock (mentions swipe when multi-page, unless showing an active audio/mic status)
         st_txt = self.dock_status(is_pause)
-        if self.npages() > 1 and not self.mic_note and self.mic == "idle":
+        emph = bool(self.audio_note or self.why) and not self.mic_note and self.mic == "idle"
+        if self.npages() > 1 and not self.mic_note and self.mic == "idle" and not emph:
             st_txt = "Swipe ‹ › for pages · " + st_txt
-        d.text_box(SANS, 8.5, MARGIN, STATUS_Y, W, 28, LEFT, GRAY, st_txt)
+        d.text_box(SEMI if emph else SANS, 8.5, MARGIN, STATUS_Y, W, 28, LEFT, DARK if emph else GRAY, st_txt)
 
         # Left: Always-present Visual Microphone Glyph (press & hold anytime!)
         active = self.held or self.mic in ("starting", "listening")
@@ -2630,9 +2678,6 @@ class Lesson(kit.KitScreen):
     def resume(self) -> None:
         self.app.file_inbox()
         self.sync_voice()
-        # If the user left to connect Bluetooth headphones and returned, clear stale playback errors
-        if self.why or self.vo.why or self.pause_vo.why:
-            self.clear_voice_errors()
         self.app.redraw(RD_FLASH)
 
     def tap(self, hot: int, e: Ev) -> None:
@@ -2886,6 +2931,7 @@ class PlacementScreen(kit.KitScreen):
 
     def hush(self) -> None:
         self.gen += 1
+        self.audio_note = ""
         self.vo.stop()
         if self.state in ("starting", "listening"):
             self.state = "ask"

@@ -93,6 +93,7 @@ static void *play_main(void *arg) {
 	int my_gen = -1;
 	double idle_since = 0;
 	pthread_mutex_lock(&mu);
+	while (!out_looked && !quitting) pthread_cond_wait(&cv, &mu);   /* (wait for out_main's first check / HFP->A2DP reconnect) */
 	for (;;) {
 		if (quitting) break;
 		if (HELD || !running) {   /* nothing to make: wait (Bluetooth told we stopped after a while) */
