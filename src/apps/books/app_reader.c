@@ -2330,6 +2330,80 @@ void reader_prepare(const char *path, const char *title, void (*ready)(const cha
 void reader_open(const char *path, const char *title, void (*failed)(const char *why)) {
 	reader_prepare(path, title, NULL, failed);
 }
+/* open PATH in the Reader jumped straight to a reading assignment's passage QUOTE (or CHAPTER_TITLE fallback),
+ * keeping the user's prior spot in Back to N% (Academy Reading Assignments, 2026-12-10). */
+static char find_q[180], find_ch[180];
+static void norm_alnum_copy(const char *s, char *out, size_t n) {
+	size_t k = 0;
+	int sp = 1;
+	for (; s && *s && k + 1 < n; s++) {
+		unsigned char c = (unsigned char)*s;
+		if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out[k++] = (char)c, sp = 0;
+		else if (c >= 'A' && c <= 'Z') out[k++] = (char)(c + 32), sp = 0;
+		else if (!sp) out[k++] = ' ', sp = 1;
+	}
+	while (k > 0 && out[k - 1] == ' ') k--;
+	out[k] = 0;
+}
+static void find_ready(const char *dir, const char *title) {
+	(void)title;
+	const char *sha = strrchr(dir, '/');
+	sha = sha ? sha + 1 : dir;
+	char meta_p[1400], mbuf[2048] = "";
+	snprintf(meta_p, sizeof(meta_p), "%s/meta", dir);
+	int nc = 0;
+	if (read_file(meta_p, mbuf, sizeof(mbuf)) > 0) {
+		const char *p = strstr(mbuf, "chapters=");
+		if (p) nc = atoi(p + 9);
+	}
+	char nq[120] = "", nch[120] = "";
+	if (find_q[0]) {
+		norm_alnum_copy(find_q, nq, sizeof(nq));
+		if (strlen(nq) > 48) {
+			nq[48] = 0;
+			char *sp = strrchr(nq, ' ');
+			if (sp && sp - nq >= 24) *sp = 0;
+		}
+	}
+	if (find_ch[0]) norm_alnum_copy(find_ch, nch, sizeof(nch));
+	int hit_ch = -1, hit_blk = 0;
+	if (nc > 0 && (nq[0] || nch[0])) {
+		char *nb = malloc(4096);
+		if (nb) {
+			for (int pass = 0; pass < 2 && hit_ch < 0; pass++) {
+				const char *needle = pass == 0 ? nq : nch;
+				if (!needle[0] || strlen(needle) < 4) continue;
+				for (int ch = 0; ch < nc && hit_ch < 0; ch++) {
+					char cp[1400];
+					snprintf(cp, sizeof(cp), "%s/ch/%04d.blk", dir, ch + 1);
+					Chapter *c = chapter_load(cp);
+					if (!c) continue;
+					for (int k = 0; k < c->n && hit_ch < 0; k++) {
+						Block *b = &c->b[k];
+						if (!b->text) continue;
+						if (pass == 1 && !(b->kind >= BK_H1 && b->kind <= BK_H6) && strlen(b->text) > 140) continue;
+						norm_alnum_copy(b->text, nb, 4096);
+						if (strstr(nb, needle)) hit_ch = ch, hit_blk = k;
+					}
+					chapter_free(c);
+				}
+			}
+			free(nb);
+		}
+	}
+	find_q[0] = find_ch[0] = 0;
+	if (hit_ch >= 0) {
+		open_mark.on = 1, open_mark.ch = hit_ch, open_mark.blk = hit_blk, open_mark.wi = 0;
+		logm("reader: open_find matched ch %d blk %d", hit_ch + 1, hit_blk);
+	}
+	open_cached(sha);
+}
+void reader_open_find(const char *path, const char *title, const char *quote, const char *chapter_title,
+		      void (*failed)(const char *why)) {
+	snprintf(find_q, sizeof(find_q), "%s", quote ? quote : "");
+	snprintf(find_ch, sizeof(find_ch), "%s", chapter_title ? chapter_title : "");
+	reader_prepare(path, title, find_ready, failed);
+}
 /* open an ingested book's cache dir directly (an arXiv paper, cache/books/arxiv-<id>: Papers on the Kindle Basic 2024);
  * its position goes under the dir's name, as booktools.c looks for it */
 void reader_open_dir(const char *dir) {

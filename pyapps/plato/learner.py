@@ -76,7 +76,10 @@ def _slug(s: str) -> str:
 
 
 def art_objectives(art: dict) -> "list[dict]":
-    """Normalized list of objectives for ART (synthesizes o1 from question for legacy v1 artifacts)."""
+    """Normalized list of objectives for ART (synthesizes o1 from question for legacy v1 artifacts;
+    empty for non-gated Book Overviews and CliffNotes chapters)."""
+    if art.get("kind") == "overview" or art.get("order") == 0 or art.get("style") == "cliffnotes":
+        return []
     objs = [o for o in (art.get("objectives") or []) if isinstance(o, dict) and o.get("id") and o.get("statement")]
     if objs:
         return objs
@@ -307,6 +310,28 @@ class LearnerStore:
             self.data["status"][aid] = level
             self.save()
 
+    def remove_artifact(self, aid: str) -> None:
+        """Erase all stored mastery, answer, exam, and placement records for AID."""
+        if not aid: return
+        changed = False
+        for k in ("status", "answered", "skipped", "checks", "exams", "placement"):
+            d = self.data.get(k)
+            if isinstance(d, dict) and aid in d:
+                d.pop(aid, None)
+                changed = True
+        objs = self.data.get("objectives")
+        if isinstance(objs, dict):
+            pref = aid + ":"
+            for k in [x for x in list(objs.keys()) if x.startswith(pref) or (isinstance(objs.get(x), dict) and objs[x].get("art_id") == aid)]:
+                objs.pop(k, None)
+                changed = True
+        last = self.data.get("last")
+        if isinstance(last, dict) and last.get("id") == aid:
+            self.data["last"] = {}
+            changed = True
+        if changed:
+            self.save()
+
     # ---- Pedagogical event recorders (deterministic mastery state machine) ----
 
     def record_exposed(self, art: dict, part_idx: int, now: "int | None" = None) -> None:
@@ -481,8 +506,9 @@ class LearnerStore:
                     miscs.append(m)
         tot = len(objs)
         st = self.status_of(art["id"])
-        # Satisfied if completed/mastered OR >=half of objectives are developing/mastered with zero fragile
-        satisfied = (st in ("completed", "mastered")) or (
+        is_light = (art.get("kind") == "overview" or art.get("order") == 0 or art.get("style") == "cliffnotes")
+        # Satisfied if completed/mastered (or explored for Overview/CliffNotes) OR >=half of objectives developing/mastered
+        satisfied = (st in ("completed", "mastered")) or (is_light and st == "explored") or (
             tot > 0 and counts["fragile"] == 0 and (counts["mastered"] + counts["developing"]) >= max(1, (tot + 1) // 2)
         )
         return {

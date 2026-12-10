@@ -1,0 +1,480 @@
+{
+ "id": "how-to-think-out-loud-02-the-anatomy-of-a-real-argument",
+ "title": "The Anatomy of a Real Argument",
+ "question": "What separates a genuine argument from someone just stating an opinion loudly?",
+ "series": "Reading CyberSlate Open Pedagogy (How to Think Out Loud), lesson 2",
+ "order": 2,
+ "kind": "lesson",
+ "style": "course",
+ "book": "book",
+ "pin": {
+  "year": 2026,
+  "threshold": 8,
+  "label": "How to Think Out Loud"
+ },
+ "sources": {
+  "book": {
+   "title": "How to Think Out Loud: The Science Behind Debate (2026)",
+   "by": "CyberSlate Open Pedagogy",
+   "short": "How to Think Out Loud",
+   "where": "Your copy: debate-pedagogy.md"
+  }
+ },
+ "voice": "mine:0ccfdfea1671",
+ "made": {
+  "from": "debate-pedagogy.md",
+  "pipeline": "compiler-v3",
+  "style": "course",
+  "model": "default"
+ },
+ "why_it_matters": "Most adults confuse confident assertion with actual argumentation; learning to surface hidden warrants, qualify scope, and engage rebuttals fairly transforms everyday disagreements from shouting matches into productive exchanges.",
+ "enduring_understanding": "A real argument requires surfacing warrants, qualifying scope, and engaging rebuttals—forceful conclusion-stacking without these elements is not reasoning.",
+ "objectives": [
+  {
+   "id": "o1",
+   "bloom": "understand",
+   "statement": "Describe Toulmin's six-part model and explain why the warrant is the most frequently invisible component in everyday arguments."
+  },
+  {
+   "id": "o2",
+   "bloom": "apply",
+   "statement": "Use argumentation schemes and their critical questions to test the hidden warrant in a real-world claim."
+  },
+  {
+   "id": "o3",
+   "bloom": "apply",
+   "statement": "Apply Rapoport's Rules to restructure a rebuttal so that it first re-expresses the opponent's position fairly before offering counterargument."
+  }
+ ],
+ "unit_id": "argument-anatomy",
+ "prerequisites": [
+  "social-mind"
+ ],
+ "misconceptions": [
+  "Making an argument means stating your conclusion forcefully and piling up as many facts as possible.",
+  "Formal logic textbooks adequately describe how real-world arguments work.",
+  "Rebutting someone means immediately presenting your counterargument."
+ ],
+ "parts": [
+  {
+   "id": "overview",
+   "title": "Lesson Overview",
+   "objectives": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "This is Lesson 2, covering Chapter 2 of CyberSlate Open Pedagogy, titled \"The Anatomy of a Real Argument.\" The chapter dissects what makes an exchange a genuine argument rather than just a loud opinion, drawing on Toulmin's six-part model, Walton's argumentation schemes, and Rapoport's Rules. By the end of this lesson, you'll be able to describe Toulmin's six-part model and explain why the warrant is the most frequently invisible component, use argumentation schemes and their critical questions to test a hidden warrant in a real-world claim, and apply Rapoport's Rules to restructure a rebuttal so it re-expresses the opponent's position fairly before offering a counterargument."
+    }
+   ]
+  },
+  {
+   "id": "opening-diagnosis",
+   "title": "The Real Problem with Everyday Arguments",
+   "objectives": [
+    "o1"
+   ],
+   "flow": [
+    {
+     "say": "The chapter opens with a sharp diagnostic sentence that names the core problem right away."
+    },
+    {
+     "quote": "Most everyday arguments fail before they even begin because speakers confuse stating a conclusion forcefully with making an argument.",
+     "source": "book",
+     "cite": "Chapter 2",
+     "para_id": "c2.p001",
+     "plain": "Said another way: Most everyday arguments collapse early because people mistake delivering a confident conclusion for actually building an argument with supporting structure."
+    },
+    {
+     "say": "That's the problem the chapter sets out to solve, and the solution comes from a philosopher named Stephen Toulmin who published The Uses of Argument back in 1958. Toulmin broke any substantive spoken claim into six distinct parts, and he designed the model specifically for arguments people make in real life, not for the kind of formal symbolic logic you'd find in a math textbook. Let's walk through all six. The Claim is what you're asserting. The Data or Grounds are the facts or examples you point to. The Warrant is the often-unspoken logical bridge explaining why those facts actually support that claim. The Backing is the deeper evidence, law, or mechanism that validates the warrant itself. The Qualifier tells you how strongly and under what scope the claim holds. And the Rebuttal names the specific conditions or counterexamples under which the claim would fail."
+    },
+    {
+     "say": "Now, to see how these six parts work in practice, the author gives a concrete example about banning cars downtown."
+    },
+    {
+     "worked_example": {
+      "title": "Toulmin's Six Parts in a Car-Ban Argument",
+      "problem": "Someone argues that cities should ban private cars downtown. Let's map this argument onto all six parts of Toulmin's model. Note: the source explicitly identifies the Claim, Data, and Warrants for this example; the Backing, Qualifier, and Rebuttal below are illustrative extensions to show how the full model would apply.",
+      "steps": [
+       {
+        "label": "Step 1: Identify the Claim",
+        "math": "Claim: Cities should ban private cars downtown.",
+        "why": "This is the conclusion being asserted, the thing the speaker wants you to accept."
+       },
+       {
+        "label": "Step 2: Identify the Data",
+        "math": "Data: Pedestrian plazas in Copenhagen boosted retail sales by twenty percent.",
+        "why": "These are the concrete facts or examples offered to support the claim."
+       },
+       {
+        "label": "Step 3: Surface the Warrant",
+        "math": "Warrant: Copenhagen's transit density and climate transfer cleanly to a sprawling car-dependent city, and short-term revenue gains outweigh lost access for elderly or night-shift commuters.",
+        "why": "This is the hidden logical bridge connecting the data to the claim. Without it, the data doesn't actually prove the claim."
+       },
+       {
+        "label": "Step 4: Identify the Backing (illustrative extension)",
+        "math": "Backing: Urban planning studies on transit density, climate compatibility, and economic impact of car-free zones.",
+        "why": "This is the deeper evidence that validates the warrant itself."
+       },
+       {
+        "label": "Step 5: State the Qualifier (illustrative extension)",
+        "math": "Qualifier: This policy likely holds in dense cities with existing transit infrastructure and mild climates, not universally.",
+        "why": "This tells you the scope and strength of the claim, preventing overgeneralization."
+       },
+       {
+        "label": "Step 6: Name the Rebuttal (illustrative extension)",
+        "math": "Rebuttal: The claim would fail in a car-dependent sprawl without transit alternatives, or if lost commuter access causes net economic harm.",
+        "why": "This identifies the specific conditions under which the argument breaks down."
+       }
+      ]
+     },
+     "say": "Let's map this argument onto Toulmin's six parts. The Claim is clear: cities should ban private cars downtown. The Data is real: pedestrian plazas in Copenhagen boosted retail sales by twenty percent. But here's where it gets interesting. The entire argument hinges on hidden Warrants. Specifically, the assumption that Copenhagen's transit density and climate transfer cleanly to a sprawling car-dependent city, and that short-term revenue gains outweigh lost access for elderly or night-shift commuters. Those warrants are doing enormous logical work, yet nobody said them out loud. Now, the source explicitly identifies the Claim, Data, and Warrants here. To complete the picture, let's extend the example to the remaining three parts. The Backing would come from urban planning studies on transit density and economic impact. The Qualifier limits the scope: this probably works in dense cities with existing transit, not everywhere. And the Rebuttal names the failure conditions: it wouldn't work in a car-dependent sprawl without alternatives."
+    },
+    {
+     "say": "The author makes a striking observation about how often people skip the warrant entirely."
+    },
+    {
+     "quote": "Ask ten intelligent adults to defend a thesis, and nine of them will recite their Claim and toss out two pieces of Data while leaving their Warrant completely invisible.",
+     "source": "book",
+     "cite": "Chapter 2",
+     "para_id": "c2.p002",
+     "plain": "Said another way: When you watch intelligent people defend a position, almost all of them state their conclusion and offer a couple of facts, but they never explain the underlying assumption that connects those facts to their conclusion."
+    },
+    {
+     "say": "So here's the question to sit with before we go further. Of Toulmin's six parts, which one do you think adults most commonly leave completely unspoken in everyday disagreements, and why might that particular part be so easy to skip?"
+    },
+    {
+     "kind": "predict",
+     "think": "Of Toulmin's six parts, which one do you think adults most often leave completely unspoken in everyday disagreements?",
+     "look_for": "Any guess among the six parts with a plausible reason. The lesson has already introduced all six parts and shown the Copenhagen example where the warrant was hidden, so a guess of 'warrant' is especially well-grounded, but any guess is welcome at this stage.",
+     "objective": "o1",
+     "hint": "Think back to the Copenhagen car-ban example, which part connected the data to the claim without anyone saying it out loud?"
+    }
+   ]
+  },
+  {
+   "id": "warrant-invisible",
+   "title": "Why the Warrant Stays Hidden",
+   "objectives": [
+    "o1"
+   ],
+   "flow": [
+    {
+     "say": "The warrant is the part that goes missing most of the time, and once you see why, you'll start noticing it everywhere. Think back to the Copenhagen car-ban example. The claim and the data were both clear. But the warrant, the assumption that Copenhagen's transit density and climate transfer to a car-dependent city, went completely unspoken. And that warrant is doing all the heavy lifting. Without it, the Copenhagen data doesn't actually prove anything about your own city. The warrant is called the logical bridge because it's the connection between the evidence and the conclusion. When that bridge is invisible, the argument has a gap you can fall into. The listener is left wondering, \"Okay, but why does that fact mean that conclusion?\" and nobody answered the question."
+    },
+    {
+     "say": "This isn't just a hunch. The author cites real research on what separates novice reasoning from mature reasoning."
+    },
+    {
+     "quote": "Educational researchers Sibel Erduran, Shirley Simon, and Jonathan Osborne confirmed in 2004 that the single sharpest marker separating novice talk from mature reasoning is not how many facts someone piles up, but whether they surface warrants, qualify scope, and engage rebuttals directly.",
+     "source": "book",
+     "cite": "Chapter 2",
+     "para_id": "c2.p002",
+     "plain": "Said another way: Research from 2004 found that the clearest difference between beginner-level discussion and skilled reasoning is not the number of facts someone presents, but whether they make their underlying assumptions visible, limit the scope of their claims, and directly address counterarguments."
+    },
+    {
+     "say": "Notice what that finding does and doesn't say. It doesn't say facts don't matter. It says piling up more facts is not what makes reasoning mature. The sharpest marker is whether someone surfaces warrants, qualifies scope, and engages rebuttals directly. That's a completely different skill from memorizing statistics. And it explains why formal logic textbooks can mislead you about real-world argumentation. Toulmin designed his model specifically for arguments outside symbolic logic, because symbolic logic assumes all the premises are already on the table. In real life, the most important premise is often the one nobody states."
+    },
+    {
+     "worked_example": {
+      "title": "Surfacing a Hidden Warrant",
+      "problem": "Someone says: 'We should eliminate homework because Finnish students who get little homework score at the top of international tests.' Identify what's missing from this argument using Toulmin's model.",
+      "steps": [
+       {
+        "label": "Step 1: Identify the Claim and Data",
+        "math": "Claim: We should eliminate homework. Data: Finnish students who get little homework score at the top of international tests.",
+        "why": "Both the conclusion and the supporting fact are clearly stated."
+       },
+       {
+        "label": "Step 2: Surface the Hidden Warrant",
+        "math": "Hidden Warrant: Finland's educational culture, teacher training, social supports, and student demographics transfer to our context, and the test scores are driven by the lack of homework rather than by other factors.",
+        "why": "This is the assumption connecting the data to the claim. Without surfacing it, the argument has an invisible gap."
+       },
+       {
+        "label": "Step 3: Add a Qualifier",
+        "math": "Qualifier: The claim might hold if our educational system shares key structural features with Finland's, but the evidence is not universal.",
+        "why": "Qualifying the scope prevents the argument from overreaching beyond what the data actually supports."
+       }
+      ]
+     },
+     "say": "Let's practice surfacing a hidden warrant with a quick example. Someone says, \"We should eliminate homework because Finnish students who get little homework score at the top of international tests.\" The Claim is clear: eliminate homework. The Data is real: Finnish students perform well on international assessments with less homework. But what's the warrant? It's the assumption that Finland's educational culture, teacher training, social supports, and student demographics transfer to our context, and that the test scores are driven by the lack of homework rather than by other factors. Once you name that warrant, you can see exactly where the argument is vulnerable. And a good qualifier would note that the claim might hold only if our system shares key structural features with Finland's."
+    },
+    {
+     "say": "Can you think of a recent disagreement where the warrant went unspoken? Try explaining in your own words why the warrant is called the logical bridge, and what happens to an argument when that bridge stays invisible."
+    },
+    {
+     "kind": "check",
+     "think": "Why is the warrant called the 'logical bridge,' and what happens to an argument when that bridge stays invisible?",
+     "look_for": "The learner should explain that the warrant is the connection between data and claim, it explains WHY the facts support the conclusion. When invisible, the argument has a gap: the listener is left wondering 'why does that fact mean that conclusion?' and nobody has answered. A strong answer also names a real-world disagreement where an unspoken assumption connected evidence to a conclusion.",
+     "objective": "o1",
+     "misconceptions": [
+      "Confusing the warrant with the data — thinking the warrant is just another fact or statistic rather than the assumption linking facts to the claim.",
+      "Believing that piling up more data compensates for a missing warrant, rather than recognizing that data without a surfaced warrant leaves the argument structurally incomplete."
+     ],
+     "hint": "In the Copenhagen example, the data was real but the argument still had a gap, what was the missing piece that connected those facts to the conclusion?"
+    }
+   ]
+  },
+  {
+   "id": "argumentation-schemes",
+   "title": "Testing Hidden Warrants with Argumentation Schemes",
+   "objectives": [
+    "o2"
+   ],
+   "flow": [
+    {
+     "say": "So we know the warrant is the part that goes missing. But how do you actually locate and test a hidden warrant in real time, in the middle of a live disagreement? That's where Douglas Walton comes in. Walton, working with Reed and Macagno in their 2008 book Argumentation Schemes, cataloged the recurring patterns people use in everyday reasoning and paired every pattern with its canonical Critical Questions. Think of these schemes as diagnostic templates. Once you recognize which pattern someone is using, you know exactly which questions to ask to test whether the warrant holds up."
+    },
+    {
+     "say": "The author walks through four common scheme types. Let's start with the one that trips people up most often: arguing from correlation to cause. When someone says \"X and Y go together, so X causes Y,\" the warrant is the causal link. And that warrant is testable."
+    },
+    {
+     "quote": "When someone argues from correlation to cause, two critical questions immediately test the link: could causation run in reverse, and could an unmeasured third variable explain both?",
+     "source": "book",
+     "cite": "Chapter 2",
+     "para_id": "c2.p003",
+     "plain": "Said another way: When someone claims that because two things are correlated, one must cause the other, there are two immediate questions that challenge the reasoning: maybe the causal direction is reversed, and maybe some other factor explains both outcomes."
+    },
+    {
+     "say": "Those two critical questions target the warrant directly. Could causation run in reverse? Could an unmeasured third variable explain both outcomes? Now consider the analogy scheme. When someone says \"Case A worked this way, so Case B should work the same way,\" the warrant is the assumption that the two cases are similar enough in relevant respects. The critical question here is: what crucial difference between the two cases breaks the comparison? For expert opinion, the warrant is that the expert is qualified and the field is reliable. The critical questions probe domain relevance, consensus among other experts, and the underlying evidence. And for slippery slope arguments, the warrant is the mechanism that connects the first step to the extreme outcome. The critical questions ask how probable the outcome actually is, what mechanism forces one step to slide into the extreme, and what competing trade-offs push the other way."
+    },
+    {
+     "worked_example": {
+      "title": "Testing a Correlation-to-Cause Claim",
+      "problem": "Someone argues: 'Ice cream sales and drowning deaths both rise in summer, so ice cream causes drowning.' Use Walton's argumentation schemes to test this.",
+      "steps": [
+       {
+        "label": "Step 1: Identify the Scheme",
+        "math": "Scheme: Correlation to Cause. The argument assumes that because two variables move together, one causes the other.",
+        "why": "Recognizing the scheme tells you which critical questions apply."
+       },
+       {
+        "label": "Step 2: Apply Critical Question 1 (Reverse Causation)",
+        "math": "Could drowning cause ice cream sales? No, but this question forces you to check whether the causal direction is even plausible.",
+        "why": "Even if the answer is no, the question reveals that the arguer never established direction."
+       },
+       {
+        "label": "Step 3: Apply Critical Question 2 (Third Variable)",
+        "math": "Could a third variable explain both? Yes: hot summer weather increases both ice cream consumption and swimming activity, which increases drowning risk.",
+        "why": "This is the most powerful test. A plausible third variable destroys the causal warrant entirely."
+       }
+      ]
+     },
+     "say": "Let's test a classic example together. Someone argues that ice cream sales and drowning deaths both rise in summer, so ice cream must cause drowning. First, identify the scheme: this is correlation to cause. The warrant is the assumption that the correlation reflects a causal link. Now apply the critical questions. Could causation run in reverse? Well, could drowning cause ice cream sales? Obviously not, but the question forces you to check whether the arguer ever established direction at all. Could a third variable explain both? Absolutely. Hot summer weather increases both ice cream consumption and swimming activity, which increases drowning risk. That third variable destroys the causal warrant completely. The argument fails not because the data is wrong, but because the warrant connecting data to claim doesn't hold."
+    },
+    {
+     "say": "Now try applying this yourself. Take the claim \"Screen time causes anxiety in teenagers.\" Which argumentation scheme does it most likely use, and what two of Walton's critical questions would you apply to test the hidden warrant?"
+    },
+    {
+     "kind": "apply",
+     "think": "For the claim 'Screen time causes anxiety in teenagers,' which argumentation scheme does it use, and what two critical questions would you ask to test it?",
+     "look_for": "The learner should identify the scheme as correlation-to-cause (the claim assumes screen time and anxiety are linked causally). They should then apply at least two of Walton's critical questions for that scheme: (1) Could causation run in reverse, e.g., anxious teens seek more screen time? (2) Could a third variable explain both, e.g., social isolation, academic pressure, or sleep deprivation driving both increased screen time and anxiety? A strong answer explains what the analysis reveals about the warrant's strength.",
+     "objective": "o2",
+     "misconceptions": [
+      "Misidentifying the scheme — e.g., calling it an analogy argument when the core move is inferring causation from correlation.",
+      "Applying critical questions from the wrong scheme — e.g., asking about crucial differences between cases (analogy) instead of reverse causation or third variables (correlation-to-cause)."
+     ],
+     "hint": "The lesson's ice cream and drowning example used the same pattern, two things rising together. Which scheme was that, and what two questions did Walton pair with it?"
+    }
+   ]
+  },
+  {
+   "id": "pragma-dialectics",
+   "title": "Rules for Keeping Debate Honest",
+   "objectives": [
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "We've talked about the structure of arguments and how to test hidden warrants. But there's another dimension to real argumentation that's just as important: the rules that keep a debate honest. Without those rules, even a well-structured argument can collapse into point-scoring or evasion. The author introduces the work of Dutch theorists Frans van Eemeren and Rob Grootendorst, who formulated Pragma-Dialectics in 2004. They set out ten formal rules for a critical discussion aimed at resolving a difference of opinion on the merits. Three of those rules matter every minute you speak aloud in a real disagreement."
+    },
+    {
+     "say": "Let's look at each one, because each targets a specific failure mode you've probably seen in live arguments."
+    },
+    {
+     "quote": "First, the obligation-to-defend rule: if you advance a thesis, you cannot dodge a direct challenge by pivoting to a prettier talking point.",
+     "source": "book",
+     "cite": "Chapter 2",
+     "para_id": "c2.p005",
+     "plain": "Said another way: The first rule says that once you've put forward a position, you have to actually respond when someone challenges it. You can't escape the challenge by switching to a different, more comfortable topic."
+    },
+    {
+     "say": "That's the obligation-to-defend rule, and it catches a very common move. Someone asks you a direct question about your reasoning, and instead of answering, you pivot to something else you're more comfortable talking about. The second rule is the standpoint rule. You must attack what your interlocutor actually argued, never a distorted caricature or strawman. This is the rule that separates genuine rebuttal from setting up a weaker version of someone's position and knocking that down instead. The third rule is the starting-point rule. You cannot sneak your conclusion in as your own premise in circular reasoning. The author gives a crisp example: saying homework bans improve learning because children learn better without homework proves nothing at all. The conclusion is just restated as the premise."
+    },
+    {
+     "say": "These three rules are all about what you must not do. They're prohibitions against evasion, strawmanning, and circularity. But there's a positive twin to these rules, a set of constructive guidelines for what you should do when you disagree with someone. That's exactly what the next lesson covers. For now, think about which of these three rules you find yourself most tempted to break in a live disagreement. Can you describe a specific moment where you pivoted instead of defending, or attacked a distorted version of someone's position?"
+    },
+    {
+     "kind": "check",
+     "think": "Which of the three Pragma-Dialectics rules are you most tempted to break, and can you describe a specific moment where you did?",
+     "look_for": "The learner should name one of the three rules taught, obligation-to-defend (pivoting instead of answering a challenge), standpoint rule (attacking a strawman rather than the actual argument), or starting-point rule (sneaking a conclusion in as a premise). They should then describe a concrete personal example that matches the rule they named, showing they understand what the rule prohibits.",
+     "objective": "o3",
+     "misconceptions": [
+      "Naming a rule but describing an example that doesn't actually match it — e.g., saying 'standpoint rule' but describing a moment of circular reasoning rather than a strawman attack.",
+      "Claiming to never break any rule without being able to identify what each rule specifically prohibits, suggesting surface-level recognition rather than understanding."
+     ],
+     "hint": "Think about a time someone challenged your reasoning and you switched topics, which rule does that violate?"
+    }
+   ]
+  },
+  {
+   "id": "rapoports-rules",
+   "title": "Rapoport's Rules: Rebuttal Done Right",
+   "objectives": [
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "The Pragma-Dialectics rules tell you what not to do. Now the author introduces their positive counterpart: Rapoport's Rules. These come from mathematical psychologist Anatol Rapoport, who articulated them in 1960, and philosopher Daniel Dennett, who popularized them in his 2013 book Intuition Pumps and Other Tools for Thinking. Rapoport's Rules prescribe the constructive side of fair rebuttal, and they flip the usual instinct completely on its head."
+    },
+    {
+     "say": "Here's the core idea."
+    },
+    {
+     "quote": "Before you criticize someone's position, you first re-express their case so clearly, vividly, and fairly that they say, thanks, I wish I'd thought of putting it that way.",
+     "source": "book",
+     "cite": "Chapter 2",
+     "para_id": "c2.p006",
+     "plain": "Said another way: When you want to disagree with someone, your first job is to summarize their position so well and so fairly that they feel understood and even impressed by your summary."
+    },
+    {
+     "say": "Notice the sequence. First, you re-express the opponent's case so clearly, vividly, and fairly that they would say, \"Thanks, I wish I'd thought of putting it that way.\" Then you list every point of agreement and anything you've learned from them. Only after earning that trust do you offer your rebuttal. That ordering is the whole point. The target misconception is that rebutting means immediately presenting your counterargument. Rapoport says no. If you haven't first demonstrated that you understand the other position well enough to state it in terms they'd accept, your rebuttal lands as an attack, not as reasoning."
+    },
+    {
+     "worked_example": {
+      "title": "Rapoport's Rules in a Debate Exchange",
+      "problem": "In a debate, your opponent argues that universal basic income should replace all existing welfare programs. Apply Rapoport's three-step sequence before offering your rebuttal.",
+      "steps": [
+       {
+        "label": "Step 1: Re-express the Opponent's Case",
+        "math": "Re-expression: 'You're arguing that universal basic income should replace all existing welfare programs because a single unconditional payment eliminates bureaucratic inefficiency, removes stigma, and gives every citizen financial floor without conditions they might fail to meet.'",
+        "why": "The opponent should recognize their own argument, stated more clearly than they stated it themselves."
+       },
+       {
+        "label": "Step 2: List Points of Agreement",
+        "math": "Agreements: Current welfare systems do have bureaucratic overhead. Stigma is a real problem. Every citizen deserves some financial floor.",
+        "why": "Finding genuine agreement builds trust and shows you're reasoning, not just opposing."
+       },
+       {
+        "label": "Step 3: Offer Your Rebuttal",
+        "math": "Rebuttal: 'I agree on all three points, but I'd challenge the assumption that replacing targeted programs with a flat payment addresses the specific needs of disability support, housing assistance, and emergency food access, which require conditional, targeted delivery.'",
+        "why": "Now the rebuttal lands as reasoning built on shared ground, not as a counter-punch from nowhere."
+       }
+      ]
+     },
+     "say": "Let's see how this works in practice. Imagine your opponent argues that universal basic income should replace all existing welfare programs. The first step is to re-express their case fairly. You might say, \"You're arguing that universal basic income should replace all existing welfare programs because a single unconditional payment eliminates bureaucratic inefficiency, removes stigma, and gives every citizen a financial floor without conditions they might fail to meet.\" Notice that you've stated their position more clearly than they might have stated it themselves. The second step is to find genuine agreement. You might say, \"I agree that current welfare systems have bureaucratic overhead, that stigma is a real problem, and that every citizen deserves some financial floor.\" Only now, after establishing that shared ground, do you offer your rebuttal: \"But I'd challenge the assumption that replacing targeted programs with a flat payment addresses the specific needs of disability support, housing assistance, and emergency food access.\" The rebuttal lands differently when it's built on acknowledged agreement rather than thrown like a counter-punch."
+    },
+    {
+     "say": "Think of a recent disagreement you've had. Try re-expressing the other person's position using Rapoport's standard, so fairly that they would thank you for the summary. Then identify one point of genuine agreement before you would offer any counterargument."
+    },
+    {
+     "kind": "faded",
+     "think": "Re-express a recent disagreement so fairly that the other person would thank you for the summary, then name one point you genuinely agree on.",
+     "look_for": "The learner should produce a re-expression that follows Rapoport's standard: stated clearly, vividly, and fairly enough that the opponent would recognize and accept it. They should then identify at least one genuine point of agreement before any counterargument. The sequence matters, re-expression and agreement must come BEFORE any rebuttal, mirroring the UBI worked example where the learner first restated the opponent's case and found shared ground before challenging it.",
+     "objective": "o3",
+     "misconceptions": [
+      "Jumping straight to a rebuttal or counterargument without first re-expressing the opponent's position fairly — this is the exact misconception Rapoport's Rules target.",
+      "Producing a re-expression that is subtly distorted or weakened, functioning as a strawman rather than a genuinely fair and vivid restatement."
+     ],
+     "hint": "In the UBI example, the first step was restating the opponent's case so clearly they'd say 'I wish I'd thought of that.' Try that standard here."
+    }
+   ]
+  },
+  {
+   "id": "recap",
+   "title": "Lesson Recap",
+   "objectives": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "Let's pull the three takeaways together and answer the question this lesson opened with: what separates a genuine argument from someone just stating an opinion loudly? First, Toulmin's six-part model reveals that the warrant, the logical bridge between data and claim, is the component most frequently left invisible. Surfacing it is the single sharpest marker of mature reasoning, according to the Erduran, Simon, and Osborne research. Second, Walton's argumentation schemes and their critical questions give you a real-time toolkit for testing any hidden warrant you encounter, whether the argument runs from correlation to cause, analogy, expert opinion, or slippery slope. Third, Rapoport's Rules transform rebuttal from a counter-punch into a fair exchange by requiring you to re-express the opponent's case before offering your own. A genuine argument is not a louder opinion. It is a claim backed by data, connected by a surfaced warrant, qualified in scope, tested against critical questions, and rebutted with intellectual fairness."
+    }
+   ]
+  }
+ ],
+ "socrates": [
+  {
+   "ask": "In your own words, explain why Toulmin designed his model for real-life arguments instead of using formal symbolic logic. What does symbolic logic assume that real-world arguments often lack?",
+   "parts": [
+    "opening-diagnosis",
+    "warrant-invisible"
+   ],
+   "objective": "o1",
+   "look_for": "The learner should explain that symbolic logic assumes all premises are already stated on the table, whereas in real life the most important premise, the warrant, is often the one nobody states. Toulmin's model was built to surface that invisible connection between data and claim.",
+   "misconceptions": [
+    "Believing that formal logic textbooks adequately describe how real-world arguments work, missing the key difference about unstated premises."
+   ]
+  },
+  {
+   "ask": "Someone says 'Countries that invest in green energy create more jobs, so we should invest in green energy.' Which argumentation scheme might this use, and what critical question would you ask to test the warrant?",
+   "parts": [
+    "argumentation-schemes"
+   ],
+   "objective": "o2",
+   "look_for": "The learner should recognize this as potentially an analogy scheme (Case A worked, so Case B should too) or a correlation-to-cause scheme. If analogy: the critical question is whether there is a crucial difference between those countries and ours that breaks the comparison. If correlation-to-cause: could a third variable (e.g., general economic growth) explain both green investment and job creation?",
+   "misconceptions": [
+    "Accepting the argument at face value because the data sounds plausible, without identifying the scheme or asking any critical questions to test the warrant."
+   ]
+  },
+  {
+   "ask": "A classmate says 'Rebutting someone just means presenting your counterargument as fast as possible.' Using what the lesson taught about Rapoport's Rules, explain what's wrong with that and describe the correct sequence.",
+   "parts": [
+    "rapoports-rules"
+   ],
+   "objective": "o3",
+   "look_for": "The learner should explain that Rapoport's Rules require first re-expressing the opponent's case so clearly and fairly that they would thank you for the summary, then listing points of agreement, and only then offering the rebuttal. Jumping straight to a counterargument makes the rebuttal land as an attack rather than as reasoning built on shared ground.",
+   "misconceptions": [
+    "Holding the misconception that rebutting means immediately presenting your counterargument — the exact misconception Rapoport's Rules are designed to correct."
+   ]
+  },
+  {
+   "ask": "How does the warrant in Toulmin's model connect to what Walton's critical questions are designed to do? Explain the relationship between surfacing a warrant and testing it.",
+   "parts": [
+    "warrant-invisible",
+    "argumentation-schemes"
+   ],
+   "objective": "o2",
+   "look_for": "The learner should explain that Toulmin's model helps you identify and surface the warrant (the hidden assumption connecting data to claim), and Walton's argumentation schemes with their critical questions give you a toolkit to then test whether that surfaced warrant actually holds up. Surfacing the warrant is the prerequisite, you can't test an assumption you haven't made visible.",
+   "misconceptions": [
+    "Treating Toulmin's model and Walton's schemes as unrelated frameworks rather than seeing them as sequential tools: Toulmin surfaces the warrant, Walton tests it."
+   ]
+  }
+ ],
+ "retrieval": [
+  {
+   "objective": "o1",
+   "part": "warrant-invisible",
+   "prompt": "Name Toulmin's six parts of an argument and identify which one is most frequently left invisible in everyday disagreements.",
+   "answer": "The six parts are Claim, Data/Grounds, Warrant, Backing, Qualifier, and Rebuttal. The warrant — the logical bridge connecting data to claim — is the part most frequently left unspoken."
+  },
+  {
+   "objective": "o1",
+   "part": "warrant-invisible",
+   "prompt": "According to Erduran, Simon, and Osborne (2004), what is the single sharpest marker separating novice talk from mature reasoning?",
+   "answer": "It is not how many facts someone piles up, but whether they surface warrants, qualify scope, and engage rebuttals directly."
+  },
+  {
+   "objective": "o2",
+   "part": "argumentation-schemes",
+   "prompt": "When someone argues from correlation to cause, what two critical questions does Walton's framework immediately suggest?",
+   "answer": "Could causation run in reverse (the causal direction might be opposite), and could an unmeasured third variable explain both outcomes?"
+  },
+  {
+   "objective": "o3",
+   "part": "pragma-dialectics",
+   "prompt": "Name the three Pragma-Dialectics rules covered in this lesson and state what each one prohibits.",
+   "answer": "The obligation-to-defend rule prohibits dodging a direct challenge by pivoting to a different topic. The standpoint rule prohibits attacking a distorted strawman instead of the actual argument. The starting-point rule prohibits sneaking your conclusion in as your own premise in circular reasoning."
+  },
+  {
+   "objective": "o3",
+   "part": "rapoports-rules",
+   "prompt": "What is the correct three-step sequence in Rapoport's Rules before you offer a rebuttal?",
+   "answer": "First, re-express the opponent's case so clearly and fairly that they would thank you for the summary. Second, list every point of agreement and anything you've learned. Third, and only then, offer your rebuttal — built on acknowledged shared ground rather than thrown as a counter-punch."
+  }
+ ]
+}

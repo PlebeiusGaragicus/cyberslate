@@ -1,0 +1,102 @@
+{
+ "id": "how-to-think-out-loud-00-overview",
+ "unit_id": "book-overview",
+ "title": "Book Overview",
+ "question": "Why are humans so much better at reasoning when they do it out loud with other people than when they try to do it alone in their heads?",
+ "series": "Reading CyberSlate Open Pedagogy (How to Think Out Loud), overview",
+ "order": 0,
+ "kind": "overview",
+ "style": "course",
+ "book": "book",
+ "pin": {
+  "year": 2026,
+  "threshold": 8,
+  "label": "How to Think Out Loud"
+ },
+ "sources": {
+  "book": {
+   "title": "How to Think Out Loud: The Science Behind Debate (2026)",
+   "by": "CyberSlate Open Pedagogy",
+   "short": "How to Think Out Loud",
+   "where": "Your copy: debate-pedagogy.md"
+  }
+ },
+ "voice": "mine:0ccfdfea1671",
+ "made": {
+  "from": "debate-pedagogy.md",
+  "pipeline": "compiler-v3",
+  "style": "course",
+  "model": "default"
+ },
+ "why_it_matters": "How to Think Out Loud: The Science Behind Debate, published in 2026 by CyberSlate Open Pedagogy, argues that human reasoning is fundamentally a social, dialogical activity rather than a solitary pursuit. The book traces a progression from the cognitive science of why we think better together, through the anatomy of real arguments and the interpersonal skills needed to examine beliefs without triggering defenses, to the developmental stages of epistemological thinking, and finally to high-stakes oral performance in academic and professional contexts. Its central arc moves from understanding why dialogue matters to mastering argument structure, navigating emotionally charged conversations, building a deliberate practice system, and performing under real-world assessment pressure.",
+ "enduring_understanding": "How to Think Out Loud: The Science Behind Debate, published in 2026 by CyberSlate Open Pedagogy, argues that human reasoning is fundamentally a social, dialogical activity rather than a solitary pursuit. The book traces a progression from the cognitive science of why we think better together, through the anatomy of real arguments and the interpersonal skills needed to examine beliefs without triggering defenses, to the developmental stages of epistemological thinking, and finally to high-stakes oral performance in academic and professional contexts. Its central arc moves from understanding why dialogue matters to mastering argument structure, navigating emotionally charged conversations, building a deliberate practice system, and performing under real-world assessment pressure.",
+ "objectives": [
+  {
+   "id": "c1",
+   "bloom": "understand",
+   "statement": "Lesson 1: Explain Mercier and Sperber's Argumentative Theory of Reason and how it accounts for myside bias in solitary thinking."
+  },
+  {
+   "id": "c2",
+   "bloom": "understand",
+   "statement": "Lesson 2: Describe Toulmin's six-part model and explain why the warrant is the most frequently invisible component in everyday arguments."
+  },
+  {
+   "id": "c3",
+   "bloom": "understand",
+   "statement": "Lesson 3: Explain why identity-protective cognition causes people to dig in when they feel mocked or cornered, and why the backfire effect is rare in calm contexts."
+  },
+  {
+   "id": "c4",
+   "bloom": "understand",
+   "statement": "Lesson 4: Describe Kuhn's three developmental stages of epistemology (Absolutist, Multiplist, Evaluativist) and explain why Multiplism kills genuine inquiry."
+  },
+  {
+   "id": "c5",
+   "bloom": "analyze",
+   "statement": "Lesson 5: Analyze the three pillars that drive the predictive validity of structured employment interviews (job-analysis questions, BARS scoring, mechanical combination)."
+  }
+ ],
+ "prerequisites": [],
+ "misconceptions": [],
+ "parts": [
+  {
+   "id": "about-this-book",
+   "title": "About This Book",
+   "objectives": [],
+   "flow": [
+    {
+     "say": "How to Think Out Loud: The Science Behind Debate was published in 2026 by CyberSlate Open Pedagogy. It is a work that sits at the intersection of cognitive science, philosophy, and communication studies, built around a single provocative claim: human reasoning did not evolve for solitary truth-seeking in an armchair. It evolved as a social tool. The book draws on decades of experimental research, starting with Hugo Mercier and Dan Sperber's Argumentative Theory of Reason, and builds outward from there. It moves through the anatomy of real arguments, the interpersonal skills needed to examine contested beliefs without triggering defensiveness, the developmental stages of how people think about knowledge itself, and finally the high-stakes world of oral defense and structured interviews. Across five chapters, the arc is consistent: thinking out loud with other people is not a distraction from real reasoning. It is the engine of it."
+    },
+    {
+     "quote": "For centuries, Western philosophy pictured reason as a solitary thinker sitting quietly in an armchair, weighing premises in pure inner silence until truth emerged. Modern cognitive science has quietly dismantled that portrait.",
+     "source": "book",
+     "cite": "Chapter 1",
+     "para_id": "c1.p001",
+     "plain": "Said another way: the image we inherited of the lone genius pondering in silence is not just romantic, it is scientifically wrong, and this book exists to replace it with something far more useful."
+    }
+   ]
+  },
+  {
+   "id": "course-roadmap",
+   "title": "What You'll Learn",
+   "objectives": [],
+   "flow": [
+    {
+     "say": "This course runs five lessons, one for each chapter, and each one builds on the last. Lesson 1, Why We Think Better Out Loud, introduces Mercier and Sperber's Argumentative Theory and shows you why solitary thinking is riddled with myside bias while dialogue sharpens it. Lesson 2, The Anatomy of a Real Argument, gives you Toulmin's model and argumentation schemes so you can tell genuine reasoning apart from loud opinion-stacking. Lesson 3, Examining Beliefs Without Triggering Defenses, covers Street Epistemology and Motivational Interviewing techniques for having calm, productive conversations about contested beliefs. Lesson 4, Deliberate Practice and Climbing to Evaluativist Thinking, walks through Kuhn's developmental stages and shows you how to build a targeted practice system that actually moves you toward mature reasoning. Lesson 5, High-Stakes Spoken Performance, tackles oral defense and structured interviews, where live follow-up exposes gaps instantly and fluency alone will not save you. By the end, you will understand not just what good reasoning looks like, but how to practice it, assess it, and perform it under pressure."
+    }
+   ]
+  },
+  {
+   "id": "what-to-watch-for",
+   "title": "What to Watch For",
+   "objectives": [],
+   "flow": [
+    {
+     "say": "Three tensions run through this entire book, and I want you to keep them in the back of your mind from the start. First, the instinct to think alone is powerful and deeply ingrained, but the evidence says it makes you worse at reasoning, not better. Second, many people confuse confidence and fluency with actual thinking quality, when in high-stakes settings those can mask serious gaps. Third, there is a widespread belief that treating all opinions as equally valid is the most tolerant stance, when in fact that position kills genuine inquiry. You will encounter all three of these misconceptions head-on starting in Lesson 1, where we begin by dismantling the armchair myth and replacing it with something far more demanding."
+    }
+   ]
+  }
+ ],
+ "socrates": []
+}

@@ -1,0 +1,351 @@
+{
+ "id": "how-you-learn-04-closing-gaps-in-real-time",
+ "title": "Closing Gaps in Real Time",
+ "question": "Why do expert human tutors ask questions instead of explaining, and how does that compare to traditional classroom instruction?",
+ "series": "Reading How You Learn (The Science Behind the Academy), lesson 4",
+ "order": 4,
+ "kind": "lesson",
+ "style": "course",
+ "book": "book",
+ "pin": {
+  "year": 2026,
+  "threshold": 8,
+  "label": "How You Learn"
+ },
+ "sources": {
+  "book": {
+   "title": "How You Learn: The Science Behind the Academy (2026)",
+   "by": "CyberSlate Open Pedagogy",
+   "short": "How You Learn",
+   "where": "Your copy: academy-pedagogy.md"
+  }
+ },
+ "voice": "mine:0ccfdfea1671",
+ "made": {
+  "from": "academy-pedagogy.md",
+  "pipeline": "compiler-v3",
+  "style": "course",
+  "model": "default"
+ },
+ "why_it_matters": "Anyone who has struggled through a course where gaps compounded into confusion—or who has tried to help someone learn—benefits from understanding why diagnostic questioning and graduated hints outperform lectures and answer-giving.",
+ "enduring_understanding": "Mastery learning inverts the traditional model by holding mastery constant and varying time; expert tutoring achieves this through brief diagnostic questions and graduated hints that target the exact hinge where reasoning breaks.",
+ "objectives": [
+  {
+   "id": "o1",
+   "bloom": "understand",
+   "statement": "Explain how Bloom's mastery-learning inversion (constant mastery, variable time) differs structurally from traditional fixed-time schooling and why gaps compound under the traditional model."
+  },
+  {
+   "id": "o2",
+   "bloom": "analyze",
+   "statement": "Analyze the four-rung Socratic Hint Ladder and explain how each rung escalates support only when the learner cannot self-correct."
+  },
+  {
+   "id": "o3",
+   "bloom": "evaluate",
+   "statement": "Evaluate how the Academy's three modes (Explore, Understand, Mastery) respect adult learner autonomy as described by Knowles's andragogy while maintaining curricular rigor."
+  }
+ ],
+ "unit_id": "mastery-and-tutoring",
+ "prerequisites": [
+  "teaching-at-the-edge"
+ ],
+ "misconceptions": [
+  "Completing a lecture or reading on a topic means you have learned it.",
+  "The best tutors explain the right answer clearly when a student makes a mistake.",
+  "Stating the correct fact once is enough to fix a deep misconception.",
+  "Adult learners need a single rigid track like schoolchildren."
+ ],
+ "parts": [
+  {
+   "id": "overview",
+   "title": "Lesson Overview",
+   "objectives": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "This is Lesson 4, \"Closing Gaps in Real Time,\" from Chapter 4 of the Academy reading guide. This chapter explains why traditional fixed-time schooling lets gaps compound silently, how expert human tutors and the Academy's live tutor close those gaps through diagnostic questioning and graduated hints, and how three learner modes respect adult autonomy while keeping real rigor. By the end of this lesson, you'll be able to explain Bloom's mastery-learning inversion and how it differs from traditional fixed-time schooling, analyze the four-rung Socratic Hint Ladder and why each rung exists, and evaluate how the Academy's three modes honor adult learner autonomy."
+    }
+   ]
+  },
+  {
+   "id": "opening-tragedy",
+   "title": "The Quiet Tragedy of Fixed Time",
+   "objectives": [
+    "o1"
+   ],
+   "flow": [
+    {
+     "say": "The author opens Chapter 4 by naming what he calls one of the quiet tragedies of traditional schooling: fixed time and variable learning. A class spends two weeks on fractions, gives a test, hands one student an A and another a C-minus, and marches straight on to algebra on Monday morning. Because algebra stands on top of fractions, that thirty-percent gap does not stay harmlessly behind. It compounds into permanent confusion. The student who left fractions shaky now carries that weakness into every new topic that builds on it, and nobody stops to fix it because the schedule keeps moving."
+    },
+    {
+     "say": "Back in 1968, Benjamin Bloom proposed a radical inversion in his paper Learning for Mastery. Instead of holding time constant and letting mastery vary, Bloom said: hold mastery constant and let time and support vary. That single flip changes everything about what it means to move on from a topic."
+    },
+    {
+     "quote": "A concept is not checked off merely because you sat through a lecture on it. You move on after demonstrating you can use it, and when you stumble, you receive targeted corrective feedback and a fresh attempt rather than a permanent label.",
+     "source": "book",
+     "cite": "Chapter 4",
+     "para_id": "c4.p001",
+     "plain": "Said another way: You don't advance just because you attended a lecture. You advance only after proving you can actually use the concept, and when you make a mistake, you get specific help and another chance rather than being permanently labeled as failing."
+    },
+    {
+     "say": "So now the question becomes: how do you actually deliver that targeted corrective feedback in real time? The research on expert human tutoring has a surprising answer, and it has almost nothing to do with lecturing. Before we hear what the studies found, think about this: when a student makes a mistake, what does an average tutor do versus what do the world's best human tutors actually do? Which approach do you think drives better learning, and why?"
+    },
+    {
+     "kind": "predict",
+     "think": "When a student makes a mistake, what do you think an average tutor does versus what the world's best human tutors actually do?",
+     "look_for": "A reasonable guess, many learners will predict that the best tutors explain the right answer more clearly. Any genuine prediction is welcome at this stage; the research in the next lesson segment will confirm or surprise them.",
+     "objective": "o1",
+     "hint": "Think about the two-week fractions scenario, what happens when the schedule keeps moving regardless of who passed?"
+    }
+   ]
+  },
+  {
+   "id": "expert-tutor-behavior",
+   "title": "What Expert Tutors Actually Do",
+   "objectives": [
+    "o1"
+   ],
+   "flow": [
+    {
+     "say": "Researchers including Mark Lepper, Michelene Chi and colleagues in 2001, and Arthur Graesser in his AutoTutor dialogue studies recorded hundreds of hours of real expert tutoring sessions and uncovered a clear pattern. Average tutors lecture too much. When a student makes a mistake, average tutors jump in and deliver a mini-speech explaining the right answer. It feels helpful in the moment, but the research shows it often backfires."
+    },
+    {
+     "quote": "Expert human tutors do almost the opposite. They speak briefly, ask diagnostic questions that prompt the student to construct the repair themselves, offer graduated hints only as heavy as needed, and refrain from handing over the final step unless the student is genuinely stuck.",
+     "source": "book",
+     "cite": "Chapter 4",
+     "para_id": "c4.p002",
+     "plain": "Said another way: The best human tutors do nearly the reverse of lecturing. They keep their own talking short, ask questions that get the student to figure out the fix on their own, give hints only as strong as absolutely necessary, and avoid handing over the final step unless the student is truly stuck."
+    },
+    {
+     "say": "Notice the key word in that description: diagnostic. Expert tutors ask questions designed to locate exactly where the student's reasoning broke down. They are not testing whether you already know the answer. They are probing to find the precise hinge, the exact point where your mental model went wrong. Kurt VanLehn's 2011 meta-analysis confirmed this across dozens of studies. He compared human tutoring, step-based intelligent tutoring systems like John Anderson's Cognitive Tutor, and simple answer-based feedback. His finding was striking: step-level guidance, catching the exact hinge where reasoning breaks, drives nearly the entire advantage over static textbooks. It is not that expert tutors know more facts. It is that they are better at locating the specific point of failure and prompting the learner to repair it themselves."
+    },
+    {
+     "say": "Think about why handing over the correct answer immediately can actually hurt long-term learning. When a tutor gives you the answer, you never have to identify what went wrong in your own reasoning. You never practice constructing the repair. The hinge stays invisible to you, and next time you face a similar problem, the same mistake can reappear. A probing question forces you to examine your own thinking at the exact point it broke, and that act of self-repair is what builds durable understanding."
+    },
+    {
+     "kind": "check",
+     "think": "Why might a tutor who immediately hands you the correct answer actually hurt long-term learning more than one who asks a probing question first?",
+     "look_for": "The learner should explain that receiving the answer means never identifying the 'hinge', the exact point where their own reasoning broke down, so they never practice constructing the repair themselves. They should connect VanLehn's finding that step-level guidance targeting the hinge drives nearly the entire advantage over static instruction. The key mechanism is that self-repair builds durable understanding while answer-giving leaves the hinge invisible.",
+     "objective": "o1",
+     "misconceptions": [
+      "The learner says the answer-giving tutor hurts learning only because the student becomes dependent or lazy, missing the deeper point that the hinge stays invisible and the same mistake recurs.",
+      "The learner conflates 'probing question' with 'testing whether you already know the answer,' missing that diagnostic questions probe to locate the failure point, not to quiz."
+     ],
+     "hint": "VanLehn found that catching the exact hinge where reasoning breaks drives the advantage, what happens to that hinge when someone just hands you the answer?"
+    }
+   ]
+  },
+  {
+   "id": "misconception-overwrite",
+   "title": "Why Stating the Right Fact Isn't Enough",
+   "objectives": [
+    "o1",
+    "o2"
+   ],
+   "flow": [
+    {
+     "say": "Now there is an important complication here. Not every learning problem is the same kind of problem, and the research is clear that treating them all the same way wastes effort. Ken Koedinger, Albert Corbett, and Charles Perfetti developed what they call the Knowledge-Learning-Instruction framework, or KLI, in 2012. Their core insight is that different kinds of knowledge require different kinds of instruction. Isolated facts need rapid retrieval practice. Complex causal principles need self-explanation and contrasting cases. And deep misconceptions need something entirely different."
+    },
+    {
+     "quote": "deep misconceptions cannot simply be overwritten by stating the right fact once, because learners will quietly assimilate new words into their old faulty mental model.",
+     "source": "book",
+     "cite": "Chapter 4",
+     "para_id": "c4.p003",
+     "plain": "Said another way: When someone holds a deep misconception, simply telling them the correct fact once will not fix it, because they will absorb your new words into their existing wrong understanding rather than replacing it."
+    },
+    {
+     "say": "This is a subtle but critical point. Imagine someone who believes that heavier objects always fall faster. You tell them, \"Actually, a bowling ball and a marble fall at the same rate in a vacuum.\" They nod. They repeat the correct words back to you. But two days later, faced with a new physics problem, their old intuition reasserts itself because nothing in their mental model actually changed. They assimilated your sentence into their faulty framework rather than rebuilding the framework itself."
+    },
+    {
+     "say": "So what does a tutor need to do instead? The KLI framework says three things. First, surface the misconception explicitly, make it visible rather than letting it hide inside automatic reasoning. Second, test it against a concrete counterexample where the old intuition clearly breaks down. Third, help the learner build the replacement rule themselves. This is why the hint ladder in the Academy is structured the way it is. Each rung is designed to do progressively more of this work when the learner cannot self-correct on their own."
+    },
+    {
+     "kind": "apply",
+     "think": "Think of a misconception you once held. Why would being told the correct fact once likely fail to fix it?",
+     "look_for": "The learner should identify a personal misconception and explain that simply stating the correct fact fails because the learner absorbs the new words into their old faulty mental model rather than replacing it, the same mechanism as the bowling-ball-and-marble example. They should indicate what a tutor would need to do instead: surface the misconception, test it against a concrete counterexample, and help the learner build the replacement rule.",
+     "objective": "o2",
+     "misconceptions": [
+      "The learner describes a misconception but says being told the fact would work fine if only the person 'paid more attention' or 'tried harder,' missing that the old framework silently absorbs the new words.",
+      "The learner proposes 'more practice' as the fix without addressing the need to surface and rebuild the faulty mental model."
+     ],
+     "hint": "Remember the bowling-ball example, the person repeated the correct words but their old intuition reasserted itself. Why did that happen?"
+    }
+   ]
+  },
+  {
+   "id": "hint-ladder",
+   "title": "The Four-Rung Socratic Hint Ladder",
+   "objectives": [
+    "o2"
+   ],
+   "flow": [
+    {
+     "say": "The Academy's live tutor builds all of this research into a specific architecture. Before it speaks a single word to you during a check, it runs a hidden diagnostic step in code and prompt structure. It asks: Did the learner hit the core mechanism, partially grasp it, display a known misconception, ask for the answer, or drift off topic? If you bring up an unrelated tangent, the tutor acknowledges you lightly and steers straight back without scolding. If you ask it to just tell you the answer, it declines warmly and gives you a nudge instead. This diagnostic happens silently, every single time, before any hint is offered."
+    },
+    {
+     "quote": "Second, the tutor climbs a deterministic four-rung Socratic hint ladder managed in code rather than left to an unpredictable model: Rung one asks a focused probing question; Rung two narrows attention to the exact hinge or offers a concrete analogy; Rung three supplies a partial worked scaffold leaving the final step to you; and only at Rung four — after genuine effort — does it give a clear explanation and then invite you to restate it in your own words so the loop closes actively.",
+     "source": "book",
+     "cite": "Chapter 4",
+     "para_id": "c4.p004",
+     "plain": "Said another way: The tutor follows a fixed four-step escalation system controlled by code rather than left to chance. Step one asks a focused question. Step two narrows your attention to the exact point of difficulty or offers a concrete analogy. Step three gives you a partial worked example but leaves the final step for you to complete. Only at step four, after you have genuinely tried, does it give a clear explanation and then ask you to restate it in your own words."
+    },
+    {
+     "say": "Notice the discipline built into that ladder. Support escalates only when you cannot self-correct at the current level. Rung one is a focused probing question, the lightest possible intervention. If that works, you never see rungs two through four. If you are still stuck, rung two narrows your attention to the exact hinge or offers a concrete analogy. Still stuck? Rung three supplies a partial worked scaffold, doing most of the work but deliberately leaving the final step for you to complete. Only after genuine effort at all three of those levels does rung four give a clear explanation, and even then it immediately invites you to restate the idea in your own words so the loop closes actively rather than passively."
+    },
+    {
+     "say": "The ladder is managed in code rather than left to an unpredictable model, which means the escalation is consistent and fair every time. You always know what kind of help you are getting and why. The system does not randomly decide to lecture you on rung two or skip straight to answers. Each rung has a specific pedagogical job, and the order matters because lighter interventions preserve your agency as a learner while heavier ones are reserved for genuine impasses."
+    },
+    {
+     "kind": "check",
+     "think": "A learner says 'just tell me the answer.' What should the tutor do instead, and why would skipping rungs undermine learning?",
+     "look_for": "The learner should say the tutor declines warmly and gives a nudge instead, specifically starting at Rung 1, the focused probing question, the lightest intervention. Skipping rungs would undermine learning because each rung has a specific pedagogical job: lighter interventions preserve the learner's agency and force self-repair at the hinge, while heavier ones are reserved for genuine impasses. Jumping straight to Rung 4 (full explanation) robs the learner of the chance to construct the repair and makes the hinge invisible.",
+     "objective": "o2",
+     "misconceptions": [
+      "The learner says the tutor should skip to Rung 3 (partial scaffold) as a compromise, missing that the ladder is deterministic and escalation happens only when the learner cannot self-correct at the current rung.",
+      "The learner says the tutor should just refuse and leave the learner completely stuck, missing that the tutor gives a nudge and begins the ladder at Rung 1."
+     ],
+     "hint": "The lesson says the tutor 'declines warmly and gives you a nudge', which rung is the lightest possible intervention that still helps?"
+    }
+   ]
+  },
+  {
+   "id": "andragogy-three-modes",
+   "title": "Adult Learners and Three Modes",
+   "objectives": [
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "There is one more piece of this chapter that matters for anyone learning as an adult. Malcolm Knowles established the principles of andragogy, the study of how adults learn differently from children, starting with The Modern Practice of Adult Education in 1970 and The Adult Learner in 1973. Knowles identified six truths about adult learners that any serious learning system has to respect. Adults need to know why a topic matters before investing effort. They carry a self-directed self-concept and resent being micromanaged. They bring rich life and work experience that should be leveraged as a resource. Their readiness to learn aligns with real tasks in their lives. They orient around real problems rather than abstract subject silos. And their deepest motivation is internal curiosity and capability, not gold stars or grades."
+    },
+    {
+     "say": "The Academy responds to these principles with three modes that let you choose your depth and gating level when you open any book or course, and you can even shift modes mid-course. Explore mode treats you as a curious reader sampling the landscape, with gentle reflection pauses and zero gating. Understand mode weaves explanation, worked examples, and Socratic checks together while letting you move forward when ready. Mastery mode turns on full Bloom mastery gating, requiring verified demonstration on every objective before advancing and recording every check into your persistent mastery map."
+    },
+    {
+     "quote": "The real-world canon stays rigorous in all three modes, while you stay in the driver's seat of why you are there.",
+     "source": "book",
+     "cite": "Chapter 4",
+     "para_id": "c4.p006",
+     "plain": "Said another way: The underlying material remains genuinely rigorous no matter which mode you pick, but you remain the one deciding your own purpose and depth of engagement."
+    },
+    {
+     "say": "Notice what the modes are not. They are not three difficulty levels where Explore is the easy version. The real-world canon stays rigorous in all three. What changes is how much gating and verification the system applies, and how much active demonstration it requires before you advance. This honors Knowles's insight that adults carry a self-directed self-concept. You are not a child being pushed through a uniform track. You are an adult choosing how deep to go and why you are there."
+    },
+    {
+     "kind": "faded",
+     "think": "For a working professional's first pass through new material, which mode would you recommend and which Knowles principle supports that choice?",
+     "look_for": "The learner should recommend Explore mode for a first pass, noting it offers gentle reflection pauses with zero gating, matching Knowles's principle that adults need to know why a topic matters before investing effort, or that adults carry a self-directed self-concept and resent being micromanaged. The learner should recognize that Explore mode lets the adult sample the landscape and decide their own purpose without forced verification, while the real-world canon stays rigorous regardless of mode.",
+     "objective": "o3",
+     "misconceptions": [
+      "The learner recommends Mastery mode because the professional 'should be rigorous from the start,' missing that the modes differ in gating and verification, not in content rigor, and that forcing gating on a first pass conflicts with adult self-direction.",
+      "The learner says the three modes are difficulty levels and picks Explore because it is 'the easy version,' missing that the canon stays rigorous in all three modes."
+     ],
+     "hint": "Knowles said adults resent being micromanaged, which mode applies zero gating and lets the learner decide their own depth?"
+    }
+   ]
+  },
+  {
+   "id": "recap",
+   "title": "Lesson Recap",
+   "objectives": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "Let us pull the three threads of this lesson together. First, Bloom inverted traditional schooling by holding mastery constant and letting time vary, and expert human tutors achieve this through brief diagnostic questions that catch the exact hinge where reasoning breaks, not through lectures or answer-giving. Second, the four-rung Socratic Hint Ladder escalates support only when the learner cannot self-correct, moving from probing question, to hinge-focused analogy, to partial scaffold, to explanation plus restatement, each rung doing a specific pedagogical job. Third, the Academy's three modes, Explore, Understand, and Mastery, respect adult learner autonomy as Knowles described while keeping the real-world canon rigorous in all three."
+    },
+    {
+     "say": "So why do expert human tutors ask questions instead of explaining? Because diagnostic questioning targets the precise point where reasoning fails and prompts the learner to construct the repair themselves, which drives nearly the entire advantage over static instruction. The repair you build yourself is the understanding that lasts."
+    }
+   ]
+  }
+ ],
+ "socrates": [
+  {
+   "ask": "Explain in your own words: how does Bloom's inversion, holding mastery constant and letting time vary, structurally differ from traditional fixed-time schooling, and what happens to gaps under each model?",
+   "parts": [
+    "opening-tragedy",
+    "expert-tutor-behavior"
+   ],
+   "objective": "o1",
+   "look_for": "The learner should describe that traditional schooling holds time constant and lets mastery vary, so a student who leaves a topic shaky carries that weakness into every new topic built on it and gaps compound silently. Bloom's inversion holds mastery constant and lets time and support vary, so no one advances until they demonstrate they can use the concept, and mistakes trigger targeted corrective feedback rather than a permanent label.",
+   "misconceptions": [
+    "The learner says Bloom's model simply means giving more time to everyone equally, missing that time varies per learner based on demonstrated mastery.",
+    "The learner thinks traditional schooling already adjusts for gaps because teachers give homework or extra credit."
+   ]
+  },
+  {
+   "ask": "Apply this to your own life: think of a time someone explained something to you versus asked you a question that made you figure it out. Which was more effective, and why?",
+   "parts": [
+    "expert-tutor-behavior",
+    "hint-ladder"
+   ],
+   "objective": "o1",
+   "look_for": "The learner should connect their personal experience to the lesson's core claim: diagnostic questioning forces the learner to locate the hinge and construct the repair themselves, building durable understanding, while being handed the answer leaves the hinge invisible. Ideally they notice that the question-based approach felt harder in the moment but produced deeper learning.",
+   "misconceptions": [
+    "The learner says being explained to was always better because it saved time, missing the long-term retention argument about self-repair."
+   ]
+  },
+  {
+   "ask": "A colleague says 'the four-rung hint ladder is just a fancy way of saying the tutor helps you step by step.' How would you correct that, and what makes the ladder's structure specifically important?",
+   "parts": [
+    "hint-ladder",
+    "misconception-overwrite"
+   ],
+   "objective": "o2",
+   "look_for": "The learner should explain that the ladder is not just 'step-by-step help' but a deterministic, code-managed escalation where each rung has a specific pedagogical job: Rung 1 probes with a focused question, Rung 2 narrows attention to the hinge or offers an analogy, Rung 3 supplies a partial scaffold leaving the final step, and Rung 4 gives explanation plus restatement. The structure matters because support escalates only when the learner cannot self-correct, lighter interventions preserve agency, and the order is consistent and fair rather than random.",
+   "misconceptions": [
+    "The learner thinks any gradual help is equivalent, missing that the specific order and the rule 'escalate only when self-correction fails' are what make the ladder pedagogically powerful."
+   ]
+  },
+  {
+   "ask": "If someone argued that the Academy's three modes are just easy, medium, and hard versions of the same course, how would you push back using Knowles's principles?",
+   "parts": [
+    "andragogy-three-modes"
+   ],
+   "objective": "o3",
+   "look_for": "The learner should explain that the three modes are not difficulty levels, the real-world canon stays rigorous in all three. What changes is gating and verification: Explore has zero gating, Understand weaves checks but lets you move forward when ready, and Mastery requires verified demonstration on every objective. This respects Knowles's principle that adults carry a self-directed self-concept and choose their own depth of engagement rather than being pushed through a uniform track.",
+   "misconceptions": [
+    "The learner agrees that the modes are difficulty levels, missing that rigor is constant and only gating varies."
+   ]
+  }
+ ],
+ "retrieval": [
+  {
+   "objective": "o1",
+   "part": "opening-tragedy",
+   "prompt": "What is Bloom's 'radical inversion' from his 1968 paper, and how does it flip the traditional schooling model?",
+   "answer": "Bloom proposed holding mastery constant and letting time and support vary, instead of the traditional model that holds time constant and lets mastery vary. You advance only after demonstrating you can use a concept, not after sitting through a lecture."
+  },
+  {
+   "objective": "o1",
+   "part": "expert-tutor-behavior",
+   "prompt": "According to VanLehn's 2011 meta-analysis, what drives nearly the entire advantage of tutoring over static textbooks?",
+   "answer": "Step-level guidance — catching the exact hinge where reasoning breaks and prompting the learner to repair it themselves — drives nearly the entire advantage over static textbooks."
+  },
+  {
+   "objective": "o2",
+   "part": "misconception-overwrite",
+   "prompt": "Why can't a deep misconception be fixed simply by stating the correct fact once?",
+   "answer": "Because learners will quietly assimilate the new words into their existing faulty mental model rather than replacing it. The old intuition reasserts itself because nothing in the mental framework actually changed."
+  },
+  {
+   "objective": "o2",
+   "part": "hint-ladder",
+   "prompt": "List the four rungs of the Socratic Hint Ladder in order and state what each one does.",
+   "answer": "Rung 1: focused probing question. Rung 2: narrows attention to the exact hinge or offers a concrete analogy. Rung 3: partial worked scaffold leaving the final step to the learner. Rung 4: clear explanation followed by inviting the learner to restate it in their own words."
+  },
+  {
+   "objective": "o3",
+   "part": "andragogy-three-modes",
+   "prompt": "What is the key difference between the Academy's three modes in terms of gating, and what stays the same across all three?",
+   "answer": "The real-world canon stays rigorous in all three modes. What changes is gating and verification: Explore has zero gating, Understand lets you move forward when ready, and Mastery requires verified demonstration on every objective before advancing."
+  }
+ ]
+}

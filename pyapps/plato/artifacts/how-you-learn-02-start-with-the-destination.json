@@ -1,0 +1,428 @@
+{
+ "id": "how-you-learn-02-start-with-the-destination",
+ "title": "Start With the Destination",
+ "question": "How should you design a learning experience so that every activity actually moves toward a measurable outcome?",
+ "series": "Reading How You Learn (The Science Behind the Academy), lesson 2",
+ "order": 2,
+ "kind": "lesson",
+ "style": "course",
+ "book": "book",
+ "pin": {
+  "year": 2026,
+  "threshold": 8,
+  "label": "How You Learn"
+ },
+ "sources": {
+  "book": {
+   "title": "How You Learn: The Science Behind the Academy (2026)",
+   "by": "CyberSlate Open Pedagogy",
+   "short": "How You Learn",
+   "where": "Your copy: academy-pedagogy.md"
+  }
+ },
+ "voice": "mine:0ccfdfea1671",
+ "made": {
+  "from": "academy-pedagogy.md",
+  "pipeline": "compiler-v3",
+  "style": "course",
+  "model": "default"
+ },
+ "why_it_matters": "Most adults have sat through courses that summarized content chronologically and bolted on trivia quizzes; understanding backward design transforms them into both better consumers and creators of learning experiences.",
+ "enduring_understanding": "Effective instruction always begins with the end result—what the learner can do—then works backward to evidence and activities, ensuring every moment earns its place.",
+ "objectives": [
+  {
+   "id": "o1",
+   "bloom": "understand",
+   "statement": "Describe the three strict stages of Wiggins & McTighe's Backward Design and explain why the sequence cannot be reordered."
+  },
+  {
+   "id": "o2",
+   "bloom": "apply",
+   "statement": "Rewrite a vague objective (e.g., 'understand cognitive load') into an observable, verb-first objective using the revised Bloom's Taxonomy."
+  },
+  {
+   "id": "o3",
+   "bloom": "analyze",
+   "statement": "Analyze how Biggs's constructive alignment reveals a mismatch between stated course goals and actual assessments in a familiar course or training program."
+  }
+ ],
+ "unit_id": "designing-backward",
+ "prerequisites": [
+  "illusion-vs-mastery"
+ ],
+ "misconceptions": [
+  "A good course starts by covering topics in logical order and then adds quizzes to check comprehension.",
+  "Saying a learner will 'understand' a concept is a sufficient learning objective.",
+  "A lecture's stated goals determine what students actually learn.",
+  "Fabricated engaging stories or hooks improve learning by grabbing attention."
+ ],
+ "parts": [
+  {
+   "id": "overview",
+   "title": "Lesson Overview",
+   "objectives": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "This is Lesson 2 of Reading How You Learn, covering Chapter 2: Designing Backward From What You Can Actually Do. The core argument here is that effective instruction starts with the end result and works backward to figure out what evidence proves learning happened, and only then designs the activities. By the end of this lesson, you will be able to describe the three strict stages of Backward Design, rewrite a vague objective into an observable verb-first objective using the revised Bloom's Taxonomy, and analyze how constructive alignment reveals mismatches between what a course claims to teach and what its assessments actually reward."
+    }
+   ]
+  },
+  {
+   "id": "opening-forward-design",
+   "title": "The Problem With Forward Design",
+   "objectives": [
+    "o1"
+   ],
+   "flow": [
+    {
+     "say": "Most bad courses are written forward. The instructor opens chapter one, summarizes paragraph after paragraph in chronological order, and only at the very end scrambles to invent three trivia questions to see whether anyone was awake. That is the default pattern, and it is deeply entrenched. In 1998, Grant Wiggins and Jay McTighe overturned that habit with what they called Backward Design, refined further in the second edition of Understanding by Design in 2005. Their central rule cuts against everything that default approach assumes."
+    },
+    {
+     "quote": "Their central rule is disarmingly simple: start at the finish line, not the starting gun.",
+     "source": "book",
+     "cite": "Chapter 2",
+     "para_id": "c2.p001",
+     "plain": "Said another way: Begin by deciding what the learner should be able to do at the end, rather than starting with the first topic you plan to cover."
+    },
+    {
+     "say": "Notice how completely that reverses the usual starting point. Instead of asking what you will lecture about first, you ask what the learner should be able to do last. The finish line determines the route, not the other way around. Before we walk through the three stages in order, think about this: what should a designer define first, the topics to cover, the activities to plan, or the desired end results?"
+    },
+    {
+     "kind": "predict",
+     "think": "Before we list the three stages, what should a course designer define first: topics, activities, or desired end results?",
+     "look_for": "Any guess is welcome. The learner may pick topics, activities, or desired end results. After instruction the correct answer is desired end results, but at this point any prediction is acceptable.",
+     "objective": "o1",
+     "hint": "Think about the phrase 'start at the finish line', which of the three options sounds most like a finish line?"
+    }
+   ]
+  },
+  {
+   "id": "three-stages",
+   "title": "The Three Strict Stages",
+   "objectives": [
+    "o1"
+   ],
+   "flow": [
+    {
+     "say": "Backward Design unfolds in three strict stages, and the sequence matters enormously. Stage one defines desired results. Not what topics will be covered, but what enduring understandings should stick with the learner five years from now, what essential questions animate the subject, and what concrete things the learner should be able to do once the unit ends. You are painting a picture of the destination with real specificity."
+    },
+    {
+     "say": "Now here is where the design gets its teeth. Most course builders would jump straight from topics to activities. Wiggins and McTighe insist on something different."
+    },
+    {
+     "quote": "Stage two comes before a single sentence of lecture is drafted: determine acceptable evidence. How will we actually know if the learner can do that thing, rather than merely parrot a slogan?",
+     "source": "book",
+     "cite": "Chapter 2",
+     "para_id": "c2.p002",
+     "plain": "Said another way: Before writing any lecture content, you must first decide how you will actually test whether the learner can perform the target skill, not just repeat a phrase about it."
+    },
+    {
+     "say": "That is a powerful constraint. You design the evidence of learning before you design the instruction. Only in stage three do you build the learning plan, the explanations, examples, stories, and practice exercises calibrated specifically to close the gap between where the learner starts and the evidence required in stage two. Every activity has to earn its place by serving that gap. If an activity does not move the learner toward the evidence you defined in stage two, it gets cut."
+    },
+    {
+     "say": "The reason the sequence is non-negotiable becomes clear when you think about what goes wrong if you reverse it. If you design activities first, you end up with a pile of interesting exercises that may or may not connect to anything measurable. You have no way to know whether they actually produce the understanding you claim to want. Stage two forces you to commit to a definition of success before you invest a single hour in instruction."
+    },
+    {
+     "kind": "check",
+     "think": "Can you name all three stages of Backward Design in order and explain why Stage Two must come before Stage Three?",
+     "look_for": "The learner names the three stages in correct order: (1) define desired results, (2) determine acceptable evidence, (3) design the learning plan. The explanation for why Stage Two precedes Stage Three should reference the idea that you must commit to a definition of success before investing time in instruction, otherwise activities may not connect to anything measurable.",
+     "objective": "o1",
+     "misconceptions": [
+      "The learner reverses Stage Two and Stage Three, placing the learning plan before the evidence, which is the forward-design habit Backward Design is meant to overturn.",
+      "The learner can name the stages but cannot explain why the sequence matters, treating the order as arbitrary."
+     ],
+     "hint": "Remember the quote: Stage Two comes before a single sentence of lecture is drafted, what does that tell you about the order?"
+    }
+   ]
+  },
+  {
+   "id": "observable-objectives",
+   "title": "From Fuzzy to Observable — Revised Bloom's",
+   "objectives": [
+    "o2"
+   ],
+   "flow": [
+    {
+     "say": "So stage one asks you to define desired results. But how do you make those results concrete instead of fuzzy? This is where the revised Bloom's Taxonomy comes in. Published by Lorin Anderson and David Krathwohl in 2001, updating Benjamin Bloom's original 1956 classification, it gives you a verb ladder that forces precision. The taxonomy climbs six steps: remember, understand, apply, analyze, evaluate, and create, crossed with four dimensions of knowledge, factual, conceptual, procedural, and metacognitive. The key insight is about verbs."
+    },
+    {
+     "quote": "Verbs like understand or appreciate are famously useless as objectives because nobody can observe them.",
+     "source": "book",
+     "cite": "Chapter 2",
+     "para_id": "c2.p003",
+     "plain": "Said another way: You cannot write a useful learning objective using words like understand or appreciate, because there is no way to watch someone do those things and confirm they happened."
+    },
+    {
+     "say": "The author gives a concrete example of how this works in practice. Saying a learner will understand supply and demand tells a tutor nothing. Nobody can observe understanding. But saying a learner will predict how a binding price ceiling shifts both quantity demanded and quantity supplied in a concrete housing market, and diagnose why shortages appear rather than lower universal access, that tells both learner and tutor the exact target. Let me walk through the process of rewriting a vague objective step by step."
+    },
+    {
+     "worked_example": {
+      "title": "Rewriting a Vague Objective",
+      "problem": "Transform 'Understand supply and demand' into an observable, verb-first performance statement.",
+      "steps": [
+       {
+        "label": "Step 1",
+        "math": "Identify the vague verb: 'understand'",
+        "why": "Understand is unobservable. You cannot watch someone understand and confirm it happened."
+       },
+       {
+        "label": "Step 2",
+        "math": "Ask: what would a learner DO if they truly understood supply and demand?",
+        "why": "This forces you to imagine the actual performance that would convince you learning occurred."
+       },
+       {
+        "label": "Step 3",
+        "math": "Pick a verb from the revised Bloom's ladder that matches that performance: predict, diagnose, analyze, or create",
+        "why": "The ladder gives you a range of observable verbs at increasing cognitive complexity."
+       },
+       {
+        "label": "Step 4",
+        "math": "Write the full objective: 'Predict how a binding price ceiling shifts both quantity demanded and quantity supplied in a concrete housing market, and diagnose why shortages appear rather than lower universal access.'",
+        "why": "The result is a specific, observable performance with a real-world context that both learner and tutor can evaluate."
+       }
+      ]
+     },
+     "say": "Here is the process in action. First, you identify the vague verb. In this case, 'understand.' That word alone tells you nothing about what success looks like. Second, you ask yourself what a learner would actually do if they truly understood the concept. You have to imagine the performance. Third, you pick an observable verb from the revised Bloom's ladder that matches that performance. Predict, diagnose, analyze, create, those are all things you can watch someone do. Fourth, you write the full objective with a concrete context. Notice how the final version names both the action and the situation. That specificity is what makes it useful as a learning target."
+    },
+    {
+     "say": "Now try this yourself. Take the vague objective 'understand cognitive load' and rewrite it as an observable, verb-first objective using the revised Bloom's ladder. What verb would you choose, and what would the learner actually do to demonstrate it?"
+    },
+    {
+     "kind": "apply",
+     "think": "Take the vague objective 'understand cognitive load' and rewrite it as an observable, verb-first objective using the revised Bloom's ladder.",
+     "look_for": "The learner replaces 'understand' with an observable verb from the revised Bloom's ladder (e.g., predict, analyze, diagnose, create, evaluate, apply). The rewritten objective names a concrete action the learner would perform and ideally includes a real-world context, mirroring the worked example's structure (verb + performance + context).",
+     "objective": "o2",
+     "misconceptions": [
+      "The learner keeps 'understand' or substitutes another unobservable verb like 'appreciate' or 'know,' failing to apply the key insight that only observable verbs work as objectives.",
+      "The learner picks an observable verb but leaves the objective vague — no concrete context or performance situation is specified."
+     ],
+     "hint": "Follow the four steps from the worked example: identify the vague verb, imagine the performance, pick a Bloom's verb, then add a concrete context."
+    }
+   ]
+  },
+  {
+   "id": "constructive-alignment",
+   "title": "Constructive Alignment — Assessments Drive Learning",
+   "objectives": [
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "You now have a way to define desired results with precision. But there is another problem lurking. Even if you write beautiful observable objectives, what happens when your assessments contradict them? John Biggs gave this tight coupling between goals, teaching, and testing a memorable name in 1996: constructive alignment."
+    },
+    {
+     "quote": "Biggs and Catherine Tang argued that students always learn whatever the assessment actually rewards, regardless of what the syllabus claims to value.",
+     "source": "book",
+     "cite": "Chapter 2",
+     "para_id": "c2.p004",
+     "plain": "Said another way: Whatever the test actually measures is what students will study and learn, no matter what the course description promises."
+    },
+    {
+     "say": "Think about what that means in practice. If a lecture preaches deep synthesis while the quiz tests rote vocabulary recall, learners rationally memorize vocabulary. They are not being lazy or dishonest. They are responding to the signal that actually matters to them, which is the assessment. The syllabus says one thing, but the quiz says another, and the quiz wins. That is the constructive alignment principle in its sharpest form."
+    },
+    {
+     "say": "To measure whether students are actually achieving deep understanding rather than just surface recall, Biggs and Kevin Collis developed the SOLO taxonomy in 1982. SOLO stands for Structure of the Observed Learning Outcome. It classifies any response across five qualitative rungs, from completely missing the point all the way through to transferring a principle accurately to a novel situation. We will come back to SOLO as a diagnostic tool shortly, but for now the key takeaway is this: always look at what your assessments reward, because that is what learners will actually learn."
+    },
+    {
+     "kind": "check",
+     "think": "Name a situation where a course's stated goal conflicts with its actual assessment, and predict what students will actually learn.",
+     "look_for": "The learner identifies a specific mismatch between a stated goal (e.g., critical thinking, deep understanding) and an assessment that rewards a lower cognitive level (e.g., multiple-choice recall, timed quizzes). The prediction about what students will learn must align with constructive alignment: students learn what the assessment rewards, not what the syllabus claims.",
+     "objective": "o3",
+     "misconceptions": [
+      "The learner predicts students will learn the stated goal despite the misaligned assessment, contradicting Biggs's principle that assessments drive learning.",
+      "The learner describes a mismatch but blames student laziness rather than recognizing that students are rationally responding to the assessment signal."
+     ],
+     "hint": "Recall the lecture example: if a quiz tests rote vocabulary while the lecture preaches deep synthesis, what do learners rationally do?"
+    }
+   ]
+  },
+  {
+   "id": "alignment-in-practice",
+   "title": "Spotting Misalignment in Real Programs",
+   "objectives": [
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "Let me give you the SOLO taxonomy's five rungs in full, because they make a useful diagnostic tool. At the bottom is prestructural: the response misses the point altogether. Next is unistructural: the learner grabs one isolated fact. Then multistructural: they list several true facts but never connect how those facts interact. Relational is where integration happens: parts are woven into a coherent causal whole. And at the top, extended abstract: the learner transfers that principle accurately to a novel, unseen situation they have never encountered before. Those five rungs let you look at any assessment response and immediately judge what depth of understanding it actually requires."
+    },
+    {
+     "worked_example": {
+      "title": "Diagnosing Misalignment with SOLO",
+      "problem": "A course states its goal as 'develop analytical skills' but uses only timed recall quizzes. Diagnose the misalignment and suggest what assessment would actually reward analytical thinking.",
+      "steps": [
+       {
+        "label": "Step 1",
+        "math": "Identify what the stated goal requires: analysis sits at the 'analyze' rung of Bloom's, requiring learners to break information into parts and find connections",
+        "why": "You need to know what cognitive level the objective actually demands before you can check alignment."
+       },
+       {
+        "label": "Step 2",
+        "math": "Identify what the assessment measures: timed recall quizzes target the 'remember' rung, which is unistructural or multistructural on SOLO",
+        "why": "Recall quizzes reward isolated facts or lists of facts, not integration or causal reasoning."
+       },
+       {
+        "label": "Step 3",
+        "math": "Name the gap: the assessment rewards SOLO levels 1-2 while the objective demands SOLO level 4 (relational) or above",
+        "why": "This makes the misalignment concrete and measurable rather than vague."
+       },
+       {
+        "label": "Step 4",
+        "math": "Suggest an aligned assessment: case studies where learners must identify causal relationships between variables, or explain why a proposed solution would fail in a novel scenario",
+        "why": "The new assessment would require relational or extended-abstract responses, matching the analytical goal."
+       }
+      ],
+      "faded_from": 4
+     },
+     "say": "Let me walk through a diagnostic example. A course states its goal as developing analytical skills, but uses only timed recall quizzes. First, identify what the stated goal actually requires. Analysis sits at the analyze rung of Bloom's, meaning learners need to break information into parts and find connections between them. Second, identify what the assessment actually measures. Timed recall quizzes target the remember rung. On SOLO, that is unistructural or multistructural at best. Third, name the gap explicitly. The assessment rewards SOLO levels one or two, while the objective demands relational thinking or above. That is a serious mismatch. Now for the final step, think about this yourself: what kind of assessment would actually reward analytical thinking? What would force a learner to demonstrate relational or extended-abstract understanding rather than just listing facts?"
+    },
+    {
+     "kind": "faded",
+     "think": "A course claims to develop analytical skills but uses only timed recall quizzes, diagnose the misalignment and suggest an assessment that would actually reward analytical thinking.",
+     "look_for": "The learner identifies that timed recall quizzes target the 'remember' rung (unistructural or multistructural on SOLO) while the goal of analytical skills demands the 'analyze' rung (relational or extended-abstract on SOLO). The suggested assessment should require relational or extended-abstract responses, e.g., case studies where learners identify causal relationships or explain why a solution would fail in a novel scenario.",
+     "objective": "o3",
+     "misconceptions": [
+      "The learner identifies the mismatch but suggests an assessment that still rewards surface-level recall (e.g., longer recall quizzes or fill-in-the-blank), failing to match the SOLO level demanded by the goal.",
+      "The learner names the gap vaguely without referencing the specific cognitive levels involved."
+     ],
+     "hint": "Use the SOLO rungs from the worked example, what level does 'analytical skills' demand, and what level do timed recall quizzes actually reward?"
+    }
+   ]
+  },
+  {
+   "id": "every-element-earns-its-place",
+   "title": "Nothing Is Filler",
+   "objectives": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "Now watch how all three concepts interlock. Observable objectives using the revised Bloom's ladder define your desired results with precision. Aligned assessments provide the acceptable evidence that proves learning actually happened. And only after both of those are locked in does the learning plan get designed. Every paragraph, every example, every practice exercise has to serve a clear learning target. When you design backward this way, nothing becomes filler."
+    },
+    {
+     "quote": "Nothing is filler, because every paragraph stays anchored in the real book and serves a clear learning target.",
+     "source": "book",
+     "cite": "Chapter 2",
+     "para_id": "c2.p006",
+     "plain": "Said another way: Every piece of content stays connected to the actual source material and exists only because it serves a specific, defined learning goal."
+    },
+    {
+     "say": "There is a common misconception worth naming here. People often assume that a lecture's stated goals alone determine what students learn. Constructive alignment shows that assumption is wrong. The assessment determines what students learn, not the syllabus. So if you want students to think analytically, you cannot just say so in your objectives and then test them on vocabulary. The assessment has to match the objective, and the instruction has to close the gap between where the learner starts and what the assessment demands. That is the full power of backward design working as a system."
+    },
+    {
+     "kind": "check",
+     "think": "Why can't you reorder Backward Design's three stages, what goes wrong if you design activities before defining acceptable evidence?",
+     "look_for": "The learner explains that designing activities first produces a pile of interesting exercises that may not connect to anything measurable, leaving no way to verify whether they produce the intended understanding. The answer should reference Stage Two's role: forcing a commitment to a definition of success before investing instruction time.",
+     "objective": "o1",
+     "misconceptions": [
+      "The learner says the order doesn't really matter as long as you eventually check learning, missing the core argument that evidence must precede instruction.",
+      "The learner restates the stages but does not explain the specific consequence of reordering — activities becoming disconnected filler."
+     ],
+     "hint": "Think about what happens to a 'pile of interesting exercises' if you never defined what success looks like before building them."
+    }
+   ]
+  },
+  {
+   "id": "recap",
+   "title": "Lesson Recap",
+   "objectives": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "Let me pull the three takeaways together. First, Backward Design has three strict stages: define desired results, determine acceptable evidence, then design the learning plan. The sequence is non-negotiable because evidence must exist before instruction, so every activity earns its place. Second, the revised Bloom's Taxonomy gives you a verb ladder that turns fuzzy goals like 'understand' into observable performance statements you can actually evaluate. Third, constructive alignment reveals that students learn whatever the assessment rewards, not whatever the syllabus claims. If your goals and your tests disagree, your tests win. So here is the answer to the essential question: design backward from the finish line. Define what learners should be able to do, build assessments that prove they can do it, and only then plan instruction that closes the gap. Every activity earns its place or gets cut."
+    }
+   ]
+  }
+ ],
+ "socrates": [
+  {
+   "ask": "Explain in your own words why Wiggins and McTighe insist that Stage Two, determining acceptable evidence, must come before you draft a single sentence of lecture content.",
+   "parts": [
+    "three-stages",
+    "every-element-earns-its-place"
+   ],
+   "objective": "o1",
+   "look_for": "The learner explains that defining evidence first forces a commitment to what success looks like before instruction is designed, so every activity earns its place by serving the gap between the learner's starting point and the evidence. Without Stage Two locked in, activities risk being disconnected filler.",
+   "misconceptions": [
+    "The learner believes that designing engaging activities first and then adding assessments is equally valid, missing the argument that evidence must constrain activity design."
+   ]
+  },
+  {
+   "ask": "A colleague says, 'My syllabus clearly states students will think critically, so they should learn critical thinking.' Using constructive alignment, explain what is wrong with that assumption.",
+   "parts": [
+    "constructive-alignment",
+    "every-element-earns-its-place"
+   ],
+   "objective": "o3",
+   "look_for": "The learner invokes Biggs's constructive alignment principle: students learn whatever the assessment actually rewards, regardless of what the syllabus claims. If the assessment tests recall rather than critical thinking, students will study for recall. The syllabus alone does not determine learning.",
+   "misconceptions": [
+    "The learner agrees with the colleague, believing that clearly stated goals are sufficient to drive learning regardless of assessment design."
+   ]
+  },
+  {
+   "ask": "Take a vague objective from any course you know, for example, 'understand probability', and walk through the four steps to rewrite it as an observable, verb-first objective.",
+   "parts": [
+    "observable-objectives"
+   ],
+   "objective": "o2",
+   "look_for": "The learner follows the four-step process: (1) identify the vague verb, (2) imagine what performance would demonstrate understanding, (3) pick an observable verb from the revised Bloom's ladder, (4) write the full objective with a concrete context. The final objective names both the action and the situation.",
+   "misconceptions": [
+    "The learner substitutes another unobservable verb like 'appreciate' or 'comprehend' instead of choosing from the observable verb ladder."
+   ]
+  },
+  {
+   "ask": "How do observable objectives from the revised Bloom's Taxonomy and constructive alignment work together within Backward Design's three stages? Connect the two ideas.",
+   "parts": [
+    "three-stages",
+    "observable-objectives",
+    "constructive-alignment"
+   ],
+   "objective": "o1",
+   "look_for": "The learner explains that observable objectives (Stage One) define desired results with precision using the Bloom's verb ladder, and aligned assessments (Stage Two) provide the acceptable evidence that proves learning happened at the right cognitive level. Both must be locked in before Stage Three instruction is designed, and constructive alignment ensures the evidence actually matches the objective.",
+   "misconceptions": [
+    "The learner treats observable objectives and constructive alignment as unrelated tools rather than interconnected parts of the same backward-design system."
+   ]
+  }
+ ],
+ "retrieval": [
+  {
+   "objective": "o1",
+   "part": "three-stages",
+   "prompt": "Name the three stages of Wiggins and McTighe's Backward Design in order.",
+   "answer": "Stage 1: Define desired results. Stage 2: Determine acceptable evidence. Stage 3: Design the learning plan."
+  },
+  {
+   "objective": "o2",
+   "part": "observable-objectives",
+   "prompt": "Why are verbs like 'understand' or 'appreciate' considered useless as learning objectives?",
+   "answer": "Because nobody can observe them — there is no way to watch someone perform 'understanding' and confirm it happened, making them impossible to assess."
+  },
+  {
+   "objective": "o3",
+   "part": "constructive-alignment",
+   "prompt": "According to Biggs's constructive alignment, what determines what students actually learn — the syllabus or the assessment?",
+   "answer": "The assessment determines what students actually learn. Students rationally respond to what the test rewards, regardless of what the syllabus or course description claims to value."
+  },
+  {
+   "objective": "o3",
+   "part": "alignment-in-practice",
+   "prompt": "On the SOLO taxonomy, which rung corresponds to transferring a principle accurately to a novel situation, and which rung corresponds to listing several true facts without connecting them?",
+   "answer": "Extended abstract is the top rung — transferring a principle to a novel, unseen situation. Multistructural is the rung where learners list several true facts but never connect how those facts interact."
+  },
+  {
+   "objective": "o1",
+   "part": "every-element-earns-its-place",
+   "prompt": "In Backward Design, what happens to any learning activity that does not move the learner toward the evidence defined in Stage Two?",
+   "answer": "It gets cut. Every activity has to earn its place by serving the gap between where the learner starts and the acceptable evidence defined in Stage Two."
+  }
+ ]
+}

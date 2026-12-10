@@ -111,6 +111,12 @@ class VoiceOver:
                 if not r.ok or not os.path.exists(self.path(t)) or os.path.getsize(self.path(t)) < 200:
                     try: os.remove(self.path(t))
                     except OSError: pass
+                    err = str(getattr(r, "error", "") or "")
+                    if err.startswith("No key") or "aren't for" in err or getattr(r, "status", 0) in (401, 403):
+                        self.why = "The voice isn't reachable (%s)" % (err or r.status)
+                        self.queue.clear()
+                        self.pending.clear()
+                        return
                 self.pending.discard(t)
                 self.want([], parallel)
             self.app.https(url, got, method="POST", headers={"Content-Type": "application/json"}, body=body,

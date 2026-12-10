@@ -27,8 +27,49 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEY = "abv-test-academy-key-77"
 SAMPLE_JPG = open(os.path.join(ROOT, "tools/shots-seed/storytime/covers/st01.jpg"), "rb").read()
 
-SAMPLE_ART1 = json.load(open(os.path.join(ROOT, "pyapps/plato/artifacts/smith-pin-factory.json"), encoding="utf-8"))
-SAMPLE_ART2 = json.load(open(os.path.join(ROOT, "pyapps/plato/artifacts/smith-invisible-hand.json"), encoding="utf-8"))
+SAMPLE_ART1 = {
+    "id": "wealth-01-pin-factory",
+    "unit_id": "pin-factory",
+    "title": "The Pin Factory",
+    "question": "How do ten ordinary workers make forty-eight thousand pins a day?",
+    "series": "Reading Smith, lesson 1",
+    "order": 1,
+    "kind": "lesson",
+    "style": "course",
+    "book": "book",
+    "sources": {"book": {"title": "The Wealth of Nations (1776)", "by": "Adam Smith", "short": "The Wealth of Nations", "where": "wealth-of-nations.epub"}},
+    "why_it_matters": "Division of labor multiplies output far beyond adding raw effort.",
+    "objectives": [{"id": "o1", "bloom": "understand", "statement": "Explain how task specialization multiplies output."}],
+    "prerequisites": [],
+    "parts": [
+        {"id": "overview", "title": "Lesson Overview", "flow": [{"say": "Lesson 1 of Adam Smith's The Wealth of Nations. We examine how dividing one craft into distinct operations multiplies output."}]},
+        {"id": "opening", "title": "Inside the Pin Factory", "flow": [{"say": "Smith opens Book I by walking straight into a small pin manufactory where ten workers divide the trade into eighteen operations."}]},
+        {"id": "recap", "title": "Lesson Recap", "flow": [{"say": "To recap: dexterity, saved transition time, and specialized tools turn ten workers into a forty-eight-thousand-pin workshop."}]},
+    ],
+    "socrates": [{"ask": "Why does splitting pin-making multiply output?", "parts": ["opening"], "objective": "o1", "look_for": "Dexterity, less switching time, specialized machinery."}],
+}
+
+SAMPLE_ART2 = {
+    "id": "wealth-02-invisible-hand",
+    "unit_id": "invisible-hand",
+    "title": "The Invisible Hand",
+    "question": "How does self-interest coordinate strangers without a central planner?",
+    "series": "Reading Smith, lesson 2",
+    "order": 2,
+    "kind": "lesson",
+    "style": "course",
+    "book": "book",
+    "sources": {"book": {"title": "The Wealth of Nations (1776)", "by": "Adam Smith", "short": "The Wealth of Nations", "where": "wealth-of-nations.epub"}},
+    "why_it_matters": "Market prices coordinate dispersed local knowledge better than distant decrees.",
+    "objectives": [{"id": "o1", "bloom": "understand", "statement": "Explain how local incentives coordinate trade."}],
+    "prerequisites": ["pin-factory"],
+    "parts": [
+        {"id": "overview", "title": "Lesson Overview", "flow": [{"say": "Lesson 2 of Adam Smith's The Wealth of Nations. We analyze how dispersed self-interest coordinates trade."}]},
+        {"id": "opening", "title": "Local Knowledge and Gain", "flow": [{"say": "Smith turns to merchants who seek domestic security and return, promoting a public end they never planned."}]},
+        {"id": "recap", "title": "Lesson Recap", "flow": [{"say": "To recap: prices and local knowledge align individual aims with broader social output."}]},
+    ],
+    "socrates": [{"ask": "How does self-interest serve strangers?", "parts": ["opening"], "objective": "o1", "look_for": "Mutual exchange aligns gain with supplying what others value."}],
+}
 
 SAMPLE_BOOK_MD = """# On Liberty
 Author: John Stuart Mill
@@ -262,8 +303,13 @@ def main():
         if shot_dir:
             s.shot(os.path.join(shot_dir, "01-home-with-studio-build.png"))
 
-        # 2. Tap first build cover (slot 0 on Home) -> opens BuildScreen with Blueprint
-        s.tap(190, 260)
+        # 2. Tap The Wealth of Nations cover (slot 2 alphabetically: How to Think Out Loud, How You Learn, The Wealth of Nations)
+        #    -> opens SeriesScreen with slim in-book build status strip -> tap strip -> opens BuildScreen with Blueprint!
+        s.tap(190, 720)
+        s.wait(0.3)
+        if shot_dir:
+            s.shot(os.path.join(shot_dir, "01b-series-with-build-strip.png"))
+        s.tap(380, 273)
         s.wait(0.3)
         if shot_dir:
             s.shot(os.path.join(shot_dir, "02-build-plan-ready.png"))
@@ -275,17 +321,24 @@ def main():
         # Let "Ready: The Invisible Hand" toast clear before navigating back
         s.wait(2.4)
 
-        # Back to Home via header ‹
+        # Back to SeriesScreen, then back to Home via header ‹
+        s.tap(40, 44)
+        s.wait(0.3)
         s.tap(40, 44)
         s.wait(0.4)
 
-        # 4. Tap '+' in Home header (x=534, y=44) -> "Build from a Kindle book" (y=190) -> tap on-liberty.md (y=150)
-        s.tap(534, 44)
+        # 4. Tap "Build a lesson" button on Home (x=200, y=129) -> Select a book -> tap on-liberty.md (y=315)
+        #    -> StylePickScreen ("Choose what to build") -> tap "Build CliffNotes" (y=600)
+        s.tap(200, 129)
         s.wait(0.3)
-        s.tap(380, 190)
+        if shot_dir:
+            s.shot(os.path.join(shot_dir, "02b-select-book.png"))
+        s.tap(380, 315)
         s.wait(0.3)
-        s.tap(380, 150)
-        check("3a uploaded book via POST /jobs", wait_for(lambda: "POST /jobs" in state["events"]), state["events"])
+        if shot_dir:
+            s.shot(os.path.join(shot_dir, "02c-pick-style.png"))
+        s.tap(380, 600)
+        check("3a uploaded book via POST /jobs", wait_for(lambda: any(e.startswith("POST /jobs") for e in state["events"])), state["events"])
         check("3b uploaded full book bytes", state["uploaded_bytes"] >= len(SAMPLE_BOOK_MD) - 5, state["uploaded_bytes"])
         s.wait(0.5)
         if shot_dir:

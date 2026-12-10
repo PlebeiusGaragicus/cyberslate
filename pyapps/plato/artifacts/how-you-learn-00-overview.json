@@ -1,0 +1,102 @@
+{
+ "id": "how-you-learn-00-overview",
+ "unit_id": "book-overview",
+ "title": "Book Overview",
+ "question": "What actually separates the feeling of knowing something from genuinely knowing it, and how do you close that gap?",
+ "series": "Reading How You Learn (The Science Behind the Academy), overview",
+ "order": 0,
+ "kind": "overview",
+ "style": "course",
+ "book": "book",
+ "pin": {
+  "year": 2026,
+  "threshold": 8,
+  "label": "How You Learn"
+ },
+ "sources": {
+  "book": {
+   "title": "How You Learn: The Science Behind the Academy (2026)",
+   "by": "CyberSlate Open Pedagogy",
+   "short": "How You Learn",
+   "where": "Your copy: academy-pedagogy.md"
+  }
+ },
+ "voice": "mine:0ccfdfea1671",
+ "made": {
+  "from": "academy-pedagogy.md",
+  "pipeline": "compiler-v3",
+  "style": "course",
+  "model": "default"
+ },
+ "why_it_matters": "This book argues that most people confuse fluency with learning and maps the cognitive science that separates the two. It traces an arc from diagnosing the illusion of competence through evidence-based course design and tutoring mechanics to the science of long-term retention. Five chapters form a complete pedagogical philosophy grounded in research and operationalized in the CyberSlate Academy.",
+ "enduring_understanding": "This book argues that most people confuse fluency with learning and maps the cognitive science that separates the two. It traces an arc from diagnosing the illusion of competence through evidence-based course design and tutoring mechanics to the science of long-term retention. Five chapters form a complete pedagogical philosophy grounded in research and operationalized in the CyberSlate Academy.",
+ "objectives": [
+  {
+   "id": "c1",
+   "bloom": "understand",
+   "statement": "Lesson 1: Explain the difference between recognition (fluency) and reconstruction (durable learning) using evidence from Roediger & Karpicke's retrieval-practice experiments."
+  },
+  {
+   "id": "c2",
+   "bloom": "understand",
+   "statement": "Lesson 2: Describe the three strict stages of Wiggins & McTighe's Backward Design and explain why the sequence cannot be reordered."
+  },
+  {
+   "id": "c3",
+   "bloom": "understand",
+   "statement": "Lesson 3: Explain Vygotsky's Zone of Proximal Development and distinguish it from both the boredom zone and the frustration zone."
+  },
+  {
+   "id": "c4",
+   "bloom": "understand",
+   "statement": "Lesson 4: Explain how Bloom's mastery-learning inversion (constant mastery, variable time) differs structurally from traditional fixed-time schooling and why gaps compound under the traditional model."
+  },
+  {
+   "id": "c5",
+   "bloom": "understand",
+   "statement": "Lesson 5: Describe Ebbinghaus's Forgetting Curve and explain how the FSRS algorithm uses Difficulty, Stability, and Retrievability to schedule adaptive reviews."
+  }
+ ],
+ "prerequisites": [],
+ "misconceptions": [],
+ "parts": [
+  {
+   "id": "about-this-book",
+   "title": "About This Book",
+   "objectives": [],
+   "flow": [
+    {
+     "say": "How You Learn: The Science Behind the Academy was published in 2026 by CyberSlate Open Pedagogy. It is a compact but rigorous work that draws on decades of cognitive science to answer a single deceptively simple question: why does learning so often feel like it worked when it actually did not? The book's core argument is that fluency, the smooth feeling of recognizing ideas on a page, is not the same thing as durable knowledge. It builds case by case through five chapters. First it diagnoses the fluency trap, then it lays out frameworks for designing courses backward from measurable outcomes, then it examines how much support a learner actually needs, then it explores how expert tutors close gaps in real time, and finally it addresses what keeps knowledge alive long after a course ends. Every chapter is grounded in peer-reviewed research and translated into concrete design principles you can apply immediately."
+    },
+    {
+     "quote": "Fluency — the smooth, effortless feeling of words gliding past your eyes when you read or re-read a passage — tricks the brain into confusing familiarity with mastery.",
+     "source": "book",
+     "cite": "Chapter 1",
+     "para_id": "c1.p001",
+     "plain": "Said another way: the easier something feels to read, the more likely you are fooling yourself about whether you actually learned it."
+    }
+   ]
+  },
+  {
+   "id": "course-roadmap",
+   "title": "What You'll Learn",
+   "objectives": [],
+   "flow": [
+    {
+     "say": "This course walks through all five chapters in sequence, and each lesson builds on the one before it. Lesson 1, The Fluency Trap, teaches you to tell the difference between recognition and reconstruction using the retrieval-practice experiments of Roediger and Karpicke, and it shows why Bloom's 2 Sigma Problem still matters for self-directed learners. Lesson 2, Start With the Destination, covers Wiggins and McTighe's Backward Design and revised Bloom's Taxonomy so you can turn vague goals into observable, measurable outcomes. Lesson 3, The Narrow Band of Growth, introduces Vygotsky's Zone of Proximal Development and Sweller's Cognitive Load Theory, helping you calibrate exactly how much support a learner needs. Lesson 4, Closing Gaps in Real Time, examines mastery learning, the Socratic Hint Ladder, and how the Academy's three learner modes respect adult autonomy while maintaining rigor. Lesson 5, Keeping Knowledge Alive, tackles spaced repetition, interleaving, and the FSRS algorithm so you understand what actually prevents forgetting after initial mastery."
+    }
+   ]
+  },
+  {
+   "id": "what-to-watch-for",
+   "title": "What to Watch For",
+   "objectives": [],
+   "flow": [
+    {
+     "say": "As you move through these lessons, watch for three tensions that run through the entire book. The first is the gap between feeling confident and actually being able to perform. That gap is the central problem the book addresses, and it shows up in every chapter under a different name. The second tension is between support and independence: more help is not always better, and pure discovery is not always best either. The third is the uncomfortable truth that the study strategies which feel hardest in the moment, like retrieval practice and interleaving, are precisely the ones that produce the strongest long-term results. Lesson 1 opens by confronting that first tension head on, so pay close attention there."
+    }
+   ]
+  }
+ ],
+ "socrates": []
+}

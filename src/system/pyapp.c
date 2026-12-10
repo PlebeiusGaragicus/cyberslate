@@ -505,6 +505,80 @@ static int import_device_book(PyApp *a, const char *rel, char *out_rel, size_t o
 	pa_log(a, "import_book: %s -> %s (%.1f MB)", rel, out_rel, st.st_size / 1e6);
 	return 1;
 }
+static const char *reader_ext_ok(const char *name) {
+	const char *dot = strrchr(name, '.');
+	if (!dot) return NULL;
+	return (!strcasecmp(dot, ".epub") || !strcasecmp(dot, ".azw3") || !strcasecmp(dot, ".mobi") || !strcasecmp(dot, ".kfx")) ? dot : NULL;
+}
+static void book_norm_key(const char *s, char *out, size_t n) {
+	size_t k = 0;
+	for (; s && *s && k + 1 < n; s++) {
+		unsigned char c = (unsigned char)*s;
+		if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out[k++] = (char)c;
+		else if (c >= 'A' && c <= 'Z') out[k++] = (char)(c + 32);
+	}
+	out[k] = 0;
+}
+static char ob_app_id[40];
+static void pa_book_failed(const char *why) {
+	PyApp *a = pa_by_id(ob_app_id);
+	if (!a || a->state != PA_RUNNING || !pa_alive(a)) return;
+	char *o = NULL;
+	size_t ol = 0, oc = 0;
+	json_put(&o, &ol, &oc, "{\"ev\":\"book_err\",\"msg\":", 23);
+	json_quote(&o, &ol, &oc, why ? why : "Couldn't open book", strlen(why ? why : "Couldn't open book"));
+	json_put(&o, &ol, &oc, "}", 1);
+	if (o) pa_send_json(a, o), free(o);
+}
+static void pa_open_book(PyApp *a, const char *l, const jtok *t) {
+	char file[320] = "", title[240] = "", quote[200] = "", ch[200] = "";
+	int k;
+	if ((k = json_get(l, t, 0, "file")) >= 0) json_str(l, t, k, file, sizeof(file));
+	if ((k = json_get(l, t, 0, "title")) >= 0) json_str(l, t, k, title, sizeof(title));
+	if ((k = json_get(l, t, 0, "quote")) >= 0) json_str(l, t, k, quote, sizeof(quote));
+	if ((k = json_get(l, t, 0, "chapter")) >= 0) json_str(l, t, k, ch, sizeof(ch));
+	if (a->vibe || pa_sandboxed() || !a->visible || top_base() != a->screen) return;
+	const char *bn = strrchr(file, '/');
+	bn = bn ? bn + 1 : file;
+	char root[700], found[1200] = "";
+	book_docs_dir(root, sizeof(root));
+	DevBook *bs = malloc(sizeof(DevBook) * 200);
+	int nb = 0;
+	if (bs) {
+		scan_books_dir(root, "", bs, &nb, 200, 0);
+		char want_fn[220], want_ti[220], cand_k[220];
+		book_norm_key(bn, want_fn, sizeof(want_fn));
+		book_norm_key(title, want_ti, sizeof(want_ti));
+		for (int i = 0; i < nb && !found[0]; i++) {
+			if (!reader_ext_ok(bs[i].rel)) continue;
+			const char *cb = strrchr(bs[i].rel, '/');
+			cb = cb ? cb + 1 : bs[i].rel;
+			if (bn[0] && !strcasecmp(cb, bn)) snprintf(found, sizeof(found), "%s/%s", root, bs[i].rel);
+		}
+		for (int i = 0; i < nb && !found[0]; i++) {
+			if (!reader_ext_ok(bs[i].rel)) continue;
+			book_norm_key(bs[i].rel, cand_k, sizeof(cand_k));
+			if ((strlen(want_ti) >= 6 && strstr(cand_k, want_ti)) || (strlen(want_fn) >= 8 && strstr(cand_k, want_fn)))
+				snprintf(found, sizeof(found), "%s/%s", root, bs[i].rel);
+		}
+		free(bs);
+	}
+	if (!found[0] && bn[0] && reader_ext_ok(bn) && !strstr(bn, "..")) {
+		char dd[700], imp[1200];
+		pa_data(a->id, dd, sizeof(dd));
+		snprintf(imp, sizeof(imp), "%s/imports/%s", dd, bn);
+		struct stat st;
+		if (!lstat(imp, &st) && S_ISREG(st.st_mode)) snprintf(found, sizeof(found), "%s", imp);
+	}
+	snprintf(ob_app_id, sizeof(ob_app_id), "%s", a->id);
+	if (!found[0]) {
+		pa_log(a, "open_book: not found (%s / %s)", file, title);
+		pa_book_failed("Copy the EPUB to your Kindle library to open it in Read Along");
+		return;
+	}
+	pa_log(a, "open_book: %s (q=%.40s ch=%.40s)", found, quote, ch);
+	reader_open_find(found, title[0] ? title : bn, quote, ch, pa_book_failed);
+}
 /* the answers: {"r":ID,"v":[…]} */
 static void answer(PyApp *a, const char *l, const jtok *t) {
 	int q = json_get(l, t, 0, "q"), fn = json_get(l, t, 0, "fn"), args = json_get(l, t, 0, "a");
@@ -1067,6 +1141,7 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "backdrop")) { free(a->backdrop), a->backdrop = blur_take(); }   /* (the screen as it shows now) */
 	else if (json_eq(l, t, c, "hand")) pa_hand(a, l, t);
 	else if (json_eq(l, t, c, "chat_about")) pa_chat_about(a, l, t);
+	else if (json_eq(l, t, c, "open_book")) pa_open_book(a, l, t);
 	else if (json_eq(l, t, c, "chat_seed")) pa_chat_seed(a, l, t);
 	else if (json_eq(l, t, c, "chat_resume")) pa_chat_resume(a, l, t);
 	else if (json_eq(l, t, c, "voice_rate")) {   /* {"i": STEP}: the read-aloud speed (the Agent's: readaloud_rate_set) */

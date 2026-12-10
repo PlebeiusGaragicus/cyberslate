@@ -43,6 +43,8 @@ SAFE_ID = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 HOT_PICK_BOOK = 10
 HOT_LOCALSEND = 11
 HOT_ASK_PLATO = 12
+HOT_STYLE_COURSE = 14
+HOT_STYLE_CLIFF = 15
 HOT_BUILD_ONE = 20
 HOT_BUILD_ALL = 21
 HOT_PAUSE_RUN = 22
@@ -52,6 +54,19 @@ HOT_NEXT_P = 25
 HOT_DEL_BUILD = 26
 HOT_REFRESH = 27
 HOT_BOOK0 = 100
+
+STYLE_LABEL = {bm.STYLE_COURSE: "Academy Course", bm.STYLE_CLIFFNOTES: "CliffNotes"}
+STYLE_DESC = {
+    bm.STYLE_COURSE: "Guided lessons · briefings, active checks & oral exams",
+    bm.STYLE_CLIFFNOTES: "Fast chapter-by-chapter 60/40 distillation from the text",
+}
+
+
+def norm_book_key(title: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+    if s.startswith("the ") and len(s) > 6:
+        s = s[4:].strip()
+    return s
 
 
 def done_unit_set(m: dict) -> "set[int]":
@@ -162,17 +177,99 @@ class BuildManager:
             json.dump(val, f, ensure_ascii=False, indent=1)
         os.replace(p + ".tmp", p)
 
-    def list_builds(self) -> "list[dict]":
-        """All incomplete or plan-ready builds (finished ones appear as books on the shelf directly)."""
+    def all_builds(self) -> "list[dict]":
+        """All tracked builds including finished Studio jobs (used to find remote source jobs for on-demand editions)."""
         out = []
         if not os.path.isdir(self.root): return out
         for name in sorted(os.listdir(self.root)):
             if name.startswith("."): continue
             m = self.load_meta(name)
-            if m and m.get("status") != "done":
+            if m:
                 out.append(m)
         out.sort(key=lambda x: -float(x.get("updated", 0)))
         return out
+
+    def list_builds(self) -> "list[dict]":
+        """All incomplete or plan-ready builds (finished ones appear as books on the shelf directly)."""
+        return [m for m in self.all_builds() if m.get("status") != "done"]
+
+    def find_active_build(self, title: str, style: str) -> "dict | None":
+        key = norm_book_key(title)
+        for m in self.list_builds():
+            st = str(m.get("style") or bm.STYLE_COURSE)
+            if st != style: continue
+            if norm_book_key(m.get("short") or m.get("title") or "") == key or norm_book_key(m.get("title") or "") == key:
+                return m
+        return None
+
+    def find_builds_for_book(self, title: str, style: str = "") -> "list[dict]":
+        """All tracked builds (active or finished) matching book TITLE (and optional STYLE)."""
+        key = norm_book_key(title)
+        if not key: return []
+        out = []
+        for m in self.all_builds():
+            st = str(m.get("style") or bm.STYLE_COURSE)
+            if style and st != style: continue
+            if norm_book_key(m.get("short") or "") == key or norm_book_key(m.get("title") or "") == key:
+                out.append(m)
+        return out
+
+    def find_remote_for_book(self, title: str, filename: str = "") -> "dict | None":
+        key = norm_book_key(title)
+        fn = os.path.basename(filename or "").lower()
+        for m in self.all_builds():
+            if not m.get("remote_id"): continue
+            if fn and os.path.basename(str(m.get("filename") or "")).lower() == fn:
+                return m
+            if key and (norm_book_key(m.get("short") or "") == key or norm_book_key(m.get("title") or "") == key):
+                return m
+        return None
+
+    def start_edition(self, shelf: dict, style: str, on_open=None) -> "tuple[str, str]":
+        """Build another edition (Course or CliffNotes) on demand for an existing book on the shelf."""
+        title = str(shelf.get("title") or "").strip()
+        if hasattr(self.app, "clear_deleted_for_book"):
+            self.app.clear_deleted_for_book(title)
+        arts = shelf.get("arts") or []
+        src_file = ""
+        for a in arts:
+            f = (a.get("made") or {}).get("from") or ""
+            if f: src_file = str(f); break
+        # 1. Reuse already-uploaded Studio job (zero re-upload!)
+        base = self.remote_base()
+        rem = self.find_remote_for_book(title, src_file) if base else None
+        if base and rem and rem.get("remote_id"):
+            jid = rem["remote_id"]
+            payload = {"style": style, "short": title, "auto_build": "0"}
+
+            def got(r):
+                if r.ok:
+                    try:
+                        j = r.json()
+                        njid = str(j.get("id") or "").strip()
+                        if not njid: raise ValueError("missing job id")
+                    except Exception as e:
+                        self.app.toast("Studio error: %s" % e); return
+                    self.remote_supported = True
+                    self._apply_remote_job(j, base)
+                    self._notify()
+                    if on_open: on_open("srv-" + njid)
+                    return
+                self.app.toast(_http_err(r))
+
+            self.app.https("%s/jobs/%s/edition" % (base, urllib.parse.quote(jid, safe="")), got,
+                           method="POST", body=payload, auth="keys", timeout=30)
+            self.app.toast("Starting %s on Studio…" % STYLE_LABEL.get(style, style))
+            return "pending", ""
+
+        # 2. Fall back to local imported file if present
+        if src_file:
+            imp = os.path.join(self.app.data, "imports", os.path.basename(src_file))
+            if os.path.isfile(imp):
+                slug, err = self.start_source(imp, title=title, style=style, short=title)
+                if slug and on_open: on_open(slug)
+                return slug, err
+        return "", "No source copy found for this book — pick it from your Kindle library via +"
 
     # ---- ABVStudio remote sync, upload & artifact pulling ----
 
@@ -195,17 +292,21 @@ class BuildManager:
             "remote_id": jid,
             "book_slug": str(j.get("slug") or cov_slug),
             "title": str(j.get("title") or "New course"),
+            "short": str((bp.get("short") if bp else "") or j.get("short") or j.get("title") or ""),
             "by": str(j.get("author") or ""),
+            "filename": str(j.get("filename") or ""),
             "cover": cov_local if os.path.isfile(cov_local) else str(prev.get("cover") or ""),
             "has_cover": bool(j.get("has_cover")),
             "cover_ext": cov_ext,
             "kind": str(j.get("kind") or "book"),
+            "style": str(j.get("style") or bm.STYLE_COURSE),
             "mode": str(j.get("mode") or "understand"),
             "status": str(j.get("status") or "queued"),
             "total_cards": int(j.get("total_cards") or 0),
             "done_cards": int(j.get("done_cards") or 0),
             "total_units": int(j.get("total_units") or 0),
             "done_units": list(j.get("done_units") or []),
+            "overview_done": bool(j.get("overview_done")),
             "target_units": list(j.get("target_units") or []),
             "artifacts": list(j.get("artifacts") or []),
             "note": str(j.get("note") or ""),
@@ -226,7 +327,8 @@ class BuildManager:
         if meta["has_cover"] and not os.path.isfile(cov_local) and jid not in self._cover_dl:
             self._download_cover(base, jid, cov_slug, cov_ext, str(j.get("slug") or ""))
 
-        # Pull any newly finished lesson artifacts incrementally (even for 'done' jobs!)
+        # Pull any newly finished lesson artifacts incrementally (even for 'done' jobs!), skipping user-deleted IDs
+        del_ids = self.app.deleted_ids() if hasattr(self.app, "deleted_ids") else set()
         art_dir = os.path.join(self.app.data, "artifacts")
         os.makedirs(art_dir, exist_ok=True)
         for a in meta["artifacts"]:
@@ -234,6 +336,8 @@ class BuildManager:
             aid = str(a.get("id") or "").strip()
             fname = str(a.get("file") or (aid + ".json")).strip()
             if not aid or not SAFE_ID.match(aid) or not fname.endswith(".json"):
+                continue
+            if aid in del_ids:
                 continue
             dst = os.path.join(art_dir, fname)
             if not os.path.isfile(dst) and aid not in self._downloading:
@@ -415,21 +519,25 @@ class BuildManager:
         self.app.https("%s/jobs/ask" % base, got, method="POST", body=payload, auth="keys", timeout=20)
 
     def start_source(self, src_path: str, title: str = "", kind: str = "book", mode: str = "understand",
-                     auto_build_first: bool = False) -> "tuple[str, str]":
+                     auto_build_first: bool = False, style: str = bm.STYLE_COURSE, short: str = "") -> "tuple[str, str]":
         """Validate SRC_PATH, then upload to ABVStudio /academy/jobs (or fall back locally if Studio is unavailable)."""
         try:
             book = bm.read_source(src_path)
         except bm.NotABook as e:
             return "", str(e)
         if title: book["title"] = title
+        if hasattr(self.app, "clear_deleted_for_book"):
+            self.app.clear_deleted_for_book(short or book.get("title") or title)
+        st = style if style in bm.VALID_STYLES else bm.STYLE_COURSE
         base = self.remote_base()
         if base:
-            return self._start_remote_upload(base, src_path, book, kind=kind, mode=mode,
+            return self._start_remote_upload(base, src_path, book, kind=kind, mode=mode, style=st, short=short,
                                              auto_build_first=auto_build_first)
-        return self._start_local_source(src_path, book, kind=kind, mode=mode, auto_build_first=auto_build_first)
+        return self._start_local_source(src_path, book, kind=kind, mode=mode, style=st, short=short,
+                                        auto_build_first=auto_build_first)
 
     def _start_remote_upload(self, base: str, src_path: str, book: bm.Book, *, kind: str, mode: str,
-                             auto_build_first: bool) -> "tuple[str, str]":
+                             style: str, short: str, auto_build_first: bool) -> "tuple[str, str]":
         try:
             with open(src_path, "rb") as f:
                 raw = f.read()
@@ -437,7 +545,7 @@ class BuildManager:
             return "", "Could not read source: %s" % e
 
         up_slug = "up-" + secrets.token_hex(4)
-        book_slug = bm.slug(book["title"], 28)
+        book_slug = bm.slug(short or book["title"], 28)
         cov_path = bm.extract_epub_cover(src_path, os.path.join(self.app.data, "covers"), book_slug)
         meta = {
             "slug": up_slug,
@@ -445,10 +553,13 @@ class BuildManager:
             "remote_id": "",
             "book_slug": book_slug,
             "title": book["title"],
+            "short": short or bm._clean_short_title(book["title"]),
             "by": book.get("by", ""),
+            "filename": os.path.basename(src_path),
             "source_path": src_path,
             "cover": cov_path,
             "kind": kind,
+            "style": style,
             "mode": mode,
             "auto_build_first": bool(auto_build_first),
             "status": "uploading",
@@ -456,6 +567,7 @@ class BuildManager:
             "done_cards": 0,
             "total_units": 0,
             "done_units": [],
+            "overview_done": False,
             "target_units": [],
             "note": "Uploading to ABVStudio (%.1f MB)…" % (len(raw) / 1e6) if len(raw) >= 100000 else "Uploading to ABVStudio…",
             "error": "",
@@ -469,7 +581,9 @@ class BuildManager:
         qs = urllib.parse.urlencode({
             "filename": os.path.basename(meta.get("source_path") or "source.md"),
             "title": meta.get("title") or "",
+            "short": meta.get("short") or "",
             "kind": meta.get("kind") or "book",
+            "style": meta.get("style") or bm.STYLE_COURSE,
             "mode": meta.get("mode") or "understand",
             "model": self.app.settings.model or "",
             "auto_build": "1" if meta.get("auto_build_first") else "0",
@@ -497,7 +611,7 @@ class BuildManager:
                 try: shutil.rmtree(self.bdir(up_slug))
                 except OSError: pass
                 self._retarget_build_screen(up_slug, srv_slug)
-                self.app.logm("academy: uploaded %s -> Studio job %s" % (meta.get("title"), jid))
+                self.app.logm("academy: uploaded %s (%s) -> Studio job %s" % (meta.get("title"), meta.get("style"), jid))
                 self._notify()
                 return
 
@@ -512,6 +626,7 @@ class BuildManager:
                     if meta.get("title"): book["title"] = meta["title"]
                     loc_slug, err = self._start_local_source(
                         src, book, kind=meta.get("kind", "book"), mode=meta.get("mode", "understand"),
+                        style=meta.get("style", bm.STYLE_COURSE), short=meta.get("short", ""),
                         auto_build_first=bool(meta.get("auto_build_first")),
                     )
                     if loc_slug:
@@ -525,27 +640,34 @@ class BuildManager:
 
             self._fail(up_slug, "Upload failed (%s) — tap Retry" % _http_err(r))
 
-        self.app.https(url, got, method="POST", body=raw, auth="keys", timeout=120)
+        self.app.https(url, got, method="POST",
+                       headers={"Content-Type": "application/octet-stream"},
+                       body=raw, auth="keys", timeout=120)
 
     def _start_local_source(self, src_path: str, book: bm.Book, *, kind: str, mode: str,
-                            auto_build_first: bool) -> "tuple[str, str]":
+                            style: str, short: str, auto_build_first: bool) -> "tuple[str, str]":
         index = bm.BookIndex(book)
-        slug = bm.slug(book["title"], 28)
-        cov_path = bm.extract_epub_cover(src_path, os.path.join(self.app.data, "covers"), slug)
+        base_slug = bm.slug(short or book["title"], 24)
+        slug = ("%s-cn" % base_slug) if style == bm.STYLE_CLIFFNOTES else base_slug
+        cov_path = bm.extract_epub_cover(src_path, os.path.join(self.app.data, "covers"), base_slug)
         meta = {
             "slug": slug,
             "remote": False,
             "title": book["title"],
+            "short": short or bm._clean_short_title(book["title"]),
             "by": book.get("by", ""),
+            "filename": os.path.basename(src_path),
             "source_path": src_path,
             "cover": cov_path,
             "kind": kind,
+            "style": style,
             "mode": mode,
-            "status": "cards",
+            "status": "plan_ready" if style == bm.STYLE_CLIFFNOTES else "cards",
             "total_cards": len(index.chunks),
-            "done_cards": 0,
+            "done_cards": len(index.chunks) if style == bm.STYLE_CLIFFNOTES else 0,
             "total_units": 0,
             "done_units": [],
+            "overview_done": False,
             "target_units": [0] if auto_build_first else [],
             "note": "Indexed into %d chunks (%d words)" % (len(index.chunks), bm.words(book)),
             "error": "",
@@ -554,7 +676,7 @@ class BuildManager:
         self.save_meta(slug, meta)
         self.save_stage(slug, "index", {
             "title": book["title"], "by": book["by"], "year": book["year"], "file": book["file"],
-            "chunks": index.chunks,
+            "style": style, "chunks": index.chunks,
         })
         self.resume(slug)
         return slug, ""
@@ -713,22 +835,31 @@ class BuildManager:
         try: self.app.redraw(RD_FAST)
         except Exception: pass
 
+    def _save_local_art(self, slug: str, m: dict, art: dict, stage_key: str) -> None:
+        art_dir = os.path.join(self.app.data, "artifacts")
+        os.makedirs(art_dir, exist_ok=True)
+        out_path = os.path.join(art_dir, art["id"] + ".json")
+        with open(out_path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(art, f, ensure_ascii=False, indent=1)
+        os.replace(out_path + ".tmp", out_path)
+        src_book = (art.get("sources") or {}).get(art.get("book", ""), {})
+        self._copy_cover_aliases(m.get("cover") or "", [
+            str(src_book.get("short") or ""),
+            str(src_book.get("title") or ""),
+            str(art.get("series") or ""),
+        ])
+        self.save_stage(slug, stage_key, {"id": art["id"]})
+        self.app.reload_arts()
+        self.app.toast("Ready: %s" % art["title"])
+
     def _run_next(self, gen: int, slug: str, book: bm.Book, index: bm.BookIndex) -> None:
         if gen != self._gen: return
         m = self.load_meta(slug)
         if not m: return
 
-        # Stage 1: Check which Reading Cards remain
-        cards = []
-        missing_cid = ""
-        for c in index.chunks:
-            card = self.load_stage(slug, "cards/%s" % c["id"])
-            if card is None:
-                if not missing_cid: missing_cid = c["id"]
-            else:
-                cards.append(card)
-        m["done_cards"], m["total_cards"] = len(cards), len(index.chunks)
-
+        style = str(m.get("style") or bm.STYLE_COURSE)
+        is_cn = (style == bm.STYLE_CLIFFNOTES)
+        item_word = "chapter" if is_cn else "lesson"
         model = self.app.settings.model or ""
         job = bm.CompilerJob(
             book, index, rounds=2, reviews=1,
@@ -738,39 +869,80 @@ class BuildManager:
             model=model or "default",
         )
 
-        if missing_cid:
-            m["status"] = "cards"
-            m["note"] = "Reading chunk %d of %d (%s)…" % (len(cards) + 1, len(index.chunks), missing_cid)
-            m["updated"] = time.time()
-            self.save_meta(slug, m); self._notify()
-            self._drive(gen, slug, job.extract_chunk(missing_cid),
-                        lambda res: self._after_step(gen, slug, book, index, res is not None, "card " + missing_cid))
-            return
+        cards: "list[dict]" = []
+        if is_cn:
+            bp = job.cliffnotes_blueprint(short_override=str(m.get("short") or ""))
+            m["done_cards"], m["total_cards"] = len(index.chunks), len(index.chunks)
+        else:
+            # Stage 1: Check which Reading Cards remain
+            missing_cid = ""
+            for c in index.chunks:
+                card = self.load_stage(slug, "cards/%s" % c["id"])
+                if card is None:
+                    if not missing_cid: missing_cid = c["id"]
+                else:
+                    cards.append(card)
+            m["done_cards"], m["total_cards"] = len(cards), len(index.chunks)
 
-        # Stage 2: Course Blueprint
-        bp = self.load_stage(slug, "blueprint")
-        if bp is None:
-            m["status"] = "blueprint"
-            m["note"] = "Designing course blueprint & objectives…"
-            m["updated"] = time.time()
-            self.save_meta(slug, m); self._notify()
-            self._drive(gen, slug, job.blueprint(cards),
-                        lambda res: self._after_step(gen, slug, book, index, res is not None, "blueprint"))
-            return
+            if missing_cid:
+                m["status"] = "cards"
+                m["note"] = "Reading chunk %d of %d (%s)…" % (len(cards) + 1, len(index.chunks), missing_cid)
+                m["updated"] = time.time()
+                self.save_meta(slug, m); self._notify()
+                self._drive(gen, slug, job.extract_chunk(missing_cid),
+                            lambda res: self._after_step(gen, slug, book, index, res is not None, "card " + missing_cid))
+                return
+
+            # Stage 2: Course Blueprint
+            bp = self.load_stage(slug, "blueprint")
+            if bp is None:
+                m["status"] = "blueprint"
+                m["note"] = "Designing course blueprint & objectives…"
+                m["updated"] = time.time()
+                self.save_meta(slug, m); self._notify()
+                self._drive(gen, slug, job.blueprint(cards),
+                            lambda res: self._after_step(gen, slug, book, index, res is not None, "blueprint"))
+                return
+            if m.get("short") and not bp.get("short"):
+                bp["short"] = m["short"]
 
         m["total_units"] = len(bp["units"])
         targets = m.get("target_units") or []
         if not targets:
             m["status"] = "plan_ready"
-            m["note"] = "Course plan ready (%d lessons) — tap to approve" % len(bp["units"])
+            m["note"] = "%s plan ready (%d %ss) — tap to approve" % (
+                "CliffNotes" if is_cn else "Course", len(bp["units"]), item_word
+            )
             m["updated"] = time.time()
             self.active_slug = ""
             self.save_meta(slug, m); self._notify()
             return
 
-        # Stage 3 & 4: Compile next pending target unit
+        # Unit 00: Book Overview (built automatically before substantive units)
         art_dir = os.path.join(self.app.data, "artifacts")
         os.makedirs(art_dir, exist_ok=True)
+        ov_mark = self.load_stage(slug, "unit-00/artifact_id")
+        ov_done = bool(ov_mark and os.path.exists(os.path.join(art_dir, ov_mark["id"] + ".json")))
+        m["overview_done"] = ov_done
+        if not ov_done:
+            m["status"] = "building"
+            m["note"] = "Writing Book Overview (00)…"
+            m["updated"] = time.time()
+            self.save_meta(slug, m); self._notify()
+
+            def on_ov(art):
+                if gen != self._gen: return
+                if art is None:
+                    self._fail(slug, "Could not compile Book Overview")
+                    return
+                self._save_local_art(slug, m, art, "unit-00/artifact_id")
+                self._run_next(gen, slug, book, index)
+
+            ov_gen = job.compile_cliffnotes_overview(bp) if is_cn else job.compile_overview(bp)
+            self._drive(gen, slug, ov_gen, on_ov)
+            return
+
+        # Substantive Units 1..N
         done_list: "list[int]" = []
         next_k = None
         for k in range(len(bp["units"])):
@@ -786,7 +958,7 @@ class BuildManager:
         if next_k is None:
             m["status"] = "done" if len(done_list) >= len(bp["units"]) else "plan_ready"
             m["target_units"] = []
-            m["note"] = "%d of %d lessons ready on your bookshelf" % (len(done_list), len(bp["units"]))
+            m["note"] = "%d of %d %ss ready on your bookshelf" % (len(done_list), len(bp["units"]), item_word)
             m["updated"] = time.time()
             self.active_slug = ""
             self.save_meta(slug, m)
@@ -796,36 +968,20 @@ class BuildManager:
 
         u = bp["units"][next_k]
         m["status"] = "building"
-        m["note"] = "Building Lesson %d: %s…" % (next_k + 1, u["title"])
+        m["note"] = "Building %s %d: %s…" % (item_word.title(), next_k + 1, u["title"])
         m["updated"] = time.time()
         self.save_meta(slug, m); self._notify()
 
         def on_unit(art):
             if gen != self._gen: return
             if art is None:
-                self._fail(slug, "Could not compile Lesson %d" % (next_k + 1))
+                self._fail(slug, "Could not compile %s %d" % (item_word.title(), next_k + 1))
                 return
-            out_path = os.path.join(art_dir, art["id"] + ".json")
-            with open(out_path + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(art, f, ensure_ascii=False, indent=1)
-            os.replace(out_path + ".tmp", out_path)
-            cov = m.get("cover") or ""
-            ser = (art.get("series") or "").strip()
-            if cov and ser and os.path.isfile(cov):
-                ext = os.path.splitext(cov)[1]
-                scov = os.path.join(self.app.data, "covers", ser + ext)
-                if os.path.abspath(cov) != os.path.abspath(scov):
-                    try:
-                        os.makedirs(os.path.dirname(scov), exist_ok=True)
-                        shutil.copy2(cov, scov)
-                    except OSError:
-                        pass
-            self.save_stage(slug, "unit-%02d/artifact_id" % (next_k + 1), {"id": art["id"]})
-            self.app.reload_arts()
-            self.app.toast("Ready: %s" % art["title"])
+            self._save_local_art(slug, m, art, "unit-%02d/artifact_id" % (next_k + 1))
             self._run_next(gen, slug, book, index)
 
-        self._drive(gen, slug, job.compile_unit(bp, next_k, cards), on_unit)
+        u_gen = job.compile_cliffnotes_unit(bp, next_k) if is_cn else job.compile_unit(bp, next_k, cards)
+        self._drive(gen, slug, u_gen, on_unit)
 
     def _after_step(self, gen: int, slug: str, book: bm.Book, index: bm.BookIndex, ok: bool, label: str) -> None:
         if gen != self._gen: return
@@ -893,34 +1049,66 @@ class BuildManager:
 
 # ---- UI: '+' Add Screen, Kindle Book Picker, and Live Build / Blueprint Approval Screen ----
 
+def _draw_style_bar(d: Draw, y: float, style: str) -> float:
+    """2-segment build style selector (Academy Course | CliffNotes) with 1-line description. Returns next Y."""
+    sh = 48.0
+    sw = W / 2.0
+    d.round_frame(MARGIN, y, W, sh, 24, 2.5, BLACK)
+    for i, (st, hot) in enumerate(((bm.STYLE_COURSE, HOT_STYLE_COURSE), (bm.STYLE_CLIFFNOTES, HOT_STYLE_CLIFF))):
+        sx = MARGIN + i * sw
+        active = (style == st)
+        if active:
+            d.round_rect(sx + 3, y + 3, sw - 6, sh - 6, 21, BLACK)
+        elif i > 0:
+            d.line(sx, y + 10, sx, y + sh - 10, 1.5, LIGHT)
+        d.text_box(SEMI if active else SANS, 10, sx, y, sw, sh, CENTRE, WHITE if active else BLACK, STYLE_LABEL[st])
+        d.hot_shape(hot, sx, y - 6, sw, sh + 12, sx + 3, y + 3, sw - 6, sh - 6, 21)
+    y += sh + 6.0
+    d.text_box(SANS, 8.5, MARGIN, y, W, 24, CENTRE, DARK, STYLE_DESC.get(style, ""))
+    return y + 32.0
+
+
 class AddScreen(kit.KitScreen):
     """Opened by '+' in the Bookshelf header: build from a Kindle book, send from phone, or Ask Plato anything."""
     name = "plato_add"
 
+    def __init__(self, app, style: str = bm.STYLE_COURSE) -> None:
+        super().__init__(app)
+        self.style = style if style in bm.VALID_STYLES else bm.STYLE_COURSE
+
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
         d.header("Add to Academy")
-        y = HEADER_H + 28
+        y = HEADER_H + 18
+        y = _draw_style_bar(d, y, self.style)
+        n_later = len(getattr(self.app, "later", None) or [])
+        ask_desc = (
+            ("Saved for later: %d question%s · " % (n_later, "" if n_later == 1 else "s") if n_later else "")
+            + "Talk out loud with Plato to align on your curiosity, then ground a tailored lesson in open academic sources."
+        )
         cards = [
             (HOT_PICK_BOOK, "Build from a Kindle book",
-             "Pick any DRM-free EPUB, Markdown, or text file already on your CyberSlate and turn it into a lesson series."),
+             "Pick any DRM-free EPUB, Markdown, or text file on your CyberSlate and compile it as %s." % STYLE_LABEL[self.style]),
             (HOT_LOCALSEND, "Send a book from your phone",
-             "Send an EPUB over Wi-Fi with LocalSend. It is also added to your CyberSlate book library for Read Along."),
-            (HOT_ASK_PLATO, "Ask Plato anything",
-             "Talk out loud with Plato to align on your curiosity, then ground a tailored lesson in open academic sources."),
+             "Send an EPUB over Wi-Fi with LocalSend. It is also added to your CyberSlate library for Read Along."),
+            (HOT_ASK_PLATO, "Ask Plato anything", ask_desc),
         ]
         for hot, title, desc in cards:
-            h = 204.0
+            h = 192.0
             d.round_rect(MARGIN, y, W, h, 24, WHITE)
             d.round_frame(MARGIN, y, W, h, 24, 3, BLACK)
-            d.text_box(BOLD, 14, MARGIN + 26, y + 24, W - 52, 42, LEFT, BLACK, title)
-            d.text_wrap(SANS, 10, MARGIN + 26, y + 76, W - 52, 3, 0, LEFT, DARK, desc)
+            d.text_box(BOLD, 13.5, MARGIN + 26, y + 22, W - 52, 40, LEFT, BLACK, title)
+            d.text_wrap(SANS, 9.8, MARGIN + 26, y + 70, W - 52, 3, 0, LEFT, DARK, desc)
             d.hot_shape(hot, MARGIN, y, W, h, MARGIN, y, W, h, 24)
-            y += h + 22
+            y += h + 20
 
     def tap(self, hot: int, e: Ev) -> None:
+        if hot == HOT_STYLE_COURSE:
+            self.style = bm.STYLE_COURSE; self.app.redraw(RD_FAST); return
+        if hot == HOT_STYLE_CLIFF:
+            self.style = bm.STYLE_CLIFFNOTES; self.app.redraw(RD_FAST); return
         if hot == HOT_PICK_BOOK:
-            self.app.push(BookPickScreen); return
+            self.app.push(BookPickScreen, self.style); return
         if hot == HOT_LOCALSEND:
             self.app.localsend(kinds=["book"], max_files=1); return
         if hot == HOT_ASK_PLATO:
@@ -949,36 +1137,115 @@ class AddScreen(kit.KitScreen):
             with open(dst, "w", encoding="utf-8") as f: f.write("\n\n".join(texts))
             src = dst
         if src:
-            slug, err = self.app.builder.start_source(src)
+            slug, err = self.app.builder.start_source(src, style=self.style)
             if err: self.app.toast(err)
             else:
                 self.app.pop()
                 self.app.push(BuildScreen, slug)
 
 
-class BookPickScreen(kit.KitScreen):
-    """Lists DRM-free .epub / .txt / .md files on the Kindle via app.device_books()."""
-    name = "plato_pick_book"
-    PER_PAGE = 7
+class StylePickScreen(kit.KitScreen):
+    """After picking or receiving a book: choose between building a full Academy Course or CliffNotes."""
+    name = "plato_pick_style"
 
-    def __init__(self, app) -> None:
+    def __init__(self, app, src_path: str, book: bm.Book) -> None:
+        super().__init__(app)
+        self.src_path = src_path
+        self.book = book
+
+    def draw(self, d: Draw) -> None:
+        d.clear(WHITE)
+        d.header("Choose what to build")
+        y = HEADER_H + 22
+        # Selected book summary strip
+        d.round_rect(MARGIN, y, W, 118, 20, PALE)
+        d.round_frame(MARGIN, y, W, 118, 20, 1.8, GRAY)
+        d.text_box(SEMI, 8.2, MARGIN + 22, y + 14, W - 44, 22, LEFT, GRAY, "SELECTED BOOK")
+        d.text_box(BOLD, 13.0, MARGIN + 22, y + 38, W - 44, 38, LEFT, BLACK, self.book.get("title") or "Untitled")
+        nch = len(self.book.get("chapters") or [])
+        wc = sum(len((c.get("text") or "").split()) for c in (self.book.get("chapters") or []))
+        meta = " · ".join(x for x in [
+            self.book.get("by") or "",
+            "%d chapter%s" % (nch, "" if nch == 1 else "s") if nch else "",
+            "~%dk words" % max(1, round(wc / 1000)) if wc >= 1000 else ("%d words" % wc if wc else ""),
+        ] if x)
+        d.text_box(SANS, 8.8, MARGIN + 22, y + 80, W - 44, 24, LEFT, DARK, meta or self.book.get("file", ""))
+        y += 144
+
+        choices = [
+            (HOT_STYLE_COURSE, "Build a Course",
+             "Guided lessons with Book Overview, briefings, active Thinking Pauses, spaced review, and Oral Exams."),
+            (HOT_STYLE_CLIFF, "Build CliffNotes",
+             "Fast chapter-by-chapter 60/40 distillation straight from the text, with continuous audio playback and takeaways."),
+        ]
+        for hot, title, desc in choices:
+            ch = 216.0
+            d.round_rect(MARGIN, y, W, ch, 24, WHITE)
+            d.round_frame(MARGIN, y, W, ch, 24, 3, BLACK)
+            d.text_box(BOLD, 14.5, MARGIN + 26, y + 26, W - 80, 42, LEFT, BLACK, title)
+            d.text_box(BOLD, 16, DW - MARGIN - 54, y + 24, 32, 42, RIGHT, BLACK, "›")
+            d.text_wrap(SANS, 10.0, MARGIN + 26, y + 78, W - 52, 4, 0, LEFT, DARK, desc)
+            d.hot_shape(hot, MARGIN, y, W, ch, MARGIN, y, W, ch, 24)
+            y += ch + 22
+
+    def _start(self, style: str) -> None:
+        slug, err = self.app.builder.start_source(self.src_path, style=style)
+        if err:
+            self.app.toast(err); return
+        self.app.pop()   # StylePickScreen
+        if isinstance(self.app.top(), BookPickScreen):
+            self.app.pop()   # BookPickScreen
+        if isinstance(self.app.top(), AddScreen):
+            self.app.pop()
+        self.app.push(BuildScreen, slug)
+
+    def tap(self, hot: int, e: Ev) -> None:
+        if hot == HOT_STYLE_COURSE:
+            self._start(bm.STYLE_COURSE)
+        elif hot == HOT_STYLE_CLIFF:
+            self._start(bm.STYLE_CLIFFNOTES)
+
+
+class BookPickScreen(kit.KitScreen):
+    """Opened by 'Build a lesson' on Home: send a new book with LocalSend or select a book on the CyberSlate,
+    then choose Course or CliffNotes on StylePickScreen."""
+    name = "plato_pick_book"
+    PER_PAGE = 5
+
+    def __init__(self, app, style: str = "") -> None:
         super().__init__(app)
         self.books = app.device_books()
+        self.preset_style = style if style in bm.VALID_STYLES else ""
         self.page = 0
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
-        d.header("Pick a book")
+        d.header("Select a book")
+        y = HEADER_H + 18
+
+        # Top action card: Send new book with LocalSend (saved to shared library for Read Along too!)
+        lsh = 130.0
+        d.round_rect(MARGIN, y, W, lsh, 22, BLACK)
+        d.text_box(BOLD, 12.5, MARGIN + 24, y + 18, W - 80, 34, LEFT, WHITE, "Send new book with LocalSend")
+        d.text_wrap(SANS, 8.8, MARGIN + 24, y + 56, W - 80, 2, 0, LEFT, LIGHT,
+                    "Send an EPUB from your phone — added to your library so Read Along can use it too.")
+        d.text_box(BOLD, 15, DW - MARGIN - 48, y, 30, lsh, RIGHT, WHITE, "›")
+        d.hot_shape(HOT_LOCALSEND, MARGIN, y, W, lsh, MARGIN, y, W, lsh, 22)
+        y += lsh + 18
+
+        d.text_box(SEMI, 8.5, MARGIN, y, W, 24, LEFT, GRAY, "SELECT A BOOK TO USE")
+        y += 30
+
         if not self.books:
-            d.text_box(BOLD, 13, MARGIN, 360, W, 44, CENTRE, BLACK, "No DRM-free books found")
-            d.text_wrap(SANS, 10, MARGIN + 24, 420, W - 48, 0, 0, CENTRE, DARK,
-                        "Put DRM-free .epub, .md, or .txt files in your Kindle's documents folder, or use 'Send from your phone'.")
+            d.text_box(BOLD, 12.5, MARGIN, y + 80, W, 42, CENTRE, BLACK, "No DRM-free books on device yet")
+            d.text_wrap(SANS, 9.8, MARGIN + 24, y + 132, W - 48, 0, 0, CENTRE, DARK,
+                        "Use LocalSend above or put DRM-free .epub, .md, or .txt files in your documents folder.")
             return
+
         np = max(1, (len(self.books) + self.PER_PAGE - 1) // self.PER_PAGE)
         self.page = max(0, min(self.page, np - 1))
         lo = self.page * self.PER_PAGE
         hi = min(len(self.books), lo + self.PER_PAGE)
-        y = HEADER_H + 20
         rh = 104.0
         for idx in range(lo, hi):
             rel, sz = self.books[idx]
@@ -986,9 +1253,10 @@ class BookPickScreen(kit.KitScreen):
             stem, ext = os.path.splitext(name)
             d.round_rect(MARGIN, y, W, rh - 14, 18, WHITE)
             d.round_frame(MARGIN, y, W, rh - 14, 18, 2.5, BLACK)
-            d.text_box(BOLD, 11.5, MARGIN + 20, y + 14, W - 110, 36, LEFT, BLACK, stem)
+            d.text_box(BOLD, 11.5, MARGIN + 20, y + 14, W - 90, 36, LEFT, BLACK, stem)
             mb = "%.1f MB" % (sz / 1e6) if sz >= 100000 else "%d KB" % max(1, sz // 1024)
-            d.text_box(SANS, 8.5, MARGIN + 20, y + 52, W - 40, 26, LEFT, GRAY, "%s · %s" % (ext.lstrip(".").upper(), mb))
+            d.text_box(SANS, 8.5, MARGIN + 20, y + 52, W - 70, 26, LEFT, GRAY, "%s · %s" % (ext.lstrip(".").upper(), mb))
+            d.text_box(BOLD, 13, DW - MARGIN - 44, y, 28, rh - 14, RIGHT, BLACK, "›")
             d.hot_shape(HOT_BOOK0 + idx, MARGIN, y, W, rh - 14, MARGIN, y, W, rh - 14, 18)
             y += rh
         if np > 1:
@@ -997,7 +1265,23 @@ class BookPickScreen(kit.KitScreen):
             if self.page > 0: d.small_button(HOT_PREV_P, MARGIN, py, 120, 52, "‹ Prev")
             if self.page + 1 < np: d.small_button(HOT_NEXT_P, DW - MARGIN - 120, py, 120, 52, "Next ›")
 
+    def _proceed(self, full: str) -> None:
+        try:
+            book = bm.read_source(full)
+        except bm.NotABook as e:
+            self.app.toast(str(e)); return
+        if self.preset_style:
+            slug, err = self.app.builder.start_source(full, style=self.preset_style)
+            if err:
+                self.app.toast(err); return
+            self.app.pop()
+            self.app.push(BuildScreen, slug)
+            return
+        self.app.push(StylePickScreen, full, book)
+
     def tap(self, hot: int, e: Ev) -> None:
+        if hot == HOT_LOCALSEND:
+            self.app.localsend(kinds=["book"], max_files=1); return
         if hot == HOT_PREV_P and self.page > 0: self.page -= 1; self.app.redraw(RD_FLASH); return
         if hot == HOT_NEXT_P: self.page += 1; self.app.redraw(RD_FLASH); return
         if hot >= HOT_BOOK0:
@@ -1007,13 +1291,32 @@ class BookPickScreen(kit.KitScreen):
                 imported = self.app.import_book(rel)
                 if not imported:
                     self.app.toast("Could not copy that book"); return
-                full = os.path.join(self.app.data, imported)
-                slug, err = self.app.builder.start_source(full)
-                if err:
-                    self.app.toast(err); return
-                self.app.pop()
-                self.app.pop()
-                self.app.push(BuildScreen, slug)
+                self._proceed(os.path.join(self.app.data, imported))
+
+    def other(self, e: Ev) -> None:
+        if e.type != "localsend": return
+        res = getattr(e, "data", None) or {}
+        if res.get("why") != "done": return
+        files = res.get("files") or []
+        texts = res.get("texts") or []
+        imp = os.path.join(self.app.data, "imports")
+        os.makedirs(imp, exist_ok=True)
+        src = ""
+        if files:
+            orig = os.path.join(self.app.inbox_dir(), "localsend", files[0])
+            dst = os.path.join(imp, files[0])
+            try:
+                shutil.move(orig, dst)
+                src = dst
+            except OSError:
+                self.app.toast("Could not save received file"); return
+        elif texts:
+            dst = os.path.join(imp, "note-%d.md" % int(time.time()))
+            with open(dst, "w", encoding="utf-8") as f: f.write("\n\n".join(texts))
+            src = dst
+        if src:
+            self.books = self.app.device_books()
+            self._proceed(src)
 
 
 class BuildScreen(kit.KitScreen):
@@ -1059,20 +1362,11 @@ class BuildScreen(kit.KitScreen):
         y = HEADER_H + 18
         st = m.get("status", "paused")
         is_remote = bool(m.get("remote"))
-
-        # Reassuring Studio background pill banner (matches Images' fire-and-close workflow)
-        if is_remote:
-            bh = 52.0
-            d.round_rect(MARGIN, y, W, bh, 14, PALE)
-            d.round_frame(MARGIN, y, W, bh, 14, 1.5, GRAY)
-            if st in ACTIVE_STATUSES:
-                banner = "Running on ABVStudio · safe to close Academy or sleep"
-            elif st == "done":
-                banner = "Finished on ABVStudio · saved to your bookshelf"
-            else:
-                banner = "Hosted on ABVStudio · tap to continue anytime"
-            d.text_box(SEMI, 8.8, MARGIN + 18, y, W - 36, bh, LEFT, DARK, banner)
-            y += bh + 16
+        style = str(m.get("style") or bm.STYLE_COURSE)
+        is_cn = (style == bm.STYLE_CLIFFNOTES)
+        item_word = "chapter" if is_cn else "lesson"
+        item_cap = "Chapter" if is_cn else "Lesson"
+        prefix = "CliffNotes · " if is_cn else ""
 
         d.text_box(SEMI, 10, MARGIN, y, W, 32, LEFT, BLACK, m.get("note", "Working…"))
         y += 38
@@ -1105,8 +1399,8 @@ class BuildScreen(kit.KitScreen):
             n_u = len(units)
             rem = [i for i in range(n_u) if i not in done_u]
             hdr = (
-                "Course plan (%d of %d ready)" % (len(done_u), n_u)
-                if done_u else "Proposed course plan (%d lessons)" % n_u
+                "%s plan (%d of %d ready)" % ("CliffNotes" if is_cn else "Course", len(done_u), n_u)
+                if done_u else "Proposed %s plan (%d %ss)" % ("CliffNotes" if is_cn else "course", n_u, item_word)
             )
             d.text_box(SEMI, 9.5, MARGIN, y, W, 28, LEFT, GRAY, hdr)
             y += 32
@@ -1114,7 +1408,7 @@ class BuildScreen(kit.KitScreen):
             for i, u in enumerate(units):
                 if y + 92 > bot_lim:
                     more = n_u - i
-                    d.text_box(SANS, 8.8, MARGIN + 22, y, W - 22, 24, LEFT, GRAY, "+ %d more lesson%s" % (more, "" if more == 1 else "s"))
+                    d.text_box(SANS, 8.8, MARGIN + 22, y, W - 22, 24, LEFT, GRAY, "+ %d more %s%s" % (more, item_word, "" if more == 1 else "s"))
                     break
                 mark = "✓ " if i in done_u else "%d. " % (i + 1)
                 d.text_box(BOLD, 10.2, MARGIN, y, W, 28, LEFT, GRAY if i in done_u else BLACK, mark + str(u.get("title", "")))
@@ -1125,8 +1419,8 @@ class BuildScreen(kit.KitScreen):
             bw = W - tw - 16
             if st in ("plan_ready", "paused", "error") and rem:
                 nxt = rem[0]
-                one_lbl = "Build Lesson 1 first" if not done_u else "Build Lesson %d next" % (nxt + 1)
-                all_lbl = "Build all %d lessons" % n_u if not done_u else "Build remaining %d lesson%s" % (len(rem), "" if len(rem) == 1 else "s")
+                one_lbl = "Build %s 1 first" % item_cap if not done_u else "Build %s %d next" % (item_cap, nxt + 1)
+                all_lbl = "Build all %d %ss" % (n_u, item_word) if not done_u else "Build remaining %d %s%s" % (len(rem), item_word, "" if len(rem) == 1 else "s")
                 d.button(HOT_BUILD_ONE, MARGIN, by, W, 74, one_lbl, 1)
                 d.small_button(HOT_BUILD_ALL, MARGIN, by + 88, bw, 68, all_lbl)
                 kit.trash_button(d, HOT_DEL_BUILD, DW - MARGIN - tw, by + 88 + (68 - kit.TRASH_H) / 2.0)
@@ -1142,20 +1436,11 @@ class BuildScreen(kit.KitScreen):
                 d.button(HOT_RESUME_RUN, MARGIN, DH - 104, bw, 74, "Back to bookshelf", 1)
                 kit.trash_button(d, HOT_DEL_BUILD, DW - MARGIN - tw, DH - 104 + (74 - kit.TRASH_H) / 2.0)
         else:
-            if is_remote:
-                desc = (
-                    "ABVStudio is researching authoritative sources and compiling your lesson in small chunks. "
-                    "You can close Academy or put your CyberSlate to sleep — come back anytime to pull finished lessons."
-                    if st == "researching" else
-                    "ABVStudio is reading your source in small chunks, checking every quote verbatim, and designing "
-                    "a structured course plan. You can close Academy or put your CyberSlate to sleep — come back "
-                    "anytime to approve the plan and pull finished lessons."
-                )
-            else:
-                desc = (
-                    "Your model is reading the source in small chunks so it stays accurate and light on memory. "
-                    "Every step is saved on disk — you can leave this screen and come back anytime."
-                )
+            desc = (
+                "Researching authoritative sources and compiling your lesson."
+                if st == "researching" else
+                "Reading your source, checking every quote verbatim, and preparing your plan."
+            )
             d.text_wrap(SANS, 10, MARGIN, y + 18, W, 0, 0, LEFT, DARK, desc)
             tw = kit.TRASH_W
             bw = W - tw - 16

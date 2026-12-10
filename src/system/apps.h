@@ -23,6 +23,8 @@ void studio_voices_fetch(void);              /* its list asked for again (once a
 int reader_cached(const char *path, char sha[65]);
 void reader_remember(const char *path, const char *sha);
 void reader_open(const char *path, const char *title, void (*failed)(const char *why));
+void reader_open_find(const char *path, const char *title, const char *quote, const char *chapter_title,
+		      void (*failed)(const char *why));
 const char *reader_preparing(void);
 void reader_prepare(const char *path, const char *title, void (*ready)(const char *dir, const char *title),
 		    void (*failed)(const char *why));

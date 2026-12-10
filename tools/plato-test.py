@@ -19,15 +19,31 @@ from drive import Slate
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ARTS = [
     json.load(open(os.path.join(ROOT, "pyapps/plato/artifacts", n), encoding="utf-8"))
-    for n in os.listdir(os.path.join(ROOT, "pyapps/plato/artifacts")) if n.endswith(".json")
+    for n in sorted(os.listdir(os.path.join(ROOT, "pyapps/plato/artifacts"))) if n.endswith(".json")
 ]
-ART = min(_ARTS, key=lambda a: a.get("order", 99))   # Lesson 01 on the first book's shelf
+
+
+def _shelf_key(a):
+    b = a.get("sources", {}).get(a.get("book", ""), {})
+    return "From %s" % (b.get("short") or b.get("title", "")) if b else "Topics"
+
+
+_FIRST_SHELF = min(_ARTS, key=lambda a: (_shelf_key(a) == "Topics", _shelf_key(a).lower()))
+_SHELF_ARTS = sorted(
+    [a for a in _ARTS if _shelf_key(a) == _shelf_key(_FIRST_SHELF) and (a.get("style") or "course") == "course"],
+    key=lambda a: (a.get("order", 99), a["id"]),
+)
+HAS_OVERVIEW = bool(_SHELF_ARTS and (_SHELF_ARTS[0].get("order") == 0 or _SHELF_ARTS[0].get("kind") == "overview"))
+ART = _SHELF_ARTS[1] if (HAS_OVERVIEW and len(_SHELF_ARTS) > 1) else _SHELF_ARTS[0]   # Lesson 01 on the first book's shelf
 
 # Coordinates in 758x1024 design space
-BOOK0 = (190, 260)         # First book cover on Home bookshelf
-MODE_MASTERY = (620, 160)  # Mastery segment in SeriesScreen study-mode pill
-MODE_UNDER = (380, 160)    # Understand segment
-LESSON0 = (380, 320)       # First lesson card on SeriesScreen
+BOOK0 = (190, 310)         # First book cover on Home bookshelf (below 2-button action row)
+ED_CLIFF = (550, 123)      # CliffNotes edition tab on SeriesScreen (y=100..146)
+ED_COURSE = (200, 123)     # Course edition tab on SeriesScreen
+MODE_MASTERY = (620, 178)  # Mastery segment in SeriesScreen study-mode pill (y=156..200)
+MODE_UNDER = (380, 178)    # Understand segment
+LESSON0 = (380, 320)       # First lesson card on SeriesScreen (y=242..402)
+LESSON1 = (380, 490)       # Second lesson card on SeriesScreen (y=414..574)
 BEGIN = (260, 965)         # Begin lesson button on LessonOverview
 BACK = (40, 44)            # Header ‹ Back
 TTS_PILL = (136, 44)       # Left-aligned header Agent TTS dropdown pill (x=84..188)
@@ -47,13 +63,23 @@ def main():
     try:
         # 1. Bookshelf Home -> SeriesScreen
         s.tap(*BOOK0)
-        # 2. Switch study mode to Mastery and back to Understand
+        # 2. Switch edition to CliffNotes and back to Course
+        s.tap(*ED_CLIFF)
+        if not s.logged("series: edition cliffnotes"): fails.append("edition switch to cliffnotes failed")
+        s.tap(*ED_COURSE)
+        if not s.logged("series: edition course"): fails.append("edition switch to course failed")
+        # 3. Switch study mode to Mastery and back to Understand
         s.tap(*MODE_MASTERY)
         if not s.logged("series: mode mastery"): fails.append("mode switch to mastery failed")
         s.tap(*MODE_UNDER)
         if not s.logged("series: mode understand"): fails.append("mode switch to understand failed")
-        # 3. Tap first lesson -> LessonOverview -> Begin lesson
-        s.tap(*LESSON0)
+        # 4. If Book Overview (00) exists, open it once and return; then tap Lesson 01 -> LessonOverview -> Begin lesson
+        if HAS_OVERVIEW:
+            s.tap(*LESSON0)
+            s.tap(*BACK)
+            s.tap(*LESSON1)
+        else:
+            s.tap(*LESSON0)
         s.tap(*BEGIN)
         # 4. Open & close left-aligned Agent TTS dropdown and (Aa) font adjuster in header
         s.tap(*TTS_PILL)
@@ -99,6 +125,11 @@ def main():
             elif "think" in st:
                 if not s.logged("step %d (%s): a thinking pause" % (i, st["part_id"])):
                     fails.append("think step %d" % i)
+                if not answered:
+                    s.hold(*PAU_GLYPH, secs=0.5)
+                    if not s.logged("step %d: answering the pause" % i): fails.append("Holding glyph during think pause didn't open answer mode")
+                    s.tap(*BACK)
+                    answered = True
                 s.tap(*PAUSE_RIGHT)
                 i += 1
             else:

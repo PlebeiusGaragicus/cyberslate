@@ -1,26 +1,27 @@
 #!/usr/bin/env python3
 """
-tools/academy-book.py — Compiler-pipeline lesson builder for the Academy (v2, 2026-12-09).
+tools/academy-book.py — Compiler-pipeline Course & CliffNotes builder for the Academy (v3, 2026-12-10).
 
-Turns any DRM-free book or document (.epub, .txt, .md) of any length into a pedagogically structured lesson series
-using pyapps/plato/bookmaker.py's CompilerJob:
-
-  Stage 0  Deterministic paragraph-anchored index (index.json)
-  Stage 1  Map: chapter/chunk Reading Cards (~4k–6k tokens each, cards/*.json)
-  Stage 2  Reduce: Backward-Design Course Blueprint (blueprint.json)
-  Stage 3  Per unit (scoped text only): Outline -> Spoken Narration (+ surgical repair) -> Assessments (no book leak)
-  Stage 4  Scoped Fidelity & Blind-Learner Audit + targeted patching
-
-Designed for modest local open-source inference servers: defaults to --jobs 1 (sequential, zero KV-cache thrashing)
-and caches every stage on disk so long offline runs can be interrupted and resumed without losing progress.
+Turns any DRM-free book or document (.epub, .txt, .md) of any length into either:
+  - `--style course` (default, compiler-v3):
+      Stage 0  Deterministic paragraph-anchored index (index.json)
+      Stage 1  Map: chapter/chunk Reading Cards (~4k–6k tokens each, cards/*.json)
+      Stage 2  Reduce: Backward-Design Course Blueprint (blueprint.json)
+      Unit 00  Book Overview (abstract, course-wide learning objectives, roadmap)
+      Stage 3  Per unit: Outline (brief -> real opening + predict -> teach -> recap) -> Narration -> Assessments
+      Stage 4  Scoped Fidelity & Marine Corps Alignment Audit + targeted patching
+  - `--style cliffnotes` (cliffnotes-v1):
+      Stage 0  Deterministic paragraph-anchored index + zero-LLM reading-order chapter plan
+      Unit 00  Book Overview (At a Glance: abstract, themes/arc, chapter roadmap)
+      Chapters 1-pass scoped 60/40 distillation + deterministic word-exact quote verification
 
     python3 -I tools/academy-book.py SOURCE.(epub|txt|md) OUT_DIR
-                                     [--model ID] [--effort E] [--jobs N] [--only 1,3]
+                                     [--style course|cliffnotes] [--short TITLE]
+                                     [--model ID] [--effort E] [--jobs N] [--only 0,1,3]
                                      [--rounds R] [--reviews V] [--max-chunk-words W]
 
 MODEL: an id from the Kindle's cache/models.txt ("default": the Studio's local model; claude-opus-5-5 ...).
 EFFORT: medium unless said (safe & fast now that every pass is scoped to 4k–10k tokens).
-Install on the Kindle: lab/plato/prerender.sh OUT_DIR/artifacts/*.json, then copy into /mnt/us/rossini/plato/artifacts/.
 """
 import json
 import os
@@ -46,6 +47,10 @@ def opt(name: str, default: str) -> str:
     return default
 
 
+style = opt("--style", bm.STYLE_COURSE).strip().lower()
+if style not in bm.VALID_STYLES:
+    sys.exit("invalid --style %r (expected %s)" % (style, ", ".join(bm.VALID_STYLES)))
+short_override = opt("--short", "").strip()
 model = opt("--model", "default")
 effort = opt("--effort", "medium")
 jobs = int(opt("--jobs", "1"))                 # 1 by default: protects modest local server KV cache
@@ -106,51 +111,74 @@ def drive(gen):
 book = bm.read_source(src_path)
 index = bm.BookIndex(book, max_chunk_words=chunk_w)
 say(
-    "%s by %s: %d chapters, %d words -> %d chunks (%d paras); model %s, effort %s, jobs %d, reviews %d"
-    % (book["title"], book["by"] or "unknown", len(book["chapters"]), bm.words(book),
-       len(index.chunks), len(index.paras), model, effort, jobs, reviews)
+    "%s by %s [%s]: %d chapters, %d words -> %d chunks (%d paras); model %s, effort %s, jobs %d"
+    % (book["title"], book["by"] or "unknown", style, len(book["chapters"]), bm.words(book),
+       len(index.chunks), len(index.paras), model, effort, jobs)
 )
 save_stage("index", {
     "title": book["title"], "by": book["by"], "year": book["year"], "file": book["file"],
-    "words": bm.words(book), "chunks": index.chunks,
+    "style": style, "words": bm.words(book), "chunks": index.chunks,
 })
 
-# Stage 1: Map — Chapter/Chunk Reading Cards (sequential when jobs=1 to preserve KV cache)
 cards: "list[dict]" = []
-
-
-def make_card(chunk: bm.Chunk):
-    job = bm.CompilerJob(book, index, rounds, reviews, note=say, load=load_stage, save=save_stage, model=model)
-    card = drive(job.extract_chunk(chunk["id"]))
-    if card is None:
-        raise RuntimeError("failed to extract Reading Card for %s" % chunk["id"])
-    return card
-
-
-if jobs <= 1:
-    cards = [make_card(c) for c in index.chunks]
+if style == bm.STYLE_CLIFFNOTES:
+    bp_job = bm.CompilerJob(book, index, rounds, reviews, note=say, load=load_stage, save=save_stage, model=model)
+    bp = bp_job.cliffnotes_blueprint(short_override=short_override)
 else:
-    with ThreadPoolExecutor(jobs) as ex:
-        cards = list(ex.map(make_card, index.chunks))
+    # Stage 1: Map — Chapter/Chunk Reading Cards (sequential when jobs=1 to preserve KV cache)
+    def make_card(chunk: bm.Chunk):
+        job = bm.CompilerJob(book, index, rounds, reviews, note=say, load=load_stage, save=save_stage, model=model)
+        card = drive(job.extract_chunk(chunk["id"]))
+        if card is None:
+            raise RuntimeError("failed to extract Reading Card for %s" % chunk["id"])
+        return card
 
-# Stage 2: Reduce — Backward-Design Course Blueprint
-bp_job = bm.CompilerJob(book, index, rounds, reviews, note=say, load=load_stage, save=save_stage, model=model)
-bp = drive(bp_job.blueprint(cards))
-if not bp:
-    sys.exit("blueprint failed: %s" % bp_job.log)
+    if jobs <= 1:
+        cards = [make_card(c) for c in index.chunks]
+    else:
+        with ThreadPoolExecutor(jobs) as ex:
+            cards = list(ex.map(make_card, index.chunks))
+
+    # Stage 2: Reduce — Backward-Design Course Blueprint
+    bp_job = bm.CompilerJob(book, index, rounds, reviews, note=say, load=load_stage, save=save_stage, model=model)
+    bp = drive(bp_job.blueprint(cards))
+    if not bp:
+        sys.exit("blueprint failed: %s" % bp_job.log)
+    if short_override:
+        bp["short"] = short_override
+
 for i, u in enumerate(bp["units"]):
-    say("  %d. [%s] %s — %s (%s; %d objs)" % (i + 1, u["id"], u["title"], u["question"], u["covers"], len(u["objectives"])))
+    say("  %d. [%s] %s — %s (%s)" % (i + 1, u["id"], u["title"], u["question"], u["covers"]))
 
-# Stages 3 & 4: Compile each requested unit
-want = [int(x) - 1 for x in only.split(",") if x] or list(range(len(bp["units"])))
+want_nums = [int(x) for x in only.split(",") if x.strip()] if only else [0] + list(range(1, len(bp["units"]) + 1))
 report: "dict[int, dict]" = {}
+
+
+def build_overview() -> None:
+    t0 = time.time()
+    job = bm.CompilerJob(book, index, rounds, reviews, note=say, load=load_stage, save=save_stage, model=model)
+    gen = job.compile_cliffnotes_overview(bp) if style == bm.STYLE_CLIFFNOTES else job.compile_overview(bp)
+    art = drive(gen)
+    save_stage("unit-00/log", {"model": model, "effort": effort, "style": style, "log": job.log})
+    entry = {
+        "title": "Book Overview",
+        "ok": bool(art),
+        "s": round(time.time() - t0),
+    }
+    if art:
+        with open(os.path.join(out, "artifacts", art["id"] + ".json"), "w", encoding="utf-8") as f:
+            json.dump(art, f, ensure_ascii=False, indent=1)
+        entry["id"] = art["id"]
+    report[0] = entry
+    say("unit 00 (overview): %s in %d s" % ("compiled" if art else "FAILED", entry["s"]))
 
 
 def build_unit(k: int) -> None:
     t0 = time.time()
     job = bm.CompilerJob(book, index, rounds, reviews, note=say, load=load_stage, save=save_stage, model=model)
-    art = drive(job.compile_unit(bp, k, cards))
-    save_stage("unit-%02d/log" % (k + 1), {"model": model, "effort": effort, "log": job.log})
+    gen = job.compile_cliffnotes_unit(bp, k) if style == bm.STYLE_CLIFFNOTES else job.compile_unit(bp, k, cards)
+    art = drive(gen)
+    save_stage("unit-%02d/log" % (k + 1), {"model": model, "effort": effort, "style": style, "log": job.log})
     entry = {
         "title": bp["units"][k]["title"],
         "ok": bool(art),
@@ -169,16 +197,20 @@ def build_unit(k: int) -> None:
     say("unit %d: %s in %d s" % (k + 1, "compiled" if art else "FAILED", entry["s"]))
 
 
+if 0 in want_nums:
+    build_overview()
+
+unit_ks = [n - 1 for n in want_nums if 1 <= n <= len(bp["units"])]
 if jobs <= 1:
-    for k in want:
+    for k in unit_ks:
         build_unit(k)
 else:
     with ThreadPoolExecutor(jobs) as ex:
-        list(ex.map(build_unit, want))
+        list(ex.map(build_unit, unit_ks))
 
 old = load_stage("report") or {}
 old.update({str(k): v for k, v in report.items()})
 save_stage("report", old)
 bad = [k for k, v in report.items() if not v["ok"]]
-say("done: %d of %d lessons compiled%s" % (len(report) - len(bad), len(report), "; failed: %s" % bad if bad else ""))
+say("done: %d of %d items compiled%s" % (len(report) - len(bad), len(report), "; failed: %s" % bad if bad else ""))
 sys.exit(1 if bad else 0)

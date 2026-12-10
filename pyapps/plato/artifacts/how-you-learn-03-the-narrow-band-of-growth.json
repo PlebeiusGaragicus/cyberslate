@@ -1,0 +1,362 @@
+{
+ "id": "how-you-learn-03-the-narrow-band-of-growth",
+ "title": "The Narrow Band of Growth",
+ "question": "How much support should a learner get before it actually hinders their independence?",
+ "series": "Reading How You Learn (The Science Behind the Academy), lesson 3",
+ "order": 3,
+ "kind": "lesson",
+ "style": "course",
+ "book": "book",
+ "pin": {
+  "year": 2026,
+  "threshold": 8,
+  "label": "How You Learn"
+ },
+ "sources": {
+  "book": {
+   "title": "How You Learn: The Science Behind the Academy (2026)",
+   "by": "CyberSlate Open Pedagogy",
+   "short": "How You Learn",
+   "where": "Your copy: academy-pedagogy.md"
+  }
+ },
+ "voice": "mine:0ccfdfea1671",
+ "made": {
+  "from": "academy-pedagogy.md",
+  "pipeline": "compiler-v3",
+  "style": "course",
+  "model": "default"
+ },
+ "why_it_matters": "Adults in mentoring, onboarding, and parenting roles constantly calibrate how much to help—and learning science shows that both drowning learners in support and abandoning them to discovery fail for precise, mapped reasons.",
+ "enduring_understanding": "Effective instruction lives in the Zone of Proximal Development—just beyond independent ability—with scaffolding that fades as competence grows, all while respecting the severe limits of working memory.",
+ "objectives": [
+  {
+   "id": "o1",
+   "bloom": "understand",
+   "statement": "Explain Vygotsky's Zone of Proximal Development and distinguish it from both the boredom zone and the frustration zone."
+  },
+  {
+   "id": "o2",
+   "bloom": "apply",
+   "statement": "Apply Sweller's Cognitive Load Theory to diagnose which type of load (intrinsic, extraneous, or germane) a poorly designed lesson imposes on a novice."
+  },
+  {
+   "id": "o3",
+   "bloom": "evaluate",
+   "statement": "Reconcile the apparent tension between Sweller's worked-example effect and Kapur's productive-failure research by explaining the role of timing and tone in pretesting."
+  }
+ ],
+ "unit_id": "teaching-at-the-edge",
+ "prerequisites": [
+  "designing-backward"
+ ],
+ "misconceptions": [
+  "More instructional support is always better for learners.",
+  "Letting learners discover everything on their own is the most autonomous and effective approach.",
+  "Having learners guess or predict before instruction is counterproductive because it reinforces errors.",
+  "The ZPD is a fixed level of difficulty for each learner."
+ ],
+ "parts": [
+  {
+   "id": "overview",
+   "title": "Lesson Overview",
+   "objectives": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "This is Lesson 3, drawn from Chapter 3 of Reading How You Learn, and it tackles a question every teacher and every self-learner eventually faces: how much support does a person actually need before that support starts working against them? The chapter maps the precise zone where guidance helps and the exact point where it becomes a crutch. By the end of this lesson, you will be able to explain Vygotsky's Zone of Proximal Development and its two neighboring failure zones, apply Sweller's Cognitive Load Theory to diagnose whether a lesson is helping or overwhelming a beginner, and reconcile the worked-example effect with research showing that a brief moment of productive struggle can actually accelerate learning."
+    }
+   ]
+  },
+  {
+   "id": "two-failures",
+   "title": "Two Ways to Fail",
+   "objectives": [
+    "o1"
+   ],
+   "flow": [
+    {
+     "say": "The author opens the chapter with a thought experiment about jazz piano, and both extremes he describes are easy to recognize from real classrooms and real training sessions."
+    },
+    {
+     "quote": "Imagine trying to teach someone to play jazz piano by handing them an empty keyboard and saying, improvise freely until you discover music theory. Now imagine the opposite extreme: lecturing for ninety minutes on altered dominant scales without ever letting their fingers touch a key. Both approaches fail for reasons that learning science has mapped with remarkable precision.",
+     "source": "book",
+     "cite": "Chapter 3",
+     "para_id": "c3.p001",
+     "plain": "Said another way: If you hand a complete beginner a piano and tell them to figure out music theory on their own, they will flounder. If you lecture them for an hour and a half about advanced scales without ever letting them play, they will learn nothing they can actually use. Both extremes fail, and learning science has studied exactly why."
+    },
+    {
+     "say": "Notice that the author does not frame these as two unrelated mistakes. They are mirror images of the same error: both ignore where the learner currently sits and what kind of support would actually move them forward. One extreme assumes the learner is ready for full independence when they are not. The other assumes the learner needs nothing but passive reception, which robs them of any chance to practice. The real question, the one this entire chapter answers, is where the productive middle actually lives. Is it closer to the learner's current comfort zone, or closer to the stretch? And what does the right amount of support even look like in practice? Hold your own guess about that in your mind as we work through the science."
+    },
+    {
+     "kind": "predict",
+     "think": "Between total abandonment and total lecture, where does the productive middle actually lie? What would 'just the right amount' of support look like for a beginner?",
+     "look_for": "A genuine guess from the learner about where the balance sits, no right or wrong answer at this stage, just an attempt to reason about the tension between too little and too much support.",
+     "objective": "o1",
+     "hint": "Think about the jazz piano example, which extreme felt more harmful, and why?"
+    }
+   ]
+  },
+  {
+   "id": "zpd-three-rings",
+   "title": "Three Concentric Rings",
+   "objectives": [
+    "o1"
+   ],
+   "flow": [
+    {
+     "say": "Back in the 1930s, a Soviet psychologist named Lev Vygotsky proposed an idea that has shaped tutoring and instructional design ever since. He called it the Zone of Proximal Development, or ZPD for short. His core insight is that at any given moment, a learner sits inside three concentric rings. In the innermost ring are tasks they can already handle effortlessly on their own. Spending time there produces boredom and zero growth. In the outermost ring are tasks so far beyond what the learner can currently manage that even with help, they can only guess blindly. Time spent there triggers frustration and retreat. Between those two failure zones lies the narrow golden band of the ZPD: things the learner cannot yet do completely independently, but can accomplish with well-timed guidance from someone who knows the territory."
+    },
+    {
+     "say": "What makes the ZPD so powerful as a concept is that it is not a fixed difficulty level. It moves. As the learner builds competence, the edge of what they can do with guidance shifts outward, and yesterday's stretch task becomes today's effortless skill. The real craft of tutoring, the author tells us, is not picking one difficulty level and sticking with it."
+    },
+    {
+     "quote": "Good tutoring is the constant art of locating that moving edge and working strictly inside it.",
+     "source": "book",
+     "cite": "Chapter 3",
+     "para_id": "c3.p002",
+     "plain": "Said another way: Skilled tutoring means constantly finding where the learner's current edge is and working right at that boundary, never too far ahead and never back in comfortable territory."
+    },
+    {
+     "say": "Think about what that means in practice. A music teacher does not assign the same piece every week. She listens to the student play, identifies the specific passage where the student stumbles but is close, and focuses there. The next week, that passage is no longer the edge, so she moves to the next one. The ZPD is not a place you find once. It is a moving target you track continuously, and the moment you stop tracking it, you drift into either the boredom ring or the frustration ring without noticing."
+    },
+    {
+     "kind": "check",
+     "think": "A mentor hands a new analyst a fully worked template to copy verbatim, which of Vygotsky's three rings is the mentor working in, and what is the main risk?",
+     "look_for": "The learner identifies that copying a fully worked template verbatim places the task in the boredom zone (innermost ring) because the analyst is not being challenged to think, they can already handle it with no stretch. The risk is zero growth: the learner stays at the same competence level and never develops the ability to perform the task with guidance or independently.",
+     "objective": "o1",
+     "misconceptions": [
+      "The learner says this is good scaffolding or helpful support, not recognizing that scaffolding must target the ZPD, not the comfort zone.",
+      "The learner says this is the frustration zone, confusing 'copying a template' with a task that is too hard."
+     ],
+     "hint": "Ask yourself: is the analyst being stretched at all, or is this task well within what they can already manage?"
+    }
+   ]
+  },
+  {
+   "id": "scaffolding-fading",
+   "title": "Scaffolding That Fades",
+   "objectives": [
+    "o1"
+   ],
+   "flow": [
+    {
+     "say": "If the ZPD tells us where to place support, a different line of research tells us what that support actually looks like. In 1976, David Wood, Jerome Bruner, and Gail Ross studied mothers helping young children with tricky wooden block puzzles, and they coined the metaphor that nearly every educator now uses: scaffolding."
+    },
+    {
+     "quote": "Just like construction scaffolding around a rising building, instructional support is temporary and structural.",
+     "source": "book",
+     "cite": "Chapter 3",
+     "para_id": "c3.p003",
+     "plain": "Said another way: The support a teacher provides works like construction scaffolding around a building. It is temporary, it holds things up while the structure is still weak, and it should come down once the building can stand on its own."
+    },
+    {
+     "say": "Wood, Bruner, and Ross identified six specific things a tutor does when scaffolding effectively. They recruit the learner's interest in the task. They reduce the number of things the beginner has to juggle so the learner is not overwhelmed. They maintain direction toward the goal. They mark the critical features of the problem, pointing out what matters. They control frustration so the learner does not give up. And when the learner is truly stuck, they demonstrate a partial model, just enough to get things moving again. Those six functions are concrete and observable. You can watch a good tutor do each one."
+    },
+    {
+     "say": "But here is the part that separates good scaffolding from harmful scaffolding. The support has to fade. Collins, Brown, and Newman formalized this in 1989 as Cognitive Apprenticeship, and the trajectory they described moves through modeling a skill aloud, coaching the learner's early attempts, scaffolding the tricky joints, asking the learner to articulate their reasoning, prompting reflection, and finally releasing the learner into independent exploration. Each stage hands more responsibility to the learner. If you stay at any one stage too long, you have not helped the learner grow. You have become the thing standing between them and independence."
+    },
+    {
+     "quote": "A tutor who keeps holding the handlebars forever prevents the cyclist from ever balancing alone.",
+     "source": "book",
+     "cite": "Chapter 3",
+     "para_id": "c3.p003",
+     "plain": "Said another way: If a tutor never lets go of the support, the learner never develops the ability to perform the skill alone, which defeats the entire purpose of teaching."
+    },
+    {
+     "say": "That is a sharp claim, and it is worth sitting with. Permanent support is not kindness. It is a failure mode disguised as helpfulness. The cyclist who never rides without someone holding the handlebars will never discover their own balance. The same is true for any skill, whether that is solving equations, writing arguments, or learning to navigate a new software system."
+    },
+    {
+     "kind": "apply",
+     "think": "Name one skill where you still rely on support that should have faded by now, and describe what performing it independently would look like.",
+     "look_for": "The learner identifies a specific personal skill area (e.g., writing in a second language, using a particular software, solving a type of problem) where they still depend on a crutch, such as always looking up the same formulas, relying on translation tools, or following the same template without variation. They then articulate what independent performance would look like: doing the task without the crutch, fluidly, and recognizing that continued reliance on the support is preventing growth.",
+     "objective": "o1",
+     "misconceptions": [
+      "The learner names a skill where the support is genuinely still needed (truly within the ZPD) and calls it something that should have faded, showing they have not yet distinguished between appropriate current scaffolding and over-retained crutches."
+     ],
+     "hint": "Think about a time recently when you caught yourself reaching for the same help or shortcut, would you perform without it?"
+    }
+   ]
+  },
+  {
+   "id": "cognitive-load",
+   "title": "The Four-Chunk Bottleneck",
+   "objectives": [
+    "o2"
+   ],
+   "flow": [
+    {
+     "say": "The scaffolding research tells us what support looks like. But why does unguided discovery fail so badly for beginners in the first place? Australian psychologist John Sweller answered that question with Cognitive Load Theory, developed from the late 1980s onward, and his central finding is almost embarrassingly simple once you hear it."
+    },
+    {
+     "quote": "Human working memory — the mental scratchpad where conscious thinking happens — is shockingly small, holding roughly four novel chunks of information at once, whereas long-term memory is practically limitless once knowledge is organized into connected schemas.",
+     "source": "book",
+     "cite": "Chapter 3",
+     "para_id": "c3.p004",
+     "plain": "Said another way: The part of your mind where conscious thinking happens can hold only about four new pieces of information at a time, while your long-term memory can store enormous amounts of organized knowledge with almost no limit."
+    },
+    {
+     "say": "That bottleneck is the reason unguided discovery overwhelms novices. When someone encounters a completely new domain, their working memory has almost nothing to work with. Every new term, every unfamiliar notation, every unexpected exception competes for those four slots. If a lesson is poorly designed, it floods those slots with irrelevant complexity, and the learner learns nothing durable. Sweller gave us three categories of mental load to diagnose exactly what is happening. Intrinsic load is the inherent difficulty of the idea itself. Some concepts are genuinely harder than others, and that complexity is unavoidable. Extraneous load is wasted effort, the mental energy burned on decoding cluttered formatting, confusing jargon, or pointless trial and error that has nothing to do with the actual concept. Germane load is the productive effort that builds durable long-term schemas, the kind of thinking that actually changes what the learner knows."
+    },
+    {
+     "say": "A well-designed lesson minimizes extraneous load, manages intrinsic load by sequencing ideas carefully, and maximizes germane load. Sweller discovered something he called the worked-example effect: novices who study a clean, step-by-step worked example before attempting a similar problem on their own learn far faster and transfer the skill better than novices thrown straight into unguided problem solving. That finding seems to contradict the idea that struggle is valuable. But Sweller also documented the expertise-reversal effect, which is equally important. Once a learner already has strong schemas in long-term memory, overly detailed worked examples actually slow them down and bore them. The support that helps a beginner becomes a hindrance for an advanced learner."
+    },
+    {
+     "quote": "Support must shrink as mastery rises.",
+     "source": "book",
+     "cite": "Chapter 3",
+     "para_id": "c3.p004",
+     "plain": "Said another way: As a learner becomes more competent, the amount of guidance they need should decrease, because too much support at an advanced level wastes their time and hinders their growth."
+    },
+    {
+     "say": "So Cognitive Load Theory and the ZPD are saying compatible things from different angles. The ZPD tells you where to place the learner. Cognitive Load Theory tells you why the placement matters and how to design the support so it actually builds durable knowledge instead of flooding a tiny working-memory bottleneck."
+    },
+    {
+     "kind": "check",
+     "think": "A 40-slide onboarding deck is packed with jargon, dense formatting, and no worked examples, which types of cognitive load dominate, and which type is missing entirely?",
+     "look_for": "The learner identifies that extraneous load dominates (jargon, dense formatting, and cluttered design waste working-memory capacity on irrelevant processing) and that intrinsic load is likely also high (the content itself may be complex and is not sequenced carefully). Germane load is missing entirely because there are no worked examples or structured opportunities to build durable schemas, the deck floods working memory without channeling any effort into productive schema construction.",
+     "objective": "o2",
+     "misconceptions": [
+      "The learner says intrinsic load dominates but cannot distinguish it from extraneous load, labeling the jargon and dense formatting as 'inherent difficulty' rather than recognizing them as design failures that waste mental effort.",
+      "The learner identifies extraneous load but claims germane load is present because reading 40 slides constitutes learning, not recognizing that germane load requires productive effort aimed at schema building, not passive exposure to clutter."
+     ],
+     "hint": "Separate what the content inherently requires from what the deck's design adds on top, which of those is helping build lasting knowledge?"
+    }
+   ]
+  },
+  {
+   "id": "productive-failure",
+   "title": "The Value of a Wrong Guess",
+   "objectives": [
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "Now here is where things get genuinely interesting, because there is an apparent contradiction in the research that took years to resolve. If Sweller is right that novices learn best from clean worked examples, why would you ever ask a beginner to guess or struggle before showing them the solution? That seems like it would flood their working memory with confusion and cement errors."
+    },
+    {
+     "say": "But research by Manu Kapur on Productive Failure, and by Nate Kornell, Matthew Hays, and Robert Bjork on the Pretesting Effect, shows something surprising. When learners spend a brief, low-stakes moment trying to explain or predict a phenomenon before seeing the canonical solution, even when their initial guess is completely wrong, something powerful happens."
+    },
+    {
+     "quote": "Struggling briefly activates prior knowledge, surfaces hidden assumptions, and reveals the exact contours of the problem so that when the explanation arrives a minute later, the learner notices why the canonical solution is structured the way it is.",
+     "source": "book",
+     "cite": "Chapter 3",
+     "para_id": "c3.p005",
+     "plain": "Said another way: A short period of genuine struggle wakes up what the learner already knows, exposes the assumptions they did not realize they were making, and shows them exactly what makes the problem hard, so that when the explanation finally arrives, they understand why the solution is structured the way it is."
+    },
+    {
+     "say": "The key word there is brief. This is not the same as trapping a learner in twenty minutes of aimless confusion. The secret to reconciling Sweller's worked-example effect with Kapur's productive-failure research comes down to two things: timing and tone. A brief, warm pretest opens curiosity and treats a wrong initial guess as valuable diagnostic fuel rather than a mistake to be punished. Then the explanation arrives immediately after, crisp and low-clutter, before asking the learner to apply the concept themselves. The struggle is a springboard, not a swamp. The difference between a productive pretest and a harmful one is whether the explanation follows quickly enough to channel the learner's activated thinking into durable understanding."
+    },
+    {
+     "kind": "faded",
+     "think": "A colleague says asking beginners to predict before instruction reinforces errors and should never be done. Using the timing-and-tone distinction, explain why this colleague is half-right, and name the condition that makes pretesting productive versus harmful.",
+     "look_for": "The learner acknowledges the colleague is half-right: if the struggle is prolonged with no follow-up explanation, it does flood working memory and can cement errors, that is the harmful version. But the colleague is wrong to say pretesting should never be done, because when the pretest is brief, low-stakes, and followed quickly by a clear explanation, it activates prior knowledge, surfaces assumptions, and prepares the learner to notice why the canonical solution is structured as it is. The specific condition that separates productive from harmful pretesting is timing: the explanation must follow quickly enough to channel the activated thinking into durable understanding. Tone also matters, the wrong guess should be treated as diagnostic fuel, not a mistake to punish.",
+     "objective": "o3",
+     "misconceptions": [
+      "The learner fully agrees with the colleague, missing that brief pretesting has documented benefits when paired with prompt explanation.",
+      "The learner fully dismisses the colleague's concern, failing to acknowledge that prolonged or cold pretesting without follow-up instruction is genuinely harmful.",
+      "The learner identifies timing as important but cannot explain why — they say 'the explanation should come soon' without connecting it to activating prior knowledge or channeling struggle into durable understanding."
+     ],
+     "hint": "Recall the metaphor from the lesson: the struggle is a springboard, not a swamp, what makes the difference between those two?"
+    }
+   ]
+  },
+  {
+   "id": "recap",
+   "title": "Lesson Recap",
+   "objectives": [
+    "o1",
+    "o2",
+    "o3"
+   ],
+   "flow": [
+    {
+     "say": "Let's pull the thread together. The central question of this lesson was how much support a learner needs before it actually hinders their independence, and the answer turns out to have three layers. First, Vygotsky's ZPD gives us the map: there is a boredom zone where tasks are too easy, a frustration zone where tasks are too hard, and a narrow golden band between them where well-timed guidance produces real growth. That band moves as the learner improves. Second, Sweller's Cognitive Load Theory explains the mechanism: working memory holds only about four novel chunks at once, so support must reduce extraneous load, respect intrinsic complexity, and build germane schemas. Worked examples help novices, but the expertise-reversal effect means that same support becomes a drag once the learner has built strong schemas. Third, the productive-failure research resolves the apparent tension between struggle and guidance: a brief, warm pretest activates prior knowledge and surfaces assumptions, but only when the explanation follows quickly. Support helps when it targets the ZPD, respects working-memory limits, fades as competence grows, and is paired with brief pretesting that activates thinking rather than replacing instruction."
+    }
+   ]
+  }
+ ],
+ "socrates": [
+  {
+   "ask": "Explain in your own words: why is the Zone of Proximal Development described as a 'moving target' rather than a fixed difficulty level, and what happens when a tutor stops tracking it?",
+   "parts": [
+    "zpd-three-rings"
+   ],
+   "objective": "o1",
+   "look_for": "The learner explains that as competence grows, yesterday's stretch task becomes today's effortless skill, so the edge of the ZPD shifts outward continuously. If a tutor stops tracking that moving edge, they drift into either the boredom zone (tasks now too easy) or the frustration zone (tasks now too far ahead), without noticing the shift.",
+   "misconceptions": [
+    "The learner describes the ZPD as a fixed level of difficulty that each learner has, showing they have not grasped the dynamic nature of the concept."
+   ]
+  },
+  {
+   "ask": "Apply Cognitive Load Theory to your own experience: describe a lesson or tutorial you encountered that overwhelmed you, and diagnose which type of load was the main problem.",
+   "parts": [
+    "cognitive-load"
+   ],
+   "objective": "o2",
+   "look_for": "The learner identifies a specific personal experience of being overwhelmed and correctly diagnoses the dominant load type, most commonly extraneous load (cluttered formatting, confusing jargon, poor sequencing) or intrinsic load that was not managed through careful sequencing. They should be able to explain why that type of load specifically exceeded the roughly four-chunk working-memory bottleneck.",
+   "misconceptions": [
+    "The learner describes feeling overwhelmed but attributes it to 'the topic being too hard' without distinguishing intrinsic from extraneous load, missing that poor design can make a manageable topic feel impossible."
+   ]
+  },
+  {
+   "ask": "A fellow teacher says, 'Worked examples are always the best way to teach beginners, so we should use them at every skill level.' Using concepts from the lesson, explain why this is an overgeneralization.",
+   "parts": [
+    "cognitive-load",
+    "productive-failure"
+   ],
+   "objective": "o3",
+   "look_for": "The learner invokes the expertise-reversal effect: worked examples help novices because they reduce extraneous load and let beginners study clean solutions before attempting problems, but once a learner has built strong schemas in long-term memory, overly detailed worked examples actually slow them down and bore them. Support must shrink as mastery rises. The learner might also connect this to the productive-failure research, noting that for more advanced learners, a brief pretest or productive struggle becomes appropriate where worked examples once were.",
+   "misconceptions": [
+    "The learner agrees with the fellow teacher, failing to recognize the expertise-reversal effect and the principle that support must fade as competence grows."
+   ]
+  },
+  {
+   "ask": "Connect Vygotsky's ZPD and Sweller's Cognitive Load Theory: how do these two frameworks explain the same phenomenon from different angles?",
+   "parts": [
+    "zpd-three-rings",
+    "cognitive-load"
+   ],
+   "objective": "o2",
+   "look_for": "The learner explains that the ZPD tells you where to place the learner, in the narrow band between boredom and frustration, while Cognitive Load Theory explains the mechanism behind why placement matters: working memory holds only about four novel chunks, so tasks that are too far outside the ZPD flood that bottleneck with extraneous processing, and tasks inside the comfort zone fail to build germane schemas. Both frameworks converge on the principle that support must be calibrated to the learner's current competence and must fade as mastery rises.",
+   "misconceptions": [
+    "The learner describes the two theories as saying the same thing without articulating the distinct contribution of each — the ZPD as a spatial map of difficulty and CLT as the cognitive mechanism explaining why that map works."
+   ]
+  }
+ ],
+ "retrieval": [
+  {
+   "objective": "o1",
+   "part": "zpd-three-rings",
+   "prompt": "Name Vygotsky's three concentric rings and describe what happens to a learner in each one.",
+   "answer": "The innermost ring is the comfort zone where tasks are already mastered, producing boredom and zero growth. The outermost ring is the frustration zone where tasks are far too hard, triggering confusion and retreat. Between them lies the Zone of Proximal Development — the narrow band where tasks are too hard to do alone but achievable with well-timed guidance."
+  },
+  {
+   "objective": "o1",
+   "part": "scaffolding-fading",
+   "prompt": "According to the Cognitive Apprenticeship research, what must happen to instructional support over time, and what happens if it doesn't?",
+   "answer": "Support must fade progressively as the learner takes on more responsibility, moving through modeling, coaching, scaffolding, articulation, reflection, and finally independent exploration. If support never fades, the tutor becomes an obstacle to independence — the learner never develops the ability to perform the skill alone."
+  },
+  {
+   "objective": "o2",
+   "part": "cognitive-load",
+   "prompt": "Define the three types of cognitive load from Sweller's theory and state which type a well-designed lesson tries to minimize, manage, and maximize.",
+   "answer": "Intrinsic load is the inherent difficulty of the concept itself. Extraneous load is wasted mental effort from poor design like cluttered formatting or confusing jargon. Germane load is productive effort that builds durable long-term schemas. A well-designed lesson minimizes extraneous load, manages intrinsic load through careful sequencing, and maximizes germane load."
+  },
+  {
+   "objective": "o2",
+   "part": "cognitive-load",
+   "prompt": "What is the expertise-reversal effect, and what does it imply about how support should change as a learner advances?",
+   "answer": "The expertise-reversal effect shows that once a learner has strong schemas in long-term memory, overly detailed worked examples actually slow them down and bore them. This implies that support must shrink as mastery rises — the scaffolding that helps a beginner becomes a hindrance for an advanced learner."
+  },
+  {
+   "objective": "o3",
+   "part": "productive-failure",
+   "prompt": "What two factors determine whether a pretest is productive or harmful for a beginner, and how does each one work?",
+   "answer": "Timing and tone determine whether pretesting helps or harms. Timing means the explanation must follow quickly after the brief struggle, channeling activated thinking into durable understanding before confusion sets in. Tone means treating the wrong initial guess as valuable diagnostic fuel rather than a mistake to punish, which keeps the learner curious and engaged."
+  }
+ ]
+}

@@ -226,6 +226,17 @@ class ReviewDeck:
         if n: self.save()
         return n
 
+    def remove_artifact(self, art_id: str) -> int:
+        """Delete all review cards belonging to ART_ID."""
+        if not art_id: return 0
+        pref = art_id + ":"
+        drop = [k for k, c in self.cards.items() if c.get("art_id") == art_id or k.startswith(pref)]
+        for k in drop:
+            self.cards.pop(k, None)
+        if drop:
+            self.save()
+        return len(drop)
+
     def due_cards(self, now: "float | None" = None) -> "list[Card]":
         t = time.time() if now is None else float(now)
         due = [c for c in self.cards.values() if float(c.get("due", 0.0)) <= t]
