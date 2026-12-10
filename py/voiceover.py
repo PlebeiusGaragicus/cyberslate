@@ -28,8 +28,13 @@ class VoiceOver:
         self.why = ""          # why it can't speak now ("" while it can: the audio doesn't play, no headphones)
         self.on_end = None
         self.pending = set()   # (the texts prepare() or want() are still to fetch)
+        self.active = set()    # (want()'s texts currently in flight over HTTPS)
         self.queue: list = []  # (want()'s texts not asked for yet)
         self.flying = 0        # (want()'s requests under way)
+
+    def clear_error(self) -> None:
+        """Clear a transient playback error (e.g. 'no headphones') before retrying playback."""
+        self.why = ""
 
     def path(self, text: str) -> str:
         h = hashlib.sha1(("%s\n%s" % (self.voice, text)).encode()).hexdigest()[:16]
@@ -78,26 +83,31 @@ class VoiceOver:
         ready() says when each has come (or failed: then have() is False and it is said silently)."""
         if front:
             add = []
+            seen = set()
             for t in texts:
-                if not t or self.have(t): continue
+                if not t or t in seen or t in self.active or self.have(t): continue
+                seen.add(t)
                 if t in self.queue: self.queue.remove(t)
-                if t not in self.pending: self.pending.add(t); add.append(t)
-                elif t not in add: add.append(t)
+                self.pending.add(t)
+                add.append(t)
             if add: self.queue = add + self.queue
         else:
             for t in texts:
-                if t and t not in self.pending and not self.have(t): self.pending.add(t); self.queue.append(t)
+                if t and t not in self.pending and t not in self.active and not self.have(t):
+                    self.pending.add(t); self.queue.append(t)
         url = self.app.secret_env("voice.env", "VOICE_URL") or URL
         while self.queue and self.flying < parallel:
             t = self.queue.pop(0)
-            if self.have(t):
-                self.pending.discard(t)
+            if t in self.active or self.have(t):
+                if t not in self.active: self.pending.discard(t)
                 continue
+            self.active.add(t)
             self.flying += 1
             body = json.dumps({"voice": self.voice, "response_format": "mp3", "input": t})
 
             def got(r, t=t):
                 self.flying -= 1
+                self.active.discard(t)
                 if not r.ok or not os.path.exists(self.path(t)) or os.path.getsize(self.path(t)) < 200:
                     try: os.remove(self.path(t))
                     except OSError: pass

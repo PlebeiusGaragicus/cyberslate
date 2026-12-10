@@ -2808,6 +2808,34 @@ static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 			json_quote(&texts, &tl, &tc, t, (size_t)r);
 		} else if (!localsend_move(it[i].path, dir, dst, sizeof(dst))) {
 			const char *b = strrchr(dst, '/') + 1;
+			if (it[i].kind == LS_BOOK && a && !a->vibe) {
+				/* Mirror received EPUBs into the shared CyberSlate book library so Read Along & every app sees them */
+				char bdir[700], bdst[1200], btmp[1220];
+				book_docs_dir(bdir, sizeof(bdir));
+				mkdir(bdir, 0777);
+				snprintf(bdst, sizeof(bdst), "%s/%s", bdir, b);
+				struct stat bst;
+				if (!lstat(bdst, &bst)) {
+					logm("pyapp %s: book already in library: %s", ls_id, bdst);
+				} else {
+					snprintf(btmp, sizeof(btmp), "%s/.%s.tmp", bdir, b);
+					FILE *in = fopen(dst, "rb"), *out = in ? fopen(btmp, "wb") : NULL;
+					if (in && out) {
+						char buf[65536];
+						size_t r;
+						int ok = 1;
+						while ((r = fread(buf, 1, sizeof(buf), in)) > 0)
+							if (fwrite(buf, 1, r, out) != r) { ok = 0; break; }
+						if (fclose(out) != 0) ok = 0;
+						fclose(in);
+						if (ok && !rename(btmp, bdst)) logm("pyapp %s: book saved to library: %s", ls_id, bdst);
+						else unlink(btmp);
+					} else {
+						if (in) fclose(in);
+						if (out) fclose(out);
+					}
+				}
+			}
 			if (nf++) PUT(",");
 			json_quote(&o, &ol, &oc, b, strlen(b));
 		}

@@ -1415,7 +1415,8 @@ STAGE4_SYS = (
     "(3) spoken-audio traps (double negatives, ambiguous pronouns, aphorism stacking, or vague unnamed scenarios where the sport/activity is never clearly named); "
     "(4) a pause, hint, or socrates look_for that expects something NOT taught earlier in the lesson; "
     "(5) an opening puzzle the final part never resolves; "
-    "(6) written-worksheet phrasing ('write a guess'), pedagogy meta-talk ('you will be asked'), or multi-part exam questions (>35 words) inside a spoken Thinking Pause. "
+    "(6) written-worksheet phrasing ('write a guess'), pedagogy meta-talk ('you will be asked'), or multi-part exam questions (>35 words) inside a spoken Thinking Pause; "
+    "(7) cross-part continuity contradictions in a running example (e.g. an earlier part says 'nobody keeping score' while a later part or look_for refers to a score — flag EVERY part whose narration or look_for repeats the contradicted detail). "
     "If the lesson is solid, return an empty issues list. Respond with JSON only in one ```json block."
 )
 

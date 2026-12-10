@@ -19,7 +19,7 @@ def answer(req):
                            "theses": ["Remote work makes teams less innovative.", "The printing press caused the Reformation.",
                                       "Breakfast is the most important meal."]})
     if "The exam is over. Confer" in system:
-        return ("VERDICT: Passed with revisions\nYou explained it clearly, and you met Marcus's first objection well. "
+        return ("VERDICT: Passed with revisions\nSOLO: multistructural\nYou explained it clearly, and you met Marcus's first objection well. "
                 "You were weakest on evidence.\nAPORIA: What does the research say about remote work and innovation?")
     n = user.count("\nStudent:") + user.startswith("Student:")
     if system.find("You are Marcus") >= 0:

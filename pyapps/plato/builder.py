@@ -39,6 +39,7 @@ HOT_PAUSE_RUN = 22
 HOT_RESUME_RUN = 23
 HOT_PREV_P = 24
 HOT_NEXT_P = 25
+HOT_DEL_BUILD = 26
 HOT_BOOK0 = 100
 
 
@@ -148,6 +149,15 @@ class BuildManager:
                 m["updated"] = time.time()
                 self.save_meta(self.active_slug, m)
         self.active_slug = ""
+        self._notify()
+
+    def delete_build(self, slug: str) -> None:
+        if self.active_slug == slug:
+            self.stop_active()
+        d = self.bdir(slug)
+        if os.path.isdir(d):
+            try: shutil.rmtree(d)
+            except OSError: pass
         self._notify()
 
     def build_units(self, slug: str, indices: "list[int]") -> None:
@@ -375,7 +385,7 @@ class AddScreen(kit.KitScreen):
             (HOT_PICK_BOOK, "Build from a Kindle book",
              "Pick any DRM-free EPUB, Markdown, or text file already on your CyberSlate and turn it into a lesson series."),
             (HOT_LOCALSEND, "Send a book from your phone",
-             "Drop an EPUB, essay, or notes over Wi-Fi with LocalSend and compile it into lessons."),
+             "Send an EPUB over Wi-Fi with LocalSend. It is also added to your CyberSlate book library for Read Along."),
             (HOT_ASK_PLATO, "Ask Plato anything",
              "Talk out loud with Plato to align on your curiosity, then ground a tailored lesson in open academic sources."),
         ]
@@ -392,7 +402,7 @@ class AddScreen(kit.KitScreen):
         if hot == HOT_PICK_BOOK:
             self.app.push(BookPickScreen); return
         if hot == HOT_LOCALSEND:
-            self.app.localsend(kinds=["book", "text"], max_files=1); return
+            self.app.localsend(kinds=["book"], max_files=1); return
         if hot == HOT_ASK_PLATO:
             import ask
             self.app.push(ask.AskScreen); return
@@ -526,23 +536,38 @@ class BuildScreen(kit.KitScreen):
                 d.text_wrap(SANS, 9, MARGIN + 22, y + 28, W - 22, 2, 0, LEFT, DARK, u["question"])
                 y += 74
             by = DH - 176
+            tw = kit.TRASH_W
+            bw = W - tw - 16
             if st in ("plan_ready", "paused", "error"):
                 d.button(HOT_BUILD_ONE, MARGIN, by, W, 74, "Build Lesson 1 first", 1)
-                d.small_button(HOT_BUILD_ALL, MARGIN, by + 88, W, 68, "Build all %d lessons" % len(bp["units"]))
+                d.small_button(HOT_BUILD_ALL, MARGIN, by + 88, bw, 68, "Build all %d lessons" % len(bp["units"]))
+                kit.trash_button(d, HOT_DEL_BUILD, DW - MARGIN - tw, by + 88 + (68 - kit.TRASH_H) / 2.0)
             elif st in ("cards", "blueprint", "building"):
-                d.small_button(HOT_PAUSE_RUN, MARGIN, DH - 104, W, 74, "Pause build")
+                d.small_button(HOT_PAUSE_RUN, MARGIN, DH - 104, bw, 74, "Pause build")
+                kit.trash_button(d, HOT_DEL_BUILD, DW - MARGIN - tw, DH - 104 + (74 - kit.TRASH_H) / 2.0)
         else:
             d.text_wrap(SANS, 10, MARGIN, y + 20, W, 0, 0, LEFT, DARK,
                         "Your model is reading the source in small chunks so it stays accurate and light on memory. "
                         "Every step is saved on disk — you can leave this screen and come back anytime.")
+            tw = kit.TRASH_W
+            bw = W - tw - 16
             if st in ("cards", "blueprint", "building"):
-                d.small_button(HOT_PAUSE_RUN, MARGIN, DH - 104, W, 74, "Pause build")
+                d.small_button(HOT_PAUSE_RUN, MARGIN, DH - 104, bw, 74, "Pause build")
             else:
-                d.button(HOT_RESUME_RUN, MARGIN, DH - 104, W, 74, "Resume build", 1)
+                d.button(HOT_RESUME_RUN, MARGIN, DH - 104, bw, 74, "Resume build", 1)
+            kit.trash_button(d, HOT_DEL_BUILD, DW - MARGIN - tw, DH - 104 + (74 - kit.TRASH_H) / 2.0)
+
+    def do_delete(self) -> None:
+        self.app.builder.delete_build(self.slug)
+        self.app.toast("Build removed")
+        self.app.pop()
 
     def tap(self, hot: int, e: Ev) -> None:
         bmgr = self.app.builder
         bp = bmgr.load_stage(self.slug, "blueprint")
+        if hot == HOT_DEL_BUILD:
+            kit.Confirm.ask(self.app, e, "Delete this build?", "Its unfinished build data will be removed.", self.do_delete)
+            return
         if hot == HOT_PAUSE_RUN:
             bmgr.stop_active(); self.app.redraw(RD_FAST); return
         if hot == HOT_RESUME_RUN:

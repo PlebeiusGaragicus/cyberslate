@@ -375,10 +375,22 @@ def test_end_to_end_compiler_and_surgical_repair(book: bm.Book, idx: bm.BookInde
             flat.append(dict(s, part=k, part_id=p["id"], part_title=p["title"]))
     predict_step = next(s for s in flat if s.get("kind") == "predict")
     check_step = next(s for s in flat if s.get("kind") == "check")
-    p_sys = talk.system_prompt(art, predict_step)
-    c_sys = talk.system_prompt(art, check_step)
+    p_sys = talk.system_prompt(art, predict_step, mode="answer")
+    c_sys = talk.system_prompt(art, check_step, mode="answer", rung=1)
+    r4_sys = talk.system_prompt(art, check_step, mode="answer", rung=4)
     assert "PRE-INSTRUCTION PREDICTION" in p_sys, p_sys
-    assert "DIAGNOSTIC CHECK" in c_sys and "Common misconceptions" in c_sys and "Helpful hint" in c_sys, c_sys
+    assert "DIAGNOSTIC MASTERY CHECK" in c_sys and "Common misconceptions" in c_sys and "SCAFFOLDING STEP 1 OF 4" in c_sys, c_sys
+    assert "SCAFFOLDING STEP 4 OF 4" in r4_sys and "CALIBRATION EXAMPLES" in r4_sys, r4_sys
+    # Verify deterministic TutorFSM escalation & streaming tag cleanup
+    assert talk.clean("Yes.\nVERDICT: correct\nMISCONCEPTION: none") == "Yes."
+    assert talk.clean("Think again.\nVERD", streaming=True) == "Think again."
+    fsm = talk.TutorFSM("answer", "check")
+    assert not fsm.apply("off_topic")["resolved"] and fsm.rung == 1
+    assert not fsm.apply("misconception", "length")["resolved"] and fsm.rung == 2
+    assert not fsm.apply("partial")["resolved"] and fsm.rung == 3
+    assert not fsm.apply("partial")["resolved"] and fsm.rung == 4
+    esc = fsm.apply("partial")
+    assert esc["resolved"] and esc["fragile"] and esc["verdict"] == "explained"
 
     # Verify resumability: a second run with populated store makes ZERO model calls for cards/blueprint/outline/narration/assessments!
     before = len(calls)
@@ -422,13 +434,17 @@ def test_fsrs_and_ask_helpers():
         assert iv2 > iv1, (iv1, iv2)
         c3, iv3 = deck.rate("demo-01:r1", 1, now=1000.0 + (iv1 + iv2) * fsrs.DAY)  # Again -> 10m
         assert iv3 < 0.02 and c3["lapses"] == 1, (c3, iv3)
+        # Fragile pause enrollment (Rung 4 escape hatch) + Oral Exam FSRS sync
+        fcid = deck.enroll_fragile(art, {"part_id": "p1", "think": "Why does X hold?", "look_for": "Because Y."}, 7, "length", now=2000.0)
+        assert fcid == "demo-01:p7" and deck.cards[fcid]["state"] == "relearning" and deck.cards[fcid]["due"] == 2600.0
+        assert deck.record_exam("demo-01", "Passed", now=3000.0) == 3
 
     # Ask Plato brief extraction + speech cleanup
     raw = 'Sounds great, let us explore this!\nBRIEF: {"title":"Entropy","question":"Why does disorder grow?","depth":"single","mode":"understand"}'
     b = ask.extract_brief(raw)
     assert b and b["title"] == "Entropy" and b["depth"] == "single", b
     assert "BRIEF" not in ask.clean_speech(raw)
-    print("  ok: FSRS deterministic scheduler + Ask Plato brief parser")
+    print("  ok: FSRS deterministic scheduler, fragile re-checks, exam sync, Ask Plato parser")
 
 
 if __name__ == "__main__":

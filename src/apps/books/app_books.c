@@ -21,6 +21,7 @@
  * read aloud) and Chat (the Agent's chat about this book, ingested first like Read); Read in Kindle only for a book
  * our Reader can't open. A tap outside closes it; back from the Reader or the Agent is the grid again.
  */
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +29,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "apps.h"
 #include "icons.h"
@@ -466,6 +468,20 @@ static void got_details(int st, const char *out, void *ctx) {
 	if (top() == &book_screen || top() == &book_sheet_screen) redraw(RD_FULL);
 }
 
+static void fill_file_details(const Book *b) {
+	if (!b || !b->loc || !b->loc[0]) return;
+	struct stat st;
+	const char *e = strrchr(b->loc, '.');
+	snprintf(d.fmt, sizeof(d.fmt), "%s", e ? e + 1 : "?");
+	for (char *c = d.fmt; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32;
+	if (stat(b->loc, &st) == 0) {
+		double sz = (double)st.st_size;
+		if (sz >= 1048576) snprintf(d.size, sizeof(d.size), "%.1f MB", sz / 1048576);
+		else snprintf(d.size, sizeof(d.size), "%.0f KB", sz / 1024);
+		fmt_date(d.added, sizeof(d.added), (long)st.st_mtime);
+	}
+}
+
 #define COV_W 290.0
 #define COV_H 430.0
 static void book_enter(void) {
@@ -476,16 +492,7 @@ static void book_enter(void) {
 	ensure_cover(sel);
 	if (sel->thumb) big = image_load(sel->thumb, px(COV_W), px(COV_H));
 	if (!sel->uuid[0]) {   /* a file only we read: what the file says */
-		struct stat st;
-		const char *e = strrchr(sel->loc, '.');
-		snprintf(d.fmt, sizeof(d.fmt), "%s", e ? e + 1 : "?");
-		for (char *c = d.fmt; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32;
-		if (stat(sel->loc, &st) == 0) {
-			double b = (double)st.st_size;
-			if (b >= 1048576) snprintf(d.size, sizeof(d.size), "%.1f MB", b / 1048576);
-			else snprintf(d.size, sizeof(d.size), "%.0f KB", b / 1024);
-			fmt_date(d.added, sizeof(d.added), (long)st.st_mtime);
-		}
+		fill_file_details(sel);
 		return;
 	}
 	char cmd[1024];
@@ -597,11 +604,14 @@ static double cl_x1(void) { return DW - MARGIN + 6; }   /* … to here */
 static double cl_hmax(void) { return DH - BAR_H - 16 - CL_Y - CL_T; }
 #define CL_W fmin(cl_x1() - cl_x0() - CL_T, cl_hmax() * 2 / 3)   /* the cover: as large as fits, 2:3 */
 #define CL_H (CL_W * 3 / 2)
-enum { HOT_ASK_AGENT = 52, HOT_LISTEN_BOOK = 53, HOT_READ_ALONG = 55, HOT_BOOKFACE = 58, HOT_TRAY = 59 };
+enum { HOT_ASK_AGENT = 52, HOT_LISTEN_BOOK = 53, HOT_READ_ALONG = 55, HOT_BOOK_MORE = 57, HOT_BOOKFACE = 58, HOT_TRAY = 59 };
 static Gray small;   /* the cover, fitted to CL_W × CL_H */
+static int keep_sheet;   /* 1 while the ... info popup is over book_sheet_screen */
+extern Screen book_info_screen;
+extern Screen book_del_screen;
 static int sh_ours(void) { return sel->ours && !note[0]; }
 static int sh_voice(void) { return sh_ours() && reader_tts_cmd; }
-static Rect sheet_area(void) { return drect(0, CL_Y - 10, DW, DH - (CL_Y - 10)); }
+static Rect sheet_area(void) { return drect(0, 0, DW, DH); }
 
 /* the tiles' drawings (white on black) */
 static void icon_headphones(double cx, double cy, double s, int g) {
@@ -637,11 +647,12 @@ static int sheet_buttons(SheetBtn *b) {   /* Read | Read and Listen | Listen | C
 static void sheet_enter(void) {
 	if (!sel && nbooks) sel = &books[0];   /* (previews) */
 	if (!sel) { pop(); return; }
+	keep_sheet = 0;
 	memset(&d, 0, sizeof(d));
 	snprintf(d.title, sizeof(d.title), "%s", sel->title);
 	ensure_cover(sel);
 	if (sel->thumb) small = image_load(sel->thumb, px(CL_W), px(CL_H));
-	if (!sel->uuid[0]) return;
+	if (!sel->uuid[0]) { fill_file_details(sel); return; }
 	char cmd[1024];   /* (the author, from the catalog: book_enter's query) */
 	snprintf(cmd, sizeof(cmd),
 		 "sqlite3 -separator \"$(printf '\\037')\" /var/local/cc.db \"SELECT replace(p_titles_0_nominal, char(10), ' '), "
@@ -657,6 +668,8 @@ static void sheet_leave(void) { gray_free(&small); }
 static void sheet_draw(void) {
 	double w = small.px ? small.w / U : CL_W, h = small.px ? small.h / U : CL_H, t = CL_T;
 	double x = cl_x0() + (cl_x1() - cl_x0() - w - t) / 2, y = CL_Y + (cl_hmax() - h) / 2;
+	HeaderBtn shb[] = {{"\xe2\x80\xa6", HOT_BOOK_MORE}};   /* ... info & delete popup; no + or Recent while book is lifted */
+	header_n("Read Along", shb, 1);
 	blur_rect(drect(0, HEADER_H, DW, DH - BAR_H - HEADER_H), px(9), 150);   /* (the grid behind: soft, faded) */
 	round_rect(x + t + 10, y + t + 12, w, h, 8, 0x99);   /* (the shadow: lifted off the blurred shelf) */
 	round_rect(x + t, y + t, w, h, 6, BLACK);              /* the back board */
@@ -727,6 +740,8 @@ static void sheet_event(const Ev *e) {
 	if (e->type == EV_SWIPE && e->dir == 'd') { pop(); return; }
 	if (e->type != EV_TAP) return;
 	if (reader_preparing()) return;   /* (a book being made ready: it opens by itself) */
+	if (e->hot == HOT_BOOK_MORE) { keep_sheet = 1; push(&book_info_screen); return; }
+	if (e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot == HOT_READ) { open_ours(0); return; }
 	if (e->hot == HOT_LISTEN_BOOK) { open_ours(1); return; }
 	if (e->hot == HOT_READ_ALONG) { open_ours(2); return; }
@@ -736,11 +751,115 @@ static void sheet_event(const Ev *e) {
 	if (e->hot == HOT_TRAY) return;   /* (the tray between its tiles: nothing) */
 	pop();   /* (off the book and its tray: close) */
 }
-static void sheet_resume(void) {   /* back from the Reader or the Agent: the grid, not this sheet again */
+static void sheet_resume(void) {   /* back from the Reader or the Agent: the grid; back from ... info: keep sheet */
+	if (keep_sheet) { keep_sheet = 0; redraw(RD_FAST); return; }
 	if (!quit) pop();
 }
 Screen book_sheet_screen = {.name = "book_sheet", .enter = sheet_enter, .draw = sheet_draw, .event = sheet_event,
 			    .resume = sheet_resume, .leave = sheet_leave, .overlay = 1, .area = sheet_area};
+
+/* ---- Book Info popup (...) and separate Delete Confirmation popup (AGENTS.md: no single-tap delete) ---- */
+#define BI_X MARGIN
+#define BI_W (DW - 2 * MARGIN)
+#define BI_H 540.0
+#define BI_Y 236.0
+enum { HOT_BI_CARD = 70, HOT_BI_CLOSE, HOT_BI_DEL, HOT_BD_CANCEL, HOT_BD_DELETE };
+
+static int book_can_delete(const Book *b) {
+	if (!b || !b->loc || !b->loc[0]) return 0;
+	if (strstr(b->loc, "/dictionaries/")) return 0;
+	struct stat st;
+	return stat(b->loc, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static Rect bi_area(void) { return drect(BI_X - 6, BI_Y - 6, BI_W + 18, BI_H + 18); }
+static void bi_draw(void) {
+	if (!sel) return;
+	card_frame(BI_X, BI_Y, BI_W, BI_H);
+	hot_plain(HOT_BI_CARD, BI_X, BI_Y, BI_W, BI_H);
+	double x = BI_X + 30, w = BI_W - 60, y = BI_Y + 26;
+	y = text_wrap(BOLD, 13, x, y, w, 3, 0, LEFT, BLACK, d.title[0] ? d.title : sel->title) + 8;
+	if (d.authors[0]) y = text_wrap(SANS, 10.5, x, y, w, 2, 0, LEFT, DARK, d.authors) + 8;
+	hline(x, x + w, y + 4, 1.5, LIGHT);
+	y += 18;
+	char s[260];
+	if (d.fmt[0] || d.size[0]) {
+		snprintf(s, sizeof(s), "%s%s%s", d.fmt[0] ? d.fmt : "Book", (d.fmt[0] && d.size[0]) ? " \xc2\xb7 " : "", d.size);
+		y = text_wrap(SEMI, 10, x, y, w, 1, 0, LEFT, BLACK, s) + 6;
+	}
+	if (sel->pct > 0) snprintf(s, sizeof(s), "Progress: %d%% read", sel->pct);
+	else snprintf(s, sizeof(s), "Progress: Not started");
+	y = text_wrap(SANS, 10, x, y, w, 1, 0, LEFT, DARK, s) + 4;
+	if (d.added[0]) snprintf(s, sizeof(s), "Added %s", d.added), y = text_wrap(SANS, 10, x, y, w, 1, 0, LEFT, DARK, s) + 4;
+	if (d.opened[0]) snprintf(s, sizeof(s), "Last read %s", d.opened), y = text_wrap(SANS, 10, x, y, w, 1, 0, LEFT, DARK, s) + 4;
+	if (d.pub[0]) y = text_wrap(SANS, 9.5, x, y, w, 1, 0, LEFT, DARK, d.pub) + 4;
+	if (d.year[0]) snprintf(s, sizeof(s), "Published %s", d.year), y = text_wrap(SANS, 9.5, x, y, w, 1, 0, LEFT, DARK, s) + 4;
+	if (sel->loc && sel->loc[0]) {
+		const char *base = strrchr(sel->loc, '/');
+		base = base ? base + 1 : sel->loc;
+		if (y + 44 < BI_Y + BI_H - 108)
+			text_wrap(SANS, 8.5, x, y + 6, w, 2, 0, LEFT, GRAY, base);
+	}
+	double by = BI_Y + BI_H - 102, bh = 74;
+	if (book_can_delete(sel)) {
+		double dw = 78;
+		button(HOT_BI_CLOSE, x, by, w - dw - 16, bh, "Close", 1);
+		double dx = x + w - dw;
+		round_rect(dx, by, dw, bh, 18, WHITE);
+		round_frame(dx, by, dw, bh, 18, 2.5, BLACK);
+		icon_trash(dx + dw / 2, by + bh / 2 + 2, 38, BLACK);
+		hot(HOT_BI_DEL, dx - 4, by - 4, dw + 8, bh + 8, 18);
+	} else {
+		button(HOT_BI_CLOSE, x, by, w, bh, "Close", 1);
+	}
+}
+static void bi_event(const Ev *e) {
+	if (e->type != EV_TAP) return;
+	if (e->hot == HOT_BI_DEL && book_can_delete(sel)) { push(&book_del_screen); return; }
+	if (e->hot == HOT_BI_CARD) return;
+	pop();   /* (Close, or tap outside card: return to lifted book sheet) */
+}
+Screen book_info_screen = {.name = "book_info", .draw = bi_draw, .event = bi_event, .overlay = 1, .area = bi_area, .blur = 1};
+
+/* Delete confirmation card sits high (y=196..516), far away from the trash icon at y=674..748 */
+#define BD_X MARGIN
+#define BD_W (DW - 2 * MARGIN)
+#define BD_H 320.0
+#define BD_Y 196.0
+static Rect bd_area(void) { return drect(BD_X - 6, BD_Y - 6, BD_W + 18, BD_H + 18); }
+static void bd_draw(void) {
+	card_frame(BD_X, BD_Y, BD_W, BD_H);
+	icon_trash(BD_X + 58, BD_Y + 60, 48, BLACK);
+	text_box(SEMI, 14, BD_X + 98, BD_Y + 28, BD_W - 128, 64, LEFT, BLACK, "Delete this book?");
+	text_wrap(SANS, 10, BD_X + 30, BD_Y + 102, BD_W - 60, 2, 0, LEFT, DARK,
+		  sel && sel->title ? sel->title : "This book");
+	text_box(SANS, 9, BD_X + 30, BD_Y + 170, BD_W - 60, 32, LEFT, GRAY, "The file will be removed from this Kindle.");
+	double bw = (BD_W - 90) / 2;
+	button(HOT_BD_CANCEL, BD_X + 30, BD_Y + BD_H - 110, bw, 82, "Cancel", 1);
+	button(HOT_BD_DELETE, BD_X + 60 + bw, BD_Y + BD_H - 110, bw, 82, "Delete", 0);
+}
+static void bd_event(const Ev *e) {
+	if (e->type != EV_TAP) return;
+	if (e->hot != HOT_BD_DELETE) { pop(); return; }
+	int ok = 0;
+	if (sel && sel->loc && sel->loc[0]) {
+		char cov_prefix[700];
+		snprintf(cov_prefix, sizeof(cov_prefix), "%s/cache/books/covers/", kapps_home);
+		if (sel->thumb && !strncmp(sel->thumb, cov_prefix, strlen(cov_prefix))) unlink(sel->thumb);
+		if (unlink(sel->loc) == 0) {
+			logm("books: deleted %s", sel->loc);
+			ok = 1;
+		} else {
+			logm("books: delete failed %s (%s)", sel->loc, strerror(errno));
+		}
+	}
+	keep_sheet = 0;
+	sel = NULL;
+	pop();   /* close delete confirmation */
+	if (top() == &book_info_screen) pop();   /* close ... info popup (sheet_resume pops book_sheet_screen -> books_screen reloads!) */
+	toast(ok ? "Book deleted" : "Could not delete that file");
+}
+Screen book_del_screen = {.name = "book_delete", .draw = bd_draw, .event = bd_event, .overlay = 1, .area = bd_area, .blur = 1};
 
 Screen book_screen = {.name = "book", .enter = book_enter, .draw = book_draw, .event = book_event, .resume = book_resume,
 		      .leave = book_leave};

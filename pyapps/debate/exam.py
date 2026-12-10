@@ -41,6 +41,7 @@ PANEL = [   # (who, the name said and shown, their part's questions, voice)
 ]
 NAMES = {p[0]: p[1] for p in PANEL}
 VERDICTS = ["Passed with revisions", "Passed", "Not yet"]   # (the longest first: "Passed" is in the first)
+SOLO_LEVELS = ("extended_abstract", "relational", "multistructural", "unistructural", "prestructural")
 
 COMMON = (
     "You sit on a panel examining a student in an oral exam: they have stated a thesis and must defend it out loud. "
@@ -97,8 +98,14 @@ def panel_system(who: str, lesson: "dict | None") -> str:
     s = COMMON + ROLES[who]
     if lesson:
         asks = [str(q) for q in lesson.get("asks", []) if q][:5]
+        objs = [str(o) for o in lesson.get("objectives", []) if o][:4]
+        miscs = [str(m) for m in lesson.get("misconceptions", []) if m][:4]
         s += ("\n\nThe thesis comes from a lesson the student has just finished in the Academy, \"%s\". Questions worth "
               "reaching, in your own words, when your part gets there: %s" % (lesson.get("title", ""), " | ".join(asks) or "none"))
+        if objs:
+            s += "\nLearning objectives the student should be able to demonstrate: " + " | ".join(objs)
+        if miscs:
+            s += "\nCommon misconceptions to probe gently if you spot them: " + " | ".join(miscs)
     return s
 
 
@@ -107,13 +114,16 @@ def verdict_system() -> str:
         "You are Dr. Hale, chairing an oral exam panel (Nora, an outsider; Marcus, who argued against the thesis; you, "
         "the expert). The exam is over. Confer with the panel silently, then give the verdict: Passed, Passed with "
         "revisions, or Not yet. Be honest, not inflated: Passed means the student explained the thesis clearly, met "
-        "the strongest objections and knew what evidence it rests on. Then speak to the student, warmly and plainly, in "
-        "whole sentences, no lists or headings, under 350 words: say the verdict and why; their strongest moment "
-        "(quote their words); the weakest; and the questions they didn't answer well, each with what a good answer "
-        "would have needed. Ground it in evidence and reason; on values or definitions, never take a side.\n\n"
-        "Format: the first line exactly \"VERDICT: \" and one of the three; then what you say; then, if the student "
-        "showed a gap in what they know about the subject itself, a last line \"APORIA: \" and that gap as one "
-        "question a lesson could answer.")
+        "the strongest objections and knew what evidence it rests on. Also classify their demonstrated understanding "
+        "using the SOLO taxonomy: prestructural (missed the point), unistructural (one isolated fact), multistructural "
+        "(several facts not connected), relational (connected mechanism and met objections), or extended_abstract "
+        "(transferred cleanly to novel cases and limits). Then speak to the student, warmly and plainly, in whole "
+        "sentences, no lists or headings, under 350 words: say the verdict and why; their strongest moment (quote their "
+        "words); the weakest; and the questions they didn't answer well, each with what a good answer would have needed. "
+        "Ground it in evidence and reason; on values or definitions, never take a side.\n\n"
+        "Format: the first line exactly \"VERDICT: \" and one of the three; the second line exactly \"SOLO: \" and one "
+        "of the five SOLO levels; then what you say; then, if the student showed a gap in what they know about the "
+        "subject itself, a last line \"APORIA: \" and that gap as one question a lesson could answer.")
 
 
 def transcript(said: "list[dict]") -> str:
@@ -126,7 +136,7 @@ def exam_request(thesis: str, said: "list[dict]", direction: str) -> str:
 
 def clean(text: str) -> str:
     """A panelist's words as said: tag lines, Markdown and actions in asterisks out."""
-    t = re.sub(r"^\W*(VERDICT|APORIA|NEXT)\b.*$", "", text, flags=re.M | re.I)
+    t = re.sub(r"^\W*(VERDICT|SOLO|APORIA|NEXT)\b.*$", "", text, flags=re.M | re.I)
     t = re.sub(r"\*[^*\n]*(?:\s[^*\s]+){3,}[^*\n]*\*\s*", "", t)
     t = re.sub(r"^\W*(Nora|Marcus|Dr\.? Hale|Hale)\s*:\s*", "", t.strip())
     t = re.sub(r"[*_#`]+", "", t)
@@ -153,7 +163,8 @@ class Exam(stage.Stage):
         self.part, self.asked = 0, 0   # the panelist now (PANEL's index), and how many questions they've asked
         self.job = None
         self.turn = 0                  # a newer turn drops an older one's answer
-        self.verdict, self.debrief, self.gap, self.sent_gap = "", "", "", False
+        self.verdict, self.solo, self.debrief, self.gap, self.sent_gap = "", "", "", "", False
+        self.sent_result = False
         self.file = ""
         self.right_label = ""
 
@@ -288,12 +299,29 @@ class Exam(stage.Stage):
                 m = re.search(r"^\W*VERDICT:\s*(.+)$", text, re.M | re.I)
                 said = (m.group(1) if m else text[:200]).lower()
                 self.verdict = next((v for v in VERDICTS if v.lower() in said), "")
+                sm = re.search(r"^\W*SOLO:\s*([a-z_\- ]+)$", text, re.M | re.I)
+                s_raw = sm.group(1).strip().lower().replace("-", "_").replace(" ", "_") if sm else ""
+                self.solo = next((lvl for lvl in SOLO_LEVELS if lvl in s_raw), "")
                 a = re.search(r"^\W*APORIA:\s*(.+)$", text, re.M | re.I)
                 self.gap = " ".join(a.group(1).split()) if a else ""
                 self.debrief = clean(text)
                 self.say(CHAIR, self.debrief, lambda: None)
                 self.view["who"] = "verdict"
-            self.app.logm("exam: the verdict (%s)%s" % (self.verdict or "none", ", an aporia" if self.gap else ""))
+                # Silently report the graded verdict back to Academy's inbox (does not switch apps or interrupt audio)
+                if self.lesson and self.lesson.get("id") and self.verdict and not self.sent_result:
+                    self.sent_result = True
+                    self.app.hand(ACADEMY, {
+                        "kind": "exam_result",
+                        "id": str(self.lesson["id"]),
+                        "verdict": self.verdict,
+                        "solo": self.solo,
+                        "aporia": self.gap,
+                        "thesis": self.thesis,
+                        "at": int(time.time()),
+                    })
+            self.app.logm("exam: the verdict (%s)%s%s" % (
+                self.verdict or "none", ", an aporia" if self.gap else "",
+                (" [solo=%s]" % self.solo) if self.solo else ""))
             self.save()
             self.app.redraw()
         user = exam_request(self.thesis, self.said, "(The exam is over. Give the verdict and the debrief now.)")
@@ -305,7 +333,7 @@ class Exam(stage.Stage):
         os.makedirs(os.path.dirname(self.file), exist_ok=True)
         with open(self.file, "w", encoding="utf-8") as f:
             json.dump({"thesis": self.thesis, "lesson": (self.lesson or {}).get("title", ""), "said": self.said,
-                       "verdict": self.verdict, "debrief": self.debrief, "aporia": self.gap}, f, ensure_ascii=False, indent=1)
+                       "verdict": self.verdict, "solo": self.solo, "debrief": self.debrief, "aporia": self.gap}, f, ensure_ascii=False, indent=1)
 
     # ---- the screen ----
 

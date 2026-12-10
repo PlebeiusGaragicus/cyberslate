@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -48,8 +49,8 @@ static struct {
 	int open, state, kinds, max_files, asking, receiving, n, pin_on;
 	long long max_bytes, a_bytes, cur_done, cur_size;
 	char who[40], kinds_s[60], name[64], pin[8], note[200], spool[700], from[100], cur[200], why[12];
-	char a_sid[40], a_who[100], a_model[60], a_names[3][100];
-	int a_n, a_nnames, a_skipped;
+	char a_sid[40], a_who[100], a_model[60], a_names[3][100], a_dup_name[100];
+	int a_n, a_nnames, a_skipped, a_dups;
 	ls_done_fn done;
 	void *ctx;
 	LsItem it[LS_ITEMS];
@@ -60,6 +61,41 @@ extern Screen localsend_ask;
 static int watched;
 
 static const char *received_dir(void) { return env_or("KAPPS_RECEIVED", "/mnt/us/received"); }
+static void books_dir(char *o, size_t n);
+
+static void book_norm_stem(const char *name, char *out, size_t n) {
+	const char *dot = strrchr(name, '.');
+	size_t len = dot && dot != name ? (size_t)(dot - name) : strlen(name);
+	/* Strip trailing " (2)" .. " (99)" duplicate copy suffix if present */
+	if (len > 4 && name[len - 1] == ')') {
+		size_t j = len - 2;
+		while (j > 0 && name[j] >= '0' && name[j] <= '9') j--;
+		if (j >= 2 && name[j] == '(' && name[j - 1] == ' ') len = j - 1;
+	}
+	if (len >= n) len = n - 1;
+	memcpy(out, name, len);
+	out[len] = 0;
+}
+static int book_already_exists(const char *name) {
+	const char *dot = strrchr(name, '.');
+	if (!dot || strcasecmp(dot, ".epub")) return 0;
+	char bdir[900], want[200], have[200];
+	books_dir(bdir, sizeof(bdir));
+	book_norm_stem(name, want, sizeof(want));
+	DIR *dir = opendir(bdir);
+	if (!dir) return 0;
+	struct dirent *de;
+	int found = 0;
+	while ((de = readdir(dir))) {
+		if (de->d_name[0] == '.') continue;
+		const char *ed = strrchr(de->d_name, '.');
+		if (!ed || strcasecmp(ed, ".epub")) continue;
+		book_norm_stem(de->d_name, have, sizeof(have));
+		if (!strcasecmp(want, have)) { found = 1; break; }
+	}
+	closedir(dir);
+	return found;
+}
 
 /* ---- files ------------------------------------------------------------------------------------------------------- */
 static int plain_file(const char *p) {
@@ -161,8 +197,18 @@ static void sv_line(char *l) {
 		snprintf(L.a_model, sizeof(L.a_model), "%s", field(&p));
 		L.a_n = atoi(field(&p)), L.a_bytes = atoll(field(&p)), L.a_skipped = atoi(field(&p));
 		for (L.a_nnames = 0; L.a_nnames < 3 && *p; L.a_nnames++) snprintf(L.a_names[L.a_nnames], sizeof(L.a_names[0]), "%s", field(&p));
+		L.a_dups = 0, L.a_dup_name[0] = 0;
+		if (L.kinds & (LS_BOOK | LS_ANY)) {
+			for (int i = 0; i < L.a_nnames; i++) {
+				if (book_already_exists(L.a_names[i])) {
+					if (!L.a_dups) snprintf(L.a_dup_name, sizeof(L.a_dup_name), "%s", L.a_names[i]);
+					L.a_dups++;
+				}
+			}
+		}
 		L.asking = 1, L.note[0] = 0;
-		logm("localsend: %s asks to send %d files (%lld bytes; %d left out)", L.a_who, L.a_n, L.a_bytes, L.a_skipped);
+		logm("localsend: %s asks to send %d files (%lld bytes; %d left out%s)", L.a_who, L.a_n, L.a_bytes, L.a_skipped,
+		     L.a_dups ? "; duplicate book" : "");
 		if (top() == &localsend_screen) { push(&localsend_ask); return; }
 	} else if (!strncmp(l, "none ", 5)) {
 		p = l + 5, field(&p);
@@ -400,10 +446,20 @@ static void la_draw(void) {
 	if (L.a_n > L.a_nnames) snprintf(l, sizeof(l), "and %d more", L.a_n - L.a_nnames), text_box(SANS, 10, x, y, w, 36, CENTRE, DARK, l), y += 40;
 	if (L.a_skipped) {
 		snprintf(l, sizeof(l), "%d more not taken: not of a kind asked for here.", L.a_skipped);
-		text_wrap(SANS, 10, x, y + 8, w, 2, 0, CENTRE, DARK, l);
+		y = text_wrap(SANS, 10, x, y + 8, w, 2, 0, CENTRE, DARK, l) + 8;
 	}
-	button(HOT_DECLINE, x, LA_Y + LA_H - 110, w / 2 - 10, 80, "Decline", 0);
-	button(HOT_ACCEPT, x + w / 2 + 10, LA_Y + LA_H - 110, w / 2 - 10, 80, "Accept", 1);
+	if (L.a_dups) {
+		double wy = LA_Y + LA_H - 246.0;
+		if (y + 8 > wy) wy = y + 8;
+		round_rect(x, wy, w, 118, 16, PALE);
+		round_frame(x, wy, w, 118, 16, 2.0, BLACK);
+		text_box(BOLD, 10.5, x + 16, wy + 12, w - 32, 30, CENTRE, BLACK,
+			 L.a_dups == 1 ? "Already in your book library" : "Duplicate books already in library");
+		text_wrap(SANS, 9.0, x + 20, wy + 46, w - 40, 2, 0, CENTRE, DARK,
+			  "Accept will save a second copy. Decline to avoid a duplicate.");
+	}
+	button(HOT_DECLINE, x, LA_Y + LA_H - 110, w / 2 - 10, 80, "Decline", L.a_dups ? 1 : 0);
+	button(HOT_ACCEPT, x + w / 2 + 10, LA_Y + LA_H - 110, w / 2 - 10, 80, "Accept", L.a_dups ? 0 : 1);
 }
 static void la_event(const Ev *e) {
 	if (e->type != EV_TAP || (e->hot != HOT_ACCEPT && e->hot != HOT_DECLINE)) return;   /* (a tap beside it: nothing) */

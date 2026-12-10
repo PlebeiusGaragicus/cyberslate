@@ -44,6 +44,7 @@ class Card(TypedDict, total=False):
     last_review: float
     due: float
     state: str        # "new" | "review" | "relearning"
+    misconception: str
 
 
 def retrievability(stability: float, elapsed_days: float) -> float:
@@ -183,6 +184,47 @@ class ReviewDeck:
                 added += 1
         if added: self.save()
         return added
+
+    def enroll_fragile(self, art: dict, step: dict, step_idx: int, misconception: str = "",
+                       now: "float | None" = None) -> str:
+        """Schedule a targeted FSRS re-check card when the live tutor reaches Rung 4 (direct explanation)."""
+        t = time.time() if now is None else float(now)
+        aid = art["id"]
+        cid = "%s:p%d" % (aid, int(step_idx))
+        prompt = str(step.get("think") or art.get("question") or "").strip()
+        answer = str(step.get("look_for") or step.get("plain") or "").strip()
+        if not prompt: return ""
+        if cid in self.cards:
+            updated, _ = schedule(self.cards[cid], 1, now=t)
+            if misconception: updated["misconception"] = misconception[:160]
+            self.cards[cid] = updated
+        else:
+            c: Card = {
+                "id": cid, "art_id": aid, "art_title": str(art.get("title", aid)),
+                "part_id": str(step.get("part_id", "")),
+                "objective": str(step.get("objective", "")),
+                "prompt": prompt, "answer": answer,
+                "stability": W[0], "difficulty": 7.0, "reps": 1, "lapses": 1,
+                "last_review": t, "due": t + 600.0, "state": "relearning",
+            }
+            if misconception: c["misconception"] = misconception[:160]
+            self.cards[cid] = c
+        self.save()
+        return cid
+
+    def record_exam(self, art_id: str, verdict: str, now: "float | None" = None) -> int:
+        """Sync FSRS review stability for ART_ID after a Debate Oral Exam verdict."""
+        t = time.time() if now is None else float(now)
+        v = (verdict or "").strip().lower()
+        rating = 3 if v == "passed" else (2 if "revision" in v else 1)
+        n = 0
+        for cid, c in list(self.cards.items()):
+            if c.get("art_id") != art_id: continue
+            updated, _ = schedule(c, rating, now=t)
+            self.cards[cid] = updated
+            n += 1
+        if n: self.save()
+        return n
 
     def due_cards(self, now: "float | None" = None) -> "list[Card]":
         t = time.time() if now is None else float(now)

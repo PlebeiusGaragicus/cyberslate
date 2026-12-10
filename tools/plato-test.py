@@ -30,8 +30,9 @@ MODE_UNDER = (380, 160)    # Understand segment
 LESSON0 = (380, 320)       # First lesson card on SeriesScreen
 BEGIN = (260, 965)         # Begin lesson button on LessonOverview
 BACK = (40, 44)            # Header ‹ Back
-TTS_PILL = (510, 44)       # Header Agent TTS dropdown pill
-TTS_DISMISS = (200, 500)   # Tap outside TTS dropdown to dismiss
+TTS_PILL = (136, 44)       # Left-aligned header Agent TTS dropdown pill (x=84..188)
+AA_PILL = (243, 44)        # Header (Aa) font adjuster pill right beside TTS (x=202..280)
+TTS_DISMISS = (200, 500)   # Tap outside TTS/Aa dropdown to dismiss
 GLYPH = (230, 948)         # Left dock Visual Microphone Glyph (press & hold)
 NEXT_BTN = (680, 948)      # Right dock ⏭ next section/block button
 PAU_GLYPH = (379, 858)     # Pause card full-width Visual Microphone Glyph (y=804..912)
@@ -54,8 +55,10 @@ def main():
         # 3. Tap first lesson -> LessonOverview -> Begin lesson
         s.tap(*LESSON0)
         s.tap(*BEGIN)
-        # 4. Open & close Agent TTS dropdown in header
+        # 4. Open & close left-aligned Agent TTS dropdown and (Aa) font adjuster in header
         s.tap(*TTS_PILL)
+        s.tap(*TTS_DISMISS)
+        s.tap(*AA_PILL)
         s.tap(*TTS_DISMISS)
         # 5. Raised hand by holding the Visual Microphone Glyph -> Teacher -> Back
         s.hold(*GLYPH, secs=0.5)
