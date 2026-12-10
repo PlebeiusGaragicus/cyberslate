@@ -82,7 +82,8 @@ WRITTEN_LEAK = re.compile(
     re.I,
 )
 SKIP = re.compile(
-    r"^(cover|title|title page|half ?title|copyright|copyright page|contents|table of contents|index|dedication)$",
+    r"^(cover|title|title page|half ?title|copyright|copyright page|contents|table of contents|index|dedication"
+    r"|the full project gutenberg.*|project gutenberg.*license.*)$",
     re.I,
 )
 SEC_HEAD = re.compile(r"^(?:section\s+)?(\d{1,4}|[IVXLCDM]{1,7})\.?$", re.I)
@@ -213,7 +214,8 @@ def _toc(z: zipfile.ZipFile, nav: str, ncx: str) -> "dict[str, str]":
     def add(base: str, src: str, label: str) -> None:
         href = posixpath.normpath(posixpath.join(posixpath.dirname(base), src.split("#", 1)[0]))
         label = re.sub(r"\s+", " ", label).strip()
-        if label and href not in out: out[href] = label
+        if label and (href not in out or (SKIP.match(out[href]) and not SKIP.match(label))):
+            out[href] = label
 
     try:
         if nav:
@@ -397,7 +399,11 @@ def read_epub(path: str) -> Book:
         text = p.text()
         if href in labels or not chapters: chapters.append({"title": labels.get(href, ""), "text": text})
         else: chapters[-1]["text"] += "\n" + text
-    chapters = [c for c in chapters if len(c["text"].split()) >= 60 and not SKIP.match(c["title"].strip())]
+    chapters = [
+        c for c in chapters
+        if len(c["text"].split()) >= 60
+        and not (SKIP.match(c["title"].strip()) and (len(c["text"].split()) < 1200 or "project gutenberg" in c["title"].lower()))
+    ]
     if not chapters: raise NotABook("no text in it")
     for k, c in enumerate(chapters):
         c["text"] = c["text"].strip()
