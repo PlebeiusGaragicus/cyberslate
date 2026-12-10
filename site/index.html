@@ -32,8 +32,9 @@
   </header>
 
   <main id="top">
-    <!-- One slate for the whole way down: it stays beside the hero and the demo's chapters, turning and
-         changing its screen as they pass, then lies flat beside Explore, where its screen takes taps. -->
+    <!-- One slate for the whole way down: it stays beside the hero, flies from one of the demo's chapters to the
+         next (each plays its screens, and a tap on the screen moves it on), then lies flat beside Explore, where
+         its screen is the real Home. -->
     <div class="journey" id="journey">
       <div class="slate-col" id="slate-col">
         <div class="slate-stage">
@@ -55,7 +56,12 @@
                       <button class="walk-hot walk-prev" id="walk-prev-hot" aria-label="Previous screen"><span aria-hidden="true">‹</span></button>
                       <button class="walk-hot walk-next" id="walk-next-hot" aria-label="Next screen"><span aria-hidden="true">›</span></button>
                     </div>
+
+                    <!-- Beside a chapter of the demo: a tap anywhere is the next screen -->
+                    <button class="demo-hot" id="demo-next-hot" aria-label="Next screen of the demo"></button>
                   </div>
+                  <!-- Where a finger goes for the next screen (over the screen's box, and past it for the power button) -->
+                  <div class="slate-gesture" aria-hidden="true"><span id="slate-finger" class="finger"></span></div>
                 </div>
               </div>
             </div>
@@ -65,7 +71,11 @@
             <p class="stage-caption" aria-live="polite">
               <span id="stage-pill" class="pill">CS-01</span>
               <span id="stage-label" class="stage-label">CyberSlate</span>
+              <button id="stage-play" class="play-btn" aria-label="Pause the demo" aria-pressed="false">
+                <svg viewBox="0 0 12 12" aria-hidden="true"><path class="i-pause" d="M2.5 1.5h2.6v9H2.5zM6.9 1.5h2.6v9H6.9z"/><path class="i-play" d="M3 1.2l7.2 4.8L3 10.8z"/></svg>
+              </button>
             </p>
+            <p id="stage-hint" class="stage-hint"></p>
             <ol class="stage-rail" id="stage-rail" aria-label="Where you are in the demo"></ol>
           </div>
         </div>
@@ -91,7 +101,7 @@
             <div><dt>Made of</dt><dd>C + Python</dd></div>
             <div><dt>License</dt><dd>MIT</dd></div>
           </dl>
-          <p class="scroll-cue" aria-hidden="true"><span class="scroll-cue-arrow">↓</span> Scroll: the slate comes with you</p>
+          <p class="scroll-cue" aria-hidden="true"><span class="scroll-cue-arrow">↓</span> Scroll: the slate flies along. Tap its screen any time.</p>
         </section>
 
         <!-- The demo's chapters (made from data/showcase.json) -->

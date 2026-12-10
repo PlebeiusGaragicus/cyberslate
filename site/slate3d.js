@@ -8,9 +8,12 @@
  *   slate.setPose({ ry, rx, rz, scale })      degrees; eased toward, a frame at a time, and at rest when it gets there
  *   slate.setScreen(src, { refresh, alt })    refresh: "full" (black, white, the picture: a new place), "fast" (a grey
  *                                             blink: the next screen of the same place), "none"
+ *   slate.fly({ spin })                       a flight, over whatever the pose does meanwhile: it lifts off, banks and
+ *                                             lands; spin -1 | 1 turns it once right round on the way (to the left,
+ *                                             to the right), 0 is a hop
  *   slate.preload([src, …])
  *
- * With prefers-reduced-motion the slate lies flat and its screen changes without a flash.
+ * With prefers-reduced-motion the slate lies flat, doesn't fly, and its screen changes without a flash.
  */
 
 const SLICES = 14;
@@ -32,11 +35,20 @@ export function createSlate({ scene, slate, img, flash }) {
   const tgt = { ...cur };
   let raf = 0;
   let last = 0;
+  let hop = null;         // a flight under way: { t0, dur, spin, lift (px) }
 
-  function apply() {
+  /** The pose, and over it the flight at H (0..1 of its time): up and down again, a bank, and SPIN turns. */
+  function apply(h = 0, spin = 0, lift = 0) {
+    const arc = Math.sin(Math.PI * h);                 // (0 → 1 → 0: how far off the ground)
+    const ease = h * h * (3 - 2 * h);
+    const ry = cur.ry + spin * 360 * ease;
+    const rx = cur.rx + arc * (spin ? 10 : 6);
+    const rz = cur.rz + (spin ? -spin * 9 * arc : 5 * Math.sin(2 * Math.PI * h) * (1 - h));
+    const scale = cur.scale * (1 + arc * (spin ? 0.07 : 0.035));
     slate.style.transform =
-      `rotateX(${cur.rx.toFixed(2)}deg) rotateY(${cur.ry.toFixed(2)}deg) rotateZ(${cur.rz.toFixed(2)}deg) scale(${cur.scale.toFixed(4)})`;
+      `translateY(${(-arc * lift).toFixed(1)}px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
     scene.style.setProperty("--ry", cur.ry.toFixed(1));
+    scene.style.setProperty("--lift", arc.toFixed(3));
   }
 
   function tick(now) {
@@ -49,14 +61,27 @@ export function createSlate({ scene, slate, img, flash }) {
       cur[key] += d * k;
       far = Math.max(far, Math.abs(d) * (key === "scale" ? 100 : 1));
     }
-    if (far < 0.04) {
+    let h = 0;
+    const flight = hop;
+    if (hop) {
+      hop.t0 ||= now;
+      h = Math.min(1, (now - hop.t0) / hop.dur);
+      if (h >= 1) { hop = null; h = 0; }
+    }
+    if (far < 0.04 && !hop) {
       Object.assign(cur, tgt);
       raf = 0;
       last = 0;
     } else {
       raf = requestAnimationFrame(tick);
     }
-    apply();
+    apply(h, flight?.spin ?? 0, flight?.lift ?? 0);
+  }
+
+  function fly({ spin = 0, dur = 950 } = {}) {
+    if (still.matches || hop) return;       // (one under way finishes: scrolling past several scenes is one flight)
+    hop = { t0: 0, dur: spin ? dur : dur * 0.7, spin, lift: scene.offsetHeight * (spin ? 0.085 : 0.05) };
+    if (!raf) raf = requestAnimationFrame(tick);
   }
 
   function setPose(pose, { now = false } = {}) {
@@ -106,5 +131,5 @@ export function createSlate({ scene, slate, img, flash }) {
   still.addEventListener?.("change", () => setPose(tgt, { now: true }));
   apply();
 
-  return { setPose, setScreen, preload: (srcs) => srcs.forEach((s) => s && load(s)) };
+  return { setPose, setScreen, fly, preload: (srcs) => srcs.forEach((s) => s && load(s)) };
 }

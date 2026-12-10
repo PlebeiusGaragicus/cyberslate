@@ -179,6 +179,7 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   align-self: start;
   height: calc(100svh - var(--bar-h));
   z-index: 2;
+  pointer-events: none;       /* (on the left it lies over the copy's column: only the slate and its foot take taps) */
 }
 .slate-stage {
   container-type: size;
@@ -186,22 +187,28 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 30px;
   padding: 18px 0 14px;
+  transition: transform 0.95s cubic-bezier(0.5, 0, 0.2, 1);
 }
+.slate-screen, .stage-foot { pointer-events: auto; }   /* (not the scene: turned, part of the slate is behind its plane) */
+/* beside a chapter whose slate is on the left, the two columns change places (app.js measures how far) */
+.slate-col.left .slate-stage { transform: translateX(var(--slate-shift, 0px)); }
+.chapter.slate-left .chapter-body { transform: translateX(var(--copy-shift, 0px)); }
 
 /* ---- The slate ---- */
 .slate-scene {
   /* a Kindle Basic 2024: 108.6 x 157.8 x 8 mm, its 6-inch 3:4 panel under a deeper chin */
-  --slate-h: min(calc(100svh - var(--bar-h) - 170px), 620px);   /* (where there are no container units; else below) */
+  --slate-h: min(calc(100svh - var(--bar-h) - 200px), 620px);   /* (where there are no container units; else below) */
   --slate-w: calc(var(--slate-h) * 0.688);
   --thick: calc(var(--slate-w) * 0.07);
   --ry: 0;                     /* the turn, in degrees without a unit (slate3d.js): the light and shadow follow it */
+  --lift: 0;                   /* how far off the ground a flight has it, 0..1 */
   position: relative;
   width: var(--slate-w); height: var(--slate-h);
   flex: none;
   perspective: 1700px;
 }
 @supports (width: 1cqw) {
-  .slate-scene { --slate-h: min(calc(100cqh - 150px), calc((100cqw - 60px) / 0.688), 700px); }
+  .slate-scene { --slate-h: min(calc(100cqh - 180px), calc((100cqw - 60px) / 0.688), 700px); }
 }
 .slate-float { width: 100%; height: 100%; transform-style: preserve-3d; animation: slate-float 7s ease-in-out infinite alternate; }
 .is-live .slate-float { animation-play-state: paused; }
@@ -266,7 +273,8 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   height: calc(var(--slate-h) * 0.07);
   background: radial-gradient(closest-side, rgba(0, 0, 0, 0.36), rgba(0, 0, 0, 0.12) 55%, rgba(0, 0, 0, 0));
   filter: blur(7px);
-  transform: translateX(calc(var(--ry) * -0.9px)) scaleX(calc(1 - (var(--ry) * var(--ry)) / 4000));
+  opacity: calc(1 - var(--lift) * 0.55);
+  transform: translateX(calc(var(--ry) * -0.9px)) scaleX(calc(1 - (var(--ry) * var(--ry)) / 4000)) scale(calc(1 - var(--lift) * 0.22));
 }
 
 /* an e-ink panel's refresh: a full one goes black, then white; a fast one only greys */
@@ -283,6 +291,51 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
 @keyframes eink-fast {
   0%   { background: #9a9993; opacity: 0.5; }
   100% { background: #9a9993; opacity: 0; }
+}
+
+/* ---- Beside a chapter of the demo (.is-demo): the whole screen is "next", and a finger shows the way there ---- */
+.demo-hot {
+  position: absolute; inset: 0;
+  background: transparent; border: 0; padding: 0; margin: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.slate-col:not(.is-demo) .demo-hot { display: none; }
+.demo-hot:focus-visible { outline: 3px solid var(--panel-ink); outline-offset: -5px; border-radius: 0; }
+.slate-gesture {            /* the screen's own box, unclipped: the power button is past its bottom edge */
+  position: absolute;
+  left: 7.9%; right: 7.9%; top: 5.6%;
+  aspect-ratio: 758 / 1024;
+  pointer-events: none;
+}
+.finger {
+  position: absolute;
+  width: 13%; aspect-ratio: 1;
+  margin: -6.5% 0 0 -6.5%;   /* (centred on its point) */
+  border-radius: 50%;
+  border: 2.5px solid var(--panel-ink);
+  background: rgba(255, 255, 255, 0.5);
+  box-shadow: 0 0 0 2.5px #fff, inset 0 0 0 2px #fff;
+  opacity: 0;
+}
+.finger::after {            /* its ring going out, on a press */
+  content: ""; position: absolute; inset: -2.5px;
+  border-radius: 50%;
+  border: 2.5px solid var(--panel-ink);
+  opacity: 0;
+}
+.finger.tap, .finger.press { opacity: 1; animation: finger-tap 1.5s ease-in-out infinite; }
+.finger.swipe { animation: finger-swipe 2.1s cubic-bezier(0.45, 0, 0.3, 1) infinite; }
+.finger.swipe.go { animation: finger-swipe 0.62s cubic-bezier(0.45, 0, 0.3, 1) 1 both; }
+.finger.down { opacity: 1; animation: none; background: var(--panel-ink); box-shadow: 0 0 0 2.5px #fff, inset 0 0 0 5px var(--panel-ink), inset 0 0 0 7.5px #fff; transform: scale(0.82); }
+.finger.down::after { animation: finger-ring 0.3s ease-out 1 both; }
+@keyframes finger-tap { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.8); } }
+@keyframes finger-ring { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.9); } }
+@keyframes finger-swipe {
+  0%   { left: var(--x0); top: var(--y0); opacity: 0; transform: scale(1.25); }
+  14%  { left: var(--x0); top: var(--y0); opacity: 1; transform: scale(0.85); }
+  72%  { left: var(--x1); top: var(--y1); opacity: 1; transform: scale(0.85); }
+  88%, 100% { left: var(--x1); top: var(--y1); opacity: 0; transform: scale(1.2); }
 }
 
 /* ---- What the slate's screen takes taps on (only beside Explore: .is-live) ---- */
@@ -343,7 +396,7 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
 .walk-next span { right: 5%; width: 20%; }
 
 /* ---- Under the slate: what it shows, and where in the tour you are ---- */
-.stage-foot { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 58px; }
+.stage-foot { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 86px; }
 .stage-caption {
   display: flex; align-items: center; gap: 10px;
   font-size: 0.88rem; color: var(--ink-2);
@@ -359,6 +412,36 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   border: 1.5px solid var(--ink);
   text-transform: uppercase;
 }
+/* pause | play, beside a chapter of the demo */
+.play-btn {
+  flex: none;
+  display: none; place-items: center;
+  width: 24px; height: 24px; padding: 0;
+  border: 1.5px solid var(--ink); border-radius: 50%;
+  background: transparent; cursor: pointer;
+}
+.slate-col.is-demo .play-btn { display: grid; }
+.play-btn svg { width: 10px; height: 10px; fill: currentColor; }
+.play-btn .i-play, .play-btn[aria-pressed="true"] .i-pause { display: none; }
+.play-btn[aria-pressed="true"] .i-play { display: inline; }
+.play-btn:hover { background: var(--ink); color: var(--paper); }
+/* what to do on the slate for the next screen: the finger's ring, and the words */
+.stage-hint {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 1.5em;
+  font-size: 0.88rem; font-weight: 600;
+  max-width: 100cqw;
+  white-space: nowrap;
+}
+.stage-hint:empty::before { content: none; }
+.stage-hint::before {
+  content: ""; flex: none;
+  width: 13px; height: 13px; border-radius: 50%;
+  border: 2px solid var(--ink);
+  box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 7px var(--ink);
+}
+.stage-hint.quiet { font-weight: 400; color: var(--ink-3); }
+.stage-hint.quiet::before { content: none; }
 .stage-rail { list-style: none; display: flex; gap: 5px; margin: 0; padding: 0; }
 .rail-btn {
   display: block;
@@ -404,17 +487,14 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
 .scroll-cue-arrow { display: inline-block; animation: cue 1.6s ease-in-out infinite; }
 @keyframes cue { 0%, 100% { transform: translateY(-2px); } 50% { transform: translateY(3px); } }
 
-/* ---- The demo's chapters: each as tall as its screens need, its text held in view while they pass ---- */
-.chapters { --copy-top: calc(var(--bar-h) + 20svh); }
+/* ---- The demo's chapters: each a screenful the scroll settles on, while the slate beside it plays its screens ---- */
 .chapter {
-  min-height: calc(46svh + var(--n, 3) * 24svh);
-  padding: 0 0 12svh;
+  min-height: calc(100svh - var(--bar-h));
+  display: flex; align-items: center;
   border-top: 1px solid var(--line);
 }
 .chapter-body {
-  position: sticky;
-  top: var(--copy-top);
-  padding: 34px 0 12px;
+  padding: 34px 0;
   opacity: 0.28;
   transition: opacity 0.3s ease;
 }
@@ -646,6 +726,8 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
     z-index: 10;
   }
   .slate-stage { gap: 8px; padding: 12px 0 8px; }
+  .slate-col.left .slate-stage, .chapter.slate-left .chapter-body { transform: none; }
+  .scene, .chapters { scroll-margin-top: var(--stage-h); }
   .slate-scene { --slate-h: calc(var(--stage-h) - 82px); perspective: 1100px; }
   @supports (width: 1cqw) {
     .slate-scene { --slate-h: min(calc(100cqh - 62px), calc((100cqw - 150px) / 0.688)); }
@@ -653,15 +735,19 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
   .slate-float { animation: none; }
   .stage-foot { flex-direction: row; gap: 12px; min-height: 0; max-width: calc(100cqw - 28px); }
   .stage-caption { font-size: 0.8rem; min-width: 0; }
+  /* one line under the slate: what to do for the next screen when there is something, else what it shows */
+  .stage-hint { font-size: 0.8rem; min-height: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: none; }
+  .stage-foot.has-hint .stage-hint { display: flex; }
+  .stage-foot.has-hint .stage-label, .stage-foot.has-hint .pill { display: none; }
+  .play-btn { width: 22px; height: 22px; }
   .rail-btn { width: 14px; }
   .hero { min-height: 0; padding: 30px 0 56px; }
   .hero h1 { font-size: clamp(2rem, 8.4vw, 2.7rem); }
   .specs { grid-template-columns: repeat(2, auto); row-gap: 6px; }
   .specs div:nth-child(3) { padding-left: 0; border-left: 0; }
   .scroll-cue { margin-top: 30px; }
-  .chapters { --copy-top: calc(var(--bar-h) + var(--stage-h)); }
-  .chapter { min-height: calc(30svh + var(--n, 3) * 20svh); padding-bottom: 6svh; }
-  .chapter-body { padding-top: 22px; }
+  .chapter { min-height: calc(100svh - var(--bar-h) - var(--stage-h)); align-items: flex-start; }
+  .chapter-body { padding: 22px 0 30px; }
   .explore { padding-bottom: 64px; min-height: calc(100svh - var(--bar-h) - var(--stage-h)); }
   .explore > .hazard { margin: 0 -20px 30px; }
   .walk-hint kbd { display: none; }
@@ -676,6 +762,9 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
 /* a short, wide window: less air, so the slate stays readable */
 @media (min-width: 900px) and (max-height: 620px) {
   .slate-stage { gap: 8px; padding: 8px 0 6px; }
+  .stage-foot { min-height: 0; gap: 4px; }
+  .stage-hint { min-height: 0; }
+  .stage-rail { display: none; }
   .slate-scene { --slate-h: calc(100svh - var(--bar-h) - 96px); }
   @supports (width: 1cqw) {
     .slate-scene { --slate-h: min(calc(100cqh - 76px), calc((100cqw - 60px) / 0.688)); }
@@ -687,5 +776,6 @@ kbd { font-size: 0.8em; border: 1.5px solid var(--line); border-bottom-width: 2.
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .slate-float, .scroll-cue-arrow, .eink-flash.full, .eink-flash.fast, .hotspots.hint .tile-hot .hot-ring { animation: none; }
-  .btn, .app-card, .chapter-body { transition: none; }
+  .finger.tap, .finger.press, .finger.swipe, .finger.swipe.go { animation: none; opacity: 1; }
+  .btn, .app-card, .chapter-body, .slate-stage { transition: none; }
 }

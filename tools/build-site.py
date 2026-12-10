@@ -474,8 +474,18 @@ add_app(
 
 
 # ---- 3. The scroll demo: the hero's screen, then a chapter for each part of the slate ----
-def frame(label, *names, tour=None):
-    """A screen of the demo: {src, label}, None when there is no such picture."""
+def frame(label, *names, tour=None, how=None, tap=None, swipe=None, press=None):
+    """A screen of the demo: {src, label}, None when there is no such picture. What leads from it to the chapter's next
+    screen, when one thing does (the site shows it on the slate and plays it): HOW in a few words, and where, in % of
+    the screen: TAP (x, y), SWIPE (x, y, to x, to y), or PRESS (x, y) for the power button (below the screen: y > 100)."""
+    f = _frame(label, *names, tour=tour)
+    if f and how:
+        f["next"] = {"how": how, **({"tap": list(tap)} if tap else {}), **({"swipe": list(swipe)} if swipe else {}),
+                     **({"press": list(press)} if press else {})}
+    return f
+
+
+def _frame(label, *names, tour=None):
     if tour:
         p = os.path.join(TOUR, tour)
         if not os.path.isfile(p):
@@ -497,7 +507,11 @@ def frames(*fs):
 
 hero = frame("Software, made on demand", tour="112.png") or frame("Apps", "apps.png")
 
-# a chapter's pose: how the slate is turned beside it, in degrees (ry < 0: its screen toward the copy on its left)
+POWER = (64, 120.5)                 # the Basic's power button, on the bottom edge (in % of the screen, so below it)
+SWIPE_HOME = (50, 99, 50, 5)        # from any app, the bottom edge to the top: Apps
+
+# a chapter's pose: how the slate is turned beside it, in degrees (ry < 0: the slate on the right, its screen toward
+# the copy on its left; ry > 0: the slate flies to the left of the copy)
 demo_chapters = [
     {
         "id": "sleep",
@@ -506,9 +520,11 @@ demo_chapters = [
         "body": "Runs over Amazon's Kindle UI without ever erasing your library. Wake straight into Today's agenda, a Bitcoin Block Clock, your current book cover, or a custom sleep face written on the device.",
         "frames": frames(
             frame("Today, asleep", "sleep-today.png", "today.png"),
-            frame("Block Clock, asleep", "sleep-blockclock.png", "blockclock.png"),
-            frame("Slide to unlock", "lock-today.png"),
-            frame("Apps", "apps.png"),
+            frame("Block Clock, asleep", "sleep-blockclock.png", "blockclock.png", how="Press the power button", press=POWER),
+            frame("Slide to unlock", "lock-today.png", how="Slide to unlock", swipe=(11, 85.5, 89, 85.5)),
+            frame("Apps", "apps.png", how="Tap an app: Agent", tap=(38.5, 16)),
+            frame("Agent", "chat.png", how="Swipe up from the bottom edge: Apps", swipe=SWIPE_HOME),
+            frame("Apps again", "apps.png"),
         ),
         "pose": {"ry": -20, "rx": 5, "rz": 1.5, "scale": 1.0},
     },
@@ -518,7 +534,7 @@ demo_chapters = [
         "title": "Read, search, and talk with your own AI.",
         "body": "Point CyberSlate at your self-hosted OpenAI-compatible server (or opt in to Claude per chat). Discuss books chapter-by-chapter, pull arXiv papers, generate e-ink charts, or tap Talk for hands-free voice calls over Bluetooth.",
         "frames": frames(
-            frame("Agent", "chat.png"),
+            frame("Agent", "chat.png", how="Tap a chat about your book", tap=(50, 46.5)),
             frame("Book chat", "apps-bookchat.png"),
             frame("Voice mode", "butler.png"),
             frame("Your AI server", "providers.png"),
@@ -545,10 +561,12 @@ demo_chapters = [
         "title": "Speak a thought. Let the slate organize it.",
         "body": "Hold your Bluetooth headset button anywhere to capture a voice memo with a live A2 dot-waveform glyph. When you're back on Wi-Fi, CyberSlate transcribes it and drafts actionable summaries, to-dos, and events.",
         "frames": frames(
-            frame("Journal", "journal-list.png", "journal.png"),
-            frame("Voice memo", "journal-voice.png"),
+            frame("Journal", "journal-list.png", "journal.png", how="Tap + for a new entry", tap=(69.5, 5)),
+            frame("New entry", "journal-new.png", how="Headset on: tap the mic key", tap=(21, 95.5)),
+            frame("Dictation", "keyboard-dictation.png", how="Talk, then tap Done", tap=(50, 79.5)),
+            frame("Voice memo", "journal-voice.png", how="Tap Stop", tap=(18, 19.5)),
             frame("Agent synopsis", "journal-memo.png"),
-            frame("To-do", "todo.png"),
+            frame("To-do", "todo.png", how="Tap Week", tap=(62, 12.5)),
             frame("Calendar", "calendar-week.png", "calendar.png"),
         ),
         "pose": {"ry": 12, "rx": 3, "rz": -1, "scale": 1.0},
@@ -559,12 +577,12 @@ demo_chapters = [
         "title": "Ask for a new app. Watch your Kindle build it.",
         "body": "CyberSlate's built-in coding agent writes sandboxed Python apps right on the Kindle, verifies every screen visually with scripted taps, auto-repairs bugs, and drops the finished app onto Page 2.",
         "frames": frames(
-            frame("Vibe code", tour="024.png"),
-            frame("Describe it", tour="057.png"),
+            frame("Vibe code", tour="024.png", how="Tap New app", tap=(27, 16)),
+            frame("Describe it", tour="057.png", how="Describe it, then tap Build", tap=(67, 5)),
             frame("Being written", tour="063.png"),
             frame("What the agent saw", tour="066.png"),
-            frame("Ready", tour="078.png"),
-            frame("The new app", tour="079.png"),
+            frame("Ready", tour="078.png", how="Tap Open", tap=(27, 94.5)),
+            frame("The new app", tour="079.png", how="Swipe up from the bottom edge: Apps", swipe=SWIPE_HOME),
             frame("On page 2", tour="004.png"),
         ),
         "pose": {"ry": -12, "rx": 2, "rz": 0, "scale": 1.02},
@@ -575,7 +593,8 @@ demo_chapters = [
         "title": "Source-only. Local-first. Yours to inspect.",
         "body": "Smart Wi-Fi sleeps radios automatically, Boondocking locks Wi-Fi off while keeping Bluetooth audio, and No Emissions goes dark completely. Zero shipped binaries — clone with your coding agent and build from source.",
         "frames": frames(
-            frame("Control center", "apps-status.png"),
+            frame("Apps", "apps.png", how="Tap the status box", tap=(87.5, 4)),
+            frame("Control center", "apps-status.png", how="Tap Boondocking", tap=(84, 16)),
             frame("Boondocking", "power-boondocking.png", "power-page.png"),
             frame("Wi-Fi", "wifi.png"),
             frame("SSH", "ssh.png"),

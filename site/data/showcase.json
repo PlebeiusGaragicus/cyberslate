@@ -16,15 +16,55 @@
         },
         {
           "src": "assets/demo/sleep-blockclock.png",
-          "label": "Block Clock, asleep"
+          "label": "Block Clock, asleep",
+          "next": {
+            "how": "Press the power button",
+            "press": [
+              64,
+              120.5
+            ]
+          }
         },
         {
           "src": "assets/demo/lock-today.png",
-          "label": "Slide to unlock"
+          "label": "Slide to unlock",
+          "next": {
+            "how": "Slide to unlock",
+            "swipe": [
+              11,
+              85.5,
+              89,
+              85.5
+            ]
+          }
         },
         {
           "src": "assets/demo/apps.png",
-          "label": "Apps"
+          "label": "Apps",
+          "next": {
+            "how": "Tap an app: Agent",
+            "tap": [
+              38.5,
+              16
+            ]
+          }
+        },
+        {
+          "src": "assets/demo/chat.png",
+          "label": "Agent",
+          "next": {
+            "how": "Swipe up from the bottom edge: Apps",
+            "swipe": [
+              50,
+              99,
+              50,
+              5
+            ]
+          }
+        },
+        {
+          "src": "assets/demo/apps.png",
+          "label": "Apps again"
         }
       ],
       "pose": {
@@ -42,7 +82,14 @@
       "frames": [
         {
           "src": "assets/demo/chat.png",
-          "label": "Agent"
+          "label": "Agent",
+          "next": {
+            "how": "Tap a chat about your book",
+            "tap": [
+              50,
+              46.5
+            ]
+          }
         },
         {
           "src": "assets/demo/apps-bookchat.png",
@@ -106,11 +153,47 @@
       "frames": [
         {
           "src": "assets/demo/journal-list.png",
-          "label": "Journal"
+          "label": "Journal",
+          "next": {
+            "how": "Tap + for a new entry",
+            "tap": [
+              69.5,
+              5
+            ]
+          }
+        },
+        {
+          "src": "assets/demo/journal-new.png",
+          "label": "New entry",
+          "next": {
+            "how": "Headset on: tap the mic key",
+            "tap": [
+              21,
+              95.5
+            ]
+          }
+        },
+        {
+          "src": "assets/demo/keyboard-dictation.png",
+          "label": "Dictation",
+          "next": {
+            "how": "Talk, then tap Done",
+            "tap": [
+              50,
+              79.5
+            ]
+          }
         },
         {
           "src": "assets/demo/journal-voice.png",
-          "label": "Voice memo"
+          "label": "Voice memo",
+          "next": {
+            "how": "Tap Stop",
+            "tap": [
+              18,
+              19.5
+            ]
+          }
         },
         {
           "src": "assets/demo/journal-memo.png",
@@ -118,7 +201,14 @@
         },
         {
           "src": "assets/demo/todo.png",
-          "label": "To-do"
+          "label": "To-do",
+          "next": {
+            "how": "Tap Week",
+            "tap": [
+              62,
+              12.5
+            ]
+          }
         },
         {
           "src": "assets/demo/calendar-week.png",
@@ -140,11 +230,25 @@
       "frames": [
         {
           "src": "assets/demo/tour-024.png",
-          "label": "Vibe code"
+          "label": "Vibe code",
+          "next": {
+            "how": "Tap New app",
+            "tap": [
+              27,
+              16
+            ]
+          }
         },
         {
           "src": "assets/demo/tour-057.png",
-          "label": "Describe it"
+          "label": "Describe it",
+          "next": {
+            "how": "Describe it, then tap Build",
+            "tap": [
+              67,
+              5
+            ]
+          }
         },
         {
           "src": "assets/demo/tour-063.png",
@@ -156,11 +260,27 @@
         },
         {
           "src": "assets/demo/tour-078.png",
-          "label": "Ready"
+          "label": "Ready",
+          "next": {
+            "how": "Tap Open",
+            "tap": [
+              27,
+              94.5
+            ]
+          }
         },
         {
           "src": "assets/demo/tour-079.png",
-          "label": "The new app"
+          "label": "The new app",
+          "next": {
+            "how": "Swipe up from the bottom edge: Apps",
+            "swipe": [
+              50,
+              99,
+              50,
+              5
+            ]
+          }
         },
         {
           "src": "assets/demo/tour-004.png",
@@ -181,8 +301,26 @@
       "body": "Smart Wi-Fi sleeps radios automatically, Boondocking locks Wi-Fi off while keeping Bluetooth audio, and No Emissions goes dark completely. Zero shipped binaries — clone with your coding agent and build from source.",
       "frames": [
         {
+          "src": "assets/demo/apps.png",
+          "label": "Apps",
+          "next": {
+            "how": "Tap the status box",
+            "tap": [
+              87.5,
+              4
+            ]
+          }
+        },
+        {
           "src": "assets/demo/apps-status.png",
-          "label": "Control center"
+          "label": "Control center",
+          "next": {
+            "how": "Tap Boondocking",
+            "tap": [
+              84,
+              16
+            ]
+          }
         },
         {
           "src": "assets/demo/power-boondocking.png",

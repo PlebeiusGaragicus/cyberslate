@@ -2,9 +2,12 @@
  * app.js — the showcase page: one slate (slate3d.js) that the scroll position drives.
  *
  * The page's "scenes", top to bottom: the hero, the demo's chapters (made here from data/showcase.json), Explore.
- * The scene whose top has passed the middle of the reading area is the one the slate shows:
+ * Each is a screenful the scroll settles on (settle(), below). The scene whose top has passed the middle of the
+ * reading area is the one the slate shows, and it flies there (to the copy's other side when the chapter says so):
  *   hero      its title card, turned toward the copy
- *   chapter   that chapter's screens, one after another as the chapter scrolls by (its text is held in view meanwhile)
+ *   chapter   that chapter's screens, played one after another as if the app were running: where a finger goes for
+ *             the next one is shown on the slate (a frame's "next": a tap, a swipe, the power button) and done for
+ *             you after a few seconds; a tap anywhere on the screen does it now
  *   explore   flat, on its Home screen, taking taps: a tile opens that app's walkthrough (also listed beside it)
  * tools/build-site.py writes data/showcase.json; its header says where each part comes from.
  *
@@ -17,6 +20,8 @@ const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");   // (the guide's **names of buttons**)
 
+const DWELL = 2600;          // ms a screen of the demo stays before the next
+const DWELL_HINT = 3600;     // … when a finger is showing what to do
 const HERO_POSE = { ry: -24, rx: 7, rz: 2.5, scale: 0.98 };   // (its screen toward the copy)
 const FLAT_POSE = { ry: 0, rx: 0, rz: 0, scale: 1 };
 
@@ -65,7 +70,7 @@ async function main() {
   // ---- 1. The demo's chapters ----
   chapters.forEach((ch, i) => {
     const el = document.createElement("article");
-    el.className = "chapter scene";
+    el.className = "chapter scene" + (ch.pose.ry > 0 ? " slate-left" : "");
     el.dataset.scene = ch.id;
     el.style.setProperty("--n", ch.frames.length);
     el.innerHTML = `
@@ -99,27 +104,33 @@ async function main() {
   });
   const railBtns = [...rail.querySelectorAll(".rail-btn")];
 
-  // ---- 2. Where the scroll is: the scene, and the chapter's screen ----
+  // ---- 2. Where the scroll is: the scene the slate is beside ----
+  const journey = $("journey");
+  const stageFoot = document.querySelector(".stage-foot");
+  const hint = $("stage-hint");
+  const finger = $("slate-finger");
+  const playBtn = $("stage-play");
   const barH = () => document.querySelector(".topbar").offsetHeight;
-  /** The line (px from the viewport's top) a scene's top passes to become the one shown: the middle of where the copy reads. */
+  /** Where a scene's top settles (px from the viewport's top): under the bar, and under the pinned slate on a narrow screen. */
+  const restTop = () => (narrow.matches ? barH() + slateCol.offsetHeight : barH());
+  /** The line a scene's top passes to become the one shown: the middle of where the copy reads. */
   function anchor() {
-    const top = narrow.matches ? barH() + slateCol.offsetHeight : barH();
+    const top = restTop();
     return top + (window.innerHeight - top) * (narrow.matches ? 0.45 : 0.5);
   }
-  /** How far a chapter's screens have run, 0..1: its last screen holds while its text scrolls away. */
-  const frameSpan = (rect) => Math.max(1, rect.height - window.innerHeight * 0.3);
+  /** How far the slate and a chapter's copy go to change places (style.css: .slate-col.left, .chapter.slate-left). */
+  function measure() {
+    const gap = parseFloat(getComputedStyle(journey).columnGap) || 0;
+    journey.style.setProperty("--slate-shift", `${-(document.querySelector(".copy-col").offsetWidth + gap)}px`);
+    journey.style.setProperty("--copy-shift", `${slateCol.offsetWidth + gap}px`);
+  }
+  const slateLeft = (i) => i > 0 && i < LAST && chapters[i - 1].pose.ry > 0;
 
   function scrollToY(y) {
     window.scrollTo({ top: Math.max(0, y), behavior: still.matches ? "auto" : "smooth" });
   }
-  function goToFrame(ci, fi) {
-    const r = scenes[ci + 1].getBoundingClientRect();
-    scrollToY(window.scrollY + r.top + ((fi + 0.5) / chapters[ci].frames.length) * frameSpan(r) - anchor());
-  }
   function goToScene(i) {
-    if (i === 0) scrollToY(0);
-    else if (i === LAST) scrollToY(window.scrollY + scenes[i].getBoundingClientRect().top - anchor() + 40);
-    else goToFrame(i - 1, 0);
+    scrollToY(i === 0 ? 0 : window.scrollY + scenes[i].getBoundingClientRect().top - restTop());
   }
 
   let active = -1;        // the scene shown
@@ -131,12 +142,152 @@ async function main() {
     label.textContent = text;
   }
 
+  // ---- 2a. A chapter playing: its screens one after another, and the finger that leads from each to the next ----
+  const demoState = {
+    ci: -1,           // the chapter playing (-1: none)
+    fi: 0,            // … and its screen
+    gen: 0,           // (goes up whenever what plays changes: a gesture that ends after that does nothing)
+    timer: 0,         // the next screen's
+    showTimer: 0,     // the first screen's, held back until a flight has the slate's back to us
+    paused: false,    // the pause button: screens change only by a tap
+    want: null,       // { ci, fi, until }: a screen asked for in a chapter the scroll is on its way to
+  };
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+  /** The finger where FRAME's "next" starts (a swipe's keeps running along its path), and the words under the slate. */
+  function setHint(next, more) {
+    finger.className = "finger";
+    hint.textContent = next ? next.how : more ? "Tap the screen for the next" : "";
+    hint.classList.toggle("quiet", !next);
+    stageFoot.classList.toggle("has-hint", !!next);
+    if (!next) return;
+    const [x0, y0, x1 = x0, y1 = y0] = next.swipe || next.tap || next.press;
+    Object.assign(finger.style, { left: `${x0}%`, top: `${y0}%` });
+    for (const [k, v] of [["--x0", x0], ["--y0", y0], ["--x1", x1], ["--y1", y1]]) finger.style.setProperty(k, `${v}%`);
+    void finger.offsetWidth;      // (the animation from its start)
+    finger.classList.add(next.swipe ? "swipe" : next.press ? "press" : "tap");
+  }
+
+  /** The gesture done: a swipe runs its path once, a tap or the button goes down. AT: where a tap landed (% of the
+   *  screen) on a screen with nothing to show, which gets its own mark. */
+  async function playGesture(next, at) {
+    if (still.matches) return;
+    if (next?.swipe) {
+      finger.className = "finger swipe";
+      void finger.offsetWidth;
+      finger.classList.add("go");
+      await wait(600);
+    } else if (next || at) {
+      if (!next) Object.assign(finger.style, { left: `${at[0]}%`, top: `${at[1]}%` });
+      finger.className = "finger down";
+      await wait(next ? 260 : 150);
+    }
+  }
+
+  function showFrame(ci, fi, refresh) {
+    const ch = chapters[ci];
+    const f = ch.frames[fi];
+    const n = ch.frames.length;
+    slate.setScreen(f.src, { refresh, alt: `${ch.title} ${f.label}` });
+    shownKey = `${ci}:${fi}`;
+    setCaption(String(ci + 1).padStart(2, "0"), n > 1 ? `${f.label} · ${fi + 1}/${n}` : f.label);
+    setHint(f.next, n > 1);
+    scenes[ci + 1].querySelectorAll(".frame-chip").forEach((c, i) => {
+      c.classList.toggle("active", i === fi);
+      c.setAttribute("aria-pressed", i === fi ? "true" : "false");
+    });
+    slate.preload([ch.frames[(fi + 1) % n].src]);
+  }
+
+  /** The next screen in a while, unless paused, hidden, or asked to keep still. */
+  function schedule() {
+    clearTimeout(demoState.timer);
+    if (demoState.ci < 0 || demoState.paused || still.matches || document.hidden) return;
+    const f = chapters[demoState.ci].frames[demoState.fi];
+    if (chapters[demoState.ci].frames.length > 1) demoState.timer = setTimeout(() => advance(), f.next ? DWELL_HINT : DWELL);
+  }
+
+  /** On to the chapter's next screen (after its last, its first): the gesture, then the screen. */
+  async function advance(at = null) {
+    const d = demoState;
+    if (d.ci < 0) return;
+    clearTimeout(d.timer);
+    const gen = ++d.gen;
+    const ch = chapters[d.ci];
+    const f = ch.frames[d.fi];
+    await playGesture(f.next, at);
+    if (gen !== d.gen) return;
+    d.fi = (d.fi + 1) % ch.frames.length;
+    showFrame(d.ci, d.fi, d.fi === 0 || f.next?.swipe || f.next?.press ? "full" : "fast");
+    schedule();
+  }
+
+  function leaveDemo() {
+    const d = demoState;
+    clearTimeout(d.timer);
+    clearTimeout(d.showTimer);
+    d.ci = -1;
+    d.gen++;
+    slateCol.classList.remove("is-demo");
+    setHint(null, false);
+  }
+
+  /** The slate arrives beside chapter CI. FLIPPED: it is turning right round on the way, so its first screen is
+   *  put up while its back is to us. */
+  function enterChapter(ci, flipped) {
+    leaveDemo();
+    const d = demoState;
+    d.ci = ci;
+    const w = d.want;
+    d.fi = w?.ci === ci && performance.now() < w.until ? w.fi : 0;
+    if (w?.ci === ci) d.want = null;
+    slateCol.classList.add("is-demo");
+    slate.preload([chapters[ci].frames[d.fi].src]);
+    const show = () => { showFrame(ci, d.fi, flipped ? "none" : "full"); schedule(); };
+    if (flipped && !still.matches) d.showTimer = setTimeout(show, 430); else show();
+  }
+
+  /** A chapter's screen, from its chips: now when the slate is beside that chapter, else once the scroll gets there. */
+  function goToFrame(ci, fi) {
+    const d = demoState;
+    if (d.ci !== ci) {
+      d.want = { ci, fi, until: performance.now() + 5000 };
+      goToScene(ci + 1);
+      return;
+    }
+    clearTimeout(d.timer);
+    clearTimeout(d.showTimer);
+    d.gen++;
+    d.fi = fi;
+    showFrame(ci, fi, "fast");
+    schedule();
+  }
+
+  $("demo-next-hot").addEventListener("click", (e) => {
+    const r = e.currentTarget;
+    // (a key press has no place; offsetX/Y are the button's own, however the slate is turned)
+    advance(e.detail ? [(e.offsetX / r.offsetWidth) * 100, (e.offsetY / r.offsetHeight) * 100] : null);
+  });
+  playBtn.addEventListener("click", () => {
+    demoState.paused = !demoState.paused;
+    playBtn.setAttribute("aria-pressed", demoState.paused ? "true" : "false");
+    playBtn.setAttribute("aria-label", demoState.paused ? "Play the demo" : "Pause the demo");
+    schedule();
+  });
+  document.addEventListener("visibilitychange", schedule);
+
   function update() {
     const a = anchor();
     let idx = 0;
     scenes.forEach((el, i) => { if (el.getBoundingClientRect().top <= a) idx = i; });
     const changed = idx !== active;
+    let flipped = false;      // the slate changes sides for this scene, turning right round on the way
     if (changed) {
+      const left = slateLeft(idx);
+      flipped = active >= 0 && !narrow.matches && left !== slateCol.classList.contains("left");
+      slateCol.classList.toggle("left", left);
+      if (active >= 0) slate.fly?.({   // (?.: a cached slate3d.js from before it could fly)
+        spin: flipped ? (left ? -1 : 1) : 0 });
       active = idx;
       scenes.forEach((el, i) => el.classList.toggle("active", i === idx));
       railBtns.forEach((b, i) => {
@@ -148,11 +299,13 @@ async function main() {
     const amp = narrow.matches ? 0.55 : 1;   // (less of a turn where the slate is small)
 
     if (idx === LAST) {
+      if (changed) leaveDemo();
       slate.setPose(FLAT_POSE);
       if (!live) setLive(true);
     } else {
       if (live) setLive(false);
       if (idx === 0) {
+        if (changed) leaveDemo();
         const t = clamp(window.scrollY / Math.max(1, scenes[0].offsetHeight));
         slate.setPose({ ry: (HERO_POSE.ry + 9 * t) * amp, rx: (HERO_POSE.rx - 3 * t) * amp, rz: HERO_POSE.rz * amp, scale: HERO_POSE.scale + 0.02 * t });
         if (shownKey !== "hero") {
@@ -162,24 +315,11 @@ async function main() {
           slate.preload([chapters[0].frames[0]?.src]);
         }
       } else {
-        const ci = idx - 1;
-        const ch = chapters[ci];
-        const r = scenes[idx].getBoundingClientRect();
-        const p = clamp((a - r.top) / frameSpan(r));
-        const n = ch.frames.length;
-        const fi = Math.min(n - 1, Math.floor(p * n));
-        slate.setPose({ ry: (ch.pose.ry + (0.5 - p) * 7) * amp, rx: ch.pose.rx * amp, rz: ch.pose.rz * amp, scale: ch.pose.scale });
-        const key = `${ci}:${fi}`;
-        if (key !== shownKey && ch.frames[fi]) {
-          const sameChapter = shownKey.startsWith(`${ci}:`);
-          slate.setScreen(ch.frames[fi].src, { refresh: sameChapter ? "fast" : "full", alt: `${ch.title} ${ch.frames[fi].label}` });
-          shownKey = key;
-          setCaption(String(ci + 1).padStart(2, "0"), n > 1 ? `${ch.frames[fi].label} · ${fi + 1}/${n}` : ch.frames[fi].label);
-          scenes[idx].querySelectorAll(".frame-chip").forEach((c, i) => {
-            c.classList.toggle("active", i === fi);
-            c.setAttribute("aria-pressed", i === fi ? "true" : "false");
-          });
-          slate.preload([ch.frames[fi + 1]?.src, chapters[ci + 1]?.frames[0]?.src, ci === chapters.length - 1 ? data.home_pages[0].image : null]);
+        const ch = chapters[idx - 1];
+        slate.setPose({ ry: ch.pose.ry * amp, rx: ch.pose.rx * amp, rz: ch.pose.rz * amp, scale: ch.pose.scale });
+        if (changed) {
+          enterChapter(idx - 1, flipped);
+          slate.preload([chapters[idx]?.frames[0]?.src, idx === chapters.length ? data.home_pages[0].image : null]);
         }
       }
     }
@@ -191,11 +331,80 @@ async function main() {
   }
 
   let queued = false;
+  let lastY = window.scrollY;
+  let goingDown = true;
+  let settleTimer = 0;
+  let touching = false;
+  let restedAt = window.scrollY;      // where the scroll last came to rest
   function onScroll() {
+    if (window.scrollY !== lastY) goingDown = window.scrollY > lastY;
+    lastY = window.scrollY;
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(settle, 150);
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => { queued = false; update(); });
   }
+
+  // ---- 2b. The scroll settles on a scene: let go between two, and it goes on to the one you were heading for ----
+  /** Where each scene's top is at rest, as a scroll position. */
+  const restYs = () => scenes.map((el) => Math.round(window.scrollY + el.getBoundingClientRect().top - restTop()));
+  function settle() {
+    if (still.matches || touching) return;       // (a finger still down: its lift asks again)
+    const ys = restYs();
+    const y = window.scrollY;
+    const from = restedAt;
+    restedAt = y;
+    if (y >= ys[LAST] - 2) return;                // Explore and below scroll freely
+    const room = window.innerHeight - restTop();
+    let i = 0;
+    while (i < LAST - 1 && y >= ys[i + 1]) i++;
+    const end = Math.max(ys[i], ys[i + 1] - room);   // (a scene taller than the window scrolls freely to its end)
+    if (y <= end + 2) return;
+    const part = (y - end) / (ys[i + 1] - end);       // how far over the edge between scene i and the next
+    // from one of the two: a tenth of the way is enough to go on; from farther off (a long flick): the nearer
+    const beside = from >= ys[i] - 2 && from <= ys[i + 1] + 2;
+    const next = !beside ? part > 0.5 : goingDown ? part > 0.1 : part > 0.9;
+    const to = next ? ys[i + 1] : end;
+    restedAt = to;
+    if (Math.abs(to - y) > 2) scrollToY(to);
+  }
+  window.addEventListener("touchstart", () => { touching = true; }, { passive: true });
+  for (const ev of ["touchend", "touchcancel"]) {
+    window.addEventListener(ev, (e) => {
+      touching = e.touches.length > 0;
+      if (!touching) { clearTimeout(settleTimer); settleTimer = setTimeout(settle, 150); }
+    }, { passive: true });
+  }
+  // the keys that scroll go a scene at a time while the scenes are screenfuls (a small step would only settle back)
+  window.addEventListener("keydown", (e) => {
+    if (still.matches || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+    const t = e.target;
+    if (t instanceof Element && t.closest("input, textarea, select, [contenteditable]")) return;
+    const down = e.key === "ArrowDown" || e.key === "PageDown" || (e.key === " " && !e.shiftKey && !t.closest?.("button, a"));
+    const up = e.key === "ArrowUp" || e.key === "PageUp" || (e.key === " " && e.shiftKey && !t.closest?.("button, a"));
+    if (!down && !up) return;
+    const ys = restYs();
+    const y = window.scrollY;
+    if (y > ys[LAST] + 2) return;                                     // inside Explore and below: the browser's own
+    const room = window.innerHeight - restTop();
+    const endOf = (k) => Math.max(ys[k], ys[k + 1] - room);           // (a scene taller than the window scrolls to here)
+    let i = 0;
+    while (i < LAST && y >= ys[i + 1] - 2) i++;
+    let to;
+    if (down) {
+      if (i >= LAST || y < endOf(i) - 2) return;
+      to = ys[i + 1];
+    } else if (y > ys[i] + 2) {
+      if (i >= LAST || y <= endOf(i) + 2) return;
+      to = endOf(i);
+    } else {
+      if (i === 0) return;
+      to = endOf(i - 1);
+    }
+    e.preventDefault();
+    scrollToY(to);
+  });
 
   // ---- 3. Explore: the Home screen's tiles, and an app's walkthrough ----
   const homeHot = $("home-hotspots");
@@ -483,8 +692,9 @@ async function main() {
   window.addEventListener("hashchange", () => followHash(false));
 
   window.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", onScroll);
+  window.addEventListener("resize", () => { measure(); onScroll(); });   // (… and settles again)
   narrow.addEventListener?.("change", onScroll);
+  measure();
   update();
   document.documentElement.classList.add("ready");
 }
