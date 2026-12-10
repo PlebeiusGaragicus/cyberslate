@@ -1449,7 +1449,13 @@ class Lesson(kit.KitScreen):
     def passage_said(self, i: int) -> None:
         if self.why:
             self.state = "silent"; self.app.redraw(); return
-        # Quotes flow naturally into the next explanation unless they carry an active Thinking Pause
+        # Pause on book quotes so the learner can read, tap "Hear it another way", ask, and tap ⏭ when ready
+        if self.st[i].get("quote"):
+            self.sent_at = -1
+            self.state = "quote_pause"
+            self.app.logm("step %d (%s): quote pause" % (i, self.st[i]["part_id"]))
+            self.app.redraw(RD_FAST)
+            return
         if self.should_pause(self.st[i]):
             self.enter_think_pause(i)
         else:
@@ -1951,6 +1957,7 @@ class Lesson(kit.KitScreen):
         if self.mic == "listening": return "Listening… let go to send"
         if self.mic == "hearing": return "Hearing you…"
         if self.state == "waiting": return "Getting the voice ready…"
+        if self.state == "quote_pause": return "Paused on quote · tap ⏭ for next"
         if self.state == "held": return "Paused · hold the glyph anytime to ask"
         if self.why: return "%s · tap ▶ to retry" % self.why
         if is_pause: return "Hold glyph to answer aloud"
@@ -1982,8 +1989,9 @@ class Lesson(kit.KitScreen):
 
         # Right 2: ⏸ / ▶ Play / Pause vector icon
         playing = self.state in ("playing", "waiting", "plain", "again")
-        fill_bg = WHITE if playing else BLACK
-        icon_fg = BLACK if playing else WHITE
+        emph_play = (not playing) and self.state != "quote_pause"
+        fill_bg = BLACK if emph_play else WHITE
+        icon_fg = WHITE if emph_play else BLACK
         d.round_rect(PAUSE_X, BTN_Y, PAUSE_W, BTN_H, 20, fill_bg)
         d.round_frame(PAUSE_X, BTN_Y, PAUSE_W, BTN_H, 20, 2.5, BLACK)
         cx, cy = PAUSE_X + PAUSE_W / 2.0, BTN_Y + BTN_H / 2.0
@@ -1995,8 +2003,8 @@ class Lesson(kit.KitScreen):
         d.hot_shape(HOT_PAUSE, PAUSE_X - 4, BTN_Y - 6, PAUSE_W + 8, BTN_H + 12, PAUSE_X, BTN_Y, PAUSE_W, BTN_H, 20)
 
         # Right 3: ⏭ Next section/block
-        nxt_fill = BLACK if self.state == "silent" else WHITE
-        nxt_fg = WHITE if self.state == "silent" else BLACK
+        nxt_fill = BLACK if self.state in ("silent", "quote_pause") else WHITE
+        nxt_fg = WHITE if self.state in ("silent", "quote_pause") else BLACK
         d.round_rect(NEXT_X, BTN_Y, NEXT_W, BTN_H, 20, nxt_fill)
         d.round_frame(NEXT_X, BTN_Y, NEXT_W, BTN_H, 20, 2.5, BLACK)
         cx, cy = NEXT_X + NEXT_W / 2.0, BTN_Y + BTN_H / 2.0
@@ -2131,6 +2139,8 @@ class Lesson(kit.KitScreen):
                     self.replay = False; self.go(self.i)
                 else:
                     self.app.play_resume(); self.state = "playing"; self.app.redraw(RD_FAST)
+            elif self.state == "quote_pause":
+                self.toggle_quote_plain("plain" if self.shown_plain else "again")
             elif self.state == "silent":
                 self.clear_voice_errors(); self.go(self.i)
             return
