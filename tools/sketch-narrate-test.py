@@ -225,6 +225,181 @@ check("8. connector preamble strips cleanly to subject noun phrase",
       sn.extract_pin_label("This connects to a glowing portal over there.") == "glowing portal",
       sn.extract_pin_label("This connects to a glowing portal over there."))
 
+
+# 9. SketchScreen state-machine tests (auto-save on every swipe, quick-tap Point, Point-tool region,
+#    Undo during & after narration, Back-while-recording auto-decipher & pop, offline heuristic fallback)
+sys.path.insert(0, os.path.join(ROOT, "py"))
+import tempfile
+import sketch_ui  # noqa: E402
+from slate import HOT_BACK, Ev  # noqa: E402
+
+
+class _FakeDraft:
+    def __init__(self):
+        self.width = 768
+        self.height = 1024
+        self.sketch_strokes = []
+        self.sketch_pins = []
+        self.sketch_id = "old_sk"
+        self.sketch_dirty = False
+        self.intent = ""
+        self.title = ""
+        self.refs = [{"take_id": "st1", "title": "Mara Turnaround", "kind": "character", "note": ""}]
+
+    def invalidate_compile(self):
+        pass
+
+
+class _FakeApp:
+    def __init__(self, data_dir, tr_reply, llm_reply):
+        self.data = data_dir
+        self.stack = []
+        self._rec_cb = None
+        self._rec_path = ""
+        self._tr_reply = tr_reply
+        self._llm_reply = llm_reply
+        self.inks = []
+        self.toasts = []
+        self.redraws = []
+        self._jid = 0
+
+    def top(self):
+        return self.stack[-1] if self.stack else None
+
+    def push(self, cls, *a):
+        s = cls(self, *a)
+        self.stack.append(s)
+        s.enter()
+        return s
+
+    def pop(self):
+        if self.stack:
+            s = self.stack.pop()
+            s.leave()
+
+    def backdrop(self):
+        pass
+
+    def redraw(self, mode=1):
+        self.redraws.append(mode)
+
+    def update(self, *a):
+        pass
+
+    def ink(self, pts, t=5.0, g=0, clip=None):
+        self.inks.append((list(pts), t, g))
+
+    def toast(self, msg):
+        self.toasts.append(msg)
+
+    def recording(self):
+        return self._rec_cb is not None
+
+    def record(self, path, on, max_s=180, clean=False, wave=True):
+        self._rec_path = path
+        self._rec_cb = on
+        on("rec", 0)
+
+    def record_stop(self):
+        cb = self._rec_cb
+        self._rec_cb = None
+        if cb:
+            cb("done", 12.0)
+
+    def transcribe(self, path, done, times=False):
+        self._jid += 1
+        ok_tr, txt, sents = self._tr_reply
+        done(ok_tr, txt, sents)
+        return self._jid
+
+    def llm_turn(self, req, on):
+        self._jid += 1
+        if self._llm_reply is None:
+            on("err", "offline")
+        else:
+            on("text", self._llm_reply)
+            on("done", "end_turn")
+        return self._jid
+
+    def cancel(self, job):
+        pass
+
+
+_tmp_dir = tempfile.mkdtemp(prefix="sketch-ui-test-")
+try:
+    dr = _FakeDraft()
+    done_called = []
+    fake_llm_reply = json.dumps({
+        "title": "Twilight Lighthouse",
+        "intent": "Dramatic twilight coastal oil painting with a tall stone lighthouse on the left and Mara on the right.",
+        "pins": [
+            {"gesture_id": "G1", "x": 0.25, "y": 0.45, "label": "stone lighthouse", "take_id": ""},
+            {"gesture_id": "G2", "x": 0.72, "y": 0.78, "label": "Mara", "take_id": "st1"},
+        ],
+    })
+    app = _FakeApp(_tmp_dir, (True, "Tall stone lighthouse here and Mara down here.", lh_sentences), fake_llm_reply)
+    scr = app.push(sketch_ui.SketchScreen, dr, lambda: done_called.append(True))
+
+    # 9a. Drawing a stroke auto-saves immediately into CreateDraft without any Done button
+    scr.event(Ev({"ev": "down", "x": 200, "y": 300}))
+    scr.event(Ev({"ev": "move", "x": 200, "y": 500}))
+    scr.event(Ev({"ev": "up", "x": 200, "y": 500}))
+    check("9a. single stroke auto-saves into CreateDraft immediately",
+          len(dr.sketch_strokes) == 1 and dr.sketch_dirty is True and dr.sketch_id == "", dr.sketch_strokes)
+
+    # 9b. Tap Talk -> draw stroke + quick tap Point (doesn't pollute strokes!) + Point-tool region -> Stop
+    scr.event(Ev({"ev": "tap", "hot": sketch_ui.HOT_MIC, "x": 500, "y": 44}))
+    check("9b. tapping Talk enters recording state", scr.rec_state == "recording", scr.rec_state)
+
+    # Draw a real stroke while recording
+    scr.event(Ev({"ev": "down", "x": 260, "y": 320}))
+    scr.event(Ev({"ev": "move", "x": 260, "y": 520}))
+    scr.event(Ev({"ev": "up", "x": 260, "y": 520}))
+    n_strokes_after_draw = len(scr.strokes)
+
+    # Quick tap (< 18 du) while recording in Thin tool -> becomes Point marker, NOT a ControlNet stroke
+    scr.event(Ev({"ev": "down", "x": 540, "y": 720}))
+    scr.event(Ev({"ev": "up", "x": 542, "y": 722}))
+    check("9c. quick tap while recording registers Point marker without adding ControlNet stroke",
+          len(scr.strokes) == n_strokes_after_draw and len(scr._temp_markers) == 1 and scr._temp_markers[0]["kind"] == "point",
+          (len(scr.strokes), scr._temp_markers))
+
+    # Switch to Point (Pin) tool while recording and circle a region -> dashed temp marker, no stroke pollution
+    scr.event(Ev({"ev": "tap", "hot": 13, "x": 450, "y": 950}))
+    scr.event(Ev({"ev": "down", "x": 480, "y": 200}))
+    scr.event(Ev({"ev": "move", "x": 560, "y": 200}))
+    scr.event(Ev({"ev": "move", "x": 560, "y": 280}))
+    scr.event(Ev({"ev": "up", "x": 480, "y": 280}))
+    check("9d. circling in Point mode while recording logs region highlight without adding stroke",
+          len(scr.strokes) == n_strokes_after_draw and len(scr._temp_markers) == 2 and scr._temp_markers[1]["kind"] == "region",
+          scr._temp_markers)
+
+    # Tap Stop -> transcribes + deciphers + places pins + updates intent + clears temp markers
+    scr.event(Ev({"ev": "tap", "hot": sketch_ui.HOT_MIC, "x": 500, "y": 44}))
+    check("9e. Stop deciphers narration into pins + prompt and clears temp markers",
+          scr.rec_state == "off" and len(scr._temp_markers) == 0 and len(dr.sketch_pins) == 2
+          and any(p["take_id"] == "st1" for p in dr.sketch_pins)
+          and "lighthouse" in dr.intent.lower(), (scr.rec_state, dr.sketch_pins, dr.intent))
+
+    # 9f. One tap of Undo reverts the whole narration batch (pins + prompt) while keeping drawn strokes
+    scr.event(Ev({"ev": "tap", "hot": 14, "x": 550, "y": 950}))
+    check("9f. single Undo reverts narration pins & prompt while preserving strokes",
+          len(dr.sketch_pins) == 0 and dr.intent == "" and len(dr.sketch_strokes) == n_strokes_after_draw,
+          (dr.sketch_pins, dr.intent, len(dr.sketch_strokes)))
+
+    # 9g. Tapping Back (‹) while still recording stops, deciphers offline fallback, auto-saves, and pops!
+    app._llm_reply = None   # force offline heuristic fallback
+    scr.event(Ev({"ev": "tap", "hot": sketch_ui.HOT_MIC, "x": 500, "y": 44}))
+    scr.event(Ev({"ev": "down", "x": 540, "y": 720}))
+    scr.event(Ev({"ev": "up", "x": 541, "y": 721}))
+    scr.event(Ev({"ev": "tap", "hot": HOT_BACK, "x": 44, "y": 44}))
+    check("9g. Back while recording deciphers (offline fallback), auto-saves, and pops to CreateScreen",
+          app.top() is None and bool(done_called) and bool(dr.intent.strip())
+          and any("(offline)" in t for t in app.toasts), (app.top(), done_called, dr.intent, app.toasts))
+finally:
+    import shutil
+    shutil.rmtree(_tmp_dir, ignore_errors=True)
+
 passed = sum(1 for x in ok if x)
 print("\n%d/%d passed" % (passed, len(ok)))
 sys.exit(0 if passed == len(ok) else 1)

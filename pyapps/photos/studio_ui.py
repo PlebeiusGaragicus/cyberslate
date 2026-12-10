@@ -1692,7 +1692,7 @@ class CreateScreen(Screen):
             bx, by_, brw, brh = draw_aspect_box(d, sk_x + sk_w / 2.0, y + 142.0, sk_w - 58.0, 210.0,
                                                 dr.width, dr.height, filled=False, stroke=1.8, fill_g=WHITE)
             d.text_box(SEMI, 11.5, bx + 4, by_ + brh / 2.0 - 16, brw - 8, 32, CENTRE, BLACK, "+ Sketch")
-            d.text_box(SANS, 8.8, sk_x + 12, y + row1_h - 62, sk_w - 24, 36, CENTRE, DARK, "Optional rough sketch")
+            d.text_box(SANS, 8.8, sk_x + 12, y + row1_h - 62, sk_w - 24, 36, CENTRE, DARK, "Sketch or narrate")
             d.hot(11, sk_x, y, sk_w, row1_h, 16)
         y += row1_h + 16
 
