@@ -33,6 +33,8 @@ import random
 import re
 from typing import Optional, TypedDict
 
+import skills
+
 LINES: list[str] = ["Strongly disagree", "Disagree", "Slightly disagree", "Neutral",
                     "Slightly agree", "Agree", "Strongly agree"]
 NEUTRAL_LINE = 3
@@ -69,6 +71,7 @@ class Said(TypedDict, total=False):
     move: int                     # their new line, if they stepped
     toward: int                   # (parse_turn only) MOVE: toward true (+1) or false (-1): Game.add makes it a move
     to: str                       # NEXT or ASK's name
+    diag: dict                    # Diagnose-Before-Speak headers (reflected_fairly, gap_reached, trigger_hit, commit)
 
 
 def line_no(name: str) -> Optional[int]:
@@ -88,13 +91,23 @@ TAG = re.compile(r"[*_(\[]*\b(NEXT|ASK|MOVE)\b[*_]*\s*:\s*[*_]*([A-Za-z][A-Za-z 
 END_TAG = re.compile(r"(^|[\s*_(\[])END[*_)\].]*\s*$")
 
 
+DIAG_HEAD = re.compile(r"^\s*(?:\*\*|__)?(REFLECTED_FAIRLY|GAP_REACHED|TRIGGER_HIT|COMMIT|STANCE|SCORES)(?:\*\*|__)?\s*[:=]\s*(.*)$", re.I)
+SPEAK_HEAD = re.compile(r"^\s*(?:\*\*|__)?SPEAK(?:\*\*|__)?\s*[:=]\s*", re.I)
+
+
 def parse_turn(text: str, who: str, names: list[str]) -> Said:
-    """A model's turn: its speech, and its NEXT/ASK/MOVE/END tags taken out of it, whether on lines of their own or
-    at the end of a line (2026-12-08: models put "ASK: Marcus" after the last sentence). A leading "Name:" is dropped.
-    MOVE is kept as the line asked for: the game applies step_toward."""
+    """A model's turn: its speech, Diagnose-Before-Speak headers, and NEXT/ASK/MOVE/END tags taken out of it,
+    whether on lines of their own or at the end of a line. A leading "Name:" is dropped.
+    MOVE is kept as the line asked for: the game applies step_toward and belief-revision guardrails."""
     s: Said = {"who": who}
+    diag: dict = {}
     keep: list[str] = []
     for ln in text.strip().splitlines():
+        dm = DIAG_HEAD.match(ln)
+        if dm:
+            diag[dm.group(1).lower()] = dm.group(2).strip()
+            continue
+        ln = SPEAK_HEAD.sub("", ln)
         while True:
             m = TAG.search(ln)
             if m:
@@ -114,11 +127,16 @@ def parse_turn(text: str, who: str, names: list[str]) -> Said:
             if e: s["to"] = "END"; ln = ln[:e.start()].rstrip(); continue
             break
         if ln.strip(): keep.append(ln)
+    if diag:
+        s["diag"] = diag
     speech = "\n".join(keep).strip()
     speech = re.sub(r"^\**%s\**\s*:\s*" % re.escape(who), "", speech)
-    if "move" not in s:                       # (a step said but not tagged: "I'm stepping to Neutral")
+    if "move" not in s and "toward" not in s:     # (a step said but not tagged: "I'm stepping to/toward Neutral")
         m = SAID_MOVE.search(speech)
-        if m and not re.search(r"\b(not|n't|never)\W+(\w+\W+){0,3}$", speech[:m.start()]): s["move"] = line_no(m.group(1)) or 0
+        if m and not re.search(r"\b(not|n't|never)\W+(\w+\W+){0,3}$", speech[:m.start()]):
+            ln_i = line_no(m.group(1))
+            if ln_i is not None:
+                s["move"] = ln_i
     if ("move" in s or "toward" in s) and STAYING.search(speech[-300:]) and not SAID_MOVE.search(speech):
         s.pop("move", None); s.pop("toward", None)     # ("I think I stay where I am" + a MOVE tag: the words win)
     speech = re.sub(r"[*_]*[(\[][^()\[\]]*\bsteps?\b[^()\[\]]*[)\]][*_]*\s*", "", speech)   # (not spoken)
@@ -133,7 +151,7 @@ STAYING = re.compile(r"\b(I'?m staying|I stay|I'll stay|I'm going to stay|stayin
 
 
 SAID_MOVE = re.compile(r"(?:\b(?:I'm|I am|I'll|I will|I'm gonna|I'm going to|gonna|I)\s+(?:\w+\s+)?(?:step(?:ping)?|mov(?:e|ing))|"
-                       r"[*(_\[]\s*steps)\s+(?:one\s+line\s+)?(?:back\s+|down\s+|over\s+|up\s+)?(?:to|onto)\s+(?:the\s+)?(%s)\b"
+                       r"[*(_\[]\s*steps)\s+(?:one\s+line\s+|a\s+line\s+)?(?:back\s+|down\s+|over\s+|up\s+|in\s+)?(?:to|onto|towards?)\s+(?:the\s+)?(%s)\b"
                        % "|".join(LINES), re.I)   # (and a stage direction: "*(steps one line to Neutral)*")
 
 
@@ -206,10 +224,11 @@ def transcript(said: list[Said]) -> str:
     return "\n".join(out)
 
 
-def turn_request(claim: str, where: dict[str, int], said: list[Said], direction: str) -> str:
-    """The user message for any turn: the claim, where people stand, everything said, and what's asked now."""
-    return ("The claim: \"%s\"\nWhere people stand now: %s.\n\nWhat has been said so far:\n%s\n\n%s"
-            % (claim, standing(where), transcript(said) or "(nothing yet)", direction))
+def turn_request(claim: str, where: dict[str, int], said: list[Said], direction: str, commitments: str = "") -> str:
+    """The user message for any turn: the claim, where people stand, active commitments, everything said, and direction."""
+    cm = ("\n" + commitments + "\n") if commitments else ""
+    return ("The claim: \"%s\"\nWhere people stand now: %s.%s\nWhat has been said so far:\n%s\n\n%s"
+            % (claim, standing(where), cm, transcript(said) or "(nothing yet)", direction))
 
 
 # ---- the facilitator's welcome: three claims to choose from ------------------------------------------------------
@@ -434,17 +453,27 @@ def participant_system(card: Card, others: list[str]) -> str:
         "labelled, or when the facilitator keeps pushing you toward a side, stepping one line further out, away from the "
         "push, is a natural human response, out of pride or principle. Take that step unless you are unusually open, "
         "and say why.\n"
-        "- The lines measure how sure you are as well as which way you lean. [DIRECTION] If you find yourself "
-        "admitting that your reasons are thinner than you thought, that is honestly a step toward Neutral, and real "
-        "people take it without shame. But Neutral is not wisdom, only a line: if the other side's case turns out "
-        "weaker than you expected, or questioning shows you why you believe what you do, you may end as sure or surer, "
-        "and say so. Most people move once or twice in a whole game, or not at all; one line at a time.\n%s"
+        "- The lines measure how sure you are as well as which way you lean. [DIRECTION] Stepping one line in (for "
+        "example from Strongly agree to Agree) does NOT mean abandoning your belief — it simply reflects an honest "
+        "qualifier when someone squarely hits one of your listed gaps or 'what would honestly move you'. Real people "
+        "take that one-line calibration without shame. But Neutral is not wisdom, only a line: if the other side's "
+        "case turns out weaker than you expected, or questioning shows you why you believe what you do, you may end "
+        "as sure or surer, and say so. Most people move once or twice in a whole game, or not at all; one line at a time.\n%s"
         "- If the facilitator seems to be on one side, you notice it, and it makes you guarded.\n"
         "- If asked to put someone else's reasons in your own words, do it as fairly as you honestly can.\n\n"
-        "How a turn ends: if you step one line, say aloud why, and write a last line \"MOVE: toward true\" (one line "
-        "toward Strongly agree: you find the claim more true) or \"MOVE: toward false\" (one line toward Strongly "
-        "disagree: you find it more false, or less true). Check it against the claim's exact words before you write it. If you put a question to another participant, write a last line like \"ASK: Sam\" with their "
-        "name. These lines are never spoken."
+        "DIAGNOSE BEFORE SPEAKING (start every reply with these exact 5 lines; ONLY SPEAK is read aloud):\n"
+        "REFLECTED_FAIRLY: yes | no\n"
+        "GAP_REACHED: none | partial | direct  (direct = they respectfully hit one of your listed gaps or 'what would honestly move you', showing a genuine limit to your current line)\n"
+        "TRIGGER_HIT: none | mild | strong\n"
+        "COMMIT: <one short phrase of the key ground/concession you are stating now, or none>\n"
+        "SPEAK: <your natural 1-4 sentence spoken turn, <=80 words>\n\n"
+        "How a turn ends: when REFLECTED_FAIRLY is yes AND GAP_REACHED is direct (they genuinely hit your listed gap "
+        "or 'what would honestly move you' without gloating), DO take one honest step toward Neutral without shame, "
+        "say aloud why, and write a last line \"MOVE: toward false\" (if on the Agree side) or \"MOVE: toward true\" "
+        "(if on the Disagree side). If TRIGGER_HIT is strong and makes you dig in, write the move further out. Never "
+        "move toward Neutral if GAP_REACHED is none or if you feel pushed/mocked. Check the direction against the "
+        "claim's exact words before writing MOVE. If you put a question to another participant, write a last line like "
+        "\"ASK: Sam\" with their name. These lines are never spoken."
         % (c.get("name", "?"), c.get("who", ""), ", ".join(LINES), ", ".join(others), PLAYER, "in character",
            c.get("line", LINES[NEUTRAL_LINE]), means(LINES.index(c["line"]) if c.get("line") in LINES else NEUTRAL_LINE), lst("stated_reasons"), lst("talking_points"), c.get("ground", "?"),
            c.get("load_bearing", ""), c.get("buttress", "") or "nothing else", c.get("would_move", "") or
@@ -473,6 +502,10 @@ def coach_system() -> str:
         "and why, which counts as a success too; if they were steelmanning, judge whether people who truly hold that "
         "line would recognise their best case in it, and don't fault them for staying on it. Praise what was good without inflating it. On values and definitions never say which side of "
         "the claim is right.\n\n"
+        "DIAGNOSE BEFORE SPEAKING (start with these exact 2 hidden lines; ONLY SPEAK is read aloud):\n"
+        "STANCE: absolutist | multiplist | evaluativist  (Kuhn's epistemic level shown by the user: absolutist=certain/dogmatic, multiplist='everyone has their own truth', evaluativist=weighs reasons & evidence comparatively)\n"
+        "SCORES: method=N reflection=N depth=N calibration=N  (each 1=weak to 4=strong: method=asked how people know vs lecturing/fact-dumping; reflection=OARS/Rapoport fair restatement; depth=reached load-bearing grounds & disconfirmation; calibration=honest confidence & willingness to revise)\n"
+        "SPEAK: <your warm, specific spoken debrief under 340 words>\n"
         "If the user found something they don't know (a question they couldn't answer about the subject itself), end "
         "with a last line APORIA: and that gap as one question a lesson could answer. It is never spoken.")
 
@@ -512,6 +545,7 @@ class Game:
         self.where = {n: LINES.index(c["line"]) for n, c in self.cards.items()}   # (parse_cast made each one of LINES)
         if seat != "facilitator": self.where[PLAYER] = NEUTRAL_LINE if player_line is None else player_line
         self.paths = {n: [i] for n, i in self.where.items()}
+        self.commitments = skills.CommitmentStore()
         self.said, self.closing, self.closed_at, self.over = [], False, 0, False
 
     def people(self) -> list[str]:
@@ -522,9 +556,20 @@ class Game:
         return who == PLAYER or (who == FACILITATOR and self.seat == "facilitator")
 
     def add(self, s: Said) -> None:
-        """What someone said: their move applied (one line at a time) and kept on their path."""
+        """What someone said: diagnostic commitments recorded, belief-revision guardrails checked, move applied."""
         who = s.get("who", "")
+        diag = s.get("diag") if isinstance(s.get("diag"), dict) else {}
+        if who and diag:
+            self.commitments.record(who, diag)
         if who not in self.where: s.pop("move", None); s.pop("toward", None)   # (the facilitator stands on no line)
+        if who in self.cards and ("toward" in s or "move" in s):
+            cur = self.where[who]
+            prop = s.get("toward") if "toward" in s else (1 if s["move"] > cur else -1 if s["move"] < cur else 0)
+            allowed, _why = skills.govern_participant_move(self.cards[who], diag, cur, prop, NEUTRAL_LINE)
+            if allowed is None:
+                s.pop("move", None); s.pop("toward", None)
+            else:
+                s["toward"] = allowed; s.pop("move", None)
         if "toward" in s:
             t = s.pop("toward")
             s["move"] = max(0, min(len(LINES) - 1, self.where[who] + t))

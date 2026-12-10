@@ -45,7 +45,19 @@ HOT_SEND, HOT_RATE, HOT_RIGHT, HOT_WORDS, HOT_DONE = 2, 3, 4, 6, 7   # (a subcla
 PACE = float(os.environ.get("SPECTRUM_PACE", "0.25"))   # seconds a word, to read words that can't be heard (tests: 0)
 HEARD = [t for t in os.environ.get("SPECTRUM_HEARD", "").split("|") if t]   # (tests only: what each hold "hears")
 PREOPEN_S = 90                              # a recording opened for the user's turn, given up after this long unused
-TAGS = re.compile(r"^\W*(NEXT|ASK|MOVE|END|APORIA|VERDICT)\b", re.I | re.M)
+TAGS = re.compile(
+    r"^\s*(?:\*\*|__)?(?:NEXT|ASK|MOVE|END|APORIA|VERDICT|SOLO|LAST_TURN|SCHEME|PROBE_TARGET|"
+    r"REFLECTED_FAIRLY|GAP_REACHED|TRIGGER_HIT|STANCE|SCORES|COMMIT)\b.*$",
+    re.I | re.M,
+)
+SPEAK_TAG = re.compile(r"^\s*(?:\*\*|__)?SPEAK(?:\*\*|__)?\s*[:=]\s*", re.I | re.M)
+
+
+def spoken_stream(text: str) -> str:
+    """Strip Diagnose-Before-Speak headers and trailing control tags from a streaming buffer before TTS prefetch."""
+    t = TAGS.sub("", text or "")
+    t = SPEAK_TAG.sub("", t)
+    return t.strip()
 
 
 def sentences(text: str) -> "list[str]":
@@ -135,6 +147,8 @@ class Stage(kit.KitScreen):
         if not ss or self.app.preview:
             self.app.after(max(1.0, PACE * len(text.split())), lambda: gen == self.gen and then()); return
         vo = self.vo(who)
+        if hasattr(vo, "clear_error"):
+            vo.clear_error()
         vo.want(ss)
         self.speaking = who
 
@@ -181,9 +195,7 @@ class Stage(kit.KitScreen):
             if w == "text":
                 buf.append(v)
                 if voiced and not self.app.preview:
-                    t = "".join(buf)
-                    m = TAGS.search(t)
-                    if m: t = t[:m.start()]
+                    t = spoken_stream("".join(buf))
                     cut = max(t.rfind(". "), t.rfind("? "), t.rfind("! "))
                     if cut > seen[0]:
                         ss = sentences(t[:cut + 1])

@@ -30,10 +30,13 @@ import re
 import time
 
 import slate
-from slate import BLACK, BOLD, DARK, DH, DW, GRAY, LEFT, LIGHT, MARGIN, RIGHT, SANS, SEMI, WHITE, Draw, Ev
+from slate import BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, LEFT, LIGHT, MARGIN, PALE, RIGHT, SANS, SEMI, WHITE, Draw, Ev
 
+import skills
 import spectrum as sp
 import stage
+
+SPECTRUM_DIMS = (("method", "Method"), ("reflection", "Reflect"), ("depth", "Depth"), ("calibration", "Calib"))
 
 HOT_ACADEMY, HOT_AGAIN, HOT_CLAIM0, HOT_LINE0 = 11, 12, 20, 30
 W = DW - 2 * MARGIN
@@ -63,6 +66,8 @@ class Square(stage.Stage):
         self.pre: "dict | None" = None   # the next agent's turn, asked for ahead: {"key", "who", "direction", "text", "status", "job", "again"}
         self.waiting = False      # the game waits for self.pre
         self.coach = ""
+        self.stance = ""
+        self.scores: "dict[str, int]" = {}
         self.gap = ""             # the coach's APORIA line
         self.sent_ = False
         self.file = ""
@@ -174,7 +179,7 @@ class Square(stage.Stage):
         """WHO's next turn asked for (self.pre); AGAIN: a note added when it stepped out of the game."""
         g = self.game
         if self.pre and self.pre is not None and self.pre.get("status") == "running" and not again: self.drop_pre()
-        user = sp.turn_request(g.claim, g.where, g.said, direction) + (("\n\n" + again) if again else "")
+        user = sp.turn_request(g.claim, g.where, g.said, direction, g.commitments.render()) + (("\n\n" + again) if again else "")
         p = {"key": key, "who": who, "direction": direction, "text": "", "status": "running", "again": again}
         self.pre = p
         gen = self.gen
@@ -272,11 +277,24 @@ class Square(stage.Stage):
         self.busy = ""
         if not ok: self.coach = "The coach couldn't be reached (%s)." % text
         else:
-            m = re.search(r"^\W*APORIA:\s*(.+)$", text, re.M)
-            self.gap = " ".join(m.group(1).split()) if m else ""
-            self.coach = re.sub(r"[*_#`]+", "", text[:m.start()] if m else text).strip()
+            tags, body = skills.parse_diag_headers(text)
+            self.gap = " ".join((tags.get("aporia") or "").split())
+            st = (tags.get("stance") or "").strip().lower()
+            self.stance = next((x for x in ("evaluativist", "multiplist", "absolutist") if x in st), "")
+            self.scores = skills.parse_kv_scores(tags.get("scores", ""), ("method", "reflection", "depth", "calibration"), 1, 4)
+            self.coach = re.sub(r"[*_#`]+", "", body).strip()
             self.say("Coach", self.coach, lambda: None)
-        self.app.logm("spectrum: the coach's debrief (%d words)%s" % (len(self.coach.split()), ", an aporia" if self.gap else ""))
+            try:
+                g = self.game
+                skills.SkillStore(self.app.data).record_spectrum(
+                    g.claim if g else self.claim, self.scores, self.stance, self.gap
+                )
+            except Exception:
+                pass
+        self.app.logm("spectrum: the coach's debrief (%d words)%s%s" % (
+            len(self.coach.split()), ", an aporia" if self.gap else "",
+            ", stance=%s" % self.stance if self.stance else "",
+        ))
         self.save()
         self.app.redraw()
 
@@ -297,8 +315,9 @@ class Square(stage.Stage):
         if not self.file or not g: return
         os.makedirs(os.path.dirname(self.file), exist_ok=True)
         with open(self.file, "w", encoding="utf-8") as f:
-            json.dump({"claim": g.claim, "cast": g.cast, "said": g.said, "paths": g.paths, "coach": self.coach,
-                       "aporia": self.gap}, f, ensure_ascii=False, indent=1)
+            json.dump({"claim": g.claim, "cast": g.cast, "said": g.said, "paths": g.paths,
+                       "commitments": g.commitments.to_dict(), "scores": self.scores, "stance": self.stance,
+                       "coach": self.coach, "aporia": self.gap}, f, ensure_ascii=False, indent=1)
 
     # ---- what's on the screen ----
 
@@ -316,6 +335,19 @@ class Square(stage.Stage):
             for n, p in g.paths.items():
                 d.text_wrap(SANS, 9, MARGIN, y, W, 1, 0, LEFT, DARK, "%s: %s" % ("You" if n == sp.PLAYER else n, " \u2192 ".join(sp.LINES[i] for i in p)))
                 y += 30
+            if self.scores:
+                pw = (W - 24.0) / 4.0
+                for idx, (k, lbl) in enumerate(SPECTRUM_DIMS):
+                    px = MARGIN + idx * (pw + 8.0)
+                    v = self.scores.get(k, 0)
+                    d.round_rect(px, y + 4, pw, 58, 12, PALE if v < 3 else WHITE)
+                    d.round_frame(px, y + 4, pw, 58, 12, 1.5, BLACK if v >= 3 else GRAY)
+                    d.text_box(SEMI, 8.0, px + 4, y + 8, pw - 8, 22, CENTRE, GRAY, lbl)
+                    d.text_box(BOLD, 9.2, px + 4, y + 32, pw - 8, 24, CENTRE, BLACK, "%d/4" % v if v else "-")
+                y += 68
+            if self.stance:
+                d.text_box(SANS, 8.5, MARGIN, y, W, 26, LEFT, GRAY, "Epistemic stance: %s" % self.stance.title())
+                y += 28
         else:
             d.text_wrap(SANS, 9, MARGIN, y, W, 1, 0, LEFT, GRAY, "   ".join("%s: %s" % ("You" if n == sp.PLAYER else n, sp.LINES[i]) for n, i in g.where.items()))
             y += 32
@@ -386,10 +418,8 @@ class Square(stage.Stage):
             self.choose(self.welcome["claims"][hot - HOT_CLAIM0]); return
         if HOT_LINE0 <= hot < HOT_LINE0 + len(sp.LINES): self.stand(hot - HOT_LINE0); return
         if hot == HOT_ACADEMY and self.gap and not self.sent_:
-            a.hand(ACADEMY, {"kind": "question", "q": self.gap, "from": "agora", "mode": "spectrum"})
             self.sent_ = True
-            a.logm("agora: an aporia to the Academy (spectrum)")
-            a.toast("In the Academy: Plato has your question")
+            skills.send_aporia_to_academy(a, self.gap, "spectrum", self.claim)
             a.redraw(); return
         if hot == HOT_AGAIN:
             self.hush()

@@ -24,13 +24,17 @@ sessions/YYYY-MM-DD-HHMMSS.jsonl (the old calls: kit.CallScreen's log); stage.js
 import os
 
 import kit
-from slate import BLACK, BOLD, CENTRE, DARK, DW, GRAY, HEADER_H, HOT_BACK, LEFT, MARGIN, SANS, WHITE, Draw, Ev, Screen
+from slate import BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT, MARGIN, PALE, RIGHT, SANS, SEMI, WHITE, Draw, Ev, Screen
 
 import modes
 from modes import Mode
+import skills
 
 HOT_MODE0: int = 10                         # a mode's card is touch area HOT_MODE0 + its number
 HOT_ACADEMY: int = 1                        # the aporia band's To the Academy
+HOT_SKILLS: int = 2                         # Home's deliberate-practice Focus / Skills card
+HOT_REMATCH0: int = 30                      # SkillsScreen rematch buttons
+HOT_APORIA0: int = 50                       # SkillsScreen 1-tap Build lesson buttons
 CARD_H: float = 132.0                       # a card's height, in design units (the screen is 758 x 1024)
 CARD_GAP: float = 20.0
 BAND_H: float = 196.0                       # the aporia band's height
@@ -55,6 +59,31 @@ class Home(Screen):
             d.text_box(SANS, 10, MARGIN + 30, y + 72, DW - 2 * MARGIN - 60, 42, LEFT, DARK, m["line"])
             d.hot(HOT_MODE0 + i, MARGIN, y, DW - 2 * MARGIN, CARD_H, 26)
             y += CARD_H + CARD_GAP
+
+        # Deliberate-practice Focus card (shown once the user has completed >=1 session)
+        st = skills.SkillStore(a.data)
+        tot = st.total_sessions()
+        if tot > 0:
+            fe = st.focus_edge()
+            fh = 154.0
+            d.round_rect(MARGIN, y + 6, DW - 2 * MARGIN, fh, 22, PALE)
+            d.round_frame(MARGIN, y + 6, DW - 2 * MARGIN, fh, 22, 2, BLACK)
+            if fe:
+                _, lbl, ewma, tip = fe
+                d.text_box(SEMI, 8.8, MARGIN + 24, y + 18, DW - 2 * MARGIN - 72, 26, LEFT, GRAY,
+                           "PRACTICE FOCUS · %d SESSION%s" % (tot, "" if tot == 1 else "S"))
+                d.text_box(BOLD, 11.5, MARGIN + 24, y + 46, DW - 2 * MARGIN - 72, 34, LEFT, BLACK,
+                           "%s (%.1f/4)" % (lbl, ewma))
+                d.text_wrap(SANS, 9.0, MARGIN + 24, y + 84, DW - 2 * MARGIN - 76, 2, 0, LEFT, DARK, tip)
+            else:
+                d.text_box(BOLD, 11.5, MARGIN + 24, y + 42, DW - 2 * MARGIN - 72, 34, LEFT, BLACK,
+                           "Practice skills & aporias")
+                d.text_box(SANS, 9.5, MARGIN + 24, y + 82, DW - 2 * MARGIN - 72, 28, LEFT, DARK,
+                           "%d session%s completed" % (tot, "" if tot == 1 else "s"))
+            d.text_box(BOLD, 14, DW - MARGIN - 54, y + 6, 36, fh, RIGHT, BLACK, "›")
+            d.hot_shape(HOT_SKILLS, MARGIN, y + 6, DW - 2 * MARGIN, fh, MARGIN, y + 6, DW - 2 * MARGIN, fh, 22)
+            y += fh + 22
+
         why = "" if a.preview else "Talking needs a headset connected for calls" if a.mic() <= 0 else "It needs Wi-Fi" if not a.wifi()[1] else ""
         if why: d.text_wrap(SANS, 9.5, MARGIN, y + 6, DW - 2 * MARGIN, 2, 0, CENTRE, GRAY, why)   # (only when it can't: the user, 2026-12-05)
 
@@ -62,8 +91,108 @@ class Home(Screen):
         a = self.app
         if e.type != "tap": return
         if e.hot == HOT_BACK: a.close(); return
+        if e.hot == HOT_SKILLS: a.push(SkillsScreen); return
         i = e.hot - HOT_MODE0
         if 0 <= i < len(modes.STAGES): open_stage(a, modes.STAGES[i]["id"])
+
+
+class SkillsScreen(kit.KitScreen):
+    """Cross-session oral-reasoning profile: 8 skill meters, epistemic stance, Rematches, and 1-tap Aporia lessons."""
+    name = "debate_skills"
+    app: "Debate"
+
+    def draw(self, d: Draw) -> None:
+        st = skills.SkillStore(self.app.data)
+        w = DW - 2 * MARGIN
+        d.clear(WHITE)
+        d.header("Skills & practice")
+        y = HEADER_H + 18.0
+        s = st.data.get("sessions") or {}
+        summary = "Oral exam: %d · Street Epistemology: %d · Interview: %d" % (
+            s.get("exam", 0), s.get("spectrum", 0), s.get("interview", 0)
+        )
+        d.text_box(SANS, 9.0, MARGIN, y, w, 26, LEFT, GRAY, summary)
+        y += 30.0
+        stances = st.data.get("stances") or []
+        if stances:
+            d.text_box(SEMI, 9.0, MARGIN, y, w, 26, LEFT, DARK,
+                       "Recent epistemic stance: %s" % stances[-1].title())
+            y += 28.0
+
+        d.hline(MARGIN, DW - MARGIN, y + 2, 1.5, LIGHT)
+        y += 14.0
+
+        # 8 Observable oral-reasoning skill meters (2-column compact grid)
+        cw = (w - 16.0) / 2.0
+        rh = 66.0
+        for idx, (k, lbl, _tip) in enumerate(skills.SKILL_META):
+            col, row = idx % 2, idx // 2
+            x = MARGIN + col * (cw + 16.0)
+            ry = y + row * (rh + 10.0)
+            rec = st.data["skills"][k]
+            n = int(rec.get("n") or 0)
+            ewma = float(rec.get("ewma") or 0.0)
+            tr = {"up": "↑", "down": "↓"}.get(rec.get("trend", ""), "")
+            d.round_rect(x, ry, cw, rh, 14, WHITE)
+            d.round_frame(x, ry, cw, rh, 14, 1.5, BLACK if n else LIGHT)
+            d.text_box(SEMI, 8.4, x + 14, ry + 8, cw - 122, 26, LEFT, BLACK if n else GRAY, lbl)
+            val_txt = ("%.1f/4%s" % (ewma, tr)) if n else "—"
+            d.text_box(BOLD, 8.4, x + cw - 108, ry + 8, 94, 26, RIGHT, BLACK if n else GRAY, val_txt)
+            bx, bw = x + 14, cw - 28
+            d.round_rect(bx, ry + 44, bw, 10, 5, LIGHT)
+            if n and ewma > 0:
+                d.round_rect(bx, ry + 44, max(12.0, bw * min(1.0, ewma / 4.0)), 10, 5, BLACK)
+        y += 4 * (rh + 10.0) + 12.0
+
+        # Rematch theses (failed / revisions oral exams)
+        rems = st.data.get("rematches") or []
+        if rems and y + 110 < DH - 24:
+            d.text_box(SEMI, 9.2, MARGIN, y, w, 26, LEFT, GRAY, "Ready for rematch")
+            y += 28.0
+            for idx, r in enumerate(rems[:2]):
+                if y + 86 > DH - 24: break
+                th = str(r.get("thesis") or "")
+                bh = 82.0
+                bw = 152.0
+                d.round_rect(MARGIN, y, w, bh, 16, WHITE)
+                d.round_frame(MARGIN, y, w, bh, 16, 2, BLACK)
+                d.text_wrap(SANS, 8.8, MARGIN + 16, y + 12, w - bw - 34, 2, 0, LEFT, BLACK, "“%s”" % th)
+                d.small_button(HOT_REMATCH0 + idx, DW - MARGIN - bw - 12, y + 17, bw, 48, "Rematch", 1)
+                y += bh + 10.0
+
+        # Open aporias with 1-tap Build lesson
+        aps = [a for a in (st.data.get("open_aporias") or []) if not a.get("built")]
+        if aps and y + 110 < DH - 24:
+            d.text_box(SEMI, 9.2, MARGIN, y + 4, w, 26, LEFT, GRAY, "Knowledge gaps (aporias)")
+            y += 32.0
+            for idx, ap in enumerate(aps[:2]):
+                if y + 86 > DH - 24: break
+                q = str(ap.get("q") or "")
+                bh = 82.0
+                bw = 186.0
+                d.round_rect(MARGIN, y, w, bh, 16, WHITE)
+                d.round_frame(MARGIN, y, w, bh, 16, 2, BLACK)
+                d.text_wrap(SANS, 8.6, MARGIN + 16, y + 12, w - bw - 34, 2, 0, LEFT, DARK, q)
+                d.small_button(HOT_APORIA0 + idx, DW - MARGIN - bw - 12, y + 17, bw, 48, "Teach me")
+                y += bh + 10.0
+
+    def tap(self, hot: int, e: Ev) -> None:
+        st = skills.SkillStore(self.app.data)
+        rems = st.data.get("rematches") or []
+        if HOT_REMATCH0 <= hot < HOT_REMATCH0 + len(rems):
+            th = str(rems[hot - HOT_REMATCH0].get("thesis") or "")
+            if th:
+                from exam import Exam
+                self.app.push(Exam, None, th)
+            return
+        aps = [a for a in (st.data.get("open_aporias") or []) if not a.get("built")]
+        if HOT_APORIA0 <= hot < HOT_APORIA0 + len(aps):
+            ap = aps[hot - HOT_APORIA0]
+            q = str(ap.get("q") or "")
+            if q:
+                st.mark_aporia_built(q)
+                skills.send_aporia_to_academy(self.app, q, str(ap.get("mode") or "debate"), str(ap.get("context") or ""))
+                self.app.redraw()
 
 
 class Talk(kit.CallScreen):
@@ -158,6 +287,7 @@ def goto_spectrum(a: Debate) -> None: open_stage(a, "spectrum")     # (`debate:s
 def goto_exam(a: Debate) -> None: open_stage(a, "exam")             # (`debate:exam`)
 def goto_calls(a: Debate) -> None: a.push(Calls)                    # (`debate:calls`: tools/call-test.py)
 def goto_interview(a: Debate) -> None: open_stage(a, "interview")   # (`debate:interview`)
+def goto_skills(a: Debate) -> None: a.push(SkillsScreen)            # (`debate:skills`)
 
 
 def goto_talk(a: Debate, n: str = "0") -> None:
