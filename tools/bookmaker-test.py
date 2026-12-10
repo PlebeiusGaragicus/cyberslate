@@ -447,6 +447,75 @@ def test_fsrs_and_ask_helpers():
     print("  ok: FSRS deterministic scheduler, fragile re-checks, exam sync, Ask Plato parser")
 
 
+def test_tier2_learner_model_and_dag():
+    import learner
+    with tempfile.TemporaryDirectory() as td:
+        # Backwards-compatible v1 learner.json migration
+        with open(os.path.join(td, "learner.json"), "w") as f:
+            json.dump({"last": {}, "status": {"u1": "completed"}, "answered": {"u1": [3]}}, f)
+        store = learner.LearnerStore(td)
+        a1 = {
+            "id": "u1", "unit_id": "two-kinds-of-play", "title": "Playing to Win", "order": 1,
+            "question": "What separates finite from infinite play?",
+            "objectives": [
+                {"id": "o1", "bloom": "understand", "statement": "Distinguish finite from infinite play."},
+                {"id": "o2", "bloom": "apply", "statement": "Apply boundaries to a real contest."},
+            ],
+            "prerequisites": [],
+            "parts": [
+                {"id": "p1", "title": "Gym", "objectives": ["o1"], "flow": [{"kind": "check", "objective": "o1", "think": "Q1?", "look_for": "A1"}]},
+                {"id": "p2", "title": "Bounds", "objectives": ["o2"], "flow": [{"kind": "apply", "objective": "o2", "think": "Q2?", "look_for": "A2"}]},
+            ],
+        }
+        a2 = {
+            "id": "u2", "unit_id": "titles-power", "title": "Who Confers the Title?", "order": 2,
+            "question": "What is power?",
+            "objectives": [{"id": "o1", "bloom": "analyze", "statement": "Distinguish power from strength."}],
+            "prerequisites": ["two-kinds-of-play"],
+            "parts": [{"id": "p1", "title": "Power", "objectives": ["o1"], "flow": [{"kind": "check", "objective": "o1", "think": "Q3?", "look_for": "A3"}]}],
+        }
+        a3 = {
+            "id": "u3", "unit_id": "law-horizon", "title": "Law and Horizon", "order": 3,
+            "question": "Why does law work?",
+            "objectives": [{"id": "o1", "bloom": "evaluate", "statement": "Evaluate consent behind law."}],
+            "prerequisites": ["two-kinds-of-play", "titles-power"],
+            "parts": [{"id": "p1", "title": "Law", "objectives": ["o1"], "flow": []}],
+        }
+        shelf = [a1, a2, a3]
+
+        # Outer fringe: u1 is already completed -> u2 is Recommended next, u3 still missing u2!
+        assert store.missing_prereqs(a2, shelf) == []
+        assert [x["id"] for x in store.missing_prereqs(a3, shelf)] == ["u2"]
+        assert store.recommended_next(shelf)["id"] == "u2"
+        assert store.detour_prereq(a3, shelf)["id"] == "u2"
+
+        # Per-objective transitions: unseen -> exposed -> developing -> fragile -> developing -> mastered
+        store.record_exposed(a2, 0, now=1000)
+        assert store.objective_of(a2, "o1")["band"] == "exposed"
+        store.record_check(a2, {"part": 0, "kind": "check", "objective": "o1"},
+                           {"verdict": "explained", "attempts": 4, "fragile": True, "misconception": "power as force"}, now=1100)
+        rec = store.objective_of(a2, "o1")
+        assert rec["band"] == "fragile" and "power as force" in rec["active_misconceptions"]
+        store.record_review("u2", "o1", 3, now=50000)   # Good review moves fragile -> developing + resolves misconception!
+        rec = store.objective_of(a2, "o1")
+        assert rec["band"] == "developing" and not rec["active_misconceptions"] and "power as force" in rec["resolved_misconceptions"]
+        store.record_review("u2", "o1", 3, now=150000)  # Delayed Good retrieval promotes developing -> mastered!
+        assert store.objective_of(a2, "o1")["band"] == "mastered"
+        assert store.recommended_next(shelf)["id"] == "u3"
+
+        # ZPD Placement: pass all -> mastered; miss one -> returns exact missed part index
+        qs = learner.placement_questions(a1, limit=2)
+        assert len(qs) == 2 and qs[0]["obj_id"] != qs[1]["obj_id"]
+        passed, mp = store.record_placement(a1, [
+            {"obj_id": "o1", "part_idx": 0, "verdict": "correct", "misconception": ""},
+            {"obj_id": "o2", "part_idx": 1, "verdict": "misconception", "misconception": "length"},
+        ], now=200000)
+        assert not passed and mp == 1 and store.objective_of(a1, "o1")["band"] == "mastered"
+        passed2, _ = store.record_placement(a3, [{"obj_id": "o1", "part_idx": 0, "verdict": "correct", "misconception": ""}], now=200100)
+        assert passed2 and store.status_of("u3") == "mastered"
+    print("  ok: Tier 2 per-objective learner model, misconception lifecycle, DAG outer fringe, ZPD placement")
+
+
 if __name__ == "__main__":
     print("bookmaker-test.py:")
     b, i = test_stage0_index_and_quote_safety()
@@ -454,4 +523,5 @@ if __name__ == "__main__":
     test_end_to_end_compiler_and_surgical_repair(b, i)
     test_real_epub_if_present()
     test_fsrs_and_ask_helpers()
+    test_tier2_learner_model_and_dag()
     print("ALL PASSED")

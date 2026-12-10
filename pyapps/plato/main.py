@@ -34,9 +34,11 @@ from slate import (
     RICH_LOOSE, RICH_SERIF, RICH_TIGHT, RIGHT, SANS, SEMI, WHITE, Draw, Ev,
 )
 
+import agentkit
 import ask
 import builder
 import fsrs
+import learner
 import talk
 import voiceover
 
@@ -122,6 +124,9 @@ HOT_START = 40
 HOT_EXAM = 41
 HOT_OV_TAB0 = 42
 HOT_OV_TAB1 = 43
+HOT_TEST_OUT = 44                    # ZPD Diagnostic Placement ("Test out ›") on LessonOverview
+HOT_PL_DONTKNOW = 45                 # PlacementScreen "I don't know"
+HOT_PL_NEXT = 46                     # PlacementScreen "Next question" / "Start at Part N" / "Back to course"
 HOT_REV_SHOW = 50
 HOT_REV_RATE1 = 51                   # 51..54 (Again, Hard, Good, Easy)
 HOT_PAGE_PREV = 56
@@ -657,22 +662,27 @@ class SeriesScreen(kit.KitScreen):
 
         card_h = 166.0
         gap = 12.0
+        rec_art = self.app.model.recommended_next(arts)
         for idx in range(lo, hi):
             art = arts[idx]
+            summ = self.app.model.unit_summary(art)
+            miss_pre = self.app.model.missing_prereqs(art, arts)
+            is_rec = bool(rec_art and rec_art["id"] == art["id"])
             d.round_rect(MARGIN, y, W, card_h, 22, WHITE)
             d.round_frame(MARGIN, y, W, card_h, 22, 2.5, BLACK)
             num = "%02d" % (art.get("order") or (idx + 1))
             d.round_rect(MARGIN + 18, y + 14, 48, 36, 10, BLACK)
             d.text_box(BOLD, 10.5, MARGIN + 18, y + 14, 48, 36, CENTRE, WHITE, num)
             st_lbl = STATUS_LABEL.get(self.app.status_of(art["id"]), "")
-            st_w = (self.app.text_w(SEMI, 7.5, st_lbl) + 22.0) if st_lbl else 0.0
+            badge_lbl = st_lbl or ("Recommended" if is_rec else "")
+            badge_solid = (self.app.status_of(art["id"]) == "mastered") or (not st_lbl and is_rec)
+            st_w = (self.app.text_w(SEMI, 7.5, badge_lbl) + 22.0) if badge_lbl else 0.0
             d.text_box(BOLD, 13.5, MARGIN + 80, y + 12, W - 104 - st_w, 40, LEFT, BLACK, art["title"])
-            if st_lbl:
+            if badge_lbl:
                 bx = DW - MARGIN - 18 - st_w
-                is_m = (self.app.status_of(art["id"]) == "mastered")
-                d.round_rect(bx, y + 18, st_w, 28, 14, BLACK if is_m else WHITE)
-                d.round_frame(bx, y + 18, st_w, 28, 14, 1.5, BLACK if is_m else GRAY)
-                d.text_box(SEMI, 7.5, bx, y + 18, st_w, 28, CENTRE, WHITE if is_m else DARK, st_lbl)
+                d.round_rect(bx, y + 18, st_w, 28, 14, BLACK if badge_solid else WHITE)
+                d.round_frame(bx, y + 18, st_w, 28, 14, 1.5, BLACK if badge_solid else GRAY)
+                d.text_box(SEMI, 7.5, bx, y + 18, st_w, 28, CENTRE, WHITE if badge_solid else DARK, badge_lbl)
             d.text_wrap(SANS, 9.5, MARGIN + 22, y + 58, W - 44, 2, 0, LEFT, DARK, art["question"])
             at = self.app.progress.get(art["id"], 0)
             nst = len(art["steps"])
@@ -681,9 +691,18 @@ class SeriesScreen(kit.KitScreen):
                 "Part %d of %d" % (art["steps"][at]["part"] + 1, len(art["parts"])) if at > 0 else
                 "About %d min" % minutes(art)
             )
-            n_obj = len(art.get("objectives") or [])
-            foot = "%d parts · %s" % (len(art["parts"]), where)
-            if n_obj: foot = "%d objectives · %s" % (n_obj, foot)
+            n_obj = summ["total"]
+            if miss_pre and not st_lbl:
+                p_ord = miss_pre[0].get("order") or 1
+                foot = "Builds on Lesson %02d · %s" % (p_ord, where)
+            elif summ["fragile"] > 0:
+                foot = "%d fragile · %d/%d mastered · %s" % (summ["fragile"], summ["mastered"], n_obj, where)
+            elif summ["mastered"] > 0 or summ["developing"] > 0:
+                tail = "" if (where == st_lbl and summ["mastered"] >= n_obj > 0) else (" · " + where)
+                foot = "%d/%d mastered · %d parts%s" % (summ["mastered"], n_obj, len(art["parts"]), tail)
+            else:
+                foot = "%d parts · %s" % (len(art["parts"]), where)
+                if n_obj: foot = "%d obj · %s" % (n_obj, foot)
             d.text_box(SANS, 8.5, MARGIN + 22, y + card_h - 34, W - 44, 24, LEFT, GRAY, foot)
             d.hot_shape(HOT_ITEM0 + idx, MARGIN, y, W, card_h, MARGIN, y, W, card_h, 22)
             y += card_h + gap
@@ -783,8 +802,10 @@ class LessonOverview(kit.KitScreen):
             y += 26
         objs = [o for o in (self.art.get("objectives") or []) if isinstance(o, dict) and o.get("statement")]
         parts = self.art["parts"]
+        can_place = (self.app.status_of(self.art["id"]) not in ("completed", "mastered")
+                     and bool(learner.placement_questions(self.art, limit=2)))
         if objs:
-            # Clean 2-tab bar: Contents (N) | Objectives (M)
+            # Clean 2-tab bar: Contents (N) | Objectives (M)  [+ right-aligned 'Test out ›' ZPD diagnostic]
             tab_h = 44.0
             tw0 = self.app.text_w(BOLD, 10, "Contents (%d)" % len(parts)) + 24.0
             tw1 = self.app.text_w(BOLD, 10, "Objectives (%d)" % len(objs)) + 24.0
@@ -792,6 +813,13 @@ class LessonOverview(kit.KitScreen):
                        "Contents (%d)" % len(parts))
             d.text_box(BOLD if self.tab == 1 else SANS, 10, MARGIN + tw0 + 18, y, tw1, tab_h, LEFT, BLACK if self.tab == 1 else GRAY,
                        "Objectives (%d)" % len(objs))
+            if can_place:
+                pl_txt = "Test out ›"
+                pl_w = self.app.text_w(SEMI, 8.2, pl_txt) + 22.0
+                pl_x = DW - MARGIN - pl_w
+                d.round_frame(pl_x, y + 6, pl_w, 30, 15, 1.5, BLACK)
+                d.text_box(SEMI, 8.2, pl_x, y + 6, pl_w, 30, CENTRE, BLACK, pl_txt)
+                d.hot_shape(HOT_TEST_OUT, pl_x - 6, y, pl_w + 12, tab_h, pl_x, y + 6, pl_w, 30, 15)
             d.hline(MARGIN, DW - MARGIN, y + tab_h, 1.5, LIGHT)
             if self.tab == 0:
                 d.hline(MARGIN, MARGIN + tw0 - 14, y + tab_h - 1.5, 3.5, BLACK)
@@ -803,40 +831,53 @@ class LessonOverview(kit.KitScreen):
         else:
             d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
             y += 14
-            d.text_box(SEMI, 9.5, MARGIN, y, W, 28, LEFT, GRAY, "Lesson contents (tap any part to jump in)")
+            d.text_box(SEMI, 9.5, MARGIN, y, W - (130 if can_place else 0), 28, LEFT, GRAY, "Lesson contents (tap any part to jump in)")
+            if can_place:
+                pl_txt = "Test out ›"
+                pl_w = self.app.text_w(SEMI, 8.2, pl_txt) + 22.0
+                pl_x = DW - MARGIN - pl_w
+                d.round_frame(pl_x, y - 2, pl_w, 30, 15, 1.5, BLACK)
+                d.text_box(SEMI, 8.2, pl_x, y - 2, pl_w, 30, CENTRE, BLACK, pl_txt)
+                d.hot_shape(HOT_TEST_OUT, pl_x - 6, y - 6, pl_w + 12, 38, pl_x, y - 2, pl_w, 30, 15)
             y += 34
 
         at = self.app.progress.get(self.art["id"], 0)
         cur_part = self.art["steps"][at]["part"] if 0 < at < len(self.art["steps"]) else (len(self.art["parts"]) if at >= len(self.art["steps"]) else -1)
 
         if self.tab == 1 and objs:
-            # Render ALL Learning Objectives cleanly first (Bloom pill + full untruncated statement), paginated if >1 page
+            # Render ALL Learning Objectives with live mastery band pills + active misconceptions, paginated if >1 page
             bot_lim = DH - 148.0
-            cards: "list[tuple[str, str, str]]" = []
+            cards: "list[tuple[str, str, str, str, str]]" = []
             for idx, ob in enumerate(objs):
-                cards.append((str(ob.get("bloom") or "understand").upper(), "Objective %d" % (idx + 1), str(ob["statement"]).strip()))
+                rec = self.app.model.objective_of(self.art, ob["id"])
+                band = str(rec.get("band") or "unseen")
+                misc = (rec.get("active_misconceptions") or [""])[0]
+                cards.append((str(ob.get("bloom") or "understand").upper(), "Objective %d" % (idx + 1),
+                              str(ob["statement"]).strip(), band, misc))
             eu = (self.art.get("enduring_understanding") or "").strip()
             if eu:
-                cards.append(("BIG IDEA", "", eu))
+                cards.append(("BIG IDEA", "", eu, "", ""))
 
-            # Greedy page packing so nothing is ever clipped or silently dropped
             st_pt = 9.0
             lh = self.app.line_h(SANS, st_pt)
-            pages: "list[list[tuple[str, str, str, int, float]]]" = [[]]
+            pages: "list[list[tuple[str, str, str, str, str, int, float]]]" = [[]]
             cur_h = 0.0
             avail = max(200.0, bot_lim - y)
-            for tag, sub, txt in cards:
+            for tag, sub, txt, band, misc in cards:
                 nl = min(6, self.app.text_lines(SANS, st_pt, W - 24, txt))
-                ch = (32.0 + nl * lh + 16.0) if tag == "BIG IDEA" else (28.0 + nl * lh + 14.0)
+                m_txt = ("Watch out: " + misc) if misc else ""
+                mnl = min(2, self.app.text_lines(SEMI, 8.0, W - 8, m_txt)) if m_txt else 0
+                mh = (mnl * self.app.line_h(SEMI, 8.0) + 4.0) if mnl else 0.0
+                ch = (32.0 + nl * lh + 16.0) if tag == "BIG IDEA" else (28.0 + nl * lh + 14.0 + mh)
                 if pages[-1] and cur_h + ch > avail:
                     pages.append([])
                     cur_h = 0.0
-                pages[-1].append((tag, sub, txt, nl, ch))
+                pages[-1].append((tag, sub, txt, band, m_txt, nl, ch))
                 cur_h += ch + 8.0
 
             np = len(pages)
             self.part_page = max(0, min(self.part_page, np - 1))
-            for k, (tag, sub, txt, nl, ch) in enumerate(pages[self.part_page]):
+            for k, (tag, sub, txt, band, misc, nl, ch) in enumerate(pages[self.part_page]):
                 if tag == "BIG IDEA":
                     d.round_rect(MARGIN, y, W, ch, 14, PALE)
                     d.round_frame(MARGIN, y, W, ch, 14, 1.5, LIGHT)
@@ -847,7 +888,23 @@ class LessonOverview(kit.KitScreen):
                     d.round_rect(MARGIN, y + 2, bw, 24, 12, BLACK)
                     d.text_box(BOLD, 7.5, MARGIN, y + 2, bw, 24, CENTRE, WHITE, tag)
                     d.text_box(SEMI, 8.0, MARGIN + bw + 10, y + 2, 160, 24, LEFT, GRAY, sub)
-                    d.text_wrap(SANS, st_pt, MARGIN + 4, y + 30, W - 8, nl, 0, LEFT, BLACK, txt)
+                    if band and band != "unseen":
+                        blbl = learner.BAND_LABEL.get(band, band.title())
+                        blw = self.app.text_w(SEMI, 7.5, blbl) + 18.0
+                        blx = DW - MARGIN - blw
+                        if band == "mastered":
+                            d.round_rect(blx, y + 2, blw, 24, 12, BLACK)
+                            d.text_box(SEMI, 7.5, blx, y + 2, blw, 24, CENTRE, WHITE, blbl)
+                        elif band == "fragile":
+                            d.round_rect(blx, y + 2, blw, 24, 12, PALE)
+                            d.round_frame(blx, y + 2, blw, 24, 12, 1.8, BLACK)
+                            d.text_box(BOLD, 7.5, blx, y + 2, blw, 24, CENTRE, BLACK, blbl)
+                        else:
+                            d.round_frame(blx, y + 2, blw, 24, 12, 1.2, GRAY)
+                            d.text_box(SEMI, 7.5, blx, y + 2, blw, 24, CENTRE, DARK, blbl)
+                    ty_end = d.text_wrap(SANS, st_pt, MARGIN + 4, y + 30, W - 8, nl, 0, LEFT, BLACK, txt)
+                    if misc:
+                        d.text_wrap(SEMI, 8.0, MARGIN + 4, ty_end + 2, W - 8, 2, 0, LEFT, DARK, misc)
                     if k + 1 < len(pages[self.part_page]):
                         d.hline(MARGIN, DW - MARGIN, y + ch - 2, 1.0, LIGHT)
                 y += ch + 8.0
@@ -917,6 +974,8 @@ class LessonOverview(kit.KitScreen):
             self.tab, self.part_page = 0, 0; self.app.redraw(RD_FAST); return
         if hot == HOT_OV_TAB1:
             self.tab, self.part_page = 1, 0; self.app.redraw(RD_FAST); return
+        if hot == HOT_TEST_OUT:
+            self.app.push(PlacementScreen, self.art, self.shelf_key); return
         if hot == HOT_START:
             self.app.push(Lesson, self.art, None, "", self.shelf_key); return
         if hot == HOT_EXAM:
@@ -1239,6 +1298,7 @@ class Lesson(kit.KitScreen):
         if not self.app.preview and i < len(self.st):
             self.app.keep_progress(self.art["id"], i)
             self.app.touch_lesson(self.art, self.shelf_key, i)
+            self.app.model.record_exposed(self.art, self.st[i]["part"])
         if i >= len(self.st):
             self.state = "end"
             self.app.logm("the end: Socrates' questions")
@@ -1322,6 +1382,10 @@ class Lesson(kit.KitScreen):
         log_why = "answering the pause" if mode == "answer" else ("unpacking the quote" if mode == "quote" else "a raised hand")
         self.app.logm("step %d: %s" % (step_idx, log_why))
 
+        def on_turn(outcome: dict) -> None:
+            if mode == "answer" and isinstance(outcome, dict):
+                self.app.model.record_check(self.art, self.st[step_idx], outcome)
+
         def mark_answered(outcome=None) -> None:
             if mode != "answer": return
             if isinstance(outcome, dict) and not outcome.get("resolved"):
@@ -1332,7 +1396,14 @@ class Lesson(kit.KitScreen):
                 self.app.deck.enroll_fragile(self.art, self.st[step_idx], step_idx,
                                              outcome.get("misconception", ""))
 
-        self.app.push(talk.Talk, self.art, step_idx, mode, initial_question, mark_answered)
+        prereq = self.app.model.detour_prereq(self.art, self.app.shelf_arts_of(self.art)) if mode == "answer" else None
+
+        def on_detour(p_art: dict) -> None:
+            self.app.logm("lesson: detour to prerequisite %s" % p_art["id"])
+            self.app.push(LessonOverview, p_art, self.shelf_key)
+
+        self.app.push(talk.Talk, self.art, step_idx, mode, initial_question, mark_answered,
+                      on_turn, prereq, on_detour)
 
     def press_down(self) -> None:
         a = self.app
@@ -1949,11 +2020,242 @@ class ReviewScreen(kit.KitScreen):
             rating = (hot - HOT_REV_RATE1) + 1
             c = self.queue.pop(0)
             self.app.deck.rate(c["id"], rating)
+            if c.get("art_id") and c.get("objective"):
+                self.app.model.record_review(c["art_id"], c["objective"], rating)
             self.shown = False
             self.gen += 1
             self.vo.stop()
             self.app.redraw(RD_FAST)
             self.speak_current()
+
+
+class PlacementScreen(kit.KitScreen):
+    """ZPD Diagnostic Placement ('Already know this?'): 2 quick spoken checks to test out or jump to your edge."""
+    name = "plato_placement"
+    moves = True
+    app: "PlatoApp"
+
+    def __init__(self, app: "PlatoApp", art: dict, shelf_key: str = "") -> None:
+        super().__init__(app)
+        self.art = art
+        self.shelf_key = shelf_key or shelf_of(art)
+        self.qs = learner.placement_questions(art, limit=2)
+        self.idx = 0
+        self.results: "list[dict]" = []
+        self.state = "ask"      # ask · starting · listening · hearing · grading · feedback · done
+        self.held = False
+        self.note = ""
+        self.feedback = ""
+        self.last_verdict = ""
+        self.passed = False
+        self.missed_part = 0
+        self.gen = 0
+        self.wav = os.path.join(app.data, "placement.wav")
+        vid = app.active_voice() or art.get("voice") or voiceover.VOICE
+        self.vo = app.vo_for(pause_voice_for(vid))
+
+    def enter(self) -> None:
+        if not self.qs:
+            self.app.pop(); return
+        self.speak_text(self.qs[0]["question"])
+
+    def leave(self) -> None:
+        self.hush()
+
+    def hush(self) -> None:
+        self.gen += 1
+        self.vo.stop()
+        if self.state in ("starting", "listening"):
+            self.state = "ask"
+            try: self.app.record_stop()
+            except Exception: pass
+
+    def speak_text(self, text: str) -> None:
+        if not text or self.app.preview: return
+        self.vo.clear_error()
+        ss = sentences(text)
+        if not ss: return
+        self.vo.want(ss, parallel=2, front=True)
+        g = self.gen
+
+        def nxt(k: int) -> None:
+            if g != self.gen or k >= len(ss): return
+            if not self.vo.ready(ss[k]): self.app.after(0.25, lambda: nxt(k)); return
+            if self.vo.have(ss[k]): self.vo.say(ss[k], lambda: nxt(k + 1), rate=self.app.active_rate())
+        nxt(0)
+
+    def _in_glyph(self, e: Ev) -> bool:
+        x, y = getattr(e, "x0", e.x), getattr(e, "y0", e.y)
+        return PAU_GLYPH_X <= x < PAU_GLYPH_X + PAU_GLYPH_W and PAU_GLYPH_Y <= y < PAU_GLYPH_Y + PAU_GLYPH_H
+
+    def draw(self, d: Draw) -> None:
+        d.clear(WHITE)
+        d.header("Quick check")
+        y = HEADER_H + 24.0
+        if self.state == "done":
+            if self.passed:
+                d.round_rect(MARGIN, y, 160, 32, 16, BLACK)
+                d.text_box(BOLD, 8.5, MARGIN, y, 160, 32, CENTRE, WHITE, "MASTERED")
+                y += 46
+                y = d.text_wrap(BOLD, 15, MARGIN, y, W, 2, 0, LEFT, BLACK, "You already know this lesson!") + 16
+                d.text_wrap(SANS, 10.5, MARGIN, y, W, 4, 0, LEFT, DARK,
+                            "All %d objectives are now marked Mastered and you're cleared to move straight to the next unit."
+                            % len(learner.art_objectives(self.art)))
+                d.button(HOT_PL_NEXT, MARGIN, DH - 116, W, 84, "Back to course", 1)
+            else:
+                ptit = self.art["parts"][self.missed_part]["title"] if 0 <= self.missed_part < len(self.art["parts"]) else ""
+                d.round_rect(MARGIN, y, 190, 32, 16, PALE)
+                d.round_frame(MARGIN, y, 190, 32, 16, 1.5, BLACK)
+                d.text_box(BOLD, 8.5, MARGIN, y, 190, 32, CENTRE, BLACK, "FOUND YOUR EDGE")
+                y += 46
+                y = d.text_wrap(BOLD, 14, MARGIN, y, W, 2, 0, LEFT, BLACK,
+                                "Start at Part %d: %s" % (self.missed_part + 1, ptit)) + 16
+                ok_n = sum(1 for r in self.results if r["verdict"] == "correct")
+                d.text_wrap(SANS, 10.5, MARGIN, y, W, 4, 0, LEFT, DARK,
+                            "You got %d of %d right. Everything you already nailed is credited; jump right into the part that closes the gap."
+                            % (ok_n, len(self.results)))
+                d.button(HOT_PL_NEXT, MARGIN, DH - 116, W, 84, "Jump to Part %d" % (self.missed_part + 1), 1)
+            return
+
+        q = self.qs[self.idx]
+        d.text_box(SEMI, 9.0, MARGIN, y, W, 28, LEFT, GRAY,
+                   "QUICK CHECK %d OF %d · ALREADY KNOW THIS?" % (self.idx + 1, len(self.qs)))
+        y += 38
+        y = d.text_wrap(BOLD, 13, MARGIN, y, W, 6, 0, LEFT, BLACK, q["question"]) + 16
+        if self.state != "feedback":
+            d.text_wrap(SANS, 9.5, MARGIN, y, W, 3, 0, LEFT, GRAY,
+                        "Answer %s in your own words to test out of this lesson, or tap below to jump straight to what's new."
+                        % ("both" if len(self.qs) == 2 else "this"))
+        if self.state == "feedback" and self.feedback:
+            is_ok = (self.last_verdict == "correct")
+            d.round_rect(MARGIN, y, 130, 30, 15, BLACK if is_ok else PALE)
+            if not is_ok: d.round_frame(MARGIN, y, 130, 30, 15, 1.5, BLACK)
+            d.text_box(BOLD, 8.5, MARGIN, y, 130, 30, CENTRE, WHITE if is_ok else BLACK, "GOT IT" if is_ok else "GAP FOUND")
+            y += 40
+            d.text_wrap(SANS, 10.5, MARGIN, y, W, 6, 0, LEFT, DARK, self.feedback)
+            lbl = "Next question ›" if self.idx + 1 < len(self.qs) else "See result ›"
+            d.button(HOT_PL_NEXT, MARGIN, DH - 116, W, 84, lbl, 1)
+            return
+
+        # Bottom press-and-hold glyph card + "I don't know yet"
+        d.round_rect(MARGIN, CARD_Y, W, CARD_H, 24, WHITE)
+        d.round_frame(MARGIN, CARD_Y, W, CARD_H, 24, 3, BLACK)
+        msg = self.note or {
+            "ask": "Hold glyph to answer aloud in your own words",
+            "starting": "Wait for the beep…",
+            "listening": "Listening… let go to send",
+            "hearing": "Hearing you…",
+            "grading": "Checking your answer…",
+        }.get(self.state, "")
+        d.text_box(SEMI, 9.0, MARGIN + 24, CARD_Y + 14, W - 48, 28, CENTRE, DARK, msg)
+        active = self.held or self.state in ("starting", "listening")
+        d.round_rect(PAU_GLYPH_X, PAU_GLYPH_Y, PAU_GLYPH_W, PAU_GLYPH_H, 22, WHITE)
+        d.round_frame(PAU_GLYPH_X, PAU_GLYPH_Y, PAU_GLYPH_W, PAU_GLYPH_H, 22, 7 if active else 3, BLACK)
+        d.vglyph(PAU_GLYPH_X + 12, PAU_GLYPH_Y + 12, 3, PAU_GLYPH_COLS)
+        d.small_button(HOT_PL_DONTKNOW, MARGIN + 24, CARD_Y + 168.0, W - 48, 64, "I don't know this yet")
+
+    def _submit_answer(self, text: str) -> None:
+        q = self.qs[self.idx]
+        self.state, self.note = "grading", ""
+        self.app.redraw(RD_FAST)
+        g = self.gen
+        buf: "list[str]" = []
+        conv = agentkit.Conversation(os.path.join(self.app.data, ".placement-tmp.jsonl"))
+        conv.messages = []
+        conv.user(text)
+
+        def on(what, v):
+            if g != self.gen: return
+            if what == "text": buf.append(str(v or ""))
+            elif what == "done":
+                spoken, verdict, misc, _ = talk.parse_reply("".join(buf), "answer", "check", 1)
+                self.results.append({"obj_id": q["obj_id"], "part_idx": q["part_idx"], "verdict": verdict, "misconception": misc})
+                self.last_verdict = verdict
+                self.feedback = spoken or ("Got it!" if verdict == "correct" else "Good to know — the lesson covers this directly.")
+                self.state = "feedback"
+                self.app.redraw(RD_FAST)
+                self.speak_text(self.feedback)
+            elif what == "err":
+                self.state, self.note = "ask", "Could not reach model: %s" % v
+                self.app.redraw(RD_FAST)
+
+        agentkit.run_turn(self.app, conv, model=self.app.settings.model or "",
+                          system=learner.placement_prompt(self.art, q), on=on, effort="none", max_tokens=400, think=False)
+
+    def _finish(self) -> None:
+        self.hush()
+        self.passed, self.missed_part = self.app.model.record_placement(self.art, self.results)
+        if self.passed:
+            self.app.keep_progress(self.art["id"], len(self.art["steps"]))
+        self.state = "done"
+        self.app.logm("placement %s: passed=%s missed_part=%d" % (self.art["id"], self.passed, self.missed_part))
+        self.app.redraw(RD_FLASH)
+
+    def tap(self, hot: int, e: Ev) -> None:
+        if hot == HOT_PL_DONTKNOW and self.state == "ask":
+            q = self.qs[self.idx]
+            self.results.append({"obj_id": q["obj_id"], "part_idx": q["part_idx"], "verdict": "partial", "misconception": ""})
+            self._finish(); return
+        if hot == HOT_PL_NEXT:
+            if self.state == "feedback":
+                self.hush()
+                self.idx += 1
+                if self.idx >= len(self.qs):
+                    self._finish(); return
+                self.state, self.feedback = "ask", ""
+                self.app.redraw(RD_FAST)
+                self.speak_text(self.qs[self.idx]["question"])
+                return
+            if self.state == "done":
+                self.app.pop()
+                if not self.passed:
+                    step0 = first_step_of_part(self.art, self.missed_part)
+                    self.app.push(Lesson, self.art, step0, "", self.shelf_key)
+                return
+
+    def other(self, e: Ev) -> None:
+        if self.state not in ("ask", "starting", "listening"): return
+        if e.type == "down" and self._in_glyph(e) and self.state == "ask":
+            self.hush()
+            if HEARD:
+                self.state = "hearing"; self.app.redraw(RD_FAST)
+                self.app.after(0.25, lambda: self._submit_answer(HEARD.pop(0)))
+                return
+            m = self.app.mic()
+            if m < 2:
+                self.note = "Connect your Bluetooth headset to talk" if m == 1 else "No microphone connected"
+                self.app.redraw(RD_FAST); return
+            self.held, self.state, self.note = True, "starting", ""
+            g = self.gen
+
+            def on(what, v):
+                if g != self.gen: return
+                if what == "rec": self.state = "listening"; self.app.redraw(RD_FAST)
+                elif what == "done":
+                    if float(v or 0) < 0.5:
+                        self.state, self.note = "ask", "Hold the glyph while you talk"
+                        self.app.redraw(RD_FAST); return
+                    self.state = "hearing"; self.app.redraw(RD_FAST)
+                    self.app.transcribe(self.wav, lambda ok, text, *r: (
+                        self._submit_answer(" ".join((text or "").split()))
+                        if ok and (text or "").strip() else self._retry(g, text if not ok else "Didn't catch that — try again")
+                    ))
+                elif what == "err":
+                    self.state, self.note = "ask", str(v); self.app.redraw(RD_FAST)
+
+            self.app.record(self.wav, on, max_s=120, wave=True)
+            self.app.redraw(RD_FAST)
+        elif e.type == "up" and self.held:
+            self.held = False
+            if self.state in ("starting", "listening"):
+                try: self.app.record_stop()
+                except Exception: self.state = "ask"
+            self.app.redraw(RD_FAST)
+
+    def _retry(self, g: int, msg: str) -> None:
+        if g != self.gen: return
+        self.state, self.note = "ask", msg
+        self.app.redraw(RD_FAST)
 
 
 class TimelineScreen(kit.KitScreen):
@@ -2060,14 +2362,12 @@ class PlatoApp(kit.App):
         try:
             with open(os.path.join(self.data, "modes.json"), encoding="utf-8") as f: self.modes = json.load(f)
         except (OSError, ValueError): pass
-        self.learner: "dict" = {"last": {}, "status": {}, "answered": {}, "skipped": {}, "checks": {}, "exams": {}, "type": {}}
-        try:
-            with open(os.path.join(self.data, "learner.json"), encoding="utf-8") as f:
-                ld = json.load(f)
-                if isinstance(ld, dict):
-                    for k in ("last", "status", "answered", "skipped", "checks", "exams", "type"):
-                        if isinstance(ld.get(k), dict): self.learner[k] = ld[k]
-        except (OSError, ValueError): pass
+        self.model = learner.LearnerStore(self.data)
+        self.learner = self.model.data
+
+    def shelf_arts_of(self, art: dict) -> "list[dict]":
+        key = shelf_of(art)
+        return [a for a in self.arts if shelf_of(a) == key]
 
     def text_prefs(self) -> dict:
         """Persistent reader typography preferences for Lesson screens (pt, serif, spacing)."""
@@ -2086,11 +2386,7 @@ class PlatoApp(kit.App):
         self.save_learner()
 
     def save_learner(self) -> None:
-        p = os.path.join(self.data, "learner.json")
-        try:
-            with open(p + ".tmp", "w", encoding="utf-8") as f: json.dump(self.learner, f, indent=1)
-            os.replace(p + ".tmp", p)
-        except OSError: pass
+        self.model.save()
 
     def touch_lesson(self, art: dict, shelf_key: str, step: int) -> None:
         self.learner["last"] = {"id": art["id"], "shelf": shelf_key, "step": int(step), "at": int(time.time())}
@@ -2287,6 +2583,9 @@ class PlatoApp(kit.App):
                     }
                     self.save_learner()
                     self.deck.record_exam(aid, verdict)
+                    art_obj = next((a for a in self.arts if a["id"] == aid), None)
+                    if art_obj:
+                        self.model.record_exam(art_obj, verdict, solo)
                     if verdict == "Passed":
                         self.upgrade_status(aid, "mastered")
                         self.toast("Oral exam passed · Lesson mastered!")
@@ -2344,9 +2643,11 @@ def goto_series(a: PlatoApp, idx: str = "0") -> None:
     a.push(SeriesScreen, shelves[min(int(idx), len(shelves) - 1)])
 
 
-def goto_overview(a: PlatoApp, aid: str = "smith-invisible-hand") -> None:
+def goto_overview(a: PlatoApp, aid: str = "smith-invisible-hand", tab: str = "0") -> None:
     art = next(x for x in a.arts if x["id"] == aid)
     a.push(LessonOverview, art)
+    if tab in ("1", "objectives"):
+        a.top().tab = 1
 
 
 def goto_lesson(a: PlatoApp, aid: str = "smith-invisible-hand", at: str = "0", state: str = "silent", plain: str = "", tts: str = "") -> None:
@@ -2382,3 +2683,8 @@ def goto_talk(a: PlatoApp, aid: str = "smith-invisible-hand", at: str = "11", mo
     """(`shot plato+talk:ID:STEP:MODE`)"""
     art = next(x for x in a.arts if x["id"] == aid)
     a.push(talk.Talk, art, int(at), mode)
+
+
+def goto_placement(a: PlatoApp, aid: str = "smith-pin-factory") -> None:
+    art = next(x for x in a.arts if x["id"] == aid)
+    a.push(PlacementScreen, art)

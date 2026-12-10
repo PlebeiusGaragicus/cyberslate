@@ -1622,6 +1622,7 @@ def finish(lesson: dict, book: Book, bp: Blueprint, k: int, model: str = "") -> 
     out["why_it_matters"] = u["why_it_matters"]
     out["enduring_understanding"] = u["enduring_understanding"]
     out["objectives"] = u["objectives"]
+    out["unit_id"] = u["id"]
     out["prerequisites"] = u.get("prerequisites") or []
     out["misconceptions"] = u.get("misconceptions") or []
     out["parts"] = lesson["parts"]

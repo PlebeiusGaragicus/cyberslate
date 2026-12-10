@@ -23,7 +23,7 @@ from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGH
 
 import voiceover
 
-HOT_MIC, HOT_TYPE, HOT_LESSON = 1, 2, 3
+HOT_MIC, HOT_TYPE, HOT_LESSON, HOT_PREREQ = 1, 2, 3, 4
 W = DW - 2 * MARGIN
 MIC_Y, MIC_H = DH - 150, 104.0          # the talk button
 
@@ -378,11 +378,15 @@ class Talk(kit.KitScreen):
     name = "plato_talk"
     moves = True   # (the finger's down and up: push to talk)
 
-    def __init__(self, app, art: dict, i: int, mode: str, initial_question: str = "", on_answered=None):
+    def __init__(self, app, art: dict, i: int, mode: str, initial_question: str = "", on_answered=None,
+                 on_turn=None, prereq_art: "dict | None" = None, on_detour=None):
         super().__init__(app)
         self.art, self.i, self.mode = art, i, mode
         self.initial_question = " ".join((initial_question or "").split())
         self.on_answered = on_answered
+        self.on_turn = on_turn
+        self.prereq_art = prereq_art
+        self.on_detour = on_detour
         self.step = art["steps"][i]
         self.fsm = TutorFSM(mode, self.step.get("kind", ""))
         os.makedirs(os.path.join(app.data, "talks"), exist_ok=True)
@@ -429,8 +433,17 @@ class Talk(kit.KitScreen):
                 d.round_rect(MARGIN, y, W, 38, 12, BLACK if is_done else PALE)
                 if not is_done: d.round_frame(MARGIN, y, W, 38, 12, 1.5, GRAY)
                 d.text_box(SEMI, 8.8, MARGIN + 14, y, W - 28, 38, LEFT, WHITE if is_done else DARK, badge)
-                y += 48
-            else:
+                y += 46
+            if (self.prereq_art and self.on_detour
+                    and (self.fsm.verdict in ("misconception", "explained") or self.fsm.rung >= 2)):
+                ptit = str(self.prereq_art.get("title") or "earlier lesson")
+                plbl = "Review prerequisite: %s ›" % (ptit[:42] + ("…" if len(ptit) > 42 else ""))
+                d.round_rect(MARGIN, y, W, 42, 14, WHITE)
+                d.round_frame(MARGIN, y, W, 42, 14, 2, BLACK)
+                d.text_box(SEMI, 8.8, MARGIN + 14, y, W - 28, 42, LEFT, BLACK, plbl)
+                d.hot_shape(HOT_PREREQ, MARGIN - 4, y - 4, W + 8, 50, MARGIN, y, W, 42, 14)
+                y += 50
+            elif not badge:
                 y += 4
         elif self.step.get("quote") and self.mode == "quote":
             d.text_box(SEMI, 9.5, MARGIN, y, W, 28, LEFT, GRAY, "Unpacking the quote")
@@ -510,6 +523,12 @@ class Talk(kit.KitScreen):
 
     def tap(self, hot: int, e: Ev) -> None:
         if hot == HOT_LESSON: self.back(); return
+        if hot == HOT_PREREQ and self.prereq_art and self.on_detour:
+            p, fn = self.prereq_art, self.on_detour
+            self.back()
+            try: fn(p)
+            except Exception: pass
+            return
         if hot == HOT_TYPE: self.hush(); self.typing = True; self.app.redraw(); return
         if hot == HOT_MIC and not self.app.settings.push_to_talk:
             if self.state in ("idle", "speaking"): self.listen()
@@ -606,6 +625,9 @@ class Talk(kit.KitScreen):
         outcome = self.fsm.apply(verdict, misc)
         if later:
             self.app.keep_later(later, self.art["id"])
+        if self.on_turn:
+            try: self.on_turn(outcome)
+            except Exception: pass
         if self.on_answered and outcome.get("resolved"):
             try: self.on_answered(outcome)
             except TypeError:
