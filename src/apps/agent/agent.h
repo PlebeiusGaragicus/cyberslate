@@ -30,9 +30,11 @@ double agent_bar_h(void);
 extern void (*agent_listen_at)(const char *dir, double s);
 void agent_listen_new(const char *dir, const char *title);
 void agent_start(const char *text);
+typedef struct { char name[40], title[160]; long when; int voice, turns; } AgentSeededRef;   /* name "" = current chat */
 void agent_seed(const char *user, const char *answer, const char *key);
 int agent_seeded_find(const char *key, char *out, size_t n);
-int agent_seeded_resume(const char *key);
+int agent_seeded_list(const char *key, AgentSeededRef *out, int max);
+int agent_seeded_resume(const char *key, const char *name);   /* name NULL = newest, "" = current, "STAMP.jsonl" = that chat */
 void agent_model_label(char *o, size_t n);
 void agent_settings_from_apps(void);
 void agent_models_refresh(void);

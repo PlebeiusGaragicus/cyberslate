@@ -295,7 +295,7 @@ def mend(a):
     file, its header put right; one with no audio loses it (and goes, if it has no words either). A file still
     growing (written to in the last 10 s: another process of Journal records it) is left alone. And words cut at
     4,095 bytes (an entry opened in the editor before 2026-11-30 was saved so): fetched again (redo)."""
-    live = a.voice["name"] if a.voice else ""
+    live = a.rec_voice["name"] if a.rec_voice else ""
     for e in load():
         if e.audio and e.heard and not e.redo and len(e.text.encode("utf-8")) == 4095:
             e.redo, e.heard = True, False
@@ -708,7 +708,7 @@ def underline(d, m, k, x, top, y0, y1):
 # the memo's screen (2026-12-05): its words in a box of BOX_LINES lines that reads along; the brief under it
 BOX_PT, BOX_LINES, BRIEF_PT = 10.0, 4, 9.5
 TAIL_H = 16.0            # (the words' bubble's tail, under it: d.bubble, the chats')
-HOT_BRIEF, HOT_MORE, HOT_CONT, HOT_MAKE, HOT_RESUME = 8, 9, 10, 11, 12
+HOT_BRIEF, HOT_MORE, HOT_CONT, HOT_MAKE, HOT_READ = 8, 9, 10, 11, 12
 
 
 class VoiceEntryScreen(Screen):
@@ -732,7 +732,7 @@ class VoiceEntryScreen(Screen):
 
     def enter(self):
         a = self.app
-        self.player = kit.Player(a, play_path(self.e.audio), self.e.secs, busy=lambda: "A recording is on" if a.voice else None, compact=True)
+        self.player = kit.Player(a, play_path(self.e.audio), self.e.secs, busy=lambda: "A recording is on" if a.rec_voice else None, compact=True)
         self.player.on_pos = self.heard_at
         if brief.ready(load_brief(self.e.audio)) and not self.e.seen:   # (its brief read: its row isn't bold any more)
             self.e.seen = True
@@ -836,18 +836,17 @@ class VoiceEntryScreen(Screen):
         # summary to be in a box … # Agent synopsis (Continue with Agent >) … Continue reading > (small along the
         # bottom right)")
         d.hline(x, x + w, y - 6, 1.5, LIGHT)
-        has_chat = brief.ready(b) and a.chat_seeded_count(e.audio) > 0
-        if has_chat:
-            rw, nw, gap = 232, 156, 12
-            rx, nx = DW - MARGIN - rw, DW - MARGIN - rw - gap - nw
-            d.text_box(BOLD, 11, x, y + 8, nx - x - 10, 60, LEFT, BLACK, "Agent synopsis")
-            d.small_button(HOT_CONT, nx, y + 8, nw, 60, "New chat", 0)
-            d.small_button(HOT_RESUME, rx, y + 8, rw, 60, "Resume chat  ›", 1)
-        else:
-            d.text_box(BOLD, 11, x, y + 8, w - 340, 60, LEFT, BLACK, "Agent synopsis")
         if brief.ready(b):
-            if not has_chat:
-                d.small_button(HOT_CONT, DW - MARGIN - 330, y + 8, 330, 60, "Continue with Agent  ›", 1)
+            cw, rw, gap, by = 180, 152, 12, y + 8
+            cx = DW - MARGIN - cw
+            rx = cx - gap - rw
+            d.text_box(BOLD, 11, x, by, rx - x - 10, 60, LEFT, BLACK, "Agent synopsis")
+            d.round_rect(rx, by, rw, 60, 30, WHITE)
+            d.round_frame(rx, by, rw, 60, 30, 3, BLACK)
+            d.glyph("speaking_head", rx + 38, by + 30, 34, BLACK)
+            d.text_box(SEMI, 10, rx + 62, by, rw - 76, 60, LEFT, BLACK, "Read")
+            d.hot(HOT_READ, rx, by, rw, 60, 30)
+            d.small_button(HOT_CONT, cx, by, cw, 60, "Chat  ›", 1)
             y += 76
             md = brief.markdown(b, "%s · %s" % (a.date_label(e.date), time_label(e.time)))
             c = a.rich_cuts(w, md, BRIEF_PT, 1.0)
@@ -859,6 +858,7 @@ class VoiceEntryScreen(Screen):
                 d.text_box(SEMI, 8, x, y + cut - 4, w, 30, slate.RIGHT, DARK, "Continue reading  ›")
                 d.hot_plain(HOT_MORE, x, y, w, cut + 30)
             return
+        d.text_box(BOLD, 11, x, y + 8, w, 60, LEFT, BLACK, "Agent synopsis")
         y += 84
         why = ""
         if a.briefing == e.audio: why = "The agent is reading it…"
@@ -890,9 +890,9 @@ class VoiceEntryScreen(Screen):
         if e.hot == HOT_TRANS: a.transcribe_entry(self.e, say=True); a.redraw(RD_FAST); return
         if e.hot == HOT_WORDS and self.e.text.strip():   # (it plays on under them)
             self.player.shown = False; self.player.on_pos = None; a.push(WordsScreen, self.e, self.player); return
-        if e.hot == HOT_MORE: a.push(BriefScreen, self.e); return
-        if e.hot == HOT_CONT: self.player.stop(); continue_chat(a, self.e); return
-        if e.hot == HOT_RESUME: self.player.stop(); a.chat_resume(self.e.audio); return
+        if e.hot == HOT_MORE: self.player.stop(); a.push(BriefScreen, self.e, False); return
+        if e.hot == HOT_READ: self.player.stop(); a.push(BriefScreen, self.e, True); return
+        if e.hot == HOT_CONT: self.player.stop(); open_memo_chats(a, self.e); return
         if e.hot == HOT_MAKE:
             if not a.wifi()[1]: a.toast("A brief needs Wi-Fi"); return
             p = brief_path(self.e.audio)
@@ -913,36 +913,147 @@ def continue_chat(a, e):
     a.chat_seeded(brief.chat_question(e.text, memo_label(e)), brief.markdown(b), key=e.audio)
 
 
-class BriefScreen(kit.ListScreen):
-    """A memo's brief, whole: a page that scrolls under the finger (the rows: its text cut at its lines' tops); the
-    header's Continue (with the Agent)."""
-    name, row_hot = "journal_brief", False
-    PT, STEP = 11.0, 150.0
-    HOT_CONT_H, HOT_RESUME_H = 9, 10
+def open_memo_chats(a, e):
+    """Chat › on a voice memo's synopsis: first chat jumps straight in; if ≥1 linked chat exists, opens ChatsCard."""
+    b = load_brief(e.audio)
+    if not brief.ready(b): return
+    chats = a.chat_seeded_list(e.audio)
+    if not chats:
+        continue_chat(a, e)
+        return
+    a.backdrop()
+    a.push(ChatsCard, e, chats)
 
-    def __init__(self, app, entry):
-        kit.ListScreen.__init__(self, app)
+
+def chat_when_label(ts):
+    """Compact timestamp for a chat fork in ChatsCard (e.g. 'Today · 10:15 AM' or 'Dec 9 · 11:42 PM')."""
+    if not ts: return ""
+    lt = time.localtime(ts)
+    now = time.localtime()
+    hm = "%d:%02d %s" % (lt.tm_hour % 12 or 12, lt.tm_min, "AM" if lt.tm_hour < 12 else "PM")
+    if (lt.tm_year, lt.tm_mon, lt.tm_mday) == (now.tm_year, now.tm_mon, now.tm_mday):
+        return "Today · %s" % hm
+    return "%s %d · %s" % (time.strftime("%b", lt), lt.tm_mday, hm)
+
+
+class ChatsCard(Screen):
+    """Popup card listing all Agent chats forked from a voice memo + New chat button."""
+    name = "journal_chats"
+    HOT_OUT, HOT_CARD, HOT_NEW, HOT_PREV, HOT_NEXT, HOT_ROW0 = 1, 2, 3, 4, 5, 100
+    PER = 5
+
+    def __init__(self, app, entry, chats):
+        Screen.__init__(self, app)
         self.e = entry
+        self.chats = chats
+        self.page = 0
 
-    def header_title(self): return "Brief · %s" % time_label(self.e.time)
-    def buttons(self):
-        if self.app.chat_seeded_count(self.e.audio) > 0:
-            return [("Resume", self.HOT_RESUME_H), ("New", self.HOT_CONT_H)]
-        return [("Continue", self.HOT_CONT_H)]
-    def md(self): return brief.markdown(load_brief(self.e.audio) or {})
+    def draw(self, d):
+        a = self.app
+        d.backdrop()
+        d.hot_plain(self.HOT_OUT, 0, 0, DW, DH)
+        n = len(self.chats)
+        pages = max(1, (n + self.PER - 1) // self.PER)
+        self.page = max(0, min(self.page, pages - 1))
+        chunk = self.chats[self.page * self.PER:(self.page + 1) * self.PER]
+        row_h, head_h, foot_h = 98.0, 96.0, (70.0 if pages > 1 else 20.0)
+        cw = 644.0
+        ch = head_h + len(chunk) * row_h + foot_h
+        cx, cy = (DW - cw) / 2, max(HEADER_H + 24, (DH - ch) / 2)
+        d.round_rect(cx, cy, cw, ch, 30, WHITE)
+        d.round_frame(cx, cy, cw, ch, 30, 3, BLACK)
+        d.hot_plain(self.HOT_CARD, cx, cy, cw, ch)
+        nw = 196.0
+        d.text_box(BOLD, 13, cx + 28, cy + 18, cw - nw - 68, 60, LEFT, BLACK, "Agent chats")
+        d.small_button(self.HOT_NEW, cx + cw - 28 - nw, cy + 18, nw, 60, "+ New chat", 1)
+        d.hline(cx + 24, cx + cw - 24, cy + head_h - 4, 1.5, LIGHT)
+        y = cy + head_h
+        for i, c in enumerate(chunk):
+            if i: d.hline(cx + 28, cx + cw - 28, y, 1, LIGHT)
+            title = c["title"].strip() if c.get("title") else ("Voice mode" if c.get("voice") else "Synopsis only")
+            parts = [chat_when_label(c.get("when", 0))]
+            if c.get("voice") and c.get("title", "").strip(): parts.append("Voice")
+            turns = c.get("turns", 0)
+            if turns > 2: parts.append("%d msgs" % turns)
+            if c.get("name", "") == "": parts.append("Current")
+            sub = " · ".join(p for p in parts if p)
+            d.text_box(SEMI, 10.5, cx + 30, y + 12, cw - 92, 42, LEFT, BLACK, title)
+            d.text_box(SANS, 8.5, cx + 30, y + 54, cw - 92, 32, LEFT, GRAY, sub)
+            d.text_box(SEMI, 12, cx + cw - 54, y, 32, row_h, CENTRE, GRAY, "›")
+            d.hot(self.HOT_ROW0 + i, cx + 14, y + 4, cw - 28, row_h - 8, 16)
+            y += row_h
+        if pages > 1:
+            d.hline(cx + 24, cx + cw - 24, y, 1, LIGHT)
+            fy = y + 8
+            if self.page > 0: d.small_button(self.HOT_PREV, cx + 28, fy, 136, 52, "‹ Prev", 0)
+            d.text_box(SANS, 9, cx + 170, fy, cw - 340, 52, CENTRE, GRAY, "%d / %d" % (self.page + 1, pages))
+            if self.page + 1 < pages: d.small_button(self.HOT_NEXT, cx + cw - 28 - 136, fy, 136, 52, "Next ›", 0)
 
-    def items(self):
-        c = self.app.rich_cuts(DW - 2 * MARGIN, self.md(), self.PT, self.STEP)
-        tops = [t for t in c[1:] if t < c[0] - 0.5] or [0.0]
-        if tops[0] > 0.5: tops.insert(0, 0.0)
-        return [(t, tops[i + 1] if i + 1 < len(tops) else c[0]) for i, t in enumerate(tops)]
+    def event(self, e):
+        a = self.app
+        if e.type != "tap": return
+        if e.hot in (HOT_BACK, self.HOT_OUT): a.pop(); return
+        if e.hot == self.HOT_CARD: return
+        if e.hot == self.HOT_NEW:
+            a.pop()
+            continue_chat(a, self.e)
+            return
+        if e.hot == self.HOT_PREV and self.page > 0: self.page -= 1; a.redraw(RD_FAST); return
+        if e.hot == self.HOT_NEXT: self.page += 1; a.redraw(RD_FAST); return
+        if self.HOT_ROW0 <= e.hot < self.HOT_ROW0 + self.PER:
+            idx = self.page * self.PER + (e.hot - self.HOT_ROW0)
+            if 0 <= idx < len(self.chats):
+                name = self.chats[idx]["name"]
+                a.pop()
+                a.chat_resume(self.e.audio, name=name)
 
-    def row_h(self, it): return it[1] - it[0]
-    def draw_row(self, d, it, y, h): d.rich(MARGIN, y, DW - 2 * MARGIN, self.md(), self.PT, it[0], it[1])
 
-    def on_button(self, id):
-        if id == self.HOT_CONT_H: continue_chat(self.app, self.e)
-        elif id == self.HOT_RESUME_H: self.app.chat_resume(self.e.audio)
+HOT_BRIEF_CHAT = 9600
+
+
+class BriefScreen(kit.ArticleScreen):
+    """A memo's Agent synopsis in full-screen paginated reading mode (kit.ArticleScreen): sentence-by-sentence Read
+    Aloud with live underlining, always-visible [🔊 | ▾] voice & speed dropdown, Aa type controls, and Chat ›."""
+    name = "journal_brief"
+
+    def __init__(self, app, entry, auto_read=False):
+        b = load_brief(entry.audio) or {}
+        title = b.get("title") or ("Brief · %s" % time_label(entry.time))
+        md = brief.markdown(b, "%s · %s" % (app.date_label(entry.date), time_label(entry.time)))
+        kit.ArticleScreen.__init__(self, app, md, title=title, key="brief:" + entry.audio, ask=False, header="")
+        self.e = entry
+        self.auto_read = auto_read
+
+    def enter(self):
+        kit.ArticleScreen.enter(self)
+        if self.auto_read:
+            self.auto_read = False
+            self.page = 0
+            self.keep()
+            self.say(fresh=True)
+
+    def header_buttons(self):
+        return [("Chat  ›", HOT_BRIEF_CHAT), ("Aa", kit.HOT_ART_AA)]
+
+    def draw_tts(self, d):
+        """Agent-style speaking head + always-visible ▾ dropdown so speed and voice can be changed anytime."""
+        x, y, on = self.tts_x(), (HEADER_H - kit.TTS_S) / 2 - 1, self.listening
+        w = kit.TTS_S + kit.TTS_CARET
+        if on: d.round_rect(x, y, w, kit.TTS_S, 16, BLACK)
+        else: d.round_frame(x, y, w, kit.TTS_S, 16, 2.5, BLACK)
+        d.line(x + kit.TTS_S, y + 14, x + kit.TTS_S, y + kit.TTS_S - 14, 1.5, GRAY)
+        cx, cy = x + kit.TTS_S + kit.TTS_CARET / 2 - 2, y + kit.TTS_S / 2 + 3
+        d.polygon([cx - 9, cy - 5, cx + 9, cy - 5, cx, cy + 6], WHITE if on else BLACK)
+        d.glyph("speaking_head", x + kit.TTS_S / 2, y + kit.TTS_S / 2, kit.TTS_S * 0.66, WHITE if on else BLACK)
+        d.hot(kit.HOT_ART_LISTEN, x, y, kit.TTS_S, kit.TTS_S, 16)
+        d.hot(kit.HOT_ART_TTS_MORE, x + kit.TTS_S, y, kit.TTS_CARET, kit.TTS_S, 16)
+
+    def tap(self, hot, e):
+        if not self.card and not self.sheet and hot == HOT_BRIEF_CHAT:
+            self.hush()
+            open_memo_chats(self.app, self.e)
+            return
+        kit.ArticleScreen.tap(self, hot, e)
 
 
 class WordsScreen(kit.ListScreen):
@@ -1126,7 +1237,7 @@ class VoiceScreen(kit.SheetScreen):
         (2026-12-05, the user: "Recording · MM:SS" and "update the seconds every 10s"), that line alone refreshed."""
         a = self.app
         a.live_step()
-        v = a.voice
+        v = a.rec_voice
         if not v or v["state"] != "rec" or "t0" not in v: return
         m = rec_label(time.monotonic() - v["t0"])
         if m == v["msg"]: return
@@ -1138,7 +1249,7 @@ class VoiceScreen(kit.SheetScreen):
     def body(self, d, x, y, w, foot):
         """‹ Stop at the top left while it records; the glyph at the foot; over it what it is doing; above that your
         words in bubbles, the newest lowest (before it records, or when it couldn't: Record and Cancel)."""
-        a, v = self.app, self.app.voice
+        a, v = self.app, self.app.rec_voice
         st = v["state"] if v else "idle"
         gy = foot - 30 - GL_H
         self.gx, self.gy = x + (w - GL_W) / 2, gy
@@ -1167,12 +1278,12 @@ class VoiceScreen(kit.SheetScreen):
             top += 48
         draw_bubbles(d, a, *a.live_bubbles(), x, top, w, bottom)
 
-    def state(self): return self.app.voice["state"] if self.app.voice else "idle"
+    def state(self): return self.app.rec_voice["state"] if self.app.rec_voice else "idle"
 
     def back(self):   # ‹, a swipe right, Cancel: out of it when nothing records; while it records, nothing (2026-12-05,
         # the user: no stray gesture may end a recording: Stop, the headset's button, the power button, "stop recording")
         a, st = self.app, self.state()
-        if st in ("idle", "err"): a.voice = None; a.pop(); return
+        if st in ("idle", "err"): a.rec_voice = None; a.pop(); return
 
     def tap(self, hot, e):
         a, st = self.app, self.state()
@@ -1183,7 +1294,7 @@ class VoiceScreen(kit.SheetScreen):
         a.redraw(RD_FAST)
 
     def leave(self):   # (Apps, the Kindle asleep: what was said so far is kept, with what was typed under it)
-        v = self.app.voice
+        v = self.app.rec_voice
         if v and v["state"] in ("opening", "rec", "saving"):
             if self.under: self.under.skip = True
             self.app.voice_stop()
@@ -1237,7 +1348,7 @@ class JournalApp(kit.App):
 
     def setup(self):
         self.J = []
-        self.voice = None          # the voice memo being recorded: {"state": opening|rec|saving|err, "msg", "name", "e"}
+        self.rec_voice = None      # the voice memo being recorded: {"state": opening|rec|saving|err, "msg", "name", "e"}
         self.transcribing = set()  # the recordings (audio names) whose words are being fetched
         self.sync_wait = None      # the sync's transcripts: [how many still out, all came, its done]
         self.live = None           # the recording's words at each pause: {"name", "e", "cut", "pieces": [text|None], "ok", "fin"}
@@ -1248,17 +1359,17 @@ class JournalApp(kit.App):
 
     # ---- a voice memo: recorded here, not on a screen, so one left while it records is still kept ----
     def voice_start(self, text, date, tm, image=""):
-        if self.voice and self.voice.get("e"): return   # (one is on)
+        if self.rec_voice and self.rec_voice.get("e"): return   # (one is on)
         st = self.mic()
         if st == 0:
-            self.voice = {"state": "err", "msg": "The headset's microphone is off (Settings: hold Bluetooth, Headset mic)."}
+            self.rec_voice = {"state": "err", "msg": "The headset's microphone is off (Settings: hold Bluetooth, Headset mic)."}
             return
         os.makedirs(os.path.join(journal_dir(), "audio"), exist_ok=True)
         name = time.strftime("V-%Y%m%d-%H%M%S.wav")
         e = Entry()   # (in the file from the start: a power cut still leaves it, and the recording, mended later)
         e.date, e.time, e.text, e.image, e.audio, e.rec = date, tm, text, image, name, True
         change(e, e.line())
-        self.voice = {"state": "opening", "msg": "", "name": name, "e": e}
+        self.rec_voice = {"state": "opening", "msg": "", "name": name, "e": e}
         self.live = {"name": name, "e": e, "cut": 0, "pieces": [], "ok": bool(auto_transcribe()), "fin": False, "t": 0.0}
         self.logm("journal: a voice memo: opening the microphone")
         # (the headset's button has started the recorder already, with these same wishes: cyberslate.c's
@@ -1267,14 +1378,14 @@ class JournalApp(kit.App):
         # glyph's numbers, VoiceScreen.wave; copy: the memo as recorded for the transcriber, the cleaned one to listen to)
 
     def voice_stop(self):
-        if self.voice and self.voice["state"] in ("opening", "rec"):
-            self.voice["state"], self.voice["msg"] = "saving", ""
+        if self.rec_voice and self.rec_voice["state"] in ("opening", "rec"):
+            self.rec_voice["state"], self.rec_voice["msg"] = "saving", ""
             self.record_stop()
             if isinstance(self.top(), VoiceScreen) and self.visible:   # (the glyph's two-level frames leave their
                 self.redraw(RD_FLASH)                                 # traces: one flash takes them, as dictation's)
 
     def voice_on(self, what, v):
-        vo = self.voice
+        vo = self.rec_voice
         if not vo: return
         top = self.top()
         if what == "wave": return
@@ -1295,7 +1406,7 @@ class JournalApp(kit.App):
             e = vo["e"]
             e.secs, e.rec = float(v or 0), False
             change(e, e.line())
-            self.voice = None
+            self.rec_voice = None
             self.logm("journal: a voice memo saved (%s, %s)" % (e.audio, clock_label(e.secs)))
             self.live_finish(e)
             if isinstance(top, VoiceScreen):
@@ -1445,7 +1556,7 @@ class JournalApp(kit.App):
         return out, any(t is None for t in L["pieces"])
 
     def live_step(self):
-        L, vo = self.live, self.voice
+        L, vo = self.live, self.rec_voice
         if not L or not vo or vo["state"] != "rec" or not L["ok"] or time.monotonic() - L["t"] < 0.9: return
         L["t"] = time.monotonic()
         if not can_hear(self): L["ok"] = False; self.logm("journal: offline: the words after Stop, whole"); return
@@ -1498,7 +1609,7 @@ class JournalApp(kit.App):
             else:
                 text = (text or "").strip()
                 m = STOP_SAID.search(text)
-                if m and self.voice and self.voice.get("name") == L["name"] and k == len(L["pieces"]) - 1:
+                if m and self.rec_voice and self.rec_voice.get("name") == L["name"] and k == len(L["pieces"]) - 1:
                     text = text[:m.start()].rstrip(" ,")
                     self.logm("journal: \"stop recording\" said: stopped")
                     self.voice_stop()
@@ -1587,7 +1698,7 @@ def goto_voice(a):   # (`shot journal+voice`: a new entry, its voice memo being 
 def goto_record(a):
     """The headset's voice button (cyberslate.c journal_voice_press): a memo recorded over whatever is in front (its
     sheet goes back there once it is saved), or the one being recorded stopped and saved."""
-    if a.voice and a.voice["state"] in ("opening", "rec"):
+    if a.rec_voice and a.rec_voice["state"] in ("opening", "rec"):
         a.voice_stop()
         a.redraw(RD_FAST)
     elif isinstance(a.top(), VoiceScreen): a.top().enter()   # (its Record again, after an error)

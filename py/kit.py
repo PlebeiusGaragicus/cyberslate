@@ -1668,9 +1668,12 @@ class ArticleScreen(KitScreen):
         d.glyph("speaking_head", x + TTS_S / 2, y + TTS_S / 2, TTS_S * 0.66, WHITE if on else BLACK)
         d.hot(HOT_ART_LISTEN, x, y, TTS_S, TTS_S, 16)
 
+    def header_buttons(self) -> "list[tuple[str, int]]":
+        return [("Aa", HOT_ART_AA)] + ([("Ask", HOT_ART_ASK)] if self.ask else [])
+
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
-        d.header_n(self.header_title, [("Aa", HOT_ART_AA)] + ([("Ask", HOT_ART_ASK)] if self.ask else []))
+        d.header_n(self.header_title, self.header_buttons())
         self.draw_tts(d)
         n = len(self.starts)
         y0, y1 = self.starts[self.page], self.page_end(self.page)

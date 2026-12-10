@@ -464,13 +464,15 @@ void pa_chat_seed(PyApp *a, const char *l, const jtok *t) {	char file[120] = "",
 	else pa_log(a, "chat_seed: %s unreadable", file);
 	free(u), free(an), free(js);
 }
-/* {"c":"chat_resume","key":K}: reopen the newest Agent chat previously seeded with KEY by this app */
-void pa_chat_resume(PyApp *a, const char *l, const jtok *t) {	char key[160] = "", tag[220];
-	int k = json_get(l, t, 0, "key");
+/* {"c":"chat_resume","key":K[,"name":N]}: reopen an Agent chat previously seeded with KEY by this app (omitting name = newest, "" = current, "STAMP.jsonl" = that chat) */
+void pa_chat_resume(PyApp *a, const char *l, const jtok *t) {	char key[160] = "", name[40] = "", tag[220];
+	int k = json_get(l, t, 0, "key"), ni = json_get(l, t, 0, "name");
 	if (k >= 0) json_str(l, t, k, key, sizeof(key));
+	int has_name = ni >= 0 && t[ni].type == J_STR;
+	if (has_name) json_str(l, t, ni, name, sizeof(name));
 	if (pa_sandboxed() || !a->visible || !key[0]) { pa_log(a, "chat_resume: refused"); return; }
 	snprintf(tag, sizeof(tag), "%s:%s", a->id, key);
-	if (agent_seeded_resume(tag)) pa_log(a, "chat_resume: resumed (%s)", tag);
+	if (agent_seeded_resume(tag, has_name ? name : NULL)) pa_log(a, "chat_resume: resumed (%s%s%s)", tag, has_name ? " " : "", has_name ? (name[0] ? name : "current") : "");
 	else pa_log(a, "chat_resume: no chat for %s", tag);
 }
 void pa_hand(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l, t, 0, "to"), oi = json_get(l, t, 0, "open"), ii = json_get(l, t, 0, "item");

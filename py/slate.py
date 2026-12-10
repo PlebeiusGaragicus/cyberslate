@@ -128,6 +128,15 @@ class Spoken(TypedDict):
     words: "list[tuple[str, int, int]]"    # (word with its punctuation, start ms, end ms), in order
 
 
+class SeededChat(TypedDict):
+    """An Agent chat linked to an app item via App.chat_seeded(..., key=KEY)."""
+    name: str                              # "" for the current active chat, else "YYYY-MM-DD-HHMMSS.jsonl"
+    when: int                              # last modified epoch seconds
+    title: str                             # first follow-up user message ("" if none yet)
+    voice: bool                            # True if the chat has been talked in (Voice mode)
+    turns: int                             # total messages in the chat file
+
+
 def spoken_from(js: str, offset_ms: int = 0) -> "tuple[str, list[Spoken]]":
     """The transcriber's answer (mlx_audio's ndjson, Parakeet's: sentences of tokens, a token that begins a word begins with a space) as the
     text and its sentences, every time OFFSET_MS later. ("", []) when it isn't that JSON."""
@@ -1460,9 +1469,20 @@ class App:
         if not key: return 0
         return int(self._ask("chat_seeded", [[key]])[0] or 0)
 
-    def chat_resume(self, key: str) -> None:
-        """Reopen the newest Agent chat previously seeded with KEY by this app. Only from the app in front."""
-        if key: self._send({"c": "chat_resume", "key": key})
+    def chat_seeded_list(self, key: str) -> "list[SeededChat]":
+        """All Agent chats previously seeded with KEY by this app, newest first ([] when none or in a sandboxed check)."""
+        if not key: return []
+        raw = self._ask("chat_seeded_list", [[key]])[0] or []
+        return [{"name": str(r[0]), "when": int(r[1]), "title": str(r[2]), "voice": bool(r[3]), "turns": int(r[4])}
+                for r in raw if isinstance(r, list) and len(r) >= 5]
+
+    def chat_resume(self, key: str, name: "str | None" = None) -> None:
+        """Reopen an Agent chat previously seeded with KEY by this app (NAME None = newest, "" = current, or a file
+        name from chat_seeded_list). Only from the app in front."""
+        if not key: return
+        m: dict[str, Any] = {"c": "chat_resume", "key": key}
+        if name is not None: m["name"] = name
+        self._send(m)
 
     def speak_stop(self) -> None:
         """Stop what speak() is saying (its ON is not called)."""

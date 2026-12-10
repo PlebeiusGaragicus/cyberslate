@@ -3260,18 +3260,48 @@ static int src_matches(const char *path, const char *key) {
 	b[strcspn(b, "\r\n")] = 0;
 	return !strcmp(b, key);
 }
-int agent_seeded_find(const char *key, char *out, size_t n) {
+/* First follow-up user message (skipping the 1st seeded user message) + total line count */
+static void seeded_summary(const char *path, char *out, size_t n, int *turns) {
 	if (out && n) out[0] = 0;
+	int cnt = 0, ucount = 0;
+	char *all = ag_slurp(path, 1 << 20);
+	static jtok t[64];
+	for (char *line = all ? strtok(all, "\n") : NULL; line; line = strtok(NULL, "\n")) {
+		if (!*line) continue;
+		cnt++;
+		if (is_user_line(line)) {
+			ucount++;
+			if (ucount == 2 && out && n && !out[0]) {
+				int nt = json_parse(line, strlen(line), t, 64), k = nt > 0 ? json_get(line, t, 0, "content") : -1;
+				if (k >= 0 && t[k].type == J_STR) json_str(line, t, k, out, n);
+			}
+		}
+	}
+	free(all);
+	if (turns) *turns = cnt;
+	if (out && n) {
+		for (char *c = out; *c; c++)
+			if (*c == '\n' || *c == '\r' || *c == '\t') *c = ' ';
+	}
+}
+static int by_seeded_when(const void *a, const void *b) {
+	long x = ((const AgentSeededRef *)a)->when, y = ((const AgentSeededRef *)b)->when;
+	return x < y ? 1 : x > y ? -1 : 0;
+}
+int agent_seeded_list(const char *key, AgentSeededRef *out, int max) {
 	if (!key || !*key) return 0;
 	ag_paths();
-	int count = 0;
-	time_t best_t = 0;
-	char best[64] = "";
+	AgentSeededRef *all = NULL;
+	int n = 0, cap = 0, has_cur = 0;
 	struct stat st;
 	if (src_matches(src_file, key) && stat(ag_conv, &st) == 0 && st.st_size > 0) {
-		count++;
-		best_t = st.st_mtime;
-		best[0] = 0;   /* "" = current active chat */
+		all = realloc(all, (size_t)(cap = 8) * sizeof(AgentSeededRef));
+		if (all) {
+			memset(&all[n], 0, sizeof(AgentSeededRef));
+			all[n].name[0] = 0, all[n].when = (long)st.st_mtime, all[n].voice = ag_conv_voice ? 1 : 0;
+			seeded_summary(ag_conv, all[n].title, sizeof(all[n].title), &all[n].turns);
+			n++, has_cur = 1;
+		}
 	}
 	char d[600];
 	snprintf(d, sizeof(d), "%s/chats", kapps_home);
@@ -3280,30 +3310,66 @@ int agent_seeded_find(const char *key, char *out, size_t n) {
 	while (dd && (de = readdir(dd))) {
 		size_t dl = strlen(de->d_name);
 		if (dl < 5 || strcmp(de->d_name + dl - 4, ".src") || !strcmp(de->d_name, "current.src")) continue;
-		char sp[700], jp[700], jn[64];
+		char sp[700], jp[700], vp[720], jn[40];
 		snprintf(sp, sizeof(sp), "%s/%s", d, de->d_name);
 		if (!src_matches(sp, key)) continue;
+		if (dl - 4 + 6 >= sizeof(jn)) continue;
 		snprintf(jn, sizeof(jn), "%.*s.jsonl", (int)(dl - 4), de->d_name);
 		snprintf(jp, sizeof(jp), "%s/%s", d, jn);
 		if (stat(jp, &st) != 0 || st.st_size <= 0) { unlink(sp); continue; }   /* orphan .src */
-		count++;
-		if (count == 1 || st.st_mtime > best_t) best_t = st.st_mtime, snprintf(best, sizeof(best), "%s", jn);
+		if (has_cur && same_file(jp, ag_conv)) continue;
+		if (n == cap) {
+			AgentSeededRef *tmp = realloc(all, (size_t)(cap = cap ? cap * 2 : 8) * sizeof(AgentSeededRef));
+			if (!tmp) break;
+			all = tmp;
+		}
+		memset(&all[n], 0, sizeof(AgentSeededRef));
+		snprintf(all[n].name, sizeof(all[n].name), "%s", jn);
+		all[n].when = (long)st.st_mtime;
+		ag_voice_path(jp, vp, sizeof(vp));
+		all[n].voice = exists(vp) ? 1 : 0;
+		seeded_summary(jp, all[n].title, sizeof(all[n].title), &all[n].turns);
+		n++;
 	}
 	if (dd) closedir(dd);
-	if (count && out && n) snprintf(out, n, "%s", best);
+	if (n > 1) qsort(all, (size_t)n, sizeof(AgentSeededRef), by_seeded_when);
+	if (out && max > 0)
+		for (int i = 0; i < n && i < max; i++) out[i] = all[i];
+	free(all);
+	return n;
+}
+int agent_seeded_find(const char *key, char *out, size_t n) {
+	if (out && n) out[0] = 0;
+	AgentSeededRef top1;
+	int count = agent_seeded_list(key, &top1, 1);
+	if (count > 0 && out && n) snprintf(out, n, "%s", top1.name);
 	return count;
 }
-int agent_seeded_resume(const char *key) {
-	char name[64] = "";
-	if (!agent_seeded_find(key, name, sizeof(name))) return 0;
+int agent_seeded_resume(const char *key, const char *name) {
+	if (!key || !*key) return 0;
 	ag_paths();
-	if (name[0]) {
+	char pick[40] = "";
+	if (!name) {
+		if (!agent_seeded_find(key, pick, sizeof(pick))) return 0;
+	} else if (!name[0]) {
+		struct stat st;
+		if (!src_matches(src_file, key) || stat(ag_conv, &st) != 0 || st.st_size <= 0) return 0;
+	} else {
+		size_t nl = strlen(name);
+		if (strchr(name, '/') || name[0] == '.' || nl < 7 || strcmp(name + nl - 6, ".jsonl")) return 0;
+		char jp[700], sp[720];
+		snprintf(jp, sizeof(jp), "%s/chats/%s", kapps_home, name);
+		ag_src_of(jp, sp, sizeof(sp));
+		if (!src_matches(sp, key) || ag_fsize(jp) <= 0) return 0;
+		snprintf(pick, sizeof(pick), "%s", name);
+	}
+	if (pick[0]) {
 		if (turn_pid > 0) { toast("The Agent is still answering: try again in a moment"); return 1; }
 		edit_end(0);
-		if (!ag_reopen_name(name)) return 0;
+		if (!ag_reopen_name(pick)) return 0;
 	}
 	ag_load_transcript();
-	logm("bookchat: resumed chat for %s (%s)", key, name[0] ? name : "current");
+	logm("bookchat: resumed chat for %s (%s)", key, pick[0] ? pick : "current");
 	if (top() != &agent_screen) push(&agent_screen);
 	else redraw(RD_FAST);
 	return 1;

@@ -591,6 +591,27 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			snprintf(num, sizeof(num), "%d", n);
 			json_put(&o, &ol, &oc, num, strlen(num));
 			continue;
+		} else if (!strcmp(f, "chat_seeded_list") && x0 >= 0) {   /* [key]: [[name, when, title, voice, turns], …] */
+			char key[160] = "", tag[220];
+			json_str(l, t, x0, key, sizeof(key));
+			json_put(&o, &ol, &oc, "[", 1);
+			if (!pa_sandboxed() && key[0]) {
+				AgentSeededRef refs[32];
+				snprintf(tag, sizeof(tag), "%s:%s", a->id, key);
+				int n = agent_seeded_list(tag, refs, 32);
+				for (int k = 0; k < n && k < 32; k++) {
+					if (k) json_put(&o, &ol, &oc, ",", 1);
+					json_put(&o, &ol, &oc, "[", 1);
+					json_quote(&o, &ol, &oc, refs[k].name, strlen(refs[k].name));
+					snprintf(num, sizeof(num), ",%ld,", refs[k].when);
+					json_put(&o, &ol, &oc, num, strlen(num));
+					json_quote(&o, &ol, &oc, refs[k].title, strlen(refs[k].title));
+					snprintf(num, sizeof(num), ",%d,%d]", refs[k].voice, refs[k].turns);
+					json_put(&o, &ol, &oc, num, strlen(num));
+				}
+			}
+			json_put(&o, &ol, &oc, "]", 1);
+			continue;
 		} else if (!strcmp(f, "voice")) {   /* []: the read-aloud voice (the Agent's): [id, its name, speed step, [speeds…]] */
 			const char *id = readaloud_voice(), *nm = voice_label(id);
 			json_put(&o, &ol, &oc, "[", 1), json_quote(&o, &ol, &oc, id, strlen(id)), json_put(&o, &ol, &oc, ",", 1);
