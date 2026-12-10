@@ -33,10 +33,12 @@ import skills
 HOT_MODE0: int = 10                         # a mode's card is touch area HOT_MODE0 + its number
 HOT_ACADEMY: int = 1                        # the aporia band's To the Academy
 HOT_SKILLS: int = 2                         # Home's deliberate-practice Focus / Skills card
+HOT_SCENARIOS: int = 3                      # Home's Scenarios & Takes library card
+HOT_NEW_SCEN: int = 4                       # Home header's '+ New' Ask Socrates button
 HOT_REMATCH0: int = 30                      # SkillsScreen rematch buttons
 HOT_APORIA0: int = 50                       # SkillsScreen 1-tap Build lesson buttons
-CARD_H: float = 132.0                       # a card's height, in design units (the screen is 758 x 1024)
-CARD_GAP: float = 20.0
+CARD_H: float = 118.0                       # a card's height, in design units (the screen is 758 x 1024)
+CARD_GAP: float = 14.0
 BAND_H: float = 196.0                       # the aporia band's height
 ACADEMY = "plato"                           # the Academy's app id
 
@@ -45,53 +47,85 @@ class Home(Screen):
     name = "debate"
     app: "Debate"
 
+    def enter(self) -> None:
+        if not self.app.preview:
+            try:
+                self.app.scenario_sync().sync()
+            except Exception:
+                pass
+
     def draw(self, d: Draw) -> None:
         a = self.app
         d.clear(WHITE)
-        d.header("Debate")
-        y = HEADER_H + 26
-        d.text_wrap(SANS, 10.5, MARGIN, y, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
+        d.header("Debate", "+ New", HOT_NEW_SCEN)
+        y = HEADER_H + 18
+        d.text_wrap(SANS, 10.2, MARGIN, y, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
                     "Step into the marketplace and talk it out. Where you get stuck, the Academy can teach you.")
-        y += 92
+        y += 84
         for i, m in enumerate(modes.STAGES):
-            d.round_frame(MARGIN, y, DW - 2 * MARGIN, CARD_H, 26, 3, BLACK)
-            d.text_box(BOLD, 14, MARGIN + 30, y + 18, DW - 2 * MARGIN - 60, 52, LEFT, BLACK, m["title"])
-            d.text_box(SANS, 10, MARGIN + 30, y + 72, DW - 2 * MARGIN - 60, 42, LEFT, DARK, m["line"])
-            d.hot(HOT_MODE0 + i, MARGIN, y, DW - 2 * MARGIN, CARD_H, 26)
+            d.round_frame(MARGIN, y, DW - 2 * MARGIN, CARD_H, 24, 3, BLACK)
+            d.text_box(BOLD, 13.5, MARGIN + 28, y + 14, DW - 2 * MARGIN - 56, 48, LEFT, BLACK, m["title"])
+            d.text_box(SANS, 9.8, MARGIN + 28, y + 64, DW - 2 * MARGIN - 56, 38, LEFT, DARK, m["line"])
+            d.hot(HOT_MODE0 + i, MARGIN, y, DW - 2 * MARGIN, CARD_H, 24)
             y += CARD_H + CARD_GAP
+
+        # Scenarios & Takes shelf (offline walk boards, NREMT drills, Socratic prompts, saved threads)
+        sync = a.scenario_sync()
+        scens = sync.store.list_scenarios()
+        pend = sync.store.pending_takes()
+        d.round_frame(MARGIN, y, DW - 2 * MARGIN, CARD_H, 24, 3, BLACK)
+        d.text_box(BOLD, 13.5, MARGIN + 28, y + 14, DW - 2 * MARGIN - 80, 48, LEFT, BLACK, "Scenarios & Takes")
+        if pend:
+            s_line = "%d offline take%s ready to grade · %d saved scenarios" % (
+                len(pend), "" if len(pend) == 1 else "s", len(scens)
+            )
+        else:
+            s_line = "%d scenarios ready offline · boards & drills" % len(scens)
+        d.text_box(SANS, 9.5, MARGIN + 28, y + 64, DW - 2 * MARGIN - 80, 38, LEFT, DARK, s_line)
+        d.text_box(BOLD, 14, DW - MARGIN - 52, y, 34, CARD_H, RIGHT, BLACK, "›")
+        d.hot(HOT_SCENARIOS, MARGIN, y, DW - 2 * MARGIN, CARD_H, 24)
+        y += CARD_H + CARD_GAP
 
         # Deliberate-practice Focus card (shown once the user has completed >=1 session)
         st = skills.SkillStore(a.data)
         tot = st.total_sessions()
         if tot > 0:
             fe = st.focus_edge()
-            fh = 154.0
-            d.round_rect(MARGIN, y + 6, DW - 2 * MARGIN, fh, 22, PALE)
-            d.round_frame(MARGIN, y + 6, DW - 2 * MARGIN, fh, 22, 2, BLACK)
+            fh = 142.0
+            d.round_rect(MARGIN, y + 2, DW - 2 * MARGIN, fh, 22, PALE)
+            d.round_frame(MARGIN, y + 2, DW - 2 * MARGIN, fh, 22, 2, BLACK)
             if fe:
                 _, lbl, ewma, tip = fe
-                d.text_box(SEMI, 8.8, MARGIN + 24, y + 18, DW - 2 * MARGIN - 72, 26, LEFT, GRAY,
+                d.text_box(SEMI, 8.6, MARGIN + 24, y + 14, DW - 2 * MARGIN - 72, 24, LEFT, GRAY,
                            "PRACTICE FOCUS · %d SESSION%s" % (tot, "" if tot == 1 else "S"))
-                d.text_box(BOLD, 11.5, MARGIN + 24, y + 46, DW - 2 * MARGIN - 72, 34, LEFT, BLACK,
+                d.text_box(BOLD, 11.2, MARGIN + 24, y + 40, DW - 2 * MARGIN - 72, 32, LEFT, BLACK,
                            "%s (%.1f/4)" % (lbl, ewma))
-                d.text_wrap(SANS, 9.0, MARGIN + 24, y + 84, DW - 2 * MARGIN - 76, 2, 0, LEFT, DARK, tip)
+                d.text_wrap(SANS, 8.8, MARGIN + 24, y + 76, DW - 2 * MARGIN - 76, 2, 0, LEFT, DARK, tip)
             else:
-                d.text_box(BOLD, 11.5, MARGIN + 24, y + 42, DW - 2 * MARGIN - 72, 34, LEFT, BLACK,
+                d.text_box(BOLD, 11.2, MARGIN + 24, y + 36, DW - 2 * MARGIN - 72, 34, LEFT, BLACK,
                            "Practice skills & aporias")
-                d.text_box(SANS, 9.5, MARGIN + 24, y + 82, DW - 2 * MARGIN - 72, 28, LEFT, DARK,
+                d.text_box(SANS, 9.2, MARGIN + 24, y + 74, DW - 2 * MARGIN - 72, 28, LEFT, DARK,
                            "%d session%s completed" % (tot, "" if tot == 1 else "s"))
-            d.text_box(BOLD, 14, DW - MARGIN - 54, y + 6, 36, fh, RIGHT, BLACK, "›")
-            d.hot_shape(HOT_SKILLS, MARGIN, y + 6, DW - 2 * MARGIN, fh, MARGIN, y + 6, DW - 2 * MARGIN, fh, 22)
-            y += fh + 22
+            d.text_box(BOLD, 14, DW - MARGIN - 54, y + 2, 36, fh, RIGHT, BLACK, "›")
+            d.hot_shape(HOT_SKILLS, MARGIN, y + 2, DW - 2 * MARGIN, fh, MARGIN, y + 2, DW - 2 * MARGIN, fh, 22)
+            y += fh + 16
 
         why = "" if a.preview else "Talking needs a headset connected for calls" if a.mic() <= 0 else "It needs Wi-Fi" if not a.wifi()[1] else ""
-        if why: d.text_wrap(SANS, 9.5, MARGIN, y + 6, DW - 2 * MARGIN, 2, 0, CENTRE, GRAY, why)   # (only when it can't: the user, 2026-12-05)
+        if why and y + 36 < DH: d.text_wrap(SANS, 9.2, MARGIN, y + 2, DW - 2 * MARGIN, 2, 0, CENTRE, GRAY, why)
 
     def event(self, e: Ev) -> None:
         a = self.app
         if e.type != "tap": return
         if e.hot == HOT_BACK: a.close(); return
         if e.hot == HOT_SKILLS: a.push(SkillsScreen); return
+        if e.hot == HOT_SCENARIOS:
+            from scenarios import ScenariosScreen
+            a.push(ScenariosScreen, a.scenario_sync())
+            return
+        if e.hot == HOT_NEW_SCEN:
+            from socrates_ask import SocratesAskScreen
+            a.push(SocratesAskScreen, a.scenario_sync())
+            return
         i = e.hot - HOT_MODE0
         if 0 <= i < len(modes.STAGES): open_stage(a, modes.STAGES[i]["id"])
 
@@ -265,6 +299,13 @@ class Calls(Home):
 class Debate(kit.App):
     id = "debate"
     home = Home
+    _sync = None
+
+    def scenario_sync(self):
+        if self._sync is None:
+            from scenarios import ScenarioSync
+            self._sync = ScenarioSync(self)
+        return self._sync
 
 
 app = Debate()
@@ -288,6 +329,12 @@ def goto_exam(a: Debate) -> None: open_stage(a, "exam")             # (`debate:e
 def goto_calls(a: Debate) -> None: a.push(Calls)                    # (`debate:calls`: tools/call-test.py)
 def goto_interview(a: Debate) -> None: open_stage(a, "interview")   # (`debate:interview`)
 def goto_skills(a: Debate) -> None: a.push(SkillsScreen)            # (`debate:skills`)
+def goto_scenarios(a: Debate) -> None:                              # (`debate:scenarios`)
+    from scenarios import ScenariosScreen
+    a.push(ScenariosScreen, a.scenario_sync())
+def goto_ask(a: Debate) -> None:                                    # (`debate:ask`)
+    from socrates_ask import SocratesAskScreen
+    a.push(SocratesAskScreen, a.scenario_sync())
 
 
 def goto_talk(a: Debate, n: str = "0") -> None:

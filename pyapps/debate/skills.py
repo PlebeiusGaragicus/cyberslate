@@ -15,6 +15,51 @@ from typing import Any, TypedDict
 
 
 DEFAULT_STUDIO_ACADEMY = "https://api.abvstudio.net/academy"
+DEFAULT_STUDIO_DEBATE = "https://api.abvstudio.net/debate"
+
+
+def compute_protocol_verdict(items: "list[dict[str, Any]]") -> "dict[str, Any]":
+    """Deterministic NREMT/OSCE critical-criteria gate (shared with ABVStudio debate/engine.py)."""
+    total = len(items)
+    if total == 0:
+        return {"verdict": "Not yet", "hits": 0, "partials": 0, "total": 0, "pct": 0, "critical_misses": []}
+    hits = partials = 0
+    pts = 0.0
+    crit_misses: "list[str]" = []
+    for it in items:
+        st = str(it.get("status", "missed")).lower().strip()
+        crit = bool(it.get("critical"))
+        if st == "hit":
+            hits += 1
+            pts += 1.0
+        elif st == "partial":
+            partials += 1
+            pts += 0.5
+        elif crit:
+            crit_misses.append(str(it.get("item") or it.get("label") or "Critical step"))
+    pct = int(round(100.0 * pts / float(total)))
+    verdict = "Not yet" if crit_misses else ("Passed" if pct >= 80 else ("Passed with revisions" if pct >= 60 else "Not yet"))
+    return {"verdict": verdict, "hits": hits, "partials": partials, "total": total, "pct": pct, "critical_misses": crit_misses}
+
+
+def studio_debate_base(app) -> str:
+    """Resolve ABVStudio /debate base URL from secret_env or default api.abvstudio.net (disabled in preview)."""
+    if getattr(app, "preview", False):
+        return ""
+    for fn, key in (("voice.env", "DEBATE_URL"), ("llm.env", "DEBATE_URL"),
+                    ("llm.env", "LLM_URL"), ("llm.env", "URL"), ("voice.env", "VOICE_URL")):
+        try:
+            u = (app.secret_env(fn, key) or "").strip()
+        except Exception:
+            u = ""
+        if not u:
+            continue
+        if key == "DEBATE_URL":
+            return u.rstrip("/")
+        p = urllib.parse.urlsplit(u)
+        if p.scheme in ("http", "https") and p.netloc:
+            return "%s://%s/debate" % (p.scheme, p.netloc)
+    return DEFAULT_STUDIO_DEBATE
 
 # ---- Walton, Reed & Macagno (2008) Argumentation Schemes & Critical Questions ----
 
