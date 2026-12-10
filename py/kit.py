@@ -1365,15 +1365,16 @@ def _reader_save(app: "slate.App", d: dict) -> None:
     except OSError as e: slate.log("reader: can't keep the place: %s" % e)
 
 
-def reader_type(app: "slate.App") -> ReaderType:
-    """The type articles are set in, in this app (Aa's choices; the Reader's defaults until one is made)."""
+def reader_type(app: "slate.App", default: "ReaderType | None" = None) -> ReaderType:
+    """The type articles are set in, in this app (Aa's choices; DEFAULT or the Reader's defaults until one is made)."""
     d = _reader(app)
-    t = dict(TYPE_DEFAULT)
+    base = default if default is not None else TYPE_DEFAULT
+    t = dict(base)
     got = d.get("type") if isinstance(d.get("type"), dict) else {}
     if "pt" in d and "pt" not in got: got = dict(got, pt=d["pt"])   # (the first cut kept the size alone)
     for k, v in got.items():
         if k in t and isinstance(v, (int, float)): t[k] = v
-    t["pt"] = float(t["pt"]) if 8 <= float(t["pt"]) <= 24 else 12.5
+    t["pt"] = float(t["pt"]) if 8 <= float(t["pt"]) <= 24 else float(base["pt"])
     for k, hi in (("bold", 4), ("serif", 1), ("spacing", 2), ("margin", 2), ("justify", 1)): t[k] = max(0, min(hi, int(t[k])))
     return t  # type: ignore[return-value]
 
@@ -1446,6 +1447,7 @@ class ArticleScreen(KitScreen):
     name = "article"
     app: "slate.App"
     swipe_back = False         # (a swipe right is the page before: Back is the header's ‹)
+    default_type: "ReaderType | None" = None
 
     def __init__(self, app, md: str, title: str = "", key: str = "", follow: "Callable[[str], None] | None" = None,
                  ask: bool = True, header: str = "", url: str = "", author: str = "") -> None:
@@ -1479,7 +1481,7 @@ class ArticleScreen(KitScreen):
         return m, DW - 2 * m
 
     def enter(self) -> None:
-        self.ty = reader_type(self.app)
+        self.ty = reader_type(self.app, self.default_type)
         self.layout()
         v = (_reader(self.app).get("at") or {}).get(self.key) if self.key else None
         if isinstance(v, dict) and self.height > 0: self.page = self.page_at(float(v.get("frac", 0)) * self.height)

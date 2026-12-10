@@ -1015,6 +1015,7 @@ class BriefScreen(kit.ArticleScreen):
     """A memo's Agent synopsis in full-screen paginated reading mode (kit.ArticleScreen): sentence-by-sentence Read
     Aloud with live underlining, always-visible [🔊 | ▾] voice & speed dropdown, Aa type controls, and Chat ›."""
     name = "journal_brief"
+    default_type: "kit.ReaderType" = {"pt": 10.5, "bold": 0, "serif": 0, "spacing": 1, "margin": 1, "justify": 0}
 
     def __init__(self, app, entry, auto_read=False):
         b = load_brief(entry.audio) or {}
