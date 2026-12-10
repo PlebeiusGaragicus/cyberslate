@@ -188,7 +188,7 @@ def artifacts(data: str = "") -> "list[dict]":
     def _scan(d: str) -> "list[dict]":
         out, seen = [], set()
         for n in sorted(os.listdir(d)) if d and os.path.isdir(d) else []:
-            if not n.endswith(".json"): continue
+            if n.startswith(".") or not n.endswith(".json"): continue
             try:
                 with open(os.path.join(d, n), encoding="utf-8") as f: a = json.load(f)
                 if a["id"] in seen: continue
@@ -357,6 +357,9 @@ class Home(kit.KitScreen):
         super().__init__(app)
         self.page = 0
 
+    def enter(self) -> None:
+        self.app.builder.sync_remote()
+
     def shelves(self) -> "list[dict]":
         return build_shelves(self.app.arts)
 
@@ -380,18 +383,38 @@ class Home(kit.KitScreen):
         d.round_frame(x + 6, y + 6, cw - 12, ch - 12, 8, 1.5, GRAY)
         tx, tw = x + 24, cw - 48
         st = b.get("status", "cards")
-        badge = "Plan ready" if st == "plan_ready" else ("Paused" if st == "paused" else ("Error" if st == "error" else "Building…"))
+        is_remote = bool(b.get("remote"))
+        badge = (
+            "Uploading…" if st == "uploading" else
+            "Queued" if st == "queued" else
+            "Researching…" if st == "researching" else
+            "Plan ready" if st == "plan_ready" else
+            "Paused" if st == "paused" else
+            "Error" if st == "error" else
+            "On Studio…" if is_remote else "Building…"
+        )
         bw = self.app.text_w(SEMI, 8.5, badge) + 22
         d.round_rect(tx, y + 22, bw, 28, 14, BLACK if st == "plan_ready" else DARK)
         d.text_box(SEMI, 8.5, tx, y + 22, bw, 28, CENTRE, WHITE, badge)
         d.text_wrap(BOLD, 13.5, tx, y + 64, tw, 4, 0, LEFT, BLACK, b.get("title", "New course"))
         d.text_wrap(SANS, 8.5, tx, y + ch - 78, tw, 2, 0, LEFT, DARK, b.get("note", "Tap to view progress"))
         tot = max(1, int(b.get("total_cards") or 1))
-        frac = int(b.get("done_cards") or 0) / tot if st == "cards" else (0.9 if st == "blueprint" else 1.0)
+        done_u = len(builder.done_unit_set(b))
+        if st in ("uploading", "queued", "researching"):
+            frac = 0.08
+        elif st == "cards":
+            frac = max(0.05, int(b.get("done_cards") or 0) / tot)
+        elif st == "blueprint":
+            frac = 0.92
+        elif st == "building" and b.get("total_units"):
+            frac = max(0.08, done_u / max(1, len(b.get("target_units") or []) or int(b["total_units"])))
+        else:
+            frac = 1.0 if st == "plan_ready" else (int(b.get("done_cards") or 0) / tot)
         py = y + ch + 12
         d.round_rect(x, py, cw, 8, 4, LIGHT)
         if frac > 0: d.round_rect(x, py, max(12.0, cw * min(1.0, frac)), 8, 4, BLACK)
-        d.text_box(SANS, 8.5, x, py + 12, cw, 24, LEFT, GRAY, "Tap to open build")
+        sub_cap = "On Studio · safe to close" if (is_remote and st in builder.ACTIVE_STATUSES) else "Tap to open build"
+        d.text_box(SANS, 8.5, x, py + 12, cw, 24, LEFT, GRAY, sub_cap)
         d.hot_shape(HOT_BUILD0 + bidx, x, y, cw, ch + 38, x, y, cw, ch, 12)
 
     def shelf_cover(self, shelf: dict) -> str:
@@ -600,6 +623,7 @@ class Home(kit.KitScreen):
 
     def resume(self) -> None:
         self.app.file_inbox()
+        self.app.builder.sync_remote()
         self.app.redraw(RD_FLASH)
 
 
@@ -616,18 +640,27 @@ class SeriesScreen(kit.KitScreen):
         self.shelf = shelf
         self.page = 0
 
+    def live_shelf(self) -> dict:
+        key = self.shelf.get("key")
+        for s in build_shelves(self.app.arts):
+            if s.get("key") == key:
+                self.shelf = s
+                return s
+        return self.shelf
+
     def enter(self) -> None:
-        self.app.prefetch_book(self.shelf)
+        self.app.prefetch_book(self.live_shelf())
 
     def draw(self, d: Draw) -> None:
+        shelf = self.live_shelf()
         d.clear(WHITE)
-        d.header(self.shelf["title"])
+        d.header(shelf["title"])
         y = HEADER_H + 16
 
         # "What are you here for?" Study Mode selector (3-segment pill)
         d.text_box(SEMI, 9, MARGIN, y, W, 26, LEFT, GRAY, "What are you here for?")
         y += 30
-        cur_mode = self.app.mode_of(self.shelf["key"])
+        cur_mode = self.app.mode_of(shelf["key"])
         sw = W / 3.0
         sh = 52.0
         d.round_frame(MARGIN, y, W, sh, 26, 2.5, BLACK)
@@ -646,7 +679,7 @@ class SeriesScreen(kit.KitScreen):
         d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
         y += 14
 
-        res = self.app.book_resume(self.shelf)
+        res = self.app.book_resume(shelf)
         if res:
             r_art, r_step = res
             r_part = r_art["steps"][r_step]["part"] + 1
@@ -660,7 +693,7 @@ class SeriesScreen(kit.KitScreen):
             d.hot_shape(HOT_SER_RESUME, MARGIN, y, W, bh, MARGIN, y, W, bh, 18)
             y += bh + 14
 
-        arts = self.shelf["arts"]
+        arts = shelf["arts"]
         per_page = 3 if res else self.PER_PAGE
         np = max(1, (len(arts) + per_page - 1) // per_page)
         self.page = max(0, min(self.page, np - 1))
@@ -744,6 +777,7 @@ class SeriesScreen(kit.KitScreen):
 
     def resume(self) -> None:
         self.app.file_inbox()
+        self.app.builder.sync_remote()
         self.app.redraw(RD_FLASH)
 
 
@@ -1001,6 +1035,7 @@ class LessonOverview(kit.KitScreen):
 
     def resume(self) -> None:
         self.app.file_inbox()
+        self.app.builder.sync_remote()
         self.app.redraw(RD_FLASH)
 
 
@@ -2904,3 +2939,11 @@ def goto_talk(a: PlatoApp, aid: str = "smith-invisible-hand", at: str = "11", mo
 def goto_placement(a: PlatoApp, aid: str = "smith-pin-factory") -> None:
     art = next(x for x in a.arts if x["id"] == aid)
     a.push(PlacementScreen, art)
+
+
+def goto_build(a: PlatoApp, slug: str = "") -> None:
+    if not slug:
+        bs = a.builder.list_builds()
+        slug = bs[0]["slug"] if bs else ""
+    if slug:
+        a.push(builder.BuildScreen, slug)

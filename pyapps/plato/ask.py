@@ -408,10 +408,28 @@ class AskScreen(kit.KitScreen):
         self.hush()
         b = self.brief or {}
         self.phase = "researching"
+        g = self.gen
+        if self.app.builder.remote_base():
+            self.research_log = ["Sending curiosity brief to ABVStudio…"]
+            self.app.redraw()
+
+            def on_remote(ok: bool, srv_slug: str) -> None:
+                if g != self.gen or self.phase != "researching":
+                    return
+                if ok and srv_slug:
+                    self.app.pop()
+                    self.app.push(builder.BuildScreen, srv_slug)
+                    return
+                self._start_local_research(g, b)
+
+            self.app.builder.start_ask(b, on_remote)
+            return
+        self._start_local_research(g, b)
+
+    def _start_local_research(self, g: int, b: dict) -> None:
         self.research_log = ["Searching Tier-1 open textbooks & encyclopedias…"]
         self.app.redraw()
 
-        g = self.gen
         rconv = agentkit.Conversation(os.path.join(self.app.data, "asks", "research-%d.jsonl" % int(time.time())))
         prompt = (
             "Compile a high-signal Source Dossier in Markdown for this learner's Curiosity Brief:\n"
