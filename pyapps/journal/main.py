@@ -72,6 +72,7 @@ TEXT_X = MARGIN + TIME_W
 
 def journal_dir(): return app.data
 def journal_path(): return os.path.join(journal_dir(), "journal.jsonl")
+def last_num_path(): return os.path.join(journal_dir(), "last")
 def image_path(name): return os.path.join(journal_dir(), "images", name)
 def audio_path(name): return os.path.join(journal_dir(), "audio", name)
 
@@ -108,6 +109,7 @@ def save_words(name, sents):
 
 class Entry:
     def __init__(self):
+        self.num = 0                      # monotonic entry number (#1, #2, …; kept in journal/last like Tickets)
         self.date, self.time, self.text, self.image = "", "", "", ""
         self.audio, self.secs = "", 0.0   # a voice memo: its recording (in audio/), its length
         self.heard = False                # … its words are in the text (the transcript came)
@@ -119,7 +121,9 @@ class Entry:
         self.h = 0.0
 
     def line(self):
-        d = {"date": self.date, "time": self.time, "text": self.text}
+        d = {}
+        if self.num > 0: d["n"] = self.num
+        d["date"], d["time"], d["text"] = self.date, self.time, self.text
         if self.image: d["image"] = self.image
         if self.audio: d["audio"], d["secs"] = self.audio, round(self.secs, 1)
         if self.audio and self.heard: d["heard"] = 1
@@ -138,6 +142,7 @@ def parse(line):
     if not isinstance(d, dict) or not isinstance(d.get("date"), str) or not isinstance(d.get("text"), str): return None
     if isinstance(d.get("app"), str) and d["app"]: return None   # (a player's bookmark from before: not Journal's, kept in the file)
     e = Entry()
+    e.num = int(d["n"]) if isinstance(d.get("n"), int) and d["n"] > 0 else 0
     e.date, e.text = d["date"][:10], d["text"]
     e.time = d.get("time")[:5] if isinstance(d.get("time"), str) else ""
     e.image = d.get("image") if isinstance(d.get("image"), str) else ""
@@ -164,6 +169,51 @@ def write_lines(lines):
     p = journal_path()
     with open(p + ".tmp", "w", encoding="utf-8") as f: f.write("".join(l + "\n" for l in lines))
     os.replace(p + ".tmp", p)
+
+
+def read_last_num():
+    try:
+        with open(last_num_path()) as f: return max(0, int(f.read().strip() or 0))
+    except (OSError, ValueError): return 0
+
+
+def write_last_num(n):
+    os.makedirs(journal_dir(), exist_ok=True)
+    p = last_num_path()
+    with open(p + ".tmp", "w") as f: f.write("%d\n" % max(0, int(n)))
+    os.replace(p + ".tmp", p)
+
+
+def ensure_numbers():
+    """Assign monotonic numbers chronologically to any journal entries that lack 'n' yet, and keep journal/last in sync."""
+    raw = read_lines()
+    parsed = [(i, parse(l)) for i, l in enumerate(raw)]
+    un = [(i, e) for i, e in parsed if e is not None and e.num <= 0]
+    hi = max([read_last_num()] + [e.num for _, e in parsed if e is not None])
+    if not un:
+        if hi > read_last_num(): write_last_num(hi)
+        return
+    un.sort(key=lambda pair: (pair[1].date, pair[1].time, pair[0]))
+    for i, e in un:
+        hi += 1
+        e.num = hi
+        raw[i] = e.line()
+    write_lines(raw)
+    write_last_num(hi)
+
+
+def next_num():
+    """Next monotonic journal entry number (persisted in journal/last so deleted entries never reuse numbers)."""
+    ensure_numbers()
+    hi = max([read_last_num()] + [e.num for e in load()])
+    n = hi + 1
+    write_last_num(n)
+    return n
+
+
+def entry_meta(a, e):
+    """Date · time · #N metadata line (small subtext beside timestamp, never taking over the title)."""
+    return "%s · %s%s" % (a.date_label(e.date), time_label(e.time), " · #%d" % e.num if e.num else "")
 
 
 def load():
@@ -355,6 +405,7 @@ class List(kit.ListScreen):
         os.makedirs(journal_dir(), exist_ok=True)
         self.msg = ""
         mend(self.app)
+        ensure_numbers()
         self.app.J = load()
         self.app.after(0.4, self.sync_waiting)   # (after the first frame: #184, the list first, then the work)
         pv = os.environ.get("KAPPS_JOURNAL_OPEN") if self.app.preview else None   # (previews: entry N of the file open)
@@ -388,6 +439,7 @@ class List(kit.ListScreen):
             n = ENTRY_LINES - 1 if e.audio and brief.ready(load_brief(e.audio)) else ENTRY_LINES   # (a brief: its title first)
             e.h = ROW_PAD + (min(n, max(1, a.text_lines(SANS, TEXT_PT, w, row_text(e)))) + ENTRY_LINES - n) * lh
             if e.image or e.audio: e.h = max(e.h, ROW_PAD + lh + 56)   # (room for the picture, the microphone)
+            elif e.num: e.h = max(e.h, ROW_PAD + lh + 32)              # (room for #N under the time on 1-line entries)
         return e.h
 
     def draw_row(self, d, j, y, h):
@@ -406,8 +458,14 @@ class List(kit.ListScreen):
         elif j.audio:   # (no words yet: what it is, and whether they are on their way)
             d.text(SANS, TEXT_PT, TEXT_X, ty, GRAY, "Recording…" if j.rec else "Voice memo · %s%s" % (clock_label(j.secs), " · transcribing…" if j.audio in a.transcribing else " · no words heard" if j.blank else ""))
         else: d.text(SANS, TEXT_PT, TEXT_X, ty, BLACK, "A screenshot")
-        if j.audio: mic_glyph(d, MARGIN + 24, ty + lh + 30, 50, DARK)   # (a voice memo)
-        elif j.image: picture_glyph(d, MARGIN + 4, ty + lh + 8, 40, 46, DARK)   # (a picture with it)
+        if j.audio:
+            mic_glyph(d, MARGIN + 18, ty + lh + 26, 42, DARK)   # (a voice memo)
+            if j.num: d.text(SANS, 8, MARGIN + 42, ty + lh + 13, GRAY, "#%d" % j.num)
+        elif j.image:
+            picture_glyph(d, MARGIN + 2, ty + lh + 8, 36, 42, DARK)   # (a picture with it)
+            if j.num: d.text(SANS, 8, MARGIN + 46, ty + lh + 13, GRAY, "#%d" % j.num)
+        elif j.num:
+            d.text(SANS, 8, MARGIN, ty + lh + 4, GRAY, "#%d" % j.num)
 
     def draw_empty(self, d):
         d.text_box(SEMI, 15, MARGIN, 330, DW - 2 * MARGIN, 60, CENTRE, BLACK, "No entries yet")
@@ -449,10 +507,11 @@ def first_words(t, n=8):
     return " ".join(w[:n]) + ("…" if len(w) > n else "")
 
 
-def draw_date(d, a, y, date, tm):   # the day (a tap: the month) and the time, a rule under them
+def draw_date(d, a, y, date, tm, num=0):   # the day (a tap: the month) and the time, a rule under them
     d.text_box(SEMI, 10, MARGIN, y, 170, DATE_H, LEFT, DARK, "Date")
-    d.text_box(SEMI, 11, MARGIN + 170, y, DW - 2 * MARGIN - 170, DATE_H, LEFT, BLACK, "%s · %s" % (a.date_label(date), time_label(tm)))
-    d.hot(HOT_DATE, MARGIN, y + 4, DW - 2 * MARGIN, DATE_H - 8, 14)
+    lbl = "%s · %s%s" % (a.date_label(date), time_label(tm), " · #%d" % num if num else "")
+    d.text_box(SEMI, 11, MARGIN + 170, y, DW - 2 * MARGIN - 170, DATE_H, LEFT, BLACK, lbl)
+    d.hot(HOT_DATE, MARGIN, y + 4, DW - MARGIN - MARGIN, DATE_H - 8, 14)
     d.hline(MARGIN, DW - MARGIN, y + DATE_H + 4, 1.5, LIGHT)
 
 
@@ -513,7 +572,7 @@ def ask_delete(scr, ev):
     a, e = scr.app, scr.e
 
     def gone():
-        a.logm("journal: deleted (%s %s)" % (e.date, e.time))
+        a.logm("journal: deleted (%s%s %s)" % ("#%d " % e.num if e.num else "", e.date, e.time))
         for p in ([image_path(e.image)] if e.image else []) + (memo_files(e.audio) if e.audio else []):
             try: os.unlink(p)   # (its picture, its recording (and its copies, its words' times) go with it)
             except OSError: pass
@@ -564,9 +623,10 @@ class EntryScreen(Screen):
         if e is None:
             if not s and not self.pend_image: return
             e = self.e = Entry()
+            e.num = next_num()
             e.image, self.pend_image = self.pend_image, ""
         elif not s and not e.image and not e.audio:
-            self.app.logm("journal: emptied, deleted (%s %s)" % (e.date, e.time))
+            self.app.logm("journal: emptied, deleted (%s%s %s)" % ("#%d " % e.num if e.num else "", e.date, e.time))
             change(e, None)
             self.e = None
             return
@@ -605,7 +665,7 @@ class EntryScreen(Screen):
         if self.e: d.header_n(title, [("trash", HOT_DEL)])
         elif self.can_voice: d.header_n("Note", [("Voice memo", HOT_VOICE)])
         else: d.header(title)
-        draw_date(d, a, self.date_top(), self.date, self.time)
+        draw_date(d, a, self.date_top(), self.date, self.time, self.e.num if self.e else 0)
         d.editor(self.ed, MARGIN, self.text_right() - MARGIN, TEXT_PT, self.text_top(), self.text_bottom(), slate.KB_TOP - 10,
                  kb=not self.e, text=self.e.text if self.e else "", fw=self.text_right() + 10 if self.image() else DW)
         if img:   # the picture, small, at the right of the text (a tap: whole)
@@ -795,7 +855,7 @@ class VoiceEntryScreen(Screen):
         y += kit.Player.H_COMPACT
         y = self.draw_words(d, y) + 18
         if not brief_on():
-            d.text_box(SEMI, 9.5, MARGIN, y, DW - 2 * MARGIN, 40, LEFT, DARK, "%s · %s" % (a.date_label(e.date), time_label(e.time)))
+            d.text_box(SEMI, 9.5, MARGIN, y, DW - 2 * MARGIN, 40, LEFT, DARK, entry_meta(a, e))
             draw_foot(d, bool(e.text.strip()), bin=False); return
         self.draw_brief(d, y)
 
@@ -848,7 +908,7 @@ class VoiceEntryScreen(Screen):
             d.hot(HOT_READ, rx, by, rw, 60, 30)
             d.small_button(HOT_CONT, cx, by, cw, 60, "Chat  ›", 1)
             y += 76
-            md = brief.markdown(b, "%s · %s" % (a.date_label(e.date), time_label(e.time)))
+            md = brief.markdown(b, entry_meta(a, e))
             c = a.rich_cuts(w, md, BRIEF_PT, 1.0)
             room = DH - 4 - y   # (to the screen's foot: "Continue reading ›" the last line's own height under it)
             if c[0] <= room: d.rich(x, y, w, md, BRIEF_PT); d.hot_plain(HOT_MORE, x, y, w, c[0])
@@ -868,7 +928,7 @@ class VoiceEntryScreen(Screen):
         elif not recent(e): why = "An older memo: its brief is made when you ask."
         elif not a.wifi()[1]: why = "Its brief comes when Wi-Fi is on."
         else: why = "Its brief is on its way."
-        d.text_box(SEMI, 9.5, x, y, w, 40, LEFT, DARK, "%s · %s" % (a.date_label(e.date), time_label(e.time)))
+        d.text_box(SEMI, 9.5, x, y, w, 40, LEFT, DARK, entry_meta(a, e))
         y += 44
         if why: d.text_wrap(SANS, 10, x, y + 4, w, 2, 0, LEFT, GRAY, why)
         if a.briefing != e.audio and e.heard and len(e.text.split()) >= brief.MIN_WORDS and (not recent(e) or (b and b.get("tries", 0) >= brief.MAX_TRIES)):
@@ -1020,7 +1080,7 @@ class BriefScreen(kit.ArticleScreen):
     def __init__(self, app, entry, auto_read=False):
         b = load_brief(entry.audio) or {}
         title = b.get("title") or ("Brief · %s" % time_label(entry.time))
-        md = brief.markdown(b, "%s · %s" % (app.date_label(entry.date), time_label(entry.time)))
+        md = brief.markdown(b, entry_meta(app, entry))
         kit.ArticleScreen.__init__(self, app, md, title=title, key="brief:" + entry.audio, ask=False, header="")
         self.e = entry
         self.auto_read = auto_read
@@ -1368,6 +1428,7 @@ class JournalApp(kit.App):
         os.makedirs(os.path.join(journal_dir(), "audio"), exist_ok=True)
         name = time.strftime("V-%Y%m%d-%H%M%S.wav")
         e = Entry()   # (in the file from the start: a power cut still leaves it, and the recording, mended later)
+        e.num = next_num()
         e.date, e.time, e.text, e.image, e.audio, e.rec = date, tm, text, image, name, True
         change(e, e.line())
         self.rec_voice = {"state": "opening", "msg": "", "name": name, "e": e}
@@ -1669,10 +1730,12 @@ def file_inbox(a):
         if it.get("kind") == "entry" and isinstance(it.get("text"), str) and it["text"].strip():
             e = Entry()
             d, t = now_stamp()
+            e.num = next_num()
             e.date, e.time, e.text = (it.get("date") or d)[:10], (it.get("time") or t)[:5], it["text"]
+            lines = read_lines()
             lines.append(e.line())
             write_lines(lines)
-            a.logm("journal: filed an entry")
+            a.logm("journal: filed an entry (#%d)" % e.num)
         else: log("journal: an inbox item that isn't an entry (%s): dropped" % it.get("kind", "?"))
         try: os.unlink(path)
         except OSError: pass
