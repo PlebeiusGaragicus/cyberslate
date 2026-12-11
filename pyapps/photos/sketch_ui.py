@@ -311,6 +311,24 @@ class SketchScreen(Screen):
                     d.dashed_line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 2.0, 8.0, DARK)
 
     def _draw_pins(self, d, cx, cy, cw, ch):
+        placed = []
+
+        def _hits(a, b, pad=4.0):
+            return not (a[2] + pad <= b[0] or b[2] + pad <= a[0] or a[3] + pad <= b[1] or b[3] + pad <= a[1])
+
+        def _deoverlap(bx, by, tw, th):
+            cand = (bx, by, bx + tw, by + th)
+            if not any(_hits(cand, r) for r in placed):
+                return by
+            step = th + 5.0
+            for k in range(1, 10):
+                for sign in (-1.0, 1.0):
+                    ny = max(cy + 6.0, min(cy + ch - th - 6.0, by + sign * k * step))
+                    nc = (bx, ny, bx + tw, ny + th)
+                    if not any(_hits(nc, r) for r in placed):
+                        return ny
+            return by
+
         for p in self.pins:
             px, py = self._to_screen(p.get("x", 0.5), p.get("y", 0.5))
             d.disc(px, py, 9.0, WHITE)
@@ -325,10 +343,15 @@ class SketchScreen(Screen):
             bx = px + 12.0
             if bx + tw > cx + cw - 6.0:
                 bx = max(cx + 6.0, px - 12.0 - tw)
-            by = max(cy + 6.0, min(cy + ch - th - 6.0, py - th / 2.0))
+            ideal_by = max(cy + 6.0, min(cy + ch - th - 6.0, py - th / 2.0))
+            by = _deoverlap(bx, ideal_by, tw, th)
+            if abs((by + th / 2.0) - py) > th * 0.55:
+                lx = bx if bx > px else (bx + tw)
+                d.line(px, py, lx, by + th / 2.0, 1.5, DARK)
             d.round_rect(bx, by, tw, th, th / 2.0, WHITE)
             d.round_frame(bx, by, tw, th, th / 2.0, 2.0, BLACK)
             d.text_box(SEMI, 8.8, bx + 8.0, by, tw - 16.0, th, CENTRE, BLACK, shown)
+            placed.append((bx, by, bx + tw, by + th))
 
     def _draw_header(self, d):
         aspect_lbl = "%d:%d" % (self.dr.width, self.dr.height)
@@ -422,9 +445,9 @@ class SketchScreen(Screen):
             hint = "Connecting headset mic · wait for beep, then draw & talk"
         elif self.rec_state == "recording":
             if self.tool == "pin":
-                hint = "Tap to point or circle regions while talking · tap Stop when done"
+                hint = "Tap to point or circle areas · mention lighting & camera · tap Stop"
             else:
-                hint = "Talk as you draw · tap to point · switch to Point to circle areas"
+                hint = "Describe subjects, framing & lighting · tap to point · Point circles"
         elif (self.dr.intent or "").strip() and self.tool not in ("pin", "erase"):
             snippet = self.app.fit_text("Prompt: " + self.dr.intent.strip().replace("\n", " "), SANS, 8.3, DW - 120)
             hint = snippet + " · edit"

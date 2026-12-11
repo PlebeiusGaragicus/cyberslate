@@ -400,6 +400,45 @@ finally:
     import shutil
     shutil.rmtree(_tmp_dir, ignore_errors=True)
 
+# 10. Universal speech-guided splitting & automatic geometric topology / proportion graph
+face_phrases = [
+    {"index": 1, "start_ms": 500, "end_ms": 1800, "text": "Two hollow black eyes", "has_deictic": False, "spatial_hints": []},
+    {"index": 2, "start_ms": 2100, "end_ms": 3400, "text": "And a long wrinkled nose right below", "has_deictic": True, "spatial_hints": ["lower"]},
+]
+face_gestures = sn.calibrate_gestures(
+    [
+        {"id": "g1", "kind": "stroke", "stroke_id": "s1", "pts": [[0.42, 0.36], [0.48, 0.36], [0.48, 0.41], [0.42, 0.41], [0.42, 0.36]], "t0_mono": 1001.0, "t1_mono": 1001.6, "active": True},
+        {"id": "g2", "kind": "stroke", "stroke_id": "s2", "pts": [[0.49, 0.42], [0.51, 0.49], [0.48, 0.50]], "t0_mono": 1002.4, "t1_mono": 1003.0, "active": True},
+    ],
+    t_rec_mono=1000.0, t_stop_mono=1004.38, audio_ms=4000,
+)
+face_acts, _ = sn.cluster_gestures(face_gestures, phrases=face_phrases)
+check("10a. speech phrase boundary splits rapidly drawn adjacent features into separate acts",
+      len(face_acts) == 2 and face_acts[0]["id"] == "G1" and face_acts[1]["id"] == "G2", face_acts)
+
+# Tapered teardrop above left figure pointing down toward left figure + big head / small body framing
+teardrop_pts = [
+    [0.12, 0.14], [0.22, 0.08], [0.36, 0.08], [0.44, 0.16],
+    [0.42, 0.30], [0.34, 0.42], [0.28, 0.52],   # sharp bottom apex pointing straight at (0.26, 0.66)
+    [0.21, 0.40], [0.13, 0.28], [0.12, 0.14],
+]
+topo_gestures = sn.calibrate_gestures(
+    [
+        {"id": "g1", "kind": "stroke", "stroke_id": "s1", "pts": teardrop_pts, "t0_mono": 1001.0, "t1_mono": 1002.2, "active": True},
+        {"id": "g2", "kind": "stroke", "stroke_id": "s2", "pts": [[0.20, 0.62], [0.32, 0.62], [0.32, 0.88], [0.20, 0.88], [0.20, 0.62]], "t0_mono": 1004.0, "t1_mono": 1005.2, "active": True},
+        # Inner box inside G2
+        {"id": "g3", "kind": "stroke", "stroke_id": "s3", "pts": [[0.23, 0.66], [0.29, 0.66], [0.29, 0.72], [0.23, 0.72], [0.23, 0.66]], "t0_mono": 1007.0, "t1_mono": 1007.6, "active": True},
+    ],
+    t_rec_mono=1000.0, t_stop_mono=1009.38, audio_ms=9000,
+)
+topo_acts, _ = sn.cluster_gestures(topo_gestures)
+_, topo_usr = sn.build_llm_messages(topo_acts, [], [], full_text="test", width=768, height=1024)
+check("10b. topology detects tapered apex pointing toward G2, containment inside G2, and full-frame proportions",
+      any("points toward G2" in r for r in topo_acts[0].get("relations") or [])
+      and any("inside G2" in r for r in topo_acts[2].get("relations") or [])
+      and "SKETCH_FRAMING:" in topo_usr and "full-frame vertical composition" in topo_usr
+      and "size=" in topo_usr, (topo_acts[0].get("relations"), topo_acts[2].get("relations"), topo_usr[:450]))
+
 passed = sum(1 for x in ok if x)
 print("\n%d/%d passed" % (passed, len(ok)))
 sys.exit(0 if passed == len(ok) else 1)

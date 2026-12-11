@@ -340,13 +340,152 @@ def segment_phrases(
 
 # ---- Gesture clustering into logical Gesture Acts -----------------------------------------------
 
-def _has_long_pause_between(phrases: list[dict[str, Any]], t_a: int, t_b: int, min_gap: int = 1200) -> bool:
+def _has_phrase_boundary_between(phrases: list[dict[str, Any]], t_a: int, t_b: int) -> bool:
+    """True when a new spoken phrase begins or a major silence falls between two strokes."""
     for i in range(len(phrases) - 1):
-        p0_end = phrases[i]["end_ms"]
-        p1_start = phrases[i + 1]["start_ms"]
-        if p1_start - p0_end >= min_gap and p0_end >= t_a - 200 and p1_start <= t_b + 200:
+        p0_end = int(phrases[i]["end_ms"])
+        p1_start = int(phrases[i + 1]["start_ms"])
+        # Long silence strictly between the two strokes.
+        if p1_start - p0_end >= 1000 and p0_end >= t_a - 200 and p1_start <= t_b + 200:
+            return True
+        # A distinct new spoken phrase begins between stroke A finishing and stroke B starting.
+        if t_a - 120 <= p1_start <= t_b + 120:
             return True
     return False
+
+
+def _salient_tips(kind: str, shape: str, pts: list[list[float]], bbox: list[float]) -> list[tuple[float, float]]:
+    """Return candidate directional tips/endpoints of a stroke (open endpoints or sharpest extreme vertex)."""
+    if kind == "point" or len(pts) < 2:
+        return []
+    tips: list[tuple[float, float]] = []
+    # Open strokes / arcs / lines: both endpoints are natural attachment/pointer tips.
+    if shape in ("arc", "horizontal_line", "vertical_line", "diagonal_line", "contour"):
+        tips.append((float(pts[0][0]), float(pts[0][1])))
+        tips.append((float(pts[-1][0]), float(pts[-1][1])))
+    # Any closed/tapered/curved shape: detect a protruding sharp apex (e.g. teardrop tip, triangle corner, pointer).
+    if len(pts) >= 4:
+        cx = (bbox[0] + bbox[2]) * 0.5
+        cy = (bbox[1] + bbox[3]) * 0.5
+        bw = max(1e-4, bbox[2] - bbox[0])
+        bh = max(1e-4, bbox[3] - bbox[1])
+        # Check extreme points (bottom-most, top-most, left-most, right-most) for sharp local turning angle.
+        ext_indices = {
+            max(range(len(pts)), key=lambda i: pts[i][1]),
+            min(range(len(pts)), key=lambda i: pts[i][1]),
+            max(range(len(pts)), key=lambda i: pts[i][0]),
+            min(range(len(pts)), key=lambda i: pts[i][0]),
+        }
+        best_tip = None
+        best_sharp = 0.0
+        n = len(pts)
+        for idx in ext_indices:
+            p = pts[idx]
+            # Look a few samples back/forward along the polyline to measure local turning sharpness.
+            step = max(1, min(3, n // 8))
+            p_prev = pts[(idx - step) % n] if shape == "closed_loop" else pts[max(0, idx - step)]
+            p_next = pts[(idx + step) % n] if shape == "closed_loop" else pts[min(n - 1, idx + step)]
+            v1 = (p_prev[0] - p[0], p_prev[1] - p[1])
+            v2 = (p_next[0] - p[0], p_next[1] - p[1])
+            l1, l2 = math.hypot(*v1), math.hypot(*v2)
+            if l1 < 0.015 or l2 < 0.015:
+                continue
+            cos_a = max(-1.0, min(1.0, (v1[0] * v2[0] + v1[1] * v2[1]) / (l1 * l2)))
+            # High cos_a (> 0.25, angle < ~75 deg) means a sharp protruding tip/apex.
+            dist_from_center = math.hypot((p[0] - cx) / bw, (p[1] - cy) / bh)
+            if cos_a > 0.25 and dist_from_center > 0.38:
+                score = cos_a + 0.3 * dist_from_center
+                if score > best_sharp:
+                    best_sharp = score
+                    best_tip = (float(p[0]), float(p[1]))
+        if best_tip is not None:
+            tips.append(best_tip)
+    # Deduplicate tips within 0.04 normalized units.
+    dedup: list[tuple[float, float]] = []
+    for tx, ty in tips:
+        if not any(math.hypot(tx - ox, ty - oy) < 0.04 for ox, oy in dedup):
+            dedup.append((round(tx, 4), round(ty, 4)))
+    return dedup[:3]
+
+
+def compute_topology(acts: list[dict[str, Any]]) -> str:
+    """Annotate each GestureAct in-place with frame coverage & topological relations; return overall framing summary."""
+    if not acts:
+        return ""
+    all_x0 = min(float(a["bbox"][0]) for a in acts)
+    all_y0 = min(float(a["bbox"][1]) for a in acts)
+    all_x1 = max(float(a["bbox"][2]) for a in acts)
+    all_y1 = max(float(a["bbox"][3]) for a in acts)
+    span_w = int(round((all_x1 - all_x0) * 100))
+    span_h = int(round((all_y1 - all_y0) * 100))
+    framing = "Sketch occupies x=%d%%..%d%% (%d%% wide) by y=%d%%..%d%% (%d%% tall)" % (
+        int(round(all_x0 * 100)), int(round(all_x1 * 100)), span_w,
+        int(round(all_y0 * 100)), int(round(all_y1 * 100)), span_h,
+    )
+    if span_h >= 65:
+        framing += " — full-frame vertical composition"
+    elif span_w >= 65:
+        framing += " — wide full-frame composition"
+
+    for a in acts:
+        bb = a["bbox"]
+        a["pct_w"] = int(round((bb[2] - bb[0]) * 100))
+        a["pct_h"] = int(round((bb[3] - bb[1]) * 100))
+        a["relations"] = []
+
+    for i, a in enumerate(acts):
+        ba = a["bbox"]
+        area_a = max(1e-5, (ba[2] - ba[0]) * (ba[3] - ba[1]))
+        cx_a, cy_a = float(a["center"][0]), float(a["center"][1])
+        rels: list[str] = []
+
+        # 1. Containment: A strictly inside larger B.
+        for j, b in enumerate(acts):
+            if i == j:
+                continue
+            bb = b["bbox"]
+            area_b = max(1e-5, (bb[2] - bb[0]) * (bb[3] - bb[1]))
+            if area_a < 0.70 * area_b and (
+                ba[0] >= bb[0] - 0.02 and ba[2] <= bb[2] + 0.02 and ba[1] >= bb[1] - 0.02 and ba[3] <= bb[3] + 0.02
+            ):
+                rels.append("inside %s" % b["id"])
+
+        # 2. Directional tips / endpoints pointing closely toward another gesture.
+        for tx, ty in (a.get("tips") or []):
+            best_b = None
+            best_d = 0.22
+            for j, b in enumerate(acts):
+                if i == j:
+                    continue
+                d_tip = _point_to_bbox_dist(tx, ty, b["bbox"])
+                d_ctr = _point_to_bbox_dist(cx_a, cy_a, b["bbox"])
+                if d_tip < best_d and d_tip + 0.04 < d_ctr:
+                    best_d = d_tip
+                    best_b = b
+            if best_b is not None:
+                tag = "tip [%.2f,%.2f] points toward %s" % (tx, ty, best_b["id"])
+                if tag not in rels:
+                    rels.append(tag)
+
+        # 3. Direct vertical / horizontal adjacency with nearest neighbor (when not already inside/pointing).
+        if len(rels) < 2:
+            for j, b in enumerate(acts):
+                if i == j or any(b["id"] in r for r in rels):
+                    continue
+                bb = b["bbox"]
+                h_ov = min(ba[2], bb[2]) - max(ba[0], bb[0])
+                v_ov = min(ba[3], bb[3]) - max(ba[1], bb[1])
+                if h_ov > -0.04 and 0.0 <= bb[1] - ba[3] <= 0.10:
+                    rels.append("directly above %s" % b["id"])
+                elif h_ov > -0.04 and 0.0 <= ba[1] - bb[3] <= 0.10:
+                    rels.append("directly below %s" % b["id"])
+                elif v_ov > -0.04 and 0.0 <= bb[0] - ba[2] <= 0.10:
+                    rels.append("left of %s" % b["id"])
+                if len(rels) >= 3:
+                    break
+
+        a["relations"] = rels[:3]
+    return framing
 
 
 def cluster_gestures(
@@ -406,9 +545,9 @@ def cluster_gestures(
             grp_c = [(grp_bb[0] + grp_bb[2]) * 0.5, (grp_bb[1] + grp_bb[3]) * 0.5]
             cdist = math.hypot(g["center"][0] - grp_c[0], g["center"][1] - grp_c[1])
             if (
-                gap <= 1600
-                and (_bbox_overlap(grp_bb, g["bbox"], pad=0.08) or cdist <= 0.16)
-                and not _has_long_pause_between(phrases, int(prev_last.get("t1_ms", 0)), int(g.get("t0_ms", 0)))
+                gap <= 1500
+                and (_bbox_overlap(grp_bb, g["bbox"], pad=0.05) or cdist <= 0.13)
+                and not _has_phrase_boundary_between(phrases, int(prev_last.get("t1_ms", 0)), int(g.get("t0_ms", 0)))
             ):
                 prev_grp.append(g)
                 continue
@@ -432,6 +571,8 @@ def cluster_gestures(
             shape = "multi_stroke_shape" if kind == "stroke" else kind
         span = max(x1 - x0, y1 - y0)
         scale = "small" if span < 0.14 else ("medium" if span < 0.42 else "large")
+        all_pts = [p for x in grp for p in (x.get("pts") or []) if len(p) >= 2]
+        tips = _salient_tips(kind, shape, all_pts, [x0, y0, x1, y1])
         act: dict[str, Any] = {
             "id": "G%d" % idx,
             "kind": kind,
@@ -447,6 +588,8 @@ def cluster_gestures(
             "stroke_count": len(grp),
             "gesture_ids": [str(x.get("id") or "") for x in grp if x.get("id")],
             "stroke_ids": [str(x.get("stroke_id") or "") for x in grp if x.get("stroke_id")],
+            "tips": tips,
+            "relations": [],
             "near_existing_stroke": "",
             "near_existing_pin": "",
         }
@@ -468,6 +611,7 @@ def cluster_gestures(
             act["near_existing_pin"] = best_p
         acts.append(act)
 
+    compute_topology(acts)
     return acts, undone
 
 
@@ -763,12 +907,16 @@ def build_timeline_text(
         coords = "center=[%.2f,%.2f]" % (a["center"][0], a["center"][1])
         if a["kind"] != "point":
             bb = a["bbox"]
-            coords += " bbox=[%.2f,%.2f..%.2f,%.2f]" % (bb[0], bb[1], bb[2], bb[3])
+            pw = int(a.get("pct_w") or round((bb[2] - bb[0]) * 100))
+            ph = int(a.get("pct_h") or round((bb[3] - bb[1]) * 100))
+            coords += " size=%d%%x%d%% bbox=[%.2f,%.2f..%.2f,%.2f]" % (pw, ph, bb[0], bb[1], bb[2], bb[3])
         if a["shape"] in ("arc", "horizontal_line", "vertical_line", "diagonal_line"):
             coords += " from=[%.2f,%.2f]->to=[%.2f,%.2f]" % (
                 a["start"][0], a["start"][1], a["end"][0], a["end"][1]
             )
         extra = ""
+        if a.get("relations"):
+            extra += " relations=[%s]" % "; ".join(a["relations"])
         if a.get("near_existing_stroke"):
             extra += " near=%s" % a["near_existing_stroke"]
         if a.get("near_existing_pin"):
@@ -816,14 +964,18 @@ def build_llm_messages(
         'and spatial relationships described by the user.", '
         '"pins": [{"gesture_id": "G1", "x": 0.25, "y": 0.45, "label": "1-4 word concise label", "take_id": ""}]}\n'
         "Rules:\n"
-        "- Place at most one concise pin (1-4 words) per distinct spatial subject or gesture; never pin purely global mood/style remarks.\n"
-        "- Do NOT invent subjects or styles the user never mentioned.\n"
+        "- Place at most one concise pin (1-3 words) per distinct spatial subject; never stack redundant sub-part pins on the exact same object, and never pin purely global mood/style remarks.\n"
+        "- Explicitly encode the overall framing, relative scale/proportions (from SKETCH_FRAMING and gesture sizes), and topological relations (what sits inside, rests on, looms over, connects to, or points toward what) directly in `intent`.\n"
+        "- Do NOT invent subjects, twists, or styles the user never mentioned.\n"
         "- Ignore strokes/phrases the user undid or retracted.\n"
         "- Set take_id ONLY to an exact ID from ATTACHED_ASSETS when the user refers to that asset; otherwise \"\".\n"
         "- If EXISTING_PROMPT is non-empty, merge and enrich it with the narration instead of losing it."
     )
 
+    framing_note = compute_topology(acts) if acts else ""
     parts = ["CANVAS: %dx%d" % (int(width or 768), int(height or 1024))]
+    if framing_note:
+        parts.append("SKETCH_FRAMING: " + framing_note)
     if (existing_intent or "").strip():
         parts.append("EXISTING_PROMPT: " + existing_intent.strip())
     if existing_pins:
