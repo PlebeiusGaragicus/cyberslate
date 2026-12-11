@@ -25,6 +25,10 @@ own code, on invented data and a fixed clock: `python3 -I tools/guide.py APP` ru
 | Talk | Call one of ABVStudio's voices through the headset: speech models that listen and talk at once (Grandma June, Tony's Pizza, your own contacts); each contact's page (who they are, which model answers); make a contact by saying who it is in a line, or fill it in, change it, delete it; Mute; a busy tone when the Studio is busy | no page yet |
 | Images | Voice-first AI image studio & gallery on ABVStudio: templates (Character Sheet, Location, Prop, Compose Scene), Qwen4 model-family prompt rewriter, visual styles, 6-step Drafts → 40-step Finish, 2× SeedVR2 upscale, ★ Favorites & tag search, lineage, and screenshots | [Images](photos.md) |
 | Cashu | Hardware-isolated Cashu eCash purse, offline Wi-Fi receive, mint manager (NIP-87), and Bitcoin seed / watch-only tools; hidden until you switch it on | [Cashu](cashu.md) |
+| Academy | Where Plato teaches: lessons read aloud from the sources, pauses to think, a teacher to ask | no page yet |
+| Pray | Sit with a contemplative guide, walk the timeline of traditions, or pause in a meditation hall | no page yet |
+| Experiments | The folder of apps still being tried: Cashu, Talk, Pray, Music | no page yet |
+| The Vibe store | Finished apps to add from Vibe code: Dario, Hangman, Life left, NSA Press, Phone Pics | no page yet |
 
 ## Listening
 
@@ -36,6 +40,8 @@ own code, on invented data and a fixed clock: `python3 -I tools/guide.py APP` ru
 | YouTube | Audiobooks › + › Search YouTube: a video's sound downloaded and kept as a book (its picture, channel, chapters); + also adds books over Wi-Fi or over the Kindle's own network | no page yet |
 | Storytime | New stories written for you from a book you have, to read or hear | page coming with the power work |
 | Pink Noise | Rain, fire, waves and more, mixed at your own levels | page coming with the power work |
+| Music | Your own songs through the headphones: every song by artist, Shuffle, Now Playing | no page yet |
+| Illustrated | In Storytime: a book's most picturable passages, drawn as a booklet | no page yet |
 | Voice memos | Thoughts spoken into your Bluetooth headphones, started from their voice button anywhere; kept in Journal, played back and written out by ABVStudio | [Journal](journal.md#voice-memos) |
 | Memo briefs | The agent's brief of each voice memo (summary, drafts, a quick search) on your own ABVStudio model, made by itself when Wi-Fi comes up or the Kindle is plugged in; Continue with Agent | [Journal](journal.md#a-voice-memo-opened) |
 
@@ -84,6 +90,9 @@ own code, on invented data and a fixed clock: `python3 -I tools/guide.py APP` ru
 | Tickets | Tickets for the agent that builds the CyberSlate: what should change, with a screenshot | [Tickets](vibecode.md) |
 | Web Config | The Kindle's settings in your phone's browser, over your Wi-Fi or the Kindle's own network | [Web Config](webconfig.md) |
 | Providers | Your AI server (ABVStudio): its address, key, whether it answers, the default model, its models; Anthropic and web search | [Providers](providers.md) |
+| Studio | The Studio's queue, load, memory and heat | no page yet |
+| Piggyback | With no Wi-Fi about, your phone's mobile data carries the Kindle's requests, no hotspot | no page yet |
+| LocalSend | Files from your phone, no cable | no page yet |
 | Demo | The CyberSlate shows itself: tours of it, a recording of the slate in use told by a voice, through a speaker or headphones (silent without); a tap or the power button stops one | no page yet |
 | Wordmark | CYBERSLATE's lettering | [Apps](apps.md#the-wordmark) |
 | Hidden apps | Take the tiles of apps you don't use off | [Hidden apps](hidden.md) |
@@ -103,6 +112,7 @@ own code, on invented data and a fixed clock: `python3 -I tools/guide.py APP` ru
 | The light | The front light's level, from the control center | no page yet |
 | The keyboard | Typing everywhere: corrections, suggestions, swipe typing, copy and paste | [Keyboard](keyboard.md#typing) |
 | Dictation | The keyboard's microphone key: talk, and your words are typed | [Keyboard](keyboard.md#dictation) |
+| Views | The Agent's reply as a small page: a chart, headline numbers, a table beside its words | no page yet |
 | The headphones' voice button | A voice memo over whatever is in front; again to stop | [Journal](journal.md#voice-memos) |
 | Gestures | A swipe up from the bottom edge for Apps (from Amazon's Kindle; from any app, the whole way to the top); a swipe down from the control center's box opens it; no swipe goes back (the header's ‹ or ✕ does); drag to scroll | [Apps](apps.md#getting-here) |
 | Boondocking | Wi-Fi off no matter what; Bluetooth still usable | [Boondocking](power.md#boondocking) |
