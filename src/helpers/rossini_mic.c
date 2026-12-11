@@ -25,8 +25,8 @@
  * headset has it (16 kHz, a 7 kHz band: msbc.c) and CVSD otherwise (cvsd.c: a 3.4 kHz band, kept at 16 kHz all the same:
  * the players and the transcriber take either as it is).
  * The first 0.38 s go (the start beep comes back through the headset's mic; `rec`: 0.6 s); packets the chip marks bad are concealed
- * (the last good one again, fading); then the rumble comes out (a high-pass at ~150 Hz), the level goes up (+30 dB at
- * most: the OpenMove sends its mic ~40 dB below full scale), RNNoise takes the hiss out (memo_clean.c, `record`'s 16 kHz
+ * (the last good one again, fading); then the rumble comes out (a high-pass at ~150 Hz), the level goes up (+36 dB at
+ * most: quiet headset mics like the OpenMove and Beats Studio Pro sit 30–40 dB below full scale), RNNoise takes the hiss out (memo_clean.c, `record`'s 16 kHz
  * only: it brought the noise between words from 14 to 35 dB under the voice on the 19:25 memo) and the peak goes to
  * -1 dBFS.
  * Lines go out with write() only (no stdio data symbols: the glibc helpers' rule, tools/build-rossini.sh).
@@ -51,7 +51,7 @@
 #include "mic_wave.h"
 
 #define SKIP_S 0.6
-#define MAX_GAIN 31.6	/* +30 dB */
+#define MAX_GAIN 63.1	/* +36 dB */
 
 #define CHUNK 4096
 static double skip_s = SKIP_S;   /* (`clean`: 0, the memo's start is already gone) */
@@ -166,8 +166,13 @@ bad:
  * the whole memo; back up 0.5 dB a second after a loud sound), RNNoise, up to about -1 dBFS; the WAV's header says how much
  * there is and the file goes to the disk every 2 s, so a cut loses at most that; Stop closes it. */
 #define LV_TARGET 16384.0	/* the peak before the cleaning: -6 dBFS (room for what RNNoise does) */
+#define LV_KNEE (0.85 * LV_TARGET)	/* soft-limiter knee before RNNoise; tanh bends smoothly toward LV_TARGET */
+#define LV_HEAD (LV_TARGET - LV_KNEE)
+#define LV_ENV_TARGET (0.20 * LV_TARGET)	/* ~30 ms envelope target for AGC: ignores brief earcup button clicks */
+#define LV_ENV_ALPHA 0.00208116	/* 1 - exp(-1 / (0.030 * 16000)): 30 ms absolute envelope */
+#define LV_ATTACK 0.99956817	/* 10^(-60 / (20 * 16000)): -60 dB/s gain reduction on sustained loud speech */
 #define LV_POST 1.6		/* after it: to about -1 dBFS (RNNoise lifts some peaks: a 5:46 memo through it, 2026-11-30) */
-#define LV_RELEASE 1.0000036	/* the gain back up 0.5 dB a second (a sample's worth at 16 kHz) */
+#define LV_RELEASE 1.00000720	/* 10^(1.0 / (20 * 16000)): +1.0 dB/s gain recovery */
 #define LV_SYNC_S 2.0
 /* With a copy (2026-12-04, the user: "keep the raw audio for use in transcription" and a cleaned one "just for my
  * listening"): OUT gets the voice levelled but not cleaned (the transcriber does better with it: docs/eval-2026-12-04-
@@ -175,7 +180,7 @@ bad:
 typedef struct {
 	int fd, fd2;		/* the memo; its cleaned copy (-1: none: the memo itself is cleaned, unless MIC_NO_CLEAN) */
 	MemoClean *mc;
-	double a, x1, y1, gain, synced;
+	double a, x1, y1, env, gain, synced;
 	long long in, skip, n, n2;	/* samples in (with the skipped start), the first kept, samples written (the copy's) */
 } Live;
 
@@ -243,12 +248,20 @@ static int live_feed(Live *L, const int16_t *pcm, size_t m)
 		L->x1 = pcm[i];
 		if (L->in++ < L->skip)	/* (the start beep, back through the headset's mic) */
 			continue;
-		double v = L->y1 * L->gain;
+		/* Envelope-driven AGC (~30 ms) ignores brief earcup button clicks (2–10 ms) that used to slam L->gain
+		 * down for 10–15 s; sustained loud speech pulls gain down at -60 dB/s while the soft-knee limiter
+		 * keeps instantaneous peaks (clicks, plosives) smoothly under LV_TARGET before RNNoise. */
+		L->env += LV_ENV_ALPHA * (fabs(L->y1) - L->env);
+		if (L->env * L->gain > LV_ENV_TARGET) {
+			double want = LV_ENV_TARGET / L->env;
 
-		if (fabs(v) > LV_TARGET)
-			L->gain = LV_TARGET / fabs(L->y1), v = copysign(LV_TARGET, v);
-		else if (L->gain < MAX_GAIN)
+			L->gain = fmax(want, L->gain * LV_ATTACK);
+		} else if (L->gain < MAX_GAIN)
 			L->gain = fmin(MAX_GAIN, L->gain * LV_RELEASE);
+		double v = L->y1 * L->gain, av = fabs(v);
+
+		if (av > LV_KNEE)
+			v = copysign(LV_KNEE + LV_HEAD * tanh((av - LV_KNEE) / LV_HEAD), v);
 		w[k++] = (int16_t)lrint(v);
 	}
 	if (!L->mc)
@@ -367,7 +380,7 @@ static int record(const char *out, double max_s, const char *copy)
 				break;
 			}
 		}
-		if (sco_now() - last_level >= 0.25) {	/* 0–100: -60 … 0 dB of what +30 dB would make of it */
+		if (sco_now() - last_level >= 0.25) {	/* 0–100: -60 … 0 dB of what +36 dB would make of it */
 			double db = 20 * log10((peak * MAX_GAIN + 1) / 32768.0);
 
 			dprintf(1, "level %.0f\n", fmax(0, fmin(100, (db + 60) / 60 * 100)));
