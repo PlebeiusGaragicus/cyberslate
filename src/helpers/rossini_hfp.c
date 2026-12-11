@@ -53,12 +53,16 @@
 #include <string.h>
 #include <strings.h>
 #include <stdint.h>
+#include <poll.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
 #define CMD_FIFO "/var/tmp/rossini-hfp.cmd"
 #define LOG_FILE "/var/tmp/rossini-hfp.log"
+#define PCM_SOCK "/var/tmp/rossini-a2dp.pcm"
 
 /* Android 7's bt_hf.h, as libbluetooth.so lays it out: bthfInterface is 0x4c bytes (size + 18 calls; cleanup at
  * +0x40, connect at +8: libacehal_bt's bthal_hfp_* agree), the callbacks wbs at +0x28 and cind at +0x34. */
@@ -230,6 +234,7 @@ static void state_write(void)
 static volatile int sco_hold;		/* a session wants SCO: A2DP isn't started */
 static volatile int sco_state;		/* the last audio state: 0 none, 1 connecting, 2 up */
 static bdaddr_t sco_addr;
+static void a2dp_pcm_abort_for_sco(void);
 int btif_hf_is_call_idle(void)
 {
 	static int (*real)(void);
@@ -239,6 +244,646 @@ int btif_hf_is_call_idle(void)
 	if (!real)
 		real = (int (*)(void))lib_sym("btif_hf_is_call_idle");
 	return real && (void *)real != (void *)btif_hf_is_call_idle ? real() & 0xff : 1;
+}
+
+/* ---- Direct 48 kHz Stereo A2DP (2026-12-10, Phase 2) -----------------------------------------------------------
+ * Amazon's audiomgrd downmixes every stream to 1-ch mono before handing 48 kHz PCM to Bluedroid (btif_a2dp_setup_codec
+ * hardcodes feeding num_channel=1), even though Bluedroid negotiates 48 kHz Joint Stereo SBC (345 kbps, bitpool 51)
+ * over the air. Here we fix that with zero rootfs writes:
+ *   1. btif_media_task_audio_feeding_init_req (PLT): patch 48 kHz 16-bit PCM feeding from 1 ch -> 2 ch (stereo), so
+ *      btif_media_aa_read_feeding takes its zero-copy same-rate/same-channel path (UIPC_Read(1, ..., 512) -> SBC_Encoder).
+ *   2. /var/tmp/rossini-a2dp.pcm (UNIX stream socket, created as root before btmanagerd drops to uid 1003): accepts
+ *      framed 48 kHz 16-bit interleaved stereo PCM from rossini-play (bypassing audiomgrd completely), plus instant
+ *      flush/pause/drain and low-latency mixed UI clicks.
+ *   3. UIPC_Read (PLT): when our stereo client is active, feeds 512-byte stereo frames from our ring buffer (+ optional
+ *      mixed click) and masks audiomgrd's idle STOP/SUSPEND on ch 0 (turning them into CHECK_READY so audiomgrd gets
+ *      ACK_SUCCESS without killing our stream). When no stereo client is active, reads len/2 mono bytes from audiomgrd
+ *      and expands L=R=s so TTS, Pink Noise, Tone, and stock Kindle UI keep working bit-identically.
+ *   4. btif_dispatch_sm_event / btif_media_task_{start,stop}_aa_req (PLT): track the 40 ms media alarm state and keep
+ *      audiomgrd's .a2dp_data close from stopping an active stereo stream. */
+enum { PCM_CMD_PCM = 1, PCM_CMD_FLUSH = 2, PCM_CMD_PAUSE = 3, PCM_CMD_DRAIN = 4, PCM_CMD_CLICK = 5 };
+typedef struct { uint32_t cmd, len; } pcm_hdr_t;
+
+#define PCM_RING_SIZE   76800u		/* 400 ms @ 48 kHz 16-bit stereo (10 * 7680 B Bluedroid 40 ms ticks) */
+#define PCM_CLICK_MAX   65536u		/* up to 341 ms stereo click overlay */
+
+static pthread_mutex_t pcm_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t pcm_data_cv = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t pcm_space_cv = PTHREAD_COND_INITIALIZER;
+static int pcm_srv_fd = -1;
+static uint8_t pcm_ring[PCM_RING_SIZE];
+static uint32_t pcm_r, pcm_w, pcm_used;
+static uint8_t pcm_click[PCM_CLICK_MAX];
+static uint32_t pcm_click_pos, pcm_click_len;
+static volatile int stereo_feeding;	/* 1: patched Bluedroid feeding to 48 kHz 2 ch */
+static volatile int aa_running;		/* 1: Bluedroid 40 ms media alarm is scheduled */
+static volatile int pcm_streaming;	/* 1: stereo client is actively streaming PCM */
+static volatile int pcm_draining;	/* 1: stereo client requested CMD_DRAIN */
+static volatile int pcm_started_a2dp;	/* 1: we own/started the active A2DP stream */
+static volatile int pcm_internal_sm;	/* 1: we are dispatching our own SUSPEND */
+static uint64_t pcm_bytes_out;
+static unsigned long pcm_underruns;
+static uint8_t mono_carry;
+static int mono_carry_have;
+
+static int pcm_owns_a2dp_locked(void)
+{
+	return pcm_streaming || pcm_used > 0 || pcm_click_pos < pcm_click_len;
+}
+
+static int pcm_owns_a2dp(void)
+{
+	int own;
+
+	pthread_mutex_lock(&pcm_mu);
+	own = pcm_owns_a2dp_locked();
+	pthread_mutex_unlock(&pcm_mu);
+	return own;
+}
+
+static void a2dp_pcm_abort_for_sco(void)
+{
+	pthread_mutex_lock(&pcm_mu);
+	pcm_streaming = 0;
+	pcm_draining = 0;
+	pcm_started_a2dp = 0;
+	pcm_r = pcm_w = pcm_used = 0;
+	pcm_click_pos = pcm_click_len = 0;
+	pthread_cond_broadcast(&pcm_space_cv);
+	pthread_cond_broadcast(&pcm_data_cv);
+	pthread_mutex_unlock(&pcm_mu);
+}
+
+unsigned char btif_media_task_audio_feeding_init_req(void *p_msg)
+{
+	static unsigned char (*real)(void *);
+
+	if (!real)
+		real = (unsigned char (*)(void *))lib_sym("btif_media_task_audio_feeding_init_req");
+	if (!real || (void *)real == (void *)btif_media_task_audio_feeding_init_req) {
+		say("err a2dp: libbluetooth's btif_media_task_audio_feeding_init_req not found");
+		return 0;
+	}
+	if (p_msg) {
+		uint8_t *m = p_msg;
+		uint8_t fmt = m[10], bits = m[16];
+		uint16_t sf = 0, ch = 0;
+
+		memcpy(&sf, m + 12, 2);
+		memcpy(&ch, m + 14, 2);
+		if (fmt == 5 /* PCM */ && sf == 48000 && bits == 16 && ch == 1) {
+			uint16_t two = 2;
+
+			memcpy(m + 14, &two, 2);
+			stereo_feeding = 1;
+			say("a2dp: feeding %u Hz %u -> 2 ch (stereo)", sf, ch);
+		} else {
+			stereo_feeding = (fmt == 5 && sf == 48000 && bits == 16 && ch == 2);
+			say("a2dp: feeding fmt %u %u Hz %u ch %u bit", fmt, sf, ch, bits);
+		}
+	}
+	return real(p_msg);
+}
+
+unsigned char btif_media_task_start_aa_req(void)
+{
+	static unsigned char (*real)(void);
+
+	if (!real)
+		real = (unsigned char (*)(void))lib_sym("btif_media_task_start_aa_req");
+	if (!real || (void *)real == (void *)btif_media_task_start_aa_req)
+		return 0;
+	mono_carry_have = 0;
+	aa_running = 1;
+	return real();
+}
+
+unsigned char btif_media_task_stop_aa_req(void)
+{
+	static unsigned char (*real)(void);
+
+	if (!real)
+		real = (unsigned char (*)(void))lib_sym("btif_media_task_stop_aa_req");
+	if (!real || (void *)real == (void *)btif_media_task_stop_aa_req)
+		return 0;
+	aa_running = 0;
+	mono_carry_have = 0;
+	pthread_mutex_lock(&pcm_mu);
+	pthread_cond_broadcast(&pcm_space_cv);
+	pthread_cond_broadcast(&pcm_data_cv);
+	pthread_mutex_unlock(&pcm_mu);
+	return real();
+}
+
+void btif_dispatch_sm_event(uint16_t event, void *p_param, int param_len)
+{
+	static void (*real)(uint16_t, void *, int);
+
+	if (!real)
+		real = (void (*)(uint16_t, void *, int))lib_sym("btif_dispatch_sm_event");
+	if (!real || (void *)real == (void *)btif_dispatch_sm_event)
+		return;
+	/* audiomgrd closing .a2dp_data fires btif_a2dp_data_cb(UIPC_CLOSE_EVT) -> STOP_STREAM_REQ (26);
+	 * ignore it while our direct stereo client owns A2DP so audiomgrd idle cleanup cannot kill music. */
+	if (event == 26 && !pcm_internal_sm && pcm_owns_a2dp()) {
+		say("a2dp: masked STOP_STREAM_REQ while stereo active");
+		return;
+	}
+	real(event, p_param, param_len);
+}
+
+static inline int16_t sat16(int32_t v)
+{
+	return v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v;
+}
+
+uint32_t UIPC_Read(uint32_t ch_id, uint16_t *p_msg_evt, uint8_t *p_buf, uint32_t len)
+{
+	static uint32_t (*real)(uint32_t, uint16_t *, uint8_t *, uint32_t);
+
+	if (!real)
+		real = (uint32_t (*)(uint32_t, uint16_t *, uint8_t *, uint32_t))lib_sym("UIPC_Read");
+	if (!real || (void *)real == (void *)UIPC_Read)
+		return 0;
+
+	if (ch_id == 0 /* CH_ID_AV_CTRL */) {
+		uint32_t r = real(ch_id, p_msg_evt, p_buf, len);
+
+		if (r == 1 && len == 1 && p_buf) {
+			uint8_t cmd = p_buf[0];
+
+			if ((cmd == 3 /* STOP */ || cmd == 4 /* SUSPEND */) && pcm_owns_a2dp()) {
+				/* Reply ACK_SUCCESS via CHECK_READY (1) without touching our active stereo stream */
+				p_buf[0] = 1;
+				say("a2dp: masked audiomgrd ctrl cmd %u while stereo active", cmd);
+			} else if (cmd == 2 /* START */ && !pcm_owns_a2dp()) {
+				pcm_started_a2dp = 0;
+			}
+		}
+		return r;
+	}
+
+	if (ch_id != 1 /* CH_ID_AV_AUDIO */ || !p_buf || len == 0)
+		return real(ch_id, p_msg_evt, p_buf, len);
+
+	pthread_mutex_lock(&pcm_mu);
+	if (pcm_owns_a2dp_locked()) {
+		if (pcm_streaming && pcm_used < len && !pcm_draining && !sco_hold) {
+			struct timespec ts;
+
+			clock_gettime(CLOCK_REALTIME, &ts);
+			ts.tv_nsec += 5000000L;	/* 5 ms max, matching Bluedroid's UIPC read poll timeout */
+			if (ts.tv_nsec >= 1000000000L)
+				ts.tv_sec++, ts.tv_nsec -= 1000000000L;
+			pthread_cond_timedwait(&pcm_data_cv, &pcm_mu, &ts);
+		}
+		uint32_t out_n = 0;
+
+		if (pcm_used >= len) {
+			uint32_t first = PCM_RING_SIZE - pcm_r;
+
+			if (first >= len)
+				memcpy(p_buf, pcm_ring + pcm_r, len);
+			else {
+				memcpy(p_buf, pcm_ring + pcm_r, first);
+				memcpy(p_buf + first, pcm_ring, len - first);
+			}
+			pcm_r = (pcm_r + len) % PCM_RING_SIZE;
+			pcm_used -= len;
+			out_n = len;
+			pthread_cond_signal(&pcm_space_cv);
+		} else if (pcm_used > 0 && (pcm_draining || !pcm_streaming)) {
+			uint32_t take = pcm_used;
+			uint32_t first = PCM_RING_SIZE - pcm_r;
+
+			if (first >= take)
+				memcpy(p_buf, pcm_ring + pcm_r, take);
+			else {
+				memcpy(p_buf, pcm_ring + pcm_r, first);
+				memcpy(p_buf + first, pcm_ring, take - first);
+			}
+			memset(p_buf + take, 0, len - take);
+			pcm_r = pcm_w = pcm_used = 0;
+			out_n = len;
+			pthread_cond_broadcast(&pcm_space_cv);
+		} else if (pcm_click_pos < pcm_click_len) {
+			memset(p_buf, 0, len);
+			out_n = len;
+		} else {
+			pcm_underruns++;
+			pthread_mutex_unlock(&pcm_mu);
+			return 0;
+		}
+		if (pcm_click_pos < pcm_click_len && out_n > 0) {
+			uint32_t avail = pcm_click_len - pcm_click_pos;
+			uint32_t mix = (avail < out_n ? avail : out_n) & ~1u;
+			int16_t *dst = (int16_t *)p_buf;
+			const int16_t *src = (const int16_t *)(pcm_click + pcm_click_pos);
+
+			for (uint32_t i = 0; i < mix / 2; i++)
+				dst[i] = sat16((int32_t)dst[i] + (int32_t)src[i]);
+			pcm_click_pos += mix;
+			if (pcm_click_pos >= pcm_click_len) {
+				pcm_click_pos = pcm_click_len = 0;
+				pthread_cond_broadcast(&pcm_space_cv);
+			}
+		}
+		pcm_bytes_out += out_n;
+		pthread_mutex_unlock(&pcm_mu);
+		return out_n;
+	}
+	pthread_mutex_unlock(&pcm_mu);
+
+	/* Fallback path for audiomgrd (TTS, Pink Noise, Tone, stock Kindle UI): audiomgrd sends 48 kHz mono,
+	 * Bluedroid expects 48 kHz stereo when stereo_feeding == 1 -> expand L = R = s with odd-byte carry. */
+	if (!stereo_feeding)
+		return real(ch_id, p_msg_evt, p_buf, len);
+	{
+		uint8_t tmp[2048];
+		uint32_t max_mono = (len & ~3u) / 2;
+
+		if (max_mono == 0)
+			return 0;
+		if (max_mono > sizeof tmp)
+			max_mono = sizeof tmp;
+		uint32_t off = 0;
+
+		if (mono_carry_have) {
+			tmp[0] = mono_carry;
+			off = 1;
+			mono_carry_have = 0;
+		}
+		uint32_t got = max_mono > off ? real(ch_id, p_msg_evt, tmp + off, max_mono - off) : 0;
+		uint32_t tot = off + got;
+
+		if (tot & 1u) {
+			mono_carry = tmp[tot - 1];
+			mono_carry_have = 1;
+			tot--;
+		}
+		int16_t *dst = (int16_t *)p_buf;
+		const int16_t *src = (const int16_t *)tmp;
+		uint32_t nsamp = tot / 2;
+
+		for (uint32_t i = 0; i < nsamp; i++) {
+			int16_t s = src[i];
+
+			dst[2 * i] = s;
+			dst[2 * i + 1] = s;
+		}
+		return nsamp * 4;
+	}
+}
+
+static int a2dp_ensure_started(void)
+{
+	static int (*is_conn)(void);
+	static int (*is_ready)(void);
+	static int (*is_started)(void);
+	static void (*clear_rem)(void);
+
+	if (sco_hold)
+		return 0;
+	if (!is_conn)
+		is_conn = (int (*)(void))lib_sym("btif_av_is_connected");
+	if (!is_ready)
+		is_ready = (int (*)(void))lib_sym("btif_av_stream_ready");
+	if (!is_started)
+		is_started = (int (*)(void))lib_sym("btif_av_stream_started_ready");
+	if (!clear_rem)
+		clear_rem = (void (*)(void))lib_sym("btif_av_clear_remote_suspend_flag");
+	if (!is_conn || !is_ready || !is_started || !(is_conn() & 0xff))
+		return 0;
+	if (is_started() & 0xff) {
+		if (!aa_running) {
+			btif_media_task_start_aa_req();
+			say("a2dp: stereo stream started (media alarm)");
+		}
+		pcm_started_a2dp = 1;
+		return 1;
+	}
+	if (!(is_ready() & 0xff) && clear_rem)
+		clear_rem();
+	if (!(is_ready() & 0xff))
+		return 0;
+	pcm_internal_sm = 1;
+	btif_dispatch_sm_event(25 /* BTIF_AV_START_STREAM_REQ_EVT */, NULL, 0);
+	pcm_internal_sm = 0;
+	for (int i = 0; i < 200; i++) {
+		if (sco_hold || !(is_conn() & 0xff))
+			return 0;
+		if (is_started() & 0xff) {
+			if (!aa_running)
+				btif_media_task_start_aa_req();
+			pcm_started_a2dp = 1;
+			say("a2dp: stereo stream started (%d ms)", i * 10);
+			return 1;
+		}
+		usleep(10000);
+	}
+	say("err a2dp: start timed out");
+	return 0;
+}
+
+static void a2dp_release(void)
+{
+	static int (*is_started)(void);
+
+	if (!is_started)
+		is_started = (int (*)(void))lib_sym("btif_av_stream_started_ready");
+	/* Let a brief pause click finish playing (up to 250 ms) before suspending A2DP */
+	pthread_mutex_lock(&pcm_mu);
+	if (pcm_click_pos < pcm_click_len && aa_running && !sco_hold) {
+		struct timespec ts;
+
+		clock_gettime(CLOCK_REALTIME, &ts);
+		ts.tv_nsec += 250000000L;
+		if (ts.tv_nsec >= 1000000000L)
+			ts.tv_sec++, ts.tv_nsec -= 1000000000L;
+		while (pcm_click_pos < pcm_click_len && aa_running && !sco_hold)
+			if (pthread_cond_timedwait(&pcm_space_cv, &pcm_mu, &ts) == ETIMEDOUT)
+				break;
+	}
+	pcm_streaming = 0;
+	pcm_draining = 0;
+	pcm_r = pcm_w = pcm_used = 0;
+	pcm_click_pos = pcm_click_len = 0;
+	pthread_cond_broadcast(&pcm_space_cv);
+	pthread_cond_broadcast(&pcm_data_cv);
+	pthread_mutex_unlock(&pcm_mu);
+
+	if (pcm_started_a2dp) {
+		pcm_started_a2dp = 0;
+		if (!sco_hold && is_started && (is_started() & 0xff)) {
+			pcm_internal_sm = 1;
+			btif_dispatch_sm_event(27 /* BTIF_AV_SUSPEND_STREAM_REQ_EVT */, NULL, 0);
+			pcm_internal_sm = 0;
+			say("a2dp: stereo stream suspended");
+		} else if (aa_running) {
+			btif_media_task_stop_aa_req();
+			say("a2dp: stereo media alarm stopped");
+		}
+	}
+}
+
+static int read_full(int fd, void *buf, size_t n)
+{
+	uint8_t *p = buf;
+	size_t got = 0;
+
+	while (got < n) {
+		ssize_t r = read(fd, p + got, n - got);
+
+		if (r == 0)
+			return -1;
+		if (r < 0) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		got += (size_t)r;
+	}
+	return 0;
+}
+
+static int pcm_push(const uint8_t *data, uint32_t n)
+{
+	uint32_t off = 0;
+	int stall_ms = 0;
+
+	while (off < n) {
+		pthread_mutex_lock(&pcm_mu);
+		uint32_t space = PCM_RING_SIZE - pcm_used;
+
+		if (space > 0) {
+			uint32_t take = n - off;
+
+			if (take > space)
+				take = space;
+			uint32_t first = PCM_RING_SIZE - pcm_w;
+
+			if (first >= take)
+				memcpy(pcm_ring + pcm_w, data + off, take);
+			else {
+				memcpy(pcm_ring + pcm_w, data + off, first);
+				memcpy(pcm_ring, data + off + first, take - first);
+			}
+			pcm_w = (pcm_w + take) % PCM_RING_SIZE;
+			pcm_used += take;
+			pthread_cond_signal(&pcm_data_cv);
+			pthread_mutex_unlock(&pcm_mu);
+			off += take;
+			if (!aa_running)
+				a2dp_ensure_started();
+			stall_ms = 0;
+			continue;
+		}
+		pthread_mutex_unlock(&pcm_mu);
+
+		if (!aa_running && !a2dp_ensure_started()) {
+			usleep(20000);
+			stall_ms += 20;
+			if (stall_ms >= 300)
+				return 0;	/* headset absent or in call: drop slice instead of deadlocking client */
+			continue;
+		}
+		stall_ms = 0;
+		pthread_mutex_lock(&pcm_mu);
+		if (pcm_used >= PCM_RING_SIZE) {
+			struct timespec ts;
+
+			clock_gettime(CLOCK_REALTIME, &ts);
+			ts.tv_nsec += 50000000L;
+			if (ts.tv_nsec >= 1000000000L)
+				ts.tv_sec++, ts.tv_nsec -= 1000000000L;
+			pthread_cond_timedwait(&pcm_space_cv, &pcm_mu, &ts);
+			if (pcm_used >= PCM_RING_SIZE && (!aa_running || sco_hold)) {
+				pthread_mutex_unlock(&pcm_mu);
+				return 0;
+			}
+		}
+		pthread_mutex_unlock(&pcm_mu);
+	}
+	return 0;
+}
+
+static void *pcm_server(void *unused)
+{
+	int cli = -1;
+	int idle_ticks = 0;
+
+	(void)unused;
+	for (;;) {
+		struct pollfd pf[2];
+		int nfds = 1, tmo = -1;
+
+		pf[0].fd = pcm_srv_fd;
+		pf[0].events = POLLIN;
+		pf[0].revents = 0;
+		if (cli >= 0) {
+			pf[1].fd = cli;
+			pf[1].events = POLLIN;
+			pf[1].revents = 0;
+			nfds = 2;
+		}
+		if (pcm_started_a2dp && !pcm_streaming)
+			tmo = 50;	/* release A2DP shortly after a standalone click ends */
+		int pr = poll(pf, (nfds_t)nfds, tmo);
+
+		if (pr < 0) {
+			if (errno == EINTR)
+				continue;
+			usleep(50000);
+			continue;
+		}
+		if (pr == 0) {
+			if (pcm_started_a2dp && !pcm_streaming && !pcm_owns_a2dp()) {
+				if (++idle_ticks >= 3) {	/* ~150 ms after click finished */
+					idle_ticks = 0;
+					a2dp_release();
+				}
+			} else
+				idle_ticks = 0;
+			continue;
+		}
+		idle_ticks = 0;
+		if (pf[0].revents & POLLIN) {
+			int nfd = accept(pcm_srv_fd, NULL, NULL);
+
+			if (nfd >= 0) {
+				int rcv = 16384;
+
+				fcntl(nfd, F_SETFD, FD_CLOEXEC);
+				setsockopt(nfd, SOL_SOCKET, SO_RCVBUF, &rcv, sizeof rcv);
+				if (cli >= 0) {
+					close(cli);
+					a2dp_release();
+				}
+				cli = nfd;
+				say("a2dp: stereo client connected");
+			}
+		}
+		if (nfds == 2 && (pf[1].revents & (POLLIN | POLLHUP | POLLERR))) {
+			pcm_hdr_t h;
+
+			if (read_full(cli, &h, sizeof h) < 0) {
+				close(cli);
+				cli = -1;
+				a2dp_release();
+				say("a2dp: stereo client disconnected (bytes=%llu underruns=%lu)",
+				    (unsigned long long)pcm_bytes_out, pcm_underruns);
+				continue;
+			}
+			if (h.cmd == PCM_CMD_PCM) {
+				if (h.len > 1048576u || (h.len & 3u)) {
+					close(cli);
+					cli = -1;
+					a2dp_release();
+					say("err a2dp: bad pcm packet len %u", h.len);
+					continue;
+				}
+				pthread_mutex_lock(&pcm_mu);
+				pcm_streaming = 1;
+				pcm_draining = 0;
+				pthread_mutex_unlock(&pcm_mu);
+				uint32_t rem = h.len;
+				uint8_t tmp[7680];
+				int ok = 1;
+
+				while (rem > 0) {
+					uint32_t chunk = rem > sizeof tmp ? (uint32_t)sizeof tmp : rem;
+
+					if (read_full(cli, tmp, chunk) < 0) {
+						ok = 0;
+						break;
+					}
+					pcm_push(tmp, chunk);
+					rem -= chunk;
+				}
+				if (!ok) {
+					close(cli);
+					cli = -1;
+					a2dp_release();
+					say("a2dp: stereo client disconnected mid-packet");
+				}
+			} else if (h.cmd == PCM_CMD_FLUSH) {
+				pthread_mutex_lock(&pcm_mu);
+				pcm_r = pcm_w = pcm_used = 0;
+				pcm_draining = 0;
+				pthread_cond_broadcast(&pcm_space_cv);
+				pthread_mutex_unlock(&pcm_mu);
+			} else if (h.cmd == PCM_CMD_PAUSE) {
+				a2dp_release();
+			} else if (h.cmd == PCM_CMD_DRAIN) {
+				pthread_mutex_lock(&pcm_mu);
+				pcm_draining = 1;
+				pthread_cond_broadcast(&pcm_data_cv);
+				struct timespec ts;
+
+				clock_gettime(CLOCK_REALTIME, &ts);
+				ts.tv_sec += 1;
+				ts.tv_nsec += 500000000L;
+				if (ts.tv_nsec >= 1000000000L)
+					ts.tv_sec++, ts.tv_nsec -= 1000000000L;
+				while (pcm_used > 0 && aa_running && !sco_hold)
+					if (pthread_cond_timedwait(&pcm_space_cv, &pcm_mu, &ts) == ETIMEDOUT)
+						break;
+				pcm_draining = 0;
+				pthread_mutex_unlock(&pcm_mu);
+				uint8_t ack = 0;
+
+				if (write(cli, &ack, 1) < 0) {
+					close(cli);
+					cli = -1;
+					a2dp_release();
+				}
+			} else if (h.cmd == PCM_CMD_CLICK) {
+				if (h.len > PCM_CLICK_MAX || (h.len & 3u)) {
+					uint8_t trash[512];
+					uint32_t rem = h.len;
+					int ok = 1;
+
+					while (rem > 0) {
+						uint32_t c = rem > sizeof trash ? (uint32_t)sizeof trash : rem;
+
+						if (read_full(cli, trash, c) < 0) {
+							ok = 0;
+							break;
+						}
+						rem -= c;
+					}
+					if (!ok) {
+						close(cli);
+						cli = -1;
+						a2dp_release();
+					}
+					continue;
+				}
+				static uint8_t cbuf[PCM_CLICK_MAX];
+
+				if (read_full(cli, cbuf, h.len) < 0) {
+					close(cli);
+					cli = -1;
+					a2dp_release();
+					continue;
+				}
+				pthread_mutex_lock(&pcm_mu);
+				memcpy(pcm_click, cbuf, h.len);
+				pcm_click_pos = 0;
+				pcm_click_len = h.len;
+				pthread_cond_broadcast(&pcm_data_cv);
+				pthread_mutex_unlock(&pcm_mu);
+				if (!aa_running)
+					a2dp_ensure_started();
+			} else {
+				close(cli);
+				cli = -1;
+				a2dp_release();
+				say("err a2dp: unknown pcm cmd %u", h.cmd);
+			}
+		}
+	}
+	return NULL;
 }
 
 /* ---- the stack's own thread, a sleeping link, who leads it -------------------------------------------------------
@@ -912,8 +1557,15 @@ static void command(char *line)
 			return;
 		}
 		sco_hold = 1;	/* (before the stop: audiomgrd asks for a start as soon as its stream breaks) */
+		a2dp_pcm_abort_for_sco();
 		stop(1);
 		say("a2dp-suspend sent");
+		return;
+	}
+	if (!strcmp(cmd, "a2dp-status")) {
+		say("a2dp status: stereo_feeding=%d aa=%d streaming=%d owned=%d bytes=%llu underruns=%lu",
+		    stereo_feeding, aa_running, pcm_streaming, pcm_started_a2dp,
+		    (unsigned long long)pcm_bytes_out, pcm_underruns);
 		return;
 	}
 	if (!strcmp(cmd, "volume")) {	/* volume N (0–127): the headset's own, for music; `volume` alone: ask to be told */
@@ -1029,7 +1681,31 @@ __attribute__((constructor)) static void start(void)
 		return;
 	}
 	say("loaded in pid %d", (int)getpid());
+	{
+		int sfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		struct sockaddr_un sa;
+
+		unlink(PCM_SOCK);
+		if (sfd >= 0) {
+			memset(&sa, 0, sizeof sa);
+			sa.sun_family = AF_UNIX;
+			snprintf(sa.sun_path, sizeof sa.sun_path, "%s", PCM_SOCK);
+			if (bind(sfd, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(sfd, 4) == 0) {
+				chmod(PCM_SOCK, 0600);
+				pcm_srv_fd = sfd;
+				say("a2dp: stereo socket ready at %s", PCM_SOCK);
+			} else {
+				say("err a2dp socket: %s", strerror(errno));
+				close(sfd);
+			}
+		}
+	}
 	pthread_attr_init(&at);
 	pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
 	pthread_create(&t, &at, reader, NULL);
+	if (pcm_srv_fd >= 0) {
+		pthread_t tp;
+
+		pthread_create(&tp, &at, pcm_server, NULL);
+	}
 }

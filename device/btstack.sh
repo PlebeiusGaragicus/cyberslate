@@ -126,6 +126,7 @@ start)
 	sleep 1
 	pkill -x btmanagerd
 	sleep 1
+	rm -f /var/tmp/rossini-a2dp.pcm
 	: > /var/tmp/rossini-hfp.log
 	# wideband (mSBC, 16 kHz) with a headset that has it, unless config/btstack.conf says wide=0: rossini-hfp.so looks
 	# for this file as Hands-Free registers
@@ -193,7 +194,7 @@ stop)
 	kill "$p" 2> /dev/null
 	sleep 2
 	[ -d /proc/$p ] && kill -9 "$p" 2> /dev/null && sleep 1
-	rm -f $PIDF
+	rm -f $PIDF /var/tmp/rossini-a2dp.pcm
 	status btmanagerd | grep -q running || start btmanagerd > /dev/null 2>&1
 	sleep 2
 	fd_restart

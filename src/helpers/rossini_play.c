@@ -45,7 +45,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -62,14 +65,42 @@
 #include "mp4.h"
 #include "neaacdec.h"
 
-/* the audio (libaudioClient) */
-static int (*a_init)(int *, int *);
-static int (*a_samples)(int, const void *, int, void *);
-static int (*a_pause)(int);
-static int (*a_resume)(int);
-static int (*a_flush)(int);
-static int (*a_drain)(int);
-static int (*a_destroy)(int *, void *, void *, void *);
+/* the audio (libaudioClient fallback + direct 48 kHz stereo A2DP to rossini-hfp.so via /var/tmp/rossini-a2dp.pcm) */
+static int (*lib_init)(int *, int *);
+static int (*lib_samples)(int, const void *, int, void *);
+static int (*lib_pause)(int);
+static int (*lib_resume)(int);
+static int (*lib_flush)(int);
+static int (*lib_drain)(int);
+static int (*lib_destroy)(int *, void *, void *, void *);
+
+typedef void SpeexResamplerState;
+static SpeexResamplerState *(*sp_init)(uint32_t, uint32_t, uint32_t, int, int *);
+static void (*sp_destroy)(SpeexResamplerState *);
+static int (*sp_proc)(SpeexResamplerState *, const int16_t *, uint32_t *, int16_t *, uint32_t *);
+static int (*sp_reset)(SpeexResamplerState *);
+static int sp_ok;
+
+#define PCM_SOCK            "/var/tmp/rossini-a2dp.pcm"
+#define DIRECT_HANDLE       0x52535432
+#define DIRECT_CLICK_HANDLE 0x5253434b
+#define DIRECT_OUT_RATE     48000
+enum { PCM_CMD_PCM = 1, PCM_CMD_FLUSH = 2, PCM_CMD_PAUSE = 3, PCM_CMD_DRAIN = 4, PCM_CMD_CLICK = 5 };
+typedef struct { uint32_t cmd, len; } pcm_hdr_t;
+
+static pthread_mutex_t pcm_tx_mu = PTHREAD_MUTEX_INITIALIZER;
+static volatile int pcm_fd = -1;
+static int no_direct;
+static SpeexResamplerState *pcm_rs, *ck_rs;
+static int pcm_rs_rate;
+
+static int a_init(int *h, int *cfg);
+static int a_samples(int h, const void *buf, int nsamples, void *ud);
+static int a_pause(int h);
+static int a_resume(int h);
+static int a_flush(int h);
+static int a_drain(int h);
+static int a_destroy(int *h, void *a, void *b, void *c);
 static int ahandle, arate;   /* the stream and its rate (0: none open) */
 
 static int debug;
@@ -340,11 +371,223 @@ static double src_ms(const Src *s) {
 #define AUDIO_SHARED_PART 3
 #include "audio_shared.h"
 
-/* ---- the stream ----------------------------------------------------------------------------------------------- */
+/* ---- the stream (direct 48 kHz stereo to rossini-hfp.so, with automatic fallback to libaudioClient) ------------ */
+static int direct_send_all(int fd, const void *buf, size_t n) {
+	const uint8_t *p = buf;
+	size_t sent = 0;
+	while (sent < n) {
+		ssize_t r = send(fd, p + sent, n - sent, MSG_NOSIGNAL);
+		if (r < 0) {
+			if (errno == EINTR) continue;
+			return -1;
+		}
+		if (r == 0) return -1;
+		sent += (size_t)r;
+	}
+	return 0;
+}
+static int direct_connect_locked(void) {
+	if (pcm_fd >= 0) return 0;
+	if (no_direct) return -1;
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (fd < 0) return -1;
+	int snd = 16384;
+	struct timeval tv_s = {1, 500000}, tv_r = {2, 0};
+	setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &snd, sizeof(snd));
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv_s, sizeof(tv_s));
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv_r, sizeof(tv_r));
+	struct sockaddr_un sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sun_family = AF_UNIX;
+	snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", PCM_SOCK);
+	if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+		close(fd);
+		return -1;
+	}
+	pcm_fd = fd;
+	return 0;
+}
+static void direct_close_locked(void) {
+	if (pcm_fd >= 0) close(pcm_fd), pcm_fd = -1;
+}
+static int direct_set_rate_locked(int rate) {
+	if (pcm_rs && pcm_rs_rate == rate) return 0;
+	if (pcm_rs) sp_destroy(pcm_rs), pcm_rs = NULL;
+	if (rate != DIRECT_OUT_RATE) {
+		if (!sp_ok) return -1;
+		int err = 0;
+		pcm_rs = sp_init(2, (uint32_t)rate, DIRECT_OUT_RATE, 5, &err);
+		if (!pcm_rs || err) {
+			if (pcm_rs) sp_destroy(pcm_rs), pcm_rs = NULL;
+			return -1;
+		}
+	}
+	pcm_rs_rate = rate;
+	return 0;
+}
+static int direct_change_rate(int rate) {
+	pthread_mutex_lock(&pcm_tx_mu);
+	int rc = pcm_fd >= 0 ? direct_set_rate_locked(rate) : -1;
+	pthread_mutex_unlock(&pcm_tx_mu);
+	if (debug && rc == 0) say_line("dbg direct stereo rate -> %d Hz", rate);
+	return rc;
+}
+static int direct_send_cmd_locked(uint32_t cmd, const void *data, uint32_t len) {
+	if (pcm_fd < 0) return -1;
+	pcm_hdr_t h = {cmd, len};
+	if (direct_send_all(pcm_fd, &h, sizeof(h)) < 0 || (len > 0 && direct_send_all(pcm_fd, data, len) < 0)) {
+		direct_close_locked();
+		return -1;
+	}
+	return 0;
+}
+static int direct_send_pcm48_locked(const int16_t *pcm, int frames) {
+	int off = 0;
+	while (off < frames) {
+		int chunk = frames - off > 1920 ? 1920 : frames - off;   /* 40 ms slices matching Bluedroid tick */
+		if (direct_send_cmd_locked(PCM_CMD_PCM, pcm + 2 * off, (uint32_t)chunk * 4u) < 0) return -1;
+		off += chunk;
+	}
+	return 0;
+}
+static int a_init(int *h, int *cfg) {
+	if (!no_direct && sp_ok && access(PCM_SOCK, F_OK) == 0) {
+		*h = DIRECT_CLICK_HANDLE;
+		return 0;
+	}
+	return lib_init(h, cfg);
+}
+static int a_samples(int h, const void *buf, int nsamples, void *ud) {
+	if (h == DIRECT_HANDLE) {
+		static int16_t sc[2 * 4096], rs[2 * 4096];
+		const int16_t *in = (const int16_t *)buf;
+		int frames = nsamples / 2, off = 0, rc = 0;
+		pthread_mutex_lock(&pcm_tx_mu);
+		if (pcm_fd < 0 && direct_connect_locked() < 0) { pthread_mutex_unlock(&pcm_tx_mu); return -1; }
+		while (off < frames) {
+			int chunk = frames - off > 4096 ? 4096 : frames - off;
+			/* -1.00 dB (29204/32768) headroom before sinc resampling & SBC to prevent inter-sample clipping */
+			for (int k = 0; k < 2 * chunk; k++)
+				sc[k] = (int16_t)(((int32_t)in[2 * off + k] * 29204 + 16384) >> 15);
+			if (pcm_rs_rate == DIRECT_OUT_RATE) {
+				if (direct_send_pcm48_locked(sc, chunk) < 0) { rc = -1; break; }
+			} else if (pcm_rs) {
+				int in_off = 0;
+				while (in_off < chunk) {
+					uint32_t ilen = (uint32_t)(chunk - in_off), olen = 4096;
+					sp_proc(pcm_rs, sc + 2 * in_off, &ilen, rs, &olen);
+					if (olen > 0 && direct_send_pcm48_locked(rs, (int)olen) < 0) { rc = -1; break; }
+					if (ilen == 0 && olen == 0) break;
+					in_off += (int)ilen;
+				}
+				if (rc < 0) break;
+			} else { rc = -1; break; }
+			off += chunk;
+		}
+		pthread_mutex_unlock(&pcm_tx_mu);
+		return rc;
+	}
+	if (h == DIRECT_CLICK_HANDLE) {
+		static int16_t c48[2 * 16384];
+		const int16_t *in = (const int16_t *)buf;
+		int frames = nsamples / 2;
+		pthread_mutex_lock(&pcm_tx_mu);
+		int rc = -1;
+		if (direct_connect_locked() == 0 && sp_ok) {
+			if (!ck_rs) {
+				int err = 0;
+				ck_rs = sp_init(2, 44100, DIRECT_OUT_RATE, 3, &err);
+				if (err && ck_rs) sp_destroy(ck_rs), ck_rs = NULL;
+			}
+			if (ck_rs) {
+				sp_reset(ck_rs);
+				uint32_t ilen = (uint32_t)frames, olen = 16384;
+				sp_proc(ck_rs, in, &ilen, c48, &olen);
+				if (olen > 0) rc = direct_send_cmd_locked(PCM_CMD_CLICK, c48, olen * 4u);
+			}
+		}
+		pthread_mutex_unlock(&pcm_tx_mu);
+		return rc;
+	}
+	return lib_samples(h, buf, nsamples, ud);
+}
+static int a_pause(int h) {
+	if (h == DIRECT_HANDLE) {
+		pthread_mutex_lock(&pcm_tx_mu);
+		int rc = pcm_fd >= 0 ? direct_send_cmd_locked(PCM_CMD_PAUSE, NULL, 0) : 0;
+		if (pcm_rs) sp_reset(pcm_rs);
+		pthread_mutex_unlock(&pcm_tx_mu);
+		return rc;
+	}
+	if (h == DIRECT_CLICK_HANDLE) return 0;
+	return lib_pause(h);
+}
+static int a_resume(int h) {
+	if (h == DIRECT_HANDLE || h == DIRECT_CLICK_HANDLE) return 0;
+	return lib_resume(h);
+}
+static int a_flush(int h) {
+	if (h == DIRECT_HANDLE) {
+		pthread_mutex_lock(&pcm_tx_mu);
+		int rc = pcm_fd >= 0 ? direct_send_cmd_locked(PCM_CMD_FLUSH, NULL, 0) : 0;
+		if (pcm_rs) sp_reset(pcm_rs);
+		pthread_mutex_unlock(&pcm_tx_mu);
+		return rc;
+	}
+	if (h == DIRECT_CLICK_HANDLE) return 0;
+	return lib_flush(h);
+}
+static int a_drain(int h) {
+	if (h == DIRECT_HANDLE) {
+		pthread_mutex_lock(&pcm_tx_mu);
+		int rc = 0;
+		if (pcm_fd >= 0) {
+			rc = direct_send_cmd_locked(PCM_CMD_DRAIN, NULL, 0);
+			if (rc == 0) {
+				uint8_t ack = 0;
+				ssize_t r;
+				do { r = recv(pcm_fd, &ack, 1, 0); } while (r < 0 && errno == EINTR);
+				if (r <= 0) direct_close_locked(), rc = -1;
+			}
+		}
+		pthread_mutex_unlock(&pcm_tx_mu);
+		return rc;
+	}
+	if (h == DIRECT_CLICK_HANDLE) return 0;
+	return lib_drain(h);
+}
+static int a_destroy(int *h, void *a, void *b, void *c) {
+	if (!h || !*h) return 0;
+	if (*h == DIRECT_HANDLE) {
+		int fd = pcm_fd;
+		if (fd >= 0) shutdown(fd, SHUT_RDWR);   /* unblock any in-flight send() during streams_end() */
+		pthread_mutex_lock(&pcm_tx_mu);
+		direct_close_locked();
+		if (pcm_rs) sp_destroy(pcm_rs), pcm_rs = NULL;
+		pcm_rs_rate = 0;
+		pthread_mutex_unlock(&pcm_tx_mu);
+		*h = 0;
+		return 0;
+	}
+	if (*h == DIRECT_CLICK_HANDLE) { *h = 0; return 0; }
+	return lib_destroy(h, a, b, c);
+}
+
 static int open_stream(int rate) {   /* (the play thread's) */
+	if (!no_direct && (rate == DIRECT_OUT_RATE || sp_ok)) {
+		pthread_mutex_lock(&pcm_tx_mu);
+		int ok = direct_connect_locked() == 0 && direct_set_rate_locked(rate) == 0;
+		if (!ok) direct_close_locked();
+		pthread_mutex_unlock(&pcm_tx_mu);
+		if (ok) {
+			ahandle = DIRECT_HANDLE, arate = rate;
+			if (debug) say_line("dbg direct stereo A2DP open (%d -> 48000 Hz)", rate);
+			return 0;
+		}
+	}
 	int cfg[4] = {2, 16, rate, 0};
 	ahandle = 0;
-	if (a_init(&ahandle, cfg) != 0 || !ahandle) { say_line("err -1 audio_initializeStream failed"); arate = 0; return -1; }
+	if (lib_init(&ahandle, cfg) != 0 || !ahandle) { say_line("err -1 audio_initializeStream failed"); arate = 0; return -1; }
 	arate = rate;
 	volume_nudge();
 	return 0;
@@ -352,6 +595,7 @@ static int open_stream(int rate) {   /* (the play thread's) */
 static void close_stream(int drain) {   /* (the play thread's, never while another call is in the mixer) */
 	if (!arate) return;
 	if (drain) a_drain(ahandle);
+	else if (ahandle == DIRECT_HANDLE) a_pause(ahandle);
 	else a_flush(ahandle);
 	a_destroy(&ahandle, NULL, NULL, NULL);
 	arate = 0;
@@ -376,8 +620,10 @@ static void *play_main(void *arg) {
 	for (;;) {
 		if (need_reset) {   /* (a `go` or a `stop`: what the mixer holds goes with its stream) */
 			need_reset = 0;
+			int keep_direct = ahandle == DIRECT_HANDLE && active && !HELD;
 			pthread_mutex_unlock(&mu);
-			close_stream(0);
+			if (keep_direct) a_flush(ahandle);   /* instant seek/skip without A2DP suspend/resume */
+			else close_stream(0);
 			pthread_mutex_lock(&mu);
 			continue;
 		}
@@ -432,9 +678,13 @@ static void *play_main(void *arg) {
 		pthread_mutex_unlock(&mu);
 
 		/* decode ~50 ms, through Sonic */
-		if (arate != cur_rate) {   /* (a new rate: the old stream plays out first) */
-			close_stream(1);
-			if (open_stream(cur_rate)) { usleep(500000); pthread_mutex_lock(&mu); continue; }
+		if (arate != cur_rate) {   /* (a new rate: direct stereo resamples gaplessly; audiomgrd drains and reopens) */
+			if (ahandle == DIRECT_HANDLE && direct_change_rate(cur_rate) == 0) {
+				arate = cur_rate;
+			} else {
+				close_stream(1);
+				if (open_stream(cur_rate)) { usleep(500000); pthread_mutex_lock(&mu); continue; }
+			}
 			if (son) sonicDestroyStream(son), son = NULL;
 		}
 		if (!son) son = sonicCreateStream(cur_rate, 2), son_speed = 0;
@@ -451,13 +701,20 @@ static void *play_main(void *arg) {
 		double mark = src_ms(&src) - cur_start;
 		int avail;
 		while ((avail = sonicSamplesAvailable(son)) > 0) {
-			int chunk = cur_rate / 10;   /* (100 ms per hand-over: a pause or a stop lands within it) */
+			int chunk = ahandle == DIRECT_HANDLE ? cur_rate / 25 : cur_rate / 10;   /* (40 ms direct; 100 ms mixer) */
 			int n = sonicReadShortFromStream(son, out, avail < chunk ? avail : chunk);
 			if (n <= 0) break;
 			if (g < 0.999f)
 				for (int k = 0; k < 2 * n; k++) out[k] = (int16_t)lrintf(out[k] * g);
 			pthread_mutex_lock(&mu);
-			while (HELD && this_gen == gen && !quitting) pthread_cond_wait(&cv, &mu);
+			while (this_gen == gen && !quitting) {
+				if (HELD) { pthread_cond_wait(&cv, &mu); continue; }
+				if (ahandle == DIRECT_HANDLE && tl_end > 0) {
+					double ahead = tl_end - now_s();
+					if (ahead > 0.20) { wait_until(tl_end - 0.16); continue; }
+				}
+				break;
+			}
 			if (this_gen != gen || quitting) { pthread_mutex_unlock(&mu); break; }
 			double now = now_s();
 			if (tl_end < now) {   /* (the mixer ran dry: 0.3 s of silence first, for headphones that power down) */
@@ -483,10 +740,10 @@ static void *play_main(void *arg) {
 			/* a dead stream (2026-11-29: audiomgrd lost its A2DP output and got a new one; this stream's every call
 			 * then waited 1.5 s and failed, "Failed to get buffer from mixer: status = 110", the podcast silent while
 			 * the clicks, new streams, played): three such in a row and it's closed, a new one opened by the next pass */
-			if (rc != 0 && now_s() - h0 > 1.2) {
-				if (++dead_calls >= 3) {
+			if (rc != 0 && (ahandle == DIRECT_HANDLE || now_s() - h0 > 1.2)) {
+				if (ahandle == DIRECT_HANDLE || ++dead_calls >= 3) {
 					dead_calls = 0;
-					say_line("err -1 The audio stalled: started again");
+					if (ahandle != DIRECT_HANDLE) say_line("err -1 The audio stalled: started again");
 					close_stream(0);
 					break;   /* (mu not held here, as after the loop's other break) */
 				}
@@ -532,9 +789,17 @@ static void *play_main(void *arg) {
 static int load(void) {
 	void *a = dlopen("/usr/lib/libaudioClient.so.1", RTLD_LAZY);   /* (RTLD_LAZY: as test-play.c found) */
 	if (!a) { say_line("err -1 dlopen audio: %s", dlerror()); return 1; }
-	SYM(a, a_init, "audio_initializeStream") SYM(a, a_samples, "audio_playWaveSamples") SYM(a, a_pause, "audio_pauseStream")
-	SYM(a, a_resume, "audio_resumeStream") SYM(a, a_flush, "audio_flushStream") SYM(a, a_drain, "audio_drainStream")
-	SYM(a, a_destroy, "audio_destroyStream")
+	SYM(a, lib_init, "audio_initializeStream") SYM(a, lib_samples, "audio_playWaveSamples") SYM(a, lib_pause, "audio_pauseStream")
+	SYM(a, lib_resume, "audio_resumeStream") SYM(a, lib_flush, "audio_flushStream") SYM(a, lib_drain, "audio_drainStream")
+	SYM(a, lib_destroy, "audio_destroyStream")
+	void *sp = dlopen("/usr/lib/libspeexdsp.so.1", RTLD_LAZY);
+	if (sp) {
+		*(void **)&sp_init = dlsym(sp, "speex_resampler_init");
+		*(void **)&sp_destroy = dlsym(sp, "speex_resampler_destroy");
+		*(void **)&sp_proc = dlsym(sp, "speex_resampler_process_interleaved_int");
+		*(void **)&sp_reset = dlsym(sp, "speex_resampler_reset_mem");
+		sp_ok = sp_init && sp_destroy && sp_proc && sp_reset;
+	}
 	return 0;
 }
 static void go_to(int n, double ms, int keep_pause) {   /* (under mu) a new place: what is queued goes */
@@ -598,6 +863,7 @@ int main(int argc, char **argv) {
 	signal(SIGPIPE, SIG_IGN);
 	term_init();   /* (SIGTERM, SIGINT: the command loop ends, the streams closed: audio_shared.h) */
 	debug = getenv("PLAY_DEBUG") != NULL;
+	no_direct = getenv("ROSSINI_NO_DIRECT_A2DP") != NULL;
 	if (load()) return 1;
 	pthread_t tp, tb, to;
 	pthread_create(&tp, NULL, play_main, NULL);
