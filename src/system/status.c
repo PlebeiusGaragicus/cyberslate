@@ -300,6 +300,11 @@ StatusPlay status_play;   /* (rossini.h; state NULL: no play row) */
 StatusHead status_head;   /* (rossini.h; shown NULL: no headset row) */
 #define HEAD_H 96.0
 static int head_shown(void) { return status_head.shown && status_head.shown(); }
+static double head_h(void) {
+	if (!head_shown()) return 0;
+	double h = status_head.height ? status_head.height() : HEAD_H;
+	return h > 0 ? h : HEAD_H;
+}
 static int has_btns(void) { return status_btn_third.name || status_btn_wide.name; }
 static int has_row2(void) { return status_row2[0].name || status_row2[1].name || status_row2[2].name; }
 static int play_shown(void);
@@ -318,7 +323,7 @@ static double lay(int k) {
 		play = row2 + (has_row2() ? BTN_H + 8 : 0) + 4;
 	}
 	head = play;   /* (the headset's row over the play row) */
-	if (head_shown()) play += HEAD_H + 4;
+	if (head_shown()) play += head_h() + 4;
 	double end = play - 4 + (play_shown() ? PLAY_H + 4 : 0) + 8;
 	return k == L_BTN ? btn : k == L_ROW2 ? row2 : k == L_BATT ? batt : k == L_HEAD ? head : k == L_PLAY ? play : end;
 }
@@ -440,7 +445,7 @@ static void bd_spread(unsigned short *small, int bw, int bh, int fade, unsigned 
 	}
 }
 static Rect panel_rect(void);
-#define BD_SPARE (PLAY_H + 8)   /* (made from this far above the panel's foot: the play row may go while it's open) */
+#define BD_SPARE (PLAY_H + 80)   /* (made from this far above the panel's foot: play/ANC rows may change while open) */
 static int bd_from(void) {   /* the first row of the backdrop made */
 	Rect p = rect_clamp(panel_rect()), s = drect(0, 0, DW, BD_SPARE);
 	return p.y + p.h - s.h;
@@ -774,10 +779,10 @@ static void c_draw(void) {
 		hot(HOT_P_BATT, bx, ry, x + PW - 4 - bx, ROW_H - 4, 16);
 		chevron(x + PW - 34, ry + ROW_H / 2);
 	}
-	if (head_shown()) {   /* the headset: its name, battery, microphone; its own volume */
+	if (head_shown()) {   /* the headset: its name, battery, microphone; its own volume; ANC pills when supported */
 		double hy = lay(L_HEAD);
 		hline(x + 18, x + PW - 18, hy - 4, 1.5, LIGHT);
-		status_head.draw(x + 18, hy, PW - 36, HEAD_H - 4, HOT_P_HEAD0);
+		status_head.draw(x + 18, hy, PW - 36, head_h() - 4, HOT_P_HEAD0);
 	}
 	if (!status_play.state) return;
 	/* ⏯ | the last played › (nothing played, or it played to its end: no row) */
@@ -910,7 +915,8 @@ static void c_event(const Ev *e) {
 	} else if (h == HOT_P_DOWN || h == HOT_P_UP) light_set(h == HOT_P_UP ? light_max() : 0);   /* (the sun: full, the moon:
 		off; a step each until 2026-11-13, the user: "tapping the sun should go full and moon zero brightness") */
 	else if (h == HOT_P_DARK) p_dark = !p_dark, ui_dark_set(p_dark);
-	else if ((h == HOT_P_HEAD0 || h == HOT_P_HEAD0 + 1) && status_head.tap) status_head.tap(h - HOT_P_HEAD0);
+	else if ((h == HOT_P_HEAD0 || h == HOT_P_HEAD0 + 1 || (h >= HOT_P_HEAD0 + 3 && h <= HOT_P_HEAD0 + 5)) && status_head.tap)
+		status_head.tap(h - HOT_P_HEAD0);
 	else if (h == HOT_P_HEAD0 + 2) return;   /* (the headset's row itself: nothing; not "outside") */
 	else if (h == HOT_P_SYNC && status_sync) status_sync->now();
 	else if (h == HOT_P_PLAY && status_play.toggle) {   /* (on in place, or its app opened playing: the panel gone then) */

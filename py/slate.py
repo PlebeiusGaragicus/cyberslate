@@ -1390,13 +1390,10 @@ class App:
           "err"     why not, a sentence to show ("No headphones connected", "It can't be played")
         play_stop() stops it (ON hears nothing more); play_seek(ms), play_pause(), play_resume(), play_rate(r) steer it.
         One player on the whole slate: another app's play() ends this one ("end" 1).
-        KEEP (a music player): it plays on after the app is closed; the process stays up while it plays (and for 10
-        minutes paused), so the app's "end" can start the next file. Keep that logic in the App, not in a screen: the
-        screens are gone once it is closed. Without KEEP the sound stops with the app."""
+        Playback always stops when the app closes back to Apps (KEEP is accepted for compatibility and ignored)."""
         self._play = on or (lambda what, v: None)
-        self._play_keep = bool(keep)
+        self._play_keep = False
         m: dict = {"c": "play", "path": path, "at": int(max(0, at)), "rate": float(rate)}
-        if keep: m["keep"] = 1
         self._send(m)
 
     def speak(self, text: str, on: "Callable[[str, object], None] | None" = None, rate: float = 1.0,
@@ -1739,9 +1736,9 @@ class App:
         self._send({"c": "kb", "on": self.kb})
 
     def busy(self):
-        """Work under way (an AI answer to wait for, a play(keep=True)): the process stays up after the app closes,
-        until it's done."""
-        return self._busy > 0 or (self._play is not None and self._play_keep)
+        """Work under way (an AI answer to wait for, a background job): the process stays up after the app closes,
+        until it's done. Audio playback never keeps a closed app alive."""
+        return self._busy > 0
 
     def after(self, seconds: float, fn: "Callable[[], None]") -> None:
         """FN() once, about SECONDS from now, on the app's loop. It comes whether or not the app is in front: an app
@@ -1939,6 +1936,7 @@ class App:
             self.visible = False
             while self.stack: self.stack.pop().leave()
             if self._call: self._send({"c": "call_end"})   # (a call ends with its app)
+            if self._play: self.play_stop()                # (audio playback always stops on exit to Apps)
             self.speak_stop()                              # (and so does a text being said)
             self._closing = True
             if not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)

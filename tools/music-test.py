@@ -2,11 +2,11 @@
 """
 tools/music-test.py — Music (pyapps/music, 2026-12-08) on the Mac by real taps, rossini-play stood in for by a script
 (ROSSINI_PLAY_CMD) that says each file is 2.5 s long and ends the first one by itself:
-  the library is read from music/library (artist and title from the name, by artist); a tap on a song plays it (kept
-  playing when closed), its length is kept; its end plays the next; a headphone Next skips; the mini player's ⏯
-  pauses (the place kept); Now Playing opens from it; Shuffle plays everything in a random order; ✕ closes the app and
-  it stays up while it plays, and the next song starts with no screen open; opening Podcasts and tapping Play stops
-  Music cleanly (audio_claim) so only Podcasts plays.
+  the library is read from music/library (artist and title from the name, by artist); a tap on a song plays it,
+  its length is kept; its end plays the next; a headphone Next skips; the mini player's ⏯ pauses (the place kept);
+  Now Playing opens from it; Shuffle plays everything in a random order; ✕ closes the app back to Apps and immediately
+  stops playback while saving track and position (no background audio on CyberSlate); opening Podcasts and playing works
+  cleanly afterwards.
 Usage: python3 -I tools/music-test.py [BUILD_DIR/rossini-host]
 """
 import json, os, shutil, sys, tempfile, time
@@ -55,9 +55,9 @@ def wait_for(cond, secs=6.0):
     return False
 check("the library: 5 songs, not the picture", "library: 5 songs" in applog())
 s.tap(300, 180, 1.5)   # (the first row under "A": Aurora - One)
-check("a tap on a song plays it, kept playing when closed", s.logged("play: %s/music/library/Mix/Aurora - One.mp3 (kept playing when closed)" % s.home))
-check("its end plays the next (by artist: Bright Static)", wait_for(lambda: s.logged("Mix/Bright  Static - Two.mp3 (kept")))
-check("a headphone Next skips (Cedar)", wait_for(lambda: s.logged("Mix/Cedar - Three.mp3 (kept")))
+check("a tap on a song plays it", s.logged("play: %s/music/library/Mix/Aurora - One.mp3" % s.home) and not s.logged("kept playing when closed"))
+check("its end plays the next (by artist: Bright Static)", wait_for(lambda: s.logged("Mix/Bright  Static - Two.mp3")))
+check("a headphone Next skips (Cedar)", wait_for(lambda: s.logged("Mix/Cedar - Three.mp3")))
 lens = {}
 wait_for(lambda: os.path.exists(f"{s.home}/music/lengths.json"))
 try: lens = json.load(open(f"{s.home}/music/lengths.json"))
@@ -76,15 +76,18 @@ s.tap(44, 44, 1.0)     # ‹ back to Songs
 s.tap(540, 62, 1.5)    # Shuffle (the header's, left of the status slot)
 q = state().get("queue", [])
 check("Shuffle plays all of them", len(q) == 5 and state().get("shuffle") is True and "(1 of 5)" in applog())
-s.tap(44, 44, 2.0)     # ✕: the app closes while it plays
-check("closed while it plays: it stays up", "closed, still working: staying up" in applog() and wait_for(lambda: "(2 of 5)" in applog()) and not s.logged("closed, and it didn't end by itself"))
-# Open Podcasts from Apps (row 2 col 3: x=466, y=324) and tap its header mini-player Play while Music is playing
+s.tap(44, 44, 1.8)     # ✕: closing Music to Apps immediately stops playback and saves place (no background audio)
+check("closed while playing: stops audio and saves place",
+      wait_for(lambda: s.logged("play: stopped (the app left the front)") and s.logged("pyapp music: ended"), 3.0)
+      and "closed, still working: staying up" not in applog()
+      and applog().count("(2 of 5)") == 1
+      and state().get("qi") == 0)
+# Open Podcasts from Apps (row 2 col 3: x=466, y=324) and tap its header mini-player Play
 s.tap(466, 324, 1.2)
-check("Podcasts opens from Apps while Music plays in background", s.logged("open podcasts"))
+check("Podcasts opens cleanly from Apps", s.logged("open podcasts"))
 s.tap(415, 44, 1.5)
-check("Podcasts playback claims audio and stops Music",
-      wait_for(lambda: s.logged("podcasts: claiming the audio") and "another sound took the headphones" in applog(), 4.0)
-      and s.logged("audiobooks: playing "))
+check("Podcasts plays cleanly after Music closed",
+      wait_for(lambda: s.logged("podcasts: claiming the audio") and s.logged("audiobooks: playing "), 4.0))
 print(s.logtext()[-2500:], applog()[-2000:]) if not all(ok) else None
 s.close()
 shutil.rmtree(tmp, ignore_errors=True)

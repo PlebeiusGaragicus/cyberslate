@@ -179,7 +179,7 @@ static volatile int codec_agreed;	/* the codec this connection's exchange settle
  * the audio major, from bt_config.conf's DevClass: 1 headset, 2 hands-free, 5 loudspeaker, 6 headphones, 7 portable
  * audio, 8 car audio, 10 hi-fi; 0 not known), for its picture. */
 #define STATE_FILE "/var/tmp/rossini-hfp.state"
-static volatile int st_battery = -1, st_vgs = -1, st_avvol = -1, st_calls;
+static volatile int st_battery = -1, st_vgs = -1, st_avvol = -1, st_calls, st_anc = -1;
 static char st_addr[18];
 static int dev_kind(const char *addr)
 {
@@ -208,9 +208,9 @@ static int dev_kind(const char *addr)
 }
 static void state_write(void)
 {
-	char b[240];
-	int n = snprintf(b, sizeof b, "addr=%s\ncalls=%d\nbattery=%d\ncall_volume=%d\nvolume=%d\nkind=%d\n", st_addr, st_calls,
-			 st_battery, st_vgs, st_avvol, dev_kind(st_addr));
+	char b[256];
+	int n = snprintf(b, sizeof b, "addr=%s\ncalls=%d\nbattery=%d\ncall_volume=%d\nvolume=%d\nkind=%d\nanc=%d\n", st_addr, st_calls,
+			 st_battery, st_vgs, st_avvol, dev_kind(st_addr), st_anc);
 	int fd = open(STATE_FILE ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 
 	if (fd < 0)
@@ -1489,6 +1489,277 @@ static void *follow_music(void *unused)
 	}
 	return NULL;
 }
+
+/* ---- Apple Accessory Protocol (AAP / AACP) over Classic L2CAP PSM 0x1001 (2026-12-10) --------------------------
+ * Beats Studio Pro (VID 0x004C, PID 0x2017) and AirPods Pro/Max expose Apple Accessory Protocol (UUID
+ * 74ec2172-0bad-4d01-8f77-997b2be0722a; stored byte-reversed in Bluedroid's bt_config.conf as
+ * 2a72e02b-7b99-778f-014d-ad0b7221ec74) on Classic L2CAP PSM 0x1001. Connecting via Bluedroid's
+ * btsock_l2cap_connect (SOCK_SEQPACKET socketpair) lets us read and toggle Listening Mode (Off=1, ANC=2,
+ * Transparency=3) in sync with the headset's physical earcup button. */
+#define AAP_PSM 0x1001
+static pthread_mutex_t aap_mu = PTHREAD_MUTEX_INITIALIZER;
+static int aap_fd = -1;
+static volatile int aap_reprobe;
+
+struct __attribute__((packed)) l2cap_conn_sig {
+	int16_t size;
+	uint8_t bd_addr[6];
+	int32_t channel;
+	int32_t status;
+	uint16_t max_tx;
+	uint16_t max_rx;
+};
+
+static int dev_has_aap(const char *addr)
+{
+	FILE *f = fopen("/var/local/zbluetooth/bt_config.conf", "r");
+	char l[1024], want[24];
+	int in = 0, found = 0;
+
+	if (!f || !addr[0]) {
+		if (f)
+			fclose(f);
+		return 0;
+	}
+	snprintf(want, sizeof want, "[%s]", addr);
+	while (fgets(l, sizeof l, f)) {
+		if (l[0] == '[')
+			in = !strncasecmp(l, want, strlen(want));
+		else if (in && !strncmp(l, "Services", 8)) {
+			if (strcasestr(l, "2a72e02b-7b99-778f-014d-ad0b7221ec74") ||
+			    strcasestr(l, "74ec2172-0bad-4d01-8f77-997b2be0722a")) {
+				found = 1;
+				break;
+			}
+		}
+	}
+	fclose(f);
+	return found;
+}
+
+static int aap_send_raw(const uint8_t *pkt, size_t len)
+{
+	int rc = -1;
+
+	pthread_mutex_lock(&aap_mu);
+	if (aap_fd >= 0) {
+		ssize_t w = write(aap_fd, pkt, len);
+
+		rc = (w == (ssize_t)len) ? 0 : -1;
+	}
+	pthread_mutex_unlock(&aap_mu);
+	return rc;
+}
+
+static int aap_set_anc(int mode)
+{
+	if (mode < 1 || mode > 4)
+		return -1;
+	uint8_t pkt[11] = {0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0D, (uint8_t)mode, 0x00, 0x00, 0x00};
+	int rc = aap_send_raw(pkt, sizeof pkt);
+
+	if (rc == 0) {
+		st_anc = mode;
+		say("anc %d (set)", mode);
+		state_write();
+	} else
+		say("err anc %d: aap not connected", mode);
+	return rc;
+}
+
+static int aap_connect_l2cap(const bdaddr_t *a, int flags)
+{
+	static int (*l2cap_conn)(const bdaddr_t *, int, int *, int, int);
+
+	if (!l2cap_conn)
+		l2cap_conn = (int (*)(const bdaddr_t *, int, int *, int, int))lib_sym("btsock_l2cap_connect");
+	if (!l2cap_conn) {
+		say("err aap: btsock_l2cap_connect not found");
+		return -1;
+	}
+	int fd = -1;
+	int rc = l2cap_conn(a, AAP_PSM, &fd, flags, 0);
+
+	if (rc != 0 || fd < 0) {
+		say("aap: l2cap connect %s flags=%d rc=%d", fmt_addr(a), flags, rc);
+		if (fd >= 0)
+			close(fd);
+		return -1;
+	}
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
+	/* Bluedroid SOCK_SEQPACKET handshake: 4-byte channel/PSM, then 20-byte sock_connect_signal_t */
+	struct pollfd pf = {.fd = fd, .events = POLLIN};
+	uint8_t b1[32], b2[32];
+	int32_t ch = 0;
+
+	if (poll(&pf, 1, 5000) <= 0 || read(fd, b1, sizeof b1) != 4) {
+		say("aap: connect timeout/short chan read");
+		close(fd);
+		return -1;
+	}
+	memcpy(&ch, b1, 4);
+	if (poll(&pf, 1, 5000) <= 0) {
+		say("aap: connect signal timeout (psm 0x%x)", (unsigned)ch);
+		close(fd);
+		return -1;
+	}
+	ssize_t n2 = read(fd, b2, sizeof b2);
+	struct l2cap_conn_sig sig;
+
+	if (n2 < (ssize_t)sizeof sig) {
+		say("aap: connect signal short (%zd)", n2);
+		close(fd);
+		return -1;
+	}
+	memcpy(&sig, b2, sizeof sig);
+	if (sig.status != 0) {
+		say("aap: l2cap failed status=%d (flags=%d)", sig.status, flags);
+		close(fd);
+		return -1;
+	}
+	say("aap: connected %s psm=0x%x tx=%u rx=%u (flags=%d)", fmt_addr(a), (unsigned)sig.channel,
+	    sig.max_tx, sig.max_rx, flags);
+	return fd;
+}
+
+static void aap_handle_pkt(const uint8_t *buf, ssize_t n)
+{
+	char hex[80];
+	int h = 0, lim = n > 20 ? 20 : (int)n;
+
+	for (int i = 0; i < lim && h < (int)sizeof hex - 4; i++)
+		h += snprintf(hex + h, sizeof hex - (size_t)h, "%s%02x", i ? " " : "", buf[i]);
+	/* Control Command / Listening Mode notification: 04 00 04 00 09 00 0D <mode> ... */
+	if (n >= 8 && buf[0] == 0x04 && buf[1] == 0x00 && buf[2] == 0x04 && buf[3] == 0x00 &&
+	    buf[4] == 0x09 && buf[5] == 0x00) {
+		if (buf[6] == 0x0D) {
+			int m = buf[7];
+
+			if (m >= 1 && m <= 4) {
+				st_anc = m;
+				say("anc %d", st_anc);
+				state_write();
+			} else
+				say("aap: listening mode unknown %d (%s)", m, hex);
+			return;
+		}
+		say("aap: ctrl id=0x%02x len=%zd: %s", buf[6], n, hex);
+		return;
+	}
+	/* Log handshake ACK (01 00), battery (04 00), and metadata for verification; skip noisy unknown bursts */
+	if (n >= 6 && buf[2] == 0x04 && buf[3] == 0x00) {
+		uint16_t op = (uint16_t)(buf[4] | (buf[5] << 8));
+
+		if (buf[0] == 0x01 || op == 0x0004 || op == 0x0002 || op == 0x001d || op == 0x004d)
+			say("aap: rx op=0x%04x len=%zd: %s", op, n, hex);
+	}
+}
+
+static void *aap_watch(void *unused)
+{
+	static const uint8_t AAP_HANDSHAKE[16] = {
+		0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+	};
+	static const uint8_t AAP_NOTIFY[10] = {
+		0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xFF, 0xFF
+	};
+	static const uint8_t AAP_FEAT[14] = {
+		0x04, 0x00, 0x04, 0x00, 0x4D, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+	};
+	bdaddr_t checked = {{0}}, a;
+	int checked_has = 0, tries = 0;
+
+	(void)unused;
+	for (;;) {
+		sleep(2);
+		if (av_addr(&a)) {
+			if (st_anc != -1) {
+				st_anc = -1;
+				state_write();
+			}
+			memset(&checked, 0, sizeof checked);
+			checked_has = 0, tries = 0;
+			continue;
+		}
+		if (aap_reprobe) {
+			aap_reprobe = 0;
+			memset(&checked, 0, sizeof checked);
+			tries = 0;
+		}
+		if (memcmp(&a, &checked, sizeof a)) {
+			checked = a;
+			checked_has = dev_has_aap(fmt_addr(&a));
+			tries = 0;
+			if (checked_has) {
+				say("aap: %s advertises AAP", fmt_addr(&a));
+				sleep(2);	/* let A2DP/AVRCP/HFP settle first */
+			}
+		}
+		if (!checked_has || tries >= 4)
+			continue;
+		int flags = (tries & 1) ? 0 : 1;	/* try BTSOCK_FLAG_ENCRYPT (1) first, then 0 */
+		tries++;
+		int fd = aap_connect_l2cap(&a, flags);
+
+		if (fd < 0)
+			continue;
+		pthread_mutex_lock(&aap_mu);
+		aap_fd = fd;
+		pthread_mutex_unlock(&aap_mu);
+
+		if (aap_send_raw(AAP_HANDSHAKE, sizeof AAP_HANDSHAKE) == 0) {
+			usleep(150000);
+			aap_send_raw(AAP_FEAT, sizeof AAP_FEAT);
+			usleep(100000);
+			aap_send_raw(AAP_NOTIFY, sizeof AAP_NOTIFY);
+		}
+		if (st_anc < 0) {	/* AAP connected: show Noise Control pills even before first mode echo */
+			st_anc = 0;
+			say("anc 0 (ready)");
+			state_write();
+		}
+		tries = 0;
+		uint8_t buf[1024];
+
+		for (;;) {
+			struct pollfd pf = {.fd = fd, .events = POLLIN};
+			int pr = poll(&pf, 1, 2000);
+
+			if (pr < 0) {
+				if (errno == EINTR)
+					continue;
+				break;
+			}
+			if (pr == 0) {
+				bdaddr_t cur;
+
+				if (av_addr(&cur) || memcmp(&cur, &a, sizeof a))
+					break;
+				continue;
+			}
+			if (pf.revents & (POLLHUP | POLLERR | POLLNVAL))
+				break;
+			ssize_t n = read(fd, buf, sizeof buf);
+
+			if (n <= 0)
+				break;
+			aap_handle_pkt(buf, n);
+		}
+		pthread_mutex_lock(&aap_mu);
+		if (aap_fd == fd)
+			aap_fd = -1;
+		pthread_mutex_unlock(&aap_mu);
+		close(fd);
+		if (st_anc != -1) {
+			st_anc = -1;
+			state_write();
+		}
+		say("aap: disconnected %s", fmt_addr(&a));
+		sleep(3);
+	}
+	return NULL;
+}
 void BTA_AgRegister(unsigned int services, unsigned char sec, unsigned int features, const char *names[], unsigned char app_id)
 {
 	static void (*real)(unsigned int, unsigned char, unsigned int, const char *[], unsigned char);
@@ -1544,6 +1815,7 @@ static void command(char *line)
 		say("init %d", r);
 		detached(follow_music);
 		detached(sco_watch);
+		detached(aap_watch);
 		return;
 	}
 	if (!strcmp(cmd, "a2dp-suspend")) {
@@ -1566,6 +1838,20 @@ static void command(char *line)
 		say("a2dp status: stereo_feeding=%d aa=%d streaming=%d owned=%d bytes=%llu underruns=%lu",
 		    stereo_feeding, aa_running, pcm_streaming, pcm_started_a2dp,
 		    (unsigned long long)pcm_bytes_out, pcm_underruns);
+		return;
+	}
+	if (!strcmp(cmd, "anc")) {
+		int m = !arg ? -1 : !strcmp(arg, "off") ? 1 : !strcmp(arg, "nc") || !strcmp(arg, "anc") ? 2 :
+			!strcmp(arg, "trans") || !strcmp(arg, "transparency") ? 3 : atoi(arg);
+		if (m >= 1 && m <= 4)
+			aap_set_anc(m);
+		else
+			say("err anc: expected off|nc|trans or 1..3");
+		return;
+	}
+	if (!strcmp(cmd, "aap-probe")) {
+		aap_reprobe = 1;
+		say("aap: reprobe requested (anc=%d fd=%d)", st_anc, aap_fd);
 		return;
 	}
 	if (!strcmp(cmd, "volume")) {	/* volume N (0–127): the headset's own, for music; `volume` alone: ask to be told */

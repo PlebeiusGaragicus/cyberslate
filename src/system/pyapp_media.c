@@ -453,9 +453,10 @@ static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep) {
 	helper_sendf(&snd_ply, "add %s", p);
 	if (r >= 0.5 && r <= 4 && (r < 0.99 || r > 1.01)) helper_sendf(&snd_ply, "rate %.2f", r);
 	helper_sendf(&snd_ply, "go 0 %ld", ms < 0 ? 0L : ms);
-	ply_app = a, ply_ms = ms < 0 ? 0 : ms, ply_rate = r, ply_keep = keep, ply_paused = 0, ply_heard = 0;
+	(void)keep;
+	ply_app = a, ply_ms = ms < 0 ? 0 : ms, ply_rate = r, ply_keep = 0, ply_paused = 0, ply_heard = 0;
 	snprintf(ply_path, sizeof(ply_path), "%s", p);
-	pa_log(a, "play: %s%s", p, ply_keep ? " (kept playing when closed)" : "");
+	pa_log(a, "play: %s", p);
 	return 1;
 }
 void pa_snd_play(PyApp *a, const char *l, const jtok *t) {	char p[700];
@@ -915,8 +916,15 @@ void pyapp_record_stop_active(void) {
 	else if (early.on) pa_early_clear("stopped", 1);
 }
 int pyapp_play_hears_buttons(void) { return ply_app && helper_running(&snd_ply); }   /* (pyapp.h: rossini-play hears the headphones' buttons) */
-int pa_ply_holds(const PyApp *a) {   /* a kept player keeps its closed app up: playing, or paused for less than PLY_KEEP_PAUSED_MS */
-	return ply_app == a && ply_keep && (!ply_paused || now_ms() - ply_paused_at < PLY_KEEP_PAUSED_MS);
+int pa_ply_holds(const PyApp *a) {   /* no app plays audio in the background after exiting to Apps (2026-12-10) */
+	(void)a;
+	return 0;
+}
+void pa_media_leave(PyApp *a) {   /* (pa_leave) every audio app stops immediately when exiting to Apps home */
+	if (pa_tone_app == a) pa_tone_stop(), pa_log(a, "tone: stopped (the app left the front)");
+	if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop(), pa_log(a, "play: stopped (the app left the front)");
+	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK), pa_log(a, "speak: stopped (the app left the front)");
+	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
 }
 void pyapp_sound_quiet(void) {   /* (rossini.h: audio_quiet) the player lets go; its app hears "end" */
 	PyApp *a = spk_app;

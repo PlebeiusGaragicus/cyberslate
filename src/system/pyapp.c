@@ -2216,7 +2216,7 @@ static void pa_leave(PyApp *a) {
 	if (a->ed_on) ed_close(), a->ed_on = 0;
 	a->screen->moves = 0, a->over = 0, a->sc_on = 0;
 	a->screen->fingers = a->fingers = 0;
-	if (pa_tone_app == a) pa_tone_stop(), pa_log(a, "tone: stopped (the app left the front)");
+	pa_media_leave(a);
 	free(a->backdrop), a->backdrop = NULL;
 	a->visible = 0, a->hidden_at = now_ms(), a->back_at = 0;
 	if (a->state != PA_RUNNING) a->state = PA_OFF;

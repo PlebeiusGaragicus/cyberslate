@@ -338,10 +338,11 @@ typedef struct {
 } StatusPlay;
 extern StatusPlay status_play;
 /* the control center's headset row (status_head; shown NULL: none): the program's (the CyberSlate: headset.c's
- * headset_row). draw: inside X, Y, W × H, its hotspots HOT0 (down), HOT0 + 1 (up) and HOT0 + 2 (the rest of the row: a
- * tap there does nothing); tap: K 0 down, 1 up */
+ * headset_row). draw: inside X, Y, W × H, its hotspots HOT0 (down), HOT0 + 1 (up), HOT0 + 2 (the rest of the row: a
+ * tap there does nothing), and HOT0 + 3..5 (Noise Cancellation | Transparency | Off when supported); tap: K = hot - HOT0 */
 typedef struct {
 	int (*shown)(void);
+	double (*height)(void);
 	void (*draw)(double x, double y, double w, double h, int hot0);
 	int (*tap)(int k);
 	int (*look)(void);
@@ -351,6 +352,8 @@ extern StatusHead status_head;
 extern const StatusHead headset_row;
 int headset_volume(void);            /* its own volume for music, 0–100; -1: it doesn't tell (or our stack isn't up) */
 void headset_volume_step(int dir);   /* a step up or down of sixteen, sent to it */
+int headset_anc(void);               /* Apple/Beats AAP listening mode: -1 unsupported, 1 Off, 2 ANC, 3 Transparency */
+void headset_anc_set(int mode);      /* set listening mode (1..3) via rossini-hfp.cmd */
 int headset_battery(void);           /* 10–100 in tens; -1 not told */
 int headset_calls(void);             /* connected for calls: its microphone can be used */
 int headset_look(void);              /* all of it as one number: a change means redraw */

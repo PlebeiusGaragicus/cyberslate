@@ -42,8 +42,8 @@
 #define HS_LOG "/var/tmp/rossini-hfp.log"
 #define VOL_STEP 8   /* of 127: sixteen steps, as headsets' own buttons */
 
-static int hs_vol = -1, hs_batt = -1, hs_calls, hs_kind;
-static double read_at = -1e9, set_at = -1e9;
+static int hs_vol = -1, hs_batt = -1, hs_calls, hs_kind, hs_anc = -1;
+static double read_at = -1e9, set_at = -1e9, anc_set_at = -1e9;
 void (*headset_voice)(void);
 
 static int kv(const char *b, const char *key, int def) {
@@ -71,12 +71,14 @@ static void hs_read(void) {
 	read_at = now_ms();
 	char b[256], pb[64];
 	const char *pv = preview(pb, sizeof(pb));
-	int vol = -1, batt = -1, calls = 0, kind = 0;
-	if (pv) sscanf(pv, "%d %d %d %d", &vol, &batt, &calls, &kind);
+	int vol = -1, batt = -1, calls = 0, kind = 0, anc = -1;
+	if (pv) sscanf(pv, "%d %d %d %d %d", &vol, &batt, &calls, &kind, &anc);
 	else if (bt_state() != 0 && stack_up() && read_file(HS_STATE, b, sizeof(b)) > 0)   /* (a file left by a stack that ended says nothing) */
-		vol = kv(b, "volume", -1), batt = kv(b, "battery", -1), calls = kv(b, "calls", 0), kind = kv(b, "kind", 0);
+		vol = kv(b, "volume", -1), batt = kv(b, "battery", -1), calls = kv(b, "calls", 0),
+		kind = kv(b, "kind", 0), anc = kv(b, "anc", -1);
 	if (now_ms() - set_at < 1500 && hs_vol >= 0 && vol >= 0) vol = hs_vol;   /* (what was just asked stands till the headset's answer is in) */
-	hs_vol = vol, hs_batt = batt, hs_calls = calls, hs_kind = kind;
+	if (now_ms() - anc_set_at < 2000 && hs_anc >= 1 && anc >= 0) anc = hs_anc;
+	hs_vol = vol, hs_batt = batt, hs_calls = calls, hs_kind = kind, hs_anc = anc;
 }
 /* connected for calls now, by the files themselves (rossini.h): for a process that isn't the app (radio.c's guard, a
  * child of the watcher: no events reach it, and bt_state() is never known there) */
@@ -90,7 +92,21 @@ int headset_calls_now(void) {
 int headset_volume(void) { hs_read(); return hs_vol < 0 ? -1 : (hs_vol * 100 + 63) / 127; }
 int headset_battery(void) { hs_read(); return hs_batt; }
 int headset_calls(void) { hs_read(); return hs_calls; }
-int headset_look(void) { hs_read(); return (hs_vol + 2) * 1000 + (hs_batt + 2) * 3 + hs_calls + hs_kind * 7; }
+int headset_anc(void) { hs_read(); return hs_anc; }
+int headset_look(void) { hs_read(); return (hs_vol + 2) * 1000 + (hs_batt + 2) * 3 + hs_calls + hs_kind * 7 + (hs_anc + 2) * 13; }
+void headset_anc_set(int mode) {
+	if (mode < 1 || mode > 3) return;
+	hs_read();
+	if (hs_anc < 0) return;
+	hs_anc = mode, anc_set_at = now_ms();
+	char s[32];
+	int n = snprintf(s, sizeof(s), "anc %d\n", mode), fd = open(HS_CMD, O_WRONLY | O_NONBLOCK);
+	if (fd >= 0) {
+		if (write(fd, s, (size_t)n) < 0) {}
+		close(fd);
+	}
+	logm("headset: anc %d%s", mode, fd < 0 ? " (rossini-hfp isn't listening)" : "");
+}
 void headset_volume_step(int dir) {
 	hs_read();
 	if (hs_vol < 0) return;
@@ -121,7 +137,8 @@ void headset_event(int what) {
 		return;
 	}
 	if (now_ms() - set_at > 1500) set_at = -1e9;
-	logm("headset: volume %d, battery %d, calls %d", headset_volume(), headset_battery(), headset_calls());
+	if (now_ms() - anc_set_at > 2000) anc_set_at = -1e9;
+	logm("headset: volume %d, battery %d, calls %d, anc %d", headset_volume(), headset_battery(), headset_calls(), headset_anc());
 	linked = headset_calls() > 0;
 	status_slot_now();   /* (the header's rune: its dots come and go with the headset, at once) */
 	if (top() == &status_screen) redraw_overlay();   /* (the control center's row, if it is up) */
@@ -134,6 +151,7 @@ void headset_event(int what) {
  * connected"): with nothing connected, grey headphones and why (Bluetooth off, or nothing connected) */
 static int row_shown(void) { return 1; }
 static int row_on(void) { hs_read(); return hs_vol >= 0 || hs_batt >= 0 || hs_calls || (bt_state() == 2 && bt_name()[0]); }
+static double row_height(void) { return row_on() && hs_anc >= 0 ? 166.0 : 96.0; }
 /* What it is, as a picture (the user, 2026-11-30: "instead of 'Mic ready' we can show a headset icon vs headsets without
  * mics get the current headphone icon.. devices that are 'speakers' can have a speaker icon"): a speaker for what calls
  * itself a loudspeaker, portable audio, car audio or hi-fi (Bluetooth's device class); headphones with a microphone on
@@ -168,7 +186,8 @@ static void icon_speaker(double cx, double cy, double s, int g) {
 static int is_speaker(void) { return hs_kind == 5 || hs_kind == 7 || hs_kind == 8 || hs_kind == 10; }
 static void row_draw(double x, double y, double w, double h, int hot0) {
 	int on = row_on();
-	double cy = y + h / 2, tx = x + 86, vw = hs_vol >= 0 ? 300 : 0, tw = w - 86 - vw - (vw ? 16 : 0);
+	double top_h = on && hs_anc >= 0 ? 92.0 : h;
+	double cy = y + top_h / 2, tx = x + 86, vw = hs_vol >= 0 ? 300 : 0, tw = w - 86 - vw - (vw ? 16 : 0);
 	char name[96], sub[96] = "";
 	if (!on) {
 		icon_headphones(x + 40, cy - 2, 62, GRAY, 0);
@@ -182,18 +201,39 @@ static void row_draw(double x, double y, double w, double h, int hot0) {
 	snprintf(name, sizeof(name), "%s", bt_name()[0] ? bt_name() : is_speaker() ? "Speaker" : "Headphones");
 	if (hs_batt >= 0) snprintf(sub, sizeof(sub), "Battery %d%%", hs_batt);
 	else snprintf(sub, sizeof(sub), "Connected");
-	hot_plain(hot0 + 2, x, y, w - vw - (vw ? 12 : 0), h);   /* (the row itself: a tap on it does nothing, and doesn't close the panel: ticket #92) */
+	hot_plain(hot0 + 2, x, y, w - vw - (vw ? 12 : 0), top_h);   /* (the row itself: a tap on it does nothing, and doesn't close the panel: ticket #92) */
 	fit_text(name, sizeof(name), SEMI, 11.5, tw);
 	fit_text(sub, sizeof(sub), SANS, 9.5, tw);
 	text_box(SEMI, 11.5, tx, y + 8, tw, 44, LEFT, BLACK, name);
 	text_box(SANS, 9.5, tx, y + 48, tw, 34, LEFT, DARK, sub);
 	if (vw) player_volume_at(x + w - vw, cy - 2, vw, headset_volume(), hot0, hot0 + 1);
+	if (hs_anc >= 0) {
+		static const char *const lbl[3] = {"Noise Cancellation", "Transparency", "Off"};
+		static const int modes[3] = {2, 3, 1};
+		static const double share[3] = {0.43, 0.35, 0.22};
+		double gap = 12.0, ph = 56.0, py = y + 96.0, r = ph / 2.0, avail = w - 2 * gap, bx = x;
+		for (int i = 0; i < 3; i++) {
+			double bw = i == 2 ? (x + w - bx) : avail * share[i];
+			int active = hs_anc == modes[i];
+			if (active) round_rect(bx, py, bw, ph, r, BLACK);
+			else {
+				round_rect(bx, py, bw, ph, r, WHITE);
+				round_frame(bx, py, bw, ph, r, 2.5, BLACK);
+			}
+			text_box(SEMI, 9.5, bx + 8, py, bw - 16, ph, CENTRE, active ? WHITE : BLACK, lbl[i]);
+			hot(hot0 + 3 + i, bx, py, bw, ph, r);
+			bx += bw + gap;
+		}
+	}
 }
 static int row_tap(int k) {
-	headset_volume_step(k ? 1 : -1);
+	if (k == 0 || k == 1) headset_volume_step(k ? 1 : -1);
+	else if (k == 3) headset_anc_set(2);
+	else if (k == 4) headset_anc_set(3);
+	else if (k == 5) headset_anc_set(1);
 	return 1;
 }
-const StatusHead headset_row = {row_shown, row_draw, row_tap, headset_look};
+const StatusHead headset_row = {row_shown, row_height, row_draw, row_tap, headset_look};
 
 /* ---- the watcher's child: rossini-hfp's log, as it grows ------------------------------------------------------- */
 void headset_watch_main(void (*tell)(const char *what, int value)) {
@@ -217,7 +257,7 @@ void headset_watch_main(void (*tell)(const char *what, int value)) {
 			lseek(fd, at, SEEK_SET);
 			while ((n = read(fd, b, sizeof(b) - 1)) > 0) {
 				b[n] = 0, at += n;
-				if (strstr(b, " battery ") || strstr(b, " volume ") || strstr(b, " conn ")) changed = 1;
+				if (strstr(b, " battery ") || strstr(b, " volume ") || strstr(b, " conn ") || strstr(b, " anc ")) changed = 1;
 				if (strstr(b, " button voice ")) voice = 1;   /* (1 or 0: the headset's idea of on or off isn't ours;
 					a press either way. 0 came after every call before sco_session sent novr, 2026-11-30) */
 			}

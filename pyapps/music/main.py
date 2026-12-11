@@ -11,9 +11,9 @@ Songs: every song, by artist, under a letter heading (A–Z jumps to one); Shuff
 on a song plays it and then the ones after it (or, shuffled, the rest in a random order). The player at the foot shows
 what plays (⏯ ⏭; a tap on it opens Now Playing: the bar to scrub, ⏮ 15 ⏯ 15 ⏭, Shuffle, Repeat).
 
-It plays on when the app is closed (app.play(keep=True): the process stays up while it plays, and 10 minutes paused),
-so the next song is started here, in the App, never in a screen. The headphones' buttons: Play toggles, Pause/Stop
-pause, Next/Previous a song. Another sound taking the headphones (an audiobook, a call) pauses it where it was.
+Closing Music to Apps pauses playback and saves the current song and position (matching every other CyberSlate
+audio app). The headphones' buttons: Play toggles, Pause/Stop pause, Next/Previous a song. Another sound taking the
+headphones (a call, dictation) pauses it where it was.
 
 Files (app.data): library/ (the songs: the user's), state.json (the queue, the song and the place, Shuffle, Repeat:
 written at each change and every 15 s while it plays), lengths.json (each song's length once heard: {rel: ms}).
@@ -214,7 +214,7 @@ class Music(kit.App):
         if not t: return
         if self.preview: self.playing, self.paused = True, False; return
         self.playing, self.paused = True, False
-        self.play(os.path.join(self.lib(), t["rel"]), self.on_sound, at=self.ms, keep=True)
+        self.play(os.path.join(self.lib(), t["rel"]), self.on_sound, at=self.ms)
         log("plays %s (%d of %d)" % (t["rel"], self.qi + 1, len(self.queue)))
         self.save()
         self.changed()
@@ -357,6 +357,11 @@ class Songs(kit.ListScreen):
 
     def resume(self) -> None:
         self.app.rescan_if_changed()
+
+    def leave(self) -> None:
+        if self.app.playing:
+            self.app.save()
+            self.app.stop_player()
 
     def buttons(self) -> "list[tuple[str, int]]":
         return [("Shuffle", HOT_SHUFFLE), ("A–Z", HOT_AZ)] if self.app.tracks else []
