@@ -61,6 +61,7 @@ ASPECTS = [
     ("21:9", 1472, 640),
 ]
 
+ATTEMPT_CHOICES = [1, 2, 3, 4, 6]
 VARIETY_CHOICES = [1, 2, 3, 4, 6, 8]
 SEED_CHOICES = [1, 2, 3, 4, 6, 8, 12, 16]
 MORE_SEED_CHOICES = [1, 2, 4, 8]
@@ -209,7 +210,8 @@ class CreateDraft:
         self.width = tpl["width"]
         self.height = tpl["height"]
         self.custom_aspect = False
-        self.varieties = 3
+        self.attempts = 3
+        self.variations = 1
         self.seeds = 2
         self.intent = ""
         self.negative_prompt = ""
@@ -235,26 +237,53 @@ class CreateDraft:
         self.sketch_id = ""
         self.sketch_mode = "guided_edit"   # "guided_edit" (Loose) | "control_turbo_loose" (Med) | "control_turbo_strict" (Strict)
         self.sketch_dirty = False
-        self.prompt_mode = "attempts"      # "attempts" (faithful encodings) | "variations" (creative spin-offs)
-        self.vary_direction = ""           # optional spoken/typed steering note when prompt_mode == "variations"
+        self.vary_direction = ""           # optional spoken/typed steering note when variations > 1
         if parent_take and not self.refs:
             self.refs = [{"take_id": parent_take["id"], "title": parent_take.get("title") or "Parent", "kind": "source", "note": ""}]
+
+    @property
+    def total_prompts(self):
+        if self.has_sketch() and self.engine == "compare_all":
+            return 1
+        return max(1, int(self.attempts or 1)) * max(1, int(self.variations or 1))
+
+    @property
+    def varieties(self):
+        return self.total_prompts
 
     @property
     def total_drafts(self):
         if self.has_sketch() and self.engine == "compare_all":
             return 5 * max(1, min(4, int(self.seeds or 1)))
-        return min(100, max(1, int(self.varieties or 1)) * max(1, int(self.seeds or 1)))
+        return min(100, self.total_prompts * max(1, int(self.seeds or 1)))
 
-    def set_varieties(self, n):
-        self.varieties = max(1, min(12, int(n)))
-        while self.varieties * self.seeds > 100 and self.seeds > 1:
+    def _clamp_after(self, changed):
+        self.attempts = max(1, min(12, int(self.attempts or 1)))
+        self.variations = max(1, min(12, int(self.variations or 1)))
+        self.seeds = max(1, min(32, int(self.seeds or 1)))
+        while self.attempts * self.variations > 24:
+            if changed == "attempts" and self.variations > 1:
+                self.variations -= 1
+            elif changed == "variations" and self.attempts > 1:
+                self.attempts -= 1
+            elif self.variations > 1:
+                self.variations -= 1
+            else:
+                self.attempts -= 1
+        while self.attempts * self.variations * self.seeds > 100 and self.seeds > 1:
             self.seeds -= 1
+
+    def set_attempts(self, n):
+        self.attempts = max(1, min(12, int(n)))
+        self._clamp_after("attempts")
+
+    def set_variations(self, n):
+        self.variations = max(1, min(12, int(n)))
+        self._clamp_after("variations")
 
     def set_seeds(self, n):
         self.seeds = max(1, min(32, int(n)))
-        while self.varieties * self.seeds > 100 and self.seeds > 1:
-            self.seeds -= 1
+        self._clamp_after("seeds")
 
     def has_sketch(self):
         return bool(self.sketch_strokes or self.sketch_pins or self.sketch_id)
@@ -302,10 +331,18 @@ class CreateDraft:
             dr.custom_aspect = True
         dr.engine = d.get("engine") or b.get("engine_requested") or "auto"
         dr.fast = bool(d.get("fast", b.get("fast", True)))
-        dr.varieties = max(1, min(12, int(d.get("varieties") or b.get("group_count") or 3)))
+        if "attempts" in d or "variations" in d:
+            dr.attempts = max(1, min(12, int(d.get("attempts") or 1)))
+            dr.variations = max(1, min(12, int(d.get("variations") or 1)))
+        else:
+            pm = (d.get("prompt_mode") or "attempts").strip().lower()
+            v_old = max(1, min(12, int(d.get("varieties") or b.get("group_count") or 3)))
+            if pm in ("variations", "explore"):
+                dr.attempts, dr.variations = 1, v_old
+            else:
+                dr.attempts, dr.variations = v_old, 1
         dr.seeds = max(1, min(32, int(d.get("seeds") or 2)))
-        pm = (d.get("prompt_mode") or "attempts").strip().lower()
-        dr.prompt_mode = "variations" if pm in ("variations", "explore") else "attempts"
+        dr._clamp_after("seeds")
         dr.vary_direction = str(d.get("vary_direction") or "").strip()[:400]
         dr.sketch_id = d.get("sketch_id") or b.get("sketch_id") or ""
         dr.sketch_strokes = [dict(s) for s in (d.get("sketch_strokes") or [])]
@@ -355,7 +392,7 @@ class ChoicePopup(Screen):
 
     def _box(self):
         rows = (len(self.options) + self.cols - 1) // self.cols
-        w = 540.0 if self.cols <= 2 else 600.0
+        w = 540.0 if self.cols <= 2 else 640.0
         bh, gap = 60.0, 12.0
         h = 92.0 + rows * bh + max(0, rows - 1) * gap + 56.0
         return (DW - w) / 2.0, (DH - h) / 2.0, w, h
@@ -369,11 +406,12 @@ class ChoicePopup(Screen):
         pad, gap, bh = 24.0, 12.0, 60.0
         cw = (w - 2 * pad - (self.cols - 1) * gap) / self.cols
         y0 = y + 80.0
+        pt = 10.5 if self.cols <= 2 else 9.4
         for idx, (val, lab) in enumerate(self.options):
             r, c = divmod(idx, self.cols)
             bx = x + pad + c * (cw + gap)
             by = y0 + r * (bh + gap)
-            pill(d, 100 + idx, bx, by, cw, bh, lab, val == self.current, pt=10.5)
+            pill(d, 100 + idx, bx, by, cw, bh, lab, val == self.current, pt=pt)
         d.text_box(SEMI, 9.5, x + 24, y + h - 44, w - 48, 32, CENTRE, DARK, "Tap outside to cancel")
 
     def event(self, e):
@@ -1346,7 +1384,49 @@ class AssetPickerScreen(Screen):
                 self.app.redraw(RD_FAST)
 
 
-# ---- Reusable Bottom Queue Bar: `[ n attempts/variations ▾ ] × [ m seeds ▾ ] = n·m   [ Queue ]` ---------------------
+def _factor_pill(d, hot_id, x, y, w, h, count, unit_label, enabled=True):
+    """Compact 2-line multiplier pill: bold `<n> ▾` over full spelled-out label."""
+    r = 16.0
+    bg = WHITE if enabled else PALE
+    fg = BLACK if enabled else GRAY
+    sub_fg = DARK if enabled else GRAY
+    d.round_rect(x, y, w, h, r, bg)
+    d.round_frame(x, y, w, h, r, 2.2 if enabled else 1.5, BLACK if enabled else GRAY)
+    d.text_box(BOLD, 12.5, x + 4, y + 6, w - 8, 34, CENTRE, fg, "%d ▾" % count)
+    d.text_box(SANS, 8.4, x + 4, y + 40, w - 8, 24, CENTRE, sub_fg, unit_label)
+    if enabled and hot_id:
+        d.hot(hot_id, x, y, w, h, r)
+
+
+def draw_batch_bar(d, y, attempts, variations, seeds, total, busy_msg="", enabled=True, compare_all=False,
+                   hot_att=30, hot_var=32, hot_seed=31, hot_go=70, go_label="Queue"):
+    """Bottom batch builder: `[ n attempts ▾ ] × [ m variations ▾ ] × [ s seeds ▾ ] = b   [ Queue ]`."""
+    w = DW - 2 * MARGIN
+    h = 72.0
+    if compare_all:
+        d.text_box(SEMI, 10.0, MARGIN, y, 360, h, LEFT, DARK, "Compare all 5 strategies (%d)" % total)
+        pill(d, hot_go, MARGIN + 370, y + 4, w - 370, 64.0, busy_msg or go_label, True, enabled=enabled and not busy_msg, pt=12.0)
+        return
+    aw, xw, vw, sw, eqw = 122.0, 22.0, 134.0, 108.0, 82.0
+    en = enabled and not busy_msg
+    x = float(MARGIN)
+    _factor_pill(d, hot_att, x, y, aw, h, attempts, "attempt" if attempts == 1 else "attempts", enabled=en)
+    x += aw
+    d.text_box(SEMI, 12.0, x, y, xw, h, CENTRE, DARK, "×")
+    x += xw
+    _factor_pill(d, hot_var, x, y, vw, h, variations, "variation" if variations == 1 else "variations", enabled=en)
+    x += vw
+    d.text_box(SEMI, 12.0, x, y, xw, h, CENTRE, DARK, "×")
+    x += xw
+    _factor_pill(d, hot_seed, x, y, sw, h, seeds, "seed" if seeds == 1 else "seeds", enabled=en)
+    x += sw
+    d.text_box(BOLD, 11.5, x, y, eqw, h, CENTRE, BLACK, "= %d" % total)
+    x += eqw + 4.0
+    gw = DW - MARGIN - x
+    pill(d, hot_go, x, y, gw, h, busy_msg or go_label, True, enabled=en, pt=12.5)
+
+
+# ---- Reusable Bottom Queue Bar: `[ n varieties ▾ ] × [ m seeds ▾ ] = n·m   [ Queue ]` (AddVarietiesScreen) ----------
 def draw_queue_bar(d, y, varieties, seeds, total, busy_msg="", enabled=True, compare_all=False,
                    hot_var=30, hot_seed=31, hot_go=70, go_label="Queue", unit=("variety", "varieties")):
     w = DW - 2 * MARGIN
@@ -1662,7 +1742,8 @@ class SendingPopup(Screen):
             pill(d, 30, ix + iw / 2 - 110, y + h - 96, 220, 62, "OK", True, pt=12.0)
             return
         d.text_box(BOLD, 14.0, ix, y + 30, iw, 48, CENTRE, BLACK, "Sent: safe to close Images")
-        what = ("Qwen4 is writing %d prompts, then %d pictures are made" % (dr.varieties, n)
+        np = dr.total_prompts
+        what = ("Qwen4 is writing %d %s, then %d pictures are made" % (np, "prompt" if np == 1 else "prompts", n)
                 if (self.sent or {}).get("pending") else "%d pictures are being made" % n)
         d.text_wrap(SANS, 10.5, ix, y + 96, iw, 5, 0, CENTRE, DARK,
                     "%s on ABVStudio, with Images closed or not.\nThey'll be in Images, under Recent batches." % what)
@@ -1798,8 +1879,8 @@ class CreateScreen(Screen):
         eff_sketch_mode = "compare_all" if is_cmp else (dr.sketch_mode if dr.has_sketch() else "")
         refs = [{"take_id": r["take_id"], "role": "source" if r.get("kind") == "source" else "reference",
                  "note": r.get("note") or ""} for r in dr.refs]
-        spread = "seeds" if is_cmp else ("explore" if dr.prompt_mode == "variations" else "attempts")
-        vdir = dr.vary_direction.strip() if (not is_cmp and dr.prompt_mode == "variations") else ""
+        spread = "seeds" if is_cmp else ("explore" if dr.variations > 1 else "attempts")
+        vdir = dr.vary_direction.strip() if (not is_cmp and dr.variations > 1) else ""
         comp = {
             "intent": dr.intent.strip(),
             "engine": "auto" if is_cmp else dr.engine,
@@ -1808,7 +1889,9 @@ class CreateScreen(Screen):
             "refs": refs,
             "parent_take_id": dr.parent_take_id,
             "feedback": dr.intent.strip() if dr.parent_take_id else "",
-            "varieties": 1 if is_cmp else dr.varieties,
+            "attempts": 1 if is_cmp else dr.attempts,
+            "variations": 1 if is_cmp else dr.variations,
+            "varieties": 1 if is_cmp else dr.total_prompts,
             "spread": spread,
             "direction": vdir,
             "sketch_id": dr.sketch_id if dr.has_sketch() else "",
@@ -1819,10 +1902,12 @@ class CreateScreen(Screen):
             "title": dr.title or dr.intent.strip()[:48],
             "intent": dr.intent.strip(),
             "negative_prompt": dr.negative_prompt,
-            "varieties": 1 if is_cmp else dr.varieties,
+            "attempts": 1 if is_cmp else dr.attempts,
+            "variations": 1 if is_cmp else dr.variations,
+            "varieties": 1 if is_cmp else dr.total_prompts,
             "seeds": dr.seeds,
             "count": dr.total_drafts,
-            "prompt_mode": dr.prompt_mode,
+            "prompt_mode": "variations" if dr.variations > 1 else "attempts",
             "vary_direction": vdir,
             "template": dr.template,
             "style": dr.style,
@@ -1980,45 +2065,42 @@ class CreateScreen(Screen):
         d.hot_plain(HOT_RIGHT, MARGIN, y, w, 34)
         y += 42
 
-        # ---- Row 4: Prompt Mode ([ Attempts | Variations ]) + optional speakable Vary by… ----
+        # ---- Row 4: Speakable Vary by… steering / exact-scene summary ----
         is_cmp = dr.has_sketch() and dr.engine == "compare_all"
         if not is_cmp:
-            seg_w = 304.0
-            d.segmented_pill(90, MARGIN, y, seg_w, 52.0, ["Attempts", "Variations"], 0 if dr.prompt_mode == "attempts" else 1)
-            rx = MARGIN + seg_w + 12.0
-            rw = DW - MARGIN - rx
-            if dr.prompt_mode == "attempts":
-                note = (
-                    "%d phrasings of your exact scene" % dr.varieties
-                    if dr.varieties > 1 else
-                    "Single direct prompt · %d seeds" % dr.seeds
-                )
-                d.text_box(SANS, 8.6, rx + 2, y, rw - 4, 52.0, LEFT, DARK, self.app.fit_text(note, SANS, 8.6, rw - 4))
-            else:
-                vd = (dr.vary_direction or "").strip()
+            vd = (dr.vary_direction or "").strip()
+            if dr.variations > 1:
                 if vd:
                     preset_lbl = next((lbl for lbl, txt in VARY_PRESETS if txt == vd), "")
                     shown_vd = preset_lbl or (vd[5:].strip() if vd.lower().startswith("vary ") else vd)
-                    vlab = "Vary: " + self.app.fit_text(shown_vd, SEMI, 8.8, rw - 118)
-                    pill(d, 92, rx, y, rw - 52, 52.0, vlab, True, enabled=not self.busy_msg, pt=8.8)
-                    pill(d, 93, rx + rw - 44, y + 4, 44.0, 44.0, "✕", False, enabled=not self.busy_msg, pt=9.5)
+                    vlab = "Vary by: " + self.app.fit_text(shown_vd, SEMI, 9.2, w - 150)
+                    pill(d, 92, MARGIN, y, w - 54, 50.0, vlab, True, enabled=not self.busy_msg, pt=9.2)
+                    pill(d, 93, MARGIN + w - 46, y + 3, 46.0, 44.0, "✕", False, enabled=not self.busy_msg, pt=9.5)
                 else:
-                    pill(d, 92, rx, y, rw, 52.0, "● Vary by… (optional)", False, enabled=not self.busy_msg, pt=9.0)
-            y += 62
+                    pill(d, 92, MARGIN, y, w, 50.0, "● Vary by… (camera angles, lighting, or speak)", False, enabled=not self.busy_msg, pt=9.2)
+            else:
+                note = (
+                    "%d phrasings of your exact scene" % dr.attempts
+                    if dr.attempts > 1 else
+                    "1 direct prompt of your exact scene"
+                )
+                vw_btn = 196.0
+                d.text_box(SANS, 8.8, MARGIN + 2, y, w - vw_btn - 12, 50.0, LEFT, DARK,
+                           self.app.fit_text(note, SANS, 8.8, w - vw_btn - 12))
+                pill(d, 92, DW - MARGIN - vw_btn, y, vw_btn, 50.0, "● Vary by…", False, enabled=not self.busy_msg, pt=9.2)
+            y += 60
 
         if self.err:
             d.text_box(SANS, 9.5, MARGIN, y, w, 30, CENTRE, BLACK, self.err)
         elif self.busy_msg:
             d.text_box(SEMI, 10.0, MARGIN, y, w, 30, CENTRE, BLACK, self.busy_msg)
 
-        # ---- Bottom Bar: [ n attempts/variations ▾ ] × [ m seeds ▾ ] = n·m   [ Queue ] ----
-        u = ("attempt", "attempts") if dr.prompt_mode == "attempts" else ("variation", "variations")
-        draw_queue_bar(
-            d, DH - 92, dr.varieties, dr.seeds, dr.total_drafts,
+        # ---- Bottom Bar: [ n attempts ▾ ] × [ m variations ▾ ] × [ s seeds ▾ ] = b   [ Queue ] ----
+        draw_batch_bar(
+            d, DH - 92, dr.attempts, dr.variations, dr.seeds, dr.total_drafts,
             busy_msg=self.busy_msg,
             enabled=self.rec_state == "off",
             compare_all=is_cmp,
-            unit=u,
         )
 
     def event(self, e):
@@ -2088,13 +2170,11 @@ class CreateScreen(Screen):
             dr.set_sketch_adherence("loose" if e.hot == 80 else ("medium" if e.hot == 81 else "strict"))
             self.app.redraw(RD_FAST)
             return
-        if e.hot in (90, 91):
-            dr.prompt_mode = "attempts" if e.hot == 90 else "variations"
-            self.app.redraw(RD_FAST)
-            return
         if e.hot == 92:
             def save_vdir(txt):
                 dr.vary_direction = txt
+                if txt and dr.variations <= 1:
+                    dr.set_variations(3)
                 self.app.redraw(RD_FAST)
             self.app.backdrop()
             self.app.push(VaryDirectionSheet, dr.vary_direction, save_vdir)
@@ -2130,14 +2210,20 @@ class CreateScreen(Screen):
                 self.app.push(AssetNoteSheet, ref, save_note, remove_ref)
             return
         if e.hot == 30:
-            sing, plur = ("attempt", "attempts") if dr.prompt_mode == "attempts" else ("variation", "variations")
-            title_c = "Prompt Attempts" if dr.prompt_mode == "attempts" else "Prompt Variations"
-            opts = [(n, "%d %s" % (n, sing if n == 1 else plur)) for n in VARIETY_CHOICES]
-            def set_v(n):
-                dr.set_varieties(n)
+            opts = [(n, "%d %s" % (n, "attempt" if n == 1 else "attempts")) for n in ATTEMPT_CHOICES]
+            def set_a(n):
+                dr.set_attempts(n)
                 self.app.redraw(RD_FAST)
             self.app.backdrop()
-            self.app.push(ChoicePopup, title_c, opts, dr.varieties, set_v, 3)
+            self.app.push(ChoicePopup, "Attempts per Variation", opts, dr.attempts, set_a, 3)
+            return
+        if e.hot == 32:
+            opts = [(n, "%d %s" % (n, "variation" if n == 1 else "variations")) for n in VARIETY_CHOICES]
+            def set_v(n):
+                dr.set_variations(n)
+                self.app.redraw(RD_FAST)
+            self.app.backdrop()
+            self.app.push(ChoicePopup, "Prompt Variations", opts, dr.variations, set_v, 3)
             return
         if e.hot == 31:
             opts = [(n, "%d %s" % (n, "seed" if n == 1 else "seeds")) for n in SEED_CHOICES]
@@ -2145,7 +2231,7 @@ class CreateScreen(Screen):
                 dr.set_seeds(n)
                 self.app.redraw(RD_FAST)
             self.app.backdrop()
-            self.app.push(ChoicePopup, "Seeds per Variety", opts, dr.seeds, set_s, 4)
+            self.app.push(ChoicePopup, "Seeds per Prompt", opts, dr.seeds, set_s, 4)
             return
         if e.hot == 70:
             self._queue()

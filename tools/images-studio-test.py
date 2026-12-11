@@ -391,31 +391,38 @@ s.tap(560, 139, wait=1.2)
 check("11. Favorites hero button queries /studio/assets?starred=1",
       any(m == "GET" and p.startswith("/photos/studio/assets") and "starred=1" in p for m, p, _ in calls[n_before_fav:]), calls[n_before_fav:])
 
-# 8. Auto-save on SketchScreen + Strict lock + Variations w/ Vary by… steering:
-#    Back to Home -> Create -> + Sketch -> draw swipe -> ‹ Back (no Done!) -> tap Strict -> tap Variations -> Vary by… -> Camera angles -> Save -> type idea -> Queue!
+# 8. Auto-save on SketchScreen + Strict lock + 2 attempts × 3 variations × 2 seeds = 12 w/ Vary by… steering:
+#    Back to Home -> Create -> + Sketch -> draw swipe -> ‹ Back (no Done!) -> tap Strict ->
+#    tap attempts (2) -> tap variations (3) -> Vary by… -> Camera angles -> Save -> type idea -> Queue!
 s.tap(48, 48, wait=0.6)       # pop Favorites -> Home
 s.tap(195, 139, wait=0.8)     # Create hero button
 s.tap(580, 260, wait=0.8)     # + Sketch card -> SketchScreen
 s.swipe(180, 560, 460, 580, wait=0.5)   # Draw a stroke (auto-saved immediately)
 s.tap(44, 44, wait=0.8)       # Tap ‹ Back (no Done button) -> returns to CreateScreen with stroke saved
 s.tap(674, 426, wait=0.5)     # Tap Strict pill on Sketch card!
-s.tap(255, 838, wait=0.5)     # Tap Variations segment on Prompt Mode pill!
-s.tap(520, 838, wait=0.6)     # Tap Vary by… -> VaryDirectionSheet
+s.tap(98, 968, wait=0.5)      # Tap attempts pill -> ChoicePopup
+s.tap(379, 482, wait=0.5)     # Pick "2 attempts"
+s.tap(250, 968, wait=0.5)     # Tap variations pill -> ChoicePopup
+s.tap(567, 482, wait=0.5)     # Pick "3 variations"
+s.tap(380, 838, wait=0.6)     # Tap Vary by… bar -> VaryDirectionSheet
 s.tap(200, 312, wait=0.5)     # Tap "Camera angles" preset chip
 s.tap(500, 795, wait=0.6)     # Tap Save
 s.tap(210, 240, wait=0.6)     # Tap Idea card -> PromptEditScreen
 s.type("rocky shore at dusk")
 s.tap(508, 44, wait=0.6)      # Save prompt
 n_sk = sum(1 for m, p, _ in calls if m == "POST" and p == "/photos/studio/sketches")
-s.tap(608, 960, wait=1.8)     # Queue -> uploads auto-saved sketch + Strict + steered Variations!
+s.tap(626, 968, wait=1.8)     # Queue -> uploads auto-saved sketch + Strict + 2×3×2=12 steered batch!
 sk_calls = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/sketches"]
 last_sub = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/submit"][-1]
 last_comp = last_sub.get("compile") or {}
 last_batch = last_sub.get("batch") or {}
-check("12. SketchScreen auto-save + Strict lock + Variations w/ Vary by… + auto canvas rename",
+check("12. Sketch auto-save + Strict + 2 attempts × 3 variations × 2 seeds = 12 + Vary by… + auto canvas",
       len(sk_calls) > n_sk and len(sk_calls[-1].get("strokes") or []) >= 1
       and sk_calls[-1].get("new_project") is True
       and last_batch.get("project_id") == "p_auto1" and last_batch.get("auto_name_project") is True
+      and last_comp.get("attempts") == 2 and last_comp.get("variations") == 3
+      and last_batch.get("attempts") == 2 and last_batch.get("variations") == 3
+      and last_batch.get("seeds") == 2 and last_batch.get("count") == 12
       and last_comp.get("sketch_mode") == "control_turbo_strict"
       and last_comp.get("spread") == "explore"
       and "camera vantage point" in (last_comp.get("direction") or "").lower(),

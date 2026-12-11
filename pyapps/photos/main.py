@@ -917,7 +917,7 @@ class ImagesHome(Screen):
                 d.text_box(SEMI, 10.5, tx, by + 7, DW - MARGIN - tx - 86, 26, LEFT, BLACK, title)
                 gc = int(b.get("group_count") or 1)
                 done, tot = int(b.get("done") or 0), int(b.get("total") or 0)
-                sub = "%d %s · %d/%d" % (gc, "variety" if gc == 1 else "varieties", done, tot)
+                sub = "%d %s · %d/%d" % (gc, "prompt" if gc == 1 else "prompts", done, tot)
                 if active:
                     eta = fmt_eta(b.get("est_remaining_s"))
                     sub += (" · " + eta) if eta else " running"
@@ -1072,7 +1072,7 @@ class BatchesListScreen(Screen):
             d.text_box(SEMI, 11.5, tx, by + 10, DW - MARGIN - tx - 86, 28, LEFT, BLACK, title)
             gc = int(b.get("group_count") or 1)
             done, tot = int(b.get("done") or 0), int(b.get("total") or 0)
-            sub = "%d %s · %d/%d ready" % (gc, "variety" if gc == 1 else "varieties", done, tot)
+            sub = "%d %s · %d/%d ready" % (gc, "prompt" if gc == 1 else "prompts", done, tot)
             if active:
                 eta = fmt_eta(b.get("est_remaining_s"))
                 if eta:
