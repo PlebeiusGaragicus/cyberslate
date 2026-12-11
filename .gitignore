@@ -10,6 +10,7 @@ bin/
 # User-local SSH keys, host config, and device state
 ssh/
 config/
+!tools/shots-seed/config/
 vibecode/
 firmware/
 
