@@ -40,7 +40,9 @@ for rnd in range(2):
     code = study.code_of(turn())
     sc = scene.Scene(aspect=1.0).run(code)
     bad = sc.errors[:12] + ["(layout) " + w for w in sc.warnings[:8]]
-    print("round %d: %d plays, %d frames, %d errors, %d layout" % (rnd, sc.n_play, len(sc.frames), len(sc.errors), len(sc.warnings)))
+    long = [c for c in dict.fromkeys(f.caption for f in sc.frames if f.caption) if len(c) > study.CAPTION_MAX]   # (as study.explain)
+    bad += ['(caption) %d characters, cut on the screen after about %d: make it two beats: "%s…"' % (len(c), study.CAPTION_MAX, c[:50]) for c in long[:6]]
+    print("round %d: %d plays, %d frames, %d errors, %d layout, %d captions too long" % (rnd, sc.n_play, len(sc.frames), len(sc.errors), len(sc.warnings), len(long)))
     for e in bad[:10]: print("   ", e)
     open(f"{out}/explainer{'-first' if rnd == 0 and bad else ''}.py", "w").write(code)
     if not bad: break

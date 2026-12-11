@@ -45,6 +45,7 @@ BOX = (0.0, HEADER_H + 4, DW, DH - HEADER_H - 4)           # a solution's board
 BOX_CAP = (0.0, HEADER_H + 4, DW, DH - HEADER_H - 4 - CAP_H)   # a lesson's board, above its captions
 CAP = (0.0, DH - CAP_H, DW, CAP_H - 36)
 KEEP_SCENES = 40   # (lessons' frames kept in app.data/scenes/: the newest; each ~30–90 KB)
+CAPTION_MAX = 110  # (letters of a caption the strip shows whole: three lines, sceneplay.draw_caption)
 # touch ids the base's screens draw with (an app's own start at 20: its choices, its tabs)
 HOT_HINT, HOT_NEXT, HOT_HOW, HOT_AGAIN, HOT_GO = 1, 3, 4, 5, 7
 HOT_PART0, HOT_EX0, HOT_CARD0 = 10, 40, 100
@@ -591,7 +592,7 @@ class LessonScreen(kit.KitScreen):
 # ---- ask: a question made into an explainer ------------------------------------------------------------------------------
 
 FIX = """Your scene, tried on the board, had these problems (a failed line was left out; "(layout)": things drawn on top
-of one another or off the board, after that many plays):
+of one another or off the board, after that many plays; "(caption)": a caption too long for its strip):
 {errors}
 Write the whole scene again with those fixed, as one ```python block, the same title and line. Make room: put a new
 line below the last (next_to(…, DOWN)), or clear the board for a new idea (self.play(FadeOut(*self.mobjects)))."""
@@ -645,6 +646,8 @@ def explain(app: "slate.App", q: str, model: str, system: str, progress: Callabl
             if sc is None: app.after(0.3, wait); return
             plays = sc.n_play
             bad = sc.errors[:12] + ["(layout) " + w for w in sc.warnings[:8]]
+            long = [c for c in dict.fromkeys(f.caption for f in sc.frames if f.caption) if len(c) > CAPTION_MAX]
+            bad += ['(caption) %d characters, cut on the screen after about %d: make it two beats: "%s…"' % (len(c), CAPTION_MAX, c[:50]) for c in long[:6]]
             if bad and state["round"] == 0:
                 state["round"] = 1
                 conv.append({"role": "user", "content": FIX.replace("{errors}", "\n".join(bad))})
