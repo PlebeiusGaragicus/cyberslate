@@ -61,7 +61,10 @@ static int ndev = -1;         /* -1: not read yet (the cache, then btfd) */
 static BtDev found[MAXDEV];    /* found by a search, not paired */
 static int nfound;
 static double scan_at;        /* a search started then (0: none) */
+enum { PK_NONE, PK_CHOOSE, PK_AUDIO, PK_KBD };
+static int pk;                /* pairing view: none, choose type, audio, or keyboard */
 static char pairing[20];      /* Pair tapped for this address, not paired yet */
+static char pairing_name[64]; /* its name, shown while Bond/Connect runs */
 static double pairing_at;
 static double answered_at;    /* btfd's last answer */
 static double return_at;      /* opened by Listen's card then: closes itself once headphones connect (0: not) */
@@ -77,7 +80,7 @@ static double asked_at, want_at, acting_at;
 	"lipc-hash-prop com.lab126.btfd ListPaired 2>/dev/null"
 #define POLL_SCAN POLL_DEFAULT "; echo '@discovered'; lipc-hash-prop com.lab126.btfd ListDiscovered 2>/dev/null"
 #define WAIT_MS 20000.0   /* a switch or a connection that hasn't happened by then: given up on */
-#define PAIR_MS 45000.0   /* Pair: Bond, the request accepted, paired, Connect */
+#define PAIR_MS 65000.0   /* Pair: scan stop, Bond, confirmation, auto-connect or Connect */
 static int addr_ok(const char *a) {   /* (an address goes into a shell command: hex digits and colons only) */
 	if (!*a) return 0;
 	for (; *a; a++) if (!(*a == ':' || (*a >= '0' && *a <= '9') || (*a >= 'A' && *a <= 'F') || (*a >= 'a' && *a <= 'f'))) return 0;
@@ -170,7 +173,7 @@ static void got(int status, const char *out, void *ctx) {
 		nfound = 0;
 		for (int i = 0; i < nf; i++) {
 			int known = (paired >> i) & 1;
-			for (int k = 0; k < nn && !known; k++) known = !strcmp(nd[k].addr, fd[i].addr);
+			for (int k = 0; k < nn && !known; k++) known = !strcasecmp(nd[k].addr, fd[i].addr);
 			if (!known && addr_ok(fd[i].addr)) found[nfound++] = fd[i];
 		}
 	}
@@ -195,9 +198,13 @@ static void got(int status, const char *out, void *ctx) {
 		for (int i = 0; i < ndev; i++) dev[i].connected = 0;
 	if (want >= 0 && ((want == 1) == (st > 0) || now_ms() - want_at > WAIT_MS)) want = -1;
 	if (pairing[0]) {
-		int done = now_ms() - pairing_at > PAIR_MS;
-		for (int i = 0; i < ndev; i++) if (!strcmp(dev[i].addr, pairing) && dev[i].connected) done = 1;
-		if (done) pairing[0] = 0;
+		int paired_now = 0, conn_now = 0;
+		for (int i = 0; i < ndev; i++)
+			if (!strcasecmp(dev[i].addr, pairing)) { paired_now = 1, conn_now = dev[i].connected; break; }
+		if (conn_now || now_ms() - pairing_at > PAIR_MS) {
+			pairing[0] = 0, pairing_name[0] = 0;
+			if (paired_now && pk == PK_AUDIO) pk = PK_NONE, scan_at = 0, nfound = 0;
+		}
 	}
 	if (acting[0]) {
 		int done = now_ms() - acting_at > WAIT_MS;
@@ -313,23 +320,62 @@ static void bt_scan(void) {   /* three rounds of discovery (each ~10 s) */
 	       "rm -f /tmp/rossini-btscan.pid");
 	scan_at = now_ms(), nfound = 0, asked_at = 0;
 }
-/* Pair: Bond, then (a pairing request waits for the user in Amazon's UI) accepted, then Connect once it's paired,
- * unless the bond connected it by itself in the next few seconds (it does: CONNECT_SH) */
+static char pair_said_name[64];
+static void pair_said(int status, const char *out, void *ctx) {   /* (a watched Pair's lines, into the log) */
+	(void)status, (void)ctx;
+	char line[260];
+	int done_fail = 0, done_paired = 0;
+	for (const char *p = out ? out : ""; *p;) {
+		size_t n = strcspn(p, "\n");
+		snprintf(line, sizeof(line), "%.*s", (int)(n < sizeof(line) - 1 ? n : sizeof(line) - 1), p);
+		if (line[0]) {
+			logm("bluetooth: pair %s: %s", pair_said_name, line);
+			if (!strncmp(line, "NOT paired", 10)) done_fail = 1;
+			else if (!strncmp(line, "paired, NOT connected", 21)) done_paired = 1;
+		}
+		p += n + (p[n] == '\n');
+	}
+	if (done_fail || done_paired) {
+		pairing[0] = 0, pairing_name[0] = 0;
+		if (done_paired && pk == PK_AUDIO) pk = PK_NONE, scan_at = 0, nfound = 0;
+	}
+	asked_at = 0;
+}
+/* Pair: stop any active scan first so another DiscoverA2DP round doesn't collide with Bond, then Bond, accept
+ * a pairing confirmation if btfd asks, wait up to 6 s for Bluedroid's auto-connect, else Connect (CONNECT_SH). */
 #define PAIR_CMD \
-	"a=%s; P=com.lab126.btfd; lipc-set-prop $P Bond $a; i=0; while [ $i -lt 40 ]; do sleep 1; i=$((i+1)); " \
+	"a=%s; P=com.lab126.btfd; " \
+	"if [ -f /tmp/rossini-btscan.pid ]; then kill $(cat /tmp/rossini-btscan.pid) 2>/dev/null; rm -f /tmp/rossini-btscan.pid; " \
+	"lipc-set-prop $P DiscoverA2DP 0; sleep 1; fi; " \
+	"L=$(wc -l < /var/log/messages 2>/dev/null); L=${L:-0}; t0=$(date +%%s); " \
+	"lipc-set-prop $P Bond $a; echo 'Bond sent'; i=0; while [ $i -lt 40 ]; do sleep 1; i=$((i+1)); " \
 	"lipc-hash-prop $P ListPaired 2>/dev/null | grep -qi \"$a\" && break; " \
-	"[ $i = 2 -o $i = 6 ] && lipc-set-prop $P PairUserConfirmation 1; done; " \
-	"lipc-hash-prop $P ListPaired 2>/dev/null | grep -qi \"$a\" || exit 0; i=0; " \
-	"while [ $i -lt 6 ]; do lipc-hash-prop $P ListPaired 2>/dev/null | grep -i -A1 \"$a\" | grep -q 'is_connected = (1)' && exit 0; " \
-	"sleep 1; i=$((i+1)); done; " CONNECT_SH
+	"[ $i = 2 -o $i = 6 -o $i = 12 ] && lipc-set-prop $P PairUserConfirmation 1; done; " \
+	"if ! lipc-hash-prop $P ListPaired 2>/dev/null | grep -qi \"$a\"; then " \
+	"echo \"NOT paired $(( $(date +%%s) - t0 )) s from the start\"; " \
+	"tail -n +$((L+1)) /var/log/messages 2>/dev/null | grep -E 'btfd|btmanagerd|bluetooth|ACEBT' | " \
+	"grep -iE ' E |error|fail|reject|timeout|bond|pair' | tail -n 5 | cut -c1-220 | sed 's/^/syslog: /'; exit 0; fi; " \
+	"echo \"paired after $(( $(date +%%s) - t0 )) s\"; i=0; " \
+	"while [ $i -lt 6 ]; do lipc-hash-prop $P ListPaired 2>/dev/null | grep -i -A1 \"$a\" | grep -q 'is_connected = (1)' && " \
+	"{ echo \"connected by bond after $(( $(date +%%s) - t0 )) s\"; exit 0; }; sleep 1; i=$((i+1)); done; " \
+	CONNECT_SH " i=0; while [ $i -lt 10 ]; do lipc-hash-prop $P ListPaired 2>/dev/null | grep -i -A1 \"$a\" | grep -q 'is_connected = (1)' && break; " \
+	"sleep 1; i=$((i+1)); done; " \
+	"if lipc-hash-prop $P ListPaired 2>/dev/null | grep -i -A1 \"$a\" | grep -q 'is_connected = (1)'; then " \
+	"echo \"connected $(( $(date +%%s) - t0 )) s from the start\"; else " \
+	"echo \"paired, NOT connected $(( $(date +%%s) - t0 )) s from the start\"; " \
+	"tail -n +$((L+1)) /var/log/messages 2>/dev/null | grep -E 'btfd|btmanagerd|bluetooth|ACEBT' | " \
+	"grep -iE ' E |error|fail|not found|refused|timeout' | tail -n 5 | cut -c1-220 | sed 's/^/syslog: /'; fi"
 static void bt_pair(int i) {
 	if (!addr_ok(found[i].addr)) return;
-	logm("bluetooth: pair %s (%s)", found[i].name, found[i].addr);
-	char c[1400];
+	const char *nm = found[i].name[0] ? found[i].name : found[i].addr;
+	logm("bluetooth: pair %s (%s)", nm, found[i].addr);
+	char c[2800];
 	snprintf(c, sizeof(c), PAIR_CMD, found[i].addr);
-	run_bg(c);
+	snprintf(pair_said_name, sizeof(pair_said_name), "%s", nm);
+	if (spawn(c, pair_said, NULL) < 0) logm("bluetooth: pair %s: not started", nm);
 	snprintf(pairing, sizeof(pairing), "%s", found[i].addr);
-	pairing_at = now_ms(), asked_at = 0;
+	snprintf(pairing_name, sizeof(pairing_name), "%s", nm);
+	scan_at = 0, pairing_at = now_ms(), asked_at = 0;
 }
 static int is_keyboard(int cod) { return ((cod >> 8) & 0x1f) == 5 && (cod & 0x40); }   /* (Peripheral, keyboard bit) */
 static int dev_keyboard(const BtDev *d) { return is_keyboard(d->cod) || d->hid; }
@@ -534,17 +580,23 @@ enum { HOT_SWITCH = 1, HOT_SCAN, HOT_PAIRDEV, HOT_PK_AUDIO, HOT_PK_KBD, HOT_PK_C
 #define FORGET_W 64.0   /* a paired row's ✕, right of its Connect / Disconnect */
 #define ROW_BTNS (196 + FORGET_W + 24)
 /* PAIR A DEVICE: Pair a device → what kind (headphones or a speaker: btfd's discovery; a keyboard: bt-keyboard.sh) */
-enum { PK_NONE, PK_CHOOSE, PK_AUDIO, PK_KBD };
 int bt_keyboards = 1;   /* (rossini.h) 0: Pair a device goes straight to headphones and speakers */
-static int pk;
 #define SW_Y (HEADER_H + 40)
 #define SW_H 96.0
 #define ROW_H 112.0
 static int shown = -1;   /* the look last drawn */
 static int scanning(void) { return scan_at > 0 && now_ms() - scan_at < SCAN_MS; }
 static int full_look(void) {
-	return look() * 7 + nfound * 3 + scanning() + (pairing[0] ? 911 : 0) + pk * 4099 + (forget_idx + 2) * 37 +
-	       (pk == PK_KBD ? kbd_look() : 0);
+	unsigned h = (unsigned)look() * 7 + (unsigned)nfound * 3 + (unsigned)scanning() + (pairing[0] ? 911u : 0u) +
+		     (unsigned)pk * 4099 + (unsigned)(forget_idx + 2) * 37 + (pk == PK_KBD ? (unsigned)kbd_look() : 0u);
+	for (int i = 0; i < nfound; i++) {
+		for (const char *p = found[i].addr; *p; p++) h = h * 31 + (unsigned char)*p;
+		for (const char *p = found[i].name; *p; p++) h = h * 31 + (unsigned char)*p;
+	}
+	if (pairing[0])
+		for (int i = 0; i < ndev; i++)
+			if (!strcasecmp(dev[i].addr, pairing)) h = h * 17 + 1 + (unsigned)dev[i].connected;
+	return (int)(h & 0x7fffffff);
 }
 static double section(double y, const char *title, int rule) {
 	if (rule) hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT);
@@ -654,13 +706,65 @@ static void bt_draw_main(void) {
 	else snprintf(t, sizeof(t), "Off");
 	fit_text(t, sizeof(t), SANS, 12, DW - 2 * MARGIN);
 	text_box(SANS, 12, MARGIN, SW_Y + SW_H + 16, DW - 2 * MARGIN, 48, LEFT, s == 2 ? BLACK : DARK, t);
-	double y = section(SW_Y + SW_H + 84, "PAIRED DEVICES", 1);
+	double sec_y = SW_Y + SW_H + 84;
+	/* Pairing takes over below the status line so PAIRED DEVICES never pushes discovered devices or keyboard pairing
+	 * off the bottom of the screen (4+ paired devices previously left 0 rows for NEW HEADPHONES, 2026-12-10). */
+	if (pk != PK_NONE && (s == 1 || s == 2 || pk == PK_KBD)) {
+		if (pk == PK_CHOOSE) {
+			double y = section_x(sec_y, "PAIR A DEVICE", 1, "Cancel");
+			text_box(SANS, 12, MARGIN, y, DW - 2 * MARGIN, 52, LEFT, DARK, "What are you pairing?");
+			button(HOT_PK_AUDIO, MARGIN, y + 64, DW - 2 * MARGIN, 84, "Headphones or speaker", 0);
+			button(HOT_PK_KBD, MARGIN, y + 164, DW - 2 * MARGIN, 84, "Keyboard", 0);
+			return;
+		}
+		if (pk == PK_KBD) {
+			int busy_k = ksearching() || (kpair[0] && kresult == -2);
+			double y = section_x(sec_y, "NEW KEYBOARD", 1, ksearching() ? "Stop" : busy_k ? NULL : "Cancel");
+			draw_kbd(y);
+			return;
+		}
+		double y = section_x(sec_y, "NEW HEADPHONES", 1, pairing[0] ? NULL : "Cancel");
+		if (pairing[0]) {
+			int paired_now = 0;
+			for (int i = 0; i < ndev; i++)
+				if (!strcasecmp(dev[i].addr, pairing)) { paired_now = 1; break; }
+			char msg[160];
+			snprintf(msg, sizeof(msg), paired_now ? "Paired with %s. Connecting…" : "Pairing with %s…",
+				 pairing_name[0] ? pairing_name : pairing);
+			fit_text(msg, sizeof(msg), SEMI, 13, DW - 2 * MARGIN);
+			text_box(SEMI, 13, MARGIN, y + 8, DW - 2 * MARGIN, 56, LEFT, BLACK, msg);
+			text_wrap(SANS, 11, MARGIN, y + 68, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
+				  paired_now ? "Finishing the audio connection…" : "Keep the headphones in pairing mode.");
+			return;
+		}
+		if (scanning()) {
+			text_wrap(SANS, 11, MARGIN, y, DW - 2 * MARGIN, 3, 0, LEFT, DARK,
+				  "Searching… Put the headphones in pairing mode (often: hold the power button until a light flashes).");
+			y += 128;
+		} else {
+			small_button(HOT_SCAN, MARGIN, y, 330, 64, scan_at > 0 ? "Search again" : "Pair new headphones", 0);
+			if (scan_at > 0 && !nfound)
+				text_box(SANS, 10, MARGIN + 350, y, DW - 2 * MARGIN - 350, 64, LEFT, DARK, "None found");
+			y += 88;
+		}
+		for (int i = 0; i < nfound && y + ROW_H <= DH - 10; i++, y += ROW_H) {
+			const BtDev *d = &found[i];
+			char nm[64];
+			snprintf(nm, sizeof(nm), "%s", d->name[0] ? d->name : d->addr);
+			fit_text(nm, sizeof(nm), SANS, 13, DW - 2 * MARGIN - 220);
+			text_box(SANS, 13, MARGIN, y + 8, DW - 2 * MARGIN - 220, 52, LEFT, BLACK, nm);
+			text_box(SANS, 10, MARGIN, y + 56, DW - 2 * MARGIN - 220, 40, LEFT, DARK, "Not paired");
+			small_button(HOT_DISC0 + i, DW - MARGIN - 196, y + 22, 196, 64, "Pair", 1);
+			hline(MARGIN, DW - MARGIN, y + ROW_H - 4, 1, LIGHT);
+		}
+		return;
+	}
+	double y = section(sec_y, "PAIRED DEVICES", 1);
 	if (ndev <= 0) text_box(SANS, 12, MARGIN, y, DW - 2 * MARGIN, 56, LEFT, GRAY, on ? "None paired yet" : "Turn Bluetooth on to see them"), y += 72;
-	/* the rows: up to five fit (shorter rows), above "Pair a device" or the search below them (the car was a fourth and
-	 * wasn't drawn, 2026-11-13) */
-	double below = pk == PK_NONE ? 156 : 240, rh = ROW_H;
+	/* the rows: up to six fit (shorter rows), above "Pair a device" */
+	double below = 156, rh = ROW_H;
 	if (ndev > 0 && y + ndev * rh > DH - below) rh = (DH - below - y) / ndev;
-	if (rh < 100) rh = 100;
+	if (rh < 82) rh = 82;
 	for (int i = 0; i < ndev && y + rh <= DH - below + 0.5; i++, y += rh) {
 		const BtDev *d = &dev[i];
 		int mine = acting[0] && !strcmp(acting, d->addr), kbd = dev_keyboard(d), audio = !kbd && ((d->cod >> 8) & 0x1f) == 4;
@@ -686,47 +790,9 @@ static void bt_draw_main(void) {
 		}
 		hline(MARGIN, DW - MARGIN, y + rh - 4, 1, LIGHT);
 	}
-	if (!(s == 1 || s == 2) && pk != PK_KBD) return;   /* (a search needs Bluetooth on; a keyboard search restarts it) */
-	if (pk == PK_NONE) {
-		y = section(y + 24, "PAIR A DEVICE", ndev <= 0);
-		small_button(HOT_PAIRDEV, MARGIN, y, 330, 64, "Pair a device", 0);
-		return;
-	}
-	if (pk == PK_CHOOSE) {
-		y = section_x(y + 24, "PAIR A DEVICE", ndev <= 0, "Cancel");
-		text_box(SANS, 12, MARGIN, y, DW - 2 * MARGIN, 52, LEFT, DARK, "What are you pairing?");
-		button(HOT_PK_AUDIO, MARGIN, y + 64, DW - 2 * MARGIN, 84, "Headphones or speaker", 0);
-		button(HOT_PK_KBD, MARGIN, y + 164, DW - 2 * MARGIN, 84, "Keyboard", 0);
-		return;
-	}
-	if (pk == PK_KBD) {
-		int busy_k = ksearching() || (kpair[0] && kresult == -2);
-		y = section_x(y + 24, "NEW KEYBOARD", ndev <= 0, ksearching() ? "Stop" : busy_k ? NULL : "Cancel");
-		draw_kbd(y);
-		return;
-	}
-	y = section_x(y + 24, "NEW HEADPHONES", ndev <= 0, scanning() || pairing[0] ? NULL : "Cancel");   /* (a device row ends in a rule already) */
-	if (scanning()) {
-		text_wrap(SANS, 11, MARGIN, y, DW - 2 * MARGIN, 3, 0, LEFT, DARK,
-			  "Searching… Put the headphones in pairing mode (often: hold the power button until a light flashes).");
-		y += 136;
-	} else {
-		small_button(HOT_SCAN, MARGIN, y, 330, 64, scan_at > 0 ? "Search again" : "Pair new headphones", 0);
-		if (scan_at > 0 && !nfound)
-			text_box(SANS, 10, MARGIN + 350, y, DW - 2 * MARGIN - 350, 64, LEFT, DARK, "None found");
-		y += 88;
-	}
-	for (int i = 0; i < nfound && y + ROW_H <= DH - 10; i++, y += ROW_H) {
-		const BtDev *d = &found[i];
-		int mine = pairing[0] && !strcmp(pairing, d->addr);
-		char nm[64];
-		snprintf(nm, sizeof(nm), "%s", d->name[0] ? d->name : d->addr);
-		fit_text(nm, sizeof(nm), SANS, 13, DW - 2 * MARGIN - 220);
-		text_box(SANS, 13, MARGIN, y + 8, DW - 2 * MARGIN - 220, 52, LEFT, BLACK, nm);
-		text_box(SANS, 10, MARGIN, y + 56, DW - 2 * MARGIN - 220, 40, LEFT, DARK, mine ? "Pairing…" : "Not paired");
-		small_button(HOT_DISC0 + i, DW - MARGIN - 196, y + 22, 196, 64, "Pair", !pairing[0]);
-		hline(MARGIN, DW - MARGIN, y + ROW_H - 4, 1, LIGHT);
-	}
+	if (!(s == 1 || s == 2)) return;
+	y = section(y + 24, "PAIR A DEVICE", ndev <= 0);
+	small_button(HOT_PAIRDEV, MARGIN, y, 330, 64, "Pair a device", 0);
 }
 static void bt_event(const Ev *e) {
 	if (e->type == EV_TAP && e->hot == HOT_BACK) { return_at = 0; pop(); return; }
@@ -753,7 +819,13 @@ static void bt_event(const Ev *e) {
 	if (e->hot >= HOT_KFOUND0 && e->hot < HOT_KFOUND0 + nkfound && !kpair[0]) { kbd_pair(e->hot - HOT_KFOUND0); redraw(RD_FAST); return; }
 	if (e->hot == HOT_KDONE) { pk = PK_NONE, kpair[0] = 0; redraw(RD_FAST); return; }
 	if (e->hot >= HOT_FORGET0 && e->hot < HOT_FORGET0 + ndev && on) { forget_idx = e->hot - HOT_FORGET0; redraw(RD_FAST); return; }
-	if (e->hot == HOT_SWITCH && s >= 0 && s < 3) bt_switch(s == 0), redraw(RD_FAST);
+	if (e->hot == HOT_SWITCH && s >= 0 && s < 3) {
+		if (s != 0) {
+			if (scanning()) bt_leave_scan();
+			pk = PK_NONE, scan_at = 0, nfound = 0, pairing[0] = 0, pairing_name[0] = 0;
+		}
+		bt_switch(s == 0), redraw(RD_FAST);
+	}
 	else if (e->hot == HOT_SCAN && (s == 1 || s == 2) && !scanning()) bt_scan(), redraw(RD_FAST);
 	else if (e->hot >= HOT_DEV0 && e->hot < HOT_DEV0 + ndev && !acting[0] && (s == 1 || s == 2))
 		bt_connect(e->hot - HOT_DEV0, !dev[e->hot - HOT_DEV0].connected), redraw(RD_FAST);
@@ -789,7 +861,7 @@ static void bt_enter(void) {
 static void bt_leave(void) {   /* (a search still on: its rounds and the discovery stopped; a keyboard search ended) */
 	if (scanning()) bt_leave_scan();
 	if (ksearching()) kbd_stop();
-	scan_at = 0, nfound = 0, pk = PK_NONE, nkfound = 0, kpair[0] = 0, forget_idx = -1;
+	scan_at = 0, nfound = 0, pk = PK_NONE, nkfound = 0, kpair[0] = 0, pairing[0] = 0, pairing_name[0] = 0, forget_idx = -1;
 }
 Screen bluetooth_screen = {.name = "bluetooth", .enter = bt_enter, .leave = bt_leave, .draw = bt_draw, .event = bt_event,
 			   .tick = bt_screen_tick};
