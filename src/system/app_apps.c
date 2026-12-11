@@ -874,8 +874,9 @@ void icon_photos(double cx, double cy, double s, int g) {
 /* the C apps: in Apps (util 0) in this order, then the Utilities folder's (util 1; Experiments' are util 2). The Python apps have no row here:
  * each is found in its folder and put among these by its app.json (apps_build, below). The order is the user's
  * (2026-12-08, four to a row; 2026-12-09 from Papers): Kindle · Agent · Calendar · Journal / Read Along · Storytime ·
- * Podcasts · Audiobooks / Papers · Debate · Academy · Math / Images · Messages · Experiments · Settings (the Python
- * ones: their app.json's "after", a chain: Debate after Papers … Images after Math; Experiments a folder, util 2: Cashu, Talk, Pray, Music, the user, 2026-12-08, moved before Settings 2026-12-10). Those are
+ * Podcasts · Audiobooks / Papers · Debate · Academy · Logic / Math · Images · Messages · Experiments / Settings (Logic
+ * added 2026-12-11, a 17th tile: Settings alone on the fifth row until the user orders them anew; the Python
+ * ones: their app.json's "after", a chain: Debate after Papers … Logic after Academy, Math after Logic, Images after Math; Experiments a folder, util 2: Cashu, Talk, Pray, Music, the user, 2026-12-08, moved before Settings 2026-12-10). Those are
  * the first-party apps, built in, which the slate can't change: Apps' first page(s). The Vibe code app and the
  * vibe-coded apps after it start a page of their own (apps_slots; the user, 2026-12-02). */
 #pragma GCC diagnostic push

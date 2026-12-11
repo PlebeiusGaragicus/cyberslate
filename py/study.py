@@ -268,8 +268,7 @@ class ProblemScreen(kit.KitScreen):
         d.text_box(BOLD, 18, MARGIN, y, w, 60, CENTRE, BLACK, "Right!  ✓" if ok else "Not quite")
         y += 64
         line = ("" if ok or not why else why + " ") + self.answer_line()
-        d.text_wrap(SANS, 11, MARGIN, y, w, 3, 0, CENTRE, DARK, line)
-        y += 110
+        y = max(y + 110, d.text_wrap(SANS, 11, MARGIN, y, w, 4, 0, CENTRE, DARK, line) + 22)   # (three lines or four: the buttons move down)
         bw = (w - 20) / 2
         d.button(HOT_HOW, MARGIN, y, bw, 84, self.how_label)
         d.button(HOT_NEXT if ok else HOT_AGAIN, MARGIN + bw + 20, y, bw, 84, "Next problem" if ok else "Try again", 1)

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-tools/math-ask-try.py OUT_DIR MODEL "question" — Math's Ask, by a real model, on the Mac: pyapps/math/ask.py's prompt
+tools/math-ask-try.py OUT_DIR MODEL "question" [APP] — Math's Ask (or APP's: logic), by a real model, on the Mac: pyapps/APP/ask.py's prompt
 sent by the Kindle with its own keys (tools/llm-via-kindle.sh; VIBE_HOST: the Kindle), the scene run here
 (rossini-texd), its errors sent back once as the app does. OUT_DIR gets explainer.py (what would be kept), and the
 errors left. Render it with lab/scene/try.py.
 """
 import json, os, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [f"{ROOT}/py", f"{ROOT}/pyapps/math"]
-import ask, scene  # noqa: E402
+APP = sys.argv[4] if len(sys.argv) > 4 else "math"
+sys.path[:0] = [f"{ROOT}/py", f"{ROOT}/pyapps/{APP}"]
+import ask, scene, study  # noqa: E402
 
 out, model, q = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3]
 os.makedirs(out, exist_ok=True)
@@ -36,11 +37,11 @@ def turn():
 
 
 for rnd in range(2):
-    code = ask.code_of(turn())
+    code = study.code_of(turn())
     sc = scene.Scene(aspect=1.0).run(code)
     bad = sc.errors[:12] + ["(layout) " + w for w in sc.warnings[:8]]
     print("round %d: %d plays, %d frames, %d errors, %d layout" % (rnd, sc.n_play, len(sc.frames), len(sc.errors), len(sc.warnings)))
     for e in bad[:10]: print("   ", e)
     open(f"{out}/explainer{'-first' if rnd == 0 and bad else ''}.py", "w").write(code)
     if not bad: break
-    conv.append({"role": "user", "content": ask.FIX.replace("{errors}", "\n".join(bad))})
+    conv.append({"role": "user", "content": study.FIX.replace("{errors}", "\n".join(bad))})

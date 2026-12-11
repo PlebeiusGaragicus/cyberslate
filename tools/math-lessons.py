@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """
-tools/math-lessons.py — the Math app's lesson cards: each lessons/NAME.py run here (rossini-texd: tools/build-texd.sh
-.build/rossini), its last frame kept as the card's picture and its length, in lessons/NAME.json (kept in the repo: the
-Kindle doesn't make them). Run after changing a lesson.
+tools/math-lessons.py [APP] — the lesson cards of the Math app (or of APP, another py/study.py app: logic): each
+lessons/NAME.py run here (rossini-texd: tools/build-texd.sh .build/rossini), its last frame kept as the card's picture
+and its length, in lessons/NAME.json (kept in the repo: the Kindle doesn't make them). Run after changing a lesson.
 """
 import json, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [f"{ROOT}/py", f"{ROOT}/pyapps/math"]
+APP = sys.argv[1] if len(sys.argv) > 1 else "math"
+sys.path[:0] = [f"{ROOT}/py", f"{ROOT}/pyapps/{APP}"]
 import scene  # noqa: E402
 
-ld = f"{ROOT}/pyapps/math/lessons"
+ld = f"{ROOT}/pyapps/{APP}/lessons"
 CAP_H, HEADER_H = 170.0, 88.0
 aspect = (1024 - HEADER_H - 4 - CAP_H) / 758   # (main.py's BOX_CAP)
 for f in sorted(os.listdir(ld)):

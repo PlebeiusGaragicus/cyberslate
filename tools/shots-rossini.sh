@@ -63,6 +63,7 @@ LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screen
 	butler apps:info:butler apps:info:bluetooth
 	localsend localsend+localsend_receive localsend+localsend_receive+localsend_ask
 	studio studio-system
+	logic logic+practice logic+problem:sy-follows:2 logic+problem:ev-cards:1 logic+problem:fa-name:5
 	sleep-today sleep-blockclock"
 # (the first 31: every app by its name; the rest: screens further in, which the seed fills; sleep-MODE: a sleep screen
 # as `rossini sleepscreen MODE --png` draws it, Python apps' faces too)
