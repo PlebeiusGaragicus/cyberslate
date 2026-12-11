@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/tutor-eval.py — Adversarial Pedagogical Evaluation Runner for Academy's live tutor (talk.py).
+tools/academy-eval.py — Adversarial Pedagogical Evaluation Runner for Academy's live tutor (talk.py).
 
 Runs scripted adversarial learner scenarios (eval-suite.json) through the EXACT production talk.py prompt,
 clean(), parse_reply(), and deterministic TutorFSM — verifying anti-sycophancy, misconception diagnosis,
@@ -8,7 +8,7 @@ answer-beggar refusal, off-topic redirection, pretesting warmth, Rung 1->4 escal
 on modest local open-source models.
 
 Usage:
-    python3 -I cyberslate/tools/tutor-eval.py [SUITE.json] [--model default] [--effort none]
+    python3 -I cyberslate/tools/academy-eval.py [SUITE.json] [--model default] [--effort none]
                                               [--think] [--only 01,05] [--out REPORT.json]
                                               [--openai-url URL --openai-key KEY]
 """
