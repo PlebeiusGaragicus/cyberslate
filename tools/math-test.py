@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/math-test.py [N] — the Math app's skills (pyapps/math/skills.py), each drawn N times (1,000): the answer reads
+tools/math-test.py [BUILD_DIR/rossini-host] [N] — the Math app's skills (pyapps/math/skills.py), each drawn N times (1,000): the answer reads
 back right (typed as a fraction, and said in words where it's a number), four distinct choices with the right one
 among them, every usual mistake is wrong, and (for 6 draws a skill) the worked solution's scene runs with no error;
 the lessons (pyapps/math/lessons/*.py) run with no error. Needs rossini-texd (tools/build-texd.sh .build/rossini).
@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [f"{ROOT}/py", f"{ROOT}/pyapps/math"]
 import scene, skills  # noqa: E402
 
-N = int(sys.argv[1]) if len(sys.argv) > 1 else 1000
+N = int(next((a for a in sys.argv[1:] if a.isdigit()), 1000))   # (tools/check.sh hands every test the host's path: not a number)
 bad = 0
 
 
