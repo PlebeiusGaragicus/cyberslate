@@ -43,7 +43,7 @@ if [ -z "$QUICK" ]; then
 	ls tools/*-test.py | xargs -P "${CHECK_JOBS:-6}" -I{} sh -c 'python3 -I "$1" "$2/rossini-host" > "$3/$(basename "$1").out" 2>&1' _ {} "$B" "$R"
 	for t in tools/*-test.py; do
 		r=$(cat "$R/$(basename "$t").out" 2>/dev/null)
-		ok=$(echo "$r" | grep -c -E '^ok|^[a-z-]+-test: ok'); f=$(echo "$r" | grep -c -E '^FAIL|Traceback|^[a-z-]+-test: FAILED')
+		ok=$(echo "$r" | grep -c -E '^ok|^[a-z-]+-test: ok|^ALL PASSED$'); f=$(echo "$r" | grep -c -E '^FAIL|Traceback|^[a-z-]+-test: FAILED')
 		if [ "$f" = 0 ] && [ "$ok" != 0 ]; then say "$(basename "$t")" "$ok ok"
 		else say "$(basename "$t")" "$ok ok, $f FAILED"; echo "$r" | grep -E '^FAIL|Error' | head -5 | sed 's/^/    /'; bad=1; fi
 	done
