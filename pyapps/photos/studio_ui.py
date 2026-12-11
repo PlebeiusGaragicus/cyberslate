@@ -232,8 +232,10 @@ class CreateDraft:
         self.sketch_strokes = []
         self.sketch_pins = []
         self.sketch_id = ""
-        self.sketch_mode = "guided_edit"   # "guided_edit" (Loose) | "control_turbo_loose" (Medium)
+        self.sketch_mode = "guided_edit"   # "guided_edit" (Loose) | "control_turbo_loose" (Med) | "control_turbo_strict" (Strict)
         self.sketch_dirty = False
+        self.prompt_mode = "attempts"      # "attempts" (faithful encodings) | "variations" (creative spin-offs)
+        self.vary_direction = ""           # optional spoken/typed steering note when prompt_mode == "variations"
         if parent_take and not self.refs:
             self.refs = [{"take_id": parent_take["id"], "title": parent_take.get("title") or "Parent", "kind": "source", "note": ""}]
 
@@ -257,10 +259,20 @@ class CreateDraft:
         return bool(self.sketch_strokes or self.sketch_pins or self.sketch_id)
 
     def sketch_adherence(self):
-        return "medium" if (self.sketch_mode or "").startswith("control_") else "loose"
+        sm = self.sketch_mode or ""
+        if sm in ("strict", "control_turbo_strict"):
+            return "strict"
+        if sm.startswith("control_") or sm == "medium":
+            return "medium"
+        return "loose"
 
     def set_sketch_adherence(self, level):
-        self.sketch_mode = "control_turbo_loose" if level == "medium" else "guided_edit"
+        if level == "strict":
+            self.sketch_mode = "control_turbo_strict"
+        elif level == "medium":
+            self.sketch_mode = "control_turbo_loose"
+        else:
+            self.sketch_mode = "guided_edit"
 
     def invalidate_compile(self):
         # Kept for compatibility with SketchScreen; Qwen4 always compiles fresh on Queue.
@@ -287,6 +299,9 @@ class CreateDraft:
         dr.fast = bool(d.get("fast", b.get("fast", True)))
         dr.varieties = max(1, min(12, int(d.get("varieties") or b.get("group_count") or 3)))
         dr.seeds = max(1, min(32, int(d.get("seeds") or 2)))
+        pm = (d.get("prompt_mode") or "attempts").strip().lower()
+        dr.prompt_mode = "variations" if pm in ("variations", "explore") else "attempts"
+        dr.vary_direction = str(d.get("vary_direction") or "").strip()[:400]
         dr.sketch_id = d.get("sketch_id") or b.get("sketch_id") or ""
         dr.sketch_strokes = [dict(s) for s in (d.get("sketch_strokes") or [])]
         dr.sketch_pins = [dict(p) for p in (d.get("sketch_pins") or [])]
@@ -294,7 +309,9 @@ class CreateDraft:
         if sm == "compare_all":
             dr.engine = "compare_all"
             dr.sketch_mode = "guided_edit"
-        elif sm in ("medium", "control_turbo_loose", "control_turbo_med", "control_turbo_strict", "control_full"):
+        elif sm in ("strict", "control_turbo_strict"):
+            dr.sketch_mode = "control_turbo_strict"
+        elif sm in ("medium", "control_turbo_loose", "control_turbo_med", "control_full"):
             dr.sketch_mode = "control_turbo_loose"
         else:
             dr.sketch_mode = "guided_edit"
@@ -1302,9 +1319,9 @@ class AssetPickerScreen(Screen):
                 self.app.redraw(RD_FAST)
 
 
-# ---- Reusable Bottom Queue Bar: `[ n varieties ▾ ] × [ m seeds ▾ ] = n·m   [ Queue ]` -------------------------------
+# ---- Reusable Bottom Queue Bar: `[ n attempts/variations ▾ ] × [ m seeds ▾ ] = n·m   [ Queue ]` ---------------------
 def draw_queue_bar(d, y, varieties, seeds, total, busy_msg="", enabled=True, compare_all=False,
-                   hot_var=30, hot_seed=31, hot_go=70, go_label="Queue"):
+                   hot_var=30, hot_seed=31, hot_go=70, go_label="Queue", unit=("variety", "varieties")):
     w = DW - 2 * MARGIN
     h = 64.0
     if compare_all:
@@ -1313,7 +1330,8 @@ def draw_queue_bar(d, y, varieties, seeds, total, busy_msg="", enabled=True, com
         return
     vw, xw, sw, eqw = 186.0, 24.0, 152.0, 74.0
     x = float(MARGIN)
-    vlab = "%d %s ▾" % (varieties, "variety" if varieties == 1 else "varieties")
+    sing, plur = unit
+    vlab = "%d %s ▾" % (varieties, sing if varieties == 1 else plur)
     slab = "%d %s ▾" % (seeds, "seed" if seeds == 1 else "seeds")
     pill(d, hot_var, x, y, vw, h, vlab, False, enabled=enabled and not busy_msg, pt=9.5)
     x += vw + 2.0
@@ -1325,6 +1343,159 @@ def draw_queue_bar(d, y, varieties, seeds, total, busy_msg="", enabled=True, com
     x += eqw + 6.0
     gw = DW - MARGIN - x
     pill(d, hot_go, x, y, gw, h, busy_msg or go_label, True, enabled=enabled and not busy_msg, pt=12.0)
+
+
+VARY_PRESETS = [
+    ("Camera angles", "Vary the camera vantage point around this scene for each variation while keeping the scene coherent."),
+    ("Lighting & mood", "Vary lighting mood and time of day across variations while keeping the composition consistent."),
+    ("Framing", "Vary framing distance from wide establishing views to medium shots while keeping the subject consistent."),
+    ("Creative spin", "Explore distinct artistic interpretations and atmospheric twists on the core concept."),
+]
+
+
+class VaryDirectionSheet(Screen):
+    """Modal sheet to speak, pick, or type a steering directive for Qwen4's Variations pipeline."""
+    name, ticks = "images-vary-dir", True
+
+    def __init__(self, app, direction, on_save):
+        Screen.__init__(self, app)
+        self.direction = (direction or "").strip()
+        self.on_save = on_save
+        self.rec_state = "off"
+        self.rec_path = ""
+        self.err = ""
+
+    def leave(self):
+        if self.app.recording():
+            self.app.record_stop()
+
+    def _toggle_voice(self):
+        a = self.app
+        if self.rec_state == "listening":
+            a.record_stop()
+            return
+        if self.rec_state != "off":
+            return
+        self.err = ""
+        self.rec_path = os.path.join(a.data, ".get", "vary-dir-%d.wav" % int(time.time()))
+        os.makedirs(os.path.dirname(self.rec_path), exist_ok=True)
+        self.rec_state = "listening"
+        a.redraw(RD_FAST)
+
+        def on_rec(what, val):
+            if what == "rec":
+                self.rec_state = "listening"
+                if a.top() is self:
+                    a.redraw(RD_FAST)
+            elif what == "err":
+                self.rec_state = "off"
+                self.err = str(val or "Could not record")
+                if a.top() is self:
+                    a.redraw(RD_FAST)
+            elif what == "done":
+                self.rec_state = "transcribing"
+                if a.top() is self:
+                    a.redraw(RD_FAST)
+
+                def on_tr(ok, txt):
+                    self.rec_state = "off"
+                    try:
+                        os.unlink(self.rec_path)
+                    except OSError:
+                        pass
+                    if ok and txt and txt.strip():
+                        self.direction = txt.strip()[:400]
+                    else:
+                        self.err = str(txt or "Transcription failed")
+                    if a.top() is self:
+                        a.redraw(RD_FAST)
+
+                a.transcribe(self.rec_path, on_tr)
+
+        a.record(self.rec_path, on_rec, max_s=60, clean=False, wave=True)
+
+    def _box(self):
+        w, h = 640.0, 670.0
+        return (DW - w) / 2.0, (DH - h) / 2.0, w, h
+
+    def draw(self, d):
+        x, y, w, h = self._box()
+        d.backdrop()
+        d.round_rect(x, y, w, h, 28, WHITE)
+        d.round_frame(x, y, w, h, 28, 3.0, BLACK)
+        ix, iw = x + 28.0, w - 56.0
+        d.text_box(BOLD, 14.0, ix, y + 22, iw, 44, CENTRE, BLACK, "How should prompts vary?")
+        d.text_box(SANS, 9.2, ix, y + 66, iw, 28, CENTRE, DARK, "Speak, type, or pick what Qwen4 should vary")
+
+        # 2x2 quick preset chips
+        cy = y + 106.0
+        cw = (iw - 12.0) / 2.0
+        for i, (lbl, txt) in enumerate(VARY_PRESETS):
+            px = ix + (i % 2) * (cw + 12.0)
+            py = cy + (i // 2) * 58.0
+            pill(d, 20 + i, px, py, cw, 48.0, lbl, on=(self.direction == txt), pt=9.5)
+
+        # Direction text box / live voice glyph
+        by = cy + 128.0
+        bh = 210.0
+        d.round_rect(ix, by, iw, bh, 16, WHITE)
+        d.round_frame(ix, by, iw, bh, 16, 2.0, BLACK)
+        if self.rec_state == "listening":
+            d.vglyph(ix + (iw - 36 * 12) / 2.0, by + 48, rows=3, cols=36)
+            d.text_box(SANS, 9.5, ix + 16, by + 158, iw - 32, 34, CENTRE, DARK, "Listening… tap Done speaking")
+        else:
+            ph = "Tap to type, or tap Speak below (e.g. 'use this reference scene and move the camera to different vantage points')."
+            d.text_wrap(SERIF if self.direction else SANS, 10.5, ix + 16, by + 14, iw - 32, 6, 0, LEFT,
+                        BLACK if self.direction else GRAY, self.direction or ph)
+            d.hot_plain(2, ix + 6, by + 6, iw - 12, bh - 12)
+
+        # Speak & Type row
+        sy = by + bh + 18.0
+        spk = "■ Done speaking" if self.rec_state == "listening" else ("Transcribing…" if self.rec_state == "transcribing" else "● Speak direction")
+        pill(d, 1, ix, sy, iw * 0.60, 56.0, spk, self.rec_state == "listening", enabled=self.rec_state != "transcribing", pt=10.5)
+        pill(d, 2, ix + iw * 0.60 + 12.0, sy, iw * 0.40 - 12.0, 56.0, "Type", False, enabled=self.rec_state == "off", pt=10.5)
+
+        if self.err:
+            d.text_box(SANS, 9.0, ix, sy + 64, iw, 26, CENTRE, BLACK, self.err)
+
+        # Bottom Save / Clear row
+        fy = y + h - 84.0
+        if self.direction:
+            pill(d, 4, ix, fy, 150.0, 58.0, "Clear", False, enabled=self.rec_state == "off", pt=10.5)
+            pill(d, 3, ix + 166.0, fy, iw - 166.0, 58.0, "Save", True, enabled=self.rec_state == "off", pt=11.5)
+        else:
+            pill(d, 3, ix, fy, iw, 58.0, "Done", True, enabled=self.rec_state == "off", pt=11.5)
+
+    def event(self, e):
+        if e.type != "tap":
+            return
+        x, y, w, h = self._box()
+        if e.hot == HOT_BACK or not (x <= e.x <= x + w and y <= e.y <= y + h):
+            if self.rec_state == "off":
+                self.app.pop()
+            return
+        if e.hot == 1:
+            self._toggle_voice()
+            return
+        if e.hot == 2 and self.rec_state == "off":
+            def typed(txt):
+                self.direction = (txt or "").strip()[:400]
+                self.app.redraw(RD_FAST)
+            self.app.push(PromptEditScreen, "Vary By", self.direction, typed,
+                          "Tell Qwen4 what to vary across the prompt variations.", False)
+            return
+        if 20 <= e.hot < 20 + len(VARY_PRESETS) and self.rec_state == "off":
+            self.direction = VARY_PRESETS[e.hot - 20][1]
+            self.app.redraw(RD_FAST)
+            return
+        if e.hot == 4 and self.rec_state == "off":
+            self.direction = ""
+            self.app.redraw(RD_FAST)
+            return
+        if e.hot == 3 and self.rec_state == "off":
+            self.app.pop()
+            if self.on_save:
+                self.on_save(self.direction.strip())
 
 
 # ---- Streamlined Create Screen (Voice + Live Sketch + Assets w/ Notes + Style/Aspect + n×m Queue) --------------------
@@ -1593,6 +1764,8 @@ class CreateScreen(Screen):
         eff_sketch_mode = "compare_all" if is_cmp else (dr.sketch_mode if dr.has_sketch() else "")
         refs = [{"take_id": r["take_id"], "role": "source" if r.get("kind") == "source" else "reference",
                  "note": r.get("note") or ""} for r in dr.refs]
+        spread = "seeds" if is_cmp else ("explore" if dr.prompt_mode == "variations" else "attempts")
+        vdir = dr.vary_direction.strip() if (not is_cmp and dr.prompt_mode == "variations") else ""
         comp = {
             "intent": dr.intent.strip(),
             "engine": "auto" if is_cmp else dr.engine,
@@ -1602,7 +1775,8 @@ class CreateScreen(Screen):
             "parent_take_id": dr.parent_take_id,
             "feedback": dr.intent.strip() if dr.parent_take_id else "",
             "varieties": 1 if is_cmp else dr.varieties,
-            "spread": "seeds" if is_cmp else "explore",
+            "spread": spread,
+            "direction": vdir,
             "sketch_id": dr.sketch_id if dr.has_sketch() else "",
             "sketch_mode": eff_sketch_mode,
             "sketch_pins": dr.sketch_pins if dr.has_sketch() else [],
@@ -1614,6 +1788,8 @@ class CreateScreen(Screen):
             "varieties": 1 if is_cmp else dr.varieties,
             "seeds": dr.seeds,
             "count": dr.total_drafts,
+            "prompt_mode": dr.prompt_mode,
+            "vary_direction": vdir,
             "template": dr.template,
             "style": dr.style,
             "engine": "compare_all" if is_cmp else dr.engine,
@@ -1665,7 +1841,7 @@ class CreateScreen(Screen):
             ph = (
                 "Speak or tap to describe how to refine this image…"
                 if dr.parent_take_id else
-                "Speak or tap to type your idea.\n\nQwen4 will write the full prompt automatically."
+                "Speak or tap your idea — subjects, lighting, camera & mood."
             )
             d.text_wrap(SERIF if dr.intent else SANS, 10.8, MARGIN + 16, y + 16, idea_w - 32, 9, 0, LEFT,
                         BLACK if dr.intent else GRAY, dr.intent or ph)
@@ -1682,12 +1858,14 @@ class CreateScreen(Screen):
             draw_mini_sketch(d, sk_x + sk_w / 2.0, y + 148.0, sk_w - 26.0, 256.0,
                              dr.width, dr.height, dr.sketch_strokes, dr.sketch_pins)
             d.hot_plain(11, sk_x + 4, y + 4, sk_w - 8, row1_h - 72)
-            # Bottom Loose | Medium | ✕ bar
+            # Top-left ✕ clear button (matching Style card below)
+            pill(d, 12, sk_x + 10, y + 10, 38, 38, "✕", False, pt=10.0)
+            # Bottom Loose | Med | Strict bar
             adh = dr.sketch_adherence()
             by = y + row1_h - 62
-            pill(d, 80, sk_x + 10, by, 112, 48, "Loose", adh == "loose", pt=9.0)
-            pill(d, 81, sk_x + 128, by, 112, 48, "Medium", adh == "medium", pt=9.0)
-            pill(d, 12, sk_x + 246, by, 44, 48, "✕", False, pt=9.5)
+            pill(d, 80, sk_x + 10, by, 84, 48, "Loose", adh == "loose", pt=8.8)
+            pill(d, 81, sk_x + 100, by, 84, 48, "Med", adh == "medium", pt=8.8)
+            pill(d, 82, sk_x + 190, by, 88, 48, "Strict", adh == "strict", pt=8.8)
         else:
             bx, by_, brw, brh = draw_aspect_box(d, sk_x + sk_w / 2.0, y + 142.0, sk_w - 58.0, 210.0,
                                                 dr.width, dr.height, filled=False, stroke=1.8, fill_g=WHITE)
@@ -1762,20 +1940,48 @@ class CreateScreen(Screen):
         q_lbl = "Fast Drafts" if dr.fast else "Full Quality"
         meta = "Model: %s · %s · %s" % (engine_label(dr.engine), q_lbl, dr.project_name[:22])
         d.text_box(SANS, 8.8, MARGIN, y, w, 32, CENTRE, DARK, self.app.fit_text(meta, SANS, 8.8, w))
-        d.hot_plain(HOT_RIGHT, MARGIN, y, w, 36)
-        y += 40
+        d.hot_plain(HOT_RIGHT, MARGIN, y, w, 34)
+        y += 42
+
+        # ---- Row 4: Prompt Mode ([ Attempts | Variations ]) + optional speakable Vary by… ----
+        is_cmp = dr.has_sketch() and dr.engine == "compare_all"
+        if not is_cmp:
+            seg_w = 304.0
+            d.segmented_pill(90, MARGIN, y, seg_w, 52.0, ["Attempts", "Variations"], 0 if dr.prompt_mode == "attempts" else 1)
+            rx = MARGIN + seg_w + 12.0
+            rw = DW - MARGIN - rx
+            if dr.prompt_mode == "attempts":
+                note = (
+                    "%d phrasings of your exact scene" % dr.varieties
+                    if dr.varieties > 1 else
+                    "Single direct prompt · %d seeds" % dr.seeds
+                )
+                d.text_box(SANS, 8.6, rx + 2, y, rw - 4, 52.0, LEFT, DARK, self.app.fit_text(note, SANS, 8.6, rw - 4))
+            else:
+                vd = (dr.vary_direction or "").strip()
+                if vd:
+                    preset_lbl = next((lbl for lbl, txt in VARY_PRESETS if txt == vd), "")
+                    shown_vd = preset_lbl or (vd[5:].strip() if vd.lower().startswith("vary ") else vd)
+                    vlab = "Vary: " + self.app.fit_text(shown_vd, SEMI, 8.8, rw - 118)
+                    pill(d, 92, rx, y, rw - 52, 52.0, vlab, True, enabled=not self.busy_msg, pt=8.8)
+                    pill(d, 93, rx + rw - 44, y + 4, 44.0, 44.0, "✕", False, enabled=not self.busy_msg, pt=9.5)
+                else:
+                    pill(d, 92, rx, y, rw, 52.0, "● Vary by… (optional)", False, enabled=not self.busy_msg, pt=9.0)
+            y += 62
 
         if self.err:
-            d.text_box(SANS, 9.5, MARGIN, y, w, 32, CENTRE, BLACK, self.err)
+            d.text_box(SANS, 9.5, MARGIN, y, w, 30, CENTRE, BLACK, self.err)
         elif self.busy_msg:
-            d.text_box(SEMI, 10.0, MARGIN, y, w, 32, CENTRE, BLACK, self.busy_msg)
+            d.text_box(SEMI, 10.0, MARGIN, y, w, 30, CENTRE, BLACK, self.busy_msg)
 
-        # ---- Bottom Bar: [ n varieties ▾ ] × [ m seeds ▾ ] = n·m   [ Queue ] ----
+        # ---- Bottom Bar: [ n attempts/variations ▾ ] × [ m seeds ▾ ] = n·m   [ Queue ] ----
+        u = ("attempt", "attempts") if dr.prompt_mode == "attempts" else ("variation", "variations")
         draw_queue_bar(
             d, DH - 92, dr.varieties, dr.seeds, dr.total_drafts,
             busy_msg=self.busy_msg,
             enabled=self.rec_state == "off",
-            compare_all=dr.has_sketch() and dr.engine == "compare_all",
+            compare_all=is_cmp,
+            unit=u,
         )
 
     def event(self, e):
@@ -1841,8 +2047,23 @@ class CreateScreen(Screen):
                 self.app.redraw(RD_FAST)
             kit.Confirm.ask(self.app, e, "Remove sketch?", "Clear the attached sketch from this draft.", drop_sketch, yes="Remove")
             return
-        if e.hot in (80, 81):
-            dr.set_sketch_adherence("loose" if e.hot == 80 else "medium")
+        if e.hot in (80, 81, 82):
+            dr.set_sketch_adherence("loose" if e.hot == 80 else ("medium" if e.hot == 81 else "strict"))
+            self.app.redraw(RD_FAST)
+            return
+        if e.hot in (90, 91):
+            dr.prompt_mode = "attempts" if e.hot == 90 else "variations"
+            self.app.redraw(RD_FAST)
+            return
+        if e.hot == 92:
+            def save_vdir(txt):
+                dr.vary_direction = txt
+                self.app.redraw(RD_FAST)
+            self.app.backdrop()
+            self.app.push(VaryDirectionSheet, dr.vary_direction, save_vdir)
+            return
+        if e.hot == 93:
+            dr.vary_direction = ""
             self.app.redraw(RD_FAST)
             return
         if e.hot == 10:
@@ -1872,12 +2093,14 @@ class CreateScreen(Screen):
                 self.app.push(AssetNoteSheet, ref, save_note, remove_ref)
             return
         if e.hot == 30:
-            opts = [(n, "%d %s" % (n, "variety" if n == 1 else "varieties")) for n in VARIETY_CHOICES]
+            sing, plur = ("attempt", "attempts") if dr.prompt_mode == "attempts" else ("variation", "variations")
+            title_c = "Prompt Attempts" if dr.prompt_mode == "attempts" else "Prompt Variations"
+            opts = [(n, "%d %s" % (n, sing if n == 1 else plur)) for n in VARIETY_CHOICES]
             def set_v(n):
                 dr.set_varieties(n)
                 self.app.redraw(RD_FAST)
             self.app.backdrop()
-            self.app.push(ChoicePopup, "Prompt Varieties", opts, dr.varieties, set_v, 3)
+            self.app.push(ChoicePopup, title_c, opts, dr.varieties, set_v, 3)
             return
         if e.hot == 31:
             opts = [(n, "%d %s" % (n, "seed" if n == 1 else "seeds")) for n in SEED_CHOICES]

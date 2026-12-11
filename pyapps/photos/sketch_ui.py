@@ -311,7 +311,9 @@ class SketchScreen(Screen):
                     d.dashed_line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 2.0, 8.0, DARK)
 
     def _draw_pins(self, d, cx, cy, cw, ch):
-        placed = []
+        pts_screen = [self._to_screen(p.get("x", 0.5), p.get("y", 0.5)) for p in self.pins]
+        # Reserve every pin's dot area so pills don't cover neighboring dots either.
+        placed = [(px - 10.0, py - 10.0, px + 10.0, py + 10.0) for px, py in pts_screen]
 
         def _hits(a, b, pad=4.0):
             return not (a[2] + pad <= b[0] or b[2] + pad <= a[0] or a[3] + pad <= b[1] or b[3] + pad <= a[1])
@@ -329,8 +331,7 @@ class SketchScreen(Screen):
                         return ny
             return by
 
-        for p in self.pins:
-            px, py = self._to_screen(p.get("x", 0.5), p.get("y", 0.5))
+        for (px, py), p in zip(pts_screen, self.pins):
             d.disc(px, py, 9.0, WHITE)
             d.disc(px, py, 6.5, BLACK)
             lab = (p.get("label") or "").strip()

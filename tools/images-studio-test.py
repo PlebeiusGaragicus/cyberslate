@@ -318,8 +318,9 @@ check("2a. the card: not closable while sending, then Close Images | See progres
 s.tap(470, 664, wait=1.2)   # See progress
 comp_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/compile"), None)
 batch_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/batches"), None)
-check("2. Auto Qwen4 compile sends engine=auto, varieties=3 & per-asset note",
+check("2. Auto Qwen4 compile sends engine=auto, varieties=3, spread=attempts & per-asset note",
       comp_call is not None and comp_call.get("engine") == "auto" and comp_call.get("varieties") == 3
+      and comp_call.get("spread") == "attempts"
       and any("yellow umbrella" in (r.get("note") or "") for r in (comp_call.get("refs") or [])), comp_call)
 check("3. Queue submits 3 varieties × 2 seeds grouped batch",
       batch_call is not None and batch_call.get("varieties") == 3 and batch_call.get("seeds") == 2
@@ -384,20 +385,32 @@ s.tap(560, 139, wait=1.2)
 check("11. Favorites hero button queries /studio/assets?starred=1",
       any(m == "GET" and p.startswith("/photos/studio/assets") and "starred=1" in p for m, p, _ in calls[n_before_fav:]), calls[n_before_fav:])
 
-# 8. Auto-save on SketchScreen: Back to Home -> Create -> + Sketch -> draw swipe -> ‹ Back (no Done button!) -> type idea -> Queue uploads auto-saved stroke
+# 8. Auto-save on SketchScreen + Strict lock + Variations w/ Vary by… steering:
+#    Back to Home -> Create -> + Sketch -> draw swipe -> ‹ Back (no Done!) -> tap Strict -> tap Variations -> Vary by… -> Camera angles -> Save -> type idea -> Queue!
 s.tap(48, 48, wait=0.6)       # pop Favorites -> Home
 s.tap(195, 139, wait=0.8)     # Create hero button
 s.tap(580, 260, wait=0.8)     # + Sketch card -> SketchScreen
 s.swipe(180, 560, 460, 580, wait=0.5)   # Draw a stroke (auto-saved immediately)
 s.tap(44, 44, wait=0.8)       # Tap ‹ Back (no Done button) -> returns to CreateScreen with stroke saved
+s.tap(674, 426, wait=0.5)     # Tap Strict pill on Sketch card!
+s.tap(255, 838, wait=0.5)     # Tap Variations segment on Prompt Mode pill!
+s.tap(520, 838, wait=0.6)     # Tap Vary by… -> VaryDirectionSheet
+s.tap(200, 312, wait=0.5)     # Tap "Camera angles" preset chip
+s.tap(500, 795, wait=0.6)     # Tap Save
 s.tap(210, 240, wait=0.6)     # Tap Idea card -> PromptEditScreen
 s.type("rocky shore at dusk")
 s.tap(508, 44, wait=0.6)      # Save prompt
 n_sk = sum(1 for m, p, _ in calls if m == "POST" and p == "/photos/studio/sketches")
-s.tap(608, 960, wait=1.8)     # Queue -> uploads auto-saved sketch!
+s.tap(608, 960, wait=1.8)     # Queue -> uploads auto-saved sketch + Strict + steered Variations!
 sk_calls = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/sketches"]
-check("12. SketchScreen auto-saves strokes on swipe & ‹ Back (no Done button) and uploads on Queue",
-      len(sk_calls) > n_sk and len(sk_calls[-1].get("strokes") or []) >= 1, sk_calls[-1:] if sk_calls else calls[-4:])
+last_sub = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/submit"][-1]
+last_comp = last_sub.get("compile") or {}
+check("12. SketchScreen auto-save + Strict lock + Variations w/ Vary by… steering",
+      len(sk_calls) > n_sk and len(sk_calls[-1].get("strokes") or []) >= 1
+      and last_comp.get("sketch_mode") == "control_turbo_strict"
+      and last_comp.get("spread") == "explore"
+      and "camera vantage point" in (last_comp.get("direction") or "").lower(),
+      (sk_calls[-1:] if sk_calls else [], last_comp))
 
 s.close()
 shutil.rmtree(TMP, ignore_errors=True)
