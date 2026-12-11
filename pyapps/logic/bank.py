@@ -70,7 +70,7 @@ ARGUMENTS = [
     ("the trail is closed today", "last night's storm brought down trees", "the rangers have not cleared them yet"),
     ("he must have left in a hurry", "the lights are still on", "his coffee is sitting there half finished"),
     ("the bus will be crowded", "school lets out at three", "it is the only route that goes downtown"),
-    ("that painting is not a real Vermeer", "the canvas was woven by machine", "one of its blues was not invented until 1930"),
+    ("that painting is not three hundred years old", "its canvas was woven by machine", "one of its paints was first sold in the 1930s"),
 ]
 
 # (a, b, a guarantees b?, b guarantees a?, what shows a without b, what shows b without a): "Being a square is … for
