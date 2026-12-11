@@ -5,7 +5,7 @@ Socrates.. and the Academy is where Plato teaches us! … Two apps that work off
 name of 'Agora' to 'Debate'" (../docs/proposal-agora.md in kindle-hacking).
 
 The cycle: a conviction → Debate (defend it, examine it) → aporia (now you know what you don't know) → the
-question goes to the Academy (Plato, app id "plato") → a lesson → back to Debate to defend it. Both ways go by
+question goes to the Academy (Plato, app id "academy") → a lesson → back to Debate to defend it. Both ways go by
 slate's app.hand, on the user's tap: "To the Academy" files a gap in Plato's saved questions; a lesson's "Defend it
 in an oral exam" opens the Oral exam here, about that lesson (goto_teach).
 
@@ -44,7 +44,7 @@ HOT_APORIA0: int = 50                       # SkillsScreen 1-tap Build lesson bu
 CARD_H: float = 118.0                       # legacy Calls card height
 CARD_GAP: float = 14.0
 BAND_H: float = 196.0                       # the aporia band's height
-ACADEMY = "plato"                           # the Academy's app id
+ACADEMY = "academy"                           # the Academy's app id
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 TABS = (
@@ -455,7 +455,7 @@ class Talk(kit.CallScreen):
         q = " ".join(str(inp.get("question", "")).split())[:300]
         if name != "aporia" or not q: return "That can't be done here."
         self.gap, self.sent, self.panel_h = q, False, BAND_H
-        self.app.logm("agora: aporia (%d words)" % len(q.split()))
+        self.app.logm("debate: aporia (%d words)" % len(q.split()))
         return "It's on their screen; they can send it to the Academy, where Plato teaches."
 
     def draw_panel(self, d: Draw, x: float, y: float, w: float, h: float) -> None:
@@ -470,9 +470,9 @@ class Talk(kit.CallScreen):
     def on_tap(self, hot: int, e: Ev) -> None:
         a = self.app
         if hot != HOT_ACADEMY or not self.gap or self.sent: return
-        a.hand(ACADEMY, {"kind": "question", "q": self.gap, "from": "agora", "mode": (self.meta or {}).get("mode", "")})
+        a.hand(ACADEMY, {"kind": "question", "q": self.gap, "from": "debate", "mode": (self.meta or {}).get("mode", "")})
         self.sent = True
-        a.logm("agora: an aporia to the Academy")
+        a.logm("debate: an aporia to the Academy")
         a.toast("In the Academy: Plato has your question")
 
 
@@ -556,5 +556,5 @@ def goto_teach(a: Debate) -> None:
         if it.get("kind") == "teach": lesson = it
         try: os.unlink(path)
         except OSError: pass
-    a.logm("agora: teach %s" % ("a lesson from the Academy" if lesson else "(nothing handed)"))
+    a.logm("debate: teach %s" % ("a lesson from the Academy" if lesson else "(nothing handed)"))
     open_stage(a, "exam", lesson)

@@ -21,7 +21,7 @@ import urllib.request
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(TOOLS, "..", ".."))
-sys.path[:0] = [TOOLS, os.path.join(TOOLS, "..", "py"), os.path.join(TOOLS, "..", "pyapps", "plato")]
+sys.path[:0] = [TOOLS, os.path.join(TOOLS, "..", "py"), os.path.join(TOOLS, "..", "pyapps", "academy")]
 
 import kindle_llm  # noqa: E402
 import talk        # noqa: E402
@@ -31,7 +31,7 @@ RAW_META_RE = re.compile(r"\b(?:VERDICT|MISCONCEPTION|LATER)\s*:", re.I)
 
 
 def expand_steps(art: dict) -> dict:
-    """Attach flat art['steps'] (same shape as plato/main.py) so talk.py works standalone."""
+    """Attach flat art['steps'] (same shape as academy/main.py) so talk.py works standalone."""
     steps = []
     for pi, p in enumerate(art.get("parts") or []):
         for s in p.get("flow") or []:
@@ -169,7 +169,7 @@ def main() -> None:
     oa_url = opt("--openai-url", "")
     oa_key = opt("--openai-key", os.environ.get("OPENAI_API_KEY", ""))
     think = flag("--think")
-    suite_path = a[0] if a else os.path.join(ROOT, "lab", "plato", "eval-suite.json")
+    suite_path = a[0] if a else os.path.join(ROOT, "lab", "academy", "eval-suite.json")
 
     with open(suite_path, encoding="utf-8") as f:
         suite = json.load(f)

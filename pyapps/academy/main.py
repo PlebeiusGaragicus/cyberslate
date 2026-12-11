@@ -47,7 +47,7 @@ import voiceover
 SceneZoomScreen = visuals.make_zoom_screen(kit, slate)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-AGORA = "debate"                     # Debate's app id (Oral exam / Socrates)
+DEBATE = "debate"                     # Debate's app id (Oral exam / Socrates)
 W = DW - 2 * MARGIN
 
 # Agent-style TTS dropdown geometry (matches kit.CallScreen)
@@ -172,7 +172,7 @@ THRESHOLDS = {
 }
 HOT_ITEM0 = 100                      # books / lessons / parts
 
-HEARD = [t for t in os.environ.get("PLATO_HEARD", "").split("|") if t]
+HEARD = [t for t in os.environ.get("ACADEMY_HEARD", "").split("|") if t]
 
 
 # ---- helpers ----
@@ -372,7 +372,7 @@ def first_step_of_part(art: dict, part_idx: int) -> int:
     return 0
 
 
-def draw_aa_card(d: Draw, app: "PlatoApp", ax: float) -> None:
+def draw_aa_card(d: Draw, app: "AcademyApp", ax: float) -> None:
     """Crisp font-size / typeface / spacing dropdown anchored cleanly under the header's Aa button."""
     t = app.text_prefs()
     sizes = kit.ART_SIZES
@@ -415,7 +415,7 @@ def draw_aa_card(d: Draw, app: "PlatoApp", ax: float) -> None:
     d.segmented_pill(HOT_AA_SPC0, px, ry, pw, 54, ["Tight", "Normal", "Loose"], int(t["spacing"]))
 
 
-def draw_mode_card(d: Draw, app: "PlatoApp", shelf_key: str) -> None:
+def draw_mode_card(d: Draw, app: "AcademyApp", shelf_key: str) -> None:
     """Crisp mid-course study-mode picker overlay (Explore / Understand / Mastery)."""
     cur = app.mode_of(shelf_key)
     cw, ch = 640.0, 366.0
@@ -443,11 +443,11 @@ def draw_mode_card(d: Draw, app: "PlatoApp", shelf_key: str) -> None:
 class Home(kit.KitScreen):
     """Bookshelf of courses/books (Read-Along style): 2x2 book covers with spines, lesson counts, progress bars,
     and active study mode. Tap a book to open its lessons."""
-    name = "plato"
-    app: "PlatoApp"
+    name = "academy"
+    app: "AcademyApp"
     PER_PAGE = 4
 
-    def __init__(self, app: "PlatoApp") -> None:
+    def __init__(self, app: "AcademyApp") -> None:
         super().__init__(app)
         self.page = 0
 
@@ -771,8 +771,8 @@ class Home(kit.KitScreen):
 
 class AskIntroScreen(kit.KitScreen):
     """Quick, calm explainer with e-ink Hero illustration before opening the live Ask Plato conversation."""
-    name = "plato_ask_intro"
-    app: "PlatoApp"
+    name = "academy_ask_intro"
+    app: "AcademyApp"
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
@@ -809,11 +809,11 @@ class AskIntroScreen(kit.KitScreen):
 class SeriesScreen(kit.KitScreen):
     """A book's multi-edition hub: switch between Course and CliffNotes (or build missing editions on demand),
     pick Study Mode for Courses, and open Book Overview (00) or any lesson/chapter."""
-    name = "plato_series"
-    app: "PlatoApp"
+    name = "academy_series"
+    app: "AcademyApp"
     PER_PAGE = 4
 
-    def __init__(self, app: "PlatoApp", shelf: dict, edition: str = "") -> None:
+    def __init__(self, app: "AcademyApp", shelf: dict, edition: str = "") -> None:
         super().__init__(app)
         self.shelf = shelf
         styles = shelf.get("styles") or ["course"]
@@ -1120,10 +1120,10 @@ class SeriesScreen(kit.KitScreen):
 class LessonOverview(kit.KitScreen):
     """Contents of one lesson: question, why it matters, objectives, every part (tap to jump straight in),
     Begin/Resume, and Oral exam."""
-    name = "plato_overview"
-    app: "PlatoApp"
+    name = "academy_overview"
+    app: "AcademyApp"
 
-    def __init__(self, app: "PlatoApp", art: dict, shelf_key: str = "") -> None:
+    def __init__(self, app: "AcademyApp", art: dict, shelf_key: str = "") -> None:
         super().__init__(app)
         self.art = art
         self.shelf_key = shelf_key or shelf_of(art)
@@ -1521,11 +1521,11 @@ class LessonOverview(kit.KitScreen):
 class Lesson(kit.KitScreen):
     """Flowing paginated lecture player with Agent TTS dropdown, live sentence underlining, automatic page turns,
     distinct-voice Thinking Pauses, and an always-present centered Visual Microphone Glyph for off-the-cuff questions."""
-    name = "plato_lesson"
+    name = "academy_lesson"
     moves = True                     # down/up events for press-and-hold on the centered microphone glyph
-    app: "PlatoApp"
+    app: "AcademyApp"
 
-    def __init__(self, app: "PlatoApp", art: dict, at: "int | None" = None, state: str = "", shelf_key: str = ""):
+    def __init__(self, app: "AcademyApp", art: dict, at: "int | None" = None, state: str = "", shelf_key: str = ""):
         super().__init__(app)
         self.art, self.st = art, art["steps"]
         self.shelf_key = shelf_key or shelf_of(art)
@@ -2810,10 +2810,10 @@ class Lesson(kit.KitScreen):
 class ReviewScreen(kit.KitScreen):
     """Hands-free FSRS spaced-retrieval session: distinct voice speaks the recall prompt; reveal answer and rate
     Again / Hard / Good / Easy with deterministic FSRS intervals."""
-    name = "plato_review"
-    app: "PlatoApp"
+    name = "academy_review"
+    app: "AcademyApp"
 
-    def __init__(self, app: "PlatoApp") -> None:
+    def __init__(self, app: "AcademyApp") -> None:
         super().__init__(app)
         self.queue = app.deck.due_cards()
         self.shown = False
@@ -2898,11 +2898,11 @@ class ReviewScreen(kit.KitScreen):
 
 class PlacementScreen(kit.KitScreen):
     """ZPD Diagnostic Placement ('Already know this?'): 2 quick spoken checks to test out or jump to your edge."""
-    name = "plato_placement"
+    name = "academy_placement"
     moves = True
-    app: "PlatoApp"
+    app: "AcademyApp"
 
-    def __init__(self, app: "PlatoApp", art: dict, shelf_key: str = "") -> None:
+    def __init__(self, app: "AcademyApp", art: dict, shelf_key: str = "") -> None:
         super().__init__(app)
         self.art = art
         self.shelf_key = shelf_key or shelf_of(art)
@@ -3128,8 +3128,8 @@ class PlacementScreen(kit.KitScreen):
 
 class TimelineScreen(kit.KitScreen):
     """Shared Universal Timeline (Big History's 8 thresholds): every pinned book/topic ordered chronologically."""
-    name = "plato_timeline"
-    app: "PlatoApp"
+    name = "academy_timeline"
+    app: "AcademyApp"
 
     def pins(self) -> "list[dict]":
         by_label: "dict[str, dict]" = {}
@@ -3188,7 +3188,7 @@ class TimelineScreen(kit.KitScreen):
 
 # ---- Settings & App ----
 
-class PlatoSettings(kit.Settings):
+class AcademySettings(kit.Settings):
     title = "Academy"
     pauses: bool = kit.Switch("Thinking pauses", default=True, heading="Lessons",
                               note="Stop for predictions, checks, and quotations (spoken in a second voice).")
@@ -3203,10 +3203,10 @@ class PlatoSettings(kit.Settings):
         return voiceover.VOICE if v in ("", "1") else "" if v == kit.NO_VOICE else v
 
 
-class PlatoApp(kit.App):
-    id = "plato"
+class AcademyApp(kit.App):
+    id = "academy"
     home = Home
-    settings = PlatoSettings
+    settings = AcademySettings
     inbox = lambda a: a.file_inbox()
     later: "list[dict]"
     arts: "list[dict]"
@@ -3358,7 +3358,7 @@ class PlatoApp(kit.App):
         self._dev_books_cache = None
 
     def has_readable_book(self, book_file: str, title: str) -> bool:
-        """True if an EPUB/ebook matching BOOK_FILE or TITLE exists in the Kindle library or plato/imports/."""
+        """True if an EPUB/ebook matching BOOK_FILE or TITLE exists in the Kindle library or academy/imports/."""
         ext_ok = (".epub", ".azw3", ".mobi", ".kfx")
         bf = os.path.basename(book_file or "").strip()
         if bf and bf.lower().endswith(ext_ok) and os.path.isfile(os.path.join(self.data, "imports", bf)):
@@ -3582,7 +3582,7 @@ class PlatoApp(kit.App):
             if kind == "question":
                 q = " ".join(str(it.get("q", "")).split())[:300]
                 if q:
-                    self.later.append({"q": q, "from": str(it.get("from", "agora"))[:40], "at": int(time.time())})
+                    self.later.append({"q": q, "from": str(it.get("from", "debate"))[:40], "at": int(time.time())})
                     n_q += 1
             elif kind == "exam_result":
                 aid = str(it.get("id", "")).strip()
@@ -3634,7 +3634,7 @@ class PlatoApp(kit.App):
         objs = [str(o.get("statement", "")) for o in art.get("objectives", []) if isinstance(o, dict) and o.get("statement")][:4]
         miscs = [str(m) for m in art.get("misconceptions", []) if m][:5]
         self.logm("academy: %s, to the oral exam" % art["id"])
-        self.hand(AGORA, {
+        self.hand(DEBATE, {
             "kind": "teach", "id": art["id"], "title": art["title"],
             "question": art.get("question", ""), "asks": asks,
             "objectives": objs, "misconceptions": miscs,
@@ -3649,10 +3649,10 @@ class PlatoApp(kit.App):
         except OSError: pass
 
 
-app = PlatoApp()
+app = AcademyApp()
 
 
-def _pick_art(a: PlatoApp, aid: str, prefer_non_overview: bool = False) -> dict:
+def _pick_art(a: AcademyApp, aid: str, prefer_non_overview: bool = False) -> dict:
     hit = next((x for x in a.arts if x["id"] == aid), None)
     if hit: return hit
     if prefer_non_overview:
@@ -3661,20 +3661,20 @@ def _pick_art(a: PlatoApp, aid: str, prefer_non_overview: bool = False) -> dict:
     return a.arts[0]
 
 
-def goto_series(a: PlatoApp, idx: str = "0", edition: str = "") -> None:
+def goto_series(a: AcademyApp, idx: str = "0", edition: str = "") -> None:
     shelves = build_shelves(a.arts)
     a.push(SeriesScreen, shelves[min(int(idx), len(shelves) - 1)], edition)
 
 
-def goto_overview(a: PlatoApp, aid: str = "", tab: str = "0") -> None:
+def goto_overview(a: AcademyApp, aid: str = "", tab: str = "0") -> None:
     art = _pick_art(a, aid, prefer_non_overview=True)
     a.push(LessonOverview, art)
     if tab in ("1", "objectives", "takeaways"):
         a.top().tab = 1
 
 
-def goto_lesson(a: PlatoApp, aid: str = "", at: str = "0", state: str = "silent", plain: str = "", tts: str = "") -> None:
-    """(`shot plato+lesson:ID:STEP:STATE[:plain[:tts]]`)"""
+def goto_lesson(a: AcademyApp, aid: str = "", at: str = "0", state: str = "silent", plain: str = "", tts: str = "") -> None:
+    """(`shot academy+lesson:ID:STEP:STATE[:plain[:tts]]`)"""
     art = _pick_art(a, aid, prefer_non_overview=True)
     a.push(Lesson, art, int(at), state)
     top = a.top()
@@ -3684,37 +3684,37 @@ def goto_lesson(a: PlatoApp, aid: str = "", at: str = "0", state: str = "silent"
         top.sent_at = 0
 
 
-def goto_add(a: PlatoApp) -> None:
+def goto_add(a: AcademyApp) -> None:
     a.push(builder.AddScreen)
 
 
-def goto_timeline(a: PlatoApp) -> None:
+def goto_timeline(a: AcademyApp) -> None:
     a.push(TimelineScreen)
 
 
-def goto_ask(a: PlatoApp) -> None:
+def goto_ask(a: AcademyApp) -> None:
     a.push(ask.AskScreen)
 
 
-def goto_review(a: PlatoApp) -> None:
+def goto_review(a: AcademyApp) -> None:
     if not a.deck.cards and a.arts:
         a.deck.enroll_artifact(_pick_art(a, "", prefer_non_overview=True))
     a.push(ReviewScreen)
 
 
-def goto_talk(a: PlatoApp, aid: str = "", at: str = "11", mode: str = "answer") -> None:
-    """(`shot plato+talk:ID:STEP:MODE`)"""
+def goto_talk(a: AcademyApp, aid: str = "", at: str = "11", mode: str = "answer") -> None:
+    """(`shot academy+talk:ID:STEP:MODE`)"""
     art = _pick_art(a, aid, prefer_non_overview=True)
     idx = min(int(at), max(0, len(art["steps"]) - 1))
     a.push(talk.Talk, art, idx, mode)
 
 
-def goto_placement(a: PlatoApp, aid: str = "") -> None:
+def goto_placement(a: AcademyApp, aid: str = "") -> None:
     art = _pick_art(a, aid, prefer_non_overview=True)
     a.push(PlacementScreen, art)
 
 
-def goto_build(a: PlatoApp, slug: str = "") -> None:
+def goto_build(a: AcademyApp, slug: str = "") -> None:
     if not slug:
         bs = a.builder.list_builds()
         slug = bs[0]["slug"] if bs else ""

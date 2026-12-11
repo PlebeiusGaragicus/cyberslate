@@ -387,7 +387,7 @@ def sentences(text: str) -> "list[str]":
 
 class Talk(kit.KitScreen):
     """The conversation, over the lesson. MODE "ask" (raised hand), "quote" (unpack quote), or "answer" (pause check)."""
-    name = "plato_talk"
+    name = "academy_talk"
     moves = True   # (the finger's down and up: push to talk)
 
     def __init__(self, app, art: dict, i: int, mode: str, initial_question: str = "", on_answered=None,
@@ -473,7 +473,7 @@ class Talk(kit.KitScreen):
             ey = slate.KB_TOP - 130
             d.round_frame(MARGIN - 10, ey - 10, W + 20, 104, 14, 2.5, BLACK)
             with d.when("empty"): d.text(SANS, 11, MARGIN, ey + 24, LIGHT, "Type, then Enter")
-            d.editor("plato-talk", MARGIN, W, 11, ey, ey + 84, ey + 84, kb=True, single=1)
+            d.editor("academy-talk", MARGIN, W, 11, ey, ey + 84, ey + 84, kb=True, single=1)
             return
         self.draw_mic(d)
 

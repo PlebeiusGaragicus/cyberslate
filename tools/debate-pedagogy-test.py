@@ -583,7 +583,7 @@ def run_e2e(host, shots):
             # Compute y: HEADER_H(88)+18 + 30 + 28 + 14 + 4*76 + 12 = 494; Rematch header(28) + 1 card(92) = 614;
             # Aporias header(32) = 646 -> card 0 at y=646..728, button at x=512..698, y=663..711
             s.tap(605, 686)
-            assert wait_for(s, "agora: an aporia to the Academy"), "D: Teach me tap failed!\n" + s.logtext()
+            assert wait_for(s, "debate: an aporia to the Academy"), "D: Teach me tap failed!\n" + s.logtext()
             time.sleep(2.6)  # wait for toast to dismiss
             # Tap Rematch button (card 0 at y=522..604, button at x=546..698, y=539..587)
             s.tap(622, 562)

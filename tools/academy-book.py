@@ -31,7 +31,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [TOOLS, os.path.join(TOOLS, "..", "pyapps", "plato")]
+sys.path[:0] = [TOOLS, os.path.join(TOOLS, "..", "pyapps", "academy")]
 import bookmaker as bm   # noqa: E402
 import kindle_llm        # noqa: E402
 

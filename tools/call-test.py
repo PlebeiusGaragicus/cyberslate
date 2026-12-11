@@ -90,11 +90,11 @@ args3 = bl().split("args ")[-1].split("\n")[0]
 tl = open(f"{tmp}/butler.log.tools").read() if os.path.exists(f"{tmp}/butler.log.tools") else ""
 check("Teach Socrates: a call with the aporia tool, Socrates in the prompt", "--tools" in args3 and "aporia" in tl
       and "You are Socrates" in open(f"{tmp}/butler.log.prompt").read())
-check("…the tool answered, the gap logged", "in result t1 " in bl() and s.logged("agora: aporia (6 words)"))
+check("…the tool answered, the gap logged", "in result t1 " in bl() and s.logged("debate: aporia (6 words)"))
 shot("call-aporia")
 s.tap(560, 159, 2.0)                      # the band's To the Academy
-check("To the Academy: handed to Plato's app", s.logged("agora: an aporia to the Academy") and s.logged("hand: to plato"))
-inbox = glob.glob(f"{s.home}/plato/inbox/*.json")
+check("To the Academy: handed to Plato's app", s.logged("debate: an aporia to the Academy") and s.logged("hand: to academy"))
+inbox = glob.glob(f"{s.home}/academy/inbox/*.json")
 check("…in the Academy's inbox", len(inbox) == 1 and json.load(open(inbox[0])).get("q") == "Which alternative counts as the cost?")
 if not all(ok): print(s.logtext()[-2500:], bl())
 s.close()

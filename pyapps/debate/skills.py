@@ -694,8 +694,8 @@ def send_aporia_to_academy(app, question: str, mode: str, context: str = "", on_
         if on_done: on_done(False)
         return
     # 1. Always hand to Academy's inbox (guaranteed fallback + existing contract)
-    app.hand("plato", {"kind": "question", "q": q, "from": "agora", "mode": mode})
-    app.logm("agora: an aporia to the Academy (%s)" % mode)
+    app.hand("academy", {"kind": "question", "q": q, "from": "debate", "mode": mode})
+    app.logm("debate: an aporia to the Academy (%s)" % mode)
 
     # 2. Best-effort fire-and-forget ABVStudio lesson creation (if Studio grant is live)
     base = _studio_academy_base(app)
@@ -718,7 +718,7 @@ def send_aporia_to_academy(app, question: str, mode: str, context: str = "", on_
 
     def got(r):
         if getattr(r, "ok", False):
-            app.logm("agora: queued aporia lesson on Studio (%s)" % mode)
+            app.logm("debate: queued aporia lesson on Studio (%s)" % mode)
             app.toast("Building lesson on Studio · open Academy later")
             if on_done: on_done(True)
         else:

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """tools/academy-remote-test.py — End-to-end test of Academy's ABVStudio background compiler client
-(pyapps/plato/builder.py + main.py) running inside the real rossini-host binary against a local HTTP stub
+(pyapps/academy/builder.py + main.py) running inside the real rossini-host binary against a local HTTP stub
 implementing /academy/jobs, /build, /pause, /resume, /cover, /artifacts/{aid}, and DELETE:
-  1. Opening Academy auto-syncs GET /academy/jobs with Bearer key (grants/plato), mirrors the active Studio
+  1. Opening Academy auto-syncs GET /academy/jobs with Bearer key (grants/academy), mirrors the active Studio
      build onto Home, pulls already-finished Lesson 1 + book cover automatically.
   2. Tapping the Studio build opens BuildScreen (showing 'Hosted on ABVStudio' + Blueprint with ✓ Lesson 1),
      tapping 'Build Lesson 2 next' sends POST /build {"units": [1]}, and tapping Refresh pulls Lesson 2.
@@ -274,9 +274,9 @@ def main():
     os.makedirs(os.path.join(sec, "grants"), mode=0o700)
     with open(os.path.join(sec, "voice.env"), "w") as f:
         f.write(f"API_KEY={KEY}\nACADEMY_URL={base_url}\n")
-    with open(os.path.join(sec, "grants", "plato"), "w") as f:
+    with open(os.path.join(sec, "grants", "academy"), "w") as f:
         f.write("keys=voice.env:API_KEY\nhost=127.0.0.1\n")
-    for fp in (os.path.join(sec, "voice.env"), os.path.join(sec, "grants", "plato")):
+    for fp in (os.path.join(sec, "voice.env"), os.path.join(sec, "grants", "academy")):
         os.chmod(fp, 0o600)
 
     seed_dir = os.path.join(tmp, "seed")
@@ -290,11 +290,11 @@ def main():
         if not cond:
             fails.append(f"{name}" + (f" ({detail})" if detail else ""))
 
-    s = Slate("plato", seed=seed_dir, env={"ROSSINI_SECRETS": sec}, **({"host": host} if host else {}))
+    s = Slate("academy", seed=seed_dir, env={"ROSSINI_SECRETS": sec}, **({"host": host} if host else {}))
     try:
-        art1_path = os.path.join(s.home, "plato", "artifacts", SAMPLE_ART1["id"] + ".json")
-        art2_path = os.path.join(s.home, "plato", "artifacts", SAMPLE_ART2["id"] + ".json")
-        cov_path = os.path.join(s.home, "plato", "covers", "wealth-of-nations.jpg")
+        art1_path = os.path.join(s.home, "academy", "artifacts", SAMPLE_ART1["id"] + ".json")
+        art2_path = os.path.join(s.home, "academy", "artifacts", SAMPLE_ART2["id"] + ".json")
+        cov_path = os.path.join(s.home, "academy", "covers", "wealth-of-nations.jpg")
 
         # 1. Home.enter() auto-syncs GET /academy/jobs and pulls Lesson 1 + cover
         check("1a auto-pulled Lesson 1 artifact", wait_for(lambda: os.path.isfile(art1_path)), state["events"])
@@ -363,7 +363,7 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
 
     # 7. Verify BuildManager.start_ask(): hands off to Studio on 202, falls back cleanly on 404 / no Studio!
-    sys.path[:0] = [os.path.join(ROOT, "py"), os.path.join(ROOT, "pyapps", "plato")]
+    sys.path[:0] = [os.path.join(ROOT, "py"), os.path.join(ROOT, "pyapps", "academy")]
     import builder as bmod
     t2 = tempfile.mkdtemp(prefix="ask-fallback-")
     try:

@@ -40,7 +40,7 @@ SPECTRUM_DIMS = (("method", "Method"), ("reflection", "Reflect"), ("depth", "Dep
 
 HOT_ACADEMY, HOT_AGAIN, HOT_CLAIM0, HOT_LINE0 = 11, 12, 20, 30
 W = DW - 2 * MARGIN
-ACADEMY = "plato"
+ACADEMY = "academy"
 VOICES = {"woman": ["af_heart", "bf_emma"], "man": ["am_michael", "bm_lewis"]}   # (the Studio's kokoro voices)
 FACILITATOR_VOICE = "bm_george"   # (kokoro: ~1 s a sentence; Micah v1, cloned, ~3 s: too slow between turns, 2026-12-09)
 

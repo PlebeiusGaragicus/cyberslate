@@ -1070,7 +1070,7 @@ def _draw_style_bar(d: Draw, y: float, style: str) -> float:
 
 class AddScreen(kit.KitScreen):
     """Opened by '+' in the Bookshelf header: build from a Kindle book, send from phone, or Ask Plato anything."""
-    name = "plato_add"
+    name = "academy_add"
 
     def __init__(self, app, style: str = bm.STYLE_COURSE) -> None:
         super().__init__(app)
@@ -1146,7 +1146,7 @@ class AddScreen(kit.KitScreen):
 
 class StylePickScreen(kit.KitScreen):
     """After picking or receiving a book: choose between building a full Academy Course or CliffNotes."""
-    name = "plato_pick_style"
+    name = "academy_pick_style"
 
     def __init__(self, app, src_path: str, book: bm.Book) -> None:
         super().__init__(app)
@@ -1209,7 +1209,7 @@ class StylePickScreen(kit.KitScreen):
 class BookPickScreen(kit.KitScreen):
     """Opened by 'Build a lesson' on Home: send a new book with LocalSend or select a book on the CyberSlate,
     then choose Course or CliffNotes on StylePickScreen."""
-    name = "plato_pick_book"
+    name = "academy_pick_book"
     PER_PAGE = 5
 
     def __init__(self, app, style: str = "") -> None:
@@ -1321,7 +1321,7 @@ class BookPickScreen(kit.KitScreen):
 
 class BuildScreen(kit.KitScreen):
     """Live progress & Course Blueprint approval screen for an ABVStudio or on-device book/dossier build."""
-    name = "plato_build"
+    name = "academy_build"
 
     def __init__(self, app, slug: str) -> None:
         super().__init__(app)

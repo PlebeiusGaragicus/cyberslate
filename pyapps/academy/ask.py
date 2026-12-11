@@ -107,7 +107,7 @@ def sentences(text: str) -> "list[str]":
 
 class AskScreen(kit.KitScreen):
     """Spoken Curiosity Alignment -> Tiered Web Source Research -> On-device v2 Lesson Compilation."""
-    name = "plato_ask"
+    name = "academy_ask"
     moves = True
 
     def __init__(self, app, seed_question: str = "") -> None:
@@ -199,7 +199,7 @@ class AskScreen(kit.KitScreen):
             ey = slate.KB_TOP - 130
             d.round_frame(MARGIN - 10, ey - 10, W + 20, 104, 14, 2.5, BLACK)
             with d.when("empty"): d.text(SANS, 11, MARGIN, ey + 24, LIGHT, "Type your curiosity, then Enter")
-            d.editor("plato-ask", MARGIN, W, 11, ey, ey + 84, ey + 84, kb=True, single=1)
+            d.editor("academy-ask", MARGIN, W, 11, ey, ey + 84, ey + 84, kb=True, single=1)
             return
 
         self.draw_mic(d)

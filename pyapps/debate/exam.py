@@ -30,7 +30,7 @@ import stage
 from stage import W
 
 HOT_ACADEMY, HOT_AGAIN, HOT_REDO, HOT_THESIS0 = 10, 11, 12, 20
-ACADEMY = "plato"
+ACADEMY = "academy"
 CHAIR = "Hale"
 PANEL = [   # (who, the name said and shown, their part's questions, voice)
     ("Nora", "Nora, from outside the field", 2, "af_heart"),

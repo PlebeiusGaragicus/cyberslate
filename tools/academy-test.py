@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/plato-test.py — The Academy driven by taps on the Mac (rossini-host; no voice there, so it plays silent,
+"""tools/academy-test.py — The Academy driven by taps on the Mac (rossini-host; no voice there, so it plays silent,
 step by step via ›):
   Bookshelf Home -> tap book cover -> SeriesScreen (switch study mode Explore/Understand/Mastery) -> tap Lesson 01
   -> LessonOverview (contents) -> Begin lesson -> Lesson player:
@@ -8,7 +8,7 @@ step by step via ›):
     - step through every passage & multi-page quote via ›
     - on Thinking Pauses: Another way -> Hear it again (#191) -> Type to answer -> Back -> Continue
     - reach Socrates' questions at the end.
-Run: python3 -I tools/plato-test.py [BUILD_DIR/rossini-host]."""
+Run: python3 -I tools/academy-test.py [BUILD_DIR/rossini-host]."""
 import json
 import os
 import sys
@@ -18,8 +18,8 @@ from drive import Slate
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ARTS = [
-    json.load(open(os.path.join(ROOT, "pyapps/plato/artifacts", n), encoding="utf-8"))
-    for n in sorted(os.listdir(os.path.join(ROOT, "pyapps/plato/artifacts"))) if n.endswith(".json")
+    json.load(open(os.path.join(ROOT, "pyapps/academy/artifacts", n), encoding="utf-8"))
+    for n in sorted(os.listdir(os.path.join(ROOT, "pyapps/academy/artifacts"))) if n.endswith(".json")
 ]
 
 
@@ -58,7 +58,7 @@ PAUSE_RIGHT = (543, 956)   # Pause card right button (Continue / Skip)
 
 def main():
     host = sys.argv[1] if len(sys.argv) > 1 else None
-    s = Slate("plato", env={"PLATO_HEARD": "Why does that happen?|In my own words it means self-interest guides trade.|He wants security and gain."}, **({"host": host} if host else {}))
+    s = Slate("academy", env={"ACADEMY_HEARD": "Why does that happen?|In my own words it means self-interest guides trade.|He wants security and gain."}, **({"host": host} if host else {}))
     fails = []
     try:
         # 1. Bookshelf Home -> SeriesScreen
@@ -146,7 +146,7 @@ def main():
         if not s.logged("the end: Socrates' questions"): fails.append("never reached the end")
     finally:
         s.close()
-    print("plato-test: " + ("ok" if not fails else "FAILED: " + "; ".join(fails)))
+    print("academy-test: " + ("ok" if not fails else "FAILED: " + "; ".join(fails)))
     sys.exit(1 if fails else 0)
 
 

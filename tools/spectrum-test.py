@@ -78,7 +78,7 @@ def main():
         time.sleep(1)
         shot("4-coach")
         s.tap(*ACADEMY)
-        if not wait_for(s, "agora: an aporia to the Academy (spectrum)"): fails.append("To the Academy did nothing")
+        if not wait_for(s, "debate: an aporia to the Academy (spectrum)"): fails.append("To the Academy did nothing")
     finally:
         s.close()
         print("spectrum-test: " + ("ok" if not fails else "FAILED: " + "; ".join(fails)))

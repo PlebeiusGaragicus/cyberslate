@@ -220,7 +220,7 @@ def make_zoom_screen(kit_mod: Any, slate_mod: Any):
     W = DW - 2 * MARGIN
 
     class SceneZoomScreen(kit_mod.KitScreen):
-        name = "plato_scene_zoom"
+        name = "academy_scene_zoom"
 
         def __init__(self, app: Any, title: str, frame: Any, caption: str = "") -> None:
             super().__init__(app)

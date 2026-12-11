@@ -63,7 +63,7 @@ def main():
         time.sleep(0.5)
         shot("3-verdict")
         s.tap(*ACADEMY)
-        if not wait_for(s, "agora: an aporia to the Academy (exam)"): fails.append("To the Academy did nothing")
+        if not wait_for(s, "debate: an aporia to the Academy (exam)"): fails.append("To the Academy did nothing")
         time.sleep(2.5)   # (the toast's time)
         s.tap(*AGAIN)
         if not wait_for(s, "exam: welcome, 3 theses", 20, 2):

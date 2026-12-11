@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/bookmaker-test.py — Deterministic tests for the v2 compiler-pipeline lesson builder (bookmaker.py) and
-typed Thinking Pause support in pyapps/plato/talk.py & main.py.
+typed Thinking Pause support in pyapps/academy/talk.py & main.py.
 """
 import json
 import os
@@ -9,9 +9,9 @@ import sys
 import tempfile
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
-PLATO = os.path.join(TOOLS, "..", "pyapps", "plato")
+ACADEMY = os.path.join(TOOLS, "..", "pyapps", "academy")
 PY = os.path.join(TOOLS, "..", "py")
-sys.path[:0] = [PLATO, PY]
+sys.path[:0] = [ACADEMY, PY]
 
 import bookmaker as bm   # noqa: E402
 import talk              # noqa: E402
@@ -434,7 +434,7 @@ def test_end_to_end_compiler_and_surgical_repair(book: bm.Book, idx: bm.BookInde
 
 
 def test_real_epub_if_present():
-    epub = os.path.join(TOOLS, "..", "..", "lab", "plato", "books", "finite-and-infinite-games.epub")
+    epub = os.path.join(TOOLS, "..", "..", "lab", "academy", "books", "finite-and-infinite-games.epub")
     if not os.path.exists(epub): return
     book = bm.read_source(epub)
     idx = bm.BookIndex(book)
