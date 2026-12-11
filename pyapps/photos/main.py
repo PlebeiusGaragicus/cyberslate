@@ -1505,8 +1505,9 @@ class AlbumScreen(Screen):
             return
         if e.type == "tap" and e.hot == HOT_RIGHT and not L.is_local():
             al = L.album_of(L.cur_album)
-            dr = CreateDraft("freeform", "photo_color", project_name=al.title if al else "CyberSlate Studio")
-            dr.project_id = L.cur_album
+            dr = CreateDraft("freeform", "photo_color", project_name=al.title if al else "")
+            dr.project_id = L.cur_album if al else ""
+            dr.auto_project = not (dr.project_id or dr.project_name)
             self.app.push(CreateScreen, dr); return
         p = slate.pager_event(e, L.ppage, len(L.pfirst), PG_POP)
         if p is not None:
@@ -1933,8 +1934,9 @@ class View(Screen):
                 self.refine_on = False
                 dr = CreateDraft("freeform", ri.get("style") or "photo_color",
                                  parent_take={"id": q.id, "title": ri.get("title") or q.caption or "Image"},
-                                 project_name=ri.get("project_name") or "CyberSlate Studio")
+                                 project_name=ri.get("project_name") or "")
                 dr.project_id = ri.get("project_id") or ""
+                dr.auto_project = not (dr.project_id or dr.project_name)
                 self.app.push(CreateScreen, dr); return
             if e.hot == HOT_R_COMPOSE:
                 self.refine_on = False

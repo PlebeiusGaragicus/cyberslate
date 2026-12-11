@@ -200,7 +200,7 @@ def fmt_eta(sec):
 
 class CreateDraft:
     """Mutable working state for CreateScreen / OptionsScreen / StylePicker / AspectPicker / SketchScreen."""
-    def __init__(self, template="freeform", style="photo_color", parent_take=None, refs=None, project_name="CyberSlate Studio"):
+    def __init__(self, template="freeform", style="photo_color", parent_take=None, refs=None, project_name=""):
         tpl = next((t for t in DEFAULT_TEMPLATES if t["id"] == template), DEFAULT_TEMPLATES[0])
         self.template = tpl["id"]
         self.style = style
@@ -228,7 +228,8 @@ class CreateDraft:
         self.enhance_prompt = False
         self.verify = False
         self.project_id = ""
-        self.project_name = project_name or "CyberSlate Studio"
+        self.project_name = (project_name or "").strip()
+        self.auto_project = not (self.project_id or self.project_name)
         self.sketch_strokes = []
         self.sketch_pins = []
         self.sketch_id = ""
@@ -287,8 +288,12 @@ class CreateDraft:
         if tpl not in {t["id"] for t in DEFAULT_TEMPLATES}:
             tpl = "freeform"
         sty = d.get("style") if "style" in d else (b.get("style") or "photo_color")
-        dr = cls(tpl, sty, project_name=d.get("project_name") or b.get("project_name") or "CyberSlate Studio")
-        dr.project_id = d.get("project_id") or b.get("project_id") or ""
+        dr = cls(tpl, sty)
+        # Each new Create batch defaults to its own dedicated auto-named canvas
+        # (in-place additions stay on the existing batch via "+ Seeds" / "+ Make Another Prompt Variety").
+        dr.project_id = ""
+        dr.project_name = ""
+        dr.auto_project = True
         dr.intent = d.get("intent") or b.get("intent") or ""
         dr.title = b.get("title") or ""
         if d.get("width") and d.get("height"):
@@ -852,7 +857,14 @@ class OptionsScreen(Screen):
         # 3. Canvas / Album destination
         d.text(SANS, 8.5, MARGIN, y, GRAY, "ABVSTUDIO CANVAS / ALBUM")
         y += 28
-        pill(d, 81, MARGIN, y, w, 48, "Canvas: " + (dr.project_name or "CyberSlate Studio"), False, pt=9.8)
+        has_custom_canvas = bool(dr.project_name or (dr.project_id and not dr.auto_project))
+        if has_custom_canvas:
+            cw_canv = w - 130.0
+            c_lbl = "Canvas: " + self.app.fit_text(dr.project_name or "Existing canvas", SEMI, 9.8, cw_canv - 96)
+            pill(d, 81, MARGIN, y, cw_canv, 48, c_lbl, True, pt=9.8)
+            pill(d, 82, MARGIN + cw_canv + 10.0, y, 120.0, 48, "Auto", False, pt=9.5)
+        else:
+            pill(d, 81, MARGIN, y, w, 48, "Canvas: New canvas (auto)", False, pt=9.8)
         y += 68
 
         # 4. Seed lock (always available)
@@ -978,10 +990,25 @@ class OptionsScreen(Screen):
             return
         if e.hot == 81:
             def save_proj(txt):
-                dr.project_name = txt or "CyberSlate Studio"
+                clean = (txt or "").strip()
+                dr.project_name = clean
                 dr.project_id = ""
+                dr.auto_project = not bool(clean)
                 self.app.redraw(RD_FAST)
-            self.app.push(PromptEditScreen, "Canvas / Album Name", dr.project_name, save_proj, "Images land on this ABVStudio canvas.", True)
+            self.app.push(
+                PromptEditScreen,
+                "Canvas Name",
+                dr.project_name,
+                save_proj,
+                "Leave blank for a new canvas per batch (AI title + ID), or type a canvas name.",
+                True,
+            )
+            return
+        if e.hot == 82:
+            dr.project_name = ""
+            dr.project_id = ""
+            dr.auto_project = True
+            self.app.redraw(RD_FAST)
 
 
 ParamsScreen = OptionsScreen
@@ -1556,14 +1583,18 @@ class SendingPopup(Screen):
         self._say("Uploading your sketch…")
         payload = {"title": dr.title or (dr.intent[:40] if dr.intent else "Composition"), "width": dr.width,
                    "height": dr.height, "strokes": dr.sketch_strokes, "pins": dr.sketch_pins,
-                   "project_id": dr.project_id, "project_name": dr.project_name}
+                   "project_id": dr.project_id, "project_name": dr.project_name,
+                   "new_project": bool(dr.auto_project and not dr.project_id and not dr.project_name)}
 
         def done(ok, data, err):
             if not ok or not isinstance(data, dict) or not data.get("sketch_id"):
                 self._fail(err or "The sketch couldn't be uploaded")
                 return
             dr.sketch_id = data["sketch_id"]
-            if data.get("project_id") and not dr.project_id: dr.project_id = data["project_id"]
+            if data.get("project_id") and not dr.project_id:
+                dr.project_id = data["project_id"]
+                if data.get("auto_project"):
+                    dr.auto_project = True
             dr.sketch_dirty = False
             self._send()
         self.app.L.ensure_net().studio_create_sketch(payload, done)
@@ -1729,6 +1760,7 @@ class CreateScreen(Screen):
             "pins": dr.sketch_pins,
             "project_id": dr.project_id,
             "project_name": dr.project_name,
+            "new_project": bool(dr.auto_project and not dr.project_id and not dr.project_name),
         }
         def done(ok, data, err):
             if not ok or not isinstance(data, dict) or not data.get("sketch_id"):
@@ -1740,6 +1772,8 @@ class CreateScreen(Screen):
             dr.sketch_id = data["sketch_id"]
             if data.get("project_id") and not dr.project_id:
                 dr.project_id = data["project_id"]
+                if data.get("auto_project"):
+                    dr.auto_project = True
             dr.sketch_dirty = False
             then_fn()
         self.app.L.ensure_net().studio_create_sketch(payload, done)
@@ -1810,6 +1844,8 @@ class CreateScreen(Screen):
             "sketch_mode": eff_sketch_mode,
             "project_id": dr.project_id,
             "project_name": dr.project_name,
+            "new_project": bool(dr.auto_project and not dr.project_id and not dr.project_name),
+            "auto_name_project": bool(dr.auto_project and dr.project_id),
         }
         return comp, batch
 
@@ -1938,7 +1974,8 @@ class CreateScreen(Screen):
 
         # ---- Subtle Options summary strip (tappable -> Options) ----
         q_lbl = "Fast Drafts" if dr.fast else "Full Quality"
-        meta = "Model: %s · %s · %s" % (engine_label(dr.engine), q_lbl, dr.project_name[:22])
+        canv_lbl = dr.project_name[:22] if dr.project_name else "New canvas"
+        meta = "Model: %s · %s · %s" % (engine_label(dr.engine), q_lbl, canv_lbl)
         d.text_box(SANS, 8.8, MARGIN, y, w, 32, CENTRE, DARK, self.app.fit_text(meta, SANS, 8.8, w))
         d.hot_plain(HOT_RIGHT, MARGIN, y, w, 34)
         y += 42
@@ -2540,7 +2577,7 @@ class BatchScreen(Screen):
             parts = [eng]
         if b.get("sketch_mode"):
             sm = b["sketch_mode"]
-            parts.append("Medium sketch" if sm.startswith("control_") else ("All 5 sketch" if sm == "compare_all" else "Loose sketch"))
+            parts.append("Strict sketch" if sm == "control_turbo_strict" else ("Medium sketch" if sm.startswith("control_") else ("All 5 sketch" if sm == "compare_all" else "Loose sketch")))
         done, tot = int(b.get("done") or 0), int(b.get("total") or 0)
         active = int(b.get("active") or 0)
         if active:

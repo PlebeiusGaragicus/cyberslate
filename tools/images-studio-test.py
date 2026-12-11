@@ -244,8 +244,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 "by": "Qwen4 MoE", "seconds": 1.1,
             })
         elif p == "/photos/studio/sketches":
+            auto_p = bool(body.get("new_project")) or (not body.get("project_id") and not body.get("project_name"))
+            pid_out = "p_auto1" if auto_p else (body.get("project_id") or "p1")
             self.send_json(201, {
-                "sketch_id": "sk1", "node_id": "nsk1", "project_id": "p1",
+                "sketch_id": "sk1", "node_id": "nsk1", "project_id": pid_out,
+                "project_name": ("Composition · " + pid_out[:4]) if auto_p else (body.get("project_name") or "CyberSlate Studio"),
+                "auto_project": auto_p,
                 "width": body.get("width", 768), "height": body.get("height", 1024),
                 "stroke_count": len(body.get("strokes") or []),
                 "pins": body.get("pins") or [],
@@ -322,9 +326,10 @@ check("2. Auto Qwen4 compile sends engine=auto, varieties=3, spread=attempts & p
       comp_call is not None and comp_call.get("engine") == "auto" and comp_call.get("varieties") == 3
       and comp_call.get("spread") == "attempts"
       and any("yellow umbrella" in (r.get("note") or "") for r in (comp_call.get("refs") or [])), comp_call)
-check("3. Queue submits 3 varieties × 2 seeds grouped batch",
+check("3. Queue submits 3 varieties × 2 seeds grouped batch with fresh auto canvas",
       batch_call is not None and batch_call.get("varieties") == 3 and batch_call.get("seeds") == 2
-      and batch_call.get("engine_requested") == "auto", batch_call)
+      and batch_call.get("engine_requested") == "auto"
+      and batch_call.get("new_project") is True and batch_call.get("project_name") == "", batch_call)
 check("4. Grouped BatchScreen polls /studio/batches/b1",
       any(m == "GET" and p == "/photos/studio/batches/b1" for m, p, _ in calls), calls[-6:])
 
@@ -369,8 +374,9 @@ n_compile = sum(1 for m, p, _ in calls if p == "/photos/studio/compile")
 s.tap(608, 960, wait=1.8)    # Queue again with Medium sketch adherence!
 edit_sub = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/submit"][-1]
 edit_batch = edit_sub.get("batch") or {}
-check("10. Batch Edit restores sketch/draft & toggles Medium adherence (sent whole: /studio/submit)",
+check("10. Batch Edit restores sketch/draft, toggles Medium adherence & requests fresh auto canvas",
       edit_batch.get("sketch_mode") == "control_turbo_loose" and "Mara" in (edit_batch.get("intent") or "")
+      and edit_batch.get("new_project") is True and edit_batch.get("project_id") == ""
       and (edit_sub.get("compile") or {}).get("sketch_mode") == "control_turbo_loose"
       and sum(1 for m, p, _ in calls if p == "/photos/studio/compile") == n_compile, edit_sub)
 s.tap(470, 664, wait=1.2)   # See progress: the sending, then its batch
@@ -405,12 +411,15 @@ s.tap(608, 960, wait=1.8)     # Queue -> uploads auto-saved sketch + Strict + st
 sk_calls = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/sketches"]
 last_sub = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/submit"][-1]
 last_comp = last_sub.get("compile") or {}
-check("12. SketchScreen auto-save + Strict lock + Variations w/ Vary by… steering",
+last_batch = last_sub.get("batch") or {}
+check("12. SketchScreen auto-save + Strict lock + Variations w/ Vary by… + auto canvas rename",
       len(sk_calls) > n_sk and len(sk_calls[-1].get("strokes") or []) >= 1
+      and sk_calls[-1].get("new_project") is True
+      and last_batch.get("project_id") == "p_auto1" and last_batch.get("auto_name_project") is True
       and last_comp.get("sketch_mode") == "control_turbo_strict"
       and last_comp.get("spread") == "explore"
       and "camera vantage point" in (last_comp.get("direction") or "").lower(),
-      (sk_calls[-1:] if sk_calls else [], last_comp))
+      (sk_calls[-1:] if sk_calls else [], last_comp, last_batch))
 
 s.close()
 shutil.rmtree(TMP, ignore_errors=True)
