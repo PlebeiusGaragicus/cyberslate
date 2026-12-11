@@ -1525,7 +1525,7 @@ static int dev_has_aap(const char *addr)
 	while (fgets(l, sizeof l, f)) {
 		if (l[0] == '[')
 			in = !strncasecmp(l, want, strlen(want));
-		else if (in && !strncmp(l, "Services", 8)) {
+		else if (in && !strncmp(l, "Service", 7)) {
 			if (strcasestr(l, "2a72e02b-7b99-778f-014d-ad0b7221ec74") ||
 			    strcasestr(l, "74ec2172-0bad-4d01-8f77-997b2be0722a")) {
 				found = 1;
@@ -1567,6 +1567,34 @@ static int aap_set_anc(int mode)
 	return rc;
 }
 
+int BTA_JvL2capConnect(int conn_type, uint16_t sec_mask, int role, const void *ertm_info,
+		       uint16_t remote_psm, uint16_t rx_mtu, void *cfg,
+		       const uint8_t *peer_bd_addr, void *p_cback, void *user_data)
+{
+	static int (*real)(int, uint16_t, int, const void *, uint16_t, uint16_t, void *, const uint8_t *, void *, void *);
+
+	if (!real)
+		real = (int (*)(int, uint16_t, int, const void *, uint16_t, uint16_t, void *, const uint8_t *, void *, void *))
+			lib_sym("BTA_JvL2capConnect");
+	if (!real || (void *)real == (void *)BTA_JvL2capConnect)
+		return 1;
+	uint8_t basic_ertm[10] = {0, 1, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10};
+
+	if (remote_psm == AAP_PSM) {
+		/* Apple AAP on PSM 0x1001 requires L2CAP Basic Mode; Bluedroid's btsock forces ERTM,
+		 * and passing ertm_info=NULL skips GAP_ConnOpen's allowed_modes init (leaving it 0). */
+		if (ertm_info)
+			memcpy(basic_ertm, ertm_info, sizeof basic_ertm);
+		basic_ertm[0] = 0;	/* L2CAP_FCR_BASIC_MODE */
+		basic_ertm[1] = 1;	/* L2CAP_FCR_CHAN_OPT_BASIC */
+		say("aap: forcing L2CAP Basic Mode for psm 0x%x (mtu 672)", remote_psm);
+		ertm_info = basic_ertm;
+		cfg = NULL;
+		rx_mtu = 672;
+	}
+	return real(conn_type, sec_mask, role, ertm_info, remote_psm, rx_mtu, cfg, peer_bd_addr, p_cback, user_data);
+}
+
 static int aap_connect_l2cap(const bdaddr_t *a, int flags)
 {
 	static int (*l2cap_conn)(const bdaddr_t *, int, int *, int, int);
@@ -1592,8 +1620,11 @@ static int aap_connect_l2cap(const bdaddr_t *a, int flags)
 	uint8_t b1[32], b2[32];
 	int32_t ch = 0;
 
-	if (poll(&pf, 1, 5000) <= 0 || read(fd, b1, sizeof b1) != 4) {
-		say("aap: connect timeout/short chan read");
+	int pr1 = poll(&pf, 1, 5000);
+	ssize_t n1 = pr1 > 0 ? read(fd, b1, sizeof b1) : -2;
+
+	if (n1 != 4) {
+		say("aap: connect chan read failed (poll=%d n=%zd errno=%d)", pr1, n1, errno);
 		close(fd);
 		return -1;
 	}
