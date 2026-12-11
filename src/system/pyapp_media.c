@@ -442,7 +442,7 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	pa_log(a, "record: started (%s s at most)", maxs);
 }
 static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep) {
-	audio_quiet(a->id);
+	audio_claim(a->id, 0);
 	if (bt_state() == 1 && headset_calls() == 1) {
 		pa_log(a, "play: headphones on HFP (A2DP idle): reconnecting");
 		snd_say(a, "play", "wait", "Reconnecting headphones…", 1);
@@ -478,7 +478,7 @@ void pa_snd_play_ctl(PyApp *a, const char *l, const jtok *t) {	int o = json_get(
 	if (ply_app != a || !helper_running(&snd_ply) || o < 0) return;
 	if (json_eq(l, t, o, "seek")) helper_sendf(&snd_ply, "go 0 %ld", x < 0 ? 0L : (long)x), ply_ms = x;
 	else if (json_eq(l, t, o, "pause")) helper_sendf(&snd_ply, "pause"), ply_paused = 1, ply_paused_at = now_ms();
-	else if (json_eq(l, t, o, "resume")) helper_sendf(&snd_ply, "resume"), ply_paused = 0;
+	else if (json_eq(l, t, o, "resume")) audio_claim(a->id, AUDIO_PYAPP), helper_sendf(&snd_ply, "resume"), ply_paused = 0;
 	else if (json_eq(l, t, o, "rate") && x >= 0.5 && x <= 4) helper_sendf(&snd_ply, "rate %.2f", x);
 }
 /* ---- the instrument (2026-12-03, the user's music app: "touch on certain spots on the screen and you get music out
@@ -535,7 +535,7 @@ void pa_snd_tone_cmd(PyApp *a, const char *l, const jtok *t) {	static char c[163
 		if (mic_app || dictate_state() > 0) { snd_say(a, "tone", "err", "A recording is on: stop it first", 1); return; }
 		if (call_busy()) { snd_say(a, "tone", "err", "A call is on", 1); return; }
 		pa_tone_stop();
-		audio_quiet(a->id);
+		audio_claim(a->id, 0);
 		char *const av[] = {(char *)tone_cmd, NULL};
 		if (!helper_start(&snd_tone, av, NULL)) { snd_say(a, "tone", "err", "The instrument didn't start", 1); return; }
 		helper_watch(&snd_tone, tone_poll);
@@ -847,7 +847,7 @@ void pa_snd_speak(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l,
 	if (other_audio()) pa_spk_owner = NULL;   /* (a player started since: it is quieted first, as for any new sound) */
 	int append = ai >= 0 && json_int(l, t, ai) && pa_spk_owner == a && spk_first > 0 && parts;
 	if (pa_spk_owner == a) { if (!append && speak_busy()) speak_stop(); }   /* (its own: the new text instead, or after it) */
-	else audio_quiet(a->id);                          /* (another app's speaking hears "end": pyapp_sound_quiet) */
+	else audio_claim(a->id, 0);                       /* (another app's speaking hears "end": pyapp_sound_quiet) */
 	pa_spk_owner = a;
 	if (bi >= 0) pa_spk_btn = (int)json_int(l, t, bi);
 	double r = rt >= 0 ? strtod(l + t[rt].start, NULL) : 1;

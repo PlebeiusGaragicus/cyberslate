@@ -361,6 +361,7 @@ static void pn_play(int on) {   /* (the mix must have something in it to play) *
 	if (on && !mx.n) { set_note("Tap a sound to start"); return; }
 	if (on && out_state == 0) { out_want = 1, out_card(0); return; }   /* (nothing to hear it with) */
 	if (on) {
+		audio_claim("pinknoise", AUDIO_PINKNOISE);
 		if (!hp_spawn()) { set_note(pinknoise_cmd ? "The sound didn't start" : "No sound on this Kindle"); playing = 0; return; }
 		if (fading) fading = 0;
 		say("gain %.4f", vol_gain());

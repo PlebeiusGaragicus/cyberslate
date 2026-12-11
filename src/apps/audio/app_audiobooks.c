@@ -330,6 +330,7 @@ static void out_card(int lost);
 static void ab_go(int file, double ms);
 /* the book playing: from its place (or the start, if it was finished) */
 static void play_book(const AbBook *b) {
+	audio_claim(host ? host->dir : "audiobooks", AUDIO_ABOOK);
 	save_place(1);
 	pl_kill();
 	if (b != &pb) {   /* (another book; Play on a stopped one is pb itself) */
@@ -373,6 +374,7 @@ static void ab_pause(int on) {
 		if (fade_from > 0) fade_from = 0, pl_send("gain %.4f", vol_gain());
 		save_place(1);
 	} else if (!on && playing == 2) {
+		audio_claim(host ? host->dir : "audiobooks", AUDIO_ABOOK);
 		if (paused_at > 0 && now_ms() - paused_at > 5 * 60000.0) {   /* (a long pause: back 5 s, to pick up the thread) */
 			double e = abook_elapsed(&pb) - 5000;
 			int f;

@@ -312,12 +312,15 @@ static void *out_main(void *arg) {
 /* the mixer stream, 16-bit mono at the voice's rate. After audio_flushStream it takes ~0.8 s more and then refuses
  * (audio_playWaveSamples blocks 3 s, rc 3: tts-bench, 2026-11-04), so a stop closes it and opens a new one */
 /* Bluetooth headphones sometimes stayed silent until their volume was changed (the user, 2026-11-04): a new stream
- * with the headphones' absolute volume out of step. The Kindle's speakerVolume (audiomgrd) nudged a step down and back,
- * as a volume press does, whenever a stream opens (in the background: never holds up the audio) */
+ * with the headphones' absolute volume out of step. Note audiomgrd's asymmetric LIPC scale (verified 2026-12-10 in
+ * audiomgrd @ 0x2646e): get returns 10..80, while set takes 1..8 and multiplies by 10 (clamping any input > 7 to 80,
+ * which maps to AlgoRampGain table[155] = 5.0119x / +14.0 dB and hard-clips >40% of samples on full-scale music!).
+ * Setting 5 gives OutputStreamVolume=50 -> table[125] = 0.8912x (-1.00 dB): 0% clipping with 1 dB headroom before
+ * Speex resampling + SBC. Nudge 4 -> 5 (-i int) whenever a stream opens (in the background: never holds up audio). */
 static void volume_nudge(void) {
 	if (system("( v=$(lipc-get-prop com.lab126.audiomgrd speakerVolume 2>/dev/null); case \"$v\" in ''|*[!0-9]*) exit 0;; esac; "
-		   "d=$((v > 0 ? v - 1 : v + 1)); lipc-set-prop com.lab126.audiomgrd speakerVolume $d; "
-		   "lipc-set-prop com.lab126.audiomgrd speakerVolume $v ) >/dev/null 2>&1 &") != 0) {}
+		   "lipc-set-prop -i com.lab126.audiomgrd speakerVolume 4; "
+		   "lipc-set-prop -i com.lab126.audiomgrd speakerVolume 5 ) >/dev/null 2>&1 &") != 0) {}
 }
 #elif AUDIO_SHARED_PART == 4
 /* ---- the clicks (2026-11-13): a short sound for a tap on the screen's play/pause/skip (the user: "when I tap the screen

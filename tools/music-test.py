@@ -5,7 +5,8 @@ tools/music-test.py — Music (pyapps/music, 2026-12-08) on the Mac by real taps
   the library is read from music/library (artist and title from the name, by artist); a tap on a song plays it (kept
   playing when closed), its length is kept; its end plays the next; a headphone Next skips; the mini player's ⏯
   pauses (the place kept); Now Playing opens from it; Shuffle plays everything in a random order; ✕ closes the app and
-  it stays up while it plays, and the next song starts with no screen open.
+  it stays up while it plays, and the next song starts with no screen open; opening Podcasts and tapping Play stops
+  Music cleanly (audio_claim) so only Podcasts plays.
 Usage: python3 -I tools/music-test.py [BUILD_DIR/rossini-host]
 """
 import json, os, shutil, sys, tempfile, time
@@ -77,6 +78,13 @@ q = state().get("queue", [])
 check("Shuffle plays all of them", len(q) == 5 and state().get("shuffle") is True and "(1 of 5)" in applog())
 s.tap(44, 44, 2.0)     # ✕: the app closes while it plays
 check("closed while it plays: it stays up", "closed, still working: staying up" in applog() and wait_for(lambda: "(2 of 5)" in applog()) and not s.logged("closed, and it didn't end by itself"))
+# Open Podcasts from Apps (row 2 col 3: x=466, y=324) and tap its header mini-player Play while Music is playing
+s.tap(466, 324, 1.2)
+check("Podcasts opens from Apps while Music plays in background", s.logged("open podcasts"))
+s.tap(415, 44, 1.5)
+check("Podcasts playback claims audio and stops Music",
+      wait_for(lambda: s.logged("podcasts: claiming the audio") and "another sound took the headphones" in applog(), 4.0)
+      and s.logged("audiobooks: playing "))
 print(s.logtext()[-2500:], applog()[-2000:]) if not all(ok) else None
 s.close()
 shutil.rmtree(tmp, ignore_errors=True)

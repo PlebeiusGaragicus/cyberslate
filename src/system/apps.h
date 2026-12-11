@@ -86,6 +86,16 @@ void podcasts_quit(void);
 const char *podcasts_open_at(const char *id, double ms);
 const char *podcasts_resume(const char *id, int play);
 
+/* Exclusive audio playback claim (cyberslate.c): stops every other C and Python player before starting/resuming */
+enum {
+	AUDIO_ABOOK     = 1u << 0,   /* Audiobooks / Podcasts (app_audiobooks.c) */
+	AUDIO_READER    = 1u << 1,   /* Read Along Listen (app_reader.c) */
+	AUDIO_SPEAK     = 1u << 2,   /* Agent / shared read-aloud (speak.c) */
+	AUDIO_PINKNOISE = 1u << 3,   /* Pink Noise (app_pinknoise.c) */
+	AUDIO_PYAPP     = 1u << 4,   /* Python apps (pyapp_media.c) */
+};
+void audio_claim(const char *who, unsigned keep);
+
 /* Bitchat (app_bitchat.c) */
 extern Screen bitchat_screen, bitchat_dm_screen, bitchat_name_screen;
 extern const char *bitchat_cmd;

@@ -181,6 +181,9 @@ start)
 	done
 	[ $i -lt 6 ] || note "start: rossini-hfp didn't take init (no microphone): $(grep ' err init' /var/tmp/rossini-hfp.log | tail -1)"
 	in_step start wake
+	# Lock audiomgrd digital gain to step 5 -> OutputStreamVolume=50 (table[125] = 0.8912x / -1.00 dB, 0% clipping;
+	# note set takes 1..8 and clamps >7 to 80 = +14.0 dB hard clipping)
+	lipc-set-prop -i com.lab126.audiomgrd speakerVolume 5 >/dev/null 2>&1 || true
 	note "start: ours runs ($(cat $PIDF)), Hands-Free on"
 	;;
 stop)

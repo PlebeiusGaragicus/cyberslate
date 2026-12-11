@@ -1044,6 +1044,7 @@ static void listen_restart(int word) {   /* forget what the voice has and read f
 static void listen_from_page(void) { listen_restart(page_first_word(rpage + 1)); }
 static void listen_start(void) {
 	if (!reader_tts_cmd || !rlay) return;
+	audio_claim("reader", AUDIO_READER);
 	set_foot(1);   /* (before listening: the same paragraph on a page with room for the footer's controls) */
 	tts_err[0] = 0;
 	if (!tts_spawn()) { snprintf(tts_err, sizeof(tts_err), "The voice didn't start"); return; }
@@ -1094,6 +1095,7 @@ void reader_release(void) {
 static void listen_pause(int on) {
 	if (!listening || (listening == 2) == on) return;
 	if (!on && out_state == 0) { out_want = 1; out_card(0); return; }   /* (nothing to hear it with: the card) */
+	if (!on) audio_claim("reader", AUDIO_READER);
 	tts_send(on ? "pause" : "resume");
 	listening = on ? 2 : 1;
 	pl_light_sync();

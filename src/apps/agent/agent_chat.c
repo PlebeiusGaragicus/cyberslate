@@ -1802,6 +1802,7 @@ static void tts_voice_chosen(const char *id) {   /* (the picker's tap) kept, and
 		logm("bookchat: read aloud in %s (%s)", voice_label(tts_voice), tts_voice);
 	}
 	tts_voice_apply();
+	audio_claim("agent", AUDIO_SPEAK);
 	speak_stop();
 	speak_say(TTS_SAMPLE, strlen(TTS_SAMPLE));
 }
@@ -1863,6 +1864,7 @@ static void tts_feed(void) {   /* the sentences complete since the last time, to
 	int q;
 	char *md = turn_answer(&q);
 	if (q != tts_turn) {   /* (a new question: its answer from the start, in the Agent's voice: Voice mode's samples use speak.c too) */
+		audio_claim("agent", AUDIO_SPEAK);
 		speak_stop(), tts_turn = q, tts_at = 0;
 		if (tts_rate >= 0) tts_voice_apply(), speak_rate(TTS_RATES[tts_rate]);
 	}

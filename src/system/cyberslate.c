@@ -47,7 +47,19 @@ void audio_quiet(const char *who) {
 	reader_release();       /* (Read Along's Listen) */
 	speak_close();          /* (the Bot's read-aloud) */
 	pinknoise_release();
-	pyapp_sound_quiet();    /* (a Python app's: Journal playing a voice memo) */
+	pyapp_sound_quiet();    /* (a Python app's: Journal playing a voice memo, Music) */
+}
+/* (apps.h, 2026-12-10) a media player starts or resumes playback: every other player (C and Python) lets go so two
+ * players never mix over each other or fight for AVRCP headphone buttons, and quiet_was is cleared (an explicit
+ * player switch must not make a later call/recording's audio_back resume an older player). */
+void audio_claim(const char *who, unsigned keep) {
+	quiet_was = 0;
+	logm("%s: claiming the audio", who);
+	if (!(keep & AUDIO_ABOOK)) audiobooks_release();
+	if (!(keep & AUDIO_READER)) reader_release();
+	if (!(keep & AUDIO_SPEAK)) speak_close();
+	if (!(keep & AUDIO_PINKNOISE)) pinknoise_release();
+	if (!(keep & AUDIO_PYAPP)) pyapp_sound_quiet();
 }
 
 /* the watcher's (watch.c watch_started, 2026-11-13): the headphones' Play while no app of ours is up, `launch.sh resume`
