@@ -350,6 +350,7 @@ Each base's docstring says what to set and what to override:
 | `kit.Confirm`, `kit.trash_button` | a delete: a small bin, a card that asks before anything goes (the slate's rule since 2026-12-02) | Journal's entries and its card after a recording |
 | `kit.TwoTap` | a delete that asks by a second tap on the same button (the older way) | Calendar's Deletes |
 | `kit.KitScreen` | what they share: `back()`, `tap(hot, e)`, `other(e)` | |
+| `study.App`, `study.Registry`, `study.SkillsScreen`, `study.ProblemScreen`, `study.SolutionScreen`, `study.LessonsScreen`, `study.LessonScreen`, `study.AskScreen` (`py/study.py`, 2026-12-11) | a practice app: skills by level whose makers build a problem and its worked solution from the same draws, a streak a skill, lessons and asked explainers as scenes on the board | Math, Logic |
 
 A screen that is none of these (a month grid, a game) is a plain `slate.Screen`.
 

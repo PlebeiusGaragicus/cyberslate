@@ -1,16 +1,14 @@
 """
-ask.py — a math question made into an explainer: a model writes a scene (py/scene.py: manim's Python, read by ast,
-nothing executed), the scene is run here, and if lines fail their errors go back to the model once for the whole scene
-again. The scene's narration is its subcaptions (read aloud by py/voiceover.py). The model: the app's setting (the Studio's own
+ask.py — a math question made into an explainer: what the model is told (SYSTEM). It writes a scene (py/scene.py:
+manim's Python, read by ast, nothing executed); py/study.py's explain() runs it and sends its errors back once for the
+whole scene again. The scene's narration is its subcaptions (read aloud by py/voiceover.py). The model: the app's setting (the Studio's own
 by default).
 
     explain(app, "Why is 0.999… = 1?", model, progress(note), done(ok, code_or_why))
 """
 import os
-import re
-import threading
 
-import scene
+import study
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -49,13 +47,6 @@ An example, the whole of one:
 {example}
 ```"""
 
-FIX = """Your scene, tried on the board, had these problems (a failed line was left out; "(layout)": things drawn on top
-of one another or off the board, after that many plays):
-{errors}
-Write the whole scene again with those fixed, as one ```python block, the same title and line. Make room: put a new
-line below the last (next_to(…, DOWN)), or clear the board for a new idea (self.play(FadeOut(*self.mobjects)))."""
-
-
 def system() -> str:
     try:
         with open(os.path.join(HERE, "lessons", "limits.py")) as f: ex = f.read().strip()
@@ -63,59 +54,9 @@ def system() -> str:
     return SYSTEM.replace("{example}", ex)
 
 
-def code_of(text: str) -> str:
-    m = re.findall(r"```(?:python|py)?\s*\n(.*?)```", text, re.S)
-    if m: return max(m, key=len).strip() + "\n"
-    return text.strip() + "\n" if "self.play" in text else ""
+FIX, code_of = study.FIX, study.code_of   # (the round of fixes and the scene's block: every such app's; tools/math-ask-try.py)
 
 
 def explain(app, q: str, model: str, progress, done) -> None:
     """Ask the model for an explainer of Q, run it, send its errors back once: DONE(True, code) or (False, why)."""
-    conv = [{"role": "user", "content": "Make an explainer for: " + q}]
-    sysp = system()
-    state = {"round": 0, "text": ""}
-
-    def ask_model():
-        state["text"] = ""
-        app.llm_turn({"model": model, "system": sysp, "messages": conv, "max_tokens": 8000, "effort": "none"}, on)
-
-    def on(what, v):
-        if what == "text":
-            state["text"] += v
-            n = state["text"].count("self.play")
-            progress(("Writing the explainer…" if state["round"] == 0 else "Fixing what didn't work…") +
-                     (" %d animation%s so far" % (n, "" if n == 1 else "s") if n else ""))
-        elif what == "message": conv.append(v)
-        elif what == "err": done(False, "The model didn't answer: %s" % v)
-        elif what == "done":
-            code = code_of(state["text"])
-            if not code: done(False, "The model's answer had no scene in it. Try asking again."); return
-            progress("Trying it out on the board…")
-            check(code)
-
-    def check(code):
-        box = {"sc": None}
-
-        def run():
-            sc = scene.Scene(aspect=1.0)
-            try: sc.run(code)
-            except Exception as e: sc.errors.append("the scene stopped: %s" % e)
-            box["sc"] = sc
-        threading.Thread(target=run, daemon=True).start()
-
-        def wait():
-            sc = box["sc"]
-            if sc is None: app.after(0.3, wait); return
-            plays = sc.n_play
-            bad = sc.errors[:12] + ["(layout) " + w for w in sc.warnings[:8]]
-            if bad and state["round"] == 0:
-                state["round"] = 1
-                conv.append({"role": "user", "content": FIX.replace("{errors}", "\n".join(bad))})
-                progress("Some lines didn't work: asking for a fix…")
-                ask_model()
-                return
-            if plays == 0: done(False, "The explainer came out empty (%s). Try asking again." % ("; ".join(sc.errors[:2]) or "no animation"))
-            else: done(True, code)
-        app.after(0.3, wait)
-
-    ask_model()
+    study.explain(app, q, model, system(), progress, done)

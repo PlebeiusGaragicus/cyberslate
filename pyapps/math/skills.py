@@ -4,6 +4,7 @@ the same random numbers (Khan Academy's khan-exercises idea, written fresh: docs
 shown is right by construction. No model solves anything here.
 
     p = make("hs-both-sides", seed)     # a Problem: question, the problem's TeX parts, answer, choices, steps
+                                        # (make, skill, by_id, SKILLS: the registry's, py/study.py)
     p.check("7/2")                      # (True, "") or (False, why: a usual mistake's words, or "")
     solution_code(p, hints=False)       # the steps as a scene (py/scene.py): the problem's line at the top, each step's
                                         # sentence beside the line it gives, a copy of the line above flying down to it
@@ -17,6 +18,8 @@ import math
 import random
 import re
 import zlib
+
+import study
 
 LEVELS = ["Middle school", "High school", "College"]
 
@@ -206,28 +209,9 @@ def parse(typed: str, kind: str):
 
 # ---- the skills ----------------------------------------------------------------------------------------------------
 
-SKILLS = []   # (id, level, unit, title, maker)
-
-
-def skill(id, level, unit, title):
-    def wrap(fn):
-        SKILLS.append((id, level, unit, title, fn))
-        return fn
-    return wrap
-
-
-def by_id(id):
-    return next(s for s in SKILLS if s[0] == id)
-
-
-def make(id, seed=None):
-    """A problem of skill ID (the same SEED, the same problem)."""
-    r = random.Random(seed)
-    fn = by_id(id)[4]
-    for _ in range(200):
-        p = fn(r)
-        if p is not None: p.skill, p.seed = id, seed; return p
-    raise RuntimeError("skill %s: no problem in 200 draws" % id)
+REG = study.Registry(LEVELS)   # (the skills, in the order declared below: study.Skill(id, level, unit, title, make))
+SKILLS = REG.all
+skill, by_id, make = REG.skill, REG.by_id, REG.make
 
 
 def nz(r, lo, hi, other_than=()):
