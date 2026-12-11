@@ -64,7 +64,7 @@ int battery_now(int *c, int *charging) {
 	return 1;
 }
 /* the battery, centred at CX, CY, W wide (the nub outside), H high */
-static void battery_icon(double cx, double cy, double w, double h, int level, int charging) {
+void draw_battery_icon(double cx, double cy, double w, double h, int level, int charging) {
 	double x = cx - w / 2 - 2, y = cy - h / 2, t = h > 18 ? 2.6 : 2.2, nub = h * 0.18 + 1;
 	round_frame(x, y, w, h, 3.5, t, BLACK);
 	fill_rect(x + w + 1, cy - h * 0.22, nub, h * 0.44, BLACK);
@@ -128,7 +128,7 @@ static void draw_slot(double x, double y, double w, double h) {
 	 * control center's tiles go. Bitchit: Wi-Fi over the battery, Bluetooth over SSH */
 	double wx = status_bt_first ? b : a, btx = status_bt_first ? a : b;
 	wifi_arcs(wx - 22, y - 6, 44, 44);
-	if (cap > -2) battery_icon(a, low, 30, 14, cap, chg);
+	if (cap > -2) draw_battery_icon(a, low, 30, 14, cap, chg);
 	int bt = bt_state();
 	int g = bt == 1 || bt == 2 ? BLACK : bt == 3 || bt == 4 ? LIGHT : GRAY;
 	icon_bluetooth(btx, y + 14, 32, g);
@@ -732,7 +732,7 @@ static void c_draw(void) {
 		 * press inverts its box */
 		double c0 = x + 18, c1 = c0 + TILE_W + TILE_GAP, c2 = c1 + TILE_W + TILE_GAP, vy = ry + 6, vh = ROW_H - 12;
 		round_frame(c0, vy, TILE_W, vh, 18, 2, LIGHT);   /* Battery */
-		battery_icon(c0 + 40, vy + vh / 2, 46, 22, cap, chg);
+		draw_battery_icon(c0 + 40, vy + vh / 2, 46, 22, cap, chg);
 		batt_lines(t, sizeof(t), sub, sizeof(sub), 1);
 		double tx = c0 + 78, tw = c0 + TILE_W - 10 - tx;
 		fit_text(sub, sizeof(sub), SANS, 9.5, tw);
@@ -770,7 +770,7 @@ static void c_draw(void) {
 			fill_rect(x + 126, ry + 14, 1.5, ROW_H - 28, LIGHT);
 			bx = x + 128;
 		}
-		battery_icon(bx + 52, ry + ROW_H / 2, 46, 22, cap, chg);
+		draw_battery_icon(bx + 52, ry + ROW_H / 2, 46, 22, cap, chg);
 		batt_lines(t, sizeof(t), sub, sizeof(sub), 0);
 		double tx = bx + 104, tw = x + PW - 60 - tx;
 		fit_text(sub, sizeof(sub), SANS, 10, tw);

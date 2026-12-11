@@ -18,7 +18,8 @@
  * Its events (the shell's watcher child, prog_watch_main → headset_watch_main: inotify on rossini-hfp's log, no
  * polling) come as `headset N` to headset_event: 1 something changed (redraw what shows it), 2 the headset's
  * voice-assistant press (headset_voice, set by cyberslate.c: a voice memo in Journal).
- * Previews: KAPPS_HEADSET="VOLUME BATTERY CALLS KIND" (0–127, 10–100, 0|1, the device class; -1 not told).
+ * Previews: KAPPS_HEADSET="VOLUME BATTERY CALLS KIND [ANC [CHARGING]]" (0–127, 0–100, 0|1, the device class,
+ * -1/0..3 ANC, 0|1 charging; -1 not told).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -42,7 +43,7 @@
 #define HS_LOG "/var/tmp/rossini-hfp.log"
 #define VOL_STEP 8   /* of 127: sixteen steps, as headsets' own buttons */
 
-static int hs_vol = -1, hs_batt = -1, hs_calls, hs_kind, hs_anc = -1;
+static int hs_vol = -1, hs_batt = -1, hs_batt_chg, hs_calls, hs_kind, hs_anc = -1;
 static double read_at = -1e9, set_at = -1e9, anc_set_at = -1e9;
 void (*headset_voice)(void);
 
@@ -71,14 +72,14 @@ static void hs_read(void) {
 	read_at = now_ms();
 	char b[256], pb[64];
 	const char *pv = preview(pb, sizeof(pb));
-	int vol = -1, batt = -1, calls = 0, kind = 0, anc = -1;
-	if (pv) sscanf(pv, "%d %d %d %d %d", &vol, &batt, &calls, &kind, &anc);
+	int vol = -1, batt = -1, chg = 0, calls = 0, kind = 0, anc = -1;
+	if (pv) sscanf(pv, "%d %d %d %d %d %d", &vol, &batt, &calls, &kind, &anc, &chg);
 	else if (bt_state() != 0 && stack_up() && read_file(HS_STATE, b, sizeof(b)) > 0)   /* (a file left by a stack that ended says nothing) */
-		vol = kv(b, "volume", -1), batt = kv(b, "battery", -1), calls = kv(b, "calls", 0),
-		kind = kv(b, "kind", 0), anc = kv(b, "anc", -1);
+		vol = kv(b, "volume", -1), batt = kv(b, "battery", -1), chg = kv(b, "battery_charging", 0),
+		calls = kv(b, "calls", 0), kind = kv(b, "kind", 0), anc = kv(b, "anc", -1);
 	if (now_ms() - set_at < 1500 && hs_vol >= 0 && vol >= 0) vol = hs_vol;   /* (what was just asked stands till the headset's answer is in) */
 	if (now_ms() - anc_set_at < 2000 && hs_anc >= 1 && anc >= 0) anc = hs_anc;
-	hs_vol = vol, hs_batt = batt, hs_calls = calls, hs_kind = kind, hs_anc = anc;
+	hs_vol = vol, hs_batt = batt, hs_batt_chg = batt >= 0 && chg > 0 ? 1 : 0, hs_calls = calls, hs_kind = kind, hs_anc = anc;
 }
 /* connected for calls now, by the files themselves (rossini.h): for a process that isn't the app (radio.c's guard, a
  * child of the watcher: no events reach it, and bt_state() is never known there) */
@@ -91,9 +92,10 @@ int headset_calls_now(void) {
 }
 int headset_volume(void) { hs_read(); return hs_vol < 0 ? -1 : (hs_vol * 100 + 63) / 127; }
 int headset_battery(void) { hs_read(); return hs_batt; }
+int headset_battery_charging(void) { hs_read(); return hs_batt_chg; }
 int headset_calls(void) { hs_read(); return hs_calls; }
 int headset_anc(void) { hs_read(); return hs_anc; }
-int headset_look(void) { hs_read(); return (hs_vol + 2) * 1000 + (hs_batt + 2) * 3 + hs_calls + hs_kind * 7 + (hs_anc + 2) * 13; }
+int headset_look(void) { hs_read(); return (hs_vol + 2) * 1000 + (hs_batt + 2) * 3 + hs_batt_chg * 19 + hs_calls + hs_kind * 7 + (hs_anc + 2) * 13; }
 void headset_anc_set(int mode) {
 	if (mode < 1 || mode > 3) return;
 	hs_read();
@@ -138,7 +140,8 @@ void headset_event(int what) {
 	}
 	if (now_ms() - set_at > 1500) set_at = -1e9;
 	if (now_ms() - anc_set_at > 2000) anc_set_at = -1e9;
-	logm("headset: volume %d, battery %d, calls %d, anc %d", headset_volume(), headset_battery(), headset_calls(), headset_anc());
+	logm("headset: volume %d, battery %d%s, calls %d, anc %d", headset_volume(), headset_battery(),
+	     headset_battery_charging() ? " (charging)" : "", headset_calls(), headset_anc());
 	linked = headset_calls() > 0;
 	status_slot_now();   /* (the header's rune: its dots come and go with the headset, at once) */
 	if (top() == &status_screen) redraw_overlay();   /* (the control center's row, if it is up) */
@@ -199,13 +202,21 @@ static void row_draw(double x, double y, double w, double h, int hot0) {
 	if (is_speaker()) icon_speaker(x + 40, cy - 2, 62, BLACK);
 	else icon_headphones(x + 40, cy - (hs_calls ? 6 : 2), 62, BLACK, hs_calls);
 	snprintf(name, sizeof(name), "%s", bt_name()[0] ? bt_name() : is_speaker() ? "Speaker" : "Headphones");
-	if (hs_batt >= 0) snprintf(sub, sizeof(sub), "Battery %d%%", hs_batt);
-	else snprintf(sub, sizeof(sub), "Connected");
 	hot_plain(hot0 + 2, x, y, w - vw - (vw ? 12 : 0), top_h);   /* (the row itself: a tap on it does nothing, and doesn't close the panel: ticket #92) */
 	fit_text(name, sizeof(name), SEMI, 11.5, tw);
-	fit_text(sub, sizeof(sub), SANS, 9.5, tw);
 	text_box(SEMI, 11.5, tx, y + 8, tw, 44, LEFT, BLACK, name);
-	text_box(SANS, 9.5, tx, y + 48, tw, 34, LEFT, DARK, sub);
+	if (hs_batt >= 0) {
+		draw_battery_icon(tx + 19, y + 65, 34, 16, hs_batt, hs_batt_chg);
+		if (hs_batt_chg) snprintf(sub, sizeof(sub), "%d%% \xc2\xb7 Charging", hs_batt);
+		else if (hs_batt <= 15) snprintf(sub, sizeof(sub), "%d%% \xc2\xb7 Low", hs_batt);
+		else snprintf(sub, sizeof(sub), "%d%%", hs_batt);
+		fit_text(sub, sizeof(sub), SANS, 9.5, tw - 48);
+		text_box(SANS, 9.5, tx + 48, y + 48, tw - 48, 34, LEFT, hs_batt <= 15 && !hs_batt_chg ? BLACK : DARK, sub);
+	} else {
+		snprintf(sub, sizeof(sub), "Connected");
+		fit_text(sub, sizeof(sub), SANS, 9.5, tw);
+		text_box(SANS, 9.5, tx, y + 48, tw, 34, LEFT, DARK, sub);
+	}
 	if (vw) player_volume_at(x + w - vw, cy - 2, vw, headset_volume(), hot0, hot0 + 1);
 	if (hs_anc >= 0) {
 		static const char *const lbl[3] = {"Noise Cancellation", "Transparency", "Off"};

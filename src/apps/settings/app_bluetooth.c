@@ -588,7 +588,8 @@ static int shown = -1;   /* the look last drawn */
 static int scanning(void) { return scan_at > 0 && now_ms() - scan_at < SCAN_MS; }
 static int full_look(void) {
 	unsigned h = (unsigned)look() * 7 + (unsigned)nfound * 3 + (unsigned)scanning() + (pairing[0] ? 911u : 0u) +
-		     (unsigned)pk * 4099 + (unsigned)(forget_idx + 2) * 37 + (pk == PK_KBD ? (unsigned)kbd_look() : 0u);
+		     (unsigned)pk * 4099 + (unsigned)(forget_idx + 2) * 37 + (pk == PK_KBD ? (unsigned)kbd_look() : 0u) +
+		     (unsigned)(headset_battery() + 2) * 19 + (unsigned)headset_battery_charging() * 53;
 	for (int i = 0; i < nfound; i++) {
 		for (const char *p = found[i].addr; *p; p++) h = h * 31 + (unsigned char)*p;
 		for (const char *p = found[i].name; *p; p++) h = h * 31 + (unsigned char)*p;
@@ -701,7 +702,11 @@ static void bt_draw_main(void) {
 	else if (s < 0) snprintf(t, sizeof(t), "Asking…");
 	else if (s == 3) snprintf(t, sizeof(t), "Turning on…");
 	else if (s == 4) snprintf(t, sizeof(t), "Turning off…");
-	else if (s == 2) snprintf(t, sizeof(t), "Connected to %s", cname[0] ? cname : "headphones");
+	else if (s == 2) {
+		int hb = headset_battery(), hc = headset_battery_charging();
+		if (hb >= 0) snprintf(t, sizeof(t), "Connected to %s \xc2\xb7 %d%%%s", cname[0] ? cname : "headphones", hb, hc ? " charging" : "");
+		else snprintf(t, sizeof(t), "Connected to %s", cname[0] ? cname : "headphones");
+	}
 	else if (s == 1) snprintf(t, sizeof(t), "On · not connected");
 	else snprintf(t, sizeof(t), "Off");
 	fit_text(t, sizeof(t), SANS, 12, DW - 2 * MARGIN);
@@ -769,9 +774,13 @@ static void bt_draw_main(void) {
 		const BtDev *d = &dev[i];
 		int mine = acting[0] && !strcmp(acting, d->addr), kbd = dev_keyboard(d), audio = !kbd && ((d->cod >> 8) & 0x1f) == 4;
 		char sub[64];
-		snprintf(sub, sizeof(sub), "%s%s", kbd ? "Keyboard · " : audio ? "Headphones · " : "",
-			 mine ? (acting_conn ? (kbd ? "Connecting… press a key on it" : "Connecting…") : "Disconnecting…")
-			 : d->connected ? "Connected" : "Not connected");
+		if (!mine && d->connected && !kbd && headset_battery() >= 0)
+			snprintf(sub, sizeof(sub), "%sConnected \xc2\xb7 %d%%%s", audio ? "Headphones \xc2\xb7 " : "",
+				 headset_battery(), headset_battery_charging() ? " charging" : "");
+		else
+			snprintf(sub, sizeof(sub), "%s%s", kbd ? "Keyboard \xc2\xb7 " : audio ? "Headphones \xc2\xb7 " : "",
+				 mine ? (acting_conn ? (kbd ? "Connecting\xe2\x80\xa6 press a key on it" : "Connecting\xe2\x80\xa6") : "Disconnecting\xe2\x80\xa6")
+				 : d->connected ? "Connected" : "Not connected");
 		char nm[64];
 		double tw = DW - 2 * MARGIN - ROW_BTNS;
 		snprintf(nm, sizeof(nm), "%s", d->name[0] ? d->name : d->addr);

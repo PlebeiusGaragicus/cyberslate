@@ -354,7 +354,8 @@ int headset_volume(void);            /* its own volume for music, 0–100; -1: i
 void headset_volume_step(int dir);   /* a step up or down of sixteen, sent to it */
 int headset_anc(void);               /* Apple/Beats AAP listening mode: -1 unsupported, 1 Off, 2 ANC, 3 Transparency */
 void headset_anc_set(int mode);      /* set listening mode (1..3) via rossini-hfp.cmd */
-int headset_battery(void);           /* 10–100 in tens; -1 not told */
+int headset_battery(void);           /* 0–100 (1% over AAP / HFP BIEV, tens over HFP XAPL); -1 not told */
+int headset_battery_charging(void);  /* 1 charging (AAP), 0 otherwise */
 int headset_calls(void);             /* connected for calls: its microphone can be used */
 int headset_look(void);              /* all of it as one number: a change means redraw */
 void headset_event(int what);        /* (the shell's `headset N`: 1 something changed, 2 its voice-assistant press) */
@@ -488,6 +489,7 @@ void status_slot(double x, double y, double w, double h);   /* drawn somewhere e
 void status_open(void);              /* the panel */
 void status_open_soon(void);         /* the panel, once the screen in front has drawn the slot (`rossini apps:status`) */
 int battery_now(int *cap, int *charging);   /* the gauge: 1 = read (charging: 1 charging, 2 full) */
+void draw_battery_icon(double cx, double cy, double w, double h, int level, int charging);
 extern Screen status_screen, battery_screen;
 extern Screen hotspot_screen;    /* app_hotspot.c (2026-11-10): Hotspot Hunt, the Spin (Wi-Fi direction); Apps › Utilities */
 #define STATUS_W 150.0   /* status.c: the header's slot, Wi-Fi and Bluetooth over the battery and SSH, the light's bar */

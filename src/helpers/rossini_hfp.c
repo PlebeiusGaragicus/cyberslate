@@ -173,14 +173,19 @@ static volatile int opening;		/* connect_audio sent, no "audio 2" yet */
 static volatile int msbc_failed;	/* an mSBC link didn't come up with this headset: CVSD until it reconnects */
 static volatile int codec_agreed;	/* the codec this connection's exchange settled (1, 2); 0: not asked yet */
 /* What is known of the headset, for whoever draws it (the control center): /var/tmp/rossini-hfp.state, KEY=value
- * lines, written whole and renamed at every change. calls: 1 connected for calls; battery: 10–100 in tens, -1 not
- * told; call_volume: the headset's own for calls (0–15, its AT+VGS); volume: its own for music (0–127, AVRCP's
- * absolute volume, -1 not known or not offered); kind: what the device says it is (Bluetooth's minor device class of
- * the audio major, from bt_config.conf's DevClass: 1 headset, 2 hands-free, 5 loudspeaker, 6 headphones, 7 portable
- * audio, 8 car audio, 10 hi-fi; 0 not known), for its picture. */
+ * lines, written whole and renamed at every change. calls: 1 connected for calls; battery: 0–100 (1% precision over
+ * Apple AAP or HFP 1.7 BIEV, else 10–100 in tens over HFP AT+IPHONEACCEV; -1 not told); battery_charging: 1 charging
+ * (AAP), 0 otherwise; call_volume: the headset's own for calls (0–15, its AT+VGS); volume: its own for music (0–127,
+ * AVRCP's absolute volume, -1 not known or not offered); kind: what the device says it is (Bluetooth's minor device
+ * class of the audio major, from bt_config.conf's DevClass: 1 headset, 2 hands-free, 5 loudspeaker, 6 headphones,
+ * 7 portable audio, 8 car audio, 10 hi-fi; 0 not known), for its picture; anc: Apple/Beats AAP listening mode
+ * (-1 unsupported, 0 ready/unknown, 1 Off, 2 Noise Cancellation, 3 Transparency). */
 #define STATE_FILE "/var/tmp/rossini-hfp.state"
-static volatile int st_battery = -1, st_vgs = -1, st_avvol = -1, st_calls, st_anc = -1;
+static volatile int st_hf_battery = -1, st_aap_battery = -1, st_aap_charging;
+static volatile int st_vgs = -1, st_avvol = -1, st_calls, st_anc = -1;
 static char st_addr[18];
+static int effective_battery(void) { return st_aap_battery >= 0 ? st_aap_battery : st_hf_battery; }
+static int effective_charging(void) { return st_aap_battery >= 0 ? st_aap_charging : 0; }
 static int dev_kind(const char *addr)
 {
 	FILE *f = fopen("/var/local/zbluetooth/bt_config.conf", "r");
@@ -209,8 +214,10 @@ static int dev_kind(const char *addr)
 static void state_write(void)
 {
 	char b[256];
-	int n = snprintf(b, sizeof b, "addr=%s\ncalls=%d\nbattery=%d\ncall_volume=%d\nvolume=%d\nkind=%d\nanc=%d\n", st_addr, st_calls,
-			 st_battery, st_vgs, st_avvol, dev_kind(st_addr), st_anc);
+	int n = snprintf(b, sizeof b,
+			 "addr=%s\ncalls=%d\nbattery=%d\nbattery_charging=%d\ncall_volume=%d\nvolume=%d\nkind=%d\nanc=%d\n",
+			 st_addr, st_calls, effective_battery(), effective_charging(), st_vgs, st_avvol,
+			 dev_kind(st_addr), st_anc);
 	int fd = open(STATE_FILE ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 
 	if (fd < 0)
@@ -1016,7 +1023,7 @@ static void on_conn(int state, bdaddr_t *a)
 	if (state == 3 && a)
 		last_hf = *a, have_last_hf = 1, hf_up = 1;
 	else if (state == 0)
-		hf_up = 0, peer_msbc = 0, msbc_failed = 0, codec_agreed = 0, st_battery = -1, st_vgs = -1, sco_hold = 0, sco_state = 0;
+		hf_up = 0, peer_msbc = 0, msbc_failed = 0, codec_agreed = 0, st_hf_battery = -1, st_vgs = -1, sco_hold = 0, sco_state = 0;
 	st_calls = state == 3;
 	if (a && state)
 		snprintf(st_addr, sizeof st_addr, "%s", fmt_addr(a));
@@ -1366,8 +1373,9 @@ static void on_unknown(char *at, bdaddr_t *a)
 			val = atoi(p + 1);
 			p = strchr(p + 1, ',');
 			if (key == 1) {
-				st_battery = (val < 0 ? 0 : val > 9 ? 9 : val) * 10 + 10;
-				say("battery %d %s", st_battery, fmt_addr(a));
+				st_hf_battery = (val < 0 ? 0 : val > 9 ? 9 : val) * 10 + 10;
+				if (st_aap_battery < 0)
+					say("battery %d %s", st_hf_battery, fmt_addr(a));
 				state_write();
 			}
 		}
@@ -1379,7 +1387,16 @@ static void on_unknown(char *at, bdaddr_t *a)
 }
 
 static void on_bind(char *at, bdaddr_t *a) { say("at bind %s %s", at ? at : "", fmt_addr(a)); }
-static void on_biev(int ind, int value, bdaddr_t *a) { say("at biev %d %d %s", ind, value, fmt_addr(a)); }
+static void on_biev(int ind, int value, bdaddr_t *a)
+{
+	say("at biev %d %d %s", ind, value, fmt_addr(a));
+	if (ind == 2 && value >= 0 && value <= 100) {	/* HFP 1.7 HF Indicator 2: Battery Level (0–100%) */
+		st_hf_battery = value;
+		if (st_aap_battery < 0)
+			say("battery %d %s (biev)", st_hf_battery, fmt_addr(a));
+		state_write();
+	}
+}
 
 static hf_callbacks_t cbs = {
 	.size = sizeof(hf_callbacks_t),
@@ -1653,6 +1670,94 @@ static int aap_connect_l2cap(const bdaddr_t *a, int flags)
 	return fd;
 }
 
+static void aap_handle_battery(const uint8_t *buf, ssize_t n)
+{
+	/* AAP Battery Status (op 0x0004): 04 00 04 00 04 00 <count> [<comp> 01 <pct> <status> <flags>] * count
+	 * Components: 0x01 single headset (Beats Studio Pro, AirPods Max), 0x02 right, 0x04 left, 0x08 case.
+	 * Status: 0x01 charging, 0x02 discharging, 0x04 disconnected. */
+	if (n < 12)
+		return;
+	int count = buf[6];
+	int single_lvl = -1, single_chg = 0;
+	int left_lvl = -1, left_chg = 0;
+	int right_lvl = -1, right_chg = 0;
+	int case_lvl = -1, case_chg = 0;
+	int any_lvl = -1, any_chg = 0;
+
+	for (int i = 0; i < count && i < 8; i++) {
+		ssize_t off = 7 + (ssize_t)i * 5;
+
+		if (off + 5 > n)
+			break;
+		uint8_t comp = buf[off];
+		uint8_t lvl = buf[off + 2];
+		uint8_t st = buf[off + 3];
+
+		if (st == 0x04 || lvl > 100)
+			continue;
+		int chg = (st == 0x01);
+
+		if (comp == 0x01)
+			single_lvl = lvl, single_chg = chg;
+		else if (comp == 0x04)
+			left_lvl = lvl, left_chg = chg;
+		else if (comp == 0x02)
+			right_lvl = lvl, right_chg = chg;
+		else if (comp == 0x08)
+			case_lvl = lvl, case_chg = chg;
+		else if (any_lvl < 0)
+			any_lvl = lvl, any_chg = chg;
+	}
+	int batt = -1, chg = 0;
+
+	if (single_lvl >= 0)
+		batt = single_lvl, chg = single_chg;
+	else if (left_lvl >= 0 && right_lvl >= 0)
+		batt = left_lvl < right_lvl ? left_lvl : right_lvl, chg = left_chg && right_chg;
+	else if (left_lvl >= 0)
+		batt = left_lvl, chg = left_chg;
+	else if (right_lvl >= 0)
+		batt = right_lvl, chg = right_chg;
+	else if (any_lvl >= 0)
+		batt = any_lvl, chg = any_chg;
+
+	if (batt < 0)
+		return;
+	if (batt != st_aap_battery || chg != st_aap_charging) {
+		st_aap_battery = batt;
+		st_aap_charging = chg;
+		if (left_lvl >= 0 || right_lvl >= 0 || case_lvl >= 0)
+			say("battery %d%s %s (aap L=%d R=%d C=%d)", st_aap_battery, st_aap_charging ? " charging" : "",
+			    st_addr[0] ? st_addr : "-", left_lvl, right_lvl, case_lvl);
+		else
+			say("battery %d%s %s (aap)", st_aap_battery, st_aap_charging ? " charging" : "",
+			    st_addr[0] ? st_addr : "-");
+		state_write();
+	}
+	(void)case_chg;
+}
+
+static const uint8_t AAP_HANDSHAKE[16] = {
+	0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+static const uint8_t AAP_NOTIFY[10] = {
+	0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xFF, 0xFF
+};
+static const uint8_t AAP_FEAT[14] = {
+	0x04, 0x00, 0x04, 0x00, 0x4D, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+static volatile int aap_subscribed;
+
+static void aap_subscribe(void)
+{
+	aap_send_raw(AAP_FEAT, sizeof AAP_FEAT);
+	usleep(50000);
+	aap_send_raw(AAP_NOTIFY, sizeof AAP_NOTIFY);
+	aap_subscribed = 1;
+	say("aap: subscribed notifications");
+}
+
 static void aap_handle_pkt(const uint8_t *buf, ssize_t n)
 {
 	char hex[80];
@@ -1660,6 +1765,19 @@ static void aap_handle_pkt(const uint8_t *buf, ssize_t n)
 
 	for (int i = 0; i < lim && h < (int)sizeof hex - 4; i++)
 		h += snprintf(hex + h, sizeof hex - (size_t)h, "%s%02x", i ? " " : "", buf[i]);
+	/* Handshake ACK: 01 00 04 00 ... -> subscribe to features & notifications only AFTER handshake completes */
+	if (n >= 6 && buf[0] == 0x01 && buf[1] == 0x00 && buf[2] == 0x04 && buf[3] == 0x00) {
+		say("aap: handshake ack len=%zd: %s", n, hex);
+		if (!aap_subscribed)
+			aap_subscribe();
+		return;
+	}
+	/* Battery Status notification: 04 00 04 00 04 00 <count> ... */
+	if (n >= 12 && buf[0] == 0x04 && buf[1] == 0x00 && buf[2] == 0x04 && buf[3] == 0x00 &&
+	    buf[4] == 0x04 && buf[5] == 0x00) {
+		aap_handle_battery(buf, n);
+		return;
+	}
 	/* Control Command / Listening Mode notification: 04 00 04 00 09 00 0D <mode> ... */
 	if (n >= 8 && buf[0] == 0x04 && buf[1] == 0x00 && buf[2] == 0x04 && buf[3] == 0x00 &&
 	    buf[4] == 0x09 && buf[5] == 0x00) {
@@ -1677,27 +1795,17 @@ static void aap_handle_pkt(const uint8_t *buf, ssize_t n)
 		say("aap: ctrl id=0x%02x len=%zd: %s", buf[6], n, hex);
 		return;
 	}
-	/* Log handshake ACK (01 00), battery (04 00), and metadata for verification; skip noisy unknown bursts */
+	/* Log metadata/features for verification; skip noisy unknown bursts */
 	if (n >= 6 && buf[2] == 0x04 && buf[3] == 0x00) {
 		uint16_t op = (uint16_t)(buf[4] | (buf[5] << 8));
 
-		if (buf[0] == 0x01 || op == 0x0004 || op == 0x0002 || op == 0x001d || op == 0x004d)
+		if (op == 0x0002 || op == 0x001d || op == 0x004d)
 			say("aap: rx op=0x%04x len=%zd: %s", op, n, hex);
 	}
 }
 
 static void *aap_watch(void *unused)
 {
-	static const uint8_t AAP_HANDSHAKE[16] = {
-		0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00,
-		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-	};
-	static const uint8_t AAP_NOTIFY[10] = {
-		0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xFF, 0xFF
-	};
-	static const uint8_t AAP_FEAT[14] = {
-		0x04, 0x00, 0x04, 0x00, 0x4D, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-	};
 	bdaddr_t checked = {{0}}, a;
 	int checked_has = 0, tries = 0;
 
@@ -1705,8 +1813,11 @@ static void *aap_watch(void *unused)
 	for (;;) {
 		sleep(2);
 		if (av_addr(&a)) {
-			if (st_anc != -1) {
+			if (st_anc != -1 || st_aap_battery != -1 || st_aap_charging) {
 				st_anc = -1;
+				st_aap_battery = -1;
+				st_aap_charging = 0;
+				say("anc -1 (disconnected)");
 				state_write();
 			}
 			memset(&checked, 0, sizeof checked);
@@ -1738,19 +1849,16 @@ static void *aap_watch(void *unused)
 		pthread_mutex_lock(&aap_mu);
 		aap_fd = fd;
 		pthread_mutex_unlock(&aap_mu);
-
-		if (aap_send_raw(AAP_HANDSHAKE, sizeof AAP_HANDSHAKE) == 0) {
-			usleep(150000);
-			aap_send_raw(AAP_FEAT, sizeof AAP_FEAT);
-			usleep(100000);
-			aap_send_raw(AAP_NOTIFY, sizeof AAP_NOTIFY);
-		}
+		snprintf(st_addr, sizeof st_addr, "%s", fmt_addr(&a));
+		aap_subscribed = 0;
+		aap_send_raw(AAP_HANDSHAKE, sizeof AAP_HANDSHAKE);
 		if (st_anc < 0) {	/* AAP connected: show Noise Control pills even before first mode echo */
 			st_anc = 0;
 			say("anc 0 (ready)");
 			state_write();
 		}
 		tries = 0;
+		int idle_polls = 0, retried_notify = 0;
 		uint8_t buf[1024];
 
 		for (;;) {
@@ -1767,6 +1875,15 @@ static void *aap_watch(void *unused)
 
 				if (av_addr(&cur) || memcmp(&cur, &a, sizeof a))
 					break;
+				idle_polls++;
+				if (!aap_subscribed) {
+					/* Fallback if device didn't send an explicit 01 00 handshake ACK */
+					aap_subscribe();
+				} else if (!retried_notify && st_aap_battery < 0 && idle_polls >= 2) {
+					retried_notify = 1;
+					aap_send_raw(AAP_NOTIFY, sizeof AAP_NOTIFY);
+					say("aap: retried notify for battery");
+				}
 				continue;
 			}
 			if (pf.revents & (POLLHUP | POLLERR | POLLNVAL))
@@ -1782,8 +1899,11 @@ static void *aap_watch(void *unused)
 			aap_fd = -1;
 		pthread_mutex_unlock(&aap_mu);
 		close(fd);
-		if (st_anc != -1) {
+		if (st_anc != -1 || st_aap_battery != -1 || st_aap_charging) {
 			st_anc = -1;
+			st_aap_battery = -1;
+			st_aap_charging = 0;
+			say("anc -1 (disconnected)");
 			state_write();
 		}
 		say("aap: disconnected %s", fmt_addr(&a));
@@ -1882,7 +2002,8 @@ static void command(char *line)
 	}
 	if (!strcmp(cmd, "aap-probe")) {
 		aap_reprobe = 1;
-		say("aap: reprobe requested (anc=%d fd=%d)", st_anc, aap_fd);
+		say("aap: reprobe requested (anc=%d batt=%d chg=%d hf_batt=%d fd=%d)",
+		    st_anc, st_aap_battery, st_aap_charging, st_hf_battery, aap_fd);
 		return;
 	}
 	if (!strcmp(cmd, "volume")) {	/* volume N (0–127): the headset's own, for music; `volume` alone: ask to be told */
