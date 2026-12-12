@@ -777,29 +777,68 @@ static Screen vault_confirm_screen = {
 };
 
 /* =================================================================================================================
- * 5. Trusted Ephemeral Seeds Generator (Random / Dice / Coin flips; mainnet NEVER saved)
+ * 5. Trusted Seeds Creation & Check Screen (Type / Pick+Calc / Dice / Coin Flips / Hardware RNG; mainnet NEVER saved)
  * ================================================================================================================= */
-static int sg_nwords = 12, sg_main = 0, sg_mode = 0; /* 0=pick, 1=dice, 2=flips, 3=review */
-static char sg_input[260], sg_words[24][10], sg_fp[20], sg_zpub[140], sg_err[160];
-static int sg_got_nwords, sg_reveal, sg_busy;
+enum { SG_PICK = 0, SG_WORD = 1, SG_FINALS = 2, SG_DICE = 3, SG_FLIPS = 4, SG_REVIEW = 5 };
+static int sg_nwords = 12, sg_main = 0, sg_mode = SG_PICK, sg_calc = 0;
+static char sg_input[260], sg_words[24][10], sg_typed[10], sg_finals[128][10];
+static char sg_fp[20], sg_zpub[140], sg_label[80], sg_err[180];
+static int sg_cur, sg_got_nwords, sg_nfinals, sg_final_page, sg_reveal, sg_show_qr, sg_invalid, sg_busy;
 
 enum {
-	H_SG_12 = 500, H_SG_24, H_SG_TEST, H_SG_MAIN, H_SG_RAND, H_SG_DICE, H_SG_FLIPS,
-	H_SG_D1 = 510, H_SG_UNDO = 520, H_SG_REVEAL = 521, H_SG_SAVE = 522, H_SG_DONE = 523,
+	H_SG_12 = 500, H_SG_24, H_SG_TEST, H_SG_MAIN,
+	H_SG_TYPE, H_SG_CALC, H_SG_DICE, H_SG_FLIPS, H_SG_RAND,
+	H_SG_D1 = 520, H_SG_UNDO = 530,
+	H_SG_REVEAL = 531, H_SG_ZPUB = 532, H_SG_SAVE = 533, H_SG_DONE = 534, H_SG_FIX = 535,
+	H_SG_PICK_FINAL = 536, H_SG_DEL = 537,
+	H_SG_KEY0 = 540,   /* 26 letters a..z */
+	H_SG_MATCH0 = 570, /* up to 8 matches */
+	H_SG_FINAL0 = 600, /* up to 128 valid final words */
 };
 
 static void sg_wipe(void) {
 	wipe_buf(sg_input, sizeof(sg_input));
 	wipe_buf(sg_words, sizeof(sg_words));
+	wipe_buf(sg_typed, sizeof(sg_typed));
+	wipe_buf(sg_finals, sizeof(sg_finals));
 	wipe_buf(sg_zpub, sizeof(sg_zpub));
-	sg_got_nwords = 0, sg_reveal = 0, sg_busy = 0, sg_mode = 0, sg_err[0] = 0;
+	sg_fp[0] = 0, sg_label[0] = 0, sg_err[0] = 0;
+	sg_cur = 0, sg_got_nwords = 0, sg_nfinals = 0, sg_final_page = 0;
+	sg_reveal = 0, sg_show_qr = 0, sg_invalid = 0, sg_busy = 0, sg_calc = 0, sg_mode = SG_PICK;
 }
+
+static int sg_wl_matches(const char *pre, int *first) {
+	size_t l = strlen(pre);
+	int n = 0;
+	for (int i = 0; i < nwl; i++) {
+		if (!strncmp(WL[i], pre, l)) {
+			if (!n && first) *first = i;
+			n++;
+		}
+	}
+	return n;
+}
+
+static void sg_pips(double cx, double cy, double s, int n, int g) {
+	static const signed char P[7][7][2] = {
+		{{0}},
+		{{0, 0}},
+		{{-1, -1}, {1, 1}},
+		{{-1, -1}, {0, 0}, {1, 1}},
+		{{-1, -1}, {1, -1}, {-1, 1}, {1, 1}},
+		{{-1, -1}, {1, -1}, {0, 0}, {-1, 1}, {1, 1}},
+		{{-1, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {1, 1}},
+	};
+	for (int i = 0; i < n; i++)
+		disc(cx + P[n][i][0] * s * 0.28, cy + P[n][i][1] * s * 0.28, s * 0.10, g);
+}
+
 static void sg_gen_cb(int ok, const char *l, void *ctx) {
 	(void)ctx;
 	sg_busy = 0;
 	if (!ok || !l) { json_err(l, sg_err, sizeof(sg_err)); redraw(RD_FAST); return; }
-	jtok t[300];
-	int nt = json_parse(l, strlen(l), t, 300);
+	static jtok t[400];
+	int nt = json_parse(l, strlen(l), t, 400);
 	int res = nt > 0 ? json_get(l, t, 0, "result") : -1;
 	int arr = res >= 0 ? json_get(l, t, res, "words") : -1;
 	int acct = res >= 0 ? json_get(l, t, res, "account") : -1;
@@ -807,14 +846,58 @@ static void sg_gen_cb(int ok, const char *l, void *ctx) {
 	if (arr >= 0 && t[arr].type == J_ARR)
 		for (int i = 0; i < t[arr].size && sg_got_nwords < 24; i++)
 			json_str(l, t, json_at(t, arr, i), sg_words[sg_got_nwords++], sizeof(sg_words[0]));
+	sg_fp[0] = 0, sg_zpub[0] = 0;
 	if (acct >= 0) {
 		int k;
 		if ((k = json_get(l, t, acct, "fingerprint")) >= 0) json_str(l, t, k, sg_fp, sizeof(sg_fp));
 		if ((k = json_get(l, t, acct, "zpub")) >= 0) json_str(l, t, k, sg_zpub, sizeof(sg_zpub));
 	}
-	sg_mode = 3, sg_reveal = 1;
+	sg_err[0] = 0, sg_invalid = 0, sg_show_qr = 0, sg_reveal = 1, sg_mode = SG_REVIEW;
 	redraw(RD_FAST);
 }
+
+static void sg_check_cb(int ok, const char *l, void *ctx) {
+	(void)ctx;
+	sg_busy = 0;
+	sg_got_nwords = sg_nwords;
+	sg_fp[0] = 0, sg_zpub[0] = 0, sg_show_qr = 0;
+	if (!ok || !l) {
+		json_err(l, sg_err, sizeof(sg_err));
+		sg_invalid = 1, sg_reveal = 1, sg_mode = SG_REVIEW;
+		redraw(RD_FAST);
+		return;
+	}
+	static jtok t[256];
+	int nt = json_parse(l, strlen(l), t, 256);
+	int res = nt > 0 ? json_get(l, t, 0, "result") : -1;
+	int k = res >= 0 ? json_get(l, t, res, "fingerprint") : -1;
+	if (k >= 0) json_str(l, t, k, sg_fp, sizeof(sg_fp));
+	int acct = res >= 0 ? json_get(l, t, res, "account") : -1;
+	if (acct >= 0) {
+		if ((k = json_get(l, t, acct, "fingerprint")) >= 0 && !sg_fp[0]) json_str(l, t, k, sg_fp, sizeof(sg_fp));
+		if ((k = json_get(l, t, acct, "zpub")) >= 0) json_str(l, t, k, sg_zpub, sizeof(sg_zpub));
+	}
+	sg_err[0] = 0, sg_invalid = 0, sg_reveal = 1, sg_mode = SG_REVIEW;
+	redraw(RD_FAST);
+}
+
+static void sg_finals_cb(int ok, const char *l, void *ctx) {
+	(void)ctx;
+	sg_busy = 0;
+	sg_nfinals = 0, sg_final_page = 0;
+	if (!ok || !l) { json_err(l, sg_err, sizeof(sg_err)); redraw(RD_FAST); return; }
+	static jtok t[300];
+	int nt = json_parse(l, strlen(l), t, 300);
+	int res = nt > 0 ? json_get(l, t, 0, "result") : -1;
+	int arr = res >= 0 ? json_get(l, t, res, "finals") : -1;
+	if (arr >= 0 && t[arr].type == J_ARR)
+		for (int i = 0; i < t[arr].size && sg_nfinals < 128; i++)
+			json_str(l, t, json_at(t, arr, i), sg_finals[sg_nfinals++], sizeof(sg_finals[0]));
+	if (!sg_nfinals) { snprintf(sg_err, sizeof(sg_err), "Could not compute valid last words"); }
+	else sg_err[0] = 0;
+	redraw(RD_FAST);
+}
+
 static void sg_save_cb(int ok, const char *l, void *ctx) {
 	(void)ctx;
 	sg_busy = 0;
@@ -823,134 +906,499 @@ static void sg_save_cb(int ok, const char *l, void *ctx) {
 	pop();
 	finish_trusted(1, "{\"action\":\"seed_saved\"}");
 }
+
+static void sg_do_save_testnet(const char *label) {
+	if (sg_main || sg_got_nwords <= 0 || sg_busy) return;
+	char lab[80];
+	if (label && label[0]) snprintf(lab, sizeof(lab), "%s", label);
+	else snprintf(lab, sizeof(lab), "Practice %s", sg_fp[0] ? sg_fp : "seed");
+	char *args = NULL;
+	size_t al = 0, ac = 0;
+	json_put(&args, &al, &ac, "{\"label\":", 9);
+	json_quote(&args, &al, &ac, lab, strlen(lab));
+	json_put(&args, &al, &ac, ",\"net\":\"test\",\"words\":[", 23);
+	for (int i = 0; i < sg_got_nwords; i++) {
+		if (i) json_put(&args, &al, &ac, ",", 1);
+		json_quote(&args, &al, &ac, sg_words[i], strlen(sg_words[i]));
+	}
+	json_put(&args, &al, &ac, "]}", 2);
+	sg_busy = 1, sg_err[0] = 0;
+	vault_req("trusted", "seeds_save_testnet", args ? args : "{}", sg_save_cb, NULL);
+	if (args) wipe_buf(args, al), free(args);
+	redraw(RD_FAST);
+}
+
+static void sg_label_done(const char *text) {
+	snprintf(sg_label, sizeof(sg_label), "%s", text ? text : "");
+	sg_do_save_testnet(sg_label);
+}
+
+static void sg_submit_words(void) {
+	char *args = NULL;
+	size_t al = 0, ac = 0;
+	if (sg_calc) {
+		json_put(&args, &al, &ac, "{\"mode\":\"finals\",\"words\":[", 26);
+		for (int i = 0; i < sg_nwords - 1; i++) {
+			if (i) json_put(&args, &al, &ac, ",", 1);
+			json_quote(&args, &al, &ac, sg_words[i], strlen(sg_words[i]));
+		}
+		json_put(&args, &al, &ac, "]}", 2);
+		sg_mode = SG_FINALS, sg_nfinals = 0, sg_final_page = 0, sg_busy = 1, sg_err[0] = 0;
+		vault_req("trusted", "seeds_generate_ephemeral", args ? args : "{}", sg_finals_cb, NULL);
+	} else {
+		json_put(&args, &al, &ac, "{\"net\":", 7);
+		json_quote(&args, &al, &ac, sg_main ? "main" : "test", 4);
+		json_put(&args, &al, &ac, ",\"words\":[", 10);
+		for (int i = 0; i < sg_nwords; i++) {
+			if (i) json_put(&args, &al, &ac, ",", 1);
+			json_quote(&args, &al, &ac, sg_words[i], strlen(sg_words[i]));
+		}
+		json_put(&args, &al, &ac, "]}", 2);
+		sg_busy = 1, sg_err[0] = 0;
+		vault_req("trusted", "seeds_check", args ? args : "{}", sg_check_cb, NULL);
+	}
+	if (args) wipe_buf(args, al), free(args);
+	redraw(RD_FAST);
+}
+
+static void sg_take_word(const char *w) {
+	snprintf(sg_words[sg_cur], sizeof(sg_words[0]), "%s", w);
+	int last = sg_calc ? sg_nwords - 2 : sg_nwords - 1;
+	if (sg_cur < last) {
+		sg_cur++;
+		snprintf(sg_typed, sizeof(sg_typed), "%s", sg_words[sg_cur]);
+		redraw(RD_FAST);
+		return;
+	}
+	sg_submit_words();
+}
+
+static void sg_enter(void) { ensure_wordlist(); }
 static void sg_leave(void) {
+	press_feedback = 1;
 	sg_wipe();
 	if (!cur_done) finish_trusted(0, "{\"cancelled\":true}");
 }
+
+static void sg_card(int id, double y, double h, const char *title, const char *body) {
+	round_frame(MARGIN, y, DW - 2 * MARGIN, h, 16, 2.5, BLACK);
+	text_box(BOLD, 12.5, MARGIN + 22, y + 10, DW - 2 * MARGIN - 68, 38, LEFT, BLACK, title);
+	text_box(SANS, 9.5, MARGIN + 22, y + 48, DW - 2 * MARGIN - 68, 36, LEFT, DARK, body);
+	text_box(SEMI, 15, DW - MARGIN - 38, y, 22, h, RIGHT, GRAY, "\xe2\x80\xba");
+	hot(id, MARGIN, y, DW - 2 * MARGIN, h, 16);
+}
+
+static void sg_draw_words_grid(double y, double bottom) {
+	double w = DW - 2 * MARGIN - 16, cw = (w - 16) / 2;
+	int half = (sg_got_nwords + 1) / 2;
+	double rh = half > 0 ? (bottom - y) / half : 40;
+	if (rh > 52) rh = 52;
+	for (int i = 0; i < sg_got_nwords; i++) {
+		int col = i >= half ? 1 : 0;
+		int row = col ? i - half : i;
+		double x = MARGIN + 8 + col * (cw + 16), yy = y + row * rh;
+		char n[8];
+		snprintf(n, sizeof(n), "%d.", i + 1);
+		text_box(SANS, rh > 42 ? 10.5 : 9.0, x, yy, 58, rh, RIGHT, GRAY, n);
+		text_box(MONO_BOLD, rh > 42 ? 13.0 : 10.5, x + 66, yy, cw - 66, rh, LEFT, BLACK, sg_words[i]);
+		hline(x + 62, x + cw - 4, yy + rh - 3, 1, LIGHT);
+	}
+}
+
 static void sg_draw(void) {
+	press_feedback = (sg_mode == SG_WORD || sg_mode == SG_DICE || sg_mode == SG_FLIPS) ? 0 : 1;
 	clear_screen(WHITE);
-	header("Generate Bitcoin Seed", NULL, 0);
-	double y = HEADER_H + 22;
-	if (sg_mode == 0) {
-		text_box(SEMI, 11, MARGIN, y, DW - 2 * MARGIN, 36, LEFT, DARK, "Length");
-		small_button(H_SG_12, MARGIN, y + 42, 160, 52, "12 words", sg_nwords == 12);
-		small_button(H_SG_24, MARGIN + 176, y + 42, 160, 52, "24 words", sg_nwords == 24);
-		y += 120;
-		text_box(SEMI, 11, MARGIN, y, DW - 2 * MARGIN, 36, LEFT, DARK, "Network");
-		double nw = (DW - 2 * MARGIN - 16) / 2;
-		small_button(H_SG_TEST, MARGIN, y + 42, nw, 52, "Testnet (can save)", !sg_main);
-		small_button(H_SG_MAIN, MARGIN + nw + 16, y + 42, nw, 52, "Mainnet (never saved)", sg_main);
-		y += 130;
-		button(H_SG_RAND, MARGIN, y, DW - 2 * MARGIN, 72, "Generate from hardware RNG", 1);
-		button(H_SG_DICE, MARGIN, y + 92, DW - 2 * MARGIN, 72, "Roll dice (SeedSigner 50/99)", 0);
-		button(H_SG_FLIPS, MARGIN, y + 184, DW - 2 * MARGIN, 72, "Flip coins (128/256 bits)", 0);
-		if (sg_err[0]) text_wrap(SANS, 10, MARGIN, y + 280, DW - 2 * MARGIN, 2, 0, LEFT, BLACK, sg_err);
+	double w = DW - 2 * MARGIN;
+
+	if (sg_mode == SG_PICK) {
+		header("Bitcoin Seed Tools", NULL, 0);
+		double y = HEADER_H + 18, hw = (w - 16) / 2;
+		static const char *L[] = {"12 words", "24 words"}, *N[] = {"Testnet", "Mainnet"};
+		static const int F[] = {SEMI, SEMI};
+		segmented_pill(H_SG_12, MARGIN, y, hw, 58, L, F, 2, sg_nwords == 24);
+		segmented_pill(H_SG_TEST, MARGIN + hw + 16, y, hw, 58, N, F, 2, sg_main);
+		y += 74;
+		if (sg_main) {
+			round_rect(MARGIN, y, w, 40, 10, BLACK);
+			text_box(SEMI, 9.5, MARGIN + 12, y, w - 24, 40, CENTRE, WHITE,
+			         "Mainnet words are never saved on CyberSlate");
+			y += 52;
+		}
+		char b1[120], b2[120], b3[120];
+		snprintf(b1, sizeof(b1), "Choose %d words; calculate valid last words.", sg_nwords - 1);
+		snprintf(b2, sizeof(b2), "%d rolls (1\xe2\x80\x93" "6): SeedSigner SHA-256.", sg_nwords == 12 ? 50 : 99);
+		snprintf(b3, sizeof(b3), "%d flips (Heads=1, Tails=0): SeedSigner.", sg_nwords == 12 ? 128 : 256);
+		double ch = 96, gap = 12;
+		sg_card(H_SG_TYPE, y, ch, "Type my words", "Check or import a seed you already have."), y += ch + gap;
+		sg_card(H_SG_CALC, y, ch, "Pick words, calculate the last", b1), y += ch + gap;
+		sg_card(H_SG_DICE, y, ch, "Roll dice", b2), y += ch + gap;
+		sg_card(H_SG_FLIPS, y, ch, "Flip a coin", b3), y += ch + gap;
+		sg_card(H_SG_RAND, y, ch, "Generate from hardware RNG", "Instant random BIP-39 words from this device.");
+		if (sg_busy) text_box(SANS, 10.5, MARGIN, DH - 56, w, 36, CENTRE, GRAY, "Working\xe2\x80\xa6");
+		else if (sg_err[0]) text_wrap(SANS, 9.5, MARGIN, DH - 62, w, 2, 0, CENTRE, BLACK, sg_err);
 		return;
 	}
-	if (sg_mode == 1 || sg_mode == 2) {
-		int need = sg_mode == 1 ? (sg_nwords == 12 ? 50 : 99) : (sg_nwords == 12 ? 128 : 256);
-		int have = (int)strlen(sg_input);
-		char prog[80];
-		snprintf(prog, sizeof(prog), "%s: %d / %d", sg_mode == 1 ? "Dice rolls" : "Coin flips", have, need);
-		text_box(SEMI, 15, MARGIN, y, DW - 2 * MARGIN, 48, CENTRE, BLACK, prog);
-		progress_bar(MARGIN, y + 60, DW - 2 * MARGIN, 12, (double)have / need);
-		if (sg_mode == 1) {
-			for (int d = 0; d < 6; d++) {
-				char lb[4];
-				snprintf(lb, sizeof(lb), "%d", d + 1);
-				double bx = MARGIN + (d % 3) * 224, by = y + 130 + (d / 3) * 140;
-				button(H_SG_D1 + d, bx, by, 204, 118, lb, 0);
+
+	if (sg_mode == SG_WORD) {
+		char hdr[64];
+		snprintf(hdr, sizeof(hdr), "Word %d of %d", sg_cur + 1, sg_nwords);
+		header(hdr, NULL, 0);
+		double y = HEADER_H + 16;
+		if (sg_cur > 0) {
+			char prev[48];
+			snprintf(prev, sizeof(prev), "after %d. %s", sg_cur, sg_words[sg_cur - 1]);
+			text_box(SANS, 10, MARGIN, y, w, 30, LEFT, GRAY, prev);
+		}
+		round_frame(MARGIN, y + 34, w, 86, 16, 2.5, BLACK);
+		char shown[16];
+		snprintf(shown, sizeof(shown), "%s_", sg_typed);
+		text_box(MONO_BOLD, 22, MARGIN + 22, y + 34, w - 44, 86, LEFT, BLACK, shown);
+		int first = 0, nm = sg_typed[0] ? sg_wl_matches(sg_typed, &first) : 0;
+		double my = y + 136, mw = (w - 16) / 2, mh = 64;
+		if (sg_typed[0]) {
+			for (int k = 0; k < nm && k < 8; k++) {
+				double mx = MARGIN + (k % 2) * (mw + 16), yy = my + (k / 2) * (mh + 10);
+				int exact = (nm == 1) || !strcmp(WL[first + k], sg_typed);
+				if (exact) round_rect(mx, yy, mw, mh, 14, BLACK);
+				else round_frame(mx, yy, mw, mh, 14, 2.5, BLACK);
+				text_box(SEMI, 13.5, mx, yy, mw, mh, CENTRE, exact ? WHITE : BLACK, WL[first + k]);
+				hot(H_SG_MATCH0 + k, mx, yy, mw, mh, 14);
 			}
 		} else {
-			button(H_SG_D1, MARGIN, y + 160, (DW - 2 * MARGIN - 20) / 2, 160, "Heads (1)", 0);
-			button(H_SG_D1 + 1, MARGIN + (DW - 2 * MARGIN - 20) / 2 + 20, y + 160, (DW - 2 * MARGIN - 20) / 2, 160, "Tails (0)", 0);
+			text_wrap(SANS, 10.5, MARGIN, my + 24, w, 3, 0, CENTRE, GRAY,
+			          "Type the first letters of the BIP-39 word. Only letters that continue a valid word are enabled.");
 		}
-		small_button(H_SG_UNDO, MARGIN, DH - 110, 180, 56, "Undo", 0);
+		if (nm > 8) {
+			char more[48];
+			snprintf(more, sizeof(more), "+ %d more: type another letter", nm - 8);
+			text_box(SANS, 9.5, MARGIN, my + 4 * (mh + 10), w, 28, CENTRE, GRAY, more);
+		}
+		if (sg_busy) text_box(SANS, 10.5, MARGIN, my + 4 * (mh + 10) + 28, w, 30, CENTRE, DARK, "Checking\xe2\x80\xa6");
+		else if (sg_err[0]) text_wrap(SANS, 9.5, MARGIN, my + 4 * (mh + 10) + 28, w, 2, 0, CENTRE, BLACK, sg_err);
+
+		static const char *KB[] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+		double kw = (w - 9 * 8) / 10, kh = 84, ky = DH - 3 * (kh + 10) - 22;
+		for (int r = 0; r < 3; r++) {
+			size_t nk = strlen(KB[r]);
+			double x0 = MARGIN + (w - nk * kw - (nk - 1) * 8) / 2 - (r == 2 ? kw * 0.75 : 0);
+			for (size_t i = 0; i < nk; i++) {
+				char pre[12], lb[2] = {KB[r][i], 0};
+				snprintf(pre, sizeof(pre), "%s%c", sg_typed, KB[r][i]);
+				int ok = strlen(sg_typed) < 8 && sg_wl_matches(pre, NULL) > 0;
+				double kx = x0 + i * (kw + 8), yy = ky + r * (kh + 10);
+				round_frame(kx, yy, kw, kh, 12, ok ? 2.5 : 1.5, ok ? BLACK : LIGHT);
+				text_box(SEMI, 15.5, kx, yy, kw, kh, CENTRE, ok ? BLACK : LIGHT, lb);
+				if (ok) hot(H_SG_KEY0 + (KB[r][i] - 'a'), kx, yy, kw, kh, 12);
+			}
+			if (r == 2) {
+				double bx = x0 + nk * (kw + 8), bw = kw * 1.5 + 8;
+				round_rect(bx, ky + 2 * (kh + 10), bw, kh, 12, BLACK);
+				text_box(SEMI, 14, bx, ky + 2 * (kh + 10), bw, kh, CENTRE, WHITE, "\xe2\x8c\xab");
+				hot(H_SG_DEL, bx, ky + 2 * (kh + 10), bw, kh, 12);
+			}
+		}
 		return;
 	}
-	/* Review generated words (mainnet NEVER saved!) */
-	char sub[120];
-	snprintf(sub, sizeof(sub), "%s · Fingerprint %s%s", sg_main ? "MAINNET (NOT SAVED)" : "Testnet", sg_fp,
-	         sg_main ? " — write down now" : "");
-	text_box(SEMI, 11, MARGIN, y, DW - 2 * MARGIN, 36, LEFT, BLACK, sub);
-	y += 46;
-	round_frame(MARGIN, y, DW - 2 * MARGIN, 400, 12, 2, BLACK);
-	if (sg_reveal) {
-		for (int i = 0; i < sg_got_nwords; i++) {
-			int col = i >= (sg_got_nwords + 1) / 2 ? 1 : 0;
-			int row = col ? i - (sg_got_nwords + 1) / 2 : i;
-			char wline[32];
-			snprintf(wline, sizeof(wline), "%2d. %s", i + 1, sg_words[i]);
-			text_box(MONO, 10, MARGIN + 24 + col * ((DW - 2 * MARGIN) / 2), y + 16 + row * 31, 260, 28, LEFT, BLACK, wline);
+
+	if (sg_mode == SG_FINALS) {
+		header("The Last Word", NULL, 0);
+		double y = HEADER_H + 18;
+		char sub[200];
+		snprintf(sub, sizeof(sub), "Any of these %d words makes your %d words a valid BIP-39 seed. Pick one, or let CyberSlate choose.",
+		         sg_nfinals ? sg_nfinals : (sg_nwords == 12 ? 128 : 8), sg_nwords - 1);
+		y = text_wrap(SANS, 10, MARGIN, y, w, 3, 0, LEFT, DARK, sub) + 12;
+		if (!sg_nfinals) {
+			text_box(SANS, 12, MARGIN, y + 100, w, 50, CENTRE, GRAY, sg_err[0] ? sg_err : "Working it out\xe2\x80\xa6");
+			return;
 		}
-	} else {
-		text_box(SEMI, 13, MARGIN, y + 170, DW - 2 * MARGIN, 50, CENTRE, GRAY, "Hidden");
+		int per = 32, pages = (sg_nfinals + per - 1) / per;
+		double cw = (w - 3 * 10) / 4, ch = 64;
+		for (int k = 0; k < per && sg_final_page * per + k < sg_nfinals; k++) {
+			int i = sg_final_page * per + k;
+			double fx = MARGIN + (k % 4) * (cw + 10), yy = y + (k / 4) * (ch + 10);
+			round_frame(fx, yy, cw, ch, 14, 2, BLACK);
+			text_box(SEMI, 11, fx, yy, cw, ch, CENTRE, BLACK, sg_finals[i]);
+			hot(H_SG_FINAL0 + i, fx, yy, cw, ch, 14);
+		}
+		button(sg_busy ? 0 : H_SG_PICK_FINAL, MARGIN, DH - 178, w, 74, sg_busy ? "Working\xe2\x80\xa6" : "Pick one for me", 1);
+		if (pages > 1) pager(DH - 76, sg_final_page, pages);
+		if (sg_err[0]) text_wrap(SANS, 9.5, MARGIN, DH - 98, w, 2, 0, CENTRE, BLACK, sg_err);
+		return;
 	}
-	if (sg_err[0]) text_wrap(SANS, 9, MARGIN, y + 414, DW - 2 * MARGIN, 2, 0, LEFT, BLACK, sg_err);
-	button(H_SG_REVEAL, MARGIN, DH - 200, DW - 2 * MARGIN, 64, sg_reveal ? "Hide words" : "Reveal words", 0);
-	if (!sg_main) button(H_SG_SAVE, MARGIN, DH - 116, DW - 2 * MARGIN, 68, sg_busy ? "Saving…" : "Save testnet seed to Vault", 1);
-	else button(H_SG_DONE, MARGIN, DH - 116, DW - 2 * MARGIN, 68, "Done (discard — never saved)", 1);
+
+	if (sg_mode == SG_DICE || sg_mode == SG_FLIPS) {
+		int is_dice = sg_mode == SG_DICE;
+		int need = is_dice ? (sg_nwords == 12 ? 50 : 99) : (sg_nwords == 12 ? 128 : 256);
+		int have = (int)strlen(sg_input);
+		char hdr[64];
+		snprintf(hdr, sizeof(hdr), "%s: %d of %d", is_dice ? "Dice" : "Coin", have, need);
+		header(hdr, NULL, 0);
+		double y = HEADER_H + 18;
+		text_wrap(SANS, 10, MARGIN, y, w, 3, 0, LEFT, DARK,
+		          is_dice ? "Roll a real die and tap its face each time. Words come from SHA-256 of the roll string (SeedSigner)."
+		                  : "Flip a real coin and tap Heads (1) or Tails (0). Words come from SHA-256 of the bit string (SeedSigner).");
+		y += 88;
+		progress_bar(MARGIN, y, w, 14, (double)have / need);
+		char shown[420];
+		int o = 0;
+		for (int i = 0; i < have && o < (int)sizeof(shown) - 3; i++) {
+			if (i && i % 10 == 0) shown[o++] = ' ';
+			shown[o++] = is_dice ? sg_input[i] : (sg_input[i] == '1' ? 'H' : 'T');
+		}
+		shown[o] = 0;
+		text_wrap(MONO, 10, MARGIN, y + 26, w, 8, 0, LEFT, BLACK, have ? shown : "");
+
+		double by = DH - (is_dice ? 414 : 316);
+		if (is_dice) {
+			double bw = (w - 2 * 16) / 3, bh = 144;
+			for (int k = 0; k < 6; k++) {
+				double bx = MARGIN + (k % 3) * (bw + 16), yy = by + (k / 3) * (bh + 16);
+				round_frame(bx, yy, bw, bh, 22, 3, BLACK);
+				sg_pips(bx + bw / 2, yy + bh / 2, bh * 0.78, k + 1, BLACK);
+				hot(H_SG_D1 + k, bx, yy, bw, bh, 22);
+			}
+		} else {
+			double bw = (w - 16) / 2, bh = 186;
+			for (int k = 0; k < 2; k++) {
+				double bx = MARGIN + k * (bw + 16);
+				ring(bx + bw / 2, by + bh / 2, bh / 2 - 8, 4, BLACK);
+				text_box(BOLD, 16, bx, by, bw, bh, CENTRE, BLACK, k ? "Tails" : "Heads");
+				hot(H_SG_D1 + k, bx, by, bw, bh, bh / 2);
+			}
+		}
+		if (have) small_button(H_SG_UNDO, MARGIN, DH - 84, 180, 56, "Undo", 0);
+		if (sg_busy) text_box(SANS, 10.5, MARGIN + 200, DH - 84, w - 200, 56, LEFT, DARK, "Working\xe2\x80\xa6");
+		else if (sg_err[0]) text_wrap(SANS, 9.5, MARGIN + 200, DH - 86, w - 200, 2, 0, LEFT, BLACK, sg_err);
+		return;
+	}
+
+	/* SG_REVIEW */
+	if (sg_invalid) {
+		header("Not a Valid Seed", NULL, 0);
+		double y = HEADER_H + 20;
+		y = text_wrap(SANS, 11, MARGIN, y, w, 3, 0, LEFT, BLACK, sg_err[0] ? sg_err : "These words failed the BIP-39 checksum.") + 10;
+		y = text_wrap(SANS, 10, MARGIN, y, w, 3, 0, LEFT, DARK,
+		              "Usually one word is wrong. Go back to check each word against your paper copy.") + 16;
+		sg_draw_words_grid(y, DH - 120);
+		button(H_SG_FIX, MARGIN, DH - 98, w, 70, "Go back & edit words", 1);
+		return;
+	}
+
+	header(sg_main ? "Mainnet Seed" : "Testnet Seed", NULL, 0);
+	double y = HEADER_H + 16;
+	if (sg_main) {
+		round_rect(MARGIN, y, w, 40, 10, BLACK);
+		text_box(SEMI, 9.0, MARGIN + 12, y, w - 24, 40, CENTRE, WHITE,
+		         "NEVER SAVED \xe2\x80\x94 write down words or scan zpub now");
+		y += 48;
+	}
+	char sub[120];
+	snprintf(sub, sizeof(sub), "Fingerprint %s \xc2\xb7 %d words \xc2\xb7 %s", sg_fp, sg_got_nwords, sg_main ? "Mainnet" : "Testnet");
+	text_box(SEMI, 10.5, MARGIN, y, w, 32, LEFT, DARK, sub);
+	y += 38;
+
+	if (sg_show_qr && sg_zpub[0]) {
+		double qsz = 380;
+		draw_qr_box((DW - qsz) / 2, y + 6, qsz, sg_zpub, 0);
+		text_box(SEMI, 10, MARGIN, y + qsz + 14, w, 28, CENTRE, BLACK,
+		         sg_main ? "Account zpub (BIP-84 watch-only)" : "Account vpub (BIP-84 testnet)");
+		text_wrap(MONO, 8.5, MARGIN, y + qsz + 46, w, 4, 0, LEFT, DARK, sg_zpub);
+	} else {
+		double grid_bot = DH - 216;
+		round_frame(MARGIN, y, w, grid_bot - y, 12, 2, BLACK);
+		if (sg_reveal) sg_draw_words_grid(y + 10, grid_bot - 8);
+		else text_box(SEMI, 13, MARGIN, y + (grid_bot - y) / 2 - 25, w, 50, CENTRE, GRAY, "Hidden");
+	}
+	if (sg_err[0]) text_wrap(SANS, 9.5, MARGIN, DH - 210, w, 2, 0, LEFT, BLACK, sg_err);
+
+	double bw = (w - 16) / 2;
+	if (sg_zpub[0]) {
+		button(H_SG_REVEAL, MARGIN, DH - 196, bw, 62,
+		       sg_show_qr ? "Show words" : (sg_reveal ? "Hide words" : "Reveal words"), 0);
+		button(H_SG_ZPUB, MARGIN + bw + 16, DH - 196, bw, 62,
+		       sg_show_qr ? "Hide QR" : (sg_main ? "Show zpub QR" : "Show vpub QR"), sg_show_qr);
+	} else {
+		button(H_SG_REVEAL, MARGIN, DH - 196, w, 62, sg_reveal ? "Hide words" : "Reveal words", 0);
+	}
+	if (!sg_main)
+		button(sg_busy ? 0 : H_SG_SAVE, MARGIN, DH - 114, w, 72, sg_busy ? "Saving\xe2\x80\xa6" : "Save testnet seed to Vault", 1);
+	else
+		button(H_SG_DONE, MARGIN, DH - 114, w, 72, "Done (discard \xe2\x80\x94 never saved)", 1);
 }
+
 static void sg_event(const Ev *e) {
+	if (sg_mode == SG_FINALS && sg_nfinals > 32) {
+		int pages = (sg_nfinals + 31) / 32;
+		if (pager_event(e, &sg_final_page, pages, 0)) return;
+	}
 	if (e->type != EV_TAP || sg_busy) return;
-	if (e->hot == HOT_BACK || e->hot == H_SG_DONE) { pop(); return; }
-	if (sg_mode == 0) {
+	if (e->hot == H_SG_DONE) { pop(); return; }
+
+	if (sg_mode == SG_PICK) {
+		if (e->hot == HOT_BACK) { pop(); return; }
 		if (e->hot == H_SG_12) sg_nwords = 12, redraw(RD_FAST);
 		else if (e->hot == H_SG_24) sg_nwords = 24, redraw(RD_FAST);
 		else if (e->hot == H_SG_TEST) sg_main = 0, redraw(RD_FAST);
 		else if (e->hot == H_SG_MAIN) sg_main = 1, redraw(RD_FAST);
-		else if (e->hot == H_SG_DICE) sg_input[0] = 0, sg_mode = 1, redraw(RD_FAST);
-		else if (e->hot == H_SG_FLIPS) sg_input[0] = 0, sg_mode = 2, redraw(RD_FAST);
-		else if (e->hot == H_SG_RAND) {
+		else if (e->hot == H_SG_TYPE || e->hot == H_SG_CALC) {
+			if (!nwl) { ensure_wordlist(); snprintf(sg_err, sizeof(sg_err), "Loading BIP-39 word list\xe2\x80\xa6"); redraw(RD_FAST); return; }
+			wipe_buf(sg_words, sizeof(sg_words));
+			sg_typed[0] = 0, sg_err[0] = 0, sg_cur = 0;
+			sg_calc = (e->hot == H_SG_CALC);
+			sg_mode = SG_WORD;
+			redraw(RD_FAST);
+		} else if (e->hot == H_SG_DICE || e->hot == H_SG_FLIPS) {
+			wipe_buf(sg_input, sizeof(sg_input));
+			sg_err[0] = 0;
+			sg_mode = (e->hot == H_SG_DICE) ? SG_DICE : SG_FLIPS;
+			redraw(RD_FAST);
+		} else if (e->hot == H_SG_RAND) {
 			char args[128];
-			snprintf(args, sizeof(args), "{\"mode\":\"random\",\"nwords\":%d,\"net\":\"%s\"}", sg_nwords, sg_main ? "main" : "test");
-			sg_busy = 1;
+			snprintf(args, sizeof(args), "{\"mode\":\"random\",\"nwords\":%d,\"net\":\"%s\"}",
+			         sg_nwords, sg_main ? "main" : "test");
+			sg_busy = 1, sg_err[0] = 0;
 			vault_req("trusted", "seeds_generate_ephemeral", args, sg_gen_cb, NULL);
 			redraw(RD_FAST);
 		}
 		return;
 	}
-	if (sg_mode == 1 || sg_mode == 2) {
-		int need = sg_mode == 1 ? (sg_nwords == 12 ? 50 : 99) : (sg_nwords == 12 ? 128 : 256);
-		size_t have = strlen(sg_input);
-		if (e->hot == H_SG_UNDO) {
-			if (have > 0) sg_input[have - 1] = 0, redraw(RD_FAST);
-			else sg_mode = 0, redraw(RD_FAST);
+
+	if (sg_mode == SG_WORD) {
+		if (e->hot == HOT_BACK) {
+			if (sg_cur > 0) {
+				sg_cur--;
+				snprintf(sg_typed, sizeof(sg_typed), "%s", sg_words[sg_cur]);
+				sg_err[0] = 0;
+				redraw(RD_FAST);
+			} else {
+				sg_mode = SG_PICK, sg_err[0] = 0, redraw(RD_FAST);
+			}
 			return;
 		}
-		if (e->hot >= H_SG_D1 && e->hot < H_SG_D1 + 6 && (int)have < need) {
-			char ch = sg_mode == 1 ? (char)('1' + (e->hot - H_SG_D1)) : (e->hot == H_SG_D1 ? '1' : '0');
+		size_t tl = strlen(sg_typed);
+		if (e->hot >= H_SG_KEY0 && e->hot < H_SG_KEY0 + 26 && tl < 8) {
+			sg_typed[tl] = (char)('a' + (e->hot - H_SG_KEY0));
+			sg_typed[tl + 1] = 0;
+			int first = 0, nm = sg_wl_matches(sg_typed, &first);
+			if (nm == 1 && !strcmp(WL[first], sg_typed)) { sg_take_word(sg_typed); return; }
+			redraw(RD_FAST);
+			return;
+		}
+		if (e->hot == H_SG_DEL) {
+			if (tl > 0) sg_typed[tl - 1] = 0, redraw(RD_FAST);
+			return;
+		}
+		if (e->hot >= H_SG_MATCH0 && e->hot < H_SG_MATCH0 + 8) {
+			int first = 0, nm = sg_wl_matches(sg_typed, &first), k = e->hot - H_SG_MATCH0;
+			if (k < nm) sg_take_word(WL[first + k]);
+		}
+		return;
+	}
+
+	if (sg_mode == SG_FINALS) {
+		if (e->hot == HOT_BACK) {
+			sg_mode = SG_WORD;
+			sg_cur = sg_nwords - 2;
+			snprintf(sg_typed, sizeof(sg_typed), "%s", sg_words[sg_cur]);
+			redraw(RD_FAST);
+			return;
+		}
+		if (!sg_nfinals) return;
+		int idx = -1;
+		if (e->hot == H_SG_PICK_FINAL) {
+			unsigned int r = 0;
+			if (os_rand_below((unsigned int)sg_nfinals, &r) != 0) {
+				snprintf(sg_err, sizeof(sg_err), "Error: cannot read OS randomness (/dev/urandom)");
+				redraw(RD_FAST);
+				return;
+			}
+			idx = (int)r;
+		} else if (e->hot >= H_SG_FINAL0 && e->hot < H_SG_FINAL0 + sg_nfinals) {
+			idx = e->hot - H_SG_FINAL0;
+		}
+		if (idx >= 0) {
+			char *args = NULL;
+			size_t al = 0, ac = 0;
+			json_put(&args, &al, &ac, "{\"mode\":\"finish\",\"net\":", 23);
+			json_quote(&args, &al, &ac, sg_main ? "main" : "test", 4);
+			json_put(&args, &al, &ac, ",\"pick\":", 8);
+			json_quote(&args, &al, &ac, sg_finals[idx], strlen(sg_finals[idx]));
+			json_put(&args, &al, &ac, ",\"words\":[", 10);
+			for (int i = 0; i < sg_nwords - 1; i++) {
+				if (i) json_put(&args, &al, &ac, ",", 1);
+				json_quote(&args, &al, &ac, sg_words[i], strlen(sg_words[i]));
+			}
+			json_put(&args, &al, &ac, "]}", 2);
+			sg_busy = 1, sg_err[0] = 0;
+			vault_req("trusted", "seeds_generate_ephemeral", args ? args : "{}", sg_gen_cb, NULL);
+			if (args) wipe_buf(args, al), free(args);
+			redraw(RD_FAST);
+		}
+		return;
+	}
+
+	if (sg_mode == SG_DICE || sg_mode == SG_FLIPS) {
+		int is_dice = sg_mode == SG_DICE;
+		int need = is_dice ? (sg_nwords == 12 ? 50 : 99) : (sg_nwords == 12 ? 128 : 256);
+		size_t have = strlen(sg_input);
+		if (e->hot == HOT_BACK) { sg_mode = SG_PICK, sg_err[0] = 0, redraw(RD_FAST); return; }
+		if (e->hot == H_SG_UNDO) {
+			if (have > 0) sg_input[have - 1] = 0, redraw(RD_FAST);
+			else sg_mode = SG_PICK, redraw(RD_FAST);
+			return;
+		}
+		if (e->hot >= H_SG_D1 && e->hot < H_SG_D1 + (is_dice ? 6 : 2) && (int)have < need) {
+			char ch = is_dice ? (char)('1' + (e->hot - H_SG_D1)) : (e->hot == H_SG_D1 ? '1' : '0');
 			sg_input[have] = ch, sg_input[have + 1] = 0;
 			if ((int)have + 1 >= need) {
 				char args[400];
 				snprintf(args, sizeof(args), "{\"mode\":\"%s\",\"%s\":\"%s\",\"net\":\"%s\"}",
-				         sg_mode == 1 ? "dice" : "flips", sg_mode == 1 ? "rolls" : "bits", sg_input, sg_main ? "main" : "test");
-				sg_busy = 1;
+				         is_dice ? "dice" : "flips", is_dice ? "rolls" : "bits", sg_input, sg_main ? "main" : "test");
+				sg_busy = 1, sg_err[0] = 0;
 				vault_req("trusted", "seeds_generate_ephemeral", args, sg_gen_cb, NULL);
 			}
 			redraw(RD_FAST);
 		}
 		return;
 	}
-	if (e->hot == H_SG_REVEAL) { sg_reveal = !sg_reveal; redraw(RD_FAST); return; }
-	if (e->hot == H_SG_SAVE && !sg_main && sg_got_nwords > 0) {
-		char *args = NULL;
-		size_t al = 0, ac = 0;
-		const char *pre = "{\"label\":\"Testnet seed\",\"net\":\"test\",\"words\":[";
-		json_put(&args, &al, &ac, pre, strlen(pre));
-		for (int i = 0; i < sg_got_nwords; i++) {
-			if (i) json_put(&args, &al, &ac, ",", 1);
-			json_quote(&args, &al, &ac, sg_words[i], strlen(sg_words[i]));
+
+	/* SG_REVIEW */
+	if (e->hot == HOT_BACK) {
+		if (sg_invalid) {
+			sg_invalid = 0, sg_mode = SG_WORD, sg_cur = sg_nwords - 1;
+			snprintf(sg_typed, sizeof(sg_typed), "%s", sg_words[sg_cur]);
+			redraw(RD_FAST);
+		} else {
+			pop();
 		}
-		json_put(&args, &al, &ac, "]}", 2);
-		sg_busy = 1;
-		vault_req("trusted", "seeds_save_testnet", args, sg_save_cb, NULL);
-		if (args) wipe_buf(args, al), free(args);
+		return;
+	}
+	if (e->hot == H_SG_FIX && sg_invalid) {
+		sg_invalid = 0, sg_mode = SG_WORD, sg_cur = sg_nwords - 1;
+		snprintf(sg_typed, sizeof(sg_typed), "%s", sg_words[sg_cur]);
 		redraw(RD_FAST);
+		return;
+	}
+	if (e->hot == H_SG_REVEAL) {
+		if (sg_show_qr) sg_show_qr = 0, sg_reveal = 1;
+		else sg_reveal = !sg_reveal;
+		redraw(RD_FAST);
+		return;
+	}
+	if (e->hot == H_SG_ZPUB && sg_zpub[0]) {
+		sg_show_qr = !sg_show_qr;
+		redraw(sg_show_qr ? RD_FULL : RD_FAST);
+		return;
+	}
+	if (e->hot == H_SG_SAVE && !sg_main && sg_got_nwords > 0) {
+		char def[64];
+		snprintf(def, sizeof(def), "%s", sg_label[0] ? sg_label : (sg_fp[0] ? "Practice" : "Testnet seed"));
+		if (!sg_label[0] && sg_fp[0]) snprintf(def, sizeof(def), "Practice %s", sg_fp);
+		apps_field("Name this testnet seed", "Shown in your Seeds list (optional).", def, sg_label_done);
 	}
 }
 static Screen vault_seed_gen_screen = {
-	.name = "vault_seed_gen", .draw = sg_draw, .event = sg_event, .leave = sg_leave,
+	.name = "vault_seed_gen", .enter = sg_enter, .draw = sg_draw, .event = sg_event, .leave = sg_leave,
 	.deghost = 1, .no_home = 1, .secure = 1,
 };
 

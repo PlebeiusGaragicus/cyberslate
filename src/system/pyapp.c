@@ -314,6 +314,97 @@ static void pa_cashu_rx_start(PyApp *a, const char *l, const jtok *t) {
 	if (!crx_watched) helper_watch(&crx_h, crx_poll), crx_watched = 1;
 	crx_check_ap();
 }
+static Helper sw_h = HELPER_INIT;
+static PyApp *sw_owner;
+static int sw_watched, sw_port;
+static char sw_ip[64], sw_tok[40];
+static void sw_watch_cb(int ok, const char *raw, void *ctx) {
+	(void)ok;
+	unsigned want_gen = (unsigned)(uintptr_t)ctx;
+	if (sw_h.gen != want_gen || !helper_running(&sw_h)) return;
+	const char *reply = (raw && raw[0] == '{') ? raw : "{\"ok\":false,\"error\":\"vault error\"}";
+	size_t n = strlen(reply);
+	char *buf = malloc(n + 2);
+	if (!buf) return;
+	memcpy(buf, reply, n);
+	buf[n] = '\n', buf[n + 1] = 0;
+	helper_send(&sw_h, buf, n + 1);
+	helper_flush(&sw_h, 200);
+	free(buf);
+}
+static void sw_on_line(char *l) {
+	if (!strncmp(l, "watch ", 6)) {
+		if (!helper_running(&sw_h)) return;
+		vault_req("app", "seeds_watch_add", l + 6, sw_watch_cb, (void *)(uintptr_t)sw_h.gen);
+		return;
+	}
+	if (!sw_owner || !pa_alive(sw_owner)) return;
+	char *o = NULL;
+	size_t ol = 0, oc = 0;
+	if (!strncmp(l, "ready ", 6)) {
+		int p = atoi(l + 6);
+		if (p > 0) sw_port = p;
+		char url[256];
+		snprintf(url, sizeof(url), "http://%s:%d/%s/", sw_ip, sw_port, sw_tok);
+		json_put(&o, &ol, &oc, "{\"ev\":\"seeds_watch\",\"url\":", 26);
+		json_quote(&o, &ol, &oc, url, strlen(url));
+		json_put(&o, &ol, &oc, "}", 1);
+	} else if (!strncmp(l, "watched ", 8)) {
+		json_put(&o, &ol, &oc, "{\"ev\":\"seeds_watch\",\"watched\":", 30);
+		json_quote(&o, &ol, &oc, l + 8, strlen(l + 8));
+		json_put(&o, &ol, &oc, "}", 1);
+	} else if (!strncmp(l, "refused ", 8)) {
+		json_put(&o, &ol, &oc, "{\"ev\":\"seeds_watch\",\"refused\":", 30);
+		json_quote(&o, &ol, &oc, l + 8, strlen(l + 8));
+		json_put(&o, &ol, &oc, "}", 1);
+	}
+	if (o) pa_send_json(sw_owner, o), free(o);
+}
+static void sw_poll(void) {
+	if (!sw_h.pid) return;
+	if (helper_poll(&sw_h, sw_on_line) < 0) sw_owner = NULL;
+}
+static void pa_seeds_watch_stop(PyApp *a) {
+	if (sw_owner != a && a) return;
+	helper_stop(&sw_h);
+	sw_owner = NULL;
+	sw_ip[0] = 0, sw_tok[0] = 0, sw_port = 0;
+}
+static void pa_seeds_watch_start(PyApp *a, const char *l, const jtok *t) {
+	if (a->vibe || !pa_vault(a->id)) return;
+	pa_seeds_watch_stop(NULL);
+	sw_port = 8081;
+	int k = json_get(l, t, 0, "port");
+	if (k >= 0 && json_int(l, t, k) > 0) sw_port = (int)json_int(l, t, k);
+	if (getenv("KAPPS_PREVIEW")) {
+		snprintf(sw_ip, sizeof(sw_ip), "192.168.1.42");
+		snprintf(sw_tok, sizeof(sw_tok), "0123456789abcdef0123456789abcdef");
+		sw_owner = a;
+		char j[256];
+		snprintf(j, sizeof(j), "{\"ev\":\"seeds_watch\",\"url\":\"http://%s:%d/%s/\"}", sw_ip, sw_port, sw_tok);
+		pa_send_json(a, j);
+		return;
+	}
+	if (!wifi_ip(sw_ip, sizeof(sw_ip))) {
+		pa_send_json(a, "{\"ev\":\"seeds_watch\",\"error\":\"Connect to Wi-Fi first, or enter manually.\"}");
+		return;
+	}
+	if (!random_token(sw_tok)) {
+		pa_send_json(a, "{\"ev\":\"seeds_watch\",\"error\":\"Could not generate random session token.\"}");
+		return;
+	}
+	char port_s[16];
+	snprintf(port_s, sizeof(port_s), "%d", sw_port);
+	char *argv[5] = {(char *)self_exe, "seeds-serve", port_s, sw_tok, NULL};
+	const char *env[3] = {"ROSSINI_SEEDS_SERVE_PIPE", "1", NULL};
+	sw_owner = a;
+	if (!helper_start(&sw_h, argv, env)) {
+		sw_owner = NULL;
+		pa_send_json(a, "{\"ev\":\"seeds_watch\",\"error\":\"Could not start watch-xpub page.\"}");
+		return;
+	}
+	if (!sw_watched) helper_watch(&sw_h, sw_poll), sw_watched = 1;
+}
 int pa_builder(const char *id) {
 	char p[800];
 	static char b[64 * 1024];
@@ -1269,6 +1360,8 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "secure")) pa_secure_cmd(a, l, t);
 	else if (json_eq(l, t, c, "cashu_rx_start")) pa_cashu_rx_start(a, l, t);
 	else if (json_eq(l, t, c, "cashu_rx_stop")) pa_cashu_rx_stop(a);
+	else if (json_eq(l, t, c, "seeds_watch_start")) pa_seeds_watch_start(a, l, t);
+	else if (json_eq(l, t, c, "seeds_watch_stop")) pa_seeds_watch_stop(a);
 	else if (json_eq(l, t, c, "keep_awake")) {
 		if (a->visible) keep_awake();
 	}
@@ -1536,6 +1629,7 @@ static void pa_ended(PyApp *a) {   /* the process is gone */
 	pa_turn_close_all(a);
 	pa_snd_gone(a);
 	pa_cashu_rx_stop(a);
+	pa_seeds_watch_stop(a);
 	int clean = a->exiting && !a->crashed;
 	double ran = a->first_at ? now_ms() - a->first_at : 0;
 	pa_log(a, "%s (%s, %u frames, %.0f s after its first frame)", clean ? "ended" : "STOPPED", a->fallback ? "the good copy" : "the newest version",
@@ -1710,6 +1804,7 @@ static void promote(PyApp *a) {   /* this version works: the good copy */
 void pyapp_tick(void) {
 	pa_media_tick();
 	crx_check_ap();
+	if (sw_owner && pa_alive(sw_owner)) keep_awake();
 	zygote_tick();
 	if (pa_turns_running() || pyapp_net_busy()) keep_awake();   /* (an answer streaming, a download: powerd would sleep, and Wi-Fi with it) */
 	late_kills();

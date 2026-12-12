@@ -30,6 +30,8 @@ void vault_ui_open(const char *action, const char *args_json, vault_cb cb, void 
 
 /* Nobody-privileged HTTP receive service (`rossini cashu-receive-serve PORT MINT AMOUNT PUBKEY [CREQ]`). */
 int cashu_receive_serve_main(int argc, char **argv);
+/* Nobody-privileged LAN watch-only xpub upload page (`rossini seeds-serve PORT TOKEN`). */
+int seeds_serve_main(int argc, char **argv);
 
 /* Draw a QR code in design units (x, y, size) with optional invert, snapped to whole device pixels.
  * Returns 0 on ok, -2 if too dense for this box size, -1 on encode/input error. */

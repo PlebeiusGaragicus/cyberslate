@@ -84,7 +84,8 @@ impl MockVault {
                     .iter()
                     .filter_map(|v| v.as_str().map(|s| s.to_string()))
                     .collect();
-                seeds::check_words(&words).map_err(|e| e.to_string())
+                let net = req.args.get("net").and_then(|v| v.as_str());
+                seeds::check_words(&words, net).map_err(|e| e.to_string())
             }
             "lock" => {
                 self.locked = true;
@@ -225,15 +226,15 @@ impl MockVault {
                         "id": "w-e99b8628",
                         "kind": "watch",
                         "label": "Sparrow (watch-only)",
-                        "net": "test",
-                        "fp": "e99b8628",
-                        "path": "m/84'/1'/0'",
+                        "net": "main",
+                        "fp": "",
+                        "path": "m/84'/0'/0'",
                         "followed": {
                             "at": 1765065600,
                             "balance": 420000,
                             "pending": 0,
                             "used_count": 3,
-                            "next": "tb1qmockaddr0x0005000000000000000000000000",
+                            "next": "bc1qmockaddr0x0005000000000000000000000000",
                             "next_index": 5,
                         },
                     },
@@ -241,17 +242,31 @@ impl MockVault {
             })),
             "seeds_xpub" => {
                 let id = req.args.get("id").and_then(|v| v.as_str()).unwrap_or("s-73c5da0a-test");
-                let fp = if id.contains("e99b") { "e99b8628" } else { "73c5da0a" };
-                let xpub = "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M";
-                let zpub = "vpub5Y6cjg78GGstN3TCgYWCAHTw384J2m3b2v6fH4X2G6uP2R2bW9P5P8S1w4jX3Q2J8nL9K2V3B4N5M6Q7W8E9R0T1Y2U3I4O5P6A7S8D9F";
+                let is_watch = id.starts_with("w-");
+                let xpub = if is_watch {
+                    "xpub6BosfCnifzxcFwrSzQiqu2DBVTshkCXacvNsWGYJVVhhawA7d4R5WSWGFNbi8Aw6ZRc1brxMyWMzG3DSSSSoekkudhUd9yLb6qx39T9nMdj"
+                } else {
+                    "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M"
+                };
+                let zpub = if is_watch {
+                    "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs"
+                } else {
+                    "vpub5Y6cjg78GGstN3TCgYWCAHTw384J2m3b2v6fH4X2G6uP2R2bW9P5P8S1w4jX3Q2J8nL9K2V3B4N5M6Q7W8E9R0T1Y2U3I4O5P6A7S8D9F"
+                };
+                let body = if is_watch {
+                    format!("wpkh({xpub}/<0;1>/*)")
+                } else {
+                    format!("wpkh([73c5da0a/84h/1h/0h]{xpub}/<0;1>/*)")
+                };
+                let desc = format!("{body}#{}", seeds::desc_checksum(&body));
                 Ok(json!({
                     "id": id,
-                    "net": "test",
-                    "fp": fp,
-                    "path": "m/84'/1'/0'",
+                    "net": if is_watch { "main" } else { "test" },
+                    "fp": if is_watch { "" } else { "73c5da0a" },
+                    "path": if is_watch { "m/84'/0'/0'" } else { "m/84'/1'/0'" },
                     "xpub": xpub,
                     "zpub": zpub,
-                    "descriptor": format!("wpkh([{fp}/84h/1h/0h]{xpub}/<0;1>/*)"),
+                    "descriptor": desc,
                 }))
             }
             "seeds_addresses" => {
@@ -268,6 +283,56 @@ impl MockVault {
                     .collect();
                 Ok(json!({ "addresses": addrs, "chain": chain, "net": "test" }))
             }
+            "seeds_followed" => {
+                let id = req.args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                if id.starts_with("w-") {
+                    Ok(json!({
+                        "at": 1765065600,
+                        "balance": 420000,
+                        "pending": 0,
+                        "used_count": 3,
+                        "used": [],
+                        "next": "bc1qmockaddr0x0005000000000000000000000000",
+                        "next_index": 5,
+                        "explorer": "https://mempool.space/api",
+                    }))
+                } else {
+                    Ok(json!({
+                        "at": 1765065600,
+                        "balance": 125000,
+                        "pending": 0,
+                        "used_count": 2,
+                        "used": [
+                            {"chain": 0, "index": 0, "address": "tb1qmockaddr0x0000000000000000000000000000", "balance": 100000, "txs": 1},
+                            {"chain": 0, "index": 1, "address": "tb1qmockaddr0x0001000000000000000000000000", "balance": 25000, "txs": 1},
+                        ],
+                        "next": "tb1qmockaddr0x0003000000000000000000000000",
+                        "next_index": 3,
+                        "explorer": "https://mempool.space/testnet4/api",
+                    }))
+                }
+            }
+            "seeds_follow_start" => {
+                let id = req.args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                Ok(json!({ "started": true, "id": id }))
+            }
+            "seeds_follow_poll" => Ok(json!({
+                "running": false,
+                "done": true,
+                "result": {
+                    "at": 1765065600,
+                    "balance": 125000,
+                    "pending": 0,
+                    "used_count": 2,
+                    "used": [
+                        {"chain": 0, "index": 0, "address": "tb1qmockaddr0x0000000000000000000000000000", "balance": 100000, "txs": 1},
+                        {"chain": 0, "index": 1, "address": "tb1qmockaddr0x0001000000000000000000000000", "balance": 25000, "txs": 1},
+                    ],
+                    "next": "tb1qmockaddr0x0003000000000000000000000000",
+                    "next_index": 3,
+                    "explorer": "https://mempool.space/testnet4/api",
+                },
+            })),
             "seeds_follow" => Ok(json!({
                 "at": 1765065600,
                 "balance": 125000,

@@ -737,6 +737,11 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 		kapps_home = env_or("KAPPS_HOME", kapps_dir);
 		return cashu_receive_serve_main(argc, argv);
 	}
+	if (!strcmp(app, "seeds-serve")) {
+		kapps_dir = env_or("KAPPS_DIR", prog_dir);
+		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		return seeds_serve_main(argc, argv);
+	}
 	if (!strcmp(app, "agent-tool")) {   /* (no window: one of the Agent's tools for Voice mode, a child: agenttools.c) */
 		kapps_dir = env_or("KAPPS_DIR", prog_dir);
 		kapps_home = env_or("KAPPS_HOME", kapps_dir);

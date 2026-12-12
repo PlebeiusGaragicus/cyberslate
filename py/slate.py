@@ -723,6 +723,7 @@ class App:
         self._vault: "dict[int, Callable[[bool, dict[str, Any]], None]]" = {}   # id → callback(ok, data)
         self._secure: "dict[int, Callable[[bool, dict[str, Any]], None]]" = {}  # id → callback(ok, data)
         self._cashu_rx: "Callable[[dict[str, Any]], None] | None" = None        # cashu_rx event handler
+        self._seeds_watch: "Callable[[dict[str, Any]], None] | None" = None     # seeds_watch event handler
         self.sleeping = False   # (drawing the sleep face: its process ends after that one frame)
         self._mode = "app"
         self.stack = []
@@ -1144,6 +1145,17 @@ class App:
         """Stop the Cashu offline receive server and local Wi-Fi AP."""
         self._cashu_rx = None
         self._send({"c": "cashu_rx_stop"})
+
+    def seeds_watch_start(self, port: int = 8081,
+                          on_event: "Callable[[dict[str, Any]], None] | None" = None) -> None:
+        """Start the `nobody` LAN watch-only xpub upload page (`rossini seeds-serve`)."""
+        self._seeds_watch = on_event
+        self._send({"c": "seeds_watch_start", "port": int(port)})
+
+    def seeds_watch_stop(self) -> None:
+        """Stop the watch-only xpub upload server."""
+        self._seeds_watch = None
+        self._send({"c": "seeds_watch_stop"})
 
     def keep_awake(self) -> None:
         """Reset powerd's idle sleep timer while this visible screen is waiting (e.g. QR payment / receive)."""
@@ -1871,6 +1883,9 @@ class App:
         elif ev == "cashu_rx":
             if self._cashu_rx:
                 self._cashu_rx(d)
+        elif ev == "seeds_watch":
+            if self._seeds_watch:
+                self._seeds_watch(d)
         elif ev == "turn":   # (a streamed request's event: llm_turn())
             j, what = d.get("id"), d.get("e", "")
             fn = self._turns.get(j)

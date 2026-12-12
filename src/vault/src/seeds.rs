@@ -7,6 +7,7 @@
 //!   - Mainnet seed generation runs ephemerally (returned once to a trusted C screen to write down, never saved).
 
 use std::str::FromStr;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Result};
@@ -178,16 +179,76 @@ pub fn parse_xpub(s: &str) -> Result<Xpub> {
     Xpub::decode(&b).map_err(|e| anyhow!("invalid xpub: {e}"))
 }
 
-pub fn check_words(words: &[String]) -> Result<Value> {
+/// BIP-380 descriptor checksum (8 bech32-like characters after `#`).
+pub fn desc_checksum(d: &str) -> String {
+    const INPUT: &str = "0123456789()[],'/*abcdefgh@:$%{}IJKLMNOPQRSTUVWXYZ&+-.;<=>?!^_|~ijklmnopqrstuvwxyzABCDEFGH`#\"\\ ";
+    const CHARSET: &[u8] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+    fn polymod(mut c: u64, v: u64) -> u64 {
+        let c0 = c >> 35;
+        c = ((c & 0x7ffffffff) << 5) ^ v;
+        for (i, g) in [
+            0xf5dee51989u64,
+            0xa9fdca3312,
+            0x1bab10e32d,
+            0x3706b1677a,
+            0x644d626ffd,
+        ]
+        .iter()
+        .enumerate()
+        {
+            if (c0 >> i) & 1 == 1 {
+                c ^= g;
+            }
+        }
+        c
+    }
+    let (mut c, mut cls, mut clscount) = (1u64, 0u64, 0);
+    for ch in d.chars() {
+        let pos = INPUT.find(ch).unwrap_or(0) as u64;
+        c = polymod(c, pos & 31);
+        cls = cls * 3 + (pos >> 5);
+        clscount += 1;
+        if clscount == 3 {
+            c = polymod(c, cls);
+            cls = 0;
+            clscount = 0;
+        }
+    }
+    if clscount > 0 {
+        c = polymod(c, cls);
+    }
+    for _ in 0..8 {
+        c = polymod(c, 0);
+    }
+    c ^= 1;
+    (0..8)
+        .map(|j| CHARSET[((c >> (5 * (7 - j))) & 31) as usize] as char)
+        .collect()
+}
+
+fn descriptor_for(xpub: &Xpub, master_fp: Option<&str>, path: &str) -> String {
+    let body = match master_fp {
+        Some(fp) if !fp.is_empty() => {
+            let p_h = path.trim_start_matches("m/").replace('\'', "h");
+            format!("wpkh([{fp}/{p_h}]{xpub}/<0;1>/*)")
+        }
+        _ => format!("wpkh({xpub}/<0;1>/*)"),
+    };
+    format!("{body}#{}", desc_checksum(&body))
+}
+
+pub fn check_words(words: &[String], net: Option<&str>) -> Result<Value> {
     let m = parse_mnemonic(words)?;
     let seed = m.to_seed_normalized("");
     let secp = Secp256k1::new();
     let xpriv = Xpriv::new_master(Network::Testnet, &seed)?;
     let fp = xpriv.fingerprint(&secp).to_string();
+    let acct = derive_account_info(words, net.unwrap_or("test"))?;
     Ok(json!({
         "valid": true,
         "fingerprint": fp,
         "nwords": m.word_count(),
+        "account": acct,
     }))
 }
 
@@ -213,7 +274,7 @@ pub fn derive_account_info(words: &[String], net: &str) -> Result<Value> {
     let xpub = Xpub::from_priv(&secp, &acct);
     let zpub = slip132(&xpub);
     let path_str = fmt_account_path(&path);
-    let desc = format!("wpkh([{fp}/{}]{xpub}/<0;1>/*)", path_str.trim_start_matches("m/"));
+    let desc = descriptor_for(&xpub, Some(&fp), &path_str);
     Ok(json!({
         "net": net,
         "fingerprint": fp,
@@ -259,23 +320,24 @@ pub fn save_testnet_seed(
 }
 
 /// Save a watch-only account xpub (mainnet or testnet — spends nothing).
+/// An account xpub does not carry its master's fingerprint, only its parent's, so master `fingerprint` is left empty.
 pub fn add_watch_xpub(secrets: &mut SecretState, label: &str, xpub_str: &str) -> Result<Value> {
     let xpub = parse_xpub(xpub_str)?;
     let main = xpub.network == NetworkKind::Main;
     let net = if main { "main" } else { "test" };
-    let fp = xpub.fingerprint().to_string();
-    let id = format!("w-{fp}");
+    let acct_fp = xpub.fingerprint().to_string();
+    let id = format!("w-{acct_fp}");
     secrets.watch_xpubs.retain(|w| w.id != id);
     secrets.watch_xpubs.push(WatchedXpub {
         id: id.clone(),
         label: label.trim().to_string(),
         net: net.to_string(),
-        fingerprint: fp.clone(),
+        fingerprint: String::new(),
         xpub: xpub.to_string(),
         path: fmt_account_path(&account_path(main)),
         last_follow: None,
     });
-    Ok(json!({ "id": id, "fingerprint": fp, "net": net }))
+    Ok(json!({ "id": id, "fingerprint": "", "account_fp": acct_fp, "net": net }))
 }
 
 pub fn follow_list_json(f: &FollowCache) -> Value {
@@ -332,31 +394,28 @@ pub fn list_items(secrets: &SecretState) -> Value {
     json!({ "items": items })
 }
 
-fn find_item_xpub(secrets: &SecretState, id: &str) -> Result<(Xpub, String, String, String)> {
+fn find_item_xpub(secrets: &SecretState, id: &str) -> Result<(Xpub, String, String, String, bool)> {
     if let Some(s) = secrets.testnet_seeds.iter().find(|s| s.id == id) {
         let x = Xpub::from_str(&s.xpub)?;
-        return Ok((x, s.net.clone(), s.fingerprint.clone(), s.path.clone()));
+        return Ok((x, s.net.clone(), s.fingerprint.clone(), s.path.clone(), false));
     }
     if let Some(w) = secrets.watch_xpubs.iter().find(|w| w.id == id) {
         let x = Xpub::from_str(&w.xpub)?;
-        return Ok((x, w.net.clone(), w.fingerprint.clone(), w.path.clone()));
+        return Ok((x, w.net.clone(), String::new(), w.path.clone(), true));
     }
     bail!("unknown seed/watch id: {id}")
 }
 
 pub fn get_xpub(secrets: &SecretState, id: &str) -> Result<Value> {
-    let (xpub, net, fp, path) = find_item_xpub(secrets, id)?;
+    let (xpub, net, fp, path, is_watch) = find_item_xpub(secrets, id)?;
     let zpub = slip132(&xpub);
-    let desc = format!(
-        "wpkh([{fp}/{}]{xpub}/<0;1>/*)",
-        path.trim_start_matches("m/")
-    );
+    let desc = descriptor_for(&xpub, if is_watch { None } else { Some(fp.as_str()) }, &path);
     Ok(json!({
         "xpub": xpub.to_string(),
         "zpub": zpub,
         "descriptor": desc,
         "path": path,
-        "fp": fp,
+        "fp": if is_watch { "" } else { fp.as_str() },
         "net": net,
     }))
 }
@@ -405,7 +464,7 @@ pub fn derive_addresses(
     count: u32,
 ) -> Result<Value> {
     let count = count.min(50);
-    let (xpub, net, _, path) = find_item_xpub(secrets, id)?;
+    let (xpub, net, _, path, _) = find_item_xpub(secrets, id)?;
     let main = net == "main";
     let base = if path.starts_with("m/") {
         path
@@ -435,9 +494,107 @@ pub fn delete_item(secrets: &mut SecretState, id: &str) -> Result<Value> {
     Ok(json!({ "deleted": id }))
 }
 
-/// Online Esplora scan for a watch-only xpub or testnet seed (gap 20 receive, 10 change).
-pub async fn follow_item(secrets: &mut SecretState, id: &str) -> Result<FollowCache> {
-    let (xpub, net, _, _) = find_item_xpub(secrets, id)?;
+pub fn get_followed(secrets: &SecretState, id: &str) -> Result<Value> {
+    if let Some(s) = secrets.testnet_seeds.iter().find(|s| s.id == id) {
+        return Ok(match s.last_follow {
+            Some(ref f) => follow_summary_json(f),
+            None => json!({ "never": true }),
+        });
+    }
+    if let Some(w) = secrets.watch_xpubs.iter().find(|w| w.id == id) {
+        return Ok(match w.last_follow {
+            Some(ref f) => follow_summary_json(f),
+            None => json!({ "never": true }),
+        });
+    }
+    bail!("unknown seed/watch id: {id}")
+}
+
+pub fn store_follow(secrets: &mut SecretState, id: &str, cache: FollowCache) {
+    if let Some(s) = secrets.testnet_seeds.iter_mut().find(|s| s.id == id) {
+        s.last_follow = Some(cache.clone());
+    }
+    if let Some(w) = secrets.watch_xpubs.iter_mut().find(|w| w.id == id) {
+        w.last_follow = Some(cache);
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct FollowProgress {
+    pub running: bool,
+    pub asked: u32,
+    pub chain: u32,
+    pub index: u32,
+    pub result: Option<FollowCache>,
+    pub error: Option<String>,
+}
+
+pub struct FollowJob {
+    pub id: String,
+    pub state: Arc<Mutex<FollowProgress>>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for FollowJob {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
+}
+
+/// Paced Esplora address lookup: 700 ms between requests (overridable via CS_ESPLORA_PACE_MS),
+/// 3/6/12/24 s exponential backoff on HTTP 429, and up to 2 retries on transient errors.
+async fn esplora_addr(
+    client: &reqwest::Client,
+    base: &str,
+    addr: &str,
+    pace_ms: u64,
+) -> Result<(u64, i64, u64)> {
+    let url = format!("{}/address/{addr}", base.trim_end_matches('/'));
+    let mut wait_s: u64 = 3;
+    let mut tries: u32 = 0;
+    let v: Value = loop {
+        if pace_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(pace_ms)).await;
+        }
+        let r = client.get(&url).send().await;
+        match r {
+            Ok(resp) if resp.status().as_u16() == 429 && wait_s <= 24 => {
+                let dur = if pace_ms == 0 {
+                    Duration::from_millis(wait_s * 10)
+                } else {
+                    Duration::from_secs(wait_s)
+                };
+                tokio::time::sleep(dur).await;
+                wait_s *= 2;
+            }
+            Ok(resp) => {
+                if !resp.status().is_success() {
+                    bail!("explorer returned HTTP {}", resp.status());
+                }
+                break resp.json::<Value>().await?;
+            }
+            Err(_) if tries < 2 => {
+                tries += 1;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    };
+    let c_fund = v["chain_stats"]["funded_txo_sum"].as_u64().unwrap_or(0);
+    let c_spent = v["chain_stats"]["spent_txo_sum"].as_u64().unwrap_or(0);
+    let c_txs = v["chain_stats"]["tx_count"].as_u64().unwrap_or(0);
+    let m_fund = v["mempool_stats"]["funded_txo_sum"].as_u64().unwrap_or(0);
+    let m_spent = v["mempool_stats"]["spent_txo_sum"].as_u64().unwrap_or(0);
+    let m_txs = v["mempool_stats"]["tx_count"].as_u64().unwrap_or(0);
+    let bal = c_fund.saturating_sub(c_spent);
+    let pend = (m_fund as i64) - (m_spent as i64);
+    Ok((bal, pend, c_txs + m_txs))
+}
+
+pub async fn run_follow_scan(
+    xpub: Xpub,
+    net: String,
+    progress: Option<Arc<Mutex<FollowProgress>>>,
+) -> Result<FollowCache> {
     let main = net == "main";
     let explorer = if main {
         std::env::var("CS_ESPLORA_MAIN")
@@ -446,8 +603,12 @@ pub async fn follow_item(secrets: &mut SecretState, id: &str) -> Result<FollowCa
         std::env::var("CS_ESPLORA_TEST")
             .unwrap_or_else(|_| "https://mempool.space/testnet4/api".to_string())
     };
+    let pace_ms = std::env::var("CS_ESPLORA_PACE_MS")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(700);
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(10))
         .build()?;
 
     let mut balance: u64 = 0;
@@ -455,44 +616,31 @@ pub async fn follow_item(secrets: &mut SecretState, id: &str) -> Result<FollowCa
     let mut used = Vec::new();
     let mut next_recv = String::new();
     let mut next_recv_index: u32 = 0;
+    let mut asked: u32 = 0;
 
     for (chain, gap_limit) in [(0u32, 20u32), (1u32, 10u32)] {
         let mut gap = 0u32;
         let mut i = 0u32;
-        while gap < gap_limit && i < 200 {
+        while gap < gap_limit && i < 1000 {
             let addr = derive_addr(&xpub, main, chain, i)?;
-            let url = format!("{}/address/{addr}", explorer.trim_end_matches('/'));
-            let mut resp_json: Option<Value> = None;
-            for attempt in 0..3 {
-                let r = client.get(&url).send().await?;
-                if r.status().as_u16() == 429 {
-                    tokio::time::sleep(Duration::from_millis(800 * (attempt + 1))).await;
-                    continue;
+            let (bal, pend, txs) = esplora_addr(&client, &explorer, &addr, pace_ms).await?;
+            asked += 1;
+            if let Some(ref st) = progress {
+                if let Ok(mut g) = st.lock() {
+                    g.asked = asked;
+                    g.chain = chain;
+                    g.index = i;
                 }
-                if !r.status().is_success() {
-                    bail!("explorer returned HTTP {}", r.status());
-                }
-                resp_json = Some(r.json::<Value>().await?);
-                break;
             }
-            let v = resp_json.ok_or_else(|| anyhow!("explorer rate-limited"))?;
-            let c_fund = v["chain_stats"]["funded_txo_sum"].as_u64().unwrap_or(0);
-            let c_spent = v["chain_stats"]["spent_txo_sum"].as_u64().unwrap_or(0);
-            let c_txs = v["chain_stats"]["tx_count"].as_u64().unwrap_or(0);
-            let m_fund = v["mempool_stats"]["funded_txo_sum"].as_u64().unwrap_or(0);
-            let m_spent = v["mempool_stats"]["spent_txo_sum"].as_u64().unwrap_or(0);
-            let m_txs = v["mempool_stats"]["tx_count"].as_u64().unwrap_or(0);
-
-            if c_txs > 0 || m_txs > 0 {
-                let bal = c_fund.saturating_sub(c_spent);
+            if txs > 0 {
                 balance = balance.saturating_add(bal);
-                pending += (m_fund as i64) - (m_spent as i64);
+                pending += pend;
                 used.push(FollowAddress {
                     chain,
                     index: i,
                     address: addr,
                     balance: bal,
-                    txs: c_txs + m_txs,
+                    txs,
                 });
                 gap = 0;
             } else {
@@ -514,7 +662,7 @@ pub async fn follow_item(secrets: &mut SecretState, id: &str) -> Result<FollowCa
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let cache = FollowCache {
+    Ok(FollowCache {
         at: now,
         balance,
         pending,
@@ -522,12 +670,42 @@ pub async fn follow_item(secrets: &mut SecretState, id: &str) -> Result<FollowCa
         next: next_recv,
         next_index: next_recv_index,
         explorer,
-    };
-    if let Some(s) = secrets.testnet_seeds.iter_mut().find(|s| s.id == id) {
-        s.last_follow = Some(cache.clone());
-    }
-    if let Some(w) = secrets.watch_xpubs.iter_mut().find(|w| w.id == id) {
-        w.last_follow = Some(cache.clone());
-    }
+    })
+}
+
+/// Start a non-blocking background Esplora scan so the vault IPC loop stays responsive.
+pub fn start_follow_job(secrets: &SecretState, id: &str) -> Result<FollowJob> {
+    let (xpub, net, _, _, _) = find_item_xpub(secrets, id)?;
+    let state = Arc::new(Mutex::new(FollowProgress {
+        running: true,
+        asked: 0,
+        chain: 0,
+        index: 0,
+        result: None,
+        error: None,
+    }));
+    let st_bg = Arc::clone(&state);
+    let handle = tokio::spawn(async move {
+        let res = run_follow_scan(xpub, net, Some(Arc::clone(&st_bg))).await;
+        if let Ok(mut g) = st_bg.lock() {
+            g.running = false;
+            match res {
+                Ok(cache) => g.result = Some(cache),
+                Err(e) => g.error = Some(format!("{e:#}")),
+            }
+        }
+    });
+    Ok(FollowJob {
+        id: id.to_string(),
+        state,
+        handle,
+    })
+}
+
+/// Online Esplora scan for a watch-only xpub or testnet seed (gap 20 receive, 10 change).
+pub async fn follow_item(secrets: &mut SecretState, id: &str) -> Result<FollowCache> {
+    let (xpub, net, _, _, _) = find_item_xpub(secrets, id)?;
+    let cache = run_follow_scan(xpub, net, None).await?;
+    store_follow(secrets, id, cache.clone());
     Ok(cache)
 }

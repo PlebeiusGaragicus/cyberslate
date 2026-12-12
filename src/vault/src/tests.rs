@@ -242,10 +242,10 @@ fn seeds_vectors_and_mainnet_save_refusal() {
     // Coin flips (128 bits = 12 words, 256 bits = 24 words)
     let f12 = seeds::flips_words(&"0".repeat(128)).unwrap();
     assert_eq!(f12.len(), 12);
-    assert!(seeds::check_words(&f12).is_ok());
+    assert!(seeds::check_words(&f12, None).is_ok());
     let f24 = seeds::flips_words(&"1".repeat(256)).unwrap();
     assert_eq!(f24.len(), 24);
-    assert!(seeds::check_words(&f24).is_ok());
+    assert!(seeds::check_words(&f24, Some("main")).is_ok());
 
     // Final-word calculator (11 words -> 128 valid 12th words)
     let (finals, free) = seeds::finals(&w[..11]).unwrap();
@@ -254,28 +254,52 @@ fn seeds_vectors_and_mainnet_save_refusal() {
     assert!(finals.contains(&w[11]));
     let finished = seeds::finish(&w[..11], "0000000").unwrap();
     assert_eq!(finished.len(), 12);
-    assert!(seeds::check_words(&finished).is_ok());
+    assert!(seeds::check_words(&finished, None).is_ok());
+
+    // BIP-380 descriptor checksum official Bitcoin Core test vectors
+    assert_eq!(seeds::desc_checksum("raw(deadbeef)"), "89f8spxm");
+    assert_eq!(
+        seeds::desc_checksum("wpkh(02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9)"),
+        "8zl0zxma"
+    );
 
     // Mainnet seed words MUST NEVER be saved
     let mut secrets = crate::state::SecretState::new(w.join(" "));
     assert!(seeds::save_testnet_seed(&mut secrets, "Main", "main", &w).is_err());
     assert!(secrets.testnet_seeds.is_empty());
 
-    // Testnet seed words ARE saved inside encrypted SecretState
+    // Testnet seed words ARE saved inside encrypted SecretState, with [fp/84h/1h/0h] + #checksum descriptor
     let saved = seeds::save_testnet_seed(&mut secrets, "Practice", "test", &w).unwrap();
     let sid = saved["id"].as_str().unwrap();
+    let seed_xp = seeds::get_xpub(&secrets, sid).unwrap();
+    let seed_desc = seed_xp["descriptor"].as_str().unwrap();
+    assert!(seed_desc.starts_with("wpkh([") && seed_desc.contains("/84h/1h/0h]"));
+    let (body, cksum) = seed_desc.rsplit_once('#').expect("BIP-380 checksum");
+    assert_eq!(cksum.len(), 8);
+    assert_eq!(seeds::desc_checksum(body), cksum);
+    assert_eq!(seeds::get_followed(&secrets, sid).unwrap()["never"], true);
+
     let addrs = seeds::derive_addresses(&secrets, sid, 0, 0, 3).unwrap();
     assert!(addrs["addresses"][0]["address"]
         .as_str()
         .unwrap()
         .starts_with("tb1q"));
 
-    // Watch-only mainnet xpub IS allowed (spends nothing) and derives bc1q addresses
+    // Watch-only mainnet xpub IS allowed (spends nothing), derives bc1q addresses,
+    // and omits fake master fingerprint origin from its BIP-380 descriptor!
     let main_info = seeds::derive_account_info(&w, "main").unwrap();
     let main_zpub = main_info["zpub"].as_str().unwrap();
     let watched = seeds::add_watch_xpub(&mut secrets, "Coldcard", main_zpub).unwrap();
     let wid = watched["id"].as_str().unwrap();
     assert_eq!(watched["net"], "main");
+    let watch_xp = seeds::get_xpub(&secrets, wid).unwrap();
+    assert_eq!(watch_xp["fp"], "");
+    let watch_desc = watch_xp["descriptor"].as_str().unwrap();
+    assert!(watch_desc.starts_with("wpkh(xpub") && !watch_desc.contains('['));
+    let (wbody, wck) = watch_desc.rsplit_once('#').expect("watch BIP-380 checksum");
+    assert_eq!(wck.len(), 8);
+    assert_eq!(seeds::desc_checksum(wbody), wck);
+
     let main_addrs = seeds::derive_addresses(&secrets, wid, 0, 0, 2).unwrap();
     assert!(main_addrs["addresses"][0]["address"]
         .as_str()
@@ -839,4 +863,134 @@ fn seeds_unified_schema_and_testnet_follow_cache() {
     assert_eq!(addrs["addresses"][0]["i"], 2);
     assert_eq!(addrs["addresses"][0]["path"], "m/84'/1'/0'/0/2");
     assert!(addrs["addresses"][0]["address"].as_str().unwrap().starts_with("tb1q"));
+}
+
+#[tokio::test]
+async fn seeds_follow_background_esplora_and_429_retry() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    enable_fast_kdf();
+
+    let data = temp_dir("follow-data");
+    let work = temp_dir("follow-work");
+    let mut srv = VaultServer::new(data.clone(), work.clone()).unwrap();
+
+    let r = srv
+        .handle_line(&json!({
+            "id": 1, "role": "trusted", "cmd": "init",
+            "args": { "passphrase_words": test_pass_words() }
+        }).to_string())
+        .await;
+    assert_eq!(r["ok"], true);
+
+    let w: Vec<String> = ["abandon"; 11]
+        .iter()
+        .chain(["about"].iter())
+        .map(|s| s.to_string())
+        .collect();
+    let saved = srv
+        .handle_line(&json!({
+            "id": 2, "role": "trusted", "cmd": "seeds_save_testnet",
+            "args": { "label": "Practice", "net": "test", "words": w }
+        }).to_string())
+        .await;
+    assert_eq!(saved["ok"], true);
+    let sid = saved["result"]["id"].as_str().unwrap().to_string();
+
+    let addrs = srv
+        .handle_line(&json!({
+            "id": 3, "role": "app", "cmd": "seeds_addresses",
+            "args": { "id": sid, "chain": 0, "from": 0, "count": 2 }
+        }).to_string())
+        .await;
+    let addr0 = addrs["result"]["addresses"][0]["address"].as_str().unwrap().to_string();
+    let addr1 = addrs["result"]["addresses"][1]["address"].as_str().unwrap().to_string();
+
+    // Local mock Esplora HTTP server: returns HTTP 429 once on addr0, then 200 funded on addr0, empty on others
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let addr0_srv = addr0.clone();
+    let hits_429 = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hits_429_bg = std::sync::Arc::clone(&hits_429);
+    let srv_task = tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else { break };
+            let mut buf = [0u8; 2048];
+            let n = sock.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first = req.lines().next().unwrap_or("");
+            let path = first.split_whitespace().nth(1).unwrap_or("");
+            let is_addr0 = path.ends_with(&addr0_srv);
+            let resp = if is_addr0 && hits_429_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+            } else if is_addr0 {
+                let body = r#"{"chain_stats":{"funded_txo_sum":80000,"spent_txo_sum":5000,"tx_count":2},"mempool_stats":{"funded_txo_sum":5000,"spent_txo_sum":0,"tx_count":1}}"#;
+                format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+            } else {
+                let body = r#"{"chain_stats":{"funded_txo_sum":0,"spent_txo_sum":0,"tx_count":0},"mempool_stats":{"funded_txo_sum":0,"spent_txo_sum":0,"tx_count":0}}"#;
+                format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+            };
+            let _ = sock.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    std::env::set_var("CS_ESPLORA_TEST", format!("http://127.0.0.1:{port}"));
+    std::env::set_var("CS_ESPLORA_PACE_MS", "0");
+
+    // Start background follow
+    let st = srv
+        .handle_line(&json!({
+            "id": 4, "role": "app", "cmd": "seeds_follow_start",
+            "args": { "id": sid }
+        }).to_string())
+        .await;
+    assert_eq!(st["ok"], true);
+    assert_eq!(st["result"]["started"], true);
+
+    // IPC remains responsive while follow runs
+    let stat = srv
+        .handle_line(&json!({ "id": 5, "role": "app", "cmd": "status", "args": {} }).to_string())
+        .await;
+    assert_eq!(stat["ok"], true);
+
+    // Poll until done
+    let mut final_res = None;
+    for _ in 0..200 {
+        let p = srv
+            .handle_line(&json!({
+                "id": 6, "role": "app", "cmd": "seeds_follow_poll",
+                "args": { "id": sid }
+            }).to_string())
+            .await;
+        assert_eq!(p["ok"], true);
+        if p["result"]["done"] == true {
+            final_res = Some(p["result"]["result"].clone());
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+    }
+    std::env::remove_var("CS_ESPLORA_TEST");
+    std::env::remove_var("CS_ESPLORA_PACE_MS");
+    srv_task.abort();
+
+    let res = final_res.expect("background follow should complete");
+    assert!(hits_429.load(std::sync::atomic::Ordering::SeqCst) >= 2, "must retry after 429");
+    assert_eq!(res["balance"], 75000);
+    assert_eq!(res["pending"], 5000);
+    assert_eq!(res["used_count"], 1);
+    assert_eq!(res["next"], addr1);
+    assert_eq!(res["next_index"], 1);
+
+    // Offline cached `seeds_followed` returns the persisted result
+    let cached = srv
+        .handle_line(&json!({
+            "id": 7, "role": "app", "cmd": "seeds_followed",
+            "args": { "id": sid }
+        }).to_string())
+        .await;
+    assert_eq!(cached["ok"], true);
+    assert_eq!(cached["result"]["balance"], 75000);
+    assert_eq!(cached["result"]["next"], addr1);
+
+    let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_dir_all(&work);
 }

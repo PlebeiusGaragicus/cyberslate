@@ -54,6 +54,7 @@ struct UnlockedSession {
     secrets: SecretState,
     wallet: UnlockedWallet,
     last_activity: Instant,
+    follow_job: Option<seeds::FollowJob>,
 }
 
 pub struct VaultServer {
@@ -275,7 +276,8 @@ impl VaultServer {
             "accept" => self.cmd_accept(&req.args).await,
             "seeds_check" => {
                 let words = Self::words_arg(&req.args, "words")?;
-                seeds::check_words(&words)
+                let net = req.args.get("net").and_then(|v| v.as_str());
+                seeds::check_words(&words, net)
             }
 
             // ---- Trusted-only commands allowed even while locked ----
@@ -331,6 +333,7 @@ impl VaultServer {
                     secrets,
                     wallet,
                     last_activity: Instant::now(),
+                    follow_job: None,
                 });
                 let backup_words: Vec<String> =
                     wallet_mnemonic.split_whitespace().map(|s| s.to_string()).collect();
@@ -374,6 +377,7 @@ impl VaultServer {
                             secrets,
                             wallet,
                             last_activity: Instant::now(),
+                            follow_job: None,
                         });
                         if self.unlocked.as_ref().unwrap().secrets.next_p2pk_index != prev_idx {
                             self.persist_unlocked()?;
@@ -621,6 +625,52 @@ impl VaultServer {
                 let r = seeds::add_watch_xpub(&mut s.secrets, label, xpub)?;
                 persist = true;
                 r
+            }
+            "seeds_followed" => {
+                let id = Self::str_arg(&req.args, "id")?;
+                let s = self.unlocked.as_ref().unwrap();
+                seeds::get_followed(&s.secrets, id)?
+            }
+            "seeds_follow_start" => {
+                let id = Self::str_arg(&req.args, "id")?;
+                let s = self.unlocked.as_mut().unwrap();
+                s.follow_job = None;
+                let job = seeds::start_follow_job(&s.secrets, id)?;
+                s.follow_job = Some(job);
+                json!({ "started": true, "id": id })
+            }
+            "seeds_follow_poll" => {
+                let want_id = req.args.get("id").and_then(|v| v.as_str());
+                let s = self.unlocked.as_mut().unwrap();
+                let mut finished_ok: Option<(String, crate::state::FollowCache)> = None;
+                let mut finished_err: Option<String> = None;
+                let mut running_snap: Option<(u32, u32, u32)> = None;
+                if let Some(ref job) = s.follow_job {
+                    if want_id.is_none() || want_id == Some(job.id.as_str()) {
+                        if let Ok(mut g) = job.state.lock() {
+                            if g.running {
+                                running_snap = Some((g.asked, g.chain, g.index));
+                            } else if let Some(cache) = g.result.take() {
+                                finished_ok = Some((job.id.clone(), cache));
+                            } else if let Some(err) = g.error.take() {
+                                finished_err = Some(err);
+                            }
+                        }
+                    }
+                }
+                if let Some((asked, chain, idx)) = running_snap {
+                    json!({ "running": true, "progress": asked, "chain": chain, "i": idx })
+                } else if let Some((jid, cache)) = finished_ok {
+                    s.follow_job = None;
+                    seeds::store_follow(&mut s.secrets, &jid, cache.clone());
+                    persist = true;
+                    json!({ "running": false, "done": true, "result": seeds::follow_summary_json(&cache) })
+                } else if let Some(err) = finished_err {
+                    s.follow_job = None;
+                    bail!("{err}");
+                } else {
+                    json!({ "running": false, "done": false })
+                }
             }
             "seeds_follow" => {
                 let id = Self::str_arg(&req.args, "id")?;
