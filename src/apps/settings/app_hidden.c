@@ -6,7 +6,7 @@
  *   another app) still open it. Kindle, Settings, Experiments, and Settings' own tiles cannot be hidden.
  *   Stored per Kindle in config/hidden.conf: "ID=1" hidden, "ID=0" shown (explicit "0" overrides HIDE_DEFAULT).
  *
- * Also contains wallet_stub_screen (id "wallet"), a placeholder screen for the Cashu wallet built separately in Bitchit.
+ * Also defines icon_cashu_tile, the Cashu nut tile glyph drawn on Apps.
  */
 #include <math.h>
 #include <stdio.h>
@@ -169,7 +169,7 @@ static int nut_grey(char c) {
 	}
 }
 /* Cashu's tile icon: renders NUT centred at (CX, CY) with height S and outline colour G (white on Apps' black tile). */
-void icon_wallet_stub(double cx, double cy, double s, int g) {
+void icon_cashu_tile(double cx, double cy, double s, int g) {
 	double c = s / 32, x0 = cx - 14 * c, y0 = cy - 16 * c, t = c * 0.45 > 1.2 ? c * 0.45 : 1.2;
 	for (int j = 0; j < 32; j++)
 		for (int i = 0; i < 28; i++) {
@@ -186,16 +186,3 @@ void icon_wallet_stub(double cx, double cy, double s, int g) {
 			if (i == 27 || NUT[j][i + 1] == '.') fill_rect(x + c - t / 2, y, t, c, g);
 		}
 }
-static void wallet_draw(void) {
-	clear_screen(WHITE);
-	header("Cashu", NULL, 0);
-	tile_dark_begin(), icon_tile(DW / 2, 330, 160), icon_wallet_stub(DW / 2, 330, 160 * 0.78, WHITE), tile_dark_end(DW / 2, 330, 160, 0);
-	text_box(SEMI, 14, MARGIN, 450, DW - 2 * MARGIN, 60, CENTRE, BLACK, "Not here yet");
-	text_wrap(SANS, 10, MARGIN + 40, 530, DW - 2 * MARGIN - 80, 6, 0, CENTRE, DARK,
-		  "The Cashu wallet is still being built on the Bitchit (the Paperwhite 4). This tile only stands in for it. "
-		  "Hide it again in Settings \xe2\x80\xba Hidden apps.");
-}
-static void wallet_event(const Ev *e) {
-	if (e->type == EV_TAP && e->hot == HOT_BACK) pop();
-}
-Screen wallet_stub_screen = {.name = "wallet", .draw = wallet_draw, .event = wallet_event};

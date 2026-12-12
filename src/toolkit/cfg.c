@@ -125,8 +125,7 @@ int cfg_has_keys(const char *path) {
 }
 
 /* ---- secrets ------------------------------------------------------------------------------------------------- */
-const char *secrets_default = "/var/local/rossini", *secret_files = SECRET_FILES;   /* (cfg.h) */
-const char *secrets_dir(void) { return env_or("ROSSINI_SECRETS", secrets_default); }
+const char *secrets_dir(void) { return env_or("ROSSINI_SECRETS", SECRETS_DEFAULT); }
 static int move_secret(const char *from, const char *to) {   /* 0: TO holds FROM's bytes (checked) and FROM is gone */
 	char *b = slurp(from), tmp[1300];
 	if (!b) return -1;
@@ -182,7 +181,7 @@ int abv_studio_key(char *out, size_t n) {
 }
 void secrets_move_all(void) {
 	char names[400], p[1300], old[1200];
-	snprintf(names, sizeof(names), "%s", secret_files);
+	snprintf(names, sizeof(names), "%s", SECRET_FILES);
 	for (char *sv, *n = strtok_r(names, " ", &sv); n; n = strtok_r(NULL, " ", &sv)) {
 		snprintf(old, sizeof(old), "%s/config/%s", kapps_home, n);
 		if (exists(old)) secret_path(p, sizeof(p), n);

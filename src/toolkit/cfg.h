@@ -15,12 +15,12 @@ int cfg_set(const char *path, const char *key, const char *value);       /* 0: w
 int cfg_seti(const char *path, const char *key, long v);
 int cfg_has_keys(const char *path);                                      /* file uses KEY=value format */
 
-/* Secrets live in ROSSINI_SECRETS (default /var/local/rossini, mode 0700/0600, root-only). */
+/* Secrets live in ROSSINI_SECRETS (default SECRETS_DEFAULT, mode 0700/0600, root-only). */
+#define SECRETS_DEFAULT "/var/local/rossini"
 #define SECRET_FILES "llm.env voice.env storytime.env photos.env add-event.env calendars.txt"
 void secret_path(char *p, size_t n, const char *name);
 int secret_get(const char *file, const char *key, char *out, size_t n);  /* KEY=value from secret FILE */
 int abv_studio_key(char *out, size_t n);                                 /* voice.env API_KEY, else llm.env if ABVStudio */
 const char *secrets_dir(void);
-extern const char *secrets_default, *secret_files;
 void secrets_move_all(void);
 #endif

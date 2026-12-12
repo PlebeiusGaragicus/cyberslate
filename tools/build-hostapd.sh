@@ -5,15 +5,10 @@
 # zig, as rossini is. Fetched once into BUILD_DIR, SHA-256 checked against the pins below (upstream PGP keys: hostapd by
 # Jouni Malinen EC4AA0A9…EFC895FA, libnl by Thomas Haller 49EA7C67…4DFC5728); built once (delete BUILD_DIR/hostapd-2.11
 # to build again). Called by tools/build-rossini.sh.
-# tools/build-hostapd.sh --chit BUILD_DIR: the same for the credit chits (Cortex-A9: A7 builds die on the PW4 with
-# "Illegal instruction") → rossini/bin/hostapd-chit, built in BUILD_DIR/chit-hostapd (deployed as
-# /mnt/us/chit/bin/hostapd; chit/hostnet.sh).
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CPU=cortex_a7 OUT=hostapd
-[ "$1" = --chit ] && { CPU=cortex_a9 OUT=hostapd-chit; shift; }
-B=${1:?usage: tools/build-hostapd.sh [--chit] BUILD_DIR}
-[ "$OUT" = hostapd-chit ] && B=$B/chit-hostapd
+B=${1:?usage: tools/build-hostapd.sh BUILD_DIR}
 mkdir -p "$B"
 B=$(cd "$B" && pwd)
 HV=2.11 HSUM=2b3facb632fd4f65e32f4bf82a76b4b72c501f995a4f62e330219fe7aed1747a

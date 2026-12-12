@@ -12,9 +12,8 @@
  *               backdrop (sleepblur_screen).
  * When a custom mode is active and Amazon's book covers are enabled (BookCover.preference), a note warns that the
  * cover flashes first. sleepscreen.c reads the setting on every sleep.
- * Bitchit restricts the list via screensaver_only ("blockclock mempool book") and shows UPDATES WHILE ASLEEP inline
- * (screensaver_updates_here 1, 2 columns); CyberSlate shows 3 columns (screensaver_cols) and puts the update schedule
- * in Settings › Sync (app_sync.c, screensaver_updates_here 0). At least two card rows are always sized for.
+ * CyberSlate shows 3 columns (screensaver_cols) and puts the update schedule in Settings › Sync (app_sync.c). At least
+ * two card rows are always sized for.
  * UPDATES WHILE ASLEEP (Off | Midnight | 4 a day, screensaver_updates): controls how often updatable sleep screens
  * (sleepscreen.c sleep_wake_modes) wake, join Wi-Fi, and fetch.
  */
@@ -56,20 +55,18 @@ static void modes_load(void) {   /* the apps' faces now (an app says so at each 
 	NMODES = k;
 }
 #define SS_DEFAULT "today blockclock book photo none"
-int screensaver_cols = 2, screensaver_updates_here = 1;   /* (rossini.h) */
+int screensaver_cols = 3;   /* (rossini.h) */
 static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/screensaver.conf", kapps_home); }
 void screensaver_photo_path(char *p, size_t n) { snprintf(p, n, "%s/config/sleep-photo.jpg", kapps_home); }
-const char *screensaver_only;    /* (rossini.h) the ids offered, in order, the first the default (NULL: SS_DEFAULT) */
-Screen *screensaver_photos;      /* (rossini.h) the CyberSlate's Photos (Bitchit has none) */
+Screen *screensaver_photos;      /* (rossini.h) Photos, to pick the photo */
 static int have_photo(void) {
 	char p[600];
 	struct stat st;
 	screensaver_photo_path(p, sizeof(p));
 	return !stat(p, &st) && st.st_size > 0;
 }
-static int order(int *o) {   /* the modes offered, as MODES indexes in screensaver_only's order (then the apps' faces): how
-			      * many */
-	const char *s = screensaver_only ? screensaver_only : SS_DEFAULT;
+static int order(int *o) {   /* the modes offered, as MODES indexes in SS_DEFAULT order (then the apps' faces): how many */
+	const char *s = SS_DEFAULT;
 	int n = 0;
 	while (*s && n < NMODES) {
 		while (*s == ' ') s++;
@@ -198,7 +195,6 @@ static int quick;   /* the power menu's cards (powermenu.c): no Photo unless one
 static int shown_modes(int *o);
 static int cols(void) { return box_cols ? box_cols : screensaver_cols > 1 ? screensaver_cols : 2; }
 static double card_w(void) { return (box_w - (cols() - 1) * GAP) / cols(); }
-#define UPD_H 196.0   /* Updates while asleep, under the cards (screensaver_updates_here) */
 static int rows(void) {   /* (as many as the cards need, at least two: the cards keep their size as more come) */
 	int o[MAXM], n = shown_modes(o), r = (n + cols() - 1) / cols();
 	return r < 2 ? 2 : r;
@@ -206,7 +202,7 @@ static int rows(void) {   /* (as many as the cards need, at least two: the cards
 static double card_h(void) {   /* (as tall as its picture needs, the panel's shape at the card's width; less if the rows
 				* don't fit then) */
 	double fit = box_h >= 0 ? (box_h - (rows() - 1) * GAP) / rows()
-				: (DH - CARD_TOP - 24 - (rows() - 1) * GAP - (screensaver_updates_here ? UPD_H : 0)) / rows();
+				: (DH - CARD_TOP - 24 - (rows() - 1) * GAP) / rows();
 	double need = (card_w() - 28) * DH / DW + LABEL_H + 28;
 	return need < fit ? need : fit;
 }
@@ -336,12 +332,10 @@ static void ss_draw(void) {
 								      "cover shows for a moment first (Settings › Device Options)."
 								    : "What the Kindle shows while it sleeps");
 	cards_draw();
-	if (screensaver_updates_here) screensaver_updates_draw(CARD_TOP + rows() * (card_h() + GAP) - GAP + 24);
 }
 static void ss_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) { pop(); return; }
-	if (screensaver_updates_here && screensaver_updates_event(e)) return;
 	if (e->hot < HOT_MODE0 || e->hot >= HOT_MODE0 + NMODES || !offered(e->hot - HOT_MODE0)) return;
 	const char *id = MODES[e->hot - HOT_MODE0].id;
 	if (!strcmp(id, "photo") && screensaver_photos && (!have_photo() || !strcmp(screensaver_mode(), "photo"))) {

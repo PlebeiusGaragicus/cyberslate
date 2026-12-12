@@ -908,7 +908,7 @@ static const struct { const char *name; void (*fn)(double cx, double cy, double 
 	{"eye", icon_cyber_eye}, {"checklist", icon_todo}, {"book", icon_readalong}, {"robot", icon_robot}, {"agent", icon_agent},
 	{"calendar", icon_calendar_page}, {"newspapers", icon_news_pile}, {"papers", icon_papers}, {"podcast", icon_podcasts},
 	{"cassette", icon_audiobooks}, {"storybook", icon_storytime}, {"dreamcatcher", icon_dreamcatcher}, {"compass", icon_hotspot},
-	{"cashu", icon_wallet_stub},
+	{"cashu", icon_cashu_tile},
 };
 static int apps_find(const char *id) {
 	for (int i = 0; i < napps; i++)

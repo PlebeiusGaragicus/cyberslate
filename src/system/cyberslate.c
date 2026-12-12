@@ -210,7 +210,7 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	prog_headphones = headphones;      /* (the headphones' Play: the last played) */
 	watch_started = headphones_watch;  /* (… and while none of ours is up: the watcher's) */
 	status_sync = &srow_status_sync;   /* (its Sync row: statusrow.c) */
-	screensaver_cols = 3, screensaver_updates_here = 0;   /* (its cards 3 across; Updates while asleep lives in Sync) */
+	screensaver_cols = 3;   /* (its cards 3 across; Updates while asleep lives in Sync) */
 	prog_sleeping = sleeping_grab;
 	prog_woke = woke;   /* (the power button: held again, the wake's press no tap: powermenu.c; what woke it: awake.c) */
 	logs_keep = 1;   /* (the logs kept for good, by month: sys.c) */

@@ -40,12 +40,10 @@ static char ks_[64], bt_[64], ap_[64];
 static char bw_[64];
 #define BOOT_WAIT tmp_file(bw_, sizeof(bw_), "boot-wait")   /* ourside_boot still waiting for Home (its mtime: since when) */
 
-int ourside_always;   /* (rossini.h) Bitchit: 1 */
 int ourside_stay;   /* this app process: Apps mode (read at start, and when Start up changes it) */
 
 static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/startup.conf", kapps_home); }
 int ourside_on(void) {
-	if (ourside_always) return 1;   /* Bitchit always stays through sleep: no way back to Amazon's side from it */
 	char p[600], v[16];
 	conf_path(p, sizeof(p));
 	return cfg_get(p, "start", v, sizeof(v)) && !strcmp(v, "apps");

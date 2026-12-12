@@ -260,10 +260,8 @@ static void dots_show(int lv, int wf) {   /* just the circles, now (DU while the
 	dots_paint(lv);
 	update(drect(dot_x0 - 4, dot_cy - dot_pitch, dot_pitch * dot_n + 8, 2 * dot_pitch), wf, 0);
 }
-/* (rossini.h) Per-program panel options: CyberSlate sets status_sync and custom buttons (status_btn_*); Bitchit omits
- * Sync and sets status_blank to blank the screen behind the panel instead of blurring (blur ghosts badly on PW4). */
+/* (rossini.h) Control center options set by cyberslate.c: Sync row, custom action rows, and radio modes. */
 const StatusSync *status_sync;   /* (cyberslate.c: statusrow.c's) */
-int status_blank;
 StatusBtn status_btn_third, status_btn_wide;   /* (rossini.h; name NULL: none) */
 StatusBtn status_row2[3];   /* (rossini.h; the second row's: name NULL none) */
 double status_row2_share[3];   /* (rossini.h) their widths' shares (all 0: equal) */
@@ -371,7 +369,6 @@ static unsigned short *bd_blocks(const unsigned char *src, size_t sstride, int i
 	return small;
 }
 static int bd_sample(void) {
-	if (status_blank) return 0;   /* (Bitchit: no blur, the screen behind blank: c_draw) */
 	double t0 = now_ms();
 	bd_small = bd_blocks(fb, (size_t)stride, inv_gray, &bd_w, &bd_h);
 	if (!bd_small) { bd_free(); return 0; }
@@ -457,9 +454,7 @@ static void backdrop_around(void) {   /* the backdrop under the panel, and that 
 	if (y0 < H) update((Rect){0, y0, W, H - y0}, WF_GL16, 0);
 }
 /* Opening and redraw_overlay refresh only the panel rect; the area below it updates separately in backdrop_around. */
-static int p_whole;   /* status_blank: the fresh draw that opens the panel refreshes the whole screen (blanked) */
 static Rect c_area(void) {
-	if (p_whole) { p_whole = 0; return (Rect){0, 0, W, H}; }
 	return panel_rect();
 }
 static int asking(void) { return wifi_ask_at > 0 && now_ms() - wifi_ask_at < 4000; }
@@ -576,10 +571,7 @@ static void batt_lines(char *t, size_t tn, char *sub, size_t sn, int narrow) {  
 static void c_draw(void) {
 	p_look = look_now();
 	double x = PX, y = PY, h = p_h();
-	if (status_blank) {   /* Bitchit / older panels: blank white behind the panel with a "Tap to close" prompt instead of blur */
-		clear_screen(WHITE);
-		text_box(SANS, 11, 0, y + h + (DH - y - h) / 2 - 25, DW, 50, CENTRE, DARK, "Tap to close");   /* DARK avoids GRAY (0x88), which sits on the fast waveform's B/W threshold and ghosts half-drawn on PW4 */
-	} else if (bd_state == 0 && bd_sample()) bd_state = 1, status_screen.tick_ms = 30;   /* (the screen below, as it opens) */
+	if (bd_state == 0 && bd_sample()) bd_state = 1, status_screen.tick_ms = 30;   /* (the screen below, as it opens) */
 	else if (bd_state == 2) backdrop_put();
 	round_rect(x + P_SH, y + P_SH, PW, h, 24, BLACK);   /* (a hard shadow: it pops) */
 	round_rect(x, y, PW, h, 24, WHITE);
@@ -787,8 +779,6 @@ static void ssh_done(int st, const char *out, void *ctx) {
 }
 static void c_enter(void) {
 	bd_free();   /* (sampled at the first draw, from the screen below as it is now) */
-	p_whole = status_blank;
-	if (status_blank) redraw(RD_FLASH);   /* (the older panels: the blanking flashes once, clean, as a screen does) */
 	wifi_ask_at = 0;
 	/* Avoid blocking on lipc when opening the panel: dark mode is queried once, then read from the framebuffer's
 	 * inverted flag via panel_inverted (xfbink.c); front light and SSID are fetched in the background. */

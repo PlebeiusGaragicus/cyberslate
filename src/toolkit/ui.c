@@ -263,20 +263,11 @@ void wait_ink(void) {
  * every few screen changes one flashes to clean them. */
 #define FLASH_EVERY 7
 static int since_flash;
-/* (ui.h) Slow-panel refresh policy (older/ghost-prone panels): screen transitions (push/pop) use a single flashing
- * GC16, in-screen redraws flash every 4th instead of 7th, and dark-mode redraws use GC16 (GL16 smears worst on
- * white-on-black). KAPPS_SLOW_PANEL=0/1 overrides. */
-int ui_slow_panel;
-static int slow(void) {
-	static int env = -2;
-	if (env == -2) { const char *v = getenv("KAPPS_SLOW_PANEL"); env = v && *v ? atoi(v) : -1; }
-	return env >= 0 ? env : ui_slow_panel;
-}
 void present(int how) {
 	if (how == RD_NONE) return;
-	if (how != RD_FLASH && ++since_flash >= (slow() ? 4 : FLASH_EVERY)) how = RD_FLASH;
+	if (how != RD_FLASH && ++since_flash >= FLASH_EVERY) how = RD_FLASH;
 	if (how == RD_FLASH) since_flash = 0;
-	update_all(how == RD_FAST && !(slow() && inv_gray) ? WF_GL16 : WF_GC16, how == RD_FLASH);
+	update_all(how == RD_FAST ? WF_GL16 : WF_GC16, how == RD_FLASH);
 }
 
 /* ---- hotspots ------------------------------------------------------------------------ */
@@ -464,7 +455,7 @@ void push(Screen *s) {
 	if (s->enter) s->enter();
 	if (top() != s) return;   /* enter() moved on already */
 	if (s->overlay && clean) overlay_fresh = 1;
-	redraw(slow() && !s->overlay ? RD_FLASH : RD_FAST);
+	redraw(RD_FAST);
 }
 /* a deep clean: the whole panel driven to black and back to white, each with a
  * flashing GC16, so no trace of a simulation's frames survives (the screen below
@@ -498,8 +489,7 @@ void pop(void) {
 	if (top()->resume) top()->resume();
 	if (s->deghost || s->secure) deghost();
 	tap_reset();   /* a tap meant for the closed screen (or during deghost) doesn't land here */
-	redraw((s->deghost || s->secure) || (slow() && !s->overlay) ? RD_FLASH : slow() ? RD_FULL : RD_FAST);   /* (slow: an overlay
-		closed is GC16 without the flash) */
+	redraw(s->deghost || s->secure ? RD_FLASH : RD_FAST);
 }
 int stack_has_secure(void) {
 	for (int i = 0; i < sp; i++)

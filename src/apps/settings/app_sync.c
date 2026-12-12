@@ -2,7 +2,7 @@
  * app_sync.c — Settings › Sync (CyberSlate only): background wake schedule while asleep.
  *
  *   Updates while asleep (Off | Midnight | 4 a day): renders app_screensaver.c's screensaver_updates_draw control
- *   (config/screensaver.conf update=, omitted from Screensaver itself when screensaver_updates_here is 0).
+ *   (config/screensaver.conf update=).
  *   Under it: notes which sleep screens update on wake (sleepscreen.c sleep_wake_modes: Today) and whether the active
  *   sleep screen uses it.
  */

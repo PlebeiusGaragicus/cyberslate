@@ -85,15 +85,9 @@ Rows: `setting_section`, `setting_row` (name … value ›), `setting_switch`, `
 2. Add its names to `LIST` in tools/shots-rossini.sh (`ID`, `ID+inner_screen`, `apps:info:ID`); an inner screen
    opened by name needs a line in cyberslate.c's `prog_inner_screen`.
 3. A tap test: copy tools/example-test.py (`Slate(app)`, `tap`, `type`, `shot`, `logged`); check files and log lines.
-4. `BUILD_DIR=… tools/check.sh`: both builds, every screen against the base, Bitchit's screens, every tap test.
+4. `BUILD_DIR=… tools/check.sh`: host build, vault tests, every screen against the base, and every tap test.
 5. Its guide page: `docs/guide/src/ID.md` (prose with `> app`, `> tap`, `> shot` lines), `python3 -I tools/guide.py ID`.
 6. README's map: one line for each new file.
-
-## Shared with Bitchit
-
-A file in `CHIT_FILES` (tools/build-rossini.sh) is also built into the credit chit, which holds keys. A new app is not
-in that list: keep it so. If an app needs a change in a shared file, the CyberSlate-only behaviour goes behind a
-setting its `prog_init` sets (as `kb_caps_keys`), never a check of the program's name; then `tools/shots-chit.sh`.
 
 ## Shared helpers vs. per-app code
 

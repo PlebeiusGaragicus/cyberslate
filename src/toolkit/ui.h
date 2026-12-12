@@ -238,7 +238,6 @@ void redraw_area(Rect r);             /* everything drawn again, only R refreshe
 void ui_after(double ms, void (*fn)(void));   /* one timer: FN once, MS from now (a new call replaces it) */
 void redraw_overlay(void);      /* the top screen, an overlay with an area: draw it alone over what's there, refresh its area
                                    (else redraw(RD_FAST)) */
-extern int ui_slow_panel;   /* slower/ghost-prone panel: screen changes flash once cleanly (ui.c; KAPPS_SLOW_PANEL) */
 void present(int how);          /* refresh after drawing yourself (RD_FAST: GL16, RD_FULL: GC16, RD_FLASH) */
 
 /* common chrome */

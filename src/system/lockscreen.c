@@ -13,7 +13,7 @@
  *
  * In Apps mode, going to sleep (power 1) pushes lock_screen on top while xfbink.c holds refreshes, so wake (power 0)
  * shows the lock immediately and starts LOCK_IDLE_MS (10 s) before sleeping again via player_sleep_kindle. Behind the
- * lock sits a blurred copy of the last sleep frame from custom_screensavers/bg_ssNN.png (when lock_blur is set), or
+ * lock sits a blurred copy of the last sleep frame from custom_screensavers/bg_ssNN.png, or
  * the time and date when none is available (Book cover mode). After FAILS_MAX wrong patterns/PINs, input locks out for
  * LOCKOUT_MS. Disabling or changing a pattern/PIN requires entering it first, and disabling deletes the stored hash
  * (any leftover hash while disabled is deleted when Unlock opens) so a forgotten secret can never lock the device later.
@@ -270,7 +270,6 @@ static int pad_event(const Ev *e) {   /* 1: OK with a PIN (pin, npin: it); 0 mea
 #define LOCKOUT_MS 30000.0
 
 static unsigned char *bg;   /* the sleep frame, blurred: W × H fb bytes; NULL: the plain lock */
-int lock_blur = 1;          /* (rossini.h) */
 static double woke_at, woke0;   /* the 10 s's start (0: asleep, not timing; a touch starts it again); the wake */
 static int touched, reasserted, covered_said;  /* since the wake: a touch came; drawn again (REASSERT_MS); "covered" logged */
 static double flashed_at;
@@ -292,7 +291,6 @@ static int sleep_frame(char *p, size_t n) {   /* our last sleep frame's file (RO
 }
 static void bg_make(void) {   /* the sleep frame, blurred (at the wake: it's what the panel showed while asleep) */
 	free(bg), bg = NULL;
-	if (!lock_blur) return;   /* plain lock without blur (blurred frames ghost badly on the PW4) */
 	char p[600];
 	if (!sleep_frame(p, sizeof(p))) return;
 	double t0 = now_ms();
@@ -538,11 +536,11 @@ static void un_draw(void) {
 	if (code_mode(cur))
 		button(HOT_CHANGE, MARGIN, CARD_Y + nmodes() * (CARD_H + 18) + 10, DW - 2 * MARGIN, 84,
 		       cur == L_PIN ? "Change the PIN" : "Change the pattern", 0);
-	char forgot[200];   /* (the program's secrets folder, Bitchit's /var/local/chit-lock; not ROSSINI_SECRETS: the Mac's tests) */
+	char forgot[200];   /* (the device's secrets folder; not ROSSINI_SECRETS: the Mac's tests) */
 	if (lock_pin)
 		snprintf(forgot, sizeof(forgot), "Forgot it? Over SSH, delete %s/unlock-pattern or unlock-pin: it's Slide again.",
-			 secrets_default);
-	else snprintf(forgot, sizeof(forgot), "Forgot the pattern? Over SSH, delete %s/unlock-pattern: it's Slide again.", secrets_default);
+			 SECRETS_DEFAULT);
+	else snprintf(forgot, sizeof(forgot), "Forgot the pattern? Over SSH, delete %s/unlock-pattern: it's Slide again.", SECRETS_DEFAULT);
 	text_wrap(SANS, 9.5, MARGIN, DH - 130, DW - 2 * MARGIN, 3, 0, CENTRE, GRAY, forgot);
 }
 static void un_event(const Ev *e) {

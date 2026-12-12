@@ -117,12 +117,12 @@ void rapps_online(void);             /* every row's online (Wi-Fi connected or d
 int rapp_list(char *out, size_t n);   /* the ids that open from the command line, "a|b|c" (the usage text) */
 int rapps_n(void);                    /* the table's rows (app_apps.c) */
 const RApp *rapp_at(int i);           /* row I */
-/* app_hidden.c: Settings › Hidden apps, per Kindle (config/hidden.conf); Cashu's stub tile, hidden by default */
+/* app_hidden.c: Settings › Hidden apps, per Kindle (config/hidden.conf), and Cashu's tile glyph */
 int app_hidden(const char *id);       /* 1: no tile, no tick or online (app_apps.c) */
 int app_hideable(const char *id);     /* 0: Kindle, Settings, Hidden apps */
 void app_set_hidden(const char *id, int h);
-extern Screen hidden_screen, wallet_stub_screen;
-void icon_hidden(double cx, double cy, double s, int g), icon_wallet_stub(double cx, double cy, double s, int g);
+extern Screen hidden_screen;
+void icon_hidden(double cx, double cy, double s, int g), icon_cashu_tile(double cx, double cy, double s, int g);
 extern Screen *wifi_app_screen;   /* (status.c: what its Wi-Fi row opens; the CyberSlate: wifinets_screen) */
 extern Screen wifinet_screen;     /* (app_wifinets.c: a saved network's page) */
 extern Screen wifinets_screen;    /* (app_wifinets.c: the CyberSlate's Wi-Fi, saved networks) */
@@ -194,9 +194,8 @@ void screensaver_set(const char *id);
 void screensaver_photo_path(char *p, size_t n);   /* the Photo mode's picture: config/sleep-photo.jpg */
 extern Screen sleepphoto_screen;      /* `rossini sleepscreen photo`: that picture filling the screen (cropped, no bars) */
 extern Screen sleepblur_screen;       /* `rossini sleepscreen none`: the screen it went to sleep on, blurred (sleep_under) */
-extern int screensaver_cols;          /* the cards across (2; the CyberSlate: 3) */
-extern int screensaver_updates_here;  /* Updates while asleep under the cards (1; the CyberSlate: 0, in Sync) */
-double screensaver_updates_draw(double y);   /* that control from Y (design units, MARGIN to MARGIN): where it ends */
+extern int screensaver_cols;          /* the cards across (3 on CyberSlate) */
+double screensaver_updates_draw(double y);   /* Updates while asleep from Y (design units, MARGIN to MARGIN): where it ends */
 int screensaver_updates_event(const Ev *e);  /* a tap on it: 1 (handled, redrawn) */
 /* app_sync.c: Sync (Apps › Settings): Updates while asleep */
 extern Screen sync_screen;
@@ -299,8 +298,6 @@ typedef struct {
 	void (*icon)(double cx, double cy, int step, int result);
 } StatusSync;
 extern const StatusSync *status_sync, srow_status_sync;
-/* status_blank 1 (Bitchit): the screen behind the control center blank, "Tap to close" on it; 0: blurred */
-extern int status_blank;
 /* optional two half-height buttons under the tiles, a third and two thirds wide (either alone: the row);
  * NAME NULL: no button */
 typedef struct { const char *name, *sub; void (*act)(void); void (*icon)(double cx, double cy, double s, int g); } StatusBtn;
@@ -361,12 +358,8 @@ int headset_linked(void);           /* a headset is connected for calls, as last
 int headset_calls_now(void);        /* … as our stack's files say now (for a process that isn't the app: radio.c's guard) */
 extern void (*headset_changed)(void);   /* … and what a change does when the control center isn't up (the players' pill) */
 void headset_watch_main(void (*tell)(const char *what, int value));   /* the watcher child's body (shell.c's prog_watch_main) */
-extern int lock_blur;              /* lockscreen.c: the sleep frame blurred behind the lock (Bitchit: the plain lock) */
-extern const char *screensaver_only;    /* app_screensaver.c: the choices offered, by id, the first the default (NULL: all;
-                                         * Bitchit: "blockclock book") */
 extern Screen *screensaver_photos;      /* app_screensaver.c: Photos, to pick the photo (NULL: none) */
 extern void (*watch_started)(const char *launch);   /* watch.c: the program's, as its watcher starts (NULL: none) */
-extern int ourside_always;         /* ourside.c: stay through sleep whatever Start up says (Bitchit: 1) */
 void tickets_from_panel(void), icon_tickets(double cx, double cy, double s, int g);
 /* a new ticket with that picture, and its marks (markup.c's strokes: NP points; 0 none) */
 void tickets_from_pixels(const unsigned char *px, int w, int h, int stride, const float *pts, int np);
