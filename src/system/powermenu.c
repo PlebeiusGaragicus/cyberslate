@@ -138,9 +138,13 @@ static void pm_draw(void) {
 	text_box(SANS, 9, IN_X, title_y(), IN_W, 52, RIGHT, DARK, "Press again to close");
 	if (picking) screensaver_cards_draw();
 	if (row1()) {
-		double bw = (IN_W - 20) / 2;
-		button(HOT_HOME, IN_X, row1_y(), bw, ROW1_H, "Home", 0);
-		button(HOT_SHOT, IN_X + bw + 20, row1_y(), bw, ROW1_H, "Screenshot", 0);
+		if (stack_has_secure()) {
+			button(HOT_HOME, IN_X, row1_y(), IN_W, ROW1_H, "Home", 0);
+		} else {
+			double bw = (IN_W - 20) / 2;
+			button(HOT_HOME, IN_X, row1_y(), bw, ROW1_H, "Home", 0);
+			button(HOT_SHOT, IN_X + bw + 20, row1_y(), bw, ROW1_H, "Screenshot", 0);
+		}
 	}
 	/* ⏻, then Sleep (the sleep screen's name under it) and its ▾ */
 	round_frame(IN_X, ROW2_Y, PWR_W, ROW2_H, 24, 3, BLACK);
@@ -181,7 +185,7 @@ static void pm_event(const Ev *e) {
 		rossini_close_app();
 		return;
 	}
-	if (e->hot == HOT_SHOT && row1()) {   /* the screen as it is under the card: drawn without it, then copied */
+	if (e->hot == HOT_SHOT && row1() && !stack_has_secure()) {   /* the screen as it is under the card: drawn without it, then copied */
 		menu_close();
 		ui_draw_now();
 		if (screenshot_take() == 0) push(&screenshot_screen);

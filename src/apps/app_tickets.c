@@ -344,7 +344,8 @@ void tickets_from_panel(void) {
 	new_id(id, sizeof(id));
 	path_of(id, "png", p, sizeof(p));
 	snprintf(pend_from, sizeof(pend_from), "%s", from);
-	if (stbi_write_png(p, W, H, 1, fb, stride)) snprintf(pend_shot, sizeof(pend_shot), "%s.png", id), logm("vibe code: screenshot %s", p);
+	if (stack_has_secure()) pend_shot[0] = 0, logm("vibe code: screenshot refused (secure screen)");
+	else if (stbi_write_png(p, W, H, 1, fb, stride)) snprintf(pend_shot, sizeof(pend_shot), "%s.png", id), logm("vibe code: screenshot %s", p);
 	else pend_shot[0] = 0, logm("vibe code: the screenshot wasn't saved");
 	compose();
 }
@@ -399,7 +400,7 @@ int tickets_crash(const char *app, const char *err, const char *where, const cha
 	int num = last_num() + 1;
 	new_id(id, sizeof(id));
 	int has_shot = 0;
-	if (shot) {
+	if (shot && !stack_has_secure()) {
 		path_of(id, "png", p, sizeof(p));
 		has_shot = stbi_write_png(p, W, H, 1, fb, stride) != 0;
 	}
