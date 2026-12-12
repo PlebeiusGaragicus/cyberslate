@@ -85,7 +85,8 @@ const AbNet *ownnet_state(void) {   /* (audiobooks_ownnet_state) as it is now: a
 	}
 	return &st;
 }
-void ownnet_onoff(int on) {
-	if (on) ownnet_start("audiobooks");
+void ownnet_onoff_for(int on, const char *who) {
+	if (on) ownnet_start(who && *who ? who : "audiobooks");
 	else ownnet_stop();
 }
+void ownnet_onoff(int on) { ownnet_onoff_for(on, "audiobooks"); }

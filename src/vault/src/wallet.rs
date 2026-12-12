@@ -162,9 +162,8 @@ pub fn build_payment_request(
         .target(post_url.to_string())
         .build()
         .map_err(|e| anyhow!("{e}"))?;
-    let req = PaymentRequest::builder()
+    let mut builder = PaymentRequest::builder()
         .payment_id(id.clone())
-        .amount(Amount::from(amount))
         .unit(CurrencyUnit::Sat)
         .single_use(true)
         .add_mint(norm)
@@ -174,8 +173,11 @@ pub fn build_payment_request(
             Kind::P2PK,
             pubkey_hex.clone(),
             None::<Vec<Vec<String>>>,
-        ))
-        .build();
+        ));
+    if amount > 0 {
+        builder = builder.amount(Amount::from(amount));
+    }
+    let req = builder.build();
     let creqb = req.to_bech32_string()?.to_uppercase();
     Ok(json!({
         "request": req.to_string(),
@@ -691,10 +693,13 @@ impl UnlockedWallet {
             token: token.clone(),
             taken_back: false,
         });
+        let ys = coins.ys()?;
+        let tx_id = TransactionId::new(ys.clone()).to_string();
         w.localstore
-            .update_proofs_state(coins.ys()?, State::PendingSpent)
+            .update_proofs_state(ys, State::PendingSpent)
             .await?;
         Ok(json!({
+            "id": tx_id,
             "mint": w.mint_url.to_string(),
             "amount": amount,
             "coins": coin_vals,
@@ -972,13 +977,23 @@ impl UnlockedWallet {
         secrets: &SecretState,
         public: &mut PublicState,
     ) -> Result<Value> {
-        let w = self.wallet_for(mint_url).await?;
+        let clean = token.trim().trim_start_matches("cashu:");
+        let target_mint = if mint_url.trim().is_empty() {
+            let tok = Token::from_str(clean).map_err(|e| anyhow!("invalid Cashu token: {e}"))?;
+            let mu = tok.mint_url()?.to_string();
+            if !public.mints.contains_key(&mu) {
+                bail!("token is from an unknown mint ({mu}) — add it in Mints first");
+            }
+            mu
+        } else {
+            mint_url.to_string()
+        };
+        let w = self.wallet_for(&target_mint).await?;
         let p2pk_keys = self.p2pk_signing_keys(secrets.next_p2pk_index)?;
         let opts = ReceiveOptions {
             p2pk_signing_keys: p2pk_keys,
             ..Default::default()
         };
-        let clean = token.trim().trim_start_matches("cashu:");
         let n = w.receive(clean, opts).await?;
         if let Ok(tok) = Token::from_str(clean) {
             if let Ok(mu) = tok.mint_url() {
@@ -996,7 +1011,7 @@ impl UnlockedWallet {
                 }
             }
         }
-        Ok(json!({ "received": u64::from(n) }))
+        Ok(json!({ "received": u64::from(n), "mint": w.mint_url.to_string() }))
     }
 
     /// NUT-09 seed restore across an added mint (or all added mints).
@@ -1076,8 +1091,24 @@ impl UnlockedWallet {
                     "mint": t.mint_url.to_string(),
                     "unit": t.unit.to_string(),
                 });
+                if let Ok(p) = w.localstore.get_proofs_by_ys(t.ys.clone()).await {
+                    if !p.is_empty() && p.len() == t.ys.len() {
+                        let pr: Proofs = p.into_iter().map(|i| i.proof).collect();
+                        v["coins"] = json!(amounts_desc(&pr));
+                        v["keysets"] = json!(keyset_ids(&pr));
+                    }
+                }
                 if let Some(m) = &t.memo {
                     v["memo"] = json!(m);
+                }
+                if let Some(q) = &t.quote_id {
+                    v["quote"] = json!(q);
+                }
+                if let Some(r) = &t.payment_request {
+                    v["invoice"] = json!(r);
+                }
+                if let Some(m) = &t.payment_method {
+                    v["method"] = json!(m.to_string());
                 }
                 entries.push((t.timestamp, v));
             }
@@ -1105,6 +1136,17 @@ impl UnlockedWallet {
                 } else {
                     "redeemed"
                 };
+                let bare: Proofs = proofs
+                    .iter()
+                    .cloned()
+                    .map(|mut p| {
+                        p.dleq = None;
+                        p
+                    })
+                    .collect();
+                let qr_chars = Token::new(w.mint_url.clone(), bare, None, w.unit.clone())
+                    .to_string()
+                    .len();
                 listed.extend(ys.iter().cloned());
                 entries.push((
                     s.timestamp,
@@ -1118,6 +1160,7 @@ impl UnlockedWallet {
                         "state": state,
                         "id": TransactionId::new(ys).to_string(),
                         "keysets": keyset_ids(&proofs),
+                        "chars": qr_chars,
                         "mint": s.mint_url,
                         "unit": "sat",
                     }),
@@ -1131,21 +1174,32 @@ impl UnlockedWallet {
                     continue;
                 }
             }
-            entries.push((
-                item.timestamp,
-                json!({
-                    "t": item.timestamp,
-                    "dir": "in",
-                    "how": "ecash",
-                    "amount": item.amount,
-                    "fee": item.fee,
-                    "state": "unclaimed",
-                    "coins": item.coins,
-                    "ncoins": item.coins.len(),
-                    "mint": item.mint_url,
-                    "unit": "sat",
-                }),
-            ));
+            let mut v = json!({
+                "t": item.timestamp,
+                "dir": "in",
+                "how": "ecash",
+                "amount": item.amount,
+                "fee": item.fee,
+                "state": "unclaimed",
+                "coins": item.coins,
+                "ncoins": item.coins.len(),
+                "mint": item.mint_url,
+                "unit": "sat",
+            });
+            if let Ok(tok) = Token::from_str(item.token.trim()) {
+                if let Some(cached) = public.mints.get(&item.mint_url) {
+                    if let Ok(p) = tok.proofs(&cached.keysets) {
+                        v["keysets"] = json!(keyset_ids(&p));
+                        if let Ok(ys) = p.ys() {
+                            v["id"] = json!(TransactionId::new(ys).to_string());
+                        }
+                    }
+                }
+                if let Some(m) = tok.memo() {
+                    v["memo"] = json!(m);
+                }
+            }
+            entries.push((item.timestamp, v));
         }
 
         entries.sort_by(|a, b| b.0.cmp(&a.0));
@@ -1179,6 +1233,7 @@ impl UnlockedWallet {
                             let qr = Token::new(w.mint_url.clone(), bare, None, w.unit.clone())
                                 .to_string();
                             return Ok(json!({
+                                "id": tx_id,
                                 "mint": s.mint_url,
                                 "amount": s.amount,
                                 "coins": s.coins,

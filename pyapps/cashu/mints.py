@@ -8,7 +8,7 @@ from slate import (
     BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN,
     MONO, PALE, RD_FAST, RIGHT, SANS, SEMI, WHITE, Draw, Ev,
 )
-from helpers import fmt_sats, short_mint
+from helpers import draw_test_mint_banner, fmt_sats, format_tidy_status, is_test_mint, short_mint
 
 HOT_ADD = 200
 HOT_DISC = 201
@@ -127,7 +127,11 @@ class MintDetailScreen(kit.KitScreen):
         d.text_box(MONO, 9.5, MARGIN + 20, y + 40, DW - 2 * MARGIN - 40, 30, LEFT, BLACK, url)
         bal_txt = "Locked" if self.locked else f"{fmt_sats(self.balance)} sat"
         d.text_box(BOLD, 16, MARGIN + 20, y + 76, DW - 2 * MARGIN - 40, 42, LEFT, BLACK, bal_txt)
-        y += 150
+        y += 146
+
+        if is_test_mint(url, str(self.mint.get("name", ""))):
+            draw_test_mint_banner(d, MARGIN, y, DW - 2 * MARGIN, 44)
+            y += 56
 
         desc = str(self.mint.get("description", ""))
         motd = str(self.mint.get("motd", ""))
@@ -172,7 +176,7 @@ class MintDetailScreen(kit.KitScreen):
 
             def done(ok: bool, data: dict[str, Any]) -> None:
                 self.busy = False
-                self.status = "Mint tidied" if ok else str(data.get("error", "Tidy failed"))
+                self.status = format_tidy_status(data) if ok else str(data.get("error", "Tidy failed"))
                 if ok and "balance" in data:
                     self.balance = int(data["balance"])
                 self.app.redraw(RD_FAST)
@@ -185,7 +189,13 @@ class MintDetailScreen(kit.KitScreen):
 
             def done_r(ok: bool, data: dict[str, Any]) -> None:
                 self.busy = False
-                self.status = "Small coins restocked" if ok else str(data.get("error", "Restock failed"))
+                if ok:
+                    if "balance" in data:
+                        self.balance = int(data["balance"])
+                    nc = len(data.get("coins", []))
+                    self.status = f"Restocked: {nc} coins ready"
+                else:
+                    self.status = str(data.get("error", "Restock failed"))
                 self.app.redraw(RD_FAST)
 
             self.app.vault("restock", {"mint": url}, done_r)

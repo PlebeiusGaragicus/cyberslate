@@ -237,11 +237,12 @@ static void page_head(void) {
 }
 static void page_pay(int fd) {
 	char a[32];
-	snprintf(a, sizeof(a), "%ld", sv_amount);
+	if (sv_amount > 0) snprintf(a, sizeof(a), "%ld sat", sv_amount);
+	else snprintf(a, sizeof(a), "Any amount");
 	page_head();
 	put("<div id=main><h1>Pay CyberSlate</h1><div class=big>");
 	put(a);
-	put(" sat</div><p class=muted>Mint: ");
+	put("</div><p class=muted>Mint: ");
 	esc(sv_mint);
 	put("</p>");
 	if (sv_creq && *sv_creq) {
@@ -252,7 +253,7 @@ static void page_pay(int fd) {
 	}
 	put("<ol><li>In your Cashu wallet, send <b>");
 	put(a);
-	put(" sat</b> from this mint, <b>locked to this pubkey</b>:<code>");
+	put("</b> from this mint, <b>locked to this pubkey</b>:<code>");
 	esc(sv_pubkey);
 	put("</code></li><li>Paste the Cashu token below:</li></ol>"
 	    "<form method=post action=/paste><textarea name=token placeholder='cashuB…' autocapitalize=off autocorrect=off>"
@@ -299,7 +300,9 @@ static void serve(int fd) {
 			sv_got += got;
 			sv_refused[0] = 0;
 			say("received %ld", got);
-			httpd_reply_cors(fd, 200, "application/json", "{\"ok\":true}", 11);
+			char okj[64];
+			int oklen = snprintf(okj, sizeof(okj), "{\"ok\":true,\"received\":%ld}", got);
+			httpd_reply_cors(fd, 200, "application/json", okj, (size_t)oklen);
 		} else {
 			snprintf(sv_refused, sizeof(sv_refused), "%s", why);
 			say("refused %s", why);
@@ -319,6 +322,7 @@ static void serve(int fd) {
 		long got = 0;
 		char why[240] = "";
 		page_head();
+		int code = 200;
 		if (ok_form && tok[0] && take_body(tok, strlen(tok), &got, why, sizeof(why))) {
 			sv_got += got;
 			sv_refused[0] = 0;
@@ -327,13 +331,14 @@ static void serve(int fd) {
 			snprintf(m, sizeof(m), "<p class=ok>Received %ld sat</p><p class=muted>You can close this tab.</p></body></html>", got);
 			put(m);
 		} else {
+			code = 400;
 			snprintf(sv_refused, sizeof(sv_refused), "%s", (ok_form && tok[0]) ? why : "paste a Cashu token first");
 			say("refused %s", sv_refused);
 			put("<p class=ok>Not accepted</p><p>");
 			esc(sv_refused);
 			put("</p><p><a href=/>Try again</a></p></body></html>");
 		}
-		httpd_reply(fd, 200, "text/html; charset=utf-8", pb, pl);
+		httpd_reply(fd, code, "text/html; charset=utf-8", pb, pl);
 		return;
 	}
 	httpd_text(fd, 404, "not found");

@@ -5,6 +5,7 @@ All cryptographic keys, passphrase KDF, blind signing, and seed derivation live 
 `rossini-vault` process. All sensitive user input and bearer QR screens live in `.secure` C screens
 (`vault_ui.c`). This Python app renders the everyday UI and calls `app.vault(...)` / `app.secure(...)`.
 """
+import time
 from typing import Any
 
 import kit
@@ -13,7 +14,11 @@ from slate import (
     BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN,
     MONO, PALE, RD_FAST, RD_FULL, RIGHT, SANS, SEMI, WHITE, Draw, Ev,
 )
-from helpers import fmt_sats, group_coins, nearest_over, pick_coins, short_mint, tx_summary
+from helpers import (
+    COIN_D, draw_coin, draw_coin_stack, draw_test_mint_banner, draw_test_mint_pill,
+    fmt_sats, fmt_time_full, format_tidy_status, group_coins, is_test_mint,
+    nearest_over, pick_coins, short_hex, short_mint, tx_summary,
+)
 from mints import MintsScreen
 from receive import ReceiveScreen
 from seeds_ui import SeedsScreen
@@ -33,6 +38,7 @@ HOT_SEEDS = 20
 HOT_CLAIM = 21
 HOT_MINT_SWITCH = 22
 HOT_ALL_HIST = 23
+HOT_BACKUP_NOW = 24
 HOT_HIST_ROW0 = 40
 
 # Send hot IDs
@@ -46,11 +52,13 @@ HOT_S_OVER = 70
 HOT_S_RESTOCK = 71
 
 # Coins hot IDs
-HOT_C_CHIP0 = 80
+HOT_C_PURSE0 = 80
+HOT_C_PILE0 = 100
 HOT_C_SEND = 120
 HOT_C_CLEAR = 121
 HOT_C_TIDY = 122
 HOT_C_RESTOCK = 123
+HOT_C_MINT = 124
 
 # Tx detail hot IDs
 HOT_TX_QR = 130
@@ -70,6 +78,7 @@ CAP_PRESETS = [10000, 50000, 100000, 250000, 0]
 class HomeScreen(kit.KitScreen):
     """Main Cashu screen: uninitialized setup, locked privacy view, or unlocked purse dashboard."""
     name = "home"
+    ticks = True
 
     loaded: bool = False
     initialized: bool = False
@@ -85,6 +94,7 @@ class HomeScreen(kit.KitScreen):
     mint_idx: int = 0
     history: list[dict[str, Any]]
     status_msg: str = ""
+    tidying: bool = False
 
     def __init__(self, app: slate.App) -> None:
         super().__init__(app)
@@ -102,40 +112,55 @@ class HomeScreen(kit.KitScreen):
         self.mint_idx = 0
         self.history = []
         self.status_msg = ""
+        self.tidying = False
 
     def enter(self) -> None:
-        self._refresh()
+        self._refresh(allow_tidy=True)
 
     def resume(self) -> None:
-        self._refresh()
+        self._refresh(allow_tidy=True)
+
+    def tick(self) -> None:
+        if (
+            self.loaded
+            and self.initialized
+            and not self.locked
+            and not self.tidying
+            and not self.app.preview
+            and self.mints
+        ):
+            last = float(getattr(self.app, "last_tidy_at", 0.0))
+            need = bool(getattr(self.app, "need_tidy", False))
+            if need or (time.time() - last >= 60.0):
+                self._maybe_auto_tidy()
 
     def _cur_mint(self) -> dict[str, Any] | None:
         if not self.mints:
             return None
         return self.mints[self.mint_idx % len(self.mints)]
 
-    def _refresh(self) -> None:
+    def _refresh(self, allow_tidy: bool = False) -> None:
         def got_status(ok: bool, data: dict[str, Any]) -> None:
             self.loaded = True
             if not ok:
                 self.status_msg = str(data.get("error", "Vault unavailable"))
                 self.app.redraw(RD_FAST)
                 return
-            self.status_msg = ""
             self.initialized = bool(data.get("initialized", False))
             self.locked = bool(data.get("locked", True))
             self.inbox_count = int(data.get("inbox_count", 0))
             self.inbox_sats = int(data.get("inbox_sats", 0))
             if self.initialized and not self.locked:
-                self._load_unlocked()
+                self._load_unlocked(allow_tidy=allow_tidy)
             else:
                 self.balance = 0
                 self.history = []
+                self.status_msg = ""
                 self.app.redraw(RD_FAST)
 
         self.app.vault("status", {}, got_status)
 
-    def _load_unlocked(self) -> None:
+    def _load_unlocked(self, allow_tidy: bool = False) -> None:
         def got_sum(ok: bool, data: dict[str, Any]) -> None:
             if ok:
                 self.balance = int(data.get("balance", 0))
@@ -146,6 +171,8 @@ class HomeScreen(kit.KitScreen):
                 self.over_cap = bool(data.get("over_cap", False))
                 self.backup_verified = bool(data.get("backup_verified", False))
                 self.mints = list(data.get("mints", []))
+                if allow_tidy and self.mints:
+                    self._maybe_auto_tidy()
             self.app.redraw(RD_FAST)
 
         def got_hist(ok: bool, data: dict[str, Any]) -> None:
@@ -155,6 +182,52 @@ class HomeScreen(kit.KitScreen):
 
         self.app.vault("summary", {}, got_sum)
         self.app.vault("history", {"limit": 12}, got_hist)
+
+    def _maybe_auto_tidy(self) -> None:
+        if self.tidying or self.app.preview or self.locked or not self.mints:
+            return
+        last = float(getattr(self.app, "last_tidy_at", 0.0))
+        need = bool(getattr(self.app, "need_tidy", False))
+        if not need and time.time() - last < 60.0:
+            return
+        _, online, _ = self.app.wifi()
+        if not online:
+            return
+        cm = self._cur_mint()
+        urls: list[str] = []
+        if cm and cm.get("url"):
+            urls.append(str(cm["url"]))
+        for m in self.mints:
+            u = str(m.get("url", ""))
+            if u and u not in urls and (int(m.get("inbox", 0)) > 0 or int(m.get("out", 0)) > 0):
+                urls.append(u)
+        if not urls:
+            return
+        self.tidying = True
+        setattr(self.app, "need_tidy", False)
+        setattr(self.app, "last_tidy_at", time.time())
+        totals: dict[str, Any] = {"claimed": 0, "redeemed": 0, "restocked": False}
+
+        def run_next(idx: int) -> None:
+            if idx >= len(urls):
+                self.tidying = False
+                msg = format_tidy_status(totals)
+                if msg != "Up to date":
+                    self.status_msg = msg
+                self._load_unlocked(allow_tidy=False)
+                return
+
+            def one_done(ok: bool, data: dict[str, Any]) -> None:
+                if ok:
+                    totals["claimed"] = int(totals["claimed"]) + int(data.get("claimed", 0) or 0)
+                    totals["redeemed"] = int(totals["redeemed"]) + int(data.get("redeemed", 0) or 0)
+                    if data.get("restocked"):
+                        totals["restocked"] = True
+                run_next(idx + 1)
+
+            self.app.vault("tidy", {"mint": urls[idx]}, one_done)
+
+        run_next(0)
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
@@ -212,13 +285,17 @@ class HomeScreen(kit.KitScreen):
 
         # Balance card
         cm = self._cur_mint()
+        cm_url = str(cm.get("url", "")) if cm else ""
+        cm_name = str(cm.get("name", "")) if cm else ""
         bal = int(cm.get("balance", self.balance)) if cm else self.balance
         card_h = 186.0 if self.over_cap else 148.0
         d.round_frame(MARGIN, y, DW - 2 * MARGIN, card_h, 16, 2, BLACK)
-        d.text_box(BOLD, 34, MARGIN + 24, y + 16, DW - 2 * MARGIN - 48, 66, LEFT, BLACK, f"{fmt_sats(bal)} sat")
+        if cm and is_test_mint(cm_url, cm_name):
+            draw_test_mint_pill(d, DW - MARGIN - 160, y + 18, 140, 32)
+        d.text_box(BOLD, 34, MARGIN + 24, y + 16, DW - 2 * MARGIN - 196, 66, LEFT, BLACK, f"{fmt_sats(bal)} sat")
         sub_parts: list[str] = []
         if cm:
-            sub_parts.append(str(cm.get("name") or short_mint(str(cm.get("url", "")))))
+            sub_parts.append(cm_name or short_mint(cm_url))
         else:
             sub_parts.append("No mints added")
         cur_out = int(cm.get("out", 0)) if cm else self.out_sats
@@ -232,6 +309,14 @@ class HomeScreen(kit.KitScreen):
             d.text_box(SEMI, 9.5, MARGIN + 30, y + 138, DW - 2 * MARGIN - 60, 30, LEFT, BLACK,
                        f"Advisory cap ({fmt_sats(self.advisory_cap)} sat) exceeded — consider sweeping excess")
         y += card_h + 16
+
+        # Unverified seed backup reminder banner
+        if not self.backup_verified:
+            d.round_rect(MARGIN, y, DW - 2 * MARGIN, 58, 12, BLACK)
+            d.text_box(SEMI, 10, MARGIN + 18, y + 12, DW - 2 * MARGIN - 168, 34, LEFT, WHITE,
+                       "Seed backup not verified — write down 12 words")
+            d.small_button(HOT_BACKUP_NOW, DW - MARGIN - 136, y + 8, 122, 42, "Verify", 0)
+            y += 70
 
         # Unclaimed inbox banner
         if self.inbox_count > 0:
@@ -286,7 +371,13 @@ class HomeScreen(kit.KitScreen):
         cm = self._cur_mint()
         cur_url = str(cm.get("url", "")) if cm else ""
         if hot == HOT_INIT:
-            self.app.secure("init", {}, lambda ok, _: self._refresh() if ok else None)
+            def after_init(ok: bool, _d: dict[str, Any]) -> None:
+                if ok:
+                    self.app.secure("backup_words", {}, lambda _ok2, _d2: self._refresh(allow_tidy=True))
+
+            self.app.secure("init", {}, after_init)
+        elif hot == HOT_BACKUP_NOW:
+            self.app.secure("backup_words", {}, lambda _ok, _d: self._refresh(allow_tidy=False))
         elif hot == HOT_RESTORE:
             self.app.secure("restore", {}, lambda ok, _: self._refresh() if ok else None)
         elif hot == HOT_UNLOCK:
@@ -501,42 +592,66 @@ class SendScreen(kit.KitScreen):
 
 
 class CoinsScreen(kit.KitScreen):
-    """View coin denominations, build a manual pile to send offline, or Tidy/Restock."""
+    """Tactile two-column coin stacks (Purse | To pay), pending out/inbox display, mint switcher, and Tidy/Restock."""
     name = "coins"
 
+    mints: list[dict[str, Any]]
+    mint_idx: int = 0
     mint_url: str = ""
     coins: list[int]
     selected: list[int]
     balance: int = 0
+    out_sats: int = 0
+    inbox_sats: int = 0
     status: str = ""
+    busy: bool = False
 
     def __init__(self, app: slate.App, mint_url: str = "") -> None:
         super().__init__(app)
+        self.mints = []
+        self.mint_idx = 0
         self.mint_url = mint_url
         self.coins = []
         self.selected = []
         self.balance = 0
+        self.out_sats = 0
+        self.inbox_sats = 0
         self.status = ""
+        self.busy = False
 
     def enter(self) -> None:
-        self._load()
+        self._load_mints_and_coins()
+
+    def _load_mints_and_coins(self) -> None:
+        def got_s(ok: bool, data: dict[str, Any]) -> None:
+            if ok:
+                self.mints = list(data.get("mints", []))
+                if self.mint_url:
+                    for i, m in enumerate(self.mints):
+                        if m.get("url") == self.mint_url:
+                            self.mint_idx = i
+                            break
+                elif self.mints:
+                    self.mint_idx = 0
+                    self.mint_url = str(self.mints[0].get("url", ""))
+            if self.mint_url:
+                self._load()
+            else:
+                self.app.redraw(RD_FAST)
+
+        self.app.vault("summary", {}, got_s)
 
     def _load(self) -> None:
         if not self.mint_url:
-            def got_s(ok: bool, data: dict[str, Any]) -> None:
-                if ok and data.get("mints"):
-                    self.mint_url = str(data["mints"][0]["url"])
-                    self._load()
-                else:
-                    self.app.redraw(RD_FAST)
-
-            self.app.vault("summary", {}, got_s)
+            self.app.redraw(RD_FAST)
             return
 
         def got(ok: bool, data: dict[str, Any]) -> None:
             if ok:
                 self.coins = [int(c) for c in data.get("coins", [])]
                 self.balance = int(data.get("balance", sum(self.coins)))
+                self.out_sats = int(data.get("out", 0))
+                self.inbox_sats = int(data.get("inbox", 0))
                 self.selected = []
             else:
                 self.status = str(data.get("error", ""))
@@ -544,61 +659,103 @@ class CoinsScreen(kit.KitScreen):
 
         self.app.vault("coins", {"mint": self.mint_url}, got)
 
-    def _remaining_groups(self) -> list[tuple[int, int]]:
-        rem = list(self.coins)
-        for c in self.selected:
-            if c in rem:
-                rem.remove(c)
-        return group_coins(rem)
+    def _denoms(self) -> list[int]:
+        return sorted({int(c) for c in self.coins if int(c) > 0}, reverse=True)
+
+    def _counts_for(self, denom: int) -> tuple[int, int]:
+        total = sum(1 for c in self.coins if c == denom)
+        pile = sum(1 for c in self.selected if c == denom)
+        return max(0, total - pile), pile
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
-        d.header("Coins")
-        y = HEADER_H + 18
-        d.text_box(SEMI, 11, MARGIN, y, DW - 2 * MARGIN, 34, LEFT, DARK,
-                   f"{short_mint(self.mint_url)} · {fmt_sats(self.balance)} sat ({len(self.coins)} coins)")
-        y += 44
-
-        # Coin pile summary bar
-        pile = sum(self.selected)
-        d.round_frame(MARGIN, y, DW - 2 * MARGIN, 76, 14, 2, BLACK if pile else LIGHT)
-        if pile > 0:
-            d.text_box(BOLD, 16, MARGIN + 18, y + 18, 360, 40, LEFT, BLACK,
-                       f"Pile: {fmt_sats(pile)} sat ({len(self.selected)})")
-            d.small_button(HOT_C_CLEAR, DW - MARGIN - 250, y + 14, 96, 48, "Clear")
-            d.small_button(HOT_C_SEND, DW - MARGIN - 144, y + 14, 130, 48, "Send pile", 1)
+        if len(self.mints) > 1:
+            d.header("Coins", "Next mint", HOT_C_MINT)
         else:
-            d.text_box(SANS, 10.5, MARGIN + 18, y + 20, DW - 2 * MARGIN - 36, 36, LEFT, GRAY,
-                       "Tap coins below to build an exact offline pile")
-        y += 96
+            d.header("Coins")
+        y = HEADER_H + 10
+        bw = DW - 2 * MARGIN
+        d.text_box(SEMI, 11.5, MARGIN, y, bw, 32, CENTRE, BLACK,
+                   f"{fmt_sats(self.balance)} sat in {len(self.coins)} coin{'s' if len(self.coins) != 1 else ''}")
+        y += 32
+        sub_bits = [short_mint(self.mint_url) if self.mint_url else "No mint"]
+        if self.out_sats > 0:
+            sub_bits.append(f"{fmt_sats(self.out_sats)} out")
+        if self.inbox_sats > 0:
+            sub_bits.append(f"{fmt_sats(self.inbox_sats)} unclaimed")
+        d.text_box(SANS, 9.5, MARGIN, y, bw, 26, CENTRE, DARK if (self.out_sats or self.inbox_sats) else GRAY,
+                   " · ".join(sub_bits))
+        y += 34
 
-        # Denomination chips grid (3 columns)
-        groups = self._remaining_groups()
-        if not groups:
-            d.text_box(SANS, 11, MARGIN, y + 80, DW - 2 * MARGIN, 44, CENTRE, GRAY, "No coins remaining")
+        # Two-column visual coin-stack layout (Purse | To pay)
+        denoms = self._denoms()
+        colw = (bw - 24.0) / 2.0
+        rx = MARGIN + colw + 24.0
+        bottom = DH - 208.0
+        if denoms:
+            d.text_box(SEMI, 10, MARGIN, y, colw, 28, LEFT, GRAY, "Purse")
+            d.text_box(SEMI, 10, rx, y, colw, 28, LEFT, GRAY, "To pay" if self.selected else "To pay: tap a stack")
+            d.line(MARGIN + colw + 12.0, y + 4.0, MARGIN + colw + 12.0, bottom - 4.0, 1.5, LIGHT)
+            ry = y + 34.0
+            shown = denoms[:14]
+            rh = min(84.0, (bottom - ry) / max(1, len(shown)))
+            diam = min(COIN_D, max(34.0, rh - 10.0))
+            active_rows = [idx for idx, dv in enumerate(shown) if self._counts_for(dv)[1] > 0]
+            last_active = active_rows[-1] if active_rows else -1
+            for r, dv in enumerate(shown):
+                have, pile = self._counts_for(dv)
+                cy = ry + (r + 0.5) * rh
+                draw_coin_stack(d, MARGIN, cy, colw, diam, dv, have, filled=False)
+                draw_coin_stack(d, rx, cy, colw - 92.0, diam, dv, pile, filled=True)
+                if pile > 0:
+                    prefix = "+ " if (r == last_active and len(active_rows) > 1) else ""
+                    d.text_box(SEMI, 11.5, rx, cy - 20.0, colw, 40.0, RIGHT, BLACK, f"{prefix}{fmt_sats(dv * pile)}")
+                if have > 0:
+                    d.hot_plain(HOT_C_PURSE0 + r, MARGIN, cy - rh / 2.0, colw, rh)
+                if pile > 0:
+                    d.hot_plain(HOT_C_PILE0 + r, rx, cy - rh / 2.0, colw, rh)
         else:
-            cw = (DW - 2 * MARGIN - 24) / 3
-            ch = 72.0
-            for i, (denom, count) in enumerate(groups[:18]):
-                r, c = divmod(i, 3)
-                cx = MARGIN + c * (cw + 12)
-                cy = y + r * (ch + 12)
-                if cy + ch > DH - 140:
-                    break
-                d.small_button(HOT_C_CHIP0 + i, cx, cy, cw, ch, f"{fmt_sats(denom)} ×{count}")
+            d.text_box(SANS, 11.5, MARGIN, y + 120, bw, 44, CENTRE, GRAY, "No coins yet")
 
-        if self.status:
-            d.text_box(SANS, 9.5, MARGIN, DH - 140, DW - 2 * MARGIN, 30, CENTRE, DARK, self.status)
-        bw = (DW - 2 * MARGIN - 16) / 2
-        d.button(HOT_C_TIDY, MARGIN, DH - 98, bw, 68, "Tidy", 0)
-        d.button(HOT_C_RESTOCK, MARGIN + bw + 16, DH - 98, bw, 68, "Restock small", 0)
+        # Bottom pile summary & actions
+        bar_y = DH - 196.0
+        pile_sum = sum(self.selected)
+        if pile_sum > 0:
+            d.hline(MARGIN, rx - 24.0, bar_y, 1.5, LIGHT)
+            d.hline(rx, DW - MARGIN, bar_y, 2.5, BLACK)
+            d.small_button(HOT_C_CLEAR, MARGIN, bar_y + 12.0, 140.0, 50.0, "Clear")
+            d.text_box(SANS, 10, rx, bar_y + 8.0, colw, 54.0, LEFT, GRAY,
+                       f"{len(self.selected)} coin{'s' if len(self.selected) != 1 else ''}")
+            d.text_box(BOLD, 15, rx, bar_y + 8.0, colw, 54.0, RIGHT, BLACK, f"{fmt_sats(pile_sum)} sat")
+            d.button(HOT_C_SEND, MARGIN, DH - 106.0, bw, 76.0, f"Send {fmt_sats(pile_sum)} sat", 1)
+        else:
+            d.hline(MARGIN, DW - MARGIN, bar_y, 1.5, LIGHT)
+            tip = self.status or "Tap Purse to add a coin · tap To pay to return it"
+            d.text_box(SANS, 9.5, MARGIN, bar_y + 14.0, bw, 48.0, CENTRE, DARK if self.status else GRAY, tip)
+            bw2 = (bw - 16.0) / 2.0
+            d.button(0 if self.busy else HOT_C_TIDY, MARGIN, DH - 104.0, bw2, 72.0,
+                     "Tidying…" if self.busy else "Tidy", 0)
+            d.button(0 if self.busy else HOT_C_RESTOCK, MARGIN + bw2 + 16.0, DH - 104.0, bw2, 72.0,
+                     "Restock small", 0)
 
     def tap(self, hot: int, e: Ev) -> None:
-        groups = self._remaining_groups()
-        if HOT_C_CHIP0 <= hot < HOT_C_CHIP0 + len(groups):
-            denom = groups[hot - HOT_C_CHIP0][0]
-            self.selected.append(denom)
-            self.app.redraw(RD_FAST)
+        denoms = self._denoms()[:14]
+        if HOT_C_PURSE0 <= hot < HOT_C_PURSE0 + len(denoms):
+            dv = denoms[hot - HOT_C_PURSE0]
+            have, _ = self._counts_for(dv)
+            if have > 0:
+                self.selected.append(dv)
+                self.app.redraw(RD_FAST)
+        elif HOT_C_PILE0 <= hot < HOT_C_PILE0 + len(denoms):
+            dv = denoms[hot - HOT_C_PILE0]
+            if dv in self.selected:
+                self.selected.remove(dv)
+                self.app.redraw(RD_FAST)
+        elif hot == HOT_C_MINT and len(self.mints) > 1:
+            self.mint_idx = (self.mint_idx + 1) % len(self.mints)
+            self.mint_url = str(self.mints[self.mint_idx].get("url", ""))
+            self.status = ""
+            self._load()
         elif hot == HOT_C_CLEAR:
             self.selected = []
             self.app.redraw(RD_FAST)
@@ -607,21 +764,42 @@ class CoinsScreen(kit.KitScreen):
 
             def done(ok: bool, data: dict[str, Any]) -> None:
                 if ok:
-                    self.app.toast(f"Paid {fmt_sats(amt)} sat")
+                    if data.get("action") == "taken_back":
+                        self.app.toast(f"Reclaimed {fmt_sats(amt)} sat")
+                    else:
+                        self.app.toast(f"Paid {fmt_sats(amt)} sat")
                     self._load()
                 elif not data.get("cancelled"):
                     self.status = str(data.get("error", "Payment failed"))
                     self.app.redraw(RD_FAST)
 
             self.app.secure("pay", {"mint": self.mint_url, "coins": list(self.selected), "amount": amt}, done)
-        elif hot == HOT_C_TIDY and self.mint_url:
+        elif hot == HOT_C_TIDY and self.mint_url and not self.busy:
+            self.busy = True
             self.status = "Tidying…"
             self.app.redraw(RD_FAST)
-            self.app.vault("tidy", {"mint": self.mint_url}, lambda ok, d: (setattr(self, "status", "Tidied" if ok else str(d.get("error", "Failed"))), self._load()))
-        elif hot == HOT_C_RESTOCK and self.mint_url:
+
+            def tidy_done(ok: bool, data: dict[str, Any]) -> None:
+                self.busy = False
+                self.status = format_tidy_status(data) if ok else str(data.get("error", "Tidy failed"))
+                self._load()
+
+            self.app.vault("tidy", {"mint": self.mint_url}, tidy_done)
+        elif hot == HOT_C_RESTOCK and self.mint_url and not self.busy:
+            self.busy = True
             self.status = "Restocking…"
             self.app.redraw(RD_FAST)
-            self.app.vault("restock", {"mint": self.mint_url}, lambda ok, d: (setattr(self, "status", "Restocked" if ok else str(d.get("error", "Failed"))), self._load()))
+
+            def rs_done(ok: bool, data: dict[str, Any]) -> None:
+                self.busy = False
+                if ok:
+                    nc = len(data.get("coins", []))
+                    self.status = f"Restocked: {nc} coins ready for exact change"
+                else:
+                    self.status = str(data.get("error", "Restock failed"))
+                self._load()
+
+            self.app.vault("restock", {"mint": self.mint_url}, rs_done)
 
 
 class HistoryScreen(kit.ListScreen):
@@ -665,7 +843,7 @@ class HistoryScreen(kit.ListScreen):
 
 
 class TxDetailScreen(kit.KitScreen):
-    """Details of one transaction; outgoing pending tokens can show QR again or be reclaimed."""
+    """Full transaction detail: timestamp with year & seconds, state prose, all metadata rows, drawn coins."""
     name = "tx_detail"
 
     tx: dict[str, Any]
@@ -678,39 +856,105 @@ class TxDetailScreen(kit.KitScreen):
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
-        d.header("Transaction")
-        y = HEADER_H + 28
-        head, sub = tx_summary(self.tx)
-        d.round_frame(MARGIN, y, DW - 2 * MARGIN, 150, 16, 2, BLACK)
-        d.text_box(BOLD, 28, MARGIN + 24, y + 22, DW - 2 * MARGIN - 48, 60, CENTRE, BLACK, head)
-        d.text_box(SANS, 11, MARGIN + 24, y + 92, DW - 2 * MARGIN - 48, 36, CENTRE, DARK, sub)
-        y += 176
+        out = self.tx.get("dir") == "out"
+        st = str(self.tx.get("state", "done"))
+        how = str(self.tx.get("how", "ecash"))
+        back = st == "back"
+        mint = str(self.tx.get("mint", ""))
+        bw = DW - 2 * MARGIN
+        d.header("Sent" if out else "Received")
+        y = HEADER_H + 14
 
-        rows = [
-            ("Mint", str(self.tx.get("mint", ""))),
-            ("State", str(self.tx.get("state", ""))),
-            ("Method", str(self.tx.get("how", "ecash"))),
-            ("Coins", ", ".join(str(c) for c in self.tx.get("coins", [])) or str(self.tx.get("ncoins", "—"))),
-        ]
-        if self.tx.get("fee"):
-            rows.append(("Fee", f"{self.tx['fee']} sat"))
-        for k, v in rows:
-            d.text_box(SEMI, 10, MARGIN, y, 130, 36, LEFT, GRAY, k)
-            d.text_box(SANS, 10, MARGIN + 136, y, DW - 2 * MARGIN - 136, 36, LEFT, BLACK, v)
-            d.hline(MARGIN, DW - MARGIN, y + 42, 1, LIGHT)
-            y += 50
+        head, _ = tx_summary(self.tx)
+        d.text_box(BOLD, 30, MARGIN, y, bw, 66, CENTRE, GRAY if back else BLACK, head)
+        y += 78
+        if is_test_mint(mint):
+            draw_test_mint_banner(d, MARGIN, y, bw, 36)
+            y += 46
+
+        explain = {
+            "out": "Not yet redeemed: the recipient has the QR. Until redeemed at the mint, you can show the QR again or take the coins back.",
+            "redeemed": "Redeemed: their wallet cashed these coins at the mint.",
+            "back": "Taken back before anyone redeemed it: the coins are back in your purse.",
+            "unclaimed": "Yours already: verified offline and locked to this vault. Claimed at the mint automatically when online.",
+        }.get(st, "Paid by Lightning: the mint issued these coins to your purse." if how == "lightning" else "Claimed at the mint: the coins are in your purse.")
+        y = d.text_wrap(SANS, 9.5, MARGIN, y, bw, 3, 0, LEFT, DARK, explain) + 10
+        d.hline(MARGIN, DW - MARGIN, y, 2, BLACK)
+        y += 6
+
+        rows: list[tuple[str, str, int]] = []
+        rows.append(("When", fmt_time_full(int(self.tx.get("t", 0))), SANS))
+        if how == "lightning":
+            meth = str(self.tx.get("method", ""))
+            rows.append(("How", f"Lightning ({meth})" if meth else "Lightning", SANS))
+        else:
+            rows.append(("How", "Ecash (Cashu)", SANS))
+        if not out:
+            fee = int(self.tx.get("fee", 0) or 0)
+            rows.append(("Mint's fee", f"{fmt_sats(fee)} sat" + (" (to claim)" if st == "unclaimed" else ""), SANS))
+        rows.append(("Mint", ("TEST · " if is_test_mint(mint) else "") + short_mint(mint), SANS))
+        ks = self.tx.get("keysets")
+        if isinstance(ks, list) and ks:
+            ks_txt = short_hex(str(ks[0])) + (f" +{len(ks) - 1}" if len(ks) > 1 else "")
+            rows.append(("Keyset", ks_txt, MONO))
+        if self.tx.get("quote"):
+            rows.append(("Quote", short_hex(str(self.tx["quote"])), MONO))
+        if self.tx.get("invoice"):
+            rows.append(("Invoice", short_hex(str(self.tx["invoice"])), MONO))
+        if self.tx.get("memo"):
+            rows.append(("Memo", str(self.tx["memo"]), SANS))
+        if self.tx.get("chars"):
+            rows.append(("Token", f"{int(self.tx['chars'])} characters", SANS))
+        if self.tx.get("id"):
+            rows.append(("ID", short_hex(str(self.tx["id"])), MONO))
+
+        for k, v, fnt in rows:
+            if y > DH - (250 if st == "out" else 170):
+                break
+            d.text_box(SANS, 9.5, MARGIN, y, 140, 38, LEFT, DARK, k)
+            d.text_box(fnt, 9.0 if fnt == MONO else 9.5, MARGIN + 144, y, bw - 144, 38, RIGHT, BLACK, v)
+            d.hline(MARGIN, DW - MARGIN, y + 38, 1, LIGHT)
+            y += 40
+
+        # Drawn coins grid
+        coins = [int(c) for c in self.tx.get("coins", []) if int(c) > 0]
+        ncoins = int(self.tx.get("ncoins", len(coins)) or len(coins))
+        coin_hdr = f"{ncoins} coin{'s' if ncoins != 1 else ''}" if ncoins else "Coins: not known"
+        if coins:
+            coin_hdr += " (given)" if out else " (received)"
+        d.text_box(SANS, 9.5, MARGIN, y + 6, bw, 30, LEFT, DARK, coin_hdr)
+        y += 40
+        max_y = DH - (196 if st == "out" else 34)
+        if coins and y + 42 <= max_y:
+            diam = 62.0 if len(coins) <= 8 else 48.0 if len(coins) <= 14 else 40.0
+            step = diam + 10.0
+            per = max(1, int((bw + 10.0) // step))
+            for idx, val in enumerate(coins):
+                r, c = divmod(idx, per)
+                cy = y + diam / 2.0 + r * step
+                if cy + diam / 2.0 > max_y:
+                    break
+                draw_coin(d, MARGIN + diam / 2.0 + c * step, cy, diam, val, filled=back)
 
         if self.status:
-            d.text_wrap(SANS, 10, MARGIN, y + 12, DW - 2 * MARGIN, 2, 0, LEFT, DARK, self.status)
+            d.text_wrap(SANS, 9.5, MARGIN, DH - 224, bw, 2, 0, LEFT, BLACK, self.status)
 
-        if self.tx.get("state") == "out" and self.tx.get("id"):
-            d.button(HOT_TX_QR, MARGIN, DH - 190, DW - 2 * MARGIN, 70, "Show Send QR Again", 1)
-            d.button(HOT_TX_BACK, MARGIN, DH - 104, DW - 2 * MARGIN, 70, "Take Back Unclaimed Coins", 0)
+        if st == "out" and self.tx.get("id"):
+            d.button(HOT_TX_QR, MARGIN, DH - 182, bw, 68, "Show Send QR Again", 1)
+            d.button(HOT_TX_BACK, MARGIN, DH - 100, bw, 68, "Take Back Unclaimed Coins", 0)
 
     def tap(self, hot: int, e: Ev) -> None:
         if hot == HOT_TX_QR:
-            self.app.secure("pending_qr", {"mint": str(self.tx.get("mint", "")), "id": str(self.tx.get("id", "")),
-                                           "amount": int(self.tx.get("amount", 0))})
+            def after_qr(ok: bool, data: dict[str, Any]) -> None:
+                if ok and data.get("action") == "taken_back":
+                    self.app.toast(f"Reclaimed {fmt_sats(int(data.get('amount', 0)))} sat")
+                    self.app.pop()
+
+            self.app.secure(
+                "pending_qr",
+                {"mint": str(self.tx.get("mint", "")), "id": str(self.tx.get("id", "")), "amount": int(self.tx.get("amount", 0))},
+                after_qr,
+            )
         elif hot == HOT_TX_BACK:
             kit.Confirm.ask(
                 self.app,
@@ -825,6 +1069,8 @@ class VaultSettingsScreen(kit.KitScreen):
 class CashuApp(kit.App):
     id = "cashu"
     home = HomeScreen
+    need_tidy: bool = False
+    last_tidy_at: float = 0.0
     links = {
         "send": SendScreen,
         "receive": ReceiveScreen,

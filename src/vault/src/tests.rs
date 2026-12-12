@@ -449,6 +449,17 @@ async fn k1_f4_f5_offline_receive_refusal_matrix_while_locked() {
     let our_pk2 = PublicKey::from_str(req2["result"]["pubkey"].as_str().unwrap()).unwrap();
     assert_ne!(our_pk1, our_pk2, "each payment request must use a fresh NUT-13 pubkey");
 
+    // Any-amount request (amount == 0) omits the NUT-18 amount field
+    let req_any = srv
+        .handle_line(&json!({
+            "id": 301, "role": "app", "cmd": "request",
+            "args": { "mint": "https://mint.example.test", "amount": 0, "url": "http://10.42.0.1/pay" }
+        }).to_string())
+        .await;
+    assert_eq!(req_any["ok"], true);
+    let parsed_any = cdk::nuts::nut18::PaymentRequest::from_str(req_any["result"]["request"].as_str().unwrap()).unwrap();
+    assert!(parsed_any.amount.is_none(), "amount=0 request must omit NUT-18 amount");
+
     // Helper: make a P2PK secret with optional Conditions
     let p2pk_secret = |pk: PublicKey, conds: Option<Conditions>| -> Secret {
         let sc = SpendingConditions::new_p2pk(pk, conds);

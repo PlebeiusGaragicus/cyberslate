@@ -150,17 +150,42 @@ impl MockVault {
             })),
             "history" => Ok(json!({
                 "history": [
-                    {"t": 1765065600, "dir": "in", "how": "ecash", "amount": 500, "fee": 1, "state": "unclaimed", "ncoins": 4, "mint": mint, "unit": "sat"},
-                    {"t": 1765062000, "dir": "out", "how": "ecash", "amount": 210, "state": "out", "id": "mock-tx-out-1", "ncoins": 4, "coins": [128, 64, 16, 2], "mint": mint, "unit": "sat"},
-                    {"t": 1765054800, "dir": "in", "how": "lightning", "amount": 12286, "fee": 0, "state": "done", "id": "mock-tx-in-1", "ncoins": 25, "mint": mint, "unit": "sat"},
+                    {
+                        "t": 1765065600, "dir": "in", "how": "ecash", "amount": 500, "fee": 1,
+                        "state": "unclaimed", "id": "017bc604aaa000000000000000000000000000000000000000000000004040fda",
+                        "ncoins": 4, "coins": [256, 128, 64, 52], "keysets": ["00ad268c4d1f5826"],
+                        "mint": mint, "unit": "sat",
+                    },
+                    {
+                        "t": 1765062000, "dir": "out", "how": "ecash", "amount": 210,
+                        "state": "out", "id": "mock-tx-out-1", "ncoins": 4, "coins": [128, 64, 16, 2],
+                        "keysets": ["00ad268c4d1f5826"], "chars": 492, "mint": mint, "unit": "sat",
+                    },
+                    {
+                        "t": 1765054800, "dir": "in", "how": "lightning", "amount": 12286, "fee": 0,
+                        "state": "done", "id": "mock-tx-in-1", "ncoins": 8,
+                        "coins": [4096, 2048, 2048, 1024, 1024, 512, 512, 256],
+                        "keysets": ["00ad268c4d1f5826"],
+                        "quote": "01a1d3f5-7f6b-74aa-94c5-e73b88e0cb5d",
+                        "invoice": "lnbc122860n1p40d3srdqqpp5ydc6j20wavncrfzrrxmrj789w47cl0hqf8yk9yydnrkee6u7eyaqsp5mock",
+                        "method": "bolt11",
+                        "mint": mint, "unit": "sat",
+                    },
                 ]
             })),
             "pay_amount_confirm" | "pay_confirm" => {
                 if req.role != Role::Trusted {
                     return Err("payment requires a trusted screen".to_string());
                 }
-                let amount = req.args.get("amount").and_then(|v| v.as_u64()).unwrap_or(100);
+                let amount = req.args.get("amount").and_then(|v| v.as_u64()).unwrap_or_else(|| {
+                    req.args
+                        .get("coins")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.iter().filter_map(|x| x.as_u64()).sum())
+                        .unwrap_or(100)
+                });
                 Ok(json!({
+                    "id": "mock-tx-out-1",
                     "mint": mint,
                     "amount": amount,
                     "coins": [64, 32, 4],
@@ -398,9 +423,11 @@ impl MockVault {
                     return Err("pending_qr requires a trusted screen".to_string());
                 }
                 Ok(json!({
+                    "id": "mock-tx-out-1",
                     "mint": mint,
                     "amount": 210,
                     "qr": "cashuBo2F0gaJhaUgAbW9jay1wZW5kaW5n",
+                    "chars": 35,
                 }))
             }
             "add_mint_confirm" => {

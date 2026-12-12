@@ -518,20 +518,25 @@ static Screen vault_backup_screen = {
 /* =================================================================================================================
  * 3. Trusted Payment Confirm Card + Send QR Screen (pay, pay_amount, pending_qr)
  * ================================================================================================================= */
-static char py_mint[256], *py_args, py_cmd[32], py_qr[4096], py_err[180];
+static char py_mint[256], *py_args, py_cmd[32], py_qr[4096], py_err[180], py_tx_id[80];
 static long py_amount;
-static int py_stage; /* 0 = confirm card, 1 = waiting, 2 = QR screen */
+static int py_stage; /* 0 = confirm card, 1 = waiting, 2 = QR screen, 3 = takeback confirm card, 4 = taking back */
 static int py_qr_size = 1; /* 0=S, 1=M, 2=L */
-static int py_invert;
+static int py_invert, py_taken_back;
 static unsigned char *py_bg;
 
-enum { H_PY_CANCEL = 300, H_PY_CONFIRM = 301, H_PY_S = 310, H_PY_M = 311, H_PY_L = 312, H_PY_INV = 313, H_PY_DONE = 314 };
+enum {
+	H_PY_CANCEL = 300, H_PY_CONFIRM = 301,
+	H_PY_S = 310, H_PY_M = 311, H_PY_L = 312, H_PY_DIM = 313, H_PY_BRIGHT = 314,
+	H_PY_INV = 315, H_PY_CLEAN = 316, H_PY_TAKEBACK = 317, H_PY_DONE = 318,
+	H_PY_TB_NO = 320, H_PY_TB_YES = 321,
+};
 
 static void py_wipe(void) {
 	wipe_buf(py_qr, sizeof(py_qr));
 	if (py_args) wipe_buf(py_args, strlen(py_args)), free(py_args), py_args = NULL;
 	free(py_bg), py_bg = NULL;
-	py_stage = 0, py_err[0] = 0, py_invert = 0;
+	py_stage = 0, py_err[0] = 0, py_tx_id[0] = 0, py_invert = 0, py_taken_back = 0;
 }
 static void py_done_cb(int ok, const char *l, void *ctx) {
 	(void)ctx;
@@ -546,12 +551,28 @@ static void py_done_cb(int ok, const char *l, void *ctx) {
 	int res = nt > 0 ? json_get(l, t, 0, "result") : -1;
 	int qk = res >= 0 ? json_get(l, t, res, "qr") : -1;
 	int ak = res >= 0 ? json_get(l, t, res, "amount") : -1;
+	int ik = res >= 0 ? json_get(l, t, res, "id") : -1;
 	if (qk >= 0) json_str(l, t, qk, py_qr, sizeof(py_qr));
-	if (ak >= 0) py_amount = json_int(l, t, ak);
+	if (ak >= 0) py_amount = (long)json_int(l, t, ak);
+	if (ik >= 0) json_str(l, t, ik, py_tx_id, sizeof(py_tx_id));
+	py_err[0] = 0;
 	py_stage = 2;
 	redraw(RD_FULL);
 }
+static void py_tb_cb(int ok, const char *l, void *ctx) {
+	(void)ctx;
+	if (!ok) {
+		json_err(l, py_err, sizeof(py_err));
+		free(py_bg), py_bg = NULL;
+		py_stage = 2;
+		redraw(RD_FAST);
+		return;
+	}
+	py_taken_back = 1;
+	pop();
+}
 static void py_enter(void) {
+	light_read();
 	py_bg = blur_take();
 	if (!strcmp(py_cmd, "pending_qr")) {
 		py_stage = 1;
@@ -559,15 +580,23 @@ static void py_enter(void) {
 	}
 }
 static void py_leave(void) {
-	int was_paid = py_stage == 2;
+	int was_paid = py_stage >= 2 && !py_taken_back;
+	int was_tb = py_taken_back;
 	long amt = py_amount;
 	py_wipe();
 	if (!cur_done) {
 		char res[96];
-		if (was_paid) snprintf(res, sizeof(res), "{\"action\":\"paid\",\"amount\":%ld}", amt);
+		if (was_tb) snprintf(res, sizeof(res), "{\"action\":\"taken_back\",\"amount\":%ld}", amt);
+		else if (was_paid) snprintf(res, sizeof(res), "{\"action\":\"paid\",\"amount\":%ld}", amt);
 		else snprintf(res, sizeof(res), "{\"cancelled\":true}");
-		finish_trusted(was_paid, res);
+		finish_trusted(was_paid || was_tb, res);
 	}
+}
+static void py_ctl(int id, double x, double y, double w, double h, const char *label, int on) {
+	if (on) round_rect(x, y, w, h, 14, BLACK);
+	else round_rect(x, y, w, h, 14, WHITE), round_frame(x, y, w, h, 14, 2, BLACK);
+	text_box(SEMI, 11, x, y, w, h, CENTRE, on ? WHITE : BLACK, label);
+	hot(id, x, y, w, h, 14);
 }
 static void py_draw(void) {
 	if (py_stage < 2) {
@@ -587,12 +616,32 @@ static void py_draw(void) {
 		button(py_stage == 0 ? H_PY_CONFIRM : 0, cx + 44 + bw, cy + ch - 94, bw, 66, py_stage == 0 ? "Pay" : "Signing…", 1);
 		return;
 	}
+	if (py_stage == 3 || py_stage == 4) {
+		/* Blurred Take back confirm card in upper half (opposite the bottom Take back button) */
+		if (py_bg) blur_put(py_bg);
+		else clear_screen(WHITE);
+		double cw = DW - 2 * MARGIN - 40, ch = 360, cx = (DW - cw) / 2, cy = 220;
+		round_rect(cx + 6, cy + 6, cw, ch, 18, DARK);
+		round_rect(cx, cy, cw, ch, 18, WHITE);
+		round_frame(cx, cy, cw, ch, 18, 2.5, BLACK);
+		char head[96];
+		snprintf(head, sizeof(head), "Take back %ld sat?", py_amount);
+		text_box(SEMI, 17, cx + 24, cy + 34, cw - 48, 52, CENTRE, BLACK, head);
+		text_wrap(SANS, 10, cx + 28, cy + 102, cw - 56, 4, 0, CENTRE, DARK,
+		          "Check with the mint and reclaim these coins into your purse if nobody has redeemed them yet.");
+		double bw = (cw - 68) / 2;
+		button(py_stage == 3 ? H_PY_TB_NO : 0, cx + 24, cy + ch - 94, bw, 66, "Cancel", 0);
+		button(py_stage == 3 ? H_PY_TB_YES : 0, cx + 44 + bw, cy + ch - 94, bw, 66,
+		       py_stage == 3 ? "Take back" : "Reclaiming…", 1);
+		return;
+	}
 	clear_screen(py_invert ? BLACK : WHITE);
 	char hdr[64];
 	snprintf(hdr, sizeof(hdr), "Send %ld sat", py_amount);
 	header(hdr, "Done", H_PY_DONE);
-	double sz = py_qr_size == 0 ? 420 : py_qr_size == 1 ? 560 : 660;
-	double qx = (DW - sz) / 2, qy = HEADER_H + (720 - sz) / 2;
+	double area_y = HEADER_H + 12, area_h = 656;
+	double sz = py_qr_size == 0 ? 340 : py_qr_size == 1 ? 480 : 640;
+	double qx = (DW - sz) / 2, qy = area_y + (area_h - sz) / 2;
 	char uri[sizeof(py_qr) + 8];
 	if (strncmp(py_qr, "cashu:", 6) == 0) snprintf(uri, sizeof(uri), "%s", py_qr);
 	else snprintf(uri, sizeof(uri), "cashu:%s", py_qr);
@@ -602,16 +651,56 @@ static void py_draw(void) {
 		text_box(SANS, 12, MARGIN, 400, DW - 2 * MARGIN, 60, CENTRE, py_invert ? WHITE : DARK, "Too big for this size — try L");
 	else if (qr_rc != 0)
 		text_box(SANS, 12, MARGIN, 400, DW - 2 * MARGIN, 60, CENTRE, py_invert ? WHITE : DARK, "Too many coins for one QR");
-	double fy = DH - 140;
-	small_button(H_PY_S, MARGIN, fy, 84, 52, "S", py_qr_size == 0);
-	small_button(H_PY_M, MARGIN + 96, fy, 84, 52, "M", py_qr_size == 1);
-	small_button(H_PY_L, MARGIN + 192, fy, 84, 52, "L", py_qr_size == 2);
-	small_button(H_PY_INV, DW - MARGIN - 160, fy, 160, 52, "Invert", py_invert);
-	text_box(SANS, 9, MARGIN, DH - 64, DW - 2 * MARGIN, 36, CENTRE, py_invert ? LIGHT : GRAY,
-	         "Bearer ecash — anyone who scans this QR can redeem it.");
+	else if (py_qr_size < 2)
+		text_box(SANS, 9.5, MARGIN, qy + sz + 12, DW - 2 * MARGIN, 32, CENTRE, py_invert ? LIGHT : GRAY,
+		         "Bearer ecash — anyone who scans this can claim it");
+
+	/* Controls strip (white band so buttons stay legible even when QR is inverted) */
+	double cy = 770, gap = 10, w = 84, wi = 98, wc = 120, h = 66;
+	double x0 = MARGIN;
+	fill_rect(0, cy - 12, DW, DH - cy + 12, WHITE);
+	py_ctl(H_PY_S, x0, cy, w, h, "S", py_qr_size == 0);
+	py_ctl(H_PY_M, x0 + (w + gap), cy, w, h, "M", py_qr_size == 1);
+	py_ctl(H_PY_L, x0 + 2 * (w + gap), cy, w, h, "L", py_qr_size == 2);
+	py_ctl(H_PY_DIM, x0 + 3 * (w + gap), cy, w, h, "\xe2\x88\x92", 0);
+	light_icon(x0 + 4 * (w + gap) - gap / 2, cy + h + 32, 42);
+	py_ctl(H_PY_BRIGHT, x0 + 4 * (w + gap), cy, w, h, "+", 0);
+	py_ctl(H_PY_INV, x0 + 5 * (w + gap), cy, wi, h, "Inv", py_invert);
+	py_ctl(H_PY_CLEAN, x0 + 5 * (w + gap) + wi + gap, cy, wc, h, "Clean", 0);
+	if (py_err[0])
+		text_box(SANS, 9.5, MARGIN, cy + h + 14, DW - 2 * MARGIN, 36, LEFT, BLACK, py_err);
+	if (py_tx_id[0])
+		button(H_PY_TAKEBACK, MARGIN, DH - 108, DW - 2 * MARGIN, 74, "Take back (not scanned yet)", 0);
+	else
+		text_box(SANS, 9, MARGIN, DH - 64, DW - 2 * MARGIN, 36, CENTRE, GRAY,
+		         "Bearer ecash — anyone who scans this can claim it");
+}
+static void py_tick(void) {
+	if (py_stage == 2) keep_awake();
 }
 static void py_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
+	if (py_stage == 3) {
+		if (e->hot == HOT_BACK || e->hot == H_PY_TB_NO) {
+			free(py_bg), py_bg = NULL;
+			py_stage = 2;
+			redraw(RD_FAST);
+		} else if (e->hot == H_PY_TB_YES) {
+			py_stage = 4, py_err[0] = 0;
+			char *tb = NULL;
+			size_t tl = 0, tc = 0;
+			json_put(&tb, &tl, &tc, "{\"mint\":", 8);
+			json_quote(&tb, &tl, &tc, py_mint, strlen(py_mint));
+			json_put(&tb, &tl, &tc, ",\"id\":", 6);
+			json_quote(&tb, &tl, &tc, py_tx_id, strlen(py_tx_id));
+			json_put(&tb, &tl, &tc, "}", 1);
+			vault_req("trusted", "takeback", tb ? tb : "{}", py_tb_cb, NULL);
+			free(tb);
+			redraw(RD_FAST);
+		}
+		return;
+	}
+	if (py_stage == 4) return;
 	if (e->hot == HOT_BACK || e->hot == H_PY_CANCEL || e->hot == H_PY_DONE) { pop(); return; }
 	if (py_stage == 0 && e->hot == H_PY_CONFIRM) {
 		py_stage = 1, py_err[0] = 0;
@@ -620,14 +709,23 @@ static void py_event(const Ev *e) {
 		return;
 	}
 	if (py_stage == 2) {
+		int step = light_max() / 8 > 0 ? light_max() / 8 : 1;
 		if (e->hot == H_PY_S) py_qr_size = 0, redraw(RD_FULL);
 		else if (e->hot == H_PY_M) py_qr_size = 1, redraw(RD_FULL);
 		else if (e->hot == H_PY_L) py_qr_size = 2, redraw(RD_FULL);
-		else if (e->hot == H_PY_INV) py_invert = !py_invert, redraw(RD_FULL);
+		else if (e->hot == H_PY_DIM) light_set(light_level() - step), redraw(RD_FAST);
+		else if (e->hot == H_PY_BRIGHT) light_set(light_level() + step), redraw(RD_FAST);
+		else if (e->hot == H_PY_INV) py_invert = !py_invert, redraw(RD_FLASH);
+		else if (e->hot == H_PY_CLEAN) redraw(RD_FLASH);
+		else if (e->hot == H_PY_TAKEBACK && py_tx_id[0]) {
+			free(py_bg), py_bg = blur_take();
+			py_stage = 3;
+			redraw(RD_FAST);
+		}
 	}
 }
 static Screen vault_pay_screen = {
-	.name = "vault_pay", .enter = py_enter, .draw = py_draw, .event = py_event, .leave = py_leave,
+	.name = "vault_pay", .enter = py_enter, .draw = py_draw, .event = py_event, .tick = py_tick, .leave = py_leave,
 	.deghost = 1, .no_home = 1, .secure = 1,
 };
 
@@ -939,6 +1037,8 @@ void vault_ui_open(const char *action, const char *args_json, vault_cb cb, void 
 			if (pnt > 0) {
 				int k = json_get(aj, pt, 0, "amount");
 				if (k >= 0) py_amount = (long)json_int(aj, pt, k);
+				k = json_get(aj, pt, 0, "id");
+				if (k >= 0) json_str(aj, pt, k, py_tx_id, sizeof(py_tx_id));
 			}
 			free(pt);
 			py_args = strdup(aj);

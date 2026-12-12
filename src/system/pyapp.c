@@ -205,30 +205,82 @@ static void crx_poll(void) {
 	if (!crx_h.pid) return;
 	if (helper_poll(&crx_h, crx_on_line) < 0) crx_owner = NULL;
 }
-static int crx_want_ap, crx_ap_sent;
+static int crx_want_ap, crx_ap_sent, crx_joined;
+static double crx_lease_at;
+static void crx_leases_look(void) {
+	const char *rdir = env_or("HOSTNET_RUN", "/var/run/hostnet");
+	char p[400], pid[32];
+	unsigned char b[8 + 36 * 16];
+	snprintf(p, sizeof(p), "%s/udhcpd.leases", rdir);
+	FILE *f = fopen(p, "rb");
+	size_t n = f ? fread(b, 1, sizeof(b), f) : 0;
+	if (f) fclose(f);
+	if (n >= 8 + 36 && (n - 8) % 36 == 0) {
+		const unsigned char *r = b + n - 36;
+		char who_ip[32], who_name[24];
+		snprintf(who_ip, sizeof(who_ip), "%u.%u.%u.%u", r[4], r[5], r[6], r[7]);
+		size_t k = 0;
+		for (; k < 20 && r[14 + k] >= 32 && r[14 + k] < 127; k++) who_name[k] = (char)r[14 + k];
+		who_name[k] = 0;
+		crx_joined = 1;
+		logm("cashu_rx: device joined (%s%s%s)", who_ip, who_name[0] ? ", " : "", who_name);
+		char *o = NULL;
+		size_t ol = 0, oc = 0;
+		json_put(&o, &ol, &oc, "{\"ev\":\"cashu_rx\",\"joined\":{\"ip\":", 32);
+		json_quote(&o, &ol, &oc, who_ip, strlen(who_ip));
+		json_put(&o, &ol, &oc, ",\"name\":", 8);
+		json_quote(&o, &ol, &oc, who_name, strlen(who_name));
+		json_put(&o, &ol, &oc, "}}", 2);
+		if (o) pa_send_json(crx_owner, o), free(o);
+		return;
+	}
+	snprintf(p, sizeof(p), "%s/udhcpd.pid", rdir);
+	if (read_file(p, pid, sizeof(pid)) > 0 && atoi(pid) > 1) kill(atoi(pid), SIGUSR1);
+}
 static void crx_check_ap(void) {
-	if (!crx_owner || !crx_want_ap || crx_ap_sent || !pa_alive(crx_owner)) return;
+	if (!crx_owner || !pa_alive(crx_owner)) return;
+	keep_awake();
+	if (!crx_want_ap) return;
 	const AbNet *n = ownnet_state();
-	if (n && n->state == 2) {
-		char j[256];
-		snprintf(j, sizeof(j), "{\"ev\":\"cashu_rx\",\"ap\":{\"ssid\":\"%s\",\"psk\":\"%s\",\"ip\":\"%s\"}}", n->ssid, n->psk, n->ip);
-		pa_send_json(crx_owner, j);
-		crx_ap_sent = 1;
-	} else if (n && n->state < 0) {
+	if (!crx_ap_sent) {
+		if (n && n->state == 2) {
+			char j[256];
+			snprintf(j, sizeof(j), "{\"ev\":\"cashu_rx\",\"ap\":{\"ssid\":\"%s\",\"psk\":\"%s\",\"ip\":\"%s\"}}", n->ssid, n->psk, n->ip);
+			pa_send_json(crx_owner, j);
+			crx_ap_sent = 1;
+			crx_lease_at = 0;
+		} else if (n && n->state < 0) {
+			char *o = NULL;
+			size_t ol = 0, oc = 0;
+			json_put(&o, &ol, &oc, "{\"ev\":\"cashu_rx\",\"error\":", 25);
+			json_quote(&o, &ol, &oc, n->why, strlen(n->why));
+			json_put(&o, &ol, &oc, "}", 1);
+			if (o) pa_send_json(crx_owner, o), free(o);
+			crx_ap_sent = 1, crx_want_ap = 0;
+		}
+		return;
+	}
+	/* After AP startup: keep monitoring for guard/sleep teardown and poll udhcpd.leases for phone join */
+	if (n && n->state < 0) {
 		char *o = NULL;
 		size_t ol = 0, oc = 0;
 		json_put(&o, &ol, &oc, "{\"ev\":\"cashu_rx\",\"error\":", 25);
 		json_quote(&o, &ol, &oc, n->why, strlen(n->why));
 		json_put(&o, &ol, &oc, "}", 1);
 		if (o) pa_send_json(crx_owner, o), free(o);
-		crx_ap_sent = 1;
+		crx_want_ap = 0;
+		return;
+	}
+	if (!crx_joined && !getenv("KAPPS_PREVIEW") && now_ms() - crx_lease_at >= 2000) {
+		crx_lease_at = now_ms();
+		crx_leases_look();
 	}
 }
 static void pa_cashu_rx_stop(PyApp *a) {
 	if (crx_owner != a && a) return;
 	helper_stop(&crx_h);
-	if (crx_want_ap) ownnet_onoff(0);
-	crx_want_ap = 0, crx_ap_sent = 0;
+	if (crx_want_ap) ownnet_onoff_for(0, "cashu");
+	crx_want_ap = 0, crx_ap_sent = 0, crx_joined = 0, crx_lease_at = 0;
 	crx_owner = NULL;
 }
 static void pa_cashu_rx_start(PyApp *a, const char *l, const jtok *t) {
@@ -242,8 +294,8 @@ static void pa_cashu_rx_start(PyApp *a, const char *l, const jtok *t) {
 	if ((k = json_get(l, t, 0, "amount")) >= 0) snprintf(amt_s, sizeof(amt_s), "%lld", json_int(l, t, k));
 	if ((k = json_get(l, t, 0, "port")) >= 0) snprintf(port_s, sizeof(port_s), "%lld", json_int(l, t, k));
 	crx_want_ap = (k = json_get(l, t, 0, "ap")) >= 0 && json_int(l, t, k);
-	crx_ap_sent = 0;
-	if (crx_want_ap) ownnet_onoff(1);
+	crx_ap_sent = 0, crx_joined = 0, crx_lease_at = 0;
+	if (crx_want_ap) ownnet_onoff_for(1, "cashu");
 	crx_owner = a;
 	if (getenv("KAPPS_PREVIEW")) {
 		pa_send_json(a, "{\"ev\":\"cashu_rx\",\"line\":\"ready 80\"}");
@@ -254,7 +306,7 @@ static void pa_cashu_rx_start(PyApp *a, const char *l, const jtok *t) {
 	const char *env[3] = {"ROSSINI_CASHU_RX_PIPE", "1", NULL};
 	if (!helper_start(&crx_h, argv, env)) {
 		crx_owner = NULL;
-		if (crx_want_ap) ownnet_onoff(0), crx_want_ap = 0;
+		if (crx_want_ap) ownnet_onoff_for(0, "cashu"), crx_want_ap = 0;
 		pa_send_json(a, "{\"ev\":\"cashu_rx\",\"error\":\"Could not start receive server\"}");
 		return;
 	}
@@ -1217,6 +1269,9 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "secure")) pa_secure_cmd(a, l, t);
 	else if (json_eq(l, t, c, "cashu_rx_start")) pa_cashu_rx_start(a, l, t);
 	else if (json_eq(l, t, c, "cashu_rx_stop")) pa_cashu_rx_stop(a);
+	else if (json_eq(l, t, c, "keep_awake")) {
+		if (a->visible) keep_awake();
+	}
 	else if (json_eq(l, t, c, "sync_state")) {   /* {"c":"sync_state","busy":0|1,"result":1|0|-1|2}: its own sync, as it goes */
 		int b = json_get(l, t, 0, "busy"), r = json_get(l, t, 0, "result");
 		if (b >= 0) a->sync_busy = (int)json_int(l, t, b);

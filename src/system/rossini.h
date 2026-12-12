@@ -223,9 +223,10 @@ extern Screen piggyback_screen;
 void icon_piggyback(double cx, double cy, double s, int g);
 void piggyback_tick(void);
 int piggyback_up(void);       /* its network is up, or coming up */
-/* ownnet.c: the Kindle's own network for a screen's page (Audiobooks › + › Over the Kindle's own network) */
+/* ownnet.c: the Kindle's own network for a screen's page (Audiobooks › + › Over the Kindle's own network, Cashu receive) */
 struct AbNet;
 void ownnet_onoff(int on);
+void ownnet_onoff_for(int on, const char *who);
 const struct AbNet *ownnet_state(void);
 Screen *piggyback_status(const char **says);   /* up: its screen, and *SAYS what it is doing (the control center's Wi-Fi tile); NULL: off */
 int piggyback_linked(void);   /* an allowed phone's page is polling: a request can go through it */

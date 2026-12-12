@@ -572,7 +572,7 @@ impl VaultServer {
                 r
             }
             "receive_online" => {
-                let mint = Self::str_arg(&req.args, "mint")?;
+                let mint = req.args.get("mint").and_then(|v| v.as_str()).unwrap_or("");
                 let token = Self::str_arg(&req.args, "token")?;
                 let s = self.unlocked.as_ref().unwrap();
                 let r = s

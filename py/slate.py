@@ -1145,6 +1145,10 @@ class App:
         self._cashu_rx = None
         self._send({"c": "cashu_rx_stop"})
 
+    def keep_awake(self) -> None:
+        """Reset powerd's idle sleep timer while this visible screen is waiting (e.g. QR payment / receive)."""
+        self._send({"c": "keep_awake"})
+
     def inbox_items(self):
         """What the system handed the app (pyapp.c's pyapp_inbox), oldest first: [(path, item dict)]. File each, then
         os.unlink(path). Files sent with one (a picture) are beside it in the same folder (inbox_dir())."""
