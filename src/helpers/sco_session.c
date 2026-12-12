@@ -16,6 +16,7 @@
 #define SCO_BAND _IOW('S', 1, int)
 
 int sco_wide;
+volatile sig_atomic_t sco_abort;
 
 
 double sco_now(void)
@@ -181,12 +182,13 @@ static void tick(int fd, double freq, int ms)
  * after the close (or the program's end); the next one waits for it, 8 s at most */
 #define SCO_LOCK "/var/tmp/rossini-sco.lock"
 static int lock_fd = -1;
-static void sco_lock(void)
+static int sco_lock(void)
 {
 	if (lock_fd < 0)
 		lock_fd = open(SCO_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-	for (double t0 = sco_now(); lock_fd >= 0 && flock(lock_fd, LOCK_EX | LOCK_NB) && sco_now() - t0 < 8;)
+	for (double t0 = sco_now(); lock_fd >= 0 && !sco_abort && flock(lock_fd, LOCK_EX | LOCK_NB) && sco_now() - t0 < 8;)
 		usleep(50000);
+	return sco_abort ? -1 : 0;
 }
 static void sco_unlock(void)
 {
@@ -199,7 +201,10 @@ static void sco_unlock(void)
 static int open_(char *addr, const char *addr_arg, int beep);
 static int open_locked(char *addr, const char *addr_arg, int beep)
 {
-	sco_lock();
+	if (sco_lock() < 0) {
+		sco_unlock();
+		return -1;
+	}
 	int fd = open_(addr, addr_arg, beep);
 
 	if (fd < 0)
@@ -220,7 +225,7 @@ static int open_(char *addr, const char *addr_arg, int beep)
 		 * seconds of one arriving; this is for a recording started before that) */
 		mark = sco_log_size();
 		sco_hfp("connect");
-		for (double t0 = sco_now(); !sco_log_has(" conn 3 ", mark); usleep(100000))
+		for (double t0 = sco_now(); !sco_abort && !sco_log_has(" conn 3 ", mark); usleep(100000))
 			if (sco_log_has("err connect: no headset", mark)) {
 				dprintf(1, "err no headset connected for calls\n");
 				return -1;
@@ -228,6 +233,8 @@ static int open_(char *addr, const char *addr_arg, int beep)
 				dprintf(1, "err the headphones didn't connect for calls: are they on?\n");
 				return -1;
 			}
+		if (sco_abort)
+			return -1;
 		if (sco_last_addr(addr)) {
 			dprintf(1, "err no headset connected for calls\n");
 			return -1;
@@ -246,11 +253,13 @@ static int open_(char *addr, const char *addr_arg, int beep)
 		dprintf(1, "err our Bluetooth stack isn't running\n");
 		return -1;
 	}
-	for (double t0 = sco_now(); !sco_log_has("audio 2 ", mark); usleep(20000))
+	for (double t0 = sco_now(); !sco_abort && !sco_log_has("audio 2 ", mark); usleep(20000))
 		if (sco_now() - t0 > 6) {
 			dprintf(1, "err the headset didn't open its microphone\n");
 			goto fail;
 		}
+	if (sco_abort)
+		goto fail;
 	fd = open(SCO_DEV, O_RDWR);
 	if (fd < 0) {
 		dprintf(1, "err %s: %s\n", SCO_DEV, strerror(errno));
@@ -267,13 +276,17 @@ static int open_(char *addr, const char *addr_arg, int beep)
 		int good = 0;
 		double t0 = sco_now();
 
-		while (good < 16 && sco_now() - t0 < 3) {
+		while (!sco_abort && good < 16 && sco_now() - t0 < 3) {
 			ssize_t r = read(fd, b, sizeof b);
 
 			if (r <= 0 && errno != ETIMEDOUT && errno != EINTR)
 				break;
 			for (ssize_t i = 0; i + 32 <= r; i += 32)
 				good = b[i + 30] | b[i + 31] ? good + 1 : 0;
+		}
+		if (sco_abort) {
+			close(fd);
+			goto fail;
 		}
 		if (getenv("SCO_DEBUG"))	/* (by hand: where a start's time went) */
 			dprintf(2, "start: the microphone %s, the beep %.2f s after the device opened\n",

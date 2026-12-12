@@ -32,6 +32,7 @@ static void tmp_paths(void) {
 }
 static Helper h = HELPER_INIT;
 static CallLine cb;
+static CallDictLine dict_cb;
 static void *cb_ctx;
 static char owner[48];
 static int on, duplex;   /* a call is on; … with one of the Studio's voices (rossini-duplex) */
@@ -80,6 +81,12 @@ static void one_line(char *o, size_t n, const char *s) {   /* S on a line of the
 }
 static void line_in(char *l) {
 	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard+", "heard", "holding"};
+	if (!strncmp(l, "dict ", 5)) {   /* keyboard dictation borrowing this call's SCO mic (dictate.c) */
+		CallDictLine dc = dict_cb;
+		if (!strncmp(l + 5, "done ", 5) || !strncmp(l + 5, "err ", 4)) dict_cb = NULL;
+		if (dc) dc(l + 5);
+		return;
+	}
 	if (!cb) return;
 	if (!strcmp(l, "unheard")) { cb("unheard", "", cb_ctx); return; }
 	for (size_t i = 0; i < sizeof(W) / sizeof(W[0]); i++) {
@@ -96,13 +103,15 @@ static void line_in(char *l) {
 }
 static void finish(void) {
 	CallLine c = cb;
+	CallDictLine dc = dict_cb;
 	ending_at = 0;
 	void *x = cb_ctx;
 	logm("call: ended (%s)", owner);
-	on = 0, cb = NULL;
+	on = 0, cb = NULL, dict_cb = NULL;
 	if (prompt_f[0]) unlink(prompt_f);
 	if (tools_f[0]) unlink(tools_f);
 	audio_back("call");
+	if (dc) dc("err the call ended");
 	if (c) c("ended", "", x);
 }
 static void poll(void) { if (helper_poll(&h, line_in) < 0 && on) finish(); }
@@ -221,4 +230,18 @@ void call_tool_result(const char *id, const char *text) {
 		if (*p == '\n') *p = '\v';
 		else if (*p == '\r') *p = ' ';
 	helper_sendf(&h, "result %s %s", id, one);
+}
+int call_dictate_start(const char *wav, int max_s, CallDictLine dcb) {
+	if (!on || ending_at || !helper_running(&h) || !wav || !wav[0] || !dcb) return 0;
+	dict_cb = dcb;
+	helper_sendf(&h, "dictate %s %d", wav, max_s > 0 ? max_s : 120);
+	return 1;
+}
+void call_dictate_stop(void) {
+	if (on && helper_running(&h) && dict_cb) helper_sendf(&h, "dictate_stop");
+}
+void call_dictate_cancel(void) {
+	int had = dict_cb != NULL;
+	dict_cb = NULL;
+	if (on && helper_running(&h) && had) helper_sendf(&h, "dictate_cancel");
 }

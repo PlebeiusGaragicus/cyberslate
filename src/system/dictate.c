@@ -26,6 +26,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "call.h"
 #include "editor.h"
 #include "helper.h"
 #include "rossini.h"
@@ -34,8 +35,9 @@
 #define D_WAV "/var/tmp/rossini-dictate.wav"
 #define D_MAX_S "120"
 static Helper mic = HELPER_INIT;
-static int st;   /* 0 idle, 1 listening, 2 the words being fetched */
+static int st;        /* 0 idle, 1 listening, 2 the words being fetched */
 static int dropped;   /* Cancel was tapped: what comes back goes nowhere */
+static int via_call;  /* 1 when borrowing an active voice call's SCO link instead of running rossini-mic */
 
 extern Screen dictate_screen;
 #define DC_H 330.0              /* the card */
@@ -84,7 +86,7 @@ static void set(int s) {
 }
 int dictate_state(void) {
 	if (st) return st;
-	return (voice_mic_cmd || getenv("KAPPS_HEADSET")) && headset_calls() ? 0 : -1;   /* (the env: previews) */
+	return (voice_mic_cmd || call_busy() || getenv("KAPPS_HEADSET")) && headset_calls() ? 0 : -1;   /* (the env: previews) */
 }
 static void said(int status, const char *out, void *ctx) {
 	(void)ctx;
@@ -110,7 +112,7 @@ static void fetch(void) {
 	set(2);
 }
 void dictate_tap(void);
-static void mic_line(char *l) {
+static void mic_line_(const char *l) {
 	if (!strncmp(l, "wave ", 5)) gv_line(l + 5);
 	else if (!strcmp(l, "rec")) logm("dictate: listening");
 	else if (!strncmp(l, "done ", 5)) { logm("dictate: %s s heard", l + 5); fetch(); }
@@ -122,6 +124,11 @@ static void mic_line(char *l) {
 		toast(m);
 	}
 }
+static void mic_line(char *l) { mic_line_(l); }
+static void call_mic_line(const char *l) {
+	if (!strncmp(l, "done ", 5) || !strncmp(l, "err ", 4)) via_call = 0;
+	mic_line_(l);
+}
 static void mic_poll(void) {
 	if (helper_poll(&mic, mic_line) >= 0) return;
 	if (st == 1) set(0);   /* (the recorder ended with nothing said) */
@@ -129,11 +136,13 @@ static void mic_poll(void) {
 }
 static void cancel(void) {
 	if (st == 1) {   /* (listening: the recorder ended; nothing is sent) */
-		helper_stop(&mic);
+		int was_call = via_call;
+		if (via_call) call_dictate_cancel(), via_call = 0;
+		else helper_stop(&mic);
 		unlink(D_WAV);
 		logm("dictate: cancelled");
 		set(0);
-		audio_back("dictation");
+		if (!was_call) audio_back("dictation");
 	} else if (st == 2) dropped = 1, card_gone();   /* (the words are on their way: dropped when they come) */
 }
 static void dc_event(const Ev *e) {
@@ -159,15 +168,33 @@ void dictate_tap(void) {
 	dropped = 0;
 	if (st && top() != &dictate_screen) {   /* (the key of another screen's keyboard, come over the card: never its text) */
 		logm("dictate: its card isn't in front: it ends, nothing typed");
-		if (st == 1) helper_stop(&mic), unlink(D_WAV), st = 0, ed_mic_show(), audio_back("dictation");
+		if (st == 1) {
+			int was_call = via_call;
+			if (via_call) call_dictate_cancel(), via_call = 0;
+			else helper_stop(&mic);
+			unlink(D_WAV), st = 0, ed_mic_show();
+			if (!was_call) audio_back("dictation");
+		}
 		return;
 	}
 	if (st == 1) {
-		helper_sendf(&mic, "stop");
+		if (via_call) call_dictate_stop();
+		else helper_sendf(&mic, "stop");
 		return;   /* (its `done` comes next: the key stays black till the recording is written) */
 	}
-	if (!voice_mic_cmd) return;
 	if ((pyapp_sound_busy() & 1) || pyapp_record_early_on()) { toast("A recording is on"); return; }   /* (Journal's voice memo has the microphone) */
+	if (call_busy()) {
+		if (!call_dictate_start(D_WAV, atoi(D_MAX_S), call_mic_line)) { toast("A call is ending"); return; }
+		via_call = 1;
+		logm("dictate: start");
+		logm("dictate: sharing the call's microphone");
+		vglyph_reset(&gv, GV_OPEN);
+		st = 1;
+		ed_mic_show();
+		push(&dictate_screen);
+		return;
+	}
+	if (!voice_mic_cmd) return;
 	audio_quiet("dictation");
 	static const char *const env[] = {"MIC_NO_CLEAN", "1", "MIC_WAVE", "1", NULL};
 	char *const av[] = {(char *)voice_mic_cmd, "record", D_WAV, D_MAX_S, NULL};

@@ -49,6 +49,7 @@
 #include <unistd.h>
 
 #include "playout.h"
+#include "sco_dict.h"
 #include "sco_session.h"
 
 #define RATE 16000                 /* what is sent and what is asked for: the headset's wideband rate */
@@ -234,6 +235,39 @@ static void tx_clear(void)
 }
 static int sco_fd = -1;
 static int tone_only = 1;          /* (mu) before the call is live: a queue run dry is a tone's end, not a gap */
+#define DTXQ (16000 * 2)
+static int16_t dict_txq[DTXQ];
+static size_t dtx_head, dtx_len;   /* (mu) dictation start/end beeps (drained ahead of model audio) */
+static int dictating;              /* (mu) keyboard dictation is borrowing this call's SCO link */
+static pthread_mutex_t dict_mu = PTHREAD_MUTEX_INITIALIZER;
+static ScoDict dict_rec;           /* (dict_mu) live 16 kHz WAV recorder while dictating */
+static void dict_end(int keep, const char *err_msg)
+{
+	double secs = 0;
+	pthread_mutex_lock(&dict_mu);
+	int was = dict_rec.on;
+	int ok = was ? sco_dict_finish(&dict_rec, keep, &secs) : 0;
+	pthread_mutex_unlock(&dict_mu);
+	if (!was)
+		return;
+	pthread_mutex_lock(&mu);
+	dictating = 0;
+	playout_clear(&po);
+	if (keep && ok)
+		sco_dict_cue_end(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples());
+	else if (!keep)
+		dtx_len = 0;
+	pthread_cond_broadcast(&cv);
+	pthread_mutex_unlock(&mu);
+	if (keep) {
+		if (ok)
+			say("dict done %.1f", secs);
+		else
+			say("dict err %s", err_msg ? err_msg : "nothing came from the headset");
+	} else if (err_msg) {
+		say("dict err %s", err_msg);
+	}
+}
 static void *tx_main(void *arg)
 {
 	(void)arg;
@@ -243,8 +277,19 @@ static void *tx_main(void *arg)
 	for (;;) {
 		int16_t pcm[SCO_RX_MAX];
 		uint8_t air[60];
+		int have = 0;
 		pthread_mutex_lock(&mu);
-		while (!quitting && !playout_pop(&po, pcm, per, now(), tone_only)) {
+		while (!quitting) {
+			if (dtx_len >= per) {
+				for (size_t i = 0; i < per; i++)
+					pcm[i] = dict_txq[dtx_head], dtx_head = (dtx_head + 1) % DTXQ, dtx_len--;
+				have = 1;
+				break;
+			}
+			if (!dictating && playout_pop(&po, pcm, per, now(), tone_only)) {
+				have = 1;
+				break;
+			}
 			struct timespec t;
 			clock_gettime(CLOCK_REALTIME, &t);
 			t.tv_nsec += 5000000;
@@ -253,7 +298,7 @@ static void *tx_main(void *arg)
 			pthread_cond_timedwait(&cv, &mu, &t);
 		}
 		pthread_mutex_unlock(&mu);
-		if (quitting)
+		if (quitting || !have)
 			return NULL;
 		sco_tx_packet(&tx, pcm, air);
 		if (write(sco_fd, air, 60) != 60 && errno != EINTR)
@@ -296,7 +341,7 @@ static void mic_push(const int16_t *s, size_t n)
 	for (size_t i = 0; i < n; i++) {
 		if (mic_len == MICQ)   /* (the network stalled for two seconds: the oldest goes) */
 			mic_head = (mic_head + 1) % MICQ, mic_len--;
-		micq[(mic_head + mic_len++) % MICQ] = muted ? 0 : s[i];
+		micq[(mic_head + mic_len++) % MICQ] = (muted || dictating) ? 0 : s[i];
 	}
 	pthread_mutex_unlock(&mu);
 }
@@ -317,6 +362,7 @@ static void *rx_main(void *arg)
 		if (r <= 0) {
 			if (r < 0 && (errno == EINTR || errno == EAGAIN))
 				continue;
+			dict_end(0, "the headset stopped sending");
 			say("err the headset stopped sending (%s)", r ? strerror(errno) : "end");
 			quitting = 1;
 			break;
@@ -325,6 +371,21 @@ static void *rx_main(void *arg)
 		for (ssize_t i = 0; i + 32 <= r; i += 32)
 			m += sco_rx(&rx, b + i, raw + m);
 		mic_push(raw, m);
+		pthread_mutex_lock(&mu);
+		int is_dict = dictating;
+		pthread_mutex_unlock(&mu);
+		if (is_dict) {
+			char wl[160] = "";
+			pthread_mutex_lock(&dict_mu);
+			int rc = sco_dict_feed(&dict_rec, raw, m, wl, sizeof wl);
+			pthread_mutex_unlock(&dict_mu);
+			if (wl[0])
+				say("dict %s", wl);
+			if (rc > 0)
+				dict_end(1, NULL);
+			else if (rc < 0)
+				dict_end(0, "the recording couldn't be written");
+		}
 	}
 	return NULL;
 }
@@ -457,7 +518,7 @@ static void words_tick(void)
 }
 
 /* ---- the call ------------------------------------------------------------------------------------------------------ */
-static void on_term(int s) { (void)s; quitting = 1; }
+static void on_term(int s) { (void)s; quitting = 1; sco_abort = 1; }
 static int live, ended;
 static double rtt = -1, rtt_max;
 static char why_ended[300];
@@ -525,7 +586,11 @@ static void on_frame(const uint8_t *b, size_t n)   /* u32 frame, f32 step ms, 16
 			out_n += (uint32_t)n;
 		return;
 	}
-	tx_push((const int16_t *)(const void *)(b + 8), n, 0);
+	pthread_mutex_lock(&mu);
+	int skip = dictating;
+	pthread_mutex_unlock(&mu);
+	if (!skip)
+		tx_push((const int16_t *)(const void *)(b + 8), n, 0);
 }
 
 int main(int argc, char **argv)
@@ -599,7 +664,7 @@ int main(int argc, char **argv)
 	/* one thread has the socket: what came is read, then what the mic gave is sent; stdin's lines between */
 	static uint8_t msg[256 * 1024];
 	size_t nmsg = 0;
-	char in[256];
+	char in[512];
 	size_t nin = 0;
 	int stdin_open = 1, skipping = 0;
 	size_t sent = 0;                      /* the mic's samples sent since the call went live */
@@ -625,6 +690,32 @@ int main(int argc, char **argv)
 						pthread_mutex_lock(&mu);
 						muted = atoi(l + 5) != 0;
 						pthread_mutex_unlock(&mu);
+					} else if (!strncmp(l, "dictate ", 8) && !probe) {
+						char path[256] = "";
+						double max_s = 120.0;
+						dict_end(0, NULL);
+						if (sscanf(l + 8, "%255s %lf", path, &max_s) < 1 || !path[0]) {
+							say("dict err no output path");
+						} else {
+							pthread_mutex_lock(&dict_mu);
+							int ok = sco_dict_start(&dict_rec, path, max_s, 0.38) == 0;
+							pthread_mutex_unlock(&dict_mu);
+							if (!ok) {
+								say("dict err the recording couldn't be written (%s)", strerror(errno));
+							} else {
+								pthread_mutex_lock(&mu);
+								dictating = 1;
+								dtx_len = 0;
+								sco_dict_cue_start(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples());
+								pthread_cond_broadcast(&cv);
+								pthread_mutex_unlock(&mu);
+								say("dict rec");
+							}
+						}
+					} else if (!strcmp(l, "dictate_stop")) {
+						dict_end(1, NULL);
+					} else if (!strcmp(l, "dictate_cancel")) {
+						dict_end(0, NULL);
 					}
 					l = nl + 1;
 				}
@@ -776,6 +867,7 @@ int main(int argc, char **argv)
 	} else {
 		pthread_join(tx, NULL);
 		pthread_join(rx, NULL);
+		sco_dict_finish(&dict_rec, 0, NULL);
 		sco_close(sco_fd, addr);   /* (the end's beeps) */
 	}
 	say("ended");

@@ -9,9 +9,11 @@
  * Usage:
  *   <helper> [MODEL [VOICE [SPEED]]] [--prompt FILE] [--tools FILE] [--end-tool] [--effort E]
  *            [--wave] [--ptt] [--long] [--body]
- * Stdin:  ptt 1|0 | talk | pause | send | speed F | first/open/say TEXT | result ID TEXT | end
+ * Stdin:  ptt 1|0 | talk | pause | send | speed F | first/open/say TEXT | result ID TEXT |
+ *         dictate PATH [MAX_S] | dictate_stop | dictate_cancel | end
  * Stdout: state listening|hearing|thinking|speaking | you/typed/heard/agent TEXT | cut |
- *         tool ID NAME JSON | hangup | err TEXT | ended | wave L B0..B19 | unheard
+ *         tool ID NAME JSON | hangup | err TEXT | ended | wave L B0..B19 | unheard |
+ *         dict rec|wave …|done S|err TEXT
  * Secrets: ROSSINI_SECRETS (claude.env, llm.env, voice.env); passed to curl via 0600 /var/tmp headers.
  */
 #define _GNU_SOURCE
@@ -35,6 +37,7 @@
 #include "cvsd.h"
 #include "memo_clean.h"
 #include "mic_wave.h"
+#include "sco_dict.h"
 #include "sco_session.h"
 #include "third_party/sonic.h"
 #include "toolkit/json.h"
@@ -233,6 +236,12 @@ static int16_t txq[TXQ];
 static size_t tx_head, tx_len;     /* (under mu) */
 static int tx_waiting;             /* (under mu) threads waiting for room / lookahead drain in txq */
 static double tx_busy_until;       /* sco_now() when the last queued sample will have been heard */
+#define DTXQ (16000 * 2)
+static int16_t dict_txq[DTXQ];
+static size_t dtx_head, dtx_len;   /* (under mu) dictation start/end beeps (drained ahead of txq, even while dictating) */
+static int dictating;              /* (under mu) keyboard dictation is borrowing this call's SCO link */
+static pthread_mutex_t dict_mu = PTHREAD_MUTEX_INITIALIZER;
+static ScoDict dict_rec;           /* (under dict_mu) live 16 kHz WAV recorder while dictating */
 static void tx_push(const int16_t *s, size_t n, unsigned for_turn)
 {
 	size_t off = 0;
@@ -255,21 +264,32 @@ static void tx_push(const int16_t *s, size_t n, unsigned for_turn)
 	pthread_mutex_unlock(&mu);
 }
 /* the mute switch's sound (push to talk): two short notes, rising at `talk` (unmuted), falling when the phrase ends
- * (muted); in the call's audio after anything still queued (at `talk` the answer has just been cut: nothing). Under mu */
+ * (muted); and a three-note rising chime at `send` (dispatched). In the call's audio after anything still queued. Under mu */
 static double cue_until;   /* (mu) the cue's own sound back through the microphone until then: it is no sure voice */
 static void cue(int up)
 {
 	static const double HZ[2] = {523.25, 783.99}, MS[2] = {70, 90};
-	double rate = sco_tx_rate();
+	int rate = sco_tx_rate();
 	for (int k = 0; k < 2; k++) {
-		double hz = HZ[up ? k : 1 - k];
-		size_t n = (size_t)(rate * MS[k] / 1000), fade = (size_t)(rate * 0.008), gap = (size_t)(rate * 0.02);
-		for (size_t i = 0; i < n + gap && tx_len < TXQ; i++) {
-			double env = i >= n ? 0 : i < fade ? 0.5 - 0.5 * cos(M_PI * i / fade) : i > n - fade ? 0.5 - 0.5 * cos(M_PI * (n - i) / fade) : 1;
-			txq[(tx_head + tx_len++) % TXQ] = (int16_t)(7000 * env * sin(2 * M_PI * hz * i / rate));
-		}
+		sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, HZ[up ? k : 1 - k], (int)MS[k], 7000.0);
+		sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, 0.0, 20, 0.0);
 	}
-	cue_until = sco_now() + (double)tx_len / rate + 0.45;
+	sco_tone_pad(txq, TXQ, tx_head, &tx_len, (size_t)sco_tx_samples());
+	cue_until = sco_now() + (double)tx_len / (double)rate + 0.45;
+	pthread_cond_broadcast(&cv);
+}
+static void cue_send(void)
+{
+	static const double HZ[3] = {659.25, 783.99, 1046.50};   /* E5 -> G5 -> C6: crisp "sent" chime */
+	static const int MS[3] = {55, 55, 95};
+	int rate = sco_tx_rate();
+	for (int k = 0; k < 3; k++) {
+		sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, HZ[k], MS[k], 7000.0);
+		if (k < 2)
+			sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, 0.0, 15, 0.0);
+	}
+	sco_tone_pad(txq, TXQ, tx_head, &tx_len, (size_t)sco_tx_samples());
+	cue_until = sco_now() + (double)tx_len / (double)rate + 0.45;
 	pthread_cond_broadcast(&cv);
 }
 static int sco_fd = -1;
@@ -283,17 +303,22 @@ static void *tx_main(void *arg)
 		int16_t pcm[SCO_RX_MAX];
 		uint8_t air[60];
 		pthread_mutex_lock(&mu);
-		while (!quitting && (tx_len < per || barge_held))
+		while (!quitting && dtx_len < per && (tx_len < per || barge_held || dictating))
 			pthread_cond_wait(&cv, &mu);
 		if (quitting) {
 			pthread_mutex_unlock(&mu);
 			return NULL;
 		}
-		for (size_t i = 0; i < per; i++)
-			pcm[i] = txq[tx_head], tx_head = (tx_head + 1) % TXQ, tx_len--;
-		tx_busy_until = sco_now() + (double)tx_len / sco_tx_rate() + 0.15;
-		if (tx_waiting > 0 && tx_len < TXQ - per * 4)
-			pthread_cond_broadcast(&cv);
+		if (dtx_len >= per) {
+			for (size_t i = 0; i < per; i++)
+				pcm[i] = dict_txq[dtx_head], dtx_head = (dtx_head + 1) % DTXQ, dtx_len--;
+		} else {
+			for (size_t i = 0; i < per; i++)
+				pcm[i] = txq[tx_head], tx_head = (tx_head + 1) % TXQ, tx_len--;
+			tx_busy_until = sco_now() + (double)tx_len / sco_tx_rate() + 0.15;
+			if (tx_waiting > 0 && tx_len < TXQ - per * 4)
+				pthread_cond_broadcast(&cv);
+		}
 		pthread_mutex_unlock(&mu);
 		sco_tx_packet(&tx, pcm, air);
 		if (write(sco_fd, air, 60) != 60 && errno != EINTR)
@@ -432,20 +457,56 @@ static void phrase_chunk(void)   /* (under mu) PTT reached UTT_MAX while still h
 	}
 	nutt = 0, sure = 0, voiced = 0, quiet = 0;
 }
-static void phrase_hold(void)   /* (under mu) a held phrase ends (`pause`, `send`): written out and kept, not answered */
+static int phrase_hold(int with_cue)   /* (under mu) a held phrase ends (`pause`, `send`): written out and kept; returns 1 if speech was queued */
 {
+	int got = 0;
 	if (barge_held)   /* (push to talk turned on while a barge-in was being heard: you meant it) */
 		cut_in();
-	cue(0);
+	if (with_cue)
+		cue(0);
 	if (hold_chunked) {
 		if (nutt > 16000 / 5 && sure >= FRAMES_PTT / 2)
 			hold_enqueue(utt, nutt, 1);
+		got = 1;
 	} else if (nutt > PRE + 16000 / 5 && sure >= FRAMES_PTT) {
 		hold_enqueue(utt, nutt, 0);
+		got = 1;
 	} else
 		say("unheard");
 	set_state(LISTENING);
 	nutt = 0, voiced = 0, hold_chunked = 0;
+	return got;
+}
+/* End an active in-call dictation session (called with neither mu nor dict_mu held). KEEP=1 finalizes the WAV and
+ * plays end beeps; KEEP=0 cancels quietly (or emits ERR_MSG if non-NULL). */
+static void dict_end(int keep, const char *err_msg)
+{
+	double secs = 0;
+	pthread_mutex_lock(&dict_mu);
+	int was = dict_rec.on;
+	int ok = was ? sco_dict_finish(&dict_rec, keep, &secs) : 0;
+	pthread_mutex_unlock(&dict_mu);
+	if (!was)
+		return;
+	pthread_mutex_lock(&mu);
+	dictating = 0;
+	voiced = 0, quiet = 0;
+	if (keep && ok) {
+		sco_dict_cue_end(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples());
+		cue_until = sco_now() + 0.9;
+	} else if (!keep) {
+		dtx_len = 0;
+	}
+	pthread_cond_broadcast(&cv);
+	pthread_mutex_unlock(&mu);
+	if (keep) {
+		if (ok)
+			say("dict done %.1f", secs);
+		else
+			say("dict err %s", err_msg ? err_msg : "nothing came from the headset");
+	} else if (err_msg) {
+		say("dict err %s", err_msg);
+	}
 }
 static void *rx_main(void *arg)
 {
@@ -471,6 +532,7 @@ static void *rx_main(void *arg)
 		if (r <= 0) {
 			if (r < 0 && (errno == EINTR || errno == EAGAIN))
 				continue;
+			dict_end(0, "the headset stopped sending");
 			say("err the headset stopped sending (%s)", r ? strerror(errno) : "end");
 			quitting = 1;
 			break;
@@ -478,6 +540,22 @@ static void *rx_main(void *arg)
 		size_t m = 0;
 		for (ssize_t i = 0; i + 32 <= r; i += 32)
 			m += sco_rx(&rx, b + i, raw + m);
+		pthread_mutex_lock(&mu);
+		int is_dict = dictating;
+		pthread_mutex_unlock(&mu);
+		if (is_dict) {   /* keyboard dictation owns the mic: feed WAV + dict wave, skip call VAD/PTT/wave */
+			char wl[160] = "";
+			pthread_mutex_lock(&dict_mu);
+			int rc = sco_dict_feed(&dict_rec, raw, m, wl, sizeof wl);
+			pthread_mutex_unlock(&dict_mu);
+			if (wl[0])
+				say("dict %s", wl);
+			if (rc > 0)
+				dict_end(1, NULL);
+			else if (rc < 0)
+				dict_end(0, "the recording couldn't be written");
+			continue;
+		}
 		if (waves) {   /* (what the mic hears, as rossini-mic's `record` tells it: the screen's glyph) */
 			mic_wave_feed(&wave, raw, m);
 			if (sco_now() - last_wave >= WAVE_S) {
@@ -954,7 +1032,7 @@ static void *tts_main(void *arg)
 	size_t lookahead = (size_t)sco_tx_rate() * 20;   /* keep ~20 s buffered ahead, leaving 40 s of TXQ headroom */
 	for (;;) {
 		pthread_mutex_lock(&mu);
-		while (!quitting && (!sq_head || barge_held || (sq_head->turn == turn && tx_len > lookahead))) {
+		while (!quitting && (!sq_head || barge_held || dictating || (sq_head->turn == turn && tx_len > lookahead))) {
 			int waited = sq_head && sq_head->turn == turn && tx_len > lookahead;
 			if (waited)
 				tx_waiting++;
@@ -1575,7 +1653,7 @@ static void *worker_main(void *arg)
 }
 
 /* ---- the call ------------------------------------------------------------------------------------------------------ */
-static void on_term(int s) { (void)s; quitting = 1; }
+static void on_term(int s) { (void)s; quitting = 1; sco_abort = 1; }
 
 int main(int argc, char **argv)
 {
@@ -1689,31 +1767,73 @@ int main(int argc, char **argv)
 						pthread_mutex_unlock(&mu);
 					} else if (!strcmp(l, "talk")) {   /* a phrase begins now: an answer being said or thought stops */
 						pthread_mutex_lock(&mu);
-						/* (an answer being thought or said stops; nothing else: a held phrase still being written
-						 * out goes on, its words kept, when you talk again at once) */
-						if (state == THINKING || state == SPEAKING)
-							cut_in();
-						if (state != HEARING) {
-							phrase_begin();
-							if (ptt)
-								cue(1);
+						if (!dictating) {
+							/* (an answer being thought or said stops; nothing else: a held phrase still being written
+							 * out goes on, its words kept, when you talk again at once) */
+							if (state == THINKING || state == SPEAKING)
+								cut_in();
+							if (state != HEARING) {
+								phrase_begin();
+								if (ptt)
+									cue(1);
+							}
 						}
 						pthread_mutex_unlock(&mu);
 					} else if (!strcmp(l, "pause")) {   /* … ends, written out and kept: more can be said */
 						pthread_mutex_lock(&mu);
-						if (state == HEARING)
-							phrase_hold();
+						if (!dictating && state == HEARING)
+							phrase_hold(1);
 						pthread_mutex_unlock(&mu);
 					} else if (!strcmp(l, "send")) {   /* … and ends: answered (push to talk: with all that was kept) */
 						pthread_mutex_lock(&mu);
-						if (ptt) {
-							if (state == HEARING)
-								phrase_hold();
+						if (dictating) {
+							;
+						} else if (ptt) {
+							int had = held_len > 0 || hq_head != NULL || hold_pending > 0;
+							if (state == HEARING) {
+								int got = phrase_hold(0);
+								had = had || got;
+								if (!had)
+									cue(0);
+							}
+							if (had)
+								cue_send();
 							send_req = 1;
 							pthread_cond_broadcast(&cv);
 						} else if (state == HEARING)
 							phrase_end(FRAMES_SURE);
 						pthread_mutex_unlock(&mu);
+					} else if (!strncmp(l, "dictate ", 8)) {   /* keyboard dictation borrowing this call's SCO mic */
+						char path[256] = "";
+						double max_s = 120.0;
+						dict_end(0, NULL);
+						if (sscanf(l + 8, "%255s %lf", path, &max_s) < 1 || !path[0]) {
+							say("dict err no output path");
+						} else {
+							pthread_mutex_lock(&dict_mu);
+							int ok = sco_dict_start(&dict_rec, path, max_s, 0.38) == 0;
+							pthread_mutex_unlock(&dict_mu);
+							if (!ok) {
+								say("dict err the recording couldn't be written (%s)", strerror(errno));
+							} else {
+								pthread_mutex_lock(&mu);
+								if (state == HEARING) {
+									if (barge_held)
+										barge_resume();
+									else nutt = 0, voiced = 0, set_state(LISTENING);
+								}
+								dictating = 1;
+								dtx_len = 0;
+								sco_dict_cue_start(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples());
+								pthread_cond_broadcast(&cv);
+								pthread_mutex_unlock(&mu);
+								say("dict rec");
+							}
+						}
+					} else if (!strcmp(l, "dictate_stop")) {
+						dict_end(1, NULL);
+					} else if (!strcmp(l, "dictate_cancel")) {
+						dict_end(0, NULL);
 					} else if (!strncmp(l, "speed ", 6)) {
 						pthread_mutex_lock(&mu);
 						speed = speed_ok(atof(l + 6));
@@ -1734,7 +1854,7 @@ int main(int argc, char **argv)
 			tx_len = 0;
 			set_state(LISTENING);
 		}
-		if (hangup && state == LISTENING && answer_done) {   /* (end_call: its last sentence has been said) */
+		if (hangup && state == LISTENING && answer_done && !dictating) {   /* (end_call: its last sentence has been said) */
 			say("hangup");
 			quitting = 1;
 		}
@@ -1757,6 +1877,7 @@ int main(int argc, char **argv)
 	pthread_join(tts, NULL);
 	pthread_join(tx, NULL);
 	pthread_join(rx, NULL);
+	sco_dict_finish(&dict_rec, 0, NULL);
 	sco_close(sco_fd, addr);
 	unlink(HDR_CLAUDE), unlink(HDR_LLM), unlink(HDR_ABV), unlink(UTT_WAV), unlink(REQ_JSON), unlink(TTS_JSON);
 	say("ended");

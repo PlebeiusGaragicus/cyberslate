@@ -291,7 +291,7 @@ static long long live_end(Live *L)	/* what RNNoise still holds (no further than 
  * recorded is kept. Killed outright, the file has all but its last 2 s, and rossini-hfp.so closes the call audio
  * within 6 s (its sco_watch) */
 static volatile sig_atomic_t term;
-static void on_term(int sig) { (void)sig; term = 1; }
+static void on_term(int sig) { (void)sig; term = 1; sco_abort = 1; }
 
 static int record(const char *out, double max_s, const char *copy)
 {

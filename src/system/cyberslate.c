@@ -69,6 +69,7 @@ static void headset_told(const char *what, int value) { (void)what; headset_even
 /* the headset's voice-assistant press (Hands-Free's AT+BVRA): starts a voice memo in Journal over whatever is in
  * front, or stops and saves it if already recording. During an active Voice mode call it ends the call instead */
 static void voice_press(void) {
+	if (dictate_state() == 1) { dictate_cancel("the headset's voice button"); return; }
 	if (call_busy()) call_end();
 	else journal_voice_press();
 }
@@ -339,6 +340,7 @@ static void headphones(int b) {   /* (prog_headphones: Play, with none of our pl
 	if (b != 0) return;
 	/* during a Voice mode call or voice memo, a short press sends AVRCP Play rather than the voice button; use it to
 	 * end the call or stop the memo instead of resuming the last played media */
+	if (dictate_state() == 1) { logm("the headphones' Play: dictating: done"); dictate_tap(); return; }
 	if (call_busy() && agent_call_ptt_button()) return;   /* (push to talk: Play is Talk, then Send) */
 	if (call_busy()) { logm("the headphones' Play: in a call: it ends"); call_end(); return; }
 	if (pyapp_sound_busy() & 1) {

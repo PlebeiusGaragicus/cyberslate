@@ -17,6 +17,7 @@
 #include "rossini.h"
 #include "agenttools.h"
 #include "agentopts.h"
+#include "booktools.h"
 #include "apps.h"
 #include "ui.h"
 #include "settings.h"
@@ -156,7 +157,9 @@ static void line_add(int w, const char *s) {
 enum { C_OFF, C_STARTING, C_LISTENING, C_HEARING, C_THINKING, C_SPEAKING, C_ENDING };
 static int call = C_OFF;
 static VGlyph vg = {.rows = 3};
-static int holding, pieces_out, draft_open;   /* push to talk: a finger on the glyph; held phrases being written out; your bubble takes more words */
+static int holding, pieces_out, draft_open, send_pending;   /* push to talk: finger on glyph; held phrases being written out; draft bubble open; Send tapped */
+static int tool_pending;                      /* active async tool calls while thinking */
+static char tool_icon[32], tool_chip[160];    /* current tool's icon name & short label shown under Thinking… */
 static double bt_off, bt_max_off, bt_view_top, bt_view_bot;   /* transcript scroll state */
 static int bt_follow = 1;
 static Rect gbox;                             /* glyph button rect for push-to-talk hold */
@@ -232,14 +235,16 @@ typedef struct { char id[64], name[32]; char *view; } ToolJob;
 static void tool_done(int status, const char *out, void *ctx) {
 	ToolJob *j = ctx;
 	(void)status;
+	if (tool_pending > 0 && --tool_pending == 0) tool_icon[0] = tool_chip[0] = 0;
 	if (call != C_OFF && call != C_ENDING) {
 		char url[80];
-		if (j->view && out && !strncmp(out, "Shown", 5) && agent_view_url(j->view, url, sizeof(url))) line_add(3, url), redraw(RD_FAST);
+		if (j->view && out && !strncmp(out, "Shown", 5) && agent_view_url(j->view, url, sizeof(url))) line_add(3, url);
 		if (out && strlen(out) > 7300) {   /* (a call's result line holds ~7.5 kB: a long one cut where it says so) */
 			static char cut[7500];
 			snprintf(cut, sizeof(cut), "%.7100s\n[Cut here: the rest didn't fit. Read less at once (offset and limit) or search.]", out);
 			call_tool_result(j->id, cut);
 		} else call_tool_result(j->id, out && *out ? out : "That couldn't be done.");
+		if (top() == &agent_call_screen) redraw(RD_FAST);
 	}
 	free(j->view), free(j);
 }
@@ -286,6 +291,10 @@ static void tool_do(const char *l) {
 		snprintf(j->id, sizeof(j->id), "%s", id), snprintf(j->name, sizeof(j->name), "%s", name);
 		sh_quote(qs, sizeof(qs), self_exe), sh_quote(qd, sizeof(qd), call_book()), sh_quote(qj, jl, js);
 		snprintf(cmd, jl + 2400, "exec %s book-tool %s %s %s 2>/dev/null", qs, qd, name, qj);
+		tool_pending++;
+		snprintf(tool_icon, sizeof(tool_icon), "%s", name);
+		book_tool_chip(name, js, tool_chip, sizeof(tool_chip));
+		if (top() == &agent_call_screen) redraw(RD_FAST);
 		spawn(cmd, tool_done, j);
 		free(qj), free(cmd);
 		return;
@@ -308,6 +317,10 @@ static void tool_do(const char *l) {
 	snprintf(marks, sizeof(marks), "%s/chats/.voice-skills", kapps_home);
 	sh_quote(qs, sizeof(qs), self_exe), sh_quote(qm, sizeof(qm), marks), sh_quote(qj, jl, js);
 	snprintf(cmd, jl + 2400, "exec %s agent-tool %s %s %s 2>/dev/null", qs, name, qj, qm);
+	tool_pending++;
+	snprintf(tool_icon, sizeof(tool_icon), "%s", agent_tool_icon(name));
+	agent_tool_chip(name, js, tool_chip, sizeof(tool_chip));
+	if (top() == &agent_call_screen) redraw(RD_FAST);
 	spawn(cmd, tool_done, j);   /* (tool_done comes even if it couldn't start) */
 	free(qj), free(cmd);
 }
@@ -322,7 +335,9 @@ static void on_call(const char *what, const char *v, void *ctx) {
 	if (!strcmp(what, "state")) {
 		if (note_soft) note[0] = 0, note_soft = 0;
 		call = !strcmp(v, "listening") ? C_LISTENING : !strcmp(v, "hearing") ? C_HEARING : !strcmp(v, "thinking") ? C_THINKING : C_SPEAKING;
-		if (call == C_THINKING) draft_open = 0, pieces_out = 0, bt_follow = 1;   /* (sent: the next words are a new bubble) */
+		if (call == C_THINKING) send_pending = 0, draft_open = 0, pieces_out = 0, bt_follow = 1;   /* (sent: the next words are a new bubble) */
+		else if (call == C_SPEAKING || call == C_HEARING) send_pending = 0, tool_icon[0] = tool_chip[0] = 0;
+		else if (call == C_LISTENING && !pieces_out) tool_icon[0] = tool_chip[0] = 0;
 	} else if (!strcmp(what, "holding")) {
 		pieces_out = atoi(v);
 	} else if (!strcmp(what, "heard+")) {   /* (continuation chunk of the same >30 s hold: appends to current bubble) */
@@ -340,24 +355,29 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		line_add(0, v);
 		logm("butler: you: %.120s", v);
 		heard(v);
-	} else if (!strcmp(what, "agent")) line_add(1, v);   /* (a sentence as it starts to be said: shown then, not at the turn's end) */
-	else if (!strcmp(what, "cut")) {
+	} else if (!strcmp(what, "agent")) {
+		send_pending = 0, tool_icon[0] = tool_chip[0] = 0;
+		line_add(1, v);   /* (a sentence as it starts to be said: shown then, not at the turn's end) */
+	} else if (!strcmp(what, "cut")) {
+		tool_icon[0] = tool_chip[0] = 0;
 		if (nlines && who[nlines - 1] == 1) said_more(nlines - 1, "…"), said_save();
 		return;
-	} else if (!strcmp(what, "err")) snprintf(note, sizeof(note), "%s", v), note_soft = 0;
+	} else if (!strcmp(what, "err")) snprintf(note, sizeof(note), "%s", v), note_soft = 0, send_pending = 0;
 	else if (!strcmp(what, "unheard")) {
+		if (!draft_open && pieces_out <= 0) send_pending = 0;
 		snprintf(note, sizeof(note), "Nothing was heard: hold the dots while you speak"), note_soft = 1;
 	}
 	else if (!strcmp(what, "tool")) tool_do(v);
 	else if (!strcmp(what, "ending")) { call = C_ENDING; return; }
 	else if (!strcmp(what, "ended")) {   /* (the glyph's two-level frames leave their traces: one flash takes them) */
-		call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = 0, bt_follow = 1, bt_off = 0;
+		call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
+		tool_icon[0] = tool_chip[0] = 0;
 		/* return to the chat screen with its input box under the transcript; stay here if an error ended the call */
 		if (top() == &agent_call_screen && !(note[0] && !note_soft)) note[0] = 0, back_to_chat();
-		redraw(RD_FLASH);
+		if (top() == &agent_call_screen) redraw(RD_FLASH);
 		return;
 	}
-	redraw(RD_FAST);
+	if (top() == &agent_call_screen) redraw(RD_FAST);
 }
 static void start_as(const char *first) {
 	char v[64], why[160], marks[700];
@@ -415,7 +435,8 @@ static void start_as(const char *first) {
 		      .tools = tools, .can_end = 1, .first = first, .wave = 1, .long_replies = long_replies()};
 	vglyph_reset(&vg, 0);
 	if (!call_start(&o, on_call, NULL, why, sizeof(why))) { snprintf(note, sizeof(note), "%s", why); return; }
-	call = C_STARTING, note[0] = 0, holding = pieces_out = draft_open = 0;
+	call = C_STARTING, note[0] = 0, holding = pieces_out = draft_open = send_pending = tool_pending = 0;
+	tool_icon[0] = tool_chip[0] = 0;
 	if (!resumed) said_clear();   /* (a call: a new chat; one picked up again goes on in its own) */
 	resumed = 0;
 	call_nv = nv;
@@ -490,9 +511,10 @@ void agent_call_open_about(const char *dir, const char *title) {   /* (agent.h; 
 }
 int agent_call_ptt_button(void) {   /* (agent.h) headset Play button during push-to-talk: toggles between talk and send */
 	if (call == C_OFF || call == C_ENDING || call == C_STARTING || !ptt_on()) return 0;
-	if (call == C_HEARING) call_send();
+	if (call == C_HEARING) send_pending = 1, bt_follow = 1, call_send();
 	else call_talk();
 	logm("butler: the headset's Play: %s", call == C_HEARING ? "send" : "talk");
+	if (top() == &agent_call_screen) redraw(RD_FAST);
 	return 1;
 }
 /* (agent.h) open the call screen and start a call with TEXT as the first spoken turn; returns 0 if locked, busy,
@@ -635,6 +657,7 @@ static void bt_draw(void) {
 	}
 	if (note[0]) y = text_wrap(SANS, 9, MARGIN, y, w, 2, 0, LEFT, DARK, note) + 8;
 	double bh2 = vglyph_h(&vg) + 2 * GPAD, by = DH - 24 - bh2, sy = by - 50;
+	int show_think = call == C_THINKING || (send_pending && in_call && call != C_ENDING);
 	if (in_call) {
 		int pt = ptt_on(), held = holding || call == C_HEARING;
 		if (pt) {
@@ -643,15 +666,24 @@ static void bt_draw(void) {
 			vg.x = MARGIN + GPAD, vg.y = by + GPAD;
 			gbox = (Rect){(int)MARGIN, (int)by, (int)gw, (int)bh2};
 			round_frame(MARGIN, by, gw, bh2, 22, held ? 7 : 2.5, BLACK);
-			button(HOT_SEND, DW - MARGIN - SEND_W, by, SEND_W, bh2, "Send", draft_open || pieces_out > 0);
+			int can_send = (draft_open || pieces_out > 0) && !send_pending && call != C_ENDING;
+			double sx = DW - MARGIN - SEND_W;
+			if (can_send) button(HOT_SEND, sx, by, SEND_W, bh2, "Send", 1);
+			else {
+				round_rect(sx, by, SEND_W, bh2, 18, WHITE);
+				round_frame(sx, by, SEND_W, bh2, 18, 2, LIGHT);
+				text_box(SEMI, 13, sx + 8, by, SEND_W - 16, bh2, CENTRE, GRAY, "Send");
+			}
 		} else {
 			vg.cols = 0, vg.x = (DW - VG_W) / 2, vg.y = by + GPAD;
 			gbox = (Rect){0, 0, 0, 0};
 		}
 		vglyph_draw(&vg);
-		const char *s1 = call == C_STARTING ? "Calling…" : held ? "Hearing you" : pt && pieces_out > 0 ? "Writing out…"
+		const char *s1 = call == C_STARTING ? "Calling…" : held ? "Hearing you"
+			       : show_think ? "Thinking…"
+			       : pt && pieces_out > 0 ? "Writing out…"
 			       : call == C_LISTENING ? (pt ? "Hold below to talk" : "Listening") : call == C_HEARING ? "Hearing you"
-			       : call == C_THINKING ? "Thinking" : call == C_SPEAKING ? "Speaking" : "Ending…";
+			       : call == C_SPEAKING ? "Speaking" : "Ending…";
 		const char *pl = pt ? "Push to talk: On" : "Push to talk: Off";
 		double pw = text_w(SANS, 8.5, pl) + 36, ph = 44, px = DW - MARGIN - pw, py = sy + 1;
 		text_box(SEMI, 10, MARGIN, sy, px - MARGIN - 12, 44, LEFT, BLACK, s1);
@@ -670,7 +702,10 @@ static void bt_draw(void) {
 	bottom = sy - 10;
 	hline(MARGIN, DW - MARGIN, y, 1, LIGHT);
 	/* what was said: scrollable transcript, auto-following the newest at the foot unless the user scrolled up */
-	double top = y + 14, view = bottom - top, total = 0;
+	int show_tool = show_think && tool_chip[0];
+	double think_h = show_think ? line_h(SANS, LINE_PT) + (show_tool ? 8 : 18) : 0;
+	double tool_h = show_tool ? line_h(SANS, 8.0) + 14 : 0;
+	double top = y + 14, view = bottom - top, total = think_h + tool_h;
 	for (int i = 0; i < nlines; i++) total += said_h(i, w);
 	bt_view_top = top, bt_view_bot = bottom;
 	bt_max_off = total > view ? total - view : 0;
@@ -700,6 +735,18 @@ static void bt_draw(void) {
 			}
 		}
 		ly += hgt;
+	}
+	if (show_think) {   /* Thinking… in the chat itself, where the Agent's reply will appear (as in agent_chat.c) */
+		if (ly + think_h > top - 4 && ly < bottom)
+			text(SANS, LINE_PT, MARGIN, ly, DARK, "Thinking…");
+		ly += think_h;
+		if (show_tool && ly + tool_h > top - 4 && ly < bottom) {
+			double lh = line_h(SANS, 8.0), is = lh * 0.9;
+			char lbl[180];
+			snprintf(lbl, sizeof(lbl), "%s…", tool_chip);
+			icon_tool(tool_icon, MARGIN + is / 2, ly + lh / 2, is, DARK);
+			text_box(SANS, 8.0, MARGIN + is + 8, ly, w - is - 8, lh, LEFT, GRAY, lbl);
+		}
 	}
 	set_clip(old);
 	if (bt_max_off > 4 && view > 40) {   /* subtle scrollbar when earlier turns sit above */
@@ -773,10 +820,12 @@ static void bt_event(const Ev *e) {
 		return;
 	}
 	if (e->hot == HOT_SEND && call != C_OFF && call != C_ENDING) {   /* (what you said, all of it, answered) */
-		if (!draft_open && !pieces_out) return;
+		if ((!draft_open && !pieces_out) || send_pending) return;
+		send_pending = 1, bt_follow = 1;
 		call_send();
 		logm("butler: send");
-		return;   /* (the helper's state line redraws: Thinking) */
+		redraw(RD_FAST);
+		return;
 	}
 	if (e->hot == HOT_CALL && call == C_OFF) resumed = nlines > 0, start(), redraw(RD_FAST);
 }

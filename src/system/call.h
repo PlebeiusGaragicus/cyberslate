@@ -48,6 +48,12 @@ int call_model_ok(const char *m);                      /* a model id the call ta
 void call_tool_result(const char *id, const char *text);
 int call_busy(void);                                   /* a call is on, whoever's */
 const char *call_owner(void);                          /* … whose ("" when none) */
+/* Borrow the active call's already-open SCO mic for keyboard dictation (dictate.c) without closing SCO or ending the
+ * call. LINE carries the same payloads as rossini-mic ("rec", "wave …", "done S", "err TEXT"). */
+typedef void (*CallDictLine)(const char *line);
+int call_dictate_start(const char *wav, int max_s, CallDictLine cb);   /* 1: borrowed; 0: no active call */
+void call_dictate_stop(void);
+void call_dictate_cancel(void);
 void call_defaults(char *model, size_t mn, char *voice, size_t vn, double *speed);   /* Voice mode's settings (butler.conf) */
 extern const char *call_cmd;                           /* rossini-butler (set by rossini); NULL: none here */
 extern const char *talk_cmd;                           /* rossini-duplex, a Studio voice's call; NULL: none here */

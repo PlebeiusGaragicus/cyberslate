@@ -907,7 +907,7 @@ def clock(secs):   # "0:12", "12:05"
 
 # ---- a voice call, as a screen ------------------------------------------------------------------------------------------
 CALL_SPEEDS = [0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0]   # (steps of 0.2, as the players')
-STATE_WORD = {"starting": "Calling…", "ringing": "Ringing…", "listening": "Listening", "hearing": "Hearing you", "thinking": "Thinking",
+STATE_WORD = {"starting": "Calling…", "ringing": "Ringing…", "listening": "Listening", "hearing": "Hearing you", "thinking": "Thinking…",
               "speaking": "Speaking: talk to cut in", "ending": "Ending…", "off": "Call"}
 CALL_STATE = dict(STATE_WORD, speaking="Speaking")   # (the call's line at the foot: short)
 HOT_CALL, HOT_SLOWER, HOT_FASTER, HOT_BTN0 = 9101, 9102, 9103, 9110
@@ -973,7 +973,7 @@ class CallScreen(Screen):
     # ---- the call ----
     def enter(self):
         self.lines, self.state, self.note, self.turn, self.file = [], "off", "", None, None
-        self.card, self.holding, self.pieces, self.draft, self.gbox, self.vx = False, False, 0, None, None, 0.0
+        self.card, self.holding, self.pieces, self.draft, self.sending, self.gbox, self.vx = False, False, 0, None, False, None, 0.0
         if self.app.preview: self.lines, self.state = [list(l) for l in self.preview], "listening"
         else: self.start()
 
@@ -1001,7 +1001,7 @@ class CallScreen(Screen):
     def start(self):
         a = self.app
         self.lines, self.note, self.turn, self.state = [], "", None, "starting"
-        self.holding, self.pieces, self.draft = False, 0, None
+        self.holding, self.pieces, self.draft, self.sending = False, 0, None, False
         self.file = None
         if self.log_dir:
             os.makedirs(os.path.join(a.data, self.log_dir), exist_ok=True)
@@ -1041,7 +1041,8 @@ class CallScreen(Screen):
         if what == "state":
             self.state, self.note = v, ""
             if v in ("listening", "hearing"): self.turn_over()
-            if v == "thinking": self.draft_over()
+            if v == "thinking": self.draft_over(); self.sending = False
+            elif v in ("speaking", "hearing"): self.sending = False
         elif what in ("you", "typed"):
             self.turn_over(); self.draft_over()
             if what == "you": self.lines.append(["you", v]); self.keep("you", v)   # (a typed turn is a button: its note is there already)
@@ -1052,8 +1053,10 @@ class CallScreen(Screen):
             else: self.lines.append(["you", str(v)]); self.draft = len(self.lines) - 1
         elif what == "unheard":
             self.pieces = max(0, self.pieces - 1)
+            if self.draft is None and self.pieces <= 0: self.sending = False
             self.note = "Nothing was heard: hold the dots while you speak"
         elif what == "agent":
+            self.sending = False
             if self.turn is None: self.lines.append(["agent", v]); self.turn = len(self.lines) - 1
             else: self.lines[self.turn][1] += " " + v
         elif what == "cut": self.turn_over(cut=True)
@@ -1061,11 +1064,11 @@ class CallScreen(Screen):
             out = self.on_tool(v["name"], v["input"])
             if hasattr(out, "start"): out.start(lambda text, error=False, i=v["id"]: a.call_result(i, str(text or "")))   # (an agentkit.Later: answered when it has it)
             else: a.call_result(v["id"], str(out or ""))
-        elif what == "err": self.note = str(v)
+        elif what == "err": self.note = str(v); self.sending = False
         elif what == "ending": self.state = "ending"
         elif what == "ended":
             self.turn_over(); self.draft_over()
-            self.state, self.holding, self.pieces = "off", False, 0
+            self.state, self.holding, self.pieces, self.sending = "off", False, 0, False
         if a.visible and a.top() is self: a.redraw(RD_FAST)
 
     def say(self, typed, note=""):
@@ -1094,6 +1097,7 @@ class CallScreen(Screen):
     def state_line(self, pt: bool) -> str:
         if self.state == "starting": return self.state_words.get("starting") or STATE_WORD["starting"]
         if self.holding or self.state == "hearing": return self.state_words.get("hearing") or "Hearing you"
+        if self.state == "thinking" or self.sending: return self.state_words.get("thinking") or "Thinking…"
         if pt and self.pieces: return "Writing out…"
         if pt and self.state == "listening": return "Hold below to talk"
         return self.state_words.get(self.state) or CALL_STATE.get(self.state, self.state)
@@ -1130,7 +1134,13 @@ class CallScreen(Screen):
                     self.gbox = (MARGIN, by, gw, gh)
                     d.round_frame(MARGIN, by, gw, gh, 22, 7 if held else 2.5, BLACK)
                     d.vglyph(MARGIN + 12, by + 12, 3, cols)
-                    d.button(HOT_CALL, DW - MARGIN - 150, by, 150, gh, "Send", self.draft is not None or self.pieces > 0)
+                    can_send = (self.draft is not None or self.pieces > 0) and not self.sending and self.state != "ending"
+                    sx = DW - MARGIN - 150
+                    if can_send: d.button(HOT_CALL, sx, by, 150, gh, "Send", True)
+                    else:
+                        d.round_rect(sx, by, 150, gh, 18, WHITE)
+                        d.round_frame(sx, by, 150, gh, 18, 2, LIGHT)
+                        d.text_box(SEMI, 13, sx + 8, by, 150 - 16, gh, CENTRE, GRAY, "Send")
                 else: d.vglyph((DW - 624) / 2, by + 12, 3, 0)
                 label = "Push to talk: On" if pt else "Push to talk: Off"
                 pw, ph = a.text_w(SANS, 8.5, label) + 36, 44.0
@@ -1164,8 +1174,10 @@ class CallScreen(Screen):
             bottom = bby - 16
         d.hline(MARGIN, DW - MARGIN, top - 7, 1, LIGHT)
         # what was said, the newest at the foot: from it back as many as fit whole; a long one alone: its end
+        show_think = self.state == "thinking" or (self.sending and on and self.state != "ending")
+        shown = list(self.lines) + ([["think", "Thinking…"]] if show_think else [])
         fit, need = [], 0.0
-        for who, text in reversed(self.lines):
+        for who, text in reversed(shown):
             h = self.said_h(who, text, w)
             if need + h > bottom - top:
                 if not fit and who == "agent":   # (one long answer: its last lines)
@@ -1182,6 +1194,7 @@ class CallScreen(Screen):
                 d.bubble(bx, y, bw2, h - GAP - TAIL_H, 20)
                 d.text_wrap(SANS, LINE_PT, bx + BUB_PX, y + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, text)
             elif who == "note": d.text_box(SANS, 9, MARGIN, y, w, a.line_h(SANS, 9), CENTRE, GRAY, text)
+            elif who == "think": d.text(SANS, LINE_PT, MARGIN, y, DARK, text)
             else: d.text_wrap(SANS, LINE_PT, MARGIN, y, w, 0, 0, LEFT, BLACK, text)
             y += h
         if self.card: voice_card(d, a, self.vx + TTS_S + TTS_CARET / 2)
@@ -1233,7 +1246,8 @@ class CallScreen(Screen):
             a.redraw(RD_FAST); return
         if e.hot == HOT_CALL:
             if self.state == "off": self.start()
-            elif live and self.ptt() and (self.draft is not None or self.pieces):   # Send: all that was said, answered
+            elif live and self.ptt() and (self.draft is not None or self.pieces) and not self.sending:   # Send: all that was said, answered
+                self.sending = True
                 a.call_send()
                 a.logm("%s: send" % a.id)
             a.redraw(RD_FAST); return

@@ -256,13 +256,13 @@ fresh "$ROOT/bin/rossini-mic" "$H/rossini_mic.c" "$H/mic_wave.c" "$H/mic_wave.h"
 $GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -o "$ROOT/bin/rossini-mic" "$H/rossini_mic.c" "$H/mic_wave.c" $MICSRC \
 	$MICLIB -lm
 # Turn-based voice call helper (Claude or ABVStudio LLM over headset SCO)
-fresh "$ROOT/bin/rossini-call" "$H/rossini_call.c" "$H/mic_wave.c" "$H/mic_wave.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/rossini-call" "$H/rossini_call.c" "$H/mic_wave.c" "$R/toolkit/json.c" $MICSRC \
+fresh "$ROOT/bin/rossini-call" "$H/rossini_call.c" "$H/mic_wave.c" "$H/mic_wave.h" "$H/sco_dict.c" "$H/sco_dict.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/rossini-call" "$H/rossini_call.c" "$H/mic_wave.c" "$H/sco_dict.c" "$R/toolkit/json.c" $MICSRC \
 	$MICLIB "$L/sonic.o" -lpthread -lm
 # Talk's call: the headset's audio both ways over a WebSocket to ABVStudio's full-duplex models (the
 # Kindle's libcurl, dlopen)
-fresh "$ROOT/bin/rossini-duplex" "$H/rossini_duplex.c" "$H/playout.c" "$H/playout.h" "$H/sco_session.c" "$H/cvsd.c" "$H/msbc.c" "$L/sbc/libsbc.a" ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$ROOT/bin/rossini-duplex" "$H/rossini_duplex.c" "$H/playout.c" "$H/sco_session.c" "$H/cvsd.c" "$H/msbc.c" \
+fresh "$ROOT/bin/rossini-duplex" "$H/rossini_duplex.c" "$H/playout.c" "$H/playout.h" "$H/mic_wave.c" "$H/mic_wave.h" "$H/sco_dict.c" "$H/sco_dict.h" "$H/sco_session.c" "$H/cvsd.c" "$H/msbc.c" "$L/sbc/libsbc.a" ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$ROOT/bin/rossini-duplex" "$H/rossini_duplex.c" "$H/playout.c" "$H/mic_wave.c" "$H/sco_dict.c" "$H/sco_session.c" "$H/cvsd.c" "$H/msbc.c" \
 	"$L/sbc/libsbc.a" -lpthread -lm -ldl
 # the framework's one answer powerd needs, with Amazon's UI down
 fresh "$ROOT/bin/rossini-kaf" "$H/rossini_kaf.c" ||
