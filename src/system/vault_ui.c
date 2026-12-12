@@ -106,7 +106,7 @@ static void json_err(const char *l, char *out, size_t n) {
  *    - press_feedback = 0 while drawing so pressed letters never ghost on e-ink.
  * ================================================================================================================= */
 enum { WM_UNLOCK, WM_INIT, WM_CHANGE, WM_RESTORE, WM_RESTORE_PASS };
-static int wm_mode, wm_busy, wm_show_words;
+static int wm_mode, wm_busy, wm_show_words, wm_peek_idx = -1;
 static char wm_words[12][10];
 static char wm_seed_keep[12][10];
 static int wm_nwords, wm_nseed_keep;
@@ -132,7 +132,8 @@ static void wm_wipe(void) {
 	wipe_buf(wm_words, sizeof(wm_words));
 	wipe_buf(wm_seed_keep, sizeof(wm_seed_keep));
 	wipe_buf(wm_prefix, sizeof(wm_prefix));
-	wm_nwords = 0, wm_nseed_keep = 0, wm_busy = 0, wm_show_words = 0, wm_status[0] = 0;
+	wipe_buf(wm_status, sizeof(wm_status));
+	wm_nwords = 0, wm_nseed_keep = 0, wm_busy = 0, wm_show_words = 0, wm_peek_idx = -1;
 }
 
 static void wm_generate_random_passphrase(void) {
@@ -208,6 +209,9 @@ static void wm_submit(void) {
 	}
 	json_put(&args, &al, &ac, "}", 1);
 	wm_busy = 1;
+	wm_peek_idx = -1;
+	wm_show_words = 0;
+	wipe_buf(wm_status, sizeof(wm_status));
 	snprintf(wm_status, sizeof(wm_status), wm_mode == WM_UNLOCK ? "Unlocking (Argon2id)…" : "Sealing vault…");
 	const char *cmd = wm_mode == WM_UNLOCK ? "unlock"
 	                : wm_mode == WM_INIT ? "init"
@@ -242,14 +246,16 @@ static void wm_draw(void) {
 	                  : "Restore Wallet Seed";
 	header(title, NULL, 0);
 
-	/* Entered words display (masked dots unless user reveals during setup) */
+	/* Entered words display (previous words masked; most recently added word stays visible until next letter) */
 	double y = HEADER_H + 22;
 	char line[256] = "";
 	int off = 0;
 	for (int i = 0; i < wm_nwords; i++) {
 		if (i) off += snprintf(line + off, sizeof(line) - (size_t)off, "  ");
-		if (wm_show_words) off += snprintf(line + off, sizeof(line) - (size_t)off, "%d.%s", i + 1, wm_words[i]);
-		else off += snprintf(line + off, sizeof(line) - (size_t)off, "%d.••••", i + 1);
+		if (wm_show_words || (!wm_busy && i == wm_peek_idx))
+			off += snprintf(line + off, sizeof(line) - (size_t)off, "%d.%s", i + 1, wm_words[i]);
+		else
+			off += snprintf(line + off, sizeof(line) - (size_t)off, "%d.••••", i + 1);
 	}
 	round_frame(MARGIN, y, DW - 2 * MARGIN, 118, 12, 2, BLACK);
 	if (wm_nwords > 0)
@@ -274,8 +280,9 @@ static void wm_draw(void) {
 			rx -= 136;
 			small_button(H_WM_BACKWORD, rx, y, 136, 44, "Drop word", 0);
 			rx -= 8;
-		}
-		if (wm_mode != WM_UNLOCK) {
+			rx -= 96;
+			small_button(H_WM_REVEAL, rx, y, 96, 44, wm_show_words ? "Hide" : "Show", wm_show_words);
+		} else if (wm_mode != WM_UNLOCK) {
 			rx -= 96;
 			small_button(H_WM_REVEAL, rx, y, 96, 44, wm_show_words ? "Hide" : "Show", wm_show_words);
 		}
@@ -285,9 +292,10 @@ static void wm_draw(void) {
 	y += 58;
 	double mx = MARGIN;
 	for (int i = 0; i < wm_nmatches && i < 6; i++) {
-		double bw = 110;
+		double bw = 130;
 		if (mx + bw > DW - MARGIN) { mx = MARGIN; y += 54; }
-		small_button(H_WM_MATCH0 + i, mx, y, bw, 44, WL[wm_matches[i]], 0);
+		int exact = (wm_nmatches == 1) || !strcmp(WL[wm_matches[i]], wm_prefix);
+		small_button(H_WM_MATCH0 + i, mx, y, bw, 44, WL[wm_matches[i]], exact);
 		mx += bw + 10;
 	}
 	if (wm_nmatches > 0) y += 58; else y += 16;
@@ -336,31 +344,43 @@ static void wm_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK && !wm_busy) { pop(); return; }
 	if (wm_busy) return;
-	if (e->hot == H_WM_RAND) { wm_generate_random_passphrase(); redraw(RD_FAST); return; }
-	if (e->hot == H_WM_REVEAL && wm_mode != WM_UNLOCK) { wm_show_words = !wm_show_words; redraw(RD_FAST); return; }
+	if (e->hot == H_WM_RAND) { wm_generate_random_passphrase(); wm_peek_idx = -1; redraw(RD_FAST); return; }
+	if (e->hot == H_WM_REVEAL) { wm_show_words = !wm_show_words; redraw(RD_FAST); return; }
 	if (e->hot == H_WM_BACKWORD && wm_nwords > 0) {
 		wm_nwords--;
 		wipe_buf(wm_words[wm_nwords], sizeof(wm_words[0]));
+		wm_peek_idx = -1;
+		wipe_buf(wm_status, sizeof(wm_status));
 		redraw(RD_FAST);
 		return;
 	}
 	if (e->hot == H_WM_DEL) {
 		size_t pl = strlen(wm_prefix);
 		if (pl > 0) wm_prefix[pl - 1] = 0, wm_recompute();
-		else if (wm_nwords > 0) wm_nwords--, wipe_buf(wm_words[wm_nwords], sizeof(wm_words[0]));
+		else if (wm_nwords > 0) {
+			wm_nwords--;
+			wipe_buf(wm_words[wm_nwords], sizeof(wm_words[0]));
+			wm_peek_idx = -1;
+			wipe_buf(wm_status, sizeof(wm_status));
+		}
 		redraw(RD_FAST);
 		return;
 	}
 	if (e->hot >= H_WM_KEY0 && e->hot < H_WM_KEY0 + 26) {
 		size_t pl = strlen(wm_prefix);
 		if (pl < 8) {
+			if (wm_peek_idx >= 0) { wm_peek_idx = -1; wipe_buf(wm_status, sizeof(wm_status)); }
 			wm_prefix[pl] = (char)('a' + (e->hot - H_WM_KEY0));
 			wm_prefix[pl + 1] = 0;
 			wm_recompute();
-			/* Auto-accept when uniquely narrowed to 1 word */
-			int max_w = wm_mode == WM_RESTORE ? 12 : 12;
-			if (wm_nmatches == 1 && wm_nwords < max_w) {
-				snprintf(wm_words[wm_nwords++], sizeof(wm_words[0]), "%s", WL[wm_matches[0]]);
+			/* Auto-accept on the 4th letter (or on an exact unique 3-letter word like "dog") so
+			 * 3-letter prefixes of longer words never jump early and steal the user's 4th tap. */
+			if (wm_nmatches == 1 && wm_nwords < 12 &&
+			    (pl + 1 >= 4 || strcmp(WL[wm_matches[0]], wm_prefix) == 0)) {
+				snprintf(wm_words[wm_nwords], sizeof(wm_words[0]), "%s", WL[wm_matches[0]]);
+				wm_peek_idx = wm_nwords;
+				wm_nwords++;
+				snprintf(wm_status, sizeof(wm_status), "Added #%d: %s (tap Drop word if wrong)", wm_nwords, wm_words[wm_peek_idx]);
 				wm_prefix[0] = 0;
 				wm_recompute();
 			}
@@ -370,7 +390,10 @@ static void wm_event(const Ev *e) {
 	}
 	if (e->hot >= H_WM_MATCH0 && e->hot < H_WM_MATCH0 + wm_nmatches) {
 		if (wm_nwords < 12) {
-			snprintf(wm_words[wm_nwords++], sizeof(wm_words[0]), "%s", WL[wm_matches[e->hot - H_WM_MATCH0]]);
+			snprintf(wm_words[wm_nwords], sizeof(wm_words[0]), "%s", WL[wm_matches[e->hot - H_WM_MATCH0]]);
+			wm_peek_idx = wm_nwords;
+			wm_nwords++;
+			snprintf(wm_status, sizeof(wm_status), "Added #%d: %s (tap Drop word if wrong)", wm_nwords, wm_words[wm_peek_idx]);
 			wm_prefix[0] = 0;
 			wm_recompute();
 			redraw(RD_FAST);
@@ -1283,7 +1306,7 @@ static void sg_event(const Ev *e) {
 			sg_typed[tl] = (char)('a' + (e->hot - H_SG_KEY0));
 			sg_typed[tl + 1] = 0;
 			int first = 0, nm = sg_wl_matches(sg_typed, &first);
-			if (nm == 1 && !strcmp(WL[first], sg_typed)) { sg_take_word(sg_typed); return; }
+			if (nm == 1 && (tl + 1 >= 4 || !strcmp(WL[first], sg_typed))) { sg_take_word(WL[first]); return; }
 			redraw(RD_FAST);
 			return;
 		}
