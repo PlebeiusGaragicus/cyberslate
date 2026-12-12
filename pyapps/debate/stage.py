@@ -25,8 +25,7 @@ import time
 import kit
 import slate
 from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, RIGHT, SANS, SEMI, WHITE, Draw, Ev)
-
-import voiceover
+from typing import Any
 
 W = DW - 2 * MARGIN
 GLYPH_H = 7 * 12.0 + 24                     # the voice's glyph in its frame (kit.CallScreen's push to talk)
@@ -82,7 +81,7 @@ class Stage(kit.KitScreen):
 
     def stage_reset(self) -> None:
         self.voice: "dict[str, str]" = {}       # who → a Studio voice id
-        self.vos: "dict[str, voiceover.VoiceOver]" = {}
+        self.vos: "dict[str, Any]" = {}
         self.view: "dict | None" = None         # {"who", "text", "ss", "at": the sentence being said, -1 none, "page"}
         self.speaking = ""
         self.gen = 0                            # a newer generation drops callbacks from an older one
@@ -118,7 +117,8 @@ class Stage(kit.KitScreen):
 
     # ---- the voices ----
 
-    def vo(self, who: str) -> voiceover.VoiceOver:
+    def vo(self, who: str) -> Any:
+        import voiceover
         v = self.voice.get(who, voiceover.VOICE)
         if v not in self.vos: self.vos[v] = voiceover.VoiceOver(self.app, v)
         return self.vos[v]

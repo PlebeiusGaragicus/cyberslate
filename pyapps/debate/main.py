@@ -20,14 +20,15 @@ Data (app.data): scenarios/ (saved scenario packs and takes); sessions/spectrum-
 (each game whole, written as it goes); sessions/YYYY-MM-DD-HHMMSS.jsonl (kit.CallScreen's log); skills.json;
 stage.json {"rate"}; vo/ (the voices' audio).
 """
+import json
 import os
+from typing import Any
 
 import kit
 from slate import BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT, MARGIN, PALE, RIGHT, SANS, SEMI, WHITE, Draw, Ev, Screen
 
-import modes
-from modes import Mode
-import skills
+PENDING_TAKE_STATUSES = ("pending_upload", "uploading", "queued", "transcribing", "grading", "voicing")
+SCEN_INDEX_VER = 1
 
 HOT_MODE0: int = 10                         # legacy Calls screen touch area
 HOT_ACADEMY: int = 1                        # the aporia band's To the Academy
@@ -70,18 +71,25 @@ class Home(Screen):
         self._cards: "list[dict]" = []
         self._poll_pending: bool = False
 
+    def _deferred_sync(self) -> None:
+        if not self.app.visible or getattr(self.app, "_closing", False):
+            return
+        try:
+            sync = self.app.scenario_sync()
+            if self._on_sync_update not in sync._listeners:
+                sync._listeners.append(self._on_sync_update)
+            sync.sync(lambda _ok: self._schedule_poll())
+        except Exception:
+            pass
+
     def enter(self) -> None:
         if not self.app.preview:
-            try:
-                sync = self.app.scenario_sync()
-                if self._on_sync_update not in sync._listeners:
-                    sync._listeners.append(self._on_sync_update)
-                sync.sync(lambda _ok: self._schedule_poll())
-            except Exception:
-                pass
+            self.app.after(0.05, self._deferred_sync)
 
     def resume(self) -> None:
-        self._schedule_poll()
+        self.app._scens_fast = None
+        if self.app._sync is not None:
+            self._schedule_poll()
         self.app.redraw()
 
     def _on_sync_update(self) -> None:
@@ -89,10 +97,10 @@ class Home(Screen):
             self.app.redraw()
 
     def _schedule_poll(self) -> None:
-        if self._poll_pending or self.app.preview:
+        if self._poll_pending or self.app.preview or self.app._sync is None:
             return
         try:
-            sync = self.app.scenario_sync()
+            sync = self.app._sync
             items = sync.store.list_scenarios()
             active = any(
                 x.get("status") in ("queued", "researching", "writing", "imaging", "voicing")
@@ -116,23 +124,23 @@ class Home(Screen):
 
     def _cleanup_listeners(self) -> None:
         self._poll_pending = False
+        if self.app._sync is None:
+            return
         try:
-            sync = self.app.scenario_sync()
+            sync = self.app._sync
             if self._on_sync_update in sync._listeners:
                 sync._listeners.remove(self._on_sync_update)
         except Exception:
             pass
 
-    def _cards_for_tab(self, tab_key: str) -> "list[dict]":
-        sync = self.app.scenario_sync()
-        scens = sync.store.list_scenarios()
+    def _cards_for_tab(self, tab_key: str, scens: "list[dict]") -> "list[dict]":
         out: "list[dict]" = []
         if tab_key == "debate":
             for sc in scens:
                 if (sc.get("archetype") or "") == "socratic_prompt":
                     out.append({
                         "kind": "scenario", "sid": sc["id"], "title": sc.get("title") or "Socratic Prompt",
-                        "img": sync.store.scene_path(sc["id"]), "status": sc.get("status") or "ready",
+                        "img": sc.get("_scene_path") or "", "status": sc.get("status") or "ready",
                         "note": sc.get("note") or "", "take_count": int(sc.get("take_count") or 0),
                     })
             out.append({
@@ -148,7 +156,7 @@ class Home(Screen):
                 if (sc.get("archetype") or "oral_board") == "oral_board":
                     out.append({
                         "kind": "scenario", "sid": sc["id"], "title": sc.get("title") or "Panel Interview",
-                        "img": sync.store.scene_path(sc["id"]), "status": sc.get("status") or "ready",
+                        "img": sc.get("_scene_path") or "", "status": sc.get("status") or "ready",
                         "note": sc.get("note") or "", "take_count": int(sc.get("take_count") or 0),
                     })
             out.append({
@@ -160,7 +168,7 @@ class Home(Screen):
                 if (sc.get("archetype") or "") == "protocol_drill":
                     out.append({
                         "kind": "scenario", "sid": sc["id"], "title": sc.get("title") or "Oral Scenario",
-                        "img": sync.store.scene_path(sc["id"]), "status": sc.get("status") or "ready",
+                        "img": sc.get("_scene_path") or "", "status": sc.get("status") or "ready",
                         "note": sc.get("note") or "", "take_count": int(sc.get("take_count") or 0),
                     })
         return out
@@ -188,8 +196,9 @@ class Home(Screen):
             d.hot_shape(HOT_TAB0 + idx, tx, ty, tw, th, tx + 2, ty + 2, tw - 4, th - 4, 14)
 
         # ---- 2-Column x 3-Row Visual Picture-Card Gallery ----
+        scens = a.list_scenarios()
         tab_key = TABS[self.tab][0]
-        all_cards = self._cards_for_tab(tab_key)
+        all_cards = self._cards_for_tab(tab_key, scens)
         per_page = 6
         pages = max(1, (len(all_cards) + per_page - 1) // per_page)
         self.page = max(0, min(self.page, pages - 1))
@@ -210,6 +219,8 @@ class Home(Screen):
                         "Tap + New to build a medical oral board, crisis case study, or field drill with Socrates.")
         else:
             lh = a.line_h(BOLD, 9.0)
+            titles = [str(card.get("title") or "") for card in self._cards]
+            line_counts = a.text_lines_many([(BOLD, 9.0, cw - 24, t) for t in titles])
             for idx, card in enumerate(self._cards):
                 col, row = idx % 2, idx // 2
                 cx = MARGIN + col * (cw + gap_x)
@@ -220,7 +231,7 @@ class Home(Screen):
                 # Picture area
                 ix, iy, iw = cx + 5.0, cy + 5.0, cw - 10.0
                 img = card.get("img") or ""
-                if img and os.path.isfile(img):
+                if img:
                     d.image(img, ix, iy, iw, img_h)
                 else:
                     d.round_rect(ix, iy, iw, img_h, 12, PALE)
@@ -244,8 +255,8 @@ class Home(Screen):
                 bar_y = cy + img_h + 7.0
                 bar_h = ch - (img_h + 10.0)
                 d.hline(cx + 4, cx + cw - 4, bar_y, 1.2, LIGHT)
-                title = str(card.get("title") or "")
-                n_lines = min(2, max(1, a.text_lines(BOLD, 9.0, cw - 24, title)))
+                title = titles[idx]
+                n_lines = min(2, max(1, line_counts[idx]))
                 ty_txt = bar_y + max(4.0, (bar_h - n_lines * lh) / 2.0)
                 d.text_wrap(BOLD, 9.0, cx + 12, ty_txt, cw - 24, 2, 0, CENTRE, BLACK, title)
 
@@ -253,9 +264,7 @@ class Home(Screen):
 
         # ---- Compact Bottom Utility Strip: Skills + Sync / Pagination / Headset hint ----
         fy, fh = DH - 64.0, 48.0
-        st = skills.SkillStore(a.data)
-        tot = st.total_sessions()
-        fe = st.focus_edge() if tot > 0 else None
+        tot, fe = a.skills_summary()
         if fe:
             _, lbl, ewma, _tip = fe
             sk_txt = "Skills · %s (%.1f)" % (lbl[:18], ewma)
@@ -268,10 +277,14 @@ class Home(Screen):
             sk_w = 120.0
         d.small_button(HOT_SKILLS, MARGIN, fy, sk_w, fh, sk_txt, 0)
 
-        pend = a.scenario_sync().store.pending_takes()
-        if pend:
+        pend_n = sum(
+            int(sc.get("_pending_takes", 0)) if "_pending_takes" in sc else
+            sum(1 for t in (sc.get("takes") or []) if t.get("status") in PENDING_TAKE_STATUSES)
+            for sc in scens
+        )
+        if pend_n:
             sw = 176.0
-            d.small_button(HOT_SYNC, DW - MARGIN - sw, fy, sw, fh, "Sync (%d)" % len(pend), 1)
+            d.small_button(HOT_SYNC, DW - MARGIN - sw, fy, sw, fh, "Sync (%d)" % pend_n, 1)
         elif pages > 1:
             pw = 66.0
             if self.page + 1 < pages:
@@ -337,6 +350,7 @@ class SkillsScreen(kit.KitScreen):
     app: "Debate"
 
     def draw(self, d: Draw) -> None:
+        import skills
         st = skills.SkillStore(self.app.data)
         w = DW - 2 * MARGIN
         d.clear(WHITE)
@@ -412,6 +426,7 @@ class SkillsScreen(kit.KitScreen):
                 y += bh + 10.0
 
     def tap(self, hot: int, e: Ev) -> None:
+        import skills
         st = skills.SkillStore(self.app.data)
         rems = st.data.get("rematches") or []
         if HOT_REMATCH0 <= hot < HOT_REMATCH0 + len(rems):
@@ -441,7 +456,8 @@ class Talk(kit.CallScreen):
                ["agent", "Wonderful: now we both know exactly what we don't know. I've put it as a question you could take to the Academy."]]
     preview_gap = "When we give something up, which of the alternatives counts as its cost, and who decides?"
 
-    def __init__(self, app: "Debate", mode: Mode) -> None:
+    def __init__(self, app: "Debate", mode: Any) -> None:
+        import modes
         kit.CallScreen.__init__(self, app)
         self.title, self.instructions, self.opening = mode["title"], mode["instructions"], mode["opening"]
         self.buttons, self.meta = mode["taps"], {"mode": mode["id"]}
@@ -481,6 +497,7 @@ class Calls(Screen):
     app: "Debate"
 
     def draw(self, d: Draw) -> None:
+        import modes
         d.clear(WHITE)
         d.header("Calls")
         y = HEADER_H + 26 + 92
@@ -494,6 +511,7 @@ class Calls(Screen):
     def event(self, e: Ev) -> None:
         if e.type != "tap": return
         if e.hot == HOT_BACK: self.app.pop(); return
+        import modes
         i = e.hot - HOT_MODE0
         if 0 <= i < len(modes.MODES): self.app.push(Talk, modes.MODES[i])
 
@@ -501,12 +519,182 @@ class Calls(Screen):
 class Debate(kit.App):
     id = "debate"
     home = Home
-    _sync = None
+    _sync: Any = None
+    _scens_fast: "list[dict] | None" = None
+    _skills_cache: "tuple[tuple[int, int], int, Any] | None" = None
+
+    def setup(self) -> None:
+        self._sync = None
+        self._scens_fast = None
+        self._skills_cache = None
+
+    def skills_summary(self) -> "tuple[int, Any]":
+        p = os.path.join(self.data, "skills.json")
+        try:
+            st_f = os.stat(p)
+            sig = (st_f.st_size, int(st_f.st_mtime_ns))
+        except OSError:
+            self._skills_cache = None
+            return 0, None
+        if self._skills_cache is not None and self._skills_cache[0] == sig:
+            return self._skills_cache[1], self._skills_cache[2]
+        import skills
+        st = skills.SkillStore(self.data)
+        tot = st.total_sessions()
+        fe = st.focus_edge() if tot > 0 else None
+        self._skills_cache = (sig, tot, fe)
+        return tot, fe
+
+    def list_scenarios(self) -> "list[dict]":
+        """List saved scenarios for Home without eagerly importing scenarios.py/stage.py before the first frame."""
+        if self._sync is not None:
+            out = self._sync.store.list_scenarios()
+            for sc in out:
+                sc["_scene_path"] = self._sync.store.scene_path(sc["id"])
+            return out
+        if self._scens_fast is not None:
+            return self._scens_fast
+        root = os.path.join(self.data, "scenarios")
+        if not os.path.isdir(root):
+            return self._fallback_list_scenarios()
+        idx_path = os.path.join(self.data, ".scenarios_index.json")
+        cached: "dict[str, dict]" = {}
+        try:
+            with open(idx_path, encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and raw.get("v") == SCEN_INDEX_VER and isinstance(raw.get("items"), dict):
+                cached = raw["items"]
+        except (OSError, ValueError):
+            cached = {}
+
+        out: "list[dict]" = []
+        new_cache: "dict[str, dict]" = {}
+        dirty = False
+        has_real = False
+        try:
+            ents = list(os.scandir(root))
+        except OSError:
+            return self._fallback_list_scenarios()
+
+        for ent in ents:
+            if not ent.is_dir():
+                continue
+            name = ent.name
+            d = ent.path
+            mp = os.path.join(d, "meta.json")
+            try:
+                mst = os.stat(mp)
+            except OSError:
+                continue
+            msz, mmt = mst.st_size, int(mst.st_mtime_ns)
+            sp = os.path.join(d, "scene.jpg")
+            scene_p = sp if os.path.isfile(sp) else ""
+            troot = os.path.join(d, "takes")
+            tsig: Any = 0
+            t_ents: "list[Any]" = []
+            try:
+                tmt = int(os.stat(troot).st_mtime_ns)
+                t_ents = [te for te in os.scandir(troot) if te.is_dir()]
+                if t_ents:
+                    sig_rows: "list[Any]" = [tmt, len(t_ents)]
+                    for te in sorted(t_ents, key=lambda x: x.name):
+                        try:
+                            tst = os.stat(os.path.join(te.path, "take.json"))
+                            sig_rows.append([te.name, tst.st_size, int(tst.st_mtime_ns)])
+                        except OSError:
+                            sig_rows.append([te.name, -1, int(te.stat().st_mtime_ns)])
+                    tsig = sig_rows
+                else:
+                    tsig = [tmt, 0]
+            except OSError:
+                tsig = 0
+
+            rec = cached.get(name)
+            if (
+                isinstance(rec, dict)
+                and rec.get("msz") == msz
+                and rec.get("mmt") == mmt
+                and rec.get("tsig") == tsig
+                and rec.get("sp") == scene_p
+                and isinstance(rec.get("m"), dict)
+            ):
+                m = dict(rec["m"])
+                new_cache[name] = rec
+            else:
+                try:
+                    with open(mp, encoding="utf-8") as f:
+                        meta = json.load(f)
+                    if not isinstance(meta, dict):
+                        continue
+                except (OSError, ValueError):
+                    continue
+                take_count = 0
+                pend_takes = 0
+                if t_ents:
+                    for te in t_ents:
+                        tp = os.path.join(te.path, "take.json")
+                        try:
+                            with open(tp, encoding="utf-8") as f:
+                                tm = json.load(f)
+                        except (OSError, ValueError):
+                            continue
+                        if not isinstance(tm, dict):
+                            continue
+                        # Stale crash recovery needs full ScenarioStore sanitization
+                        if tm.get("status") in ("recording", "in_progress"):
+                            return self._fallback_list_scenarios()
+                        take_count += 1
+                        if tm.get("status") in PENDING_TAKE_STATUSES:
+                            pend_takes += 1
+                m = {
+                    "id": meta.get("id") or name,
+                    "starter": bool(meta.get("starter")),
+                    "title": meta.get("title") or "",
+                    "archetype": meta.get("archetype") or "",
+                    "status": meta.get("status") or "ready",
+                    "note": meta.get("note") or "",
+                    "created": float(meta.get("created") or 0),
+                    "updated": float(meta.get("updated") or 0),
+                    "take_count": take_count,
+                    "_pending_takes": pend_takes,
+                    "_scene_path": scene_p,
+                }
+                new_cache[name] = {"msz": msz, "mmt": mmt, "tsig": tsig, "sp": scene_p, "m": m}
+                dirty = True
+            if not m.get("starter"):
+                has_real = True
+            out.append(m)
+
+        if not out:
+            return self._fallback_list_scenarios()
+        if not has_real and len(out) < 4:
+            return self._fallback_list_scenarios()
+        if dirty or len(new_cache) != len(cached):
+            try:
+                with open(idx_path + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump({"v": SCEN_INDEX_VER, "items": new_cache}, f, ensure_ascii=False, separators=(",", ":"))
+                os.replace(idx_path + ".tmp", idx_path)
+            except OSError:
+                pass
+        out.sort(key=lambda x: (
+            0 if not x.get("starter") or x.get("take_count", 0) > 0 else 1,
+            -float(x.get("updated") or x.get("created") or 0),
+        ))
+        self._scens_fast = out
+        return out
+
+    def _fallback_list_scenarios(self) -> "list[dict]":
+        sync = self.scenario_sync()
+        out = sync.store.list_scenarios()
+        for sc in out:
+            sc["_scene_path"] = sync.store.scene_path(sc["id"])
+        return out
 
     def scenario_sync(self):
         if self._sync is None:
             from scenarios import ScenarioSync
             self._sync = ScenarioSync(self)
+            self._scens_fast = None
         return self._sync
 
 
@@ -543,6 +731,7 @@ def goto_ask(a: Debate) -> None:                                    # (`debate:a
 def goto_talk(a: Debate, n: str = "0") -> None:
     """A call mode (modes.MODES: Teach Socrates, the arena, the call job interview), kept for tools/call-test.py,
     the slate's test of a Python app's call with a tool (`debate:talk`), and as the example of one."""
+    import modes
     a.push(Talk, modes.MODES[min(int(n) if n.isdigit() else 0, len(modes.MODES) - 1)])
 
 

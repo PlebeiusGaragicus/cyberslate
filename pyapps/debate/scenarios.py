@@ -19,10 +19,7 @@ Mirrors Academy's fire-and-forget Studio compiler + offline playback architectur
 import json
 import os
 import re
-import secrets
-import shutil
 import time
-import urllib.parse
 from typing import Any
 
 import kit
@@ -34,9 +31,16 @@ from slate import (
 
 import skills
 import stage
-import starters
 
 W = DW - 2 * MARGIN
+_SAFE_SEG = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _url_quote(s: str) -> str:
+    if _SAFE_SEG.match(s):
+        return s
+    import urllib.parse
+    return urllib.parse.quote(s, safe="")
 
 ARCH_LABEL = {
     "oral_board": "ORAL BOARD",
@@ -98,11 +102,13 @@ class ScenarioStore:
             m = _read_json(os.path.join(d, "meta.json"))
             if isinstance(m, dict) and m.get("starter"):
                 if not self.list_takes(name):
+                    import shutil
                     shutil.rmtree(d, ignore_errors=True)
                     removed += 1
         return removed
 
     def _seed_starters(self) -> None:
+        import starters
         base_t = time.time() - 1000.0
         for idx, sc in enumerate(starters.STARTERS):
             sid = sc["id"]
@@ -188,9 +194,11 @@ class ScenarioStore:
         self.save_meta(sid, meta)
 
     def delete_scenario(self, sid: str) -> None:
+        import shutil
         shutil.rmtree(self.sdir(sid), ignore_errors=True)
 
     def delete_take(self, sid: str, tid: str) -> None:
+        import shutil
         shutil.rmtree(self.tdir(sid, tid), ignore_errors=True)
 
     def list_takes(self, sid: str) -> "list[dict[str, Any]]":
@@ -209,6 +217,7 @@ class ScenarioStore:
                 if tm.get("status") in ("recording", "in_progress") and tid != self.active_take_id:
                     ans = tm.get("answers") or []
                     if not ans:
+                        import shutil
                         shutil.rmtree(td, ignore_errors=True)
                         continue
                     tm["status"] = "pending_upload"
@@ -230,6 +239,7 @@ class ScenarioStore:
         """Allocate a Take id & take_num in memory without writing an empty take.json to disk yet."""
         existing = self.list_takes(sid)
         tnum = max((int(t.get("take_num") or 0) for t in existing), default=0) + 1
+        import secrets
         tid = "t-" + secrets.token_hex(6)
         now = time.time()
         return {
@@ -331,20 +341,24 @@ class ScenarioSync:
             except Exception:
                 items = []
             mirrored = 0
+            changed = False
             for item in items or []:
                 if isinstance(item, dict) and item.get("id"):
-                    self._mirror_remote(base, item)
+                    if self._mirror_remote(base, item):
+                        changed = True
                     mirrored += 1
             if mirrored > 0:
-                self.store.prune_unused_starters()
+                if self.store.prune_unused_starters() > 0:
+                    changed = True
             self.process_pending_takes()
-            self.notify()
+            if changed:
+                self.notify()
             if on_done:
                 on_done(True)
 
         self.app.https("%s/scenarios" % base, got, method="GET", auth="keys", timeout=20)
 
-    def _mirror_remote(self, base: str, item: dict) -> None:
+    def _mirror_remote(self, base: str, item: dict) -> bool:
         rid = str(item["id"])
         sid = "srv-" + rid
         d = self.store.sdir(sid)
@@ -364,12 +378,17 @@ class ScenarioSync:
             "has_scene": bool(item.get("has_scene")),
             "audio_files": list(item.get("audio_files") or []),
             "created": float(item.get("created") or old.get("created") or time.time()),
-            "updated": float(item.get("updated") or time.time()),
+            "updated": float(item.get("updated") or old.get("updated") or time.time()),
         }
-        _atomic_json(os.path.join(d, "meta.json"), meta)
+        changed = any(
+            old.get(k) != meta[k]
+            for k in ("title", "subtitle", "archetype", "setting", "status", "note", "error", "has_scene", "audio_files", "updated")
+        ) or not old
+        if changed:
+            _atomic_json(os.path.join(d, "meta.json"), meta)
 
         # Fetch full scenario.json when ready and missing locally
-        if meta["status"] == "ready" and not self.store.get_scenario(sid):
+        if meta["status"] == "ready" and not os.path.isfile(os.path.join(d, "scenario.json")):
             self._fetch_scenario_json(base, rid, sid)
 
         # Fetch e-ink scene.jpg when available and missing locally
@@ -381,7 +400,7 @@ class ScenarioSync:
             dst = os.path.join(d, "audio", af)
             if not os.path.isfile(dst):
                 self._fetch_file(
-                    base, "%s/scenarios/%s/audio/%s" % (base, rid, urllib.parse.quote(af, safe="")),
+                    base, "%s/scenarios/%s/audio/%s" % (base, rid, _url_quote(af)),
                     dst, "aud:%s:%s" % (rid, af),
                 )
 
@@ -393,6 +412,7 @@ class ScenarioSync:
             local_t = self._find_take_by_remote(sid, rtid)
             if rt.get("status") == "graded" and (not local_t or local_t.get("status") != "graded"):
                 self._fetch_take(base, rid, sid, rtid, local_t["id"] if local_t else ("srv-" + rtid))
+        return changed
 
     def _find_take_by_remote(self, sid: str, rtid: str) -> "dict | None":
         for t in self.store.list_takes(sid):
@@ -599,6 +619,7 @@ class ScenarioSync:
         except OSError:
             self._upload_next_wav(base, rid, rtid, sid, tid, wav_items, idx + 1, key)
             return
+        import urllib.parse
         qs = urllib.parse.urlencode({"seconds": int(a.get("seconds", 0)), "cut": "1" if a.get("cut") else "0"})
         url = "%s/scenarios/%s/takes/%s/audio/%d?%s" % (base, rid, rtid, int(a.get("q_idx", idx)), qs)
 

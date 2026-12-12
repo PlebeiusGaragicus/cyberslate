@@ -184,12 +184,20 @@ if [ "$RESTART" = 1 ] && [ -n "$A" ] && kill -0 "$A" 2>/dev/null && tr '\0' ' ' 
 	while [ $i -lt 80 ] && kill -0 "$A" 2>/dev/null; do usleep 100000; i=$((i + 1)); done
 	kill -0 "$A" 2>/dev/null && { kill -9 "$A"; sleep 1; }
 fi
+PY_LIST=
 while read -r f cls; do
 	mkdir -p "/mnt/us/$(dirname "$f")"
 	[ "$cls" = r ] && [ -f "/mnt/us/$f" ] && cp -p "/mnt/us/$f" "/mnt/us/$f.prev"
 	mv "$S/$f" "/mnt/us/$f" || { say "FAILED at $f"; exit 1; }
-	case "$f" in */bin/* | *.sh) chmod 755 "/mnt/us/$f" ;; esac
+	case "$f" in */bin/* | *.sh) chmod 755 "/mnt/us/$f" ;; *.py) PY_LIST="$PY_LIST /mnt/us/$f" ;; esac
 done < $S/MANIFEST
+if [ -n "$PY_LIST" ]; then   # core pyapps/ and py/ are read-only in app jails, so compile fresh .pyc while root
+	PY=
+	for p in /mnt/base-us/python3/bin/python3.14 /mnt/us/python3/bin/python3.14; do
+		[ -x "$p" ] && { PY=$p; break; }
+	done
+	[ -n "$PY" ] && "$PY" -m py_compile $PY_LIST >> $L 2>&1 || true
+fi
 mv $S/VERSION $D/VERSION
 for m in $D/migrations/*.sh; do   # (each once: files moved to where the new version looks for them)
 	[ -f "$m" ] || continue

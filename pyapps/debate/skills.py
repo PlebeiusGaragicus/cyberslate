@@ -10,12 +10,12 @@ import json
 import os
 import re
 import time
-import urllib.parse
 from typing import Any, TypedDict
 
 
 DEFAULT_STUDIO_ACADEMY = "https://api.abvstudio.net/academy"
 DEFAULT_STUDIO_DEBATE = "https://api.abvstudio.net/debate"
+_URL_ORIGIN_RE = re.compile(r"^(https?)://([^/?#]+)")
 
 
 def compute_protocol_verdict(items: "list[dict[str, Any]]") -> "dict[str, Any]":
@@ -46,6 +46,10 @@ def studio_debate_base(app) -> str:
     """Resolve ABVStudio /debate base URL from secret_env or default api.abvstudio.net (disabled in preview)."""
     if getattr(app, "preview", False):
         return ""
+    cached = getattr(app, "_debate_base_cache", None)
+    if cached is not None:
+        return cached
+    out = DEFAULT_STUDIO_DEBATE
     for fn, key in (("voice.env", "DEBATE_URL"), ("llm.env", "DEBATE_URL"),
                     ("llm.env", "LLM_URL"), ("llm.env", "URL"), ("voice.env", "VOICE_URL")):
         try:
@@ -55,11 +59,17 @@ def studio_debate_base(app) -> str:
         if not u:
             continue
         if key == "DEBATE_URL":
-            return u.rstrip("/")
-        p = urllib.parse.urlsplit(u)
-        if p.scheme in ("http", "https") and p.netloc:
-            return "%s://%s/debate" % (p.scheme, p.netloc)
-    return DEFAULT_STUDIO_DEBATE
+            out = u.rstrip("/")
+            break
+        m = _URL_ORIGIN_RE.match(u)
+        if m:
+            out = "%s://%s/debate" % (m.group(1), m.group(2))
+            break
+    try:
+        app._debate_base_cache = out
+    except Exception:
+        pass
+    return out
 
 # ---- Walton, Reed & Macagno (2008) Argumentation Schemes & Critical Questions ----
 
@@ -670,6 +680,10 @@ class SkillStore:
 def _studio_academy_base(app) -> str:
     if getattr(app, "preview", False):
         return ""
+    cached = getattr(app, "_academy_base_cache", None)
+    if cached is not None:
+        return cached
+    out = DEFAULT_STUDIO_ACADEMY
     for fn, key in (("voice.env", "ACADEMY_URL"), ("llm.env", "ACADEMY_URL"),
                     ("llm.env", "LLM_URL"), ("llm.env", "URL"), ("voice.env", "VOICE_URL")):
         try:
@@ -679,11 +693,17 @@ def _studio_academy_base(app) -> str:
         if not u:
             continue
         if key == "ACADEMY_URL":
-            return u.rstrip("/")
-        p = urllib.parse.urlsplit(u)
-        if p.scheme in ("http", "https") and p.netloc:
-            return "%s://%s/academy" % (p.scheme, p.netloc)
-    return DEFAULT_STUDIO_ACADEMY
+            out = u.rstrip("/")
+            break
+        m = _URL_ORIGIN_RE.match(u)
+        if m:
+            out = "%s://%s/academy" % (m.group(1), m.group(2))
+            break
+    try:
+        app._academy_base_cache = out
+    except Exception:
+        pass
+    return out
 
 
 def send_aporia_to_academy(app, question: str, mode: str, context: str = "", on_done=None) -> None:
