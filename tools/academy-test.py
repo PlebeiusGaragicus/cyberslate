@@ -6,7 +6,7 @@ step by step via ›):
     - open & close Agent TTS voice/speed dropdown
     - tap Type (raised hand) -> Teacher -> Back to lesson
     - step through every passage & multi-page quote via ›
-    - on Thinking Pauses: Another way -> Hear it again (#191) -> Type to answer -> Back -> Continue
+    - on Thinking Pauses: Another way -> Hear it again -> Type to answer -> Back -> Continue
     - reach Socrates' questions at the end.
 Run: python3 -I tools/academy-test.py [BUILD_DIR/rossini-host]."""
 import json

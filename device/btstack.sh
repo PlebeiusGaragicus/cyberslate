@@ -1,11 +1,10 @@
 #!/bin/sh
-# btstack.sh start|stop|step|status: the CyberSlate's own Bluetooth stack on the Kindle Basic 2024 (2026-11-28; the user:
-# "I'd like cyberslate to use our own custom bluetooth stack instead of switching whenever an app needs it").
+# btstack.sh start|stop|step|status: the CyberSlate's Bluetooth stack on the Kindle Basic 2024.
 #
-# Ours is Amazon's btmanagerd with rossini-hfp.so preloaded (Hands-Free, so a headset's mic works: docs/plan-bt-mic.md;
-# wideband with a headset that has it, since 2026-11-30: config/btstack.conf `wide=0` keeps every call narrowband)
-# and rossini_sco.ko loaded (/dev/rossini_sco, the call audio). Everything else (A2DP, keyboards, Bitchat's BLE) is
-# Amazon's own code, unchanged. Nothing on the root filesystem changes, so a restart always brings Amazon's back.
+# Runs Amazon's btmanagerd with rossini-hfp.so preloaded (Hands-Free so a headset's mic works; wideband when
+# the headset supports it, or narrowband if config/btstack.conf sets `wide=0`) and rossini_sco.ko loaded
+# (/dev/rossini_sco, the call audio). Everything else (A2DP, keyboards, Bitchat's BLE) is Amazon's own code,
+# unchanged. Nothing on the root filesystem changes, so a restart always brings Amazon's stock stack back.
 #
 #   start   (the watcher runs it as the CyberSlate starts, when Settings › Bluetooth › Headset mic is on): the module
 #           loaded, Amazon's btmanagerd stopped, ours started (Bluetooth drops ~5 s; the headphones reconnect by
@@ -23,24 +22,20 @@ STOPPING=/var/tmp/rossini-hfp.stopping
 CMD=/var/tmp/rossini-hfp.cmd
 note() { echo "$(date '+%F %T') $*" >> "$LOG"; echo "$*"; }
 ours() { p=$(cat $PIDF 2>/dev/null); [ -n "$p" ] && [ -d /proc/$p ] && grep -q btmanagerd /proc/$p/comm 2>/dev/null; }
-# acsbtfd restarted, powerd's preventScreenSaver as it was: acsbtfd's upstart job ends with `preventScreenSaver 0`
-# (/etc/upstart/acsbtfd.conf, post-stop), which is the CyberSlate's hold on the power button (shell.c powerkey_take)
-# and SSH's keep-awake: after a restart here the next press of the button was powerd's and the Kindle slept (the
-# user, 2026-11-30: "A single press of the power button will sometimes go straight to sleep"; three times that day,
-# each some minutes after a start of ours)
+# Restart acsbtfd while preserving powerd's preventScreenSaver: acsbtfd's upstart post-stop runs
+# `preventScreenSaver 0` (/etc/upstart/acsbtfd.conf), which would otherwise clear the CyberSlate's power-button
+# hold (shell.c powerkey_take) and SSH's keep-awake, making the next power-button press put the Kindle to sleep.
 fd_restart() {
 	h=$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null)
 	restart acsbtfd > /dev/null 2>&1
 	[ "$h" = 1 ] && lipc-set-prop com.lab126.powerd preventScreenSaver 1
 }
-# acsbtfd out of step. One started after the headset is already back never hears of it (it waits for a connection's
-# event and doesn't ask who is connected): BTstate stays 1 with the headset on A2DP, every player says "No headphones
-# connected" and the Bluetooth list (ListPaired asks btmanagerd itself) says connected. 2026-11-30: the OpenRun is
-# back 1 s after btmanagerd starts, before the restart of acsbtfd 3 s in ("a bug since we added mic support", the
-# user). An audio device (its DevClass in bt_config.conf: keyboards are connected without BTstate 2, rightly)
-# connected with BTstate not 2 is that: Disconnect and Connect, as the app's Connect button does, puts them in step.
-# One at a time (a lock; a second caller waits for the first to end): `start`, `stop`, and `step`, which a player
-# runs before it says "No headphones" (audio_shared.h).
+# Put acsbtfd back in step with btmanagerd. If acsbtfd starts after a headset has already reconnected (for example,
+# a headset reconnecting 1 s after btmanagerd starts, before acsbtfd restarts), acsbtfd misses the connection event
+# and never queries current connections: BTstate stays 1 while A2DP is up, players report "No headphones connected",
+# and ListPaired (which queries btmanagerd) shows connected. When an audio device (checked via DevClass in
+# bt_config.conf, since keyboards connect without BTstate 2) is connected while BTstate != 2, Disconnect + Connect
+# puts them back in step. Serialized with a lock across `start`, `stop`, and `step` (called by audio_shared.h).
 P=com.lab126.btfd
 audio_here() {	# the address of an audio device ListPaired says is connected
 	for a in $(lipc-hash-prop $P ListPaired 2>/dev/null < /dev/null | grep -B1 'is_connected = (1)' |
@@ -51,8 +46,8 @@ audio_here() {	# the address of an audio device ListPaired says is connected
 	done
 	return 1
 }
-# A headset connected for calls (HFP) in our stack while Amazon's acsbtfd dropped A2DP after 20 minutes idle
-# (ticket #224, 2026-12-10: BTstate is 1, ListPaired says not connected, dictation works, playback failed).
+# Address of a headset still connected for calls (HFP) after Amazon's acsbtfd drops A2DP following 20 minutes idle
+# (BTstate is 1 and ListPaired says disconnected, so mic/dictation works while playback fails).
 hfp_here() {
 	ours || return 1
 	[ -r /var/tmp/rossini-hfp.state ] || return 1
@@ -133,9 +128,8 @@ start)
 	if grep -q '^wide=0' "$DIR/config/btstack.conf" 2>/dev/null; then rm -f /var/tmp/rossini-hfp.wbs
 	else : > /var/tmp/rossini-hfp.wbs; fi
 	(. /etc/upstart/env 2>/dev/null
-	 # (its stdout thrown away, as Amazon's own job does, /etc/upstart/btmanagerd.conf: `2>> $STDERR` only. With `-f`
-	 # it prints a 1836-byte structure in hex twice a second while audio plays, 56 MB an hour: with stdout in the file
-	 # too, /var (a 64 MB tmpfs: the syslog, /var/run, /tmp) was full within the hour, 2026-12-01)
+	 # Discard stdout, matching /etc/upstart/btmanagerd.conf (`2>> $STDERR` only): with `-f`, btmanagerd dumps a
+	 # 1836-byte hex struct twice a second during audio playback (~56 MB/h), which fills the 64 MB /var tmpfs.
 	 setsid env LD_PRELOAD="$DIR/bin/rossini-hfp.so" nice -n -10 btmanagerd -f > /dev/null 2>> /tmp/btmanagerd.err < /dev/null &
 	 echo $! > $PIDF)
 	sleep 3

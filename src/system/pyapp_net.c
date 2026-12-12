@@ -121,10 +121,9 @@ void pa_cancel_llm(PyApp *a, long id) {	for (int i = 0; i < PA_JOBS; i++)
 
 int pa_secret_name_ok(const char *s);void pa_secret_file(const char *id, const char *name, const char *ext, char *p, size_t n);static void file_ident(const char *p, char *o, size_t n);
 static void keys_ident(const char *keys, char *o, size_t n);
-/* the web search's key (2026-12-01, the user: "our agent needs a web search tool, regardless, on the kindle. This will
- * help all the AI abilities in other apps later"): SECRETS/search.env "TAVILY_API_KEY=tvly-…", the system's. Any app
- * may ask a search of it (app.https(auth="search"); web.py's search): rossini sends the key, as Bearer, to that
- * service's host and no other; no app reads it. Without the file a search is keyless (web.py says what that covers) */
+/* System web-search key (SECRETS/search.env "TAVILY_API_KEY=tvly-…"). Any app may request app.https(auth="search")
+ * (used by web.py): rossini attaches the key as Bearer only to search_host(), never exposing it to apps. Without this
+ * file, search falls back to keyless sources in web.py. */
 #define SEARCH_KEYS "search.env:TAVILY_API_KEY"
 static const char *search_host(void) {
 #ifndef __linux__
@@ -201,10 +200,10 @@ void pa_start_https(PyApp *a, const char *l, const jtok *t) {	int id = json_get(
 }
 
 
-/* ---- WebSockets (2026-11-29: a nostr relay, any ws:// or wss:// service): each a `rossini ws-relay URL` child, as
- * nobody (TLS is all it adds), a line each way: the app's texts in, {"open"} / {"msg"} / {"closed","why"} out, passed to
- * the app as {"ev":"ws","id":N,…}. {"c":"ws_open","id":N,"url"}, {"c":"ws_send","id":N,"text"}, {"c":"ws_close","id":N};
- * all of an app's close with it. */
+/* ---- WebSockets (nostr relays or any ws:// / wss:// service): each connection is a `rossini ws-relay URL` child
+ * running as nobody, exchanging one JSON line per message: app text in, {"open"} / {"msg"} / {"closed","why"} out,
+ * forwarded as {"ev":"ws","id":N,…}. Commands: {"c":"ws_open","id":N,"url"}, {"c":"ws_send","id":N,"text"},
+ * {"c":"ws_close","id":N}. All connections close when the app exits. */
 #define WS_MAX 6
 typedef struct { PyApp *a; long id; unsigned gen; Helper h; int watched; } WsConn;
 static WsConn wsc[WS_MAX];
@@ -279,12 +278,11 @@ void pa_ws_close_all(PyApp *a) {   /* (the app ended, or one asked) */	for (int 
 		if (wsc[i].a == a) helper_stop(&wsc[i].h), wsc[i].a = NULL;
 }
 
-/* ---- streamed requests to a model (2026-11-30, docs/proposal-agent-python.md phase 1): each a `rossini llm-stream REQ
- * ROOT` child (llm_stream.c: the keys rossini's), its lines passed to the app as they come: {"ev":"turn","id":N,"e":WHAT,
- * "v":…} (text, think, status, tool, usage, message, then done or err). {"c":"llm_turn","id":N,"req":PATH} (PATH in its
- * data folder, read beneath it); {"c":"llm_turn_stop","id":N}: it ends, the app hears "stopped". A turn goes on after
- * the app's screen closes (the app stays up while it has work: slate's busy()) and ends with the app's process. The
- * Kindle is kept awake while one runs (pyapp_tick). */
+/* ---- streamed LLM turns: each is a `rossini llm-stream REQ ROOT` child (llm_stream.c holds the API keys), forwarding
+ * events as {"ev":"turn","id":N,"e":WHAT,"v":…} (text, think, status, tool, usage, message, then done or err).
+ * Commands: {"c":"llm_turn","id":N,"req":PATH} (PATH beneath the app's data folder) and {"c":"llm_turn_stop","id":N}
+ * (emits "stopped"). Turns continue after the screen closes while the app stays busy (slate's busy()), keep the
+ * Kindle awake (pyapp_tick), and terminate if the app exits. */
 #define TURN_MAX 4
 typedef struct { PyApp *a; long id; unsigned gen; Helper h; int watched, over; } Turn;
 static Turn turns[TURN_MAX];
@@ -421,12 +419,11 @@ void pa_models_say(PyApp *a, const char *l, const jtok *t) {	int ki = json_get(l
 }
 
 
-/* ---- an app's secrets (2026-11-29): a login it may have rossini use and never reads back. SECRETS/pyapps/ID/NAME.netrc
- * (/var/local/rossini: root's, 0600 in 0700 folders), one line "machine HOST login "…" password "…"". The app sets one
- * (app.secret_set: what the user typed into its own screen), asks what's there without the password (secret_info), and
- * has a web request carry it (app.https(auth=NAME): https-once reads it as root, sends it only to that HOST, then drops
- * to nobody). A login the server refused (401) isn't sent again until it's set anew (NAME.401: the file's identity),
- * as a server may ban an address after a few wrong passwords. */
+/* ---- per-app secrets: credentials that rossini applies on the app's behalf and never returns to it. Stored as
+ * SECRETS/pyapps/ID/NAME.netrc (root-owned 0600 in 0700 directories), one line `machine HOST login "…" password "…"`.
+ * The app writes credentials via app.secret_set, queries metadata without the password via secret_info, and attaches
+ * them via app.https(auth=NAME) (https-once reads them as root, restricts them to HOST, then drops to nobody). A 401
+ * response records NAME.401 (file stat identity) so rejected credentials aren't resent until replaced, preventing lockouts. */
 int pa_secret_name_ok(const char *s) {	if (!*s || strlen(s) > 40) return 0;
 	for (; *s; s++)
 		if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '-' || *s == '_')) return 0;
@@ -768,8 +765,7 @@ int https_once_main(int argc, char **argv) {
 	 * each opened beneath ROOT, no symlink followed. And once nothing of root's is left to read, this process is in a
 	 * namespace that holds ROOT alone and is nobody: what a server sends is parsed where it can reach nothing else */
 	const char *root = argc > 7 && argv[7][0] ? argv[7] : NULL;
-	/* "plain": a request with no login and no key (pyapp.c says so): that from its first line on. One that asks for
-	 * a secret after all finds it can't read any */
+	/* "plain": request needs no login or key (per pa_start_https); drop privileges immediately so any secret request fails */
 	if (argc > 6 && !strcmp(argv[6], "plain") && ho_drop(root)) return 1;
 	static char req[256 * 1024];
 	int n = root ? (int)read_beneath(root, argv[2], req, sizeof(req)) : read_file(argv[2], req, sizeof(req));
@@ -843,7 +839,7 @@ int https_once_main(int argc, char **argv) {
 		kapps_dir = env_or("KAPPS_DIR", "/mnt/us/rossini"), kapps_home = env_or("KAPPS_HOME", kapps_dir);
 		char key[700] = "", ok_host = 0, ident[900], was[900] = "";
 		url_host(url, ahost, sizeof(ahost));
-		ok_host = host_listed(khost, ahost);   /* (the grant's hosts and no other: a URL in a key file no longer adds one) */
+		ok_host = host_listed(khost, ahost);   /* only the grant's explicit hosts are allowed (URLs in key files don't authorize hosts) */
 		for (const char *k = keys; *k; ) {   /* FILE:NAME … */
 			while (*k == ' ') k++;
 			char f[64], nm[64];
@@ -905,8 +901,8 @@ int https_once_main(int argc, char **argv) {
 		memset(up, 0, sizeof(up)), memset(pass, 0, sizeof(pass));
 	}
 	if (ho_drop(root)) { free(body); return 1; }
-	/* From here on, nobody. The app names these two files, so root never opens them (2026-11-29, a review: the body
-	 * file was read, and a refused request's empty answer written, before the drop: any file of root's sent or emptied) */
+	/* Unprivileged from here on: app-supplied body_file and out paths must only be opened after dropping root and
+	 * entering the data-folder jail so an app cannot read or truncate root-owned files. */
 	if (refused) {
 		free(body);
 		FILE *f = ho_fopen(root, out, 1);

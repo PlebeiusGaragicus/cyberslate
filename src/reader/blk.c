@@ -1,8 +1,7 @@
 /*
  * blk.c — the normalised chapter file (.blk): one line per block, tab-separated
  * header fields and the block text last. Text uses \x1f style-run marks and \x1e
- * hard line breaks; it never contains tabs or newlines. See reader.h and
- * docs/understanding-ereaders.md §6.5.
+ * hard line breaks; it never contains tabs or newlines. See reader.h.
  */
 #include "reader.h"
 

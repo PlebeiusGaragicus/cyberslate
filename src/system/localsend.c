@@ -1,8 +1,6 @@
 /*
- * localsend.c — LocalSend on the slate (2026-12-08, docs/proposal-localsend.md of kindle-hacking; the user: "a
- * 'LocalSend' overlay - of sorts - such that it's a system screen but allows any app to use localsend to grab files"):
- * a phone, tablet or computer running the LocalSend app sends files to this Kindle over the Wi-Fi both are on. No
- * cloud, no cable. Receiving only.
+ * localsend.c — system LocalSend overlay and receiver app: any app can receive files over local Wi-Fi from a phone,
+ * tablet, or computer running LocalSend. No cloud, no cable. Receiving only.
  *
  *   localsend_receive(&ask, done, ctx)   a card over the caller's screen: "Audiobooks wants audio files · this Kindle
  *       is CyberSlate-022Q · open LocalSend on your phone and send to it". Wi-Fi comes on for as long as it is up
@@ -102,8 +100,8 @@ static int plain_file(const char *p) {
 	struct stat st;
 	return !lstat(p, &st) && S_ISREG(st.st_mode);
 }
-/* (where rename won't do: another filesystem (the Mac's tests), and the Kindle's /mnt/us/documents, which its fsp lets
- * nothing be renamed into from outside (EPERM, 2026-12-08) though a file made there is fine) */
+/* fallback when rename fails across filesystems or into /mnt/us/documents (Kindle's FSP rejects cross-directory
+ * renames into documents with EPERM, while creating a new file directly succeeds) */
 static int copy_file(const char *src, const char *dst) {
 	int in = open(src, O_RDONLY | O_NOFOLLOW), out = in >= 0 ? open(dst, O_WRONLY | O_CREAT | O_EXCL, 0644) : -1;
 	char b[65536];

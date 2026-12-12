@@ -7,22 +7,18 @@
  * space, full stop, return. A touch belongs to the nearest key of its row, so
  * the gaps between keys never swallow a keystroke.
  *
- * Fast typing: the PW2's touch controller reports one contact only. When the
- * next finger lands before the last one lifts, the contact "glides" from the
- * first key to the second in ~100 ms (3-14 px/ms; measured 2026-10-14, 25 of
- * 164 touches). A step of more than GLIDE units between two touch reports
- * (~16 ms apart) is therefore a new finger: the key under the old one types at
- * once; the glide's in-between points are skipped, and the key where it
- * settles (small steps for 30 ms: the controller sometimes splits X and Y
- * into reports 0.1 ms apart, so one small step means nothing) or lifts is the
- * next keystroke. Two more artefacts of overlapping fingers, from the same
- * log: a touch's first report can be off by a key or two and is corrected
- * within 16 ms (a fast step that early only moves the key: all 16 such steps
- * came 16 ms after the down, real glides 79 ms or later), and a "ghost" touch
- * of 0-31 ms can appear between two fingers (real taps lasted >= 64 ms): a
- * touch shorter than GHOST_CS types nothing. Slow slides only move the
- * highlight, as on a phone. Checked by replaying a real fast-typing log
- * (recon/kinput-ring-pw2-2026-10-14.txt) through the Mac build.
+ * Fast typing on single-contact touch controllers: when the next finger lands
+ * before the last one lifts, the reported contact "glides" from the first key
+ * to the second in ~100 ms (3–14 px/ms). A step of more than GLIDE units
+ * between two touch reports (~16 ms apart) therefore marks a new finger: the
+ * key under the old one types at once, the glide's in-between points are
+ * skipped, and the key where it settles (small steps for 30 ms, since X and Y
+ * can arrive 0.1 ms apart) or lifts is the next keystroke. Overlapping fingers
+ * also produce two artefacts: a touch's first report can be off by a key or
+ * two and self-correct within ~16 ms (fast steps that early only move the key,
+ * while real glides arrive ≥ 79 ms after down), and a 0–31 ms "ghost" touch
+ * can appear between two fingers (real taps last ≥ 64 ms), so touches shorter
+ * than GHOST_CS type nothing. Slow slides only move the highlight, as on a phone.
  *
  * Refreshes: a key press is DU (fast); a page switch GC16 (clean: DU can't
  * replace one set of labels with another without ghosts); a shift change GL16,
@@ -256,9 +252,8 @@ static void draw_key(int i, int pressed) {
 static void show_all(int wf);
 void kb_mic_show(void) {   /* (keyboard.h) the microphone key as it is now, if a keyboard with one is up */
 	if (!kb_shown || !ui_kb_up) return;
-	if (built_mic != mic_key()) {   /* the key came or went (a headset connected or left, 2026-12-05: the keys were
-		laid out again at the next touch only, the old row still drawn): the keyboard again, unless a card is over it
-		(its closing draws everything) */
+	if (built_mic != mic_key()) {   /* mic key appeared or vanished (e.g. headset plugged/unplugged): redraw the
+		keyboard immediately unless a card covers it (closing the card redraws everything) */
 		if (top() == top_base()) show_all(WF_GL16);
 		return;
 	}
@@ -333,8 +328,8 @@ void kb_set_back_hides(int on) {   /* (keyboard.h) */
 	for (int i = 0; i < nkeys; i++)
 		if (keys[i].code == K_BACK) show_key(i, 0);
 }
-/* the shift state changed: 1 if the whole keyboard was redrawn (the letters' faces change), 0 if only the shift key
- * (kb_caps_keys: the faces stay; a whole-keyboard GL16 took ~360 ms, twice at each sentence's start: 2026-11-15) */
+/* update shift indicator: returns 1 if the whole keyboard was redrawn (letter faces changed), 0 if only the shift
+ * key (with kb_caps_keys the letter faces stay uppercase, avoiding two ~360 ms full-keyboard GL16s per sentence) */
 static int show_shift(void) {
 	if (!kb_caps_keys || page != 0) { show_all(WF_GL16); return 1; }
 	for (int i = 0; i < nkeys; i++)
@@ -364,8 +359,7 @@ static int key_at(double x, double y) {
 	return best;
 }
 
-/* Taps: the key under the finger, less the user's average offset (kb_offset; the Kindle Basic's user hits
- * about 10 units left of centre, so an "I" near the U edge typed "u"). Swipe paths stay as touched. */
+/* Taps: the key under the finger, corrected by the learned tap offset (kb_offset). Swipe paths stay as touched. */
 static double kofx, kofy;
 void kb_offset(double dx, double dy) { kofx = dx, kofy = dy; }
 static int tap_key(double x, double y) {   /* (letters only: space, backspace, shift and the other pages as touched) */
@@ -373,10 +367,9 @@ static int tap_key(double x, double y) {   /* (letters only: space, backspace, s
 	int letter = page == 0 && raw >= 0 && k >= 0 && keys[raw].code == K_CHAR && keys[k].code == K_CHAR && keys[raw].row < 3 && keys[k].row < 3;
 	return letter ? k : raw;
 }
-/* A finger resting on a key moves the highlight to a neighbour only this far past the key's edge: as it
- * lifts, a finger rolls (the Basic, 2026-11-02: an "I" tapped at 549 lifted at 525, past the U/I edge
- * at 528, and typed "u"). A real slide to the next key goes much further. Not in the first EARLY_CS: the
- * PW2's first reports can be off by a key and settle within it. */
+/* Hysteresis past a key's edge before a resting finger moves the highlight to a neighbour: fingers roll slightly
+ * on lift-off, whereas an intentional slide goes much further. Ignored during the first EARLY_CS so an inaccurate
+ * initial contact report can settle onto the right key. */
 #define STICK 12.0
 static double outside(int i, double x, double y) {   /* how far (x, y) is outside key i (<= 0: inside) */
 	double dx = fabs(x - (keys[i].x + keys[i].w / 2)) - keys[i].w / 2, dy = fabs(y - (keys[i].y + keys[i].h / 2)) - keys[i].h / 2;
@@ -404,7 +397,7 @@ static int type(int i, KbOut *o) {
 	case K_P_ABC: page = 0; show_all(WF_GC16); return 1;
 	case K_P_NUM: page = numpad ? PAD_PAGE : 1; show_all(WF_GC16); return 1;
 	case K_P_SYM: page = 2; show_all(WF_GC16); return 1;
-	case K_MODE:   /* (2026-11-15: outlined keys, every touch a key | bare letters, swipe typing) */
+	case K_MODE:   /* toggle outlined hunt-and-peck keys vs bare-letter swipe typing */
 		kb_set_swipe_mode(!kb_swipe_on);
 		show_all(WF_GC16);
 		return 1;
@@ -434,13 +427,11 @@ static void unpress(void) {
 	show_key(down, 0);
 	down = -1;
 }
-/* A glide that settles types its old key, but not at once: the same touch can still become a swipe, and
- * a swipe's path already starts on that key. On the Kindle Basic (touch recorder, 2026-11-02) a swipe that
- * sped up past GLIDE in one report, or lost a few reports (X sent none for 54 ms), looked like a second
- * finger landing; it turned a corner before SWIPE_CS_JUMP, "settled", and typed its first letter as a
- * word ("T the", "F disorder"). So the old letter waits: it types when the touch lifts (before the key
- * lifted on) or the next one lands, and is dropped if the touch becomes a swipe. Only letters wait (a
- * shift or page key changes the layout the next key is looked up in, so it types at once, as before). */
+/* A glide that settles holds its old letter rather than typing it immediately: the same touch can still become
+ * a swipe (whose path already starts on that key) if it accelerated past GLIDE or hit a brief gap in X touch
+ * reports and then turned a corner before SWIPE_CS_JUMP. The held letter types when the touch lifts (before the
+ * lift key) or the next touch lands, and is dropped if the touch turns into a swipe. Only letters wait; shift
+ * and page keys type immediately because they change the layout for the next key. */
 static int pend = -1;
 static double pend_x, pend_y;
 static void pend_flush(void) {
@@ -464,7 +455,7 @@ static void glide_done(int k, double x, double y) {   /* the old key of a glide 
 #define SWIPE_CS 12       /* a gentle start still moving this long (centiseconds): a swipe */
 #define SWIPE_LEN (0.8 * PITCH)   /* or a gentle start that covers this much ("see": s→e) */
 #define SWIPE_SLOW (2.5 * PITCH)  /* or a path this long without any jump */
-#define SWIPE_CS_JUMP 16  /* a motion that starts with a jump (a second finger) moved <= 111 ms in the logs */
+#define SWIPE_CS_JUMP 16  /* a two-finger jump settles within ~111 ms; sustained fast motion past this is a swipe */
 #define TRAIL 7.0
 static double path_x[1024], path_y[1024], path_t[1024];
 static int npath, swiping, moving, jumped, nfast;
@@ -500,9 +491,9 @@ static void start_swipe(const char *why) {
 	trail_sent = trail_held = 0;
 	for (int i = 1; i < npath; i++) trail_seg(i);
 }
-/* The trail goes out as the touches come, never waiting. With kb_trail_pace (the Kindle Basic) the part of it
+/* The trail goes out as the touches come, never waiting. With kb_trail_pace (Kindle Basic 2024) the part of it
  * that lands on an update still inking (the last segment's joint, the start key's press) waits for that update
- * and goes when it has (ui.c update_free): its panel flashed keys black when updates landed on inking ones. */
+ * and goes when it finishes (ui.c update_free): its panel flashes keys black when updates land on inking ones. */
 void kb_flush(void) {
 	if (rect_empty(trail)) return;
 	if (kb_trail_pace) trail_held += update_free(trail, WF_A2);
@@ -516,8 +507,8 @@ static void end_swipe(void) {
 	KbOut o = {.action = KB_SWIPE, .pick = -1, .px = path_x, .py = path_y, .pt = path_t, .npath = npath, .shift = shift};
 	if (shift == 1) shift = 0;
 	kb_draw();   /* the trail goes */
-	/* (the keys only: the trail never reaches the strip, and the strip's DU with the swiped word's alternatives came
-	 * straight after this, onto cells that had just begun a GC16: 2026-11-15) */
+	/* refresh the keys only: the trail never reaches the strip, and the strip's DU update for the swiped word's
+	 * alternatives follows immediately and would otherwise collide with this GC16 */
 	update(drect(0, KB_Y, DW, KB_H), WF_GC16, 0);
 	trail = (Rect){0, 0, 0, 0};
 	emit(&o);

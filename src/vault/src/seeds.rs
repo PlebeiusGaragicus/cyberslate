@@ -1,7 +1,7 @@
 //! Bitcoin Seeds mechanics (BIP-39 / BIP-84):
 //! - Wordlist, random generation, SeedSigner-compatible dice (50/99 rolls) & coin flips (128/256 bits),
 //!   final-word checksum calculator, mnemonic check.
-//! - HARD SECURITY RULE (proposal §15 Q2): mainnet Bitcoin seed words are NEVER stored in the vault.
+//! - HARD SECURITY RULE: mainnet Bitcoin seed words are NEVER stored in the vault.
 //!   - Testnet seed words may be saved inside the encrypted vault.
 //!   - Watch-only xpubs (xpub/ypub/zpub mainnet, tpub/upub/vpub testnet) may be saved on any network.
 //!   - Mainnet seed generation runs ephemerally (returned once to a trusted C screen to write down, never saved).

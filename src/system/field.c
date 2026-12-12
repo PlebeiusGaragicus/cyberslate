@@ -1,9 +1,8 @@
 /*
- * field.c — one line of text typed in (a URL, a login, a password, a place): apps_field (rossini.h) pushes field_screen,
- * the editor in its plain mode (no autocorrect, no capitals, no suggestions), [‹] (not saved) and Save (DONE called
- * with the text, its ends trimmed, tabs and new lines as spaces). Cut from app_apps.c (2026-11-13) so Bitchit's Night
- * Shift can ask for its location without the CyberSlate's Apps. apps_note_field (2026-11-16, ticket #60): words, not a
- * login: the keyboard's suggestions, autocorrect and a capital at a sentence's start (a bookmark's note).
+ * field.c — single-field text input screen (URL, login, password, location, or note):
+ *   apps_field       pushes field_screen in plain editor mode (no autocorrect, capitals, or suggestions); Save calls
+ *                    DONE with the text trimmed and tabs/newlines collapsed to spaces; [‹] cancels without saving.
+ *   apps_note_field  same screen in prose mode (suggestions, autocorrect, and sentence capitalization enabled).
  */
 #include <stdio.h>
 #include <stdlib.h>

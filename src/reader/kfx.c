@@ -1,9 +1,9 @@
 /*
  * kfx.c — the text of a DRM-free KFX book as HTML documents, for ingest.c (like mobi.c).
  *
- * KFX is what Send to Kindle delivers now (personal documents, "CONT" files under
- * documents/Downloads/Items01/). Store purchases are encrypted ("\xeaDRMION\xee"):
- * refused. Learnt from the Oasis's books (2026-10-15, NOTES.md):
+ * KFX is Send to Kindle's personal-document format ("CONT" files under
+ * documents/Downloads/Items01/). Store purchases are encrypted ("\xeaDRMION\xee")
+ * and refused. Binary layout:
  *
  *   container  "CONT", u16 version, u32 header length, u32+u32 container info
  *              (an Ion struct: $413/$414 = the entity index's offset/length)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/localsend-test.py — the LocalSend receiver (src/system/localsend_serve.c, the spike of 2026-12-08) on the Mac
+tools/localsend-test.py — the LocalSend receiver (src/system/localsend_serve.c) on the Mac
 against a sender made here, shaped like LocalSend's (protocol v2 over plain HTTP):
   1. /info and /register say who it is (alias, version, fingerprint, protocol http);
   2. prepare-upload gives a session and a token per file; a second sender meanwhile: 409;
@@ -19,7 +19,7 @@ As the overlay runs it (no --accept-all; --kinds audio,image --max-files 2 --pin
  12. nothing in it wanted: 403 and `none`; a text when texts weren't asked for: the same;
  13. five wrong PINs: 429 from then on.
 The multicast side (224.0.0.167:53317) is not tried here (--if none: it announces nothing): the port is the Mac's own
-LocalSend's when that runs, and a test shouldn't show up in the phones nearby (it did, 2026-12-08).
+LocalSend's when that runs, and a test shouldn't show up on nearby phones.
 Usage: python3 -I tools/localsend-test.py [BUILD_DIR/rossini-host]
 """
 import hashlib, http.client, json, os, shutil, socket, subprocess, sys, tempfile, time

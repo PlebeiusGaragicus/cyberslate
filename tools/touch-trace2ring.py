@@ -1,4 +1,4 @@
-# touch.txt (the Basic's touch recorder) → a kinput ring log on the PW2 canvas, timed by X's event time
+# touch.txt (the Basic's touch recorder) → a kinput ring log on the 758×1024 design canvas, timed by X's event time
 import sys
 k = 758 / 1072
 for line in open(sys.argv[1]):

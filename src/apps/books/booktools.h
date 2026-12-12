@@ -1,7 +1,7 @@
 /*
  * booktools.h — a book (the Reader's ingest cache) as files an LLM can read:
  * toc.md and ch/NN-slug.md, one paragraph per line; and the tools BookChat gives
- * the model (docs/proposal-book-chat.md, after the user's PlebChat).
+ * the model.
  */
 #ifndef KAPPS_BOOKTOOLS_H
 #define KAPPS_BOOKTOOLS_H

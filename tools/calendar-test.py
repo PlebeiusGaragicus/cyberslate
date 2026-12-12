@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/calendar-test.py — Calendar as a Python app (rossini/pyapps/calendar; the C app_agenda.c, app_event.c,
-app_today.c until 2026-11-30) by real touches on the Mac, against a local server that stands for the calendars' feeds
+tools/calendar-test.py — Calendar (rossini/pyapps/calendar) by real touches on the Mac, against a local server that
+stands for the calendars' feeds
 and the Google script:
   1. it opens on the tab kept (data/view), its events read by rossini (app.ical)
   2. as it opens with feeds an hour old it fetches them, each by its secret address's name (never the address):

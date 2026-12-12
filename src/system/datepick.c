@@ -1,11 +1,8 @@
 /*
- * datepick.c — dates for the screens, shared by the CyberSlate and Bitchit (2026-11-13: cut from app_todo.c, the
- * To-do's, so Bitchit's Journal has them without the To-do):
+ * datepick.c — date formatting and overlay date/time pickers shared across screens:
  *   date_label  "Today", "Tomorrow", "Yesterday", "Friday" (this week), "Fri, Oct 31", "Oct 31, 2027";
- *   date_pick   a month that pops up over the screen (an overlay) and sets a YYYY-MM-DD: a To-do's due date, New
- *               event's day, a Journal entry's day;
- *   time_pick   a time of day the same way (hours, AM/PM, five minutes): Calendar's New event (app_event.c's own
- *               until 2026-11-30; a Python app asks with app.timepick).
+ *   date_pick   a month overlay that sets a YYYY-MM-DD (To-do due date, New event day, Journal entry day);
+ *   time_pick   a time-of-day overlay (hours, AM/PM, five-minute steps) for Calendar and Python apps (app.timepick).
  * Local time; noon keeps day arithmetic clear of DST (as todo_store.c's todo_noon_of, which the To-do's files use).
  */
 #include <math.h>
@@ -82,7 +79,7 @@ static void month_step(int d) {
 	pm_mon += d;
 	if (pm_mon < 0) pm_mon = 11, pm_year--;
 	if (pm_mon > 11) pm_mon = 0, pm_year++;
-	redraw_overlay();   /* (the card alone: the whole screen was refreshed for a month's step) */
+	redraw_overlay();   /* refresh only the card, not the whole screen */
 }
 static void date_draw(void) {
 	round_rect(POP_X, POP_Y, POP_W, POP_H, 22, WHITE);
@@ -152,7 +149,7 @@ static void date_event(const Ev *e) {
 Screen date_pick_screen = {.name = "date_pick", .enter = date_enter, .draw = date_draw, .event = date_event, .overlay = 1,
 			   .area = pop_area, .blur = 1};
 
-/* ---- a time: hours, AM/PM, five minutes, over the screen (app_event.c's card, 2026-10-29; here for any screen) --- */
+/* ---- a time: hours, AM/PM, five minutes, as an overlay card ----------------------------------------------------- */
 #define TP_X (MARGIN - 6)
 #define TP_W (DW - 2 * MARGIN + 12)
 #define TP_Y 170.0

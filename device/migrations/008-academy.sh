@@ -1,9 +1,8 @@
 #!/bin/sh
-# rossini/migrations/008-academy.sh — the Academy's id is "academy"; a Kindle that had it as "plato" has its lessons,
-# its key grant and its Hidden apps line under that name: each is moved to the new one. Run once on the Kindle by the
-# deploy's swap, our app closed. It moves and never overwrites: a thing whose new place is taken stays where it was,
-# and is named. The old program folder (pyapps/plato, which a deploy never deletes) is removed once the new one is
-# there, or Apps would show two Academies.
+# rossini/migrations/008-academy.sh — migrates devices with legacy "plato" paths to the Academy's "academy" id:
+# moves its data folder, key grant, and hidden.conf entry, and removes pyapps/plato once pyapps/academy is installed
+# (a deploy never deletes pyapps folders, so leaving it would show two Academies in Apps). Run once on the Kindle
+# by the deploy's swap, our app closed. Moves and never overwrites; existing targets are left untouched and logged.
 H=/mnt/us/rossini
 S=${ROSSINI_SECRETS:-/var/local/rossini}
 mv1() {   # mv1 FROM TO: FROM moved to TO, if FROM is there and TO isn't

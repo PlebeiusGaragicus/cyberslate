@@ -1,5 +1,5 @@
 /*
- * tone_synth.c — the instrument's sounds, made as they play (2026-12-03; tone_synth.h). 44.1 kHz mono floats.
+ * tone_synth.c — the instrument's sounds, made as they play (tone_synth.h). 44.1 kHz mono floats.
  *
  * A voice is one of the waves below with its envelope, gliding to a new pitch or loudness in ~15 ms (a finger sliding
  * across the screen bends the note, no steps heard). Held voices (ts_on/ts_off) belong to the app; one-shots (ts_note)

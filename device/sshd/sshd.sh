@@ -1,51 +1,49 @@
 #!/bin/sh
-# sshd.sh — SSH server on Wi-Fi WITHOUT kapps: a standalone copy of the logic in
-# kapps/apps/ssh.sh, for Kindles that should get SSH only (the Kindle Basic 2024).
+# sshd.sh — standalone Dropbear SSH server on Wi-Fi for the CyberSlate (Kindle Basic 2024).
 #
 #   sh /mnt/us/sshd/sshd.sh start|stop|toggle|ip   (toggle: on if off, off if on; custom name: $DIR/name, default cyberslate-xxxx)
 #   sh /mnt/us/sshd/sshd.sh button   (internal) the power-button watcher started by `start`
-#   KSSH_IDLE=SECS sh /mnt/us/sshd/sshd.sh start   also stops after SECS with no SSH login (`idle`, below)
+#   KSSH_IDLE=SECS sh /mnt/us/sshd/sshd.sh start   also stops after SECS with no SSH login (`watch`, below)
 #
-# Lives in /mnt/us/sshd/ with dropbearmulti and authorized_keys (this folder in the repo).
-# The CyberSlate's SSH screen and status panel call it (and the PW4's "SSH: start" / "SSH: stop" scriptlets).
+# Lives in /mnt/us/sshd/ with dropbearmulti and authorized_keys.
+# Called by the CyberSlate's SSH screen and status panel (and by standalone Library scriptlets).
 #
-# Same rules as the kapps version:
+# Rules:
 #   - public-key login only (password login is compiled out of this dropbear)
 #   - port 2222, opened in the firewall only while sshd runs
 #   - turns Wi-Fi on if there's no address yet (com.lab126.cmd wirelessEnable 1; waits ≤ 20 s)
 #   - keeps the Kindle awake while it runs, and stops itself after 2 hours
 #   - sleeping turns it off: the keep-awake hold (preventScreenSaver) makes powerd ignore the
-#     power button, so a watcher listens for the HAL's event instead (on this Kindle a udev rule,
+#     power button, so a watcher listens for the HAL's event instead (a udev rule,
 #     /lib/udev/bin/notifyUserTrigger, sends `com.lab126.hal powerButtonPressed` for the PMIC's
 #     key): a tap while awake stops SSH and presses for powerd, so the Kindle sleeps (and our
-#     apps close). A press that woke the Kindle only stops SSH. (As kapps/apps/ssh.sh, 2026-10-17.)
-#     A hold is left to Amazon (its restart menu): pwrkey tells a tap from a hold (2026-10-30, sshd/pwrkey.c).
-#     While Podcasts or Audiobooks plays on the Kindle Basic (their sleep screen, 2026-11-08), /var/run/rossini-powerkey holds its pid: the
-#     tap is the app's (SSH stays on), and a stop leaves the keep-awake hold, which the app needs too.
-#   - the Mac finds it as cyberslate-xxxx.local (NAME, from /proc/usid): kmdns, our mDNS responder, runs with SSH and
-#     answers for that name only; UDP 5353 is opened in the firewall only meanwhile (2026-10-30)
+#     apps close). A press that woke the Kindle only stops SSH.
+#     A hold is left to Amazon (its restart menu): pwrkey tells a tap from a hold (sshd/pwrkey.c).
+#     While Podcasts or Audiobooks plays on its sleep screen, /var/run/rossini-powerkey holds its pid:
+#     the tap belongs to the player (SSH stays on), and stopping SSH leaves the keep-awake hold intact.
+#   - mDNS discovery as cyberslate-xxxx.local (NAME, from /proc/usid): kmdns runs with SSH and
+#     answers for that name only; UDP 5353 is opened in the firewall only while it runs
 #   - nothing runs at boot
-#   - "Back on after sleep" (the Kindle Basic's SSH app, 2026-11-10): while /mnt/us/sshd/on-wake exists, rossini's
-#     sleep daemon (rossini/src/system/sleepscreen.c) runs `KSSH_IDLE=600 sshd.sh start` at every wake (outOfScreenSaver).
-#     With KSSH_IDLE the watchdog is `sshd.sh idle`: SSH stops when no one has been logged in for KSSH_IDLE seconds
-#     (a bump in a bag then costs minutes awake, not 2 hours), and after 2 h as always.
-#   - SSH on when the Kindle went to sleep comes back at the wake (the Kindle Basic, 2026-11-11, the user: "it should
-#     return to its previous state"): a stop FOR A SLEEP (the button's tap while awake, or `KSSH_SLEEP=1 sshd.sh stop`:
-#     the player's paused sleep) leaves $RESUME (RAM); rossini's sleep daemon starts SSH at the wake while it's there
-#     (with KSSH_IDLE=600, as "Back on after sleep"), and removes it. Any start or a plain stop removes it.
-#   - "Stay on" (the CyberSlate's SSH app, 2026-11-15, the user: "a mode where it will always turn back on SSH and not
-#     turn it off if I'm in dev mode"): while $DIR/stay-on exists nothing here stops SSH by itself (no 2 h, no idle
-#     stop: the watchdogs look at the file when their time comes, so the switch works on a running SSH); rossini's
-#     sleep daemon starts it at every wake and at its own start. The power button still sleeps the Kindle.
-#     Since 2026-11-21 (docs/plan-power.md): Stay on holds the Kindle awake only while a login is live or was in the last
-#     30 min (SSH runs on, the hold let go), and goes by itself after 24 h with no login (SSH stopped with it). A login
-#     is seen by the watchdog every 30 s: a connection (a child of dropbear) or one that ended since (dropbear's reaped
-#     children's CPU, /proc/PID/stat 16-17, moved: tools/kssh's commands last a second or two); it writes $LASTLOGIN.
-# Host keys: /var/local/kssh (same as kapps, so the Mac's known_hosts stays valid).
+#   - "Back on after sleep": while /mnt/us/sshd/on-wake exists, rossini's sleep daemon
+#     (rossini/src/system/sleepscreen.c) runs `KSSH_IDLE=600 sshd.sh start` at every wake (outOfScreenSaver).
+#     With KSSH_IDLE set, the watchdog stops SSH after KSSH_IDLE seconds with no login (so an accidental wake
+#     costs minutes awake, not 2 hours), and still enforces the 2 h cap.
+#   - Resume after sleep: if SSH was on when the Kindle went to sleep, it returns on wake. A stop for sleep
+#     (power-button tap while awake, or `KSSH_SLEEP=1 sshd.sh stop` from a paused player) leaves $RESUME in RAM;
+#     rossini's sleep daemon restarts SSH on wake with KSSH_IDLE=600 and removes $RESUME. Any start or plain
+#     stop removes $RESUME.
+#   - "Stay on": while $DIR/stay-on exists, the watchdog does not auto-stop SSH at 2 h or KSSH_IDLE (checked
+#     dynamically so toggling works on a running SSH), and rossini's sleep daemon starts SSH on every wake and
+#     at startup. The power button still sleeps the Kindle. Stay on holds the Kindle awake only while a login is
+#     active or was seen in the last 30 min (releasing preventScreenSaver otherwise while SSH keeps running), and
+#     turns itself off (stopping SSH) after 24 h with no login. The watchdog checks every 30 s for an active
+#     dropbear child or a change in dropbear's reaped-children CPU ticks (/proc/PID/stat fields 16-17, catching
+#     short commands) and updates $LASTLOGIN.
+# Host keys: /var/local/kssh (persisted across runs so known_hosts stays valid).
 # Log + status (readable over MTP): /mnt/us/sshd/ssh.txt and /mnt/us/sshd/STATUS.txt.
 #
-# Written for an unknown BusyBox (this one has no --list): no stat, and the
-# auto-stop timer detaches with whatever exists (start-stop-daemon, setsid, nohup).
+# Written for minimal BusyBox (no --list, no stat): the watchdog detaches with whichever of
+# start-stop-daemon, setsid, or nohup is available.
 
 DIR=/mnt/us/sshd
 DB=$DIR/dropbearmulti
@@ -205,20 +203,18 @@ start_sshd() {
 	iptables -I INPUT -p tcp --dport $PORT -j ACCEPT 2>>"$LOG"
 	if [ -x $DIR/kmdns ]; then   # NAME.local for the Mac (mDNS: multicast UDP 5353)
 		iptables -I INPUT -p udp --dport 5353 -j ACCEPT 2>>"$LOG"
-		# one responder only (2026-11-16: two starts 5 s apart each left one running, the first's an orphan its
-		# pid file no longer named, so no stop reached it): any already running goes first
+		# Ensure only one responder runs: clear any orphaned kmdns whose pid file was overwritten by rapid restarts
 		killall kmdns 2>/dev/null
 		detach $MDNSPID $DIR/kmdns $NAME "$LOG"
 	fi
 	keep_awake 1
 	# the watchers run from a RAM copy (/var is tmpfs: nothing held open on the storage)
 	cp $DIR/sshd.sh /var/run/kssh-button.sh
-	# the watchdog (one for every start since 2026-11-21): auto-stop after MAX_SECS (or KSSH_IDLE with no login), logins
-	# recorded, Stay on's rules; detached so it survives the scriptlet runner
+	# Watchdog: enforces MAX_SECS (or KSSH_IDLE with no login), records logins, and applies Stay on rules;
+	# detached so it survives the scriptlet runner
 	[ -n "$KSSH_IDLE" ] && echo "$KSSH_IDLE" > $IDLEFILE
 	detach $WDPID /bin/sh /var/run/kssh-button.sh watch "${KSSH_IDLE:-0}"
-	# the power-button watcher. KSSH_NO_BUTTON=1: an app that owns the power button itself (ourside/ourside.sh)
-	# starts SSH without it.
+	# Power-button watcher. KSSH_NO_BUTTON=1 skips it when the caller owns the power button itself.
 	[ -n "$KSSH_NO_BUTTON" ] || detach $BTNPID /bin/sh /var/run/kssh-button.sh button
 
 	date +%s > $STARTED
@@ -252,7 +248,7 @@ stop)
 	if [ -n "$KSSH_CARD" ]; then card "SSH" "Stopped." "" "Back to the Library in 3 seconds."; sleep 3; uncard; fi
 	;;
 ip) ipaddr ;;
-toggle)   # (the credit chits' Library item "SSH on / off", 2026-11-12) on if it's off, off if it's on
+toggle)   # on if off, off if on
 	if [ -f $PIDFILE ] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; then exec sh $DIR/sshd.sh stop; else exec sh $DIR/sshd.sh start; fi
 	;;
 watch)   # (internal) the watchdog: $2 = KSSH_IDLE's seconds (0: none). Every 30 s: a login seen → $LASTLOGIN; Stay on:
@@ -290,18 +286,17 @@ watch)   # (internal) the watchdog: $2 = KSSH_IDLE's seconds (0: none). Every 30
 	done
 	;;
 button)
-	# pwrkey's key device, by name: the Basic's bd71828-pwrkey (event0, its default), the PW4's bd71827-power, the Oasis 3's
-	# max77796-key (their snvs-powerkey never reports a press; 2026-11-14)
+	# pwrkey's key device, by name: Basic bd71828-pwrkey (event0 default), PW4 bd71827-power, Oasis 3
+	# max77796-key (snvs-powerkey never reports a press)
 	if [ -z "$PWRKEY_DEV" ]; then
 		k=$(awk '/^N: Name=/ { n = tolower($0) } /^H: Handlers=/ && n ~ /bd71828-pwrkey|bd71827-power|max77796-key/ {
 			for (i = 2; i <= NF; i++) if ($i ~ /^event[0-9]+$/) { print $i; exit } }' /proc/bus/input/devices 2>/dev/null)
 		[ -n "$k" ] && export PWRKEY_DEV=/dev/input/$k
 	fi
 	while [ -f $PIDFILE ]; do
-		# exit 0 = the event, 255 = the 60 s timeout. (5.19.6 prints nothing for a single event — only
-		# -m prints names — so this goes by the exit status; the Oasis printed it. 2026-10-29)
-		# a hold is Amazon's (its restart menu), only a tap is ours (2026-10-30: holding power put the Kindle to
-		# sleep): pwrkey tells them apart (the HAL's event comes ~4 s after the key for a hold), logs holds
+		# exit 0 = event, 255 = 60 s timeout (5.19.6 prints nothing for a single event without -m, so check exit status).
+		# A hold belongs to Amazon (restart menu), only a tap is ours: pwrkey tells them apart (for a hold, the HAL
+		# event arrives ~4 s after the key press) and logs holds.
 		if [ -x $DIR/pwrkey ]; then $DIR/pwrkey watch 60 >>"$LOG" 2>&1
 		else lipc-wait-event -s 60 com.lab126.hal powerButtonPressed >/dev/null 2>&1; fi
 		rc=$?

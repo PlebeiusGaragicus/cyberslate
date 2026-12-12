@@ -88,9 +88,9 @@ static unsigned long long bad_ver(const PyApp *a) {
  * marks it (.pyapp in it). A folder of that name with no mark is something else's (config/, bin/, another program's
  * files): never given to an app, which then doesn't start. On the Kindle KAPPS_HOME is /mnt/us/rossini */
 int pa_checking;   /* (`rossini app-check`: the newest version run once to see that it starts; nothing marked or kept) */static char crash_app[40], crash_tb[3200], crash_ev[320];   /* (the last crash an app told: crash_ticket) */
-int pa_check_closed;  /* (… and it asked to be closed: said in the check's answer, nothing closed) *//* (a check's: KAPPS_HOME/.check/ID, emptied before each check. A checked app never sees its real data: what it draws
- * goes to a model, and a check's taps press its buttons; the user, 2026-12-01: "a sandboxed version without real
- * data - these apps might have important information in them") */
+int pa_check_closed;  /* (app-check: app requested close; reported in check output without closing anything) */
+/* App-check runs against an empty sandboxed data folder (KAPPS_HOME/.check/ID), never the app's real data, because
+ * check output and screenshots are sent to a model and simulated taps press its buttons. */
 int pa_sandboxed(void) {   /* (the check itself, and the processes it starts: `pyapp-exec` makes the app's namespace,				   * and must bind the check's folder there, not the real one; ROSSINI_APP_CHECK says so) */
 	static int env = -1;
 	if (env < 0) env = getenv("ROSSINI_APP_CHECK") != NULL;
@@ -108,8 +108,7 @@ void pa_data(const char *id, char *p, size_t n) { snprintf(p, n, pa_sandboxed() 
  * grant (SECRETS/grants/ID "reads=ID2 …": the user's word, root's file) other apps' data folders, read-only. Nothing
  * else of /mnt/us exists for it: not the Journal, not another app's files, not what root runs */
 const char *pa_py_find(void) {	const char *py = getenv("ROSSINI_PYTHON");
-	/* (/mnt/base-us: the ext4 under /mnt/us's FUSE, the same files: the interpreter and its library read without the FUSE
-	 * start in 0.12 s instead of 0.28; NOTES 2026-11-29) */
+	/* Prefer /mnt/base-us (underlying ext4 beneath /mnt/us FUSE): bypassing FUSE cuts Python startup from ~0.28 s to ~0.12 s */
 	static const char *const TRY[] = {"/mnt/base-us/python3/bin/python3.14", "/mnt/us/python3/bin/python3.14",
 					  "/opt/homebrew/bin/python3.14", "/usr/local/bin/python3.14"};
 	for (size_t i = 0; !py && i < sizeof(TRY) / sizeof(TRY[0]); i++)
@@ -117,9 +116,8 @@ const char *pa_py_find(void) {	const char *py = getenv("ROSSINI_PYTHON");
 	return py ? py : "python3";
 }
 static int mf_flag(const char *b, const jtok *t, const char *key, int def);
-/* a core app whose app.json says "builder": 1 (the Vibe code app) may write the vibe-coded apps: KAPPS_DIR/vibe is in
- * its namespace, writable (2026-11-30, docs/proposal-vibe-apps.md). Asked of pyapps/ID/app.json alone, which only a
- * deploy writes: nothing in vibe/ can say it of itself */
+/* Core-only manifest check for app builders ("builder": 1 in pyapps/ID/app.json, e.g. Vibe code): grants writable
+ * access to KAPPS_DIR/vibe in its mount namespace. Never read from vibe/ so a vibe-coded app cannot grant itself this. */
 /* core-only manifest check for Cashu vault access ("vault": 1 in pyapps/ID/app.json — never vibe/) */
 static int pa_vault(const char *id) {
 	char p[800];
@@ -342,13 +340,13 @@ char *pa_slurp_beneath(const char *root, const char *path, long max) {   /* a fi
 	if (b) b[k] = 0;
 	return b;
 }
-/* ---- Markdown for an app (slate's d.rich, app.rich_cuts; 2026-12-02): rich.c's layout of a text at a width and size,
- * kept for the frames that draw it again (a chat's answers are measured, then drawn at every frame) */
+/* ---- Markdown layout cache for Python apps (slate's d.rich, app.rich_cuts): caches rich.c layouts by text hash,
+ * width, font size, and style so repeated draws reuse the same layout. */
 #define RC_N 32
 static struct { uint64_t h; double w, pt; int style; Rich *r; unsigned used; } rc[RC_N];
 static unsigned rc_tick;
-/* STYLE (slate's RICH_*, 2026-12-03: kit.ArticleScreen's Aa): 1 serif, 2 justified, 4 tight lines, 8 loose; 16 × bold
- * (0–4) is the drawing's, not the layout's (text_bold: the advance is the same) */
+/* STYLE bitmask (slate's RICH_*): 1 serif, 2 justified, 4 tight lines, 8 loose; bits 4..6 carry text_bold (0–4),
+ * applied only at draw time since advance widths are unchanged. */
 static const double RC_SPACING[] = {1.18, 1.05, 1.4, 1.18};
 static Rich *pa_rich(const char *md, double w, double pt, int style) {
 	uint64_t h = 1469598103934665603ULL;
@@ -365,10 +363,10 @@ static Rich *pa_rich(const char *md, double w, double pt, int style) {
 	rc[old].r = rich_layout(md, &o), rc[old].h = h, rc[old].w = w, rc[old].pt = pt, rc[old].style = style, rc[old].used = ++rc_tick;
 	return rc[old].r;
 }
-/* app.add_audiobook (2026-12-03, docs/proposal-youtube-audio.md): a file an app made (YouTube's audio) handed to
- * Audiobooks, which no app's namespace reaches. FILE: a bare name at the top of its data folder (no '/', not hidden),
- * an audio file Audiobooks plays; NAME: the book's (made a folder's name here again). Moved (renamed: the same /mnt/us),
- * else copied from the file opened beneath the data folder; a link is never followed. The library looks again. */
+/* app.add_audiobook: move an audio file created by an app into Audiobooks (which sits outside every app's mount
+ * namespace). FILE must be a plain filename at the top of the app's data folder with a supported audio extension;
+ * NAME is sanitized into the book folder name. Renamed when on the same filesystem, otherwise copied via open_beneath
+ * without following symlinks, then triggers a library rescan. */
 static void book_name(const char *in, char *o, size_t n) {
 	size_t k = 0;
 	for (const unsigned char *c = (const unsigned char *)in; *c && k + 1 < n; c++) {
@@ -429,9 +427,9 @@ static int add_audiobook(PyApp *a, const char *file, const char *name, char *dst
 	audiobooks_added();
 	return 1;
 }
-/* ---- device_books / import_book (2026-12-09): first-party apps (the Academy) list DRM-free books (.epub/.txt/.md)
- * in /mnt/us/documents (or KAPPS_HOME/documents on the Mac) and copy one user-chosen book into app.data/imports/
- * without opening the mount jail. Sandboxed checks and vibe apps get nothing. */
+/* ---- device_books / import_book: core apps (e.g. the Academy) can list DRM-free books (.epub/.txt/.md) in
+ * /mnt/us/documents (or KAPPS_HOME/documents on Mac) and copy a user-chosen book into app.data/imports/ without
+ * exposing /mnt/us/documents to the mount jail. Sandboxed checks and vibe apps get nothing. */
 static const char *book_ext_ok(const char *name) {
 	const char *dot = strrchr(name, '.');
 	if (!dot) return NULL;
@@ -610,8 +608,8 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			char *s = json_strdup(l, t, x3);
 			double b = 0;
 			Rich *r = s ? pa_rich(s, NUM(x0), NUM(x1), (int)NUM(x4)) : NULL;
-			double *ys = r ? malloc(sizeof(double) * ((size_t)rich_pieces(r) + 1)) : NULL;   /* (every line's top if STEP asks: a top a word at most;
-												 * 96 at most until 2026-12-03 cut an article's last 25 pages into its 9th) */
+			double *ys = r ? malloc(sizeof(double) * ((size_t)rich_pieces(r) + 1)) : NULL;   /* sized to rich_pieces + 1
+												 * (at most one break per word) so long articles never truncate */
 			int n = ys ? rich_breaks(r, NUM(x2), ys, rich_pieces(r) + 1) : 0;
 			rich_extent(r, NULL, &b);
 			free(s);
@@ -635,8 +633,8 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			}
 			json_put(&o, &ol, &oc, "]", 1);
 			continue;
-		} else if (!strcmp(f, "rich_words") && x4 >= 0) {   /* [w, pt, md, y0, y1, style]: the words from y0 to y1 (2026-12-03:
-								     * the sentence being read aloud underlined): [[x, y, w, h, sep, text], …] */
+		} else if (!strcmp(f, "rich_words") && x4 >= 0) {   /* [w, pt, md, y0, y1, style]: words in [y0, y1] for
+								     * read-aloud underlining: [[x, y, w, h, sep, text], …] */
 			char *s = json_strdup(l, t, x2);
 			Rich *r = s ? pa_rich(s, NUM(x0), NUM(x1), (int)NUM(x5)) : NULL;
 			int cap = r ? rich_pieces(r) + 1 : 0;
@@ -1243,12 +1241,11 @@ static void on_line(char *l) {
 	}
 }
 
-/* ---- the warm Python (2026-11-29, the user: "a small performance degredation with opening apps"): `rossini
- * pyapp-zygote` (the memory cap, logs/pyapp-zygote.txt) runs py/zygote.py, which imports the SDK and the
- * standard library an app leans on, then waits. An app's start sends it the app's id and folder and three fds (the
- * app's stdin and stdout pipes, its log) over a socket; it forks, and the child is the app: ~10 ms instead of a whole
- * Python start. Started a second after rossini, and again if it ends; py/ changed (a deploy): started anew, that open
- * cold. Not in `rossini shot` (the pictures' runs stay as they were). Anything wrong with it: the cold start, as before */
+/* ---- warm Python zygote: `rossini pyapp-zygote` (with memory cap, logging to logs/pyapp-zygote.txt) runs py/zygote.py,
+ * pre-imports the SDK and standard library, and waits on a Unix datagram socket. Launching an app sends its id, dir,
+ * and fds (stdin/stdout pipes, log, and mount-namespace fd on device) over SCM_RIGHTS; the forked child starts in
+ * ~10 ms instead of a cold Python startup. Restarts automatically if it exits or if py/ changes; skipped in `rossini shot`
+ * (KAPPS_SHOT), and any failure falls back to a cold `pyapp-exec` start. */
 static int zfd = -1, zready;
 static pid_t zpid;
 static unsigned long long zver;
@@ -1413,10 +1410,9 @@ static void late_kills(void) {   /* (a warm one that didn't go on SIGTERM: SIGKI
 
 /* ---- starting, ending, falling back ------------------------------------------------------------------------------ */
 static void pa_poll_all(void);
-int pa_start(PyApp *a, const char *goto_names);void pa_ws_close_all(PyApp *a);void pa_turn_close_all(PyApp *a);int pa_turns_running(void);int pa_turns_of(const PyApp *a);/* A crash files a ticket by itself (2026-12-05, the user: "app crashes should automatically create a 'ticket' on the
- * system"): Vibe code's (app_vibecode.c's vibecode_crash), with the traceback the app sent ({"c":"crash"}, kept here
- * till its end) and the screen as it was, if the app was in front; the same crash again while its ticket is open is
- * not filed twice. Never for a check's sandboxed run */
+int pa_start(PyApp *a, const char *goto_names);void pa_ws_close_all(PyApp *a);void pa_turn_close_all(PyApp *a);int pa_turns_running(void);int pa_turns_of(const PyApp *a);
+/* Automatically file a crash ticket (tickets_crash) with the app's traceback (from {"c":"crash"}) and a screenshot if
+ * it was in front; duplicate open tickets for the same crash are deduplicated. Skipped for sandboxed app-check runs. */
 static void crash_ticket(PyApp *a) {
 	if (pa_checking || pa_sandboxed()) return;
 	int mine = !strcmp(crash_app, a->id) && a->crashed;
@@ -1474,10 +1470,8 @@ static void pa_ended(PyApp *a) {   /* the process is gone */
 	frame_clear(a);
 	if (a->visible && top_base() == a->screen) redraw(RD_FAST);
 }
-static void pa_poll(PyApp *a) {   /* (2026-11-29: `cur` was set to NULL by a poll nested inside one of an app's lines,
-				   * and the rest of what it had sent was dropped: Photos' question after its
-				   * {"c":"wifi"} went unanswered and it hung. Now cur is restored, and the same app's
-				   * lines are never read from inside one of them, which would garble helper.c's buffer) */
+static void pa_poll(PyApp *a) {   /* save/restore `cur` across nested polls and guard against re-entering the same
+				   * app's pipe, which would corrupt helper.c's line buffer or drop trailing lines */
 	if (!a->h.pid || a->in_poll) return;
 	PyApp *was = cur;
 	cur = a, a->in_poll = 1;
@@ -1583,8 +1577,7 @@ void pa_stop(PyApp *a, const char *why) {	if (!pa_alive(a)) return;
 	pa_halt(a);
 	a->state = PA_OFF;
 	frame_clear(a);
-	/* a background sync stopped: over, and failed (pa_ended isn't called for a stop. Until 2026-12-02 sync_busy stayed
-	 * 1 and every later pyapp_sync_now returned at once: Journal's memos waited for Journal to be opened) */
+	/* pa_ended isn't called for an explicit stop, so clear sync_busy here or later pyapp_sync_now calls will skip it */
 	if (a->mode == PA_BG_SYNC) {
 		a->sync_busy = 0, a->sync_res = 0 + 2, a->mode = PA_APP;
 		pa_log(a, "its background sync failed (stopped, %.0f s)", (now_ms() - a->sync_started) / 1000);
@@ -1639,15 +1632,12 @@ void pyapp_tick(void) {
 			continue;
 		}
 		if (!a->visible && a->hidden_at) {
-			/* closed: it ends by itself once it has nothing under way (slate's App.busy). Stopped here only when
-			 * rossini has nothing running for it either: an AI answer, a web request, a transcript, a recording
-			 * (until 2026-11-30 nothing counted, and an app closed while it waited was stopped after 3 s: a voice
-			 * memo left while it was being written would have been lost) */
+			/* Closed apps exit on their own once idle (slate's App.busy). Only reap them here once rossini also
+			 * has no active work on their behalf (recordings, jobs, or streaming LLM turns). */
 			double gone = now_ms() - a->hidden_at;
-			int working = pa_mic_is(a) || pa_ply_holds(a);   /* (a kept player: Music plays on, 2026-12-08) */
+			int working = pa_mic_is(a) || pa_ply_holds(a);
 			for (int j = 0; j < PA_JOBS && !working; j++) working = pa_jobs[j] && pa_jobs[j]->a == a;
-			if (!working) working = pa_turns_of(a);   /* (a model's answer streaming: until 2026-11-30 night this didn't
-				count, and an app closed while its agent worked was stopped after 3 s) */
+			if (!working) working = pa_turns_of(a);   /* streaming LLM turns count as active background work */
 			if (working) a->worked_at = now_ms();
 			double idle = now_ms() - (a->worked_at > a->hidden_at ? a->worked_at : a->hidden_at);
 			if (gone > PA_BG_MAX_MS && !pa_ply_holds(a)) pa_stop(a, "closed and still working after 30 minutes");
@@ -1689,8 +1679,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
 	int nt = json_parse(l, strlen(l), t, cap);
 	if (nt < 2 || t[0].type != J_ARR) return;
 	char op[24], s2[256];
-	static char s1[ED_CAP + 1];   /* (a text op's string: a whole transcript's text_wrap; was 4 KB until 2026-11-30, which cut a
-					 * 9:53 memo's 7,567 characters on screen) */
+	static char s1[ED_CAP + 1];   /* sized to ED_CAP so long text_wrap ops (e.g. full transcripts) don't truncate */
 	if (!S(0, op)) return;
 	switch (op[0]) {
 	case 'i':   /* ["if", "empty"|"text"|"kb_on"|"kb_off", [op…]]: drawn only while it holds (slate's d.when) */
@@ -1743,8 +1732,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
 		if (!strcmp(op, "fill_rect")) fill_rect(N(1), N(2), N(3), N(4), (int)N(5));
 		else if (!strcmp(op, "footer_note")) footer_note(S(1, s1) ? s1 : "");
 		break;
-	case 'g':   /* ["glyph", name, cx, cy, s, g]: one of the system's glyphs (2026-12-03: the Agent's read-aloud head on
-		     * kit.ArticleScreen's Listen, as the Agent has it) */
+	case 'g':   /* ["glyph", name, cx, cy, s, g]: draw a built-in system icon glyph */
 		if (!strcmp(op, "glyph") && S(1, s1)) {
 			static const struct { const char *n; void (*fn)(double, double, double, int); } G[] = {
 				{"speaking_head", icon_speaking_head}, {"agent", icon_agent}, {"bot_head", icon_bot_head}, {"paper", icon_paper},
@@ -1814,9 +1802,8 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
 		if (!strcmp(op, "round_rect")) round_rect(N(1), N(2), N(3), N(4), N(5), (int)N(6));
 		else if (!strcmp(op, "round_frame")) round_frame(N(1), N(2), N(3), N(4), N(5), N(6), (int)N(7));
 		else if (!strcmp(op, "ring")) ring(N(1), N(2), N(3), N(4), (int)N(5));
-		else if (!strcmp(op, "rich")) {   /* ["rich", x, y, w, pt, y0, y1, md, style]: Markdown; its lines from y0 to y1, y0 at
-						   * y. MD up to an op line's length, not s1's 64 KB (2026-12-03: an essay's last ~30 KB cut, so
-						   * its last pages drew nothing: kit.ArticleScreen sends the whole text, a page of it drawn) */
+		else if (!strcmp(op, "rich")) {   /* ["rich", x, y, w, pt, y0, y1, md, style]: render Markdown slice [y0, y1]
+						   * at y. Buffer is PA_LINE_MAX (not s1's ED_CAP) so long articles don't truncate. */
 			static char md[PA_LINE_MAX];
 			int st = json_at(t, 0, 8) >= 0 ? (int)N(8) : 0, tb = text_bold;
 			text_bold = (st >> 4) & 7;
@@ -1872,15 +1859,14 @@ static void frame_editor(PyApp *a) {
 	static jtok t[64];
 	if (json_parse(l, strlen(l), t, 64) < 14) return;
 	char id[64];
-	static char s1[ED_CAP + 1];   /* (the text it opens with: all of it. 4 KB until 2026-11-30, and an entry opened and closed
-					 * was saved cut: the 14:06 memo's words at 4,095 bytes) */
+	static char s1[ED_CAP + 1];   /* sized to ED_CAP so opening a long entry doesn't truncate its text on save */
 #define N(k) strtod(l + t[json_at(t, 0, k)].start, NULL)
 	json_str(l, t, json_at(t, 0, 1), id, sizeof(id));
 	if (a->ed_on && !strcmp(id, a->ed_id)) return;
 	static EdOpts o;
 	o = (EdOpts){.screen = a->screen, .x = N(2), .w = N(3), .pt = N(4), .y = N(5), .bottom = N(6), .bottom_kb = N(7), .fx = N(10),
 		     .fw = N(11), .page_keys = (int)N(12), .plain = (int)N(13), .kb_changed = kb_changed};
-	if (json_at(t, 0, 16) >= 0) o.nostrip = (int)N(15) == 0, o.numpad = (int)N(16);   /* (suggest, keys: 2026-12-07) */
+	if (json_at(t, 0, 16) >= 0) o.nostrip = (int)N(15) == 0, o.numpad = (int)N(16);   /* optional suggest & numpad flags */
 	if (a->ed_on) ed_close();
 	json_str(l, t, json_at(t, 0, 9), s1, sizeof(s1));
 	ed_open(&o, s1, (int)strlen(s1), 0);
@@ -1894,14 +1880,13 @@ static void frame_editor(PyApp *a) {
 	kb_quiet = 0;
 #undef N
 }
-/* ---- the layer: ops the app redraws by themselves as the finger moves (slate's `with d.layer()`; Eyeball's square)
- * A frame's ["L", op] lines are drawn last, over the rest, which is saved first (the scene). A layer update repaints
- * the box the old and the new layer cover from the scene, draws the new layer in it, refreshes it in A2 and waits for
- * the ink: as app_eyeball.c's drag frames did. The app hears {"ev":"layer"} with the times.
- * {"l":"end","nowait":1} (2026-12-02, Journal's recording glyph: five frames a second for as long as a memo, which
- * mustn't hold the loop 160 ms each): the frame is not waited for, and one that would land on ink still wet (ui.h's
- * ink_busy, or sooner than LAYER_PACE after the last, or with a redraw on its way) is not drawn at all, as dictate.c
- * paces its dial: the app hears "drawn":0 and sends its next. */
+/* ---- incremental layer: ops redrawn independently during motion (slate's `with d.layer()`).
+ * ["L", op] lines are drawn last over a saved snapshot of the base frame (`scene`). A layer update restores the union
+ * of the old and new layer bounds from `scene`, draws the new layer ops, refreshes with A2, waits for ink, and replies
+ * with {"ev":"layer"} timing.
+ * {"l":"end","nowait":1} skips waiting for ink (for continuous animations like recording meters that must not block
+ * the loop ~160 ms per frame) and drops frames that would collide with wet ink, LAYER_PACE, or a pending redraw,
+ * replying with "drawn":0. */
 #define LAYER_PACE 170.0
 static double layer_next;   /* no unwaited frame before this */
 static unsigned char *scene;
@@ -2184,8 +2169,8 @@ void pa_event(PyApp *a, const Ev *e) {	if (a->state != PA_RUNNING) {
 /* the trampolines: one set a Python app (PYAPP_SCREEN) */
 static void pa_enter(PyApp *a) {
 	a->visible = 1, a->hidden_at = 0;
-	/* pushed by another screen, not opened from Apps (Screensaver's Photo opens Photos): its close pops just it, back
-	 * there, as the C apps' pop() did (2026-11-29: the Python Photos closed to Apps from there) */
+	/* If pushed over another screen rather than Apps (e.g. Screensaver opening Photos), mark `over` so closing pops
+	 * back to the caller instead of returning to Apps. */
 	Screen *under = screen_under(a->screen);
 	if (under && !prog_is_apps(under)) a->over = 1;
 	const char *g = a->goto_first[0] ? a->goto_first : NULL;
@@ -2309,7 +2294,7 @@ static void manifest_load(PyApp *a) {
 		else if (k >= 0 && t[k].type == J_ARR) a->icon_ops = strndup(b + t[k].start, (size_t)(t[k].end - t[k].start));
 		a->net = mf_flag(b, t, "net", 0), a->notile = !mf_flag(b, t, "tile", 1), a->online = mf_flag(b, t, "online", 0);
 		a->last = mf_flag(b, t, "last", 0), a->util = !a->vibe && mf_flag(b, t, "util", 0);
-		if (a->util) {   /* ("util": 2: the Experiments folder, 2026-12-08) */
+		if (a->util) {   /* "util": 2 places the tile in the Experiments folder */
 			int k = json_get(b, t, 0, "util");
 			if (k >= 0 && t[k].type == J_PRIM && json_int(b, t, k) == 2) a->util = 2;
 		}
@@ -2479,13 +2464,11 @@ int pyapp_goto(const char *name) {
 	return 1;
 }
 
-/* ---- sleep faces (2026-11-29, the user: "some apps should allow for sleep screens … it allows the agent to participate
- * in creating more sleep screens"). An app with `slate.App(…, sleep=Face, sleep_sync=fn)` says so at each start
- * ({"c":"caps"}: KAPPS_HOME/pyapps/ID.caps), and Screensaver offers it. At a sleep, `rossini sleepscreen ID`
- * (sleepscreen.c, a process of its own) starts the app with {"mode":"sleep"}: it draws its face once and ends. That frame
- * is drawn and kept (pyapps/ID.face, its ops); a face that fails (a crash, nothing in PA_FIRST_MS) is drawn from the
- * kept one instead, and with none kept the caller draws Today. At the sleep's wakes, `rossini sleep-sync` runs the app
- * with {"mode":"sleep_sync"} first (Wi-Fi up; its jobs answered here), so the face drawn after it has fresh numbers. */
+/* ---- sleep faces: an app using `slate.App(…, sleep=Face, sleep_sync=fn)` declares its capabilities at start
+ * ({"c":"caps"} → KAPPS_HOME/pyapps/ID.caps) and appears in Screensaver. On sleep, `rossini sleepscreen ID` launches
+ * the app with {"mode":"sleep"} to render one frame and exit, saving its ops to pyapps/ID.face as a fallback if a
+ * future render crashes or times out (if no saved face exists, the caller falls back to Today). On scheduled sleep
+ * wakes, `rossini sleep-sync` runs {"mode":"sleep_sync"} first with Wi-Fi up so the face has fresh data. */
 PyApp *pa_by_id(const char *id) {	for (int i = 0; id && i < npa(); i++)
 		if (!PA[i].gone && !strcmp(PA[i].id, id)) return &PA[i];
 	return NULL;
@@ -2616,12 +2599,12 @@ int pyapp_sleep_sync(const char *id, double ms) {   /* (rossini.h) ID's sleep sy
 	return run_headless(a, PA_SLEEP_SYNC, ms, "its sleep sync");
 }
 
-/* ---- an app's own sync (slate's App(sync=fn), 2026-11-29: the To-do's CalDAV, or any provider the app speaks to) ----
- * The app runs it while it's open, as it likes. The system asks for it too: at a sleep's wakes (`rossini sleep-sync`:
- * pyapp_sync_wait, with no screen) and from a C screen that shows the app's data (Calendar's sync arrows:
- * pyapp_sync_now). While it runs the app says so ({"c":"sync_state"}), so those arrows can turn. */
-static int bg_maybe(const char *id) {   /* a sync of its own, or not known yet (no caps, or caps from before "bg": it is
-					* started once, says what it offers, and ends at once if it has none) */
+/* ---- background app sync (slate's App(sync=fn), e.g. To-do's CalDAV) -----------------------------------------------
+ * The app may run sync while open; the system also triggers it on sleep wakes (`rossini sleep-sync` → pyapp_sync_wait)
+ * and from C screens showing the app's data (pyapp_sync_now). While syncing, the app reports {"c":"sync_state"} so
+ * header sync indicators animate. */
+static int bg_maybe(const char *id) {   /* true if the app declares bg=1 or its caps file is missing / lacks a "bg="
+					* entry (started once to report caps, exiting immediately if it has no sync) */
 	char p[700], b[64] = "";
 	caps_path(id, p, sizeof(p));
 	return read_file(p, b, sizeof(b)) <= 0 || !strstr(b, "bg=") || strstr(b, "bg=1");
@@ -2643,8 +2626,7 @@ void pyapp_sync_now(const char *id) {   /* (rossini.h) now: the running app is a
 	if (a->state == PA_RUNNING && pa_alive(a) && a->mode == PA_APP) { pa_send_json(a, "{\"ev\":\"sync\"}"); return; }
 	if (!(pyapp_sleep_caps(id) & 4) || pa_alive(a)) return;
 	a->mode = PA_BG_SYNC, a->visible = 0, a->sync_ok = 0, a->sync_busy = 1, a->sync_started = now_ms();
-	a->hidden_at = 0;   /* (not "closed": that rule, with the time it was last closed, stopped a sync in its first second
-			     * before it had asked for anything: 2026-12-02 20:58 and 21:57, Journal's memos left without words) */
+	a->hidden_at = 0;   /* clear stale close time so pyapp_tick's idle-close check doesn't kill a freshly started sync */
 	pa_log(a, "its sync, asked for (no screen)");
 	if (!pa_start(a, NULL)) a->mode = PA_APP, a->sync_busy = 0, a->sync_res = 0 + 2;
 }
@@ -2667,15 +2649,11 @@ void pyapp_switch_flip(const char *id, int i) {   /* (rossini.h) switch I turned
 	pa_log(a, "%s %s", nm, on ? "off" : "on");
 	pyapp_sync_now(id);
 }
-/* ---- an app's settings, declared in its code (kit.Settings; 2026-11-30, the user: "I do not want a nested settings on
- * that screen. I just want them displayed"): the app says what they are as it starts ({"c":"settings","fields":[{"key",
- * "kind": "choice"|"model"|"voice"|"switch", "label", "heading", "values": […], "names": […], "default", "note" | "notes": […]}]};
- * a "model" is picked from the system's list of models, whatever that is when the page is drawn; since 2026-12-01
- * "date" (a row that opens the month, with years), "number" ("min", "max", "step": − value +) and "text" (a row
- * that opens a line to type): values of their own, kept as their text)
- * and that is kept (KAPPS_HOME/pyapps/ID.settings, as ID.caps). Apps draws them on the app's page with its own rows and
- * writes what is chosen into ID/settings.conf, the file the app reads; a running app hears {"ev":"setting","key"}.
- * An app never started (or changed since its list was kept) is run once with no screen to say them. */
+/* ---- declared app settings (kit.Settings): displayed directly on the app's long-press page in Apps rather than in a
+ * nested submenu. At startup the app sends {"c":"settings","fields":[...]} with kinds "choice", "model" (populated from
+ * cache/models.txt), "voice", "switch", "date" (opens month picker with years), "number" (min/max/step stepper), or
+ * "text" (single-line editor). The schema is cached in KAPPS_HOME/pyapps/ID.settings; values are stored in
+ * ID/settings.conf, and running apps receive {"ev":"setting","key"}. Uncached or modified apps are probed once headless. */
 static void set_path(const char *id, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.settings", kapps_home, id); }
 static void settings_keep(PyApp *a, const char *l, const jtok *t) {
 	int f = json_get(l, t, 0, "fields");
@@ -2723,8 +2701,8 @@ static int setting_load(const char *id, int i, PySetting *o, char vals[PYSET_MAX
 		if (en >= 0 && t[en].type == J_STR) json_str(b, t, en, o->names[o->n], sizeof(o->names[0]));
 		o->n++;
 	}
-	if (o->kind == 'm') {   /* a model: the Studio's (cache/models.txt: ID \t NAME …, whatever it is now), never Claude's: an
-				 * app's default is always the self-hosted server's (the user, 2026-12-05); Claude only picked per use */
+	if (o->kind == 'm') {   /* self-hosted Studio models from cache/models.txt (ID \t NAME …); Claude models are
+				 * excluded from app defaults and only selected per-use */
 		static char all[64 << 10];
 		snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
 		if (read_file(p, all, sizeof(all)) <= 0) all[0] = 0;
@@ -2743,8 +2721,8 @@ static int setting_load(const char *id, int i, PySetting *o, char vals[PYSET_MAX
 		}
 		if (!def[0]) snprintf(def, sizeof(def), "default");   /* (none chosen: the endpoint's own default, if it lists one) */
 	}
-	if (o->kind == 'v') {   /* a voice (kit.VoicePick, 2026-12-07: Math's lessons): "No voice", then the Studio's (yours
-				 * first), as the Reader's picker lists them; the app's default too while the list lacks it */
+	if (o->kind == 'v') {   /* voice picker (kit.VoicePick): "No voice", then Studio voices (user voices first) as in
+				 * Read Along's picker, plus the app's default if absent from the current list */
 		const char *vid, *vnm;
 		int mine, have_def = !def[0] || !strcmp(def, "none");
 		for (int k = 0; !have_def && studio_voice_at(k, &vid, &vnm, &mine); k++) have_def = !strcmp(vid, def);
@@ -2870,10 +2848,9 @@ int pyapp_sync_state(const char *id, int *busy) {   /* (rossini.h) 1 worked, 0 f
 }
 
 
-/* ---- an app's inbox (2026-11-29): what the system hands an app to file itself (a player's bookmark, a screenshot for
- * Journal), so no C knows the app's own files. KAPPS_HOME/ID/inbox/<ms>-<n>.json, a JSON object each (its "kind" the
- * sender's), files that go with them beside (pyapp_inbox_path); the app takes them in order (slate's App(inbox=fn)) as
- * it starts and on {"ev":"inbox"} while it runs, and deletes what it filed. */
+/* ---- per-app inbox: delivers items from the system or other apps (bookmarks, screenshots, handoffs) without C code
+ * touching app-internal storage. Each item is KAPPS_HOME/ID/inbox/<ms>-<n>.json (with companion files via
+ * pyapp_inbox_path); the app drains them in order via slate's App(inbox=fn) at start and on {"ev":"inbox"}. */
 static unsigned inbox_n;
 static int inbox_dir(const char *id, char *p, size_t n) {   /* 1: there, a real folder of the app's (not a link it left) */
 	struct stat st;
@@ -2888,14 +2865,12 @@ int pyapp_inbox_path(const char *id, const char *name, char *p, size_t n) {   /*
 	snprintf(p, n, "%s/%s", d, name);
 	return 0;
 }
-/* ---- {"c":"localsend","kinds":"audio,image","max_files":N,"max_bytes":B} (2026-12-08): the LocalSend card over the
- * app (localsend.c): a phone sends it files of the kinds it asked for. When the card closes:
- * {"ev":"localsend","why":"done"|"cancel"|"timeout","files":[NAME…],"texts":[…]}, the files moved into the app's own
- * KAPPS_HOME/ID/inbox/localsend/ (a folder of their own: a file named like an inbox item is not one). The app never
- * sees the receiver, a port or an address. A check's run (the sandbox) has no phone and opens no card: two stock
- * pictures (asked for images, or anything) and a stock text (texts, or anything) "arrive" at once, so the model sees
- * its screen with something in it (2026-12-08: an app it wrote crashed drawing its first received picture, a path its
- * check never took); asked for books or audio only: "cancel". */
+/* ---- {"c":"localsend","kinds":"audio,image","max_files":N,"max_bytes":B}: opens the LocalSend receive overlay
+ * (localsend.c) so a phone can send matching files. On close, delivers
+ * {"ev":"localsend","why":"done"|"cancel"|"timeout","files":[NAME…],"texts":[…]}, with received files moved into
+ * KAPPS_HOME/ID/inbox/localsend/ (kept separate from inbox/ JSON items); the app never sees ports or addresses.
+ * In sandboxed app-check runs, skips the overlay and injects two stock images and/or a sample text immediately so
+ * receive paths are exercised (books/audio-only requests reply "cancel"). */
 static char ls_id[32];
 static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 	(void)ctx;

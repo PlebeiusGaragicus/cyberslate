@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/academy-book.py — Compiler-pipeline Course & CliffNotes builder for the Academy (v3, 2026-12-10).
+tools/academy-book.py — Compiler-pipeline Course & CliffNotes builder for the Academy.
 
 Turns any DRM-free book or document (.epub, .txt, .md) of any length into either:
   - `--style course` (default, compiler-v3):
@@ -21,7 +21,7 @@ Turns any DRM-free book or document (.epub, .txt, .md) of any length into either
                                      [--rounds R] [--reviews V] [--max-chunk-words W]
 
 MODEL: an id from the Kindle's cache/models.txt ("default": the Studio's local model; claude-opus-5-5 ...).
-EFFORT: medium unless said (safe & fast now that every pass is scoped to 4k–10k tokens).
+EFFORT: medium unless said (every pass is scoped to 4k–10k tokens).
 """
 import json
 import os

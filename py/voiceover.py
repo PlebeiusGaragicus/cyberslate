@@ -1,7 +1,6 @@
 """
-voiceover.py — narration said in one of the Studio's voices (Micah v1, the user's cloned voice, by default), a passage
-at a time, through the headphones: Math's lessons (since 2026-12-07; its vo.py until 2026-12-08) and Plato's
-artifacts. The user, 2026-12-07: "We can also use the "Micah v1" voice as a voice over for lessons".
+voiceover.py — narration said in one of the Studio's voices (Micah v1 by default), a passage at a time, through the
+headphones (e.g. Math's lessons and the Academy's artifacts).
 
 A passage's audio depends only on its voice and its words, so it is kept: app.data/vo/VOICE-HASH.mp3, asked for once
 (POST VOICE_URL {"voice", "response_format": "mp3", "input"}: rossini-tts's request, with the system's Studio key as
@@ -81,8 +80,8 @@ class VoiceOver:
 
     def want(self, texts: "list[str]", parallel: int = 2, front: bool = False) -> None:
         """TEXTS' audio asked for as soon as they're known, PARALLEL at a time, in order, without waiting for a whole
-        passage (2026-12-09, Debate's spoken modes: each sentence of a model's answer as it streams in, the next
-        speaker's while this one speaks). Those kept already, or already wanted, are skipped; FRONT=True promotes
+        passage (e.g. Debate's spoken modes: each sentence of a model's answer as it streams in, the next speaker's
+        while this one speaks). Those kept already, or already wanted, are skipped; FRONT=True promotes
         TEXTS to the head of the queue (used when the learner opens or jumps to a lesson while background caching runs).
         ready() says when each has come (or failed: then have() is False and it is said silently)."""
         if front:

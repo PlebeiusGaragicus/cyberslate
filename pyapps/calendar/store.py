@@ -1,5 +1,5 @@
 """
-store.py — the To-do's list on disk, the app's own (2026-11-29; todo_store.c until then, the same files):
+store.py — the To-do's list on disk:
 todo.jsonl in FOLDER (the app's data folder: /mnt/us/rossini/todo/ on the Kindle), one item a line, in the order they were made (a done one moves to the
 end): {"title", "notes", "priority": asap|priority|soon, "due", "done", "created", "star", "uid", "href", "etag",
 "dirty"} (dates YYYY-MM-DD, empty ones left out; uid always; href and etag once the server has it; dirty, a number,
@@ -59,7 +59,7 @@ def _write(p, text):
 
 class Store:
     FIELDS = ("title", "notes", "priority", "due", "remind", "done", "created", "star", "uid", "href", "etag")   # (remind:
-    # "HH:MM" on the due day, local: an alert on the phone then, as Reminders' "Remind me": a voice memo's, 2026-11-30)
+    # "HH:MM" on the due day, local: an alert on the phone then, as Reminders' "Remind me")
 
     def __init__(self, folder, on_save=None):
         self.dir = folder
@@ -111,7 +111,7 @@ class Store:
         except OSError: pass
         self.items, self.gen = items, gen
         fresh = 0
-        for t in items:   # (from before the sync: a uid each; never uploaded: always to be)
+        for t in items:   # (items without a uid get one; never uploaded: marked dirty)
             if not t.get("uid"): t["uid"], t["href"] = new_uid(), ""
             if not t.get("href") and not t["dirty"]: self.touch(t); fresh += 1
         self.stamp_seen = self.stamp()

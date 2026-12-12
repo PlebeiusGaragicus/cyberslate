@@ -1,5 +1,5 @@
 /*
- * mic_wave.h — what the microphone hears, as a picture's numbers (2026-12-02): dictation's glyph (dictate.c) moves
+ * mic_wave.h — what the microphone hears, as a picture's numbers: dictation's glyph (dictate.c) moves
  * with them. rossini-mic's `record` feeds it the samples as they come and, with MIC_WAVE set, writes a line of it
  * WAVE_S apart:
  *

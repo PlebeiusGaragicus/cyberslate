@@ -1,23 +1,23 @@
 #!/bin/sh
-# storytime-sync.sh — Storytime's one sync with ABVStudio (2026-11-06; docs/proposal-storytime.md, "The API"), run by the
-# app in a child (spawn), never at boot. BusyBox ash + curl. Its last line says how it went, for the app:
+# storytime-sync.sh — syncs Storytime with ABVStudio, run by the app as a child process (spawn), never at boot.
+# BusyBox ash + curl. Its last line reports the outcome to the app:
 #   ok BUILDING NEW | net | auth | server CODE | config
-# 1. Each requests/ID.req (the app's: id= book= dir= minutes= model=): the book's text goes up once (the Reader's
-#    cache dir as a .tar.gz: meta, toc, ch/*.blk; the server reads .blk itself), then POST /stories (ID is the
-#    story's id: sending it twice makes one story). Sent → ID.sent. requests/ID.cancel → DELETE /stories/ID.
-# 2. GET /stories.tsv → storytime/server.tsv (every story the server has for us, its status and stage).
-# 3. Each done story not here yet → its EPUB into storytime/books/ (out of the Reader's Books: Storytime opens it) and
-#    stories/ID.tsv (its row, then the file's path): the app's shelf.
-# Illustrated (2026-11-09, docs/proposal-illustrated.md): a request with kind=booklet goes to POST /booklets; GET
-# /booklets.tsv → server-booklets.tsv; a done booklet → booklets/ID/ (pictures.tsv, N.jpg, cover.jpg, then booklet.tsv,
-# its row); GET /styles.tsv and each style's sample, once a day. Until ABVStudio has these, their 404s are quiet.
+# 1. Each requests/ID.req (id= book= dir= minutes= model=): uploads the book's text once (the Reader's cache dir
+#    as a .tar.gz: meta, toc, ch/*.blk; the server reads .blk directly), then POST /stories (idempotent by ID).
+#    Sent → ID.sent. requests/ID.cancel → DELETE /stories/ID.
+# 2. GET /stories.tsv → storytime/server.tsv (all server stories, with status and stage).
+# 3. Each completed story not yet local → EPUB into storytime/books/ (kept out of the Reader's Books: only
+#    Storytime opens them) and stories/ID.tsv (server row plus local path) for the app's shelf.
+# Illustrated booklets: requests with kind=booklet go to POST /booklets; GET /booklets.tsv → server-booklets.tsv;
+# completed booklets → booklets/ID/ (pictures.tsv, N.jpg, cover.jpg, then booklet.tsv); GET /styles.tsv and style
+# samples once a day. Missing booklet/style endpoints (404/405) are ignored quietly.
 D=${KAPPS_HOME:-/mnt/us/rossini}
 S=$D/storytime
-OUT=${STORY_BOOKS:-$S/books}   # (not in documents/ or books/: the Reader stays clean, the user 2026-11-06)
+OUT=${STORY_BOOKS:-$S/books}   # kept out of documents/ and books/ so stories stay out of the Reader's Books
 mkdir -p "$S/requests" "$S/stories" "$S/covers" "$S/booklets" "$S/styles" "$OUT"
 LOCK=$S/.sync.lock
-# (the lock holds its owner's pid: a live owner keeps it however long it runs, a dead one's is
-# taken at once. Until 2026-11-12 it was taken after 10 minutes, though a sync with stories to fetch can run longer)
+# Lock holds its owner's pid: a live sync keeps it as long as needed (fetches can exceed 10 minutes), while a dead
+# owner's lock is reclaimed immediately; a lock without a pid expires after 10 minutes.
 if ! mkdir "$LOCK" 2>/dev/null; then
 	o=$(cat "$LOCK/pid" 2>/dev/null)
 	if [ -n "$o" ]; then
@@ -28,12 +28,11 @@ fi
 echo $$ > "$LOCK/pid"
 trap 'rm -rf "$LOCK"' EXIT
 
-# Nothing is sent until config/storytime.env exists (STORY_URL, default https://api.abvstudio.net/storytime: the API
-# beside the LLM's /v1, the same keys; STORY_KEY, else llm.env's API_KEY). After a 401/403
-# nothing more is sent until that file changes: abvstudio.net bans an address after a few refused logins, which
-# blocks every abvstudio.net site from home for an hour (NOTES 2026-11-03, todo-sync's rule).
-# (the keys' files are root's since 2026-11-12, in ROSSINI_SECRETS: the app moves them there from config/, where one
-# put again over USB is the newer: cfg.h secret_path)
+# Nothing is sent unless storytime.env exists (STORY_URL, default https://api.abvstudio.net/storytime; STORY_KEY,
+# falling back to llm.env's API_KEY). After a 401/403, further requests are paused until the config file changes:
+# abvstudio.net bans an IP for an hour after a few refused logins.
+# Key files live root-owned in ROSSINI_SECRETS; a file placed in config/ over USB takes precedence until moved
+# (matches cfg.h secret_path).
 SEC=${ROSSINI_SECRETS:-/var/local/rossini}
 sec() { if [ -f "$D/config/$1" ]; then echo "$D/config/$1"; else echo "$SEC/$1"; fi; }
 CONF=$(sec storytime.env)

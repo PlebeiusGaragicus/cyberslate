@@ -1,42 +1,29 @@
 /*
- * lockscreen.c — what a wake asks for, and Apps › Utilities › Unlock to choose it (2026-11-12). Three modes (the user:
- * "toggle three options... the old method without swipe to unlock, our new swipe to unlock, and a grid security
- * pattern like android has"): none, slide (the default) and pattern; config/startup.conf `lock=none|slide|pattern`
- * (the first version's `on`/`off`: slide/none). Pattern without a pattern stored: slide.
- * PIN, the CyberSlate's fourth (2026-11-14, ticket #22: "add PIN security unlock"; lock_pin, which Bitchit leaves 0):
- * `lock=pin`, 4 to 8 digits on a keypad then OK, kept as the pattern is (salted SHA-256 in "unlock-pin"); a PIN or a
- * pattern set deletes the other.
+ * lockscreen.c — wake lock screen and its Settings › Unlock picker.
  *
- * Slide to unlock (the user: "my kindle turns on while in my bag as the button is easy to press … a sideways swipe like
- * the original iPhone so we don't waste battery life or butt tap apps"):
- *   - In Apps mode (Start up › Apps: our app stays through sleep), as the Kindle goes to sleep (power 1) this screen goes
- *     on top of whatever was open, unseen (xfbink.c holds our refreshes while the sleep screen is up), so the wake shows
- *     it, never the app under it; the wake (power 0) starts LOCK_IDLE_MS: not unlocked by then, the Kindle goes back
- *     to sleep (player_sleep_kindle: SSH's hold dropped first, SSH back at the next wake).
- *   - Only a drag that starts on the knob and ends near the track's end unlocks (lifting the finger). Nothing moves
- *     while the finger does (the user: "we don't even per se need a slide animation **at all**": the knob's frames were
- *     slow and left the arrow's trail); the unlock shows the app under it at once (GL16, no flash).
- *   - Behind it, the sleep screen's own frame, blurred as the quick-settings panel's backdrop is (the user: "the today
- *     screen to remain under it … gaussian blur … like we do when the control center is shown"): sleepscreen.c saves
- *     each frame as custom_screensavers/bg_ssNN.png, read again at the wake. Without one (Book cover): time and date.
+ * Modes in config/startup.conf (`lock=none|slide|pattern|pin`; `off` is also accepted as `none`):
+ *   - none: wake straight into the open app.
+ *   - slide (default, and fallback when pattern/PIN has no stored secret): sideways drag from the knob to ≥90% of the
+ *     track prevents accidental bag wakes. Nothing animates during the drag (moving knob frames are slow and leave
+ *     trails); unlocking shows the app underneath at once (GL16, no flash).
+ *   - pattern: 3 × 3 Android-style grid, ≥4 dots (skipping straight across a middle dot includes it). Each dot fills
+ *     black with a small DU refresh. Stored as salted SHA-256 (BearSSL) in secret_path("unlock-pattern") ("SALT HASH").
+ *   - pin (when lock_pin is set): 4–8 digits on a keypad then OK, stored as salted SHA-256 in "unlock-pin". Setting
+ *     either a PIN or a pattern deletes the other.
  *
- * Pattern: 3 × 3 dots, at least 4 joined, as Android's (passing straight over a middle dot takes it too). Each dot
- * reached fills black (its own tiny DU refresh: nothing else moves); a wrong pattern clears them and says so; after
- * FAILS_MAX wrong ones in a row, LOCKOUT_MS to wait. Stored as a salted SHA-256 (BearSSL) in the secrets folder
- * (cfg.h secret_path "unlock-pattern": "SALT HASH"), never the pattern. Forgotten: delete that file over SSH (slide).
- * Leaving Pattern (None or Slide) or changing it asks for the pattern first (unlock_check_screen), and leaving deletes
- * it; choosing Pattern always draws a new one, and a file left while Pattern is off is deleted when Unlock opens (the
- * user, 2026-11-13: "we are required to enter the pattern to disable it, and disabling it deletes the pattern to
- * prevent future lockout": a saved one forgotten and switched back on later would lock the Kindle).
- * A wake that finds our app gone (ourside.c ourside_wake) starts it locked (ROSSINI_LOCK=1). Power-on isn't locked.
+ * In Apps mode, going to sleep (power 1) pushes lock_screen on top while xfbink.c holds refreshes, so wake (power 0)
+ * shows the lock immediately and starts LOCK_IDLE_MS (10 s) before sleeping again via player_sleep_kindle. Behind the
+ * lock sits a blurred copy of the last sleep frame from custom_screensavers/bg_ssNN.png (when lock_blur is set), or
+ * the time and date when none is available (Book cover mode). After FAILS_MAX wrong patterns/PINs, input locks out for
+ * LOCKOUT_MS. Disabling or changing a pattern/PIN requires entering it first, and disabling deletes the stored hash
+ * (any leftover hash while disabled is deleted when Unlock opens) so a forgotten secret can never lock the device later.
+ * Recovery if forgotten: delete the hash file over SSH to fall back to Slide. A wake that relaunches our app
+ * (ourside_wake) starts locked via ROSSINI_LOCK=1; cold power-on is not locked.
  *
- * Always seen (2026-11-13, the user: "a few times where the slide to unlock doesnt appear … sometimes appears and others
- * not … an issue like that will prevent us from unlocking"; the logs had the lock drawn and our frame held in the fb
- * each time, while winmgr pushes two full-screen updates ~1–1.5 s after outOfScreenSaver, after ours): untouched
- * REASSERT_MS after the wake, it is drawn again with a full GC16 (every pixel driven, whatever the panel shows); any
- * touch that isn't the knob's draws it again so (FLASH_GAP_MS apart) and gives it the 10 s again; each touch is logged.
- * Never while X says our window is covered entirely (x_covered, the same day after a forced restart: a window over ours
- * took every touch, and the lock drew itself over it and slept the Kindle each 10 s): not drawn again, no sleep.
+ * Visibility after wake: winmgr pushes two full-screen updates ~1–1.5 s after outOfScreenSaver that can overwrite our
+ * initial frame. If untouched for REASSERT_MS after wake, lock_screen redraws with full GC16; any touch off the knob
+ * also redraws (at most every FLASH_GAP_MS) and resets the 10 s timer. While X reports our window obscured (x_obscured,
+ * e.g. a system dialog or another window on top), lock_screen never redraws over it and pauses the 10 s sleep timer.
  */
 #include <dirent.h>
 #include <fcntl.h>
@@ -60,7 +47,7 @@
 #define LOCK_FADE 70   /* (the panel's BLUR_FADE: the same wash toward white) */
 #define SS_DIR "/var/local/custom_screensavers"
 enum { L_NONE, L_SLIDE, L_PATTERN, L_PIN };
-int lock_pin;   /* (rossini.h) PIN offered: the CyberSlate's (its prog_init); Bitchit: 0, its three modes as they were */
+int lock_pin;   /* (rossini.h) enable PIN mode (CyberSlate: 1; Bitchit: 0, three modes only) */
 
 /* ---- the mode, and what's stored: the pattern's or the PIN's salted hash ----------------------------------------------- */
 #define F_PATTERN "unlock-pattern"
@@ -208,8 +195,8 @@ static int grid_event(const Ev *e) {   /* a pattern drawn: 1 at the finger's lif
 }
 
 /* ---- the PIN's keypad (the lock's, the check's and the setting's; lock_pin only) ------------------------------------ */
-/* (2026-11-14, the user's ticket #22: "add PIN security unlock"): 4 to 8 digits, then OK; Delete takes the last one.
- * Each digit shows as a dot at once (its row's own DU refresh), never the digit */
+/* 4 to 8 digits, then OK; Delete removes the last digit. Each entry updates only the dots row with a DU refresh and
+ * never shows the digit itself. */
 #define PIN_MIN 4
 #define PIN_MAX 8
 #define KEY_W 132.0
@@ -305,7 +292,7 @@ static int sleep_frame(char *p, size_t n) {   /* our last sleep frame's file (RO
 }
 static void bg_make(void) {   /* the sleep frame, blurred (at the wake: it's what the panel showed while asleep) */
 	free(bg), bg = NULL;
-	if (!lock_blur) return;   /* (Bitchit: the plain lock. The blurred frame ghosts badly on the PW4: the user, 2026-11-13) */
+	if (!lock_blur) return;   /* plain lock without blur (blurred frames ghost badly on the PW4) */
 	char p[600];
 	if (!sleep_frame(p, sizeof(p))) return;
 	double t0 = now_ms();
@@ -368,7 +355,7 @@ static void unlock(void) {
 	pin_clear();
 	free(bg), bg = NULL;
 	pop();
-	redraw(RD_FAST);   /* (the app under it at once, GL16: no flash, which made ghosting worse here: 2026-11-11) */
+	redraw(RD_FAST);   /* show the app underneath at once with GL16 (a flash here makes ghosting worse) */
 }
 int lock_open(const char *why) {   /* (rossini.h) */
 	if (top() != &lock_screen) return 0;
@@ -459,11 +446,9 @@ static void lk_tick(void) {   /* (each second) the wait over; not unlocked in ti
 	logm("lock: not unlocked in %.0f s: back to sleep", LOCK_IDLE_MS / 1000);
 	player_sleep_kindle();
 }
-/* (player_ui.h; here since 2026-11-12, from player_ui.c) the Kindle to sleep. SSH's hold (preventScreenSaver) makes powerd ignore the button, so SSH stops first, as its own button watcher does
- * (sshd/sshd.sh button); KSSH_SLEEP: back on at the wake (without it SSH stayed off, until 2026-11-12). Only if SSH runs
- * (2026-11-16): the CyberSlate holds the button all the time now (powermenu.c), its hold is let go here, and taken
- * again at the wake (powerkey_rehold). No wait between the two (a `sleep 1` until 2026-11-16: powerd's syslog has
- * the press 80 ms after the hold's end, the sleep screen 10 ms later) */
+/* (player_ui.h) Put the Kindle to sleep. Because preventScreenSaver makes powerd ignore powerButton, drop the hold
+ * first (stopping SSH with KSSH_SLEEP=1 if running so it resumes on wake, and pausing powermenu.c's hold until
+ * powerkey_rehold on wake). No sleep is needed between releasing preventScreenSaver and sending powerButton 1. */
 void player_sleep_kindle(void) {
 	powerkey_quiet();   /* (shell.c: the hold isn't taken again while this lets it go) */
 	run_bg(env_or("ROSSINI_PAUSE_SLEEP_CMD",
@@ -482,8 +467,7 @@ static void lk_enter(void) {
 	if (locked_until <= now_ms()) msg[0] = 0;
 	if (getenv("KAPPS_PREVIEW")) bg_make();   /* (previews: ROSSINI_SLEEP_FRAME's) */
 }
-/* on top again (2026-11-16: the power button's shortcuts were over it; only the top screen ticks, so its 10 s ran out
- * meanwhile and it slept the Kindle as they closed): the 10 s from now */
+/* reset the 10 s idle timer on resume so time spent under an overlay (such as the power menu) doesn't immediately sleep */
 static void lk_resume(void) {
 	if (woke_at > 0) woke_at = now_ms();
 }
@@ -517,7 +501,7 @@ void lock_woke(void) {
 	else if (lock_wanted()) logm("lock: the wake found %s on top, not the lock", top() && top()->name ? top()->name : "?");
 }
 
-/* ---- Apps › Utilities › Unlock ----------------------------------------------------------------------------------------- */
+/* ---- Apps › Settings › Unlock ------------------------------------------------------------------------------------------ */
 static const struct { const char *name, *what; } MODES[] = {
 	{"None", "A wake shows what was open, at once."},
 	{"Slide", "Slide the knob across to open. A bump in a bag does nothing: back to sleep in 10 s."},

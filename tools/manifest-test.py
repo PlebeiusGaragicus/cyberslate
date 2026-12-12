@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/manifest-test.py — a Python app is its folder (pyapp.c's pa_scan, app_apps.c's apps_build; 2026-11-29), by real
+tools/manifest-test.py — a Python app is its folder (pyapp.c's pa_scan, app_apps.c's apps_build), by real
 taps on the Mac, in a KAPPS_DIR of its own with apps made here (never the repo's):
   1. A folder with a main.py and an app.json is an app: its tile is in Apps where "after" says, under its name; a tap
      opens it; `rossini shot ID` and its deep link ID:settings open it by name.
@@ -148,8 +148,8 @@ s.tap(*cell(3))
 check("3 … its tile after Hello's, and it opens", s.logged("apps: open late") and "opened: main" in pylog(s, "late"), s.logtext()[-300:])
 s.tap(*CLOSE)
 
-# ---- 3b: a vibe-coded app (KD/vibe) is never among the built-in apps, whatever its "after" names (2026-12-02: "all
-# vibe coded apps follow [the Vibe code app] and are never shown on the first page"); one "after" another is beside it
+# ---- 3b: vibe-coded apps (KD/vibe) always follow the Vibe code app on the second page, never on the first page,
+# whatever their "after" names; one "after" another is placed beside it
 make("wander", {"name": "Wander", "after": "papers"}, where=f"{KD}/vibe")
 make("wander2", {"name": "Wander 2", "after": "wander"}, where=f"{KD}/vibe")
 make("first", {"name": "First", "last": 1})   # ("last": 1, the Vibe code app's: the first after Settings)

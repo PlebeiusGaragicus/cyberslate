@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/fake_llm.py — a stand-in model server for tests and for trying a chat on the Mac build with no network
-(docs/proposal-agent-python.md phase 1). It speaks both APIs rossini's transport does (llm_stream.c), streamed:
+tools/fake_llm.py — a stand-in model server for tests and for trying a chat on the Mac build with no network. It speaks
+both APIs rossini's transport does (llm_stream.c), streamed:
   POST …/chat/completions   OpenAI's (llm.env's endpoint: ABVStudio, llama.cpp)
   POST …/messages           Anthropic's Messages (claude.env)
   GET  …/models             the endpoint's list

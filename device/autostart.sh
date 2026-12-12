@@ -1,16 +1,15 @@
 #!/bin/sh
-# autostart.sh on|off|status — the gesture watcher at boot on the Kindle Basic 2024 (the user, 2026-10-30).
+# autostart.sh on|off|status — manages the gesture watcher at boot on the Kindle Basic 2024.
 #
 #   on      writes /etc/upstart/rossini-watch.conf (a new file: nothing of Amazon's is changed) and starts it
-#   off     stops it and removes that file; the watcher then starts with the first launch of one of our
-#           apps again (launch.sh), as before
+#   off     stops it and removes that file; the watcher then starts on the first launch of one of our
+#           apps (launch.sh)
 #   status  whether the job is installed and running
 #
-# The job starts once Amazon's UI is up (as Amazon's own apps and the Oasis's Block Clock do), waits for
-# the storage, writes /tmp/rossini-watch.pid (launch.sh's check) and runs `rossini watch`. Respawned if
-# it dies (at most 5 times in 5 minutes). It never takes over the screen; the Kindle boots normally even
-# if something is wrong with it. / is read-only here: remounted rw only to write or remove the file.
-# A full copy of the root filesystem from before (firmware/rossini-5.19.6/ on the Mac) is the backup.
+# The job starts once Amazon's UI is up (as Amazon's own apps do), waits for the storage, writes
+# /tmp/rossini-watch.pid (launch.sh's check), and runs `rossini watch`. Respawned if it dies (at most
+# 5 times in 5 minutes). It never takes over the screen; the Kindle boots normally even if something is
+# wrong with it. / is read-only here: remounted rw only to write or remove the file.
 # After deploying a new bin/rossini: `restart rossini-watch` (or off + on).
 # Log: /mnt/us/rossini/logs/autostart.txt.
 

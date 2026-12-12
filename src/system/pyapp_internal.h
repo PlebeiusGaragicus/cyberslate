@@ -73,17 +73,16 @@ typedef struct {
 	char *icon_ops;           /* … its own, as shapes ("icon": [[…], …]; app_apps.c's rapp_icon draws them) */
 	int net;                  /* opening it turns Wi-Fi on ("net": 1) */
 	int notile;               /* no tile in Apps ("tile": 0): opened by name only */
-	int util;                 /* its tile is in the Settings folder ("util": 1, a core app's only: Demo, 2026-12-05), 2: Experiments */
+	int util;                 /* tile folder: 1 = Settings (core apps only, e.g. Demo), 2 = Experiments */
 	int vibe;                 /* a vibe-coded app: its folder is KAPPS_DIR/vibe/ID (one the slate's agent may change), not pyapps/ID (core) */
 	int last;                 /* its tile is the first after Settings: the first of the vibe-coded apps' page ("last": 1: the Vibe code app) */
 	char icon_svg[700];       /* its own glyph as a picture ("icon": "icon.svg", a file in its folder): its path; "" none */
 	double making;            /* being written by the Vibe code app (its folder's .building: how far, 0–1); < 0: not */
 	int unmade;               /* … and it has no main.py yet: a tile that only waits (a tap opens the Vibe code app on it) */
 	int online;               /* its sync runs when Wi-Fi comes up ("online": 1; Journal's: memos' words) */
-	/* its switches, drawn on its page in Apps (hold its tile) as the C apps' rows are, no screen of its own (the user,
-	 * 2026-11-30: Journal's "settings submenu … it's nested and shouldn't be (make it consistent with other apps)").
-	 * app.json "switches": [{"key", "name", "sub", "on": default}]; the value is ID/settings.conf's KEY=0|1 (rossini
-	 * writes it; slate's app.setting(KEY) reads it) */
+	/* Declared switches drawn directly on the app's long-press page in Apps (matching C apps, with no nested
+	 * submenu). app.json "switches": [{"key", "name", "sub", "on": default}]; stored in ID/settings.conf as KEY=0|1
+	 * (written by rossini, read by slate's app.setting(KEY)). */
 	struct { char key[24], name[48], sub[120]; int def; } sw[PA_NSW];
 	int nsw;
 	/* system keys it may have rossini use: a grant, the system's to give (SECRETS/grants/ID: "keys=FILE:NAME …" and
@@ -112,8 +111,8 @@ typedef struct {
 	char ed_id[64];
 	char goto_first[200];     /* (shots: the screens further in, sent with the hello) */
 	int over;                 /* pushed over another app (a quick note): its close pops just it, back to what was there */
-	unsigned char *backdrop;  /* the screen it came over (or its own, {"c":"backdrop"}), blurred: the "backdrop" op draws it
-				   * (a sheet over what was in front: the user, 2026-11-30, "the edges blurred") */
+	unsigned char *backdrop;  /* blurred snapshot of the underlying screen (or its own via {"c":"backdrop"}), drawn by
+				   * the "backdrop" op behind modal sheets */
 	char pick[11];            /* a date being picked ({"c":"datepick"}): sent back at the resume */
 	int picking;
 	int tpick, tpicking;      /* a time being picked ({"c":"timepick"}): minutes, -1 until Done; sent back at the resume */

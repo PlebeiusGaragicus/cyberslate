@@ -1,28 +1,29 @@
 /*
- * awake.c — who keeps the Kindle awake, seen and logged (2026-11-20, docs/plan-power.md step 1, ticket #82: power and
- * sleep logging "good enough to diagnose days later"; #81, "This doesnt sleep": 3 h 25 min awake on a paused player
- * with SSH's Stay on, and nothing said so). The CyberSlate's own (Bitchit's build has none of it).
- * THE ONE OWNER OF "SLEEP BY ITSELF" (step 2, 2026-11-21). Until then powermenu.c's power_tick, powerd's own timer
- * (Button: Kindle), the players' idle checks (600 s paused), sshd.sh's hold and Stay on each decided a part. Now:
- *   the Kindle sleeps when it has been untouched for THE ONE SETTING (config/power.conf `sleep_min` 2|5|10|30, default
- *   10; re-read when the file changes), nothing plays, and nothing below holds it. The time counts from the last touch
- *   (a key, the power button, the wake) or the moment the sound stopped, whichever is later. Whatever screen is in front,
- *   in both Button modes (powermenu.c holds the button in both: powerd's own timer never runs while our app is up).
- *   Sound playing: never a real sleep. A job: at most JOB_CAP_MS untouched. SSH: while sshd runs (its own ends: 2 h; 10
- *   min with no login when a wake started it), but under Stay on only while a login is live or was in the last
- *   LOGIN_RECENT_S; Stay on goes by itself after STAY_OFF_S with no login (here and in sshd.sh's watchdog). The lock
- *   keeps its own 10 s (lockscreen.c, shared with Bitchit).
- *   Every sleep the CyberSlate asks for goes through awake_sleep (WHO: WHY: the Kindle sleeps): the menu and the
- *   players' sleep screens closed, their button given back, one press (an automatic ask not again within ASK_AGAIN_MS:
- *   two timers asking a second apart pressed twice, and the second press woke it: the audit's B3).
+ * awake.c — idle sleep owner and awake-hold logger.
+ *
+ * Decides when the Kindle sleeps automatically: once untouched for config/power.conf `sleep_min` (2|5|10|30, default
+ * 10; re-read on change), with nothing playing and no active hold. The idle timer counts from the last input (touch,
+ * key, power button, wake) or when audio last stopped, whichever is later, across all screens and both Button modes
+ * (powermenu.c holds the power button in both modes so powerd's own idle timer never runs while our app is up).
+ *   Sound playing: never a real sleep (Auto Sleep enters the player's pseudo-sleep screen instead).
+ *   Job: holds awake for at most JOB_CAP_MS untouched.
+ *   SSH: holds awake while sshd runs (it stops itself after 2 h, or 10 min idle if started by a wake). Under Stay on,
+ *     it holds awake only while a login is live or was within LOGIN_RECENT_S, and Stay on turns itself off after
+ *     STAY_OFF_S without a login (here and in sshd.sh's watchdog).
+ *   Lock: keeps its own 10 s timeout (lockscreen.c).
+ *   Every sleep request goes through awake_sleep (WHO: WHY: the Kindle sleeps), which closes menus and player sleep
+ *   screens, releases the power button, and presses it once. Automatic requests are suppressed for ASK_AGAIN_MS after
+ *   any request so two timers firing close together cannot press twice and wake the device back up.
  *   Nothing here wakes the Kindle or switches a radio.
  *
- * HOLDS: what keeps the Kindle awake, or a radio on, besides a hand on it. Each has a name and, the first six, a letter:
- *   P playing      sound is playing: the player (Podcasts, Audiobooks), Read Along's Listen, Pink Noise, read aloud
+ * HOLDS: what keeps the Kindle awake, or a radio on, besides touch input. Each has a name and the first five have a
+ * single-letter code:
+ *   P playing      sound is playing: the player (Podcasts, Audiobooks), Read Along's Listen, Pink Noise, read aloud,
+ *                  calls, or Python app audio/recording
  *   J job          keep_awake asked by something other than a touch in the last JOB_MS, while nothing plays (a
  *                  download, an upload, an answer streaming, an app that stays up while open), or Podcasts fetching
- *   S SSH          sshd runs (/var/run/kssh.pid is there: its preventScreenSaver, and power_tick's own look)
- *   D Stay on      /mnt/us/sshd/stay-on is there (no stop of SSH by itself, a paused player doesn't sleep the Kindle)
+ *   S SSH          sshd runs (/var/run/kssh.pid is alive and counts as a hold)
+ *   D Stay on      /mnt/us/sshd/stay-on is present (prevents sshd from stopping by itself)
  *   L lock         the lock screen is up (its own 10 s; armed from the sleep to the unlock)
  *     Bluetooth    the radio is on (connected or not)
  *     charger      on the charger (the gauge's status: Charging, Full, Not charging)
@@ -34,13 +35,9 @@
  *                                            sleep in between counts); "at least …" when we didn't see it start
  *     awake: N min untouched, nothing playing: held by NAME[, NAME…]     every WATCH_S (10 min) untouched, awake and
  *     awake: N min untouched, nothing playing: sleeps in M min           nothing playing (N: since the last touch, or
- *       since the sound stopped if that was later). NAME: job, SSH, Stay on, stay-awake, lock, and "the player's sleep
- *       screen" / "Listen's sleep screen" / "Pink Noise's sleep screen" (nothing plays and the power button is still
- *       theirs, power_player_who: their sleep screen is up and power_tick leaves the sleep to their own paused limit,
- *       which Stay on switches off: 2026-11-17's 3 h 25 min); "nothing known (M min past the limit)" when the idle
- *       sleep is due (power_idle_left) and didn't come. M is powermenu.c's limit alone (powerd's screenSaverTimeout):
- *       a paused player in front sleeps the Kindle sooner (its own 10 min), and then there is no line. The line is
- *       WATCH_LATE_S late on purpose: a sleep due on the same second comes first.
+ *       since the sound stopped if that was later). NAME: job, SSH, lock (Stay on acts through SSH); "nothing known
+ *       (M min past the limit)" when the idle sleep is due (awake_idle_left) and didn't happen. The line is
+ *       WATCH_LATE_S late on purpose so a sleep due on the same second fires first.
  *     wake: by WHAT (RAW)                    at each wake. WHAT: the power button, the cover opened, "the RTC,
  *       hibernate_s2h's alarm" (powerd's own: to hibernation after an hour; phd, dem_heartbeat … Amazon's), "the RTC,
  *       an alarm with no name" (powerd's "unknown.": one set by its rtcWakeup property, as our sleep screen's sync
@@ -110,8 +107,7 @@ static double job_cap_ms(void) {   /* a job holds this long untouched at most (R
 #define STAY_OFF_S (24 * 3600L)       /* Stay on off by itself after this long with no login */
 
 enum { H_PLAY, H_JOB, H_SSH, H_STAY, H_LOCK, H_BT, H_CHARGER, H_N };
-#define NLETTERS 5   /* the first five keep the Kindle awake: HOLD's letters, in this order (K, stay_awake_while, went
-			2026-11-21: nothing called it; power-report still reads it in older lines) */
+#define NLETTERS 5   /* the first five keep the Kindle awake: HOLD's letters, in this order (power-report also accepts K in older logs) */
 static const char LETTERS[] = "PJSDL";
 static const char *const NAMES[H_N] = {"playing", "job", "SSH", "Stay on", "lock", "Bluetooth", "charger"};
 typedef struct { int on, early; time_t since; } Hold;
@@ -210,8 +206,8 @@ static time_t last_login(void) {
 	char *sl = strrchr(p, '/');
 	snprintf(sl ? sl + 1 : p, sizeof(p) - (size_t)(sl ? sl + 1 - p : 0), "last-login");
 	if (read_file(p, b, sizeof(b)) > 0) return (time_t)atol(b);
-	/* none yet: the count starts now, not from Stay on's own date (2026-11-21, the first deploy of this: Stay on set 30 h
-	 * before, no record yet of the logins since, and it went off at once, SSH with it) */
+	/* no login record yet: start the expiry clock now rather than from Stay on's mtime, so an existing Stay on
+	 * file without a last-login record isn't expired immediately */
 	if (!ssh_stay_on()) return 0;
 	snprintf(b, sizeof(b), "%ld\n", (long)time(NULL));
 	write_file(p, b);
@@ -223,7 +219,7 @@ static void look_files(void) {
 	struct stat st;
 	const char *pf = awake_ssh_pidfile();
 	ssh_on = exists(pf);
-	ssh_alive = ssh_on && pid_file_alive(pf);   /* (a pid file left behind by a dead sshd holds nothing: the audit's B6) */
+	ssh_alive = ssh_on && pid_file_alive(pf);   /* a stale pid file left by a dead sshd holds nothing */
 	ssh_since = ssh_on && stat(pf, &st) == 0 ? st.st_mtime : 0;
 	stay_on = ssh_stay_on();
 	stay_since = stay_on && ssh_stay_file && stat(ssh_stay_file, &st) == 0 ? st.st_mtime : 0;
@@ -257,9 +253,8 @@ static void look_files(void) {
 }
 static int bt_now(void) {   /* 0 off, 1 on with nothing connected, 2 connected; -1 not known yet */
 	int s = bt_state();
-	/* not known: only a screen that shows Bluetooth polls btfd, and its events come only with a change, so after our
-	 * app's start in a player it stayed -1 for good (the Basic, 2026-11-21: BT -1 while btfd said 2). Asked here, at
-	 * most once a minute while unknown and awake (one short lipc poll); from its answer on the events keep it */
+	/* only Bluetooth screens poll btfd, and btfd events fire only on change, so starting in another app would
+	 * leave BT unknown (-1); poll at most once a minute while unknown and awake, then let events keep it current */
 	if (s < 0 && rossini_awake()) bt_tick(60000);
 	return s < 0 ? -1 : s == 2 ? 2 : s == 1 || s == 4 ? 1 : 0;   /* (3 turning on: still off; 4 turning off: still on) */
 }
@@ -344,7 +339,7 @@ static int syslog_reason(time_t since, char *state, size_t sn, char *reason, siz
 	buf[got] = 0;
 	struct tm tm;
 	localtime_r(&since, &tm);
-	strftime(want, sizeof(want), "%y%m%d:%H%M%S", &tm);   /* (the syslog's stamps: local time, 261120:102011.912) */
+	strftime(want, sizeof(want), "%y%m%d:%H%M%S", &tm);   /* syslog timestamps: local time, YYMMDD:HHMMSS.mmm */
 	int found = 0;
 	static const char KEY[] = "def:sm:wakeup:from=";
 	for (char *p = buf; (p = strstr(p, KEY)); p += sizeof(KEY) - 1) {
@@ -410,7 +405,7 @@ void awake_woke(void) {   /* (prog_woke, `power 0`) */
 /* ---- the sleep: every one the CyberSlate asks for (rossini.h) ---------------------------------------------------------- */
 static int sleep_ask(const char *who, const char *why, int automatic) {
 	double now = now_ms();
-	if (automatic && now - asked_at < ASK_AGAIN_MS) {   /* (the user's own asks always go: the button, Sleep) */
+	if (automatic && now - asked_at < ASK_AGAIN_MS) {   /* manual requests always go through (power button, Sleep) */
 		logm("%s: %s: a sleep was asked %.0f s ago: not again", who, why, (now - asked_at) / 1000);
 		return 0;
 	}
@@ -456,7 +451,7 @@ static void watch(int playing) {
 	else logm("awake: %ld min untouched, nothing playing: held by nothing known (%ld min past the limit)", min, (long)(-left / 60));
 }
 
-/* ---- the live holds, in words (rossini.h: Utilities › Power's "Keeping it awake now") ------------------------------ */
+/* ---- the live holds, in words (rossini.h: Settings › Power's "Keeping it awake now") -------------------------------- */
 int awake_holds_text(char (*o)[120], int max) {
 	int n = 0;
 	const char *snd = sounding();
@@ -477,8 +472,8 @@ int awake_holds_text(char (*o)[120], int max) {
 /* ---- the decision, once a second ----------------------------------------------------------------------------------------- */
 static void decide(int playing, double touch) {
 	if (sleeping || !rossini_awake() || lock_showing()) return;   /* (the lock: its own 10 s) */
-	if (playing) {   /* never a real sleep while sound plays: after the setting's time untouched, the player's sleep screen
-		(the user, 2026-11-20: "if playing any audio we shouldn't sleep. We can enter pseudo-sleep mode"; Auto Sleep) */
+	if (playing) {   /* never do a real sleep while audio plays: after the idle timeout, enter the player's
+		pseudo-sleep screen instead (Auto Sleep) */
 		if (awake_listen_doze() && power_player_wants() && !player_dozing() && now_ms() - touch >= awake_limit_s() * 1000.0) {
 			char d[32];
 			dur(d, sizeof(d), (long)((now_ms() - touch) / 1000));
@@ -515,7 +510,7 @@ void awake_tick(void) {
 		job_at = now, snprintf(job_why, sizeof(job_why), "keep_awake asked, %s in front", f && *f ? f : "apps");
 	}
 	/* a job holds at most JOB_CAP_MS from its start or the last touch, whichever is later: then it holds nothing until
-	 * a touch (White Noise, Web Config, Bitchat ask keep_awake for as long as they're open: the audit's B2) */
+	 * a touch (White Noise, Web Config, and Bitchat ask keep_awake for as long as they stay open) */
 	static double capped_at;
 	static int capped;
 	double job_since = job_since_ms;

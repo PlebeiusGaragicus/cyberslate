@@ -1,13 +1,13 @@
 """
-Demo — the CyberSlate shows itself (the user, 2026-12-05: "It sells itself"; docs/demo-reel). A card for each tour;
-a tap plays it: a recording of the slate in use, frame after frame, with a voice (Micah v1) telling what happens.
-Prerecorded, never live: a tour runs no app, so nothing a tour shows can change or break under it.
+Demo — the CyberSlate shows itself. A card for each tour; a tap plays it: a recording of the slate in use, frame
+after frame, with a voice (Micah v1) telling what happens. Prerecorded, never live: a tour runs no app, so nothing a
+tour shows can change or break under it.
 
-A tour is a folder in the app's own assets/tours/ID/, made on the Mac by tools/make-tour.py from its tape
-(docs/demo-reel/tour-N/tape.json): tour.json (title, line, secs, thumb, frames [[ms, file, "fast"|"full"]]), the
-frames (the panel's size, 16 greys) and audio.mp3. The sound plays through a Bluetooth speaker or headphones; with
-neither, the tour plays silently (the player says why: nothing is shown). A tap, a swipe, or anything that takes the
-screen (the power button's menu, a sleep) stops it and comes back to the cards.
+A tour is a folder in the app's own assets/tours/ID/, made on the Mac by tools/make-tour.py from its tape.json:
+tour.json (title, line, secs, thumb, frames [[ms, file, "fast"|"full"]]), the frames (the panel's size, 16 greys)
+and audio.mp3. The sound plays through a Bluetooth speaker or headphones; with neither, the tour plays silently (the
+player says why: nothing is shown). A tap, a swipe, or anything that takes the screen (the power button's menu, a
+sleep) stops it and comes back to the cards.
 
 Data (app.data): ID.mp3, the tour's sound copied there (the player plays only what is in the app's data).
 """
@@ -25,7 +25,7 @@ HOT_SCREEN: int = 1          # the whole screen while a tour plays
 CARD_H: float = 236.0
 THUMB_W, THUMB_H = 150.0, 203.0
 
-# the tours planned (docs/demo-reel/README.md), shown as "coming" until their folders exist
+# tours shown as "coming" until their folders exist
 PLANNED: "list[str]" = ["Made on demand", "The Agent", "Read Along", "Listening", "Talk and Debate", "Journal",
                         "Your day", "Messages", "The slate itself"]
 

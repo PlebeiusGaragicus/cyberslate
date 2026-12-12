@@ -22,7 +22,7 @@ lower case. A word without data gets FLOOR.
 Output: one "word<TAB>frequency" per line, most frequent first; the frequency is per 100
 million words, at least 1. Case: as SCOWL spells it ("I", "Monday", "don't").
 Licences: rossini/dict/LICENSE.txt (SCOWL's notice; the file as a whole is CC BY-SA 4.0).
-(Before 2026-10-14 ~17:05 the frequencies were counted over Project Gutenberg books: too old.)
+(wordfreq reflects modern usage; Project Gutenberg books skew too old.)
 """
 import hashlib, os, re, sys, tarfile, urllib.request
 

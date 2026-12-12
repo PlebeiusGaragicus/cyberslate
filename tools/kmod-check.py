@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/kmod-check.py SYMVERS MODULE.ko STOCK.ko…: is a module we built loadable on the Basic 2024 (2026-11-28)?
+"""tools/kmod-check.py SYMVERS MODULE.ko STOCK.ko…: is a module we built loadable on the Basic 2024?
 
 MODVERSIONS=y: the kernel refuses a module whose CRC for any symbol it uses differs from the kernel's own.
 We have no copy of the kernel's CRCs, only the ones Amazon's five modules carry (lib/modules/.../extra, ~470).

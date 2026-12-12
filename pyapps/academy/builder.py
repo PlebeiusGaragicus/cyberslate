@@ -1,5 +1,5 @@
 """
-builder.py — Book/dossier lesson compiler & '+' library import UI for the Academy (2026-12-09).
+builder.py — Book/dossier lesson compiler & library import UI for the Academy.
 
 Two backends, one interface:
   1. ABVStudio background compiler (default when Studio grant is active): uploads the EPUB/Markdown source once
@@ -10,7 +10,7 @@ Two backends, one interface:
      bookmaker.CompilerJob asynchronously via app.llm_turn with full on-disk checkpointing under app.data/builds/.
 
 Screens:
-  AddScreen         Opened by '+' in the Bookshelf header: Build from a Kindle book, Send from phone (LocalSend),
+  AddScreen         Combined add menu (`academy:add`): Build from a Kindle book, Send from phone (LocalSend),
                     or Ask Plato anything.
   BookPickScreen    Lists DRM-free .epub/.txt/.md files from app.device_books(); copies only the chosen file into
                     app.data/imports/ via app.import_book() without opening the mount jail.
@@ -1069,7 +1069,7 @@ def _draw_style_bar(d: Draw, y: float, style: str) -> float:
 
 
 class AddScreen(kit.KitScreen):
-    """Opened by '+' in the Bookshelf header: build from a Kindle book, send from phone, or Ask Plato anything."""
+    """Combined add menu (`academy:add`): build from a Kindle book, send from phone, or Ask Plato anything."""
     name = "academy_add"
 
     def __init__(self, app, style: str = bm.STYLE_COURSE) -> None:

@@ -32,9 +32,8 @@ void (*podcasts_wifi_user)(void); /* Wi-Fi for user-initiated actions (download,
 Screen podcasts_screen, podcast_show_screen, podcast_search_screen, podcast_notes_screen, podcast_actions_screen;
 
 #define UA "KindlePodcasts/1.0 (a personal e-reader)"
-/* a feed is read again after 6 h, as the shared sync's AUTO_SYNC_S (statusrow.c; an hour until 2026-11-14: opened
- * with Wi-Fi on, Podcasts read every feed an hour old; the user: "there's no way it's been 6+ hours - it shouldn't be
- * refreshing too soon since our latest wifi changes"). The sync itself (podcasts_sync) reads those an hour old; Refresh all. */
+/* a feed is auto-refreshed after 6 h, matching the shared sync's AUTO_SYNC_S (statusrow.c), so opening Podcasts with
+ * Wi-Fi on doesn't re-fetch recently checked feeds. Explicit sync (podcasts_sync) checks feeds ≥ 1 h old; Refresh checks all. */
 #define CHECK_S (6 * 3600)
 #define SYNC_CHECK_S 3600
 #define NEW_MAX 3         /* new episodes of a show put in Episodes at one check */
@@ -300,7 +299,7 @@ static void net_kick(void) {   /* the next thing to fetch, if Wi-Fi has an addre
 	if (pod_bg && !bg_feeds) fs = as = bs = NULL;   /* (closed: only the downloads go on; the sync's: the feeds too) */
 	int work = (fs && !rf_busy) || (as && !art_busy) || (ds && !dl_busy);
 	if (pod_bg && !work && !dl_busy && !rf_busy && !art_busy && !dl_retry_at) { bg_end("nothing left to download"); return; }
-	if (!work) {   /* (a show's big artwork, from before there was one: only while Wi-Fi is on anyway) */
+	if (!work) {   /* (missing full-width sleep-screen artwork: backfill only while Wi-Fi is already on) */
 		net_since = 0;
 		if (bs && !art_busy && have_ip()) art_start(bs);
 		return;
@@ -452,7 +451,7 @@ static void ep_book(AbBook *b, AbFile *f, PodShow *s, PodEp *e, char *path, size
 	b->dir = (char *)pod_root(), b->title = e->title, b->author = (char *)show_name(s), b->cover = art;
 	f->path = path, f->name = day, f->ms = e->ms > 0 ? e->ms : 0, f->start = 0;
 	b->f = f, b->nf = 1, b->ms = f->ms, b->at = e->played ? 0 : e->at, b->when = e->when;
-	b->nch = id3_chapters(path, &b->ch);   /* (its ID3 chapters, if it has any: the player's Contents; 2026-11-11) */
+	b->nch = id3_chapters(path, &b->ch);   /* (its ID3 chapters, if any: the player's Contents) */
 }
 static void play_ep(PodShow *s, PodEp *e) {
 	AbBook b;
@@ -473,9 +472,9 @@ static void cue_ep(PodShow *s, PodEp *e) {   /* in the player, not playing: the 
 	ab_cue(&b);
 	abook_chaps_free(b.ch, b.nch);
 }
-/* (apps.h) a Journal bookmark's Play from here (2026-11-13): episode ID from MS in the player, the place it was at kept as
- * its way back (ab_play_at). Not on the Kindle (played, its file gone): wanted again, its place the bookmark's, so it
- * downloads and plays from there once tapped. NULL: done (or downloading); else why not, Podcasts not opened */
+/* (apps.h) open episode ID at MS in the player, keeping its prior position as the return target (ab_play_at). If the
+ * episode isn't on the Kindle (e.g. already played and deleted), re-queue it to download with its place set to MS.
+ * Returns NULL on success (or queued download), else an error message. */
 const char *podcasts_open_at(const char *id, double ms) {
 	PodEp *e;
 	PodShow *s = ep_find(id, &e);
@@ -515,9 +514,8 @@ const char *podcasts_resume(const char *id, int play) {
 	if (top() != &audiobook_screen) push(&audiobook_screen);
 	return NULL;
 }
-/* the episode last played that isn't finished and is still here, in the player as the app opens (the user,
- * 2026-11-08: "I want the last podcast played to always be at the topbar … so when I open the app I can always get right
- * back into the last one I was listening to") */
+/* cue the most recently played unfinished downloaded episode when the app opens, so it appears in the top bar for
+ * quick resumption */
 static void cue_last(void) {
 	PodShow *cs = NULL;
 	PodEp *ce = NULL;
@@ -540,9 +538,8 @@ static void h_place(const AbBook *b) {
 	if (b->nf && b->f[0].ms > 0) e->ms = b->f[0].ms;
 	pod_save_state(&P);   /* (every 10 s while it plays: the places only) */
 }
-/* played to the end: Played, its file gone, and playback stops (the user, 2026-11-13: "we **never** advance to the next
- * one - playback stops"; until then the next downloaded one played, "Up next", or waited in the player after podcast
- * sleep). The last played goes with it (ab's `end`: player_last_clear). */
+/* played to the end: mark played, delete the file, clear last-played (via ab's `end`: player_last_clear), and stop
+ * playback without auto-advancing to the next episode */
 static void h_ended(const AbBook *b) {
 	PodEp *e;
 	PodShow *s = ep_find(b->id, &e);
@@ -593,8 +590,8 @@ void podcasts_bg_tick(void) {
 }
 int podcasts_bg_busy(void) { return pod_bg && (dl_busy || dl_retry_at || net_since); }
 int podcasts_net_busy(void) { return (pod_open || pod_bg) && (dl_busy || rf_busy || art_busy); }   /* (fetching now) */
-/* the shared sync's (2026-11-14, docs/plan-smart-wifi.md): the feeds due are read and their new episodes downloaded,
- * open or closed (closed: the background mode, feeds too, until nothing's left). 0: nothing to do (no network here) */
+/* called by the shared sync: check due feeds and download their new episodes, whether open or closed (when closed,
+ * enters background mode for feeds and downloads until done). Returns 0 when offline. */
 int podcasts_sync(void) {
 	if (offline()) return 0;
 	if (!pod_open && !pod_bg) pod_load(&P), pod_gen++, pod_bg = 1, logm("podcasts: the sync: %d shows, closed", P.n);
@@ -606,7 +603,7 @@ int podcasts_sync(void) {
 	return 1;
 }
 static int h_busy(void) { return dl_busy || rf_busy; }
-/* Import (phase 2): Overcast's OPML (every outline with an xmlUrl; its episodes' outlines have none), or a text of
+/* Import: Overcast's OPML (every outline with an xmlUrl; its episodes' outlines have none), or a text of
  * addresses. Imported shows put nothing in Episodes until a new episode comes (latest = now): an import of fifty shows
  * mustn't download fifty episodes. */
 static void h_add_dir(char *o, size_t n) { snprintf(o, n, "%s/podcasts/import", kapps_home); }
@@ -692,8 +689,8 @@ static void status_draw(double y) {
 	snprintf(st_shown, sizeof(st_shown), "%s", s);
 	fill_rect(0, y, DW, ST_H, WHITE);
 	text_box(SANS, 9, MARGIN, y, DW - 2 * MARGIN, ST_H, CENTRE, now_ms() < note_until ? BLACK : GRAY, s);
-	/* only the word Refresh answers (2026-11-14: the whole line did, just under the tabs; a Refresh logged a second
-	 * after Podcasts opened, the user: "I can see that its syncing") */
+	/* make only the action word ("Refresh" or "Turn on") tappable, not the whole status line right under the tabs,
+	 * to avoid accidental refreshes */
 	const char *act = strstr(s, "\xc2\xb7 Refresh") ? strstr(s, "Refresh") : strstr(s, "\xc2\xb7 Turn on") ? strstr(s, "Turn on") : NULL;
 	if (act) {
 		double tw = text_w(SANS, 9, s), rw = text_w(SANS, 9, act), rx = DW / 2 + tw / 2 - rw;   /* (the line's end: Refresh, or Turn on) */
@@ -707,17 +704,13 @@ static void status_repaint(double y) {   /* (a tick) the line, if what it says c
 	status_draw(y);
 	update(drect(0, y, DW, ST_H), WF_GL16, 0);
 }
-/* ---- an episode's row (ticket #49, 2026-11-15, the user: "it's not so clear (and should be obvious) what's new, what's
- * old.. what's been downloaded.. what's been marked played. Less words more icons. Add a > for the episode... with
- * download button to its left. > button can mark it as "not interested""). Until then its line said it in words ("41 min
- * left · Not downloaded", "Played", "Waiting to download"). Now:
- *   the title, grey once played (or not interested: the same);
- *   under it a mark (ep_mark), then the day · its length (what's left, once begun);
- *   on the right two circles alike, the download button (dl_button) and › (the episode's card: Not interested / Mark as
- *     played, Notes, Remove…; a hold on the row too), each tapped anywhere in its column, the press inverting just the
- *     circle (hot_shape: the user, 2026-11-15, "make its highlight inversion shape be the shape of the button"). */
-#define EB 72.0   /* each of the row's two buttons: this wide to tap */
-#define BR 28.0   /* … drawn as a circle this big (2026-11-15: "larger and outlined in the same way") */
+/* ---- an episode's row ------------------------------------------------------------------------------------------------
+ *   the title, grey once played (or marked not interested);
+ *   under it a status mark (ep_mark), then the date · length (or time left once begun);
+ *   on the right two matching circular buttons: download/play (dl_button) and › (the episode's action card, also
+ *     opened by holding the row). Each is tappable across its column while inverting only its circle (hot_shape). */
+#define EB 72.0   /* each of the row's two buttons: tap column width */
+#define BR 28.0   /* … drawn circle radius */
 static int ep_new(const PodShow *s, const PodEp *e) {
 	return !e->played && e->at <= 1000 && !playing_this(e) && (e->added || (s->since > 0 && e->pub >= s->since));
 }
@@ -743,9 +736,8 @@ static double new_tag(double x, double cy) {   /* NEW in a black pill at X: its 
 	text_box(SEMI, 7.5, x, cy - 14, w, 28, CENTRE, WHITE, "NEW");
 	return w;
 }
-/* the row's mark at X (2026-11-15, the user, of a circle filling as it was heard: "an odd circle icon to the left of
- * the date that I don't get... it makes no sense"): NEW, a short bar heard so far (as before ticket #49), ✓ played, the
- * speaking head while it plays; none: an older one never played. Its width (0: none) */
+/* the row's status mark at X: speaking head while playing, ✓ when played, a short progress bar once begun, NEW pill
+ * for unplayed new episodes, or nothing for older unplayed episodes. Returns its width (0: none) */
 static double ep_mark(const PodShow *s, const PodEp *e, double x, double cy) {
 	double h = ep_heard(e);
 	if (playing_this(e) && ab_state() == 1) { icon_speaking_head(x + 13, cy, 26, BLACK); return 30; }
@@ -759,10 +751,8 @@ static double ep_mark(const PodShow *s, const PodEp *e, double x, double cy) {
 	if (ep_new(s, e)) return new_tag(x, cy);
 	return 0;
 }
-/* the download button: a circle BR, outlined as › is: ↓ (not here: a tap fetches it), the outline filling as it comes,
- * ↓ grey (waiting its turn; or played: there to fetch again), ! (failed: again); here: ▶ on black, a tap plays it (↓
- * on black until 2026-11-15, the user: "I'm still seeing a download button for podcast episodes that have been
- * downloaded already") */
+/* the download/play circle (radius BR, matching ›): ▶ on black when downloaded (tap plays it); filling arc + ↓ while
+ * downloading; ! when failed (tap retries); outlined ↓ (grey when queued or played, black otherwise) to download */
 static void dl_button(const PodShow *s, const PodEp *e, double cx, double cy) {
 	double r = BR;
 	if (pod_have(s, e)) { disc(cx, cy, r, BLACK), play_glyph(cx + 2, cy, r, WHITE); return; }
@@ -787,10 +777,9 @@ static void ep_go(double cx, double cy) {   /* › in a circle, as the download 
 	ring(cx, cy, BR - 1.5, 3, BLACK);
 	line(cx - 5, cy - 11, cx + 6, cy, 4, BLACK), line(cx + 6, cy, cx - 5, cy + 11, 4, BLACK);
 }
-/* a row with artwork: the tap's highlight (press feedback, a DU invert) only over its text, never the picture (the user,
- * 2026-11-13: an episode tapped to play left its artwork ghosted on the player; a grey image inverted with DU and the
- * player's refresh right after is what leaves a picture-shaped ghost). The artwork's column is a plain area, same id;
- * the text's up to RIGHT */
+/* a row with artwork: apply tap highlight (DU invert) only over the text up to RIGHT, never over the artwork (inverting
+ * a grey image with DU right before a screen transition leaves a picture-shaped ghost). The artwork column gets a plain
+ * non-inverting hot region with the same id. */
 static void art_row_hot(int id, double y, double h, double text_x, double right) {
 	hot_plain(id, 0, y, text_x - 12, h);
 	hot(id, text_x - 12, y, right - text_x + 12, h, 0);
@@ -839,16 +828,15 @@ static void dl_tap(PodShow *s, PodEp *ep) {
 		ep->added = ep->added ? ep->added : (long)time(NULL), ep->played = 0;   /* (into Episodes, downloading) */
 		fail_clear(ep->id);
 		pod_save(&P);
-		if (!have_ip()) wifi_user();   /* (the user asked: on, even held off) */
+		if (!have_ip()) wifi_user();   /* (explicit user action: turn Wi-Fi on even if held off) */
 		logm("podcasts: download asked: %s", ep->title);
 		net_kick();
 	}
 	redraw(RD_FAST);
 }
-/* Shows: cards, 3 across and 3 down (vibe code ticket #20, 2026-11-14: "Should show cards instead of list. big
- * artwork... 2 or 3 wide.. likely 3"; a list of rows until then): the artwork as big as three rows allow, the title
- * under it on a line, and how many of its episodes are in Episodes as a black badge on the artwork's corner (none: no
- * badge). The author and the newest episode's day: on the show's page. A tap opens it, a hold its actions. */
+/* Shows: 3 × 3 grid of cards, with artwork as large as three rows allow, a single-line title underneath, and a black
+ * corner badge showing how many episodes are in Episodes (omitted when 0). Author and latest episode date appear on
+ * the show's page. Tap opens the show; hold opens its actions. */
 #define G_COLS 3
 #define G_ROWS 3
 #define G_T 44.0   /* the title's line under the artwork */
@@ -872,7 +860,7 @@ static void show_card(int hot_id, PodShow *s, int k) {
 	snprintf(t, sizeof(t), "%s", s->title[0] ? s->title : "Checking the feed\xe2\x80\xa6");
 	fit_text(t, sizeof(t), SEMI, 9.5, cw - 12);
 	text_box(SEMI, 9.5, x + 6, y + a + 4, cw - 12, G_T - 6, CENTRE, BLACK, t);
-	/* (no tap highlight over the artwork: a picture inverted with DU leaves its ghost, 2026-11-13; art_row_hot's rule) */
+	/* (no tap highlight over the artwork: inverting a grey image with DU leaves a ghost; art_row_hot's rule) */
 	hot_plain(hot_id, x, y - 6, cw, g_pitch());
 }
 static int list_per(int shows) { return shows ? G_COLS * G_ROWS : per_page(LIST_Y, ROW_H); }
@@ -920,8 +908,8 @@ static void ac_build(void) {
 	else if (is_dl(s, e)) ADD("Stop downloading", A_STOPDL);
 	else ADD("Download", A_DOWNLOAD);
 	if (e->played) ADD("Mark as unplayed", A_UNPLAYED);
-	else ADD(e->at <= 1000 && !playing_this(e) ? "Not interested" : "Mark as played", A_PLAYED);   /* (ticket #49: one not
-		begun is skipped, and looks played) */
+	else ADD(e->at <= 1000 && !playing_this(e) ? "Not interested" : "Mark as played", A_PLAYED);   /* (unstarted episodes
+		are labeled "Not interested", stored the same as played) */
 	if (e->added && !e->played) ADD(have ? "Remove from Episodes (deletes it)" : "Remove from Episodes", A_REMOVE);
 	ADD("Notes", A_NOTES);
 	if (top_drawn() != &podcast_show_screen) ADD("Go to the show", A_SHOW);
@@ -977,11 +965,11 @@ static void ac_event(const Ev *e) {
 		ep->added = ep->added ? ep->added : (long)time(NULL), ep->played = 0;
 		fail_clear(ep->id);
 		pod_save(&P);
-		if (!have_ip()) wifi_user();   /* (the user asked: on, even held off) */
+		if (!have_ip()) wifi_user();   /* (explicit user action: turn Wi-Fi on even if held off) */
 		net_kick();
 		break;
 	case A_STOPDL: dl_stop(); break;
-	case A_PLAYED:   /* (its download goes with it: asked first, as Remove: no single-tap delete, 2026-11-15) */
+	case A_PLAYED:   /* (deleting a downloaded file requires confirmation) */
 		if (pod_have(s, ep)) { ac_confirm = 3; redraw(RD_FAST); return; }
 		/* fall through */
 	case A_PLAYED_YES:
@@ -993,7 +981,7 @@ static void ac_event(const Ev *e) {
 		pod_save(&P);
 		break;
 	case A_UNPLAYED: ep->played = 0, ep->at = 0, pod_save(&P); break;
-	case A_REMOVE:   /* (a download to delete: asked first; the user, 2026-11-13: "no single tap delete") */
+	case A_REMOVE:   /* (deleting a downloaded file requires confirmation) */
 		if (pod_have(s, ep)) { ac_confirm = 2; redraw(RD_FAST); return; }
 		/* fall through */
 	case A_REMOVE_YES:
@@ -1038,12 +1026,11 @@ static void pc_tick(void);
 Screen podcast_actions_screen = {.name = "podcast_actions", .enter = ac_enter, .draw = ac_draw, .event = ac_event, .overlay = 1, .blur = 1,
 				 .area = ac_area, .tick = pc_tick};
 
-/* ---- Bookmarks, the third tab (2026-11-29; the user: "podcast bookmarks should stay in the podcast app … clip 30
- * seconds before and 30 seconds after the bookmark.. so even after the podcast is finished and removed we can retain
- * the 60s"): every episode's bookmarks (the player's files, KAPPS_HOME/podcasts/EPID.marks), newest first. A tap plays
- * from there while the episode is on the Kindle; when it isn't, its clip (the minute around the bookmark, a sound file
- * the player made with it: podcasts/clips/); with neither, the episode is asked for again. × then Delete? takes the
- * bookmark and its clip away */
+/* ---- Bookmarks tab ---------------------------------------------------------------------------------------------------
+ * All episode bookmarks (KAPPS_HOME/podcasts/EPID.marks), newest first. A tap plays the episode from that timestamp if
+ * it is still on the Kindle, otherwise plays the saved 60 s clip around the bookmark (podcasts/clips/) so finished and
+ * deleted episodes stay listenable; with neither, re-queues the episode download. × opens a delete confirmation for
+ * the bookmark and its clip. */
 #define BM_ROW 104.0
 #define BM_MAX 300
 enum { HOT_BM0 = 30000, HOT_BMDEL0 = 31000 };
@@ -1077,7 +1064,7 @@ static void bm_load(void) {
 			snprintf(m->note, sizeof(m->note), "%s", n > 3 ? f[3] : "");
 			snprintf(m->label, sizeof(m->label), "%s", n > 4 ? f[4] : "");
 			snprintf(m->clip, sizeof(m->clip), "%s", n > 5 ? f[5] : "");
-			if (!m->label[0]) {   /* (a bookmark from before its line said: the episode's name, while it's listed) */
+			if (!m->label[0]) {   /* (marks files written before the label column existed: fall back to the episode's name) */
 				PodEp *e;
 				PodShow *s = ep_find(m->id, &e);
 				if (s && e) snprintf(m->label, sizeof(m->label), "%.200s \xe2\x80\x94 %.200s", show_name(s), e->title);
@@ -1236,7 +1223,7 @@ static void list_event(const Ev *e) {
 		if (tab == 2) bm_load();
 		redraw(RD_FAST);
 		return;
-	case HOT_STATUS: if (!rf_busy && !dl_busy) refresh_all(), wifi_user(); redraw(RD_FAST); return;   /* (Refresh: the user's) */
+	case HOT_STATUS: if (!rf_busy && !dl_busy) refresh_all(), wifi_user(); redraw(RD_FAST); return;   /* (explicit Refresh tap) */
 	case AB_HOT_MINI: push(&audiobook_screen); return;
 	case AB_HOT_MINI_PLAY: ab_toggle_play(); redraw(RD_FAST); return;
 	default: break;
@@ -1262,7 +1249,7 @@ static void pc_tick(void) {   /* every Podcasts screen's: the player's lines, th
 	ab_tick_all();
 	Screen *t = top();
 	if (!t) return;
-	t->tick_ms = ab_tick_ms();   /* (250 while the player ran, until 2026-11-15) */
+	t->tick_ms = ab_tick_ms();
 	if (t == &podcasts_screen) status_repaint(ST_Y);
 }
 static void list_resume(void) {
@@ -1351,7 +1338,7 @@ static void sh_draw(void) {
 	if (rf_busy && !strcmp(rf_sid, s->id)) snprintf(l, sizeof(l), "Checking…");
 	else snprintf(l, sizeof(l), "%d episode%s", s->nep, s->nep == 1 ? "" : "s");
 	text_box(SANS, 9, tx, y + SH_ART - 30, tw, 32, LEFT, GRAY, l);
-	int nnew = 0, nhere = 0;   /* (ticket #49: how many new, how many on the Kindle, as the rows mark them) */
+	int nnew = 0, nhere = 0;   /* (counts of new and downloaded episodes, matching the row icons) */
 	for (int i = 0; i < s->nep; i++) nnew += ep_new(s, &s->ep[i]), nhere += pod_have(s, &s->ep[i]);
 	double cx = tx + text_w(SANS, 9, l) + 26, cy = y + SH_ART - 14;
 	char c[16];
@@ -1366,8 +1353,7 @@ static void sh_draw(void) {
 		snprintf(c, sizeof(c), "%d", nhere);
 		text_box(SEMI, 9, cx + 32, cy - 16, 80, 32, LEFT, BLACK, c);
 	}
-	/* a note for a moment ("Downloading: it plays once it's here"), over the counts: say() had nowhere to show on a
-	 * show's page until 2026-11-15, and its redraw changed nothing */
+	/* transient status note (e.g. "Downloading: it plays once it's here"), drawn over the counts */
 	if (note[0] && now_ms() < note_until) {
 		fill_rect(tx - 2, y + SH_ART - 32, DW - MARGIN - tx + 2, 36, WHITE);
 		char nt[200];
@@ -1549,7 +1535,7 @@ static void search_go(void) {
 	sh_quote(qu, sizeof(qu), url), sh_quote(qd, sizeof(qd), res);
 	snprintf(cmd, sizeof(cmd), "curl -sS -f -m 30 -A '%s' -o %s %s 2>&1", UA, qd, qu);
 	searching = 1, nhits = -1;
-	if (!have_ip()) wifi_user();   /* (a search: the user's) */
+	if (!have_ip()) wifi_user();   /* (explicit search action) */
 	spawn(cmd, search_done, (void *)(intptr_t)pod_gen);
 	redraw(RD_FAST);
 }
@@ -1561,8 +1547,7 @@ static int s_changed(void) {
 	if ((n > 0) != s_had) { redraw(RD_FAST); return 1; }   /* (the × comes or goes) */
 	return 0;
 }
-/* the field's ×, at its right end while it holds words: a tap empties it, the keyboard up (ticket #21, the user,
- * 2026-11-14: "Add x button to search boxes to quickly clear") */
+/* clear button (×) at the right end of the search box whenever non-empty; tapping clears it and keeps the keyboard up */
 #define CLR_R 22.0
 static void s_clear_x(void) {
 	int n;
@@ -1594,8 +1579,8 @@ static void s_draw(void) {
 		double hy = text_wrap(SANS, 10, MARGIN + 10, y + 10, DW - 2 * MARGIN - 20, 0, 0, LEFT, DARK,
 				      "Type a show's name to search Apple's podcast directory, or a feed's address (https://…) to "
 				      "subscribe to it.");
-		if ((audiobooks_wifi_on || getenv("KAPPS_PREVIEW")) && (!ed_osk() || hy + 110 < KB_TOP))   /* (phase 2: Overcast's
-			OPML, from a computer) */
+		if ((audiobooks_wifi_on || getenv("KAPPS_PREVIEW")) && (!ed_osk() || hy + 110 < KB_TOP))   /* (Overcast OPML
+			or feed list import over Wi-Fi) */
 			button(HOT_IMPORT, MARGIN + 10, hy + 24, DW - 2 * MARGIN - 20, 72, "Import from a computer or phone", 0);
 		return;
 	}

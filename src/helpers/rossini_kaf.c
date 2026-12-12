@@ -1,10 +1,10 @@
 /*
  * rossini_kaf.c → rossini-kaf (glibc): a stand-in for the one answer of Amazon's Java framework that powerd needs, for
- * the CyberSlate with Amazon's UI not running (docs/plan-our-side-only.md, 2026-11-28).
+ * the CyberSlate with Amazon's UI not running.
  *
  * powerd asks the framework's LIPC publisher com.lab126.kaf for its int property frameworkStarted at every press of
- * the power button (kdb KAF_NAME, KAF_FRAMEWORK_STARTED); with no framework the question fails and powerd says
- * "Splash screen is on. Ignoring power button" (NOTES 2026-11-11). This program owns that name while the framework
+ * the power button (kdb KAF_NAME, KAF_FRAMEWORK_STARTED); with no framework the question fails and powerd logs
+ * "Splash screen is on. Ignoring power button". This program owns that name while the framework
  * doesn't run and answers frameworkStarted 1, delayFrameworkStart 0 (as FrameworkPropertyHandler.java exports them),
  * so powerd's own button, screensaver, suspend and wake can go on as they do with Amazon's UI. It sends no events
  * (nothing else is told the framework started) and answers nothing else.

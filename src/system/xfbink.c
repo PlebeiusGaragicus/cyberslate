@@ -14,14 +14,14 @@
  * x11: the "framebuffer" is memory and each refresh is a PutImage of that rect into a painted
  *   window (white, backing store Always); Amazon's window manager refreshes it with waveforms of
  *   its own choosing (GL16-like for everything: slower typing). A flashing refresh also asks it
- *   for a full flash (lab126_flash fidelity 7 = FULL). The first way we did it (2026-10-29).
+ *   for a full flash (lab126_flash fidelity 7 = FULL).
  *
  * The window is named ROSSINI_WINDOW (`L:A_N:application_PC:N…` = an app, full screen, no status
  * bar). This connection selects no events once it is mapped: input comes from a second
  * connection (main.c's input process), because only one client may select button presses.
  * Direct way: the window is made at init but shown (x_show) only once the first screen has loaded
- * what it shows (the user, 2026-10-30: open faster), so the window manager's show-flash and our first
- * frame come together; the x11 way shows it at once. x_first_frame: the first refresh is logged with
+ * its content, so the window manager's show-flash and our first frame arrive together for faster
+ * startup; the x11 way shows it at once. x_first_frame: the first refresh is logged with
  * the time since main() (rossini_t0).
  *
  * x_rename(): Amazon's winmgr bug workaround (x11 way). When the window that set the draw mode is
@@ -32,10 +32,10 @@
  * control client re-applies its params (updateControlWindowName → setWindowSpecificParams),
  * so main.c renames the window (a variant, then the real name) once the keyboard has gone.
  *
- * ROSSINI_NOWINDOW (the sleep screen, `rossini sleepscreen`, 2026-11-07): the direct way with no window at all: it
+ * ROSSINI_NOWINDOW (the sleep screen, `rossini sleepscreen`): the direct way with no window at all: it
  * draws over Amazon's sleep screen, which stays where it is.
  *
- * Dark mode (the user, 2026-10-29: dark when Amazon's UI is). Amazon's dark mode (winmgr's epdcMode
+ * Dark mode (follows Amazon's UI dark mode). Amazon's dark mode (winmgr's epdcMode
  * Y8INV) makes the e-ink driver invert everything it puts on the screen, and the framebuffer says so
  * (grayscale = 2, GRAYSCALE_8BIT_INVERTED; Amazon still writes plain greys). FBInk reports that as
  * inverted_grayscale, and the toolkit would write 255 − grey to undo it (meant for Kindles whose fb
@@ -165,10 +165,10 @@ static int fb_dark(int fd) {
 	was = dark;
 	return dark;
 }
-/* After a dark-mode switch winmgr pauses the screen ("liglFlash trigger for EPDC mode switch") and swallows every tap
- * (tapHandledByWinMgr reason=screenPaused) until the root repaints, or for 7 s (T0 expired): our window is never
- * painted through X (the direct way), so it always waited the 7 s (the user, 2026-11-07: "a few second pause after
- * toggling dark mode"). Paint it once: the frame as it is, through X, then the flash request a painted window sends */
+/* After a dark-mode switch winmgr pauses the screen ("liglFlash trigger for EPDC mode switch") and swallows taps
+ * (tapHandledByWinMgr reason=screenPaused) until the root repaints or a 7 s timeout (T0) expires. In direct mode
+ * our window is never painted through X, so without this every toggle pauses input for 7 s. Paint the current frame
+ * once through X and send a FULL flash request to satisfy winmgr immediately. */
 extern unsigned char *fb;
 extern int W, H, stride;
 static void dark_repaint(void) {
@@ -185,20 +185,18 @@ static void dark_repaint(void) {
 	x_sync(&xc);
 	logm("fb: dark mode switched: the frame painted through X for winmgr (%.0f ms)", now_ms() - t);
 }
-/* After a wake (the direct way): the sleep screen's window hiding leaves winmgr two flash triggers, the whole root to
- * be damaged and our window's next draw, waiting SCREENSAVER_DAMAGE_TIMEOUT (5 s) for X damage we never make, then a
- * SLOW_WHITE full flash (/etc/xdg/awesome/lab126_ligl.lua: "flashTimeoutExpired"; the user, 2026-11-11: the flash
- * ~5 s after every wake). Our window copied onto itself by the server: nothing changes, all of it is damaged, the
- * triggers are met and winmgr's flash comes now, over the frame just drawn, as on Amazon's side */
+/* After a wake (direct mode): hiding the sleep screen arms two winmgr flash triggers waiting up to
+ * SCREENSAVER_DAMAGE_TIMEOUT (5 s) for X damage before firing a late SLOW_WHITE full flash
+ * (/etc/xdg/awesome/lab126_ligl.lua: "flashTimeoutExpired"). Copying our window onto itself via X reports full
+ * damage without changing pixels, satisfying the triggers immediately over the newly drawn frame. */
 void rb_x_damage_all(void) {
 	if (!x_direct || xc.fd < 0 || !shown) return;
 	x_copy_area(&xc, xwin, xwin, xgc, 0, 0, 0, 0, w, h);
 	x_sync(&xc);
 }
-/* The wake watch (the user, 2026-11-11: after a 43-minute sleep, a real suspend, Apps came back half drawn until a tap
- * redrew it; the syslog of that wake had rotated away). From the wake's repaint on, a copy of the frame as we last
- * refreshed it; main.c compares the fb with it a few times in the next seconds: anything else writing our window's
- * pixels (Amazon's restore of the frame from before the sleep, X) shows as a difference. Direct way only. */
+/* Wake framebuffer watch (direct mode): snapshots the framebuffer after each wake repaint so main.c can compare it
+ * over the next few seconds and detect if anything outside our app (e.g. Amazon restoring a pre-sleep frame via X)
+ * overwrites our pixels. */
 static unsigned char *wk_snap;
 static int wk_on;
 void rb_watch(int on) {
@@ -233,12 +231,10 @@ void rb_watch_dump(const char *seen, const char *ours) {
 	if ((f = fopen(ours, "wb"))) fwrite(wk_snap, 1, (size_t)stride * H, f), fclose(f);
 }
 
-/* What X sends this connection (main.c's tick, once a second; the x11 way after each refresh too). After a show, a
- * sleep or a wake winmgr may wait for damage from our window; when none comes ("Damage not satisfied … sending ping")
- * it pings the window (_NET_WM_PING: a ClientMessage to the window's creator, us) and, unanswered, logs "Request with
- * timestamp timed out … client_pid = 0" and runs /usr/bin/handle_freeze, which fills the syslog with xwininfo, top and
- * vmstat (2026-11-11: after nearly every sleep; the syslog rotated in minutes and lost a wake we wanted to read). The
- * answer, as EWMH says: the same message back to the root with the root as its window. Anything else is dropped. */
+/* Drain X events on this connection (main.c's 1 s tick, and after each x11-mode refresh) and answer _NET_WM_PING.
+ * When winmgr waits for damage that never comes ("Damage not satisfied … sending ping"), an unanswered ping causes it
+ * to run /usr/bin/handle_freeze, flooding and rotating the syslog with xwininfo, top, and vmstat dumps. Per EWMH,
+ * reply by sending the ClientMessage back to root with window=root. All other events are discarded. */
 void rb_x_events(void) {
 	static int answered;
 	uint8_t ev[32];
@@ -258,10 +254,9 @@ int rb_panel_inverted(void) {
 	if (fd == -2) fd = open("/dev/fb0", O_RDONLY);
 	return fd >= 0 && fb_dark(fd);
 }
-/* asleep (Start up › Apps: we stay through the sleep; main.c sets it at `power 1`, clears it at `power 0` and the wake
- * line): no refresh reaches the panel, so nothing of ours shows over the sleep screen (2026-11-11, the user: "when it's
- * on the sleep screen the wifi and battery icon show up on the top right": the header's slot repainted itself as Wi-Fi
- * went off 100 s in, or the battery moved). The pixels still land in the fb; the wake's redraw paints them all again */
+/* Suppress panel refreshes while asleep (set by main.c on `power 1`, cleared on `power 0`/wake) so background
+ * status-slot updates (Wi-Fi turning off or battery ticks) cannot paint over the sleep screen. Pixels still write to
+ * the framebuffer and the wake redraw refreshes the screen cleanly. */
 int rb_hold_refresh, rb_held;
 int rb_cover_hold, rb_cover_held;   /* (shell.c: another X window covers us partly/fully: never paint over it) */
 double rb_last_refresh_at;          /* now_ms() of the last direct fbink_refresh sent to the panel */

@@ -1,38 +1,24 @@
 /*
- * dictate.c — dictation into whatever is being typed (2026-11-30; the user: "I also want dictation opened up
- * everywhere!"). Every text field on the CyberSlate is the toolkit's editor with its keyboard, so this is one key:
- * the keyboard's microphone (keyboard.h's kb_mic, there while a headset is connected for calls).
+ * dictate.c — system-wide voice dictation into any active editor via the keyboard's microphone key (keyboard.h's
+ * kb_mic, shown while a headset is connected for calls).
  *
- *   a tap:        every player lets go of the audio (audio_quiet), `rossini-mic record` starts (a beep in the headset
- *                 when its microphone is live), the key turns black;
- *   a tap again:  `stop`; the recording is written without the noise cleaning (MIC_NO_CLEAN: it would take a third of
- *                 the recording's length and changes nothing in the words), sent to ABVStudio's transcription as Voice
- *                 Memo's are (the key on curl's stdin), the key shows …;
- *   the words:    into the editor at the cursor (editor.h's ed_dictated: a space before where one is needed, one
- *                 after), if it is still open; the recording is removed.
- * It stops by itself after 2 minutes. What goes wrong is said in a toast. The recording never leaves /var/tmp but to
- * the transcriber.
+ *   tap mic:      pauses other audio (audio_quiet), starts `rossini-mic record` (beeps in the headset when live),
+ *                 and opens the Listening overlay;
+ *   tap Done:     sends `stop`; writes the WAV without noise cleaning (MIC_NO_CLEAN: cleaning takes a third of the
+ *                 recording's length without improving transcription) and posts it to ABVStudio's transcription
+ *                 endpoint (API key via curl stdin);
+ *   on response:  inserts the words at the editor cursor (editor.h's ed_dictated, adding surrounding spaces where
+ *                 needed) if the editor is still open, and deletes the recording.
+ * Stops automatically after 2 minutes. Errors show as a toast. The recording stays in /var/tmp until deleted.
  *
- * While it listens and while the words are fetched, a card is over the screen (2026-11-30 evening; the user, 13:41 and
- * 13:43: "I closed out and opened up journal. I'm now in a new journal entry, but the dictation feature was still
- * active", "I pushed the done button on the top, and it closed out … then I stopped dictation and it dumped out … we
- * need to get rid of the back button and all the top bar buttons and everything if dictation is running … some
- * special UI … you can tap here to cancel, perhaps. Or maybe a tap here to be done"): Listening…, Done and Cancel,
- * the screen blurred behind. Nothing under it can be tapped, so the text it was started in is the text the words go
- * into. Cancel: the recording stops and its words are dropped.
+ * While listening and fetching, a blurred overlay card (Listening…, Done, Cancel) blocks taps on the underlying screen
+ * so navigation cannot switch fields before the words arrive. Cancel stops recording and drops any pending result.
  *
- * Over the card, while it listens, a plate with the voice on it (2026-12-02; the user: "use the top portion blurred
- * part of the screen to have a waveform glyph that moves with the volume being picked up from the mic … I really just
- * want to show reactivity to voice and volume … I want it to look cool. When we 'clean up' the screen after hitting
- * Done we can ensure that we wipe the screen to prevent ghosting"). The glyph is the voice memo's (the same evening,
- * the user: "the glyph during voice mode is very good! Let's have dictation use the same one and get rid of the
- * circle one"): a waveform of dots, big along its middle line and smaller towards its edge, over a faint grid; the
- * round dial with forty rays that was here first is gone. It is vglyph.c's (Voice mode's call has a small one). It
- * moves by rossini-mic's
- * `wave` lines (mic_wave.h: one every 0.18 s): a line draws the glyph's box alone and refreshes it in A2, the
- * quickest frame the panel has: two levels, rough, and it leaves traces. So the box is all black and white (it lies
- * inside the white plate: on this Kindle a two-level frame turns any grey it touches black or white), a line that
- * changes no dot draws nothing, and when the listening ends, by Done, Cancel or a fault, the whole screen flashes once.
+ * Above the card while listening sits a white plate with the halftone dot waveform glyph (vglyph.c), driven by
+ * rossini-mic's `wave` lines (mic_wave.h, every 0.18 s). Each update refreshes only the glyph box in A2 (fast 2-level
+ * waveform): the box must sit inside the white plate because A2 turns any grey it touches black or white. Frames with
+ * no changed dots are skipped, and when listening ends (Done, Cancel, or error) the whole screen flashes once to clear
+ * A2 ghosting.
  */
 #include <math.h>
 #include <stdio.h>
@@ -155,16 +141,14 @@ static void dc_event(const Ev *e) {
 	if (e->hot == HOT_DDONE) dictate_tap();
 	else if (e->hot == HOT_DCANCEL) cancel();
 }
-/* back on top after a screen that came over it: a card whose dictation ended meanwhile goes (2026-12-02: it stayed,
- * with nothing behind it, and couldn't be closed) */
+/* pop the card on resume if dictation ended while another screen covered it, so a stale card cannot stay stuck */
 static void dc_resume(void) {
 	if (!st || (st == 2 && dropped)) pop();
 }
 Screen dictate_screen = {.name = "dictate", .draw = dc_draw, .event = dc_event, .overlay = 1, .area = dc_area, .blur = 1,
 			 .resume = dc_resume};
-/* (rossini.h) dictation ends here and now, nothing typed: the power button (the user, 2026-12-02: a press while it
- * listened opened the shortcuts, a screenshot, a ticket; the dictation went on under them and its words went into the
- * ticket; back in Journal the card was stuck). The card is still on top when this is called: it goes */
+/* (rossini.h) abort active dictation without inserting text (e.g. on power-button press), popping the card so
+ * recording cannot continue under another screen and paste into the wrong field */
 void dictate_cancel(const char *why) {
 	if (!st) return;
 	logm("dictate: %s: it ends, nothing typed", why);

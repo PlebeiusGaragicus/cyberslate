@@ -1,10 +1,9 @@
 """
-Quizme — study decks the AI writes, played alone on the Kindle (docs/guide/quizme.md; the proposal:
-docs/proposal-quizme.md). Not a game (the user: "it's just basic learning powered by AI study decks"): no points.
-Python since 2026-11-29, screen for screen what app_quizme.c and quizme_deck.c were (git history has them).
+Quizme — study decks the AI writes, played alone on the Kindle (docs/guide/quizme.md). Basic learning powered by AI
+study decks, not a game: no points.
 
 Decks:   DATA/decks/NAME.jsonl (DATA: KAPPS_HOME/quizme), newest first; + makes a new one.
-         {"deck":"title","topic":"…what the user typed…","made":"2026-11-12"}, then a card a line:
+         {"deck":"title","topic":"…what the user typed…","made":"YYYY-MM-DD"}, then a card a line:
          {"q":"…","a":"…","wrong":["…","…","…"],"why":"…"}. "deck" may be "" (the first making names it). Cards are
          only ever appended: a card's index is its place.
 A deck:  its topic, what you've answered of it (the last answer to each card, from DATA/answers.jsonl), and Study all,
@@ -26,8 +25,7 @@ import slate
 from slate import (BLACK, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT, MARGIN, RD_FAST, RD_FULL,
                    SANS, SEMI, WHITE, Screen, log)
 
-# ---- the prompts (written for the first deck, home life in the age of revolutions; since 2026-11-12 the rules about a
-# place and period are for topics set in a past time or place) --------------------------------------------------------
+# ---- the prompts ----------------------------------------------------------------------------------------------------
 GEN_SYSTEM = (
     "You write study cards for someone learning a subject on an e-ink Kindle. Each card is a multiple-choice question "
     "with one correct answer and three wrong ones, and a short explanation. The learner can also answer in their own "
@@ -78,7 +76,7 @@ GRADE_SYSTEM = (
 
 # ---- the files ------------------------------------------------------------------------------------------------------
 def clean(s):
-    """Spaces at both ends gone, and any control character a space (quizme_deck.c's trim)."""
+    """Spaces at both ends gone, and any control character a space."""
     if not isinstance(s, str): return ""
     return "".join(" " if ord(c) < 0x20 else c for c in s).strip(" ")
 

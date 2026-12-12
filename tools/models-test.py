@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """
 tools/models-test.py — the AI's models follow the server (llm.c's bookchat-models and conf_load, app_bookchat.c's
-bookchat_models_refresh; 2026-11-29: ABVStudio's default became another model), against a local server shaped like
-its GET /v1/models:
-  1. `rossini bookchat-models` lists the server's models whatever model is chosen (with one of Claude's chosen they
-     were never asked for), an alias named as one ("default: NAME").
-  2. The server away: Claude's lines and exit 2, so the caller keeps the list it has (it was 0, and the list was wiped).
+bookchat_models_refresh), against a local server shaped like its GET /v1/models:
+  1. `rossini bookchat-models` lists the server's models even when a Claude model is chosen, with an alias named as
+     "default: NAME".
+  2. The server away: Claude's lines and exit 2, so the caller keeps the list it has instead of wiping it.
   3. llm.env without MODEL: the model asked for is the server's own "default".
   4. The Bot opened: the list asked for again by itself and kept (cache/models.txt); not within ten minutes of the last.
-  5. … and a chosen model the server no longer lists goes back to the default (config/model removed), said in the log.
-  6. A chosen model that is still listed stays.
+  5. A sticky config/model file left on disk is removed: every new chat starts on the Studio's default.
 Usage: python3 -I tools/models-test.py [BUILD_DIR/rossini-host]
 """
 import http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
@@ -93,7 +91,7 @@ run(["llm-once", f"{h}/quizme/.jobs/1.json"], h)
 check("3 … and a MODEL there still pins it", asked[:1] == ["big-27b"], asked)
 
 
-# ---- 4, 5, 6: the Bot opened, the list old
+# ---- 4, 5: the Bot opened, the list old
 def bot(chosen):
     llm_env()
     s = Slate("chat", host=host, seed=home(chosen, "seed"), env={"ROSSINI_SECRETS": SEC, "KAPPS_FAKE_IP": "192.168.1.9"}, wait=2.5)
@@ -107,7 +105,7 @@ def bot(chosen):
 
 lst, kept, log = bot("gone-model")
 check("4 the Bot opened: the list asked for again, kept", "flash-next\tFlash Next" in lst and "the models list asked for again" in log, lst[:200])
-# (since 2026-12-05 every new chat starts on the Studio's default: a pick is the next chat's alone, in memory)
+# (every new chat starts on the Studio's default: a pick applies to the next chat alone, in memory)
 lst, kept, log = bot("claude-opus-5-5")
 check("5 a sticky default from before (config/model, here Claude's) is removed: the Studio's default for every chat", not kept, log[-300:])
 

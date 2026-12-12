@@ -1,7 +1,7 @@
 /*
  * zip.c — see zip.h. Reads the central directory (the only reliable source of
- * entry metadata), then a local header per entry. Deflate entries go through
- * stb_image's raw-deflate inflater, which the kapps binary already links for PNG.
+ * entry metadata), then a local header per entry. Deflate entries are inflated
+ * with puff (puff.h).
  */
 #include "zip.h"
 
@@ -10,7 +10,7 @@
 #include <string.h>
 #include <strings.h>
 
-#include "puff.h"   /* the zlib reference inflate: stb v2.27's is buggy (see NOTES) */
+#include "puff.h"   /* zlib's reference inflate (stb_image's raw inflate fails on some streams) */
 
 #define MAX_ENTRY (96u * 1024 * 1024)   /* refuse absurd entries (zip bombs) */
 #define MAX_ENTRIES 20000
@@ -125,7 +125,7 @@ unsigned char *zip_read(Zip *z, int idx, size_t *len, char *err, size_t errn) {
 		memcpy(out, raw, (size_t)e->usize);
 		*len = (size_t)e->usize;
 	} else if (e->method == 8) {
-		out = malloc((size_t)e->usize + 1);   /* (+1: the NUL below; one byte short until 2026-11-15) */
+		out = malloc((size_t)e->usize + 1);   /* +1 for the trailing NUL */
 		if (!out) { free(raw); snprintf(err, errn, "out of memory"); return NULL; }
 		unsigned long dlen = (unsigned long)e->usize, slen = (unsigned long)e->csize;
 		int rc = puff(out, &dlen, raw, &slen);

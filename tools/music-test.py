@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/music-test.py — Music (pyapps/music, 2026-12-08) on the Mac by real taps, rossini-play stood in for by a script
+tools/music-test.py — Music (pyapps/music) on the Mac by real taps, rossini-play stood in for by a script
 (ROSSINI_PLAY_CMD) that says each file is 2.5 s long and ends the first one by itself:
   the library is read from music/library (artist and title from the name, by artist); a tap on a song plays it,
   its length is kept; its end plays the next; a headphone Next skips; the mini player's ⏯ pauses (the place kept);

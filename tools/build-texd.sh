@@ -10,7 +10,7 @@ SRC="$ROOT/src/helpers/texd"
 [ -n "$1" ] || { echo "usage: tools/build-texd.sh BUILD_DIR" >&2; exit 2; }
 B=$(mkdir -p "$1" && cd "$1" && pwd)/texd
 mkdir -p "$B"
-QJS_COMMIT=6ec2310   # quickjs-ng 0.18.0+, 2026-12-03
+QJS_COMMIT=6ec2310   # quickjs-ng 0.18.0+
 RANGES="arrows marrows math symbols symbols-b-i shapes mshapes accents accents-b-i double-struck calligraphic fraktur script variants PUA latin"
 
 [ -d "$B/quickjs" ] || git clone -q https://github.com/quickjs-ng/quickjs.git "$B/quickjs"

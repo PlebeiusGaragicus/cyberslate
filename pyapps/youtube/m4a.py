@@ -1,5 +1,5 @@
 """
-m4a.py — YouTube's audio file made one Audiobooks plays and names (docs/proposal-youtube-audio.md).
+m4a.py — YouTube's audio file made one Audiobooks plays and names.
 
 YouTube's m4a is fragmented (DASH: an empty moov, then a moof + mdat per few seconds); mp4.c reads only a plain
 moov's sample tables. remux() writes the same AAC samples, untouched and in order, as a plain M4A: one moov first

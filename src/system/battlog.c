@@ -1,29 +1,26 @@
 /*
- * battlog.c — the battery's log (2026-11-08, the user: a Battery app with "a graph of usage over time … use our battery
- * logging to have metrics for what app is using the most battery"). It replaces power-log.sh's hand-started shell loop
- * for this: a child of the gesture watcher (`rossini watch`, started at boot, respawned; this dies with it), no
- * processes started, the fuel gauge's sysfs (bd71827_bat) and a few files read.
+ * battlog.c — battery usage logger for the Battery app. Runs as a child of the gesture watcher (`rossini watch`,
+ * started at boot and respawned; this dies with it), spawning no subprocesses and reading only the fuel gauge's sysfs
+ * (bd71827_bat) and a few status files.
  *
- * Every 10 s while awake the current (current_now: µA, negative = drawn); every 60 s one line to logs/battery.tsv:
+ * Every 10 s while awake it samples current (current_now: µA, negative = drawn); every 60 s it writes one line to
+ * logs/battery.tsv:
  *   EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP
- * mA the minute's mean drawn (negative charging), STATUS C charging, F full, N not charging (plugged in and full, the
- * charger holding it: since 2026-11-11, D before), D otherwise; APP our app in front
- * (/tmp/rossini-front, main.c's front_set, while /tmp/rossini-app.pid's process lives) or "kindle" (Amazon's UI);
- * WIFI 1 = wlan0 up; AUDIO 1 = rossini-tts used the CPU this minute (speaking: Listen, Bot's read aloud), or rossini-play
- * did (Audiobooks, 2026-11-08: ~3% of a core, so its own threshold); ASLEEP 1 =
- * the screensaver is up (/tmp/rossini-asleep, sleepscreen.c's) but the Kindle isn't suspended yet. Suspended, this
- * process is frozen with everything else: the next line comes after a gap, and CHARGE across it is the sleep's drain.
- * The CyberSlate's lines have four more columns (2026-11-20, docs/plan-power.md step 1: any minute, days later, says
- * why the Kindle was awake), from battlog_more (awake.c sets it; NULL on Bitchit: the nine above, as before):
+ * mA is the minute's mean drawn (negative charging); STATUS is C charging, F full, N not charging (plugged in and
+ * full, held by the charger), or D discharging; APP is our app in front (/tmp/rossini-front, main.c's front_set, while
+ * /tmp/rossini-app.pid is alive) or "kindle" (Amazon's UI); WIFI 1 = wlan0 up; AUDIO 1 = rossini-tts used the CPU this
+ * minute (speaking: Listen, Bot's read aloud), or rossini-play did (Audiobooks uses ~3% of a core, so it has a lower
+ * threshold); ASLEEP 1 = the screensaver is up (/tmp/rossini-asleep, sleepscreen.c) while the Kindle is not yet
+ * suspended. While suspended this process is frozen: the next line follows a gap, and CHARGE across it is sleep drain.
+ * When battlog_more is set (awake.c), four extra columns record why the Kindle was awake:
  *   … ASLEEP BT LIGHT IDLE_s HOLD
- * A "# …" line names the columns; a new one is written when they change (the last one in the file isn't these).
- * Kept for good (logs_keep, the CyberSlate): the file moves to logs/YYYY-MM/ with the month (sys.c's logs_month),
- * nothing goes. Without it (Bitchit) as before: ~2 weeks per file (~1.4 MB), then it becomes battery.tsv.1 (the one
- * before goes).
+ * A "# …" line names the columns and is re-emitted whenever the column set changes. With logs_keep set, logs are
+ * archived monthly into logs/YYYY-MM/ (sys.c's logs_month) and kept indefinitely; otherwise battery.tsv rotates to
+ * battery.tsv.1 at ~1.4 MB (~2 weeks).
  *
- * battlog_load reads them back (the Battery app), oldest first: logs/YYYY-MM/battery.tsv, battery.tsv.1, battery.tsv;
- * a line's columns past the ninth are left unread there. battlog_hours_left: screen-on hours left at the recent
- * screen-on rate (sleep left out).
+ * battlog_load reads logs back for the Battery app, oldest first: logs/YYYY-MM/battery.tsv, battery.tsv.1, battery.tsv
+ * (columns past the ninth are ignored). battlog_hours_left estimates remaining screen-on hours at the recent screen-on
+ * rate (excluding sleep).
  */
 #include <dirent.h>
 #include <signal.h>
@@ -174,15 +171,14 @@ int battlog_load(long since, BattRow **rows) {
 	*rows = NULL;
 	if (since > 0 && localtime_r(&t, &tm)) snprintf(from, sizeof(from), "%04d-%02d", tm.tm_year + 1900, tm.tm_mon + 1);
 	logs_each("battery.tsv", from[0] ? from : NULL, load_one, &l);   /* (the months since SINCE, battery.tsv.1, battery.tsv) */
-	/* by time: battery.tsv.1 (an old rotation, read after the months) may be older than a month's file */
+	/* sort by time: a rotated battery.tsv.1 read after monthly archives may predate them */
 	for (int i = 1; i < l.n; i++)
 		if ((*rows)[i].t < (*rows)[i - 1].t) { qsort(*rows, (size_t)l.n, sizeof(BattRow), row_cmp); break; }
 	return l.n;
 }
-/* screen-on hours left (the user, 2026-11-11: "ignore downtime … at this rate, how much screen on time do we have left?"):
- * the charge now over the mean mA of the newest 3 h of screen-on minutes (awake, the sleep screen not up, off the
- * charger) in the last 3 days. The wall-clock rate it replaced (the last 6 h, sleep included) swung from 9 h to 4400 h
- * with how much of the window was asleep; this one held 6-23 h over the same week. Kept a minute: two screens ask. */
+/* Estimated screen-on hours left: current charge divided by the mean mA of the newest 3 h of screen-on minutes (awake,
+ * screensaver down, off charger) in the last 3 days. Using only screen-on time avoids wild swings from varying sleep
+ * duration. Cached for one minute because multiple screens query it. */
 double battlog_hours_left(void) {
 	static long at = -1;
 	static double cached = -1;

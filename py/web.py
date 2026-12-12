@@ -1,9 +1,8 @@
 """
-web.py — the web for an app and for its agent (2026-12-01): a search, a page read as text, a file kept.
+web.py — the web for an app and for its agent: a search, a page read as text, a file kept.
 
-The user: "our agent needs a web search tool, regardless, on the kindle. This will help all the AI abilities in other
-apps later, if done right." So this is the SDK's, not one app's: any app may call it, and agentkit.web_tools(app)
-hands the same three things to any model as tools.
+Part of the shared SDK so any app may call it, and agentkit.web_tools(app) hands web search and fetch to any model as
+tools.
 
     import web
     web.search(app, "tide tables Seattle", got)                    # got(found): found["hits"], each a Hit
@@ -22,8 +21,7 @@ A site that refuses programs (403 "Access Denied" from Akamai, Cloudflare's "Jus
 user once for that site, over the screen, whether to read it through the search service's extract (Tavily: it reads the
 page from its own servers and gives it as Markdown; it costs the user's search credits, about one for five pages). The
 answer is kept per site in the app's data (.web-paid). paid="yes": no question (the user already said so); "never":
-the refusal comes back as it is. The user, 2026-12-03: "an agent can detect that a given site is giving it problems
-(refusing apps) and ask the user if they're ok with using tavily credits to fetch and cache".
+the refusal comes back as it is.
 
 Everything here fetches with app.https(public=True): https only, and only the public internet, at every redirect.
 An address in a search result or on a page was not chosen by the user: it never reaches the Kindle itself or a
@@ -403,10 +401,8 @@ def read(app: App, url: str, done: Callable[[Page], None], max_bytes: int = PAGE
     app.https(url, got, timeout=40, max_bytes=max_bytes, public=True)
 
 
-# ---- an article: a page's text as Markdown (2026-12-03) ----
-# The user, 2026-12-03: "build web.article next, then move Dario onto it" and "we should be using as generic a setup as
-# possible such that many other blog websites will also be compatible". Dario's app had written a parser of its own
-# for its site (its <article>, its footnotes, its dates): this is that, for any site. docs/proposal-article-reader.md.
+# ---- an article: a page's text as Markdown ---------------------------------------------------------------------------
+# Generic article extractor for any blog or site (extracts the main body, footnotes, dates, author, and links).
 class Article(TypedDict):
     """What article() brings, and html_to_md() makes."""
     ok: bool
@@ -1042,10 +1038,10 @@ WIKI_WIDTHS = (330, 500, 960, 1280, 1920, 3840)   # the widths Wikimedia makes t
 def wikimedia_thumb(url: str, width: int) -> str:
     """For a Wikimedia picture's ORIGINAL (upload.wikimedia.org/wikipedia/PROJECT/h/hh/NAME, or
     commons.wikimedia.org/wiki/Special:FilePath/NAME): the address of its thumbnail in the smallest standard width
-    that is at least WIDTH pixels; "" for any other address. Wikimedia refuses programs that fetch originals in
-    numbers ("Too many requests … instead use thumbnail images in sizes listed on https://w.wiki/GHai": seen
-    2026-12-01, a card's original refused for ten minutes after a deck was fetched) and serves these freely. An SVG's
-    thumbnail is a PNG, which is how the slate can show one at all."""
+    that is at least WIDTH pixels; "" for any other address. Wikimedia rate-limits programs that fetch originals in
+    numbers ("Too many requests … instead use thumbnail images in sizes listed on https://w.wiki/GHai", refusing
+    subsequent originals for up to ten minutes) and serves standard-width thumbnails freely. An SVG's thumbnail is a
+    PNG, which is how the slate can show one at all."""
     w = next((x for x in WIKI_WIDTHS if x >= width), WIKI_WIDTHS[-1])
     try: u = urllib.parse.urlsplit(url)
     except ValueError: return ""

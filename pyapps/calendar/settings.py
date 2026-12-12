@@ -3,8 +3,7 @@ settings.py — Calendar's page in Apps (hold its tile; calendar:settings): the 
 settings are more than switches. Under the page's top row (the system's: d.app_head) one list that scrolls: the
 To-do's sync (the CalDAV server and login) and the calendars: a name and a secret iCal address each (Google Calendar:
 Settings › the calendar › "Secret address in iCal format"), shown or hidden, eight at most. Nothing here opens another
-settings screen (the user, 2026-11-30, ticket #122): a row opens only the line it is typed on, a calendar its own
-name, address and Remove. cal_settings.c until 2026-11-30.
+settings screen: a row opens only the line it is typed on, and a calendar opens its own name, address and Remove.
 
 An address is typed here once and handed to rossini (app.secret_url_set): after that the app, and this screen, know
 only its host.

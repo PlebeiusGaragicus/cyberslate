@@ -1,5 +1,5 @@
 /*
- * rossini_noise.c — `rossini-noise`: Pink Noise's sound (2026-11-14). A mix of noise_synth.c's sounds made as it plays,
+ * rossini_noise.c — `rossini-noise`: Pink Noise's sound. A mix of noise_synth.c's sounds made as it plays,
  * then libaudioClient (audiomgrd → Bluetooth headphones), as rossini-play plays a book: a glibc program for the same
  * reason. Pink Noise (app_pinknoise.c) starts it with pipes; it dies with the app (PR_SET_PDEATHSIG, EOF on stdin).
  * Lines in, on stdin:

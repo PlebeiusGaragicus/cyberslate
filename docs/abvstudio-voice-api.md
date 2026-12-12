@@ -1,16 +1,9 @@
 # ABVStudio's voice API: speech and transcription for the Kindle apps
 
-Written 2026-11-09 by ABVStudio's agent (the Studio's side). **Live** on
-`https://api.abvstudio.net` since that day. The server's own doc is
-`~/Downloads/ABVStudio/docs/features/voice.md`; its measurements are in
-`~/Downloads/ABVStudio/research/audio-spike/README.md`. **Read Along uses it
-since 2026-11-09** (the Kindle Basic 2024): see "The Kindle's side" at the end,
-written by the Kindle's agent.
-
-The owner's ask (2026-11-09): use these voices in **Read Along** when there is
-wifi, and fall back to the on-device voices (Joanna, Salli) when there is not.
-Read Along alternates a narrator's voice and a characters' voice today; do the
-same with **two of these voices**. The owner's favourite is `bm_george`.
+Contract for ABVStudio's speech and transcription endpoints at `https://api.abvstudio.net`, used by
+Read Along and other CyberSlate apps on the Kindle Basic 2024. Read Along uses two Studio voices
+(alternating narrator and characters, defaulting to `bm_george` and `bf_emma`) when Wi-Fi is
+available and falls back to the on-device voices (Joanna, Salli) offline.
 
 ## The short version
 
@@ -21,8 +14,7 @@ same with **two of these voices**. The owner's favourite is `bm_george`.
     {"input": "The lantern did not answer, of course.", "voice": "bm_george", "response_format": "wav"}
 
 The answer's body is the audio. A sentence takes about **0.3-0.4 s** on the
-Studio (measured there, 2026-11-09, also while a picture was being made); add
-the network. Try it from the Mac:
+Studio (even while generating an image); add network latency. Test from a workstation:
 
     curl -s https://api.abvstudio.net/v1/audio/speech -H "Authorization: Bearer $API_KEY" \
       -H 'Content-Type: application/json' \
@@ -66,7 +58,7 @@ The first letter of an id is its language, the second `f` (female) or `m` (male)
 
 | | Voices |
 |---|---|
-| British English (`b`) | `bm_george` (the owner's pick), `bm_daniel`, `bm_fable`, `bm_lewis`, `bf_emma`, `bf_alice`, `bf_isabella`, `bf_lily` |
+| British English (`b`) | `bm_george` (default), `bm_daniel`, `bm_fable`, `bm_lewis`, `bf_emma`, `bf_alice`, `bf_isabella`, `bf_lily` |
 | American English (`a`) | `am_michael`, `am_adam`, `am_echo`, `am_eric`, `am_fenrir`, `am_liam`, `am_onyx`, `am_puck`, `am_santa`, `af_heart`, `af_alloy`, `af_aoede`, `af_bella`, `af_jessica`, `af_kore`, `af_nicole`, `af_nova`, `af_river`, `af_sarah`, `af_sky` |
 | Spanish (`e`) | `ef_dora`, `em_alex`, `em_santa` |
 | French (`f`) | `ff_siwis` |
@@ -75,14 +67,12 @@ The first letter of an id is its language, the second `f` (female) or `m` (male)
 | Hindi (`h`) | `hf_alpha`, `hf_beta`, `hm_omega`, `hm_psi` |
 
 The list also names Japanese (`j…`) and Mandarin (`z…`) voices: **they do not
-work yet** (their text processing is not installed on the Studio). Only the
-English ones have been listened to (the owner heard `af_heart`, `am_michael`,
-`bf_emma`, `bm_george` on 2026-11-09: "all ok", George best).
+work yet** (their text processing is not installed on the Studio).
 
 A voice reads any text in its own language's pronunciation: an English text
 with a French voice is read as French would read it.
 
-## Cloned voices (live 2026-11-09, evening)
+## Cloned voices
 
 The voices the key's person saved in ABVStudio's Voices section (a recording of
 them reading a sentence) are on the API too. A key is for a person (Settings,
@@ -91,8 +81,7 @@ person's voices.
 
 - `GET /v1/audio/voices`: they come **first** in `data`, each
   `{"id": "mine:<12 hex>", "name": "what they called it", "kind": "cloned"}`;
-  Kokoro's stay `{"id": "bm_george"}`. Checked 2026-11-09 with a test key: four
-  cloned voices, then Kokoro's 54.
+  Kokoro's stay `{"id": "bm_george"}` (cloned voices are listed first, followed by Kokoro's 54).
 - `POST /v1/audio/speech` with `"voice": "mine:<id>"`: the same answer as for
   Kokoro (MP3 by default; WAV and PCM are 24 kHz mono). `speed` is ignored for
   a cloned voice.
@@ -145,12 +134,7 @@ piece's voice.**
   A page read ahead on wifi then plays offline. At 16 kB a second of MP3, an
   hour is about 58 MB; WAV is three times that.
 
-(Checked from the Kindle on 2026-11-09: "The Kindle's side" below.)
-What the Studio's side has **not** checked, and the Kindle's side should:
-which of WAV, PCM and MP3 the Kindle's audio path takes most cheaply (the
-on-device voices are 24 kHz too, as far as `rossini-tts` shows), how the
-voices sound over the Kindle's Bluetooth, and real latency over the Kindle's
-wifi through the VPS.
+See "The Kindle's side" below for format selection, CPU cost, and measured Kindle Wi-Fi latency.
 
 ## Transcription (if an app ever listens)
 
@@ -162,11 +146,10 @@ token with its start and end in seconds. WAV, MP3, FLAC and M4A are taken, up
 to 50 MB. 25 European languages, detected by itself, with punctuation. A
 7-second clip takes about 1.3 s on the Studio.
 
-## Long recordings: transcripts (2026-12-05)
+## Long recordings: transcripts
 
 A podcast episode or an audiobook is too long for one request (Caddy lets 50 MB through, and the transcription server
-takes one request at a time). It goes to `https://api.abvstudio.net/transcripts/…` instead (ABVStudio's
-docs/features/transcripts.md), the same key:
+takes one request at a time). It goes to `https://api.abvstudio.net/transcripts/…` instead, using the same key:
 
     POST   uploads {"size", "name"}         → 201 {"id", "size", "got": 0}
     PUT    uploads/ID?offset=O  (≤ 40 MB)   → 200 {"id", "size", "got"}; 409 the same: send from "got"
@@ -180,21 +163,17 @@ docs/features/transcripts.md), the same key:
 The Studio cuts it into 10-minute slices for Parakeet (an hour in about 25 s with the GPU free); a job and its
 sentences are kept 7 days. No speakers. The Kindle's side: rossini/transcribe.sh, rossini/src/system/transcript.c.
 
-## What is coming (not live, do not build against it yet)
+## Planned extensions (not live)
 
-The owner wants, and the Studio is measuring from 2026-11-09:
-- **Story voices** (Fish Audio Drama 3): expressive, several speakers, sighs
-  and whispers, for Storytime's bedtime stories read aloud. Much heavier: it
-  will be made ahead like a story's pictures, not sentence by sentence.
+- **Story voices** (Fish Audio Drama 3): expressive, multi-speaker narration (sighs
+  and whispers) for Storytime's bedtime stories read aloud, generated ahead of time
+  like story illustrations rather than sentence by sentence.
 - **Music and sound** (Stable Audio 3) to sit under a story.
 
-When any of these is live, this file gets its contract.
+## The Kindle's side
 
-## The Kindle's side (2026-11-09, written by the Kindle's agent)
-
-Built and deployed on the Kindle Basic 2024 (rossini d1724a79, rossini-tts 8bf9e80d). Code: `rossini/src/rossini_tts.c`
-("the Studio's voices"), `rossini/src/app_reader.c` (studio_*, fetch_ahead, ofl_*, the Voice panel, pick_screen).
-Not yet heard by the user.
+Implemented on the Kindle Basic 2024 in `rossini/src/rossini_tts.c` and `rossini/src/app_reader.c`
+(`studio_*`, `fetch_ahead`, `ofl_*`, the Voice panel, `pick_screen`).
 
 ### Measured from the Kindle (its Wi-Fi, through the VPS)
 
@@ -236,17 +215,17 @@ so one TLS handshake serves a whole session.
 - **Level:** each Studio voice gets one gain on the Kindle, from the running mean of its pieces' levels, to Joanna's
   −20.4 dB (so the fallback mid-book doesn't jump). After it: George −20.4…−20.7, Emma −20.4…−20.8.
 
-### Cloned voices on the Kindle (2026-11-09, evening)
+### Cloned voices on the Kindle
 
 - The voice picker is the Studio's list: `GET /v1/audio/voices` each time it opens (at most once a minute), kept in
   `/mnt/us/rossini/cache/studio-voices.json`. `kind` "cloned" (or an id that isn't Kokoro's shape) = "Your voices",
-  shown by `name`. Checked from the Kindle: 4 cloned + 54 Kokoro's; Japanese and Mandarin are left out of the picker.
+  shown by `name`. Japanese and Mandarin are left out of the picker.
 - A tap on a voice speaks one sentence in it ("It was the best of times…", 109 characters) and chooses it. From the
   Kindle a cloned voice's sample (7.0-8.6 s of audio) arrived in **4.3-4.7 s**, George's in 1.2 s; an id that doesn't
   exist answered 404 in 0.7 s and nothing was said.
 - Waits for a cloned voice: 12 s + 60 ms a character for a piece about to be played, 120 s for one fetched ahead.
   The Kindle's speeds above ~2× outrun the Studio's 2.4× for a cloned voice: the Voice panel says to save the book.
-- Levels after the Kindle's levelling (the same sentence): the four cloned voices −20.3 to −22.8 dB (the gain stops
+- Levels after the Kindle's levelling (the same sentence): cloned voices −20.3 to −22.8 dB (the gain stops
   where a recording's peaks would clip), George −20.6.
 - Saved under `voice/<book sha>/mine_<12 hex>/` (the id's `:` as `_`).
 

@@ -1,11 +1,10 @@
 /*
- * app_sync.c — Utilities › Sync (2026-11-15, the user: "Add a new "Sync" utility and move the setting into that... we
- * can then set the schedule for updates there as well as other power related questions"). The CyberSlate's only.
+ * app_sync.c — Settings › Sync (CyberSlate only): background wake schedule while asleep.
  *
- *   Updates while asleep (Off | Midnight | 4 a day): Screensaver's setting until today, the same control
- *   (app_screensaver.c screensaver_updates_draw; config/screensaver.conf update=), now here (screensaver_updates_here 0).
- *   Under it: which sleep screens it changes (sleepscreen.c sleep_wake_modes: Today) and what the chosen one is.
- * The place for the sleep's other power settings as they come.
+ *   Updates while asleep (Off | Midnight | 4 a day): renders app_screensaver.c's screensaver_updates_draw control
+ *   (config/screensaver.conf update=, omitted from Screensaver itself when screensaver_updates_here is 0).
+ *   Under it: notes which sleep screens update on wake (sleepscreen.c sleep_wake_modes: Today) and whether the active
+ *   sleep screen uses it.
  */
 #include <math.h>
 #include <stdio.h>

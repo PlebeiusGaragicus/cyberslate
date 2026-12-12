@@ -1,6 +1,6 @@
 /*
- * httpd.h — a tiny HTTP server for a child of a screen (2026-11-12): Add audiobooks' and Podcasts' import page
- * (abook_serve.c) and Web Config (webconfig.c). One connection at a time, Connection: close, each server its own read timeout.
+ * httpd.h — a tiny HTTP server for helper processes (abook_serve.c, webconfig.c, etc.).
+ * Serves one connection at a time with Connection: close and a per-server read timeout.
  * The port is opened in the firewall while it runs and closed at the end; the child ends with its parent
  * (PDEATHSIG), on SIGTERM or SIGINT (accept and read return: no SA_RESTART).
  *
@@ -31,8 +31,8 @@ int httpd_read(int fd, HttpReq *q, size_t max_body);   /* 0: a request; -1: none
 int httpd_read_head(int fd, HttpReq *q);
 void httpd_reply(int fd, int code, const char *type, const char *body, size_t n);
 void httpd_text(int fd, int code, const char *s);
-/* the same, readable by a page from anywhere (CORS, and Chrome's Private Network Access): a wallet that is a web page
- * posting to the credit chit (chit_serve.c, 2026-11-12). CODE 204 with no body answers an OPTIONS preflight */
+/* httpd_reply with CORS and Chrome Private Network Access headers so web pages can POST to the device.
+ * CODE 204 with no body answers an OPTIONS preflight. */
 void httpd_reply_cors(int fd, int code, const char *type, const char *body, size_t n);
 void httpd_redirect(int fd, const char *to);   /* 303 See Other */
 int httpd_url_decode(char *s);                 /* in place, '+' as a space too if FORM; 0 if malformed */
@@ -43,8 +43,8 @@ void httpd_firewall(int port, int open);
  * itself: the child isn't trusted), the length of OUT. Until a signal or the child ends; then the hole closed. */
 void httpd_loop_privsep(int s, void (*serve)(int fd), int port, int idle_s,
 			size_t (*priv)(char *req, size_t n, char *out, size_t on));
-size_t httpd_priv_call(const char *req, size_t n, char *out, size_t on);
-/* this process nobody for good: setgroups, setgid, setuid (setuid(0) must fail after), no new privileges, not dumpable.
- * 0: done (or never root: the Mac). Before anything reads strangers' input (Bitchit's Mints' relays, its pages) */
-int priv_drop(void);   /* from SERVE: the answer's length (0: none) */
+size_t httpd_priv_call(const char *req, size_t n, char *out, size_t on);   /* from SERVE: answer length (0: none) */
+/* drop this process to nobody permanently: setgroups, setgid, setuid (setuid(0) must fail after), no new privileges,
+ * not dumpable. 0: done (or never root: the Mac). Call before reading untrusted network input. */
+int priv_drop(void);
 #endif

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""tools/sco-decode.py RAW [OUT.wav] [--wb] [--lsb|--msb] [--invert]: a /dev/rossini_sco capture → WAV (2026-11-28).
+"""tools/sco-decode.py RAW [OUT.wav] [--wb] [--lsb|--msb] [--invert]: a /dev/rossini_sco capture → WAV.
 
 RAW is what read() gave: 32-byte packets, 30 bytes off the air + a u16 that is 1 when the chip marked the packet
 valid (rossini/src/kmod/rossini_sco.c). Narrowband (the default) is CVSD, 64 kbit/s: decoded here with the
 Bluetooth Core spec's CVSD (Vol 2 Part B §9.2: J=K=4, δmin 10, δmax 1280, β=1-1/1024, h=1-1/32), filtered and
-taken down 8× to 8 kHz. The lowest bit of a byte is the first in time (the default; --msb reads the other way, for
-comparing: until 2026-11-30 the order was chosen by "less energy above 2 kHz", which picked the wrong one, because
-the wrong order smears the voice's own high band away: docs/review-2026-11-30-bt-audio.md).
+taken down 8× to 8 kHz. The lowest bit of a byte is the first in time (the default; --msb reads the other way for
+comparison — do not auto-pick bit order by lower energy above 2 kHz, since the wrong order smears the voice's own high
+band away).
 --wb: wideband; the packets pair up into 60-byte eSCO frames (H2 header + 57 bytes of mSBC + 1 pad) and ffmpeg's
 SBC decoder makes the 16 kHz WAV. Prints the packets, how many were valid, and the level.
 """

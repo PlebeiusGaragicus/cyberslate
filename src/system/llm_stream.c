@@ -1,8 +1,7 @@
 /*
- * llm_stream.c — one request to a model, streamed, for any app (2026-11-30, docs/proposal-agent-python.md phase 1).
- * A transport and nothing else: no prompt, no conversation, no tool is known here. The app (rossini/py/agentkit.py)
- * owns the request, the tool loop and the chat's file; this turns the request into the model's API, and the API's
- * stream into one kind of event.
+ * llm_stream.c — single-turn streaming LLM transport shared across apps.
+ * Pure transport: no prompts, conversations, or tools live here. The app (py/agentkit.py) owns the request, tool loop,
+ * and chat log; this translates the request to the provider's API and normalizes the stream into uniform JSON events.
  *
  *   rossini llm-stream REQ.json [ROOT]      a child of rossini (pyapp.c's `{"c":"llm_turn"}`); as root: the keys are
  *                                           llm.env's and claude.env's, never in the app's reach. REQ is the app's
@@ -10,7 +9,7 @@
  *
  * REQ: {"model": ID ("": llm.env's), "system": TEXT, "messages": […], "tools": [{"name","description","input_schema"}],
  *       "effort": "none|low|medium|high|xhigh|max", "max_tokens": N, "think": true, "cache": true, "private": true}
- *       (private: llm.env's endpoint alone, never Claude: what runs on the user's words by itself, a memo's brief)
+ *       (private: llm.env's endpoint alone, never Claude, for automatic background tasks on voice transcripts)
  * The messages are in Anthropic's Messages shape, the neutral one: {"role": "user"|"assistant", "content": TEXT or
  * blocks ({"type":"text","text"}, {"type":"tool_use","id","name","input"}, {"type":"tool_result","tool_use_id",
  * "content","is_error"}, a model's "thinking" blocks as they came)}.
@@ -126,9 +125,8 @@ static int json_object(const char *s, size_t n) {   /* S is one JSON object */
 	free(t);
 	return ok;
 }
-/* a tool call's input as the model wrote it, on one line (2026-12-05: Qwen4 MoE's arguments came with newlines between
- * their fields, and the line split the app's protocol: "bad line from rossini", the call lost): a newline, a CR or a
- * tab between tokens becomes a space, one inside a string its escape */
+/* collapse a tool call's JSON input onto one line so models that emit multi-line arguments cannot split our
+ * line-delimited stdout protocol: whitespace between tokens becomes a space, control chars inside strings are escaped */
 static void put_oneline(Buf *b, const char *s, size_t n) {
 	int in = 0, esc = 0;
 	for (size_t i = 0; i < n; i++) {
@@ -370,9 +368,9 @@ static void join_text(Buf *o, const char *d, const jtok *t, int content) {   /* 
 		free(s);
 	}
 }
-/* a content's pictures ({"type":"image","source":{"type":"base64","media_type","data"}}, its own or inside its tool
- * results) as the endpoint's parts, ",{…}" each. A tool's message there is text only, so a result's pictures follow
- * the tool messages in a user message of their own (2026-12-01: the Vibe code app's check shows a model its screen) */
+/* translate content images ({"type":"image","source":{"type":"base64","media_type","data"}}, top-level or inside
+ * tool results) into OpenAI image_url parts. Because OpenAI tool messages carry text only, images from tool results
+ * (such as Vibe code screen captures) are appended in a follow-up user message */
 static int no_images;   /* the endpoint refused pictures for this model once: left out */
 static void oa_images(Buf *o, const char *d, const jtok *t, int content) {
 	for (int i = 0; content >= 0 && t[content].type == J_ARR && i < t[content].size; i++) {
@@ -636,9 +634,8 @@ int llm_stream_main(int argc, char **argv) {
 	char model[200] = "", err[700] = "";
 	int mo = json_get(req, t, 0, "model");
 	if (mo >= 0 && t[mo].type == J_STR) json_str(req, t, mo, model, sizeof(model));
-	/* "private": true (what the user said, not asked for by them each time: a voice memo's brief): the Studio alone,
-	 * never Claude or another endpoint (the user, 2026-12-05: "we can never have a transcription auto sent to anything
-	 * else") */
+	/* "private": true (e.g. automatic summaries of voice transcriptions): route only to the Studio endpoint, never
+	 * Claude or an external provider */
 	int pv = json_get(req, t, 0, "private");
 	if (pv >= 0 && t[pv].type == J_PRIM && req[t[pv].start] == 't' && llm_is_claude(model))
 		return fail("%s", "A private request goes to the Studio's own model only");

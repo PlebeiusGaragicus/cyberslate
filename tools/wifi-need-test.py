@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/wifi-need-test.py — the CyberSlate's smart Wi-Fi (wifi_need.c, 2026-11-14, docs/plan-smart-wifi.md) on the Mac,
+tools/wifi-need-test.py — the CyberSlate's smart Wi-Fi (wifi_need.c) on the Mac,
 its minutes as seconds (KAPPS_WIFI_SCALE=0.01: the Bot's 5 min after closing = 3 s, the grace of 10 min = 6 s).
 Stand-in Kindle tools: the radio is a file (lipc-set-prop wirelessEnable writes it, lipc-get-prop reads it), every
 set recorded. Checked: on already and nothing needing it → off after the grace; the Bot turns it on, keeps it while

@@ -16,12 +16,9 @@
 
 #define OUT_MAX (1u << 20)   /* lines waiting for a helper that doesn't read: past this they are dropped */
 
-/* A Helper that is all zeros (a static one inside a struct, never given HELPER_INIT) has never run: its pipes are
- * none, not fd 0. Until 2026-11-30 the first start of such a one closed fd 0 twice (helper_stop's close_pipes), and
- * whatever of ours had been given that number since: every Python app's first open did (pyapp.c's PyApp.h, its
- * WebSockets, its turns), and a job's pipe that had landed on 0 was closed unread, its callback never called (the
- * Vibe code app's check, lost whenever two turns overlapped: tools/vibecoder-test.py). Every call here begins by
- * putting that right. */
+/* A zero-initialised Helper (e.g. inside a static struct, without HELPER_INIT) has no open pipes, not fd 0.
+ * Convert that state to wfd = rfd = -1 on entry so close_pipes() never closes fd 0 (which may belong to another
+ * pipe when the process has no stdin). */
 static void fresh(Helper *h) {
 	if (!h->gen && !h->pid && !h->wfd && !h->rfd) h->wfd = h->rfd = -1;
 }
@@ -57,8 +54,8 @@ int helper_start(Helper *h, char *const argv[], const char *const env[]) {
 	if (!argv || !argv[0] || pipe(in) < 0) return 0;
 	if (pipe(out) < 0) { close(in[0]), close(in[1]); return 0; }
 	pid_t p = fork();
-	if (p == 0) {   /* (a parent with no stdin gets a pipe end as fd 0: copied above 2 first, or closing it would close
-			 * the child's new stdin: 2026-11-29, a Python app under `rossini shot` read nothing) */
+	if (p == 0) {   /* dup pipe ends above fd 2 first: if the parent has no stdin, a pipe end can land on fd 0 and
+			 * closing the unused ends would otherwise close the child's new stdin */
 		int i0 = fcntl(in[0], F_DUPFD, 3), o1 = fcntl(out[1], F_DUPFD, 3), fds[4] = {in[0], in[1], out[0], out[1]};
 		for (int k = 0; k < 4; k++)
 			if (fds[k] > 1) close(fds[k]);

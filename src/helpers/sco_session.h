@@ -1,5 +1,5 @@
 /*
- * sco_session.h: a headset's call audio, both ways (2026-11-28; from rossini_mic.c, now shared with rossini_butler.c).
+ * sco_session.h: a headset's call audio, both ways (shared by rossini_mic.c, rossini_call.c and rossini_duplex.c).
  * Our Bluetooth stack (rossini/btstack.sh) runs rossini-hfp.so in btmanagerd (a FIFO of commands, a log of events) and
  * rossini_sco.ko gives the SCO packets (/dev/rossini_sco: 32-byte RX packets, 60-byte TX packets).
  */
@@ -29,7 +29,7 @@ int sco_open_quiet(char *addr, const char *addr_arg);   /* … without the beep 
 void sco_close(int fd, const char *addr);       /* the end beeps, the device closed, SCO closed */
 void sco_close_quiet(int fd, const char *addr);
 /* sco_skip_s: after an open with its beep, how much of what the microphone gives next is the beep itself (what to
- * skip). The end is two beeps. (A spoken "Recording" before the start's beep, 2026-11-30 to 12-03: sco_session.c) */
+ * skip). The end is two beeps. */
 extern double sco_skip_s;
 
 /* a bad packet concealed: the last good one again, half as loud each time in a row */
@@ -40,7 +40,7 @@ typedef struct {
 } Plc;
 size_t sco_packet(cvsd_dec *d, Plc *p, const uint8_t *b, int16_t *out);   /* one RX packet → 30 or 60 samples */
 
-/* The link's codec behind one pair of calls (2026-11-30): CVSD at 8 kHz or, when rossini-hfp agreed it with the
+/* The link's codec behind one pair of calls: CVSD at 8 kHz or, when rossini-hfp agreed it with the
  * headset, mSBC at 16 kHz (sco_wide, set by the open). What is heard always comes out at 16 kHz. What is said goes in
  * at sco_tx_rate(), a 60-byte packet (7.5 ms) at a time: 60 samples on a CVSD link, 120 on an mSBC one. */
 typedef struct {

@@ -1,8 +1,8 @@
 #!/bin/sh
-# rossini/migrations/001-app-data.sh — each Python app's files into its data folder, /mnt/us/rossini/ID/ (2026-11-29:
-# an app's process sees only that folder of /mnt/us: pyapp.c, toolkit/jail.h). Run once on the Kindle by the deploy's
-# swap (tools/deploy-rossini.sh), our app closed. It moves and never deletes or overwrites: a file whose new place is
-# taken stays where it was, and is named.
+# rossini/migrations/001-app-data.sh — moves each Python app's files into its sandboxed data folder,
+# /mnt/us/rossini/ID/ (each app process sees only that folder of /mnt/us: pyapp.c, toolkit/jail.h). Run once on the
+# Kindle by the deploy's swap (tools/deploy-rossini.sh), our app closed. It moves and never deletes or overwrites: a
+# file whose new place is taken stays where it was, and is named.
 H=/mnt/us/rossini
 mv1() {   # mv1 FROM TO: FROM moved to TO, if FROM is there and TO isn't
 	[ -e "$1" ] || return 0

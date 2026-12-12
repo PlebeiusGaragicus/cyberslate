@@ -453,7 +453,7 @@ def main():
         finally:
             s3.close()
 
-        # ---- 4. Regression: No headphones -> never claims Recording, Back leaves 0 ghost takes ----
+        # ---- 4. No headphones -> never claims Recording, Back leaves 0 ghost takes ----
         s4 = Slate("debate", env={}, **({"host": host} if host else {}))
         try:
             time.sleep(0.8)
@@ -484,7 +484,7 @@ def main():
         finally:
             s4.close()
 
-        # ---- 4b. Regression (Ticket #209): Live Panel opens Olive Garden Interview (never Oral exam!) ----
+        # ---- 4b. Live Panel opens Olive Garden Interview (never Oral exam!) ----
         s5 = Slate("debate:interviews", env={
             "ROSSINI_LLM_STREAM_CMD": mock_llm,
             "ROSSINI_SECRETS": sec_dir,

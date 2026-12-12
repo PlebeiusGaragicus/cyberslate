@@ -24,10 +24,9 @@ static int word_id, word_at;       /* the last word heard: its sentence's id and
 static char *pend;                 /* "say …\n" lines waiting for ready */
 static size_t npend;
 static double rate = 1;
-/* the voice (2026-11-14, vibe code ticket #16: "allow all voices available like in read along"): the Kindle's own,
- * "kindle:joanna" or "kindle:salli", or one of the Studio's (its id: Kokoro's or a cloned voice's), said with `sayc`
- * (the Kindle's own voice says a sentence the Studio doesn't give: no Wi-Fi, a timeout); its audio kept only while the
- * program runs (sv_dir, cleared each time it starts) */
+/* the voice: the Kindle's own ("kindle:joanna" or "kindle:salli"), or one of the Studio's (its id: Kokoro's or a
+ * cloned voice's), said with `sayc` (the Kindle's own voice falls back for any sentence the Studio doesn't return:
+ * no Wi-Fi, a timeout); its audio is kept only while the program runs (sv_dir, cleared each time it starts) */
 static char sv_id[64] = "kindle:joanna", sv_url[300], sv_key[200], sv_dir[700];
 static void rm_done(int st, const char *o, void *c) { (void)st, (void)o, (void)c; }
 static int studio(void) { return strncmp(sv_id, "kindle:", 7) && sv_url[0] && sv_key[0] && sv_dir[0]; }
@@ -48,7 +47,7 @@ void speak_close(void) {
 }
 /* a voice's files (salli 0: Joanna, 1: Salli): Amazon's own where the Kindle has her (json + lex in /usr/lib/tts/english,
  * the .mpa in /mnt/us/voice/english: Joanna on the Basic, Salli on the Oasis 3), else our copy in KAPPS_DIR/voices/english
- * (Salli's on the Basic since 2026-11-04, Joanna's on the Oasis since 2026-11-14: the other Kindle's engine loads her) */
+ * (the other Kindle's engine loads the copied voice) */
 int voice_files(int salli, char *json, size_t nj, char *mpa, size_t nm) {
 	const char *v = salli ? "en_us_salli24_a11y" : "en_us_joanna24_a11y";
 	snprintf(json, nj, "/usr/lib/tts/english/%s.json", v), snprintf(mpa, nm, "/mnt/us/voice/english/%s.mpa", v);

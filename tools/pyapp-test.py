@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/pyapp-test.py — the Python apps' safety nets (rossini/src/system/pyapp.c), by real taps on the Mac (2026-11-29):
+tools/pyapp-test.py — the Python apps' safety nets (rossini/src/system/pyapp.c), by real taps on the Mac:
   1. Quizme runs from a copy of its folder; closed cleanly, its version is kept as the good copy (pyapps/quizme.good).
   2. A new version that fails to load (an exception in main.py): marked bad, the good copy runs instead, a toast says
      so, the log says what failed and where.
@@ -11,7 +11,7 @@ tools/pyapp-test.py — the Python apps' safety nets (rossini/src/system/pyapp.c
   5. A Back the app never answers (it hangs): rossini stops it after 3 s and closes the app; the app's log has where
      it hung (SIGUSR1 to slate's faulthandler first).
   6. Two questions in one handler while an event waits aside: both answered, Back still closes it.
-  7. app.rich_cuts with STEP 1: every line's top, however long the text (96 at most until 2026-12-03).
+  7. app.rich_cuts with STEP 1: every line's top, however long the text.
 Each in its own KAPPS_DIR (fonts, py/ linked; pyapps/quizme copied, then broken on purpose), never the repo's.
 Usage: python3 -I tools/pyapp-test.py [BUILD_DIR/rossini-host]
 """
@@ -34,7 +34,7 @@ APP = f"{KD}/vibe/quizme"   # (a vibe-coded app: rossini/vibe)
 shutil.copytree(f"{ROOT}/vibe/quizme", APP, ignore=shutil.ignore_patterns("__pycache__"))
 MAIN = f"{APP}/main.py"
 GOOD_SRC = open(MAIN).read()
-CLOSE, PLUS = (40, 44), (534, 44)   # the header's ✕ (HOT_BACK), Quizme's + (the C one's place)
+CLOSE, PLUS = (40, 44), (534, 44)   # the header's ✕ (HOT_BACK), Quizme's +
 
 
 def slate(seed):
@@ -133,7 +133,7 @@ check("5. … its log says where it hung (the line of the sleep)", "most recent 
 s.close()
 
 # 6. two questions in one handler with an event already put aside (the second tap came during the first): the second
-#    question used to pop that event and put it back forever (95% CPU, Back never answered; Photos, 2026-11-29)
+#    question must not spin popping and re-queuing that event (which would peg CPU and leave Back unanswered)
 write_main("\nimport time as _t\n_orig6 = Decks.event\n_n6 = [0]\ndef _two(self, e):\n"
            "    if e.type == 'tap' and e.hot != HOT_BACK:\n        _t.sleep(0.4); _n6[0] += 1\n"
            "        self.app.text_w(SANS, 20, 'a%d' % _n6[0]); self.app.text_w(SANS, 20, 'b%d' % _n6[0])\n"
@@ -147,8 +147,7 @@ check("6. two questions with a line put aside: answered, Back closes it", s.logg
       s.logtext()[-500:] + pylog(s)[-300:])
 s.close()
 
-# 7. rich_cuts with STEP 1 gives every line's top however long the text (2026-12-03: 96 at most, and a vibe-coded
-#    reader's article after its 96th line was drawn into its 9th page, cut off)
+# 7. rich_cuts with STEP 1 gives every line's top however long the text (must not cap at 96 lines and cut off long articles)
 write_main("\nimport json as _j, os as _o\n_orig7 = Decks.enter\ndef _cuts(self):\n    _orig7(self)\n"
            "    md = '\\n\\n'.join('Paragraph %d of a long article, long enough to wrap onto a second line of the page.' % i for i in range(400))\n"
            "    c = self.app.rich_cuts(600, md, 12.5, 1.0)\n"

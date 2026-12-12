@@ -1,18 +1,18 @@
 /*
- * reader.h — our EPUB reader engine: ingest a book once into the normalised
- * format, then lay out and draw a chapter. See docs/proposal-reader.md and
- * docs/understanding-ereaders.md §6 for the design.
+ * reader.h — the book reader engine: ingest a book once into the normalised
+ * format, then lay out and draw a chapter.
  *
- * Everything here is plain C with no UI dependency except layout.c/render.c,
- * which use the kapps text/draw helpers (ui.h). Ingest (zip.c, xml.c, html.c,
- * ingest.c) runs on the Mac host and on the device with the same code.
+ * Everything here is plain C with no UI dependency except layout.c, which uses
+ * the toolkit's text/draw helpers (ui.h). Ingest (zip.c, xml.c, html.c, mobi.c,
+ * kfx.c, latexml.c, ingest.c) runs on the Mac host and on the device with the
+ * same code.
  */
 #ifndef KAPPS_READER_H
 #define KAPPS_READER_H
 
 #include <stddef.h>
 
-/* ---- the block model (understanding-ereaders.md §6.4) ------------------------ */
+/* ---- the block model --------------------------------------------------------- */
 enum {
 	BK_P = 0, BK_H1, BK_H2, BK_H3, BK_H4, BK_H5, BK_H6,
 	BK_QUOTE, BK_LI, BK_VERSE, BK_PRE, BK_HR, BK_IMG, BK_NOTE, BK_BREAK,

@@ -1,14 +1,14 @@
 """
-events.py — New event and Edit event (app_event.c until 2026-11-30, drawn the same): the + in Day, Week and Month, a
-hold on Week's grid, and Edit on the details of a Basil event. A title, the day (the month picker), All day or a start
-and an end time (the time picker; an end before the start is on the next day), and notes.
+events.py — New event and Edit event: the + in Day, Week and Month, a hold on Week's grid, and Edit on the details of a
+Basil event. A title, the day (the month picker), All day or a start and an end time (the time picker; an end before the
+start is on the next day), and notes.
 
-Save sends it to the user's own Google Apps Script web app (google/add-event.gs) as JSON. The script takes a secret
+Save sends it to the configured Google Apps Script web app (google/add-event.gs) as JSON. The script takes a secret
 token in that JSON: the app never has it. It writes {{KEY}} where the token goes and asks rossini to send the request
 with the key this app is granted (app.https(auth="keys", key_in="body"); the grant, root's: add-event.env's TOKEN, to
 script.google.com only). The web app's address is add-event.env's URL (app.secret_env).
-The script adds events to one calendar, Basil, and changes only Basil events (the user, 2026-10-29: so their wife's
-events on the shared calendar can't be changed from here). A change sends only what changed ({"id", "set": {…}}).
+The script adds events to one calendar, Basil, and changes only Basil events so other events on a shared calendar can't
+be changed from here. A change sends only what changed ({"id", "set": {…}}).
 Delete: two taps, {"id", "action": "delete"}.
 
 The feed has a new or changed event only from a later sync, so each one saved is kept (feeds.py's added-events.jsonl)

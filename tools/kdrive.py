@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """
 tools/kdrive.py HOST ACTION… — drive the CyberSlate on a Kindle over SSH and take its screen: to check a thing on the
-hardware. NOT for the guide: a real Kindle shows the user's own data (the guide's pictures are tools/guide.py's, on the
-Mac, from invented data; demo mode, which this was written for, was removed 2026-11-15). Actions, one after another:
+hardware. NOT for the guide: a real Kindle shows the user's own data (the guide's pictures come from tools/guide.py on
+the Mac from invented data). Actions, one after another:
   tap X Y            a tap at design units (758 × 1024, as the code's coordinates)
   hold X Y [S]       a press held S seconds (default 1)
   swipe X Y X2 Y2    a drag, lifted at the end
   type TEXT          words typed as a keyboard would (the app's input line "type WORD", spaces between). The on-screen
                      keyboard's own keys are words too: `type enter` is its Enter (a form goes to its next field,
-                     as tools/drive.py's key() does it). In a text of several words those words (enter, space, delete,
-                     up, down, end …) go a letter a line and arrive as words (2026-12-03; until then "I can delete
-                     one" arrived as "I can  one", and "up" moved the cursor).
-                     A long text: several calls of ~100 characters (2026-12-01: a call with a key and 100 words
-                     ended "Connection closed by remote host" with nothing typed; why wasn't found)
-  key NAME           a hardware key (enter, backspace, left, right, pageup, pagedown …): NOT the keyboard's Enter
-                     (2026-12-01: Vibe code's New app stayed in its name field after `key enter`)
+                     as tools/drive.py's key() does it). In a text of several words, words that match key names (enter,
+                     space, delete, up, down, end …) go a letter a line so ui.c inserts them as literal text rather than
+                     executing them as control keys.
+                     For long text, split into calls of ~100 characters (a single large SSH argument can drop the
+                     connection with nothing typed).
+  key NAME           a hardware key (enter, backspace, left, right, pageup, pagedown …): NOT the on-screen keyboard's
+                     Enter (form fields like Vibe code's New app ignore `key enter` and expect `type enter`)
   launch APP         launch.sh APP (an app, or a deep link `rossini has` accepts)
   wait S             S seconds
   shot OUT.png       the framebuffer (8-bit grey; the visible half) as a PNG

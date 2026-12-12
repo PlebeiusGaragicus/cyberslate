@@ -1,6 +1,6 @@
 /*
- * localsend_serve.c — a LocalSend receiver over plain HTTP (2026-12-08, docs/proposal-localsend.md of kindle-hacking):
- * the helper child of the LocalSend overlay (localsend.c), which is the only thing that starts it; nothing at boot.
+ * localsend_serve.c — plain-HTTP LocalSend receiver helper child for the LocalSend overlay (localsend.c), which is
+ * the only thing that starts it; nothing runs at boot.
  *
  *   rossini localsend-serve SPOOL [--kinds book,audio,image,text|any] [--max-files N] [--max-bytes B] [--pin NNNN]
  *           [--port 53317] [--alias NAME] [--if IF] [--idle S] [--beacon S] [--stamp] [--no-drop] [--accept-all]
@@ -9,7 +9,7 @@
  * after the Kindle's own screen said yes: a send is told as an `ask` line and waits (its connection held, ASK_S at most)
  * for `allow SESSION` or `deny SESSION` on stdin. Only files of the KINDS asked for are taken (by their names; what
  * came is then looked at: an "epub" that isn't a zip is refused); the rest is left out of the answer, which LocalSend
- * reads as "not wanted". --accept-all: no question (the tests, and the spike by hand over SSH).
+ * reads as "not wanted". --accept-all: auto-accept without prompting (for tests and CLI use).
  *   UDP 224.0.0.167:53317  our announcement at the start and at a new address (`announce:true`, `protocol:"http"`); a
  *                          peer's announcement is answered by the same packet with `announce:false` (the protocol's
  *                          fallback: no TLS client here to POST /register to an https phone). --beacon S: that

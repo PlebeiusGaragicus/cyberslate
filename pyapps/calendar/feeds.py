@@ -8,7 +8,7 @@ hands it to rossini once (app.secret_url_set("cal-ID", url)) and never sees it a
 (app.https(secret_url="cal-ID")). So calendars.json holds only {"id", "name", "hidden"}; the order is the calendars'
 (their marks go by it).
 
-New and changed events (the user's Google Apps Script web app, google/add-event.gs: it adds to one calendar and changes
+New and changed events (via the Google Apps Script web app, google/add-event.gs: it adds to one calendar and changes
 only its own, "Basil", events) are kept in added-events.jsonl until a feed shows them as saved, or two days pass; the
 script's list of the Basil events' UIDs (only those get Edit) is basil-events.txt.
 """

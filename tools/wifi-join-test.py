@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/wifi-join-test.py — Utilities › Wi-Fi (app_wifinets.c, 2026-11-14) on the Mac by real taps, against a fake wifid
+tools/wifi-join-test.py — Utilities › Wi-Fi (app_wifinets.c) on the Mac by real taps, against a fake wifid
 that logs what it's told: a saved network joins by its netid (ensureConnection "wifi:4", never its name: cmd only
 resolves numbers); a nearby one asks for its password and makes a profile from a file (the password in the hash, never
 on a command line, the file gone after); a saved network's page forgets it after two taps.

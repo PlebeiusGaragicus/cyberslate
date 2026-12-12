@@ -1,8 +1,8 @@
 #!/bin/sh
 # bt-keyboard.sh search|restore — finds Bluetooth keyboards for the Bluetooth app (rossini/src/app_bluetooth.c).
 #
-# Amazon's Bluedroid reports only audio devices to its clients (the inquiry handler drops every other class, NOTES
-# 2026-11-08), so btfd's discovery never lists a keyboard. Bluedroid's HCI log (btsnoop) still records every
+# Amazon's Bluedroid reports only audio devices to its clients (the inquiry handler drops every other class),
+# so btfd's discovery never lists a keyboard. Bluedroid's HCI log (btsnoop) still records every
 # inquiry result, so a search:
 #   1. keeps a copy of /var/local/zbluetooth/bt_stack.conf (bt_stack.conf.rossini) and turns the log on, written to
 #      /tmp/rossini-bt.snoop (RAM), then restarts btmanagerd (acsbtfd follows it; headphones drop and come back)

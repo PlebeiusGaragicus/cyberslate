@@ -26,7 +26,7 @@ SITE = os.path.join(ROOT, "site")
 GUIDE = os.path.join(ROOT, "docs", "guide")
 TOUR = os.path.join(ROOT, "pyapps", "demo", "assets", "tours", "made-on-demand")
 SHOTS = os.environ.get("SHOTS_DIR") or os.path.join(ROOT, ".build", "rossini", "shots-now")
-# (inside the kindle-hacking workspace the build folder is the parent's)
+# (when checked out inside a parent workspace, the build folder may live one level up)
 if not os.path.isdir(SHOTS):
     alt = os.path.join(os.path.dirname(ROOT), ".build", "rossini", "shots-now")
     if os.path.isdir(alt):

@@ -46,8 +46,7 @@ static void scan_past(void) {   /* <date-time>.jsonl: its first question, how ma
 		p->when = mktime(&tm);
 		char f[700];
 		snprintf(f, sizeof(f), "%s/%s", d, de->d_name);
-		/* (its first question is near the top: the first 16 kB read, the whole file only if it isn't there. Every chat
-		 * was read whole, up to 1 MB each, at each opening of the Bot's home until 2026-11-15) */
+		/* The first question is usually near the top: read 16 kB first, falling back to 1 MB only if not found. */
 		for (long max = 16384; !p->title[0] && max <= 1 << 20; max = max == 16384 ? 1 << 20 : (1 << 20) + 1) {
 		char *all = ag_slurp(f, max);
 		int whole = all && (long)strlen(all) < max;
@@ -58,7 +57,7 @@ static void scan_past(void) {   /* <date-time>.jsonl: its first question, how ma
 			int k = nt > 0 ? json_get(line, t, 0, "content") : -1;
 			if (r >= 0 && k >= 0 && json_eq(line, t, r, "user") && t[k].type == J_STR) {
 				int sh = json_get(line, t, 0, "shown");   /* (agentkit's: what was typed, when more was sent) */
-				if (json_get(line, t, 0, "voice") >= 0) p->voice = 1;   /* (a call in the Python Voice mode, kept as a chat) */
+				if (json_get(line, t, 0, "voice") >= 0) p->voice = 1;   /* (legacy voice flag in jsonl; overwritten by .voice sidecar below) */
 				json_str(line, t, sh >= 0 && t[sh].type == J_STR ? sh : k, p->title, sizeof(p->title));
 				for (char *c = p->title; *c; c++)
 					if (*c == '\n' || *c == '\t') *c = ' ';
@@ -90,7 +89,7 @@ static void scan_past(void) {   /* <date-time>.jsonl: its first question, how ma
 	int np = npast ? (npast + H_PER - 1) / H_PER : 1;
 	if (hpage >= np) hpage = np - 1;
 }
-static void past_when(time_t t, char *o, size_t on) {   /* "Today 7:28 PM" (the count went: the user, 2026-10-31) */
+static void past_when(time_t t, char *o, size_t on) {   /* format timestamp as "Today 7:28 PM", "Yesterday …", or "Oct 4 …" */
 	struct tm a, b;
 	time_t now = time(NULL);
 	localtime_r(&t, &a);
@@ -181,7 +180,7 @@ int ag_reopen_name(const char *name) {   /* chats/NAME becomes the current conve
 	return 1;
 }
 static int reopen_file(int i) { return ag_reopen_name(past[i].name); }   /* (PAST[I]) */
-/* (rossini.h) a call over: the chat it was talked in, chats/NAME, in front again with its box (the screen under the call
+/* (agent.h) a call over: the chat it was talked in, chats/NAME, in front again with its box (the screen under the call
  * when it was talked in from there; else opened over what is in front) */
 void agent_back_from_call(const char *name) {
 	char p[700];
@@ -245,19 +244,14 @@ Screen agent_history_screen = {
 };
 
 
-/* ---- home (bookchat_home: the Kindle Basic 2024, 2026-11-08, the user: "When it opens I want a welcome screen where I
- * can start a new chat … or a Book Chat … below it a history with the last 3ish chats … tapping Recent Chats > opens
- * the full list") ---------------------------------------------------------------------------------------------------
- * New chat (no book, no book bar) · Book chat (the picker; the choice starts the chat), then the latest chats and
- * Recent chats › (History, filtered). The chat's ‹ comes back here, and the chat is filed away as it does (archive_chat:
- * every chat is in History then; not while its answer is coming: the turn writes to it, so it shows at the top as
- * "Answering…" and is filed once it's done). ✕ here closes the app. */
+/* ---- Agent home screen ---------------------------------------------------------------------------------------------
+ * Shows a "New chat" card above the latest HM_ROWS chats and a "Recent chats ›" header (which opens History). Leaving
+ * a chat with ‹ returns here and files it via ag_archive_chat(); a chat whose turn is still running stays filed and
+ * shows "Answering…" with live dots until the turn finishes. ‹ here closes the app. */
 #define HM_Y (HEADER_H + 36)
 #define HM_H 176.0
-#define HM_ROWS 6   /* (3 until 2026-12-03, the user: "the 'Recent chats>' is too high on the screen.. it should expand to
-		      * show the last 5 threads and move down so it doesn't have blank space on the bottom of the screen"; 6 since
-		      * the Book chat card went: "add yet one more row to recent chats as there is still free space") */
-#define HM_LIST_Y (DH - 14 - HM_ROWS * H_ROW_H - 62)   /* "Recent chats ›": its five rows end at the screen's foot */
+#define HM_ROWS 6
+#define HM_LIST_Y (DH - 14 - HM_ROWS * H_ROW_H - 62)   /* "Recent chats ›": its HM_ROWS rows end at the screen's foot */
 enum { HOT_HM_NEW = 1, HOT_HM_ALL, HOT_HM_LIVE, HOT_HM_ROW0 = 100 };
 static char hm_note[160];
 static void home_sync(void) {   /* a chat left: filed away; the list again */
@@ -278,7 +272,7 @@ static void hm_card(int id, double x, double w, const char *label, const char *s
 	if (book == 2) {   /* a voice: five bars, the middle one tallest */
 		static const double H[5] = {22, 46, 68, 46, 22};
 		for (int i = 0; i < 5; i++) round_rect(x + w / 2 - 44 + i * 19, y + 54 - H[i] / 2, 12, H[i], 6, g);
-	} else if (book) icon_kindle(x + w / 2, y + 56, 104, g);   /* (its drawing is half the size of the bot's at one S) */
+	} else if (book) icon_kindle(x + w / 2, y + 56, 104, g);   /* (drawn at half the scale of icon_agent for the same S) */
 	else icon_agent(x + w / 2, y + 54, 74, g);
 	int three = w < 260;   /* (three across: the words a little smaller, to their card's edges) */
 	text_box(SEMI, three ? 11 : 13, x + 4, y + 96, w - 8, 44, CENTRE, g, label);
@@ -328,7 +322,7 @@ static void home_event(const Ev *e) {
 	hm_note[0] = 0;
 	if (e->hot == HOT_HM_ALL) { push(&agent_history_screen); return; }
 	if (e->hot == HOT_HM_NEW) {
-		char bm[640];   /* (a new chat reads a book whole, as it starts: the user, 2026-12-05, "always default to whole book") */
+		char bm[640];   /* (a new chat defaults to whole-book mode) */
 		snprintf(bm, sizeof(bm), "%s/config/bookmode", kapps_home), unlink(bm);
 		ag_archive_chat();
 		unlink(ag_book_file);
@@ -367,10 +361,9 @@ Screen agent_home_screen = {
 };
 
 
-/* ---- Apps › hold Bot: its settings (RApp.settings; in the launcher's own file until 2026-11-15) ---------------------- */
+/* ---- Apps › hold Agent: its settings (RApp.settings) --------------------------------------------------------------- */
 enum { HOT_SET_MODEL = SETTING_HOT0, HOT_SET_MORE, HOT_SET_SEARCH0, HOT_SET_PAGE0 = HOT_SET_SEARCH0 + 4, HOT_SET_TOOL0 = HOT_SET_PAGE0 + 4 };
-/* the web for one answer (the user, 2026-12-02: "any limitations or caps on web fetch and search" as "a setting for the
- * Agent app"): config/web_searches, config/web_pages, read by agenttools.c (3 and 6 when not set) */
+/* per-answer web limits: config/web_searches and config/web_pages, read by agenttools.c (defaults: 3 and 6) */
 static const int WEB_S[4] = {1, 2, 3, 5}, WEB_P[4] = {2, 4, 6, 10};
 static int web_ix(const char *key, const int *v, int def) {
 	char b[16];
@@ -380,9 +373,8 @@ static int web_ix(const char *key, const int *v, int def) {
 		if (abs(v[i] - n) < abs(v[best] - n)) best = i;
 	return best;
 }
-/* the sets of tools a new chat starts with (the user, 2026-12-05: "a default tools section to agent settings. They should
- * all default on at first"): config/tools_web, tools_cal, tools_views ("off" or on; none written: on). A new chat's
- * Tools chips change that chat's alone (#180) */
+/* default tool sets for a new chat: config/tools_web, tools_cal, tools_views ("off" or on; unset means on). A new
+ * chat's Tools chips override only that chat. */
 static const char *const TOOL_K[OPT_NSETS] = {"tools_web", "tools_cal", "tools_views"};
 static int default_tool_on(int i) {
 	char v[16], o[16];
@@ -411,7 +403,7 @@ double agent_settings(double y) {
 int agent_settings_tap(const Ev *e) {
 	if (e->hot == HOT_SET_MODEL) { agent_default_model_open(); return 1; }
 	if (e->hot == HOT_SET_MORE) { agent_settings_from_apps(); return 1; }
-	if (e->hot >= HOT_SET_TOOL0 && e->hot < HOT_SET_TOOL0 + OPT_NSETS) {   /* (all three written: "tools" on, the old switch) */
+	if (e->hot >= HOT_SET_TOOL0 && e->hot < HOT_SET_TOOL0 + OPT_NSETS) {   /* (write all three keys; keep legacy "tools" on as fallback) */
 		int on[OPT_NSETS];
 		for (int i = 0; i < OPT_NSETS; i++) on[i] = default_tool_on(i);
 		on[e->hot - HOT_SET_TOOL0] ^= 1;

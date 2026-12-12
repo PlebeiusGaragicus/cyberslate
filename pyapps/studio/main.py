@@ -1,6 +1,5 @@
 """
-Studio — the Studio (the Mac that runs the models: ABVStudio, soon Cyberstudio) at a glance, from the slate
-(the user, 2026-12-10: "an admin page for our Studio": its queue, and "temp, memory, current load"). Settings › Studio.
+Studio — ABVStudio (the Mac that runs the models) at a glance, from the slate. Settings › Studio.
 
 Two tabs over one answer (GET /system/overview: the Studio's overview.py, one request for both):
   Queue   whose turn it is on the GPU and who waits, the pictures running and waiting (how far, how long left), what

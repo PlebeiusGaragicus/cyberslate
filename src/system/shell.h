@@ -1,8 +1,8 @@
 /*
  * shell.h — what the shared process (shell.c: the window, the input, power, radio and power-key helpers, the wake,
- * `shot`, `sleepscreen`, main) asks of the program built with it (2026-11-13, docs/plan-bitchit-split.md step 3).
- * Each program defines every prog_* once: the CyberSlate in rossini/src/cyberslate.c, Bitchit in
- * chit/src/bitchit_main.c. Until then they were `#ifdef CHIT` branches through main.c.
+ * `shot`, `sleepscreen`, main) asks of the program built with it.
+ * Each program defines every prog_* once: the CyberSlate in src/system/cyberslate.c, Bitchit in
+ * chit/src/bitchit_main.c.
  */
 #ifndef SHELL_H
 #define SHELL_H
@@ -48,7 +48,7 @@ extern void (*prog_told)(const char *what, int value);
 /* going to sleep (power 1), before the lock is armed: the program's (Bitchit: back to the wallet). NULL: nothing */
 extern void (*prog_sleeping)(void);
 extern void (*prog_woke)(void);   /* (power 0, after the lock's wake: the CyberSlate's double tap; Bitchit: NULL) */
-/* what woke it (2026-11-20, Apps mode; the program's log only, nothing acts on them): powerd's wakeupFromSuspend, out of
+/* what woke it (Apps mode; the program's log only, nothing acts on them): powerd's wakeupFromSuspend, out of
  * a suspend after SECS (the power button's wake, and an alarm's under the sleep screen): the program's, NULL: nothing
  * (Bitchit); and outOfScreenSaver's own number at the last `power 0` (-1: not said, e.g. the wake made up for a
  * power 0 that never came), for prog_woke to read */

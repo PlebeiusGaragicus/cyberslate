@@ -1,21 +1,18 @@
 /*
- * app_battery.c — Battery (2026-11-08, the user: "a new battery app that shows a graph of usage over time and perhaps we
- * can use our battery logging to have metrics for what app is using the most battery"). From the status card's
- * Battery › and Apps › Utilities › Battery. All from battlog.c's log (logs/battery.tsv, a line a minute while awake):
- *   the level now, Charging / Full / about how many hours of screen-on time are left (battlog.c: sleep left out),
- *   and the gauge's health (charge_full of charge_full_design, cycles, temperature);
- *   the charge over the last 24 hours or 7 days: a line, and two states only (the user, 2026-11-11: "two - awake and
- *   asleep; screen on and off - no legend"): pale where the screen was off (the sleep screen up: ASLEEP, or a gap
- *   between lines: suspended; across a gap fine dots, not the line: no readings), white where it was on.
- *   Charging isn't shaded (the user: "self evident by the fact that the graph goes straight up"): a bracket over the graph spans each stretch on the
- *   charger (batt_plugged: charging, full or held there), a bolt centred on it if it charged ("similar to iPhone
- *   … a bracket … outside the graph itself"; "bracket the whole time it's plugged in"). The line is the gauge's
- *   reading as it was, always (the user: "I don't want false data … if it says 99% then show 99%": on the charger at
- *   full it drifts 100 → 99 % overnight with nothing drawn; a hold at the top was tried and taken out);
- *   BATTERY USE over the same span: what drew it, the most first, each its share and its time. Awake, a minute's
- *   drain (its mean mA × the minute) is the app in front's (our apps by name, "Kindle" = Amazon's UI, "Asleep" = the
- *   screensaver up but not suspended yet); across a gap, the charge's fall is "Asleep". Charging minutes count for
- *   nothing. Below: how long Wi-Fi was up and headphones' audio played (Listen, read aloud).
+ * app_battery.c — Battery: usage graph and per-app battery metrics. Opened from the status card's Battery › and
+ * Apps › Settings › Battery. All data comes from battlog.c's log (logs/battery.tsv, a line a minute while awake):
+ *   - current level, Charging / Full / estimated hours of screen-on time left (battlog.c: sleep excluded), and the
+ *     gauge's health (charge_full of charge_full_design, cycles, temperature);
+ *   - charge over the last 24 hours or 7 days: a line over two background states only (awake vs. asleep, no legend):
+ *     pale where the screen was off (sleep screen up: ASLEEP, or a gap between lines: suspended; across a gap fine
+ *     dots instead of a solid line since there are no readings), white where it was on. Charging is not shaded: a
+ *     bracket above the graph spans each plugged-in stretch (batt_plugged: charging, full, or held there), with a bolt
+ *     centred on it if it charged. The line plots the raw gauge reading without clamping (on the charger at full it
+ *     can drift 100 → 99% overnight; never fake 100%);
+ *   - BATTERY USE over the same span: what drew power, highest first, with share and duration. While awake, a minute's
+ *     drain (mean mA × minute) goes to the front app (our apps by name, "Kindle" = Amazon's UI, "Asleep" = screensaver
+ *     up before suspend); across a gap, the drop in charge goes to "Asleep". Charging minutes are excluded. Below: how
+ *     long Wi-Fi was up and headphones audio played (Listen, read aloud).
  */
 #include <math.h>
 #include <stdio.h>
@@ -27,10 +24,9 @@
 
 enum { HOT_RANGE0 = 10 };
 static int range;   /* 0: 24 hours, 1: 7 days */
-/* the graph comes a beat after the screen (the user, 2026-11-11: "draw the graph a beat later … prevent ghosting"): the
- * first frame leaves its area white, GRAPH_BEAT_MS later it's drawn and only its area refreshed, so the panel goes from
- * the screen before to white to the graph, not straight from one dense picture to the other. On opening and on 24 h /
- * 7 days; the 5-minute reload draws it in place. */
+/* Draw the graph a beat after the screen to prevent ghosting: the first frame leaves its area white, and GRAPH_BEAT_MS
+ * later only the graph area is drawn and refreshed so the panel transitions through white rather than straight from
+ * one dense picture to the other. Done on opening and on 24 h / 7 days switches; the 5-minute reload draws in place. */
 #define GRAPH_BEAT_MS 700
 static int graph_shown;
 static double graph_y, graph_due;
@@ -44,9 +40,8 @@ static int nuse;
 static double total_mah, wifi_s, audio_s, span_s;
 
 static const char *app_label(const char *a) {
-	/* what was in front, by the name the user knows it by: the app's own (Apps' table: a Python app's too), but
-	 * "apps" is the home screen (ticket #123, 2026-11-30: "What does apps mean here? Like which app?"), and the names
-	 * that open a part of another app say that app */
+	/* Map internal screen/app ids to display names: the app's own name from Apps' table (including Python apps),
+	 * "Home screen" for "apps", and the parent app's name for sub-screens. */
 	static const struct { const char *k, *v; } L[] = {
 		{"apps", "Home screen"}, {"utilities", "Settings"}, {"app_info", "Home screen"}, {"day", "Calendar"}, {"tomorrow", "Calendar"},
 		{"todo", "Calendar"}, {"today", "Today"}, {"whitenoise", "White Noise"}, {"bitchat", "Bitchat"}, {"news", "News"},
@@ -116,8 +111,7 @@ static void charge_bracket(double x0, double x1, double bx, double y) {   /* (BX
 			 cx - s * 0.25, cy + s, cx + s * 0.55, cy - s * 0.15, cx + s * 0.02, cy - s * 0.15};
 	polygon(bolt, 6, DARK);
 }
-/* across a gap: round dots 2.4 across every 7 (the user, 2026-11-11: "bring back the dotted line, but with finer dots";
- * the dashes before were 2.5 thick and 8 long) */
+/* across a gap: fine round dots, 2.4 diameter every 7 design units */
 static void dotted(double x0, double y0, double x1, double y1) {
 	double L = hypot(x1 - x0, y1 - y0);
 	for (double s = 0; s <= L; s += 7) disc(x0 + (x1 - x0) * s / fmax(L, 1e-9), y0 + (y1 - y0) * s / fmax(L, 1e-9), 1.2, DARK);
@@ -148,7 +142,7 @@ static void graph(double y) {
 			c1 = x1;
 			if (rows[i].st == 'C') charged = 1;
 		} else if (c0 >= 0) {
-			charge_bracket(c0, c1, charged ? (c0 + c1) / 2 : -1, y);   /* (the bolt centred: the user, 2026-11-11) */
+			charge_bracket(c0, c1, charged ? (c0 + c1) / 2 : -1, y);   /* bolt centred over the bracket */
 			c0 = -1, charged = 0;
 		}
 	}
@@ -196,7 +190,7 @@ static void b_draw(void) {
 	double y = HEADER_H + 20;
 	char t[96];
 	snprintf(t, sizeof(t), "%d%%", cap);
-	/* the right column starts after the number (the user, 2026-11-11: "100%" didn't fit its 200 wide box) */
+	/* size the left column to the percentage width ("100%" exceeds 200 units) */
 	double nx = MARGIN + fmax(200, text_w(BOLD, 30, t) + 16), nw = DW - MARGIN - nx;
 	text_box(BOLD, 30, MARGIN, y, nx - MARGIN, 100, LEFT, BLACK, t);
 	double hl = chg ? -1 : battlog_hours_left();
@@ -216,7 +210,7 @@ static void b_draw(void) {
 	text_box(SANS, fit_pt(SANS, 10, nw, t), nx, y + 54, nw, 40, LEFT, DARK, t);
 	y += 120;
 	const char *r[2] = {"24 hours", "7 days"};
-	double sw = DW - 2 * MARGIN, segw = sw / 2;   /* (a segmented pair, as Bot's settings) */
+	double sw = DW - 2 * MARGIN, segw = sw / 2;   /* segmented range picker */
 	round_rect(MARGIN, y, sw, 60, 14, WHITE);
 	for (int i = 0; i < 2; i++) {
 		double sx = MARGIN + i * segw;

@@ -4,9 +4,9 @@
  *
  * Stored in KAPPS_HOME/vibecode/T-YYYYMMDD-HHMMSS.txt (plus optional .png), numbered sequentially
  * via vibecode/.last, with header fields: number, created, from, screenshot, markup, status (open|done|ignored), seen.
- * A screenshot marked up (markup.c; 2026-12-07, the user: "I might highlight a section or point something out to let
- * the agent know what I'm referring to"): ID.png is it with the marks faintly red, ID.orig.png as it was taken, ID.marks
- * the strokes (marked up again later: Undo takes old ones off too), and the header says so ("markup: …").
+ * Marked-up screenshots (markup.c) highlight regions for the developer: ID.png holds the screenshot composited with
+ * red marks, ID.orig.png keeps the original unedited capture, ID.marks stores the stroke points (so re-opening Markup
+ * lets Undo remove previous strokes), and the ticket header records a "markup:" line.
  */
 #include <dirent.h>
 #include <math.h>
@@ -134,9 +134,8 @@ static void load(void) {
 
 /* ---- writing one ------------------------------------------------------------------------------------------------- */
 extern Screen tickets_screen;
-/* filed from the control center: back where it was, and a card says so for 2 s (a tap closes it sooner). Until
- * 2026-11-15 Vibe code's list was pushed over the app instead (ticket #41, the user: "when I use the vibe code feature
- * there becomes a stack where i have to go "< vibe code" "x podcasts" "< vibe code" again and again") */
+/* Filed from the control center: returns straight to the underlying app and shows a brief confirmation card for 2 s
+ * (tapping or swiping dismisses it early), avoiding stacking the ticket list on top of the app. */
 #define FILED_MS 2000.0
 static char filed_msg[64];
 static double filed_at;
@@ -176,23 +175,21 @@ static void save(const char *text) {
 	if (write_file(p, b) != 0) logm("vibe code: can't write %s", p);
 	else set_last(num), logm("vibe code: #%d %s filed (%s%s)", num, id, pend_from[0] ? pend_from : "vibecode", pend_shot[0] ? ", a screenshot" : "");
 	pend_shot[0] = pend_from[0] = 0;
-	if (top() == &tickets_screen) { redraw(RD_FAST); return; }   /* (written in Vibe code: its list, with it) */
+	if (top() == &tickets_screen) { redraw(RD_FAST); return; }   /* filed from Tickets list: stay on the list */
 	snprintf(filed_msg, sizeof(filed_msg), "Ticket #%d filed", num);   /* (from the control center: back there) */
 	filed_at = now_ms();
 	push(&tickets_filed_screen);
 }
-/* the new ticket (2026-11-14, ticket #22: "remove text above input box in vibr code issue entry.. no explanation needed
- * other than "what di you esnt to change?""; #23: "i need ti ee my screenshot"): the question, the text (lines kept),
- * and the screenshot going with it at the right, small; a tap on it shows it whole (a tap again: back to the text).
- * Its own screen since then (field.c's apps_field before: one line, a hint over it) */
+/* New-ticket compose screen: prompt ("What do you want to change?"), multiline editor, and an optional screenshot
+ * thumbnail on the right (tapping expands it full-screen; tapping again returns to editing). */
 #define C_TOP (HEADER_H + 76)
 #define C_TW 150.0
 #define C_TH (C_TW * 1448 / 1072)
 enum { HOT_CSAVE = 1, HOT_CSHOT = 2, HOT_CINC = 3, HOT_CMARK = 4 };
 static Gray c_thumb, c_whole;
 static int c_view;   /* the screenshot shown whole */
-static int c_include = 1;   /* the screenshot goes with it (ticket #76, 2026-11-16: "I might not want/need a screenshot"):
-			     * a box under it; off, Save files the text alone and the picture is let go */
+static int c_include = 1;   /* Include checkbox under the thumbnail: when unchecked, Save files text only and deletes
+			     * the pending screenshot files */
 extern Screen tickets_new_screen;
 static void c_shot_path(char *p, size_t n) {
 	char d[600];
@@ -291,8 +288,8 @@ static void c_enter(void) {
 		snprintf(pend_shot, sizeof(pend_shot), "%s", getenv("KAPPS_VIBE_SHOT")), c_view = getenv("KAPPS_VIBE_VIEW") != NULL;
 	EdOpts o = {.screen = &tickets_new_screen, .x = MARGIN, .w = (pend_shot[0] ? DW - MARGIN - C_TW - 20 : DW - MARGIN) - MARGIN,
 		    .pt = 11, .y = C_TOP, .bottom = KB_TOP - 30, .bottom_kb = KB_TOP - 30, .fx = MARGIN - 4,
-		    .fw = (pend_shot[0] ? DW - MARGIN - C_TW - 20 : DW - MARGIN) - MARGIN + 8, .kb_changed = c_kb_changed};   /* (words: the keyboard's
-		    suggestions, autocorrect, capitals; plain until 2026-11-16, ticket #60) */
+		    .fw = (pend_shot[0] ? DW - MARGIN - C_TW - 20 : DW - MARGIN) - MARGIN + 8, .kb_changed = c_kb_changed};   /* default editor mode:
+		    keyboard suggestions, autocorrect, and auto-capitalization */
 	ed_open(&o, "", 0, 0);
 	ed_set_kb(!c_view);
 }
@@ -397,8 +394,8 @@ int tickets_crash(const char *app, const char *err, const char *where, const cha
 }
 
 /* ---- the list ----------------------------------------------------------------------------------------------------- */
-/* Open | Done | All (the user, 2026-11-14: "filter and hide 'done' tickets by default"): Open each time it's opened;
- * T_PER a page. A row: ✓ on the dev machine, "New" not yet */
+/* Filter tabs (Open | Done | Ignored | All), defaulting to Open on each entry; T_PER rows per page. A ✓ marks tickets
+ * synced to the dev machine; unsynced open tickets show "New". */
 enum { HOT_NEW = 1, HOT_T0 = 100, HOT_MORE = 2, HOT_TAB0 = 10 };
 enum { F_OPEN, F_DONE, F_IGN, F_ALL };
 #define T_ROW 104.0
@@ -487,8 +484,7 @@ static void one_draw(void) {
 	clear_screen(WHITE);
 	HeaderBtn b = {"\xe2\x80\xa6", HOT_MORE};
 	char title[40], when[40], sub[80];
-	snprintf(title, sizeof(title), "Ticket #%d", t->num);   /* (the date and the file's name until 2026-11-14: the user, "remove
-		line with t-number", "like ticket #5 instead of the date") */
+	snprintf(title, sizeof(title), "Ticket #%d", t->num);
 	header_n(title, &b, 1);
 	when_of(t->id, when, sizeof(when));
 	snprintf(sub, sizeof(sub), "%s \xc2\xb7 %s%s", is_done(t) ? "Done" : is_ignored(t) ? "Ignored" : "Open", when,
@@ -519,7 +515,7 @@ static void one_leave(void) { gray_free(&shot); }
 static void one_resume(void) { gray_free(&shot); }   /* (back from Markup: the picture with its marks) */
 Screen ticket_screen = {.name = "ticket", .draw = one_draw, .event = one_event, .leave = one_leave, .resume = one_resume};
 
-/* ---- its … menu: Mark as done, Mark as ignored ("Mark as open" for the one it is), Delete (a second tap) ---------- */
+/* ---- its … menu: Mark as done, Mark as ignored ("Mark as open" when active), Mark up, Delete (with confirmation) -- */
 enum { HOT_M_DONE = 1, HOT_M_IGN, HOT_M_DEL, HOT_M_MARK };
 #define MO_X (MARGIN - 14)
 #define MO_W (DW - 2 * MARGIN + 28)
@@ -539,7 +535,7 @@ static void set_status(const char *st) {   /* the file's status line, then the l
 	snprintf(tk[cur].status, sizeof(tk[cur].status), "%s", st);
 	logm("vibe code: #%d %s", tk[cur].num, st);
 }
-/* ID's header says it's marked up (a "markup:" line after its screenshot's), or no longer (its marks all undone) */
+/* Keep ID's header in sync with ID.marks: insert a "markup:" line after "screenshot:" if marks exist, else remove it */
 static void mark_header(const char *id) {
 	char p[700], mk[700], buf[4400], out[4600];
 	path_of(id, "txt", p, sizeof(p)), path_of(id, "marks", mk, sizeof(mk));

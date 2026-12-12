@@ -236,7 +236,7 @@ void icon_chat(double cx, double cy, double s, int g) {   /* a speech bubble ove
 	P(rp, 4, g);
 }
 
-/* the Reader's Read Along (the user, 2026-11-07: "🗣️", not a speaker): a head in profile, facing right, speaking */
+/* the Reader's Read Along: a head in profile, facing right, speaking */
 void icon_speaking_head(double cx, double cy, double s, int g) {
 	grid(cx, cy, s);
 	D(36, 40, 26, g);   /* the skull */
@@ -245,9 +245,7 @@ void icon_speaking_head(double cx, double cy, double s, int g) {
 	P(face, 15, g);
 	for (int k = 0; k < 3; k++) A(64, 46, 16 + 11 * k, 5, -40, 40, g);   /* the voice */
 }
-/* The Agent (the user, 2026-11-30: "'Agent' needs a better icon. The current one is too childish and non-serious":
- * the robot heads of 2026-11-07, this file's and Apps' ASCII one): a speech bubble with a four-pointed spark in it, a
- * small one beside it. Apps' tile, the Agent's New chat, the Reader's chat */
+/* The Agent: a speech bubble with a large and small four-pointed spark inside (Apps' tile, New chat, Reader chat) */
 void icon_agent(double cx, double cy, double s, int g) {
 	grid(cx, cy, s);
 	int ink = g == WHITE ? BLACK : WHITE;
@@ -259,9 +257,9 @@ void icon_agent(double cx, double cy, double s, int g) {
 	double small[] = {72, 22, 74.6, 29.4, 82, 32, 74.6, 34.6, 72, 42, 69.4, 34.6, 62, 32, 69.4, 29.4};
 	P(small, 8, ink);
 }
-void icon_bot_head(double cx, double cy, double s, int g) { icon_agent(cx, cy, s, g); }   /* (its name from the robot head) */
+void icon_bot_head(double cx, double cy, double s, int g) { icon_agent(cx, cy, s, g); }   /* alias for icon_agent */
 
-void icon_bubble(double cx, double cy, double s, int g) {   /* a speech bubble, no book (the Kindle Basic 2024's Chat) */
+void icon_bubble(double cx, double cy, double s, int g) {   /* a speech bubble with three dots */
 	grid(cx, cy, s);
 	int ink = g == WHITE ? BLACK : WHITE;
 	RR(12, 18, 76, 54, 16, g);
@@ -420,9 +418,8 @@ void icon_nostr(double cx, double cy, double s, int g) {   /* the Nostr ostrich,
 	L(31, 81, 24, 92, 5, g);
 	L(24, 92, 32, 93, 4.5, g);
 }
-/* a brain, seen from above (2026-12-05: the Agent's thinking, "instead of `thinking` we can have a small brain icon"):
- * its outline the edge of a few lobes (discs, then the same smaller in white), a fold down the middle, a curl each side.
- * Drawn on white */
+/* a brain seen from above (the Agent's thinking indicator): outline built from paired lobe discs punched out in white,
+ * with a fold down the middle and side curls. Drawn on white. */
 void icon_brain(double cx, double cy, double s, int g) {
 	static const double L[][3] = {{0.19, -0.17, 0.19}, {0.27, 0.06, 0.19}, {0.16, 0.22, 0.17}, {0.06, -0.25, 0.15}};
 	double t = s * 0.085 > 2 ? s * 0.085 : 2;
@@ -438,7 +435,7 @@ void icon_brain(double cx, double cy, double s, int g) {
 		line(cx + side * s * 0.1, cy + s * 0.15, cx + side * s * 0.2, cy + s * 0.2, t * 0.85, g);
 	}
 }
-void icon_trash(double cx, double cy, double s, int g) {   /* a small bin: the lid and its handle, the can, three ribs (player_ui.c's until 2026-12-03) */
+void icon_trash(double cx, double cy, double s, int g) {   /* a small bin: lid with handle, can, three vertical ribs */
 	double w = s * 0.62, h = s * 0.62, t = s * 0.07 > 2.5 ? s * 0.07 : 2.5;
 	hline(cx - w / 2 - s * 0.1, cx + w / 2 + s * 0.1, cy - h / 2, t, g);
 	round_frame(cx - s * 0.13, cy - h / 2 - s * 0.14, s * 0.26, s * 0.16, 2, t * 0.8, g);

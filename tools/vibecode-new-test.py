@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/vibecode-new-test.py — Vibe code's new ticket (its own screen since 2026-11-14, tickets #22/#23) on the Mac by real
+tools/vibecode-new-test.py — Vibe code's new-ticket screen on the Mac by real
 taps: + in the list, "hi" typed on the keyboard ("Hi": its shift is on at the start), Save: a ticket filed with that text, numbered after the seed's.
 Usage: python3 -I tools/vibecode-new-test.py [BUILD_DIR/rossini-host]
 """

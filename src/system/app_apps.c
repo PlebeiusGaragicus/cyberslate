@@ -27,12 +27,7 @@
 #include "rossini.h"
 #include "settings.h"
 
-/* ---- the apps' own icons (the kapps style: drawn in G on the black tile) ---------------------------------------- */
-/* ---- the Basic's own tile drawings (2026-11-07, the user: Kindle "the kid reading under the tree", Storytime "a large
- * open book, with the three ai twinkles and Aa", Read Along "increase the detail on the books", Messages "a speech
- * bubble that looks like a cloud and shh", Agent → "Bot", "an ASCII-shaded robot", Bitcoin "a large slanted B, no
- * circle"). On a 0–100 grid like kapps' icons.c; INK is the tile's colour (holes, page lines). kapps' own icons
- * (icon_kindle, icon_library, icon_bitcoin) stay as they are on the PW2 and the Oasis. ------------------------------ */
+/* ---- Built-in tile icons: drawn on a 0–100 grid in G on the tile; INK is the tile background (holes, lines) ----- */
 static double gs_, gx_, gy_;
 static void g0(double cx, double cy, double s) { gs_ = s / 100, gx_ = cx - s / 2, gy_ = cy - s / 2; }
 #define GX(v) (gx_ + (v) * gs_)
@@ -55,8 +50,7 @@ static void sparkle(double x, double y, double r, int g) {   /* the "AI" twinkle
 	gP(p, 16, g);
 }
 
-/* v1 (2026-11-07): a kid reading under a tree, in lines. Kept for going back (the user, 2026-11-11): put its name in
- * APPS_' "kindle" row */
+/* Alternate Kindle icon: a kid reading under a tree in line art (swap into C_APPS' "kindle" row to use) */
 __attribute__((unused)) static void icon_kindle_kid_v1(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	g0(cx, cy, s);
@@ -76,9 +70,8 @@ __attribute__((unused)) static void icon_kindle_kid_v1(double cx, double cy, dou
 	gL(54, 74, 61, 72, 4.5, g);                         /* an arm, holding it */
 }
 
-/* v2 (2026-11-11, the user: closer to Amazon's mood, "I don't want to steal IP"): our own drawing, v1's layout as a
- * solid silhouette: a reader sitting against the trunk on a low hill, knees up, an e-reader in hand, under a broad
- * canopy of overlapping discs with a few gaps of sky */
+/* Kindle: silhouette of a reader sitting against a tree trunk on a low hill, knees up, holding an e-reader under a
+ * broad canopy of overlapping discs with gaps of sky */
 static void icon_kindle_kid(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	g0(cx, cy, s);
@@ -103,9 +96,8 @@ static void icon_kindle_kid(double cx, double cy, double s, int g) {
 	gP(scr, 4, ink);
 }
 
-/* Storytime (the user, 2026-11-11: "let's go crazy with the storytime app icon!"): a pop-up book: a castle rising out
- * of the open pages (a keep, its roof and flag, two crenellated towers, windows, a door), a dragon over it, a crescent
- * moon, stars, and a trail of sparkle from the pages. (Until then: an open book, "Aa", three twinkles.) */
+/* Storytime: a pop-up book with a castle rising out of the open pages (keep, roof and flag, two crenellated towers,
+ * windows, door), a dragon overhead, a crescent moon, stars, and a trail of sparkles */
 /* one page of Storytime's open book, seen from the front (SIDE -1 left, 1 right): its top arched up from the spine and
  * down to the outer corner, the cover a little bigger under it (grey), the stacked pages' edges along the bottom, two
  * lines of text */
@@ -147,7 +139,7 @@ static void book_page(int side, int g, int ink) {
 void icon_storytime(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	g0(cx, cy, s);
-	for (int side = -1; side <= 1; side += 2) book_page(side, g, ink);   /* the open book (the user: "drawn better") */
+	for (int side = -1; side <= 1; side += 2) book_page(side, g, ink);   /* the open book */
 	gL(50, 77, 50, 98, 1.4, ink);                                      /* its spine */
 	gRR(22, 52, 14, 28, 1, g), gRR(64, 52, 14, 28, 1, g);              /* the towers */
 	for (int k = 0; k < 3; k++) gRR(22 + k * 5.5, 47, 3.2, 6, 0.5, g), gRR(64 + k * 5.5, 47, 3.2, 6, 0.5, g);
@@ -197,9 +189,7 @@ static void icon_readalong(double cx, double cy, double s, int g) {   /* a shelf
 	gRR(6, 20, 28, 8, 2, g), gL(9, 24, 31, 24, 1.2, ink);     /* a book lying on top of 1 and 2 */
 }
 
-/* Audiobooks: a cassette, "Audiobook" written on its label in marker (2026-11-08 17:33, the user: "update the
- * audiobooks icon to be a cassette as well", as the library's tapes; 17:43 "make it say Audiobook in small marker-like
- * writing"; headphones over an open book before) */
+/* Audiobooks: a cassette tape with "Audiobook" written on its label in marker */
 static void icon_audiobooks(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	g0(cx, cy, s);
@@ -224,12 +214,8 @@ static void icon_audiobooks(double cx, double cy, double s, int g) {
 	gD(6, 78, 1.8, ink), gD(94, 78, 1.8, ink);                         /* screws */
 }
 
-/* Podcasts: a person in headphones speaking into a studio microphone on a boom arm (2026-11-08 17:33, the user: "an
- * avatar of a human speaking into a professional mic"; 17:45 "make the person larger"; a microphone's head sending out
- * waves before) */
-/* Podcasts (the user, 2026-11-11: "make the podcasts icon better too"; a person in headphones at a boom mic until
- * then): a studio condenser mic on the air: its capsule with a mesh grille and a band, in a yoke on a stand, two
- * waves going out each side */
+/* Podcasts: a studio condenser mic on the air — mesh-grille capsule with a band, in a yoke on a stand, with two
+ * broadcast waves on each side */
 static void icon_podcasts(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	g0(cx, cy, s);
@@ -251,7 +237,7 @@ static void icon_podcasts(double cx, double cy, double s, int g) {
 	gD(50, 53, 2.2, ink);                                              /* (a badge) */
 }
 
-/* Bitchat: a speech bubble holding a little mesh, three people in reach of each other (2026-11-08) */
+/* Bitchat: a speech bubble holding a three-node mesh */
 void icon_bitchat(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	g0(cx, cy, s);
@@ -262,9 +248,8 @@ void icon_bitchat(double cx, double cy, double s, int g) {
 	gD(28, 56, 7.5, ink), gD(50, 26, 7.5, ink), gD(72, 56, 7.5, ink);
 }
 
-/* Messages (2026-11-11: White Noise and Bitchat in one tile): two speech bubbles, one answering the other: "What's",
- * "up?" (the user, 2026-11-11; typing dots before), both words the same size, as big as "What's" fits, each bubble
- * sized to its word ("the size of both words to be the same so the bubbles fit them well") */
+/* Messages (White Noise and Bitchat in one tile): two speech bubbles, "What's" and "up?", both words at the same font
+ * size (as large as "What's" fits), each bubble sized to its word */
 void icon_messages(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	g0(cx, cy, s);
@@ -313,12 +298,9 @@ void icon_robot(double cx, double cy, double s, int g) {   /* a robot's head: a 
 	gRR(30, 91, 40, 7, 3, g);                                       /* the neck */
 }
 
-/* Journal v1: a page of handwriting and a pen (the user, 2026-11-07: "real scribbled cursive"; until 2026-11-11 drawn as
- * trochoid loops, then the words themselves in a script face). Since 2026-11-13 Journal's tile is app_journal.c's
- * icon_journal (a brain, magic dust, a slate); this one kept for going back: put its name in APPS_' "journal" row */
-/* a pencil from its point (TX, TY) to its eraser's end (EX, EY), W wide, in icon units (the user, 2026-11-11: "make the
- * pencil look better"): graphite, the sharpened wood, a faceted body, the metal band, the eraser; outlined in INK so it
- * reads over the page and over the tile */
+/* Alternate Journal icon: a page of cursive handwriting and a pencil (unused; icon_journal_paper is the active tile) */
+/* A pencil from its point (TX, TY) to its eraser end (EX, EY), W wide in icon units: graphite, sharpened wood, faceted
+ * body, metal band, and eraser, outlined in INK so it reads over the page and over the tile */
 static void pencil(double tx, double ty, double ex, double ey, double w, int g, int ink) {
 	double L = hypot(ex - tx, ey - ty), dx = (ex - tx) / L, dy = (ey - ty) / L, nx = -dy, ny = dx, h = w / 2, o = 1.8;
 #define PU(u, v) tx + dx * (u) + nx * (v), ty + dy * (u) + ny * (v)
@@ -352,27 +334,22 @@ __attribute__((unused)) static void icon_journal_v1(double cx, double cy, double
 	double pg[] = {8, 10, 78, 6, 84, 90, 14, 94};                   /* the page, a little askew */
 	gP(pg, 4, g);
 	for (int k = 0; k < 4; k++) gL(17, 34 + k * 20, 78, 31 + k * 20, 0.8, 0x88);   /* (its ruled lines, grey) */
-	/* the writing: "Here's to the crazy ones..." in a small hand on the rules, more texture than text (the user,
-	 * 2026-11-11: "in small cursive. I don't want it to be legible as much as there instead of our coarse scribbles";
-	 * text.c's SCRIPT, Allura) */
+	/* small cursive writing on the rules in text.c's SCRIPT (Allura), sized as texture rather than legible text */
 	static const char *L[3] = {"Here's to", "the crazy", "ones..."};
 	double wmax = 0;
 	for (int k = 0; k < 3; k++) wmax = fmax(wmax, text_w(SCRIPT, 10, L[k]));
 	double pt = wmax > 0 ? 10 * GS(54) / wmax : 10, a0 = ascent(SCRIPT, 10);
 	if (a0 > 0 && 10 * GS(17) / a0 < pt) pt = 10 * GS(17) / a0;   /* (its tall letters under the line above) */
 	int was = text_bold;
-	text_bold = 3;   /* (bolder and darker: the user, 2026-11-11) */
+	text_bold = 3;   /* (bolder and darker) */
 	for (int k = 0; k < 3; k++) text(SCRIPT, pt, GX(19), GY(32.5 + k * 20) - ascent(SCRIPT, pt), ink, L[k]);
 	text_bold = was;
 	pencil(60, 84, 96, 30, 10, g, ink);   /* (writing: its point on the page) */
 }
 
-/* Journal v3, the CyberSlate's tile since 2026-11-14 (the user: "It looks great with the brain and the sprinkles.. but
- * let's make the tablet look like a paper, slanting to the left with small cursive writing on it "Here's to the crazy
- * ones" (will be too small to read) and a pen. The brain sprinkles are flowing onto the page"; then, of eight drawn:
- * the brain as big as before, a little right of the middle, the paper large and past the tile's bottom, the pen
- * standing up from its first line, "Option A … put a few more sparkles"). app_journal.c's icon_journal (the brain
- * over a slate) stays Bitchit's: its status panel draws it black on white, with no tile. */
+/* Journal tile: a brain slightly right of center with sparkles and dust flowing onto a left-slanted ruled page of small
+ * cursive extending past the tile bottom, and a fountain pen resting on its lines. When drawn non-white (e.g. black on
+ * white without a tile), falls back to icon_journal (brain over a slate). */
 static double pc_, ps_, pcx_, pcy_;   /* the page's frame: its centre, turned by an angle (negative: its top to the left) */
 static void pg0(double cx, double cy, double deg) { pcx_ = cx, pcy_ = cy, pc_ = cos(deg * M_PI / 180), ps_ = sin(deg * M_PI / 180); }
 #define PGX(u, v) (pcx_ + (u) * pc_ - (v) * ps_)
@@ -475,7 +452,7 @@ static void jpen(double tx, double ty, double ex, double ey, double w, int g, in
 	gL(PU(L * 0.68, -h * 0.35), PU(L * 0.93, -h * 0.35), w * 0.18, 0x80);    /* the clip */
 #undef PU
 }
-/* the brain of icon_journal (app_journal.c), its middle at (X, Y), K its size there (1: 9–92 across) */
+/* the brain of icon_journal, centred at (X, Y), scaled by K (1: 9–92 across) */
 static void jbrain(double x, double y, double k, int g, int ink) {
 	static const double LOBE[][3] = {{21, 25, 12}, {31, 13, 12}, {46, 9, 12}, {61, 10, 12}, {75, 17, 12},
 					 {80, 29, 10}, {66, 29, 12}, {50, 23, 14}, {33, 30, 11}};
@@ -554,7 +531,7 @@ static void jpen_at(double w, double h, int k, double frac, double ex, double ey
 	jpen(PGX(u, v), PGY(u, v), ex, ey, pw, g, ink);
 }
 /* the tile: the brain a little right of the middle, its dust falling down and left onto a big page turned left, the
- * pen standing up from its first line (WHITE on Apps' black tile; anything else: app_journal.c's icon_journal) */
+ * pen standing up from its first line (WHITE on Apps' black tile; anything else: icon_journal) */
 static void icon_journal_paper(double cx, double cy, double s, int g) {
 	if (g != WHITE) { icon_journal(cx, cy, s, g); return; }
 	int ink = BLACK;
@@ -573,7 +550,7 @@ static void icon_journal_paper(double cx, double cy, double s, int g) {
 	jtile_end();
 }
 
-/* Eyeball: a cybernetic eye, a ruler down its left side (the user, 2026-11-07) */
+/* Eyeball: a cybernetic eye with a ruler down its left side */
 static void icon_cyber_eye(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	g0(cx, cy, s);
@@ -598,7 +575,7 @@ static void icon_cyber_eye(double cx, double cy, double s, int g) {
 	gL(80, 70, 88, 80, 2.5, g), gL(88, 80, 97, 80, 2.5, g), gD(97, 80, 3, g);
 }
 
-/* News: a pile of newspapers (the user, 2026-11-07) */
+/* News: a pile of newspapers */
 static void news_sheet(double x, double y, double w, double h, double tilt, int g, int ink) {
 	double c = cos(tilt), sn = sin(tilt), mx = x + w / 2, my = y + h / 2;
 	double q[8], o[8];
@@ -626,7 +603,7 @@ static void icon_news_pile(double cx, double cy, double s, int g) {
 }
 
 
-/* Papers: an arXiv paper, a second behind it (the user, 2026-11-07: "a bit more detailed") */
+/* Papers: a detailed arXiv paper with a second sheet behind it */
 static void icon_papers(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	g0(cx, cy, s);
@@ -661,7 +638,7 @@ static void icon_calendar_page(double cx, double cy, double s, int g) {
 	double page[] = {8, 14, 92, 14, 92, 80, 78, 94, 8, 94};        /* the page, its bottom-right corner turned */
 	gP(page, 5, g);
 	gRR(8, 14, 84, 22, 6, g);
-	gRR(12, 18, 76, 16, 4, 0x88);                                   /* the header band (no month: the user) */
+	gRR(12, 18, 76, 16, 4, 0x88);                                   /* the header band (blank, no month label) */
 	for (int k = 0; k < 2; k++) {                                   /* the binder rings, clear of the month */
 		double x = k ? 30 : 70;
 		gRR(x - 4, 4, 8, 18, 4, ink), gRR(x - 2.5, 5.5, 5, 15, 2.5, g);
@@ -671,8 +648,7 @@ static void icon_calendar_page(double cx, double cy, double s, int g) {
 	struct tm end = tm;
 	end.tm_mon++, end.tm_mday = 0, end.tm_hour = 12, end.tm_isdst = -1;   /* (day 0 of next month: this month's last) */
 	mktime(&end);
-	for (int d = 1; d <= end.tm_mday; d++) {                        /* the month's days: 7 across, 5 rows (it drew 31 in
-									 * every month until 2026-11-30, ticket #119's picture) */
+	for (int d = 1; d <= end.tm_mday; d++) {                        /* the month's days: 7 across, 5 rows */
 		int slot = first + d - 1, r = slot / 7, c = slot % 7;
 		if (r > 4) break;
 		double x = 15 + c * 11.5, y = 45 + r * 10;
@@ -686,7 +662,6 @@ static void icon_calendar_page(double cx, double cy, double s, int g) {
 	gP(fold, 4, 0x88);
 }
 
-/* To-do: three rows, a ticked box and a line each (the last box empty) */
 /* ---- the tile: two study cards, the front one with a question mark ------------------------------------------------ */
 void icon_quizme(double cx, double cy, double s, int g) {
 	int bg = g == WHITE ? BLACK : WHITE;
@@ -698,9 +673,9 @@ void icon_quizme(double cx, double cy, double s, int g) {
 	round_frame(fx, fy, w, h, r, t, g);
 	text_box(BOLD, s * 0.22, fx, fy, w, h, CENTRE, g, "?");
 }
-/* ---- the Journal's drawings (journal_store.c's until 2026-11-29: Journal is Python, its tile and Dream catcher C's) */
-/* (rossini.h) Dream catcher (the control center's quick note; the user, 2026-11-12: "A mind filter you pull thru the
- * waters of your mind. A net"): a hoop, a web strung across it, three strands hanging with a feather each. S across */
+/* ---- Journal icons (Journal itself is Python; its tile and Dream catcher are drawn in C) ------------------------ */
+/* (rossini.h) Dream catcher (control center's quick note): a hoop with a star web strung across it and three hanging
+ * feathered strands, S across */
 void icon_dreamcatcher(double cx, double cy, double s, int g) {
 	double r = s * 0.27, hy = cy - s * 0.17, t = s > 40 ? 2.6 : 2;
 	disc(cx, hy, r, g);
@@ -718,11 +693,8 @@ void icon_dreamcatcher(double cx, double cy, double s, int g) {
 	}
 }
 
-/* (rossini.h) Journal's tile (2026-11-13, the user: "something a little more magical, perhaps some kind of brain image
- * with magic flowing onto a journal/slate - no pencil, perhaps looks more like a magical kindle that filters the magic
- * dust coming off the brain"; a page of handwriting and a pencil before, app_apps.c icon_journal_v1): a brain at the
- * top, sparkles and dust falling from it into a slate whose screen turns them into lines. On a 0–100 grid as Apps'
- * tiles; G the drawing, INK the tile's colour (holes, the screen) */
+/* (rossini.h) Journal icon (non-tile / light-background variant): a brain at the top with sparkles and dust falling
+ * onto a slate whose screen turns them into lines. Drawn on a 0–100 grid; G is the foreground, INK is the background. */
 static double js_, jx_, jy_;
 #define JX(v) (jx_ + (v) * js_)
 #define JY(v) (jy_ + (v) * js_)
@@ -766,6 +738,7 @@ void icon_journal(double cx, double cy, double s, int g) {
 	static const double LINE[] = {58, 64, 61, 50};   /* (each line's right end: lines from x 33) */
 	for (int k = 0; k < 4; k++) jL(33, 76 + k * 5, LINE[k], 76 + k * 5, 1.8, g);
 }
+/* To-do: three rows, a ticked box and a line each (the last box empty) */
 void icon_todo(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	for (int k = 0; k < 3; k++) {
@@ -779,7 +752,7 @@ void icon_todo(double cx, double cy, double s, int g) {
 		round_rect(cx - s * 0.14, y - s * 0.035, s * 0.52, s * 0.07, s * 0.035, g);
 	}
 }
-static void icon_hotspot(double cx, double cy, double s, int g) {   /* (2026-11-10) a compass: a ring, a needle */
+static void icon_hotspot(double cx, double cy, double s, int g) {   /* a compass: a ring and a needle */
 	ring(cx, cy, s * 0.34, s * 0.05, g);
 	double a = 40 * 3.14159265358979 / 180, ux = sin(a), uy = -cos(a), L = s * 0.25, W = s * 0.085;
 	double n[] = {cx + ux * L, cy + uy * L, cx - uy * W, cy + ux * W, cx - ux * L, cy - uy * L, cx + uy * W, cy - ux * W};
@@ -787,15 +760,9 @@ static void icon_hotspot(double cx, double cy, double s, int g) {   /* (2026-11-
 	disc(cx, cy, s * 0.035, g == WHITE ? BLACK : WHITE);
 }
 
-/* Photos (the user, 2026-11-11: "a famous painting … something iconic like an oil painting depicting greek or roman
- * government"; Maccari's Cicero until 17:30, then from twelve Greek/Roman candidates, rossini/icons/candidates/: "I like
- * 6 but if it's more focused and zoomed on the person"): David's The Death of Socrates (1787; the Met's photo, CC0,
- * Wikimedia Commons), Socrates himself, finger raised, head and shoulders: KAPPS_DIR/icons/socrates.png
- * (rossini/icons/, 124x124 grey = the tile on this panel, contrast raised for its 16 greys): the painting IS the tile,
- * full bleed, its corners the tile's (with a black edge round it the shape looked off). Since 2026-11-14 (vibe code
- * ticket #19: "socratese's background is flat black instead of the textured rock") Socrates alone, cut out of the wall
- * (by colour: the wall is one grey-green), on black: the tile's own black, as the other apps' tiles.
- * Missing: the print below (a mountain, the sun over it, 2026-11-09). */
+/* Full-bleed bitmap tile icons loaded from KAPPS_DIR/icons/ (e.g. socrates.png for Debate — David's The Death of
+ * Socrates, CC0/Met, cut out onto tile black — academy.png for the Academy, photos.png for Photos). Rendered full
+ * bleed and masked to the tile's rounded corners; each icon_* wrapper draws a vector fallback if its PNG is missing. */
 /* paint G outside a quarter circle of radius R in the corner (KX, KY) of a square, SX/SY = ±1 its direction out */
 static void corner_mask(double kx, double ky, int sx, int sy, double r, int g) {
 	double ox = kx - sx * r, oy = ky - sy * r, q[2 * 12];
@@ -809,10 +776,8 @@ static void corner_mask(double kx, double ky, int sx, int sy, double r, int g) {
 	q[n++] = kx + sx, q[n++] = ky + sy;
 	polygon(q, n / 2, g);
 }
-/* a tile that is a picture (KAPPS_DIR/icons/FILE, kept as slot K): drawn full bleed with the tile's corners, 1; no
- * such file: 0. Socrates is Debate's since 2026-11-30 (the user: "We'll use the app icon currently used for 'Photos'
- * and make a new photos app icon"); Photos' is icons/photos.png (Hokusai's Great Wave as a tilted polaroid, once the
- * user has picked one of tools/make-photos-icon.py's candidates), the drawn print until then */
+/* Draw KAPPS_DIR/icons/FILE (cached in slot K) full bleed with the tile's rounded corners; returns 1 if drawn, 0 if
+ * missing. Reloads automatically if the file's mtime or tile pixel size changes. */
 static int tile_picture(int k, const char *file, double cx, double cy, double s, int g) {
 	static Gray pics[3];
 	static int tried_ws[3];
@@ -850,9 +815,8 @@ void icon_socrates(double cx, double cy, double s, int g) {   /* Debate's: Socra
 	double tl[] = {cx - s * 0.16, cy + s * 0.18, cx - s * 0.26, cy + s * 0.36, cx + s * 0.02, cy + s * 0.18};
 	polygon(tl, 3, g);
 }
-void icon_academy(double cx, double cy, double s, int g) {   /* the Academy's (Plato's app): Raphael's Plato, finger
-	raised (The School of Athens; the user, 2026-12-08: "a new image for the Academy app … a famous depiction"), or (no
-	file) a pediment on three columns */
+void icon_academy(double cx, double cy, double s, int g) {   /* the Academy: Raphael's Plato with finger raised
+	(The School of Athens), or a pediment on three columns if academy.png is missing */
 	if (tile_picture(2, "academy.png", cx, cy, s, g)) return;
 	double w = s * 0.70, x = cx - w / 2, top = cy - s * 0.30, t = s * 0.05;
 	double ped[] = {x - t, top + s * 0.16, cx, top, x + w + t, top + s * 0.16};
@@ -871,14 +835,12 @@ void icon_photos(double cx, double cy, double s, int g) {
 	disc(x + w * 0.74, y + h * 0.3, s * 0.07, g);
 }
 
-/* the C apps: in Apps (util 0) in this order, then the Utilities folder's (util 1; Experiments' are util 2). The Python apps have no row here:
- * each is found in its folder and put among these by its app.json (apps_build, below). The order is the user's
- * (2026-12-08, four to a row; 2026-12-09 from Papers): Kindle · Agent · Calendar · Journal / Read Along · Storytime ·
- * Podcasts · Audiobooks / Papers · Debate · Academy · Logic / Math · Images · Messages · Experiments / Settings (Logic
- * added 2026-12-11, a 17th tile: Settings alone on the fifth row until the user orders them anew; the Python
- * ones: their app.json's "after", a chain: Debate after Papers … Logic after Academy, Math after Logic, Images after Math; Experiments a folder, util 2: Cashu, Talk, Pray, Music, the user, 2026-12-08, moved before Settings 2026-12-10). Those are
- * the first-party apps, built in, which the slate can't change: Apps' first page(s). The Vibe code app and the
- * vibe-coded apps after it start a page of their own (apps_slots; the user, 2026-12-02). */
+/* Built-in C apps: Apps grid (util 0), Settings folder (util 1), Experiments folder (util 2), and tileless routes
+ * (util -1). Python apps are discovered from disk and inserted via their app.json "after" chain in apps_build below,
+ * giving the first-party order (four per row): Kindle · Agent · Calendar · Journal / Read Along · Storytime ·
+ * Podcasts · Audiobooks / Papers · Debate · Academy · Logic / Math · Images · Messages · Experiments / Settings
+ * (Experiments holds Cashu, Talk, Pray, Music). First-party apps fill the first page(s); Vibe code and vibe-coded
+ * apps always start on a new page (apps_slots). */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
@@ -891,9 +853,9 @@ static const RApp C_APPS[] = {
 	{"papers", "Papers", "the latest arXiv papers", icon_papers, 0, &papers_screen, 1, .settings = papers_settings, .settings_tap = papers_settings_tap},
 	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap},
 	{"butler", "Voice mode", "Talk with the Agent", icon_agent_call, -1, &agent_call_screen, 1},
-	{"experiments", "Experiments", "Cashu, Talk, Pray, Music", icon_experiments, 0, NULL, 0},   /* (a folder: util 2; the user, 2026-12-08; before Settings, 2026-12-10) */
+	{"experiments", "Experiments", "Cashu, Talk, Pray, Music", icon_experiments, 0, NULL, 0},   /* (folder: util 2) */
 	{"utilities", "Settings", "Wi-Fi, SSH and more!", icon_utilities, 0, NULL, 0},
-	/* Vibe-coded C apps placed after Settings on page 2 until ported to Python */
+	/* C apps treated as vibe-coded tiles (placed after Settings on page 2) */
 	{"pinknoise", "Pink Noise", "Rain, fire, waves… mixed", icon_pinknoise, 0, &pinknoise_screen, 0, pinknoise_tick, .vibe = 1},
 	{"hotspot", "Hotspot Hunt", "Which way is the router?", icon_hotspot, 0, &hotspot_screen, 0, .vibe = 1},
 	/* Settings folder (util = 1) */
@@ -970,9 +932,9 @@ static void apps_build(void) {
 	napps = 0;
 	for (int i = 0; i < NC_APPS; i++) APPS_[napps++] = C_APPS[i];
 	for (int i = 0; i < n; i++) placed[i] = apps_find(py[i].id) >= 0;   /* (a C row of that id: it stands) */
-	while (moved) {   /* those that name an app that is there (a chain: until no more find theirs), of their own kind:
-			   * a vibe-coded app that names a core one goes with the rest of the vibe-coded (below), so none is
-			   * on the first-party pages (the user, 2026-12-02; across kinds from 2026-11-30 until then) */
+	while (moved) {   /* insert apps that specify an "after" target of the same kind (core vs vibe-coded), repeating
+			   * to resolve chains; a vibe-coded app targeting a core app falls through below so vibe-coded
+			   * apps never appear on first-party pages */
 		moved = 0;
 		for (int i = 0; i < n; i++) {
 			int at = placed[i] || !py[i].tile || !py[i].after[0] || py[i].last ? -1 : apps_find(py[i].after);
@@ -988,8 +950,8 @@ static void apps_build(void) {
 		} else if (at < 0) at = apps_find("utilities");
 		apps_insert(at < 0 ? napps : at, &py[i]), placed[i] = 1;
 	}
-	for (int i = 0; i < n; i++) {   /* "last": 1 (the Vibe code app): the tile just after Settings, before every vibe-coded
-					 * app: the first of their page (before Settings until 2026-12-02) */
+	for (int i = 0; i < n; i++) {   /* "last": 1 (Vibe code): placed right after Settings, before all vibe-coded
+					 * apps, so it leads the vibe-coded page */
 		if (placed[i]) continue;
 		int at = apps_find("utilities");
 		if (at >= 0) for (at++; at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2) && !APPS_[at].vibe; at++) {}   /* (after
@@ -1089,40 +1051,37 @@ int rapp_list(char *out, size_t n) {
 	return (int)k;
 }
 
-/* ---- the grid (Apps, and the Utilities folder) ------------------------------------------------------------------ */
-#define GRID_Y (HEADER_H + 4)            /* (Apps, under its top bar; under a header in Utilities) */
+/* ---- the grid (Apps, and the Settings/Experiments folders) ------------------------------------------------------ */
+#define GRID_Y (HEADER_H + 4)            /* (Apps, under its top bar; under a header in Settings/Experiments) */
 #define COLS 4
 #define CELL_W ((DW - 2 * MARGIN) / COLS)
-#define CELL_H 176.0   /* (a name under each tile; its line on the app's page since 2026-11-14, ticket #18). Utilities: the
-		       * same rows and names as Apps (ticket #58, 2026-11-16: its own 186 and a lower name were "slightly
-		       * misaligned") */
+#define CELL_H 176.0   /* (tile + name; shared by Apps and folder grids so their rows align identically) */
 #define TILE 88.0
 enum { HOT_APP0 = 100, HOT_WORDMARK = 90 };
-int apps_depth;   /* where Apps is on the stack (its apps' ✕ come back to it: main.c), 0 when it isn't */
+int apps_depth;   /* where Apps is on the stack (its apps' ✕ come back to it: cyberslate.c), 0 when it isn't */
 static int wn_unread = -1;
 
 static void tile(int i, double cx, double cy, double s) {
 	icon_tile(cx, cy, s);
 	rapp_icon(&APPS_[i], cx, cy, s * 0.78, WHITE);
 }
-/* an app's tile as Apps shows it, S across at (CX, CY): a utility white in its ring of dots, a vibe-coded app an outline
- * (white, its glyph black; a picture framed), one being written grey with its ring, the rest black; in dark mode as in
- * light (tiles.c tile_dark_*). Apps' grid, the Settings folder and an app's page (the user, 2026-12-05: "vibe coded
- * apps' settings page need to have their white-background style") */
+/* Draw an app tile of size S at (CX, CY) — used on Apps' grid, folders, and each app's settings page so styling stays
+ * consistent: Settings items are white in a dotted ring, vibe-coded apps are outlined white with a black glyph (or
+ * framed picture), apps being built are grey with a progress ring, and the rest are black (preserved in dark mode via
+ * tiles.c tile_dark_*). */
 static void making_ring(double cx, double cy, double r, double p);
 static void app_tile(int i, double cx, double cy, double s) {
 	const RApp *a = &APPS_[i];
 	int util = a->util == 1, waits = a->py && a->making >= 0 && a->unmade;
 	double k = s / TILE;
 	tile_dark_begin();
-	if (waits) {   /* an app being written, no code yet (the user, 2026-11-30: "needs to appear on the app home screen
-		but pending.. like an iPhone app as it's being downloaded"): its tile and glyph grey, a ring that fills */
+	if (waits) {   /* pending app being written, no code yet: grey tile and glyph with a filling progress ring */
 		round_rect(cx - s / 2, cy - s / 2, s, s, s * 0.24, WHITE);
 		if (a->icon || a->icon_svg || a->icon_ops) rapp_icon(a, cx, cy, s * 0.78, LIGHT);   /* (its glyph, once it has one) */
 		round_frame(cx - s / 2, cy - s / 2, s, s, s * 0.24, 4 * k, GRAY);
 		making_ring(cx, cy, 24 * k, a->making);
-	} else if (util) dotted_frame(cx, cy, s, 0), rapp_icon(a, cx, cy, s * 0.78, BLACK);   /* (a utility, inverted: a black
-		glyph on white in a ring of dots, no line under its name; the user, 2026-11-13) */
+	} else if (util) dotted_frame(cx, cy, s, 0), rapp_icon(a, cx, cy, s * 0.78, BLACK);   /* (Settings item: black
+		glyph on white inside a dotted ring) */
 	else if (a->vibe) {   /* a vibe-coded app: an outline, the glyph in black (a picture: framed). The Vibe code app,
 				* the first of their page, is core: a black tile as the first page's */
 		if (a->icon == icon_socrates || a->icon == icon_academy) rapp_icon(a, cx, cy, s * 0.78, WHITE);
@@ -1139,15 +1098,11 @@ static void unread_badge(double cx, double cy) {   /* Messages: White Noise's un
 	round_rect(bx, by, w, 32, 16, BLACK);
 	text_box(SEMI, 9, bx, by, w, 32, CENTRE, WHITE, u);
 }
-/* Apps in pages (the user, 2026-11-30: "since we will soon be able to vibe code our own apps, we should allow for the
- * app home screen to scroll left and right.. don't add the < > buttons to the bottom.. just have a dot(s) to signify
- * which app page we're on"): PAGE_ROWS rows of four a page, a swipe left or right turns it (on release, no slide: the
- * e-ink rule), a dot a page at the foot, the one shown filled. Utilities is one page.
- * Two parts (the user, 2026-12-02: "The first page is for 'first party' apps which are built-in and cannot be
- * modified"; the Vibe code app the first of the second page, "all vibe coded apps follow it and are never shown on the
- * first page"): the core tiles (ending with Experiments, then Settings) fill the first page (more than a page
- * of them: the next ones), and the Vibe code app and the vibe-coded apps start on a new page however much room the one
- * before has left. No vibe-coded tile shown: no page for it. */
+/* Paged Apps grid: PAGE_ROWS rows of four per page, turned by left/right swipe on release (no slide animation on
+ * e-ink), with page indicator dots at the foot (no < > buttons).
+ * Split into two sections: built-in first-party apps (ending with Experiments, then Settings) fill the first page(s),
+ * and Vibe code followed by all vibe-coded apps always starts on a new page regardless of leftover slots. If no
+ * vibe-coded tiles are visible, no extra page is added. */
 #define PAGE_ROWS 5
 static int apps_page = -1;   /* (-1: not looked at yet: the first, or KAPPS_APPS_PAGE's, counted from 1: a picture of another) */
 static int page_size(void) {   /* (KAPPS_APPS_ROWS: the tests' small pages) */
@@ -1161,7 +1116,7 @@ static int apps_slots(int *slot) {   /* the pages; SLOT[row] (if asked): its pag
 		if (slot) slot[i] = -1;
 		if (APPS_[i].util != 0) continue;
 		int vibe = APPS_[i].vibe || !strcmp(APPS_[i].id, "vibecoder");   /* (hidden or not: the second part's first) */
-		if (app_hidden(APPS_[i].id)) continue;   /* (Utilities › Hidden apps) */
+		if (app_hidden(APPS_[i].id)) continue;   /* (Settings › Hidden apps) */
 		if (vibe && !second) second = 1, n = (n + ps - 1) / ps * ps;   /* (the second part: from the top of a page) */
 		if (slot) slot[i] = n;
 		n++;
@@ -1191,7 +1146,7 @@ static void making_ring(double cx, double cy, double r, double p) {   /* how far
 	if (p > 0.01) arc(cx, cy, r, 5, -90, -90 + 360 * (p > 0.999 ? 0.999 : p), BLACK);
 }
 static int util_page, folder = 1;   /* (folder: 1 Settings, 2 Experiments) */
-/* the Settings folder's page shown (more than a page of tiles since 2026-12-05: Providers) */
+/* Settings/Experiments folder paging */
 static int util_count(void) {
 	int n = 0;
 	for (int i = 0; i < NAPPS; i++) n += APPS_[i].util == folder && !app_hidden(APPS_[i].id);
@@ -1204,7 +1159,7 @@ static void grid(int util, double y0) {   /* the apps of a group, 4 across from 
 	for (int i = 0; i < NAPPS; i++) {
 		int at;
 		if (util) {
-			if (APPS_[i].util != util || app_hidden(APPS_[i].id)) continue;   /* (Utilities › Hidden apps) */
+			if (APPS_[i].util != util || app_hidden(APPS_[i].id)) continue;   /* (Settings › Hidden apps) */
 			at = k++ - util_page * page_size();
 			if (at < 0 || at >= page_size()) continue;
 		} else if ((at = slot[i] - first) < 0 || slot[i] < 0 || at >= page_size()) continue;
@@ -1258,22 +1213,17 @@ static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was 
 		return 1;
 	}
 	if (e->type != EV_TAP) return 0;
-	if (!strcmp(a->id, "kindle")) { logm("apps: return to Kindle"); quit = 1; }   /* (no delay: a 2.5 s guard was tried and
-						removed the same evening, the user: "not having it return … a poor choice") */
+	if (!strcmp(a->id, "kindle")) { logm("apps: return to Kindle"); quit = 1; }   /* (returns immediately, no delay guard) */
 	else if (!strcmp(a->id, "utilities")) push(&settings_screen);
 	else if (!strcmp(a->id, "experiments")) push(&experiments_screen);
 	else rossini_open(a->id);
 	return 1;
 }
 
-/* the CyberSlate's name over Apps (the user, 2026-11-11: the Basic renamed, "in cyberpunk lettering"; then "use the fonts
- * here … I'd like them to cycle through. Also, a tap should cycle them"). The fonts are KAPPS_DIR/fonts/cyber/ (.ttf, .otf)
- * (DEVICE ONLY: most are personal-use demos; tools/cyber-fonts.sh unpacks them from fonts-cyberpunk/), in name order;
- * the next one at a DOUBLE tap on the name, and only then (the user, 2026-11-11: "require a double tap on the cyberslate
- * to cycle … retain the currently displayed font for each wake … double tap to move to our favorite font and know that
- * it will stay put"; until then it stepped at every sleep, open and app closed, and at a single tap). The one shown is
- * remembered (config/wordmark.conf "font=NAME"): a wake, an app closing and a restart all keep it.
- * No fonts there: Audiowide (text.c's CYBER), else Plex Mono Bold. Each is sized to fit the bar, clipped to it. */
+/* The CYBERSLATE wordmark over Apps. Fonts live in KAPPS_DIR/fonts/cyber/ (.ttf, .otf; device-only personal-use demos
+ * unpacked by tools/cyber-fonts.sh), sorted by name. A double tap on the wordmark advances to the next font; the chosen
+ * face persists in config/wordmark.conf ("font=NAME") across wakes, app switches, and restarts. Falls back to Audiowide
+ * (text.c's CYBER), then Plex Mono Bold. Each face is scaled to fit and clipped to the bar. */
 #define CY_MAX 64
 static char cy_name[CY_MAX][80];
 static int cy_n = -1, cy_i = -1;
@@ -1325,11 +1275,9 @@ static void cy_step(void) {   /* the next font in CYBER (one that won't load is 
 		logm("apps: wordmark: %s won't load", cy_name[cy_i]);
 	}
 }
-/* The bar (the user, 2026-11-11: "center the Cyberslate and place a mono-font clock on the top left"): the clock at
- * the left (24-hour without a colon, "1405", in Vollazee, as big as the wordmark: the user, 2026-11-11, after tries of
- * "12:34 PM" and "14:05" in Plex Mono Bold; text.c's CLOCK = fonts/clock.ttf, Plex Mono Bold without it), the
- * indicator at the right (64 wide), the wordmark centred on the screen between them: each side keeps the wider of
- * the two (+ a gap), so it is centred and clear of both. */
+/* Apps top bar: 24-hour clock without colon ("1405") on the left in text.c's CLOCK (fonts/clock.ttf / Vollazee, falling
+ * back to Plex Mono Bold) matched to wordmark cap height; status slot (IND_W) on the right; CYBERSLATE wordmark centred
+ * between equal side margins sized to max(clock width, IND_W) + gap so it stays centred and clear of both. */
 #define CK_CAP 40.0
 #define IND_W STATUS_W
 static double ck_pt(void) { double c = cap_h(CLOCK, 20); return c > 0.5 ? 20 * CK_CAP / c : 20; }
@@ -1372,10 +1320,9 @@ void apps_wordmark_next(int draw) {
 	update(drect(WM_L - 8, 0, WM_W + 16, HEADER_H - 4), WF_GC16, 0);
 	logm("apps: wordmark: %s", cy_n > 0 ? cy_name[cy_i] : "Audiowide");
 }
-/* ---- Wordmark (Utilities, the user, 2026-11-11: "a new utility in which we can see each font option and select it for
- * our Cyberslate"): every face of fonts/cyber/ as CYBERSLATE on a card, WF_PER a page, the one shown ringed; a tap picks
- * it (kept in config/wordmark.conf, as a double tap on the name). Each card swaps its face into CYBER to draw it (a
- * file read: ~8 a page), and the chosen face goes back in after. */
+/* ---- Wordmark (Settings): lists every face in fonts/cyber/ rendering "CYBERSLATE" on a card, WF_PER per page, with
+ * the active face selected; tapping picks it and saves to config/wordmark.conf. Each card swaps its face into CYBER to
+ * draw (~8 file reads per page), then restores the active face. */
 #define WF_PER 8
 #define WF_Y (HEADER_H + 16)
 #define WF_H 92.0
@@ -1455,9 +1402,8 @@ static void apps_draw(void) {   /* a header without ‹ or ✕ (header() always 
 	clock_draw();
 	wordmark();
 	status_slot(DW - MARGIN - IND_W, 8, IND_W, HEADER_H - 16);
-	/* (ui.c sends it to status_open) its tap: all the bar right of the wordmark's room, which mirrors the clock's side
-	 * so it is ~190 wide whatever the face (each face is fitted inside its room: none reaches here); the user,
-	 * 2026-11-13: "widen control center button" (the 64-wide slot until then) */
+	/* Control-center tap target (ui.c routes HOT_HEADER_EXTRA to status_open): covers the full bar right of the
+	 * wordmark (~190 DU wide, mirroring the clock side), while the press highlight stays on the status slot itself. */
 	hot_shape(HOT_HEADER_EXTRA, DW - wm_side() + 8, 0, wm_side() - 8, HEADER_H - 2, DW - MARGIN - IND_W, 4, MARGIN + IND_W - 3, HEADER_H - 14, 18);
 	hline(0, DW, HEADER_H - 2, 2, BLACK);
 	grid(0, GRID_Y);
@@ -1494,7 +1440,7 @@ static void apps_event(const Ev *e) {
 		redraw(RD_FAST);
 		return;
 	}
-	app_event(e);   /* (no swipe back to the Kindle since 2026-11-07, the user: Return to Kindle) */
+	app_event(e);   /* (no swipe exit to Kindle; the Kindle tile returns to Amazon's UI) */
 }
 static void apps_tick(void) {
 	int u = wn_unread_count();
@@ -1513,14 +1459,13 @@ static void apps_tick(void) {
 Screen apps_screen = {.name = "apps", .enter = apps_enter, .draw = apps_draw, .event = apps_event, .tick = apps_tick,
 		      .resume = apps_resume, .leave = apps_leave, .moves = 1};   /* (moves: holds) */
 
-/* Utilities: the folder (the user, 2026-11-07: Wi-Fi, SSH and Bluetooth "in a utilities grouping … that can be
- * opened", and Screensaver) */
+/* Settings and Experiments folders (paged 4-across grid, same geometry as Apps) */
 static void util_draw(void) {
 	clear_screen(WHITE);
 	header(folder == 2 ? "Experiments" : "Settings", NULL, 0);
 	int n = util_pages();
 	if (util_page >= n) util_page = n - 1;
-	grid(folder, GRID_Y);   /* (where Apps' grid is: HEADER_H + 30 until 2026-11-11, the user: "not aligned perfectly with the app picker") */
+	grid(folder, GRID_Y);   /* (same y-offset as Apps so tiles align identically) */
 	double gap = 34, x0 = DW / 2 - (n - 1) * gap / 2;   /* (its pages' dots, as Apps': only when there are two) */
 	for (int i = 0; n > 1 && i < n; i++) {
 		if (i == util_page) disc(x0 + i * gap, DH - 36, 7, BLACK);
@@ -1543,25 +1488,17 @@ static void util_enter(void) { util_page = 0, folder = 1; }
 static void exp_enter(void) { util_page = 0, folder = 2; }
 static void util_resume(void) { rossini_app_closed(); }
 Screen settings_screen = {.name = "utilities", .enter = util_enter, .draw = util_draw, .event = util_event, .resume = util_resume, .moves = 1};
-/* Experiments: the same folder, its apps the ones not yet settled (the user, 2026-12-08; before Settings 2026-12-10):
- * app.json "util": 2 */
+/* Experiments folder: experimental apps (app.json "util": 2), sharing util_draw/util_event */
 Screen experiments_screen = {.name = "experiments", .enter = exp_enter, .draw = util_draw, .event = util_event, .resume = util_resume, .moves = 1};
 
-/* (the field, one line typed in: apps_field, field.c since 2026-11-13, shared with Bitchit) */
+/* (single-line text input: apps_field lives in field.c, shared with Bitchit) */
 
 /* ---- an app's page: Settings ------------------------------------------------------------------------------------ */
-/* The rows under the tile are the app's own (RApp.settings draws them, .settings_tap takes their taps: each in its
- * app's file, with toolkit/settings.h's rows). Until 2026-11-15 this file drew every app's by a chain of strcmp()s. */
-/* The page (the user, 2026-11-30: "I do not want a nested settings on that screen. I just want them displayed on the
- * screen (we can enable scrolling) and remove the Open button. Or, make it small and move it near the top in the same
- * row as the app icon"): the tile, the name and a small Open in one row; under it the app's settings, all of them, in
- * a band that scrolls by a swipe up or down when they are more than fit (on the lift, no slide: the e-ink rule). A
- * Python app's are the ones its code declares (kit.Settings: pyapp_setting) and its app.json's switches. One whose
- * settings need more than rows (Calendar: a list of calendars, addresses typed in) draws this page itself: holding
- * its tile opens its own settings screen (app.json "settings": NAME), which begins with the same top row
- * (apps_page_head: slate's d.app_head) and goes on with its rows. No row here opens a further settings screen (the
- * user, 2026-11-30, ticket #122: "we don't want a drill down for settings because long pressing an app icon should
- * bring us to the settings"). */
+/* Per-app settings page (hold an app tile): displays the tile, name, and a small Open button in one top row, with all
+ * of the app's settings directly below in a band scrolled by up/down swipe on release (no nested settings drill-down).
+ * C apps provide RApp.settings / .settings_tap using toolkit/settings.h; Python apps use declared kit.Settings
+ * (pyapp_setting) and app.json switches. Apps needing custom UI (e.g. Calendar's list of calendar URLs) declare
+ * app.json "settings": NAME and draw their own screen starting with the same top row (apps_page_head / d.app_head). */
 enum { HOT_OPEN = 1, HOT_ARCHIVE = 2, HOT_CHANGE = 3, HOT_PYSW = SETTING_HOT0 + 91, HOT_PYF = SETTING_HOT0 + 120 };   /* (HOT_PYSW + I:
 	its switch I; HOT_PYF + 20 * I + K: its declared setting I, choice K) */
 #define INFO_TOP (HEADER_H + 30 + 150)   /* the band of settings: from here to the foot */
@@ -1610,7 +1547,7 @@ static double info_rows(const RApp *a, double y) {
 			continue;
 		}
 		if (s.kind == 'c') y = setting_choice(y, s.label, labs, s.n, s.cur, HOT_PYF + 20 * i);
-		else {   /* (a model or a voice: the Agent's pill, a card of them: 2026-12-07) */
+		else {   /* (a model or a voice: the Agent's pill opening a selection card) */
 			if (s.kind == 'v') studio_voices_fetch();   /* (once a minute at most; the page is drawn again when it changed) */
 			y = opt_caption(y + 8, s.label[0] ? s.label : s.kind == 'v' ? "Voice" : "Model");
 			y = pick_pill(y, "Studio", s.cur >= 0 ? s.names[s.cur] : NULL, HOT_PYF + 20 * i) + 24;
@@ -1622,11 +1559,9 @@ static double info_rows(const RApp *a, double y) {
 	if (a->py && a->settings) y = a->settings(y);
 	return y;
 }
-/* A vibe-coded app is never deleted: archived, it has no tile, and Settings › Hidden apps has it. The button is the
- * page's last thing, pinned at its foot under the rows with Change beside it, on every vibe-coded app's page: nothing
- * of either is the app's to write. A tap asks first, on a card that says how to get the app back (the user, 2026-11-30: "a button that doesn't
- * require a double press, but should bring up a popup that explains with how to get it back, with a cancel button and
- * 'Archive' button. This should all be boilerplate … every vibe coded app 'just gets it'") */
+/* Every vibe-coded app automatically gets Archive and Change buttons pinned at the foot of its settings page.
+ * Archiving hides the tile without deleting files (recoverable via Settings › Hidden apps) and always asks first in a
+ * confirmation card explaining how to restore it. */
 #define ARCHIVE_H 104.0
 enum { HOT_AR_YES = 1, HOT_AR_NO };
 #define AR_H 420.0
@@ -1718,9 +1653,7 @@ static void info_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot == HOT_OPEN) { pop(); rossini_open(a->id); return; }
 	if (e->hot == HOT_ARCHIVE && a->vibe) { push(&archive_card); return; }
-	if (e->hot == HOT_CHANGE && a->vibe) {   /* the Vibe code app, on this app ("vibecoder:change:ID": the user, 2026-11-30:
-						 * "a 'Modify' button next to 'Archive' where we are able to tell the agent how to
-						 * change the app") */
+	if (e->hot == HOT_CHANGE && a->vibe) {   /* open Vibe code to modify this app ("vibecoder:change:ID") */
 		char link[96];
 		snprintf(link, sizeof(link), "vibecoder:change:%s", a->id);
 		pop();
@@ -1751,7 +1684,7 @@ static void info_event(const Ev *e) {
 }
 Screen app_info_screen = {.name = "app_info", .draw = info_draw, .event = info_event, .enter = info_enter, .resume = info_resume};
 
-/* ---- News: a stub (the user, 2026-11-04: "we used to have a news app but had never built it out") ------------- */
+/* ---- News: placeholder screen ---------------------------------------------------------------------------------- */
 static void news_draw(void) {
 	clear_screen(WHITE);
 	header("News", NULL, 0);

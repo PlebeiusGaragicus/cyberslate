@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-tools/voice-capture-test.py — voice capture's later steps on the Mac (docs/proposal-voice-capture.md), the recorder,
-the player and ABVStudio's transcription stood in for:
+tools/voice-capture-test.py — voice capture on the Mac, with the recorder, the player and ABVStudio's transcription
+stood in for:
   a recording that grows as it is made (a tone 1.5 s, quiet 2 s, …) is sent in pieces at its pauses while it records;
   "stop recording" said in a piece stops it, the phrase left out of the words; the pieces' words are the entry's text;
-  after Stop (Wi-Fi up) no card: saved, a note says so (since 2026-12-05); the memo's Share with Agent (Voice mode:
+  after Stop (Wi-Fi up) no card: saved, a note says so; the memo's Share with Agent (Voice mode:
   the Agent's call about it);
   a voice entry plays with the players' controls (play from a place, pause, 15 s on, the speed); a long recording
   (6 minutes) is transcribed in pieces and joined.
@@ -29,7 +29,7 @@ class H(http.server.BaseHTTPRequestHandler):
         said["lens"].append(len(body))
         text = answers.pop(0) if answers else "Piece %d." % said["n"]
         out = text.encode()
-        if b'name="response_format"' in body and b"\r\n\r\nndjson" in body:   # (times asked for, since 2026-12-04: Parakeet's JSON, a word every 0.2 s)
+        if b'name="response_format"' in body and b"\r\n\r\nndjson" in body:   # (word timestamps requested: Parakeet's JSON, a word every 0.2 s)
             ws = text.split()
             out = json.dumps({"text": text, "sentences": [{"text": text, "start": 0.1, "end": 0.1 + 0.2 * len(ws),
                               "tokens": [{"text": " " + w, "start": 0.1 + 0.2 * i, "end": 0.28 + 0.2 * i} for i, w in enumerate(ws)]}]}).encode()
@@ -107,7 +107,7 @@ s.close()
 s = drive.Slate("journal", host=host, env=env, seed=seed)
 s.tap(400, 180, 1.5)                    # the newest entry
 shot(s, "vc-player")
-s.tap(594, 163, 1.0)                    # ⏯ (the compact player's, since 2026-12-05)
+s.tap(594, 163, 1.0)                    # ⏯ (the compact player's)
 s.tap(690, 182, 1.0)                    # 15 ▶
 s.tap(594, 163, 1.0)                    # ⏯ (pause)
 played = open(f"{tmp}/played").read() if os.path.exists(f"{tmp}/played") else ""
@@ -168,8 +168,7 @@ check("6 minutes: %d pieces, their words joined" % said["n"], said["n"] == 2 and
 print(s.logtext()[-2000:]) if not ok[-1] else None
 s.close()
 
-# 5. a memo with no words in it (noise): marked so, and not sent again each time Journal opens (the user's 18:25 memo
-# of 2026-11-30 was sent five times in half an hour)
+# 5. a memo with no words in it (noise): marked empty so Journal does not re-send it on every open
 s = drive.Slate("journal", host=host, env=env)
 jf = f"{s.home}/journal/journal.jsonl"
 os.makedirs(f"{s.home}/journal/audio", exist_ok=True)

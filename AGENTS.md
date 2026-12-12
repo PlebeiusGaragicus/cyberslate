@@ -32,8 +32,8 @@ If the user cloned this repository to install CyberSlate on their jailbroken Kin
 - **BT headset-mic kernel module (Basic 2024, Docker):** `tools/build-kmod.sh` → `bin/rossini_sco.ko` (fetches `/proc/config.gz` + stock `.ko` CRCs over SSH)
 - **SSH server binaries (from source):** `tools/build-sshd.sh .build/sshd` → `bin/sshd/{dropbearmulti,kmdns,pwrkey}`
 - **Deploy to Kindle:** `tools/deploy-rossini.sh [--no-build] [--dry] [HOST]`
-- **Commit at phase completion (2026-12-09):** Once a phase or milestone is finished and verified (tests + `tools/check.sh` green, zero warnings), commit cleanly to `main` without waiting to be asked.
-- **User guide & showcase site (release-only, 2026-12-07):**
+- **Commit at phase completion:** Once a phase or milestone is finished and verified (tests + `tools/check.sh` green, zero warnings), commit cleanly to `main` without waiting to be asked.
+- **User guide & showcase site (release-only):**
   - **Skip updating `docs/guide/` and regenerating screenshots during normal UI/feature changes.**
   - Only regenerate feature pages (`docs/guide/src/APP.md` via `python3 -I tools/guide.py APP`) and rebuild the showcase site manifest (`python3 -I tools/build-site.py`) when cutting a specific release / version bump (or when explicitly requested).
   - When cutting a release, preview the site before pushing (`python3 -m http.server -d site 8765`, then `http://127.0.0.1:8765/`).

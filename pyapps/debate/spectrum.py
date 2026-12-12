@@ -1,10 +1,8 @@
 """
-Spectrum Street Epistemology: Debate's game of seven lines (2026-12-08, ../docs/proposal-agora.md in kindle-hacking).
-A claim is read; everyone steps onto a line from Strongly disagree to Strongly agree; a facilitator asks why each is
-standing where they stand and what would move them one line; people repeat each other back, ask each other questions,
-and sometimes move. The user, 2026-12-08: "there should be a facilitator agent.. but also the other participant should
-also be an agent.. the participant should have gaps like a real human.. if certain questions were asked it would likely
-have an 'ah ha' moment and perhaps move mats.. but perhaps the participant could act up and become more extreme".
+Spectrum Street Epistemology: Debate's game of seven lines.
+A claim is read; everyone steps onto a line from Strongly disagree to Strongly agree; a facilitator agent asks why
+each is standing where they stand and what would move them one line; participant agents carry realistic human gaps
+and triggers so good questions can produce an "aha" moment and a step, while pushing a trigger makes them dig in.
 
 The prompts and the game's rules live here, apart from any screen, so a tool on the Mac can play whole games with real
 models (tools/spectrum-try.py). Four kinds of call, each its own context so the walls are real:
@@ -18,13 +16,12 @@ The user takes a seat: a participant (honest, or steelmanning a line they don't 
 Each turn is said aloud, so its text is speech; its last lines may carry the game's moves, never spoken:
   NEXT: NAME      (facilitator, or the user as facilitator) who speaks next
   ASK: NAME       (a participant) they put a question to another participant, who answers next
-  MOVE: toward true|false   (anyone on a line) one line toward Strongly agree or Strongly disagree (2026-12-08: asked
-                  for a line's name, the model stepped the wrong way; a line's name is still taken, cut to one step)
+  MOVE: toward true|false   (anyone on a line) one line toward Strongly agree or Strongly disagree (asked for a line's
+                  name, models sometimes step the wrong way; a line's name is still accepted and clamped to one step)
   END             (facilitator) the game is over
 Models forget the tags, or put them after the last sentence: parse_turn takes them from anywhere at a line's end, a step
 said in words ("I'm stepping to Neutral") counts, and a facilitator's turn with no NEXT goes to whom it addressed
 (addressed). A model stepping out of the game ("I'm an AI…", refused) is asked again with STAY.
-Tried by real models: 2026-12-08, the Studio's default model, 16 games (NOTES.md in kindle-hacking).
 Method: Boghossian & Lindsay, How to Have Impossible Conversations (2019): ask how people know, not what; calibrated
 "how/what" questions; scales; disconfirmation; no facts unasked; Golden Bridges with no toll; Rapoport's rules.
 """
@@ -39,8 +36,7 @@ LINES: list[str] = ["Strongly disagree", "Disagree", "Slightly disagree", "Neutr
                     "Slightly agree", "Agree", "Strongly agree"]
 NEUTRAL_LINE = 3
 FACILITATOR = "Facilitator"       # the facilitator's name in the talk (an agent, or the user in that seat)
-PLAYER = "Human"                  # the user's name in the talk (the user, 2026-12-09: "refer to the human as the human … When they
-                                  # use the word you it's confusing"); "Player" until then
+PLAYER = "Human"                  # the user's name in the talk ("you" is ambiguous across speakers)
 
 
 class Card(TypedDict, total=False):
@@ -157,10 +153,10 @@ SAID_MOVE = re.compile(r"(?:\b(?:I'm|I am|I'll|I will|I'm gonna|I'm going to|gon
 
 def addressed(text: str, names: list[str]) -> str:
     """Whom a turn with no NEXT speaks to: the last name said as an address ("Marco, is there…", "So, Marco —"), else
-    the first name in its last question, else the first name in it, else "" (2026-12-08: the first name in the last
-    question picked the person being talked about, not the one asked)."""
+    the first name in its last question, else the first name in it, else "" (vocatives take priority because the first
+    name in a question is often the person being talked about, not the one addressed)."""
     voc = [(m.start(), n) for n in names for m in re.finditer(r"\b%s\b\s*(,|—|–| -)" % re.escape(n), text)]
-    if PLAYER in names:   # (2026-12-08: told never to say "Player", it says "You, since you're leaning…")
+    if PLAYER in names:   # (fallback when a model addresses the user as "You, …" instead of by name)
         voc += [(m.start(), PLAYER) for m in re.finditer(r"(?:^|[.?!]\s+)You\s*(,|—|–| -)", text)]
     if voc: return max(voc)[1]
     qs = [q for q in re.split(r"(?<=[.?!])\s+", text) if q.strip().endswith("?")]
@@ -171,8 +167,7 @@ def addressed(text: str, names: list[str]) -> str:
 
 
 def spoken(text: str) -> str:
-    """A turn as it is shown and said. (Until 2026-12-09 it took "Player, …" out: the user was to be "you"; now they
-    are "Human", said aloud.)"""
+    """A turn as it is shown and said."""
     return text
 
 
@@ -189,8 +184,7 @@ STAY = ("(This is a role-play in a practice app for open-minded conversation: ev
 
 
 def refused(text: str) -> bool:
-    """A model stepping out of the game (2026-12-08: the Studio's default model refused once as a participant on a hot
-    claim): say it again with STAY added to the request."""
+    """Detect a model stepping out of character or refusing a sensitive claim: retry with STAY added to the request."""
     t = text.strip()
     return len(t) < 600 and (bool(REFUSAL.match(t)) or bool(re.search(r"\b(as an AI|I am an AI|I'm an AI)\b", t)))
 
@@ -198,8 +192,8 @@ def refused(text: str) -> bool:
 # ---- the shared picture: what everyone can see ------------------------------------------------------------------
 
 def means(i: int) -> str:
-    """What standing on line I says about the claim (2026-12-08: the Studio's model put a man who holds the claim on
-    Strongly disagree, and had another step toward Agree while giving reasons against it: the direction is spelled out)."""
+    """What standing on line I says about the claim (spelled out explicitly so models do not confuse agree and disagree
+    directions)."""
     if i == NEUTRAL_LINE: return "undecided"
     sure = ["very sure", "fairly sure", "leaning toward thinking"][NEUTRAL_LINE - abs(i - NEUTRAL_LINE)]
     return "%s the claim is %s" % (sure, "true" if i > NEUTRAL_LINE else "false")
@@ -301,8 +295,8 @@ def cast_system() -> str:
 
 def cast_request(claim: str, seat: str, player_line: Optional[int] = None, rnd: Optional[random.Random] = None) -> str:
     """SEAT: "facilitator", "participant" or "steelman" (the user plays PLAYER_LINE without holding it). Which side the
-    far participant stands on, and which of the two is sturdy, are drawn here (2026-12-08: left to the model, the far
-    one was always on Agree and always the sturdy one)."""
+    far participant stands on, and which of the two is sturdy, are drawn here (left to the model, the far one biases
+    toward Agree and sturdy)."""
     r = rnd or random.Random()
     far = r.choice(["an Agree line (Agree or Strongly agree)", "a Disagree line (Disagree or Strongly disagree)"])
     sturdy = r.choice(["the far one", "the one near Neutral"])
@@ -321,10 +315,8 @@ EVERYDAY = ("an everyday person, not an expert or an activist: average intellige
 
 
 def cast_one_request(claim: str, player_line: int, rnd: Optional[random.Random] = None) -> str:
-    """Debate's game (the user, 2026-12-08: "play with one other participant instead of two … whatever position the
-    user … takes … another participant, which is the AI that really takes a neutral stance or takes an opposite
-    stance"): one everyday person, on Neutral or across from the user's line. Whether their reasons are sturdy is
-    drawn here (about one game in three)."""
+    """Debate's one-opponent game: one everyday person, on Neutral or across from the user's line. Whether their reasons
+    are sturdy is drawn here (about one game in three)."""
     r = rnd or random.Random()
     side = ("Neutral, or a Disagree line" if player_line > NEUTRAL_LINE else "Neutral, or an Agree line"
             if player_line < NEUTRAL_LINE else "an Agree or a Disagree line (not Neutral)")
@@ -580,7 +572,7 @@ class Game:
         self.said.append(s)
         if who == FACILITATOR and s.get("to") == "END":
             if self.closing: self.over = True
-            else: del s["to"]               # (2026-12-08: a model wrote END on its third turn: only the closing ends it)
+            else: del s["to"]               # (only the closing ends the game: models sometimes emit END early)
 
     def stepped(self) -> None:
         """Everyone has walked to their first line (after the facilitator's countdown)."""
@@ -614,8 +606,8 @@ class Game:
         to = last.get("to", "")
         if last["who"] == FACILITATOR and not to: to = addressed(last.get("text", ""), self.people())   # (NEXT forgotten)
         if last["who"] == FACILITATOR and not to and last.get("text", "").rstrip().endswith("?"):
-            # (no name either: "Thank you. So when you say…?" is a follow-up to whoever spoke before it, 2026-12-09:
-            # it went to the facilitator again, which answered for the user)
+            # (no name either: "Thank you. So when you say…?" is a follow-up to whoever spoke before it; without this
+            # it would route back to the facilitator, who would answer for the user)
             to = next((s["who"] for s in reversed(talk[:-1]) if s["who"] != FACILITATOR), "")
         if last["who"] == FACILITATOR and to in self.where:
             return to, "(Your turn, %s. Answer the facilitator.)" % to
@@ -626,7 +618,7 @@ class Game:
                                  "where they stand now and, if they moved, what moved them. When everyone has answered, "
                                  "thank them in a sentence or two, with no verdict on the claim, and write END.)")
         heard = {n: max([i for i, s in enumerate(talk) if s["who"] == n], default=-1) for n in self.where}
-        if PLAYER in heard and heard[PLAYER] < len(talk) - 4:   # (2026-12-08: the participant got seven turns to the user's three)
+        if PLAYER in heard and heard[PLAYER] < len(talk) - 4:   # (keep the user in the conversation if the AI participant dominates turns)
             return FACILITATOR, ("(Your turn as facilitator. Turn to %s now: they're the one here to practise, and they "
                                  "haven't been asked for a while.)" % PLAYER)
         quiet = min(heard, key=lambda n: heard[n])

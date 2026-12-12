@@ -183,8 +183,7 @@ void json_quote(char **b, size_t *len, size_t *cap, const char *s, size_t n) {
 		case '\b': esc = "\\b"; break;
 		case '\f': esc = "\\f"; break;
 		}
-		char u[8];   /* (any other control character: \u00XX. Sent raw until 2026-12-05, and a book's image line, "img/…\x1d
-				  cover", made the whole-book request not JSON: "the body isn't JSON") */
+		char u[8];   /* RFC 8259 requires all control characters < 0x20 (e.g. \x1d image separators) to be \u00XX-escaped */
 		if (!esc && (unsigned char)s[i] < 0x20) snprintf(u, sizeof(u), "\\u%04x", (unsigned char)s[i]), esc = u;
 		if (!esc) continue;
 		json_put(b, len, cap, s + run, i - run);

@@ -1,9 +1,8 @@
 """
-sceneplay.py — a scene's frames (py/scene.py) played on the slate's panel (2026-12-07; from lab/scene; the Math app). Each frame is drawn into the framebuffer
+sceneplay.py — a scene's frames (py/scene.py) played on the slate's panel. Each frame is drawn into the framebuffer
 (redraw(RD_QUIET)) and only the box that moved is refreshed, in A2 (black and white, fast), ~scene.FPS frames a second;
 when a play() ends its box is refreshed clean in GC16. When nothing more comes for SETTLE seconds, the whole screen
-is drawn again through black (RD_FLASH): the A2 frames' ghosts gone (the user, 2026-12-07: "after an animation it might
-be a good time to deghost the screen. Once things settle").
+is drawn again through black (RD_FLASH) to clear the A2 frames' ghosts.
 
     pb = Playback(app, box, cap)   # box: where the screen draws the scene (design units); cap: its captions' box
     draw_caption(d, pb.current, cap)   # (in the screen's draw(): the frame's sentence, the slate's own font)
@@ -64,8 +63,8 @@ class Playback:
     def step(self, g):
         if g != self.gen: return
         if len(self.queue) < 2 and self.more and self.more() and len(self.queue) < 2:   # (the scene is still being made:
-            # its next frames soon. The frame after this one says whether a play ends here: without it, a maker slower
-            # than the player (the Kindle) had a play's half GC16'd in its middle, 2026-12-07)
+            # wait for the next frame, which tells whether this play ends here; without it, a maker slower than the
+            # player triggers a mid-play GC16 refresh on the Kindle)
             self.app.after(0.15, lambda g=g: self.step(g))
             return
         if self.queue and self.voice and self.queue[0].caption != self.voiced:   # (a new sentence: said, once the last is)
@@ -116,8 +115,8 @@ class Playback:
 
     def take_only(self):
         """For the screen's draw(): the box to draw the scene in alone (None: all of it), once. Grown by the widest pad
-        a refresh of it gets (rect()'s, + strokes' width): a refresh must never show framebuffer left undrawn (2026-12-07:
-        a play's closing GC16, padded 20, wiped the minus signs of the line above, drawn only 14 units out)."""
+        a refresh of it gets (rect()'s, + strokes' width): a refresh must never show framebuffer left undrawn (a play's
+        closing GC16 pads by PAD_MAX = 20, so a smaller draw margin clips adjacent glyphs)."""
         o, self.only = self.only, None
         if o is None: return None
         m = (PAD_MAX + 8) * scene.FRAME_W / self.box[2]

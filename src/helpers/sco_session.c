@@ -175,7 +175,7 @@ static void tick(int fd, double freq, int ms)
 	if (tx.wide)
 		msbc_enc_free(&tx.msbc);
 }
-/* One program at a time has the call audio (2026-11-30): the recorder says `done` as soon as the memo is whole and
+/* One program at a time has the call audio: the recorder says `done` as soon as the memo is whole and
  * goes on to play the end beeps and close the link, and a call begun in that moment (the card's Start a
  * conversation) would find the audio up, then have it closed under it. So: a lock held from before the open until
  * after the close (or the program's end); the next one waits for it, 8 s at most */
@@ -234,7 +234,7 @@ static int open_(char *addr, const char *addr_arg, int beep)
 		}
 	}
 	mark = sco_log_size();
-	/* the lab's (2026-11-30, the level): SCO_MODE=call opens it as a phone call would, =vr as voice recognition */
+	/* diagnostic override: SCO_MODE=call opens it as a phone call would, =vr as voice recognition */
 	mode = getenv("SCO_MODE");
 	if (mode && !strcmp(mode, "vr")) {
 		snprintf(line, sizeof line, "vr %s", addr);
@@ -260,11 +260,9 @@ static int open_(char *addr, const char *addr_arg, int beep)
 	ioctl(fd, SCO_BAND, sco_wide);
 	sco_skip_s = 0;
 	if (beep) {
-		/* What a start sounds like (2026-12-03, the user: "The 'beep' is good so we can keep it instead of
-		 * 'Recording'"): one beep, which says "talk", when the headset's microphone really sends: 16 packets in a
-		 * row marked valid (60 ms), or 3 s after the link at most. The OpenMove sends within 0.2 s of the link, the
-		 * OpenRun only after 1.3 s, and plays nothing until then either: "Recording", written as the link came up,
-		 * was never heard on it (and said after the microphone was there, until that day, it cost 0.5 s more) */
+		/* Wait for the headset's microphone to actually send before playing the start beep: 16 packets in a row
+		 * marked valid (60 ms), or 3 s after the link at most. The OpenMove sends within 0.2 s of the link; the
+		 * OpenRun only after 1.3 s, and plays nothing on the speaker until then either. */
 		uint8_t b[32 * 8];
 		int good = 0;
 		double t0 = sco_now();
@@ -281,9 +279,9 @@ static int open_(char *addr, const char *addr_arg, int beep)
 			dprintf(2, "start: the microphone %s, the beep %.2f s after the device opened\n",
 				good >= 16 ? "sending" : "never valid", sco_now() - t0);
 		tick(fd, 880, 120);
-		/* the beep back through the microphone: written in one go (the driver takes 18 packets, 135 ms, before a
-		 * write waits), it is in what the OpenRun's microphone sends from 0.12 s after this to 0.28 s, loud, and
-		 * rings on to 0.42 s (a 0.15 s beep, three takes, 2026-12-03); this one is 0.03 s shorter */
+		/* the beep leaks back through the microphone: written in one go (the driver buffers 18 packets, 135 ms,
+		 * before a write waits), it appears loud in the OpenRun's mic from 0.12 s to 0.28 s after the write and
+		 * rings out around 0.39 s for this 0.12 s beep */
 		sco_skip_s = 0.38;
 	}
 	return fd;
@@ -304,16 +302,15 @@ static void close_(int fd, const char *addr, int beep)
 	if (beep)
 		sco_cue(fd, end_tones, 3);
 	/* what is still in the driver plays out before the device closes: 18 packets at most (rossini_sco.c's
-	 * SCO_TX_PACKER_BUF_NUM: 135 ms of mSBC), since a write waits for room, so the cue has been heard as it was
-	 * written. Until 2026-11-30 this slept the cue's whole length again: Stop to "done" took 4.4 s (18:52: a 2.7 s
-	 * memo stopped at :41, `done` at :45.4) */
+	 * SCO_TX_PACKER_BUF_NUM: 135 ms of mSBC), since a write waits for room, so the cue has almost finished by the
+	 * time sco_cue returns */
 	usleep(250000);
 	close(fd);
 	snprintf(line, sizeof line, "noaudio %s", addr);
 	sco_hfp(line);
-	/* voice recognition off as well (+BVRA: 0), whoever turned it on: a hold of the headset's voice button turns it on
-	 * in the headset, and closing the audio alone left it on there, so its next hold sent AT+BVRA=0, "off", and only
-	 * the hold after that started anything (2026-11-30, rossini-hfp.log: "button voice 0" after every call) */
+	/* voice recognition off as well (+BVRA: 0), whoever turned it on: holding the headset's voice button latches VR
+	 * on in the headset, and closing audio alone leaves it latched so the next hold sends AT+BVRA=0 ("off") instead
+	 * of starting a new session */
 	snprintf(line, sizeof line, "%s %s", getenv("SCO_MODE") && !strcmp(getenv("SCO_MODE"), "call") ? "endcall" : "novr", addr);
 	sco_hfp(line);
 	sco_unlock();
@@ -321,9 +318,9 @@ static void close_(int fd, const char *addr, int beep)
 void sco_close(int fd, const char *addr) { close_(fd, addr, 1); }
 void sco_close_quiet(int fd, const char *addr) { close_(fd, addr, 0); }
 
-/* ---- a packet: decoded, or, when the chip marked it bad (~5 %: 2026-11-28 19:25 had 91 clicks in 14 s), the last
- * good one again, half as loud each time in a row (phones conceal lost packets so; decoding the bad bits is a click).
- * The decoder skips the bad bits: it carries on from the last good packet ------------------------------------------ */
+/* ---- a packet: decoded, or, when the chip marks it bad (~5 % of packets), the last good one again, half as loud each
+ * time in a row (decoding the bad bits produces a click). The decoder skips bad bits and carries on from the last good
+ * packet ----------------------------------------------------------------------------------------------------------- */
 
 size_t sco_packet(cvsd_dec *d, Plc *p, const uint8_t *b, int16_t *out)
 {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """light-sleep-test.py — the light stays out while the Kindle sleeps, and a wake whose `power 0` never came
-(2026-11-17, the user: "it went to sleep again with the front light on"; rossini/src/system/light.c, shell.c).
+(rossini/src/system/light.c, shell.c).
 
   python3 -I tools/light-sleep-test.py [BUILD_DIR/rossini-host]     (default .build/rossini/rossini-host)
 

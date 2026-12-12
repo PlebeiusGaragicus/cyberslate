@@ -1,13 +1,10 @@
 """
-kit.py — typed bases for CyberSlate apps (2026-11-30; docs/proposal-app-classes.md). The user: "Python objects of some
-sort that guide the agent. The agent would overload an app class"; their 14:49 memo: "every screen is a Python class
-with imports and exports … the app class could export widgets, a sleep screen".
+kit.py — typed bases for CyberSlate apps.
 
 slate.py is the toolkit (draw anything, every primitive). kit.py is the shapes an app usually is: a class to
 subclass, its attributes saying what the app is, a few methods to override for what it does. The base carries the
 slate's rules (Back, the highlight's shape, what ends a call, what is kept on disk), so an app written by an agent
-gets them right by not writing them. Each base is lifted out of a stock app, which then uses it: the stock apps are
-the examples.
+gets them right by not writing them. The stock apps use these bases and serve as examples.
 
     class Moon(kit.App):            # an app: what it is, as attributes
         id = "moon"                 # its folder's name (and its data folder's)
@@ -54,8 +51,8 @@ class App(slate.App):
 
     def __init_subclass__(cls, **kw: Any) -> None:
         """An app's own method must not take the name of one of the SDK's (run, push, pop, close, redraw, top, models…):
-        the SDK calls its own by those names, and the app would stop working in a way that is hard to read. Said here,
-        at once, by name. (Found the hard way, twice: an app's `run()` in place of slate.App.run.)"""
+        the SDK calls its own by those names, so shadowing one (such as defining `run()` in place of slate.App.run)
+        breaks the app in a way that is hard to read. Caught here at once, by name."""
         super().__init_subclass__(**kw)
         for name, v in cls.__dict__.items():
             if name.startswith("__") or name in App.OVERRIDES or not callable(v): continue
@@ -94,10 +91,9 @@ class App(slate.App):
 # ---- what every base's screen does with a touch -------------------------------------------------------------------------
 class KitScreen(Screen):
     """The bases' common part: the header's ‹ (or ✕) is back() (the screen before; from the first: the app closes;
-    no swipe goes back since 2026-12-05, ticket #183: a swipe right is dropped); a tap comes to tap(hot, e) by the id
-    it was drawn with; anything else (a drag, a date picked, the editor) to other(e). A subclass overrides those
-    three, never event()."""
-    swipe_back: bool = False  # (kept for apps that set it: a swipe right is never back() now, #183)
+    no swipe goes back, so a swipe right is dropped); a tap comes to tap(hot, e) by the id it was drawn with; anything
+    else (a drag, a date picked, the editor) to other(e). A subclass overrides those three, never event()."""
+    swipe_back: bool = False  # accepted for compatibility; a swipe right never triggers back()
 
     def back(self) -> None:
         """Back was tapped (the header's ✕ or ‹). As it is: the screen closes (app.pop();
@@ -113,17 +109,17 @@ class KitScreen(Screen):
         """Every input that is not a tap and not Back: a swipe left, up or down (e.type "swipe", e.dir), a hold
         ("hold"), a page button ("key"), Enter in a one-line editor ("enter"), a picker's answer ("date", "time"),
         each finger on a screen with `fingers = True` ("finger_down", "finger_move", "finger_up", e.finger: skill
-        "music"). A swipe right comes to neither: it does nothing (#183)."""
+        "music"). A swipe right comes to neither: it does nothing."""
 
     def event(self, e: Ev) -> None:   # (the base's own: a subclass overrides back, tap and other instead)
-        if e.type == "swipe" and e.dir == "r" and not getattr(e, "kb", False): return   # (no swipe goes back: ‹, #183)
+        if e.type == "swipe" and e.dir == "r" and not getattr(e, "kb", False): return   # (no swipe goes back: use ‹)
         if e.type == "tap":
             if e.hot == HOT_BACK: self.back()
             else: self.tap(e.hot, e)
             return
         self.other(e)
 
-# ---- an app's settings, declared (2026-11-30) ------------------------------------------------------------------------
+# ---- an app's settings, declared -------------------------------------------------------------------------------------
 class _Field:
     """One setting: its name in the file is the attribute's name on the Settings class."""
     key = ""
@@ -249,8 +245,7 @@ def Text(label: str, default: str = "", heading: str = "", note: str = "") -> An
 class Settings:
     """An app's settings, declared once. kit keeps them (app.data/settings.conf, `key=value` lines), gives the app
     their values, and tells the system what they are: they are drawn on the app's page in Apps (hold its tile), with
-    the system's own rows. Nothing else to write: no file code, no screen. Lifted out of Bitcoin's and Quizme's, which
-    each had a file reader, a writer, a screen and a goto_settings.
+    the system's own rows. Nothing else to write: no file code, no screen.
 
         class BitcoinSettings(kit.Settings):
             title = "Bitcoin settings"
@@ -341,9 +336,8 @@ class Settings:
 
 
 class TwoTap:
-    """The older way to ask before a delete (kit.Confirm, below, is the slate's rule since 2026-12-02: use that in
-    anything new; the screens that still hold one of these move to it in time). Nothing is deleted by one tap: the
-    first tap arms it (the button says so), the second does it, any other tap disarms it.
+    """Legacy two-tap confirmation (kit.Confirm, below, is the slate's rule: use that in anything new). Nothing is
+    deleted by one tap: the first tap arms it (the button says so), the second does it, any other tap disarms it.
         self.delete = kit.TwoTap()
         d.button(HOT_DEL, x, y, w, h, self.delete.label("Delete this entry"), self.delete.armed)
         if hot == HOT_DEL:
@@ -415,11 +409,10 @@ HOT_CONFIRM_YES, HOT_CONFIRM_NO = 9300, 9301
 
 
 class Confirm(Screen):
-    """The slate's rule (the user, 2026-12-02: "Delete confirmation should be a popup such that we cannot accidentally
-    tap the screen twice in the same spot and delete something"): nothing is deleted by a tap on its button. A card
-    asks, over the screen blurred: its question, a line of what goes with it, Cancel and the word that does it. The
-    card sits in the half of the screen the finger was not in, so a second tap where the first fell deletes nothing;
-    a tap beside the card or ‹ is Cancel.
+    """Delete confirmation card: nothing is deleted by a single tap on its button, and a popup prevents accidentally
+    tapping twice in the same spot. A card asks, over the screen blurred: its question, a line of what goes with it,
+    Cancel and the word that does it. The card sits in the half of the screen the finger was not in, so a second tap
+    where the first fell deletes nothing; a tap beside the card or ‹ is Cancel.
 
         if hot == HOT_DEL: kit.Confirm.ask(self.app, e, "Delete this entry?", "Its recording goes with it.", self.delete)
 
@@ -461,9 +454,7 @@ class Confirm(Screen):
 
 
 class SheetScreen(KitScreen):
-    """A card over whatever was in front, that screen blurred behind it (the user, 2026-11-30: "really a pop-up with
-    the perimeter blurred … a quick entry sheet … that does return back to what I was doing"). Lifted out of Journal's
-    recording sheet and its Save card.
+    """A card over whatever was in front, that screen blurred behind it, returning to the previous screen when closed.
 
     Open it with `Cls.over(app, …)` from one of the app's own screens (it takes the picture to blur); opened by the
     system over another app (a deep link, the headset's button) the backdrop is that app's screen already.
@@ -496,7 +487,7 @@ HOT_ROW0 = 9200
 
 class ListScreen(KitScreen):
     """A list that scrolls under the finger (rossini's scroll view: in pops, from row to row): rows of any height, a
-    small centred heading where section() changes. Lifted out of Journal's list.
+    small centred heading where section() changes.
 
     Set `title` (or override header_title()). Override:
       buttons()            the header's, [(label, id)], the first at the right edge ("+" is a round icon button)
@@ -514,7 +505,7 @@ class ListScreen(KitScreen):
     show(item) brings a row into view at the next draw (same(item, shown): how it is known again, when the items are
     read anew). `off` is where it is scrolled to. A row with touch areas of its own (a tick, a star) sets `row_hot =
     False`, draws them itself (`self.drawing` is the row's number, for their ids; self.ents[n][1] its item) and takes
-    their taps in tap(hot, e). Lifted out of Journal's list and the To-do's, which were the same code twice."""
+    their taps in tap(hot, e)."""
     moves = True
     title: str = "List"          # the header's title
     head_h: float = 48.0         # a heading's height
@@ -685,7 +676,7 @@ class FormScreen(Screen):
     """A thing with a title and notes, edited: the title on top (two lines at most), the app's own rows under it (a
     date, a choice, a switch), the notes below to the foot. One editor, which is in the title or in the notes: the
     other shows as text (or its hint, grey), a tap on it moves the editor there, Enter in the title goes on to the
-    notes. Lifted out of the To-do's item and Calendar's event, which were the same code twice.
+    notes.
 
     In enter(): set self.f = [title, notes], then self.open_field(kit.F_TITLE, kb=…) (kb: the keyboard up at once: a
     new thing). Read them back after self.take_field(): self.f[kit.F_TITLE], self.f[kit.F_NOTES].
@@ -771,7 +762,7 @@ class FormScreen(Screen):
             self.open_field(F_NOTES, True)
             a.redraw(RD_FAST)
             return
-        if e.type == "swipe" and e.dir == "r" and not e.kb: return   # (no swipe goes back: ‹, #183)
+        if e.type == "swipe" and e.dir == "r" and not e.kb: return   # (no swipe goes back: use ‹)
         if e.type != "tap": self.other(e); return
         if e.hot == HOT_BACK: self.back(); return
         self.tap(e.hot, e)   # (every tap: one on nothing disarms a Delete that was armed)
@@ -787,9 +778,8 @@ TRACK_X0, TRACK_X1 = MARGIN + 10, DW - MARGIN - 10
 
 
 class Player:
-    """The audio players' controls for one file, as a part of a screen (the user, 2026-11-30: "voice memo playback to
-    use elements from our audio player so we can have scrubbing, skipping, etc."): the bar (a tap moves there), where
-    it is and what is left, ⏮ 15 ⏯ 15, the speed. Lifted out of Journal's voice entry.
+    """The audio players' controls for one file, as a part of a screen: the scrubbing bar (a tap moves there), where
+    it is and what is left, ⏮ 15 ⏯ 15, and the speed.
 
         self.player = kit.Player(self.app, path, secs)        # in enter()
         self.player.draw(d, y)                                # in draw(): H high; beside its speed (at
@@ -801,10 +791,8 @@ class Player:
     on: a memo's words read while it is heard): it keeps its place and draws nothing; True again at the resume.
     `on_pos(ms)`: called with each position (once a second) while it plays, shown or not (a transcript that follows
     along), and with -1 when it stops.
-    COMPACT (2026-12-05, Journal's memo: "playback slider on the left 2/3rd width, move the play and skip buttons onto
-    that same row"): two rows, H_COMPACT high: the bar over the left two thirds with ⟲15 ⏯ 15⟳ beside it, under the
-    bar its times at its ends and the speed between them (the user, the same day: "move the (-| 1.4x |+) to under the
-    play scruber so the skip and play buttons are less crowded"); no ⏮ ⏭ (one recording)."""
+    COMPACT: two rows, H_COMPACT high: the scrubbing bar over the left two thirds with ⟲15 ⏯ 15⟳ beside it on the
+    same row, and under the bar its times at its ends with the speed pill between them; no ⏮ ⏭ (one recording)."""
     H = 330.0
     SIDE_Y = H - 46
     H_COMPACT = 142.0
@@ -887,7 +875,7 @@ class Player:
         d.text_box(SANS, 9, MARGIN, tty, 200, 40, LEFT, DARK, clock(self.ms / 1000))
         d.text_box(SANS, 9, x1 - 200, tty, 200, 40, slate.RIGHT, DARK, "-" + clock(max(0, self.secs - self.ms / 1000)))
         if self.compact:
-            # (⟲15 ⏯ 15⟳ in the middle of the player's height, as much room above as below: the user, 2026-12-05)
+            # (⟲15 ⏯ 15⟳ vertically centred in the player's height)
             d.ptransport_small(x1 + 14, DW - MARGIN, y + self.H_COMPACT / 2 - 6, self.playing and not self.paused, HOT_PBACK, HOT_PLAY, HOT_PFWD)
             d.pspeed((x0 + x1) / 2 - 95, tty + 20, self.rate, HOT_PSLOWER, HOT_PFASTER)
             return
@@ -929,15 +917,14 @@ BTN_H = 64.0
 
 
 class CallScreen(Screen):
-    """A spoken call through the headset (slate's app.call), as a screen laid out as the Agent's call (2026-12-04
-    evening, the user: Debate, Talk and the vibe-coded apps' calls "should be updated as well"): in a call the header is
-    ‹ End (bold, in a pill: it hangs up), the title and the voice ▾ (the Agent's read-aloud voice and speed: the call
-    speaks in it, its speed changed there is the call's from the next sentence); what was said fills the screen (the
-    user's words in a dotted bubble, Claude's as text, a button's note in grey); at the foot the buttons (typed turns),
-    a line of what the call is doing with Push to talk at its right (a small button), and the voice's glyph: with push
-    to talk the glyph is held to talk (its lift: the words come back into the bubble, not answered; again and again,
-    then Send beside it answers them). Out of a call: Call at the foot. Opening the screen starts the call; ‹ End,
-    Apps or the Kindle asleep ends it.
+    """A spoken call through the headset (slate's app.call), as a screen laid out like the Agent's call: in a call the
+    header is ‹ End (bold, in a pill: it hangs up), the title and the voice ▾ (the Agent's read-aloud voice and speed:
+    the call speaks in it, its speed changed there is the call's from the next sentence); what was said fills the
+    screen (the user's words in a dotted bubble, Claude's as text, a button's note in grey); at the foot the buttons
+    (typed turns), a line of what the call is doing with Push to talk at its right (a small button), and the voice's
+    glyph: with push to talk the glyph is held to talk (its lift: the words come back into the bubble, not answered;
+    again and again, then Send beside it answers them). Out of a call: Call at the foot. Opening the screen starts the
+    call; ‹ End, Apps or the Kindle asleep ends it.
 
     Set (class attributes, or in __init__ before it is entered):
       title         the header
@@ -1095,7 +1082,7 @@ class CallScreen(Screen):
         cx, cy = x + TTS_S + TTS_CARET / 2 - 2, y + TTS_S / 2 + 3
         d.polygon([cx - 9, cy - 5, cx + 9, cy - 5, cx, cy + 6], WHITE)
         d.glyph("speaking_head", x + TTS_S / 2, y + TTS_S / 2, TTS_S * 0.66, WHITE)
-        d.hot(HOT_SLOWER, x, y, TTS_S + TTS_CARET, TTS_S, 16)   # (HOT_SLOWER: the ▾ since 2026-12-04 evening)
+        d.hot(HOT_SLOWER, x, y, TTS_S + TTS_CARET, TTS_S, 16)   # (HOT_SLOWER opens the voice/speed ▾ card)
 
     def said_h(self, who, text, w):
         a = self.app
@@ -1225,7 +1212,7 @@ class CallScreen(Screen):
         if typ == "hold":   # (a long press on a button is its tap; on the glyph, the hold above)
             if self.holding or self.in_glyph(e): return
             typ = "tap"
-        if typ != "tap": return   # (a swipe right ended the call or went back until 2026-12-05: ‹ End does, #183)
+        if typ != "tap": return   # (only ‹ End hangs up or goes back; swipes do nothing)
         if self.card:   # the voice ▾'s card: its taps, a tap beside it closes it
             if voice_card_tap(a, e.hot, self.voice_changed): a.redraw(RD_FAST); return
             self.card = False
@@ -1318,14 +1305,10 @@ def last_lines(a, font, pt, text, w, n):
     return "… " + " ".join(words[lo:])
 
 
-# ---- an article, read in pages (2026-12-03) ---------------------------------------------------------------------------
-# The user, 2026-12-03, after the first two site apps (Dario, NSA Press), each of which wrote its own pager: "the
-# flipping of pages on dario's article is a good choice instead of scrolling … Article title in faint centered font
-# above word text, TTS controls on top bar, font size controls, jump to page or to headers"; and "allow
-# context-stuffing so we can send the article to our agent … so it can answer questions about the article … AI-enhance
-# all our apps' reading material with an SDK call". Then: Listen as the Agent's read-aloud button (the speaking head
-# with its ▾: speed and voice), the sentence being said underlined (as Read Along does), Ask opening the Agent's book
-# chat about the article, and Aa as the Reader's (size, bold, font, spacing, margins, align). docs/proposal-article-reader.md.
+# ---- an article, read in pages ----------------------------------------------------------------------------------------
+# Paged article reader: faint centered title above the text, top-bar read-aloud button (speaking head + ▾ speed/voice,
+# underlining the sentence being said), Aa typography sheet (size, bold, font, spacing, margins, align), contents/page
+# jump, and Ask (opens the Agent's book chat with the full article as context).
 HOT_ART_PREV, HOT_ART_NEXT, HOT_ART_AA, HOT_ART_ASK, HOT_ART_LISTEN, HOT_ART_PAGE = 9400, 9401, 9402, 9403, 9404, 9405
 HOT_ART_GOTO, HOT_ART_LINK0 = 9408, 9420   # (links: 9420–9499)
 HOT_ART_TTS_MORE, HOT_ART_SLOWER, HOT_ART_FASTER, HOT_ART_VOICE, HOT_ART_CARD = 9500, 9501, 9502, 9503, 9504
@@ -1386,7 +1369,7 @@ def reader_type(app: "slate.App", default: "ReaderType | None" = None) -> Reader
     base = default if default is not None else TYPE_DEFAULT
     t = dict(base)
     got = d.get("type") if isinstance(d.get("type"), dict) else {}
-    if "pt" in d and "pt" not in got: got = dict(got, pt=d["pt"])   # (the first cut kept the size alone)
+    if "pt" in d and "pt" not in got: got = dict(got, pt=d["pt"])   # (older .reader.json files stored top-level "pt" alone)
     for k, v in got.items():
         if k in t and isinstance(v, (int, float)): t[k] = v
     t["pt"] = float(t["pt"]) if 8 <= float(t["pt"]) <= 24 else float(base["pt"])
@@ -1566,9 +1549,8 @@ class ArticleScreen(KitScreen):
 
     def set_pt(self, pt: float) -> None: self.set_type(pt=float(pt))
 
-    # ---- reading aloud: one queue of sentences, the next page's put after it while this one is said (2026-12-03, the
-    # user: "TTS over page boundaries seems slow and not as fluid and refined as Read Along"); the sentence being said
-    # underlined; the page turned at the word that starts it (the voice's word marks), as Read Along's turns ----
+    # ---- reading aloud: one queue of sentences, pre-queuing the next page while this one plays for seamless page
+    # turns; the sentence being said is underlined and the page turns on the voice's word mark, matching Read Along ----
     def parts(self, n: int, fresh: bool) -> "list[dict]":
         """Page N's sentences to say, each {"text", "page": N, "boxes": {page: [its words' boxes there]}, "mark": the
         UTF-8 byte its first word on page N + 1 starts at (None: all on N)}. A sentence that runs on to the next page
@@ -1645,9 +1627,9 @@ class ArticleScreen(KitScreen):
         self.app.redraw(RD_FAST)
 
     def rate_now(self, g: int) -> None:
-        """Another speed, heard at once (the user, 2026-12-03: "I'm not seeing the Reading Speed make a difference
-        immediately"): the voice has the queued sentences made already at the old speed, so the sentence being said
-        is said again from its start at the new one, and the rest after it. Once the taps on − + stop for 0.8 s."""
+        """Apply another speed at once: the voice already synthesized queued sentences at the previous speed, so the
+        sentence being said restarts from its start at the new speed, and the rest after it, once taps on − + stop for
+        0.8 s."""
         if g != self.rate_gen or not self.listening or not 0 <= self.said_at < len(self.queue): return
         self.queue, self.said_at = self.queue[self.said_at:], -1
         self._send(self.queue, False)
@@ -1702,8 +1684,8 @@ class ArticleScreen(KitScreen):
             d.hot_plain(HOT_ART_PREV, 0, HEADER_H, DW / 2, ART_FOOT - HEADER_H)
             d.hot_plain(HOT_ART_NEXT, DW / 2, HEADER_H, DW / 2, ART_FOOT - HEADER_H)
         frac = (self.page + 1) / n
-        d.hline(ART_X, DW - ART_X, ART_BAR_Y + 1.5, 1.5, LIGHT)   # (how far in: the user, 2026-12-03, "similar to read along … the
-        d.fill_rect(ART_X, ART_BAR_Y, (DW - 2 * ART_X) * frac, 4, DARK)   # progress bar along the top of the reading area … with a % along the right side")
+        d.hline(ART_X, DW - ART_X, ART_BAR_Y + 1.5, 1.5, LIGHT)   # (reading progress bar along the top of the reading area,
+        d.fill_rect(ART_X, ART_BAR_Y, (DW - 2 * ART_X) * frac, 4, DARK)   # with percentage on the right, matching Read Along)
         pc = "%d%%" % round(100 * frac)
         pw = self.app.text_w(SANS, 9.5, pc)
         d.text_box(SANS, 9.5, DW - ART_X - pw, ART_TITLE_Y, pw, 34, RIGHT, GRAY, pc)
@@ -1945,9 +1927,8 @@ def ask_about(app: "slate.App", title: str, md: str, key: str = "", url: str = "
     app.chat_about(title or "This text", md, key or url or title, url, author)
 
 
-# ---- a site's articles: a blog, kept to be read offline (2026-12-03) --------------------------------------------------
-# The user, 2026-12-03: "we should be using as generic a setup as possible such that many other blog websites will also
-# be compatible. Also, read vs unread articles should be bold|normal much like what the Papers app does currently".
+# ---- a site's articles: a generic offline blog/site library -----------------------------------------------------------
+# Unread article titles are bold and read titles are regular weight, matching Papers.
 class LibraryPost(TypedDict, total=False):
     """One of the site's articles in kit.Library's list (library.json)."""
     url: str

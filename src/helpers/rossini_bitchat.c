@@ -1,12 +1,11 @@
 /*
- * rossini_bitchat.c — `rossini-bitchat`: bitchat over Bluetooth LE for the Bitchat app (rossini/src/app_bitchat.c),
- * 2026-11-08; grown from lab/probes/bitchat-probe.c, which proved each part with the user's iPhone (docs/bitchat-proposal.md).
- * The radio through Amazon's libace_bt.so (btmanagerd keeps it: headphones and a keyboard stay connected; our own
- * declarations in ace_ble.h) and inflate from the Kindle's zlib, dlopen'ed, so a glibc program; the crypto built in
- * (Monocypher and our SHA-256, since 2026-11-14: OpenSSL 3 dlopen'ed before, which the Oasis 3 hasn't). A glibc
- * program like rossini-play. The app starts it with pipes; it ends on `quit`, on EOF on stdin, on SIGTERM and with its
- * parent (PR_SET_PDEATHSIG), sending a LEAVE first. It scans, links to the best bitchat phone as a GATT client (the
- * UUID first, else Apple's overflow bit of a backgrounded iPhone), and scans again when the link is lost.
+ * rossini_bitchat.c — `rossini-bitchat`: bitchat over Bluetooth LE for the Bitchat app (rossini/src/app_bitchat.c).
+ * Uses Amazon's libace_bt.so on the Basic (btmanagerd keeps the radio, so headphones and keyboards stay connected;
+ * declarations in ace_ble.h) or Broadcom's libbsa.so on the Oasis 3 (bsa_ble.h), and dlopen'ed zlib for raw inflate,
+ * so it is a glibc helper like rossini-play. Crypto is built in (Monocypher and SHA-256) so it does not depend on
+ * OpenSSL 3. The app starts it with pipes; it exits on `quit`, stdin EOF, SIGTERM, or parent exit (PR_SET_PDEATHSIG),
+ * sending a LEAVE first (bounded to 10 s on shutdown). It scans, links to the best bitchat phone as a GATT client
+ * (matching the service UUID first, else Apple's overflow bit of a backgrounded iPhone), and rescans if the link drops.
  *
  * Lines in (stdin) and out (stdout): fields split by tabs; in text, \ n and tab are written \\ \n \t.
  *   in:  nick NAME | say MID TEXT (a public message, split under 100 bytes; MID the app's) | dm PEER MSGID TEXT
@@ -15,15 +14,15 @@
  *        Noise, 2 contested) | gone ID | pub ID TS NICK TEXT (TS: ms since 1970, on our clock) | dm ID MSGID TS TEXT
  *        (once per message ID) | sent MID | unsent MID | secure ID 1 FINGERPRINT | secure ID 0 |
  *        ack ID MSGID delivered|read|failed | log TEXT
- * Since the review (2026-11-09; docs/bitchat-proposal.md): live packets within ±120 s of the linked phone's clock (ours
- * follows it), signing keys bound over Noise, handshakes and fragments from strangers harmless, one helper at a time
- * (LOCKF), a buffered stdout (an app not reading can't freeze us), out in 10 s at most after `quit`.
+ * Live packets are accepted within ±120 s of the linked phone's clock (which ours tracks), signing keys are bound over
+ * Noise, unsigned handshakes and mismatched fragments from strangers cannot disrupt sessions or crash reassembly, a
+ * lockfile (LOCKF) keeps one helper at a time, and stdout is non-blocking and buffered.
  * Keys: /var/local/rossini-bitchat/keys (64 bytes, made once and kept: phones pin our signing key to our ID), until a
  *   wipe: `rossini-bitchat -W` (the app's triple tap on its title) overwrites and deletes them, a new ID next time.
  *
  * Build (tools/build-rossini.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s rossini_bitchat.c
  *   -ldl -lpthread; no stdio data symbols (write() only, as rossini-play). On the Mac, `-T` tests the packets and
- *   Noise against a simulated phone (BITCHAT_LIBZ, BITCHAT_KEYS as for lab/probes/bitchat-probe.c).
+ *   Noise against a simulated phone (BITCHAT_LIBZ and BITCHAT_KEYS override the zlib and key paths).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -67,15 +66,15 @@ static uint64_t now_ms(void) {
 	gettimeofday(&tv, NULL);
 	return (uint64_t)tv.tv_sec * 1000 + (uint64_t)tv.tv_usec / 1000;
 }
-/* the mesh's time (R5, 2026-11-09): iPhones drop every live packet more than 120 s off their clock, and a Kindle long
+/* Mesh time: iPhones drop every live packet more than 120 s off their clock, and a Kindle long
  * offline drifts, so ours follows the linked phone's (learned from its own announces: clock_learn) */
 static int64_t clk_off;   /* the phone's clock − ours, ms */
 static int64_t ts_bias;   /* (the self-test's: frames built as if sent at another time) */
 static uint64_t mesh_ms(void) { return (uint64_t)((int64_t)now_ms() + clk_off + ts_bias); }
 static uint64_t local_ms(uint64_t ts) { return ts - (uint64_t)clk_off; }   /* a packet's time on our clock, for the app */
 static void out(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-/* the app's lines go through a buffer of ours (up to 1 MiB), stdout non-blocking: a write never waits, so an app busy
- * on another screen can't freeze us (we used to block in write() holding lk, in libace_bt's callback too; R2) */
+/* Output lines are buffered (up to 1 MiB) over non-blocking stdout so writes never stall the main loop or libace_bt
+ * callbacks while holding lk if the app is busy on another screen. */
 static char *obuf;
 static size_t olen, ocap;
 static void out_flush_locked(void) {
@@ -147,8 +146,7 @@ static int unhex8(const char *s, unsigned char id[8]) {
 }
 
 /* ---- crypto: Monocypher 4.0.2 (third_party/monocypher: X25519, Ed25519, ChaCha20-Poly1305) and SHA-256 here --------
- * Built in since 2026-11-14 (OpenSSL 3, dlopen'ed, before): the Oasis 3 has only OpenSSL 1.0, which has none of
- * these. Checked against OpenSSL 3 (the RFC vectors and random inputs, NOTES 2026-11-14) and by -T. */
+ * Built in (not dlopen'ed from OpenSSL) because the Oasis 3 only ships OpenSSL 1.0, which lacks these primitives. */
 #include "third_party/monocypher/monocypher.h"
 #include "third_party/monocypher/monocypher-ed25519.h"
 typedef struct { unsigned char sk[64]; } EdKey;   /* Monocypher's Ed25519 secret key: the seed's expansion, then the public key */
@@ -308,7 +306,7 @@ static int inflate_raw(const unsigned char *in, size_t n, unsigned char *o, size
 	return (r == 1 /* Z_STREAM_END */ && got == want) ? 0 : -1;
 }
 
-/* ---- bitchat packets (docs/bitchat-protocol.md) ------------------------------------------------------------------ */
+/* ---- bitchat packets --------------------------------------------------------------------------------------------- */
 static void put64(unsigned char *p, uint64_t v) { for (int i = 7; i >= 0; i--) p[i] = (unsigned char)v, v >>= 8; }
 static uint64_t get64(const unsigned char *p) { uint64_t v = 0; for (int i = 0; i < 8; i++) v = v << 8 | p[i]; return v; }
 static uint32_t get32(const unsigned char *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
@@ -382,10 +380,10 @@ static int frame_sig_ok(const unsigned char *d, int end, const unsigned char *si
 }
 
 /* ---- Noise: Noise_XX_25519_ChaChaPoly_SHA256, empty prologue and payloads; transport nonces sent first (4 bytes, big-
- * endian), as both apps (docs/bitchat-proposal.md, "Private messages"). A session per peer. --------------------------- */
+ * endian), matching iOS and Android. A session per peer. ----------------------------------------------------------- */
 static int x25519(const unsigned char priv[32], const unsigned char pub[32], unsigned char o[32]) {
 	crypto_x25519(o, priv, pub);
-	unsigned char z = 0;   /* (an all-zero secret: a low-order point, refused as OpenSSL's derive did) */
+	unsigned char z = 0;   /* (reject all-zero shared secret from low-order points) */
 	for (int i = 0; i < 32; i++) z |= o[i];
 	return z ? 0 : -1;
 }
@@ -428,8 +426,8 @@ typedef struct {
 	int has_k, tries;
 	uint64_t n;
 	Transport t;      /* the session (step 3) */
-	Transport old;    /* the session before a new handshake: kept until that one is up, since anyone can send a message 1
-			   * under a peer's ID (handshakes are unsigned; review 2026-11-09) */
+	Transport old;    /* the session before a new handshake: kept until the new one finishes, since anyone can send an
+			   * unsigned message 1 under a peer's ID */
 	int has_old;
 	unsigned char m1[32], m2[96];   /* a repeated message 1 gets the same message 2 */
 	double at;                      /* the handshake's start */
@@ -437,9 +435,8 @@ typedef struct {
 	char seen[32][40];              /* their last private message IDs: each shown once (phones resend until receipts) */
 	int nseen;
 } Noise;
-/* a handshake message's payload: ≤ NZ_PL bytes, + the tag once there is a key (messages 2 and 3). nz_hash takes the
- * ciphertext, so NZ_PL + 16 (until 2026-11-12 its buffer was 32 + 256: a peer's 241–256-byte payload in message 2 or
- * 3 wrote up to 16 bytes past it) */
+/* Handshake message payloads are ≤ NZ_PL bytes, plus the 16-byte AEAD tag once a key is set (messages 2 and 3).
+ * nz_hash hashes the ciphertext, so its buffer must hold 32 + NZ_PL + 16 bytes. */
 #define NZ_PL 256
 static void nz_hash(Noise *z, const unsigned char *d, size_t n) {
 	unsigned char b[32 + NZ_PL + 16];
@@ -451,8 +448,7 @@ static void nz_hash(Noise *z, const unsigned char *d, size_t n) {
 static void nz_init(Noise *z, char role, const unsigned char peer[8]) {   /* a new handshake; a session up goes to old */
 	static Noise was;   /* (under lk, or in the self-test) */
 	unsigned char p[8];
-	memcpy(p, peer, 8), peer = p;   /* (PEER may be z->peer itself, as nz_start passes: it used to be wiped first, so every
-					 * handshake the Kindle started went to ID 0000000000000000; review 2026-11-09) */
+	memcpy(p, peer, 8), peer = p;   /* (PEER may alias z->peer, e.g. from nz_start, so copy before memset(z, 0)) */
 	was = *z;
 	memset(z, 0, sizeof(*z));
 	z->s = was.s ? was.s : x_priv, z->s_pub = was.s_pub ? was.s_pub : x_pub, z->role = role, z->at = now_s(), z->tries = was.tries;
@@ -585,7 +581,7 @@ static int nz_open(Noise *z, const unsigned char *in, int n, unsigned char *o) {
 /* ed: the signing key pinned to the ID, first by an announce; bound: by the peer itself over Noise (its peer state,
  * 0x21), which no one else can send; contested: two announces with different signing keys for an unbound ID (anyone
  * can copy an ID's public Noise key into an announce of their own): its public messages and LEAVEs are ignored until
- * a handshake binds the right key (review 2026-11-09) */
+ * a handshake binds the right key */
 static struct {
 	unsigned char id[8], ed[32], nk[32];
 	char nick[64], told[64];
@@ -612,7 +608,7 @@ static int peer_find(const unsigned char id[8]) {
 }
 /* MAKE 0: find only; 1: else a slot (when all 16 are taken, a session not up goes first, the oldest, else the least
  * used); 2: else a slot only if one is free or not up: for IDs we have no verified announce of, so random IDs can't
- * push real sessions out (S2, 2026-11-09) */
+ * push established sessions out */
 static Noise *ses_find(const unsigned char id[8], int make) {
 	for (int i = 0; i < nses; i++)
 		if (!memcmp(ses[i].peer, id, 8)) return &ses[i];
@@ -649,7 +645,7 @@ static int seen_before(const unsigned char *sender, const unsigned char *ts, int
 	return 0;
 }
 /* `peer ID DIRECT NICK TRUST` when it's new or its nickname, link or trust changed (not before its nickname is known);
- * TRUST 0: its signing key only announced, 1: proven over Noise (bound), 2: contested (S3, 2026-11-09) */
+ * TRUST 0: its signing key only announced, 1: proven over Noise (bound), 2: contested */
 static int trust(int i) { return peer[i].bound ? 1 : peer[i].contested ? 2 : 0; }
 static void tell_peer(int i) {
 	char id[17], nk[140];
@@ -740,7 +736,7 @@ static void ses_tick(void) {
 	}
 }
 /* handshake messages are unsigned, so anyone can send one under a peer's ID: one that fails changes nothing (the state
- * before it comes back), and a session up stays usable until a new one is (review 2026-11-09) */
+ * before it is restored), and an established session stays usable until a new one finishes */
 static void on_handshake(const unsigned char *sender, const unsigned char *m, int n) {
 	unsigned char o[200], f[300];
 	char id[17];
@@ -783,7 +779,7 @@ static void peer_bind(const unsigned char id[8], const unsigned char nk[32], con
 	tell_peer(i);
 }
 /* a handshake to a peer whose signing key isn't proven yet (once a minute at most), so its peer state binds it: the
- * phone we're linked to, and whoever speaks in the public chat (S3) */
+ * phone we're linked to, and whoever speaks in the public chat */
 static void verify_peer(int i) {
 	if (peer[i].bound || now_s() - peer[i].asked < 60) return;
 	Noise *z = ses_find(peer[i].id, 1);
@@ -797,7 +793,7 @@ static void on_encrypted(const unsigned char *sender, const unsigned char *m, in
 	hexid(sender, id);
 	Noise *z = ses_find(sender, 0);
 	if (!z || (z->step != 3 && !z->has_old)) {   /* no session (they lost theirs, or ours ended with us): start one, */
-		if (peer_find(sender) < 0) return;          /* with a peer we know (S2) */
+		if (peer_find(sender) < 0) return;          /* only for known peers */
 		if (!z || z->role == 0 || now_s() - z->at > 10) nz_start(z ? z : ses_find(sender, 1));
 		return;
 	}
@@ -840,8 +836,8 @@ static void frag_free(int s) {
 	for (int k = 0; k < 64; k++) free(frag[s].part[k]), frag[s].part[k] = NULL, frag[s].len[k] = 0;
 	frag[s].total = frag[s].have = 0;
 }
-/* fragments are unsigned: a later one may claim another count for the same ID (it used to make the reassembly copy a
- * part never received, from NULL: a crash any nearby device could cause; review 2026-11-09). The first count stands. */
+/* Fragments are unsigned, so a later one may claim a different total count for the same ID; ignore mismatched totals
+ * so reassembly never dereferences a missing NULL part. The first count stands. */
 static void handle_fragment(const unsigned char *p, int n, int depth) {
 	if (n < 13) return;
 	int idx = p[8] << 8 | p[9], total = p[10] << 8 | p[11], s = -1;
@@ -886,9 +882,9 @@ static void clock_learn(uint64_t ts) {
 		clk_off = d;
 	}
 }
-/* iOS's rule (docs/bitchat-protocol.md f): live packets within ±120 s of the phone's clock; sync replies (the RSR flag
- * 0x10, iOS; TTL 0 just after our REQUEST_SYNC, Android) any age but not from the future (S1, 2026-11-09). Replays
- * of old signed messages and far-future times (pinned at the bottom of the chat) were taken before */
+/* Timestamp freshness (matching iOS): live packets must be within ±120 s of the phone's clock; sync replies (RSR flag
+ * 0x10 on iOS, or TTL 0 within 30 s of our REQUEST_SYNC on Android) may be of any past age but not from the future.
+ * Rejects replays of old signed messages and far-future timestamps that would pin at the bottom of chat. */
 static double sync_at = -1e9;
 static int fresh(uint64_t ts, int ttl, int flags) {
 	int64_t skew = (int64_t)(ts - (uint64_t)((int64_t)now_ms() + clk_off));
@@ -1060,7 +1056,7 @@ static void cb_db(AceConn h, AceService *svc, uint32_t n) {
 	(void)h;
 	pthread_mutex_lock(&lk);
 	AceService *c = NULL;
-	if (b_clone_db(&c, svc, (int)n) == 0) {   /* (a second one: the first freed, unless chr points into it; R7) */
+	if (b_clone_db(&c, svc, (int)n) == 0) {   /* (replace prior db, unless chr currently points into it) */
 		if (chr) b_free_db(c, (int)n);
 		else {
 			if (db) b_free_db(db, (int)ndb);
@@ -1135,7 +1131,7 @@ static char inbuf[8192];
 static int inlen, in_eof, ann_now;
 static struct { char mid[48], text[100]; int last; } sayq[48];   /* public messages waiting for a link, in parts */
 static int nsayq;
-/* parts under 100 bytes, cut at a space or a UTF-8 boundary; all of a message or none (`unsent MID`; R6) */
+/* parts under 100 bytes, cut at a space or a UTF-8 boundary; all of a message or none (`unsent MID`) */
 static void say_split(const char *mid, char *s, int n) {
 	int n0 = nsayq;
 	while (n > 0) {
@@ -1209,7 +1205,7 @@ static void nap(double secs) {   /* wait, still hearing the app */
 }
 #define WAIT(cond, secs) for (double _e = now_s() + (secs); !(cond) && now_s() < _e && !stop;) pump(), usleep(30000)
 
-static int use_bsa;   /* the Oasis 3: Broadcom's BSA (bsa_server) in place of Amazon's ACE (2026-11-14; below) */
+static int use_bsa;   /* the Oasis 3: Broadcom's BSA (bsa_server) in place of Amazon's ACE (below) */
 static int bsa_write(const unsigned char *d, int n);
 static int bsa_link_up(void);
 static void bsa_link_down(int leave);
@@ -1257,8 +1253,8 @@ static int link_up(void) {
 		if (b_connect(sess, &a, 2 /* balanced */, 0 /* GATT client */, false, 10 /* medium */)) continue;
 		WAIT(conn || (conn_ev != ev && conn_state == 3), 15);
 		if (!conn) { logl("%02X:%02X:…:%02X: no connection", a.a[0], a.a[1], a.a[5]); b_cancel(sess, &a); nap(0.5); continue; }
-		/* Bluedroid discovers a new phone by itself on connecting and holds one GATT command a link: the MTU's answer
-		 * first (it comes after that discovery), then ours (2026-11-08) */
+		/* Bluedroid runs GATT discovery on connect and serializes one GATT command per link, so request MTU first
+		 * (completing after its discovery) before our own discovery. */
 		ev = mtu_ev;
 		b_req_mtu(conn, 517);
 		WAIT(mtu_ev != ev || conn_state == 3, 40);
@@ -1324,16 +1320,15 @@ static void link_down(int leave) {
 	pthread_mutex_unlock(&lk);
 }
 
-/* ---- Bluetooth: Broadcom BSA (the Oasis 3, 2026-11-14): libbsa.so, the client of Amazon's bsa_server; bsa_ble.h ----
- * The Oasis's stack has no ACE: btd and btfd are bsa_server's clients, and so are we (it takes several). The steps, as
- * the probes found them on the Oasis (NOTES 2026-11-14): MgtOpen (its first BleEnable can go unanswered, 109: a new
- * connection answers), BleEnable (one client owns BLE: 0 ours, 203 another's), AppRegister; a scan (DiscStart, LE
- * general, ~5 s: the advertisements' raw AD structures); Connect → OPEN, then CACHE_LOAD, which must be answered (nothing
- * saved) or nothing more happens on the link; Search → the services; GetFirstChar (bitchat's, UUIDs least significant
- * byte first); NotifRegister and the CCCD written; then the MTU (517 asked after discovery: asked at once it dropped the
- * link, and once crashed bsa_server). Writes carry at most 255 bytes (BSA's own limit): a bigger frame goes as
- * bitchat fragments (type 0x20, unsigned, as iOS sends them). The main loop is ACE's: `chr` points at a stand-in while
- * linked and conn_state is 3 once the link is gone. Callbacks come on libbsa's thread. */
+/* ---- Bluetooth: Broadcom BSA (Oasis 3): libbsa.so, the client of Amazon's bsa_server; bsa_ble.h --------------------
+ * The Oasis stack has no ACE: btd, btfd and this helper are all clients of bsa_server. Sequence: MgtOpen (its first
+ * BleEnable can time out with 109; reopening answers), BleEnable (one client owns BLE: 0 ours, 203 another's),
+ * AppRegister; DiscStart (LE general, ~5 s, returning raw AD structures); Connect → OPEN, then CACHE_LOAD (must be
+ * answered with empty cache or the link stalls); Search → services; GetFirstChar (UUIDs LSB-first); NotifRegister and
+ * CCCD write; then MTU 517 after discovery (requesting MTU before discovery can drop the link or crash bsa_server).
+ * Writes carry at most 255 bytes (BSA limit), so larger frames go as unsigned bitchat fragments (type 0x20, matching
+ * iOS). The main loop is shared with ACE: `chr` points at a stand-in while linked and conn_state becomes 3 on drop.
+ * Callbacks run on libbsa's thread. */
 __attribute__((visibility("default"))) unsigned int g_lab126_log_mask = 0;   /* (libbsa reads it from the program: -rdynamic) */
 static struct {
 	pfn_BSA_MgtOpenInit mo_i; pfn_BSA_MgtOpen mo; pfn_BSA_MgtCloseInit mc_i; pfn_BSA_MgtClose mc;
@@ -1349,7 +1344,7 @@ static struct {
 } B;
 static int bsa_load(void) {
 	dlopen("libpthread.so.0", RTLD_NOW | RTLD_GLOBAL);   /* (libbsa uses it without linking it) */
-	void *h = dlopen("/usr/lib/libbsa.so.1", RTLD_LAZY);   /* (RTLD_LAZY: as test-play.c found for glibc 2.20) */
+	void *h = dlopen("/usr/lib/libbsa.so.1", RTLD_LAZY);   /* (RTLD_LAZY required on glibc 2.20) */
 	if (!h) { logl("libbsa: %s", dlerror()); return -1; }
 #define L(v, n) if (!(*(void **)&B.v = dlsym(h, n))) { logl("libbsa.so lacks %s", n); return -1; }
 	L(mo_i, "BSA_MgtOpenInit") L(mo, "BSA_MgtOpen") L(mc_i, "BSA_MgtCloseInit") L(mc, "BSA_MgtClose")
@@ -1589,7 +1584,7 @@ static void bsa_link_down(int leave) {
 	pthread_mutex_unlock(&lk);
 }
 
-/* ---- one helper at a time (R1, 2026-11-09): an older one still running (hung, or its app gone) is ended first, so two
+/* ---- one helper at a time: any previous instance still running (hung, or its app gone) is ended first, so two
  * never share the radio and our keys ------------------------------------------------------------------------------------ */
 #define LOCKF "/tmp/rossini-bitchat.pid"
 static int is_helper(pid_t p) {
@@ -1623,7 +1618,7 @@ static void only_one(void) {
 	if (ftruncate(f, 0) == 0 && pwrite(f, b, (size_t)n, 0) < 0) {}
 }   /* (f stays open: the lock lasts as long as we do) */
 
-/* -W, Bitchat's wipe (2026-11-09, as bitchat's own triple tap): once no other helper runs (only_one ends it, and it sends
+/* -W, Bitchat's wipe (the app's triple tap): once no other helper runs (only_one ends it, and it sends
  * its LEAVE on the way out), our keys are overwritten and deleted. The next start makes new ones: a new peer ID, which
  * phones know nothing of. 0: gone */
 static int wipe_keys(void) {
@@ -1700,8 +1695,7 @@ static int selftest(void) {
 	ok &= nsayq == 2 && strlen(sayq[0].text) < 100 && strlen(sayq[1].text) < 100;
 	n = build_announce(f);
 	ok &= n == 162 || strlen(nick) != 6;
-	/* the review's three holes (2026-11-09) stay closed. 1: fragments claiming another count for the same ID (the
-	 * reassembly used to copy a part never received, from NULL) */
+	/* Security invariants. 1: fragments claiming a mismatched count for the same ID are ignored (no NULL copy) */
 	int ok_fr = 1, ok_id = 1, ok_hs = 1;
 	unsigned char fr[13 + 40];
 	static const int FS[][3] = {{'A', 0, 3}, {'A', 1, 3}, {'A', 2, 3}, {'B', 0, 2}, {'B', 1, 3}, {'B', 1, 2}};
@@ -1745,7 +1739,7 @@ static int selftest(void) {
 	ok_id &= npub == p0;
 	n = as_other(vk, vx, "satoshi", 0x02, "hello again", f), handle_frame(f, n, 0);
 	ok_id &= npub == p0 + 1;
-	/* 3: a stranger's message 1 under the phone's ID: the session goes on (it used to end it) */
+	/* 3: a stranger's message 1 under the phone's ID does not disrupt the established session */
 	Noise *zs = ses_find(pid, 0);
 	nout = 0;
 	rand_bytes(m, 32);
@@ -1772,8 +1766,8 @@ static int selftest(void) {
 	if (l == 64) AS_PHONE(0x10, m, l);
 	ok_hs &= zs && zs->step == 3 && !zs->has_old && nout == 1 && nz_open(&ph, outq[0].d + 30, outq[0].n - 30, pt) == 39;
 	nout = 0;
-	/* 4 (2026-11-12): message 3 with the longest payload a handshake may carry (NZ_PL: 272 bytes hashed; nz_hash's
-	 * buffer was 16 short of it), and one byte more refused with the session kept */
+	/* 4: message 3 with the maximum handshake payload (NZ_PL: 272 bytes hashed with tag) succeeds, and one byte more
+	 * is rejected while keeping the established session */
 	int ok_pl = 1;
 	static unsigned char pl3[NZ_PL];
 	memset(pl3, 'p', sizeof(pl3));
@@ -1806,7 +1800,7 @@ static int selftest(void) {
 	logl("self-test: fragments %s, a borrowed ID %s, a stranger's handshake %s", ok_fr ? "ok" : "FAILED", ok_id ? "ok" : "FAILED",
 	     ok_hs ? "ok" : "FAILED");
 	ok &= ok_fr && ok_id && ok_hs;
-	/* batch A (2026-11-09): S1 timestamps, R5 the phone's clock, S2 session slots, R6 `say MID` */
+	/* Timestamps, phone clock tracking, session-slot eviction, and atomic `say MID` splitting */
 	int ok_ts = 1, ok_clk = 1, ok_ses = 1, ok_say = 1;
 	unsigned char ws[32], wx[32];
 	rand_bytes(ws, 32), x25519_pub(ws, wx), rand_bytes(seed, 32);
@@ -1822,7 +1816,7 @@ static int selftest(void) {
 	ts_bias = 600000, n = as_other(wk, wx, "walker", 0x02, "a sync reply from the future", f), f[11] |= 0x10, handle_frame(f, n, 0);
 	ts_bias = 0, n = as_other(wk, wx, "walker", 0x02, "now", f), handle_frame(f, n, 0);
 	ok_ts &= npub == p1 + 2;
-	/* R5: the phone's clock 10 min ahead of ours: two of its announces make it the mesh's time */
+	/* Phone clock 10 min ahead of ours: two direct announces adopt it as mesh time */
 	ts_bias = 600000;
 	n = as_other(wk, wx, "walker", 0x01, NULL, f), handle_frame(f, n, 0);
 	n = as_other(wk, wx, "walker", 0x01, NULL, f), handle_frame(f, n, 0);
@@ -1831,10 +1825,10 @@ static int selftest(void) {
 	n = as_other(wk, wx, "walker", 0x02, "on the phone's time", f), handle_frame(f, n, 0);
 	ok_clk &= npub == p1 + 3 && llabs((int64_t)get64(f + 3) - (int64_t)now_ms() - 600000) < 2000;   /* ours stamped so */
 	clk_off = 0, clk_n = 0;
-	unsigned char wid[8];   /* S3: walker spoke, its key unproven: a handshake to it is under way */
+	unsigned char wid[8];   /* walker spoke with an unbound key: a verification handshake is under way */
 	sha256(wx, 32, h), memcpy(wid, h, 8);
 	ok_ts &= ses_find(wid, 0) && ses_find(wid, 0)->role == 'i' && peer[peer_find(wid)].asked > 0;
-	/* S2: 20 strangers' message 1s from IDs never announced: the sessions up stay */
+	/* 20 strangers' message 1s from unannounced IDs cannot evict established sessions */
 	for (int s = 0; s < 20; s++) {
 		unsigned char rid[8];
 		rand_bytes(rid, 8), rand_bytes(m, 32);
@@ -1849,7 +1843,7 @@ static int selftest(void) {
 	AS_FROM(rid, 0x10, m, 32);
 	nout = 0;
 	ok_ses &= !ses_find(rid, 0) && ses_find(pid, 0) && ses_find(vid, 0);
-	/* R6: all of a message or none */
+	/* Atomic `say MID`: queue all parts of a message or none */
 	static char big[6000] = "say\tM9\t";
 	for (int s = 0; s < 1000; s++) strcat(big, "word ");
 	nsayq = 0;
@@ -1880,7 +1874,7 @@ int main(int argc, char **argv) {
 	hexid(my_id, me);
 	out("me\t%s\t%s", me, my_fp);
 	if (test) return selftest();
-	fcntl(1, F_SETFL, fcntl(1, F_GETFL) | O_NONBLOCK);   /* (R2: out() buffers what the app hasn't read yet) */
+	fcntl(1, F_SETFL, fcntl(1, F_GETFL) | O_NONBLOCK);   /* (out() buffers what the app hasn't read yet) */
 	int ble_on = 0, gattc_on = 0, beacon_on = 0;
 	use_bsa = ace_load() != 0;   /* (no ACE: the Oasis 3; Broadcom's BSA then) */
 	if (use_bsa) {
@@ -1936,7 +1930,7 @@ int main(int argc, char **argv) {
 			else if (ble_write(q[i].d, q[i].n)) failed = 1;
 		if (!k) nap(0.05);
 	}
-	alarm(10);   /* (the way out can't hang: link_down and deregistering wait on btmanagerd; SIGALRM ends us; R1) */
+	alarm(10);   /* (bound shutdown: link_down and deregistering wait on btmanagerd; SIGALRM ends us) */
 	link_down(1);
 	if (use_bsa) bsa_close();
 	else {

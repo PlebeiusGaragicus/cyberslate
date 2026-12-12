@@ -1,7 +1,6 @@
 /*
- * settings.c — the rows a Settings page is made of (settings.h). Moved here from Apps' launcher 2026-11-15, where an
- * app's page was drawn by a chain of strcmp()s over app ids: each app draws its own now (RApp.settings, rossini.h).
- * Each draws at Y across the page's width and returns the next y.
+ * settings.c — row widgets for Settings pages (settings.h; used by each app's RApp.settings).
+ * Each function draws a row at Y across the page's width and returns the next y.
  */
 #include <stdio.h>
 

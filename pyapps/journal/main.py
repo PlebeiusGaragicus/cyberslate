@@ -1,54 +1,38 @@
 """
-Journal — the CyberSlate's journal (docs/guide/journal.md): entries written here and quick notes (the control center's
-Dream catcher, over whatever is in front; a screenshot's "Journal entry", with its picture). Nothing else: the
-players' bookmarks, which were here from 2026-11-13, are each player's own since 2026-11-29 (the user: "Journal should
-only contain the journal, no more bookmarks"). Python since 2026-11-29, with no C of its own.
+Journal — the CyberSlate's journal (docs/guide/journal.md): written entries, voice memos, and quick notes (the control
+center's Dream catcher, over whatever is in front; a screenshot's "Journal entry", with its picture).
 
-Voice memos are entries too (2026-11-30; the user: "Perhaps now is a good time to join Journal and Voice Memo into
-one app. I'd like to keep the look and feel of the Journal app.. entries that are voice should just have an icon..
-showing the transcription"): a new entry's Voice memo button records through the Bluetooth headset's microphone
-(slate's App.record: a beep in the headset says it listens; Stop ends it), the recording is kept in audio/ and its
-words, by ABVStudio's transcription over Wi-Fi, become the entry's text (what was typed before stays above them). In
-the list a voice entry has a microphone under its time; opened, its player over the first lines of its words (a tap:
-all of them, a page that scrolls). A voice memo's text is not edited (2026-12-02, the user: "I do want to remove the
-ability to edit voice memos"). Voice Memo, the C app of 2026-11-28, is gone: its memos were moved here
-(rossini/migrations/003-voicememo.sh).
+Voice memos are entries too: a new entry's Voice memo button records through the Bluetooth headset's microphone (slate's
+App.record: a beep in the headset says it listens; Stop ends it), the recording is kept in audio/ and its words, by
+ABVStudio's transcription over Wi-Fi, become the entry's text (what was typed before stays above them). In the list a
+voice entry has a microphone under its time; opened, its player sits over the first lines of its words (a tap opens all
+of them on a scrolling page). A voice memo's text is not editable.
 
 The file: journal.jsonl in the app's data folder (app.data: /mnt/us/rossini/journal/ on the Kindle), a line each:
-{"date":"YYYY-MM-DD","time":"HH:MM","text":…[,"image":…][,"audio":NAME,"secs":S[,"heard":1][,"rec":1][,"blank":1]]} (a
-"suggest" from before 2026-12-02, the Assistant's offers, is dropped when its line is next written; heard: its
-words are in the text; rec: being recorded; blank: the transcriber heard no words in it, so it isn't sent again by
-itself: until 2026-11-30 a memo of noise was sent each time Journal opened, for ever). A voice memo is an entry from its first second (2026-11-30, the user:
-"even if the Kindle power ran out in the middle of a 30-minute voice memo"): rossini-mic writes its WAV as it records,
-and an entry still "rec" with no recording going on (a power cut, a crash) is mended when Journal next runs: its
-length from the file, which has all but the last 2 s. Its words come by themselves when Wi-Fi is up, now or when it
-comes back (its page in Apps, hold its tile: "Auto-send for transcription" (it was "Transcribe by itself"), app.json's switch "auto"; the app's sync, which rossini runs when Wi-Fi
-comes up, at the sleep's wakes and from the control center's Sync). Only this app writes it; every change still reads the file
-again, changes its own line (found by what it was) and writes it back whole (another process of it, a sleep's: the
-same way); a line it can't read is kept as it is, and so is a bookmark's line from before (one with "app": not
-shown; tools/migrate-journal-bookmarks.py moves those to their players).
+{"date":"YYYY-MM-DD","time":"HH:MM","text":…[,"image":…][,"audio":NAME,"secs":S[,"heard":1][,"rec":1][,"blank":1]]}
+(heard: its words are in the text; rec: being recorded; blank: the transcriber heard no words in it, so it isn't sent
+again automatically). A voice memo is an entry from its first second so a power loss mid-recording never loses it:
+rossini-mic writes its WAV as it records, and an entry left "rec" with no active recording (a power cut or crash) is
+mended when Journal next runs using the file's length (all but the last 2 s). Its words are fetched automatically when
+Wi-Fi is up (configurable on Journal's page in Apps via "Auto-send for transcription", app.json's switch "auto"; the
+app's sync runs when Wi-Fi comes up, at sleep wakes and from the control center's Sync). Only this app writes the file;
+every change still re-reads it, updates its own line and writes it back whole (another process, e.g. a sleep sync, does
+the same). Unreadable lines and legacy bookmark lines (those with "app") are ignored and preserved untouched.
 
-Voice capture (2026-11-30 evening, docs/proposal-voice-capture.md): the headset's button records over whatever is in
-front, a sheet with a glyph of dots that moves with the voice (2026-12-02), Stop and the words as they come (a piece
-sent at each pause; "stop recording" said stops it). Since 2026-12-04 evening the sheet is laid out as Voice mode's
-call: ‹ Stop at its top (bold, in a pill), your words in a dotted bubble that grows with each piece (a long pause: a
-new bubble), the glyph at its foot; "Recording · 1:20" under the words, its time in tens of seconds. After Stop it is
-saved, the sheet goes and a note says so, with Wi-Fi or without (2026-12-05, the user: "there's little reason to have
-this pop up at all": on Wi-Fi its words come, then the agent's brief, by themselves; the memo's screen has Continue
-with Agent). Until then a card after Stop on Wi-Fi offered Start a conversation, Save voice note and a bin. A voice
-entry plays with the audio players' controls.
+Voice capture: the headset's button records over whatever is in front, showing a sheet with a voice-reactive dot glyph,
+‹ Stop at the top (bold, in a pill), live transcript words in dotted bubbles that grow with each piece (a long pause
+starts a new bubble; "stop recording" stops it), the glyph at the foot, and "Recording · 1:20" under the words (updated
+in tens of seconds). After Stop it is saved, the sheet closes and a toast confirms, with Wi-Fi or without (on Wi-Fi its
+words and agent brief follow automatically). A voice entry plays with the audio players' controls.
 
-Journal is the inbox (2026-12-02, the user: "the journal is basically my inbox … send this to my agent"): an entry
-with words has Share with Agent at its foot, a new conversation with the Agent that begins with them (a call through
-the headset; the chat when there is none). It took the place of Start a conversation and Send to Assistant ("it's
-the same thing"); the Assistant's offers on an entry (a to-do, an event, a reminder: "To sort") went with it: the
-Agent has those tools itself now, and asks before it uses them.
+Journal is an inbox to the Agent: a written entry with words has Share with Agent at its foot (a new Agent chat or voice
+call seeded with its words), and a voice memo with a brief has Chat › to continue from the transcript and synopsis.
 
-List: newest first, each day under a small centred heading; each entry its time on the left (a picture: a small
-framed one) and up to 4 lines. It scrolls under the finger in pops (rossini's scroll view). An entry: its day and
-time (tap: the month), its text; at its foot Share with Agent and a small bin, which asks in a card before anything
-goes (kit.Confirm: the slate's rule for a delete since 2026-12-02); emptied, it's deleted (a voice entry only by the
-bin: its recording goes with it).
+List: newest first, each day under a small centred heading; each entry shows its time on the left (a picture: a small
+framed one) and up to 4 lines, scrolling in pops (rossini's scroll view). An entry shows its day and time (tap: month
+picker), its text, Share with Agent at its foot and a small trash icon in the header that confirms via kit.Confirm
+before deleting; emptying a written entry deletes it (a voice entry is deleted only via the trash icon, removing its
+recording too).
 
 Its inbox (slate's App(inbox=)): {"kind":"entry","text":…[,"date","time"]} files an entry without opening the app (a
 way in for the system, or an agent's tool, that reads nothing of the journal).
@@ -77,19 +61,16 @@ def image_path(name): return os.path.join(journal_dir(), "images", name)
 def audio_path(name): return os.path.join(journal_dir(), "audio", name)
 
 
-# A voice memo's files (2026-12-04, the user: "keep the raw audio for use in transcription" and "tap on a word and jump
-# to that time in the voice memo"): audio/NAME.wav as recorded (since 2026-12-04 not cleaned: what the transcriber hears
-# best, docs/eval-2026-12-04-voice-isolation.md; before then it was the Kindle's cleaned one and the only one),
-# NAME.kindle.wav the same cleaned on the Kindle as it recorded (RNNoise: what is played, as memos always sounded),
-# NAME.words.json its sentences with each word's time (slate.Spoken). (A choice of sounds to hear, with a third cleaned
-# on ABVStudio, lived for an hour: the user, "It's a bad feature.. I honestly hear no difference".)
+# A voice memo's files: audio/NAME.wav as recorded (uncleaned, which the transcriber hears best),
+# NAME.kindle.wav cleaned on the Kindle as it recorded (RNNoise, used for playback), and
+# NAME.words.json holding its sentences with per-word timestamps (slate.Spoken) for tap-to-seek and follow-along.
 def copy_name(name, kind): return name[:-4] + "." + kind + ".wav"
 def words_path(name): return audio_path(name[:-4] + ".words.json")
 def brief_path(name): return brief.path_of(audio_path(name))   # (its brief by the agent: brief.py)
 def memo_files(name): return [audio_path(name), audio_path(copy_name(name, "kindle")), words_path(name), brief_path(name)]
 
 
-def play_path(name):   # the cleaned copy when there is one (a memo since 2026-12-04), else the memo (cleaned already)
+def play_path(name):   # the RNNoise-cleaned copy when present, else the original WAV (older memos stored only one file)
     p = audio_path(copy_name(name, "kindle"))
     return p if os.path.exists(p) else audio_path(name)
 
@@ -114,7 +95,7 @@ class Entry:
         self.audio, self.secs = "", 0.0   # a voice memo: its recording (in audio/), its length
         self.heard = False                # … its words are in the text (the transcript came)
         self.rec = False                  # … being recorded (or cut short: mend())
-        self.redo = False                 # … its words to be fetched again (cut at 4,095 bytes before 2026-11-30)
+        self.redo = False                 # … its words to be fetched again (e.g. legacy transcripts truncated at 4,095 bytes)
         self.blank = False                # … the transcriber heard no words in it (not sent again unless asked)
         self.seen = False                 # … opened since its brief came (until then its row is bold)
         self.orig = None   # its line as read (how a change finds it again)
@@ -140,7 +121,7 @@ def parse(line):
     except ValueError:
         return None
     if not isinstance(d, dict) or not isinstance(d.get("date"), str) or not isinstance(d.get("text"), str): return None
-    if isinstance(d.get("app"), str) and d["app"]: return None   # (a player's bookmark from before: not Journal's, kept in the file)
+    if isinstance(d.get("app"), str) and d["app"]: return None   # (legacy player bookmark line: not Journal's, kept in the file)
     e = Entry()
     e.num = int(d["n"]) if isinstance(d.get("n"), int) and d["n"] > 0 else 0
     e.date, e.text = d["date"][:10], d["text"]
@@ -343,8 +324,8 @@ def wav_secs(path, fix=False):
 def mend(a):
     """Voice memos left "rec" with nothing recording them (the Kindle died, the app crashed): their length from the
     file, its header put right; one with no audio loses it (and goes, if it has no words either). A file still
-    growing (written to in the last 10 s: another process of Journal records it) is left alone. And words cut at
-    4,095 bytes (an entry opened in the editor before 2026-11-30 was saved so): fetched again (redo)."""
+    growing (written to in the last 10 s: another process of Journal records it) is left alone. Transcripts saved
+    truncated at 4,095 bytes by an older editor buffer limit are flagged to be fetched again (redo)."""
     live = a.rec_voice["name"] if a.rec_voice else ""
     for e in load():
         if e.audio and e.heard and not e.redo and len(e.text.encode("utf-8")) == 4095:
@@ -388,8 +369,8 @@ ROW_CHARS = 480   # a row shows at most ENTRY_LINES lines (~45 characters each):
 
 
 def row_text(e):
-    """What a row of the list measures and draws: the text's first ROW_CHARS (#184: a 10-minute memo is ~10,000; every
-    row's whole text was measured as Journal opened), cut at a word so the row's "…" is where it was."""
+    """What a row of the list measures and draws: the text's first ROW_CHARS (long memos are ~10,000 chars, so
+    measuring every row's full text at open would stall), cut at a word boundary for a clean "…"."""
     t = e.text or " "
     if len(t) <= ROW_CHARS: return t
     k = t.rfind(" ", 0, ROW_CHARS)
@@ -407,7 +388,7 @@ class List(kit.ListScreen):
         mend(self.app)
         ensure_numbers()
         self.app.J = load()
-        self.app.after(0.4, self.sync_waiting)   # (after the first frame: #184, the list first, then the work)
+        self.app.after(0.4, self.sync_waiting)   # (after the first frame: draw the list first, then start background work)
         pv = os.environ.get("KAPPS_JOURNAL_OPEN") if self.app.preview else None   # (previews: entry N of the file open)
         if pv and pv.isdigit() and int(pv) < len(self.app.J): open_entry(self.app, self.app.J[int(pv)])
 
@@ -426,7 +407,7 @@ class List(kit.ListScreen):
         J = self.app.J
         return [J[i] for i in sorted(range(len(J)), key=lambda i: (J[i].date, J[i].time, i), reverse=True)]
 
-    def measure(self, items):   # (every row's measures asked at once: its first words, all a row shows: #184)
+    def measure(self, items):   # (batch-measure every row's preview text at once)
         self.app.text_lines_many([(SANS, TEXT_PT, DW - MARGIN - TEXT_X, row_text(j)) for j in items])
 
     def section(self, j): return j.date   # each day under its heading
@@ -515,19 +496,16 @@ def draw_date(d, a, y, date, tm):   # the day (a tap: the month) and the time, a
 
 
 def draw_foot(d, share, bin=True):
-    """An open entry's foot: Share with Agent (an entry with words) and, small and off to the side, the bin (the user,
-    2026-12-02: "The 'Delete this entry' button is too big.. it should have a trash can icon and be smaller (off to
-    the side)"; every entry's is in its header since 2026-12-05: BIN False)."""
+    """An open entry's foot: Share with Agent (an entry with words) and optionally a small trash button off to the
+    side (bin=False when the screen puts its trash icon in the header)."""
     if share: d.small_button(HOT_SHARE, MARGIN, FOOT_Y, SHARE_W, kit.TRASH_H, "Share with Agent")
     if bin: kit.trash_button(d, HOT_DEL, DW - MARGIN - kit.TRASH_W, FOOT_Y)
 
 
 def talk(a, e, ev=None):
-    """Share with Agent (2026-12-04, the user: "shouldn't immediately start a call..
-    it should show text chat or voice mode option, then we should see the (journal 10:30pm x) chip and I should see all
-    the options for a new thread … I want to edit settings before the conversation starts"): a card asks Text chat or
-    Voice mode; either opens the Agent's new thread with the entry as its content (a chip with its ×: the whole text
-    given to the model, as an article is), its options to set, nothing said yet. Until then it began a call at once."""
+    """Share with Agent: a card asks Text chat or Voice mode; either opens a new Agent thread with the entry attached
+    as a content chip (full text given to the model, as an article is) so model and options can be edited before
+    starting."""
     title = "Journal · %s %s" % (a.date_label(e.date), time_label(e.time))
     md = "# %s\n\n%s\n" % (title, e.text.strip())
     key = "journal:" + (e.audio or "%s %s" % (e.date, e.time))
@@ -659,8 +637,7 @@ class EntryScreen(Screen):
             d.hot_plain(HOT_PIC, 0, HEADER_H, DW, DH - HEADER_H)
             return
         title = entry_header(self.e, "Journal") if self.e else "Quick note" if self.quick else "New journal entry"
-        # (no Done: ‹ keeps what was typed; a written entry's bin in the header, as a memo's, 2026-12-05, the user: "it
-        # should be consistent. We don't need a 'Done' button on the top bar, and we should move the trash icon there")
+        # (no Done button: ‹ keeps what was typed; the trash icon sits in the header for consistency with memos)
         if self.e: d.header_n(title, [("trash", HOT_DEL)])
         elif self.can_voice: d.header_n("Note", [("Voice memo", HOT_VOICE)])
         else: d.header(title)
@@ -764,24 +741,19 @@ def underline(d, m, k, x, top, y0, y1):
     for by, (lx0, lx1, bh) in lines.items(): d.hline(x + lx0, x + lx1, top + by - y0 + bh * 0.93, 2.5, BLACK)
 
 
-# the memo's screen (2026-12-05): its words in a box of BOX_LINES lines that reads along; the brief under it
+# the memo's screen: its words in a box of BOX_LINES lines that reads along; the brief under it
 BOX_PT, BOX_LINES, BRIEF_PT = 10.0, 4, 9.5
 TAIL_H = 16.0            # (the words' bubble's tail, under it: d.bubble, the chats')
 HOT_BRIEF, HOT_MORE, HOT_CONT, HOT_MAKE, HOT_READ = 8, 9, 10, 11, 12
 
 
 class VoiceEntryScreen(Screen):
-    """A voice memo, opened (2026-12-02, the user: "there's the player UI at the top.. but we should see a few lines
-    of the transcription.. and when tapped it should open up to a full screen view"; 2026-12-05: the player shrunk to
-    two rows, "playback slider on the left 2/3rd width, move the play and skip buttons onto that same row", the bin in
-    the header, the words' box reading along, the agent's brief under it). Top down: the header (‹, Voice memo, the
-    bin: a card asks), its day and time (a tap: the month), the players' controls (kit.Player compact), its words in a
-    box (BOX_LINES lines; while it plays the sentence heard is underlined there and the box turns a page when it runs
-    past its last line; a tap anywhere on the box opens them all, WordsScreen, where a tap on a sentence plays from it:
-    the box itself never seeks), then the brief (brief.py: its kind and title, its points, the drafts, an answer and
-    its sources; Read it all › when longer than the room) and Continue with Agent (the Agent's chat begun with the
-    voice-memo skill, the words and the brief as its answer). With "Agent brief" off: Share with Agent at the foot, as
-    before. Nothing here is typed: a memo's words are what was said."""
+    """A voice memo, opened. Top down: the header (‹, Journal · #N, trash icon that confirms via a card), compact
+    playback controls (kit.Player compact: slider with play/skip on the same row), its words in a dotted bubble
+    (BOX_LINES lines; while playing the spoken sentence is underlined and the box flips pages to follow; tapping the
+    bubble opens WordsScreen for the full text and tap-to-seek), then the agent synopsis (brief.py: Read button,
+    Chat › to continue with the Agent, and "Continue reading ›" when longer than the room). With "Agent brief" off:
+    date/time and Share with Agent at the foot. Nothing here is typed: a memo's words are read-only."""
     name = "journal_memo"
 
     def __init__(self, app, entry):
@@ -817,12 +789,9 @@ class VoiceEntryScreen(Screen):
     def tops(self): return line_tops(self.app, self.box_w(), memo_md(self.e), BOX_PT)[0]
 
     def view(self):
-        """What the words' box shows: (markdown, its first line's top, the bottom, underline, the sentence heard). The box shows BOX_LINES
-        lines from i0, the sentence heard underlined; it turns its page to keep the word heard in sight (2026-12-05
-        evening, the user: "as long as we can get it to accurately switch views such that long sentences update then
-        it's fine - just like a page turn"). The pages are fixed, BOX_LINES lines each, and the box shows the one the
-        word heard is on (the user, later: "it's a page turn, not a line scroll": it used to start at a sentence's
-        first line, and moved by a line or two)."""
+        """What the words' box shows: (markdown, its first line's top, the bottom, underline, the sentence heard).
+        The box shows fixed pages of BOX_LINES lines each, underlining the sentence being spoken and flipping to the
+        page containing the current word so it turns like a page rather than scrolling line by line."""
         a, e, bw = self.app, self.e, self.box_w()
         md = memo_md(e)
         tops, total = line_tops(a, bw, md, BOX_PT)
@@ -841,10 +810,7 @@ class VoiceEntryScreen(Screen):
         # on the same page is drawn again, its underline moved)
 
     def draw(self, d):
-        # (2026-12-05 evening, the user: "remove the top row with 'Date' and the voice memo title... move the title to
-        # the top bar replacing 'Voice memo' and allow it to flow into '...'": the brief's title in the header, cut
-        # with … by the bin; its day and time at the head of the brief's box. The words in the chats' dotted bubble,
-        # the brief in a solid box)
+        # Header shows Journal · #N and the trash icon; the words sit in a dotted bubble, with the synopsis below.
         a, e = self.app, self.e
         d.clear(WHITE)
         d.header_n(entry_header(e, "Voice memo"), [("trash", HOT_DEL)])
@@ -889,10 +855,8 @@ class VoiceEntryScreen(Screen):
         a, e = self.app, self.e
         x, w, foot = MARGIN, DW - 2 * MARGIN, FOOT_Y
         b = load_brief(e.audio)
-        # (under a rule, its heading with Continue with Agent beside it, then the brief the full width; cut where the
-        # screen ends, "Continue reading ›" in the corner: 2026-12-05 evening, the user: "I don't want the assistant
-        # summary to be in a box … # Agent synopsis (Continue with Agent >) … Continue reading > (small along the
-        # bottom right)")
+        # Under a rule: "Agent synopsis" with Read and Chat › beside it, then the brief full-width (not boxed),
+        # clipped at the bottom of the screen with "Continue reading ›" in the bottom-right corner.
         d.hline(x, x + w, y - 6, 1.5, LIGHT)
         if brief.ready(b):
             cw, rw, gap, by = 180, 152, 12, y + 6
@@ -962,9 +926,8 @@ class VoiceEntryScreen(Screen):
 
 
 def continue_chat(a, e):
-    """Continue with Agent (2026-12-05, the user: "open up a chat with the `/voice-memo` skill, then our transcription,
-    then the agent reply.. and we can just continue the conversation"): the Agent's chat begun with the memo's words
-    and the brief as its answer, on the Studio's default model; the next question the user's."""
+    """Continue with Agent: opens an Agent chat seeded with the `/voice-memo` prompt, the memo's transcript, and the
+    brief as the first assistant reply on the Studio's default model, ready for the next question."""
     b = load_brief(e.audio)
     if not brief.ready(b): return
     a.logm("journal: continued with the Agent (%s)" % e.audio)
@@ -1119,10 +1082,9 @@ class BriefScreen(kit.ArticleScreen):
 class WordsScreen(kit.ListScreen):
     """All of a voice memo's words, a page that scrolls under the finger (the rows: the text cut at its lines'
     tops, app.rich_cuts). ‹ or a swipe right: back to the memo, which plays on meanwhile.
-    With its words' times (NAME.words.json; 2026-12-04, the user: "tap on a word and jump to that time in the voice
-    memo", and the sentence heard underlined as it plays): a tap on a word plays from it; while it plays the sentence
-    being heard is underlined and kept in view; the header's Pause / Play. The words shown are the entry's text, each
-    matched to the timed words (difflib: what was typed with it, or words told apart, just have no time of their own)."""
+    With word timestamps (NAME.words.json): tapping a word jumps playback to that time, while playing the active
+    sentence is underlined and kept in view, and the header offers Pause / Play. Displayed words come from the
+    entry's text matched to timed words via difflib (typed prefixes or mismatched words simply have no timestamp)."""
     name, row_hot = "journal_words", False
     PT, STEP = 12.0, 150.0
     HOT_PLAY, HOT_TEXT0 = 9, 100
@@ -1218,15 +1180,12 @@ class WordsScreen(kit.ListScreen):
         a.redraw(RD_FAST)
 
 
-# ---- a voice memo being recorded: a sheet with the voice's glyph, Stop and the words as they come ---------------------
-# (2026-11-30, the user: "The recording screen has nothing else on it", a sheet over what was in front "the edges
-# blurred", the words at each pause, "stop recording" said ends it; then "Save as" with "Start a conversation")
+# ---- a voice memo being recorded: a sheet over what was in front with the voice glyph, Stop and live words -----------
 REC_H = 110.0
 HOT_REC, HOT_CANCEL, HOT_STOP = 1, 2, 3
-# your words as they come (2026-12-04, the user: "it would be nice to see my snippets after they come back with words in
-# speech bubbles, like my prompts do in agent chat mode", "the user's speech bubble grow new words instead of having
-# separate bubbles.. but long pauses get whole new bubbles"): the chats' dotted bubble, the newest at the foot over the
-# glyph; a piece whose words start LONG_PAUSE ms or more after the last one's ended begins a new one
+# Live transcript words appear in dotted speech bubbles (matching agent chat), newest at the foot above the glyph:
+# each incoming piece appends to the active bubble unless its first word starts at least LONG_PAUSE ms after the
+# previous piece ended, which starts a new bubble.
 LONG_PAUSE = 3000
 BUB_PT, BUB_PX, BUB_PY, BUB_TAIL, BUB_GAP = 11.0, 18.0, 10.0, 16.0, 14.0
 
@@ -1276,10 +1235,10 @@ def draw_bubbles(d, a, bubs, out, x, top, w, bottom):
 
 class VoiceScreen(kit.SheetScreen):
     """The recording (JournalApp.voice_start as it opens; the headset says "Recording..."), a sheet (kit.SheetScreen):
-    the voice's glyph, Stop, what it is doing, the words so far. Stop, the headset's button, the power button or "stop
-    recording" said end it, nothing else (a swipe right, a tap beside it, the swipe up home: nothing, 2026-12-05);
-    then it is saved and the sheet goes, a note saying so (JournalApp.voice_on). UNDER: the entry it was started from (Journal's +: what was typed there goes
-    first in its text); None: the headset's button, over whatever was in front."""
+    the voice's glyph, Stop, status/elapsed time, and the words so far. Only Stop, the headset's button, the power
+    button or saying "stop recording" ends it (stray swipes and taps beside the sheet are ignored); then it is saved
+    and the sheet closes with a toast (JournalApp.voice_on). UNDER: the entry it was started from (Journal's +: what
+    was typed there goes first in its text); None: the headset's button, over whatever was in front."""
     name, ticks, title = "journal_voice", True, "Voice memo"
 
     def __init__(self, app, under):
@@ -1294,8 +1253,8 @@ class VoiceScreen(kit.SheetScreen):
         else: self.app.voice_start("", *now_stamp())
 
     def tick(self):
-        """Each second: the words' next piece looked for; the time recorded said again when its tens of seconds change
-        (2026-12-05, the user: "Recording · MM:SS" and "update the seconds every 10s"), that line alone refreshed."""
+        """Each second: check for the next live transcript piece and update "Recording · MM:SS" every 10 seconds,
+        refreshing only that status line."""
         a = self.app
         a.live_step()
         v = a.rec_voice
@@ -1341,8 +1300,8 @@ class VoiceScreen(kit.SheetScreen):
 
     def state(self): return self.app.rec_voice["state"] if self.app.rec_voice else "idle"
 
-    def back(self):   # ‹, a swipe right, Cancel: out of it when nothing records; while it records, nothing (2026-12-05,
-        # the user: no stray gesture may end a recording: Stop, the headset's button, the power button, "stop recording")
+    def back(self):   # ‹, swipe right, Cancel: close when idle/error; ignored while recording so no stray gesture
+        # stops a recording (only Stop, the headset button, the power button, or saying "stop recording" ends it)
         a, st = self.app, self.state()
         if st in ("idle", "err"): a.rec_voice = None; a.pop(); return
 
@@ -1379,9 +1338,10 @@ def can_hear(a):
 
 
 def pending(a, J=None):
-    """Voice memos whose words haven't come (and aren't on their way), or whose words have no times yet (a memo from
-    before 2026-12-04: sent once more for them, its words kept): its times' file missing, looked for, not read (#184:
-    reading every memo's times, ~45 KB of JSON each, took ~0.4 s of Journal's opening). J: the entries as read already."""
+    """Voice memos whose words haven't come (and aren't on their way), or whose word timestamps are still missing
+    (older memos transcribed without word times are re-sent once for timestamps while keeping their text): only
+    checks existence of the times file rather than reading it (~45 KB JSON per memo would stall opening). J: entries
+    already loaded."""
     return [e for e in (load() if J is None else J) if e.audio and not e.blank and not e.rec and e.audio not in a.transcribing
             and not a.live_busy(e.audio) and (not e.heard or not os.path.exists(words_path(e.audio)))]
 
@@ -1552,7 +1512,7 @@ class JournalApp(kit.App):
         if ok and old:   # (a memo that had its words: only their times were asked for; its words stay as they are)
             self.logm("journal: the times of %s's words: %d sentences" % (name, len(sents or [])))
             if not sents and not text: save_words(name, [])   # (no words in it at all: not asked again; words with no
-            # times (the transcriber's plain JSON, as on 2026-12-04 before ndjson) are asked for again at the next sync)
+            # timestamps—e.g. a plain JSON response without word times—are asked for again at the next sync)
             self.after_change(name)
             return
         asked = name in self.asked
@@ -1592,11 +1552,11 @@ class JournalApp(kit.App):
                     if isinstance(s, (VoiceEntryScreen, WordsScreen)) and s.e.audio == name: s.e = x
             self.redraw(RD_FAST)
 
-    # ---- the words at each pause, while it records (2026-11-30, the user: "Perhaps every break can auto send for
-    # transcription"): each second the recording's new part is looked at (slate.wav_*); a pause of 1 s after some
-    # speech, of 0.6 s once 25 s have gone by, or the quietest 0.1 s once 90 s have, ends a piece, sent at once; the
-    # pieces' words, in order, are the memo's (its last piece sent at Stop: the words a few seconds after). Offline or
-    # off, or a piece that failed: the whole recording instead, after Stop. "Stop recording" said at a piece's end stops it.
+    # ---- live transcription at each pause while recording: each second the new audio is scanned (slate.wav_*);
+    # a pause of 1 s after speech, of 0.6 s once 25 s have elapsed, or the quietest 0.1 s once 90 s have, cuts a
+    # piece and sends it immediately. The pieces' words in order form the memo's text (the final piece is sent at
+    # Stop). If offline, disabled, or any piece fails, the whole recording is sent after Stop instead. Saying
+    # "stop recording" at the end of a piece stops the recording.
     QUIET = 1500   # a 0.1 s block whose loudest sample is under this is quiet (the memo is cleaned: silence is near 0)
 
     def live_busy(self, name):
@@ -1722,7 +1682,7 @@ def take_image(a, name):
 
 def file_inbox(a):
     """What the system handed Journal (slate's App(inbox=)): an entry of text ({"kind":"entry","text":…}), filed into the
-    file as it is now. Anything else isn't Journal's (a player's bookmark from before 2026-11-29): taken out of the way."""
+    file as it is now. Anything else (such as legacy player bookmarks) isn't Journal's and is discarded."""
     items = a.inbox_items()
     if not items: return
     lines = read_lines()

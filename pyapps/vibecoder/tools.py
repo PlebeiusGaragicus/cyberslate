@@ -1,12 +1,11 @@
 """
-tools.py — the file tools the coding agent works with (2026-11-30, docs/proposal-vibe-apps.md).
+tools.py — the file tools the coding agent works with.
 
-The user: "we need `read` `write` `edit` and `ls`, perhaps `grep` and `find` as well... these are the basic tools that
-`pi` has and I think open models are trained in Pi's harness. Yes, we'll skip a `bash` tool. But, I think the closer we
-can mimick the `pi` harness the better." So the six tools have pi's names, pi's parameters, pi's limits and pi's
-notices ("[Showing lines 1-2000 of 2400. Use offset=2001 to continue.]"); their descriptions say what pi's say, in our
-words (github.com/badlogic/pi-mono, packages/coding-agent/src/core/tools, read 2026-11-30). There is no bash: the
-agent can read, and write one app's files, and nothing else. `check` is ours (builder.py adds it).
+The six tools (`read`, `write`, `edit`, `ls`, `grep`, `find`) follow the `pi` coding-agent harness
+(github.com/badlogic/pi-mono, packages/coding-agent/src/core/tools) because open models are trained on its names,
+parameters, limits, and notices ("[Showing lines 1-2000 of 2400. Use offset=2001 to continue.]"); their descriptions
+match pi's semantics in our own words. There is no bash tool: the agent can read and write one app's files, and
+nothing else. `check` is ours (builder.py adds it).
 
 What the agent sees is a small tree of its own (Space), not the Kindle's:
 

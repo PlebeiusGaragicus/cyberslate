@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/bookmaker-test.py — Deterministic tests for the v2 compiler-pipeline lesson builder (bookmaker.py) and
+tools/bookmaker-test.py — Deterministic tests for the compiler-pipeline lesson builder (bookmaker.py) and
 typed Thinking Pause support in pyapps/academy/talk.py & main.py.
 """
 import json
@@ -629,7 +629,7 @@ def test_tier3_worked_examples_and_scenes():
 
 
 def test_ai_hook_ban_and_cliffnotes(book: bm.Book, idx: bm.BookIndex):
-    # 1. Verify Ticket #208 AI-hook cliché ban catches cheesy hooks without false-positives on normal prose
+    # 1. Verify AI-hook cliché ban catches cheesy hooks without false-positives on normal prose
     for bad in (
         "Picture this. You have a job interview coming up.",
         "It is 9:47 on a Tuesday night at the neighborhood rec center.",

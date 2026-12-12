@@ -3,8 +3,7 @@
  * paragraphs with bold and code, lists, quotes, code blocks, tables (as rows),
  * rules. Links show their text, images and web addresses a short stand-in,
  * Nostr mentions the person's name. Characters the fonts don't have (emoji) are
- * left out. The Nostr reader uses it, and so will anything else that shows
- * articles (the planned newsletter Inbox).
+ * left out. Used for articles, chat transcripts, and any other rich-text screen.
  */
 #ifndef KAPPS_RICH_H
 #define KAPPS_RICH_H
@@ -23,8 +22,8 @@ typedef struct {
 	const char *(*image)(const char *url, int *w, int *h);
 	/* a quoted note (nostr:note1… / nevent1…) by id: its author and text, 0 = found */
 	int (*quote)(const char *id_hex, const char **who, const char **text);
-	/* the type (2026-12-03, kit.ArticleScreen's Aa; 0 each: as before): serif fonts, lines LH × spacing apart (0: 1.18),
-	 * lines that wrap justified */
+	/* typography options (0 = default: sans, ragged, 1.18 spacing): serif faces, justified wrapped lines,
+	 * line height = LH × spacing */
 	int serif, justify;
 	double spacing;
 } RichOpts;

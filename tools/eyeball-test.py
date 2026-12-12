@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/eyeball-test.py — Eyeball (rossini/pyapps/eyeball, Python since 2026-11-29) by real touches on the Mac: Start
+tools/eyeball-test.py — Eyeball (rossini/pyapps/eyeball) by real touches on the Mac: Start
 draws a puzzle, a drag moves the square through the layer (rossini's drag frames: the app hears their times), the
 lift flashes once, Done scores it, Next goes on, a whole game of 21 ends in the results with the best kept.
 Usage: python3 -I tools/eyeball-test.py [BUILD_DIR/rossini-host]

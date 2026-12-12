@@ -2,8 +2,7 @@
 
 The whole contract, with the app to copy: `rossini/src/apps/example/app_example.c` ("Tally", ~110 lines, no tile:
 `rossini example`). It is built, drawn and tap-tested with everything else (`tools/example-test.py`), so it stays true.
-Written 2026-11-15 on the user's note asking for "a well-defined starting point" for a new application.
-An app can also be written in Python (since 2026-11-29): `docs/writing-a-python-app.md`, the same screens and rules.
+Apps can also be written in Python (`docs/writing-a-python-app.md`) using the same screens and rules.
 
 What this is not: there are no classes and no event bus. It is C, one process, one loop. An app is a row in a table
 and a few functions the loop calls. That is the SDK; the pieces below are all of it.
@@ -40,7 +39,7 @@ Screen example_screen = {.name = "example", .enter = ex_enter, .draw = ex_draw, 
 | `.overlay`, `.area`, `.blur` | a card over the screen below | a question or choice card sets `.blur = 1` |
 
 `push(&screen)` / `pop()` move between screens. `header("Title", NULL, 0)` draws the bar with Back (`HOT_BACK`) and
-the status box. No swipe goes back (ticket #183, 2026-12-05): Back is the header's ‹ (and ✕), and the swipe up from
+the status box. No swipe goes back: Back is the header's ‹ (and ✕), and the swipe up from
 the bottom edge goes home.
 
 ## Buttons and the three rules
@@ -49,10 +48,9 @@ the bottom edge goes home.
 - **A press inverts the button's own shape.** Draw an outline (a `ring`, a `round_frame`) and give `hot` the same
   rectangle and radius. A touch area bigger than what's drawn: `hot_shape(id, touch…, drawn…, r)`. Never a `hot`
   larger than the button, never one over a picture (`hot_plain`: no feedback).
-- **No single-tap delete.** Anything that deletes or resets asks first, in a popup card (blurred behind) whose Delete
-  is not where the finger was: since 2026-12-02 the rule (AGENTS.md). The older way, still in most screens and in the
-  example's Reset until they are moved over: the button arms on the first tap ("Tap again to …") and acts on the
-  second; any other tap disarms.
+- **No single-tap delete.** Anything that deletes or resets asks first in a popup card (blurred behind) whose Delete
+  button is not under the finger (`AGENTS.md`). (Some existing screens and the example's Reset still arm on the first
+  tap — "Tap again to …" — and act on the second, with any other tap disarming; new screens must use a popup card.)
 - **Popups blur what's behind** (`.blur = 1`), except live panels.
 
 ## State and settings files
@@ -89,7 +87,7 @@ Rows: `setting_section`, `setting_row` (name … value ›), `setting_switch`, `
 3. A tap test: copy tools/example-test.py (`Slate(app)`, `tap`, `type`, `shot`, `logged`); check files and log lines.
 4. `BUILD_DIR=… tools/check.sh`: both builds, every screen against the base, Bitchit's screens, every tap test.
 5. Its guide page: `docs/guide/src/ID.md` (prose with `> app`, `> tap`, `> shot` lines), `python3 -I tools/guide.py ID`.
-6. README's map: one line for each new file. NOTES.md: what was learned.
+6. README's map: one line for each new file.
 
 ## Shared with Bitchit
 
@@ -97,10 +95,9 @@ A file in `CHIT_FILES` (tools/build-rossini.sh) is also built into the credit ch
 in that list: keep it so. If an app needs a change in a shared file, the CyberSlate-only behaviour goes behind a
 setting its `prog_init` sets (as `kb_caps_keys`), never a check of the program's name; then `tools/shots-chit.sh`.
 
-## What is shared today, and what is still copied
+## Shared helpers vs. per-app code
 
 Shared: screens, hots, the pager and `Scroller`, the keyboard and editor, `apps_field` (one typed line), the date
 picker, the players' transport and sleep screen (`player_ui.h`), Settings rows (`settings.h`).
-Still copied between apps, to be made shared (docs/open-work.md, section E): the confirm card, back handling, empty
-states, the chat view (three copies), the row list and the title + notes form (two each), JSONL stores (four).
-Until then: copy from the app named there, and say so in a comment.
+Not yet factored into shared helpers (currently duplicated across apps): the confirm card, back handling, empty
+states, the chat view, the row list and title + notes form, and JSONL stores.

@@ -22,7 +22,7 @@
  * by length; cost = SW_LOC x mean distance between them (in keys) + SW_COVER x
  * sum over letters of (how far the path passes from the key - 0.4 key)^2 +
  * SW_LAMBDA x rarity. Candidates start within SW_END keys of the path's start
- * and end within SW_END of its end. Tuned on 14 real PW2 swipes (13 right).
+ * and end within SW_END of its end.
  */
 #include <ctype.h>
 #include <fcntl.h>
@@ -51,7 +51,7 @@
 #define FIRST_MAX 4.5   /* the first letter's key must be within ~1.5 keys of the first touch */
 #define USER_FREQ 50000 /* a word the user taught: fairly common */
 #define SW_N 32
-/* swipe weights: variables so `kapps dict-eval` can try others (env DICT_SW_LOC etc.) */
+/* swipe weights: variables so `rossini dict-eval` can try others (env DICT_SW_LOC etc.) */
 static double SW_LOC = 4.0, SW_COVER = 0.75, SW_LAMBDA = 0.25, SW_END = 1.2;
 static double SW_ENDW = 0.5, SW_ORDER = 1;   /* end precision; letters covered in order */
 static double SW_DTW = 3, SW_SHAPE = 1;   /* elastic matching band; shape weight */
@@ -103,10 +103,10 @@ static void load_file(const char *p, unsigned fixed) {
 }
 static void user_path(char *p, size_t n) { snprintf(p, n, "%s/dict/user.txt", kapps_home); }
 
-/* ---- the list as loaded, kept on the storage (the user, 2026-10-30: store what's computed, don't redo it on every
- * open). KAPPS_HOME/cache/dict.bin holds the sorted entries and their strings with the size and time of en.txt and
- * user.txt; the next load maps it as it is (no parsing, no sorting: ~1 s of CPU on the Kindle Basic 2024) unless a
- * list changed since (a learned word rebuilds it once). */
+/* ---- cached dictionary on storage ---------------------------------------------------------------------------
+ * KAPPS_HOME/cache/dict.bin stores the sorted entries and strings along with the size and mtime of en.txt and
+ * user.txt; subsequent loads mmap it directly (saving ~1 s of parsing and sorting on the Kindle Basic 2024) unless a
+ * source list changed (a learned word rebuilds the cache once). */
 #define CACHE_MAGIC "kdict-1"
 typedef struct { char magic[8]; uint32_t n, pool; int64_t en_size, en_time, user_size, user_time; double lnmax; } CacheHead;
 typedef struct { uint32_t w, k, freq, klen; } CacheRec;   /* offsets into the strings */
@@ -205,8 +205,8 @@ int dict_load(void) {
 	if (!loaded) loaded = 1, load_now();
 	return dict_ready() ? nents : 0;
 }
-/* the same on a thread of its own (the PW2 takes ~0.6 s): a screen opens without waiting for it, and until it's
- * there the keyboard just doesn't suggest or correct (the user, 2026-10-30: apps open faster) */
+/* Load on a background thread so screens open immediately; until dict_ready() is true, the keyboard omits
+ * suggestions and autocorrection. */
 static void *loader(void *arg) {
 	(void)arg;
 	load_now();
@@ -444,7 +444,7 @@ static double swipe_cost(const Entry *en, int full, double limit) {
 }
 
 int dict_swipe(const double *x, const double *y, const double *t, int n, DictCand *out, int max) {
-	(void)t;   /* (time-weighted resampling was tried on FUTO's data: worse) */
+	(void)t;   /* arc-length resampling outperforms time-weighted resampling */
 	if (n < 2 || !dict_ready() || max < 1) return 0;
 	keys_once();
 	resample(x, y, n, rx, ry);
@@ -507,7 +507,7 @@ void dict_learn(const char *word) {
 	logm("dict: learned \"%s\"", w);
 }
 
-/* ---- kapps dict-bench [RING]: timings without a screen (over SSH) ------------------------------------------ */
+/* ---- rossini dict-bench [RING]: timings without a screen (over SSH) ---------------------------------------- */
 int dict_bench_main(int argc, char **argv) {
 	kapps_dir = env_or("KAPPS_DIR", "/mnt/us/kapps");
 	kapps_home = env_or("KAPPS_HOME", "/mnt/us/kapps");
@@ -557,7 +557,7 @@ int dict_bench_main(int argc, char **argv) {
 	return 0;
 }
 
-/* ---- kapps dict-eval FILE: swipe accuracy on recorded swipes (tools: FUTO's dataset, our logs) ---------- */
+/* ---- rossini dict-eval FILE: swipe accuracy on recorded swipes (tools: FUTO's dataset, our logs) -------- */
 static double env_d(const char *n, double d) {
 	const char *v = getenv(n);
 	return v && *v ? atof(v) : d;

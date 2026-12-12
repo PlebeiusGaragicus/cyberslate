@@ -1,28 +1,24 @@
 /*
- * powermenu.c — the power button, the CyberSlate's (2026-11-16, tickets #72, #73; the user: "We already capture the
- * power button while listening … why don't we just do that **all the time**"). What a press does is Apps › Settings ›
- * Button's (app_button.c, button_mode):
- *   Power button sleeps      a press sleeps the Kindle (powerd's own until 2026-11-21; ours now, the same effect)
- *   Power button shortcuts   one press: the shortcuts (below); two (within TAP2_MS): the Kindle sleeps
- * Held in both modes whenever the app is up and awake (2026-11-21, docs/plan-power.md step 2: one timer, awake.c's; in
- * "sleeps" powerd's screenSaverTimeout was a second one): powerd's preventScreenSaver (shell.c powerkey_take: powerd
- * ignores the button; the HAL's powerButtonPressed still comes, as `powerkey` lines, to power_tap). A press while the
- * shortcuts or the screenshot is up closes them. A hold is Amazon's restart menu (shell.c tells it apart).
- * While a player plays (Podcasts/Audiobooks/Storytime, Listen, Pink Noise) or its sleep screen is up, a press is
- * theirs in both modes, as before: its pseudo-sleep (the player's LOCK), and back. Paused: the shortcuts.
- * The press that woke it (its HAL event comes before power 0: asleep, then WOKE_MS more) is no tap.
- * Asleep: the hold let go (player_sleep_kindle), taken again at the wake (powerkey_rehold). Held, powerd never sleeps the
- * Kindle when it's left alone: awake.c does (the one sleep setting; this file's idle sleep went there 2026-11-21).
+ * powermenu.c — CyberSlate power-button handler and Shortcuts overlay. Press behavior follows Settings › Button
+ * (app_button.c, button_mode):
+ *   Power button sleeps      a press sleeps the Kindle
+ *   Power button shortcuts   one press opens Shortcuts (below); two within TAP2_MS sleep the Kindle
  *
- * THE SHORTCUTS (the user, the third shape of the day: "These should be near the bottom of the screen: [Home]
- * [Screenshot] / [pwr][ Sleep|V] <- down arrow to show options for sleep screen and changes the currently active one.
- * [pwr] is a power button icon that throws up a popover so we can get reset and shut down options"): a card at the
- * foot, the screen blurred above it. Home (Apps, as ✕ does), Screenshot (the screen under the card, then its options:
- * screenshot.c), ⏻ (a popover: Restart, Turn off, each asked again), Sleep (the sleep screen's name under it) and its ▾
- * (the sleep screens' cards above the rows: a tap chooses one and folds them away). Over the lock a press sleeps the
- * Kindle again (no shortcuts there: the user, "this is wrong"); the card keeps its lock-safe shape (⏻ and Sleep) in case. A
- * tap above the card, a swipe down, the power button or MENU_IDLE_MS untouched: closed. (Earlier the same day: a full
- * screen with a slide down the right to sleep, then a card at the top; a Screenshot mode for the press itself.)
+ * The power button is captured in both modes whenever our app is up and awake via powerd's preventScreenSaver
+ * (shell.c powerkey_take), so awake.c owns the sole idle-sleep timer while HAL powerButtonPressed events still arrive
+ * as `powerkey` lines to power_tap. A press while Shortcuts or Screenshot is open closes it. A long hold still opens
+ * Amazon's restart menu (distinguished by shell.c).
+ * While audio is playing (Podcasts/Audiobooks/Storytime, Listen, Pink Noise) or a player's sleep screen is up, a press
+ * toggles the player's pseudo-sleep (LOCK) in both modes; when paused, Shortcuts applies.
+ * The press that wakes the Kindle (arriving before `power 0`, plus WOKE_MS margin) is ignored.
+ * On sleep, the hold is released (player_sleep_kindle) and re-acquired on wake (powerkey_rehold). Idle sleep is
+ * handled by awake.c.
+ *
+ * Shortcuts overlay: a card anchored near the bottom over a blurred screen with Home (returns to Apps), Screenshot
+ * (captures the underlying screen into screenshot.c), ⏻ (popover for Restart and Turn off, each requiring confirmation),
+ * Sleep (showing the active sleep screen name), and ▾ (expands sleep-screen picker cards above the rows). Over the
+ * lock screen, a press sleeps immediately rather than opening Shortcuts (the card also hides Home/Screenshot if shown
+ * over lock). Dismissed by tapping above the card, swiping down, pressing the power button, or MENU_IDLE_MS idle.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,10 +43,9 @@ static void menu_close(void) { while (menu_up()) pop(); }
 static int held_mode(void) { return button_mode() != BUTTON_KINDLE; }   /* (the shortcuts' mode) */
 void power_menu_close(void) { menu_close(); }   /* (rossini.h: awake.c, before any sleep) */
 
-/* the hold: whenever the app is up and awake (Button: Kindle, only while a player wants it). Not let go while our
- * window is covered (2026-11-16, first try on the Kindle: at each wake the sleep screen still covered it, the button
- * went back to powerd, its taps slept and woke the Kindle at random); Amazon's side over us for 2 s closes the app
- * anyway (shell.c's input process) */
+/* Keep the power-button hold whenever our app is up and awake (both Button modes). Do not release it while our window
+ * is covered: on wake the sleep screen briefly covers our window, and releasing the hold there hands the button back
+ * to powerd mid-press; if Amazon's UI covers us for 2 s, shell.c closes the app anyway. */
 void power_hold_sync(void) {
 	if (asleep) return;   /* (let go for the sleep, taken again at the wake) */
 	powerkey_take(1);
@@ -67,25 +62,22 @@ static void power_sleep(const char *why) {
 void power_tap(void) {
 	double t = now_ms();
 	if (asleep || t - woke_at < WOKE_MS) { logm("power button: the press that woke it: nothing"); return; }
-	/* the microphone, if it is on, is let go first (the user, 2026-12-02: "we need to cancel dictation/voice recording
-	 * if the power button is pressed": a press while dictating opened the shortcuts, a screenshot, a ticket, and the
-	 * dictation went on under them into the ticket's text). Dictation: nothing typed. A voice memo: stopped and saved
-	 * (a recording is never thrown away by a press), as the headphones' Play stops it. Then the press does what it does */
+	/* Release the microphone first so recording cannot continue under shortcuts or another screen: active dictation
+	 * is cancelled without inserting text, and a Journal voice memo is stopped and saved (never discarded). */
 	dictate_cancel("the power button");
 	{
 		const char *mic = pyapp_mic_owner();
 		if (mic && !strcmp(mic, "journal")) { logm("power button: a recording is on: it stops, saved"); journal_voice_press(); return; }
 	}
-	/* playing (or its sleep screen up): the player's, whatever Button says (the user: "we need to retain our power button
-	 * to pseudo sleep in podcasts, audiobooks, read along, storytime … while it's playing the 'LOCK' button indicates
-	 * that we can enter pseudo-sleep, no matter our power button setting"); paused: the shortcuts */
+	/* While audio is playing (or the player's sleep screen is up), the power button toggles player pseudo-sleep
+	 * regardless of the Button setting; while paused, normal Button behavior applies. */
 	if (power_player_wants()) { tap_at = -1e9; power_player_tap(); return; }
 	if (!held_mode()) { tap_at = -1e9; power_sleep("the power button"); return; }   /* (Power button sleeps: as the Kindle) */
 	int two = t - tap_at < TAP2_MS;
 	tap_at = two ? -1e9 : t;
 	if (two) { power_sleep("two taps"); return; }
-	if (lock_showing() && !menu_up()) { power_sleep("a press over the lock"); return; }   /* (the user: the shortcuts over
-		the slide to unlock "is wrong": a press there sleeps it again, as the Kindle's own does) */
+	if (lock_showing() && !menu_up()) { power_sleep("a press over the lock"); return; }   /* over the lock screen, a
+		press sleeps immediately rather than opening shortcuts */
 	if (menu_up()) { logm("power button: %s closed", top()->name); menu_close(); return; }
 	if (top() == &status_screen) pop();   /* (never stack power menu and control center on each other) */
 	logm("power button: the menu");

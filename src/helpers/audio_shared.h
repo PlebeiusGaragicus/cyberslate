@@ -1,7 +1,6 @@
 /*
- * audio_shared.h — what rossini-tts (the voice) and rossini-play (the player) have in common, as text (2026-11-12, the
- * cleanup's step 3): each is one file with its own state under `mu`, and these ~200 lines were in both, word for word
- * but for three places (the hooks below). Included three times, where the code stood, with AUDIO_SHARED_PART set:
+ * audio_shared.h — shared code for the libaudioClient helpers (rossini-tts, rossini-play, rossini-noise, rossini-tone),
+ * each with its own static state under `mu`. Included up to four times with AUDIO_SHARED_PART set:
  *
  *   1  say_line (a line to the app, one writer at a time), now_s
  *   2  the lines sent when the audio reaches them (pend_add, pend_flush), wait_until, hold_change; needs mu, cv, HELD,
@@ -13,10 +12,10 @@
  *      a_destroy, gain, and part 3
  *
  * The hooks, defined by the program before part 2:
- *   AUDIO_HOLD_SHIFT(d)   what else moves on by D seconds when a hold ends (the player's segments; the voice: nothing)
- *   AUDIO_STREAM_OPEN     a stream is open to pause or resume (the player: arate; the voice: always)
+ *   AUDIO_HOLD_SHIFT(d)   what else moves on by D seconds when a hold ends (the player's segments; others: nothing)
+ *   AUDIO_STREAM_OPEN     a stream is open to pause or resume
  *   AUDIO_GOING           audio is going out now (out_main looks for the headphones every second then, else every 3 s)
- * A fix here is a fix in both; build both (tools/build-rossini.sh) and have someone listen: nothing on the Mac hears.
+ * Rebuild all audio helpers (tools/build-rossini.sh) after changing this file.
  */
 #if AUDIO_SHARED_PART == 1
 static pthread_mutex_t out_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -86,14 +85,14 @@ static int hold_change(int *flag, int v) {
 	return 0;
 }
 #elif AUDIO_SHARED_PART == 3
-/* ---- Bluetooth's idle disconnect (2026-11-06) ------------------------------------------------------------------
+/* ---- Bluetooth's idle disconnect -------------------------------------------------------------------------------
  * acsbtfd disconnects the headphones 20 minutes after they connect (dynconfig btfd.btpowersave.timeout = 1200,
  * "BtService:PowerSaveTimeout:Disconnecting idle BT") unless a player is active, and it counts only Amazon's playermgr
- * (Audible): our stream didn't count, so Listen went silent mid-book on a walk until a headphone press reconnected.
- * playermgr's LIPC events are D-Bus signals (path /default, interface com.lab126.playermgr) and acsbtfd's
- * subscription doesn't check the sender: dbus-send's playermgrPlaybackStarted sets its playerActive=1 (the timer is
- * off), Stopped sets it back (20 minutes from then). Announced as playing when audio is handed over, stopped on a pause,
- * after 60 s with nothing to play (a stop, the end of the book), and when we exit (quit, EOF, SIGTERM). */
+ * (Audible), not our libaudioClient streams. playermgr's LIPC events are D-Bus signals (path /default, interface
+ * com.lab126.playermgr) and acsbtfd's subscription doesn't check the sender: dbus-send's playermgrPlaybackStarted sets
+ * its playerActive=1 (the timer is off), Stopped sets it back (20 minutes from then). Announced as playing when audio
+ * is handed over, stopped on a pause, after 60 s with nothing to play (a stop, the end of the book), and on exit
+ * (quit, EOF, SIGTERM). */
 static pthread_mutex_t bm = PTHREAD_MUTEX_INITIALIZER;   /* (one announcement at a time; never taken under mu) */
 static void bt_send(int on) {   /* async-signal-safe: fork + execv, a grandchild so nothing is left to reap */
 	pid_t p = fork();
@@ -124,13 +123,12 @@ static void bt_stopped(void) {   /* (mu not held) */
 	if (bt_on) bt_send(0);
 	pthread_mutex_unlock(&bm);
 }
-/* ---- the end (2026-12-01) ---------------------------------------------------------------------------------------
+/* ---- shutdown ---------------------------------------------------------------------------------------------------
  * audiomgrd keeps the stream of a program that exits without audio_destroyStream, mapped and mixed, for as long as
- * audiomgrd runs: 2026-12-01 it held 143 (one a start of a player or a voice since 11-29), each ~0.35% of a core at
- * real-time priority while anything plays: half a core, and the user's podcast was choppy. So every end closes the
- * streams (streams_end, part 4): the command loop's (`quit`, EOF), and a SIGTERM's or SIGINT's too, which is handed to
- * that loop (cmd_read returns 0) and not acted on in the handler, where the mixer can't be called. A loop that
- * doesn't come round in a second (the main thread busy elsewhere): ended as before, the stream left. */
+ * audiomgrd runs: each leaked stream costs ~0.35% of a core at real-time priority while anything plays, so accumulated
+ * leaks starve playback. Every exit path closes the streams (streams_end, part 4): `quit`, EOF, and SIGTERM/SIGINT,
+ * which wake the command loop (cmd_read returns 0) rather than calling the mixer from the signal handler. If the main
+ * loop doesn't exit within 1 s, SIGALRM forces an immediate exit. */
 #include <poll.h>
 static int term_fd[2] = {-1, -1};
 static void end_now(int sig) {   /* (async-signal-safe) */
@@ -196,20 +194,17 @@ static void *buttons_main(void *arg) {
 	}
 }
 
-/* ---- the headphones (2026-11-07) ------------------------------------------------------------------------------
+/* ---- the headphones -------------------------------------------------------------------------------------------
  * The Kindle Basic has no speaker: audiomgrd → acsbtfd → Bluetooth headphones only. With none connected the mixer
- * still takes the audio at its own pace and throws it away, so the Reader underlined sentence after sentence in
- * silence (the user, 2026-11-07: the headphones' battery ran out mid-story). acsbtfd's BTstate (0 off, 1 on, 2
- * connected), read through liblipc (no process a time: a D-Bus call), every second while audio is going out, every 3 s
- * otherwise. None: the audio is held (noout, like a pause that `stop`/`resume` can't undo) and "out 0" goes to the
- * Reader; connected again: "out 1 NAME" and the hold is let go (the Reader has paused by then, so nothing plays until it
- * says resume). Without liblipc nothing is said and nothing is held (as before). */
-/* "Nothing connected" can be wrong (2026-11-30: acsbtfd restarted after the headset was back never hears of it, and
- * BTstate stays 1 with the headset on A2DP; the user: "it says 'No headphones connected' but the bluetooth area of the
- * control center shows connected … It should just work"). So before "out 0" is said, btstack.sh's `step` (next to
- * our bin/) looks: an audio device btmanagerd has connected with BTstate not 2 is put in step (~5 s, the audio held
- * meanwhile), and nothing is said if the headphones are there after it. With nothing connected it takes ~0.2 s. Not
- * more than once in 20 s; without the script, as before. */
+ * still consumes audio at real-time pace and drops it, so without monitoring the app would advance silently. We poll
+ * acsbtfd's BTstate (0 off, 1 on, 2 connected) through liblipc (a D-Bus call, no fork) every second while audio is
+ * going out and every 3 s otherwise. When disconnected, audio is held (noout, which `stop`/`resume` cannot clear) and
+ * "out 0" is sent to the app; when connected again, "out 1 NAME" is sent and the hold clears (the app pauses on
+ * disconnect, so playback stays paused until it sends resume). Without liblipc, nothing is reported or held. */
+/* BTstate can read 1 even when a headset is connected on A2DP (if acsbtfd restarted after the headset reconnected,
+ * it misses the state). Before emitting "out 0", btstack.sh's `step` (next to our bin/) checks btmanagerd and
+ * resyncs an already-connected audio device (~5 s, audio held meanwhile; ~0.2 s when nothing is connected). If the
+ * headphones are back after `step`, no "out 0" is emitted. Rate-limited to once per 20 s; skipped if absent. */
 static void out_step(int wake) {
 	static double last_step, last_wake;
 	double *lastp = wake ? &last_wake : &last_step;
@@ -233,10 +228,9 @@ static void out_step(int wake) {
 	}
 	if (p > 0) waitpid(p, NULL, 0);
 }
-/* out_looked: set (under mu, cv told) once out_main has made its first look, or found no liblipc. liblipc's set-up
- * (glib, D-Bus) beside audio_initializeStream in another thread crashed rossini-tone inside libc (2026-12-03: "warm"
- * at its start, nothing connected: SIGSEGV every time; never with out_main left out). A program that opens a stream
- * the moment it starts waits for it; one that waits for "play" (the player, the voice, the noise) never met it. */
+/* out_looked: set (under mu, cv broadcast) once out_main has made its first check or found no liblipc. Running
+ * liblipc's initial glib/D-Bus setup concurrently with audio_initializeStream on another thread crashes inside libc
+ * (SIGSEGV), so stream opening waits until out_looked is set. */
 static int out_looked;
 static void out_looked_now(void) {
 	pthread_mutex_lock(&mu);
@@ -309,24 +303,23 @@ static void *out_main(void *arg) {
 }
 
 /* ---- set-up ----------------------------------------------------------------------------------------------- */
-/* the mixer stream, 16-bit mono at the voice's rate. After audio_flushStream it takes ~0.8 s more and then refuses
- * (audio_playWaveSamples blocks 3 s, rc 3: tts-bench, 2026-11-04), so a stop closes it and opens a new one */
-/* Bluetooth headphones sometimes stayed silent until their volume was changed (the user, 2026-11-04): a new stream
- * with the headphones' absolute volume out of step. Note audiomgrd's asymmetric LIPC scale (verified 2026-12-10 in
- * audiomgrd @ 0x2646e): get returns 10..80, while set takes 1..8 and multiplies by 10 (clamping any input > 7 to 80,
- * which maps to AlgoRampGain table[155] = 5.0119x / +14.0 dB and hard-clips >40% of samples on full-scale music!).
- * Setting 5 gives OutputStreamVolume=50 -> table[125] = 0.8912x (-1.00 dB): 0% clipping with 1 dB headroom before
- * Speex resampling + SBC. Nudge 4 -> 5 (-i int) whenever a stream opens (in the background: never holds up audio). */
+/* After audio_flushStream, audiomgrd takes ~0.8 s more and then refuses writes (audio_playWaveSamples blocks 3 s,
+ * rc 3), so callers close and reopen the stream on stop instead of flushing. */
+/* Bluetooth headphones can stay silent on a new stream when absolute volume is out of step until volume is nudged.
+ * audiomgrd has an asymmetric LIPC scale (audiomgrd @ 0x2646e): get returns 10..80, while set takes 1..8 and
+ * multiplies by 10 (clamping any input > 7 to 80, which maps to AlgoRampGain table[155] = 5.0119x / +14.0 dB and
+ * hard-clips >40% of samples on full-scale music). Setting 5 gives OutputStreamVolume=50 -> table[125] = 0.8912x
+ * (-1.00 dB): 0% clipping with 1 dB headroom before Speex resampling + SBC. Nudge 4 -> 5 (-i int) whenever a stream
+ * opens (in the background: never holds up audio). */
 static void volume_nudge(void) {
 	if (system("( v=$(lipc-get-prop com.lab126.audiomgrd speakerVolume 2>/dev/null); case \"$v\" in ''|*[!0-9]*) exit 0;; esac; "
 		   "lipc-set-prop -i com.lab126.audiomgrd speakerVolume 4; "
 		   "lipc-set-prop -i com.lab126.audiomgrd speakerVolume 5 ) >/dev/null 2>&1 &") != 0) {}
 }
 #elif AUDIO_SHARED_PART == 4
-/* ---- the clicks (2026-11-13): a short sound for a tap on the screen's play/pause/skip (the user: "when I tap the screen
- * I don't get any audio feedback"), on a second stream of its own (the player's holds ~0.7 s: a click in it comes
- * late), opened at the first and closed after CLICK_IDLE_S without one; at the volume's level (`gain`). Used by
- * rossini-play and rossini-tts (`click play|pause|back|fwd`). ---------------------------------------------------------- */
+/* ---- the clicks: short audio feedback for play/pause/skip taps on a second stream of its own (the main stream
+ * buffers ~0.7 s, which would delay clicks), opened on first use and closed after CLICK_IDLE_S idle; scaled by `gain`.
+ * Used by rossini-play, rossini-tts and rossini-noise (`click play|pause|back|fwd`). --------------------------------- */
 #define CLICK_RATE 44100
 #define CLICK_IDLE_S 10
 static pthread_mutex_t ck_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -398,11 +391,10 @@ static void click_start(void) {
 	pthread_t tc;
 	pthread_create(&tc, NULL, click_main, NULL);
 }
-/* ---- the end: the streams closed (2026-12-01; why: part 3's "the end"). The command loop's last act, before _exit:
- * the clicks' stream and the program's own. The play thread may be inside the mixer with it (audio_playWaveSamples
- * waits there for room): audio_destroyStream takes the stream from audiomgrd all the same (1 ms), and the thread in
- * the mixer then faults on the unmapped buffer (tried on the Kindle: SIGSEGV within 0.7 s), so a fault from here on is
- * the end it would have had anyway, without the core file. */
+/* ---- shutdown: close all streams (see part 3). The command loop's last act before _exit: closes the clicks' stream
+ * and the main stream. The play thread may still be blocked inside audio_playWaveSamples; audio_destroyStream tears
+ * down the stream in audiomgrd anyway (~1 ms), after which the blocked thread faults on the unmapped buffer (SIGSEGV
+ * within ~0.7 s), so SIGSEGV/SIGBUS are routed to end_now to exit cleanly without dumping core. */
 static void streams_end(void) {
 	signal(SIGSEGV, end_now), signal(SIGBUS, end_now);
 	pthread_mutex_lock(&ck_mu);

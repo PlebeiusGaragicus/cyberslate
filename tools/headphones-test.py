@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/headphones-test.py — the headphones' Play (2026-11-13), on the Mac: rossini-host apps, started locked, with a
+tools/headphones-test.py — the headphones' Play, on the Mac: rossini-host apps, started locked, with a
 last played (a seed episode); a Play while locked does nothing, Next does nothing, Play after the unlock opens Podcasts
 with the episode in the player. Usage: python3 -I tools/headphones-test.py [BUILD_DIR/rossini-host]
 """

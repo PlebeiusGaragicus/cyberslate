@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/bt-icon-test.py — the header's Bluetooth rune follows what is connected, at once (status.c's slot, 2026-12-03),
+tools/bt-icon-test.py — the header's Bluetooth rune follows what is connected, at once (status.c's slot),
 on the Mac: rossini-host with btfd's events sent as the radio watcher sends them (`radio 400|401|402`) and the headset's
 as our own stack's watcher does (`headset 1`, KAPPS_HEADSET standing in for its state file).
   on → connected → on: the rune's two dots come and go within half a second, nothing else touched (Apps, a Python app);

@@ -1,9 +1,8 @@
 /*
- * layout.c — the first, greedy typesetting pass: turn a chapter's blocks into
- * positioned words per page. One face per run (regular/bold/mono; italic and
- * Knuth–Plass are phase 4). Left/centre/right and simple justification are done
- * here; drawing is render.c. See docs/proposal-reader.md §3 and
- * docs/understanding-ereaders.md §4.2.
+ * layout.c — greedy chapter typesetting and page drawing: turn a chapter's blocks
+ * into positioned words per page (regular/bold/italic/mono, serif or sans, super-
+ * and subscripts, left/centre/right and simple justification), and draw a page
+ * into the framebuffer.
  */
 #include "reader.h"
 #include "ui.h"
@@ -199,8 +198,7 @@ Layout *layout_chapter(const Chapter *c, const LayoutOpts *o) {
 		int slen = (int)strlen(s);
 		char *tmp = malloc(slen + 1);
 		int tl = 0;
-		/* (an atom is at least a byte of the text: slen + 2 hold them all. A fixed 4096 until 2026-11-15: a longer block,
-		 * a long <pre>, lost its rest) */
+		/* an atom consumes at least one byte of text, so slen + 2 holds even long blocks (such as <pre>) */
 		int acap = slen + 2;
 		Atom *atoms = malloc(sizeof(Atom) * (size_t)acap);
 		int na = 0;

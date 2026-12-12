@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""power-report.py — when the Kindle Basic 2024 was awake, why, and what was odd about it, from its own logs
-(docs/plan-power.md step 1, ticket #82). tools/battery-report.py's day table grown; that tool stays as it is.
+"""power-report.py — when the Kindle Basic 2024 was awake, why, and what was odd about it, from its own logs.
+Extends tools/battery-report.py's day table with session, radio, and oddity analysis.
 
     python3 -I tools/power-report.py --ssh HOST [--days N] [--oddities] [--save DIR]   (fetches with tools/kssh)
     python3 -I tools/power-report.py --dir DIR  [--days N] [--oddities]
@@ -19,14 +19,14 @@ logs/*.txt but touch.txt), and a quoted line names its file.
 
 battery.tsv (battlog.c, a line a minute while not suspended):
     EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP [BT LIGHT IDLE_s HOLD]
-the last four since docs/plan-power.md step 1: BT 0 off / 1 on, nothing connected / 2 connected; LIGHT 0-24; IDLE_s
+the last four optional columns: BT 0 off / 1 on, nothing connected / 2 connected; LIGHT 0-24; IDLE_s
 seconds since the last touch (-1 unknown); HOLD letters P playing, J a job, S SSH, D Stay on, K stay_awake_while,
-L the lock ("-" none). Nine-column lines are read as before. apps.txt lines this reads: "power 1: …" / "power 0: …"
-(asleep / awake), "…: the Kindle sleeps" and "lock: … back to sleep" (who asked), "wifi: …" (wifi_need.c, wifi.c),
-and, once they are written, "awake: N min untouched, nothing playing: held by … | sleeps in M min",
+L the lock ("-" none). Nine-column lines written before those columns existed are still read. apps.txt lines this reads:
+"power 1: …" / "power 0: …" (asleep / awake), "…: the Kindle sleeps" and "lock: … back to sleep" (who asked), "wifi: …"
+(wifi_need.c, wifi.c), and, when present, "awake: N min untouched, nothing playing: held by … | sleeps in M min",
 "hold: NAME on (why)" / "hold: NAME off (why, after DURATION)", "wake: by WHAT (raw)".
 
-Sections: 1 awake sessions · 2 days · 3 Wi-Fi by need (ticket #13) · 4 Bluetooth (ticket #55) · 5 ODDITIES ·
+Sections: 1 awake sessions · 2 days · 3 Wi-Fi by need · 4 Bluetooth · 5 ODDITIES ·
 what these logs could not tell. The oddities and what each keys on:
   awake untouched past the limit     an awake stretch with no touch and nothing playing longer than the limit + 2 min
                                      (touches: IDLE_s; without it, the lines of apps.txt a hand leaves: open …, power
@@ -553,7 +553,7 @@ def held_then(L, a, b):
     for nm, ivs in L.holds.items():
         if nm in ("playing", "Bluetooth", "charger"): continue   # (a radio or the charger doesn't keep it awake)
         if overlap(a, b, [(x, y) for x, y, _, _ in ivs]) > 60 and nm not in names: names.append(nm)
-    if not rows:   # (today's logs: ssh.txt alone)
+    if not rows:   # (9-column logs without HOLD: fall back to ssh.txt)
         if overlap(a, b, L.ssh_ivs) > 60 and "SSH" not in names:
             names.append("SSH")
             ev += [e for e in between(L.ssh, L.ssh_t, a - DAY, b) if e.text.startswith("SSH on ")][-1:]

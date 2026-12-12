@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/journal-voice-test.py — Journal's voice memos (2026-11-30: Voice Memo joined Journal) on the Mac by real taps, the
+tools/journal-voice-test.py — Journal's voice memos on the Mac by real taps, the
 recorder and the player stood in for by scripts (ROSSINI_MIC_CMD, ROSSINI_PLAY_CMD) and ABVStudio's transcription by a
 server here (voice.env's TRANSCRIBE_URL; Wi-Fi "online": KAPPS_WIFI_IF=lo0):
   + (a new entry), a few words typed, Voice memo: the recording starts, the glyph moves with the voice (the layer's
@@ -9,7 +9,7 @@ server here (voice.env's TRANSCRIBE_URL; Wi-Fi "online": KAPPS_WIFI_IF=lo0):
   memo's own screen: no keyboard), Play plays it, its words open whole; the bin asks in a card, whose Delete takes
   the entry and its recording. The entry is in the file from the recording's start ("rec"); one left "rec" by a cut
   (a dead battery) is mended when Journal opens and its words fetched by themselves. The headset's voice button over
-  another app records a memo; again: it is saved, with Wi-Fi or none, no card (since 2026-12-05). The power button while a memo records: it stops and is saved.
+  another app records a memo; again: it is saved, with Wi-Fi or none, no card. The power button while a memo records: it stops and is saved.
 Usage: python3 -I tools/journal-voice-test.py [BUILD_DIR/rossini-host]
 """
 import http.server, json, os, struct, sys, threading, time
@@ -97,7 +97,7 @@ time.sleep(1.2)
 n2 = len([u for u in upds() if u[0] == "A2"])
 check("a voice that doesn't change: no frames (%d, then %d)" % (n1, n2), n2 == n1)
 s.shot(os.environ["JV_SHOTS"] + "/recording.png") if os.environ.get("JV_SHOTS") else None
-s.tap(110, 192, 2.5)                     # ‹ Stop (the sheet's top left, since 2026-12-04 evening)
+s.tap(110, 192, 2.5)                     # ‹ Stop (the sheet's top left)
 u = upds()
 last = max([i for i, x in enumerate(u) if x[0] == "A2"] or [0])
 check("Stop: one flash of the whole screen takes the glyph's traces", any(x[:2] == ["GC16", "flash"] and x[3] == "1072x1448" for x in u[last:]))
@@ -119,7 +119,7 @@ check("… its words' times asked for and kept (a sentence, nine words, ms)", go
 check("back in the list", s.logged("open journal") and not s.logged("CRASH"))
 time.sleep(2.0)                          # (the note "Saved in Journal" gone: a tap on it only closes it)
 s.tap(400, 180, 1.2)                     # the entry (the newest: the first row)
-s.tap(594, 163, 0.9)                     # ⏯ (the compact player's, since 2026-12-05)
+s.tap(594, 163, 0.9)                     # ⏯ (the compact player's)
 check("it plays", s.logged("play: ") and s.logged("hold: playing on (a voice memo)"))
 check("… its cleaned copy is what plays", s.logged(".kindle.wav"))
 time.sleep(1.2)
@@ -133,7 +133,7 @@ check("a word tapped: played from it (1.3 s, a breath before)", s.logged("journa
 s.shot(os.environ["JV_SHOTS"] + "/words-playing.png") if os.environ.get("JV_SHOTS") else None
 s.tap(40, 44, 1.0)                       # ‹ back to the memo
 time.sleep(1.2)
-s.tap(534, 44, 1.0); s.tap(534, 44, 1.0)   # the bin (in the header since 2026-12-05), and the same spot again (beside the card: it closes)
+s.tap(534, 44, 1.0); s.tap(534, 44, 1.0)   # the bin (in the header), and the same spot again (beside the card: it closes)
 check("the bin twice in the same spot: nothing deleted", len(entries()) == before + 1 and sorted(os.listdir(ad)) == sorted([mv, mv[:-4] + ".kindle.wav", mv[:-4] + ".words.json"]))
 s.tap(534, 44, 1.0); s.tap(519, 812, 1.2)   # the bin; the card's Delete
 check("the card's Delete: the entry and its recording, its copy and its times", len(entries()) == before and not os.listdir(ad))
@@ -170,7 +170,7 @@ m0 = starts()
 s._line("headset 2"); time.sleep(2.0)
 check("the headset's button: a voice memo, over what was in front", s.logged("journal: the headset's button") and s.logged("record: listening")
       and len(entries()) == n0 + 1 and entries()[-1].get("rec") == 1)
-# (2026-12-03: the recorder starts at the press, before Journal is up and asks; Journal's request takes it over)
+# (the recorder starts at the press, before Journal is up and asks; Journal's request takes it over)
 lt = s.logtext()
 i0, i1, i2 = lt.find("record: started at the press"), lt.find("journal: a voice memo: opening the microphone"), lt.find("record: taken over from the press")
 check("… the recorder started at the press, before Journal asked; its request took that one over (one recorder, not two)",
@@ -198,8 +198,8 @@ h = entries()[-1] if os.path.exists(jf) and len(entries()) == n0 + 1 else {}
 check("no Wi-Fi: saved with no card, Journal closed again", not h.get("rec") and h.get("secs") == 2.0 and s.logged("open toast")
       and s.logged("pyapp journal: ended") and not s.logged("CRASH"))
 print(s.logtext()[-2500:]) if not ok[-1] else None
-# stray gestures while a memo records (2026-12-05, the user: "under no circumstances … should we be able to cancel
-# recording"): a swipe right, the swipe up home, a tap beside the sheet: it records on; the button again: saved
+# stray gestures while a memo records must never cancel recording: a swipe right, the swipe up home, and a tap beside
+# the sheet leave it recording; the button again saves it
 s._line("headset 2"); time.sleep(2.0)
 n1 = len(entries())
 s.swipe(200, 500, 650, 500, 0.8)
@@ -217,7 +217,7 @@ s._line("headset 2"); time.sleep(3.0)
 h = entries()[-1]
 check("… and the button again: saved", not h.get("rec") and h.get("secs") == 2.0 and len(entries()) == n1)
 print(s.logtext()[-2500:]) if not all(ok[-2:]) else None
-# the power button while a memo records (2026-12-02): the recording stops and is saved, then the press does its own
+# the power button while a memo records: the recording stops and is saved, then the press does its own
 s._line("headset 2"); time.sleep(2.0)
 n1 = len(entries())
 s._line("powerkey 1 0 0 0"); time.sleep(3.0)

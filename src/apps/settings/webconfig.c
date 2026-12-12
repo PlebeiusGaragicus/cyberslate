@@ -1,7 +1,7 @@
 /*
- * webconfig.c — Web Config's server (2026-11-12, docs/proposal-webconfig.md; the user: "enter our AI endpoints and API
- * keys, etc. Typing on the kindle is poor and the only other option is SSH"): `rossini web-config PORT TOKEN [direct]`,
- * a child of the Web Config screen (app_webconfig.c), running only while that screen is open.
+ * webconfig.c — Web Config HTTP server (`rossini web-config PORT TOKEN [direct]`), spawned as a helper child of
+ * app_webconfig.c while that screen is open so endpoints, keys, calendars, and Wi-Fi networks can be entered from a
+ * phone or computer browser.
  *
  *   GET  /TOKEN/        the settings page: the current values (keys masked: the last 4), a form per section
  *   POST /TOKEN/save    SECTION's fields written (a blank field keeps its value, "-" clears it), then back to the page
@@ -77,9 +77,8 @@ static void form_start(const char *section, const char *title, const char *what)
 }
 static void form_end(void) { put("<button>Save</button></form>\n"); }
 
-/* SSH from a computer (2026-11-13, the user: "copy/download an id_ed25519 … (name that file better) and it can have
- * instructions for setting up and getting connected. I'd love to be able to ssh into my kindle"): sshshare.c's key, as
- * a file (/TOKEN/ssh/cyberslate_ed25519), the steps, the lines for a Terminal; none yet: a button that makes it */
+/* SSH setup section: offers sshshare.c's key as a downloadable file (/TOKEN/ssh/cyberslate_ed25519) with setup steps
+ * and a copyable Terminal snippet, or a button to generate the key if none exists yet. */
 static void ssh_section(void) {
 	const char *h = ssh_share_host();
 	put("<form method=post action=\"/"), put(token), put("/ssh-make\"><h2>SSH from a computer</h2>");
@@ -252,9 +251,8 @@ static void serve(int fd) {
 	int mine = q.path[0] == '/' && !strncmp(q.path + 1, token, tl) && (!q.path[1 + tl] || q.path[1 + tl] == '/');
 	if (!mine) {
 		if (!direct) { httpd_text(fd, 404, "not here"); return; }
-		/* the phones' internet checks answered as if online (2026-11-12, the user: the page "in a normal browser tab",
-		 * not iOS's captive-portal sheet): Apple's "Success" page, Android's 204; the screen's second QR code opens
-		 * the page in the browser */
+		/* Answer phone connectivity probes as online (Apple "Success", Android 204) so phones do not pop a
+		 * restricted captive-portal sheet; the screen's second QR code opens the settings in a normal browser tab. */
 		if (strstr(q.path, "hotspot-detect") || strstr(q.host, "captive.apple.com") || strstr(q.host, "apple.com") ||
 		    strstr(q.host, "airport.us") || strstr(q.host, "thinkdifferent.us")) {
 			static const char OK[] = "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>";
@@ -318,6 +316,6 @@ int web_config_main(int argc, char **argv) {
 	int s = httpd_listen(port, err, sizeof(err));
 	if (s < 0) { say("bad %s", err); return 1; }
 	say("ready %d", port);
-	httpd_loop(s, serve, port, 2);   /* (2026-11-12: iOS's idle extra connection held the page for up to 60 s) */
+	httpd_loop(s, serve, port, 2);   /* short 2 s read timeout: iOS opens an idle speculative connection that stalls longer timeouts */
 	return 0;
 }

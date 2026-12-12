@@ -1,14 +1,14 @@
 /*
- * app_webconfig.c — Web Config, Apps › Utilities (2026-11-12, docs/proposal-webconfig.md): the Kindle's settings from
- * the phone's browser (the AI endpoint and keys, ABVStudio's keys, calendars, Wi-Fi networks;
- * the page: webconfig.c, `rossini web-config`, a helper child of this screen).
+ * app_webconfig.c — Apps › Settings › Web Config: configure the Kindle from a phone's browser (AI endpoint and keys,
+ * ABVStudio keys, calendars, SSH key, Wi-Fi networks; served by webconfig.c via `rossini web-config`, a helper child
+ * of this screen).
  *
- *   On the home Wi-Fi: the page at http://IP:8080/TOKEN/ (a QR code); "Connect directly instead" for a network that
- *     keeps devices apart (or the phone elsewhere).
- *   Direct (no Wi-Fi, or asked): hostnet.sh makes the Kindle's own network (it leaves its Wi-Fi meanwhile); the QR code
- *     joins it (WIFI:…), and the phone's captive-portal check opens the page by itself (http://10.42.0.1/).
- * Leaving the screen ends it all: the server, the Kindle's network (the home Wi-Fi back), and the Wi-Fi networks
- * added on the page are made then (hostnet.sh stop / wifi-apply). The screen keeps the Kindle awake while it's open.
+ *   Home Wi-Fi: serves http://IP:8080/TOKEN/ as a QR code, with "Connect directly instead" for networks with client
+ *     isolation (or when the phone is on another network).
+ *   Direct (no Wi-Fi, or requested): hostnet.sh starts the Kindle's own AP (leaving home Wi-Fi meanwhile) and shows
+ *     two QR codes: one to join the AP (WIFI:…) and one to open http://10.42.0.1/ in the browser.
+ * Leaving the screen stops the server, tears down the AP (restoring home Wi-Fi), and applies any queued Wi-Fi networks
+ * (hostnet.sh stop / wifi-apply). Keeps the Kindle awake while open.
  */
 #include <math.h>
 #include <stdio.h>
@@ -114,7 +114,7 @@ static void wc_draw(void) {
 	} else if (mode == M_STARTING) {
 		text_wrap(SANS, 12, MARGIN, y + 140, DW - 2 * MARGIN, 4, 0, CENTRE, BLACK,
 			  "Making the Kindle's own Wi-Fi network… It leaves your Wi-Fi until you close this.");
-	} else if (mode == M_DIRECT) {   /* (two QR codes: join, then open in the browser: 2026-11-12, the user) */
+	} else if (mode == M_DIRECT) {   /* two QR codes: join the AP, then open the page in a browser tab */
 		snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", ssid, psk);
 		snprintf(url, sizeof(url), "http://%s/", ip);
 		double half = (DW - 2 * MARGIN) / 2, cl = MARGIN + half / 2, cr = MARGIN + half * 1.5;

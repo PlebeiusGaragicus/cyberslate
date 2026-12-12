@@ -1,25 +1,22 @@
 /*
- * Books — every book on this Kindle in one place (this was Library + Reader until 2026-10-15).
+ * app_books.c — every book on this Kindle in one place.
  *
  * The list: Amazon's catalog (/var/local/cc.db, with the sqlite3 tool) of *documents*, what you
  * put on the Kindle yourself over USB or with Send to Kindle (LIBRARY_WHERE in apps.h), plus the
  * book files our Reader can read that the catalog doesn't list (EPUBs in books/, reader_find_cmd).
  * A 5x4 grid of covers (the catalog's thumbnail; without one, the title on a plain card) with a thin
  * progress bar (our Reader's, if you read it there, else Amazon's). Recent (last opened, by either
- * reader) or A–Z: the header's right button, remembered in kapps/library.sort. Swipe or the page keys
- * turn pages; the page dots at the bottom are the only chrome.
+ * reader) or A–Z: the header's right button, remembered in kapps/library.sort. Swipe, the page keys
+ * or the ‹ / › cards turn pages.
  *
- * Tap a cover: its details, with Read (our Reader, app_reader.c reader_open: a DRM-free EPUB, AZW3,
- * MOBI, AZW or KFX, ingested once in a child) and Read in Kindle (a book in Amazon's catalog), which
- * hands the screen back to Amazon's UI, which opens the book at its last-read position:
+ * Tap a cover: opens book_sheet_screen over the grid (a lifted hardcover with Read, Read and Listen,
+ * Listen when a voice is available, and Chat for DRM-free EPUB, AZW3, MOBI, AZW or KFX ingested once
+ * in a child; Read in Kindle for books our Reader can't open). A tap outside closes it; back from the
+ * Reader or the Agent returns to the grid. Read in Kindle hands the screen back to Amazon's UI, which
+ * opens the book at its last-read position:
  *   lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.reader<path, %-encoded>
  * (run by the launcher once Amazon's UI is back: the reader can't open while that UI is paused).
- *
- * The Kindle Basic 2024 (books_modal, 2026-11-04: "Library", from Apps' Reader): a tap on a cover opens a sheet over
- * the grid instead: the title, author and progress, then Read | Listen (our Reader, or its audiobook-style player
- * playing; Listen only where the Reader has a voice), Read and Listen (the page,
- * read aloud) and Chat (the Agent's chat about this book, ingested first like Read); Read in Kindle only for a book
- * our Reader can't open. A tap outside closes it; back from the Reader or the Agent is the grid again.
+ * book_screen is a full-screen details view with Read and Read in Kindle.
  */
 #include <errno.h>
 #include <math.h>
@@ -116,7 +113,7 @@ static Book *add_book(int *cap) {
 }
 
 /* a PDF: one as sent (.pdf), or Send to Kindle's print-replica conversion ("220418.pdf_<ASIN>.kfx": page images, nothing
- * our Reader or its voice can read). Read Along (books_modal) leaves them out (the user, 2026-11-07) */
+ * our Reader or its voice can read). Read Along leaves them out. */
 static int is_pdf(const char *loc) {
 	char low[1024];
 	size_t n = 0;
@@ -587,15 +584,11 @@ static void read_in_kindle(void) {
 
 static void book_resume(void) { note[0] = 0; }
 
-/* ---- the sheet (books_modal): the book, lifted (the user, 2026-11-07, after an open book in three versions and four
- * styles: "as if the book is closed … as if we've lifted the book up and are about to open it"; "the popup to be a large
- * closed book … with smaller buttons below it"; then "make the book larger … just the percent read over the cover") ----
- * Over the grid: a large hardcover seen from the front, a little turned (the page block along its right and bottom
- * edges, the back board behind them), a grey shadow; the cover on its front (no cover: black, the title and authors in
- * white), a hinge groove, and how far you are on a bookmark ribbon hanging from its top. The grid behind it blurred and
- * faded ("so the other book covers aren't a distraction"). Along the screen's foot a bar of small black tiles (of two
- * layouts tried, "buttons along the bottom are great"): Read | Read and Listen | Listen | Chat. Without a voice (the PW2, the Oasis): Read and Chat. Not ours
- * (DRM): Read in Kindle, the only way to read it. */
+/* ---- the sheet: the book, lifted ---------------------------------------------------------------------------------
+ * Over the blurred, faded grid: a large closed hardcover seen from the front, slightly turned (page block along its
+ * right and bottom edges, back board behind them, grey shadow), with the cover on its front (no cover: black, title
+ * and authors in white), a hinge groove, and a bookmark ribbon showing percent read. Along the bottom, a bar of
+ * action tiles: Read | Read and Listen | Listen | Chat (without a voice: Read and Chat; DRM books: Read in Kindle). */
 #define CL_Y (HEADER_H + 18)
 #define CL_T 24.0                        /* the book's thickness as seen: right and down */
 #define BAR_H 112.0                      /* the tiles' bar along the screen's foot */

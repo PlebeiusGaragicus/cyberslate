@@ -1,4 +1,4 @@
-/* rossini-texd: TeX in, SVG out, by MathJax 4 in QuickJS-ng (2026-12-07; the Math app, py/scene.py). Built by
+/* rossini-texd: TeX in, SVG out, by MathJax 4 in QuickJS-ng (the Math app, py/scene.py). Built by
  * tools/build-texd.sh: tex.mjs bundled (esbuild), compiled to bytecode (qjsc) and linked in.
  * stdin, one request a line: "D <tex>" (display) or "I <tex>" (inline).
  * stdout: "OK <bytes> <ms>\n<svg>\n" or "ERR <message>\n". -q: no timing line on stderr at start. */

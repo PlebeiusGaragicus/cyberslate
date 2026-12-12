@@ -1,51 +1,44 @@
 /*
- * app_whitenoise.c — White Noise (Marmot: MLS group messaging over Nostr) on the Kindle Basic 2024 (2026-10-31).
+ * app_whitenoise.c — White Noise (Marmot: MLS group messaging over Nostr).
  * The protocol runs in wnkit (whitenoise/src/wnkit.c: MDK's C interface, one client for its whole life, as the phone
  * apps do), started by whitenoise/wnkit.sh while this app is open (and held: /var/run/wnkit.hold has our pid, so the
- * Today page's check doesn't stop it under us). Nothing is typed to set it up.
+ * Today page's check doesn't stop it under us). No typing is required for initial setup.
  *
  * Three screens:
- *   whitenoise_screen       "Messages" (the user's name for it, 2026-10-31; "Messages" on the Today page too): the
- *                           chats, front and centre (the user, 2026-10-31): a row each, title, last message, time,
- *                           unread count; "My code" in the header. Before there is an account: the scribble that makes
- *                           the key, then "Setting up…".
+ *   whitenoise_screen       the chat list: a row per chat (title, last message, time, unread count), the protocol
+ *                           switcher pill ("White Noise") and "My code" in the header. Before there is an account:
+ *                           the scribble canvas that generates the key, then "Setting up…".
  *   whitenoise_code_screen  My code: the QR of nostr:npub… for White Noise on a phone (New chat → Scan QR Code).
- *   whitenoise_chat_screen  one chat, as Chat looks (the user, 2026-10-31): your messages in Chat's dotted bubbles,
- *                           the others' as plain Markdown under their name (rich.c, like Chat's answers); a reply box
- *                           with the keyboard (editor.c) and Send.
+ *   whitenoise_chat_screen  one chat: your messages in dotted bubbles, others' as Markdown under their name (rich.c),
+ *                           and a reply box with the keyboard (editor.c) and Send.
  *
- * Whether yours got out (the user, 2026-10-31: one sent as Wi-Fi came up sat in MDK's queue for 4 minutes and the
- * screen said nothing). As White Noise's phone apps show it (Android's MessageBubbleFooter: a static clock while
- * sending, a filled disc with a check once sent, a warning and retry on failure), under each of your bubbles: the
- * time and ◷ "Sending…" (wnkit has it, no relay yet; "Waiting for connection" while no relay is connected), ✓ the
- * time (a relay has it), ! "Not sent · tap to retry" (MDK gave up: a tap re-drives it, never a duplicate). There
- * is no "read" or "delivered to them": Marmot has no receipts, and the phone apps show none. A send goes out with a
- * token and shows at once (◷) until its row comes back from wnkit; refused outright (rare) → "Not sent · tap to
- * edit" puts the text back. Send works offline: MDK keeps the message and sends it when the relays are back.
- * Also: a day line ("Today", "Yesterday", "Thursday", "Sat, Oct 24") where the day changes, the time beside each
- * sender's name, "New messages" above the first unread as the chat opens, the message replied to (a grey line above
- * the reply), "edited". The chat list marks your last message ◷ / ✓ / ! too ("You: …").
+ * Delivery status: matching White Noise's phone apps (a static clock while sending, a filled disc with a check once
+ * sent, a warning and retry on failure), each outgoing bubble shows: ◷ "Sending…" (wnkit has it, no relay yet;
+ * "Waiting for connection" while no relay is connected), ✓ and the time (a relay accepted it), or ! "Not sent · tap
+ * to retry" (MDK gave up; tapping re-drives without duplicating). Marmot has no read/delivered receipts. A send goes
+ * out with a token and appears immediately (◷) until its row returns from wnkit; if refused outright, "Not sent · tap
+ * to edit" restores the text to the box. Sending works offline: MDK queues it until relays reconnect. Also draws day
+ * dividers, sender timestamps, "New messages" above the first unread, reply quotes, and "edited" markers; the chat
+ * list mirrors ◷ / ✓ / ! on your last message ("You: …").
  *
- * Snappy (the user, 2026-10-31: slow on a Wi-Fi without internet, "a toast or other indicator"): nothing waits for
- * wnkit or the relays. The last account, chat list and each chat's messages are in RAM from wnkit's last run, so the
- * list and a chat show at once; a black toast says "Starting White Noise…" / "Connecting to relays…" / "Offline ·
- * sends when connected" over the content until it's so; Send works throughout (the outbox waits for wnkit).
+ * Non-blocking UI: nothing blocks on wnkit or relays. The last account, chat list and chat messages stay in RAM from
+ * wnkit's last run so screens render immediately; a black toast shows "Starting White Noise…" / "Connecting to
+ * relays…" / "Offline · sends when connected" in the meantime, and sends queue in the outbox for wnkit.
  *
- * wnkit's side, in /var/run/wnkit (WNKIT_RUN): `status` (starting | no-account | ready NPUB | busy … | error … |
+ * wnkit's IPC in /var/run/wnkit (WNKIT_RUN): `status` (starting | no-account | ready NPUB | busy … | error … |
  * stopping), `account`, `chats`, `m-GROUP` (one chat), `sends` and `net` (wnkit.c has the formats), `seq`
- * (bumped after each change: read every tick, the rest re-read when it moves), and the `cmd` FIFO (login, open,
- * close, send, retry, read, accept, older, quit; opened non-blocking, so a missing wnkit is an error, never a hang).
+ * (bumped after each change: polled each tick, re-reading the rest only when it moves), and the `cmd` FIFO (login,
+ * open, close, send, retry, read, accept, older, quit; opened non-blocking so a missing wnkit fails fast).
  *
- * The key, from a scribble (the user, 2026-10-31: "use the timing of the drawing and pixel data to hash along with
- * any random number generation the kindle might provide"):
- *   - every touch report while drawing (its raw and screen coordinates, kinput's stamp, and this process's
- *     CLOCK_MONOTONIC and CLOCK_REALTIME nanoseconds as it arrives) goes into one SHA-256 (the touch digest);
- *   - when the bar is full and the finger lifts, the drawing's pixels go into a second (the pixel digest);
+ * Key generation from a scribble (combining drawing timing, pixel data, and kernel entropy):
+ *   - every touch report while drawing (raw and screen coordinates, kinput timestamp, and this process's
+ *     CLOCK_MONOTONIC and CLOCK_REALTIME nanoseconds on arrival) feeds one SHA-256 (the touch digest);
+ *   - when the bar fills and the finger lifts, the framebuffer pixels of the drawing feed a second (the pixel digest);
  *   - secret = SHA-256("kindle-whitenoise-key-v1" ‖ touch digest ‖ pixel digest ‖ 32 bytes of getentropy()), so it
  *     is as strong as the stronger of the scribble and the kernel's generator (fed by the SoC's hardware RNG,
  *     /dev/hwrng = 1020f000.rng). Rehashed with a counter in the ~2^-128 case it isn't a valid secp256k1 key.
- *   - both digests are also written to /dev/urandom: mixed into the kernel's pool (not credited) for the keys MDK
- *     makes itself afterwards (MLS leaf and KeyPackage keys).
+ *   - both digests are also written to /dev/urandom (mixed into the kernel's pool, not credited) for the keys MDK
+ *     generates afterwards (MLS leaf and KeyPackage keys).
  * The nsec goes to wnkit as a `login` line on its FIFO (RAM, root only; never a file) as soon as wnkit says
  * "no-account", and this process wipes its copies right after. wnkit keeps it in its secret store (/var/local).
  */
@@ -115,7 +108,7 @@ static int kit_cmd(const char *line) {   /* one line (in one write) to wnkit's F
 }
 
 /* the chats: GROUP \t UNREAD \t PENDING \t TITLE \t SENDER \t TEXT \t TIME \t STATE (the last message: - not ours) */
-#define MAXC 60   /* (12 until 2026-11-15, 9 of them drawn: the list pages now) */
+#define MAXC 60   /* max chats loaded; the list paginates above 9 */
 static struct { char group[80], title[120], sender[80], text[300]; int unread, pending; long t; char state; } chats[MAXC];
 static int nchats = -1;   /* -1 = not known yet */
 static char *field(char **p) {   /* next tab-separated field of a line (NUL-terminated in place) */
@@ -362,9 +355,8 @@ static void load_net(void) {   /* `net`: "ADDR CONNECTED TOTAL PENDING" */
 	if (kit_read("net", b, sizeof(b)) < 0 || sscanf(b, "%d %d %d %d", &net_addr, &net_conn, &net_total, &net_pend) != 4)
 		net_addr = net_conn = -1;
 }
-/* snappy (the user, 2026-10-31: "it takes a long while to load a chat and seems to even pause when the app is
- * initially loaded"): wnkit's last account and chat list are in RAM (RUN/account, chats), so the list shows at once
- * while wnkit starts (a toast says so); taps work; sends wait in the outbox ('W') until it's up */
+/* cached startup: wnkit's last account and chat list stay in RAM (RUN/account, chats), so the list renders at once
+ * while wnkit starts (a toast indicates status); taps work immediately and sends queue in the outbox ('W') for wnkit */
 static int kit_up, seen_up;     /* wnkit said "ready" (commands go through); it has, since we opened */
 static char cached_npub[100];   /* RUN/account */
 static void load_account(void) {
@@ -619,7 +611,7 @@ static void draw_chat_rows(void) {
 }
 static void wn_draw(void) {
 	clear_screen(WHITE);
-	/* the protocol's name, a pill: Messages' popover (app_messages.c; until 2026-11-11 the title said "Messages") */
+	/* protocol switcher pill opening Messages' popover (app_messages.c) */
 	header_switch("White Noise", view == V_READY ? "My code" : NULL, view == V_READY ? HOT_CODE : 0, HOT_SWITCH);
 	if (view == V_SCRIBBLE) {
 		text_box(BOLD, 14, MARGIN, 100, DW - 2 * MARGIN, 40, CENTRE, BLACK, "Make this Kindle's key");
@@ -751,10 +743,10 @@ static void draw_box(void) {
 	draw_send();
 }
 
-/* scrolling (the user, 2026-10-31), as Chat: the messages are one column, OFF above its bottom (0 = the newest at the
- * bottom of the view: new ones keep it there; scrolled up, the view stays put as they come). A drag moves it (GL16
- * frames ≤ 4 a second, a last one on lift); a bar at the right shows where; a round ↓ comes back to the newest. At the
- * top, "Earlier messages…" asks wnkit for 50 more (`older`). */
+/* scrolling: messages form one column positioned OFF above its bottom (0 = newest at the bottom, where incoming
+ * messages keep it; scrolled up, the view holds its place). Dragging scrolls (GL16 frames ≤ 4/s plus a final frame on
+ * lift); a scrollbar at the right shows position, and a round ↓ jumps to newest. At the top, "Earlier messages…"
+ * requests 50 more from wnkit (`older`). */
 #define MORE_H 56.0      /* "Earlier messages…" above the first, while wnkit has more */
 #define BAR_W 6.0
 #define DOWN_R 30.0
@@ -1240,8 +1232,7 @@ static void net_watch(void) {   /* every tick: an address but no relay for 6 s �
 	} else no_relay_since = 0;
 }
 static void wn_tick(void) {   /* wnkit's files (only when its seq moved), the pending key, the screens */
-	/* (it kept the Kindle awake for as long as it was open, waiting for a scan or a message, until 2026-11-21: an app
-	 * left open untouched sleeps at the one setting now, docs/plan-power.md; open-work 3) */
+	/* idle sleep is handled globally rather than holding the Kindle awake while waiting for a scan or message */
 	char s[32] = "";
 	kit_read("seq", s, sizeof(s));
 	static double noted;   /* (relays connected: tell the Wi-Fi icon now and then, so it needn't check itself) */

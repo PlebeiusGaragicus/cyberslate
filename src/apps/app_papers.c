@@ -1,33 +1,26 @@
 /*
- * app_papers.c — Papers (2026-10-31, the user's idea: the Today page's News stub became an arXiv browser): the
- * newest arXiv papers in the topics the user follows, a paper's abstract, the paper itself in our Reader (arXiv's
- * HTML version, made into a book by latexml.c), and the Agent (BookChat, app_bookchat.c) summarizing it and talking
- * about it with the paper's whole text in front of it (llm.c). Papers deep-links into the Agent: no chat code here.
+ * app_papers.c — Papers: an arXiv browser showing the newest papers in followed topics, abstracts, full HTML papers in
+ * the Reader (converted into books by latexml.c), and Agent discussions (BookChat, app_bookchat.c) with the paper's
+ * full text in context (llm.c). Papers deep-links into the Agent rather than duplicating chat UI here.
  *
- * Topics: the ones followed (papers_topics.c, since 2026-11-14 any of arXiv's, 12 at most; by default the user's first
- * eight: information retrieval, robotics, multiagent systems, crypto and security, machine learning, HCI, AI, social and
- * information networks), "All my topics" (any of them; the default), and Saved (the reading list). The topic bar under
- * the header changes it; its last row, Choose topics ›, opens papers_choose_screen (as Apps › hold Papers › Topics).
+ * Topics: any followed arXiv categories (papers_topics.c, up to FOLLOW_MAX; defaults to eight cs.* topics), "All my
+ * topics" (the union; default view), and Saved (reading list). Selected from the topic bar overlay under the header;
+ * Choose topics › opens papers_choose_screen (also reachable via Apps › hold Papers › Topics).
  *
- * The list: arXiv's API (export.arxiv.org/api/query, Atom; cat:… sorted by submission date, newest first, 40 at a
- * time; the API asks for no more than one request every 3 s, and we make one per tap at most), the newest first:
- * each paper's title (its LaTeX as text, tex_inline; a weight lighter once opened), first authors, then "topic ·
- * HTML|PDF · published" and ★ if saved (the user's line, 2026-10-31: HTML or PDF only from the meta if downloaded,
- * else a HEAD request to arxiv.org/html for the papers on screen, cached in cache/papers/html.tsv). A black dot
- * marks papers newer than the newest one shown the last time the topic was opened. Pages turn with a swipe or the
- * page dots; the page after the last one loaded fetches the next 40. Snappy (as Messages): the cached list shows at
- * once (cache/papers/<topic>.<page>.xml), and is refreshed when it's more than 20 minutes old and Wi-Fi has an
- * address (else when it gets one), or on Refresh. A failed fetch keeps the old list.
+ * The list: fetched from arXiv's Atom API (export.arxiv.org/api/query; cat:… sorted by submission date descending,
+ * 40 per page; arXiv asks for at most one request every 3 s). Each row shows the title (inline LaTeX rendered via
+ * tex_inline; regular weight once opened), lead authors, "topic · HTML|PDF · published", and ★ if saved (HTML vs. PDF
+ * comes from the downloaded book's meta, or HEAD requests to arxiv.org/html for visible papers cached in
+ * cache/papers/html.tsv). A black dot marks papers newer than the previous session's newest entry. Turning past the
+ * last loaded page fetches the next 40. Cached feeds (cache/papers/<topic>.<page>.xml) render immediately and refresh
+ * in the background when older than 20 minutes with Wi-Fi online (or on Refresh); failed fetches keep the cached list.
  *
- * A paper: title, authors, arXiv id · categories · date · comment, the abstract (pages if long), Save/Saved in the
- * header (papers/saved.tsv), "PDF only" when arXiv has no HTML of it, and Read · Chat · History (the user,
- * 2026-10-31). Read: our Reader on the paper. Chat: the Agent on this paper, a new chat with its starter questions
- * (Summarize, What's new?, …: Summarize was a button here until the user moved it there). History: the chats about
- * it (paper_chats_screen), a tap reopens one. Read and Chat
- * first download arxiv.org/html/<id> (curl) and make it a book in cache/books/arxiv-<id>/
- * (`rossini paper-ingest`, in a child) unless that's been done; without an HTML version (arXiv couldn't convert
- * the LaTeX; about one in eight new papers) the book is the abstract alone, and Summarize and Ask work from it.
- * Each paper keeps its own chat with the Agent (it comes back when the paper is chosen again).
+ * Paper view: title, authors, arXiv id · categories · date · comment, paginated abstract, Save/Saved in the header
+ * (papers/saved.tsv), "PDF only" when arXiv has no HTML version, and Read · Chat · History. Read opens the Reader;
+ * Chat starts a new Agent chat on the paper with starter prompts (Summarize, What's new?, …); History lists prior
+ * chats (paper_chats_screen) to reopen. Read and Chat first download arxiv.org/html/<id> and ingest it into
+ * cache/books/arxiv-<id>/ (`rossini paper-ingest`) if not cached; when arXiv has no HTML (roughly one in eight new
+ * papers), the book contains the abstract alone so Chat still works from it.
  */
 #include <ctype.h>
 #include <stdio.h>
@@ -535,9 +528,8 @@ static void draw_status(void) {
 	fill_rect(0, HEADER_H + BAR_H, DW, STATUS_H, WHITE);
 	text_box(SANS, 8.5, MARGIN, HEADER_H + BAR_H, DW - 2 * MARGIN, STATUS_H, LEFT, GRAY, s);
 }
-/* HTML or PDF only (the user, 2026-10-31: the list says which): a downloaded paper's meta says; others are asked
- * of arXiv with a HEAD request per paper (~0.1 s each), the visible page's only, the answers kept in
- * cache/papers/html.tsv ("ID TAB 1|0") */
+/* HTML vs. PDF availability: taken from a downloaded paper's meta when present; otherwise probed with a HEAD request
+ * to arxiv.org/html (~0.1 s each) for visible rows only and cached in cache/papers/html.tsv ("ID\t1|0"). */
 typedef struct { char id[40]; int ok; } HtmlKnown;
 static HtmlKnown *hk;
 static int nhk, probing, probe_due;
@@ -616,16 +608,16 @@ static void probe_page(void) {   /* the visible papers not known yet, asked of a
 static void draw_row(const Paper *p, double y, double h, int hot_id) {
 	double lh = line_h(SEMI, T_PT) * 0.95, x = MARGIN + GUT, ty = y + 14;
 	if (p->isnew) disc(MARGIN + 6, ty + lh * 0.55, 5, BLACK);
-	/* an opened paper's title a weight lighter (the user, 2026-10-31, instead of "· opened"; row_h measures the
-	 * semibold, which is wider: the pages don't move when a paper is opened) */
+	/* Opened papers render in regular weight (row_h always measures semibold, which is wider, so opening a paper
+	 * never shifts pagination). */
 	ty = text_wrap(opened(p) ? SANS : SEMI, T_PT, x, ty, ROW_W, 3, lh, LEFT, BLACK, p->ptitle) + 4;
 	char a[600], w[32];
 	authors_short(p->authors, a, sizeof(a));
 	fit_text(a, sizeof(a), SANS, A_PT, ROW_W);
 	text(SANS, A_PT, x, ty, DARK, a);
 	ty += line_h(SANS, A_PT);
-	/* topic · HTML|PDF · published (the user's order, 2026-10-31; PDF darker: no Reader, the abstract only); ★ at
-	 * the right if saved (not in Saved, where they all are) */
+	/* topic · HTML|PDF · published (PDF in darker semibold to flag abstract-only papers); ★ at right if saved
+	 * (omitted in the Saved view, where every row is saved) */
 	int hs = html_status(p);
 	if (hs < 0) probe_due = 1;
 	ago(p->when, w, sizeof(w));
@@ -671,7 +663,7 @@ static void go_page(int d) {
 	if (page >= npg && more_available() && wifi_online()) fetch_page(pages_cached);
 	redraw(RD_FAST);
 }
-/* the paper open: its own copy (a refresh rebuilds the list underneath it: the review, 2026-10-31) */
+/* Deep copy of the currently open paper so a background list refresh cannot invalidate it while open. */
 static Paper shown;
 static void show_paper(const Paper *p) {
 	paper_free(&shown);
@@ -771,8 +763,8 @@ Screen papers_screen = {
 };
 
 /* ---- choosing a topic (an overlay under the bar) ------------------------------------------------------------------ */
-/* the topics, then Choose topics › (papers_topics.c); rows less tall when there are many. Past 12 followed (ticket #27,
- * 2026-11-16: FOLLOW_MAX 24) the followed ones go two across between All my topics and Saved, which keep a row each */
+/* Followed topics plus Choose topics › (papers_topics.c); row height tightens when many are shown. Above 12 followed
+ * (up to FOLLOW_MAX = 24), followed topics lay out two across between All my topics and Saved, which keep full rows. */
 #define TROW (NTOPIC + 1 > 12 ? 56.0 : 66.0)
 #define HOT_CHOOSE (HOT_TOPIC0 + MAXT)
 static int two_across(void) { return NTOPIC - 2 > 12; }
@@ -839,7 +831,7 @@ Screen papers_topics_screen = {
 #define TOP_Y (HEADER_H + 22)
 static Rich *abs_r;
 static int apage, busy;   /* busy: the action waiting for the download (HOT_READ/HOT_NEWCHAT) */
-static int allchats;   /* the Agent's chats about this paper (History: the user, 2026-10-31) */
+static int allchats;   /* count of Agent chats about this paper (enables History button) */
 static double chats_top(void) { return MSG_Y - 8; }
 static char busy_id[40];  /* … of this paper */
 static char pmsg[300];
@@ -928,7 +920,7 @@ static void paper_draw(void) {
 	int pages = rich_pages(abs_r);
 	if (pages > 1) pager(chats_top() - 66, apage, pages);
 	if (pmsg[0]) text_wrap(SANS, 8.5, MARGIN, MSG_Y, DW - 2 * MARGIN, 2, 0, CENTRE, DARK, pmsg);
-	/* Read · Chat · History (the user, 2026-10-31): a new chat, or the list of the earlier ones */
+	/* Read · Chat (new chat) · History (list of earlier chats) */
 	double gap = 16, bw = (DW - 2 * MARGIN - 2 * gap) / 3, x = MARGIN;
 	static const char *L[] = {"Read", "Chat", "History"};
 	static const int H[] = {HOT_READ, HOT_NEWCHAT, HOT_HISTORY};
@@ -1098,7 +1090,7 @@ static void hist_event(const Ev *e) {
 }
 Screen paper_chats_screen = {.name = "paper_chats", .enter = hist_enter, .draw = hist_draw, .event = hist_event};
 
-/* ---- Apps › hold Papers: its settings (RApp.settings; in the launcher's own file until 2026-11-15) ------------------- */
+/* ---- Apps › hold Papers: per-app settings (RApp.settings) ----------------------------------------------------------- */
 enum { HOT_SET_TOPICS = SETTING_HOT0 };
 double papers_settings(double y) {
 	char f[FOLLOW_MAX][24], v[FOLLOW_MAX * 26 + 8] = "";

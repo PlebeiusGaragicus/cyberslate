@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-tools/idle-sleep-test.py — the idle matrix (docs/plan-power.md step 2, 2026-11-20; tickets #81, #35): LEFT UNTOUCHED, THE
-KINDLE IS ASKED TO SLEEP WITHIN THE LIMIT, whatever is in front, in both Button modes; and with a hold on, what the
-plan's table says. On the Mac, rossini-host by real scripted taps (tools/drive.py's Slate), the limits 6 s
-(ROSSINI_IDLE_SLEEP_S, ROSSINI_PAUSE_SLEEP_S), 48 cells at a time: about a minute (its two 1 min timers).
+tools/idle-sleep-test.py — the idle matrix: left untouched, the Kindle is asked to sleep within the limit, whatever is
+in front, in both Button modes; with a hold on, it stays awake until the hold ends. On the Mac, rossini-host by real
+scripted taps (tools/drive.py's Slate), the limits 6 s (ROSSINI_IDLE_SLEEP_S, ROSSINI_PAUSE_SLEEP_S), 48 cells at a
+time: about a minute (its two 1 min timers).
 
   python3 -I tools/idle-sleep-test.py [BUILD_DIR/rossini-host] [--only REGEX] [--list] [--jobs N] [--keep] [-v]
 
@@ -21,14 +21,12 @@ before LIMIT - 1; the log's line that says why ("…: the Kindle sleeps") is sho
                         SSH running and Stay on (HOOKS below: only a program that has those variables can be told);
                         a login, a job's cap, the timers by the minute: NEEDS_HOOK below
 One line a cell:
-  ok   NAME             as the plan says
-  gap  NAME: what       not so today, and listed in KNOWN_GAPS; or not run for want of a hook. Step 2 (awake.c) empties
-                        those tables
+  ok   NAME             as expected
+  gap  NAME: what       listed in KNOWN_GAPS, or not run for want of a hook
   FAIL NAME: what       not so and not listed; or listed and it passes now (take it out: the tables can't rot); or the
                         cell couldn't be set up (a tap's coordinates moved: look with --only NAME -v --keep)
 tools/check.sh counts the ok and FAIL lines: gaps don't fail it. Exit 0: no FAIL.
-Both limits are the same 6 s here (the plan: one setting), so a cell doesn't say WHICH of today's timers asked (the
-players' 600 s or powerd's 1800 s): -v shows the line ("audiobooks: paused 6 s" / "power: untouched for powerd's …").
+Both limits are the same 6 s here, so a cell doesn't say which timer asked: -v shows the log line ("awake: untouched 6 s …").
 """
 import os, re, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -36,9 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Slate, ROOT
 
 # ---- KNOWN GAPS: a cell's name (the Button mode, then what) matched by a regex, and why it fails. A cell that fails and
-# matches none: FAIL; one that matches and passes: FAIL (take the line out). On 2026-11-20 (before awake.c decided) 60
-# cells were here: Button: Kindle (powerd's 1800 s), Pink Noise paused under its sleep screen, White Noise and Web
-# Config open, SSH with a paused player, Stay on with a paused player (NOTES 2026-11-21). Step 2 emptied it.
+# matches none: FAIL; one that matches and passes: FAIL (take the line out).
 KNOWN_GAPS = []
 # A hold a test can fake only through a variable of the program's. Its name is looked for in the program: a build
 # without it prints the cells that need it as gaps ("not run, needs a hook"); one with it runs them.
@@ -328,7 +324,7 @@ def c_ab_doze_chapter(w):   # Audiobooks' sleep screen plays to the chapter's en
     ab_playing(w); w.power(0.3); w.need("open podcast_sleep")
     w.after("the sleep screen: the end of the chapter", "the chapter's end"); return w.sleeps(soonest=0)
 
-# -- Auto Sleep (step 4): playing untouched for the limit, the player's sleep screen by itself; never a real sleep
+# -- Auto Sleep: playing untouched for the limit, the player's sleep screen by itself; never a real sleep
 def c_auto_doze(start, screen, still):
     def run(w):
         start(w); w.mark("it started playing", w.touched)
@@ -409,7 +405,7 @@ def c_paused_awake(start):
 def app_ids(host):
     """what the program itself says opens: its usage line's ids (rapp_list: every row of APPS_ with a screen) and the deep
     links that need no id"""
-    # (KAPPS_DIR: the Python apps are the folders it finds there, no rows of the program's: 2026-11-29)
+    # (KAPPS_DIR: the Python apps are the folders it finds there, no rows of the program's)
     u = subprocess.run([host, "no-such-app"], capture_output=True, text=True, env=dict(os.environ, KAPPS_DIR=__import__("drive").kapps_dir(ROOT))).stderr
     m = re.search(r"^usage: \S+ (\S+)$", u, re.M)
     if not m: sys.exit(f"idle-sleep-test: no usage line from {host}:\n{u}")

@@ -1,6 +1,5 @@
 /*
- * playout.c — a call's sound for the headset: late frames, bursts, and catching up without cutting words
- * (2026-12-02, after the first calls through a headset: 5-9% of what the models said was thrown away, NOTES).
+ * playout.c — a call's sound for the headset: late frames, bursts, and catching up without cutting words.
  *
  * A frame is played `lead` after it comes. The network stalls (the queue runs dry: a gap) and then gives what it held
  * at once: that much is then queued past the lead, and stays as delay unless it is taken out. It is taken out as a

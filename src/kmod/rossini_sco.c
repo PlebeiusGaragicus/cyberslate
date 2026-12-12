@@ -14,15 +14,14 @@
  *   ioctl ROSSINI_SCO_BAND 0|1: narrowband (CVSD, 8 kHz) or wideband (mSBC, 16 kHz); set it before audio.
  *   /proc/rossini_sco: counters (interrupts, packets, overruns, the chip's own overflow and underflow flags, the
  *            time between interrupts, the last control word), for the tests.
- *   ioctl ROSSINI_SCO_SNAP n: the lab's look at what connsys does (2026-11-30, the break between an interrupt's
- *            second and third packet): the next n interrupts (≤ 512) each keep the time, the control word, both
- *            pointers and 1 KiB of the SRAM around the read pointer, taken after the packets were copied. They are
- *            read, binary, from /proc/rossini_sco_snap (struct snap, below). 0 frees them.
+ *   ioctl ROSSINI_SCO_SNAP n: diagnostic SRAM snapshot of connsys activity: the next n interrupts (≤ 512) each keep
+ *            the time, the control word, both pointers and 1 KiB of the SRAM around the read pointer, taken after the
+ *            packets were copied. Read as binary from /proc/rossini_sco_snap (struct snap, below); 0 frees them.
  *
  * While the device is open the CPUs are kept out of deep idle (a PM QoS latency request of 1 ms, which rules out
- * the `dpidle` state, exit latency 1.8 ms): this interrupt doesn't wake a CPU from it, so it came up to 100 ms late,
- * and connsys, which fills two SRAM buffers in turn, had written over a block before it was read: 15 % of the audio
- * lost, with its "RX overflow" flag set (found 2026-11-30; every recording before that had it).
+ * the `dpidle` state, exit latency 1.8 ms): this interrupt does not wake a CPU from `dpidle`, so without QoS it can
+ * arrive up to 100 ms late and connsys (which alternates two SRAM buffers) overwrites a block before it is read
+ * (~15 % audio loss with the "RX overflow" flag set).
  *
  * Nothing runs until the device is opened: the interrupt is requested at open and freed at close, and the
  * infra mask bit that lets connsys raise it is set only while open. A storm guard turns the interrupt off if
@@ -144,7 +143,7 @@ struct sco {
 	unsigned int tx_w, tx_r;
 	u8 tmp[SCO_PACKET_180];
 	/* every TX SRAM slot connsys has handed us, and the packet shape: release fills them all with silence,
-	 * or connsys keeps sending the last packets written for as long as SCO stays up (a loud buzz, 2026-11-28) */
+	 * or connsys keeps sending the last packets written for as long as SCO stays up (a loud buzz) */
 	u32 tx_slot[20];
 	unsigned int n_tx_slot, tx_len, tx_num;
 

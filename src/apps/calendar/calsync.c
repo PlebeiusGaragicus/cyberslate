@@ -4,7 +4,7 @@
  * center's Sync row (sync_icon). Two arcs chasing each other: turning, black, while the app's own sync runs (its
  * App(sync=): pyapp_sync_*); then grey with a black ✓ inside (it worked) or a black ! (it didn't); plain grey before
  * any, or while something waits to be sent. A tap runs the sync now. The tick (once a second) repaints just the
- * arrows when their look changes. Until 2026-11-30 they stood for the C Calendar's downloads too.
+ * arrows when their look changes.
  */
 #include <math.h>
 #include <stdio.h>

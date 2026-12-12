@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/todo-sync-test.py — the To-do's CalDAV sync (rossini/pyapps/calendar/caldav.py, the app's own since 2026-11-29)
+tools/todo-sync-test.py — the To-do's CalDAV sync (rossini/pyapps/calendar/caldav.py)
 against a LOCAL Radicale, with urllib playing both the Kindle's requests and the iPhone (objects shaped like iOS
 Reminders': VTIMEZONE, VALARM, X-APPLE-*, a DUE with a time). Then once end to end on the Mac build: `rossini sleep-sync
 --force` runs the app's sync with no screen, its requests through rossini (https-once), the login from the app's secret.

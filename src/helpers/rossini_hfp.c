@@ -1,5 +1,5 @@
 /*
- * rossini_hfp.c → rossini/bin/rossini-hfp.so (2026-11-28): Bluetooth Hands-Free (the Audio Gateway side) inside
+ * rossini_hfp.c → rossini/bin/rossini-hfp.so: Bluetooth Hands-Free (the Audio Gateway side) inside
  * Amazon's btmanagerd, so a headset's microphone can reach the Kindle. Loaded with LD_PRELOAD into our own
  * btmanagerd instance (tools/hfp-lab.sh start); `stop` puts Amazon's back (`start btmanagerd`). No rootfs write.
  *
@@ -25,9 +25,8 @@
  *   volume [N]           the headset's own volume for music set to N (0–127, AVRCP's absolute volume); alone: ask it to
  *                        say when its buttons change it
  *   disconnect AA:BB:…
- *   role AA:BB:… [master|slave]   the lab's: who leads the radio link, into the log (`role 0|1 ADDR`: 0 the Kindle);
- *                        with a word: asked to change
- *   drop AA:BB:…         the lab's: the radio link ended from here (HCI Disconnect; its handle into the log).
+ *   role AA:BB:… [master|slave]   diagnostic: log link role (`role 0|1 ADDR`: 0 = Kindle); with arg, request switch
+ *   drop AA:BB:…         diagnostic: end the ACL link via HCI Disconnect (logs its handle).
  *                        `connect AA:BB:…` after it is the Kindle calling the headset back
  * Events, a line each, appended to /var/tmp/rossini-hfp.log: "conn N ADDR", "audio N ADDR", "wbs N", "at …",
  * "button voice|answer|hangup|redial|key", "vol speaker|mic N", "codecs LIST ADDR" (the headset's AT+BAC),
@@ -35,12 +34,11 @@
  * (who called whom, at each Accept / Create Connection and at `conn 3`), "audio up in N ms" (the setup command to
  * `audio 2`: ~50 ms, or 1.2 s once the headset has called the Kindle), "err …".
  *
- * Wideband (2026-11-30, docs/review-2026-11-30-bt-audio.md): this Bluedroid is built without it (AT+BAC → ERROR, no
- * +BCS, the link always CVSD), so the codec exchange is done here. Three of libbluetooth's own functions are called
- * through its PLT, so the ones defined here are found first: BTA_AgRegister (the AG says it negotiates codecs),
- * bta_ag_at_parse (AT+BAC, AT+BCS and AT+BCC are renamed in the buffer to +ZAC, +ZCS, +ZCC, which the stack doesn't
- * know and hands to on_unknown) and btsnd_hcic_setup_esco_conn (when mSBC was agreed: the transparent air mode with
- * HFP's T2 settings). All of it only when /var/tmp/rossini-hfp.wbs exists as the AG registers.
+ * Wideband: this Bluedroid build lacks WBS (AT+BAC → ERROR, no +BCS, SCO always CVSD), so the codec exchange is done
+ * here. Three libbluetooth functions are called through its PLT, so our definitions interpose them: BTA_AgRegister (adds
+ * codec negotiation), bta_ag_at_parse (rewrites AT+BAC, AT+BCS and AT+BCC in the buffer to +ZAC, +ZCS, +ZCC so the
+ * stack hands them to on_unknown) and btsnd_hcic_setup_esco_conn (uses transparent air mode with HFP T2 settings when
+ * mSBC is agreed). Active only when /var/tmp/rossini-hfp.wbs exists as the AG registers.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -87,7 +85,7 @@ typedef struct {
 	void (*cops_cmd_cb)(bdaddr_t *a);
 	void (*clcc_cmd_cb)(bdaddr_t *a);
 	void (*unknown_at_cmd_cb)(char *at, bdaddr_t *a);
-	/* bind before key_pressed here: the OpenMove's AT+BIND=1,2 arrived in the slot after unknown_at (2026-11-28) */
+	/* bind before key_pressed here: AT+BIND arrives in the slot immediately after unknown_at */
 	void (*bind_cb)(char *at, bdaddr_t *a);
 	void (*biev_cb)(int ind, int value, bdaddr_t *a);
 	void (*key_pressed_cmd_cb)(bdaddr_t *a);
@@ -157,8 +155,8 @@ static const char *fmt_addr(const bdaddr_t *a)
 
 static void *lib_sym(const char *name)
 {
-	/* not RTLD_NEXT: libacehal_bt dlopens libbluetooth locally, outside the global scope (RTLD_NEXT found nothing
-	 * and the AG was never registered: "btif_hf_upstreams_evt: Invalid index", 2026-11-28 18:00) */
+	/* not RTLD_NEXT: libacehal_bt dlopens libbluetooth locally outside the global scope, so RTLD_NEXT returns NULL
+	 * (which leaves the AG unregistered: "btif_hf_upstreams_evt: Invalid index") */
 	void *lib = dlopen("libbluetooth.so", RTLD_NOW | RTLD_NOLOAD);
 
 	return lib ? dlsym(lib, name) : NULL;
@@ -229,11 +227,10 @@ static void state_write(void)
 
 /* ---- the call audio and the music ------------------------------------------------------------------------------
  * A headset sends nothing on SCO while its A2DP stream is started, and `a2dp-suspend` alone doesn't keep it stopped:
- * with any stream still open, audiomgrd's A2DP side starts it again within 0.25 s (2026-11-30 11:05: read-aloud was
- * speaking, the recording got 210 packets, none valid). Bluedroid has the answer a phone gives: its A2DP control
- * channel refuses a start "in call" when btif_hf_is_call_idle() says no (one caller, through the PLT). So that is
- * defined here: not idle from `a2dp-suspend` until the session's `noaudio` / `endcall`; then the next audio written
- * starts the music again by itself.
+ * with any stream still open, audiomgrd's A2DP side restarts it within ~0.25 s (leaving SCO packets invalid).
+ * Bluedroid's A2DP control channel refuses a start while in a call when btif_hf_is_call_idle() returns 0 (called via
+ * PLT). We interpose it to return 0 from `a2dp-suspend` until `noaudio` / `endcall`, after which the next audio write
+ * restarts music automatically.
  * And nothing may be left behind by a program that died with the audio open (rossini-mic has no say when it is
  * killed; the headset's own AT+BCC opens SCO with nobody listening): the headset would stay in its call mode, silent
  * for music. sco_watch looks every 2 s while there is something to look at: SCO up and nobody has /dev/rossini_sco
@@ -253,7 +250,7 @@ int btif_hf_is_call_idle(void)
 	return real && (void *)real != (void *)btif_hf_is_call_idle ? real() & 0xff : 1;
 }
 
-/* ---- Direct 48 kHz Stereo A2DP (2026-12-10, Phase 2) -----------------------------------------------------------
+/* ---- Direct 48 kHz Stereo A2DP ---------------------------------------------------------------------------------
  * Amazon's audiomgrd downmixes every stream to 1-ch mono before handing 48 kHz PCM to Bluedroid (btif_a2dp_setup_codec
  * hardcodes feeding num_channel=1), even though Bluedroid negotiates 48 kHz Joint Stereo SBC (345 kbps, bitpool 51)
  * over the air. Here we fix that with zero rootfs writes:
@@ -895,13 +892,13 @@ static void *pcm_server(void *unused)
 
 /* ---- the stack's own thread, a sleeping link, who leads it -------------------------------------------------------
  * BTM's calls belong to the stack's one thread (BTU); ours are the FIFO's reader and the callbacks' thread. Bluedroid
- * has the door: bta_dmexecutecallback(fn, arg) runs fn there.
- * A SLEEPING LINK: 7 s after its last traffic the link sniffs (heard every 0.5 s). Bluedroid wakes it before SCO by
- * itself (BTM_CreateSco), but only after our codec exchange had crossed it asleep: two waits in a row. btu_wake asks
- * for the same thing first, so they run together; what it asks for is what the opening would have asked 0.5 s later.
- * WHO LEADS: `role ADDR [master|slave]`, the lab's. It isn't why a call's audio opens 1.16 s late on a connection the
- * headset made (docs/review-2026-12-03-mic-start-latency.md: the controller sits on Setup Synchronous Connection that
- * long on every link it was paged on, whoever leads it then, and 6 ms on one it paged itself). */
+ * exposes bta_dmexecutecallback(fn, arg) to run fn on BTU.
+ * A SLEEPING LINK: 7 s after its last traffic the link enters sniff mode (polled every 0.5 s). Bluedroid wakes it
+ * before SCO (BTM_CreateSco), but only after our codec exchange has already crossed the sleeping link; btu_wake wakes
+ * it up front so both don't wait in series.
+ * WHO LEADS: diagnostic `role ADDR [master|slave]`. Role doesn't cause the 1.16 s Setup Synchronous Connection delay
+ * on headset-initiated links: the controller waits 1.16 s on any link it was paged on regardless of role, vs ~6 ms on
+ * a link it paged itself. */
 typedef struct { bdaddr_t a; int want; } RoleJob;
 static void btu_role(void *p)
 {
@@ -948,13 +945,11 @@ static void on_btu(void (*fn)(void *), const bdaddr_t *a, int want)
 	exec(fn, j);
 }
 /* ---- whose link: the headset's (it called the Kindle) or the Kindle's -------------------------------------------
- * Said in the log, with how long each opening of the call audio took (on_audio): the two go together. Once a headset
- * has called the Kindle (switched on, it comes by itself: ACL handle 0x32), the controller sits 1.16 s on every Setup
- * Synchronous Connection, and goes on doing so on links the Kindle then makes itself to that headset (handle 0x32
- * again): ending the link and calling back was tried (docs/proposal-headset-start.md task 2, 2026-12-03: seven call
- * backs, 1.18–1.20 s after each) and is not done. Only a start of the stack (the controller reset) brings back the
- * 50 ms (handle 0x33), until the headset next calls. `drop` is what is left of that, for the lab.
- * The stack's own Accept Connection Request and Create Connection, both sent through the PLT, are seen here. */
+ * Logged alongside SCO open latency (on_audio). Once a headset initiates the ACL to the Kindle (handle 0x32), the
+ * controller holds every Setup Synchronous Connection for ~1.16 s — even if the link is dropped and the Kindle pages
+ * back (~1.18–1.20 s). Only a stack/controller reset restores ~50 ms opens (handle 0x33) until the headset initiates
+ * again, so we don't drop and reconnect automatically (`drop` remains for diagnostics).
+ * Intercepts Bluedroid's Accept Connection Request and Create Connection via PLT. */
 static bdaddr_t in_addr;		/* the last device whose call the stack accepted */
 static volatile int in_have;		/* … and no Create Connection to it since */
 unsigned char btsnd_hcic_accept_conn(uint8_t *bda, uint8_t role)
@@ -990,7 +985,7 @@ unsigned char btsnd_hcic_create_conn(uint8_t *bda, uint16_t packet_types, uint8_
 	return real(bda, packet_types, rep_mode, scan_mode, clock_offset, allow_switch);
 }
 static int link_is_theirs(const bdaddr_t *a) { return in_have && !memcmp(a, &in_addr, sizeof *a); }
-/* the link ended from here (on the stack's thread): HCI Disconnect, "the user ended it" */
+/* HCI Disconnect with reason 0x13 (Remote User Terminated Connection), run on BTU */
 static void btu_drop(void *p)
 {
 	static uint16_t (*handle)(const uint8_t *, uint8_t);
@@ -1060,8 +1055,8 @@ static int rc_send(int pdu, int arg, int cmd_code, int label)
 	st = bld(&cmd, &pkt);
 	if (st != 4 || !pkt)
 		return -2 - st;
-	{	/* this build's AVRC_BldCommand writes only the head (PDU, 0, a length of 0: seen on the air, 2026-11-30); the
-		 * parameters are put after it here: the volume, or the event and its 4-byte interval */
+	{	/* this build's AVRC_BldCommand writes only the header (PDU, 0, length 0), so append the parameters here:
+		 * volume (1 byte) or event ID + 4-byte playback interval */
 		uint8_t *d = (uint8_t *)(pkt + 1) + pkt->offset;
 		int n = pkt->len, plen = pdu == 0x50 ? 1 : 5;
 
@@ -1160,9 +1155,9 @@ static int ask_codec(bdaddr_t *a, int codec)
 	return bcs_answer == codec;
 }
 
-/* The codec is agreed once a connection, at its first opening (HFP 1.6, 4.11.3: the choice stands for the service
- * level connection; a headset that sends its list again, AT+BAC, is asked again): until 2026-12-03 at every opening,
- * 0.05 s on a link that is awake and 0.35–1.1 s on one that sleeps */
+/* Negotiate the codec once per Service Level Connection on first SCO open (HFP 1.6 §4.11.3: the choice stands until
+ * disconnect or a fresh AT+BAC from the headset), avoiding a 0.05 s (awake) to 0.35–1.1 s (sniff) round-trip on
+ * subsequent opens. */
 static void agree_codec(bdaddr_t *a)
 {
 	want_msbc = 0;
@@ -1421,17 +1416,15 @@ static hf_callbacks_t cbs = {
 	.key_pressed_cmd_cb = on_key,
 };
 
-/* Bluedroid registers the AG without codec negotiation: its +BRSF is 3431 (0xd67), bit 9 (BTA_AG_FEAT_CODEC) clear,
- * so a headset that could do mSBC (the OpenMove's AT+BRSF=959 has bit 7) never sends AT+BAC and SCO stays CVSD
- * (btsnoop, 2026-11-28). btif_hf_execute_service calls BTA_AgRegister through the PLT, so ours comes first: it adds
- * the bit when /var/tmp/rossini-hfp.wbs exists, and logs what was asked either way. */
+/* Bluedroid registers the AG without codec negotiation: its +BRSF is 3431 (0xd67) with bit 9 (BTA_AG_FEAT_CODEC)
+ * clear, so mSBC-capable headsets (e.g. OpenMove AT+BRSF=959, bit 7 set) never send AT+BAC and SCO stays CVSD.
+ * btif_hf_execute_service calls BTA_AgRegister via PLT, so we interpose it to set the bit when /var/tmp/rossini-hfp.wbs
+ * exists and log the features either way. */
 #define AG_FEAT_CODEC 0x200
-/* Hands-Free follows the music. Amazon's connection manager brings a headset in for A2DP only ("HFP Not Supported in
- * auto-connect"), and a headset the Kindle called doesn't ask for Hands-Free itself: after Bluetooth went off and on
- * (2026-11-28 20:11, Butler found none), and with any headset other than the last one (2026-11-30: the user put the
- * OpenRun on instead of the OpenMove, and Voice Memo said "No headset connected for calls" while it played music).
- * So: every 5 s, when a headset is connected for music and none for calls, that one is asked. Four tries 15 s apart
- * for one headset, then it is left alone until the music's headset changes or goes (a speaker has no Hands-Free). */
+/* Hands-Free follows A2DP. Amazon's connection manager connects headsets for A2DP only ("HFP Not Supported in
+ * auto-connect"), and a headset paged by the Kindle doesn't open HFP on its own (e.g. after toggling Bluetooth or
+ * switching headsets). Every 5 s, when a device is connected for A2DP and none for HFP, attempt HFP connect up to
+ * 4 times (15 s apart), then stop until the A2DP device changes or disconnects (speakers have no HFP). */
 static void *sco_watch(void *unused)
 {
 	int nobody = 0, stale = 0;
@@ -1507,7 +1500,7 @@ static void *follow_music(void *unused)
 	return NULL;
 }
 
-/* ---- Apple Accessory Protocol (AAP / AACP) over Classic L2CAP PSM 0x1001 (2026-12-10) --------------------------
+/* ---- Apple Accessory Protocol (AAP / AACP) over Classic L2CAP PSM 0x1001 ---------------------------------------
  * Beats Studio Pro (VID 0x004C, PID 0x2017) and AirPods Pro/Max expose Apple Accessory Protocol (UUID
  * 74ec2172-0bad-4d01-8f77-997b2be0722a; stored byte-reversed in Bluedroid's bt_config.conf as
  * 2a72e02b-7b99-778f-014d-ad0b7221ec74) on Classic L2CAP PSM 0x1001. Connecting via Bluedroid's
@@ -1971,7 +1964,7 @@ static void command(char *line)
 	}
 	if (!strcmp(cmd, "a2dp-suspend")) {
 		/* BTA_AvStop(true): AVDTP SUSPEND, what btif_av's started state does on a suspend request. A headset
-		 * sends nothing on SCO while its A2DP stream is started (2026-11-28 17:48–17:58) */
+		 * sends nothing on SCO while its A2DP stream is started. */
 		void *lib = dlopen("libbluetooth.so", RTLD_NOW | RTLD_NOLOAD);
 		void (*stop)(int) = lib ? (void (*)(int))dlsym(lib, "BTA_AvStop") : NULL;
 
@@ -2052,7 +2045,7 @@ static void command(char *line)
 	else if (!strcmp(cmd, "role")) {
 		on_btu(btu_role, &a, !arg2 ? -1 : !strcmp(arg2, "slave") ? 1 : 0);
 		return;
-	} else if (!strcmp(cmd, "drop")) {	/* the lab's: the radio link ended from here */
+	} else if (!strcmp(cmd, "drop")) {	/* diagnostic: end the ACL link via HCI Disconnect */
 		on_btu(btu_drop, &a, 0);
 		return;
 	}

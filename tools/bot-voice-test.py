@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-tools/bot-voice-test.py — vibe code ticket #16 (2026-11-14), on the Mac by real taps: the Bot's read aloud on, its ▾
-card, Voice › (Read Along's picker), Salli, then George (a Studio voice). A stand-in rossini-tts (KAPPS_DIR/bin, a
-shell script) records the lines it's sent and its TTS_ settings; a stand-in Studio key (config/voice.env). Checked:
+tools/bot-voice-test.py — the Agent's read-aloud voice picker, on the Mac by real taps: read aloud on, its ▾ card,
+Voice › (Read Along's picker), Salli, then George (a Studio voice). A stand-in rossini-tts (KAPPS_DIR/bin, a shell
+script) records the lines it's sent and its TTS_ settings; a stand-in Studio key (config/voice.env). Checked:
 bot-voice.conf keeps the voice; Salli's sample is a `say` to a program started anew; George's a `sayc … bm_george`
-with the Studio's URL and the Bot's own audio folder (cache/bot-voice).
+with the Studio's URL and the Agent's own audio folder (cache/bot-voice).
 Usage: python3 -I tools/bot-voice-test.py [BUILD_DIR/rossini-host]
 """
 import os, shutil, subprocess, sys, tempfile, time
@@ -13,9 +13,8 @@ host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-hos
 tmp = tempfile.mkdtemp(); home, kd = f"{tmp}/home", f"{tmp}/kd"
 shutil.copytree(f"{root}/tools/shots-seed", home)
 os.makedirs(f"{home}/logs", exist_ok=True)
-# (VOICE_URL: this Mac's discard port. Without it the picker asked the REAL api.abvstudio.net for its voices with the
-# stand-in key: a 401 a run, and five 401s in five minutes ban the home's address at the VPS for an hour (it happened
-# twice on 2026-12-01: NOTES).)
+# (VOICE_URL: this Mac's discard port. Without it the picker asks the real api.abvstudio.net for its voices with the
+# stand-in key: five 401s in five minutes ban this IP at the VPS for an hour.)
 open(f"{home}/config/voice.env", "w").write("API_KEY=stand-in-key\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n")
 os.makedirs(f"{kd}/bin")
 import drive as _dr; _dr.make_kapps_dir(bin, root, skip=("    ",))
@@ -52,7 +51,7 @@ def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 time.sleep(2)
 tap(141, 212)                     # the Agent's home: New chat (its first card)
 check("a chat open", logged("open bookchat"))
-tap(242, 44)                      # read aloud on (the 🗣 right of "Agent": "Bot" until 2026-11-30)
+tap(242, 44)                      # read aloud on (the 🗣 right of "Agent")
 tap(297, 44)                      # its ▾: the card
 check("the card", logged("open bookchat_speed"))
 tap(250, 276)                     # Voice ›

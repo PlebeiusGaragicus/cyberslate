@@ -1,6 +1,6 @@
 /*
- * fx-test.c — rossini-play's Smart Speed and Voice Boost (rossini/src/helpers/audio_fx.c) run on an MP3, on the Mac
- * (2026-11-08): how much time Smart Speed leaves out, and Voice Boost's levels (speech RMS spread, peaks, clipping).
+ * fx-test.c — rossini-play's Smart Speed and Voice Boost (src/helpers/audio_fx.c) run on an MP3 on the Mac:
+ * measures how much time Smart Speed leaves out, and Voice Boost's levels (speech RMS spread, peaks, clipping).
  *
  *   cc -O2 -I rossini/src/helpers -o BUILD/fx-test tools/fx-test.c rossini/src/helpers/audio_fx.c -lm
  *   BUILD/fx-test EPISODE.mp3 [smart] [boost] [OUT.wav]

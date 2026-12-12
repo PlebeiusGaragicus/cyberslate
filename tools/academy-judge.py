@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/academy-judge.py — lessons scored against the book by a strong model, to measure the lesson-making harness
-(bookmaker.py) as it changes (2026-12-09). The user: "Of course Opus can make a wonderful lesson.. but it should
-rather work to build us a lesson-building harness": the judge is for building the harness, never part of it.
+(bookmaker.py) as it changes. The judge is for improving the harness, never part of it.
 
     python3 -I tools/academy-judge.py BOOK.epub OUT.json LESSON.json… [--model claude-opus-5-5] [--jobs 4]
 

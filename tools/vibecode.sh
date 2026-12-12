@@ -1,25 +1,25 @@
 #!/bin/sh
-# vibecode.sh — the agent's side of Vibe code (rossini/src/apps/app_vibecode.c, 2026-11-13): what the user wrote on the
-# CyberSlate about what should change. A ticket is #N (2026-11-14), or its file's T-ID.
+# vibecode.sh — the agent's side of Vibe code (rossini/src/apps/app_vibecode.c): tickets filed on the CyberSlate about
+# what should change. A ticket is referenced by #N or its file's T-ID.
 #
-# Every ticket is copied into the repo (vibecode/, not in git) by `sync`, which also writes `seen: DATE` into the new
-# ones on the Kindle (the app's ✓ and its Seen tab), so the work can go on while the Kindle is out on a walk (the user,
-# 2026-11-16: "when you connect you should really pull new tickets, then mark them as 'seen' on the device").
+# `sync` copies every ticket into vibecode/ (not in git) and writes `seen: DATE` into new tickets on the Kindle
+# (driving the app's ✓ and its Seen tab). Keeping local copies lets work continue while the Kindle is offline,
+# while marking pulled tickets as seen on the device.
 #
 #   tools/vibecode.sh sync            from the Kindle: every ticket (+ screenshots not here yet), the new ones marked
 #                                     seen there; the ones marked done here meanwhile marked done there first. Prints
 #                                     the new ones. Not answering: says so, the local copies stay as they are
 #   tools/vibecode.sh [list] [--new|--done|--ignored|--all]   the local copies: open ones (--new: those the last sync
-#                                     brought; --ignored: marked ignored on the Kindle, its … menu, 2026-11-16)
+#                                     brought; --ignored: marked ignored on the Kindle via its … menu)
 #   tools/vibecode.sh dump [--new|--done|--ignored|--all]     … in full, newest first, each after a "=== #N T-ID" line
 #   tools/vibecode.sh show N          one in full, and its screenshot's path (vibecode/T-….png)
 #   tools/vibecode.sh done N          mark it done here, and on the Kindle if it answers (else at the next sync)
-#   tools/vibecode.sh ignore N        mark it ignored, the same way (the user's: not to work on)
+#   tools/vibecode.sh ignore N        mark it ignored, the same way (marked not to work on)
 #   tools/vibecode.sh logs N [MIN]    (the Kindle) every log line (logs/*.txt) from MIN minutes (15) before it to 2 after
 #
 # Files: /mnt/us/rossini/vibecode/T-YYYYMMDD-HHMMSS.txt (+ .png) on the Kindle, the same names in vibecode/ here
-# (VIBE_LOCAL), plus .synced (the last sync's time) and .new (what it brought). A ticket gone from the Kindle (the
-# user deleted it) moves to vibecode/deleted/. HOST: VIBE_HOST, default cyberslate.local.
+# (VIBE_LOCAL), plus .synced (the last sync's time) and .new (what it brought). A ticket gone from the Kindle
+# (deleted on the device) moves to vibecode/deleted/. HOST: VIBE_HOST, default cyberslate.local.
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 HOST=${VIBE_HOST:-cyberslate.local}
@@ -75,8 +75,8 @@ sync | pull)
 		exit 1
 	}
 	before=$(cd "$L" && ls T-*.txt 2>/dev/null)
-	# (marks made here while the Kindle was away, .pending "ID STATUS": only those go there; since 2026-11-16 the Kindle
-	# reopens and ignores too, so every local "done" pushed again would undo a Mark as open made there)
+	# (marks made here while the Kindle was away, .pending "ID STATUS": only those go there; the Kindle also
+	# reopens and ignores tickets, so pushing every local "done" again would undo a Mark as open made there)
 	dones=; [ -f "$L/.pending" ] && dones=$(tr ' ' ':' < "$L/.pending" | tr '\n' ' ')
 	pngs=
 	for n in $names; do

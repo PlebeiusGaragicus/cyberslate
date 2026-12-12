@@ -1,13 +1,12 @@
 /*
- * rossini_duplex.c → rossini/bin/rossini-duplex (2026-12-01; the user: "I want to make an app on the cyberslate that
- * allows me to talk to the voices … our new 'Talk' app"). A call with one of ABVStudio's full-duplex speech models
- * (Haru-4B, PersonaPlex-7B, Moshi: they listen and talk at once, a frame every 133 or 80 ms) through the headset's
- * call audio. Not rossini-butler's call: no Claude, no transcription, no turns. The mic goes up as it comes, the
- * model's sound comes down as it is made, and it can be talked over because it never stops hearing.
+ * rossini_duplex.c → rossini/bin/rossini-duplex: Talk's full-duplex voice call with one of ABVStudio's speech models
+ * (Haru-4B, PersonaPlex-7B, Moshi: they listen and talk at once, a frame every 133 or 80 ms) over the headset's call
+ * audio. Unlike rossini-call's turn-based pipeline, there is no STT/LLM/TTS turn boundary: the mic streams up
+ * continuously, model audio streams down as generated, and barge-in works natively.
  *
  *   the mic (SCO: mSBC at 16 kHz with a headset that has it, else CVSD; sco_session.c, heard at 16 kHz either way)
  *   → 20 ms blocks of 16-bit PCM → a WebSocket (the Kindle's own libcurl, dlopen: curl 8.15 speaks ws/wss)
- *   → ABVStudio's broker, /v1/calls/live (the key's person's Phone: ~/Downloads/ABVStudio/docs/features/phone.md)
+ *   → ABVStudio's broker, /v1/calls/live (Phone contacts)
  *   ← each of the model's frames at 16 kHz (the Studio resamples) ← a small buffer against the network's jitter
  *   ← the headset (16 kHz on an mSBC link; halved to 8 kHz on a CVSD one).
  *
@@ -309,9 +308,8 @@ static void *rx_main(void *arg)
 	while (!quitting) {
 		uint8_t b[32 * 8];
 		int16_t raw[SCO_RX_MAX * 8];
-		/* (a tenth of a second at most in the read, so the end is seen here and the thread returns by itself: it was
-		 * pthread_cancel'ed until 2026-12-04, and a cancel that landed in say()'s write left out_mu (or mu) locked: the
-		 * helper hung at its own `ended` and the call's screen stayed at "Ending…" until the app was closed) */
+		/* Poll with a 100 ms timeout so shutdown exits cleanly without pthread_cancel (cancelling mid-write can leave
+		 * out_mu or mu locked and deadlock shutdown). */
 		struct pollfd pf = {sco_fd, POLLIN, 0};
 		if (poll(&pf, 1, 100) == 0)
 			continue;

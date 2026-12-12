@@ -23,11 +23,11 @@
  * hold a word to select it: the selection is inverted, with handles to drag at
  * both ends; the strip then has Cut, Copy, Paste; typing, a swipe or backspace
  * replaces it. On a blank spot the strip offers Paste.
- * A physical keyboard (EV_TYPE; the Kindle Basic's Bluetooth one, 2026-11-08) types as is, with no autocorrect, and
+ * A physical keyboard (EV_TYPE, e.g. over Bluetooth) types as is, with no autocorrect, and
  * the on-screen keyboard steps aside while it's connected. Tab switches between typing (the cursor) and reading,
  * where Up and Down scroll (the text, or the host's view: BookChat's transcript); any other key types again.
- * An editor opened over another screen's (a field over the Bot) keeps the covered one's text and place, and gives
- * them back when it closes (keep_covered, back_to_covered).
+ * An editor opened over another screen's keeps the covered one's text and state, and restores
+ * them when it closes (keep_covered, back_to_covered).
  */
 #include <ctype.h>
 #include <math.h>
@@ -64,7 +64,7 @@ static double LH;
 static int osk(void) { return kb_on && !hw_keyboard; }
 static double txt_bottom(void) { return osk() ? eo.bottom_kb : eo.bottom; }
 /* + a little: an area made exactly N lines tall (BookChat's box) can divide to N - 0.0000001 on a scaled
- * canvas (the Oasis: LH isn't a whole number), and a 1-line box then showed no text at all */
+ * canvas (when LH isn't a whole number), so a 1-line box would otherwise show no text at all */
 static int nvis(void) { return (int)((txt_bottom() - TXT_Y) / LH + 0.01); }
 
 static double wsub(int s, int e) {
@@ -890,10 +890,8 @@ static int hw_key(const char *k) {
 }
 /* a physical keyboard connected or went: the text area grows or shrinks by the on-screen keyboard */
 static int ed_is_open;
-/* One editor at a time, but a screen with one can open over another's (2026-11-14, vibe code ticket #17: the control
- * center's Vibe code over the Bot, "screen in bad state after submitting a vibe ticket and returning to bot app": the
- * Bot came back with the ticket's text, place and keyboard). The covered one's text and place are kept as the new one
- * opens and come back at its ed_close */
+/* Only one editor is active at a time, but another screen with an editor can open on top of it (e.g. a modal input
+ * over a chat screen). Save the covered editor's text and state on ed_open and restore them on ed_close. */
 #define ED_DEPTH 4
 typedef struct { EdOpts eo; char *text; int len, cur, dirty, readonly, vtop, kb_on; double last_edit; } Kept;
 static Kept kept[ED_DEPTH];

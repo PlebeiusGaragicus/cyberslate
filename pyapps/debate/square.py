@@ -1,9 +1,7 @@
 """
-square.py — Street Epistemology in Debate, played as Peter Boghossian's Spectrum game, by voice (2026-12-08; the
-game and its prompts: spectrum.py). The user: "the user should play against a pretend participant and there should
-be an AI facilitator … the agent facilitator should probably come up with a few possibility subjects"; then "play with
-one other participant instead of two", push to talk "with the visual glyph" as in the other apps, no typing ("the act
-of speaking out loud is so important"), and the name stays Street Epistemology.
+square.py — Street Epistemology in Debate, played as Peter Boghossian's Spectrum game, by voice (game rules and
+prompts in spectrum.py). One AI facilitator and one AI participant, push-to-talk with the visual glyph, voice-only
+(no typing: speaking out loud is the point of the practice).
 
 How it goes, on one screen:
   topics   the facilitator welcomes the user (said aloud) and offers three claims as cards; tap one, or hold the
@@ -17,7 +15,7 @@ How it goes, on one screen:
   coach    the coach's debrief, said aloud, with each one's path across the lines; a gap the user found goes To the
            Academy (on their tap, as Debate's aporia does); Play again.
 The screen and its voices are stage.py's (one person's words at a time, the sentence being said underlined, the
-speed in the header, the mic opened ahead for the user's turn). Each agent's turn is one request (the Studio's default
+speed at the foot, the mic opened ahead for the user's turn). Each agent's turn is one request (the Studio's default
 model) with its own prompt and walls; the next one is asked for (its words and their audio) while this one is said.
 Voices: the facilitator and the coach bm_george, the participant a woman's or a man's kokoro voice, as cast.
 
@@ -42,7 +40,7 @@ HOT_ACADEMY, HOT_AGAIN, HOT_CLAIM0, HOT_LINE0 = 11, 12, 20, 30
 W = DW - 2 * MARGIN
 ACADEMY = "academy"
 VOICES = {"woman": ["af_heart", "bf_emma"], "man": ["am_michael", "bm_lewis"]}   # (the Studio's kokoro voices)
-FACILITATOR_VOICE = "bm_george"   # (kokoro: ~1 s a sentence; Micah v1, cloned, ~3 s: too slow between turns, 2026-12-09)
+FACILITATOR_VOICE = "bm_george"   # (kokoro: ~1 s a sentence; Micah v1, cloned, ~3 s: too slow between turns)
 
 
 class Square(stage.Stage):
@@ -118,7 +116,7 @@ class Square(stage.Stage):
             try: cast = sp.parse_cast(text)
             except ValueError: cast = None
             if cast and cast.get("participants"): return self.cast_ready(cast)
-            if again: self.cast(False); return   # (2026-12-08: once its JSON broke off; asked again)
+            if again: self.cast(False); return   # (retry once if the JSON response was truncated)
         self.busy, self.phase, self.note = "", "topics", "Nobody stepped up for that one: try another claim"
         self.app.redraw()
 
@@ -215,7 +213,7 @@ class Square(stage.Stage):
         self.app.redraw()
 
     def turn_of(self, p: dict) -> "sp.Said":
-        """A model's turn as it is kept and said: its tags taken out, whom it addressed, "Player, …" not said."""
+        """A model's turn as it is kept and said: its tags taken out, and whom it addressed."""
         g = self.game
         s = sp.parse_turn(p["text"], p["who"], g.people())
         if p["who"] == sp.FACILITATOR and not s.get("to"): s["to"] = sp.addressed(s.get("text", ""), g.people())

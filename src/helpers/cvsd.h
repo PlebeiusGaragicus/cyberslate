@@ -1,11 +1,9 @@
 /*
- * cvsd.h: Bluetooth's CVSD (Core spec Vol 2 Part B §9.2), 64 kbit/s ↔ 8 kHz PCM, for the headset mic
- * (2026-11-28, docs/plan-bt-mic.md). The air bits come lowest bit first in each byte off /dev/rossini_sco, as
- * Bluetooth sends every byte. Until 2026-11-30 this read the highest first: speech still came through, under
- * distortion about as loud as itself. The proof is in the captures (docs/review-2026-11-30-bt-audio.md): read lowest
- * first, a bit follows the one before it across a byte's edge exactly as it does inside a byte, and the decoded sound
- * stops at 4 kHz as an 8 kHz codec's must. Decoding runs the spec's decoder at 64 kHz, low-passes at 3.4 kHz and
- * keeps every 8th sample; encoding takes 8 kHz PCM up 8× (linear) and runs the spec's encoder.
+ * cvsd.h: Bluetooth's CVSD (Core spec Vol 2 Part B §9.2), 64 kbit/s ↔ 8 kHz PCM, for the headset mic. The air bits
+ * come lowest bit first in each byte off /dev/rossini_sco, as Bluetooth sends every byte (reading highest bit first
+ * still passes speech under distortion about as loud as itself). Decoding runs the spec's decoder at 64 kHz,
+ * low-passes at 3.4 kHz and keeps every 8th sample; encoding takes 8 kHz PCM up 8× (linear) and runs the spec's
+ * encoder.
  */
 #ifndef CVSD_H
 #define CVSD_H

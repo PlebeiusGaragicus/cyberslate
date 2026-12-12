@@ -1,12 +1,12 @@
 /*
  * reader_cmd.c — the host harness (also usable on the device):
  *
- *   kapps reader-ingest BOOK [CACHE_DIR]   ingest one book (EPUB, AZW3, MOBI) into CACHE_DIR/<sha256>/
+ *   rossini reader-ingest BOOK [CACHE_DIR] ingest one book (EPUB, AZW3, MOBI) into CACHE_DIR/<sha256>/
  *                                          (nothing to do if it is there); the last lines say
  *                                          "sha256: …" and "cache: …"
- *   kapps reader-info CACHE_DIR            print meta, toc and the ingest log
- *   kapps paper-ingest DIR                 an arXiv paper (DIR/info + DIR/source.html) → its book in DIR (latexml.c)
- *   kapps reader-page CACHE_DIR CH PAGE OUT.png
+ *   rossini reader-info CACHE_DIR          print meta, toc and the ingest log
+ *   rossini paper-ingest DIR               an arXiv paper (DIR/info + DIR/source.html) → its book in DIR (latexml.c)
+ *   rossini reader-page CACHE_DIR CH PAGE OUT.png
  *                                          lay out a chapter and draw one page
  *
  * CACHE_DIR defaults to $KAPPS_HOME/cache/books (or /mnt/us/kapps/cache/books).

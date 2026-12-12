@@ -1,20 +1,19 @@
 /*
- * piggyback.c — Piggyback (2026-12-02, docs/proposal-connect.md; the user: "anyone with an LTE phone plan is able to
- * allow their cyberslate to 'piggyback' their connection"): with no Wi-Fi about, a phone's own mobile data carries the
- * Kindle's requests, no hotspot. The Kindle puts up its own network with no router and no DNS (hostnet.sh start PID
- * local), so a phone that joins it keeps its cellular; the phone opens a page served here (piggyback_serve.c, a helper
- * child) and that page does the sending: it takes the next request from the Kindle, posts it out, posts the answer back.
+ * piggyback.c — Piggyback: when no Wi-Fi is available, a phone's own mobile data carries the Kindle's requests without
+ * a hotspot. The Kindle puts up its own network with no router and no DNS (hostnet.sh start PID local), so a phone
+ * that joins keeps its cellular; the phone opens a page served here (piggyback_serve.c, a helper child) and that page
+ * relays requests: it takes the next request from the Kindle, posts it out, and posts the answer back.
  *
- * A system service: it runs on under any screen once started (a memo is recorded in Journal while it is up) and ends
- * at Stop, when the Kindle sleeps or after 30 minutes (hostnet.sh's guard), or when the app closes.
+ * A system service: it runs under any screen once started (a memo is recorded in Journal while it is up) and ends at
+ * Stop, when the Kindle sleeps or after 30 minutes (hostnet.sh's guard), or when the app closes.
  *   The screen (Settings › Piggyback): Start → "1. Join" (a WIFI: QR code) → a device joins (udhcpd's leases, or the
- *     small button) → "2. Open" (the page's address) → the browser asks → a card, Allow | Deny, with what is known of
- *     it (the user: "the kindle should show an 'allow | deny' screen with info about the phone") → Linked.
+ *     small button) → "2. Open" (the page's address) → the browser asks → an Allow | Deny card showing device info →
+ *     Linked.
  *   Nothing is handed to a browser that wasn't allowed here, and one browser at a time.
- *   piggyback_linked(): an allowed page is polling. piggyback_post_file(): a file posted (multipart, `file` + FIELDS)
- *     to URL with KEY through it; DONE(0, the answer | 1, why) later. THE KEY GOES TO THE PHONE'S BROWSER (the user,
- *     2026-12-02: "just pass the true key onto safari for now"; a narrow one-use credential is the later step).
- *   What uses it: a Python app's transcribe (pyapp.c), when Wi-Fi has no internet; apps ask app.piggyback().
+ *   piggyback_linked(): an allowed page is polling. piggyback_post_file(): posts a file (multipart, `file` + FIELDS)
+ *     to URL with KEY through it; DONE(0, the answer | 1, why) later. Note: the API key itself is sent to the allowed
+ *     phone browser.
+ *   What uses it: a Python app's transcribe (pyapp.c), when Wi-Fi has no internet; apps query app.piggyback().
  * Tests (the Mac): ROSSINI_HOSTNET (a stand-in for hostnet.sh), HOSTNET_RUN (its folder), KAPPS_PIGGYBACK_PORT,
  * KAPPS_PIGGYBACK_SPOOL. tools/piggyback-test.py.
  */

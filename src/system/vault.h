@@ -1,7 +1,7 @@
 /*
  * vault.h — isolated Cashu & Seeds Rust vault IPC bridge, trusted C screens, and nobody receive server.
  *
- * Security boundary (docs/proposal-cashu.md §6):
+ * Security boundary:
  *   - `rossini-vault` runs as its own UID inside a private mount namespace (jail.c) over a private pipe.
  *   - `vault_req()` tags requests with "app" (from pyapps/cashu/ with core-only `"vault": 1` manifest)
  *     or "trusted" (ONLY from vault_ui.c's `.secure` C screens).

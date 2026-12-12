@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-tools/vibecoder-test.py — the Vibe code app writing and changing an app, on the Mac by taps (2026-11-30,
-docs/proposal-vibe-apps.md), with a scripted model in the real one's place (tools/fake_coder.py, run where
-`rossini llm-stream` would be: ROSSINI_LLM_STREAM_CMD). In a KAPPS_DIR of its own: nothing is written into the repo.
+tools/vibecoder-test.py — the Vibe code app writing and changing an app, on the Mac by taps, with a scripted model in
+the real one's place (tools/fake_coder.py, run where `rossini llm-stream` would be: ROSSINI_LLM_STREAM_CMD). In a
+KAPPS_DIR of its own: nothing is written into the repo.
 
   the file tools (rossini/pyapps/vibecoder/tools.py, by themselves): read's offset, limit and notices; edit's exact,
     unique, non-overlapping replacements; ls, find, grep; only /app is written; no path leaves the tree (.., a symlink,
@@ -123,7 +123,7 @@ import builder
 t = builder.check_text(r, "broke")
 check("… and the agent is told to fix it instead of that it is finished", t.startswith("OK: the app starts") and "these lines of text do not fit" in t and "You are finished" not in t
       and "You are finished" in builder.check_text(dict(r, cut=[]), "broke"), t)
-# the check's eyes and fingers (2026-12-01): tones, pictures, taps, a data folder of its own
+# the check's eyes and fingers: tones, pictures, taps, a data folder of its own
 open(f"{KD}/vibe/broke/main.py", "w").write(parts.GOOD.replace('"dice"', '"broke"'))
 r, rc = app_check("broke", H0, "--png", f"{T}/pics", "379,945", "379,500", "40,44", "379,945")
 tp = r.get("taps", [])
@@ -183,7 +183,7 @@ os.remove(f"{H0}/cache/llm-refused.txt")
 s = Slate("apps", host=host, env=ENV, wait=2.5)
 D = f"{KD}/vibe/dice"
 bj = lambda: json.load(open(f"{s.home}/vibecoder/builds/dice.json"))
-s.swipe(600, 500, 150, 500)                    # Apps' second page: the Vibe code app, then the vibe-coded apps (2026-12-02)
+s.swipe(600, 500, 150, 500)                    # Apps' second page: the Vibe code app, then the vibe-coded apps
 s.tap(117, 148, wait=1.5)                      # the Vibe code tile: its first
 s.tap(200, 157, wait=0.8)                      # New app
 s.type("Dice"); s.key("enter"); s.type("Roll a die with a tap")

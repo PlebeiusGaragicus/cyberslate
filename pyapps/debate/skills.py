@@ -1,7 +1,7 @@
 """
 skills.py — Deterministic Debate pedagogy engine, cross-session skill model, Walton Critical Questions bank,
 Toulmin ArgumentMap, BARS telemetry/caps, Street Epistemology belief-revision governor, and 1-tap
-Aporia -> ABVStudio lesson bridge (2026-12-09; docs/research-debate-pedagogy.md).
+Aporia -> ABVStudio lesson bridge.
 
 Design invariant: code owns state, rubrics, commitment tracking, anti-sycophancy caps, and verdict math;
 the local open-source LLM owns scoped personas and turn-level probes.

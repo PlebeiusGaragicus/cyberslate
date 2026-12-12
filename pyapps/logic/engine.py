@@ -1,5 +1,5 @@
 """
-engine.py — Logic's two deciders: what makes a problem's answer right by construction (2026-12-11). No model, no slate.
+engine.py — Logic's two deciders: what makes a problem's answer right by construction. No model, no slate.
 
 Statements about kinds of things ("All wugs are toves"): a Stmt, its terms numbers. counterexample() looks for a world
 where the premises are true and the conclusion false; None means there is none: the conclusion follows.

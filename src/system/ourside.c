@@ -1,26 +1,22 @@
 /*
- * ourside.c — "Our side first" on the Kindle Basic 2024 (2026-11-11, the user: the Basic "is slowly becoming a
- * dedicated kindle"; plan and measurements in docs/proposal-stay-on-our-side.md). Apps › Settings › Start up, two
- * choices saved as KAPPS_HOME/config/startup.conf "start=apps|kindle" (Kindle when there's none: as before):
+ * ourside.c — "Our side first" on the Kindle Basic 2024. Apps › Settings › Start up saves
+ * KAPPS_HOME/config/startup.conf as "start=apps|kindle" (default: kindle):
  *
- *   Kindle  as before 2026-11-11: the Kindle powers on into Amazon's UI, a swipe up opens Apps, and our app closes
- *           as the Kindle goes to sleep (main.c power_main), so it wakes to Amazon's side.
- *   Apps    the user's choices of 2026-11-11 (all four were the recommended ones):
- *           - power on → Apps (the watcher, `rossini watch`, a boot job since 2026-10-30: ourside_boot);
- *           - sleep doesn't close our app; the wake shows it where it was (X puts our window back on top and its
- *             Expose redraws it: tested 2026-11-11 through a 178 s RAM suspend and on a Read Along page);
- *           - Wi-Fi off once it's really going to sleep (Bluetooth with it: airplane mode): at powerd's first
- *             readyToSuspend or 100 s after the tap (a tap undone in time cuts nothing); at the wake Wi-Fi, Bluetooth and SSH as
- *             they were (main.c on_power; SSH: sshd.sh's kssh.resume, sleepscreen.c). (2026-11-11 11:16–11:40 Wi-Fi
- *             stayed off at a wake; the user: "it should return to its previous state - same with ssh and bluetooth".)
- *           - "Kindle" (Return to Kindle, or anything else that closes our app on purpose) stays on Amazon's side
- *             until the swipe up opens Apps again (the marker KINDLE_SIDE, RAM: a restart is our side again).
- *           Amazon's Java framework keeps running (the user asked for it frozen; NOT DONE: powerd asks its
- *           com.lab126.kaf frameworkStarted at every press of the power button, and with Java frozen it says
- *           "Splash screen is on. Ignoring power button": NOTES 2026-11-11. The user: leave it running, measure).
+ *   Kindle  The Kindle powers on into Amazon's UI, a swipe up opens Apps, and our app closes on sleep
+ *           (main.c power_main), waking back to Amazon's side.
+ *   Apps    - Power on opens Apps via the watcher's boot hook (`rossini watch`, ourside_boot).
+ *           - Sleep keeps our app alive; on wake, X puts our window back on top and Expose redraws it (survives RAM
+ *             suspend).
+ *           - Wi-Fi and Bluetooth turn off (airplane mode) once sleep commits (powerd's first readyToSuspend or 100 s
+ *             after the button press, so a quick re-wake cuts nothing); on wake, Wi-Fi, Bluetooth and SSH return to
+ *             their pre-sleep state (main.c on_power; SSH via sshd.sh's kssh.resume, sleepscreen.c).
+ *           - Closing our app on purpose (Return to Kindle, swipe up over Apps, etc.) leaves KINDLE_SIDE in RAM so
+ *             Amazon's side stays up until Apps is opened again (a reboot clears it).
+ *           - Amazon's Java framework stays running: powerd queries com.lab126.kaf frameworkStarted on every power
+ *             button press, and if Java is frozen powerd logs "Splash screen is on. Ignoring power button".
  *
- * The way back (AGENTS.md): Amazon's UI is always running under our window, so a crash shows it, and nothing of
- * Amazon's is stopped or paused. Our app gone without meaning to (no KINDLE_SIDE) is opened again at the next wake.
+ * Amazon's UI stays running under our window at all times, so a crash falls back to it. If our app exits unexpectedly
+ * (no KINDLE_SIDE), the watcher reopens Apps on the next wake.
  */
 #include <fcntl.h>
 #include <signal.h>
@@ -49,7 +45,7 @@ int ourside_stay;   /* this app process: Apps mode (read at start, and when Star
 
 static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/startup.conf", kapps_home); }
 int ourside_on(void) {
-	if (ourside_always) return 1;   /* (Bitchit always stays through sleep: no way back to Amazon's side from it, 2026-11-12) */
+	if (ourside_always) return 1;   /* Bitchit always stays through sleep: no way back to Amazon's side from it */
 	char p[600], v[16];
 	conf_path(p, sizeof(p));
 	return cfg_get(p, "start", v, sizeof(v)) && !strcmp(v, "apps");
@@ -80,8 +76,8 @@ static void set_mode(int apps) {
 }
 
 /* ---- the watcher's side (`rossini watch`: watch.c, sleepscreen.c) ------------------------------------------------ */
-/* DELAY_S later, if still awake and still none of ours up and not on Amazon's side on purpose (at a wake, Amazon's own
- * repaint landed over a window opened at once, and the cover rule closed it 5 s later: 2026-11-11 09:51:45) */
+/* Launch Apps after DELAY_S if still awake, none of ours is running, and KINDLE_SIDE is absent (opening immediately on
+ * wake lets Amazon's repaint land over our window and trigger the cover rule 5 s later). */
 static void launch_apps(const char *why, int delay_s, int locked) {   /* LOCKED: it starts on the lock screen */
 	logm("ourside: %s: opening Apps%s%s", why, delay_s ? " in a moment" : "", locked ? ", locked" : "");
 	if (fork() == 0) {
@@ -127,13 +123,13 @@ void ourside_boot(void) {
 /* the wake (sleepscreen.c, outOfScreenSaver): in Apps mode, if our app is gone without meaning to, open Apps */
 void ourside_wake(void) {
 	if (!ourside_on() || app_alive() || access(KINDLE_SIDE, F_OK) == 0) return;
-	struct stat st;   /* (2026-11-13: a wake 108 s after a forced restart, before Amazon's Home was up, opened Apps locked; X
-		never put our window on top, and no touch reached the lock. Power-on is ourside_boot's: it waits for Home) */
+	struct stat st;   /* While ourside_boot is still waiting for Amazon's Home after boot, don't launch on wake: opening
+		Apps before Home is up leaves X failing to raise our window so touches never reach the lock screen. */
 	if (stat(BOOT_WAIT, &st) == 0 && time(NULL) - st.st_mtime < 200) { logm("wake: Home not up since the power-on yet: Apps opens with it"); return; }
 	launch_apps("wake, no app of ours up", 3, lock_wanted());
 }
 
-/* ---- Apps › Utilities › Start up --------------------------------------------------------------------------------- */
+/* ---- Apps › Settings › Start up ---------------------------------------------------------------------------------- */
 void icon_startup(double cx, double cy, double s, int g) {   /* the power symbol */
 	arc(cx, cy + s * 0.04, s * 0.27, s * 0.075, -60, 240, g);
 	line(cx, cy - s * 0.34, cx, cy + s * 0.02, s * 0.075, g);

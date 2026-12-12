@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/images-studio-test.py — End-to-end tap + network test of CyberSlate's Images Studio v2:
+tools/images-studio-test.py — End-to-end tap + network test of CyberSlate's Images Studio:
   1. Agent-style Home fetches capabilities, batches & recent images mosaic
   2. CreateScreen: Template dropdown, Idea typing, Asset attach + Per-Asset Scene Note,
      Style & Aspect cards, `[n varieties ▾] × [m seeds ▾] = n·m [Queue]` bar -> Qwen4 Auto compile + grouped batch

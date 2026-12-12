@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""lock-test.py — slide to unlock (rossini/src/system/lockscreen.c) driven on the Mac by scripted touches (2026-11-12).
+"""lock-test.py — slide to unlock (rossini/src/system/lockscreen.c) driven on the Mac by scripted touches.
 
   python3 -I tools/lock-test.py [BUILD_DIR/rossini-host]     (default .build/rossini/rossini-host)
 
@@ -12,7 +12,7 @@ Then the pattern (lock=pattern, a stored 0-3-6-7: the left column, then the bott
 2-dot one stay locked; 0 → 6 → 7 unlocks (the middle dot 3, passed over, is taken as Android does). Last, Utilities ›
 Unlock: Pattern with none stored opens the setting; 0-1-2-5 drawn twice is saved (its hash checked) and lock=pattern;
 then Slide asks for the pattern (a wrong one keeps it; the right one deletes it, lock=slide), and a pattern file left
-under lock=slide is deleted when Unlock opens (2026-11-13).
+under lock=slide is deleted when Unlock opens.
 Touches go in as the panel's pixels (KAPPS_INPUT lines "CS down|move|up X Y 0 0"). Exit 0: all as expected.
 """
 import hashlib, os, shutil, subprocess, sys, tempfile, time
@@ -71,8 +71,8 @@ out.write(f"{cs[0] + 5} power 1 0 0 0\n"), out.flush(), time.sleep(0.6)
 check("sleep (power 1): armed again", logged("armed for the wake"))
 out.write(f"{cs[0] + 10} power 0 0 0 0\n"), out.flush(), time.sleep(12)
 check("a wake left alone: back to sleep in 10 s", os.path.exists(f"{tmp}/slept"))
-# the power button, ours all the time (powermenu.c, 2026-11-16): the wake's own press is no tap; a tap after it is the
-# power menu over the lock, without Home and without the control center; a card is chosen, the slide down sleeps
+# the power button over the lock (powermenu.c): the wake's own press is ignored; a press after it sleeps the Kindle
+# again (no shortcuts)
 cs[0] += 20
 out.write(f"{cs[0]} power 1 0 0 0\n"), out.flush(), time.sleep(0.5)
 out.write(f"{cs[0] + 5} power 0 0 0 0\n"), out.flush(), time.sleep(0.3)
@@ -122,7 +122,7 @@ time.sleep(0.5)
 st = open(f"{tmp}/sec/unlock-pattern").read().split() if os.path.exists(f"{tmp}/sec/unlock-pattern") else ["", ""]
 check("Unlock › Pattern, drawn twice: saved", len(st) == 2 and hashlib.sha256((st[0] + ":0125").encode()).hexdigest() == st[1])
 check("… and lock=pattern", "lock=pattern" in open(f"{home}/config/startup.conf").read())
-# leaving Pattern (2026-11-13): Slide asks for the pattern; a wrong one keeps it, the right one deletes it
+# leaving Pattern: Slide asks for the pattern; a wrong one keeps it, the right one deletes it
 send("down", 379, 432), send("up", 379, 432)   # (the Slide card: one card up)
 time.sleep(0.6)
 dots(3, 4, 5, 8)

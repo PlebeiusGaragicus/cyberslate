@@ -1,16 +1,14 @@
 /*
- * app_nightshift.c — Utilities › Night Shift (2026-11-13): Amazon's dark mode turned on and off by itself. The user:
- * "add our 'night shift' utility where we can turn on auto mode for dark mode at sunset or a set time" (journal
- * 2026-11-12 #18, "Night shift at sunset").
+ * app_nightshift.c — Settings › Night Shift: automatically toggles Amazon's dark mode at night.
  *
- *   Off · Sunset to sunrise (the sun's times where the Kindle is: a tap on a world map, or a latitude and longitude
- *   typed in; NOAA's sunrise equation, the sun's centre 0.833° under the horizon) · Custom (dark from, light from: 30-minute steps).
+ *   Off · Sunset to sunrise (sunrise/sunset for a tapped world-map location or typed lat/lon; NOAA sunrise equation,
+ *   solar centre 0.833° below the horizon) · Custom (dark from / light from in 30-minute steps).
  *   config/nightshift.conf: mode=off|sun|time, from=MIN, to=MIN (minutes after midnight, local), loc=LAT,LON,
- *   applied=0|1 (what Night Shift last set).
+ *   applied=0|1 (last state Night Shift applied).
  *
- * It acts only when the wanted state differs from what it last set (nightshift_tick, once a minute: the start and the
- * end of the night), so dark mode switched by hand in between stays until the next start or end, as Apple's Night
- * Shift. It runs while rossini does (Start up › Apps keeps it through sleep); a wake past a change catches up at once.
+ * Acts only when the target state differs from `applied` (nightshift_tick, once a minute at night start/end), so
+ * manual dark-mode toggles in between hold until the next boundary. Runs while rossini is alive; waking past a
+ * boundary catches up immediately.
  */
 #include <math.h>
 #include <stdio.h>
@@ -111,16 +109,15 @@ void nightshift_tick(void) {
 	ui_dark_set(w);
 }
 
-/* ---- Utilities › Night Shift ---------------------------------------------------------------------------------------- */
+/* ---- Settings › Night Shift ----------------------------------------------------------------------------------------- */
 enum { HOT_NS0 = 10, HOT_LOC = 20, HOT_FROM_DN, HOT_FROM_UP, HOT_TO_DN, HOT_TO_UP, HOT_MAP };
 #define NS_CARD_Y (HEADER_H + 90)
 #define NS_CARD_H 104.0
 #define NS_GAP 16.0
 
-/* the world (the user, 2026-11-13: "the sunset to sunrise section should show a globe where I can tap my time zone",
- * with macOS Clock's world map as the picture): icons/world.png (tools/make-world.py: Natural Earth's land,
- * equirectangular, 75 N to 58 S), tonight's side shaded as it is now, a line every 15° (an hour of time zone), the
- * place chosen as a dot. A tap there is the place (a finger's width is a few degrees: minutes of sunset). */
+/* World map for location picking: icons/world.png (tools/make-world.py: Natural Earth land, equirectangular, 75° N
+ * to 58° S), with the current night side shaded, a grid line every 15° (one hour of longitude), and the selected
+ * point marked with a dot. Tapping sets the location (a finger's width is a few degrees, or a few minutes of sunset). */
 #define MAP_N 75.0
 #define MAP_S -58.0
 #define MAP_X MARGIN

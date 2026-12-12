@@ -16,8 +16,7 @@
  * EXTH 121) is read from its KF8 half. Old MOBI (version ≤ 7): one HTML stream,
  * split into chapters at <mbp:pagebreak/>.
  *
- * Refused: encryption (DRM), HUFF/CDIC compression (not written yet), and
- * anything that isn't a book. See docs/understanding-ereaders.md §2.3.
+ * Refused: encryption (DRM), HUFF/CDIC compression, and anything that isn't a book.
  */
 #include "reader.h"
 

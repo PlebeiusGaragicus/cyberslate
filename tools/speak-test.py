@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/speak-test.py — a Python app's app.speak (pyapp.c's {"c":"speak"}, 2026-12-01) on the Mac by real taps, the voice
+tools/speak-test.py — a Python app's app.speak (pyapp.c's {"c":"speak"}) on the Mac by real taps, the voice
 program stood in for by tools/fake-tts.py (ROSSINI_TTS_CMD):
   1. Say: Markdown reaches the voice as plain sentences, one `say` each, the first voice of the Kindle; "end" comes
      once all of it was said.

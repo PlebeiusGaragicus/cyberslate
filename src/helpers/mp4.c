@@ -1,5 +1,5 @@
 /*
- * mp4.c — an MP4/M4B/M4A's audio track, tags, cover and chapters (2026-11-08, Audiobooks' phase 3; mp4.h).
+ * mp4.c — an MP4/M4B/M4A's audio track, tags, cover and chapters (mp4.h).
  *
  * The moov box is read into memory (64 MB at most) and walked: the first 'soun' track's mdhd (timescale, length),
  * stsd (mp4a: the rate, channels and, from esds, the AudioSpecificConfig the decoder wants), and with samples asked for
@@ -108,9 +108,8 @@ static void parse_stsd(Mp4 *m, P p, P end) {   /* the first entry: mp4a, and its
 	memcpy(m->asc, q, len), m->asc_len = (int)len;
 }
 /* The counts come from the file (a podcast's enclosure, an upload): each is checked against its box, or against
- * MAX_SAMPLES where the box doesn't bound it (stsz with one fixed size: until 2026-11-12 any count was taken, and
- * 4 * (n + 1) wraps on 32-bit: a small table, then n writes), and every table's malloc is checked. MAX_SAMPLES: AAC
- * frames for ~99 hours at 48 kHz. */
+ * MAX_SAMPLES where the box doesn't bound it (stsz with one fixed size, where an unchecked count would wrap
+ * 4 * (n + 1) on 32-bit), and every table's malloc is checked. MAX_SAMPLES: AAC frames for ~99 hours at 48 kHz. */
 #define MAX_SAMPLES (1u << 24)
 static int tables(Mp4 *m, const Trak *t) {   /* sizes, chunks, stts: the samples' places and times */
 	if (t->stts && t->stts_e - t->stts >= 8) {

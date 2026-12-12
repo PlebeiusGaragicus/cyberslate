@@ -1,8 +1,7 @@
 /*
- * tone_synth.h — the instrument's sounds (2026-12-03, the user's music app: "touch on certain spots on the screen and
- * you get music out of it"). Notes made as they play: held voices an app starts and stops (a finger on the screen),
- * one-shot notes (a tap, a step), and a loop of steps kept in time here, not by the app. tone_synth.c; rossini-tone
- * (rossini_tone.c) plays it; tools/tone-preview.sh renders a demo to a WAV on the Mac.
+ * tone_synth.h — the instrument's sounds: notes made as they play, with held voices an app starts and stops (a finger
+ * on the screen), one-shot notes (a tap, a step), and a loop of steps kept in time here, not by the app. tone_synth.c;
+ * rossini-tone (rossini_tone.c) plays it; tools/tone-preview.sh renders a demo to a WAV on the Mac.
  */
 #ifndef TONE_SYNTH_H
 #define TONE_SYNTH_H

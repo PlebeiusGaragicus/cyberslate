@@ -1,8 +1,7 @@
 /*
- * svg.c — an app's own glyph as an SVG file (2026-11-30; the user: "The agent should use SVG (or whatever it knows
- * best) to write an app icon"). app.json `"icon": "icon.svg"` names a file in the app's folder; Apps draws it where
- * the system's glyphs go. The parser and rasteriser are nanosvg's (Mikko Mononen, zlib licence: nanosvg.h and
- * nanosvgrast.h beside this file, github.com/memononen/nanosvg at 239e102, 2026-07-09, unchanged).
+ * svg.c — rasterise an app's SVG icon glyph. app.json `"icon": "icon.svg"` names a file in the app's folder;
+ * Apps draws it in place of a built-in glyph. Uses nanosvg (Mikko Mononen, zlib licence: unmodified nanosvg.h and
+ * nanosvgrast.h beside this file).
  *
  * A glyph is one ink on the tile, so the picture's colours are read as ink: black is all ink, white none (a white
  * shape over a black one cuts it out), a grey between, and where nothing is drawn the tile shows. The ink is then the

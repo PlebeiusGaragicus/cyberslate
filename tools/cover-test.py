@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/cover-test.py — Utilities › Cover (cover.c, 2026-11-29) on the Mac by real taps and the power watcher's lines:
+tools/cover-test.py — Utilities › Cover (cover.c) on the Mac by real taps and the power watcher's lines:
 the choice saved (startup.conf cover=on|off) and the magnet sensor's switch written (ROSSINI_HALL: a file here, not
 /sys); then in Apps mode with the slide lock, a wake by the cover (`wakesrc 6`) with Cover opens the lock at once,
 with No cover goes back to sleep at once (ROSSINI_PAUSE_SLEEP_CMD: a file here, not powerd), and a wake by the power

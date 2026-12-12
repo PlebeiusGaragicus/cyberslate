@@ -1,6 +1,6 @@
 """
 ask.py — "Ask Plato Anything": spoken curiosity alignment + Tiered Source-Quality Ladder web researcher -> dossier.md
--> bookmaker.py v2 compiler pipeline (2026-12-09; docs/research-ai-tutor-pedagogy.md).
+-> bookmaker.py compiler pipeline.
 
 Phase 1 (Curiosity Alignment):
   A brief 2-4 turn spoken conversation (centered Visual Microphone Glyph + Type) where Plato aligns on:
@@ -11,14 +11,15 @@ Phase 1 (Curiosity Alignment):
   card with a "Research & build" button.
 
 Phase 2 (Tiered Source-Quality Ladder):
-  Uses agentkit.web_tools(app) (web_search + web_fetch) with strict domain prioritization:
+  Hands the brief to ABVStudio (/academy/jobs/ask) when configured, or falls back on-device using
+  agentkit.web_tools(app) (web_search + web_fetch) with strict domain prioritization:
     Tier 1: plato.stanford.edu, openstax.org, libretexts.org, ocw.mit.edu, ncbi.nlm.nih.gov/books, arxiv.org,
             ourworldindata.org, gutenberg.org, wikisource.org, avalon.law.yale.edu, iep.utm.edu, nist.gov, nasa.gov
     Tier 2: en.wikipedia.org (overview + citation mining), university .edu lecture notes
     Excluded: reddit.com, quora.com, x.com, twitter.com, tiktok.com, medium.com, pinterest.com, content farms
   Compiles the fetched authoritative material into a clean Markdown Source Dossier (app.data/imports/ask-<slug>.md)
   and feeds it directly into app.builder.start_source() so Ask-Plato lessons get the exact same verbatim-anchored,
-  Backward-Design v2 compilation as a book!
+  Backward-Design compilation as a book.
 """
 import json
 import os
@@ -106,7 +107,7 @@ def sentences(text: str) -> "list[str]":
 
 
 class AskScreen(kit.KitScreen):
-    """Spoken Curiosity Alignment -> Tiered Web Source Research -> On-device v2 Lesson Compilation."""
+    """Spoken Curiosity Alignment -> Tiered Web Source Research -> Lesson Compilation."""
     name = "academy_ask"
     moves = True
 
@@ -402,7 +403,7 @@ class AskScreen(kit.KitScreen):
         rate = self.app.active_rate() if hasattr(self.app, "active_rate") else 1.0
         self.vo.say(ss[k], lambda: self.say_next(g, ss, k + 1), rate=rate)
 
-    # ---- Phase 2: Tiered Web Source Research -> dossier.md -> v2 Bookmaker Compiler ----
+    # ---- Phase 2: Tiered Web Source Research -> dossier.md -> Bookmaker Compiler ----
 
     def start_research(self) -> None:
         self.hush()

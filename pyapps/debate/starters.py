@@ -1,5 +1,5 @@
 """
-starters.py — Curated offline-ready Debate Starter Scenarios (2026-12-09).
+starters.py — Curated offline-ready Debate Starter Scenarios.
 
 Shipped directly inside Debate so the learner immediately has authentic, pedagogically structured
 Scenarios across all three archetypes (Socratic Prompt, Oral Board, Protocol Drill) — playable

@@ -1,16 +1,12 @@
 /*
- * app_hidden.c — Utilities › Hidden apps (2026-11-14, the user's vibe code ticket T-20261114-141359: "a new hidden apps
- * utility. it allows us to deactivate disable and therefore hide apps we won't use. for example, todo and calendar on
- * the oasis … also, the cashu wallet should be auto hidden, but available, if desired, to activate").
+ * app_hidden.c — Settings › Hidden apps: hides and disables unused apps on the Apps grid.
  *
- *   Every app with a tile on Apps, a switch each: on = shown (Settings' own tiles can't be hidden: ticket #121). A hidden app has no tile, and its
- *   background work (app_apps.c rapps_tick, rapps_online) doesn't run; its data stay, and a link to it (the command
- *   line, another app) still opens it. Kindle, the Utilities folder and Hidden apps itself can't be hidden.
- *   Per Kindle: config/hidden.conf, "ID=1" hidden, "ID=0" shown (the second overrides HIDE_DEFAULT).
+ *   Lists each hideable app with a switch (on = shown). A hidden app has no tile and its background work
+ *   (app_apps.c rapps_tick, rapps_online) does not run; its data stays on disk and direct links (command line or
+ *   another app) still open it. Kindle, Settings, Experiments, and Settings' own tiles cannot be hidden.
+ *   Stored per Kindle in config/hidden.conf: "ID=1" hidden, "ID=0" shown (explicit "0" overrides HIDE_DEFAULT).
  *
- * The Cashu tile (id "wallet") is a stub, hidden by default (the user, 2026-11-14: "I'm not asking you to put a cashu
- * wallet app on the 2024 basic kindle.. but you should stub it so we can test the feature. It's still in development
- * on our PW4"): its screen only says so. The wallet itself is Bitchit's (chit/src/app_chit.c), not in this build.
+ * Also contains wallet_stub_screen (id "wallet"), a placeholder screen for the Cashu wallet built separately in Bitchit.
  */
 #include <math.h>
 #include <stdio.h>
@@ -27,9 +23,8 @@ static const char *const HIDE_DEFAULT[] = {"cashu"};   /* hidden until switched 
 static struct { char id[24]; signed char h; } memo[MEMO];
 static int nmemo;
 static void conf(char *p, size_t n) { cfg_path(p, n, "hidden.conf"); }
-int app_hideable(const char *id) {   /* an app with a tile on Apps; not Kindle, not Settings nor anything in it (the user,
-				      * 2026-11-30, ticket #121: "I don't think that we should allow for the option of
-				      * hiding or disabling settings or utility apps"): one hidden before then is shown again */
+int app_hideable(const char *id) {   /* hideable apps on Apps: excludes Kindle, Settings, Experiments, and all Settings
+				      * tiles (returning 0 also ensures any saved hidden entry is ignored) */
 	const RApp *r = rapp(id);
 	return strcmp(id, "kindle") && strcmp(id, "utilities") && strcmp(id, "experiments") && !(r && r->util == 1);
 }
@@ -129,10 +124,9 @@ void icon_hidden(double cx, double cy, double s, int g) {
 }
 
 /* ---- Cashu: a stub (see the top) --------------------------------------------------------------------------------- */
-/* Cashu's nut (the user, 2026-11-13: "add the cashu icon as well - no gradient on the background, just isolate the nut
- * itself"): its pixel art on a 28 × 32 grid of half its pixels (the sunglasses need them), sampled from cashu.me's logo
- * and the glasses placed by hand. Its tans as greys that read on e-ink (a: the darkest edge … i: the lightest), # black,
- * W white, . nothing; a thin dark line where the nut meets nothing, so it holds on white. S: its height */
+/* Cashu's nut icon: 28 × 32 pixel art (half-pixel resolution for the sunglasses), sampled from cashu.me's logo with
+ * greyscale shades tuned for e-ink (a: darkest … i: lightest), # black, W white, . transparent; outlined along open
+ * edges so it holds on white. S is the height. */
 static const char *const NUT[32] = {
 	"....bbbbhhhhhhhhhh..........",
 	"....bbbbhhhhhhhhhh..........",
@@ -174,9 +168,7 @@ static int nut_grey(char c) {
 	case '#': return BLACK; default: return -1;
 	}
 }
-/* Cashu's tile: the nut, as Bitchit drew it (chit/src/app_chit.c's icon_cashu_o, copied here 2026-11-30: the user,
- * "Change cashu icon to the peanut icon used in bitchit"; Bitchit's file isn't in this build). G: its edge (the
- * glyph's colour: white on Apps' black tile) */
+/* Cashu's tile icon: renders NUT centred at (CX, CY) with height S and outline colour G (white on Apps' black tile). */
 void icon_wallet_stub(double cx, double cy, double s, int g) {
 	double c = s / 32, x0 = cx - 14 * c, y0 = cy - 16 * c, t = c * 0.45 > 1.2 ? c * 0.45 : 1.2;
 	for (int j = 0; j < 32; j++)

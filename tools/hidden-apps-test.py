@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/hidden-apps-test.py — Settings › Hidden apps and Vibe code's tabs (2026-11-14), on the Mac by real taps:
+tools/hidden-apps-test.py — Settings › Hidden apps and Vibe code's tabs, on the Mac by real taps:
 Calendar's switch hides it and shows it again (config/hidden.conf), Cashu's stub (hidden by default) is switched on
 from page 2; in Vibe code the Done tab lists only the done ticket (deleting the row shown there, with its two taps,
 removes the done one). Usage: python3 -I tools/hidden-apps-test.py [BUILD_DIR/rossini-host]
@@ -36,12 +36,12 @@ def run(app, steps):
 
 ROW_Y = lambda r: 88 + 4 + r * 78 + 39      # app_hidden.c: LIST_Y + row * ROW + half a row
 def hidden(tap, conf, home, logged):
-    tap(379, ROW_Y(1))                      # Calendar (page 1, the second row: Apps' order since 2026-11-30)
+    tap(379, ROW_Y(1))                      # Calendar (page 1, the second row)
     check("Calendar hidden", "calendar=1" in conf() and logged("hidden apps: calendar hidden"))
     tap(379, ROW_Y(1))
     check("Calendar shown again", "calendar=0" in conf() and logged("hidden apps: calendar shown"))
     tap(650, 980)                           # the pager's next
-    tap(379, ROW_Y(3))                      # Cashu (page 2: Photos, Debate, Talk (since 2026-12-01), then Cashu; the Vibe code app and the vibe-coded apps after it)
+    tap(379, ROW_Y(3))                      # Cashu (page 2: Photos, Debate, Talk, then Cashu; the Vibe code app and the vibe-coded apps after it)
     check("Cashu (hidden by default) shown", "cashu=0" in conf() and logged("hidden apps: cashu shown"))
 run("hidden", hidden)
 

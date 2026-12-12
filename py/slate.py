@@ -1,5 +1,5 @@
 """
-slate.py — the CyberSlate's SDK for apps written in Python (2026-11-29; docs/writing-a-python-app.md is the contract).
+slate.py — the CyberSlate's SDK for apps written in Python (docs/writing-a-python-app.md is the contract).
 
 An app is a folder, rossini/pyapps/ID/ (on the Kindle /mnt/us/rossini/pyapps/ID/), with a main.py that defines
 `app = slate.App(...)` and its screens. rossini (C) runs it as its own process (`rossini pyapp-exec`: nobody, a memory
@@ -25,7 +25,7 @@ is measured by rossini's own fonts, so a Python screen lays out exactly as a C o
 
 The rules of the slate hold here as in C (docs/writing-an-app.md): a tap's highlight is the button's own shape
 (button(), hot() with the drawn shape), no single-tap delete (a card asks first: kit.Confirm; kit.TwoTap, a second tap
-on the same button, is the older way), never block: slow work
+on the same button, is legacy), never block: slow work
 (the AI) goes through app.llm(), which answers later.
 
 Crashes: an exception in a handler is logged whole (logs/pyapp-ID.txt), then the app stops and rossini says so on the
@@ -38,9 +38,9 @@ import sys
 import time
 from typing import Any, Callable, Literal, NotRequired, TypedDict   # (~0.1 s on the Kindle, once: the warm Python has it)
 
-# ---- the shapes of what crosses the SDK (2026-11-30, the user: "we need typing across our apps … how would the agent
-# understand this object?"): anything an SDK call hands an app, or takes from it, that is more than a number or a text
-# has a class here; the annotations name it. New SDK calls are typed from the start; the older ones as they are touched.
+# ---- the shapes of what crosses the SDK ------------------------------------------------------------------------------
+# Any structured value an SDK call takes or returns has a TypedDict or type alias here, named by the annotations so
+# both apps and agents know its exact fields.
 
 
 class Model(TypedDict):
@@ -211,14 +211,14 @@ KB_TOP = 600.0   # (the keyboard's top: the hello's)
 KB_KEYS = 626.0  # (its keys' top: the keyboard's top with no suggestion strip, editor(suggest=False) or keys="number")
 PG_WRAP, PG_POP, PG_POP1, PG_FULL, PG_TAPS = 1, 2, 4, 8, 16
 RICH_SERIF, RICH_JUSTIFY, RICH_TIGHT, RICH_LOOSE = 1, 2, 4, 8   # d.rich's STYLE (or'd; and + 16 × a bold level 1–4): the type
-                                                                # kit.ArticleScreen's Aa sets, as the Reader's (2026-12-03)
+                                                                # kit.ArticleScreen's Aa sets, matching the Reader's
 RICH_LINE_MAX = 1000000   # d.rich's line: its Markdown may be a whole essay (rossini takes a 1 MB line, PA_LINE_MAX)
-LINE_MAX = 60000   # an op line's longest (rossini takes 1 MB, but a string of an op is 64 KB at most there, the editor's
-# whole text): longer strings are cut, and logged. (15000 until 2026-11-30: a 20-minute memo's words were more)
+LINE_MAX = 60000   # an op line's longest (rossini takes 1 MB, but a string of an op is 64 KB at most there, large enough
+# for a long voice memo's editor text): longer strings are cut and logged.
 PLAYER_RATES = (0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4)   # (player_ui.c's: pspeed's index)
 TR_PIECE_S = 150.0   # transcribe(): a recording longer than 1.5 × this goes in pieces about this long, cut in pauses
 
-# ---- music: the instrument's sounds, a note's shape, pitches and scales (2026-12-03; App.note_on, App.note, App.loop) ----
+# ---- music: the instrument's sounds, a note's shape, pitches and scales (App.note_on, App.note, App.loop) --------------
 Wave = Literal["sine", "triangle", "square", "saw", "pluck", "bell", "organ", "pad", "kick", "snare", "hat", "clap"]
 WAVES: "tuple[Wave, ...]" = ("sine", "triangle", "square", "saw", "pluck", "bell", "organ", "pad", "kick", "snare", "hat", "clap")
 """The instrument's sounds. sine, triangle: soft and pure; square, saw: buzzy, brighter (a lead, a bass); organ;
@@ -866,12 +866,12 @@ class App:
         waited = 0.0
         while True:
             t = time.monotonic()
-            d = self._read(2.0, pending=False)   # (not the lines put aside: popped and put back, forever. 2026-11-29:
-            # a Photos asking twice in one handler, a line already aside, looped at 95% CPU and never answered Back)
+            d = self._read(2.0, pending=False)   # (skip _pending: popping and re-appending queued lines spins the loop
+            # forever whenever a second question runs while an event is already buffered)
             if d is None: raise SystemExit("rossini went away")
             if d.get("r") == q: return d.get("v")
             if d: self._pending.append(d)
-            elif time.monotonic() - t >= 1.9:   # (nothing for 2 s: asked again; a lost question no longer hangs the app)
+            elif time.monotonic() - t >= 1.9:   # (no reply for 2 s: retry so a lost question cannot hang the app)
                 waited += 2.0
                 if waited >= 10: raise RuntimeError("rossini didn't answer %s in 10 s" % fn)
                 log("no answer to %s (q %d) in %.0f s: asked again" % (fn, q, waited))
@@ -1344,7 +1344,7 @@ class App:
         self._send({"c": "https", "id": j, "req": os.path.join(jd, "%d.json" % j)})
         return j
 
-    # ---- sound: the headset's microphone, a file played, a recording's words (2026-11-30) ----
+    # ---- sound: the headset's microphone, a file played, a recording's words ----
     def mic(self):
         """The headset's microphone: 0 none to be had (no recorder on this Kindle, or the headset mic is switched off:
         Utilities, hold Bluetooth), 1 no headset connected for calls yet (record() asks the one that is here for
@@ -1362,8 +1362,8 @@ class App:
         once the file is written (a few seconds for a long one: the noise is cleaned out unless CLEAN is False). Every
         player on the slate lets go of the audio first. One recording at a time on the whole slate. The process stays
         up until it is over (app.busy()), so an app closed meanwhile still gets its file. COPY: a second path (in
-        app.data): PATH then gets the voice as heard (levelled, not cleaned: what the transcriber does best with,
-        2026-12-04's measurement) and COPY the same with the noise cleaned out, to listen to; both the same length."""
+        app.data): PATH then gets the voice as heard (levelled, not cleaned: what the transcriber does best with) and
+        COPY the same with the noise cleaned out, to listen to; both the same length."""
         if self._rec: on("err", "A recording is on already"); return
         self._rec = on
         self._busy += 1
@@ -1496,7 +1496,7 @@ class App:
         """True while a speak() text is still being said."""
         return self._speak is not None
 
-    # ---- the instrument: notes made as they play, through the headphones (rossini-tone, 2026-12-03) ----
+    # ---- the instrument: notes made as they play, through the headphones (rossini-tone) ----
     # Only the app in front plays (notes sent from behind are dropped); its notes stop when it leaves the front, when a
     # recording starts or another app plays; the first note stops a podcast or a book that was playing. The lag from a
     # call to the ear is Bluetooth's (a fifth of a second or so): an instrument plays on the finger's down, not its up.
@@ -1660,10 +1660,9 @@ class App:
         internet, through a phone's page: piggyback()): DONE(ok, text) later, on the app's loop (ok False: text says
         why). The key is rossini's; the app never has it. A 16-bit WAV longer
         than 1.5 × TR_PIECE_S goes in pieces of about TR_PIECE_S, each cut in the quietest 0.1 s near its end (no
-        word split), one after another; the words are joined (any length: the user, 2026-11-30, "any voice memo will
-        be fully transcribed, even if it's 9 or 15 minutes long"). TIMES: DONE(ok, text, sentences) instead, the
-        sentences (Spoken: each word's start and end in ms from the recording's start) for following along as it is
-        played, or a tap on a word to play from there."""
+        word split), one after another; the words are joined (handles recordings of any length). TIMES: DONE(ok, text,
+        sentences) instead, with the sentences (Spoken: each word's start and end in ms from the recording's start) for
+        following along as it is played, or a tap on a word to play from there."""
         info = wav_info(path)
         if info and info[2] / float(info[0]) > TR_PIECE_S * 1.5: return self._transcribe_pieces(path, done, info, times)
         if not times: return self._transcribe1(path, done)
@@ -2114,7 +2113,7 @@ def wav_quietest(path, info, lo, hi):
 def pager_event(e, page, npages, flags=0):
     """A paged screen's page turns, as ui.c's pager_event: None if E isn't one (the screen handles it); else the page
     after it (the same if it went nowhere; the screen redraws if it changed). PG_POP, PG_POP1: a swipe right on the first
-    page (with one page) does nothing; until 2026-12-05 it went back (-1): no swipe goes back now (#183)."""
+    page (or on a one-page screen) stays on the current page and does nothing (no swipe goes back)."""
     npages = max(1, npages)
     if e.type == "tap" and e.hot in (HOT_PREV, HOT_NEXT): d = 1 if e.hot == HOT_NEXT else -1
     elif flags & PG_TAPS: return None

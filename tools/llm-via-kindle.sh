@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/llm-via-kindle.sh REQ.json [ROOT] — a request to a model, sent by the Kindle (2026-11-30).
+# tools/llm-via-kindle.sh REQ.json [ROOT] — a request to a model, sent by the Kindle.
 #
 # The Mac build has no keys (they are the Kindle's alone, /var/local/rossini). With
 #   ROSSINI_LLM_STREAM_CMD=tools/llm-via-kindle.sh

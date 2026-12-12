@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/setting-kinds-test.py — a Python app's declared settings that hold a value of their own (kit.Date, kit.Number,
-kit.Text; 2026-12-01), on its page in Apps, on the Mac by taps, with a fixed clock (12 Nov 2026), on an app made here:
+kit.Text), on its page in Apps, on the Mac by taps, with a fixed clock (12 Nov 2026), on an app made here:
   the page: a date's row, a number's − value +, a text's row, each note under its row
   a number: + twice and − once; never past its range
   a date: its row opens the month with « » (a year at a step); a day tapped is kept; Cancel keeps what was

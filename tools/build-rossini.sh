@@ -1,37 +1,24 @@
 #!/bin/sh
-# build-rossini.sh BUILD_DIR — the Kindle Basic 2024's apps → rossini/bin/rossini
+# build-rossini.sh BUILD_DIR — the Kindle Basic 2024's apps → bin/rossini
 # (`rossini chat|calendar|todo|ssh`)
 #
-# rossini/src (main, the X window, the FBInk front, stubs, To-do and its CalDAV sync, Journal, New event, Apps and its
-# row of switches, Today and the sleep screen's daemon, Screensaver, the Block Clock, the gesture watcher, Messages,
-# Papers, and the screens once shared with the older Kindles: Agenda (Calendar), BookChat (the Agent), Reader, Books,
-# Eyeball, Wi-Fi, SSH, Audiobooks, Podcasts, Bitchat) + the toolkit (rossini/src/toolkit: ui, drawing, text, keyboard,
-# editor, helper processes, JSON, TLS) and the Reader's engine (rossini/src/reader: ingest, layout, arXiv papers).
-# Until 2026-11-12 the shared part lived in rossini/src (docs/plan-cleanup.md step 6).
-# Also rossini/bin/rossini-tts (rossini/src/rossini_tts.c, the Reader's Listen voice: Amazon's engine and
-# libaudioClient are glibc, so it's its own dynamic glibc program; zig's gnueabihf.2.20 as lab/tts/ and lab/audiobook/ found),
-# and rossini/bin/rossini-bt (rossini/src/rossini_bt.c, a keyboard's Connect/Disconnect: libace_bt.so, glibc too),
-# and rossini/bin/rossini-bitchat (rossini/src/rossini_bitchat.c, Bitchat's Bluetooth LE, protocol and crypto; glibc).
-# FBInk: master at FBINK_REV (v1.25.0 doesn't know Rossini; master does — the
-# jailbreak's own fbink is built from it), cloned into BUILD_DIR/FBInk-master and built as a
-# static library (MINIMAL: framebuffer + refresh). The toolkit's ui.c is compiled with
-# -Dfbink_*=rb_fbink_* so its calls go through rossini/src/xfbink.c (draw directly, or via X).
-# BearSSL 0.6 (the chat's TLS, net.c) is built once into BUILD_DIR/rossini-arm; its tarball is
-# fetched and its SHA-256 checked.
+# Compiled from src/toolkit/ (ui, drawing, text, keyboard, editor, helper processes, JSON, TLS), src/system/ (shell,
+# X window, FBInk front, Apps, sleep screen, lock screen, power/radio/light watchers, Python host, voice/LocalSend,
+# vault bridge), src/apps/ (Agent, Reader, Books, Audiobooks, Podcasts, Pink Noise, Messages, White Noise, Bitchat,
+# Papers, Storytime, Settings), and src/reader/ (ingest, layout, arXiv papers).
+# Also builds the dynamic glibc 2.20 helpers (Amazon's audio, TTS, and Bluetooth libraries are glibc, so each helper is
+# a separate dynamic binary via zig's gnueabihf.2.20): bin/rossini-tts, rossini-play, rossini-noise, rossini-tone,
+# rossini-bt, rossini-hfp.so, rossini-bitchat, rossini-mic, rossini-call, rossini-duplex, rossini-kaf, plus bin/hostapd.
+# FBInk: master at FBINK_REV (v1.25.0 doesn't know Rossini; master does — the jailbreak's own fbink is built from it),
+# cloned into BUILD_DIR/FBInk-master and built as a static library (MINIMAL: framebuffer + refresh). The toolkit's ui.c
+# is compiled with -Dfbink_*=rb_fbink_* so its calls go through src/system/xfbink.c (draw directly, or via X).
+# BearSSL 0.6 (TLS, net.c) is built once into BUILD_DIR/rossini-arm; its tarball is fetched and its SHA-256 checked.
 # Static musl hard-float binary via zig cc (the device's userland is armhf; nothing dynamic).
 #
-# tools/build-rossini.sh --host BUILD_DIR (2026-11-12) → BUILD_DIR/rossini-host: the same program for the Mac, to draw
-# its screens there (`rossini-host shot APP OUT.png`; tools/shots-rossini.sh draws them all). The framebuffer is memory
-# (rossini/src/toolkit/host_fbink.c in place of xfbink.c); the gesture watcher and the Bluetooth keyboard's reader, which
-# need Linux's input devices, are left out (rossini/src/host_stubs.c). The helpers (rossini-tts, -play, -bt, -bitchat)
-# are not built for the Mac.
-#
-# tools/build-rossini.sh --chit BUILD_DIR (2026-11-12, docs/plan-credit-chit.md) → rossini/bin/chit: Bitchit, the credit
-# chit: the shared files (shell.c, the toolkit, the screens it uses: the Block Clock, Wi-Fi, SSH, Bluetooth, Battery,
-# Unlock) and its own in chit/src/ (bitchit_main.c, bitchit_apps.c, the wallet, Seeds). No stubs: no shared file it
-# links reaches into a CyberSlate app (Web Config and the sync left with chit_stubs.c, 2026-11-13). No -DCHIT since 2026-11-13 (docs/plan-bitchit-split.md: what differs
-# is in its own files, or a setting its prog_init sets). For every Kindle we have: built for the
-# Cortex-A9 (the PW4 and PW2; it runs on the A7s too), its FBInk and BearSSL in BUILD_DIR/chit-arm. No glibc helpers.
+# tools/build-rossini.sh --host BUILD_DIR → BUILD_DIR/rossini-host: the same program for the Mac, to draw its screens
+# there (`rossini-host shot APP OUT.png`; tools/shots-rossini.sh draws them all). The framebuffer is memory
+# (src/toolkit/host_fbink.c in place of xfbink.c); the gesture watcher and the Bluetooth keyboard's reader, which need
+# Linux's input devices, are left out (src/system/host_stubs.c). The glibc helpers are not built for the Mac.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 HOST=
@@ -173,7 +160,7 @@ objs "$L/obj" "$CC -O2 -Wall -Wextra $INC" "$T/ui.c" $SRCS
 # shellcheck disable=SC2086
 $CC -static -s -o "$ROOT/bin/rossini" $OBJS "$L/libfbink.a" "$L/libbearssl.a" -lm
 ls -l "$ROOT/bin/rossini"
-# (since 2026-11-09 with minimp3 and Sonic, as rossini-play: the Studio's voices arrive as MP3 and are sped up here)
+# (with minimp3 and Sonic, as rossini-play: the Studio's voices arrive as MP3 and are sped up here)
 fresh "$L/sonic.o" "$R/third_party/sonic.c" ||
 	zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -c -o "$L/sonic.o" "$R/third_party/sonic.c"
 # (each helper below: built again only when one of its sources, a header or this script is newer than it)
@@ -188,8 +175,7 @@ fresh "$ROOT/bin/rossini-bt" "$H/rossini_bt.c" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC -o "$ROOT/bin/rossini-bt" \
 	"$H/rossini_bt.c" -ldl
 ls -l "$ROOT/bin/rossini-bt"
-# Hands-Free inside btmanagerd (2026-11-28, docs/plan-bt-mic.md): a library LD_PRELOADed into our own btmanagerd
-# (tools/hfp-lab.sh), not deployed by deploy-rossini.sh yet
+# Hands-Free inside btmanagerd: a library LD_PRELOADed into our own btmanagerd
 fresh "$ROOT/bin/rossini-hfp.so" "$H/rossini_hfp.c" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra -fPIC -shared $HINC \
 	-o "$ROOT/bin/rossini-hfp.so" "$H/rossini_hfp.c" -ldl -lpthread
@@ -197,11 +183,10 @@ if strings "$ROOT/bin/rossini-hfp.so" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "rossini-hfp.so imports a stdio data symbol" >&2; exit 1
 fi
 ls -l "$ROOT/bin/rossini-hfp.so"
-# Bitchat's helper (2026-11-08): BLE through libace_bt.so (our own declarations, ace_ble.h; on the Oasis 3, Broadcom's
-# libbsa.so: bsa_ble.h) and zlib, dlopen'ed from the
-# Kindle; the crypto built in (Monocypher 4.0.2, rossini/src/third_party/monocypher, since 2026-11-14); glibc, write()
-# only, as rossini-play
-# (-rdynamic: the Oasis's libbsa.so takes g_lab126_log_mask from the program: rossini/src/bsa_ble.h)
+# Bitchat's helper: BLE through libace_bt.so (our own declarations, ace_ble.h; on the Oasis 3, Broadcom's libbsa.so:
+# bsa_ble.h) and zlib, dlopen'ed from the Kindle; crypto built in (Monocypher 4.0.2, src/third_party/monocypher);
+# glibc, write() only, as rossini-play
+# (-rdynamic: the Oasis's libbsa.so takes g_lab126_log_mask from the program: src/helpers/bsa_ble.h)
 fresh "$ROOT/bin/rossini-bitchat" "$H/rossini_bitchat.c" "$R/third_party/monocypher/monocypher.c" "$R/third_party/monocypher/monocypher-ed25519.c" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC -rdynamic -o "$ROOT/bin/rossini-bitchat" \
 	"$H/rossini_bitchat.c" "$R/third_party/monocypher/monocypher.c" "$R/third_party/monocypher/monocypher-ed25519.c" -ldl -lpthread
@@ -209,8 +194,8 @@ if strings "$ROOT/bin/rossini-bitchat" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "rossini-bitchat imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
 fi
 ls -l "$ROOT/bin/rossini-bitchat"
-# Audiobooks' player (2026-11-08): minimp3 + Sonic (rossini/src/third_party), libaudioClient dlopen'd, as rossini-tts;
-# M4B/M4A (phase 3): mp4.c and FAAD2 2.11.4 (GPL-2.0+, as FBInk's GPL-3.0 already is here; the release tarball's
+# Audiobooks' player: minimp3 + Sonic (src/third_party), libaudioClient dlopen'd, as rossini-tts;
+# M4B/M4A: mp4.c and FAAD2 2.11.4 (GPL-2.0+, as FBInk's GPL-3.0 already is here; the release tarball's
 # SHA-256 checked), built once for the glibc target into BUILD_DIR/rossini-arm/faad
 FAAD2_SHA256=ee479ccbae4a8387ab696e6f21a481bd83fe3881471cafa81b4ae59d7d3aed43
 FD=$B/faad2-2.11.4
@@ -231,7 +216,7 @@ if [ ! -f "$L/faad/libfaad.a" ]; then
 	done
 	zig ar rcs "$L/faad/libfaad.a" "$L"/faad/*.o
 fi
-# The headset mic recorded (2026-11-28): /dev/rossini_sco + rossini-hfp's FIFO, CVSD in cvsd.c, the hiss out with
+# The headset mic recorded: /dev/rossini_sco + rossini-hfp's FIFO, CVSD in cvsd.c, the hiss out with
 # RNNoise 0.1 (Xiph/Mozilla, BSD-3: the release tarball's SHA-256 checked; built once into BUILD_DIR/rossini-arm/rnnoise)
 RNNOISE_SHA256=488f6d6eb5f021f18e14fd194150b264bd1798b24f3ac8d54a778ab95aebff61
 RD=$B/rnnoise-0.1
@@ -248,7 +233,7 @@ if [ ! -f "$L/rnnoise/librnnoise.a" ]; then
 	done
 	zig ar rcs "$L/rnnoise/librnnoise.a" "$L"/rnnoise/*.o
 fi
-# Wideband calls (2026-11-30): mSBC is BlueZ's libsbc 2.0 (LGPL-2.1; kernel.org's tarball, its SHA-256 checked; built
+# Wideband calls: mSBC is BlueZ's libsbc 2.0 (LGPL-2.1; kernel.org's tarball, its SHA-256 checked; built
 # once into BUILD_DIR/rossini-arm/sbc). SBC_HIGH_PRECISION: plain C only (its NEON and ARMv6 paths are inline assembly).
 SBC_SHA256=8f12368e1dbbf55e14536520473cfb338c84b392939cc9b64298360fd4a07992
 SD=$B/sbc-2.0
@@ -274,12 +259,12 @@ $GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -o "$ROOT/bin/rossini-mi
 fresh "$ROOT/bin/rossini-call" "$H/rossini_call.c" "$H/mic_wave.c" "$H/mic_wave.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
 $GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/rossini-call" "$H/rossini_call.c" "$H/mic_wave.c" "$R/toolkit/json.c" $MICSRC \
 	$MICLIB "$L/sonic.o" -lpthread -lm
-# Talk's call (2026-12-01): the headset's audio both ways over a WebSocket to ABVStudio's full-duplex models (the
+# Talk's call: the headset's audio both ways over a WebSocket to ABVStudio's full-duplex models (the
 # Kindle's libcurl, dlopen)
 fresh "$ROOT/bin/rossini-duplex" "$H/rossini_duplex.c" "$H/playout.c" "$H/playout.h" "$H/sco_session.c" "$H/cvsd.c" "$H/msbc.c" "$L/sbc/libsbc.a" ||
 $GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$ROOT/bin/rossini-duplex" "$H/rossini_duplex.c" "$H/playout.c" "$H/sco_session.c" "$H/cvsd.c" "$H/msbc.c" \
 	"$L/sbc/libsbc.a" -lpthread -lm -ldl
-# the framework's one answer powerd needs, with Amazon's UI down (2026-11-28, docs/plan-our-side-only.md)
+# the framework's one answer powerd needs, with Amazon's UI down
 fresh "$ROOT/bin/rossini-kaf" "$H/rossini_kaf.c" ||
 $GCC -O2 -s -Wall -Wextra $HINC -o "$ROOT/bin/rossini-kaf" "$H/rossini_kaf.c" -ldl
 for f in rossini-mic rossini-call rossini-duplex rossini-kaf; do
@@ -296,7 +281,7 @@ if strings "$ROOT/bin/rossini-play" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "rossini-play imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
 fi
 ls -l "$ROOT/bin/rossini-play"
-# Pink Noise's sound (2026-11-14): noise_synth.c's sounds made as they play, libaudioClient dlopen'd; glibc, write() only
+# Pink Noise's sound: noise_synth.c's sounds made as they play, libaudioClient dlopen'd; glibc, write() only
 fresh "$ROOT/bin/rossini-noise" "$H/rossini_noise.c" "$H/noise_synth.c" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC \
 	-o "$ROOT/bin/rossini-noise" "$H/rossini_noise.c" "$H/noise_synth.c" -ldl -lpthread -lm
@@ -304,7 +289,7 @@ if strings "$ROOT/bin/rossini-noise" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "rossini-noise imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
 fi
 ls -l "$ROOT/bin/rossini-noise"
-# the apps' instrument (2026-12-03): tone_synth.c's notes made as they play (slate.py's note_on, note, loop), as rossini-noise
+# the apps' instrument: tone_synth.c's notes made as they play (slate.py's note_on, note, loop), as rossini-noise
 fresh "$ROOT/bin/rossini-tone" "$H/rossini_tone.c" "$H/tone_synth.c" "$H/tone_synth.h" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC \
 	-o "$ROOT/bin/rossini-tone" "$H/rossini_tone.c" "$H/tone_synth.c" -ldl -lpthread -lm
@@ -312,5 +297,5 @@ if strings "$ROOT/bin/rossini-tone" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "rossini-tone imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
 fi
 ls -l "$ROOT/bin/rossini-tone"
-# the Kindle's own Wi-Fi network (rossini/hostnet.sh): hostapd, built once (2026-11-12)
+# the Kindle's own Wi-Fi network (hostnet.sh): hostapd, built once
 "$ROOT/tools/build-hostapd.sh" "$B"

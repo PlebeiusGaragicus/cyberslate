@@ -46,9 +46,8 @@
 #include <linux/input.h>   /* (after ui.h, as hwkbd.c: its EV_KEY macro would break ui.h's enum; below it, EV_KEY is the kernel's) */
 #endif
 
-/* (the apps, their first screens and which need the internet as they open: app_apps.c's table, rapp(). Not Today, the
- * Reader or anything offline: the user, 2026-11-06, "I might want to open today in order to listen to an audiobook and I
- * don't want wifi on the whole time". Bitcoin turns Wi-Fi on itself when its numbers are old; SSH sees to its own) */
+/* Whether opening APP turns Wi-Fi on (from app_apps.c's table, rapp()). Offline apps (Calendar/Today, Reader,
+ * Audiobooks, etc.) leave Wi-Fi off; Bitcoin turns it on only when refreshing stale data, and SSH manages its own. */
 int needs_net(const char *app) {   /* (shell.h) */
 	const RApp *a = rapp(app);
 	return a && a->net;
@@ -76,44 +75,38 @@ int x_show(void);
 int rb_panel_inverted(void);   /* (xfbink.c: Amazon's dark mode inverts the panel now) */
 static int from_library;   /* ROSSINI_LIBRARY: started from a Library item, before the Library is back in front */
 
-/* the kapps main.c hooks the toolkit calls */
-/* kapps' "run CMD once Amazon's UI is back" (Books' Read in Kindle): Amazon's UI is there, under our window, the
- * whole time here, so run it now and close (the book opens in Amazon's reader as our window goes) */
+/* Toolkit hooks */
+/* Run CMD as we return to Amazon's UI (e.g. Books' Read in Kindle): Amazon's UI stays running underneath our window,
+ * so launch CMD now and exit (the book opens in Amazon's reader as our window closes). */
 void after_exit(const char *cmd) {
 	logm("after exit: %s", cmd);
 	run_bg(cmd);
 	quit = 1;
 }
-/* a `wake` line: X uncovered our window (direct way). Coming back from a sleep (Start up › Apps: we stayed under the
- * sleep screen) GL16, not GC16: GC16 flickers the whole panel and the user felt it as a slow wake (2026-11-11);
- * the toolkit's flash every FLASH_EVERY redraws still clears what GL16 leaves */
+/* Set while asleep under the sleep screen (Start up › Apps). On wake, redraw with GL16 rather than GC16 to avoid a
+ * full-panel flash; the toolkit's periodic flash every FLASH_EVERY redraws clears any residual ghosting. */
 static int slept;
-/* "Waking…" (the user, 2026-11-11: after a wake the screen "doesn't respond for about 1-2 second … even a 'waking from
- * sleep' in small font in the middle of the screen would be better than what looks like a complete restore"): the
- * touch panel is locked at every sleep and at the wake its firmware boots with a fixed 1001 ms wait (syslog:
- * deviced's unlock ~0.1 s after outOfScreenSaver, `_pt_wait_for_fw_exit_boot_mode … sleep 1001`, then "Exit FW BOOT
- * Mode after 1001ms": touch from ~1.2–1.4 s). Measured (fb, 2026-11-11): the wake line ~0.15 s after the press,
- * Amazon's restore of the frame from before the sleep at ~0.5 s, our repaint (with the pill) at ~0.9 s. Nothing we can
- * read says when touch is back, so the pill stays WAKING_MIN_MS once drawn and until WAKING_MS after the wake line,
- * whichever is later (~1.4 s), then just its rect is refreshed. Amazon's winmgr flashes the whole screen ~5 s after a
- * wake (flashTimeoutExpired): not ours. */
+/* Wake timing and touch-ready window: at every sleep the touch panel locks, and on wake its firmware boots with a
+ * fixed 1001 ms wait (syslog: deviced unlocks ~0.1 s after outOfScreenSaver, `_pt_wait_for_fw_exit_boot_mode … sleep
+ * 1001`, then "Exit FW BOOT Mode after 1001ms", so touch returns at ~1.2–1.4 s). Measured on the framebuffer: Expose
+ * (`wake`) arrives ~0.15 s after the press, Amazon restores the pre-sleep frame at ~0.5 s, and our repaint lands at
+ * ~0.9 s. waking_done fires WAKING_MIN_MS after repaint or WAKING_MS after Expose, whichever is later (~1.4 s), for
+ * the first wake-watch check. Amazon's winmgr flashes the whole screen ~5 s after wake (flashTimeoutExpired). */
 #define WAKING_MS 1300
 #define WAKING_MIN_MS 500
 static int waking;
 static double waking_t0, waking_shown, power0_at;
 static void waking_done(void);
-/* The wake watch (xfbink.c rb_watch): did something else write over the wake's repaint? Checked when the pill goes
- * (~1.4 s) and at 3 and 8 s; a difference is logged with its box, the first one's evidence kept (logs/wake-seen.gray
- * and wake-ours.gray: raw greys, the fb's stride x height) and the screen repainted (GC16), the checks going on.
- * After the last check: a line in logs/wakes.txt (when, how long asleep, suspended or not, the repaint's delay, the
- * checks' result) and the syslog from 5 s before the wake to then in logs/wake-syslog/DATE-TIME.txt (the last 10
- * wakes: winmgr's freeze dumps used to rotate the syslog away within minutes). The user, 2026-11-11: "Next time I
- * notice it I'll mention it and you can check the logs". */
+/* The wake watch (xfbink.c rb_watch): detects whether something else overwrote our wake repaint. Checked at ~1.4 s
+ * (waking_done), 3 s, and 8 s; any difference is logged with its bounding box, the first one dumped to
+ * logs/wake-seen.gray and logs/wake-ours.gray (raw greys, stride x height), and the screen repainted (GC16) while
+ * checks continue. After the final check, append a summary to logs/wakes.txt and save syslog from 5 s before wake to
+ * logs/wake-syslog/DATE-TIME.txt (otherwise winmgr freeze dumps can rotate syslog away within minutes). */
 void rb_watch(int on);
 long rb_watch_check(int *x0, int *y0, int *x1, int *y1);
 void rb_watch_dump(const char *seen, const char *ours);
 static double wk_t0;
-static int wk_step = 3;        /* checks done: 0 none yet (the pill's), 1, 2; 3: over (none due) */
+static int wk_step = 3;        /* checks done: 0 none yet (waking_done's), 1, 2; 3: over (none due) */
 static time_t wk_wall, wk_slept_at;   /* the wake line's time, the sleep's */
 static int wk_suspended;       /* powerd's suspend countdown came in this sleep */
 static double wk_repaint;      /* ms from the wake line to our repaint */
@@ -126,7 +119,7 @@ static void wake_record(double t) {
 	localtime_r(&wk_wall, &lt), localtime_r(&from_t, &ut);
 	strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", &lt);
 	strftime(name, sizeof(name), "%Y%m%d-%H%M%S", &lt);
-	strftime(from, sizeof(from), "%y%m%d:%H%M%S", &ut);   /* (the syslog's stamps: local time, 261111:133107.123) */
+	strftime(from, sizeof(from), "%y%m%d:%H%M%S", &ut);   /* (the syslog's stamps: local time, YYMMDD:HHMMSS.mmm) */
 	long a = wk_slept_at ? (long)(wk_wall - wk_slept_at) : -1;
 	snprintf(line, sizeof(line), "%s  asleep %s%ldm%02lds, %s; repaint %.0f ms after the wake line; to %.1f s: %s; syslog wake-syslog/%s.txt\n",
 		 when, a < 0 ? "?" : "", a < 0 ? 0 : a / 60, a < 0 ? 0 : a % 60, wk_suspended ? "suspended" : "not suspended",
@@ -137,8 +130,8 @@ static void wake_record(double t) {
 	snprintf(cmd, sizeof(cmd), "D=%s/logs/wake-syslog; mkdir -p $D; awk -v s=%s 'f || substr($0, 1, 13) >= s { f = 1; print }' "
 		 "/var/log/messages > $D/%s.txt; ls -1 $D | sort -r | tail -n +11 | while read x; do rm -f \"$D/$x\"; done", h, from, name);
 	char *trim = strstr(cmd, "; ls -1 $D");
-	if (logs_keep && trim) *trim = 0;   /* (the logs kept for good, by month: every wake's syslog stays, not the last 10; the
-		folder moves with the month, sys.c's logs_month. Cut from the same line: Bitchit's is as it was) */
+	if (logs_keep && trim) *trim = 0;   /* (logs_keep: keep every wake's syslog under the monthly folder, sys.c's logs_month;
+		trimmed to the last 10 otherwise, e.g. Bitchit) */
 	run_bg(cmd);
 	logm("wake: %s (checked to %.1f s)", wk_seen[0] ? "the screen had changed under us: see logs/wakes.txt" : "the frame held", t);
 }
@@ -182,15 +175,13 @@ static void waking_draw(void) {
 		logm("wake: repaint %.0f ms after the wake line (power 0 %s%.0f ms before it)", wk_repaint, power0_at ? "" : "? ",
 		     power0_at ? waking_t0 - power0_at : 0);
 	}
-	/* (the pill itself isn't drawn since 2026-11-12, the user: "We don't need the 'waking up' text anymore": the lock
-	 * screen is what a wake shows. Its timing stays: the wake watch starts here) */
 	if (first) {
-		rb_x_damage_all();   /* (winmgr told the screen is drawn, the pill too: its flash now, not 5 s on) */
-		rb_watch(1), wk_t0 = waking_t0, wk_step = 0, wk_seen[0] = 0;   /* (the frame as drawn, pill and all: the fb holds it already) */
+		rb_x_damage_all();   /* (tell winmgr the screen is drawn so its flash happens now, not 5 s later) */
+		rb_watch(1), wk_t0 = waking_t0, wk_step = 0, wk_seen[0] = 0;   /* (snapshot the fb as drawn) */
 	}
 }
 static void waking_done(void) {
-	if (wk_step == 0) wake_check();   /* (before the pill's rect is redrawn) */
+	if (wk_step == 0) wake_check();
 	waking = 0;
 }
 extern int rb_hold_refresh, rb_held, rb_cover_hold, rb_cover_held;   /* (xfbink.c: held while asleep or covered) */
@@ -202,11 +193,10 @@ static void hold_release(const char *why) {
 	if (rb_held) logm("awake (%s): %d refresh%s held back while asleep", why, rb_held, rb_held == 1 ? "" : "es");
 }
 int rossini_awake(void) { return !slept; }
-/* A wake whose `power 0` never came (2026-11-17: 4 of 190 wakes in the logs, each after a suspend; powerd's syslog has
- * its outOfScreenSaver, sleepscreen.c's listener heard it, ours didn't say). Nothing of power 0 ran then: the power
- * button stayed powerd's (powermenu.c still `asleep`: the next press slept the Kindle while a podcast played, and the
- * light came up under the sleep screen), the lock's 10 s never started, the radios stayed as the sleep left them. So
- * the wake line (X's Expose) with no power 0 since the sleep asks powerd POWER0_LATE_MS later: active = power 0 now. */
+/* Recovery for a missed `power 0`: after suspend, our lipc listener occasionally misses outOfScreenSaver even though
+ * powerd emitted it. Without `power 0`, powermenu.c stays asleep (leaving the power button with powerd), the lock's
+ * 10 s timeout never starts, and the radios aren't restored. When X Expose arrives while power0_owed is set, poll
+ * powerd's state POWER0_LATE_MS later and synthesize `power 0` if it reports "active". */
 #define POWER0_LATE_MS 1500
 static double power0_due;
 static int power0_owed;   /* power 1 came, its power 0 not yet */
@@ -236,7 +226,7 @@ void ui_wake_hook(void) {
 	slept = 0;
 }
 /* the app in front, for the battery's log (battlog.c reads /tmp/rossini-front): the one opened last, or Apps while
- * Apps (or its Utilities folder) is on top; an overlay (a card, a menu) doesn't change it */
+ * Apps (or its Settings/Experiments folder) is on top; an overlay (a card, a menu) doesn't change it */
 static char front_app[32];
 static void front_check(void) {
 	static char shown[32];
@@ -244,7 +234,7 @@ static void front_check(void) {
 	if (!t || t->overlay) return;
 	const char *a = prog_is_apps(t) ? "apps" : front_app;
 	if (strcmp(a, shown)) snprintf(shown, sizeof(shown), "%s", a), front_set(a);
-	static Screen *named;   /* the top screen's name too, for a deploy to come back to it (2026-11-13) */
+	static Screen *named;   /* the top screen's name too, for a deploy to come back to it */
 	if (t != named) named = t, write_file("/tmp/rossini-screen", t->name ? t->name : "");
 }
 void rossini_front(const char *app) { snprintf(front_app, sizeof(front_app), "%s", app); }
@@ -282,7 +272,7 @@ void on_power(const char *what, int value) {
 		return;
 	}
 	if (!strcmp(what, "powerkey")) {
-		if (value == 2) powerkey_cede();   /* (powerkey_main: the HAL silent after Amazon's hold menu, #88) */
+		if (value == 2) powerkey_cede();   /* (powerkey_main: the HAL went silent after Amazon's hold menu) */
 		else prog_powerkey();
 		return;
 	}
@@ -332,16 +322,14 @@ void on_power(const char *what, int value) {
 	if (!strcmp(what, "hpbutton")) {   /* (hp_main) */
 		if (prog_headphones) prog_headphones(value);
 		return;
-	}   /* (a tap powerd ignored: the player's sleep screen) */
-	/* Start up › Apps (ourside.c): we stay; Wi-Fi off for the sleep (airplane mode: Bluetooth goes off with it), and at
-	 * the wake both as they were (the user, 2026-11-11: "it should return to its previous state - same with ssh and
-	 * bluetooth"; SSH: sshd.sh's kssh.resume + sleepscreen.c). Bluetooth: BTenable works in airplane mode and the last
-	 * headphones reconnect by themselves (app_bluetooth.c). In the background: system() holds the loop while cmd works.
-	 * The off waits (the user, 2026-11-11: "defer turning wifi off for 100s on a power button tap … if I accidentally
-	 * tap it off I'd like to be able to tap it back on within a few seconds"): until powerd's first readyToSuspend
-	 * (`power 2`, ~100 s after the tap: the suspend's countdown) or RADIO_OFF_MS, whichever is first, while still
-	 * asleep; a wake before then finds both untouched. Not later than the countdown: a timer overdue after a suspend
-	 * would cut the radio in the middle of an alarm wake's sync (sleep-sync). */
+	}
+	/* Start up › Apps (ourside.c): stay running through sleep, turning Wi-Fi off (airplane mode also turns Bluetooth
+	 * off) and restoring both to their pre-sleep state on wake (SSH is restored by sshd.sh's kssh.resume +
+	 * sleepscreen.c; BTenable works in airplane mode and the last headphones reconnect automatically). Run in the
+	 * background because system() blocks the loop while cmd works.
+	 * Defer cutting radios until powerd's first readyToSuspend (`power 2`, ~100 s after sleep) or RADIO_OFF_MS,
+	 * whichever comes first, so an accidental sleep followed by an immediate wake leaves them untouched. Never defer
+	 * past readyToSuspend: a timer firing after resume would cut Wi-Fi in the middle of an alarm wake's sleep-sync. */
 	if (ourside_stay && !strcmp(what, "power")) {
 		if (value == 1) {
 			if (wk_step < 3) wake_record((now_ms() - wk_t0) / 1000), wk_step = 3, rb_watch(0);   /* (asleep again first) */
@@ -410,13 +398,11 @@ int shell_wake_src = -1;               /* (shell.h) */
 #define COVERED_WAKE_MS 5000   /* ... and after a wake (Apps mode), still covered this long once powerd is active: we close */
 static char fifo[64];
 
-/* The way back from a stuck app in Apps mode (2026-11-12). Start up › Apps took away the power watcher's kill (below:
- * the app stays through sleep), and the swipe up does nothing over our own window, so an app whose loop was blocked
- * (not spinning: ui.c's 30 s CPU timer sees only that) had the screen until SSH or the 40 s hold: against AGENTS.md's
- * "a guaranteed way back". Now the loop's tick counts in a page shared with the children (live->beat), and at each
- * goingToScreenSaver the power watcher's child looks: no tick for HANG_MS = stuck: SIGTERM (a loop that comes back
- * leaves as usual), 2 s, SIGKILL. live->hung keeps that exit from counting as "closed on purpose" (ourside_leave), so
- * the wake opens Apps again (ourside_wake). For the user: a frozen app → the power button, twice. */
+/* Recovery from a stuck app in Apps mode: because Apps mode keeps the process alive through sleep and the gesture
+ * watcher ignores swipes over our window, a blocked event loop (which ui.c's 30 s CPU timer does not catch) would
+ * otherwise hold the screen. The loop increments live->beat in shared memory every tick; on goingToScreenSaver,
+ * hang_watch checks whether it advances within HANG_MS and terminates the process (SIGTERM, then SIGKILL after 2 s)
+ * if not. Setting live->hung skips ourside_leave so the next wake reopens Apps (power button twice recovers a freeze). */
 #define HANG_MS 5000
 typedef struct { volatile unsigned beat; volatile int hung; } Live;
 static Live *live;   /* (MAP_SHARED, made before the children; NULL: no watch) */
@@ -443,10 +429,9 @@ static void child_setup(void) {   /* die with the app */
 	signal(SIGTERM, SIG_DFL), signal(SIGINT, SIG_DFL), signal(SIGHUP, SIG_DFL);
 }
 
-/* (Apps mode) still asleep, as far as is known: powerd's state anything but "active", or not read at all. 2026-12-06:
- * powerd is busy as it goes into a suspend (to RAM or disk) and lipc-get-prop gave nothing; that read as awake, and
- * COVERED_WAKE_MS later the app closed itself while the Kindle slept (12:55, 16:30 out of hibernation; 2026-12-05
- * 01:03, 16:58): the wake on Amazon's side. Not read UNKNOWN_MAX times running (~2 min of looks): taken as awake */
+/* (Apps mode) still asleep as far as is known: powerd's state is anything other than "active", or unreadable. While
+ * powerd enters suspend/hibernation it stops answering lipc-get-prop; treat unreadable as still asleep up to
+ * UNKNOWN_MAX consecutive checks (~2 min) so the app does not close itself while sleeping, then treat as awake. */
 #define UNKNOWN_MAX 24
 #define NO_WAKE_MAX 12
 static int asleep_still(const char **st_out) {
@@ -472,17 +457,14 @@ static void input_main(void) {
 	double t_shown = now_ms(), covered_at = 0, stay_at = 0;   /* (stay_at: when the sleep's staying began, seconds) */
 	int no_wake = 0;
 	uint8_t ev[32];
-	/* Covered for good (2026-11-04): another app's window over ours ENTIRELY (Amazon's reader opened over the Today
-	 * page by a lipc `start`) for COVERED_MS. Drawing directly, we would go on painting the fb under Amazon's UI (the
-	 * Today page's clock each minute showed over the Library), and a hidden app is no use: `cover 1` → on_power →
-	 * saved and closed, as for sleep. (A dialog or Quick Settings covers part of it only.) */
-	/* Through a sleep (2026-11-13): covered by the sleep screen, we stay (Apps mode) but go on looking (every
-	 * COVERED_WAKE_MS: one lipc-get-prop) until powerd is active again; from then, still covered COVERED_WAKE_MS = X
-	 * hasn't given our window back, so `cover 1` too. Until then this went quiet at "staying" (covered_at = 0) and no
-	 * later VisibilityNotify came if X never uncovered us: after a forced restart (17:07–17:55) the lock went on drawing
-	 * itself over Amazon's UI at every wake, no touch reached it (they went to the window over ours) and it put the
-	 * Kindle back to sleep after 10 s, each time. Each change of our window's visibility goes to the app too (`vis N`:
-	 * 0 seen, 1 partly covered, 2 entirely covered): the lock neither draws itself again nor sleeps the Kindle while 2. */
+	/* Full coverage by another window (e.g. Amazon's reader launched over us) for COVERED_MS: drawing directly to
+	 * /dev/fb0 would paint over Amazon's UI, so emit `cover 1` to save and exit (dialogs and Quick Settings only
+	 * partially cover the window).
+	 * During sleep in Apps mode, the sleep screen covers us completely: stay alive, polling powerd every
+	 * COVERED_WAKE_MS until awake (and `power 0` is heard). Once awake, if X still hasn't uncovered our window after
+	 * COVERED_WAKE_MS, emit `cover 1` so we never keep drawing invisibly underneath Amazon's UI. Also forward every
+	 * visibility change (`vis N`: 0 visible, 1 partial, 2 full) so the lock screen neither draws nor sleeps while
+	 * fully covered. */
 	while ((r = x_next_event(&c, ev, covered_at > 0 ? 250 : -1)) >= 0) {
 		if (covered_at > 0 && now_ms() - covered_at >= (stayed ? COVERED_WAKE_MS : COVERED_MS)) {
 			char s[64];
@@ -522,9 +504,8 @@ static void input_main(void) {
 			}
 			if (ev[8] == 2 && covered_at <= 0) {
 				covered_at = now_ms();
-				/* (2026-11-16) covered by the sleep screen: known now, not at COVERED_MS. A sleep and a wake
-				 * within 2 s (the power button's taps) looked "active" at the look and closed the app: the
-				 * wake on Amazon's side */
+				/* Check sleep state immediately on full coverage rather than waiting COVERED_MS: a sleep and
+				 * quick wake within 2 s would otherwise look "active" at COVERED_MS and close the app. */
 				char wb[32] = "";
 				const char *st = "";
 				if (asleep_still(&st)) {
@@ -532,8 +513,8 @@ static void input_main(void) {
 					stayed = 1, stay_at = now_ms() / 1000, no_wake = 0;
 				} else if (ourside_on() && read_file(WOKE_MARK, wb, sizeof(wb)) > 0 && now_ms() / 1000 - atof(wb) < LATE_SS_S
 					   && reshown_wake < 2) {
-					/* (2026-11-16: a sleep and a press 2 s later: Amazon's sleep screen's window came 2.3 s
-					 * late, after the wake, over ours, and this closed the app: "returned to the amazon side") */
+					/* Amazon's sleep screen window can arrive late over ours right after a quick wake;
+					 * re-map ours instead of closing. */
 					reshown_wake++;
 					logm("covered %.1f s after a wake: Amazon's sleep screen, late: ours shown again", now_ms() / 1000 - atof(wb));
 					x_unmap(&c, xwin), x_map(&c, xwin), x_sync(&c);
@@ -589,7 +570,7 @@ static void power_main(void) {
 		if (getppid() != me) _exit(0);
 		dup2(p[1], 1);
 		close(p[0]), close(p[1]);
-		/* (wakeupFromSuspend only for a program that asks what woke it, prog_resumed: Bitchit's three as before) */
+		/* (subscribe to wakeupFromSuspend only when the program defines prog_resumed) */
 		execlp("lipc-wait-event", "lipc-wait-event", "-m", "com.lab126.powerd",
 		       prog_resumed ? "goingToScreenSaver,outOfScreenSaver,readyToSuspend,wakeupFromSuspend"
 				    : "goingToScreenSaver,outOfScreenSaver,readyToSuspend", (char *)NULL);
@@ -603,10 +584,9 @@ static void power_main(void) {
 		/* Start up › Apps (ourside.c; the file, not ourside_stay: this child's copy wouldn't see a change): told, not
 		 * closed, the wake too (`power 0`: Wi-Fi and Bluetooth as they were), and the suspend's countdown (`power 2`) */
 		int stay = ourside_on(), going = strstr(line, "goingToScreenSaver") != NULL, ready = strstr(line, "readyToSuspend") != NULL;
-		/* what woke it, for the program's log (2026-11-20, docs/plan-power.md step 1; Apps mode only, nothing acts on
-		 * either): `resumed N` at powerd's wakeupFromSuspend N (out of a suspend after N s: the power button's wake
-		 * and an alarm's, which leaves the sleep screen up), and `wakesrc N` before a `power 0`, outOfScreenSaver's
-		 * own number (seen on the Basic: 1 the power button, 6 the cover opened) */
+		/* Log wake reason (Apps mode only; nothing acts on `resumed`): `resumed N` from wakeupFromSuspend N (seconds
+		 * suspended, for both button wakes and alarm wakes under the sleep screen), and `wakesrc N` before `power 0`
+		 * from outOfScreenSaver (on Basic: 1 = power button, 6 = cover opened). */
 		int arg = -1, resumed = !strncmp(line, "wakeupFromSuspend", 17), woke = !strncmp(line, "outOfScreenSaver", 16);
 		if (stay && prog_resumed && (resumed || woke) && sscanf(line, "%*s %d", &arg) == 1 && arg >= 0) {
 			int o = open(fifo, O_WRONLY | O_NONBLOCK);
@@ -640,11 +620,10 @@ static void power_main(void) {
 	_exit(0);
 }
 
-/* the radios' changes (2026-11-11, the user: "switch them to change notifications"; they were asked every 3 s, each
- * lipc-get-prop ~60 ms of CPU): three lipc-wait-event, blocked until something changes (no CPU), into one pipe —
- * cmd's wirelessEnableChanged N, wifid's cmStateChange "WORD" and signalStrength "N/5", btfd's BTstateChanged N
- * (seen 2026-11-11 18:21 with Wi-Fi off and on: all within a second) — each passed on as `radio K`: K = 100 + on,
- * 200 + signal, 300 + wifi_cm_code, 400 + BTstate */
+/* Radio change notifications: three lipc-wait-event children blocked on events (no polling CPU; lipc-get-prop costs
+ * ~60 ms each) multiplexed into one pipe — cmd's wirelessEnableChanged N, wifid's cmStateChange "WORD" and
+ * signalStrength "N/5", and btfd's BTstateChanged N — forwarded as `radio K`: K = 100 + on, 200 + signal,
+ * 300 + wifi_cm_code, 400 + BTstate. */
 static int radio_code(const char *l) {
 	const char *q = strchr(l, '"');
 	if (!strncmp(l, "wirelessEnableChanged ", 22)) return 100 + (atoi(l + 22) ? 1 : 0);
@@ -706,28 +685,25 @@ static void extra_main(void) {
 	_exit(0);
 }
 
-/* the power button, taken while Podcasts or Audiobooks plays (the sleep screen; app_audiobooks.c's audiobooks_powerkey). powerd ignores
- * the button while preventScreenSaver is 1, but the HAL's powerButtonPressed comes either way: this helper writes
- * `CS powerkey 1` for a tap. A hold is Amazon's restart menu (its event comes ~4 s late), told apart as sshd/pwrkey.c
- * does, by the key device's press. PK_MARK (our pid) tells sshd.sh's button watcher to leave the tap to us, and its stop
- * to leave the hold. Started the first time the button is taken; if we die holding it, it gives the button back. */
+/* Power-button capture (powerkey_take): powerd ignores the button while preventScreenSaver is 1, while the HAL's
+ * powerButtonPressed still arrives. This helper writes `CS powerkey 1` for a tap. A hold triggers Amazon's restart
+ * menu (~4 s late), distinguished via the key input device. PK_MARK (our pid) tells sshd.sh's button watcher to
+ * leave taps to us and its stop to leave the hold. Started on first take; if we exit holding it, it releases the hold. */
 #define PK_MARK "/var/run/rossini-powerkey"
 #define PK_TAP_MS 1500
-/* 2026-11-27 (ticket #88), in a pocket while a podcast played: 11:37:23, the HAL's powerButtonPressed again and again
- * through one press (~0.15 s apart, the key down once), each a tap: the sleep screen on and off eight times in a second.
- * Now a tap needs a press of its own (the key device's down since the last tap passed on), and a third tap or more
- * within PK_RUN_MS of the one before is no tap till the button is quiet that long (the user: "Perhaps 3 or more presses
- * can be ignored"; two are the shortcuts' two taps). The same day, 11:30:40: after Amazon's hold menu no press came
- * through the HAL for two minutes, a new start of the app's included, while powerd ignored the button for us: the
- * Kindle slept only from Amazon's side. Now, within PK_CEDE_WINDOW_MS of a hold, a press the HAL says nothing of in
- * PK_CEDE_MS gives the button to powerd till the next wake (`CS powerkey 2`, powerkey_cede): its next press sleeps it. */
+/* Power-button debouncing and HAL stall recovery:
+ * - The HAL can emit repeated powerButtonPressed events (~0.15 s apart) for a single physical press, so each tap
+ *   requires a fresh key-down event from the input device.
+ * - A third or subsequent tap within PK_RUN_MS of the previous one is ignored until the button is quiet for PK_RUN_MS
+ *   (two taps are allowed for the sleep double-tap; prevents pocket mashing).
+ * - After Amazon's hold menu, the HAL can stop reporting powerButtonPressed for minutes while preventScreenSaver stays
+ *   held. If a key press occurs within PK_CEDE_WINDOW_MS of a hold and the HAL stays silent for PK_CEDE_MS, cede the
+ *   button back to powerd until the next wake (`CS powerkey 2`, powerkey_cede). */
 #define PK_RUN_MS 1000
 #define PK_CEDE_MS 6000            /* (a hold's own event comes ~4 s after the press) */
 #define PK_CEDE_WINDOW_MS 600000
-/* the headphones' buttons (2026-11-13, the user: "a tap of our headphones to play should always resume and open back up
- * the app from wherever we are. The last one used"): `receive-broadcast com.lab126.btfd.media:BTavrcpCommand` again and
- * again (it returns at an event or after 10 min; no CPU between), `CS hpbutton N` for each, to prog_headphones. Only
- * while prog_headphones is set */
+/* Headphone AVRCP buttons: loops `receive-broadcast com.lab126.btfd.media:BTavrcpCommand` (blocks up to 10 min with no
+ * CPU) and forwards each event as `CS hpbutton N` to prog_headphones. Started only when prog_headphones is set. */
 static void hp_main(void) {
 	child_setup();
 	for (;;) {
@@ -819,15 +795,15 @@ static void powerkey_main(void) {
 	double held_at = -1e9, hal_at = -1e9;   /* the last hold (Amazon's), the last HAL event */
 	int cede_said = 0;
 	while (!pk_stop && getppid() == main_pid) {
-		/* the loop stuck since a tap (2026-11-16: the button is held all the time, so powerd's goingToScreenSaver,
-		 * hang_watch's cue, never comes): closed, as hang_watch does; the button is powerd's again (pk_orphaned) */
+		/* Hang check for taps while the power button is held (goingToScreenSaver never fires to trigger hang_watch):
+		 * terminate if the event loop fails to advance within HANG_MS, and pk_orphaned restores the button to powerd. */
 		if (sent > 0 && live && live->beat != beat0) sent = 0;
 		if (sent > 0 && live && now_ms() - sent > HANG_MS) {
 			logm("power button: the app's loop hasn't turned for %d ms since a tap: stuck. Closing it", HANG_MS);
 			live->hung = 1, sent = 0;
 			kill(main_pid, SIGTERM);
 		}
-		/* a press after Amazon's hold menu that the HAL never told of: the button powerd's (#88) */
+		/* a press after Amazon's hold menu that the HAL never reported: cede the button to powerd */
 		if (!cede_said && key >= 0 && now_ms() - held_at < PK_CEDE_WINDOW_MS && pressed > held_at && pressed > hal_at + 500 &&
 		    now_ms() - pressed > PK_CEDE_MS) {
 			cede_said = 1;
@@ -888,8 +864,8 @@ static void powerkey_main(void) {
 }
 #endif
 static pid_t start(void (*fn)(void));
-/* the player's audiobooks_powerkey: the mark first, then the hold (both at once, in this order: a quick take and give
- * back mustn't land the other way round and leave powerd deaf to the button) */
+/* Take or release the power button: write the mark first, then the hold (in this order so a quick take/release
+ * cannot invert and leave powerd ignoring the button) */
 void powerkey_take(int on) {   /* (shell.h) */
 	if (on && pk_ceded) return;
 	if (on == pk_held) return;
@@ -909,12 +885,10 @@ void powerkey_take(int on) {   /* (shell.h) */
 	}
 	logm("power button: %s", on ? "ours (powerd ignores it: prog_powerkey has its taps)" : "powerd's again");
 }
-/* The hold is a property of powerd's that others write too: acsbtfd's upstart job ends with `preventScreenSaver 0`
- * (and asr's), so after any restart of acsbtfd the next press was powerd's and the Kindle slept (2026-11-30, the user:
- * "A single press of the power button will sometimes go straight to sleep"; 10:56, 11:07, 11:23, each after a restart
- * of our Bluetooth stack). While held it is looked at every PK_KEEP_MS and taken again when it is gone (a line in the
- * log). Not while a sleep is being asked for (powerkey_quiet, from player_sleep_kindle: its command lets the hold go
- * and presses for powerd; a take between the two would leave the Kindle awake). */
+/* Other upstart jobs (acsbtfd, asr) clear powerd's preventScreenSaver on stop, which silently releases our hold
+ * whenever the Bluetooth stack restarts. While held, re-check every PK_KEEP_MS and re-acquire if cleared (logged).
+ * Suppressed during powerkey_quiet (set by player_sleep_kindle) so we don't re-acquire between releasing the hold and
+ * requesting sleep. */
 #define PK_KEEP_MS 5000
 static void pk_kept(int status, const char *out, void *ctx) {
 	(void)status, (void)ctx;
@@ -1026,7 +1000,7 @@ void ui_tick_hook(void) {
 }
 
 /* from a Library item: the jailbreak's launcher is in front while we load; show the window once appmgrd has the
- * Library (KPPMainApp) in front again (≤ 4 s) + ROSSINI_SETTLE_MS, or the Library's raise lands over us (2026-10-29) */
+ * Library (KPPMainApp) in front again (≤ 4 s) + ROSSINI_SETTLE_MS, or the Library's raise lands over us */
 static void wait_for_library(void) {
 	double t = now_ms();
 	char app[128] = "";
@@ -1035,7 +1009,7 @@ static void wait_for_library(void) {
 		if (!strncmp(app, "com.lab126.KPPMainApp", 21)) break;
 		usleep(80000);
 	}
-	int settle = atoi(env_or("ROSSINI_SETTLE_MS", "0"));   /* (0: the Library is raised before activeApp says so; 2026-10-30) */
+	int settle = atoi(env_or("ROSSINI_SETTLE_MS", "0"));   /* (0: the Library is raised before activeApp reports it) */
 	logm("library: %s after %.0f ms, then %d ms", strncmp(app, "com.lab126.KPPMainApp", 21) ? "not in front" : "in front",
 	     now_ms() - t, settle);
 	if (settle > 0) usleep((useconds_t)settle * 1000);
@@ -1048,7 +1022,7 @@ static double uptime_s(void) {   /* (to line the log up with launch.txt) */
 /* `rossini pin|unpin FILE…`: the ext4 immutable flag on our Library items (their real files, /mnt/base-us/…; the
  * /mnt/us FUSE layer ignores permissions). The jailbreak's launcher utimes() a scriptlet each time it runs it, and
  * Amazon's scanner then deletes the item and adds it again under a new id; the Library keeps tapping the old one
- * ("Opening" forever) until it catches up (2026-10-30). Pinned, the touch fails and nothing changes. */
+ * ("Opening" forever) until it catches up. Pinned, the touch fails and nothing changes. */
 static int pin_main(int argc, char **argv, int on) {
 #ifndef __linux__
 	(void)argc, (void)argv, (void)on;
@@ -1152,15 +1126,14 @@ static int sleepscreen_render(int argc, char **argv) {
 	return 0;
 }
 
-/* How the shared screens (rossini/src: the Bot, Calendar, the Reader, Audiobooks, Podcasts, Bitchat, SSH, the
- * keyboard) are set for this Kindle, and our own headers' slots: after ui_init, before the first screen. SHOT: a
- * screenshot (`rossini shot`): Wi-Fi is left as it is. */
+/* Configure shared screens (src/: Agent, Reader, Audiobooks, Podcasts, Bitchat, SSH, keyboard) and header slots after
+ * ui_init and before pushing the first screen. When SHOT is set (`rossini shot`), Wi-Fi is left untouched. */
 static void setup_hooks(const Start *st, int shot) {
-	prog_setup(st, shot);   /* (the program's own: the CyberSlate's Bot, Calendar, players …; its Apps' place) */
-	kb_jump_steps = 3;   /* (a jump that keeps moving for 3 reports is a quick swipe here, not a second finger: 2026-11-02) */
-	ink_wait_estimated = 1;   /* (HWTCON's marker store overflows: a marker wait stalled the loop 5 s, 2026-11-05) */
-	kb_trail_pace = 1;   /* (the trail never lands on an update still inking: keys along a swipe flashed black, 2026-11-04) */
-	kb_swipe_dist = 45;   /* (0.6 key from where it landed, over another letter: a swipe at any speed; 2026-11-04) */
+	prog_setup(st, shot);   /* (the program's own: the CyberSlate's Agent, players …; its Apps' place) */
+	kb_jump_steps = 3;   /* (a jump that keeps moving for 3 reports is a quick swipe here, not a second finger) */
+	ink_wait_estimated = 1;   /* (HWTCON's marker store overflows; waiting on markers stalls the loop for 5 s) */
+	kb_trail_pace = 1;   /* (keep the swipe trail off updates still inking, or keys along a swipe flash black) */
+	kb_swipe_dist = 45;   /* (0.6 key from where it landed, over another letter: detects swipes at any speed) */
 	ssh_script = "/mnt/us/sshd/sshd.sh", ssh_keys_file = "/mnt/us/sshd/authorized_keys";
 	ssh_dropbear = "/mnt/us/sshd/dropbearmulti";
 	{   /* the name sshd/kmdns answers for while SSH is on: /mnt/us/sshd/name, else cyberslate-<last4-of-/proc/usid>, else cyberslate */
@@ -1198,7 +1171,7 @@ static void setup_hooks(const Start *st, int shot) {
 						 on when due, or tapped) */
 	wifi_changed = on_wifi_changed;
 }
-/* `rossini shot APP OUT.png [WAIT_MS]` (2026-11-12): APP's first screen (start_parse: any app or deep link) drawn once
+/* `rossini shot APP OUT.png [WAIT_MS]`: APP's first screen (start_parse: any app or deep link) drawn once
  * into the framebuffer and saved, with no window, no input and no refresh; the fb is put back, so on the Kindle the
  * panel never shows it. On the Mac (tools/build-rossini.sh --host, tools/shots-rossini.sh) this is how every screen is
  * looked at and compared before and after a change. WAIT_MS (3000): how long its background jobs get to finish. */
@@ -1207,8 +1180,8 @@ static int shot_main(int argc, char **argv) {
 	Start st;
 	char names[256];
 	snprintf(names, sizeof(names), "%s", argc > 2 ? argv[2] : "");
-	char *more = strchr(names, '+');   /* APP+NAME+NAME: prog_inner_screen's, pushed in turn (as kapps' shot did, with the
-		KAPPS_… settings of tools/shots-rossini.sh's header: a book open in the Reader, a player's cards, …) */
+	char *more = strchr(names, '+');   /* APP+NAME+NAME: prog_inner_screen's, pushed in turn (with the KAPPS_…
+		settings of tools/shots-rossini.sh's header: a book open in the Reader, a player's cards, …) */
 	if (more) *more++ = 0;
 	if (argc < 4 || !prog_start_parse(names, &st)) {
 		fprintf(stderr, "usage: %s shot APP[+SCREEN…] OUT.png [WAIT_MS]   (APP: as `%s APP`, or a deep link)\n", prog_exe, prog_exe);
@@ -1233,7 +1206,7 @@ static int shot_main(int argc, char **argv) {
 	double wait = argc > 4 ? atof(argv[4]) : 3000;
 	prog_start_push(&st);
 	ui_run_jobs(wait);
-	char *save = NULL;   /* (strtok_r: a screen's enter may use strtok itself, as the Bot's does) */
+	char *save = NULL;   /* (strtok_r: a screen's enter may use strtok itself, as the Agent's does) */
 	for (char *n = more ? strtok_r(more, "+", &save) : NULL; n; n = strtok_r(NULL, "+", &save)) {
 		Screen *in = prog_inner_screen(n);
 		if (!in && prog_goto && prog_goto(n)) { ui_run_jobs(wait); continue; }
@@ -1280,8 +1253,7 @@ int main(int argc, char **argv) {
 		Start st;
 		return argc > 2 && prog_start_parse(argv[2], &st) ? 0 : 1;
 	}
-	/* tools and tests, on the Mac mostly (kapps' until 2026-11-12): the keyboard's word decoder (tools/futo-swipes.py),
-	 * the Bot's tools, a Reader page drawn to a file */
+	/* offline tools and tests (keyboard word decoder benchmarks, tools/futo-swipes.py) */
 	if (!strcmp(app, "dict-bench")) return dict_bench_main(argc, argv);
 	if (!strcmp(app, "dict-eval")) return dict_eval_main(argc, argv);
 	if (!strcmp(app, "sleepscreen")) return sleepscreen_render(argc, argv);
@@ -1331,8 +1303,8 @@ int main(int argc, char **argv) {
 	from_library = !strcmp(env_or("ROSSINI_LIBRARY", "0"), "1");
 	snprintf(front_app, sizeof(front_app), "%s", app);
 	if (ui_init() < 0) { if (fifo[0]) unlink(fifo); return 1; }
-	ourside_stay = ourside_on();   /* (Start up: Apps = we stay through sleep: ourside.c; after ui_init, which sets kapps_home:
-					* read before it, the file was never found and Apps closed at sleep, 2026-11-11 09:51) */
+	ourside_stay = ourside_on();   /* (Start up: Apps stays through sleep; must run after ui_init sets kapps_home,
+					* otherwise startup.conf isn't found and Apps closes at sleep) */
 	logm("%s start (pid %d, uptime %.2f s; ui in %.0f ms)%s", app, (int)main_pid, uptime_s(), now_ms() - rossini_t0,
 	     from_library ? ", from the Library" : "");
 	ourside_entered();   /* (one of ours is up: our side, until it closes on purpose) */

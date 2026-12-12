@@ -153,7 +153,7 @@ def test_real_vault_ipc(vault_bin: str) -> None:
         check("app role refused on wipe_vault", not call("app", "wipe_vault")["ok"])
         check("app role refused on seeds_save_testnet", not call("app", "seeds_save_testnet", {"net": "test", "words": ["abandon"] * 11 + ["about"]})["ok"])
 
-        # Mainnet seed save MUST be refused even for trusted role (§15 Q2)
+        # Mainnet seed save MUST be refused even for trusted role
         test_words = ["abandon"] * 11 + ["about"]
         r_main = call("trusted", "seeds_save_testnet", {"label": "no", "net": "main", "words": test_words})
         check("trusted seeds_save_testnet refuses mainnet", not r_main["ok"])

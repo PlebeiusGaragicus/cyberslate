@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """
 tools/edge-swipe-test.py — the screen's edge gestures (ui.c), by real touches on the Mac. The swipe down that opens the
-control center starts only on its header button (the user, 2026-12-04: "only when the swipe is initiated right over the
-control center shortcut"; the header's right half before). A full swipe up, the bottom edge to the top, goes Home (Apps) from any app (ui.c's ui_home,
-cyberslate.c's home_swipe; the user, 2026-12-04: "I'd like a 'swipe up to go home' gesture"), by real touches on the
-Mac: from an app opened from Apps, and from one opened on its own (Journal, Apps then takes its place); a swipe up that
-starts higher, or stops short of the top (2026-12-04: "smaller swipes up act like normal"), is the screen's own (Journal's list scrolls), and with the keyboard up the edge is the keyboard's
-(Journal's new entry stays). The lock's side is in tools/lock-test.py.
+control center must start on its header button. A full swipe up from the bottom edge to the top goes Home (Apps) from
+any app (ui.c's ui_home, cyberslate.c's home_swipe), whether opened from Apps or on its own (Journal, which Apps then
+replaces); a swipe up that starts higher or stops short of the top is the screen's own (Journal's list scrolls), and
+with the keyboard up the bottom edge belongs to the keyboard (Journal's new entry stays). The lock's side is in
+tools/lock-test.py.
 Usage: python3 -I tools/edge-swipe-test.py [BUILD_DIR/rossini-host]
 """
 import os, sys

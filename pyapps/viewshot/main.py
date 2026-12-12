@@ -1,5 +1,5 @@
 """
-View shot — one of the Agent's views drawn with no screen (2026-12-02). The Agent's own chat and Voice mode are C
+View shot — one of the Agent's views drawn with no screen. The Agent's own chat and Voice mode are C
 screens; a view is drawn by views.py. So rossini/src/apps/bot/agenttools.c runs this app as a check
 (`rossini app-check viewshot`: no window, an empty data folder) with the view's program in ROSSINI_VIEW and its width
 in ROSSINI_VIEW_W, and keeps the top of its one frame as a picture (ROSSINI_SHOT, pyapp.c's check_look).

@@ -1,5 +1,5 @@
 """
-bookmaker.py — Compiler-pipeline lesson & CliffNotes builder for the Academy (v3, 2026-12-10).
+bookmaker.py — Compiler-pipeline lesson & CliffNotes builder for the Academy.
 
 Turns any DRM-free source document (.epub, .txt, .md) of ANY length (short essay to 500k-word classic) into either:
   1. Academy Course (`style="course"`, `compiler-v3`): Two-level Marine Corps briefing architecture ("Tell 'em what
@@ -1728,7 +1728,7 @@ def apply_patch(draft: dict, patched: Any, bad_parts: "set[str]", fix_socrates: 
 # ---- Legacy check_lesson (compatibility) & final artifact builder ----
 
 def check_lesson(a: Any, quotes: Quotes) -> "list[str]":
-    """Validate a finished Academy lesson dict (compatible with both v1 and v2 artifacts)."""
+    """Validate a finished Academy lesson dict (including older artifacts without objectives/retrieval)."""
     if not isinstance(a, dict): return ["lesson isn't a JSON object"]
     out = ["it has no %s" % k for k in ("title", "question") if not isinstance(a.get(k), str) or not a[k].strip()]
     parts = a.get("parts")
@@ -1824,7 +1824,7 @@ def _reading_assignment(book: Book, unit: UnitPlan, index: "BookIndex | None") -
 
 
 def finish(lesson: dict, book: Book, bp: Blueprint, k: int, model: str = "", index: "BookIndex | None" = None) -> dict:
-    """Wrap assembled lesson into Academy's artifact JSON (100% backward compatible + v3 pedagogy metadata)."""
+    """Wrap assembled lesson into Academy's artifact JSON."""
     u = bp["units"][k]
     year = bp.get("year") or book["year"]
     out: "dict[str, Any]" = {

@@ -1,10 +1,9 @@
 /*
- * ownnet.c — the Kindle's own Wi-Fi network for a screen that serves a page (2026-12-03: Audiobooks › + › "Over the
- * Kindle's own network"; docs/proposal-youtube-audio.md). The user: "one option we can spin up an adhoc network to
- * transfer files". hostnet.sh start PID local, as Piggyback (piggyback.c): no router and no DNS handed out, so a phone
- * that joins keeps its mobile data; the page is reached by the Kindle's address. One owner at a time; never while
- * Piggyback has the network. It ends at ownnet_stop, when rossini ends, when the Kindle sleeps or after 30 minutes
- * (hostnet.sh's guard). The radio is held on under it (wifi_need), as Piggyback's.
+ * ownnet.c — ad-hoc Wi-Fi network helper for screens that serve a local page (e.g. Audiobooks › + › "Over the
+ * Kindle's own network"). Runs hostnet.sh start PID local, as Piggyback (piggyback.c) does: no router and no DNS are
+ * handed out, so a phone that joins keeps its mobile data and reaches the page by the Kindle's IP. One owner at a
+ * time; never starts while Piggyback owns the network. Ends at ownnet_stop, when rossini exits, when the Kindle sleeps,
+ * or after 30 minutes (hostnet.sh's guard). Holds the radio on via wifi_need while active.
  * Tests (the Mac): ROSSINI_HOSTNET (a stand-in for hostnet.sh), HOSTNET_RUN (its folder), as piggyback.c's.
  */
 #include <stdio.h>

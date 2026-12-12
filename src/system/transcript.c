@@ -1,7 +1,6 @@
 /*
- * transcript.c — a recording made text by ABVStudio (2026-12-05, the user: "send the entire transcript into our agent
- * as context … we might skip an entire podcast and not have to listen to it but still get the knowledge"; "I might
- * have an audiobook that I sideloaded that doesn't have a web URL"). The players' AI button and the Agent's Listening.
+ * transcript.c — audio transcription manager using ABVStudio (supports both remote episode URLs and sideloaded local
+ * audiobook files), powering the players' AI button and the Agent's Listening context.
  *
  * A recording's transcript lives in the cache as the Agent's other texts do: KAPPS_HOME/cache/books/listen-HASH/
  *   meta            title=, author=, kind=transcript, app= (podcasts | audiobooks), key=, url= (an episode's address:
@@ -11,8 +10,8 @@
  *   sentences.tsv   "START TAB END TAB TEXT" a line, seconds from the whole's start (transcribe.sh's, when done)
  *   paper.md        what the Agent reads: "# Title", then paragraphs each led by its time, "[1:02:03] …" (made here
  *                   from sentences.tsv: a paragraph about every PARA_S)
- * transcribe.sh (rossini/, a child: one at a time) sends the files and fetches the sentences; the key goes in its
- * environment, never on a command line. Wi-Fi is needed meanwhile (wifi_need). Its end: transcript_changed.
+ * transcribe.sh (a child, one at a time) sends the files and fetches the sentences; the key goes in its environment,
+ * never on a command line. Wi-Fi is needed meanwhile (wifi_need). Completion notifies transcript_changed.
  */
 #include <errno.h>
 #include <stdint.h>

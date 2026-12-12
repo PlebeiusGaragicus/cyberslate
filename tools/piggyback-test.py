@@ -51,7 +51,7 @@ seed = f"{tmp}/seed"
 shutil.copytree(f"{root}/tools/shots-seed", seed)
 os.makedirs(f"{seed}/journal/audio", exist_ok=True)
 wav = b"RIFF" + struct.pack("<I", 36 + 64000) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16) + b"data" + struct.pack("<I", 64000) + bytes(64000)
-# the recorder's stand-in (the headset's button records a memo before Piggyback is started, as the user did)
+# the recorder's stand-in (records a memo via the headset button before Piggyback starts)
 mic = f"{tmp}/mic"
 with open(mic, "w") as f: f.write('''#!/bin/sh
 [ "$1" = record ] || exit 2
@@ -74,9 +74,8 @@ s = drive.Slate("piggyback", host=host, seed=seed, env={"ROSSINI_HOSTNET": hn, "
                                                         "KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": mic})
 jf = f"{s.home}/journal/journal.jsonl"
 def memo(name): return [e for e in (json.loads(l) for l in open(jf) if l.strip()) if e.get("audio") == name][0]
-# a memo by the headset's button, with no Wi-Fi: Journal comes up over this screen, records, saves, and closes again.
-# (2026-12-02, on the Kindle: a sync with no screen asked for after that was stopped in its first second as "closed",
-# and no sync ran again: the memo was never handed to the phone)
+# a memo by the headset's button, with no Wi-Fi: Journal comes up over this screen, records, saves, and closes again;
+# a headless sync requested afterward must complete and hand the memo to the phone rather than stopping as "closed"
 s._line("headset 2"); time.sleep(2.0)
 s._line("headset 2"); time.sleep(3.5)
 mem = [e for e in (json.loads(l) for l in open(jf) if l.strip()) if e.get("audio")]
@@ -168,8 +167,8 @@ check("the memo has its words", wait(lambda: memo(n1).get("heard") == 1 and memo
 check("the screen counts it", wait(lambda: s.logged("carried (")))
 time.sleep(1.2)
 s.shot(f"{tmp}/linked.png")
-# the control center while it is up: the Wi-Fi tile says Piggyback (it said "Connecting…": the user, 2026-12-02), and a
-# tap on it opens this screen, never the radio off under the phone
+# the control center while it is up: the Wi-Fi tile says Piggyback (not "Connecting…"), and a tap on it opens this
+# screen rather than turning the radio off under the phone
 s.tap(690, 44, 1.5)
 s.shot(f"{tmp}/panel.png")
 s.tap(377, 174, 1.5)                                   # the Wi-Fi tile's switch

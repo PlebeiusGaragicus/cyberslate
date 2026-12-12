@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/radio-test.py — Boondocking and No emissions on the Mac (radio.c, 2026-11-21, docs/plan-power.md step 3).
+tools/radio-test.py — Boondocking and No emissions on the Mac (radio.c).
 Stand-in Kindle tools as tools/wifi-need-test.py's: the radios are files (lipc-set-prop wirelessEnable / BTenable write
 them, lipc-get-prop reads them), every set recorded. With config/radio.conf's mode set, nothing that asks turns a radio
 on: an internet app (the Bot), the control center's Wi-Fi tile, the sleep screen's sync (`sleep-sync --force`); in

@@ -3,8 +3,8 @@
 # static armv7 musl (hard-float), cross-built on the Mac with cargo-zigbuild (zig as C compiler and linker).
 #   BUILD_DIR/out/wnkit   OUR helper (whitenoise/src/wnkit.c) linked with MDK's C interface (crates/marmot-c,
 #                         libmarmot_c.a) and Rust's self-contained libunwind: ~41 MB. What the screen uses.
-#   BUILD_DIR/out/{wn,wnd} MDK's CLI and daemon, stripped (~51 MB each): NOT deployed (removed from the Kindle
-#                         2026-10-31; wnd keeps ~3–4 MB per command it serves: an MDK bug, also on macOS).
+#   BUILD_DIR/out/{wn,wnd} MDK's CLI and daemon, stripped (~51 MB each): NOT deployed (wnd leaks ~3–4 MB per command
+#                         it serves: an MDK bug, also on macOS).
 # Deploy to /mnt/us/whitenoise/bin/.
 #
 # TAG: an MDK release (default v0.14.0, the MarmotKit version White Noise for iOS v2026.10.25 ships). Everything

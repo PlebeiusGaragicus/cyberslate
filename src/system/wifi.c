@@ -1,49 +1,35 @@
 /*
- * wifi.c — the Wi-Fi icon in the header of the Kindle Basic 2024's apps (status.c's slot in the toolkit's header,
- * ui.c header_extra_*; every header since 2026-11-10, before only the network screens), wifi_draw for anywhere else,
- * and who turns Wi-Fi on and off.
+ * wifi.c — header Wi-Fi status icon (drawn in status.c's header slot via ui.c header_extra_*), standalone wifi_draw,
+ * internet reachability probing, and radio on/off helpers.
  *
- * WHEN WI-FI IS ON on the CyberSlate since 2026-11-14: wifi_need.c (docs/plan-smart-wifi.md), through the hooks below
- * (wifi_auto_on_hook, wifi_user_switch). What follows is Bitchit's, and was the CyberSlate's until then.
- * (The user, 2026-11-01: "wifi should turn on (if off) and stay on until we close out and return
- * back to the amazon side"): one rule for the whole `rossini` process, the session. It turns Wi-Fi on when something
- * needs it, if it's off (wifi_auto_on; main.c's needs_net: the Agent, Messages, Papers, Calendar/To-do as they open;
- * the Today page only for its sync, tapped or a day after the last, 2026-11-06; Bitcoin when its numbers are old; a
- * tap on this icon); once on it stays on while any of our screens is up, whichever
- * apps are opened and closed from the Today page; when the process ends (the Today page's ✕ or swipe up, the
- * power button, sleep) wifi_off_later turns it off again, but only if we turned it on: on when we started (a book
- * downloading, say) = left on, and never while SSH or another of our apps is up. (Until 2026-11-01 the Today page
- * turned it off as soon as its sync was done and again each time an app closed back to it, so the next app had to
- * connect again: 10–20 s each time.)
+ * Wi-Fi policy: on CyberSlate, wifi_need.c decides when Wi-Fi stays on via wifi_auto_on_hook and wifi_user_switch.
+ * When those hooks are unset, wifi.c falls back to session-wide management: turning Wi-Fi on when needed and turning
+ * it back off on exit (wifi_off_later) if this process turned it on and neither SSH nor another app is running.
  *
- * The icon can only turn Wi-Fi ON (the user, 2026-10-29: never off): a tap when it's off sets com.lab126.cmd
- * wirelessEnable 1; a tap on "no internet" checks again; otherwise nothing. Looks (2026-11-01, more expressive):
- *   connected      black arcs, as many as wifid's signalStrength gives (5/5, 4/5: three; 3/5: two; less: one),
- *                  the others light grey: an address, and the internet answers;
- *   connecting     the arcs light up one by one, a step a second, never all three (that's connected): just turned
- *                  on, wifid CONNECTING/PENDING, or an address whose first checks haven't answered yet;
- *   on, no network grey arcs, still (on, no address, nothing being tried);
- *   no internet    grey arcs and a black "!" (an address but two checks in a row failed; the user, 2026-10-31;
- *                  Android's convention; a tap checks again);
- *   off            grey and struck through (airplane mode: com.lab126.cmd wirelessEnable 0, which turns Bluetooth
- *                  off too; wifid's own `enable 0` doesn't stick, cmd reconnects within seconds: 2026-11-06).
- * wifid (wirelessEnable, cmState, signalStrength: one background shell) was asked every second while it was
- * connecting and every 3 s otherwise, until 2026-11-11 (measured: ~60 ms of CPU per lipc-get-prop, ~2.6% of a core
- * all the time): now main.c's radio watcher passes their changes (lipc-wait-event: cmd's wirelessEnableChanged,
- * wifid's cmStateChange and signalStrength) to wifi_event, and wifid is asked only at the start, for an unknown
- * cmState, and every 5 minutes as a safety net (wifi_events = 0: the polls as before). The address (an ioctl, no
- * process) every second. A change redraws just the icon at once
- * and calls wifi_changed (Chat's Send, the Today page's row).
+ * The header icon can only turn Wi-Fi ON (never off): tapping when off sets com.lab126.cmd wirelessEnable 1; tapping
+ * "no internet" re-probes immediately; otherwise no-op. Visual states:
+ *   connected      black arcs per wifid signalStrength (4–5/5: three; 3/5: two; less: one), remaining arcs light grey:
+ *                  has an IP address and internet probe succeeded;
+ *   connecting     arcs animate 0–2 one step per second (never all three): radio turning on, wifid CONNECTING/PENDING,
+ *                  or IP acquired with initial probe still in flight;
+ *   on, no network grey arcs, static (radio on, no IP, not connecting);
+ *   no internet    grey arcs with a black "!" (has IP but two consecutive probes failed; tapping re-probes);
+ *   off            grey arcs struck through (airplane mode: com.lab126.cmd wirelessEnable 0, which also drops
+ *                  Bluetooth; wifid's own `enable 0` does not stick because cmd reconnects within seconds).
  *
- * "The internet answers": the check Amazon's own wifid makes (its kdb PROBE_HOST + PROBE_PATH):
- * http://spectrum.s3.amazonaws.com/kindle-wifi/wifistub-eink.html, whose page carries a fixed UUID, so a captive
- * portal's page can't pass for it (0.2 s, 419 bytes). Nobody new learns anything: the Kindle fetches it itself on
- * every connection. Made as an address appears; a first failure tries again 2 s later before showing "!" (DNS is
- * often not ready the moment DHCP answers: 2026-11-01's log); then every 60 s while it answers (10 s while it
- * doesn't), only while the icon is on screen (wifi_icon_visible), in a background curl (spawn). wifi_note_online:
- * an app has just reached the internet itself (White Noise's relays, a calendar sync), which counts as an answer.
- * WIFI_PROBE / WIFI_RADIO replace the commands (the Mac harness). The last proof's time goes in /tmp/rossini-net-ok,
- * so the next of our apps to open starts black when it's under a minute old.
+ * Radio state updates are event-driven via main.c's radio watcher (lipc-wait-event on cmd wirelessEnableChanged and
+ * wifid cmStateChange / signalStrength → wifi_event); wifid is queried via lipc-get-prop only at startup, on unknown
+ * cmState, and every 5 minutes as a safety net (each lipc-get-prop call costs ~60 ms CPU, or ~2.6% of a core if
+ * polled continuously; setting wifi_events = 0 enables fallback polling). The IP address is checked via ioctl once a
+ * second. State changes repaint the icon and notify wifi_changed.
+ *
+ * Internet reachability probe: fetches Amazon wifid's own stub URL (kdb PROBE_HOST + PROBE_PATH:
+ * http://spectrum.s3.amazonaws.com/kindle-wifi/wifistub-eink.html, 419 bytes, ~0.2 s) and checks its fixed UUID so
+ * captive portals cannot spoof it. Triggered when an IP appears; a first failure retries after 2 s before showing "!"
+ * (DNS is often not ready the instant DHCP finishes); then re-checked every 60 s while online (10 s while offline),
+ * only while wifi_icon_visible, in a background curl (spawn). wifi_note_online() marks online immediately when an app
+ * succeeds on its own. WIFI_PROBE and WIFI_RADIO override the commands for host tests. The last proof timestamp is
+ * saved in /tmp/rossini-net-ok so a newly launched process starts connected without a grey flash if under 1 min old.
  */
 #include <signal.h>
 #include <stdio.h>
@@ -57,7 +43,7 @@
 enum { W_OFF, W_SEARCHING, W_ON, W_NOINET };
 static int state = W_SEARCHING, radio = -1, radio_busy, want_on;   /* radio: wirelessEnable, -1 unknown */
 static char want_why[32] = "opening";   /* (what wanted it on: the log's) */
-void (*wifi_user_switch)(int on);   /* (the user's own switch: the CyberSlate's wifi_need.c; below) */
+void (*wifi_user_switch)(int on);   /* hook notified on manual Wi-Fi toggle (wifi_need.c) */
 const char *(*radio_hold_hook)(int which);   /* (rossini.h) */
 const char *wifi_mode_held(void) { return radio_hold_hook ? radio_hold_hook(1) : NULL; }   /* (rossini.h; 1: RADIO_WIFI) */
 const char *wifi_off_say(const char *otherwise) {   /* (apps.h) */
@@ -131,7 +117,7 @@ static void draw_icon(double x, double y, double w, double h) {   /* the header'
 /* the same icon anywhere (the Today page's bottom row), and its state: 0 off, 1 on but not connected (yet),
  * 2 connected, 3 an address but no internet */
 void wifi_draw(double x, double y, double w, double h) { draw_icon_at(x, y, w, h); }
-/* the header's slot is status.c's (2026-11-08: the battery under the arcs): it draws the arcs with wifi_arcs and
+/* status.c owns the header slot (drawing the battery under the arcs): it draws the arcs with wifi_arcs and
  * repaints the slot when wifi_repaint is called */
 void (*wifi_repaint)(void);
 void wifi_arcs(double x, double y, double w, double h) { shown_look = wifi_look(); draw_icon_at(x, y, w, h); }
@@ -226,7 +212,7 @@ void wifi_tap(void) {   /* only ever on; "no internet": check again */
 		return;
 	}
 	if (state != W_OFF && radio != 0) return;
-	if (wifi_user_switch) wifi_user_switch(1);   /* (the user's own on: the CyberSlate's needs hear it) */
+	if (wifi_user_switch) wifi_user_switch(1);   /* notify manual turn-on hook (wifi_need.c) */
 	turn_on("tapped");
 }
 /* an app reached the internet just now (White Noise: relays connected; the Today page: a calendar or White Noise
@@ -281,9 +267,8 @@ int wifi_online(void) {
 	char ip[32];
 	return wifi_ip(ip, sizeof(ip));
 }
-/* The CyberSlate (2026-11-14, docs/plan-smart-wifi.md): its wifi_need.c decides when Wi-Fi is on; wifi_auto_on (an
- * app that wants the internet: Bitcoin's stale numbers, Hotspot Hunt, Add audiobooks…) goes to its hook, and the
- * user's own switch (the control center's, Wi-Fi's) tells wifi_user_switch. Bitchit sets neither: on for the session */
+/* Hooks for demand-based Wi-Fi management (wifi_need.c): wifi_auto_on routes app requests to wifi_auto_on_hook, and
+ * manual switches notify wifi_user_switch. When unset, Wi-Fi stays on for the session. */
 void (*wifi_auto_on_hook)(void);
 int wifi_radio(void) { return radio; }   /* wirelessEnable: 1 on, 0 off, -1 not known yet */
 void wifi_on_if_off(const char *why) {   /* on, if it's off (asked first: the answer turns it on) */
@@ -316,12 +301,10 @@ void wifi_off_later(void) {
 	logm("wifi: off in 2 s (closing), once curl and wnkit are done, unless SSH or another of our apps is up by then");
 	run_bg(cmd);
 }
-/* Wi-Fi off that keeps Bluetooth (2026-11-14, the user: "If we turn off wifi but have a bluetooth device connected we
- * should get bluetooth to auto turn back on"): off is airplane mode (wifid's own off doesn't stick), which takes
- * Bluetooth down; if it was on (btfd's BTstate read just before: the screen asking may not know it yet) it is turned
- * on again 2 s later (BTenable 1:6, as Amazon's Settings send; it runs in airplane mode), once more at 6 s if it's
- * still off: the last headphones reconnect by themselves (~6 s). The CyberSlate's (wifi_off_keeps_bt, its
- * prog_init); Bitchit's panel keeps its "Tap again: Bluetooth too" */
+/* Turn Wi-Fi off while preserving Bluetooth: turning Wi-Fi off requires airplane mode (wifid's enable 0 does not
+ * stick), which also drops Bluetooth. If btfd reports BTstate 1 or 2 just beforehand, re-enable Bluetooth 2 s later
+ * via BTenable 1:6 (which works in airplane mode) and retry at 6 s if still off; paired headphones reconnect in ~6 s.
+ * When wifi_off_keeps_bt is set, callers rely on this to keep Bluetooth running. */
 int wifi_off_keeps_bt;
 void wifi_off(const char *why) {
 	turned_on = 0;   /* (off now: nothing for wifi_off_later to do) */

@@ -64,7 +64,7 @@ pub struct PublicState {
     pub version: u32,
     pub failed_attempts: u32,
     pub locked_until: u64,
-    /// 0 until backup_verified is confirmed, then 10 (per proposal §15 Q5).
+    /// 0 until backup_verified is confirmed, then 10.
     pub wipe_after: u32,
     pub mints: BTreeMap<String, CachedMint>,
     pub lock_pubkeys: Vec<LockPubkey>,
@@ -125,7 +125,7 @@ pub struct SentRecord {
 pub struct StoredSeed {
     pub id: String,
     pub label: String,
-    /// Always "test" — mainnet seed words are NEVER stored (proposal §15 Q2).
+    /// Always "test" — mainnet seed words are NEVER stored.
     pub net: String,
     pub fingerprint: String,
     pub nwords: usize,

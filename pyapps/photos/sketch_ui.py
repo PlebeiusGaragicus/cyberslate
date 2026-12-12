@@ -27,7 +27,7 @@ TB_H = 54
 TB_Y = DH - 98
 HINT_Y = DH - 38
 
-# Header right-hand Talk / Stop pill (placed in the old Done slot, right beside the status slot)
+# Header right-hand Talk / Stop pill (right beside the status slot)
 MIC_X = 442.0
 MIC_Y = 16.0
 MIC_W = 124.0

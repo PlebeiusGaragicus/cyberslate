@@ -1,8 +1,7 @@
 #!/bin/sh
-# transcribe.sh — a recording made text by ABVStudio's transcripts (2026-12-05, the user: "send the entire transcript
-# into our agent … we might skip an entire podcast and not have to listen to it but still get the knowledge"; "I might
-# have an audiobook that I sideloaded that doesn't have a web URL so we need to be able to send large audio files").
-# Deployed as /mnt/us/rossini/transcribe.sh; run by transcript.c, one at a time.
+# transcribe.sh — transcribes a podcast or audiobook via ABVStudio's transcripts API (by URL when available, or by
+# uploading large local audio files in chunks). Deployed as /mnt/us/rossini/transcribe.sh; run by transcript.c, one
+# at a time.
 #
 #   transcribe.sh DIR      DIR (cache/books/listen-HASH) holds `files` ("BOOK_SECONDS TAB PATH" a line: where each
 #                          file starts in the whole; an M4B's parts are one file) and `meta` (url=: an episode's address,

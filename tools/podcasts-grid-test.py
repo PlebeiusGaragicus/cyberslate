@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/podcasts-grid-test.py — Podcasts' Shows as cards (vibe code ticket #20, 2026-11-14) and its Refresh (the word
-alone since 2026-11-14) on the Mac by real taps, the seed's shows: a tap on a card opens the show, a hold its actions;
+tools/podcasts-grid-test.py — Podcasts' Shows as cards and its Refresh (the word alone) on the Mac by real taps, the
+seed's shows: a tap on a card opens the show, a hold its actions;
 a tap at the status line's left does nothing, on its word Refresh refreshes. Usage:
 python3 -I tools/podcasts-grid-test.py [BUILD_DIR/rossini-host]
 """
@@ -33,7 +33,7 @@ def touch(x, y, hold=0.08, wait=0.7):
 def logged(s): return open(log).read().count(s)
 time.sleep(2)
 # app_podcasts.c: the tabs at 102–162, the status line 168–214, the cards from 216 (3 across, pitch (1024-64-216)/3)
-touch(379, 132)                                   # Shows (the middle of three tabs since 2026-11-29: Episodes · Shows · Bookmarks)
+touch(379, 132)                                   # Shows (the middle of three tabs: Episodes · Shows · Bookmarks)
 touch(30 + 698 / 6, 216 + 6 + 90)                 # the first card
 check("a tap on a card opens its show", logged("open podcast_show") == 1)
 touch(44, 44)                                     # back

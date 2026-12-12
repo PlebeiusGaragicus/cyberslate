@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/images-received-test.py — Images' Received album (pyapps/photos, 2026-12-08) on the Mac by real taps, a phone's
+tools/images-received-test.py — Images' Received album (pyapps/photos) on the Mac by real taps, a phone's
 LocalSend app stood in for by this test and ABVStudio by a server here:
   1. pictures the LocalSend app (Settings) handed over while Images was closed (its inbox: a file in inbox/localsend/
      and an item naming it) are in Received when it opens: kept as they came (received/orig/) and as a grey JPEG

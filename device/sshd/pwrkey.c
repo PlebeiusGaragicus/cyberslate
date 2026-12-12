@@ -1,12 +1,11 @@
 /*
- * pwrkey.c — a tap or a hold? The power button on the Kindle Basic 2024, for sshd.sh's power-button watcher (the
- * user, 2026-10-30: holding power for Amazon's restart menu put the Kindle to sleep while SSH was on, because the
- * watcher acted on every com.lab126.hal powerButtonPressed).
+ * pwrkey.c — distinguishes a power-button tap from a hold on the Kindle Basic 2024 for sshd.sh's power-button
+ * watcher, so holding power for Amazon's restart menu does not stop SSH and sleep the Kindle.
  *
- * Measured (2026-10-30): the key device (/dev/input/event0, bd71828-pwrkey) reports a press and a release together
- * as soon as the button goes down, whatever happens after (so its state can't say "still held"). The HAL's
- * powerButtonPressed comes with it for a tap, but ~4 s later for a hold (when Amazon shows its restart menu). So a
- * powerButtonPressed within TAP_MS of the key's last press is a tap; later, it is a hold, Amazon's.
+ * The key device (/dev/input/event0, bd71828-pwrkey) emits press and release together as soon as the button goes
+ * down regardless of hold duration (so key state alone cannot tell). The HAL's com.lab126.hal powerButtonPressed
+ * arrives immediately on a tap, but ~4 s later on a hold (when Amazon opens its restart menu). Therefore a
+ * powerButtonPressed within TAP_MS of the last key press is a tap; later, it is a hold owned by Amazon.
  *
  *   pwrkey watch SECONDS   wait (≤ SECONDS) for a tap: exit 0; 255 after SECONDS without one; holds are logged
  *                          to stdout and waited past. Runs `lipc-wait-event -m com.lab126.hal powerButtonPressed`.

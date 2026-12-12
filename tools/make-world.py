@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make-world.py — the world map Night Shift's location picker draws (rossini/icons/world.png), 2026-11-13.
+"""make-world.py — the world map Night Shift's location picker draws (rossini/icons/world.png).
 
     VENV/bin/python -I tools/make-world.py LAND.geojson rossini/icons/world.png
 

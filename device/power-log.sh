@@ -1,6 +1,5 @@
 #!/bin/sh
-# power-log.sh start|stop|status — the Kindle Basic 2024's battery against what's on (2026-11-06, the user: measure
-# Wi-Fi's draw over a day of normal use before deciding when Wi-Fi turns on/off; NOTES 2026-11-06).
+# power-log.sh start|stop|status — logs the Kindle Basic 2024's battery draw alongside active radios and processes.
 # Every 10 s while awake: the fuel gauge's current (bd71827, µA); every 60 s one line to logs/power.txt:
 #   TIME STATE CAP% CHARGE_mAh mA_MEAN mA_MIN mA_MAX mV | wifi=wirelessEnable/cmState rx+tx_KB | bt=BTstate |
 #   app=the rossini app up | tts=rossini-tts CPU ticks this minute (playing ≈ 1000+) | ssh=0/1 | CHARGING

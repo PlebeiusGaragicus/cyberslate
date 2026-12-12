@@ -1,8 +1,6 @@
 /*
- * app_pinknoise.c — Pink Noise (2026-11-14, the user: "a Pink Noise app that includes ambient background noise like
- * rain, fireplace, pink/brown/white/green … birds… ocean… coffee shop, etc. We can even mix and match and set levels
- * for each and have multiple … Sleep timer … Same power button to pseudo sleep it trick"): `rossini pinknoise`, a tile
- * in Apps.
+ * app_pinknoise.c — Pink Noise (`rossini pinknoise`, a tile in Apps): ambient sound mixer with per-sound levels,
+ * presets, saved mixes, a sleep timer, and the players' sleep screen.
  *
  * The sounds are noise_synth.c's, made as they play by rossini-noise (pinknoise_cmd, rossini_noise.c), a child with
  * pipes: `mix ID:LEVEL …`, `gain`, `play`, `pause`, `click`; it says `out 0|1` (the headphones) and `button N` (theirs).
@@ -10,8 +8,8 @@
  *
  * The screen: the sixteen sounds in a 4 × 4 grid (a tap adds one to the mix, playing, or takes it out; black: in the
  * mix), the mix under it (up to NS_MAX_ON, each its level as ten steps, a tap sets it, ✕ takes it out; Mixes › beside
- * its name: the built-in ones, NS_PRESETS, and up to MAXSAVED of one's own: Save this mix; a saved one deleted with two
- * taps), and along the bottom the volume, ⏯ and the sleep timer. The header: Playback Dimming (the players' light control).
+ * its name: the built-in ones, NS_PRESETS, and up to MAXSAVED of one's own: Save this mix; delete asks in a popup),
+ * and along the bottom the volume, ⏯ and the sleep timer. The header: Playback Dimming (the players' light control).
  * The mix, its name, the volume and Dimming are kept in config/pinknoise.conf; saved mixes in config/pinknoise-mixes.txt
  * (NAME\tid:level,…).
  *
@@ -19,10 +17,10 @@
  * sleeps (the sleep screen closed first, so the wake shows the mix). It counts in the program's tick (pinknoise_tick,
  * Apps' row): the control center over it doesn't stop it.
  *
- * The sleep screen, as the players' (the user: "same power button to pseudo sleep it trick"): while it plays the power
- * button is ours (pinknoise_powerkey; the LOCK tab over the button) and a tap of it opens pn_doze_screen: three small
- * buttons along the top (volume −, ⏯, volume +), the mix's sounds drawn large, its name, the WAKE tab; the light off.
- * Power there: back to the mix, playing or paused. Paused outside it, the button is powerd's: the Kindle really sleeps.
+ * The sleep screen, like the players': while it plays the power button is ours (pinknoise_powerkey; the LOCK tab over
+ * the button) and a tap of it opens pn_doze_screen: three small buttons along the top (volume −, ⏯, volume +), the
+ * mix's sounds drawn large, its name, the WAKE tab; the light off. Power there: back to the mix, playing or paused.
+ * Paused outside it, the button is powerd's: the Kindle really sleeps.
  */
 #include <math.h>
 #include <stdarg.h>
@@ -378,7 +376,7 @@ static void pn_play(int on) {   /* (the mix must have something in it to play) *
 	powerkey_sync_(0);
 }
 static void pn_toggle(void) { pn_play(!playing); }
-/* (rossini.h, 2026-11-28) a call or a recording: the sound stops and its program ends (its audio stream with it) */
+/* (rossini.h) a call or a recording: the sound stops and its program ends (its audio stream with it) */
 void pinknoise_release(void) {
 	if (!helper_running(&hp)) return;
 	logm("pinknoise: let go of the audio (a call or a recording)");
@@ -677,7 +675,7 @@ static void pn_tick(void) {
 Screen pinknoise_screen = {.name = "pinknoise", .enter = pn_enter, .leave = pn_leave, .draw = pn_draw, .event = pn_event,
 			   .tick = pn_tick};
 
-/* ---- Mixes: the built-in ones, one's own (Save this mix; deleted with two taps) -------------------------------------- */
+/* ---- Mixes: the built-in ones and saved mixes (Save this mix; delete asks in a popup) ------------------------------- */
 #define MC_X MARGIN
 #define MC_W (DW - 2 * MARGIN)
 #define MC_Y (HEADER_H + 10)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/awake-test.py — who keeps the Kindle awake, seen and logged (rossini/src/system/awake.c, battlog.c's four
-columns, sys.c's logs by month; docs/plan-power.md step 1, 2026-11-20), on the Mac: rossini-host in Apps mode with
+columns, sys.c's logs by month), on the Mac: rossini-host in Apps mode with
 its files faked (ROSSINI_SSH_PID, ROSSINI_STAY_FILE, ROSSINI_BATT, ROSSINI_SYSLOG, ROSSINI_BACKLIGHT, ROSSINI_LIGHT_FILE, ROSSINI_AWAKE_FILE)
 and the watch every 4 s (ROSSINI_AWAKE_WATCH_S).
   hold: NAME on/off lines for SSH, Stay on, the charger, Bluetooth, a job (White Noise waiting), the lock;

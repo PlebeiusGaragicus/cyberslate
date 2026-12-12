@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-tools/app-settings-test.py — the settings on Apps' app pages (hold an app; vibe code ticket #12, 2026-11-14) on the Mac
-by real taps: Podcasts' skips (config/podcasts.conf skip_back/skip_fwd), Papers' topics (papers_topics.c:
-config/papers-topics.txt; 24 at most since ticket #27, at least one), Storytime's length (storytime.conf); and the Python apps' declared
-settings on the same pages: Quizme's cards (quizme/settings.conf, its data folder), Bitcoin's years (blockclock/settings.conf). Usage: python3 -I tools/app-settings-test.py [BUILD_DIR/rossini-host]
+tools/app-settings-test.py — the settings on Apps' app pages (hold an app) on the Mac by real taps: Podcasts' skips
+(config/podcasts.conf skip_back/skip_fwd), Papers' topics (papers_topics.c: config/papers-topics.txt; 24 at most, at
+least one), Storytime's length (storytime.conf); and the Python apps' declared settings on the same pages: Quizme's
+cards (quizme/settings.conf, its data folder), Bitcoin's years (blockclock/settings.conf).
+Usage: python3 -I tools/app-settings-test.py [BUILD_DIR/rossini-host]
 """
 import os, shutil, subprocess, sys, tempfile, time
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -82,7 +83,7 @@ def topics(tap, conf):
     check("24 at most", len(f) == 24 and "math.HO" in f and "math.KT" not in f)
     for k in range(0, 7): tap(400, ROW(k))               # those seven off again
     tap(*PREV)
-    for k in range(4, 9): tap(400, ROW(k))               # math.CA … math.DG off: 12, as before ticket #27
+    for k in range(4, 9): tap(400, ROW(k))               # math.CA … math.DG off: back to 12
     check("back to twelve", len(conf("papers-topics.txt").split()) == 12)
     tap(400, ROW(0))                                     # math.AC off
     check("one off again", "math.AC" not in conf("papers-topics.txt").split())

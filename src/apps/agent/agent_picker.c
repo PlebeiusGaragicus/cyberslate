@@ -3,28 +3,25 @@
  */
 #include "agent_internal.h"
 
-/* ---- choosing a book, a paper or an article --------------------------------------------------------------
- * Three tabs (the Kindle Basic 2024's, bookchat_papers; the user, 2026-12-03: "I want to be able to better sepearate
- * papers and books … perhaps we could search for saved articles that other apps have pulled with the SDK"):
- * Books: Amazon's catalog of your own documents (their titles, the last read first; formats our Reader ingests), then
- * files the catalog doesn't list (reader_find_cmd; without the catalog, the Mac: files). Papers: the ingested arXiv
- * papers (the cache dirs whose meta says kind=paper), the newest first. Articles: what the apps' kit.Library kept to
- * read offline (each app's data folder: library.json, articles/…json), and the articles an app's Ask gave the Agent
- * (cache dirs, kind=article), the newest first, each with its app or site and its date. One picked becomes a paper of
- * the cache as its app's Ask makes it (bookchat_article_cache): its chats are the same. The tab chosen last opens.
- * "No book (just chat)" heads each page when the picker is a chat's Change (not the home's Book chat). */
+/* ---- choosing a book, paper, article, or recording --------------------------------------------------------
+ * Four tabs (three when opened via agent_pick for Voice mode, which omits Listening):
+ * Books: Amazon's catalog of documents (last read first, in Reader-ingested formats), followed by uncataloged files
+ * (reader_find_cmd; on Mac, files only). Papers: ingested arXiv papers (cache dirs with kind=paper), newest first.
+ * Articles: offline articles saved by apps' kit.Library (DATA/library.json) plus cached articles (kind=article),
+ * newest first; picking a library article caches it via agent_article_cache() so chats share the same cache dir.
+ * Listening: downloaded podcast episodes and audiobooks, auto-transcribed when picked. The last tab stays selected. */
 #define ROW_H 76.0
 #define AROW_H 100.0          /* a paper's or an article's row: its title, then its authors or app, and a date */
 #define TABS_H 82.0
 #define LIST_Y (HEADER_H + 8)
 #define PAGER_Y (DH - 74)
 enum { HOT_TAB0 = 60, HOT_ROW0 = 100 };
-enum { K_BOOK, K_PAPER, K_ARTICLE, K_LISTEN };   /* (K_LISTEN: a recording, PATH its key: podcast:ID, abook:ID; 2026-12-05) */
+enum { K_BOOK, K_PAPER, K_ARTICLE, K_LISTEN };   /* (K_LISTEN: a recording, PATH its key: podcast:ID, abook:ID) */
 typedef struct { char *path, *name, *sub, *app, *key; int kind, cached; long when; } Pick;   /* (an article: PATH its kept
 	JSON, APP the app's id, KEY its address; CACHED 1: PATH is already its cache dir) */
 static Pick *picks;
 static int nbook, cbook, bpage, bstate;   /* 0 listing, 1 the list, 2 preparing a book */
-static int btab;                          /* the tab: K_BOOK, K_PAPER, K_ARTICLE (kept from one opening to the next) */
+static int btab;                          /* active tab: K_BOOK..K_LISTEN (kept from one opening to the next) */
 static int *bvis, nvis;                   /* the rows of the tab (indices in picks) */
 static long listing_gen;   /* (each opening's listing: a late one from an earlier opening is dropped) */
 static char bmsg[300], pending[1200];
@@ -229,10 +226,6 @@ static void listed(int st, const char *out, void *ctx) {
 	b_build();
 	if (top() == &agent_picker_screen) redraw(RD_FAST);
 }
-/* the chat is about this book now. Another book: this chat is filed away with its book; RESTORE (the Reader's Ask):
- * the newest chat about the new one comes back. The picker doesn't (the user, 2026-10-31: choosing a book in a new
- * chat brought back the old chat about it; History has those) */
-
 const char *(*ag_pick_for)(const char *dir, const char *title);
 static void choose(const char *dir, const char *title) {   /* the picker's choice: added to the chat (a chat not begun) */
 	const char *why = ag_pick_for ? ag_pick_for(dir, title) : ag_item_add(dir, title);
@@ -240,7 +233,7 @@ static void choose(const char *dir, const char *title) {   /* the picker's choic
 	if (!ag_pick_for) ag_follow = 1, ag_pin = -1, ag_off = 0, ag_err_msg[0] = 0;
 	pop();
 }
-/* (rossini.h) the picker (Books · Papers · Articles) for another screen: ADD takes the choice (NULL, or why not: the
+/* (agent.h) the picker (Books · Papers · Articles) for another screen: ADD takes the choice (NULL, or why not: the
  * picker says it and stays) */
 void agent_pick(const char *(*add)(const char *dir, const char *title)) {
 	ag_paths();
@@ -248,9 +241,8 @@ void agent_pick(const char *(*add)(const char *dir, const char *title)) {
 	push(&agent_picker_screen);
 }
 
-/* (rossini.h) the article as a paper of the cache: cache/books/article-HASH/{meta (kind=article, app, source), paper.md},
- * HASH from APP and KEY (TITLE when KEY is ""): an app's Ask (pyapp.c chat_about) and the picker's Articles make the
- * same one, so the chats about it are the same (moved here from pyapp.c, 2026-12-03) */
+/* (agent.h) cache an article under cache/books/article-HASH/{meta (kind=article, app, source), paper.md},
+ * hashing APP and KEY (or TITLE if KEY is empty) so an app's Ask and the picker's Articles share the same cache dir */
 int agent_article_cache(const char *app, const char *key, const char *title, const char *author, const char *url,
 			   const char *md, char *dir, size_t dn, int *words) {
 	char t[300], u[600], au[200], p[900];
@@ -371,8 +363,7 @@ static void books_draw(void) {
 	clear_screen(WHITE);
 	header(b_tabs() ? "Reading chat" : "Choose a book", NULL, 0);
 	if (b_tabs()) {
-		const char *f[4] = {"Books", "Papers", "Articles", "Listening"};   /* (Listening: 2026-12-05, the user: "be able to open a new
-			agent chat, then (+) to add content and be able to see our podcasts.. if I tap one it will be auto-transcribed") */
+		const char *f[4] = {"Books", "Papers", "Articles", "Listening"};   /* (Listening auto-transcribes on pick) */
 		ag_segmented(MARGIN, LIST_Y + 6, DW - 2 * MARGIN, 64, f, b_ntabs(), btab, HOT_TAB0);
 	}
 	int books = !b_tabs() || btab == K_BOOK;
@@ -427,7 +418,7 @@ static void scan_listening(void) {
 	qsort(picks + first, nbook - first, sizeof(Pick), by_when);
 }
 static void books_enter(void) {
-	bstate = 0, bpage = 0, bmsg[0] = 0;   /* (pick_for: as bookchat_pick set it, or NULL) */
+	bstate = 0, bpage = 0, bmsg[0] = 0;   /* (ag_pick_for: set by agent_pick, or NULL) */
 	if (btab >= b_ntabs()) btab = 0;
 	listing_gen++;
 	books_free();

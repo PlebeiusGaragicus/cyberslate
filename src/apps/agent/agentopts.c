@@ -1,10 +1,9 @@
 /*
- * agentopts.c — the Agent's options, one look in a new chat and in Voice mode (2026-12-04, the user: "Next is the model.
- * Let's have 'Anthropic' and 'Studio' where we can then have a submenu to pick. To providers then individual models as
- * the popup. Have it labeled as 'Model'" … "Let's also make these same changes to the normal agent mode").
- *   model_row        "Model" over a pill of the two providers, the one in use black, its model's name under it
- *   model_card_open  a provider's models on a card over the screen (blurred behind), the one chosen black
- *   tool_chips       the three sets of tools, a chip with a box each (Web, To-do & calendar, Generative UI)
+ * agentopts.c — shared option controls for Agent chats and app settings:
+ *   model_row        two-provider pill (Anthropic / Studio), active side filled black with its model name
+ *   pick_pill        single full-width provider pill (for app settings)
+ *   model_card_open  modal card over a blurred screen listing a provider's models
+ *   tool_chips       toggle chips for the three tool sets (Web search, Calendar & Todo, Generative UI)
  */
 #include <stdio.h>
 #include <string.h>
@@ -39,8 +38,7 @@ double model_row(double y, int studio, const char *aname, const char *sname, int
 	return y + MR_H;
 }
 
-/* one provider's pill, the whole width (an app's Model or Voice setting, on its page in Apps: 2026-12-07, the user:
- * "the model selector should look like that of the Agents app in the new chat screen"): as model_row's half in use */
+/* full-width single-provider pill (for an app's Model or Voice setting in Apps), matching model_row's active half */
 double pick_pill(double y, const char *kicker, const char *name, int hot_id) {
 	double w = DW - 2 * MARGIN, ix = MARGIN + 4, iw = w - 8, ih = MR_H - 8;
 	char nm[160];
@@ -130,8 +128,7 @@ void model_card_open(const char *title, const char *note, const char *const *ids
 
 /* ---- the tools ---- */
 const int OPT_SET_BIT[OPT_NSETS] = {AT_WEB, AT_CAL, AT_VIEWS};
-static const char *const SET_LABEL[OPT_NSETS] = {"Web search", "Calendar & Todo", "Generative UI"};   /* (the user's, 2026-12-04
-	evening: "Tools (Web search)(Calendar & Todo)(Generative UI)") */
+static const char *const SET_LABEL[OPT_NSETS] = {"Web search", "Calendar & Todo", "Generative UI"};
 double tool_chips(double y, int sets, int hot0) {   /* small chips as the modes', black when on */
 	double cx = MARGIN, ch = 46, cg = 10;
 	for (int i = 0; i < OPT_NSETS; i++) {

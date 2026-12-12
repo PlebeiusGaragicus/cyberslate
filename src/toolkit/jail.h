@@ -1,12 +1,12 @@
 /*
- * jail.h — what a Python app's process can reach, and how root opens a file an app names (2026-11-29, the user: "an app
- * should be locked down such that it cannot exfiltrate other app's secret data or run amok"). /mnt/us is a FUSE that
- * checks no owner: a process that is merely nobody reads and writes all of it (the Journal, the binaries root runs).
- * So an app's process gets a mount namespace of its own whose root is an empty tmpfs holding only what it is given:
+ * jail.h — filesystem and privilege isolation for Python apps, plus safe path opening by root.
+ * /mnt/us is a FUSE filesystem that ignores file ownership, so a merely unprivileged process can still read and write
+ * all of it (including other apps' data and binaries run by root). Each app process therefore gets a mount namespace
+ * of its own whose root is an empty tmpfs holding only what it is given:
  *
  *   JailPath p[] = {{"/mnt/us/rossini/py", 0}, {"/mnt/us/rossini/pyapps/tally", 0}, {"/mnt/us/rossini/tally", 1}};
  *   jail_enter(p, 3);            this process, from here on (root, Linux; elsewhere nothing happens, 0)
- *   priv_drop_to(uid, gid);      then no longer root, for good (jail_uid(ID): a uid an app, so no app signals or
+ *   priv_drop_to(uid, gid);      permanently drops root (jail_uid(ID): a distinct uid per app, so no app signals or
  *                                traces another)
  *   int fd = jail_fd(p, 3);      the same namespace made in a child that ends: its fd, for setns (the warm Python's
  *                                forks join it and then drop)

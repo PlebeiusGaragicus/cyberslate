@@ -1,9 +1,9 @@
 # Writing an app in Python
 
-Status: in use since 2026-11-29. Quizme (`rossini/pyapps/quizme/main.py`, screens, the editor, the AI) and Eyeball
-(`rossini/pyapps/eyeball/main.py`, a drag) are the apps to copy.
-The C contract (`docs/writing-an-app.md`) still holds: the same screens, the same rules and the same drawing calls.
-Only the language changes. Why Python and what it costs: NOTES 2026-11-29 and `docs/python-apps-survey.md`.
+Quizme (`rossini/pyapps/quizme/main.py`, screens, the editor, the AI) and Eyeball
+(`rossini/pyapps/eyeball/main.py`, a drag) are good starting examples.
+The C contract (`docs/writing-an-app.md`) applies here too: the same screens, rules, and drawing calls,
+written in Python.
 
 ## The pieces
 
@@ -23,16 +23,15 @@ Only the language changes. Why Python and what it costs: NOTES 2026-11-29 and `d
 lowercase letter, then lowercase letters, digits, `-` or `_`, 31 at most. `rossini ID` and `rossini shot ID out.png`
 open it by name. 32 Python apps at most.
 
-## Two folders: core and vibe-coded (2026-11-30)
+## Two folders: core and vibe-coded
 
 `rossini/pyapps/ID/` holds the core Python apps (Calendar, Journal, Photos, Debate, Vibe code): changed only by a deploy.
 `rossini/vibe/ID/` holds the vibe-coded ones (Quizme, Eyeball, Bitcoin, and what the slate's agent makes):
 the ones that may be changed on the slate. Everything below is the same for both. Of one id in both folders the core app stands. On Apps the core apps are the first page (ending with
 the Experiments folder, then Settings); the next page starts with the Vibe code app and the vibe-coded apps follow it (outline tiles), never on the first page. An `"after"` works within a
-kind: a vibe-coded app that names a core one is the last of the vibe-coded. docs/proposal-vibe-apps.md.
+kind: a vibe-coded app that names a core one is the last of the vibe-coded.
 
-**The docstrings are the reference** (the user, 2026-11-30: "our app kit classes and data structures likely need
-adequate docstrings which can also serve as living documentation"). `slate.Draw`, `Screen`, `Ev`, the app's core calls
+**The docstrings are the reference.** `slate.Draw`, `Screen`, `Ev`, the app's core calls
 and kit's `KitScreen`, `ListScreen`, `TwoTap`, `Settings` say what each call does, its units and what it returns; the
 Vibe code app's agent reads them as `/docs/slate.md` and `/docs/kit.md`, made from the source when asked
 (`rossini/pyapps/vibecoder/tools.py`, `api_doc`), so they are never out of date. A new SDK call isn't done until its
@@ -68,7 +67,7 @@ older calls are being annotated as they are touched.
 | `online` | `1`: its sync (`App(sync=)`) runs each time Wi-Fi comes up (Journal: memos' words that waited). |
 | `builder` | `1`, a core app only (the Vibe code app): it may write the vibe-coded apps' folder (`KAPPS_DIR/vibe` is in its namespace, writable) and ask `app.app_check`, `app.open_app`, `app.app_free`. Read from `pyapps/ID/app.json` alone: nothing in `vibe/` can say it of itself. |
 
-**An SVG icon** (2026-11-30; `toolkit/svg.c`, nanosvg): `icon.svg` beside `main.py`, `viewBox="0 0 100 100"`. A glyph is
+**An SVG icon** (`toolkit/svg.c`, nanosvg): `icon.svg` beside `main.py`, `viewBox="0 0 100 100"`. A glyph is
 one ink on its tile, so the picture is read as ink: black all of it, white none (a white shape over a black one cuts it
 out), where nothing is drawn the tile shows. Paths, the basic shapes, strokes and `g` transforms work; `text`, `<style>`,
 `use`, `image`, filters and masks don't. 64 KB at most. The Vibe code app's skill `icon` is the how-to
@@ -113,7 +112,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
 - **App**: `push(Cls, *args)`, `pop()`, `replace_top(Cls)`, `close()`, `redraw(RD_FAST|RD_FULL)`, `toast(msg)`.
   `data` is the app's data folder (`KAPPS_HOME/ID/`, on the Kindle `/mnt/us/rossini/ID/`): everything the app keeps
   goes there (its files, its settings, its cache), and it is the only place it can write ("What an app can reach",
-  below). There is no shared `config` or `home` any more (2026-11-29). `preview` is True for the guide's and the
+  below). Apps have no shared `config` or `home` folder. `preview` is True for the guide's and the
   shots' runs, so make them deterministic (Quizme seeds its shuffle).
 - **Markdown**: `d.rich(x, y, w, md, pt)` draws text you didn't write (a model's answer, an article) with its headings,
   bold, lists, quotes and code, and returns the y below; `app.rich_h(w, md, pt)` measures it; `app.rich_cuts(…)` says
@@ -140,7 +139,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   scene). `app.layer(fn, e.cs)` redraws only the layer by `fn(d)`: the box it covers is restored from the scene, drawn
   and refreshed in A2. The layer is sent once the moves waiting are read, so a fast finger draws only its newest place.
   Each one draws, and a `layer` event comes back with rossini's `draw`, `ink` and `lag` ms.
-- **Each finger** (2026-12-03): a screen with `fingers = True` also gets `finger_down`, `finger_move`, `finger_up` for
+- **Each finger**: a screen with `fingers = True` also gets `finger_down`, `finger_move`, `finger_up` for
   every finger apart, `e.finger` saying which (0 or 1: the Basic's panel tells two at most), read from the touch panel
   beside X (toolkit ui.c, `set_fingers`) while such a screen is on top. The first finger's taps, holds and swipes come
   as ever. A check's tap on such a screen is `finger_down`, the tap, `finger_up`.
@@ -156,8 +155,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   - `app.screensaver_mode()` and `app.set_screensaver(mode, picture=None)`. `picture` is a file in `app.data`:
     rossini copies it as the Photo mode's picture (the sleep screen's file is the system's, not the app's to write).
   - `app.logm(msg)` puts a line in rossini's own log too.
-  - (No root scripts: `run_script` went on 2026-11-29 with the last one. An app's network is its own, through
-    app.https.)
+  - Apps cannot run root scripts; network access goes through `app.https` or `app.websocket`.
   - A deep link to a screen with arguments: `rossini photos:album:ID:N` (or rossini_open of it) becomes
     `goto_album(app, "ID", "N")`; any `APP:NAME…` works the same.
 - **A scroll view** (Journal): `d.scroll(y, h, content_h, max_off, off, rule, stops)`, then the rows `with d.row(y, h):`
@@ -186,8 +184,8 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   a space between). `app.https(…, auth="keys")` sends the first one set as Bearer, only to the grant's hosts;
   `app.secret_env(file, "X_URL")` reads a URL from those files, never a key (a URL there adds no host). A refusal (401, 403) stops it until a key file
   changes. The grant is the system's, not the app's: nothing in the app's folder gives it a key, and without the file
-  the request isn't sent ("No key set"). (Photos; docs/device-state.md.)
-- **The web for an agent, or for anything a model or a page chose** (`web.py`, 2026-12-01; tools/web-test.py):
+  the request isn't sent ("No key set"). (Example: Photos.)
+- **The web for an agent, or for anything a model or a page chose** (`web.py`; `tools/web-test.py`):
   `web.search(app, query, done, kind="web" | "images", count=8)` → `done(found)`: `found["hits"]` (each a `web.Hit`:
   title, url, text; a picture also thumb, width, height, licence, by, page), `found["note"]` (who answered, what
   failed). Pages come from the slate's search service when it has a key (`SECRETS/search.env`, `TAVILY_API_KEY=tvly-…`:
@@ -202,7 +200,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   sheet, for a model that sees. All of it asks with `app.https(public=True)`: https only, and net.c connects only to
   an address of the public internet at every hop (not this Kindle, a private range, a link's own, 100.64/10; checked
   on the address connected to, so a name that resolves inwards or a redirect there is refused). `app.https` without it
-  is as before (an app may reach the home network: its own code chose the address).
+  allows reaching the local network (when the app's own code chose the address).
   `app.image_shrink(src, dst, w, h, done)` is the picture step by itself. `agentkit.web_tools(app, look=False)` gives
   an agent `web_search` and `web_fetch` as tools (counted per chat; with `look`, a picture search's results as a
   sheet). What a page says is the page's: say so in the agent's instructions.
@@ -252,9 +250,9 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   (`goto_settings`), a row on that page from the manifest's `"settings": "settings"`. Journal is the switches' example.
 - **The AI**: `app.llm(system, user, done, stream=PATH)` returns at once and calls `done(ok, text)` later. The request
   runs as `rossini llm-once` with llm.env's key, which the app never sees. `stream` is a file in `data` that fills while
-  the answer comes. `app.cancel(job)` stops one. While a job runs, the process outlives the app's closing (up to 30 min;
-  since 2026-11-30 rossini really leaves it: until then a closed app was stopped after 3 s whatever it waited for).
-- **Sound** (2026-11-30; Journal's voice memos are the example). The Kindle Basic has no speaker and no microphone:
+  the answer comes. `app.cancel(job)` stops one. While a job runs, the process stays alive after the app closes
+  (up to 30 min) so in-flight work finishes cleanly.
+- **Sound** (Journal's voice memos are the example). The Kindle Basic has no speaker and no microphone:
   both are the Bluetooth headset's.
   - `app.mic()`: 0 no microphone to be had (no recorder on this Kindle, or the headset mic is switched off: Utilities,
     hold Bluetooth), 1 no headset connected for calls yet, 2 ready.
@@ -269,7 +267,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   - `app.play(path, on, at=0, rate=1.0, keep=False)` plays a WAV, MP3 or M4A of the app's through the headphones from
     `at` ms: `on("pos", ms)` once a second, `"len"` (the file's length in ms), `"button"` (a headphone button: 0 Play,
     1 Pause, 2 Stop, 3 Next, 4 Previous), `"end"` (0: over; 1: something else took the audio: don't go on), `"err"`
-    ("No headphones connected", …). `keep=True` (a music player, 2026-12-08): it plays on after the app is closed, the
+    ("No headphones connected", …). `keep=True` (for a music player): it plays on after the app is closed, the
     process kept up while it plays (and 10 minutes paused): start the next file from the App, not a screen (Music's
     `pyapps/music/main.py` is the example). `app.play_stop()`, `app.play_seek(ms)`, `app.play_pause()`, `app.play_resume()`,
     `app.play_rate(r)`. The audio players' controls as draw calls: `d.ptransport(cy, playing, prev, back, play, fwd,
@@ -278,7 +276,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   - `app.transcribe(path, done)`: the recording's words by ABVStudio's transcription over Wi-Fi, `done(ok, text)`
     later. The key is rossini's (on curl's stdin); the app never has it. A WAV longer than 1.5 × `slate.TR_PIECE_S`
     (150 s) goes in pieces cut in pauses, one after another, the words joined: any length works.
-  - **Narration in one of the Studio's voices** (`py/voiceover.py`, 2026-12-08: Math's lessons, Plato's artifacts):
+  - **Narration in one of the Studio's voices** (`py/voiceover.py`: Math's lessons, Academy's artifacts):
     `v = voiceover.VoiceOver(app, voice)`; `v.prepare(texts, step, done)` fetches each text's MP3 once (kept in
     `data/vo/`; needs the app's grant: "System keys" above), `v.ready(t)`, `v.have(t)`, `v.say(t, done)`, `v.stop()`.
   - `app.speak(text, on=None, rate=1.0)` says a text through the headphones in the Kindle's own voice (rossini-tts,
@@ -287,7 +285,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
     connected", "A call is on", "No voice on this Kindle", …). `app.speak_stop()`, `app.speaking()`. Only the app in
     front; it stops with the app; every other player lets go first. In a check nothing is said and `on` never comes.
     tools/speak-test.py.
-  - **The instrument** (rossini-tone, 2026-12-03): notes made as they play. `app.note_on(voice, hz, vol, wave)` a held
+  - **The instrument** (`rossini-tone`): notes made as they play. `app.note_on(voice, hz, vol, wave)` a held
     note (voice 0–9; again while it sounds: it glides there), `app.note_off(voice)`, `app.note(hz, ms, vol, wave, at)`
     a note by itself (`at` ms after now: notes sent together keep their spacing), `app.loop(steps, step_ms)` a loop of
     steps of `slate.Note`s kept in time by rossini-tone (again while it plays: from the next step), `app.loop_stop()`,
@@ -313,13 +311,13 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
 
 The slate's rules apply unchanged:
 - a press highlights the button's own shape (`button`, or `hot` with the drawn rectangle and radius);
-- no single-tap delete: a small bin (`kit.trash_button`) whose tap opens a card that asks (`kit.Confirm.ask`); the
-  older way, a second tap on the same button (`kit.TwoTap`), is being replaced;
+- no single-tap delete: a small bin (`kit.trash_button`) whose tap opens a confirmation card (`kit.Confirm.ask`); do
+  not use a second tap on the same button (`kit.TwoTap`) in new screens;
 - `log()` what the app does (Quizme logs every deck made, answered and deleted).
 
-## Typed bases (`kit.py`, 2026-11-30)
+## Typed bases (`kit.py`)
 
-Start from a base when the app has a usual shape; use slate directly for the rest (docs/proposal-app-classes.md).
+Start from a base when the app has a usual shape; use slate directly for the rest.
 
 ```python
 import kit
@@ -347,14 +345,14 @@ Each base's docstring says what to set and what to override:
 | `kit.SheetScreen` | a card over what was in front, blurred behind | Journal's recording sheet, its Save card |
 | `kit.CallScreen` | a voice call with Claude | Debate |
 | `kit.Player` | a recording's player as a part of a screen | Journal's voice entry |
-| `kit.Confirm`, `kit.trash_button` | a delete: a small bin, a card that asks before anything goes (the slate's rule since 2026-12-02) | Journal's entries and its card after a recording |
-| `kit.TwoTap` | a delete that asks by a second tap on the same button (the older way) | Calendar's Deletes |
+| `kit.Confirm`, `kit.trash_button` | a delete: a small bin and a confirmation card before anything goes | Journal's entries and its card after a recording |
+| `kit.TwoTap` | two-tap arming on the same button (legacy; use `kit.Confirm` in new screens) | Calendar's Deletes |
 | `kit.KitScreen` | what they share: `back()`, `tap(hot, e)`, `other(e)` | |
-| `study.App`, `study.Registry`, `study.SkillsScreen`, `study.ProblemScreen`, `study.SolutionScreen`, `study.LessonsScreen`, `study.LessonScreen`, `study.AskScreen` (`py/study.py`, 2026-12-11) | a practice app: skills by level whose makers build a problem and its worked solution from the same draws, a streak a skill, lessons and asked explainers as scenes on the board | Math, Logic |
+| `study.App`, `study.Registry`, `study.SkillsScreen`, `study.ProblemScreen`, `study.SolutionScreen`, `study.LessonsScreen`, `study.LessonScreen`, `study.AskScreen` (`py/study.py`) | a practice app: skills by level whose makers build a problem and its worked solution from the same draws, a streak a skill, lessons and asked explainers as scenes on the board | Math, Logic |
 
 A screen that is none of these (a month grid, a game) is a plain `slate.Screen`.
 
-## Settings, declared (2026-11-30)
+## Settings, declared
 
 An app says what its settings are; `kit` keeps them and hands the app their values, and the system draws them on the
 app's page in Apps (hold its tile), with the same rows as every other app's. No file code, no screen, no link.
@@ -374,7 +372,7 @@ class Bitcoin(kit.App):
     settings = BitcoinSettings      # self.app.settings.years is an int, in every screen
 ```
 
-- Values of their own (2026-12-01; tools/setting-kinds-test.py): `kit.Number(label, default, lo, hi, step=1)` (− value
+- Values of their own (`tools/setting-kinds-test.py`): `kit.Number(label, default, lo, hi, step=1)` (− value
   +; an int when all four are), `kit.Date(label, default="")` ("YYYY-MM-DD", "" not set: its row opens the month
   with « » for years) and `kit.Text(label, default="")` (its row opens a line to type, field.c's). In the schema:
   kinds "number" (with "min", "max", "step"), "date", "text"; pyapp.c `pyapp_setting_set`. A note of these is a text,
@@ -396,14 +394,14 @@ class Bitcoin(kit.App):
   New apps shouldn't need it.
 - A vibe-coded app's page has **Archive** and **Change** pinned at its foot, the system's: Archive asks on a card
   (it says how to get the app back: Settings › Hidden apps) and deletes nothing; Change opens the Vibe code app on
-  the app (`vibecoder:change:ID`): say what to change and its agent changes it (docs/proposal-vibe-apps.md).
+  the app (`vibecoder:change:ID`): say what to change and its agent changes it.
 - The examples: `rossini/vibe/blockclock` (a Choice, a Value, `changed`), `rossini/vibe/quizme` (a Choice, `links`),
   `rossini/pyapps/vibecoder` (a ModelPick).
 
-## A conversation with a model (2026-11-30)
+## A conversation with a model
 
 `app.llm()` is one question, one answer. A chat (streamed, with tools, kept in a file) is `agentkit.py` on
-`app.llm_turn()`. The stock example until the Agent is Python: the test app inside `tools/llmturn-test.py`.
+`app.llm_turn()`. See the minimal test app inside `tools/llmturn-test.py`.
 
 ```python
 import agentkit
@@ -434,7 +432,7 @@ turn.stop()            # Stop: what came is kept as the answer
   once and calls `done(text)` or `done(text, True)` (an error) when it has the answer; the turn waits, the loop doesn't.
 - **The example with real tools**: the Vibe code app (`rossini/pyapps/vibecoder/builder.py`): file tools, a check that
   answers later, a turn that is sent back when its result fails.
-- **Abilities** (2026-12-02): what an agent can do besides answer, each an `agentkit.Ability` (a few tools, a line saying
+- **Abilities**: what an agent can do besides answer, each an `agentkit.Ability` (a few tools, a line saying
   when to use it and when not, a skill: its how-to as a `SKILL.md`, and whether the user is asked: `ASK_EACH` for
   what changes something of theirs (a calendar, a list), `ASK_NEVER` for what only reads or shows, `ASK_ANSWER` once
   an answer). `agentkit.Toolbox(conv, abilities, on_ask)` makes them `run_turn`'s tools:
@@ -457,7 +455,7 @@ turn.stop()            # Stop: what came is kept as the answer
   file before its event is heard. The Kindle stays awake while one runs. At most 4 turns at once on the slate.
 - One request without the kit: `app.llm_turn(req, on)` (slate.py's docstring has the request and the events).
 
-## A call with one of the Studio's voices (2026-12-01)
+## A call with one of the Studio's voices
 
 `app.talk(contact, on, engine=None)`: a call with one of ABVStudio's full-duplex speech models (Haru-4B,
 PersonaPlex-7B, Moshi) through the headset. They listen and talk at once: they can be talked over and say "mm-hm".
@@ -482,7 +480,7 @@ app.call_mute(True); app.call_end(); app.calling()
 - The sound is `rossini-duplex`'s (16 kHz both ways over a WebSocket; it holds the Studio's key, the app never does).
   Test: `tools/talk-test.py` (a stand-in helper: `ROSSINI_DUPLEX_CMD`).
 
-## A voice call (2026-11-30)
+## A voice call
 
 An app can hold a spoken call with Claude through the headset. Debate is the example (`rossini/pyapps/debate/`).
 
@@ -507,7 +505,7 @@ app.call_speed(1.2); app.call_end(); app.calling()
 - `model`, `voice`, `speed` left out: Voice mode's settings. Models: Opus, Sonnet, Haiku.
 - As a screen: `kit.CallScreen` (Debate's). A band of the app's own between the call's row and what is said (a
   card, a board): `panel_h` and `draw_panel(d, x, y, w, h)`; its own touch areas come to `on_tap(hot, e)`. In a
-  preview and in a check (a check is a preview since 2026-12-01) it shows its `preview` lines and makes no call.
+  preview and in a check (a check runs in preview mode) it shows its `preview` lines and makes no call.
 - **Refused** (`on("err", why)` then `"ended"`): no Wi-Fi, a call on already (one on the whole slate), a recording
   on, the app not in front. `app.mic()` says whether a headset's microphone can be had.
 - It ends with `call_end()`, the headset's button, the app closed, or the app's process gone. Keep what was said on
@@ -515,7 +513,7 @@ app.call_speed(1.2); app.call_end(); app.calling()
 - The chat look: `d.bubble(x, y, w, h)` is the dotted bubble for the user's words (a tail under its right).
 - Test: `tools/call-test.py` (a stand-in rossini-butler: `ROSSINI_BUTLER_CMD`).
 
-## A sleep face (2026-11-29)
+## A sleep face
 
 An app can draw the Kindle's sleep screen. Bitcoin's Block Clock is one (`rossini/pyapps/blockclock/main.py`).
 
@@ -545,11 +543,10 @@ app = slate.App("blockclock", Main, sleep=Face, sleep_sync=sleep_sync)
 - **Test**: `tools/shots-rossini.sh OUT sleep-ID`, the guide's `> sleep ID NAME`, and `tools/sleepface-test.py`
   (drawn, kept, the kept one after a crash, Today with none, the sync, Screensaver's card).
 
-## What an app can reach (2026-11-29)
+## What an app can reach
 
-The user: "an app should be locked down such that it cannot exfiltrate other app's secret data or run amok … unless I
-explicitly enable journal data extraction the agent shouldn't even be able to read those." Apps come only from the
-user's agent; the threat is an app that does more than it should, not a virus.
+Each app is isolated so it cannot read another app's data or secrets unless explicitly granted access (for example,
+granting read access to Journal). The goal is containment against an app doing more than intended.
 
 On the Kindle an app's process runs in a mount namespace of its own (`toolkit/jail.c`), as a uid of its own
 (100000–899999, from its id). Its whole filesystem is:
@@ -576,7 +573,7 @@ setuid counts. So:
 - **Paths the app hands to rossini** (a request, a body file, an answer's file, a stream, the sleep screen's picture)
   are opened beneath its data folder with no symlink followed (`open_beneath`), so a link the app leaves there never
   makes root open another file.
-- **Handing a book to Audiobooks** (2026-12-03, YouTube's): `app.add_audiobook(file, name)` moves an audio file at
+- **Handing a book to Audiobooks** (e.g. YouTube): `app.add_audiobook(file, name)` moves an audio file at
   the top of the data folder into `AUDIOBOOKS/<the app's name>/NAME/`, which no app can write; its tags name it.
 - **Its network is its own**: the process can still open sockets by address; `app.https` and `app.websocket` are the
   supported way (they have the certificates and the names). What it can send is only what it can read.
@@ -599,11 +596,11 @@ decoded by rossini, as root.
   which no app can write). It is
   started a second after rossini, and again if it ends (after a minute) or if `py/` changes (a deploy: that open is
   cold). An app forked from it says "from the warm Python" in its log. If it isn't ready, or any step fails, the app
-  starts cold as before. It ends with its rossini, and the apps it forked end with it. Not used by `rossini shot`.
+  starts cold. It ends with its rossini, and the apps it forked end with it. Not used by `rossini shot`.
 - **The log**: `KAPPS_HOME/logs/pyapp-ID.txt` (one old copy kept as `.1` past 512 KB) has its stderr. That is every
   `log()` line, every traceback and faulthandler dump, and every rossini line about it (`--- … rossini: …`: started,
   first frame in N ms, crashed, marked bad, kept as good). `ROSSINI_PY_TRACE=1` adds each event and frame (ops, ms).
-- **Versions** (the user, 2026-11-29: "we should retain the old version and just run that"):
+- **Versions** (retains the last known-good version as a fallback):
   1. A version is the fingerprint of its folder: names, sizes and mtimes, `__pycache__` aside.
   2. A version that has drawn and run 20 s, or closed cleanly, is copied to `KAPPS_HOME/pyapps/ID.good`.
   3. A version that crashes (at load, or later) while a different good copy exists is marked. `pyapps/ID.bad` holds
@@ -612,7 +609,7 @@ decoded by rossini, as root.
      error screen (*Quizme stopped*, the error, the file and line, the log's name) with **Open it again** and Back.
      **Open it again** clears the mark and runs the newest version again.
 
-## Does it start, and what does it show? (`rossini app-check ID`, 2026-11-30; its eyes and taps 2026-12-01)
+## Does it start, and what does it show? (`rossini app-check ID`)
 
 `rossini app-check ID [--png DIR] [X,Y …]` (on the Mac: `rossini-host app-check ID`, with KAPPS_DIR and KAPPS_HOME set)
 starts an app's newest version once with no screen, as opening it would (its own process, its namespace, its uid),
@@ -665,13 +662,13 @@ On the Kindle:
    ID+SCREEN /tmp/h/x.png` over `tools/kssh`, with seed data copied into `/tmp/h/ID/`.
 3. Its log is `/mnt/us/rossini/logs/pyapp-ID.txt`.
 
-## Costs and limits (measured on the Basic, 2026-11-29)
+## Costs and limits (measured on the Basic)
 
 - **Opening**: started cold, the first frame comes 0.26–0.40 s after the start for Quizme and Eyeball, 0.3–0.6 s for
   Journal and 0.6–1.25 s for Photos (its pictures). The first open after a deploy takes ~0.3 s more, while `.pyc` files
   are written. The interpreter runs from `/mnt/base-us/python3`, the ext4 under `/mnt/us`'s FUSE, which starts in
   0.12 s instead of 0.28 s. From the warm Python (ready ~1–2 s after rossini starts; it holds 12 MB while it waits):
-  Quizme 32 ms, Journal 98 ms, Photos 0.4–0.56 s (measured 2026-11-29, one or two opens each).
+  Quizme 32 ms, Journal 98 ms, Photos 0.4–0.56 s.
 - **Speed**: a frame takes 3–17 ms including its measures. A tap is answered within the 400 ms rossini waits.
   Pure-Python loops are slow: 1M steps take 2.9 s, 17× slower than Lua. Per-pixel work doesn't belong in an app; send
   shapes.
@@ -680,6 +677,6 @@ On the Kindle:
   40 texts (slate splits).
 - **No ssl module**: the Python has no OpenSSL; `app.https` is the way to the web over TLS.
 - **Not yet there**: sliders.
-- **Drag measurements**: Eyeball's drag frames on the Basic (injected swipes) ran 5.8 fps, with 161 ms of ink and
-  4 ms of drawing, as the C one did (5–6 fps, 160 ms). Their lag was 275–370 ms, against the C one's 180–230 ms with a
-  finger on 2026-11-15. Not yet compared like for like.
+- **Drag measurements**: Eyeball's drag frames on the Basic (injected swipes) run at 5.8 fps, with 161 ms of ink and
+  4 ms of drawing (matching C at 5–6 fps, 160 ms), and 275–370 ms lag vs. 180–230 ms for C with finger input (not yet
+  compared like for like).

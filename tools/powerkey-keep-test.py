@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-tools/powerkey-keep-test.py — the hold on the power button kept (2026-11-30: acsbtfd's upstart job sets powerd's
-preventScreenSaver 0 when it stops, the next press was powerd's and the Kindle slept). On the Mac, powerd's property is
-a file behind faked lipc-get-prop / lipc-set-prop:
+tools/powerkey-keep-test.py — the hold on the power button kept (acsbtfd's upstart job sets powerd's
+preventScreenSaver to 0 when it stops, which would hand the next press to powerd and sleep the Kindle). On the Mac,
+powerd's property is a file behind faked lipc-get-prop / lipc-set-prop:
   the app takes the hold; something else lets it go → taken again within PK_KEEP_MS (5 s), a line in the log;
   a sleep asked for (two taps of the button; its command lets the hold go) → not taken again while it is under way.
 Usage: python3 -I tools/powerkey-keep-test.py [BUILD_DIR/rossini-host]

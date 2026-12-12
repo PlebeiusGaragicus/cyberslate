@@ -1,4 +1,4 @@
-/* httpd.c — see httpd.h. (The pieces were abook_serve.c's, 2026-11-08; shared since 2026-11-12.) */
+/* httpd.c — see httpd.h. */
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <errno.h>
@@ -77,9 +77,9 @@ void httpd_loop(int s, void (*serve)(int fd), int port, int idle_s) {
 	httpd_firewall(port, 0);
 }
 
-/* ---- the same, the requests parsed by a child that is nobody (2026-11-13, Bitchit: docs/bitchit-security.md) ------
- * Its one way back to root: a request on a socketpair, length-prefixed, to PRIV in this (root) process, which checks
- * it again itself (the child is not trusted) and answers. */
+/* ---- privilege-separated HTTP loop: requests parsed by an unprivileged nobody child ------------------------------
+ * Its only channel back to root is a length-prefixed request on a socketpair to PRIV in this (root) process, which
+ * validates every request itself (the child is untrusted) and answers. */
 #define PRIV_MAX_REQ (512 * 1024)
 #define PRIV_MAX_OUT 16384
 static int priv_fd = -1;

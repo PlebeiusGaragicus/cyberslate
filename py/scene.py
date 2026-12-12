@@ -1,5 +1,5 @@
 """
-scene.py — manim-style scenes on the slate (2026-12-07; from lab/scene's spike, docs/proposal-tutor.md; the Math app).
+scene.py — manim-style scenes on the slate.
 
 A model writes a scene as it would for ManimCE (`self.play(Write(eq))`, `Axes`, `MathTex`, `Transform`…). It is read
 with `ast` and run over a whitelist: no exec, no import, no attribute outside this library, a step budget. Mobjects are
@@ -1636,8 +1636,8 @@ def _shapes(f):
 
 def _changed(a, b):
     """The box of what differs between frames A and B (gone from A, new in B): what a refresh must cover going from A
-    to B, and nothing more (2026-12-07: a new sentence, an add() or an always_redraw play marked the whole board, so
-    every one was an A2 over all of it and a GC16 after). None: nothing changed."""
+    to B, and nothing more, so caption changes, add(), and always_redraw plays refresh only what changed rather than
+    the whole board. None: nothing changed."""
     if a is None: return _bounds(b)
     ka, kb = _shapes(a), _shapes(b)
     box = None

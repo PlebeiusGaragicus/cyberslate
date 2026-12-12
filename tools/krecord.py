@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/krecord.py HOST OUTDIR [--for S] — record the Kindle's screen as it is used: a frame each time the screen
-changes, with the time it appeared, stitched into a video that plays at the speed it happened (the demo reel's
-recordings, docs/demo-reel; 2026-12-05).
+changes, with the time it appeared, stitched into a video that plays at the speed it happened.
 
 The Kindle reads its framebuffer over and over (~15 a second, while nothing changes) and sends a frame when it differs
 from the last one sent and has held for one read (a screen half drawn isn't kept). Nothing is stored on the Kindle:

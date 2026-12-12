@@ -1,18 +1,16 @@
 /*
- * sshshare.c — SSH › Add a computer (the CyberSlate only, 2026-11-13; the user: "tap a button and show a QR code that
- * has encoded the connection string and private key so I can connect … a new laptop … I could use the webcam or a
- * mobile phone to extract the data", and Web config "copy/download an id_ed25519 … (name that file better) and it can
- * have instructions for setting up and getting connected").
+ * sshshare.c — SSH › Add a computer (CyberSlate only): generates and shares an SSH client key via QR code or Web
+ * Config download so a laptop can connect without manual key setup.
  *
- * One key for computers: made here (dropbearkey -t ed25519, its file turned into OpenSSH's own format, which ssh reads),
- * its public half added to sshd's authorized_keys (/mnt/us/sshd/authorized_keys, and the live copy dropbear reads while
- * SSH is on) with the comment COMMENT, its private half kept in the secrets folder (/var/local/rossini, root's, never
- * /mnt/us: anything over USB sees that). Forget (two taps) takes both away: that computer can't log in any more.
- * Shown as a QR code (a few lines to paste into a Terminal: the key saved as ~/.ssh/cyberslate_ed25519, then ssh), and
- * as a download from Web config's page (webconfig.c: /TOKEN/ssh). Anyone who sees the code can log in as root.
+ * One shared client key: generated via `dropbearkey -t ed25519` and converted to OpenSSH private-key format. Its public
+ * half is added to sshd's authorized_keys (/mnt/us/sshd/authorized_keys and any live copy dropbear reads while SSH is
+ * on) tagged with COMMENT; its private half is stored in the root-only secrets folder (/var/local/rossini, never
+ * /mnt/us which is exposed over USB). Forgetting removes both so computers with that key lose access.
+ * Shared as a QR code (shell snippet saving ~/.ssh/cyberslate_ed25519 and connecting) and as a file download in Web
+ * Config (webconfig.c: /TOKEN/ssh/cyberslate_ed25519). Anyone who sees the QR code can log in as root.
  *
- * Bitchit (the credit chit, keys of money) never has this: app_ssh.c reaches it only through ssh_share_open, which only
- * cyberslate.c's prog_init sets, and this file isn't in Bitchit's build (AGENTS.md, "Bitchit holds keys").
+ * Excluded from Bitchit (which holds money keys): app_ssh.c only calls ssh_share_open when set by cyberslate.c, and
+ * this file is omitted from Bitchit's build.
  */
 #include <fcntl.h>
 #include <stdint.h>
@@ -182,9 +180,8 @@ static int other_keys(void) {   /* authorized_keys' lines that aren't ours (the 
 		if (*l && *l != '#' && !strstr(l, " " COMMENT)) n++;
 	return n;
 }
-/* Forget, a small link at the foot (the user, 2026-11-13: "a very large forget this key button.. that's so dangerous...
- * a warning popup explaining how dangerous that is.. and we need confirmations for sure"): it opens a card saying what
- * goes, Keep the key the big black button; Forget the key asks a second tap there (relabelled), a tap outside: kept */
+/* Small underlined link at the foot to keep revocation out of the way: opens the warning card where Keep the key is
+ * primary, Forget the key requires a second confirmation tap, and tapping outside cancels. */
 static void forget_link(double y) {
 	const char *l = "Forget this key\xe2\x80\xa6";
 	double w = text_w(SEMI, 10, l);

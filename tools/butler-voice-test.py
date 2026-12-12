@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/butler-voice-test.py — talking in the Agent's chat (2026-12-04 evening: one chat, typed or talked; Voice mode's
-own setup screen went), on the Mac by real taps. Stand-ins in KAPPS_DIR/bin: rossini-tts (the samples) and
+tools/butler-voice-test.py — talking in the Agent's chat (one chat, typed or talked), on the Mac by real taps.
+Stand-ins in KAPPS_DIR/bin: rossini-tts (the samples) and
 rossini-butler (the call: records its arguments and what it's sent, says `state listening`, a question and a long
 answer, `heard` for each `pause`); a stand-in Studio key (config/voice.env); KAPPS_FAKE_IP for Wi-Fi.
 Checked: the Agent's home has one New chat (no Voice mode card); in a new chat the voice ▾ is in the header (read aloud
@@ -20,9 +20,8 @@ host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-hos
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 tmp = tempfile.mkdtemp(); seed, kd = f"{tmp}/seed", f"{tmp}/kd"
 shutil.copytree(f"{ROOT}/tools/shots-seed", seed)
-# (VOICE_URL: this Mac's discard port. Without it the picker asked the REAL api.abvstudio.net for its voices with the
-# stand-in key: a 401 a run, and five 401s in five minutes ban the home's address at the VPS for an hour (it happened
-# twice on 2026-12-01: NOTES).)
+# (VOICE_URL: this Mac's discard port. Without it the picker asks the real api.abvstudio.net for its voices with the
+# stand-in key: five 401s in five minutes ban this IP at the VPS for an hour.)
 open(f"{seed}/config/voice.env", "w").write("API_KEY=stand-in-key\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n")
 os.makedirs(f"{kd}/bin")
 import drive as _dr; _dr.make_kapps_dir(bin, ROOT, skip=("    ",))
@@ -76,7 +75,7 @@ shot("talk-1-home")
 check("the home: one New chat, no Voice mode card", s.logged("open bookchat_home"))
 s.tap(379, 210, 1.2)              # New chat
 check("a new chat", s.logged("open bookchat"))
-s.tap(300, 946, 1.0); s.tap(697, 868, 1.0)   # the box (the keyboard up), then backspace with nothing typed (ticket #159)
+s.tap(300, 946, 1.0); s.tap(697, 868, 1.0)   # the box (the keyboard up), then backspace with nothing typed
 check("backspace with nothing to delete puts the keyboard away", s.logged("keyboard: put away"))
 s.tap(300, 946, 1.0); s.tap(200, 868, 0.8); s.tap(379, 300, 1.0)   # the keyboard again, a letter, a tap on the blurred options
 check("a tap on the blurred options puts the keyboard away, the letter kept",
@@ -88,14 +87,14 @@ check("the voice card", s.logged("open bookchat_speed"))
 s.tap(381, 176, 1.0)              # its + : 1.2×
 check("the speed kept (rate=3: 1.2×)", "rate=3" in read(f"{s.home}/config/bot-voice.conf"))
 s.tap(700, 700, 0.8)              # a tap beside the card closes it
-s.tap(675, 555, 1.0)              # Conversational modes: More › (after the six shown, two rows: 2026-12-05)
+s.tap(675, 555, 1.0)              # Conversational modes: More › (after the six shown, two rows)
 check("all the modes on a card", s.logged("open bookchat_modes"))
 s.tap(419, 569, 1.0)              # Socratic, among them
 check("the mode (a skill file) kept, for this new chat (not config/'s: #180)", s.logged("bookchat: the mode socratic") and cfg("mode") == "")
 s.tap(552, 182, 1.0)              # the model's Studio half (the options from the top)
 s.tap(379, 461, 1.0)              # its first: Open Model Large
 check("the model kept", cfg("model") in ("", "open-model-large"))
-s.hold(535, 308, 1.0, 1.0)        # Thinking: High, by a long press (2026-12-04: "it often took several taps")
+s.hold(535, 308, 1.0, 1.0)        # Thinking: High, by a long press
 check("a long press on a thinking level is its tap", s.logged("bookchat: thinking high"))
 s.swipe(378, 308, 378, 326, 1.0, steps=3)   # … Medium, by a tap that moved a little
 check("a tap that moves a little is still its tap", s.logged("bookchat: thinking medium"))

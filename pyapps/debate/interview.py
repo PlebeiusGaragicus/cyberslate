@@ -1,5 +1,5 @@
 """
-interview.py — Debate's Job interview (2026-12-09; upgraded with docs/research-debate-pedagogy.md):
+interview.py — Debate's Job interview:
 A structured panel interview grounded in I-O psychology (Sackett et al. 2022, Campion/Palmer/Campion 1997,
 Levashina et al. 2014, Latham & Saari 1980, Janz 1982, Smith & Kendall 1963 BARS, Minto Pyramid Principle):
   - Pre-anchored job-analysis panel: 3 panelists (1 PBDI behavioral, 1 role-craft, 1 situational), each with

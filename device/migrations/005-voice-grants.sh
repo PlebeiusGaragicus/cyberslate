@@ -1,9 +1,8 @@
 #!/bin/sh
-# rossini/migrations/005-voice-grants.sh — the Academy and Debate say their words in the Studio's voices
-# (py/voiceover.py: Plato's lessons, Debate's Spectrum game): each gets the grant of ABVStudio's key for that host if
-# it has none yet (rossini sends the key; the app never has it), readable by the group as the other grants are. Run
-# once on the Kindle by the deploy's swap. (A Kindle that ran this when the Academy's id was "plato" has grants/plato:
-# 008-academy.sh moves it.)
+# rossini/migrations/005-voice-grants.sh — writes ABVStudio key grants for the Academy and Debate so they can play
+# Studio voices (py/voiceover.py: Academy's lessons, Debate's Spectrum game) without seeing the key directly;
+# group-readable like the other voice grants. Run once on the Kindle by the deploy's swap (devices with an older
+# grants/plato are migrated by 008-academy.sh).
 S=${ROSSINI_SECRETS:-/var/local/rossini}
 [ -d "$S" ] || { echo "no secrets folder: no grant written"; exit 0; }
 mkdir -p "$S/grants" || exit 1

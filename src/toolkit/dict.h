@@ -21,13 +21,13 @@ int dict_decode(const double *tx, const double *ty, int n, DictCand *out, int ma
 /* candidates for a swipe: its path, N points in design units, T their times in centiseconds
  * (may be NULL); sorted, best first */
 int dict_swipe(const double *x, const double *y, const double *t, int n, DictCand *out, int max);
-/* kapps dict-eval FILE: accuracy of dict_swipe on "word<TAB>n x y t …" lines (no screen) */
+/* rossini dict-eval FILE: accuracy of dict_swipe on "word<TAB>n x y t …" lines (no screen) */
 int dict_eval_main(int argc, char **argv);
 /* the most frequent words starting with PREFIX (letters, case-insensitive), longer than it */
 int dict_complete(const char *prefix, DictCand *out, int max);
 /* a word the user insisted on: never corrected again (saved to user.txt) */
 void dict_learn(const char *w);
-/* kapps dict-bench [RING]: load + decode timings, no screen */
+/* rossini dict-bench [RING]: load + decode timings, no screen */
 int dict_bench_main(int argc, char **argv);
 /* the key centre of a letter, design units: from keyboard.c */
 int kb_letter_xy(char c, double *x, double *y);

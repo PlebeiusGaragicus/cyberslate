@@ -8,8 +8,7 @@
  * A MOBI/AZW3 (KF8) book goes through mobi.c, which gives its HTML documents in
  * reading order; they become chapters the same way (TOC from the headings).
  *
- * Same code runs on the Mac host and on the device. See docs/proposal-reader.md
- * and docs/understanding-ereaders.md §6.3.
+ * Same code runs on the Mac host and on the device.
  */
 #include "reader.h"
 #include "xml.h"
@@ -145,7 +144,7 @@ static void pictures(Chapter *c, Zip *z, const char *doc, const char *out_dir, i
 }
 
 /* ---- encoding ------------------------------------------------------------------ */
-/* *BUF (malloc'd) replaced by its UTF-8 (until 2026-11-15 written back into the same buffer, which it outgrew) */
+/* *BUF (malloc'd) replaced by its UTF-8 in a fresh buffer (UTF-8 can expand up to 3x) */
 static void cp1252_to_utf8(unsigned char **bufp, size_t *len) {
 	unsigned char *buf = *bufp;
 	static const unsigned short hi[32] = {0x20AC, 0x81, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021,
@@ -572,8 +571,8 @@ int reader_ingest(const char *epub_path, const char *out_dir, char *log, size_t 
 	snprintf(path, sizeof(path), "%s/ch", out_dir);
 	mkdir_p(path);
 	int words = 0, written = 0, npics = 0;
-	/* a spine file's chapter: the files written before it (the TOC names spine positions; a skipped file moved every
-	 * later Contents entry one chapter early until 2026-11-15: a skipped one's entries go to the next chapter) */
+	/* map each spine position to its written chapter index (a skipped spine file maps to the next written chapter),
+	 * keeping TOC entries — which reference spine positions — aligned when any spine file is skipped */
 	int *chno = calloc((size_t)nspine + 1, sizeof(int));
 	for (int s = 0; s < nspine; s++) {
 		Item *it = &items[spine[s]];

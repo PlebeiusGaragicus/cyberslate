@@ -204,7 +204,7 @@ fn mint_url_and_f4_capability_gates() {
         MintInfo::new().nuts(nuts)
     };
     assert!(verify_mint_capabilities(&make_info(true, true, true, true)).is_ok());
-    // Missing NUT-11 (F4) MUST fail
+    // Missing NUT-11 MUST fail
     assert!(verify_mint_capabilities(&make_info(true, true, false, true)).is_err());
     // Missing NUT-12 MUST fail
     assert!(verify_mint_capabilities(&make_info(true, true, true, false)).is_err());
@@ -256,7 +256,7 @@ fn seeds_vectors_and_mainnet_save_refusal() {
     assert_eq!(finished.len(), 12);
     assert!(seeds::check_words(&finished).is_ok());
 
-    // Mainnet seed words MUST NEVER be saved (§15 Q2)
+    // Mainnet seed words MUST NEVER be saved
     let mut secrets = crate::state::SecretState::new(w.join(" "));
     assert!(seeds::save_testnet_seed(&mut secrets, "Main", "main", &w).is_err());
     assert!(secrets.testnet_seeds.is_empty());
@@ -346,7 +346,7 @@ async fn vault_lifecycle_roles_locked_privacy_and_wipe() {
     assert_eq!(r["ok"], true);
     assert_eq!(r["result"]["wipe_after"], 10);
 
-    // Lock the vault: RAM redb file wiped, app role sees NO balance/history (§15 Q9)
+    // Lock the vault: RAM redb file wiped, app role sees NO balance/history
     let r = srv
         .handle_line(&json!({ "id": 5, "role": "app", "cmd": "lock", "args": {} }).to_string())
         .await;
@@ -438,7 +438,7 @@ async fn k1_f4_f5_offline_receive_refusal_matrix_while_locked() {
     assert_eq!(req1["ok"], true);
     let our_pk1 = PublicKey::from_str(req1["result"]["pubkey"].as_str().unwrap()).unwrap();
 
-    // Second request rotates to a DIFFERENT NUT-13 pubkey (F5!)
+    // Second request rotates to a DIFFERENT NUT-13 pubkey
     let req2 = srv
         .handle_line(&json!({
             "id": 3, "role": "app", "cmd": "request",
@@ -497,7 +497,7 @@ async fn k1_f4_f5_offline_receive_refusal_matrix_while_locked() {
     let other_tok = Token::new(other_mint.url.clone(), vec![p_other], None, CurrencyUnit::Sat).to_string();
     assert!(check_locked_offline(srv.test_public(), None, other_tok.as_bytes()).is_err());
 
-    // 5. MINT WITHOUT NUT-11 SUPPORT (F4!) -> REFUSED
+    // 5. MINT WITHOUT NUT-11 SUPPORT -> REFUSED
     let bad_mint = SyntheticMint::new("https://nonut11.mint.test", false, true);
     let mut pub_no11 = srv.test_public().clone();
     pub_no11.mints.insert(bad_mint.cached.url.clone(), bad_mint.cached.clone());

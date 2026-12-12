@@ -305,15 +305,12 @@ static void *tx_main(void *arg)
 #define FRAMES_START 5      /* 50 ms of voice: a phrase begins (listening) */
 #define FRAMES_BARGE 25     /* 250 ms of sure voice: you cut in (thinking, speaking) */
 #define FRAMES_END 85       /* 0.85 s under the VAD: the phrase is over */
-/* … 1.2 s when under a second of it was sure voice: "I mean", "Well," and "When you get these, um" are someone still
- * thinking, and each was answered as a turn (the user's first calls by hand, 2026-11-30 18:53–18:56: "Go ahead, take
- * your time. I'll wait."); a "Yes." waits that half second longer */
+/* Wait 1.2 s (instead of 0.85 s) when under 1 s of the utterance was sure voice, so brief fillers ("I mean", "Well,")
+ * while thinking don't trigger a turn prematurely. */
 #define FRAMES_END_SHORT 120
 #define FRAMES_SHORT 100
-/* 0.25 s of sure voice in it, or the phrase was a noise: dropped, never transcribed (2026-11-30, the user: "the headphones
- * pick up background noise and it transcribes it. For example 'What would you think?' or 'Yeah' or 'Okay'": a 50 ms
- * blip and the 0.7 s of quiet after it passed the old "a third of a second" test, and the transcriber, given almost
- * nothing, made up a short phrase) */
+/* Require at least 0.25 s of sure voice before sending to STT; shorter noise blips followed by silence otherwise
+ * reach the transcriber as near-silence and trigger hallucinated short phrases ("Yeah", "Okay"). */
 #define FRAMES_SURE 25
 #define VAD_SURE 0.7f
 #define FRAMES_PTT 10   /* (push to talk: you meant to speak, so a tenth of a second of sure voice is enough) */
@@ -370,12 +367,9 @@ static void sent_clear(void)   /* (under mu) drop queued sentences on cut-in or 
 	}
 	sq_tail = NULL, sq_len = 0;
 }
-/* A barge-in is a pause until your words come (2026-12-04, the user: "it will think that it's hearing voice and kind of
- * cut the agent off, but then it doesn't actually find any voice. No words come back and then it just resumes, but the
- * agent doesn't resume what they were saying … if no words come back, it should just resume the agent"): what it says
- * stops at once (nothing more is sent to the headset, no next sentence begins) but nothing is thrown away; the answer
- * goes on being written and made into sound behind the pause. Words in what you said: then it is cut (`cut`, as
- * before) and answered. No words, or too little sure voice: it carries on from where it paused. */
+/* A barge-in pauses playback rather than cutting immediately: output to the headset stops and no next sentence starts,
+ * while generation and TTS keep buffering behind the pause. Once STT returns actual words, the answer is cut (`cut`)
+ * and the new turn runs; if STT returns empty or too little sure voice was heard, playback resumes where it paused. */
 static void cut_in(void)   /* (under mu) what it is saying or about to say stops, and whatever it was doing for the turn */
 {
 	if (state == THINKING || state == SPEAKING || (barge_held && (barge_state == THINKING || barge_state == SPEAKING)))
@@ -468,9 +462,8 @@ static void *rx_main(void *arg)
 	while (!quitting) {
 		uint8_t b[32 * 8];
 		int16_t raw[SCO_RX_MAX * 8], cl[SCO_RX_MAX * 8 + 480];
-		/* (a tenth of a second at most in the read, so the end is seen here and the thread returns by itself: it was
-		 * pthread_cancel'ed until 2026-12-04, and a cancel that landed in say()'s write left out_mu (or mu) locked: the
-		 * helper hung at its own `ended` and the call's screen stayed at "Ending…" until the app was closed) */
+		/* Poll with a 100 ms timeout so shutdown exits cleanly without pthread_cancel (cancelling mid-write can leave
+		 * out_mu or mu locked and deadlock shutdown). */
 		struct pollfd pf = {sco_fd, POLLIN, 0};
 		if (poll(&pf, 1, 100) == 0)
 			continue;
@@ -501,9 +494,8 @@ static void *rx_main(void *arg)
 		got_frames %= 160;
 		float v = memo_clean_vad(mc);
 		pthread_mutex_lock(&mu);
-		/* the pre-roll, and the phrase while it's heard: the mic's own samples, only the rumble under 150 Hz taken out
-		 * as a memo's are (2026-12-04, docs/eval-2026-12-04-voice-isolation.md: RNNoise's cleaning cost the
-		 * transcriber words in traffic and a cafeteria, 27.9% WER against 19.7% sent as heard; RNNoise stays the VAD) */
+		/* Feed STT the raw mic samples with only a 150 Hz high-pass, not RNNoise output (RNNoise degrades STT in noise:
+		 * 27.9% WER vs 19.7% uncleaned); RNNoise is used only for VAD. */
 		for (size_t i = 0; i < m; i++) {
 			hp_y = HP_A * (hp_y + raw[i] - hp_x), hp_x = raw[i];
 			int16_t sv = (int16_t)fmaxf(-32767.f, fminf(32767.f, hp_y));
@@ -556,11 +548,9 @@ static void hist_room(void)   /* room for one more: the oldest go, until the fir
 		nhist--;
 	} while (nhist && (hist[0].raw || strcmp(hist[0].role, "user")));
 }
-/* What you say is kept with the local time it was said at (2026-11-30). Until then only the request's last message
- * carried it, and a turn that used a tool ends in the tool's result: Claude, asked again, had no time anywhere and
- * said "I guessed the time and date … I don't have the current time on my end" of a reminder it had just set right
- * (the user's first Assistant call, 18:52). Kept, not added at each request: the history stays the same bytes, so
- * the cache holds */
+/* Stamp each user turn with the local time on insertion: turns that invoke tools follow up with a tool_result message,
+ * so the timestamp must live in the user message rather than only on the request tail. Stamping once in history keeps
+ * prior bytes stable for prompt caching. */
 static void hist_add(const char *role, const char *said)
 {
 	char *stamped = NULL;
@@ -668,9 +658,8 @@ static size_t json_unstr_(const char *p, char *out, size_t on, int keep_nl)   /*
 	return k;
 }
 
-/* What the caller gave (2026-11-30 evening, docs/proposal-debate.md: until then Voice mode's identity, its Assistant
- * paragraph and the To-do's and Calendar's tools were constants here): its instructions, its tools (the inside of a
- * JSON array), whether Claude may hang up, the effort */
+/* Caller-supplied configuration: extra system instructions (--prompt), tool definitions (--tools, inner JSON array
+ * elements), whether the model may call end_call (--end-tool), and reasoning effort (--effort). */
 static char *prompt_extra, *tools_inner;
 static int end_tool;
 static char effort[12] = "low";
@@ -696,9 +685,8 @@ static char *file_text(const char *path, size_t max)   /* a file's text, MAX byt
 	return b;
 }
 
-/* how to talk on a call: every caller's. Who is talking and what for is the caller's --prompt. --long (2026-12-04, the
- * user: "I might want to TALK to the agent.. but get back a more detailed assessment", Short replies off): the length
- * line is LONG_TURNS instead of the phone call's short turns */
+/* Spoken-call delivery rules shared by all callers (persona/task come from --prompt). --long selects LONG_TURNS
+ * instead of SHORT_TURNS for detailed spoken answers. */
 static int long_replies;
 static const char *SHORT_TURNS = "Usually one to three short sentences; go longer only when they ask for it.";
 static const char *LONG_TURNS = "They asked for full answers: give a complete, considered assessment, as long as the "
@@ -719,8 +707,8 @@ static const char *MEDIUM =
 	"- Speak only your direct answer to the user: never narrate your thinking, plan, or tool use aloud, and don't call tools unless you actually need external information or to add a calendar/to-do item.\n"
 	"- Ask a short follow-up question when it helps the conversation along; don't end every reply with one.";
 
-static void system_text(Buf *sy)   /* the medium's rules, then the caller's, then the one rule again (last: a long book or
-					   paper in the caller's part, and an open model that forgets the first lines, 2026-12-04) */
+static void system_text(Buf *sy)   /* medium rules, then caller's --prompt, then repeat the plain-speech rule at the end
+					   so models still obey it after a long attached book or paper */
 {
 	char *med = malloc(strlen(MEDIUM) + strlen(LONG_TURNS) + 1);
 	if (med) sprintf(med, MEDIUM, long_replies ? LONG_TURNS : SHORT_TURNS), bputs(sy, med), free(med);
@@ -884,8 +872,8 @@ static void down_push(Down *d, const int16_t *x, size_t nx, unsigned for_turn)
 	if (m)
 		tx_push(out, m, for_turn);
 }
-/* Kokoro's voices (bm_george: a language's letter, f or m, _name) take the request's "speed"; the Studio's cloned voices
- * (mine:…) don't (measured 2026-11-30: 1.6 gave the same length), so for them the speed is ours: Sonic, the pitch kept */
+/* Kokoro voices (bm_george: language letter, f/m, _name) honor the request's "speed" field; cloned Studio voices
+ * (mine:…) ignore it, so their speed is applied locally with Sonic (preserving pitch). */
 static int kokoro(const char *v) { return v[0] >= 'a' && v[0] <= 'z' && (v[1] == 'f' || v[1] == 'm') && v[2] == '_' && v[3]; }
 static void speak(const char *text, unsigned for_turn)
 {
@@ -1287,11 +1275,8 @@ static void tools_run(unsigned my_turn, const char *said)
 	if (!stale)
 		claude_turn(my_turn);
 }
-/* A sentence as it is to be said and shown (2026-12-04, the user: "our voice chat feature doesn't display markdown. I
- * get ** and # and the TTS speaks those"): Markdown's marks taken off whatever the model wrote despite being asked not
- * to: a heading's #, a quote's >, a list's - * + or "1." at a line's start, ** __ ` ~~ and lone * anywhere, a link's
- * [words](address) as its words, a table's | as a comma, a rule (---) as nothing; spaces made single. "" when nothing
- * is left to say */
+/* Strip Markdown syntax before TTS and display (headings #, quotes >, list markers, ** __ ` ~~ and lone *, links
+ * [text](url) -> text, table | -> comma, horizontal rules ---), collapsing spaces. Writes "" if nothing remains. */
 static void speakable(const char *in, char *o, size_t on)
 {
 	size_t k = 0;
@@ -1613,7 +1598,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--ptt"))
 			ptt = 1;
 		else if (i + 1 < argc && !strcmp(argv[i], "--prompt"))
-			prompt_extra = file_text(argv[++i], 4 << 20);   /* (16 KB until 2026-12-03: what a call is about goes in it now) */
+			prompt_extra = file_text(argv[++i], 4 << 20);   /* up to 4 MB so attached books or papers fit */
 		else if (i + 1 < argc && !strcmp(argv[i], "--effort")) {
 			i++;
 			int word = argv[i][0] && strlen(argv[i]) < sizeof effort && strspn(argv[i], "abcdefghijklmnopqrstuvwxyz") == strlen(argv[i]);
@@ -1653,8 +1638,7 @@ int main(int argc, char **argv)
 	pthread_create(&tts, NULL, tts_main, NULL);
 	pthread_create(&rx, NULL, rx_main, NULL);
 	pthread_create(&wk, NULL, worker_main, NULL);
-	/* the call starts by listening (2026-11-30, the user: "I don't like the agent starts the conversation by talking.. it
-	 * should start by listening"; until then Claude's turn came first: "greet me in a few words") */
+	/* Start in listening state rather than having the model speak first. */
 	say("state listening");
 	/* stdin: `end`, or EOF (the app gone), `speed F`; ten times a second: an answer all said → listening again */
 	static char in[20000];   /* (a tool's result is a line of up to 8 kB) */
@@ -1744,9 +1728,8 @@ int main(int argc, char **argv)
 			}
 		}
 		pthread_mutex_lock(&mu);
-		/* (less than a packet left is all said: the sender waits for a whole one, so with `!tx_len` here the call
-		 * stayed "speaking" after every answer whose samples didn't fill the last packet, and a short reply, which
-		 * isn't a barge-in's quarter second of sure voice, went unheard: the first real call, 2026-11-30) */
+		/* Less than one SCO packet left counts as done: tx_main waits for a full packet, so checking !tx_len would
+		 * leave state stuck in SPEAKING whenever a reply didn't end on a packet boundary. */
 		if (state == SPEAKING && answer_done && !sq_len && tx_len < (size_t)sco_tx_samples() && sco_now() > tx_busy_until) {
 			tx_len = 0;
 			set_state(LISTENING);

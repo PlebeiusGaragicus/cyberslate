@@ -9,7 +9,7 @@ Home (ImagesHome, Agent-style):
   - Bottom: Gallery › (Albums / Lab Tests / Screenshots / Received) + packed mosaic of recent images
 
 Two albums are the Kindle's own (kind "local"): Screenshots (screenshots/shot-….png, written by the system) and
-Received (2026-12-08): pictures sent from a phone or computer with the LocalSend app, asked for here (Received › +
+Received: pictures sent from a phone or computer with the LocalSend app, asked for here (Received › +
 Receive: app.localsend) or sent to the LocalSend app in Settings (which hands them over: the inbox). Each is kept
 twice in received/: orig/ID.EXT as it came (what ABVStudio gets) and ID.jpg, grey and screen-sized, made by
 app.image_shrink in a process that can reach nothing (what is drawn: a stranger's file is never decoded here).
@@ -749,10 +749,10 @@ class ImagesHome(Screen):
         if L.was_online: self.refresh()
         else: L.ask_list()   # (when Wi-Fi comes)
 
-    # ---- what the screen shows: the view, taken from the newest data only when it has settled (2026-12-08, the user:
-    # "a pet peeve where the UI settles.. then updates and flashes a change right as I tap"). The Home opens on what
-    # was kept; what comes from ABVStudio waits until its first page's pictures are here (decoded ahead, kept by
-    # rossini for the next opens) and nobody has touched the screen for SETTLE_IDLE s, then shows in one redraw.
+    # ---- what the screen shows: the view updates from new data only once it has settled, so the UI doesn't flash and
+    # shift right under a tap. Home opens on cached data; updates from ABVStudio wait until the first page's pictures
+    # are fetched (decoded ahead and cached by rossini for future opens) and the screen has been idle for SETTLE_IDLE s,
+    # then swap in a single redraw.
     SETTLE_IDLE, SETTLE_WAIT = 2.0, 20.0
 
     def take_view(self):
@@ -1899,7 +1899,7 @@ class View(Screen):
             if take: L.local_uploaded(pid, take)
             if a.top() is not self: return
             if take: compose(take)
-            else:   # (an ABVStudio from before 2026-12-08 has no POST /studio/uploads: it answers 405, "Method Not Allowed")
+            else:   # (an older ABVStudio without POST /studio/uploads answers 405, "Method Not Allowed")
                 a.toast("Could not send the picture", "ABVStudio needs its update first" if err in ("Not Found", "Method Not Allowed") else err or "")
                 a.redraw(RD_FAST)
         a.logm("photos: sending %s to ABVStudio (%d bytes)" % (pid, len(data)))

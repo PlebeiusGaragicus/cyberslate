@@ -1,11 +1,10 @@
 #!/bin/sh
-# rossini/migrations/003-voicememo.sh — Voice Memo became part of Journal (2026-11-30; the user: "join Journal and Voice
-# Memo into one app"): each memo the C app kept, /mnt/us/rossini/memos/NAME.wav with its transcript NAME.txt, becomes
-# an entry of Journal's: the recording moved to journal/audio/NAME.wav, a line added to journal/journal.jsonl
-# ({"date","time","text","audio","secs"[,"heard":1]}: the transcript its text, heard when there was one). Run once on
-# the Kindle by the deploy's swap, our app closed. It moves and never overwrites; a memo whose name isn't a time, or
-# whose place is taken, stays where it is. NAME: YYYYMMDD.HHMM (-2, -3 … for more in a minute), or, from the first
-# evening, YYYY-MM-DD-HHMMSS.
+# rossini/migrations/003-voicememo.sh — migrates recordings from the standalone Voice Memo app into Journal: moves
+# each /mnt/us/rossini/memos/NAME.wav (with optional transcript NAME.txt) to journal/audio/NAME.wav and appends a
+# journal/journal.jsonl entry ({"date","time","text","audio","secs"[,"heard":1]}). Run once on the Kindle by the
+# deploy's swap, our app closed. Moves and never overwrites; a memo whose name isn't a timestamp or whose target
+# already exists stays in place. Accepts NAME as YYYYMMDD.HHMM (-2, -3 … for multiples in a minute) or
+# YYYY-MM-DD-HHMMSS.
 H=${ROSSINI_HOME:-/mnt/us/rossini}
 M=$H/memos J=$H/journal
 [ -d "$M" ] || { echo "no memos"; exit 0; }

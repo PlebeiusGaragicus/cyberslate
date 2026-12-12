@@ -163,7 +163,7 @@ L = [json.loads(l) for l in open(ses[0])] if ses else []
 check("the model's words in the session's file, a run of them a line",
       len(L) >= 2 and L[0].get("contact") == "pizza" and L[0].get("name") == "Tony's Pizza" and L[1] == {"who": "agent", "text": "Hi there, welcome to Tony's Pizza! How can I help you today?"})
 shot("talk-call")
-s.tap(618, 968, 1.5)                      # Mute (at the foot since 2026-12-04 evening)
+s.tap(618, 968, 1.5)                      # Mute (at the foot)
 check("Mute: silence instead of the mic", "in mute 1" in dl())
 shot("talk-muted")
 s.tap(618, 968, 1.5)

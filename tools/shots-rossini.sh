@@ -1,6 +1,6 @@
 #!/bin/sh
-# shots-rossini.sh — every CyberSlate screen that opens by name, drawn on the Mac by the real code and saved as PNGs
-# (2026-11-12, docs/plan-cleanup.md step 2): the check before and after a refactor.
+# shots-rossini.sh — every CyberSlate screen that opens by name, drawn on the Mac by the real code and saved as PNGs,
+# for pixel-diff checks before and after a change.
 #
 #   tools/shots-rossini.sh OUT_DIR [NAME…]           draw (all of LIST below, or the NAMEs given) into OUT_DIR/NAME.png
 #   tools/shots-rossini.sh --compare DIR_A DIR_B     which PNGs differ (by their pixels' bytes), which are missing
@@ -88,7 +88,7 @@ entry() {
 	case $1 in
 	apps-page2) A=apps E="KAPPS_APPS_PAGE=2" ;;   # (Apps' second page: the Vibe code app, then the vibe-coded apps)
 	lock-pattern) A=apps+lock E="KAPPS_LOCK_MODE=pattern ROSSINI_SLEEP_FRAME=$OUT/today.png" ;;
-	lock-pin) A=apps+lock E="KAPPS_LOCK_MODE=pin ROSSINI_SLEEP_FRAME=$OUT/today.png" ;;   # (the PIN's keypad, ticket #22)
+	lock-pin) A=apps+lock E="KAPPS_LOCK_MODE=pin ROSSINI_SLEEP_FRAME=$OUT/today.png" ;;   # (the PIN's keypad)
 	unlock-pin) A=unlock E="KAPPS_LOCK_MODE=pin" ;;
 	unlock-pin-set) A=unlock+unlock_set E="KAPPS_LOCK_MODE=pin" ;;
 	unlock-pin-check) A=unlock+unlock_check E="KAPPS_LOCK_MODE=pin" ;;

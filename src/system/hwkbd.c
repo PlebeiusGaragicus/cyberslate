@@ -1,15 +1,15 @@
 /*
- * hwkbd.c — a Bluetooth keyboard (the user's Logitech Keys-To-Go, 2026-11-08). Once one is paired, btmanagerd makes it
- * an input device through /dev/uhid each time it connects (a keypress on it reconnects it); this finds it among
- * /dev/input/event* (a device with the letter keys) and turns its keys into the toolkit's FIFO lines:
- *   CS kbd 1 | CS kbd 0      it connected / went (ui.c: hw_keyboard; the on-screen keyboard steps aside)
- *   CS type KEY              a key and its repeats (ui.c: EV_TYPE; the names in ui.h), US layout
- *   CS key pageup|pagedown   Page Up / Page Down (EV_KEY, as the page keys of the other Kindles)
- * Not grabbed: nothing else reads it (Amazon's X server adds no input devices after it starts).
- * The Oasis 3's page-turn buttons (gpio-keys: KEY_PAGEUP, KEY_PAGEDOWN and no letters; 2026-11-14) are read here too, as
- * the same `key pageup|pagedown` lines: never grabbed (Amazon's UI under us hears them as well, as it always did).
- * uhid_allow: btmanagerd runs as `bluetooth` and /dev/uhid is root's (/dev is tmpfs: root:root 0660 again at
- * each boot), so without it the keyboard pairs and connects but never becomes an input device.
+ * hwkbd.c — Bluetooth keyboard and hardware page-turn button reader. Once a Bluetooth keyboard is paired, btmanagerd
+ * creates an input device via /dev/uhid each time it connects (a keypress reconnects it); this finds it among
+ * /dev/input/event* (a device with letter keys) and emits the toolkit's FIFO lines:
+ *   CS kbd 1 | CS kbd 0      connected / disconnected (ui.c: hw_keyboard; on-screen keyboard hides)
+ *   CS type KEY              key press and repeats (ui.c: EV_TYPE; names in ui.h), US layout
+ *   CS key pageup|pagedown   Page Up / Page Down (EV_KEY)
+ * Not grabbed: nothing else reads it (Amazon's X server adds no input devices after startup).
+ * Hardware page-turn buttons (e.g. Oasis 3 gpio-keys: KEY_PAGEUP, KEY_PAGEDOWN, no letters) are read here too as
+ * `key pageup|pagedown`, ungrabbed so Amazon's UI beneath still sees them.
+ * uhid_allow: btmanagerd runs as group `bluetooth` while /dev/uhid resets to root:root 0660 on tmpfs at boot, so
+ * permissions must be opened before a paired keyboard can register as an input device.
  */
 #include <stddef.h>
 #include <stdint.h>

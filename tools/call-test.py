@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 tools/call-test.py — the voice call for a Python app (call.c, pyapp.c's `call`, slate's app.call) on the Mac by taps,
-from Debate's call modes (`debate:calls`: off its Home since 2026-12-09), rossini-butler stood in for (it logs its arguments, its prompt file and every line it is sent):
-  a mode's card starts a call on Opus with the mode's instructions and its stage direction (`open`, not shown);
+from Debate's call modes (`debate:calls`), rossini-butler stood in for (it logs its arguments, its prompt file and every line it is sent):
+  a mode's card starts a call on the Studio's default model with the mode's instructions and its stage direction (`open`, not shown);
   the call's lines reach the screen and the session's file; Hint sends a typed turn (`say (Hint)`);
   the speed (the Agent's, its ▾ in the header) changed in the call; ‹ End ends the call (`end`), ‹ then goes back and the app's process doesn't linger;
-  Teach Socrates has the aporia tool: the gap it names shows in a band, and To the Academy hands it to Plato's app.
+  Teach Socrates has the aporia tool: the gap it names shows in a band, and To the Academy hands it to the Academy.
 Usage: python3 -I tools/call-test.py [BUILD_DIR/rossini-host] [SHOTS_DIR]
 """
 import glob, json, os, shutil, sys, tempfile, time
@@ -56,7 +56,7 @@ s = drive.Slate("debate:calls", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "
                                           "KAPPS_FAKE_IP": "10.0.0.5"})
 def shot(name):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{name}.png")
-s.tap(379, 577, 3.0)                      # Job interview (the call modes' third card, `debate:calls` since 2026-12-09)
+s.tap(379, 577, 3.0)                      # Job interview (the call modes' third card, `debate:calls`)
 a = bl()
 pr = open(f"{tmp}/butler.log.prompt").read() if os.path.exists(f"{tmp}/butler.log.prompt") else ""
 check("a mode's card: a call on the Studio's default model (never a paid one by itself, 2026-12-05) with a prompt file", a.startswith("args ") and not a.startswith("args claude-") and "--prompt" in a.split("\n")[0]); print(a[:300]) if not ok[-1] else None
@@ -68,7 +68,7 @@ L = [json.loads(l) for l in open(ses[0])] if ses else []
 check("the call's lines in the session's file, the agent's sentences a line a turn",
       len(L) >= 3 and L[0].get("mode") == "interview" and L[1] == {"who": "agent", "text": "Good morning. What role are you interviewing for?"}
       and L[2] == {"who": "you", "text": "A designer of e-readers."})
-s.tap(200, 792, 2.0)                      # Hint (over the foot since 2026-12-04 evening)
+s.tap(200, 792, 2.0)                      # Hint (over the foot)
 check("Hint: a typed turn", "in say (Hint)" in bl())
 L = [json.loads(l) for l in open(ses[0])] if ses else []
 check("…kept as a note, and its answer after it", {"who": "note", "text": "(Hint)"} in L and L[-1] == {"who": "agent", "text": "Name one real project."})

@@ -1,26 +1,23 @@
 #!/bin/sh
-# hostnet.sh — the Kindle's own Wi-Fi network, for a phone to reach it directly (2026-11-12, the user: "connect
-# **directly** to the device somehow... kindle <-> iPhone even without wifi available"; "pop off the home network to
-# connect directly, that's perfect"; docs/proposal-webconfig.md). Deployed as /mnt/us/rossini/hostnet.sh.
+# hostnet.sh — runs the Kindle's own Wi-Fi access point so a phone can connect directly without a shared network.
+# Deployed as /mnt/us/rossini/hostnet.sh.
 #
-#   hostnet.sh start [OWNER_PID]   → "on SSID PSK IP", or "fail WHY". The Kindle leaves its Wi-Fi: Amazon's wifid and
-#                                   wpa_supplicant (upstart wifid, wifis) are stopped, the driver's AP mode made
-#                                   (`A` to /dev/wmtWifi: an ap0 beside wlan0), hostapd (rossini/bin/hostapd, WPA2,
-#                                   a new random password each time) on ap0, IP on ap0, udhcpd for the phone, and
-#                                   BusyBox dnsd answering every name with IP (so the phone's captive-portal check
-#                                   opens our page by itself).
-#   hostnet.sh start OWNER_PID local → the same network with no router, no DNS and no dnsd handed out (Bitchit's
-#                                   way, chit/hostnet.sh): the phone finds no internet on it ("No Internet
-#                                   Connection") and keeps its cellular beside it. OWNER_PID 0: none. (2026-12-02,
-#                                   docs/proposal-connect.md; HOSTNET_PSK: a fixed password, tests only.)
-#   hostnet.sh stop                → (a start under way is waited for, ≤ 60 s) the way back (tested 2026-11-12: Wi-Fi
-#                                   back in ~3 s): hostapd, udhcpd, dnsd
-#                                   stopped, `S` to /dev/wmtWifi (ap0 gone; a p2p0 stays, harmless), wifis + wifid
-#                                   started, CONNECTED awaited; if not, wifim restarted, then the radio off and on.
-#                                   kmdns started again (its socket goes with the Wi-Fi) if it ran. Airplane mode
-#                                   back on if it was on.
+#   hostnet.sh start [OWNER_PID]   → "on SSID PSK IP", or "fail WHY". Leaves normal Wi-Fi: stops Amazon's wifid and
+#                                   wpa_supplicant (upstart wifid, wifis), switches the driver to AP mode (`A` to
+#                                   /dev/wmtWifi: creates ap0 beside wlan0), starts hostapd (rossini/bin/hostapd,
+#                                   WPA2, fresh random password each time) on ap0, assigns IP on ap0, runs udhcpd
+#                                   for the phone, and runs BusyBox dnsd answering every name with IP (so the phone's
+#                                   captive-portal check opens our page automatically).
+#   hostnet.sh start OWNER_PID local → same network without router, DNS, or dnsd: the phone sees no internet on
+#                                   Wi-Fi ("No Internet Connection") and keeps cellular active alongside it.
+#                                   OWNER_PID 0: no owner watch. HOSTNET_PSK sets a fixed password (tests only).
+#   hostnet.sh stop                → waits for any start in progress (≤ 60 s), then restores Wi-Fi (typically ~3 s):
+#                                   stops hostapd, udhcpd, dnsd; writes `S` to /dev/wmtWifi (removes ap0; a harmless
+#                                   p2p0 may remain); starts wifis + wifid and waits for CONNECTED (falling back to
+#                                   restarting wifim, then cycling the radio). Restarts kmdns if it was running
+#                                   (its socket drops with Wi-Fi) and restores airplane mode if it was on.
 #   hostnet.sh status              → "on SSID PSK IP STATIONS" or "off"
-#   hostnet.sh wifi-apply          → Web Config's queued Wi-Fi networks made in wifid (also at every stop)
+#   hostnet.sh wifi-apply          → applies Web Config's queued Wi-Fi networks in wifid (also run at every stop)
 #
 # It never stays on by mistake: a guard (`hostnet.sh guard OWNER_PID`, detached) stops it when OWNER_PID ends, when
 # the Kindle starts to sleep (powerd not active), if hostapd dies, or after MAX_SECS. Nothing of it survives a restart
@@ -38,9 +35,9 @@ log() { echo "$(date '+%F %T') $*" >> $LOG; }
 alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
 
 stop_net() {
-	# once: the guard and a stop come together (its owner ends as the stop is asked; 2026-12-02: both ran, and kmdns
-	# was stopped and not started again: cyberslate.local gone until it was started by hand). As chit/hostnet.sh: a
-	# lock, `state` removed first (the guard exits when it is gone), children don't keep the lock (8>&-)
+	# Serialize stop_net: the guard and an explicit stop can race (e.g. when the owner exits as stop is requested),
+	# which would otherwise leave kmdns stopped without restarting. Remove `state` first so the guard exits, and
+	# close the lock fd (8>&-) in spawned children so they don't hold it.
 	exec 8> $R/stoplock
 	flock 8   # (waited for: the Kindle's BusyBox flock has no -w; the other stop is over in a minute at most)
 	[ -f $R/state ] || [ -f $R/hostapd.pid ] || { exec 8>&-; echo "off"; return 0; }
@@ -129,8 +126,8 @@ wifi_apply() {
 	rm -f "$P"
 }
 
-# any hostapd, udhcpd or dnsd of ours whose pid file is gone (2026-11-12: udhcpd's pidfile wasn't written; three were
-# left from the tests, one holding the start's lock: "fail busy"): ours = its command line names $R or /tmp/ap
+# Kill any stray hostapd, udhcpd, or dnsd of ours without a pid file (a stray process can keep holding the start
+# lock and cause "fail busy"). Identified by command line naming $R or /tmp/ap/.
 strays() {
 	for p in $(pidof hostapd udhcpd dnsd); do
 		if tr '\0' ' ' 2>/dev/null < /proc/$p/cmdline | grep -qE "$R|/tmp/ap/"; then
@@ -154,9 +151,8 @@ start)
 	if alive $R/hostapd.pid && [ -f $R/state ]; then echo "on $(cat $R/state)"; exit 0; fi
 	[ -x $HOSTAPD ] || { echo "fail no hostapd"; exit 1; }
 	[ -c /dev/wmtWifi ] || { echo "fail no AP mode (/dev/wmtWifi)"; exit 1; }
-	# a stop still under way is waited for (2026-12-02: Piggyback's Stop, then Start 3 s later: the start put the
-	# network up while the stop was still bringing Wi-Fi back, and the Kindle ended on both at once, the stop's tail
-	# having run over the new network's files)
+	# Wait for any stop still under way so a quick stop-then-start cannot overlap with Wi-Fi teardown and clobber the
+	# new network's files.
 	exec 8> $R/stoplock
 	flock 8
 	exec 8>&-
@@ -229,9 +225,8 @@ EOF
 	log "on: $ssid at $IP${3:+ ($3)}"
 	echo "on $ssid $psk $IP"
 	;;
-stop)   # (a start under way, holding the lock, is waited for: Web Config closed a second after it opened left the
-	# network up, the stop having found nothing yet: ticket #59, 2026-11-16. Let go before stop_net: kmdns's restart
-	# would inherit the lock and every later start would be "fail busy")
+stop)   # Wait for any start holding the lock (otherwise closing immediately after start leaves the network up).
+	# Release before stop_net so a restarted kmdns does not inherit the lock and block later starts with "fail busy".
 	exec 9> $R/lock
 	i=0
 	while ! flock -n 9 && [ $i -lt 60 ]; do

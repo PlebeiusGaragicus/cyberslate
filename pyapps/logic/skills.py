@@ -1,5 +1,5 @@
 """
-skills.py — Logic's practice problems (2026-12-11): each skill a maker that builds a problem, its right answer and its
+skills.py — Logic's practice problems: each skill a maker that builds a problem, its right answer and its
 explanation from the same random draws, the answer decided by engine.py (a search for a counterexample, a truth table),
 never by a model; the words come from bank.py. Math's way (pyapps/math/skills.py), for arguments instead of equations.
 

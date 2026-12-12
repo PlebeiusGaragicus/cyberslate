@@ -1,5 +1,5 @@
 /*
- * vault_ui.c — minimal trusted C screens for Cashu & Seeds (proposal-cashu.md §6, §9, §13).
+ * vault_ui.c — minimal trusted C screens for Cashu & Seeds.
  *
  * Every screen here has `.secure = 1, .deghost = 1, .no_home = 1`:
  *   - Screenshots & sleep-screen capture are refused while on the stack (ui.c / screenshot.c).
@@ -202,7 +202,7 @@ static void wm_leave(void) {
 	if (!cur_done) finish_trusted(0, "{\"cancelled\":true}");
 }
 static void wm_draw(void) {
-	press_feedback = 0; /* No tap highlight on secret keyboard (anti-ghosting, §9) */
+	press_feedback = 0; /* No tap highlight on secret keyboard (anti-ghosting) */
 	clear_screen(WHITE);
 	const char *title = wm_mode == WM_UNLOCK ? "Unlock Cashu"
 	                  : wm_mode == WM_INIT ? "New Cashu Passphrase"

@@ -1,9 +1,8 @@
 /*
- * app_messages.c — Messages (2026-11-11): one tile in Apps for the CyberSlate's messaging protocols, White Noise
- * (app_whitenoise.c: MLS over Nostr relays, through wnkit) and Bitchat (kapps' app_bitchat.c: Bluetooth mesh, through
- * rossini-bitchat). The user: "they should be one app … I don't want it to broadcast bluetooth or connect to relays
- * until one is selected"; "remove the word Messages and have the protocol named instead"; "a popover … such that we are
- * explicit in changing our messaging protocol … we might yet add more in the future".
+ * app_messages.c — Messages: one tile in Apps for the CyberSlate's messaging protocols, White Noise
+ * (app_whitenoise.c: MLS over Nostr relays, through wnkit) and Bitchat (app_bitchat.c: Bluetooth mesh, through
+ * rossini-bitchat). Nothing broadcasts Bluetooth or connects to relays until a protocol is chosen; each protocol
+ * screen shows its own protocol name in a header pill whose popover switches protocols explicitly.
  *
  *   messages_pick_screen  the first open (nothing chosen yet): a large card per protocol. Nothing is started here: no
  *                         Wi-Fi turned on, no wnkit, no Bluetooth helper. A tap on a card chooses it (config/
@@ -14,13 +13,13 @@
  *                         remembers it. A tap outside, or on the one in use, just closes the popover.
  *
  * Apps' Messages tile opens the chosen protocol straight away (rossini_open("messages") → messages_proto()). The
- * deep links `whitenoise` and `bitchat` still open one directly, without choosing it. White Noise's background check
- * (statusrow.c) and the tile's unread badge only run while White Noise is the chosen one.
- * Bitchat is off until turned on (the user, 2026-11-13: "Bitchat should be a toggle where it defaults to off since it's
- * likely insecure and should only be turned on with intention"): Apps › hold Messages › its switch (config/messages.conf
- * "bitchat=1"). Off: no card, no row, the deep link refused (main.c rossini_open) and rossini-bitchat never started
- * (app_bitchat.c hp_start asks bitchat_allowed); turning it off while chosen leaves Messages with nothing chosen.
- * Adding a protocol: a row in PROTOS (its screen's title calls header_switch(…, HOT) and a tap on it messages_menu()).
+ * deep links `whitenoise` and `bitchat` open one directly without changing the saved choice. White Noise's background
+ * check (statusrow.c) and the tile's unread badge only run while White Noise is the chosen protocol.
+ * Bitchat defaults to off because its security on the CyberSlate is unproven; it is enabled explicitly via Apps › hold
+ * Messages (config/messages.conf "bitchat=1"). When off: no card, no popover row, the deep link is refused (main.c
+ * rossini_open) and rossini-bitchat never starts (app_bitchat.c hp_start checks bitchat_allowed); turning it off while
+ * chosen clears the active choice.
+ * Adding a protocol: add a row to PROTOS (its screen's title calls header_switch(…, HOT) and a tap calls messages_menu()).
  */
 #include <math.h>
 #include <stdio.h>
@@ -93,7 +92,7 @@ static void go(const Proto *p) {   /* P's screen in the top screen's place (the 
 }
 
 /* ---- the first open: a card each ----------------------------------------------------------------------------------- */
-#define CARD_Y (HEADER_H + 180)   /* (150 until 2026-11-13: its second line ran under the card) */
+#define CARD_Y (HEADER_H + 180)   /* below the two-line intro text */
 #define CARD_H 330.0
 #define CARD_GAP 34.0
 static void pick_draw(void) {
@@ -176,7 +175,7 @@ void messages_menu(void) {   /* (from the protocol's screen: its title's pill) *
 	push(&messages_menu_screen);
 }
 
-/* ---- Apps › hold Messages: its settings (RApp.settings; in the launcher's own file until 2026-11-15) ------------------ */
+/* ---- Apps › hold Messages: its settings (RApp.settings) ------------------------------------------------------------ */
 enum { HOT_SET_BITCHAT = SETTING_HOT0 };
 double messages_settings(double y) {
 	int on = messages_bitchat_on();

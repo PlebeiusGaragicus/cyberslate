@@ -1,18 +1,16 @@
 /*
- * helper.h — a helper program as a child with a pipe each way, talked to in lines (2026-11-12, the cleanup's step 3).
- * The voice (rossini-tts: the Reader's Listen, the Bot's read-aloud), the player (rossini-play: Audiobooks, Podcasts),
- * Bitchat's radio (rossini-bitchat) and the upload server (`rossini abook-serve`) each had their own copy of this:
- * fork/pipe/exec, a read loop splitting lines, a blocking write, kill + waitpid.
+ * helper.h — line-oriented child helper process with non-blocking stdin/stdout pipes
+ * (used by rossini-tts, rossini-play, rossini-bitchat, Python apps, upload servers, etc.).
  *
- *   static Helper h = HELPER_INIT;                            (one that is all zeros, in a static struct, counts as this too)
+ *   static Helper h = HELPER_INIT;                            (a zero-initialised Helper in a static struct also works)
  *   if (!helper_running(&h)) helper_start(&h, argv, env);     env: "NAME", "VALUE", …, NULL (set in the child) or NULL
  *   helper_sendf(&h, "seek %d", ms);                          a line; never blocks (what its pipe can't take waits here)
  *   if (helper_poll(&h, on_line) < 0) …it ended…;             ON_LINE(l) per whole line; -1 once, when the program has
  *                                                             ended (it is closed here)
- *   helper_watch(&h, my_poll);                                the loop calls MY_POLL (a function that calls helper_poll as
- *                                                             above) as soon as its pipe has something: lines aren't left
- *                                                             waiting for a tick, or unread while another screen is in
- *                                                             front (2026-11-12). Once per Helper; a tick may poll too
+ *   helper_watch(&h, my_poll);                                the loop calls MY_POLL (which calls helper_poll) as soon
+ *                                                             as its pipe is readable, so lines don't wait for a tick
+ *                                                             or stall while another screen is in front. Once per Helper;
+ *                                                             a tick may poll too
  *   helper_stop(&h);                                          SIGTERM, ≤ HELPER_STOP_MS, SIGKILL
  *
  * ON_LINE may stop or restart the helper. A line longer than the buffer is dropped whole (not its tail read as a new

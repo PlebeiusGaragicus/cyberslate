@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-tools/power-report-test.py — tools/power-report.py against logs made up here (no Kindle, no build; ~1 s), in the
-formats of docs/plan-power.md step 1 (battery.tsv's 13 columns, apps.txt's "awake:" / "hold:" / "wake: by" lines,
-old months in logs/YYYY-MM/, battery.tsv.1):
+tools/power-report-test.py — tools/power-report.py against logs made up here (no Kindle, no build; ~1 s), covering
+battery.tsv's 13 columns, apps.txt's "awake:" / "hold:" / "wake: by" lines, old months in logs/YYYY-MM/, and
+battery.tsv.1:
   odd    2026-11-28 → 30 (clean days, in 2026-11/) and three days that hold each oddity once
   clean  the clean days alone: no oddity
-  old    odd's days as the logs were before 2026-11-20 (9 columns, none of the new lines), a radio turned on asleep
+  old    odd's days in the earlier 9-column format (without the awake:/hold:/wake: lines), plus a radio turned on asleep
 The fixture is build() below: nothing of it is kept in the repo.
     python3 -I tools/power-report-test.py [ignored: check.sh passes the host binary]
     python3 -I tools/power-report-test.py --write DIR     writes DIR/odd, DIR/clean, DIR/old and each one's report.txt
@@ -16,7 +16,7 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TZ = zoneinfo.ZoneInfo("America/Los_Angeles")
 HEAD9 = "# EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP (battlog.c)\n"
 HEAD13 = "# EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP BT LIGHT IDLE_s HOLD (battlog.c)\n"
-NEW = ("awake: ", "hold: ", "wake: by ")   # apps.txt's lines of 2026-11-20
+NEW = ("awake: ", "hold: ", "wake: by ")   # newer apps.txt lines absent from older logs
 
 
 def ep(s): return int(datetime.datetime.strptime(s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=TZ).timestamp())

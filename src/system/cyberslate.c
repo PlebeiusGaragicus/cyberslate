@@ -35,9 +35,9 @@
 const char *const prog_dir = "/mnt/us/rossini", *const prog_exe = "rossini";
 static int last_state(char *t, size_t tn, char *s, size_t sn);   /* (the last played: below) */
 static void last_toggle(void), last_open(void), headphones(int b);
-/* (rossini.h, 2026-11-28) before Butler's call or Voice Memo's recording or playback: every player of ours stops and
- * ends its program. A paused player keeps its audio stream open, an open stream keeps A2DP started, and a headset sends
- * nothing on SCO while A2DP is started (the user: "get read along, and all the other apps to pause when we start a call") */
+/* (rossini.h) before a Voice mode call or voice memo recording/playback: every player of ours stops and ends its
+ * helper process. A paused player keeps its audio stream open, an open stream keeps A2DP active, and a headset sends
+ * nothing on SCO while A2DP is active */
 static int last_playing(void);
 static int quiet_was;   /* audio_quiet found the last played playing: audio_back plays it on */
 void audio_quiet(const char *who) {
@@ -45,11 +45,11 @@ void audio_quiet(const char *who) {
 	logm("%s: every player lets go of the audio", who);
 	audiobooks_release();   /* (Audiobooks and Podcasts) */
 	reader_release();       /* (Read Along's Listen) */
-	speak_close();          /* (the Bot's read-aloud) */
+	speak_close();          /* (the Agent's read-aloud) */
 	pinknoise_release();
 	pyapp_sound_quiet();    /* (a Python app's: Journal playing a voice memo, Music) */
 }
-/* (apps.h, 2026-12-10) a media player starts or resumes playback: every other player (C and Python) lets go so two
+/* (apps.h) a media player starts or resumes playback: every other player (C and Python) lets go so two
  * players never mix over each other or fight for AVRCP headphone buttons, and quiet_was is cleared (an explicit
  * player switch must not make a later call/recording's audio_back resume an older player). */
 void audio_claim(const char *who, unsigned keep) {
@@ -62,14 +62,12 @@ void audio_claim(const char *who, unsigned keep) {
 	if (!(keep & AUDIO_PYAPP)) pyapp_sound_quiet();
 }
 
-/* the watcher's (watch.c watch_started, 2026-11-13): the headphones' Play while no app of ours is up, `launch.sh resume`
+/* the watcher's (watch.c watch_started): the headphones' Play while no app of ours is up, `launch.sh resume`
  * (the last played again); a child of the watcher, gone with it. Here, not in watch.c: Bitchit's watcher has none */
 /* (headset.c, through the shell's own watcher) */
 static void headset_told(const char *what, int value) { (void)what; headset_event(value); }
-/* the headset's voice-assistant press (Hands-Free's AT+BVRA): a voice memo in Journal, over whatever is in front (the
- * user, 2026-11-30: "The hold-button-to-record feature is just wonderful", "I'm trying press-to-record feature and it's
- * starting a voice mode"); again: it stops and is saved. In a Voice mode call (started from the Agent) it ends the call,
- * as it did when the press started one (2026-11-30 morning to evening) */
+/* the headset's voice-assistant press (Hands-Free's AT+BVRA): starts a voice memo in Journal over whatever is in
+ * front, or stops and saves it if already recording. During an active Voice mode call it ends the call instead */
 static void voice_press(void) {
 	if (call_busy()) call_end();
 	else journal_voice_press();
@@ -77,9 +75,8 @@ static void voice_press(void) {
 static void headphones_watch(const char *launch) {
 	cover_apply("the watcher's start");   /* (cover.c: the magnet sensor as Settings › Cover says; the kernel's 1 at power-on) */
 	radio_guard_start();   /* (radio.c: the modes' guard and Bluetooth's idle off, a child of the watcher too) */
-	/* the CyberSlate's own Bluetooth stack (btstack.sh, 2026-11-28; the user: "I'd like cyberslate to use our own custom
-	 * bluetooth stack"), unless Voice Memo's Settings › Headset mic is off; detached: it outlives the watcher, and
-	 * nothing of it survives a restart */
+	/* start the CyberSlate's own Bluetooth stack (btstack.sh) unless disabled in Settings (hold Bluetooth › Headset
+	 * mic); detached so it outlives the watcher, and nothing of it survives a restart */
 	char bp[700];
 	cfg_path(bp, sizeof(bp), "btstack.conf");
 	if (cfg_int(bp, "on", 1) && fork() == 0) {
@@ -104,10 +101,9 @@ static void headphones_watch(const char *launch) {
 	      "sh", launch, (char *)NULL);
 	_exit(127);
 }
-/* (prog_sleeping, at `power 1` while we stay: Start up › Apps) Screensaver's None: the screen as it is, before the lock
- * (lock_arm, next) is drawn into the fb; sleepscreen.c takes this grab over its own (ticket #47). The lock still up
- * from a wake (ticket #62, 2026-11-16: a quick wake, power again): the fb is the lock, and under it the screen the
- * last sleep's frame shows. That frame stays (.keep), never a grab of the lock */
+/* (prog_sleeping, at `power 1` while we stay: Start up › Apps) Screensaver's None: grab the screen as it is before the
+ * lock (lock_arm, next) is drawn into the fb; sleepscreen.c prefers this grab over its own. If the lock is still up
+ * from a wake, the fb shows the lock rather than the underlying screen, so keep the last sleep's frame (.keep) */
 static void sleeping_grab(void) {
 	vault_on_sleep();   /* (lock Cashu vault and close any .secure screens before sleep or screensaver grab) */
 	power_sleeping();   /* (powermenu.c: the button's presses are powerd's till the wake) */
@@ -122,11 +118,9 @@ static void sleeping_grab(void) {
 	int r = sleep_grab(SLEEP_UNDER ".app");
 	logm("sleep: none: the screen grabbed%s (%.0f ms)", r ? " … failed" : "", now_ms() - t);
 }
-/* the control center's second row (tickets #44, #48, 2026-11-15): To-do, Today (the sleep screen's page over whatever
- * is in front; a swipe up closes it). New to-do (the app, straight into a new item) was there for an hour: the user,
- * "Remove the todo+ in the control center" */
-/* Calendar is a Python app (pyapps/calendar, 2026-11-30): the To-do is its first tab and Today its sleep face and a page
- * of its own. The system's shortcuts into it are names of its screens (app_alias, below) */
+/* the control center's second row: To-do, Today (over whatever is in front; a swipe up closes it), and Dream catcher.
+ * Calendar is a Python app (pyapps/calendar): To-do is its first tab and Today is both its sleep face and a page of
+ * its own; system shortcuts route to its screens via app_alias below */
 #define CAL_APP "calendar"
 static void cc_todo(void) { rossini_open("todo"); }
 static void cc_today(void) {   /* (over whatever is in front: its swipe up comes back here) */
@@ -151,10 +145,8 @@ static void power_open(void) { push(&power_screen); }
 static int face_syncs(const char *mode) { return (pyapp_sleep_caps(mode) & 2) != 0; }   /* (sleepscreen.c: it wakes for it) */
 static int py_faces(const char **ids, const char **names, int max) {   /* (Screensaver's cards: the Python apps' faces) */
 	int n;
-	/* the folders looked at again first: this is asked by processes that never have Apps in front. The sleep watcher
-	 * (sleepscreen.c's sleepd, one process from the start of the CyberSlate to its end) knew only the apps there when
-	 * it started, so the face of an app made since (the user's Abstract, written on the slate 2026-12-01 and chosen in
-	 * the power menu a minute later) wasn't a mode it knew, and it drew the default, Today */
+	/* rescan app folders first: long-lived processes like sleepd never open Apps, so without a rescan they miss
+	 * sleep faces added after startup and fall back to Today */
 	pyapp_rescan();
 	pyapp_sleep_faces(ids, &n, max);
 	int k = 0;
@@ -165,18 +157,18 @@ static int py_faces(const char **ids, const char **names, int max) {   /* (Scree
 void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are their defaults, but these name its own parts) */
 	sleep_mode_syncs = face_syncs;   /* (a Python app's sleep face with a sleep sync wakes as Today does) */
 	screensaver_faces = py_faces;   /* (… and Screensaver offers it) */
-	wifi_need_init();   /* (Wi-Fi on only when needed: docs/plan-smart-wifi.md) */
+	wifi_need_init();   /* (Wi-Fi on only when needed: wifi_need.c) */
 	ssh_stay_file = env_or("ROSSINI_STAY_FILE", "/mnt/us/sshd/stay-on");   /* (SSH's "Stay on": development; every process, the
 		watcher's sleep daemon too; the variable: tests) */
-	wifi_off_keeps_bt = 1;   /* (Wi-Fi off in one tap; Bluetooth on again: 2026-11-14) */
-	wifi_app_screen = &wifinets_screen;   /* (the control center's Wi-Fi ›: saved networks, 2026-11-14) */
-	/* the control center (2026-11-15): Bluetooth Wi-Fi SSH · Battery Sync Vibe code · Today To-do Dream catcher
+	wifi_off_keeps_bt = 1;   /* (Wi-Fi off in one tap; Bluetooth on again) */
+	wifi_app_screen = &wifinets_screen;   /* (the control center's Wi-Fi ›: saved networks) */
+	/* the control center layout: Bluetooth Wi-Fi Boondocking/SSH · Battery Sync Tickets · Today To-do Dream catcher
 	 * (status.c's top) */
 	status_batt_first = 1, status_bt_first = 1;
 	status_wifi_own = piggyback_status, wifi_own_net = piggyback_up;   /* (the Wi-Fi tile and the header's arcs while Piggyback's network is up) */
 	status_mode = (StatusMode){"Boondocking", boon_on, boon_tap, power_open, icon_tent};   /* (radio.c: over a half-height SSH) */
 	status_beside_batt = (StatusBtn){"Tickets", NULL, tickets_from_panel, icon_tickets};
-	status_row2[0] = (StatusBtn){"Today", NULL, cc_today, icon_today};   /* (tickets #44, #48) */
+	status_row2[0] = (StatusBtn){"Today", NULL, cc_today, icon_today};
 	status_row2[1] = (StatusBtn){"To-do", NULL, cc_todo, icon_todo};
 	status_row2[2] = (StatusBtn){"Dream catcher", "A note to Journal", journal_quick_note, icon_dreamcatcher};   /* (Journal's
 		screen `quick`, over whatever is in front) */
@@ -191,17 +183,17 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	prog_headphones = headphones;      /* (the headphones' Play: the last played) */
 	watch_started = headphones_watch;  /* (… and while none of ours is up: the watcher's) */
 	status_sync = &srow_status_sync;   /* (its Sync row: statusrow.c) */
-	screensaver_cols = 3, screensaver_updates_here = 0;   /* (its cards 3 across; Updates while asleep in Sync: 2026-11-15) */
+	screensaver_cols = 3, screensaver_updates_here = 0;   /* (its cards 3 across; Updates while asleep lives in Sync) */
 	prog_sleeping = sleeping_grab;
 	prog_woke = woke;   /* (the power button: held again, the wake's press no tap: powermenu.c; what woke it: awake.c) */
-	logs_keep = 1;   /* (the logs kept for good, by month: sys.c, 2026-11-20) */
+	logs_keep = 1;   /* (the logs kept for good, by month: sys.c) */
 	awake_init();    /* (who keeps the Kindle awake, seen and logged: awake.c; battery.tsv's four columns) */
 	radio_init();    /* (Boondocking, No emissions: radio.c answers every radio-on's question) */
-	sleep_ssh_on_wake_file = 0;   /* (#61: a wake starts SSH only if it was on at the sleep, or Stay on) */
-	lock_pin = 1;   /* (Unlock › PIN: 2026-11-14, ticket #22) */
-	kb_mode_key = 1;    /* (tap | swipe: one choice, a key on the keyboard: the user, 2026-11-15) */
+	sleep_ssh_on_wake_file = 0;   /* (a wake starts SSH only if it was on at the sleep, or Stay on) */
+	lock_pin = 1;   /* (Unlock › PIN) */
+	kb_mode_key = 1;    /* (tap | swipe toggle key on the keyboard) */
 	kb_mic = dictate_state, ed_mic_tap = dictate_tap;   /* (dictation: a microphone key while a headset's mic is there) */
-	kb_caps_keys = 1;   /* (the keys always capital, shift shows the state: the user, 2026-11-15) */
+	kb_caps_keys = 1;   /* (the keys always capital; shift shows the state) */
 }
 const char *const prog_usage =
 	" | sleep-sync [--force] | paper-ingest DIR | reader-ingest BOOK [CACHE] | abook-index | battlog-line [SINCE]\n"
@@ -210,8 +202,7 @@ const char *const prog_usage =
 	"journal, todo:item:N, wordmark";
 
 int sleep_form;   /* (rossini.h: a C screen drawn as the sleep screen, not opened: shell.c's sleepscreen_render) */
-/* ---- what the CyberSlate hands Journal: a quick note, with a screenshot or not (its bookmarks: none since 2026-11-29,
- * each player keeps its own) */
+/* ---- Journal entry points: quick note (with or without a screenshot) and headset voice memo ------------------- */
 void journal_quick_note(void) {   /* (rossini.h) the control center's Dream catcher: a new entry over whatever is in front */
 	if (top() == &status_screen) pop();
 	logm("journal: a quick note");
@@ -227,10 +218,9 @@ void journal_voice_press(void) {   /* (rossini.h) the headset's button: Journal'
 	}
 	if (top() == &status_screen) pop();
 	logm("journal: the headset's button: a voice memo");
-	/* the recorder at once, before Journal is up and asks (pyapp.c, docs/proposal-headset-start.md task 3): with what
-	 * journal/main.py's voice_start asks, `self.record(audio_path(name), self.voice_on, wave=True)`: 3600 s, cleaned,
-	 * the glyph's numbers. Not when the press is a stop (a recording is on) or its second press came before Journal
-	 * took the first one's recorder */
+	/* start the recorder immediately before Journal finishes launching (pyapp.c), matching journal/main.py's
+	 * voice_start (`self.record(audio_path(name), self.voice_on, wave=True)`: 3600 s, cleaned, waveform levels).
+	 * Skip when this press is stopping an active recording or arrived before Journal claimed the early recorder */
 	if (!(pyapp_sound_busy() & 1) && !pyapp_record_early_on()) pyapp_record_early("journal", 3600, 1, 1, 1);   /* (Journal asks for the cleaned copy too: the same wishes) */
 	pyapp_push_at(pyapp_screen("journal"), "record");
 }
@@ -246,12 +236,10 @@ void journal_quick_note_image(const char *path) {   /* (rossini.h) a quick note 
 	snprintf(at, sizeof(at), "quick:%s", b ? b + 1 : path);
 	pyapp_push_at(pyapp_screen("journal"), at);
 }
-/* THE LAST PLAYED (2026-11-13, the user: "The cyberslate should know the last thing that was playing.. read
- * along|audiobook|etc... and a tap of our headphones to play should always resume and open back up the app from wherever
- * we are. The last one used"): player_ui.h's lastplay, written as Podcasts, Audiobooks or Read Along's Listen starts.
- * The control center's play row (status_play) and the headphones' Play (prog_headphones; with no app of ours up, the
- * watcher's `launch.sh resume`) open it: in its player already, it plays on there; else the app in front closes and
- * its app opens at its player, from its place. Never over the lock, never while asleep */
+/* Last played (player_ui.h's lastplay, updated when Podcasts, Audiobooks, or Read Along Listen starts).
+ * The control center's play row (status_play) and the headphones' Play button (prog_headphones, or the watcher's
+ * `launch.sh resume` when no app of ours is up) resume it: if already loaded in its player it plays in place, otherwise
+ * the front app closes and its app opens at the saved position. Never opens over the lock screen or while asleep. */
 static PlayerLast last;
 static const char *app_label(const char *a) {
 	return !strcmp(a, "podcasts") ? "Podcasts" : !strcmp(a, "audiobooks") ? "Audiobooks" : !strcmp(a, "reader") ? "Read Along" : a;
@@ -269,13 +257,12 @@ static int last_playing(void) {   /* the last played is in its player, playing *
 	if (!player_last(&last) || !last_live()) return 0;
 	return (last_audio() ? ab_state() : reader_listen_state()) == 1;
 }
-/* (rossini.h) a call or a recording over (the user, 2026-11-30: "It also starts the audio when it ends.. but I didn't
- * have audio playing when I started the voice mode... so it should only resume if audio was playing at the time"): what
- * audio_quiet stopped plays on, in its player, wherever that is (no screen changes); nothing if nothing was playing */
+/* (rossini.h) after a call or recording ends: resume whatever audio_quiet stopped, in its player in place (no screen
+ * changes); does nothing if nothing was playing when audio_quiet ran */
 void audio_back(const char *who) {
 	if (!quiet_was) return;
-	/* (the microphone still has a user: the recorder's end comes while the call that followed it is on, since
-	 * 2026-11-30 its `done` comes before its close. That one's end plays it on) */
+	/* (another mic consumer is still active — e.g. a recorder's `done` arrives after a call has already started;
+	 * wait until that consumer ends to resume) */
 	if (call_busy() || (pyapp_sound_busy() & 1) || dictate_state() == 1) return;
 	quiet_was = 0;
 	if (!player_last(&last) || !last_live()) { logm("%s: what was playing isn't in its player any more: not played on", who); return; }
@@ -297,8 +284,8 @@ static void resume_last(int play, const char *why) {
 	if (last_live()) {   /* (in its player: on there) */
 		if (last_audio()) {
 			if (play && ab_state() != 1) ab_toggle_play();
-			int at = stack_has(&audiobook_screen);   /* (the player under what's in front: back down to it, not a
-				second one pushed over Vibe code's list, ticket #41) */
+			int at = stack_has(&audiobook_screen);   /* (if the player is already on the stack, pop down to it
+				instead of pushing a duplicate) */
 			if (at) while (depth() > at) pop();
 			else push(&audiobook_screen);
 		} else if (play && reader_listen_state() != 1) reader_listen_toggle();
@@ -323,8 +310,8 @@ static void last_toggle(void) {   /* (status_play.toggle: in its player, ⏯ the
 static void last_open(void) { resume_last(0, "the control center"); }
 static void headphones(int b) {   /* (prog_headphones: Play, with none of our players hearing it) */
 	if (b != 0) return;
-	/* in a Voice mode call or a voice memo: the headset's short press is its Play (AVRCP), not the voice button; it ends
-	 * the call or stops the memo, never starts the last played (2026-11-30: a podcast started under each call ended so) */
+	/* during a Voice mode call or voice memo, a short press sends AVRCP Play rather than the voice button; use it to
+	 * end the call or stop the memo instead of resuming the last played media */
 	if (call_busy() && agent_call_ptt_button()) return;   /* (push to talk: Play is Talk, then Send) */
 	if (call_busy()) { logm("the headphones' Play: in a call: it ends"); call_end(); return; }
 	if (pyapp_sound_busy() & 1) {
@@ -342,19 +329,18 @@ static void headphones(int b) {   /* (prog_headphones: Play, with none of our pl
  * elsewhere; the Wi-Fi icon only on the apps' main screens */
 static int from_apps;   /* `rossini apps`: Apps is at the bottom of the stack, the app chosen above it */
 static int closes_app(void) {
-	Screen *t = top_drawn();   /* (the screen drawn: under a menu too, 2026-10-31) */
+	Screen *t = top_drawn();   /* (the screen drawn, including under a menu) */
 	if (t == &settings_screen || t == &experiments_screen) return 0;   /* (a folder: ‹ back to Apps) */
-	if (pyapp_depth(t) > 1) return 0;       /* (a Python app's screen further in: ‹, as its C screens had) */
+	if (pyapp_depth(t) > 1) return 0;       /* (a Python app's nested screen: ‹, matching C apps) */
 	return depth_drawn() == (from_apps ? 2 : 1) ||
 	       (apps_depth && depth_drawn() == apps_depth + 1 && t != &app_info_screen)   /* (an app of Apps', not its Settings) */
 	       || t == pyapp_screen("journal")
 	       ;
 }
-/* Podcasts' Wi-Fi: not while the Kindle sleeps (Start up › Apps cuts it 100 s into a sleep; a download the cut stopped
- * asks again every 30 s and would turn it back on): the wake puts it back, and the download goes on from there.
- * Since 2026-11-14 (docs/plan-smart-wifi.md: Podcasts' background turned Wi-Fi on from every screen, every hour) its
- * own asks start only a sync, and only if one is due (6 h); what the user taps (a download, a search, Refresh) turns
- * it on, even held off */
+/* Podcasts' Wi-Fi: never turn it on while asleep (Start up › Apps cuts Wi-Fi 100 s into sleep; a stalled download
+ * retries every 30 s and would otherwise wake the radio — the wake restores Wi-Fi and the download resumes). Background
+ * requests only trigger a sync if one is due (6 h); explicit user actions (download, search, Refresh) turn Wi-Fi on
+ * even if held off. */
 static void pod_wifi_on(void) {
 	if (!rossini_awake()) return;
 	srow_sync_if_stale();
@@ -367,16 +353,12 @@ static int sync_app(const char *app) {
 		if (!strncmp(app, A[i], strlen(A[i])) && (!app[strlen(A[i])] || app[strlen(A[i])] == ':')) return 1;
 	return 0;
 }
-/* Apps: one of ours, in this process (no Library): chat, calendar, day (Calendar on today's Day view), tomorrow (on
- * tomorrow's), todo, todo:N (that to-do), journal (its own app since 2026-11-13), blockclock, whitenoise, ssh, bluetooth,
- * wifi, screensaver, … Wi-Fi is the session's: opening one that needs the internet (needs_net) turns it on if it's off */
-/* ✕ on an app (the user, 2026-10-31): back to Apps (the Today page until 2026-11-07), not out to the Kindle's page
- * underneath (Apps' "Return to Kindle" and its swipe up close everything: the way back to Amazon's UI). Opened from
- * Apps: the screens above it go (apps_resume); opened on its own (the Library): Apps takes the last screen's place
- * (root_to_apps). The Agent's answer, if one is coming, stops, as it did when the app closed; Wi-Fi stays on (the
- * session's). */
-/* Eyeball's A2 drag frames leave ghosts: the screen it closes back to is drawn with one flash (the user, 2026-11-04:
- * "tidy the screen when it closes"; the toolkit's deghost, black then white then the screen, took ~9 s on this panel) */
+/* App launching and closing in this process. Opening an app with needs_net turns Wi-Fi on if it is off.
+ * ✕ on an app returns to Apps rather than exiting to Amazon's UI (the Kindle tile on Apps exits). If opened from Apps,
+ * pop back to it (apps_resume); if launched directly from the Library, replace the root with Apps (root_to_apps).
+ * Closing an app stops any in-flight Agent turn while leaving session Wi-Fi intact. */
+/* Eyeball's A2 drag frames leave ghosts: flash the screen it closes back to once (full black/white/screen deghosting
+ * takes ~9 s on this panel) */
 static int flash_back;
 void rossini_app_closed(void) {
 	agent_stop_turn();
@@ -391,21 +373,19 @@ static int root_to_apps(void) {   /* (pop_root: the last screen's Back) */
 	return 1;
 }
 void rossini_close_app(void) {
-	if (apps_depth && depth() > apps_depth) {   /* (opened from Apps: back to it, 2026-11-04) */
+	if (apps_depth && depth() > apps_depth) {   /* (opened from Apps: back to it) */
 		while (depth() > apps_depth) pop();
 		return;
 	}
 	while (depth() > 1) pop();
 	if (top() != &apps_screen) root_to_apps();
 }
-/* a full swipe up, the bottom edge to the top (ui.c's ui_home; the user, 2026-12-04: "I'd like a 'swipe up to go
- * home' gesture. Most apps quit or return with a < or X but I'd like to add a swipe up"): what the app's ✕ does, all the way to Apps
- * from however deep it is. Over Apps itself it is Apps' own swipe (nothing); never while the lock is up */
+/* Full bottom-to-top swipe up (ui.c's ui_home): returns all the way to Apps from any depth, like an app's ✕.
+ * Ignored on Apps itself and while the lock or unlock screen is up. */
 static int home_swipe(void) {
 	if (top() == &apps_screen || stack_has(&lock_screen) || stack_has(&unlock_screen)) return 0;
-	/* not while a voice memo records (the user, 2026-12-05: "under no circumstances should there be data loss or should
-	 * we be able to cancel recording": a stray swipe up closed Journal and its recording with it, saved but unsaid).
-	 * Stop, the headset's button and the power button end one; the swipe is taken and does nothing else */
+	/* never leave while a voice memo is recording, so an accidental swipe cannot interrupt or hide an active
+	 * recording; only Stop, the headset button, or the power button ends it */
 	if (pyapp_sound_busy() & 1) {
 		logm("home: a swipe up from the bottom edge over %s: a recording is on, it goes on", top()->name);
 		toast_note("Recording in progress", "Stop recording to return to the home screen");
@@ -415,11 +395,9 @@ static int home_swipe(void) {
 	rossini_close_app();
 	return 1;
 }
-/* plugged in (the user, 2026-12-05: "when I plug the cyberslate into power it should turn on wifi to try to sync. It
- * should upload new recordings to get their transcriptions, then it should auto send them through an agent"): Wi-Fi
- * on while it charges (a need of the charger's: wifi_need.c) and a sync of everything, Journal's memos and their briefs
- * with it; unplugged, the need goes (a minute more). Not while the user or a mode (Boondocking…) holds Wi-Fi off.
- * Asleep, the sleep daemon does the same at the plug's wake (sleepscreen.c) */
+/* Charger state changed while awake: keep Wi-Fi on while plugged in (wifi_need.c, 1 min linger after unplug) and sync
+ * everything, including uploading Journal recordings for transcription and agent briefs. Skipped when the user or a
+ * radio mode (Boondocking, No emissions) holds Wi-Fi off. While asleep, sleepscreen.c handles plug wakes the same way. */
 static void on_charger(int on) {
 	if (!on) { wifi_need_off("the charger"); return; }
 	if (wifi_mode_held() || wifi_held()) { logm("charger: plugged in; Wi-Fi is held off (%s): no sync", wifi_mode_held() ? wifi_mode_held() : "the user"); return; }
@@ -427,7 +405,7 @@ static void on_charger(int on) {
 	wifi_need_on("the charger", 0, 60000);
 	srow_sync_charger();
 }
-/* names that were C screens until Calendar became a Python app: now screens of it (its goto_NAME) */
+/* CLI/deep-link aliases and Calendar screen shortcuts (routed to pyapps/calendar's goto_NAME) */
 static const char *app_alias(const char *app) {
 	static char b[80];
 	if (!strcmp(app, "agent")) return "chat";
@@ -443,7 +421,7 @@ static const char *app_alias(const char *app) {
 void rossini_open(const char *app) {
 	if (!strcmp(app, "resume")) { resume_last(1, "resume"); return; }   /* (the watcher's, at the headphones' Play) */
 	app = app_alias(app);
-	if (!strcmp(app, "messages")) {   /* (2026-11-11) the chosen protocol; none yet: the cards, with nothing started */
+	if (!strcmp(app, "messages")) {   /* the chosen protocol; none yet: the cards, with nothing started */
 		if (!*messages_proto()) { logm("apps: open messages (choose a protocol)"); push(&messages_pick_screen); return; }
 		app = messages_proto();
 	}
@@ -456,7 +434,7 @@ void rossini_open(const char *app) {
 	const RApp *a = rapp(app);
 	logm("apps: open %s", app);
 	if (needs_net(app)) wifi_auto_on();   /* (wifi_need.c: a need while it's in front, 5 min after) */
-	if (sync_app(app)) srow_sync_if_stale();   /* (its data 6 h old: everything synced; 2026-11-14) */
+	if (sync_app(app)) srow_sync_if_stale();   /* (if data is 6 h old, sync everything) */
 	if (!strcmp(app, "eyeball")) flash_back = 1;   /* (its drag frames' ghosts: the screen it closes to flashes once) */
 	if (!a || !a->screen) logm("apps: %s isn't here", app);
 	else {
@@ -466,9 +444,8 @@ void rossini_open(const char *app) {
 	}
 }
 static int pk_want_ab, pk_want_rd, pk_want_pn;   /* the power button wanted by the player, by Listen, by Pink Noise */
-/* who can want it: Podcasts/Audiobooks' player, Read Along's Listen (2026-11-13), Pink Noise (2026-11-14); held while any does */
-/* since 2026-11-16 the button is held all the time (powermenu.c: its menu, two taps sleep); what a player wants decides
- * where its taps go: its sleep screen */
+/* The power button is held while awake (powermenu.c: one tap opens its menu, two taps sleep); when a player
+ * (Podcasts/Audiobooks, Read Along Listen, or Pink Noise) claims it, taps go to that player's sleep screen instead. */
 static void powerkey_any(void) { power_hold_sync(); }
 int power_player_wants(void) { return pk_want_ab || pk_want_rd || pk_want_pn; }
 int player_dozing(void) { return ab_dozing() || reader_dozing() || pinknoise_dozing(); }   /* (apps.h) */
@@ -481,11 +458,11 @@ void power_player_tap(void) {   /* (whose: Listen's, Pink Noise's or the player'
 	else if (pk_want_pn) pinknoise_power_key();
 	else ab_power_key();
 }
-/* `rossini sleep-sync [--force]`: the sync of a sleep-screen wake (sleepscreen.c: 00, 06, 12 and 18 o'clock; the user,
- * 2026-11-09: "it should update the calendar and todo list as well during those times"), before Today is drawn. Wi-Fi
- * on if it was off, ensureConnection, up to WAKE_WIFI_S for wifid to connect (sleepscreen.c's abortSuspend wakes it), the calendars (agenda_sync_wait) and the To-do
- * (the Python apps' own syncs, pyapp_sync_wait: only while still asleep), Wi-Fi off
- * again only if it was off. No window. Exit 0 synced (both, or what is set up), 1 not all of it, 2 no Wi-Fi, 3 awake. */
+/* `rossini sleep-sync [--force]`: periodic sync during a sleep-screen wake (sleepscreen.c: 00, 06, 12, 18 o'clock)
+ * before redrawing the sleep screen. Turns Wi-Fi on if it was off, waits up to WAKE_WIFI_S for wifid to connect
+ * (sleepscreen.c's abortSuspend wakes it), runs Python apps' syncs (pyapp_sync_wait) and the active sleep face's sync
+ * while still asleep, then restores Wi-Fi if we turned it on. No window.
+ * Exit 0 synced, 1 partial failure, 2 no Wi-Fi, 3 awake. */
 #define WAKE_WIFI_S 100   /* (past powerd's countdown, ~70-85 s after the wake: see the wait's comment) */
 static int sleep_sync(int argc, char **argv) {
 	int force = argc > 2 && !strcmp(argv[2], "--force");
@@ -503,11 +480,10 @@ static int sleep_sync(int argc, char **argv) {
 	if (was == 0 && wifi_mode_held()) { logm("sleep-sync: none: %s holds Wi-Fi off", wifi_mode_held()); return 0; }
 	if (was == 0) system("lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null");
 	/* asleep, wifid stays suspended: it suspends on powerd's readyToSuspend and wakes only on resuming or
-	 * notReadyToSuspend (strings in /usr/sbin/wifid), and an alarm's wake (wakeupFromSuspend, still in screenSaver)
-	 * sends neither: 40 s of waiting never connected, nor did ensureConnection wifi or the radio off and on
-	 * (2026-11-09; while it's suspended even reading cmState fails, "a different type"). So the wait spans powerd's
-	 * countdown (~60 s after the wake), which sleepscreen.c answers with abortSuspend while this runs: powerd sends
-	 * notReadyToSuspend, wifid wakes and connects (~3 s). */
+	 * notReadyToSuspend (strings in /usr/sbin/wifid). An alarm wake (wakeupFromSuspend, still in screenSaver) sends
+	 * neither, so ensureConnection or toggling wirelessEnable won't connect (and reading cmState fails with "a
+	 * different type"). Wait through powerd's countdown (~60 s after the wake), which sleepscreen.c answers with
+	 * abortSuspend while this runs: powerd then sends notReadyToSuspend and wifid wakes and connects (~3 s). */
 	char cm[32] = "", seen[160] = "";
 	for (int i = 0; i < WAKE_WIFI_S * 2 && !up; i++) {
 		char was_cm[32];
@@ -546,12 +522,12 @@ static int sleep_sync(int argc, char **argv) {
 	if (was == 0) system("lipc-set-prop com.lab126.cmd wirelessEnable 0 2>/dev/null");
 	return !up ? 2 : (todo == 0 || face == 0) ? 1 : 0;
 }
-/* What the command line names: an app (APPS), one of Apps' own (OPENS: Apps, then rossini_open's), or a deep link, a
- * screen further in (reachable over SSH and by `rossini shot`, for screenshots):
+/* What the command line names: an app (APPS), one of Apps' own (OPENS: Apps, then rossini_open's), or a deep link to a
+ * screen further in (reachable over SSH and `rossini shot`):
  *   storytime:new, storytime:pick (New story; its book picker over that), storytime:story:ID (a story's page),
  *   storytime:read:ID (that story opened in the Reader); photos:album:ID[:N] (that album; its picture N);
- *   apps:status (Apps with the quick-settings panel; apps:light: its name until 2026-11-10), apps:utilities (the
- *   folder), apps:info:ID (an app's Settings) */
+ *   apps:status / apps:light (Apps with the quick-settings panel), apps:utilities / apps:settings (Settings folder),
+ *   apps:experiments (Experiments folder), apps:info:ID (an app's Settings) */
 int prog_start_parse(const char *app, Start *st) {
 	static const char *OPENS[] = {"journal", "wordmark", "resume"};   /* (resume: the last played, playing) */
 	memset(st, 0, sizeof(*st));
@@ -585,13 +561,11 @@ void prog_start_push(const Start *st) {
 	light_restore_stale();   /* (a dim an earlier run of the app left: the light back first) */
 	push(st->first);
 	if (st->open) rossini_open(st->open);
-	/* back where a deploy found it (tools/deploy-rossini.sh: the app in front, and ROSSINI_RESUME the screen on top;
-	 * the user, 2026-11-13: "after a deploy, get back to the same screen/state"): the player, if it still has its
-	 * book or episode */
+	/* restore state after a deploy (tools/deploy-rossini.sh passes ROSSINI_RESUME for the screen on top): reopen the
+	 * player if it still has a loaded book or episode */
 	const char *rs_ = getenv("ROSSINI_RESUME");
 	if (rs_ && (!strcmp(rs_, "audiobook") || !strcmp(rs_, "podcast_sleep")) && ab_now()) push(&audiobook_screen);
-	/* … and what was playing as the deploy closed us plays again (2026-11-15, the user: "a deploy should pause any
-	 * running audio, relaunch at the same place … and restart the audio"): the last played, in its player */
+	/* if audio was playing before the deploy closed us, resume it in its player */
 	const char *rp = getenv("ROSSINI_RESUME_PLAY");
 	if (rp && *rp == '1') {
 		unsetenv("ROSSINI_RESUME_PLAY");   /* (not for our children) */
@@ -604,8 +578,8 @@ void prog_start_push(const Start *st) {
 	else if (st->st) push(&storytime_new_screen);
 	if (st->st == 2) push(&storytime_pick_screen);
 }
-/* a helper program we can run: a file with an x bit. Not access(X_OK): the Oasis 3's storage (Amazon's fsp, a FUSE
- * layer) answers it EACCES for every file, though they run (2026-11-14: "No player on this Kindle" with rossini-play there) */
+/* a helper program we can run: a regular file with an x bit. Not access(X_OK): on the Oasis 3, Amazon's fsp FUSE
+ * storage returns EACCES for every file even though exec succeeds */
 static int runnable(const char *p) {
 	struct stat s;
 	return stat(p, &s) == 0 && S_ISREG(s.st_mode) && (s.st_mode & 0111);
@@ -663,7 +637,7 @@ static void open_youtube(void) {   /* (Audiobooks › + › Search YouTube) the 
 	if (s) pyapp_push_at(s, "");
 	else toast("YouTube isn't on this Kindle");
 }
-/* a recording and the Agent (2026-12-05, transcript.c): the players' AI button opens the Agent's new chat about it (one app
+/* a recording and the Agent (transcript.c): the players' AI button opens the Agent's new chat about it (one app
  * at a time: the player's app closes); a time tapped in its answers, or its Listen ›, opens the player there */
 static void audio_ai(const char *dir, const char *title) {
 	rossini_close_app();
@@ -685,18 +659,18 @@ static void listen_at(const char *dir, double s) {
 }
 void prog_setup_late(void) {
 	audiobooks_ai = audio_ai, agent_listen_at = listen_at;
-	audiobooks_localsend = localsend_audiobooks;   /* (Audiobooks › + › From the LocalSend app; 2026-12-08) */
-	audiobooks_youtube = open_youtube;   /* (Audiobooks › +: YouTube, the Kindle's own network; 2026-12-03) */
+	audiobooks_localsend = localsend_audiobooks;   /* (Audiobooks › + › From the LocalSend app) */
+	audiobooks_youtube = open_youtube;   /* (Audiobooks › +: YouTube, the Kindle's own network) */
 	audiobooks_ownnet = ownnet_onoff, audiobooks_ownnet_state = ownnet_state;
 	screensaver_photos = pyapp_screen("photos");   /* (Screensaver › Photo picks one in Photos; NULL: not installed) */
 	calsync_setup();   /* (the sync arrows, left of the Wi-Fi icon, on a Python app's screen that asks for them) */
 	prog_goto = pyapp_goto;   /* (`shot quizme+qdeck`: a Python app's own screens) */
-	header_is_close = closes_app;   /* (the Wi-Fi arcs on every screen since 2026-11-10: wifi_icon_visible stays NULL) */
+	header_is_close = closes_app;   /* (wifi_icon_visible stays NULL so the Wi-Fi arcs appear on every screen) */
 	pop_root = root_to_apps;
 	ui_home = home_swipe;
 	awake_charger_hook = on_charger;
 	agent_online = wifi_online;
-	ssh_wake_file = NULL;   /* (SSH › Back on after sleep: gone, #61; shell.c sets it for Bitchit's) */
+	ssh_wake_file = NULL;   /* (unused on CyberSlate; shell.c sets it for Bitchit) */
 }
 extern Screen book_screen, book_sheet_screen, agent_more_screen, agent_speed_screen;
 Screen *prog_inner_screen(const char *n) {   /* `shot APP+NAME`: a screen further in, pushed over APP's */
@@ -724,8 +698,8 @@ Screen *prog_sleep_screen(const char **mode_) {   /* today, photo, none or a Pyt
 	const char *mode = *mode_;
 	if (!mode) mode = screensaver_mode();
 	Screen *s = !strcmp(mode, "photo") ? &sleepphoto_screen : !strcmp(mode, "none") ? &sleepblur_screen : NULL;
-	/* Today is Calendar's face; another Python app's (Bitcoin's Block Clock…) by its id: drawn by the app now, else its
-	 * kept one (pyapp.c; the user, 2026-11-29: sleep screens the agent can make), else Today */
+	/* Today is Calendar's sleep face; any other Python app's face is named by its id (drawn live or from its cached
+	 * frame via pyapp.c, falling back to Today if unavailable) */
 	if (!s && strcmp(mode, "today") && pyapp_name(mode) && !(s = pyapp_sleep_screen(mode)))
 		logm("sleepscreen: %s has no face to draw: Today instead", mode), mode = "today";
 	if (!s && !strcmp(mode, "today") && !(s = pyapp_sleep_screen(CAL_APP))) logm("sleepscreen: Today (%s) has no face to draw", CAL_APP);
@@ -744,7 +718,7 @@ void prog_tick(void) {
 	calsync_tick();      /* (the header's sync arrows, where an app asks for them) */
 	nightshift_tick();   /* (dark mode at the night's start and end: app_nightshift.c) */
 	srow_sync_tick();    /* (Apps' sync: on while an app is in front of it) */
-	wifi_need_tick();    /* (Wi-Fi off when nothing needs it: wifi_need.c, 2026-11-14) */
+	wifi_need_tick();    /* (Wi-Fi off when nothing needs it: wifi_need.c) */
 	piggyback_tick();    /* (Piggyback, if it is up: its network, its phone, its requests: piggyback.c) */
 	player_light_front();   /* (Playback Dimming given up under the control center or another screen: player_ui.h) */
 	call_tick();         /* (a call's helper that won't end after `end`: stopped, call.c) */
@@ -757,7 +731,7 @@ void prog_closed(void) { podcasts_quit(); vault_shutdown(); }   /* (a background
 static int command(const char *app, int argc, char **argv) {   /* (children with no window) */
 	if (!strcmp(app, "web-config")) return web_config_main(argc, argv);   /* (Web Config's page, a child) */
 	if (!strcmp(app, "piggyback-serve")) return piggyback_serve_main(argc, argv);   /* (Piggyback's page, a child) */
-	if (!strcmp(app, "localsend-serve")) return localsend_serve_main(argc, argv);   /* (a LocalSend receiver: the spike, by hand) */
+	if (!strcmp(app, "localsend-serve")) return localsend_serve_main(argc, argv);   /* (LocalSend receiver helper) */
 	if (!strcmp(app, "cashu-receive-serve")) {
 		kapps_dir = env_or("KAPPS_DIR", prog_dir);
 		kapps_home = env_or("KAPPS_HOME", kapps_dir);
@@ -838,7 +812,7 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 		return radio_look_main(argc, argv);
 	}
 	if (!strcmp(app, "image-fit")) return image_fit_main(argc, argv);   /* (no window: a downloaded picture made ours, a child, as nobody) */
-	if (!strcmp(app, "ws-relay")) return ws_relay_main(argc, argv);    /* (no window: a Python app's WebSocket, a child, as nobody) */ /* (no window: a Python app's web request, a child, as nobody) */
+	if (!strcmp(app, "ws-relay")) return ws_relay_main(argc, argv);    /* (no window: a Python app's WebSocket, a child, as nobody) */
 	if (!strcmp(app, "abook-serve")) return abook_serve_main(argc, argv);
 	if (!strcmp(app, "abook-index")) {   /* (no window: Audiobooks' index of /mnt/us/audiobooks, in a child; abook.c) */
 		kapps_dir = env_or("KAPPS_DIR", prog_dir);

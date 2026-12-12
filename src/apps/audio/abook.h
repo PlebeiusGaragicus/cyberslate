@@ -1,7 +1,7 @@
 /*
- * abook.h — Audiobooks' books (abook.c, 2026-11-08; docs/proposal-audiobooks.md): what is in AUDIOBOOKS_DIR
- * (/mnt/us/audiobooks), named, timed and with covers. The slow part (tags, durations, covers) is `abook-index`, run in
- * a child; abook_load reads what it wrote, and each book's place.
+ * abook.h — Audiobooks' books (abook.c): what is in AUDIOBOOKS_DIR (/mnt/us/audiobooks), named, timed and with covers.
+ * The slow part (tags, durations, covers) is `abook-index`, run in a child; abook_load reads what it wrote, and each
+ * book's place.
  */
 #ifndef KAPPS_ABOOK_H
 #define KAPPS_ABOOK_H
@@ -19,7 +19,7 @@ typedef struct {
 	int file, finished;   /* the place (KAPPS_HOME/audiobooks/<id>.state): file, ms in it */
 	double at;
 	long when;        /* last played (0: never) */
-	AbChap *ch;       /* chapters inside its one file (Podcasts, 2026-11-11), by start; NULL/0: none */
+	AbChap *ch;       /* chapters inside its one file (Podcasts), by start; NULL/0: none */
 	int nch;
 } AbBook;
 
@@ -35,9 +35,9 @@ int abook_ext_ok(const char *path);    /* a file Audiobooks plays */
 int abook_index_main(int argc, char **argv);   /* `abook-index`: (re)build the index */
 int abook_serve_main(int argc, char **argv);   /* `abook-serve ROOT CODE [PORT]`: Add audiobooks' uploads (abook_serve.c) */
 
-/* Audiobooks' player (app_audiobooks.c) for another app: Podcasts (app_podcasts.c, 2026-11-08) plays an episode as a
- * book of one file. The host keeps the places and says what plays next; the player offers Smart Speed and Voice Boost
- * (Effects) and the host's Notes. */
+/* Audiobooks' player (app_audiobooks.c) for another app: Podcasts (app_podcasts.c) plays an episode as a book of one
+ * file. The host keeps the places and says what plays next; the player offers Smart Speed and Voice Boost (Effects) and
+ * the host's Notes. */
 typedef struct {
 	const char *name;                 /* the player's header ("Podcasts") */
 	const char *conf;                 /* its settings: KAPPS_HOME/config/CONF.conf (speed, volume, light, effects) */
@@ -67,7 +67,7 @@ enum { AB_HOT_MINI = 60, AB_HOT_MINI_PLAY = 61 };   /* ab_draw_now's: the player
 void ab_use(const AbHost *h);         /* the app opening: its host (NULL: Audiobooks), its settings */
 void ab_play(const AbBook *b);        /* B (copied) playing from its place */
 void ab_cue(const AbBook *b);         /* B (copied) in the player, not playing: its pill offers ▶ */
-void ab_play_at(const AbBook *b, int file, double ms);   /* a Journal bookmark: B from FILE at MS, the way back kept; the player */
+void ab_play_at(const AbBook *b, int file, double ms);   /* jump to FILE at MS in B (e.g. bookmark/transcript), keeping return target */
 int ab_dozing(void);                  /* the sleep screen (podcast sleep) is up */
 void ab_power_key(void);              /* a tap of the power button (rossini): the sleep screen in, or out */
 void ab_sleep_kindle(const char *why);   /* the Kindle sleeps (awake_sleep: "audiobooks: WHY: the Kindle sleeps") */
@@ -82,21 +82,21 @@ int ab_tick_ms(void);                 /* a player screen's tick_ms now: 0 (1 s),
 void ab_draw_now(const char *title);   /* after the header TITLE: the book in the player, centred in the header (clear of TITLE) */
 double ab_saved_now(void);            /* Smart Speed's ms left out of the book in the player since it opened */
 
-/* Audiobooks › + (2026-12-03, docs/proposal-youtube-audio.md): where books come from besides Wi-Fi, by hooks the system
- * sets (NULL: not offered). The Kindle's own network (ownnet.c): state -1 failed (why), 0 off, 1 starting, 2 up */
+/* Audiobooks › +: where books come from besides Wi-Fi, by hooks the system sets (NULL: not offered). The Kindle's own
+ * network (ownnet.c): state -1 failed (why), 0 off, 1 starting, 2 up */
 typedef struct AbNet { int state; char ssid[64], psk[32], ip[64], why[200]; } AbNet;
 extern void (*audiobooks_youtube)(void);            /* YouTube's search (the Python app `youtube`) over the library */
 extern void (*audiobooks_localsend)(void);          /* the LocalSend card, audio only (localsend.c): files from a phone's LocalSend app */
 extern void (*audiobooks_ownnet)(int on);           /* the Kindle's own network: started (1), stopped (0) */
 extern const AbNet *(*audiobooks_ownnet_state)(void);
 void audiobooks_added(void);          /* (pyapp.c's add_audiobook) a book came in: the library looks again */
-/* the AI button (2026-12-05): the Agent about the recording in the player, its transcript (DIR, transcript.c) begun:
- * the CyberSlate's (cyberslate.c: this app closes, the Agent's new chat opens); NULL: no button */
+/* the AI button: the Agent about the recording in the player, its transcript (DIR, transcript.c) begun: the CyberSlate's
+ * (cyberslate.c: this app closes, the Agent's new chat opens); NULL: no button */
 extern void (*audiobooks_ai)(const char *dir, const char *title);
 /* (apps.h's open-at, by time) book ID from S seconds of the whole; the player shown. NULL ok, else why not */
 const char *audiobooks_open_at_s(const char *id, double s);
 int ab_play_at_s(const AbBook *b, double s);   /* B from S seconds of the whole (its file found), the way back kept */
-/* the Agent's picker, Listening (2026-12-05): the recordings on the Kindle, and one's transcript folder made */
+/* the Agent's picker, Listening: the recordings on the Kindle, and one's transcript folder made */
 void audio_recordings(void (*add)(const char *key, const char *title, const char *sub, long when));
 int audio_transcript_dir(const char *key, char *dir, size_t n);
 

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-tools/bookmark-note-test.py — a bookmark's note from the awake player (2026-11-13), on the Mac: rossini-host apps with a
-last played (a seed episode); the headphones' Play opens it in Podcasts' player; its bookmark + makes the bookmark (in the player's own marks file, nothing to
-Journal, which files it as it opens) and opens the card; Add a note opens the field (paused while it's typed, if it played); typed and saved, the
-note is on that bookmark in journal.jsonl and the card is gone. Then another bookmark: its card's trash tapped once
-keeps it ("Delete?"), twice takes it out of Journal and the player's own list. Usage: python3 -I tools/bookmark-note-test.py [BUILD_DIR/rossini-host]
+tools/bookmark-note-test.py — a bookmark's note from the awake player, on the Mac: rossini-host apps with a last played
+(a seed episode); the headphones' Play opens it in Podcasts' player; its bookmark + makes the bookmark in the player's
+own marks file (nothing handed to Journal) and opens the card; Add a note opens the field (paused while it's typed, if
+it played); typed and saved, the note is on that bookmark in the player's marks file and the card is gone. Then another
+bookmark: its card's trash opens a confirm card whose Delete takes it out of the player's list, and Podcasts' Bookmarks
+tab × deletes via a confirm card too. Usage: python3 -I tools/bookmark-note-test.py [BUILD_DIR/rossini-host]
 """
 import json, os, shutil, subprocess, sys, tempfile, time
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))

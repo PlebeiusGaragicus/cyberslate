@@ -1,9 +1,5 @@
 """
-assets.py — the files an app is built with that its agent fetched from the web (2026-12-01).
-
-The user: "we aren't able to pull down real image assets from online.. I'd really like this capability... I do think
-that a coding agent should be able to do this. Images would be fine. I understand [not] pulling down and installing
-python packages, etc.. but images and data would help."
+assets.py — web-fetched images and data files an app is built with.
 
 The agent's tool `download` puts pictures and data files into the app's own folder (/app/assets/…), where the app
 finds them at `self.app.folder`. What it may keep:

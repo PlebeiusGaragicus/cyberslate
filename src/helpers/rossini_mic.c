@@ -1,6 +1,6 @@
 /*
- * rossini_mic.c → rossini/bin/rossini-mic (2026-11-28, docs/plan-bt-mic.md): a Bluetooth headset's microphone,
- * recorded: Journal's voice memos (slate's App.record, pyapp.c) and dictation (dictate.c).
+ * rossini_mic.c → rossini/bin/rossini-mic: a Bluetooth headset's microphone, recorded for Journal's voice memos
+ * (slate's App.record, pyapp.c) and dictation (dictate.c).
  *
  *   rossini-mic record OUT.wav|@FD [MAX_S [COPY.wav|@FD2]]   the app's: lines out on stdout, `stop` (or EOF) on stdin
  *       ends it. The WAV is written as it records (live_*, below): at most 2 s of it lost to a power cut, nothing to
@@ -10,9 +10,9 @@
  *            bands, 0–99, every 0.18 s: mic_wave.h) · `time S` (seconds recorded, once a second) · `done S` (OUT.wav whole) · `err TEXT`
  *            (nothing recorded)
  *   rossini-mic rec OUT.wav SECONDS [ADDR]   by hand (tools/hfp-lab.sh mic): the same, for SECONDS
- *   rossini-mic clean IN.wav OUT.wav   a memo from before the cleaning (2026-11-28 19:40) through it
- *   rossini-mic live IN.wav OUT.wav    the lab's: a 16 kHz WAV through `record`'s processing, as if it came from the air
- *   rossini-mic raw OUT.raw SECONDS [HZ [SNAP]]   the lab's (tools/hfp-lab.sh raw): the packets as the driver gives them
+ *   rossini-mic clean IN.wav OUT.wav   run noise suppression and levelling over an existing WAV
+ *   rossini-mic live IN.wav OUT.wav    offline: a 16 kHz WAV through `record`'s processing, as if it came from the air
+ *   rossini-mic raw OUT.raw SECONDS [HZ [SNAP]]   diagnostic (tools/hfp-lab.sh raw): the packets as the driver gives them
  *       (32 bytes each), no beeps; HZ > 0: a steady tone of that pitch goes to the headset meanwhile (its echo in the
  *       mic is a signal whose phase shows any slip between packets); SNAP: the driver keeps that many interrupts'
  *       SRAM (/proc/rossini_sco_snap)
@@ -20,15 +20,14 @@
  * Needs our Bluetooth stack (rossini/btstack.sh: btmanagerd with rossini-hfp.so, /dev/rossini_sco) and the headset
  * connected over Hands-Free (the address: the last "conn 3" in /var/tmp/rossini-hfp.log). It suspends A2DP (the
  * headset sends nothing on SCO while a stream is started), opens SCO, beeps once the headset's microphone sends
- * (sco_session.c), records, beeps twice and
- * closes SCO again (never left open: connsys would replay the last packets as a loud buzz). The air is mSBC when the
- * headset has it (16 kHz, a 7 kHz band: msbc.c) and CVSD otherwise (cvsd.c: a 3.4 kHz band, kept at 16 kHz all the same:
- * the players and the transcriber take either as it is).
- * The first 0.38 s go (the start beep comes back through the headset's mic; `rec`: 0.6 s); packets the chip marks bad are concealed
- * (the last good one again, fading); then the rumble comes out (a high-pass at ~150 Hz), the level goes up (+36 dB at
- * most: quiet headset mics like the OpenMove and Beats Studio Pro sit 30–40 dB below full scale), RNNoise takes the hiss out (memo_clean.c, `record`'s 16 kHz
- * only: it brought the noise between words from 14 to 35 dB under the voice on the 19:25 memo) and the peak goes to
- * -1 dBFS.
+ * (sco_session.c), records, beeps twice and closes SCO again (never left open: connsys would replay the last packets
+ * as a loud buzz). The air is mSBC when the headset has it (16 kHz, a 7 kHz band: msbc.c) and CVSD otherwise (cvsd.c:
+ * a 3.4 kHz band, kept at 16 kHz all the same: the players and the transcriber take either as it is).
+ * The first 0.38 s go (the start beep comes back through the headset's mic; `rec`: 0.6 s); packets the chip marks bad
+ * are concealed (the last good one again, fading); then the rumble comes out (a high-pass at ~150 Hz), the level goes
+ * up (+36 dB at most: quiet headset mics like the OpenMove and Beats Studio Pro sit 30–40 dB below full scale),
+ * RNNoise takes the hiss out (memo_clean.c, `record`'s 16 kHz only: brings noise between words from ~14 to ~35 dB
+ * under speech) and the peak goes to -1 dBFS.
  * Lines go out with write() only (no stdio data symbols: the glibc helpers' rule, tools/build-rossini.sh).
  */
 #define _GNU_SOURCE
@@ -83,8 +82,8 @@ static double finish(const char *tmp, const char *out, int rate)
 	long long n = 0, k = 0, skip = (long long)(skip_s * rate);
 	uint8_t h[44];
 	char midp[1100], part[1100];
-	/* (MIC_NO_CLEAN: dictation's, which wants its words soon: the cleaning takes a third of the recording's length and
-	 * changes nothing in a transcript, 2026-11-30) */
+	/* (MIC_NO_CLEAN: dictation skips RNNoise, which takes ~1/3 of the recording's length and doesn't improve
+	 * transcription) */
 	MemoClean *mc = rate == 16000 && !getenv("MIC_NO_CLEAN") ? memo_clean_new() : NULL;
 
 	if (in < 0)
@@ -158,25 +157,21 @@ bad:
 	return -1;
 }
 
-/* ---- live: what `record` writes as it records (2026-11-30, the user: "Saving should be **instant** because it should
- * always be saving … even if we run out of power, we'll never lose any audio") ----------------------------------------
- * Until then `record` kept the raw samples and made the memo after Stop in passes over them (finish): a third of its
- * length (101 s after a 4:47 memo), and SIGTERM or a power cut lost it all. Now each packet goes through as it comes:
- * the high-pass, a gain that only comes down (the peak held at -6 dBFS before RNNoise, as finish's pass 1 did over
- * the whole memo; back up 0.5 dB a second after a loud sound), RNNoise, up to about -1 dBFS; the WAV's header says how much
- * there is and the file goes to the disk every 2 s, so a cut loses at most that; Stop closes it. */
+/* ---- live: what `record` writes as it records ----------------------------------------------------------------------
+ * Each packet is processed and written as it arrives so Stop is instant and a power cut loses at most LV_SYNC_S (2 s):
+ * 150 Hz high-pass, envelope-driven AGC with a soft limiter at -6 dBFS before RNNoise, RNNoise, and post-gain to
+ * about -1 dBFS. The WAV header is updated and synced to disk every LV_SYNC_S seconds; Stop flushes and closes it. */
 #define LV_TARGET 16384.0	/* the peak before the cleaning: -6 dBFS (room for what RNNoise does) */
 #define LV_KNEE (0.85 * LV_TARGET)	/* soft-limiter knee before RNNoise; tanh bends smoothly toward LV_TARGET */
 #define LV_HEAD (LV_TARGET - LV_KNEE)
 #define LV_ENV_TARGET (0.20 * LV_TARGET)	/* ~30 ms envelope target for AGC: ignores brief earcup button clicks */
 #define LV_ENV_ALPHA 0.00208116	/* 1 - exp(-1 / (0.030 * 16000)): 30 ms absolute envelope */
 #define LV_ATTACK 0.99956817	/* 10^(-60 / (20 * 16000)): -60 dB/s gain reduction on sustained loud speech */
-#define LV_POST 1.6		/* after it: to about -1 dBFS (RNNoise lifts some peaks: a 5:46 memo through it, 2026-11-30) */
+#define LV_POST 1.6		/* post-gain to about -1 dBFS (below 2x because RNNoise lifts some peaks) */
 #define LV_RELEASE 1.00000720	/* 10^(1.0 / (20 * 16000)): +1.0 dB/s gain recovery */
 #define LV_SYNC_S 2.0
-/* With a copy (2026-12-04, the user: "keep the raw audio for use in transcription" and a cleaned one "just for my
- * listening"): OUT gets the voice levelled but not cleaned (the transcriber does better with it: docs/eval-2026-12-04-
- * voice-isolation.md), the copy FD2 the same through RNNoise, both at the same level */
+/* With a copy: OUT gets the voice levelled but not cleaned (transcription is more accurate on uncleaned audio), and
+ * the copy FD2 gets the same audio through RNNoise for listening, both at the same level. */
 typedef struct {
 	int fd, fd2;		/* the memo; its cleaned copy (-1: none: the memo itself is cleaned, unless MIC_NO_CLEAN) */
 	MemoClean *mc;
@@ -248,8 +243,8 @@ static int live_feed(Live *L, const int16_t *pcm, size_t m)
 		L->x1 = pcm[i];
 		if (L->in++ < L->skip)	/* (the start beep, back through the headset's mic) */
 			continue;
-		/* Envelope-driven AGC (~30 ms) ignores brief earcup button clicks (2–10 ms) that used to slam L->gain
-		 * down for 10–15 s; sustained loud speech pulls gain down at -60 dB/s while the soft-knee limiter
+		/* Envelope-driven AGC (~30 ms) ignores brief earcup button clicks (2–10 ms) that would otherwise pull
+		 * L->gain down for 10–15 s; sustained loud speech pulls gain down at -60 dB/s while the soft-knee limiter
 		 * keeps instantaneous peaks (clicks, plosives) smoothly under LV_TARGET before RNNoise. */
 		L->env += LV_ENV_ALPHA * (fabs(L->y1) - L->env);
 		if (L->env * L->gain > LV_ENV_TARGET) {
@@ -401,9 +396,8 @@ static int record(const char *out, double max_s, const char *copy)
 		}
 	}
 	n = live_end(&L);
-	/* `done` at once: the memo is whole and closed. The end beeps and the headset's close
-	 * come after it (2026-11-30: they were before it, and the app showed "Saving…" for 2–4 s over a memo already
-	 * saved); whoever opens the call audio next waits for this to finish (sco_session.c's lock) */
+	/* Emit `done` as soon as the WAV is closed so the UI doesn't wait 2–4 s on the end beeps and SCO teardown; the
+	 * next call audio user waits for teardown to finish via sco_session.c's lock. */
 	if (valid && n > 0)
 		dprintf(1, "done %.1f\n", (double)n / 16000);
 	if (term)
@@ -464,7 +458,7 @@ static int rec(const char *out, double secs, const char *addr_arg)
 	sco_close(fd, addr);
 	dprintf(2, "rossini-mic: %lu packets, %lu valid, %s\n", packets, valid, rx.wide ? "mSBC" : "CVSD");
 	s = valid ? finish(tmp, out, 16000) : -1;
-	if (!getenv("MIC_KEEP_RAW"))	/* (the lab's: OUT.wav.raw, the 16 kHz samples before the levelling) */
+	if (!getenv("MIC_KEEP_RAW"))	/* (diagnostic: keep OUT.wav.raw, the 16 kHz samples before levelling) */
 		unlink(tmp);
 	if (s < 0) {
 		dprintf(2, "rossini-mic: nothing written\n");
@@ -474,7 +468,7 @@ static int rec(const char *out, double secs, const char *addr_arg)
 	return 0;
 }
 
-/* ---- raw: the lab's capture, with a tone out if asked ------------------------------------------------------------- */
+/* ---- raw: raw packet capture, with an optional tone out ---------------------------------------------------------- */
 static int raw(const char *out, double secs, double hz, int snap)
 {
 	char addr[18];
@@ -522,7 +516,7 @@ static int raw(const char *out, double secs, double hz, int snap)
 	return packets ? 0 : 1;
 }
 
-/* ---- clean: a memo recorded before the cleaning, through it again (its WAV replaced only when all went well) ------ */
+/* ---- clean: run noise suppression and levelling over an existing WAV (replaced atomically on success) ------------ */
 static int clean(const char *in, const char *out)
 {
 	uint8_t h[44];
@@ -555,7 +549,7 @@ static int clean(const char *in, const char *out)
 	return 0;
 }
 
-/* ---- live: the lab's: a 16 kHz WAV through what `record` does to each packet, in packet-sized pieces ---------------- */
+/* ---- live: run a 16 kHz WAV through `record`'s per-packet pipeline offline --------------------------------------- */
 static int live(const char *in, const char *out)
 {
 	uint8_t h[44];

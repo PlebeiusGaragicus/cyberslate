@@ -1,8 +1,7 @@
 /*
  * wnkit.c — White Noise on the Kindle Basic 2024 through MDK's C interface (crates/marmot-c, libmarmot_c.a, v0.14.0):
- * ONE MarmotClient for the life of the process, as the iOS and Android apps hold one MarmotKit runtime. It replaces
- * wn/wnd: wnd builds a fresh account session for every command and keeps ~3–4 MB of each, on the Kindle and on a Mac
- * alike (measured 2026-10-31); the subscriptions here are opened once.
+ * holds one MarmotClient for the life of the process (as the iOS and Android apps hold one MarmotKit runtime) and
+ * opens subscriptions once, avoiding the ~3–4 MB per-session overhead of building a fresh account session per command.
  *
  *   wnkit DATA_DIR RUN_DIR
  *
@@ -44,14 +43,13 @@
  * Files are replaced atomically (written to NAME.tmp, renamed). Fields have tabs and newlines turned into spaces;
  * TIME is Unix seconds. The log goes to stderr (wnkit.sh points it at /mnt/us/whitenoise/wnkit.txt); never a key.
  *
- * Getting messages out (2026-10-31: one sent while Wi-Fi was still coming up went to 0 relays and stayed there, the
- * screen none the wiser): sends are durable in MDK (marmot_send_text_with_client_token returns once it's stored) and
- * MDK retries them with a 1–60 s backoff. The net thread tells MDK when the network is back
- * (marmot_notify_connectivity_restored: the queued deliveries go at once) and, while there's an address but no
- * relay, catches up (which makes the pool connect) only when a relay answers a TCP connect, with backoff. On quit,
- * commands already in the FIFO are done first (a send just before ✕), then, if any of ours are still pending and
- * there's an address, it waits up to DRAIN_S for them (status "stopping"; wnkit.sh waits for it). MDK calls that
- * take ≥ 0.3 s are logged ("slow: …").
+ * Message delivery: sends are durable in MDK (marmot_send_text_with_client_token returns once stored) and MDK
+ * retries them with a 1–60 s backoff. Because a send queued while Wi-Fi is still coming up can stall with 0 relays,
+ * the net thread notifies MDK when connectivity returns (marmot_notify_connectivity_restored flushes queued
+ * deliveries immediately) and, while there's an address but no relay, triggers catch-up (which connects the pool)
+ * with backoff only when a relay answers a TCP connect. On quit, commands already in the FIFO run first (a send
+ * right before ✕), then if any messages are still pending and a relay is connected, it waits up to DRAIN_S for them
+ * (status "stopping"; wnkit.sh waits for it). MDK calls taking ≥ 0.3 s are logged ("slow: …").
  *
  * Threads: main (setup, then the commands), chats (the presented chat list subscription), conversation (the
  * followed chat's window subscription) and net (address + relay health). Subscriptions are only touched by their own
@@ -81,9 +79,9 @@
 
 #include "marmot.h"
 
-/* White Noise's own relays, as the iOS app uses them (AppContainerConfig.swift, 2026-10-31): the runtime runs on the
- * two operated relays; a new account's NIP-65 list adds three general-purpose relays; its relay lists are published
- * to (bootstrap) and its inbox is on the operated pair. The deployment adds MDK's public indexers for lookups. */
+/* White Noise's relays, matching the iOS app (AppContainerConfig.swift): the runtime runs on the two operated
+ * relays; a new account's NIP-65 list adds three general-purpose relays; its relay lists are published to
+ * (bootstrap) and its inbox is on the operated pair. The deployment adds MDK's public indexers for lookups. */
 static const char *SEED[] = {"wss://relay.eu.whitenoise.chat", "wss://relay.us.whitenoise.chat"};
 static const char *ACCOUNT_RELAYS[] = {"wss://relay.eu.whitenoise.chat", "wss://relay.us.whitenoise.chat",
 				       "wss://nos.lol", "wss://relay.primal.net", "wss://whitenoise.nostrdev.com"};
@@ -178,8 +176,7 @@ static double mono(void) {
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return t.tv_sec + t.tv_nsec / 1e9;
 }
-static void slow(const char *what, double t0) {   /* an MDK call that took long: logged (2026-10-31: "it's slow when Wi-Fi is
-						    * on but not connected": this shows which call) */
+static void slow(const char *what, double t0) {   /* log MDK calls that stall (e.g. when Wi-Fi is up without internet) */
 	double d = mono() - t0;
 	if (d >= 0.3) logf_("slow: %s took %.1f s", what, d);
 }
@@ -578,13 +575,11 @@ static void *conv_thread(void *arg) {
 }
 
 /* ---- the network: is there an address, are relays connected, are ours out ------------------------------------
- * The relay pool connects on its own, with backoff; a start before Wi-Fi was up (the Today page turns it on, the
- * screen opens 3 s later) left it backed off with a message queued. So: when the address comes, tell MDK
- * (notify_connectivity_restored: queued deliveries go now) and, while there's an address but no relay for 3 s,
- * catch up (that connects the pool): 3 s after the address, then 30, 60, 120, 300 s apart, and only if a White
- * Noise relay answers a TCP connect within 3 s. (Every 20 s regardless, the first version, made the app slow on
- * a Wi-Fi without internet, 2026-10-31: each catch-up waited out the network in MDK's account worker, which marking
- * read and sending queue behind.) When relays come back, tell MDK again. */
+ * The relay pool connects on its own with backoff; starting before Wi-Fi is up can leave it backed off while a
+ * message sits queued. When an address appears, notify MDK (notify_connectivity_restored flushes queued sends) and,
+ * while an address exists with no relay, run catch-up (which connects the pool) at 3 s, then 30, 60, 120, 300 s
+ * backoff — gated on a 3 s TCP probe to a White Noise relay so Wi-Fi without internet doesn't stall MDK's account
+ * worker behind timed-out catch-ups (blocking sends and mark-read). Notify MDK again once relays connect. */
 static int relay_reachable(void) {   /* a TCP connect to a seed relay's port 443 within 3 s (DNS first) */
 	for (int i = 0; i < NSEED; i++) {
 		const char *h = strstr(SEED[i], "://");
@@ -776,9 +771,9 @@ static int is_group(const char *g) {
 		if (!((*g >= '0' && *g <= '9') || (*g >= 'a' && *g <= 'f'))) return 0;
 	return 1;
 }
-/* what may wait on the network runs in its own thread, so the commands behind it don't (2026-10-31: on a Wi-Fi
- * without internet the Today page's `sync` took 10–27 s, and an `open` waited behind it: "it takes a long while to
- * load a chat"). quit waits for running jobs (≤ 10 s) before closing MDK. */
+/* Run potentially blocking network operations in detached threads so later commands (like `open`) don't stall behind
+ * a slow `sync` (which can take 10–27 s on Wi-Fi without internet). Quit waits up to 10 s for running jobs before
+ * closing MDK. */
 typedef struct { char what[16], acct[200], group[80]; } Job;
 static pthread_mutex_t jmu = PTHREAD_MUTEX_INITIALIZER;
 static int jobs;   /* running */
@@ -1013,8 +1008,8 @@ int main(int argc, char **argv) {
 		close(fd);
 	}
 	wipe(buf, sizeof(buf));
-	/* ours still on their way: give them DRAIN_S (the threads keep running), but only while a relay is connected: with
-	 * none, nothing can go, and waiting kept the next opening on "Starting…" for 29 s (2026-10-31) */
+	/* Give pending outgoing messages up to DRAIN_S while a relay is connected; with no relay nothing can be sent,
+	 * and waiting would stall the next opening on "Starting…". */
 	if (pending_total() > 0 && relays_up > 0) {
 		logf_("waiting up to %d s for %d message(s) of ours to reach a relay", DRAIN_S, pending_total());
 		marmot_notify_connectivity_restored(client);

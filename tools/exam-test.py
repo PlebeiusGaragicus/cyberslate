@@ -68,7 +68,7 @@ def main():
         s.tap(*AGAIN)
         if not wait_for(s, "exam: welcome, 3 theses", 20, 2):
             fails.append("Again brought no welcome"); print(s.logtext()[-1500:]); return
-        time.sleep(1.5)   # (the welcome said: the glyph shows only on the user's turn, since 2026-12-09)
+        time.sleep(1.5)   # (the welcome said: the glyph shows only on the user's turn)
         say()
         if not wait_for(s, "exam: the thesis chosen (5 words)"): fails.append("a said thesis wasn't taken"); return
         if not wait_for(s, "exam: your turn", 20, 9): fails.append("no question after a said thesis"); return

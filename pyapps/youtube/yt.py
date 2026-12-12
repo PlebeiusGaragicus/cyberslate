@@ -1,6 +1,6 @@
 """
 yt.py — YouTube without an account, NewPipe's way: its own app's API ("innertube"), asked as the apps ask it, no
-JavaScript (docs/proposal-youtube-audio.md). Only the requests and what is read from the answers: main.py sends them
+JavaScript. Only the requests and what is read from the answers: main.py sends them
 through app.https (the Kindle's Python has no ssl) and tools/youtube-test.py with urllib.
 
     search_request(query)            → a Request; parse_search(answer) → (videos, visitor id)
@@ -10,9 +10,9 @@ through app.https (the Kindle's Python has no ssl) and tools/youtube-test.py wit
     video_id(text)                   → the id in a link or a bare id, else ""
 
 YouTube changes what it answers every few months; yt-dlp follows it. When downloads stop working, see what yt-dlp asks
-now (`yt-dlp -v --print-traffic -F URL` on the Mac, with no JS runtime) and change CLIENT below to match. Checked
-2026-12-03 against yt-dlp 2026.11.23: the VISIONOS client with a visitor id gives whole audio files (IOS gives the
-first MB then 403; without a visitor id: "Sign in to confirm you're not a bot").
+now (`yt-dlp -v --print-traffic -F URL` on the Mac, with no JS runtime) and change CLIENT below to match. The VISIONOS
+client with a visitor id gives whole audio files (IOS gives the first MB then 403; without a visitor id: "Sign in to
+confirm you're not a bot").
 """
 import json
 import os

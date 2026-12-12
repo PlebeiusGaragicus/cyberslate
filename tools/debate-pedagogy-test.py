@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/debate-pedagogy-test.py — unit + end-to-end tap + screenshot tests for the Debate Pedagogy Upgrade
-(docs/research-debate-pedagogy.md, 2026-12-09):
+tools/debate-pedagogy-test.py — unit + end-to-end tap + screenshot tests for Debate's pedagogy guardrails:
   Part 1 (unit, pure Python):
     - stage.spoken_stream: strips Diagnose-Before-Speak header lines & SPEAK: prefix cleanly across chunks
     - skills.WALTON_SCHEMES / walton_hint_for: scheme lookup & Critical Questions
@@ -60,11 +59,11 @@ def test_unit():
     # Plain legacy speech untouched
     assert stage.spoken_stream("Tell me more about that.") == "Tell me more about that."
 
-    # Pipe-joined Diagnose-Before-Speak headers (caught on live Qwen4 MoE)
+    # Pipe-joined Diagnose-Before-Speak headers (emitted by Qwen4 MoE)
     ptags, pbody = skills.parse_diag_headers("STANCE: multiplist | SCORES: method=1 reflection=1 depth=1 calibration=1\n\nSPEAK: Fair point.")
     assert ptags.get("stance") == "multiplist" and "calibration=1" in ptags.get("scores", "") and pbody == "Fair point.", (ptags, pbody)
 
-    # Spoken step with 'toward neutral' (caught on live Qwen4 MoE)
+    # Spoken step with 'toward neutral' (emitted by Qwen4 MoE)
     sp_turn = spectrum.parse_turn("REFLECTED_FAIRLY: yes\nGAP_REACHED: direct\nSPEAK: Good point, I'll step one line toward neutral on that.", "Sam", ["Sam", "Human"])
     assert sp_turn.get("move") == 3, sp_turn
 
@@ -423,9 +422,7 @@ def run_e2e(host, shots):
                 os.makedirs(shots, exist_ok=True)
                 s.shot(os.path.join(shots, name + ".png"))
 
-        # Shared home dir across A, B, C, D so SkillStore accumulates across all 3 modes!
-        # Let's run A (Exam) first, keep its home, copy skills.json into B, C, D or reuse same home?
-        # Slate creates a temp home; we can copy debate/skills.json cleanly between runs to verify cross-session Home+SkillsScreen!
+        # Copy debate/skills.json between Slate's per-run temp homes so SkillStore accumulates across A, B, C, and D.
         accum_skills = None
 
         # ---- Test A: Structured Oral Exam + 4-pill Scorecard + Redo ----

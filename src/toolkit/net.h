@@ -11,8 +11,8 @@
 int net_ca_load(void);
 
 #include <signal.h>
-/* set from a signal handler (no SA_RESTART): the read or write it interrupts fails, as a timeout would. A relay that
- * keeps sending pings never times out a read: Mints' fetch sets it from SIGALRM, a hard limit a relay (2026-11-13) */
+/* Set from a signal handler (no SA_RESTART) to abort an in-progress read or write as a timeout (e.g. from SIGALRM
+ * to enforce a hard deadline against a peer that keeps sending keepalives/pings). */
 extern volatile sig_atomic_t net_abort;
 /* 1: every connection made from here on goes only to an address of the public internet: not this machine, a private
  * network (10/8, 172.16/12, 192.168/16, fc00::/7), a link's own, a carrier's or a VPN's inside (100.64/10). Checked on

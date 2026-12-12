@@ -1,5 +1,5 @@
 /*
- * latexml.c — an arXiv paper as a book for the Reader and BookChat (the Kindle Basic 2024's Papers, 2026-10-31).
+ * latexml.c — an arXiv paper as a book for the Reader and BookChat (used by Papers).
  *
  * arxiv.org/html/<id> is LaTeXML's HTML of the paper's LaTeX: <article class="ltx_document"> holding the abstract
  * (div.ltx_abstract), the sections (section.ltx_section / .ltx_appendix / .ltx_bibliography, subsections inside),
@@ -229,8 +229,8 @@ static char *tx_aside(Tx *t, const char *gs, const char *ge, int marks) {
 	tx_group(&u, gs, ge);
 	return sdone(&b);
 }
-/* render a group once into a buffer of its own, as T would carry on (looked at, then joined: rendering it twice,
- * once to look, made nested \frac exponential: the review, 2026-10-31) */
+/* render a group once into a buffer of its own, as T would carry on, so it can be inspected and then joined
+ * (rendering it twice would make nested \frac exponential) */
 static void tx_fork(Tx *t, Tx *u, S *b) {
 	*u = *t;
 	u->o = b, u->style = 0, u->outer_space = last_is_space(t);   /* (style 0: the buffer starts with its own mark) */
@@ -1227,7 +1227,7 @@ static void table_rows(P *g, XNode *x, int *rows) {   /* every <tr>, in order (x
 		else table_rows(g, k, rows);
 	}
 }
-static void tabular(P *g, XNode *n) {   /* a row each (until 2026-10-31 a 64-deep stack dropped a big table's first rows) */
+static void tabular(P *g, XNode *n) {   /* emit each <tr> recursively so large tables keep all rows */
 	bend(g);
 	int rows = 0;
 	table_rows(g, n, &rows);
@@ -1437,8 +1437,8 @@ static void walk_inline(P *g, XNode *n) {
 		if (f) mark(g, was);
 	}
 }
-/* the references stay in the Reader's book but not in paper.md (the user, 2026-10-31): 10–20% of a paper's tokens,
- * minutes of the first question's wait, and rarely what's asked about. LaTeXML always gives the bibliography its
+/* the references stay in the Reader's book but are omitted from paper.md: they are 10–20% of a paper's tokens,
+ * add minutes to the first question's wait, and are rarely asked about. LaTeXML always gives the bibliography its
  * class (section.ltx_bibliography), so it's found by that, not by its title. Its heading stays, with a note. */
 static void bib_left_out(P *g, size_t mark) {
 	bend(g);

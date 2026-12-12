@@ -1,5 +1,5 @@
 /*
- * playout.h — what a call's far end said, queued for the headset (rossini_duplex.c; 2026-12-02). The sound comes in
+ * playout.h — what a call's far end said, queued for the headset (rossini_duplex.c). The sound comes in
  * frames over a network that stalls and then delivers at once; it is played `lead` after it arrives so the next
  * frame is there when this one ends. No locks and no clock of its own: the caller holds its mutex and says the time.
  */

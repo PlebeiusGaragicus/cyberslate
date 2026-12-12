@@ -1,23 +1,16 @@
 /*
- * cover.c — Apps › Utilities › Cover (2026-11-29, the user: "a utility where we can specify if we're using a cover or
- * not. I don't, so I want it off by default. A magnetic uncover might not use a swipe-to-unlock and send us right into
- * the cyberslate.. if I have a cover, but if not I need it to stay asleep in my pocket"). Two choices, saved as
- * KAPPS_HOME/config/startup.conf "cover=on|off" (off when there's none):
+ * cover.c — Settings › Cover: magnetic sleep-cover toggle. Two choices, saved in KAPPS_HOME/config/startup.conf as
+ * "cover=on|off" (defaults to off):
  *
- *   No cover  the cover's magnet sensor off: the kernel's eink_hall `hall_enable` 0 (drivers/char/eink_hall.c: its
- *             open and close events, which powerd wakes and sleeps on, are dropped), so only the power button wakes
- *             the Kindle. (2026-11-29 09:03–09:45, walking with things in a pocket: ~35 wakes "by the cover opened",
- *             each with our lock up for 10 s and the Wi-Fi and Bluetooth chip powered up and down: NOTES.)
- *             The driver still arms its interrupt as a wake source at every suspend (hall_suspend), so a magnet may
- *             still wake the SoC; a wake that powerd puts down to the cover anyway (outOfScreenSaver 6) is put back
- *             to sleep at once, before the lock's 10 s.
- *   Cover     the sensor on (Amazon's default): opening the cover wakes the Kindle straight to where it was, the lock
- *             opened without a slide, a pattern or a PIN (a press of the power button still asks: Utilities ›
- *             Unlock); closing it puts the Kindle to sleep (powerd's own).
+ *   No cover  disables the cover magnet sensor via eink_hall `hall_enable` 0 (drivers/char/eink_hall.c drops open
+ *             and close events so stray magnets in a pocket or bag cannot wake the Kindle; only the power button
+ *             wakes it). Because hall_suspend still arms the wake interrupt at suspend, any outOfScreenSaver 6 wake
+ *             that powerd still attributes to the cover is sent straight back to sleep before the lock screen's 10 s.
+ *   Cover     enables the sensor (Amazon's default): opening the cover wakes straight to the last screen without
+ *             asking for the lock (power-button wakes still ask: Settings › Unlock); closing puts the Kindle to sleep.
  *
- * hall_enable is the kernel's, in RAM (1 at every power-on): written at the watcher's start (each power-on;
- * cyberslate.c's watch_started) and when the choice changes. Nothing on the root filesystem. The CyberSlate's only
- * (not in Bitchit's build: the PW4 keeps Amazon's cover behaviour).
+ * hall_enable is volatile kernel state (resets to 1 on every boot), so cover_apply writes it at watcher startup
+ * (cyberslate.c's watch_started) and whenever the setting changes. Writes nothing to the root filesystem.
  */
 #include <fcntl.h>
 #include <stdio.h>
@@ -53,15 +46,14 @@ void cover_woke(int src) {
 	unlink(HIBERNATED);
 	if (src != WAKE_COVER) return;
 	if (cover_on()) { lock_open("the cover opened (Settings › Cover)"); return; }
-	/* (2026-12-06 16:30: out of hibernation, a press of the power button came as outOfScreenSaver 6, and this put the
-	 * Kindle straight back to sleep. Out of a sleep that went to disk the number isn't trusted: the lock's own 10 s
-	 * put a wake nobody wanted back to sleep) */
+	/* out of hibernation, a power-button press can arrive as outOfScreenSaver 6; don't trust the wake source
+	 * after suspend-to-disk (an unintended wake still sleeps after the lock screen's 10 s) */
 	if (disk) { logm("cover: outOfScreenSaver 6 out of hibernation, and No cover: taken as the power button"); return; }
 	logm("cover: a wake by the magnet sensor, and Settings › Cover says No cover: back to sleep");
 	player_sleep_kindle();
 }
 
-/* ---- Apps › Utilities › Cover ---------------------------------------------------------------------------------------- */
+/* ---- Settings › Cover ----------------------------------------------------------------------------------------------- */
 void icon_cover(double cx, double cy, double s, int g) {   /* the Kindle, its cover open to the left */
 	round_frame(cx - s * 0.08, cy - s * 0.38, s * 0.44, s * 0.76, s * 0.07, s * 0.07, g);
 	line(cx - s * 0.08, cy - s * 0.38, cx - s * 0.40, cy - s * 0.28, s * 0.07, g);

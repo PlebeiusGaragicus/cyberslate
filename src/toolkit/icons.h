@@ -23,17 +23,17 @@ void icon_chat(double cx, double cy, double s, int g);
 void icon_bubble(double cx, double cy, double s, int g);
 void icon_speaking_head(double cx, double cy, double s, int g);   /* (the Reader: Read Along, 🗣️) */
 void icon_agent(double cx, double cy, double s, int g);           /* the Agent: a speech bubble with a spark */
-void icon_bot_head(double cx, double cy, double s, int g);        /* (the Reader: BookChat) */   /* (the Kindle Basic 2024's Today page: Chat, no book) */
+void icon_bot_head(double cx, double cy, double s, int g);        /* alias for icon_agent (Reader: BookChat) */
 /* BookChat's tool calls: read (an open book), grep (a magnifier), search (a magnifier with a sparkle: ranked),
  * ls (a list); anything else a dot */
 void icon_tool(const char *name, double cx, double cy, double s, int g);
 void icon_tree(double cx, double cy, double s, int g);
 void icon_backup(double cx, double cy, double s, int g);
 void icon_calendar(double cx, double cy, double s, int g);
-void icon_news(double cx, double cy, double s, int g);     /* (the Kindle Basic 2024's Today page) */
+void icon_news(double cx, double cy, double s, int g);     /* newspaper (Today) */
 void icon_brain(double cx, double cy, double s, int g);    /* a brain (the Agent's thinking, under its box); on white */
 void icon_trash(double cx, double cy, double s, int g);    /* a small bin (a delete: the header's "trash", a card's) */
-void icon_paper(double cx, double cy, double s, int g);    /* a paper (Papers on the Kindle Basic 2024; BookChat's papers) */
+void icon_paper(double cx, double cy, double s, int g);    /* a paper (Papers) */
 void icon_nostr(double cx, double cy, double s, int g);
 /* status bar */
 void icon_sun(double cx, double cy, double s, int g);

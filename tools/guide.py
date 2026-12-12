@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 tools/guide.py — the user's guide, a page an app, written by a script that drives the CyberSlate on the Mac
-(2026-11-15: rossini-host on tools/shots-seed's invented home, a fixed clock: no Kindle, no one's own data, the same
-pictures every run).
+(rossini-host on tools/shots-seed's invented home, a fixed clock: no Kindle, no one's own data, the same pictures every
+run).
 
     python3 -I tools/guide.py [--host BIN] [--check] APP…       APP: a file docs/guide/src/APP.md
 
@@ -38,7 +38,7 @@ def build(app, host, check):
         ok = s.sleep_shot(sleep, full) if sleep else s.press_shot(press[0], press[1], full) if press else s.shot(full)
         if not ok: sys.exit(f"guide.py: {app}: no picture for {name}")
         dst = f"{imgdir}/{app}-{name}.png"
-        subprocess.run(["sips", "--resampleWidth", "536", full, "--out", dst], capture_output=True)   # (536 x 724, as bot.md's)
+        subprocess.run(["sips", "--resampleWidth", "536", full, "--out", dst], capture_output=True)   # (536 x 724)
         os.remove(full)
         made.append(f"{app}-{name}.png")
 

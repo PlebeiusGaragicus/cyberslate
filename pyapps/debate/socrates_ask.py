@@ -1,5 +1,5 @@
 """
-socrates_ask.py — 'Ask Socrates' (+ New Scenario) voice-first alignment & Scenario builder (2026-12-09).
+socrates_ask.py — 'Ask Socrates' (+ New Scenario) voice-first alignment & Scenario builder.
 
 Mirrors Academy's AskScreen: hold the voice glyph and tell Socrates what room, oral board, protocol
 station, or classical question you want to practice ("Olive Garden hostess at a quiet booth",

@@ -1,6 +1,6 @@
 """
-caldav.py — one two-way sync of the To-do's list with a CalDAV collection of VTODOs (the user's Radicale, so the same
-list is in iPhone Reminders). The app's own since 2026-11-29 (todo_sync.c until then; the same rules, the same files).
+caldav.py — one two-way sync of the To-do's list with a CalDAV collection of VTODOs (e.g. Radicale, so the same
+list appears in iPhone Reminders).
 
 sync(store, url, synced_on) is a generator: it yields each request ({"method", "url", "headers", "body"}) and is sent
 back the answer (.status, 0 = none came; .data; .headers; .refused), so the app runs it through app.https (rossini's
@@ -185,7 +185,7 @@ def compact(ymd): return ymd.replace("-", "")
 
 
 def remind_utc(t):
-    """An item's due day and remind time (local) as a UTC stamp (20261130T190000Z), or "" when it has no time."""
+    """An item's due day and remind time (local) as a UTC stamp (YYYYMMDDTHHMMSSZ), or "" when it has no time."""
     import time as _t
     r = t.get("remind", "")
     if not t.get("due") or len(r) != 5: return ""

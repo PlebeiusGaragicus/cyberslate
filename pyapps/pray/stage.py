@@ -1,5 +1,5 @@
 """
-stage.py — Contemplative spoken stage for Pray (adapted from Debate's stage.py, self-contained).
+stage.py — Contemplative spoken stage for Pray (self-contained).
 
 One speaker's words at a time, generous e-ink margins, the sentence being spoken underlined,
 automatic page turns as the voice progresses, Studio VoiceOver prefetching sentence-by-sentence

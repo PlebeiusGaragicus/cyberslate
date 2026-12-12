@@ -1,15 +1,14 @@
 """
 Bitcoin — the Block Clock (docs/guide/blockclock.md): Bitcoin's newest block height in outlined digits, its price in
 dollars (the thousands a small gap, not a comma), how many sats a dollar buys, and the price's past years as a black
-mountain filling the bottom (no axes, no labels). Python since 2026-11-29, pixel for pixel what app_blockclock.c drew
-(git history has it; that file stays for Bitchit's build only). Also a sleep face (slate's App(sleep=…)): Apps ›
+mountain filling the bottom (no axes, no labels). Also a sleep face (slate's App(sleep=…)): Apps ›
 Utilities › Screensaver › Block Clock draws Face as the Kindle sleeps, and its four wakes a day fetch the numbers first
 (sleep_sync). The example of an app with settings (kit.Settings), a sleep face and its own fetches, typed
 throughout: read Data and BitcoinSettings first.
 
 Data:   KAPPS_HOME/cache/blockclock/: stats ("HEIGHT USD EPOCH", what the last fetch got), prices.txt ("EPOCH USD" a
-        line, one close a day, the lookback's days, oldest first). The network is the app's own (app.https, since
-        2026-11-29; blockclock-fetch.sh run as root until then): mempool.space's /blocks/tip/height and /v1/prices,
+        line, one close a day, the lookback's days, oldest first). The network is the app's own (app.https):
+        mempool.space's /blocks/tip/height and /v1/prices,
         and /v1/historical-price (hist.json, the daily history, ~800 KB). settings.conf's api= names another mempool
         (your own node's), https://mempool.space/api by default.
 Fetch:  only when the numbers are over 5 hours old (on opening, or while open) or Refresh is tapped: then Wi-Fi on if
@@ -349,9 +348,9 @@ class Main(Screen):
         for i in range(n): xy += [self.pt_x(i), self.pt_y(i)]
         d.polygon(xy + [DW, DH], BLACK)
 
-    def num_top(self) -> float: return 222 + 5 + 3   # (the held day's band: under the height's outline. app_blockclock.c's began
-    # at the price's ascent, 382 - ascent(BOLD, 54) - 8, which is above the height's baseline: its white cut off the
-    # bottom of the height's digits while a day was held)
+    def num_top(self) -> float: return 222 + 5 + 3   # (the held day's band: under the height's outline; starting at the
+    # price's ascent, 382 - ascent(BOLD, 54) - 8, would sit above the height's baseline and clip the bottom of the
+    # height's digits while a day is held)
 
     def date_lines(self, d: Draw) -> None:   # the held close's date (as the sats line: SANS 17) and how long ago, centred
         a, D = self.app, self.app.D

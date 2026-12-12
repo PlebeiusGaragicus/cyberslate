@@ -1,8 +1,8 @@
 #!/bin/sh
-# rossini/migrations/002-calendar.sh — Calendar became a Python app that holds the To-do and Today (pyapps/calendar,
-# 2026-11-30): what the C Calendar and the To-do's own app kept goes into its data folder, /mnt/us/rossini/calendar/,
-# and its secrets to where rossini keeps an app's. Run once on the Kindle by the deploy's swap, our app closed. It
-# moves and never overwrites; what has no new place goes to /mnt/us/rossini/backup/.
+# rossini/migrations/002-calendar.sh — migrates data from the standalone C Calendar and To-do apps into the unified
+# Python Calendar app (pyapps/calendar, which owns Calendar, To-do, and Today): moves app data into
+# /mnt/us/rossini/calendar/ and secrets into rossini's per-app secrets store. Run once on the Kindle by the deploy's
+# swap, our app closed. It moves and never overwrites; obsolete files go to /mnt/us/rossini/backup/.
 #   todo/{todo.jsonl,done.jsonl,caldav/,caldav.conf,sync.json,…}        → calendar/
 #   /var/local/rossini/pyapps/todo/ (the To-do's login)                   → …/pyapps/calendar/
 #   /var/local/rossini/calendars.txt ("NAME URL" lines)                   → calendar/calendars.json (names; hidden ones

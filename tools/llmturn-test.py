@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/llmturn-test.py — a Python app's conversation with a model, on the Mac by taps (docs/proposal-agent-python.md
-phase 1): slate's app.llm_turn and app.models, rossini/py/agentkit.py (Conversation, run_turn, Skills), pyapp.c's turns,
+tools/llmturn-test.py — a Python app's conversation with a model, on the Mac by taps: slate's app.llm_turn and
+app.models, rossini/py/agentkit.py (Conversation, run_turn, Skills), pyapp.c's turns,
 `rossini llm-stream` (llm_stream.c), against tools/fake_llm.py speaking both APIs. A small app made here (a button a
 case) runs each case and writes what it heard; the server keeps what it was sent.
   the endpoint (OpenAI's API): an answer streamed, its tokens, the chat's file; the endpoint's key, never the app's;

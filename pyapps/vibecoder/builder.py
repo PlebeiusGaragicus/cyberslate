@@ -1,5 +1,5 @@
 """
-builder.py — one app being written or changed by a model (2026-11-30, docs/proposal-vibe-apps.md).
+builder.py — one app being written or changed by a model.
 
 A Build is one request ("make this app", "change this in it") and the agent's work on it: a conversation with a model
 (agentkit.run_turn) whose tools are the file tools of tools.py and `check` (the system starts the app once and says
@@ -191,9 +191,8 @@ def check_text(r: CheckResult, app_id: str) -> str:
 
 
 def plain(md: str) -> str:
-    """A model's last words as the screen shows them: its Markdown marks taken out (bold and code marks, a heading's
-    #, a list's dash as a bullet). The screen draws text as it is: "**Shuffle and draw**" showed its asterisks
-    (2026-12-01, the Tarot's build on the Basic)."""
+    """A model's last words as the screen shows them: strips Markdown syntax (bold, code marks, heading #, and list
+    dashes to bullets) because the screen draws plain text verbatim."""
     out = []
     for l in md.replace("**", "").replace("__", "").replace("`", "").split("\n"):
         t = l.lstrip()
@@ -571,7 +570,7 @@ class Example(TypedDict):
     id: str                 # its folder's name: the id it is installed under
     name: str
     what: str               # one line: what it is
-    by: str                 # who wrote it ("Claude Opus 5.5, on the slate, 2026-11-30"); "": not said
+    by: str                 # who wrote it ("Model, on the slate, YYYY-MM-DD"); "": not said
     shows: list[str]        # what its code is an example of (for whoever reads it to learn)
     shot: str               # a picture of it (shot.png in its folder): its path; "": none
     lines: int              # how long its main.py is

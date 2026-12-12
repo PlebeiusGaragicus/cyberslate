@@ -1,5 +1,5 @@
 /*
- * audio_fx.c — Smart Speed and Voice Boost (2026-11-08; the user: "I like Overcast where it also removes silences").
+ * audio_fx.c — Smart Speed and Voice Boost (audio_fx.h).
  *
  * The audio is taken 10 ms at a time (a window). Its level (RMS, after an 80 Hz high-pass) is compared with a quiet
  * threshold that follows the recording: four times its noise floor (the floor falls at once to a quieter window and

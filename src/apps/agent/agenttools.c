@@ -1,16 +1,17 @@
-/* agenttools.c — the Agent's abilities in its own screens (2026-12-02, the user: "Our job is to **add** the tools to
- * our existing Agent without modifying the UI by removing items"): the chat's turn (llm.c: a child, so each tool here
- * may take its time) and Voice mode (app_butler.c: `rossini agent-tool`, a child a call).
- *   web_search  Tavily with the system's key (search.env, sent by `rossini https-once`, never read here); without a
- *               key, or refused: Wikipedia's search
- *   web_fetch   one https:// address as text (`https-once`, public internet only): a page's words, JSON as it is
- *   show        a view (rossini/py/views.py's language) drawn by the Python app `viewshot` with no screen
- *               (`rossini app-check viewshot`, ROSSINI_VIEW its program) and kept as chats/views/HASH.png (HASH: of the
- *               program's text): the chat draws that picture under the step's chips
- *   add_todo, add_event   nothing is added here: the chat shows it as a card with Add (app_bookchat.c)
- * Skills as agentkit.py gives them (rossini/py/skills/NAME/SKILL.md): the web's with its first result, the views'
- * instead of the first call ("[skill: NAME]" in the conversation says it was given). The web for one answer is capped
- * (KAPPS_HOME/agent/settings.conf searches=, pages=: the Agent's page in Apps; 3 and 6). */
+/* agenttools.c — the Agent's abilities in its C screens: text chat turns (llm.c, run in a child process) and Voice mode
+ * (agent_call.c, via `rossini agent-tool`, one child per call).
+ *   web_search  Tavily with the system key (search.env, sent by `rossini https-once`, never read here); falls back to
+ *               Wikipedia search if unconfigured or refused
+ *   web_fetch   fetches one https:// URL as text (`https-once`, public internet only): stripped HTML or raw JSON
+ *   show        renders a view (rossini/py/views.py's language) via the headless Python app `viewshot`
+ *               (`rossini app-check viewshot`, ROSSINI_VIEW = program) into chats/views/HASH.png (FNV-1a hash of the
+ *               program text), shown inline under the step's chips
+ *   read_calendar, add_todo, add_event, change_todo
+ *               reads Calendar's feeds and to-do list directly; writes are never applied here — they are shown for
+ *               approval in agent_chat.c or agent_call.c before handing off to Calendar
+ * Skills (rossini/py/skills/NAME/SKILL.md): the web skill is prepended to the first web result, and the views skill is
+ * returned instead of rendering on the first `show` call ("[skill: NAME]" in the conversation marks it given). Per-turn
+ * web calls are capped by config/web_searches and config/web_pages (defaults: 3 and 6). */
 #define _GNU_SOURCE   /* (strcasestr, on the Kindle's musl) */
 #include <ctype.h>
 #include <stdio.h>
@@ -67,8 +68,8 @@ static char *file_all(const char *p, size_t max, size_t *n) {
 #define P_ANSWER "{\"type\":\"object\",\"properties\":{}}"
 #define OA(n, d, p) "{\"type\":\"function\",\"function\":{\"name\":\"" n "\",\"description\":\"" d "\",\"parameters\":" p "}}"
 #define AN(n, d, p) "{\"name\":\"" n "\",\"description\":\"" d "\",\"input_schema\":" p "}"
-/* the tools by set (2026-12-04, the user: "break it up for web tools, todo/calendar and generative UI tools"), in the
- * chat-completions shape (O_*) and Claude's (C_*); a call's calendar has answer_note too */
+/* tool definitions by set (web, calendar/to-do, views) in chat-completions (O_*) and Claude (C_*) shapes; voice calls
+ * include answer_note in the calendar set */
 #define O_WEB OA("web_search", D_SEARCH, P_SEARCH) "," OA("web_fetch", D_FETCH, P_FETCH)
 #define O_VIEWS OA("show", D_SHOW, P_SHOW)
 #define O_CAL OA("read_calendar", D_READCAL, P_READCAL) "," OA("add_todo", D_TODO, P_TODO) "," OA("add_event", D_EVENT, P_EVENT) "," OA("change_todo", D_CHANGE, P_CHANGE)
@@ -699,7 +700,7 @@ char *agent_tool(const char *name, const char *args, const char *conv, int voice
 		return res;
 	}
 	if (!strcmp(name, "add_todo") || !strcmp(name, "add_event") || !strcmp(name, "change_todo")) {
-		AgentNote n;   /* (nothing is done here: the chat shows it as a card when the answer ends, app_bookchat.c) */
+		AgentNote n;   /* (nothing is done here: the chat shows it as a card when the answer ends, agent_chat.c) */
 		char big[900];
 		if (!agent_note(name, args, &n)) snprintf(big, sizeof(big), "Not done: %s.", n.head);
 		else snprintf(big, sizeof(big), "NOT done yet: %s is shown to the user as a card when you finish, and is done only when they tap “%s”. Say in one "

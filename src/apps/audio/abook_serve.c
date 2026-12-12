@@ -1,18 +1,17 @@
 /*
- * abook_serve.c — Add audiobooks over Wi-Fi (2026-11-08, docs/proposal-audiobooks.md phase 2): `abook-serve ROOT CODE
- * [PORT]`, a child of Audiobooks' Add screen, running only while that screen is open. One page (drop a book's folder,
- * or pick its files and give the book a name) and its uploads: PUT /CODE/f/BOOK[/DISC]/FILE with a Content-Length,
- * written as .FILE.part and renamed when it's all there. CODE (4 random digits) is in every path, so no one else on
- * the network can write; WRONG_MAX wrong codes and it ends ("bad too many wrong codes": the screen opened again has a
- * new one; 2026-11-12, until then any number of guesses). Only audio and picture files, only under ROOT, no "..",
- * 500 MB kept free; nothing is deleted from here. It ends with its parent (PDEATHSIG: a crashed app used to leave the
- * port and the firewall open). One connection at a time (the page sends one file at a time). Port 8080 is opened in the
- * firewall while it runs and closed as it ends (sshd.sh does the same for 2222).
+ * abook_serve.c — Add audiobooks over Wi-Fi: `abook-serve ROOT CODE [PORT]`, a child of Audiobooks' Add screen, running
+ * only while that screen is open. One page (drop a book's folder, or pick its files and give the book a name) and its
+ * uploads: PUT /CODE/f/BOOK[/DISC]/FILE with a Content-Length, written as .FILE.part and renamed when it's all there.
+ * CODE (4 random digits) is in every path, so no one else on the network can write; WRONG_MAX wrong codes and it ends
+ * ("bad too many wrong codes": reopening the screen generates a new code). Only audio and picture files, only under
+ * ROOT, no "..", 500 MB kept free; nothing is deleted from here. It ends with its parent (PDEATHSIG, so a crashed
+ * parent doesn't leave the port and firewall open). One connection at a time (the page sends one file at a time). Port
+ * 8080 is opened in the firewall while it runs and closed as it ends (sshd.sh does the same for 2222).
  * Lines on stdout, for the screen (the path last: it has spaces): ready PORT | file SIZE PATH (begun) |
  * prog DONE SIZE PATH (each MB) | got SIZE PATH | bad WHY
- * `abook-serve ROOT CODE PORT podcasts` (Podcasts' import, phase 2, 2026-11-08): another page (Overcast's OPML file, or
- * feed addresses pasted), PUT /CODE/f/NAME of an .opml, .xml or .txt up to 4 MB into ROOT itself, and /list the shows
- * subscribed (ROOT/../shows.tsv's titles).
+ * `abook-serve ROOT CODE PORT podcasts` (Podcasts' import): another page (Overcast's OPML file, or feed addresses
+ * pasted), PUT /CODE/f/NAME of an .opml, .xml or .txt up to 4 MB into ROOT itself, and /list the shows subscribed
+ * (ROOT/../shows.tsv's titles).
  */
 #include <arpa/inet.h>
 #include <ctype.h>

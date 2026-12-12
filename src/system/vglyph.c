@@ -1,7 +1,5 @@
 /*
- * vglyph.c — the voice's glyph (vglyph.h; 2026-12-02, the user, of Journal's recording sheet: "the glyph during voice
- * mode is very good! Let's have dictation use the same one and get rid of the circle one", then "a smaller version of
- * the visual glyph … when we're in voice mode"; the look was the user's picture: a waveform of halftone dots).
+ * vglyph.c — microphone waveform glyph rendered as a grid of halftone dots (vglyph.h).
  *
  * VG_COLS columns of dots VG_P apart, `rows` rows above and below a middle line that is always there. The columns are
  * lobes (LOBES: how many columns each), a lobe as tall as two of the voice's twenty bands are loud (BANDS: the loud

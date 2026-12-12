@@ -1,7 +1,7 @@
 /*
  * pixcache.h — what is slow to make and safe to keep between processes, kept in a folder only root can reach:
  * pictures as they were decoded and fitted (an app's thumbnails: decoded once, not at every open), and the CA bundle's
- * trust anchors (net.c: parsed once, not at every https request). 2026-12-08.
+ * trust anchors (net.c: parsed once, not at every https request).
  */
 #ifndef KAPPS_PIXCACHE_H
 #define KAPPS_PIXCACHE_H

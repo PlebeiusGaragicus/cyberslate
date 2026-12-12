@@ -1,6 +1,6 @@
-# Other Kindle Hardware & Old-Kindle Differences (Archived 2026-12-06)
+# Other Kindle Hardware Differences
 
-Summary of hardware/firmware differences and old-Kindle (`kapps`) compatibility patterns archived before stripping dead multi-hardware flags from CyberSlate code. Runtime device detection for the Basic 2024 (`dev_input`, `batt_dir`, `voice_files`) remains in place; full PW2/Oasis old code also lives at git tag `before-one-hardware`.
+Reference of verified hardware and firmware differences across Kindle generations for porting CyberSlate beyond the Kindle Basic 2024 (`rossini`). Runtime device detection (`dev_input`, `batt_dir`, `voice_files`) discovers peripherals dynamically rather than checking model IDs.
 
 ## Hardware & Firmware Comparison
 
@@ -14,17 +14,9 @@ Summary of hardware/firmware differences and old-Kindle (`kapps`) compatibility 
 | Bluetooth / Audio | ACE BT/BLE (`libace_bt.so`), `btmanagerd` + `rossini-hfp.so` + `rossini_sco.ko` (mSBC/CVSD), `libaudioClient` | Broadcom BSA (`libbsa.so` → `bsa_server`, requires `-rdynamic` for `g_lab126_log_mask`); **no ACE**, no `rossini-bt` / HFP mic stack | No Bluetooth audio stack |
 | Storage / FUSE quirks | `/mnt/us` FUSE (no Unix permissions) | Amazon `fsp` FUSE returns `EACCES` on `access(X_OK)` even for runnable binaries — check `stat` `S_ISREG` + `0111` instead | USB mass storage |
 | Sleep screen | `/var/local/custom_screensavers` | No `/var/local/custom_screensavers` on 5.18 | Custom sleep via Bitchit |
-| Wi-Fi AP mode | MediaTek `wlan0` (`rossini/hostnet.sh`) | Broadcom `bcmdhd` (`chit/hostnet.sh`, reloads driver on stop) | Broadcom `bcmdhd` (`chit/hostnet.sh`) |
-| Open Oasis item when resumed | — | `Screensaver › None` framebuffer grab rotation with accelerometer (`NOTES.md` 2026-11-15) | — |
+| Wi-Fi AP mode | MediaTek `wlan0` (`device/hostnet.sh`) | Broadcom `bcmdhd` (reloads driver on stop) | Broadcom `bcmdhd` |
+| Known Oasis porting item | — | `Screensaver › None` framebuffer grab rotation with accelerometer | — |
 
-## Stripped Old-Kindle (`kapps`) Compatibility Flags
+## Panel & E-Ink Notes
 
-These flags originally allowed `app_bookchat.c`, `app_books.c`, and `app_podcasts.c` to behave differently on the old PW2/Oasis `kapps` build versus the CyberSlate. Since CyberSlate is the sole builder of these files (`chit/` does not compile them), they were removed in the 2026-12-06 refactor:
-
-- `bookchat_plain` (always `0` on CyberSlate): hid the book/content bar and book tools on the initial plain-chat prototype.
-- `bookchat_home` (always `1`): gated the Agent home screen, history filters (`All · Chats · Reading`), and back-to-home filing.
-- `bookchat_papers` (always `1`): gated the multi-tab content picker (`Books · Papers · Articles · Listening`).
-- `bookchat_gl16_frames` (always `1`): selected GL16 frames ≤ 1/250 ms during transcript drag (the Basic's DU frames dropped grey text).
-- `bookchat_title` (always `"Agent"`): overrode `"BookChat"` / `"Chat"`.
-- `books_modal` (always `1`) & `books_title` (always `"Read Along"`): replaced the old full-page book details view and bottom pager band with the cover-grid modal sheet and inline `‹`/`›` grid slots.
-- `podcasts_background` (always `1`): allowed podcast downloads to continue after closing the Podcasts screen.
+- On the Basic 2024's panel, DU frames drop grey text during drag, so transcript dragging uses GL16 frames capped at ≤ 1 per 250 ms.

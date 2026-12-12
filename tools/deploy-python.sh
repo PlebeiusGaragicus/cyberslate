@@ -1,6 +1,6 @@
 #!/bin/sh
 # tools/deploy-python.sh [--dry] [HOST] — the Python apps' interpreter (CPython 3.14.7, tools/build-python.sh) to a
-# CyberSlate's /mnt/us/python3 (2026-11-29). Rarely: the interpreter changes with this repo's build of it, not with
+# CyberSlate's /mnt/us/python3. Rarely: the interpreter changes with this repo's build of it, not with
 # the apps (those go with tools/deploy-rossini.sh). HOST: cyberslate.local (the default).
 #   - builds it if BUILD_DIR (default .build/python) has none;
 #   - its stamp (the version and the binary's md5) against /mnt/us/python3/VERSION on the Kindle: the same, nothing sent;

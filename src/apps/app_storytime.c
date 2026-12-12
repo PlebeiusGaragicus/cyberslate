@@ -1,41 +1,33 @@
 /*
- * app_storytime.c — Storytime (2026-11-06, the user: "send a request to ABVStudio to build a new story … it will work
- * in a queue until done, then it will be available"; docs/proposal-storytime.md). New stories with the soul of a book
- * on this Kindle, written on ABVStudio by an open model, the way an author works (pitches, a story bible, the plot,
- * scenes, the editor's notes, a revision), and collected here: a shelf that grows. Reading and listening are the
- * Reader's: a story opens in it, or straight into Listen (the player, playing). The stories' EPUBs are kept in
- * storytime/books/, out of the Reader's Books (the user: "keep Reader clean"): only Storytime opens them.
+ * app_storytime.c — Storytime: queues story and illustration-booklet jobs on ABVStudio and collects the finished works
+ * on a local shelf. Reading and listening delegate to the Reader (opening directly into Read or Listen). Story EPUBs
+ * live in storytime/books/, separate from the Reader's Books so only Storytime opens them.
  *
- * The shelf (storytime_screen): stories being written first (the book, the length, the server's stage and progress,
- * Cancel), then the finished ones, newest first, as cards: the cover (ABVStudio's picture, or a printed jacket), the
- * title in whole words (never cut mid-word), "N min · date", a "New" tab until opened. A story's page: the cover,
- * "after BOOK · N min · date", the teaser, Listen and Read. "New" in the header: storytime_new_screen: the book (a card; a tap: storytime_pick_screen, every
- * book on this Kindle our Reader can read, covers, the last opened first; its text made ready by the Reader's ingest),
- * 30 · 60 · 90 minutes of listening, the model (the endpoint's list, cache/models.txt), "Surprise me" (the story is
- * the agent's to invent: nothing else is asked).
+ * Shelf (storytime_screen): in-progress items first (source book, length/style, server stage and progress), then
+ * finished items newest first as 3 × 2 cards showing the source book in italics, cover (ABVStudio artwork or printed
+ * jacket) with a "New" badge until opened, and whole-word wrapped title. Story detail (storytime_story_screen): cover,
+ * source book, metadata, teaser, Listen and Read (or Cancel/Remove while pending). New (storytime_new_screen): pick a
+ * book (storytime_pick_screen lists Reader-compatible books on the Kindle, newest opened first, prepared by Reader
+ * ingest), choose "A new story" (30 · 60 · 90 min, model from cache/models.txt, Surprise me) or "Illustrations".
  *
- * Files (KAPPS_HOME/storytime/; storytime-sync.sh is the network side, run here in a child):
- *   requests/ID.req      a request (id= book= dir= minutes= model= book_title= author= created=), the app's; the
- *                        sync renames it ID.sent once the server has it. ID.cancel: Cancel, for the sync to send.
- *   server.tsv           the sync's: the server's stories (id status stage progress book book_title author minutes
- *                        model title teaser words created finished error cover updated; "-" = empty)
- *   stories/ID.tsv       the sync's: a fetched story (its server row, then the EPUB's path): the shelf
- *   books/ID.epub        the stories themselves (named by title), with their pictures (the Reader shows them)
- *   covers/ID.jpg        a story's cover (grey, toned for e-ink on ABVStudio)
- *   book, model          the last book (path, title, author, cover) and model chosen
- *   opened/ID            opened once (no dot)
- * Syncs: on opening (Wi-Fi on: needs_net), after a request or a Cancel, every minute while one is being written and
- * the shelf is open, every 10 minutes otherwise.
+ * Files (KAPPS_HOME/storytime/; storytime-sync.sh handles network sync in a child):
+ *   requests/ID.req      queued request (id= book= dir= minutes= model= book_title= author= created=); renamed to
+ *                        ID.sent once submitted. ID.cancel requests cancellation on next sync.
+ *   server.tsv           server story rows (id status stage progress book book_title author minutes model title teaser
+ *                        words created finished error cover updated mode kind pics picmodel; "-" = empty)
+ *   stories/ID.tsv       fetched story metadata row followed by its EPUB path
+ *   books/ID.epub        story EPUBs with embedded illustrations
+ *   covers/ID.jpg        e-ink-toned story covers from ABVStudio
+ *   book, model          last chosen book (path, title, author, cover) and model
+ *   opened/ID            marker clearing the "New" badge once opened
+ * Syncs on enter, after submit or cancel, every minute while items are pending on the shelf, and every 10 minutes idle.
  *
- * Illustrated (2026-11-09, docs/proposal-illustrated.md; the user: "take a book and simply do extraction so we can bring
- * it to life with illustrations"): the shelf's second tab. A booklet is a book's passages that make good pictures, as
- * many as ABVStudio's agent finds, drawn in a style chosen from samples (storytime_style_screen). New: the book, then
- * "A new story | Illustrations". A finished booklet opens in storytime_view_screen: each picture fills the screen, a bar
- * at the foot (‹ N / M Caption ›), Caption shows the caption and the passage. Files: requests/ID.req with
- * kind=booklet style=; server-booklets.tsv (id status stage progress book book_title author pictures style title
- * created finished error cover updated picture_model); booklets/ID/ (booklet.tsv its row, pictures.tsv: n chapter
- * para_from para_to chapter_title who place caption passage; N.jpg, cover.jpg); styles.tsv (name label full line) and
- * styles/NAME.jpg, its samples; tab (the tab last shown).
+ * Illustrated tab: extracts visual passages from a book on ABVStudio and renders them in a style chosen from samples
+ * (storytime_style_screen). Finished booklets open full-screen in storytime_view_screen with a footer bar (‹ N / M
+ * Caption ›) showing caption and source passage. Files: requests/ID.req with kind=booklet style=; server-booklets.tsv
+ * (id status stage progress book book_title author pictures style title created finished error cover updated
+ * picture_model); booklets/ID/ (booklet.tsv, pictures.tsv: n chapter para_from para_to chapter_title who place caption
+ * passage; N.jpg, cover.jpg); styles.tsv (name label full line) and styles/NAME.jpg; tab (last selected tab).
  */
 #include <ctype.h>
 #include <dirent.h>
@@ -262,8 +254,8 @@ static void load_booklets(void) {
 	qsort(pend, (size_t)npend, sizeof(Story), by_newest);
 }
 
-/* the styles a booklet can be drawn in: storytime/styles.tsv (the server's: name label full line), else ours (the
- * presets of 2026-11-09, crayon first: the user's favourite); "" = suited to the book (the agent's choice) */
+/* Illustration styles: loaded from storytime/styles.tsv (server list: name label full line), falling back to built-in
+ * presets (crayon first); "" means suited to the book (agent's choice). */
 typedef struct { char name[32], label[48], full[16], line[120]; } Sty;
 static Sty styles[24];
 static int nstyles;
@@ -330,18 +322,17 @@ static void sync_now(void) {
 	spawn(cmd, synced, NULL);
 }
 
-/* ---- the shelf: cards, 3 × 2 a page (2026-11-06, the user: "the stories to appear as cards instead of a list") ---- */
-/* A card is the story's cover (storytime/covers/ID.jpg, made on ABVStudio in an e-ink style; until it has one, a
- * printed jacket: rules, the title in serif, "after BOOK"), then its title and length. Stories being written come
- * first, their card showing the stage and progress. A tap opens the story's page (storytime_story_screen). */
+/* ---- the shelf: 3 × 2 grid of cards per page --------------------------------------------------------------------- */
+/* Each card shows the source book, the cover (storytime/covers/ID.jpg toned for e-ink, or a printed jacket fallback),
+ * and the title (or picture count and style for booklets). Pending items come first, showing stage and progress.
+ * Tapping opens storytime_story_screen (or storytime_view_screen for finished booklets). */
 enum { HOT_NEW = 1, HOT_STATUS, HOT_TAB0 = 50, HOT_CARD0 = 100 };
 #define COLS 3
 #define ROWS 2
 #define PER_PAGE (COLS * ROWS)
 #define GAP 24.0
 #define CW ((DW - 2 * MARGIN - (COLS - 1) * GAP) / COLS)   /* a column */
-/* a card (the user, 2026-11-06: no date or length on it, the whole title, the book it's after in italics at the top):
- * "after BOOK", the cover (3:4), the title in up to three lines at the size that shows all of its words */
+/* Card layout (no date or length): italic source book at top, 3:4 cover, and full title in up to three whole-word lines */
 #define TITLE_PT 10.0
 #define TITLE_MIN 7.0
 #define BOOK_PT 8.0
@@ -385,8 +376,8 @@ static void status_line(char *t, size_t n) {
 	else if (nshelf) snprintf(t, n, "%d stor%s", nshelf, nshelf == 1 ? "y" : "ies");
 	else t[0] = 0;
 }
-/* ---- text in whole words (2026-11-06, the user: "ensure that the story titles don't wrap mid word"): a break only at a
- * space or after a hyphen, the largest size that fits, "…" only after a whole word */
+/* ---- whole-word text wrapping: breaks only at spaces or after hyphens, picks the largest font size that fits, and
+ * truncates with "…" only at a word boundary ---------------------------------------------------------------------- */
 #define WB_LINES 6
 typedef struct { int n; double pt; char line[WB_LINES][240]; } Words;
 typedef struct { const char *s; int len, join; } Piece;   /* join: follows the one before without a space (after a "-") */
@@ -516,8 +507,8 @@ static void pending_card(double x, double y, double w, double h, const Story *s,
 	if (!failed && strcmp(s->status, "waiting") && strcmp(s->status, "sent"))
 		progress_bar(x + 18, y + h * 0.84, w - 36, 18, s->progress / 100.0);
 }
-/* how thick a story is as a closed book (the user, 2026-11-06: "a thicker closed book or a skinnier pamphlet"): its
- * pages' edge, by its words. 2,400 words (16 min) is a pamphlet of 6 units; 4,500 (30 min) 11; 13,500 (90 min) 20 */
+/* Closed-book page-edge thickness from word count: 2,400 words (16 min) → 6 units (pamphlet); 4,500 (30 min) → 11;
+ * 13,500 (90 min) → 20. */
 static double thickness(int words) {
 	double t = words / 400.0;
 	return t < 4 ? 4 : t > 20 ? 20 : t;
@@ -598,7 +589,7 @@ static void draw_card(int slot, int k) {   /* k: the slot in the list (pending f
 	const Story *s = isp ? &pend[k] : &shelf[k - npend];
 	double t = isp ? 0 : tab ? 10 : thickness(s->words);
 	double col = MARGIN + (slot % COLS) * (CW + GAP), x = col + (CW - CVW - t) / 2, y = GRID_Y + (slot / COLS) * RH;
-	Words bw;   /* the book it is after (the user: its title in italics, no "after") */
+	Words bw;   /* source book title in italics (without "after") */
 	words_fit(&bw, SERIF_I, BOOK_PT, 6.5, CW - 8, line_h(SERIF_I, BOOK_PT), 1, s->btitle[0] ? s->btitle : "A book");
 	words_draw(&bw, SERIF_I, col + 4, y, CW - 8, CENTRE, DARK);
 	double cy = y + BOOK_ROOM;
@@ -614,7 +605,7 @@ static void draw_card(int slot, int k) {   /* k: the slot in the list (pending f
 static void shelf_draw(void) {
 	clear_screen(WHITE);
 	header("Storytime", "New", HOT_NEW);
-	/* the tabs (Illustrated, 2026-11-09), then the status at the right */
+	/* Stories / Illustrated tabs, with sync status on the right */
 	static const char *const TABS[2] = {"Stories", "Illustrated"};
 	double tx = text_tabs(HOT_TAB0, TABS, 2, tab);
 	char st[200];
@@ -699,7 +690,7 @@ static void shelf_leave(void) { covers_free(); }
 Screen storytime_screen = {.name = "storytime", .enter = shelf_enter, .draw = shelf_draw, .event = shelf_event,
 			   .tick = shelf_tick, .resume = shelf_resume, .leave = shelf_leave};
 
-/* ---- a story's page: its cover, title, teaser, Listen and Read; Delete (two taps). Being written: its stage, Cancel -- */
+/* ---- story detail: cover, title, teaser, Listen and Read, Delete (with confirmation); pending shows stage & Cancel -- */
 enum { HOT_LISTEN = 1, HOT_READ, HOT_DELETE };
 #define SCV_W 262.0
 #define SCV_H (SCV_W * 4 / 3)
@@ -898,11 +889,10 @@ Screen storytime_story_screen = {.name = "storytime-story", .enter = story_enter
 				 .tick = story_tick, .leave = story_leave};
 
 /* ---- New story ------------------------------------------------------------------------------------------------- */
-/* The book: any on this Kindle our Reader can read (2026-11-06, the user: "any book on the kindle (not DRM ones, but
- * sideloaded and send-to-kindle only)"): Amazon's catalog of your own documents (LIBRARY_WHERE, as Books and the
- * Agent's picker: Send to Kindle's KFX/AZW, sideloaded MOBI/AZW3/EPUB, with their covers), then book files it doesn't
- * list (reader_find_cmd), the last opened first. Its text comes from the Reader's ingest (reader_prepare, in a child,
- * the first time: a DRM'd one is refused there). The choice: storytime/book (the path). */
+/* Source book picker: any DRM-free book on the Kindle that the Reader supports (sideloaded and Send to Kindle),
+ * queried from cc.db via LIBRARY_WHERE (KFX/AZW/MOBI/AZW3/EPUB with covers) plus unlisted files from reader_find_cmd,
+ * ordered by most recently opened. Text is extracted via reader_prepare in a child process (which rejects DRM books).
+ * Selection persists in storytime/book. */
 typedef struct { char *title, *author, *loc, *thumb; long recent; int cached, words; } Src;
 static Src *src;
 static int nsrc, listing, spage;
@@ -1071,8 +1061,8 @@ static void cover_load(void) {
 	if (book_thumb[0]) book_cover = image_load(book_thumb, px(84), px(124));
 }
 
-static void load_models(void) {   /* cache/models.txt (the Agent's list): ID \t NAME \t …, Claude's aside (the Bot's
-				   * only); the one chosen last, else Gemma 26B, else the server's own "default" */
+static void load_models(void) {   /* cache/models.txt (ID \t NAME \t …), excluding Claude models; selects the last
+				   * chosen model, falling back to Gemma 26B, then the server's "default" */
 	char p[600], b[4096];
 	nmodels = 0;
 	snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
@@ -1100,7 +1090,7 @@ static void load_models(void) {   /* cache/models.txt (the Agent's list): ID \t 
 enum { HOT_BOOK = 1, HOT_LEN0 = 100, HOT_MODEL = 200, HOT_GO, HOT_KIND0 = 300, HOT_STYLE = 400 };   /* (KIND0 + 1 must not be STYLE) */
 static void style_path(const char *name, char *o, size_t n) { snprintf(o, n, "%s/storytime/styles/%s.jpg", kapps_home, name); }
 static const int LENS[3] = {30, 60, 90};
-/* a new story's length to start with (config/storytime.conf minutes=: Apps › hold Storytime; ticket #12, 2026-11-14) */
+/* Default story length in minutes (config/storytime.conf minutes=, configured via Apps › hold Storytime) */
 int storytime_minutes(void) {
 	char p[700];
 	cfg_path(p, sizeof(p), "storytime.conf");
@@ -1147,7 +1137,7 @@ static void new_draw(void) {
 	if (prep) text_box(SANS, 10, MARGIN, y, DW - 2 * MARGIN, 36, LEFT, DARK, prep);
 	else if (pick_note[0]) text_box(SANS, 10, MARGIN, y, DW - 2 * MARGIN, 36, LEFT, BLACK, pick_note);
 	y += 56;
-	/* what to make (2026-11-09): a new story in its world, or its own passages illustrated */
+	/* mode toggle: write a new story in the book's world, or illustrate passages from the book */
 	static const char *const KINDS[2] = {"A new story", "Illustrations"};
 	double kw = (DW - 2 * MARGIN) / 2;
 	round_frame(MARGIN, y, DW - 2 * MARGIN, 72, 36, 2.5, BLACK);
@@ -1393,8 +1383,8 @@ static void pick_leave(void) { pcov_free(); }
 Screen storytime_pick_screen = {.name = "storytime-pick", .enter = pick_enter, .draw = pick_draw, .event = pick_event,
 				.leave = pick_leave};
 
-/* ---- Choose a style (Illustrated, 2026-11-09; the user: "pick styles from a few samples"): the server's samples, three
- * across, "Suited to the book" first (the book's cover); the chosen one framed in black. A tap chooses it. ----------- */
+/* ---- Choose a style (Illustrated): 3-column grid of server style samples, with "Suited to the book" first (using
+ * the book's cover); the selected style is framed in black and tapping picks it. ------------------------------------ */
 enum { HOT_STY0 = 100 };
 #define ST_COLS 3
 #define ST_ROWS 2
@@ -1479,11 +1469,10 @@ static void style_leave(void) { stimg_free(); }
 Screen storytime_style_screen = {.name = "storytime-style", .enter = style_enter, .draw = style_draw, .event = style_event,
 				 .leave = style_leave};
 
-/* ---- the viewer (Illustrated, 2026-11-09; the user: "Flipping through would show a whole screen picture, with
- * navigation and a button that will show the caption/passage"): the cover, then each picture, filling the screen
- * (GC16). A bar at the foot (‹, N / M, Caption, ›) and ✕ and Delete at the top; a tap on the left or right third
- * turns, a swipe too, a tap in the middle hides or shows them. Caption: a card over the foot with the caption, the
- * chapter, who and where, and the passage (as much as fits); any tap closes it. -------------------------------------- */
+/* ---- Illustrated booklet viewer: shows the cover followed by each picture full-screen (GC16), with top ✕/Delete
+ * buttons and a footer bar (‹, N / M, Caption, ›). Left/right-third taps or swipes turn pages; middle taps toggle
+ * chrome. Caption opens a card over the footer with the caption, chapter/who/place, and source passage; any tap
+ * closes it. --------------------------------------------------------------------------------------------------------- */
 enum { HOT_V_PREV = 1, HOT_V_NEXT, HOT_V_CAP, HOT_V_DEL, HOT_V_CLOSE };
 typedef struct { int n; char chapter[160], who[200], place[120], caption[400]; char *passage; } Pic;
 static Pic *pics;
@@ -1669,7 +1658,7 @@ static void view_leave(void) { gray_free(&vimg), pics_free(); }
 Screen storytime_view_screen = {.name = "storytime-view", .enter = view_enter, .draw = view_draw, .event = view_event,
 				.leave = view_leave};
 
-/* ---- Apps › hold Storytime: its settings (RApp.settings; in the launcher's own file until 2026-11-15) ---------------- */
+/* ---- Apps › hold Storytime: per-app settings (RApp.settings) -------------------------------------------------------- */
 enum { HOT_SET_LEN0 = SETTING_HOT0 };
 double storytime_settings(double y) {
 	static const char *const L[] = {"30 min", "60 min", "90 min"};

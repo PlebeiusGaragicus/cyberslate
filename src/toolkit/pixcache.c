@@ -3,7 +3,7 @@
  * a hash of the key (the path, the file's size, time and inode, the box, the turn) with the key itself inside (a
  * collision is a miss). The newest PIXCACHE_MB are kept (a hit touches its file), and nothing is written once the
  * partition has less than PIXCACHE_FREE_MB left: it is the Kindle's own /var/local.
- * Measured 2026-12-08 on the Basic: a 600-wide grey JPEG thumbnail ~50 ms to decode; Images' Home draws ~26.
+ * On the Kindle Basic 2024, decoding a 600-wide grey JPEG thumbnail takes ~50 ms (and Images' Home draws ~26).
  */
 #include "pixcache.h"
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/vibe-replay.py BUILD OUT [--speed S] [--host BIN] — a kept build of the Vibe code app played again on the Mac
-build and recorded as it goes (the demo reel, 2026-12-05).
+build and recorded as it goes.
 
 BUILD: a kept build (build.json + chat-1.jsonl, as docs/demo-reel/quotes-build). On the guide's invented home and
 fixed clock, Apps goes to its second page, opens Vibe code, New app, types the name and the request a letter at a time,

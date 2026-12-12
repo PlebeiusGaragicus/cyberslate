@@ -1,7 +1,5 @@
 /*
- * app_about.c — Utilities › About (2026-11-14, the user's vibe code ticket #18: "we shoild have a version or about
- * utility that shows build number/date etc"): what is installed, and on what. Read when it opens; nothing on the
- * network.
+ * app_about.c — Settings › About: what is installed, and on what. Read when it opens; nothing on the network.
  *
  *   THIS BUILD   the commit (tools/deploy-rossini.sh's VERSION, KAPPS_DIR/VERSION: "REV DATE TIME rossini MD5"; REV
  *                "+dirty": not all of it committed), when it was installed (the Mac's clock, Pacific), the binary's
@@ -41,7 +39,7 @@ static void span(double s, char *o, size_t n) {   /* 3 min, 5 h 12 min, 2 days 4
 	else if (h) snprintf(o, n, "%ld h %ld min", h, m % 60);
 	else snprintf(o, n, "%ld min", m);
 }
-static void when(const char *date, const char *tm, char *o, size_t n) {   /* "2026-11-14" "19:33:02" → Sat 14 Nov 2026, 19:33 */
+static void when(const char *date, const char *tm, char *o, size_t n) {   /* "YYYY-MM-DD" "HH:MM:SS" → "Day D Mon YYYY, HH:MM" */
 	static const char *const MON[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
 				 *const DAY[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 	int y, mo, d, hh, mm;

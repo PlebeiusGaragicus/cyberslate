@@ -1,13 +1,13 @@
 /*
- * app_keyboard.c — Keyboard (2026-11-09, the user: "a new Utility app called Keyboard where we can change the style of
- * our keyboard … no outlines for the keys but instead just LARGER letters … perhaps we can turn swipe on and off …
- * when I try to type fast with two fingers it sometimes thinks I'm swiping"). Apps › Settings › Keyboard.
- *   KEY STYLE: two cards, each a few keys drawn that way: Outlined (as before) | Large letters (the letter keys bare,
- *     their letters bigger; shift, backspace, space and the rest keep their outline);
- *   Swipe to type: a switch; off, a touch is never a swipe, so a second finger landing fast is a second keystroke;
- *   a box to try it in (the editor as Notes has it: suggestions, autocorrect, and swipes when on).
- * The settings are the keyboard's own (rossini/src/toolkit/keyboard.c, KAPPS_HOME/config/keyboard.conf), read each time a
- * keyboard opens, so every app's keyboard follows them.
+ * app_keyboard.c — Apps › Settings › Keyboard: keyboard style and swipe settings.
+ *   KEY STYLE: two cards previewing each style: Outlined (key borders) | Large letters (bare letter keys with larger
+ *     glyphs; shift, backspace, space and modifiers keep outlines). When kb_mode_key is set, the cards select Tap vs.
+ *     Swipe typing directly.
+ *   Swipe to type: switch (when kb_mode_key is unset); when off, touches never trigger a swipe so fast two-finger
+ *     typing registers cleanly as separate keystrokes.
+ *   Try-it box: a live editor (suggestions, autocorrect, and swipe when enabled) to test the setting immediately.
+ * Settings live in KAPPS_HOME/config/keyboard.conf (src/toolkit/keyboard.c) and are read each time a keyboard opens,
+ * so every app's keyboard picks them up.
  */
 #include <math.h>
 #include <stdio.h>
@@ -118,7 +118,7 @@ static void k_leave(void) { ed_close(), keyboard_screen.tick_ms = 0; }
 Screen keyboard_screen = {.name = "keyboard", .enter = k_enter, .draw = k_draw, .event = k_event, .leave = k_leave,
 			  .tick = ed_tick, .flush = ed_flush, .moves = 1};
 
-/* (rossini.h) its tile (2026-11-09): a keyboard, three rows of keys and a space bar (here since 2026-11-13: Bitchit too) */
+/* (rossini.h) Keyboard tile icon: rows of keys and a space bar inside a frame */
 void icon_keyboard_tile(double cx, double cy, double s, int g) {
 	double w = s * 0.78, h = s * 0.5, x = cx - w / 2, y = cy - h / 2, t = s * 0.045;
 	round_frame(x, y, w, h, s * 0.07, t, g);

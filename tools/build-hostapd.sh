@@ -1,13 +1,12 @@
 #!/bin/sh
-# build-hostapd.sh BUILD_DIR — hostapd for the Kindle's own Wi-Fi network (rossini/hostnet.sh) → rossini/bin/hostapd
-# (2026-11-12, docs/proposal-webconfig.md). Amazon's wpa_supplicant has no AP mode ("AP mode support not included in
-# the build"), so: hostapd 2.11 (nl80211; its own crypto, CONFIG_TLS=internal: no OpenSSL) on libnl 3.11.0 (libnl-3 and
-# libnl-genl-3 only), static musl armhf via zig, as rossini is. Fetched once into BUILD_DIR, SHA-256 checked against the
-# pins below (the tarballs' PGP signatures were checked when they were pinned: NOTES 2026-11-12, hostapd by Jouni
-# Malinen EC4AA0A9…EFC895FA, libnl by Thomas Haller 49EA7C67…4DFC5728); built once (delete BUILD_DIR/hostapd-2.11 to
-# build again). Called by tools/build-rossini.sh.
-# tools/build-hostapd.sh --chit BUILD_DIR (2026-11-12): the same for the credit chits (Cortex-A9: the PW4's A7 builds die
-# with "Illegal instruction") → rossini/bin/hostapd-chit, built in BUILD_DIR/chit-hostapd (deployed as
+# build-hostapd.sh BUILD_DIR — hostapd for the Kindle's own Wi-Fi network (rossini/hostnet.sh) → rossini/bin/hostapd.
+# Amazon's wpa_supplicant has no AP mode ("AP mode support not included in the build"), so: hostapd 2.11 (nl80211; its
+# own crypto, CONFIG_TLS=internal: no OpenSSL) on libnl 3.11.0 (libnl-3 and libnl-genl-3 only), static musl armhf via
+# zig, as rossini is. Fetched once into BUILD_DIR, SHA-256 checked against the pins below (upstream PGP keys: hostapd by
+# Jouni Malinen EC4AA0A9…EFC895FA, libnl by Thomas Haller 49EA7C67…4DFC5728); built once (delete BUILD_DIR/hostapd-2.11
+# to build again). Called by tools/build-rossini.sh.
+# tools/build-hostapd.sh --chit BUILD_DIR: the same for the credit chits (Cortex-A9: A7 builds die on the PW4 with
+# "Illegal instruction") → rossini/bin/hostapd-chit, built in BUILD_DIR/chit-hostapd (deployed as
 # /mnt/us/chit/bin/hostapd; chit/hostnet.sh).
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

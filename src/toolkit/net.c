@@ -1,8 +1,6 @@
 /*
- * net.c — see net.h. TLS 1.2 with BearSSL (the Kindle's OpenSSL is too old to link), certificates checked against
- * the CA bundle the firmware ships for curl; plain http:// too. Its WebSocket client (for Nostr relays) was removed on
- * 2026-11-12, nothing using it then, and is back from git tag before-one-hardware since 2026-11-13 evening: Bitchit's
- * Mints asks relays for NIP-87's mint announcements and reviews (chit/src/mints_fetch.c, as nobody).
+ * net.c — see net.h. TLS 1.2 with BearSSL (the Kindle's OpenSSL is too old to link), verifying certificates against
+ * the firmware's curl CA bundle, plus plain http:// and a ws:///wss:// WebSocket client.
  */
 #include "net.h"
 
@@ -68,9 +66,10 @@ static void add_anchor(const unsigned char *der, size_t len) {
 	tas[ntas++] = ta;
 }
 
-/* ---- the anchors kept, parsed (2026-12-08): the bundle's 123 certificates took ~0.25 s of CPU on the Basic in every
- * https process, half of what a request costs. Kept in root's own folder (pixcache.h's priv_dir), with the bundle's
- * size, time and inode: a changed bundle is parsed again. Read back only whole and in bounds; else the bundle is parsed */
+/* ---- cached parsed trust anchors -----------------------------------------------------------------------------
+ * Parsing the 123-cert CA bundle takes ~0.25 s of CPU per HTTPS process on the Kindle Basic 2024, so the parsed
+ * anchors are cached in root's priv_dir() (pixcache.h) keyed by bundle size, mtime and inode. Any bounds or
+ * truncation mismatch falls back to parsing the PEM bundle. */
 #ifdef __APPLE__
 #define st_mtim st_mtimespec
 #endif

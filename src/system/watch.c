@@ -1,31 +1,27 @@
 /*
- * watch.c — `rossini watch [--dry]`: the gesture that opens our apps (the user, 2026-10-30), without Amazon's
- * Library (whose launches go through the jailbreak's launcher and lock the Library for ~11 s each time).
+ * watch.c — `rossini watch [--dry]`: bottom-edge swipe gesture daemon that launches CyberSlate Apps without going
+ * through Amazon's Library (whose jailbreak launcher locks the Library for ~11 s per launch).
  *
- * A swipe up from the bottom edge (one finger, starting within BOTTOM_ZONE of the panel's bottom, SWIPE_PX up and
- * more up than sideways) opens Apps (`launch.sh apps checked`, app_apps.c; the Today page until 2026-11-07), but only where the swipe
- * means nothing to Amazon: on Home or the Library, and on a book's swipe-up screen (its toolbars). On a book's page
- * the same swipe is Amazon's way to that screen, so where it is gets asked (`launch.sh where`, in the background)
- * the moment the finger lands at the edge, before Amazon reacts: the first swipe on a page brings Amazon's screen,
- * a second one there opens ours. Over our own apps it does nothing (no clash with the keyboard or scrolling): there
- * the app's own loop takes the same swipe to Apps (ui.c's ui_home, 2026-12-04). Since 2026-11-07 its process also starts the sleep screen's daemon
- * (sleepscreen.c, a child: main.c), so both run from boot.
- * How it got here (2026-10-30): a two-finger swipe down (read by Amazon as a pinch), then two fingers held still 1 s
- * (close together), then the user asked for it only on the swipe-up screen and Home/Library — and on the swipe-up
- * screen a hold lands on the page and goes back to reading — so this swipe, which Amazon ignores in those places.
- * The touchscreen (found by name: the Basic's pt_mt, the Oasis 3's cyttsp5_mt; ROSSINI_TOUCH = another) is read beside X,
- * never grabbed: Amazon keeps every touch. The Oasis 3 (2026-11-14) turns its screen with the accelerometer (fb0's rotate:
- * 0 or 2 upright, 1 or 3 on its side) while its raw touch stays the panel's (as the screen is at rotate 0: the tag
- * before-one-hardware's kapps/devices/stinger.conf), so there the bottom edge is worked out from the rotation as each
- * finger lands; the Basic has no accelerometer and its raw touch is the screen's. Asleep in poll() between touches. --dry only logs. Started at boot (autostart.sh) or by launch.sh
- * (pid /tmp/rossini-watch.pid). Log: logs/watch.txt (start, and each swipe up from the edge).
- * Start up › Apps (2026-11-11, ourside.c): at its first start since a boot it opens Apps once Amazon's Home is up
- * (ourside_boot).
- * The headphones' Play while no app of ours is up (2026-11-13, the user: "a tap of our headphones to play should always
- * resume and open back up the app from wherever we are"; the CyberSlate's only: prog_exe rossini): a shell loop of
- * receive-broadcast (com.lab126.btfd.media:BTavrcpCommand), and at a Play (0), awake, with ours not up (launch.sh
- * where): `launch.sh resume` (the last played again: cyberslate.c). With ours up, the app hears it itself (shell.c).
- * That loop is cyberslate.c's (watch_started), not this file's: Bitchit's watcher has none (2026-11-13).
+ * A single-finger swipe up from the bottom edge (starting within BOTTOM_ZONE of the panel bottom, moving at least
+ * SWIPE_PX upward and more vertical than horizontal) opens Apps (`launch.sh apps checked`, app_apps.c), but only
+ * where Amazon ignores that gesture: Home, Library, and a book's swipe-up toolbar screen (two-finger gestures trigger
+ * Amazon's pinch, and holds on the toolbar screen dismiss it back to reading). On a book page the same swipe opens
+ * Amazon's toolbar, so `launch.sh where` is spawned asynchronously on touch-down before Amazon reacts: the first
+ * swipe opens Amazon's toolbar and a second swipe there opens Apps. Over our own apps this daemon does nothing; the
+ * app's own loop handles the bottom-edge swipe via ui.c's ui_home. The watcher process also spawns the sleep screen
+ * daemon (sleepscreen.c, a child via main.c) so both run from boot.
+ *
+ * The touchscreen (detected by name: Basic's pt_mt, Oasis 3's cyttsp5_mt, or ROSSINI_TOUCH) is read alongside X
+ * without grabbing it so Amazon keeps every touch. On devices with an accelerometer (Oasis 3), fb0's `rotate` (0/2
+ * portrait, 1/3 landscape) changes while raw touch coordinates stay in rotate-0 panel orientation, so the bottom edge
+ * is computed from current rotation on each touch-down; the Basic has no accelerometer and raw touch matches the
+ * screen. Blocks in poll() between touches. `--dry` only logs. Started at boot (autostart.sh) or by launch.sh
+ * (pid /tmp/rossini-watch.pid, log logs/watch.txt).
+ *
+ * Start up › Apps (ourside.c): on first start after boot, ourside_boot opens Apps once Amazon's Home is up.
+ * watch_started hook (cyberslate.c): runs the Bluetooth AVRCP Play listener (com.lab126.btfd.media:BTavrcpCommand)
+ * so pressing Play on headphones while no CyberSlate app is open resumes playback via `launch.sh resume` (while an
+ * app is open, shell.c handles AVRCP directly).
  */
 #include <fcntl.h>
 #include <linux/input.h>
@@ -74,8 +70,8 @@ static int bottom_now(void) { return rel & 1 ? ax.maximum : ay.maximum; }
 static int dry;
 static char launch[600];
 static double fired = -1e9;
-void (*watch_started)(const char *launch);   /* (rossini.h) the program's, once the watcher runs (the CyberSlate's:
-					      * the headphones' Play, cyberslate.c; Bitchit: none) */
+void (*watch_started)(const char *launch);   /* (rossini.h) hook called once the watcher starts (e.g. cyberslate.c's
+					      * headphone Play-button listener) */
 static void open_apps(const char *how) {
 	if (now_ms() - fired < 1500) return;
 	fired = now_ms();

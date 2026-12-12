@@ -1,21 +1,15 @@
 /*
- * screenshot.c — the power button's screenshot (2026-11-16, Apps › Utilities › Button: Screenshot; the user: "a single
- * press takes a screenshot, with option to make a journal entry (with optional scribbles on the screenshot) as well as
- * a vibe code ticket … We should see a markup option. We can save the screenshot to photos … It can also be used to
- * 'bookmark' the currently playing audio/book/podcast at the screenshotted time"). The CyberSlate's only.
+ * screenshot.c — screenshot capture and post-capture action screen (opened from the power-button Shortcuts menu).
  *
- * screenshot_take (powermenu.c, at the press) copies the screen as it is (the fb, W × H) and screenshot_screen opens:
- * the picture, and
- *   Markup     markup.c: the picture, a little smaller, drawn on with a finger as with a marker (Undo, Cancel, Done);
- *              what is made of it after that has the marks: faintly red in the PNGs (Photos, Journal, a ticket),
- *              a ticket keeping them apart too (marked up again later)
- *   Photos     Photos' Screenshots album (photos/screenshots/shot-YYYYMMDD-HHMMSS.png, app_photos.c)
- *   Journal    a new Journal entry with it (journal_quick_note_image), the keyboard up
- *   Vibe code  a new ticket with it (vibecode_from_pixels)
- *   Bookmark   only while something is open in a player: Listen's or the player's place now, a bookmark (in Journal,
- *              with this picture on it)
- * Photos and Bookmark stay (each says it's done); Journal and Vibe code go on to theirs. ‹, a swipe right or the power
- * button again: closed, nothing kept. Nothing is written until one of them is tapped.
+ * screenshot_take (powermenu.c) copies the current framebuffer (W × H) and screenshot_screen shows the preview with:
+ *   Markup     markup.c: scaled-down image with finger marker drawing (Undo, Cancel, Done); strokes export as a
+ *              faintly red overlay in PNGs (Photos, Journal, Ticket) and are also stored alongside tickets for re-editing
+ *   Photos     saves to Photos' Screenshots album (photos/screenshots/shot-YYYYMMDD-HHMMSS.png)
+ *   Journal    creates a new Journal entry with the screenshot (journal_quick_note_image)
+ *   Ticket     creates a new Vibe code ticket with the screenshot and marks (tickets_from_pixels)
+ *   Bookmark   shown only while media is open in a player; bookmarks the current playback position
+ * Photos and Bookmark stay on this screen (marking themselves done); Journal and Ticket navigate onward. ‹, swipe
+ * right, or pressing the power button again closes without saving. Nothing is written until an action is tapped.
  */
 #include <stdio.h>
 #include <stdlib.h>

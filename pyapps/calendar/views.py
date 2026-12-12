@@ -1,5 +1,5 @@
 """
-views.py — Calendar's Day, Week and Month, and an event's details (app_agenda.c until 2026-11-30, drawn the same).
+views.py — Calendar's Day, Week and Month, and an event's details.
 
 Week: today and the next four days (‹ › move five). All-day events, and timed ones of 24 h or more, are bars across the
 top in lanes ("+N more" opens that day); timed ones are boxes by their times, side by side where they overlap, the
@@ -15,7 +15,7 @@ from feeds import EXTRA_CAL, day_start
 from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT, MARGIN, PALE, RD_FAST, RD_QUIET,
                    RIGHT, SANS, SEMI, WHITE, Screen)
 
-V_TODO, V_WEEK, V_MONTH, V_DAY = 0, 1, 2, 3   # (the numbers are the file's: Day came last)
+V_TODO, V_WEEK, V_MONTH, V_DAY = 0, 1, 2, 3   # indices into VIEWS (persisted in data/view)
 VIEWS = ("list", "week", "month", "day")
 TAB_VIEW = (V_TODO, V_DAY, V_WEEK, V_MONTH)   # the tabs, left to right
 TAB_NAME = ("To-do", "Day", "Week", "Month")
@@ -146,7 +146,7 @@ class Cal(Screen):
             if len(b) >= 64: break
             if not is_long(e) or e.end <= ds[0] or e.start >= ds[nd]: continue
             b.append([i, day_col(ds, nd, e.start), day_col(ds, nd, e.end - 1), -1, e.start < ds[0], e.end > ds[nd]])
-        for i in range(1, len(b)):   # earlier first, then longer first: long bars get the top lanes (an insertion sort, as C's)
+        for i in range(1, len(b)):   # earlier first, then longer first: long bars get the top lanes
             k = i
             while k > 0:
                 x, y = b[k - 1], b[k]
@@ -279,7 +279,7 @@ class Cal(Screen):
         for c in range(nd + 1): d.fill_rect(WEEK_GX + c * cw - 0.75, gy, 1.5, gb - gy, LIGHT)
         for c in range(nd):   # side by side where they overlap: columns within each cluster of overlapping pieces
             idx = [s for s in sg if ds[c] <= s["s"] < ds[c + 1]]
-            for i in range(1, len(idx)):   # by start (an insertion sort, as C's: equal starts keep their order)
+            for i in range(1, len(idx)):   # by start (insertion sort: equal starts keep their order)
                 k = i
                 while k > 0 and idx[k - 1]["s"] > idx[k]["s"]: idx[k - 1], idx[k] = idx[k], idx[k - 1]; k -= 1
             start = 0

@@ -34,8 +34,8 @@ int pyapp_exec_main(int argc, char **argv) {
 		fprintf(stderr, "pyapp-exec: can't stop being root: not started\n");
 		return 1;
 	}
-	/* it ends with its rossini (after the drop, which clears it): an app stuck in a loop never reads the closed pipe
-	 * (2026-11-29: a Photos left at 95% CPU for 40 min, its rossini long gone) */
+	/* Exit when rossini exits (set after priv_drop_to, which clears PDEATHSIG): a wedged app spinning in a loop
+	 * never reads EOF on its pipe and would otherwise burn CPU indefinitely after rossini exits. */
 	prctl(PR_SET_PDEATHSIG, SIGTERM);
 	if (getppid() == 1) return 1;
 	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
@@ -76,15 +76,14 @@ int pa_id_ok(const char *s);int pyapp_jail_main(int argc, char **argv) {
 	return 127;
 }
 
-/* ---- `rossini app-check ID`: does app ID start? (2026-11-30: the Vibe code app's check of what its agent wrote, a child
- * of {"c":"app_check"}.) Its newest version is run once as it would be opened, with no screen (its own process, its
- * namespace, its uid), until its first frame: then, if it offers a sleep face, once more as that. Nothing it asks for
- * besides drawing is done (no Wi-Fi turned on, no request sent, no toast), and nothing is marked bad or kept as good.
- * One line of JSON on stdout:
+/* ---- `rossini app-check ID`: headless check of app ID (spawned by {"c":"app_check"} for the Vibe code agent).
+ * Runs the app's current code in its own process, namespace, and uid until its first frame (and once more as its
+ * sleep face if it defines one), using a sandboxed data folder. Non-drawing commands (Wi-Fi, network, toasts) are
+ * suppressed, and no version is marked good or bad. Prints one JSON line to stdout:
  *   {"ok":1,"ms":N,"ops":N,"kinds":"text 3, line 40","texts":["…"],"cut":[…],"sleep":{"ok":1,"ops":N,"kinds":"…","texts":[…],"cut":[…]}}
- *   ("cut": lines of text that don't fit where they were put: a text_box wider than its box, a text past the screen's edge)
- *   {"ok":0,"error":"NameError: …","where":"File …, line 12, in draw","log":"…what its log gained: the traceback…"}
- * "sleep" only when it has a face (its own ok, error and where); "log" when either failed. */
+ *   ("cut": text_box strings wider than their box, or text running past the screen's right edge)
+ *   {"ok":0,"error":"NameError: …","where":"File …, line 12, in draw","log":"…appended log / traceback…"}
+ * "sleep" is included only when the app has a sleep face; "log" only on failure. */
 static void check_frame(PyApp *a, char **o, size_t *ol, size_t *oc) {   /* ,"ops":N,"kinds":"…","texts":[…] of its frame */
 	static jtok t[512];
 	struct { char name[20]; int n; } kinds[24];
@@ -158,15 +157,13 @@ static void check_frame(PyApp *a, char **o, size_t *ol, size_t *oc) {   /* ,"ops
 	if (nopic) json_put(o, ol, oc, ",\"nopic\":[", 10), json_put(o, ol, oc, nopic, pl), json_put(o, ol, oc, "]", 1);
 	free(texts), free(cut), free(nopic);
 }
-/* ---- the check's eyes and fingers (2026-12-01). A model can't see what it made: the user's Abstract had one style of
- * six that drew a black screen (its bands in the wrong order) and the check said "OK". So each frame is drawn, into a
- * buffer of the check's own (`fb` points there for the length of the check: never the panel), and said two more ways:
- *   "tones": {"black": 97, "white": 3}   the share of the screen nearest each of the SDK's greys, in percent
- *   "png": "first.png"                   the frame as a picture, half size, in --png's folder (for a model with eyes)
- * and the app can be used: each tap of the command line (X,Y in design units) goes to it as a finger's would (the hot
- * area under it found as the toolkit finds it; on a screen with fingers on, finger_down before it and finger_up after,
- * finger 0: an instrument plays in a check as it does under a finger, unheard), and what follows is said in "taps": the new frame (as above), or
- * "same" (nothing drew), "closed" (it asked to be closed: the taps end), or its "error" and "where". */
+/* ---- Headless rendering and simulated taps for app-check. Because an agent cannot see the screen directly, each frame
+ * is rendered into a private offscreen buffer (`fb` points to check_fb, never the panel) and reported two ways:
+ *   "tones": {"black": 97, "white": 3}   percentage of pixels nearest each SDK grey level (catches blank/all-black bugs)
+ *   "png": "first.png"                   half-size PNG written into --png DIR for vision-capable models
+ * Optional X,Y arguments (design units) simulate taps (resolving hot areas via the toolkit, and bracketing with
+ * finger_down/finger_up on finger-enabled screens), reporting each result in "taps" as a new frame, "same", "closed",
+ * or "error"/"where". */
 static unsigned char *check_fb;
 static const char *check_png_dir;
 static PyApp *check_app;
@@ -396,10 +393,9 @@ int pyapp_zygote_main(int argc, char **argv) {
 	signal(SIGPIPE, SIG_DFL);
 	snprintf(q, sizeof(q), "%s/py", kd);
 	if (chdir(q)) { fprintf(stderr, "pyapp-zygote: no folder %s\n", q); return 1; }
-	/* On the Kindle it stays root, which is new (2026-11-29; it was nobody): each fork joins its app's namespace
-	 * (setns) and then becomes the app's uid (zygote.py, before a line of the app runs), and both need root. It runs
-	 * only the SDK (py/, which no app can write any more) and reads only rossini's requests. Of root it keeps the
-	 * capabilities for that and no other, and nothing it or its forks exec gains any */
+	/* On the Kindle the zygote stays uid 0 with only JAIL_CAPS_ZYGOTE so each fork can join its app's mount namespace
+	 * (setns) and drop to the app's uid before any app code runs. It executes only read-only SDK code (py/) and
+	 * accepts requests solely over rossini's socket; PR_SET_NO_NEW_PRIVS prevents any exec from gaining privileges. */
 	if (geteuid() == 0 && caps_keep(JAIL_CAPS_ZYGOTE)) {
 		fprintf(stderr, "pyapp-zygote: can't lay down root's capabilities (%s): not started\n", strerror(errno));
 		return 1;

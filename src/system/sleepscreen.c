@@ -32,9 +32,8 @@
 /* (not ui.h, as watch.c: <linux/input.h> there; only what's needed) */
 void logm(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 const char *env_or(const char *name, const char *def);
-extern const char *kapps_home;   /* (the program's home: /mnt/us/rossini, /mnt/us/chit; shell.c sets it for `watch`.
-				  * Until 2026-11-13 this file read KAPPS_HOME with the CyberSlate's folder as the default: Bitchit's
-				  * watcher has no KAPPS_HOME in its environment, so its sleep log went nowhere) */
+extern const char *kapps_home;   /* program home (/mnt/us/rossini or /mnt/us/chit), set by shell.c for `watch`
+				  * even when KAPPS_HOME is unset in the watcher's environment */
 double now_ms(void);
 int lipc_get_str(const char *svc, const char *prop, char *out, size_t n);
 const char *screensaver_mode(void);
@@ -51,13 +50,13 @@ int sleep_grab(const char *path);
 int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
 
 #define AMAZON_WAIT_MS 7000   /* the most we wait for Amazon's sleep screen to land */
-static const int SLOT_HOURS[] = {0, 6, 12, 18};   /* the wakes while asleep (Pacific): a sync, then drawn; Screensaver's
-						   * "Midnight" only the first (screensaver_updates, 2026-11-13) */
-/* (rossini.h) the sleep screens a wake updates: their program's `sleep-sync` fetches what they show. The CyberSlate's:
- * Today (its calendars, its to-dos); Bitchit's: the Block Clock and Mempool (2026-11-13) */
+static const int SLOT_HOURS[] = {0, 6, 12, 18};   /* scheduled wake hours (Pacific): sync then redraw; "Midnight"
+						   * mode uses only the first slot (screensaver_updates() == 1) */
+/* (rossini.h) space-separated sleep screen modes refreshed by `sleep-sync` on scheduled wakes (CyberSlate: today;
+ * Bitchit: Block Clock and Mempool) */
 const char *sleep_wake_modes = "today";
-/* (rossini.h) the program's: MODE has numbers to show (NULL: always). One with none fetches before it's drawn, at every
- * sleep, whatever Updates while asleep says (the user, 2026-11-13: "if we have zero numbers we should be bootstrapping!") */
+/* (rossini.h) returns non-zero if MODE already has cached data (NULL: always). A mode with no data bootstraps by
+ * running a sync before drawing on sleep regardless of the scheduled-updates setting. */
 int (*sleep_has_data)(const char *mode);
 int (*sleep_mode_syncs)(const char *mode);   /* (rossini.h; the CyberSlate's: a Python app's face with a sleep sync) */
 int (*sleep_ssh_may_start)(void);   /* (rossini.h; the CyberSlate's: not while the user holds Wi-Fi off) */
@@ -144,8 +143,8 @@ static uint32_t fb_sig(void) {
 	return h;
 #endif
 }
-/* (rossini.h) the screen as it is → PATH ("None": ticket #47): "RSU1", w, h, stride, rotate, then the rows. Written
- * whole under another name, then renamed; 0600 (what was on the screen) */
+/* (rossini.h) Snapshot /dev/fb0 to PATH for "none" sleep mode: header ("RSU1", w, h, stride, rotate) followed by raw
+ * rows. Written atomically via temp file and rename with mode 0600. */
 int sleep_grab(const char *path) {
 #ifndef __linux__
 	(void)path;
@@ -190,11 +189,10 @@ static off_t log_size(void) {
 	struct stat st;
 	return stat("/var/log/messages", &st) == 0 ? st.st_size : 0;
 }
-/* wait until Amazon's sleep screen is up, reading /var/log/messages from FROM; 1 = seen, 0 = timed out, -1 = awake
- * again. A book's cover: blanket says so ("screensaver:BookCover 1 Template was shown"). Its images (covers off, ours
- * in custom_screensavers) say nothing (measured 2026-11-07: "repaint:sleeping for 800 milliseconds" +1.5 s, winmgr's
- * "creating new trigger window=L:SS_N:screenSaver…" +2.3–2.6 s, then its "[MDP-WAIT]::MDP wait ioctl … 1072x1448"
- * +2.9–3.6 s, the paint): the first MDP wait after that trigger. */
+/* Wait until Amazon's sleep screen is up by tailing /var/log/messages from FROM; returns 1 if seen, 0 on timeout, -1
+ * if awake again. Book cover mode logs blanket's "screensaver:... shown", while image mode (including our files in
+ * custom_screensavers) logs only winmgr's "creating new trigger ... SS_N:screenSaver" (~2.3–2.6 s) followed by its
+ * "MDP wait ioctl" (~2.9–3.6 s), so we match the first MDP wait after that trigger. */
 static int wait_amazon(off_t from) {
 	double t = now_ms();
 	char buf[8192];
@@ -244,11 +242,10 @@ static int render_with(const char *mode, const char *opt) {   /* `rossini sleeps
 	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 static int render(const char *mode) { return render_with(mode, NULL); }
-/* "None" (ticket #47): which grab is the screen it went to sleep on. Our app's when it runs (taken before its lock is
- * drawn into the fb; ≤ 1 s for it to land), else the daemon's, taken at the event. Then the frame is saved for Amazon
- * at once (`--save`): if blanket reads its image after that, it shows ours, not the last sleep's, and the draw after
- * it has nothing to ink. 1: nothing to draw, the last sleep's frame stays (.keep, ticket #62: the app's lock was still
- * up from a wake, so the fb is the lock and the screen under it is the one that frame already shows) */
+/* Pick the framebuffer grab for "none" sleep mode: our app's grab when it is running (taken before lock_screen paints,
+ * waited up to 1 s), otherwise the watcher's grab from goingToScreenSaver. Immediately saves it via `--save` so blanket
+ * shows it if it paints later. Returns 1 when nothing should be drawn and the previous sleep frame stays (when the lock
+ * screen was still up from a wake, the fb holds the lock rather than the underlying screen). */
 static int lock_shown(void) {   /* the app's lock shows (LOCK_SHOWN names the app running now) */
 	char a[32] = "", b[32] = "";
 	int fd = open(LOCK_SHOWN, O_RDONLY);
@@ -262,9 +259,8 @@ static int lock_shown(void) {   /* the app's lock shows (LOCK_SHOWN names the ap
 	return k > 0 && j > 0 && atoi(a) > 0 && atoi(a) == atoi(b) && app_alive();
 }
 static int under_pick(void) {
-	/* the lock up from a wake: the screen is the lock (ticket #62). Seen here at once, not waited for from the app:
-	 * 2026-11-16 14:27:00 the app, busy drawing the lock again, wrote its .keep after the 1 s wait below, and the
-	 * daemon's own grab (the lock) became the sleep screen */
+	/* If the lock screen is still up from a wake, keep the previous sleep frame immediately rather than waiting for
+	 * the app's .keep marker (which can arrive after the 1 s wait if the app is busy redrawing the lock). */
 	if (lock_shown() && access(SS_DIR "/.rossini", F_OK) == 0) {
 		unlink(SLEEP_UNDER ".keep"), unlink(SLEEP_UNDER ".app"), unlink(SLEEP_UNDER ".watch");
 		logm("sleep: none: the lock is showing: the last sleep's frame stays");
@@ -286,10 +282,9 @@ static int under_pick(void) {
 	render_with("none", "--save");
 	return 0;
 }
-/* SSH's "Back on after sleep" (the SSH app's switch, 2026-11-10): the file is the switch; a wake starts sshd.sh with
- * KSSH_IDLE, so it stops again if no one logs in within 10 minutes (a bump in a bag: minutes awake, not 2 hours).
- * And SSH that was on when the Kindle went to sleep (2026-11-11, the user: "it should return to its previous state"):
- * sshd.sh leaves SSH_RESUME (RAM) when it stops for a sleep; the same start, once */
+/* Resume SSH on wake if "Stay on" is enabled, SSH_ON_WAKE exists ("Back on after sleep"), or sshd.sh left SSH_RESUME
+ * in RAM when stopping for sleep. Unless "Stay on" is set, sshd.sh runs with KSSH_IDLE=600 so an accidental wake
+ * stops SSH after 10 minutes without a login. */
 #define SSH_ON_WAKE "/mnt/us/sshd/on-wake"
 #define SSH_RESUME "/var/run/kssh.resume"
 #define SSHD "/mnt/us/sshd/sshd.sh"
@@ -309,7 +304,7 @@ static void ssh_on_wake(void) {
 		logm("sleep: awake: SSH not back (%s): %s holds Wi-Fi off", stay ? "Stay on" : resume ? "it was on at the sleep" : "sshd/on-wake", wifi_mode_held());
 		return;
 	}
-	if (sleep_ssh_may_start && !sleep_ssh_may_start()) {   /* (sshd.sh start turns Wi-Fi on: ticket #64, 2026-11-16) */
+	if (sleep_ssh_may_start && !sleep_ssh_may_start()) {   /* sshd.sh start turns Wi-Fi on, so respect Wi-Fi hold */
 		logm("sleep: awake: SSH not back (%s): Wi-Fi is held off by the user", stay ? "Stay on" : resume ? "it was on at the sleep" : "sshd/on-wake");
 		return;
 	}
@@ -329,11 +324,11 @@ static void ssh_on_wake(void) {
 	if (p > 0) waitpid(p, NULL, 0);
 }
 
-/* (rossini.h) a sleep wake's Wi-Fi, for its program's `sleep-sync`: on if it was off (*WAS 0), ensureConnection, up to
- * WAKE_WIFI_S for wifid to connect. Asleep, wifid stays suspended: it suspends on powerd's readyToSuspend and wakes only
- * on resuming or notReadyToSuspend, and an alarm's wake sends neither (2026-11-09); so the wait spans powerd's
- * countdown, which sleepd_loop answers with abortSuspend while the sync runs: notReadyToSuspend, wifid connects (~3 s).
- * 1: connected. SEEN: wifid's states on the way, for the log. (The CyberSlate's sleep-sync has its own copy, cyberslate.c.) */
+/* (rossini.h) Bring up Wi-Fi during a sleep wake for `sleep-sync`: enables wireless if it was off (*WAS = 0), sends
+ * ensureConnection, and waits up to WAKE_WIFI_S for wifid to reach CONNECTED. Because wifid suspends on readyToSuspend
+ * and only wakes on resuming or notReadyToSuspend (neither of which an RTC wake emits), the wait spans powerd's
+ * suspend countdown until sleepd_loop sends abortSuspend, triggering notReadyToSuspend (~3 s to connect). Returns 1 if
+ * connected; SEEN logs wifid state transitions. (CyberSlate's sleep-sync uses its own copy in cyberslate.c.) */
 #define WAKE_WIFI_S 100
 int sleep_wifi_up(int *was, char *seen, size_t sn) {
 	*was = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1);
@@ -409,8 +404,7 @@ static void job_start(const char *mode, int wait, int sync) {
 	}
 	if (p > 0) setpgid(p, p), job = p;
 }
-/* the charger plugged in while asleep (2026-12-05: memos sent for their words and briefs as it charges): the program's
- * sleep-sync, nothing drawn (the sleep screen stays as it is) */
+/* Charger plugged in while asleep: run sleep-sync (e.g. to process pending voice memos) without redrawing the sleep screen. */
 static void charger_job(void) {
 	job_stop();
 	pid_t p = fork();

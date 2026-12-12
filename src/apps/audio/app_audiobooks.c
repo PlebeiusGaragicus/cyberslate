@@ -40,9 +40,8 @@ Screen ab_light_screen, ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_ad
 static const AbHost *host;   /* another app's player (Podcasts), NULL: Audiobooks' own */
 
 /* ---- settings (KAPPS_HOME/config/audiobooks.conf, or the host's) -------------------------------------------------- */
-/* skip_back/skip_fwd: the ⏪ ⏩ buttons' seconds, the sleep screen's and the headphones' too (vibe code ticket #12,
- * 2026-11-14: "podcast app settings 30/15s skip buttons"; Apps › Podcasts' or Audiobooks' page: PLAYER_SKIPS; 30 by
- * default, the sleep screen's 15 until then) */
+/* skip_back/skip_fwd: skip intervals in seconds for the player's ⏪ ⏩ buttons, the sleep screen, and headphone
+ * Prev/Next (configured in Apps › Podcasts or Audiobooks from PLAYER_SKIPS; 30 s by default) */
 static struct { int rate, vol, dark, smart, boost, back, fwd; } as = {2, 100, 0, 1, 1, 30, 30};
 static int skip_ok(long s) {
 	for (int k = 0; k < PLAYER_SKIPS_N; k++)
@@ -101,27 +100,25 @@ static void copy_book(AbBook *d, const AbBook *s) {
 	if (s->nch > 0 && s->nf == 1 && (d->ch = malloc(sizeof(AbChap) * (size_t)s->nch)))
 		for (int i = 0; i < s->nch; i++) d->ch[i].name = strdup(s->ch[i].name), d->ch[i].ms = s->ch[i].ms, d->nch++;
 }
-/* PODCAST CHAPTERS (2026-11-11, the user: "add the chapters ToC for podcasts"): a one-file book with chapters marked in it
- * (pb.ch, from the episode's ID3 CHAP frames: the host's ep_book) keeps its one file and its places in it; the chapters
- * are a Contents button at the cover's top left (as Audiobooks'), a list of them (the Contents screen, "Chapters"),
- * ⏮ ⏭ between them, the one playing under the title and ticks on the bar */
+/* Podcast chapters: a one-file book with embedded chapters (pb.ch, from ID3 CHAP frames via ep_book) keeps its single
+ * file and position; chapters add a Contents button ("Chapters" tab), ⏮ ⏭ chapter stepping, the current chapter under
+ * the title, and ticks on the progress bar */
 static int ch_now(void) {   /* the chapter playing (-1: none) */
 	if (!pb_open || pb.nch <= 0) return -1;
 	int c = 0;
 	while (c + 1 < pb.nch && pb.ch[c + 1].ms <= pb.at + 500) c++;
 	return c;
 }
-/* the way back after a tap or a slide on the bar (the user, 2026-11-11: "an open-circle on there such that I can return to
- * where I just was (for accidental taps, and searching around)"): where it was before the FIRST jump, kept while more
- * jumps search around, drawn as an open circle on the bar (its chapter's); a tap on it goes back there and it goes.
- * It goes too once 5 minutes have been listened past the last jump (RET_KEEP_MS), or with another book or episode. */
+/* return-to-previous-position marker after scrubbing or tapping the progress bar (for accidental taps and searching
+ * around): remembers where playback was before the first jump, stays put across further scrubs, and draws as an open
+ * circle on that chapter's bar; tapping it jumps back and clears it. Also clears after 5 min of listening past the
+ * last jump (RET_KEEP_MS), or on switching books/episodes. */
 #define RET_KEEP_MS 300000.0
 static int ret_file = -1;          /* -1: none */
 static double ret_ms, ret_landed;  /* where to go back to; the book's elapsed ms where the last jump landed */
-/* RET_KEPT: the way back from a Journal bookmark (ab_play_at; the user, 2026-11-13: "reading listening position must be
- * saved so I can go back to it"): kept in KAPPS_HOME/<dir>/ID.back ("FILE MS") over closes and sleeps, not dropped
- * after 5 minutes, shown as a Back to pill under the bar too (its chapter may be another); it goes when tapped, when
- * listening reaches it, or with a new bookmark's jump */
+/* RET_KEPT: persistent return target from a bookmark/transcript jump (ab_play_at), saved in KAPPS_HOME/<dir>/ID.back
+ * ("FILE MS") across closes and sleeps. Unlike a scrub return, it doesn't expire after 5 min and also shows a "Back to"
+ * pill under the bar (since it may be in another chapter); clears when tapped, when listening reaches it, or on a new jump */
 static int ret_kept;
 static void ret_tick(void);
 static void back_path(char *p, size_t n, const char *id) { snprintf(p, n, "%s/%s/%s.back", kapps_home, host ? host->dir : "audiobooks", id); }
@@ -169,7 +166,7 @@ static void cue_last(void) {
 	ab_cue(c);
 }
 static void index_start(void);
-/* a Journal bookmark waiting for the index (audiobooks_open_at, the library opened before it had one) */
+/* pending open/resume waiting for the index (audiobooks_open_at / audiobooks_resume before the index exists) */
 static void play_book(const AbBook *b);
 static void ab_pause(int on);
 static int playing;   /* (below: 0 stopped, 1 playing, 2 paused) */
@@ -204,8 +201,8 @@ const char *audiobooks_resume(const char *id, int play) {
 	want.on = 0;
 	return "That book isn't on the Kindle any more";
 }
-/* (apps.h) a Journal bookmark's Play from here (2026-11-13), the library open: book ID from FILE at MS (ab_play_at: the way
- * back kept), now or once the index is read. NULL: done (or waiting); else why not */
+/* (apps.h) jump to book ID at FILE and MS (keeping the prior listening position via ab_play_at), immediately or once
+ * indexing finishes. Returns NULL on success or while indexing, else an error message */
 const char *audiobooks_open_at(const char *id, int file, double ms) {
 	want.on = 1, want.file = file, want.ms = ms, want.resume = 0;
 	snprintf(want.id, sizeof(want.id), "%s", id);
@@ -315,11 +312,10 @@ static void save_place(int now) {
 	if (host) host->place(&pb);
 	else abook_save_place(&pb);
 }
-/* the light, dimmed slowly to 1 while it plays with "Dim while listening" (Read Along's rule; off until 2026-11-13) and
- * the player is in front (cards over it count; the user, 2026-11-13: back to the list, Apps or Home "we should go back
- * to bright then, as well": until then it stayed dim wherever you went while it played), off on the sleep screen
- * whatever the setting (the user: "Full off on pseudosleep"); back up slowly on a pause, a stop, away from the player,
- * while the Light card is open, and as the app closes. Looked at each tick (ab_tick_all), so any way out counts */
+/* frontlight dimming: fades slowly to 1 while playing with Playback Dimming enabled and the player screen (or an
+ * overlay card over it) is in front; turns fully off on the sleep screen regardless of the setting; fades back up on
+ * pause, stop, leaving the player for the list/Apps/Home, opening the Light card, or closing the app. Checked each tick
+ * (ab_tick_all) so every exit path restores brightness. */
 static int light_saved = -1;
 static void light_sync(void) {
 	if (dozing) return;   /* (the sleep screen: off, dz_enter) */
@@ -408,8 +404,8 @@ static void ab_skip(double d) {   /* D ms on or back, across chapters */
 	place_at(&pb, abook_elapsed(&pb) + d, &f, &at);
 	ab_go(f, at);
 }
-/* a tap on the screen's ⏯, ⏪ or ⏩ (not the headphones': they make their own sound): a short sound with it, rossini-play's
- * `click` (the user, 2026-11-13: "when I tap the screen I don't get any audio feedback … taps can be accidental") */
+/* play a short audio click (rossini-play `click`) for on-screen ⏯, ⏪, ⏩ taps so accidental taps are audible
+ * (headphone buttons produce their own feedback) */
 static void ab_toggle_tap(void) {
 	int was = playing == 1;
 	ab_toggle();
@@ -441,9 +437,9 @@ static void ab_stop(void) {   /* (leaving the app) */
 	light_sync();
 	powerkey_sync();
 }
-/* (rossini.h) Voice Memo's, before it opens the headset's mic: the player paused and ended, so its audio stream goes and
- * A2DP with it (a headset sends nothing on SCO while an A2DP stream is open, even a paused one: 2026-11-28). Play again
- * starts it from the saved place */
+/* (rossini.h) called by Voice Memo before opening the headset mic: stop and exit the player so its A2DP stream closes
+ * completely (a headset sends nothing on SCO while an A2DP stream is open, even a paused one). Playing again restarts
+ * from the saved place */
 void audiobooks_release(void) {
 	if (!helper_running(&pl)) return;
 	logm("audiobooks: the player let go of the audio (Voice Memo)");
@@ -549,10 +545,10 @@ static void pl_line(char *l) {
 		ab_redraw(0);
 		return;
 	}
-	if (!strncmp(l, "button ", 7)) {   /* (headphone buttons: Play toggles, Pause/Stop pause, Next/Previous 30 s) */
+	if (!strncmp(l, "button ", 7)) {   /* (headphone buttons: Play toggles, Pause/Stop pause, Next/Previous skip) */
 		int c = atoi(l + 7);
-		/* (not while the Kindle sleeps, 2026-11-13: in the ~90 s before powerd suspends it, CPU and Bluetooth still
-		 * up, the paused player heard Play and played under the sleep screen; the user: "I didn't ask for it") */
+		/* (ignore while sleeping: during the ~90 s before powerd suspends, CPU and Bluetooth are still up and a
+		 * stray Play press would otherwise start audio under the sleep screen) */
 		if (!rossini_awake()) { logm("audiobooks: headphone button %d: the Kindle sleeps: nothing", c); return; }
 		logm("audiobooks: headphone button %d", c);
 		if (c == 0) ab_toggle();
@@ -572,11 +568,10 @@ static void pl_poll(void) {
 	}
 }
 
-/* ---- every screen's tick: the player's lines, the sleep timer (when it sleeps by itself: awake.c's, 2026-11-21) -------- */
+/* ---- every screen's tick: the player's lines, the sleep timer (idle sleep is handled by awake.c) --------------------- */
 static void prog_repaint(void);
-/* the sleep timer ran out (paused): the Kindle sleeps now, as the card says, unless it was touched in the last minute
- * (someone is using it: then the one setting's time runs from here, awake.c's). Until 2026-11-21 it only paused (the
- * players' own 600 s slept it later; the audit's B8) */
+/* sleep timer expired after pausing: put the Kindle to sleep unless it was touched within the last minute (in which
+ * case normal idle sleep in awake.c takes over) */
 static void timer_slept(const char *why) {
 	if (now_ms() - ui_last_input() < 60000) { logm("audiobooks: %s: touched a moment ago: no sleep now", why); return; }
 	ab_sleep_kindle(why);
@@ -598,15 +593,13 @@ static void sleep_tick(void) {
 		pl_send("gain %.4f", vol_gain() * left / 10000.0);
 	}
 }
-/* (abook.h) the Kindle is about to sleep, whoever asked (awake.c's awake_sleep): the button given back, the sleep screen
- * closed. Until 2026-11-21 the player also had its own idle sleep here (idle_check, 600 s paused): awake.c's now */
+/* (abook.h) called by awake_sleep before the Kindle sleeps: close the sleep screen and hand the power button back to
+ * powerd */
 void ab_sleep_prep(void) {
 	if (!pb_open && !dozing && !pk_held) return;
 	kindle_sleeping = 1;
-	/* never asleep under the sleep screen (2026-11-13 16:51 → 17:05, the user restarted the Kindle): paused 600 s on it,
-	 * the Kindle slept with it up and the button powerd's (kindle_sleeping, till something plays); the wake (Night
-	 * Shift's dark mode on too) unlocked to it, the light off, and each press of the button slept the Kindle again. It
-	 * closes first now (dz_leave: the light back up), so the wake shows the player. */
+	/* close the sleep screen before sleeping (dz_leave restores the frontlight) so waking returns to the player
+	 * instead of a dark sleep screen where every power-button press sleeps the Kindle again */
 	if (dozing) {
 		while (top() && top() != &ab_doze_screen && top()->overlay) pop();
 		if (top() == &ab_doze_screen) pop(), logm("audiobooks: the sleep screen closed first: the wake shows the player");
@@ -630,10 +623,9 @@ void ab_tick_all(void) {
 static double cpop_until;   /* the struck-through Contents' popover is up till then (a host's episode with neither) */
 #define CPOP_MS 5000.0
 int ab_ticking(void) { return pl.rfd >= 0 || end_pending; }
-/* how often a player's screen ticks. The helper's lines come by themselves (helper_watch → pl_poll), the band's times
- * change every 10 s: once a second is enough (0), paused too. 250 only for what steps faster: the sleep timer's last
- * seconds (the fade's gain), a book's end waiting for its host, the popover's time. (250 whenever the helper ran,
- * until 2026-11-15: 4 wake-ups a second for a whole listening session) */
+/* tick interval for player screens: helper lines wake the loop on their own (helper_watch → pl_poll) and progress
+ * labels only step every 10 s, so 1 s (0) suffices during normal playback and pause. Drop to 250 ms only for fast
+ * transitions: sleep-timer fade-out, pending book-end callback, or an active popover. */
 int ab_tick_ms(void) {
 	if (end_pending || cpop_until > 0) return 250;
 	if (sleep_at && playing == 1 && sleep_at - now_ms() < 11000) return 250;
@@ -685,8 +677,7 @@ static void bottom_row(double ry) {   /* volume · speed · the sleep timer */
 	player_speed(speed_x(), ry, as.rate, HOT_SLOWER, HOT_FASTER);
 	sleep_btn(ry);
 }
-/* the sleep timer's button: filled while it's on, with the minutes left. Drawn again alone when the minute changes
- * (prog_repaint: it kept the number it was drawn with until 2026-11-15) */
+/* sleep timer button: filled while active with minutes remaining; repainted in place by prog_repaint each minute */
 static double sleep_ry;
 static int sleep_shown = -1;
 static int sleep_mins(void) { return sleep_at > 0 ? (int)ceil((sleep_at - now_ms()) / 60000.0) : sleep_eoc >= 0 ? -2 : 0; }
@@ -706,12 +697,10 @@ static void sleep_btn(double ry) {
 	hot_shape(HOT_SLEEP, tx - 6, ty - 6, SLEEP_W + 12, SLEEP_W + 12, tx, ty, SLEEP_W, SLEEP_W, 16);
 }
 
-/* ---- the library: a cassette a book, two across ----------------------------------------------------------------------
- * The user (2026-11-08): "change the look of the audiobook list to be more like cassette tapes with scribbled marker as
- * their title. They can be more like cards than a flat list. 2 across … a box of cassette tapes as each tape is an
- * episode or chapter." The label has the title in marker, a little crooked (each tape its own slant); the window shows
- * the reels, the tape wound from the left one to the right as far as the book is heard. A book of chapters has tapes
- * standing behind it, and its label says which tape (chapter) is in; under it, the author and the time left. */
+/* ---- the library: a 2-column grid of cassette-tape cards -------------------------------------------------------------
+ * Each book is drawn as a cassette tape: the label has the title in marker with a per-book slant, and the window shows
+ * the reels wound from left to right according to listening progress. Multi-chapter books stack extra tapes behind the
+ * front cassette and show the current chapter count on the label; author and time remaining appear underneath. */
 #define L_Y (HEADER_H + 14)
 #define L_GAP 24.0                             /* between the columns */
 #define L_CW ((DW - 2 * MARGIN - L_GAP) / 2)   /* a card */
@@ -884,10 +873,8 @@ static void draw_card(int i, double x, double y) {
 	} else text_box(SANS, 8.5, x + 2, sy, L_CW - 2, 30, LEFT, DARK, l);
 	hot(HOT_ROW0 + i, x - 8, y - 6, L_CW + 16, L_CH + 10, 16);
 }
-/* the book in the player, on the lists: in the header (the user, 2026-11-08: not a bar at the foot): its cover, else
- * headphones (the player), and ⏯. Centred, nearly the header's height, a rectangle with round corners (the user,
- * 2026-11-14: "move the resume artwork/play button on the top bar to be centered and take up more vertical space - make
- * it a rect with rounded corners instead of an oval/pill"; a pill left of the right-hand items until then) */
+/* now-playing widget centred in the header on list screens: rounded rectangle nearly as tall as the header, with the
+ * cover (or headphones icon) on the left to open the player and ⏯ on the right */
 static Gray pill_cover;
 static char pill_for[17];
 #define NOW_H 74.0
@@ -911,7 +898,7 @@ void ab_draw_now(const char *title) {
 		image_draw(&pill_cover, (int)lround(X(ix)), (int)lround(Y(iy)));
 		round_frame(ix - 1, iy - 1, cw + 2, ch + 2, 4, 1.5, BLACK);
 	} else player_icon_headphones(x + 8 + NOW_ART / 2, cy - 3, 42, BLACK);
-	/* (no tap highlight over the cover: a picture inverted with DU leaves its ghost, 2026-11-13; art_row_hot's rule) */
+	/* (no tap highlight over the cover: inverting a grey image with DU leaves a ghost) */
 	hot_plain(HOT_MINI, x - 4, 0, w - 78, HEADER_H);
 	disc(cx, cy, 28, BLACK);
 	if (playing == 1) round_rect(cx - 10.5, cy - 13, 7.5, 26, 2, WHITE), round_rect(cx + 3, cy - 13, 7.5, 26, 2, WHITE);
@@ -942,8 +929,8 @@ static void lib_draw(void) {
 		draw_card(i, MARGIN + (i - i0) % 2 * (L_CW + L_GAP), L_Y + (i - i0) / 2 * (L_CH + L_RGAP));
 	if (l_pages() > 1) pager(DH - PAGER_H, lpage, l_pages());
 }
-/* the book the actions card is for, by its id: the list is freed and read again when an index finishes (reload), so a
- * pointer into it kept across that was freed memory under Start over, Mark as finished and Remove (2026-11-15) */
+/* target book for the actions card, stored by ID rather than pointer because reload() frees and replaces bk[] when
+ * background indexing completes */
 static char act_id[17];
 static AbBook *act_bk(void) {
 	for (int i = 0; act_id[0] && i < nbk; i++)
@@ -985,7 +972,7 @@ void audiobooks_added(void) {
 	else lib_added = 1;
 }
 static void lib_resume(void) {   /* back from the player, or another screen: the list as it is now */
-	/* (the folder walked again at most once a minute here: every card closed over the library ran it until 2026-11-15) */
+	/* (throttle staleness walks on resume to at most once a minute so dismissing overlay cards doesn't re-walk the folder) */
 	static double looked = -1e9;
 	if (lib_added) { lib_added = 0, looked = now_ms(); index_start(); return; }
 	if (indexing || now_ms() - looked < 60000) return;
@@ -1012,8 +999,8 @@ void ab_cue(const AbBook *b) {
 	pb_open = 1, saved_book = 0, sleep_eoc = -1;
 	back_load();
 }
-/* (abook.h) a Journal bookmark's Play from here: B (copied, unless it's in the player) playing from FILE at MS, and the
- * place it was at kept as its way back (ret_kept), unless that's the start, finished, or near there; the player shown */
+/* (abook.h) jump to FILE at MS in B (copied unless already loaded), saving the prior listening position as a persistent
+ * return target (ret_kept) unless it was near the start, finished, or within 5 s of the target; opens the player */
 void ab_play_at(const AbBook *b, int file, double ms) {
 	if (!pb_open || strcmp(pb.id, b->id)) {
 		save_place(1);
@@ -1054,16 +1041,15 @@ int ab_dozing(void) { return dozing; }
 void ab_power_key(void) {
 	if (!pk_held) { logm("audiobooks: power button: not ours now"); return; }
 	pk_tap_at = now_ms();
-	if (dozing) {   /* the sleep screen: ALWAYS back to the player, playing or paused (the user, 2026-11-13: "it should
-		**always** just bring it out of pseudo-sleep"; 2026-11-11 to 11-13 a paused one slept the Kindle) */
+	if (dozing) {   /* on the sleep screen, power always exits back to the player whether playing or paused */
 		if (top() != &ab_doze_screen) return;
 		logm("audiobooks: power button: back to the player%s", playing == 1 ? "" : " (paused)");
 		pop();
 		redraw(RD_FLASH);   /* (the artwork's ghost gone) */
 		return;
 	}
-	if (playing != 1) {   /* the player, paused (the button kept 2 s more after the pause): the Kindle really sleeps,
-		and wakes to the player; the player's ⏻ says so ("Off"; "Lock" while it plays) */
+	if (playing != 1) {   /* paused on the player (during the 2 s grace window before returning the key): sleep the Kindle
+		for real, waking back to the player */
 		ab_sleep_kindle("the power button, paused");
 		return;
 	}
@@ -1090,12 +1076,11 @@ Screen audiobooks_screen = {.name = "audiobooks", .enter = lib_enter, .draw = li
 #define P_CTRL_Y (P_PROG_Y + 140)
 #define P_ROW_Y (P_CTRL_Y + 128)
 #define P_SIDE_X (MARGIN + 34)
-/* ---- the AI button (2026-12-05, the user: "I'd like an AI button, under the 'smart speed' button on the right. It should
- * pop us into a new agent screen such that we can modify all settings"; "Yes, I'd like to tap a transcript and jump to
- * that spot"): the recording in the player made text (transcript.c), the Agent's new chat about it; once it is made, a
- * card: Ask the Agent, or Read the transcript (its paragraphs, a tap plays from there) ------------------------------------- */
+/* ---- the AI button ---------------------------------------------------------------------------------------------------
+ * Prepares the recording's transcript (transcript.c) and opens a new Agent chat about it; once a transcript exists,
+ * tapping shows a card to either Ask the Agent or Read the transcript (where tapping a sentence jumps playback there). */
 void (*audiobooks_ai)(const char *dir, const char *title);
-int wifi_held(void);   /* (rossini.h: the user holds Wi-Fi off; nothing turns it on for us then) */
+int wifi_held(void);   /* (rossini.h: Wi-Fi is held off; nothing turns it on automatically) */
 /* B's transcript folder made (its meta and files: each file once, at where it starts in the whole; an M4B's parts are
  * one file). KEY podcast:ID or abook:ID; URL its address ("" none) */
 static int prep_book(const AbBook *b, const char *key, const char *url, char *dir, size_t n) {
@@ -1233,8 +1218,7 @@ static void draw_progress(void) {
 		if (ret_file != pb.file && pb.nf > 1) snprintf(c, sizeof(c), "Back to %d \xc2\xb7 %s", ret_file + 1, t);
 		else snprintf(c, sizeof(c), "Back to %s", t);
 	} else {
-		double e = abook_elapsed(&pb) - pb.at + at;   /* (only how far: the time left is the timeline's right end; ticket #90,
-		                                                 * the user, 2026-12-05: "we have two countdowns … only keep %") */
+		double e = abook_elapsed(&pb) - pb.at + at;   /* (percentage only: remaining time is already shown at the bar's right end) */
 		snprintf(c, sizeof(c), "%d%%", pb.ms > 0 ? (int)(e * 100 / pb.ms) : 0);
 	}
 	if (pill) {
@@ -1296,9 +1280,8 @@ static void p_draw(void) {
 	}
 	if (!host && !p_cover.px) cassette(&pb, (DW - P_COVER) / 2, P_COVER_Y + P_COVER * 0.19, P_COVER, P_COVER * 0.62);   /* (no cover: its tape) */
 	else cover_or_card(&p_cover, (DW - P_COVER) / 2, P_COVER_Y, P_COVER, pb.title, 15, 6);
-	/* beside it: Contents | Bookmarks, and a bookmark with a + (a host's episodes too since 2026-11-13, the user: "The
-	 * +bookmark button should also be on the playback screen … always show bookmark+ button … always show ToC with a
-	 * line through it if no chapters/bookmarks - can show a popover explaining if tapped"; Read Along's has both) */
+	/* left of the cover: Contents | Bookmarks (always shown; struck through with an explanatory popover on tap when
+	 * a hosted episode has neither chapters nor bookmarks) and the bookmark+ button */
 	double mx = P_SIDE_X, my = P_COVER_Y + 28;
 	int c_none = 0;
 	if (!host) player_contents_icon(mx, my, HOT_MARKS);
@@ -1336,11 +1319,8 @@ static void p_draw(void) {
 		else if (st == TR_RUNNING) ring(rx + 26, ry - 26, 7, 2.5, BLACK);   /* (being made) */
 		hot(HOT_AI, rx - 44, ry - 44, 88, 88, 44);
 	}
-	/* while it plays: a small key at the bottom edge, over the power button, "LOCK" on it: the button now locks
-	 * (the sleep screen); paused, nothing (the button is powerd's: the Kindle sleeps). The user, 2026-11-13: "a small
-	 * indicator like we have with the 'V' element on the pseudosleep screen … a slight rectangle such that it looks
-	 * like a button, with a small 'LOCK' … instead of 'OFF' it should disappear when audio is paused" (a ⏻ with
-	 * Lock / Off under the cover the same day, before) */
+	/* while playing, draw the bottom-edge LOCK tab over the power button (pressing opens the sleep screen); hide it
+	 * when paused, since power then belongs to powerd and puts the Kindle to sleep */
 	if ((!host || host->doze) && playing == 1) player_power_tab("LOCK");
 	/* the title, the author, the chapter (a host's episode: its title on two lines, the show · its date) */
 	if (host && pb.nf == 1) {
@@ -1394,9 +1374,9 @@ static void marks_path(char *p, size_t n) {   /* KAPPS_HOME/audiobooks/ID.marks 
 	mkdir(p, 0755);
 	snprintf(p, n, "%s/%s/%s.marks", kapps_home, host ? host->dir : "audiobooks", pb.id);
 }
-/* A marks file's line: FILE \t MS \t WHEN \t NOTE \t LABEL \t CLIP (the last three since 2026-11-29: the note typed on
- * the bookmark's card, which Journal kept until then; a host's "Show — Episode", for a list of every episode's
- * bookmarks; the clip's file name in DIR/clips/, "" none). Older lines have the first three */
+/* Marks file format: FILE \t MS \t WHEN \t NOTE \t LABEL \t CLIP (note from the bookmark card, "Show — Episode" label
+ * for cross-episode bookmark lists, and clip filename in DIR/clips/ or ""). Files written before the last three columns
+ * existed contain only the first three fields. */
 static int lm_file;    /* the bookmark just made: the card's trash takes it back (mark_undo), its note goes on it (mark_note) */
 static double lm_ms;
 static char lm_clip[96];
@@ -1425,8 +1405,8 @@ static void clip_made(int st, const char *out, void *ctx) {
 	(void)ctx;
 	logm("audiobooks: a bookmark's clip: %s%.100s", st == 0 ? "" : "not made: ", out ? out : "");
 }
-/* the minute around the bookmark (30 s each side) as a sound file of its own, so the bookmark can still be heard once
- * its episode is gone (the user, 2026-11-29): `rossini-play clip` decodes it into a small WAV, in a child */
+/* save the 60 s window around the bookmark (30 s before and after) as a standalone WAV via `rossini-play clip` in a
+ * child, so the bookmark stays playable after the episode file is deleted */
 static void clip_make(char *name, size_t n) {
 	char dir[1200], out[1400], qs[2600], qo[2900], cmd[6200];
 	name[0] = 0;
@@ -1513,8 +1493,7 @@ static void p_event(const Ev *e) {
 	if (e->type == EV_DOWN && (e->hot == HOT_SCRUB || e->hot == HOT_RET)) p_owned = 1;
 	if (p_scrub(e)) return;
 	if (p_owned && (e->type == EV_TAP || e->type == EV_SWIPE || e->type == EV_HOLD)) return;
-	if (e->type != EV_TAP) return;   /* (no swipe back here: the user, 2026-11-11, "it shouldn't return us to the
-		list"; the header's ‹ is the way back) */
+	if (e->type != EV_TAP) return;   /* (no swipe-back on the player; use the header's ‹ to return to the list) */
 	if (cpop_until > 0 && e->hot != HOT_MARKS_NONE) {   /* (the popover up: a tap closes it; on it, nothing more) */
 		cpop_until = 0;
 		redraw(RD_FAST);
@@ -1586,21 +1565,19 @@ static void p_resume(void) { prog_shown = -1; }
 Screen audiobook_screen = {.name = "audiobook", .enter = p_enter, .draw = p_draw, .event = p_event, .tick = ab_tick,
 			   .leave = p_leave, .resume = p_resume, .moves = 1};
 
-/* ---- the sleep screen (podcast sleep): along the top three small buttons (back 15 · ⏯ · on 15), the artwork as wide as
- * the screen under them, and under it the episode (the book and its chapter) -------------------------------------------
- * Only the buttons answer (no holds: .moves 0; swipes and taps elsewhere do nothing, and don't count as a touch for the
- * paused sleep). The panel changes only where the buttons and the lines are: on a tap, a headphone button, and each
- * minute for the time left. The buttons were three long ones along the bottom, 100 tall, ±30 s, until 2026-11-11 (the
- * user: 15 s, "on the top of the screen", smaller and less tall "which can prevent accidental taps"): now 60 tall, the
- * skips narrower than ⏯ and well apart, their touch areas just the buttons. */
-#define DZ_TOP PLAYER_DZ_TOP   /* (the sleep screen's layout: player_ui.h, shared with Read Along since 2026-11-13) */
+/* ---- the sleep screen (podcast sleep) --------------------------------------------------------------------------------
+ * Three compact buttons along the top (skip back · ⏯ · skip forward, 60 DU tall with narrow, well-separated skip
+ * buttons to prevent accidental taps), full-width artwork below, and the title (for books: title + chapter) at the
+ * foot. Only the buttons answer (.moves 0; taps and swipes elsewhere are ignored). Partial refreshes update only the
+ * button strip and footer lines on taps, headphone buttons, or track/state changes. */
+#define DZ_TOP PLAYER_DZ_TOP   /* (shared sleep-screen layout in player_ui.h) */
 enum { HOT_DZ_BACK = 1, HOT_DZ_PLAY, HOT_DZ_FWD };
 static Gray dz_art;
 static char dz_art_for[17];
 static long dz_shown = -1;
 static double dz_side(void) { return player_doze_side(); }
 static double dz_lines_y(void) { return player_doze_lines_y(); }
-static long dz_key(void) { return pb_open ? (long)pb.file * 256 + playing * 2 + dz_ended + player_doze_noting() * 8 : -1; }   /* (no minutes left shown: 2026-11-13) */
+static long dz_key(void) { return pb_open ? (long)pb.file * 256 + playing * 2 + dz_ended + player_doze_noting() * 8 : -1; }   /* (redraw key for footer lines; no countdown shown) */
 static void dz_lines(void) {   /* what plays: the episode's title alone (a book: its title, then the chapter); WAKE */
 	dz_shown = dz_key();
 	if (!pb_open) { fill_rect(0, dz_lines_y(), DW, DH - dz_lines_y(), WHITE); return; }
@@ -1643,8 +1620,7 @@ static void dz_event(const Ev *e) {
 }
 static void dz_tick(void) {
 	ab_tick_all();
-	if (top() != &ab_doze_screen || kindle_sleeping) return;   /* (asleep in a moment: the next episode, put in the
-		player for next time, isn't shown under the last one's picture) */
+	if (top() != &ab_doze_screen || kindle_sleeping) return;   /* (already going to sleep: don't repaint the footer lines) */
 	if (!redraw_pending() && dz_key() != dz_shown) {
 		dz_lines();
 		double s = dz_lines_y();
@@ -1668,7 +1644,7 @@ static void dz_leave(void) {
 	logm("audiobooks: the sleep screen: over");
 }
 Screen ab_doze_screen = {.name = "podcast_sleep", .enter = dz_enter, .leave = dz_leave, .draw = dz_draw, .event = dz_event,
-			 .tick = dz_tick, .tick_ms = 500};   /* (the player's lines and the headphone buttons; the paused sleep) */
+			 .tick = dz_tick, .tick_ms = 500};   /* (helper lines, sleep timer, and footer state changes) */
 
 /* ---- Contents | Bookmarks ------------------------------------------------------------------------------------------- */
 #define C_TOP (HEADER_H + 100)
@@ -1826,9 +1802,8 @@ Screen audiobook_contents_screen = {.name = "audiobook_contents", .enter = c_ent
 enum { HOT_SL0 = 1, HOT_SLCARD = 20 };
 static const int SL_MIN[] = {0, 15, 30, 45, 60, -1};
 static const char *SL_LABEL[] = {"Off", "15 min", "30 min", "45 min", "1 hour", "End of chapter"};
-/* the first choice is no timer: it plays to the end, and stops there (an episode never goes on to the next: 2026-11-13).
- * Named for what it does (ticket #10, the user: "sleep timer off option does what? it should always stop at end"): the
- * Kindle then sleeps the one setting's time after (awake.c), at once under the sleep screen */
+/* the first choice disables the countdown timer: playback runs to the end of the episode/book and stops without
+ * auto-advancing; the Kindle then sleeps immediately if on the sleep screen, or after the normal idle timeout (awake.c) */
 static const char *sl_label(int i) { return i ? SL_LABEL[i] : host ? "End of episode" : "End of book"; }
 static Rect sl_area(void) { return drect(SL_X - 8, SL_Y - 8, SL_W + 16, SL_H + 16); }
 static void sl_draw(void) {
@@ -1943,13 +1918,10 @@ static void ai_tap(void) {
 	if (transcript_state(d, NULL, NULL, 0) == TR_DONE) push(&ab_ai_screen);
 	else ai_go();
 }
-/* the transcript, read along (2026-12-05, the user: "I'd also like to be able to read along while it plays. Perhaps we
- * can add a play/pause button to the topbar while I'm viewing the transcript … like we do in Read Along or Journal";
- * "A bonus if each sentence underlines during playback and tapping to skip to that section also works just like in
- * Journal's voice memo playback"): sentences.tsv's sentences in paragraphs (one about every TR_PARA_S, led by its
- * time), a page at a time; the sentence playing underlined (its lines refreshed alone, as Read Along's), the page
- * following it while it plays (unless another page was turned to); a tap on a sentence plays from it (the way back kept,
- * as a bookmark's). The header: the player's pill, ⏯ (its cover: back to the player) */
+/* read-along transcript screen: groups sentences from sentences.tsv (falling back to paper.md) into timestamped
+ * paragraphs (roughly every TR_PARA_S seconds), paged to fit. Underlines the active sentence with a partial refresh
+ * and auto-advances pages while playing unless turned away manually. Tapping any sentence jumps playback there
+ * (keeping the prior position as a return target). The header shows the now-playing pill with ⏯ and cover-to-player. */
 #define TR_TOP (HEADER_H + 18)
 #define PAGER_H_TR 74.0
 #define TR_BOT (DH - PAGER_H_TR - 6)
@@ -2156,7 +2128,7 @@ const char *audiobooks_open_at_s(const char *id, double s) {   /* (abook.h) */
 	return indexing ? "Its library is being read: try again in a moment" : "That book isn't on the Kindle any more";
 }
 Screen ab_fx_screen = {.name = "audiobook_effects", .draw = fx_draw, .event = fx_event, .overlay = 1, .area = fx_area,
-		       .tick = ab_tick, .blur = 1};   /* (blurred behind, as the other popups: tickets #7, #79) */
+		       .tick = ab_tick, .blur = 1};
 
 static const LightCard LP = {.y = HEADER_H - 6, .off_while = &as.dark, .changed = save_conf, .saved = &light_saved};
 static Rect lp_area(void) { return light_card_area(&LP); }
@@ -2230,8 +2202,8 @@ static void ba_remove(AbBook *b) {   /* the book's files (only under AUDIOBOOKS_
 	size_t rl = strlen(root);
 	if (strncmp(b->dir, root, rl) || b->dir[rl] != '/' || strstr(b->dir, "/../")) { logm("audiobooks: not removing %s", b->dir); return; }
 	if (is_playing_book(b)) ab_stop(), free_pb();
-	/* renamed out of the library at once (a dot name: the index skips it), deleted in the background: rm -rf of a big
-	 * book on the UI loop held the screen (until 2026-11-12). Any earlier one left by a restart goes too */
+	/* rename out of the library immediately (dot-prefixed so the index skips it) and delete in the background so
+	 * removing a large book never stalls the UI loop; the glob also cleans up any leftover .removing-* dirs */
 	char q[1300], cmd[3000], p[1200], gone[1200];
 	snprintf(gone, sizeof(gone), "%s/.removing-%ld-%d", root, (long)time(NULL), (int)getpid());
 	logm("audiobooks: remove %s", b->dir);
@@ -2295,12 +2267,9 @@ static void ba_enter(void) {
 Screen ab_actions_screen = {.name = "audiobook_actions", .enter = ba_enter, .draw = ba_draw, .event = ba_event, .overlay = 1, .blur = 1,
 				   .area = ba_area, .tick = ab_tick};
 
-/* ---- + : where a book comes from (2026-12-03, docs/proposal-youtube-audio.md; the user: "the '+' button where it
- * conditionally asks which source.. one option we can spin up an adhoc network to transfer files, but another option
- * will be to search youtube and select a video for download") ------------------------------------------------------------
- * A card over the library: Search YouTube (the Python app `youtube`, over Audiobooks: its Back comes here), Over Wi-Fi
- * (the upload page on the home Wi-Fi), Over the Kindle's own network (the same page on a network of its own: ownnet.c).
- * A choice is offered only where rossini set its hook. */
+/* ---- + : source picker card over the library -------------------------------------------------------------------------
+ * Offers Search YouTube (Python app `youtube`), Over Wi-Fi (upload page on home Wi-Fi), From the LocalSend app, and
+ * Over the Kindle's own network (ownnet.c); each option is shown only when rossini set its hook. */
 enum { HOT_SRC_YT = 1, HOT_SRC_WIFI, HOT_SRC_OWN, HOT_SRC_CARD, HOT_SRC_LS };
 static int add_own;   /* ab_add_screen on the Kindle's own network (set by the card, until it closes) */
 #define SRC_W (DW - 2 * MARGIN)
@@ -2341,7 +2310,7 @@ static void src_event(const Ev *e) {
 Screen ab_src_screen = {.name = "audiobook_source", .draw = src_draw, .event = src_event, .overlay = 1, .blur = 1, .area = src_area,
 			.tick = ab_tick};
 
-/* ---- Add audiobooks (phase 2): uploads over Wi-Fi while this screen is open -------------------------------------------
+/* ---- Add audiobooks: uploads over Wi-Fi while this screen is open -----------------------------------------------------
  * Wi-Fi on (the session's: it goes off as the app closes, if it was off), then `abook-serve AUDIOBOOKS_DIR CODE 8080`
  * in a child (abook_serve.c: one page, PUTs into a book's folder, the port open in the firewall only while it runs).
  * The address and a QR code; the files listed as they arrive, the one coming in with a bar (its rect alone, GL16, at

@@ -1,5 +1,5 @@
 """
-Cashu & Seeds — CyberSlate core app (docs/proposal-cashu.md).
+Cashu & Seeds — CyberSlate core app.
 
 All cryptographic keys, passphrase KDF, blind signing, and seed derivation live in the isolated
 `rossini-vault` process. All sensitive user input and bearer QR screens live in `.secure` C screens
@@ -186,7 +186,7 @@ class HomeScreen(kit.KitScreen):
             d.text_wrap(SANS, 10, MARGIN, y + 284, DW - 2 * MARGIN, 2, 0, CENTRE, DARK, self.status_msg)
 
     def _draw_locked(self, d: Draw) -> None:
-        # §15 Q9: Hide balance and history while locked; only show incoming badge & unlock/receive/seed tools
+        # Hide balance and history while locked; only show incoming badge & unlock/receive/seed tools
         d.header("Cashu")
         y = HEADER_H + 84
         d.round_frame(MARGIN, y, DW - 2 * MARGIN, 230, 18, 2, BLACK)

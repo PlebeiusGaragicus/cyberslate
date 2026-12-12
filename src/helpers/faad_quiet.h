@@ -1,7 +1,7 @@
 /*
  * faad_quiet.h — included first in each FAAD2 file (tools/build-rossini.sh, -include): its warnings and debug output
  * go nowhere. They name stderr and stdout, and a dynamic zig binary on these Kindles must not import those data
- * symbols (it crashes before main: lab/audiobook/README-EXPERIMENT.md); rossini-play would.
+ * symbols (importing them crashes before main); rossini-play would otherwise link them in.
  */
 #include <stdio.h>
 #undef fprintf

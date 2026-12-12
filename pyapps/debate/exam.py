@@ -1,5 +1,5 @@
 """
-exam.py — Debate's Oral exam (2026-12-09; upgraded with docs/research-debate-pedagogy.md):
+exam.py — Debate's Oral exam:
 You state a thesis and defend it out loud before a panel of three examiners grounded in Toulmin's Argument Pattern,
 Walton's Argumentation Schemes & Critical Questions, Pragma-Dialectics, Rapoport steelmanning, Popperian
 falsifiability, and Biggs' SOLO taxonomy.

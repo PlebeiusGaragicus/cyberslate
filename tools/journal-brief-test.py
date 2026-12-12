@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/journal-brief-test.py — Journal's briefs by the agent (rossini/pyapps/journal/brief.py, docs/proposal-memo-synopsis.md)
+tools/journal-brief-test.py — Journal's briefs by the agent (rossini/pyapps/journal/brief.py)
 on the Mac, against tools/fake_llm.py as the Studio:
   a recent memo with words gets its brief as Journal opens (its sync): the request asks the endpoint's default model
   (never Claude), with file_brief and the web among its tools; the brief is kept beside the memo (NAME.brief.json);
@@ -66,7 +66,7 @@ s.tap(400, 190 + 125, 2.0)   # the memo briefed (under the newest, 10:05's: one 
 if shots: s.shot(f"{shots}/brief-memo.png")
 line = [json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if "100000" in l][0]
 check("its memo opened: marked seen (its row no longer bold)", line.get("seen") == 1, line)
-s.tap(560, 532, 2.5)   # Continue with Agent (beside its heading, since 2026-12-05 evening)
+s.tap(560, 532, 2.5)   # Continue with Agent (beside its heading)
 lt = s.logtext()
 check("Continue with Agent: the Agent's chat begun with the memo and its brief", "chat_seed: a chat begun in the Agent" in lt and "a chat begun by an app" in lt, lt[-1500:])
 conv = f"{s.home}/chats/current.jsonl"

@@ -1,5 +1,5 @@
 /*
- * keyboard.h — the on-screen keyboard (Notes now, the chat app later).
+ * keyboard.h — the on-screen keyboard.
  *
  * It sits at the bottom of the screen and handles its own touches (screens
  * with moves on): the key under the finger inverts at once (DU), follows a
@@ -21,10 +21,8 @@
 #define KB_TOP (KB_Y - KB_STRIP_H)
 
 enum { KB_NONE, KB_TEXT, KB_BACKSPACE, KB_ENTER, KB_PICK, KB_SWIPE, KB_CURSOR, KB_MIC, KB_HIDE };
-/* the backspace key with nothing to delete (the user, 2026-12-04, ticket #159: "We almost need a keyboard dismiss
- * option", then "Maybe the backspace button can be the keyboard dismiss button when there is no text entered?"): the
- * key shows a keyboard with a ▾ and its touch is KB_HIDE (the editor puts the keyboard away). The editor says when:
- * kb_set_back_hides(its text is empty); the key is drawn again when that changes */
+/* When the text is empty, the backspace key becomes a keyboard-dismiss key (showing a keyboard with ▾) and emits
+ * KB_HIDE so the editor hides the keyboard. Call kb_set_back_hides() when emptiness changes; the key repaints. */
 void kb_set_back_hides(int on);
 /* x, y: where the finger was for that key (design units: the dictionary decodes them);
  * pick: the suggestion slot tapped (KB_PICK), or characters to move (KB_CURSOR: a slide along the
@@ -44,42 +42,36 @@ typedef struct {
  * N > 0 = it's a swipe once N reports in a row moved fast (the Kindle Basic: X jumps to a second finger in
  * one report and then stays, so a jump that keeps moving is a quick swipe). KAPPS_KB_JUMP_STEPS overrides. */
 extern int kb_jump_steps;
-/* 1 (the Kindle Basic): the swipe trail never lands on an update still inking; that part goes once it has
- * (ui.c update_free: its HWTCON holds such updates, and keys along the path flashed black). 0 (PW2/Oasis): as
- * before. KAPPS_KB_TRAIL_PACE overrides. */
+/* 1 (Kindle Basic 2024): defer swipe-trail updates that overlap an inking region until it finishes (ui.c
+ * update_free; HWTCON stalls overlapping updates and flashes keys black). 0: send immediately. KAPPS_KB_TRAIL_PACE overrides. */
 extern int kb_trail_pace;
-/* > 0 (the Kindle Basic: 45, 0.6 key): a touch is a swipe once the finger is that far (design units) from where it
- * landed and over another letter, at any speed (the speed rules missed slow, short ones: "as" typed "s",
- * 2026-11-04). 0 (PW2/Oasis): only the speed and length rules. KAPPS_KB_SWIPE_DIST overrides. */
+/* > 0 (Kindle Basic 2024: 45, 0.6 key): treat a touch as a swipe once the finger moves this far (design units)
+ * from touch-down onto another letter at any speed (catches slow, short swipes like "as"). 0: speed and length
+ * rules only. KAPPS_KB_SWIPE_DIST overrides. */
 extern double kb_swipe_dist;
-/* the user's keyboard (the Kindle Basic's Keyboard app, 2026-11-09): KAPPS_HOME/config/keyboard.conf, `style=outlined|large`
- * and `swipe=on|off`, read by kb_reset (every time a keyboard opens). Large: no outlines on the letter keys, bigger
- * letters. Swipe off: no swipe typing; a fast second finger is always a second keystroke (hunt and peck) */
+/* Keyboard preferences in KAPPS_HOME/config/keyboard.conf (`style=outlined|large`, `swipe=on|off`), reloaded by
+ * kb_reset(). Large: bare bigger letters without key outlines. Swipe off: hunt-and-peck only. */
 enum { KB_STYLE_OUTLINED, KB_STYLE_LARGE };
 extern int kb_style, kb_swipe_on;
-/* 1 (the CyberSlate, 2026-11-15): the letter keys always show capitals, as a real keyboard's; only the shift key shows
- * the state, so a shift change repaints that one key (DU), not the keyboard. 0 (Bitchit): a/A faces as before */
+/* 1: letter keys always show uppercase labels and only the shift key reflects shift state (repaints one key in DU
+ * instead of the whole keyboard). 0: switch letter labels between lowercase and uppercase. */
 extern int kb_caps_keys;
-/* 1 (the CyberSlate, 2026-11-15; the user: "normal keyboard with hunt and peck and the second theme with swipe"): the
- * style and swipe typing are one choice (outlined keys: every touch a key; bare letters: swipe typing), switched by a
- * key on the keyboard itself, left of the comma (black while swipe typing is on), and kept in keyboard.conf.
- * 0 (Bitchit): style and swipe apart, set in its Keyboard app, no such key */
+/* 1: tie style and swipe typing into one toggle key left of the comma (outlined keys = hunt-and-peck; bare letters =
+ * swipe typing; key is inverted when swipe is on), saved in keyboard.conf. 0: configure style and swipe separately. */
 extern int kb_mode_key;
 void kb_set_swipe_mode(int on);   /* the choice made (saved; the next draw lays the keys out in it) */
-/* Dictation (the CyberSlate, 2026-11-30; the user: "I also want dictation opened up everywhere!"): a microphone key left
- * of the comma, there while the program's kb_mic says ≥ 0 (a headset's microphone can be used; looked at as a keyboard
- * opens): 0 idle, 1 listening (the key black), 2 the words being fetched (grey). A tap on it comes out as KB_MIC; the
- * program repaints the key with kb_mic_show when its state changes. NULL (Bitchit): no such key */
+/* Dictation: shows a microphone key left of the comma whenever kb_mic() returns ≥ 0 (headset mic available):
+ * 0 idle, 1 listening (inverted), 2 transcribing (grey). Tapping emits KB_MIC; call kb_mic_show() on state change.
+ * NULL disables the key. */
 extern int (*kb_mic)(void);
 void kb_mic_show(void);
 void kb_settings_load(void);
 int kb_settings_save(void);          /* 0: written */
 /* the user's average tap offset (editor.c learns it from finished words): a tap picks its key at (x - dx, y - dy) */
 void kb_offset(double dx, double dy);
-/* the keys a field wants (the editor, before each kb_reset; the user, 2026-12-07, Math's typed answers: "I dont want
- * [the suggestion bar] - we should be able to disable word suggestion … a 10 key number pad"). NUMPAD: the keyboard
- * opens on a ten-key pad (7 8 9 on top; − / , . space, ABC for the letters, whose 123 comes back to it). STRIP 0: no
- * suggestion strip: the keyboard is only its keys (from KB_Y), the band above them the screen's */
+/* Configure the keyboard for a field (called by the editor before kb_reset()). NUMPAD opens on a ten-key number
+ * pad (7 8 9 on top; − / , . space, ABC for letters, whose 123 returns to the pad). STRIP 0 hides the suggestion
+ * strip so the keyboard occupies only KB_Y..DH and the band above belongs to the screen. */
 void kb_layout(int numpad, int strip);
 int kb_strip_on(void);               /* the strip is there (the keyboard's top: KB_TOP, else KB_Y) */
 void kb_reset(int cap);              /* the first page (letters, or the pad); shift on for the first letter if cap (no drawing) */

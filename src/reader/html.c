@@ -2,8 +2,7 @@
  * html.c — turn one XHTML content file into our block model. It is deliberately
  * forgiving: it keeps the meaning (paragraphs, headings, emphasis, quotes, lists,
  * verse, images, rules) and drops presentation. Only inline `style=` attributes
- * are honoured; external CSS is counted as ignored (the tiny CSS engine is phase 4
- * in docs/proposal-reader.md). See docs/understanding-ereaders.md §6.4.
+ * are honoured; external CSS is counted as ignored.
  */
 #include "reader.h"
 #include "xml.h"

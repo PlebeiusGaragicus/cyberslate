@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-tools/sleepface-test.py — Python apps' sleep faces (pyapp.c's pyapp_sleep_*, slate's App(sleep=…, sleep_sync=…);
-2026-11-29) on the Mac, with the shots' world (tools/shots-rossini.sh --env: the seed, the fixed clock, faked tools):
-  1. `rossini sleepscreen blockclock --png`: Bitcoin's face drawn by Python, the same pixels as the C one was
-     (tools/shots-rossini.sh's sleep-blockclock picture), its ops kept (pyapps/blockclock.face), what it offers kept
+tools/sleepface-test.py — Python apps' sleep faces (pyapp.c's pyapp_sleep_*, slate's App(sleep=…, sleep_sync=…)) on
+the Mac, with the shots' world (tools/shots-rossini.sh --env: the seed, the fixed clock, faked tools):
+  1. `rossini sleepscreen blockclock --png`: Bitcoin's face drawn by Python, matching tools/shots-rossini.sh's
+     sleep-blockclock picture, its ops kept (pyapps/blockclock.face), what it offers kept
      (pyapps/blockclock.caps: a face and a sync).
   2. A face that crashes: the kept one is drawn instead (the same pixels), the log says so.
   3. A face that crashes with none kept: Today is drawn.
@@ -68,7 +68,7 @@ def read(p):
 def same(a, b): return os.path.exists(a) and os.path.exists(b) and open(a, "rb").read() == open(b, "rb").read()
 
 
-# the C face's picture and Today's, from the shots tool (the same world)
+# reference Block Clock and Today pictures from the shots tool (the same world)
 REF = f"{TMP}/ref"
 subprocess.run([f"{ROOT}/tools/shots-rossini.sh", REF, "sleep-blockclock", "sleep-today"], capture_output=True,
                env=dict(os.environ, BUILD_DIR=os.path.dirname(host)))
@@ -152,9 +152,8 @@ check("6. … and drawn as the sleep screen", sleepscreen(h6, "quizme", f"{TMP}/
       and "its sleep face drawn" in read(f"{h6}/logs/pyapp-quizme.txt"), read(f"{h6}/logs/pyapp-quizme.txt")[-300:])
 
 # 7. an app made while the CyberSlate runs (the slate's own agent writes one; the check's start says what it offers):
-#    a process that read the folders before it was there finds its face without Apps coming to the front. The power
-#    menu's sleep-screen cards here; on the Kindle the sleep watcher, one process from the start to the end, which drew
-#    Today when the user chose the face of an app made a minute before (2026-12-01)
+#    a long-lived process that scanned the folders earlier must find its face without Apps coming to the front (tested
+#    via the power menu's sleep-screen cards here; on the Kindle this covers the long-lived sleep watcher)
 s = Slate("apps", host=host, env={k: e[k] for k in ("KAPPS_DIR",)}, seed=h6, wait=2.5)
 os.makedirs(f"{KD}/vibe/newface")
 with open(f"{KD}/vibe/newface/main.py", "w") as f:

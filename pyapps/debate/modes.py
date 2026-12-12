@@ -1,11 +1,9 @@
 """
-Debate's modes: where its call prompts live (Spectrum Street Epistemology's, a game of several agents, are in
-spectrum.py; the app was Debate until 2026-12-08; its id stays "debate"). Each: `id`, `title`, `line` (under the title on the home screen),
-`instructions` (who Claude is in the call: slate's app.call adds how to talk on a call), `opening` (a stage direction,
-not shown: Claude speaks first), `taps` (the buttons under the conversation: label, the typed turn it sends, the note
-shown for it). First drafts (2026-11-30, docs/proposal-debate.md). Street Epistemology is played as Boghossian's Spectrum
-game since 2026-12-08 (the user keeps the name Street Epistemology): agents with a screen of their own (square.py), not
-a call; its entry here is only its card.
+Debate's call modes: where its kit.CallScreen prompts live (Spectrum Street Epistemology, a game of several agents,
+has its prompts in spectrum.py). Each Mode holds `id`, `title`, `line` (under the title on its card), `instructions`
+(who Claude is in the call; slate's app.call adds how to talk on a call), `opening` (a stage direction, not shown:
+Claude speaks first), `taps` (the buttons under the conversation: label, the typed turn it sends, the note shown for
+it), and `aporia` (whether the aporia tool is enabled).
 """
 from typing import TypedDict
 
@@ -40,7 +38,7 @@ DONT_KNOW: CallButton = ("I don't know", "(I don't know)", "You don't know")
 WRAP: CallButton = ("Wrap up", "(Wrap up)", "You asked to wrap up")
 
 TEACH_ID = "teach"
-SPECTRUM_ID = "spectrum"   # (2026-12-08: replaced Street Epistemology, the user: "replace the existing street epistemology")
+SPECTRUM_ID = "spectrum"   # stage mode id for Street Epistemology
 
 MODES: list[Mode] = [
     {"id": TEACH_ID, "title": "Teach Socrates", "line": "He knows nothing: explain it to him",
@@ -84,7 +82,7 @@ MODES: list[Mode] = [
      "taps": [HINT, WRAP], "aporia": False},
 ]
 
-STAGES: "list[dict]" = [   # Home's cards since 2026-12-09: the spoken modes, each a stage.py screen (main.open_stage)
+STAGES: "list[dict]" = [   # the spoken modes, each a stage.py screen (main.open_stage)
     {"id": SPECTRUM_ID, "title": "Street Epistemology", "line": "Stand on a line and say why you're there"},
     {"id": "exam", "title": "Oral exam", "line": "Defend a thesis before a panel of three"},
     {"id": "interview", "title": "Job interview", "line": "A panel of three, five minutes an answer"},
@@ -101,8 +99,8 @@ APORIA_TOOL = {
 
 
 def from_academy(lesson: "dict") -> Mode:
-    """Teach Socrates about a lesson the user has just finished in the Academy (Plato's "Teach it to Socrates"): its
-    title, its question and Socrates' questions from the lesson, as the questions worth reaching."""
+    """Build a Teach Socrates call mode from a lesson finished in the Academy: its title, its question, and
+    Socrates' questions from the lesson as the questions worth reaching."""
     m: Mode = dict(MODES[0])  # type: ignore[assignment]
     asks = [str(q) for q in lesson.get("asks", []) if q][:5]
     m["instructions"] = m["instructions"] + (

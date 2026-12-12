@@ -1,10 +1,11 @@
-/* transcript.h — transcript.c's (2026-12-05): a recording made text by ABVStudio's transcripts, in the cache as the
- * Agent's texts are. Its own header: the players (apps/audio) use it without rossini.h */
+/*
+ * transcript.h — ABVStudio audio transcript manager (transcript.c), stored in cache/books/listen-HASH alongside the
+ * Agent's other texts (meta kind=transcript, files, status, sentences.tsv, paper.md with per-paragraph timestamps).
+ * Kept separate from rossini.h so audio players (apps/audio) can include it directly.
+ */
 #ifndef ROSSINI_TRANSCRIPT_H
 #define ROSSINI_TRANSCRIPT_H
 #include <stddef.h>
-/* transcript.c (2026-12-05): a recording made text by ABVStudio's transcripts, in the cache as the Agent's texts are
- * (cache/books/listen-HASH: meta kind=transcript, files, status, sentences.tsv, paper.md with a time a paragraph) */
 typedef struct { const char *path; double start_s; } TrFile;   /* a file of the recording, and where it starts in the whole */
 enum { TR_NONE, TR_RUNNING, TR_DONE, TR_FAILED };
 enum { TR_START_BUSY = -1, TR_START_NOKEY = -2, TR_START_FAILED = -3 };

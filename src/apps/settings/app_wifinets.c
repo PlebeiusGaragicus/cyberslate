@@ -1,40 +1,32 @@
 /*
- * app_wifinets.c — Utilities › Wi-Fi on the CyberSlate (2026-11-14, the user: "it keeps switching wifi networks on me...
- * and I have to go to the amazon UI into settings to switch wifi networks... we should revamp our wifi utility app such
- * that I can switch and select networks that are saved on the device and even remove saved networks"; vibe code
- * ticket #13 "Wifi keeps turning on"). Bitchit keeps app_wifi.c's screen (status.c opens wifi_app_screen, set to this
- * one by cyberslate.c; Apps' table names it): a nearby network's name is anyone's to choose, and Bitchit reads none.
+ * app_wifinets.c — Settings › Wi-Fi on the CyberSlate: switch networks, manage saved profiles, and join new or hidden
+ * networks. Bitchit uses app_wifi.c instead (status.c opens wifi_app_screen, set to this screen by cyberslate.c)
+ * because scanning nearby SSIDs parses untrusted names.
  *
- *   The network now: its name, "Connected · ADDRESS · signal N/5" (or connecting, off), Wi-Fi's switch.
- *   SAVED ON THIS KINDLE: each saved network (wifid's profiles), in range or not (from its scan): a tap joins it (the
- *   connected one: a tap reconnects); its › opens its page (wifinet_screen: status, signal, security; Join; Forget, then
- *   "Forget?", which removes it, never the one connected: Amazon's rule too). (Forget was on the row until 2026-11-14,
- *   ticket #25: "Should have a > submenu for each network... move forget there and add details".)
- *   NEARBY, NOT SAVED: the networks in range that aren't saved; a tap joins one (its password asked for, field.c; an open
- *   one at once), and "Other network…" a hidden one by its name (2026-11-14, ticket #24: "No way to add a network or join
- *   a new network").
- * Joining a saved network: ensureConnection "wifi:NETID", the profile's number, as Amazon's settings send it
- * (wifi_wizard_scan_list.js connectToProfile; cmd's resolveWifiSsidFromNetid). Until 2026-11-14 we sent "wifi:ESSID",
- * which cmd doesn't resolve: with a connection up nothing changed, so a tap on another saved network never switched
- * (the user, that evening: "tapping Gunther and it says "joining..." but it seems to fail and always fallsback to the
- * "Station 9""; the logs: "didn't join in 30 s" each time, joined only after a drop or Station 9 forgotten).
- * (Checked in the syslog 2026-11-28: wifid's "conn-start: netid=4", the same request as Amazon's own settings.)
- * wifid counts a network joined only once its own internet check passes (DNS, then Amazon's probe page): a network
- * that gives an address but no internet is joined and let go every ~20 s, and cmd never says CONNECTED. So the card
- * says "Joined: checking the internet…" / "An address, but the internet doesn't answer yet", and a join that ends
- * that way "… connects, but its internet doesn't answer" instead of "didn't join" (2026-11-28: a phone's hotspot
- * whose DNS didn't answer for 10 minutes looked like our join failing).
- * A new network: wifid's createProfile with { essid, secured, psk, store_nw_user_pref } as Amazon's simple path sends it,
- * from a 0600 file in the secrets folder (deleted at once: the password never on a command line, never logged), then
- * joined by its netid once wifid lists it.
+ *   Top card: active network ("Connected · ADDRESS · signal N/5", connecting, or off) and Wi-Fi switch.
+ *   SAVED ON THIS KINDLE: saved wifid profiles (in range or not); tapping joins (or reconnects the current one); ›
+ *     opens wifinet_screen (status, signal, security, Join, and Forget with confirmation — never for the active
+ *     network, matching Amazon's rule).
+ *   NEARBY, NOT SAVED: scanned networks not yet saved; tapping joins (prompting for password via field.c if secured),
+ *     plus "Other network…" to join a hidden SSID by name.
  *
- * wifid as Amazon's own UI uses it (firmware/rossini-5.19.6 WiFiControllerImpl.java, pillow's wifi_wizard_lipc.js):
- *   profileData (hash array: netid, essid, … and the password: the shell below keeps only netid and essid, so no
- *   password ever reaches this program or its log), scanList (essid, signal 0–5, known, secured), currentEssid;
- *   `scan` starts a scan; com.lab126.cmd ensureConnection "wifi:ESSID" joins a saved network; wifid deleteProfile NETID
- *   (an Int) removes one.
- * Asked in the background (one shell) as it opens, 4 and 10 s after a scan or a join, then every 15 s; a scan as it
- * opens and every 60 s while it's open.
+ * Joining a saved network sends com.lab126.cmd ensureConnection "wifi:NETID" (the profile's integer netid, matching
+ * Amazon's wifi_wizard_scan_list.js connectToProfile / resolveWifiSsidFromNetid). Passing "wifi:ESSID" does not
+ * switch away from an already-connected network.
+ * wifid only reports CONNECTED after its own internet check (DNS + Amazon probe page) passes: a network that assigns
+ * an IP without working internet connects and drops every ~20 s. When an IP appears during a join without CONNECTED,
+ * the UI distinguishes "Joined: checking the internet…" / "… connects, but its internet doesn't answer" from "didn't
+ * join".
+ * New networks call wifid createProfile with { essid, secured, psk, store_nw_user_pref } fed from a 0600 file in the
+ * secrets folder (deleted immediately so passwords never appear on a command line or in logs), then join by netid once
+ * listed.
+ *
+ * LIPC interface (com.lab126.wifid / com.lab126.cmd):
+ *   profileData (hash array with netid, essid, key_mgmt, and psk — ASK filters out passwords in the shell so none
+ *     reach this process or its logs), scanList (essid, signal 0–5, known, secured, key_mgmt), currentEssid;
+ *   `scan` starts a scan; ensureConnection "wifi:NETID" joins a saved profile; deleteProfile NETID (Int) removes one.
+ * Polled in one background shell on enter, every 3 s while working (scan/join/switch), and every 15 s idle; scans on
+ * enter and every 60 s while open.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -190,7 +182,7 @@ static int held_say(void) {   /* a radio mode holds Wi-Fi off (radio.c): the tap
 static void join(const Net *n) {   /* a saved network, by its number (as Amazon's settings) */
 	char cmd[300];
 	if (held_say()) return;
-	if (wifi_user_switch) wifi_user_switch(1);   /* (the user's own on: not held off, a need for a while) */
+	if (wifi_user_switch) wifi_user_switch(1);   /* explicit manual turn-on: clears hold-off and registers a temporary need */
 	/* (Wi-Fi on first, if it's off; then cmd joins the saved network) */
 	snprintf(cmd, sizeof(cmd), "lipc-set-prop com.lab126.cmd wirelessEnable 1; lipc-set-prop com.lab126.cmd ensureConnection \"wifi:%d\"",
 		 n->netid);
@@ -436,8 +428,7 @@ static void refresh(void) {   /* (each second, from the list's tick or its page'
 	char a[32];
 	if (joining[0] && wifi_ip(a, sizeof(a))) join_ip = 1;
 	if (joining[0] && t - joining_at > 30000) {
-		/* (an address came and went: wifid joined, but its internet check failed and it let go, again and again;
-		 * 2026-11-28, a phone's hotspot whose DNS didn't answer for 10 minutes. Not the Kindle's doing) */
+		/* An IP was assigned, so Wi-Fi associated, but wifid's internet probe failed and dropped the link. */
 		logm("wifi: %s didn't join in 30 s%s", joining, join_ip ? ": it gave an address, but its internet didn't answer" : "");
 		snprintf(note, sizeof(note), join_ip ? "%s connects, but its internet doesn't answer" : "%s didn't join", joining);
 		note_at = t, joining[0] = 0, redraw(RD_FAST);
@@ -450,7 +441,7 @@ static void tick(void) { refresh(); }
 static void resume(void) { redraw(RD_FAST); }
 Screen wifinets_screen = {.name = "wifi", .enter = enter, .resume = resume, .draw = draw, .event = event, .tick = tick};
 
-/* ---- a saved network's page (ticket #25) ----------------------------------------------------------------------------- */
+/* ---- a saved network's detail page ----------------------------------------------------------------------------------- */
 enum { HOT_NJOIN = 1, HOT_NFORGET = 2 };
 static Net *page_net_now(void) { return find(saved, nsaved, page_net); }
 static double info_row(double y, const char *k, const char *v) {

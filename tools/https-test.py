@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/https-test.py — Python apps' web requests (slate's app.https(), pyapp.c's {"c":"https"} and `rossini https-once`;
-2026-11-29) on the Mac, against a local HTTPS server this test runs (a certificate made for it, given to rossini as
+tools/https-test.py — Python apps' web requests (slate's app.https(), pyapp.c's {"c":"https"} and `rossini https-once`)
+on the Mac, against a local HTTPS server this test runs (a certificate made for it, given to rossini as
 KAPPS_CA_FILE), from an app (Quizme, in the test's copy only, asks them all as it opens):
   1. a GET of JSON: ok, the status, the type, resp.json()
   2. a POST of a dict (sent as JSON) with a header of its own: the server saw both

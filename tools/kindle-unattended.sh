@@ -1,12 +1,12 @@
 #!/bin/sh
-# kindle-unattended.sh — a device check that must SLEEP the Kindle Basic (which cuts SSH) and get it back with
-# nobody there (2026-11-20, docs/plan-power.md step 3: "a detached script turns it on, logs what the radios did, and
-# turns it off and SSH on again"). NOT YET RUN ON THE KINDLE (2026-11-21): written and tried only against a simulated
-# device on the Mac; its first real run is to be watched. What it rests on: recon/power-probe-basic-2026-11-20.txt.
+# kindle-unattended.sh — a detached sleep/wake device check on the Kindle Basic (which cuts SSH): logs what the radios
+# did and restores the Kindle and SSH with nobody present.
 #
 #   tools/kindle-unattended.sh [HOST] [--sleep-in S] [--wake N] [--observe S] [--start 'CMD'] [--end 'CMD']
 #                              [--alarm-stay S] [--every S] [--deadline S] [--wait] [--force-audio]
 #   tools/kindle-unattended.sh [HOST] --status | --log | --stop
+#
+# Not yet run on a real Kindle (tested only against a simulated device on the Mac): watch its first real run.
 #
 # HOST: cyberslate.local (the default; only the Kindle Basic 2024 is accepted). Run on the Mac. It writes one ash script
 # to the Kindle's /tmp (tmpfs) and starts it DETACHED (setsid: it outlives the SSH session and SSH itself). That script:
@@ -19,19 +19,19 @@
 #     the Kindle to be put to sleep by something else (the test's own subject, a hand). A line in logs/apps.txt
 #     ("unattended: …") says the sleep, and later the wake, were this tool's;
 #   - --wake N (default 90, at least 60): writes powerd's rtcWakeup N on EVERY readyToSuspend tick (powerd keeps only a
-#     write of the last ~5 s: CLAUDE.md), so the RTC wakes the Kindle N seconds after it suspends. An alarm's wake
+#     write of the last ~5 s), so the RTC wakes the Kindle N seconds after it suspends. An alarm's wake
 #     leaves powerd in screenSaver (no outOfScreenSaver, wifid stays suspended, powerd suspends again ~60–85 s later:
 #     sleepscreen.c), so the script then wakes it for real, --alarm-stay seconds after the alarm (default 2; longer to
 #     watch what an alarm's wake does by itself, a sleep screen's sync: ≤ 50): `lipc-set-prop com.lab126.powerd
-#     wakeUp 1` (the device tests of 2026-11-08 and 11-12 woke it so: notes/). That wake is a wake like the button's:
+#     wakeUp 1`. That wake is a wake like the button's:
 #     power 0 in our app, the radios back as the sleep found them, SSH started by the watcher (kssh.resume or Stay on:
 #     sleepscreen.c ssh_on_wake). With the Today sleep screen and Updates while asleep on, sleepscreen.c writes its
 #     own rtcWakeup (the next slot) on the same ticks: ours is then written again 0.3 s after each tick, to be the
 #     last (NOT proven which of two writers powerd keeps: the run's "wakeupFromSuspend N" must be about --wake);
 #   - the lock: a wake left alone sleeps the Kindle again after 10 s (lockscreen.c LOCK_IDLE_MS). A wake this script
-#     made is unlocked by a slide written into the app's input FIFO (/tmp/rossini-input.PID, as tools/kdrive.py; done
-#     so on 2026-11-12). Only the slide lock: with Unlock set to Pattern or PIN this tool refuses to start (it could
-#     not bring the Kindle back). A wake by the button is the user's: nothing is slid;
+#     made is unlocked by a slide written into the app's input FIFO (/tmp/rossini-input.PID, as tools/kdrive.py). Only
+#     the slide lock: with Unlock set to Pattern or PIN this tool refuses to start (it could not bring the Kindle back).
+#     A wake by the button is the user's: nothing is slid;
 #   - samples every --every seconds (default 5) while awake and logs each change: powerd's state and hold, Wi-Fi
 #     (wirelessEnable/cmState, wlan0's operstate, the address), Bluetooth (btfd BTstate 0 off · 1 on · 2 connected),
 #     SSH; powerd's events as they come; and at the end the new lines of logs/apps.txt, logs/sleep.txt, sshd/ssh.txt;

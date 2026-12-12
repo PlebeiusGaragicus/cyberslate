@@ -1,8 +1,8 @@
 /*
- * host_fbink.c — a stand-in for the few FBInk calls kapps makes, so the whole
+ * host_fbink.c — a stand-in for the few FBInk calls rossini makes, so the whole
  * UI builds and runs on the Mac for previews (tools/build-rossini.sh --host).
  * The "framebuffer" is memory; refreshes are counted, not shown.
- * KAPPS_SCREEN=WxH@DPI picks the screen (default the PW2's 758x1024@212).
+ * KAPPS_SCREEN=WxH@DPI picks the screen (default 758x1024@212, the design canvas).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,10 +44,10 @@ unsigned char *fbink_get_fb_pointer(int fd, size_t *size) {
 int host_save_pgm(const char *path);
 /* KAPPS_DUMP_DIR: save the screen at every refresh (NNN.pgm), and list the
  * refreshes in refreshes.txt — for scripted tests of the UI on the Mac */
-/* KAPPS_HOST_PANEL=FILE: a pretend Kindle Basic panel (2026-11-04, for ui.c's update_free): each refresh gets a
- * marker and inks for its waveform's time as the touch recorder measured it there (A2 120 ms, DU 213, GL16 298,
- * GC16 366), held behind any overlapping one still inking (from that one's end, 140 ms more); wait_for_complete
- * sleeps until then. Every refresh sent onto one still inking is listed in FILE (the collisions to avoid). */
+/* KAPPS_HOST_PANEL=FILE: simulates the Kindle Basic 2024 panel for testing ui.c's update_free(): each refresh gets
+ * a marker and inks for its measured waveform duration (A2 120 ms, DU 213, GL16 298, GC16 366), delayed behind any
+ * overlapping update still inking (starting 140 ms after that one ends); wait_for_complete sleeps until completion.
+ * Every refresh sent onto an inking region is listed in FILE. */
 #define PANEL 16384
 static struct { uint32_t x, y, w, h; double end; } panel[PANEL];
 static uint32_t marker;

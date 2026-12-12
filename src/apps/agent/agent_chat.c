@@ -21,10 +21,9 @@
 #define BAR_W 6.0             /* the scroll bar */
 #define BAR_GRAB 40.0         /* the strip along the right edge where a finger takes the scroll bar */
 enum { HOT_DELETE = 1, HOT_SEND, HOT_BOOK, HOT_HISTORY, HOT_EDIT_CANCEL, HOT_MORE, HOT_SKILL_X, HOT_TTS, HOT_TTS_MORE, HOT_TALK };
-/* a chat talked in (its .voice mark: the voice's bars in the lists): conv_voice, written again when it is filed. Until
- * 2026-12-04 evening such a chat had "Resume this chat" in its box's place (Text or Voice call); now the box and Talk */
+/* set if this chat has a .voice sidecar (shown with voice-bars icon in lists); preserved when re-archived */
 int ag_conv_voice;
-static char last_filed[700];   /* (archive_chat: where the conversation went) */
+static char last_filed[700];   /* (ag_archive_chat: where the conversation went) */
 void (*agent_voice_resume)(const char *name);
 void (*agent_voice_new)(const char *const *dirs, const char *const *titles, int n);
 static double sp_anchor = -1;          /* (the voice ▾ card: under this x, a call's button; -1: the chat's) */
@@ -37,18 +36,18 @@ static char stream[600];
 static char set_file[600];   /* the conversation's own settings, once it has begun (chats/current.set: llm.c's llm_chat_set) */
 static char src_file[600];   /* optional app seed key linking a chat back to its source item (e.g. journal:V-….wav) */
 static char book_dir[700], book_title[256];   /* (the first of the chat's items: the book, if one is there) */
-/* what the chat is about (2026-12-03, the user: "I guess we can add multiple items per chat"): chats/current.book, a
- * "DIR TAB TITLE" line each, the book first (at most one); added before the chat begins, never after it */
-enum { IT_BOOK, IT_PAPER, IT_ARTICLE, IT_AUDIO };   /* (IT_AUDIO: a recording's transcript, transcript.c: 2026-12-05) */
+/* Attached items for this chat (chats/current.book, one "DIR TAB TITLE" line each, at most one book listed first);
+ * editable only before the chat's first message. */
+enum { IT_BOOK, IT_PAPER, IT_ARTICLE, IT_AUDIO };   /* (IT_AUDIO: a recording's transcript, transcript.c) */
 typedef struct { char dir[700], title[256]; int kind; } Item;
 static Item items[AG_MAX_ITEMS];
 static int nitem;
 static int is_paper;          /* the book is an arXiv paper (its dir has paper.md) */
-static int is_article;        /* … an app's article (kind=article: kit.ArticleScreen's Ask, pyapp.c chat_about, 2026-12-03) */
-static int is_listen;         /* … a recording's transcript (kind=transcript: the players' AI button, 2026-12-05) */
-static char listen_sum[48] = "Summarize this recording.";   /* (… this podcast / audiobook: load_book_choice, #181, #180) */
+static int is_article;        /* … an app's article (kind=article: kit.ArticleScreen's Ask, pyapp.c chat_about) */
+static int is_listen;         /* … a recording's transcript (kind=transcript: the players' AI button) */
+static char listen_sum[48] = "Summarize this recording.";   /* (updated to podcast/audiobook in ag_load_book_choice) */
 static int chat_over_app;     /* this chat was opened from an app's article: Read › goes back to it */
-static int s_from_apps;   /* opened from Apps (hold Bot › Chat settings: ticket #12, 2026-11-14) */
+static int s_from_apps;   /* Chat settings opened from Apps › hold Agent */
 static char *ask_waiting;     /* a starter question tapped offline: sent once the connection comes */
 static int chat_over_reader;  /* this chat was opened from the Reader (its Ask): Read › goes back to it */
 static char *draft;           /* the box's text while the screen is closed (and chats/draft.txt) */
@@ -56,19 +55,15 @@ static int edit_from = -1;    /* Edit: the conversation line of the question bei
 static char *edit_saved;      /* …and what the box held before */
 static int draft_read, wifi_note;   /* wifi_note: err_msg says Send waits for Wi-Fi */
 static int cur_skill = -1;   /* the skill the next message goes with (the chip in the box), an index in skills */
-/* a book's, paper's or article's question chosen (an index in starters()): a chip in the box, as a skill's, sent with
- * what is typed after it at Send; one at a time, the others hidden meanwhile (the user, 2026-12-05: "these should be
- * chips like they used to be and added into the input area and resemble skills like (/summrize x) … we can only use
- * one. But when one is selected we can hide the other options") */
+/* Selected starter question (index in starters()): shown as a removable chip in the input box and prepended to typed
+ * text on Send; at most one at a time, hiding the remaining starter chips while selected. */
 static int cur_start = -1;
 static pid_t turn_pid;        /* the open chat's turn (0: none; others run on as jobs) */
 static int stopped;
-/* Answers in several chats at once (2026-12-05, the user: "I want to be able to run multiple at once... perhaps we can
- * even have a pending or streaming icon in the recent threads view for active threads"). A turn runs on the chat's
- * other name, chats/STAMP.jsonl: a hard link of current.jsonl made as it starts (the name the chat is filed under), and
- * streams into chats/.stream-STAMP. Leaving the chat files it by dropping current.jsonl, the link staying: the turn
- * writes on into the filed chat. Opening a chat whose turn runs links it back as current.jsonl. A job is a running
- * turn; the open chat's is turn_pid. */
+/* Concurrent turns across chats: each turn runs against chats/STAMP.jsonl (hard-linked to current.jsonl when started)
+ * and streams to chats/.stream-STAMP. Leaving the chat unlinks current.jsonl while the turn keeps writing to the filed
+ * hard link; reopening a running chat hard-links it back to current.jsonl. jobs[] tracks all running turns; turn_pid
+ * is the open chat's turn. */
 static AgJob jobs[AG_MAX_JOBS];
 static int job_ids;
 static char cur_link[700];    /* the open chat's other name (from its first turn here), "" none yet */
@@ -174,8 +169,7 @@ void ag_load_book_choice(void) {
 	snprintf(book_dir, sizeof(book_dir), "%s", items[0].dir);
 	snprintf(book_title, sizeof(book_title), "%s", items[0].title);
 	is_paper = items[0].kind != IT_BOOK, is_article = items[0].kind == IT_ARTICLE, is_listen = items[0].kind == IT_AUDIO;
-	if (is_listen) {   /* (what it is, by the app it came from: the user, 2026-12-05, #181: "the prompt says the word recording,
-			    * but really it's a podcast") */
+	if (is_listen) {   /* (match the starter prompt noun to the source app) */
 		char meta[800], m[2048] = "";
 		snprintf(meta, sizeof(meta), "%s/meta", items[0].dir);
 		read_file(meta, m, sizeof(m));
@@ -225,9 +219,8 @@ static void item_remove(int i) {
 	nitem--;
 	items_save();
 }
-/* chats/<date-time>.jsonl, a second later if that one is taken. The time is the conversation's last write (a question
- * sent, its answer), not now: History is in the order chats were last used, and opening one from History and leaving
- * it again (renames, which keep the time) doesn't move it to the top (the user, 2026-11-01) */
+/* Pick chats/<date-time>.jsonl (incrementing by 1 s on collision) using the file's last-write mtime rather than now,
+ * so History stays ordered by last activity and merely viewing a past chat doesn't bump it to the top. */
 static void archive_name(char *to, size_t n) {
 	char stamp[32];
 	struct stat st;
@@ -249,14 +242,12 @@ static void sidecar_write(const char *jsonl) {   /* the book the chat is about n
 	for (int i = 0; i < nitem && n < (int)sizeof(b); i++) n += snprintf(b + n, sizeof(b) - n, "%s\t%s\n", items[i].dir, items[i].title);
 	write_file(p, b);
 }
-/* a Voice mode chat (2026-11-30, the user: "We should see the voice mode chats in the history"): X.jsonl's X.voice
- * beside it, empty. History and the home's list say "Voice mode" for it, with the voice's bars (2026-12-04); opened from
- * there, Resume this chat under it: typed, or the call picked up in Voice mode (conv_voice: the mark written again
- * when it is filed) */
+/* Voice-chat marker: empty X.voice sidecar beside X.jsonl so History and Home display the voice-bars icon and label
+ * (preserved via ag_conv_voice when re-archived). */
 void ag_voice_path(const char *jsonl, char *out, size_t n) {
 	snprintf(out, n, "%.*s.voice", (int)(strlen(jsonl) > 6 ? strlen(jsonl) - 6 : strlen(jsonl)), jsonl);
 }
-/* (rossini.h) Voice mode's call written as a chat: chats/NAME (a new <date-time>.jsonl when NAME is "", kept in it), the
+/* (agent.h) Voice mode's call written as a chat: chats/NAME (a new <date-time>.jsonl when NAME is "", kept in it), the
  * whole call each time (N lines, AGENT[i] 1 for the Agent's), and its .voice mark */
 void agent_voice_save(char *name, size_t nn, const char *const *text, const int *agent, int n) {
 	char d[600], p[700], m[720];
@@ -287,12 +278,11 @@ void agent_voice_save(char *name, size_t nn, const char *const *text, const int 
 	if (!exists(m)) write_file(m, "");
 }
 
-/* ---- versions (the user, 2026-11-01: "< 2/3 >" to move between forks): Edit doesn't overwrite any more. The chat
- * before the edit is kept whole in X.v/SEQ.jsonl beside the chat's X.jsonl (X.v/active: the SEQ of the one in X.jsonl),
- * and a question with other versions shows ‹ i/n › under it. A version branches at the question of the first line it
- * differs in; the versions there are told apart by that question's exchange, ordered by their oldest SEQ. Every file
- * is a whole conversation, so switching is two renames and llm.c sees a plain chat. The folder goes wherever its
- * chat goes (History, back, deleted). */
+/* ---- conversation versions -----------------------------------------------------------------------------------------
+ * Editing a question saves the prior conversation whole in X.v/SEQ.jsonl beside X.jsonl (X.v/active holds the active
+ * SEQ), and questions with alternates show ‹ i/n › underneath. Each version branches at the first differing question,
+ * grouped by that exchange and ordered by oldest SEQ. Because every file is a full conversation, switching versions is
+ * two renames and llm.c always sees a plain chat. X.v moves and deletes alongside X.jsonl. */
 static void vdir_of(const char *jsonl, char *out, size_t n) {   /* X.jsonl → X.v */
 	size_t l = strlen(jsonl);
 	snprintf(out, n, "%.*s.v", (int)(l > 6 && !strcmp(jsonl + l - 6, ".jsonl") ? l - 6 : l), jsonl);
@@ -354,7 +344,7 @@ int ag_bring_in(const char *from) {
 }
 void ag_archive_chat(void) {   /* the conversation, filed away (with its book); the next starts on the defaults */
 	char cp[640];
-	llm_next_reset();   /* (ticket #180: a new chat's choices are its own, never the next one's) */
+	llm_next_reset();   /* (a new chat's per-chat choices do not carry over to the next one) */
 	snprintf(cp, sizeof(cp), "%s.ctx", stream);
 	if (!ag_job_on(cur_link)) unlink(cp);   /* (the context indicator starts again) */
 	if (!ag_job_on(cur_link)) tps_forget();
@@ -589,9 +579,8 @@ static double box_x(void) { return MARGIN - 6; }
 static int talk_shown(void);
 static void talk(void);
 static double box_w(void) { return DW - 2 * MARGIN + 6 - SB - 12 - (talk_shown() ? SB + 12 : 0); }
-/* the bars under the header: an item's each, and before the chat begins "Tap here to add content" (2026-12-03, the
- * user: "always show that content bar (blank at first but says `tap here to add content`) and once something is added
- * there's a second bar"); a chat begun with nothing has none */
+/* Attached-item bars (above the input box before a chat begins, under the header once begun), plus a "Tap here to add
+ * content" row before the first message; a started chat with no items shows no bars. */
 int chat_begun(void) { return ag_fsize(ag_conv) > 0 || chat_over_reader || chat_over_app; }
 int add_bar(void) { return !chat_begun() && nitem < AG_MAX_ITEMS; }
 static int nbars(void) { return nitem + add_bar(); }
@@ -659,8 +648,8 @@ static void draw_status(double y) {
 static int status_in_place(const Msg *m) {
 	return m->live && !(m->text && *m->text) && shown_status[0] && !strchr(shown_status, '\t') && shown_think <= 0;
 }
-/* an answer about a recording: its times, "[12:34]", made links (listen:SECONDS) that play it from there (the user,
- * 2026-12-05: "Yes, I'd like to tap a transcript and jump to that spot"). Malloc'd; NULL: none in it */
+/* In answers about a recording, turn "[12:34]" timestamps into tappable listen:SECONDS links that jump playback there.
+ * Returns malloc'd text, or NULL if inapplicable. */
 static int listen_item(void) {
 	for (int i = 0; i < nitem; i++)
 		if (items[i].kind == IT_AUDIO) return i;
@@ -843,9 +832,9 @@ static double bar_off(double y) {   /* the scroll that puts the thumb's middle a
 	double f = th > h ? (y - t - h / 2) / (th - h) : 1;
 	return (f < 0 ? 0 : f > 1 ? 1 : f) * max_off();
 }
-/* a new chat about a paper or a book: questions to start with, one tap each (the user, 2026-10-31) */
+/* starter question chips for a new chat with attached content */
 typedef struct { const char *label, *prompt; } Starter;
-static const Starter ARTICLE_STARTERS[] = {   /* (an app's article: kit.ArticleScreen's Ask, 2026-12-03) */
+static const Starter ARTICLE_STARTERS[] = {   /* (an app's article: kit.ArticleScreen's Ask) */
 	{"Summarize", "Summarize this article."},
 	{"Key points", "What are the key points, in a short list?"},
 	{"The argument", "What is the author's main argument, and how well is it supported?"},
@@ -863,29 +852,26 @@ static const Starter PAPER_STARTERS[] = {
 	{"Key terms", "Explain the key terms and notation a newcomer needs."},
 	{NULL, NULL},
 };
-static const Starter MULTI_STARTERS[] = {   /* (two or more items, 2026-12-03) */
+static const Starter MULTI_STARTERS[] = {   /* (two or more items) */
 	{"Summarize each", "Summarize each of these texts in a short paragraph."},
 	{"Compare them", "Compare these texts: where do they agree, and where do they differ?"},
 	{"Common thread", "What connects these texts? What is the common thread?"},
 	{"Disagreements", "Where do these texts disagree or contradict each other, and who has the better case?"},
 	{NULL, NULL},
 };
-static Starter LISTEN_STARTERS[] = {   /* (a recording's transcript: the players' AI button, 2026-12-05) */
+static Starter LISTEN_STARTERS[] = {   /* (a recording's transcript: the players' AI button) */
 	{"Summarize", listen_sum},
 	{"Key points", "What are its key points, each with its time?"},
 	{"Worth listening to?", "Is it worth listening to? Which parts, with their times, and why?"},
 	{NULL, NULL},
 };
 static const Starter BOOK_STARTERS[] = {
-	{"Summarize chapter", "Summarize the chapter I'm reading."},   /* (the user, 2026-12-04: "Remove 'Who's who?' and I'm not
-		sure how summarize differs from 'the story so far'": the chapter, and the book up to it, named so) */
-	{"Story so far", "Summarize the book up to where I am."},   /* (no "nothing from later on": the user, 2026-12-05, "I don't
-		really care that the agent avoids spoilers … I don't want to limit the agent"; where they are is in the instructions) */
+	{"Summarize chapter", "Summarize the chapter I'm reading."},
+	{"Story so far", "Summarize the book up to where I am."},   /* (reading position is injected in the system prompt) */
 	{"Themes", "What are the main themes so far?"},
 	{NULL, NULL},
 };
-/* a new chat with no book: the skills (KAPPS_DIR/skills, llm.c), one chip each; a tap puts "/NAME " in the box for the
- * subject (the user, 2026-11-01) */
+/* skills loaded from KAPPS_DIR/skills (llm.c), exposed as "/NAME " starter entries */
 static Skill *skills;
 static int nskills = -1;
 static Starter SKILL_STARTERS[17];
@@ -902,8 +888,8 @@ static void load_skills(void) {
 	}
 	SKILL_STARTERS[k] = (Starter){NULL, NULL};
 }
-/* the skill chosen for the next message (the user, 2026-11-01): a chip above the box with an ×, not "/NAME " in the
- * text. Sent as "/NAME text" (llm.c expands it); "/NAME " typed or put at the start of the box becomes the chip. */
+/* Active skill for the next message: displayed as a removable chip inside the box rather than "/NAME " text, and sent
+ * as "/NAME text" for llm.c to expand. Typing "/NAME " at the start of the box converts into the chip. */
 static const Skill *chosen(void) {
 	if (cur_skill < 0) return NULL;
 	load_skills();
@@ -981,11 +967,8 @@ static void draw_empty(double top, double bot) {
 			  "Put LLM_URL, API_KEY and MODEL in /var/local/rossini/llm.env over SSH (or drop llm.env in rossini/config/ over USB: it moves there).");
 		return;
 	}
-	/* (2026-12-04 evening, the user's layout: Model, Thinking, Short replies, Tools, Conversational modes, then what it
-	 * is about over the box; the "Ask anything" title and the rule between starters and options went: the box says it) */
-	/* while typing, what of them shows is blurred (the user, 2026-12-04: "Perhaps we can blur all the settings too to make
-	 * less visual clutter on screen"), lightly ("Make the blur less"), and none of them is a touch area then ("under the
-	 * blur UI elements respond to touch"): a tap there only puts the keyboard away (chat_event), and they are clear again */
+	/* While the on-screen keyboard is open, lightly blur the option controls and suppress their hotspots so taps in
+	 * the blurred area dismiss the keyboard instead of toggling options. */
 	int typing = ed_osk();
 	if (typing) hots_band(-10000, 1);   /* (every touch area cut to nothing) */
 	draw_options(top + 14, bot);
@@ -1031,7 +1014,7 @@ void dotted_bubble(double x, double y, double w, double h, double r) {   /* (als
 		for (int i = 1; i <= m; i++) disc(bx + (tipx - bx) * i / m, y + h + (tipy - (y + h)) * i / m, dot, BLACK);
 	}
 }
-static void arrow_xy(double *x, double *y) { *x = DW / 2, *y = view_bottom() - DOWN_R - 14; }   /* (centred: the user, 2026-10-29) */
+static void arrow_xy(double *x, double *y) { *x = DW / 2, *y = view_bottom() - DOWN_R - 14; }
 static void draw_down_arrow(void) {
 	double cx, cy;
 	arrow_xy(&cx, &cy);
@@ -1083,7 +1066,6 @@ static void ver_go(int i, int dir) {
 	unlink(cp);   /* (the context indicator: another conversation now) */
 	redraw(RD_FAST);
 }
-/* a tap on a question's ‹ or › */
 /* a time in an answer tapped: its recording plays from there */
 static int listen_tap(double x, double y) {
 	int li = listen_item();
@@ -1107,6 +1089,7 @@ static int listen_tap(double x, double y) {
 	}
 	return 0;
 }
+/* a tap on a question's ‹ or › */
 static int ver_tap(double x, double y) {
 	double top = view_top(), r = DW - MARGIN - BAR_W - 4;
 	for (int i = 0; i < nmsg; i++) {
@@ -1157,12 +1140,10 @@ static void refresh_transcript(int wf) {
 	draw_transcript();
 	update(drect(0, view_top(), DW, view_h()), wf, 0);
 }
-/* the book bar (the user, 2026-10-31): in a new chat it chooses the book or paper; once the chat has begun it is that
- * chat's for good and the bar opens it in the Reader (Read ›), the Reader's Ask coming back to this chat */
+/* Content bars: editable before the first message, then locked to the chat and linking back to the Reader/player/app. */
 enum { HOT_ITEM_X0 = 20, HOT_READ0 = 30 };   /* (+ the item's index) */
-/* (rossini.h) content bars from Y down, a BAR_H row each: item I's icon (KIND[I]), its title and, at the right, a small ×
- * (X_HOT0 + I; X_HOT0 0: none) or "Read ›" (READ[I] set: the row is READ_HOT0 + I); then, ADD_HOT, "Tap here to add
- * content" ("… add more" after some). The Agent's chat and Voice mode draw theirs with it; returns the y below them */
+/* (agent.h) Draw content bars from Y downward (BAR_H each): item icon, title, optional tag, and either × (X_HOT0 + i)
+ * or "Read ›"/"Listen ›" (READ_HOT0 + i), followed by the add-content bar when ADD_HOT != 0. Returns the bottom y. */
 void ag_icon_listen(double cx, double cy, double s, int g) {   /* a recording: headphones */
 	double r = s * 0.36;
 	arc(cx, cy, r, s * 0.08, 180, 360, g);
@@ -1178,9 +1159,8 @@ double agent_content_bars(double y, const char *const *title, const int *kind, i
 		else if (kind[i] == IT_PAPER) icon_paper(MARGIN + 20, cy, 40, BLACK);
 		else if (kind[i] == IT_AUDIO) ag_icon_listen(MARGIN + 20, cy - 2, 40, BLACK);
 		else icon_kindle(MARGIN + 20, cy, 40, BLACK);
-		/* how far it is read, "(56%)", just left of the × or Read ›, the title cut before it (the user, 2026-12-05: "ensure
-		 * that it's shown over the title if it's long, just to the left of the X button"); a recording's: its transcript
-		 * ("(Transcribing 40%)") */
+		/* optional tag (e.g. "(56%)" reading progress or "(Transcribing 40%)") just left of × or Read ›; title
+		 * truncates before it so the tag always stays visible */
 		char t[300], pc[80] = "";
 		if (tag && tag[i] && tag[i][0]) snprintf(pc, sizeof(pc), "(%s)", tag[i]);
 		double right = DW - MARGIN - (x_hot0 ? 56 : read && read[i] ? 110 : 0), pw = pc[0] ? text_w(SANS, 9.5, pc) + 12 : 0;
@@ -1212,7 +1192,7 @@ double agent_content_bars(double y, const char *const *title, const int *kind, i
 	return y;
 }
 double agent_bar_h(void) { return BAR_H; }
-int agent_item_kind(const char *dir) { return item_kind(dir); }   /* (rossini.h) 0 a book, 1 a paper, 2 an article; -1 gone */
+int agent_item_kind(const char *dir) { return item_kind(dir); }   /* (agent.h) 0 book, 1 paper, 2 article, 3 audio; -1 missing */
 static void draw_bookbar(void) {   /* the items' bars, then the add bar (has_bar) */
 	int begun = chat_begun(), idle = turn_pid <= 0;
 	const char *t[AG_MAX_ITEMS];
@@ -1261,9 +1241,6 @@ static void draw_send(void) {
 	}
 	hot(HOT_SEND, cx - SB / 2, cy - SB / 2, SB, SB, SB / 2);
 }
-/* under the box: "Gemma 4 26B (fast) · Thinking off" (the user, 2026-11-01), the model's name from the list and the
- * effort it runs at (llm_effort_for: the … page's choice as the model takes it); with a skill chosen, what the next
- * message runs with: "Qwen3.8 27B · Thinking medium (Evidence check)" */
 /* this chat's book, whole, in tokens (-1: no book, or a paper); read once per book (it reads every chapter) */
 static long book_tokens(void) {
 	static char sized[700];
@@ -1276,8 +1253,8 @@ static long book_tokens(void) {
 	}
 	return tokens;
 }
-/* how the book goes with each question, as llm.c decides it: "Read book" (whole: config/bookmode whole, and it fits the
- * model's context), "Search book" (its tools); "" with no book, or a paper (always whole: not worth saying, the user) */
+/* how the book is sent to llm.c: "Read book" (bookmode=whole and fits context), "Search book" (tool-based), or ""
+ * when there is no book or it is a paper/article/transcript (always sent whole) */
 static const char *book_how(void) {
 	if (is_paper || !book_dir[0]) return "";
 	char bm[16];
@@ -1298,9 +1275,8 @@ static void tps_forget(void) {
 	snprintf(p, sizeof(p), "%s.tps", stream);
 	unlink(p);
 }
-/* (2026-12-05, the user: "The row under the input bar is now too long. Perhaps instead of `thinking` we can have a
- * small brain icon. Perhaps instead of 'Detailed replies' we can have 'Detailed | Terse'"): model · 🧠 level · Detailed
- * or Terse · Search|Read book (the skill) · the mode · tok/s; the model's name cut first when it is still too long */
+/* Footer under the input box: model · <brain> level · Detailed|Terse · Search|Read book (skill) · mode · tok/s;
+ * truncates the model name first to fit one line. */
 #define FT_PT 7.5
 #define FT_SEP "  \xc2\xb7  "
 #define FT_BRAIN 29.0   /* (the brain and the space after it) */
@@ -1352,9 +1328,8 @@ static void draw_skill(double bx, double by) {
 	hot(HOT_SKILL_X, x - 6, y - 6, w + 12, h + 12, h / 2);
 	if (f[0]) text_box(SANS, 8, x + w + 14, y, box_x() + box_w() - (x + w + 14) - 10, h, LEFT, GRAY, f);
 }
-/* Talk (2026-12-04 evening, the user: "we should almost be able to swap back and forth typing and talking"): beside the
- * box, while calls can be had (rossini-butler: bookchat_voice_resume set) and no answer is coming: the chat talked in at
- * once (a call; ‹ End there brings it back here, typed on) */
+/* Talk button beside the input box (shown when voice calls are wired via agent_voice_resume/new, disabled during a
+ * turn): switches the chat into a live voice call; ‹ End returns here to continue typing. */
 static int talk_shown(void) { return agent_voice_resume && agent_voice_new; }
 static void talk_xy(double *x, double *y) { double sx, sy; send_xy(&sx, &sy); *x = sx + SB + 12, *y = sy; }
 static void draw_talk(void) {
@@ -1382,8 +1357,7 @@ static void draw_box(void) {
 	ed_draw_text();
 	draw_skill(x, y);
 	if (box_empty() && !ed_kb_on())
-		text(SANS, E_PT, x + BOX_PX, y + BOX_PY + chip_row(), GRAY, "Ask anything");   /* (always: the user, 2026-12-05, tickets
-			#181, #182: "if we can just make it say ask anything, no matter what"; it named the chat's subject until then) */
+		text(SANS, E_PT, x + BOX_PX, y + BOX_PY + chip_row(), GRAY, "Ask anything");
 	draw_send();
 	draw_talk();
 	if (!ed_osk()) draw_footer();
@@ -1448,7 +1422,7 @@ static char *take_back_last_user(void) {
 	int k = nt > 0 ? json_get(last, t, 0, "content") : -1;
 	if (r >= 0 && k >= 0 && json_eq(last, t, r, "user")) {
 		text = json_strdup(last, t, k);
-		char tmp[640];   /* (whole or not at all, as conv_keep: written in place until 2026-11-15) */
+		char tmp[640];   /* (atomic rewrite via temp file + rename, like conv_keep) */
 		snprintf(tmp, sizeof(tmp), "%s.tmp", ag_conv);
 		FILE *f = fopen(tmp, "wb");
 		int ok = f != NULL;
@@ -1501,10 +1475,8 @@ static void close_turn(const char *partial, const char *mark) {
 }
 static void tts_feed(void);
 int ag_notes_due;
-/* The chat's settings are its own from its first message (the user, 2026-12-02: "we will not be able to change the
- * settings mid thread"): what the options under the starters say then, kept in set_file; llm.c reads them from there
- * for this chat's turns and for what this screen says of them (llm_chat_set). A chat from before has none: it keeps
- * what is set at its next message. */
+/* Chat settings are frozen into set_file on the first message and read via llm_chat_set() for subsequent turns and
+ * footer display. Older chats without a .set file freeze the current settings on their next message. */
 static void set_sync(void) { llm_chat_set(ag_fsize(ag_conv) > 0 && exists(set_file) ? set_file : ""); }
 static void set_keep(void) {
 	if (!exists(set_file)) {
@@ -1704,7 +1676,7 @@ static void draw_header(void) {
 	header_n(ag_chat_title(), b, turn_pid > 0 ? 0 : 1);
 }
 static void new_chat(int delete);
-/* Delete this chat? A card (no single-tap delete: AGENTS.md), its Delete low on the screen, far from the bin up top */
+/* Delete confirmation card (no single-tap delete), with Delete placed low on screen, far from the header trash icon */
 #define DC_W (DW - 2 * MARGIN)
 #define DC_H 300.0
 #define DC_X MARGIN
@@ -1740,21 +1712,16 @@ static void draw_ctx(void) {
 	ctx_label(shown_ctx, sizeof(shown_ctx));
 	if (shown_ctx[0]) text_box(SANS, 8.5, ctx_x(), 0, ctx_w(), HEADER_H - 4, RIGHT, GRAY, shown_ctx);
 }
-/* Read aloud (the Kindle Basic 2024, 2026-11-08, the user: "replace it with a TTS button that will read the agent
- * replies"; speak.c, Joanna through rossini-tts): where there's a voice, a 🗣️ switch right of the title takes the
- * context indicator's place (kept where there's none: the PW2, the Oasis). On: the latest reply is read from its
- * start, and each new one as it streams in, a sentence once it's complete; off: silence. What is read is the turn's
- * answer as one text (the stream; once done, its answer messages joined as the stream joined them), so the place
- * read up to (tts_at) holds across the turn's end */
+/* Read aloud (speak.c): on devices with speech output, a speaking-head toggle right of the title replaces the context
+ * indicator. When on, reads the latest reply from the start and streams subsequent sentences as each completes.
+ * Joining a finished turn's answer blocks the same way as the stream keeps tts_at aligned across turn completion. */
 static int tts_on, tts_noted;
 static int tts_turn = -3;   /* the conversation line of the question whose answer is being read (-3: none yet) */
 static size_t tts_at;       /* how far into its speak_plain text the sentences have been queued */
 #define TTS_S 60.0
-#define TTS_CARET 44.0   /* on: the button grows a ▾ at its right, which opens the speed (the user, 2026-11-08) */
+#define TTS_CARET 44.0   /* ▾ segment at right of the TTS button, always shown to open voice & speed settings */
 double tts_x(void) { return 76 + text_w(SEMI, 15, ag_chat_title()) + 16; }
 static double tts_w(void) { return TTS_S + TTS_CARET; }
-/* (since 2026-12-04 evening the ▾ is always there, read aloud on or off: the user, "we should have our voice select and
- * speed select on the top bar - always always"; it opened only while reading aloud was on until then) */
 static void draw_tts(void) {
 	double x = tts_x(), y = (HEADER_H - TTS_S) / 2 - 1, cx = x + TTS_S + TTS_CARET / 2 - 2, cy = y + TTS_S / 2 + 3;
 	fill_rect(x - 4, 4, TTS_S + TTS_CARET + 8, HEADER_H - 8, WHITE);
@@ -1771,9 +1738,8 @@ static void draw_tts(void) {
 static const double TTS_RATES[] = {0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4};
 #define TTS_NRATES ((int)(sizeof(TTS_RATES) / sizeof(TTS_RATES[0])))
 static int tts_rate = -1;   /* an index; -1: not read yet */
-/* the voice (2026-11-14, vibe code ticket #16: "Bot tts dropdown allow all voices available like in read along"):
- * bot-voice.conf "voice=ID", "kindle:joanna" by default; Read Along's picker (voice_pick) from the card's Voice row.
- * A Studio voice's audio goes to KAPPS_HOME/cache/bot-voice (speak.c clears it as the voice starts) */
+/* Read-aloud voice: bot-voice.conf "voice=ID" (default "kindle:joanna"), chosen via voice_pick() from the popover's
+ * Voice row. Studio voices cache audio in KAPPS_HOME/cache/bot-voice (cleared by speak.c when started). */
 static char tts_voice[64];
 static void tts_voice_apply(void) {
 	const char *url = NULL, *key = NULL;
@@ -1815,9 +1781,8 @@ static void tts_rate_set(int r) {
 	cfg_seti(p, "rate", r);
 	logm("bookchat: read aloud at %g×", TTS_RATES[r]);
 }
-/* (rossini.h) the Agent's read-aloud voice and speed (bot-voice.conf) for every app's reading too (pyapp.c's speak with
- * "voice": "chosen", 2026-12-03, the user: "use the same icon and system as Agent has: the icon with down chevron
- * where we can select speed and voice"): one voice for the slate's reading aloud */
+/* (agent.h) Shared read-aloud voice and speed (bot-voice.conf), used by Agent and by Python apps (pyapp.c speak with
+ * voice="chosen") so all read-aloud shares one voice and speed setting. */
 void readaloud_apply(void) { tts_rate_load(), tts_voice_apply(), speak_rate(TTS_RATES[tts_rate]); }
 const char *readaloud_voice(void) { tts_rate_load(); return tts_voice; }
 int readaloud_rate(void) { tts_rate_load(); return tts_rate; }
@@ -1879,7 +1844,7 @@ static void tts_toggle(void) {
 	logm("bookchat: read aloud %s", tts_on ? "on" : "off");
 	if (tts_on) tts_rate_load(), tts_turn = -3, tts_feed();
 	else speak_stop();
-	redraw(RD_FAST);   /* (a whole draw: hotspots are only kept from one, and on adds the ▾) */
+	redraw(RD_FAST);   /* (full draw to keep hotspots registered) */
 }
 static int listen_pending(int *st, int *pct, char *why, size_t wn);
 static void chat_draw(void) {
@@ -1919,8 +1884,7 @@ static void drag_frame_check(void) {
 	drag_dirty = 0, drag_frame = now_ms();
 	refresh_transcript(WF_GL16);
 }
-/* a sideways swipe (the user, 2026-10-30): finger to the right = up to your question before the one at the top of the
- * view, to the left = down to the next one (past the last: the end) */
+/* Sideways swipe: swipe right jumps up to the previous user question; swipe left jumps down to the next (or end). */
 static void jump_prompt(int dir) {
 	double to = -1;
 	for (int i = 0; i < nmsg; i++) {
@@ -1941,8 +1905,7 @@ static void edit_end(int restore) {
 	free(edit_saved), edit_saved = NULL;
 	stack();
 }
-/* a finger held on one of your questions (its bubble: an answer or the space beside it does nothing, the user,
- * 2026-10-31): Edit · Fork · Delete for it (bookchat_menu_screen) */
+/* Long-press on a user question bubble opens Edit / Delete (agent_menu_screen); answers and empty space ignore holds. */
 static int menu_msg;
 static double menu_at;
 static void hold_message(double x, double y) {
@@ -1962,8 +1925,7 @@ static void hold_message(double x, double y) {
 static void keep_tick(void) {   /* (the editor resets tick_ms; a running turn needs it) */
 	if (turn_pid > 0 && agent_screen.tick_ms == 0) agent_screen.tick_ms = 700;
 }
-/* + : the chat is filed away in History (DELETE: deleted instead), and a new one starts with no book (the user,
- * 2026-10-31) */
+/* Archive (or delete if DELETE != 0) the current chat and reset to a blank chat with no attached items. */
 static void new_chat(int delete) {
 	edit_end(0);
 	if (delete) {
@@ -2022,9 +1984,7 @@ static int enter_sends(void) {   /* Enter on a physical keyboard (shift+Enter: a
 enum { HOT_O_MODEL = 70, HOT_O_THINK, HOT_O_SHORT, HOT_O_TOOLS, HOT_O_BOOK0, HOT_O_STUDIO = HOT_O_BOOK0 + 2, HOT_O_SET0, HOT_O_THINK0 = HOT_O_SET0 + OPT_NSETS,
        HOT_O_MODE0 = HOT_O_THINK0 + 6, HOT_O_MORE = HOT_O_MODE0 + 16 };   /* (sixteen styles at most; to 103) */
 static void options_tap(int h);
-/* one of a book's, paper's or article's questions tapped (not a mode: the user, 2026-12-04, "summarize isn't a mode"):
- * its chip in the box (the user, 2026-12-05: "I don't want them to inject a pharse into the input box... I'd rather see
- * it as a chip inside the input box like (Summarize x)"), sent at Send with what is typed after it */
+/* Toggle a content starter question chip inside the input box; its prompt is prepended to any typed text on Send. */
 static void starter_tap(int i) {
 	const Starter *st = starters();
 	int n = 0;
@@ -2052,9 +2012,7 @@ static void chat_event(const Ev *e) {
 	case EV_MOVE:
 		if (!dragging) return;
 		if (bar_drag) { drag_set(bar_off(e->y)); return; }
-		if (fabs(e->y - drag_y0) > 12 && nmsg) drag_moved = 1;   /* (a new chat has nothing to scroll: a finger that moves a
-			little on an option is still its tap; 2026-12-04, the user: "it often took several taps to get the thinking
-			effort level to change") */
+		if (fabs(e->y - drag_y0) > 12 && nmsg) drag_moved = 1;   /* (empty chat doesn't scroll, so slight finger drift on an option still counts as a tap) */
 		if (drag_moved) drag_set(drag_off0 - (e->y - drag_y0));
 		return;
 	case EV_UP:
@@ -2071,7 +2029,7 @@ static void chat_event(const Ev *e) {
 		scroll_to(ag_off + (e->key[0] == 'u' ? -1 : 1) * view_h() / 3, WF_GL16);
 		return;
 	}
-	case EV_SWIPE:   /* (no swipe closes the chat: the user, 2026-10-30) */
+	case EV_SWIPE:   /* (swipes jump between questions; no swipe closes the chat) */
 		if (drag_moved || !in_view) return;   /* (already scrolled by the drag) */
 		if (e->dir == 'r' || e->dir == 'l') jump_prompt(e->dir == 'r' ? -1 : 1);
 		return;
@@ -2214,9 +2172,9 @@ static void chat_enter(void) {
 			if (msgs[i].line == ln && msgs[i].kind == M_USER) { ver_go(i, dir); break; }
 	}
 }
-/* Talk: a chat begun is filed (its .voice, .book and .set with it) and talked on (bookchat_voice_resume: app_butler.c's
- * butler_resume); one not begun is a call about its items (bookchat_voice_new). The chat screen stays under the call:
- * the call's end brings its chat back here (bookchat_back_from_call) */
+/* Talk: a started chat is archived (with its .voice, .book, and .set) and resumed as a call (agent_voice_resume ->
+ * agent_call_resume); an empty chat starts a new call with its items (agent_voice_new). This screen stays underneath
+ * so ending the call returns here via agent_back_from_call(). */
 static void talk(void) {
 	if (!talk_shown() || turn_pid > 0) return;
 	edit_end(0);
@@ -2253,14 +2211,13 @@ static void chat_leave(void) {
 	msgs_free();
 	agent_screen.tick_ms = 0;
 	speak_close();   /* (the voice stops with the chat) */
-	tts_on = 0;      /* (and the switch goes off: the next chat opens quiet. 2026-12-03, the user: "TTS mode should not stay
-			  * on … when I leave it and open another thread or a new chat it should not stay on"; it stayed until then) */
+	tts_on = 0;      /* (reset TTS toggle on leave so the next chat opens quiet) */
 }
 Screen agent_screen = {
 	.name = "bookchat", .enter = chat_enter, .draw = chat_draw, .event = chat_event, .tick = chat_tick,
 	.leave = chat_leave, .resume = chat_resume, .flush = chat_flush, .moves = 1,
 };
-/* the connection came or went (bookchat_online's host): Send follows; "No Wi-Fi yet" goes once it's back */
+/* connectivity changed (via agent_online): update Send button and send any queued offline starter */
 void agent_online_changed(void) {
 	if (top() != &agent_screen || turn_pid > 0) return;
 	if (ask_waiting && online()) {   /* (a Summarize that came while offline) */
@@ -2281,10 +2238,9 @@ void agent_online_changed(void) {
 	send_xy(&cx, &cy);
 	update(drect(cx - SB / 2 - 4, cy - SB / 2 - 4, SB + 8, SB + 8), WF_GL16, 0);
 }
-/* ---- a question held: Edit · Fork · Delete (the user, 2026-10-30; questions only since 2026-10-31) -----------------
- * Edit: it goes into the box, with an "Editing" strip and Cancel above; Send makes a new version from there (the
- * one before is kept: ‹ › under the question; Fork, which filed the whole chat in History, went: the user,
- * 2026-11-01). Delete: the question and its answer (two taps), so the conversation stays question, answer… */
+/* ---- question long-press menu: Edit · Delete -----------------------------------------------------------------------
+ * Edit loads the question into the input box with an "Editing" bar; Send branches a new version while keeping the
+ * original (navigable via ‹ ›). Delete removes the question and its answer (after confirmation) so turns stay paired. */
 #define MENU_H 204.0
 enum { HOT_M_EDIT = 1, HOT_M_DELETE };
 static double menu_y;
@@ -2338,10 +2294,10 @@ Screen agent_menu_screen = {
 	.blur = 1,   /* (a choice card: blurred behind, the standard) */
 };
 
-/* ---- what the answer wrote for the calendar (add_todo, add_event, change_todo: agenttools.c): a card each, when the
- * answer has ended (the user, 2026-12-02: "Calendar events will always require approval before editing, as well as to
- * do items"): the note or the invitation as Voice mode draws it, and two buttons. Yes hands it to Calendar (a to-do is
- * filed and synced; an event's form opens for Save); the other button, or a tap outside, leaves everything as it was */
+/* ---- calendar & to-do approval cards (add_todo, add_event, change_todo: agenttools.c) ------------------------------
+ * Calendar and to-do mutations always require approval: after a turn finishes, each proposed action is shown as a card
+ * (sticky note or invitation) with approve/decline buttons. Approving hands it to Calendar (to-dos sync immediately;
+ * events open the Calendar form to save); declining or tapping outside leaves everything unchanged. */
 enum { HOT_N_YES = 1, HOT_N_NO };
 #define NT_H 400.0
 static AgentNote nt;
@@ -2405,11 +2361,11 @@ Screen agent_note_screen = {
 	.name = "bookchat_note", .draw = note_draw, .event = note_event, .overlay = 1, .area = note_area, .blur = 1,
 };
 
-/* ---- read aloud's speed: a card under the header's ▾ (the user, 2026-11-08: "a popover with a speed adjuster"), one
- * pill − 1.2× + as the Reader's; the speed changes from the next sentence on. Under it the voice (2026-11-14): its
- * name, a tap opens Read Along's picker. A tap outside closes it */
+/* ---- read-aloud popover under the header's ▾ -----------------------------------------------------------------------
+ * Speed pill (− 1.2× +, applied from the next sentence) above the Voice row (which opens voice_pick). Tapping outside
+ * closes the popover. */
 #define SP_W 330.0
-#define SP_H 236.0   /* (the speed, then the Voice row: 150 until 2026-11-14) */
+#define SP_H 236.0
 #define SP_PILL_W 230.0
 #define SP_VOICE_Y 150.0
 enum { HOT_SP_SLOWER = 1, HOT_SP_FASTER, HOT_SP_VOICE };
@@ -2465,7 +2421,7 @@ static void sp_event(const Ev *e) {
 	if (sp_changed) sp_changed();
 	redraw(RD_FAST);
 }
-void agent_voice_card(double anchor_x, void (*changed)(void)) {   /* (rossini.h) a call's ▾ */
+void agent_voice_card(double anchor_x, void (*changed)(void)) {   /* (agent.h) a call's ▾ */
 	sp_anchor = anchor_x, sp_changed = changed;
 	tts_rate_load();
 	push(&agent_speed_screen);
@@ -2476,9 +2432,8 @@ Screen agent_speed_screen = {
 
 static char cur_model[200], def_model[200];
 
-/* The models: what `kapps bookchat-models` lists (the endpoint's GET …/v1/models; kept in cache/models.txt for the
- * next time, shown at once), with llm.env's MODEL always there. A tap chooses one for the next chat alone (pick_model;
- * every new chat starts on the Studio's default since 2026-12-05). */
+/* Model list populated by `rossini agent-models` (cached in cache/models.txt for instant display), always including
+ * def_model. Picking a model here applies to the next chat only; every new chat starts on the Studio default. */
 #define MD_ROW_H 84.0
 #define MD_LIST_Y (HEADER_H + 60)
 #define MD_PAGER_Y (DH - 74)
@@ -2487,8 +2442,8 @@ static char cur_model[200], def_model[200];
 enum { HOT_MD_ROW0 = 100 };
 static char md_ids[MD_MAX][200], md_names[MD_MAX][160], md_msg[200];   /* (names: the list's, "" if it gives none) */
 static int md_n, md_page, md_busy;
-/* the screen opened from the Agent's settings (Apps › hold Agent › Default model, 2026-12-05): the Studio's models
- * alone, and a tap makes one the default of every new chat, call and app request (studio_set_default), kept */
+/* when opened from Apps › hold Agent › Default model (or Settings › Providers): lists Studio models only and persists
+ * the chosen model via studio_set_default() for all new chats, calls, and app requests */
 static int md_default;
 static long md_gen;
 static void md_add(const char *id, const char *name) {
@@ -2502,7 +2457,7 @@ static void md_add(const char *id, const char *name) {
 	snprintf(md_names[md_n++], sizeof(md_names[0]), "%s", name);
 }
 static const char *md_label(int i) { return md_names[i][0] ? md_names[i] : md_ids[i]; }
-/* `kapps bookchat-models`' lines: ID \t NAME \t CONTEXT \t EFFORTS \t DEFAULT (older caches: ID alone); llm.env's first */
+/* `rossini agent-models`' lines: ID \t NAME \t CONTEXT \t EFFORTS \t DEFAULT (older caches: ID alone); def_model first */
 static void md_load(const char *text) {
 	md_n = 0;
 	md_add(def_model, "");
@@ -2587,11 +2542,9 @@ static void models_fetch(void) {   /* the cached list at once, the endpoint's in
 		spawn(cmd, md_listed, (void *)(intptr_t)md_gen);
 	}
 }
-/* (rossini.h) the server's list asked for again as an app that uses it opens (the Bot, Storytime's New story), not
- * only on the Model screen; no more than once in ten minutes, and never by a timer (the user, 2026-11-29: "We don't
- * need to sync models every so often if we sync when we open an app that queries the model list anyways"). The
- * server's models change (2026-11-29: its default became Qwen3.8 Flash-Next); the list is where a model's name,
- * context and thinking come from, and Storytime's choice */
+/* (agent.h) Refresh cache/models.txt on demand when an app that needs models opens (Agent, Storytime), throttled to
+ * at most once every 10 minutes instead of polling on a timer. Keeps model names, context sizes, and thinking efforts
+ * current as the server's model list changes. */
 void agent_models_refresh(void) {
 	char p[640], exe[700], cmd[800];
 	struct stat st;
@@ -2657,30 +2610,27 @@ static void models_event(const Ev *e) {
 	pop();
 }
 static void choose_model(int i) { pick_model(md_ids[i]); }
-void agent_default_model_open(void) { md_default = 1, push(&agent_models_screen); }   /* (rossini.h: Settings › Providers too) */   /* (the settings page's list: as a tap on the Model screen) */
+void agent_default_model_open(void) { md_default = 1, push(&agent_models_screen); }   /* (agent.h; also used by Settings › Providers) */
 Screen agent_models_screen = {
 	.name = "bookchat_models", .enter = models_enter, .draw = models_draw, .event = models_event,
 };
 
-/* ---- the header's …: the chat's settings, one full page (the user, 2026-11-01: "a full screen modal with all our
- * options in one page"; a short dropdown of Model and Delete chat until then) ------------------------------------
- * Thinking  the model's own efforts (default Off: none)   config/thinking   } llm.c reads them for every turn:
- * Short replies, a checkbox (default off: no limit)       config/short_replies } they apply from the next question
- *   (on: "Be concise by default…" in the instructions and max_tokens 6000)
- * Books     Search the book · Whole book (default Whole) config/bookmode   } (not shown in plain mode)
- * Model     the endpoint's models (as the Model screen lists them; "All models ›" opens it when they don't fit)
- * Delete chat (in a chat that has begun; two taps): gone, not in History, and a new chat starts, as + does.
- * Each segmented row says what its choice does under it; Books also says whether this chat's book fits whole. */
+/* ---- Chat settings screen (agent_more_screen) ----------------------------------------------------------------------
+ * Edits the global defaults in config/ for new chats:
+ *   Thinking       model-supported efforts (default High)    config/thinking
+ *   Terse replies  checkbox (concise + max_tokens 6000)      config/short_replies
+ *   Books          Search the book · Whole book (default)    config/bookmode
+ *   Model          endpoint models (omitted when opened from Apps, where Default model handles it)
+ *   Delete chat    confirmation dialog (only when a started chat is active, not from Apps) */
 enum { HOT_S_THINK0 = 10, HOT_S_SHORT = 20, HOT_S_BOOK0 = 30, HOT_S_MODEL0 = 40, HOT_S_ALL = 60, HOT_S_DELETE = 61 };
 #define S_SEG_H 66.0
 #define S_ROW_H 64.0
 #define S_MODELS 3      /* model rows on the page (the last becomes "All models ›" when there are more) */
 static char s_think[16], s_short[8], s_book[16];
 static long s_tokens = -1;   /* this chat's book, whole, in tokens (-1: no book, or a paper) */
-/* Thinking's choices: the efforts the models list gives the model in use (llm_model_meta: api.abvstudio.net says them
- * per model since 2026-11-01: Qwen3.8 none/low/medium/high, Gemma 4 none/high = Off · On), Off · Low · Medium · High
- * when it doesn't say, none when it says the model doesn't think. Stored as the reasoning_effort word (config/thinking);
- * one the model lacks shows as its nearest (as the broker sends it). */
+/* Thinking effort options from llm_model_meta() (e.g. none/low/medium/high, or none/high shown as Off · On); defaults
+ * to Off · Low · Medium · High if unspecified, or empty if the model doesn't think. Stored as reasoning_effort in
+ * config/thinking; unsupported levels map to the nearest supported effort. */
 static const char *EFFORTS[] = {"none", "minimal", "low", "medium", "high", "xhigh"};
 static char t_val[6][16];
 static int t_n;
@@ -2843,11 +2793,10 @@ static void more_event(const Ev *e) {
 	} else return;
 	redraw(RD_FAST);
 }
-/* ---- a new chat's options, under its starters (the user, 2026-12-02: "promote the other toggles and options out of
- * the … menu onto the main chat area"): the model and the thinking, each a pill with a ▾ (the Model screen; Thinking's
- * card); Short replies and No tools, checkboxes (no tools in a book chat: its tools are how it reads the book); in a
- * book chat Search the book | Whole book. They are config/'s, as the settings page's: the chat keeps them from its
- * first message (set_keep), and they are not drawn after that -------------------------------------------------------- */
+/* ---- new-chat inline options (shown before the first message, then frozen into CHAT.set by set_keep()) -------------
+ * Layout top down: Model (Anthropic / Studio provider pill), Thinking (segmented efforts), Tools (three toggle chips
+ * when no content is attached), Conversational modes (two rows + More ›), Terse replies checkbox, Search | Whole book
+ * (for books), and content starter chips ("Ask about it") at the bottom. Changes stay in-memory (llm_next_setting). */
 static void option_check(int id, double x, double y, double w, double h, const char *label, int on) {
 	double bs = 36, by = y + (h - bs) / 2;
 	round_rect(x + 4, by, bs, bs, 7, on ? BLACK : WHITE);
@@ -2856,18 +2805,11 @@ static void option_check(int id, double x, double y, double w, double h, const c
 	text_box(SANS, 9.5, x + 4 + bs + 16, y, w - bs - 24, h, LEFT, BLACK, label);
 	hot(id, x, y, w, h, 10);
 }
-/* a new chat's options, top down (2026-12-04 evening, the user: "Model ( anthropic )( Studio ) / Thinking [off][low]
- * [medium][high] (what ever the given model supports) / [] short replies / Tools [] web | [] agenda | [] graphs /
- * Converstaional modes (explain simply) (wikipedia article) (...) (summarize) should appear when content is added";
- * "conversational modes are styles.. same thing"): the modes are the chat's starters (a skill for the first message;
- * about a book, a paper or an article: its own, sent at a tap) and the conversation's styles, one at a time */
 static void options_tap(int h);
 static void starter_tap(int i);
 #define MODE_H 46.0
-/* (the user: "perhaps only show the top first few", then "show a few more rows … to take up the free space left on the
- * page.. as we add more content we'll have fewer style rows"): as many rows as fit above the content, the rest on the
- * card (More ›) */
-static double mode_w(const char *label) { return text_w(SANS, 9, label) + 30; }   /* (36 till 2026-12-05: six and More › in two rows) */
+/* up to two mode rows fitting above the content starters, with the remaining modes on the More › card */
+static double mode_w(const char *label) { return text_w(SANS, 9, label) + 30; }   /* (fits six modes plus More › in two rows) */
 static void mode_chip(int id, double x, double y, const char *label, int on) {
 	double cw = mode_w(label);
 	if (on) round_rect(x, y, cw, MODE_H, MODE_H / 2, BLACK);
@@ -2876,8 +2818,7 @@ static void mode_chip(int id, double x, double y, const char *label, int on) {
 	hot(id, x, y, cw, MODE_H, MODE_H / 2);
 }
 typedef struct { int id; const char *label; int on; } ModeIt;
-static int modes_list(ModeIt *m) {   /* the modes (every skill file: one at a time, the whole conversation's), each in its place
-	chosen or not (the user, 2026-12-05: "I want each element to keep its spot selected or not") */
+static int modes_list(ModeIt *m) {   /* all visible skill modes in fixed order so chips keep their position when toggled */
 	char cur[40];
 	int n = 0;
 	load_skills();
@@ -2886,15 +2827,13 @@ static int modes_list(ModeIt *m) {   /* the modes (every skill file: one at a ti
 		if (!skills[i].hidden) m[n++] = (ModeIt){HOT_O_MODE0 + i, skills[i].label, !strcmp(cur, skills[i].name)};
 	return n;
 }
-/* the ones on the chat, in this order, two rows (the user, 2026-12-05: "shrink the conversational modes down to 2 rows
- * only and hide the rest under (More>) keeping explain simply, evidence check, stellman, lecture notes, wikipedia
- * article, socratic visible"); the rest on More's card. One chosen there takes the last place before More › */
+/* Primary modes shown inline in two rows (the rest live under More ›); a mode picked from the More › card replaces the
+ * last inline slot before More ›. */
 static const char *const MODES_SHOWN[] = {"explain", "evidence", "steelman", "lecture", "wiki", "socratic"};
 #define NMODES_SHOWN 6
-/* the modes in rows WIDTH wide (2026-12-04, the user: "listed in such an order that they best fill the horizontal space
- * each row so there is as little empty white space as possible"): the chosen one first; then each row filled with the
- * widest that still fits, again and again (best fit); at most MAXROWS rows, the last leaving room for More › when some
- * are left. ORDER gets the indices row by row, ROW_END each row's end in it; returns the rows (*SHOWN: how many) */
+/* Pack mode chips into up to MAXROWS rows of WIDTH: greedily picks the widest chip that still fits each row (or keeps
+ * input order when pack_in_order is set), reserving space for More › on the last row if any chips overflow. Fills
+ * ORDER and ROW_END; returns row count and sets *SHOWN. */
 #define MODE_GAP 10.0
 static int pack_in_order;   /* (set: the next in order, no best fit: a content's questions, Summarize first) */
 static int pack_modes(const ModeIt *m, int n, double width, int maxrows, double more, int *order, int *row_end, int *shown) {
@@ -2989,10 +2928,8 @@ static double draw_modes(double y, double bot) {   /* MODES_SHOWN in two rows (f
 	pack_in_order = 0;
 	return yb;
 }
-/* all the modes on a card over the chat (blurred behind), small chips one after another as on the chat, the chosen
- * black: every one on one page (the user, 2026-12-04: "all options should fit onto one page. They should remain small,
- * listen each after another, in small (style name) styles, and take up space very efficiently"); a tap is the chip's
- * on the chat, and the card closes; a tap beside it closes it */
+/* Modal card showing all conversational modes packed as compact chips on one page (selected chip filled black).
+ * Tapping a chip toggles it and closes the card; tapping outside closes without changes. */
 #define MO_X (MARGIN - 8)
 #define MO_W (DW - 2 * MARGIN + 16)
 enum { HOT_MO_CARD = 1 };
@@ -3050,9 +2987,8 @@ static void draw_options(double y, double bot) {
 		y = opt_caption(y, "Tools");
 		y = tool_chips(y, llm_tool_sets(), HOT_O_SET0) + 12;
 	}
-	/* then the modes, Terse replies under them, then a book's Search | Whole (the user, 2026-12-05: "it should be under
-	 * Terse replies and terse replies should be right under conversational modes"): placed after the questions are */
-	/* a book's, paper's or article's questions (Summarize…: not modes), over its bar at the foot: two rows at most */
+	/* Place content starter questions at the bottom (up to two rows) first, then lay out Conversational modes,
+	 * Terse replies, and (for books) Search | Whole in the remaining space above them. */
 	const Starter *sts = starters();
 	double qtop = bot;
 	if (sts && sts != SKILL_STARTERS && cur_start < 0) {   /* (one chosen, in the box: the rest hidden) */
@@ -3073,14 +3009,14 @@ static void draw_options(double y, double bot) {
 	if (y + OPT_CAP_H + MODE_H + below > qtop - 4) return;
 	y = opt_caption(y, "Conversational modes");
 	y = draw_modes(y, qtop - 4 - below) + 16;
-	option_check(HOT_O_SHORT, MARGIN + 8, y, w - 16, 56, "Terse replies", sh);   /* (the user, 2026-12-05: "Detailed | Terse") */
+	option_check(HOT_O_SHORT, MARGIN + 8, y, w - 16, 56, "Terse replies", sh);
 	y += 56 + 12;
 	if (seg) {
 		llm_setting("bookmode", v, sizeof(v));
 		ag_segmented(MARGIN, y, w, 60, BOOK_L, 2, s_index(v, BOOK_V, 2, 1), HOT_O_BOOK0);
 	}
 }
-/* a provider's models on a card (agentopts.c): Claude's ("claude-…") or the Studio's, as `kapps bookchat-models` lists
+/* a provider's models on a card (agentopts.c): Claude's ("claude-…") or the Studio's, as `rossini agent-models` lists
  * them (the cached list at once; the server's comes in behind) */
 static void model_picked(const char *id) { pick_model(id); }
 static void models_card(int studio) {
@@ -3103,8 +3039,7 @@ static void options_tap(int h) {
 		redraw(RD_FAST);
 		return;
 	}
-	if (h >= HOT_O_MODE0 && h < HOT_O_MODE0 + 16) {   /* (a mode: the chat's, one at a time; again: none. Its thinking and length set
-		on the screen, to change: the user, 2026-12-04, "set them visibly") */
+	if (h >= HOT_O_MODE0 && h < HOT_O_MODE0 + 16) {   /* (toggle one mode at a time; apply its default thinking/length visibly so they remain editable) */
 		char cur[40];
 		load_skills();
 		int i = h - HOT_O_MODE0;
@@ -3122,7 +3057,7 @@ static void options_tap(int h) {
 	if (h == HOT_O_SHORT) {
 		llm_setting("short_replies", v, sizeof(v));
 		llm_next_setting("short_replies", strcmp(v, "on") ? "on" : "off"), logm("bookchat: short replies %s", strcmp(v, "on") ? "on" : "off");
-	} else if (h >= HOT_O_SET0 && h < HOT_O_SET0 + OPT_NSETS) {   /* (a set of tools: all three written, the old switch on) */
+	} else if (h >= HOT_O_SET0 && h < HOT_O_SET0 + OPT_NSETS) {   /* (write all three tool keys and keep legacy "tools" on as fallback) */
 		static const char *const K[OPT_NSETS] = {"tools_web", "tools_cal", "tools_views"};
 		int m = llm_tool_sets() ^ OPT_SET_BIT[h - HOT_O_SET0];
 		for (int k = 0; k < OPT_NSETS; k++) llm_next_setting(K[k], m & OPT_SET_BIT[k] ? "on" : "off");
@@ -3173,9 +3108,7 @@ static void more_resume(void) { llm_models(def_model, sizeof(def_model), cur_mod
 Screen agent_more_screen = {
 	.name = "bookchat_more", .enter = more_enter, .draw = more_draw, .event = more_event, .resume = more_resume,
 };
-/* Apps › hold Bot (ticket #12, 2026-11-14: "a default model setting in Bot"): the model the next chat starts with (the
- * Studio's default unless one was picked for it: since 2026-12-05 a pick never sticks), as
- * its name; and Chat settings from there */
+/* Display name of the active/default model and Chat settings entry point for Apps › hold Agent. */
 void agent_model_label(char *o, size_t n) {
 	char def[200], cur[200];
 	LlmModel m;
@@ -3199,11 +3132,7 @@ void agent_stop_turn(void) {   /* (every chat's: what came is kept in each) */
 
 
 
-/* from the Reader: the same conversation if it's about this book (a turn still running keeps its book);
- * Back returns to the page. The model learns the page from the Reader's state (booktools.c). */
-/* (rossini.h) a new chat over what is in front, TEXT its first message, sent (offline: it waits in the box, as typed);
- * the chat there was is filed in History first. Journal's "Send to Agent" (pyapp.c hand, 2026-11-30). While an
- * answer is still coming in the last chat, that chat opens with TEXT in its box instead */
+/* Switch the chat's attached book/item, archiving any previous chat; when RESTORE is set, restore the newest chat about DIR. */
 static void set_book(const char *dir, const char *title, int restore) {
 	ag_paths();
 	char cur[700];
@@ -3221,6 +3150,8 @@ static void set_book(const char *dir, const char *title, int restore) {
 	ag_follow = 1, ag_pin = -1, ag_off = 0, ag_err_msg[0] = 0;
 }
 
+/* (agent.h) Start a new chat with TEXT as its first message and send it (or keep it in the box if offline), archiving
+ * any current chat first (e.g. Journal's "Send to Agent"). If a turn is running, opens that chat with TEXT in its box. */
 void agent_start(const char *text) {
 	ag_paths();
 	if (turn_pid <= 0) {
@@ -3236,10 +3167,8 @@ void agent_start(const char *text) {
 	if (top() != &agent_screen) push(&agent_screen);
 	if (turn_pid <= 0) send_or_note();
 }
-/* (rossini.h) a chat that has begun already (2026-12-05, Journal's Continue with Agent; the user: "open up a chat with the
- * `/voice-memo` skill, then our transcription, then the agent reply.. and we can just continue the conversation"): a new
- * chat whose first message is USER and its answer ANSWER (made earlier, by the app's own run), on the Studio's default,
- * open for the next question. Nothing is sent until the user writes */
+/* (agent.h) Open a new chat pre-seeded with an initial USER/ANSWER exchange (e.g. Journal's "Continue with Agent"),
+ * tagged with optional source KEY for resuming later, on the Studio default model. Nothing is sent until the user writes. */
 void agent_seed(const char *user, const char *answer, const char *key) {
 	ag_paths();
 	if (turn_pid > 0) { toast("The Agent is still answering: try again in a moment"); return; }
@@ -3386,6 +3315,8 @@ int agent_seeded_resume(const char *key, const char *name) {
 	else redraw(RD_FAST);
 	return 1;
 }
+/* (agent.h) Open a chat about DIR from the Reader, resuming the newest chat about it unless a turn is running; Back
+ * returns to the page. Reading position comes from the Reader's state (booktools.c). */
 void agent_ask(const char *dir, const char *title) {
 	ag_paths();
 	ag_load_book_choice();
@@ -3395,22 +3326,20 @@ void agent_ask(const char *dir, const char *title) {
 	chat_over_reader = from_reader;   /* (after push: chat_enter doesn't touch it) */
 	chat_over_app = 0;
 }
-/* (rossini.h) an app's article (pyapp.c chat_about: DIR holds its meta, kind=article, and paper.md): the Agent over the
- * app, about it, as the Reader's Ask opens it about a book (its last chat about the article comes back); Read › and ‹
- * go back to the article */
+/* (agent.h) Open the Agent over an app for a cached article (kind=article, paper.md), restoring the last chat about
+ * it; Read › and ‹ return to the app. */
 void agent_article(const char *dir, const char *title) {
 	agent_ask(dir, title);
 	chat_over_app = 1;
 }
-/* (rossini.h) the same, a new chat (2026-12-04, Journal's Share with Agent; the user: "I want to edit settings before the
- * conversation starts"): the item's bar with its ×, the starters and the options, nothing asked yet */
+/* (agent.h) Open a fresh chat about an article (e.g. Journal's "Share with Agent") with editable settings, starters,
+ * and content bar before anything is sent. */
 void agent_article_new(const char *dir, const char *title) {
 	agent_open(dir, title, NULL);
 	chat_over_app = 0;   /* (not begun: its × and the add bar shown, as a chat from the home's New chat; ‹ back to the app) */
 }
-/* (rossini.h) a recording's chat (the players' AI button, 2026-12-05, the user: "It should pop us into a new agent screen
- * such that we can modify all settings"): a new chat about it, its transcript begun at once (about 25 s an hour of it,
- * once sent: the settings can be chosen meanwhile; Send waits for it) */
+/* (agent.h) Open a fresh chat about an audio recording (from the players' AI button), starting transcription
+ * immediately (~25 s per hour of audio) so settings can be chosen while it runs; Send waits until ready. */
 void (*agent_listen_at)(const char *dir, double s);
 void agent_listen_new(const char *dir, const char *title) {
 	if (transcript_state(dir, NULL, NULL, 0) != TR_DONE) {

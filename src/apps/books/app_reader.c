@@ -40,9 +40,8 @@ static int rblock;               /* the paragraph (block index) the page starts 
 static int lp_view = -1;         /* the page (1-based) shown when Listen stopped (or the book opened): still on it = resume */
 static int lp_ch = -1, lp_blk = -1, lp_wi = -1;   /* Listen's place: the sentence last begun (chapter, block, its first
 						   * word's place in the block; a relayout keeps it). Saved with the state */
-/* where the last jump came from: the menu's "Back to N%". KEEP: a Journal bookmark's (reader_open_at), kept in the
- * book's state, so the way back outlasts the visit (the user, 2026-11-13: "reading listening position must be saved so
- * I can go back to it"); a later jump from elsewhere replaces it, as any Back */
+/* where the last jump came from: the menu's "Back to N%". KEEP: set by reader_open_at (a Journal bookmark or reading
+ * assignment) and persisted in the book's state so the way back outlasts the visit; a later jump replaces it */
 static struct { int on, ch, page, blk, pct, keep; } back;
 static struct { int on, ch, blk, wi; } open_mark;   /* reader_open_at's place, for reader_enter */
 static Chapter *rchap;
@@ -64,9 +63,9 @@ static const double MARGINS[] = {18.0, 34.0, 60.0};
 static struct { double pt; int serif, spacing, margin, justify, bold, rate, expr, dark, voice, chr, ndeep, cdeep, vol; } rs = {
 	10.5, 1, 1, 1, 1, 0, 2, 1, 0, 0, 0, 0, 1, 100};
 static float vol_gain(void) { return player_vol_gain(rs.vol); }   /* (the player's volume: vol_set; full when the headset's own is what the pill sets) */
-/* the Studio's voices (2026-11-09; docs/abvstudio-voice-api.md): ABVStudio's speech API reads the book over Wi-Fi in two of
- * Kokoro's voices, the narrator's and the characters'; the Kindle's own (Joanna, Salli) say what it can't get.
- * books/reader-voice.conf: "ON NARRATOR CHARACTERS" (voice ids). The English voices, as the Voice panel lists them */
+/* the Studio's voices (docs/abvstudio-voice-api.md): ABVStudio's speech API reads the book over Wi-Fi in two of
+ * Kokoro's voices (or cloned voices), the narrator's and the characters'; the Kindle's own (Joanna, Salli) say what
+ * it can't get. Stored in books/reader-voice.conf (on, narrator, character). Fallback English voices list: */
 static struct { int on; char nar[64], chr[64]; } stv = {1, "bm_george", "bf_emma"};
 typedef struct { const char *id, *name; } StVoice;
 static const StVoice ST_VOICES[] = {
@@ -87,9 +86,8 @@ static int st_id_ok(const char *v) {
 	return 1;
 }
 static int st_kokoro(const char *v) { return v[0] >= 'a' && v[0] <= 'z' && (v[1] == 'f' || v[1] == 'm') && v[2] == '_' && v[3]; }
-/* the Studio's voices as it lists them (2026-11-09, the user: "I've cloned a few voices on the studio so I'd like those
- * available on the kindle as reading voices"): GET …/v1/audio/voices, kept in KAPPS_HOME/cache/studio-voices.json and
- * fetched again when the picker opens (pv_fetch: curl, the key through the environment and stdin, never a command
+/* the Studio's voices as it lists them: GET …/v1/audio/voices, cached in KAPPS_HOME/cache/studio-voices.json and
+ * refreshed when the picker opens (pv_fetch: curl, the key through the environment and stdin, never a command
  * line). {"data": [{"id", "name"?, "kind"?}]}: a cloned voice is one whose kind says so or whose id isn't Kokoro's
  * shape; its name is the list's. Without a list: the 28 English voices above. Japanese and Mandarin (j, z) are left
  * out: not installed on the Studio */
@@ -181,8 +179,7 @@ static const char *st_name(const char *id) {   /* (a voice not in the list: its 
 	own[0] = (char)toupper((unsigned char)own[0]);
 	return own;
 }
-/* Listen's speeds (rs.rate): 0.6–3.4 by 0.2 (the user, 2026-11-04: 0.6 "almost painful but might be useful to some",
- * so no slower); below 0.67 rossini-tts stretches the speech */
+/* Listen's speeds (rs.rate): 0.6–3.4 by 0.2; below 0.67 rossini-tts stretches the speech */
 #define NBOLD 5   /* Bold 0–4 (text_bold) */
 
 #define TOC_ROW 58.0   /* Contents: compact rows */
@@ -194,8 +191,8 @@ static const char *st_name(const char *id) {   /* (a voice not in the list: its 
 #define FOOT_TALL 92.0     /* the footer while listening: the volume, the speed, pause|resume */
 #define FOOT_REPAINT 80.0  /* what of it a footer-only repaint clears (the text reaches DH-84) */
 static int foot_tall;      /* the page laid out above it (set_foot) */
-/* the footer's room: while listening, and always where there is a voice (the Kindle Basic: the Read Along button
- * there while reading silently, the user 2026-11-07), so starting and stopping don't move the text */
+/* the footer's room: reserved while listening, and always when a voice is available (the Read Along button sits
+ * there while reading silently), so starting and stopping don't reflow the text */
 static int foot_room(void) { return foot_tall || reader_tts_cmd; }
 #define BAR_H HEADER_H     /* the menu's top bar */
 #define SHEET_ROW 84.0
@@ -226,7 +223,7 @@ static void layout_opts(LayoutOpts *o) {
 	o->x = MARGINS[rs.margin];
 	o->w = DW - 2 * MARGINS[rs.margin];
 	o->top = TEXT_TOP;
-	/* (room for the footer's controls or Read Along: to 6 above their tops, 2026-11-07: "another line would fit") */
+	/* (room for the footer's controls or Read Along: stops 6 units above their tops) */
 	o->bottom = foot_room() ? DH - FOOT_TALL + 8 : FOOT_Y - 14;
 	o->justify = rs.justify;
 	o->serif = rs.serif;
@@ -242,7 +239,7 @@ static void books_dir(void) {
 	snprintf(d, sizeof(d), "%s/books", kapps_home);
 	mkdir(d, 0755);
 }
-static void save_settings(void) {   /* KEY=value (cfg.h) since 2026-11-12; before, 15 numbers in a row (load_settings) */
+static void save_settings(void) {   /* KEY=value (cfg.h); load_settings also reads legacy positional formats */
 	books_dir();
 	char p[1400], b[400];
 	settings_path(p, sizeof(p));
@@ -261,7 +258,7 @@ static void save_stv(void) {
 	snprintf(b, sizeof(b), "on=%d\nnarrator=%s\ncharacter=%s\n", stv.on, stv.nar, stv.chr);
 	write_file(p, b);
 }
-static void load_stv(void) {   /* KEY=value since 2026-11-12; before, "ON NARRATOR CHARACTER" */
+static void load_stv(void) {   /* KEY=value; also reads the legacy "ON NARRATOR CHARACTER" format */
 	char p[1400], b[160], n[64] = "", c[64] = "";
 	int on = 1;
 	stv_path(p, sizeof(p));
@@ -277,7 +274,7 @@ static void load_settings(void) {
 	settings_path(p, sizeof(p));
 	float pt = 10.5f;
 	int se = 1, sp = 1, ma = 1, ju = 1, bo = 0, ra = 2, ex = 1, dk = 0, vo = 0, ch = 0, nd = 0, cd = 1, vl = 100, tb = 0, n = 0;
-	if (cfg_has_keys(p)) {   /* (since 2026-11-12: KEY=value; n = 15, the newest of the formats below: nothing converted) */
+	if (cfg_has_keys(p)) {   /* KEY=value format (n = 15 skips the legacy positional conversions below) */
 		char v[32];
 		if (cfg_get(p, "pt", v, sizeof(v))) pt = (float)atof(v);
 		se = (int)cfg_int(p, "serif", se), sp = (int)cfg_int(p, "spacing", sp), ma = (int)cfg_int(p, "margin", ma);
@@ -286,18 +283,17 @@ static void load_settings(void) {
 		ch = (int)cfg_int(p, "character", ch), nd = (int)cfg_int(p, "narrator_deep", nd);
 		cd = (int)cfg_int(p, "character_deep", cd), vl = (int)cfg_int(p, "volume", vl);
 		n = 15;
-	} else if (read_file(p, b, sizeof(b)) > 0)   /* (the older formats: numbers in a row. The 15th, the speeds' table, read
-						 too: without it every load looked like the 14-field format and took a step off the speed,
-						 1.2 → 1.0 → 0.8, fixed 2026-11-07) */
+	} else if (read_file(p, b, sizeof(b)) > 0)   /* legacy positional formats (11–15 fields; the 15th marks the 0.6-based
+						 speed table so 15-field files aren't mistaken for the 14-field 0.4-based one) */
 		n = sscanf(b, "%f %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &pt, &se, &sp, &ma, &ju, &bo, &ra, &ex, &dk, &vo, &ch, &nd,
 			   &cd, &vl, &tb);
 	rs.vol = vl >= 0 && vl <= 100 ? vl : 100;
-	if (n == 11) cd = ch == 3, ch = ch == 0 ? vo == 1 : ch == 2;   /* (before 2026-11-04 ~13:00: 0 Same 1 Joanna 2 Salli 3 Deep) */
+	if (n == 11) cd = ch == 3, ch = ch == 0 ? vo == 1 : ch == 2;   /* 11-field format: 0 Same 1 Joanna 2 Salli 3 Deep */
 	rs.chr = ch == 1, rs.ndeep = !!nd, rs.cdeep = !!cd;
 	rs.dark = !!dk;
 	rs.voice = vo == 1;
-	if (n == 14 && ra > 0) ra--;   /* (14 fields, no table: 2026-11-04 ~13:12–13:20, when the speeds began at 0.4) */
-	if (n < 14 && ra >= 0 && ra < 10) {   /* (the speeds before 2026-11-04 ~13:12: an index into these) */
+	if (n == 14 && ra > 0) ra--;   /* 14-field format: speed index started at 0.4 instead of 0.6 */
+	if (n < 14 && ra >= 0 && ra < 10) {   /* <14-field format: speed was an index into OLD[] */
 		static const double OLD[] = {0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0};
 		ra = (int)lround((OLD[ra] - 0.6) / 0.2);
 		if (ra < 0) ra = 0;
@@ -313,7 +309,7 @@ static void load_settings(void) {
 /* CHAPTER PAGE PT FIRST_BLOCK LAST_BLOCK PERCENT LISTEN_CHAPTER LISTEN_BLOCK LISTEN_WORD [BACK_CHAPTER BACK_PAGE
  * BACK_BLOCK BACK_PERCENT]: the blocks are the position (the page depends on the settings); BookChat reads the chapter
  * and the blocks (booktools.c) to know what is on the screen, Books the %; then Listen's place (-1: none); then the way
- * back from a Journal bookmark (back.keep; 2026-11-13), if there is one */
+ * back from a Journal bookmark or assignment jump (back.keep), if there is one */
 static double book_frac(void);
 static void save_state(void) {
 	if (!rsha[0]) return;
@@ -337,7 +333,7 @@ static int load_state(void) {
 	float pt = 0;
 	int n = sscanf(b, "%d\t%d\t%f\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d", &ch, &pg, &pt, &blk, &last, &pct, &lc, &lb, &lwi, &bc,
 		       &bp, &bb, &bpc);
-	if (n >= 9) lp_ch = lc, lp_blk = lb, lp_wi = lwi;   /* (Listen's place, 2026-11-04; older states: none) */
+	if (n >= 9) lp_ch = lc, lp_blk = lb, lp_wi = lwi;   /* Listen's place (absent in older state files) */
 	if (n >= 13 && bc >= 0 && bc < nchapters) back.on = back.keep = 1, back.ch = bc, back.page = bp, back.blk = bb, back.pct = bpc;   /* (a bookmark's way back) */
 	if (ch >= 0 && ch < nchapters) rchapter = ch;
 	if (pg >= 0) rpage = pg;
@@ -440,10 +436,10 @@ static int title_match(const char *t, const char *h) {   /* (normalised) the sam
 	if (hl >= 4 && hl < tl && !strncmp(t, h, hl) && t[hl] == ' ') return 1;   /* "Chapter 1" for "Chapter 1: The Start" */
 	return tl >= 4 && tl < hl && !strncmp(h, t, tl) && h[tl] == ' ';
 }
-/* Entries that only name a chapter, several of them in one (a book that is one long document: Friendship is Optimal's
- * KFX, 2026-11-08; an EPUB whose sections are #anchors in one file): each found at its heading in that chapter, in
- * order, so Contents goes to the section and not to the chapter's start. Then every entry inside a chapter gets its
- * place in it (cf), for the scrubber's ticks and labels in chapters not laid out. */
+/* Entries that only name a chapter, several of them in one (a single-file KFX or an EPUB whose sections are #anchors
+ * in one file): each is matched to its heading in that chapter, in order, so Contents jumps to the section rather than
+ * the chapter's start. Then every entry inside a chapter gets its fractional position (cf), for the scrubber's ticks
+ * and labels in chapters not laid out. */
 static void toc_resolve(void) {
 	for (int ch = 0; ch < nchapters; ch++) {
 		int at0 = 0, deep = 0;
@@ -565,12 +561,11 @@ static int sec_prev(void) {
 
 /* ---- reading ------------------------------------------------------------------ */
 static int listening;                /* Listen: 0 off, 1 speaking, 2 paused */
-/* the state the pause|play button on the screen was drawn for (the user, 2026-11-07: paused but showing ⏸): the page's
- * and the player's ticks redraw when it differs, whatever changed it */
+/* the listening state the pause|play button was last drawn for: the page's and player's ticks redraw when it differs */
 static int play_drawn = -1;
 static int play_stale(void) { return play_drawn != listening && !redraw_pending(); }
-/* the headphones (2026-11-07, rossini-tts's `out` lines): -1 not known (no word from the voice yet, or nothing watches
- * them), 0 none connected, 1 connected. With none Play opens the No-headphones card (audio_screen) instead */
+/* headphone state (from rossini-tts's `out` lines): -1 not known (no word from the voice yet, or nothing watches
+ * them), 0 none connected, 1 connected. With none, Play opens the No-headphones card (audio_screen) instead */
 static int out_state = -1;
 static int out_want;      /* play as soon as they connect (Play, Connect or Bluetooth › while there were none) */
 static int out_lost;      /* the card says they went while playing (else: there were none at Play) */
@@ -654,7 +649,7 @@ static void turn(int d) {
 	}
 	set_page(p);
 	if (listening) listen_from_page();
-	redraw_now(RD_FAST);   /* (the page first, then its place written: the file's write came before the refresh until 2026-11-15) */
+	redraw_now(RD_FAST);   /* refresh the page before writing the state file so page turns don't wait on disk I/O */
 	save_state();
 }
 
@@ -765,10 +760,9 @@ static void tts_kill(void) {
 	helper_stop(&tts_h);
 	tts_ready = 0, out_state = -1;
 }
-/* the voices (2026-11-04): Joanna, the Basic's own; Salli, the Oasis's, copied to KAPPS_DIR/voices/english/ (her .mpa
- * from its /mnt/us/voice, her json and lex from its firmware; the Basic's engine and language data load her). On the
- * Oasis 3 (2026-11-14) the other way round: Salli is its own, Joanna copied (speak.c's voice_files finds either). The
- * player's or the panel's voice name switches them (reader.conf's 10th field) */
+/* the built-in voices: on the Basic, Joanna is Amazon's own and Salli is copied to KAPPS_DIR/voices/english/ (her
+ * .mpa, json and lex load in the Basic's engine); on the Oasis 3 it is the other way round (speak.c's voice_files
+ * finds either). Selected by rs.voice (reader.conf's `voice` key). */
 static const char *VOICE_NAME[] = {"Joanna", "Salli"};
 static int salli_here(void) {   /* both voices, so a choice */
 	char j[700], m[700];
@@ -777,8 +771,8 @@ static int salli_here(void) {   /* both voices, so a choice */
 static const char *voice_name(void) { return studio_on() ? st_name(stv.nar) : VOICE_NAME[rs.voice == 1 && salli_here()]; }
 static int narrator(void) { return rs.voice == 1 && salli_here(); }   /* 0 Joanna, 1 Salli */
 /* the characters' voice (rs.chr: 0 Joanna, 1 Salli), and whether rossini-tts needs it loaded as its voice 1 (not the
- * narrator's). Either can be Deep (rs.ndeep, rs.cdeep): lowered by our resampling so it sounds like a man's, Salli
- * further (her voice is higher: 0.78 left her a woman's, the user 2026-11-04) */
+ * narrator's). Either can be Deep (rs.ndeep, rs.cdeep): lowered by resampling to sound male, with Salli lowered
+ * further because her base pitch is higher (0.78 still sounds female) */
 static int chr_base(void) { return rs.chr == 1 && salli_here(); }   /* 0 Joanna, 1 Salli */
 static const float DEEP[] = {0.78f, 0.70f};
 static int dialog_voice2(void) { return rs.expr && salli_here() && chr_base() != narrator(); }
@@ -848,13 +842,13 @@ static int ends_clause(const char *s) {   /* , ; : or a dash at the end: where a
 	return c == ',' || c == ';' || c == ':' ||
 	       (n >= 3 && (unsigned char)s[n - 3] == 0xE2 && (unsigned char)s[n - 2] == 0x80 && (unsigned char)s[n - 1] == 0x94);
 }
-/* ---- Expressive (2026-11-04, the user: "incredible"): each piece read with its own pace, loudness, pitch and pause.
- * The engine's neural voice takes only pace and loudness (pitch_factor and SSML prosody do nothing: NOTES), so pitch is
- * rossini-tts's own resampling (`sayx`). Dialogue is cut from its tags at the quotation marks and read in a spoken tone
- * (expr_of); narration moves a little as a reader's voice does; headings are slower and lower with a long pause;
- * pauses: ~0.1 s at a quote's edge, 0.22 s between
- * sentences, 0.55 s between paragraphs, 0.9 s after a heading, 1.1 s at a scene break (a block without words skipped),
- * 1.2 s at a chapter's end; "!" a touch louder and quicker, "?" a touch louder. Off: the plain `say` as before. */
+/* ---- Expressive: each piece read with its own pace, loudness, pitch and pause.
+ * The engine's neural voice takes only pace and loudness (pitch_factor and SSML prosody are ignored), so pitch is
+ * rossini-tts's own resampling (`sayx`). Dialogue is split from its tags at quotation marks and read in the characters'
+ * voice or spoken tone (expr_of); headings are slower with a long pause; pauses: 0.09 s at a quote's edge, 0.22 s
+ * between sentences, 0.55 s between paragraphs, 0.9 s after a heading, 1.1 s at a scene break (a skipped wordless
+ * block), 1.2 s at a chapter's end; speech with "!" is louder, quicker and higher, "?" louder and higher. Off: plain
+ * `say`. */
 static int is_open_q(const char *s) {   /* the word starts a quotation: " “ « */
 	return s[0] == '"' || ((unsigned char)s[0] == 0xE2 && (unsigned char)s[1] == 0x80 && (unsigned char)s[2] == 0x9C) ||
 	       ((unsigned char)s[0] == 0xC2 && (unsigned char)s[1] == 0xAB);
@@ -880,12 +874,10 @@ static int in_quote_at(int a) {   /* inside a quotation at word A (its block rea
 }
 typedef struct { float rate, vol, pitch; int pause, voice, speech, head; } Expr;   /* voice: 0 the narrator's, 1 the second
 										    * loaded; speech: inside quotation marks; head: a heading */
-/* the piece's settings. The voice is steady: no movement of its own from sentence to sentence (the user, 2026-11-04,
- * after hearing them: "adding variations to the same voice in a long passage just sounds weird"; a ±1.5% pitch / ±2%
- * pace jitter, paragraphs beginning higher and winding down, and lower asides were dropped). Speech (inside quotation
- * marks) is told apart from the narration (the Voice panel's Characters): in the characters' voice (Joanna | Salli,
- * Deep or not), or, when that is the narrator's own, in its spoken tone (~6% deeper, a touch slower: the same for
- * everyone, as who speaks can't be known reliably). Only speech lifts for "!" and "?". Deep: our resampling, DEEP[] */
+/* the piece's settings. Narration stays steady (per-sentence pitch/pace jitter sounds unnatural over long passages).
+ * Speech (inside quotation marks) uses the Voice panel's Characters voice (Joanna | Salli, Deep or not), or when that
+ * matches the narrator, a spoken tone (~6% deeper, slightly slower; uniform since speaker identity isn't known
+ * reliably). Only speech lifts for "!" and "?". Deep uses resampling (DEEP[]). */
 static void expr_of(int a, int b, Expr *e) {
 	LayoutWord w, first, last, nx;
 	int nw = layout_nwords(wl()), fi = -1, li = -1;
@@ -1036,8 +1028,8 @@ static void listen_restart(int word) {   /* forget what the voice has and read f
 	fa_word = -1, fa_n = 0;
 	while (nsent) unit_drop(0);
 	serial++, unit_k = 0, next_word = word, cur_a = cur_b = -1;
-	if (listening == 2) tts_send("pause");   /* (paused stays paused: a page turned, a skip, the speed or voice changed
-						 * read on from there only when Play is tapped; the user, 2026-11-07. `stop` unpaused rossini-tts) */
+	if (listening == 2) tts_send("pause");   /* `stop` unpauses rossini-tts; re-pause so page turns, skips or
+						 * speed/voice changes while paused wait for Play */
 	pl_light_sync();
 	listen_fill();
 }
@@ -1053,12 +1045,10 @@ static void listen_start(void) {
 	ofl_listen();   /* (the voice program is Listen's now: it stays when a saving ends) */
 	reader_screen.tick_ms = 100;
 	pl_light_sync();
-	/* where it stopped, if that's on this page (Stop, then Start: on from there, the user 2026-11-04); a page turned
-	 * since (either way): from this page's top */
+	/* resume where Listen stopped if that sentence is on this page; otherwise start from this page's top */
 	int w = lp_word();
 	LayoutWord x;
-	/* (or a sentence begun a page back, as the voice left it; not just any place: after pages turned silently, or
-	 * Contents, the book reopened at page 7 and the voice went back to its old place at 205: logs 2026-11-08 11:35) */
+	/* also allow a sentence that began on the preceding page if the view hasn't moved since stopping */
 	int here = w >= 0 && lw(w, &x) && (x.page == rpage + 1 || (lp_view == rpage + 1 && x.page == rpage));
 	if (here) listen_restart(w);
 	else listen_from_page();
@@ -1083,9 +1073,8 @@ static void listen_stop(void) {
 	pl_light_sync();
 	logm("listen: stopped");
 }
-/* (rossini.h, 2026-11-28) a call or a recording is about to use the headset: Listen stops (its place kept: Listen
- * goes on from it) and the voice program ends, so its audio stream goes (an open stream keeps A2DP started, and a
- * headset sends nothing on SCO then) */
+/* (rossini.h) a call or a recording is about to use the headset: Listen stops (its place kept so Listen can resume
+ * from it) and the voice program ends to close its audio stream (an open stream keeps A2DP active, blocking SCO) */
 void reader_release(void) {
 	if (!helper_running(&tts_h)) return;
 	logm("listen: let go of the audio (a call or a recording)");
@@ -1123,7 +1112,7 @@ static void voice_changed(void) {   /* the voices changed (narrator, dialogue): 
 	}
 }
 
-/* ---- a book saved for offline (2026-11-09; the user: "the option to pre-render a whole book and play it back offline")
+/* ---- saving a book for offline playback -------------------------------------------------------------------------
  * The Voice panel's Save this book: every chapter, from the one being read and round, is laid out (its own layout: the
  * open chapter's changes under the reader's hands), cut into the very pieces Listen would say (unit_build: a piece's
  * saved audio is found by its voice and its text) and handed to rossini-tts's `save` queue, 120 pieces at a time; its
@@ -1303,7 +1292,7 @@ static void ofl_start(void) {   /* Save this book */
 	logm("listen: offline: saving the book (%s, %s; %.0f%% so far)", stv.nar, stv.chr, ofl_frac() * 100);
 	ofl_step();
 }
-static void ofl_stop(int forget) {   /* paused by the user (FORGET: no longer wanted), or the voices changed */
+static void ofl_stop(int forget) {   /* stop saving (FORGET clears ofl.want so it won't auto-resume), e.g. on pause or voice change */
 	if (ofl.on) logm("listen: offline: stopped at %.0f%%", ofl_frac() * 100), ofl_savestop();
 	ofl_unfeed();
 	ofl.on = 0, ofl.kill_due = 1;
@@ -1525,9 +1514,8 @@ static void out_card_check(void) {   /* (the page's or the player's tick: a card
 }
 static void scrub_rest(void);
 /* how often the page and the player tick while the voice runs. Its lines come by themselves (helper_watch → tts_poll),
- * so once a second (0) does; 100 ms only while a finger scrubs (to see it come to rest), a book is being saved
- * (ofl_step feeds on the tick) or text for the voice waits in our buffer (helper_poll sends it on). (100 on the page
- * and 200 on the player for a whole listening session, until 2026-11-15) */
+ * so once a second (0) suffices; 100 ms only while a finger scrubs (to see it come to rest), a book is being saved
+ * (ofl_step feeds on the tick) or text for the voice waits in our buffer (helper_poll sends it on). */
 static int listen_tick_ms(void) { return scrubbing || ofl.on || tts_h.nout > 0 ? 100 : 0; }
 static void reader_tick(void) {
 	tts_poll();
@@ -1537,17 +1525,14 @@ static void reader_tick(void) {
 	scrub_rest();
 	reader_screen.tick_ms = listen_tick_ms();
 }
-/* the volume, the speed and the Voice button: the bottom row of the player and of the Reader's listening panel, drawn
- * by the same code. Both are one pill each, − in the middle + (the user, 2026-11-04: the speed "a denser and more
- * unified control"; 2026-11-07: the volume "a more streamlined all-in-one UI element like the - 1.2x +"): the volume's
- * middle is ten rising bars, filled up to the level. On the page's footer (PLAY) a wide pause|resume button takes the
- * rest of the row (2026-11-07: "a larger touch target"); elsewhere the Voice button is at the right and the volume
- * takes the rest */
+/* the volume, speed and Voice/Play controls: the bottom row of the player and of the Reader's listening footer, drawn
+ * by the same code. Volume and speed are single pills (− middle +); the volume's middle shows ten rising bars filled
+ * to the level. On the page's footer (PLAY), a wide pause|resume button takes the right of the row for a larger touch
+ * target; elsewhere the Voice button is at the right and the volume takes the rest */
 #define VOL_PW 236.0  /* the volume's width beside a pause|resume button */
-/* the volume (reader.conf's 14th field, 0–100, steps of 10, or a tap on a bar): our own gain in rossini-tts, the
- * square of the level (50 = −12 dB). audiomgrd's speakerVolume can't do it: with the headphones its 80 never moves (sets
- * of 1–8, Amazon's VolumeControlServiceImpl, or of 0–100 are accepted and ignored, 2026-11-04); the headphones' own
- * volume stays theirs */
+/* the volume (reader.conf's `volume`, 0–100, steps of 10): software gain in rossini-tts, squared (50 = −12 dB).
+ * audiomgrd's speakerVolume stays stuck at 80 over Bluetooth headphones (sets of 1–8 or 0–100 are accepted and
+ * ignored), leaving the headphones' own volume independent */
 static void vol_set(int v) {
 	rs.vol = v < 0 ? 0 : v > 100 ? 100 : v;
 	save_settings();
@@ -1604,9 +1589,8 @@ static void icon_wave(double cx, double cy, double s, int g) {
 		round_rect(bx, cy - h / 2, bw, h, bw / 2, g);
 	}
 }
-/* the Reader's menu while listening (the user, 2026-11-07: the footer's volume, speed and pause|play stay exactly as
- * they are, the menu only brings up the rest; no 30 s skips here, pages turn instead; Voice where play and the skips
- * were): a row over the footer, [🎧 Audiobook] (the player) and [≋ Voice] (the Voice panel) */
+/* the Reader's menu bar over the listening footer: the footer's volume, speed and pause|play stay in place, and this
+ * row adds [🎧 Audiobook] (the player) and [≋ Voice] (the Voice panel) above it (no 30 s skips here; turn pages instead) */
 #define LPANEL_H 112.0
 static void draw_player(void) {
 	double py = DH - FOOT_REPAINT - LPANEL_H, cy = py + LPANEL_H / 2;
@@ -1626,15 +1610,12 @@ static void draw_player(void) {
 	hot(HOT_VOICE, vx - 8, cy - ah / 2 - 10, aw + 16, ah + 20, ah / 2);
 }
 
-/* ---- going places: sections, the menu's slider, and Back (2026-11-08) -------------------------------------------
- * The user: Friendship is Optimal reopened far from where they had stopped (Listen had read on while they slept) and
- * there was no quick way through it: one 200-page chapter, so ‹ › and Contents only went to its start. "Using the ToC
- * is best, but either way … a progress bar that can be slid … right below the top bar." */
+/* ---- navigation: sections, the menu's scrubber slider, and Back -------------------------------------------------- */
 static int menu_jumped;   /* jumped since the menu opened: Back keeps the place it was opened at */
 static void jump_mark(void) {
 	if (menu_jumped && back.on) return;
 	menu_jumped = 1;
-	back.keep = 0;   /* (a new way back: in this visit only, as before 2026-11-13) */
+	back.keep = 0;   /* an interactive jump's Back lasts for this visit only */
 	back.on = 1, back.ch = rchapter, back.page = rpage, back.blk = rblock, back.pct = (int)(book_frac() * 100 + 0.5);
 }
 /* reader_open_at's place, as the book opens: there, the place it was at kept as Back to N% (back.keep: in its state, so
@@ -1895,8 +1876,7 @@ static void icon_button(int id, double x, double y, double s) {
 	hot(id, x, y, s, s, 16);
 }
 static void draw_menu(void) {
-	/* the top bar: back, the title, then Aa | Contents | Light | 🗣️ (the user, 2026-11-07: Chat out of it, the light in;
-	 * without a voice, as on the PW2 and the Oasis, Chat stays where 🗣️ would be) */
+	/* the top bar: back, title, then Aa | Contents | Light | Listen (or Chat when no voice is available) */
 	fill_rect(0, 0, DW, BAR_H, WHITE);
 	hline(0, DW, BAR_H - 2, 2, BLACK);
 	hot(HOT_BACK, 8, 10, 104, BAR_H - 20, 18);
@@ -1916,13 +1896,12 @@ static void draw_menu(void) {
 	if (reader_tts_cmd) {
 		if (listening) round_rect(x, y, s, s, 16, BLACK);   /* (on: filled) */
 		icon_button(HOT_LISTEN, x, y, s);
-		icon_speaking_head(x + s / 2, y + s / 2, s * 0.66, listening ? WHITE : BLACK);   /* (🗣️, 2026-11-07) */
+		icon_speaking_head(x + s / 2, y + s / 2, s * 0.66, listening ? WHITE : BLACK);
 	} else {
 		icon_button(HOT_ASK, x, y, s);
 		icon_bot_head(x + s / 2, y + s / 2, s * 0.62, BLACK);   /* (BookChat) */
 	}
-	/* under it the band: ‹ the section ›, the slider (2026-11-08: the bottom panel's ‹ chapter › and progress moved up
-	 * into it, the panel gone); while listening the player's row at the bottom */
+	/* under the top bar: ‹ section › and the scrubber band; while listening, the player row at the bottom */
 	draw_band();
 	if (listening) draw_player();
 }
@@ -2001,20 +1980,17 @@ static void draw_sheet(void) {
 	segmented_pill(HOT_JUSTIFY0, cx, y, cw, h, jl, NULL, 2, rs.justify);
 }
 
-/* the footer while listening (the user, 2026-11-04: "a very minimal UI at the bottom of reading mode during TTS":
- * (volume) (speed) (pause|resume), "the same size elements" as the player's; 2026-11-07: pause|resume a wide rounded
- * rectangle to the margin, the book's % moved to the top right). The page gives up the room while listening (foot_tall:
- * laid out again at Listen and at Stop). The book's title is at the top, centred, its % at the top right */
+/* the chrome around the page: title centred at the top, % at top right, hairline progress along the top edge, and
+ * at the bottom either the listening controls (volume, speed, wide pause|resume) or the Read Along pill */
 static const RowHots F_ROW = {HOT_FVOLDOWN, HOT_FVOLUP, HOT_FSLOWER, HOT_FFASTER, 0, 0, HOT_FPLAY};
 #define F_ROW_Y (DH - FOOT_TALL / 2)   /* (the pills DH-78…DH-14) */
 static void draw_footer(void) {
 	char pc[16];
 	snprintf(pc, sizeof(pc), "%d%%", (int)(book_frac() * 100 + 0.5));
 	double m = MARGINS[rs.margin];
-	text_box(SANS, 7.5, DW / 2 - 200, 6, 400, 30, CENTRE, GRAY, rtitle);   /* (top, centred: the book's title, 2026-11-07) */
-	text_box(SANS, 7.5, DW - m - 90, 6, 90, 30, RIGHT, GRAY, pc);   /* (top right: 2026-11-07, the user) */
-	/* the book's progress, ambient: a hairline along the screen's top edge, filled as far as the book is read (the user,
-	 * 2026-11-07: at the top, not the bottom) */
+	text_box(SANS, 7.5, DW / 2 - 200, 6, 400, 30, CENTRE, GRAY, rtitle);   /* top, centred: book title */
+	text_box(SANS, 7.5, DW - m - 90, 6, 90, 30, RIGHT, GRAY, pc);   /* top right: percent read */
+	/* ambient reading progress: a hairline along the top edge, filled to the current position */
 	double f = book_frac();
 	hline(0, DW, 2, 1.5, LIGHT);
 	if (f > 0) fill_rect(0, 0, DW * f, 5, BLACK);
@@ -2026,7 +2002,7 @@ static void draw_footer(void) {
 	if (tts_err[0]) text_box(SANS, 7.5, m, reader_tts_cmd ? F_ROW_Y - 15 : FOOT_Y, DW - 2 * m - (reader_tts_cmd ? 300 : 0), 30,
 				 LEFT, DARK, tts_err);
 	if (!reader_tts_cmd || listening) return;
-	/* Read Along, reading silently (the user, 2026-11-07): 🗣️ and the words, a pill like the speed's */
+	/* Read Along pill while reading silently */
 	double bw = 268, hh = PLAYER_ROW_H, x = tts_err[0] ? bx - bw : (DW - bw) / 2;
 	round_frame(x, F_ROW_Y - hh / 2, bw, hh, hh / 2, 2.5, BLACK);
 	icon_speaking_head(x + 46, F_ROW_Y, 44, BLACK);
@@ -2064,7 +2040,7 @@ static void reader_draw(void) {
 	layout_draw(rlay, rpage + 1);
 	text_bold = 0;
 	if (listening) draw_underline();
-	draw_footer();   /* (the quiet footer: the chapter and %, or while listening the small controls and %) */
+	draw_footer();   /* top title/%, progress hairline, and bottom controls or Read Along pill */
 	if (menu == 1) draw_menu();
 	if (menu == 2) draw_sheet();
 }
@@ -2100,10 +2076,10 @@ static void set_menu(int m) {
 	redraw(RD_FAST);
 }
 static void reader_event(const Ev *e) {
-	/* a touch that began on a slider is the slider's to its end: lifted after a long slide it is also a swipe, which
-	 * closed the menu (and the Aa sheet after a long slide of Size) */
+	/* a touch that began on a slider stays owned until lift, so a long slide isn't also delivered as a swipe that
+	 * closes the menu or Aa sheet */
 	if (e->type == EV_DOWN) touch_owned = 0;
-	if (!rlay) {   /* ("Loading…" or what went wrong, under a header: its ‹ and a swipe right leave; nothing did until 2026-11-15) */
+	if (!rlay) {   /* while showing "Loading…" or an error under a header, allow leaving via ‹ */
 		if (e->type == EV_TAP && e->hot == HOT_BACK) pop();
 		return;
 	}
@@ -2333,7 +2309,7 @@ void reader_open(const char *path, const char *title, void (*failed)(const char 
 	reader_prepare(path, title, NULL, failed);
 }
 /* open PATH in the Reader jumped straight to a reading assignment's passage QUOTE (or CHAPTER_TITLE fallback),
- * keeping the user's prior spot in Back to N% (Academy Reading Assignments, 2026-12-10). */
+ * keeping the prior spot in Back to N% (used by the Academy's reading assignments). */
 static char find_q[180], find_ch[180];
 static void norm_alnum_copy(const char *s, char *out, size_t n) {
 	size_t k = 0;
@@ -2414,9 +2390,8 @@ void reader_open_dir(const char *dir) {
 	snprintf(rdir, sizeof(rdir), "%s", dir);
 	push(&reader_screen);
 }
-/* a Journal bookmark's Read from here (2026-11-13): the book SHA (cache/books/SHA) opened at chapter CH, paragraph BLK,
- * Listen's place there (word WI of it). 0: it isn't in the cache (any more) */
-/* (apps.h) Read Along's Listen for the control center's play row and the headphones' Play (2026-11-13) */
+/* (apps.h) Read Along's Listen hooks for the control center's play row and headphone Play; reader_open_at below opens
+ * a cached book SHA at chapter CH, paragraph BLK, word WI (returning 0 if not in cache) */
 int reader_listen_state(void) { return rdir[0] ? listening : 0; }
 int reader_hears_buttons(void) { return rdir[0] && tts_h.rfd >= 0; }   /* (its voice program runs: it hears the headphones) */
 const char *reader_open_sha(void) { return rdir[0] && rsha[0] ? rsha : NULL; }
@@ -2462,13 +2437,12 @@ Screen reader_screen = {.name = "reader", .enter = reader_enter, .draw = reader_
 			.tick = reader_tick, .resume = reader_resume, .leave = reader_leave, .moves = 1};
 Screen reader_toc_screen = {.name = "reader_toc", .enter = toc_enter, .draw = toc_draw, .event = toc_event};
 
-/* ---- the player: listening without the page (2026-11-04, the user: "an Audible-like experience for listening only") --
- * Books' Listen opens the Reader with this over it (playing); the Reader's player panel has Player ›. The cover (Books'
- * thumbnail, else a title card), the title and author, the chapter, its progress and the time played and left in it
- * (estimated: WPS words a second at 1×; to the nearest 30 s, the band redrawn only then), then ⏮ (this chapter's start, or the one before if near it), 30 s back, play/pause, 30 s
- * on (skips land on a sentence's start), ⏭; speed, Bookmark, Contents | Bookmarks, the Voice panel. Read › shows the page being read
- * (the voice goes on: the Reader's page followed it); ‹ goes back where it came from (from Books: to the Library, which
- * stops it). Bookmarks: KAPPS_HOME/books/<sha>.marks, "CHAPTER BLOCK WORD EPOCH SNIPPET" a line. */
+/* ---- the player: listening without the page ----------------------------------------------------------------------
+ * Books' Listen opens the Reader with this over it (playing); the Reader's listening menu has Audiobook. Shows the
+ * cover (or title card), title, author, section, progress and time played/left (estimated at WPS words/s at 1×,
+ * rounded to 30 s), transport (⏮, 30 s back, play/pause, 30 s forward landing on sentence starts, ⏭), Contents |
+ * Bookmarks, add bookmark, Read Along (returns to the page while audio continues), volume, speed, and Voice panel.
+ * ‹ goes back where it came from (from Books: back to the shelf, stopping playback). */
 #define WPS 2.6   /* Joanna's words a second at 1× (8.1 s for 22 words, tts-bench) */
 static Gray pl_cover;
 static int pl_from_books;   /* opened by Books' Listen: ‹ goes back to the Library */
@@ -2483,7 +2457,7 @@ static const RowHots PL_ROW = {HOT_PL_VOLDOWN, HOT_PL_VOLUP, HOT_PL_SLOWER, HOT_
 #define PL_INFO_Y (PL_COVER_Y + PL_COVER_H + 24)
 #define PL_PROG_Y (PL_INFO_Y + 150)
 #define PL_CTRL_Y (PL_PROG_Y + 154)   /* the big row's centre (its play disc clear of the progress band's repaint) */
-#define PL_ROW2_Y (PL_CTRL_Y + 116)   /* (down to ~40 above the bottom: the status line went, 2026-11-04) */
+#define PL_ROW2_Y (PL_CTRL_Y + 116)   /* bottom controls row (~40 units above the bottom edge) */
 static int pl_word(void) {   /* where it is: the sentence being heard, else Listen's place, else the page's top */
 	if (cur_a >= 0) return cur_a;
 	int w = lp_word();
@@ -2493,8 +2467,8 @@ static int sec_heard(void) {   /* the section of the sentence being heard (else 
 	LayoutWord w;
 	return lw(pl_word(), &w) ? sec_at(rchapter, w.blk) : sec_here();
 }
-/* the chapter's time played and left, to the nearest 30 s (the user, 2026-11-04: a time changing every sentence was
- * too many e-ink updates): the band is drawn again only when one of them changes (pl_key) */
+/* the chapter's time played and left, rounded to 30 s so e-ink doesn't refresh on every sentence: the band is redrawn
+ * only when one of them changes (pl_key) */
 static void pl_times(double *el, double *rem) {
 	int nw = layout_nwords(rlay), w = pl_word();
 	if (w < 0) w = 0;
@@ -2518,28 +2492,23 @@ static void pl_draw_progress(void) {
 	fmt_clock(rem * 1000, b + 1, sizeof(b) - 1), b[0] = '-';
 	text_box(SANS, 9, MARGIN, PL_PROG_Y + 24, 200, 40, LEFT, DARK, a);
 	text_box(SANS, 9, DW - MARGIN - 200, PL_PROG_Y + 24, 200, 40, RIGHT, DARK, b);
-	/* the centre: how far into the book, or for a moment a note ("Bookmarked") or the voice's error (the player's
-	 * status line at the bottom went, 2026-11-04: the sound-wave button opens the Voice panel) */
+	/* centre: percent of the book, or a temporary note ("Bookmarked") or voice error */
 	const char *st = now_ms() < pl_note_until ? pl_note : tts_err;
 	snprintf(c, sizeof(c), "%d%% of the book", (int)(book_frac() * 100 + 0.5));
 	text_box(SANS, 9, MARGIN + 160, PL_PROG_Y + 24, DW - 2 * MARGIN - 320, 40, CENTRE, st[0] ? DARK : GRAY, st[0] ? st : c);
 }
-/* the light (the user, 2026-11-04: off while listening, to save battery; a widget at the top to adjust it): powerd's
- * flIntensity 0–flMaxIntensity (24 on the Basic). With "Dim while listening" (reader.conf's 9th field; "Off" until
- * 2026-11-13: now a slow fade to 1, statusrow.c light_mode) it is dimmed while
- * the player is open and the audio plays; its level comes back on a pause or a stop, while the Light panel is open,
- * and as the player goes (Read, ‹, the app closing: player_leave). pl_light_sync decides, at each of those */
+/* frontlight control: powerd's flIntensity 0–flMaxIntensity (24 on the Basic). With "Dim while listening"
+ * (reader.conf's `light_off`; slow fade to 1 via statusrow.c light_mode), the light dims while the player is open and
+ * playing, and restores on pause, stop, while the Light panel is open, or on player_leave (decided by pl_light_sync) */
 #define LIGHT_X (DW - MARGIN - 34)
-#define LIGHT_Y (HEADER_H / 2)   /* (in the header, where Read was: 2026-11-07) */
+#define LIGHT_Y (HEADER_H / 2)
 static int pl_light_saved = -1;   /* the level the player turned off (-1: it didn't) */
 static void pl_dark_restore(void) { player_light_hold(0, &pl_light_saved, "listen"); }
-/* the player's sides and bottom row (the user, 2026-11-04: Bookmark and Contents left of the cover; along the bottom
- * the volume, "like a progress bar with - and + buttons on each side", then the speed as one pill, then Voice) */
+/* left of the cover: Contents | Bookmarks and Add Bookmark */
 #define PL_SIDE_X (MARGIN + 34)
 #define PL_SIDE_Y (PL_COVER_Y + 28)
 #define PL_SIDE_GAP 100.0
-/* Read Along (the user, 2026-11-07: "an open book button with 'Read' inside it on the right hand side of the cover art
- * under the brightness indicator", then: it says "Read\nAlong"): the page being read, the voice going on */
+/* right of the cover: open-book "Read Along" button returning to the page while audio keeps playing */
 #define PL_BOOK_W 168.0
 #define PL_BOOK_H 112.0
 #define PL_BOOK_X ((DW + PL_COVER_W) / 4 + (DW - MARGIN) / 2)   /* (its centre: between the cover and the margin) */
@@ -2592,9 +2561,8 @@ static void pl_light_sync(void) {
 	if (rz_dozing) return;   /* (the sleep screen: off, rz_enter) */
 	player_light_hold(rs.dark && pl_open && listening == 1 && top() != &light_screen, &pl_light_saved, "listen");
 }
-/* the paused player's own sleep (the user, 2026-11-04: paused 10 minutes, the Kindle sleeps) went 2026-11-21: one
- * sleep for everything, awake.c's. Saving a book (ofl) is a job there: keep_awake (tts_tick). Before any sleep: */
-void reader_sleep_prep(void) {   /* (apps.h) the sleep screen closed (rz_leave gives the button back): the wake shows the player */
+/* Idle sleep is handled globally by awake.c (offline saving calls keep_awake). Called before system sleep: */
+void reader_sleep_prep(void) {   /* (apps.h) close the sleep screen so wake returns to the player, and release the power key */
 	if (top() == &reader_doze_screen) pop(), logm("listen: the sleep screen closed first: the wake shows the player");
 	if (reader_powerkey && rz_held) rz_held = 0, reader_powerkey(0);
 }
@@ -2602,7 +2570,7 @@ static void listen_bg_tick(void) { tts_poll(); ofl_tick(); }
 static void player_draw(void) {
 	clear_screen(WHITE);
 	play_drawn = listening;
-	header("", NULL, 0);   /* (the title drawn here; the header's indicator at the right, as in every app: 2026-11-13) */
+	header("", NULL, 0);   /* title is drawn below beside the header controls; header() draws back and status indicators */
 	double dim_x = player_dim_button(rs.dark, HOT_PL_LIGHT);   /* (Playback Dimming, in the header) */
 	double auto_x = player_auto_button(HOT_PL_AUTO, dim_x);    /* (Auto Sleep beside it: player_ui.h) */
 	player_header_title(rtitle[0] ? rtitle : "Listening", auto_x);
@@ -2630,7 +2598,7 @@ static void player_draw(void) {
 	/* ⏮ 30 ⏯ 30 ⏭ */
 	static const PlayerHots TH = {HOT_PL_PREVCH, HOT_PL_BACK30, HOT_PL_PLAY, HOT_PL_FWD30, HOT_PL_NEXTCH, 30, 30};
 	player_transport(PL_CTRL_Y, listening, BLACK, &TH);
-	if (listening == 1 && reader_powerkey) player_power_tab("LOCK");   /* (the power button: the sleep screen now; 2026-11-13) */
+	if (listening == 1 && reader_powerkey) player_power_tab("LOCK");   /* power button opens the sleep screen while playing */
 	/* Bookmark and Contents | Bookmarks: left of the cover (the light is on its right) */
 	player_contents_icon(PL_SIDE_X, PL_SIDE_Y, HOT_PL_MARKS);
 	player_bookmark_icon(PL_SIDE_X, PL_SIDE_Y + PL_SIDE_GAP, HOT_PL_MARK);   /* a ribbon with a + in it: add a bookmark */
@@ -2663,8 +2631,7 @@ static void pl_note_set(const char *s) {
 	snprintf(pl_note, sizeof(pl_note), "%s", s);
 	pl_note_until = now_ms() + 3000;
 }
-/* bookmarks: KAPPS_HOME/books/SHA.marks, a line each: CH \t BLK \t WI \t WHEN \t SNIPPET \t NOTE (the note typed on its
- * card: here since 2026-11-29, in Journal until then) */
+/* bookmarks: KAPPS_HOME/books/SHA.marks, a line each: CH \t BLK \t WI \t WHEN \t SNIPPET \t NOTE */
 static void marks_path(char *p, size_t n) { snprintf(p, n, "%s/books/%s.marks", kapps_home, rsha); }
 static const char *rz_section(char *b, size_t n);
 static int lm_ch, lm_blk, lm_wi;   /* the bookmark just made: the card's trash takes it back */
@@ -2716,8 +2683,8 @@ int reader_bookmark_now(int dry) {   /* (apps.h) Listen's place now (the power b
 	if (!dry) bookmark_add(0);
 	return 1;
 }
-/* ⏯ and the skips, tapped on the screen (the player's, its sleep screen's): a short sound with each (rossini-tts'
- * `click`; the user, 2026-11-13: "when I tap the screen I don't get any audio feedback"; not the headphones' buttons) */
+/* ⏯ and the skips tapped on screen (player and sleep screen): play a short feedback click via rossini-tts (not on
+ * headphone button presses) */
 static int sentence_start_from(int w, int dir);
 static void pl_go(int w);
 static void pl_toggle_tap(void) {
@@ -2746,7 +2713,7 @@ static void player_event(const Ev *e) {
 	case HOT_PL_READ: pl_from_books = 0; pop(); return;   /* (the page being read; the voice goes on) */
 	case HOT_PL_PLAY: pl_toggle_tap(); break;
 	case HOT_PL_BACK30: case HOT_PL_FWD30: pl_skip_tap(e->hot == HOT_PL_FWD30 ? 1 : -1, 30); break;
-	case HOT_PL_PREVCH: case HOT_PL_NEXTCH: {   /* by sections (2026-11-08: in a one-chapter book ⏮ went to its start) */
+	case HOT_PL_PREVCH: case HOT_PL_NEXTCH: {   /* step by TOC sections when present, else by chapters */
 		int fwd = e->hot == HOT_PL_NEXTCH, secs = has_sections(), s = !secs ? -1 : fwd ? sec_next() : sec_prev();
 		if (s >= 0) go_section(s);
 		else {   /* (no sections: this chapter's start, or the one before if near it; the next) */
@@ -2809,11 +2776,11 @@ static void player_resume(void) { player_dirty = 0; }   /* (back from Bookmarks 
 static Screen player_screen = {.name = "player", .enter = player_enter, .draw = player_draw, .event = player_event,
 			       .tick = player_tick, .leave = player_leave, .resume = player_resume};
 
-/* ---- Listen's sleep screen (2026-11-13; the user: "the UI adjustments should be universal now across our listening
- * experience"): as Podcasts' and Audiobooks' (player_ui.c's): while the voice reads, the power button is ours
- * (reader_powerkey) and a press opens this: the three small buttons, the book's cover full width, the section, WAKE.
- * Power there: always back to the player. Paused, the button is powerd's: the Kindle sleeps. The light: off here; on
- * leaving, dimmed again (Dim while listening, still reading) or back up. */
+/* ---- Listen's sleep screen ---------------------------------------------------------------------------------------
+ * Shared layout with Podcasts and Audiobooks (player_ui.c): while playing, we intercept the power button
+ * (reader_powerkey) to open this screen (three small transport buttons, full-width cover, section title, WAKE).
+ * Pressing power here returns to the player; when paused, the power button belongs to powerd and sleeps the Kindle.
+ * The frontlight turns off here and restores (or dims if "Dim while listening" is enabled) on leaving. */
 enum { HOT_RZ_BACK = 1, HOT_RZ_PLAY, HOT_RZ_FWD };
 static Gray rz_art;
 static int rz_shown = -1;
@@ -2886,9 +2853,9 @@ void reader_power_key(void) {
 	redraw(RD_FLASH);
 }
 
-/* ---- Contents | Bookmarks (the user, 2026-11-04: the list button "should be a table of contents button … alternate
- * between viewing saved bookmarks or seeing the table of contents"): two tabs. Contents: the book's chapters (the one
- * playing marked), a tap plays from that chapter's start; Bookmarks: newest first, a tap plays from there, ✕ removes */
+/* ---- Contents | Bookmarks ----------------------------------------------------------------------------------------
+ * Two tabs: Contents lists the book's sections (current marked; tap plays from its heading); Bookmarks lists saved
+ * bookmarks newest first (tap plays from there, × arms delete). */
 #define MK_ROW 96.0
 #define MK_MAX 200
 static struct { int ch, blk, wi; long when; char snip[96], note[300]; } mk[MK_MAX];
@@ -2921,7 +2888,7 @@ static void marks_save(void) {
 #define CT_ROW 62.0
 #define CT_PER ((int)((PAGER_Y - MK_TOP) / CT_ROW))
 static int mk_tab;   /* 0 Contents, 1 Bookmarks */
-static int mk_armed = -1;   /* the bookmark whose × was tapped once: "Delete?" (no single-tap delete: the user's rule, 2026-11-13) */
+static int mk_armed = -1;   /* bookmark index armed for confirmation ("Delete?"); second tap confirms */
 enum { HOT_MK_TAB0 = 900, HOT_CT0 = 1000 };
 static void contents_draw(void) {
 	if (!ntoc) { text_box(SANS, 11, MARGIN, 420, DW - 2 * MARGIN, 60, CENTRE, DARK, "This book has no table of contents."); return; }
@@ -2974,7 +2941,7 @@ static void marks_draw(void) {
 			round_rect(DW - MARGIN - 130, y + 14, 130, MK_ROW - 36, (MK_ROW - 36) / 2, BLACK);
 			text_box(SEMI, 9.5, DW - MARGIN - 130, y + 14, 130, MK_ROW - 36, CENTRE, WHITE, "Delete?");
 		} else text_box(SEMI, 13, DW - MARGIN - 60, y, 60, MK_ROW - 8, CENTRE, BLACK, "×");
-		/* (armed: the tap is the pill, all of it: its left 50 were the row's until 2026-11-15, and played the bookmark) */
+		/* when armed, shrink the row's play hotspot so it doesn't overlap the wider "Delete?" pill */
 		hot(300 + i, MARGIN - 10, y, DW - 2 * MARGIN - (i == mk_armed ? 130 : 70), MK_ROW - 6, 12);
 		if (i == mk_armed) hot(600 + i, DW - MARGIN - 130, y + 14, 130, MK_ROW - 36, (MK_ROW - 36) / 2);
 		else hot(600 + i, DW - MARGIN - 70, y, 80, MK_ROW - 6, 12);
@@ -3034,7 +3001,7 @@ static void marks_enter(void) {
 static Screen marks_screen = {.name = "contents", .enter = marks_enter, .draw = marks_draw, .event = marks_event,
 			      .tick = listen_bg_tick, .tick_ms = 200};
 
-/* a headphone button (rossini-tts's `button N`, AVRCP through acsbtfd's broadcast; 2026-11-04): Play (0) toggles
+/* a headphone button (rossini-tts's `button N`, AVRCP through acsbtfd's broadcast): Play (0) toggles
  * play/pause, or starts at Listen's place; Pause (1) pauses, Stop (2) pauses (never loses the place); Next (3) and
  * Previous (4) skip 30 s, as the player's buttons do. On the page or in the player alike */
 static void listen_button(int code) {
@@ -3068,14 +3035,11 @@ static void light_leave(void) { pl_light_sync(); }   /* (pop: the player is on t
 static Screen light_screen = {.name = "light", .enter = light_enter, .leave = light_leave, .draw = light_draw,
 			      .event = light_event, .overlay = 1, .area = light_area, .tick = listen_bg_tick, .tick_ms = 200};
 
-/* ---- the Voice panel (the user, 2026-11-04: "an expressiveness button that opens a modal with all our settings. Use
- * an icon for it"; then, simpler: "remove the presets and have Narrator and Character with an option for Joanna | Salli
- * with a (deep) checkbox. Expressive can be a check mark too that enables or disables the majority of the modal"; the
- * speed is the player's): its icon is a sound wave in a rounded square, on the player's second row and the Reader's
- * player panel; the voice name opens it too. Expressive (a checkbox), then Narrator and Characters, each Joanna | Salli
- * and Deep. Off, Expressive greys out what needs it (the characters, Deep: the engine reads as it is, our pitch
- * processing off); the narrator's voice stays. A change re-reads from the sentence being heard, with a new voice
- * program when the voices it needs changed */
+/* ---- the Voice panel ---------------------------------------------------------------------------------------------
+ * Opened from the sound-wave button on the player's bottom row or the Reader's listening menu. Controls Expressive
+ * (toggles dialogue/pitch processing; when off, greys out Characters and Deep while keeping Narrator), Narrator and
+ * Characters voices (Studio voice pickers or Kindle Joanna/Salli + Deep), and offline saving when Studio is enabled.
+ * Any change re-reads from the current sentence, restarting the voice helper when loaded voices change. */
 static void voice_icon_button(int id, double x, double y, double s) {
 	round_frame(x, y, s, s, 16, 2.5, BLACK);
 	icon_wave(x + s / 2, y + s / 2, s, BLACK);
@@ -3084,8 +3048,8 @@ static void voice_icon_button(int id, double x, double y, double s) {
 #define VP_X 26.0
 #define VP_W (DW - 2 * VP_X)
 #define VP_ROW 100.0
-/* with the Studio's voices to choose (2026-11-09) the panel is taller, whichever is chosen (an overlay keeps its area):
- * Voices Studio | Kindle on top, and under Characters the book's Offline row and a line of status */
+/* when Studio voices are available, the panel keeps a fixed taller height regardless of the Studio/Kindle selection
+ * (overlays keep a constant area): Voices Studio | Kindle on top, and under Characters the Offline row and status */
 #define VP_H (92 + (studio_here() ? 4 * VP_ROW + 170 : 3 * VP_ROW) + 8)
 #define VP_Y ((DH - VP_H) / 2)
 enum { HOT_VP_EXPR = 1, HOT_VP_NAR0, HOT_VP_NAR1, HOT_VP_NDEEP, HOT_VP_CHR0, HOT_VP_CHR1, HOT_VP_CDEEP, HOT_VP_SHEET,
@@ -3169,7 +3133,7 @@ static void voice_draw(void) {
 			  "The Kindle's own voices: no Wi-Fi needed. They also read whatever the Studio can't be reached for.");
 		return;
 	}
-	/* Offline: Save this book | Pause, Delete (twice); under it how far it is */
+	/* Offline: Save this book | Pause, Delete (confirmed via popup); under it how far it is */
 	text_box(SEMI, 10, lx, y, 170, h, LEFT, DARK, "Offline");
 	int all = ofl_all(), del = !ofl.on && (all || ofl.kb > 0 || ofl_frac() > 0);
 	double bw = rx - cx, dwid = del && !all ? 178 : 0;
@@ -3233,15 +3197,12 @@ static void voice_event(const Ev *e) {
 static Screen voice_screen = {.name = "voice", .enter = voice_enter, .draw = voice_draw, .event = voice_event, .overlay = 1,
 			      .area = voice_area, .tick = voice_tick, .tick_ms = 200};
 
-/* ---- one of the Studio's voices picked (2026-11-09): a full screen (the user: "have the voice selector take up the
- * full screen as there are quite a few options"), the Studio's own list (pv_load) in groups: the owner's cloned voices
- * first (three to a row, their names can be long), then British and American, men and women; the other languages on
- * the next page. The list is fetched again as the screen opens (once a minute at most) and drawn again if it changed.
- * A tap takes the voice AND speaks a sample in it (the user: "I'd like each voice to speak a sample while I tap on it
- * … so that I can really tell if it's something I like"): the same sentence for every voice, at the speed set, through
- * the voice program (started if it isn't running) as a `sayc` with no fallback (VOICE -1: a sample is that voice or
- * nothing, `nosay`). The screen stays open to try others; Done or ‹ goes back. A book being read aloud stops as the
- * screen opens and reads on, in the voice chosen, from the sentence it was at, when it closes (paused stays paused) */
+/* ---- Studio voice picker -----------------------------------------------------------------------------------------
+ * Full-screen grouped picker from the Studio's voice list (pv_load): cloned voices first (three per row for longer
+ * names), then British and American men/women, then other languages on subsequent pages. Refreshes on open (at most
+ * once per minute) and redraws if the list changed. Tapping a voice selects it and speaks PK_SAMPLE at the current
+ * rate via `sayc` with no fallback (VOICE -1, emitting `nosay` on failure). Stays open to audition voices; Done or ‹
+ * returns. Active book playback pauses while open and resumes in the chosen voice on close (paused stays paused). */
 #define PK_SAMPLE "It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness."
 #define PK_ID0 990000000   /* the samples' ids (the book's pieces are far below) */
 static int pk_was, pk_n, pk_due = -1;   /* Listen's state as the screen opened; samples sent; a voice to sample at `ready` */
@@ -3254,13 +3215,12 @@ static char pk_note[120];
 #define PK_BOTTOM (DH - 84)
 enum { HOT_PK_DONE = 1, HOT_KV0 = 2, HOT_PK0 = 10 };
 static int pk_page, pk_pages = 1;
-/* (2026-11-14, vibe code ticket #16: the Bot's read aloud, "allow all voices available like in read along") the picker
- * for another app: voice_pick. Its voice chosen (pk_ext_cur), the Kindle's own voices first ("kindle:joanna",
- * "kindle:salli", whichever are here), then the Studio's if its key is here; a tap calls pk_ext with the id (the app
- * speaks its own sample). Read Along's Listen isn't touched */
+/* external picker entry point (voice_pick): shows the Kindle's own voices ("kindle:joanna", "kindle:salli", whichever
+ * are installed) then Studio voices if a key is configured; tapping calls pk_ext with the id (the caller speaks its
+ * own sample) without touching Read Along's Listen state */
 static void (*pk_ext)(const char *id);
 static char pk_ext_cur[64], pk_ext_title[64];
-static int pk_ext_studio;   /* (voice_pick_studio: the Studio's voices only, the Agent's Voice mode, 2026-11-30) */
+static int pk_ext_studio;   /* voice_pick_studio: list Studio voices only (e.g. for the Agent's Voice mode) */
 static const char *const KV_ID[] = {"kindle:joanna", "kindle:salli"};
 static double pv_fetched = -1e12;
 /* the groups laid out page by page; DRAW: this page's drawn and its voices made tappable. Returns the pages; *SEL_PAGE
@@ -3493,13 +3453,12 @@ const char *voice_label(const char *id) {   /* a voice's name: "Joanna", or the 
 	return st_name(id);
 }
 
-/* ---- No headphones (2026-11-07; the user: the headphones' battery ran out mid-story and the Reader went on
- * underlining in silence, "we don't have headphones connected and need a differentiated UI - perhaps one that can
- * switch us to the bluetooth app"): the Kindle Basic has no speaker. A card over the page or the player when Play has
- * nothing to play into, or the headphones went while playing (paused, rossini-tts holds the audio). Connect NAME (the
- * headphones last used: Bluetooth turned on first if it's off; reader_bt_connect), Bluetooth › (rossini's app, which
- * comes back here by itself when they connect), Not now (or a tap outside). After Play, Connect or Bluetooth › it plays
- * as soon as they connect (out_want); after "disconnected" alone it waits for Play */
+/* ---- No headphones -----------------------------------------------------------------------------------------------
+ * The Kindle Basic has no speaker, so this card opens over the page or player when Play is tapped without headphones
+ * or when headphones disconnect during playback (which pauses and holds audio in rossini-tts). Offers Connect NAME
+ * (last headphones via reader_bt_connect, enabling Bluetooth if off), Bluetooth › (returns here automatically on
+ * connect), and Not now (or tap outside). After Play, Connect or Bluetooth › it auto-resumes on connect (out_want);
+ * after a mid-playback disconnect alone, it stays paused until Play is tapped. */
 static const OutCard OC = {.who = "listen", .paused = "Listening is paused. This Kindle plays only through Bluetooth headphones.",
 			  .waiting = "This Kindle plays only through Bluetooth headphones. Listening starts when they connect.",
 			  .lost = &out_lost, .want = &out_want, .asked = &out_asked};

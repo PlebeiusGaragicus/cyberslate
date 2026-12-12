@@ -1,5 +1,5 @@
 /*
- * noise_synth.c — Pink Noise's sounds, made as they play (2026-11-14; noise_synth.h). 44.1 kHz stereo floats.
+ * noise_synth.c — Pink Noise's sounds, made as they play (noise_synth.h). 44.1 kHz stereo floats.
  *
  * The parts: a xorshift noise source per sound, Paul Kellet's pink filter, a leaky integrator for brown, Simper's
  * state-variable filter (cheap to sweep: wind, waves, voices), slow random drifts (a new target every few seconds,
@@ -49,7 +49,7 @@ int ns_find(const char *id) {
 	return -1;
 }
 /* each sound's level at 100 (its own output is roughly ±1) */
-static const float NORM[NS_N] = {   /* (2026-11-14: about -22 dB(A) for the steady ones, a little under for the rest) */
+static const float NORM[NS_N] = {   /* (about -22 dB(A) for the steady ones, a little under for the rest) */
 	[NS_WHITE] = 0.17f, [NS_PINK] = 0.37f, [NS_BROWN] = 1.26f, [NS_GREEN] = 0.575f,
 	[NS_RAIN] = 1.07f, [NS_THUNDER] = 2.0f, [NS_OCEAN] = 1.2f, [NS_STREAM] = 1.6f,
 	[NS_FIRE] = 2.0f, [NS_WIND] = 2.6f, [NS_FAN] = 1.5f, [NS_TRAIN] = 2.2f,
@@ -76,7 +76,7 @@ static int wait_n(uint32_t *s, float per_s) {   /* samples to the next of PER_S 
 	return 1 + (int)(-logf(1.0f - u) / per_s * R);
 }
 /* sin(2π p), p in cycles (≥ 0): two parabolas, ~0.1% off. No floorf: the Kindle's Cortex-A7 (ARMv7) has no rounding
- * instruction, and it was a library call every sample of every oscillator */
+ * instruction, so floorf is a library call on every sample of every oscillator */
 static inline float fsin(float p) {
 	p -= (float)(int)p;
 	float x = p < 0.5f ? p : p - 1.0f;

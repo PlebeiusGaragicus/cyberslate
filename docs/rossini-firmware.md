@@ -1,9 +1,7 @@
 # Inside the Kindle Basic 2024 ("rossini"): the whole software stack
 
-WRITTEN 2026-10-13. A read-only study of firmware **5.19.6** (`042-juno_1906_rossini_bellatrix-483254`),
-built from the rootfs pulled over SSH to `firmware/rossini-5.19.6/` (gitignored) plus the root recon
-`recon/report-rossini-2026-10-12.txt`. Nothing on the device was changed. Compared throughout with the
-Oasis 3 (`koa3`, 5.18.2.1.1), which we studied first (`firmware/breakdown.md`, `docs/eink-driver-notes.md`).
+A read-only breakdown of firmware **5.19.6** (`042-juno_1906_rossini_bellatrix-483254`), inspected from a
+pulled rootfs image and live device probes, compared throughout with the Oasis 3 (`koa3`, 5.18.2.1.1).
 
 The question this answers: *a Kindle is a full computer — so what is actually running on it?*
 Short answer: a locked-down **ARM Linux PC** — about 150 boot services, an X11 desktop with a Lua-scripted
@@ -38,7 +36,7 @@ a Chromium, and a dozen daemons that talk to Amazon. Paths below are on the devi
  └── boot ROM → preloader → TEE → LK/u-boot → kernel (+initramfs) ─────────┘
 ```
 
-**By the numbers** (`firmware/rossini-5.19.6/elf-inventory.txt`): 1,534 ELF files = 571 programs,
+**By the numbers**: 1,534 ELF files = 571 programs,
 923 shared libraries, 40 kernel modules, ≈ 355 MB of native code (Oasis 3: 1,185 ELF files). The
 rootfs is 585 MB of a 752 MB partition, plus 9 squashfs images (≈ 155 MB compressed) mounted at boot.
 Biggest single files: `fonts.sqsh` 85 MB, `KPPMainAppV2` 50 MB, `libchromium.so` 46 MB, the Java
@@ -69,12 +67,12 @@ light-sensor module — this one kernel + rootfs serves several Kindles (§13).
 
 ## 2. Power-on to Home: the boot, step by step
 
-1. **Boot ROM → MediaTek preloader → OP-TEE → LK and/or u-boot → kernel.** None of these images are in our
-   pull (they live in eMMC boot partitions); the kernel command line names the stages:
+1. **Boot ROM → MediaTek preloader → OP-TEE → LK and/or u-boot → kernel.** These images live in eMMC boot
+   partitions (not on the rootfs); the kernel command line names the stages:
    `bootloader_version.lk=3 …tee=2 …u-boot=2 …kernel=1 …quickboot=1`, plus `secure_cpu=1 androidboot.prod=1
    androidboot.unlocked_kernel=false` (secure boot on, kernel locked) and `console=ttynull` (serial console off;
    `/etc/upstart/custom-login` prints "SORRY, LOGIN IS DISABLED ON DEVICE" unless it's a dev unit).
-2. **An initramfs we don't have** loads `hwtcon_v2.ko` 0.8 s after power-on with the panel's waveform
+2. **The initramfs** loads `hwtcon_v2.ko` 0.8 s after power-on with the panel's waveform
    (`/mnt/wfm/waveform_to_use/520_VSH188_…_ED060KHFC8_TC.bin.gz`) so the boot splash can draw at 1.7 s, then
    hands over to the real root, `/dev/mmcblk0p8` (inf. — nothing on the rootfs loads hwtcon).
 3. **`/sbin/init`** is a 44-line shell stub that `exec`s **`/sbin/init.exe` = upstart 0.6.6** (2010-era Ubuntu
@@ -108,7 +106,7 @@ memory limits from kdb (KPPMainApp 152 MB, Java 122 MB, kfxreader 107 MB, Chromi
 |---|---|---|
 | `boot1` | – | **IDME**: serial (DSN), board id, MACs, boot mode (`/usr/sbin/idme`) |
 | `rpmb` | – | replay-protected area for OP-TEE (inf.) |
-| p2 | `/mnt/wfm`, **on demand** | FAT32: e-ink waveforms (why `/mnt/wfm` looked empty in the recon) |
+| p2 | `/mnt/wfm`, **on demand** | FAT32: e-ink waveforms (`/mnt/wfm` is normally unmounted/empty) |
 | p5 | `/pdata` | ext3, persistent data (nearly empty) |
 | p6, p7 | – | "Falcon"/QuickBoot hibernation image + its metadata (`/usr/sbin/snapshot`, `falcon.ko`) |
 | **p8** | `/` | ext3, **read-only** (752 MB, 585 used). `mntroot rw` to change it. No dm-verity |
@@ -139,7 +137,7 @@ serves `/mnt/base-us` directly (it bypasses `fsp`), with hidden folders (`.sync`
   halftone ("lightbox"), panel info, a night-mode table, in-kernel REGAL. Modes: `init du gc16 gl16 glr16 gld16 a2
   du4 gck16 glkw16 gc16_partial gck16_partial dunm p2sw auto`. Debug: `/proc/hwtcon/cmd` (`reload <waveform>`),
   `/proc/eink/waveform/human_version`. Panel temperature is read from the **battery thermistor** (kdb
-  `DISPLAY/TEMPERATURE_FILE`). The full ioctl table is in NOTES (2026-10-13 rossini entry).
+  `DISPLAY/TEMPERATURE_FILE`).
 - A userspace **MediaTek MDP daemon** (`mdpd`) opens `/dev/fb0` and the REGAL image devices; it carries colour-
   filter code (`cfa_regal`, `color_swipe`) shared with the Colorsoft (inf.).
 
@@ -160,7 +158,7 @@ serves `/mnt/base-us` directly (it bypasses `fsp`), with hidden folders (`.sync`
 
 ## 6. upstart: 147 jobs
 
-`/etc/upstart/` has 147 `.conf` jobs (91 running in the recon) and ~40 helper scripts (`functions` — logging,
+`/etc/upstart/` has 147 `.conf` jobs (~91 running at steady state) and ~40 helper scripts (`functions` — logging,
 `f_emit`, milestone timing, a libc heap-corruption scanner over each job's stderr; `flagfuncs`; `monitor_functions`;
 `bundlefuncs` — update bundles; `shutdown_special` — factory reset and ship mode). Grouped:
 
@@ -256,7 +254,7 @@ app draws with GTK2/cairo/pango into X  → XDamage → awesome + liblab126IGL (
 - **blanket** draws the screens "below" the UI: screensaver, splash, USB, OTA progress, shutdown, language picker
   (modules in `/usr/lib/blanket/`). When X is down, `eips` draws the PNGs in `/opt/amazon/low_level_screens/`.
 
-Our kapps take the opposite approach: they bypass all of this and drive the e-ink ioctls directly through FBInk.
+CyberSlate takes the opposite approach: it drives the e-ink ioctls directly through FBInk.
 
 ---
 
@@ -289,8 +287,8 @@ have. The stock ones that work are in `/usr/share/app/kpp_sys_cmds.json` (`;dm` 
 The **Java "framework"** is still the brains behind the books, but it no longer has a screen.
 
 - **JVM: Amazon Corretto 21.0.11** (OpenJDK Server VM, armhf; C1 only; `-Xmx45m`), a jlink'd image of 16
-  modules. The Oasis ran Oracle's **Java SE 8 Embedded Minimal VM** named `cvm` (not CDC — corrected in our
-  older docs) with Amazon's AGUI toolkit drawing Swing onto X.
+  modules. The Oasis runs Oracle's **Java SE 8 Embedded Minimal VM** named `cvm` (not CDC)
+  with Amazon's AGUI toolkit drawing Swing onto X.
 - **Headless:** `libawt_xawt.so` is absent, so `GraphicsEnvironment.isHeadless()` is true. Amazon's own comments
   say "Corretto JDK headless mode … use DisplayInfo instead", and a 2025 `AGUIScrubberStubs` class stubs out the
   old toolkit. `agui.jar`, `kafui` (Amazon's Swing look-and-feel), and the settings/discovery/bookwizard booklets
@@ -301,11 +299,11 @@ The **Java "framework"** is still the brains behind the books, but it no longer 
   Framework"), which loads services from the app registry and posts `FrameworkStarted`. "Booklets" (Reader,
   Periodicals, a 2-class Audible stub) are still loaded and driven by appmgrd over lipc.
 - **Java ↔ the C++ reader:** KPPReader sends actions to Java over lipc (`com.lab126.booklet.reader.KPPReaderProxy`:
-  `handleTap`, `gotoPosition`, `updateLprPosition`…; `com.lab126.reader.KPPBridge invokeAction <id>` — the
-  same hook our Oasis TTS patch uses) and Java pushes JSON chrome definitions back (`configureChrome`).
+  `handleTap`, `gotoPosition`, `updateLprPosition`…; `com.lab126.reader.KPPBridge invokeAction <id>`)
+  and Java pushes JSON chrome definitions back (`configureChrome`).
 - Java's renderer JNIs are **HTTP clients of `kfxreader` on 127.0.0.1** (libsoup), and get pages back as bytes.
-- Oddity: **Amazon shipped real `.java` source files inside the jars** this time (295 in `ReaderSDK-impl.jar`,
-  with comments) — the 5.18 jars had none.
+- Oddity: **Amazon ships real `.java` source files inside the jars** on 5.19.6 (295 in `ReaderSDK-impl.jar`,
+  with comments); 5.18 jars had none.
 
 ---
 
@@ -401,7 +399,7 @@ was read out).
 
 ## 15. Where the jailbreak lives
 
-The jailbreak (`jb.sh` v2.2.1, 2026-10-12 14:25) got root once and hooked the stock system in a few small
+The jailbreak (`jb.sh` v2.2.1) hooks the stock system in a few small
 places, mostly on the writable `/var/local`:
 
 1. **`/var/local/kmc/`**: KPM (package manager), FBInk, setuid `gandalf`/`su`, `sh_integration_launcher`.
@@ -457,27 +455,23 @@ over, and Android pieces (Binder, Bluedroid, the audio HAL, MediaTek's Android-s
 - **Never create `/mnt/us/DO_FACTORY_RESTORE`**: `dpmd` factory-resets the device at start if it exists (true on
   the Oasis 3 too). `dpmd` also sideloads `/mnt/us/device.policy`. Other live flag files: `DONT_START_FRAMEWORK`,
   `DEBUG_JVM_JDWP` (Java debugger on port 8000), `WIFI_NO_NET_PROBE`, `SAVE_LOGS` (all under `/mnt/us`).
-- `ps` without arguments in the recon missed every `framework`-user process (Java, KPPMainApp, kfxreader);
-  use `ps -ef` / `/proc/*/cmdline` next time.
-- For kapps on this device: the e-ink ioctl family is FBInk's `mtk-kindle.h` (needs an FBInk newer than our pinned
-  1.25.0), `/dev/fb0` is 1072×1448 8 bpp (rotate 3), touch is multi-touch-only `event1`.
-- Our sshd's firewall rule is probably moot (see §14) — worth a look while SSH is up.
+- `ps` without arguments hides `framework`-user processes (Java, KPPMainApp, kfxreader);
+  use `ps -ef` or `/proc/*/cmdline`.
+- Display and input: the e-ink ioctl family is FBInk's `mtk-kindle.h` (requires FBInk > 1.25.0),
+  `/dev/fb0` is 1072×1448 8 bpp (`rotate` 3), and touch is multi-touch-only (`event1`).
+- The stock firewall template bug (§14) may leave `INPUT` at `ACCEPT`; verify with `iptables -S`.
 
-## 19. Open questions (read-only checks for next time SSH is up)
+## 19. Open questions (read-only checks)
 
 - `iptables -S` — does the stock firewall load at all?
 - `ps -ef` and `cat /proc/$(pidof java)/cmdline` — the real Java flags; which reader process opens which format.
 - What `odot` and `kdtserviced` do; ioctl `0x4004464d`; how `/dev/frontlight` maps to the SGM drivers.
-- Pull `/opt/var/local.sqsh` (skipped by the first pull): it holds `prereg.db`, the app-registry seed with every
-  handler and MIME association.
+- `/opt/var/local.sqsh` holds `prereg.db`, the app-registry seed with every handler and MIME association.
 - What happens to a sideloaded EPUB (expected: never appears in the Library).
 
-## Evidence and how to reproduce
+## How to reproduce
 
-- Pull: `firmware/rossini-5.19.6/rootfs.tar.gz` (gitignored; see `firmware/breakdown.md` for the tar-over-SSH recipe).
-- Squashfs images unpacked to `firmware/rossini-5.19.6/sqsh/<name>/` with squashfs-tools 4.6.1 built in the
-  scratchpad (`make XZ_SUPPORT=1 … unsquashfs` against Homebrew xz).
-- `firmware/rossini-5.19.6/elf-inventory.txt`: `TYPE stripped|unstripped SIZE PATH` for every ELF.
-- Hermes bundles decompiled to `firmware/rossini-5.19.6/src/hermes/` (hermes-dec handles v84 and v94); selected jars
-  to `src/lib/`, `src/booklet/` (Vineflower 1.10.1). All of it is Amazon's code: gitignored, never commit.
-- Native: `llvm-readelf/nm/objdump` (Homebrew LLVM), `strings`; no Ghidra needed for this survey.
+- Pull the rootfs over SSH into a gitignored scratch directory (never commit Amazon's code).
+- Unpack squashfs images with `unsquashfs` built with XZ support (`squashfs-tools` 4.6.1+).
+- Decompile Hermes bytecode bundles with `hermes-dec` (supports v84 and v94), and JARs with Vineflower (1.10.1+).
+- Inspect native ELF binaries with `llvm-readelf`, `llvm-nm`, `llvm-objdump`, and `strings`.

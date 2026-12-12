@@ -1,5 +1,5 @@
 """
-studio_ui.py — CyberSlate Images Studio v2 screens:
+studio_ui.py — CyberSlate Images Studio screens:
   - CreateScreen: streamlined voice + live vector sketch composer (Idea card w/ Speak/Done +
     Live Sketch card w/ Loose|Medium toggle + Assets strip w/ per-asset scene notes +
     Style & Aspect cards + `[ n varieties ▾ ] × [ m seeds ▾ ] = n·m [ Queue ]` bar).
@@ -1623,12 +1623,11 @@ def batch_from_compile(batch, cdata):
 
 
 class SendingPopup(Screen):
-    """Queue's card (2026-12-08, ticket #190, the user: "When is it safe to close the app? I want to send and close and
-    wait for the batch... Need a popup to wait processing ... when it closes it's safe to close app and come back
-    later"). Over Create, blurred: the sketch uploaded, the idea handed to ABVStudio (POST /studio/submit: Qwen4 and
-    the batch then happen there), and it says so: "Keep Images open" while sending, "Safe to close" once ABVStudio has
-    it, with Close Images | See progress. A server without /studio/submit: Qwen4 and the batch asked from here, the
-    card waiting for both (~25 s). A failure: why, and OK back to Create with the draft as it was."""
+    """Queue confirmation card over Create (blurred): uploads the sketch and hands the idea to ABVStudio
+    (POST /studio/submit, where Qwen4 and the batch run). Shows "Keep Images open" while sending and "Safe to close"
+    with Close Images | See progress once ABVStudio accepts it. Against an older server without /studio/submit,
+    requests Qwen4 and the batch directly from here (~25 s). On failure, shows the error and returns to Create with
+    the draft intact."""
     name, ticks = "images-sending", False
 
     @classmethod

@@ -1,5 +1,5 @@
 """
-agentkit.py — a conversation with a model, for any app (2026-11-30, docs/proposal-agent-python.md phase 1).
+agentkit.py — a conversation with a model, for any app.
 
 slate's app.llm_turn() is one request; this is the rest of a chat, in Python the app can read and bend:
 
@@ -344,7 +344,7 @@ WEB_CHUNK: int = 20000   # web_fetch: characters of a page shown at a time
 
 
 def web_tools(app: App, look: bool = False, searches: int = 24, pages: int = 60, picture_hint: str = "", scratch: str = "") -> Tools:
-    """The web as two tools for run_turn's TOOLS (2026-12-01; web.py does the work): `web_search` (pages, or pictures
+    """The web as two tools for run_turn's TOOLS (web.py does the work): `web_search` (pages, or pictures
     with their licences) and `web_fetch` (a page, or an API's JSON, as text). Add them to an agent's own:
 
         tools = {**agentkit.web_tools(app), "my_tool": (spec, fn)}
@@ -459,7 +459,7 @@ def web_tools(app: App, look: bool = False, searches: int = 24, pages: int = 60,
                        "required": ["url"]}}, fetch)}
 
 
-# ---- abilities: tools with a how-to, used when the user says yes (2026-12-02) ----------------------------------------
+# ---- abilities: tools with a how-to, used when the user says yes -----------------------------------------------------
 ASK_EACH, ASK_ANSWER, ASK_NEVER = "each", "answer", "never"
 SKILLS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills")
 SKILL_MARK = "[skill: %s]"   # the first line of a skill as the model was given it (how a chat opened again knows it was read)
@@ -534,8 +534,8 @@ class Request:
 class Toolbox:
     """An agent's abilities as run_turn's TOOLS, with the slate's two rules for them built in:
 
-    1. What changes something of the user's is never done unasked (the user, 2026-12-02: approval "is only for
-       destructive actions on my personal data: calendar, todo"; reading the web and showing a view just happen). A
+    1. What changes something of the user's is never done unasked (approval is for actions that change personal data
+       such as calendar or to-dos; reading the web and showing a view run without asking). A
        call of an ability that asks becomes a Request in `.pending` and ON_ASK() is called: the app shows what the
        agent wants and answers approve(), deny() or modify("what to do instead"): all that wait, or one of them
        (req=); resolve(req, text) when the app did it its own way. A no holds for the rest of the answer (the same

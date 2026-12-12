@@ -5,8 +5,8 @@
  * to 6.4 kHz. Between two lines a band keeps its loudest look and the sound its loudest sample.
  *
  * How loud is measured against the room: the headset's own noise is the floor (the quietest line so far, let up
- * 1 dB in 3 s so a noisy start is forgotten), 0 is 6 dB over it and 99 is 34 dB over that. (The OpenRun,
- * recon/bt-mic/read-2026-11-30.s16: 36–40 dB of noise, speech at 60–80, as 20·log10 of the sample.)
+ * 1 dB in 3 s so a noisy start is forgotten), 0 is 6 dB over it and 99 is 34 dB over that (measured on the OpenRun:
+ * 36–40 dB of noise, speech at 60–80, as 20·log10 of the sample).
  * The bands share that out: each is the loudness × (its part of the loudest band's) ^ 0.6, so a quiet word is a small
  * shape and a loud one a big one, whatever the headset's gain. A band falls back to 55 % a line, not at once.
  */

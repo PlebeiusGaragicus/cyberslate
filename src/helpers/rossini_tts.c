@@ -1,15 +1,15 @@
 /*
- * rossini_tts.c — `rossini-tts`: the Reader's voice on the Kindle Basic 2024 (2026-11-04). Amazon's own on-device
+ * rossini_tts.c — `rossini-tts`: the Reader's voice on the Kindle Basic 2024. Amazon's own on-device
  * neural engine (libtts_engine.so: IVONA's "NTTS" Joanna, an acoustic model + MelGAN vocoder on TensorFlow Lite 2.10,
  * 24 kHz) driven directly, and the audio played through libaudioClient (audiomgrd → Bluetooth headphones). Nothing of
- * Amazon's TTS daemon or UI is used. Measured on the Basic (lab/tts-bench/, NOTES 2026-11-04): ~0.3 s of CPU per second of
- * speech, the first audio after ~0.2 s, rate_factor 0.67–4 (the cost follows the speech's length).
+ * Amazon's TTS daemon or UI is used. On the Basic: ~0.3 s of CPU per second of speech, first audio after ~0.2 s,
+ * rate_factor 0.67–4 (CPU cost scales with speech length).
  *
  * It is its own program because the engine and libaudioClient are glibc libraries and bin/rossini is static musl: the
  * Reader (rossini/src/app_reader.c, reader_tts_* hooks; rossini/src/tts.c) starts it with pipes and kills it when
  * it closes (it also dies with the Reader: PR_SET_PDEATHSIG, and on EOF on stdin). Lines in, on stdin:
  *   say ID TEXT    queue a sentence (TEXT to the end of the line; plain text, no SSML)
- *   sayx ID VOICE RATE VOL PITCH PAUSE TEXT   the same, "expressive" (2026-11-04, the Reader's Expressive switch): VOICE
+ *   sayx ID VOICE RATE VOL PITCH PAUSE TEXT   the same, "expressive" (the Reader's Expressive mode): VOICE
  *                  0 (TTS_VOICE/TTS_ADDON, the narrator's) or 1 (TTS_VOICE2/TTS_ADDON2, if set: the dialogue's other voice;
  *                  a second engine instance, loaded at start), RATE × the
  *                  speed (rate_factor), VOL = volume_factor (0–1.6), PITCH × by our own resampling (the engine's
@@ -19,10 +19,10 @@
  *   pause | resume the audio, at once
  *   rate F         the speaking rate from the next sentence on (to the voice's max; below its min, 0.67, the
  *                  speech is stretched by us: stretch())
- *   click KIND     a short sound for a tap on the player (play, pause, back, fwd; 2026-11-13): audio_shared.h part 4
- *   gain F         the volume, 0–1, × every sample from the next 100 ms on (2026-11-04: the player's volume bar; with
- *                  Bluetooth output audiomgrd's speakerVolume stays at its 80 and ignores sets)
- *   sayc ID VOICE RATE VOL PITCH PAUSE CVOICE CRATE TEXT   (2026-11-09) the same piece in one of the Studio's voices
+ *   click KIND     a short sound for a tap on the player (play, pause, back, fwd): audio_shared.h part 4
+ *   gain F         the volume, 0–1, × every sample from the next 100 ms on (the player's volume bar; applied in
+ *                  software to the samples)
+ *   sayc ID VOICE RATE VOL PITCH PAUSE CVOICE CRATE TEXT   the same piece in one of the Studio's voices
  *                  (CVOICE, e.g. bm_george; CRATE × the speed), fetched from ABVStudio's voice API or taken from the
  *                  book's saved audio; without either (no Wi-Fi, a timeout, any answer but 200) it is said as
  *                  `sayx ID VOICE RATE VOL PITCH PAUSE TEXT` would say it (VOICE -1: it isn't said at all, and the
@@ -35,24 +35,24 @@
  *   out 1 NAME | cloud 1 | cloud 0 REASON (the Studio answers / doesn't, on every change) | saved DONE REFUSED LEFT
  *   (the save queue, counted from the last savestop, which is answered "saved 0 0 0") | savewait REASON (it waits for
  *   the network) | savefail REASON
- * out: the headphones gone (0) or connected (1, their name), at start and on every change (2026-11-07, out_main);
+ * out: the headphones gone (0) or connected (1, their name), at start and on every change (out_main);
  * with none the audio is held, whatever the Reader sends, until they're back.
- * button N: a headphone button (2026-11-04): AVRCP passthrough reaches acsbtfd, which broadcasts
- * com.lab126.btfd.media:BTavrcpCommand with N (the user's single-button pair: one press 0 = Play, two 3 = Next, three
+ * button N: a headphone button: AVRCP passthrough reaches acsbtfd, which broadcasts
+ * com.lab126.btfd.media:BTavrcpCommand with N (single-button headsets: one press 0 = Play, two 3 = Next, three
  * 4 = Previous); nothing of Amazon's listens while Audible is closed, so a thread here does, through receive-broadcast
  * START END are byte offsets of the word in the sentence's TEXT, from the engine's marks.
- * Bluetooth (2026-11-06): while it plays it tells acsbtfd a player is active (playermgr's playback events, by
- * dbus-send), or the headphones were disconnected as idle 20 minutes after they connected (see bt_send).
+ * Bluetooth: while playing, tells acsbtfd a player is active (playermgr's playback events via dbus-send) so acsbtfd
+ * does not disconnect idle headphones after 20 minutes (see bt_send).
  *
- * The engine's ABI (TTS_ENGINE_1_6, decompiled for the Oasis 3; the same on the Basic) is in lab/tts/tts-hello.c; the
- * rate parameter ("get:rate_factor:min|max", "set:rate_factor": libIvonaEInkAPI's WorkerThread::set_voice_param) and
- * the marks are from lab/tts-bench/ivona-bench.c. A mark is 5 words {type, ?, start, end, sample}: type 1 a word, 2 a
- * sentence, 4 a phoneme (word 1 its name), 5 the voice; START/END byte offsets in the text, SAMPLE from the start of
- * the chunk tts_streamer_synth returned it with.
+ * The engine uses the TTS_ENGINE_1_6 ABI (same on Oasis 3 and Basic): rate parameters "get:rate_factor:min|max" and
+ * "set:rate_factor" (libIvonaEInkAPI's WorkerThread::set_voice_param). A mark is 5 words {type, ?, start, end, sample}:
+ * type 1 a word, 2 a sentence, 4 a phoneme (word 1 its name), 5 the voice; START/END byte offsets in the text, SAMPLE
+ * from the start of the chunk tts_streamer_synth returned it with.
  *
  * Build (tools/build-rossini.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -o rossini-tts
- *   rossini_tts.c sonic.o -ldl -lpthread -lm (minimp3 and Sonic from rossini/src/third_party). printf to stdout is not used at all (a dynamic zig binary must not import the
- * stdout/stderr data symbols on these devices: lab/audiobook/README-EXPERIMENT.md): every line goes out with write().
+ *   rossini_tts.c sonic.o -ldl -lpthread -lm (minimp3 and Sonic from rossini/src/third_party). printf to stdout is not
+ *   used at all (a dynamic zig binary must not import the stdout/stderr data symbols on these devices): every line goes
+ *   out with write().
  */
 #include <dlfcn.h>
 #include <sys/wait.h>
@@ -110,7 +110,7 @@ static Voice V[2];   /* 0 the narrator's, 1 the dialogue's other voice (NULL voi
 static int nvoice;
 static int srate = 24000, ahandle;
 static float rate_min = 0.67f, rate_max = 4.0f, rate_want = 1.0f;
-static float gain = 1.0f;   /* `gain F`: the player's volume, 0–1 on the samples (audiomgrd's own can't be set: NOTES) */
+static float gain = 1.0f;   /* `gain F`: the player's volume, 0–1 applied to the samples */
 
 /* ---- output ------------------------------------------------------------------------------------------------- */
 #define AUDIO_SHARED_PART 1
@@ -135,7 +135,7 @@ static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static Item *to_synth, *to_play;   /* FIFOs */
 static int gen, paused, quitting, debug, need_reset, handed;   /* handed: audio given to the stream since it opened */
-static int noout;   /* no headphones (2026-11-07): held like a pause, but neither `stop` nor `resume` lets it go (out_main) */
+static int noout;   /* no headphones: held like a pause, but neither `stop` nor `resume` clears it (out_main) */
 #define HELD (paused || noout)
 #define AHEAD 2   /* sentences synthesized and waiting at most (each ~0.3 × its length to make) */
 
@@ -163,9 +163,8 @@ static void drop_all(Item **q) {
 }
 
 /* ---- synthesis -------------------------------------------------------------------------------------------- */
-/* the resampler: a windowed sinc (TAPS taps, Blackman, PHASES fractional positions tabulated, the cutoff lowered by the
- * ratio when reading faster than 1: no aliasing). Linear interpolation was used first and muffled the voice (the user,
- * 2026-11-04: "more muffled now": −1.4 dB of the treble share at a 1% shift, measured; this one −0.0 dB) */
+/* Windowed-sinc resampler (TAPS taps, Blackman window, PHASES tabulated fractional positions, cutoff lowered by 1/ratio
+ * when reading faster than 1 to avoid aliasing; linear interpolation rolls off treble by ~1.4 dB even at a 1% shift). */
 #define TAPS 16
 #define PHASES 256
 static float kern[PHASES + 1][TAPS];
@@ -222,7 +221,7 @@ static void express(Item *it, double pitch) {
 	free(it->pcm);
 	it->pcm = o, it->n = n + pad;
 }
-/* slower than the engine goes (its rate_factor stops at 0.67; the player offers 0.4 and 0.6, the user 2026-11-04): the
+/* slower than the engine goes (its rate_factor stops at 0.67; the player offers 0.4 and 0.6): the
  * speech stretched ×ST in time, its pitch kept, by WSOLA: 20 ms Hann frames laid at a 10 ms hop, each taken from
  * within ±4 ms of its ideal place in the input where it best continues the frame before (cross-correlation); the word
  * marks stretched with it */
@@ -444,7 +443,7 @@ static void *play_main(void *arg) {
 	return NULL;
 }
 
-/* ---- the Studio's voices (2026-11-09; docs/abvstudio-voice-api.md) -----------------------------------------------
+/* ---- the Studio's voices (docs/abvstudio-voice-api.md) -----------------------------------------------------------
  * ABVStudio's POST /v1/audio/speech speaks one piece of text with one of Kokoro's voices: {"input", "voice",
  * "response_format": "mp3"} → MPEG audio, 24 kHz mono (16 kB a second; WAV is three times that and Opus, measured
  * from the Kindle, no smaller than MP3). From this Kindle a sentence takes 0.7–1.5 s on a kept connection, and the TLS
@@ -463,8 +462,8 @@ static void *play_main(void *arg) {
  * Kindle without Wi-Fi doesn't look for it at every sentence. `fetch` and `save` (fetch_main, its own thread): pieces
  * saved ahead of the voice, nothing played. A request of theirs gives way to one the voice is waiting for (it is
  * dropped and asked again later, unless it is the very piece wanted).
- * Loudness: the Studio's voices come 2–3 dB under the Kindle's own (measured on the Basic, 2026-11-09, the same six
- * sentences: bm_george -23.3 dB, bf_emma -22.3, Joanna -20.4, Salli -19.8), and the fallback mid-book must not jump.
+ * Loudness: the Studio's voices come 2–3 dB under the Kindle's own (on the Basic, the same six sentences:
+ * bm_george -23.3 dB, bf_emma -22.3, Joanna -20.4, Salli -19.8), and a fallback mid-book must not jump.
  * Each Studio voice is brought to Joanna's level by ONE gain per voice, from the running mean of its pieces' levels
  * (level_voice: not piece by piece, which would flatten a quiet line against a loud one).
  * The on-device engine is loaded only when first needed (TTS_CLOUD_URL set): with the Studio answering, or a saved
@@ -937,10 +936,10 @@ static int engine_load(void) {
 	const char *vox = getenv("TTS_VOX") ? getenv("TTS_VOX") : "/usr/lib/tts";
 	const char *cfg = getenv("TTS_VOICE") ? getenv("TTS_VOICE") : "/usr/lib/tts/english/en_us_joanna24_a11y.json";
 	const char *mpa = getenv("TTS_ADDON") ? getenv("TTS_ADDON") : "/mnt/us/voice/english/en_us_joanna24_a11y.mpa";
-	/* the engine finds the language library and its data by these (lab/tts/README-EXPERIMENT.md) */
+	/* the engine locates its language library and voice data from these */
 	setenv("IVONA_LANG_LIB_DIR", "/usr/lib/tts/english", 0);
 	setenv("IVONA_LANG_DAT_DIR", "/mnt/us/voice/english", 0);
-	void *h = dlopen("/usr/lib/tts/libtts_engine.so", RTLD_LAZY);   /* (RTLD_LAZY: as test-play.c found) */
+	void *h = dlopen("/usr/lib/tts/libtts_engine.so", RTLD_LAZY);   /* (RTLD_LAZY required on device) */
 	if (!h) { say_line("err -1 dlopen engine: %s", dlerror()); return 1; }
 	SYM(h, e_init, "tts_init") SYM(h, e_create, "tts_create") SYM(h, e_setvox, "tts_set_sdk_vox_dir_path")
 	SYM(h, e_loadvoice, "tts_load_voice_by_config_path") SYM(h, e_addon, "tts_load_addon_file")
@@ -984,7 +983,7 @@ static int audio_load(void) {
 	return 0;
 }
 
-/* ---- the clicks (2026-11-13: audio_shared.h's part 4, as rossini-play's) ------------------------------------------- */
+/* ---- the clicks: audio_shared.h part 4 --------------------------------------------------------------------------- */
 #define AUDIO_SHARED_PART 4
 #include "audio_shared.h"
 
@@ -994,8 +993,8 @@ int main(void) {
 	term_init();   /* (SIGTERM, SIGINT: the command loop ends, the streams closed: audio_shared.h) */
 	debug =getenv("TTS_DEBUG") != NULL;
 	cloud_load();
-	/* the engine now, as always; with the Studio's voices only when a piece first needs it (engine_need: the stream is
-	 * the voices' 24 kHz either way) */
+	/* Load the on-device engine eagerly when cloud TTS is off, or lazily on first fallback when it is on (the stream
+	 * is 24 kHz either way). */
 	if (audio_load() || (!cl_on && !engine_need()) || open_stream()) return 1;
 	pthread_t ts, tp;
 	pthread_create(&ts, NULL, synth_main, NULL);

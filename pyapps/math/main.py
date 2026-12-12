@@ -1,6 +1,5 @@
 """
-Math — learn and practise math, middle school to college, on the board (2026-12-07; docs/proposal-practice.md, from
-lab/scene's demos). Three parts:
+Math — learn and practise math, middle school to college, on the board. Three parts:
   Practice   skills by level (skills.py: templates that make a problem and its worked solution from the same
              numbers: never a model). Answer by choices, typed, or said aloud; Hint plays the solution a step at a
              time, Show me how all of it (each step's sentence beside its line, a copy of the line above flying down

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/make-sting.py OUT — the demo reel's ending: CYBERSLATE built up on the screen piece by piece, each piece slammed in
-with a bang or a pop (the user, 2026-12-05: "Cyber is bold white with black outline and looks cyberpunk and slate is
-more bold black italics with elements that add to the screen one after another and fill it in with a bang and a pop").
+tools/make-sting.py OUT — the demo reel's ending: CYBERSLATE built up on the screen piece by piece, each element
+slammed in with a bang or a pop (CYBER in bold white with a black cyberpunk outline; slate in bold black italics).
 
 Frames for the Kindle's panel (1072 x 1448, grey; drawn at twice the size and shrunk), a few a second as e-ink can show
 them: OUT/NNNNNN.png (ms), frames.tsv, sfx.wav (its bangs, pops and a rise, made with sox), reel.mp4 (the frames with

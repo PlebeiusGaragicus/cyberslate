@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/youtube-test.py — YouTube's audio in Audiobooks (2026-12-03, docs/proposal-youtube-audio.md), on the Mac, with no
+tools/youtube-test.py — YouTube's audio in Audiobooks, on the Mac, with no
 YouTube: a server of the test's own stands in for it (HTTPS, a certificate of its own as KAPPS_CA_FILE; the app's
 ROSSINI_YT_SITE and ROSSINI_YT_THUMBS point there).
 
@@ -14,7 +14,7 @@ ROSSINI_YT_SITE and ROSSINI_YT_THUMBS point there).
   Audiobooks' +: the card; Search YouTube opens the app over the library; Over the Kindle's own network starts the
     network (a stand-in hostnet.sh) and the upload page on it, Done stops both
 Usage: python3 -I tools/youtube-test.py [BUILD_DIR/rossini-host]
-Live (optional, the real YouTube: when downloads stop working, see docs/proposal-youtube-audio.md):
+Live (optional, against the real YouTube when downloads stop working):
 python3 -I tools/youtube-test.py --live [BUILD_DIR/rossini-host]
 """
 import http.server, json, os, shutil, ssl, struct, subprocess, sys, tempfile, threading, time
@@ -168,7 +168,7 @@ if have_ffmpeg:
     s.type("tide tables"); s.key("enter"); time.sleep(3)
     applog = lambda: open(s.home + "/logs/pyapp-youtube.txt", encoding="utf-8").read()
     check("a search: its words sent, two videos", seen["search"] == ["tide tables"] and "search: 2 videos" in applog(), (seen, applog()[-600:]))
-    s.tap(706, 140, 1.0)                  # the field's ✕ (ticket #21): emptied, the keyboard up
+    s.tap(706, 140, 1.0)                  # the field's ✕: emptied, the keyboard up
     s.type("tide tables"); s.key("enter"); time.sleep(3)
     check("the field's ✕ empties it: the words typed after it are the search's, alone", seen["search"] == ["tide tables", "tide tables"], seen)
     check("the results' pictures made grey JPEGs", all(os.path.exists(f"{s.home}/youtube/thumbs/{v}.jpg") for v in ("tideTalk001", "lampTalk002")))

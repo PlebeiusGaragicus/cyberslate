@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/drive.py — the CyberSlate on the Mac (rossini-host) driven by taps, with pictures: the harness the tap tests and
-the guide share (2026-11-15; each tools/*-test.py had its own copy).
+the guide share.
 
 As a module:
     from drive import Slate
@@ -171,8 +171,8 @@ class Slate:
 
     def type(self, text, wait=0.3):
         """TEXT typed a word a line, as a keyboard's input does. In a text of several words, a word that is also a key's
-        name (up, down, end, enter …) goes a letter a line, so it arrives as the word (2026-12-03: vibe-try's request
-        lost "down" and "up" moved the cursor, the rest of the text landing a line higher). key(NAME) is the key."""
+        name (up, down, end, enter …) goes a letter a line so ui.c treats it as literal text rather than a control key.
+        key(NAME) sends the key."""
         many = len(text.split(" ")) > 1
         for w in text.split(" "):
             for part in (list(w) if many and w.lower() in KEY_WORDS else [w] if w else []): self._line(f"type {part}")

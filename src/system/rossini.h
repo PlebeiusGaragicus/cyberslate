@@ -1,5 +1,5 @@
 /*
- * rossini.h — CyberSlate internal interfaces shared across rossini/src/.
+ * rossini.h — CyberSlate internal interfaces shared across src/.
  */
 #ifndef ROSSINI_H
 #define ROSSINI_H
@@ -39,10 +39,10 @@ extern int sleep_form;               /* C screen drawn as sleep screen, not open
 /* app_whitenoise.c: White Noise, one of Messages' protocols (through wnkit: /mnt/us/whitenoise/wnkit.sh): the key from
  * a scribble, its QR, the chats, a chat */
 extern Screen whitenoise_screen, whitenoise_chat_screen;
-/* app_messages.c (2026-11-11): Messages, one tile for White Noise and Bitchat: the first open's cards (nothing connects
+/* app_messages.c: Messages, one tile for White Noise and Bitchat: the first open's cards (nothing connects
  * until one is chosen), then the chosen one's screen, whose title (a pill) opens messages_menu, the popover to switch */
 extern Screen messages_pick_screen, messages_menu_screen;
-int messages_bitchat_on(void);   /* Bitchat turned on (Apps › hold Messages); off by default (2026-11-13) */
+int messages_bitchat_on(void);   /* Bitchat turned on (Apps › hold Messages); off by default */
 void messages_set_bitchat(int on);
 const char *messages_proto(void);   /* the chosen protocol ("whitenoise", "bitchat"), "" before one is chosen */
 void messages_menu(void);           /* the popover under the protocol's title */
@@ -51,38 +51,36 @@ void wn_bech32(const char *hrp, const unsigned char *data, size_t len, char *out
 /* app_papers.c: Papers (arXiv: the newest papers in the user's topics, read in the Reader, summarized and discussed
  * with the Agent), from Apps */
 extern Screen papers_screen, papers_topics_screen, paper_screen;
-/* papers_topics.c: the arXiv topics Papers follows (config/papers-topics.txt; ticket #12, 2026-11-14) */
-#define FOLLOW_MAX 24   /* (12 till 2026-11-16, ticket #27 "Twelve topics at most.... why???": the topic menu's rows; past 12
-			 * it lays them two across) */
+/* papers_topics.c: the arXiv topics Papers follows (config/papers-topics.txt) */
+#define FOLLOW_MAX 24   /* the topic menu's rows; past 12 it lays them two across */
 int papers_followed(char out[][24], int max);   /* the ids followed, in the order chosen (the default eight if none set) */
 const char *papers_cat_name(const char *id);    /* its name ("Machine learning"); NULL: not an arXiv category */
 extern int papers_topics_rev;                   /* +1 at each change */
 extern Screen papers_choose_screen;
-/* the defaults set on Apps' app pages (hold an app; ticket #12, 2026-11-14) */
+/* the defaults set on Apps' app pages (hold an app) */
 int storytime_minutes(void);
 void storytime_set_minutes(int n);
 void icon_quizme(double cx, double cy, double s, int g);
 
-/* app_apps.c: Apps, what the swipe up opens (`rossini apps`, 2026-11-07): the row of switches on top (statusrow.c),
- * "Return to Kindle", every app 4 across, the Settings folder (Wi-Fi, SSH, Bluetooth, Screensaver); News (a stub) */
+/* app_apps.c: Apps, what the swipe up opens (`rossini apps`): top bar (clock, wordmark, status slot),
+ * 4-across paged grid (first-party apps ending with Settings, then Vibe code and vibe-coded apps); News (a stub) */
 int apps_info(const char *id);   /* push app ID's Settings page (deep link apps:info:ID) */
-extern Screen about_screen;   /* app_about.c: Utilities › About, this build and this Kindle (ticket #18) */
-extern Screen providers_screen, providers_models_screen;   /* app_providers.c: Settings › Providers, the AI server (2026-12-05) */
+extern Screen about_screen;   /* app_about.c: Settings › About, this build and this Kindle */
+extern Screen providers_screen, providers_models_screen;   /* app_providers.c: Settings › Providers, the AI server */
 void icon_providers(double cx, double cy, double s, int g);
 void agent_default_model_open(void);   /* the Agent's Default model screen: the Studio's models; a tap sets every new chat's (app_bookchat.c) */
 void icon_about(double cx, double cy, double s, int g);
-extern Screen wordmark_screen;   /* app_apps.c: Utilities › Wordmark, CYBERSLATE's face picked from a list */
+extern Screen wordmark_screen;   /* app_apps.c: Settings › Wordmark, CYBERSLATE's face picked from a list */
 void icon_wordmark(double cx, double cy, double s, int g);
 void apps_wordmark_next(int draw);   /* cycle CYBERSLATE wordmark font; DRAW refreshes bar now */
 int rossini_awake(void);             /* 0 from sleep power 1 until wake repaint */
 void apps_page_head(const char *id, int hot_open);   /* (app_apps.c) the top row of app ID's page: tile, name, a small Open (for a page a Python app draws) */
 extern Screen apps_screen, settings_screen, experiments_screen, news_screen, app_info_screen;   /* (app_info_screen: an app's Settings, from holding it) */
-/* THE table of apps (app_apps.c APPS_, 2026-11-12: until then main.c had its own list of names and screens, an if-chain
- * in rossini_open and a list of the ones that need Wi-Fi, and launch.sh a fourth list). id: what `rossini ID`,
- * rossini_open(ID) and launch.sh take; name, what, icon: its tile; util: 0 on Apps' grid, 1 in the Utilities folder, 2
- * in the Experiments folder, -1 no tile; screen: its first screen (NULL: opened by code of its own: rossini_open, Apps); net: opening it turns Wi-Fi
- * on if it's off; tick: called each second whatever is in front (work that outlives its screens); online: called when
- * Wi-Fi connects or drops (both NULL for most; until 2026-11-12 main.c named them one by one) */
+/* The table of apps (app_apps.c APPS_). id: what `rossini ID`, rossini_open(ID) and launch.sh take; name, what, icon:
+ * its tile; util: 0 on Apps' grid, 1 in the Settings folder, 2 in the Experiments folder, -1 no tile; screen: its first
+ * screen (NULL: opened by code of its own: rossini_open, Apps); net: opening it turns Wi-Fi on if it's off; tick:
+ * called each second whatever is in front (work that outlives its screens); online: called when Wi-Fi connects or drops
+ * (both NULL for most) */
 typedef struct {
 	const char *id, *name, *what;
 	void (*icon)(double cx, double cy, double s, int g);
@@ -114,30 +112,29 @@ int example_settings_tap(const Ev *e);
 int messages_settings_tap(const Ev *e), papers_settings_tap(const Ev *e);
 int audiobooks_settings_tap(const Ev *e), podcasts_settings_tap(const Ev *e), storytime_settings_tap(const Ev *e);
 const RApp *rapp(const char *id);   /* ID's row ("todo:3" is todo's), NULL if there is none */
-void rapps_tick(void);               /* every row's tick (main.c's, each second) */
+void rapps_tick(void);               /* every row's tick (shell.c's, each second) */
 void rapps_online(void);             /* every row's online (Wi-Fi connected or dropped) */
 int rapp_list(char *out, size_t n);   /* the ids that open from the command line, "a|b|c" (the usage text) */
 int rapps_n(void);                    /* the table's rows (app_apps.c) */
 const RApp *rapp_at(int i);           /* row I */
-/* app_hidden.c (2026-11-14): Utilities › Hidden apps, per Kindle (config/hidden.conf); Cashu's stub tile, hidden by default */
+/* app_hidden.c: Settings › Hidden apps, per Kindle (config/hidden.conf); Cashu's stub tile, hidden by default */
 int app_hidden(const char *id);       /* 1: no tile, no tick or online (app_apps.c) */
-int app_hideable(const char *id);     /* 0: Kindle, Utilities, Hidden apps */
+int app_hideable(const char *id);     /* 0: Kindle, Settings, Hidden apps */
 void app_set_hidden(const char *id, int h);
 extern Screen hidden_screen, wallet_stub_screen;
 void icon_hidden(double cx, double cy, double s, int g), icon_wallet_stub(double cx, double cy, double s, int g);
 extern Screen *wifi_app_screen;   /* (status.c: what its Wi-Fi row opens; the CyberSlate: wifinets_screen) */
 extern Screen wifinet_screen;     /* (app_wifinets.c: a saved network's page) */
-extern Screen wifinets_screen;    /* (app_wifinets.c, 2026-11-14: the CyberSlate's Wi-Fi, saved networks) */
+extern Screen wifinets_screen;    /* (app_wifinets.c: the CyberSlate's Wi-Fi, saved networks) */
 extern int apps_depth;   /* Apps' place on the stack (0: not open): its apps' ✕ come back to it */
 void icon_robot(double cx, double cy, double s, int g), icon_whitenoise(double cx, double cy, double s, int g);
 void icon_bitchat(double cx, double cy, double s, int g), icon_messages(double cx, double cy, double s, int g);
 
-/* statusrow.c: Apps' sync (the calendars and White Noise) and the front light, for status.c's panel (until 2026-11-10
- * the row of switches along Apps' bottom) */
+/* statusrow.c: Apps' sync (the calendars and White Noise) and the front light, for status.c's panel */
 void srow_enter(void);             /* Apps opened: the light read, a sync if the last is a day old */
 void srow_resume(void);            /* Apps in front again: the same */
 void srow_sync_now(void);          /* (the panel's Sync row) */
-void srow_sync_tick(void);         /* (main.c's tick: the sync goes on while an app is in front) */
+void srow_sync_tick(void);         /* (cyberslate.c's tick: the sync goes on while an app is in front) */
 int srow_syncing(void), srow_sync_result(void), srow_sync_look(void);   /* result 1 ✓, 0 !, -1 none; look: a change = draw */
 time_t srow_synced_at(void);       /* the last sync's time (0: none) */
 void srow_on_sync_changed(void (*f)(void));
@@ -150,11 +147,11 @@ void light_icon(double cx, double cy, double s);   /* the level as a sun whose r
 int wn_unread_count(void);         /* White Noise's unread messages, -1 if it isn't set up */
 void icon_moon(double cx, double cy, double r, int g, int bg);   /* a crescent (BG: the colour around it) */
 
-/* app_screensaver.c: Screensaver (Apps › Utilities): Today, the Block Clock, Amazon's book cover, or a photo */
+/* app_screensaver.c: Screensaver (Apps › Settings): Today, the Block Clock, Amazon's book cover, or a photo */
 extern Screen screensaver_screen;
-/* the power button, the CyberSlate's all the time (powermenu.c, 2026-11-16) */
+/* the power button, the CyberSlate's all the time (powermenu.c) */
 extern Screen power_menu_screen, power_opts_screen;
-/* Apps › Utilities › Button (app_button.c): what a press of the power button does */
+/* Apps › Settings › Button (app_button.c): what a press of the power button does */
 enum { BUTTON_KINDLE, BUTTON_MENU };
 int button_mode(void);
 extern Screen button_screen;
@@ -170,13 +167,13 @@ void power_hold_sync(void);      /* held while awake and our window is seen, or 
 int power_player_wants(void);    /* (cyberslate.c) a player, Listen or Pink Noise wants the button: its sleep screen */
 void power_player_tap(void);     /* (cyberslate.c) the tap theirs */
 void power_menu_close(void);     /* (powermenu.c) the shortcuts and the screenshot closed */
-/* awake.c: who keeps the Kindle awake, and the one owner of its sleeping by itself (docs/plan-power.md steps 1, 2).
+/* awake.c: who keeps the Kindle awake, and the one owner of its sleeping by itself.
  * apps.txt: "hold: NAME on/off (why)", "awake: N min untouched, nothing playing: held by …/sleeps in M min",
  * "wake: by WHAT (raw)"; battery.tsv's BT LIGHT IDLE_s HOLD (battlog_more) through /tmp/rossini-awake */
 int awake_sleep_min(void);         /* the one setting: minutes untouched before it sleeps (2, 5, 10, 30) */
 void awake_set_sleep_min(int m);
 int awake_limit_s(void);           /* … in seconds (ROSSINI_IDLE_SLEEP_S in tests) */
-int awake_holds_text(char (*o)[120], int max);   /* what keeps it awake now, a line each (Utilities › Power) */
+int awake_holds_text(char (*o)[120], int max);   /* what keeps it awake now, a line each (Settings › Power) */
 double awake_idle_left(void);      /* seconds until it sleeps by the setting alone, whatever holds it; ≤ 0: due */
 void awake_init(void);       /* (prog_init, every process: battlog's columns, the wake's hooks) */
 extern void (*awake_charger_hook)(int plugged);   /* the charger came (1) or went (0), seen awake (awake.c) */
@@ -201,15 +198,15 @@ extern int screensaver_cols;          /* the cards across (2; the CyberSlate: 3)
 extern int screensaver_updates_here;  /* Updates while asleep under the cards (1; the CyberSlate: 0, in Sync) */
 double screensaver_updates_draw(double y);   /* that control from Y (design units, MARGIN to MARGIN): where it ends */
 int screensaver_updates_event(const Ev *e);  /* a tap on it: 1 (handled, redrawn) */
-/* app_sync.c: Sync (Apps › Utilities, 2026-11-15): Updates while asleep, and later more of the sleep's power */
+/* app_sync.c: Sync (Apps › Settings): Updates while asleep */
 extern Screen sync_screen;
-extern Screen power_screen;   /* (app_power.c) Utilities › Power */
+extern Screen power_screen;   /* (app_power.c) Settings › Power */
 void icon_power(double cx, double cy, double s, int g);
 void icon_tent(double cx, double cy, double s, int g);   /* Boondocking's */
 void icon_sync(double cx, double cy, double s, int g);
 void icon_screensaver(double cx, double cy, double s, int g);
-/* ourside.c: Start up (Apps › Utilities): power on into Apps and stay there (config/startup.conf start=apps), or the
- * Kindle as before */
+/* ourside.c: Start up (Apps › Settings): power on into Apps and stay there (config/startup.conf start=apps), or the
+ * stock Kindle UI */
 extern Screen startup_screen;
 extern int ourside_stay;        /* this app process stays through sleep (Apps mode) */
 int ourside_on(void);           /* config/startup.conf says start=apps */
@@ -217,16 +214,16 @@ void ourside_leave(void);       /* the app closes on purpose: Amazon's side unti
 void ourside_entered(void);     /* one of our windowed apps opened */
 void ourside_boot(void);        /* the watcher's start: Apps at power-on (Apps mode, once per boot) */
 void ourside_wake(void);        /* the watcher at a wake: Apps again if ours died */
-/* app_webconfig.c, webconfig.c: Web Config (Utilities, 2026-11-12): the settings from the phone's browser */
+/* app_webconfig.c, webconfig.c: Web Config (Settings): the settings from the phone's browser */
 extern Screen webconfig_screen;
 void icon_webconfig(double cx, double cy, double s, int g);
-/* piggyback.c, piggyback_serve.c: Piggyback (Settings, 2026-12-02): a phone's mobile data carries the Kindle's requests,
+/* piggyback.c, piggyback_serve.c: Piggyback (Settings): a phone's mobile data carries the Kindle's requests,
  * through a page the phone opens on the Kindle's own network */
 extern Screen piggyback_screen;
 void icon_piggyback(double cx, double cy, double s, int g);
 void piggyback_tick(void);
 int piggyback_up(void);       /* its network is up, or coming up */
-/* ownnet.c: the Kindle's own network for a screen's page (Audiobooks › + › Over the Kindle's own network, 2026-12-03) */
+/* ownnet.c: the Kindle's own network for a screen's page (Audiobooks › + › Over the Kindle's own network) */
 struct AbNet;
 void ownnet_onoff(int on);
 const struct AbNet *ownnet_state(void);
@@ -236,7 +233,7 @@ int piggyback_post_file(const char *url, const char *key, const char *file, cons
 			void (*done)(int status, const char *out, void *ctx), void *ctx);   /* FILE posted to URL (multipart: `file`,
 	and FIELDS "k=v&k=v") with KEY as its Bearer, by the phone: 1 = on its way, DONE(0, the answer | 1, why) later; 0: not linked */
 int piggyback_serve_main(int argc, char **argv);
-/* localsend_serve.c: the LocalSend receiver, a helper child (2026-12-08, docs/proposal-localsend.md of kindle-hacking) */
+/* localsend_serve.c: the LocalSend receiver, a helper child */
 int localsend_serve_main(int argc, char **argv);
 enum { LS_BOOK = 1, LS_AUDIO = 2, LS_IMAGE = 4, LS_TEXT = 8, LS_ANY = 16 };   /* the kinds a receive asks for, or'ed */
 int localsend_kind(const char *name);        /* a file's, by its name: LS_BOOK, LS_AUDIO, LS_IMAGE, or 0 (something else) */
@@ -267,14 +264,14 @@ extern Screen localsend_screen, localsend_ask, localsend_app_screen;
 void icon_localsend(double cx, double cy, double s, int g);
 int web_config_main(int argc, char **argv);
 
-/* main.c: TEXT as a QR code, centred on CX, in a BOX-high square whose top is Y (Add audiobooks, Web Config) */
+/* shell.c: TEXT as a QR code, centred on CX, in a BOX-high square whose top is Y (Add audiobooks, Web Config) */
 void qr_draw(const char *text, double cx, double y, double box);
 
 /* status.c: SRC (the panel's size in greys, rows SSTRIDE apart; SRC_INV: 0 is white) blurred as the quick-settings
  * panel's backdrop is (8×8 blocks scaled back up), washed toward white by FADE (0–255): W × H fb bytes, malloc'd */
 unsigned char *blur_backdrop(const unsigned char *src, size_t sstride, int src_inv, int fade);
 
-/* lockscreen.c: what a wake asks for (2026-11-12), Apps mode: none, slide or a 3 × 3 pattern (Utilities › Unlock;
+/* lockscreen.c: what a wake asks for in Apps mode: none, slide or a 3 × 3 pattern (Settings › Unlock;
  * config/startup.conf lock=none|slide|pattern); back to sleep if not unlocked in 10 s */
 extern Screen lock_screen, unlock_screen, unlock_set_screen, unlock_check_screen;
 int lock_wanted(void);          /* a mode other than none */
@@ -286,12 +283,12 @@ int x_covered(void);           /* (shell.c) X says our window is covered entirel
 int x_obscured(void);          /* (shell.c) X says our window is partly or fully covered (an Amazon modal dialog, or sleep) */
 int lock_showing(void);         /* the lock is on the stack: nothing may open over it (the headphones' Play) */
 void icon_unlock(double cx, double cy, double s, int g);
-/* app_nightshift.c (2026-11-13): Utilities › Night Shift, dark mode by itself (sunset to sunrise, or set times) */
+/* app_nightshift.c: Settings › Night Shift, dark mode by itself (sunset to sunrise, or set times) */
 extern Screen nightshift_screen;
 void nightshift_tick(void), nightshift_tick_now(void), icon_nightshift(double cx, double cy, double s, int g);
-/* app_vibecode.c (2026-11-13): Vibe code, notes for the agent that builds the CyberSlate (tools/vibecode.sh) */
+/* app_vibecode.c: Tickets, notes for the agent that builds the CyberSlate (tools/vibecode.sh) */
 extern Screen tickets_screen, ticket_screen, ticket_more_screen, tickets_new_screen, tickets_filed_screen;
-/* status.c's control center, as the program wants it (CyberSlate: all on; Bitchit: no Sync, no blur, no Vibe) */
+/* status.c's control center, as the program wants it (CyberSlate: all on; Bitchit: no Sync, no blur, no Tickets) */
 /* the control center's Sync row: NULL (Bitchit) none; the CyberSlate's statusrow.c (srow_status_sync, cyberslate.c) */
 typedef struct {
 	void (*now)(void);
@@ -303,8 +300,8 @@ typedef struct {
 extern const StatusSync *status_sync, srow_status_sync;
 /* status_blank 1 (Bitchit): the screen behind the control center blank, "Tap to close" on it; 0: blurred */
 extern int status_blank;
-/* the control center's two half-height buttons under the tiles, a third and two thirds wide (either alone: the row);
- * NAME NULL: no button. The CyberSlate: Vibe code | Dream catcher (cyberslate.c prog_init) */
+/* optional two half-height buttons under the tiles, a third and two thirds wide (either alone: the row);
+ * NAME NULL: no button */
 typedef struct { const char *name, *sub; void (*act)(void); void (*icon)(double cx, double cy, double s, int g); } StatusBtn;
 extern StatusBtn status_btn_third, status_btn_wide;
 extern int (*wifi_own_net)(void);   /* wifi.c: the header's arcs stay still while the Kindle's own network is up */
@@ -313,10 +310,9 @@ extern int status_bt_first;        /* status.c: the tiles Bluetooth · Wi-Fi · 
 extern int (*status_bt_linked)(void);   /* status.c: a device is connected that btfd doesn't count (the CyberSlate: a headset
                                     * our own stack has for calls, headset_linked); NULL: btfd's word alone */
 void status_slot_now(void);        /* status.c: the header's slot repainted now if what it shows changed */
-/* status.c: the third column's mode (the CyberSlate's Boondocking, 2026-11-21, the user: "Change shape of SSH button, make
- * it half tall and still as wide so boondock mode can sit above it"): NAME set: two half tiles, the mode over SSH; the
- * tiles a radio mode holds go grey, read its name, and a tap opens OPEN (Utilities › Power). NAME NULL (Bitchit): SSH
- * full height, as before */
+/* status.c: the third column's mode (the CyberSlate's Boondocking): NAME set: two half tiles, the mode over SSH; the
+ * tiles a radio mode holds go grey, read its name, and a tap opens OPEN (Settings › Power). NAME NULL (Bitchit): SSH
+ * full height */
 typedef struct {
 	const char *name;
 	int (*on)(void);                                     /* the mode is on */
@@ -326,10 +322,10 @@ typedef struct {
 } StatusMode;
 extern StatusMode status_mode;
 extern int status_batt_first;      /* status.c: (sync) | Battery right under the tiles (the CyberSlate) */
-extern StatusBtn status_beside_batt;   /* status.c: a third beside (sync) | Battery, under SSH (the CyberSlate: Vibe code) */
+extern StatusBtn status_beside_batt;   /* status.c: a third beside (sync) | Battery, under SSH (the CyberSlate: Tickets) */
 extern StatusBtn status_row2[3];        /* second row of control center buttons */
 extern double status_row2_share[3];     /* width shares (0: equal; CyberSlate: 1, 1, 2) */
-/* the control center's play row, at its foot (2026-11-13, the CyberSlate's; STATE NULL: no row, Bitchit): STATE says the
+/* the control center's play row, at its foot (the CyberSlate's; STATE NULL: no row, Bitchit): STATE says the
  * last played (TITLE, SUB) and returns 0 nothing yet, 1 playing, 2 not; TOGGLE its ⏯ (playing on in place, or the app
  * opened playing: then the panel is gone); OPEN the rest of the row (the panel closed first) */
 typedef struct {
@@ -388,7 +384,7 @@ int tickets_crash(const char *app, const char *err, const char *where, const cha
 void apps_field(const char *title, const char *hint, const char *text, void (*done)(const char *));
 void apps_note_field(const char *title, const char *hint, const char *text, void (*done)(const char *));   /* (the same, for words: suggestions) */
 void icon_startup(double cx, double cy, double s, int g);
-/* cover.c (2026-11-29): Utilities › Cover, a sleep cover or none (config/startup.conf cover=on|off; off: the magnet
+/* cover.c: Settings › Cover, a sleep cover or none (config/startup.conf cover=on|off; off: the magnet
  * sensor off, so a pocket can't wake the Kindle) */
 extern Screen cover_screen;
 int cover_on(void);
@@ -408,24 +404,24 @@ int sleep_wifi_up(int *was, char *seen, size_t n);   /* a sleep wake's Wi-Fi: on
 void sleep_wifi_done(int was);                       /* off again if it was off */
 int sleepscreen_save(const unsigned char *px, int w, int h, int stride);   /* the frame → Amazon's custom sleep images */
 void sleepscreen_unsave(void);   /* those gone again (only if they're ours) */
-/* the screen at the sleep, for "None" (2026-11-15, ticket #47): /dev/fb0 as it was, "RSU1" + w, h, stride, rotate (int32)
+/* the screen at the sleep, for "None": /dev/fb0 as it was, "RSU1" + w, h, stride, rotate (int32)
  * + h rows; in RAM, gone at the wake. SLEEP_UNDER is the one drawn; .app (the app's, before its lock lands in the fb)
  * and .watch (the daemon's) are the two grabs it is chosen from */
 #define SLEEP_UNDER "/tmp/rossini-sleep-under"
 #define HIBERNATED "/tmp/rossini-hibernated"   /* this sleep went to disk (sleepscreen.c, from its suspending to the next goingToScreenSaver; cover.c) */
-#define LOCK_SHOWN "/tmp/rossini-lock-shown"   /* the app's pid while its lock shows after a wake (lockscreen.c; ticket #62):
+#define LOCK_SHOWN "/tmp/rossini-lock-shown"   /* the app's pid while its lock shows after a wake (lockscreen.c):
 						* a sleep then keeps the last frame, the screen being the lock */
 int sleep_grab(const char *path);   /* /dev/fb0 → PATH: 0 = saved */
 const char *sleep_under_path(void);  /* app_screensaver.c: the grab None draws (SLEEP_UNDER; ROSSINI_SLEEP_UNDER: tests) */
 
-/* app_bluetooth.c: Bluetooth (2026-11-06): on/off, the connection, paired devices (Connect/Disconnect), through acsbtfd;
+/* app_bluetooth.c: Bluetooth: on/off, the connection, paired devices (Connect/Disconnect), through acsbtfd;
  * its state for Apps' row */
 extern Screen bluetooth_screen;
 extern int bt_keyboards;   /* Pair a device offers Keyboard (1, default); 0 where there's no HID host to pair one with (the
 			    * Oasis 3: Amazon's BSA stack has none; the CyberSlate sets it from rossini-bt being there) */
 void icon_bluetooth(double cx, double cy, double s, int g);
 void bt_tick(int every_ms);
-extern int bt_events;           /* main.c's radio watcher is up: btfd's changes come to bt_changed */
+extern int bt_events;           /* shell.c's radio watcher is up: btfd's changes come to bt_changed */
 void bt_changed(int state);     /* btfd's BTstateChanged */
 extern int wifi_events;         /* … wifid's and cmd's to wifi_event */
 void wifi_event(int kind, int v);   /* 1 wirelessEnable, 2 signal of 5, 3 cmState code */
@@ -439,17 +435,17 @@ const char *bt_last_name(void);   /* the headphones last connected, else the fir
 void bt_connect_last(void);   /* Bluetooth on if off, then Connect those (in the background) */
 void bt_set(int on);          /* Bluetooth on or off (BTenable; the panel's tile) */
 
-/* hwkbd.c: a Bluetooth keyboard (2026-11-08): its keys as the toolkit's lines, from a child of main.c */
+/* hwkbd.c: a Bluetooth keyboard: its keys as the toolkit's lines, from a child of shell.c */
 void uhid_allow(void);        /* /dev/uhid root:bluetooth 0660, so btmanagerd can make the keyboard an input device */
 int hwkbd_present(void);      /* one is connected now */
 void hwkbd_run(int fifo_fd);  /* the child's loop: `kbd 1|0`, `type KEY`, `key pageup|pagedown` lines; never returns */
 
-/* main.c: opening and closing apps (Apps opens what's tapped); watch.c: the gesture that opens Apps */
+/* cyberslate.c / shell.c: opening and closing apps (Apps opens what's tapped); watch.c: the gesture that opens Apps */
 void rossini_open(const char *app);   /* chat, calendar, day, tomorrow, todo, todo:N, journal, blockclock, ssh, wifi,
 				       * screensaver, reader (Books), eyeball, whitenoise, papers, news, bluetooth, storytime: here */
 void rossini_front(const char *app);   /* the app in front is now APP (the battery's log; Messages' protocols) */
 void rossini_close_app(void);   /* an app's ✕: back to Apps (opened on its own: Apps takes its place) */
-void rossini_app_closed(void);  /* (main.c: what closing an app does: the Agent's answer stops) */
+void rossini_app_closed(void);  /* (cyberslate.c: what closing an app does: the Agent's answer stops) */
 int watch_main(int argc, char **argv);
 
 /* wifi.c: the header's Wi-Fi icon; Wi-Fi on for the whole session (the process: on as it starts, if off; off as it
@@ -458,13 +454,13 @@ void wifi_icon_setup(void), wifi_icon_tick(void);
 extern void (*wifi_changed)(void);   /* the icon changed (connected, or not) */
 int wifi_online(void);               /* wlan0 has an address now */
 void wifi_auto_on(void);             /* on, if it's off */
-extern int wifi_off_keeps_bt;        /* (wifi.c) the CyberSlate: Wi-Fi off in one tap, Bluetooth on again (2026-11-14) */
+extern int wifi_off_keeps_bt;        /* (wifi.c) the CyberSlate: Wi-Fi off in one tap, Bluetooth on again */
 void wifi_off(const char *why);       /* airplane mode; Bluetooth on again after, if it was on */
 extern void (*wifi_auto_on_hook)(void);   /* (wifi.c) the CyberSlate: wifi_need.c's, for wifi_auto_on */
 extern void (*wifi_user_switch)(int on);  /* (wifi.c) the user's own switch, on or off: the CyberSlate's needs hear it */
 int wifi_radio(void);                     /* wirelessEnable: 1, 0, -1 not known yet */
 void wifi_on_if_off(const char *why);     /* on, if it's off */
-/* wifi_need.c (the CyberSlate, 2026-11-14, docs/plan-smart-wifi.md): Wi-Fi on only while something needs it */
+/* wifi_need.c (the CyberSlate): Wi-Fi on only while something needs it */
 void wifi_need_init(void), wifi_need_tick(void);
 void wifi_need_on(const char *who, int user, double linger_ms);   /* needed until wifi_need_off, then LINGER more */
 void wifi_need_off(const char *who);
@@ -482,7 +478,7 @@ void wifi_arcs(double x, double y, double w, double h);   /* the arcs, for statu
 int wifi_bars(void);                 /* 1–3, connected */
 extern void (*wifi_repaint)(void);   /* set (status.c): the icon changed, repaint the slot it's in */
 
-/* status.c: the header's top right (2026-11-08; 2026-11-10 on every screen): the Wi-Fi arcs above the battery; a tap
+/* status.c: the header's top right on every screen: the Wi-Fi arcs above the battery; a tap
  * opens the quick-settings panel (Wi-Fi, Bluetooth and SSH tiles, the light, Dark mode, Battery ›, Sync now) */
 void status_setup(void), status_tick(void);
 void status_slot(double x, double y, double w, double h);   /* drawn somewhere else than a header (Bitcoin's clock) */
@@ -491,12 +487,12 @@ void status_open_soon(void);         /* the panel, once the screen in front has 
 int battery_now(int *cap, int *charging);   /* the gauge: 1 = read (charging: 1 charging, 2 full) */
 void draw_battery_icon(double cx, double cy, double w, double h, int level, int charging);
 extern Screen status_screen, battery_screen;
-extern Screen hotspot_screen;    /* app_hotspot.c (2026-11-10): Hotspot Hunt, the Spin (Wi-Fi direction); Apps › Utilities */
+extern Screen hotspot_screen;    /* app_hotspot.c: Hotspot Hunt, the Spin (Wi-Fi direction) */
 #define STATUS_W 150.0   /* status.c: the header's slot, Wi-Fi and Bluetooth over the battery and SSH, the light's bar */
-extern Screen keyboard_screen;   /* app_keyboard.c (2026-11-09): the on-screen keyboard's style and swipe typing; Apps › Utilities */
+extern Screen keyboard_screen;   /* app_keyboard.c: the on-screen keyboard's style and swipe typing; Apps › Settings */
 void icon_keyboard_tile(double cx, double cy, double s, int g);
 
-/* battlog.c: the battery's log (2026-11-08): a child of the gesture watcher writes a line a minute while awake to
+/* battlog.c: the battery's log: a child of the gesture watcher writes a line a minute while awake to
  * logs/battery.tsv ("EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP"; ~2 weeks, then battery.tsv.1) */
 void battlog_start(void);
 /* the program's own columns after ASLEEP (the CyberSlate's: awake.c's BT LIGHT IDLE_s HOLD; Bitchit: NULL, none):
@@ -506,28 +502,28 @@ extern void (*battlog_more)(char *o, size_t n);
 void battlog_head(char *o, size_t n);                        /* the "# …" line naming the columns */
 void battlog_line(char *o, size_t n, long ma, int audio);    /* this minute's line (`rossini battlog-line` prints both: tests) */
 typedef struct { long t; int cap, mah, ma; char st; char app[24]; int wifi, audio, asleep; } BattRow;
-/* on the charger that minute (2026-11-11): Charging, Full or Not charging (N, logged since then), or next to nothing
- * drawn from the battery (older lines logged Not charging as D: 0 mA, now and then 1 mA, gauge noise; a Kindle on
- * battery draws ~15 mA and up even with the sleep screen up) */
+/* on the charger that minute: Charging, Full or Not charging (N), or next to nothing drawn from the battery
+ * (older log lines recorded Not charging as D with 0–1 mA gauge noise; a Kindle on battery draws ~15 mA and up
+ * even with the sleep screen up) */
 static inline int batt_plugged(const BattRow *r) { return r->st != 'D' || r->ma <= 2; }
 int battlog_load(long since, BattRow **rows);   /* the rows since SINCE (epoch), oldest first; *rows malloc'd */
 double battlog_hours_left(void);            /* screen-on hours at the recent screen-on rate (sleep left out); -1 not known */
-void front_set(const char *app);            /* main.c: our app in front, for the log (/tmp/rossini-front) */
+void front_set(const char *app);            /* shell.c: our app in front, for the log (/tmp/rossini-front) */
 void wifi_check_soon(void);          /* an app couldn't reach what it needs: check the internet now */
 extern int (*wifi_icon_visible)(void);   /* the internet is checked only while this says the icon shows */
-/* app_storytime.c: Storytime (2026-11-06): new stories after a book on this Kindle, written on ABVStudio
+/* app_storytime.c: Storytime: new stories after a book on this Kindle, written on ABVStudio
  * (storytime-sync.sh in a child), read or heard in the Reader */
 extern Screen storytime_screen, storytime_new_screen, storytime_pick_screen, storytime_story_screen;
-extern Screen storytime_style_screen, storytime_view_screen;   /* Illustrated (2026-11-09): Choose a style, the booklet viewer */
+extern Screen storytime_style_screen, storytime_view_screen;   /* Illustrated: Choose a style, the booklet viewer */
 void storytime_show(const char *id, int read);   /* the story page's story, before storytime_story_screen is pushed (a
 						 * deep link); READ: then Read it */
-void icon_storytime(double cx, double cy, double s, int g);   /* (app_apps.c: a big open book, three twinkles, Aa) */
-/* Photos (2026-11-09): ABVStudio's canvases as albums, their pictures full screen, 👍/👎 sent back (pyapps/photos:
+void icon_storytime(double cx, double cy, double s, int g);   /* (app_apps.c: pop-up castle book, dragon, moon, sparkles) */
+/* Photos: ABVStudio's canvases as albums, their pictures full screen, 👍/👎 sent back (pyapps/photos:
  * its network over app.https with the keys the system grants it: SECRETS/grants/photos) */
 void icon_socrates(double cx, double cy, double s, int g);   /* (app_apps.c: Debate's tile, the painting's Socrates) */
 void icon_academy(double cx, double cy, double s, int g);   /* (app_apps.c: the Academy's tile, Raphael's Plato) */
 void icon_photos(double cx, double cy, double s, int g);   /* (app_apps.c: a mountain and the sun in a print) */
-/* app_pinknoise.c: Pink Noise (2026-11-14): sounds made as they play (noise_synth.c, by rossini-noise), mixed, a sleep
+/* app_pinknoise.c: Pink Noise: sounds made as they play (noise_synth.c, by rossini-noise), mixed, a sleep
  * timer, the players' sleep screen on the power button */
 extern Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_doze_screen, pn_out_screen;
 extern const char *pinknoise_cmd;            /* rossini-noise (set by rossini); NULL: nothing plays */
@@ -537,7 +533,7 @@ int pinknoise_hears_buttons(void);           /* its helper runs: the headphones'
 void pinknoise_tick(void);                   /* (Apps' row: each second, whatever is in front) the sleep timer */
 int pinknoise_dozing(void);                  /* its sleep screen is up */
 int pinknoise_playing(void);                 /* its sounds play now (awake.c: a hold) */
-/* the headset's microphone (voice.c; Voice Memo, app_voicememo.c of 2026-11-28, is Journal's since 2026-11-30) */
+/* the headset's microphone (voice.c) */
 extern const char *voice_mic_cmd, *voice_play_cmd;   /* rossini-mic, rossini-play (set by rossini); NULL: none */
 extern const char *tone_cmd;   /* rossini-tone: the apps' instrument (pyapp.c's {"c":"tone"}); NULL: none */
 int transcribe_endpoint(char *url, size_t un, char *key, size_t kn);   /* ABVStudio's transcription: its address and key; 0: no key */
@@ -554,14 +550,14 @@ void reader_release(void);                   /* (app_reader.c) stop Read Along L
 void pinknoise_release(void);                /* (app_pinknoise.c) stop Pink Noise and close helper */
 void audio_quiet(const char *who);           /* (cyberslate.c) stop all audio players before call/recording */
 void audio_back(const char *who);            /* (cyberslate.c) resume player stopped by audio_quiet */
-/* radio.c: Boondocking (Wi-Fi off no matter what) and No emissions (no radio at all), the CyberSlate's (2026-11-21) */
+/* radio.c: Boondocking (Wi-Fi off no matter what) and No emissions (no radio at all), the CyberSlate's */
 enum { RADIO_NORMAL, RADIO_BOONDOCKING, RADIO_NO_EMISSIONS };
 int radio_mode(void);                         /* config/radio.conf's, read again when it changes */
 const char *radio_mode_word(int m);           /* "Boondocking", "No emissions"; NULL: neither */
 long radio_mode_since(void);                  /* when the mode came on (an epoch; 0 none) */
 void radio_mode_set(int m, const char *who);  /* the user's tap: M on (its radios off), or RADIO_NORMAL */
 void radio_init(void);                        /* (prog_init) the hook every radio-on asks */
-void radio_guard_start(void);                 /* (the watcher) the guard: a radio on in a mode goes off again; #55 */
+void radio_guard_start(void);                 /* (the watcher) the guard: a radio on in a mode goes off again */
 int radio_look_main(int argc, char **argv);   /* `rossini radio-look SECONDS`: the guard's look, once a second, by hand and for the test */
 void pinknoise_sleep_prep(void);             /* (awake.c, before any sleep) its sleep screen closed, the button given back */
 void icon_pinknoise(double cx, double cy, double s, int g);   /* its tile: a moon and waves */

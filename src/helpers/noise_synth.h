@@ -1,5 +1,5 @@
 /*
- * noise_synth.h — Pink Noise's sounds (2026-11-14): every one made as it plays, from noise, filters and a few
+ * noise_synth.h — Pink Noise's sounds: every one made as it plays, from noise, filters and a few
  * oscillators (no recordings: nothing to download, nothing loops). noise_synth.c; rossini-noise (rossini_noise.c) plays a
  * mix of them, the app (app_pinknoise.c) uses the tables, tools/noise-preview.sh renders them to WAVs on the Mac.
  */

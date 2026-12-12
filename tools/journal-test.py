@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-tools/journal-test.py — Journal (rossini/pyapps/journal, Python since 2026-11-29) by real touches on the Mac: + writes
-an entry (saved in the file, "Saved in Journal" said), it opens again with its text, the bin asks in a card (a
-second tap on the bin deletes nothing; the card's Delete does; kit.Confirm, the slate's rule since 2026-12-02), the list
-scrolls under the finger (rossini's scroll view: a row tapped after the scroll is another entry), and an entry written
-by C code meanwhile (a player's bookmark appended) survives the app's own save.
+tools/journal-test.py — Journal (rossini/pyapps/journal) by real touches on the Mac: + writes an entry (saved in the
+file, "Saved in Journal" said), it opens again with its text, the bin asks in a card (a second tap on the bin deletes
+nothing; the card's Delete does, via kit.Confirm), the list scrolls under the finger (rossini's scroll view: a row
+tapped after the scroll is another entry), and an entry written by C code meanwhile (a player's bookmark appended)
+survives the app's own save.
 Usage: python3 -I tools/journal-test.py [BUILD_DIR/rossini-host]
 """
 import json, os, sys

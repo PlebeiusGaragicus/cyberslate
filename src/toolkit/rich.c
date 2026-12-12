@@ -23,8 +23,7 @@ typedef struct { int page, kind; float x, y, w, h; } RDeco;
 typedef struct { int page; float x, y, w, h; char *path; Gray g; } RImg;
 typedef struct { int page; float x, y, w, h; char *who, *text; int lines; } RQuote;
 struct Rich {
-	int ext_ok;   /* rich_extent's answer, kept: a laid-out Rich doesn't change (2026-11-15: every word was measured again at
-		       * each draw of a chat) */
+	int ext_ok;   /* cached rich_extent() result (a laid-out Rich is immutable) */
 	double ext_r, ext_b;
 	RImg *im;
 	int nim;
@@ -41,7 +40,7 @@ struct Rich {
 	int page;
 	double y;
 	int fresh;   /* nothing on this page yet: no gap before the next block */
-	char **links;   /* the [words](address) links' addresses, a word's `link` 1-based in them (2026-12-03: rich_link_rects) */
+	char **links;   /* URLs for [words](address) links; a word's `link` is 1-based here (rich_link_rects) */
 	int nlinks, clinks;
 };
 
@@ -64,8 +63,7 @@ static int pbl, pbc;
 static int pending_space;
 
 static void pieces_reset(void) { npc = 0, pbl = 0, pending_space = 0, cur_lift = 0, cur_link = 0; }
-/* the text's family (RichOpts.serif, 2026-12-03: kit.ArticleScreen's Aa, as the Reader's): the sans fonts' serif
- * twins; code stays monospaced */
+/* font family mapping for RichOpts.serif: maps sans faces to their serif twins while keeping code monospaced */
 static int serif_on, justify_on;
 static int fam(int f) {
 	if (!serif_on) return f;

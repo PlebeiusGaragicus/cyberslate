@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-tools/photos-net-test.py — Photos' network (rossini/pyapps/photos/net.py, the app's own since 2026-11-29: photos-sync.sh
-until then) on the Mac against a local server shaped like ABVStudio's /photos, through rossini (app.https with the key
-the system grants it (SECRETS/grants/photos): photos.env's PHOTOS_KEY as Bearer, the URL from photos.env's PHOTOS_URL):
+tools/photos-net-test.py — Photos' network (rossini/pyapps/photos/net.py) on the Mac against a local server shaped like
+ABVStudio's /photos, through rossini (app.https with the key the system grants it (SECRETS/grants/photos):
+photos.env's PHOTOS_KEY as Bearer, the URL from photos.env's PHOTOS_URL):
   1. opening lists the albums (GET /albums.tsv), the key on it, never in the app's hands;
   2. a vote waiting (photos/votes/PID) is sent (POST /PID/vote {"vote":1}), its file gone;
   3. the covers come (GET thumbs?ids=…&px=…&q=80 into grid/: several in one answer); a server without it is asked
@@ -82,7 +82,7 @@ def secrets(key):
     os.makedirs(sec, mode=0o700, exist_ok=True)
     with open(f"{sec}/photos.env", "w") as f: f.write("PHOTOS_URL=%s\nPHOTOS_KEY=%s\n" % (URL, key))
     os.chmod(f"{sec}/photos.env", 0o600)
-    os.makedirs(f"{sec}/grants", mode=0o700, exist_ok=True)   # (the system's grant, as on the Kindle: docs/device-state.md)
+    os.makedirs(f"{sec}/grants", mode=0o700, exist_ok=True)   # (the system's grant, as on the Kindle)
     with open(f"{sec}/grants/photos", "w") as f:
         f.write("keys=photos.env:PHOTOS_KEY storytime.env:STORY_KEY llm.env:API_KEY\nhost=api.abvstudio.net 127.0.0.1\n")   # (the test's server)
     return sec

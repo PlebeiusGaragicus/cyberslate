@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""shots-seed-gen.py — the generated part of tools/shots-seed/ (2026-11-12, docs/plan-cleanup.md step 5).
+"""shots-seed-gen.py — the generated part of tools/shots-seed/.
 
 tools/shots-seed/ is what tools/shots-rossini.sh copies into the home before it draws: invented sample data, so the
 lists are full. Typed by hand there (not touched here): calendar/ (Calendar's data folder: calendars.json and feeds/,
-the calendars as fetched; todo.jsonl, the To-do's list), journal/journal.jsonl, quizme/decks/ (the first deck the AI made on the Kindle, 2026-11-12, as it
-came). Everything else is written by this script, because it is binary (EPUBs, MP3s,
+the calendars as fetched; todo.jsonl, the To-do's list), journal/journal.jsonl, quizme/decks/ (a sample AI-generated
+deck). Everything else is written by this script, because it is binary (EPUBs, MP3s,
 JPEGs), carries ids hashed from its content (podcasts, audiobooks, the Reader's cache), or is long JSON (the chats):
 
   media/books/*.epub        the Reader's library (KAPPS_BOOKS): one real little book and 21 one-page ones
@@ -758,7 +758,7 @@ def whitenoise():
     put('wnkit/chats', tsv((hashlib.sha1(t.encode()).hexdigest(), u, pend, t, snd, text, NOW - ago, st) for t, u, pend, snd, text, ago, st in rows))
 
 
-# ---- Voice Memo (2026-11-28): three memos, two transcribed. Each WAV is its 44-byte header only, its length in the
+# ---- Voice Memo: three memos, two transcribed. Each WAV is its 44-byte header only, its length in the
 # header's data size (what the app reads): nothing plays in a picture ------------------------------------------------
 def memos():
     for name, secs, text in (('20261112.0830', 34, 'Remember to pick up oat milk, coffee filters and a birthday card for Sam '

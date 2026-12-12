@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/chat-jobs-test.py — answers in several of the Agent's chats at once (2026-12-05, the user: "I want to be able to
-run multiple at once... perhaps we can even have a pending or streaming icon in the recent threads view"), on the Mac
-by taps, against tools/fake_llm.py ("slow …": a word every 0.15 s, 40 of them):
+tools/chat-jobs-test.py — answers in several of the Agent's chats at once, on the Mac by taps, against
+tools/fake_llm.py ("slow …": a word every 0.15 s, 40 of them):
   a chat sent, then ‹: filed while its answer comes (Answering… in Recent chats), no note in the way; a New chat sent
   meanwhile; both answers whole in their own files; a chat opened again while its answer comes shows it coming, and
   its file and current.jsonl are the one file.

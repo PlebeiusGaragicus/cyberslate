@@ -1,9 +1,7 @@
 /*
- * markup.c — drawing on a picture with a finger, as a marker would (2026-12-07; the screenshot's Markup since
- * 2026-11-16, in screenshot.c until then). The user: "I'd like the screenshot to be shrunk ever-so-slightly such that
- * we don't have UI hovering over the screenshot itself … it allows me to circle something that's right near the edge
- * of the screen. Also, I'd like to be able to markup a screenshot submitted as a ticket … the black and white
- * screenshot with a faintly-transparent red "marker" will make it easy for an agent to "see" what I mean."
+ * markup.c — finger-drawn highlighter markup over an image (used by screenshots and Vibe code tickets). The image is
+ * scaled down slightly with a clear border around it so toolbar controls never obscure it and strokes can start or end
+ * past the edge; saved PNGs render strokes as a translucent red marker.
  *
  *   markup_open    the screen: the picture a little smaller than the panel, framed, with room round it (a stroke can
  *                  start or end off it: only what is on it is kept), the toolbar under it (Cancel, Undo, Done).
@@ -175,10 +173,9 @@ static void restamp(void) {
 	memset(dmask, 0, (size_t)disp.w * disp.h);
 	stamp_all(dmask, disp.w, disp.h, pts, np, sc, MK_R * sc);
 }
-/* The marker on the panel is dithered, black or white dots (a 4 × 4 Bayer pattern) as dark as the highlighter's grey
- * would be: a stroke is drawn with DU as the finger moves, and DU shows only black and white. A true grey (as first
- * built, 2026-12-07) came out white under DU, so nothing showed while drawing, and the GL16 sent at the lift didn't
- * show it either (on the Basic, sent while the DU was still inking): the user saw nothing, then ghosts when it closed */
+/* Render the on-panel marker as a 4 × 4 Bayer black-and-white dither approximating the highlighter's grey level.
+ * Live strokes refresh in DU, which only displays black and white: a true grey renders white under DU, and a
+ * follow-up GL16 sent while DU is still inking is ignored on the Basic. */
 static const unsigned char BAYER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
 static unsigned char marked_px(int v, int x, int y) { return v * DARK_K > BAYER[y & 3][x & 3] * 16 + 8 ? WHITE : BLACK; }
 /* the picture with its marks, display px X0..X1 × Y0..Y1, into the framebuffer */

@@ -179,9 +179,8 @@ void call_end(void) {
 	if (!ending_at) ending_at = now_ms();
 	if (cb) cb("ending", "", cb_ctx);
 }
-/* (rossini.h; prog_tick, once a second) a helper that hasn't ended 6 s after `end` is stopped (SIGTERM, then SIGKILL),
- * and the call is over (2026-12-04: rossini-butler hung at its end, a lock its cancelled thread held, and Voice mode
- * stayed at "Ending…", every other call refused as "a call is on", until the app was closed) */
+/* (rossini.h; prog_tick, once a second) force-stop a helper that has not exited 6 s after `end` (SIGTERM, then
+ * SIGKILL) and finish the call, so a wedged helper thread cannot leave Voice mode stuck at "Ending…" blocking calls */
 void call_tick(void) {
 	if (!on || !ending_at || now_ms() - ending_at < 6000) return;
 	logm("call: the helper didn't end 6 s after `end` (%s): stopped", owner);
@@ -213,9 +212,8 @@ void call_speed(double f) {
 	if (on && !duplex && f >= 0.5 && f <= 2) helper_sendf(&h, "speed %.2f", f);
 }
 void call_tool_result(const char *id, const char *text) {
-	/* (a result is a how-to, a page, a table: up to 7.5 kB of it (a helper's line is 8 kB), its line ends kept as \v, which
-	 * the helper makes line ends again. 2 kB with spaces for line ends until 2026-12-02: a skill arrived cut, a view's
-	 * language, "a statement a line", as one line) */
+	/* tool results (docs, pages, tables) can be up to 7.5 kB within the helper's 8 kB line limit; newlines are
+	 * encoded as \v and restored by the helper so line-oriented text stays intact */
 	static char one[7600];
 	if (!on || duplex || !id || !id[0]) return;
 	snprintf(one, sizeof(one), "%s", text ? text : "");

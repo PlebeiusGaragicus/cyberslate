@@ -748,7 +748,7 @@ impl VaultServer {
         Ok(out)
     }
 
-    /// Test helper: directly register a CachedMint into `public.json` (used in offline K1 refusal tests).
+    /// Test helper: directly register a CachedMint into `public.json` (used in offline receive refusal tests).
     #[cfg(test)]
     pub fn test_insert_cached_mint(&mut self, mint: crate::state::CachedMint) {
         self.public.mints.insert(mint.url.clone(), mint);

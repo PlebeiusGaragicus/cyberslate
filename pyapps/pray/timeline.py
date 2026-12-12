@@ -1,7 +1,7 @@
 """
 timeline.py — Historical timeline of human spiritual & philosophical traditions for Learning Mode.
 
-From the Waking design: scroll through history and tap any tradition to walk in as a first-time visitor
+Scroll through history and tap any tradition to walk in as a first-time visitor
 ('I just walked in. What does everything mean and where does it come from?').
 """
 from typing import TypedDict

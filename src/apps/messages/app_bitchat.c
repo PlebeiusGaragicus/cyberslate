@@ -1,14 +1,13 @@
 /*
- * app_bitchat.c — Bitchat (2026-11-08, docs/bitchat-proposal.md Plan 4): bitchat's Bluetooth chat on the Kindle Basic
- * 2024 (`rossini bitchat`, a tile in Apps): who's near, their public chat, and private chats with them. The radio, the
- * protocol and the crypto are rossini-bitchat's (bitchat_cmd, rossini/src/rossini_bitchat.c), a child with pipes while
- * the app is open (tab-separated lines; its header has them); this draws and types.
+ * app_bitchat.c — Bitchat: Bluetooth mesh chat (`rossini bitchat`, or via Messages): who's nearby, the public chat,
+ * and private chats. The radio, protocol and crypto live in the rossini-bitchat helper (bitchat_cmd), run as a child
+ * with pipes while the app is open (tab-separated lines); this file handles the UI and input.
  *
- * Screens: Bitchat (a status line, the Nearby names, the public chat, the box), a private chat (encrypted with Noise
- * once a message has gone or come: its fingerprint; yours marked Delivered, Read), Your name (what phones show).
- * Messages live in memory only, as bitchat's own apps keep them: closing the app forgets them. The nickname is in
- * KAPPS_HOME/config/bitchat.conf ("kindle" until set). Previews: KAPPS_BC_DEMO=1, a made-up conversation, no helper.
- * The box, the scrolling and the bubbles are White Noise's chat's (rossini/src/app_whitenoise.c).
+ * Screens: Bitchat (status line, Nearby peers, public chat, input box), private chat (Noise-encrypted once a message
+ * has been exchanged: fingerprint, Delivered/Read states), and Your name (what nearby phones show).
+ * Messages live in memory only, matching bitchat's own apps: closing the app forgets them. The nickname is stored in
+ * KAPPS_HOME/config/bitchat.conf ("kindle" by default). Previews: KAPPS_BC_DEMO=1 uses a demo conversation without a
+ * helper. The input box, scrolling and bubbles match app_whitenoise.c.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -30,8 +29,8 @@
 #include "keyboard.h"
 
 const char *bitchat_cmd;   /* rossini-bitchat (set by rossini); NULL: the screens draw, nothing is heard */
-/* the Kindle Basic's Messages (2026-11-11): set, the title is a pill ("Bitchat" and a chevron) and a tap on it calls
- * this (White Noise in Bitchat's place); the wipe's three taps move to the header's blank band right of it */
+/* Messages protocol switcher: when set, the title is a pill ("Bitchat" with a chevron) that invokes this callback,
+ * and the triple-tap wipe hotspot moves to the blank header band to its right */
 int (*bitchat_allowed)(void);
 void (*bitchat_switch)(void);
 Screen bitchat_screen, bitchat_dm_screen, bitchat_name_screen;
@@ -66,7 +65,7 @@ static Peer *peer_get(const char *id, int make) {
 		if (!strcmp(peers[i].id, id)) return &peers[i];
 	if (!make) return NULL;
 	Peer *p = npeers < NPEERS ? &peers[npeers++] : NULL;
-	for (int i = 0; i < npeers && !p; i++)   /* full: someone gone, with no private chat, makes room (in place; R3) */
+	for (int i = 0; i < npeers && !p; i++)   /* full: evict a departed peer with no unread or private chat in place */
 		if (!peers[i].here && !peers[i].unread && strcmp(peers[i].id, dm_peer) && !has_chat(peers[i].id)) p = &peers[i];
 	if (!p) return NULL;
 	memset(p, 0, sizeof(*p));
@@ -74,7 +73,7 @@ static Peer *peer_get(const char *id, int make) {
 	snprintf(p->nick, sizeof(p->nick), "%.8s", id);
 	return p;
 }
-/* NICK as shown: NICK#abcd (its ID's first digits) when someone else goes by it too (S5, 2026-11-09) */
+/* NICK as shown: NICK#abcd (its ID's first digits) when someone else goes by it too */
 static const char *shown(const char *id, const char *nk, char *b, size_t n) {
 	for (int i = 0; i < npeers; i++)
 		if (strcmp(peers[i].id, id) && !strcasecmp(peers[i].nick, nk)) {
@@ -166,7 +165,7 @@ static void msg_layout(Msg *m) {
 static long long wall_ms(void);
 static Msg *msg_add(const char *chan, const char *nk, const char *mid, const char *text, long long t, int mine, int state) {
 	if (nmsgs == NMSGS) free(msgs[0].text), memmove(msgs, msgs + 1, sizeof(msgs[0]) * (NMSGS - 1)), nmsgs--;
-	if (t > wall_ms() + 120000) t = wall_ms();   /* (a time from the future would stay at the bottom; S1) */
+	if (t > wall_ms() + 120000) t = wall_ms();   /* clamp future timestamps so a bad peer clock doesn't pin a message to the bottom */
 	int i = nmsgs;   /* in time order (sync replies from a phone can be older than what's here) */
 	while (i > 0 && msgs[i - 1].t > t) i--;
 	memmove(msgs + i + 1, msgs + i, sizeof(msgs[0]) * (size_t)(nmsgs - i));
@@ -236,8 +235,8 @@ static int box_empty(void) {
 		if (t[i] != ' ' && t[i] != '\n') return 0;
 	return 1;
 }
-/* the tick: 250 ms only while a drag's last frame is owed (frame_due); else the editor's own rate. The helper's lines
- * come by themselves (helper_watch). (250 always, "for the helper's lines", until 2026-11-15) */
+/* the tick: 250 ms only while a drag's final frame is owed (frame_due); otherwise use the editor's own rate. Helper
+ * lines arrive via helper_watch. */
 static int frame_due;
 static void keep_tick(void) {
 	if (!on_chat()) return;
@@ -295,7 +294,7 @@ static void draw_status(void) {
 	hline(MARGIN, DW - MARGIN, y + STATUS_H - 4, 1.2, LIGHT);
 }
 /* the Nearby names: pills, the phone we're linked to first; a lock where a chat is encrypted, a dot for unread */
-/* the phone we're linked to, the others near, then people gone with a private chat on record (greyed; R3) */
+/* linked phone first, other nearby peers next, then departed peers with a private chat on record (greyed) */
 static int peer_order[NPEERS], npo;
 static void order_peers(void) {
 	npo = 0;
@@ -366,7 +365,7 @@ static void draw_msgs(void) {
 					 m->state == 'f' ? BLACK : GRAY, foot);
 			} else {
 				double nx = MARGIN;
-				if (!*c) {   /* the name (#abcd if shared), and whether its key is proven (S3, S5) */
+				if (!*c) {   /* the name (#abcd if shared), and whether its signing key is proven */
 					char nb[80];
 					Peer *p = m->from[0] ? peer_get(m->from, 0) : NULL;
 					nx = text(SEMI, NAME_PT, MARGIN, y, DARK, m->from[0] ? shown(m->from, m->nick, nb, sizeof(nb)) : m->nick) + 14;
@@ -486,7 +485,7 @@ static void hp_line(char *l) {
 		unesc(f[3]), unesc(f[4]);
 		Msg *m = msg_add("", f[3], NULL, f[4], atoll(f[2]), 0, 0);
 		snprintf(m->from, sizeof(m->from), "%s", f[1]), msg = !*chan();
-	} else if ((!strcmp(f[0], "sent") || !strcmp(f[0], "unsent")) && nf >= 2) {   /* a public message of ours (R6) */
+	} else if ((!strcmp(f[0], "sent") || !strcmp(f[0], "unsent")) && nf >= 2) {   /* delivery status for an outgoing public message */
 		for (int i = nmsgs - 1; i >= 0; i--)
 			if (msgs[i].mine && !msgs[i].chan[0] && !strcmp(msgs[i].mid, f[1])) {
 				msgs[i].state = f[0][0] == 's' ? 'p' : 'f', msg = !*chan();
@@ -680,7 +679,7 @@ static void chat_tick(void) {
 	if (frame_due && !dragging) frame_due = 0, repaint_msgs();
 	keep_tick();
 	hp_poll();
-	/* (linked, it kept the Kindle awake while open until 2026-11-21: an app left untouched sleeps at the one setting) */
+	/* idle sleep is handled globally rather than holding the Kindle awake while linked */
 }
 
 /* ---- demo (previews: KAPPS_BC_DEMO=1) ----------------------------------------------------------------------------- */
@@ -725,12 +724,11 @@ static void save_nick(const char *nk) {   /* NICK ours, in config/bitchat.conf, 
 	hp_send("nick\t%s", e);
 }
 
-/* ---- the wipe (2026-11-09, the user: "a triple click gesture which asks us if we want to clear/wipe everything? Same
- * feature as bitchat"): as bitchat's panicClearAllData. At once: the helper stopped (its LEAVE), every message, person
- * and draft gone from memory, the screen redrawn with a flash (no ghost of them on the e-ink), the name anon#### as
- * bitchat makes it. Then, in the background: `rossini-bitchat -W` (the keys overwritten and deleted: a new peer ID
- * next start) and every log's "bitchat:" lines deleted (all of logs/: on the Kindle Basic each app has its own, and
- * Bitchat writes into the one of the process it runs in, logs/apps.txt from Apps); a new helper once that's done. ----------------------------------- */
+/* ---- panic wipe (triple-tap on the header, matching bitchat's panicClearAllData) -----------------------------------
+ * Immediately stops the helper (sending LEAVE), clears all messages, peers and drafts from memory, flashes the e-ink
+ * screen to remove ghosts, and rotates the nickname to anon####. In the background, `rossini-bitchat -W` overwrites
+ * and deletes identity keys (generating a new peer ID on next start) and scrubs "bitchat:" lines from all log files
+ * (including rotated logs/YYYY-MM/), then restarts the helper. */
 static int wiping_(void) { return wiping; }
 static void wipe_done(int status, const char *out, void *ctx) {
 	(void)out, (void)ctx;

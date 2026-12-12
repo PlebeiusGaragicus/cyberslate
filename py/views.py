@@ -1,6 +1,6 @@
 """
-views.py — a model's reply as a small page of components, drawn with the SDK's Draw (2026-12-02;
-docs/proposal-agent-views.md): a chart, headline numbers, a table beside an agent's words. For any app's agent:
+views.py — a model's reply as a small page of components, drawn with the SDK's Draw: a chart, headline numbers, a table
+beside an agent's words. For any app's agent:
 agentkit.view_ability(shown) is the tool, its how-to and the user's yes in one; an app that has a view's text some
 other way draws it with parse() and Page.draw().
 

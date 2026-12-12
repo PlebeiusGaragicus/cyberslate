@@ -1,6 +1,6 @@
 /*
- * plat.h — what only Linux has, for the files the Mac build compiles too (tools/build-rossini.sh --host: `rossini
- * shot`, screens drawn on the Mac; 2026-11-12). There the children that use these are never started.
+ * plat.h — Linux-only stubs for files also compiled in the macOS host build (tools/build-rossini.sh --host:
+ * `rossini-host shot`). The child processes that call these are never started on macOS.
  */
 #ifndef ROSSINI_PLAT_H
 #define ROSSINI_PLAT_H

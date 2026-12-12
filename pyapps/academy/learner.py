@@ -1,7 +1,7 @@
 """
-learner.py — Deterministic Per-Objective Learner Model & Prerequisite DAG Engine for the Academy (Tier 2, 2026-12-09).
+learner.py — Deterministic Per-Objective Learner Model & Prerequisite DAG Engine for the Academy.
 
-Implements the learner-model.schema.json design from docs/research-ai-tutor-pedagogy.md in pure Python:
+Pure-Python per-objective learner model and prerequisite engine:
 - Tracks per-objective mastery bands (unseen | exposed | fragile | developing | mastered),
   timestamped evidence logs by modality (lesson, predict, check, apply, placement, oral_exam, review),
   and active vs. resolved misconceptions.
@@ -11,7 +11,7 @@ Implements the learner-model.schema.json design from docs/research-ai-tutor-peda
     2. ZPD Diagnostic Placement ('Test out' / 'Already know this?') on LessonOverview,
     3. Just-in-time prerequisite detours when a learner struggles in talk.py.
 
-Persists inside app.data/learner.json with automatic backwards-compatible migration from Tier 1 files.
+Persists inside app.data/learner.json, migrating older learner.json files that lack per-objective records.
 """
 import json
 import os
@@ -76,8 +76,8 @@ def _slug(s: str) -> str:
 
 
 def art_objectives(art: dict) -> "list[dict]":
-    """Normalized list of objectives for ART (synthesizes o1 from question for legacy v1 artifacts;
-    empty for non-gated Book Overviews and CliffNotes chapters)."""
+    """Normalized list of objectives for ART (synthesizes o1 from question for older artifacts without an objectives
+    list; empty for non-gated Book Overviews and CliffNotes chapters)."""
     if art.get("kind") == "overview" or art.get("order") == 0 or art.get("style") == "cliffnotes":
         return []
     objs = [o for o in (art.get("objectives") or []) if isinstance(o, dict) and o.get("id") and o.get("statement")]
@@ -127,7 +127,7 @@ def placement_questions(art: dict, limit: int = 2) -> "list[dict]":
                     "obj_id": oid,
                 })
 
-    # 2. Fallback to Socrates oral-exam questions (works for legacy v1 artifacts too)
+    # 2. Fallback to Socrates oral-exam questions (works for older artifacts without typed pauses)
     for k, sq in enumerate(art.get("socrates") or []):
         ask = str(sq.get("ask") or "").strip()
         if not ask:
@@ -195,7 +195,7 @@ def placement_prompt(art: dict, q: dict) -> str:
 
 
 class LearnerStore:
-    """Persistent learner model stored in app.data/learner.json (v2 per-objective + v1 compatible)."""
+    """Persistent learner model stored in app.data/learner.json (per-objective, compatible with status-only files)."""
 
     def __init__(self, data_dir: str) -> None:
         self.path = os.path.join(data_dir, "learner.json")
@@ -246,7 +246,7 @@ class LearnerStore:
         k = obj_key(aid, oid)
         rec = self.data["objectives"].get(k)
         if not isinstance(rec, dict):
-            # Backwards-compatible initial band from legacy v1 status if present
+            # Seed initial band from older status-only records if present
             st = str(self.data["status"].get(aid, ""))
             band = "mastered" if st == "mastered" else ("exposed" if st in ("explored", "completed") else "unseen")
             rec = {

@@ -1,7 +1,6 @@
 """
-Eyeball — the eyeballing geometry game (after woodgears.ca/eyeball; docs/guide/eyeball.md). Python since 2026-11-29,
-move for move what app_eyeball.c was (git history has it), with no C of its own: the square is the screen's layer
-(slate's `with d.layer()`), which rossini redraws by itself as the finger moves, in A2.
+Eyeball — the eyeballing geometry game (after woodgears.ca/eyeball; docs/guide/eyeball.md). The square is the screen's
+layer (slate's `with d.layer()`), which rossini redraws by itself as the finger moves, in A2.
 
 Seven puzzles, three rounds each: make a parallelogram, find a midpoint, bisect an angle, find a triangle's centre
 (incentre), a circle's centre, make a right angle, find where three lines converge. Drag anywhere to move the square.
@@ -11,8 +10,8 @@ as in the original. Score = average error.
 
 Speed: each finger move updates the square; once the moves waiting are read, the layer goes to rossini, which repaints
 the box the square and its lines covered from the saved scene, draws them at the newest position, refreshes that box
-in A2 and waits for the panel. Each new puzzle is one flashing GC16; each lift, a flashing GC16 under the header (the
-user, 2026-11-15: "every time we lift a finger it should hard refresh the screen"). The line above the button shows the
+in A2 and waits for the panel. Each new puzzle is one flashing GC16; each lift, a flashing GC16 under the header to
+clear A2 ghosts. The line above the button shows the
 last drag's frames, fps, refresh ("ink"), draw and touch→ink times (rossini's, per layer); they go to the log too.
 Best score: KAPPS_HOME/eyeball.best.
 """
@@ -226,8 +225,8 @@ class Stats:   # drags: frames and rossini's times per layer (ms)
     def fps(self): return (self.frames - 1) / (self.last - self.first) if self.frames > 1 and self.last > self.first else 0
 
 
-# Steering (the user, 2026-11-15: "a lift of the finger doesn't cause the player to move … the slower we move the
-# finger the slower we should move, faster means faster"). The square moves by each step of the finger times a gain
+# Steering: lifting a finger does not move the square, and slower finger motion yields finer control while faster
+# motion travels further. The square moves by each step of the finger times a gain
 # from the finger's speed over the last SPEED_CS: a slow finger moves it a fraction of the way, a fast one further.
 # On lift, whatever moved in the last LIFT_CS is undone: a finger rolls or slides as it comes off the glass.
 LIFT_CS, SPEED_CS, HIST = 15, 6, 64
@@ -454,8 +453,7 @@ class Game(Screen):
                 self.dragging = False
                 if not self.moved: return
                 log("drag:", self.hud_text())
-                # every lift after a drag: the HUD's numbers, then one flashing GC16 under the header, to clear the A2
-                # frames' ghosts (the user, 2026-11-15: "every time we lift a finger it should hard refresh the screen")
+                # every lift after a drag: the HUD's numbers, then one flashing GC16 under the header to clear A2 ghosts
                 self.app.redraw(RD_QUIET)
                 self.app.update(0, HEADER_H, DW, DH - HEADER_H, "GC16", True)
             return

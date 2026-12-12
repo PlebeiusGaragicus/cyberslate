@@ -1,12 +1,12 @@
 /*
- * rossini_bt.c — `rossini-bt hid-connect|hid-disconnect ADDRESS` (2026-11-08): a Bluetooth keyboard's Connect and
+ * rossini_bt.c — `rossini-bt hid-connect|hid-disconnect ADDRESS`: a Bluetooth keyboard's Connect and
  * Disconnect for the Bluetooth app (app_bluetooth.c). btfd's Connect/Disconnect are A2DP only (on a keyboard:
  * "Unsupported/Unimplemented Profile"), and nothing of Amazon's calls btmanagerd's HID host, so this asks it
  * directly through Amazon's client library: libace_bt.so (glibc, dlopen'ed: a dynamic glibc program, like
  * rossini-tts) — aceBT_openSession(1 = dual mode, no callbacks), aceBT_HIDHost_connectProfile / disconnectProfile
  * (the address as 6 bytes, as printed), aceBT_closeSession. Exit 0 when btmanagerd took the request; a connect
- * then pages the keyboard for ~15 s, and a keyboard that's asleep doesn't answer (a keypress on it connects it).
- * Tried on the Basic 2026-11-08: disconnect drops /dev/input/eventN at once; connect to a sleeping one: status 6.
+ * then pages the keyboard for ~15 s, and a keyboard that's asleep doesn't answer (returns status 6; a keypress on it
+ * connects it). Disconnect drops /dev/input/eventN at once.
  */
 #include <dlfcn.h>
 #include <stdio.h>

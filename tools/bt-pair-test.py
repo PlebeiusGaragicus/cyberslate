@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """
-tools/bt-pair-test.py — Bluetooth pairing flow with 4+ already-paired devices (2026-12-10 regression test):
-  Previously, PAIRED DEVICES stayed visible above NEW HEADPHONES with only 240 du reserved below it, so with
-  4 paired devices, 0 discovered rows fit on screen (and Keyboard in PK_CHOOSE was pushed off-screen).
-  Verifies:
-    1. 4 paired devices + "Pair a device" opens PK_CHOOSE with both "Headphones or speaker" and "Keyboard" on-screen.
-    2. Tapping "Headphones or speaker" hides PAIRED DEVICES and shows discovered device ("BLUEBABY") with a tappable
-       "Pair" button while scanning (and after Cancel returns to PAIRED DEVICES).
-    3. Tapping "Pair" stops discovery, sends Bond for BLUEBABY, shows pairing progress, and returns cleanly to
-       PAIRED DEVICES once bonded & connected (now 5 paired devices fitting above "Pair a device").
+tools/bt-pair-test.py — Bluetooth pairing flow with 4+ already-paired devices (PAIRED DEVICES hides during pairing so
+PK_CHOOSE and discovered rows have the full screen):
+  1. 4 paired devices + "Pair a device" opens PK_CHOOSE with both "Headphones or speaker" and "Keyboard" on-screen.
+  2. Tapping "Headphones or speaker" hides PAIRED DEVICES and shows discovered device ("BLUEBABY") with a tappable
+     "Pair" button while scanning (and after Cancel returns to PAIRED DEVICES).
+  3. Tapping "Pair" stops discovery, sends Bond for BLUEBABY, shows pairing progress, and returns cleanly to
+     PAIRED DEVICES once bonded & connected (5 paired devices fitting above "Pair a device").
 Usage: python3 -I tools/bt-pair-test.py [BUILD_DIR/rossini-host]
 """
 import os, sys, tempfile

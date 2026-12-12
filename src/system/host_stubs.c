@@ -1,8 +1,8 @@
 /*
- * host_stubs.c — the Mac build only (tools/build-rossini.sh --host, 2026-11-12): what xfbink.c (the X window and
- * FBInk's front), watch.c (the gesture watcher) and hwkbd.c (the Bluetooth keyboard's reader) give the rest. Those three
- * need Linux's framebuffer and input devices and are left out there; rossini/src/toolkit/host_fbink.c is the framebuffer
- * (memory). Nothing here does anything: `rossini-host shot` draws a screen and saves it, with no window and no input.
+ * host_stubs.c — stubs for the macOS host build (tools/build-rossini.sh --host) standing in for xfbink.c (X window
+ * and FBInk front-end), watch.c (gesture watcher), and hwkbd.c (Bluetooth keyboard reader), which require Linux's
+ * framebuffer and input devices. src/toolkit/host_fbink.c provides the in-memory framebuffer so `rossini-host shot`
+ * can render screens to PNG with no window or input.
  */
 #include <stdint.h>
 #include <stdio.h>

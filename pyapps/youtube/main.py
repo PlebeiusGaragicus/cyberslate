@@ -1,7 +1,6 @@
 """
-YouTube — a video's sound, kept in Audiobooks as a book (2026-12-03, docs/proposal-youtube-audio.md; the user: "a new
-app that can pull down newpipe youtube videos; audio only, and store them such that they can be listened to like a
-podcast"). No tile: Audiobooks › + › Search YouTube opens it over the library, and its ✕ goes back there.
+YouTube — audio-only YouTube downloads stored in Audiobooks so they can be listened to like podcasts. No tile:
+Audiobooks › + › Search YouTube opens it over the library, and its ✕ goes back there.
 
 Search: a field (words, or a pasted link) and YouTube's videos under it, each with its picture, title, channel and
 length. A tap on one: a card with Download. Its sound comes in pieces (yt.py asks YouTube as its own apps do, through
@@ -374,7 +373,7 @@ class Search(kit.ListScreen):
         d.round_frame(MARGIN - 10, FIELD_Y, DW - 2 * MARGIN + 20, FIELD_H, 14, 2.5, BLACK)
         with d.when("empty"):
             d.text_box(SANS, 12, MARGIN + 6, FIELD_Y, DW - 2 * MARGIN - 12, FIELD_H, LEFT, GRAY, "Search, or paste a link")
-        with d.when("text"):   # (its ✕ while it holds words: ticket #21)
+        with d.when("text"):   # (its ✕ while it holds words)
             kit.clear_x(d, DW - MARGIN - 22, FIELD_Y + FIELD_H / 2)
         d.editor(self.ed, MARGIN + 4, DW - 2 * MARGIN - 76, 12, FIELD_Y + 14, FIELD_Y + FIELD_H - 10, FIELD_Y + FIELD_H - 10,
                  kb=self.kb, text="" if self.blank else self.app.query, fx=MARGIN - 4, fw=DW - 2 * MARGIN - 56, single=1)

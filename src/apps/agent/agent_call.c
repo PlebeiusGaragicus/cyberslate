@@ -23,11 +23,10 @@
 #include "speak.h"
 #include "icons.h"
 
-/* ---- what a call runs with (2026-12-04 evening: one chat, typed or talked; the user: "perhaps not the modality of
- * typing or speaking but rather a toggle of how I'd like the agent to reply"): the model, the conversation's style, the
- * sets of tools and Short replies of the chat it is talked in (its CHAT.set: talk_set; "": config/'s, a new chat's);
- * the voice and speed the Agent reads aloud with (bot-voice.conf: the ▾ in the chat's header and in a call's; a
- * Kindle voice there can't talk on a call: George does) --------------------------------------------------------------- */
+/* ---- call settings -------------------------------------------------------------------------------------------------
+ * A call inherits the model, mode, tool sets, and short_replies of the chat it runs in (talk_set = CHAT.set, or "" for
+ * a new chat's config/ settings), and uses the read-aloud voice and speed from bot-voice.conf (falling back to
+ * bm_george when a Kindle voice is configured, since calls require a Kokoro voice). */
 static char talk_set[720];
 static void model_id(char *o, size_t n) {
 	char def[200] = "", cur[200] = "";
@@ -51,15 +50,14 @@ static double speed_x(void) {   /* (Kokoro's range) */
 	return f < 0.6 ? 0.6 : f > 2.0 ? 2.0 : f;
 }
 
-/* ---- what the call is about (2026-12-03, the user: "continue so voice mode can also have content. We should allow it
- * to search books just like a text chat"): up to four books, papers or articles (one book at most) from the Agent's
- * picker, chosen before the call and the call's from its start; a new Voice mode starts with none. A book is searched
- * with the chat's tools (ls, read, grep, search: `rossini bookchat-tool DIR NAME ARGS`, a child a call); papers and
- * articles go whole into the call's instructions (llm_voice_context) --------------------------------------------------- */
+/* ---- call content --------------------------------------------------------------------------------------------------
+ * Up to four books, papers, or articles (at most one book) attached before the call starts. A book is queried via
+ * `rossini book-tool DIR NAME ARGS` (ls, read, grep, search, one child per call); papers and articles are included
+ * whole in the call's system prompt (llm_voice_context). */
 #define VMAX 4
 static char vdir[VMAX][700], vtitle[VMAX][256];
 static int vkind[VMAX], nv;
-static const char *voice_add(const char *dir, const char *title) {   /* (bookchat_pick's: NULL, or why not) */
+static const char *voice_add(const char *dir, const char *title) {   /* (agent_pick callback: NULL on success, or error message) */
 	int k = agent_item_kind(dir);
 	if (k < 0) return "It isn't ready: open it again.";
 	for (int i = 0; i < nv; i++) if (!strcmp(vdir[i], dir)) return NULL;
@@ -75,12 +73,11 @@ static const char *voice_add(const char *dir, const char *title) {   /* (bookcha
 static const char *call_book(void) { return nv && vkind[0] == 0 ? vdir[0] : NULL; }   /* (the call's book: its tools' folder) */
 
 /* ---- what was said: the last lines, newest last ------------------------------------------------------------------------ */
-/* the whole call, kept as a chat in the Agent's History as it goes (2026-11-30, the user: "We should see the voice mode
- * chats in the history.. and also tapping 'Voice mode' should always open a new chat"): chats/<date-time>.jsonl
- * (bookchat_voice_save), written again at each line. The screen opens empty; a call starts a new chat */
+/* Call transcript saved incrementally as a History chat in chats/<date-time>.jsonl (agent_voice_save). Each fresh
+ * call starts a new chat; a resumed call appends to its existing file. */
 static char **lines, chat[64];
 static int call_nv;   /* (the items the call in this chat began with) */
-static int resumed;   /* (butler_resume: what was said is an earlier call's (or chat's), the next call goes on in it) */
+static int resumed;   /* (agent_call_resume: lines hold an earlier chat/call; the next call continues it) */
 static int loading;   /* (… being read: not written back meanwhile) */
 static int *who, nlines, cap;   /* who: 3 a view's picture (agenttools.c's address of it); 0 you, 1 the Agent, 2 a tool's card ("todo\tTITLE\tWHEN" | "event\tTITLE\tYYYY-MM-DD\tHH:MM") */
 static void card_text(const char *c, char *o, size_t n) {   /* a card as History keeps it: a line of the Agent's */
@@ -165,8 +162,7 @@ static int bt_follow = 1;
 static Rect gbox;                             /* glyph button rect for push-to-talk hold */
 static char note[200];
 static int note_soft;   /* (the note is a hint for one tap: the call's next state clears it) */
-/* who Claude is here; the Assistant's paragraph and its tools (until 2026-11-30 evening constants in rossini-butler:
- * the helper knows nothing of the To-do or the calendar now) */
+/* identity prompts and voice-call instructions passed to rossini-butler */
 static const char *const WHO =
 	"You are Claude, made by Anthropic, in the Voice mode of the Agent on the user's Kindle. You have no other name: "
 	"never call yourself Butler.";
@@ -181,10 +177,9 @@ static const char *const ASSIST =
 	"one. When what they asked for is done and you have nothing to ask them, call end_call in the same reply as your "
 	"last sentence: the call hangs up once that sentence has been said. Keep the call open when you asked them "
 	"something, when something waits for their “approved”, or when they are plainly not finished.";
-/* Push to talk (2026-12-04, the user: "a push-to-talk toggle option while a call is active so I can switch between
- * modes"; their memo of 2026-12-03: wind, background noise, walking): butler.conf ptt=1, switched in a call (the
- * helper's `ptt 1|0` at once) and the next call's from its start. On: the mic's voice starts no turn and cuts nothing
- * in; Talk (or the headset's Play) begins a phrase, cutting in on an answer, and Send (or Play again) ends it */
+/* Push to talk (useful in wind or noisy environments): stored as butler.conf ptt=1, toggled live via `ptt 1|0` and
+ * persisted for future calls. When on, voice activity never starts or interrupts turns; holding the glyph (or headset
+ * Play) records phrases, cutting in on speech, and Send (or Play again) submits them. */
 static int ptt_on(void) {
 	char p[700], v[8];
 	cfg_path(p, sizeof(p), "butler.conf");
@@ -196,14 +191,12 @@ static void ptt_set(int on) {
 	cfg_set(p, "ptt", on ? "1" : "0");
 	logm("butler: push to talk %s", on ? "on" : "off");
 }
-/* A tool Claude called (`ID NAME JSON`), answered with call_tool_result (agenttools.c has the tools):
- *   the web, a view, the calendar read: a child (`rossini agent-tool`), its words the result; a view drawn is shown
- *     in what was said, as its picture;
- *   add_todo, add_event, change_todo: nothing is done: its card is put on the screen and waits for the word (the
- *     user, 2026-12-02: "Verbal approval can be given only when the user specifically uses the word approved.
- *     Otherwise the user is free to say anything else after that"). heard() listens: "approved" does it at once,
- *     "cancel" drops it; anything else leaves it waiting, and a new call replaces it;
- *   answer_note: what became of it. */
+/* Tool calls from the model (`ID NAME JSON`), answered with call_tool_result (tools live in agenttools.c):
+ *   web, views, read_calendar: run in a child (`rossini agent-tool`); rendered views are appended as inline pictures;
+ *   add_todo, add_event, change_todo: not applied immediately — a card is shown and waits for verbal approval.
+ *     heard() requires the explicit word "approved" (without negation) to apply it, or "cancel" to drop it; anything
+ *     else leaves it pending, and a new call replaces it;
+ *   answer_note: reports whether the pending action was approved, cancelled, or is still waiting. */
 static AgentNote pend;
 static int pn, pn_line = -1;   /* pn: 0 nothing waits, 1 it waits, 2 done on "approved", 3 cancelled */
 static char pn_heard[200];
@@ -285,7 +278,7 @@ static void tool_do(const char *l) {
 		return;
 	}
 	int book_tool = call_book() && (!strcmp(name, "ls") || !strcmp(name, "read") || !strcmp(name, "grep") || !strcmp(name, "search"));
-	if (book_tool) {   /* the book's: as the chat's turn runs them (`rossini bookchat-tool DIR NAME ARGS`) */
+	if (book_tool) {   /* book tools: run as `rossini book-tool DIR NAME ARGS` */
 		ToolJob *j = calloc(1, sizeof(*j));
 		size_t jl = strlen(js) * 4 + 16;
 		char *qj = malloc(jl), *cmd = malloc(jl + 2400), qs[900], qd[1500];
@@ -359,9 +352,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 	else if (!strcmp(what, "ending")) { call = C_ENDING; return; }
 	else if (!strcmp(what, "ended")) {   /* (the glyph's two-level frames leave their traces: one flash takes them) */
 		call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = 0, bt_follow = 1, bt_off = 0;
-		/* back to the chat it was talked in, its box under what was said (2026-12-04 evening: "‹ End goes back to
-		 * typing with the whole conversation still there"; the Agent's home until then); an error that ended it is
-		 * read here first */
+		/* return to the chat screen with its input box under the transcript; stay here if an error ended the call */
 		if (top() == &agent_call_screen && !(note[0] && !note_soft)) note[0] = 0, back_to_chat();
 		redraw(RD_FLASH);
 		return;
@@ -435,20 +426,14 @@ static void hang_up(void) {
 	if (call == C_OFF) return;
 	call_end();   /* ("ending", then "ended": on_call) */
 }
-/* (rossini.h) Voice mode in front and its call started with TEXT as the first thing said (Journal's Start a
- * conversation, Send to Assistant): 0 when it can't be (the lock, a call on, no Wi-Fi, no headset for calls) */
-/* (2026-12-02: for an hour this opened the Python app's Voice mode, pyapps/agent/voice.py, which called at once and had
- * no model, voice or speed on its screen. The user: "I didn't ask for that to be changed..". Since 2026-12-04 evening
- * there is no Voice mode of its own: a chat is typed or talked, and Talk beside its box brings this screen up with the
- * call already ringing) */
-void agent_call_open(void) {   /* (rossini.h) a call in a new chat, about nothing */
+/* (agent.h) open the call screen and start a new call with no attached content */
+void agent_call_open(void) {
 	if (top() != &agent_call_screen) push(&agent_call_screen);
 	if (call == C_OFF) talk_set[0] = 0, start();
 	redraw(RD_FAST);
 }
-/* (rossini.h's bookchat_voice_resume, set by rossini: Talk in a chat that has begun) the filed chat chats/NAME (its
- * .book: what it is about; its .set: its settings) talked on at once: what was said shown, the call told it and
- * written on in the same file */
+/* (agent.h; wired to agent_voice_resume) resume filed chat chats/NAME (with its .book and .set) as a live call,
+ * loading its transcript and continuing in the same file */
 void agent_call_resume(const char *name) {
 	char p[700], b[VMAX * 1000 + 100];
 	if (call != C_OFF) { if (top() != &agent_call_screen) push(&agent_call_screen); return; }
@@ -488,8 +473,8 @@ void agent_call_resume(const char *name) {
 	start();
 	redraw(RD_FAST);
 }
-/* (rossini.h's bookchat_voice_new) Talk in a chat not begun: a call about its items (DIRS, TITLES), with the settings
- * of now (config/'s) */
+/* (agent.h; wired to agent_voice_new) start a call for a new chat with its attached items (DIRS, TITLES) and current
+ * config/ settings */
 void agent_call_new(const char *const *dirs, const char *const *titles, int n) {
 	if (call != C_OFF) { if (top() != &agent_call_screen) push(&agent_call_screen); return; }
 	if (top() != &agent_call_screen) push(&agent_call_screen);
@@ -498,19 +483,21 @@ void agent_call_new(const char *const *dirs, const char *const *titles, int n) {
 	start();
 	redraw(RD_FAST);
 }
-void agent_call_open_about(const char *dir, const char *title) {   /* (rossini.h; Journal's Share with Agent › Voice: a new
-	chat about the entry, talked in at once) */
+void agent_call_open_about(const char *dir, const char *title) {   /* (agent.h; e.g. Journal's Share with Agent › Voice: a new
+	chat about the item, started as a call) */
 	agent_article_new(dir, title);
 	agent_call_new(&dir, &title, 1);
 }
-int agent_call_ptt_button(void) {   /* (rossini.h) the headset's Play in a Voice mode call with push to talk: Talk, then Send */
+int agent_call_ptt_button(void) {   /* (agent.h) headset Play button during push-to-talk: toggles between talk and send */
 	if (call == C_OFF || call == C_ENDING || call == C_STARTING || !ptt_on()) return 0;
 	if (call == C_HEARING) call_send();
 	else call_talk();
 	logm("butler: the headset's Play: %s", call == C_HEARING ? "send" : "talk");
 	return 1;
-}   /* (rossini.h) from the Agent's home: ‹ goes back there */
-int agent_call_with(const char *text) {   /* (rossini.h) */
+}
+/* (agent.h) open the call screen and start a call with TEXT as the first spoken turn; returns 0 if locked, busy,
+ * offline, or no call-capable headset is connected */
+int agent_call_with(const char *text) {
 	if (lock_showing() || call_busy() || !call_cmd || !wifi_online() || !headset_stack()) return 0;
 	if (top() != &agent_call_screen) push(&agent_call_screen);
 	start_as(text);
@@ -527,22 +514,18 @@ static void icon_phone(double cx, double cy, double s, int g) {   /* a handset: 
 	disc(cx - s * 0.40, cy - s * 0.12, s * 0.13, g);
 	disc(cx + s * 0.40, cy - s * 0.12, s * 0.13, g);
 }
-void icon_agent_call(double cx, double cy, double s, int g) {   /* (rossini.h) its tile: a bow tie */
+void icon_agent_call(double cx, double cy, double s, int g) {   /* (agent.h) its tile: a bow tie */
 	double xy[] = {cx - s * 0.36, cy - s * 0.20, cx, cy, cx - s * 0.36, cy + s * 0.20};
 	polygon(xy, 3, g);
 	double xy2[] = {cx + s * 0.36, cy - s * 0.20, cx, cy, cx + s * 0.36, cy + s * 0.20};
 	polygon(xy2, 3, g);
 	disc(cx, cy, s * 0.08, g);
 }
-/* the screen, top down (2026-11-30, the user: "Voice controls should be at the top", "The model selector should be on the
- * screen as well", "greatly reduce the size of the call button.. to give more space for the convo"): the model (three
- * choices), the voice › and the speed − 1× +, then a small call button with the state beside it, then what was said
- * as the Agent's chat shows it: your words in a dotted bubble on the right, its words as text on the left. The model
- * and the voice are greyed in a call (they are the call's from its start); the speed changes it from the next sentence */
+/* transcript layout metrics (user words in a dotted bubble on the right, agent words on the left) */
 #define CTL_H 64.0
 #define GPAD 12.0     /* (the glyph's button: its frame this far round the dots) */
 #define SEND_W 150.0
-#define LINE_PT 9.0   /* (the chat's own size, T_PT: the user, 2026-12-04, "The font for an active voice chat is slightly larger than … thread viewing mode. Let's make the smaller font default") */
+#define LINE_PT 9.0   /* matches the chat transcript size (T_PT) */
 #define BUB_PX 18.0
 #define BUB_PY 10.0
 #define TAIL_H 16.0
@@ -554,10 +537,8 @@ static double said_h(int i, double w) {   /* line I's height as drawn (a bubble'
 	double h = text_lines(SANS, LINE_PT, tw, lines[i]) * line_h(SANS, LINE_PT);
 	return (who[i] ? h : h + 2 * BUB_PY + TAIL_H) + 18;
 }
-/* what the Assistant did, as a thing (the user, 2026-11-30: "a nice cute calendar event, todo item … skeuomorphic
- * scribble on a sticky note or a calendar event or post card with date/time like an invitation"): a to-do is a
- * sticky note, its words in marker, its corner turned up; an event an invitation: a torn-off calendar leaf (the month
- * in a black band, the day big) beside the title in script and the time */
+/* Tool approval card: a to-do is drawn as a sticky note in marker font with a folded corner; a calendar event is drawn
+ * as an invitation with a torn-off calendar leaf (month band and day) beside the script title and time. */
 static void tool_card(const char *c, double y, double w) {
 	char k[16] = "", t[300] = "", a[40] = "", b[16] = "";
 	sscanf(c, "%15[^\t]\t%299[^\t]\t%39[^\t]\t%15[^\t]", k, t, a, b);
@@ -612,10 +593,8 @@ static void tool_card(const char *c, double y, double w) {
 }
 static int dpx(double v) { return px(v); }   /* (bt_draw has a px of its own) */
 void agent_call_note_card(const char *card, double y, double w) { tool_card(card, y, w); }   /* (agenttools.h: the chat's approval card draws it too) */
-/* the voice and its speed, in the header as the chat's (the user, 2026-12-04: "I like how the text chat has the voice
- * icon with down chevron.. we should have our voice select and speed select on the top bar - always always"): the
- * speaking head and a ▾, a tap the chat's card (bookchat_voice_card); a speed changed there is the call's from its next
- * sentence (a voice, from the next call) */
+/* Header voice & speed button (speaking head + ▾), opening agent_voice_card(); speed changes apply from the next
+ * sentence, voice changes from the next call. */
 #define VB_S 60.0
 #define VB_CARET 44.0
 static void voice_button(double x) {
@@ -632,18 +611,16 @@ static void voice_changed(void) {
 	if (call != C_OFF && call != C_ENDING) call_speed(speed_x());
 	logm("butler: the voice %s at %g\xc3\x97", readaloud_voice(), speed_x());
 }
-/* a call's screen (2026-12-04 evening): the header ‹ End and the voice ▾; what was said fills it; at the foot what the
- * call is doing and, at the right of that line, Push to talk (a small button: "Or maybe it should be right along the
- * right side of the screen at the bottom... small text button"), then the voice's glyph (with push to talk the button
- * you hold to talk, Send beside it). Out of a call (one that couldn't start): the note, and Call to try again */
+/* Call screen layout: header with ‹ End and voice ▾, scrollable transcript in the middle, and footer with status,
+ * Push-to-talk toggle, and the voice glyph (which becomes a hold-to-talk button beside Send in PTT mode). When not in
+ * a call (e.g. failed to start), shows the error note and a Call button to retry. */
 static void bt_draw(void) {
 	clear_screen(WHITE);
 	int in_call = call != C_OFF;
 	double bottom = DH - 24, w = DW - 2 * MARGIN, y = HEADER_H + 16;
 	if (in_call) header_end(call == C_ENDING ? "Ending…" : "End");   /* (‹ End hangs up) */
 	header(in_call ? "" : "Talk", NULL, 0);
-	/* (the voice ▾ right after ‹ End, where the chat has it after its title: the user, 2026-12-04, "it should be
-	 * consistent when we're viewing an old thread and hug the left side") */
+	/* place voice ▾ right after ‹ End (or "Talk"), matching its left-aligned spot in the chat header */
 	const char *el = call == C_ENDING ? "Ending…" : "End";
 	vb_x = in_call ? 12 + (30 + 18 + 12 + text_w(BOLD, 11.5, el) + 26) + 20 : 76 + text_w(SEMI, 15, "Talk") + 16;
 	voice_button(vb_x);
@@ -672,8 +649,6 @@ static void bt_draw(void) {
 			gbox = (Rect){0, 0, 0, 0};
 		}
 		vglyph_draw(&vg);
-		/* (one line, no hint beside it: the user, 2026-12-04, "I don't need it to say 'Your turn' but instead 'hold
-		 * below to talk'") */
 		const char *s1 = call == C_STARTING ? "Calling…" : held ? "Hearing you" : pt && pieces_out > 0 ? "Writing out…"
 			       : call == C_LISTENING ? (pt ? "Hold below to talk" : "Listening") : call == C_HEARING ? "Hearing you"
 			       : call == C_THINKING ? "Thinking" : call == C_SPEAKING ? "Speaking" : "Ending…";
@@ -782,7 +757,7 @@ static void bt_event(const Ev *e) {
 		return;
 	}
 	if (e->type == EV_DOWN || e->type == EV_MOVE || e->type == EV_UP || e->type == EV_HOLD) return;
-	int back = e->type == EV_TAP && e->hot == HOT_BACK;   /* (‹ only: no swipe goes back since 2026-12-05, #183) */
+	int back = e->type == EV_TAP && e->hot == HOT_BACK;   /* (only ‹ ends/leaves; swipes do not go back) */
 	if (back && call != C_OFF) {   /* (in a call ‹ hangs up; again, out of it, goes back) */
 		if (call != C_ENDING) hang_up();
 		redraw(RD_FAST);

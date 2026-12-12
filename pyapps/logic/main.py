@@ -1,7 +1,6 @@
 """
-Logic — practise reasoning, from everyday arguments to syllogisms, statements and fallacies (2026-12-11; the user:
-"Socratic Debate, Plato's Academy and Aristotle's Logic … Logic would work similar to how Math does"). Built on
-py/study.py, as Math is.
+Logic — practise reasoning, from everyday arguments to syllogisms, statements and fallacies.
+Built on py/study.py, as Math is.
   Practice   skills by level (skills.py: makers that build a problem, its answer and its explanation from the same
              draws; engine.py decides every answer by a search for a counterexample or a truth table: never a model).
              Answered by a tap on a choice. Hint plays the explanation a step at a time, Show me why all of it

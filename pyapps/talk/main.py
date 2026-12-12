@@ -1,18 +1,17 @@
 """
-Talk — call one of ABVStudio's voices through the headset (2026-12-01, docs/proposal-duplex-call.md; the user: "I want
-to make an app on the cyberslate that allows me to talk to the voices … our new 'Talk' app"). The voices are
-full-duplex speech models on the Studio (Haru-4B, PersonaPlex-7B): they listen and talk at once, so they can be
-talked over and say "mm-hm" while you talk. Not Claude (that is the Agent's Voice mode, and Debate): small
-conversation models that chat in character, make things up and follow no instructions.
+Talk — call one of ABVStudio's voices through the headset. The voices are full-duplex speech models on the Studio
+(Haru-4B, PersonaPlex-7B): they listen and talk at once, so they can be talked over and say "mm-hm" while you talk.
+Not Claude (that is the Agent's Voice mode, and Debate): small conversation models that chat in character, make
+things up and follow no instructions.
 
 Home: who can be called, the Studio's Phone contacts for this Kindle's key: yours first, then the Studio's own under
 its headings (People, Places to call, Ask, Make-believe, Other languages), kept for when the Studio can't be asked.
 A tap on a row calls; its ⓘ opens the contact: who they are, who answers (Haru or PersonaPlex, chosen there and
-kept), Call, and Edit (one of yours) or "Make my own from this" (one of the Studio's). + makes a contact (the user,
-2026-12-02: "a preset creator/editor on the kindle"): say who it is in a line and the Studio's language model writes
-it, or fill it in. A contact is one of three kinds, the three shapes PersonaPlex was trained on: someone to talk
-with, a place that answers its phone, a teacher to ask; the editor's rows are the kind's. The Studio keeps the
-contacts (they are the same ones as its Phone page's); deleting one asks twice.
+kept), Call, and Edit (one of yours) or "Make my own from this" (one of the Studio's). + makes a contact: say who
+it is in a line and the Studio's language model writes it, or fill it in. A contact is one of three kinds, the three
+shapes PersonaPlex was trained on: someone to talk with, a place that answers its phone, a teacher to ask; the
+editor's rows are the kind's. The Studio keeps the contacts (they are the same ones as its Phone page's); deleting
+one asks twice.
 
 The call: kit.CallScreen with the Studio's voice in Claude's place (app.talk): Ringing… while the model loads (a
 ringback in the headset), the model's words a phrase at a time, Mute where the speed is (silence is sent: the models

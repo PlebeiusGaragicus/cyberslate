@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/todo-test.py — the To-do (rossini/pyapps/calendar/todo.py: Calendar's first tab; its own app 2026-11-29/30) by real
+tools/todo-test.py — the To-do (rossini/pyapps/calendar/todo.py, Calendar's first tab) by real
 touches on the Mac, on a small list of its own: the circle ticks an item (done today, to the end of the file, to be
 synced) and a second tap undoes it; the star is today's and not synced; + then a title, Enter (on to the notes), notes,
 Done: a new item, said; opened by its deep link it changes priority; Delete asks twice; Clear asks twice and keeps the
@@ -115,7 +115,7 @@ check("✕ closes the app", s5.logged("apps: close") or s5.logged("pyapp calenda
 check("no crash", "CRASH" not in pylog(s5), pylog(s5)[-500:])
 s5.close()
 
-# its settings (rows on Calendar's page since 2026-11-30: from 268, a heading 64, then Server, Username, Password, 78 each):
+# its settings (rows on Calendar's page: from 268, a heading 64, then Server, Username, Password, 78 each):
 # the server (caldav.conf in its data folder), the login (the app's secret, kept by rossini: root's, never read back)
 s6 = Slate("todo:settings", host=host, seed=SEED, wait=2.5)
 s6.tap(380, 371, wait=1.0); [s6.key(c, wait=0.2) for c in ("https://dav.", "example.org/me", "/todo/")]   # (a typed word: 15 characters at most)

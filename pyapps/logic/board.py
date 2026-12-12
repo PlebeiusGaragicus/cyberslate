@@ -1,5 +1,5 @@
 """
-board.py — a Logic problem's explanation as a scene for the board (py/scene.py's manim-style Python, 2026-12-11): the
+board.py — a Logic problem's explanation as a scene for the board (py/scene.py's manim-style Python): the
 argument small at the top, then each step's sentences under the last, with its figure when it has one (skills.Step.fig):
 circles inside circles, the same shape in words you know, a world that breaks the form, a chain, a truth table, the
 four cards. A `self.next_slide()` after each step: the player stops there for Hint, goes straight on for Show me why.

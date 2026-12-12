@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/fake-mic.sh — a stand-in for rossini-mic on the Mac (2026-12-03): for the guide's pictures (tools/guide.py,
+# tools/fake-mic.sh — a stand-in for rossini-mic on the Mac: for the guide's pictures (tools/guide.py,
 # ROSSINI_MIC_CMD=$ROOT/tools/fake-mic.sh with KAPPS_HEADSET set) of a voice memo and of dictation while they listen.
 # `record OUT.wav|@FD [MAX_S]` as the real one: `rec`, then with MIC_WAVE the same `wave` line again and again (one
 # voice, so the picture is the same every run), until `stop` (or EOF); then OUT a second of silence and `done 1.0`.

@@ -1,7 +1,7 @@
 /*
- * ui.h — the kapps toolkit: one native process draws the whole kapps UI.
+ * ui.h — the CyberSlate toolkit: one native process draws the whole UI.
  *
- * Layouts use the PW2's 758x1024 @ 212 dpi screen as a design canvas; every
+ * Layouts use a 758x1024 @ 212 dpi design canvas; every
  * coordinate below is in design units and is scaled (uniformly, centred) to
  * the real screen. Drawing goes straight into the framebuffer (FBInk's mmap)
  * and nothing shows until a refresh: the e-ink panel only updates when asked,
@@ -79,10 +79,9 @@ extern int (*panel_inverted)(void);   /* set where the panel can invert what it 
 void blur_rect(Rect r, int rad, int fade);   /* soften what is there (device px radius), washed toward white by FADE 0–255 */
 
 /* ---- text -------------------------------------------------------------------- */
-/* (italics, serif: the Reader; MARKER: Audiobooks' cassette labels, optional: SEMI where fonts/ hasn't it; CYBER: the
- * CyberSlate's wordmark (rossini's Apps), optional: MONO_BOLD where fonts/ hasn't it; CLOCK: the CyberSlate's Apps
- * clock, fonts/clock.ttf (device only, 2026-11-11: Vollazee), optional: MONO_BOLD; SCRIPT: Allura (OFL), the Journal
- * icon's handwriting, optional: SERIF_I) */
+/* (italics, serif: Reader; MARKER: Audiobooks' cassette labels, optional → SEMI; CYBER: Apps wordmark,
+ * optional → MONO_BOLD; CLOCK: Apps clock, fonts/clock.ttf (Vollazee, device only), optional → MONO_BOLD;
+ * SCRIPT: Allura (OFL), optional → SERIF_I) */
 enum { SANS, SEMI, BOLD, MONO, MONO_BOLD, SANS_I, SERIF, SERIF_I, SERIF_B, MARKER, CYBER, CLOCK, SCRIPT, NFONTS };
 enum { LEFT, CENTRE, RIGHT };
 int fonts_load(void);
@@ -130,8 +129,8 @@ void wait_ink(void);
 /* Refreshes that never land on one still inking (ui.c; the Kindle Basic's swipe trail): after ui_track_ink(),
  * update_free sends R where nothing inks and the rest once it's done (1: some of it waits; the loop sends it). */
 void ui_track_ink(void);
-/* wait_ink() by those estimates (≤ 2 s) instead of the driver's markers: the Kindle Basic's marker store overflows
- * and a wait can stall 5 s (ui.c). Set before the first update; kapps (PW2, Oasis) leaves it 0. */
+/* wait_ink() uses cell time estimates (≤ 2 s) instead of driver markers, whose store overflows on the Kindle Basic
+ * 2024 and can stall 5 s (ui.c). Set before the first update; leave 0 on panels without that overflow. */
 extern int ink_wait_estimated;
 int update_free(Rect r, int wf);
 int ink_busy(Rect r);   /* some of R is still inking, by those estimates: a frame sent now would be held behind it */
@@ -203,8 +202,7 @@ struct Screen {
 	int no_home;                /* a full swipe up from the bottom edge is its own, not Home (the lock, a canvas): ui_home */
 	int secure;                 /* trusted secret screen: blocks screenshots/sleep-capture, PR_SET_DUMPABLE=0, flashes on leave */
 };
-/* (the app: the CyberSlate's status.c blur_backdrop; NULL: no blur, Bitchit) SRC, W × H fb bytes STRIDE apart, blurred
- * and washed by FADE: W × H bytes, malloc'd */
+/* backdrop blur hook (NULL disables blur): returns malloc'd W × H bytes of SRC (STRIDE bytes/row) blurred and washed by FADE */
 extern unsigned char *(*ui_blur)(const unsigned char *src, size_t stride, int inv, int fade);
 unsigned char *blur_take(void);              /* the screen as shown now, blurred (W × H bytes, malloc'd; NULL: none) */
 void blur_put(const unsigned char *b);       /* … drawn back as the whole screen */
@@ -240,7 +238,7 @@ void redraw_area(Rect r);             /* everything drawn again, only R refreshe
 void ui_after(double ms, void (*fn)(void));   /* one timer: FN once, MS from now (a new call replaces it) */
 void redraw_overlay(void);      /* the top screen, an overlay with an area: draw it alone over what's there, refresh its area
                                    (else redraw(RD_FAST)) */
-extern int ui_slow_panel;   /* an older panel (the chit's PW4): screen changes flash once, clean (ui.c; KAPPS_SLOW_PANEL) */
+extern int ui_slow_panel;   /* slower/ghost-prone panel: screen changes flash once cleanly (ui.c; KAPPS_SLOW_PANEL) */
 void present(int how);          /* refresh after drawing yourself (RD_FAST: GL16, RD_FULL: GC16, RD_FLASH) */
 
 /* common chrome */
@@ -253,9 +251,8 @@ double header_switch(const char *title, const char *right_label, int right_hot, 
  * drawn as a round icon button (a plus, three dots, a bin; grey and not tappable when its hot is 0) */
 typedef struct { const char *label; int hot; } HeaderBtn;
 void header_n(const char *title, const HeaderBtn *b, int n);
-/* the end of what is listening (the user, 2026-12-04: "[ < STOP ] and be bold - that's the end/hangup button"): "‹ LABEL"
- * in bold in an outlined pill at X, Y, H high; its touch the pill's shape (ID); returns its width. header_end(LABEL):
- * the next header has this pill (HOT_BACK) in place of its ‹ or ✕, the title after it */
+/* bold outlined stop/hangup pill ("‹ LABEL") at X, Y with height H (touch target matches pill shape, hot ID); returns
+ * its width. header_end(LABEL) places this pill (HOT_BACK) in the next header in place of ‹ or ✕, before the title. */
 double end_pill(int id, double x, double y, double h, const char *label);
 void header_end(const char *label);
 /* a checkbox button in the header (Playback Dimming, Push to talk), its right edge at RIGHT: a ☐ (☑ ON) and two small
@@ -269,17 +266,16 @@ void kv_row(double x, double y, double w, const char *k, const char *v);   /* la
 void progress_bar(double x, double y, double w, double h, double frac);
 void pager(double y, int page, int npages);   /* page dots (or "2 / 15") in a 64-high band; its halves are HOT_PREV / HOT_NEXT */
 enum { HOT_PREV = 9001, HOT_NEXT = 9002 };
-/* a paged screen's page turns: a tap on the pager's halves, a swipe (left or up: on; right or down: back), a page key.
- * *PAGE moves and a redraw is asked for (if it moved). 1 = E was a page turn (or the pop below): the screen returns.
- * PG_WRAP: round past the ends (else it stops there). PG_POP: a swipe right on the first page does nothing (it
- * popped the screen until 2026-12-05: no swipe goes back, ticket #183); PG_POP1: the same where there is one page. PG_FULL: redraw(RD_FULL) (covers). PG_TAPS: only the taps */
+/* handle page turns for a paged screen: pager-half taps, swipes (left/up: next; right/down: prev), and page keys.
+ * Updates *PAGE and requests a redraw if it moved; returns 1 if E was consumed.
+ * PG_WRAP wraps past ends; PG_POP/PG_POP1 consume a right swipe on page 0 (or single-page) as a no-op;
+ * PG_FULL uses RD_FULL (for covers); PG_TAPS handles pager taps only. */
 enum { PG_WRAP = 1, PG_POP = 2, PG_POP1 = 4, PG_FULL = 8, PG_TAPS = 16 };
 int pager_event(const Ev *e, int *page, int npages, int flags);
-/* a list that scrolls under the finger in pops (the user, 2026-10-29): it jumps from stop to stop as the finger passes
- * the rows, each step a GL16 of its band, at most one per 250 ms (a 100 ms tick catches the one the finger stopped
- * on); no DU frames following the finger (they drew the greys as black or white). The lift redraws the screen once
- * more, for the hotspots where the rows now are. The owner's screen has moves on, and calls scroller_tick from its
- * tick and its flush */
+/* discrete list scroller: snaps between row stops as the finger drags, refreshing its band with GL16 at most every
+ * 250 ms (a 100 ms tick catches the resting stop; DU is avoided because it flattens greys to black/white). Finger lift
+ * triggers a full redraw so hotspots match the new row positions. Owner enables .moves and calls scroller_tick() from
+ * tick and flush. */
 typedef struct Scroller {
 	Screen *screen;                        /* the owner's: its tick_ms is 100 while a finger scrolls */
 	double *off;                           /* the scroll (the owner's, in design units) */
@@ -311,25 +307,22 @@ void switch_pill(double x, double y, int on, int g);   /* SWITCH_W x SWITCH_H, t
 double text_tabs(int hot0, const char *const *labels, int n, int sel);
 /* N choices in one pill, SEL filled; choice i's hot is HOT0 + i (FONTS: each label's, NULL = SANS) */
 void segmented_pill(int hot0, double x, double y, double w, double h, const char **labels, const int *fonts, int n, int sel);
-/* an optional slot in every header, left of its right-hand button (the Kindle Basic 2024's Wi-Fi
- * icon; kapps leaves it off): header_extra_w design units wide, drawn by header_extra_draw; a tap
- * on it goes to header_extra_tap, not to the screen. header_extra_rect: where it was last drawn. */
+/* optional rightmost header slot (e.g. status/control-center shortcut): header_extra_w design units wide, drawn by
+ * header_extra_draw; taps invoke header_extra_tap instead of the screen. header_extra_rect returns its last rect. */
 enum { HOT_HEADER_EXTRA = 9003 };
 extern double header_extra_w;
 extern void (*header_extra_draw)(double x, double y, double w, double h);
 extern void (*header_extra_tap)(void);
 extern int (*header_extra_show)(void);   /* NULL = on every header; else only where it returns 1 */
-/* a full swipe up, from within HOME_EDGE_H of the bottom edge to within HOME_TOP_H of the top (the user, 2026-12-04:
- * "swipe up to go home", then: "a swipe up gesture 'must' extend from the bottom edge of the screen to the very top …
- * smaller swipes up act like normal"): ui_home's instead of the screen's, unless the top screen is an overlay or
- * no_home, or a keyboard is up (its swipe typing). ui_home returns 1 when it took it (0: the screen gets the swipe as
- * usual). ui_kb_up: the last full draw drew a keyboard (keyboard.c) */
+/* full-height swipe up from within HOME_EDGE_H of the bottom to within HOME_TOP_H of the top (shorter swipes behave
+ * normally): routed to ui_home unless the top screen is an overlay or sets .no_home, or a keyboard is visible
+ * (ui_kb_up). ui_home returns 1 if handled (0 passes the swipe to the screen). */
 #define HOME_EDGE_H 78.0   /* (~9 mm on the Basic: the watcher's edge over Amazon's UI, watch.c's BOTTOM_ZONE) */
 #define HOME_TOP_H 200.0   /* (the top fifth: lifted there; a scroll from the bottom stops short of it) */
 extern int (*ui_home)(void);
 extern int ui_kb_up;
 Rect header_extra_rect(void);
-/* a second slot, left of the first, the same way (the Kindle Basic 2024's Calendar: the sync arrows) */
+/* optional second header slot, immediately left of header_extra (e.g. Calendar's sync icon) */
 enum { HOT_HEADER_EXTRA2 = 9004 };
 extern double header_extra2_w;
 extern void (*header_extra2_draw)(double x, double y, double w, double h);
@@ -337,11 +330,10 @@ extern void (*header_extra2_tap)(void);
 extern int (*header_extra2_show)(void);
 Rect header_extra2_rect(void);
 double header_right_x(void);   /* the left edge of the last header's right-hand items (design units) */
-/* the header's left icon: ✕ where Back leaves the app (the hook says so; the Kindle Basic 2024's
- * apps), ‹ elsewhere. Only the icon highlights while pressed (a 64-unit circle around it). */
+/* header's left icon: ✕ when header_is_close() returns 1 (Back leaves the app), ‹ otherwise; press highlights a
+ * 64-unit circle around the icon */
 extern int (*header_is_close)(void);
-/* no ‹ or ✕ at all, and no Back to tap, while this says so (the credit chit's first screen: the user, 2026-11-12, "we
- * shouldn't be able to return to the kindle side") */
+/* when non-NULL and returning 1, omit the header's ‹/✕ icon and disable HOT_BACK */
 extern int (*header_no_back)(void);
 
 /* ---- timers & child processes ---------------------------------------------------- */
@@ -363,8 +355,7 @@ void stop_child(pid_t pid, int ms);              /* a helper child: SIGTERM, ≤
 
 /* ---- system ------------------------------------------------------------------------ */
 void logm(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-/* the logs kept for good, by month (sys.c; the CyberSlate sets logs_keep, Bitchit doesn't): nothing in logs/ trimmed,
- * last month's files in logs/YYYY-MM/ from the new month's first write */
+/* when non-zero, never trim logs/ and archive last month's files into logs/YYYY-MM/ on the new month's first write (sys.c) */
 extern int logs_keep;
 void logs_month(void);   /* before a log's line is written by anything but logm: the month's turn, if it has come */
 void logs_each(const char *name, const char *from, void (*fn)(const char *path, void *ctx), void *ctx);   /* NAME's

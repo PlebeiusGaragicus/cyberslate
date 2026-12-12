@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/debate-eval.py — 15-Scenario Adversarial Pedagogical Evaluation Runner for CyberSlate Debate
-(docs/research-debate-pedagogy.md Section 6).
+tools/debate-eval.py — 15-Scenario Adversarial Pedagogical Evaluation Runner for CyberSlate Debate.
 
 Runs scripted adversarial scenarios (lab/debate/eval-suite.json) through the EXACT production
 prompts, parsers, and deterministic guardrails of:

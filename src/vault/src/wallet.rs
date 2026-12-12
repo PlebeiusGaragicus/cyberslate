@@ -1,12 +1,12 @@
 //! Cashu ecash wallet engine built on CDK v0.18.3 (`WalletRepository` + pure-Rust `cdk-redb`).
 //!
 //! Security properties enforced here:
-//! - F4: Mint capability gate requires NUT-11 (P2PK), NUT-12 (DLEQ), NUT-07 (state), NUT-09 (restore),
+//! - Mint capability gate requires NUT-11 (P2PK), NUT-12 (DLEQ), NUT-07 (state), NUT-09 (restore),
 //!   and verifies every keyset ID against its keys (`KeySet::verify_id`).
-//! - F5: Deterministic NUT-13 P2PK lock keys (`m/129373'/10'/0'/0'/i`) derived from the wallet seed;
+//! - Deterministic NUT-13 P2PK lock keys (`m/129373'/10'/0'/0'/i`) derived from the wallet seed;
 //!   a pool of unused *public* keys lives in `public.json` so a locked vault can issue payment requests
 //!   and verify incoming coins offline.
-//! - K1: Offline receive (`check_locked_offline`) verifies mint allowlist, mint NUT-11/12 support,
+//! - Offline receive (`check_locked_offline`) verifies mint allowlist, mint NUT-11/12 support,
 //!   cached keyset + amount key, DLEQ signature, exact P2PK lock to our pubkey (no refund keys, no
 //!   locktime, no extra pubkeys, num_sigs == 1), coin count <= 64, payload <= 64 KB, and replay rejection.
 
@@ -73,7 +73,7 @@ pub fn validate_mint_url(url: &str) -> Result<MintUrl> {
     MintUrl::from_str(trimmed).map_err(|e| anyhow!("invalid mint URL: {e}"))
 }
 
-/// F4: Require NUT-11 (P2PK), NUT-12 (DLEQ), NUT-07 (state check), and NUT-09 (restore).
+/// Require NUT-11 (P2PK), NUT-12 (DLEQ), NUT-07 (state check), and NUT-09 (restore).
 pub fn verify_mint_capabilities(info: &MintInfo) -> Result<()> {
     if !info.nuts.nut11.supported {
         bail!("mint does not advertise NUT-11 (P2PK locks): unsafe for offline receive");
@@ -187,7 +187,7 @@ pub fn build_payment_request(
     }))
 }
 
-/// K1 + F4 + F5 offline verification of an incoming payment payload (JSON NUT-18 or cashu token).
+/// Offline verification of an incoming payment payload (JSON NUT-18 or cashu token).
 /// Works completely offline and EVEN WHILE THE VAULT IS LOCKED (uses only `PublicState`).
 pub fn check_locked_offline(
     public: &PublicState,
@@ -236,7 +236,7 @@ pub fn check_locked_offline(
         .get(&mint_key)
         .ok_or_else(|| anyhow!("these coins are from another mint ({mint_key})"))?;
 
-    // F4: Never accept offline coins from a mint that doesn't enforce NUT-11 & NUT-12.
+    // Never accept offline coins from a mint that doesn't enforce NUT-11 & NUT-12.
     if !cached_mint.nut11 || !cached_mint.nut12 {
         bail!("mint does not enforce NUT-11/NUT-12 locks");
     }
@@ -492,7 +492,7 @@ impl UnlockedWallet {
         Ok(keys)
     }
 
-    /// Add (or refresh) a mint after fetching its MintInfo and verifying F4 capabilities + NUT-02 keyset IDs.
+    /// Add (or refresh) a mint after fetching its MintInfo and verifying required capabilities + NUT-02 keyset IDs.
     pub async fn add_and_verify_mint(
         &self,
         mint_url: &str,
@@ -553,7 +553,7 @@ impl UnlockedWallet {
         Ok(cached)
     }
 
-    /// Multi-mint summary including advisory cap warning (proposal §15 Q3).
+    /// Multi-mint summary including advisory cap warning.
     pub async fn summary(&self, secrets: &SecretState, public: &PublicState) -> Result<Value> {
         let mut total_balance = 0u64;
         let mut total_out = 0u64;
@@ -775,7 +775,7 @@ impl UnlockedWallet {
                     claimed_sats = claimed_sats.saturating_add(u64::from(n));
                 }
                 Err(e) if e.to_string().to_lowercase().contains("spent") => {
-                    // Already claimed previously — drop from inbox.
+                    // Already claimed — drop from inbox.
                 }
                 Err(_) => {
                     remaining.push(entry);

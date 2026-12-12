@@ -1,10 +1,10 @@
-/* agenttools.h — the Agent's abilities for its own (C) screens: the web, views, the calendar's two tools.
- * agenttools.c says how each is done. */
+/* agenttools.h — the Agent's abilities for its own (C) screens: web, views, and calendar & to-do tools.
+ * agenttools.c implements each tool. */
 #ifndef AGENTTOOLS_H
 #define AGENTTOOLS_H
 #include <stddef.h>
 
-#define AGENT_VIEW_W 682.0   /* a view's width as a chat draws it (app_bookchat.c's text column), design units */
+#define AGENT_VIEW_W 682.0   /* a view's width as a chat draws it (agent_chat.c's text column), design units */
 
 enum { AT_WEB = 1, AT_CAL = 2, AT_VIEWS = 4, AT_ALL = 7 };   /* the sets of abilities (Web, To-do & calendar, Generative UI) */
 /* the tools of SETS as a "tools" array (malloc'd; NULL: none): Claude's shape or chat completions'; VOICE: a call's
@@ -26,7 +26,7 @@ const char *agent_view_file(const char *url, int *w, int *h);                /* 
 typedef struct {
 	char head[140];   /* the question ("Add this to your To-do list?") */
 	char yes[24], no[24];
-	char card[600];   /* as app_butler.c's card: "todo\tTITLE\tWHEN" | "event\tTITLE\tYYYY-MM-DD\tHH:MM" */
+	char card[600];   /* as agent_call.c's card: "todo\tTITLE\tWHEN" | "event\tTITLE\tYYYY-MM-DD\tHH:MM" */
 	char what[400];   /* in words, for the model */
 	char done[400];   /* what the model is told once it is done */
 	char *inbox;
@@ -34,6 +34,6 @@ typedef struct {
 } AgentNote;
 int agent_note(const char *name, const char *args, AgentNote *n);
 void agent_note_do(AgentNote *n);
-void agent_call_note_card(const char *card, double y, double w);   /* app_butler.c: the sticky note, the invitation */
+void agent_call_note_card(const char *card, double y, double w);   /* agent_call.c: the sticky note, the invitation */
 int agent_tool_main(int argc, char **argv);                                  /* `rossini agent-tool NAME ARGS [SKILLS_FILE]` */
 #endif

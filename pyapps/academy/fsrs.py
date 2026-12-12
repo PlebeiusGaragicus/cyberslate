@@ -1,10 +1,9 @@
 """
-fsrs.py — Deterministic FSRS spaced-repetition scheduler & review deck for the Academy (2026-12-09).
+fsrs.py — Deterministic FSRS spaced-repetition scheduler & review deck for the Academy.
 
-Keeps all forgetting-curve math in deterministic Python code (never in an LLM prompt; see
-docs/research-ai-tutor-pedagogy.md). Implements core FSRS-4.5 / FSRS-5 scheduling (stability, difficulty,
-retrievability, reps, lapses, due epoch) with zero third-party dependencies so it runs identically on the Kindle's
-CPython 3.14 and on the Mac.
+Keeps all forgetting-curve math in deterministic Python code (never in an LLM prompt). Implements core
+FSRS-4.5 / FSRS-5 scheduling (stability, difficulty, retrievability, reps, lapses, due epoch) with zero
+third-party dependencies so it runs identically on the Kindle's CPython 3.14 and on the Mac.
 
 Ratings: 1 = Again, 2 = Hard, 3 = Good, 4 = Easy.
 """
@@ -151,7 +150,7 @@ class ReviewDeck:
             pass
 
     def enroll_artifact(self, art: dict, now: "float | None" = None) -> int:
-        """Enroll retrieval cards from a finished lesson (uses v2 retrieval[] if present, else socrates[])."""
+        """Enroll retrieval cards from a finished lesson (uses retrieval[] if present, else socrates[])."""
         t = time.time() if now is None else float(now)
         aid = art["id"]
         title = art.get("title", aid)

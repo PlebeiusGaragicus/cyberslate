@@ -1,6 +1,6 @@
 /*
- * speak.h — a voice for text that isn't a book (BookChat's replies read aloud, the Kindle Basic 2024, 2026-11-08):
- * reader_tts_cmd (rossini-tts, Joanna) run with pipes, as the Reader's Listen runs it, with sentences queued.
+ * speak.h — a voice for text that isn't a book (such as BookChat's replies read aloud):
+ * reader_tts_cmd (rossini-tts) run with pipes, as the Reader's Listen runs it, with sentences queued.
  * One voice at a time; without reader_tts_cmd nothing here does anything.
  */
 #ifndef KAPPS_SPEAK_H
@@ -20,11 +20,11 @@ int speak_last_id(void);                 /* the id the last speak_say got (ids g
 int speak_started(void);                 /* the id of the sentence the voice started last (0: none yet) */
 int speak_word(int *at);                 /* the last word heard: its sentence's id (returned) and *AT its byte offset in it */
 void speak_watch(void (*fn)(void));      /* FN after the voice program's lines are read and when it ends (pyapp.c: an app's speak) */
-/* the voice (2026-11-14): "kindle:joanna" (the default), "kindle:salli", or a Studio voice's id with the Studio's URL, key
+/* the voice: "kindle:joanna" (the default), "kindle:salli", or a Studio voice's id with the Studio's URL, key
  * and a folder for its audio (cleared each time the program starts); without them a Studio id is said by the Kindle's
  * own. A change stops what's being said: the next sentence starts the program again */
 void speak_voice(const char *id, const char *url, const char *key, const char *dir);
-/* app_reader.c's (2026-11-14): Read Along's voice picker for another app (TITLE, CUR chosen; the Kindle's own voices first,
+/* app_reader.c's: Read Along's voice picker for another app (TITLE, CUR chosen; the Kindle's own voices first,
  * the Studio's if its key is here; a tap calls CHOSE(id)), the Studio's URL and key (0: none here), a voice's name */
 void voice_pick(const char *title, const char *cur, void (*chose)(const char *id));
 void voice_pick_studio(const char *title, const char *cur, void (*chose)(const char *id));   /* the Studio's voices only */

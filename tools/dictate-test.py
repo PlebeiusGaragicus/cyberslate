@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
 tools/dictate-test.py — the keyboard's dictation on the Mac by taps (dictate.c), the recorder and ABVStudio's
-transcription stood in for. The user's two reports of 2026-11-30 (13:41, 13:43): dictation went on after the text it
-was started in was closed, and its words were dumped into the next one.
+transcription stood in for:
   the microphone key: a card over the screen (Listening…, Done, Cancel);
-  under the card nothing can be tapped: the header's ‹ doesn't close the note while it listens;
+  under the card nothing can be tapped: the header's ‹ doesn't close the note while it listens, so dictation cannot
+  continue after its target closes or dump words into the next text;
   the card's Done: the words go into the note, the card gone;
   Cancel while it listens: nothing goes in, the card gone, the note still open;
-  the voice on its plate (2026-12-02): while it listens the recorder's `wave` lines move the rays, their square alone
-  refreshed in A2 (the touch recorder's `upd` lines); when the listening ends, the whole screen flashes once;
-  the power button while it listens (2026-12-02): dictation ends with nothing typed, no card left behind;
-  a headset connecting or leaving while the keyboard is up (2026-12-05): the keyboard drawn again, the key with it.
+  the voice on its plate: while it listens the recorder's `wave` lines move the rays, their square alone refreshed in
+  A2 (the touch recorder's `upd` lines); when the listening ends, the whole screen flashes once;
+  the power button while it listens: dictation ends with nothing typed, no card left behind;
+  a headset connecting or leaving while the keyboard is up: the keyboard is drawn again, the key with it.
 Usage: python3 -I tools/dictate-test.py [BUILD_DIR/rossini-host] [SHOTS_DIR]
 """
 import http.server, os, shutil, sys, tempfile, threading
@@ -87,8 +87,7 @@ check("Cancel: nothing sent", asked["n"] == 1 and s.logged("dictate: cancelled")
 s.tap(*DONE, wait=1.0)
 with open(f"{s.home}/journal/journal.jsonl") as f: last = f.read().strip().split("\n")[-1]
 check("…and the note is as it was typed", '"text":"Kept"' in last)
-# the power button while it listens (the user, 2026-12-02: the shortcuts, a screenshot and a ticket came over the
-# dictation, its words went into the ticket and its card was stuck in Journal): dictation ends there, nothing typed
+# the power button while it listens: dictation ends at once with nothing typed and no card left behind
 def power(wait=0.9): s._line("powerkey 1 0 0 0"); s.wait(wait)
 s.wait(1.6)                              # (the note's "Saved" toast goes by itself)
 s.tap(*NEW, wait=1.0)
@@ -112,9 +111,8 @@ check("…and the note has what was typed, nothing dictated",   # (the microphon
 if not all(ok): print(s.logtext()[-1500:])
 s.close()
 
-# a headset connects while the keyboard is up (the user's ticket, 2026-12-05 16:37: "it didn't refresh the keyboard to
-# show that button once the Bluetooth headset was connected. It only appeared when I touched where the button should
-# have been"): the keyboard is drawn again at once with its microphone key; and drawn again without it when it goes
+# a headset connects while the keyboard is up: the keyboard is drawn again at once with its microphone key, and drawn
+# again without it when the headset disconnects
 hs = f"{tmp}/headset"
 with open(hs, "w") as f: f.write("60 100 0 6\n")
 s = drive.Slate("journal", host=host, env={"KAPPS_HEADSET": "@" + hs, "ROSSINI_MIC_CMD": f"{tmp}/mic",

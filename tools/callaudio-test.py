@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-tools/callaudio-test.py — the headset's call audio coders on the Mac (2026-11-30): rossini/src/helpers/cvsd.c and
+tools/callaudio-test.py — the headset's call audio coders on the Mac: rossini/src/helpers/cvsd.c and
 msbc.c, built here with cc and run on made-up sound and on captures from the Basic (recon/bt-mic/).
   1. CVSD: a tone through the encoder and back; the encoder writes a byte's lowest bit first (Bluetooth's order: read
      that way its bits run on across a byte's edge nearly as they do inside one; read the other way they don't).
-  2. CVSD: a capture of 2026-11-28 decodes to sound that stops at 4 kHz, as an 8 kHz codec's must (the wrong bit order
-     smears it past).
-  3. mSBC: a tone through the encoder and back; a capture of 2026-11-30 decodes with few frames concealed; a stream
+  2. CVSD: a narrowband device capture decodes to sound that stops at 4 kHz, as an 8 kHz codec's must (the wrong bit
+     order smears it past).
+  3. mSBC: a tone through the encoder and back; a wideband device capture decodes with few frames concealed; a stream
      that slips by some bytes is followed; a frame marked bad or broken is concealed, the length kept.
 mSBC needs BlueZ's libsbc in BUILD_DIR/sbc-2.0 (tools/build-rossini.sh fetches it with the Kindle's build); without it
 those checks say so and pass.

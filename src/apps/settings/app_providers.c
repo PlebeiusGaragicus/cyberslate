@@ -1,7 +1,6 @@
 /*
- * app_providers.c — Settings › Providers (2026-12-05, the user: "a Provider screen where we can see details for our
- * ABVStudio server"; "Our self-hosted server will handle **all** the AI needs of the device"): where the slate's AI
- * goes, to read. Nothing is typed here: addresses and keys are set in Web Config (or over SSH).
+ * app_providers.c — Settings › Providers: read-only view of the slate's AI endpoints and status. Addresses and keys
+ * are configured in Web Config or over SSH.
  *
  *   YOUR AI SERVER   ABVStudio, self-hosted: its address (llm.env's LLM_URL, the host), its key (the last 4), whether
  *                    it answers (GET ORIGIN/health, no key sent: ABVStudio bans an address after five refused keys;

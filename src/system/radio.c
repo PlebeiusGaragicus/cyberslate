@@ -1,34 +1,28 @@
 /*
- * radio.c — the radio modes, the CyberSlate's (2026-11-21, docs/plan-power.md step 3; tickets #70, #31, #55). The user:
- *   Boondocking: "I am Boondocking and will be away from Wi-Fi for one week but I want to use Bluetooth … when we are
- *     Boondocking … we just want to use the app off-line": Wi-Fi stays off no matter what. Bluetooth works.
- *   No emissions: "absolutely never turns on the radios. No electronic emissions": Wi-Fi and Bluetooth both held off.
- * Both hold until the user's own tap on the same switch, through sleeps and restarts: the mode is a file,
- * config/radio.conf (`mode=boondocking|no-emissions`, `since=EPOCH`; absent or empty: neither), read again when it
- * changes, by every process and by the shell (sshd.sh and hostnet.sh refuse to start in either). A value no one knows
- * counts as No emissions (closed, not open).
+ * radio.c — CyberSlate radio modes and idle Bluetooth auto-off:
+ *   Boondocking   Wi-Fi stays off no matter what; Bluetooth works normally (for offline use with headphones).
+ *   No emissions  both Wi-Fi and Bluetooth are held off unconditionally.
+ * Both modes persist across sleeps and restarts until toggled off: stored in config/radio.conf
+ * (`mode=boondocking|no-emissions`, `since=EPOCH`; absent or empty = normal), reloaded on mtime change by every
+ * process and by shell scripts (sshd.sh and hostnet.sh refuse to start in either mode). Any unknown value fails closed
+ * as No emissions.
  *
- * THE GATES. Every place that turns a radio on asks radio_hold_hook first (wifi.c's wifi_mode_held/bt_mode_held: the
- * Wi-Fi tile, the header's icon, an app's need, Wi-Fi's screens, SSH's button, the sleep screen's syncs (no wake for
- * them at all: sleepscreen.c wakes), the wake's put-back, Bluetooth's switch and Listen's Connect). Bitchit leaves the
- * hook NULL: nothing held.
+ * THE GATES. Every radio turn-on path checks radio_hold_hook first (wifi.c's wifi_mode_held/bt_mode_held: Wi-Fi tile,
+ * header icon, app needs, Wi-Fi screens, SSH button, sleep-screen syncs, wake restore, Bluetooth switch, and Listen's
+ * Connect).
  *
- * THE GUARD (radio_guard_start, a child of the watcher, up from boot when Start up is Apps, else from the first app):
- * anything that turns a radio on anyway (Amazon's side, a restart, a path we missed) is turned off again at once and
- * logged with what was up then (logs/radio.txt). It waits on cmd's wirelessEnableChanged and btfd's BTstateChanged,
- * and looks once a minute whatever comes (the safety net; a restart: at its start).
- * Bluetooth off by itself (#55, the user: "turn Bluetooth off if not connected to a device in 15 minutes"): on with
- * nothing connected for config/radio.conf `bt_idle_min` (15; 0: never), awake, the Bluetooth screen not in front, no
- * Bitchat helper: off, logged. On again by its tile, its screen, Listen's Connect.
- * "Nothing connected" is btfd's BTstate 1 AND no headset our own stack has for calls (2026-12-03,
- * docs/proposal-headset-start.md task 1): btfd counts the music's link alone and ends that one itself after 20 min
- * with nothing playing, so 35 min after the last sound Bluetooth went off under a headset that was still connected
- * for calls, and its voice button and dictation did nothing until Bluetooth was turned on by hand (seven times in
- * three days). The user took what it costs: Bluetooth stays on for as long as that headset is on and near.
+ * THE GUARD (radio_guard_start, child of the watcher): turns back off and logs (logs/radio.txt) any radio enabled by
+ * Amazon's UI, a restart, or a missed path. Listens to cmd wirelessEnableChanged and btfd BTstateChanged, plus a
+ * 1-minute safety poll.
+ * Idle Bluetooth auto-off: disables Bluetooth after config/radio.conf `bt_idle_min` (default 15; 0 disables) while
+ * awake, not on the Bluetooth screen, no Bitchat helper running, and nothing connected. "Nothing connected" requires
+ * both btfd BTstate 1 AND no headset connected for calls on our stack: btfd tracks only the A2DP music link and drops
+ * it after 20 min of silence, so checking BTstate alone would kill Bluetooth while a headset is still connected for
+ * HFP calls, dictation, and the voice button.
  *
- * Starting a mode: the file first (the guard reads it before the radio's events come), SSH stopped, Wi-Fi off (keeping
- * Bluetooth in Boondocking; not in No emissions), Bluetooth off (No emissions: the sound stops with it, the Basic's
- * audio is Bluetooth only). Ending one turns nothing on; the next sync, need or tap does.
+ * Entering a mode writes radio.conf first (so the guard sees it before radio events arrive), stops SSH, turns Wi-Fi
+ * off (keeping Bluetooth in Boondocking; turning Bluetooth off too in No emissions, which stops audio since audio on
+ * the Basic is Bluetooth-only). Leaving a mode turns nothing on; the next sync, need, or tap does.
  */
 #include <dirent.h>
 #include <poll.h>
@@ -72,7 +66,7 @@ long radio_mode_since(void) {
 	conf(p, sizeof(p));
 	return cfg_int(p, "since", 0);
 }
-/* the user's tap (the control center's Boondocking, Utilities › Power's two switches): M on, or off (RADIO_NORMAL) */
+/* Switch radio mode from the control center's Boondocking tile or Settings › Power: enable M, or return to RADIO_NORMAL */
 void radio_mode_set(int m, const char *who) {
 	char p[600], t[24];
 	int was = radio_mode();
@@ -142,7 +136,7 @@ static void look(const char *why) {
 		logm("radio: Bluetooth came on in No emissions (%s): off again; up then: %s", why, up);
 		run_bg("lipc-set-prop com.lab126.btfd BTenable 0:6 2>/dev/null");
 	}
-	/* #55: on with nothing connected, too long */
+	/* auto-disable Bluetooth after bt_idle_min with nothing connected */
 	int im = idle_min();
 	char f[32] = "";
 	if (read_file("/tmp/rossini-front", f, sizeof(f)) > 0) f[strcspn(f, " \n")] = 0;

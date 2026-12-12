@@ -1,5 +1,5 @@
 """
-today.py — Today (app_today.c until 2026-11-30, drawn the same): the sleep screen's face (App(sleep=Face): drawn once
+today.py — Today: the sleep screen's face (App(sleep=Face): drawn once
 as the Kindle goes to sleep and at its wakes) and the same page in the app's window (calendar:today; a swipe up
 closes it).
 
@@ -11,7 +11,7 @@ The top: the day, and the date on the right (no time: it doesn't tick while asle
                  from the top of the Sleep block in the hours' free space, or one card "TODO  title · title…  ×N".
   DO TODAY       the open ASAP to-dos in the list's order: a square (a star if it's one of today's), the title and
                  its due label, as fit.
-The look (the user, 2026-11-07): a HUD. A frame with cut corners (the battery on its bottom edge), the day in capitals
+The look: a HUD. A frame with cut corners (the battery on its bottom edge), the day in capitals
 over a rule that ends in hatching, centred headings between bracketed rules, 24-hour times in mono.
 """
 import math

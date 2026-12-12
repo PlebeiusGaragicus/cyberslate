@@ -1,5 +1,5 @@
 /*
- * pod.c — Podcasts' shows and episodes (2026-11-08): see pod.h. The files are tab-separated lines (tabs and line breaks
+ * pod.c — Podcasts' shows and episodes: see pod.h. The files are tab-separated lines (tabs and line breaks
  * in a title become spaces); a notes line keeps its paragraphs as \x1e. `pod-feed` (a child, after curl) reads an RSS
  * feed with the Reader's forgiving XML parser: the channel's title, author (itunes:author) and artwork (itunes:image,
  * else image/url); each item's guid, title, pubDate (RFC 822, or ISO 8601), enclosure (url, length), itunes:duration
@@ -193,8 +193,8 @@ void pod_free(Pods *p) {
 	free(p->s);
 	memset(p, 0, sizeof(*p));
 }
-/* the places only (state.tsv, saved.txt): what changes while something plays. The player saves its place every 10 s:
- * until 2026-11-15 that rewrote shows.tsv too, three files each time */
+/* the places only (state.tsv, saved.txt): what changes while something plays. Called every 10 s while playing, so
+ * shows.tsv isn't rewritten on each save */
 void pod_save_state(const Pods *p) {
 	char tmp[1200], b[64];
 	FILE *f = open_tmp("state.tsv", tmp, sizeof(tmp));
@@ -463,9 +463,8 @@ static int by_pub(const void *a, const void *b) {
 	long x = ((const Item *)a)->e.pub, y = ((const Item *)b)->e.pub;
 	return (x < y) - (x > y);
 }
-/* `pod-art DL DST BIG SMALL_PX BIG_PX` (a child of the app, after curl; 2026-11-15: the app's own loop decoded the
- * feed's artwork, often 1400–3000 px square, and wrote both JPEGs, a freeze a show): DL decoded no larger than BIG_PX,
- * saved grey as BIG, and fitted into SMALL_PX as DST. 0: both written */
+/* `pod-art DL DST BIG SMALL_PX BIG_PX` (run in a child after curl so decoding 1400–3000 px feed artwork doesn't stall
+ * the UI loop): DL decoded no larger than BIG_PX, saved grey as BIG, and fitted into SMALL_PX as DST. 0: both written */
 int pod_art_main(int argc, char **argv) {
 	if (argc < 7) return 2;
 	int sp = atoi(argv[5]), bp = atoi(argv[6]);
@@ -480,7 +479,7 @@ int pod_art_main(int argc, char **argv) {
 }
 int pod_feed_main(int argc, char **argv) {
 	if (argc < 4) { fprintf(stderr, "usage: pod-feed SHOWID FILE\n"); return 2; }
-	alarm(60);   /* (a feed that never ends parsing mustn't hold the checks up: the stray-quote hang of 2026-11-08) */
+	alarm(60);   /* (a malformed feed that hangs the parser mustn't hold the checks up) */
 	const char *sid = argv[2];
 	FILE *in = fopen(argv[3], "rb");
 	if (!in) { printf("err the feed didn't download\n"); return 1; }

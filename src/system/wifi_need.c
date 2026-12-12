@@ -1,25 +1,22 @@
 /*
- * wifi_need.c — when the CyberSlate's Wi-Fi is on (2026-11-14, docs/plan-smart-wifi.md; vibe code ticket #13). The
- * user: "I'd like to go on a walk with just bluetooth running and keep wifi off.. but if wifi keeps turning on as I use
- * my cyberslate then it defeats the purpose… balance wifi turning on smartly in order to sync … with battery savings".
- * Until then (wifi.c, 2026-11-01) any app that wanted the internet turned it on for the whole session.
+ * wifi_need.c — demand-based Wi-Fi management for CyberSlate.
  *
- * Wi-Fi is on only while something NEEDS it; when nothing has for its linger, it goes off (wifi_off: airplane mode,
- * Bluetooth turned on again if it was on). Needs:
- *   the app in front, if it lives on the internet (Apps' table's `net`: the Bot, White Noise, Papers, Quizme,
- *     Storytime, Photos): while it's in front, and LINGER_APP (5 min: the user's number for the Bot) after;
- *   a sync (statusrow.c): while it runs, LINGER_SYNC after (Podcasts' downloads it started keep it: below);
- *   Podcasts fetching (a feed, artwork, an episode): while it does, a minute after;
- *   an app's own ask (wifi_auto_on: Bitcoin's stale numbers, Hotspot Hunt, Add audiobooks…): LINGER_APP;
- *   the user's own on (the control center's switch, Wi-Fi's, the header's icon): USER_ON;
- *   on by something else (as we start, Amazon's side, a wake): GRACE before it counts as idle.
- * Never off while SSH is on (development: the user), while sound plays (the headphones would drop for ~6 s: it waits
- * for a pause), or while asleep (shell.c's own cut and wake handle the radios then).
- * HELD OFF: the user's own off (config/wifi.conf hold=1) holds until their own on: nothing automatic turns it on (a
- * need is noted, Wi-Fi stays off); what the user taps for themselves (a sync, a download, a search) still does,
- * and the hold stays. The sleep screen's four syncs still connect briefly (the user: "yes, briefly"; sleepscreen.c).
- * The user's off stops SSH too, and a wake doesn't start it again while held (sshd.sh start turns Wi-Fi on; ticket
- * #64, 2026-11-16); SSH started by the user's own tap still is.
+ * Wi-Fi stays on only while something needs it; once all needs and linger timers expire, wifi_off turns Wi-Fi off
+ * (entering airplane mode and restoring Bluetooth if it was on). Needs:
+ *   foreground networked app (Apps table's `net`: Bot, White Noise, Papers, Quizme, Storytime, Photos): while open,
+ *     plus LINGER_APP (5 min) after;
+ *   sync (statusrow.c): while running, plus LINGER_SYNC after (Podcasts downloads keep their own need below);
+ *   Podcasts fetching (feed, artwork, episode): while active, plus 1 min after;
+ *   app request (wifi_auto_on: stale Bitcoin data, Hotspot Hunt, Add audiobooks…): LINGER_APP;
+ *   manual turn-on (control center switch, Wi-Fi screen, header icon): USER_ON (15 min);
+ *   already on externally (startup, Amazon's UI, wake): GRACE (10 min) before counting as idle.
+ * Never turns Wi-Fi off while SSH is running, while audio/calls/recordings are active (dropping Wi-Fi interrupts
+ * Bluetooth for ~6 s and cuts BT SCO audio), or while asleep (shell.c manages radios across sleep).
+ *
+ * Manual hold-off (`config/wifi.conf hold=1`): turning Wi-Fi off manually suppresses automatic turn-ons until turned
+ * back on manually (automatic needs are still recorded, but Wi-Fi stays off). Explicit manual actions (sync, download,
+ * search) and brief sleep-screen syncs (sleepscreen.c) still connect while keeping the hold. Turning Wi-Fi off
+ * manually also stops SSH and prevents wake-time SSH restart while held (manual SSH start still works).
  */
 #include <signal.h>
 #include <stdio.h>
@@ -82,7 +79,7 @@ static Need *slot(const char *who) {
 }
 static void turn_on(const char *who, int user) {
 	if (wifi_radio() == 1) return;
-	if (wifi_mode_held()) {   /* (Boondocking, No emissions: no one's need, not even the user's tap: radio.c) */
+	if (wifi_mode_held()) {   /* Boondocking / No emissions block all Wi-Fi turn-ons, including manual taps (radio.c) */
 		static double said;
 		if (now_ms() - said > 60000) said = now_ms(), logm("wifi: %s would use it, but %s holds it off", who, wifi_mode_held());
 		return;
@@ -127,7 +124,7 @@ static const char *needed(void) {   /* the first need still standing, NULL none 
 static int sound(void) {
 	return ab_state() == 1 || reader_listen_state() == 1 || speak_busy() || pinknoise_playing() ||
 	       call_busy() || (pyapp_sound_busy() & 1);
-}   /* (Pink Noise since 2026-11-21, voice calls & live recordings since 2026-12-10: Wi-Fi off cuts BT SCO audio and kills the session) */
+}   /* includes Pink Noise, voice calls, and live recordings: Wi-Fi off cuts BT SCO audio and kills the session */
 static int ssh_up(void) {
 	char b[32];
 	return read_file("/var/run/kssh.pid", b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0;
@@ -141,8 +138,8 @@ static void user_switch(int on) {   /* (the control center's switch, Wi-Fi's, th
 		hold(1);
 		for (int i = 0; i < nn; i++) nd[i].open = 0, nd[i].until = 0;   /* (nothing left wanting it back) */
 		live[0] = 0, off_at = now_ms();
-		if (ssh_up()) {   /* (ticket #64, the user: "SSH should go off if Wi-Fi turned off": useless without it, and
-				     its keep-awake hold stops the Kindle sleeping by itself; a plain stop isn't back at the wake) */
+		if (ssh_up()) {   /* stop SSH when Wi-Fi is turned off: unusable without Wi-Fi, and its keep-awake hold
+				     would prevent idle sleep; a plain stop is not restarted on wake */
 			logm("wifi: off by the user: SSH stopped too");
 			run_bg("sh /mnt/us/sshd/sshd.sh stop > /dev/null 2>&1");
 		}

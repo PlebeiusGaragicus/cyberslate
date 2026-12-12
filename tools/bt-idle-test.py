@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/bt-idle-test.py — Bluetooth off by itself, and not under a headset that is connected for calls (radio.c's guard,
-docs/proposal-headset-start.md task 1, 2026-12-03), on the Mac: `rossini-host radio-look SECONDS` runs the guard's
+tools/bt-idle-test.py — Bluetooth off by itself, and not under a headset that is connected for calls (radio.c's guard),
+on the Mac: `rossini-host radio-look SECONDS` runs the guard's
 look once a second with btfd stood in for (lipc-get-prop: BTstate 1, "on, nothing connected", as btfd says once it
 has ended the music's link; lipc-set-prop: its arguments kept) and the wait given in seconds (ROSSINI_BT_IDLE_S).
   nothing connected: BTenable 0 asked once the wait is over, and said;

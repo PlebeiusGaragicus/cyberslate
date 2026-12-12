@@ -1,8 +1,8 @@
 /*
- * call.h — a spoken call through the headset, for whoever starts one (call.c; docs/proposal-debate.md).
+ * call.h — a spoken call through the headset, for whoever starts one (call.c).
  * One call at a time on the slate. With Claude: the caller says who Claude is and what the call is for (prompt),
  * what it can do (tools) and gets every line of the call back; rossini-butler does the audio, the ears, the voice and
- * the turns. With one of ABVStudio's voices (`contact`, 2026-12-01, docs/proposal-duplex-call.md): a full-duplex
+ * the turns. With one of ABVStudio's voices (`contact`): a full-duplex
  * speech model answers, listening and talking at once; rossini-duplex carries the sound both ways. No prompt, no
  * tools, nothing typed: the Studio knows the contact.
  */

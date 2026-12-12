@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/vibe-try.py — the Vibe code app writing an app, on the Mac, by the real models (2026-11-30,
-docs/proposal-vibe-apps.md step 6: "the same request run by Qwen Flash-Next and by Opus 5.5 … each kept with its turns,
-tokens and time").
+tools/vibe-try.py — run the Vibe code app on the Mac against real models, keeping each run's generated app, turns,
+tokens, and timing.
 
     python3 -I tools/vibe-try.py OUT_DIR MODEL NAME "what it should do" ["its icon"] [--host BUILD_DIR/rossini-host] [--shots N]
                                  [--effort auto|none|low|medium|high]     (the Vibe code app's setting Thinking; auto)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/reader-test.py — kit.ArticleScreen, the SDK's reader for long texts (2026-12-03; docs/proposal-article-reader.md),
+tools/reader-test.py — kit.ArticleScreen, the SDK's reader for long texts,
 on the Mac build by real taps, in a probe app of its own (a KAPPS_DIR of the test's: fonts, py, skills linked):
   pages: each page's words (app.rich_text) hold every paragraph once and in order; the right half / a swipe left the
     next, the left half / a swipe right the one before; the place kept under its key (.reader.json) and found again
@@ -243,7 +243,7 @@ s.tap(40, 44, wait=1.0)
 pr = jload(f"{s.home}/readprobe/progress.json", {})
 check("ArticleScreen.progress for a list's row", pr == {"started": True, "page": n - 1, "pages": n, "done": True}, pr)
 
-# an essay past 64 KB: its last page drawn (rossini held a string of an op to 64 KB until 2026-12-03)
+# an essay past 64 KB: its last page drawn (op strings must not be capped at 64 KB)
 s.tap(379, 800, wait=3.0)
 big = ((jload(f"{s.home}/readprobe/.reader.json", {}) or {}).get("at") or {}).get("big") or {}
 s.tap(*FOOT, wait=1.5); s.tap(471, 44, wait=1.0)

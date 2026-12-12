@@ -8,7 +8,7 @@
  * RRULE (FREQ DAILY/WEEKLY/MONTHLY/YEARLY with INTERVAL, COUNT, UNTIL, BYDAY,
  * BYMONTHDAY, BYMONTH, WKST), EXDATE, RECURRENCE-ID overrides and cancelled
  * events. Floating times and dates are in the local zone (env TZ).
- * (The To-do's VTODOs are its own since 2026-11-29: pyapps/todo/caldav.py.)
+ * (To-do handles its own VTODOs in pyapps/todo/caldav.py.)
  */
 #ifndef KAPPS_ICAL_H
 #define KAPPS_ICAL_H

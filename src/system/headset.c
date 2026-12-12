@@ -1,7 +1,5 @@
 /*
- * headset.c — the Bluetooth headset, as our own stack tells it (2026-11-30; the user: "do the battery reading and put
- * it in the control center. Also, let's add a volume control to control center", then "replace the volume control we
- * currently have in our players with a true headset control group").
+ * headset.c — Bluetooth headset state, volume/ANC control, and control center row via our Bluetooth stack.
  *
  * rossini-hfp.so (helpers/rossini_hfp.c, inside our btmanagerd) keeps /var/tmp/rossini-hfp.state: the headset's
  * battery (Apple's accessory report over Hands-Free, tens of a percent), its own volume for music (AVRCP's absolute
@@ -10,10 +8,9 @@
  * and the control center's row is drawn (status.c's status_head, set by cyberslate.c):
  *     (its picture)  NAME                          − ▁▂▃▅▆ +
  *                    Battery 80 %
- * A headset that doesn't tell its volume has no − +; nothing connected (or Amazon's stack: ours off, or the Oasis):
- * grey headphones, "No headphones", and Bluetooth off or "Not connected" (the row is always there since 2026-12-05).
- * The players' volume pill is this volume too when the headset tells it (player_ui.c: player_vol_*), their own gain
- * otherwise.
+ * A headset that doesn't tell its volume has no − +; when nothing is connected (or on Amazon's stack), the row still
+ * shows grey headphones, "No headphones", and "Bluetooth is off" or "Not connected". The players' volume pill controls
+ * this headset volume when available (player_ui.c: player_vol_*), falling back to software gain otherwise.
  *
  * Its events (the shell's watcher child, prog_watch_main → headset_watch_main: inotify on rossini-hfp's log, no
  * polling) come as `headset N` to headset_event: 1 something changed (redraw what shows it), 2 the headset's
@@ -150,15 +147,12 @@ void headset_event(int what) {
 }
 
 /* ---- the control center's row --------------------------------------------------------------------------------- */
-/* always shown (the user, 2026-12-05: "The headphones row in the control center should always show - even with nothing
- * connected"): with nothing connected, grey headphones and why (Bluetooth off, or nothing connected) */
+/* always shown in the control center; when disconnected it shows grey headphones and why */
 static int row_shown(void) { return 1; }
 static int row_on(void) { hs_read(); return hs_vol >= 0 || hs_batt >= 0 || hs_calls || (bt_state() == 2 && bt_name()[0]); }
 static double row_height(void) { return row_on() && hs_anc >= 0 ? 166.0 : 96.0; }
-/* What it is, as a picture (the user, 2026-11-30: "instead of 'Mic ready' we can show a headset icon vs headsets without
- * mics get the current headphone icon.. devices that are 'speakers' can have a speaker icon"): a speaker for what calls
- * itself a loudspeaker, portable audio, car audio or hi-fi (Bluetooth's device class); headphones with a microphone on
- * a boom when it is connected for calls; headphones otherwise */
+/* Icon by Bluetooth device class: speaker for loudspeaker/portable/car/hi-fi, headphones with a boom mic when
+ * connected for calls, plain headphones otherwise */
 static void icon_headphones(double cx, double cy, double s, int g, int mic) {
 	double r = s * 0.36;
 	Rect old = current_clip();
@@ -202,7 +196,7 @@ static void row_draw(double x, double y, double w, double h, int hot0) {
 	if (is_speaker()) icon_speaker(x + 40, cy - 2, 62, BLACK);
 	else icon_headphones(x + 40, cy - (hs_calls ? 6 : 2), 62, BLACK, hs_calls);
 	snprintf(name, sizeof(name), "%s", bt_name()[0] ? bt_name() : is_speaker() ? "Speaker" : "Headphones");
-	hot_plain(hot0 + 2, x, y, w - vw - (vw ? 12 : 0), top_h);   /* (the row itself: a tap on it does nothing, and doesn't close the panel: ticket #92) */
+	hot_plain(hot0 + 2, x, y, w - vw - (vw ? 12 : 0), top_h);   /* absorb taps on the row so they do not close the panel */
 	fit_text(name, sizeof(name), SEMI, 11.5, tw);
 	text_box(SEMI, 11.5, tx, y + 8, tw, 44, LEFT, BLACK, name);
 	if (hs_batt >= 0) {
@@ -269,8 +263,8 @@ void headset_watch_main(void (*tell)(const char *what, int value)) {
 			while ((n = read(fd, b, sizeof(b) - 1)) > 0) {
 				b[n] = 0, at += n;
 				if (strstr(b, " battery ") || strstr(b, " volume ") || strstr(b, " conn ") || strstr(b, " anc ")) changed = 1;
-				if (strstr(b, " button voice ")) voice = 1;   /* (1 or 0: the headset's idea of on or off isn't ours;
-					a press either way. 0 came after every call before sco_session sent novr, 2026-11-30) */
+				if (strstr(b, " button voice ")) voice = 1;   /* treat both 1 and 0 as a press: the headset's
+					on/off state does not match ours */
 			}
 			if (changed) tell("headset", 1);
 			if (voice) tell("headset", 2);

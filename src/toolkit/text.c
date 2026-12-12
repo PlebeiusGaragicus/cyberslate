@@ -1,15 +1,13 @@
 /*
- * text.c — IBM Plex (Sans for the UI, Mono for numbers and listings, Serif and the
- * italics for the Reader; all v6.4.0 from IBM's repo, OFL) via
- * stb_truetype, with a glyph cache. Sizes are points on the design canvas
- * (212 dpi), scaled with the layout, so text keeps its place on every Kindle.
- * A character Plex doesn't have comes from a fallback font when one is there (fonts/, optional:
- * subsets of Noto Sans Math and Noto Sans Symbols 2, OFL; 2026-10-31, for arXiv papers' math —
- * ∈ ∀ ℝ ∇ ⟨⟩ — and the ✓ ★ ⚠ models write), drawn on the same baseline; else nothing, as before.
- * MARKER (2026-11-08, Audiobooks' cassette labels): Permanent Marker (Font Diner, Apache-2.0), optional: without the
- * file it is Plex SemiBold, and a letter it lacks comes from SemiBold.
- * CYBER (2026-11-11, the Kindle Basic's "CyberSlate" wordmark on Apps): Audiowide (Astigmatic, OFL), optional the same
- * way: without the file it is Plex Mono Bold, and a letter it lacks comes from Mono Bold.
+ * text.c — IBM Plex (Sans for the UI, Mono for numbers and listings, Serif and
+ * italics for the Reader; v6.4.0, OFL) via stb_truetype, with a glyph cache.
+ * Sizes are points on the design canvas (212 dpi), scaled with the layout, so
+ * text keeps its place on every Kindle.
+ * Characters missing from Plex fall back to optional fonts in fonts/ (subsets
+ * of Noto Sans Math and Noto Sans Symbols 2, OFL, covering math symbols like
+ * ∈ ∀ ℝ ∇ ⟨⟩ and ✓ ★ ⚠) on the same baseline, or draw nothing if absent.
+ * Optional display faces: MARKER (Permanent Marker, Apache-2.0; falls back to
+ * Plex SemiBold) and CYBER (Audiowide, OFL; falls back to Plex Mono Bold).
  */
 #include <math.h>
 #include <stdio.h>
@@ -110,10 +108,8 @@ static int find_glyph(int f, unsigned cp) {
 	if (cp > 0xFFFF) return 0;
 	return stbtt_FindGlyphIndex(&font[f], cp);
 }
-/* What measuring asks of the font files again and again, kept (2026-11-15): which glyph a character is (pick), a
- * glyph's advance, a pair's kerning. Each was a search of the font's tables (the kerning through GPOS) for every
- * character of every string measured or drawn. Three small tables, a slot per key, the newest wins; emptied when a
- * face is swapped (font_swap). The numbers are the font's own: nothing drawn or measured changes */
+/* Direct-mapped memo tables for repeated font lookups: codepoint->glyph (pick), glyph advance, and pair kerning
+ * (avoiding repeated table/GPOS searches while measuring and drawing). Cleared on font_swap(). */
 #define MEMO 4096
 static struct { unsigned key; int ff, gi; } memo_pick[MEMO];        /* key: f << 24 | cp + 1 (0: empty) */
 static struct { unsigned key; int adv; } memo_adv[MEMO];            /* key: ff << 24 | gi + 1 */
@@ -201,8 +197,8 @@ static Glyph *glyph(int f, double em, unsigned cp) {
 	return glyph(f, em, cp);
 }
 
-/* CYBER's face from another file (2026-11-11: the CyberSlate's wordmark cycles through rossini/fonts/cyber/): 0, or -1
- * (unreadable: the face stays as it was). Every cached glyph goes (stale CYBER ones would otherwise be found) */
+/* Swap CYBER's face to another font file (e.g. cycling rossini/fonts/cyber/): returns 0, or -1 if unreadable (keeping
+ * the current face). Clears the glyph and metric caches so no stale CYBER entries remain. */
 int font_swap(int f, const char *path) {
 	if (f != CYBER) return -1;
 	unsigned char *d = slurp(path);
@@ -219,9 +215,8 @@ int font_swap(int f, const char *path) {
 	return 0;
 }
 
-/* advance of a string in device px (with kerning), a character at a time: adv_px is this run to the end; fit_text and
- * wrap_line keep one going instead of measuring from the start again for every cut they try (2026-11-15: a long label
- * cut to a row, and a paragraph wrapped, were quadratic) */
+/* Incremental string-advance state (device px, with kerning): adv_px runs it to the end, while fit_text and wrap_line
+ * advance it step-by-step so truncation and wrapping stay linear rather than re-measuring from the start. */
 typedef struct { int f; double pt, x; float sc; int prev; } Adv;
 static void adv_start(Adv *m, int f, double pt) { m->f = f, m->pt = pt, m->x = 0, m->sc = scale_of(f, pt), m->prev = 0; }
 static void adv_cp(Adv *m, unsigned cp) {

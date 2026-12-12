@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/jail-test.py — what a Python app can reach (toolkit/jail.c, pyapp.c; 2026-11-29, the user: "an app should be
-locked down such that it cannot exfiltrate other app's secret data or run amok").
+tools/jail-test.py — Python app confinement (toolkit/jail.c, pyapp.c): an app cannot read other apps' data or escape
+its own directory.
 
 On the Mac (no namespaces there; in tools/check.sh): the paths an app names are opened beneath its data folder, no
 symlink followed, by the programs that run for it; and an app's data folder is only ever one the system marked.

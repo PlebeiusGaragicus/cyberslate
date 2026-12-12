@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """
-tools/make-photos-icon.py — candidates for Photos' tile (docs/proposal-debate.md part 4; the user, 2026-11-30:
-"Perhaps Hokusai's Great Wave but as a large, tilted poleroid photo? So we get that it's a photos app, and there's
-artwork"): a white polaroid card (the thick bottom margin), large, tilted, its print the wave in greys, on the tile's
-black. 124 px grey, as icons/socrates.png (the tile on the Basic's panel); the print's greys stretched 1–99.5 %.
+tools/make-photos-icon.py — candidates for Photos' tile: Hokusai's Great Wave as a large, tilted white Polaroid card
+(thick bottom margin) in greys on the tile's black. 124 px grey, as icons/socrates.png (the tile on the Basic's panel);
+the print's greys are stretched 1–99.5 %.
 
   python make-photos-icon.py WAVE.jpg OUT_DIR      (Pillow: a venv in the scratchpad, not the system's Python)
 WAVE.jpg: Hokusai, Under the Wave off Kanagawa, the Met's Open Access photo (CC0, JP1847) from Wikimedia Commons:
   https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/The_Great_Wave_off_Kanagawa.jpg/1280px-The_Great_Wave_off_Kanagawa.jpg
   (1280x883, sha256 82a97a09f95ce3f20ed56e2e98cea620583fb11f4b821a08c3e198dacd7fbb14)
-Writes OUT_DIR/photos-A.png … (each a candidate; the user picks one, which becomes rossini/icons/photos.png) and
+Writes OUT_DIR/photos-A.png … (each a candidate; the chosen one becomes rossini/icons/photos.png) and
 OUT_DIR/photos-sheet.png (all of them, 3× and at the tile's size, on white, to look at).
 """
 import sys

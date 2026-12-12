@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-tools/power-test.py — the power button on the Mac (rossini/src/system/powermenu.c, screenshot.c, app_button.c,
-2026-11-16) by `powerkey` lines (shell.c's helper writes one for each press on the Kindle).
+tools/power-test.py — the power button on the Mac (rossini/src/system/powermenu.c, screenshot.c, app_button.c)
+by `powerkey` lines (shell.c's helper writes one for each press on the Kindle).
 Power button shortcuts (the default): a press opens them, a press closes them, two presses sleep; Sleep sleeps; ▾ shows
 the sleep screens' cards, one chosen; ⏻'s Restart asks again before it restarts; Home goes to Apps; a tap above closes;
 left untouched past the idle limit (ROSSINI_IDLE_SLEEP_S, here 6 s) the Kindle sleeps.
 Screenshot (the shortcuts' button): taken; Save to Photos writes photos/screenshots/shot-….png;
 Markup's stroke and Done; Journal entry: an entry with "image"; Vibe code ticket: a ticket with the screenshot,
-and one with Include off (#76). Photos: the Screenshots tab (#77).
+and one with Include off. Photos: the Screenshots tab.
 Power button sleeps (tap=kindle): a press opens nothing of ours. Usage: python3 -I tools/power-test.py [BUILD_DIR/rossini-host]
 """
 import glob, os, shutil, sys, tempfile, time
@@ -60,20 +60,20 @@ s.tap(200, 846)                                    # Markup
 s.swipe(200, 300, 500, 500); s.tap(549, 958)       # a stroke, Done
 check("… Markup: a stroke, Done", s.logged("markup done (1 stroke)"))
 s.tap(200, 954); time.sleep(0.5)                   # Journal entry
-s.type("look at this"); s.tap(40, 44); time.sleep(0.5)    # (‹ keeps it: no Done since 2026-12-05)
+s.type("look at this"); s.tap(40, 44); time.sleep(0.5)    # (‹ saves it; no Done button)
 j = open(f"{s.home}/journal/journal.jsonl").read() if os.path.exists(f"{s.home}/journal/journal.jsonl") else ""
 check("… Journal entry: written with the picture, \"Saved in Journal\" said", s.logged("open toast") and '"image":"J-' in j and "look at this" in j
       and len(glob.glob(f"{s.home}/journal/images/J-*.png")) == 1)
 key(s); s.tap(*SHOT); s.tap(557, 954); time.sleep(0.5)   # a new one: Vibe code ticket
 check("… Vibe code ticket: with the screenshot", s.logged("(the power button's)"))
-s.tap(653, 396)                                    # Include: off (ticket #76)
+s.tap(653, 396)                                    # Include: off
 s.type("no picture needed"); s.tap(513, 44); time.sleep(0.6)   # Save
 t = sorted(glob.glob(f"{s.home}/vibecode/T-*.txt"))[-1]
 check("… Include off: filed without it, the picture let go", "no picture needed" in open(t).read()
       and "screenshot:" not in open(t).read() and not os.path.exists(t[:-4] + ".png"))
 s.close()
 
-seed = f"{tmp}/seed"                               # Photos: its Screenshots tab (ticket #77)
+seed = f"{tmp}/seed"                               # Photos: its Screenshots tab
 shutil.copytree(f"{ROOT}/tools/shots-seed", seed)
 os.makedirs(f"{seed}/photos/screenshots")
 shutil.copy(f"{ROOT}/device/icons/ss-today.png", f"{seed}/photos/screenshots/shot-20261116-120000.png")
@@ -94,7 +94,7 @@ key(s)
 check("Kindle: a press opens nothing of ours", not s.logged("power button: the menu") and not s.logged("screenshot: taken"))
 s.close()
 
-s = Slate("todo", host=host, env=env)             # To-do's save, said (ticket #67); opened and closed, nothing
+s = Slate("todo", host=host, env=env)             # To-do's save, logged; opened and closed, nothing
 s.tap(465, 44); time.sleep(0.8); s.type("Buy milk"); s.tap(507, 44); time.sleep(0.6)
 check("To-do: a new item saved, \"Saved in To-do\" said", s.logged("open toast"))
 s.close()

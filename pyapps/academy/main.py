@@ -1,23 +1,23 @@
 """
 The Academy — where Plato teaches us: bookshelf, learner intent, flowing narrated lessons with live sentence
 underlining & auto page turns, always-present microphone glyph for off-the-cuff questions, distinct-voice
-Thinking Pauses, and Debate's Oral Exam (2026-12-08/09; ../docs/proposal-plato.md & docs/research-ai-tutor-pedagogy.md).
+Thinking Pauses, and Debate's Oral Exam.
 
 Screens:
   Home            Read-Along-style bookshelf of book series (and Topics): covers with spines, lesson counts, progress.
-  SeriesScreen    Inside one book: "What are you here for?" study mode selector (Explore · Understand · Mastery),
+  SeriesScreen    Inside one book: Course / CliffNotes switcher, study mode selector (Explore · Understand · Mastery),
                   followed by the ordered lessons of that book.
   LessonOverview  Inside one lesson: essential question, why it matters, objectives, full table of contents (tap any
                   part to jump directly there), Begin/Resume, and Oral exam.
   Lesson          Flowing multi-page lecture player:
-                  - Header: Back + title + Agent's native TTS voice/speed dropdown (kit.voice_card; no Ask button).
+                  - Header: Back + Agent's native TTS voice/speed dropdown (kit.voice_card) + Aa font adjuster.
                   - Body: paginated rich text with live sentence underlining and automatic page turns as voice speaks.
                   - Thinking Pauses: spoken aloud in a distinct Studio voice (bf_emma / af_heart), typed by pedagogy
                     (Guess first [predict], Check your understanding [check], Apply it [apply]), with Another way /
                     Hear it again and Continue.
-                  - Always-present bottom dock: Pause/Resume (left), centered Visual Microphone Glyph (press & hold
-                    anytime to ask an off-the-cuff question or answer a pause — pops into talk.py and returns cleanly),
-                    and ‹ › page/step turn buttons (right), plus a compact Type pill for silent environments.
+                  - Always-present bottom dock: Visual Microphone Glyph on the left (press & hold anytime to ask an
+                    off-the-cuff question or answer a pause — pops into talk.py and returns cleanly) and ⏮ ⏸/▶ ⏭
+                    transport buttons on the right.
 
 Data (app.data): artifacts/ (lessons built by bookmaker.py), vo/ (audio cache), progress.json ({artifact_id: step}),
 modes.json ({shelf_key: "explore"|"understand"|"mastery"}), talks/ (teacher chats), later.json (saved questions).
@@ -70,9 +70,9 @@ NEXT_X, NEXT_W = 638.0, 84.0         # 638..722: ⏭ next section/block
 STATUS_Y = DOCK_Y - 36.0             # 858.0
 
 TEXT_PT = 12.0
-QUOTE_PT = 11.2                      # slightly refined size for italic book quotes (#200, #203)
+QUOTE_PT = 11.2                      # slightly refined size for italic book quotes
 
-# Bottom pause card (covers/replaces the bottom transport dock cleanly so it NEVER covers the quote: #200)
+# Bottom pause card (covers/replaces the bottom transport dock cleanly so it NEVER covers the quote)
 CARD_BOTTOM = DH - 20.0              # 1004.0
 CARD_H = 248.0
 CARD_Y = CARD_BOTTOM - CARD_H        # 756.0 (leaves 545+ px above for italic quotes)
@@ -619,7 +619,7 @@ class Home(kit.KitScreen):
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
         d.header("Academy")
-        # Clean top-bar action left of the system status pill (x < 562): Timeline only (no '+' button)
+        # Clean top-bar action left of the system status pill (x < 562): Timeline
         hy = (HEADER_H - 52.0) / 2.0
         tl_w = 126.0
         tl_x = 562.0 - tl_w
@@ -1520,9 +1520,9 @@ class LessonOverview(kit.KitScreen):
 
 class Lesson(kit.KitScreen):
     """Flowing paginated lecture player with Agent TTS dropdown, live sentence underlining, automatic page turns,
-    distinct-voice Thinking Pauses, and an always-present centered Visual Microphone Glyph for off-the-cuff questions."""
+    distinct-voice Thinking Pauses, and an always-present Visual Microphone Glyph for off-the-cuff questions."""
     name = "academy_lesson"
-    moves = True                     # down/up events for press-and-hold on the centered microphone glyph
+    moves = True                     # down/up events for press-and-hold on the microphone glyph
     app: "AcademyApp"
 
     def __init__(self, app: "AcademyApp", art: dict, at: "int | None" = None, state: str = "", shelf_key: str = ""):
@@ -1569,7 +1569,7 @@ class Lesson(kit.KitScreen):
         self.mic_note = ""
         self.wav = os.path.join(app.data, "lesson-ask.wav")
         self.answered_steps: "set[int]" = app.answered_of(art["id"])
-        # Tier 3: worked examples (faded completion) & ManimCE `scene.py` diagrams
+        # Worked examples (faded completion) & ManimCE `scene.py` diagrams
         self.we_revealed = False
         self.we_npages = 1
         self.scene_frame = None
@@ -2433,7 +2433,7 @@ class Lesson(kit.KitScreen):
         d.vglyph(PAU_GLYPH_X + 12, PAU_GLYPH_Y + 12, 3, PAU_GLYPH_COLS)
 
     def draw_quote_card(self, d: Draw, s: dict) -> None:
-        """Quote understanding card covering the bottom dock (NEVER covers the quote: #200, #201)."""
+        """Quote understanding card covering the bottom dock (NEVER covers the quote)."""
         if self.state == "plain": prompt = "Saying it in plain words…"
         elif self.state == "again": prompt = "Reading the quote again…"
         else: prompt = "Hold glyph to say it in your own words or ask"
@@ -2624,7 +2624,7 @@ class Lesson(kit.KitScreen):
     # ---- navigation & events (including swipe left/right page turns!) ----
 
     def event(self, e: Ev) -> None:
-        """Allow left/right swipes to turn pages inside multi-page sections (still never popping back: #183)."""
+        """Allow left/right swipes to turn pages inside multi-page sections without popping the screen."""
         if e.type == "swipe" and not self.tts_card and not self.mode_card and self.state != "end":
             if e.dir == "l": self.turn_page(1); return
             if e.dir == "r": self.turn_page(-1); return

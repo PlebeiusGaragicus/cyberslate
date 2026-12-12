@@ -5,8 +5,8 @@
     python3 -I tools/battery-report.py --ssh HOST [--days N] [--sleeps]   (fetches with tools/kssh into a temp dir)
 
 DIR holds the device's /mnt/us/rossini/logs files: battery.tsv (+ .1; battlog.c, a line a minute while awake,
-EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP) and sleep.txt (sleepscreen.c: "sleep: suspending: mem|disk"
-since 2026-11-10, "woke after N s"). Over USB: DIR = /Volumes/Kindle/rossini/logs.
+EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP) and sleep.txt (sleepscreen.c: "sleep: suspending: mem|disk",
+"woke after N s"). Over USB: DIR = /Volumes/Kindle/rossini/logs.
 
 Per day (Pacific): hours awake and asleep, the mAh each cost, asleep mA, awake mAh by app and with Wi-Fi on, and
 the day's drain as % of the battery. --sleeps lists every sleep (a gap of 20+ min between lines, off the charger):

@@ -1,33 +1,29 @@
 /*
- * app_bluetooth.c — Bluetooth (2026-11-06, the user: "a bluetooth icon and app so that we can turn on bluetooth and
- * see connection status from the today page"; closing the page, or Amazon's airplane mode, turns all wireless off,
- * Bluetooth too, and Listen needs it back without a trip through Amazon's Settings). The Today page's bottom row
- * shows its state (bt_state, bt_name, icon_bluetooth) and a tap opens this screen: the switch, what it's connected
- * to, and the paired devices, each with Connect or Disconnect (a keyboard: Remove). Pair a device pairs headphones
- * (btfd's discovery, below) or a keyboard (bt-keyboard.sh, further down), without Amazon's Settings.
+ * app_bluetooth.c — Bluetooth: radio toggle, connection status, paired device management, and pairing for audio
+ * devices (btfd discovery) and keyboards (bt-keyboard.sh), without leaving for Amazon's Settings. Status bar / Today
+ * reads bt_state, bt_name, and icon_bluetooth.
  *
- * All through acsbtfd's LIPC (com.lab126.btfd, tried on the Basic 2026-11-06, NOTES):
+ * All audio control goes through acsbtfd's LIPC (com.lab126.btfd):
  *   BTstate (r Int)            0 off, 1 on (not connected), 2 connected
- *   BTconnectedDevName (r Str) the connected device's name
+ *   BTconnectedDevName (r Str) connected device name
  *   ListPaired (Has)           bd_name, bd_address, is_connected per device; EMPTY while Bluetooth is off, so the
- *                              last list seen is kept in KAPPS_HOME/cache/bt-paired ("ADDRESS NAME" lines)
- *   BTenable (w Str)           "1:6" on, "0:6" off (6: what Amazon's Settings send); works in airplane mode, and the
- *                              last-connected headphones come back by themselves if they're on (~3 s)
- *   Connect / Disconnect (w Str) an address (~1.5 s)
- *   DiscoverA2DP (w Int)       1: one round of discovery (~10 s; BtService:SetBtDiscover), 0 stops it (2026-11-07).
- *                              NOT triggerBTscan: that starts Amazon's VoiceView pairing wizard (BTCH), a pillow dialog
- *                              "Searching for Bluetooth audio devices to pair with your Kindle VoiceView screen reader"
- *                              over our window, retrying every 10 s for ~5 min (it ignores its own 3-try limit)
- *   ListDiscovered (Has)       what it found: bd_name, bd_address, is_connected, is_paired (the same fields as ListPaired)
- *   Bond (w Str)               an address: pair with it; PairUserConfirmation (w Int) 1 accepts a pairing request
- * Asked in one background shell (spawn), every 3 s on the Today page, every 2 s here, every second while something
- * just tapped hasn't happened yet or a search is on. BT_POLL replaces the command (tests).
+ *                              last list seen is cached in KAPPS_HOME/cache/bt-paired ("ADDRESS NAME" lines)
+ *   BTenable (w Str)           "1:6" on, "0:6" off (6 is the flag Amazon's Settings sends); works in airplane mode,
+ *                              and the last-connected headphones reconnect automatically if powered on (~3 s)
+ *   Connect / Disconnect (w Str) device address (~1.5 s)
+ *   DiscoverA2DP (w Int)       1 starts one discovery round (~10 s; BtService:SetBtDiscover), 0 stops it.
+ *                              Never use triggerBTscan: it launches Amazon's VoiceView pairing wizard (BTCH), a
+ *                              pillow dialog over our window that retries every 10 s for ~5 min (ignoring its 3-try
+ *                              limit)
+ *   ListDiscovered (Has)       discovered devices: bd_name, bd_address, is_connected, is_paired
+ *   Bond (w Str)               device address; PairUserConfirmation (w Int) 1 accepts a pairing request
+ * Polled in one background shell (spawn): every 2 s on this screen, every 1 s while an action or scan is in flight
+ * (status bar polls slower when bt_events is set). BT_POLL overrides the poll command for tests.
  *
- * New headphones (2026-11-07, the user: "if we could simply add the functionality of connecting to new devices"):
- * "Pair new headphones" searches (three rounds, ~35 s, the headphones in pairing mode), lists what isn't paired yet with Pair: Bond,
- * a pairing request accepted, then Connect, in one background shell (PAIR_CMD). Amazon's Settings isn't needed.
- * Listen's No-headphones card (the Reader) uses bt_listen_open (this screen, which closes itself once headphones
- * connect), bt_last_name and bt_connect_last (Bluetooth on if off, then Connect the headphones last connected).
+ * Pairing new headphones runs three discovery rounds (~35 s) and lists unpaired devices; Pair runs PAIR_CMD (stop
+ * scan, Bond, accept confirmation, auto-connect or Connect) in one background shell.
+ * Listen's No-headphones card (Reader) uses bt_listen_open (auto-closes once headphones connect), bt_last_name, and
+ * bt_connect_last (turns Bluetooth on if off, then connects the last-used headphones).
  */
 #include <signal.h>
 #include <stdint.h>
@@ -187,8 +183,8 @@ static void got(int status, const char *out, void *ctx) {
 		}
 	static int empty_on;   /* (polls in a row that found Bluetooth on and nothing paired) */
 	empty_on = !nn && st > 0 ? empty_on + 1 : 0;
-	if (nn || empty_on >= 2) {   /* (empty while off: the last list stays; empty while on, twice: nothing is paired, as
-				      * on the Oasis 3 after a forget, 2026-11-14: the cached list kept showing it) */
+	if (nn || empty_on >= 2) {   /* keep cache while off; two consecutive empty polls while on clears the cache
+				      * (e.g. after forgetting the last device) */
 		read_classes(nd, nn);
 		int same = nn == ndev;
 		for (int i = 0; same && i < nn; i++) same = !strcmp(nd[i].addr, dev[i].addr) && !strcmp(nd[i].name, dev[i].name);
@@ -222,8 +218,8 @@ void bt_tick(int every_ms) {   /* ask btfd if it's time (every second while some
 	busy = 1, asked_at = now_ms();
 	spawn(env_or("BT_POLL", scanning || pairing[0] ? POLL_SCAN : POLL_DEFAULT), got, NULL);
 }
-/* btfd's BTstateChanged, from main.c's radio watcher (2026-11-11): the state at once, the rest (names, the list) at
- * the next tick of whatever shows Bluetooth (the panel asks every 30 s now, not 3 s: bt_events) */
+/* Called on btfd's BTstateChanged event from main.c's radio watcher: updates state immediately and triggers a full
+ * poll on the next tick (with bt_events set, the status bar polls every 30 s instead of every 3 s). */
 int bt_events;
 void bt_changed(int v) {
 	if (v >= 0 && v <= 2 && v != st) logm("bluetooth: btfd says %s (it was %d)", v == 2 ? "connected" : v == 1 ? "on" : "off", st);
@@ -235,22 +231,17 @@ void bt_changed(int v) {
 int bt_state(void) { return want == 1 && st < 1 ? 3 : want == 0 && st > 0 ? 4 : st; }   /* 3 turning on, 4 turning off */
 const char *bt_name(void) { return st == 2 ? cname : ""; }
 int bt_look(void) { return look(); }
-/* Connect $a (an address; $P is btfd), in a shell. Bonding connects the stack's A2DP by itself (Bluedroid's
- * connect_all_profiles), and a Connect sent on top of that fails at once ("No Profiles To Connect", btfd's error 14)
- * and leaves btfd saying "not connected" while the A2DP link is up: BTstate 1, so Listen's No-headphones card, and
- * every later Connect fails the same way (the car, 2026-11-13, NOTES). That failure is in the syslog at once: then
- * Disconnect it and Connect again. */
+/* Connect $a (an address; $P is btfd) in a shell. Bonding connects A2DP via Bluedroid's connect_all_profiles; sending
+ * Connect on top fails immediately with "No Profiles To Connect" (btfd error 14), leaving the A2DP link up while btfd
+ * reports BTstate 1 and rejects all subsequent Connects. When that error appears in syslog, Disconnect then Connect. */
 #define CONNECT_SH \
 	"M=/var/log/messages; n=$(grep -c 'No Profiles To Connect' $M 2>/dev/null); lipc-set-prop $P Connect $a; echo 'Connect sent'; sleep 2; " \
 	"if [ \"$(grep -c 'No Profiles To Connect' $M 2>/dev/null)\" -gt \"${n:-0}\" ] 2>/dev/null; then " \
 	"echo 'btfd: No Profiles To Connect: Disconnect, then Connect again'; " \
 	"lipc-set-prop $P Disconnect $a; sleep 3; lipc-set-prop $P Connect $a; fi;"
-/* A Connect watched (2026-11-28, the user: "add the logging such that we can catch any future issues"; 11-27 10:46,
- * after 3 h hibernated, Listen's Connect did nothing twice, Bluetooth on by hand did nothing, a restart did: what btfd
- * said wasn't known, the Connect ran with its output thrown away). Before it: BTstate and the syslog's length; after
- * it: up to 10 s for BTstate 2, then connected or not, and when not, the Bluetooth daemons' errors since the start
- * (btmanagerd said "connect_remote_profile(): Invalid Parameter - Device Not Found" that morning). Its lines go to the
- * app's log through bt_said: "bluetooth: connect NAME: …" */
+/* Wrap Connect with diagnostics logged via bt_said ("bluetooth: connect NAME: …"): record initial BTstate and syslog
+ * line count, wait up to 10 s for BTstate 2, and on failure append recent Bluetooth daemon error lines from syslog
+ * since the attempt started. */
 #define WATCH_START_SH \
 	"L=$(wc -l < /var/log/messages 2>/dev/null); L=${L:-0}; t0=$(date +%%s); echo \"BTstate $(lipc-get-prop $P BTstate 2>/dev/null) at the start\"; "
 #define WATCH_END_SH \
@@ -405,14 +396,13 @@ static void bt_forget(int i) {
 	asked_at = 0;
 }
 
-/* ---- keyboards (2026-11-08, the user: "add a Pair device button and allow selection for which device I'm trying to
- * pair.. keyboard or audio") ---------------------------------------------------------------------------------------
- * btfd's discovery never lists one (Amazon's Bluedroid reports only audio devices), so the search is
- * rossini/bt-keyboard.sh: Bluedroid's HCI log on while it looks (two restarts of Bluetooth), read here as it grows:
- * inquiry results (0x02, 0x22 with the signal, 0x2F with a name if the keyboard sends one) of class Peripheral with
- * the keyboard bit. Pair ends the search (its process group killed: the log off again, Bluetooth restarted), then
- * Bond; btfd's events go to a file: btPairNumericPinToDisplay (the passkey to type on the keyboard, then Enter) and
- * Bond_Result. btmanagerd connects the keyboard by itself once it's bonded (hwkbd.c makes it ours). */
+/* ---- keyboards ---------------------------------------------------------------------------------------------------
+ * btfd's discovery never lists HID devices (Amazon's Bluedroid filters to audio only), so bt-keyboard.sh enables
+ * Bluedroid's HCI snoop log (restarting Bluetooth twice) and this code parses it as it grows for inquiry results
+ * (0x02, 0x22 with RSSI, 0x2F with EIR name) with class Peripheral + keyboard bit. Pair kills the search process group
+ * (disabling the log and restoring Bluetooth), then runs Bond and watches btfd events in KB_PAIRF for
+ * btPairNumericPinToDisplay (passkey to type on the keyboard + Enter) and Bond_Result. btmanagerd auto-connects the
+ * keyboard once bonded (hwkbd.c claims its input device). */
 #define KB_SNOOP "/tmp/rossini-bt.snoop"
 #define KB_PIDF "/tmp/rossini-btkbd.pid"
 #define KB_STATEF "/tmp/rossini-btkbd.state"
@@ -549,8 +539,8 @@ static void kbd_read_pair(void) {   /* btfd's events since Pair */
 			kpin = v;
 			if (nm[0]) snprintf(kname, sizeof(kname), "%s", nm);
 		}
-		if (event_fields(l, "Bond_Result", &v, nm, sizeof(nm), ad, sizeof(ad)) && !strcasecmp(ad, kpair)) {   /* (its name
-			may be "": 2026-11-08) */
+		if (event_fields(l, "Bond_Result", &v, nm, sizeof(nm), ad, sizeof(ad)) && !strcasecmp(ad, kpair)) {   /* name
+			may be empty */
 			if (kresult != v) logm("bluetooth: keyboard %s: Bond_Result %d", kname, v);
 			kresult = v;
 			if (nm[0]) snprintf(kname, sizeof(kname), "%s", nm);
@@ -572,9 +562,9 @@ static void bt_leave_scan(void) {
 }
 
 /* ---- the screen ------------------------------------------------------------------------------------------------
- * The switch; one line of state; PAIRED DEVICES, each with Connect/Disconnect; NEW HEADPHONES: Pair new headphones
- * (a search), then what it finds, each with Pair. No notes at the foot (the user, 2026-11-07: removed; the status's
- * hint ran into the list) */
+ * Bluetooth switch, status line, PAIRED DEVICES (with Connect/Disconnect and Forget ✕), and PAIR A DEVICE (which
+ * switches the lower area to device type picker, NEW HEADPHONES, or NEW KEYBOARD). No footer notes so they never
+ * collide with the device list. */
 enum { HOT_SWITCH = 1, HOT_SCAN, HOT_PAIRDEV, HOT_PK_AUDIO, HOT_PK_KBD, HOT_PK_CANCEL, HOT_KSEARCH, HOT_KDONE,
        HOT_FORGET_YES, HOT_FORGET_NO, HOT_DEV0 = 100, HOT_DISC0 = 200, HOT_KFOUND0 = 300, HOT_FORGET0 = 400 };
 #define FORGET_W 64.0   /* a paired row's ✕, right of its Connect / Disconnect */
@@ -712,8 +702,8 @@ static void bt_draw_main(void) {
 	fit_text(t, sizeof(t), SANS, 12, DW - 2 * MARGIN);
 	text_box(SANS, 12, MARGIN, SW_Y + SW_H + 16, DW - 2 * MARGIN, 48, LEFT, s == 2 ? BLACK : DARK, t);
 	double sec_y = SW_Y + SW_H + 84;
-	/* Pairing takes over below the status line so PAIRED DEVICES never pushes discovered devices or keyboard pairing
-	 * off the bottom of the screen (4+ paired devices previously left 0 rows for NEW HEADPHONES, 2026-12-10). */
+	/* Pairing takes over below the status line so a long PAIRED DEVICES list never pushes discovered devices or
+	 * keyboard pairing off the bottom of the screen. */
 	if (pk != PK_NONE && (s == 1 || s == 2 || pk == PK_KBD)) {
 		if (pk == PK_CHOOSE) {
 			double y = section_x(sec_y, "PAIR A DEVICE", 1, "Cancel");

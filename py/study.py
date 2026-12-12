@@ -1,8 +1,7 @@
 """
-study.py — the base of the slate's practice apps (2026-12-11): an app that drills skills by level, plays short narrated
-lessons on the board, and has a model write an explainer for any question. Lifted out of Math when Logic became the
-second app of this shape (kit.py's rule: a base once two stock apps want it); Math and Logic are the examples. Its own
-module, not kit.py's, because it brings the scene engine with it (py/scene.py, sceneplay.py, voiceover.py).
+study.py — the base of the slate's practice apps: an app that drills skills by level, plays short narrated lessons on
+the board, and has a model write an explainer for any question (Math and Logic are the examples). Kept in its own
+module, separate from kit.py, because it brings the scene engine with it (py/scene.py, sceneplay.py, voiceover.py).
 
     reg = study.Registry(["Middle school", "High school", "College"])      # an app's skills (its skills.py)
     @reg.skill("ms-two-step", 0, "Equations", "Two steps: ax + b = c")
@@ -135,8 +134,8 @@ class App(kit.App):
 
 
 def lesson_voice(app: "slate.App") -> str:
-    """The voice that reads the app's lessons (its setting `voice`): an id; "" for none. ("1" and "0": a value from
-    before 2026-12-07, when Math's was a switch.)"""
+    """The voice that reads the app's lessons (its setting `voice`): an id; "" for none. ("1" and "0" are handled for
+    older settings files where the voice setting was a switch.)"""
     v = getattr(app.settings, "voice", "") if app.settings is not None else ""
     return vo.VOICE if v in ("", "1") else "" if v in (kit.NO_VOICE, "0") else v
 
@@ -291,8 +290,8 @@ class ProblemScreen(kit.KitScreen):
 
 def run_scene(code: str, box, on_done=None, keep: "str | None" = None):
     """CODE made into a scene in a thread (its frames appear in sc.frames as they are made; sc.done once all are).
-    KEEP: a folder where the frames are kept once made, and read from the next time (a lesson: made in ~2 s on the
-    Kindle, read in well under one; the user, 2026-12-07: "Why can't we cache it so it only builds once?")."""
+    KEEP: a folder where the frames are kept once made, and read from the next time (a lesson builds in ~2 s on the
+    Kindle and reads from cache in well under one)."""
     aspect = box[3] / box[2]
     sc = scene.Scene(aspect=aspect)
     sc.done, sc.ms, sc.kept = False, 0.0, False
@@ -437,9 +436,8 @@ def lesson_cards(app: "slate.App") -> "list[Card]":
 
 
 class LessonsScreen(kit.ListScreen):
-    """The lessons as cards with a picture, two a row (the user, 2026-12-07: "I'd like the lessons to show as cards
-    instead of rows. Cards with a picture"). Set `lesson` (the LessonScreen a card opens), `ask` (the header's Ask:
-    an AskScreen, or None) and `glyph` (a card with no picture yet)."""
+    """The lessons as cards with a picture, two a row. Set `lesson` (the LessonScreen a card opens), `ask` (the header's
+    Ask: an AskScreen, or None) and `glyph` (a card with no picture yet)."""
     title = "Lessons"
     row_hot = False
     lesson: "type[LessonScreen]"
@@ -718,7 +716,7 @@ class AskScreen(kit.KitScreen):
     def progress(self, note: str) -> None:
         """The note under the question, changed while the model writes: called for every piece of text it streams, so
         the screen is touched only when the words change, at most every 2 s, and only the note's box, in GL16 (a full
-        redraw each time made the panel flash itself clean again and again)."""
+        redraw each time makes the panel flash clean repeatedly)."""
         if note == self.note: return
         self.note = note
         now = time.monotonic()

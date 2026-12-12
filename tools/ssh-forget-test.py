@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/ssh-forget-test.py — SSH › Add a computer's Forget (2026-11-13), on the Mac: a stand-in key in a temporary
+tools/ssh-forget-test.py — SSH › Add a computer's Forget, on the Mac: a stand-in key in a temporary
 secrets folder; the small "Forget this key…" opens the warning card; Keep the key, a tap outside it and one tap on Forget
 the key all leave the key; a second tap on Forget the key deletes it. Usage: python3 -I tools/ssh-forget-test.py [BUILD_DIR/rossini-host]
 """

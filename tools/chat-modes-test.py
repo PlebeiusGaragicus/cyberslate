@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """
-tools/chat-modes-test.py — a new chat's Conversational modes and a content's questions, on the Mac by taps, against
-tools/fake_llm.py (2026-12-04, the user: "every mode needs to be the same kind of thing - a skill file", "a mode should
-last the whole conversation", "Tap to highlight selected... another tap to remove", "summarize isn't a mode"):
-  a mode (Wikipedia article, rossini/skills/wiki.md) tapped: the new chat's mode, not written as a default (config/,
-  ticket #180), its thinking set (medium); tapped again: none; chosen, then a message sent: the mode's paragraph in
+tools/chat-modes-test.py — a new chat's Conversational modes (skill files that last the whole conversation) and a
+content's questions, on the Mac by taps, against tools/fake_llm.py:
+  a mode (Wikipedia article, rossini/skills/wiki.md) tapped: sets the new chat's mode without writing it as a default
+  (config/), sets its thinking (medium); tapped again: clears it; chosen, then a message sent: the mode's paragraph in
   the instructions, the message as typed, medium thinking; then a new chat: on the defaults again, no mode;
-  with a book: Summarize chapter first of its questions; its tap puts its chip in the box (2026-12-05) and sends
-  nothing; Send sends its words, with how far through the book they are in the instructions.
+  with a book: Summarize chapter first of its questions; its tap puts its chip in the box and sends nothing; Send sends
+  its words, with how far through the book they are in the instructions.
 Usage: python3 -I tools/chat-modes-test.py [BUILD_DIR/rossini-host] [SHOT_DIR]
 """
 import os, shutil, sys, tempfile, time
@@ -42,7 +41,7 @@ s.tap(379, 210, 1.2)                     # New chat
 s.tap(346, 555, 1.0)                     # Wikipedia article, one of the six shown (two rows, More › after them)
 check("a mode tapped: the new chat's mode, not the defaults' (#180)", s.logged("bookchat: the mode wiki") and cfg(s, "mode") == "" and cfg(s, "thinking") == "")
 shot(s, "modes-1-chosen")
-s.tap(346, 555, 1.0)                     # tapped again (in its place: the modes keep theirs, 2026-12-05): none
+s.tap(346, 555, 1.0)                     # tapped again (in its place: the modes keep theirs): none
 check("tapped again: no mode", s.logged("bookchat: the mode none"))
 s.tap(346, 555, 1.0)                     # chosen again
 s.tap(300, 946, 1.0); s.type("Photosynthesis"); time.sleep(0.4)

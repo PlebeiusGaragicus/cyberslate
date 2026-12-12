@@ -1,6 +1,6 @@
 """
 skills.py — the Math app's practice problems: each skill a template that makes a problem *and* its worked solution from
-the same random numbers (Khan Academy's khan-exercises idea, written fresh: docs/proposal-practice.md), so the solution
+the same random numbers (Khan Academy's khan-exercises idea, written fresh), so the solution
 shown is right by construction. No model solves anything here.
 
     p = make("hs-both-sides", seed)     # a Problem: question, the problem's TeX parts, answer, choices, steps

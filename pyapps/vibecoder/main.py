@@ -1,5 +1,5 @@
 """
-Vibe code — the app that makes apps (2026-11-30, docs/proposal-vibe-apps.md). A core app: not one the slate's agent
+Vibe code — the app that makes apps. A core app: not one the slate's agent
 may change. Its manifest says "builder": 1, which gives it, and only it, the vibe-coded apps' folder to write.
 
   Home        "New app", "Vibe store", and every app it has written or changed: how each stands
@@ -514,9 +514,9 @@ class VibeCode(kit.App):
         if self.visible and self.stack: self.redraw(RD_FAST)
 
     def model(self) -> str:
-        """The id of the model that writes apps: the one chosen in its settings (one of the Studio's: a Claude model there
-        from before 2026-12-05 is passed over), else "default" (the Studio's own) or the Studio's first listed. Claude
-        only when picked for one build (its Model row: that build's alone)."""
+        """The id of the model that writes apps: the one chosen in its settings (must be a Studio model; any saved
+        Claude model id is ignored), else "default" (the Studio's own) or the Studio's first listed. Claude is used
+        only when picked explicitly for a single build via its Model row."""
         ids = [m["id"] for m in self.model_list if m["provider"] != "claude"]
         chosen = "" if self.settings.model.startswith("claude-") else self.settings.model
         if not ids: return chosen or "default"

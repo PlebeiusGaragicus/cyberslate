@@ -140,9 +140,8 @@ static void rbox(double x0, double y0, double x1, double y1, double r, int g) { 
 	int sy0 = (int)ceil(y0 + r + 1), sy1 = (int)floor(y1 - r - 1);
 	int sx0 = (int)ceil(x0 + 1), sx1 = (int)floor(x1 - 1);
 	for (int y = iy0; y < iy1; y++) {
-		/* a row through the corners (a pill and a disc are nothing else; 2026-11-15: every pixel of such a row went
-		 * through the SDF): its pixels at least 1.5 px inside the edge are solid, the same grey the SDF gives them,
-		 * found from the corner's circle; only the few at each end are shaded */
+		/* a row through the corners (pills and discs are nothing else): pixels at least 1.5 px inside the edge are
+		 * solid, bounded by the corner circle, so only the edge spans run the SDF */
 		if (r >= 2 && !(y >= sy0 && y < sy1 && sx1 > sx0)) {
 			double qy = fabs(y + 0.5 - k[1]) - hh + r, in = r - 1.5;
 			if (qy < 0) qy = 0;
@@ -188,8 +187,8 @@ void round_frame(double x, double y, double w, double h, double r, double t, int
 	int iy0 = (int)floor(y0), iy1 = (int)ceil(y1), ix0 = (int)floor(x0), ix1 = (int)ceil(x1);
 	int sy0 = (int)ceil(y0 + rr + 1), sy1 = (int)floor(y1 - rr - 1);
 	int ex = (int)ceil(tt + 2);
-	/* the columns between the corners (1 px inside them, for both boxes): there the SDF doesn't change along a row of
-	 * the top and bottom bands, so it's worked out once a row (2026-11-15: a card's frame cost 3× its fill) */
+	/* between the corners (1 px inside them, for both boxes), the SDF is constant along a row in the top and bottom
+	 * bands, so evaluate it once per row instead of per pixel */
 	double hc = fmin(hw - rr, (hw - tt) - ri) - 1.0;
 	int ca = (int)ceil(k[0] - hc - 0.5), cb = (int)floor(k[0] + hc - 0.5);
 	for (int y = iy0; y < iy1; y++) {
@@ -266,8 +265,8 @@ void disc(double cx, double cy, double r, int g) {
 static double sdf_ring(double x, double y, const double *k) {
 	return fabs(hypot(x - k[0], y - k[1]) - k[2]) - k[3];
 }
-/* a ring's or an arc's pixels, a row at a time: only those within 1.5 px of the stroke are shaded (the rest of its
- * square, the hole and the corners, can't be touched: 2026-11-15, every pixel of the square had its hypot or atan2) */
+/* shade a ring or arc one row at a time, visiting only pixels within 1.5 px of the stroke (skipping the inner hole
+ * and outer corners to avoid needless hypot/atan2 calls) */
 static void shade_band(double cx, double cy, double rr, double half, sdf_fn f, const double *k, int g) {
 	double ro = rr + half + 1.5, ri = rr - half - 1.5;
 	for (int y = (int)floor(cy - ro); y < (int)ceil(cy + ro); y++) {
@@ -368,8 +367,8 @@ void invert_round(Rect r, double radius) {
 	if (k[4] > k[3]) k[4] = k[3];
 	for (int y = r.y; y < r.y + r.h; y++) {
 		unsigned char *row = fb + (size_t)y * stride;
-		/* the run of the row that is wholly inside (as rbox: a square corner, all of it; a round one, from its
-		 * circle): inverted outright, no SDF; a tap's highlight waits on this loop (2026-11-15) */
+		/* the run of the row wholly inside (square corners: all of it; round corners: inside the corner circle) is
+		 * inverted directly without evaluating the SDF, keeping tap highlights fast */
 		int xa = r.x + r.w, xb = r.x - 1;   /* (none) */
 		if (k[4] == 0) xa = r.x, xb = r.x + r.w - 1;
 		else if (k[4] >= 2) {
@@ -416,8 +415,7 @@ void free_saved(Saved *s) {
 /* ---- images: ordered dither to the panel's 16 levels ---------------------------------- */
 static const unsigned char bayer4[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 
-/* soften what is already in R (a popup's background, 2026-11-07: the Read Along book over the grid, "blur out the
- * background so the other book covers aren't a distraction"): a box blur of radius RAD device px, twice (near a
+/* soften what is already in R (for popup backdrops): two box-blur passes of radius RAD device px (approximating a
  * Gaussian), washed toward white by FADE (0–255), then dithered back to the panel's 16 levels */
 static void box_pass(const unsigned char *src, unsigned char *dst, int n, int step, int rad) {
 	int sum = 0, cnt = 0;
@@ -453,9 +451,8 @@ void blur_rect(Rect r, int rad, int fade) {
 	}
 	free(a), free(b);
 }
-/* the panel inverts everything shown (the Kindle Basic in Amazon's dark mode; NULL elsewhere): pictures (book covers,
- * photos) are then written inverted, so they show as they are (the user, 2026-11-07: "the book covers should not be
- * inverted") */
+/* non-NULL when the panel inverts its output (Amazon dark mode on the Basic 2024): pictures (book covers, photos)
+ * are pre-inverted so they appear with normal polarity */
 int (*panel_inverted)(void);
 void image_draw(const Gray *g, int devx, int devy) {
 	if (!g || !g->px) return;

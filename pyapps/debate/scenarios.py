@@ -1,5 +1,5 @@
 """
-scenarios.py — Debate Scenarios ("Sittings"), Saved Threads & Offline Walk "Takes" (2026-12-09).
+scenarios.py — Debate Scenarios ("Sittings"), Saved Threads & Offline Walk "Takes".
 
 Mirrors Academy's fire-and-forget Studio compiler + offline playback architecture for oral practice:
   - ScenarioStore: manages local + Studio-synced scenarios under app.data/scenarios/<sid>/, seeds the 4 curated

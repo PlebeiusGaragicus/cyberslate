@@ -71,8 +71,8 @@ lacks `-6`), or with BusyBox `cryptpw`/`mkpasswd -m sha512` on the Kindle.
 | File | SHA-256 | Built from |
 |---|---|---|
 | `dropbearmulti` | `12990eb4b30aeb4e161dfc924343dc8ecee97aa3cdf1956a4daefdcb72d797d9` | dropbear 2026.94 (tarball SHA-256 `e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81`, matching https://matt.ucc.asn.au/dropbear/releases/SHA256SUM.asc) |
-| `kmdns` | `b06d8fd937726ddeb30e8d4becebe087add602c1b05ba9ffaf53c5fa05e815e6` | the repo's `sshd/kmdns.c` (Cortex-A9 build, 2026-11-05) |
-| `pwrkey` | `975b0956f9942cd4d7a5c6aec5b39413b0266afe865cfa058492f9d41d6aede3` | the repo's `sshd/pwrkey.c` (Cortex-A9 build, 2026-11-05) |
+| `kmdns` | `b06d8fd937726ddeb30e8d4becebe087add602c1b05ba9ffaf53c5fa05e815e6` | the repo's `sshd/kmdns.c` (Cortex-A9 build) |
+| `pwrkey` | `975b0956f9942cd4d7a5c6aec5b39413b0266afe865cfa058492f9d41d6aede3` | the repo's `sshd/pwrkey.c` (Cortex-A9 build) |
 
 Check with `shasum -a 256 assets/*`. dropbear build (zig as the cross compiler, in a scratch directory):
 
@@ -90,14 +90,13 @@ make PROGRAMS="dropbear dropbearkey scp" MULTI=1 STATIC=1 LDFLAGS=-s
 
 kmdns and pwrkey: `zig cc -target arm-linux-musleabihf -mcpu=cortex_a9 -static -Os -s -Wall -Wextra -o X X.c`.
 Build for **Cortex-A9**, not A7: A7 builds use instructions the Paperwhite 4's i.MX6 lacks and die with
-"Illegal instruction" (2026-11-05). A9 builds also run on newer Kindles.
+"Illegal instruction". A9 builds also run on newer Kindles.
 
 ## Tested on
 
-- Kindle Paperwhite 4 (10th gen), firmware 5.18.1.1.1, Sanctuary jailbreak, 2026-11-05: password login, wrong
+- Kindle Paperwhite 4 (10th gen), firmware 5.18.1.1.1, Sanctuary jailbreak: password login, wrong
   password refused, `secure.sh` (key-only and `--password`), restart on a non-default port, toggle on/off from a
   tap, stop cleanup (shadow unmounted, firewall rules removed), `kindle.local`. Not yet exercised: a real USB
-  install (`install.sh` was tested on a stand-in folder), MTP copying, the power-button tap that stops SSH, and the
-  very first start that generates the host key. The bundle's design (firewall,
-  keep-awake, path checks) came from the project's key-only server, used on a Paperwhite 2, an Oasis 3 and a
-  Kindle Basic 2024.
+  install (`install.sh` tested on a stand-in folder), MTP copying, the power-button tap that stops SSH, and the
+  first start that generates the host key. The bundle shares its firewall, keep-awake, and path-check design with
+  the key-only server tested on Paperwhite 2, Oasis 3, and Kindle Basic 2024.

@@ -33,7 +33,7 @@ def turn(model: str, system: str, messages: list, max_tokens: int, effort: str =
 
 
 def ask(model: str, system: str, messages: list, max_tokens: int, effort: str = "", tries: int = 3, say=print, label: str = "") -> dict:
-    """turn(), tried again after a failure (the Studio's 404/502 now and then: NOTES 2026-12-08)."""
+    """turn(), retried on transient failures (the Studio occasionally returns 404 or 502)."""
     for k in range(tries):
         r = turn(model, system, messages, max_tokens, effort)
         if "err" not in r and r.get("message"): return r

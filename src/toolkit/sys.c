@@ -48,7 +48,7 @@ const char *env_or(const char *name, const char *def) {
 	return v && *v ? v : def;
 }
 
-/* ---- the Kindle we run on (the Basic 2024; the Oasis 3 since 2026-11-14) -----------
+/* ---- hardware detection (Kindle Basic 2024 and Oasis 3) --------------------------
  * Found by what the kernel calls things, never by the program's or the model's name: each a NAME env overrides. */
 const char *dev_input(const char *env, const char *words, const char *def) {
 	const char *v = getenv(env);
@@ -165,15 +165,13 @@ void logm(const char *fmt, ...) {
 	if (getenv("KAPPS_LOG_STDERR")) fputs(line, stderr);
 }
 
-/* ---- the logs, kept for good and by month (2026-11-20, docs/plan-power.md step 1, ticket #82) -----------------------
- * While logs_keep is set (the CyberSlate's prog_init; Bitchit leaves it 0: everything as before), nothing in
- * KAPPS_HOME/logs is trimmed or deleted, and at the first write of a new month last month's files move to
- * logs/YYYY-MM/ under their own names (the wake-syslog folder too). Looked at by logm, battlog.c and the touch
- * recorder, in every process, once a month each: logs/.month names the month the folder holds. No .month yet (the
- * first run): it is written and nothing moves. Only forwards (a process whose clock or TZ says an earlier month moves
- * nothing), and one mover: whoever made logs/YYYY-MM moves the files; the others find the folder there and leave it.
- * Not moved: names starting with a dot, and NAME.1 (battery.tsv's and touch.txt's old rotations: they stay where the
- * readers look for them). A file another process holds open (the touch recorder's) is opened again by its owner. */
+/* ---- monthly log archival ------------------------------------------------------------------------------------------
+ * While logs_keep is set, nothing in KAPPS_HOME/logs is trimmed or deleted; on the first write of a new month, last
+ * month's files (and the wake-syslog folder) move into logs/YYYY-MM/ under their own names. Checked once per month per
+ * process by logm, battlog.c and the touch recorder via logs/.month (written without moving anything on first run).
+ * Moves only forward (a process with an earlier clock or TZ moves nothing), and only the process that creates
+ * logs/YYYY-MM performs the moves. Dotfiles and NAME.1 rotations stay in place so readers still find them; files held
+ * open by another process (such as touch.txt) are reopened by their owner. */
 int logs_keep;
 static int month_now(char *name, size_t n) {   /* year * 12 + month, and "YYYY-MM" */
 	time_t t = time(NULL);
@@ -252,17 +250,14 @@ void logs_each(const char *name, const char *from, void (*fn)(const char *path, 
 }
 
 /* ---- the touch recorder ------------------------------------------------------------------
- * On while the file KAPPS_HOME/touchlog exists (checked every 2 s): every input line, every
- * screen refresh (and how long the call took) and what the keyboard and the editor made of the
- * touches, each stamped with CLOCK_BOOTTIME in ms (the input lines' own clock, in cs), go to
- * KAPPS_HOME/logs/touch.txt. For tuning the keyboard from real typing, and the panel's refreshes (sceneplay).
- * Kept by month (logs_keep, 2026-11-20): touch.txt moves to logs/YYYY-MM/ with the other logs and the recorder starts
- * a new one. At 8 MB (about a day of use) it rotates (2026-12-07): touch.txt becomes touch.txt.1 (the one before is
- * replaced) and a new touch.txt starts, so the newest day or so is always there and the two never pass 16 MB. It used
- * to stop at 8 MB till next month's: full on Dec 3, nothing of the Math app's refreshes on Dec 7. Recording is a
- * write to the storage for every line of input: take the flag away when nothing is being tuned. Several processes
- * write to it (rossini, the sleep screen's renders): the one that finds it full renames it only if its file is still
- * touch.txt (another may have rotated it already; then it just opens the new one). */
+ * On while KAPPS_HOME/touchlog exists (checked every 2 s): every input line, screen refresh
+ * (with duration), and keyboard/editor interpretation — stamped with CLOCK_BOOTTIME in ms
+ * (input lines use cs) — goes to KAPPS_HOME/logs/touch.txt for tuning typing and refreshes.
+ * Under logs_keep, touch.txt archives to logs/YYYY-MM/ at month boundaries. At 8 MB (~1 day
+ * of use) it rotates to touch.txt.1 (replacing any earlier .1) so the latest day is always
+ * kept and total size stays ≤ 16 MB. Recording writes to storage on every input line, so
+ * remove the flag file when not tuning. Because several processes write to it (rossini, sleep
+ * screen renders), a process rotates only if its fd still matches touch.txt's inode. */
 int tlog_on;
 static int tlog_month;   /* month_now() when touch.txt was opened */
 static FILE *tlog_f;
@@ -543,10 +538,9 @@ void jobs_reap(void) {
 	}
 }
 
-/* Stop a child of ours that isn't a job (a helper: the voice, the player, the upload server): SIGTERM, up to MS for
- * it to go, then SIGKILL. Until 2026-11-12 each caller did kill + waitpid(pid, NULL, 0): a helper slow to end (its
- * handler forks, in a threaded program) held the UI loop for as long. If it ended already and jobs_reap's waitpid(-1)
- * took it, it isn't our child any more and nothing is signalled: its pid may be another process's by now. */
+/* Stop a non-job child helper (voice, player, upload server, etc.): SIGTERM, wait up to MS, then SIGKILL so a
+ * slow-exiting child cannot stall the UI loop. If waitpid(WNOHANG) shows it already ended or is no longer our child
+ * (e.g. reaped by jobs_reap), do not signal the PID since it may have been reused. */
 void stop_child(pid_t pid, int ms) {
 	if (pid <= 0) return;
 	int st;
@@ -581,8 +575,8 @@ void kill_tree(pid_t pid, int sig) {
 }
 
 /* ---- lipc ---------------------------------------------------------------------------------- */
-/* (the type flag: without one lipc-get-prop tries an int first, and on a string property the publisher logs two
- * "different type" errors before it answers: 2026-11-28, wifid's cmState every 3 s) */
+/* Pass the type flag (-s/-i): without it, lipc-get-prop tries int first and makes the publisher log two
+ * "different type" errors on every string property query (e.g. wifid cmState). */
 static int lipc_get(const char *type, const char *svc, const char *prop, char *out, size_t n) {
 	char cmd[256];
 	snprintf(cmd, sizeof(cmd), "lipc-get-prop %s %s %s 2>/dev/null", type, svc, prop);
@@ -630,8 +624,6 @@ void keep_awake(void) {
 	run_bg("lipc-set-prop -i com.lab126.powerd touchScreenSaverTimeout 1");
 }
 
-/* (stay_awake_while, the old kapps' hold for Backup, went 2026-11-21: nothing called it) */
-
 int wifi_ip(char *out, size_t n) {
 	out[0] = 0;
 	int s = socket(AF_INET, SOCK_DGRAM, 0);
@@ -665,8 +657,8 @@ void commas(char *out, size_t n, long v) {
 	r[k] = 0;
 	snprintf(out, n, "%s", r);
 }
-/* a page's access token: 16 bytes of /dev/urandom as 32 hex characters (OUT ≥ 33); 0 if there was no randomness (OUT
- * then "": a page refuses a short token) (Web Config's, 2026-11-12; Seeds' xpub page's too, 2026-11-13) */
+/* generate a 32-hex-char access token from 16 bytes of /dev/urandom (OUT ≥ 33); returns 0 and sets OUT to "" if
+ * randomness is unavailable (callers reject short/empty tokens) */
 int random_token(char *out) {
 	unsigned char r[16];
 	int fd = open("/dev/urandom", O_RDONLY), ok = fd >= 0 && read(fd, r, sizeof(r)) == (ssize_t)sizeof(r);

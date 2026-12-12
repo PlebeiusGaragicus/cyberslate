@@ -1,6 +1,6 @@
 /*
  * booktools.c — see booktools.h. The tools keep pi's names, arguments and
- * output strings (as the user's PlebChat does: models are trained on them):
+ * output strings (models are trained on them):
  *
  *   ls        the chapters: "ch/NN-slug.md  Title  (N words)"
  *   read      a slice of a chapter (or toc.md), "path:N: text" per paragraph,
@@ -11,7 +11,7 @@
  *             and paraphrase: paragraphs of ≥ 8 words, their first 100 words,
  *             stopwords dropped, a prefix match counts half
  *
- * No summarize tool (removed 2026-10-15, the user's call): to summarize, the
+ * There is no summarize tool: to summarize, the
  * model reads the chapters itself (llm.c keeps it inside the context window).
  *
  * Chapter NN is the ingest's chapter number (1-based); the slug comes from its

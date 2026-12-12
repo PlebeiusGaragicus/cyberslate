@@ -1,17 +1,13 @@
 /*
- * statusrow.c — the CyberSlate's sync, the control center's Sync row (status.c's status_sync). Until 2026-11-10 this was
- * the row of switches along Apps' bottom (Wi-Fi · sync | SSH | Bluetooth | the light, 2026-11-06/07, and its Light
- * popup); the user, 2026-11-10: "a wifi and battery indicator that's also a shortcut for "system" controls ... more
- * standard across our apps", and the row was replaced by the header's indicator (status.c), the same on Apps as in
- * every app. What stays here:
- *   THE SYNC: the Python apps' own syncs (pyapp_sync_now: Calendar's feeds and To-do), White Noise (`wnkit.sh check`: start, catch up,
- *     unread count, stop) and Podcasts' feeds (podcasts_sync, 2026-11-14: its downloads go on after) side by side,
- *     done in ≤ 75 s; Wi-Fi is a need of the sync's (wifi_need.c: off a minute after, unless something else needs it).
- *     It runs by itself when Apps or an app with synced data opens AUTO_SYNC_S (6 h) after the last, not while the
- *     user holds Wi-Fi off (srow_sync_if_stale), and from the panel's Sync row (the user's: even held off). cache/today-synced: "EPOCH ok|failed" (the Today sleep
- *     screen's data come from it). cyberslate.c's prog_tick runs srow_sync_tick, so a sync goes on while an app is
- *     in front.
- * (The light was here too until 2026-11-13: light.c now, shared with Bitchit; this file is the CyberSlate's only.)
+ * statusrow.c — the CyberSlate's background sync, backing the control center's Sync tile (status.c's status_sync).
+ *
+ * Runs the Python apps' syncs (pyapp_sync_now: Calendar's feeds and To-do), White Noise (`wnkit.sh check`: start, catch
+ * up, unread count, stop), and Podcasts' feeds (podcasts_sync, whose downloads continue in the background) side by side
+ * with a 75 s cap. Wi-Fi is held via wifi_need.c for a minute after sync ends unless something else holds it. Runs
+ * automatically when Apps or a synced app opens AUTO_SYNC_S (6 h) after the last sync unless Wi-Fi is held off
+ * (srow_sync_if_stale), or on demand from the control center's Sync button (overrides Wi-Fi hold). Writes
+ * cache/today-synced as "EPOCH ok|failed" (read by the Today sleep screen). Driven by cyberslate.c's prog_tick via
+ * srow_sync_tick so sync continues regardless of which app is in front.
  */
 #include <math.h>
 #include <signal.h>
@@ -27,8 +23,7 @@
 #include "player_ui.h"
 #include "rossini.h"
 
-#define AUTO_SYNC_S (6 * 3600)   /* opening Apps or an app with synced data syncs by itself when the last sync is this old
-				    (a day until 2026-11-14; the user: "if its data is 6+ hours old it can wake wifi and try to sync") */
+#define AUTO_SYNC_S (6 * 3600)   /* auto-sync when opening Apps or a synced app if the last sync is at least 6 h old */
 #define BURST_MAX_MS 75000.0      /* a sync gives up after this (Wi-Fi never came, a relay hung) */
 
 static int burst, cal_started, cal_done, wn_started, wn_done, burst_bad, burst_gen;   /* the sync */
@@ -144,8 +139,8 @@ void srow_sync_tick(void) {
 		wn_started = 1;
 		char p[600];
 		snprintf(p, sizeof(p), "%s/unread", wn_data());
-		if (exists(p) && !strcmp(messages_proto(), "whitenoise")) {   /* (White Noise is set up here, and chosen: no
-						relays before then, the user 2026-11-11) */
+		if (exists(p) && !strcmp(messages_proto(), "whitenoise")) {   /* only contact relays once White Noise is
+						set up and selected as Messages' protocol */
 			char cmd[700];
 			snprintf(cmd, sizeof(cmd), "sh %s check 2>&1", env_or("WNKIT_SH", "/mnt/us/whitenoise/wnkit.sh"));
 			spawn(cmd, wn_checked, (void *)(intptr_t)burst_gen);
@@ -158,7 +153,7 @@ void srow_sync_tick(void) {
 const StatusSync srow_status_sync = {srow_sync_now, srow_syncing, srow_sync_result, srow_sync_look, srow_synced_at,
 				     srow_on_sync_changed, sync_icon};
 
-/* ---- Apps' hooks: a sync when it opens or comes back and the last is a day old ------------------------------------ */
+/* ---- Apps' hooks: sync on open or resume when the last sync is AUTO_SYNC_S old ------------------------------------ */
 void srow_enter(void) {   /* (the light: status.c's status_setup and its minute, in the background) */
 	srow_sync_if_stale();   /* (else the cache, Wi-Fi as it is: the panel syncs) */
 }

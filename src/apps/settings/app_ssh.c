@@ -6,11 +6,11 @@
  * Amazon's com.lab126.cmd wirelessEnable) or "Reconnect Wi-Fi", so SSH can be
  * brought up without leaving for the Wi-Fi screen.
  *
- * ssh_script, ssh_keys_file, ssh_dropbear: set by the Kindle Basic 2024's apps (rossini/src/main.c)
- * for its standalone sshd/ (sshd.sh, which also turns Wi-Fi on when starting); NULL = kapps' own.
- * ssh_wake_file (the Kindle Basic 2024, 2026-11-10): a "Back on after sleep" switch above the button; on = the file
- * exists, and rossini's sleep daemon (sleepscreen.c) starts sshd.sh at every wake, with KSSH_IDLE=600: that SSH stops
- * when no one has logged in for 10 minutes (/var/run/kssh.idle holds the seconds while it runs).
+ * ssh_script, ssh_keys_file, ssh_dropbear: set by rossini/src/main.c for its standalone sshd/ (sshd.sh, which also
+ * turns Wi-Fi on when starting); NULL falls back to kapps' own.
+ * ssh_wake_file: enables the "Back on after sleep" switch above the button; when the file exists, sleepscreen.c starts
+ * sshd.sh on every wake with KSSH_IDLE=600 so SSH stops after 10 minutes with no login (/var/run/kssh.idle holds the
+ * timeout while running).
  */
 #include <signal.h>
 #include <stdio.h>
@@ -26,11 +26,11 @@
 const char *ssh_script, *ssh_keys_file, *ssh_dropbear;
 const char *ssh_wake_file;
 const char *ssh_stay_file;   /* (apps.h) */
-int ssh_switching;            /* (apps.h: the two switches could both run sshd.sh until 2026-11-15) */
+int ssh_switching;            /* (apps.h) guards against starting/stopping sshd.sh concurrently from two switches */
 int ssh_stay_on(void) { return ssh_stay_file && access(ssh_stay_file, F_OK) == 0; }
 const char *ssh_name;   /* set: the Mac finds it by this name too (the Kindle Basic 2024: cyberslate.local, sshd/kmdns) */
-/* set (the CyberSlate's prog_init: sshshare.c, 2026-11-13): the header's "Add a computer", a key for a laptop as a QR
- * code. NULL on Bitchit: no private key is ever shown there (AGENTS.md, "Bitchit holds keys") */
+/* Set by CyberSlate's prog_init (sshshare.c): adds "Add a computer" in the header to share a client key via QR code.
+ * NULL on Bitchit, which never displays private keys. */
 void (*ssh_share_open)(void);
 static void kapps_path(char *p, size_t n, const char *set, const char *base, const char *rel) {
 	if (set) snprintf(p, n, "%s", set);
@@ -42,7 +42,7 @@ static int radio = -1, radio_busy, wifi_working;   /* wirelessEnable: -1 unknown
 static double checked, wifi_since;
 enum { HOT_TOGGLE = 1, HOT_WIFI, HOT_WAKE, HOT_SHARE, HOT_STAY };
 #define WAKE_Y 734.0   /* the switch's row (ssh_wake_file set) */
-#define STAY_Y 636.0   /* "Stay on", above it (ssh_stay_file set: the text that was there goes) */
+#define STAY_Y 636.0   /* "Stay on" row above WAKE_Y (replaces the explanatory note when ssh_stay_file is set) */
 
 static int wake_on(void) { return ssh_wake_file && access(ssh_wake_file, F_OK) == 0; }
 static int idle_secs(void) {   /* > 0: this SSH was started by a wake and stops after that long with no login */
@@ -58,11 +58,9 @@ static void wake_row(void) {
 	switch_pill(DW - MARGIN - SWITCH_W, WAKE_Y + 8, on || ssh_stay_on(), ssh_stay_on() ? GRAY : BLACK);
 	hot_shape(HOT_WAKE, MARGIN, WAKE_Y - 6, DW - 2 * MARGIN, 88, DW - MARGIN - SWITCH_W, WAKE_Y + 8, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 }
-/* "Stay on" (the user, 2026-11-15: "a mode where it will always turn back on SSH and not turn it off if I'm in 'dev
- * mode'"): the file is the switch. While it's there sshd.sh never stops SSH by itself (no 2 h, no idle stop), every
- * wake and the watcher's start bring it back (sleepscreen.c). Since 2026-11-21 (the user's): it holds the Kindle awake
- * only while a login is live or was in the last 30 min (awake.c, sshd.sh's watchdog), and goes by itself, SSH with it,
- * after 24 h with no login */
+/* "Stay on" dev mode: presence of ssh_stay_file disables the 2 h and idle auto-stops in sshd.sh, restarts SSH on
+ * every wake and watcher start (sleepscreen.c), holds the Kindle awake while a login is active or within 30 min of
+ * one (awake.c, sshd.sh watchdog), and turns itself and SSH off after 24 h with no login. */
 static void stay_row(void) {
 	int on = ssh_stay_on();
 	text_box(SEMI, 12, MARGIN, STAY_Y, DW - 2 * MARGIN - 130, 44, LEFT, BLACK, "Stay on");

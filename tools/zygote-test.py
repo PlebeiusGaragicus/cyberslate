@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-tools/zygote-test.py — the warm Python (rossini/py/zygote.py, pyapp.c's zygote_*; 2026-11-29) by real taps on the Mac:
+tools/zygote-test.py — the warm Python (rossini/py/zygote.py, pyapp.c's zygote_*) by real taps on the Mac:
 it gets ready by itself after rossini starts; Quizme and Journal opened from Apps are forked from it ("from the warm
 Python" in their logs) and draw; a closed one's process goes; a change to py/ (a deploy) starts it anew, that open
-cold, and the next one warm again; Calendar, whose views.py has an SDK module's name, gets its own (#186). In its own KAPPS_DIR (py/ copied, so it can be changed), never the repo's.
+cold, and the next one warm again; Calendar, whose views.py has an SDK module's name, gets its own. In its own KAPPS_DIR (py/ copied, so it can be changed), never the repo's.
 Usage: python3 -I tools/zygote-test.py [BUILD_DIR/rossini-host]
 """
 import os, re, shutil, sys, tempfile, time
@@ -22,7 +22,7 @@ os.makedirs(KD)
 for d in ("fonts", "dict", "skills", "icons"): os.symlink(f"{ROOT}/device/{d}", f"{KD}/{d}")
 for d in ("pyapps", "vibe"): os.symlink(f"{ROOT}/{d}", f"{KD}/{d}")
 shutil.copytree(f"{ROOT}/py", f"{KD}/py", ignore=shutil.ignore_patterns("__pycache__"))
-QUIZME, JOURNAL, CLOSE = (641, 148), (640, 148), (40, 44)   # (Apps' tiles: the second page's fourth (Vibe code, Pink Noise, Eyeball, Quizme: the vibe-coded apps' page, 2026-12-02), the first page's fourth; the header's ✕)
+QUIZME, JOURNAL, CLOSE = (641, 148), (640, 148), (40, 44)   # (Apps' tiles: the second page's fourth (Vibe code, Pink Noise, Eyeball, Quizme: the vibe-coded apps' page), the first page's fourth; the header's ✕)
 def page(n): s.swipe(600, 500, 150, 500) if n == 2 else s.swipe(150, 500, 600, 500)   # Apps' second page, its first
 
 s = Slate("apps", host=host, env={"KAPPS_DIR": KD}, wait=1.5)
@@ -67,7 +67,7 @@ check("… and the next open from it", until(lambda: len(starts("quizme")) >= 3 
 s.tap(*CLOSE, wait=0.5)
 until(lambda: s.logtext().count("the warm Python ready") >= 3, 25)
 page(1)
-s.tap(466, 148, wait=0.2)   # Calendar (the first page's third): its own views.py, a name the SDK has too (#186, #187)
+s.tap(466, 148, wait=0.2)   # Calendar (the first page's third): its own views.py, a name the SDK has too
 until(lambda: s.logged("pyapp calendar: first frame") or "Error" in pylog("calendar"), 6)
 check("an app's own module named as one of the SDK's (Calendar's views.py): its own, from the warm Python",
       s.logged("pyapp calendar: first frame") and "warm Python" in (starts("calendar") or [""])[-1] and "ImportError" not in pylog("calendar"),

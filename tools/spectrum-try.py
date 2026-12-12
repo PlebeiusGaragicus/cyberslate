@@ -100,7 +100,7 @@ def main() -> None:
         print("casting…", flush=True)
         req = sp.cast_request(claim, seat, pline)
         try: cast = sp.parse_cast(ask("casting", sp.cast_system(), req, 4000))
-        except ValueError as e:                  # (2026-12-08: once its JSON broke off; json's errors are ValueErrors)
+        except ValueError as e:                  # (retry on truncated JSON; json decode errors are ValueErrors)
             print("  (casting: %s; again)" % e, flush=True)
             cast = sp.parse_cast(ask("casting", sp.cast_system(), req, 4000))
     json.dump(cast, open(f"{out}/cast.json", "w"), indent=1)

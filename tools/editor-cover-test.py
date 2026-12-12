@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-tools/editor-cover-test.py — vibe code ticket #17 (2026-11-14), on the Mac by real taps: "hi" typed in the Bot's box,
-then the control center's Vibe code over it, "ok" typed there and saved, Vibe code's list closed, the Bot left. The
-Bot's draft (chats/draft.txt, written as it's left) must be its own "Hi", not the ticket's "ok" (the editor is one;
-editor.c keeps a covered screen's text and gives it back). The ticket must be filed with "ok".
+tools/editor-cover-test.py — covered editor state preservation (editor.c), on the Mac by real taps: "hi" typed in the
+Agent's box, then the control center's Vibe code over it, "ok" typed there and saved, Vibe code's list closed, the
+Agent left. The Agent's draft (chats/draft.txt, written as it's left) must be its own "Hi", not the ticket's "ok" (the
+editor is shared; editor.c keeps a covered screen's text and restores it). The ticket must be filed with "ok".
 Usage: python3 -I tools/editor-cover-test.py [BUILD_DIR/rossini-host]
 """
 import glob, os, shutil, subprocess, sys, tempfile, time
@@ -37,15 +37,15 @@ tap(141, 212)                     # the Agent's home: New chat (its first card)
 if not logged("open bookchat\n") and not logged("open bookchat "):
     tap(650, 44)                  # (the header's +)
 check("a chat open", logged("open bookchat"))
-tap(340, 948); key("h"); key("i")  # the Bot's box, "hi"
+tap(340, 948); key("h"); key("i")  # the Agent's box, "hi"
 tap(690, 44)                      # the control center
-tap(615, 348)                     # Vibe code (beside Battery and Sync since 2026-11-15)
-check("Vibe code's field over the Bot", logged("open vibecode_new"))   # (its own screen since 2026-11-14)
+tap(615, 348)                     # Vibe code (beside Battery and Sync)
+check("Vibe code's field over the Bot", logged("open vibecode_new"))   # (opens its own screen)
 key("o"); key("k")
 tap(515, 44)                      # Save
 check("the ticket filed", logged("vibe code: #"))
-tap(44, 44)                       # Vibe code's list closed: the Bot again
-tap(44, 44)                       # the Bot left (its draft written)
+tap(44, 44)                       # Vibe code's list closed: the Agent again
+tap(44, 44)                       # the Agent left (its draft written)
 time.sleep(0.5)
 d = open(f"{home}/chats/draft.txt").read().strip() if os.path.exists(f"{home}/chats/draft.txt") else "(none)"
 t = [open(f).read() for f in glob.glob(f"{home}/vibecode/T-2*.txt")]

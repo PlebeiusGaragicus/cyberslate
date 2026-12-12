@@ -1,23 +1,25 @@
 /*
- * app_hotspot.c — Hotspot Hunt (2026-11-10; docs/proposal-wifisniffer.md). Apps › Utilities. Its first piece, the
- * Spin (the user: "an indicator and tell me to spin.. with a rotating animation so that I can match the speed. I press
- * go and rotate around to keep the arrow pointed at one spot"):
- *   Finding: a full scan through wpa_supplicant's control socket (/var/run/wpa_supplicant/wlan0), then 2 s later its
- *     BSS table (BSS RANGE=ALL, age ≤ 20 s). (No events: Amazon's wpa_supplicant runs ap_scan=2, the driver scans, and it sends CTRL-EVENT-SCAN-STARTED
- *     but never -SCAN-RESULTS: the first build waited for that and recorded nothing, 2026-11-10.) The units = the connected network's BSSIDs and their hidden twins, grouped into physical units
- *     by MAC (bytes 1–4 + the last byte's high nibble: 84:/8a: twins, the 2.4 and 5 GHz radios); not connected, the
- *     3 strongest. At most 4, strongest first, named A B C D.
- *   Ready: the units, how to hold it, Go.
- *   Spin: 3-2-1, then an arrow (pointing at the spot the user faced) turns counter-clockwise, a turn per SPIN_S s,
- *     TURNS turns; the user turns right to keep it on the spot. Only the units' channels are scanned meanwhile (a scan
- *     asked every SCAN_GAP ms; FAIL-BUSY: again next tick). Every tick (100 ms) each radio's BSS entry is read; a
- *     reading counts when its beacon's tsf changed (wpa_supplicant keeps old BSSs), at the heading 50 ms before.
- *   Result: per unit a rose of mean dBm per 22.5° (each BSSID's own mean taken off, both turns, 1-2-1 smoothing): your
- *     body blocks what's behind you, so it reads strongest facing the unit. The arrow, the clock hour (12 = the spot),
- *     the spread (≥ 6 dB clear, 4–6 faint, less: can't tell), per band. Each turn gets its own rose too: more than 60°
- *     apart = "Turns disagree" (no arrow). Radios under WEAK_DBM on average are left out when the unit has a stronger one.
- * Every reading goes to logs/hotspot.tsv (a "# spin" line, then ms since Go, heading°, bssid, freq, dBm).
- * HOTSPOT_CTRL: another control socket (tests).
+ * app_hotspot.c — Hotspot Hunt (Apps › Settings): finds the direction to nearby Wi-Fi base stations by body-shadowing
+ * during a timed spin.
+ *   Finding: runs a full scan through wpa_supplicant's control socket (/var/run/wpa_supplicant/wlan0), then 2 s later
+ *     walks its BSS table (BSS FIRST / NEXT-id, age ≤ 20 s). Does not wait for scan events: Amazon's wpa_supplicant
+ *     runs ap_scan=2, where the driver scans and emits CTRL-EVENT-SCAN-STARTED but never CTRL-EVENT-SCAN-RESULTS.
+ *     Units are the connected network's BSSIDs and their hidden twins, grouped into physical units by MAC (bytes 1–4
+ *     + the last byte's high nibble, pairing 2.4 and 5 GHz radios); if disconnected, the 3 strongest. Up to 4 units,
+ *     strongest first, named A B C D.
+ *   Ready: lists the units, instructions, and Go.
+ *   Spin: 3-2-1, then an arrow (pointing at the spot faced at the start) turns counter-clockwise at one turn per
+ *     SPIN_S s for TURNS turns; turn right to keep it pointed at the spot. Only the units' channels are scanned
+ *     meanwhile (requested every SCAN_GAP ms; FAIL-BUSY retries next tick). Every tick (100 ms) each radio's BSS
+ *     entry is polled; a reading counts when its beacon TSF changed (wpa_supplicant retains stale BSS entries),
+ *     stamped with the heading 50 ms earlier.
+ *   Result: per unit, a rose of mean dBm per 22.5° (each BSSID's own mean subtracted, both turns combined, 1-2-1
+ *     smoothed): the body attenuates signals from behind, so readings peak facing the unit. Shows the arrow, clock
+ *     hour (12 = starting spot), spread (≥ 6 dB clear, 4–6 faint, < 4 can't tell), and per-band spread. Each turn
+ *     also gets its own rose; > 60° apart reports "Turns disagree" (no arrow). Radios averaging below WEAK_DBM are
+ *     excluded when the unit has a stronger radio.
+ * Every reading is appended to logs/hotspot.tsv ("# spin" header, then ms since Go, heading°, bssid, freq, dBm).
+ * HOTSPOT_CTRL overrides the control socket path for tests.
  */
 #include <fcntl.h>
 #include <math.h>
@@ -130,9 +132,9 @@ static void find_units(void) {
 		char *p = strstr(b, "\nssid=");
 		if (p) sscanf(p + 6, "%32[^\n]", conn_ssid);
 	}
-	/* wpa_supplicant's BSS table, an entry a request (BSS FIRST, then NEXT-id): SCAN_RESULTS is emptied when a scan
-	 * starts and filled when it ends (09:40: 1 radio found instead of 11), and BSS RANGE=ALL stops at the 4 KB reply
-	 * cap (10:05: 7 of 11). Seen in the last 20 s counts. MASK: id bssid freq level age ssid. */
+	/* Walk wpa_supplicant's BSS table one entry per request (BSS FIRST, then NEXT-id): SCAN_RESULTS is cleared when
+	 * a scan starts and only refilled when it finishes, and BSS RANGE=ALL truncates at the 4 KB reply cap. Entries
+	 * seen in the last 20 s count. MASK selects id, bssid, freq, level, age, and ssid. */
 	char c[48] = "BSS FIRST MASK=0x1287";
 	for (int guard = 0; guard < 400 && n < 128 && req(c, b, sizeof(b)) && !strncmp(b, "id=", 3); guard++) {
 		Seen *e = &s[n];
@@ -207,7 +209,7 @@ static void read_bss(double t_mid) {   /* after a scan: each radio's level, if i
 /* a rose for unit U from the radios BAND picks (0 all, 1: 2.4 GHz, 2: 5 GHz) in TURN (-1: both); the readings in it,
  * 0: none. Radios whose mean is under weak_cut are left out (compute: when the unit has a stronger one) */
 static double rmean[MAXB], weak_cut = -127;
-#define WEAK_DBM -82   /* (near the noise, −89…−94 here: 10:05, unit C's 5 GHz at −83 pointed elsewhere each turn) */
+#define WEAK_DBM -82   /* near the noise floor (−89…−94 dBm): readings this weak wander between turns */
 static int rose_of(int u, int band, int turn, double *r) {
 	double acc[NSEC] = {0};
 	int cnt[NSEC] = {0}, total = 0;
@@ -281,8 +283,7 @@ static void compute(void) {
 		if (rose_of(u, 0, 0, r)) a1 = ang_of(r), x->h1 = hour_of(a1);
 		if (TURNS > 1 && rose_of(u, 0, 1, r)) a2 = ang_of(r), x->h2 = hour_of(a2);
 		if (a1 >= 0 && a2 >= 0) x->turns_apart = fabs(fmod(a1 - a2 + 540, 360) - 180);
-		/* 0 none, 1 can't tell (< 4 dB), 4 the turns disagree (> 60° apart: 10:05, the desk unit's 6 and 1 o'clock),
-		 * 2 faint, 3 clear */
+		/* 0 none, 1 can't tell (< 4 dB), 4 turns disagree (> 60° apart), 2 faint, 3 clear */
 		x->verdict = !x->nread ? 0 : x->spread < 4 ? 1 : x->turns_apart > 60 ? 4 : x->spread >= 6 ? 3 : 2;
 		if (lg) fprintf(lg, "# unit %c %s %s: %d readings, %.0f deg (%d o'clock), spread %.1f dB (2.4 %.1f, 5 %.1f), "
 				"turns %d and %d o'clock (%.0f deg apart), weak cut %.0f, verdict %d\n", 'A' + u, x->key, x->ssid,
@@ -291,8 +292,8 @@ static void compute(void) {
 	}
 	if (lg) fflush(lg);
 }
-static int spun;   /* a spin drew its A2 frames: the screen it closes to flashes once (the toolkit's deghost, black then
-		     * white then the screen, ~9 s on this panel, ran at every Back until 2026-11-15, a spin or not) */
+static int spun;   /* a spin drew fast DU frames: flash once on leave to clear ghosting (avoids the ~9 s flash when
+		    * leaving without spinning) */
 static void go(void) {
 	spun = 1;
 	ns = 0, t0 = now_ms(), scan_sent = 0, last_count = -1, st = S_COUNT, scans_ok = scans_busy = 0;
@@ -340,7 +341,7 @@ static void draw_dial(void) {   /* (black and white only: it's refreshed with DU
 		disc(cx, cy, 70, WHITE), ring(cx, cy, 70, 4, BLACK);
 		text_box(BOLD, 36, cx - 70, cy - 70, 140, 140, CENTRE, BLACK, n);
 	} else {
-		arrow(cx, cy, DIAL_R - 40, -heading_at(e), 16, BLACK);   /* (the spot, while the user turns right) */
+		arrow(cx, cy, DIAL_R - 40, -heading_at(e), 16, BLACK);   /* points at the starting spot while turning right */
 		disc(cx, cy, 16, BLACK);
 	}
 }

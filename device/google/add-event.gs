@@ -1,7 +1,7 @@
 /**
  * add-event.gs: the Kindle Basic 2024's Calendar adds events to ONE Google calendar through this, and
  * changes and deletes its Basil events. Every event it makes is Basil; it changes or deletes only
- * Basil events that don't repeat (any made Basil, also in Google Calendar: the user's choice), never
+ * Basil events that don't repeat (including ones colored Basil in Google Calendar), never
  * another colour; the only thing it reads out is the list of Basil events' IDs (no titles), so the
  * Kindle knows which events get Edit: Google's iCal feed has no colours.
  * (The repo keeps this copy with placeholders. The filled-in copy is never committed.)

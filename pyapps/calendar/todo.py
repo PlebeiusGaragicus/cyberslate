@@ -1,22 +1,20 @@
 """
-todo.py — the To-do, Calendar's first tab (docs/guide/todo.md): its list, an item, its sync's settings. Its own app
-(pyapps/todo) from 2026-11-29 to 2026-11-30, when Calendar became a Python app and took it in (the user: "it really is
-one app with two icons"). Screen for screen what app_todo.c was (git history has it), all of it the app's own:
-- its list on disk (store.py: todo.jsonl, the same file as before);
+todo.py — the To-do, Calendar's first tab (docs/guide/todo.md): its list, an item, and its sync settings:
+- its list on disk (store.py: todo.jsonl);
 - its sync (caldav.py: two-way with a CalDAV collection, the same as iPhone Reminders), through app.https: the login
   is a secret rossini keeps for the app (app.secret_set) and puts on the requests itself, so the app never holds it;
   run while it's open (as it opens, 4 s after a change, as it closes if something waits, a minute after no network)
   and by the system with no screen (App(sync=): the sleep's wakes, Calendar's sync arrows);
-- what Today and the calendar show of it (store.feed: its open items, starred, due): the same app's now;
+- what Today and the calendar show of it (store.feed: its open items, starred, due);
 - its settings (the server, the login: Calendar's Settings).
 Another provider would be another caldav.py; nothing in C knows this one.
 
-List (the user, 2026-10-29): it sorts itself. Every item has one of three priorities, ASAP, Priority, Soon, and each
+List: it sorts itself. Every item has one of three priorities, ASAP, Priority, Soon, and each
 priority is a list under a small centred heading: its open items, the earliest due date first, then those without a
 date, in the order they were made; then its done items, ticked and struck through, the last one done at the bottom.
 One continuous list that scrolls (rossini's scroll view, in pops). Tap an item's circle to mark it done: it is ticked
 at once and moves to the bottom of its list once you pause (tap again to undo). At the end, "Clear N done" (two taps)
-takes the done items away. The star (the user, 2026-11-07: "I'll do this today"): this Kindle's alone, lapsed the
+takes the done items away. The star ("do this today"): this Kindle's alone, lapsed the
 next day; Today, the sleep screen, shows today's starred ones. Tap an item to open it: its title, its priority (three
 buttons), a due date (tap: a month pops up), its notes and Delete (two taps). Coming back, the list shows the item
 you made or changed. Calendar's tabs along the top go to its Day, Week and Month (views.py).
@@ -58,7 +56,7 @@ def noon_of(ymd):
 def days_from(a, b): return int(round((noon_of(b) - noon_of(a)) / 86400.0))
 
 
-def due_label(ymd):   # days until it's due (the user, 2026-10-29): "Due 1 day", "Overdue 2 days"; and if it's late
+def due_label(ymd):   # days until it's due: "Due 1 day", "Overdue 2 days"; and whether it's late
     n = days_from(today(), ymd)
     if not n: return "Due today", False
     return "%s %d day%s" % ("Overdue" if n < 0 else "Due", abs(n), "" if abs(n) == 1 else "s"), n < 0
@@ -77,7 +75,7 @@ def time12(hm):   # "19:00" → "7:00 PM"
 def first_line(s): return s.split("\n")[0].replace("\t", " ").replace("\r", " ")[:159]
 
 
-def star_icon(d, cx, cy, r, filled, g):   # a five-pointed star: filled, or its outline (todo_tile.c's, point for point)
+def star_icon(d, cx, cy, r, filled, g):   # a five-pointed star: filled, or its outline
     p = []
     for k in range(10):
         a, rr = -math.pi / 2 + k * math.pi / 5, r * 0.45 if k % 2 else r
@@ -330,7 +328,7 @@ class Item(kit.FormScreen):
             lst = a.stack[0] if a.stack and isinstance(a.stack[0], List) else None
             if lst: lst.reveal, lst.frozen = r["uid"], False   # (the list scrolls to it)
 
-    def close(self):   # "Saved in To-do" when it wrote anything (ticket #67)
+    def close(self):   # "Saved in To-do" when it wrote anything
         self.commit()
         self.skip = True
         saved = self.saved

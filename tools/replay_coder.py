@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/replay_coder.py REQ.json — a build of the Vibe code app played again: the model's side of a real build, word for
-word, at the pace it went (the demo reel, 2026-12-05: Quotes, made on the Basic by Qwen4 35B-A3B on 2026-12-03).
+word, at its recorded pace.
 
 Run in `rossini llm-stream`'s place (ROSSINI_LLM_STREAM_CMD), as tools/fake_coder.py is. REPLAY_BUILD is a kept build:
 a folder with build.json (the build's state, its steps' times) and chat-1.jsonl (its conversation), as

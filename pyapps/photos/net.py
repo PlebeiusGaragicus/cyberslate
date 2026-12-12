@@ -17,10 +17,9 @@ import re
 import urllib.parse
 
 PARALLEL = 4   # (pictures in flight: each is a process and a TLS handshake, ~0.47 s of CPU on the Kindle's two cores)
-# Thumbnails (grid/): ~THUMB_PX pixels whatever their shape, JPEG quality THUMB_Q (2026-12-08, the user: "decrease the size
-# of the thumbnails … fullscreen view to show full detail and thumbnail view to just show a quick snippet (still high
-# res …)"). Until then 600 wide at q88: a 3:4 picture 480 k pixels, 60–230 KB, ~50 ms to decode on the Basic.
-# Those already kept stay (rossini keeps their decodes); new ones come at this size.
+# Thumbnails (grid/): ~THUMB_PX pixels regardless of aspect ratio at JPEG quality THUMB_Q—crisp enough for grid
+# previews while keeping decode fast and small (~40 KB vs ~60–230 KB at 600 px); full-screen view fetches full res.
+# Already-cached thumbnails stay (rossini caches their decodes); newly fetched ones use this size.
 THUMB_PX, THUMB_Q, THUMB_W_UNKNOWN = 200_000, 80, 448
 THUMBS_PER_REQ = 8   # (GET thumbs: ~40 KB each; a few requests at once still, so the first come early)
 

@@ -1,25 +1,24 @@
 """
-Debate — where we debate Socrates, out loud through the headset (named Agora 2026-12-08 to 2026-12-09; its id stays
-"debate", so its sessions stay where they were). The user, 2026-12-08, naming it the Agora: "Agora is where we debate
-Socrates.. and the Academy is where Plato teaches us! … Two apps that work off each other!"; 2026-12-09: "adjust the
-name of 'Agora' to 'Debate'" (../docs/proposal-agora.md in kindle-hacking).
+Debate — spoken Socratic examination, oral defense, and structured practice through the headset.
 
 The cycle: a conviction → Debate (defend it, examine it) → aporia (now you know what you don't know) → the
-question goes to the Academy (Plato, app id "academy") → a lesson → back to Debate to defend it. Both ways go by
-slate's app.hand, on the user's tap: "To the Academy" files a gap in Plato's saved questions; a lesson's "Defend it
-in an oral exam" opens the Oral exam here, about that lesson (goto_teach).
+question goes to the Academy (app id "academy") → a lesson → back to Debate to defend it. Both ways go by
+slate's app.hand, on the user's tap: "To the Academy" files a gap in the Academy's saved questions; a lesson's
+"Defend it in an oral exam" opens the Oral exam here, about that lesson (goto_teach).
 
-Home since 2026-12-09: three spoken modes, each a screen built on stage.py (one person's words at a time, the
-sentence being said underlined, voices fetched ahead, the speed at the foot, push to talk with the glyph, the mic
-opened ahead for the user's turn):
+Home: three category tabs (Debate | Interview | Scenario) over a 2x3 visual gallery of saved Scenarios
+(scenarios.py, built via Ask Socrates in socrates_ask.py) and three live spoken modes built on stage.py
+(one person's words at a time, the sentence being said underlined, voices fetched ahead, the speed at the foot,
+push to talk with the glyph, the mic opened ahead for the user's turn):
   Street Epistemology  square.py + spectrum.py: Boghossian's Spectrum game, a facilitator and one everyday person
   Oral exam            exam.py: a thesis defended before a panel of three (the Novice, the Rival, the Expert), a verdict
   Job interview        interview.py: a panel of three, one multipart question each, five minutes an answer, cut off
-The old call modes (Teach Socrates, the arena, the call interview: modes.MODES, kit.CallScreen) are off Home, reached
-only at `debate:calls` (tools/call-test.py). The Studio's default model (never a paid one unless asked).
+The call modes (Teach Socrates, the arena, the call interview: modes.MODES, kit.CallScreen) are reached at
+`debate:calls` (tools/call-test.py). Uses the Studio's default model (never a paid one unless asked).
 
-Data (app.data): sessions/spectrum-*.json, exam-*.json, interview-*.json (each game whole, written as it goes);
-sessions/YYYY-MM-DD-HHMMSS.jsonl (the old calls: kit.CallScreen's log); stage.json {"rate"}; vo/ (the voices' audio).
+Data (app.data): scenarios/ (saved scenario packs and takes); sessions/spectrum-*.json, exam-*.json, interview-*.json
+(each game whole, written as it goes); sessions/YYYY-MM-DD-HHMMSS.jsonl (kit.CallScreen's log); skills.json;
+stage.json {"rate"}; vo/ (the voices' audio).
 """
 import os
 
@@ -434,7 +433,7 @@ class SkillsScreen(kit.KitScreen):
 class Talk(kit.CallScreen):
     """A mode's conversation: kit's call screen with the mode's words; in a Socratic mode, the aporia band."""
     name = "debate_talk"
-    model = None   # (the Studio's default model: never a paid one unless asked, 2026-12-05)
+    model = None   # (the Studio's default model: never a paid one unless asked)
     preview = [["agent", "Greetings, friend. They tell me you know something I don't. What will you teach me today?"],
                ["you", "Opportunity cost: the price of anything is what you give up to get it."],
                ["agent", "So when I spend an afternoon talking with you, the price is what I'd have done instead. But who decides which of the things I gave up is the one that counts?"],
@@ -477,7 +476,7 @@ class Talk(kit.CallScreen):
 
 
 class Calls(Screen):
-    """The call modes (modes.MODES), off Home since 2026-12-09: `debate:calls` (tools/call-test.py)."""
+    """The call modes (modes.MODES), reachable at `debate:calls` (tools/call-test.py)."""
     name = "debate_calls"
     app: "Debate"
 
@@ -542,15 +541,14 @@ def goto_ask(a: Debate) -> None:                                    # (`debate:a
 
 
 def goto_talk(a: Debate, n: str = "0") -> None:
-    """A call mode (modes.MODES: Teach Socrates, the arena, the old job interview), off Home since 2026-12-09 (the
-    Oral exam took Teach Socrates' and the arena's place): kept for tools/call-test.py, the slate's test of a
-    Python app's call with a tool (`debate:talk`), and as the example of one."""
+    """A call mode (modes.MODES: Teach Socrates, the arena, the call job interview), kept for tools/call-test.py,
+    the slate's test of a Python app's call with a tool (`debate:talk`), and as the example of one."""
     a.push(Talk, modes.MODES[min(int(n) if n.isdigit() else 0, len(modes.MODES) - 1)])
 
 
 def goto_teach(a: Debate) -> None:
-    """The Oral exam about a lesson the Academy handed over (Plato's "Teach it to Socrates", slate's app.hand; it was
-    Teach Socrates until 2026-12-09): the newest one in the inbox; older ones go. Nothing handed: the Oral exam."""
+    """The Oral exam about a lesson handed over from the Academy (via slate's app.hand): the newest one in the
+    inbox; older ones go. Nothing handed: the Oral exam."""
     lesson = None
     for path, it in a.inbox_items():
         if it.get("kind") == "teach": lesson = it

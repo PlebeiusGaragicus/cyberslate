@@ -1,7 +1,7 @@
 /*
  * zip.h — the minimum ZIP reader an EPUB needs: the end-of-central-directory
  * record, the central directory, and deflate/stored entries. No ZIP64, no
- * encryption, size caps (zip bombs). inflate is stb_image's raw-deflate helper.
+ * encryption, size caps (zip bombs). Deflate entries are inflated with puff.
  */
 #ifndef KAPPS_READER_ZIP_H
 #define KAPPS_READER_ZIP_H

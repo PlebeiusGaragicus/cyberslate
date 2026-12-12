@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/transcript-test.py — the players' AI button and the Agent about a recording (2026-12-05), on the Mac by taps,
+tools/transcript-test.py — the players' AI button and the Agent about a recording, on the Mac by taps,
 against a stand-in for ABVStudio's transcripts (uploads in pieces, jobs, sentences: docs/abvstudio-voice-api.md) and
 tools/fake_llm.py:
   Podcasts' player › AI: the Agent's new chat about the episode, its transcript begun (transcribe.sh): the Studio asked

@@ -1,26 +1,22 @@
 /*
- * app_screensaver.c — Screensaver (2026-11-07, the user: "an additional utilities app that allows us to select our
- * screensaver. Block clock, today screen, or currently read book"), in Apps › Settings. Choices as cards (below), saved
- * as KAPPS_HOME/config/screensaver.conf "mode=today|blockclock|book|photo|none" (the first offered when unset):
- *   Today       app_today.c: the date, the next 24 hours of the calendars, the to-dos;
- *   Block Clock app_blockclock.c in its sleep form (no ✕, no Refresh, no fetch): Bitcoin's last numbers;
- *   Book cover  Amazon's own sleep screen, left alone (its "show the book cover" setting: the book being read); choosing
- *               it removes our frame from Amazon's custom sleep images (sleepscreen_unsave);
- *   Photo       a picture chosen in Photos (its Info card: Use as sleep screen), config/sleep-photo.jpg (a copy: Photos'
- *               cache keeps only the newest 150), filling the screen: scaled to cover it, the overflow cropped, never
- *               bars (the user, 2026-11-11) (sleepphoto_screen).
- *   None        (2026-11-15, ticket #47, the user: "whatever screen we have open we just blur, and show that as the sleep
- *               screen. So when it's turned back on it's the same screen") the screen as it went to sleep (SLEEP_UNDER:
- *               sleepscreen.c grabs it), blurred as the popups' backdrop is (sleepblur_screen).
- * With ours, if Amazon's covers are on (BookCover.preference) a note says the cover shows first.
- * sleepscreen.c reads it each time the Kindle goes to sleep.
- * Bitchit offers three (screensaver_only "blockclock mempool book", the user 2026-11-13): no calendar for Today, no
- * Photos; Mempool (chit/src/app_mempool.c: fees, the next blocks, the difficulty) is its own.
- * UPDATES WHILE ASLEEP (2026-11-13): Off | Midnight | 4 a day (screensaver_updates): how often a sleep screen that
- * updates (sleepscreen.c sleep_wake_modes) wakes, joins Wi-Fi and fetches; until then Today's four a day, fixed. Under
- * the cards in Bitchit; the CyberSlate's is in Sync since 2026-11-15 (app_sync.c, screensaver_updates_here 0).
- * The cards: 2 across (Bitchit), 3 on the CyberSlate (2026-11-15, the user: "we'll be adding more screen-off
- * screensaver options"): screensaver_cols; as many rows as they need, at least two.
+ * app_screensaver.c — Apps › Settings › Screensaver: picks the sleep screen via preview cards, saved in
+ * KAPPS_HOME/config/screensaver.conf as `mode=today|blockclock|book|photo|none|<app-face>` (defaults to the first
+ * offered mode):
+ *   Today       app_today.c: date, next 24 hours of calendars, and to-dos;
+ *   Block Clock app_blockclock.c in sleep form (no ✕, no Refresh, no fetch): cached Bitcoin numbers;
+ *   Book cover  Amazon's own lock-screen cover; choosing it removes our custom sleep image (sleepscreen_unsave);
+ *   Photo       a picture chosen in Photos (Info › Use as sleep screen), copied to config/sleep-photo.jpg (Photos'
+ *               cache keeps only the newest 150) and scaled to cover the screen with overflow cropped and no bars
+ *               (sleepphoto_screen);
+ *   None        the screen open when going to sleep (captured to SLEEP_UNDER by sleepscreen.c), blurred like a popup
+ *               backdrop (sleepblur_screen).
+ * When a custom mode is active and Amazon's book covers are enabled (BookCover.preference), a note warns that the
+ * cover flashes first. sleepscreen.c reads the setting on every sleep.
+ * Bitchit restricts the list via screensaver_only ("blockclock mempool book") and shows UPDATES WHILE ASLEEP inline
+ * (screensaver_updates_here 1, 2 columns); CyberSlate shows 3 columns (screensaver_cols) and puts the update schedule
+ * in Settings › Sync (app_sync.c, screensaver_updates_here 0). At least two card rows are always sized for.
+ * UPDATES WHILE ASLEEP (Off | Midnight | 4 a day, screensaver_updates): controls how often updatable sleep screens
+ * (sleepscreen.c sleep_wake_modes) wake, join Wi-Fi, and fetch.
  */
 #include <math.h>
 #include <stdint.h>
@@ -35,8 +31,8 @@
 #include "icons.h"
 #include "rossini.h"
 
-/* the fixed ones, then the apps' own faces (2026-11-29: a Python app's `sleep=`, screensaver_faces: the CyberSlate's
- * pyapp.c; Bitchit has none), each card a capture of it (KAPPS_HOME/pyapps/ID.face.png, made when missing) */
+/* Fixed sleep modes followed by app-provided sleep faces (Python apps with `sleep=`, queried via screensaver_faces
+ * from pyapp.c; NULL on Bitchit). Each face card uses a capture at KAPPS_HOME/pyapps/ID.face.png, generated on demand. */
 #define MAXM 16
 #define NFIXED 6
 static struct { const char *id, *name; } MODES[MAXM] = {
@@ -101,9 +97,8 @@ const char *screensaver_mode(void) {
 	int o[MAXM];
 	return order(o) ? MODES[o[0]].id : "today";   /* (none chosen yet: the first offered) */
 }
-/* (rossini.h) Updates while asleep (2026-11-13, the user: "how often it attempts to connect to wifi to update. Perhaps at
- * midnight (once a day) or at 06|12|18|24"): config/screensaver.conf update=off|midnight|4, the wakes a day for the
- * sleep screens that update (sleepscreen.c: sleep_wake_modes). 4 when unset: as Today did since 2026-11-09 */
+/* (rossini.h) Updates while asleep: config/screensaver.conf update=off|midnight|4, returning the daily wake count
+ * (0, 1, or 4) for sleep screens that refresh while asleep (sleepscreen.c sleep_wake_modes). Defaults to 4. */
 int screensaver_updates(void) {
 	char p[600], v[16] = "";
 	conf_path(p, sizeof(p));
@@ -169,16 +164,13 @@ void icon_screensaver(double cx, double cy, double s, int g) {
 	disc(cx + s * 0.34, cy + s * 0.06, s * 0.035, g);
 }
 
-/* ---- the cards (2026-11-11, the user: "remove the Preview button and instead show 4 cards: today, block clock, book
- * cover and selected photo"): 2 × 2, each a picture of that sleep screen in the panel's shape, its name under it, the
- * chosen one framed black with a ✓. Today and the Block Clock are fixed captures (KAPPS_DIR/icons/ss-today.png, made
- * with example events and to-dos: the user, "not what I currently have"; ss-blockclock.png: the Block Clock of
- * 2026-11-11, "a capture … use that for our card permanently": `rossini sleepscreen MODE --png FILE`). Book cover: the
- * thumbnail of the latest book opened that has one (cc.db; Amazon draws the real one). Photo: the one chosen in Photos
- * (Info › Use as sleep screen: config/sleep-photo.jpg); none yet, or tapped while chosen: Photos opens to pick one. */
+/* ---- preview cards: panel-proportioned thumbnails with name underneath, the active one framed in black with a ✓.
+ * Today and Block Clock use static sample captures (KAPPS_DIR/icons/ss-today.png with example events/to-dos, and
+ * ss-blockclock.png, generated with `rossini sleepscreen MODE --png FILE`). Book cover shows the thumbnail of the
+ * most recently opened book in cc.db (Amazon draws the real cover). Photo shows config/sleep-photo.jpg; tapping when
+ * unset or already active opens Photos to pick one. */
 int stbi_info(char const *filename, int *x, int *y, int *comp);
-/* the picture scaled to COVER a W × H device-px box (the user, 2026-11-11: the sleep photo "must never have bands on
- * the top/bottom or left/right and must fit"): the box filled, the overflow cut off when it's drawn centred (clipped) */
+/* Scale image to cover a W × H device-px box without letterboxing; overflow is clipped when drawn centred. */
 static Gray load_cover(const char *path, int w, int h) {
 	int iw, ih, n;
 	Gray g = {0, 0, NULL};
@@ -228,8 +220,7 @@ static void thumb_load(int i) {
 	char p[700];
 	double pw, ph;
 	pic_box(&pw, &ph);
-	if (i != 2 && i != 3 && i < NFIXED && thumbs[i].px) return;   /* (a fixed picture, decoded once a run: three full-panel PNGs at each
-							  * opening until 2026-11-15) */
+	if (i != 2 && i != 3 && i < NFIXED && thumbs[i].px) return;   /* static PNGs are decoded once per run */
 	gray_free(&thumbs[i]);
 	if (i == 0) snprintf(p, sizeof(p), "%s/icons/ss-today.png", kapps_dir);
 	else if (i == 1) snprintf(p, sizeof(p), "%s/icons/ss-blockclock.png", kapps_dir);
@@ -369,8 +360,7 @@ static void ss_enter_full(void) {
 Screen screensaver_screen = {.name = "screensaver", .enter = ss_enter_full, .draw = ss_draw, .event = ss_event,
 			     .resume = ss_resume, .leave = ss_leave};
 
-/* ---- the power menu's cards (powermenu.c, 2026-11-16, tickets #72, #73): the same cards in a box of that screen; a
- * tap chooses (✓), the menu's slide sleeps */
+/* ---- power menu cards (powermenu.c): renders the same mode cards inside a given rectangle; tapping selects the mode */
 void screensaver_cards_open(double x, double y, double w, double h, int ncols) {
 	quick = 1, box_x = x, box_y = y, box_w = w, box_h = h, box_cols = ncols > 0 ? ncols : 2;
 	ss_enter();
@@ -409,9 +399,9 @@ static void sp_draw(void) {
 static void sp_leave(void) { gray_free(&sp_img); }
 Screen sleepphoto_screen = {.name = "sleepphoto", .enter = sp_enter, .draw = sp_draw, .leave = sp_leave};
 
-/* ---- None's sleep screen (`rossini sleepscreen none`, ticket #47): the screen it went to sleep on (SLEEP_UNDER, or
- * ROSSINI_SLEEP_UNDER: a .png there is a picture, for the card's capture), blurred and washed as the popups' backdrop
- * (blur_backdrop). A grab of the panel turned the other way (the Oasis: its accelerometer) is turned to this one */
+/* ---- None sleep screen (`rossini sleepscreen none`): blurs and washes the captured pre-sleep screen (SLEEP_UNDER, or
+ * ROSSINI_SLEEP_UNDER .png for card capture) via blur_backdrop. Rotates the capture if the panel orientation changed
+ * (e.g. Oasis accelerometer). */
 #define UNDER_WASH 40   /* (lighter than the popups' 70: it's the whole screen, nothing over it) */
 static unsigned char *sb_px;   /* W × H fb bytes, blurred */
 const char *sleep_under_path(void) { return env_or("ROSSINI_SLEEP_UNDER", SLEEP_UNDER); }

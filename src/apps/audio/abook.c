@@ -1,19 +1,19 @@
 /*
- * abook.c — Audiobooks' books (2026-11-08, docs/proposal-audiobooks.md).
+ * abook.c — Audiobooks' books.
  *
  * AUDIOBOOKS_DIR (/mnt/us/audiobooks): a folder of audio files is a book, its files in natural order ("2" before "10";
  * CD1, Disc 2 … folders in it join it), at any depth to 3 (Author/Book/ works; the folder above is the author's name
  * when the tags have none); a loose file is a book of one file. Hidden files (macOS's ._*) are left out.
  *
- * Names (most files carry little: the Tao's have only ID3v1 "01 01 The Tao of Philosophy -", cut at 30 characters,
- * and "Alan Watts"): the title is ID3v2 TALB when every file agrees, else the folder's name without its leading number
- * ("01 The Tao of Philosophy" → "The Tao of Philosophy"); the author TPE2, TPE1, the ID3v1 artist, then a folder above;
- * a chapter is its TIT2 when the files have different ones, else its file name without what all the names share and
- * without its track number ("Alan Watts  - 01 05 The Tao of Philosophy - Myth of Myself.mp3" → "Myth of Myself").
+ * Names (many MP3 files carry only truncated 30-character ID3v1 tags): the title is ID3v2 TALB when every file agrees,
+ * else the folder's name without its leading number ("01 The Tao of Philosophy" → "The Tao of Philosophy"); the author
+ * TPE2, TPE1, the ID3v1 artist, then a folder above; a chapter is its TIT2 when the files have different ones, else its
+ * file name without what all the names share and without its track number ("Alan Watts - 01 05 The Tao of Philosophy -
+ * Myth of Myself.mp3" → "Myth of Myself").
  * The cover: ID3v2's picture (the front cover if marked, copied out to the cache), else cover/folder/front.* or the
  * folder's only picture. Durations: minimp3's frame scan (it reads the whole file), kept for files that didn't change.
- * MP4/M4B/M4A (phase 3, mp4.c): ©alb/©nam, aART/©ART, covr (copied out), the length from mdhd, and its chapters
- * (Nero's chpl, or a QuickTime chapter track): an M4B with chapters is a book of parts of one file.
+ * MP4/M4B/M4A (mp4.c): ©alb/©nam, aART/©ART, covr (copied out), the length from mdhd, and its chapters (Nero's chpl, or
+ * a QuickTime chapter track): an M4B with chapters is a book of parts of one file.
  *
  * `abook-index` (a child: the screen never waits) writes it all to KAPPS_HOME/cache/audiobooks/index.tsv:
  *   #sig HEX                                the listing it was made from (abook_stale compares)
@@ -324,10 +324,9 @@ static void read_tags(const char *path, Tags *t, const char *pic_out, char *cove
 	fclose(f);
 }
 /* chapters (ID3v2.3/2.4 CHAP, the "ID3v2 Chapter Frame Addendum": element id, start ms, end ms, offsets, then frames of
- * its own, TIT2 its title): Podcasts' episodes, 2026-11-11 (the user: a ToC "if we do detect chapters"; 1 of 7 episodes
- * had them, This Week in Bitcoin: 17). Frame by frame with seeks, so a tag full of pictures (one episode's is 6.6 MB)
- * isn't read; a whole-tag unsynchronised v2.3 tag is skipped (no seeking through it). A chapter without a title is
- * "Chapter N" */
+ * its own, TIT2 its title). Read frame by frame with seeks so large embedded pictures (multi-MB APIC frames) aren't
+ * pulled into memory; a whole-tag unsynchronised v2.3 tag is skipped (no seeking through it). A chapter without a title
+ * is "Chapter N" */
 static int chap_cmp(const void *a, const void *b) {
 	double x = ((const AbChap *)a)->ms, y = ((const AbChap *)b)->ms;
 	return x < y ? -1 : x > y;
@@ -690,7 +689,7 @@ int abook_load(AbBook **out) {
 			free(x), x = field(&c), free(x);   /* (size, mtime: abook-index's) */
 			x = field(&c), a->ms = atof(x), free(x);
 			a->name = field(&c);
-			x = field(&c), a->start = atof(x), free(x);   /* (a part of the file: an M4B's chapter; older lines: 0) */
+			x = field(&c), a->start = atof(x), free(x);   /* (a part of the file: an M4B's chapter; absent on whole-file lines: 0) */
 			b->ms += a->ms;
 		}
 	}

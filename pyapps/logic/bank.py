@@ -1,5 +1,5 @@
 """
-bank.py — what Logic's problems are about: the words, written by hand (2026-12-11). The shapes come from skills.py and
+bank.py — what Logic's problems are about: the words, written by hand. The shapes come from skills.py and
 are checked by engine.py; here is only content whose truth a reader knows without looking it up, or needn't know.
 
   NONSENSE      made-up kinds of thing (Lewis Carroll's way): nothing to believe about them, so only the form is left

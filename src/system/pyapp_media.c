@@ -3,34 +3,27 @@
  */
 #include "pyapp_internal.h"
 
-/* ---- sound: the headset's microphone and a file's playback, for an app (2026-11-30: Journal's voice memos; the C
- * Voice Memo of 2026-11-28 did these itself) ---------------------------------------------------------------------------
- *   {"c":"record","path":P,"max":S,"clean":0|1,"wave":0|1[,"copy":P2]}   rossini-mic records (a beep in the headset once it listens) into P,
- *        opened here beneath the app's data folder, walked with no symlink followed (jail.h), its folder there
- *        already, and handed to it open (`record @FD`). It writes P as it records (2026-11-30, the user: "it should
- *        always be saving"): a power cut leaves P with all but its last 2 s. CLEAN 0: no noise cleaning. WAVE 1: how
- *        loud the voice is and its twenty bands (rossini-mic's `wave` lines, mic_wave.h: dictation's dial), told
- *        every 0.18 s while the app is in front ("what":"wave","v":[L,B0…B19], each 0–99): Journal's recording glyph.
- *        COPY P2 (2026-12-04): P as heard (levelled, not cleaned: the transcriber's), P2 the same cleaned (to listen to),
- *        opened as P is.
- *   {"c":"record_stop"}                           it ends ("done" follows at once: the file is whole; the recorder
- *        goes on for a moment, playing the end beeps and closing the headset's microphone: a new recording
- *        started meanwhile ends that first, a call waits for it, sco_session.c's lock)
- *   {"c":"play","path":P[,"keep":1]}, {"c":"play_stop"}   rossini-play plays P (a WAV, an MP3…) through the headphones.
- *        KEEP (2026-12-08, Music: "music files I'd like to … listen to"): it plays on after the app closes (its process
- *        kept up while it plays, no 30-minute cap; paused and closed: stopped after PLY_KEEP_PAUSED_MS)
- *   {"c":"transcribe","id":N,"path":P[,"times":1]}   P sent to ABVStudio's transcription (the key rossini's, on curl's
- *        stdin: never the app's); its words come as the job's answer ({"ev":"job","id":N,"status":0,"out":"…"}). TIMES
- *        (2026-12-04): the answer is the transcriber's own (mlx_audio's ndjson: a line {"text","sentences":[{"text",
- *        "start","end","tokens":[…]}]}, seconds: Parakeet's), not plain text
- * What happens is told as {"ev":"sound","kind":"record","what":"rec"|"done"|"err","v":…} (done: its seconds; err: why)
- * and {"ev":"sound","kind":"play","what":"pos"|"len"|"button"|"end"|"err","v":…} (pos: ms, once a second; len: the
- * file's length in ms, as it begins to be heard; button: a headphone button, rossini-play's numbers: 0 Play, 1 Pause,
- * 2 Stop, 3 Next, 4 Previous, only while the Kindle is awake; end: 0 it played to its end, 1 another sound or app took
- * the headphones), a text's speaking (below)
- * as {"ev":"sound","kind":"speak","what":"end"|"err","v":…}. One recorder and one player
- * for all the apps; dictation (dictate.c) has the recorder too, so not both at once. An app that ends stops its
- * recording (what was said is kept in P) and its playing. */
+/* ---- sound: headset microphone recording, file playback, and transcription for Python apps ---------------------------
+ *   {"c":"record","path":P,"max":S,"clean":0|1,"wave":0|1[,"copy":P2]}   rossini-mic records (beeping in the headset
+ *        once listening) into P, opened beneath the app's data folder with no symlinks followed (jail.h) and passed as
+ *        an open descriptor (`record @FD`). Streams to disk as it records so a power cut loses at most the last ~2 s.
+ *        CLEAN 0 disables noise cleaning. WAVE 1 reports level and 20 bands (rossini-mic `wave` lines, mic_wave.h)
+ *        every 0.18 s while in front ("what":"wave","v":[L,B0…B19], each 0–99, or directly to d.vglyph()).
+ *        COPY P2 writes P levelled/uncleaned (for transcription) and P2 cleaned (for listening), both opened beneath
+ *        the app's data folder.
+ *   {"c":"record_stop"}   stops recording ("done" follows immediately with P complete; the recorder finishes its end
+ *        beeps and releases the headset mic shortly after, serialized with calls via sco_session.c's lock).
+ *   {"c":"play","path":P[,"keep":1]}, {"c":"play_stop"}   rossini-play plays P (WAV, MP3, …) over Bluetooth
+ *        headphones; playback stops when leaving an app (`pa_media_leave`; "keep" is ignored).
+ *   {"c":"transcribe","id":N,"path":P[,"times":1]}   sends P to ABVStudio's transcription endpoint (API key passed on
+ *        curl's stdin, never visible to the app) and returns the result as {"ev":"job","id":N,"status":0,"out":"…"}.
+ *        TIMES 1 requests mlx_audio ndjson ({"text","sentences":[{"text","start","end","tokens":[…]}]}, seconds)
+ *        instead of plain text.
+ * Events: {"ev":"sound","kind":"record","what":"rec"|"done"|"err","v":…} (done: seconds),
+ * {"ev":"sound","kind":"play","what":"pos"|"len"|"button"|"end"|"err","v":…} (pos: ms once/s; len: ms on start; button:
+ * 0 Play, 1 Pause, 2 Stop, 3 Next, 4 Previous while awake; end: 0 finished, 1 preempted), and
+ * {"ev":"sound","kind":"speak","what":"end"|"err","v":…}. One recorder and one player are shared across all apps
+ * (recording is also mutually exclusive with dictation). Ending an app stops its recording (keeping P) and playback. */
 Helper pa_snd_mic = HELPER_INIT;
 static Helper snd_ply = HELPER_INIT;
 static PyApp *mic_app, *ply_app;
@@ -40,8 +33,8 @@ static char ply_path[700];
 #define PLY_KEEP_PAUSED_MS (10 * 60 * 1000.0)   /* a kept player paused with its app closed: the app stopped after this */
 static char mic_dest[700], mic_dest2[700];   /* (P; its cleaned copy: "" none) */
 static double ply_ms;
-/* No-headphones card for Python audio (play, speak, tone; ticket #224, 2026-12-10): shares player_ui.h's OutCard with
- * Audiobooks, Read Along and Pink Noise; connecting headphones automatically pops the card and resumes playback. */
+/* No-headphones card for Python audio (play, speak, tone): shares player_ui.h's OutCard with Audiobooks, Read Along
+ * and Pink Noise; connecting headphones automatically pops the card and resumes playback. */
 enum { PA_OUT_NONE = 0, PA_OUT_PLAY, PA_OUT_SPEAK, PA_OUT_TONE };
 static int pa_out_kind;
 static PyApp *pa_out_app, *spk_app;
@@ -82,14 +75,12 @@ static void mic_err(PyApp *a, const char *why) {
 	pa_log(a, "record: %s", m);
 	snd_say(a, "record", "err", m, 1);
 }
-/* THE RECORDER STARTED AT THE PRESS (2026-12-03, docs/proposal-headset-start.md task 3). The headset's voice button
- * opens Journal, which draws its screen and then asks for a recording: 0.13–0.16 s when it runs, 0.44–0.50 s when it
- * is started first, and only then did the call audio begin to open (1.4 s and more). So the one who hears the press
- * (cyberslate.c journal_voice_press) starts the recorder for the app at once (pyapp_record_early), into `.early.wav`
- * in the app's data folder, and the app's own request, when it comes with the same wishes, takes that recorder over:
- * the file renamed to the path it asked for (the recorder writes through its descriptor and never notices), its `rec`
- * handed on if it was already said. An early recorder nobody asks for within EARLY_MS is stopped and its file removed;
- * one that fails is cleared (the app's request then starts one as ever and gets the fault to show). */
+/* Early recording started on headset button press (pyapp_record_early, called from cyberslate.c journal_voice_press).
+ * Opening Journal and drawing its first frame takes ~0.13–0.16 s warm (0.44–0.50 s cold), whereas opening SCO call
+ * audio takes ≥1.4 s. Starting the recorder immediately into `.early.wav` overlaps those waits; when the app sends a
+ * matching record request, early_take renames the open file to the requested path (the recorder keeps writing via its
+ * fd) and forwards `rec` if already received. Unclaimed early recordings expire after EARLY_MS and are deleted; a
+ * failed early start clears itself so the app's own request starts fresh and receives the error. */
 #define EARLY_MS 5000.0
 #define EARLY_NAME ".early.wav"
 #define EARLY_COPY ".early-copy.wav"
@@ -268,7 +259,7 @@ static void ply_line(char *l) {
 		snprintf(v, sizeof(v), "%.0f", ms);
 		snd_say(a, "play", "len", v, 0);
 	} else if (sscanf(l, "button %d", &n) == 1) {
-		/* (not while the Kindle sleeps: Audiobooks' rule of 2026-11-13, a paused player played under the sleep screen) */
+		/* ignore headphone buttons while asleep so a paused player cannot resume under the sleep screen */
 		if (!rossini_awake()) { pa_log(a, "play: headphone button %d: the Kindle sleeps: nothing", n); return; }
 		char v[16];
 		snprintf(v, sizeof(v), "%d", n);
@@ -471,9 +462,7 @@ void pa_snd_play(PyApp *a, const char *l, const jtok *t) {	char p[700];
 	double r = rt >= 0 ? strtod(l + t[rt].start, NULL) : 1;
 	pa_ply_launch(a, p, ms, r, kp >= 0 && json_int(l, t, kp));
 }
-/* {"c":"play_ctl","op":"seek"|"pause"|"resume"|"rate","v":N}: the one playing, moved (ms), paused, on again, sped (the
- * players' controls in an app: 2026-11-30, the user: "voice memo playback to use elements from our audio player so we
- * can have scrubbing, skipping, etc.") */
+/* {"c":"play_ctl","op":"seek"|"pause"|"resume"|"rate","v":N}: seek (ms), pause, resume, or change playback speed */
 void pa_snd_play_ctl(PyApp *a, const char *l, const jtok *t) {	int o = json_get(l, t, 0, "op"), v = json_get(l, t, 0, "v");
 	double x = v >= 0 ? strtod(l + t[v].start, NULL) : 0;
 	if (ply_app != a || !helper_running(&snd_ply) || o < 0) return;
@@ -482,12 +471,11 @@ void pa_snd_play_ctl(PyApp *a, const char *l, const jtok *t) {	int o = json_get(
 	else if (json_eq(l, t, o, "resume")) audio_claim(a->id, AUDIO_PYAPP), helper_sendf(&snd_ply, "resume"), ply_paused = 0;
 	else if (json_eq(l, t, o, "rate") && x >= 0.5 && x <= 4) helper_sendf(&snd_ply, "rate %.2f", x);
 }
-/* ---- the instrument (2026-12-03, the user's music app: "touch on certain spots on the screen and you get music out
- * of it"): {"c":"tone","cmd":LINE}, LINE one of rossini-tone's commands (on, off, note, loop, unloop, hush, warm: see
- * rossini_tone.c), made by slate.py's note_on, note_off, note, loop, loop_stop, hush, tone_events. Only the app in
- * front plays: rossini-tone starts at its first note (every other player lets go first: audio_quiet), and stops when
- * the app leaves the front or ends, when a recording or another player takes the audio. Its news, as
- * {"ev":"sound","kind":"tone","what":"step"|"err","v":…}: the loop's step heard now; why nothing is heard */
+/* ---- tone instrument: {"c":"tone","cmd":LINE}, where LINE is a rossini-tone command (on, off, note, loop, unloop,
+ * hush, warm; see rossini_tone.c), emitted by slate.py's note_on/note_off/note/loop/loop_stop/hush/tone_events.
+ * Only the foreground app plays: rossini-tone starts on its first note (preempting other players via audio_claim) and
+ * stops when the app leaves the foreground, ends, or loses audio to a recording or player. Events arrive as
+ * {"ev":"sound","kind":"tone","what":"step"|"err","v":…}. */
 static Helper snd_tone = HELPER_INIT;
 PyApp *pa_tone_app;
 void pa_tone_stop(void) {
@@ -547,22 +535,20 @@ void pa_snd_tone_cmd(PyApp *a, const char *l, const jtok *t) {	static char c[163
 	c[n++] = '\n';
 	helper_send(&snd_tone, c, (size_t)n);
 }
-/* {"c":"hand","to":ID,"open":SCREEN,"item":{…},"keep":0|1}: something for another app, handed by the user's tap (Journal's "Add to
- * To-do", "Share with Agent": 2026-11-30). The item goes in ID's inbox (pyapp_inbox: it files it itself; no app
- * reads another's files) and ID opens at its screen SCREEN over what was in front (the app that handed it, if it was
- * over something, closes first: the new one comes over that). "chat" is the Agent: ITEM's "text" starts a new chat. */
+/* {"c":"hand","to":ID,"open":SCREEN,"item":{…},"keep":0|1}: hand an item to another app (e.g. Journal's "Add to To-do"
+ * or "Share with Agent"). Drops the item into ID's inbox (pyapp_inbox; apps never read each other's files) and opens
+ * ID at SCREEN over the current app (closing the sender first if it was itself an overlay, unless "keep" is set).
+ * "chat"/"voice" hand ITEM's "text" to the Agent. */
 static int word_ok(const char *s) {
 	if (!*s || strlen(s) > 40) return 0;
 	for (; *s; s++)
 		if (!((*s >= 'a' && *s <= 'z') || (*s >= '0' && *s <= '9') || *s == '_' || *s == '-')) return 0;
 	return 1;
 }
-/* {"c":"chat_about","file":NAME,"title":T,"key":K,"url":U,"author":A[,"start":"chat"|"voice"]} (2026-12-03, kit.ArticleScreen's Ask; the user: "Ask
- * should also pop open Agent into book chat mode with the article name shown where a book/paper would be"): the text in
- * NAME (a file at the top of its data folder: Markdown, 4 MB at most) given to the Agent as a paper is
- * (cache/books/article-HASH/: meta kind=article, paper.md, HASH from the app and K), and the Agent opened over the app
- * about it, its last chat about that article coming back. START (2026-12-04, Journal's Share with Agent): "chat" a new chat
- * about it (its options set before it begins), "voice" Voice mode about it (before Call). Not on the check's run (it has no Agent) */
+/* {"c":"chat_about","file":NAME,"title":T,"key":K,"url":U,"author":A[,"start":"chat"|"voice"]}: hand a Markdown file
+ * NAME (top-level in the app's data folder, ≤ 4 MB) to the Agent as an article (cached under cache/books/article-HASH/
+ * with kind=article and paper.md, HASH derived from app id and K) and open the Agent over the app. Default resumes the
+ * last chat about that article; START="chat" starts a new chat, START="voice" opens Voice mode. Disabled in app-check. */
 void pa_chat_about(PyApp *a, const char *l, const jtok *t) {	char file[120] = "", title[300] = "", key[600] = "", url[600] = "", au[200] = "", st[16] = "", dd[700], dir[800], p[900];
 	int k;
 	if ((k = json_get(l, t, 0, "file")) >= 0) json_str(l, t, k, file, sizeof(file));
@@ -586,9 +572,9 @@ void pa_chat_about(PyApp *a, const char *l, const jtok *t) {	char file[120] = ""
 	else if (!strcmp(st, "chat")) agent_article_new(dir, title[0] ? title : "Article");
 	else agent_article(dir, title[0] ? title : "Article");
 }
-/* {"c":"chat_seed","file":NAME} (2026-12-05, Journal's Continue with Agent): NAME (a file at the top of its data folder,
- * {"user": TEXT, "answer": TEXT[, "key": K]}, 1 MB at most) as a chat in the Agent that has begun: that question and that answer,
- * the next question the user's. Optional KEY links the chat so the app can resume it later. Only from the app in front; not on the check's run */
+/* {"c":"chat_seed","file":NAME}: open a new Agent chat pre-populated with one exchange from NAME (top-level in the
+ * app's data folder, {"user": TEXT, "answer": TEXT[, "key": K]}, ≤ 1 MB). Optional KEY tags the chat so the app can
+ * resume it later via chat_resume. Foreground app only; disabled in app-check. */
 void pa_chat_seed(PyApp *a, const char *l, const jtok *t) {	char file[120] = "", dd[700], p[900], key[160] = "", tag[220] = "";
 	int k = json_get(l, t, 0, "file");
 	if (k >= 0) json_str(l, t, k, file, sizeof(file));
@@ -625,9 +611,8 @@ void pa_hand(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l, t, 0
 	int kp = json_get(l, t, 0, "keep");
 	if (op[0] && !(kp >= 0 && json_int(l, t, kp)) && a->visible && a->over && top() == a->screen) a->over = 0, pop();   /* (it was
 		over something: the new one over that. Nothing opens, or "keep": it stays, the new one over it: a chat that goes on) */
-	if (!strcmp(to, "voice") || !strcmp(to, "chat")) {   /* (voice: a Voice mode call that begins with TEXT said, as
-		any call of the Agent's (its tools, what it asks before it changes anything); the chat when it can't be had.
-		Until 2026-12-02 there was "assistant" too, the call with tools: every call has them now) */
+	if (!strcmp(to, "voice") || !strcmp(to, "chat")) {   /* "voice" starts an Agent Voice mode call with TEXT (falling
+		back to a text chat if unavailable); "chat" always opens a new Agent text chat */
 		int x = json_get(l, t, ii, "text");
 		char *s = x >= 0 && t[x].type == J_STR ? json_strdup(l, t, x) : NULL;
 		if (s && *s && strcmp(to, "chat") && agent_call_with(s)) pa_log(a, "hand: a Voice mode call");
@@ -643,20 +628,18 @@ void pa_hand(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l, t, 0
 	if (op[0]) pyapp_push_at(s, op);
 	else pyapp_sync_now(to);   /* (nothing opens: it files what it was handed now, and its sync sends it on) */
 }
-/* ---- a voice call, for an app (2026-11-30, docs/proposal-debate.md; the user: "an element of our C SDK that allows for
- * python apps to have voice chat functionality"): call.c's call with the app's own instructions and tools ----------
- *   {"c":"call","req":PATH}   PATH (in its data folder, read beneath it): {"instructions", "first" | "open", "model",
- *        "voice", "speed", "tools": […], "can_end": 0|1}; what is left out is Voice mode's setting. Only the app in
- *        front starts one; one call on the slate. Refused: "err" with a sentence to show, then "ended".
- *        Or {"contact": ID, "engine": E}: one of ABVStudio's full-duplex voices instead of Claude (call.h; the id
- *        and the engine are a-z, 0-9, - and _); {"c":"call_mute","v":0|1} sends silence instead of the mic.
- *   {"c":"call_say","text":T} a typed turn · {"c":"call_speed","v":F} · {"c":"call_result","id":ID,"text":T} (a
- *        tool's answer) · {"c":"call_end"} · push to talk (2026-12-04 evening, kit.CallScreen as the Agent's call):
- *        "ptt": 1 in the request, {"c":"call_ptt","v":0|1}, {"c":"call_talk"} · {"c":"call_pause"} · {"c":"call_send"}.
- *        "wave": 1 in the request: the voice's glyph, drawn where the app's frame put ["vglyph", x, y, rows, cols] and
- *        moved here from the call's `wave` lines (they never go to the app: six a second over its pipe for nothing)
- * Every line of the call comes as {"ev":"call","what":W,"v":V} (call.h's CallLine). The call ends with the app's
- * process, and when the app is closed (slate.py). */
+/* ---- voice calls for Python apps: bridges call.c with an app's own instructions and tools ---------------------------
+ *   {"c":"call","req":PATH}   PATH (inside the app's data folder): {"instructions", "first" | "open", "model",
+ *        "voice", "speed", "tools": […], "can_end": 0|1}; omitted fields default to Voice mode's settings. Foreground
+ *        app only; one call system-wide. Refusal emits "err" then "ended".
+ *        Or {"contact": ID, "engine": E} for an ABVStudio full-duplex voice (call.h; id/engine restricted to
+ *        a-z, 0-9, -, _); {"c":"call_mute","v":0|1} sends silence instead of the mic.
+ *   {"c":"call_say","text":T} typed turn · {"c":"call_speed","v":F} · {"c":"call_result","id":ID,"text":T} tool reply ·
+ *        {"c":"call_end"} · push-to-talk: "ptt": 1 in request, {"c":"call_ptt","v":0|1}, {"c":"call_talk"},
+ *        {"c":"call_pause"}, {"c":"call_send"}.
+ *        "wave": 1 animates ["vglyph", x, y, rows, cols] directly in C from call `wave` lines without flooding the
+ *        app's pipe at 6 Hz.
+ * Call events arrive as {"ev":"call","what":W,"v":V} (call.h's CallLine). Ending or closing the app ends its call. */
 static PyApp *call_app;
 VGlyph pa_vg = {.rows = 3};   /* (the call's glyph, as the app's last frame placed it) */PyApp *pa_vg_app;int pa_vg_on;static void call_say_ev(PyApp *a, const char *what, const char *v) {
 	char *o = NULL, h[80];
@@ -762,11 +745,10 @@ void pa_snd_transcribe(PyApp *a, const char *l, const jtok *t) {	int id = json_g
 	for (int i = 0; i < PA_JOBS; i++)
 		if (!pa_jobs[i]) { pa_jobs[i] = j; break; }
 }
-/* {"c":"speak","text":T,"rate":F}, {"c":"speak_stop"} (2026-12-01, the user's Tarot: "we can use TTS if offline"): T said
- * through the headphones by the Kindle's own voice (speak.c: rossini-tts, Joanna; no network, no key), Markdown read as
- * its words, a sentence at a time, at F × her speed (0.5–3). A new text takes the place of the one being said. Every
- * other player lets go first (audio_quiet), as for "play". Only the app in front speaks. "end": all of it was said, or
- * something else took the audio; "err": why not (no headphones: nothing is kept waiting for them) */
+/* {"c":"speak","text":T,"rate":F}, {"c":"speak_stop"}: speak T over Bluetooth headphones using the Kindle's offline
+ * voice (speak.c: rossini-tts, Joanna; no network or API key), stripping Markdown and queueing one sentence at a time
+ * at F× speed (0.5–3). Replaces any current speech (unless "append": 1 below), claims audio from other players, and
+ * requires the foreground app. Emits "end" (0 finished, 1 preempted), "wait" (headphones card shown), or "err". */
 static PyApp *vp_app;
 void pa_vp_chosen(void) {
 	PyApp *a = vp_app;
@@ -823,15 +805,12 @@ static void spk_watch(void) {   /* (speak.c's: its program said something, or en
 		}
 	} else if (!speak_busy()) spk_app = NULL, pa_out_clear(PA_OUT_SPEAK), pa_log(a, "speak: said"), snd_say(a, "speak", "end", "0", 0);
 }
-/* "parts": [P0, P1, …] instead of a text (2026-12-03, kit.ArticleScreen: the sentence being said underlined, as Read Along
- * does): each said as one sentence, as it is (plain text), and {"what":"at","v":K} as part K begins. "voice": "chosen":
- * the Agent's read-aloud voice and speed (its ▾: the same for every reading app), RATE then unused.
- * "append": 1: the parts go after what is queued, numbered on from it, nothing stopped (the user, 2026-12-03: "TTS over
- * page boundaries seems slow and not as fluid and refined as Read Along": each page was a new text: the voice program
- * closed by audio_quiet and started again, the next page's first sentence made only once the last one had ended).
- * "marks": [[K, BYTE], …]: "mark" K once the voice says the word at BYTE of part K (a sentence that runs on to the next
- * page: the page turns there, as Read Along's does). "buttons": 1: the headphones' Play comes to the app ("button")
- * while it is the last to have spoken (pyapp_speak_button) */
+/* Extended speak options (used by kit.ArticleScreen for Read Along-style sentence tracking):
+ *   "parts": [P0, P1, …] queues each plain-text string as one sentence and emits {"what":"at","v":K} as part K begins.
+ *   "voice": "chosen" uses the system read-aloud voice and speed (ignoring RATE).
+ *   "append": 1 appends parts to the active queue without restarting the voice helper (keeps page turns seamless).
+ *   "marks": [[K, BYTE], …] emits {"what":"mark","v":K} when speech reaches BYTE of part K (mid-sentence page turns).
+ *   "buttons": 1 routes headphone Play button presses to this app while it remains the last speaker (pyapp_speak_button). */
 void pa_snd_speak(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l, t, 0, "text"), rt = json_get(l, t, 0, "rate"), pi = json_get(l, t, 0, "parts"), vi = json_get(l, t, 0, "voice"),
 	    ai = json_get(l, t, 0, "append"), mi = json_get(l, t, 0, "marks"), bi = json_get(l, t, 0, "buttons");
 	char *s = ti >= 0 && t[ti].type == J_STR ? json_strdup(l, t, ti) : NULL, vv[16] = "";
@@ -916,7 +895,7 @@ void pyapp_record_stop_active(void) {
 	else if (early.on) pa_early_clear("stopped", 1);
 }
 int pyapp_play_hears_buttons(void) { return ply_app && helper_running(&snd_ply); }   /* (pyapp.h: rossini-play hears the headphones' buttons) */
-int pa_ply_holds(const PyApp *a) {   /* no app plays audio in the background after exiting to Apps (2026-12-10) */
+int pa_ply_holds(const PyApp *a) {   /* no app plays audio in the background after exiting to Apps */
 	(void)a;
 	return 0;
 }

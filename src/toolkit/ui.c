@@ -78,9 +78,8 @@ const char *wf_name(int wf) {
 	static const char *n[] = {"AUTO", "DU", "GC16", "GL16", "A2", "REAGL", "DU4"};
 	return wf >= 0 && wf <= WF_DU4 ? n[wf] : "?";
 }
-/* The touch recorder also times each refresh to its completion on the panel ("ink" lines): a thread
- * waits for the updates' markers in turn, so the loop never blocks. (Is a key's un-invert sent while its
- * invert is still inking? The Kindle Basic, 2026-11-02.) */
+/* When the touch recorder is enabled, a background thread waits on each update's marker and logs its
+ * completion time ("ink" lines) so the main loop never blocks. */
 #define INKQ 256
 static struct { uint32_t marker; int wf; double t; Rect r; } inkq[INKQ];
 static int inkq_head, inkq_tail, ink_thread;
@@ -120,18 +119,15 @@ static void ink_track(int wf, double t, Rect r) {
 	pthread_mutex_unlock(&inkq_mu);
 }
 
-/* ---- refreshes that never land on one still inking (the Kindle Basic's swipe trail, 2026-11-04) ----------------
- * Its HWTCON holds an update sent over one still inking, and the swipe trail was little else: each segment's rect
- * overlaps the last one's at the joint, one every ~13 ms, each 120+ ms (touch recorder: an A2 sent onto nothing took
- * 119 ms, onto an inking A2 295 ms). The user saw keys along the path flash black for a moment. Sending one A2 at a
- * time stopped that but made the trail slow and chunky. So, once ui_track_ink() is on, the screen is a grid of
- * CELL px cells, each with the time it's done inking: every update() sets it for the cells it covers, from the
- * recorder's times (a little over: A2 ~120 ms, DU ~213, GL16 ~298, GC16 ~366) and, when it lands on cells still
- * inking, from their end (HWTCON holds it: ~140 ms more, as a key's un-press behind its press). update_free()
- * marks the cells it changed; the free ones go at once (a few rects), the rest when they're done (the loop's poll
- * timeout wakes it). A later update over a wanted cell shows it, so it's no longer wanted (the keyboard's GC16 at
- * the end of a swipe drops what's left of the trail). Estimates only: no markers (the driver has overflowed its
- * marker store before); the recorder's "ink" lines tell if they're too short. */
+/* ---- collision-free refreshes (Kindle Basic 2024 HWTCON) -------------------------------------------------------
+ * HWTCON stalls any update that overlaps one still inking (an A2 onto idle pixels takes ~119 ms, onto an inking A2
+ * ~295 ms) and flashes keys along a swipe trail black; serialising one A2 at a time makes the trail choppy. With
+ * ui_track_ink() enabled, the screen is tracked as a grid of CELL px cells storing each cell's estimated finish time
+ * (conservative waveform durations: A2 ~120 ms, DU ~213, GL16 ~298, GC16 ~366; overlapping updates queue ~140 ms
+ * past the prior end). update_free() sends free cells immediately and defers busy cells until their estimated end
+ * (driven by the loop's poll timeout). Any subsequent update covering a deferred cell supersedes it (e.g. the
+ * end-of-swipe GC16 drops remaining trail cells). Uses time estimates rather than markers because the driver's
+ * marker store can overflow; the touch recorder's "ink" lines verify the margins. */
 #define CELL 24
 static double *cell_end;
 static unsigned char *cell_want;
@@ -247,11 +243,10 @@ int ink_busy(Rect r) {   /* (ui.h) some of R is still inking, by the cells' esti
 			if (cell_end[y * cw + x] > now) return 1;
 	return 0;
 }
-/* ink_wait_estimated (the Kindle Basic 2024, 2026-11-05): wait_ink() waits for the cells' estimated ends (≤ 2 s), not
- * the driver's markers. Its HWTCON keeps completed markers in a 512-entry store that overflows after ~512 updates in a
- * session (dmesg: "Marker Store overflow", the session's first marker never collected); a wait after that can miss
- * its marker and stall until the driver's 5 s timeout ("wait marker[N] update timeout"). Every wait_ink() froze the
- * loop: the Apps drag (lift, 5.08 s of nothing, drop: touch recorder 2026-11-05 14:19), Eyeball's close. */
+/* When ink_wait_estimated is set (Kindle Basic 2024), wait_ink() sleeps until the cells' estimated finish times
+ * (capped at 2 s) instead of waiting on driver markers. HWTCON's 512-entry completed-marker store overflows after
+ * ~512 updates in a session (dmesg: "Marker Store overflow"), after which marker waits miss and stall for the
+ * driver's 5 s timeout ("wait marker[N] update timeout"). */
 int ink_wait_estimated;
 void wait_ink(void) {
 	if (ink_wait_estimated) {
@@ -268,10 +263,9 @@ void wait_ink(void) {
  * every few screen changes one flashes to clean them. */
 #define FLASH_EVERY 7
 static int since_flash;
-/* (ui.h) an older, slower panel (the credit chit's PW4, 2026-11-13, the user: "much slower to update … very muddy and
- * prone to ghosting - esp in dark mode"): a new screen (push, pop) is one flashing GC16, clean at once, instead of a
- * GL16 over the last one; a redraw within a screen flashes every 4th, not 7th; in dark mode (white on black, where
- * GL16 smears worst) redraws are GC16. KAPPS_SLOW_PANEL=0/1 overrides the app's choice */
+/* (ui.h) Slow-panel refresh policy (older/ghost-prone panels): screen transitions (push/pop) use a single flashing
+ * GC16, in-screen redraws flash every 4th instead of 7th, and dark-mode redraws use GC16 (GL16 smears worst on
+ * white-on-black). KAPPS_SLOW_PANEL=0/1 overrides. */
 int ui_slow_panel;
 static int slow(void) {
 	static int env = -2;
@@ -310,9 +304,8 @@ static void add_hot(int id, double x, double y, double w, double h, double radiu
 	hots[nhot] = (Hot){id, drect(x, y, w, h), radius, fb_, drawing, {0, 0, 0, 0}};
 	hots[nhot].fx = hots[nhot].r, nhot++;
 }
-/* (ui.h) a tap anywhere in X,Y,W,H; the press inverts only the button's own shape SX,SY,SW,SH (radius R: a circle when
- * R is half its side). The rule (the user, 2026-11-15, Podcasts' ›: "make its highlight inversion shape be the shape
- * of the button - this should be a rule throughout") */
+/* (ui.h) register a touch target X,Y,W,H whose press highlight inverts only the button's drawn shape SX,SY,SW,SH
+ * (radius R; a circle when R is half its side) */
 void hot_shape(int id, double x, double y, double w, double h, double sx, double sy, double sw, double sh, double r) {
 	if (nhot >= MAXHOT || !drawing) return;
 	add_hot(id, x, y, w, h, r, 1);
@@ -339,9 +332,8 @@ static Screen *stack[16];
 static int sp;
 static int pending = RD_NONE;
 static int overlay_fresh;   /* an overlay was just pushed: draw/refresh only it */
-/* a tapped control's highlight, undone in the framebuffer while a redraw was due: the panel still shows it inverted until
- * this is refreshed too. An overlay's fresh draw refreshes only its own area, so it does this as well (the user,
- * 2026-11-07: the Hobbit's cover stayed half inverted under the book popup) */
+/* a tapped control's highlight restored in the framebuffer while a redraw is pending: the panel still shows it inverted
+ * until this rect is refreshed, including when a fresh overlay only refreshes its own area */
 static Rect press_dirty;
 
 Screen *top(void) { return sp ? stack[sp - 1] : NULL; }
@@ -378,10 +370,9 @@ void redraw_overlay(void) {
 	redraw(RD_FAST);
 }
 
-/* Popups blurred behind (2026-11-13, the user: "a blur behind the … popup … a standard behaviour behind popups like
- * this"): an overlay with .blur gets the screen below it, blurred (ui_blur), made at its first draw from what the fb
- * shows then (the screen below, drawn), put back in under it at each draw, freed when it closes. Its first draw
- * refreshes the whole screen; later ones (redraw_overlay) only its area. */
+/* Blurred popup backdrops: an overlay with .blur captures a blurred copy of the framebuffer below (via ui_blur) on its
+ * first draw, restores it under the overlay on each draw, and frees it on pop. The first draw refreshes the whole
+ * screen; subsequent redraw_overlay() calls refresh only the overlay's area. */
 unsigned char *(*ui_blur)(const unsigned char *src, size_t stride, int inv, int fade);
 #define BLUR_WASH 70   /* (the control center's BLUR_FADE: the same wash toward white) */
 static unsigned char *blur_bg[16];
@@ -489,7 +480,7 @@ static void deghost(void) {
 int (*pop_root)(void);
 void pop(void) {
 	if (sp <= 1) {
-		if (pop_root && pop_root()) return;   /* (the Kindle Basic 2024: the Today page takes its place) */
+		if (pop_root && pop_root()) return;   /* hook may swap in another root screen instead of quitting */
 		quit = 1;
 		return;
 	}
@@ -618,16 +609,15 @@ void header_n(const char *title, const HeaderBtn *b, int n) {
 		line(52, 28, 34, 44, 5, BLACK);
 		line(34, 44, 52, 60, 5, BLACK);
 	}
-	/* from the right edge: the extra slot (the Kindle Basic's Wi-Fi icon: the user, 2026-11-08, "the rightmost"), the
-	 * second one (Calendar's sync arrows), then the buttons, b[0] first */
+	/* laid out from the right edge: the primary extra slot (status/control-center shortcut) rightmost, then the
+	 * optional second slot, then header buttons b[0..n-1] */
 	double rw = 0;
 	double ew = header_extra_draw && (!header_extra_show || header_extra_show()) ? header_extra_w : 0;
 	hx_w = ew;
 	if (ew > 0) {
 		hx_x = DW - MARGIN - ew;
 		header_extra_draw(hx_x, 8, ew, HEADER_H - 16);
-		/* its tap: the whole header's height, out to the screen's edge, 6 into the gap at its left (the user,
-		 * 2026-11-13: "widen control center button"; the slot alone until then) */
+		/* touch target covers the full header height out to the screen edge and 6 units into the left gap */
 		/* (the press inverts the slot's box as its hook draws it, status.c's: from 4 down, 74 high, to 3 from the edge) */
 		hot_shape(HOT_HEADER_EXTRA, hx_x - 6, 0, DW - hx_x + 6, HEADER_H - 2, hx_x, 4, DW - 3 - hx_x, HEADER_H - 14, 18);
 		rw += ew;
@@ -651,8 +641,7 @@ void header_n(const char *title, const HeaderBtn *b, int n) {
 	if (title && title[0]) text_box(SEMI, 15, tx, 0, DW - tx - MARGIN - rw - 16, HEADER_H, LEFT, BLACK, title);
 	hline(0, DW, HEADER_H - 2, 2, BLACK);
 }
-/* a title that is a button (the Kindle Basic's Messages, 2026-11-11: the protocol's name, a tap switches to the other):
- * the name in an outlined pill with a down chevron, where header()'s title goes; returns the pill's right edge */
+/* header with a tappable title pill (outlined pill with a down chevron in place of the title); returns the pill's right edge */
 double header_switch(const char *title, const char *right_label, int right_hot, int pill_hot) {
 	header("", right_label, right_hot);
 	double x = 84, y = 14, h = HEADER_H - 28, cw = 40;
@@ -697,8 +686,7 @@ void progress_bar(double x, double y, double w, double h, double frac) {
 	double iw = (w - 10) * frac;
 	if (iw > 0) round_rect(x + 5, y + 5, iw < h - 10 ? h - 10 : iw, h - 10, (h - 10) / 2, BLACK);
 }
-/* page dots (or "2 / 15") between two wide ‹ › buttons (the user, 2026-10-31: so it's clear the band turns pages;
- * grey at the first and last page); swipe or page keys turn too */
+/* page dots (or "2 / 15") between two wide ‹ › buttons (greyed at the ends); swipes and page keys also turn pages */
 void pager(double y, int page, int npages) {
 	if (npages < 2) return;
 	double cy = y + 32, bw = 150, bh = 52;
@@ -728,7 +716,7 @@ int pager_event(const Ev *e, int *page, int npages, int flags) {
 	if (e->type == EV_TAP && (e->hot == HOT_PREV || e->hot == HOT_NEXT)) d = e->hot == HOT_NEXT ? 1 : -1;
 	else if (flags & PG_TAPS) return 0;
 	else if (e->type == EV_SWIPE) {
-		/* (PG_POP, PG_POP1: a swipe right that went back, until 2026-12-05: no swipe goes back now, ticket #183) */
+		/* PG_POP / PG_POP1 consume a right swipe on the first (or only) page without turning or popping */
 		if ((flags & (PG_POP | PG_POP1)) && e->dir == 'r' && (((flags & PG_POP) && *page == 0) || npages < 2)) return 1;
 		d = e->dir == 'l' || e->dir == 'u' ? 1 : -1;
 	} else if (e->type == EV_KEY) d = !strcmp(e->key, "pageup") ? -1 : 1;
@@ -787,12 +775,9 @@ void card_frame(double x, double y, double w, double h) {
 	round_rect(x, y, w, h, 22, WHITE);
 	round_frame(x, y, w, h, 22, 3, BLACK);
 }
-/* a confirmation (2026-11-16, ticket #67, the user: "Quick note saved pop up like vibe code has"; "a saved confirmation
- * when a journal entry or todo item is saved"): a small card in the middle, a ✓ and MSG, over whatever is there for
- * TOAST_MS (a tap closes it sooner). MSG too long for one line takes two.
- * A note (toast_note, 2026-12-05; the user: "the words are cutoff … Maybe we want the ability have multiline popups":
- * "# Recording in progress / (italics) Stop recording to return to home screen"): no ✓, its title in bold and a line
- * or two in italics under it, both centred, for TOAST_NOTE_MS */
+/* Transient notification cards (tapping closes early):
+ * - toast(msg): centred card with a ✓ and 1–2 lines of MSG for TOAST_MS.
+ * - toast_note(msg, sub): centred multiline card without ✓ — bold MSG above up to 3 italic lines of SUB for TOAST_NOTE_MS. */
 #define TOAST_MS 1600.0
 #define TOAST_NOTE_MS 2600.0
 #define TN_PT 14.0
@@ -943,13 +928,12 @@ void set_moves(int on) {
 	else unlink(moves_flag);
 }
 
-/* ---- each finger (2026-12-03, the user's music app: "could I have three-finger gestures …?"): X gives us one pointer,
- * the first finger; a screen with fingers on gets every finger apart, read from the touch panel itself beside X (as
- * watch.c reads it: never grabbed, X and Amazon go on getting every touch). Multi-touch protocol B: a slot each finger
- * (ABS_MT_SLOT), its tracking id (-1: lifted), its position; after each SYN_REPORT what changed goes out as
- * EV_FDOWN / EV_FMOVE / EV_FUP with finger = the slot. The Kindle Basic's pt_mt tells two fingers at most (2026-10-30:
- * three-finger holds came as two); its raw touch is the screen's own pixels (no turn), as X's. Opened while such a
- * screen is on top, closed otherwise. The Mac's runs take "CS finger down|move|up N X Y" lines on KAPPS_INPUT instead. */
+/* ---- per-finger multi-touch -----------------------------------------------------------------------------------
+ * X reports only one pointer, so screens with .fingers set read raw evdev events directly from the touch panel
+ * (without grabbing it, so X still gets all touches). Decodes MT protocol B (ABS_MT_SLOT, ABS_MT_TRACKING_ID,
+ * ABS_MT_POSITION_X/Y) and emits EV_FDOWN / EV_FMOVE / EV_FUP per slot on SYN_REPORT. The Kindle Basic 2024's
+ * pt_mt controller tracks at most two fingers; its raw coordinates match screen pixels without rotation. Opened
+ * only while a .fingers screen is on top. On Mac builds, KAPPS_INPUT accepts "CS finger down|move|up N X Y". */
 #define FG_MAX 10
 static int fg_fd = -1, fg_cur;
 static struct { int id, x, y, was, sx, sy; } fg[FG_MAX];
@@ -1084,8 +1068,8 @@ extern void on_power(const char *what, int value);   /* main.c: stop mode sleeps
 int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
 static void do_redraw(void);
 static void handle_line(char *line) {
-	/* `CS shot PATH` (only with KAPPS_SHOT_LINES set: the Mac's driven sessions, tools/drive.py): the screen as it is
-	 * now, any redraw due drawn first, saved as a PNG. How a tap-driven test or the guide gets its pictures (2026-11-15) */
+	/* `CS shot PATH` (when KAPPS_SHOT_LINES is set, used by tools/drive.py): flush any pending redraw and save the
+	 * framebuffer as a PNG. */
 	if (getenv("KAPPS_SHOT_LINES")) {
 		char *sp = strstr(line, " shot ");
 		if (sp && sp - line < 24) {
@@ -1193,11 +1177,9 @@ static void handle_line(char *line) {
 	if (ay >= 120 && ay > 2 * ax) e.type = EV_SWIPE, e.dir = ddy < 0 ? 'u' : 'd';
 	else if (ax >= 120 && ax > 2 * ay) e.type = EV_SWIPE, e.dir = ddx < 0 ? 'l' : 'r';
 	else return;
-	if (top() != t) return;   /* (the UP closed the screen it was meant for, 2026-11-12: the lock's slide was a Back) */
-	/* down from the header slot: its tap (the Kindle Basic's quick-settings panel; the user, 2026-11-13: "a swipe down
-	 * from the top right corner to activate control center"), on a screen that shows the slot (none on the lock, a
-	 * book's page, an overlay). Only from the slot's own touch area (the user, 2026-12-04: "should be limited to
-	 * **only** when the swipe is initiated right over the control center shortcut"; the header's right half until then) */
+	if (top() != t) return;   /* EV_UP already closed the screen this gesture belonged to */
+	/* a swipe down starting directly inside the header's control-center shortcut activates it (only on screens that
+	 * show the slot — not overlays, lock, or fullscreen book pages) */
 	if (e.dir == 'd' && header_extra_tap && hot_at(tx0, ty0) == HOT_HEADER_EXTRA) {
 		header_extra_tap();
 		return;
@@ -1312,8 +1294,8 @@ extern void jobs_read(int fd);
 extern void jobs_reap(void);
 
 void ui_run_jobs(double ms) { ui_run_since(0, ms); }
-/* (ui.h) wait, input unread, for the jobs started after MARK only. A screen's enter that wanted its own answer before
- * its first draw waited on every job until 2026-11-15: with a download or a sync running, always the whole MS */
+/* (ui.h) wait (without reading input) only for jobs started after MARK, so unrelated background downloads or syncs
+ * do not stall a screen's initial draw for the full MS timeout */
 void ui_run_since(unsigned mark, double ms) {
 	double end = now_ms() + ms;
 	while (jobs_running_since(mark) && now_ms() < end) {

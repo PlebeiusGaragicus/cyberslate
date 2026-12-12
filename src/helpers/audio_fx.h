@@ -1,6 +1,6 @@
 /*
- * audio_fx.h — Overcast's two effects for rossini-play (audio_fx.c, 2026-11-08; docs/proposal-podcasts.md):
- * Smart Speed (pauses shortened) and Voice Boost (loudness evened). Plain C: tools/fx-test.c runs it on the Mac.
+ * audio_fx.h — Smart Speed (pauses shortened) and Voice Boost (loudness evened) for rossini-play (audio_fx.c).
+ * Plain C: tools/fx-test.c runs it on the Mac.
  */
 #ifndef ROSSINI_AUDIO_FX_H
 #define ROSSINI_AUDIO_FX_H

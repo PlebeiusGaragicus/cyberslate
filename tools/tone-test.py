@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/tone-test.py — the instrument (slate.py's note_on, note, loop, tone_events) and each finger (Screen.fingers), by
-scripted touches on the Mac (2026-12-03). A test app (written here, in its own KAPPS_DIR) plays a held note per finger
+scripted touches on the Mac. A test app (written here, in its own KAPPS_DIR) plays a held note per finger
 and a loop; a stand-in for rossini-tone (ROSSINI_TONE_CMD) writes every line it is sent and answers a loop with
 "step 2" and a word "nohp" with "out 0":
   1. the screen's warm-up (tone_events) starts the instrument; two fingers each get their own held note, a move glides

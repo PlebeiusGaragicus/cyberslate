@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/make-tour.py TAPE.json [--preview OUT.mp4] — a tour of the Demo app made from its tape (the demo reel,
-2026-12-05; docs/demo-reel).
+tools/make-tour.py TAPE.json [--preview OUT.mp4] — build a Demo app tour from its tape (under docs/demo-reel).
 
 TAPE (docs/demo-reel/tour-N/tape.json) is a list of beats; each has pictures and sound, and lasts as long as the
 longer of the two (sound + its pause, 0.6 s by default; "secs": at least that). Paths are from docs/demo-reel.

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-tools/wifi-nets-test.py — the CyberSlate's Wi-Fi (app_wifinets.c, 2026-11-14) on the Mac by real taps, with stand-in
+tools/wifi-nets-test.py — the CyberSlate's Wi-Fi (app_wifinets.c) on the Mac by real taps, with stand-in
 Kindle tools (lipc-hash-prop answers four saved networks, with a password in each, and a scan; lipc-set-prop records
-what it's asked; Bluetooth connected). Checked: a tap on a saved network joins it (cmd ensureConnection "wifi:NETID";
-"wifi:NAME" until 2026-11-14, which cmd ignored); its › opens its page (Forget there since 2026-11-14:
-tools/wifi-join-test.py); no password reaches the app's log; Wi-Fi off in one tap (its switch, and the control center's over Apps) turns Bluetooth on again. Usage: python3 -I tools/wifi-nets-test.py [BUILD_DIR/rossini-host]
+what it's asked; Bluetooth connected). Checked: a tap on a saved network joins it (cmd ensureConnection "wifi:NETID",
+since cmd ignores "wifi:NAME"); its › opens its page (Forget is tested in tools/wifi-join-test.py); no password
+reaches the app's log; Wi-Fi off in one tap (its switch, and the control center's over Apps) turns Bluetooth on again.
+Usage: python3 -I tools/wifi-nets-test.py [BUILD_DIR/rossini-host]
 """
 import os, shutil, subprocess, sys, tempfile, time
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))

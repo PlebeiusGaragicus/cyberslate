@@ -18,12 +18,11 @@ typedef struct {
 	 * and will redraw the screen, 0 to let the editor repaint the lines that changed */
 	int (*changed)(void);
 	void (*kb_changed)(int on);    /* the keyboard was shown or hidden (a redraw follows) */
-	int plain;                     /* typed as is: no autocorrect, no capital at a sentence's start, no suggestions (a URL,
-	                                * a login, a password: Apps' settings, 2026-11-04) */
+	int plain;                     /* typed as is: no autocorrect, no auto-capitalisation, no suggestions (URLs, logins,
+	                                * passwords) */
 	int (*enter)(void);            /* Enter on a physical keyboard: 1 = taken (BookChat: Send); shift+Enter is a new line */
 	int nostrip;                   /* plain, and no suggestion strip over the keys (its band is the screen's: KB_Y) */
-	int numpad;                    /* a number: the keyboard opens on its ten-key pad (ABC for letters); as nostrip
-	                                * (Math's typed answers, 2026-12-07) */
+	int numpad;                    /* numeric input: opens on the ten-key pad (ABC for letters); implies nostrip */
 } EdOpts;
 
 void ed_open(const EdOpts *o, const char *text, int n, int readonly);   /* the keyboard starts hidden */

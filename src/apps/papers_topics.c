@@ -1,16 +1,13 @@
 /*
- * papers_topics.c — the arXiv topics Papers follows (vibe code ticket #12, 2026-11-14, the user: "favorite paper topics
- * in Papers (expand the list to show **all** that arxiv has)"). Until then app_papers.c followed eight cs.* topics,
- * fixed; they're the default still.
+ * papers_topics.c — arXiv category catalog and followed-topics picker for Papers.
  *
- *   ARXIV: every category on arxiv.org/category_taxonomy (fetched 2026-11-14: 155, of which 6 are another's alias,
- *   left out here: cs.NA = math.NA, cs.SY = eess.SY, math.IT = cs.IT, math.MP = math-ph, q-fin.EC = econ.GN,
- *   stat.TH = math.ST), in arXiv's 8 groups, names as arXiv has them in sentence case.
- *   Followed: config/papers-topics.txt, one id a line, in the order chosen; FOLLOW_MAX at most (Papers' topic bar and
- *   its "All my topics" query hold that many), at least one. No file: DEFAULT.
- *   papers_choose_screen (Papers' topic bar › Choose topics, or Apps › hold Papers › Topics): the 8 groups, each with
- *   how many of its topics are followed; a group: its topics, a switch each (9 a page). A change empties the "All my
- *   topics" cache (its query changed).
+ *   ARXIV: the 149 canonical categories from arxiv.org/category_taxonomy (155 minus 6 aliases omitted here:
+ *   cs.NA = math.NA, cs.SY = eess.SY, math.IT = cs.IT, math.MP = math-ph, q-fin.EC = econ.GN, stat.TH = math.ST),
+ *   organized into arXiv's 8 groups in sentence case.
+ *   Followed: config/papers-topics.txt, one id per line in chosen order; between 1 and FOLLOW_MAX topics (falls back
+ *   to DEFAULT when absent).
+ *   papers_choose_screen (Papers' topic bar › Choose topics, or Apps › hold Papers › Topics): lists the 8 groups with
+ *   followed counts, then switches per category (9 per page). Changing the set clears the "All my topics" cache.
  */
 #include <stdio.h>
 #include <stdlib.h>

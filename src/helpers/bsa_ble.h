@@ -1,8 +1,7 @@
 /*
- * bsa_ble.h -- (rossini-bitchat's, 2026-11-14; derived by a subagent from the Oasis's decompiled libbsa, btd and
- * libbthal, checked on the Oasis with probes: scan, connect, discover, notify, MTU 517) our own declarations for the Broadcom BSA client API as compiled
- * into the Kindle Oasis 3's /usr/lib/libbsa.so.1 (firmware 5.18.2.1.1,
- * 32-bit ARM EABI hard-float, glibc 2.20), for use via dlopen/dlsym.
+ * bsa_ble.h -- declarations for the Broadcom BSA client API as compiled into
+ * the Kindle Oasis 3's /usr/lib/libbsa.so.1 (firmware 5.18.2.1.1, 32-bit ARM
+ * EABI hard-float, glibc 2.20), used by rossini-bitchat via dlopen/dlsym.
  *
  * Layouts were derived from the Oasis binaries themselves:
  *   libbsa.so.1.0 (Ghidra decompile + llvm-objdump; Ghidra addr = file VA + 0x10000),
@@ -723,8 +722,8 @@ BSA_ASSERT(sizeof(tBSA_BLE_CL_CFG_MTU) == 4, "CL_CFG_MTU");
 
 /* ---------------- function pointer types for dlsym ---------------- */
 /* tBSA_BLE_CL_CACHE_LOAD -- the answer to BSA_BLE_CL_CACHE_LOAD_EVT (11), which comes with every OPEN: until it is
- * given, the server does nothing more on that link (no search, no MTU; the iPhone hung up after ~12 s, reason 19:
- * seen on the Oasis 2026-11-14). VERIFIED size: BSA_BleClCacheLoadInit memsets 0x128; BSA_BleClCacheLoad sends 0x128
+ * given, the server does nothing more on that link (no search, no MTU, and iOS disconnects after ~12 s with reason 19).
+ * VERIFIED size: BSA_BleClCacheLoadInit memsets 0x128; BSA_BleClCacheLoad sends 0x128
  * bytes (msg 0x6b7). Fields from the SDK's order (16 bytes, then 10 attributes of 0x1c): "nothing saved" = more 0,
  * num_attr 0, conn_id, bd_addr; accepted (0) on the Oasis, the server then discovers by itself. The event's payload
  * seen: u16 conn_id, u16 status, bd_addr[6] (10 bytes). */

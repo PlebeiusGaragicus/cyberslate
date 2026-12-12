@@ -1,19 +1,14 @@
 """
-stage.py — what Debate's spoken modes share (2026-12-09): Street Epistemology (square.py), the Oral exam
-(exam.py) and the Job interview (interview.py). The user, after a game on the Kindle: "really powerful … the biggest
-clumsy point … is the pauses that happen for the text to speech … The text from the facilitator and the opponent
-appeared on screen a while before I started hearing the voice … I would love an adjuster such that I can make the
-text to speech go 1.2 or 1.4 normal speed … show one person's text response at a time … underline the sentence that
-is currently being read aloud … the page to flip when we reach the end"; and "it did take a beat for me to hear the
-beep".
+stage.py — shared voice-stage screen for Debate's spoken modes: Street Epistemology (square.py), the Oral exam
+(exam.py), and the Job interview (interview.py).
 
 A Stage is one screen with:
   the speaker   one person's words at a time, the whole screen (their name above), the sentence being said underlined,
                 the page turning as the voice reaches the next one; a tap on the words turns the page (when not said)
   voices        each speaker a Studio voice (voiceover.py), sentence by sentence; every sentence's audio is asked for
                 as soon as it is known: while a model's answer streams in (request()), and the next speaker's while
-                this one speaks (the subclass asks ahead); two at a time. The speed (the header's 1.0× … 1.6×) is the
-                player's rate, kept in app.data/stage.json
+                this one speaks (the subclass asks ahead); two at a time. The speed (the foot's 1.0× … 1.6× pill) is
+                the player's rate, kept in app.data/stage.json
   the mic       push to talk as in a call: the voice's glyph held to talk, each hold's words kept grey until Send.
                 When it is the user's turn (your_turn()), the recording starts at once, so the headset's microphone
                 is open and the beep has sounded before the finger comes: a hold then only marks where the words
@@ -370,9 +365,8 @@ class Stage(kit.KitScreen):
     def draw_end(self, d: Draw, y: float) -> None: pass
 
     def foot_now(self) -> str:
-        """The foot as drawn: the glyph only when it's the user's turn, or they're talking or have words to send (the
-        user, 2026-12-09: "when it's the human's turn to speak … the visual glyph appear … Otherwise, we can use the
-        full screen to show the dialogue")."""
+        """The foot as drawn: show the glyph only when it's the user's turn, or they're talking or have words to send,
+        leaving the full screen for dialogue otherwise."""
         f = self.foot()
         if f == "ptt" and not (self.yours or self.draft or self.held or self.mic != "idle" or self.note): return ""
         return f
@@ -442,7 +436,7 @@ class Stage(kit.KitScreen):
         self.lay_out(W, band)
         if v["at"] >= 0 and self.boxes and v["at"] < len(self.boxes) and self.boxes[v["at"]]:
             b = self.boxes[v["at"]]   # (the word being said, by how far into the sentence the player is: the page turns
-            v["page"] = self.page_of(b[min(len(b) - 1, int(v.get("frac", 0.0) * len(b)))][1])   # as it runs off, 2026-12-09)
+            v["page"] = self.page_of(b[min(len(b) - 1, int(v.get("frac", 0.0) * len(b)))][1])   # as it runs off)
         n = len(self.pages) - 1
         p = max(0, min(v["page"], n - 1))
         y0, y1 = self.pages[p], self.pages[p + 1]

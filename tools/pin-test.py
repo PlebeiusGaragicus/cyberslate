@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/pin-test.py — Unlock's PIN (lockscreen.c, ticket #22, 2026-11-14) on the Mac by real taps: PIN chosen (1234,
+tools/pin-test.py — Unlock's PIN (lockscreen.c) on the Mac by real taps: PIN chosen (1234,
 twice) → saved salted (unlock-pin, never the digits) and the mode pin; then None: the PIN asked first, a wrong one
 refused, the right one turns it off and deletes it. Usage: python3 -I tools/pin-test.py [BUILD_DIR/rossini-host]
 """

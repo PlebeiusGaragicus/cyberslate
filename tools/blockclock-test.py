@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/blockclock-test.py — Bitcoin (rossini/pyapps/blockclock, Python since 2026-11-29) by real touches on the Mac, in
+tools/blockclock-test.py — Bitcoin (rossini/pyapps/blockclock) by real touches on the Mac, in
 the shots' world (the seed's numbers and four years of closes): it opens with them; a hold on the mountain shows a day
 (the layer: the numbers band and the marker redrawn as the finger slides, A2), lifting brings the price now back;
 Refresh asks for a fetch; ✕ closes it.
@@ -31,7 +31,7 @@ log = pylog(s)
 m = re.search(r"scrub: (\d+) frames, let go at (\d{4}-\d\d-\d\d)", log)
 check("a hold and a slide: the held day drawn (layer frames)", m is not None and int(m.group(1)) >= 2, log[-400:])
 held, a, b = (png_rows(f"{s.tmp}/{n}.png")[130:] for n in ("held", "a", "b"))   # (below the status slot: its edge
-check("… shown while held", held != a)                                          # flickers between shots, NOTES)
+check("… shown while held", held != a)                                          # flickers between shots)
 check("… and the price now back after", a == b)
 s.tap(530, 52, wait=1.0)   # Refresh
 check("Refresh: asked", "blockclock: refresh" in s.logtext() + log or s.logged("blockclock: refresh"), s.logtext()[-300:])

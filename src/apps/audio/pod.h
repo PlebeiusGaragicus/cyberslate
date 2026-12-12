@@ -1,5 +1,5 @@
 /*
- * pod.h — Podcasts' shows and episodes (pod.c, 2026-11-08, docs/proposal-podcasts.md), for app_podcasts.c.
+ * pod.h — Podcasts' shows and episodes (pod.c), for app_podcasts.c.
  *
  * In KAPPS_HOME/podcasts/: shows.tsv (the subscriptions), SHOWID.eps (its episodes, newest first, from its feed:
  * `pod-feed`, a child), SHOWID.notes (each episode's notes as text), SHOWID.info (the feed's title, author and

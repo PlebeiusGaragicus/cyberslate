@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/web-test.py — the web for apps and agents (2026-12-01: rossini/py/web.py, agentkit.web_tools, the Vibe code
+tools/web-test.py — the web for apps and agents (rossini/py/web.py, agentkit.web_tools, the Vibe code
 agent's `download`; pyapp.c's "public" requests, the search key, `rossini image-fit`), on the Mac against a server this
 test runs (HTTPS, a certificate of its own given as KAPPS_CA_FILE; ROSSINI_NET_LOCAL lets a "public" request reach it).
 

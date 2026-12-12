@@ -154,9 +154,8 @@ void secret_path(char *p, size_t n, const char *name) {
 	snprintf(p, n, "%s/%s", d, name);
 	mkdir(d, 0700), chmod(d, 0700);   /* (root's alone: /var/local's folders inherit javauser's group and setgid) */
 	if (!exists(old)) return;
-	/* A first one is taken in (how a new Kindle is set up). One never replaces a secret that is set (2026-11-29: an app
-	 * can write config/, and a photos.env of its own there became the one rossini trusted: its URL, then a key sent
-	 * to it). To change a secret: over SSH, in the secrets folder */
+	/* A first secret in config/ is migrated on initial setup; it never overwrites one already in secrets_dir()
+	 * (config/ is app-writable, so an app must not be able to swap a trusted URL or key). Change secrets over SSH. */
 	if (exists(p)) {
 		static char said[400];
 		if (!strstr(said, name) && strlen(said) + strlen(name) + 2 < sizeof(said)) {

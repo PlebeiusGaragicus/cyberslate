@@ -20,7 +20,7 @@ except Exception:
 
 
 def _ensure_texd_env() -> None:
-    """Ensure scene.py finds rossini-texd in Plato's folder, cyberslate/py, or the Mac host build."""
+    """Ensure scene.py finds rossini-texd in the Academy's folder, cyberslate/py, or the Mac host build."""
     if _scene is None or _scene.texd_path():
         return
     for cand in (

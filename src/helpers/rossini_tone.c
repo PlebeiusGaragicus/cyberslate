@@ -1,5 +1,5 @@
 /*
- * rossini_tone.c — `rossini-tone`: the apps' instrument (2026-12-03, the user's music app; slate.py's note_on, note,
+ * rossini_tone.c — `rossini-tone`: the apps' instrument (slate.py's note_on, note,
  * loop). tone_synth.c's notes made as they play, then libaudioClient (audiomgrd → Bluetooth headphones), as
  * rossini-noise plays Pink Noise: a glibc program for the same reason. rossini (pyapp.c) starts it with pipes for the
  * app in front; it dies with rossini (PR_SET_PDEATHSIG, EOF on stdin).

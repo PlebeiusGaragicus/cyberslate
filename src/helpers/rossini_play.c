@@ -1,7 +1,8 @@
 /*
- * rossini_play.c — `rossini-play`: Audiobooks' player on the Kindle Basic 2024 (2026-11-08, docs/proposal-audiobooks.md).
- * One book's files, in order: decoded (minimp3; MP4/M4B/M4A: mp4.c and FAAD2, phase 3; 16-bit WAV: Voice Memo's, 2026-11-28), sped up or slowed down with the pitch kept (Sonic), our volume, then
- * libaudioClient (audiomgrd → Bluetooth headphones), as rossini-tts plays its voice. A glibc program for the same
+ * rossini_play.c — `rossini-play`: Audiobooks' player on the Kindle Basic 2024.
+ * One book's files, in order: decoded (minimp3; MP4/M4B/M4A: mp4.c and FAAD2; 16-bit PCM WAV), sped up or slowed down
+ * with the pitch kept (Sonic), our volume, then direct 48 kHz stereo A2DP to rossini-hfp.so (falling back to
+ * libaudioClient / audiomgrd → Bluetooth headphones), as rossini-tts plays its voice. A glibc program for the same
  * reason (libaudioClient is glibc). Audiobooks (rossini/src/app_audiobooks.c) starts it with pipes; it dies with
  * the app (PR_SET_PDEATHSIG, EOF on stdin).
  * Lines in, on stdin:
@@ -12,11 +13,11 @@
  *   pause | resume
  *   rate F       the speed, 0.5–4, the pitch kept (what the mixer already holds, ~0.7 s, plays as it was)
  *   gain F       the volume, 0–1
- *   smart 0|1    Smart Speed: pauses shortened to 0.2 s (audio_fx.c; Podcasts, 2026-11-08)
+ *   smart 0|1    Smart Speed: pauses shortened to 0.2 s (audio_fx.c)
  *   boost 0|1    Voice Boost: loudness evened, rumble cut
- *   click KIND   a short sound for a tap on the screen (play, pause, back, fwd: 2026-11-13, the user: "when I tap the
- *                screen I don't get any audio feedback"), on a second stream of its own (the book's holds ~0.7 s:
- *                too late), opened at the first and closed after CLICK_IDLE_S without one; at the volume's level
+ *   click KIND   a short sound for a tap on the screen (play, pause, back, fwd), on a second stream of its own (the
+ *                main stream buffers ~0.7 s), opened on first use and closed after CLICK_IDLE_S idle; at the volume's
+ *                level
  *   stop         nothing plays (the list stays; `go` again)
  *   quit
  * Lines out, on stdout, as the audio is heard (the mixer's own clock: see rossini-tts):
@@ -24,13 +25,13 @@
  *   pause) | end (the last file is over) | err N MESSAGE (file N can't be played; the next one plays) | out 0 |
  *   out 1 NAME | button N | saved MS (the source time Smart Speed has left out since we started, as it grows by 1 s)
  * The effects work on the source, before Sonic: positions stay the file's own, a pause left out is a jump in them.
- * The headphones (out), their buttons and Bluetooth's idle disconnect: as rossini-tts (see there, 2026-11-06/07).
+ * The headphones (out), their buttons and Bluetooth's idle disconnect: shared via audio_shared.h.
  * The stream is always 16-bit stereo at the file's rate (a mono file is doubled), so mono and stereo files run into
  * each other without a new stream; only a change of sample rate opens one (after the old one has played out).
  *
  * Build (tools/build-rossini.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -I rossini/src
  *   rossini_play.c rossini/src/third_party/sonic.c -ldl -lpthread -lm. No stdout/stderr data symbols (printf and
- *   fprintf(stderr) are never used: every line goes out with write(); lab/audiobook/README-EXPERIMENT.md).
+ *   fprintf(stderr) are never used: every line goes out with write()).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -53,8 +54,8 @@
 #include <time.h>
 #include <unistd.h>
 
-/* minimp3_ex maps a file with MAP_POPULATE: the kernel reads ALL of it at the open, 85 MB in ~9 s here (2026-11-11,
- * measured: the podcast that seemed to need two taps). Without it pages come in as they're read */
+/* minimp3_ex maps a file with MAP_POPULATE, which makes the kernel read the entire file on open (~9 s for 85 MB on
+ * the Kindle). Disabling it lets pages fault in as they are read. */
 #include <sys/mman.h>
 #undef MAP_POPULATE
 #define MAP_POPULATE 0
@@ -169,17 +170,15 @@ static void say_pos(double now) {
 #include "audio_shared.h"
 
 /* ---- a file: decoded to 16-bit stereo -------------------------------------------------------------------------
- * MP3: minimp3_ex (its index from the open's scan: seeks to the sample). A file over MP3_SCAN_MAX instead opens
- * without the scan and seeks by byte (2026-11-11, the user: a podcast "requires me tapping it twice in order for the
- * audio to really start playing": the index meant reading the whole file through /mnt/us's FUSE first, 85 MB in
- * 6.4 s, a 245 MB episode ~18 s, while the button already showed ⏸; with a VBR tag the open is quick but the first
- * seek scans instead; and minimp3's MAP_POPULATE read it all at the open anyway: off, see the include). Its length: the VBR tag's frames, else the bytes at the first frame's bitrate; a place is that
- * share of the bytes: exact for CBR (most podcasts), near for VBR. MP4/M4B/M4A (2026-11-08, phase 3): mp4.c's
- * sample tables, FAAD2 (AAC-LC and HE-AAC; the rate known only once a frame is decoded, SBR doubles it), a seek to the
- * frame holding the ms (within ~23 ms) */
+ * MP3: minimp3_ex builds a sample index on open for sample-accurate seeking. Files over MP3_SCAN_MAX skip the index
+ * and seek by byte instead, because scanning the whole file through /mnt/us's FUSE blocks startup (6.4 s for 85 MB,
+ * ~18 s for 245 MB; even with a VBR tag, the first seek scans). Length comes from the VBR tag if present, else file
+ * bytes at the first frame's bitrate; byte seeking is exact for CBR and approximate for VBR.
+ * MP4/M4B/M4A: mp4.c's sample tables + FAAD2 (AAC-LC and HE-AAC; actual rate is known once a frame decodes because
+ * SBR doubles it), seeking to the enclosing frame (within ~23 ms). */
 #define MP3_SCAN_MAX (24 << 20)   /* bigger MP3s: no index (seconds of reading at the open) */
 typedef struct {
-	int open, mp4, wav, rate, ch;   /* (wav: a 16-bit PCM WAV, Voice Memo's: 2026-11-28) */
+	int open, mp4, wav, rate, ch;   /* (wav: 16-bit PCM WAV) */
 	long wav_data, wav_frames;      /* WAV: where its samples start, how many frames */
 	double ms;              /* its length */
 	uint64_t at;            /* MP3: the next frame (a sample per channel) */
@@ -207,7 +206,7 @@ static int is_mp4(const char *path) {
 static int aac_frame(Src *s) {   /* decode the next sample into pend (stereo): 0 at the end */
 	while (s->sample < s->m.nsamples) {
 		uint32_t n = s->m.size[s->sample];
-		if (n > AAC_FRAME_MAX) { s->sample++; continue; }   /* (the file's word: no AAC frame is near it; n + 1024 wrapped) */
+		if (n > AAC_FRAME_MAX) { s->sample++; continue; }   /* (untrusted size: no AAC frame is this big, and n + 1024 could wrap) */
 		if (n > s->fcap) {
 			unsigned char *b = realloc(s->fbuf, n + 1024);
 			if (!b) return 0;
@@ -734,12 +733,11 @@ static void *play_main(void *arg) {
 			pthread_mutex_unlock(&mu);
 			if (!bt_on) bt_playing();
 			double h0 = now_s();
-			int rc = a_samples(ahandle, out, 2 * n, NULL);   /* (its count is of 16-bit samples, both channels: a stereo
-						frame count played half and the clock ran at twice the audio's pace, 2026-11-08) */
+			int rc = a_samples(ahandle, out, 2 * n, NULL);   /* (count is 16-bit samples across both channels, not frames) */
 			if (debug) say_line("dbg %d frames rc %d %.0f ms, ahead %.2f s, %d segs", n, rc, (now_s() - h0) * 1000, tl_end - now_s(), nseg);
-			/* a dead stream (2026-11-29: audiomgrd lost its A2DP output and got a new one; this stream's every call
-			 * then waited 1.5 s and failed, "Failed to get buffer from mixer: status = 110", the podcast silent while
-			 * the clicks, new streams, played): three such in a row and it's closed, a new one opened by the next pass */
+			/* Detect a dead stream: when audiomgrd replaces its A2DP output, writes to an existing stream block
+			 * ~1.5 s and fail ("Failed to get buffer from mixer: status = 110"). After 3 consecutive failures,
+			 * close the stream so the next pass opens a fresh one. */
 			if (rc != 0 && (ahandle == DIRECT_HANDLE || now_s() - h0 > 1.2)) {
 				if (ahandle == DIRECT_HANDLE || ++dead_calls >= 3) {
 					dead_calls = 0;
@@ -779,7 +777,7 @@ static void *play_main(void *arg) {
 
 /* ---- headphone buttons and the headphones: as rossini-tts ----------------------------------------------------- */
 
-/* ---- the clicks: audio_shared.h's part 4 (2026-11-13; rossini-tts plays them too) ----------------------------------- */
+/* ---- the clicks: audio_shared.h part 4 ------------------------------------------------------------------------- */
 #define AUDIO_SHARED_PART 4
 #include "audio_shared.h"
 
@@ -787,7 +785,7 @@ static void *play_main(void *arg) {
 #define SYM(h, v, name) \
 	if (!(*(void **)&v = dlsym(h, name))) { say_line("err -1 missing %s", name); return 1; }
 static int load(void) {
-	void *a = dlopen("/usr/lib/libaudioClient.so.1", RTLD_LAZY);   /* (RTLD_LAZY: as test-play.c found) */
+	void *a = dlopen("/usr/lib/libaudioClient.so.1", RTLD_LAZY);   /* (RTLD_LAZY required on device) */
 	if (!a) { say_line("err -1 dlopen audio: %s", dlerror()); return 1; }
 	SYM(a, lib_init, "audio_initializeStream") SYM(a, lib_samples, "audio_playWaveSamples") SYM(a, lib_pause, "audio_pauseStream")
 	SYM(a, lib_resume, "audio_resumeStream") SYM(a, lib_flush, "audio_flushStream") SYM(a, lib_drain, "audio_drainStream")
@@ -815,7 +813,7 @@ static void go_to(int n, double ms, int keep_pause) {   /* (under mu) a new plac
 	}
 	if (keep_pause && was_paused) pause_t = now_s();
 }
-/* `rossini-play clip SRC START_MS END_MS OUT.wav` (2026-11-29: a podcast bookmark's minute, kept after its episode is
+/* `rossini-play clip SRC START_MS END_MS OUT.wav` (extract a bookmark clip, kept after its episode is
  * deleted): that stretch of SRC, whatever it is (MP3, M4A, WAV: the sources above), as a 16-bit mono WAV, at half the
  * rate when that is 32 kHz or more (speech: a minute is ~2.6 MB). Written as OUT.part, renamed when whole. No audio
  * device, no threads: nothing of the player runs. stdout: "clip N ms", or why not (exit 1) */

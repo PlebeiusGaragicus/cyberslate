@@ -1,13 +1,10 @@
 /*
- * app_button.c — Apps › Utilities › Button (2026-11-16, the user: "Create the 'button' utility so it's behaviour can be
- * adjusted. I want the option to return to the original behaviour of the power button"; then "two options …: the
- * original behaviour we had, and 'shortcut' mode", named "Power button sleeps" and "Power button shortcuts"): what a
- * press of the power button does while the CyberSlate is up, config/button.conf `tap=kindle|menu` (menu when unset;
- * "screenshot", a mode for an hour, reads as menu):
- *   Power button sleeps     as the Kindle does (before 2026-11-16): a press sleeps and wakes it; powerd has the button,
- *                           except while a player plays (its sleep screen), as before
- *   Power button shortcuts  a press: the shortcuts (powermenu.c: Home, Screenshot, ⏻, Sleep ▾); two presses: sleep
- * A hold is always Amazon's restart menu.
+ * app_button.c — Apps › Settings › Button: configures what a press of the power button does while the CyberSlate is
+ * up, stored in config/button.conf `tap=kindle|menu` (defaults to menu; any unknown value reads as menu):
+ *   Power button sleeps     stock Kindle behaviour: a press sleeps and wakes it; powerd owns the button except while
+ *                           an audio player is playing (which shows the player's sleep screen)
+ *   Power button shortcuts  a press opens the shortcuts bar (powermenu.c: Home, Screenshot, ⏻, Sleep ▾); two presses sleep
+ * Holding the button always opens Amazon's restart menu.
  */
 #include <stdio.h>
 #include <string.h>

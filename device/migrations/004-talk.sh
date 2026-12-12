@@ -1,5 +1,5 @@
 #!/bin/sh
-# rossini/migrations/004-talk.sh — Talk (2026-12-01): the grant of ABVStudio's key for the list of who can be called
+# rossini/migrations/004-talk.sh — writes Talk's grant of ABVStudio's key for listing callable voices
 # (GET api.abvstudio.net/v1/calls; rossini sends the key, the app never has it), if there is none yet. The call's own
 # sound is rossini-duplex's, which reads the key itself. Run once on the Kindle by the deploy's swap.
 S=${ROSSINI_SECRETS:-/var/local/rossini}

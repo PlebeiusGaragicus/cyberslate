@@ -1,34 +1,30 @@
 #!/bin/sh
-# deploy-rossini.sh — build and put the CyberSlate's files on a CyberSlate over SSH (2026-11-12,
-# docs/plan-cleanup.md step 2; until then: `cat >` by hand, md5 prefixes typed into commit messages).
+# deploy-rossini.sh — build and put the CyberSlate's files on a CyberSlate over SSH.
 #
 #   tools/deploy-rossini.sh [--no-build] [--wait] [--dry] [HOST]      HOST: cyberslate.local (the Basic), oasis.local
 #
 # 1. Builds (tools/build-rossini.sh $BUILD_DIR, default .build/rossini) unless --no-build.
-# 2. Checks the device is a CyberSlate and refuses any other: the Kindle Basic 2024 (/proc/usid G6G3…, MT8110) or,
-#    since 2026-11-14, the Oasis 3 (/etc/version.txt _stinger_, i.MX7). The Oasis gets no rossini-bt (a keyboard's
-#    Connect: the Basic's ACE HID host, which the Oasis's BSA stack hasn't; the app offers keyboards only where it is).
-#    rossini-bitchat goes to both (ACE on the Basic, Broadcom's BSA on the Oasis, since 2026-11-14).
+# 2. Checks the device is a CyberSlate and refuses any other: the Kindle Basic 2024 (/proc/usid G6G3…, MT8110) or the
+#    Oasis 3 (/etc/version.txt _stinger_, i.MX7). The Oasis gets no rossini-bt (a keyboard's Connect: the Basic's ACE
+#    HID host, which the Oasis's BSA stack hasn't; the app offers keyboards only where it is). rossini-bitchat goes to
+#    both (ACE on the Basic, Broadcom's BSA on the Oasis).
 # 3. Compares every file of the manifest (below) with the device by md5; only what differs is sent, as one tar
 #    stream into /mnt/us/rossini/.deploy/, and checked there.
 # 4. The swap runs on the Kindle, detached (it survives this SSH session): files that need no restart (fonts, icons,
 #    skills, the sync scripts) move into place at once. If a binary or launch.sh changed: it closes our app (TERM, 8 s,
 #    KILL: the app saves its place and its player stops), keeps each old file as FILE.prev, moves the new ones in,
 #    `restart rossini-watch`, and opens again what was in front (the app, and its player if that was on top:
-#    /tmp/rossini-front, /tmp/rossini-screen; 2026-11-13), else Apps. AUDIO THAT WAS PLAYING PLAYS AGAIN (2026-11-15,
-#    the user: "a deploy should pause any running audio, relaunch at the same place … and restart the audio. This way
-#    you can develop and push new code while I can do chores"): rossini-play / rossini-tts / rossini-noise using CPU
-#    just before the swap = playing; the app is then started with ROSSINI_RESUME_PLAY=1 and opens the last played
-#    (Podcasts, Audiobooks, Read Along) in its player, playing from its place: a gap of some seconds. Pink Noise isn't
-#    a "last played": it opens paused. --wait: the old way, the swap waits until the audio stops (--now: accepted,
-#    means nothing now).
+#    /tmp/rossini-front, /tmp/rossini-screen), else Apps. Audio that was playing resumes after the restart:
+#    rossini-play / rossini-tts / rossini-noise using CPU just before the swap = playing; the app is then started with
+#    ROSSINI_RESUME_PLAY=1 and opens the last played (Podcasts, Audiobooks, Read Along) in its player, playing from
+#    its place after a few seconds' gap. Pink Noise isn't a "last played": it opens paused. --wait: wait for audio to
+#    stop before swapping (--now is accepted as a no-op).
 # 5. /mnt/us/rossini/VERSION says what is there (commit, dirty or not, the binary's md5); logs/deploy.txt has a line.
 #
-# A VIBE-CODED APP CHANGED ON THE KINDLE IS LEFT ALONE (2026-11-30, docs/proposal-vibe-apps.md: "a deploy must not undo
-# the user's changes"): rossini/vibe/ID/ is the user's agent's to change (the Vibe code app). The Kindle keeps what each
-# of those files was when a deploy last sent it (rossini/vibe/.shipped: "MD5 PATH" lines); a file that is no longer
-# that there was changed on the Kindle, and is not sent: "left: changed on this Kindle". Nothing on the Kindle is ever
-# deleted by a deploy, so an app made there stays.
+# A vibe-coded app changed on the Kindle is left alone: rossini/vibe/ID/ belongs to the device's Vibe code agent. The
+# Kindle records what each shipped file was when last sent (rossini/vibe/.shipped: "MD5 PATH" lines); a file whose md5
+# differs on the Kindle is skipped ("left: changed on this Kindle"). Nothing on the Kindle is ever deleted by a deploy,
+# so an app made there stays.
 #
 # --dry: stop after step 3's list (nothing sent). Exit: 0 deployed or nothing to do, 3 staged and waiting for the
 # audio to stop (--wait only: it swaps by itself; logs/deploy.txt), 1 failed.
@@ -75,7 +71,7 @@ manifest() {
 	done
 	for f in pyapps/*/assets/*.jpg pyapps/*/assets/*.png pyapps/*/assets/tours/*/*; do [ -f "$f" ] && echo "$f rossini/$f p"; done
 	for f in pyapps/*/lessons/*.py pyapps/*/lessons/*.json; do [ -f "$f" ] && echo "$f rossini/$f p"; done   # (Math's lessons and cards)
-	for f in pyapps/*/artifacts/*.json; do [ -f "$f" ] && echo "$f rossini/$f p"; done   # (Plato's artifacts)
+	for f in pyapps/*/artifacts/*.json; do [ -f "$f" ] && echo "$f rossini/$f p"; done   # (the Academy's artifacts)
 	[ -f bin/rossini-texd ] && echo "bin/rossini-texd rossini/pyapps/math/texd p"   # (TeX for Math: in its own folder, which its jail sees)
 	[ -f bin/rossini-texd ] && echo "bin/rossini-texd rossini/pyapps/academy/texd p"  # (TeX + scene.py diagrams for Academy)
 	[ -f bin/rossini-texd ] && echo "bin/rossini-texd rossini/pyapps/logic/texd p"  # (TeX for Logic's board: its explanations and lessons)

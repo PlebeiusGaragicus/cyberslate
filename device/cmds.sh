@@ -1,16 +1,16 @@
 #!/bin/sh
-# cmds.sh on [MD5] | off | build | status — our apps in Amazon's search bar, Kindle Basic 2024.
+# cmds.sh on [MD5] | off | build | status — registers search-bar shortcuts on the Kindle Basic 2024.
 #
 # KPPMainAppV2 reads ";command" → "script args" from /app/kpp_app_cmds.json, on the read-only root
-# filesystem (the jailbreak added ;kpm ;log ;kmclog there). "on" adds ours, all running launch.sh:
-#   ;bot → chat    ;cal → calendar    (the user's names, 2026-10-29)
-# "off" puts the original back. "on" always builds from the saved original, and refuses unless the
-# file now is that original (md5 below = the 2026-10-13 firmware pull) or a table it installed
-# itself (backup/installed.md5; f5166380… = the first one, 2026-10-29); with MD5 it also refuses
-# unless the new file is the one checked on the Mac. The root filesystem is writable only while the file is copied in (a temp
-# file in /app, then a rename, so a cut never leaves half a file), then read-only again.
-# The original is kept in /mnt/us/rossini/backup/ (and in the firmware pull). "build" prints the
-# new file (CMDS_SRC= the original to build from; the Mac check uses the firmware pull's copy).
+# filesystem (the jailbreak adds ;kpm ;log ;kmclog there). "on" adds entries running launch.sh:
+#   ;bot → chat    ;cal → calendar
+# "off" restores the original. "on" always builds from the saved original, and refuses unless the
+# current file matches the stock file (ORIG_MD5), the known initial table (FIRST_MD5), or a table it
+# installed itself (backup/installed.md5); when MD5 is passed, it also verifies the built file matches.
+# The root filesystem is writable only while copying the file in (via a temp file in /app and rename,
+# so power loss cannot leave a partial file), then remounted read-only.
+# The original is kept in /mnt/us/rossini/backup/. "build" prints the generated file (CMDS_SRC overrides
+# the original path).
 
 F=/app/kpp_app_cmds.json
 DIR=/mnt/us/rossini

@@ -24,7 +24,7 @@ void nostr_npub(const char hex[65], char *out, size_t n);   /* hex → npub1… 
 
 /* the cache directory: KAPPS_HOME/cache/nostr */
 const char *nostr_dir(void);
-/* `kapps nostr-sync`: fetch, verify, merge, prune; progress on stdout. Exit status */
+/* `rossini nostr-sync`: fetch, verify, merge, prune; progress on stdout. Exit status */
 int nostr_sync_main(void);
 
 /* the stored events, newest first. Free with nostr_free */

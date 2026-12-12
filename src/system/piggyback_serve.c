@@ -1,9 +1,9 @@
 /*
- * piggyback_serve.c — Piggyback's page and its relay (2026-12-02, docs/proposal-connect.md): `rossini piggyback-serve
- * PORT TOKEN SPOOL`, a helper child of piggyback.c on toolkit/httpd.c. The Kindle is on its own network with no
- * internet; a phone joined to it keeps its cellular, and the page it opens here carries the Kindle's requests out: it
- * asks for the next one, fetches its file from here, posts it to the address named with the key given, and posts the
- * answer back. The page knows nothing of what it carries.
+ * piggyback_serve.c — Piggyback's page and HTTP relay: `rossini piggyback-serve PORT TOKEN SPOOL`, a helper child of
+ * piggyback.c on toolkit/httpd.c. The Kindle is on its own network with no internet; a phone joined to it keeps its
+ * cellular, and the page it opens here carries the Kindle's requests out: it asks for the next one, fetches its file
+ * from here, posts it to the address named with the key given, and posts the answer back. The page knows nothing of
+ * what it carries.
  *
  * One browser at a time, and only after the Kindle's own screen allowed it (piggyback.c's card): the key goes to no
  * page that wasn't.

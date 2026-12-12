@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
-tools/tour-say.py DIR [HOST] — a tour's narration in Micah v1, recorded only where it's new or its words changed (the
-demo reel, 2026-12-05: the user, "I'd like the audio and voices and pictures to be kept such that it's easy to just
-swap a part out and rebuild it").
+tools/tour-say.py DIR [HOST] — record a tour's narration in Micah v1, regenerating only lines that are new or whose
+words changed so individual parts can be swapped out and rebuilt.
 
 DIR (docs/demo-reel/tour-N) has narration.tsv: a line each, "ID<tab>the words". Each ID's recording is DIR/ID.mp3;
 DIR/narration.done keeps the words each was recorded from. A line whose mp3 is there with the same words is left

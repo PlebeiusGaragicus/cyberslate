@@ -1,17 +1,17 @@
 /*
- * app_power.c — Utilities › Power (2026-11-21, docs/plan-power.md step 5: "What the user sets, and nothing else").
- * The CyberSlate's only.
+ * app_power.c — Settings › Power (CyberSlate only): user-configurable sleep and radio controls.
  *
- *   SLEEP          Sleep after 2 | 5 | 10 | 30 min untouched: the one setting (awake.c, config/power.conf sleep_min;
- *                  the user: "One setting for how long until it sleeps itself"), for any app, a paused player, and
- *                  the wait before the player's sleep screen while it plays.
- *                  Auto Sleep while listening: the players' header toggle, the same switch (power.conf listen_doze).
- *   RADIOS         Boondocking: Wi-Fi off no matter what, Bluetooth works (radio.c; also the control center's tile).
- *                  No emissions: no Wi-Fi, no Bluetooth; asked once more while sound plays (it stops it: the Basic's
- *                  audio is Bluetooth only). Placed here by us, not the user: easy to move (one row).
- *                  Bluetooth off when unused: after 15 min on with nothing connected (radio.conf bt_idle_min; #55).
- *   KEEPING IT AWAKE NOW   awake.c's live holds, a line each, or when it sleeps if nothing holds it.
- * Each switch is the user's own tap; a mode holds until the same switch goes off again.
+ *   SLEEP          Sleep after 2 | 5 | 10 | 30 min untouched: single idle timeout (awake.c, config/power.conf
+ *                  sleep_min) covering every app, paused players, and the delay before a playing player's sleep screen.
+ *                  Auto Sleep while listening: mirrors the players' header toggle (power.conf listen_doze).
+ *   RADIOS         Boondocking: keeps Wi-Fi off unconditionally while allowing Bluetooth (radio.c; also on the control
+ *                  center).
+ *                  No emissions: turns off both Wi-Fi and Bluetooth; asks for a second tap while audio plays because
+ *                  the Basic's audio is Bluetooth-only and will stop.
+ *                  Bluetooth off when unused: powers Bluetooth off after 15 min with nothing connected (radio.conf
+ *                  bt_idle_min).
+ *   KEEPING IT AWAKE NOW   lists awake.c's active wake holds, or shows the time remaining until sleep if none.
+ * Each radio mode persists until toggled off again.
  */
 #include <math.h>
 #include <stdio.h>

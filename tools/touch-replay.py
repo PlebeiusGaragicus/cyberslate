@@ -5,7 +5,7 @@
 
 RING.txt: what `kinput serve` writes on SIGUSR1 (/mnt/us/kapps/logs/kinput-ring.txt;
 over SSH: `tools/kssh 'killall -USR1 kinput'`, then copy the file into recon/).
-ROSSINI_HOST: tools/build-rossini.sh --host DIR → DIR/rossini-host (until 2026-11-12: kapps-host and its Notes).
+ROSSINI_HOST: tools/build-rossini.sh --host DIR → DIR/rossini-host.
 
 TOUCH_OFFSET="DX DY N" starts the replay with that learned tap offset (the device's dict/touch.txt).
 TOUCH_LOG=FILE turns the touch recorder on in the replay and copies its log (upd/kb lines) there at the end.
@@ -21,7 +21,7 @@ the first step sizes (design units between touch reports).
 """
 import os, subprocess, sys, tempfile, time
 
-KB_Y = 1024 - 398                      # keyboard.h: KB_Y on the PW2 design canvas
+KB_Y = 1024 - 398                      # keyboard.h: KB_Y on the 758×1024 design canvas
 PITCH, ROW0, ROW = (758 - 12) / 10, KB_Y + 10, 96
 ROWS = [("qwertyuiop", 0), ("asdfghjkl", 0.5), ("zxcvbnm", 1.5)]
 

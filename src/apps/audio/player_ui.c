@@ -65,11 +65,8 @@ void player_transport(double cy, int playing, int next_g, const PlayerHots *h) {
 		}
 	}
 }
-/* the small row (2026-12-05, Journal's memo: "move the play and skip buttons onto that same row" as the bar): BACK_S ⏯
- * FWD_S in thirds of X0…X1, centred on CY; the play disc R across */
-/* ⟲ ⏯ ⟳ in a narrow band X0…X1 (kit.Player compact): ⏯ bigger and centred on CY, the two skips smaller and lower
- * (2026-12-05, the user: "allow the play pause button to be bigger and centered vertically in the row, but keep the
- * skip buttons smaller and have them sit lower on the row as they're dwarfed by the play button") */
+/* compact transport row (⟲ ⏯ ⟳) in X0…X1 (e.g. Journal memos, kit.Player compact): ⏯ bigger and centred vertically on
+ * CY, the two skips smaller and aligned near ⏯'s bottom */
 void player_transport_small(double x0, double x1, double cy, int playing, const PlayerHots *h) {
 	double w = x1 - x0, pw = w * 0.42, sw = (w - pw) / 2;   /* ⏯'s column, each skip's */
 	double r = pw / 2 - 4 < 50 ? pw / 2 - 4 : 50, k = r / 62;
@@ -121,10 +118,9 @@ int player_vol_step(int *own, int dir) {
 	*own = v < 0 ? 0 : v > 100 ? 100 : v;
 	return 1;
 }
-/* The pill follows the headset's own buttons (the user, 2026-11-30: "The players' volume pill doesn't update when you
- * use the headset's own buttons"): the screen that drew a player's pill last and the level it showed are kept, and
- * when the headset tells of a change (headset.c's headset_changed, wired in cyberslate.c) that screen, if it is still
- * on top and shows another level, is drawn again. Nothing else is: a book's page isn't redrawn for the headset. */
+/* Keep the volume pill in sync with the headset's own buttons: remember the screen that last drew a player's pill and
+ * the level it showed; when headset_changed fires (headset.c, wired in cyberslate.c), redraw only if that screen is
+ * still on top and the level changed (so other screens, like a book page, aren't redrawn). */
 static Screen *pill_screen;
 static int pill_vol;
 void player_volume(double ry, double w, int vol, int hot_down, int hot_up) {
@@ -135,13 +131,11 @@ void player_vol_told(void) {   /* (player_ui.h) */
 	int h = headset_volume();
 	if (h >= 0 && pill_screen && top() == pill_screen && h != pill_vol) redraw(RD_FAST);
 }
-/* only − and + are tapped (the user, 2026-11-07: "the center … shouldn't be tappable"); the bars show the level */
+/* only − and + are tappable; the center bars only show the level */
 void player_volume_at(double x, double ry, double w, int vol, int hot_down, int hot_up) {
-	/* the bars fill the space between − and + (ticket #95, the user, 2026-12-05: "volume controls should cleanly expand
-	 * to fill the space"; 150 wide at most, centred, till then) */
+	/* the bars expand to fill the space between − and + */
 	double hh = PLAYER_ROW_H, mw = w - 2 * PLAYER_VOL_SEG, bw = mw - 28;
-	/* a bar a step (a headset's own volume: sixteen, headset.c's VOL_STEP; the player's own gain: ten), thick, nearly
-	 * touching (the user, 2026-12-05: "thicker so it's less sparse looking … more ticks for every step") */
+	/* one thick bar per step (16 for headset volume, matching headset.c's VOL_STEP; 10 for the player's own gain) */
 	int nb = headset_volume() >= 0 ? 16 : VOL_BARS;
 	double pitch = bw / nb, bx = x + PLAYER_VOL_SEG + (mw - bw) / 2;
 	int lit = (int)(vol * nb / 100.0 + 0.5);
@@ -152,7 +146,7 @@ void player_volume_at(double x, double ry, double w, int vol, int hot_down, int 
 		double bh = 10 + 26.0 * i / (nb - 1), b = pitch - 3;
 		round_rect(bx + i * pitch + 1.5, ry + 15 - bh, b, bh, 2, i < lit ? BLACK : LIGHT);
 	}
-	/* (a press inverts the pill's own end, inside its frame: a square 16 taller than the pill until 2026-11-15) */
+	/* (a press inverts the pill's own end inside its frame) */
 	hot_shape(hot_down, x - 8, ry - hh / 2 - 8, PLAYER_VOL_SEG + 8, hh + 16, x + 3, ry - hh / 2 + 3, PLAYER_VOL_SEG - 3, hh - 6, (hh - 6) / 2);
 	hot_shape(hot_up, x + w - PLAYER_VOL_SEG, ry - hh / 2 - 8, PLAYER_VOL_SEG + 8, hh + 16, x + w - PLAYER_VOL_SEG, ry - hh / 2 + 3, PLAYER_VOL_SEG - 3, hh - 6, (hh - 6) / 2);
 }
@@ -174,7 +168,7 @@ void player_light_set(int v) {
 	snprintf(b, sizeof(b), "%d", v < 0 ? 0 : v);
 	lipc_set_bg("com.lab126.powerd", "flIntensity", b);
 }
-/* (2026-11-13: dimmed slowly to 1, no longer off; back up slowly: statusrow.c's light_mode) */
+/* (dims slowly to 1 and restores slowly via statusrow.c's light_mode) */
 extern Screen status_screen;   /* (the control center: status.c) */
 static int *held;              /* the player's flag for the dim it asked for, and the screen it was on */
 static Screen *held_base;
@@ -223,7 +217,7 @@ void light_card_draw(const LightCard *c) {
 	double bx = LP_X + 24 + b + 20;
 	progress_bar(bx, cy - 7, ux - 20 - bx, 14, (double)(lv < 0 ? 0 : lv) / mx);
 	double ry = y0 + 160;
-	for (int r = 0; r < 2; r++) {   /* the switches: Dim while listening (Off until 2026-11-13); Dark mode (where Amazon has it) */
+	for (int r = 0; r < 2; r++) {   /* the switches: Dim while listening; Dark mode (where Amazon has it) */
 		int show = r ? lp_night >= 0 : c->off_while != NULL, on = r ? lp_night == 1 : c->off_while && *c->off_while;
 		if (!show) continue;
 		hline(LP_X + 20, LP_X + LP_W - 20, ry, 1.5, LIGHT);
@@ -246,7 +240,7 @@ int light_card_event(const LightCard *c, const Ev *e) {
 		redraw(RD_FAST);
 		return 1;
 	}
-	if (e->hot == HOT_LP_NIGHT) {   /* (Amazon's dark mode: everything, Amazon's UI and ours, the user 2026-11-07) */
+	if (e->hot == HOT_LP_NIGHT) {   /* (Amazon's system-wide dark mode: affects both Amazon's UI and ours) */
 		lp_night = !lp_night;
 		ui_dark_set(lp_night);
 		redraw(RD_FAST);   /* (the switch moves; the driver's inversion and Amazon's flash follow) */
@@ -320,21 +314,17 @@ void out_card_auto(const OutCard *c) {
 	reader_bt_connect();
 }
 
-/* (the paused player's own sleep, player_idle_limit and its gap clock, went 2026-11-21: one sleep for everything,
- * awake.c's. player_sleep_kindle, the Kindle to sleep: lockscreen.c, which the credit chit's build has too) */
-
-/* ---- the players' sleep screen (player_ui.h; 2026-11-13, from app_audiobooks.c) ------------------------------------- */
+/* ---- the players' sleep screen (player_ui.h) ------------------------------------------------------------------------ */
 double player_doze_side(void) {
 	double s = DH - PLAYER_DZ_TOP - PLAYER_DZ_LINES;
 	return s < DW ? s : DW;
 }
 double player_doze_lines_y(void) { return PLAYER_DZ_TOP + player_doze_side(); }
-/* the user, 2026-11-13: "rounded only on the top, black with white text, extends to the bottom of the screen. Similarly
- * to what iPhone does when you press the side buttons" (an outlined LOCK, and a V under a word, before) */
+/* black tab with white text, rounded at the top and flush with the bottom edge to point at the power button */
 void player_power_tab(const char *what) {
 	double cx = DW * PLAYER_POWER_X, w = 92, h = 36, r = 12;
-	if (dev_turns()) {   /* (the Oasis 3: its power button is on a side that turns to the top or the bottom, so a tab
-		can't point at it; the user, 2026-11-14: "just leave a note saying 'Press power to wake'", then the same for LOCK) */
+	if (dev_turns()) {   /* (on rotating devices like the Oasis 3 the power button moves with orientation, so a
+		fixed tab can't point at it; show a text hint instead) */
 		char t[40];
 		snprintf(t, sizeof(t), "Press power to %s", !strcmp(what, "WAKE") ? "wake" : !strcmp(what, "LOCK") ? "lock" : what);
 		text_box(SANS, 9, cx - 150, DH - h - 4, 300, h, CENTRE, DARK, t);
@@ -346,8 +336,7 @@ void player_power_tab(const char *what) {
 void player_doze_buttons(int playing, int hot_back, int back_s, int fwd_s) {   /* back · ⏯ · on: small, along the top */
 	double y = PLAYER_DZ_BY, cy = y + PLAYER_DZ_BH / 2;
 	fill_rect(0, 0, DW, PLAYER_DZ_TOP, WHITE);
-	/* the skips in from the edges, as far from them as from ⏯ (the user, 2026-11-13: "harder to tap accidentally by
-	 * carrying the device"; at the margins before) */
+	/* inset the skip buttons from the screen edges (as far from the edges as from ⏯) to avoid accidental palm taps */
 	double g = ((DW - PLAYER_DZ_PLAY_W) / 2 - PLAYER_DZ_SKIP_W) / 2;
 	for (int k = 0; k < 3; k++) {
 		double w = k == 1 ? PLAYER_DZ_PLAY_W : PLAYER_DZ_SKIP_W, x = k == 0 ? g : k == 1 ? (DW - w) / 2 : DW - g - w, cx = x + w / 2;
@@ -410,11 +399,10 @@ int player_marks_field(const char *path, const char *prefix, int field, const ch
 	return ol < sizeof(o) && write_file(path, o) == 0;
 }
 
-/* ---- the bookmark's card (the user, 2026-11-13: "if I'm on the awake play screen and tap bookmark+ … a popup should
- * appear asking if I want to add a note to the bookmark.. if so playback pauses as I type in an input box, then save
- * returns and resumes"; on the sleep screen a bookmark asks nothing). The bookmark is made before the card shows; the
- * card only adds its note. Under the field while the note is typed; the field closed (Save or ‹), it closes too and
- * the player plays on if it was playing. A tap outside the card: Done. ------------------------------------------------ */
+/* ---- the bookmark's card ---------------------------------------------------------------------------------------------
+ * Shown after bookmarking on the awake player (sleep-screen bookmarks save silently). The bookmark is already written;
+ * this card lets the user add a note or undo it. Adding a note pauses playback while the text field is open, then
+ * resumes and closes the card on Save or ‹. A tap outside the card acts as Done. */
 static struct {
 	char when[200];
 	int paused, typing;
@@ -427,8 +415,7 @@ enum { HOT_MC_NOTE = 1, HOT_MC_DONE, HOT_MC_DEL };
 #define MC_H 250.0
 #define MC_X (MARGIN - 14)   /* (wider than the progress bar under it: none of it peeks out) */
 #define MC_Y (DH - MC_H - 150)
-/* (the player blurred behind it: .blur, the toolkit's; the user, 2026-11-13: "screen blurring behind the bookmark add
- * popup") */
+/* the player is blurred behind the card via Screen.blur */
 static Rect mc_area(void) { return drect(MC_X - 6, MC_Y - 6, MC_W + 18, MC_H + 18); }
 static void mc_draw(void) {
 	card_frame(MC_X, MC_Y, MC_W, MC_H);
@@ -505,9 +492,8 @@ void player_now_playing(const char *app, const char *id, const char *title, cons
 	write_file(p, b);
 	logm("last played: %s %s (%s)", l.app, l.id, l.title);
 }
-/* (player_ui.h) the end of a book or an episode (the user, 2026-11-13: "when something ends … we **never** advance to the
- * next one - playback stops and the last played row in control center is removed"): the row goes, the headphones'
- * Play has nothing to resume */
+/* (player_ui.h) called when a book or episode ends: playback stops without auto-advancing, the control center's
+ * last-played row is cleared, and headphones' Play has nothing to resume */
 void player_last_clear(const char *app, const char *id) {
 	PlayerLast l;
 	if (!player_last(&l) || strcmp(l.app, app) || strcmp(l.id, id)) return;
@@ -534,9 +520,7 @@ static char dz_note[160];
 static double dz_note_until;
 void player_doze_note(const char *s) { snprintf(dz_note, sizeof(dz_note), "%s", s), dz_note_until = now_ms() + 3000; }
 int player_doze_noting(void) { return dz_note_until > 0 && now_ms() < dz_note_until; }
-/* (Bookmark on the sleep screen, its two taps and 30 s rest, 2026-11-13 → 11-21: removed, the user: "Also remove the
- * bookmark button from the pseudo-sleep screen". The player's own + and the headphones' bookmark stay.) */
-/* (the user, 2026-11-13: no "N min left · then the Kindle sleeps" line; then "only show the episode name title") */
+/* sleep screen footer: only the title (plus a transient OVER status line when set) and the WAKE tab */
 void player_doze_lines(const char *over, const char *title) {
 	double s = player_doze_lines_y(), tw = DW - 2 * MARGIN, room = DH - 36 - s;   /* (to the tab's top) */
 	if (player_doze_noting()) over = dz_note;   /* (a bookmark just saved: what, for 3 s) */
@@ -568,7 +552,7 @@ void player_header_title(const char *t, double right) {   /* (player_ui.h) */
 	text_box(SEMI, fs, 76, 0, w, HEADER_H, LEFT, BLACK, t);
 }
 
-/* ---- Apps › hold Podcasts / Audiobooks: the skips (RApp.settings; in the launcher's own file until 2026-11-15) -------- */
+/* ---- Apps › hold Podcasts / Audiobooks: skip interval settings (RApp.settings) --------------------------------------- */
 enum { HOT_SET_SKIPB0 = SETTING_HOT0, HOT_SET_SKIPF0 = SETTING_HOT0 + 10 };
 static double skip_settings(double y, const char *conf) {
 	static const char *const L[PLAYER_SKIPS_N] = {"10 s", "15 s", "30 s", "45 s", "60 s"};

@@ -1,7 +1,5 @@
 """
-Calendar — the CyberSlate's calendar, its To-do and its Today page, one app (the user, 2026-11-29: "it really is one
-app with two icons. So, the 'Today' screen is just the sleep screen exported by Calendar"). Python since 2026-11-30;
-app_agenda.c, app_event.c, app_today.c, cal_settings.c and pyapps/todo until then, drawn the same.
+Calendar — the CyberSlate's calendar, its To-do and its Today page (exported as the sleep screen), in one app.
 
   views.py    Day, Week, Month, an event's details             todo.py    the To-do's list, an item (Calendar's first tab)
   events.py   New event, Edit event (the Google script)        store.py, caldav.py   the To-do's file and its sync
@@ -136,7 +134,7 @@ def file_inbox(a):
     n = 0
     for path, it in a.inbox_items():
         kind = it.get("kind")
-        if kind in ("todo_edit", "todo_done", "todo_delete"):   # (the Agent's change_todo, on the user's word: agenttools.c)
+        if kind in ("todo_edit", "todo_done", "todo_delete"):   # (the Agent's change_todo, after confirmation: agenttools.c)
             uid = str(it.get("uid", ""))
             with a.st() as S: t = S.by_uid(uid) if uid else None
             if t is not None:

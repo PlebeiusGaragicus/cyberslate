@@ -1,12 +1,12 @@
 /*
- * cashu_serve.c — nobody-privileged HTTP receive page for Cashu offline receive (proposal-cashu.md §6, K2).
+ * cashu_serve.c — nobody-privileged HTTP receive page for Cashu offline receive.
  *
  *   rossini cashu-receive-serve PORT MINT AMOUNT PUBKEY [CREQ]
  *
  * Runs as a child while the Cashu Receive screen is open on the Kindle's own Wi-Fi (`hostnet.sh local`).
  * HTTP parsing runs as `nobody` (`httpd_loop_privsep`); ONLY the validated body (<= 64 KB) crosses the
  * privsep pipe to the parent, which hands it straight to `rossini-vault` via stdin/stdout pipe with
- * `"role":"receive", "cmd":"accept"` — NEVER writing plaintext payment bodies to `/tmp` (fixes F3!).
+ * `"role":"receive", "cmd":"accept"` — never writing plaintext payment bodies to `/tmp`.
  */
 #define _GNU_SOURCE
 #include "vault.h"

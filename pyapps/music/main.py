@@ -1,6 +1,5 @@
 """
-Music — the user's own songs, played through the Bluetooth headphones (2026-12-08; the user: "I want to make a music
-Player app for the Cyberslate. I have music files I'd like to be able to transfer onto the device and listen to").
+Music — the user's own songs, played through Bluetooth headphones.
 
 The library is whatever is under app.data/library/ (on the Kindle /mnt/us/rossini/music/library/, a folder per album or
 mix: copied there over SSH or USB), every .mp3, .m4a, .m4b, .mp4 and .wav in it, looked at again when the app comes to

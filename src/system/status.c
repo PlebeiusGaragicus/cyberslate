@@ -17,8 +17,7 @@
 #include "icons.h"
 #include "rossini.h"
 
-/* the Wi-Fi row's ›: app_wifi.c's screen; the CyberSlate's own (app_wifinets.c, 2026-11-14: saved networks to join and
- * forget) set by cyberslate.c's prog_init */
+/* screen opened by the Wi-Fi tile's › (cyberslate.c's prog_init overrides this with app_wifinets.c's saved-networks screen) */
 Screen *wifi_app_screen = &wifi_screen;
 
 static int cap = -1, chg;          /* the level shown; 1 charging, 2 full */
@@ -26,9 +25,8 @@ static long read_min;   /* the wall-clock minute (epoch / 60) of the last read *
 static double lx, ly, lw, lh;      /* where the slot was last drawn, and on which screen */
 static Screen *owner;
 
-/* the charger's own "online" (a power_supply of type Mains or USB: the Basic's bd71827_ac), found once; "" none. It
- * drops the moment the cable comes out, so a stale "Charging" from the gauge isn't believed (2026-11-15, the user: "it
- * still says charging - it needs to be responsive to that") */
+/* charger sysfs "online" path (a power_supply of type Mains or USB, e.g. bd71827_ac on the Basic), cached once ("" if
+ * none). Drops to 0 the instant the cable is unplugged so a lagging "Charging" status from the fuel gauge isn't shown. */
 static const char *ac_online(void) {
 	static char path[300];
 	static int looked;
@@ -82,16 +80,13 @@ void draw_battery_icon(double cx, double cy, double w, double h, int level, int 
 	set_clip(rest), polygon(bolt, 6, BLACK);
 	set_clip(old);
 }
-/* the slot (2026-11-13, the user: "(wifi)(bluetooth) || (battery)(SSH) || <- backlight vertical indicator with moon
- * for off"): Wi-Fi's arcs over the battery; Bluetooth's rune over SSH's key (black on, grey off, light grey turning on
- * or off; connected: a dot each side); at the right a thin bar, the light's level filled from the bottom, under
- * light.c's light_icon (a sun whose rays light up with the level; off: a moon) */
+/* Header status slot: two columns (Wi-Fi/Bluetooth on top, battery/SSH below; column order controlled by
+ * status_bt_first), with Bluetooth dots on either side when linked, plus a vertical front-light bar at the right under
+ * light_icon (sun whose rays reflect brightness, or moon when off). */
 static int ssh_on(void);
-/* CONNECTED, for the rune's dots and the tile's word: btfd's BTstate 2, or a headset our own stack has for calls
- * (status_bt_linked, the CyberSlate's: headset.c). btfd counts the music's link alone, and ends that one itself after
- * 20 minutes with nothing playing (its power save), while Hands-Free stays: the headset still records and its button
- * works, and the header said "on, nothing connected" (2026-12-03, the user: "it doesn't always update to the connected
- * icon"; twelve such stretches in three days' logs, each from 20 min after a connect or after the last sound) */
+/* Connected state for the Bluetooth dots and tile label: btfd's BTstate 2, or a headset linked over Hands-Free
+ * (status_bt_linked, CyberSlate's headset.c). btfd tracks only A2DP and drops it after 20 minutes of silence as a
+ * power-save timeout even while HFP remains active for recording and button presses. */
 int (*status_bt_linked)(void);   /* (rossini.h) */
 static int bt_linked(void) {
 	int b = bt_state();
@@ -99,11 +94,8 @@ static int bt_linked(void) {
 }
 static int slot_look(void) { return bt_look() * 7 + bt_linked() * 5 + ssh_on() * 3 + light_level() * 1009; }
 static int slot_shown = -1;
-/* its box (the user, 2026-11-13: "a rounded rect box around the control center icons so it looks more like a button -
- * the more cyberpunk we can make it look the better"): a black frame just outside the icons, a hard shadow down and
- * right (the cards' card_frame look), and a notch: a short thick stroke on the top edge at the left, a tab's mark */
-/* (the user, again: "the rect should be much larger - it's super crampt": STATUS_W 104 → 150, the box out to the
- * header's height, the icons at their size with room round them) */
+/* Status box frame: rounded outline with a hard drop shadow down and right (matching card_frame) and a small tab notch
+ * on the top-left edge, sized to the header's height with comfortable room around the icons. */
 #define SLOT_SH 4.0   /* the shadow's offset */
 static void slot_box(double x, double y, double w, double h) {   /* (X, Y, W, H: the box with its shadow) */
 	double r = 18, bw = w - SLOT_SH, bh = h - SLOT_SH;   /* (the tap highlight's radius) */
@@ -114,18 +106,16 @@ static void slot_box(double x, double y, double w, double h) {   /* (X, Y, W, H:
 	fill_rect(x + r + 4, y - 1, 30, 5, BLACK);   /* (the notch) */
 }
 static void draw_slot(double x, double y, double w, double h) {
-	/* (the box: the header's height, and out to the screen's right edge, as the tap's highlight is: the user, "Push it
-	 * all the way to the right edge... the same shape and size as the inversion highlight … Give more space between
-	 * icons"; its shadow under it only, the right one off the screen) */
+	/* Extend the box to the header's height and the right screen edge so it matches the tap highlight (right shadow
+	 * clips off-screen, bottom shadow stays visible). */
 	double X = x, Y = y - 4, W = DW - 3 - X + SLOT_SH, H = h + 8 > HEADER_H - 6 - Y ? HEADER_H - 6 - Y : h + 8;
 	slot_box(X, Y, W, H);
 	x = X + 20, y = Y + 7, w = W - SLOT_SH - 40, h = H - SLOT_SH - 14;   /* (the icons: spread across it) */
 	slot_shown = slot_look();
 	if (cap < 0 && !battery_now(&cap, &chg)) cap = -2;
 	double bw = 7, bx = x + w - bw, a = x + 20, b = x + 44 + (bx - 14 - x - 44) / 2, low = y + h - 9;
-	/* the CyberSlate (status_bt_first; the user, 2026-11-15: "Switch locations for the wifi and bluetooth. bluetooth
-	 * with battery below it, wifi with ssh below it, brightness"): Bluetooth over the battery, Wi-Fi over SSH, as the
-	 * control center's tiles go. Bitchit: Wi-Fi over the battery, Bluetooth over SSH */
+	/* Column order matches the control center tiles: status_bt_first puts Bluetooth over battery and Wi-Fi over SSH
+	 * (CyberSlate); otherwise Wi-Fi sits over battery and Bluetooth over SSH (Bitchit). */
 	double wx = status_bt_first ? b : a, btx = status_bt_first ? a : b;
 	wifi_arcs(wx - 22, y - 6, 44, 44);
 	if (cap > -2) draw_battery_icon(a, low, 30, 14, cap, chg);
@@ -133,7 +123,7 @@ static void draw_slot(double x, double y, double w, double h) {
 	int g = bt == 1 || bt == 2 ? BLACK : bt == 3 || bt == 4 ? LIGHT : GRAY;
 	icon_bluetooth(btx, y + 14, 32, g);
 	if (bt_linked()) disc(btx - 12, y + 14, 2.4, BLACK), disc(btx + 12, y + 14, 2.4, BLACK);
-	if (ssh_on()) icon_ssh(b - 2, low, 38, BLACK);   /* (off: not there at all; the user, 2026-11-13: "should not be greyed") */
+	if (ssh_on()) icon_ssh(b - 2, low, 38, BLACK);   /* hidden when off rather than greyed */
 	double ly0 = y + 23, ly1 = y + h, mx = light_max() > 0 ? light_max() : 1, f = light_level() / mx;
 	light_icon(bx + bw / 2, y + 9, 23);
 	round_frame(bx, ly0, bw, ly1 - ly0, bw / 2, 1.5, GRAY);
@@ -168,8 +158,7 @@ void status_tick(void) {   /* once a second: the battery every 2 s, the light on
 	long m = (long)(time(NULL) / 60);   /* (on the minute: with the clock's turn, not 30 s off it) */
 	if (m != read_min) read_min = m, light_read_bg(light_changed);   /* (the slot's light bar: a change made outside the panel, e.g.
 							* Amazon's, shows within the minute) */
-	static time_t batt_at;   /* (every 2 s since 2026-11-15, a minute before: a cable pulled showed "Charging" for up to
-				  * a minute; two small sysfs reads) */
+	static time_t batt_at;   /* poll every 2 s (two small sysfs reads) so unplugging updates the charging icon promptly */
 	if (time(NULL) - batt_at < 2) return;
 	batt_at = time(NULL);
 	int c, g;
@@ -194,12 +183,11 @@ void status_setup(void) {
 
 /* ---- the panel ---------------------------------------------------------------------------------------------- */
 #define P_SH 8.0  /* its hard shadow, down and right (the slot box's look) */
-#define PX 6.0    /* nearer the edges (the user, 2026-11-13: "push the open control panel even more slightly towards the top
-		     and left and right edges so it fills up the screen more. Perhaps make it pop a little more"; 20 and 14 before) */
+#define PX 6.0    /* close to the screen edges so the panel fills the width */
 #define PW (DW - 2 * PX - P_SH + 4)
-#define PY 6.0    /* at the top, over the header (the user, 2026-11-10; under the slot before) */
+#define PY 6.0    /* anchored at the top, over the header */
 #define BLUR_FADE 70    /* what's behind: slightly blurred (backdrop_make) and washed toward white */
-#define LIGHT_Y (PY + 10)   /* the light at the top (2026-11-13; under the tiles before) */
+#define LIGHT_Y (PY + 10)   /* front-light row at the top of the panel */
 #define LIGHT_H 96.0
 #define WARM_H (warm_lv >= 0 ? 84.0 : 0)   /* the warmth row, where there is warmth */
 #define TILE_Y (LIGHT_Y + LIGHT_H + WARM_H + 4)
@@ -228,10 +216,8 @@ static void warm_set(int n) {
 	snprintf(v, sizeof(v), "%d", warm_lv);
 	lipc_set_bg("com.lab126.powerd", "currentAmberLevel", v);
 }
-/* the network's name, kept from the last opening (shown at once, asked again at each), asked again when Wi-Fi comes
- * up while the panel is open and every 3 s while connected with none known. Connected, the tile says only the name
- * (the user, 2026-11-28: "if it's on and connected it should always just show the network name"); with none known
- * yet it says Connecting… */
+/* Cached Wi-Fi SSID (shown immediately on open, refreshed on every open, on reconnect, and every 3 s while connected
+ * with no SSID yet). When connected, the Wi-Fi tile displays only the SSID (or "Connecting…" until known). */
 static char ssid[96];
 static int ssid_asking, ssid_ws = -1;
 static double ssid_at = -1e9;
@@ -241,8 +227,7 @@ static int ssh_on(void) {
 	char b[32];
 	return read_file("/var/run/kssh.pid", b, sizeof(b)) > 0 && kill(atoi(b), 0) == 0;
 }
-/* the light's circles, a level each, filled up to it; a finger along them sets the level under it (the user,
- * 2026-11-13: "scrolling along the brightness … should adjust the brightness under my finger") */
+/* Front-light circles (one per level, filled up to the current level); dragging across them tracks the finger. */
 static double dot_x0, dot_pitch, dot_cy;
 static int dot_n, dot_drag, dot_was, dot_moved;   /* a drag on them; the level as it began; it moved */
 static double wd_x0, wd_pitch, wd_cy;   /* the warmth's circles, drawn by the same code (dots_use picks which) */
@@ -275,19 +260,16 @@ static void dots_show(int lv, int wf) {   /* just the circles, now (DU while the
 	dots_paint(lv);
 	update(drect(dot_x0 - 4, dot_cy - dot_pitch, dot_pitch * dot_n + 8, 2 * dot_pitch), wf, 0);
 }
-/* (rossini.h) what the program shows (docs/plan-bitchit-split.md step 4; `#ifdef CHIT` until then): the Sync row
- * (status_sync, NULL none) is the CyberSlate's, and so are its buttons (status_btn_*); Bitchit has no Sync (the user,
- * 2026-11-13: "remove the sync line") and blanks the screen behind instead of the blur, which "causes massive ghosting
- * on this old device" */
+/* (rossini.h) Per-program panel options: CyberSlate sets status_sync and custom buttons (status_btn_*); Bitchit omits
+ * Sync and sets status_blank to blank the screen behind the panel instead of blurring (blur ghosts badly on PW4). */
 const StatusSync *status_sync;   /* (cyberslate.c: statusrow.c's) */
 int status_blank;
 StatusBtn status_btn_third, status_btn_wide;   /* (rossini.h; name NULL: none) */
 StatusBtn status_row2[3];   /* (rossini.h; the second row's: name NULL none) */
 double status_row2_share[3];   /* (rossini.h) their widths' shares (all 0: equal) */
-int status_bt_first;        /* (rossini.h) the tiles Bluetooth · Wi-Fi · SSH (the CyberSlate, 2026-11-15) */
-/* (rossini.h) the Kindle's Wi-Fi is its own network just now (the CyberSlate's Piggyback): what the tile says of it
- * (*SAYS) and the screen its taps open; NULL: no. Without it the tile said "Connecting…" all the while (the user,
- * 2026-12-02), and a tap on its switch turned the radio off under the phone */
+int status_bt_first;        /* (rossini.h) tile order Bluetooth · Wi-Fi · SSH (CyberSlate) instead of Wi-Fi first */
+/* (rossini.h) Active hotspot / own-network hook (CyberSlate's Piggyback): returns the screen to open on tap and fills
+ * *SAYS for the Wi-Fi tile (NULL when inactive), preventing the tile from showing "Connecting…" or killing the radio. */
 Screen *(*status_wifi_own)(const char **says);
 static Screen *wifi_own(const char **says) {
 	static const char *none = "";
@@ -308,8 +290,8 @@ static double head_h(void) {
 static int has_btns(void) { return status_btn_third.name || status_btn_wide.name; }
 static int has_row2(void) { return status_row2[0].name || status_row2[1].name || status_row2[2].name; }
 static int play_shown(void);
-/* where the rows are (top to bottom): the buttons (status_btn_*), the second row, (sync) | Battery, the play row; with
- * status_batt_first (the CyberSlate, 2026-11-15) (sync) | Battery first, under the tiles */
+/* Vertical row layout: status_btn_*, status_row2, (sync) | Battery, headset, play; status_batt_first puts (sync) |
+ * Battery directly under the radio tiles instead. */
 enum { L_BTN, L_ROW2, L_BATT, L_HEAD, L_PLAY, L_END };
 static double lay(int k) {
 	double btn, row2, batt, play, head;
@@ -327,8 +309,8 @@ static double lay(int k) {
 	double end = play - 4 + (play_shown() ? PLAY_H + 4 : 0) + 8;
 	return k == L_BTN ? btn : k == L_ROW2 ? row2 : k == L_BATT ? batt : k == L_HEAD ? head : k == L_PLAY ? play : end;
 }
-/* status_play.state, asked once for a draw's many questions (it reads config/lastplay: 8–10 times a draw until
- * 2026-11-15): its answer kept 250 ms, and dropped at every tap on the panel (play_fresh) */
+/* Cache status_play.state for 250 ms (invalidated on every tap via play_fresh) so repeated queries during one layout
+ * and draw pass don't re-read config/lastplay 8–10 times. */
 static double play_at = -1e9;
 static int play_st;
 static char play_t[300], play_s[300];
@@ -339,7 +321,7 @@ static int play_state(char *t, size_t tn, char *s, size_t sn) {
 	snprintf(t, tn, "%s", play_t), snprintf(s, sn, "%s", play_s);
 	return play_st;
 }
-static int play_shown(void) {   /* the row: only with something to play (the user, 2026-11-13: "if nothing playing we can hide that row") */
+static int play_shown(void) {   /* hide the media row when nothing is playing or resumable */
 	char t[300], s[300];
 	return play_state(t, sizeof(t), s, sizeof(s)) != 0;
 }
@@ -351,28 +333,23 @@ static int play_look(void) {   /* (the row's state and title, for look_now) */
 	for (const char *c = t; *c; c++) h = h * 31 + (unsigned char)*c;
 	return h;
 }
-/* THE BACKDROP: the screen below, blurred and washed toward white, kept while the panel is open (every redraw of the
- * panel redraws the screen below too; the backdrop is then memcpy'd over it, ~2 ms). The user, 2026-11-10: "a tad too
- * slow" (the toolkit's blur_rect over the whole screen: ~300 ms at every redraw), then "show the panel first, then
- * blur. And perhaps we can reduce the copy of the screen yet again". So:
- *   1. the panel's first draw samples the screen below (bd_sample: 8×8 blocks' averages from 2 rows of each 8; the fb
- *      is device memory, slow to read: byte by byte 149 ms for the screen, all rows memcpy'd 79 ms, 2 of 4 37 ms),
- *      draws only the panel and refreshes only its rectangle (c_area);
- *   2. its next tick (30 ms on) smooths the small picture ([1 2 1]: the blocks showed without it) and scales it back
- *      up bilinearly (the scaling is most of the blur),
- *      washes it toward white and dithers it to the panel's 16 levels through a table (this core has no divide), puts
- *      it in the fb UNDER the panel and refreshes that part: no overlap with the panel's refresh. Only under it since
- *      2026-11-13 (the user: "forgo the blurring etc from behind, sides and top … only bother about it for the bottom
- *      half of the screen that's not covered"): the slivers above and beside the panel stay as the screen was, unrefreshed,
- *      and only the rows from a play row's height above the panel's foot down are made (BD_SPARE). */
+/* THE BACKDROP: blurred, washed-out copy of the screen beneath the panel, cached for the panel's lifetime (copied back
+ * in ~2 ms on each overlay redraw). Drawn in two stages so the panel appears immediately:
+ *   1. First draw samples the framebuffer (bd_sample: averages 2 rows per 8×8 block; device fb reads are slow: 149 ms
+ *      byte-by-byte, 79 ms full memcpy, ~37 ms sampling 2 rows of 4), draws only the panel, and refreshes c_area.
+ *   2. Next tick (30 ms later) smooths the downsampled grid with [1 2 1] (prevents visible block edges), bilinearly
+ *      upscales it, washes toward white and dithers to 16 grey levels via a LUT (avoids division on this core), writes
+ *      only the uncovered region below the panel, and refreshes that rectangle (no overlap with the panel refresh).
+ *      The thin slivers above and beside the panel stay untouched; rows start BD_SPARE above the panel's foot in case
+ *      the panel shrinks while open. */
 #define BD 8   /* the blocks */
 static unsigned char *backdrop;   /* W × H, fb bytes */
 static unsigned short *bd_small;  /* the blocks, as grey (0 black … 255 white) */
 static int bd_w, bd_h, bd_state;  /* 0 nothing yet, 1 sampled (the panel is up, the blur not yet), 2 made */
 static const unsigned char bayer4[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 static void bd_free(void) { free(backdrop), free(bd_small), backdrop = NULL, bd_small = NULL, bd_state = 0; }
-/* SRC (W × H greys, rows STRIDE apart; INV: 0 is white) → the 8×8 blocks' averages (2 rows of each 8), as grey
- * (0 black … 255 white): malloc'd, *BW × *BH. (Shared since 2026-11-12: the lock screen blurs the sleep frame) */
+/* Downsample SRC (W × H greys, stride SSTRIDE; INV: 0 is white) into *BW × *BH 8×8 block averages (2 rows per 8) in
+ * 0 (black) .. 255 (white), malloc'd. Shared with lockscreen.c for blurring the sleep frame. */
 static unsigned short *bd_blocks(const unsigned char *src, size_t sstride, int inv, int *bw, int *bh) {
 	int w = (W + BD - 1) / BD, h = (H + BD - 1) / BD;
 	unsigned short *small = malloc(sizeof(*small) * w * h);
@@ -412,7 +389,7 @@ static void smooth121(unsigned short *p, int n, int step) {   /* [1 2 1]/4 along
 /* the blocks (SMALL, BW × BH, smoothed here in place) → OUT (W × H fb bytes): scaled up bilinearly (most of the blur),
  * washed toward white by FADE (0–255), dithered to the panel's 16 levels through a table */
 static void bd_spread(unsigned short *small, int bw, int bh, int fade, unsigned char *out_all, int y_from) {   /* (rows from Y_FROM) */
-	for (int y = 0; y < bh; y++) smooth121(small + y * bw, bw, 1);   /* (without it the blocks show: 2026-11-10) */
+	for (int y = 0; y < bh; y++) smooth121(small + y * bw, bw, 1);   /* prevents visible 8×8 block boundaries */
 	for (int x = 0; x < bw; x++) smooth121(small + x, bh, bw);
 	static unsigned char lut[16][256];   /* grey → washed, dithered at each Bayer threshold, as fb bytes */
 	static int lut_fade = -1, lut_inv = -1;
@@ -479,8 +456,7 @@ static void backdrop_around(void) {   /* the backdrop under the panel, and that 
 	int y0 = bd_foot();
 	if (y0 < H) update((Rect){0, y0, W, H - y0}, WF_GL16, 0);
 }
-/* (a fresh draw, its opening or redraw_overlay, refreshes just the panel: what's around it changes only in
- * backdrop_around; every redraw of the panel is a redraw_overlay, 2026-11-10) */
+/* Opening and redraw_overlay refresh only the panel rect; the area below it updates separately in backdrop_around. */
 static int p_whole;   /* status_blank: the fresh draw that opens the panel refreshes the whole screen (blanked) */
 static Rect c_area(void) {
 	if (p_whole) { p_whole = 0; return (Rect){0, 0, W, H}; }
@@ -574,8 +550,8 @@ static void half_tile(int which, double x, double y, int on, const char *name, c
 	text_box(SANS, 7.5, tx, y + 42, tw, 30, LEFT, DARK, st);
 	hot(hot_app, tx - 6, y + 4, x + TILE_W - 4 - (tx - 6), h - 8, 14);
 }
-/* the Sync button's line: Syncing…, how long since the last one, or "Sync" (never). Its age, not its time or day
- * (ticket #57, 2026-11-16: "it should show hours since sync"): just now, minutes, hours to two days, then days */
+/* Sync button subtitle: "Syncing…", relative age since the last sync (just now, minutes, hours up to 48 h, then days),
+ * or "Sync" if never synced. */
 static void sync_sub(char *sub, size_t n, int busy) {
 	time_t at = status_sync->at();
 	long ago = at ? (long)(time(NULL) - at) : 0;
@@ -593,18 +569,16 @@ static void batt_lines(char *t, size_t tn, char *sub, size_t sn, int narrow) {  
 	if (chg == 1) snprintf(sub, sn, "Charging");
 	else if (chg == 2) snprintf(sub, sn, "Full");
 	else if (hl < 0) snprintf(sub, sn, narrow ? "Learning\xe2\x80\xa6" : "Learning how fast it drains\xe2\x80\xa6");
-	else if (hl >= 1 && narrow) snprintf(sub, sn, "~%.0f hr%s", hl, hl < 1.5 ? "" : "s");   /* (an estimate: the user,
-		2026-11-15, 'say "~ # hrs" instead to signify estimate for remaining battery life') */
+	else if (hl >= 1 && narrow) snprintf(sub, sn, "~%.0f hr%s", hl, hl < 1.5 ? "" : "s");   /* "~" marks an estimate */
 	else if (hl >= 1) snprintf(sub, sn, "About %.0f h of screen-on time", hl);   /* (sleep left out) */
 	else snprintf(sub, sn, narrow ? "< 1 hr" : "Under an hour of screen-on time");
 }
 static void c_draw(void) {
 	p_look = look_now();
 	double x = PX, y = PY, h = p_h();
-	if (status_blank) {   /* (Bitchit, the older panels: the screen behind blank, no blur; the user, 2026-11-13: "on
-		* this old hardware we can blank instead of blur with a tap to close notice", as its Settings popup) */
+	if (status_blank) {   /* Bitchit / older panels: blank white behind the panel with a "Tap to close" prompt instead of blur */
 		clear_screen(WHITE);
-		text_box(SANS, 11, 0, y + h + (DH - y - h) / 2 - 25, DW, 50, CENTRE, DARK, "Tap to close");   /* (DARK: GRAY, 0x88, sits on the fast waveforms' black/white line; a window of Amazon's passing over ours left it half drawn on the PW4, 2026-11-13) */
+		text_box(SANS, 11, 0, y + h + (DH - y - h) / 2 - 25, DW, 50, CENTRE, DARK, "Tap to close");   /* DARK avoids GRAY (0x88), which sits on the fast waveform's B/W threshold and ghosts half-drawn on PW4 */
 	} else if (bd_state == 0 && bd_sample()) bd_state = 1, status_screen.tick_ms = 30;   /* (the screen below, as it opens) */
 	else if (bd_state == 2) backdrop_put();
 	round_rect(x + P_SH, y + P_SH, PW, h, 24, BLACK);   /* (a hard shadow: it pops) */
@@ -639,7 +613,7 @@ static void c_draw(void) {
 		half_tile(4, c2, TILE_Y, bh ? -1 : mon, status_mode.name, bh ? bh : mon ? "On \xc2\xb7 Wi-Fi off" : "Off", HOT_P_MODE, HOT_P_MODE_APP);
 		half_tile(2, c2, TILE_Y + hh + TILE_GAP, wh || ssh_busy ? -1 : so, "SSH", so && !wh && !ssh_busy ? "On" : sst, HOT_P_SSH, HOT_P_SSH_APP);
 	} else tile(2, c2, ssh_busy ? -1 : so, "SSH", sst, HOT_P_SSH, HOT_P_SSH_APP);
-	/* the light (at the top since 2026-11-13) */
+	/* the front-light row */
 	int lv = light_level(), lm = light_max(), mx = lm > DOTS_MAX ? DOTS_MAX : lm;
 	double cy = LIGHT_Y + LIGHT_H / 2, mx0 = x + 22, ux = x + PW - 22 - LB;
 	if (p_dark >= 0) {   /* Dark / Light at the row's left (Amazon's dark mode: everything inverts), then a bar */
@@ -672,8 +646,7 @@ static void c_draw(void) {
 			hot_plain(HOT_P_WDOT0 + k, dot_x0 + dot_pitch * (k - 1), wy - LB / 2 - 6, dot_pitch, LB + 12);
 		dots_use(0);
 	}
-	/* the buttons: a third and two thirds (the user, 2026-11-13: "half-wide, half-tall buttons"; Vibe code | Dream
-	 * catcher on the CyberSlate) */
+	/* optional shortcut buttons row: one-third and two-thirds wide */
 	if (has_btns()) {
 		double by = lay(L_BTN);
 		const StatusBtn *a = &status_btn_third, *b = &status_btn_wide;
@@ -709,7 +682,7 @@ static void c_draw(void) {
 			double w = iw * (status_row2_share[k] > 0 ? status_row2_share[k] : 1) / sh;
 			round_frame(bx2, y2, w, BTN_H, 18, 2, LIGHT);
 			double pt = 10.5, iw2 = b->icon ? 50 : 0;   /* (the name made smaller till it fits) */
-			if (b->sub && w > 300) {   /* (wide: the icon, the name, its line under it, as the old wide button) */
+			if (b->sub && w > 300) {   /* wide layout: icon on the left with title and subtitle stacked */
 				double tx = bx2 + (b->icon ? 86 : 24);
 				if (b->icon) b->icon(bx2 + 46, y2 + BTN_H / 2 + 2, 66, BLACK);
 				text_box(SEMI, 11, tx, y2 + 8, bx2 + w - 10 - tx, 40, LEFT, BLACK, b->name);
@@ -727,9 +700,8 @@ static void c_draw(void) {
 	double ry = lay(L_BATT);
 	char t[64], sub[96];
 	if (status_beside_batt.name) {
-		/* THE CYBERSLATE'S: three boxed thirds under the tiles (the user, 2026-11-15: "Swap battery and sync - make sync
-		 * a boxed button like the rest"): Battery (under Bluetooth) · Sync (under Wi-Fi) · Vibe code (under SSH); each
-		 * press inverts its box */
+		/* CyberSlate layout: three boxed thirds under the tiles — Battery (under Bluetooth), Sync (under Wi-Fi),
+		 * and status_beside_batt (under SSH) */
 		double c0 = x + 18, c1 = c0 + TILE_W + TILE_GAP, c2 = c1 + TILE_W + TILE_GAP, vy = ry + 6, vh = ROW_H - 12;
 		round_frame(c0, vy, TILE_W, vh, 18, 2, LIGHT);   /* Battery */
 		draw_battery_icon(c0 + 40, vy + vh / 2, 46, 22, cap, chg);
@@ -756,7 +728,7 @@ static void c_draw(void) {
 		if (v->icon) v->icon(gx + 20, vy + vh / 2, 46, BLACK), gx += 52;
 		text_box(SEMI, 11, gx, vy, vw + 4, vh, LEFT, BLACK, v->name);
 		hot(HOT_P_BESIDE, c2, vy, TILE_W, vh, 18);
-	} else {   /* (sync) | Battery › (Bitchit's; the CyberSlate's until 2026-11-15) */
+	} else {   /* full-width (sync) | Battery › row */
 		double bx = x + 4;
 		hline(x + 18, x + PW - 18, ry - 4, 1.5, LIGHT);
 		if (status_sync) {
@@ -818,8 +790,8 @@ static void c_enter(void) {
 	p_whole = status_blank;
 	if (status_blank) redraw(RD_FLASH);   /* (the older panels: the blanking flashes once, clean, as a screen does) */
 	wifi_ask_at = 0;
-	/* (none of these waits for a lipc call since 2026-11-15, the first opening's dark mode aside: the panel "a tad too
-	 * slow") dark mode: asked once, then read off the framebuffer (xfbink.c: the driver's inverted flag) */
+	/* Avoid blocking on lipc when opening the panel: dark mode is queried once, then read from the framebuffer's
+	 * inverted flag via panel_inverted (xfbink.c); front light and SSID are fetched in the background. */
 	if (p_dark < 0 || !panel_inverted) p_dark = ui_dark_get();
 	else p_dark = panel_inverted() ? 1 : 0;
 	light_read_bg(light_changed);
@@ -912,8 +884,8 @@ static void c_event(const Ev *e) {
 		ssh_busy = on ? 2 : 1, ssh_switching = 1;
 		logm("status: ssh %s", on ? "stop" : "start");
 		spawn(on ? "sh /mnt/us/sshd/sshd.sh stop 2>&1" : "sh /mnt/us/sshd/sshd.sh start 2>&1", ssh_done, NULL);
-	} else if (h == HOT_P_DOWN || h == HOT_P_UP) light_set(h == HOT_P_UP ? light_max() : 0);   /* (the sun: full, the moon:
-		off; a step each until 2026-11-13, the user: "tapping the sun should go full and moon zero brightness") */
+	} else if (h == HOT_P_DOWN || h == HOT_P_UP) light_set(h == HOT_P_UP ? light_max() : 0);   /* sun = full brightness,
+		moon = off */
 	else if (h == HOT_P_DARK) p_dark = !p_dark, ui_dark_set(p_dark);
 	else if ((h == HOT_P_HEAD0 || h == HOT_P_HEAD0 + 1 || (h >= HOT_P_HEAD0 + 3 && h <= HOT_P_HEAD0 + 5)) && status_head.tap)
 		status_head.tap(h - HOT_P_HEAD0);

@@ -1,8 +1,6 @@
 /*
- * stubs.c — what the shared kapps files reach for but the Kindle Basic 2024's apps leave out.
- * rich.c renders nostr: links when it can decode them; without Nostr they stay plain text. (Until 2026-10-31
- * the Reader was stubbed out here too: the Agent was BookChat in plain mode; now it reads books and papers, and
- * the Reader, kapps' app_reader.c and reader/, is built in.)
+ * stubs.c — stub definitions for optional toolkit hooks omitted from the CyberSlate build.
+ * rich.c renders nostr: links when it can decode them; without Nostr support they stay plain text.
  */
 #include <stdio.h>
 
