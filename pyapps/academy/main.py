@@ -25,8 +25,8 @@ modes.json ({shelf_key: "explore"|"understand"|"mastery"}), talks/ (teacher chat
 import json
 import os
 import re
-import threading
 import time
+from typing import Any
 
 import kit
 import slate
@@ -35,16 +35,44 @@ from slate import (
     RICH_LOOSE, RICH_SERIF, RICH_TIGHT, RIGHT, SANS, SEMI, WHITE, Draw, Ev,
 )
 
-import agentkit
-import ask
-import builder
-import fsrs
-import learner
-import talk
-import visuals
-import voiceover
+DEFAULT_VOICE = "mine:0ccfdfea1671"   # Micah v1 (matches voiceover.VOICE)
+DEFAULT_VOICE_NAME = "Micah v1"
+_scene_zoom_cls: Any = None
 
-SceneZoomScreen = visuals.make_zoom_screen(kit, slate)
+
+def _scene_zoom_screen():
+    global _scene_zoom_cls
+    if _scene_zoom_cls is None:
+        import visuals
+        _scene_zoom_cls = visuals.make_zoom_screen(kit, slate)
+    return _scene_zoom_cls
+
+
+def norm_book_key(title: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+    if s.startswith("the ") and len(s) > 6:
+        s = s[4:].strip()
+    return s
+
+
+def done_unit_set(m: dict) -> "set[int]":
+    du = m.get("done_units")
+    if isinstance(du, list):
+        return {int(x) for x in du if isinstance(x, int) and x >= 0}
+    if isinstance(du, int) and du > 0:
+        return set(range(du))
+    return set()
+
+
+def _slug(s: str, n: int = 40) -> str:
+    t = s or ""
+    if not t.isascii():
+        import unicodedata
+        t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
+    t = re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")
+    if len(t) > n:
+        t = t[:n + 1].rsplit("-", 1)[0] if "-" in t[:n + 1] else t[:n]
+    return t or "book"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEBATE = "debate"                     # Debate's app id (Oral exam / Socrates)
@@ -253,6 +281,148 @@ def deleted_ids(data: str = "") -> "set[str]":
     return set()
 
 
+INDEX_VER = 1
+
+
+def step_count(a: dict) -> int:
+    if "steps" in a: return len(a["steps"])
+    return int(a.get("_step_count") or 0)
+
+
+def part_count(a: dict) -> int:
+    if "parts" in a: return len(a["parts"])
+    return int(a.get("_part_count") or 0)
+
+
+def step_part(a: dict, idx: int) -> int:
+    if "steps" in a:
+        st = a["steps"]
+        return int(st[idx]["part"]) if 0 <= idx < len(st) else 0
+    sp = a.get("_step_parts") or ()
+    return int(sp[idx]) if 0 <= idx < len(sp) else 0
+
+
+def _summarize_art(a: dict, path: str) -> dict:
+    """Compact metadata record cached in .arts_index.json so Home/Series/Timeline skip parsing full lesson JSONs."""
+    parts = a.get("parts") or []
+    step_parts: "list[int]" = []
+    wc = 0
+    for k, p in enumerate(parts):
+        for s in (p.get("flow") or []):
+            step_parts.append(k)
+            wc += len((s.get("say") or s.get("quote") or "").split())
+    bkey = str(a.get("book") or "")
+    bsrc = (a.get("sources") or {}).get(bkey)
+    sources_slim = {}
+    if bkey and isinstance(bsrc, dict):
+        sources_slim[bkey] = {k: bsrc[k] for k in ("short", "title", "by", "where") if k in bsrc}
+    made = a.get("made")
+    made_slim = {k: made[k] for k in ("from", "style") if k in made} if isinstance(made, dict) else {}
+    objs = [
+        {"id": o["id"], "bloom": o.get("bloom", "understand"), "statement": o["statement"]}
+        for o in (a.get("objectives") or [])
+        if isinstance(o, dict) and o.get("id") and o.get("statement")
+    ]
+    summary: dict = {
+        "id": a["id"],
+        "title": a.get("title", ""),
+        "order": a.get("order", 99),
+        "kind": a.get("kind", ""),
+        "style": a.get("style", ""),
+        "book": bkey,
+        "sources": sources_slim,
+        "question": a.get("question", ""),
+        "why_it_matters": a.get("why_it_matters", ""),
+        "objectives": objs,
+        "prerequisites": list(a.get("prerequisites") or []),
+        "pin": a.get("pin") if isinstance(a.get("pin"), dict) else None,
+        "made": made_slim,
+        "_step_count": len(step_parts),
+        "_part_count": len(parts),
+        "_step_parts": step_parts,
+        "_minutes": max(1, round(wc / 175)),
+        "_path": path,
+    }
+    if a.get("unit_id"):
+        summary["unit_id"] = a["unit_id"]
+    return summary
+
+
+def artifact_summaries(data: str = "") -> "list[dict]":
+    """User-built artifacts in DATA/artifacts/ merged with shipped courses in HERE/artifacts/, backed by a
+    size+mtime metadata cache (DATA/.arts_index.json) so opening Academy avoids parsing every lesson JSON."""
+    idx_path = os.path.join(data, ".arts_index.json") if data else ""
+    cached: "dict[str, dict]" = {}
+    if idx_path:
+        try:
+            with open(idx_path, encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and raw.get("v") == INDEX_VER and isinstance(raw.get("files"), dict):
+                cached = raw["files"]
+        except (OSError, ValueError):
+            cached = {}
+
+    out: "list[dict]" = []
+    seen: "set[str]" = set()
+    tomb = deleted_ids(data)
+    new_cache: "dict[str, dict]" = {}
+    dirty = False
+
+    def _scan(d: str) -> None:
+        nonlocal dirty
+        if not d or not os.path.isdir(d):
+            return
+        try:
+            entries = sorted(
+                (e for e in os.scandir(d) if not e.name.startswith(".") and e.name.endswith(".json")),
+                key=lambda e: e.name,
+            )
+        except OSError:
+            return
+        for ent in entries:
+            p = ent.path
+            try:
+                st = ent.stat()
+            except OSError:
+                continue
+            sz, mt = st.st_size, int(st.st_mtime_ns)
+            rec = cached.get(p)
+            if isinstance(rec, dict) and rec.get("sz") == sz and rec.get("mt") == mt and isinstance(rec.get("m"), dict):
+                m = rec["m"]
+                m["_path"] = p
+                new_cache[p] = rec
+            else:
+                try:
+                    with open(p, encoding="utf-8") as f:
+                        full = json.load(f)
+                    if not isinstance(full, dict) or not full.get("id") or not isinstance(full.get("parts"), list):
+                        continue
+                    m = _summarize_art(full, p)
+                    new_cache[p] = {"sz": sz, "mt": mt, "m": m}
+                    dirty = True
+                except (OSError, ValueError, KeyError, TypeError) as e:
+                    slate.log("artifact %s: %s" % (ent.name, e))
+                    continue
+            aid = m["id"]
+            if aid in seen or aid in tomb:
+                continue
+            seen.add(aid)
+            out.append(m)
+
+    if data:
+        _scan(os.path.join(data, "artifacts"))
+    _scan(os.path.join(HERE, "artifacts"))
+    if idx_path and (dirty or len(new_cache) != len(cached)):
+        try:
+            with open(idx_path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"v": INDEX_VER, "files": new_cache}, f, ensure_ascii=False, separators=(",", ":"))
+            os.replace(idx_path + ".tmp", idx_path)
+        except OSError:
+            pass
+    out.sort(key=lambda a: (shelf_of(a) == "Topics", shelf_of(a), style_of(a) != "course", a.get("order", 99)))
+    return out
+
+
 def artifacts(data: str = "") -> "list[dict]":
     """User-built artifacts in DATA/artifacts/ merged with shipped built-in explainer courses in HERE/artifacts/."""
     out: "list[dict]" = []
@@ -263,9 +433,11 @@ def artifacts(data: str = "") -> "list[dict]":
         for n in sorted(os.listdir(d)) if d and os.path.isdir(d) else []:
             if n.startswith(".") or not n.endswith(".json"): continue
             try:
-                with open(os.path.join(d, n), encoding="utf-8") as f: a = json.load(f)
+                p = os.path.join(d, n)
+                with open(p, encoding="utf-8") as f: a = json.load(f)
                 if a["id"] in seen or a["id"] in tomb: continue
                 a["steps"] = steps(a)
+                a["_path"] = p
                 seen.add(a["id"])
                 out.append(a)
             except (OSError, ValueError, KeyError, TypeError) as e:
@@ -323,7 +495,7 @@ def build_shelves(arts: "list[dict]") -> "list[dict]":
     order: "list[str]" = []
     for a in arts:
         key = shelf_of(a)
-        nkey = "topics" if key == "Topics" else (builder.norm_book_key(book_title_of(a)) or key.lower())
+        nkey = "topics" if key == "Topics" else (norm_book_key(book_title_of(a)) or key.lower())
         if nkey not in by_norm:
             order.append(nkey)
             by_norm[nkey] = {
@@ -362,6 +534,8 @@ def edition_count_label(arts: "list[dict]", style: str) -> str:
 
 
 def minutes(a: dict) -> int:
+    if "_minutes" in a:
+        return int(a["_minutes"])
     wc = sum(len((s.get("say") or s.get("quote") or "").split()) for s in a["steps"])
     return max(1, round(wc / 175))
 
@@ -451,23 +625,31 @@ class Home(kit.KitScreen):
         super().__init__(app)
         self.page = 0
 
+    def _deferred_sync(self) -> None:
+        if self.app.visible and not getattr(self.app, "_closing", False):
+            self.app.builder.sync_remote()
+
     def enter(self) -> None:
-        self.app.builder.sync_remote()
+        if not self.app.preview:
+            self.app.after(0.05, self._deferred_sync)
 
     def shelves(self) -> "list[dict]":
-        return build_shelves(self.app.arts)
+        return self.app.shelves()
 
-    def entries(self) -> "list[tuple[str, dict]]":
+    def entries(self, shelves: "list[dict] | None" = None, builds: "list[dict] | None" = None) -> "list[tuple[str, dict]]":
         """Strict 1 book = 1 card in constant alphabetical order. Books with any finished lesson appear as one
         book cover (active/queued builds live inside their Course | CliffNotes tabs); books with zero finished
         lessons yet appear as a single deduplicated build card."""
-        shelves = self.shelves()
+        if shelves is None:
+            shelves = self.shelves()
+        if builds is None:
+            builds = self.app.list_builds()
         shelf_keys = {s["norm_key"] for s in shelves}
         # Deduplicate standalone builds per book (preferring active/plan_ready over queued)
         prio = {"plan_ready": 0, "building": 1, "blueprint": 2, "cards": 3, "researching": 4, "uploading": 5, "queued": 6, "paused": 7, "error": 8}
         by_bkey: "dict[str, dict]" = {}
-        for b in self.app.builder.list_builds():
-            bk = builder.norm_book_key(b.get("short") or b.get("title") or "") or b.get("slug", "")
+        for b in builds:
+            bk = norm_book_key(b.get("short") or b.get("title") or "") or b.get("slug", "")
             if bk in shelf_keys:
                 continue
             prev = by_bkey.get(bk)
@@ -510,7 +692,7 @@ class Home(kit.KitScreen):
         d.text_wrap(BOLD, 13.5, tx, y + 64, tw, 4, 0, LEFT, BLACK, b.get("title", "New course"))
         d.text_wrap(SANS, 8.5, tx, y + ch - 78, tw, 2, 0, LEFT, DARK, b.get("note", ""))
         tot = max(1, int(b.get("total_cards") or 1))
-        done_u = len(builder.done_unit_set(b))
+        done_u = len(done_unit_set(b))
         if st in ("uploading", "queued", "researching"):
             frac = 0.08
         elif st == "cards":
@@ -536,19 +718,31 @@ class Home(kit.KitScreen):
 
     def shelf_cover(self, shelf: dict) -> str:
         """Return cached cover image path for SHELF if present (user covers/ first, then shipped covers/)."""
+        ck = shelf.get("norm_key") or shelf.get("key") or ""
+        hit = self.app._cover_cache.get(ck)
+        if hit is not None:
+            return hit
         keys = [shelf.get("key") or ""]
         tslug = re.sub(r"[^a-z0-9]+", "-", (shelf.get("title") or "").lower()).strip("-")[:28].rstrip("-")
         for cand in (tslug, re.sub(r"^the-", "", tslug)):
             if cand and cand not in keys: keys.append(cand)
+        found = ""
         for root in (os.path.join(self.app.data, "covers"), os.path.join(HERE, "covers")):
+            if not os.path.isdir(root): continue
             for k in keys:
                 if not k: continue
                 for ext in (".jpg", ".png", ".gif", ".bmp"):
                     p = os.path.join(root, k + ext)
-                    if os.path.isfile(p): return p
-        return ""
+                    if os.path.isfile(p):
+                        found = p
+                        break
+                if found: break
+            if found: break
+        self.app._cover_cache[ck] = found
+        return found
 
-    def draw_book_cover(self, d: Draw, shelf: dict, slot: int, idx: int, top_y: float, ch: float = 316.0, gap_y: float = 54.0) -> None:
+    def draw_book_cover(self, d: Draw, shelf: dict, slot: int, idx: int, top_y: float, ch: float = 316.0,
+                        gap_y: float = 54.0, builds_by_key: "dict[str, list[dict]] | None" = None) -> None:
         col, row = slot % 2, slot // 2
         cw = 310.0
         gap_x = W - 2 * cw
@@ -584,17 +778,20 @@ class Home(kit.KitScreen):
             d.text_wrap(BOLD, 13.5 if compact else 15.0, tx, y + (56 if compact else 72), tw, 4 if compact else 5, 0, LEFT, BLACK, shelf["title"])
 
         # Clean minimal progress bar + single functional caption line underneath (no duplicate count inside cover!)
-        done = sum(1 for a in shelf["arts"] if self.app.progress.get(a["id"], 0) >= len(a["steps"]))
-        started = sum(1 for a in shelf["arts"] if 0 < self.app.progress.get(a["id"], 0) < len(a["steps"]))
-        pct = sum(min(1.0, self.app.progress.get(a["id"], 0) / max(1, len(a["steps"]))) for a in shelf["arts"]) / max(1, n_less)
+        done = sum(1 for a in shelf["arts"] if self.app.progress.get(a["id"], 0) >= step_count(a))
+        started = sum(1 for a in shelf["arts"] if 0 < self.app.progress.get(a["id"], 0) < step_count(a))
+        pct = sum(min(1.0, self.app.progress.get(a["id"], 0) / max(1, step_count(a))) for a in shelf["arts"]) / max(1, n_less)
         py = y + ch + 14
         d.round_rect(x, py, cw, 6, 3, LIGHT)
         if pct > 0:
             d.round_rect(x, py, max(10.0, cw * pct), 6, 3, BLACK)
-        act_builds = [
-            b for b in self.app.builder.list_builds()
-            if builder.norm_book_key(b.get("short") or b.get("title") or "") == shelf.get("norm_key")
-        ]
+        if builds_by_key is not None:
+            act_builds = builds_by_key.get(shelf.get("norm_key") or "", [])
+        else:
+            act_builds = [
+                b for b in self.app.list_builds()
+                if norm_book_key(b.get("short") or b.get("title") or "") == shelf.get("norm_key")
+            ]
         if act_builds:
             ab = act_builds[0]
             ab_st = ab.get("status", "")
@@ -643,14 +840,14 @@ class Home(kit.KitScreen):
         d.hot_shape(HOT_ASK_SOON, ax2, top_y - 4, act_w, act_h + 8, ax2, top_y, act_w, act_h, 18)
         top_y += act_h + 18.0
 
-        due = self.app.deck.due_cards()
+        due_n = self.app.due_count()
         res = self.app.last_in_progress()
-        if res and due:
+        if res and due_n:
             bh = 74.0
             rw = 182.0
             lw = W - rw - 12.0
             r_art, r_shelf, r_step = res
-            r_part = r_art["steps"][r_step]["part"] + 1
+            r_part = step_part(r_art, r_step) + 1
             # Left: 1-tap Resume banner
             d.round_rect(MARGIN, top_y, lw, bh, 18, WHITE)
             d.round_frame(MARGIN, top_y, lw, bh, 18, 2.5, BLACK)
@@ -658,43 +855,48 @@ class Home(kit.KitScreen):
             d.polygon([MARGIN + 30, top_y + 27, MARGIN + 30, top_y + 47, MARGIN + 46, top_y + 37], WHITE)
             d.text_box(BOLD, 10.5, MARGIN + 70, top_y + 10, lw - 84, 28, LEFT, BLACK, "Resume: %s" % r_art["title"])
             d.text_box(SANS, 8.5, MARGIN + 70, top_y + 40, lw - 84, 24, LEFT, DARK,
-                       "Part %d of %d · %s" % (r_part, len(r_art["parts"]), MODE_LABEL.get(self.app.mode_of(r_shelf), "Understand")))
+                       "Part %d of %d · %s" % (r_part, part_count(r_art), MODE_LABEL.get(self.app.mode_of(r_shelf), "Understand")))
             d.hot_shape(HOT_HOME_RESUME, MARGIN, top_y, lw, bh, MARGIN, top_y, lw, bh, 18)
             # Right: compact Spaced Review card
             rx = MARGIN + lw + 12.0
             d.round_rect(rx, top_y, rw, bh, 18, BLACK)
             d.text_box(BOLD, 10.0, rx + 14, top_y + 12, rw - 28, 26, CENTRE, WHITE, "Review")
-            d.text_box(SANS, 8.5, rx + 14, top_y + 40, rw - 28, 24, CENTRE, LIGHT, "%d due ›" % len(due))
+            d.text_box(SANS, 8.5, rx + 14, top_y + 40, rw - 28, 24, CENTRE, LIGHT, "%d due ›" % due_n)
             d.hot_shape(HOT_REVIEW, rx, top_y, rw, bh, rx, top_y, rw, bh, 18)
             top_y += bh + 16.0
         elif res:
             bh = 74.0
             r_art, r_shelf, r_step = res
-            r_part = r_art["steps"][r_step]["part"] + 1
+            r_part = step_part(r_art, r_step) + 1
             d.round_rect(MARGIN, top_y, W, bh, 18, WHITE)
             d.round_frame(MARGIN, top_y, W, bh, 18, 2.5, BLACK)
             d.round_rect(MARGIN + 16, top_y + 15, 44, 44, 22, BLACK)
             d.polygon([MARGIN + 32, top_y + 27, MARGIN + 32, top_y + 47, MARGIN + 48, top_y + 37], WHITE)
             d.text_box(BOLD, 11.0, MARGIN + 74, top_y + 10, W - 150, 28, LEFT, BLACK, "Resume: %s" % r_art["title"])
             d.text_box(SANS, 8.5, MARGIN + 74, top_y + 40, W - 150, 24, LEFT, DARK,
-                       "%s · Part %d of %d · %s" % (book_title_of(r_art), r_part, len(r_art["parts"]),
+                       "%s · Part %d of %d · %s" % (book_title_of(r_art), r_part, part_count(r_art),
                                                      MODE_LABEL.get(self.app.mode_of(r_shelf), "Understand")))
             d.text_box(BOLD, 13, DW - MARGIN - 48, top_y, 32, bh, RIGHT, BLACK, "›")
             d.hot_shape(HOT_HOME_RESUME, MARGIN, top_y, W, bh, MARGIN, top_y, W, bh, 18)
             top_y += bh + 16.0
-        elif due:
+        elif due_n:
             bh = 58.0
             d.round_rect(MARGIN, top_y, W, bh, 18, BLACK)
             d.text_box(BOLD, 11, MARGIN + 22, top_y, W - 120, bh, LEFT, WHITE,
-                       "Spaced review · %d card%s due" % (len(due), "" if len(due) == 1 else "s"))
+                       "Spaced review · %d card%s due" % (due_n, "" if due_n == 1 else "s"))
             d.text_box(SEMI, 10, DW - MARGIN - 110, top_y, 90, bh, RIGHT, WHITE, "Start ›")
             d.hot_shape(HOT_REVIEW, MARGIN, top_y, W, bh, MARGIN, top_y, W, bh, 18)
             top_y += bh + 18.0
 
-        has_banner = bool(res or due)
-        items = self.entries()
+        has_banner = bool(res or due_n)
         shelves = self.shelves()
-        builds = self.app.builder.list_builds()
+        builds = self.app.list_builds()
+        items = self.entries(shelves, builds)
+        builds_by_key: "dict[str, list[dict]]" = {}
+        for b in builds:
+            bk = norm_book_key(b.get("short") or b.get("title") or "")
+            if bk:
+                builds_by_key.setdefault(bk, []).append(b)
         np = self.npages(len(items)) if items else 1
         if has_banner:
             cov_h = 256.0 if np > 1 else 284.0
@@ -718,7 +920,7 @@ class Home(kit.KitScreen):
                     self.draw_build_cover(d, obj, slot, bidx, top_y, cov_h, cov_gap)
                 else:
                     sidx = shelves.index(obj)
-                    self.draw_book_cover(d, obj, slot, sidx, top_y, cov_h, cov_gap)
+                    self.draw_book_cover(d, obj, slot, sidx, top_y, cov_h, cov_gap, builds_by_key)
             if np > 1:
                 py = DH - 74
                 d.text_box(SANS, 9.5, MARGIN, py + 8, W, 38, CENTRE, DARK, "Shelf %d of %d" % (self.page + 1, np))
@@ -727,6 +929,7 @@ class Home(kit.KitScreen):
 
     def tap(self, hot: int, e: Ev) -> None:
         if hot == HOT_ADD:
+            import builder
             self.app.push(builder.BookPickScreen); return
         if hot == HOT_TIMELINE:
             self.app.push(TimelineScreen); return
@@ -746,7 +949,8 @@ class Home(kit.KitScreen):
         if hot == HOT_ASK_SOON:
             self.app.push(AskIntroScreen); return
         if hot >= HOT_BUILD0:
-            builds = self.app.builder.list_builds()
+            import builder
+            builds = self.app.list_builds()
             bidx = hot - HOT_BUILD0
             if 0 <= bidx < len(builds):
                 self.app.push(builder.BuildScreen, builds[bidx]["slug"]); return
@@ -763,7 +967,8 @@ class Home(kit.KitScreen):
 
     def resume(self) -> None:
         self.app.file_inbox()
-        self.app.builder.sync_remote()
+        if not self.app.preview:
+            self.app.after(0.05, self._deferred_sync)
         self.app.redraw(RD_FLASH)
 
 
@@ -801,6 +1006,7 @@ class AskIntroScreen(kit.KitScreen):
 
     def tap(self, hot: int, e: Ev) -> None:
         if hot == HOT_ASK_GO:
+            import ask
             self.app.push(ask.AskScreen)
 
 
@@ -823,7 +1029,7 @@ class SeriesScreen(kit.KitScreen):
     def live_shelf(self) -> dict:
         nkey = self.shelf.get("norm_key")
         key = self.shelf.get("key")
-        for s in build_shelves(self.app.arts):
+        for s in self.app.shelves():
             if (nkey and s.get("norm_key") == nkey) or s.get("key") == key:
                 self.shelf = s
                 return s
@@ -928,16 +1134,16 @@ class SeriesScreen(kit.KitScreen):
         res = self.app.book_resume(shelf, style=self.edition)
         if res:
             r_art, r_step = res
-            r_part = r_art["steps"][r_step]["part"] + 1
+            r_part = step_part(r_art, r_step) + 1
             bh = 68.0
             d.round_rect(MARGIN, y, W, bh, 18, BLACK)
             d.polygon([MARGIN + 24, y + 23, MARGIN + 24, y + 45, MARGIN + 42, y + 34], WHITE)
             if is_overview(r_art):
-                r_lbl = "Resume Book Overview · Part %d of %d" % (r_part, len(r_art["parts"]))
+                r_lbl = "Resume Book Overview · Part %d of %d" % (r_part, part_count(r_art))
             elif is_cn:
-                r_lbl = "Resume Chapter %02d · Part %d of %d" % (r_art.get("order") or 1, r_part, len(r_art["parts"]))
+                r_lbl = "Resume Chapter %02d · Part %d of %d" % (r_art.get("order") or 1, r_part, part_count(r_art))
             else:
-                r_lbl = "Resume Lesson %02d · Part %d of %d" % (r_art.get("order") or 1, r_part, len(r_art["parts"]))
+                r_lbl = "Resume Lesson %02d · Part %d of %d" % (r_art.get("order") or 1, r_part, part_count(r_art))
             d.text_box(BOLD, 10.2, MARGIN + 56, y + 9, W - 120, 26, LEFT, WHITE, r_lbl)
             d.text_box(SANS, 8.3, MARGIN + 56, y + 39, W - 120, 22, LEFT, LIGHT, r_art["title"])
             d.text_box(BOLD, 13, DW - MARGIN - 46, y, 30, bh, RIGHT, WHITE, "›")
@@ -990,17 +1196,18 @@ class SeriesScreen(kit.KitScreen):
             sub_txt = (art.get("why_it_matters") or art["question"]) if ov else art["question"]
             d.text_wrap(SANS, 9.2, MARGIN + 22, y + 56, W - 44, 2, 0, LEFT, DARK, sub_txt)
             at = self.app.progress.get(art["id"], 0)
-            nst = len(art["steps"])
+            nst = step_count(art)
+            npt = part_count(art)
             where = (
                 (st_lbl or "Finished") if at >= nst else
-                "Part %d of %d" % (art["steps"][at]["part"] + 1, len(art["parts"])) if at > 0 else
+                "Part %d of %d" % (step_part(art, at) + 1, npt) if at > 0 else
                 "About %d min" % minutes(art)
             )
             n_obj = summ["total"]
             if ov:
-                foot = "Book overview · %d parts · %s" % (len(art["parts"]), where)
+                foot = "Book overview · %d parts · %s" % (npt, where)
             elif is_cn:
-                foot = "CliffNotes · %d parts · %s" % (len(art["parts"]), where)
+                foot = "CliffNotes · %d parts · %s" % (npt, where)
             elif miss_pre and not st_lbl:
                 p_ord = miss_pre[0].get("order") or 1
                 foot = "Builds on Lesson %02d · %s" % (p_ord, where)
@@ -1008,9 +1215,9 @@ class SeriesScreen(kit.KitScreen):
                 foot = "%d fragile · %d/%d mastered · %s" % (summ["fragile"], summ["mastered"], n_obj, where)
             elif summ["mastered"] > 0 or summ["developing"] > 0:
                 tail = "" if (where == st_lbl and summ["mastered"] >= n_obj > 0) else (" · " + where)
-                foot = "%d/%d mastered · %d parts%s" % (summ["mastered"], n_obj, len(art["parts"]), tail)
+                foot = "%d/%d mastered · %d parts%s" % (summ["mastered"], n_obj, npt, tail)
             else:
-                foot = "%d parts · %s" % (len(art["parts"]), where)
+                foot = "%d parts · %s" % (npt, where)
                 if n_obj: foot = "%d obj · %s" % (n_obj, foot)
             d.text_box(SANS, 8.5, MARGIN + 22, y + card_h - 32, W - 44, 24, LEFT, GRAY, foot)
             d.hot_shape(HOT_ITEM0 + idx, MARGIN, y, W, card_h, MARGIN, y, W, card_h, 22)
@@ -1031,7 +1238,7 @@ class SeriesScreen(kit.KitScreen):
         del_ed = self.edition
         self.app.delete_edition(shelf, del_ed)
         rem_shelf = None
-        for s in build_shelves(self.app.arts):
+        for s in self.app.shelves():
             if s.get("norm_key") == shelf.get("norm_key"):
                 rem_shelf = s; break
         if not rem_shelf or not rem_shelf.get("arts"):
@@ -1070,6 +1277,7 @@ class SeriesScreen(kit.KitScreen):
                 self.app.redraw(RD_FAST)
             return
         if hot == HOT_BUILD_ED:
+            import builder
             act_b = self.app.builder.find_active_build(shelf["title"], self.edition)
             if act_b:
                 self.app.push(builder.BuildScreen, act_b["slug"]); return
@@ -1111,7 +1319,8 @@ class SeriesScreen(kit.KitScreen):
 
     def resume(self) -> None:
         self.app.file_inbox()
-        self.app.builder.sync_remote()
+        if not self.app.preview:
+            self.app.after(0.05, lambda: self.app.visible and not getattr(self.app, "_closing", False) and self.app.builder.sync_remote())
         self.app.redraw(RD_FLASH)
 
 
@@ -1125,8 +1334,8 @@ class LessonOverview(kit.KitScreen):
 
     def __init__(self, app: "AcademyApp", art: dict, shelf_key: str = "") -> None:
         super().__init__(app)
-        self.art = art
-        self.shelf_key = shelf_key or shelf_of(art)
+        self.art = app.full_art(art)
+        self.shelf_key = shelf_key or shelf_of(self.art)
         self.tab = 0                 # 0 = Contents, 1 = Learning objectives
         self.part_page = 0
         self.mode_card = False
@@ -1215,6 +1424,7 @@ class LessonOverview(kit.KitScreen):
             "Course goals (%d)" % len(objs) if is_ov else
             "Objectives (%d)" % len(objs)
         )
+        import learner
         can_place = (not is_cn and not is_ov and self.app.status_of(self.art["id"]) not in ("completed", "mastered")
                      and bool(learner.placement_questions(self.art, limit=2)))
         if has_tab1:
@@ -1435,13 +1645,13 @@ class LessonOverview(kit.KitScreen):
             draw_mode_card(d, self.app, self.shelf_key)
 
     def _delete_art_now(self) -> None:
-        nkey = builder.norm_book_key(book_title_of(self.art))
+        nkey = norm_book_key(book_title_of(self.art))
         title = self.art["title"]
         self.app.delete_artifact(self.art)
         self.app.pop()   # pop LessonOverview
         # If this was the very last lesson in the whole book, pop SeriesScreen back to Home too
         if isinstance(self.app.top(), SeriesScreen):
-            still = any(builder.norm_book_key(book_title_of(a)) == nkey for a in self.app.arts)
+            still = any(norm_book_key(book_title_of(a)) == nkey for a in self.app.arts)
             if not still:
                 self.app.pop()
         self.app.toast("Deleted %s" % title)
@@ -1495,6 +1705,7 @@ class LessonOverview(kit.KitScreen):
                 self.app.push(LessonOverview, nxt, self.shelf_key)
             return
         if hot == HOT_DISCUSS:
+            import talk
             self.app.push(talk.Talk, self.art, 0, "ask", "", None, None, None, None); return
         if hot == HOT_SHELF_PREV and self.part_page > 0:
             self.part_page -= 1; self.app.redraw(RD_FAST); return
@@ -1512,7 +1723,8 @@ class LessonOverview(kit.KitScreen):
 
     def resume(self) -> None:
         self.app.file_inbox()
-        self.app.builder.sync_remote()
+        if not self.app.preview:
+            self.app.after(0.05, lambda: self.app.visible and not getattr(self.app, "_closing", False) and self.app.builder.sync_remote())
         self.app.redraw(RD_FLASH)
 
 
@@ -1527,11 +1739,12 @@ class Lesson(kit.KitScreen):
 
     def __init__(self, app: "AcademyApp", art: dict, at: "int | None" = None, state: str = "", shelf_key: str = ""):
         super().__init__(app)
+        art = app.full_art(art)
         self.art, self.st = art, art["steps"]
         self.shelf_key = shelf_key or shelf_of(art)
         self.is_cliffnotes = (style_of(art) == "cliffnotes")
         self.is_overview = is_overview(art)
-        vid = app.active_voice() or art.get("voice") or voiceover.VOICE
+        vid = app.active_voice() or art.get("voice") or DEFAULT_VOICE
         self.vo = app.vo_for(vid)
         self.pause_vo = app.vo_for(pause_voice_for(self.vo.voice))
         self.why = ""
@@ -1588,7 +1801,7 @@ class Lesson(kit.KitScreen):
 
     def sync_voice(self) -> None:
         """Align VoiceOver instances with the user's chosen voice in Agent's TTS dropdown."""
-        vid = self.app.active_voice() or self.art.get("voice") or voiceover.VOICE
+        vid = self.app.active_voice() or self.art.get("voice") or DEFAULT_VOICE
         if vid != self.vo.voice:
             self.vo = self.app.vo_for(vid)
             self.pause_vo = self.app.vo_for(pause_voice_for(vid))
@@ -1611,6 +1824,7 @@ class Lesson(kit.KitScreen):
         s = self.st[idx]
         t = s.get("say") or s.get("quote") or ""
         if not t and isinstance(s.get("worked_example"), dict):
+            import visuals
             t = visuals.worked_example_speech(s["worked_example"], self.active_fade_at(s))
         if t: self.vo.want(sentences(t), parallel=2, front=front)
         if s.get("plain"): self.vo.want(sentences(s["plain"]), parallel=2)
@@ -1620,6 +1834,7 @@ class Lesson(kit.KitScreen):
     def active_fade_at(self, s: dict) -> "int | None":
         we = s.get("worked_example")
         if not isinstance(we, dict): return None
+        import visuals
         return visuals.effective_fade_at(
             we, self.app.mode_of(self.shelf_key),
             revealed=self.we_revealed, answered=(self.i in self.answered_steps),
@@ -1635,6 +1850,7 @@ class Lesson(kit.KitScreen):
             return
         if key == self.scene_key and (self.scene_frame is not None or self.scene_loading):
             return
+        import visuals
         self.scene_key, self.scene_frame, self.scene_err = key, None, ""
         cache_dir = os.path.join(self.app.data, "scenes")
         aspect = 0.38 if isinstance(s.get("worked_example"), dict) else 0.42
@@ -1661,6 +1877,7 @@ class Lesson(kit.KitScreen):
             self.scene_loading = False
             self.app.redraw(RD_FAST)
 
+        import threading
         threading.Thread(target=worker, daemon=True).start()
 
     # ---- lifecycle ----
@@ -1727,6 +1944,7 @@ class Lesson(kit.KitScreen):
         if s.get("quote") and self.shown_plain and s.get("plain"): return s["plain"]
         if s.get("quote"): return "“%s”" % s["quote"]
         if isinstance(s.get("worked_example"), dict):
+            import visuals
             return s.get("say") or visuals.worked_example_speech(s["worked_example"], self.active_fade_at(s))
         if s.get("say"):
             j = self.say_run_end(i)
@@ -1928,6 +2146,7 @@ class Lesson(kit.KitScreen):
     def switch_artifact(self, nxt: dict) -> None:
         """Seamlessly transition to the next CliffNotes chapter / lesson on the same player screen."""
         self.hush()
+        nxt = self.app.full_art(nxt)
         self.art, self.st = nxt, nxt["steps"]
         self.is_cliffnotes = (style_of(nxt) == "cliffnotes")
         self.is_overview = is_overview(nxt)
@@ -2070,6 +2289,7 @@ class Lesson(kit.KitScreen):
             self.app.logm("lesson: detour to prerequisite %s" % p_art["id"])
             self.app.push(LessonOverview, p_art, self.shelf_key)
 
+        import talk
         self.app.push(talk.Talk, self.art, step_idx, mode, initial_question, mark_answered,
                       on_turn, prereq, on_detour)
 
@@ -2297,6 +2517,7 @@ class Lesson(kit.KitScreen):
         d.round_rect(MARGIN, y, W, sh, 16, WHITE)
         d.round_frame(MARGIN, y, W, sh, 16, 2, BLACK)
         if self.scene_frame is not None:
+            import visuals
             visuals.draw_scene_frame(d, self.scene_frame, (MARGIN + 14, y + 10, W - 28, sh - 20))
             zlbl = "Zoom"
             zw = self.app.text_w(SEMI, 7.5, zlbl) + 18.0
@@ -2750,7 +2971,7 @@ class Lesson(kit.KitScreen):
         if hot == HOT_PAGE_NEXT: self.turn_page(1); return
         if hot == HOT_SCENE_ZOOM and self.scene_frame is not None and self.i < len(self.st):
             s = self.st[self.i]
-            self.app.push(SceneZoomScreen, s.get("part_title", "Diagram"), self.scene_frame, s.get("scene_caption", ""))
+            self.app.push(_scene_zoom_screen(), s.get("part_title", "Diagram"), self.scene_frame, s.get("scene_caption", ""))
             return
         if hot == HOT_WE_REVEAL and self.i < len(self.st):
             self.we_revealed = True
@@ -2815,6 +3036,7 @@ class ReviewScreen(kit.KitScreen):
 
     def __init__(self, app: "AcademyApp") -> None:
         super().__init__(app)
+        import voiceover
         self.queue = app.deck.due_cards()
         self.shown = False
         self.vo = voiceover.VoiceOver(app, PAUSE_VOICE_PRIMARY)
@@ -2862,6 +3084,7 @@ class ReviewScreen(kit.KitScreen):
             y += 32
             d.text_wrap(SANS, 11, MARGIN, y, W, 8, 0, LEFT, DARK, c["answer"])
             # 4 deterministic FSRS rating buttons with preview intervals
+            import fsrs
             by = DH - 122
             bw = (W - 3 * 12) / 4.0
             labels = [(1, "Again"), (2, "Hard"), (3, "Good"), (4, "Easy")]
@@ -2904,6 +3127,8 @@ class PlacementScreen(kit.KitScreen):
 
     def __init__(self, app: "AcademyApp", art: dict, shelf_key: str = "") -> None:
         super().__init__(app)
+        import learner
+        art = app.full_art(art)
         self.art = art
         self.shelf_key = shelf_key or shelf_of(art)
         self.qs = learner.placement_questions(art, limit=2)
@@ -2918,7 +3143,7 @@ class PlacementScreen(kit.KitScreen):
         self.missed_part = 0
         self.gen = 0
         self.wav = os.path.join(app.data, "placement.wav")
-        vid = app.active_voice() or art.get("voice") or voiceover.VOICE
+        vid = app.active_voice() or art.get("voice") or DEFAULT_VOICE
         self.vo = app.vo_for(pause_voice_for(vid))
 
     def enter(self) -> None:
@@ -2962,6 +3187,7 @@ class PlacementScreen(kit.KitScreen):
         y = HEADER_H + 24.0
         if self.state == "done":
             if self.passed:
+                import learner
                 d.round_rect(MARGIN, y, 160, 32, 16, BLACK)
                 d.text_box(BOLD, 8.5, MARGIN, y, 160, 32, CENTRE, WHITE, "MASTERED")
                 y += 46
@@ -3023,6 +3249,7 @@ class PlacementScreen(kit.KitScreen):
         d.small_button(HOT_PL_DONTKNOW, MARGIN + 24, CARD_Y + 168.0, W - 48, 64, "I don't know this yet")
 
     def _submit_answer(self, text: str) -> None:
+        import agentkit, learner, talk
         q = self.qs[self.idx]
         self.state, self.note = "grading", ""
         self.app.redraw(RD_FAST)
@@ -3182,7 +3409,7 @@ class TimelineScreen(kit.KitScreen):
             idx = hot - HOT_ITEM0
             if 0 <= idx < len(pins):
                 key = pins[idx]["shelf_key"]
-                s = next((x for x in build_shelves(self.app.arts) if x["key"] == key), None)
+                s = next((x for x in self.app.shelves() if x["key"] == key), None)
                 if s: self.app.push(SeriesScreen, s)
 
 
@@ -3192,7 +3419,7 @@ class AcademySettings(kit.Settings):
     title = "Academy"
     pauses: bool = kit.Switch("Thinking pauses", default=True, heading="Lessons",
                               note="Stop for predictions, checks, and quotations (spoken in a second voice).")
-    voice: str = kit.VoicePick("Voice", default=voiceover.VOICE, default_name=voiceover.VOICE_NAME,
+    voice: str = kit.VoicePick("Voice", default=DEFAULT_VOICE, default_name=DEFAULT_VOICE_NAME,
                                note="The default lecturer voice through headphones.")
     push_to_talk: bool = kit.Switch("Push to talk", default=True, heading="Talking with the teacher",
                                     note=lambda on: "Hold the glyph while you talk." if on else "Tap to start talking, tap again to send.")
@@ -3200,7 +3427,7 @@ class AcademySettings(kit.Settings):
 
     def voice_id(self) -> str:
         v = self.voice
-        return voiceover.VOICE if v in ("", "1") else "" if v == kit.NO_VOICE else v
+        return DEFAULT_VOICE if v in ("", "1") else "" if v == kit.NO_VOICE else v
 
 
 class AcademyApp(kit.App):
@@ -3214,10 +3441,16 @@ class AcademyApp(kit.App):
     modes: "dict[str, str]"
 
     def setup(self) -> None:
-        self.arts = artifacts(self.data)
-        self.deck = fsrs.ReviewDeck(self.data)
-        self.builder = builder.BuildManager(self)
-        self._vos: "dict[str, voiceover.VoiceOver]" = {}
+        self._full_arts: "dict[str, dict]" = {}
+        self._shelves_cache: "list[dict] | None" = None
+        self._cover_cache: "dict[str, str]" = {}
+        self._builder: Any = None
+        self._builds_fast: "list[dict] | None" = None
+        self._deck: Any = None
+        self._model: Any = None
+        self._learner_last: dict = {}
+        self._vos: "dict[str, Any]" = {}
+        self.arts = artifact_summaries(self.data)
         self.later = []
         try:
             with open(os.path.join(self.data, "later.json"), encoding="utf-8") as f: self.later = json.load(f)
@@ -3230,13 +3463,115 @@ class AcademyApp(kit.App):
         try:
             with open(os.path.join(self.data, "modes.json"), encoding="utf-8") as f: self.modes = json.load(f)
         except (OSError, ValueError): pass
-        self.model = learner.LearnerStore(self.data)
-        self.learner = self.model.data
+        try:
+            with open(os.path.join(self.data, "learner.json"), encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and isinstance(raw.get("last"), dict):
+                self._learner_last = raw["last"]
+        except (OSError, ValueError): pass
+
+    @property
+    def builder(self) -> Any:
+        if self._builder is None:
+            import builder as _b
+            self._builder = _b.BuildManager(self)
+            self._builds_fast = None
+        return self._builder
+
+    @property
+    def deck(self) -> Any:
+        if self._deck is None:
+            import fsrs as _f
+            self._deck = _f.ReviewDeck(self.data)
+        return self._deck
+
+    @property
+    def model(self) -> Any:
+        if self._model is None:
+            import learner as _l
+            self._model = _l.LearnerStore(self.data)
+        return self._model
+
+    @property
+    def learner(self) -> dict:
+        return self.model.data
+
+    def shelves(self) -> "list[dict]":
+        if self._shelves_cache is None:
+            self._shelves_cache = build_shelves(self.arts)
+        return self._shelves_cache
+
+    def invalidate_covers(self) -> None:
+        self._cover_cache.clear()
+
+    def list_builds(self) -> "list[dict]":
+        """Incomplete/plan-ready builds without forcing builder.py import during initial Home draw."""
+        if self._builder is not None:
+            return self._builder.list_builds()
+        if self._builds_fast is not None:
+            return self._builds_fast
+        root = os.path.join(self.data, "builds")
+        out: "list[dict]" = []
+        if os.path.isdir(root):
+            try:
+                for ent in sorted(os.scandir(root), key=lambda e: e.name):
+                    if ent.name.startswith(".") or not ent.is_dir():
+                        continue
+                    p = os.path.join(ent.path, "meta.json")
+                    try:
+                        with open(p, encoding="utf-8") as f:
+                            m = json.load(f)
+                        if isinstance(m, dict) and m.get("status") != "done":
+                            out.append(m)
+                    except (OSError, ValueError):
+                        pass
+            except OSError:
+                pass
+            out.sort(key=lambda x: -float(x.get("updated", 0)))
+        self._builds_fast = out
+        return out
+
+    def due_count(self) -> int:
+        if self._deck is not None:
+            return len(self._deck.due_cards())
+        p = os.path.join(self.data, "review.json")
+        if not os.path.isfile(p):
+            return 0
+        try:
+            with open(p, encoding="utf-8") as f:
+                raw = json.load(f)
+            if not isinstance(raw, dict):
+                return 0
+            now = time.time()
+            return sum(1 for v in raw.values() if isinstance(v, dict) and float(v.get("due", 0.0)) <= now)
+        except (OSError, ValueError):
+            return 0
+
+    def full_art(self, art: dict) -> dict:
+        """Ensure ART has full parts/steps loaded from disk (cached in memory by artifact id)."""
+        if "parts" in art and "steps" in art:
+            return art
+        aid = str(art.get("id") or "")
+        hit = self._full_arts.get(aid)
+        if hit is not None:
+            return hit
+        p = str(art.get("_path") or "")
+        if p and os.path.isfile(p):
+            try:
+                with open(p, encoding="utf-8") as f:
+                    full = json.load(f)
+                full["steps"] = steps(full)
+                full["_path"] = p
+                self._full_arts[aid] = full
+                return full
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                slate.log("artifact %s: %s" % (p, e))
+        return art
 
     def shelf_arts_of(self, art: dict) -> "list[dict]":
-        nkey = builder.norm_book_key(book_title_of(art))
+        nkey = norm_book_key(book_title_of(art))
         st = style_of(art)
-        out = [a for a in self.arts if style_of(a) == st and (builder.norm_book_key(book_title_of(a)) == nkey or shelf_of(a) == shelf_of(art))]
+        out = [a for a in self.arts if style_of(a) == st and (norm_book_key(book_title_of(a)) == nkey or shelf_of(a) == shelf_of(art))]
         out.sort(key=lambda x: (x.get("order", 99), x["id"]))
         return out
 
@@ -3327,34 +3662,37 @@ class AcademyApp(kit.App):
     def last_in_progress(self) -> "tuple[dict, str, int] | None":
         """Return (art, shelf_key, step) for the most recently listened-to unfinished lesson, or None."""
         by_id = {a["id"]: a for a in self.arts}
-        last = self.learner.get("last") or {}
+        last = (self._model.data.get("last") if self._model is not None else self._learner_last) or {}
         lid = last.get("id") or ""
         if lid in by_id:
             a = by_id[lid]
             step = self.progress.get(lid, 0)
-            if 0 < step < len(a["steps"]):
+            if 0 < step < step_count(a):
                 return (a, last.get("shelf") or shelf_of(a), step)
         for a in self.arts:
             step = self.progress.get(a["id"], 0)
-            if 0 < step < len(a["steps"]):
+            if 0 < step < step_count(a):
                 return (a, shelf_of(a), step)
         return None
 
     def book_resume(self, shelf: dict, style: "str | None" = None) -> "tuple[dict, int] | None":
         """Return (art, step) for the active/most-recent in-progress lesson inside SHELF (optionally filtered by STYLE)."""
-        last_id = (self.learner.get("last") or {}).get("id") or ""
+        last_id = ((self._model.data.get("last") if self._model is not None else self._learner_last) or {}).get("id") or ""
         arts = ((shelf.get("by_style") or {}).get(style) if style else shelf.get("arts")) or []
         for a in arts:
             if a["id"] == last_id:
                 st = self.progress.get(a["id"], 0)
-                if 0 < st < len(a["steps"]): return (a, st)
+                if 0 < st < step_count(a): return (a, st)
         for a in arts:
             st = self.progress.get(a["id"], 0)
-            if 0 < st < len(a["steps"]): return (a, st)
+            if 0 < st < step_count(a): return (a, st)
         return None
 
     def reload_arts(self) -> None:
-        self.arts = artifacts(self.data)
+        self._full_arts.clear()
+        self._shelves_cache = None
+        self._cover_cache.clear()
+        self.arts = artifact_summaries(self.data)
         self._dev_books_cache = None
 
     def has_readable_book(self, book_file: str, title: str) -> bool:
@@ -3372,15 +3710,15 @@ class AcademyApp(kit.App):
                 bs = []
             cache = (now, bs)
             self._dev_books_cache = cache
-        want_fn = builder.norm_book_key(bf)
-        want_ti = builder.norm_book_key(title)
+        want_fn = norm_book_key(bf)
+        want_ti = norm_book_key(title)
         for rel, _ in cache[1]:
             if not rel.lower().endswith(ext_ok):
                 continue
             bn = os.path.basename(rel)
             if bf and bn.lower() == bf.lower():
                 return True
-            ck = builder.norm_book_key(bn)
+            ck = norm_book_key(bn)
             if (len(want_ti) >= 6 and want_ti in ck) or (len(want_fn) >= 8 and want_fn in ck):
                 return True
         return False
@@ -3407,7 +3745,7 @@ class AcademyApp(kit.App):
 
     def clear_deleted_for_book(self, title: str) -> None:
         """Clear tombstones matching a book slug when the user explicitly rebuilds that book."""
-        pref = builder.bm.slug(title or "", 28)
+        pref = _slug(title or "", 28)
         if not pref: return
         cur = self.deleted_ids()
         kept = {x for x in cur if not x.startswith(pref)}
@@ -3415,20 +3753,21 @@ class AcademyApp(kit.App):
             self._save_deleted(kept)
 
     def _remove_cover_if_unused(self, title: str) -> None:
-        nkey = builder.norm_book_key(title)
+        nkey = norm_book_key(title)
         if not nkey: return
-        if any(builder.norm_book_key(book_title_of(a)) == nkey for a in self.arts):
+        if any(norm_book_key(book_title_of(a)) == nkey for a in self.arts):
             return
         if self.builder.find_builds_for_book(title):
             return
         cdir = os.path.join(self.data, "covers")
         if not os.path.isdir(cdir): return
-        cand_slugs = {builder.bm.slug(title, 28)}
+        cand_slugs = {_slug(title, 28)}
         for n in list(os.listdir(cdir)):
             stem = os.path.splitext(n)[0]
-            if stem in cand_slugs or builder.norm_book_key(stem) == nkey:
+            if stem in cand_slugs or norm_book_key(stem) == nkey:
                 try: os.unlink(os.path.join(cdir, n))
                 except OSError: pass
+        self._cover_cache.clear()
 
     def _unlink_artifact_file(self, aid: str) -> None:
         adir = os.path.join(self.data, "artifacts")
@@ -3491,9 +3830,10 @@ class AcademyApp(kit.App):
         self.reload_arts()
         self._remove_cover_if_unused(title)
 
-    def vo_for(self, voice: str) -> voiceover.VoiceOver:
+    def vo_for(self, voice: str) -> Any:
         """Shared VoiceOver pool per voice so background prefetches carry seamlessly into Lesson playback."""
-        vid = voice or voiceover.VOICE
+        import voiceover
+        vid = voice or DEFAULT_VOICE
         vo = self._vos.get(vid)
         if vo is None:
             vo = voiceover.VoiceOver(self, vid)
@@ -3503,9 +3843,10 @@ class AcademyApp(kit.App):
     def prefetch_lesson(self, art: dict, start: int = 0, front: bool = False) -> None:
         """Cache ALL audio for ART in the background (lecturer + pause voice), starting from step START."""
         if self.preview or not art: return
+        art = self.full_art(art)
         sts = art.get("steps") or []
         if not sts: return
-        vid = self.active_voice() or art.get("voice") or voiceover.VOICE
+        vid = self.active_voice() or art.get("voice") or DEFAULT_VOICE
         vo = self.vo_for(vid)
         pvo = self.vo_for(pause_voice_for(vid))
         i0 = max(0, min(start, len(sts) - 1))
@@ -3523,19 +3864,24 @@ class AcademyApp(kit.App):
         if pau_ss: pvo.want(pau_ss, parallel=1, front=front)
 
     def prefetch_book(self, shelf: dict) -> None:
-        """When a book is opened, immediately cache its active/unfinished lesson first, then the rest in background."""
+        """When a book is opened, immediately cache its active/unfinished lesson first, then queue the rest lazily."""
         if self.preview or not shelf: return
         arts = shelf.get("arts") or []
         if not arts: return
         cur_idx = 0
         for idx, a in enumerate(arts):
-            if self.progress.get(a["id"], 0) < len(a.get("steps") or []):
+            if self.progress.get(a["id"], 0) < step_count(a):
                 cur_idx = idx; break
         cur = arts[cur_idx]
         self.prefetch_lesson(cur, start=self.progress.get(cur["id"], 0), front=True)
-        for idx, a in enumerate(arts):
-            if idx != cur_idx:
-                self.prefetch_lesson(a, start=0, front=False)
+        rest = [a for idx, a in enumerate(arts) if idx != cur_idx]
+        if rest:
+            def _more() -> None:
+                if not self.visible or getattr(self, "_closing", False):
+                    return
+                for a in rest:
+                    self.prefetch_lesson(a, start=0, front=False)
+            self.after(0.4, _more)
 
     def active_voice(self) -> str:
         """Studio voice from the Agent TTS dropdown (if a Studio voice is chosen), else Academy's setting."""
@@ -3543,7 +3889,7 @@ class AcademyApp(kit.App):
         except Exception: vid = ""
         if vid and not vid.startswith("kindle:"):
             return vid[7:] if vid.startswith("studio:") else vid
-        return self.settings.voice_id() or voiceover.VOICE
+        return self.settings.voice_id() or DEFAULT_VOICE
 
     def active_rate(self) -> float:
         """Reading speed from the Agent TTS dropdown (0.6×..2.0×)."""
@@ -3599,7 +3945,7 @@ class AcademyApp(kit.App):
                     self.deck.record_exam(aid, verdict)
                     art_obj = next((a for a in self.arts if a["id"] == aid), None)
                     if art_obj:
-                        self.model.record_exam(art_obj, verdict, solo)
+                        self.model.record_exam(self.full_art(art_obj), verdict, solo)
                     if verdict == "Passed":
                         self.upgrade_status(aid, "mastered")
                         self.toast("Oral exam passed · Lesson mastered!")
@@ -3630,6 +3976,7 @@ class AcademyApp(kit.App):
 
     def teach(self, art: dict) -> None:
         """Hand a lesson to Debate's Oral Exam; mastery is awarded ONLY when the exam verdict comes back Passed."""
+        art = self.full_art(art)
         asks = [str(q.get("ask", "")) for q in art.get("socrates", []) if q.get("ask")][:5]
         objs = [str(o.get("statement", "")) for o in art.get("objectives", []) if isinstance(o, dict) and o.get("statement")][:4]
         miscs = [str(m) for m in art.get("misconceptions", []) if m][:5]
@@ -3662,7 +4009,7 @@ def _pick_art(a: AcademyApp, aid: str, prefer_non_overview: bool = False) -> dic
 
 
 def goto_series(a: AcademyApp, idx: str = "0", edition: str = "") -> None:
-    shelves = build_shelves(a.arts)
+    shelves = a.shelves()
     a.push(SeriesScreen, shelves[min(int(idx), len(shelves) - 1)], edition)
 
 
@@ -3685,6 +4032,7 @@ def goto_lesson(a: AcademyApp, aid: str = "", at: str = "0", state: str = "silen
 
 
 def goto_add(a: AcademyApp) -> None:
+    import builder
     a.push(builder.AddScreen)
 
 
@@ -3693,18 +4041,20 @@ def goto_timeline(a: AcademyApp) -> None:
 
 
 def goto_ask(a: AcademyApp) -> None:
+    import ask
     a.push(ask.AskScreen)
 
 
 def goto_review(a: AcademyApp) -> None:
     if not a.deck.cards and a.arts:
-        a.deck.enroll_artifact(_pick_art(a, "", prefer_non_overview=True))
+        a.deck.enroll_artifact(a.full_art(_pick_art(a, "", prefer_non_overview=True)))
     a.push(ReviewScreen)
 
 
 def goto_talk(a: AcademyApp, aid: str = "", at: str = "11", mode: str = "answer") -> None:
     """(`shot academy+talk:ID:STEP:MODE`)"""
-    art = _pick_art(a, aid, prefer_non_overview=True)
+    import talk
+    art = a.full_art(_pick_art(a, aid, prefer_non_overview=True))
     idx = min(int(at), max(0, len(art["steps"]) - 1))
     a.push(talk.Talk, art, idx, mode)
 
@@ -3715,8 +4065,9 @@ def goto_placement(a: AcademyApp, aid: str = "") -> None:
 
 
 def goto_build(a: AcademyApp, slug: str = "") -> None:
+    import builder
     if not slug:
-        bs = a.builder.list_builds()
+        bs = a.list_builds()
         slug = bs[0]["slug"] if bs else ""
     if slug:
         a.push(builder.BuildScreen, slug)

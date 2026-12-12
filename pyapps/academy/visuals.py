@@ -13,15 +13,27 @@ PY_DIR = os.path.abspath(os.path.join(HERE, "..", "..", "py"))
 if PY_DIR not in sys.path and os.path.isdir(PY_DIR):
     sys.path.insert(0, PY_DIR)
 
-try:
-    import scene as _scene
-except Exception:
-    _scene = None
+_scene_mod: Any = None
+_scene_loaded = False
+
+
+def _get_scene() -> Any:
+    """Lazy-load `scene.py` only when a diagram is actually rendered or drawn."""
+    global _scene_mod, _scene_loaded
+    if not _scene_loaded:
+        _scene_loaded = True
+        try:
+            import scene as _s
+            _scene_mod = _s
+        except Exception:
+            _scene_mod = None
+    return _scene_mod
 
 
 def _ensure_texd_env() -> None:
     """Ensure scene.py finds rossini-texd in the Academy's folder, cyberslate/py, or the Mac host build."""
-    if _scene is None or _scene.texd_path():
+    sc_mod = _get_scene()
+    if sc_mod is None or sc_mod.texd_path():
         return
     for cand in (
         os.path.join(HERE, "texd"),
@@ -35,11 +47,14 @@ def _ensure_texd_env() -> None:
 
 def load_cached_scene(code: str, aspect: float = 0.44, cache_dir: str = "") -> Any:
     """Return cached final Frame for CODE if already on disk, else None (never runs scene.py)."""
-    if _scene is None or not code or not cache_dir:
+    if not code or not cache_dir:
+        return None
+    sc_mod = _get_scene()
+    if sc_mod is None:
         return None
     try:
-        path = os.path.join(cache_dir, _scene.frames_key(code.strip(), aspect) + ".frames")
-        frames = _scene.load_frames(path)
+        path = os.path.join(cache_dir, sc_mod.frames_key(code.strip(), aspect) + ".frames")
+        frames = sc_mod.load_frames(path)
         return frames[-1] if frames else None
     except Exception:
         return None
@@ -52,11 +67,12 @@ def render_scene(
     prebaked: "dict | None" = None,
 ) -> "tuple[Any, list[str]]":
     """Render a ManimCE-style `scene.py` snippet to its final static Frame (cached on disk when cache_dir is set)."""
-    if _scene is None:
+    sc_mod = _get_scene()
+    if sc_mod is None:
         return None, ["scene engine unavailable"]
     if prebaked and isinstance(prebaked, dict) and (prebaked.get("fills") or prebaked.get("strokes")):
         try:
-            return _scene.frame_from_json(prebaked), []
+            return sc_mod.frame_from_json(prebaked), []
         except Exception:
             pass
     src = (code or "").strip()
@@ -67,14 +83,14 @@ def render_scene(
     if cache_dir:
         try:
             os.makedirs(cache_dir, exist_ok=True)
-            path = os.path.join(cache_dir, _scene.frames_key(src, aspect) + ".frames")
-            frames = _scene.load_frames(path)
+            path = os.path.join(cache_dir, sc_mod.frames_key(src, aspect) + ".frames")
+            frames = sc_mod.load_frames(path)
             if frames:
                 return frames[-1], []
         except Exception:
             path = ""
     try:
-        sc = _scene.Scene(aspect=aspect)
+        sc = sc_mod.Scene(aspect=aspect)
         sc.run(src)
         if sc.errors:
             return None, list(sc.errors)
@@ -85,7 +101,7 @@ def render_scene(
             return None, ["scene drew nothing"]
         if path:
             try:
-                _scene.save_frames([fr], path)
+                sc_mod.save_frames([fr], path)
             except OSError:
                 pass
         return fr, []
@@ -95,14 +111,15 @@ def render_scene(
 
 def validate_scene(code: str, aspect: float = 0.44) -> "tuple[bool, list[str], Any]":
     """Run CODE in-memory via `scene.py` to verify syntax, AST whitelist, geometry, and layout."""
-    if _scene is None:
+    sc_mod = _get_scene()
+    if sc_mod is None:
         return False, ["scene engine unavailable"], None
     src = (code or "").strip()
     if not src:
         return False, ["scene code is empty"], None
     _ensure_texd_env()
     try:
-        sc = _scene.Scene(aspect=aspect)
+        sc = sc_mod.Scene(aspect=aspect)
         sc.run(src)
         if sc.errors:
             return False, list(sc.errors[:4]), None
@@ -122,13 +139,17 @@ def validate_scene(code: str, aspect: float = 0.44) -> "tuple[bool, list[str], A
 
 def draw_scene_frame(d: Any, fr: Any, box: "tuple[float, float, float, float]", max_u: "float | None" = None) -> None:
     """Draw a rendered scene Frame into BOX (x, y, w, h) using `scene.draw_fit`."""
-    if _scene is not None and fr is not None:
-        _scene.draw_fit(d, fr, box, max_u=max_u)
+    if fr is not None:
+        sc_mod = _get_scene()
+        if sc_mod is not None:
+            sc_mod.draw_fit(d, fr, box, max_u=max_u)
 
 
 def frame_to_json(fr: Any) -> "dict | None":
-    if _scene is not None and fr is not None:
-        return _scene.frame_json(fr)
+    if fr is not None:
+        sc_mod = _get_scene()
+        if sc_mod is not None:
+            return sc_mod.frame_json(fr)
     return None
 
 

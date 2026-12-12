@@ -17,12 +17,26 @@ import slate   # noqa: E402  (and what the apps import: loaded once, shared by e
 import json, math, random, re, struct, time, traceback, datetime, textwrap, select, typing   # noqa: E401,E402,F401
 import run   # noqa: E402
 import kit, agentkit   # noqa: E401,E402,F401  (preloaded & byte-compiled while writable)
-import py_compile   # noqa: E402
-# Optional SDK modules: byte-compile only, never preload into sys.modules,
-# so app-local modules with the same name (e.g. calendar/views.py) are not shadowed.
-for _m in ("views", "web"):
-    try: py_compile.compile(os.path.join(here, _m + ".py"), doraise=False, quiet=2)
-    except Exception: pass   # noqa: E722
+# Optional SDK modules: byte-compile stale/missing .pyc while root (py/ is mounted read-only inside app namespaces),
+# never preload into sys.modules so app-local modules with the same name (e.g. calendar/views.py) are not shadowed.
+_tag = sys.implementation.cache_tag
+_pre = {"zygote.py", "slate.py", "run.py", "kit.py", "agentkit.py"}
+_stale = []
+for _fn in os.listdir(here):
+    if not _fn.endswith(".py") or _fn in _pre:
+        continue
+    _src = os.path.join(here, _fn)
+    _pyc = os.path.join(here, "__pycache__", "%s.%s.pyc" % (_fn[:-3], _tag)) if _tag else ""
+    try:
+        if not _pyc or os.stat(_pyc).st_mtime < os.stat(_src).st_mtime:
+            _stale.append(_src)
+    except OSError:
+        _stale.append(_src)
+if _stale:
+    import py_compile   # noqa: E402
+    for _src in _stale:
+        try: py_compile.compile(_src, doraise=False, quiet=2)
+        except Exception: pass   # noqa: E722
 
 
 kids = []   # (the apps forked, alive or not: pruned at each fork)

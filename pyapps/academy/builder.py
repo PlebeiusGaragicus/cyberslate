@@ -20,10 +20,7 @@ Screens:
 import json
 import os
 import re
-import secrets
-import shutil
 import time
-import urllib.parse
 from typing import Any
 
 import kit
@@ -33,12 +30,39 @@ from slate import (
     SEMI, WHITE, Draw, Ev,
 )
 
-import bookmaker as bm
-
 W = DW - 2 * MARGIN
 DEFAULT_STUDIO_ACADEMY = "https://api.abvstudio.net/academy"
 ACTIVE_STATUSES = ("uploading", "queued", "researching", "cards", "blueprint", "building")
 SAFE_ID = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
+_URL_ORIGIN_RE = re.compile(r"^(https?)://([^/?#]+)")
+
+STYLE_COURSE = "course"
+STYLE_CLIFFNOTES = "cliffnotes"
+VALID_STYLES = (STYLE_COURSE, STYLE_CLIFFNOTES)
+
+
+def _bm():
+    import bookmaker as _mod
+    return _mod
+
+
+def _url_quote(s: str) -> str:
+    if SAFE_ID.match(s):
+        return s
+    import urllib.parse
+    return urllib.parse.quote(s, safe="")
+
+
+def slug(s: str, n: int = 40) -> str:
+    t = s or ""
+    if not t.isascii():
+        import unicodedata
+        t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
+    t = re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")
+    if len(t) > n:
+        t = t[:n + 1].rsplit("-", 1)[0] if "-" in t[:n + 1] else t[:n]
+    return t or "book"
+
 
 HOT_PICK_BOOK = 10
 HOT_LOCALSEND = 11
@@ -55,10 +79,10 @@ HOT_DEL_BUILD = 26
 HOT_REFRESH = 27
 HOT_BOOK0 = 100
 
-STYLE_LABEL = {bm.STYLE_COURSE: "Academy Course", bm.STYLE_CLIFFNOTES: "CliffNotes"}
+STYLE_LABEL = {STYLE_COURSE: "Academy Course", STYLE_CLIFFNOTES: "CliffNotes"}
 STYLE_DESC = {
-    bm.STYLE_COURSE: "Guided lessons · briefings, active checks & oral exams",
-    bm.STYLE_CLIFFNOTES: "Fast chapter-by-chapter 60/40 distillation from the text",
+    STYLE_COURSE: "Guided lessons · briefings, active checks & oral exams",
+    STYLE_CLIFFNOTES: "Fast chapter-by-chapter 60/40 distillation from the text",
 }
 
 
@@ -115,11 +139,15 @@ class BuildManager:
         self._cover_dl: "set[str]" = set()
         self.remote_supported: "bool | None" = None   # None=unknown, True=ABVStudio /academy live, False=local fallback
         self.last_sync_err = ""
+        self._remote_base_cache: "str | None" = None
+        self._builds_cache: "list[dict] | None" = None
 
     def remote_base(self) -> str:
         """ABVStudio /academy endpoint URL, or '' in preview/shot mode or when Studio /academy is unsupported."""
         if getattr(self.app, "preview", False) or self.remote_supported is False:
             return ""
+        if self._remote_base_cache is not None:
+            return self._remote_base_cache
         for fn, key in (
             ("voice.env", "ACADEMY_URL"),
             ("llm.env", "ACADEMY_URL"),
@@ -134,11 +162,14 @@ class BuildManager:
             if not u:
                 continue
             if key == "ACADEMY_URL":
-                return u.rstrip("/")
-            p = urllib.parse.urlsplit(u)
-            if p.scheme in ("http", "https") and p.netloc:
-                return "%s://%s/academy" % (p.scheme, p.netloc)
-        return DEFAULT_STUDIO_ACADEMY
+                self._remote_base_cache = u.rstrip("/")
+                return self._remote_base_cache
+            m = _URL_ORIGIN_RE.match(u)
+            if m:
+                self._remote_base_cache = "%s://%s/academy" % (m.group(1), m.group(2))
+                return self._remote_base_cache
+        self._remote_base_cache = DEFAULT_STUDIO_ACADEMY
+        return self._remote_base_cache
 
     def _is_unsupported_resp(self, r) -> bool:
         err = str(getattr(r, "error", "") or "")
@@ -154,13 +185,14 @@ class BuildManager:
         except (OSError, ValueError):
             return None
 
-    def save_meta(self, slug: str, meta: dict) -> None:
-        d = self.bdir(slug)
+    def save_meta(self, slug_id: str, meta: dict) -> None:
+        d = self.bdir(slug_id)
         os.makedirs(d, exist_ok=True)
         p = os.path.join(d, "meta.json")
         with open(p + ".tmp", "w", encoding="utf-8") as f:
             json.dump(meta, f, ensure_ascii=False, indent=1)
         os.replace(p + ".tmp", p)
+        self._builds_cache = None
 
     def load_stage(self, slug: str, key: str):
         p = os.path.join(self.bdir(slug), key + ".json")
@@ -179,14 +211,19 @@ class BuildManager:
 
     def all_builds(self) -> "list[dict]":
         """All tracked builds including finished Studio jobs (used to find remote source jobs for on-demand editions)."""
+        if self._builds_cache is not None:
+            return self._builds_cache
         out = []
-        if not os.path.isdir(self.root): return out
+        if not os.path.isdir(self.root):
+            self._builds_cache = out
+            return out
         for name in sorted(os.listdir(self.root)):
             if name.startswith("."): continue
             m = self.load_meta(name)
             if m:
                 out.append(m)
         out.sort(key=lambda x: -float(x.get("updated", 0)))
+        self._builds_cache = out
         return out
 
     def list_builds(self) -> "list[dict]":
@@ -196,7 +233,7 @@ class BuildManager:
     def find_active_build(self, title: str, style: str) -> "dict | None":
         key = norm_book_key(title)
         for m in self.list_builds():
-            st = str(m.get("style") or bm.STYLE_COURSE)
+            st = str(m.get("style") or STYLE_COURSE)
             if st != style: continue
             if norm_book_key(m.get("short") or m.get("title") or "") == key or norm_book_key(m.get("title") or "") == key:
                 return m
@@ -208,7 +245,7 @@ class BuildManager:
         if not key: return []
         out = []
         for m in self.all_builds():
-            st = str(m.get("style") or bm.STYLE_COURSE)
+            st = str(m.get("style") or STYLE_COURSE)
             if style and st != style: continue
             if norm_book_key(m.get("short") or "") == key or norm_book_key(m.get("title") or "") == key:
                 out.append(m)
@@ -257,7 +294,7 @@ class BuildManager:
                     return
                 self.app.toast(_http_err(r))
 
-            self.app.https("%s/jobs/%s/edition" % (base, urllib.parse.quote(jid, safe="")), got,
+            self.app.https("%s/jobs/%s/edition" % (base, _url_quote(jid)), got,
                            method="POST", body=payload, auth="keys", timeout=30)
             self.app.toast("Starting %s on Studio…" % STYLE_LABEL.get(style, style))
             return "pending", ""
@@ -278,16 +315,16 @@ class BuildManager:
         jid = str(j.get("id") or "").strip()
         if not jid or not SAFE_ID.match(jid):
             return False
-        slug = "srv-" + jid
-        prev = self.load_meta(slug) or {}
+        slug_id = "srv-" + jid
+        prev = self.load_meta(slug_id) or {}
         bp = j.get("blueprint") if isinstance(j.get("blueprint"), dict) else None
         if bp:
-            self.save_stage(slug, "blueprint", bp)
-        cov_slug = bm.slug((bp.get("short") if bp else "") or j.get("title") or j.get("slug") or jid, 28)
+            self.save_stage(slug_id, "blueprint", bp)
+        cov_slug = slug((bp.get("short") if bp else "") or j.get("title") or j.get("slug") or jid, 28)
         cov_ext = str(j.get("cover_ext") or ".jpg")
         cov_local = os.path.join(self.app.data, "covers", cov_slug + cov_ext)
         meta = {
-            "slug": slug,
+            "slug": slug_id,
             "remote": True,
             "remote_id": jid,
             "book_slug": str(j.get("slug") or cov_slug),
@@ -299,7 +336,7 @@ class BuildManager:
             "has_cover": bool(j.get("has_cover")),
             "cover_ext": cov_ext,
             "kind": str(j.get("kind") or "book"),
-            "style": str(j.get("style") or bm.STYLE_COURSE),
+            "style": str(j.get("style") or STYLE_COURSE),
             "mode": str(j.get("mode") or "understand"),
             "status": str(j.get("status") or "queued"),
             "total_cards": int(j.get("total_cards") or 0),
@@ -321,7 +358,7 @@ class BuildManager:
             or prev.get("total_units") != meta["total_units"]
             or len(prev.get("artifacts") or []) != len(meta["artifacts"])
         )
-        self.save_meta(slug, meta)
+        self.save_meta(slug_id, meta)
 
         # Pull book cover if Studio extracted one from the EPUB and we don't have it yet
         if meta["has_cover"] and not os.path.isfile(cov_local) and jid not in self._cover_dl:
@@ -347,11 +384,12 @@ class BuildManager:
     def _copy_cover_aliases(self, src_cov: str, names: "list[str]") -> None:
         if not src_cov or not os.path.isfile(src_cov):
             return
+        import shutil
         ext = os.path.splitext(src_cov)[1] or ".jpg"
         cdir = os.path.join(self.app.data, "covers")
         os.makedirs(cdir, exist_ok=True)
         for nm in names:
-            s = bm.slug(nm or "", 28)
+            s = slug(nm or "", 28)
             if not s: continue
             dst = os.path.join(cdir, s + ext)
             if os.path.abspath(dst) != os.path.abspath(src_cov) and not os.path.isfile(dst):
@@ -374,6 +412,8 @@ class BuildManager:
             try:
                 os.replace(tmp, dst)
                 self._copy_cover_aliases(dst, [alt_slug])
+                if hasattr(self.app, "invalidate_covers"):
+                    self.app.invalidate_covers()
                 m = self.load_meta("srv-" + jid)
                 if m:
                     m["cover"] = dst
@@ -382,7 +422,7 @@ class BuildManager:
             except OSError:
                 pass
 
-        self.app.https("%s/jobs/%s/cover" % (base, urllib.parse.quote(jid, safe="")), got,
+        self.app.https("%s/jobs/%s/cover" % (base, _url_quote(jid)), got,
                        method="GET", save=tmp, auth="keys", timeout=30)
 
     def _download_artifact(self, base: str, jid: str, aid: str, fname: str, title: str, cov_local: str) -> None:
@@ -420,7 +460,7 @@ class BuildManager:
             self.app.logm("academy: pulled lesson %s from Studio" % aid)
             self._notify()
 
-        self.app.https("%s/jobs/%s/artifacts/%s" % (base, urllib.parse.quote(jid, safe=""), urllib.parse.quote(aid, safe="")),
+        self.app.https("%s/jobs/%s/artifacts/%s" % (base, _url_quote(jid), _url_quote(aid)),
                        got, method="GET", save=tmp, auth="keys", timeout=45)
 
     def sync_remote(self, on_done=None, quiet: bool = True) -> None:
@@ -464,13 +504,16 @@ class BuildManager:
 
             # Remove local shadow dirs for jobs deleted on Studio
             if os.path.isdir(self.root):
-                for name in list(os.listdir(self.root)):
-                    if name.startswith("srv-") and name not in live_slugs:
+                stale = [n for n in os.listdir(self.root) if n.startswith("srv-") and n not in live_slugs]
+                if stale:
+                    import shutil
+                    for name in stale:
                         try:
                             shutil.rmtree(os.path.join(self.root, name))
                             changed = True
                         except OSError:
                             pass
+                    self._builds_cache = None
             if changed:
                 self._notify()
             if on_done: on_done(True)
@@ -519,8 +562,9 @@ class BuildManager:
         self.app.https("%s/jobs/ask" % base, got, method="POST", body=payload, auth="keys", timeout=20)
 
     def start_source(self, src_path: str, title: str = "", kind: str = "book", mode: str = "understand",
-                     auto_build_first: bool = False, style: str = bm.STYLE_COURSE, short: str = "") -> "tuple[str, str]":
+                     auto_build_first: bool = False, style: str = STYLE_COURSE, short: str = "") -> "tuple[str, str]":
         """Validate SRC_PATH, then upload to ABVStudio /academy/jobs (or fall back locally if Studio is unavailable)."""
+        bm = _bm()
         try:
             book = bm.read_source(src_path)
         except bm.NotABook as e:
@@ -528,7 +572,7 @@ class BuildManager:
         if title: book["title"] = title
         if hasattr(self.app, "clear_deleted_for_book"):
             self.app.clear_deleted_for_book(short or book.get("title") or title)
-        st = style if style in bm.VALID_STYLES else bm.STYLE_COURSE
+        st = style if style in VALID_STYLES else STYLE_COURSE
         base = self.remote_base()
         if base:
             return self._start_remote_upload(base, src_path, book, kind=kind, mode=mode, style=st, short=short,
@@ -536,8 +580,10 @@ class BuildManager:
         return self._start_local_source(src_path, book, kind=kind, mode=mode, style=st, short=short,
                                         auto_build_first=auto_build_first)
 
-    def _start_remote_upload(self, base: str, src_path: str, book: bm.Book, *, kind: str, mode: str,
+    def _start_remote_upload(self, base: str, src_path: str, book: Any, *, kind: str, mode: str,
                              style: str, short: str, auto_build_first: bool) -> "tuple[str, str]":
+        import secrets
+        bm = _bm()
         try:
             with open(src_path, "rb") as f:
                 raw = f.read()
@@ -545,7 +591,7 @@ class BuildManager:
             return "", "Could not read source: %s" % e
 
         up_slug = "up-" + secrets.token_hex(4)
-        book_slug = bm.slug(short or book["title"], 28)
+        book_slug = slug(short or book["title"], 28)
         cov_path = bm.extract_epub_cover(src_path, os.path.join(self.app.data, "covers"), book_slug)
         meta = {
             "slug": up_slug,
@@ -578,12 +624,13 @@ class BuildManager:
         return up_slug, ""
 
     def _send_upload(self, base: str, up_slug: str, raw: bytes, meta: dict) -> None:
+        import urllib.parse
         qs = urllib.parse.urlencode({
             "filename": os.path.basename(meta.get("source_path") or "source.md"),
             "title": meta.get("title") or "",
             "short": meta.get("short") or "",
             "kind": meta.get("kind") or "book",
-            "style": meta.get("style") or bm.STYLE_COURSE,
+            "style": meta.get("style") or STYLE_COURSE,
             "mode": meta.get("mode") or "understand",
             "model": self.app.settings.model or "",
             "auto_build": "1" if meta.get("auto_build_first") else "0",
@@ -592,6 +639,7 @@ class BuildManager:
 
         def got(r):
             if r.ok:
+                import shutil
                 try:
                     j = r.json()
                     jid = str(j.get("id") or "").strip()
@@ -610,6 +658,7 @@ class BuildManager:
                         self.save_meta(srv_slug, m2)
                 try: shutil.rmtree(self.bdir(up_slug))
                 except OSError: pass
+                self._builds_cache = None
                 self._retarget_build_screen(up_slug, srv_slug)
                 self.app.logm("academy: uploaded %s (%s) -> Studio job %s" % (meta.get("title"), meta.get("style"), jid))
                 self._notify()
@@ -617,16 +666,19 @@ class BuildManager:
 
             if self._is_unsupported_resp(r):
                 # Server doesn't have /academy or no Studio grant -> seamless local on-device fallback
+                import shutil
+                bm = _bm()
                 self.remote_supported = False
                 src = meta.get("source_path") or ""
                 try: shutil.rmtree(self.bdir(up_slug))
                 except OSError: pass
+                self._builds_cache = None
                 try:
                     book = bm.read_source(src)
                     if meta.get("title"): book["title"] = meta["title"]
                     loc_slug, err = self._start_local_source(
                         src, book, kind=meta.get("kind", "book"), mode=meta.get("mode", "understand"),
-                        style=meta.get("style", bm.STYLE_COURSE), short=meta.get("short", ""),
+                        style=meta.get("style", STYLE_COURSE), short=meta.get("short", ""),
                         auto_build_first=bool(meta.get("auto_build_first")),
                     )
                     if loc_slug:
@@ -644,14 +696,15 @@ class BuildManager:
                        headers={"Content-Type": "application/octet-stream"},
                        body=raw, auth="keys", timeout=120)
 
-    def _start_local_source(self, src_path: str, book: bm.Book, *, kind: str, mode: str,
+    def _start_local_source(self, src_path: str, book: Any, *, kind: str, mode: str,
                             style: str, short: str, auto_build_first: bool) -> "tuple[str, str]":
+        bm = _bm()
         index = bm.BookIndex(book)
-        base_slug = bm.slug(short or book["title"], 24)
-        slug = ("%s-cn" % base_slug) if style == bm.STYLE_CLIFFNOTES else base_slug
+        base_slug = slug(short or book["title"], 24)
+        slug_id = ("%s-cn" % base_slug) if style == STYLE_CLIFFNOTES else base_slug
         cov_path = bm.extract_epub_cover(src_path, os.path.join(self.app.data, "covers"), base_slug)
         meta = {
-            "slug": slug,
+            "slug": slug_id,
             "remote": False,
             "title": book["title"],
             "short": short or bm._clean_short_title(book["title"]),
@@ -662,9 +715,9 @@ class BuildManager:
             "kind": kind,
             "style": style,
             "mode": mode,
-            "status": "plan_ready" if style == bm.STYLE_CLIFFNOTES else "cards",
+            "status": "plan_ready" if style == STYLE_CLIFFNOTES else "cards",
             "total_cards": len(index.chunks),
-            "done_cards": len(index.chunks) if style == bm.STYLE_CLIFFNOTES else 0,
+            "done_cards": len(index.chunks) if style == STYLE_CLIFFNOTES else 0,
             "total_units": 0,
             "done_units": [],
             "overview_done": False,
@@ -673,13 +726,13 @@ class BuildManager:
             "error": "",
             "updated": time.time(),
         }
-        self.save_meta(slug, meta)
-        self.save_stage(slug, "index", {
+        self.save_meta(slug_id, meta)
+        self.save_stage(slug_id, "index", {
             "title": book["title"], "by": book["by"], "year": book["year"], "file": book["file"],
             "style": style, "chunks": index.chunks,
         })
-        self.resume(slug)
-        return slug, ""
+        self.resume(slug_id)
+        return slug_id, ""
 
     def pause_build(self, slug: str) -> None:
         m = self.load_meta(slug)
@@ -700,7 +753,7 @@ class BuildManager:
                     self.app.toast(_http_err(r))
                 self._notify()
 
-            self.app.https("%s/jobs/%s/pause" % (base, urllib.parse.quote(jid, safe="")), got,
+            self.app.https("%s/jobs/%s/pause" % (base, _url_quote(jid)), got,
                            method="POST", auth="keys", timeout=20)
             return
         if self.active_slug == slug or not slug:
@@ -722,20 +775,22 @@ class BuildManager:
         self.active_slug = ""
         self._notify()
 
-    def delete_build(self, slug: str) -> None:
-        m = self.load_meta(slug)
+    def delete_build(self, slug_id: str) -> None:
+        m = self.load_meta(slug_id)
         if m and m.get("remote_id"):
             base = self.remote_base()
             jid = m["remote_id"]
             if base:
-                self.app.https("%s/jobs/%s" % (base, urllib.parse.quote(jid, safe="")), lambda _r: None,
+                self.app.https("%s/jobs/%s" % (base, _url_quote(jid)), lambda _r: None,
                                method="DELETE", auth="keys", timeout=20)
-        if self.active_slug == slug:
+        if self.active_slug == slug_id:
             self.stop_active()
-        d = self.bdir(slug)
+        d = self.bdir(slug_id)
         if os.path.isdir(d):
+            import shutil
             try: shutil.rmtree(d)
             except OSError: pass
+        self._builds_cache = None
         self._notify()
 
     def build_units(self, slug: str, indices: "list[int]", build_all: bool = False) -> None:
@@ -762,7 +817,7 @@ class BuildManager:
                     self.sync_remote()
                 self._notify()
 
-            self.app.https("%s/jobs/%s/build" % (base, urllib.parse.quote(jid, safe="")), got,
+            self.app.https("%s/jobs/%s/build" % (base, _url_quote(jid)), got,
                            method="POST", body=payload, auth="keys", timeout=25)
             return
 
@@ -810,12 +865,13 @@ class BuildManager:
                     self.sync_remote()
                 self._notify()
 
-            self.app.https("%s/jobs/%s/resume" % (base, urllib.parse.quote(jid, safe="")), got,
+            self.app.https("%s/jobs/%s/resume" % (base, _url_quote(jid)), got,
                            method="POST", auth="keys", timeout=20)
             return
 
         if self.active_slug and self.active_slug != slug:
             self.stop_active()
+        bm = _bm()
         try:
             book = bm.read_source(m["source_path"])
             if m.get("title"): book["title"] = m["title"]
@@ -852,20 +908,21 @@ class BuildManager:
         self.app.reload_arts()
         self.app.toast("Ready: %s" % art["title"])
 
-    def _run_next(self, gen: int, slug: str, book: bm.Book, index: bm.BookIndex) -> None:
+    def _run_next(self, gen: int, slug_id: str, book: Any, index: Any) -> None:
         if gen != self._gen: return
-        m = self.load_meta(slug)
+        m = self.load_meta(slug_id)
         if not m: return
 
-        style = str(m.get("style") or bm.STYLE_COURSE)
-        is_cn = (style == bm.STYLE_CLIFFNOTES)
+        bm = _bm()
+        style = str(m.get("style") or STYLE_COURSE)
+        is_cn = (style == STYLE_CLIFFNOTES)
         item_word = "chapter" if is_cn else "lesson"
         model = self.app.settings.model or ""
         job = bm.CompilerJob(
             book, index, rounds=2, reviews=1,
-            note=lambda msg: self._note(slug, msg),
-            load=lambda k: self.load_stage(slug, k),
-            save=lambda k, v: self.save_stage(slug, k, v),
+            note=lambda msg: self._note(slug_id, msg),
+            load=lambda k: self.load_stage(slug_id, k),
+            save=lambda k, v: self.save_stage(slug_id, k, v),
             model=model or "default",
         )
 
@@ -877,7 +934,7 @@ class BuildManager:
             # Stage 1: Check which Reading Cards remain
             missing_cid = ""
             for c in index.chunks:
-                card = self.load_stage(slug, "cards/%s" % c["id"])
+                card = self.load_stage(slug_id, "cards/%s" % c["id"])
                 if card is None:
                     if not missing_cid: missing_cid = c["id"]
                 else:
@@ -888,20 +945,20 @@ class BuildManager:
                 m["status"] = "cards"
                 m["note"] = "Reading chunk %d of %d (%s)…" % (len(cards) + 1, len(index.chunks), missing_cid)
                 m["updated"] = time.time()
-                self.save_meta(slug, m); self._notify()
-                self._drive(gen, slug, job.extract_chunk(missing_cid),
-                            lambda res: self._after_step(gen, slug, book, index, res is not None, "card " + missing_cid))
+                self.save_meta(slug_id, m); self._notify()
+                self._drive(gen, slug_id, job.extract_chunk(missing_cid),
+                            lambda res: self._after_step(gen, slug_id, book, index, res is not None, "card " + missing_cid))
                 return
 
             # Stage 2: Course Blueprint
-            bp = self.load_stage(slug, "blueprint")
+            bp = self.load_stage(slug_id, "blueprint")
             if bp is None:
                 m["status"] = "blueprint"
                 m["note"] = "Designing course blueprint & objectives…"
                 m["updated"] = time.time()
-                self.save_meta(slug, m); self._notify()
-                self._drive(gen, slug, job.blueprint(cards),
-                            lambda res: self._after_step(gen, slug, book, index, res is not None, "blueprint"))
+                self.save_meta(slug_id, m); self._notify()
+                self._drive(gen, slug_id, job.blueprint(cards),
+                            lambda res: self._after_step(gen, slug_id, book, index, res is not None, "blueprint"))
                 return
             if m.get("short") and not bp.get("short"):
                 bp["short"] = m["short"]
@@ -915,38 +972,38 @@ class BuildManager:
             )
             m["updated"] = time.time()
             self.active_slug = ""
-            self.save_meta(slug, m); self._notify()
+            self.save_meta(slug_id, m); self._notify()
             return
 
         # Unit 00: Book Overview (built automatically before substantive units)
         art_dir = os.path.join(self.app.data, "artifacts")
         os.makedirs(art_dir, exist_ok=True)
-        ov_mark = self.load_stage(slug, "unit-00/artifact_id")
+        ov_mark = self.load_stage(slug_id, "unit-00/artifact_id")
         ov_done = bool(ov_mark and os.path.exists(os.path.join(art_dir, ov_mark["id"] + ".json")))
         m["overview_done"] = ov_done
         if not ov_done:
             m["status"] = "building"
             m["note"] = "Writing Book Overview (00)…"
             m["updated"] = time.time()
-            self.save_meta(slug, m); self._notify()
+            self.save_meta(slug_id, m); self._notify()
 
             def on_ov(art):
                 if gen != self._gen: return
                 if art is None:
-                    self._fail(slug, "Could not compile Book Overview")
+                    self._fail(slug_id, "Could not compile Book Overview")
                     return
-                self._save_local_art(slug, m, art, "unit-00/artifact_id")
-                self._run_next(gen, slug, book, index)
+                self._save_local_art(slug_id, m, art, "unit-00/artifact_id")
+                self._run_next(gen, slug_id, book, index)
 
             ov_gen = job.compile_cliffnotes_overview(bp) if is_cn else job.compile_overview(bp)
-            self._drive(gen, slug, ov_gen, on_ov)
+            self._drive(gen, slug_id, ov_gen, on_ov)
             return
 
         # Substantive Units 1..N
         done_list: "list[int]" = []
         next_k = None
         for k in range(len(bp["units"])):
-            marker = self.load_stage(slug, "unit-%02d/artifact_id" % (k + 1))
+            marker = self.load_stage(slug_id, "unit-%02d/artifact_id" % (k + 1))
             if marker and os.path.exists(os.path.join(art_dir, marker["id"] + ".json")):
                 done_list.append(k)
         for k in targets:
@@ -961,7 +1018,7 @@ class BuildManager:
             m["note"] = "%d of %d %ss ready on your bookshelf" % (len(done_list), len(bp["units"]), item_word)
             m["updated"] = time.time()
             self.active_slug = ""
-            self.save_meta(slug, m)
+            self.save_meta(slug_id, m)
             self.app.reload_arts()
             self._notify()
             return
@@ -970,25 +1027,25 @@ class BuildManager:
         m["status"] = "building"
         m["note"] = "Building %s %d: %s…" % (item_word.title(), next_k + 1, u["title"])
         m["updated"] = time.time()
-        self.save_meta(slug, m); self._notify()
+        self.save_meta(slug_id, m); self._notify()
 
         def on_unit(art):
             if gen != self._gen: return
             if art is None:
-                self._fail(slug, "Could not compile %s %d" % (item_word.title(), next_k + 1))
+                self._fail(slug_id, "Could not compile %s %d" % (item_word.title(), next_k + 1))
                 return
-            self._save_local_art(slug, m, art, "unit-%02d/artifact_id" % (next_k + 1))
-            self._run_next(gen, slug, book, index)
+            self._save_local_art(slug_id, m, art, "unit-%02d/artifact_id" % (next_k + 1))
+            self._run_next(gen, slug_id, book, index)
 
         u_gen = job.compile_cliffnotes_unit(bp, next_k) if is_cn else job.compile_unit(bp, next_k, cards)
-        self._drive(gen, slug, u_gen, on_unit)
+        self._drive(gen, slug_id, u_gen, on_unit)
 
-    def _after_step(self, gen: int, slug: str, book: bm.Book, index: bm.BookIndex, ok: bool, label: str) -> None:
+    def _after_step(self, gen: int, slug_id: str, book: Any, index: Any, ok: bool, label: str) -> None:
         if gen != self._gen: return
         if not ok:
-            self._fail(slug, "Failed during %s (tap Resume to retry)" % label)
+            self._fail(slug_id, "Failed during %s (tap Resume to retry)" % label)
             return
-        self._run_next(gen, slug, book, index)
+        self._run_next(gen, slug_id, book, index)
 
     def _fail(self, slug: str, msg: str) -> None:
         self.active_slug = ""
@@ -1054,7 +1111,7 @@ def _draw_style_bar(d: Draw, y: float, style: str) -> float:
     sh = 48.0
     sw = W / 2.0
     d.round_frame(MARGIN, y, W, sh, 24, 2.5, BLACK)
-    for i, (st, hot) in enumerate(((bm.STYLE_COURSE, HOT_STYLE_COURSE), (bm.STYLE_CLIFFNOTES, HOT_STYLE_CLIFF))):
+    for i, (st, hot) in enumerate(((STYLE_COURSE, HOT_STYLE_COURSE), (STYLE_CLIFFNOTES, HOT_STYLE_CLIFF))):
         sx = MARGIN + i * sw
         active = (style == st)
         if active:
@@ -1072,9 +1129,9 @@ class AddScreen(kit.KitScreen):
     """Combined add menu (`academy:add`): build from a Kindle book, send from phone, or Ask Plato anything."""
     name = "academy_add"
 
-    def __init__(self, app, style: str = bm.STYLE_COURSE) -> None:
+    def __init__(self, app, style: str = STYLE_COURSE) -> None:
         super().__init__(app)
-        self.style = style if style in bm.VALID_STYLES else bm.STYLE_COURSE
+        self.style = style if style in VALID_STYLES else STYLE_COURSE
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
@@ -1104,9 +1161,9 @@ class AddScreen(kit.KitScreen):
 
     def tap(self, hot: int, e: Ev) -> None:
         if hot == HOT_STYLE_COURSE:
-            self.style = bm.STYLE_COURSE; self.app.redraw(RD_FAST); return
+            self.style = STYLE_COURSE; self.app.redraw(RD_FAST); return
         if hot == HOT_STYLE_CLIFF:
-            self.style = bm.STYLE_CLIFFNOTES; self.app.redraw(RD_FAST); return
+            self.style = STYLE_CLIFFNOTES; self.app.redraw(RD_FAST); return
         if hot == HOT_PICK_BOOK:
             self.app.push(BookPickScreen, self.style); return
         if hot == HOT_LOCALSEND:
@@ -1125,6 +1182,7 @@ class AddScreen(kit.KitScreen):
         os.makedirs(imp, exist_ok=True)
         src = ""
         if files:
+            import shutil
             orig = os.path.join(self.app.inbox_dir(), "localsend", files[0])
             dst = os.path.join(imp, files[0])
             try:
@@ -1148,7 +1206,7 @@ class StylePickScreen(kit.KitScreen):
     """After picking or receiving a book: choose between building a full Academy Course or CliffNotes."""
     name = "academy_pick_style"
 
-    def __init__(self, app, src_path: str, book: bm.Book) -> None:
+    def __init__(self, app, src_path: str, book: Any) -> None:
         super().__init__(app)
         self.src_path = src_path
         self.book = book
@@ -1201,9 +1259,9 @@ class StylePickScreen(kit.KitScreen):
 
     def tap(self, hot: int, e: Ev) -> None:
         if hot == HOT_STYLE_COURSE:
-            self._start(bm.STYLE_COURSE)
+            self._start(STYLE_COURSE)
         elif hot == HOT_STYLE_CLIFF:
-            self._start(bm.STYLE_CLIFFNOTES)
+            self._start(STYLE_CLIFFNOTES)
 
 
 class BookPickScreen(kit.KitScreen):
@@ -1215,7 +1273,7 @@ class BookPickScreen(kit.KitScreen):
     def __init__(self, app, style: str = "") -> None:
         super().__init__(app)
         self.books = app.device_books()
-        self.preset_style = style if style in bm.VALID_STYLES else ""
+        self.preset_style = style if style in VALID_STYLES else ""
         self.page = 0
 
     def draw(self, d: Draw) -> None:
@@ -1266,16 +1324,17 @@ class BookPickScreen(kit.KitScreen):
             if self.page + 1 < np: d.small_button(HOT_NEXT_P, DW - MARGIN - 120, py, 120, 52, "Next ›")
 
     def _proceed(self, full: str) -> None:
+        bm = _bm()
         try:
             book = bm.read_source(full)
         except bm.NotABook as e:
             self.app.toast(str(e)); return
         if self.preset_style:
-            slug, err = self.app.builder.start_source(full, style=self.preset_style)
+            slug_id, err = self.app.builder.start_source(full, style=self.preset_style)
             if err:
                 self.app.toast(err); return
             self.app.pop()
-            self.app.push(BuildScreen, slug)
+            self.app.push(BuildScreen, slug_id)
             return
         self.app.push(StylePickScreen, full, book)
 
@@ -1303,6 +1362,7 @@ class BookPickScreen(kit.KitScreen):
         os.makedirs(imp, exist_ok=True)
         src = ""
         if files:
+            import shutil
             orig = os.path.join(self.app.inbox_dir(), "localsend", files[0])
             dst = os.path.join(imp, files[0])
             try:
@@ -1362,8 +1422,8 @@ class BuildScreen(kit.KitScreen):
         y = HEADER_H + 18
         st = m.get("status", "paused")
         is_remote = bool(m.get("remote"))
-        style = str(m.get("style") or bm.STYLE_COURSE)
-        is_cn = (style == bm.STYLE_CLIFFNOTES)
+        style = str(m.get("style") or STYLE_COURSE)
+        is_cn = (style == STYLE_CLIFFNOTES)
         item_word = "chapter" if is_cn else "lesson"
         item_cap = "Chapter" if is_cn else "Lesson"
         prefix = "CliffNotes · " if is_cn else ""
