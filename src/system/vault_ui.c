@@ -10,10 +10,10 @@
 #include "vault.h"
 
 #include <ctype.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "json.h"
 #include "rossini.h"
@@ -22,6 +22,28 @@
 static void wipe_buf(void *p, size_t n) {
 	volatile unsigned char *b = p;
 	while (n--) *b++ = 0;
+}
+
+static int os_rand_u32(unsigned int *out) {
+	FILE *f = fopen("/dev/urandom", "rb");
+	if (!f) return -1;
+	unsigned int v = 0;
+	int ok = fread(&v, sizeof(v), 1, f) == 1 ? 0 : -1;
+	fclose(f);
+	if (ok == 0) *out = v;
+	wipe_buf(&v, sizeof(v));
+	return ok;
+}
+
+static int os_rand_below(unsigned int bound, unsigned int *out) {
+	if (bound == 0) return -1;
+	unsigned int limit = UINT_MAX - (UINT_MAX % bound);
+	for (int tries = 0; tries < 64; tries++) {
+		unsigned int v = 0;
+		if (os_rand_u32(&v) != 0) return -1;
+		if (v < limit) { *out = v % bound; return 0; }
+	}
+	return -1;
 }
 
 /* ---- BIP-39 English wordlist (loaded once from rossini-vault) --------------------------------------------------- */
@@ -108,16 +130,19 @@ static void wm_wipe(void) {
 
 static void wm_generate_random_passphrase(void) {
 	if (nwl < 2048) return;
-	unsigned int seed = (unsigned int)time(NULL) ^ (unsigned int)(uintptr_t)&wm_words;
+	unsigned short rnd[6];
 	FILE *f = fopen("/dev/urandom", "rb");
-	wm_nwords = 6;
-	for (int i = 0; i < 6; i++) {
-		unsigned short v = 0;
-		if (f && fread(&v, sizeof(v), 1, f) == 1) v &= 2047;
-		else seed = seed * 1664525u + 1013904223u, v = (unsigned short)((seed >> 16) & 2047);
-		snprintf(wm_words[i], sizeof(wm_words[0]), "%s", WL[v]);
+	if (!f || fread(rnd, sizeof(rnd[0]), 6, f) != 6) {
+		if (f) fclose(f);
+		wipe_buf(rnd, sizeof(rnd));
+		snprintf(wm_status, sizeof(wm_status), "Error: cannot read OS randomness (/dev/urandom)");
+		return;
 	}
-	if (f) fclose(f);
+	fclose(f);
+	wm_nwords = 6;
+	for (int i = 0; i < 6; i++)
+		snprintf(wm_words[i], sizeof(wm_words[0]), "%s", WL[rnd[i] & 2047]);
+	wipe_buf(rnd, sizeof(rnd));
 	wm_prefix[0] = 0;
 	wm_show_words = 1;
 	snprintf(wm_status, sizeof(wm_status), "Memorize these 6 words, then tap Create Vault");
@@ -231,11 +256,24 @@ static void wm_draw(void) {
 	y += 136;
 	char pbuf[48];
 	snprintf(pbuf, sizeof(pbuf), "Word %d: %s_", wm_nwords + 1, wm_prefix);
-	text_box(SEMI, 13, MARGIN, y, 360, 44, LEFT, BLACK, pbuf);
-	if ((wm_mode == WM_INIT || wm_mode == WM_RESTORE_PASS) && !wm_busy)
-		small_button(H_WM_RAND, DW - MARGIN - 260, y, 260, 44, "Random 6 words", 0);
-	else if (wm_nwords > 0 && !wm_busy)
-		small_button(H_WM_BACKWORD, DW - MARGIN - 180, y, 180, 44, "Drop word", 0);
+	text_box(SEMI, 13, MARGIN, y, 290, 44, LEFT, BLACK, pbuf);
+	if (!wm_busy) {
+		double rx = DW - MARGIN;
+		if (wm_mode == WM_INIT || wm_mode == WM_RESTORE_PASS || wm_mode == WM_CHANGE) {
+			rx -= 152;
+			small_button(H_WM_RAND, rx, y, 152, 44, "Random 6", 0);
+			rx -= 8;
+		}
+		if (wm_nwords > 0) {
+			rx -= 136;
+			small_button(H_WM_BACKWORD, rx, y, 136, 44, "Drop word", 0);
+			rx -= 8;
+		}
+		if (wm_mode != WM_UNLOCK) {
+			rx -= 96;
+			small_button(H_WM_REVEAL, rx, y, 96, 44, wm_show_words ? "Hide" : "Show", wm_show_words);
+		}
+	}
 
 	/* Matching BIP-39 words */
 	y += 58;
@@ -293,6 +331,7 @@ static void wm_event(const Ev *e) {
 	if (e->hot == HOT_BACK && !wm_busy) { pop(); return; }
 	if (wm_busy) return;
 	if (e->hot == H_WM_RAND) { wm_generate_random_passphrase(); redraw(RD_FAST); return; }
+	if (e->hot == H_WM_REVEAL && wm_mode != WM_UNLOCK) { wm_show_words = !wm_show_words; redraw(RD_FAST); return; }
 	if (e->hot == H_WM_BACKWORD && wm_nwords > 0) {
 		wm_nwords--;
 		wipe_buf(wm_words[wm_nwords], sizeof(wm_words[0]));
@@ -429,12 +468,33 @@ static void bk_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot == H_BK_TOGGLE) { bk_revealed = !bk_revealed; redraw(RD_FAST); return; }
 	if (e->hot == H_BK_VERIFY && bk_nwords > 0 && nwl >= 2048) {
-		unsigned s = (unsigned)time(NULL);
-		bk_quiz_idx = (int)(s % (unsigned)bk_nwords);
-		int correct_slot = (int)((s / 7) % 4);
+		unsigned int qidx = 0, cslot = 0;
+		if (os_rand_below((unsigned int)bk_nwords, &qidx) != 0 || os_rand_below(4, &cslot) != 0) {
+			snprintf(bk_status, sizeof(bk_status), "Error: cannot read OS randomness (/dev/urandom)");
+			redraw(RD_FAST);
+			return;
+		}
+		bk_quiz_idx = (int)qidx;
+		int correct_slot = (int)cslot;
 		for (int i = 0; i < 4; i++) {
-			if (i == correct_slot) bk_quiz_opts[i] = -1;
-			else bk_quiz_opts[i] = (int)((s * 31 + (unsigned)i * 193) % 2048);
+			if (i == correct_slot) { bk_quiz_opts[i] = -1; continue; }
+			int picked = -1;
+			for (int tries = 0; tries < 64; tries++) {
+				unsigned int r = 0;
+				if (os_rand_u32(&r) != 0) break;
+				int cand = (int)(r & 2047);
+				if (strcmp(WL[cand], bk_words[bk_quiz_idx]) == 0) continue;
+				int dup = 0;
+				for (int j = 0; j < i; j++)
+					if (bk_quiz_opts[j] == cand) { dup = 1; break; }
+				if (!dup) { picked = cand; break; }
+			}
+			if (picked < 0) {
+				snprintf(bk_status, sizeof(bk_status), "Error: cannot read OS randomness (/dev/urandom)");
+				redraw(RD_FAST);
+				return;
+			}
+			bk_quiz_opts[i] = picked;
 		}
 		bk_in_quiz = 1, bk_status[0] = 0;
 		redraw(RD_FAST);
@@ -458,7 +518,7 @@ static Screen vault_backup_screen = {
 /* =================================================================================================================
  * 3. Trusted Payment Confirm Card + Send QR Screen (pay, pay_amount, pending_qr)
  * ================================================================================================================= */
-static char py_mint[256], py_args[512], py_cmd[32], py_qr[4096], py_err[180];
+static char py_mint[256], *py_args, py_cmd[32], py_qr[4096], py_err[180];
 static long py_amount;
 static int py_stage; /* 0 = confirm card, 1 = waiting, 2 = QR screen */
 static int py_qr_size = 1; /* 0=S, 1=M, 2=L */
@@ -469,7 +529,7 @@ enum { H_PY_CANCEL = 300, H_PY_CONFIRM = 301, H_PY_S = 310, H_PY_M = 311, H_PY_L
 
 static void py_wipe(void) {
 	wipe_buf(py_qr, sizeof(py_qr));
-	wipe_buf(py_args, sizeof(py_args));
+	if (py_args) wipe_buf(py_args, strlen(py_args)), free(py_args), py_args = NULL;
 	free(py_bg), py_bg = NULL;
 	py_stage = 0, py_err[0] = 0, py_invert = 0;
 }
@@ -533,8 +593,15 @@ static void py_draw(void) {
 	header(hdr, "Done", H_PY_DONE);
 	double sz = py_qr_size == 0 ? 420 : py_qr_size == 1 ? 560 : 660;
 	double qx = (DW - sz) / 2, qy = HEADER_H + (720 - sz) / 2;
-	if (draw_qr_box(qx, qy, sz, py_qr, py_invert) != 0)
-		text_box(SANS, 12, MARGIN, 400, DW - 2 * MARGIN, 60, CENTRE, DARK, "QR too large for screen");
+	char uri[sizeof(py_qr) + 8];
+	if (strncmp(py_qr, "cashu:", 6) == 0) snprintf(uri, sizeof(uri), "%s", py_qr);
+	else snprintf(uri, sizeof(uri), "cashu:%s", py_qr);
+	int qr_rc = draw_qr_box(qx, qy, sz, uri, py_invert);
+	wipe_buf(uri, sizeof(uri));
+	if (qr_rc == -2 && py_qr_size < 2)
+		text_box(SANS, 12, MARGIN, 400, DW - 2 * MARGIN, 60, CENTRE, py_invert ? WHITE : DARK, "Too big for this size — try L");
+	else if (qr_rc != 0)
+		text_box(SANS, 12, MARGIN, 400, DW - 2 * MARGIN, 60, CENTRE, py_invert ? WHITE : DARK, "Too many coins for one QR");
 	double fy = DH - 140;
 	small_button(H_PY_S, MARGIN, fy, 84, 52, "S", py_qr_size == 0);
 	small_button(H_PY_M, MARGIN + 96, fy, 84, 52, "M", py_qr_size == 1);
@@ -823,12 +890,62 @@ void vault_ui_open(const char *action, const char *args_json, vault_cb cb, void 
 		snprintf(py_cmd, sizeof(py_cmd), "%s",
 		         !strcmp(action, "pay") ? "pay_confirm"
 		         : !strcmp(action, "pay_amount") ? "pay_amount_confirm" : "pending_qr");
-		snprintf(py_args, sizeof(py_args), "%s", aj);
 		py_mint[0] = 0, py_amount = 0;
-		if (nt > 0) {
-			int k;
-			if ((k = json_get(aj, t, 0, "mint")) >= 0) json_str(aj, t, k, py_mint, sizeof(py_mint));
-			if ((k = json_get(aj, t, 0, "amount")) >= 0) py_amount = json_int(aj, t, k);
+		size_t ajlen = strlen(aj);
+		int pcap = (int)(ajlen / 2 + 64);
+		if (pcap < 128) pcap = 128;
+		if (pcap > 4096) pcap = 4096;
+		jtok *pt = calloc((size_t)pcap, sizeof(*pt));
+		int pnt = pt ? json_parse(aj, ajlen, pt, pcap) : -1;
+		if (pnt > 0) {
+			int k = json_get(aj, pt, 0, "mint");
+			if (k >= 0) json_str(aj, pt, k, py_mint, sizeof(py_mint));
+		}
+		if (!strcmp(action, "pay")) {
+			/* Never trust Python's `amount`: parse and sum `coins[]` directly in trusted C. */
+			int ck = pnt > 0 ? json_get(aj, pt, 0, "coins") : -1;
+			if (ck < 0 || pt[ck].type != J_ARR || pt[ck].size <= 0) {
+				free(pt);
+				finish_trusted(0, "{\"error\":\"choose at least one coin\"}");
+				return;
+			}
+			char *clean = NULL;
+			size_t cl = 0, cc = 0;
+			json_put(&clean, &cl, &cc, "{\"mint\":", 8);
+			json_quote(&clean, &cl, &cc, py_mint, strlen(py_mint));
+			json_put(&clean, &cl, &cc, ",\"coins\":[", 10);
+			long sum = 0;
+			int valid = 1;
+			for (int i = 0; i < pt[ck].size; i++) {
+				int el = json_at(pt, ck, i);
+				if (el < 0 || pt[el].type != J_PRIM) { valid = 0; break; }
+				long long v = json_int(aj, pt, el);
+				if (v <= 0 || v > LONG_MAX - sum) { valid = 0; break; }
+				sum += (long)v;
+				char num[32];
+				int nl = snprintf(num, sizeof(num), "%s%lld", i ? "," : "", v);
+				json_put(&clean, &cl, &cc, num, (size_t)nl);
+			}
+			json_put(&clean, &cl, &cc, "]}", 2);
+			free(pt);
+			if (!valid || !clean || sum <= 0) {
+				if (clean) wipe_buf(clean, cl), free(clean);
+				finish_trusted(0, "{\"error\":\"invalid coins list\"}");
+				return;
+			}
+			py_amount = sum;
+			py_args = clean;
+		} else {
+			if (pnt > 0) {
+				int k = json_get(aj, pt, 0, "amount");
+				if (k >= 0) py_amount = (long)json_int(aj, pt, k);
+			}
+			free(pt);
+			py_args = strdup(aj);
+			if (!py_args) {
+				finish_trusted(0, "{\"error\":\"out of memory\"}");
+				return;
+			}
 		}
 		push(&vault_pay_screen);
 		return;

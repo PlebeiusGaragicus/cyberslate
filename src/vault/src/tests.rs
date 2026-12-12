@@ -620,4 +620,212 @@ fn mock_vault_respects_roles_and_lock() {
     assert!(sum["result"]["balance"].as_u64().unwrap() > 0);
     assert_eq!(mv.handle_line(r#"{"id":6,"role":"app","cmd":"pay_amount_confirm","args":{"amount":100}}"#)["ok"], false);
     assert_eq!(mv.handle_line(r#"{"id":7,"role":"trusted","cmd":"pay_amount_confirm","args":{"amount":100}}"#)["ok"], true);
+
+    // Schema parity checks: invoice key, takeback "back", seeds_check, mint_info, settle, receive_online, seeds_list/addresses
+    let q = mv.handle_line(r#"{"id":8,"role":"app","cmd":"mint_quote_create","args":{"mint":"https://testnut.cashu.space","amount":50000}}"#);
+    assert_eq!(q["ok"], true);
+    assert!(q["result"]["invoice"].as_str().unwrap().starts_with("lntb"));
+    assert_eq!(q["result"]["advisory_over_cap"], true);
+
+    let tb = mv.handle_line(r#"{"id":9,"role":"app","cmd":"takeback","args":{"mint":"https://testnut.cashu.space","id":"mock-tx-out-1"}}"#);
+    assert_eq!(tb["ok"], true);
+    assert_eq!(tb["result"]["back"], 210);
+
+    let sc = mv.handle_line(r#"{"id":10,"role":"app","cmd":"seeds_check","args":{"words":["abandon","abandon","abandon","abandon","abandon","abandon","abandon","abandon","abandon","abandon","abandon","about"]}}"#);
+    assert_eq!(sc["ok"], true);
+    assert_eq!(sc["result"]["valid"], true);
+
+    let mi = mv.handle_line(r#"{"id":11,"role":"app","cmd":"mint_info","args":{"mint":"https://testnut.cashu.space"}}"#);
+    assert_eq!(mi["ok"], true);
+    assert_eq!(mi["result"]["fee_ppk"], 100);
+
+    let st_res = mv.handle_line(r#"{"id":12,"role":"app","cmd":"settle","args":{"mint":"https://testnut.cashu.space"}}"#);
+    assert_eq!(st_res["ok"], true);
+    assert!(st_res["result"]["out"].as_u64().is_some());
+
+    let ro = mv.handle_line(r#"{"id":13,"role":"app","cmd":"receive_online","args":{"mint":"https://testnut.cashu.space","token":"cashuBmock"}}"#);
+    assert_eq!(ro["ok"], true);
+    assert!(ro["result"]["received"].as_u64().unwrap() > 0);
+
+    let sl = mv.handle_line(r#"{"id":14,"role":"app","cmd":"seeds_list"}"#);
+    assert_eq!(sl["ok"], true);
+    assert!(sl["result"]["items"][0]["followed"]["balance"].as_u64().is_some());
+    assert!(sl["result"]["items"][0]["followed"]["next_index"].as_u64().is_some());
+
+    let sa = mv.handle_line(r#"{"id":15,"role":"app","cmd":"seeds_addresses","args":{"id":"s-73c5da0a-test","chain":0,"from":0,"count":2}}"#);
+    assert_eq!(sa["ok"], true);
+    assert_eq!(sa["result"]["addresses"][0]["i"], 0);
+    assert_eq!(sa["result"]["addresses"][0]["chain"], 0);
+    assert_eq!(sa["result"]["addresses"][0]["path"], "m/84'/1'/0'/0/0");
+
+    let fin = mv.handle_line(r#"{"id":16,"role":"trusted","cmd":"seeds_generate_ephemeral","args":{"mode":"finals","words":["abandon","abandon","abandon","abandon","abandon","abandon","abandon","abandon","abandon","abandon","abandon"]}}"#);
+    assert_eq!(fin["ok"], true);
+    assert_eq!(fin["result"]["finals"].as_array().unwrap().len(), 128);
+}
+
+#[tokio::test]
+async fn persistent_receive_lock_unlock_and_claimed_replay_rejection() {
+    enable_fast_kdf();
+    let data = temp_dir("persist-rx-data");
+    let work = temp_dir("persist-rx-work");
+    let mut srv = VaultServer::new(data.clone(), work.clone()).unwrap();
+
+    // Init unlocked vault and add synthetic mint
+    let r = srv
+        .handle_line(&json!({
+            "id": 1, "role": "trusted", "cmd": "init",
+            "args": { "passphrase_words": test_pass_words() }
+        }).to_string())
+        .await;
+    assert_eq!(r["ok"], true);
+    let mint = SyntheticMint::new("https://persist.mint.test", true, true);
+    srv.test_insert_cached_mint(mint.cached.clone());
+
+    // Request a payment address while unlocked
+    let req = srv
+        .handle_line(&json!({
+            "id": 2, "role": "app", "cmd": "request",
+            "args": { "mint": "https://persist.mint.test", "amount": 64, "url": "http://10.42.0.1/pay" }
+        }).to_string())
+        .await;
+    assert_eq!(req["ok"], true);
+    let pk = PublicKey::from_str(req["result"]["pubkey"].as_str().unwrap()).unwrap();
+
+    let sc = SpendingConditions::new_p2pk(pk, None);
+    let sec: Secret = sc.try_into().unwrap();
+    let proof = mint.mint_proof(64, sec, true);
+    let tok = Token::new(mint.url.clone(), vec![proof], None, CurrencyUnit::Sat).to_string();
+
+    // Receive via `receive` role on the SAME persistent VaultServer
+    let acc = srv
+        .handle_line(&json!({
+            "id": 3, "role": "receive", "cmd": "accept",
+            "args": { "payload": tok }
+        }).to_string())
+        .await;
+    assert_eq!(acc["ok"], true, "accept must succeed: {acc}");
+
+    // Immediately visible in status and summary (zero split-brain)
+    let st = srv
+        .handle_line(&json!({ "id": 4, "role": "app", "cmd": "status", "args": {} }).to_string())
+        .await;
+    assert_eq!(st["result"]["inbox_count"], 1);
+    assert_eq!(st["result"]["inbox_sats"], 64);
+
+    let sum = srv
+        .handle_line(&json!({ "id": 5, "role": "app", "cmd": "summary", "args": {} }).to_string())
+        .await;
+    assert_eq!(sum["ok"], true);
+    assert_eq!(sum["result"]["inbox"], 64);
+    assert_eq!(sum["result"]["inbox_count"], 1);
+
+    // Lock + unlock preserves inbox and does NOT overwrite public.json with stale state
+    assert_eq!(
+        srv.handle_line(&json!({ "id": 6, "role": "app", "cmd": "lock", "args": {} }).to_string())
+            .await["ok"],
+        true
+    );
+    assert_eq!(
+        srv.handle_line(&json!({
+            "id": 7, "role": "trusted", "cmd": "unlock",
+            "args": { "passphrase_words": test_pass_words() }
+        }).to_string())
+            .await["ok"],
+        true
+    );
+    let st2 = srv
+        .handle_line(&json!({ "id": 8, "role": "app", "cmd": "status", "args": {} }).to_string())
+        .await;
+    assert_eq!(st2["result"]["inbox_count"], 1);
+    assert_eq!(st2["result"]["inbox_sats"], 64);
+
+    // Simulate claim removing the inbox entry while recording its claimed secret hashes
+    let claimed_secrets: Vec<String> = srv.test_public().inbox[0].secrets.clone();
+    srv.test_public_mut().inbox.clear();
+    for s in &claimed_secrets {
+        srv.test_public_mut().record_claimed_secret(s);
+    }
+
+    // Lock the vault: unlocked_held_secrets is now None AND inbox is empty,
+    // yet replaying the already-claimed token MUST fail offline!
+    srv.lock_now().unwrap();
+    assert!(!srv.is_unlocked());
+    let rep = srv
+        .handle_line(&json!({
+            "id": 9, "role": "receive", "cmd": "accept",
+            "args": { "payload": tok }
+        }).to_string())
+        .await;
+    assert_eq!(rep["ok"], false, "replay of claimed token must fail while locked");
+    assert!(rep["error"].as_str().unwrap().contains("already received"));
+
+    // Reloading PublicState from disk preserves claimed_secret_hashes too
+    let reloaded = PublicState::load(&data.join("public.json"));
+    assert!(check_locked_offline(&reloaded, None, tok.as_bytes()).is_err());
+
+    let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[tokio::test]
+async fn active_idle_timeout_locks_and_wipes_redb() {
+    enable_fast_kdf();
+    std::env::set_var("CS_VAULT_IDLE_SECS", "1");
+    let data = temp_dir("idle-data");
+    let work = temp_dir("idle-work");
+    let mut srv = VaultServer::new(data.clone(), work.clone()).unwrap();
+    std::env::remove_var("CS_VAULT_IDLE_SECS");
+
+    let r = srv
+        .handle_line(&json!({
+            "id": 1, "role": "trusted", "cmd": "init",
+            "args": { "passphrase_words": test_pass_words() }
+        }).to_string())
+        .await;
+    assert_eq!(r["ok"], true);
+    assert!(srv.is_unlocked());
+    assert!(work.join("wallet.redb").exists());
+    let wait = srv.time_until_idle_lock().expect("idle deadline must be armed");
+    tokio::time::sleep(wait + std::time::Duration::from_millis(50)).await;
+    assert!(srv.check_idle_lock(), "idle lock must trigger after timeout");
+    assert!(!srv.is_unlocked());
+    assert!(!work.join("wallet.redb").exists(), "wallet.redb must be wiped on idle lock");
+
+    let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn seeds_unified_schema_and_testnet_follow_cache() {
+    let w: Vec<String> = ["abandon"; 11]
+        .iter()
+        .chain(["about"].iter())
+        .map(|s| s.to_string())
+        .collect();
+    let mut secrets = crate::state::SecretState::new(w.join(" "));
+    let saved = seeds::save_testnet_seed(&mut secrets, "Practice", "test", &w).unwrap();
+    let sid = saved["id"].as_str().unwrap().to_string();
+
+    // Testnet seed can persist FollowCache on StoredSeed
+    secrets.testnet_seeds[0].last_follow = Some(crate::state::FollowCache {
+        at: 1765065600,
+        balance: 50_000,
+        pending: 0,
+        used: vec![],
+        next: "tb1qexample".to_string(),
+        next_index: 2,
+        explorer: "https://mempool.space/testnet4/api".to_string(),
+    });
+    let list = seeds::list_items(&secrets);
+    let f = &list["items"][0]["followed"];
+    assert_eq!(f["balance"], 50_000);
+    assert_eq!(f["next_index"], 2);
+    assert_eq!(f["used_count"], 0);
+
+    // derive_addresses includes chain, i, path, address
+    let addrs = seeds::derive_addresses(&secrets, &sid, 0, 2, 2).unwrap();
+    assert_eq!(addrs["addresses"][0]["chain"], 0);
+    assert_eq!(addrs["addresses"][0]["i"], 2);
+    assert_eq!(addrs["addresses"][0]["path"], "m/84'/1'/0'/0/2");
+    assert!(addrs["addresses"][0]["address"].as_str().unwrap().starts_with("tb1q"));
 }

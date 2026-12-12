@@ -75,6 +75,17 @@ impl MockVault {
                 "locked_wait_secs": 0,
             })),
             "wordlist" => Ok(json!({ "words": seeds::wordlist().to_vec() })),
+            "seeds_check" => {
+                let words: Vec<String> = req
+                    .args
+                    .get("words")
+                    .and_then(|v| v.as_array())
+                    .ok_or_else(|| "missing word array 'words'".to_string())?
+                    .iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect();
+                seeds::check_words(&words).map_err(|e| e.to_string())
+            }
             "lock" => {
                 self.locked = true;
                 Ok(json!({ "locked": true }))
@@ -168,8 +179,39 @@ impl MockVault {
             }
             "seeds_list" => Ok(json!({
                 "items": [
-                    {"id": "s-73c5da0a-test", "kind": "seed", "label": "Practice (testnet)", "net": "test", "fp": "73c5da0a", "nwords": 12, "path": "m/84'/1'/0'", "confirmed": 125000, "unconfirmed": 0, "utxos": 2, "next_receive": 3, "next_change": 1},
-                    {"id": "w-e99b8628", "kind": "watch", "label": "Sparrow (watch-only)", "net": "test", "fp": "e99b8628", "path": "m/84'/1'/0'", "confirmed": 420000, "unconfirmed": 0, "utxos": 3, "next_receive": 5, "next_change": 2},
+                    {
+                        "id": "s-73c5da0a-test",
+                        "kind": "seed",
+                        "label": "Practice (testnet)",
+                        "net": "test",
+                        "fp": "73c5da0a",
+                        "nwords": 12,
+                        "path": "m/84'/1'/0'",
+                        "followed": {
+                            "at": 1765065600,
+                            "balance": 125000,
+                            "pending": 0,
+                            "used_count": 2,
+                            "next": "tb1qmockaddr0x0003000000000000000000000000",
+                            "next_index": 3,
+                        },
+                    },
+                    {
+                        "id": "w-e99b8628",
+                        "kind": "watch",
+                        "label": "Sparrow (watch-only)",
+                        "net": "test",
+                        "fp": "e99b8628",
+                        "path": "m/84'/1'/0'",
+                        "followed": {
+                            "at": 1765065600,
+                            "balance": 420000,
+                            "pending": 0,
+                            "used_count": 3,
+                            "next": "tb1qmockaddr0x0005000000000000000000000000",
+                            "next_index": 5,
+                        },
+                    },
                 ]
             })),
             "seeds_xpub" => {
@@ -193,24 +235,32 @@ impl MockVault {
                 let count = req.args.get("count").and_then(|v| v.as_u64()).unwrap_or(10).min(20);
                 let addrs: Vec<Value> = (from..from + count)
                     .map(|i| json!({
-                        "index": i,
                         "chain": chain,
+                        "i": i,
                         "path": format!("m/84'/1'/0'/{chain}/{i}"),
                         "address": format!("tb1qmockaddr{chain}x{i:04}000000000000000000000000"),
                     }))
                     .collect();
-                Ok(json!({ "addresses": addrs }))
+                Ok(json!({ "addresses": addrs, "chain": chain, "net": "test" }))
             }
             "seeds_follow" => Ok(json!({
-                "confirmed": 125000,
-                "unconfirmed": 0,
-                "utxos": 2,
-                "next_receive": 3,
-                "next_change": 1,
-                "checked_at": 1765065600,
+                "at": 1765065600,
+                "balance": 125000,
+                "pending": 0,
+                "used_count": 2,
+                "used": [
+                    {"chain": 0, "index": 0, "address": "tb1qmockaddr0x0000000000000000000000000000", "balance": 100000, "txs": 1},
+                    {"chain": 0, "index": 1, "address": "tb1qmockaddr0x0001000000000000000000000000", "balance": 25000, "txs": 1},
+                ],
+                "next": "tb1qmockaddr0x0003000000000000000000000000",
+                "next_index": 3,
+                "explorer": "https://mempool.space/testnet4/api",
             })),
-            "seeds_watch_add" => Ok(json!({ "id": "w-mock0001", "fp": "00112233", "net": "test" })),
-            "seeds_delete" => Ok(json!({ "deleted": true })),
+            "seeds_watch_add" => Ok(json!({ "id": "w-mock0001", "fingerprint": "00112233", "net": "test" })),
+            "seeds_delete" => {
+                let id = req.args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                Ok(json!({ "deleted": id }))
+            }
             "seeds_show_words" => {
                 if req.role != Role::Trusted {
                     return Err("seeds_show_words requires a trusted screen".to_string());
@@ -223,39 +273,126 @@ impl MockVault {
                 if req.role != Role::Trusted {
                     return Err("seeds_generate_ephemeral requires a trusted screen".to_string());
                 }
+                let mode = req.args.get("mode").and_then(|v| v.as_str()).unwrap_or("random");
                 let net = req.args.get("net").and_then(|v| v.as_str()).unwrap_or("test");
-                let words = seeds::random_words(12).map_err(|e| e.to_string())?;
-                let acct = seeds::derive_account_info(&words, net).map_err(|e| e.to_string())?;
-                Ok(json!({ "words": words, "account": acct, "saved": false }))
+                match mode {
+                    "random" => {
+                        let nw = req.args.get("nwords").and_then(|v| v.as_u64()).unwrap_or(12) as usize;
+                        let words = seeds::random_words(nw).map_err(|e| e.to_string())?;
+                        let acct = seeds::derive_account_info(&words, net).map_err(|e| e.to_string())?;
+                        Ok(json!({ "words": words, "account": acct, "saved": false }))
+                    }
+                    "dice" => {
+                        let rolls = req.args.get("rolls").and_then(|v| v.as_str()).unwrap_or("");
+                        let words = seeds::dice_words(rolls).map_err(|e| e.to_string())?;
+                        let acct = seeds::derive_account_info(&words, net).map_err(|e| e.to_string())?;
+                        Ok(json!({ "words": words, "account": acct, "saved": false }))
+                    }
+                    "flips" => {
+                        let bits = req.args.get("bits").and_then(|v| v.as_str()).unwrap_or("");
+                        let words = seeds::flips_words(bits).map_err(|e| e.to_string())?;
+                        let acct = seeds::derive_account_info(&words, net).map_err(|e| e.to_string())?;
+                        Ok(json!({ "words": words, "account": acct, "saved": false }))
+                    }
+                    "finals" => {
+                        let words: Vec<String> = req
+                            .args
+                            .get("words")
+                            .and_then(|v| v.as_array())
+                            .ok_or_else(|| "missing 'words'".to_string())?
+                            .iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .collect();
+                        let (finals, free_bits) = seeds::finals(&words).map_err(|e| e.to_string())?;
+                        Ok(json!({ "finals": finals, "free_bits": free_bits }))
+                    }
+                    "finish" => {
+                        let words: Vec<String> = req
+                            .args
+                            .get("words")
+                            .and_then(|v| v.as_array())
+                            .ok_or_else(|| "missing 'words'".to_string())?
+                            .iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .collect();
+                        let pick = req.args.get("pick").and_then(|v| v.as_str()).unwrap_or("");
+                        let full = seeds::finish(&words, pick).map_err(|e| e.to_string())?;
+                        let acct = seeds::derive_account_info(&full, net).map_err(|e| e.to_string())?;
+                        Ok(json!({ "words": full, "account": acct, "saved": false }))
+                    }
+                    other => Err(format!("unknown ephemeral seed mode '{other}'")),
+                }
             }
             "seeds_save_testnet" => {
                 if req.role != Role::Trusted {
                     return Err("seeds_save_testnet requires a trusted screen".to_string());
                 }
-                Ok(json!({ "id": "s-mock-new", "fp": "11223344", "net": "test" }))
+                Ok(json!({ "id": "s-mock-new", "fingerprint": "11223344", "net": "test" }))
             }
+            "mint_info" => Ok(json!({
+                "mint": mint,
+                "name": "Testnut (Fake Bitcoin)",
+                "description": "Public Cashu test mint for development",
+                "motd": "Test sats only — no real value",
+                "version": "Nutshell/0.16.5",
+                "fee_ppk": 100,
+                "nut07": true,
+                "nut09": true,
+                "nut11": true,
+                "nut12": true,
+                "keysets": 1,
+            })),
             "mint_quote_create" => {
                 let amount = req.args.get("amount").and_then(|v| v.as_u64()).unwrap_or(1000);
+                let would_exceed = self.advisory_cap_sats > 0
+                    && bal.saturating_add(amount) > self.advisory_cap_sats;
                 Ok(json!({
+                    "mint": mint,
                     "quote": "mock-quote-001",
-                    "request": format!("lntb{amount}0n1pmockinvoice000000000000000000000000000000000000000000000"),
+                    "invoice": format!("lntb{amount}0n1pmockinvoice000000000000000000000000000000000000000000000"),
                     "amount": amount,
-                    "state": "UNPAID",
+                    "advisory_over_cap": would_exceed,
+                    "advisory_cap_sats": self.advisory_cap_sats,
                 }))
             }
-            "mint_quote_check" => Ok(json!({ "state": "PAID", "paid": true })),
+            "mint_quote_check" => Ok(json!({ "quote": "mock-quote-001", "state": "PAID", "paid": true })),
             "mint_quote_mint" => {
                 self.coins.push(1000);
                 Ok(json!({ "minted": 1000, "coins": [512, 256, 128, 64, 32, 8] }))
+            }
+            "receive_online" => {
+                self.coins.push(100);
+                Ok(json!({ "received": 100 }))
             }
             "claim" => {
                 let got = self.inbox_sats;
                 self.inbox_count = 0;
                 self.inbox_sats = 0;
-                Ok(json!({ "claimed": got, "entries": 1 }))
+                Ok(json!({ "claimed": got, "left": 0, "inbox_count": 0 }))
             }
-            "tidy" | "restock" => Ok(json!({ "ok": true, "balance": bal })),
-            "takeback" => Ok(json!({ "reclaimed": 210 })),
+            "settle" => Ok(json!({ "redeemed": 0, "out": 210 })),
+            "tidy" => {
+                let got = self.inbox_sats;
+                self.inbox_count = 0;
+                self.inbox_sats = 0;
+                Ok(json!({
+                    "mint": mint,
+                    "claimed": got,
+                    "redeemed": 0,
+                    "out": 210,
+                    "restocked": false,
+                    "inbox": 0,
+                    "balance": bal,
+                    "coins": self.coins,
+                    "over_cap": self.advisory_cap_sats > 0 && bal > self.advisory_cap_sats,
+                }))
+            }
+            "restock" => Ok(json!({
+                "mint": mint,
+                "balance": bal,
+                "coins": self.coins,
+            })),
+            "takeback" => Ok(json!({ "back": 210 })),
             "pending_qr" => {
                 if req.role != Role::Trusted {
                     return Err("pending_qr requires a trusted screen".to_string());
@@ -277,7 +414,8 @@ impl MockVault {
                 if req.role != Role::Trusted {
                     return Err("remove_mint_confirm requires a trusted screen".to_string());
                 }
-                Ok(json!({ "removed": true }))
+                let url = req.args.get("url").and_then(|v| v.as_str()).unwrap_or(mint);
+                Ok(json!({ "removed": url }))
             }
             "restore_mints" => {
                 if req.role != Role::Trusted {

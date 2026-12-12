@@ -14,7 +14,7 @@
 typedef void (*vault_cb)(int ok, const char *json, void *ctx);
 
 /* Start `rossini-vault` if not running and enqueue one JSON-line request.
- * `role` MUST be "app" or "trusted". `args_json` is a JSON object string (or NULL / "{}").
+ * `role` MUST be "app", "trusted", or "receive". `args_json` is a JSON object string (or NULL / "{}").
  * Returns request id > 0 on enqueue, or 0 on immediate failure (cb called with ok=0). */
 unsigned long vault_req(const char *role, const char *cmd, const char *args_json, vault_cb cb, void *ctx);
 
@@ -31,7 +31,8 @@ void vault_ui_open(const char *action, const char *args_json, vault_cb cb, void 
 /* Nobody-privileged HTTP receive service (`rossini cashu-receive-serve PORT MINT AMOUNT PUBKEY [CREQ]`). */
 int cashu_receive_serve_main(int argc, char **argv);
 
-/* Draw a QR code in design units (x, y, size) with optional invert. Returns 0 on ok, -1 on error. */
+/* Draw a QR code in design units (x, y, size) with optional invert, snapped to whole device pixels.
+ * Returns 0 on ok, -2 if too dense for this box size, -1 on encode/input error. */
 int draw_qr_box(double x, double y, double size, const char *text, int invert);
 
 #endif

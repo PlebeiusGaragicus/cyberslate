@@ -48,8 +48,10 @@ class ReceiveScreen(kit.KitScreen):
     rx_status: str = ""
     # Lightning quote state
     ln_quote: str = ""
-    ln_request: str = ""
+    ln_invoice: str = ""
     ln_amount: int = 0
+    ln_over_cap: bool = False
+    ln_cap: int = 0
     ln_state: str = ""
     ln_busy: bool = False
     ln_tick_n: int = 0
@@ -71,8 +73,10 @@ class ReceiveScreen(kit.KitScreen):
         self.rx_got = 0
         self.rx_status = ""
         self.ln_quote = ""
-        self.ln_request = ""
+        self.ln_invoice = ""
         self.ln_amount = 0
+        self.ln_over_cap = False
+        self.ln_cap = 0
         self.ln_state = ""
         self.ln_busy = False
         self.ln_tick_n = 0
@@ -199,8 +203,10 @@ class ReceiveScreen(kit.KitScreen):
                 self.app.redraw(RD_FAST)
                 return
             self.ln_quote = str(data.get("quote", ""))
-            self.ln_request = str(data.get("request", ""))
+            self.ln_invoice = str(data.get("invoice", ""))
             self.ln_amount = int(data.get("amount", amt))
+            self.ln_over_cap = bool(data.get("advisory_over_cap", False))
+            self.ln_cap = int(data.get("advisory_cap_sats", 0))
             self.ln_state = "Waiting for Lightning payment…"
             self.app.redraw(RD_FULL)
 
@@ -220,7 +226,8 @@ class ReceiveScreen(kit.KitScreen):
                 got = int(data.get("minted", self.ln_amount))
                 self.ln_state = f"Minted {fmt_sats(got)} sat!"
                 self.ln_quote = ""
-                self.ln_request = ""
+                self.ln_invoice = ""
+                self.ln_over_cap = False
                 self.app.toast(f"Loaded {fmt_sats(got)} sat")
             else:
                 self.ln_state = str(data.get("error", "Could not mint"))
@@ -338,7 +345,7 @@ class ReceiveScreen(kit.KitScreen):
             d.button(HOT_UNLOCK, MARGIN, y + 340, DW - 2 * MARGIN, 72, "Unlock Cashu", 1)
             return
 
-        if not self.ln_request:
+        if not self.ln_invoice:
             y = self._draw_mint_row(d, y)
             amt = int(self.amount_str) if self.amount_str.isdigit() else 0
             d.round_frame(MARGIN, y, DW - 2 * MARGIN, 92, 14, 2, BLACK)
@@ -356,13 +363,24 @@ class ReceiveScreen(kit.KitScreen):
                      "Creating…" if self.ln_busy else "Create Lightning Invoice", 1)
             return
 
-        # Showing BOLT11 QR
+        # Showing BOLT11 QR with LIGHTNING: URI prefix
         d.text_box(SEMI, 14, MARGIN, y, DW - 2 * MARGIN, 40, CENTRE, BLACK,
                    f"Pay {fmt_sats(self.ln_amount)} sat via Lightning")
-        qsz = 460.0
+        y += 46
+        if self.ln_over_cap:
+            d.round_rect(MARGIN, y, DW - 2 * MARGIN, 42, 10, PALE)
+            d.round_frame(MARGIN, y, DW - 2 * MARGIN, 42, 10, 1.5, BLACK)
+            cap_txt = f" ({fmt_sats(self.ln_cap)} sat)" if self.ln_cap > 0 else ""
+            d.text_box(SEMI, 9.5, MARGIN + 14, y + 5, DW - 2 * MARGIN - 28, 32, CENTRE, BLACK,
+                       f"Advisory: exceeds pocket-money cap{cap_txt}")
+            y += 52
+        qsz = 420.0 if self.ln_over_cap else 460.0
         qx = (DW - qsz) / 2
-        d.qr(qx, y + 48, qsz, self.ln_request.upper())
-        d.text_box(SANS, 10, MARGIN, y + 520, DW - 2 * MARGIN, 34, CENTRE, DARK,
+        inv_qr = self.ln_invoice.upper()
+        if not inv_qr.startswith("LIGHTNING:"):
+            inv_qr = "LIGHTNING:" + inv_qr
+        d.qr(qx, y, qsz, inv_qr)
+        d.text_box(SANS, 10, MARGIN, y + qsz + 14, DW - 2 * MARGIN, 34, CENTRE, DARK,
                    self.ln_state or short_mint(self._cur_mint()))
         bw = (DW - 2 * MARGIN - 16) / 2
         d.button(HOT_LN_NEW, MARGIN, DH - 102, bw, 70, "New amount", 0)
@@ -426,7 +444,8 @@ class ReceiveScreen(kit.KitScreen):
             self._check_ln_quote()
         elif hot == HOT_LN_NEW:
             self.ln_quote = ""
-            self.ln_request = ""
+            self.ln_invoice = ""
+            self.ln_over_cap = False
             self.ln_state = ""
             self.app.redraw(RD_FAST)
         elif hot == HOT_UNLOCK:

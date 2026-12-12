@@ -13,7 +13,7 @@ from slate import (
     BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN,
     MONO, PALE, RD_FAST, RD_FULL, RIGHT, SANS, SEMI, WHITE, Draw, Ev,
 )
-from helpers import fmt_sats, group_coins, pick_coins, short_mint, tx_summary
+from helpers import fmt_sats, group_coins, nearest_over, pick_coins, short_mint, tx_summary
 from mints import MintsScreen
 from receive import ReceiveScreen
 from seeds_ui import SeedsScreen
@@ -42,6 +42,8 @@ HOT_S_CLR = 66
 HOT_S_PAY = 67
 HOT_S_PICK = 68
 HOT_S_MINT = 69
+HOT_S_OVER = 70
+HOT_S_RESTOCK = 71
 
 # Coins hot IDs
 HOT_C_CHIP0 = 80
@@ -219,8 +221,9 @@ class HomeScreen(kit.KitScreen):
             sub_parts.append(str(cm.get("name") or short_mint(str(cm.get("url", "")))))
         else:
             sub_parts.append("No mints added")
-        if self.out_sats > 0:
-            sub_parts.append(f"{fmt_sats(self.out_sats)} out")
+        cur_out = int(cm.get("out", 0)) if cm else self.out_sats
+        if cur_out > 0:
+            sub_parts.append(f"{fmt_sats(cur_out)} out")
         d.text_box(SANS, 10, MARGIN + 24, y + 92, DW - 2 * MARGIN - 160, 34, LEFT, DARK, " · ".join(sub_parts))
         if len(self.mints) > 1:
             d.small_button(HOT_MINT_SWITCH, DW - MARGIN - 126, y + 86, 106, 42, "Next mint")
@@ -334,6 +337,7 @@ class SendScreen(kit.KitScreen):
     mint_idx: int = 0
     amount_str: str = ""
     status: str = ""
+    restocking: bool = False
 
     def __init__(self, app: slate.App, mints: list[dict[str, Any]] | None = None, mint_idx: int = 0) -> None:
         super().__init__(app)
@@ -341,6 +345,7 @@ class SendScreen(kit.KitScreen):
         self.mint_idx = mint_idx
         self.amount_str = ""
         self.status = ""
+        self.restocking = False
 
     def enter(self) -> None:
         if not self.mints:
@@ -376,7 +381,9 @@ class SendScreen(kit.KitScreen):
                    BLACK if amt > 0 else GRAY, f"{fmt_sats(amt)} sat" if amt > 0 else "0 sat")
         y += 126
 
-        # Exact-change preview
+        # Exact-change preview (Send is strictly offline-exact)
+        picked: list[int] | None = None
+        over: int | None = None
         hint = "Enter amount to pay"
         if amt > bal:
             hint = f"Exceeds balance ({fmt_sats(bal)} sat available)"
@@ -385,7 +392,11 @@ class SendScreen(kit.KitScreen):
             if picked:
                 hint = f"Exact offline coins ({len(picked)}): " + " + ".join(str(c) for c in picked[:6]) + ("…" if len(picked) > 6 else "")
             else:
-                hint = "Needs change from mint (requires Wi-Fi)"
+                over = nearest_over(coins, amt)
+                if over is not None:
+                    hint = f"No exact change — next exact amount is {fmt_sats(over)} sat"
+                else:
+                    hint = "No exact change available"
         d.text_box(SANS, 9.5, MARGIN, y, DW - 2 * MARGIN, 34, CENTRE, DARK, hint)
         y += 46
 
@@ -402,9 +413,25 @@ class SendScreen(kit.KitScreen):
 
         if self.status:
             d.text_box(SANS, 9.5, MARGIN, DH - 144, DW - 2 * MARGIN, 30, CENTRE, DARK, self.status)
-        can_pay = cm is not None and 0 < amt <= bal
-        label = f"Pay {fmt_sats(amt)} sat" if can_pay else "Pay"
-        d.button(HOT_S_PAY if can_pay else 0, MARGIN, DH - 102, DW - 2 * MARGIN, 74, label, 1 if can_pay else 0)
+        can_pay = cm is not None and 0 < amt <= bal and picked is not None
+        if can_pay:
+            d.button(HOT_S_PAY, MARGIN, DH - 102, DW - 2 * MARGIN, 74, f"Pay {fmt_sats(amt)} sat", 1)
+        elif cm is not None and 0 < amt <= bal and picked is None:
+            _, online, _ = self.app.wifi()
+            if online and over is not None:
+                bw = (DW - 2 * MARGIN - 16) / 2
+                d.button(HOT_S_OVER, MARGIN, DH - 102, bw, 74, f"Use {fmt_sats(over)} sat", 1)
+                d.button(0 if self.restocking else HOT_S_RESTOCK, MARGIN + bw + 16, DH - 102, bw, 74,
+                         "Restocking…" if self.restocking else "Restock small", 0)
+            elif online:
+                d.button(0 if self.restocking else HOT_S_RESTOCK, MARGIN, DH - 102, DW - 2 * MARGIN, 74,
+                         "Restocking…" if self.restocking else "Restock small", 0)
+            elif over is not None:
+                d.button(HOT_S_OVER, MARGIN, DH - 102, DW - 2 * MARGIN, 74, f"Use {fmt_sats(over)} sat", 1)
+            else:
+                d.button(0, MARGIN, DH - 102, DW - 2 * MARGIN, 74, "No exact change", 0)
+        else:
+            d.button(0, MARGIN, DH - 102, DW - 2 * MARGIN, 74, "Pay", 0)
 
     def tap(self, hot: int, e: Ev) -> None:
         if HOT_S_KEY0 <= hot <= HOT_S_KEY0 + 9:
@@ -413,19 +440,50 @@ class SendScreen(kit.KitScreen):
                 self.amount_str = digit
             elif len(self.amount_str) < 8:
                 self.amount_str += digit
+            self.status = ""
             self.app.redraw(RD_FAST)
         elif hot == HOT_S_DEL:
             self.amount_str = self.amount_str[:-1]
+            self.status = ""
             self.app.redraw(RD_FAST)
         elif hot == HOT_S_CLR:
             self.amount_str = ""
+            self.status = ""
             self.app.redraw(RD_FAST)
         elif hot == HOT_S_MINT and self.mints:
             self.mint_idx = (self.mint_idx + 1) % len(self.mints)
+            self.status = ""
             self.app.redraw(RD_FAST)
         elif hot == HOT_S_PICK:
             cm = self._cur()
             self.app.push(CoinsScreen, str(cm.get("url", "")) if cm else "")
+        elif hot == HOT_S_OVER:
+            cm = self._cur()
+            amt = int(self.amount_str) if self.amount_str.isdigit() else 0
+            if cm and amt > 0:
+                over = nearest_over([int(c) for c in cm.get("coins", [])], amt)
+                if over is not None:
+                    self.amount_str = str(over)
+                    self.status = ""
+                    self.app.redraw(RD_FAST)
+        elif hot == HOT_S_RESTOCK and not self.restocking:
+            cm = self._cur()
+            if not cm:
+                return
+            self.restocking = True
+            self.status = "Restocking small coins…"
+            self.app.redraw(RD_FAST)
+
+            def restocked(ok: bool, data: dict[str, Any]) -> None:
+                self.restocking = False
+                if ok:
+                    self.status = "Restocked small change"
+                    self.app.vault("summary", {}, self._got_summary)
+                else:
+                    self.status = str(data.get("error", "Restock failed"))
+                    self.app.redraw(RD_FAST)
+
+            self.app.vault("restock", {"mint": str(cm["url"])}, restocked)
         elif hot == HOT_S_PAY:
             cm = self._cur()
             amt = int(self.amount_str) if self.amount_str.isdigit() else 0
@@ -579,8 +637,10 @@ class HistoryScreen(kit.ListScreen):
 
     def enter(self) -> None:
         kit.ListScreen.enter(self)
-        if not self.txs:
-            self.app.vault("history", {"limit": 60}, self._got)
+        self.app.vault("history", {"limit": 60}, self._got)
+
+    def resume(self) -> None:
+        self.app.vault("history", {"limit": 60}, self._got)
 
     def _got(self, ok: bool, data: dict[str, Any]) -> None:
         if ok:

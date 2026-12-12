@@ -173,7 +173,26 @@ static void pa_secure_cmd(PyApp *a, const char *l, const jtok *t) {
 static Helper crx_h = HELPER_INIT;
 static PyApp *crx_owner;
 static int crx_watched;
+static void crx_accept_cb(int ok, const char *raw, void *ctx) {
+	(void)ok;
+	unsigned want_gen = (unsigned)(uintptr_t)ctx;
+	if (crx_h.gen != want_gen || !helper_running(&crx_h)) return;
+	const char *reply = (raw && raw[0] == '{') ? raw : "{\"ok\":false,\"error\":\"vault error\"}";
+	size_t n = strlen(reply);
+	char *buf = malloc(n + 2);
+	if (!buf) return;
+	memcpy(buf, reply, n);
+	buf[n] = '\n', buf[n + 1] = 0;
+	helper_send(&crx_h, buf, n + 1);
+	helper_flush(&crx_h, 200);
+	free(buf);
+}
 static void crx_on_line(char *l) {
+	if (!strncmp(l, "accept ", 7)) {
+		if (!helper_running(&crx_h)) return;
+		vault_req("receive", "accept", l + 7, crx_accept_cb, (void *)(uintptr_t)crx_h.gen);
+		return;
+	}
 	if (!crx_owner || !pa_alive(crx_owner)) return;
 	char *o = NULL;
 	size_t ol = 0, oc = 0;
@@ -232,12 +251,14 @@ static void pa_cashu_rx_start(PyApp *a, const char *l, const jtok *t) {
 		return;
 	}
 	char *argv[8] = {(char *)self_exe, "cashu-receive-serve", port_s, mint, amt_s, pub, creq[0] ? creq : NULL, NULL};
-	if (!helper_start(&crx_h, argv, NULL)) {
+	const char *env[3] = {"ROSSINI_CASHU_RX_PIPE", "1", NULL};
+	if (!helper_start(&crx_h, argv, env)) {
 		crx_owner = NULL;
 		if (crx_want_ap) ownnet_onoff(0), crx_want_ap = 0;
 		pa_send_json(a, "{\"ev\":\"cashu_rx\",\"error\":\"Could not start receive server\"}");
 		return;
 	}
+	crx_h.line_max = 512 * 1024;
 	if (!crx_watched) helper_watch(&crx_h, crx_poll), crx_watched = 1;
 	crx_check_ap();
 }

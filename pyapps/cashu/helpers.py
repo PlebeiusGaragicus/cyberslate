@@ -68,6 +68,45 @@ def group_coins(coins: list[int]) -> list[tuple[int, int]]:
     return sorted(counts.items(), key=lambda kv: kv[0], reverse=True)
 
 
+def nearest_over(have: list[int], target: int) -> int | None:
+    """Smallest exact sum > target achievable with coins in `have` (fast O(denominations) for power-of-2 Cashu coins)."""
+    groups = group_coins(have)
+    if not groups:
+        return None
+    total = sum(d * cnt for d, cnt in groups)
+    if target <= 0:
+        return groups[-1][0]
+    if total <= target:
+        return None
+    # Suffix sums from each group index onward
+    suffix = [0] * (len(groups) + 1)
+    for i in range(len(groups) - 1, -1, -1):
+        suffix[i] = suffix[i + 1] + groups[i][0] * groups[i][1]
+    want = target + 1
+    best: int | None = None
+    cur = 0
+    for i, (d, cnt) in enumerate(groups):
+        need = want - cur
+        if need <= 0:
+            best = cur if best is None or cur < best else best
+            break
+        k = min(cnt, need // d)
+        if k < cnt:
+            cand = cur + (k + 1) * d
+            if best is None or cand < best:
+                best = cand
+        if cur + k * d >= want:
+            cand = cur + k * d
+            if best is None or cand < best:
+                best = cand
+            break
+        if cur + k * d + suffix[i + 1] >= want:
+            cur += k * d
+        else:
+            break
+    return best
+
+
 def tx_summary(tx: dict[str, Any]) -> tuple[str, str]:
     """Return (primary_label, subtitle) for a history entry."""
     amt = int(tx.get("amount", 0))

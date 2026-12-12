@@ -139,6 +139,15 @@ fn account_path(main: bool) -> DerivationPath {
     DerivationPath::from_str(if main { "m/84'/0'/0'" } else { "m/84'/1'/0'" }).expect("path")
 }
 
+fn fmt_account_path(path: &DerivationPath) -> String {
+    let s = path.to_string();
+    if s.starts_with("m/") {
+        s
+    } else {
+        format!("m/{s}")
+    }
+}
+
 pub fn slip132(x: &Xpub) -> String {
     let mut b = x.encode();
     let v: [u8; 4] = if x.network == NetworkKind::Main {
@@ -203,7 +212,7 @@ pub fn derive_account_info(words: &[String], net: &str) -> Result<Value> {
     let acct = master.derive_priv(&secp, &path)?;
     let xpub = Xpub::from_priv(&secp, &acct);
     let zpub = slip132(&xpub);
-    let path_str = path.to_string();
+    let path_str = fmt_account_path(&path);
     let desc = format!("wpkh([{fp}/{}]{xpub}/<0;1>/*)", path_str.trim_start_matches("m/"));
     Ok(json!({
         "net": net,
@@ -243,7 +252,8 @@ pub fn save_testnet_seed(
         nwords: m.word_count(),
         mnemonic: m.to_string(),
         xpub: xpub.to_string(),
-        path: path.to_string(),
+        path: fmt_account_path(&path),
+        last_follow: None,
     });
     Ok(json!({ "id": id, "fingerprint": fp, "net": "test" }))
 }
@@ -262,10 +272,34 @@ pub fn add_watch_xpub(secrets: &mut SecretState, label: &str, xpub_str: &str) ->
         net: net.to_string(),
         fingerprint: fp.clone(),
         xpub: xpub.to_string(),
-        path: account_path(main).to_string(),
+        path: fmt_account_path(&account_path(main)),
         last_follow: None,
     });
     Ok(json!({ "id": id, "fingerprint": fp, "net": net }))
+}
+
+pub fn follow_list_json(f: &FollowCache) -> Value {
+    json!({
+        "at": f.at,
+        "balance": f.balance,
+        "pending": f.pending,
+        "used_count": f.used.len(),
+        "next": f.next,
+        "next_index": f.next_index,
+    })
+}
+
+pub fn follow_summary_json(f: &FollowCache) -> Value {
+    json!({
+        "at": f.at,
+        "balance": f.balance,
+        "pending": f.pending,
+        "used_count": f.used.len(),
+        "used": f.used,
+        "next": f.next,
+        "next_index": f.next_index,
+        "explorer": f.explorer,
+    })
 }
 
 pub fn list_items(secrets: &SecretState) -> Value {
@@ -280,6 +314,7 @@ pub fn list_items(secrets: &SecretState) -> Value {
             "nwords": s.nwords,
             "xpub": s.xpub,
             "path": s.path,
+            "followed": s.last_follow.as_ref().map(follow_list_json),
         }));
     }
     for w in &secrets.watch_xpubs {
@@ -291,12 +326,7 @@ pub fn list_items(secrets: &SecretState) -> Value {
             "fp": w.fingerprint,
             "xpub": w.xpub,
             "path": w.path,
-            "followed": w.last_follow.as_ref().map(|f| json!({
-                "at": f.at,
-                "balance": f.balance,
-                "pending": f.pending,
-                "next": f.next,
-            })),
+            "followed": w.last_follow.as_ref().map(follow_list_json),
         }));
     }
     json!({ "items": items })
@@ -375,12 +405,19 @@ pub fn derive_addresses(
     count: u32,
 ) -> Result<Value> {
     let count = count.min(50);
-    let (xpub, net, _, _) = find_item_xpub(secrets, id)?;
+    let (xpub, net, _, path) = find_item_xpub(secrets, id)?;
     let main = net == "main";
+    let base = if path.starts_with("m/") {
+        path
+    } else {
+        format!("m/{path}")
+    };
     let mut addrs = Vec::with_capacity(count as usize);
     for i in from..from.saturating_add(count) {
         addrs.push(json!({
+            "chain": chain,
             "i": i,
+            "path": format!("{base}/{chain}/{i}"),
             "address": derive_addr(&xpub, main, chain, i)?,
         }));
     }
@@ -417,6 +454,7 @@ pub async fn follow_item(secrets: &mut SecretState, id: &str) -> Result<FollowCa
     let mut pending: i64 = 0;
     let mut used = Vec::new();
     let mut next_recv = String::new();
+    let mut next_recv_index: u32 = 0;
 
     for (chain, gap_limit) in [(0u32, 20u32), (1u32, 10u32)] {
         let mut gap = 0u32;
@@ -460,6 +498,7 @@ pub async fn follow_item(secrets: &mut SecretState, id: &str) -> Result<FollowCa
             } else {
                 if chain == 0 && next_recv.is_empty() {
                     next_recv = addr;
+                    next_recv_index = i;
                 }
                 gap += 1;
             }
@@ -468,6 +507,7 @@ pub async fn follow_item(secrets: &mut SecretState, id: &str) -> Result<FollowCa
     }
     if next_recv.is_empty() {
         next_recv = derive_addr(&xpub, main, 0, 0)?;
+        next_recv_index = 0;
     }
 
     let now = SystemTime::now()
@@ -480,8 +520,12 @@ pub async fn follow_item(secrets: &mut SecretState, id: &str) -> Result<FollowCa
         pending,
         used,
         next: next_recv,
+        next_index: next_recv_index,
         explorer,
     };
+    if let Some(s) = secrets.testnet_seeds.iter_mut().find(|s| s.id == id) {
+        s.last_follow = Some(cache.clone());
+    }
     if let Some(w) = secrets.watch_xpubs.iter_mut().find(|w| w.id == id) {
         w.last_follow = Some(cache.clone());
     }

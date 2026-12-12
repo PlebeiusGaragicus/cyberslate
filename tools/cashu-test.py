@@ -173,8 +173,53 @@ def test_real_vault_ipc(vault_bin: str) -> None:
         # Receive role can ONLY call accept
         check("receive role refused on status", not call("receive", "status")["ok"])
 
+        # Real-vault Seeds schema parity: save testnet seed, list, addresses, check, finals/finish
+        r_chk = call("app", "seeds_check", {"words": test_words})
+        check("real vault seeds_check succeeds", r_chk["ok"] and r_chk["result"]["valid"] is True)
+        r_save = call("trusted", "seeds_save_testnet", {"label": "Test1", "net": "test", "words": test_words})
+        check("trusted seeds_save_testnet saves testnet seed", r_save["ok"] and r_save["result"]["net"] == "test")
+        sid = r_save["result"]["id"]
+        r_list = call("app", "seeds_list")
+        check("seeds_list returns saved seed with followed field",
+              r_list["ok"] and len(r_list["result"]["items"]) == 1 and "followed" in r_list["result"]["items"][0])
+        r_addr = call("app", "seeds_addresses", {"id": sid, "chain": 0, "from": 0, "count": 2})
+        check("seeds_addresses returns chain/i/path/address",
+              r_addr["ok"] and r_addr["result"]["addresses"][0]["path"] == "m/84'/1'/0'/0/0"
+              and r_addr["result"]["addresses"][0]["i"] == 0
+              and r_addr["result"]["addresses"][0]["chain"] == 0)
+        r_fin = call("trusted", "seeds_generate_ephemeral", {"mode": "finals", "words": test_words[:11]})
+        check("seeds_generate_ephemeral finals returns 128 choices",
+              r_fin["ok"] and len(r_fin["result"]["finals"]) == 128 and "about" in r_fin["result"]["finals"])
+        r_end = call("trusted", "seeds_generate_ephemeral", {"mode": "finish", "words": test_words[:11], "pick": "about", "net": "test"})
+        check("seeds_generate_ephemeral finish returns 12 words",
+              r_end["ok"] and len(r_end["result"]["words"]) == 12 and r_end["result"]["saved"] is False)
+
         p.stdin.close()
         p.wait(timeout=5)
+
+        # Active idle auto-lock test: vault locks and wipes wallet.redb without any IPC traffic
+        p2 = subprocess.Popen(
+            [vault_bin, "--dir", vdir, "--work", wdir],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=dict(env, CS_VAULT_IDLE_SECS="1"),
+        )
+        assert p2.stdin and p2.stdout
+        p2.stdin.write(json.dumps({"id": 1, "role": "trusted", "cmd": "unlock", "args": {"passphrase_words": pw}}) + "\n")
+        p2.stdin.flush()
+        u2 = json.loads(p2.stdout.readline())
+        check("idle-test unlock succeeds", u2["ok"] and not u2["result"]["locked"])
+        check("wallet.redb exists while unlocked", os.path.exists(f"{wdir}/wallet.redb"))
+        time.sleep(1.4)
+        check("active idle auto-lock wipes wallet.redb without new IPC", not os.path.exists(f"{wdir}/wallet.redb"))
+        p2.stdin.write(json.dumps({"id": 2, "role": "app", "cmd": "status", "args": {}}) + "\n")
+        p2.stdin.flush()
+        st2 = json.loads(p2.stdout.readline())
+        check("status after idle auto-lock reports locked=true", st2["ok"] and st2["result"]["locked"] is True)
+        p2.stdin.close()
+        p2.wait(timeout=5)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

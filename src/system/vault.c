@@ -11,6 +11,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,13 +34,18 @@ int draw_qr_box(double x, double y, double size, const char *text, int invert) {
 		return -1;
 	int n = qrcodegen_getSize(qr);
 	int quiet = 4;
-	double cell = size / (n + 2 * quiet);
+	int m = px(size) / (n + 2 * quiet); /* whole device pixels per module */
+	if (m < 1) return -2;
+	int side = m * n;
+	int dx = (int)(X(x + size / 2.0) - side / 2.0);
+	int dy = (int)(Y(y + size / 2.0) - side / 2.0);
+	double d = m / U;
+	double q = quiet * m / U;
 	int bg = invert ? BLACK : WHITE, fg = invert ? WHITE : BLACK;
-	fill_rect(x, y, size, size, bg);
-	double ox = x + quiet * cell, oy = y + quiet * cell;
+	fill_rect(ux(dx) - q, uy(dy) - q, side / U + 2 * q, side / U + 2 * q, bg);
 	for (int r = 0; r < n; r++)
 		for (int c = 0; c < n; c++)
-			if (qrcodegen_getModule(qr, c, r)) fill_rect(ox + c * cell, oy + r * cell, cell + 0.35, cell + 0.35, fg);
+			if (qrcodegen_getModule(qr, c, r)) fill_rect(ux(dx + c * m), uy(dy + r * m), d, d, fg);
 	return 0;
 }
 
@@ -193,7 +199,7 @@ static int vault_start(void) {
 }
 
 unsigned long vault_req(const char *role, const char *cmd, const char *args_json, vault_cb cb, void *ctx) {
-	if (!role || !cmd || (strcmp(role, "app") && strcmp(role, "trusted"))) {
+	if (!role || !cmd || (strcmp(role, "app") && strcmp(role, "trusted") && strcmp(role, "receive"))) {
 		if (cb) cb(0, "{\"error\":\"invalid vault role\"}", ctx);
 		return 0;
 	}
@@ -220,21 +226,44 @@ unsigned long vault_req(const char *role, const char *cmd, const char *args_json
 	return id;
 }
 
+static int sleep_lock_done;
+static void sleep_lock_cb(int ok, const char *l, void *ctx) {
+	(void)ok, (void)l, (void)ctx;
+	sleep_lock_done = 1;
+}
+
+static int vault_lock_sync(int timeout_ms) {
+	if (!helper_running(&vh)) return 1;
+	sleep_lock_done = 0;
+	unsigned long id = vault_req("trusted", "lock", "{}", sleep_lock_cb, NULL);
+	if (!id) {
+		const char *msg = "{\"id\":0,\"role\":\"trusted\",\"cmd\":\"lock\",\"args\":{}}\n";
+		helper_send(&vh, msg, strlen(msg));
+		helper_flush(&vh, timeout_ms);
+		return 0;
+	}
+	helper_flush(&vh, timeout_ms / 2);
+	double end = now_ms() + timeout_ms;
+	while (!sleep_lock_done && helper_running(&vh) && vh.rfd >= 0 && now_ms() < end) {
+		int left = (int)(end - now_ms());
+		if (left < 1) break;
+		struct pollfd p = {vh.rfd, POLLIN, 0};
+		if (poll(&p, 1, left > 50 ? 50 : left) > 0) vault_poll();
+	}
+	return sleep_lock_done;
+}
+
 void vault_on_sleep(void) {
 	ui_pop_secure();
 	if (helper_running(&vh)) {
-		const char *msg = "{\"id\":0,\"role\":\"trusted\",\"cmd\":\"lock\",\"args\":{}}\n";
-		helper_send(&vh, msg, strlen(msg));
-		helper_flush(&vh, 300);
-		logm("vault: locked before sleep");
+		int ack = vault_lock_sync(600);
+		logm("vault: locked before sleep (%s)", ack ? "ack" : "timeout");
 	}
 }
 
 void vault_shutdown(void) {
 	if (helper_running(&vh)) {
-		const char *msg = "{\"id\":0,\"role\":\"trusted\",\"cmd\":\"lock\",\"args\":{}}\n";
-		helper_send(&vh, msg, strlen(msg));
-		helper_flush(&vh, 200);
+		(void)vault_lock_sync(400);
 		helper_stop(&vh);
 	}
 	vqn = 0;

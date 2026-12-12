@@ -44,7 +44,8 @@ use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
 use crate::state::{
-    CachedMint, InboxEntry, LockPubkey, PublicState, SecretState, SentRecord, P2PK_POOL_AHEAD,
+    hash_secret, CachedMint, InboxEntry, LockPubkey, PublicState, SecretState, SentRecord,
+    P2PK_POOL_AHEAD,
 };
 
 pub const MAX_RECEIVE_BYTES: usize = 65_536;
@@ -252,7 +253,12 @@ pub fn check_locked_offline(
         bail!("vault has no registered lock keys");
     }
 
-    // Existing secrets in locked inbox (+ unlocked wallet proofs if available).
+    // Existing secrets in locked inbox (+ claimed secret hashes + unlocked wallet proofs if available).
+    let claimed_hashes: HashSet<&str> = public
+        .claimed_secret_hashes
+        .iter()
+        .map(|s| s.as_str())
+        .collect();
     let mut seen: HashSet<String> = HashSet::new();
     for item in &public.inbox {
         for s in &item.secrets {
@@ -271,7 +277,8 @@ pub fn check_locked_offline(
 
     for p in &proofs {
         let sec_str = p.secret.to_string();
-        if !seen.insert(sec_str.clone()) {
+        let sec_hash = hash_secret(&sec_str);
+        if claimed_hashes.contains(sec_hash.as_str()) || !seen.insert(sec_str.clone()) {
             bail!("these coins were already received (replay)");
         }
         batch_secrets.push(sec_str);
@@ -752,7 +759,8 @@ impl UnlockedWallet {
         let p2pk_keys = self.p2pk_signing_keys(secrets.next_p2pk_index)?;
         let mut claimed_sats = 0u64;
         let mut remaining = Vec::new();
-        for entry in public.inbox.drain(..) {
+        let inbox = std::mem::take(&mut public.inbox);
+        for entry in inbox {
             if let Some(mf) = mint_filter {
                 if entry.mint_url != mf {
                     remaining.push(entry);
@@ -773,9 +781,15 @@ impl UnlockedWallet {
             match w.receive(&entry.token, opts).await {
                 Ok(n) => {
                     claimed_sats = claimed_sats.saturating_add(u64::from(n));
+                    for sec in &entry.secrets {
+                        public.record_claimed_secret(sec);
+                    }
                 }
                 Err(e) if e.to_string().to_lowercase().contains("spent") => {
-                    // Already claimed — drop from inbox.
+                    // Already claimed — drop from inbox and block future offline replays.
+                    for sec in &entry.secrets {
+                        public.record_claimed_secret(sec);
+                    }
                 }
                 Err(_) => {
                     remaining.push(entry);
@@ -956,6 +970,7 @@ impl UnlockedWallet {
         mint_url: &str,
         token: &str,
         secrets: &SecretState,
+        public: &mut PublicState,
     ) -> Result<Value> {
         let w = self.wallet_for(mint_url).await?;
         let p2pk_keys = self.p2pk_signing_keys(secrets.next_p2pk_index)?;
@@ -963,7 +978,24 @@ impl UnlockedWallet {
             p2pk_signing_keys: p2pk_keys,
             ..Default::default()
         };
-        let n = w.receive(token.trim().trim_start_matches("cashu:"), opts).await?;
+        let clean = token.trim().trim_start_matches("cashu:");
+        let n = w.receive(clean, opts).await?;
+        if let Ok(tok) = Token::from_str(clean) {
+            if let Ok(mu) = tok.mint_url() {
+                if let Some(cached) = public.mints.get(&mu.to_string()).cloned() {
+                    if let Ok(proofs) = tok.proofs(&cached.keysets) {
+                        for p in proofs {
+                            if matches!(
+                                SpendingConditions::try_from(&p.secret),
+                                Ok(SpendingConditions::P2PKConditions { .. })
+                            ) {
+                                public.record_claimed_secret(&p.secret.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Ok(json!({ "received": u64::from(n) }))
     }
 

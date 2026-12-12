@@ -110,16 +110,32 @@ async fn main() -> Result<()> {
     }
 
     let mut srv = protocol::VaultServer::new(data_dir, work_dir)?;
-    while let Ok(Some(line)) = lines.next_line().await {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
+    loop {
+        let next_line = if let Some(wait) = srv.time_until_idle_lock() {
+            tokio::select! {
+                line = lines.next_line() => line,
+                _ = tokio::time::sleep(wait) => {
+                    srv.check_idle_lock();
+                    continue;
+                }
+            }
+        } else {
+            lines.next_line().await
+        };
+        match next_line {
+            Ok(Some(line)) => {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let resp = srv.handle_line(trimmed).await;
+                let mut s = serde_json::to_string(&resp)?;
+                s.push('\n');
+                stdout.write_all(s.as_bytes()).await?;
+                stdout.flush().await?;
+            }
+            _ => break,
         }
-        let resp = srv.handle_line(trimmed).await;
-        let mut s = serde_json::to_string(&resp)?;
-        s.push('\n');
-        stdout.write_all(s.as_bytes()).await?;
-        stdout.flush().await?;
     }
     srv.lock_now()?;
     Ok(())

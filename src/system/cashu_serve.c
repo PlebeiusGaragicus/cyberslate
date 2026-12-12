@@ -70,12 +70,51 @@ static int find_vault(char *out, size_t n) {
 	return -1;
 }
 
-/* Parent side of httpd_loop_privsep: pass raw body straight to `rossini-vault` over pipes (zero /tmp files). */
+/* Parent side of httpd_loop_privsep: route validated body through the single persistent
+ * `rossini-vault` daemon via `pyapp.c` pipe (zero split-brain, zero /tmp files); falls back to
+ * a one-shot `rossini-vault` only when invoked standalone without ROSSINI_CASHU_RX_PIPE=1. */
 static size_t priv_accept(char *body, size_t n, char *out, size_t on) {
 	out[0] = 0;
 	if (!n || n > MAX_BODY) {
 		snprintf(out, on, "{\"ok\":false,\"error\":\"payment body empty or too large\"}");
 		return strlen(out);
+	}
+	const char *pipe_mode = getenv("ROSSINI_CASHU_RX_PIPE");
+	if (pipe_mode && pipe_mode[0] == '1') {
+		char *msg = NULL;
+		size_t ml = 0, mc = 0;
+		const char *pre = "accept {\"payload\":";
+		const char *suf = "}\n";
+		json_put(&msg, &ml, &mc, pre, strlen(pre));
+		json_quote(&msg, &ml, &mc, body, n);
+		json_put(&msg, &ml, &mc, suf, strlen(suf));
+		if (!msg) {
+			snprintf(out, on, "{\"ok\":false,\"error\":\"out of memory\"}");
+			return strlen(out);
+		}
+		size_t off = 0;
+		while (off < ml) {
+			ssize_t w = write(1, msg + off, ml - off);
+			if (w < 0 && errno == EINTR) continue;
+			if (w <= 0) break;
+			off += (size_t)w;
+		}
+		free(msg);
+		if (off < ml) {
+			snprintf(out, on, "{\"ok\":false,\"error\":\"vault pipe write failed\"}");
+			return strlen(out);
+		}
+		size_t got = 0;
+		while (got < on - 1) {
+			char ch = 0;
+			ssize_t r = read(0, &ch, 1);
+			if (r < 0 && errno == EINTR) continue;
+			if (r <= 0) break;
+			if (ch == '\n') break;
+			out[got++] = ch;
+		}
+		out[got] = 0;
+		return got;
 	}
 	char bin[700];
 	if (find_vault(bin, sizeof(bin)) != 0) {
@@ -154,8 +193,8 @@ static int take_body(const char *body, size_t n, long *got, char *why, size_t wn
 	*got = 0, why[0] = 0;
 	char out[4096] = "";
 	httpd_priv_call(body, n, out, sizeof(out));
-	jtok t[128];
-	int c = json_parse(out, strlen(out), t, 128);
+	jtok t[256];
+	int c = json_parse(out, strlen(out), t, 256);
 	if (c > 0 && t[0].type == J_OBJ) {
 		int okk = json_get(out, t, 0, "ok");
 		int res = json_get(out, t, 0, "result");

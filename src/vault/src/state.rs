@@ -11,6 +11,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::Result;
+use bitcoin::hashes::{sha256, Hash};
 use cdk::nuts::{KeySetInfo, Keys};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -69,6 +70,10 @@ pub struct PublicState {
     pub mints: BTreeMap<String, CachedMint>,
     pub lock_pubkeys: Vec<LockPubkey>,
     pub inbox: Vec<InboxEntry>,
+    /// SHA-256 hex digests of previously claimed proof secrets so replayed tokens
+    /// are rejected offline even after claiming and while the vault is locked.
+    #[serde(default)]
+    pub claimed_secret_hashes: Vec<String>,
 }
 
 impl Default for PublicState {
@@ -81,8 +86,13 @@ impl Default for PublicState {
             mints: BTreeMap::new(),
             lock_pubkeys: Vec::new(),
             inbox: Vec::new(),
+            claimed_secret_hashes: Vec::new(),
         }
     }
+}
+
+pub fn hash_secret(secret: &str) -> String {
+    hex::encode(sha256::Hash::hash(secret.as_bytes()))
 }
 
 impl PublicState {
@@ -109,9 +119,16 @@ impl PublicState {
             .map(|e| e.amount)
             .sum()
     }
+
+    pub fn record_claimed_secret(&mut self, secret: &str) {
+        let h = hash_secret(secret);
+        if !self.claimed_secret_hashes.iter().any(|x| x == &h) {
+            self.claimed_secret_hashes.push(h);
+        }
+    }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct SentRecord {
     pub timestamp: u64,
     pub mint_url: String,
@@ -132,6 +149,9 @@ pub struct StoredSeed {
     pub mnemonic: String,
     pub xpub: String,
     pub path: String,
+    #[serde(default)]
+    #[zeroize(skip)]
+    pub last_follow: Option<FollowCache>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -150,6 +170,8 @@ pub struct FollowCache {
     pub pending: i64,
     pub used: Vec<FollowAddress>,
     pub next: String,
+    #[serde(default)]
+    pub next_index: u32,
     pub explorer: String,
 }
 
@@ -172,7 +194,6 @@ pub struct SecretState {
     pub backup_verified: bool,
     pub advisory_cap_sats: u64,
     pub next_p2pk_index: u32,
-    #[zeroize(skip)]
     pub sent: Vec<SentRecord>,
     pub testnet_seeds: Vec<StoredSeed>,
     #[zeroize(skip)]

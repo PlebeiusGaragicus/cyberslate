@@ -68,10 +68,10 @@ class SeedsScreen(kit.ListScreen):
         kind = "Testnet seed" if item.get("kind") == "seed" else "Watch-only xpub"
         net = "Mainnet" if item.get("net") == "main" else "Testnet"
         fp = str(item.get("fp", ""))
-        conf = item.get("confirmed")
+        followed = item.get("followed") if isinstance(item.get("followed"), dict) else None
         d.text_box(SEMI, 13, MARGIN, y + 14, DW - 2 * MARGIN - 250, 34, LEFT, BLACK, label)
-        if conf is not None:
-            d.text_box(BOLD, 12, DW - MARGIN - 240, y + 14, 240, 34, RIGHT, BLACK, f"{fmt_sats(int(conf))} sat")
+        if followed is not None and followed.get("balance") is not None:
+            d.text_box(BOLD, 12, DW - MARGIN - 240, y + 14, 240, 34, RIGHT, BLACK, f"{fmt_sats(int(followed['balance']))} sat")
         d.text_box(SANS, 9.5, MARGIN, y + 50, DW - 2 * MARGIN, 24, LEFT, DARK, f"{kind} · {net}")
         d.text_box(MONO, 9, MARGIN, y + 76, DW - 2 * MARGIN, 24, LEFT, GRAY, f"FP {fp} · {item.get('path', '')}")
         d.hline(MARGIN, DW - MARGIN, y + h - 1, 1, LIGHT)
@@ -107,8 +107,17 @@ class SeedDetailScreen(kit.KitScreen):
         self.status = ""
         self.busy = False
 
+    def _followed(self) -> dict[str, Any] | None:
+        f = self.item.get("followed")
+        return f if isinstance(f, dict) else None
+
     def enter(self) -> None:
-        idx = int(self.item.get("next_receive", 0))
+        f = self._followed()
+        if f and f.get("next"):
+            self.next_addr = str(f["next"])
+            self.app.redraw(RD_FAST)
+            return
+        idx = int(f.get("next_index", 0)) if f else 0
 
         def got(ok: bool, data: dict[str, Any]) -> None:
             if ok:
@@ -129,12 +138,19 @@ class SeedDetailScreen(kit.KitScreen):
                    f"{kind} · FP {self.item.get('fp', '')} · {self.item.get('path', '')}")
         y += 34
 
-        conf = int(self.item.get("confirmed", 0))
-        unconf = int(self.item.get("unconfirmed", 0))
-        utxos = int(self.item.get("utxos", 0))
+        f = self._followed()
+        bal = int(f.get("balance", 0)) if f else 0
+        pend = int(f.get("pending", 0)) if f else 0
+        used_n = int(f.get("used_count", 0)) if f else 0
+        next_idx = int(f.get("next_index", 0)) if f else 0
         d.round_frame(MARGIN, y, DW - 2 * MARGIN, 96, 14, 2, BLACK)
-        d.text_box(BOLD, 22, MARGIN + 20, y + 10, DW - 2 * MARGIN - 200, 48, LEFT, BLACK, f"{fmt_sats(conf)} sat")
-        sub = f"{utxos} UTXO{'s' if utxos != 1 else ''}" + (f" · +{fmt_sats(unconf)} pending" if unconf else "")
+        d.text_box(BOLD, 22, MARGIN + 20, y + 10, DW - 2 * MARGIN - 200, 48, LEFT, BLACK,
+                   f"{fmt_sats(bal)} sat" if f is not None else "Not checked")
+        if f is not None:
+            p_str = (f" · +{fmt_sats(pend)} pending" if pend > 0 else f" · {fmt_sats(pend)} pending" if pend < 0 else "")
+            sub = f"{used_n} used addr{'s' if used_n != 1 else ''}{p_str}"
+        else:
+            sub = "Tap Follow to check mempool.space"
         d.text_box(SANS, 9.5, MARGIN + 20, y + 58, DW - 2 * MARGIN - 200, 28, LEFT, DARK, sub)
         d.small_button(HOT_FOLLOW if not self.busy else 0, DW - MARGIN - 150, y + 22, 130, 52,
                        "Checking…" if self.busy else "Follow")
@@ -146,7 +162,7 @@ class SeedDetailScreen(kit.KitScreen):
             d.qr((DW - qsz) / 2, y, qsz, f"bitcoin:{self.next_addr}")
             y += qsz + 10
             d.text_box(SANS, 9, MARGIN, y, DW - 2 * MARGIN, 24, CENTRE, GRAY,
-                       f"Next receive address (#{int(self.item.get('next_receive', 0))})")
+                       f"Next receive address (#{next_idx})")
             y += 24
             d.text_box(MONO, 9, MARGIN, y, DW - 2 * MARGIN, 28, CENTRE, BLACK, self.next_addr)
             y += 38
@@ -171,9 +187,11 @@ class SeedDetailScreen(kit.KitScreen):
             def done(ok: bool, data: dict[str, Any]) -> None:
                 self.busy = False
                 if ok:
-                    self.item.update(data)
+                    self.item["followed"] = dict(data)
+                    if data.get("next"):
+                        self.next_addr = str(data["next"])
                     self.status = "Balance updated"
-                    self.enter()
+                    self.app.redraw(RD_FAST)
                 else:
                     self.status = str(data.get("error", "Follow failed"))
                     self.app.redraw(RD_FAST)

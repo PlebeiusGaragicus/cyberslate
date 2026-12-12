@@ -17,6 +17,7 @@ use bip39::Mnemonic;
 use cdk::nuts::ProofsMethods;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use zeroize::Zeroizing;
 
 use crate::crypto::{
     backoff_secs, create_vault, normalize_passphrase, open_vault, secure_wipe_file,
@@ -102,12 +103,23 @@ impl VaultServer {
         self.unlocked.is_some()
     }
 
-    fn check_idle_lock(&mut self) {
+    pub fn time_until_idle_lock(&self) -> Option<Duration> {
+        if self.idle_timeout.is_zero() {
+            return None;
+        }
+        self.unlocked
+            .as_ref()
+            .map(|s| self.idle_timeout.saturating_sub(s.last_activity.elapsed()))
+    }
+
+    pub fn check_idle_lock(&mut self) -> bool {
         if let Some(ref s) = self.unlocked {
-            if self.idle_timeout.as_secs() > 0 && s.last_activity.elapsed() >= self.idle_timeout {
+            if !self.idle_timeout.is_zero() && s.last_activity.elapsed() >= self.idle_timeout {
                 let _ = self.lock_now();
+                return true;
             }
         }
+        false
     }
 
     fn save_public(&self) -> Result<()> {
@@ -122,7 +134,7 @@ impl VaultServer {
                 secrets: sess.secrets.clone(),
                 redb_bytes,
             };
-            let pt = serde_json::to_vec(&bundle)?;
+            let pt = Zeroizing::new(serde_json::to_vec(&bundle)?);
             let blob = sess.enc.seal(&pt)?;
             write_atomic_0600(&vp, &blob)?;
         }
@@ -276,7 +288,7 @@ impl VaultServer {
                 let extra = req.args.get("passphrase_extra").and_then(|v| v.as_str());
                 let pass = normalize_passphrase(&pass_words, extra, true)?;
 
-                let wallet_mnemonic = if req.cmd == "restore_init" {
+                let wallet_mnemonic = Zeroizing::new(if req.cmd == "restore_init" {
                     let seed_words = Self::words_arg(&req.args, "seed_words")?;
                     let m = seeds::parse_mnemonic(&seed_words)?;
                     m.to_string()
@@ -288,14 +300,14 @@ impl VaultServer {
                     seeds::parse_mnemonic(&sw)?.to_string()
                 } else {
                     Mnemonic::generate(12)?.to_string()
-                };
+                });
 
-                let mut secrets = SecretState::new(wallet_mnemonic.clone());
+                let mut secrets = SecretState::new((*wallet_mnemonic).clone());
                 if req.cmd == "restore_init" {
                     secrets.backup_verified = true;
                 }
-                let m = Mnemonic::parse(&wallet_mnemonic)?;
-                let seed_bytes = m.to_seed_normalized("");
+                let m = Mnemonic::parse(wallet_mnemonic.as_str())?;
+                let seed_bytes = Zeroizing::new(m.to_seed_normalized(""));
                 self.public = PublicState::default();
                 if secrets.backup_verified {
                     self.public.wipe_after = DEFAULT_WIPE_AFTER_VERIFIED;
@@ -309,7 +321,7 @@ impl VaultServer {
                     secrets: secrets.clone(),
                     redb_bytes,
                 };
-                let pt = serde_json::to_vec(&bundle)?;
+                let pt = Zeroizing::new(serde_json::to_vec(&bundle)?);
                 let (enc, blob) = create_vault(&pass, &pt)?;
                 write_atomic_0600(&self.vault_path(), &blob)?;
                 self.save_public()?;
@@ -563,7 +575,10 @@ impl VaultServer {
                 let mint = Self::str_arg(&req.args, "mint")?;
                 let token = Self::str_arg(&req.args, "token")?;
                 let s = self.unlocked.as_ref().unwrap();
-                let r = s.wallet.receive_online(mint, token, &s.secrets).await?;
+                let r = s
+                    .wallet
+                    .receive_online(mint, token, &s.secrets, &mut self.public)
+                    .await?;
                 persist = true;
                 r
             }
@@ -612,7 +627,7 @@ impl VaultServer {
                 let s = self.unlocked.as_mut().unwrap();
                 let cache = seeds::follow_item(&mut s.secrets, id).await?;
                 persist = true;
-                serde_json::to_value(&cache)?
+                seeds::follow_summary_json(&cache)
             }
             "seeds_delete" => {
                 let id = Self::str_arg(&req.args, "id")?;
