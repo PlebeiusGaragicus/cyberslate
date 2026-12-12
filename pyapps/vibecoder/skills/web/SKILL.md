@@ -37,7 +37,10 @@ class Home(kit.KitScreen):
 - `r.ok`, `r.status`, `r.text`, `r.json()`, `r.data` (bytes), `r.error` (why it failed).
 - POST: `self.app.https(url, done, method="POST", body={"a": 1})` (a dict is sent as JSON); `headers={"Name": "value"}`.
 - Always draw a state the user can read while it loads and when it fails, and keep the last good answer in a file in
-  `self.app.data` so the app shows something with no network.
+  `self.app.data` so the app shows something with no network. When you have cached data to show, schedule the initial
+  refresh with `self.app.after_frame(self.fetch)` in `enter()` so the first frame draws before any network call or
+  module import (`import web`, `import urllib.parse`, `from html.parser import HTMLParser` inside the functions that use
+  them, not at top level).
 - Use only APIs that need no key. The app has no way to keep a secret, and you must not put one in the code.
 - Don't fetch more often than the data changes (once when the app opens; again on a Refresh button).
 - An app that reads a site's articles (a blog, news, press releases, essays) doesn't parse them itself: skill

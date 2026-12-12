@@ -17,8 +17,7 @@ from slate import (
     BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN,
     RIGHT, SANS, SEMI, WHITE, Draw, Ev,
 )
-
-import voiceover
+from typing import Any
 
 W = DW - 2 * MARGIN
 GLYPH_H = 7 * 12.0 + 24
@@ -63,7 +62,7 @@ class Stage(kit.KitScreen):
 
     def stage_reset(self) -> None:
         self.voice: "dict[str, str]" = {}
-        self.vos: "dict[str, voiceover.VoiceOver]" = {}
+        self.vos: "dict[str, Any]" = {}
         self.view: "dict | None" = None
         self.speaking = ""
         self.gen = 0
@@ -106,7 +105,8 @@ class Stage(kit.KitScreen):
 
     # ---- voices ----
 
-    def vo(self, who: str) -> voiceover.VoiceOver:
+    def vo(self, who: str) -> Any:
+        import voiceover
         v = self.voice.get(who, voiceover.VOICE)
         if v not in self.vos:
             self.vos[v] = voiceover.VoiceOver(self.app, v)

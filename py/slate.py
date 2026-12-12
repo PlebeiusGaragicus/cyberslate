@@ -352,7 +352,8 @@ class Screen:
 
     draw(d)    draw the whole screen from the screen's state, every time it is asked. Change nothing in it.
     event(e)   an input (an Ev): change the state, then self.app.redraw() to be drawn again.
-    enter()    once, when the screen opens: set up its state here (not in __init__).
+    enter()    once, when the screen opens: set up its state here (not in __init__). Keep it fast: draw cached data
+               first and defer network sync or heavy scans with self.app.after_frame(fn).
     resume()   the screen above it closed and this one shows again.    leave(): it is closing.
     tick()     about once a second while it is on top, if `ticks = True` (a clock; a fetch to wait for).
     Open one with app.push(Cls, *args) (args go to __init__(self, app, *args)); close it with app.pop()."""
@@ -748,6 +749,8 @@ class App:
         self._tick_at = 0.0
         self._input_at = -1e12  # (the last touch, key or typing: idle_for())
         self._timers = []       # (when, fn): after()'s, not yet due
+        self._post_frame = []   # [fn]: after_frame()'s, waiting for the next frame flush
+        self._post_due = []     # (when, fn): after_frame()'s armed after a frame flushed (non-busy)
         self._layer = None      # (fn, cs): the layer to send once the input waiting is read
         self._inks = []         # [(pts, t, g, clip)]: fast additive A2 finger-ink segments to send on flush
         self._inbuf = b""
@@ -898,7 +901,17 @@ class App:
         """How many lines d.text_wrap would use for S at width W."""
         return self._cached("lines", [[f, pt, w, s]])[0]
 
-    def text_lines_many(self, items): return self._cached("lines", [list(i) for i in items])
+    def text_lines_many(self, items):
+        """Batch text_lines() for [(f, pt, w, s), …] in one IPC round-trip and cache every result."""
+        return self._cached("lines", [list(i) for i in items])
+
+    def text_w_many(self, items):
+        """Batch text_w() for [(f, pt, s), …] in one IPC round-trip and cache every result."""
+        return self._cached("text_w", [list(i) for i in items])
+
+    def fit_text_many(self, items):
+        """Batch fit_text() for [(f, pt, w, s), …] in one IPC round-trip and cache every result."""
+        return self._cached("fit", [list(i) for i in items])
     def line_h(self, f: int, pt: float) -> float:
         """A line's height in that font and size."""
         return self._cached("line_h", [[f, pt]])[0]
@@ -1763,6 +1776,23 @@ class App:
         self._timers.append((time.monotonic() + max(0.0, float(seconds)), fn))
         self._busy += 1
 
+    def after_frame(self, fn: "Callable[[], None]") -> None:
+        """Run FN() once shortly after the next frame flushes to the display, while the app is still visible and not
+        closing or sleeping. Does not keep a closed app alive (unlike after()). Call in enter() to defer network sync,
+        remote refreshes, or non-essential scans until after the first frame is on screen."""
+        if self.sleeping or self._closing:
+            return
+        self._post_frame.append(fn)
+
+    def _run_post_frame(self):
+        now = time.monotonic()
+        due = [t for t in self._post_due if t[0] <= now]
+        if not due: return
+        self._post_due = [t for t in self._post_due if t[0] > now]
+        for _, fn in sorted(due, key=lambda t: t[0]):
+            if self.visible and not self._closing and not self.sleeping:
+                fn()
+
     def _run_timers(self):
         now = time.monotonic()
         due = [t for t in self._timers if t[0] <= now]
@@ -1954,6 +1984,8 @@ class App:
         elif ev == "close":
             if "text" in d: self.text = d["text"]   # (the editor's text as it closed: kept by the screens' leave)
             self.visible = False
+            self._post_frame = []
+            self._post_due = []
             while self.stack: self.stack.pop().leave()
             if self._call: self._send({"c": "call_end"})   # (a call ends with its app)
             if self._play: self.play_stop()                # (audio playback always stops on exit to Apps)
@@ -1995,6 +2027,11 @@ class App:
                 sys.stdout.flush()
                 self._send({"c": "exit"})
                 raise SystemExit(0)
+            if self._post_frame:
+                when = time.monotonic() + 0.02
+                for fn in self._post_frame:
+                    self._post_due.append((when, fn))
+                self._post_frame = []
         elif self._layer:
             fn, cs, wait = self._layer
             self._layer = None
@@ -2046,6 +2083,9 @@ class App:
             if self._timers:   # (after()'s: the loop wakes for the next one, in front or not)
                 due = max(0.0, min(t[0] for t in self._timers) - now)
                 wait = due if wait is None else min(wait, due)
+            if self._post_due:
+                due = max(0.0, min(t[0] for t in self._post_due) - now)
+                wait = due if wait is None else min(wait, due)
             d = self._read(wait)
             if d is None:
                 log("rossini closed the pipe: exit")
@@ -2053,6 +2093,7 @@ class App:
             try:
                 if d: self._dispatch(d)
                 if self._timers: self._run_timers()
+                if self._post_due: self._run_post_frame()
                 if d and self._waiting():
                     continue   # (more input waiting: drawn once it's all read, as C screens draw once a batch)
                 self._flush()

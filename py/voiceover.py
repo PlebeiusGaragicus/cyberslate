@@ -10,7 +10,6 @@ once the first is here, and the player waits at a passage whose audio is still c
 What was fetched stays when a lesson is left or a later passage fails (Wi-Fi, the Studio): next time only the rest is
 asked for. Without the grant, Wi-Fi or headphones the lesson goes on silent, its words on the screen.
 """
-import hashlib
 import json
 import os
 import time
@@ -40,6 +39,7 @@ class VoiceOver:
         self._err_at = 0.0
 
     def path(self, text: str) -> str:
+        import hashlib
         h = hashlib.sha1(("%s\n%s" % (self.voice, text)).encode()).hexdigest()[:16]
         return os.path.join(self.dir, "%s-%s.mp3" % (self.voice.replace(":", "_"), h))
 

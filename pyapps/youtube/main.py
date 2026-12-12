@@ -15,12 +15,10 @@ kept when it stops: Download again goes on from them), .dl/ID.cover.jpg, ID.m4a 
 """
 import json
 import os
-import threading
 import time
 from typing import Any, Callable
 
 import kit
-import m4a
 import slate
 import yt
 from slate import (BLACK, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, PALE, RD_FAST, SANS, SEMI, WHITE,
@@ -284,8 +282,10 @@ class Downloads:
         def step(frac: float) -> None: d.got = int(frac * 1000)
 
         def work() -> None:
+            import m4a
             try: res["ms"] = m4a.remux([p for _, _, p in self.pieces(d)], out, d.title, d.channel, d.title, cover, chaps, step)
             except (OSError, ValueError) as ex: res["err"] = str(ex)
+        import threading
         th = threading.Thread(target=work, daemon=True)
         th.start()
         t0 = time.monotonic()

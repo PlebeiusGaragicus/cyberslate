@@ -626,12 +626,11 @@ class Home(kit.KitScreen):
         self.page = 0
 
     def _deferred_sync(self) -> None:
-        if self.app.visible and not getattr(self.app, "_closing", False):
-            self.app.builder.sync_remote()
+        self.app.builder.sync_remote()
 
     def enter(self) -> None:
         if not self.app.preview:
-            self.app.after(0.05, self._deferred_sync)
+            self.app.after_frame(self._deferred_sync)
 
     def shelves(self) -> "list[dict]":
         return self.app.shelves()
@@ -968,7 +967,7 @@ class Home(kit.KitScreen):
     def resume(self) -> None:
         self.app.file_inbox()
         if not self.app.preview:
-            self.app.after(0.05, self._deferred_sync)
+            self.app.after_frame(self._deferred_sync)
         self.app.redraw(RD_FLASH)
 
 

@@ -26,17 +26,12 @@ import json
 import os
 import random
 import re
-import threading
 import time
 from typing import Any, Callable, NamedTuple, TypedDict
 
 import kit
 import slate
 from slate import BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, PALE, SANS, SEMI, WHITE, Draw, Ev
-
-import scene
-import sceneplay
-import voiceover as vo
 
 MASTERED = 5                                               # right in a row: a skill is mastered
 CAP_H = 170.0                                              # a lesson's caption strip (its narration's words)
@@ -136,6 +131,7 @@ class App(kit.App):
 def lesson_voice(app: "slate.App") -> str:
     """The voice that reads the app's lessons (its setting `voice`): an id; "" for none. ("1" and "0" are handled for
     older settings files where the voice setting was a switch.)"""
+    import voiceover as vo
     v = getattr(app.settings, "voice", "") if app.settings is not None else ""
     return vo.VOICE if v in ("", "1") else "" if v in (kit.NO_VOICE, "0") else v
 
@@ -292,6 +288,8 @@ def run_scene(code: str, box, on_done=None, keep: "str | None" = None):
     """CODE made into a scene in a thread (its frames appear in sc.frames as they are made; sc.done once all are).
     KEEP: a folder where the frames are kept once made, and read from the next time (a lesson builds in ~2 s on the
     Kindle and reads from cache in well under one)."""
+    import threading
+    import scene
     aspect = box[3] / box[2]
     sc = scene.Scene(aspect=aspect)
     sc.done, sc.ms, sc.kept = False, 0.0, False
@@ -316,6 +314,7 @@ def run_scene(code: str, box, on_done=None, keep: "str | None" = None):
 
 def keep_frames(frames, folder: str, path: str) -> None:
     """FRAMES kept at PATH; the folder trimmed to the newest KEEP_SCENES (a lesson changed, or the engine: old keys)."""
+    import scene
     try:
         os.makedirs(folder, exist_ok=True)
         scene.save_frames(frames, path)
@@ -337,11 +336,13 @@ class SolutionScreen(kit.KitScreen):
         self.label = ""
         if still is None: self.start()
         else:
+            import scene, sceneplay
             self.sc = scene.Scene(aspect=BOX[3] / BOX[2]).run(self.code)
             self.pb = sceneplay.Playback(app, BOX)
             self.pb.show(self.sc.frames[min(still if still >= 0 else len(self.sc.frames) - 1, len(self.sc.frames) - 1)])
 
     def start(self) -> None:
+        import sceneplay
         self.sc = run_scene(self.code, BOX)
         self.taken, self.label = 0, ""
         self.pb = sceneplay.Playback(self.app, BOX, None, on_pause=self.paused if self.hints else None, more=self.feed)
@@ -374,7 +375,9 @@ class SolutionScreen(kit.KitScreen):
         d.clear(WHITE)
         title = self.hint_title if self.hints else self.how_title
         d.header(title, None if self.pb.playing or not self.label else self.label, HOT_HINT)
-        if self.pb.current is not None: scene.draw_frame(d, self.pb.current, BOX, only=self.pb.take_only())
+        if self.pb.current is not None:
+            import scene
+            scene.draw_frame(d, self.pb.current, BOX, only=self.pb.take_only())
 
     def tap(self, hot: int, e: Ev) -> None:
         if hot != HOT_HINT: return
@@ -472,7 +475,9 @@ class LessonsScreen(kit.ListScreen):
             x = MARGIN + k * (cw + 20)
             d.round_frame(x, y + 8, cw, self.CARD_H, 22, 2.5, BLACK)
             fr = self.thumb(c)
-            if fr: scene.draw_fit(d, fr, (x + 14, y + 22, cw - 28, 196))
+            if fr:
+                import scene
+                scene.draw_fit(d, fr, (x + 14, y + 22, cw - 28, 196))
             else: d.text_box(SANS, 10, x, y + 22, cw, 196, CENTRE, LIGHT, self.glyph)
             d.hline(x + 14, x + cw - 14, y + 230, 1, PALE)
             ty = d.text_wrap(BOLD, 11, x + 18, y + 242, cw - 36, 2, 0, LEFT, BLACK, c["title"])
@@ -481,7 +486,11 @@ class LessonsScreen(kit.ListScreen):
 
     def thumb(self, c):
         if c["path"] not in self.thumbs:
-            self.thumbs[c["path"]] = scene.frame_from_json(c["thumb"]) if c["thumb"] else None
+            if c["thumb"]:
+                import scene
+                self.thumbs[c["path"]] = scene.frame_from_json(c["thumb"])
+            else:
+                self.thumbs[c["path"]] = None
         return self.thumbs[c["path"]]
 
     def draw_empty(self, d: Draw) -> None:
@@ -503,6 +512,8 @@ class LessonScreen(kit.KitScreen):
     read; STILL: frame STILL as a picture, made at once (the guide's and the shots')."""
 
     def __init__(self, app: "slate.App", c: Card, code: "str | None" = None, still: "int | None" = None):
+        import sceneplay
+        import voiceover as vo
         super().__init__(app)
         self.c = c
         if code is None:
@@ -514,6 +525,7 @@ class LessonScreen(kit.KitScreen):
         if still is None:
             self.sc = run_scene(code, BOX_CAP, on_done=lambda sc: app.after(0, self.made), keep=os.path.join(app.data, "scenes"))
         else:
+            import scene
             self.sc = scene.Scene(aspect=BOX_CAP[3] / BOX_CAP[2]).run(code)
             self.state = "done"
             self.pb.show(self.sc.frames[min(still if still >= 0 else len(self.sc.frames) - 1, len(self.sc.frames) - 1)])
@@ -533,6 +545,7 @@ class LessonScreen(kit.KitScreen):
 
     def keep_card(self) -> None:   # (an asked lesson's card: its last picture, kept beside it)
         if not self.c.get("mine") or not self.sc.frames: return
+        import scene
         try:
             with open(self.c["path"][:-3] + ".json", "w") as f:
                 json.dump({"thumb": scene.frame_json(self.sc.frames[-1], 2), "secs": round(sum(0.2 + x.hold for x in self.sc.frames))}, f)
@@ -569,6 +582,7 @@ class LessonScreen(kit.KitScreen):
         d.header(self.c["title"], right, HOT_HINT)
         fr = self.pb.current
         if fr is not None:
+            import scene, sceneplay
             scene.draw_frame(d, fr, BOX_CAP, only=self.pb.take_only())
             sceneplay.draw_caption(d, fr, CAP)
         elif self.state in ("making", "voice"):
@@ -633,10 +647,12 @@ def explain(app: "slate.App", q: str, model: str, system: str, progress: Callabl
         box = {"sc": None}
 
         def run():
+            import scene
             sc = scene.Scene(aspect=1.0)
             try: sc.run(code)
             except Exception as e: sc.errors.append("the scene stopped: %s" % e)
             box["sc"] = sc
+        import threading
         threading.Thread(target=run, daemon=True).start()
 
         def wait():

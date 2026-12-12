@@ -20,9 +20,6 @@ from helpers import (
     load_selected_mint, nearest_over, pick_coins, save_selected_mint, short_hex,
     short_mint, tx_summary,
 )
-from mints import MintsScreen
-from receive import ReceiveScreen
-from seeds_ui import SeedsScreen
 
 # Home hot IDs
 HOT_LOCK = 10
@@ -396,14 +393,17 @@ class HomeScreen(kit.KitScreen):
         elif hot == HOT_SEED_GEN:
             self.app.secure("seeds_gen", {})
         elif hot == HOT_RECEIVE:
+            from receive import ReceiveScreen
             self.app.push(ReceiveScreen, cur_url, self.locked)
         elif hot == HOT_SEND:
             self.app.push(SendScreen, self.mints, self.mint_idx)
         elif hot == HOT_COINS:
             self.app.push(CoinsScreen, cur_url)
         elif hot == HOT_MINTS:
+            from mints import MintsScreen
             self.app.push(MintsScreen)
         elif hot == HOT_SEEDS:
+            from seeds_ui import SeedsScreen
             self.app.push(SeedsScreen)
         elif hot == HOT_ALL_HIST:
             self.app.push(HistoryScreen, self.history)
@@ -1087,13 +1087,25 @@ class CashuApp(kit.App):
     last_tidy_at: float = 0.0
     links = {
         "send": SendScreen,
-        "receive": ReceiveScreen,
         "coins": CoinsScreen,
-        "mints": MintsScreen,
-        "seeds": SeedsScreen,
         "history": HistoryScreen,
         "settings": VaultSettingsScreen,
     }
+
+
+def goto_receive(a: CashuApp, *args: Any) -> None:
+    from receive import ReceiveScreen
+    a.push(ReceiveScreen, *args)
+
+
+def goto_mints(a: CashuApp, *args: Any) -> None:
+    from mints import MintsScreen
+    a.push(MintsScreen, *args)
+
+
+def goto_seeds(a: CashuApp, *args: Any) -> None:
+    from seeds_ui import SeedsScreen
+    a.push(SeedsScreen, *args)
 
 
 app = CashuApp()

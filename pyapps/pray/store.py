@@ -9,7 +9,6 @@ All data stays on the Kindle under app.data/:
 import json
 import os
 import time
-import uuid
 from typing import TypedDict
 
 import personas
@@ -179,6 +178,7 @@ class PrayStore:
             "You are a warm, attentive contemplative companion grounded in %s. "
             "Listen deeply, ask gentle questions, and help the user find clarity and compassion." % clean_trad
         )
+        import uuid
         new_id = pid or ("custom-" + uuid.uuid4().hex[:10])
         entry: personas.Persona = {
             "id": new_id,
@@ -229,6 +229,7 @@ class PrayStore:
         practice_min: int = 0,
     ) -> Sitting:
         now = time.time()
+        import uuid
         sid = "sit-%d-%s" % (int(now), uuid.uuid4().hex[:6])
         return {
             "id": sid,
@@ -295,9 +296,63 @@ class PrayStore:
 
     def count_by_persona(self) -> "dict[str, int]":
         counts: "dict[str, int]" = {}
-        for s in self.list_sittings():
-            pid = str(s.get("persona_id") or "")
-            counts[pid] = counts.get(pid, 0) + 1
+        if not os.path.isdir(self.sess_dir):
+            if self.preview:
+                for d in PREVIEW_SITTINGS:
+                    pid = str(d.get("persona_id") or "")
+                    counts[pid] = counts.get(pid, 0) + 1
+            return counts
+        idx_path = os.path.join(self.root, ".sittings_index.json")
+        cached: "dict[str, dict]" = {}
+        try:
+            with open(idx_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and raw.get("v") == 1 and isinstance(raw.get("items"), dict):
+                cached = raw["items"]
+        except (OSError, ValueError):
+            cached = {}
+        new_cache: "dict[str, dict]" = {}
+        dirty = False
+        any_real = False
+        for ent in os.scandir(self.sess_dir):
+            if not ent.name.endswith(".json") or not ent.is_file():
+                continue
+            try:
+                st = ent.stat()
+            except OSError:
+                continue
+            sz, mt = st.st_size, int(st.st_mtime_ns)
+            rec = cached.get(ent.name)
+            if isinstance(rec, dict) and rec.get("sz") == sz and rec.get("mt") == mt:
+                pid = str(rec.get("pid") or "")
+                has_msg = bool(rec.get("ok"))
+                new_cache[ent.name] = rec
+            else:
+                pid, has_msg = "", False
+                try:
+                    with open(ent.path, "r", encoding="utf-8") as f:
+                        d = json.load(f)
+                    if isinstance(d, dict) and d.get("id") and d.get("messages"):
+                        pid = str(d.get("persona_id") or "")
+                        has_msg = True
+                except Exception:
+                    pass
+                new_cache[ent.name] = {"sz": sz, "mt": mt, "pid": pid, "ok": has_msg}
+                dirty = True
+            if has_msg:
+                any_real = True
+                counts[pid] = counts.get(pid, 0) + 1
+        if (dirty or len(new_cache) != len(cached)) and not self.preview:
+            try:
+                with open(idx_path + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump({"v": 1, "items": new_cache}, f, separators=(",", ":"))
+                os.replace(idx_path + ".tmp", idx_path)
+            except OSError:
+                pass
+        if not any_real and self.preview:
+            for d in PREVIEW_SITTINGS:
+                pid = str(d.get("persona_id") or "")
+                counts[pid] = counts.get(pid, 0) + 1
         return counts
 
     def delete_sitting(self, sid: str) -> bool:

@@ -20,11 +20,9 @@ anew: a server may ban an address after a few), server (5xx), error.
 3. What it learned is applied to the list at the end, under the store's lock, on the file as it is then: an item
    changed here while the sync ran keeps its change (each result names the dirty number it saw).
 """
-import calendar
 import os
 import re
 import time
-import xml.etree.ElementTree as ET
 
 from store import PRI_KEYS, today
 
@@ -129,6 +127,7 @@ def local_ymd(params, v):
     if len(v) < 8 or not v[:8].isdigit(): return ""
     if v.endswith("Z") and len(v) >= 15:
         try:
+            import calendar
             t = calendar.timegm(time.strptime(v[:15], "%Y%m%dT%H%M%S"))
             return time.strftime("%Y-%m-%d", time.localtime(t))
         except ValueError: return ""
@@ -262,6 +261,7 @@ def strip_etag(e):
 def parse_multistatus(xml):
     """[(href, etag, raw, fields)] of the responses with calendar data that holds a VTODO."""
     out = []
+    import xml.etree.ElementTree as ET
     try: root = ET.fromstring(xml)
     except ET.ParseError: return None
     local = lambda tag: tag.rsplit("}", 1)[-1]

@@ -15,16 +15,12 @@ screen draws as a ring on its tile.
 """
 import json
 import os
-import shutil
 import time
 from typing import Any, Literal, TypedDict
 
 import agentkit
 import slate
 from slate import CheckResult, FrameSummary
-
-import assets
-import tools
 
 REPAIRS: int = 3            # how often a failed check goes back to the model after it stopped
 MAX_ROUNDS: int = 60        # requests in one turn at most (each tool call is a round)
@@ -213,7 +209,7 @@ class Build:
     owner: Any                      # the VibeCode app (main.py)
     s: BuildState
     turn: "agentkit.Turn | None"    # the model's turn, while one runs
-    space: tools.Space              # what the agent's file tools see
+    space: Any                      # what the agent's file tools see (tools.Space)
     conv: agentkit.Conversation
     said: str                       # the model's words since its last tool call (kept as a "say" step when it goes on)
     saved_at: float                 # when the state file was last written (time.monotonic())
@@ -222,11 +218,12 @@ class Build:
     pics_left: int                  # pictures of its screens this build may still show the model
     capped: bool                    # the harness ended the turn (it went on too long after a check passed)
     system: str                     # the agent's instructions for this build (agentkit's rule: the same for the life of a chat)
-    assets: "assets.Assets"         # what it fetched from the web into the app (its tool `download`)
+    assets: Any                     # what it fetched from the web into the app (assets.Assets)
     web: agentkit.Tools             # web_search and web_fetch (agentkit.web_tools)
     waiting: float                  # waiting for Wi-Fi since then (time.monotonic()); 0: not waiting
 
     def __init__(self, owner: Any, state: BuildState) -> None:
+        import assets, tools
         self.owner, self.s, self.turn, self.said, self.saved_at = owner, state, None, "", 0.0
         self.good, self.after_ok, self.capped, self.waiting = None, 0, False, 0.0
         self.pics_left = PICS
@@ -298,6 +295,7 @@ class Build:
         s = self.s
         os.makedirs(self.code(), exist_ok=True)
         if s["change"]:
+            import shutil
             shutil.rmtree(self.before(), ignore_errors=True)
             shutil.copytree(self.code(), self.before(), ignore=shutil.ignore_patterns("__pycache__", ".*"))
         elif not os.path.exists(self.code("app.json")):
@@ -321,6 +319,7 @@ class Build:
         self.ask()
 
     def tool_set(self) -> agentkit.Tools:
+        import tools
         sp, specs = self.space, tools.specs()
         fns = {"read": sp.read, "write": sp.write, "edit": sp.edit, "ls": sp.ls, "grep": sp.grep, "find": sp.find}
         ts: agentkit.Tools = {n: (specs[n], fns[n]) for n in fns}
@@ -349,6 +348,7 @@ class Build:
 
     # ---- check ----
     def tool_check(self, inp: dict[str, Any]) -> Any:
+        import tools
         if not os.path.isfile(self.code("main.py")): raise tools.ToolError("There is no /app/main.py yet: write it first.")
         taps: list[tuple[float, float]] = []
         for t in inp.get("taps") or []:
@@ -400,6 +400,7 @@ class Build:
     def files(self) -> dict[str, bytes]:
         """The app's files now (its code and manifest: no dotfile, no __pycache__; not what it fetched from the web,
         which is kept whatever happens to the code), by their path in its folder."""
+        import tools
         out: dict[str, bytes] = {}
         for root, dirs, names in os.walk(self.code()):
             dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
@@ -534,6 +535,7 @@ class Build:
 
     def undo(self) -> None:
         """The app's files as they were before this request (a change that went wrong, or that isn't liked)."""
+        import shutil
         for n in os.listdir(self.code()):
             if n.startswith(".") or n == "__pycache__": continue
             p = self.code(n)
@@ -547,6 +549,7 @@ class Build:
 
     def delete_app(self) -> None:
         """A new app that was never finished: its folder and this record gone."""
+        import shutil
         shutil.rmtree(self.code(), ignore_errors=True)
         shutil.rmtree(self.dir(), ignore_errors=True)
         try: os.unlink(self.state_path())
@@ -603,6 +606,7 @@ def install(app_id: str) -> None:
     """The store's app APP_ID copied to the vibe-coded apps as it is (its code, its manifest, its icon; not its
     picture): a tile on the home screen's second page (the vibe-coded apps', after the Vibe code app) the next time it shows. An app of that id already there is left."""
     if installed(app_id): return
+    import shutil
     shutil.copytree(os.path.join(STORE_DIR, app_id), app_dir(app_id), dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__", ".*", "shot.png"))
     p = os.path.join(app_dir(app_id), "app.json")   # (the store's own lines aren't the installed app's)

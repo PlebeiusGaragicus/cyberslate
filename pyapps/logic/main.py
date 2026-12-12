@@ -18,8 +18,6 @@ import os
 import kit
 from slate import BLACK, BOLD, CENTRE, DARK, DW, GRAY, LEFT, MARGIN, SANS, SEMI, Draw, Ev
 
-import ask
-import board
 import skills
 import study
 import voiceover as vo
@@ -48,7 +46,11 @@ class Problem(study.ProblemScreen):
     def box_h(self) -> float:
         """The argument's box: its lines, the cards, the conclusion."""
         a, p, w = self.app, self.p, DW - 2 * MARGIN - 2 * PAD
-        h = sum(a.text_lines(SANS, PT, w, l) * a.line_h(SANS, PT) + 8 for l in p.lines)
+        reqs = [(SANS, PT, w, l) for l in p.lines]
+        if p.so: reqs.append((BOLD, PT, w - (64 if p.so_label else 0), p.so))
+        if reqs: a.text_lines_many(reqs)
+        lh = a.line_h(SANS, PT)
+        h = sum(a.text_lines(SANS, PT, w, l) * lh + 8 for l in p.lines)
         if p.cards: h += CARD_H + 20
         if p.so: h += (18 if p.lines else 0) + a.text_lines(BOLD, PT, w - (64 if p.so_label else 0), p.so) * a.line_h(BOLD, PT)
         return h + 2 * PAD - (8 if p.lines and not p.so and not p.cards else 0)
@@ -95,9 +97,11 @@ class Problem(study.ProblemScreen):
                 d.text_box(SEMI, 13, x, y, cw, 120, CENTRE, BLACK, c)
                 d.hot(HOT_CHOICE0 + i, x, y, cw, 120, 22)
             return
+        counts = a.text_lines_many([(SEMI, 11, w - 2 * PAD, c) for c in cs]) if cs else []
+        clh = a.line_h(SEMI, 11)
         for i, c in enumerate(cs):   # (a row each: a choice may be a whole sentence, on two lines)
-            n = a.text_lines(SEMI, 11, w - 2 * PAD, c)
-            h = 72.0 if n <= 1 else 72.0 + (n - 1) * a.line_h(SEMI, 11)
+            n = counts[i]
+            h = 72.0 if n <= 1 else 72.0 + (n - 1) * clh
             d.round_frame(MARGIN, y, w, h, 20, 2.5, BLACK)
             if n <= 1: d.text_box(SEMI, 11, MARGIN + PAD, y, w - 2 * PAD, h, LEFT, BLACK, c)
             else: d.text_wrap(SEMI, 11, MARGIN + PAD, y + 16, w - 2 * PAD, 0, 0, LEFT, BLACK, c)
@@ -124,6 +128,7 @@ class Solution(study.SolutionScreen):
     how_title = "Why"
 
     def __init__(self, app: "LogicApp", p: "skills.Problem", hints: bool, still: "int | None" = None):
+        import board
         super().__init__(app, board.solution_code(p), hints, still)
         self.p = p
 
@@ -140,7 +145,9 @@ class Ask(study.AskScreen):
                 "Why isn't correlation causation?"]
     lesson = Lesson
 
-    def system(self) -> str: return ask.system()
+    def system(self) -> str:
+        import ask
+        return ask.system()
 
     def enter(self) -> None:
         study.AskScreen.enter(self)

@@ -13,7 +13,6 @@ Data (app.data): ID.mp3, the tour's sound copied there (the player plays only wh
 """
 import json
 import os
-import shutil
 import time
 
 import kit
@@ -68,8 +67,9 @@ class Home(kit.KitScreen):
             d.text_box(SEMI, 10, MARGIN, y + 6, DW - 2 * MARGIN, 30, LEFT, GRAY, "COMING")
             y += 44
             x = MARGIN
-            for p in coming:   # outlined, grey, not buttons: nothing to tap yet
-                pw = a.text_w(SANS, 10, p) + 36
+            ws = a.text_w_many([(SANS, 10, p) for p in coming])
+            for p, tw_p in zip(coming, ws):   # outlined, grey, not buttons: nothing to tap yet
+                pw = tw_p + 36
                 if x + pw > DW - MARGIN: x, y = MARGIN, y + 60
                 d.round_frame(x, y, pw, 48, 24, 2, LIGHT)
                 d.text_box(SANS, 10, x, y, pw, 48, CENTRE, GRAY, p)
@@ -176,6 +176,7 @@ class Demo(kit.App):
         dst = os.path.join(self.data, t["id"] + ".mp3")
         try:
             if not os.path.isfile(dst) or os.path.getsize(dst) != os.path.getsize(src) or os.path.getmtime(dst) < os.path.getmtime(src):
+                import shutil
                 shutil.copyfile(src, dst + ".part"); os.replace(dst + ".part", dst)
         except OSError as e:
             log("demo: the sound wasn't copied: %s" % e); return ""

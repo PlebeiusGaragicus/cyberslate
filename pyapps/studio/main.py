@@ -16,8 +16,8 @@ Data (app.data): overview.json, the last answer.
 """
 import json
 import os
+import re
 import time
-import urllib.parse
 from typing import Any, TypedDict
 
 import kit
@@ -25,6 +25,7 @@ from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGH
                    Draw, Ev, log)
 
 DEFAULT_STUDIO: str = "https://api.abvstudio.net"
+_URL_ORIGIN_RE = re.compile(r"^(https?)://([^/?#]+)")
 HOT_TAB0: int = 20           # the tabs: HOT_TAB0 Queue, HOT_TAB0 + 1 System
 HOT_REFRESH: int = 30
 TABS: "list[str]" = ["Queue", "System"]
@@ -193,8 +194,8 @@ class StudioApp(kit.App):
             except Exception: u = ""
             if not u: continue
             if key == "STUDIO_URL": return u.rstrip("/")
-            p = urllib.parse.urlsplit(u)
-            if p.scheme in ("http", "https") and p.netloc: return "%s://%s" % (p.scheme, p.netloc)
+            m = _URL_ORIGIN_RE.match(u)
+            if m: return "%s://%s" % (m.group(1), m.group(2))
         return DEFAULT_STUDIO
 
     def ask(self) -> None:
@@ -301,7 +302,11 @@ class Home(kit.KitScreen):
 
     def tick(self) -> None: self.app.net_tick()
 
-    def enter(self) -> None: self.app.ask()
+    def enter(self) -> None:
+        if self.app.ov is not None:
+            self.app.after_frame(self.app.ask)
+        else:
+            self.app.ask()
 
     def draw(self, d: Draw) -> None:
         a = self.app

@@ -23,7 +23,6 @@ import math
 import os
 import time
 
-import caldav
 import kit
 import slate
 import store as storemod
@@ -112,7 +111,7 @@ class List(kit.ListScreen):
         a.load()
         st = a.sync_status().get("status")
         a.sync_state(False, a.arrows())   # (the arrows, as it last went)
-        if sync_url(a) and not a.preview: a.sync_only("todo")   # (as it opens: what the phone changed)
+        if sync_url(a) and not a.preview: a.after_frame(lambda: a.sync_only("todo"))   # (after first frame: what the phone changed)
 
     def resume(self): self.app.load()
 
@@ -497,6 +496,7 @@ def run_sync(a, done):
         return
     S = a.st()
     with S: pass
+    import caldav
     g = caldav.sync(S, url)
     t0 = time.monotonic()
 

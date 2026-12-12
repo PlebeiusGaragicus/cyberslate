@@ -19,8 +19,6 @@ import kit
 import slate
 from slate import BLACK, CENTRE, DARK, DW, GRAY, LEFT, MARGIN, MONO, SANS, SEMI, WHITE, Draw, Ev
 
-import ask
-import scene
 import skills
 import study
 import voiceover as vo
@@ -56,6 +54,7 @@ class Problem(study.ProblemScreen):
         self.ed = "math-%d" % self.seed
         self.app.text = ""
         try:
+            import scene
             self.problem = scene.still(scene.MathTex(*self.p.parts))
             self.choice_frames = [scene.still(scene.MathTex(c)) for c in self.p.choices]
             self.q = scene.still(scene.Tex(self.p.question)) if "$" in self.p.question else None
@@ -70,6 +69,8 @@ class Problem(study.ProblemScreen):
 
     def draw_problem(self, d: Draw, y: float) -> float:
         w = DW - 2 * MARGIN
+        if self.q or self.problem:
+            import scene
         if self.q: scene.draw_fit(d, self.q, (MARGIN, y, w, 44), max_u=70)
         else: d.text_box(SANS, 12, MARGIN, y, w, 44, CENTRE, DARK, self.p.question.replace("$", ""))
         y += 54
@@ -97,6 +98,8 @@ class Problem(study.ProblemScreen):
 
     def draw_choices(self, d, y):
         cw, ch = (DW - 2 * MARGIN - 20) / 2, 150.0
+        if any(self.choice_frames):
+            import scene
         for i, fr in enumerate(self.choice_frames):
             x, yy = MARGIN + (i % 2) * (cw + 20), y + (i // 2) * (ch + 20)
             d.round_frame(x, yy, cw, ch, 22, 3, BLACK)
@@ -222,7 +225,9 @@ class Ask(study.AskScreen):
                 "Why can't we divide by zero?"]
     lesson = Lesson
 
-    def system(self) -> str: return ask.system()
+    def system(self) -> str:
+        import ask
+        return ask.system()
 
 
 class Lessons(study.LessonsScreen):

@@ -72,8 +72,6 @@ class Home(Screen):
         self._poll_pending: bool = False
 
     def _deferred_sync(self) -> None:
-        if not self.app.visible or getattr(self.app, "_closing", False):
-            return
         try:
             sync = self.app.scenario_sync()
             if self._on_sync_update not in sync._listeners:
@@ -84,7 +82,7 @@ class Home(Screen):
 
     def enter(self) -> None:
         if not self.app.preview:
-            self.app.after(0.05, self._deferred_sync)
+            self.app.after_frame(self._deferred_sync)
 
     def resume(self) -> None:
         self.app._scens_fast = None

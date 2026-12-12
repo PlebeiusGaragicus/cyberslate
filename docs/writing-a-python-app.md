@@ -121,9 +121,13 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   line dashed_line disc ring arc polygon hline text text_box text_wrap header header_n button small_button
   segmented_pill pager progress_bar switch_pill hot hot_plain hot_shape editor`. `text_wrap` returns the y below and
   `text` the x after, measured by rossini's fonts, so a layout comes out as the C one would.
-- **Measures**: `app.text_lines(f, pt, w, s)`, `line_h`, `text_w`, `fit_text`, `date_label`, and `text_lines_many`
-  (one question for many texts). Results are cached. Each new measure is a round trip of about 1 ms on the Kindle, so
-  ask for a whole layout's at once (Quizme's card does).
+- **Measures**: `app.text_lines(f, pt, w, s)`, `line_h`, `text_w`, `fit_text`, `date_label`, and batched
+  `text_lines_many`, `text_w_many`, `fit_text_many` (one IPC question for many texts). Results are cached. Each new
+  measure is a round trip of about 1 ms on the Kindle, so batch a whole layout's at once (or use `ListScreen.measure`).
+  Prefer `d.text_box` over `d.text` when you do not need the ending x: `d.text` measures its string synchronously.
+- **After the first frame**: `app.after_frame(fn)` runs `fn()` once shortly after the next frame flushes to the panel
+  (skipped if the app closes or sleeps, and never holds a closed app alive). Call it in `enter()` to defer network sync,
+  remote refreshes, or secondary directory scans until the first frame is on screen.
 - **Events** (`e`): `type` (`tap`, `swipe`, `hold`, `key`, `type`, `kb`), `hot` (the hotspot id), `x`, `y`, `dir`, `key`.
   While an editor shows, `text` (its text) and `kb` (keyboard up) come with every event.
 - **The editor**: `d.editor(id, x, w, pt, y, bottom, bottom_kb, kb=True)`. A new id opens a fresh one, and a frame
@@ -662,17 +666,48 @@ On the Kindle:
    ID+SCREEN /tmp/h/x.png` over `tools/kssh`, with seed data copied into `/tmp/h/ID/`.
 3. Its log is `/mnt/us/rossini/logs/pyapp-ID.txt`.
 
+## Keeping startup fast
+
+The Kindle Basic's ARM CPU and FUSE flash punish eager imports and uncached scans. Keep first-frame latency under ~100 ms
+from the warm Python by following five habits:
+
+1. **Keep `main.py` top-level imports to the warm set.** The warm Python (`py/zygote.py`) preloads `slate`, `kit`,
+   `agentkit`, `run`, `json`, `math`, `random`, `re`, `struct`, `time`, `traceback`, `datetime`, `textwrap`, `select`,
+   and `typing` once at boot so importing them costs ~0 ms. Import everything else inside the method or screen that uses
+   it:
+   - Heavy stdlib modules: `shutil` (~90 ms on the Basic), `urllib.parse` (~45 ms), `xml.etree.ElementTree`, `hashlib`,
+     `secrets`, `threading`, `subprocess`, `uuid`, `copy`, `html.parser`.
+   - Heavy SDK modules: `scene`, `sceneplay`, `web`, `voiceover`.
+   - Secondary screens and feature modules (editors, settings, sync engines, builders): import inside tap/push/goto
+     handlers so opening the home screen loads only what the home screen draws.
+2. **Draw cached state first, then defer work with `app.after_frame(fn)`.** Never start network syncs (`app.https`,
+   `run_sync`), `app.models()`, or secondary directory scans synchronously in `setup()` or `enter()` before the first
+   frame. Render what is cached on disk, and schedule refreshes with `self.app.after_frame(...)` so `rossini` gets the
+   first frame immediately.
+3. **Cache directory scans in `app.data/.<name>_index.json`.** When a home screen lists a folder of artifacts, scenarios,
+   tracks, or sittings, avoid opening and JSON-parsing every file on every open. Store the summary fields in a dotfile
+   index inside `app.data/` validated per entry on `(st_size, st_mtime_ns)` (falling back to a full scan only for changed
+   or missing entries). Keep index files in `app.data/`, never inside content subdirectories that tests enumerate.
+4. **Batch text measurements and avoid needless redraws.** Prefer `d.text_box` (zero IPC) over `d.text` when you don't
+   use the returned x. Before drawing a loop of cards or list rows, call `app.text_lines_many`, `app.text_w_many`, or
+   `app.fit_text_many` (in `kit.ListScreen`, override `measure(items)`). When a background sync finishes with no actual
+   changes, skip rewriting unchanged JSON files and skip calling `redraw()`.
+5. **Precompile `.pyc` for read-only core apps.** Core `pyapps/ID/` folders are mounted read-only inside app jails, so
+   an app process cannot write `.pyc` files itself. `tools/deploy-rossini.sh` byte-compiles every swapped `.py` file on
+   deploy, and `py/zygote.py` compiles any stale `.pyc` in `py/` and `pyapps/` on boot while root.
+
 ## Costs and limits (measured on the Basic)
 
-- **Opening**: started cold, the first frame comes 0.26–0.40 s after the start for Quizme and Eyeball, 0.3–0.6 s for
-  Journal and 0.6–1.25 s for Photos (its pictures). The first open after a deploy takes ~0.3 s more, while `.pyc` files
-  are written. The interpreter runs from `/mnt/base-us/python3`, the ext4 under `/mnt/us`'s FUSE, which starts in
+- **Opening**: started cold, the first frame comes 0.26–0.40 s after the start for Quizme and Eyeball and 0.3–0.6 s for
+  Journal. The interpreter runs from `/mnt/base-us/python3`, the ext4 under `/mnt/us`'s FUSE, which starts in
   0.12 s instead of 0.28 s. From the warm Python (ready ~1–2 s after rossini starts; it holds 12 MB while it waits):
-  Quizme 32 ms, Journal 98 ms, Photos 0.4–0.56 s.
+  Quizme ~32 ms, Debate ~24 ms Python work, Journal ~98 ms, Academy ~115 ms total to first frame. `deploy-rossini.sh`
+  and `zygote.py` keep `.pyc` compiled so deployed core apps never pay source-compile latency at open.
 - **Speed**: a frame takes 3–17 ms including its measures. A tap is answered within the 400 ms rossini waits.
   Pure-Python loops are slow: 1M steps take 2.9 s, 17× slower than Lua. Per-pixel work doesn't belong in an app; send
   shapes.
-- **Imports**: `traceback` costs 0.4 s and `asyncio` 1.2 s. Import heavy modules where they're used.
+- **Imports**: `shutil` costs ~90 ms, `urllib.parse` ~45 ms, `hashlib` ~21 ms, `traceback` ~400 ms (preloaded in the warm
+  Python), and `asyncio` ~1.2 s. Import heavy modules where they're used.
 - **Line size**: one op line is limited to 16 KB (slate cuts a longer string and logs it), and a measure question to
   40 texts (slate splits).
 - **No ssl module**: the Python has no OpenSSL; `app.https` is the way to the web over TLS.

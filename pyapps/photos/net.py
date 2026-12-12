@@ -14,7 +14,16 @@ ABVStudio's host, and stops after a 401 until a key file changes.
 import json
 import os
 import re
-import urllib.parse
+
+_SAFE_SEG = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _url_quote(s):
+    s = str(s)
+    if _SAFE_SEG.match(s):
+        return s
+    import urllib.parse
+    return urllib.parse.quote(s, safe="")
 
 PARALLEL = 4   # (pictures in flight: each is a process and a TLS handshake, ~0.47 s of CPU on the Kindle's two cores)
 # Thumbnails (grid/): ~THUMB_PX pixels regardless of aspect ratio at JPEG quality THUMB_Q—crisp enough for grid
@@ -45,13 +54,17 @@ class Net:
         self.sizes = {}      # ID: (w, h), what the app knows of a picture's shape (its thumbnail's width: thumb_w)
         self.batch_ok = None # GET thumbs answered (True), or the server hasn't it (False: one picture a request)
         self.more = False
+        self._base = None
 
     def base(self):
+        if self._base is not None:
+            return self._base
         u = self.app.secret_env("photos.env", "PHOTOS_URL")
         if not u:
             s = self.app.secret_env("storytime.env", "STORY_URL")
             if s: u = s[:-len("/storytime")] + "/photos" if s.endswith("/storytime") else s.rstrip("/") + "/photos"
-        return (u or "https://api.abvstudio.net/photos").rstrip("/")
+        self._base = (u or "https://api.abvstudio.net/photos").rstrip("/")
+        return self._base
 
     # ---- direct JSON/file Studio calls (independent of album prefetch queue) ----
     def api_json(self, method, path, cb, body=None, timeout=90):
@@ -82,7 +95,7 @@ class Net:
     def studio_upload(self, data, name, cb):
         """POST /studio/uploads?name=NAME, the picture's bytes as they are: it becomes a take on ABVStudio's canvas
         "From the Kindle" ({"take_id", "project_id", "width", "height"}), to be a reference like any other."""
-        self.api_json("POST", "/studio/uploads?name=%s" % urllib.parse.quote(name[:120], safe=""),
+        self.api_json("POST", "/studio/uploads?name=%s" % _url_quote(name[:120]),
                       lambda ok, d, e, _: cb(ok, d, e), body=bytes(data), timeout=120)
 
     def studio_caps(self, cb):
@@ -100,7 +113,7 @@ class Net:
         self.api_json("GET", "/studio/batches?limit=%d" % limit, done, timeout=25)
 
     def studio_batch(self, bid, cb):
-        self.api_json("GET", "/studio/batches/%s" % urllib.parse.quote(bid, safe=""), lambda ok, d, e, _: cb(ok, d, e), timeout=25)
+        self.api_json("GET", "/studio/batches/%s" % _url_quote(bid), lambda ok, d, e, _: cb(ok, d, e), timeout=25)
 
     def studio_compile(self, payload, cb):
         self.api_json("POST", "/studio/compile", lambda ok, d, e, _: cb(ok, d, e), body=payload, timeout=110)
@@ -118,19 +131,19 @@ class Net:
         self.api_json("POST", "/studio/submit", cb, body=payload, timeout=45)
 
     def studio_cancel_batch(self, bid, include_running, cb):
-        self.api_json("POST", "/studio/batches/%s/cancel" % urllib.parse.quote(bid, safe=""),
+        self.api_json("POST", "/studio/batches/%s/cancel" % _url_quote(bid),
                       lambda ok, d, e, _: cb(ok, d, e), body={"include_running": bool(include_running)}, timeout=30)
 
     def studio_more_batch(self, bid, count, cb):
-        self.api_json("POST", "/studio/batches/%s/more" % urllib.parse.quote(bid, safe=""),
+        self.api_json("POST", "/studio/batches/%s/more" % _url_quote(bid),
                       lambda ok, d, e, _: cb(ok, d, e), body={"count": int(count)}, timeout=45)
 
     def studio_group_more(self, bid, node_id, count, cb):
-        self.api_json("POST", "/studio/batches/%s/groups/%s/more" % (urllib.parse.quote(bid, safe=""), urllib.parse.quote(node_id, safe="")),
+        self.api_json("POST", "/studio/batches/%s/groups/%s/more" % (_url_quote(bid), _url_quote(node_id)),
                       lambda ok, d, e, _: cb(ok, d, e), body={"count": int(count)}, timeout=45)
 
     def studio_add_varieties(self, bid, payload, cb):
-        self.api_json("POST", "/studio/batches/%s/varieties" % urllib.parse.quote(bid, safe=""),
+        self.api_json("POST", "/studio/batches/%s/varieties" % _url_quote(bid),
                       lambda ok, d, e, _: cb(ok, d, e), body=payload or {}, timeout=120)
 
     def studio_recent(self, cb, limit=24):
@@ -141,26 +154,27 @@ class Net:
         self.api_json("GET", "/studio/recent?limit=%d" % limit, done, timeout=25)
 
     def studio_finish(self, tid, payload, cb):
-        self.api_json("POST", "/studio/takes/%s/finish" % urllib.parse.quote(tid, safe=""),
+        self.api_json("POST", "/studio/takes/%s/finish" % _url_quote(tid),
                       lambda ok, d, e, _: cb(ok, d, e), body=payload or {}, timeout=45)
 
     def studio_upscale(self, tid, payload, cb):
-        self.api_json("POST", "/studio/takes/%s/upscale" % urllib.parse.quote(tid, safe=""),
+        self.api_json("POST", "/studio/takes/%s/upscale" % _url_quote(tid),
                       lambda ok, d, e, _: cb(ok, d, e), body=payload or {}, timeout=45)
 
     def studio_star(self, tid, starred, cb):
-        self.api_json("POST", "/studio/takes/%s/star" % urllib.parse.quote(tid, safe=""),
+        self.api_json("POST", "/studio/takes/%s/star" % _url_quote(tid),
                       lambda ok, d, e, _: cb(ok, d, e), body={"starred": bool(starred)}, timeout=20)
 
     def studio_patch_meta(self, tid, payload, cb):
-        self.api_json("PATCH", "/studio/takes/%s/meta" % urllib.parse.quote(tid, safe=""),
+        self.api_json("PATCH", "/studio/takes/%s/meta" % _url_quote(tid),
                       lambda ok, d, e, _: cb(ok, d, e), body=payload, timeout=25)
 
     def studio_info(self, tid, cb):
-        self.api_json("GET", "/studio/takes/%s/info" % urllib.parse.quote(tid, safe=""),
+        self.api_json("GET", "/studio/takes/%s/info" % _url_quote(tid),
                       lambda ok, d, e, _: cb(ok, d, e), timeout=25)
 
     def studio_assets(self, params, cb):
+        import urllib.parse
         qs = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v not in ("", None, 0, False)})
         path = "/studio/assets" + ("?" + qs if qs else "")
         def done(ok, data, err, code):

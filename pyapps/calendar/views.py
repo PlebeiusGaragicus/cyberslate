@@ -112,7 +112,8 @@ class Cal(Screen):
         a.F.read()
         a.cal_load()
         a.sync_state(False, a.arrows())
-        if not a.preview and a.F.cals and (not a.F.have_cache() or time.time() - a.F.synced_at() > 3600): a.sync_only("feeds")
+        if not a.preview and a.F.cals and (not a.F.have_cache() or time.time() - a.F.synced_at() > 3600):
+            a.after_frame(lambda: a.sync_only("feeds"))
 
     def resume(self):
         if self.app.stale_cal and not self.fresh: self.app.cal_load()

@@ -15,7 +15,6 @@ import fcntl
 import json
 import os
 import time
-import uuid
 
 PRI_KEYS = ("asap", "priority", "soon")
 P_DEFAULT = 2
@@ -28,7 +27,9 @@ def is_ymd(s):
     return isinstance(s, str) and len(s) == 10 and s[4] == "-" and s[7] == "-" and (s[:4] + s[5:7] + s[8:]).isdigit()
 
 
-def new_uid(): return str(uuid.uuid4()).upper()
+def new_uid():
+    import uuid
+    return str(uuid.uuid4()).upper()
 
 
 def pri(t): return PRI_KEYS.index(t["priority"]) if t.get("priority") in PRI_KEYS else P_DEFAULT

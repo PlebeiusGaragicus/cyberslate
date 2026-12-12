@@ -17,7 +17,6 @@ calendar:item:N (a to-do), calendar:event:UID (an event's details), calendar:set
 import os
 import time
 
-import events
 import feeds
 import kit
 import slate
@@ -119,11 +118,20 @@ class CalApp(kit.App, todo.TodoMixin):
         return -1 if t == -1 else 1
 
     # ---- events made and changed ----
-    def can_edit(self, e): return events.can_edit(self, e)
-    def edit_event(self, e): self.push(events.Edit, e)
-    def new_event(self, day): self.push(events.Edit, None, events.ymd_at(day))
+    def can_edit(self, e):
+        import events
+        return events.can_edit(self, e)
+
+    def edit_event(self, e):
+        import events
+        self.push(events.Edit, e)
+
+    def new_event(self, day):
+        import events
+        self.push(events.Edit, None, events.ymd_at(day))
 
     def new_event_at(self, t, allday):
+        import events
         self.push(events.Edit, None, events.ymd_at(t), 9 * 60 if allday else events.minute_of(t), allday)
 
 
@@ -172,7 +180,9 @@ def run_sync(a, done):
     def fin(which, r):
         res[which] = r
         if which == "feeds" and only != "todo":
-            if r is True: events.fetch_basil(a)
+            if r is True:
+                import events
+                events.fetch_basil(a)
             top = a.top()
             if isinstance(top, views.Cal) and a.visible: a.cal_load(); a.redraw(slate.RD_FAST)
             else: a.stale_cal = True
@@ -241,6 +251,7 @@ def goto_handed(a):
         if not a.items: a.load()
         push(todo.Item, None, it)
         return
+    import events
     ymd = str(it.get("date", ""))[:10] or time.strftime("%Y-%m-%d")
     m = it.get("start_min")
     push(events.Edit, None, ymd, m if isinstance(m, int) and 0 <= m < 1440 else -1, 0, it)

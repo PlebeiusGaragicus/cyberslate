@@ -53,6 +53,7 @@ The slate's rules, which every app follows:
 - Every screen has a way back. `d.header("Title")` draws the top bar with Back in it, and `kit.KitScreen` makes Back work without any code (no swipe goes back on the slate). A screen with no header (a full-screen picture) must be closed some other way: say, a tap anywhere calls `self.app.pop()`.
 - Nothing is deleted or reset by one tap: ask in a popup card with `kit.Confirm.ask` (in the example below).
 - A handler returns quickly. Slow work (the web, an AI) goes through the app's calls that answer later (skills "web", "ai").
+- Keep opening fast: draw cached data on the first frame and defer network fetches or heavy scans with `self.app.after_frame(fn)`; import heavy stdlib (`shutil`, `urllib.parse`, `hashlib`, `html.parser`, `xml.etree`) and extra modules inside the functions that use them rather than at top level; prefer `d.text_box` over `d.text` when you don't need the ending x.
 - A button is `d.button` or `d.small_button`. Something of your own that can be tapped gets `d.hot(id, x, y, w, h, radius)` exactly over its drawn shape.
 </the_slate>
 
@@ -127,7 +128,7 @@ Greys (`g`): BLACK, DARK, GRAY, LIGHT, PALE, WHITE, or any whole number 0 (black
 Fonts (`f`): SANS, SEMI, BOLD, MONO, SERIF, SERIF_I (italic), SERIF_B. Sizes (`pt`): 10–12 small, 12–14 body, 18–28 a heading, 40–70 a big number.
 Constants: DW = 758, DH = 1024, MARGIN = 30 (keep clear at the sides), HEADER_H = 88 (a header's height: start content below it).
 Import what you use by name; every name here can be imported from slate: `from slate import BLACK, DARK, GRAY, LIGHT, PALE, WHITE, DW, DH, MARGIN, HEADER_H, SANS, SEMI, BOLD, MONO, SERIF, LEFT, CENTRE, RIGHT, RD_FAST, RD_FULL, Draw, Ev, Screen`. And `import kit` for kit.App, kit.KitScreen, kit.Confirm.
-On your app class set `id`, `home` (and `sleep`, `settings` if it has them) and write `setup()`; never give any OTHER method or attribute of it one of these names, which are the SDK's own: run, push, pop, close, top, redraw, toast, update, layer, text, data, folder, after, stack, kb, visible, busy, models, hello, depth, goto, started, preview, over.
+On your app class set `id`, `home` (and `sleep`, `settings` if it has them) and write `setup()`; never give any OTHER method or attribute of it one of these names, which are the SDK's own: run, push, pop, close, top, redraw, toast, update, layer, text, data, folder, after, after_frame, stack, kb, visible, busy, models, hello, depth, goto, started, preview, over, text_lines_many, text_w_many, fit_text_many.
 
 Shapes:
 - `d.clear(g)` — the whole screen; the first call of every draw().
@@ -152,7 +153,7 @@ Controls:
 
 Screens (`class X(kit.KitScreen)`): override `enter()`, `draw(d)`, `tap(hot, e)`, and `other(e)` for inputs that aren't taps: `e.type == "swipe"` with `e.dir` "l" "u" "d" (a swipe right does nothing), `e.type == "hold"`, `e.type == "key"` with `e.key` "pageup" | "pagedown". `e.x`, `e.y`: where. `ticks = True` on the class makes `tick()` run about once a second (a clock).
 
-The app (`a = self.app`): `a.push(OtherScreen, arg…)` opens a screen over this one (its `__init__(self, app, arg…)` must call `kit.KitScreen.__init__(self, app)`); `a.pop()` goes back; `a.redraw(RD_FAST)` draws again (RD_FULL: a clean refresh, for a whole new picture); `a.toast("Saved")`; `a.data` the folder for its files; `a.folder` the app's own folder (read-only: main.py and `assets/`); `a.sleeping` True while its sleep face is drawn.
+The app (`a = self.app`): `a.push(OtherScreen, arg…)` opens a screen over this one (its `__init__(self, app, arg…)` must call `kit.KitScreen.__init__(self, app)`); `a.pop()` goes back; `a.redraw(RD_FAST)` draws again (RD_FULL: a clean refresh, for a whole new picture); `a.after_frame(fn)` runs `fn()` right after the first frame is sent (use in `enter()` to defer network refreshes); `a.toast("Saved")`; `a.data` the folder for its files; `a.folder` the app's own folder (read-only: main.py and `assets/`); `a.sleeping` True while its sleep face is drawn.
 </sdk>
 
 <skills>

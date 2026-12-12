@@ -2013,7 +2013,10 @@ class Library(ListScreen):
         self.when, self.site_name = float(d.get("when", 0) or 0), str(d.get("site", ""))
         self.by_url = {p["url"]: p for p in self.posts}
         self.busy, self.note, self.queue, self.waited, self.opening = "", "", [], 0, ""
-        if not self.posts or time.time() - self.when > 6 * 3600: self.refresh()
+        if not self.posts or time.time() - self.when > 6 * 3600:
+            if not self.posts:
+                self.busy = "Looking for articles…"
+            self.app.after_frame(self.refresh)
 
     def resume(self) -> None: self.app.redraw(RD_FAST)
 
@@ -2038,7 +2041,12 @@ class Library(ListScreen):
         return sorted(self.posts, key=lambda p: (p.get("date") or "", p.get("order", 0)), reverse=True)
 
     def measure(self, items: list) -> None:
-        self.app.text_lines_many([[SEMI, 12, DW - 2 * MARGIN - 20, p.get("title") or p["url"]] for p in items])
+        w = DW - 2 * MARGIN - 20
+        reqs = [[SEMI, 12, w, p.get("title") or p["url"]] for p in items]
+        for p in items:
+            if ArticleScreen.progress(self.app, p["url"])["started"]:
+                reqs.append([SANS, 12, w, p.get("title") or p["url"]])
+        self.app.text_lines_many(reqs)
 
     def row_h(self, item: LibraryPost) -> float:
         n = min(3, self.app.text_lines(SEMI, 12, DW - 2 * MARGIN - 20, item.get("title") or item["url"]))

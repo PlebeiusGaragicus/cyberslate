@@ -20,9 +20,7 @@ from slate import (
 )
 
 import personas
-import sitting
 import store
-import timeline
 
 W = DW - 2 * MARGIN
 
@@ -100,6 +98,7 @@ class Home(kit.KitScreen):
         self.app.redraw()
 
     def _build_timeline_pages(self, band_h: float) -> "list[list[dict]]":
+        import timeline
         pages: "list[list[dict]]" = []
         cur: "list[dict]" = []
         used = 0.0
@@ -172,6 +171,8 @@ class Home(kit.KitScreen):
         ch = 246.0                  # 3 rows * 246 + 2 * 16 = 770 px
         img_h = 180.0               # 332 x 180 (~16:9 match for 640x360 portraits)
         lh = a.line_h(BOLD, 9.4)
+        titles = [p["short"] for p in self._cards]
+        line_counts = a.text_lines_many([(BOLD, 9.4, cw - 24, t) for t in titles]) if titles else []
 
         for idx, p in enumerate(self._cards):
             col, row = idx % 2, idx // 2
@@ -203,8 +204,8 @@ class Home(kit.KitScreen):
             bar_y = cy + img_h + 7.0
             bar_h = ch - (img_h + 10.0)
             d.hline(cx + 4, cx + cw - 4, bar_y, 1.2, LIGHT)
-            title = p["short"]
-            n_lines = min(2, max(1, a.text_lines(BOLD, 9.4, cw - 24, title)))
+            title = titles[idx]
+            n_lines = min(2, max(1, line_counts[idx]))
             ty_txt = bar_y + max(3.0, (bar_h - n_lines * lh) / 2.0)
             d.text_wrap(BOLD, 9.4, cx + 12, ty_txt, cw - 24, 2, 0, CENTRE, BLACK, title)
             d.hot_shape(HOT_CARD0 + idx, cx, cy, cw, ch, cx, cy, cw, ch, 18)
@@ -310,12 +311,14 @@ class Home(kit.KitScreen):
         p = self.app.store.get_persona(pid)
         trad_note = ""
         if p is None and pid.startswith("tl:"):
+            import timeline
             found = timeline.find_tradition(pid[3:])
             if found:
                 p = timeline.persona_for_tradition(found[0], found[1])
                 trad_note = found[1]["summary"]
         if p is None:
             p = personas.BUILTINS[0]
+        import sitting
         cls = sitting.SpokenSitting if sit.get("mode") == "spoken" else sitting.QuietSitting
         self.app.push(cls, p, sit, trad_note)
 
@@ -343,6 +346,7 @@ class Home(kit.KitScreen):
             self.app.push(FigureDetail, p, "open", "")
             return
         if HOT_TL0 <= hot < HOT_TL0 + len(self._tl_rows):
+            import timeline
             era, tr = self._tl_rows[hot - HOT_TL0]
             p = timeline.persona_for_tradition(era, tr)
             self.app.push(FigureDetail, p, "learn", tr["summary"])
@@ -496,6 +500,7 @@ class FigureDetail(kit.KitScreen):
             kit.trash_button(d, HOT_DEL_GUIDE, DW - MARGIN - kit.TRASH_W, DH - 24 - kit.TRASH_H)
 
     def _launch(self, spoken: bool) -> None:
+        import sitting
         if self.style == "hall":
             self.app.push(sitting.HallScreen, self.persona, spoken, self.tradition_note)
             return
@@ -529,6 +534,7 @@ class FigureDetail(kit.KitScreen):
                 do_del,
             )
         elif HOT_RECENT0 <= hot < HOT_RECENT0 + len(self._recent):
+            import sitting
             sit = self._recent[hot - HOT_RECENT0]
             cls = sitting.SpokenSitting if sit.get("mode") == "spoken" else sitting.QuietSitting
             self.app.push(cls, self.persona, sit, self.tradition_note)
@@ -683,20 +689,24 @@ class PrayApp(kit.App):
             p = self.store.get_persona(pid) or personas.BUILTINS[0]
             self.push(FigureDetail, p, "open", "")
         elif name.startswith("hall:"):
+            import sitting
             pid = name.split(":", 1)[1]
             p = self.store.get_persona(pid) or personas.BUILTINS[1]
             self.push(sitting.HallScreen, p, False, "", "talk")
         elif name.startswith("practice:"):
+            import sitting
             pid = name.split(":", 1)[1]
             p = self.store.get_persona(pid) or personas.BUILTINS[1]
             self.push(sitting.HallScreen, p, False, "", "practice")
         elif name.startswith("quiet:"):
+            import sitting
             pid = name.split(":", 1)[1]
             p = self.store.get_persona(pid) or personas.BUILTINS[0]
             sits = self.store.list_sittings(p["id"])
             sit = sits[0] if sits else self.store.new_sitting(p, "open", "quiet")
             self.push(sitting.QuietSitting, p, sit, "")
         elif name.startswith("spoken:"):
+            import sitting
             pid = name.split(":", 1)[1]
             p = self.store.get_persona(pid) or personas.BUILTINS[0]
             sits = self.store.list_sittings(p["id"])

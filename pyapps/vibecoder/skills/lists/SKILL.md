@@ -38,7 +38,9 @@ class Notes(kit.ListScreen):
 - Headings between rows: `def section(self, item): return item["day"]` (a heading is drawn where the value changes) and
   `def section_label(self, section): return "…"` for its text.
 - The list is read again at every draw: after changing `self.app.notes`, call `self.app.redraw(RD_FAST)`.
-- Rows of different heights: `row_h` may return a different number for each item.
+- Rows of different heights: `row_h` may return a different number for each item. If `row_h` or `draw_row` calls
+  `text_lines` or `fit_text` on every row, override `def measure(self, items): self.app.text_lines_many(...)` (or
+  `fit_text_many`) so all rows are measured in one round trip instead of one per row.
 - A few fixed rows that fit on one screen need no ListScreen: draw them in a plain `kit.KitScreen`.
 
 More: `kit.ListScreen` in /docs/kit.md. Used in /examples/quizme/main.py.

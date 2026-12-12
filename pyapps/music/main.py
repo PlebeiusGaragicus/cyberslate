@@ -112,24 +112,49 @@ class Music(kit.App):
     def lib_sig(self) -> tuple:
         out = []
         for root, dirs, _ in os.walk(self.lib()):
-            dirs[:] = [x for x in dirs if not x.startswith(".")]
-            try: out.append((root, os.stat(root).st_mtime))
+            dirs[:] = sorted(x for x in dirs if not x.startswith("."))
+            try: out.append((os.path.relpath(root, self.lib()), int(os.stat(root).st_mtime_ns)))
             except OSError: pass
         return tuple(out)
 
     def scan(self) -> None:
-        """The songs under library/ (again), the list's order."""
+        """The songs under library/ (cached in .library_index.json by folder mtimes), in the list's order."""
         os.makedirs(self.lib(), exist_ok=True)
-        t0, found = time.monotonic(), []
+        t0 = time.monotonic()
+        sig = self.lib_sig()
+        idx_path = os.path.join(self.data, ".library_index.json")
+        sig_list = [[r, m] for r, m in sig]
+        try:
+            with open(idx_path, encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and raw.get("v") == 1 and raw.get("sig") == sig_list and isinstance(raw.get("tracks"), list):
+                self.set_tracks(raw["tracks"])
+                self.sig = sig
+                self.queue = [r for r in self.queue if r in self.by_rel]
+                if self.qi >= len(self.queue): self.qi = len(self.queue) - 1
+                log("library: %d songs cached (%.2f s)" % (len(self.tracks), time.monotonic() - t0))
+                return
+        except (OSError, ValueError):
+            pass
+        found = []
+        sig_rows = []
         for root, dirs, files in os.walk(self.lib()):
-            dirs[:] = [x for x in dirs if not x.startswith(".")]
+            dirs[:] = sorted(x for x in dirs if not x.startswith("."))
+            try: sig_rows.append((os.path.relpath(root, self.lib()), int(os.stat(root).st_mtime_ns)))
+            except OSError: pass
             for f in files:
                 if not f.startswith(".") and f.lower().endswith(EXTS):
                     found.append(track_of(os.path.relpath(os.path.join(root, f), self.lib())))
         self.set_tracks(found)
-        self.sig = self.lib_sig()
+        self.sig = tuple(sig_rows)
         self.queue = [r for r in self.queue if r in self.by_rel]
         if self.qi >= len(self.queue): self.qi = len(self.queue) - 1
+        try:
+            with open(idx_path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"v": 1, "sig": [[r, m] for r, m in self.sig], "tracks": self.tracks}, f, ensure_ascii=False, separators=(",", ":"))
+            os.replace(idx_path + ".tmp", idx_path)
+        except OSError:
+            pass
         log("library: %d songs (%.2f s)" % (len(self.tracks), time.monotonic() - t0))
 
     def set_tracks(self, ts: "list[Track]") -> None:

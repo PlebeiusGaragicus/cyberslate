@@ -26,7 +26,6 @@ Data (app.data): contacts.json (the last list: {"at", "contacts": [Contact], "st
 answers each contact, where that was chosen: {id: engine}), sessions/YYYY-MM-DD-HHMMSS.jsonl (a first line
 {"contact", "name", "started"}, then {"who": "agent", "text"} for each run of the model's words).
 """
-import copy
 import json
 import os
 import time
@@ -145,7 +144,10 @@ class Home(kit.ListScreen):
 
     def enter(self) -> None:
         kit.ListScreen.enter(self)
-        self.app.ask()
+        if self.app.contacts:
+            self.app.after_frame(self.app.ask)
+        else:
+            self.app.ask()
 
     def resume(self) -> None:   # (back from a call or a contact: the line may be free again, or taken; the list may have changed)
         self.app.ask()
@@ -162,6 +164,10 @@ class Home(kit.ListScreen):
     def section(self, item: Contact) -> str: return "Yours" if item["own"] else self.app.group_label(item["group"])
     def section_label(self, section: str) -> str: return section
     def row_h(self, item: Contact) -> float: return ROW_H
+
+    def measure(self, items: list) -> None:
+        w = DW - 2 * MARGIN - 84
+        self.app.fit_text_many([(SANS, 9.5, w, c["hint"]) for c in items])
     def foot(self) -> str: return self.app.why_not() or (self.app.said if self.app.contacts else "")
     def view_bottom(self) -> float: return DH - FOOT_H if self.foot() else DH
     def same(self, item: Contact, shown: Contact) -> bool: return item["id"] == shown["id"]
@@ -306,6 +312,7 @@ class Page(kit.ListScreen):
             if a.why_not(): a.toast(a.why_not()); a.ask()
             else: a.push(Call, c)
         elif hot == HOT_EDIT:
+            import copy
             a.push(Editor, copy.deepcopy(c["raw"]), c["id"] if c["own"] else "")
 
     def removed(self, why: str) -> None:
@@ -554,6 +561,7 @@ class Editor(kit.ListScreen):
 
     def sending(self) -> dict:
         """The contact as it is sent: a place is listed by its name, and has what a call's card needs."""
+        import copy
         c = copy.deepcopy(self.c)
         card = c["card"]
         for k in ("label", "hint", "business", "business_kind", "topic"): c[k] = " ".join(str(c[k]).split())
@@ -734,7 +742,9 @@ class Talk(kit.App):
     def setup(self) -> None:
         self.contacts, self.asking, self.said, self.gpu, self.line, self.chosen = [], False, "", "", "", {}
         self.studio = {"engines": [], "groups": [], "own_voices": [], "languages": [], "voices": []}
-        if self.preview: self.contacts, self.studio = copy.deepcopy(PREVIEW), copy.deepcopy(PREVIEW_STUDIO); return
+        if self.preview:
+            import copy
+            self.contacts, self.studio = copy.deepcopy(PREVIEW), copy.deepcopy(PREVIEW_STUDIO); return
         try:
             with open(os.path.join(self.data, "contacts.json"), encoding="utf-8") as f: kept = json.load(f)
             self.contacts = [contact_of({**(c.get("raw") or {}), "id": c["id"], "label": c.get("name"), "hint": c.get("hint"), "group": c.get("group"),
@@ -904,6 +914,7 @@ def goto_contact(a: Talk, n: str = "2") -> None:   # (`shot talk+contact`: a con
 
 
 def goto_edit(a: Talk, n: str = "0") -> None:   # (`shot talk+edit`: the editor on a contact)
+    import copy
     cs = a.contacts or PREVIEW
     c = cs[min(int(n) if n.isdigit() else 0, len(cs) - 1)]
     a.push(Editor, copy.deepcopy(c["raw"]), c["id"] if c["own"] else "")

@@ -13,17 +13,12 @@ in scene units, drawn by slate's d.polygon / d.line.
 Inspired by 3b1b/manim (MIT) and ManimCE (MIT); no code copied.
 """
 import ast
-import hashlib
 import json
-import marshal
 import math
 import os
 import re
-import subprocess
 import sys
 import time
-import xml.etree.ElementTree as ET
-import zlib
 
 FPS = 5                     # frames a second of a play(): A2 frames are ≥0.17 s apart on the Basic
 FRAME_W = 8.0               # the scene is 8 units wide (manim: 14.2 across a 16:9 frame; ours stands portrait)
@@ -683,6 +678,7 @@ class _Texd:
             cls.cache[key] = cls.baked[key]
             return cls.baked[key]
         if cls.proc is None:
+            import subprocess
             exe = texd_path()
             if not exe: raise ValueError("TeX: no texd here (rossini-texd: tools/build-texd.sh)")
             cls.proc = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -772,6 +768,7 @@ def _mul(m, n):
 
 def _tex_glyphs(svg, em):
     """MathJax's SVG → [(part, mob)]: one mob a glyph or rule, PART the \\class{pN} it is in (-1: none)."""
+    import xml.etree.ElementTree as ET
     svg = re.sub(r'\sdata-(?:latex|latex-item|mjx-[a-z-]+)="[^"]*"', "", svg)   # (MathJax leaves < and & in these unescaped: not XML)
     root = ET.fromstring(svg)
     k = em / 1000.0
@@ -2229,6 +2226,7 @@ _ENGINE = None
 def frames_key(code, aspect):
     """The name a scene's frames are kept under: its code, the board's shape, this engine (scene.py itself), texd's
     build and Python's version (marshal's format is Python's own). Any of them changed: made again."""
+    import hashlib
     global _ENGINE
     if _ENGINE is None:
         with open(os.path.abspath(__file__), "rb") as f: _ENGINE = hashlib.sha1(f.read()).hexdigest()[:12]
@@ -2241,6 +2239,7 @@ def frames_key(code, aspect):
 
 def save_frames(frames, path):
     """FRAMES into PATH (marshal, zlib: a lesson's ~90 frames are ~30 KB), written whole or not at all."""
+    import marshal, zlib
     rows = [(f.fills, f.strokes, f.dirty, f.hold, f.play, f.caption, f.pause, f.flash) for f in frames]
     tmp = path + ".tmp"
     with open(tmp, "wb") as f: f.write(zlib.compress(marshal.dumps((1, rows)), 1))
@@ -2249,6 +2248,7 @@ def save_frames(frames, path):
 
 def load_frames(path):
     """The frames save_frames kept in PATH; None when there are none (or they can't be read)."""
+    import marshal, zlib
     try:
         with open(path, "rb") as f: v, rows = marshal.loads(zlib.decompress(f.read()))
     except (OSError, ValueError, EOFError, TypeError, zlib.error): return None

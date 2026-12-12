@@ -28,16 +28,72 @@ import math
 import os
 import re
 import struct
+import sys
 import time
 
 import kit
-import net
 import slate
 from slate import (BLACK, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT, MARGIN, PALE, PG_POP, RD_FAST,
                    RD_FLASH, RD_FULL, RD_QUIET, RIGHT, SANS, SEMI, SERIF, WHITE, Screen, log)
-import studio_ui
-from studio_ui import (BatchScreen, CreateDraft, CreateScreen, DEFAULT_STYLES, DEFAULT_TEMPLATES, HOT_RIGHT,
-                       PromptEditScreen, TagAssetScreen, draw_star, fmt_eta, pill, star_badge)
+
+HOT_RIGHT = 900
+
+
+def _studio_ui():
+    import studio_ui
+    return studio_ui
+
+
+def _star_pts(cx, cy, r_out, r_in):
+    pts = []
+    for i in range(10):
+        ang = -math.pi / 2 + i * math.pi / 5
+        r = r_out if i % 2 == 0 else r_in
+        pts.extend([cx + r * math.cos(ang), cy + r * math.sin(ang)])
+    return pts
+
+
+def draw_star(d, cx, cy, r, filled, g=BLACK, bg=WHITE):
+    pts = _star_pts(cx, cy, r, r * 0.44)
+    if filled:
+        d.polygon(pts, g)
+    else:
+        d.polygon(pts, g)
+        d.polygon(_star_pts(cx, cy, r * 0.72, r * 0.30), bg)
+
+
+def star_badge(d, cx, cy, starred):
+    if not starred:
+        return
+    d.disc(cx, cy, 18, WHITE)
+    d.disc(cx, cy, 15, BLACK)
+    draw_star(d, cx, cy, 9.5, True, WHITE, BLACK)
+
+
+def pill(d, hot, x, y, w, h, label, on=False, enabled=True, pt=9.5):
+    r = h / 2
+    if on:
+        d.round_rect(x, y, w, h, r, BLACK)
+        d.text_box(SEMI, pt, x + 6, y, w - 12, h, CENTRE, WHITE, label)
+    else:
+        d.round_rect(x, y, w, h, r, WHITE)
+        d.round_frame(x, y, w, h, r, 2.0 if enabled else 1.5, BLACK if enabled else LIGHT)
+        d.text_box(SEMI if enabled else SANS, pt, x + 6, y, w - 12, h, CENTRE, BLACK if enabled else GRAY, label)
+    if enabled and hot:
+        d.hot(hot, x, y, w, h, r)
+
+
+def fmt_eta(sec):
+    s = int(round(sec or 0))
+    if s <= 0:
+        return ""
+    if s < 60:
+        return "~%ds left" % s
+    m, r = divmod(s, 60)
+    if m < 60:
+        return "~%dm %02ds left" % (m, r) if r else "~%dm left" % m
+    h, m = divmod(m, 60)
+    return "~%dh %dm left" % (h, m)
 
 LOCAL_ALBUM = "screenshots"
 RECV_ALBUM = "received"
@@ -223,6 +279,7 @@ class Lib:
 
     def ensure_net(self):
         if self.net is None:
+            import net
             self.net = net.Net(self.app)
             self.net.on_pic = self.pic_came
         return self.net
@@ -244,8 +301,10 @@ class Lib:
                 if isinstance(it, dict): put(it.get("take_id") or it.get("id"), it.get("width"), it.get("height"))
 
     def shows_pics(self, top):   # (a screen of thumbnails: drawn again as they come)
-        return isinstance(top, (ImagesHome, GalleryScreen, FavoritesScreen, BatchesListScreen, AlbumScreen, BatchScreen,
-                                studio_ui.GroupGridScreen, studio_ui.AssetPickerScreen))
+        if isinstance(top, (ImagesHome, GalleryScreen, FavoritesScreen, BatchesListScreen, AlbumScreen)):
+            return True
+        su = sys.modules.get("studio_ui")
+        return bool(su and isinstance(top, (su.BatchScreen, su.GroupGridScreen, su.AssetPickerScreen)))
 
     def pic_came(self, kind, pid):
         """A thumbnail came while its job runs: the screen drawn again soon, not only when the job's last one is in;
@@ -341,22 +400,28 @@ class Lib:
         os.replace(p + ".tmp", p)
 
     def studio_styles(self):
-        return (self.caps.get("styles") or DEFAULT_STYLES)
+        return (self.caps.get("styles") or _studio_ui().DEFAULT_STYLES)
 
     def studio_templates(self):
-        return (self.caps.get("templates") or DEFAULT_TEMPLATES)
+        return (self.caps.get("templates") or _studio_ui().DEFAULT_TEMPLATES)
 
     def studio_tags(self):
         return self.fav_tags or self.caps.get("tags") or []
 
+    def _load_json(self, rel, default=None):
+        try:
+            with open(os.path.join(self.app.data, rel), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return default
+
     def load_studio_cache(self):
-        n = self.ensure_net()
-        self.caps = n.load_json("studio/capabilities.json", {}) or {}
-        b = n.load_json("studio/batches.json", {}) or {}
+        self.caps = self._load_json("studio/capabilities.json", {}) or {}
+        b = self._load_json("studio/batches.json", {}) or {}
         self.batches = b.get("batches") or []
-        rc = n.load_json("studio/recent.json", {}) or {}
+        rc = self._load_json("studio/recent.json", {}) or {}
         self.recent_items = rc.get("items") or []
-        a = n.load_json("studio/assets-starred.json", {}) or n.load_json("studio/assets-all.json", {}) or {}
+        a = self._load_json("studio/assets-starred.json", {}) or self._load_json("studio/assets-all.json", {}) or {}
         self.fav_items = a.get("items") or []
         self.fav_tags = a.get("tags") or []
         for it in self.fav_items + self.recent_items:
@@ -468,6 +533,34 @@ class Lib:
         b = read_text(os.path.join(self.pdir("albums"), aid, "filled." + kind), 32)
         try: return b is not None and int(b.strip() or "0") == updated
         except ValueError: return False
+
+    def has_shots_fast(self):
+        if self.albums_key is not None:
+            return self.album_of(LOCAL_ALBUM) is not None
+        try:
+            with os.scandir(self.pdir(LOCAL_ALBUM)) as it:
+                for ent in it:
+                    n = ent.name
+                    if 10 <= len(n) < 48 and n.endswith(".png") and local_pic(n):
+                        return True
+        except OSError:
+            pass
+        return False
+
+    def albums_count_fast(self):
+        if self.albums_key is not None:
+            return len(self.shown)
+        b = read_text(self.pdir("albums.tsv"), 256 * 1024) or ""
+        if not b:
+            return 0
+        n = 0
+        for l in b.split("\n"):
+            if not l: continue
+            p = l.split("\t", 6)
+            if len(p) >= 6 and safe_id(p[0]):
+                if self.gallery_sub == 0 or field(p[2]) == "lab":
+                    n += 1
+        return n
 
     def shots_list(self):
         try: names = os.listdir(self.pdir(LOCAL_ALBUM))
@@ -741,11 +834,19 @@ class ImagesHome(Screen):
         os.makedirs(L.pdir(), exist_ok=True)
         L.load_studio_cache()
         L.apage = 0
-        L.albums_load()
+        if not L.recent_items:
+            L.albums_load()
         L.was_online = self.app.wifi()[1]
         self.rcells, self.rfirst = [], [0]
         self.recent_mode = "recent"   # "recent" | "albums"
         self.take_view()
+        if not self.app.preview:
+            self.app.after_frame(self._post_enter)
+
+    def _post_enter(self):
+        L = self.app.L
+        if L.albums_key is None:
+            L.albums_load()
         if L.was_online: self.refresh()
         else: L.ask_list()   # (when Wi-Fi comes)
 
@@ -849,7 +950,7 @@ class ImagesHome(Screen):
             L.refresh_studio(on_done=self.settle)
 
     def have_shots(self):
-        return self.app.L.album_of(LOCAL_ALBUM) is not None
+        return self.app.L.has_shots_fast()
 
     def _mosaic_items(self):
         L = self.app.L
@@ -937,7 +1038,8 @@ class ImagesHome(Screen):
                        self.app.fit_text(st_err, SANS, 8.5, w - 230))
             d.hot_plain(HOT_STATUS, MARGIN + 230, y - 4, w - 230, 40)
         else:
-            cnt_lbl = "%d albums ›" % len(L.shown) if L.shown else "Albums ›"
+            cnt = L.albums_count_fast()
+            cnt_lbl = "%d albums ›" % cnt if cnt else "Albums ›"
             d.text_box(SEMI, 9.2, DW - MARGIN - 180, y + 2, 180, 30, RIGHT, DARK, cnt_lbl)
             d.hot_plain(206, DW - MARGIN - 180, y - 4, 180, 40)
         y += 40
@@ -986,7 +1088,8 @@ class ImagesHome(Screen):
             self.app.redraw(RD_FAST)
             return
         if e.hot == 200:
-            self.app.push(CreateScreen, CreateDraft("freeform", "photo_color"))
+            su = _studio_ui()
+            self.app.push(su.CreateScreen, su.CreateDraft("freeform", "photo_color"))
             return
         if e.hot == 201:
             self.app.push(FavoritesScreen)
@@ -1001,7 +1104,7 @@ class ImagesHome(Screen):
             idx = e.hot - 220
             if idx < len(self.view_batches):
                 b = self.view_batches[idx]
-                self.app.push(BatchScreen, b["id"], b)
+                self.app.push(_studio_ui().BatchScreen, b["id"], b)
             return
         mode, items = self._mosaic_items()
         if HOT_CARD0 <= e.hot < HOT_CARD0 + len(items):
@@ -1098,7 +1201,8 @@ class BatchesListScreen(Screen):
             self.app.pop()
             return
         if e.type == "tap" and e.hot == HOT_RIGHT:
-            self.app.push(CreateScreen, CreateDraft("freeform", "photo_color"))
+            su = _studio_ui()
+            self.app.push(su.CreateScreen, su.CreateDraft("freeform", "photo_color"))
             return
         p = slate.pager_event(e, self.page, npages, PG_POP)
         if p is not None:
@@ -1110,7 +1214,7 @@ class BatchesListScreen(Screen):
             idx = self.page * self.PER + (e.hot - 100)
             if idx < len(L.batches):
                 b = L.batches[idx]
-                self.app.push(BatchScreen, b["id"], b)
+                self.app.push(_studio_ui().BatchScreen, b["id"], b)
 
 
 # ---- Favorites & Cross-Canvas Asset Browser Screen -------------------------------------------------------------------
@@ -1243,7 +1347,8 @@ class FavoritesScreen(Screen):
             self.app.pop()
             return
         if e.type == "tap" and e.hot == HOT_RIGHT:
-            self.app.push(CreateScreen, CreateDraft("freeform", "photo_color"))
+            su = _studio_ui()
+            self.app.push(su.CreateScreen, su.CreateDraft("freeform", "photo_color"))
             return
         p = slate.pager_event(e, self.fav_page, len(self.ffirst), PG_POP)
         if p is not None:
@@ -1263,7 +1368,7 @@ class FavoritesScreen(Screen):
             def set_q(txt):
                 self.fav_query = txt
                 self._load_favorites()
-            self.app.push(PromptEditScreen, "Search Images", self.fav_query, set_q, "Search by tag, asset name, or prompt.", True)
+            self.app.push(_studio_ui().PromptEditScreen, "Search Images", self.fav_query, set_q, "Search by tag, asset name, or prompt.", True)
             return
         if 250 <= e.hot < 262:
             chips = [("k:", "All"), ("k:character", "Char"), ("k:scene", "Scene"), ("k:prop", "Prop")]
@@ -1297,7 +1402,7 @@ class GalleryScreen(Screen):
         self.app.L.albums_load()
 
     def have_shots(self):
-        return self.app.L.album_of(LOCAL_ALBUM) is not None
+        return self.app.L.has_shots_fast()
 
     def status_text(self):
         L = self.app.L
@@ -1368,7 +1473,8 @@ class GalleryScreen(Screen):
             self.app.pop()
             return
         if e.type == "tap" and e.hot == HOT_RIGHT:
-            self.app.push(CreateScreen, CreateDraft("freeform", "photo_color"))
+            su = _studio_ui()
+            self.app.push(su.CreateScreen, su.CreateDraft("freeform", "photo_color"))
             return
         L.albums_layout()
         p = slate.pager_event(e, L.apage, len(L.afirst), PG_POP)
@@ -1505,10 +1611,11 @@ class AlbumScreen(Screen):
             return
         if e.type == "tap" and e.hot == HOT_RIGHT and not L.is_local():
             al = L.album_of(L.cur_album)
-            dr = CreateDraft("freeform", "photo_color", project_name=al.title if al else "")
+            su = _studio_ui()
+            dr = su.CreateDraft("freeform", "photo_color", project_name=al.title if al else "")
             dr.project_id = L.cur_album if al else ""
             dr.auto_project = not (dr.project_id or dr.project_name)
-            self.app.push(CreateScreen, dr); return
+            self.app.push(su.CreateScreen, dr); return
         p = slate.pager_event(e, L.ppage, len(L.pfirst), PG_POP)
         if p is not None:
             if p >= 0 and p != L.ppage: L.ppage = p; self.app.redraw(RD_FAST)
@@ -1834,7 +1941,7 @@ class View(Screen):
         def done(ok, data, err):
             if ok and isinstance(data, dict):
                 self.app.L.remember_batch(data)
-                self.app.push(BatchScreen, data["id"], data)
+                self.app.push(_studio_ui().BatchScreen, data["id"], data)
             else:
                 self.app.toast("Could not finish", err or "")
                 self.app.redraw(RD_FAST)
@@ -1847,7 +1954,7 @@ class View(Screen):
         def done(ok, data, err):
             if ok and isinstance(data, dict):
                 self.app.L.remember_batch(data)
-                self.app.push(BatchScreen, data["id"], data)
+                self.app.push(_studio_ui().BatchScreen, data["id"], data)
             else:
                 self.app.toast("Could not upscale", err or "")
                 self.app.redraw(RD_FAST)
@@ -1882,7 +1989,8 @@ class View(Screen):
         title = os.path.splitext(name)[0][:60] or "Picture"
 
         def compose(take_id):
-            a.push(CreateScreen, CreateDraft("scene_compose", "photo_color", refs=[{"take_id": take_id, "title": title, "kind": "reference"}]))
+            su = _studio_ui()
+            a.push(su.CreateScreen, su.CreateDraft("scene_compose", "photo_color", refs=[{"take_id": take_id, "title": title, "kind": "reference"}]))
         if tid: compose(tid); return
         if not a.wifi()[1]: a.toast("Wi-Fi is off", "Sending a picture to ABVStudio needs it"); return
         try:
@@ -1932,23 +2040,25 @@ class View(Screen):
             if e.hot == HOT_R_UPSCALE: self._upscale(); return
             if e.hot == HOT_R_EDIT:
                 self.refine_on = False
-                dr = CreateDraft("freeform", ri.get("style") or "photo_color",
-                                 parent_take={"id": q.id, "title": ri.get("title") or q.caption or "Image"},
-                                 project_name=ri.get("project_name") or "")
+                su = _studio_ui()
+                dr = su.CreateDraft("freeform", ri.get("style") or "photo_color",
+                                    parent_take={"id": q.id, "title": ri.get("title") or q.caption or "Image"},
+                                    project_name=ri.get("project_name") or "")
                 dr.project_id = ri.get("project_id") or ""
                 dr.auto_project = not (dr.project_id or dr.project_name)
-                self.app.push(CreateScreen, dr); return
+                self.app.push(su.CreateScreen, dr); return
             if e.hot == HOT_R_COMPOSE:
                 self.refine_on = False
+                su = _studio_ui()
                 ref = {"take_id": q.id, "title": ri.get("asset_name") or ri.get("title") or q.caption or "Asset",
                        "kind": ri.get("asset_kind") or "reference"}
-                dr = CreateDraft("scene_compose", ri.get("style") or "photo_color", refs=[ref])
-                self.app.push(CreateScreen, dr); return
+                dr = su.CreateDraft("scene_compose", ri.get("style") or "photo_color", refs=[ref])
+                self.app.push(su.CreateScreen, dr); return
             if e.hot == HOT_R_TAG:
                 self.refine_on = False
                 info_obj = ri or {"id": q.id, "starred": L.is_starred(q.id, q.starred), "title": q.caption,
                                   "tags": q.tags, "asset_kind": q.asset_kind, "asset_name": q.asset_name}
-                self.app.push(TagAssetScreen, info_obj, lambda d_: self.app.redraw(RD_FAST)); return
+                self.app.push(_studio_ui().TagAssetScreen, info_obj, lambda d_: self.app.redraw(RD_FAST)); return
             self.refine_on = False
             self.app.redraw(RD_FLASH); return
 
@@ -2092,7 +2202,8 @@ def goto_album(a, aid, n=None):   # deep link photos:album:ID[:N]
 
 
 def goto_create(a, tpl="freeform"):   # deep link photos:create[:TEMPLATE]
-    a.push(CreateScreen, CreateDraft(tpl or "freeform", "photo_color"))
+    su = _studio_ui()
+    a.push(su.CreateScreen, su.CreateDraft(tpl or "freeform", "photo_color"))
 
 
 def goto_favorites(a):                # deep link photos:favorites

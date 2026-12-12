@@ -165,15 +165,16 @@ def write_last_num(n):
     os.replace(p + ".tmp", p)
 
 
-def ensure_numbers():
+def ensure_numbers(raw=None, parsed=None):
     """Assign monotonic numbers chronologically to any journal entries that lack 'n' yet, and keep journal/last in sync."""
-    raw = read_lines()
-    parsed = [(i, parse(l)) for i, l in enumerate(raw)]
+    if raw is None: raw = read_lines()
+    if parsed is None: parsed = [(i, parse(l)) for i, l in enumerate(raw)]
     un = [(i, e) for i, e in parsed if e is not None and e.num <= 0]
-    hi = max([read_last_num()] + [e.num for _, e in parsed if e is not None])
+    last_n = read_last_num()
+    hi = max([last_n] + [e.num for _, e in parsed if e is not None])
     if not un:
-        if hi > read_last_num(): write_last_num(hi)
-        return
+        if hi > last_n: write_last_num(hi)
+        return False
     un.sort(key=lambda pair: (pair[1].date, pair[1].time, pair[0]))
     for i, e in un:
         hi += 1
@@ -181,6 +182,7 @@ def ensure_numbers():
         raw[i] = e.line()
     write_lines(raw)
     write_last_num(hi)
+    return True
 
 
 def next_num():
@@ -321,17 +323,19 @@ def wav_secs(path, fix=False):
         return 0.0
 
 
-def mend(a):
+def mend(a, entries=None):
     """Voice memos left "rec" with nothing recording them (the Kindle died, the app crashed): their length from the
     file, its header put right; one with no audio loses it (and goes, if it has no words either). A file still
     growing (written to in the last 10 s: another process of Journal records it) is left alone. Transcripts saved
     truncated at 4,095 bytes by an older editor buffer limit are flagged to be fetched again (redo)."""
     live = a.rec_voice["name"] if a.rec_voice else ""
-    for e in load():
+    changed = False
+    for e in (load() if entries is None else entries):
         if e.audio and e.heard and not e.redo and len(e.text.encode("utf-8")) == 4095:
             e.redo, e.heard = True, False
             a.logm("journal: %s's words were cut at 4 KB: fetched again" % e.audio)
             change(e, e.line())
+            changed = True
             continue
         if not e.rec or e.audio == live: continue
         p = audio_path(e.audio)
@@ -349,6 +353,8 @@ def mend(a):
         else:
             a.logm("journal: a voice memo cut short, mended (%s, %s)" % (os.path.basename(p), clock_label(secs)))
             change(e, e.line())
+        changed = True
+    return changed
 
 
 def mic_glyph(d, cx, cy, s, g):   # a microphone: the capsule, its cradle, the stand (a voice memo)
@@ -385,9 +391,17 @@ class List(kit.ListScreen):
         kit.ListScreen.enter(self)
         os.makedirs(journal_dir(), exist_ok=True)
         self.msg = ""
-        mend(self.app)
-        ensure_numbers()
-        self.app.J = load()
+        raw = read_lines()
+        parsed = []
+        entries = []
+        for i, l in enumerate(raw):
+            e = parse(l)
+            parsed.append((i, e))
+            if e is not None: entries.append(e)
+            elif '"app":"' not in l: log("journal: a line not read (kept as it is):", l[:60])
+        mended = mend(self.app, entries)
+        numbered = ensure_numbers() if mended else ensure_numbers(raw, parsed)
+        self.app.J = load() if (mended or numbered) else entries
         self.app.after(0.4, self.sync_waiting)   # (after the first frame: draw the list first, then start background work)
         pv = os.environ.get("KAPPS_JOURNAL_OPEN") if self.app.preview else None   # (previews: entry N of the file open)
         if pv and pv.isdigit() and int(pv) < len(self.app.J): open_entry(self.app, self.app.J[int(pv)])

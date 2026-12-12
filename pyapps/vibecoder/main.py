@@ -69,7 +69,7 @@ class Home(kit.ListScreen):
 
     def enter(self) -> None:
         kit.ListScreen.enter(self)
-        self.app.models(self.app.got)
+        self.app.after_frame(lambda: self.app.models(self.app.got))
 
     def back(self) -> None: self.app.close()
     def items(self) -> list[BuildState]: return self.app.states()

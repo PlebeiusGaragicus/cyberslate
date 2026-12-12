@@ -17,26 +17,44 @@ import slate   # noqa: E402  (and what the apps import: loaded once, shared by e
 import json, math, random, re, struct, time, traceback, datetime, textwrap, select, typing   # noqa: E401,E402,F401
 import run   # noqa: E402
 import kit, agentkit   # noqa: E401,E402,F401  (preloaded & byte-compiled while writable)
-# Optional SDK modules: byte-compile stale/missing .pyc while root (py/ is mounted read-only inside app namespaces),
-# never preload into sys.modules so app-local modules with the same name (e.g. calendar/views.py) are not shadowed.
-_tag = sys.implementation.cache_tag
-_pre = {"zygote.py", "slate.py", "run.py", "kit.py", "agentkit.py"}
-_stale = []
-for _fn in os.listdir(here):
-    if not _fn.endswith(".py") or _fn in _pre:
-        continue
-    _src = os.path.join(here, _fn)
-    _pyc = os.path.join(here, "__pycache__", "%s.%s.pyc" % (_fn[:-3], _tag)) if _tag else ""
-    try:
-        if not _pyc or os.stat(_pyc).st_mtime < os.stat(_src).st_mtime:
-            _stale.append(_src)
-    except OSError:
-        _stale.append(_src)
-if _stale:
-    import py_compile   # noqa: E402
-    for _src in _stale:
-        try: py_compile.compile(_src, doraise=False, quiet=2)
-        except Exception: pass   # noqa: E722
+# Optional SDK modules and core pyapps/: byte-compile stale/missing .pyc while root (both are mounted read-only inside
+# app namespaces), never preload into sys.modules so app-local modules with the same name are not shadowed.
+if not sys.dont_write_bytecode:
+    _tag = sys.implementation.cache_tag
+    _pre = {"zygote.py", "slate.py", "run.py", "kit.py", "agentkit.py"}
+    _stale = []
+    _dirs = [here]
+    _pyapps = os.path.join(os.path.dirname(here), "pyapps")
+    if os.path.isdir(_pyapps) and os.access(_pyapps, os.W_OK):
+        for _ad in os.listdir(_pyapps):
+            if _ad.endswith(".good"):
+                continue
+            _p = os.path.join(_pyapps, _ad)
+            if os.path.isdir(_p):
+                _dirs.append(_p)
+    for _d in _dirs:
+        if not os.access(_d, os.W_OK):
+            continue
+        _skip = _pre if _d == here else ()
+        try:
+            _fns = os.listdir(_d)
+        except OSError:
+            continue
+        for _fn in _fns:
+            if not _fn.endswith(".py") or _fn in _skip:
+                continue
+            _src = os.path.join(_d, _fn)
+            _pyc = os.path.join(_d, "__pycache__", "%s.%s.pyc" % (_fn[:-3], _tag)) if _tag else ""
+            try:
+                if not _pyc or os.stat(_pyc).st_mtime < os.stat(_src).st_mtime:
+                    _stale.append(_src)
+            except OSError:
+                _stale.append(_src)
+    if _stale:
+        import py_compile   # noqa: E402
+        for _src in _stale:
+            try: py_compile.compile(_src, doraise=False, quiet=2)
+            except Exception: pass   # noqa: E722
 
 
 kids = []   # (the apps forked, alive or not: pruned at each fork)
