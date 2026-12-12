@@ -49,20 +49,22 @@ static int os_rand_below(unsigned int bound, unsigned int *out) {
 /* ---- BIP-39 English wordlist (loaded once from rossini-vault) --------------------------------------------------- */
 static char WL[2048][10];
 static int nwl, wl_loading;
+static void wm_recompute(void);
 
 static void wl_cb(int ok, const char *l, void *ctx) {
 	(void)ctx;
 	wl_loading = 0;
-	if (!ok || !l) return;
+	if (!ok || !l) { logm("vault_ui: wordlist load failed"); return; }
 	static jtok t[2200];
 	int nt = json_parse(l, strlen(l), t, 2200);
-	if (nt < 1) return;
+	if (nt < 1) { logm("vault_ui: wordlist parse failed (%d)", nt); return; }
 	int res = json_get(l, t, 0, "result");
 	int arr = res >= 0 ? json_get(l, t, res, "words") : -1;
-	if (arr < 0 || t[arr].type != J_ARR) return;
+	if (arr < 0 || t[arr].type != J_ARR) { logm("vault_ui: wordlist missing words array"); return; }
 	nwl = 0;
 	for (int i = 0; i < t[arr].size && nwl < 2048; i++)
 		json_str(l, t, json_at(t, arr, i), WL[nwl++], sizeof(WL[0]));
+	wm_recompute();
 	redraw(RD_FAST);
 }
 static void ensure_wordlist(void) {
@@ -81,6 +83,11 @@ static void finish_trusted(int ok, const char *result_json) {
 	void *ctx = cur_ctx;
 	cur_cb = NULL, cur_ctx = NULL, cur_done = 1;
 	if (cb) cb(ok, result_json ? result_json : "{}", ctx);
+}
+static void pop_and_finish(int ok, const char *result_json) {
+	cur_done = 1;
+	pop();
+	finish_trusted(ok, result_json);
 }
 
 static void json_err(const char *l, char *out, size_t n) {
@@ -114,7 +121,7 @@ static void wm_recompute(void) {
 	wm_next_mask = 0;
 	for (int i = 0; i < nwl; i++) {
 		if (strncmp(WL[i], wm_prefix, pl) == 0) {
-			if (wm_nmatches < 8) wm_matches[wm_nmatches++] = i;
+			if (pl > 0 && wm_nmatches < 8) wm_matches[wm_nmatches++] = i;
 			char nxt = WL[i][pl];
 			if (nxt >= 'a' && nxt <= 'z') wm_next_mask |= 1 << (nxt - 'a');
 		}
@@ -162,8 +169,7 @@ static void wm_vault_done(int ok, const char *l, void *ctx) {
 	                : wm_mode == WM_CHANGE ? "{\"action\":\"changed\"}"
 	                : "{\"action\":\"restored\"}";
 	wm_wipe();
-	pop();
-	finish_trusted(1, tag);
+	pop_and_finish(1, tag);
 }
 
 static void wm_submit(void) {
@@ -407,8 +413,7 @@ static void bk_load_cb(int ok, const char *l, void *ctx) {
 static void bk_verified_cb(int ok, const char *l, void *ctx) {
 	(void)l, (void)ctx;
 	bk_wipe();
-	pop();
-	finish_trusted(ok, ok ? "{\"action\":\"backup_verified\"}" : "{\"error\":\"verify failed\"}");
+	pop_and_finish(ok, ok ? "{\"action\":\"backup_verified\"}" : "{\"error\":\"verify failed\"}");
 }
 static void bk_enter(void) {
 	ensure_wordlist();
@@ -741,8 +746,7 @@ static void cf_done_cb(int ok, const char *l, void *ctx) {
 	(void)ctx;
 	cf_busy = 0;
 	if (!ok) { json_err(l, cf_err, sizeof(cf_err)); redraw(RD_FAST); return; }
-	pop();
-	finish_trusted(1, l);
+	pop_and_finish(1, l);
 }
 static void cf_enter(void) { cf_bg = blur_take(); cf_busy = 0, cf_err[0] = 0; }
 static void cf_leave(void) {
@@ -903,8 +907,7 @@ static void sg_save_cb(int ok, const char *l, void *ctx) {
 	sg_busy = 0;
 	if (!ok) { json_err(l, sg_err, sizeof(sg_err)); redraw(RD_FAST); return; }
 	sg_wipe();
-	pop();
-	finish_trusted(1, "{\"action\":\"seed_saved\"}");
+	pop_and_finish(1, "{\"action\":\"seed_saved\"}");
 }
 
 static void sg_do_save_testnet(const char *label) {

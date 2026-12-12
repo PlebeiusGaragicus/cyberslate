@@ -72,6 +72,30 @@ def free_port() -> int:
     return p
 
 
+def test_locked_unlock_ui(vault_bin: str) -> None:
+    env = {
+        "ROSSINI_VAULT_BIN": vault_bin,
+        "ROSSINI_VAULT_MOCK": "1",
+        "ROSSINI_VAULT_MOCK_LOCKED": "1",
+        "KAPPS_PREVIEW": "1",
+        "ROSSINI_PY_TRACE": "1",
+    }
+    s = Slate("cashu", host=host, env=env, wait=2.2)
+    try:
+        s.tap(379, 480, wait=1.0)   # Unlock -> opens trusted vault_words screen
+        s.tap(99, 718, wait=0.35)   # A
+        s.tap(449, 796, wait=0.35)  # B
+        s.tap(99, 718, wait=0.35)   # A
+        s.tap(519, 796, wait=0.45)  # N -> auto-accepts "abandon"
+        s.tap(379, 950, wait=2.2)   # Unlock submit (includes deghost flash)
+        pylog_path = f"{s.home}/logs/pyapp-cashu.txt"
+        pylog = open(pylog_path, errors="replace").read() if os.path.exists(pylog_path) else ""
+        check("locked vault_words keyboard unlocks via BIP-39 taps",
+              '"action": "unlocked"' in pylog and '"balance": 12286' in pylog, pylog[-400:])
+    finally:
+        s.close()
+
+
 def test_ui(vault_bin: str) -> None:
     env = {
         "ROSSINI_VAULT_BIN": vault_bin,
@@ -433,6 +457,7 @@ if not vault_bin:
 else:
     test_real_vault_ipc(vault_bin)
     test_http_servers()
+    test_locked_unlock_ui(vault_bin)
     test_ui(vault_bin)
 
 print("all as expected" if all(ok) else "NOT as expected")
