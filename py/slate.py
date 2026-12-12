@@ -728,6 +728,7 @@ class App:
         self.stack = []
         self.hello = {}
         self.preview = False
+        self.touchlog = False
         self.over = False
         self.data = ""          # its data folder (KAPPS_HOME/ID/): the one place it can write, and all it keeps
         self.visible = False
@@ -1027,7 +1028,7 @@ class App:
                     "max_files": int(max_files), "max_bytes": int(max_bytes)})
 
     def device_books(self) -> "list[tuple[str, int]]":
-        """List DRM-free source books (.epub, .txt, .md) in the Kindle's documents folder (first-party apps only;
+        """List DRM-free source books (.epub, .txt, .md) in the Kindle's books and documents folders (first-party apps only;
         returns [] in vibe apps and sandboxed checks): [(relative_path, size_bytes), ...]."""
         v = self._ask("device_books", [[]])[0]
         return [(str(x[0]), int(x[1])) for x in v if isinstance(x, list) and len(x) == 2] if isinstance(v, list) else []
@@ -1804,6 +1805,7 @@ class App:
             global KB_TOP, KB_KEYS
             KB_TOP, KB_KEYS = d.get("kb_top", KB_TOP), d.get("kb_keys", KB_KEYS)
             self.preview = bool(d.get("preview"))
+            self.touchlog = bool(d.get("touchlog"))
             self.over = bool(d.get("over"))   # (opened over another app: its close goes back there; d.backdrop() shows it)
             self.data = d["data"]
             os.makedirs(self.data, exist_ok=True)

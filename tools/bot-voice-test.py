@@ -8,6 +8,7 @@ with the Studio's URL and the Agent's own audio folder (cache/bot-voice).
 Usage: python3 -I tools/bot-voice-test.py [BUILD_DIR/rossini-host]
 """
 import os, shutil, subprocess, sys, tempfile, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
 tmp = tempfile.mkdtemp(); home, kd = f"{tmp}/home", f"{tmp}/kd"
@@ -17,7 +18,7 @@ os.makedirs(f"{home}/logs", exist_ok=True)
 # stand-in key: five 401s in five minutes ban this IP at the VPS for an hour.)
 open(f"{home}/config/voice.env", "w").write("API_KEY=stand-in-key\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n")
 os.makedirs(f"{kd}/bin")
-import drive as _dr; _dr.make_kapps_dir(bin, root, skip=("    ",))
+import drive as _dr; _dr.make_kapps_dir(kd, root, skip=("bin",))
 if os.path.islink(f"{kd}/voices"): os.remove(f"{kd}/voices")
 os.makedirs(f"{kd}/voices/english", exist_ok=True)   # (stand-ins for the Kindle's two voices: both offered)
 for v in ("joanna", "salli"):

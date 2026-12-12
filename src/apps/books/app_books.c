@@ -42,7 +42,7 @@ typedef struct {
 static Book *books;
 static int nbooks, loading, loaded_once;
 static char sort_mode[8] = "recent";
-static char stamp[64], note[300];
+static char stamp[256], note[300];
 static int page;
 static Book *sel;
 extern Screen book_sheet_screen;
@@ -244,8 +244,11 @@ static void catalog_read(int st, const char *out, void *ctx) {
 
 static void load(int force) {
 	struct stat s;
-	char st[64];
-	snprintf(st, sizeof(st), "%s %ld", sort_mode, stat("/var/local/cc.db", &s) == 0 ? (long)s.st_mtime : 0L);
+	char st[256], dirs[1024];
+	int off = snprintf(st, sizeof(st), "%s %ld", sort_mode, stat("/var/local/cc.db", &s) == 0 ? (long)s.st_mtime : 0L);
+	snprintf(dirs, sizeof(dirs), "%s", reader_books_dirs());
+	for (char *sv, *d = strtok_r(dirs, " \t", &sv); d && off < (int)sizeof(st) - 24; d = strtok_r(NULL, " \t", &sv))
+		off += snprintf(st + off, sizeof(st) - (size_t)off, " %ld", stat(d, &s) == 0 ? (long)s.st_mtime : 0L);
 	if (!force && loaded_once && !strcmp(st, stamp)) return;
 	snprintf(stamp, sizeof(stamp), "%s", st);
 	char cmd[2048];

@@ -105,7 +105,7 @@ typedef struct {
 	char err[400], where[400];
 	int ed_on;                /* an editor is open (the frame's) */
 	int ed_single;            /* …a one-line one: a newline typed comes to the app as an `enter` event (with the text) */
-	int ed_texted;            /* …it held words when last drawn: d.when("text") ops shown (a change: drawn again); -1 none */
+	int ed_texted;            /* …it held words when last drawn: empty/text d.when ops shown (a change: drawn again); -1 none */
 	int moves;                /* the frame's screen wants the finger's down, moves and up (a drag) */
 	int fingers;              /* …each finger's down, moves and up, apart (slate's Screen.fingers: two at once) */
 	char ed_id[64];

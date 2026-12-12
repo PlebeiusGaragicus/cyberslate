@@ -27,9 +27,18 @@ int stbi_info(char const *filename, int *x, int *y, int *comp);
 #define MAXT 400
 typedef struct { char id[32], first[120], status[16]; int shot, num, seen; } Ticket;
 static Ticket tk[MAXT];
-static int ntk, cur;          /* the list; the one shown */
+static int ntk;               /* the list */
+static char cur_id[32];       /* the ticket shown on ticket_screen / ticket_more_screen */
+static char del_id[32];       /* the ticket confirmed for deletion */
 static char pend_shot[64];    /* the screenshot waiting for the text (an ID's .png), "" none */
 static char pend_from[32];
+
+static Ticket *cur_ticket(void) {
+	if (!cur_id[0]) return NULL;
+	for (int i = 0; i < ntk; i++)
+		if (!strcmp(tk[i].id, cur_id)) return &tk[i];
+	return NULL;
+}
 
 static void dir(char *p, size_t n) { snprintf(p, n, "%s/vibecode", kapps_home); }
 static void path_of(const char *id, const char *ext, char *p, size_t n) {
@@ -79,15 +88,41 @@ static void new_id(char *o, size_t n) {
 	localtime_r(&t, &tm);
 	strftime(o, n, "T-%Y%m%d-%H%M%S", &tm);
 }
+/* Scan vibecode/T-*.txt headers without clobbering the UI's tk[] array: returns the highest ticket number on disk,
+ * and if check_num > 0 sets *num_open = 1 when that ticket exists and is neither done nor ignored. */
+static int scan_tickets_meta(int check_num, int *num_open) {
+	char d[600];
+	dir(d, sizeof(d));
+	int max_n = 0;
+	if (num_open) *num_open = 0;
+	DIR *dp = opendir(d);
+	struct dirent *e;
+	while (dp && (e = readdir(dp))) {
+		size_t l = strlen(e->d_name);
+		if (strncmp(e->d_name, "T-", 2) || l < 6 || strcmp(e->d_name + l - 4, ".txt") || l - 4 >= sizeof(tk[0].id)) continue;
+		char p[700], b[1024] = "";
+		snprintf(p, sizeof(p), "%s/%s", d, e->d_name);
+		if (read_file(p, b, sizeof(b)) <= 0) continue;
+		char *body = strstr(b, "\n\n");
+		int num = 0;
+		char st[16] = "";
+		for (char *sv, *ln = strtok_r(body ? (*body = 0, b) : b, "\n", &sv); ln; ln = strtok_r(NULL, "\n", &sv)) {
+			if (!strncmp(ln, "number: ", 8)) num = atoi(ln + 8);
+			else if (!strncmp(ln, "status: ", 8)) snprintf(st, sizeof(st), "%s", ln + 8);
+		}
+		if (num > max_n) max_n = num;
+		if (check_num > 0 && num == check_num && strcmp(st, "done") && strcmp(st, "ignored") && num_open) *num_open = 1;
+	}
+	if (dp) closedir(dp);
+	return max_n;
+}
 /* the numbers: the highest ever given (vibecode/.last, or a ticket's if higher) */
 static int last_num(void) {
 	char d[600], p[700], b[16] = "";
 	dir(d, sizeof(d)), snprintf(p, sizeof(p), "%s/.last", d);
 	read_file(p, b, sizeof(b));
-	int n = atoi(b);
-	for (int i = 0; i < ntk; i++)
-		if (tk[i].num > n) n = tk[i].num;
-	return n;
+	int n = atoi(b), m = scan_tickets_meta(0, NULL);
+	return m > n ? m : n;
 }
 static void set_last(int n) {
 	char d[600], p[700], b[16];
@@ -159,7 +194,6 @@ static void save(const char *text) {
 	char d[600], id[32], p[700], when[40], b[4400];
 	dir(d, sizeof(d));
 	mkdir(d, 0755);
-	load();   /* (the numbers so far) */
 	int num = last_num() + 1;
 	if (pend_shot[0]) snprintf(id, sizeof(id), "%.*s", (int)(strlen(pend_shot) - 4), pend_shot);
 	else new_id(id, sizeof(id));
@@ -175,7 +209,7 @@ static void save(const char *text) {
 	if (write_file(p, b) != 0) logm("vibe code: can't write %s", p);
 	else set_last(num), logm("vibe code: #%d %s filed (%s%s)", num, id, pend_from[0] ? pend_from : "vibecode", pend_shot[0] ? ", a screenshot" : "");
 	pend_shot[0] = pend_from[0] = 0;
-	if (top() == &tickets_screen) { redraw(RD_FAST); return; }   /* filed from Tickets list: stay on the list */
+	if (top() == &tickets_screen) { load(), redraw(RD_FAST); return; }   /* filed from Tickets list: stay on the list */
 	snprintf(filed_msg, sizeof(filed_msg), "Ticket #%d filed", num);   /* (from the control center: back there) */
 	filed_at = now_ms();
 	push(&tickets_filed_screen);
@@ -344,7 +378,6 @@ int tickets_crash(const char *app, const char *err, const char *where, const cha
 	char d[600], id[32], p[700], cp[700], when[40], sig[900], line[1000];
 	dir(d, sizeof(d));
 	mkdir(d, 0755);
-	load();
 	snprintf(sig, sizeof(sig), "%s|%s|%s", app, err, where);
 	for (char *s = sig; *s; s++)
 		if (*s == '\n' || *s == '\t' || *s == '\r') *s = ' ';
@@ -354,13 +387,13 @@ int tickets_crash(const char *app, const char *err, const char *where, const cha
 		line[strcspn(line, "\n")] = 0;
 		char *tab = strchr(line, '\t');
 		if (!tab || strcmp(tab + 1, sig)) continue;
-		int n = atoi(line);
-		for (int i = 0; i < ntk; i++)
-			if (tk[i].num == n && strcmp(tk[i].status, "done") && strcmp(tk[i].status, "ignored")) {
-				fclose(f);
-				logm("vibe code: %s crashed as in #%d, still open: not filed again", app, n);
-				return 0;
-			}
+		int n = atoi(line), is_open = 0;
+		scan_tickets_meta(n, &is_open);
+		if (is_open) {
+			fclose(f);
+			logm("vibe code: %s crashed as in #%d, still open: not filed again", app, n);
+			return 0;
+		}
 	}
 	if (f) fclose(f);
 	int num = last_num() + 1;
@@ -390,6 +423,7 @@ int tickets_crash(const char *app, const char *err, const char *where, const cha
 	f = fopen(cp, "a");
 	if (f) fprintf(f, "%d\t%s\n", num, sig), fclose(f);
 	logm("vibe code: #%d %s filed (%s crashed%s)", num, id, app, has_shot ? ", a screenshot" : "");
+	if (top() == &tickets_screen) load(), redraw(RD_FAST);
 	return num;
 }
 
@@ -427,8 +461,8 @@ static void list_draw(void) {
 	if (!ntk) {
 		text_box(SEMI, 13, MARGIN, 300, DW - 2 * MARGIN, 60, CENTRE, BLACK, "Nothing yet");
 		text_wrap(SANS, 10, MARGIN + 40, 370, DW - 2 * MARGIN - 80, 4, 0, CENTRE, DARK,
-			  "Write what should change with +, or open the control center on the screen in question and tap Vibe "
-			  "code: a screenshot goes with it. The agent reads them over SSH.");
+			  "Write what should change with +, or open the control center on the screen in question and tap Tickets: "
+			  "a screenshot goes with it. The agent reads them over SSH.");
 		return;
 	}
 	char l0[24], l1[24], l2[24], l3[24];
@@ -470,7 +504,10 @@ static void list_event(const Ev *e) {
 	if (e->hot == HOT_BACK) pop();
 	else if (e->hot == HOT_NEW) pend_shot[0] = pend_from[0] = 0, compose();
 	else if (e->hot >= HOT_TAB0 && e->hot <= HOT_TAB0 + F_ALL && e->hot - HOT_TAB0 != filt) filt = e->hot - HOT_TAB0, pg = 0, redraw(RD_FAST);
-	else if (e->hot >= HOT_T0 && e->hot < HOT_T0 + ntk) cur = e->hot - HOT_T0, push(&ticket_screen);
+	else if (e->hot >= HOT_T0 && e->hot < HOT_T0 + ntk) {
+		snprintf(cur_id, sizeof(cur_id), "%s", tk[e->hot - HOT_T0].id);
+		push(&ticket_screen);
+	}
 }
 static void list_enter(void) { load(), filt = F_OPEN, pg = 0; }
 static void list_resume(void) { load(), redraw(RD_FAST); }
@@ -479,9 +516,13 @@ Screen tickets_screen = {.name = "vibecode", .enter = list_enter, .resume = list
 /* ---- one ---------------------------------------------------------------------------------------------------------- */
 static Gray shot;
 extern Screen ticket_more_screen;
+static void one_enter(void) {
+	if (!cur_id[0] && ntk > 0) snprintf(cur_id, sizeof(cur_id), "%s", tk[0].id);
+}
 static void one_draw(void) {
-	Ticket *t = &tk[cur];
+	Ticket *t = cur_ticket();
 	clear_screen(WHITE);
+	if (!t) { header("Ticket", NULL, 0); return; }
 	HeaderBtn b = {"\xe2\x80\xa6", HOT_MORE};
 	char title[40], when[40], sub[80];
 	snprintf(title, sizeof(title), "Ticket #%d", t->num);
@@ -509,31 +550,36 @@ static void one_draw(void) {
 static void one_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) pop();
-	else if (e->hot == HOT_MORE) push(&ticket_more_screen);
+	else if (e->hot == HOT_MORE && cur_ticket()) push(&ticket_more_screen);
 }
-static void one_leave(void) { gray_free(&shot); }
+static void one_leave(void) { gray_free(&shot); cur_id[0] = 0; }
 static void one_resume(void) { gray_free(&shot); }   /* (back from Markup: the picture with its marks) */
-Screen ticket_screen = {.name = "ticket", .draw = one_draw, .event = one_event, .leave = one_leave, .resume = one_resume};
+Screen ticket_screen = {.name = "ticket", .enter = one_enter, .draw = one_draw, .event = one_event, .leave = one_leave, .resume = one_resume};
 
 /* ---- its … menu: Mark as done, Mark as ignored ("Mark as open" when active), Mark up, Delete (with confirmation) -- */
 enum { HOT_M_DONE = 1, HOT_M_IGN, HOT_M_DEL, HOT_M_MARK };
 #define MO_X (MARGIN - 14)
 #define MO_W (DW - 2 * MARGIN + 28)
-#define MO_H (tk[cur].shot ? 548.0 : 440.0)   /* (Mark up the screenshot, when it has one) */
+static double mo_h(void) {
+	Ticket *t = cur_ticket();
+	return (t && t->shot) ? 548.0 : 440.0;   /* (Mark up the screenshot, when it has one) */
+}
 #define MO_Y (HEADER_H + 10)
-static Rect mo_area(void) { return drect(MO_X - 4, MO_Y - 4, MO_W + 16, MO_H + 16); }
+static Rect mo_area(void) { return drect(MO_X - 4, MO_Y - 4, MO_W + 16, mo_h() + 16); }
 static void set_status(const char *st) {   /* the file's status line, then the list's */
+	Ticket *t = cur_ticket();
+	if (!t) return;
 	char p[700], buf[4400], out[4500];
-	path_of(tk[cur].id, "txt", p, sizeof(p));
+	path_of(t->id, "txt", p, sizeof(p));
 	int n = read_file(p, buf, sizeof(buf));
 	if (n <= 0) return;
 	char *l = strstr(buf, "\nstatus: ");
-	if (!l) { logm("vibe code: %s has no status line", tk[cur].id); return; }
+	if (!l) { logm("vibe code: %s has no status line", t->id); return; }
 	char *end = strchr(l + 1, '\n');
 	snprintf(out, sizeof(out), "%.*s\nstatus: %s%s", (int)(l - buf), buf, st, end ? end : "\n");
 	if (write_file(p, out) != 0) { logm("vibe code: can't write %s", p); return; }
-	snprintf(tk[cur].status, sizeof(tk[cur].status), "%s", st);
-	logm("vibe code: #%d %s", tk[cur].num, st);
+	snprintf(t->status, sizeof(t->status), "%s", st);
+	logm("vibe code: #%d %s", t->num, st);
 }
 /* Keep ID's header in sync with ID.marks: insert a "markup:" line after "screenshot:" if marks exist, else remove it */
 static void mark_header(const char *id) {
@@ -556,39 +602,48 @@ static void mark_header(const char *id) {
 	if (strcmp(out, buf) || l) write_file(p, out);
 }
 static void mo_draw(void) {
-	card_frame(MO_X, MO_Y, MO_W, MO_H);
+	Ticket *tk_cur = cur_ticket();
+	if (!tk_cur) return;
+	double h = mo_h();
+	card_frame(MO_X, MO_Y, MO_W, h);
 	double x = MO_X + 28, w = MO_W - 56;
 	char t[40];
-	snprintf(t, sizeof(t), "Ticket #%d", tk[cur].num);
+	snprintf(t, sizeof(t), "Ticket #%d", tk_cur->num);
 	text_box(BOLD, 13, x, MO_Y + 18, w, 50, LEFT, BLACK, t);
-	button(HOT_M_DONE, x, MO_Y + 84, w, 92, is_done(&tk[cur]) ? "Mark as open" : "Mark as done", 0);
-	button(HOT_M_IGN, x, MO_Y + 192, w, 92, is_ignored(&tk[cur]) ? "Mark as open" : "Mark as ignored", 0);
-	if (tk[cur].shot) button(HOT_M_MARK, x, MO_Y + 300, w, 92, "Mark up the screenshot", 0);
-	button(HOT_M_DEL, x, MO_Y + MO_H - 124, w, 92, "Delete", 0);
+	button(HOT_M_DONE, x, MO_Y + 84, w, 92, is_done(tk_cur) ? "Mark as open" : "Mark as done", 0);
+	button(HOT_M_IGN, x, MO_Y + 192, w, 92, is_ignored(tk_cur) ? "Mark as open" : "Mark as ignored", 0);
+	if (tk_cur->shot) button(HOT_M_MARK, x, MO_Y + 300, w, 92, "Mark up the screenshot", 0);
+	button(HOT_M_DEL, x, MO_Y + h - 124, w, 92, "Delete", 0);
 }
 static void mo_del_yes(void *ctx) {
-	(void)ctx;
+	const char *id = (const char *)ctx;
+	if (!id || !id[0]) { pop(); return; }
 	char p[700];
-	path_of(tk[cur].id, "txt", p, sizeof(p)), unlink(p);
-	path_of(tk[cur].id, "png", p, sizeof(p)), unlink(p);
-	path_of(tk[cur].id, "orig.png", p, sizeof(p)), unlink(p);
-	path_of(tk[cur].id, "marks", p, sizeof(p)), unlink(p);
-	logm("vibe code: %s deleted", tk[cur].id);
+	path_of(id, "txt", p, sizeof(p)), unlink(p);
+	path_of(id, "png", p, sizeof(p)), unlink(p);
+	path_of(id, "orig.png", p, sizeof(p)), unlink(p);
+	path_of(id, "marks", p, sizeof(p)), unlink(p);
+	logm("vibe code: %s deleted", id);
 	pop(), pop();   /* (the menu, the ticket: back to the list) */
 }
 static void mo_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
+	Ticket *t = cur_ticket();
+	if (!t) { pop(); return; }
 	if (e->hot == HOT_M_DEL) {
-		ui_confirm(e->y, "Delete this ticket?", "Its note and screenshot are removed.", "Delete", mo_del_yes, NULL);
+		snprintf(del_id, sizeof(del_id), "%s", t->id);
+		ui_confirm(e->y, "Delete this ticket?", "Its note and screenshot are removed.", "Delete", mo_del_yes, del_id);
 		return;
 	}
-	if (e->hot == HOT_M_MARK && tk[cur].shot) {
+	if (e->hot == HOT_M_MARK && t->shot) {
+		char id[32];
+		snprintf(id, sizeof(id), "%s", t->id);
 		pop();   /* (the menu: Done comes back to the ticket) */
-		shot_markup(tk[cur].id, NULL);
+		shot_markup(id, NULL);
 		return;
 	}
-	if (e->hot == HOT_M_DONE) set_status(is_done(&tk[cur]) ? "open" : "done");
-	else if (e->hot == HOT_M_IGN) set_status(is_ignored(&tk[cur]) ? "open" : "ignored");
+	if (e->hot == HOT_M_DONE) set_status(is_done(t) ? "open" : "done");
+	else if (e->hot == HOT_M_IGN) set_status(is_ignored(t) ? "open" : "ignored");
 	pop();   /* (the choice made, or a tap outside: the ticket again) */
 	redraw(RD_FAST);
 }

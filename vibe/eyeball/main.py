@@ -244,7 +244,8 @@ class Game(Screen):
     name, moves = "eyeball", True
 
     def enter(self):
-        self.rng = Rng(int(time.time()) ^ (int(time.monotonic() * 1000) << 8))
+        seed = int(time.time()) if os.environ.get("SHOT_NOW") else int(time.time()) ^ (int(time.monotonic() * 1000) << 8)
+        self.rng = Rng(seed)
         self.state, self.turn = S_INTRO, 0
         self.errs = [[0.0] * ROUNDS for _ in range(NPUZ)]
         self.t_start = self.game_secs = 0.0
@@ -283,11 +284,15 @@ class Game(Screen):
         if self.state == S_SHOWN: return "Results" if self.turn == NPUZ * ROUNDS - 1 else "Next"
         return "Play again"
 
-    def hud_text(self):
+    def drag_stats(self):
         g = self.drag
-        if not g.frames: return "Drag anywhere on the screen to move the square."
+        if not g.frames: return ""
         return "%d frames · %.1f fps · ink %.0f ms · draw %.0f ms · lag %.0f ms" % (
             g.frames, g.fps(), g.ink / g.frames, g.draw / g.frames, g.lag / g.frames)
+
+    def hud_text(self):
+        if not self.drag.frames: return "Drag anywhere on the screen to move the square."
+        return self.drag_stats() if self.app.touchlog else ""
 
     def draw_instructions(self, d, line2=None):
         d.fill_rect(0, HEADER_H, DW, PA_Y - HEADER_H, WHITE)
@@ -336,7 +341,7 @@ class Game(Screen):
         if not self.new_best and b >= 0:
             y = d.text_wrap(SANS, 10.5, PA_X, y, PA_W, 0, 0, LEFT, BLACK, "Best on this Kindle: %.1f" % b) + 2
         g = self.sess
-        if g.frames:
+        if self.app.touchlog and g.frames:
             d.text_wrap(SANS, 8, PA_X, y + 20, PA_W, 0, 0, LEFT, DARK, "Dragging: %d frames · ink %.0f ms · draw %.0f ms · lag %.0f ms" % (
                 g.frames, g.ink / g.frames, g.draw / g.frames, g.lag / g.frames))
         d.button(HOT_MAIN, PA_X, BTN_Y, PA_W, BTN_H, self.main_label(), 1)
@@ -452,7 +457,7 @@ class Game(Screen):
                         break
                 self.dragging = False
                 if not self.moved: return
-                log("drag:", self.hud_text())
+                log("drag:", self.drag_stats())
                 # every lift after a drag: the HUD's numbers, then one flashing GC16 under the header to clear A2 ghosts
                 self.app.redraw(RD_QUIET)
                 self.app.update(0, HEADER_H, DW, DH - HEADER_H, "GC16", True)

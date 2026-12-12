@@ -110,8 +110,7 @@ class Playback:
         self.app.after(1.0 / scene.FPS + fr.hold + (0.35 if end else 0), lambda g=g: self.step(g))
 
     def _spoken(self, g):
-        if g == self.gen or not self.speaking: self.speaking = False
-        self.speaking = False
+        if g == self.gen: self.speaking = False
 
     def take_only(self):
         """For the screen's draw(): the box to draw the scene in alone (None: all of it), once. Grown by the widest pad

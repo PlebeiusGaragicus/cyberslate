@@ -456,7 +456,7 @@ static void h_tick(void) {
 	double t = now_ms();
 	if (st == S_WAIT) {   /* the control socket (Wi-Fi may be coming on), then a full scan */
 		if (!ctrl_ready()) {
-			if (t - t_enter > 30000) snprintf(msg, sizeof(msg), "Wi-Fi isn't on. Turn it on (the icon above the battery), then Back and open this again.");
+			if (t - t_enter > 30000) snprintf(msg, sizeof(msg), "Wi-Fi isn't on. Turn it on in the control center (top right), then Back and open this again.");
 			else snprintf(msg, sizeof(msg), "Waiting for Wi-Fi\xe2\x80\xa6");
 			redraw(RD_FAST);
 			return;

@@ -869,7 +869,7 @@ static const RApp C_APPS[] = {
 	{"power", "Power", "Sleep, Boondocking, radios", icon_power, 1, &power_screen, 0},
 	{"battery", "Battery", "Track use over time", icon_battery_tile, 1, &battery_screen, 0},
 	{"keyboard", "Keyboard", "Key style, swipe typing", icon_keyboard_tile, 1, &keyboard_screen, 0},
-	{"unlock", "Unlock", "Slide, pattern or none", icon_unlock, 1, &unlock_screen, 0},
+	{"unlock", "Unlock", "Slide, pattern, PIN or none", icon_unlock, 1, &unlock_screen, 0},
 	{"nightshift", "Night Shift", "Dark mode at night", icon_nightshift, 1, &nightshift_screen, 0},
 	{"vibecode", "Tickets", "Tell the agent what to change", icon_tickets, 1, &tickets_screen, 0},
 	{"webconfig", "Web Config", "direct-connect to config", icon_webconfig, 1, &webconfig_screen, 0},
@@ -1035,11 +1035,11 @@ const RApp *rapp(const char *id) {
 void rapps_tick(void) {
 	pyapp_tick();   /* (the Python apps: one tick for them all, whatever is hidden) */
 	for (int i = 0; i < NAPPS; i++)
-		if (APPS_[i].tick && !app_hidden(APPS_[i].id)) APPS_[i].tick();
+		if (APPS_[i].tick && (!app_hidden(APPS_[i].id) || (APPS_[i].screen && stack_has(APPS_[i].screen)))) APPS_[i].tick();
 }
 void rapps_online(void) {
 	for (int i = 0; i < NAPPS; i++)
-		if (APPS_[i].online && !app_hidden(APPS_[i].id)) APPS_[i].online();
+		if (APPS_[i].online && (!app_hidden(APPS_[i].id) || (APPS_[i].screen && stack_has(APPS_[i].screen)))) APPS_[i].online();
 }
 int rapps_n(void) { return NAPPS; }
 const RApp *rapp_at(int i) { return &APPS_[i]; }
@@ -1664,7 +1664,8 @@ static void info_event(const Ev *e) {
 	if (info_py(a) && e->hot >= HOT_PYF && e->hot < HOT_PYF + 20 * 8) {
 		PySetting s;
 		int i = (e->hot - HOT_PYF) / 20;
-		if (pyapp_setting(info_py(a), i, &s) && s.kind == 'd') {   /* (the month over the page, with years; kept at the resume) */
+		if (!pyapp_setting(info_py(a), i, &s)) return;
+		if (s.kind == 'd') {   /* (the month over the page, with years; kept at the resume) */
 			snprintf(set_date, sizeof(set_date), "%s", s.value), snprintf(set_was, sizeof(set_was), "%s", s.value);
 			set_i = i, set_dating = 1;
 			date_pick_years(set_date, 1);

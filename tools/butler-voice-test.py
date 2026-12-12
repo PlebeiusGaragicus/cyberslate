@@ -24,7 +24,7 @@ shutil.copytree(f"{ROOT}/tools/shots-seed", seed)
 # stand-in key: five 401s in five minutes ban this IP at the VPS for an hour.)
 open(f"{seed}/config/voice.env", "w").write("API_KEY=stand-in-key\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n")
 os.makedirs(f"{kd}/bin")
-import drive as _dr; _dr.make_kapps_dir(bin, ROOT, skip=("    ",))
+import drive as _dr; _dr.make_kapps_dir(kd, ROOT, skip=("bin",))
 said, call = f"{tmp}/said.txt", f"{tmp}/call.txt"
 open(f"{kd}/bin/rossini-tts", "w").write(f"""#!/bin/sh
 env | grep '^TTS_' | sed 's/^/env /' >> '{said}'

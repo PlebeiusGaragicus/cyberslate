@@ -181,6 +181,7 @@ static Msg *msg_add(const char *chan, const char *nk, const char *mid, const cha
 	return m;
 }
 static long long wall_ms(void) {
+	if (getenv("SHOT_NOW")) return (long long)time(NULL) * 1000;
 	struct timespec ts;
 	clock_gettime(CLOCK_REALTIME, &ts);
 	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
@@ -690,15 +691,15 @@ static void demo_fill(void) {
 	     *d = peer_get("e2c4710b9f3a5d66", 1), *g = peer_get("71f0c2d4a8e93b15", 1);
 	snprintf(a->nick, sizeof(a->nick), "anon8568"), a->here = a->direct = 1, a->secure = 1, a->trust = 1;
 	snprintf(a->fp, sizeof(a->fp), "04806dfebf52341900d0dbbead8e4048717ed265c4795aa7fa930484f90e22d4");
-	snprintf(b->nick, sizeof(b->nick), "satoshi"), b->here = 1, b->unread = 1, b->trust = 1;
+	snprintf(b->nick, sizeof(b->nick), "harbour"), b->here = 1, b->unread = 1, b->trust = 1;
 	snprintf(c->nick, sizeof(c->nick), "coffee-shop"), c->here = 1, c->trust = 0;      /* (its key not proven: "unverified") */
-	snprintf(d->nick, sizeof(d->nick), "Satoshi"), d->here = 1, d->trust = 1;          /* (the same name: #abcd) */
+	snprintf(d->nick, sizeof(d->nick), "Harbour"), d->here = 1, d->trust = 1;          /* (the same name: #abcd) */
 	snprintf(g->nick, sizeof(g->nick), "lighthouse"), g->here = 0, g->trust = 1;       /* (gone; a private chat on record) */
 	snprintf(link_state, sizeof(link_state), "linked");
-	snprintf(msg_add("", "satoshi", NULL, "anyone around the farmers market today?", t, 0, 0)->from, 17, "%s", b->id);
+	snprintf(msg_add("", "harbour", NULL, "anyone around the farmers market today?", t, 0, 0)->from, 17, "%s", b->id);
 	snprintf(msg_add("", "coffee-shop", NULL, "Fresh pour-over until 2. Mesh folks get 10% off, just show the app.", t + 120000, 0, 0)->from, 17,
 		 "%s", c->id);
-	snprintf(msg_add("", "Satoshi", NULL, "Not that one. I'm by the fountain.", t + 200000, 0, 0)->from, 17, "%s", d->id);
+	snprintf(msg_add("", "Harbour", NULL, "Not that one. I'm by the fountain.", t + 200000, 0, 0)->from, 17, "%s", d->id);
 	msg_add("", nick, "P1", "Hello from a Kindle! Reading by the window, say hi.", t + 300000, 1, 'p');
 	snprintf(msg_add("", "anon8568", NULL, "No way, a Kindle on bitchat?", t + 360000, 0, 0)->from, 17, "%s", a->id);
 	msg_add("", nick, "P2", "It's an e-reader, yes.", t + 380000, 1, 's');

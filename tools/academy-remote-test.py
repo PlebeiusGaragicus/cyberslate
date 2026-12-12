@@ -281,6 +281,7 @@ def main():
 
     seed_dir = os.path.join(tmp, "seed")
     shutil.copytree(os.path.join(ROOT, "tools", "shots-seed"), seed_dir)
+    os.makedirs(os.path.join(seed_dir, "books"), exist_ok=True)
     os.makedirs(os.path.join(seed_dir, "documents"), exist_ok=True)
     with open(os.path.join(seed_dir, "documents", "on-liberty.md"), "w", encoding="utf-8") as f:
         f.write(SAMPLE_BOOK_MD)
@@ -290,7 +291,7 @@ def main():
         if not cond:
             fails.append(f"{name}" + (f" ({detail})" if detail else ""))
 
-    s = Slate("academy", seed=seed_dir, env={"ROSSINI_SECRETS": sec}, **({"host": host} if host else {}))
+    s = Slate("academy", seed=seed_dir, env={"ROSSINI_SECRETS": sec, "KAPPS_BOOKS": f"{seed_dir}/books {seed_dir}/documents"}, **({"host": host} if host else {}))
     try:
         art1_path = os.path.join(s.home, "academy", "artifacts", SAMPLE_ART1["id"] + ".json")
         art2_path = os.path.join(s.home, "academy", "artifacts", SAMPLE_ART2["id"] + ".json")

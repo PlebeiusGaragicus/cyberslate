@@ -77,22 +77,25 @@ static void book_norm_stem(const char *name, char *out, size_t n) {
 static int book_already_exists(const char *name) {
 	const char *dot = strrchr(name, '.');
 	if (!dot || strcasecmp(dot, ".epub")) return 0;
-	char bdir[900], want[200], have[200];
-	books_dir(bdir, sizeof(bdir));
+	char dirs[1024], want[200], have[200];
+	snprintf(dirs, sizeof(dirs), "%s", reader_books_dirs());
 	book_norm_stem(name, want, sizeof(want));
-	DIR *dir = opendir(bdir);
-	if (!dir) return 0;
-	struct dirent *de;
-	int found = 0;
-	while ((de = readdir(dir))) {
-		if (de->d_name[0] == '.') continue;
-		const char *ed = strrchr(de->d_name, '.');
-		if (!ed || strcasecmp(ed, ".epub")) continue;
-		book_norm_stem(de->d_name, have, sizeof(have));
-		if (!strcasecmp(want, have)) { found = 1; break; }
+	for (char *sv, *bdir = strtok_r(dirs, " \t", &sv); bdir; bdir = strtok_r(NULL, " \t", &sv)) {
+		DIR *dir = opendir(bdir);
+		if (!dir) continue;
+		struct dirent *de;
+		int found = 0;
+		while ((de = readdir(dir))) {
+			if (de->d_name[0] == '.') continue;
+			const char *ed = strrchr(de->d_name, '.');
+			if (!ed || strcasecmp(ed, ".epub")) continue;
+			book_norm_stem(de->d_name, have, sizeof(have));
+			if (!strcasecmp(want, have)) { found = 1; break; }
+		}
+		closedir(dir);
+		if (found) return 1;
 	}
-	closedir(dir);
-	return found;
+	return 0;
 }
 
 /* ---- files ------------------------------------------------------------------------------------------------------- */
@@ -535,9 +538,8 @@ static void folder_name(const char *s, char *o, size_t n) {   /* a folder's name
 	while (*o == ' ' || *o == '.') memmove(o, o + 1, strlen(o));
 	if (!o[0]) snprintf(o, n, "Received");
 }
-static void books_dir(char *o, size_t n) {   /* the Reader's first folder (app_reader.c's books_dirs) */
-	snprintf(o, n, "%s", env_or("KAPPS_BOOKS", "/mnt/us/documents /mnt/us/books"));
-	o[strcspn(o, " ")] = 0;
+static void books_dir(char *o, size_t n) {   /* CyberSlate's own books folder (/mnt/us/books, separate from Amazon's documents/) */
+	reader_books_write_dir(o, n);
 }
 /* (rossini.h) each thing to where it belongs, and into the LocalSend app's list: a book to the Reader's folder, audio
  * to Audiobooks (a folder of its own a send), a text kept for Journal, anything else to `received` */

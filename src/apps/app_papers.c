@@ -87,7 +87,8 @@ static Paper *list;
 static int nlist, clist, topic, page, npg, pages_cached;
 static int pstart[MAXPG];
 static long total, seen_before[MAXT], list_time;
-static int fetching, want_fetch, fetch_failed;   /* fetching: the page being fetched + 1 */
+enum { WANT_P0 = 1, WANT_MORE = 2 };
+static int fetching, want_fetch, fetch_failed;   /* fetching: the page being fetched + 1; want_fetch: WANT_* bitmask */
 static char fetch_topic[24];   /* … of this topic (its key: the topics can change meanwhile) */
 static int fetch_rev;          /* papers_topics_rev as it started */
 static char **saved_ids;
@@ -417,6 +418,15 @@ static void load_topic(void) {
 
 /* ---- fetching ---------------------------------------------------------------------------------------------------- */
 static void fetch_page(int pg);
+static void fetch_page(int pg);
+static void kick_wanted(void) {
+	if (!want_fetch || fetching || !wifi_online() || !TOPICS[topic].query[0]) return;
+	if (want_fetch & WANT_P0) { fetch_page(0); return; }
+	if (want_fetch & WANT_MORE) {
+		if (more_available()) fetch_page(pages_cached);
+		else want_fetch &= ~WANT_MORE;
+	}
+}
 static void list_fetched(int st, const char *out, void *ctx) {
 	(void)out, (void)ctx;
 	int pg = fetching - 1;
@@ -454,16 +464,22 @@ static void list_fetched(int st, const char *out, void *ctx) {
 		wifi_note_online();
 		logm("papers: %s page %d fetched", t, pg);
 	}
-	if (strcmp(t, TOPICS[topic].key)) return;
+	if (strcmp(t, TOPICS[topic].key)) {
+		if (stack_has(&papers_screen)) kick_wanted();
+		if (top() == &papers_screen) redraw(RD_FAST);
+		return;
+	}
 	int was = page;
 	load_topic();
 	page = was < total_pages() ? was : total_pages() - 1;
+	if (st == 0 && stack_has(&papers_screen)) kick_wanted();
+	else if (st != 0) want_fetch &= ~(pg ? WANT_MORE : WANT_P0);
 	if (top() == &papers_screen) redraw(RD_FAST);
 }
 static void fetch_page(int pg) {
 	if (!TOPICS[topic].query[0]) return;
-	if (fetching) {   /* (another fetch is running, maybe another topic's: this topic's page 0 comes after it) */
-		if (!pg) want_fetch = 1;
+	if (!wifi_online() || fetching) {   /* (offline or another fetch running: remember the wish until it can start) */
+		want_fetch |= pg ? WANT_MORE : WANT_P0;
 		return;
 	}
 	char d[600], tmp[700], url[1000], q1[700], q2[800], q3[1100], cmd[2800];   /* (url: 24 topics ORed, ~660) */
@@ -476,7 +492,7 @@ static void fetch_page(int pg) {
 	sh_quote(q2, sizeof(q2), tmp);
 	sh_quote(q3, sizeof(q3), url);
 	snprintf(cmd, sizeof(cmd), "mkdir -p %s && curl -sS -f -L --compressed -m 45 -A '%s' -o %s %s", q1, UA, q2, q3);
-	fetching = pg + 1, want_fetch = 0;
+	fetching = pg + 1, want_fetch &= ~(pg ? WANT_MORE : WANT_P0);
 	snprintf(fetch_topic, sizeof(fetch_topic), "%s", TOPICS[topic].key), fetch_rev = papers_topics_rev;
 	spawn(cmd, list_fetched, NULL);
 }
@@ -484,8 +500,7 @@ static void fetch_page(int pg) {
 static void refresh_if_stale(int force) {
 	if (!TOPICS[topic].query[0]) return;
 	if (!force && list_time && time(NULL) - list_time < STALE_S) return;
-	if (wifi_online()) fetch_page(0);
-	else want_fetch = 1;
+	fetch_page(0);
 }
 
 /* ---- the list screen ------------------------------------------------------------------------------------------- */
@@ -511,8 +526,9 @@ static void status_text(char *o, size_t n) {
 		else o[0] = 0;
 		return;
 	}
-	if (fetching == 1 && !strcmp(fetch_topic, TOPICS[topic].key)) snprintf(o, n, "Updating…");
-	else if (fetching && !strcmp(fetch_topic, TOPICS[topic].key)) snprintf(o, n, "Loading more…");
+	int same = fetching && !strcmp(fetch_topic, TOPICS[topic].key);
+	if ((same && fetching == 1) || (fetching && (want_fetch & WANT_P0) && wifi_online())) snprintf(o, n, "Updating…");
+	else if (same || (fetching && (want_fetch & WANT_MORE) && wifi_online())) snprintf(o, n, "Loading more…");
 	else if (fetch_failed && nlist) snprintf(o, n, "Couldn't reach arXiv · the list from %s", when);
 	else if (fetch_failed) snprintf(o, n, "Couldn't reach arXiv");
 	else if (want_fetch && nlist) snprintf(o, n, "%s · the list from %s", wifi_mode_held() ? wifi_mode_held() : "Offline", when);
@@ -643,8 +659,10 @@ static void list_draw(void) {
 			y += h;
 		}
 	} else if (page >= npg && nlist) {
-		text_box(SANS, 11, MARGIN, 420, DW - 2 * MARGIN, 60, CENTRE, DARK, fetching ? "Loading more…" : "More papers load here when Wi-Fi is connected.");
-		if (!fetching && fetch_failed) text_box(SANS, 9, MARGIN, 480, DW - 2 * MARGIN, 50, CENTRE, GRAY, "(arXiv didn't answer: swipe back and forth to try again)");
+		int loading = fetching || ((want_fetch & WANT_MORE) && wifi_online());
+		text_box(SANS, 11, MARGIN, 420, DW - 2 * MARGIN, 60, CENTRE, DARK,
+			 loading ? "Loading more…" : fetch_failed ? "Couldn't reach arXiv." : "More papers load here when Wi-Fi is connected.");
+		if (!loading && fetch_failed) text_box(SANS, 9, MARGIN, 480, DW - 2 * MARGIN, 50, CENTRE, GRAY, "(arXiv didn't answer: swipe back and forth to try again)");
 	} else {
 		const char *a = topic == SAVED ? "No saved papers yet" : fetching ? "Getting the newest papers…" : "No papers yet";
 		const char *b = topic == SAVED ? "Open a paper and tap Save: it's kept here, and its chat with the Agent too."
@@ -660,7 +678,7 @@ static void go_page(int d) {
 	if (np >= n) np = n - 1;
 	if (np == page && !(np >= npg && !fetching)) return;
 	page = np;
-	if (page >= npg && more_available() && wifi_online()) fetch_page(pages_cached);
+	if (page >= npg && more_available()) fetch_page(pages_cached);
 	redraw(RD_FAST);
 }
 /* Deep copy of the currently open paper so a background list refresh cannot invalidate it while open. */
@@ -683,7 +701,7 @@ static void list_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot == HOT_REFRESH) {
 		fetch_failed = 0;
-		if (!fetching) refresh_if_stale(1);
+		refresh_if_stale(1);
 		draw_status();
 		update(drect(0, HEADER_H + BAR_H, DW, STATUS_H), WF_GL16, 0);
 		return;
@@ -697,7 +715,7 @@ static void list_event(const Ev *e) {
 }
 static char shown_status[160];
 static void list_tick(void) {
-	if (want_fetch && !fetching && wifi_online()) fetch_page(0);   /* (also a topic chosen while another's fetch ran) */
+	kick_wanted();   /* (Wi-Fi came up, or a previous fetch finished while another was queued) */
 	if (probe_due) probe_page();   /* (the page drawn has papers not known as HTML or PDF yet) */
 	char s[160];
 	status_text(s, sizeof(s));
@@ -756,7 +774,7 @@ static void list_resume(void) {   /* back from a paper (it may have been saved, 
 	for (int i = 0; i < nlist; i++)
 		if (TOPICS[topic].query[0]) list[i].saved = is_saved(list[i].id);
 }
-static void list_leave(void) { list_free(); }
+static void list_leave(void) { want_fetch = 0; list_free(); }
 Screen papers_screen = {
 	.name = "papers", .enter = list_enter, .draw = list_draw, .event = list_event, .tick = list_tick, .leave = list_leave,
 	.resume = list_resume,
@@ -1101,7 +1119,7 @@ double papers_settings(double y) {
 	snprintf(lab, sizeof(lab), "%d followed", n);
 	y = setting_row(y, HOT_SET_TOPICS, lab, v);
 	text_wrap(SANS, 8.5, MARGIN, y + 10, DW - 2 * MARGIN, 3, 0, LEFT, GRAY,
-		  "Any of arXiv's categories, twelve at most: each has its tab in Papers, and All my topics has them all.");
+		  "Any of arXiv's categories, 24 at most: each has its tab in Papers, and All my topics has them all.");
 	return y;
 }
 int papers_settings_tap(const Ev *e) {

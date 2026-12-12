@@ -428,23 +428,41 @@ static int add_audiobook(PyApp *a, const char *file, const char *name, char *dst
 	return 1;
 }
 /* ---- device_books / import_book: core apps (e.g. the Academy) can list DRM-free books (.epub/.txt/.md) in
- * /mnt/us/documents (or KAPPS_HOME/documents on Mac) and copy a user-chosen book into app.data/imports/ without
- * exposing /mnt/us/documents to the mount jail. Sandboxed checks and vibe apps get nothing. */
+ * CyberSlate's books folder and Amazon's documents folder (/mnt/us/books, /mnt/us/documents; or KAPPS_BOOKS /
+ * KAPPS_HOME/{books,documents} on Mac) and copy a user-chosen book into app.data/imports/ without exposing those
+ * folders to the mount jail. New books saved via LocalSend go into our own books folder, never Amazon's documents/.
+ * Sandboxed checks and vibe apps get nothing. */
 static const char *book_ext_ok(const char *name) {
 	const char *dot = strrchr(name, '.');
 	if (!dot) return NULL;
 	return (!strcasecmp(dot, ".epub") || !strcasecmp(dot, ".txt") || !strcasecmp(dot, ".md")) ? dot : NULL;
 }
-static void book_docs_dir(char *out, size_t n) {
+static int book_scan_roots(char roots[][700], int max) {
+	int nr = 0;
+	const char *env = getenv("KAPPS_BOOKS");
 	struct stat st;
-	if (!stat("/mnt/us/documents", &st) && S_ISDIR(st.st_mode)) snprintf(out, n, "/mnt/us/documents");
-	else snprintf(out, n, "%s/documents", kapps_home);
+	if ((env && env[0]) || (!stat("/mnt/us/documents", &st) && S_ISDIR(st.st_mode))) {
+		char buf[1024];
+		snprintf(buf, sizeof(buf), "%s", reader_books_dirs());
+		for (char *sv, *d = strtok_r(buf, " \t", &sv); d && nr < max; d = strtok_r(NULL, " \t", &sv))
+			snprintf(roots[nr++], 700, "%s", d);
+	} else {
+		if (nr < max) snprintf(roots[nr++], 700, "%s/books", kapps_home);
+		if (nr < max) snprintf(roots[nr++], 700, "%s/documents", kapps_home);
+	}
+	return nr;
 }
-typedef struct { char rel[360]; long long size; } DevBook;
+static void book_write_dir(char *out, size_t n) {
+	const char *env = getenv("KAPPS_BOOKS");
+	struct stat st;
+	if ((env && env[0]) || (!stat("/mnt/us/documents", &st) && S_ISDIR(st.st_mode))) reader_books_write_dir(out, n);
+	else snprintf(out, n, "%s/books", kapps_home);
+}
+typedef struct { char rel[360]; long long size; int root_i; } DevBook;
 static int dev_book_cmp(const void *a, const void *b) {
 	return strcasecmp(((const DevBook *)a)->rel, ((const DevBook *)b)->rel);
 }
-static void scan_books_dir(const char *root, const char *sub, DevBook *out, int *n, int cap, int depth) {
+static void scan_books_dir(const char *root, int root_i, const char *sub, DevBook *out, int *n, int cap, int depth) {
 	char dir[700];
 	if (sub[0]) snprintf(dir, sizeof(dir), "%s/%s", root, sub);
 	else snprintf(dir, sizeof(dir), "%s", root);
@@ -459,10 +477,15 @@ static void scan_books_dir(const char *root, const char *sub, DevBook *out, int 
 		snprintf(full, sizeof(full), "%s/%s", root, rel);
 		struct stat st;
 		if (lstat(full, &st) != 0) continue;
-		if (S_ISDIR(st.st_mode) && depth < 1) scan_books_dir(root, rel, out, n, cap, depth + 1);
+		if (S_ISDIR(st.st_mode) && depth < 1) scan_books_dir(root, root_i, rel, out, n, cap, depth + 1);
 		else if (S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= (50LL << 20) && book_ext_ok(de->d_name)) {
+			int dup = 0;
+			for (int j = 0; j < *n; j++)
+				if (!strcasecmp(out[j].rel, rel)) { dup = 1; break; }
+			if (dup) continue;
 			snprintf(out[*n].rel, sizeof(out[*n].rel), "%s", rel);
 			out[*n].size = (long long)st.st_size;
+			out[*n].root_i = root_i;
 			(*n)++;
 		}
 	}
@@ -471,11 +494,18 @@ static void scan_books_dir(const char *root, const char *sub, DevBook *out, int 
 static int import_device_book(PyApp *a, const char *rel, char *out_rel, size_t on) {
 	out_rel[0] = 0;
 	if (a->vibe || pa_sandboxed() || !rel[0] || rel[0] == '/' || strstr(rel, "..") || !book_ext_ok(rel)) return 0;
-	char root[700], src[1100], dd[700], idir[760], base[220], tmp[1024], dst[1024];
-	book_docs_dir(root, sizeof(root));
-	snprintf(src, sizeof(src), "%s/%s", root, rel);
+	char roots[4][700], src[1100] = "", dd[700], idir[760], base[220], tmp[1024], dst[1024];
+	int nr = book_scan_roots(roots, 4);
 	struct stat st;
-	if (lstat(src, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > (50LL << 20)) return 0;
+	for (int r = 0; r < nr; r++) {
+		char cand[1100];
+		snprintf(cand, sizeof(cand), "%s/%s", roots[r], rel);
+		if (!lstat(cand, &st) && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= (50LL << 20)) {
+			snprintf(src, sizeof(src), "%s", cand);
+			break;
+		}
+	}
+	if (!src[0]) return 0;
 	const char *bn = strrchr(rel, '/');
 	bn = bn ? bn + 1 : rel;
 	size_t bl = 0;
@@ -538,12 +568,12 @@ static void pa_open_book(PyApp *a, const char *l, const jtok *t) {
 	if (a->vibe || pa_sandboxed() || !a->visible || top_base() != a->screen) return;
 	const char *bn = strrchr(file, '/');
 	bn = bn ? bn + 1 : file;
-	char root[700], found[1200] = "";
-	book_docs_dir(root, sizeof(root));
+	char roots[4][700], found[1200] = "";
+	int nr = book_scan_roots(roots, 4);
 	DevBook *bs = malloc(sizeof(DevBook) * 200);
 	int nb = 0;
 	if (bs) {
-		scan_books_dir(root, "", bs, &nb, 200, 0);
+		for (int r = 0; r < nr; r++) scan_books_dir(roots[r], r, "", bs, &nb, 200, 0);
 		char want_fn[220], want_ti[220], cand_k[220];
 		book_norm_key(bn, want_fn, sizeof(want_fn));
 		book_norm_key(title, want_ti, sizeof(want_ti));
@@ -551,13 +581,13 @@ static void pa_open_book(PyApp *a, const char *l, const jtok *t) {
 			if (!reader_ext_ok(bs[i].rel)) continue;
 			const char *cb = strrchr(bs[i].rel, '/');
 			cb = cb ? cb + 1 : bs[i].rel;
-			if (bn[0] && !strcasecmp(cb, bn)) snprintf(found, sizeof(found), "%s/%s", root, bs[i].rel);
+			if (bn[0] && !strcasecmp(cb, bn)) snprintf(found, sizeof(found), "%s/%s", roots[bs[i].root_i], bs[i].rel);
 		}
 		for (int i = 0; i < nb && !found[0]; i++) {
 			if (!reader_ext_ok(bs[i].rel)) continue;
 			book_norm_key(bs[i].rel, cand_k, sizeof(cand_k));
 			if ((strlen(want_ti) >= 6 && strstr(cand_k, want_ti)) || (strlen(want_fn) >= 8 && strstr(cand_k, want_fn)))
-				snprintf(found, sizeof(found), "%s/%s", root, bs[i].rel);
+				snprintf(found, sizeof(found), "%s/%s", roots[bs[i].root_i], bs[i].rel);
 		}
 		free(bs);
 	}
@@ -818,15 +848,15 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			add_audiobook(a, fn, nm, dst, sizeof(dst));
 			json_quote(&o, &ol, &oc, dst, strlen(dst));
 			continue;
-		} else if (!strcmp(f, "device_books")) {   /* []: [[rel_path, size], …] of .epub/.txt/.md in documents (core only) */
+		} else if (!strcmp(f, "device_books")) {   /* []: [[rel_path, size], …] of .epub/.txt/.md in books/documents (core only) */
 			json_put(&o, &ol, &oc, "[", 1);
 			if (!a->vibe && !pa_sandboxed()) {
-				char root[700];
-				book_docs_dir(root, sizeof(root));
+				char roots[4][700];
+				int nr = book_scan_roots(roots, 4);
 				DevBook *list = calloc(200, sizeof(DevBook));
 				int nb = 0;
 				if (list) {
-					scan_books_dir(root, "", list, &nb, 200, 0);
+					for (int r = 0; r < nr; r++) scan_books_dir(roots[r], r, "", list, &nb, 200, 0);
 					if (nb > 1) qsort(list, (size_t)nb, sizeof(DevBook), dev_book_cmp);
 					for (int k = 0; k < nb; k++) {
 						if (k) json_put(&o, &ol, &oc, ",", 1);
@@ -1503,8 +1533,8 @@ static void hello(PyApp *a, const char *goto_names) {
 		json_put(&o, &ol, &oc, m, strlen(m));
 	}
 	json_put(&o, &ol, &oc, ",\"data\":", 8), json_quote(&o, &ol, &oc, data, strlen(data));
-	snprintf(b, sizeof(b), ",\"preview\":%d,\"kb_top\":%.3f,\"kb_keys\":%.3f,\"fb_w\":%d,\"fb_h\":%d,\"version\":\"%llx\",\"fallback\":%d,\"over\":%d,\"goto\":[",
-		 getenv("KAPPS_PREVIEW") || pa_sandboxed() ? 1 : 0, (double)KB_TOP, (double)KB_Y, W, H, a->ver, a->fallback, a->over);   /* (a check is a
+	snprintf(b, sizeof(b), ",\"preview\":%d,\"touchlog\":%d,\"kb_top\":%.3f,\"kb_keys\":%.3f,\"fb_w\":%d,\"fb_h\":%d,\"version\":\"%llx\",\"fallback\":%d,\"over\":%d,\"goto\":[",
+		 getenv("KAPPS_PREVIEW") || pa_sandboxed() ? 1 : 0, tlog_on ? 1 : 0, (double)KB_TOP, (double)KB_Y, W, H, a->ver, a->fallback, a->over);   /* (a check is a
 		  * preview too: nothing of it is done, so a call's screen shows its `preview` lines, not "Calling…" for ever) */
 	json_put(&o, &ol, &oc, b, strlen(b));
 	char names[200];
@@ -1695,7 +1725,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
 			if (!S(1, c) || k < 0 || t[k].type != J_ARR) break;
 			int n, on = a->ed_on && ed_kb_on();
 			int empty = !a->ed_on || (ed_text(&n), n == 0);
-			if (!strcmp(c, "text")) a->ed_texted = !empty;
+			if (!strcmp(c, "text") || !strcmp(c, "empty") || !strcmp(c, "empty_kb_off")) a->ed_texted = !empty;
 			int ok = !strcmp(c, "empty") ? empty : !strcmp(c, "text") ? !empty : !strcmp(c, "kb_on") ? on : !strcmp(c, "kb_off") ? !on
 			       : !strcmp(c, "empty_kb_off") ? empty && !on : 0;
 			if (!ok) break;
@@ -1872,7 +1902,7 @@ static void frame_editor(PyApp *a) {
 	ed_open(&o, s1, (int)strlen(s1), 0);
 	a->ed_on = 1;
 	a->ed_single = json_at(t, 0, 14) >= 0 && (int)N(14);
-	a->ed_texted = -1;   /* (no d.when("text") op drawn yet) */
+	a->ed_texted = -1;   /* (no empty-dependent d.when op drawn yet) */
 	snprintf(a->ed_id, sizeof(a->ed_id), "%s", id);
 	kb_quiet = 1;
 	if (N(8)) ed_set_kb(1);
@@ -2138,7 +2168,7 @@ void pa_event(PyApp *a, const Ev *e) {	if (a->state != PA_RUNNING) {
 			return;
 		}
 		if (e->type == EV_TAP) pa_send_json(a, "{\"ev\":\"editor_tap\"}");   /* (a tap in the text: an armed Delete disarms) */
-		if (a->ed_texted >= 0 && a->ed_texted != (n > 0)) redraw(RD_FAST);   /* (a d.when("text") op, outside the editor's band, comes or goes) */
+		if (a->ed_texted >= 0 && a->ed_texted != (n > 0)) redraw(RD_FAST);   /* (an empty/text d.when op comes or goes) */
 		return;
 	}
 	if (e->type == EV_FDOWN || e->type == EV_FMOVE || e->type == EV_FUP) {   /* (each finger: no wait, as a drag's) */
@@ -2892,10 +2922,10 @@ static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 		} else if (!localsend_move(it[i].path, dir, dst, sizeof(dst))) {
 			const char *b = strrchr(dst, '/') + 1;
 			if (it[i].kind == LS_BOOK && a && !a->vibe) {
-				/* Mirror received EPUBs into the shared CyberSlate book library so Read Along & every app sees them */
+				/* Mirror received EPUBs into CyberSlate's own books folder so Read Along & every app sees them without mixing into Amazon's documents/ */
 				char bdir[700], bdst[1200], btmp[1220];
-				book_docs_dir(bdir, sizeof(bdir));
-				mkdir(bdir, 0777);
+				book_write_dir(bdir, sizeof(bdir));
+				mkdir(bdir, 0755);
 				snprintf(bdst, sizeof(bdst), "%s/%s", bdir, b);
 				struct stat bst;
 				if (!lstat(bdst, &bst)) {

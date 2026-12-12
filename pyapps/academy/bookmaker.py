@@ -828,7 +828,7 @@ def check_card(card: Any, index: BookIndex, chunk_id: str) -> "list[str]":
         if not isinstance(q, dict) or not isinstance(q.get("text"), str) or not isinstance(q.get("para_id"), str):
             faults.append("a quote item lacks para_id or text"); continue
         if _wc(q["text"]) > QUOTE_MAX:
-            faults.append("quote in [%s] is %d words (max 80)" % (q["para_id"], _wc(q["text"])))
+            faults.append("quote in [%s] is %d words (max %d)" % (q["para_id"], _wc(q["text"]), QUOTE_MAX))
             continue
         ok, snapped, err = index.verify_quote(q["para_id"], q["text"], allowed)
         if ok: q["text"] = snapped
@@ -1107,7 +1107,7 @@ def check_outline(ol: Any, unit: UnitPlan, index: BookIndex) -> "list[str]":
             if not isinstance(q, dict) or not isinstance(q.get("para_id"), str) or not isinstance(q.get("quote"), str):
                 faults.append("%s has malformed quote" % where); continue
             if _wc(q["quote"]) > QUOTE_MAX:
-                faults.append("%s quote is %d words (max 80)" % (where, _wc(q["quote"]))); continue
+                faults.append("%s quote is %d words (max %d)" % (where, _wc(q["quote"]), QUOTE_MAX)); continue
             ok, snapped, err = index.verify_quote(q["para_id"], q["quote"], allowed)
             if ok:
                 q["quote"] = snapped
@@ -1752,7 +1752,7 @@ def check_lesson(a: Any, quotes: Quotes) -> "list[str]":
                 said.append(s.get("say") or visuals.worked_example_speech(s["worked_example"]))
             elif isinstance(s.get("say"), str):
                 said.append(s["say"])
-                if _wc(s["say"]) > SAY_MAX: out.append("a say step of %s is %d words (max 80)" % (where, _wc(s["say"])))
+                if _wc(s["say"]) > SAY_MAX: out.append("a say step of %s is %d words (max %d)" % (where, _wc(s["say"]), SAY_MAX))
             elif isinstance(s.get("quote"), str):
                 q = s["quote"]
                 for k in ("cite", "plain"):
@@ -1761,7 +1761,7 @@ def check_lesson(a: Any, quotes: Quotes) -> "list[str]":
                     out.append("quote in %s has no look_for" % where)
                 if isinstance(s.get("plain"), str) and not s["plain"].startswith("Said another way: "):
                     out.append("plain in %s must start 'Said another way: '" % where)
-                if _wc(q) > QUOTE_MAX: out.append("quote in %s is %d words (max 80)" % (where, _wc(q)))
+                if _wc(q) > QUOTE_MAX: out.append("quote in %s is %d words (max %d)" % (where, _wc(q), QUOTE_MAX))
                 for m in quotes.missing(q): out.append("NOT IN THE BOOK (%s): %r" % (where, m))
                 said += [x for x in (s.get("plain"), s.get("think")) if isinstance(x, str)]
             elif isinstance(s.get("think"), str):
@@ -1951,7 +1951,7 @@ def _validate_inline_steps(steps: Any, where: str, index: BookIndex, allowed_chu
             pid = str(st.get("para_id") or "").strip()
             qtxt = st["quote"].strip()
             if _wc(qtxt) > QUOTE_MAX:
-                faults.append("%s quote in [%s] is %d words (max 80)" % (where, pid, _wc(qtxt))); continue
+                faults.append("%s quote in [%s] is %d words (max %d)" % (where, pid, _wc(qtxt), QUOTE_MAX)); continue
             ok, snapped, err = index.verify_quote(pid, qtxt, allowed_chunks)
             if not ok:
                 faults.append("%s quote invalid: %s" % (where, err)); continue

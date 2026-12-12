@@ -208,13 +208,19 @@ static int menu;   /* 0 reading, 1 the menu (top bar + the band under it), 2 the
 static int toc_resume;   /* Contents opened while playing (it pauses): play on when it closes */
 static int scrubbing;    /* a finger on the menu's slider (draw_band) */
 
-static const char *books_dirs(void) { return env_or("KAPPS_BOOKS", "/mnt/us/documents /mnt/us/books"); }
+const char *reader_books_dirs(void) { return env_or("KAPPS_BOOKS", "/mnt/us/books /mnt/us/documents"); }
+void reader_books_write_dir(char *o, size_t n) {
+	const char *p = reader_books_dirs();
+	while (*p == ' ' || *p == '\t') p++;
+	size_t l = strcspn(p, " \t");
+	snprintf(o, n, "%.*s", (int)l, p);
+}
 void reader_find_cmd(char *cmd, size_t n) {
 	/* .azw: Send to Kindle's old MOBI, .kfx its new format (both DRM-free; store books are DRM'd and refused on
 	 * open). Not the dictionaries, nor the .kfx sidecars Amazon keeps in <book>.sdr/assets/. */
 	snprintf(cmd, n, "find %s -maxdepth 4 -type f \\( -iname '*.epub' -o -iname '*.azw3' -o -iname '*.mobi' -o -iname '*.azw'"
 		 " -o -iname '*.kfx' \\) ! -path '*/dictionaries/*' ! -path '*.sdr/*' 2>/dev/null | sort",
-		 books_dirs());
+		 reader_books_dirs());
 }
 
 static void layout_opts(LayoutOpts *o) {
@@ -2142,7 +2148,7 @@ static void reader_event(const Ev *e) {
 	else if (e->x > DW * 0.7) turn(1);
 	else set_menu(1);
 }
-static void reader_resume(void) { menu = 0, scrubbing = 0, menu_jumped = 0; }   /* back from Contents or BookChat */
+static void reader_resume(void) { scrubbing = 0, menu_jumped = 0; }   /* preserve menu across overlays like Voice */
 int reader_from_chat;   /* opened from BookChat's book bar (Read ›): Ask goes back to that chat */
 static void reader_leave(void) {
 	listen_stop();

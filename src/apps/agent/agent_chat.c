@@ -940,8 +940,8 @@ static void run_desc(const Skill *k, char *name, size_t nn, char *think, size_t 
 	if (k && k->thinking[0] && llm_effort_rank(k->thinking) > llm_effort_rank(want)) want = k->thinking;
 	const char *e = llm_effort_for(&m, want);
 	int r = e[0] ? llm_effort_rank(e) : -1, sw = m.thinks == 1 && !strchr(strchr(m.efforts, ',') ? strchr(m.efforts, ',') + 1 : "", ',');
-	static const char *L[] = {"off", "minimal", "low", "medium", "high", "max"};
-	if (r < 0) snprintf(think, tn, "No thinking");
+	static const char *L[] = {"off", "minimal", "low", "medium", "high", "xhigh", "max"};
+	if (r < 0 || r >= 7) snprintf(think, tn, "No thinking");
 	else snprintf(think, tn, "Thinking %s", r >= 2 && sw ? "on" : L[r]);
 	llm_setting("short_replies", sh, sizeof(sh));
 	*short_on = k && !strcmp(k->length, "long") ? 0 : k && !strcmp(k->length, "short") ? 1 : !strcmp(sh, "on");
@@ -2631,29 +2631,24 @@ static long s_tokens = -1;   /* this chat's book, whole, in tokens (-1: no book,
 /* Thinking effort options from llm_model_meta() (e.g. none/low/medium/high, or none/high shown as Off · On); defaults
  * to Off · Low · Medium · High if unspecified, or empty if the model doesn't think. Stored as reasoning_effort in
  * config/thinking; unsupported levels map to the nearest supported effort. */
-static const char *EFFORTS[] = {"none", "minimal", "low", "medium", "high", "xhigh"};
-static char t_val[6][16];
+static char t_val[7][16];
 static int t_n;
-static int effort_rank(const char *e) {
-	for (int i = 0; i < 6; i++)
-		if (!strcmp(e, EFFORTS[i])) return i;
-	return -1;
-}
 static void think_opts(void) {
 	LlmModel m;
 	llm_model_meta(cur_model, &m);
 	t_n = 0;
 	const char *list = m.thinks == 1 ? m.efforts : m.thinks == 0 ? "" : "none,low,medium,high";
-	for (const char *p = list; *p && t_n < 6;) {
+	for (const char *p = list; *p && t_n < 7;) {
 		size_t l = strcspn(p, ",");
 		snprintf(t_val[t_n], sizeof(t_val[0]), "%.*s", (int)l, p);
-		if (effort_rank(t_val[t_n]) >= 0) t_n++;
+		if (llm_effort_rank(t_val[t_n]) >= 0) t_n++;
 		p += l + (p[l] == ',');
 	}
 }
 static const char *think_label(int i) {
-	static const char *L[] = {"Off", "Minimal", "Low", "Medium", "High", "Max"};
-	int r = effort_rank(t_val[i]);
+	static const char *L[] = {"Off", "Minimal", "Low", "Medium", "High", "XHigh", "Max"};
+	int r = llm_effort_rank(t_val[i]);
+	if (r < 0 || r >= 7) return t_val[i];
 	return r == 4 && t_n == 2 ? "On" : L[r];
 }
 static int think_sel(void) {   /* the chosen effort among the choices, or its nearest (as llm.c sends it) */
@@ -2709,12 +2704,14 @@ static void more_draw(void) {
 	if (t_n) {
 		static const char *C[] = {"Answers right away, without reasoning first.", "Reasons very little before it answers.",
 					  "Reasons a little before it answers.", "Reasons before it answers: slower.",
-					  "Reasons at length: the slowest, for hard questions.", "Reasons the most: the slowest of all."};
-		const char *lab[6];
+					  "Reasons at length: slower, for hard questions.",
+					  "Reasons at great length: very slow, for the hardest questions.",
+					  "Reasons the most: the slowest of all."};
+		const char *lab[7];
 		for (int i = 0; i < t_n; i++) lab[i] = think_label(i);
-		int th = think_sel(), r = effort_rank(t_val[th]);
+		int th = think_sel(), r = llm_effort_rank(t_val[th]);
 		ag_segmented(MARGIN, y, w, S_SEG_H, lab, t_n, th, HOT_S_THINK0);
-		y = s_caption(y + S_SEG_H, r == 4 && t_n == 2 ? "Reasons before it answers: slower." : C[r]);
+		y = s_caption(y + S_SEG_H, r == 4 && t_n == 2 ? "Reasons before it answers: slower." : (r >= 0 && r < 7 ? C[r] : ""));
 	} else y = s_caption(y - 8, "This model answers without reasoning first.");
 	y += 8;   /* Short replies: a checkbox and its label, the whole row a hotspot */
 	double bx = MARGIN + 4, bs = 44, by = y + (S_SEG_H - bs) / 2;
@@ -2977,7 +2974,7 @@ static void draw_options(double y, double bot) {
 	llm_setting("thinking", s_think, sizeof(s_think));
 	think_opts();
 	if (t_n > 1 && y + OPT_CAP_H + 60 < bot) {   /* Thinking: the model's own efforts, one row (none: no row) */
-		const char *lab[6];
+		const char *lab[7];
 		for (int i = 0; i < t_n; i++) lab[i] = think_label(i);
 		y = opt_caption(y, "Thinking");
 		ag_segmented(MARGIN, y, w, 60, lab, t_n, think_sel(), HOT_O_THINK0);
@@ -3080,18 +3077,20 @@ static void think_enter(void) {
 static void think_draw(void) {
 	static const char *C[] = {"Answers right away, without reasoning first.", "Reasons very little before it answers.",
 				  "Reasons a little before it answers.", "Reasons before it answers: slower.",
-				  "Reasons at length: the slowest, for hard questions.", "Reasons the most: the slowest of all."};
+				  "Reasons at length: slower, for hard questions.",
+				  "Reasons at great length: very slow, for the hardest questions.",
+				  "Reasons the most: the slowest of all."};
 	double x = MARGIN - 8, y = th_y(), w = DW - 2 * MARGIN + 16;
 	round_rect(x, y, w, TH_H, 22, WHITE);
 	round_frame(x, y, w, TH_H, 22, 3, BLACK);
 	text_box(SEMI, 10, x + 28, y + 14, w - 56, 44, LEFT, BLACK, "Thinking");
 	think_opts();
 	if (!t_n) { text_wrap(SANS, 9.5, x + 28, y + 80, w - 56, 0, 0, LEFT, DARK, "This model answers without reasoning first."); return; }
-	const char *lab[6];
+	const char *lab[7];
 	for (int i = 0; i < t_n; i++) lab[i] = think_label(i);
-	int th = think_sel(), r = effort_rank(t_val[th]);
+	int th = think_sel(), r = llm_effort_rank(t_val[th]);
 	ag_segmented(x + 24, y + 66, w - 48, S_SEG_H, lab, t_n, th, HOT_S_THINK0);
-	text_wrap(SANS, 9, x + 28, y + 66 + S_SEG_H + 16, w - 56, 0, 0, LEFT, DARK, r == 4 && t_n == 2 ? "Reasons before it answers: slower." : C[r]);
+	text_wrap(SANS, 9, x + 28, y + 66 + S_SEG_H + 16, w - 56, 0, 0, LEFT, DARK, r == 4 && t_n == 2 ? "Reasons before it answers: slower." : (r >= 0 && r < 7 ? C[r] : ""));
 }
 static void think_event(const Ev *e) {
 	if (e->type != EV_TAP) return;

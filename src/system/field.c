@@ -17,12 +17,17 @@ static int f_prose;   /* apps_note_field's: words (suggestions, autocorrect, cap
 static void (*f_done)(const char *text);
 extern Screen field_screen;
 static void field_kb_changed(int on) { (void)on, redraw(RD_FAST); }
-#define F_TOP (HEADER_H + 120)
+static double f_top(void) {
+	int nl = f_hint[0] ? text_lines(SANS, 9.5, DW - 2 * MARGIN, f_hint) : 0;
+	if (nl > 3) nl = 3;
+	return HEADER_H + 20 + nl * line_h(SANS, 9.5) + 28;
+}
 static void field_draw(void) {
+	double top = f_top();
 	clear_screen(WHITE);
 	header(f_title, "Save", 1);
 	text_wrap(SANS, 9.5, MARGIN, HEADER_H + 20, DW - 2 * MARGIN, 3, 0, LEFT, DARK, f_hint);
-	round_frame(MARGIN - 6, F_TOP - 12, DW - 2 * MARGIN + 12, KB_TOP - 30 - F_TOP + 12, 12, 2, GRAY);
+	round_frame(MARGIN - 6, top - 12, DW - 2 * MARGIN + 12, KB_TOP - 24 - (top - 12), 12, 2, GRAY);
 	ed_draw();
 }
 static void field_event(const Ev *e) {
@@ -48,8 +53,9 @@ static void field_tick(void) { ed_tick(); }
 static void field_flush(void) { ed_flush(); }
 static char f_text[1024];
 static void field_enter(void) {
-	EdOpts o = {.screen = &field_screen, .x = MARGIN, .w = DW - 2 * MARGIN, .pt = 11, .y = F_TOP, .bottom = KB_TOP - 30,
-		    .bottom_kb = KB_TOP - 30, .fx = MARGIN - 4, .fw = DW - 2 * MARGIN + 8, .kb_changed = field_kb_changed, .plain = !f_prose};
+	double top = f_top();
+	EdOpts o = {.screen = &field_screen, .x = MARGIN, .w = DW - 2 * MARGIN, .pt = 11, .y = top, .bottom = KB_TOP - 36,
+		    .bottom_kb = KB_TOP - 36, .fx = MARGIN - 4, .fw = DW - 2 * MARGIN + 8, .kb_changed = field_kb_changed, .plain = !f_prose};
 	ed_open(&o, f_text, (int)strlen(f_text), 0);
 	ed_set_kb(1);
 }

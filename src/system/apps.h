@@ -17,6 +17,8 @@ extern const char *ssh_wake_file;   /* "Back on after sleep" flag file */
 extern const char *ssh_name;        /* mDNS hostname shown in SSH command */
 
 /* Reader & Library (app_reader.c, app_books.c) */
+const char *reader_books_dirs(void);           /* space-separated book folders to scan (/mnt/us/books /mnt/us/documents) */
+void reader_books_write_dir(char *o, size_t n);   /* first book folder (/mnt/us/books): where CyberSlate saves new books */
 void reader_find_cmd(char *cmd, size_t n);
 int studio_voice_at(int i, const char **id, const char **name, int *mine);   /* the Studio's voice I (yours: MINE); 0: none */
 void studio_voices_fetch(void);              /* its list asked for again (once a minute at most) */

@@ -113,7 +113,7 @@ SKILL = "---\nname: echo\nlabel: Echo\norder: 1\n---\nRepeat the subject below.\
 tmp = tempfile.mkdtemp(prefix="turn-")
 kd, sec, seed = f"{tmp}/kd", f"{tmp}/sec", f"{tmp}/seed"
 os.makedirs(f"{kd}/pyapps/turntest/skills"); os.makedirs(sec)
-import drive as _dr; _dr.make_kapps_dir(pyapps, ROOT, skip=("    ",))
+import drive as _dr; _dr.make_kapps_dir(kd, ROOT, skip=("pyapps",))
 open(f"{kd}/pyapps/turntest/main.py", "w").write(APP)
 open(f"{kd}/pyapps/turntest/app.json", "w").write('{"name": "Turn test", "what": "A model, asked", "net": 1}')
 open(f"{kd}/pyapps/turntest/skills/echo.md", "w").write(SKILL)

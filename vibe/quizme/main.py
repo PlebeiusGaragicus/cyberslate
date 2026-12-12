@@ -107,7 +107,7 @@ class Card:
 
 
 def head_parse(line):
-    """The deck's first line: (title, topic, made), or None."""
+    """The deck's first line: (title, topic, made, want), or None."""
     try:
         d = json.loads(line)
     except ValueError:
@@ -115,16 +115,19 @@ def head_parse(line):
     if not isinstance(d, dict) or not isinstance(d.get("deck"), str): return None
     t = d.get("topic") if isinstance(d.get("topic"), str) else ""
     m = d.get("made") if isinstance(d.get("made"), str) else ""
-    return d["deck"], t, m
+    w = d.get("want") if isinstance(d.get("want"), int) and d.get("want") > 0 else 0
+    return d["deck"], t, m, w
 
 
-def head_json(title, topic, made):
-    return json.dumps({"deck": title, "topic": topic, "made": made}, ensure_ascii=False, separators=(",", ":")) + "\n"
+def head_json(title, topic, made, want=0):
+    d = {"deck": title, "topic": topic, "made": made}
+    if want and want > 0: d["want"] = int(want)
+    return json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
 class DeckInfo:
     def __init__(self, slug):
-        self.slug, self.title, self.topic, self.made, self.n = slug, "", "", "", 0
+        self.slug, self.title, self.topic, self.made, self.want, self.n = slug, "", "", "", 0, 0
 
     def name(self): return self.title or self.topic or self.slug
 
@@ -169,7 +172,7 @@ class Quiz:
             if i == 0:
                 h = head_parse(ln)
                 if h:
-                    d.title, d.topic, d.made = h
+                    d.title, d.topic, d.made, d.want = h
                     continue
             if '"q"' in ln: d.n += 1
         return d
@@ -351,7 +354,7 @@ class Quiz:
             return self.gen_failed(slug, "deleted")
         h = head_parse(lines[0]) if lines and lines[0] else None
         title = self.gen_title or (h[0] if h else "") or (h[1][:40] if h else "")
-        out_text = head_json(title, h[1] if h else "", h[2] if h else "")
+        out_text = head_json(title, h[1] if h else "", h[2] if h else "", h[3] if h else 0)
         out_text += "".join(ln + "\n" for ln in lines[1 if h else 0:] if ln)   # (the old cards as they were)
         out_text += "".join(c.json() + "\n" for c in cards)
         try:
@@ -504,7 +507,7 @@ class Deck(Screen):
             d.button(HOT_MISSED, MARGIN, by, W, bh, "Review the %d I missed" % missed, 0)
             by -= bh + gap
         if nc:
-            d.button(HOT_ALL, MARGIN, by, W, bh, "Study all %d cards" % nc, 1)
+            d.button(HOT_ALL, MARGIN, by, W, bh, "Study this card" if nc == 1 else "Study all %d cards" % nc, 1)
 
     def _do_delete(self):
         q = self.app.q
@@ -526,7 +529,7 @@ class Deck(Screen):
             if q.order: self.app.push(CardScreen)
         elif e.hot == HOT_MORE:
             if q.making(): return   # (another deck is being made: its row says so)
-            q.gen_start(q.cur, 10 if q.cards else 20)
+            q.gen_start(q.cur, 10 if q.cards else (q.info.want or self.app.settings.cards))
             self.app.redraw(RD_FAST)
         elif e.hot == HOT_DEL:
             kit.Confirm.ask(self.app, e, "Delete this deck?", "All cards in this deck will be removed.", self._do_delete)
@@ -818,7 +821,8 @@ class Done(Screen):
                 y = d.text_wrap(SEMI, 10, MARGIN, y, W, 0, 0, LEFT, BLACK, c.a) + 22
                 shown += 1
             if shown < len(ss.missed): d.text(SANS, 10, MARGIN, y, GRAY, "and %d more" % (len(ss.missed) - shown))
-            d.button(HOT_AGAIN, MARGIN, DH - 30 - 84 - 100, W, 84, "Review these %d again" % len(ss.missed), 1)
+            d.button(HOT_AGAIN, MARGIN, DH - 30 - 84 - 100, W, 84,
+                     "Review this one again" if len(ss.missed) == 1 else "Review these %d again" % len(ss.missed), 1)
         d.button(HOT_DECK, MARGIN, DH - 30 - 84, W, 84, "Back to the deck", not ss.missed)
 
     def event(self, e):
@@ -883,7 +887,8 @@ class New(Screen):
         slug = time.strftime("deck-%Y%m%d-%H%M%S")
         q.make_dirs()
         try:
-            with open(q.deck_path(slug), "w", encoding="utf-8") as f: f.write(head_json("", topic, time.strftime("%Y-%m-%d")))
+            with open(q.deck_path(slug), "w", encoding="utf-8") as f:
+                f.write(head_json("", topic, time.strftime("%Y-%m-%d"), COUNTS[self.sel]))
         except OSError as err:
             log("can't write the deck:", err)
             self.note = "Couldn't write the deck."

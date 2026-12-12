@@ -451,6 +451,7 @@ void redraw_now(int how) {
 
 void push(Screen *s) {
 	if (sp >= (int)(sizeof(stack) / sizeof(stack[0]))) { logm("ui: %d screens deep: %s not opened", sp, s->name); return; }
+	int clean = pending == RD_NONE;
 	stack[sp++] = s;
 	if (s->secure) {
 #ifdef __linux__
@@ -462,7 +463,7 @@ void push(Screen *s) {
 	set_fingers(s->fingers);
 	if (s->enter) s->enter();
 	if (top() != s) return;   /* enter() moved on already */
-	if (s->overlay) overlay_fresh = 1;
+	if (s->overlay && clean) overlay_fresh = 1;
 	redraw(slow() && !s->overlay ? RD_FLASH : RD_FAST);
 }
 /* a deep clean: the whole panel driven to black and back to white, each with a

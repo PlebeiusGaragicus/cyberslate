@@ -390,7 +390,7 @@ static void books_draw(void) {
 		hline(MARGIN, DW - MARGIN, y + rh - 4, 1, LIGHT);
 	}
 	if (!nvis) {
-		const char *why = !b_tabs() ? "No books found. Put DRM-free .epub, .azw3, .mobi or .azw files in the documents folder (Calibre does)."
+		const char *why = !b_tabs() ? "No books found. Put DRM-free .epub, .azw3, .mobi or .azw files in the books or documents folder (Calibre does)."
 				  : btab == K_PAPER ? "No papers yet. A paper you open in Papers shows here."
 				  : btab == K_ARTICLE ? "No articles yet. The articles an app keeps to read offline (a site's app from the Vibe store) show here, and any you asked the Agent about."
 				  : btab == K_LISTEN ? "Nothing to listen to yet. Podcasts' downloaded episodes and your audiobooks show here: one added is transcribed by your Studio."

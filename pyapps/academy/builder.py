@@ -1239,7 +1239,7 @@ class BookPickScreen(kit.KitScreen):
         if not self.books:
             d.text_box(BOLD, 12.5, MARGIN, y + 80, W, 42, CENTRE, BLACK, "No DRM-free books on device yet")
             d.text_wrap(SANS, 9.8, MARGIN + 24, y + 132, W - 48, 0, 0, CENTRE, DARK,
-                        "Use LocalSend above or put DRM-free .epub, .md, or .txt files in your documents folder.")
+                        "Use LocalSend above or put DRM-free .epub, .md, or .txt files in your books or documents folder.")
             return
 
         np = max(1, (len(self.books) + self.PER_PAGE - 1) // self.PER_PAGE)

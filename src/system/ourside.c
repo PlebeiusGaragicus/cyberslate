@@ -158,7 +158,8 @@ static void su_draw(void) {
 		hot(HOT_MODE0 + i, x, y, w, CARD_H, 20);
 	}
 	text_wrap(SANS, 9.5, MARGIN, CARD_Y + 2 * (CARD_H + 20) + 20, DW - 2 * MARGIN, 3, 0, LEFT, DARK,
-		  "What a wake asks for (none, a slide or a pattern): Settings › Unlock.");
+		  lock_pin ? "What a wake asks for (none, a slide, a pattern or a PIN): Settings › Unlock."
+			   : "What a wake asks for (none, a slide or a pattern): Settings › Unlock.");
 	text_wrap(SANS, 9.5, MARGIN, DH - 160, DW - 2 * MARGIN, 3, 0, CENTRE, GRAY,
 		  "Takes effect at the next power-on; sleep and the Kindle tile follow it at once.");
 }

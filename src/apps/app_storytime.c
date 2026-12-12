@@ -1088,6 +1088,16 @@ static void load_models(void) {   /* cache/models.txt (ID \t NAME \t …), exclu
 }
 
 enum { HOT_BOOK = 1, HOT_LEN0 = 100, HOT_MODEL = 200, HOT_GO, HOT_KIND0 = 300, HOT_STYLE = 400 };   /* (KIND0 + 1 must not be STYLE) */
+static void pick_ready(const char *dir, const char *title);
+static void pick_failed(const char *why);
+extern Screen storytime_model_screen;
+static void go_button(double y, const char *label, int ready) {
+	if (ready) { button(HOT_GO, MARGIN, y, DW - 2 * MARGIN, 96, label, 1); return; }
+	round_rect(MARGIN, y, DW - 2 * MARGIN, 96, 16, WHITE);
+	round_frame(MARGIN, y, DW - 2 * MARGIN, 96, 16, 2.5, GRAY);
+	text_box(SANS, 13, MARGIN, y, DW - 2 * MARGIN, 96, CENTRE, GRAY, label);
+	hot(HOT_GO, MARGIN, y, DW - 2 * MARGIN, 96, 16);
+}
 static void style_path(const char *name, char *o, size_t n) { snprintf(o, n, "%s/storytime/styles/%s.jpg", kapps_home, name); }
 static const int LENS[3] = {30, 60, 90};
 /* Default story length in minutes (config/storytime.conf minutes=, configured via Apps › hold Storytime) */
@@ -1174,7 +1184,7 @@ static void new_draw(void) {
 		text_wrap(SANS, 10, MARGIN, y, DW - 2 * MARGIN, 3, 0, LEFT, DARK,
 			  "An agent on ABVStudio reads the book, finds the passages that would make good pictures, and draws as many "
 			  "as it finds.");
-		button(HOT_GO, MARGIN, DH - 30 - 96, DW - 2 * MARGIN, 96, "Illustrate", book_dir[0] && !prep);
+		go_button(DH - 30 - 96, "Illustrate", book_dir[0] && !prep);
 		return;
 	}
 	text_box(SEMI, 9, MARGIN, y, DW - 2 * MARGIN, 40, LEFT, DARK, "LENGTH (MINUTES OF LISTENING)");
@@ -1190,17 +1200,36 @@ static void new_draw(void) {
 	}
 	y += 108;
 	text_box(SEMI, 9, MARGIN, y, DW - 2 * MARGIN, 40, LEFT, DARK, "WRITTEN BY");
-	y += 42;
+	y += 46;
 	char m[120];
-	snprintf(m, sizeof(m), "%s%s", models[model_i][1], nmodels > 1 ? "   ›" : "");
-	fit_text(m, sizeof(m), SANS, 13, DW - 2 * MARGIN);
-	text_box(SANS, 13, MARGIN, y, DW - 2 * MARGIN, 56, LEFT, BLACK, m);
-	if (nmodels > 1) hot(HOT_MODEL, MARGIN - 10, y, DW - 2 * MARGIN + 20, 56, 12);
+	snprintf(m, sizeof(m), "%s", models[model_i][1]);
+	fit_text(m, sizeof(m), SANS, 13, DW - 2 * MARGIN - (nmodels > 1 ? 66 : 36));
+	round_frame(MARGIN, y, DW - 2 * MARGIN, 68, 14, 2.5, nmodels > 1 ? BLACK : GRAY);
+	text_box(SANS, 13, MARGIN + 20, y, DW - 2 * MARGIN - (nmodels > 1 ? 66 : 40), 68, LEFT, BLACK, m);
+	if (nmodels > 1) {
+		text_box(SANS, 16, DW - MARGIN - 46, y, 32, 68, CENTRE, BLACK, "›");
+		hot(HOT_MODEL, MARGIN, y, DW - 2 * MARGIN, 68, 14);
+	}
 	y += 96;
-	button(HOT_GO, MARGIN, y, DW - 2 * MARGIN, 96, "Surprise me", book_dir[0] && !prep);
+	go_button(y, "Surprise me", book_dir[0] && !prep);
 }
 static void submit(void) {
-	if (!book_dir[0] || reader_preparing()) return;
+	if (!book_loc[0]) {
+		snprintf(pick_note, sizeof(pick_note), "Choose a book first.");
+		redraw(RD_FAST);
+		return;
+	}
+	if (reader_preparing()) {
+		snprintf(pick_note, sizeof(pick_note), "Still preparing the book — try again in a moment.");
+		redraw(RD_FAST);
+		return;
+	}
+	if (!book_dir[0]) {
+		pick_note[0] = 0;
+		reader_prepare(book_loc, book_title, pick_ready, pick_failed);
+		redraw(RD_FAST);
+		return;
+	}
 	char id[40], p[700], body[3000];
 	snprintf(id, sizeof(id), "%08lx%08lx", (unsigned long)time(NULL), (unsigned long)(rand() ^ ((long)now_ms() << 8)));
 	char mk[800];
@@ -1241,7 +1270,7 @@ static void new_event(const Ev *e) {
 		return;
 	}
 	if (e->hot >= HOT_LEN0 && e->hot < HOT_LEN0 + 3) minutes = LENS[e->hot - HOT_LEN0];
-	else if (e->hot == HOT_MODEL) model_i = (model_i + 1) % nmodels;
+	else if (e->hot == HOT_MODEL && nmodels > 1) { push(&storytime_model_screen); return; }
 	else if (e->hot == HOT_GO) { submit(); return; }
 	else return;
 	redraw(RD_FAST);
@@ -1264,6 +1293,7 @@ static void new_enter(void) {
 	pick_note[0] = 0;
 	minutes = storytime_minutes();
 	book_load();
+	if (book_loc[0] && !book_dir[0] && !reader_preparing()) reader_prepare(book_loc, book_title, pick_ready, pick_failed);
 	cover_load();
 	agent_models_refresh();   /* (the server's list as it is now: here by the next look, the one kept until then) */
 	load_models();
@@ -1279,6 +1309,30 @@ static void new_resume(void) { cover_load(), style_thumb_load(); }
 static void new_leave(void) { gray_free(&book_cover), gray_free(&style_thumb); }
 Screen storytime_new_screen = {.name = "storytime-new", .enter = new_enter, .draw = new_draw, .event = new_event,
 			       .tick = new_tick, .resume = new_resume, .leave = new_leave};
+
+/* ---- the model picker ------------------------------------------------------------------------------------------- */
+enum { HOT_MOD0 = 100 };
+static void model_draw(void) {
+	clear_screen(WHITE);
+	header("Written by", NULL, 0);
+	double y = HEADER_H + 12;
+	for (int i = 0; i < nmodels && y + 76 < DH - 20; i++)
+		y = setting_check(y, HOT_MOD0 + i, models[i][1], i == model_i);
+}
+static void model_event(const Ev *e) {
+	if (e->type != EV_TAP) return;
+	if (e->hot == HOT_BACK) { pop(); return; }
+	if (e->hot >= HOT_MOD0 && e->hot < HOT_MOD0 + nmodels) {
+		char p[700];
+		model_i = e->hot - HOT_MOD0;
+		snprintf(p, sizeof(p), "%s/storytime", kapps_home), mkdir(p, 0755);
+		snprintf(p, sizeof(p), "%s/storytime/model", kapps_home);
+		write_file(p, models[model_i][0]);
+		pop();
+		redraw(RD_FAST);
+	}
+}
+Screen storytime_model_screen = {.name = "storytime-model", .draw = model_draw, .event = model_event};
 
 /* ---- the book picker -------------------------------------------------------------------------------------------- */
 enum { HOT_SRC0 = 100 };

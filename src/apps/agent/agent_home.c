@@ -57,7 +57,7 @@ static void scan_past(void) {   /* <date-time>.jsonl: its first question, how ma
 			int k = nt > 0 ? json_get(line, t, 0, "content") : -1;
 			if (r >= 0 && k >= 0 && json_eq(line, t, r, "user") && t[k].type == J_STR) {
 				int sh = json_get(line, t, 0, "shown");   /* (agentkit's: what was typed, when more was sent) */
-				if (json_get(line, t, 0, "voice") >= 0) p->voice = 1;   /* (legacy voice flag in jsonl; overwritten by .voice sidecar below) */
+				if (json_get(line, t, 0, "voice") >= 0) p->voice = 1;   /* (voice flag in jsonl, kept alongside .voice sidecars) */
 				json_str(line, t, sh >= 0 && t[sh].type == J_STR ? sh : k, p->title, sizeof(p->title));
 				for (char *c = p->title; *c; c++)
 					if (*c == '\n' || *c == '\t') *c = ' ';
@@ -81,7 +81,7 @@ static void scan_past(void) {   /* <date-time>.jsonl: its first question, how ma
 			if (more > 0 && p->book[0]) snprintf(p->book + strlen(p->book), sizeof(p->book) - strlen(p->book), " +%d", more);
 		}
 		ag_voice_path(f, sc, sizeof(sc));
-		p->voice = exists(sc);
+		if (exists(sc)) p->voice = 1;
 		npast++;
 	}
 	if (dir) closedir(dir);

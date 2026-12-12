@@ -1017,7 +1017,7 @@ static char *system_prompt_body(void) {
 		bputs(&s, " ");
 		bputs(&s, LANGUAGE);
 		if (agent_tools) {   /* (a chat with no book: the Agent's abilities, a line each: agenttools.c) */
-			char *ab = agent_tools_prompt_for(1, agent_sets);
+			char *ab = agent_tools_prompt_for(0, agent_sets);
 			bputs(&s, "\n\n"), bputs(&s, ab);
 			free(ab);
 		}
