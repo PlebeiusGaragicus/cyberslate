@@ -761,8 +761,9 @@ static void icon_hotspot(double cx, double cy, double s, int g) {   /* a compass
 }
 
 /* Full-bleed bitmap tile icons loaded from KAPPS_DIR/icons/ (e.g. socrates.png for Debate — David's The Death of
- * Socrates, CC0/Met, cut out onto tile black — academy.png for the Academy, photos.png for Photos). Rendered full
- * bleed and masked to the tile's rounded corners; each icon_* wrapper draws a vector fallback if its PNG is missing. */
+ * Socrates, CC0/Met, cut out onto tile black — academy.png for the Academy, aristotle.png for Logic — Raphael's Plato
+ * and Aristotle from The School of Athens, PD — photos.png for Photos). Rendered full bleed and masked to the tile's
+ * rounded corners; each icon_* wrapper draws a vector fallback if its PNG is missing. */
 /* paint G outside a quarter circle of radius R in the corner (KX, KY) of a square, SX/SY = ±1 its direction out */
 static void corner_mask(double kx, double ky, int sx, int sy, double r, int g) {
 	double ox = kx - sx * r, oy = ky - sy * r, q[2 * 12];
@@ -779,9 +780,9 @@ static void corner_mask(double kx, double ky, int sx, int sy, double r, int g) {
 /* Draw KAPPS_DIR/icons/FILE (cached in slot K) full bleed with the tile's rounded corners; returns 1 if drawn, 0 if
  * missing. Reloads automatically if the file's mtime or tile pixel size changes. */
 static int tile_picture(int k, const char *file, double cx, double cy, double s, int g) {
-	static Gray pics[3];
-	static int tried_ws[3];
-	static long tried_mts[3];   /* (the file's time: a new one, deployed while we run, is loaded again) */
+	static Gray pics[4];
+	static int tried_ws[4];
+	static long tried_mts[4];   /* (the file's time: a new one, deployed while we run, is loaded again) */
 #define pic pics[k]
 #define tried_w tried_ws[k]
 #define tried_mt tried_mts[k]
@@ -823,6 +824,13 @@ void icon_academy(double cx, double cy, double s, int g) {   /* the Academy: Rap
 	polygon(ped, 3, g);
 	for (int c = 0; c < 3; c++) fill_rect(x + t + c * (w - 3 * t) / 2, top + s * 0.20, t * 1.4, s * 0.34, g);
 	fill_rect(x - t, cy + s * 0.26, w + 2 * t, t * 1.2, g);
+}
+void icon_aristotle(double cx, double cy, double s, int g) {   /* Logic: Raphael's Aristotle with hand outstretched
+	(The School of Athens), or the three-dot therefore (∴) if aristotle.png is missing */
+	if (tile_picture(3, "aristotle.png", cx, cy, s, g)) return;
+	disc(cx, cy - s * 0.25, s * 0.13, g);
+	disc(cx - s * 0.26, cy + s * 0.22, s * 0.13, g);
+	disc(cx + s * 0.26, cy + s * 0.22, s * 0.13, g);
 }
 void icon_photos(double cx, double cy, double s, int g) {
 	if (tile_picture(1, "photos.png", cx, cy, s, g)) return;
@@ -904,7 +912,7 @@ static RApp APPS_[APPS_MAX];
 static int napps, apps_built = -1;   /* (pyapp_scans() as the table was built) */
 /* the system's glyphs an app.json may name ("icon": "book"); its own shapes: icon_ops_draw */
 static const struct { const char *name; void (*fn)(double cx, double cy, double s, int g); } GLYPHS[] = {
-	{"cards", icon_quizme}, {"journal", icon_journal_paper}, {"picture", icon_photos}, {"socrates", icon_socrates}, {"academy", icon_academy}, {"bitcoin", icon_bitcoin_b},
+	{"cards", icon_quizme}, {"journal", icon_journal_paper}, {"picture", icon_photos}, {"socrates", icon_socrates}, {"academy", icon_academy}, {"aristotle", icon_aristotle}, {"bitcoin", icon_bitcoin_b},
 	{"eye", icon_cyber_eye}, {"checklist", icon_todo}, {"book", icon_readalong}, {"robot", icon_robot}, {"agent", icon_agent},
 	{"calendar", icon_calendar_page}, {"newspapers", icon_news_pile}, {"papers", icon_papers}, {"podcast", icon_podcasts},
 	{"cassette", icon_audiobooks}, {"storybook", icon_storytime}, {"dreamcatcher", icon_dreamcatcher}, {"compass", icon_hotspot},
@@ -1084,7 +1092,7 @@ static void app_tile(int i, double cx, double cy, double s) {
 		glyph on white inside a dotted ring) */
 	else if (a->vibe) {   /* a vibe-coded app: an outline, the glyph in black (a picture: framed). The Vibe code app,
 				* the first of their page, is core: a black tile as the first page's */
-		if (a->icon == icon_socrates || a->icon == icon_academy) rapp_icon(a, cx, cy, s * 0.78, WHITE);
+		if (a->icon == icon_socrates || a->icon == icon_academy || a->icon == icon_aristotle) rapp_icon(a, cx, cy, s * 0.78, WHITE);
 		else round_rect(cx - s / 2, cy - s / 2, s, s, s * 0.24, WHITE), rapp_icon(a, cx, cy, s * 0.78, BLACK);
 		round_frame(cx - s / 2, cy - s / 2, s, s, s * 0.24, 4 * k, BLACK);
 	} else tile(i, cx, cy, s);

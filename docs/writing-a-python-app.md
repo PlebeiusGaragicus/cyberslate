@@ -58,7 +58,7 @@ older calls are being annotated as they are touched.
 | `name` | Under its tile, and its header when it fails to start. Without it: the folder's name, capitalised. |
 | `what` | The line on its page in Apps (hold its tile). |
 | `after` | The id of the app its tile follows (a C app or a Python one, of its own kind: core or vibe-coded). Without it, or if that app isn't there or is of the other kind: the last of its kind (a core app: before Settings; a vibe-coded one: the last tile). |
-| `icon` | One of the system's glyphs by name (`cards journal picture socrates bitcoin eye checklist book robot calendar newspapers papers podcast cassette storybook dreamcatcher compass`), its own as an SVG file in its folder (`"icon": "icon.svg"`, below), or its own as shapes (below). Without it, or if the SVG can't be drawn: the name's first letter. |
+| `icon` | One of the system's glyphs by name (`cards journal picture socrates academy aristotle bitcoin eye checklist book robot calendar newspapers papers podcast cassette storybook dreamcatcher compass`), its own as an SVG file in its folder (`"icon": "icon.svg"`, below), or its own as shapes (below). Without it, or if the SVG can't be drawn: the name's first letter. |
 | `net` | `1`: opening it turns Wi-Fi on. |
 | `settings` | The name of its Settings screen (its `goto_NAME`): a Settings row on its page in Apps. |
 | `switches` | On/off rows on its page in Apps, as the C apps' are: `[{"key": "auto", "name": "Auto-send for transcription", "sub": "a line under it", "on": 1}]` (4 at most; `on` the default). Read with `app.setting(key, default)`; turning one over runs its sync. Prefer these to a Settings screen for plain switches. |
