@@ -240,11 +240,11 @@ class Data:
             fname, ep, required = ENDPOINTS[idx]
 
             def got(r: Response) -> None:
-                if r.ok and r.body:
+                if r.ok and r.data:
                     # Quick sanity check before staging
                     if fname.endswith(".json"):
                         try:
-                            json.loads(r.body.decode("utf-8"))
+                            json.loads(r.data.decode("utf-8"))
                         except (ValueError, UnicodeDecodeError):
                             if required:
                                 finish(False, f"bad JSON from {ep}")
@@ -258,7 +258,7 @@ class Data:
                         except ValueError:
                             finish(False, "bad tip height")
                             return
-                    staged[fname] = r.body
+                    staged[fname] = r.data
                     step(idx + 1)
                 elif required:
                     finish(False, r.error or f"HTTP {r.status} on {ep}")

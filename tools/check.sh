@@ -16,6 +16,14 @@ if tools/build-rossini.sh --host "$B" > "$B/check-build.log" 2>&1 && ! grep -q '
 else
 	say "build --host" "FAILED or warned:"; grep -E 'error|warning' "$B/check-build.log" | head -10; bad=1
 fi
+VB=${VAULT_BUILD_DIR:-$(dirname "$(cd "$B" && pwd)")/cashu}
+if tools/build-vault.sh --test --host "$VB" > "$B/check-vault.log" 2>&1; then
+	vt=$(grep -E '^test result:' "$B/check-vault.log" | tail -1)
+	say "vault --test --host" "${vt:-ok}"
+	export ROSSINI_VAULT_BIN="$VB/rossini-vault-host"
+else
+	say "vault --test --host" FAILED; tail -15 "$B/check-vault.log" | sed 's/^/    /'; bad=1
+fi
 [ $bad = 0 ] || { echo "check: the build failed: nothing else run"; exit 1; }
 
 n=0

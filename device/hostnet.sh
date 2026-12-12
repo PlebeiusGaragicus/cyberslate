@@ -259,8 +259,30 @@ guard)   # (internal) OWNER_PID 0: none
 		[ -n "$why" ] && { stop_net guard > /dev/null; log "the guard stopped it: $why"; exit 0; }
 	done
 	;;
+test)   # SSH-safe AP test: start local AP (and optional receive page when AMOUNT is given), watch SECS (default 90), stop
+	r=$(sh "$0" start 0 local)
+	log "test: $r"
+	sp=
+	if [ -n "$3" ] && [ "${r%% *}" = on ]; then
+		D=${KAPPS_DIR:-/mnt/us/rossini}
+		M=${CASHU_TEST_MINT:-https://testnut.cashu.space}
+		K=${CASHU_TEST_PUBKEY:-020000000000000000000000000000000000000000000000000000000000000001}
+		KAPPS_DIR="$D" "$D/bin/rossini" cashu-receive-serve 80 "$M" "$3" "$K" >> "$LOG" 2>&1 &
+		sp=$!
+		log "test: cashu-receive-serve for $3 sat (pid $sp)"
+	fi
+	n=0
+	while [ "$n" -lt "${2:-90}" ]; do
+		sleep 5
+		n=$((n + 5))
+		log "test: ${n} s: $(ip neigh show dev ap0 2>/dev/null | awk '/lladdr/ {printf "%s ", $1}')"
+	done
+	[ -n "$sp" ] && kill "$sp" 2>/dev/null
+	sh "$0" stop "the test's end" > /dev/null
+	log "test: over"
+	;;
 *)
-	echo "usage: hostnet.sh start [OWNER_PID [local]] | stop | status" >&2
+	echo "usage: hostnet.sh start [OWNER_PID [local]] | stop | status | test [SECS [AMOUNT]]" >&2
 	exit 2
 	;;
 esac

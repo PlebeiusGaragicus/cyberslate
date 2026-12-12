@@ -1,25 +1,27 @@
 #!/bin/sh
-# build-vault.sh [--host|--test] [BUILD_DIR] — build the isolated Cashu & Seeds Rust vault (src/vault/).
+# build-vault.sh [--host] [--test] [BUILD_DIR] — build/test the isolated Cashu & Seeds Rust vault (src/vault/).
 #
-#   tools/build-vault.sh [BUILD_DIR]          static ARMv7 musl → bin/rossini-vault (runs on all CyberSlate Kindles)
-#   tools/build-vault.sh --host [BUILD_DIR]   native Mac/Linux binary → BUILD_DIR/rossini-vault-host
-#   tools/build-vault.sh --test [BUILD_DIR]   run all unit, K1/F4/F5 refusal, and fuzzer tests natively
+#   tools/build-vault.sh [BUILD_DIR]                 static ARMv7 musl → bin/rossini-vault
+#   tools/build-vault.sh --host [BUILD_DIR]          native Mac/Linux binary → BUILD_DIR/rossini-vault-host
+#   tools/build-vault.sh --test [BUILD_DIR]          run all unit, K1/F4/F5 refusal, and fuzzer tests natively
+#   tools/build-vault.sh --test --host [BUILD_DIR]   run tests, then build native rossini-vault-host
 #
 # Everything stays inside BUILD_DIR (default .build/cashu): no writes to ~/.rustup or ~/.cargo.
 # Requires rustup and (for ARMv7 cross-compile) zig on PATH.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-MODE=arm
+DO_TEST=0
+DO_HOST=0
 B=
 for a in "$@"; do
 	case "$a" in
-	--host) MODE=host ;;
-	--test) MODE=test ;;
+	--host) DO_HOST=1 ;;
+	--test) DO_TEST=1 ;;
 	-h|--help)
-		echo "usage: tools/build-vault.sh [--host|--test] [BUILD_DIR]" >&2
+		echo "usage: tools/build-vault.sh [--host] [--test] [BUILD_DIR]" >&2
 		exit 0 ;;
 	-*)
-		echo "usage: tools/build-vault.sh [--host|--test] [BUILD_DIR]" >&2
+		echo "usage: tools/build-vault.sh [--host] [--test] [BUILD_DIR]" >&2
 		exit 2 ;;
 	*) B=$a ;;
 	esac
@@ -47,16 +49,15 @@ cd "$ROOT/src/vault"
 LOCK_FLAG=
 [ -f Cargo.lock ] && LOCK_FLAG=--locked
 
-case "$MODE" in
-test)
+if [ "$DO_TEST" = 1 ]; then
 	cargo test $LOCK_FLAG -- --nocapture
-	;;
-host)
+fi
+if [ "$DO_HOST" = 1 ]; then
 	cargo build $LOCK_FLAG --release
 	cp "$CARGO_TARGET_DIR/release/rossini-vault" "$B/rossini-vault-host"
 	ls -lh "$B/rossini-vault-host"
-	;;
-arm)
+fi
+if [ "$DO_TEST" = 0 ] && [ "$DO_HOST" = 0 ]; then
 	rustup target add "$T" --toolchain "$RUSTUP_TOOLCHAIN" >/dev/null 2>&1 || true
 	[ -x "$B/tools/bin/cargo-zigbuild" ] || cargo install --locked cargo-zigbuild --root "$B/tools"
 	cargo zigbuild $LOCK_FLAG --release --target "$T"
@@ -73,5 +74,4 @@ arm)
 	else
 		shasum -a 256 "$ROOT/bin/rossini-vault"
 	fi
-	;;
-esac
+fi
