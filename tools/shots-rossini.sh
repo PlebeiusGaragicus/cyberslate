@@ -46,7 +46,7 @@ BIN=$BUILD/rossini-host
 [ -x "$BIN" ] || { echo "no $BIN: run tools/build-rossini.sh --host $BUILD" >&2; exit 1; }
 LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screensaver sync startup wifi wifi-net ssh bluetooth
 	battery keyboard hotspot wordmark blockclock messages whitenoise bitchat papers reader audiobooks podcasts storytime
-	storytime:new photos eyeball news quizme
+	storytime:new photos eyeball news quizme mempool
 	apps:info:calendar apps:info:messages calendar-week calendar-week-next calendar-day-sat todo:item:3 todo:settings calendar:settings blockclock:settings quizme:settings
 	apps+bookchat apps+bookchat+bookchat_more chat-typing chat+bookchat chat+bookchat_books
 	reader-page2 reader+book reader+book_sheet reader-read reader-picture reader-menu reader-aa reader-jump reader-toc
@@ -64,7 +64,7 @@ LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screen
 	localsend localsend+localsend_receive localsend+localsend_receive+localsend_ask
 	studio studio-system
 	logic logic+practice logic+problem:sy-follows:2 logic+problem:ev-cards:1 logic+problem:fa-name:5
-	sleep-today sleep-blockclock"
+	sleep-today sleep-blockclock sleep-mempool"
 # (the first 31: every app by its name; the rest: screens further in, which the seed fills; sleep-MODE: a sleep screen
 # as `rossini sleepscreen MODE --png` draws it, Python apps' faces too)
 # (not in LIST: apps:status, the quick-settings panel: its sync arrows turn with the clock, so two runs differ there;

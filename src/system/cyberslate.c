@@ -143,6 +143,31 @@ static int boon_on(void) { return radio_mode() == RADIO_BOONDOCKING; }
 static void boon_tap(void) { radio_mode_set(boon_on() ? RADIO_NORMAL : RADIO_BOONDOCKING, "the control center"); }
 static void power_open(void) { push(&power_screen); }
 static int face_syncs(const char *mode) { return (pyapp_sleep_caps(mode) & 2) != 0; }   /* (sleepscreen.c: it wakes for it) */
+static char face_boot_id[32];
+static double face_boot_at;
+static void face_chosen(const char *id) {   /* chosen in Screensaver with no cached data yet: fetch right away */
+	if (!id || !id[0] || getenv("KAPPS_PREVIEW") || wifi_mode_held()) return;
+	if (!(pyapp_sleep_caps(id) & 2) || pyapp_sleep_has_data(id)) return;
+	if (wifi_online()) {
+		logm("screensaver: %s has no data yet: fetching now", id);
+		pyapp_sleep_sync_now(id);
+	} else {
+		logm("screensaver: %s has no data yet: turning Wi-Fi on to fetch", id);
+		snprintf(face_boot_id, sizeof(face_boot_id), "%s", id);
+		face_boot_at = now_ms();
+		wifi_auto_on();
+	}
+}
+static void face_boot_tick(void) {
+	if (!face_boot_id[0]) return;
+	if (now_ms() - face_boot_at > 45000 || wifi_mode_held()) { face_boot_id[0] = 0; return; }
+	if (wifi_online()) {
+		char id[32];
+		snprintf(id, sizeof(id), "%s", face_boot_id);
+		face_boot_id[0] = 0;
+		if (!pyapp_sleep_has_data(id)) pyapp_sleep_sync_now(id);
+	}
+}
 static int py_faces(const char **ids, const char **names, int max) {   /* (Screensaver's cards: the Python apps' faces) */
 	int n;
 	/* rescan app folders first: long-lived processes like sleepd never open Apps, so without a rescan they miss
@@ -156,7 +181,9 @@ static int py_faces(const char **ids, const char **names, int max) {   /* (Scree
 }
 void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are their defaults, but these name its own parts) */
 	sleep_mode_syncs = face_syncs;   /* (a Python app's sleep face with a sleep sync wakes as Today does) */
+	sleep_has_data = pyapp_sleep_has_data;   /* (empty cache bootstraps on sleep instead of showing "No data yet") */
 	screensaver_faces = py_faces;   /* (… and Screensaver offers it) */
+	screensaver_chosen = face_chosen;   /* (choosing a face with empty cache fetches immediately) */
 	wifi_need_init();   /* (Wi-Fi on only when needed: wifi_need.c) */
 	ssh_stay_file = env_or("ROSSINI_STAY_FILE", "/mnt/us/sshd/stay-on");   /* (SSH's "Stay on": development; every process, the
 		watcher's sleep daemon too; the variable: tests) */
@@ -348,7 +375,7 @@ static void pod_wifi_on(void) {
 static void pod_wifi_user(void) { wifi_need_for("Podcasts", 120000, 1); }   /* (its fetching keeps it after) */
 /* the apps whose data the sync brings (opening one 6 h after the last sync: a sync of everything) */
 static int sync_app(const char *app) {
-	static const char *const A[] = {"podcasts", "calendar", "day", "tomorrow", "todo", "today", "whitenoise", "messages", "blockclock"};
+	static const char *const A[] = {"podcasts", "calendar", "day", "tomorrow", "todo", "today", "whitenoise", "messages", "blockclock", "mempool"};
 	for (size_t i = 0; i < sizeof(A) / sizeof(A[0]); i++)
 		if (!strncmp(app, A[i], strlen(A[i])) && (!app[strlen(A[i])] || app[strlen(A[i])] == ':')) return 1;
 	return 0;
@@ -716,6 +743,7 @@ Screen *prog_sleep_screen(const char **mode_) {   /* today, photo, none or a Pyt
 int prog_is_apps(Screen *t) { return t == &apps_screen || t == &settings_screen || t == &experiments_screen; }
 void prog_tick(void) {
 	calsync_tick();      /* (the header's sync arrows, where an app asks for them) */
+	face_boot_tick();    /* (selected sleep face with empty cache waiting for Wi-Fi) */
 	nightshift_tick();   /* (dark mode at the night's start and end: app_nightshift.c) */
 	srow_sync_tick();    /* (Apps' sync: on while an app is in front of it) */
 	wifi_need_tick();    /* (Wi-Fi off when nothing needs it: wifi_need.c) */

@@ -3,6 +3,8 @@
  "what": "tick tock, next block",
  "icon": "bitcoin",
  "net": 1,
+ "sleep": 1,
+ "sleep_sync": 1,
  "by": "Claude Code, 2026-11-29: the C Block Clock made Python, pixel for pixel",
  "shows": [
   "numbers fetched from the web and kept for the next time",

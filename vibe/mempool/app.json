@@ -1,0 +1,8 @@
+{
+ "name": "Mempool",
+ "what": "Bitcoin fees, next blocks, difficulty and halving",
+ "icon": "icon.svg",
+ "net": 1,
+ "sleep": 1,
+ "sleep_sync": 1
+}

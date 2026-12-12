@@ -58,6 +58,8 @@ int pyapp_sleep_caps(const char *id);   /* bit 0: sleep face, bit 1: sleep sync 
 void pyapp_sleep_faces(const char **ids, int *n, int max);
 Screen *pyapp_sleep_screen(const char *id);
 int pyapp_sleep_sync(const char *id, double ms);
+void pyapp_sleep_sync_now(const char *id);
+int pyapp_sleep_has_data(const char *id);
 const char *pyapp_sync_slot(const Screen *s);
 void pyapp_sync_ids(const char **ids, int *n, int max);
 int pyapp_sync_wait(const char *id, double ms);

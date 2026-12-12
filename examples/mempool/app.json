@@ -1,0 +1,14 @@
+{
+ "name": "Mempool",
+ "what": "Bitcoin fees, next blocks, difficulty and halving",
+ "icon": "icon.svg",
+ "net": 1,
+ "sleep": 1,
+ "sleep_sync": 1,
+ "by": "CyberSlate built-in example: mempool.space fee and block dashboard",
+ "shows": [
+  "self-contained HTTPS fetches cached atomically in app.data/cache",
+  "a custom sleep face (sleep = Face) with scheduled wake updates (sleep_sync)",
+  "isometric projected-block cubes and a difficulty-epoch progress bar drawn with polygons and rounded frames"
+ ]
+}

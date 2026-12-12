@@ -34,13 +34,12 @@
 /* Fixed sleep modes followed by app-provided sleep faces (Python apps with `sleep=`, queried via screensaver_faces
  * from pyapp.c; NULL on Bitchit). Each face card uses a capture at KAPPS_HOME/pyapps/ID.face.png, generated on demand. */
 #define MAXM 16
-#define NFIXED 6
+#define NFIXED 5
 static struct { const char *id, *name; } MODES[MAXM] = {
-	{"today", "Today"}, {"blockclock", "Block Clock"}, {"book", "Book cover"}, {"photo", "Photo"}, {"mempool", "Mempool"},
-	{"none", "None"},
+	{"today", "Today"}, {"blockclock", "Block Clock"}, {"book", "Book cover"}, {"photo", "Photo"}, {"none", "None"},
 };
 static int NMODES = NFIXED;
-#define M_NONE 5
+#define M_NONE 4
 int (*screensaver_faces)(const char **ids, const char **names, int max);   /* (rossini.h) the program's extra faces */
 static char face_ids[MAXM - NFIXED][32], face_names[MAXM - NFIXED][48];
 static void modes_load(void) {   /* the apps' faces now (an app says so at each start: they come and go) */
@@ -56,7 +55,7 @@ static void modes_load(void) {   /* the apps' faces now (an app says so at each 
 	}
 	NMODES = k;
 }
-#define SS_DEFAULT "today blockclock book photo none"   /* (screensaver_only NULL: the CyberSlate's; Mempool is Bitchit's) */
+#define SS_DEFAULT "today blockclock book photo none"
 int screensaver_cols = 2, screensaver_updates_here = 1;   /* (rossini.h) */
 static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/screensaver.conf", kapps_home); }
 void screensaver_photo_path(char *p, size_t n) { snprintf(p, n, "%s/config/sleep-photo.jpg", kapps_home); }
@@ -225,7 +224,6 @@ static void thumb_load(int i) {
 	if (i == 0) snprintf(p, sizeof(p), "%s/icons/ss-today.png", kapps_dir);
 	else if (i == 1) snprintf(p, sizeof(p), "%s/icons/ss-blockclock.png", kapps_dir);
 	else if (i == 2) snprintf(p, sizeof(p), "%s", book_thumb);
-	else if (i == 4) snprintf(p, sizeof(p), "%s/icons/ss-mempool.png", kapps_dir);
 	else if (i == M_NONE) snprintf(p, sizeof(p), "%s/icons/ss-none.png", kapps_dir);   /* (Apps blurred: `rossini sleepscreen none --png` with ROSSINI_SLEEP_UNDER a shot of Apps) */
 	else if (i >= NFIXED) { face_card(i); return; }
 	else screensaver_photo_path(p, sizeof(p));

@@ -1635,10 +1635,12 @@ static void pa_ended(PyApp *a) {   /* the process is gone */
 	pa_log(a, "%s (%s, %u frames, %.0f s after its first frame)", clean ? "ended" : "STOPPED", a->fallback ? "the good copy" : "the newest version",
 	       a->frames, ran / 1000);
 	a->state = PA_OFF, a->ed_on = 0, a->warm = 0;
-	if (a->mode == PA_BG_SYNC) {   /* (a background sync's end: what it said, or failed) */
+	if (a->mode == PA_BG_SYNC || a->mode == PA_SLEEP_SYNC) {   /* (a background or sleep sync's end: what it said, or failed) */
+		int sl = a->mode == PA_SLEEP_SYNC;
 		if (!clean || !a->sync_ok) a->sync_res = 0 + 2;
 		a->sync_busy = 0, a->mode = PA_APP;
-		pa_log(a, "its background sync %s (%.0f s)", clean && a->sync_ok ? "done" : "failed", (now_ms() - a->sync_started) / 1000);
+		pa_log(a, "its %s %s (%.0f s)", sl ? "sleep sync" : "background sync", clean && a->sync_ok ? "done" : "failed",
+		       (now_ms() - a->sync_started) / 1000);
 		if (clean) { frame_clear(a); return; }
 	}
 	if (clean) {
@@ -1818,9 +1820,9 @@ void pyapp_tick(void) {
 			a->proven = 1;
 		}
 		if (a->state != PA_RUNNING) continue;
-		if (a->mode == PA_BG_SYNC && now_ms() - a->sync_started > PA_BG_SYNC_MS &&
+		if ((a->mode == PA_BG_SYNC || a->mode == PA_SLEEP_SYNC) && now_ms() - a->sync_started > PA_BG_SYNC_MS &&
 		    (now_ms() - a->sync_started > PA_BG_SYNC_PLUGGED_MS || !batt_charging())) {
-			pa_stop(a, "its background sync went on too long");
+			pa_stop(a, a->mode == PA_SLEEP_SYNC ? "its sleep sync went on too long" : "its background sync went on too long");
 			a->sync_busy = 0, a->sync_res = 0 + 2, a->mode = PA_APP;
 			continue;
 		}
@@ -2476,7 +2478,7 @@ static void manifest_load(PyApp *a) {
 	snprintf(p, sizeof(p), "%s/%s/%s/app.json", pa_root(), PA_ROOT(a->vibe), a->id);
 	a->name[0] = a->what[0] = a->settings[0] = a->after[0] = a->icon[0] = a->icon_svg[0] = 0;
 	free(a->icon_ops), a->icon_ops = NULL;
-	a->net = a->notile = a->online = a->nsw = a->last = a->util = 0;
+	a->net = a->notile = a->online = a->sleep_face = a->sleep_sync = a->nsw = a->last = a->util = 0;
 	int n = read_file(p, b, sizeof(b)), nt = n > 0 ? json_parse(b, (size_t)n, t, 4096) : -1;
 	if (n > 0 && (nt < 1 || t[0].type != J_OBJ)) logm("pyapp %s: its app.json isn't a JSON object: its folder's name stands for it", a->id);
 	else if (n > 0) {
@@ -2494,6 +2496,7 @@ static void manifest_load(PyApp *a) {
 		}
 		else if (k >= 0 && t[k].type == J_ARR) a->icon_ops = strndup(b + t[k].start, (size_t)(t[k].end - t[k].start));
 		a->net = mf_flag(b, t, "net", 0), a->notile = !mf_flag(b, t, "tile", 1), a->online = mf_flag(b, t, "online", 0);
+		a->sleep_face = mf_flag(b, t, "sleep", 0), a->sleep_sync = mf_flag(b, t, "sleep_sync", 0);
 		a->last = mf_flag(b, t, "last", 0), a->util = !a->vibe && mf_flag(b, t, "util", 0);
 		if (a->util) {   /* "util": 2 places the tile in the Experiments folder */
 			int k = json_get(b, t, 0, "util");
@@ -2688,12 +2691,17 @@ static void caps_save(PyApp *a, int face, int sync, int bg) {
 		    bg ? ", a sync of its own" : "");
 }
 int pyapp_sleep_caps(const char *id) {   /* (rossini.h) 1: ID has a sleep face, |2 and its sleep sync; |4 a sync of its own */
-	if (!pa_by_id(id)) return 0;
+	PyApp *a = pa_by_id(id);
+	if (!a) { pyapp_rescan(); a = pa_by_id(id); }
+	if (!a) return 0;
 	char p[700], b[64] = "";
 	caps_path(id, p, sizeof(p));
-	if (read_file(p, b, sizeof(b)) <= 0) return 0;
-	int face = strstr(b, "face=1") != NULL;
-	return face | (face && strstr(b, "sync=1") ? 2 : 0) | (strstr(b, "bg=1") ? 4 : 0);
+	if (read_file(p, b, sizeof(b)) > 0) {
+		int face = strstr(b, "face=1") != NULL;
+		return face | (face && strstr(b, "sync=1") ? 2 : 0) | (strstr(b, "bg=1") ? 4 : 0);
+	}
+	/* Cold-start fallback before the app has ever run: read declarative flags from app.json. */
+	return (a->sleep_face ? 1 : 0) | ((a->sleep_face && a->sleep_sync) ? 2 : 0);
 }
 const char *pyapp_name(const char *id) { PyApp *a = pa_by_id(id); return a ? a->name : NULL; }
 void pyapp_sleep_faces(const char **ids, int *n, int max) {   /* (rossini.h) the apps that offer a sleep face, PA[]'s order */
@@ -2798,6 +2806,35 @@ int pyapp_sleep_sync(const char *id, double ms) {   /* (rossini.h) ID's sleep sy
 	PyApp *a = pa_by_id(id);
 	if (!a || !(pyapp_sleep_caps(id) & 2)) return -1;
 	return run_headless(a, PA_SLEEP_SYNC, ms, "its sleep sync");
+}
+void pyapp_sleep_sync_now(const char *id) {   /* non-blocking sleep_sync bootstrap when a face is chosen with empty cache */
+	PyApp *a = pa_by_id(id);
+	if (!a || a->sync_busy || pa_alive(a) || !(pyapp_sleep_caps(id) & 2)) return;
+	a->mode = PA_SLEEP_SYNC, a->visible = 0, a->sync_ok = 0, a->sync_busy = 1, a->sync_started = now_ms();
+	a->hidden_at = 0;
+	pa_log(a, "its sleep sync, asked for (no screen)");
+	if (!pa_start(a, NULL)) a->mode = PA_APP, a->sync_busy = 0, a->sync_res = 0 + 2;
+}
+int pyapp_sleep_has_data(const char *id) {   /* 1 if ID has no sleep_sync or its cache/ folder holds at least one non-empty file */
+	if (!(pyapp_sleep_caps(id) & 2)) return 1;
+	char d[700], p[900];
+	pa_data(id, d, sizeof(d));
+	snprintf(p, sizeof(p), "%s/cache", d);
+	DIR *dir = opendir(p);
+	if (!dir) return 0;
+	int found = 0;
+	struct dirent *e;
+	while ((e = readdir(dir))) {
+		if (e->d_name[0] == '.') continue;
+		size_t nl = strlen(e->d_name);
+		if (nl > 4 && !strcmp(e->d_name + nl - 4, ".tmp")) continue;
+		char fp[1100];
+		struct stat st;
+		snprintf(fp, sizeof(fp), "%s/%s", p, e->d_name);
+		if (stat(fp, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) { found = 1; break; }
+	}
+	closedir(dir);
+	return found;
 }
 
 /* ---- background app sync (slate's App(sync=fn), e.g. To-do's CalDAV) -----------------------------------------------

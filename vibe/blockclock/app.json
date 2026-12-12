@@ -1,5 +1,8 @@
 {
  "name": "Bitcoin",
  "what": "tick tock, next block",
- "icon": "bitcoin"
+ "icon": "bitcoin",
+ "net": 1,
+ "sleep": 1,
+ "sleep_sync": 1
 }
