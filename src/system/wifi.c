@@ -7,7 +7,8 @@
  * it back off on exit (wifi_off_later) if this process turned it on and neither SSH nor another app is running.
  *
  * The header icon can only turn Wi-Fi ON (never off): tapping when off sets com.lab126.cmd wirelessEnable 1; tapping
- * "no internet" re-probes immediately; otherwise no-op. Visual states:
+ * when on but disconnected nudges com.lab126.cmd ensureConnection wifi; tapping "no internet" re-probes immediately;
+ * otherwise no-op. Visual states:
  *   connected      black arcs per wifid signalStrength (4–5/5: three; 3/5: two; less: one), remaining arcs light grey:
  *                  has an IP address and internet probe succeeded;
  *   connecting     arcs animate 0–2 one step per second (never all three): radio turning on, wifid CONNECTING/PENDING,
@@ -61,6 +62,9 @@ static double probed_at, proven_at, asked_at;   /* the last check; the last proo
 void (*wifi_changed)(void);
 int (*wifi_icon_visible)(void);   /* NULL = always: checks are made only while it returns 1 */
 static double working_since, lx, ly, lw, lh;
+static int awake = 1, was_online;
+static double disc_since, ensure_at = -1e9, join_until;
+static int ensure_tries;
 int wifi_events;   /* main.c's radio watcher is up: wifid is told about, not asked (every 5 min, a safety net) */
 #define SAFETY_MS 300000.0
 static const char *const CMS[] = {"NA", "READY", "PENDING", "CONNECTING", "CONNECTED"};
@@ -70,6 +74,16 @@ static int shown_look = -1;   /* what the header's icon shows (wifi_look) */
 #define PROBE_BAD_S 10   /* while it doesn't */
 #define PROBE_RETRY_S 2  /* a first failure: again this soon, before "!" */
 #define WORKING_MS 40000.0   /* after we turn it on: "connecting" at most this long without wifid saying so */
+#define ENSURE_GAP_MS 15000.0   /* minimum interval between cmd ensureConnection wifi nudges */
+#define ENSURE_IDLE_MS 4000.0   /* wait after READY/NA disconnect before first auto-nudge */
+#define ENSURE_STALL_MS 15000.0 /* wait if stuck in PENDING/CONNECTING with no IP before nudging */
+#define ENSURE_MAX 3            /* max automatic nudges per disconnect (stops if no saved network is in range) */
+#define JOIN_GUARD_MS 35000.0   /* suppress generic ensure while app_wifinets.c joins a specific netid */
+static double scale_ms(double ms) {   /* KAPPS_WIFI_SCALE speeds up timers in host tests */
+	static double k = -1;
+	if (k < 0) k = getenv("KAPPS_WIFI_SCALE") ? atof(getenv("KAPPS_WIFI_SCALE")) : 1, k = k > 0 ? k : 1;
+	return ms * k;
+}
 #define PROVEN_FILE "/tmp/rossini-net-ok"   /* the last proof's time, for the next of our apps (no grey flash as it opens) */
 #define PROBE_DEFAULT \
 	"curl -s -m 5 http://spectrum.s3.amazonaws.com/kindle-wifi/wifistub-eink.html 2>/dev/null | " \
@@ -123,6 +137,7 @@ void (*wifi_repaint)(void);
 void wifi_arcs(double x, double y, double w, double h) { shown_look = wifi_look(); draw_icon_at(x, y, w, h); }
 int wifi_bars(void) { return bars; }
 int wifi_state(void) { return state == W_ON ? 2 : state == W_OFF ? 0 : state == W_NOINET ? 3 : 1; }
+int wifi_connecting(void) { return connecting(); }
 static int now_state(void) {
 	char ip[32];
 	if (wifi_ip(ip, sizeof(ip))) return net == 1 ? W_ON : net == 0 && fails >= 2 ? W_NOINET : W_SEARCHING;
@@ -147,12 +162,36 @@ static void refresh_state(void) {   /* the state now; a change: repaint and tell
 		if (wifi_changed) wifi_changed();
 	} else if (wifi_look() != shown_look) repaint();
 }
+int wifi_online(void) {
+	char ip[32];
+	return wifi_ip(ip, sizeof(ip));
+}
+static int ensure_allowed(void) {
+	if (!awake || radio != 1 || own_net() || wifi_mode_held()) return 0;
+	if (join_until > 0 && now_ms() < join_until) return 0;
+	if (wifi_online() || !strcmp(cm, "CONNECTED")) return 0;
+	return 1;
+}
+/* Amazon runs wpa_supplicant with auto-connect disabled, so after a roam/deauth glitch or a wake-time PENDING stall,
+ * wifid can remain idle in READY/PENDING indefinitely with wirelessEnable=1 until cmd ensureConnection wifi nudges it. */
+static int ensure_now(const char *why) {
+	if (!ensure_allowed()) return 0;
+	double t = now_ms();
+	if (t - ensure_at < scale_ms(ENSURE_GAP_MS)) return 0;
+	ensure_at = t, working_since = t;
+	logm("wifi: ensure (%s; cm=%s)", why, cm[0] ? cm : "?");
+	lipc_set_str_bg("com.lab126.cmd", "ensureConnection", "wifi");
+	state = W_SEARCHING;
+	repaint();
+	if (wifi_changed) wifi_changed();
+	return 1;
+}
 static void turn_on(const char *why) {
 	const char *h = wifi_mode_held();
 	if (h) { logm("wifi: on asked (%s): %s holds Wi-Fi off", why, h); return; }
 	logm("wifi: on (%s)", why);
 	lipc_set_bg("com.lab126.cmd", "wirelessEnable", "1");
-	radio = 1, working_since = now_ms(), state = W_SEARCHING, turned_on = 1, cm[0] = 0;
+	radio = 1, working_since = now_ms(), disc_since = now_ms(), ensure_tries = 0, state = W_SEARCHING, turned_on = 1, cm[0] = 0;
 	repaint();
 	if (wifi_changed) wifi_changed();
 }
@@ -172,6 +211,7 @@ static void got_radio(int st, const char *out, void *ctx) {   /* wirelessEnable 
 	if (want_on) {
 		want_on = 0;
 		if (radio == 0) turn_on(want_why);
+		else if (radio == 1 && ensure_now(want_why)) ensure_tries = 1;
 	}
 	refresh_state();
 }
@@ -206,9 +246,22 @@ static void probe(void) {
 	probe_busy = 1, probed_at = now_ms();
 	spawn(env_or("WIFI_PROBE", PROBE_DEFAULT), got_probe, NULL);
 }
-void wifi_tap(void) {   /* only ever on; "no internet": check again */
+void wifi_tap(void) {   /* only ever on; disconnected: nudge reconnect; "no internet": check again */
 	if (state == W_NOINET) {
 		probe();
+		return;
+	}
+	if (radio == 1 && !wifi_online() && !own_net()) {
+		if (wifi_mode_held()) return;
+		if (wifi_user_switch) wifi_user_switch(1);
+		ensure_at = -1e9, ensure_tries = 0;
+		if (cm[0] && strcmp(cm, "CONNECTED") != 0) {
+			if (ensure_now("tapped")) ensure_tries = 1;
+		} else {
+			snprintf(want_why, sizeof(want_why), "tapped");
+			want_on = 1;
+			if (!radio_busy) ask_radio();
+		}
 		return;
 	}
 	if (state != W_OFF && radio != 0) return;
@@ -231,14 +284,36 @@ void wifi_check_soon(void) {
 }
 
 void wifi_icon_tick(void) {   /* from ui_tick_hook, once a second */
+	double t = now_ms();
 	int busy = state == W_SEARCHING || state == W_NOINET || working_since > 0;
-	if (now_ms() - asked_at >= (wifi_events ? SAFETY_MS : busy ? 1000 : 3000) - 100) ask_radio();
+	if (t - asked_at >= (wifi_events ? SAFETY_MS : busy ? 1000 : 3000) - 100) ask_radio();
 	refresh_state();
 	char ip[32];
-	if (!wifi_ip(ip, sizeof(ip)) || probe_busy || (wifi_icon_visible && !wifi_icon_visible())) return;
-	double since = now_ms() - (net == 1 ? (proven_at > probed_at ? proven_at : probed_at) : probed_at);
-	double gap = net == 1 ? PROBE_OK_S : fails == 1 ? PROBE_RETRY_S : PROBE_BAD_S;
-	if (net < 0 || since >= gap * 1000.0) probe();
+	int online = wifi_ip(ip, sizeof(ip));
+	if (online) {
+		was_online = 1, disc_since = 0, ensure_tries = 0;
+		if (probe_busy || (wifi_icon_visible && !wifi_icon_visible())) return;
+		double since = t - (net == 1 ? (proven_at > probed_at ? proven_at : probed_at) : probed_at);
+		double gap = net == 1 ? PROBE_OK_S : fails == 1 ? PROBE_RETRY_S : PROBE_BAD_S;
+		if (net < 0 || since >= gap * 1000.0) probe();
+		return;
+	}
+	if (was_online) {   /* IP dropped: refresh wifid state in case cmStateChange was missed */
+		was_online = 0, disc_since = t, ensure_tries = 0;
+		if (!strcmp(cm, "CONNECTED")) ask_radio();
+	}
+	if (!ensure_allowed()) {
+		if (radio == 0 || !awake) disc_since = 0;
+		return;
+	}
+	if (disc_since <= 0) disc_since = t;
+	if (ensure_tries < ENSURE_MAX) {
+		static const double RETRY_MS[ENSURE_MAX] = {ENSURE_IDLE_MS, 20000.0, 60000.0};
+		int pending = !cm[0] || !strcmp(cm, "PENDING") || !strncmp(cm, "CONNECTING", 10);
+		double wait = ensure_tries == 0 && pending ? scale_ms(ENSURE_STALL_MS) : scale_ms(RETRY_MS[ensure_tries]);
+		double ref = ensure_tries == 0 ? disc_since : ensure_at;
+		if (t - ref >= wait && ensure_now(pending ? "stalled" : "reconnect")) ensure_tries++;
+	}
 }
 /* the radio watcher's codes (main.c): cmStateChange's word → 0–4 (CMS), 9 any other */
 int wifi_cm_code(const char *s) {
@@ -253,19 +328,38 @@ void wifi_event(int kind, int v) {
 	if (kind == 1) {
 		if (radio != v) logm("wifi: radio %s (event)", v ? "on" : "off");
 		radio = v;
+		if (v == 1 && !wifi_online()) working_since = now_ms(), disc_since = now_ms(), ensure_tries = 0;
+		else if (v == 0) working_since = 0, disc_since = 0, ensure_tries = 0;
 	} else if (kind == 2) {
 		if (v > 0) bars = v >= 4 ? 3 : v == 3 ? 2 : 1;
 	} else if (kind == 3) {
 		if (v > 4) { ask_radio(); return; }   /* (a word we don't know: its string from wifid) */
 		if (strcmp(cm, CMS[v])) logm("wifi: %s (event)", CMS[v]);
 		snprintf(cm, sizeof(cm), "%s", CMS[v]);
+		/* wifid emits CONNECTED only after activating DNS and passing its own internet probe; re-probe immediately
+		 * so an early pre-DNS failure does not hold "No internet" / "Connecting…" for up to PROBE_BAD_S. */
+		if (v == 4 && wifi_online() && net != 1 && !probe_busy) fails = 0, probe();
+		else if (v <= 1 && radio == 1 && !wifi_online() && disc_since <= 0) disc_since = now_ms(), ensure_tries = 0;
 	}
 	refresh_state();
 }
 void wifi_ask_now(void) { ask_radio(); }   /* (the watcher restarted: what it missed) */
-int wifi_online(void) {
-	char ip[32];
-	return wifi_ip(ip, sizeof(ip));
+void wifi_sleeping(void) { awake = 0, disc_since = 0; }
+void wifi_woke(void) {
+	awake = 1, disc_since = 0, ensure_tries = 0;
+	ask_radio();
+}
+void wifi_note_joining(int active) { join_until = active ? now_ms() + JOIN_GUARD_MS : 0; }
+void wifi_ensure(const char *why) {
+	if (wifi_mode_held() || own_net() || wifi_online()) return;
+	if (now_ms() - ensure_at >= scale_ms(ENSURE_GAP_MS)) ensure_tries = 0;
+	if (radio == 1 && cm[0] && strcmp(cm, "CONNECTED") != 0) {
+		if (ensure_now(why)) ensure_tries = 1;
+		return;
+	}
+	snprintf(want_why, sizeof(want_why), "%s", why);
+	want_on = 1;
+	if (!radio_busy) ask_radio();
 }
 /* Hooks for demand-based Wi-Fi management (wifi_need.c): wifi_auto_on routes app requests to wifi_auto_on_hook, and
  * manual switches notify wifi_user_switch. When unset, Wi-Fi stays on for the session. */
@@ -307,17 +401,17 @@ void wifi_off_later(void) {
  * When wifi_off_keeps_bt is set, callers rely on this to keep Bluetooth running. */
 int wifi_off_keeps_bt;
 void wifi_off(const char *why) {
-	turned_on = 0;   /* (off now: nothing for wifi_off_later to do) */
+	turned_on = 0, working_since = 0, disc_since = 0, ensure_tries = ENSURE_MAX;   /* (suppress ensure while shutting down) */
 	if (bt_mode_held()) {   /* (No emissions: Bluetooth stays down with it) */
 		logm("wifi: off (%s); Bluetooth held off too (%s)", why, bt_mode_held());
-		run_bg("lipc-set-prop com.lab126.cmd wirelessEnable 0 2>/dev/null");
+		run_bg("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null");
 		return;
 	}
 	logm("wifi: off (%s); Bluetooth on again if it was on", why);
-	run_bg("b=$(lipc-get-prop com.lab126.btfd BTstate 2>/dev/null); lipc-set-prop com.lab126.cmd wirelessEnable 0 2>/dev/null; "
-	       "[ \"$b\" = 1 ] || [ \"$b\" = 2 ] || exit 0; sleep 2; lipc-set-prop com.lab126.btfd BTenable 1:6 2>/dev/null; "
-	       "i=0; while [ $i -lt 8 ]; do sleep 1; i=$((i+1)); s=$(lipc-get-prop com.lab126.btfd BTstate 2>/dev/null); "
-	       "[ -n \"$s\" ] && [ \"$s\" != 0 ] && exit 0; [ $i = 4 ] && lipc-set-prop com.lab126.btfd BTenable 1:6 2>/dev/null; done");
+	run_bg("b=$(lipc-get-prop -i com.lab126.btfd BTstate 2>/dev/null); lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null; "
+	       "[ \"$b\" = 1 ] || [ \"$b\" = 2 ] || exit 0; sleep 2; lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null; "
+	       "i=0; while [ $i -lt 8 ]; do sleep 1; i=$((i+1)); s=$(lipc-get-prop -i com.lab126.btfd BTstate 2>/dev/null); "
+	       "[ -n \"$s\" ] && [ \"$s\" != 0 ] && exit 0; [ $i = 4 ] && lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null; done");
 }
 void wifi_icon_setup(void) {
 	header_extra_w = 64;
@@ -325,7 +419,8 @@ void wifi_icon_setup(void) {
 	header_extra_tap = wifi_tap;
 	ask_radio();
 	char t[32], ip[32];   /* (proven in the last minute by one of ours, and still an address: connected, no grey flash) */
-	if (wifi_ip(ip, sizeof(ip)) && read_file(env_or("WIFI_PROVEN_FILE", PROVEN_FILE), t, sizeof(t)) > 0) {
+	was_online = wifi_ip(ip, sizeof(ip));
+	if (was_online && read_file(env_or("WIFI_PROVEN_FILE", PROVEN_FILE), t, sizeof(t)) > 0) {
 		long long age = (long long)time(NULL) - atoll(t);
 		if (age >= 0 && age < PROBE_OK_S) net = 1, proven_at = now_ms() - age * 1000.0;
 	}

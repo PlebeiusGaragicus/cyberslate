@@ -486,7 +486,7 @@ static void ssid_ask(void) {
 	if (ssid_asking) return;
 	ssid_at = now_ms();
 	ssid_asking = spawn("n=$(wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p'); [ -n \"$n\" ] || "
-			    "n=$(lipc-get-prop com.lab126.wifid currentEssid 2>/dev/null | sed -n 's/.*essid[^\"]*\"\\([^\"]*\\)\".*/\\1/p' | head -n 1); "
+			    "n=$(echo '{}' | lipc-hash-prop com.lab126.wifid currentEssid 2>/dev/null | sed -n 's/^[[:space:]]*essid = \"\\(.*\\)\"$/\\1/p' | head -n 1); "
 			    "echo \"$n\"", got_ssid, NULL) >= 0;
 }
 static void chevron(double x, double cy) {
@@ -586,7 +586,7 @@ static void c_draw(void) {
 	else if (asking()) snprintf(st, sizeof(st), "Tap again: Bluetooth too");
 	else if (own) snprintf(st, sizeof(st), "%s", own_says);
 	else if (ws == 2) snprintf(st, sizeof(st), "%s", ssid[0] ? ssid : "Connecting\xe2\x80\xa6");
-	else snprintf(st, sizeof(st), "%s", ws == 3 ? "No internet" : ws == 1 ? "Connecting\xe2\x80\xa6" : "Off");
+	else snprintf(st, sizeof(st), "%s", ws == 3 ? "No internet" : ws == 1 ? (wifi_connecting() ? "Connecting\xe2\x80\xa6" : "Not connected") : "Off");
 	fit_text(st, sizeof(st), SANS, 8.5, TILE_W - 20);
 	double c0 = x + 18, c1 = c0 + TILE_W + TILE_GAP;   /* (Bluetooth first on the CyberSlate: status_bt_first) */
 	tile(0, status_bt_first ? c1 : c0, asking() || wh ? -1 : own ? 1 : ws > 0, "Wi-Fi", st, HOT_P_WIFI, HOT_P_WIFI_APP);
@@ -788,7 +788,8 @@ static void c_enter(void) {
 	warm_read();
 	bt_tick(0);
 	ssid_ws = wifi_state();
-	ssid_ask();
+	if (ssid_ws != 2) ssid[0] = 0;
+	if (ssid_ws != 0) ssid_ask();
 }
 static void open_app(Screen *s) { pop(); push(s); }
 static void c_event(const Ev *e) {
@@ -915,7 +916,8 @@ static void c_tick(void) {
 	if (bd_state == 1 && bd_make()) backdrop_around();   /* (the panel is up: now the blur behind) */
 	bt_tick(bt_events ? 30000 : 3000);   /* (btfd's changes come as events: main.c's radio watcher) */
 	int ws = wifi_state();
-	if (ws == 2 && (ssid_ws != 2 || (!ssid[0] && now_ms() - ssid_at > 3000))) ssid_ask();   /* (just connected, or no name yet) */
+	if (ws != 2) ssid[0] = 0;
+	else if (ssid_ws != 2 || (!ssid[0] && now_ms() - ssid_at > 3000)) ssid_ask();   /* (just connected, or no name yet) */
 	ssid_ws = ws;
 	status_screen.tick_ms = status_sync && status_sync->busy() ? 500 : 0;   /* (the arrows turn) */
 	if (look_now() != p_look) redraw_overlay();

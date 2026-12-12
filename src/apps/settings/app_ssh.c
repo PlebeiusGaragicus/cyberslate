@@ -242,8 +242,8 @@ static void event(const Ev *e) {
 			logm("ssh: wirelessEnable 1");
 			lipc_set_bg("com.lab126.cmd", "wirelessEnable", "1");
 		} else {
-			logm("ssh: wifi reconnect");
-			run_bg("lipc-set-prop com.lab126.cmd wirelessEnable 0; sleep 2; lipc-set-prop com.lab126.cmd wirelessEnable 1");
+			logm("ssh: wifi ensureConnection");
+			lipc_set_str_bg("com.lab126.cmd", "ensureConnection", "wifi");
 		}
 		wifi_working = 1, wifi_since = now_ms();
 		redraw(RD_FAST);

@@ -46,8 +46,12 @@ def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 ROW = lambda i: 88 + 12 + 118 + 10 + 54 + i * 80 + 40   # app_wifinets.c: LIST_Y + the header + row i's middle
 FORGET_X = 758 - 30 - 62
 time.sleep(2.5)
+tap(300, ROW(0), 2.0)                  # Harbour Home (connected): reconnect without dropping Bluetooth
+check("reconnect uses cmDisconnect + ensureConnection, never wirelessEnable 0",
+      "-s com.lab126.wifid cmDisconnect" in sets() and "-s com.lab126.cmd ensureConnection wifi:1" in sets()
+      and "wirelessEnable 0" not in sets())
 tap(300, ROW(2))                       # Pocket Hotspot: join
-check("a tap joins it, by its netid", "com.lab126.cmd ensureConnection wifi:4" in sets())
+check("a tap joins it, by its netid", "-s com.lab126.cmd ensureConnection wifi:4" in sets())
 tap(FORGET_X + 30, ROW(3))             # Lighthouse Guest's ›: its page
 check("a saved network's › opens its page", "open wifinet" in open(log).read())
 tap(44, 44)                            # back

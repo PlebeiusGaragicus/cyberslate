@@ -78,7 +78,6 @@ static Need *slot(const char *who) {
 	return &nd[nn++];
 }
 static void turn_on(const char *who, int user) {
-	if (wifi_radio() == 1) return;
 	if (wifi_mode_held()) {   /* Boondocking / No emissions block all Wi-Fi turn-ons, including manual taps (radio.c) */
 		static double said;
 		if (now_ms() - said > 60000) said = now_ms(), logm("wifi: %s would use it, but %s holds it off", who, wifi_mode_held());
@@ -87,6 +86,10 @@ static void turn_on(const char *who, int user) {
 	if (wifi_held() && !user) {
 		static double said;
 		if (now_ms() - said > 60000) said = now_ms(), logm("wifi: %s would use it, but it's held off", who);
+		return;
+	}
+	if (wifi_radio() == 1) {
+		if (!wifi_online()) wifi_ensure(who);
 		return;
 	}
 	ours_at = now_ms();

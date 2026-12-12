@@ -592,10 +592,18 @@ int lipc_get_int(const char *svc, const char *prop, int def) {
 	long v = strtol(b, &e, 10);
 	return e == b ? def : (int)v;
 }
+/* lipc-set-prop tries int first when no type flag is given, logging a "different type" error on string
+ * properties (wifid scan, cmd ensureConnection, btfd BTenable/Disconnect/Unbond). Use lipc_set_str_bg for strings. */
 void lipc_set_bg(const char *svc, const char *prop, const char *val) {
 	char cmd[512], q[300];
 	sh_quote(q, sizeof(q), val);
-	snprintf(cmd, sizeof(cmd), "lipc-set-prop %s %s %s", svc, prop, q);
+	snprintf(cmd, sizeof(cmd), "lipc-set-prop %s %s %s 2>/dev/null", svc, prop, q);
+	run_bg(cmd);
+}
+void lipc_set_str_bg(const char *svc, const char *prop, const char *val) {
+	char cmd[512], q[300];
+	sh_quote(q, sizeof(q), val);
+	snprintf(cmd, sizeof(cmd), "lipc-set-prop -s %s %s %s 2>/dev/null", svc, prop, q);
 	run_bg(cmd);
 }
 

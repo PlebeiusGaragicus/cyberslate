@@ -157,8 +157,15 @@ int main(int argc, char **argv) {
 	unsigned char m[1500], o[512];
 	note("%s.local: started", name);
 	while (!stop) {
-		/* the address: (re)join the group on it, and announce a new one twice, a second apart */
-		if (wlan_ip(&now) && now.s_addr != ip.s_addr) {
+		/* Track wlan0's address: clear membership when the address drops so reconnecting with the same IP
+		 * still re-joins the multicast group and re-announces. Poll every 2 s while waiting for an address. */
+		int up = wlan_ip(&now);
+		if (!up && ip.s_addr) {
+			struct ip_mreq mr = {.imr_multiaddr = group.sin_addr, .imr_interface = ip};
+			if (joined) setsockopt(s, IPPROTO_IP, IP_DROP_MEMBERSHIP, &mr, sizeof(mr));
+			ip.s_addr = 0, joined = 0, announce = 0;
+			note("%s.local: address lost", name);
+		} else if (up && (!joined || now.s_addr != ip.s_addr)) {
 			struct ip_mreq mr = {.imr_multiaddr = group.sin_addr, .imr_interface = ip};
 			if (joined) setsockopt(s, IPPROTO_IP, IP_DROP_MEMBERSHIP, &mr, sizeof(mr));
 			ip = now, mr.imr_interface = ip;
@@ -174,7 +181,7 @@ int main(int argc, char **argv) {
 			announce--, next_announce = time(NULL) + 1;
 		}
 		struct pollfd p = {s, POLLIN, 0};
-		int r = poll(&p, 1, announce ? 1000 : 30000);
+		int r = poll(&p, 1, announce ? 1000 : !ip.s_addr ? 2000 : 30000);
 		if (r <= 0) continue;   /* (the 30 s check, a signal) */
 		struct sockaddr_in from;
 		socklen_t fl = sizeof(from);

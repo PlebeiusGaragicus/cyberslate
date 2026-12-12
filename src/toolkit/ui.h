@@ -376,7 +376,8 @@ long batt_read(const char *name);   /* one of its files, in the Basic's units (Â
 int batt_charging(void);              /* on the charger (its status: Charging, Full, Not charging) */
 int lipc_get_int(const char *svc, const char *prop, int def);
 int lipc_get_str(const char *svc, const char *prop, char *out, size_t n);
-void lipc_set_bg(const char *svc, const char *prop, const char *val);   /* async */
+void lipc_set_bg(const char *svc, const char *prop, const char *val);       /* async (int properties) */
+void lipc_set_str_bg(const char *svc, const char *prop, const char *val);   /* async (-s, string properties) */
 int ui_dark_get(void);      /* Amazon's dark mode: 1 on, 0 off, -1 not on this Kindle */
 void ui_dark_set(int on);   /* (async: the whole screen inverts, Amazon's UI and ours) */
 void keep_awake(void);                        /* reset powerd's idle timer (throttled) */

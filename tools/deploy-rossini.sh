@@ -158,9 +158,9 @@ cat > "$W/stage/swap.sh" <<'EOF'
 NOW=$1 RESTART=$2
 D=/mnt/us/rossini S=/mnt/us/rossini/.deploy L=/mnt/us/rossini/logs/deploy.txt ST=/tmp/rossini-deploy.status
 say() { echo "$(date '+%F %T') deploy: $*" >> $L; echo "$*" > $ST; }
-ticks() {   # the players' CPU ticks so far
+ticks() {   # active audio players, voice calls, and recordings' CPU ticks so far
 	t=0
-	for p in $(pidof rossini-play rossini-tts rossini-noise 2>/dev/null); do
+	for p in $(pidof rossini-play rossini-tts rossini-noise rossini-call rossini-mic 2>/dev/null); do
 		set -- $(sed 's/.*) //' /proc/$p/stat 2>/dev/null)
 		t=$((t + ${12:-0} + ${13:-0}))
 	done

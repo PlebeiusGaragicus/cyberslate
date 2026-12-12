@@ -172,11 +172,20 @@ start_sshd() {
 	[ -x $DB ] || chmod +x $DB 2>/dev/null
 	if [ ! -s $DIR/authorized_keys ]; then note "No keys in $DIR/authorized_keys."; return 1; fi
 	ip=$(ipaddr)
-	if [ -z "$ip" ]; then   # Wi-Fi on (airplane mode off), and a moment for an address
-		[ "$(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)" = 1 ] ||
-			{ note "Turning Wi-Fi on."; lipc-set-prop com.lab126.cmd wirelessEnable 1 2>>"$LOG"; }
+	if [ -z "$ip" ]; then   # Wi-Fi on (airplane mode off), or nudge wifid if radio is already on but idle
+		if [ "$(lipc-get-prop -i com.lab126.cmd wirelessEnable 2>/dev/null)" != 1 ]; then
+			note "Turning Wi-Fi on."
+			lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>>"$LOG"
+		else
+			note "Wi-Fi on but disconnected; requesting connection."
+			lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>>"$LOG"
+		fi
 		i=0
-		while [ $i -lt 20 ] && [ -z "$ip" ]; do sleep 1; ip=$(ipaddr); i=$((i + 1)); done
+		while [ $i -lt 20 ] && [ -z "$ip" ]; do
+			sleep 1
+			[ "$i" = 6 ] && lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>>"$LOG"
+			ip=$(ipaddr); i=$((i + 1))
+		done
 	fi
 	[ -n "$ip" ] || note "Warning: no Wi-Fi address yet. Starting anyway."
 

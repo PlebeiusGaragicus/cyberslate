@@ -333,7 +333,7 @@ static void ssh_on_wake(void) {
 int sleep_wifi_up(int *was, char *seen, size_t sn) {
 	*was = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1);
 	if (*was == 0 && wifi_mode_held()) { logm("sleep: no Wi-Fi for the sync: %s holds it off", wifi_mode_held()); return 0; }
-	if (*was == 0 && system("lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null") != 0) {}
+	if (*was == 0 && system("lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null") != 0) {}
 	char cm[32] = "";
 	if (sn) seen[0] = 0;
 	for (int i = 0; i < WAKE_WIFI_S * 2; i++) {
@@ -343,13 +343,13 @@ int sleep_wifi_up(int *was, char *seen, size_t sn) {
 		if (strcmp(cm, was_cm) && strlen(seen) + strlen(cm) + 12 < sn)
 			snprintf(seen + strlen(seen), sn - strlen(seen), "%s%s@%d", *seen ? " " : "", cm, i / 2);
 		if (!strcmp(cm, "CONNECTED")) return 1;
-		if ((i == 0 || i == 100) && system("lipc-set-prop com.lab126.cmd ensureConnection wifi 2>/dev/null") != 0) {}
+		if ((i == 0 || i == 100) && system("lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>/dev/null") != 0) {}
 		usleep(500000);
 	}
 	return 0;
 }
 void sleep_wifi_done(int was) {   /* Wi-Fi off again, only if the sync turned it on */
-	if (was == 0 && system("lipc-set-prop com.lab126.cmd wirelessEnable 0 2>/dev/null") != 0) {}
+	if (was == 0 && system("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null") != 0) {}
 }
 
 #define SYNCING "/tmp/rossini-sleep-syncing"   /* a wake's sync under way (sleepd_loop defers the suspend) */

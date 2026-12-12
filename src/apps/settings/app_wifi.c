@@ -52,12 +52,12 @@ static void ask(void) {
 	if (busy) return;
 	busy = 1;
 	asked_at = now_ms();
-	/* the SSID: wpa_cli, else wifid's currentEssid */
+	/* the SSID: wpa_cli, else wifid's currentEssid (hash-array property) */
 	spawn("for p in 'cmd wirelessEnable -i' 'wifid cmState -s' 'wifid signalStrength -s' 'wifid profileCount -i'; do"
 	      " set -- $p; echo \"$(lipc-get-prop $3 com.lab126.$1 $2 2>/dev/null)\"; done;"
 	      "n=$(wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p');"
-	      "[ -n \"$n\" ] || n=$(lipc-get-prop com.lab126.wifid currentEssid 2>/dev/null |"
-	      " sed -n 's/.*essid[^\"]*\"\\([^\"]*\\)\".*/\\1/p' | head -n 1); echo \"$n\"",
+	      "[ -n \"$n\" ] || n=$(echo '{}' | lipc-hash-prop com.lab126.wifid currentEssid 2>/dev/null |"
+	      " sed -n 's/^[[:space:]]*essid = \"\\(.*\\)\"$/\\1/p' | head -n 1); echo \"$n\"",
 	      got, NULL);
 }
 
@@ -126,7 +126,8 @@ static void event(const Ev *e) {
 		redraw(RD_FAST);
 	} else if (e->hot == HOT_RECONNECT) {
 		logm("wifi: reconnect");
-		run_bg("lipc-set-prop com.lab126.cmd wirelessEnable 0; sleep 2; lipc-set-prop com.lab126.cmd wirelessEnable 1");
+		run_bg(w.radio ? "lipc-set-prop -s com.lab126.wifid cmDisconnect '' 2>/dev/null; sleep 1; lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>/dev/null"
+			       : "lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null; sleep 2; lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>/dev/null");
 		working = 1, working_since = now_ms();
 		redraw(RD_FAST);
 	}

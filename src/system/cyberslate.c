@@ -505,7 +505,7 @@ static int sleep_sync(int argc, char **argv) {
 	double t0 = now_ms();
 	int was = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1), up = 0;
 	if (was == 0 && wifi_mode_held()) { logm("sleep-sync: none: %s holds Wi-Fi off", wifi_mode_held()); return 0; }
-	if (was == 0) system("lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null");
+	if (was == 0) system("lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null");
 	/* asleep, wifid stays suspended: it suspends on powerd's readyToSuspend and wakes only on resuming or
 	 * notReadyToSuspend (strings in /usr/sbin/wifid). An alarm wake (wakeupFromSuspend, still in screenSaver) sends
 	 * neither, so ensureConnection or toggling wirelessEnable won't connect (and reading cmState fails with "a
@@ -520,7 +520,7 @@ static int sleep_sync(int argc, char **argv) {
 			snprintf(seen + strlen(seen), sizeof(seen) - strlen(seen), "%s%s@%d", *seen ? " " : "", cm, i / 2);
 		if (!strcmp(cm, "CONNECTED")) up = 1;
 		else {
-			if (i == 0 || i == 100) system("lipc-set-prop com.lab126.cmd ensureConnection wifi 2>/dev/null");
+			if (i == 0 || i == 100) system("lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>/dev/null");
 			usleep(500000);
 		}
 	}
@@ -546,7 +546,7 @@ static int sleep_sync(int argc, char **argv) {
 	logm("sleep: sync: Wi-Fi %s (%.0f s%s; wifid %s), apps %s%s%s%s (%.0f s in all)",
 	     up ? "connected" : "never connected", tw, was == 0 ? ", turned on" : "", seen, say[todo + 3],
 	     face > -2 ? ", " : "", face > -2 ? m : "", face > -2 ? (face ? " synced" : " failed") : "", (now_ms() - t0) / 1000);
-	if (was == 0) system("lipc-set-prop com.lab126.cmd wirelessEnable 0 2>/dev/null");
+	if (was == 0) system("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null");
 	return !up ? 2 : (todo == 0 || face == 0) ? 1 : 0;
 }
 /* What the command line names: an app (APPS), one of Apps' own (OPENS: Apps, then rossini_open's), or a deep link to a

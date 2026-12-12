@@ -301,7 +301,7 @@ void bt_connect_last(void) {   /* Bluetooth on if it's off (its last headphones 
 static void bt_switch(int on) {
 	if (on && bt_mode_held()) { logm("bluetooth: on asked: %s holds it off", bt_mode_held()); return; }
 	logm("bluetooth: %s", on ? "on" : "off");
-	lipc_set_bg("com.lab126.btfd", "BTenable", on ? "1:6" : "0:6");
+	lipc_set_str_bg("com.lab126.btfd", "BTenable", on ? "1:6" : "0:6");
 	want = on, want_at = now_ms(), asked_at = 0;
 }
 void bt_set(int on) { bt_switch(on); }
@@ -382,14 +382,14 @@ static void bt_connect(int i, int conn) {
 		snprintf(c, sizeof(c), "a=%s; P=com.lab126.btfd; " WATCH_START_SH CONNECT_SH " " WATCH_END_SH, dev[i].addr);
 		connect_watched(dev[i].name[0] ? dev[i].name : dev[i].addr, c);
 	} else
-		lipc_set_bg("com.lab126.btfd", "Disconnect", dev[i].addr);
+		lipc_set_str_bg("com.lab126.btfd", "Disconnect", dev[i].addr);
 	snprintf(acting, sizeof(acting), "%s", dev[i].addr);
 	acting_conn = conn, acting_at = now_ms(), asked_at = 0;
 }
 static int forget_idx = -1;   /* the ✕ tapped on this paired device: "Forget this device?" is up */
 static void bt_forget(int i) {
 	logm("bluetooth: forget %s (%s)", dev[i].name, dev[i].addr);
-	lipc_set_bg("com.lab126.btfd", "Unbond", dev[i].addr);
+	lipc_set_str_bg("com.lab126.btfd", "Unbond", dev[i].addr);
 	memmove(&dev[i], &dev[i + 1], sizeof(BtDev) * (size_t)(ndev - i - 1)), ndev--;   /* (gone from ours now, and from the
 		cache: btfd's list says so too at the next poll; while it's off, the cache was all that kept it) */
 	cache_save();

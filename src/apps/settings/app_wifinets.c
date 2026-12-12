@@ -139,12 +139,12 @@ static void got(int st, const char *out, void *ctx) {
 	cur_connected = radio && !strcmp(conn, "yes") && !strcmp(cm, "CONNECTED");
 	snprintf(cur, sizeof(cur), "%s", cur_connected ? name : "");
 	if (!wifi_ip(ip, sizeof(ip))) ip[0] = 0;
-	if (joining[0] && cur_connected && !strcmp(cur, joining)) logm("wifi: joined %s", joining), joining[0] = 0;
+	if (joining[0] && cur_connected && !strcmp(cur, joining)) logm("wifi: joined %s", joining), joining[0] = 0, wifi_note_joining(0);
 	if (made[0]) {   /* (a new profile: once wifid lists it, joined by its number, unless wifid joined it already) */
 		Net *m = find(saved, nsaved, made);
 		if (m && !(cur_connected && !strcmp(cur, made))) {
 			char cmd[200];
-			snprintf(cmd, sizeof(cmd), "lipc-set-prop com.lab126.cmd ensureConnection \"wifi:%d\"", m->netid);
+			snprintf(cmd, sizeof(cmd), "lipc-set-prop -s com.lab126.cmd ensureConnection \"wifi:%d\"", m->netid);
 			run_bg(cmd);
 			logm("wifi: %s saved (netid %d): joining it", made, m->netid);
 			made[0] = 0;
@@ -152,7 +152,7 @@ static void got(int st, const char *out, void *ctx) {
 		else if (now_ms() - made_at > 20000) {
 			logm("wifi: %s wasn't saved (wifid didn't list it in 20 s)", made);
 			snprintf(note, sizeof(note), "%s wasn't saved: check its password", made), note_at = now_ms();
-			made[0] = 0, joining[0] = 0;
+			made[0] = 0, joining[0] = 0, wifi_note_joining(0);
 		}
 	}
 	have = 1;
@@ -165,7 +165,8 @@ static void ask(void) {
 }
 static void scan(void) {
 	scanned_at = now_ms();
-	if (radio || !have) lipc_set_bg("com.lab126.wifid", "scan", "");
+	if (joining[0] || !strcmp(cm, "CONNECTING") || !strcmp(cm, "PENDING")) return;
+	if (radio || !have) lipc_set_str_bg("com.lab126.wifid", "scan", "");
 	working_until = now_ms() + 10000;
 }
 
@@ -180,23 +181,39 @@ static int held_say(void) {   /* a radio mode holds Wi-Fi off (radio.c): the tap
 	return 1;
 }
 static void join(const Net *n) {   /* a saved network, by its number (as Amazon's settings) */
-	char cmd[300];
+	char cmd[560];
 	if (held_say()) return;
 	if (wifi_user_switch) wifi_user_switch(1);   /* explicit manual turn-on: clears hold-off and registers a temporary need */
-	/* (Wi-Fi on first, if it's off; then cmd joins the saved network) */
-	snprintf(cmd, sizeof(cmd), "lipc-set-prop com.lab126.cmd wirelessEnable 1; lipc-set-prop com.lab126.cmd ensureConnection \"wifi:%d\"",
+	/* Turn radio on only if off (waiting briefly for wifid to leave NA), wait for any in-flight scan to finish
+	 * so ensureConnection does not collide with iwmtk's genericScan socket, then join the saved profile by netid. */
+	snprintf(cmd, sizeof(cmd),
+		 "%si=0; while [ $i -lt 5 ]; do s=$(lipc-get-prop -s com.lab126.wifid scanState 2>/dev/null); "
+		 "[ \"$s\" = Scanning ] || [ \"$s\" = scanning ] || break; sleep 1; i=$((i + 1)); done; "
+		 "lipc-set-prop -s com.lab126.cmd ensureConnection \"wifi:%d\"",
+		 !radio ? "lipc-set-prop -i com.lab126.cmd wirelessEnable 1; "
+			  "i=0; while [ $i -lt 4 ]; do c=$(lipc-get-prop -s com.lab126.wifid cmState 2>/dev/null); "
+			  "[ -n \"$c\" ] && [ \"$c\" != NA ] && break; sleep 1; i=$((i + 1)); done; "
+			: "",
 		 n->netid);
 	run_bg(cmd);
 	snprintf(joining, sizeof(joining), "%s", n->name);
 	joining_at = now_ms(), working_until = now_ms() + 30000, join_ip = 0;
+	wifi_note_joining(1);
 	logm("wifi: join %s (netid %d)", n->name, n->netid);
 }
-static void reconnect(const Net *n) {
+static void reconnect(const Net *n) {   /* disconnect and re-join without toggling wirelessEnable (preserves Bluetooth) */
+	char cmd[300];
 	if (held_say()) return;
-	logm("wifi: reconnect %s", n->name);
+	logm("wifi: reconnect %s (netid %d)", n->name, n->netid);
 	if (wifi_user_switch) wifi_user_switch(1);
-	run_bg("lipc-set-prop com.lab126.cmd wirelessEnable 0; sleep 2; lipc-set-prop com.lab126.cmd wirelessEnable 1");
-	working_until = now_ms() + 20000;
+	snprintf(cmd, sizeof(cmd),
+		 "lipc-set-prop -s com.lab126.wifid cmDisconnect '' 2>/dev/null; sleep 1; "
+		 "lipc-set-prop -s com.lab126.cmd ensureConnection \"wifi:%d\"",
+		 n->netid);
+	run_bg(cmd);
+	snprintf(joining, sizeof(joining), "%s", n->name);
+	joining_at = now_ms(), working_until = now_ms() + 25000, join_ip = 0;
+	wifi_note_joining(1);
 }
 static void hash_str(char *o, size_t n, const char *v) {   /* "V" for lipc's hash: \ and " escaped */
 	size_t k = 0;
@@ -224,11 +241,14 @@ static void create(const char *name, const char *psk) {
 	if (held_say()) { unlink(p); return; }
 	if (wifi_user_switch) wifi_user_switch(1);
 	sh_quote(q, sizeof(q), p);
-	snprintf(cmd, sizeof(cmd), "lipc-set-prop com.lab126.cmd wirelessEnable 1; lipc-hash-prop com.lab126.wifid createProfile < %s > /dev/null 2>&1;"
-		 " rm -f %s; lipc-set-prop com.lab126.wifid scan ''", q, q);
+	snprintf(cmd, sizeof(cmd),
+		 "%slipc-hash-prop com.lab126.wifid createProfile < %s > /dev/null 2>&1;"
+		 " rm -f %s; lipc-set-prop -s com.lab126.wifid scan ''",
+		 !radio ? "lipc-set-prop -i com.lab126.cmd wirelessEnable 1; sleep 2; " : "", q, q);
 	run_bg(cmd);
 	snprintf(made, sizeof(made), "%s", name), snprintf(joining, sizeof(joining), "%s", name);
 	made_at = joining_at = now_ms(), working_until = now_ms() + 30000;
+	wifi_note_joining(1);
 	logm("wifi: a new network, %s (%s)", name, psk && *psk ? "a password" : "open");
 }
 static void pw_done(const char *pw) {
@@ -391,6 +411,7 @@ static void radio_tap(void) {
 		logm("wifi: wirelessEnable 1"), lipc_set_bg("com.lab126.cmd", "wirelessEnable", "1");
 	}
 	radio = !radio, joining[0] = 0, working_until = now_ms() + 15000;
+	wifi_note_joining(0);
 }
 static void event(const Ev *e) {
 	int it[2 * MAXN + 6], first[2 * MAXN + 8], n = items(it), np = page_of(it, n, first);
@@ -418,10 +439,14 @@ static void event(const Ev *e) {
 }
 static void enter(void) {
 	have = 0, joining[0] = 0, made[0] = 0, note[0] = 0, pg = 0;
+	wifi_note_joining(0);
 	unsigned m = spawn_mark();
 	ask();
 	ui_run_since(m, 800);   /* (drawn once, complete) */
-	scan();
+	/* Defer the initial scan briefly when saved profiles are already listed so tapping one right after opening
+	 * does not collide with an in-flight iwmtk scan. */
+	if (nsaved > 0) scanned_at = now_ms() - 57000;
+	else scan();
 }
 static void refresh(void) {   /* (each second, from the list's tick or its page's) */
 	double t = now_ms();
@@ -431,7 +456,7 @@ static void refresh(void) {   /* (each second, from the list's tick or its page'
 		/* An IP was assigned, so Wi-Fi associated, but wifid's internet probe failed and dropped the link. */
 		logm("wifi: %s didn't join in 30 s%s", joining, join_ip ? ": it gave an address, but its internet didn't answer" : "");
 		snprintf(note, sizeof(note), join_ip ? "%s connects, but its internet doesn't answer" : "%s didn't join", joining);
-		note_at = t, joining[0] = 0, redraw(RD_FAST);
+		note_at = t, joining[0] = 0, wifi_note_joining(0), redraw(RD_FAST);
 	}
 	if (note[0] && t - note_at >= 8000 && t - note_at < 9000) redraw(RD_FAST);   /* (the note gone) */
 	if (t - scanned_at > 60000) scan();

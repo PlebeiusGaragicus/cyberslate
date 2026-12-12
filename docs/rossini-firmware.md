@@ -229,6 +229,11 @@ Key services:
 cleanest hardware map on the device: every sysfs path for battery, charger, hall sensor, moisture, RTC; the
 scanner's file-type table; memory limits.
 
+**Wi-Fi daemon quirks (`wifid` / `cmd`):**
+- `wpa_supplicant` runs with auto-connect disabled (`wifid` owns network selection). After a roam/deauth glitch whose scan times out (`wscanner:scan:pending_=1:scan timed out`), `cmd` drops `CONNECTED → READY` and stays idle with `wirelessEnable=1` indefinitely; after wake (`wirelessEnable 1`), `wifid` can also stall in `PENDING`. Explicitly sending `lipc-set-prop -s com.lab126.cmd ensureConnection wifi` (or `"wifi:NETID"`) triggers a fresh connection attempt.
+- `wifid` exposes `scanState` (`"Scanning"` vs `"idle"`). Sending `ensureConnection` while an `iwmtk` scan is in flight causes `iwmtk:Received error on genericScan socket` and ~20 s retry stalls.
+- `lipc-set-prop -s com.lab126.wifid cmDisconnect ''` disconnects Wi-Fi without toggling `wirelessEnable` (preserving Bluetooth). `wifid` `currentEssid` is a hash-array property (`echo '{}' | lipc-hash-prop com.lab126.wifid currentEssid`), while `wifid` `scan`/`cmDisconnect`, `cmd` `ensureConnection`, and `btfd` `BTenable`/`Disconnect`/`Unbond` are string properties (`-s`).
+
 ---
 
 ## 8. Graphics: how a tap becomes e-ink pixels

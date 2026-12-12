@@ -453,7 +453,11 @@ void wifi_off(const char *why);       /* airplane mode; Bluetooth on again after
 extern void (*wifi_auto_on_hook)(void);   /* (wifi.c) the CyberSlate: wifi_need.c's, for wifi_auto_on */
 extern void (*wifi_user_switch)(int on);  /* (wifi.c) the user's own switch, on or off: the CyberSlate's needs hear it */
 int wifi_radio(void);                     /* wirelessEnable: 1, 0, -1 not known yet */
-void wifi_on_if_off(const char *why);     /* on, if it's off */
+void wifi_on_if_off(const char *why);     /* on, if it's off; if on and disconnected, nudge reconnect */
+void wifi_ensure(const char *why);        /* radio is on but disconnected: nudge cmd ensureConnection wifi */
+void wifi_sleeping(void), wifi_woke(void); /* power 1 / power 0: pause retries asleep, refresh on wake */
+void wifi_note_joining(int active);       /* app_wifinets.c is joining a specific netid (pause generic ensure) */
+int wifi_connecting(void);                /* 1 while actively connecting (animating arcs), 0 otherwise */
 /* wifi_need.c (the CyberSlate): Wi-Fi on only while something needs it */
 void wifi_need_init(void), wifi_need_tick(void);
 void wifi_need_on(const char *who, int user, double linger_ms);   /* needed until wifi_need_off, then LINGER more */
@@ -516,6 +520,7 @@ void icon_storytime(double cx, double cy, double s, int g);   /* (app_apps.c: po
  * its network over app.https with the keys the system grants it: SECRETS/grants/photos) */
 void icon_socrates(double cx, double cy, double s, int g);   /* (app_apps.c: Debate's tile, the painting's Socrates) */
 void icon_academy(double cx, double cy, double s, int g);   /* (app_apps.c: the Academy's tile, Raphael's Plato) */
+void icon_aristotle(double cx, double cy, double s, int g);   /* (app_apps.c: Logic's tile, Raphael's Aristotle) */
 void icon_photos(double cx, double cy, double s, int g);   /* (app_apps.c: a mountain and the sun in a print) */
 /* app_pinknoise.c: Pink Noise: sounds made as they play (noise_synth.c, by rossini-noise), mixed, a sleep
  * timer, the players' sleep screen on the power button */

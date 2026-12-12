@@ -253,7 +253,7 @@ static void radios_off(const char *why) {
 	lipc_get_str("com.lab126.powerd", "state", st, sizeof(st));
 	if (!strcmp(st, "active")) return;   /* (awake after all: power 0 is on its way) */
 	radio_cut = 1;
-	run_bg("lipc-set-prop com.lab126.cmd wirelessEnable 0 2>/dev/null");
+	run_bg("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null");
 	logm("sleep: Wi-Fi off%s (%s)", radio_bt > 0 ? ", Bluetooth with it" : "", why);
 }
 static void radio_tick(void) {   /* (ui_tick_hook) the 100 s, if the countdown hasn't come first */
@@ -335,6 +335,7 @@ void on_power(const char *what, int value) {
 			if (wk_step < 3) wake_record((now_ms() - wk_t0) / 1000), wk_step = 3, rb_watch(0);   /* (asleep again first) */
 			slept = 1, power0_at = 0, wk_slept_at = time(NULL), wk_suspended = 0;
 			power0_due = 0, power0_owed = 1;
+			wifi_sleeping();
 			light_sleeping();   /* (light.c: no fade loop under the sleep screen) */
 			if (prog_sleeping) prog_sleeping();   /* (Bitchit: the wallet, whatever was open) */
 			lock_arm();   /* (lockscreen.c: what the wake shows) */
@@ -366,14 +367,15 @@ void on_power(const char *what, int value) {
 				radio_cut = 0;
 			}
 			if (radio_cut) {
-				char cmd[400];
+				char cmd[440];
 				snprintf(cmd, sizeof(cmd),
-					 "lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; if [ %d -gt 0 ]; then i=0; while [ $i -lt 8 ]; do sleep 1; i=$((i+1)); "
-					 "s=$(lipc-get-prop com.lab126.btfd BTstate 2>/dev/null); [ -n \"$s\" ] && [ \"$s\" != 0 ] && exit 0; [ $i = 3 ] && "
-					 "lipc-set-prop com.lab126.btfd BTenable 1:6 2>/dev/null; done; fi",
+					 "lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null; if [ %d -gt 0 ]; then i=0; while [ $i -lt 8 ]; do sleep 1; i=$((i+1)); "
+					 "s=$(lipc-get-prop -i com.lab126.btfd BTstate 2>/dev/null); [ -n \"$s\" ] && [ \"$s\" != 0 ] && exit 0; [ $i = 3 ] && "
+					 "lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null; done; fi",
 					 bt_mode_held() ? 0 : radio_bt);
 				run_bg(cmd);
 			}
+			wifi_woke();   /* refresh radio/cmState after sleep and allow reconnect recovery if disconnected */
 			logm("power 0: awake; %s", radio_cut ? (radio_bt > 0 ? "Wi-Fi and Bluetooth back on" : "Wi-Fi back on")
 							   : radio_wifi == 1 ? "Wi-Fi never went off (woken in time)" : "Wi-Fi left as it was");
 			radio_wifi = radio_bt = -1, radio_cut = 0;
