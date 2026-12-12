@@ -991,6 +991,42 @@ async fn seeds_follow_background_esplora_and_429_retry() {
     assert_eq!(cached["result"]["balance"], 75000);
     assert_eq!(cached["result"]["next"], addr1);
 
+    // remove_mint_confirm MUST refuse while public.inbox holds coins on that mint
+    let murl = "https://testnut.cashu.space";
+    srv.test_insert_cached_mint(crate::state::CachedMint {
+        url: murl.to_string(),
+        name: Some("Testnut".to_string()),
+        description: None,
+        motd: None,
+        version: None,
+        fee_ppk: 0,
+        nut07: true,
+        nut09: true,
+        nut11: true,
+        nut12: true,
+        keysets: vec![],
+        keys: std::collections::BTreeMap::new(),
+    });
+    srv.test_public_mut().inbox.push(crate::state::InboxEntry {
+        timestamp: 0,
+        mint_url: murl.to_string(),
+        amount: 500,
+        fee: 0,
+        keep: 500,
+        coins: vec![500],
+        token: "cashuBtest".to_string(),
+        pubkey_index: 0,
+        secrets: vec![],
+    });
+    let rm_blocked = srv
+        .handle_line(&json!({
+            "id": 8, "role": "trusted", "cmd": "remove_mint_confirm",
+            "args": { "url": murl }
+        }).to_string())
+        .await;
+    assert_eq!(rm_blocked["ok"], false);
+    assert!(rm_blocked["error"].as_str().unwrap_or("").contains("inbox"));
+
     let _ = std::fs::remove_dir_all(&data);
     let _ = std::fs::remove_dir_all(&work);
 }

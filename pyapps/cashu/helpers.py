@@ -1,4 +1,6 @@
-"""Shared formatting, coin rendering, and exact-change helpers for the Cashu core app."""
+"""Shared formatting, coin rendering, exact-change, and persisted UI state helpers for the Cashu core app."""
+import json
+import os
 import time
 from typing import Any
 
@@ -8,6 +10,44 @@ from slate import BLACK, BOLD, CENTRE, DARK, GRAY, LEFT, SANS, SEMI, WHITE, Draw
 def fmt_sats(n: int) -> str:
     """Format an integer satoshi amount with thousands separators."""
     return f"{int(n):,}"
+
+
+def fmt_fee_ppk(ppk: int) -> str:
+    """Human-readable Cashu swap fee alongside raw ppk."""
+    p = int(ppk)
+    if p <= 0:
+        return "none (0 ppk)"
+    sats = p / 1000.0
+    return f"{sats:g} sat/coin rounded up ({p} ppk)"
+
+
+def load_selected_mint(data_dir: str) -> str:
+    """Return last-selected mint URL from app.data/state.json (or empty string)."""
+    if not data_dir:
+        return ""
+    try:
+        with open(os.path.join(data_dir, "state.json"), "r", encoding="utf-8") as f:
+            st = json.load(f)
+        return str(st.get("mint", "")) if isinstance(st, dict) else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def save_selected_mint(data_dir: str, url: str) -> None:
+    """Persist selected mint URL atomically to app.data/state.json."""
+    if not data_dir or not url:
+        return
+    try:
+        os.makedirs(data_dir, exist_ok=True)
+        dst = os.path.join(data_dir, "state.json")
+        tmp = dst + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"mint": url}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, dst)
+    except OSError:
+        pass
 
 
 def short_mint(url: str) -> str:

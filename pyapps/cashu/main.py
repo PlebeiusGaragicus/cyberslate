@@ -17,7 +17,8 @@ from slate import (
 from helpers import (
     COIN_D, draw_coin, draw_coin_stack, draw_test_mint_banner, draw_test_mint_pill,
     fmt_sats, fmt_time_full, format_tidy_status, group_coins, is_test_mint,
-    nearest_over, pick_coins, short_hex, short_mint, tx_summary,
+    load_selected_mint, nearest_over, pick_coins, save_selected_mint, short_hex,
+    short_mint, tx_summary,
 )
 from mints import MintsScreen
 from receive import ReceiveScreen
@@ -171,6 +172,12 @@ class HomeScreen(kit.KitScreen):
                 self.over_cap = bool(data.get("over_cap", False))
                 self.backup_verified = bool(data.get("backup_verified", False))
                 self.mints = list(data.get("mints", []))
+                want_url = load_selected_mint(self.app.data)
+                if want_url:
+                    for i, m in enumerate(self.mints):
+                        if str(m.get("url", "")) == want_url:
+                            self.mint_idx = i
+                            break
                 if allow_tidy and self.mints:
                     self._maybe_auto_tidy()
             self.app.redraw(RD_FAST)
@@ -402,6 +409,9 @@ class HomeScreen(kit.KitScreen):
             self.app.push(HistoryScreen, self.history)
         elif hot == HOT_MINT_SWITCH and self.mints:
             self.mint_idx = (self.mint_idx + 1) % len(self.mints)
+            cm_next = self._cur_mint()
+            if cm_next and cm_next.get("url"):
+                save_selected_mint(self.app.data, str(cm_next["url"]))
             self.app.redraw(RD_FAST)
         elif hot == HOT_CLAIM:
             self.status_msg = "Claiming inbox…"
@@ -543,6 +553,9 @@ class SendScreen(kit.KitScreen):
             self.app.redraw(RD_FAST)
         elif hot == HOT_S_MINT and self.mints:
             self.mint_idx = (self.mint_idx + 1) % len(self.mints)
+            cm_next = self._cur()
+            if cm_next and cm_next.get("url"):
+                save_selected_mint(self.app.data, str(cm_next["url"]))
             self.status = ""
             self.app.redraw(RD_FAST)
         elif hot == HOT_S_PICK:
@@ -754,6 +767,7 @@ class CoinsScreen(kit.KitScreen):
         elif hot == HOT_C_MINT and len(self.mints) > 1:
             self.mint_idx = (self.mint_idx + 1) % len(self.mints)
             self.mint_url = str(self.mints[self.mint_idx].get("url", ""))
+            save_selected_mint(self.app.data, self.mint_url)
             self.status = ""
             self._load()
         elif hot == HOT_C_CLEAR:

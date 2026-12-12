@@ -11,7 +11,7 @@ from slate import (
 )
 from helpers import (
     COIN_D, draw_coin, draw_test_mint_banner, draw_test_mint_pill,
-    fmt_sats, is_test_mint, short_mint,
+    fmt_sats, is_test_mint, load_selected_mint, save_selected_mint, short_mint,
 )
 
 HOT_TAB0 = 100
@@ -140,9 +140,10 @@ class ReceiveScreen(kit.KitScreen):
         def got_mints(ok: bool, data: dict[str, Any]) -> None:
             if ok:
                 self.mints = list(data.get("mints", []))
-                if self.init_mint:
+                want = self.init_mint or load_selected_mint(self.app.data)
+                if want:
                     for i, m in enumerate(self.mints):
-                        if m.get("url") == self.init_mint:
+                        if m.get("url") == want:
                             self.mint_idx = i
                             break
             self.app.redraw(RD_FAST)
@@ -682,6 +683,7 @@ class ReceiveScreen(kit.KitScreen):
             return
         if hot == HOT_MINT_NEXT and self.mints:
             self.mint_idx = (self.mint_idx + 1) % len(self.mints)
+            save_selected_mint(self.app.data, self._cur_mint())
             self.app.redraw(RD_FAST)
             return
         if HOT_PRESET0 <= hot < HOT_PRESET0 + len(PRESETS):

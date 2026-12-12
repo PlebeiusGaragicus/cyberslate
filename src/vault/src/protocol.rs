@@ -737,12 +737,28 @@ impl VaultServer {
             "remove_mint_confirm" => {
                 Self::require_trusted(req.role, "remove_mint_confirm")?;
                 let url = Self::str_arg(&req.args, "url")?;
-                let s = self.unlocked.as_ref().unwrap();
-                let w = s.wallet.wallet_for(url).await?;
-                let bal = u64::from(w.get_unspent_proofs().await?.total_amount()?);
                 let force = req.args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
-                if bal > 0 && !force {
-                    bail!("mint still holds {bal} sat (sweep first or pass force=true)");
+                if !force {
+                    let inbox_sats: u64 = self
+                        .public
+                        .inbox
+                        .iter()
+                        .filter(|e| e.mint_url == url)
+                        .map(|e| e.amount)
+                        .sum();
+                    if inbox_sats > 0 {
+                        bail!("mint has {inbox_sats} sat unclaimed in inbox (claim first or pass force=true)");
+                    }
+                    let s = self.unlocked.as_ref().unwrap();
+                    let w = s.wallet.wallet_for(url).await?;
+                    let bal = u64::from(w.get_unspent_proofs().await?.total_amount()?);
+                    if bal > 0 {
+                        bail!("mint still holds {bal} sat (sweep first or pass force=true)");
+                    }
+                    let out = u64::from(w.get_pending_spent_proofs().await?.total_amount()?);
+                    if out > 0 {
+                        bail!("mint has {out} sat pending outgoing pickup (settle or take back first, or pass force=true)");
+                    }
                 }
                 self.public.mints.remove(url);
                 persist = true;
