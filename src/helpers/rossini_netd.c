@@ -832,11 +832,32 @@ static void handle_dump(int fd) {
 					char *s = t1 + 1;
 					char *t2 = strchr(s, '\t');
 					if (t2) *t2 = 0;
-					char essid[72];
-					unescape_ssid(s, essid, sizeof(essid));
+					char essid[72] = "", gcmd[64], sr[128] = "";
+					/* Prefer GET_NETWORK <id> ssid (Amazon's patched wpa_supplicant wraps LIST_NETWORKS SSIDs in [...]) */
+					snprintf(gcmd, sizeof(gcmd), "GET_NETWORK %d ssid", id);
+					if (wpa_req(gcmd, sr, sizeof(sr)) == 0) {
+						sr[strcspn(sr, "\r\n")] = 0;
+						if (strcmp(sr, "FAIL") != 0 && sr[0]) {
+							size_t sl = strlen(sr);
+							if (sl >= 2 && sr[0] == '"' && sr[sl - 1] == '"') {
+								sr[sl - 1] = 0;
+								unescape_ssid(sr + 1, essid, sizeof(essid));
+							} else {
+								unescape_ssid(sr, essid, sizeof(essid));
+							}
+						}
+					}
+					if (!essid[0]) {
+						size_t sl = strlen(s);
+						if (sl >= 2 && s[0] == '[' && s[sl - 1] == ']') {
+							s[sl - 1] = 0;
+							s++;
+						}
+						unescape_ssid(s, essid, sizeof(essid));
+					}
 					if (essid[0]) {
 						/* Check key_mgmt for this network id (never psk!) */
-						char gcmd[64], kmr[64] = "";
+						char kmr[64] = "";
 						snprintf(gcmd, sizeof(gcmd), "GET_NETWORK %d key_mgmt", id);
 						if (wpa_req(gcmd, kmr, sizeof(kmr)) == 0)
 							kmr[strcspn(kmr, "\r\n")] = 0;
@@ -855,8 +876,8 @@ static void handle_dump(int fd) {
 			}
 		}
 
-		/* Nearby scan results via BSS FIRST / NEXT-id (bounded, avoids 4 KB SCAN_RESULTS truncation) */
-		char cmd[48] = "BSS FIRST MASK=0x1287";
+		/* Nearby scan results via BSS FIRST / NEXT-id (MASK 0x1a87 = ID|BSSID|FREQ|LEVEL|AGE|FLAGS|SSID) */
+		char cmd[48] = "BSS FIRST MASK=0x1a87";
 		static char bb[2048];
 		for (int guard = 0; guard < MAX_BSS && wpa_req(cmd, bb, sizeof(bb)) == 0 && !strncmp(bb, "id=", 3); guard++) {
 			int id = atoi(bb + 3), level = -90, age = 0;
@@ -885,7 +906,7 @@ static void handle_dump(int fd) {
 					send_all(fd, line);
 				}
 			}
-			snprintf(cmd, sizeof(cmd), "BSS NEXT-%d MASK=0x1287", id);
+			snprintf(cmd, sizeof(cmd), "BSS NEXT-%d MASK=0x1a87", id);
 		}
 	}
 	send_all(fd, "END\n");

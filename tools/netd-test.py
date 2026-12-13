@@ -122,7 +122,8 @@ class MockWpaSupplicant:
                 for nid in sorted(self.networks):
                     n = self.networks[nid]
                     fl = "[CURRENT]" if (self.wpa_state == "COMPLETED" and self.cur_ssid == n["ssid"]) else ("" if n["enabled"] else "[DISABLED]")
-                    out.append(f"{nid}\t{n['ssid']}\tany\t{fl}")
+                    # Match Rossini's patched wpa_supplicant which wraps LIST_NETWORKS SSIDs in [...]
+                    out.append(f"{nid}\t[{n['ssid']}]\tany\t{fl}")
                 return "\n".join(out) + "\n"
             if cmd.startswith("GET_NETWORK "):
                 parts = cmd.split()
@@ -130,10 +131,18 @@ class MockWpaSupplicant:
                     nid = int(parts[1])
                     key = parts[2]
                     if nid in self.networks and key in self.networks[nid]:
-                        return str(self.networks[nid][key]) + "\n"
+                        v = str(self.networks[nid][key])
+                        if key == "ssid":
+                            v = '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
+                        return v + "\n"
                 return "FAIL\n"
             if cmd.startswith("BSS "):
-                tok = cmd.split()[1]
+                parts = cmd.split()
+                tok = parts[1]
+                mask = 0xffff
+                for pt in parts[2:]:
+                    if pt.startswith("MASK="):
+                        mask = int(pt[5:], 0)
                 if tok == "FIRST":
                     b = self.bss[0] if self.bss else None
                 elif tok.startswith("NEXT-"):
@@ -144,8 +153,14 @@ class MockWpaSupplicant:
                     b = None
                 if not b:
                     return "\n"
-                return (f"id={b['id']}\nbssid={b['bssid']}\nfreq={b['freq']}\n"
-                        f"level={b['level']}\nage={b['age']}\nflags={b['flags']}\nssid={b['ssid']}\n")
+                out = [f"id={b['id']}"]
+                if mask & 0x0002: out.append(f"bssid={b['bssid']}")
+                if mask & 0x0004: out.append(f"freq={b['freq']}")
+                if mask & 0x0080: out.append(f"level={b['level']}")
+                if mask & 0x0200: out.append(f"age={b['age']}")
+                if mask & 0x0800: out.append(f"flags={b['flags']}")
+                if mask & 0x1000: out.append(f"ssid={b['ssid']}")
+                return "\n".join(out) + "\n"
             if cmd == "SCAN":
                 self.scans += 1
                 threading.Timer(0.05, lambda: self.push_event("CTRL-EVENT-SCAN-RESULTS")).start()
