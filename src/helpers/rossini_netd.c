@@ -1149,7 +1149,8 @@ static void handle_cmd(Client *c, char *line) {
 		send_all(c->fd, "ok bound\n");
 	} else if (!strcmp(line, "deconfig")) {
 		set_ip("");
-		if (g_radio == RADIO_ON) set_state("READY");
+		/* udhcpc runs deconfig before DHCP discover; stay CONNECTING while DHCP is in flight on an associated SSID */
+		if (g_radio == RADIO_ON && !(g_dhcp_pid > 0 && g_ssid[0])) set_state("READY");
 		send_all(c->fd, "ok deconfig\n");
 	} else if (!strcmp(line, "ap-pause")) {
 		logf("ap-pause: pausing STA wpa_supplicant & dhcp for AP mode");

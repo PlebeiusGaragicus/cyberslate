@@ -7,6 +7,9 @@
 # Writes BOTH /var/run/resolv.conf (/etc/resolv.conf symlink target on Rossini) and /tmp/resolv.conf atomically,
 # notifies rossini-netd (`bound IP` / `deconfig`), refreshes kmdns on IP change, and runs a rate-limited NTP sync.
 
+PATH=/sbin:/usr/sbin:/bin:/usr/bin:$PATH
+export PATH
+
 DIR=${KAPPS_DIR:-/mnt/us/rossini}
 HOME_DIR=${KAPPS_HOME:-$DIR}
 NETD_BIN=${ROSSINI_NETD_BIN:-$DIR/bin/rossini-netd}
@@ -94,7 +97,7 @@ bound|renew)
 	[ -n "$subnet" ] && NETMASK="netmask $subnet"
 	if [ "${ROSSINI_DHCP_DRY:-0}" != 1 ]; then
 		/sbin/ifconfig "$interface" "$ip" $BROADCAST $NETMASK 2>/dev/null || true
-		if [ ! -e /tmp/no-default-route ] && [ -n "$router" ]; then
+		if [ -n "$router" ]; then
 			while /sbin/route del default gw 0.0.0.0 dev "$interface" 2>/dev/null; do :; done
 			if [ "$subnet" = "255.255.255.255" ]; then
 				for r in $router; do

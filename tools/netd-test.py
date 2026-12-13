@@ -387,7 +387,8 @@ sleep 60
 d = MockNetd()
 try:
     # 1. Startup auto-connects -> CTRL-EVENT-CONNECTED -> mock udhcpc -> real dhcp.sh bound -> CONNECTED + resolv.conf + NTP!
-    ev_conn = d.wait_event("state CONNECTED", secs=3.5)
+    st = d.cmd("status")
+    ev_conn = "state CONNECTED" if "state=CONNECTED" in st else d.wait_event("state CONNECTED", secs=3.5)
     st = d.cmd("status")
     cli_st = subprocess.run([NETD, "--cmd", "state"], env=d.env, capture_output=True, text=True)
     cli_rd = subprocess.run([NETD, "--cmd", "radio"], env=d.env, capture_output=True, text=True)

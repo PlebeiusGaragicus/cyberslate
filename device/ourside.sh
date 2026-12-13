@@ -191,6 +191,12 @@ stop_rossini_netd() {
 start_rossini_netd() {
 	netd_alive && return 0
 	[ -x "$DIR/bin/rossini-netd" ] || { note "netd: $DIR/bin/rossini-netd missing"; return 1; }
+	# Ensure MT6631 combo-chip firmware loader (wmt_service) is up before touching /dev/wmtWifi
+	if [ -f /etc/upstart/wmt.conf ] && ! initctl status wmt 2>/dev/null | grep -q 'start/running'; then
+		initctl start wmt >>"$LOG" 2>&1 || true
+		i=0
+		while [ ! -e /dev/wmtWifi ] && [ $i -lt 10 ]; do sleep_half; i=$((i + 1)); done
+	fi
 	mkdir -p "$(dirname "$NETD_LOG")" 2>/dev/null || true
 	rm -f "$NETD_SOCK"
 	if command -v setsid >/dev/null 2>&1; then
