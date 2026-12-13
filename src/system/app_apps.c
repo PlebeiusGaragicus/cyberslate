@@ -871,7 +871,7 @@ static const RApp C_APPS[] = {
 	{"bluetooth", "Bluetooth", "Headphones or keyboards", icon_bluetooth, 1, &bluetooth_screen, 0, .settings = voice_settings, .settings_tap = voice_settings_tap},
 	{"screensaver", "Screensaver", "Kindle's sleep mode", icon_screensaver, 1, &screensaver_screen, 0},
 	{"sync", "Sync", "Updates while asleep", icon_sync, 1, &sync_screen, 0},
-	{"startup", "Start up", "Kindle, Apps or CyberSlate only", icon_startup, 1, &startup_screen, 0},
+	{"cover", "Cover", "A sleep cover, or none", icon_cover, 1, &cover_screen, 0},
 	{"button", "Button", "What the power button does", icon_button, 1, &button_screen, 0},
 	{"power", "Power", "Sleep, Boondocking, radios", icon_power, 1, &power_screen, 0},
 	{"battery", "Battery", "Track use over time", icon_battery_tile, 1, &battery_screen, 0},
@@ -886,7 +886,7 @@ static const RApp C_APPS[] = {
 	{"wordmark", "Wordmark", "CYBERSLATE's lettering", icon_wordmark, 1, &wordmark_screen, 0},
 	{"hidden", "Hidden apps", "Apps you don't use, off", icon_hidden, 1, &hidden_screen, 0},
 	{"about", "About", "This build and this Kindle", icon_about, 1, &about_screen, 0},
-	{"cover", "Cover", "A sleep cover, or none", icon_cover, 1, &cover_screen, 0},
+	{"startup", "Start up", "Kindle, Apps or CyberSlate only", icon_startup, 1, &startup_screen, 0},
 	{"kindle", "Kindle", "Open Amazon's Kindle UI", icon_kindle_kid, 1, NULL, 0},
 	/* Tileless routes (opened by CLI, deep link, or another app) */
 	{"apps", "Apps", "", NULL, -1, &apps_screen, 0},

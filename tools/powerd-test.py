@@ -92,6 +92,7 @@ class MockPowerd:
             ROSSINI_POWERD_POLL_MS="120",
             ROSSINI_POWERD_HOLD_MS="280",
             ROSSINI_POWERD_SUSPEND_DELAY_MS="220",
+            ROSSINI_POWERD_RTS_GRACE_MS="80",
             ROSSINI_POWERD_NO_NETLINK="1",
         )
         if extra_env:

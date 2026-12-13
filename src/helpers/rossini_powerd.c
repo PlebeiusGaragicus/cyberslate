@@ -102,6 +102,8 @@ static char cfg_cover_conf[256];
 static int cfg_poll_ms = 5000;
 static int cfg_hold_ms = 3000;
 static int cfg_suspend_delay_ms = 10000;
+static int cfg_rts_grace_ms = 4000;   /* grace window after readyToSuspend so radios & hwtcon finish before mem */
+static int cfg_ebusy_retry_ms = 2000;
 static int cfg_crit_pct = 2;
 static int cfg_crit_uv = 3460000;   /* 3460 mV = CONF_CRITBATTLEVEL */
 static int cfg_no_netlink = 0;
@@ -530,12 +532,22 @@ static void arm_rtc_wakealarm(void) {
 
 static void poll_battery(void);
 
-static void do_suspend(void) {
-	if (g_state != ST_SCREENSAVER) return;
-	if (suspend_holds_count() > 0) return;
-
+static void begin_ready_to_suspend(void) {
+	if (g_state != ST_SCREENSAVER || suspend_holds_count() > 0) return;
 	g_state = ST_READY_TO_SUSPEND;
+	g_suspend_at = now_ms() + (double)cfg_rts_grace_ms;
+	logf("readyToSuspend (grace %d ms before mem)", cfg_rts_grace_ms);
 	broadcast("readyToSuspend");
+}
+
+static void do_suspend(void) {
+	if (g_state != ST_READY_TO_SUSPEND) return;
+	if (suspend_holds_count() > 0) {
+		g_state = ST_SCREENSAVER;
+		g_suspend_at = 0;
+		return;
+	}
+
 	arm_rtc_wakealarm();
 	sync();
 
@@ -550,9 +562,10 @@ static void do_suspend(void) {
 	if (slept_s < 0) slept_s = 0;
 
 	if (rc != 0) {
-		logf("suspend write to %s failed: %s (returning to screenSaver)", cfg_power_state, strerror(errno));
-		g_state = ST_SCREENSAVER;
-		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
+		int retry = (errno == EBUSY) ? cfg_ebusy_retry_ms : cfg_suspend_delay_ms;
+		logf("suspend write to %s failed: %s (retrying in %d ms)", cfg_power_state, strerror(errno), retry);
+		g_state = ST_READY_TO_SUSPEND;
+		g_suspend_at = now_ms() + (double)retry;
 		return;
 	}
 
@@ -1005,6 +1018,10 @@ static void load_config(void) {
 	if (cfg_hold_ms < 50) cfg_hold_ms = 50;
 	cfg_suspend_delay_ms = env_int("ROSSINI_POWERD_SUSPEND_DELAY_MS", 10000);
 	if (cfg_suspend_delay_ms < 50) cfg_suspend_delay_ms = 50;
+	cfg_rts_grace_ms = env_int("ROSSINI_POWERD_RTS_GRACE_MS", 4000);
+	if (cfg_rts_grace_ms < 20) cfg_rts_grace_ms = 20;
+	cfg_ebusy_retry_ms = env_int("ROSSINI_POWERD_EBUSY_RETRY_MS", 2000);
+	if (cfg_ebusy_retry_ms < 50) cfg_ebusy_retry_ms = 50;
 	cfg_crit_pct = env_int("ROSSINI_POWERD_CRIT_PCT", 2);
 	cfg_crit_uv = env_int("ROSSINI_POWERD_CRIT_UV", 3460000);
 	cfg_no_netlink = env_int("ROSSINI_POWERD_NO_NETLINK", 0);
@@ -1097,7 +1114,7 @@ int main(int argc, char **argv) {
 			double hl = (g_key_down_ms + (double)cfg_hold_ms) - t;
 			if (hl < (double)wait_ms) wait_ms = (int)hl;
 		}
-		if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at > 0) {
+		if ((g_state == ST_SCREENSAVER || g_state == ST_READY_TO_SUSPEND) && suspend_holds_count() == 0 && g_suspend_at > 0) {
 			double sl = g_suspend_at - t;
 			if (sl < (double)wait_ms) wait_ms = (int)sl;
 		}
@@ -1142,6 +1159,8 @@ int main(int argc, char **argv) {
 		tick_key_hold();
 		if (now_ms() - g_last_bat_ms >= (double)cfg_poll_ms) poll_battery();
 		if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at > 0 && now_ms() >= g_suspend_at)
+			begin_ready_to_suspend();
+		else if (g_state == ST_READY_TO_SUSPEND && suspend_holds_count() == 0 && g_suspend_at > 0 && now_ms() >= g_suspend_at)
 			do_suspend();
 	}
 
