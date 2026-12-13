@@ -865,7 +865,10 @@ static const RApp C_APPS[] = {
 	/* C apps treated as vibe-coded tiles (placed after Settings on page 2) */
 	{"pinknoise", "Pink Noise", "Rain, fire, waves… mixed", icon_pinknoise, 0, &pinknoise_screen, 0, pinknoise_tick, .vibe = 1},
 	{"hotspot", "Hotspot Hunt", "Which way is the router?", icon_hotspot, 0, &hotspot_screen, 0, .vibe = 1},
-	/* Settings folder (util = 1): 20 tiles on page 1 (ending with About | Demo | Start up | Kindle), 4 on page 2 */
+	/* Settings folder (util = 1): page 1 starts with About | Demo | Start up | Kindle and ends with Tickets; page 2 holds Piggyback | Wordmark | Cover | Hidden apps */
+	{"about", "About", "This build and this Kindle", icon_about, 1, &about_screen, 0},
+	{"startup", "Start up", "Kindle, Apps or CyberSlate only", icon_startup, 1, &startup_screen, 0},
+	{"kindle", "Kindle", "Open Amazon's Kindle UI", icon_kindle_kid, 1, NULL, 0},
 	{"wifi", "Wi-Fi", "Networks, on and off", icon_wifi_tile, 1, &wifinets_screen, 0},
 	{"ssh", "SSH", "Log in remotely", icon_ssh, 1, &ssh_screen, 0},
 	{"bluetooth", "Bluetooth", "Headphones or keyboards", icon_bluetooth, 1, &bluetooth_screen, 0, .settings = voice_settings, .settings_tap = voice_settings_tap},
@@ -877,13 +880,10 @@ static const RApp C_APPS[] = {
 	{"keyboard", "Keyboard", "Key style, swipe typing", icon_keyboard_tile, 1, &keyboard_screen, 0},
 	{"unlock", "Unlock", "Slide, pattern, PIN or none", icon_unlock, 1, &unlock_screen, 0},
 	{"nightshift", "Night Shift", "Dark mode at night", icon_nightshift, 1, &nightshift_screen, 0},
-	{"vibecode", "Tickets", "Tell the agent what to change", icon_tickets, 1, &tickets_screen, 0},
 	{"webconfig", "Web Config", "direct-connect to config", icon_webconfig, 1, &webconfig_screen, 0},
 	{"providers", "Providers", "Your AI server", icon_providers, 1, &providers_screen, 0},
 	{"localsend", "LocalSend", "Files from your phone, no cable", icon_localsend, 1, &localsend_app_screen, 0},
-	{"about", "About", "This build and this Kindle", icon_about, 1, &about_screen, 0},
-	{"startup", "Start up", "Kindle, Apps or CyberSlate only", icon_startup, 1, &startup_screen, 0},
-	{"kindle", "Kindle", "Open Amazon's Kindle UI", icon_kindle_kid, 1, NULL, 0},
+	{"vibecode", "Tickets", "Tell the agent what to change", icon_tickets, 1, &tickets_screen, 0},
 	{"piggyback", "Piggyback", "Your phone's internet, no hotspot", icon_piggyback, 1, &piggyback_screen, 0},
 	{"wordmark", "Wordmark", "CYBERSLATE's lettering", icon_wordmark, 1, &wordmark_screen, 0},
 	{"cover", "Cover", "A sleep cover, or none", icon_cover, 1, &cover_screen, 0},
