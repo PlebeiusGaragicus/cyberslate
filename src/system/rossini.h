@@ -270,6 +270,19 @@ extern Screen localsend_screen, localsend_ask, localsend_app_screen;
 void icon_localsend(double cx, double cy, double s, int g);
 int web_config_main(int argc, char **argv);
 
+/* xfbink.c / host_stubs.c: direct /dev/fb0 dark mode (X11-free mode: ROSSINI_EVDEV=1 / ROSSINI_NOWINDOW=1) */
+int rb_dark_get(void);
+int rb_dark_set(int on);
+
+/* evdev_input.c: direct /dev/input/event* touch reader (X11-free mode: ROSSINI_EVDEV=1) */
+void evdev_input_main(const char *fifo_path, int scr_w, int scr_h, pid_t parent_pid);
+
+/* powerd_cli.c: standalone rossini-powerd UNIX socket client (opt-in when socket exists) */
+int powerd_active(void);
+int powerd_cmd(const char *cmd, char *reply, size_t n);
+int powerd_state(char *out, size_t n);
+int powerd_subscribe_fd(void);
+
 /* shell.c: TEXT as a QR code, centred on CX, in a BOX-high square whose top is Y (Add audiobooks, Web Config) */
 void qr_draw(const char *text, double cx, double y, double box);
 

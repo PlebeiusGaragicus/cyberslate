@@ -449,6 +449,10 @@ static void lk_tick(void) {   /* (each second) the wait over; not unlocked in ti
  * powerkey_rehold on wake). No sleep is needed between releasing preventScreenSaver and sending powerButton 1. */
 void player_sleep_kindle(void) {
 	powerkey_quiet();   /* (shell.c: the hold isn't taken again while this lets it go) */
+	if (!getenv("ROSSINI_PAUSE_SLEEP_CMD") && powerd_active()) {
+		powerd_cmd("sleep", NULL, 0);
+		return;
+	}
 	run_bg(env_or("ROSSINI_PAUSE_SLEEP_CMD",
 		      "if [ \"$(lipc-get-prop com.lab126.powerd preventScreenSaver)\" = 1 ]; then"
 		      " [ -f /var/run/kssh.pid ] && [ -f /mnt/us/sshd/sshd.sh ] && KSSH_SLEEP=1 sh /mnt/us/sshd/sshd.sh stop >/dev/null 2>&1;"

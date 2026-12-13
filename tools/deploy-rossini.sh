@@ -49,7 +49,7 @@ K() { "$ROOT/tools/kssh" "$HOST" -o ConnectTimeout=10 -o BatchMode=yes "$@"; }
 
 manifest() {
 	for f in rossini rossini-tts rossini-play rossini-noise rossini-tone rossini-bt rossini-bitchat; do echo "bin/$f rossini/bin/$f r"; done
-	for f in rossini-mic rossini-call rossini-duplex rossini-hfp.so rossini-kaf; do echo "bin/$f rossini/bin/$f p"; done
+	for f in rossini-mic rossini-call rossini-duplex rossini-hfp.so rossini-kaf rossini-powerd; do echo "bin/$f rossini/bin/$f p"; done
 	[ -f bin/rossini_sco.ko ] && echo "bin/rossini_sco.ko rossini/bin/rossini_sco.ko p"
 	[ -f bin/hostapd ] && echo "bin/hostapd rossini/bin/hostapd p"
 	[ -f bin/rossini-vault ] && echo "bin/rossini-vault rossini/bin/rossini-vault p"

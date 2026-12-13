@@ -19,7 +19,18 @@ void x_rename(void) {}
 int x_show(void) { return 0; }
 void rb_x_damage_all(void) {}
 void rb_x_events(void) {}
-int rb_panel_inverted(void) { return getenv("KAPPS_FAKE_DARK") != NULL; }   /* (the Mac: a picture as the Basic in dark mode draws it, before the panel inverts it) */
+static int host_dark_state = -1;
+int rb_panel_inverted(void) {
+	if (host_dark_state >= 0) return host_dark_state;
+	return getenv("KAPPS_FAKE_DARK") != NULL;   /* (the Mac: a picture as the Basic in dark mode draws it, before the panel inverts it) */
+}
+int rb_dark_get(void) { return rb_panel_inverted() ? 1 : 0; }
+int rb_dark_set(int on) {
+	host_dark_state = on ? 1 : 0;
+	logm("fb: direct dark mode %s (host)", host_dark_state ? "on" : "off");
+	redraw(RD_FULL);
+	return 0;
+}
 void rb_watch(int on) { (void)on; }
 long rb_watch_check(int *x0, int *y0, int *x1, int *y1) { return *x0 = *y0 = *x1 = *y1 = 0; }
 void rb_watch_dump(const char *seen, const char *ours) { (void)seen, (void)ours; }

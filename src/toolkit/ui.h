@@ -381,8 +381,10 @@ int lipc_get_int(const char *svc, const char *prop, int def);
 int lipc_get_str(const char *svc, const char *prop, char *out, size_t n);
 void lipc_set_bg(const char *svc, const char *prop, const char *val);       /* async (int properties) */
 void lipc_set_str_bg(const char *svc, const char *prop, const char *val);   /* async (-s, string properties) */
-int ui_dark_get(void);      /* Amazon's dark mode: 1 on, 0 off, -1 not on this Kindle */
-void ui_dark_set(int on);   /* (async: the whole screen inverts, Amazon's UI and ours) */
+int ui_dark_get(void);      /* dark mode: 1 on, 0 off, -1 not on this Kindle */
+void ui_dark_set(int on);
+extern int (*ui_dark_direct_get)(void);   /* direct /dev/fb0 dark-mode hooks when X11/winmgr is absent (NULL: lipc) */
+extern int (*ui_dark_direct_set)(int on);   /* (async: the whole screen inverts, Amazon's UI and ours) */
 void keep_awake(void);                        /* reset powerd's idle timer (throttled) */
 double keep_awake_at(void);                    /* when keep_awake was last asked (now_ms) */
 int wifi_ip(char *out, size_t n);             /* wlan0's IPv4, 0 if none */

@@ -1,0 +1,1157 @@
+/*
+ * rossini_powerd.c — Standalone pure-Linux power daemon for the Kindle Basic 2024 (Phase 2.2).
+ *
+ * Replaces Amazon's powerd + lipc power calls when running CyberSlate without Amazon userland:
+ *   - Frontlight control via /dev/frontlight ioctls (FL_IOCTL_SET_INTENSITY / GET_INTENSITY / GET_RANGE_MAX,
+ *     exact 25-entry Rossini perceptual LUT 0..24 -> 0..2047) with sysfs fallback and non-blocking smooth fades.
+ *   - Power button via BD71828 PMIC uevents (bd7182x_short_push KOBJ_ONLINE, bd7182x_mid_push KOBJ_OFFLINE)
+ *     and /dev/input/event* KEY_POWER (deduplicated; hardware ~20-40 s long-press reset stays PMIC-level).
+ *   - Hall cover sensor via NETLINK_KOBJECT_UEVENT (HALLSENSOR=opened|closed) + sysfs hall_detect,
+ *     respecting config/startup.conf cover=off.
+ *   - Battery & charger monitoring via /sys/class/power_supply/bd71827_bat + bd71827_ac/online, with
+ *     critical-battery safety shutdown (discharging AND (capacity <= 2% OR voltage_now <= 3460 mV)
+ *     for 2 consecutive readings -> crit hook, sync(), poweroff).
+ *   - Named wake holds (hold / hold-conn / unhold), RTC wakealarm (/sys/class/rtc/rtc0/wakealarm),
+ *     and kernel RAM suspend (/sys/power/state "mem").
+ *   - Line-oriented UNIX control & event socket (/var/run/rossini-powerd.sock).
+ *
+ * Built as a zero-dependency static musl ARM binary (bin/rossini-powerd) and as a macOS host binary
+ * (rossini-powerd-host) for automated testing against mock sysfs/evdev/uevent fixtures.
+ */
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifdef __linux__
+#include <linux/input.h>
+#include <linux/netlink.h>
+typedef struct input_event KeyEv;
+#define FL_IOCTL_SET_INTENSITY _IOW('L', 0x01, int)
+#define FL_IOCTL_GET_INTENSITY _IOR('L', 0x02, int)
+#define FL_IOCTL_GET_RANGE_MAX _IOR('L', 0x03, int)
+#else
+typedef struct {
+	struct {
+		uint32_t tv_sec;
+		uint32_t tv_usec;
+	} time;
+	uint16_t type;
+	uint16_t code;
+	int32_t value;
+} KeyEv;
+#define EV_KEY    0x01
+#define KEY_POWER 116
+#endif
+
+/* Exact 25-level Rossini frontlight LUT (0..24 -> 0..2047, from stock libfrontlight.so.1.0) */
+static const int FL_LUT[25] = {
+	0, 7, 10, 13, 16, 19, 37, 54, 72, 90, 108, 135, 170,
+	212, 252, 302, 366, 447, 549, 677, 840, 1046, 1305, 1633, 2047
+};
+#define FL_MAX_LEVEL 24
+
+enum { ST_ACTIVE = 0, ST_SCREENSAVER = 1, ST_READY_TO_SUSPEND = 2, ST_SUSPENDED = 3 };
+static const char *const STATE_NAMES[] = {"active", "screenSaver", "readyToSuspend", "suspended"};
+
+#define MAX_CLIENTS 16
+#define MAX_HOLDS   32
+
+typedef struct {
+	int fd;
+	int subscribed;
+	char buf[512];
+	size_t len;
+} Client;
+
+typedef struct {
+	char name[48];
+	int owner_fd;   /* >= 0 for connection-scoped hold (auto-released on disconnect), -1 for persistent */
+} Hold;
+
+/* ---- Configuration paths & tuning (env-overridable for host tests) ----------------------------------------------- */
+static char cfg_sock[256];
+static char cfg_pwrkey[256];
+static char cfg_fl_dev[256];
+static char cfg_fl_sysfs[256];
+static char cfg_bat_dir[256];
+static char cfg_ac_online[256];
+static char cfg_hall_file[256];
+static char cfg_uevent_pipe[256];
+static char cfg_rtc_dir[256];
+static char cfg_power_state[256];
+static char cfg_sleep_hook[512];
+static char cfg_crit_hook[512];
+static char cfg_poweroff_cmd[512];
+static char cfg_cover_conf[256];
+
+static int cfg_poll_ms = 5000;
+static int cfg_hold_ms = 3000;
+static int cfg_suspend_delay_ms = 10000;
+static int cfg_crit_pct = 2;
+static int cfg_crit_uv = 3460000;   /* 3460 mV = CONF_CRITBATTLEVEL */
+static int cfg_no_netlink = 0;
+
+/* ---- Runtime state ----------------------------------------------------------------------------------------------- */
+static volatile sig_atomic_t g_stop = 0;
+static int g_state = ST_ACTIVE;
+static int g_srv_fd = -1;
+static int g_key_fd = -1;
+static int g_nl_fd = -1;
+static int g_upipe_fd = -1;
+static int g_fl_fd = -1;
+static int g_fl_is_chr = 0;
+
+static Client g_clients[MAX_CLIENTS];
+static Hold g_holds[MAX_HOLDS];
+static int g_nholds = 0;
+
+/* Frontlight state */
+static int g_fl_max_raw = 2047;
+static int g_fl_raw = 0;
+static int g_fl_level = 0;
+static int g_fl_saved = -1;         /* level to restore on wake */
+static int g_fade_active = 0;
+static int g_fade_from_raw = 0;
+static int g_fade_to_raw = 0;
+static int g_fade_to_level = 0;
+static double g_fade_t0 = 0;
+static double g_fade_dur = 0;
+
+/* Power button state */
+static int g_key_down = 0;
+static double g_key_down_ms = 0;
+static int g_key_hold_fired = 0;
+static int g_seen_pmic_uevent = 0;
+static double g_last_pmic_pwr_ms = -1e9;
+static double g_last_evdev_pwr_ms = -1e9;
+static unsigned char g_key_buf[sizeof(KeyEv) * 32];
+static size_t g_key_carry = 0;
+
+/* Uevent pipe accumulator */
+static char g_upipe_buf[2048];
+static size_t g_upipe_len = 0;
+
+/* Cover state */
+static int g_cover_closed = 0;
+
+/* Battery state */
+static int g_bat_valid = 0;
+static int g_bat_pct = -1;
+static int g_bat_uv = 0;
+static int g_bat_ua = 0;
+static int g_chg_online = -1;
+static char g_bat_status[32] = "Unknown";
+static int g_crit_hits = 0;
+static int g_crit_triggered = 0;
+static double g_last_bat_ms = -1e9;
+
+/* Sleep & RTC state */
+static double g_suspend_at = 0;
+static long long g_rtc_target = 0;
+
+/* ---- Time & file helpers ----------------------------------------------------------------------------------------- */
+static double now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
+static long long wall_s(void) {
+	return (long long)time(NULL);
+}
+
+static void on_sig(int s) {
+	(void)s;
+	g_stop = 1;
+}
+
+static void logf(const char *fmt, ...) {
+	va_list ap;
+	struct timespec ts;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	struct tm tm;
+	localtime_r(&ts.tv_sec, &tm);
+	char tb[32];
+	strftime(tb, sizeof(tb), "%Y-%m-%d %H:%M:%S", &tm);
+	fprintf(stderr, "%s powerd: ", tb);
+	va_start(ap, fmt);
+	vfprintf(stderr, fmt, ap);
+	va_end(ap);
+	fputc('\n', stderr);
+	fflush(stderr);
+}
+
+static const char *env_or(const char *k, const char *def) {
+	const char *v = getenv(k);
+	return v && *v ? v : def;
+}
+
+static int env_int(const char *k, int def) {
+	const char *v = getenv(k);
+	return v && *v ? atoi(v) : def;
+}
+
+static int read_str(const char *path, char *out, size_t n) {
+	int fd = open(path, O_RDONLY);
+	if (fd < 0) return -1;
+	ssize_t r = read(fd, out, n - 1);
+	close(fd);
+	if (r < 0) return -1;
+	out[r] = 0;
+	while (r > 0 && (out[r - 1] == '\n' || out[r - 1] == '\r' || out[r - 1] == ' '))
+		out[--r] = 0;
+	return (int)r;
+}
+
+static int read_int(const char *path, int *val) {
+	char b[64];
+	if (read_str(path, b, sizeof(b)) <= 0) return -1;
+	char *end = NULL;
+	long v = strtol(b, &end, 10);
+	if (end == b) return -1;
+	*val = (int)v;
+	return 0;
+}
+
+static int write_str(const char *path, const char *s, int create_ok) {
+	int flags = O_WRONLY | (create_ok ? (O_CREAT | O_TRUNC) : 0);
+	int fd = open(path, flags, 0644);
+	if (fd < 0) return -1;
+	size_t len = strlen(s);
+	ssize_t w = write(fd, s, len);
+	int err = errno;
+	close(fd);
+	errno = err;
+	return w == (ssize_t)len ? 0 : -1;
+}
+
+static void run_hook(const char *cmd, int sync_wait) {
+	if (!cmd || !*cmd) return;
+	pid_t p = fork();
+	if (p == 0) {
+		signal(SIGPIPE, SIG_DFL);
+		execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+		_exit(127);
+	}
+	if (p > 0 && sync_wait) {
+		int st = 0;
+		waitpid(p, &st, 0);
+	}
+}
+
+/* ---- Client & event broadcast ------------------------------------------------------------------------------------ */
+static void send_all(int fd, const char *s) {
+	size_t n = strlen(s), off = 0;
+	while (off < n) {
+		ssize_t w = write(fd, s + off, n - off);
+		if (w < 0) {
+			if (errno == EINTR) continue;
+			return;
+		}
+		off += (size_t)w;
+	}
+}
+
+static void broadcast(const char *fmt, ...) {
+	char line[320];
+	va_list ap;
+	int k = snprintf(line, sizeof(line), "event ");
+	va_start(ap, fmt);
+	k += vsnprintf(line + k, sizeof(line) - (size_t)k - 2, fmt, ap);
+	va_end(ap);
+	if (k < (int)sizeof(line) - 1) line[k++] = '\n', line[k] = 0;
+	for (int i = 0; i < MAX_CLIENTS; i++) {
+		if (g_clients[i].fd >= 0 && g_clients[i].subscribed)
+			send_all(g_clients[i].fd, line);
+	}
+}
+
+/* ---- Wake holds -------------------------------------------------------------------------------------------------- */
+static int hold_find(const char *name) {
+	for (int i = 0; i < g_nholds; i++)
+		if (!strcmp(g_holds[i].name, name)) return i;
+	return -1;
+}
+
+static int hold_add(const char *name, int owner_fd) {
+	if (!name || !*name) return -1;
+	int idx = hold_find(name);
+	if (idx >= 0) {
+		g_holds[idx].owner_fd = owner_fd;
+		return 0;
+	}
+	if (g_nholds >= MAX_HOLDS) return -1;
+	snprintf(g_holds[g_nholds].name, sizeof(g_holds[g_nholds].name), "%s", name);
+	g_holds[g_nholds].owner_fd = owner_fd;
+	g_nholds++;
+	return 0;
+}
+
+static int hold_del(const char *name) {
+	int idx = hold_find(name);
+	if (idx < 0) return -1;
+	memmove(&g_holds[idx], &g_holds[idx + 1], (size_t)(g_nholds - idx - 1) * sizeof(Hold));
+	g_nholds--;
+	return 0;
+}
+
+static void hold_drop_owner(int fd) {
+	for (int i = 0; i < g_nholds; ) {
+		if (g_holds[i].owner_fd == fd) {
+			logf("auto-released connection hold '%s'", g_holds[i].name);
+			memmove(&g_holds[i], &g_holds[i + 1], (size_t)(g_nholds - i - 1) * sizeof(Hold));
+			g_nholds--;
+		} else {
+			i++;
+		}
+	}
+}
+
+static int suspend_holds_count(void) {
+	int n = 0;
+	for (int i = 0; i < g_nholds; i++)
+		if (strcmp(g_holds[i].name, "powerkey") != 0) n++;
+	return n;
+}
+
+/* ---- Frontlight control ------------------------------------------------------------------------------------------ */
+static int fl_raw_to_level(int raw) {
+	int best = 0, best_d = 999999;
+	for (int i = 0; i <= FL_MAX_LEVEL; i++) {
+		int d = abs(FL_LUT[i] - raw);
+		if (d < best_d) best_d = d, best = i;
+	}
+	return best;
+}
+
+static void fl_write_raw(int raw) {
+	if (raw < 0) raw = 0;
+	if (raw > g_fl_max_raw) raw = g_fl_max_raw;
+	g_fl_raw = raw;
+
+#ifdef __linux__
+	if (g_fl_is_chr && g_fl_fd >= 0) {
+		int v = raw;
+		if (ioctl(g_fl_fd, FL_IOCTL_SET_INTENSITY, &v) == 0) return;
+		logf("FL_IOCTL_SET_INTENSITY(%d) failed: %s", v, strerror(errno));
+	}
+#endif
+	if (cfg_fl_sysfs[0]) {
+		char b[24];
+		snprintf(b, sizeof(b), "%d\n", raw);
+		if (write_str(cfg_fl_sysfs, b, 1) != 0)
+			logf("frontlight write %s (%d) failed: %s", cfg_fl_sysfs, raw, strerror(errno));
+	}
+}
+
+static void fl_discover_sysfs(void) {
+	if (cfg_fl_sysfs[0]) return;
+	DIR *d = opendir("/sys/class/backlight");
+	if (!d) return;
+	struct dirent *de;
+	while ((de = readdir(d))) {
+		if (de->d_name[0] == '.') continue;
+		char p[256];
+		snprintf(p, sizeof(p), "/sys/class/backlight/%s/brightness", de->d_name);
+		if (access(p, R_OK) == 0) {
+			snprintf(cfg_fl_sysfs, sizeof(cfg_fl_sysfs), "%s", p);
+			break;
+		}
+	}
+	closedir(d);
+}
+
+static void fl_init(void) {
+	g_fl_max_raw = 2047;
+	g_fl_raw = 0;
+	g_fl_level = 0;
+
+	/* Prefer explicit sysfs override when provided (tests); else try /dev/frontlight ioctl on Linux */
+	const char *sysfs_env = getenv("ROSSINI_POWERD_FL_SYSFS");
+	if (sysfs_env && *sysfs_env) {
+		snprintf(cfg_fl_sysfs, sizeof(cfg_fl_sysfs), "%s", sysfs_env);
+	} else {
+		struct stat st;
+		if (cfg_fl_dev[0] && stat(cfg_fl_dev, &st) == 0 && S_ISCHR(st.st_mode)) {
+			g_fl_fd = open(cfg_fl_dev, O_RDWR | O_CLOEXEC);
+			if (g_fl_fd >= 0) g_fl_is_chr = 1;
+		}
+		fl_discover_sysfs();
+	}
+
+#ifdef __linux__
+	if (g_fl_is_chr && g_fl_fd >= 0) {
+		int mx = 0, cur = 0;
+		if (ioctl(g_fl_fd, FL_IOCTL_GET_RANGE_MAX, &mx) == 0 && mx > 0) g_fl_max_raw = mx;
+		if (ioctl(g_fl_fd, FL_IOCTL_GET_INTENSITY, &cur) == 0 && cur >= 0) g_fl_raw = cur;
+		g_fl_level = fl_raw_to_level(g_fl_raw);
+		return;
+	}
+#endif
+	if (cfg_fl_sysfs[0]) {
+		int cur = 0;
+		if (read_int(cfg_fl_sysfs, &cur) == 0 && cur >= 0) g_fl_raw = cur;
+		g_fl_level = fl_raw_to_level(g_fl_raw);
+	}
+}
+
+static void fl_set_level(int level, int allow_while_asleep) {
+	if (level < 0) level = 0;
+	if (level > FL_MAX_LEVEL) level = FL_MAX_LEVEL;
+	g_fade_active = 0;
+	if (g_state != ST_ACTIVE && !allow_while_asleep) {
+		g_fl_saved = level;
+		g_fl_level = level;
+		logf("light set %d deferred until wake (state=%s)", level, STATE_NAMES[g_state]);
+		return;
+	}
+	g_fl_level = level;
+	fl_write_raw(FL_LUT[level]);
+}
+
+static void fl_start_fade(int level, int ms) {
+	if (level < 0) level = 0;
+	if (level > FL_MAX_LEVEL) level = FL_MAX_LEVEL;
+	if (g_state != ST_ACTIVE) {
+		g_fade_active = 0;
+		g_fl_saved = level;
+		g_fl_level = level;
+		logf("light fade %d deferred until wake", level);
+		return;
+	}
+	int target_raw = FL_LUT[level];
+	if (ms <= 0 || target_raw == g_fl_raw) {
+		fl_set_level(level, 0);
+		return;
+	}
+	g_fade_active = 1;
+	g_fade_from_raw = g_fl_raw;
+	g_fade_to_raw = target_raw;
+	g_fade_to_level = level;
+	g_fade_t0 = now_ms();
+	g_fade_dur = (double)ms;
+	g_fl_level = level;
+}
+
+static void fl_tick_fade(void) {
+	if (!g_fade_active) return;
+	double frac = (now_ms() - g_fade_t0) / g_fade_dur;
+	if (frac >= 1.0) {
+		g_fade_active = 0;
+		g_fl_level = g_fade_to_level;
+		fl_write_raw(g_fade_to_raw);
+		return;
+	}
+	int raw = g_fade_from_raw + (int)((g_fade_to_raw - g_fade_from_raw) * frac + 0.5);
+	if (raw != g_fl_raw) fl_write_raw(raw);
+}
+
+/* ---- Cover config & hall state ----------------------------------------------------------------------------------- */
+static int cover_enabled(void) {
+	FILE *f = fopen(cfg_cover_conf, "r");
+	if (!f) return 1;
+	char line[128];
+	int on = 1;
+	while (fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (!strcmp(line, "cover=off") || !strcmp(line, "cover=0")) on = 0;
+		else if (!strcmp(line, "cover=on") || !strcmp(line, "cover=1")) on = 1;
+	}
+	fclose(f);
+	return on;
+}
+
+static int read_hall_closed(void) {
+	int v = 0;
+	if (cfg_hall_file[0] && read_int(cfg_hall_file, &v) == 0) return v != 0;
+	return g_cover_closed;
+}
+
+/* ---- Sleep, wake, suspend & RTC ---------------------------------------------------------------------------------- */
+static void enter_wake(const char *reason);
+
+static void enter_sleep(const char *reason) {
+	if (g_state != ST_ACTIVE) return;
+	/* Save target level (if mid-fade, restore where fade was heading) and cut frontlight immediately */
+	g_fl_saved = g_fade_active ? g_fade_to_level : g_fl_level;
+	g_fade_active = 0;
+	fl_write_raw(0);
+
+	g_state = ST_SCREENSAVER;
+	g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
+	logf("sleep (%s); saved light=%d, suspend in %d ms (holds=%d)",
+	     reason, g_fl_saved, cfg_suspend_delay_ms, suspend_holds_count());
+	broadcast("sleep %s", reason);
+	if (cfg_sleep_hook[0]) {
+		int sync_hook = env_int("ROSSINI_POWERD_SLEEP_HOOK_SYNC", 0);
+		run_hook(cfg_sleep_hook, sync_hook);
+	}
+}
+
+static void enter_wake(const char *reason) {
+	if (g_state == ST_ACTIVE) return;
+	g_state = ST_ACTIVE;
+	g_suspend_at = 0;
+	int restore = g_fl_saved >= 0 ? g_fl_saved : g_fl_level;
+	g_fl_saved = -1;
+	g_fl_level = restore;
+	fl_write_raw(FL_LUT[restore]);
+	logf("wake (%s); restored light=%d (raw=%d)", reason, restore, FL_LUT[restore]);
+	broadcast("wake %s", reason);
+}
+
+static void arm_rtc_wakealarm(void) {
+	if (g_rtc_target <= 0 || !cfg_rtc_dir[0]) return;
+	char p[300], val[48];
+	snprintf(p, sizeof(p), "%s/wakealarm", cfg_rtc_dir);
+	/* Kernel RTC interface requires clearing existing alarm with "0" before programming the next epoch */
+	write_str(p, "0\n", 1);
+	snprintf(val, sizeof(val), "%lld\n", g_rtc_target);
+	if (write_str(p, val, 1) == 0)
+		logf("armed rtc wakealarm=%lld (%s)", g_rtc_target, p);
+	else
+		logf("failed to arm rtc wakealarm %s: %s", p, strerror(errno));
+}
+
+static void poll_battery(void);
+
+static void do_suspend(void) {
+	if (g_state != ST_SCREENSAVER) return;
+	if (suspend_holds_count() > 0) return;
+
+	g_state = ST_READY_TO_SUSPEND;
+	broadcast("readyToSuspend");
+	arm_rtc_wakealarm();
+	sync();
+
+	long long t0 = wall_s();
+	g_state = ST_SUSPENDED;
+	logf("entering suspend (%s, rtc=%lld)", cfg_power_state, g_rtc_target);
+
+	/* Real /sys/power/state blocks until resume; test mock file returns immediately */
+	int create_ok = strncmp(cfg_power_state, "/sys/", 5) != 0;
+	int rc = write_str(cfg_power_state, "mem\n", create_ok);
+	long long slept_s = wall_s() - t0;
+	if (slept_s < 0) slept_s = 0;
+
+	if (rc != 0) {
+		logf("suspend write to %s failed: %s (returning to screenSaver)", cfg_power_state, strerror(errno));
+		g_state = ST_SCREENSAVER;
+		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
+		return;
+	}
+
+	logf("resumed from suspend after %lld s", slept_s);
+	broadcast("resumed %lld", slept_s);
+
+	/* Refresh hardware state right after resume */
+	g_cover_closed = read_hall_closed();
+	poll_battery();
+
+	long long now_w = wall_s();
+	int rtc_fired = (g_rtc_target > 0 && now_w >= g_rtc_target - 2);
+	if (rtc_fired) {
+		logf("resume source: rtc alarm (target=%lld now=%lld); staying in screenSaver", g_rtc_target, now_w);
+		g_rtc_target = 0;
+		g_state = ST_SCREENSAVER;
+		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
+		broadcast("rtc_wake");
+		return;
+	}
+
+	if (g_cover_closed && cover_enabled()) {
+		logf("resume while cover still closed; staying in screenSaver");
+		g_state = ST_SCREENSAVER;
+		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
+		return;
+	}
+
+	if (env_int("ROSSINI_POWERD_STAY_SS_ON_RESUME", 0)) {
+		g_state = ST_SCREENSAVER;
+		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
+		return;
+	}
+
+	enter_wake("resume");
+}
+
+/* ---- Battery & critical shutdown --------------------------------------------------------------------------------- */
+static void poll_battery(void) {
+	g_last_bat_ms = now_ms();
+	char p[320], st[32] = "Unknown";
+	int pct = -1, uv = 0, ua = 0, chg = -1;
+
+	snprintf(p, sizeof(p), "%s/capacity", cfg_bat_dir);
+	int got_pct = (read_int(p, &pct) == 0);
+	snprintf(p, sizeof(p), "%s/voltage_now", cfg_bat_dir);
+	int got_uv = (read_int(p, &uv) == 0);
+	if (got_uv && uv > 0 && uv < 10000) uv *= 1000;   /* normalize mV -> uV if mock uses mV */
+	snprintf(p, sizeof(p), "%s/current_now", cfg_bat_dir);
+	read_int(p, &ua);
+	snprintf(p, sizeof(p), "%s/status", cfg_bat_dir);
+	read_str(p, st, sizeof(st));
+	if (cfg_ac_online[0] && read_int(cfg_ac_online, &chg) == 0) chg = chg ? 1 : 0;
+	else chg = (!strcmp(st, "Charging") || !strcmp(st, "Full")) ? 1 : 0;
+
+	if (!got_pct && !got_uv) return;
+	g_bat_valid = 1;
+
+	int chg_changed = (g_chg_online >= 0 && chg != g_chg_online);
+	int bat_changed = (pct != g_bat_pct || chg != g_chg_online || strcmp(st, g_bat_status) != 0);
+
+	g_bat_pct = pct;
+	g_bat_uv = uv;
+	g_bat_ua = ua;
+	g_chg_online = chg;
+	snprintf(g_bat_status, sizeof(g_bat_status), "%s", st);
+
+	if (chg_changed) {
+		logf("charger %s", chg ? "plugged" : "unplugged");
+		broadcast("charger %d", chg);
+	}
+	if (bat_changed) {
+		broadcast("battery %d %d %d %d %s", g_bat_pct, g_bat_uv / 1000, g_bat_ua / 1000, g_chg_online, g_bat_status);
+	}
+
+	/* Critical-battery protection: discharging AND (capacity <= crit_pct OR voltage <= crit_uv) twice in a row */
+	int is_crit = (g_chg_online == 0) &&
+	              ((got_pct && g_bat_pct <= cfg_crit_pct) || (got_uv && g_bat_uv > 0 && g_bat_uv <= cfg_crit_uv));
+	if (is_crit) {
+		g_crit_hits++;
+		logf("CRITICAL BATTERY reading %d/2: %d%% %d mV (discharging)", g_crit_hits, g_bat_pct, g_bat_uv / 1000);
+		if (g_crit_hits >= 2 && !g_crit_triggered) {
+			g_crit_triggered = 1;
+			logf("CRITICAL BATTERY confirmed (%d%%, %d mV): shutting down", g_bat_pct, g_bat_uv / 1000);
+			broadcast("critbatt %d %d", g_bat_pct, g_bat_uv / 1000);
+			g_fade_active = 0;
+			fl_write_raw(0);
+			if (cfg_crit_hook[0]) run_hook(cfg_crit_hook, 1);
+			sync();
+			if (cfg_poweroff_cmd[0]) run_hook(cfg_poweroff_cmd, 1);
+		}
+	} else {
+		if (g_crit_hits > 0) logf("battery recovered or charging (%d%%, %d mV, chg=%d): cleared critical counter",
+		                          g_bat_pct, g_bat_uv / 1000, g_chg_online);
+		g_crit_hits = 0;
+	}
+}
+
+/* ---- Power button & cover event handlers ------------------------------------------------------------------------- */
+static void handle_powerkey_short(const char *src) {
+	logf("powerkey short (%s, state=%s)", src, STATE_NAMES[g_state]);
+	broadcast("powerkey");
+	if (g_state != ST_ACTIVE) {
+		enter_wake("powerkey");
+	} else if (hold_find("powerkey") < 0) {
+		enter_sleep("powerkey");
+	}
+}
+
+static void handle_powerkey_hold(const char *src) {
+	logf("powerkey hold (%s, state=%s)", src, STATE_NAMES[g_state]);
+	broadcast("powerhold");
+}
+
+static void handle_cover(int closed) {
+	if (closed == g_cover_closed) return;
+	g_cover_closed = closed;
+	logf("cover %s (enabled=%d)", closed ? "closed" : "opened", cover_enabled());
+	broadcast("cover %s", closed ? "closed" : "opened");
+	if (!cover_enabled()) return;
+	if (closed && g_state == ST_ACTIVE) enter_sleep("cover");
+	else if (!closed && g_state != ST_ACTIVE) enter_wake("cover");
+}
+
+/* ---- Power key evdev reader -------------------------------------------------------------------------------------- */
+static void handle_key_fd(void) {
+	ssize_t n = read(g_key_fd, g_key_buf + g_key_carry, sizeof(g_key_buf) - g_key_carry);
+	if (n <= 0) {
+		if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
+			close(g_key_fd);
+			g_key_fd = -1;
+		}
+		return;
+	}
+	size_t total = g_key_carry + (size_t)n;
+	size_t cnt = total / sizeof(KeyEv);
+	size_t rem = total % sizeof(KeyEv);
+	double t = now_ms();
+
+	for (size_t i = 0; i < cnt; i++) {
+		KeyEv ev;
+		memcpy(&ev, g_key_buf + i * sizeof(KeyEv), sizeof(KeyEv));
+		if (ev.type != EV_KEY || ev.code != KEY_POWER) continue;
+		if (ev.value == 1) {
+			g_key_down = 1;
+			g_key_down_ms = t;
+			g_key_hold_fired = 0;
+		} else if (ev.value == 0 && g_key_down) {
+			g_key_down = 0;
+			if (!g_key_hold_fired) {
+				/* Deduplicate against BD71828 PMIC uevents (which own short vs mid push on Rossini) */
+				if (!g_seen_pmic_uevent || (t - g_last_pmic_pwr_ms > 400.0)) {
+					g_last_evdev_pwr_ms = t;
+					handle_powerkey_short("evdev");
+				}
+			}
+		}
+	}
+	if (rem > 0) memmove(g_key_buf, g_key_buf + cnt * sizeof(KeyEv), rem);
+	g_key_carry = rem;
+}
+
+static void tick_key_hold(void) {
+	if (!g_key_down || g_key_hold_fired) return;
+	if (g_seen_pmic_uevent) return;   /* BD71828 reports real hold via mid_push uevent */
+	if (now_ms() - g_key_down_ms >= (double)cfg_hold_ms) {
+		g_key_hold_fired = 1;
+		g_last_evdev_pwr_ms = now_ms();
+		handle_powerkey_hold("evdev");
+	}
+}
+
+/* ---- Uevent parser (Linux NETLINK_KOBJECT_UEVENT + test pipe) ---------------------------------------------------- */
+static void dispatch_uevent(const char *action, const char *devpath, const char *subsys,
+                            const char *driver, const char *hallsensor, const char *pwron) {
+	if (hallsensor && *hallsensor) {
+		if (!strcmp(hallsensor, "closed")) handle_cover(1);
+		else if (!strcmp(hallsensor, "opened")) handle_cover(0);
+		return;
+	}
+	if (pwron && *pwron) {
+		g_seen_pmic_uevent = 1;
+		g_last_pmic_pwr_ms = now_ms();
+		if (!strcmp(pwron, "short")) handle_powerkey_short("pmic-uevent");
+		else if (!strcmp(pwron, "mid") || !strcmp(pwron, "hold")) handle_powerkey_hold("pmic-uevent");
+		return;
+	}
+	int is_pmic = (devpath && (strstr(devpath, "1-004b") || strstr(devpath, "bd71828"))) ||
+	              (driver && strstr(driver, "bd71828"));
+	int is_hall_dev = (devpath && strstr(devpath, "hall")) || (driver && strstr(driver, "hall"));
+	if (is_pmic && !is_hall_dev && action && *action) {
+		if (!strcmp(action, "online")) {
+			g_seen_pmic_uevent = 1;
+			double t = now_ms();
+			if (t - g_last_evdev_pwr_ms > 400.0) {
+				g_last_pmic_pwr_ms = t;
+				handle_powerkey_short("bd71828-short");
+			}
+			return;
+		}
+		if (!strcmp(action, "offline")) {
+			g_seen_pmic_uevent = 1;
+			g_last_pmic_pwr_ms = now_ms();
+			handle_powerkey_hold("bd71828-mid");
+			return;
+		}
+	}
+	if ((subsys && !strcmp(subsys, "power_supply")) ||
+	    (devpath && strstr(devpath, "bd71827-power"))) {
+		poll_battery();
+	}
+}
+
+#ifdef __linux__
+static void handle_netlink(void) {
+	char buf[4096];
+	ssize_t n = recv(g_nl_fd, buf, sizeof(buf) - 1, 0);
+	if (n <= 0) return;
+	buf[n] = 0;
+
+	const char *action = NULL, *devpath = NULL, *subsys = NULL, *driver = NULL, *hall = NULL;
+	ssize_t pos = 0;
+	while (pos < n) {
+		const char *s = buf + pos;
+		size_t l = strlen(s);
+		if (!strncmp(s, "ACTION=", 7)) action = s + 7;
+		else if (!strncmp(s, "DEVPATH=", 8)) devpath = s + 8;
+		else if (!strncmp(s, "SUBSYSTEM=", 10)) subsys = s + 10;
+		else if (!strncmp(s, "DRIVER=", 7)) driver = s + 7;
+		else if (!strncmp(s, "HALLSENSOR=", 11)) hall = s + 11;
+		pos += (ssize_t)l + 1;
+	}
+	dispatch_uevent(action, devpath, subsys, driver, hall, NULL);
+}
+#endif
+
+static void handle_uevent_pipe(void) {
+	ssize_t n = read(g_upipe_fd, g_upipe_buf + g_upipe_len, sizeof(g_upipe_buf) - 1 - g_upipe_len);
+	if (n <= 0) {
+		if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
+			close(g_upipe_fd);
+			g_upipe_fd = -1;
+		}
+		return;
+	}
+	g_upipe_len += (size_t)n;
+	g_upipe_buf[g_upipe_len] = 0;
+
+	char *start = g_upipe_buf, *nl;
+	while ((nl = strchr(start, '\n')) != NULL) {
+		*nl = 0;
+		if (nl > start && nl[-1] == '\r') nl[-1] = 0;
+		/* Single-line event format for tests: "KEY=VAL KEY2=VAL2 ..." */
+		char action[32] = "", devpath[128] = "", subsys[64] = "", driver[64] = "", hall[32] = "", pwron[32] = "";
+		char *save = NULL;
+		for (char *tok = strtok_r(start, " \t", &save); tok; tok = strtok_r(NULL, " \t", &save)) {
+			if (!strncmp(tok, "ACTION=", 7)) snprintf(action, sizeof(action), "%s", tok + 7);
+			else if (!strncmp(tok, "DEVPATH=", 8)) snprintf(devpath, sizeof(devpath), "%s", tok + 8);
+			else if (!strncmp(tok, "SUBSYSTEM=", 10)) snprintf(subsys, sizeof(subsys), "%s", tok + 10);
+			else if (!strncmp(tok, "DRIVER=", 7)) snprintf(driver, sizeof(driver), "%s", tok + 7);
+			else if (!strncmp(tok, "HALLSENSOR=", 11)) snprintf(hall, sizeof(hall), "%s", tok + 11);
+			else if (!strncmp(tok, "PWRON=", 6)) snprintf(pwron, sizeof(pwron), "%s", tok + 6);
+		}
+		dispatch_uevent(action[0] ? action : NULL, devpath[0] ? devpath : NULL,
+		                subsys[0] ? subsys : NULL, driver[0] ? driver : NULL,
+		                hall[0] ? hall : NULL, pwron[0] ? pwron : NULL);
+		start = nl + 1;
+	}
+	size_t rem = strlen(start);
+	if (rem > 0) memmove(g_upipe_buf, start, rem);
+	g_upipe_len = rem;
+}
+
+/* ---- Control socket command handler ------------------------------------------------------------------------------ */
+static void handle_cmd(Client *c, char *line) {
+	while (*line && isspace((unsigned char)*line)) line++;
+	size_t l = strlen(line);
+	while (l > 0 && isspace((unsigned char)line[l - 1])) line[--l] = 0;
+	if (!*line) return;
+
+	char out[512];
+	if (!strcmp(line, "ping")) {
+		send_all(c->fd, "ok pong\n");
+	} else if (!strcmp(line, "status")) {
+		snprintf(out, sizeof(out),
+		         "ok state=%s light=%d raw=%d max=%d bat=%d mv=%d ma=%d chg=%d status=%s cover=%s holds=%d rtc=%lld\n",
+		         STATE_NAMES[g_state], g_fl_level, g_fl_raw, FL_MAX_LEVEL,
+		         g_bat_pct, g_bat_uv / 1000, g_bat_ua / 1000, g_chg_online < 0 ? 0 : g_chg_online,
+		         g_bat_status, g_cover_closed ? "closed" : "open", g_nholds, g_rtc_target);
+		send_all(c->fd, out);
+	} else if (!strcmp(line, "light get")) {
+		snprintf(out, sizeof(out), "ok %d %d %d\n", g_fl_level, FL_MAX_LEVEL, g_fl_raw);
+		send_all(c->fd, out);
+	} else if (!strncmp(line, "light set ", 10)) {
+		int lv = atoi(line + 10);
+		fl_set_level(lv, 0);
+		snprintf(out, sizeof(out), "ok %d %d\n", g_fl_level, g_fl_raw);
+		send_all(c->fd, out);
+	} else if (!strncmp(line, "light fade ", 11)) {
+		int lv = 0, ms = 1000;
+		if (sscanf(line + 11, "%d %d", &lv, &ms) >= 1) {
+			fl_start_fade(lv, ms);
+			snprintf(out, sizeof(out), "ok fading %d %d\n", g_fl_level, ms);
+			send_all(c->fd, out);
+		} else {
+			send_all(c->fd, "err usage: light fade LEVEL MS\n");
+		}
+	} else if (!strncmp(line, "hold-conn ", 10)) {
+		if (hold_add(line + 10, c->fd) == 0) send_all(c->fd, "ok held\n");
+		else send_all(c->fd, "err holds full\n");
+	} else if (!strncmp(line, "hold ", 5)) {
+		if (hold_add(line + 5, -1) == 0) send_all(c->fd, "ok held\n");
+		else send_all(c->fd, "err holds full\n");
+	} else if (!strncmp(line, "unhold ", 7)) {
+		if (hold_del(line + 7) == 0) {
+			send_all(c->fd, "ok unheld\n");
+			if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0)
+				g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
+		} else {
+			send_all(c->fd, "ok not-held\n");
+		}
+	} else if (!strcmp(line, "holds")) {
+		int k = snprintf(out, sizeof(out), "ok");
+		for (int i = 0; i < g_nholds && k < (int)sizeof(out) - 64; i++)
+			k += snprintf(out + k, sizeof(out) - (size_t)k, " %s", g_holds[i].name);
+		snprintf(out + k, sizeof(out) - (size_t)k, "\n");
+		send_all(c->fd, out);
+	} else if (!strncmp(line, "rtc ", 4)) {
+		const char *arg = line + 4;
+		if (*arg == '+') g_rtc_target = wall_s() + atoll(arg + 1);
+		else g_rtc_target = atoll(arg);
+		if (g_rtc_target < 0) g_rtc_target = 0;
+		snprintf(out, sizeof(out), "ok %lld\n", g_rtc_target);
+		send_all(c->fd, out);
+	} else if (!strcmp(line, "sleep")) {
+		enter_sleep("cmd");
+		send_all(c->fd, "ok sleeping\n");
+	} else if (!strncmp(line, "wake", 4) && (line[4] == 0 || line[4] == ' ')) {
+		const char *why = line[4] == ' ' && line[5] ? line + 5 : "cmd";
+		enter_wake(why);
+		send_all(c->fd, "ok awake\n");
+	} else if (!strcmp(line, "poll")) {
+		poll_battery();
+		send_all(c->fd, "ok polled\n");
+	} else if (!strcmp(line, "subscribe")) {
+		c->subscribed = 1;
+		send_all(c->fd, "ok subscribed\n");
+	} else if (!strcmp(line, "quit")) {
+		send_all(c->fd, "ok bye\n");
+		g_stop = 1;
+	} else {
+		send_all(c->fd, "err unknown command\n");
+	}
+}
+
+static void client_close(Client *c) {
+	if (c->fd < 0) return;
+	int fd = c->fd;
+	close(fd);
+	c->fd = -1;
+	c->subscribed = 0;
+	c->len = 0;
+	hold_drop_owner(fd);
+	if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at <= 0)
+		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
+}
+
+static void client_read(Client *c) {
+	ssize_t n = read(c->fd, c->buf + c->len, sizeof(c->buf) - 1 - c->len);
+	if (n <= 0) {
+		if (n < 0 && (errno == EINTR || errno == EAGAIN)) return;
+		client_close(c);
+		return;
+	}
+	c->len += (size_t)n;
+	c->buf[c->len] = 0;
+
+	char *start = c->buf, *nl;
+	while ((nl = strchr(start, '\n')) != NULL) {
+		*nl = 0;
+		handle_cmd(c, start);
+		start = nl + 1;
+		if (c->fd < 0) return;
+	}
+	size_t rem = strlen(start);
+	if (rem >= sizeof(c->buf) - 1) rem = 0;
+	if (rem > 0) memmove(c->buf, start, rem);
+	c->len = rem;
+}
+
+/* ---- Initialization ---------------------------------------------------------------------------------------------- */
+#ifdef __linux__
+static void discover_pwrkey(void) {
+	if (cfg_pwrkey[0]) return;
+	for (int i = 0; i < 16; i++) {
+		char p[64], name[128] = "";
+		snprintf(p, sizeof(p), "/dev/input/event%d", i);
+		int fd = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		if (fd < 0) continue;
+		if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0) {
+			if (strstr(name, "bd71828-pwrkey") || strstr(name, "bd71827-power") ||
+			    strstr(name, "max77796-key") || strstr(name, "pwrkey")) {
+				snprintf(cfg_pwrkey, sizeof(cfg_pwrkey), "%s", p);
+				close(fd);
+				return;
+			}
+		}
+		close(fd);
+	}
+	snprintf(cfg_pwrkey, sizeof(cfg_pwrkey), "/dev/input/event0");
+}
+#endif
+
+static int open_server_sock(const char *path) {
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0) return -1;
+	struct sockaddr_un sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sun_family = AF_UNIX;
+	snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", path);
+	unlink(path);
+	if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0 || listen(fd, 8) < 0) {
+		close(fd);
+		return -1;
+	}
+	chmod(path, 0660);
+	return fd;
+}
+
+static void load_config(void) {
+	snprintf(cfg_sock, sizeof(cfg_sock), "%s", env_or("ROSSINI_POWERD_SOCK", "/var/run/rossini-powerd.sock"));
+	snprintf(cfg_pwrkey, sizeof(cfg_pwrkey), "%s", env_or("ROSSINI_POWERD_PWRKEY", ""));
+	snprintf(cfg_fl_dev, sizeof(cfg_fl_dev), "%s", env_or("ROSSINI_POWERD_FL_DEV", "/dev/frontlight"));
+	snprintf(cfg_fl_sysfs, sizeof(cfg_fl_sysfs), "%s", env_or("ROSSINI_POWERD_FL_SYSFS", ""));
+	snprintf(cfg_bat_dir, sizeof(cfg_bat_dir), "%s", env_or("ROSSINI_POWERD_BAT_DIR", "/sys/class/power_supply/bd71827_bat"));
+	snprintf(cfg_ac_online, sizeof(cfg_ac_online), "%s", env_or("ROSSINI_POWERD_AC_ONLINE", "/sys/class/power_supply/bd71827_ac/online"));
+	snprintf(cfg_hall_file, sizeof(cfg_hall_file), "%s",
+	         env_or("ROSSINI_POWERD_HALL_FILE", "/sys/devices/platform/10019000.i2c/i2c-1/1-004b/bd71828-lid.6.auto/hall_detect"));
+	snprintf(cfg_uevent_pipe, sizeof(cfg_uevent_pipe), "%s", env_or("ROSSINI_POWERD_UEVENT_PIPE", ""));
+	snprintf(cfg_rtc_dir, sizeof(cfg_rtc_dir), "%s", env_or("ROSSINI_POWERD_RTC_DIR", "/sys/class/rtc/rtc0"));
+	snprintf(cfg_power_state, sizeof(cfg_power_state), "%s", env_or("ROSSINI_POWERD_POWER_STATE", "/sys/power/state"));
+	snprintf(cfg_sleep_hook, sizeof(cfg_sleep_hook), "%s", env_or("ROSSINI_POWERD_SLEEP_HOOK", ""));
+	snprintf(cfg_crit_hook, sizeof(cfg_crit_hook), "%s", env_or("ROSSINI_POWERD_CRIT_HOOK", ""));
+	snprintf(cfg_poweroff_cmd, sizeof(cfg_poweroff_cmd), "%s", env_or("ROSSINI_POWERD_POWEROFF_CMD", "/sbin/poweroff"));
+	snprintf(cfg_cover_conf, sizeof(cfg_cover_conf), "%s", env_or("ROSSINI_POWERD_COVER_CONF", "/mnt/us/rossini/config/startup.conf"));
+
+	cfg_poll_ms = env_int("ROSSINI_POWERD_POLL_MS", 5000);
+	if (cfg_poll_ms < 50) cfg_poll_ms = 50;
+	cfg_hold_ms = env_int("ROSSINI_POWERD_HOLD_MS", 3000);
+	if (cfg_hold_ms < 50) cfg_hold_ms = 50;
+	cfg_suspend_delay_ms = env_int("ROSSINI_POWERD_SUSPEND_DELAY_MS", 10000);
+	if (cfg_suspend_delay_ms < 50) cfg_suspend_delay_ms = 50;
+	cfg_crit_pct = env_int("ROSSINI_POWERD_CRIT_PCT", 2);
+	cfg_crit_uv = env_int("ROSSINI_POWERD_CRIT_UV", 3460000);
+	cfg_no_netlink = env_int("ROSSINI_POWERD_NO_NETLINK", 0);
+}
+
+int main(int argc, char **argv) {
+	if (argc > 1 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help"))) {
+		printf("usage: rossini-powerd   (configure via ROSSINI_POWERD_* env vars)\n");
+		return 0;
+	}
+
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGTERM, on_sig);
+	signal(SIGINT, on_sig);
+
+	load_config();
+	for (int i = 0; i < MAX_CLIENTS; i++) g_clients[i].fd = -1;
+
+	g_srv_fd = open_server_sock(cfg_sock);
+	if (g_srv_fd < 0) {
+		logf("can't listen on %s: %s", cfg_sock, strerror(errno));
+		return 1;
+	}
+
+	fl_init();
+
+#ifdef __linux__
+	discover_pwrkey();
+	if (!cfg_no_netlink) {
+		g_nl_fd = socket(PF_NETLINK, SOCK_DGRAM, NETLINK_KOBJECT_UEVENT);
+		if (g_nl_fd >= 0) {
+			struct sockaddr_nl nla;
+			memset(&nla, 0, sizeof(nla));
+			nla.nl_family = AF_NETLINK;
+			nla.nl_pid = (uint32_t)getpid();
+			nla.nl_groups = 1;
+			if (bind(g_nl_fd, (struct sockaddr *)&nla, sizeof(nla)) < 0) {
+				close(g_nl_fd);
+				g_nl_fd = -1;
+			}
+		}
+	}
+#else
+	(void)cfg_no_netlink;
+#endif
+	if (cfg_pwrkey[0]) {
+		struct stat kst;
+		int kflags = (stat(cfg_pwrkey, &kst) == 0 && S_ISFIFO(kst.st_mode)) ? (O_RDWR | O_NONBLOCK) : (O_RDONLY | O_NONBLOCK);
+		g_key_fd = open(cfg_pwrkey, kflags);
+		if (g_key_fd < 0) logf("note: can't open powerkey %s: %s", cfg_pwrkey, strerror(errno));
+	}
+	if (cfg_uevent_pipe[0]) {
+		g_upipe_fd = open(cfg_uevent_pipe, O_RDWR | O_NONBLOCK);
+		if (g_upipe_fd < 0) logf("note: can't open uevent pipe %s: %s", cfg_uevent_pipe, strerror(errno));
+	}
+
+	g_cover_closed = read_hall_closed();
+	poll_battery();
+
+	logf("started (sock=%s fl=%s level=%d/%d raw=%d bat=%d%% %dmV key=%s nl=%s)",
+	     cfg_sock, g_fl_is_chr ? cfg_fl_dev : (cfg_fl_sysfs[0] ? cfg_fl_sysfs : "none"),
+	     g_fl_level, FL_MAX_LEVEL, g_fl_raw, g_bat_pct, g_bat_uv / 1000,
+	     g_key_fd >= 0 ? cfg_pwrkey : "none", g_nl_fd >= 0 ? "on" : "off");
+
+	while (!g_stop) {
+		/* Reap any background hooks */
+		while (waitpid(-1, NULL, WNOHANG) > 0) {}
+
+		fd_set rfds;
+		FD_ZERO(&rfds);
+		int maxfd = g_srv_fd;
+		FD_SET(g_srv_fd, &rfds);
+		if (g_key_fd >= 0) { FD_SET(g_key_fd, &rfds); if (g_key_fd > maxfd) maxfd = g_key_fd; }
+		if (g_nl_fd >= 0) { FD_SET(g_nl_fd, &rfds); if (g_nl_fd > maxfd) maxfd = g_nl_fd; }
+		if (g_upipe_fd >= 0) { FD_SET(g_upipe_fd, &rfds); if (g_upipe_fd > maxfd) maxfd = g_upipe_fd; }
+		for (int i = 0; i < MAX_CLIENTS; i++) {
+			if (g_clients[i].fd >= 0) {
+				FD_SET(g_clients[i].fd, &rfds);
+				if (g_clients[i].fd > maxfd) maxfd = g_clients[i].fd;
+			}
+		}
+
+		/* Compute next wakeup timeout (ms) */
+		double t = now_ms();
+		int wait_ms = cfg_poll_ms;
+		double bat_left = (g_last_bat_ms + (double)cfg_poll_ms) - t;
+		if (bat_left < (double)wait_ms) wait_ms = (int)bat_left;
+		if (g_fade_active && wait_ms > 50) wait_ms = 50;
+		if (g_key_down && !g_key_hold_fired && !g_seen_pmic_uevent) {
+			double hl = (g_key_down_ms + (double)cfg_hold_ms) - t;
+			if (hl < (double)wait_ms) wait_ms = (int)hl;
+		}
+		if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at > 0) {
+			double sl = g_suspend_at - t;
+			if (sl < (double)wait_ms) wait_ms = (int)sl;
+		}
+		if (wait_ms < 10) wait_ms = 10;
+
+		struct timeval tv = {wait_ms / 1000, (wait_ms % 1000) * 1000};
+		int sr = select(maxfd + 1, &rfds, NULL, NULL, &tv);
+		if (sr < 0) {
+			if (errno == EINTR) continue;
+			break;
+		}
+
+		if (sr > 0) {
+			if (FD_ISSET(g_srv_fd, &rfds)) {
+				int cfd = accept(g_srv_fd, NULL, NULL);
+				if (cfd >= 0) {
+					int placed = 0;
+					for (int i = 0; i < MAX_CLIENTS; i++) {
+						if (g_clients[i].fd < 0) {
+							g_clients[i].fd = cfd;
+							g_clients[i].subscribed = 0;
+							g_clients[i].len = 0;
+							placed = 1;
+							break;
+						}
+					}
+					if (!placed) close(cfd);
+				}
+			}
+			if (g_key_fd >= 0 && FD_ISSET(g_key_fd, &rfds)) handle_key_fd();
+#ifdef __linux__
+			if (g_nl_fd >= 0 && FD_ISSET(g_nl_fd, &rfds)) handle_netlink();
+#endif
+			if (g_upipe_fd >= 0 && FD_ISSET(g_upipe_fd, &rfds)) handle_uevent_pipe();
+			for (int i = 0; i < MAX_CLIENTS; i++) {
+				if (g_clients[i].fd >= 0 && FD_ISSET(g_clients[i].fd, &rfds))
+					client_read(&g_clients[i]);
+			}
+		}
+
+		fl_tick_fade();
+		tick_key_hold();
+		if (now_ms() - g_last_bat_ms >= (double)cfg_poll_ms) poll_battery();
+		if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at > 0 && now_ms() >= g_suspend_at)
+			do_suspend();
+	}
+
+	for (int i = 0; i < MAX_CLIENTS; i++) client_close(&g_clients[i]);
+	if (g_srv_fd >= 0) close(g_srv_fd);
+	if (g_key_fd >= 0) close(g_key_fd);
+	if (g_nl_fd >= 0) close(g_nl_fd);
+	if (g_upipe_fd >= 0) close(g_upipe_fd);
+	if (g_fl_fd >= 0) close(g_fl_fd);
+	unlink(cfg_sock);
+	logf("stopped");
+	return 0;
+}

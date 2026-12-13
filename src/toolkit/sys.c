@@ -607,15 +607,19 @@ void lipc_set_str_bg(const char *svc, const char *prop, const char *val) {
 	run_bg(cmd);
 }
 
-/* Amazon's dark mode (the Kindle Basic 2024, 5.19: winmgr's epdcMode Y8 / Y8INV; the e-ink driver then inverts the whole
- * screen, ours included: xfbink.c). 1 dark, 0 light, -1 the Kindle has no such switch (the PW2's, the Oasis's firmware) */
+/* System dark mode (winmgr epdcMode Y8 / Y8INV under X11, or direct /dev/fb0 grayscale=2 via ui_dark_direct_*
+ * when running without X11). 1 dark, 0 light, -1 unsupported. */
+int (*ui_dark_direct_get)(void);
+int (*ui_dark_direct_set)(int on);
 int ui_dark_get(void) {
+	if (ui_dark_direct_get) return ui_dark_direct_get();
 	char b[32] = "";
 	run("lipc-get-prop -s com.lab126.winmgr epdcMode 2>/dev/null", b, sizeof(b));
 	b[strcspn(b, "\n")] = 0;
 	return !strcmp(b, "Y8INV") ? 1 : !strcmp(b, "Y8") ? 0 : -1;
 }
-void ui_dark_set(int on) {   /* (Amazon's listener then refreshes the root: our window is exposed and redrawn) */
+void ui_dark_set(int on) {   /* (under X11, Amazon's listener refreshes the root; directly, fb0 ioctl + full redraw) */
+	if (ui_dark_direct_set && ui_dark_direct_set(on) == 0) return;
 	logm("dark mode %s", on ? "on" : "off");
 	run_bg(on ? "lipc-set-prop -s com.lab126.winmgr epdcMode Y8INV" : "lipc-set-prop -s com.lab126.winmgr epdcMode Y8");
 }

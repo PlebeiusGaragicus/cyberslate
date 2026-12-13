@@ -19,11 +19,13 @@
 #endif
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/select.h>
 #include "cfg.h"
 #include "plat.h"
 #include <sys/stat.h>
@@ -201,12 +203,16 @@ int rossini_awake(void) { return !slept; }
 static double power0_due;
 static int power0_owed;   /* power 1 came, its power 0 not yet */
 void on_power(const char *what, int value);
+static int get_power_state(char *st, size_t n) {
+	if (powerd_active()) return powerd_state(st, n);
+	return lipc_get_str("com.lab126.powerd", "state", st, n);
+}
 static void power0_missed_tick(void) {
 	if (!power0_due || now_ms() < power0_due) return;
 	power0_due = 0;
 	if (!power0_owed) return;
 	char st[32] = "";
-	lipc_get_str("com.lab126.powerd", "state", st, sizeof(st));
+	get_power_state(st, sizeof(st));
 	if (strcmp(st, "active")) { logm("wake: no power 0, and powerd is %s: still asleep", st[0] ? st : "?"); return; }
 	logm("wake: power 0 never came (powerd is active): the wake's work now");
 	on_power("power", 0);
@@ -250,7 +256,7 @@ static void radios_off(const char *why) {
 	if (!radio_off_at) return;
 	radio_off_at = 0;
 	char st[32] = "";
-	lipc_get_str("com.lab126.powerd", "state", st, sizeof(st));
+	get_power_state(st, sizeof(st));
 	if (!strcmp(st, "active")) return;   /* (awake after all: power 0 is on its way) */
 	radio_cut = 1;
 	run_bg("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null");
@@ -440,7 +446,7 @@ static int asleep_still(const char **st_out) {
 	static char st[32];
 	static int unknown;
 	if (!ourside_on()) return 0;
-	if (lipc_get_str("com.lab126.powerd", "state", st, sizeof(st)) != 0) {
+	if (get_power_state(st, sizeof(st)) != 0) {
 		snprintf(st, sizeof(st), "not read");
 		*st_out = st;
 		return ++unknown <= UNKNOWN_MAX;
@@ -562,8 +568,81 @@ static void input_main(void) {
 	_exit(0);
 }
 
+static void fifo_tell(const char *fmt, ...) {
+	int out = open(fifo, O_WRONLY | O_NONBLOCK);
+	if (out < 0) return;
+	char s[96];
+	va_list ap;
+	va_start(ap, fmt);
+	int n = vsnprintf(s, sizeof(s), fmt, ap);
+	va_end(ap);
+	if (n > 0 && write(out, s, (size_t)n) < 0) {}
+	close(out);
+}
+static void power_main_sock(int sfd) {
+	signal(SIGCHLD, SIG_IGN);
+	char buf[1024];
+	size_t len = 0;
+	for (;;) {
+		if (getppid() != main_pid) break;
+		fd_set rfds;
+		FD_ZERO(&rfds);
+		FD_SET(sfd, &rfds);
+		struct timeval tv = {0, 500000};
+		int sr = select(sfd + 1, &rfds, NULL, NULL, &tv);
+		if (sr < 0) { if (errno == EINTR) continue; break; }
+		if (sr == 0) continue;
+		ssize_t n = read(sfd, buf + len, sizeof(buf) - 1 - len);
+		if (n <= 0) break;
+		len += (size_t)n;
+		buf[len] = 0;
+		char *start = buf, *nl;
+		while ((nl = strchr(start, '\n')) != NULL) {
+			*nl = 0;
+			if (nl > start && nl[-1] == '\r') nl[-1] = 0;
+			int stay = ourside_on();
+			if (!strcmp(start, "event powerkey")) {
+				fifo_tell("%ld powerkey 1 0 0 0\n", boot_cs());
+			} else if (!strncmp(start, "event resumed ", 14)) {
+				if (stay && prog_resumed) fifo_tell("%ld resumed %d 0 0 0\n", boot_cs(), atoi(start + 14));
+			} else if (!strncmp(start, "event readyToSuspend", 20)) {
+				if (stay) fifo_tell("%ld power 2 0 0 0\n", boot_cs());
+			} else if (!strncmp(start, "event sleep", 11)) {
+				fifo_tell("%ld power 1 0 0 0\n", boot_cs());
+				if (stay) {
+					if (live && fork() == 0) hang_watch();
+				} else {
+					sleep(3);
+					if (kill(main_pid, 0) == 0) kill(main_pid, SIGTERM);
+					sleep(2);
+					if (kill(main_pid, 0) == 0) kill(main_pid, SIGKILL);
+					close(sfd);
+					_exit(0);
+				}
+			} else if (!strncmp(start, "event wake", 10)) {
+				if (stay) {
+					int src = strstr(start, "cover") ? 6 : 1;
+					if (prog_resumed) fifo_tell("%ld wakesrc %d 0 0 0\n", boot_cs(), src);
+					fifo_tell("%ld power 0 0 0 0\n", boot_cs());
+					fifo_tell("%ld wake\n", boot_cs());   /* (X11-free redraw on wake) */
+				}
+			}
+			start = nl + 1;
+		}
+		size_t rem = strlen(start);
+		if (rem >= sizeof(buf) - 1) rem = 0;
+		if (rem > 0) memmove(buf, start, rem);
+		len = rem;
+	}
+	close(sfd);
+	_exit(0);
+}
 static void power_main(void) {
 	child_setup();
+	if (powerd_active()) {
+		int sfd = powerd_subscribe_fd();
+		if (sfd >= 0) power_main_sock(sfd);
+	}
 	int p[2];
 	if (pipe(p) < 0) _exit(1);
 	pid_t me = getpid(), w = fork();
@@ -872,6 +951,11 @@ void powerkey_take(int on) {   /* (shell.h) */
 	if (on && pk_ceded) return;
 	if (on == pk_held) return;
 	pk_held = on;
+	if (powerd_active()) {
+		powerd_cmd(on ? "hold powerkey" : "unhold powerkey", NULL, 0);
+		logm("power button: %s (rossini-powerd)", on ? "ours (prog_powerkey has its taps)" : "powerd's again");
+		return;
+	}
 	if (on) {
 		char b[24];
 		pk_kept_at = now_ms();
@@ -898,6 +982,7 @@ static void pk_kept(int status, const char *out, void *ctx) {
 }
 void powerkey_quiet(void) { pk_quiet_till = now_ms() + 15000; }   /* (shell.h) */
 void powerkey_keep(void) {   /* (shell.h) once a tick while awake */
+	if (powerd_active()) return;
 	double t = now_ms();
 	if (!pk_held || pk_ceded || t < pk_quiet_till || t - pk_kept_at < PK_KEEP_MS) return;
 	pk_kept_at = t;
@@ -915,6 +1000,7 @@ void powerkey_cede(void) {
 /* (shell.h) the hold again after a sleep: the sleep let it go (player_sleep_kindle), the mark stayed */
 void powerkey_rehold(void) {
 	if (!pk_held) return;
+	if (powerd_active()) { powerd_cmd("hold powerkey", NULL, 0); return; }
 	char b[24];
 	snprintf(b, sizeof(b), "%d\n", (int)main_pid);
 	write_file(PK_MARK, b);
@@ -932,6 +1018,7 @@ static void kbd_main(void) {   /* (hwkbd.c: a Bluetooth keyboard's keys) */
 	hwkbd_run(out);
 	_exit(0);
 }
+static void evdev_child_main(void) { evdev_input_main(fifo, W, H, main_pid); }
 
 static pid_t start(void (*fn)(void)) {
 	pid_t p = fork();
@@ -970,12 +1057,12 @@ void ui_tick_hook(void) {
 		x_rename();
 		redraw(RD_FULL);   /* and repaint what the stale mode may have dropped */
 	}
-	if (input_pid > 0 && kill(input_pid, 0) != 0) {
+	if (input_pid > 0 && (waitpid(input_pid, NULL, WNOHANG) == input_pid || kill(input_pid, 0) != 0)) {
 		logm("input process gone: closing");
 		input_pid = 0;
 		quit = 1;
 	}
-	if (power_pid > 0 && kill(power_pid, 0) != 0) {
+	if (power_pid > 0 && (waitpid(power_pid, NULL, WNOHANG) == power_pid || kill(power_pid, 0) != 0)) {
 		logm("power watcher gone: restarting it");
 		power_pid = start(power_main);
 	}
@@ -1057,7 +1144,7 @@ void defenv(const char *k, const char *v) {   /* (shell.h) */
  * leaves Amazon's UI alone), unless --force (tests). Exit 0 drawn, 1 failed, 3 awake, 4 nothing to draw. */
 int sleep_state_ok(void) {   /* (shell.h) */
 	char s[64] = "";
-	lipc_get_str("com.lab126.powerd", "state", s, sizeof(s));
+	get_power_state(s, sizeof(s));
 	return !strncmp(s, "screenSaver", 11) || !strncmp(s, "readyToSuspend", 14) || !strncmp(s, "suspended", 9);
 }
 int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
@@ -1291,15 +1378,19 @@ int main(int argc, char **argv) {
 	snprintf(name, sizeof(name), "L:A_N:application_PC:N_ID:com.kindlehacking.%s_O:U%s%s", app, dm && *dm ? "_DM:" : "",
 		 dm && *dm ? dm : "");
 	setenv("ROSSINI_WINDOW", name, 1);
+	int use_evdev = !strcmp(env_or("ROSSINI_EVDEV", "0"), "1");
+	if (use_evdev) setenv("ROSSINI_NOWINDOW", "1", 1);
 #ifdef __linux__
 	int children = 1;
-#else   /* the Mac (rossini-host APP): no window and none of the children below; touches come from KAPPS_INPUT if the
-	   caller made that FIFO (tools/touch-replay.py), else there is no input */
+	int evdev_child = use_evdev;
+#else   /* the Mac (rossini-host APP): no window and none of the children below unless ROSSINI_EVDEV=1
+	   drives the evdev reader from ROSSINI_TOUCH; otherwise touches come from KAPPS_INPUT if set */
 	int children = 0;
+	int evdev_child = use_evdev && !getenv("KAPPS_INPUT");
 	setenv("ROSSINI_NOWINDOW", "1", 1);
-	if (!getenv("KAPPS_INPUT")) setenv("KAPPS_NO_INPUT", "1", 1);
+	if (!getenv("KAPPS_INPUT") && !evdev_child) setenv("KAPPS_NO_INPUT", "1", 1);
 #endif
-	if (children) {
+	if (children || evdev_child) {
 		snprintf(fifo, sizeof(fifo), "/tmp/rossini-input.%d", (int)main_pid);
 		unlink(fifo);
 		if (mkfifo(fifo, 0600) != 0) { perror("mkfifo"); return 1; }
@@ -1315,7 +1406,7 @@ int main(int argc, char **argv) {
 	     from_library ? ", from the Library" : "");
 	ourside_entered();   /* (one of ours is up: our side, until it closes on purpose) */
 	secrets_move_all();  /* (cfg.h: keys off the USB storage, /var/local/rossini) */
-	if (children) power_pid = start(power_main);
+	if (children || (evdev_child && powerd_active())) power_pid = start(power_main);
 	if (children) radio_pid = start(radio_main), wifi_events = bt_events = 1;   /* (the radios' changes, told: no polling) */
 	uhid_allow();
 	hw_keyboard = hwkbd_present();   /* (the first screen laid out without the on-screen keyboard; its `kbd 1` agrees) */
@@ -1323,6 +1414,10 @@ int main(int argc, char **argv) {
 	if (children && prog_headphones) hp_pid = start(hp_main), hp_t0 = now_ms();
 	if (children && prog_watch_main) extra_pid = start(extra_main);
 	setup_hooks(&st, 0);
+	if (use_evdev) {
+		ui_dark_direct_get = rb_dark_get;
+		ui_dark_direct_set = rb_dark_set;
+	}
 	ui_on_frame = ourside_note_frame;
 	ui_on_input = ourside_note_input;
 	prog_start_push(&st);
@@ -1332,8 +1427,9 @@ int main(int argc, char **argv) {
 	}
 	logm("loaded %.0f ms after start", now_ms() - rossini_t0);
 	if (from_library) wait_for_library();
-	x_show();   /* (then the input process: X's Expose for the showing isn't a `wake`) */
-	if (children) input_pid = start(input_main);
+	if (!use_evdev) x_show();   /* (then the input process: X's Expose for the showing isn't a `wake`) */
+	if (evdev_child) input_pid = start(evdev_child_main);
+	else if (children) input_pid = start(input_main);
 	ui_loop();
 	if (live && live->hung) logm("closed by the hang watch: not on purpose (Apps again at the wake)");
 	else ourside_leave();   /* (in Apps mode, Amazon's side until Apps opens again) */

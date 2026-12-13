@@ -50,6 +50,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
+#include <unistd.h>
 
 #include "fbink.h"
 #include "ui.h"
@@ -253,6 +254,38 @@ int rb_panel_inverted(void) {
 	static int fd = -2;
 	if (fd == -2) fd = open("/dev/fb0", O_RDONLY);
 	return fd >= 0 && fb_dark(fd);
+}
+/* Direct /dev/fb0 dark mode (X11-free mode: ROSSINI_NOWINDOW=1): toggles GRAYSCALE_8BIT_INVERTED (2) vs
+ * GRAYSCALE_8BIT (1) via FBIOPUT_VSCREENINFO without winmgr epdcMode, then requests a full redraw with the
+ * corresponding GCK16/GLKW16 or GC16/GL16 waveforms. */
+int rb_dark_get(void) {
+	int fd = open("/dev/fb0", O_RDONLY);
+	if (fd < 0) return -1;
+	struct fb_var_screeninfo v;
+	int r = -1;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 && v.bits_per_pixel == 8)
+		r = v.grayscale == 2 ? 1 : v.grayscale == 1 ? 0 : -1;
+	close(fd);
+	return r;
+}
+int rb_dark_set(int on) {
+	int fd = open("/dev/fb0", O_RDWR);
+	if (fd < 0) return -1;
+	struct fb_var_screeninfo v;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) != 0 || v.bits_per_pixel != 8) {
+		close(fd);
+		return -1;
+	}
+	v.grayscale = on ? 2 : 1;
+	int r = ioctl(fd, FBIOPUT_VSCREENINFO, &v);
+	close(fd);
+	if (r != 0) {
+		logm("fb: direct dark mode %s failed", on ? "on" : "off");
+		return -1;
+	}
+	logm("fb: direct dark mode %s (grayscale=%u)", on ? "on" : "off", v.grayscale);
+	redraw(RD_FULL);
+	return 0;
 }
 /* Suppress panel refreshes while asleep (set by main.c on `power 1`, cleared on `power 0`/wake) so background
  * status-slot updates (Wi-Fi turning off or battery ticks) cannot paint over the sleep screen. Pixels still write to

@@ -19,7 +19,16 @@ static int light_lv = -1, light_mx = 24;
 static int fd_from = -1, fd_to;   /* the fade under way (fd_from -1: none): where it started and where it goes */
 static double fd_at;
 #define LIGHT_FADE_MS 2000.0   /* duration of a full fade, down or up */
-void light_read(void) {   /* (waits for powerd: two processes. light_recall + light_read_bg where a screen is waiting) */
+void light_read(void) {   /* (waits for powerd: two processes under lipc; <0.5 ms IPC under rossini-powerd) */
+	if (powerd_active()) {
+		char b[64];
+		int lv = -1, mx = 24;
+		if (powerd_cmd("light get", b, sizeof(b)) == 0 && sscanf(b, "ok %d %d", &lv, &mx) >= 1 && lv >= 0) {
+			light_lv = lv;
+			light_mx = mx > 0 ? mx : 24;
+			return;
+		}
+	}
 	light_lv = lipc_get_int("com.lab126.powerd", "flIntensity", -1);
 	light_mx = lipc_get_int("com.lab126.powerd", "flMaxIntensity", 24);
 	if (light_mx <= 0) light_mx = 24;
@@ -61,6 +70,18 @@ static void light_got(int st, const char *out, void *ctx) {
 	if (changed) changed();
 }
 void light_read_bg(void (*changed)(void)) {
+	if (powerd_active()) {
+		char b[64];
+		int lv = -1, mx = 24;
+		if (powerd_cmd("light get", b, sizeof(b)) == 0 && sscanf(b, "ok %d %d", &lv, &mx) >= 1 && lv >= 0) {
+			if (mx <= 0) mx = light_mx;
+			int diff = (lv != light_lv || mx != light_mx);
+			light_lv = lv, light_mx = mx;
+			light_note();
+			if (diff && changed) changed();
+			return;
+		}
+	}
 	if (light_asking) return;
 	light_asking = 1, light_set_at = 0;
 	if (spawn("echo $(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null) $(lipc-get-prop com.lab126.powerd flMaxIntensity 2>/dev/null)",
@@ -100,6 +121,15 @@ static void fade_to(int to) {
 	int from = level_now(), n = abs(to - from);
 	fd_from = -1;
 	if (!n) return;
+	if (powerd_active()) {
+		char c[48];
+		snprintf(c, sizeof(c), "light fade %d %d", to, (int)LIGHT_FADE_MS);
+		powerd_cmd(c, NULL, 0);
+		light_lv = to, fd_from = from, fd_to = to, fd_at = now_ms();
+		if (light_asking) light_set_at = -1;
+		light_note();
+		return;
+	}
 	int m = n < FADE_STEPS ? n : FADE_STEPS;
 	long us = (long)(LIGHT_FADE_MS / m * 1000) - 100000;
 	char cmd[1400];
@@ -161,7 +191,10 @@ void light_mode(int mode, const char *who) {
 	if (mode == LIGHT_OFF) {
 		if (lm_target == 0) return;
 		fade_stop();
-		if (!deferred(0, "off:")) lipc_set_bg("com.lab126.powerd", "flIntensity", "0");
+		if (!deferred(0, "off:")) {
+			if (powerd_active()) powerd_cmd("light set 0", NULL, 0);
+			else lipc_set_bg("com.lab126.powerd", "flIntensity", "0");
+		}
 		light_lv = 0, lm_target = 0;
 		if (light_asking) light_set_at = -1;
 		light_note();
@@ -181,6 +214,11 @@ void light_mode(int mode, const char *who) {
 #define AFTER_STOP_OFF "usleep 400000; read t < " FADE_TOK " 2>/dev/null; [ \"$t\" = asleep ] && lipc-set-prop com.lab126.powerd flIntensity 0"
 void light_sleeping(void) {
 	asleep = 1, coming_at = -1e9;
+	if (powerd_active()) {
+		if (fd_from >= 0 && now_ms() - fd_at < LIGHT_FADE_MS + 1000) wake_to = fd_to;
+		fd_from = -1;
+		return;
+	}
 	if (fd_from < 0 || now_ms() - fd_at >= LIGHT_FADE_MS + 1000) { write_file(FADE_TOK, "asleep\n"); return; }
 	fd_from = -1;
 	write_file(FADE_TOK, "asleep\n");   /* (the loop's next look ends it) */
@@ -201,6 +239,14 @@ void light_sleep_coming(void) {
  * outlive our process into a sleep started on Amazon's side. */
 void light_closing(void) {
 	if (asleep || fd_from < 0 || now_ms() - fd_at >= LIGHT_FADE_MS + 1000) return;
+	if (powerd_active()) {
+		char c[32];
+		snprintf(c, sizeof(c), "light set %d", fd_to);
+		powerd_cmd(c, NULL, 0);
+		fd_from = -1;
+		logm("light: closing: the fade stopped; %d now", fd_to);
+		return;
+	}
 	fade_stop();
 	char cmd[160];
 	snprintf(cmd, sizeof(cmd), "usleep 200000; lipc-set-prop com.lab126.powerd flIntensity %d", fd_to);
@@ -211,9 +257,15 @@ void light_woke(void) {   /* (shell.c, power 0) the level asked for while asleep
 	asleep = 0, coming_at = -1e9;
 	write_file(FADE_TOK, "0\n");
 	if (wake_to < 0) return;
-	char b[8];
-	snprintf(b, sizeof(b), "%d", wake_to);
-	lipc_set_bg("com.lab126.powerd", "flIntensity", b);
+	if (powerd_active()) {
+		char c[32];
+		snprintf(c, sizeof(c), "light set %d", wake_to);
+		powerd_cmd(c, NULL, 0);
+	} else {
+		char b[8];
+		snprintf(b, sizeof(b), "%d", wake_to);
+		lipc_set_bg("com.lab126.powerd", "flIntensity", b);
+	}
 	logm("light: the wake: %d (asked for while asleep, or where the fade the sleep stopped was going)", wake_to);
 	wake_to = -1;
 }
@@ -223,9 +275,15 @@ void light_set(int n) {
 	light_forget();   /* (by hand: this is the level now) */
 	n = n < 0 ? 0 : n > light_mx ? light_mx : n;
 	if (deferred(n, "the level")) { light_note(); return; }
-	lipc_set_bg("com.lab126.powerd", "flAuto", "0");   /* (as the Brightness panel: no auto-brightness drifting) */
-	snprintf(b, sizeof(b), "%d", n);
-	lipc_set_bg("com.lab126.powerd", "flIntensity", b);
+	if (powerd_active()) {
+		char c[32];
+		snprintf(c, sizeof(c), "light set %d", n);
+		powerd_cmd(c, NULL, 0);
+	} else {
+		lipc_set_bg("com.lab126.powerd", "flAuto", "0");   /* (as the Brightness panel: no auto-brightness drifting) */
+		snprintf(b, sizeof(b), "%d", n);
+		lipc_set_bg("com.lab126.powerd", "flIntensity", b);
+	}
 	light_lv = n;
 	if (light_asking) light_set_at = -1;   /* (an answer on its way is older than this) */
 	light_note();
