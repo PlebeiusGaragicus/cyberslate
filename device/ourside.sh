@@ -1,16 +1,20 @@
 #!/bin/sh
-# ourside.sh — Boot straight into CyberSlate (pure-Linux Phase 2.3: no Java, no KPPMainApp, no X11/blanket,
-# no stock powerd; uses standalone rossini-powerd + ROSSINI_EVDEV=1 direct /dev/fb0 & /dev/input/event1) on Basic 2024.
+# ourside.sh — Boot straight into CyberSlate (pure-Linux: no Java, no KPPMainApp, no X11/blanket, no stock
+# powerd, no stock wifid/cmd/tzd, and no Amazon telemetry/cloud daemons; uses standalone rossini-powerd,
+# rossini-netd, and ROSSINI_EVDEV=1 direct /dev/fb0 & /dev/input/event1) on Basic 2024.
 #
 #   ourside.sh on             install /etc/upstart/rossini-ourside.conf (replaces nothing of Amazon's; reversible)
 #   ourside.sh off            remove /etc/upstart/rossini-ourside.conf, clear arming flag, stop guard
-#   ourside.sh status         print installed/active/arming/powerd/x/guard status (exit 0 if installed, 1 if not)
+#   ourside.sh status         print installed/active/arming/powerd/netd/x/guard status (exit 0 if installed, 1 if not)
 #   ourside.sh boot [JOB]     Upstart `starting lab126_gui` / `starting framework` hook (MUST stay instant)
-#   ourside.sh launch         detached boot runner: stop x + stock powerd, start rossini-powerd + watch + Apps + guard
+#   ourside.sh launch         detached boot runner: stop Amazon UI/powerd/net/telemetry, start rossini-powerd/netd + Apps + guard
 #   ourside.sh guard          runtime heartbeat watchdog: relaunch on crash, fall back to stock Kindle on stall/loop
-#   ourside.sh kindle         start Amazon's Kindle UI on demand (stops rossini-powerd, starts stock powerd + x + lab126_gui)
-#   ourside.sh reclaim        stop Amazon's UI + x + stock powerd cleanly when returning from Settings › Kindle
+#   ourside.sh kindle         start Amazon's Kindle UI on demand (stops our daemons, restores stock net/deps/powerd/x/lab126_gui)
+#   ourside.sh reclaim        stop Amazon's UI/powerd/net/telemetry cleanly when returning from Settings › Kindle
+#   ourside.sh prune          stop idle Amazon telemetry/cloud/bloat jobs now (keeps Bluetooth and USB MTP untouched)
 #   ourside.sh watch-restart  restart detached `rossini watch` (used by deploy-rossini.sh while lab126_gui is stopped)
+#   ourside.sh powerd-restart restart standalone rossini-powerd preserving current frontlight
+#   ourside.sh netd-restart   restart standalone rossini-netd
 #   ourside.sh fallback [WHY] restore stock Amazon Kindle UI immediately
 #
 # Safety contract (boot-once failsafe):
@@ -147,7 +151,40 @@ use_pure_linux() {
 }
 
 use_pure_netd() {
-	[ -x "$DIR/bin/rossini-netd" ] && { [ "${ROSSINI_OURSIDE_NETD:-0}" = 1 ] || [ -f "$HOME_DIR/config/netd-boot" ]; }
+	[ "${ROSSINI_OURSIDE_PHASE1:-0}" != 1 ] && [ "${ROSSINI_OURSIDE_NETD:-1}" != 0 ] &&
+	[ ! -f "$HOME_DIR/config/netd-legacy" ] && [ -x "$DIR/bin/rossini-netd" ]
+}
+
+# Pure Amazon telemetry, cloud sync, DRM/policy, push messaging, and idle store/media jobs.
+# Never includes Bluetooth (btmanagerd/acsbtfd/audiomgrd/broadcastd/ipcservicemanager), USB MTP (volumd/mtp),
+# MT6631 firmware (wmt), or core IPC/OS daemons (dbus/lipcd/session_keeper/tee-supplicant/mdpd/syslog/cron).
+AMAZON_BLOAT_JOBS="minerva_service platformmetricsd minervaproxy minervad odot logmgr battstressd perfd acedropboxd rcm adm registrationd todo archive dpmd demd playermgr_limit playermgr appmgrd dynconfig ttsorchestrator integrity_listener ace_messaging_service ace_eventmgr fqc-log"
+# Subset needed by stock Xorg/KPPMainApp if Settings > Kindle is opened (dynconfig must precede x_prelaunch).
+STOCK_KINDLE_DEPS="dynconfig demd dpmd ace_eventmgr ace_messaging_service appmgrd playermgr playermgr_limit registrationd todo"
+
+stop_amazon_bloat() {
+	[ "${ROSSINI_OURSIDE_KEEP_BLOAT:-0}" = 1 ] && return 0
+	n=0
+	for j in $AMAZON_BLOAT_JOBS; do
+		if initctl status "$j" 2>/dev/null | grep -q 'start/'; then
+			initctl stop "$j" >>"$LOG" 2>&1 || true
+			n=$((n + 1))
+		fi
+	done
+	# demd runs under `su framework -c "exec demd"`, so stopping the job can leave the child running
+	if command -v pidof >/dev/null 2>&1; then
+		for p in $(pidof demd 2>/dev/null); do kill "$p" 2>/dev/null || true; done
+	fi
+	[ "$n" -gt 0 ] && note "bloat: stopped $n Amazon telemetry/cloud job(s)"
+	return 0
+}
+
+start_stock_kindle_deps() {
+	for j in $STOCK_KINDLE_DEPS; do
+		if initctl status "$j" 2>/dev/null | grep -q 'stop/'; then
+			initctl start "$j" >>"$LOG" 2>&1 || true
+		fi
+	done
 }
 
 netd_alive() {
@@ -405,6 +442,7 @@ restore_stock_stack() {
 	stop_kaf
 	stop_rossini_powerd
 	start_stock_net
+	start_stock_kindle_deps
 	[ -f "$WATCH_JOB" ] && stop_detached_watch
 	if initctl status powerd 2>/dev/null | grep -q 'stop/'; then
 		initctl start powerd >>"$LOG" 2>&1 || true
@@ -602,6 +640,7 @@ launch)
 	rm -f "$KINDLE_SIDE" "$CHOSEN"
 	note "launch: opening CyberSlate Apps"
 	/bin/sh "$DIR/launch.sh" apps checked >>"$LOG" 2>&1 || true
+	use_pure_linux && stop_amazon_bloat
 	set_ondemand
 	detach /bin/sh "$DIR/ourside.sh" guard
 	;;
@@ -711,7 +750,8 @@ reclaim)
 		fi
 		start_watch
 		/bin/sh "$DIR/launch.sh" apps checked >>"$LOG" 2>&1 || true
-		note "reclaim: Amazon UI + x + powerd stopped; pure-Linux rossini-powerd + evdev Apps + guard active"
+		stop_amazon_bloat
+		note "reclaim: Amazon UI + x + powerd + bloat stopped; pure-Linux daemons + evdev Apps + guard active"
 	else
 		start_kaf
 		start_watch
@@ -738,6 +778,10 @@ powerd-restart)
 netd-restart)
 	stop_rossini_netd
 	start_rossini_netd
+	;;
+
+prune)
+	stop_amazon_bloat
 	;;
 
 fallback)

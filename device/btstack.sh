@@ -27,11 +27,11 @@ ours() { p=$(cat $PIDF 2>/dev/null); [ -n "$p" ] && [ -d /proc/$p ] && grep -q b
 # hold (shell.c powerkey_take) and SSH's keep-awake, making the next power-button press put the Kindle to sleep.
 fd_restart() {
 	if [ -S /var/run/rossini-powerd.sock ]; then
-		restart acsbtfd > /dev/null 2>&1
+		restart acsbtfd > /dev/null 2>&1 || start acsbtfd > /dev/null 2>&1
 		return
 	fi
 	h=$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null)
-	restart acsbtfd > /dev/null 2>&1
+	restart acsbtfd > /dev/null 2>&1 || start acsbtfd > /dev/null 2>&1
 	[ "$h" = 1 ] && lipc-set-prop com.lab126.powerd preventScreenSaver 1
 }
 # Put acsbtfd back in step with btmanagerd. If acsbtfd starts after a headset has already reconnected (for example,
@@ -60,6 +60,8 @@ hfp_here() {
 		/var/tmp/rossini-hfp.state 2>/dev/null
 }
 in_step() {
+	# If acsbtfd stopped (e.g. normal exit 0 when btmanagerd restarted), bring it back first
+	status acsbtfd 2>/dev/null | grep -q 'start/running' || { start acsbtfd > /dev/null 2>&1; sleep 2; }
 	[ "$(lipc-get-prop $P BTstate 2>/dev/null)" = 2 ] && return 0
 	LOCK=/var/tmp/rossini-bt-step.lock
 	j=0
@@ -147,6 +149,9 @@ start)
 	# (the microphone stays), else Amazon's (one that keeps ending must not loop); acsbtfd is put in step either way
 	# (and its error file kept under 2 MB, looked at once in two minutes: whatever it writes there, /var stays free)
 	setsid sh -c "t0=\$(date +%s); n=0; while [ -d /proc/$(cat $PIDF) ]; do sleep 2; n=\$((n + 1))
+			if [ \$((n % 5)) = 0 ]; then
+				status acsbtfd 2>/dev/null | grep -q 'start/running' || start acsbtfd > /dev/null 2>&1
+			fi
 			if [ \$n -ge 60 ]; then n=0
 				[ \"\$(wc -c < /tmp/btmanagerd.err 2>/dev/null || echo 0)\" -gt 2000000 ] && : > /tmp/btmanagerd.err
 			fi; done

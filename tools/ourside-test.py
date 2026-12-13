@@ -45,30 +45,32 @@ def make_sandbox(td):
         "varlocal": f"{td}/var-local",
         "tmp": f"{td}/tmp",
         "events": f"{td}/events.log",
-        "lab_state": f"{td}/lab126_gui.state",
-        "fw_state": f"{td}/framework.state",
-        "x_state": f"{td}/x.state",
-        "pd_state": f"{td}/pd.state",
-        "wifid_state": f"{td}/wifid.state",
-        "cmd_state": f"{td}/cmd.state",
-        "tzd_state": f"{td}/tzd.state",
+        "states": f"{td}/states",
+        "lab_state": f"{td}/states/lab126_gui",
+        "fw_state": f"{td}/states/framework",
+        "x_state": f"{td}/states/x",
+        "pd_state": f"{td}/states/powerd",
+        "wifid_state": f"{td}/states/wifid",
+        "cmd_state": f"{td}/states/cmd",
+        "tzd_state": f"{td}/states/tzd",
         "powerd_state": f"{td}/powerd.state",
         "cpu_gov": f"{td}/scaling_governor",
         "mnt_fail": f"{td}/mntroot.fail",
     }
-    for k in ("bin", "dir", "home", "upstart", "varlocal", "tmp"):
+    for k in ("bin", "dir", "home", "upstart", "varlocal", "tmp", "states"):
         os.makedirs(sb[k], exist_ok=True)
     os.makedirs(f"{sb['dir']}/bin", exist_ok=True)
     shutil.copy2(OUR_SH, f"{sb['dir']}/ourside.sh")
     os.chmod(f"{sb['dir']}/ourside.sh", 0o755)
 
-    open(sb["lab_state"], "w").write("lab126_gui start/running, process 100\n")
-    open(sb["fw_state"], "w").write("framework start/running, process 101\n")
-    open(sb["x_state"], "w").write("x start/running, process 90\n")
-    open(sb["pd_state"], "w").write("powerd start/running, process 80\n")
-    open(sb["wifid_state"], "w").write("wifid start/running, process 70\n")
-    open(sb["cmd_state"], "w").write("cmd start/running, process 71\n")
-    open(sb["tzd_state"], "w").write("tzd start/running, process 72\n")
+    for j, pid in [
+        ("lab126_gui", 100), ("framework", 101), ("x", 90), ("powerd", 80),
+        ("wifid", 70), ("cmd", 71), ("tzd", 72),
+        ("minervad", 201), ("odot", 202), ("logmgr", 203), ("battstressd", 204),
+        ("dynconfig", 205), ("appmgrd", 206), ("registrationd", 207), ("todo", 208),
+        ("btmanagerd", 301), ("volumd", 302), ("mtp", 303), ("broadcastd", 304),
+    ]:
+        open(f"{sb['states']}/{j}", "w").write(f"{j} start/running, process {pid}\n")
     open(sb["powerd_state"], "w").write("active\n")
     open(sb["cpu_gov"], "w").write("performance\n")
 
@@ -78,73 +80,24 @@ echo "mntroot $*" >> "{sb['events']}"
 [ -f "{sb['mnt_fail']}" ] && [ "$1" = rw ] && exit 1
 exit 0
 """)
-    # Mock initctl (updates lab126_gui / framework state files realistically)
+    # Mock initctl (tracks per-job state files realistically)
     write_exec(f"{sb['bin']}/initctl", f"""#!/bin/sh
 echo "initctl $*" >> "{sb['events']}"
 cmd=$1
 shift
+ST="{sb['states']}"
 case "$cmd" in
 status)
-    case "$1" in
-    lab126_gui) cat "{sb['lab_state']}" ;;
-    framework) cat "{sb['fw_state']}" ;;
-    x) cat "{sb['x_state']}" ;;
-    powerd) cat "{sb['pd_state']}" ;;
-    wifid) cat "{sb['wifid_state']}" ;;
-    cmd) cat "{sb['cmd_state']}" ;;
-    tzd) cat "{sb['tzd_state']}" ;;
-    *) echo "$1 stop/waiting" ;;
-    esac
+    if [ -f "$ST/$1" ]; then cat "$ST/$1"; else echo "$1 stop/waiting"; fi
     ;;
 stop)
     [ "$1" = "--no-wait" ] || [ "$1" = "-n" ] && shift
-    case "$1" in
-    lab126_gui)
-        echo "lab126_gui stop/waiting" > "{sb['lab_state']}"
-        echo "framework stop/waiting" > "{sb['fw_state']}"
-        ;;
-    framework)
-        echo "framework stop/waiting" > "{sb['fw_state']}"
-        ;;
-    x)
-        echo "x stop/waiting" > "{sb['x_state']}"
-        ;;
-    powerd)
-        echo "powerd stop/waiting" > "{sb['pd_state']}"
-        ;;
-    wifid)
-        echo "wifid stop/waiting" > "{sb['wifid_state']}"
-        ;;
-    cmd)
-        echo "cmd stop/waiting" > "{sb['cmd_state']}"
-        ;;
-    tzd)
-        echo "tzd stop/waiting" > "{sb['tzd_state']}"
-        ;;
-    esac
+    echo "$1 stop/waiting" > "$ST/$1"
+    [ "$1" = "lab126_gui" ] && echo "framework stop/waiting" > "$ST/framework"
     ;;
 start)
-    case "$1" in
-    lab126_gui)
-        echo "lab126_gui start/running, process 200" > "{sb['lab_state']}"
-        echo "framework start/running, process 201" > "{sb['fw_state']}"
-        ;;
-    x)
-        echo "x start/running, process 190" > "{sb['x_state']}"
-        ;;
-    powerd)
-        echo "powerd start/running, process 180" > "{sb['pd_state']}"
-        ;;
-    wifid)
-        echo "wifid start/running, process 170" > "{sb['wifid_state']}"
-        ;;
-    cmd)
-        echo "cmd start/running, process 171" > "{sb['cmd_state']}"
-        ;;
-    tzd)
-        echo "tzd start/running, process 172" > "{sb['tzd_state']}"
-        ;;
-    esac
+    echo "$1 start/running, process 250" > "$ST/$1"
+    [ "$1" = "lab126_gui" ] && echo "framework start/running, process 251" > "$ST/framework"
     ;;
 reload-configuration)
     ;;
@@ -516,7 +469,7 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
             except Exception: pass
             kill_sandbox_bg(sb8)
 
-    # ---- 7. Pure-Linux network mode (ROSSINI_OURSIDE_NETD=1: stop wifid/wifis/cmd/tzd, run rossini-netd) --------
+    # ---- 7. Pure-Linux default netd + Amazon telemetry/bloat pruning (no ROSSINI_OURSIDE_NETD needed!) -----------
     netd_host = os.path.join(os.path.dirname(host), "rossini-netd-host")
     if os.path.exists(powerd_host) and os.path.exists(netd_host):
         sb9 = make_sandbox(f"{td}/sb-p3")
@@ -535,7 +488,6 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
         open(f"{sb9['tmp']}/ac", "w").write("0\n")
         open(f"{sb9['tmp']}/wmt", "w").write("0\n")
         sb9["env"].update({
-            "ROSSINI_OURSIDE_NETD": "1",
             "ROSSINI_POWERD_PID": f"{sb9['tmp']}/powerd.pid",
             "ROSSINI_POWERD_SOCK": p3_psock,
             "ROSSINI_POWERD_LOG": f"{sb9['tmp']}/powerd.log",
@@ -558,19 +510,28 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
         try:
             run_our(sb9, "boot", "lab126_gui", check_rc=True)
             p3_ok = wait_for(
-                lambda: os.path.exists(p3_psock) and os.path.exists(p3_nsock) and "launch.sh apps checked" in events_text(sb9),
+                lambda: os.path.exists(p3_psock) and os.path.exists(p3_nsock)
+                and "initctl stop minervad" in events_text(sb9) and "initctl stop registrationd" in events_text(sb9),
                 timeout=6.0,
             )
             ev9 = events_text(sb9)
-            check("7a. Pure-Linux net launch stops wifid, wifis, cmd & tzd and starts rossini-netd alongside rossini-powerd",
+            check("7a. Default pure-Linux launch stops wifid/wifis/cmd/tzd + starts rossini-netd alongside rossini-powerd",
                   p3_ok and "initctl stop wifid" in ev9 and "initctl stop wifis" in ev9
                   and "initctl stop cmd" in ev9 and "initctl stop tzd" in ev9, ev9)
+            check("7b. Launch prunes Amazon telemetry/cloud jobs while leaving BT (btmanagerd/broadcastd) and USB (volumd/mtp) untouched",
+                  "initctl stop minervad" in ev9 and "initctl stop odot" in ev9
+                  and "initctl stop dynconfig" in ev9 and "initctl stop appmgrd" in ev9
+                  and "initctl stop btmanagerd" not in ev9 and "initctl stop volumd" not in ev9
+                  and "initctl stop mtp" not in ev9 and "initctl stop broadcastd" not in ev9, ev9)
             clear_events(sb9)
             run_our(sb9, "kindle", check_rc=True)
             ev9k = events_text(sb9)
-            check("7b. Pure-Linux net kindle stops rossini-netd and restores stock cmd, wifid, tzd, powerd, x, lab126_gui",
+            dyn_i = ev9k.find("initctl start dynconfig")
+            x_i = ev9k.find("initctl start x")
+            check("7c. kindle stops rossini-netd and restores cmd/wifid/tzd, dynconfig (before x), appmgrd, powerd, x, lab126_gui",
                   not os.path.exists(p3_nsock) and "initctl start cmd" in ev9k
                   and "initctl start wifid" in ev9k and "initctl start tzd" in ev9k
+                  and "initctl start appmgrd" in ev9k and dyn_i >= 0 and x_i > dyn_i
                   and "initctl start lab126_gui" in ev9k, ev9k)
         finally:
             try: run_our(sb9, "kindle")
