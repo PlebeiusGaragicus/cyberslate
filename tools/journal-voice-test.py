@@ -24,6 +24,7 @@ got = {}
 class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if got.get("delay"): time.sleep(got["delay"])
         got["auth"], got["wav"] = self.headers.get("Authorization", ""), b"RIFF" in body and b"WAVE" in body
         out = b"It was low tide and the herons were out.\n"
         if b'name="response_format"' in body and b"\r\n\r\nndjson" in body:   # (times asked for: Parakeet's JSON, a word every 0.2 s)
@@ -185,6 +186,24 @@ check("… the recording is under the name Journal gave it, whole, and nothing i
       os.path.exists(wav) and os.path.getsize(wav) == 44 + 64000 and not os.path.exists(f"{s.home}/journal/.early.wav")
       and os.path.getsize(wav[:-4] + ".kindle.wav") == 44 + 64000 and not os.path.exists(f"{s.home}/journal/.early-copy.wav"))
 ok_shot = s.shot(f"{tmp}/after.png")
+# the headset's button pressed again while Journal stayed up finishing the first memo's transcription: reopening a
+# still-running app must honour its deep link (`goto record`) and take over the early press-recorder
+got["delay"] = 2.5
+s._line("headset 2"); time.sleep(1.8)
+s._line("headset 2"); time.sleep(0.8)   # (saved; Journal closed its sheet while transcribe is still in flight -> stays up)
+n_re = len(entries())
+take_before = s.logtext().count("record: taken over from the press")
+s._line("headset 2"); time.sleep(1.8)
+lt = s.logtext()
+check("reopened while staying up in background: headset button still opens voice memo and takes over the early recorder",
+      "opened again (it was still running, goto record)" in lt
+      and lt.count("record: taken over from the press") == take_before + 1
+      and "no app asked for it" not in lt
+      and len(entries()) == n_re + 1 and entries()[-1].get("rec") == 1)
+got["delay"] = 0
+s._line("headset 2"); time.sleep(2.5)
+h2 = entries()[-1] if os.path.exists(jf) else {}
+check("… and the second memo saves cleanly too", not h2.get("rec") and h2.get("secs") == 2.0 and not s.logged("CRASH"))
 print(s.logtext()[-2500:]) if not all(ok) else None
 s.close()
 # the same with no Wi-Fi: no card (there is no conversation to start): saved, said, back to what was in front
@@ -222,9 +241,9 @@ s._line("headset 2"); time.sleep(2.0)
 n1 = len(entries())
 s._line("powerkey 1 0 0 0"); time.sleep(3.0)
 h = entries()[-1]
-check("the power button while a memo records: it stops, saved (never thrown away), and the shortcuts come",
+check("the power button while a memo records: it stops, saved (never thrown away), without opening shortcuts",
       s.logged("power button: a recording is on: it stops, saved") and len(entries()) == n1 and not h.get("rec") and h.get("secs") == 2.0
-      and s.logged("power button: the menu") and not s.logged("CRASH"))
+      and not s.logged("power button: the menu") and not s.logged("CRASH"))
 print(s.logtext()[-2500:]) if not ok[-1] else None
 s.close()
 # the press with a recorder that fails at once (no headset for calls): Journal gets the fault to show, whichever came

@@ -778,6 +778,7 @@ static void handle_wpa_event(void) {
 		if (g_radio == RADIO_ON) set_state("READY");
 	} else if (!strncmp(msg, "CTRL-EVENT-SCAN-RESULTS", 23)) {
 		broadcast("scan_done");
+		if (g_radio == RADIO_ON && !strcmp(g_state, "PENDING")) wpa_sync_status();
 	} else if (!strncmp(msg, "CTRL-EVENT-ASSOC-REJECT", 23) ||
 	           !strncmp(msg, "CTRL-EVENT-SSID-TEMP-DISABLED", 29) ||
 	           strstr(msg, "4-Way Handshake failed") != NULL) {
@@ -1407,19 +1408,22 @@ int main(int argc, char **argv) {
 			wpa_poll_signal();
 		}
 
-		/* Periodic kernel IP check on real Linux wlan0 (catches external IP change or loss) */
-		if (g_radio == RADIO_ON && strcmp(cfg_wpa_bin, "none") != 0 && t - g_last_ip_chk_ms >= 3000.0) {
+		/* Periodic kernel IP check on real Linux wlan0 (and PENDING scan completion check) */
+		if (g_radio == RADIO_ON && t - g_last_ip_chk_ms >= 3000.0) {
 			g_last_ip_chk_ms = t;
-			char ip[32];
-			if (read_iface_ip(ip, sizeof(ip))) {
-				if (g_ssid[0] && (!g_ip[0] || strcmp(g_ip, ip) != 0)) {
-					set_ip(ip);
-					if (strcmp(g_state, "CONNECTED") != 0) set_state("CONNECTED");
+			if (!strcmp(g_state, "PENDING") && g_wpa_cmd_fd >= 0) wpa_sync_status();
+			if (strcmp(cfg_wpa_bin, "none") != 0) {
+				char ip[32];
+				if (read_iface_ip(ip, sizeof(ip))) {
+					if (g_ssid[0] && (!g_ip[0] || strcmp(g_ip, ip) != 0)) {
+						set_ip(ip);
+						if (strcmp(g_state, "CONNECTED") != 0) set_state("CONNECTED");
+					}
+				} else if (!strcmp(g_state, "CONNECTED") && g_ssid[0]) {
+					set_ip("");
+					set_state("CONNECTING");
+					if (g_dhcp_pid <= 0) start_dhcp();
 				}
-			} else if (!strcmp(g_state, "CONNECTED") && g_ssid[0]) {
-				set_ip("");
-				set_state("CONNECTING");
-				if (g_dhcp_pid <= 0) start_dhcp();
 			}
 		}
 

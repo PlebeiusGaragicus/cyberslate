@@ -1694,6 +1694,31 @@ void pa_wait(PyApp *a, unsigned frames0, double ms) {   /* its lines read here u
 		pa_poll(a);
 	}
 }
+static void append_goto(char **o, size_t *ol, size_t *oc, const char *goto_names) {
+	json_put(o, ol, oc, ",\"goto\":[", 9);
+	char names[200];
+	snprintf(names, sizeof(names), "%s", goto_names ? goto_names : "");
+	int k = 0;
+	for (char *s = names, *e; *s; s = e) {
+		e = strchr(s, '+');
+		if (e) *e++ = 0;
+		else e = s + strlen(s);
+		if (!*s) continue;
+		if (k++) json_put(o, ol, oc, ",", 1);
+		json_quote(o, ol, oc, s, strlen(s));
+	}
+	json_put(o, ol, oc, "]", 1);
+}
+static void send_show(PyApp *a, const char *goto_names) {
+	char *o = NULL, b[64];
+	size_t ol = 0, oc = 0;
+	snprintf(b, sizeof(b), "{\"ev\":\"show\",\"over\":%d", a->over);
+	json_put(&o, &ol, &oc, b, strlen(b));
+	append_goto(&o, &ol, &oc, goto_names);
+	json_put(&o, &ol, &oc, "}", 1);
+	if (o) pa_send_json(a, o);
+	free(o);
+}
 static void hello(PyApp *a, const char *goto_names) {
 	char *o = NULL, b[1400];
 	size_t ol = 0, oc = 0;
@@ -1705,22 +1730,12 @@ static void hello(PyApp *a, const char *goto_names) {
 		json_put(&o, &ol, &oc, m, strlen(m));
 	}
 	json_put(&o, &ol, &oc, ",\"data\":", 8), json_quote(&o, &ol, &oc, data, strlen(data));
-	snprintf(b, sizeof(b), ",\"preview\":%d,\"touchlog\":%d,\"kb_top\":%.3f,\"kb_keys\":%.3f,\"fb_w\":%d,\"fb_h\":%d,\"version\":\"%llx\",\"fallback\":%d,\"over\":%d,\"goto\":[",
+	snprintf(b, sizeof(b), ",\"preview\":%d,\"touchlog\":%d,\"kb_top\":%.3f,\"kb_keys\":%.3f,\"fb_w\":%d,\"fb_h\":%d,\"version\":\"%llx\",\"fallback\":%d,\"over\":%d",
 		 getenv("KAPPS_PREVIEW") || pa_sandboxed() ? 1 : 0, tlog_on ? 1 : 0, (double)KB_TOP, (double)KB_Y, W, H, a->ver, a->fallback, a->over);   /* (a check is a
 		  * preview too: nothing of it is done, so a call's screen shows its `preview` lines, not "Calling…" for ever) */
 	json_put(&o, &ol, &oc, b, strlen(b));
-	char names[200];
-	snprintf(names, sizeof(names), "%s", goto_names ? goto_names : "");
-	int k = 0;
-	for (char *s = names, *e; *s; s = e) {
-		e = strchr(s, '+');
-		if (e) *e++ = 0;
-		else e = s + strlen(s);
-		if (!*s) continue;
-		if (k++) json_put(&o, &ol, &oc, ",", 1);
-		json_quote(&o, &ol, &oc, s, strlen(s));
-	}
-	json_put(&o, &ol, &oc, "]}", 2);
+	append_goto(&o, &ol, &oc, goto_names);
+	json_put(&o, &ol, &oc, "}", 1);
 	if (o) pa_send_json(a, o);
 	free(o);
 }
@@ -2384,10 +2399,11 @@ static void pa_enter(PyApp *a) {
 	if (a->mode != PA_APP && pa_alive(a)) pa_stop(a, "opened: its background run stopped (the app syncs as it opens)");
 	a->mode = PA_APP;
 	if (a->state == PA_RUNNING && pa_alive(a)) {   /* (still up: closed while it worked) */
-		pa_log(a, "opened again (it was still running)");
+		pa_log(a, "opened again (it was still running%s%s)", g ? ", goto " : "", g ? g : "");
 		unsigned f0 = a->frames;
-		pa_send_json(a, "{\"ev\":\"show\"}");
+		send_show(a, g);
 		pa_wait(a, f0, PA_SYNC_MS * 2);
+		if (a->state != PA_RUNNING || !pa_alive(a)) pa_start(a, g);   /* (it exited on its own just as it was reopened) */
 	} else pa_start(a, g);
 	a->goto_first[0] = 0;
 }
@@ -2656,8 +2672,8 @@ void pyapp_push_at(Screen *s, const char *names) {   /* over whatever is in fron
 	}
 	snprintf(a->goto_first, sizeof(a->goto_first), "%s", names);
 	free(a->backdrop), a->backdrop = blur_take();   /* (what was in front, for a sheet over it) */
-	push(s);
 	a->over = 1;
+	push(s);
 }
 int pyapp_goto(const char *name) {
 	PyApp *a = pa_by_screen(top());

@@ -57,6 +57,7 @@ class MockWpaSupplicant:
         self.lock = threading.Lock()
         self.stop = False
         self.saved_count = 0
+        self.auto_connect = True
         self.scans = 0
         self.commands = []
 
@@ -224,7 +225,7 @@ class MockWpaSupplicant:
                 threading.Timer(0.03, lambda: self.push_event("CTRL-EVENT-DISCONNECTED bssid=aa:bb:cc:dd:ee:01 reason=3")).start()
                 return "OK\n"
             if cmd == "RECONNECT":
-                if self.networks:
+                if self.networks and self.auto_connect:
                     first = sorted(self.networks)[0]
                     self.wpa_state = "COMPLETED"
                     self.cur_ssid = self.networks[first]["ssid"]
@@ -517,6 +518,23 @@ try:
     check("7b. ap-resume 1 restarts STA and reconnects to saved Wi-Fi",
           d.cmd("ap-resume 1") == "ok ap-resumed" and d.wait_event("state CONNECTED", secs=3.0, start=e7) == "state CONNECTED",
           d.cmd("status"))
+
+    # 7c. PENDING -> READY transition on CTRL-EVENT-SCAN-RESULTS when no saved AP is in range
+    d.cmd("off")
+    d.wpa.auto_connect = False
+    d.wpa.wpa_state = "SCANNING"
+    d.wpa.cur_ssid = ""
+    e7c = len(d.events)
+    d.cmd("on")
+    ev_pend = d.wait_event("state PENDING", secs=2.0, start=e7c)
+    time.sleep(0.15)
+    d.wpa.wpa_state = "DISCONNECTED"
+    d.wpa.push_event("CTRL-EVENT-SCAN-RESULTS")
+    ev_ready = d.wait_event("state READY", secs=2.0, start=e7c)
+    d.wpa.auto_connect = True
+    check("7c. PENDING transitions to READY on CTRL-EVENT-SCAN-RESULTS when no saved AP is in range",
+          ev_pend == "state PENDING" and ev_ready == "state READY" and "state=READY" in d.cmd("status"),
+          f"pend={ev_pend} ready={ev_ready} st={d.cmd('status')}")
 finally:
     d.close()
 

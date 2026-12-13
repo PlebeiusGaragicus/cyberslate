@@ -1978,8 +1978,23 @@ class App:
             self.redraw(RD_FAST)
         elif ev == "show":
             self.visible, self._closing = True, False
-            if not self.stack: self.push(self.root)
-            else: self.top().resume()
+            if "over" in d: self.over = bool(d.get("over"))
+            fresh = not self.stack
+            if fresh and self.inbox_fn: self.inbox_fn(self)
+            gotos = d.get("goto", [])
+            if gotos:
+                if gotos[0].startswith("!"):
+                    while self.stack: self.stack.pop().leave()
+                elif not self.stack:
+                    self.push(self.root)
+                self.in_hello = fresh or gotos[0].startswith("!")
+                for name in gotos: self.goto(name.lstrip("!"))
+                self.in_hello = False
+                if not self.stack: self.push(self.root)
+            elif not self.stack:
+                self.push(self.root)
+            else:
+                self.top().resume()
             self.redraw(RD_FAST)
         elif ev == "close":
             if "text" in d: self.text = d["text"]   # (the editor's text as it closed: kept by the screens' leave)

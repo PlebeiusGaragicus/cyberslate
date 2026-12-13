@@ -680,13 +680,13 @@ static void bt_draw(void) {
 		}
 		vglyph_draw(&vg);
 		const char *s1 = call == C_STARTING ? "Calling…" : held ? "Hearing you"
-			       : show_think ? "Thinking…"
+			       : show_think ? ""
 			       : pt && pieces_out > 0 ? "Writing out…"
 			       : call == C_LISTENING ? (pt ? "Hold below to talk" : "Listening") : call == C_HEARING ? "Hearing you"
 			       : call == C_SPEAKING ? "Speaking" : "Ending…";
 		const char *pl = pt ? "Push to talk: On" : "Push to talk: Off";
 		double pw = text_w(SANS, 8.5, pl) + 36, ph = 44, px = DW - MARGIN - pw, py = sy + 1;
-		text_box(SEMI, 10, MARGIN, sy, px - MARGIN - 12, 44, LEFT, BLACK, s1);
+		if (s1[0]) text_box(SEMI, 10, MARGIN, sy, px - MARGIN - 12, 44, LEFT, BLACK, s1);
 		if (pt) round_rect(px, py, pw, ph, ph / 2, BLACK);
 		else round_frame(px, py, pw, ph, ph / 2, 2, BLACK);
 		text_box(SANS, 8.5, px, py, pw, ph, CENTRE, pt ? WHITE : BLACK, pl);
