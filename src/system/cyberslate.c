@@ -409,18 +409,18 @@ void rossini_close_app(void) {
 	while (depth() > 1) pop();
 	if (top() != &apps_screen) root_to_apps();
 }
-/* Full bottom-to-top swipe up (ui.c's ui_home): returns all the way to Apps from any depth, like an app's ✕.
- * Ignored on Apps itself and while the lock or unlock screen is up. */
+/* Top-down swipe from the top edge outside the control-center slot (ui.c's ui_home): returns all the way to Apps from
+ * any depth, like an app's ✕. Ignored on Apps itself and while the lock or unlock screen is up. */
 static int home_swipe(void) {
 	if (top() == &apps_screen || stack_has(&lock_screen) || stack_has(&unlock_screen)) return 0;
 	/* never leave while a voice memo is recording, so an accidental swipe cannot interrupt or hide an active
 	 * recording; only Stop, the headset button, or the power button ends it */
 	if (pyapp_sound_busy() & 1) {
-		logm("home: a swipe up from the bottom edge over %s: a recording is on, it goes on", top()->name);
+		logm("home: a swipe down from the top edge over %s: a recording is on, it goes on", top()->name);
 		toast_note("Recording in progress", "Stop recording to return to the home screen");
 		return 1;
 	}
-	logm("home: a swipe up from the bottom edge over %s", top()->name);
+	logm("home: a swipe down from the top edge over %s", top()->name);
 	rossini_close_app();
 	return 1;
 }

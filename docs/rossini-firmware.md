@@ -234,6 +234,9 @@ scanner's file-type table; memory limits.
 - `wifid` exposes `scanState` (`"Scanning"` vs `"idle"`). Sending `ensureConnection` while an `iwmtk` scan is in flight causes `iwmtk:Received error on genericScan socket` and ~20 s retry stalls.
 - `lipc-set-prop -s com.lab126.wifid cmDisconnect ''` disconnects Wi-Fi without toggling `wirelessEnable` (preserving Bluetooth). `wifid` `currentEssid` is a hash-array property (`echo '{}' | lipc-hash-prop com.lab126.wifid currentEssid`), while `wifid` `scan`/`cmDisconnect`, `cmd` `ensureConnection`, and `btfd` `BTenable`/`Disconnect`/`Unbond` are string properties (`-s`).
 
+**Combo-chip power daemon (`wmt_service`, `/etc/upstart/wmt.conf`):**
+- `wmt_service` sequences MediaTek CONNSYS (`mtk_wmtd`) power transitions for both `acsbtfd` and `wifim` via `wmt_cli`. When `powerd` enters `mem` suspend during `wmt_service`'s ~20 s `BLUETOOTH_OFF` → `STANDBY` (`STATE_INIT → STATE_IDLE`) transition, `state_init_to_idle` completes on resume right as `acsbtfd`'s `OnResume` sends `BLUETOOTH_ON`, leaving `wmt_service` wedged in `Pending to wait for wmt updating…`. Once wedged, both `wmt_cli bluetooth on` (BT refuses to turn on) and `wmt_cli wifi on` (`wifim` hits its 120 s `reboot_on_hang` timeout and `wifid` crashes/respawns) hang until `wmt_service` restarts or the Kindle reboots.
+
 ---
 
 ## 8. Graphics: how a tap becomes e-ink pixels

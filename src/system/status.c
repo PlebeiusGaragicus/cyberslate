@@ -4,7 +4,8 @@
  * Status box (STATUS_W): Wi-Fi, Bluetooth (with dots when linked), battery, SSH, and front-light bar.
  * Control center (status_screen, top overlay over blurred backdrop): front light (+ warmth where supported),
  * radio tiles (Bluetooth · Wi-Fi · Boondocking/SSH), Battery · Sync · Tickets, Today · To-do · Dream catcher,
- * headset battery/volume row, and last-played media row.
+ * and (when Bluetooth headphones are connected) the audio group at the bottom: Now Playing above the headset
+ * battery/volume row and ANC controls.
  */
 #include <dirent.h>
 #include <math.h>
@@ -288,9 +289,10 @@ static double head_h(void) {
 static int has_btns(void) { return status_btn_third.name || status_btn_wide.name; }
 static int has_row2(void) { return status_row2[0].name || status_row2[1].name || status_row2[2].name; }
 static int play_shown(void);
-/* Vertical row layout: status_btn_*, status_row2, (sync) | Battery, headset, play; status_batt_first puts (sync) |
- * Battery directly under the radio tiles instead. */
-enum { L_BTN, L_ROW2, L_BATT, L_HEAD, L_PLAY, L_END };
+/* Vertical row layout: status_btn_*, status_row2, (sync) | Battery, then the Bluetooth audio group at the bottom:
+ * play row above the headset row (+ ANC pills when supported). status_batt_first puts (sync) | Battery directly
+ * under the radio tiles instead. */
+enum { L_BTN, L_ROW2, L_BATT, L_PLAY, L_HEAD, L_END };
 static double lay(int k) {
 	double btn, row2, batt, play, head;
 	if (!status_batt_first) {
@@ -302,10 +304,9 @@ static double lay(int k) {
 		btn = batt + ROW_H + 4, row2 = btn + (has_btns() ? BTN_H + 8 : 0);
 		play = row2 + (has_row2() ? BTN_H + 8 : 0) + 4;
 	}
-	head = play;   /* (the headset's row over the play row) */
-	if (head_shown()) play += head_h() + 4;
-	double end = play - 4 + (play_shown() ? PLAY_H + 4 : 0) + 8;
-	return k == L_BTN ? btn : k == L_ROW2 ? row2 : k == L_BATT ? batt : k == L_HEAD ? head : k == L_PLAY ? play : end;
+	head = play + (play_shown() ? PLAY_H + 4 : 0);   /* (now playing above the headset row) */
+	double end = head - 4 + (head_shown() ? head_h() + 4 : 0) + 8;
+	return k == L_BTN ? btn : k == L_ROW2 ? row2 : k == L_BATT ? batt : k == L_PLAY ? play : k == L_HEAD ? head : end;
 }
 /* Cache status_play.state for 250 ms (invalidated on every tap via play_fresh) so repeated queries during one layout
  * and draw pass don't re-read config/lastplay 8–10 times. */
@@ -319,13 +320,14 @@ static int play_state(char *t, size_t tn, char *s, size_t sn) {
 	snprintf(t, tn, "%s", play_t), snprintf(s, sn, "%s", play_s);
 	return play_st;
 }
-static int play_shown(void) {   /* hide the media row when nothing is playing or resumable */
+static int play_shown(void) {   /* hide the media row when no Bluetooth audio is connected, or nothing is resumable */
+	if (status_head.shown ? !head_shown() : !bt_linked()) return 0;
 	char t[300], s[300];
 	return play_state(t, sizeof(t), s, sizeof(s)) != 0;
 }
 static double p_h(void) { return lay(L_END) - PY; }
 static int play_look(void) {   /* (the row's state and title, for look_now) */
-	if (!status_play.state) return 0;
+	if (!play_shown()) return 0;
 	char t[300], s[300];
 	int st = play_state(t, sizeof(t), s, sizeof(s)), h = st;
 	for (const char *c = t; *c; c++) h = h * 31 + (unsigned char)*c;
@@ -418,18 +420,23 @@ static void bd_spread(unsigned short *small, int bw, int bh, int fade, unsigned 
 		}
 	}
 }
-static Rect panel_rect(void);
-#define BD_SPARE (PLAY_H + 80)   /* (made from this far above the panel's foot: play/ANC rows may change while open) */
-static int bd_from(void) {   /* the first row of the backdrop made */
-	Rect p = rect_clamp(panel_rect()), s = drect(0, 0, DW, BD_SPARE);
-	return p.y + p.h - s.h;
+static double drawn_h, area_h;   /* panel height drawn last; area height to refresh (covers shrinking cleanly) */
+static int bd_y0;                /* first device row blurred in backdrop */
+static double base_h(void) { return lay(L_PLAY) + 4 - PY; }   /* shortest panel height (without BT audio rows) */
+static Rect panel_rect_h(double h) { return drect(PX - 2, PY - 2, PW + P_SH + 4, h + P_SH + 4); }   /* (with its shadow) */
+static Rect panel_rect(void) { return panel_rect_h(p_h()); }
+static int bd_from(void) {   /* start above the shortest panel's rounded corners so shrinking leaves no corner artefacts */
+	Rect p = rect_clamp(panel_rect_h(base_h())), m = drect(0, 0, DW, 40);
+	int y = p.y + p.h - m.h;
+	return y < 0 ? 0 : y;
 }
 static int bd_foot(void) { Rect p = rect_clamp(panel_rect()); return p.y + p.h; }   /* the first row under the panel */
 static int bd_make(void) {
 	double t0 = now_ms();
 	if (!backdrop) backdrop = malloc((size_t)W * H);
 	if (!backdrop || !bd_small) { bd_free(); return 0; }
-	bd_spread(bd_small, bd_w, bd_h, BLUR_FADE, backdrop, bd_from());
+	bd_y0 = bd_from();
+	bd_spread(bd_small, bd_w, bd_h, BLUR_FADE, backdrop, bd_y0);
 	bd_state = 2;
 	logm("status: backdrop made %.0f ms", now_ms() - t0);
 	return 1;
@@ -443,19 +450,20 @@ unsigned char *blur_backdrop(const unsigned char *src, size_t sstride, int src_i
 	free(small);
 	return out;
 }
-static Rect panel_rect(void) { return drect(PX - 2, PY - 2, PW + P_SH + 4, p_h() + P_SH + 4); }   /* (with its shadow) */
-static void backdrop_put(void) {   /* (under the panel only) */
-	int y0 = bd_foot() < bd_from() ? bd_from() : bd_foot();
+static void backdrop_put(int from_base) {   /* (from_base: restore from bd_y0 when the panel shrank) */
+	int y0 = from_base || bd_foot() < bd_y0 ? bd_y0 : bd_foot();
 	for (int y = y0; y < H; y++) memcpy(fb + (size_t)y * stride, backdrop + (size_t)y * W, W);
 }
 static void backdrop_around(void) {   /* the backdrop under the panel, and that refreshed (above and beside it: as it was) */
-	backdrop_put();
+	backdrop_put(0);
 	int y0 = bd_foot();
 	if (y0 < H) update((Rect){0, y0, W, H - y0}, WF_GL16, 0);
 }
-/* Opening and redraw_overlay refresh only the panel rect; the area below it updates separately in backdrop_around. */
+/* Opening and redraw_overlay refresh only the panel rect (expanded to cover any strip exposed when the panel shrinks);
+ * the area below it updates separately in backdrop_around. */
 static Rect c_area(void) {
-	return panel_rect();
+	double h = p_h();
+	return panel_rect_h(area_h > h ? area_h : h);
 }
 static int asking(void) { return wifi_ask_at > 0 && now_ms() - wifi_ask_at < 4000; }
 static Screen *wifi_own(const char **says);
@@ -571,8 +579,11 @@ static void batt_lines(char *t, size_t tn, char *sub, size_t sn, int narrow) {  
 static void c_draw(void) {
 	p_look = look_now();
 	double x = PX, y = PY, h = p_h();
+	int shrank = drawn_h > h + 0.5;
+	area_h = drawn_h > h ? drawn_h : h;
+	drawn_h = h;
 	if (bd_state == 0 && bd_sample()) bd_state = 1, status_screen.tick_ms = 30;   /* (the screen below, as it opens) */
-	else if (bd_state == 2) backdrop_put();
+	else if (bd_state == 2) backdrop_put(shrank);
 	round_rect(x + P_SH, y + P_SH, PW, h, 24, BLACK);   /* (a hard shadow: it pops) */
 	round_rect(x, y, PW, h, 24, WHITE);
 	round_frame(x, y, PW, h, 24, 4, BLACK);
@@ -743,33 +754,33 @@ static void c_draw(void) {
 		hot(HOT_P_BATT, bx, ry, x + PW - 4 - bx, ROW_H - 4, 16);
 		chevron(x + PW - 34, ry + ROW_H / 2);
 	}
+	if (play_shown()) {
+		/* ⏯ | the last played › (hidden when no Bluetooth audio is connected, or nothing is resumable) */
+		char pt[300], ps[300];
+		int pst = play_state(pt, sizeof(pt), ps, sizeof(ps));
+		double py = lay(L_PLAY), pcx = x + 62, pcy = py + PLAY_H / 2 - 2, pr = 32;
+		hline(x + 18, x + PW - 18, py - 4, 1.5, LIGHT);
+		double ptx = x + 128, ptw = x + PW - 60 - ptx;
+		disc(pcx, pcy, pr, BLACK);
+		if (pst == 1) fill_rect(pcx - 11, pcy - 13, 8, 26, WHITE), fill_rect(pcx + 3, pcy - 13, 8, 26, WHITE);   /* ⏸ */
+		else {
+			double tri[] = {pcx - 9, pcy - 15, pcx + 16, pcy, pcx - 9, pcy + 15};   /* ▶ */
+			polygon(tri, 3, WHITE);
+		}
+		hot_shape(HOT_P_PLAY, x + 4, py, 116, PLAY_H - 4, pcx - pr, pcy - pr, 2 * pr, 2 * pr, pr);
+		fill_rect(x + 126, py + 14, 1.5, PLAY_H - 28, LIGHT);
+		fit_text(pt, sizeof(pt), SEMI, 11.5, ptw);
+		fit_text(ps, sizeof(ps), SANS, 9.5, ptw);
+		text_box(SEMI, 11.5, ptx, py + 8, ptw, 44, LEFT, BLACK, pt);
+		text_box(SANS, 9.5, ptx, py + 48, ptw, 34, LEFT, DARK, ps);
+		hot(HOT_P_PLAYROW, x + 128, py, PW - 132, PLAY_H - 4, 16);
+		chevron(x + PW - 34, py + PLAY_H / 2);
+	}
 	if (head_shown()) {   /* the headset: its name, battery, microphone; its own volume; ANC pills when supported */
 		double hy = lay(L_HEAD);
 		hline(x + 18, x + PW - 18, hy - 4, 1.5, LIGHT);
 		status_head.draw(x + 18, hy, PW - 36, head_h() - 4, HOT_P_HEAD0);
 	}
-	if (!status_play.state) return;
-	/* ⏯ | the last played › (nothing played, or it played to its end: no row) */
-	char pt[300], ps[300];
-	int pst = play_state(pt, sizeof(pt), ps, sizeof(ps));
-	if (!pst) return;
-	double py = lay(L_PLAY), pcx = x + 62, pcy = py + PLAY_H / 2 - 2, pr = 32;
-	hline(x + 18, x + PW - 18, py - 4, 1.5, LIGHT);
-	double ptx = x + 128, ptw = x + PW - 60 - ptx;
-	disc(pcx, pcy, pr, BLACK);
-	if (pst == 1) fill_rect(pcx - 11, pcy - 13, 8, 26, WHITE), fill_rect(pcx + 3, pcy - 13, 8, 26, WHITE);   /* ⏸ */
-	else {
-		double tri[] = {pcx - 9, pcy - 15, pcx + 16, pcy, pcx - 9, pcy + 15};   /* ▶ */
-		polygon(tri, 3, WHITE);
-	}
-	hot_shape(HOT_P_PLAY, x + 4, py, 116, PLAY_H - 4, pcx - pr, pcy - pr, 2 * pr, 2 * pr, pr);
-	fill_rect(x + 126, py + 14, 1.5, PLAY_H - 28, LIGHT);
-	fit_text(pt, sizeof(pt), SEMI, 11.5, ptw);
-	fit_text(ps, sizeof(ps), SANS, 9.5, ptw);
-	text_box(SEMI, 11.5, ptx, py + 8, ptw, 44, LEFT, BLACK, pt);
-	text_box(SANS, 9.5, ptx, py + 48, ptw, 34, LEFT, DARK, ps);
-	hot(HOT_P_PLAYROW, x + 128, py, PW - 132, PLAY_H - 4, 16);
-	chevron(x + PW - 34, py + PLAY_H / 2);
 }
 static void ssh_done(int st, const char *out, void *ctx) {
 	(void)out, (void)ctx;
@@ -779,6 +790,7 @@ static void ssh_done(int st, const char *out, void *ctx) {
 }
 static void c_enter(void) {
 	bd_free();   /* (sampled at the first draw, from the screen below as it is now) */
+	drawn_h = 0, area_h = 0, bd_y0 = 0;
 	wifi_ask_at = 0;
 	/* Avoid blocking on lipc when opening the panel: dark mode is queried once, then read from the framebuffer's
 	 * inverted flag via panel_inverted (xfbink.c); front light and SSID are fetched in the background. */

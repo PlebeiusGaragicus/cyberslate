@@ -8,9 +8,9 @@
  * and the control center's row is drawn (status.c's status_head, set by cyberslate.c):
  *     (its picture)  NAME                          − ▁▂▃▅▆ +
  *                    Battery 80 %
- * A headset that doesn't tell its volume has no − +; when nothing is connected (or on Amazon's stack), the row still
- * shows grey headphones, "No headphones", and "Bluetooth is off" or "Not connected". The players' volume pill controls
- * this headset volume when available (player_ui.c: player_vol_*), falling back to software gain otherwise.
+ * A headset that doesn't tell its volume has no − +; when no Bluetooth audio device is connected, the row is hidden
+ * (together with the control center's Now Playing row). The players' volume pill controls this headset volume when
+ * available (player_ui.c: player_vol_*), falling back to software gain otherwise.
  *
  * Its events (the shell's watcher child, prog_watch_main → headset_watch_main: inotify on rossini-hfp's log, no
  * polling) come as `headset N` to headset_event: 1 something changed (redraw what shows it), 2 the headset's
@@ -147,9 +147,9 @@ void headset_event(int what) {
 }
 
 /* ---- the control center's row --------------------------------------------------------------------------------- */
-/* always shown in the control center; when disconnected it shows grey headphones and why */
-static int row_shown(void) { return 1; }
-static int row_on(void) { hs_read(); return hs_vol >= 0 || hs_batt >= 0 || hs_calls || (bt_state() == 2 && bt_name()[0]); }
+/* shown only when Bluetooth headphones/speaker are connected (A2DP or HFP); hidden as a group with Now Playing */
+static int row_on(void) { hs_read(); return hs_vol >= 0 || hs_batt >= 0 || hs_calls || bt_state() == 2; }
+static int row_shown(void) { return row_on(); }
 static double row_height(void) { return row_on() && hs_anc >= 0 ? 166.0 : 96.0; }
 /* Icon by Bluetooth device class: speaker for loudspeaker/portable/car/hi-fi, headphones with a boom mic when
  * connected for calls, plain headphones otherwise */
@@ -183,16 +183,10 @@ static void icon_speaker(double cx, double cy, double s, int g) {
 static int is_speaker(void) { return hs_kind == 5 || hs_kind == 7 || hs_kind == 8 || hs_kind == 10; }
 static void row_draw(double x, double y, double w, double h, int hot0) {
 	int on = row_on();
-	double top_h = on && hs_anc >= 0 ? 92.0 : h;
+	if (!on) return;
+	double top_h = hs_anc >= 0 ? 92.0 : h;
 	double cy = y + top_h / 2, tx = x + 86, vw = hs_vol >= 0 ? 300 : 0, tw = w - 86 - vw - (vw ? 16 : 0);
 	char name[96], sub[96] = "";
-	if (!on) {
-		icon_headphones(x + 40, cy - 2, 62, GRAY, 0);
-		hot_plain(hot0 + 2, x, y, w, h);
-		text_box(SEMI, 11.5, tx, y + 8, tw, 44, LEFT, DARK, "No headphones");
-		text_box(SANS, 9.5, tx, y + 48, tw, 34, LEFT, DARK, bt_state() == 0 ? "Bluetooth is off" : "Not connected");
-		return;
-	}
 	if (is_speaker()) icon_speaker(x + 40, cy - 2, 62, BLACK);
 	else icon_headphones(x + 40, cy - (hs_calls ? 6 : 2), 62, BLACK, hs_calls);
 	snprintf(name, sizeof(name), "%s", bt_name()[0] ? bt_name() : is_speaker() ? "Speaker" : "Headphones");

@@ -290,7 +290,7 @@ static void mk_enter(void) {   /* (the Mac's shots open it bare: the screenshot'
 	out_pts = demo, out_np = &dn, out_max = 4, on_done = NULL;
 }
 Screen markup_screen = {.name = "markup", .enter = mk_enter, .draw = mk_draw, .event = mk_event, .flush = mk_flush, .leave = mk_leave, .moves = 1,
-		       .no_home = 1};   /* (a stroke up from the bottom is ink, not Home) */
+		       .no_home = 1};   /* (a stroke from the top edge is ink, not Home) */
 
 void markup_open(const unsigned char *gray, int w, int h, int stride_, float *p, int *n, int max, void (*done)(void)) {
 	if (!gray || w < 1 || h < 1) return;

@@ -2836,7 +2836,7 @@ static void rz_leave(void) {
 	logm("listen: the sleep screen: over");
 }
 Screen reader_doze_screen = {.name = "listen_sleep", .enter = rz_enter, .leave = rz_leave, .draw = rz_draw, .event = rz_event,
-			     .tick = rz_tick, .tick_ms = 500};
+			     .tick = rz_tick, .tick_ms = 500, .no_home = 1};
 /* main.c's `powerkey` line while it's ours (reader_powerkey): the sleep screen from the player while the voice reads;
  * back from it, always; paused (a press just after the pause): the Kindle sleeps */
 void (*reader_powerkey)(int on);

@@ -470,7 +470,7 @@ static void lk_resume(void) {
 	if (woke_at > 0) woke_at = now_ms();
 }
 Screen lock_screen = {.name = "lock", .enter = lk_enter, .leave = lk_leave, .draw = lk_draw, .event = lk_event, .tick = lk_tick,
-		      .resume = lk_resume, .moves = 1, .no_home = 1};   /* (no_home: the lock is never left by a swipe up) */
+		      .resume = lk_resume, .moves = 1, .no_home = 1};   /* (no_home: the lock is never left by the Home swipe) */
 
 static void lock_to_top(const char *when) {   /* (a card pushed over the lock: closed, the lock on top again; never two locks) */
 	for (int n = depth(); lock_up && top() != &lock_screen && n > 1; n--) {

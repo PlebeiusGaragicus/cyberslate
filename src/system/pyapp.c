@@ -2026,7 +2026,11 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
 			segmented_pill((int)N(1), N(2), N(3), N(4), N(5), lab, NULL, n, (int)N(7));
 		} else if (!strcmp(op, "small_button")) small_button((int)N(1), N(2), N(3), N(4), N(5), S(6, s1) ? s1 : "", (int)N(7));
 		else if (!strcmp(op, "switch_pill")) switch_pill(N(1), N(2), (int)N(3), (int)N(4));
-		else if (!strcmp(op, "status_slot")) status_slot(N(1), N(2), N(3), N(4));   /* (the header's: Wi-Fi, BT, battery, light) */
+		else if (!strcmp(op, "status_slot")) {
+			double sx = N(1), sy = N(2), sw = N(3), sh = N(4);
+			status_slot(sx, sy, sw, sh);   /* (the header's: Wi-Fi, BT, battery, light) */
+			header_extra_mark(sx - 6, 0, DW - sx + 6, sy + sh + 10);
+		}
 		break;
 	case 'T':
 		if (!strcmp(op, "T_tabs")) {   /* ["T_tabs", hot0, [labels], sel] (text_tabs) */

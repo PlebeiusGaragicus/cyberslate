@@ -4,7 +4,7 @@
   python3 -I tools/lock-test.py [BUILD_DIR/rossini-host]     (default .build/rossini/rossini-host)
 
 rossini-host apps starts locked (ROSSINI_LOCK=1) in a copy of tools/shots-seed, in Apps mode. A tap, a short slide, a
-vertical swipe, a swipe up from the bottom edge (Home on other screens) and a slide that doesn't start on the knob must
+vertical swipe, a swipe down from the top edge (Home on other screens) and a slide that doesn't start on the knob must
 leave it locked; a full slide unlocks. Then power 1 arms
 it again, and a wake left untouched asks for sleep after 10 s (ROSSINI_PAUSE_SLEEP_CMD: a file here, not powerd); the
 power button's press over the lock sleeps it again (no shortcuts there).
@@ -64,7 +64,7 @@ drag((700, 10), (700, 100), (700, 250));                check("a swipe down from
 drag((400, 872), (400, 872));                           check("a tap on the track: locked", not logged("lock: unlocked"))
 drag((114, 872), (200, 872), (300, 872));               check("a short slide: locked", not logged("lock: unlocked"))
 drag((114, 872), (114, 700), (114, 500));               check("a vertical swipe: locked", not logged("lock: unlocked"))
-drag((379, 1015), (379, 600), (379, 120));              check("a full swipe up from the bottom edge (Home elsewhere): locked", not logged("lock: unlocked") and not logged("home: a swipe up"))
+drag((379, 30), (379, 200), (379, 400));                check("a swipe down from the top edge (Home elsewhere): locked", not logged("lock: unlocked") and not logged("home: a swipe down"))
 drag((600, 872), (700, 872), (740, 872));               check("a slide not from the knob: locked", not logged("lock: unlocked"))
 drag((114, 872), (250, 872), (400, 872), (550, 872), (660, 872)); check("a full slide: unlocked", logged("lock: unlocked"))
 out.write(f"{cs[0] + 5} power 1 0 0 0\n"), out.flush(), time.sleep(0.6)

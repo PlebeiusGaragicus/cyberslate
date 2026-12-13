@@ -199,7 +199,7 @@ struct Screen {
 	int deghost;                /* leaving flashes the screen black, then white (A2/GL16 frames leave ghosts) */
 	int blur;                   /* an overlay: the screen below blurred behind it (with ui_blur set) */
 	int fingers;                /* wants EV_FDOWN/EV_FMOVE/EV_FUP: each finger apart, two at once (set_fingers) */
-	int no_home;                /* a full swipe up from the bottom edge is its own, not Home (the lock, a canvas): ui_home */
+	int no_home;                /* a swipe down from the top edge is its own, not Home (the lock, player sleep, a canvas): ui_home */
 	int secure;                 /* trusted secret screen: blocks screenshots/sleep-capture, PR_SET_DUMPABLE=0, flashes on leave */
 };
 /* backdrop blur hook (NULL disables blur): returns malloc'd W × H bytes of SRC (STRIDE bytes/row) blurred and washed by FADE */
@@ -313,14 +313,15 @@ extern double header_extra_w;
 extern void (*header_extra_draw)(double x, double y, double w, double h);
 extern void (*header_extra_tap)(void);
 extern int (*header_extra_show)(void);   /* NULL = on every header; else only where it returns 1 */
-/* full-height swipe up from within HOME_EDGE_H of the bottom to within HOME_TOP_H of the top (shorter swipes behave
- * normally): routed to ui_home unless the top screen is an overlay or sets .no_home, or a keyboard is visible
- * (ui_kb_up). ui_home returns 1 if handled (0 passes the swipe to the screen). */
-#define HOME_EDGE_H 78.0   /* (~9 mm on the Basic: the watcher's edge over Amazon's UI, watch.c's BOTTOM_ZONE) */
-#define HOME_TOP_H 200.0   /* (the top fifth: lifted there; a scroll from the bottom stops short of it) */
+/* swipe down from within HOME_EDGE_H of the top edge (at least HOME_SWIPE_H down, outside the control-center slot):
+ * routed to ui_home unless the top screen is an overlay or sets .no_home, or a keyboard is visible (ui_kb_up).
+ * ui_home returns 1 if handled (0 passes the swipe to the screen). */
+#define HOME_EDGE_H 78.0    /* (~9 mm on the Basic: inside HEADER_H and strictly within HOT_HEADER_EXTRA's y range) */
+#define HOME_SWIPE_H 200.0  /* (~24 mm down: avoids sloppy header taps while staying comfortable one-handed) */
 extern int (*ui_home)(void);
 extern int ui_kb_up;
 Rect header_extra_rect(void);
+void header_extra_mark(double x, double y, double w, double h);   /* mark a custom control-center slot rect for this frame */
 /* optional second header slot, immediately left of header_extra (e.g. Calendar's sync icon) */
 enum { HOT_HEADER_EXTRA2 = 9004 };
 extern double header_extra2_w;

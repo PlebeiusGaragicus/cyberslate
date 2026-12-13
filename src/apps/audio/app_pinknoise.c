@@ -937,4 +937,4 @@ static void dz_leave(void) {
 	powerkey_sync_(0);
 	logm("pinknoise: the sleep screen: over");
 }
-Screen pn_doze_screen = {.name = "pn_doze", .enter = dz_enter, .leave = dz_leave, .draw = dz_draw, .event = dz_event};
+Screen pn_doze_screen = {.name = "pn_doze", .enter = dz_enter, .leave = dz_leave, .draw = dz_draw, .event = dz_event, .no_home = 1};

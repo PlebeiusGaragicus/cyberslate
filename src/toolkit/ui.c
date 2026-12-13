@@ -380,11 +380,14 @@ unsigned char *blur_take(void) { return ui_blur ? ui_blur(fb, (size_t)stride, in
 void blur_put(const unsigned char *b) {
 	for (int y = 0; b && y < H; y++) memcpy(fb + (size_t)y * stride, b + (size_t)y * W, (size_t)W);
 }
+static Screen *hex_owner;
+static double hex_x, hex_y, hex_w, hex_h;
 static void draw_stack(void) {
 	int base = sp - 1;
 	while (base > 0 && stack[base]->overlay) base--;
 	nhot = 0;
 	ui_kb_up = 0;   /* (kb_draw sets it again) */
+	hex_owner = NULL, hex_w = 0;
 	for (int i = base; i < sp; i++) {
 		drawing = stack[i];
 		clear_clip();
@@ -530,6 +533,10 @@ void (*header_extra2_draw)(double x, double y, double w, double h);
 void (*header_extra2_tap)(void);
 int (*header_extra2_show)(void);
 static double hx_x, hx_w, hx2_x, hx2_w, hr_x;   /* (design units) */
+void header_extra_mark(double x, double y, double w, double h) {
+	if (!drawing) return;
+	hex_owner = drawing, hex_x = x, hex_y = y, hex_w = w, hex_h = h;
+}
 Rect header_extra_rect(void) { return hx_w > 0 ? drect(hx_x, 8, hx_w, HEADER_H - 16) : (Rect){0, 0, 0, 0}; }
 Rect header_extra2_rect(void) { return hx2_w > 0 ? drect(hx2_x, 8, hx2_w, HEADER_H - 16) : (Rect){0, 0, 0, 0}; }
 double header_right_x(void) { return hr_x; }
@@ -1171,12 +1178,14 @@ static void handle_line(char *line) {
 	if (top() != t) return;   /* EV_UP already closed the screen this gesture belonged to */
 	/* a swipe down starting directly inside the header's control-center shortcut activates it (only on screens that
 	 * show the slot — not overlays, lock, or fullscreen book pages) */
-	if (e.dir == 'd' && header_extra_tap && hot_at(tx0, ty0) == HOT_HEADER_EXTRA) {
+	int in_cc = hot_at(tx0, ty0) == HOT_HEADER_EXTRA ||
+		    (hex_owner == t && hex_w > 0 && tx0 >= hex_x && tx0 <= hex_x + hex_w && ty0 >= hex_y && ty0 <= hex_y + hex_h);
+	if (e.dir == 'd' && header_extra_tap && in_cc) {
 		header_extra_tap();
 		return;
 	}
-	/* up from the bottom edge to the top: Home (ui.h's ui_home) */
-	if (e.dir == 'u' && ty0 > DH - HOME_EDGE_H && e.y < HOME_TOP_H && ui_home && !t->overlay && !t->no_home && !ui_kb_up && ui_home()) return;
+	/* down from the top edge (outside the control-center slot): Home (ui.h's ui_home) */
+	if (e.dir == 'd' && ty0 < HOME_EDGE_H && ddy >= HOME_SWIPE_H && ui_home && !t->overlay && !t->no_home && !ui_kb_up && ui_home()) return;
 	deliver(&e);
 }
 

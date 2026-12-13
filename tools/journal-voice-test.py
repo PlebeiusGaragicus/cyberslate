@@ -198,20 +198,20 @@ h = entries()[-1] if os.path.exists(jf) and len(entries()) == n0 + 1 else {}
 check("no Wi-Fi: saved with no card, Journal closed again", not h.get("rec") and h.get("secs") == 2.0 and s.logged("open toast")
       and s.logged("pyapp journal: ended") and not s.logged("CRASH"))
 print(s.logtext()[-2500:]) if not ok[-1] else None
-# stray gestures while a memo records must never cancel recording: a swipe right, the swipe up home, and a tap beside
+# stray gestures while a memo records must never cancel recording: a swipe right, the swipe down home, and a tap beside
 # the sheet leave it recording; the button again saves it
 s._line("headset 2"); time.sleep(2.0)
 n1 = len(entries())
 s.swipe(200, 500, 650, 500, 0.8)
 t0 = s.logtext().count("open toast")
-s.swipe(379, 1018, 379, 40, 0.4, steps=12)
+s.swipe(379, 30, 379, 400, 0.4, steps=10)
 if os.environ.get("SHOTS"): s.shot(os.environ["SHOTS"] + "/voice-swipe-up-note.png", wait=0.1)
-check("…the swipe up says so: Recording in progress (a note, its words whole)", s.logtext().count("open toast") == t0 + 1)
+check("…the swipe down says so: Recording in progress (a note, its words whole)", s.logtext().count("open toast") == t0 + 1)
 time.sleep(2.8)   # (past the note)
 s.tap(379, 990, 0.8)
 h = entries()[-1]
-check("a swipe right, the swipe up home, a tap beside it: still recording", h.get("rec") == 1 and len(entries()) == n1
-      and s.logged("a recording is on, it goes on") and not s.logged("home: a swipe up from the bottom edge over journal\n")
+check("a swipe right, the swipe down home, a tap beside it: still recording", h.get("rec") == 1 and len(entries()) == n1
+      and s.logged("a recording is on, it goes on") and not s.logged("home: a swipe down from the top edge over journal\n")
       and not s.logged("record: 2.0 s written\n" * 2))
 s._line("headset 2"); time.sleep(3.0)
 h = entries()[-1]

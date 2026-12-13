@@ -1644,7 +1644,7 @@ static void dz_leave(void) {
 	logm("audiobooks: the sleep screen: over");
 }
 Screen ab_doze_screen = {.name = "podcast_sleep", .enter = dz_enter, .leave = dz_leave, .draw = dz_draw, .event = dz_event,
-			 .tick = dz_tick, .tick_ms = 500};   /* (helper lines, sleep timer, and footer state changes) */
+			 .tick = dz_tick, .tick_ms = 500, .no_home = 1};   /* (helper lines, sleep timer, and footer state changes) */
 
 /* ---- Contents | Bookmarks ------------------------------------------------------------------------------------------- */
 #define C_TOP (HEADER_H + 100)
