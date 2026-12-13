@@ -126,7 +126,7 @@ RB="-Dfbink_open=rb_fbink_open -Dfbink_close=rb_fbink_close -Dfbink_init=rb_fbin
 RB=$(echo $RB)   # (one line)
 CYBERSLATE_FILES="
 	draw.c text.c sys.c cfg.c httpd.c helper.c keyboard.c editor.c dict.c json.c net.c pixcache.c rich.c icons.c image.c stb_impl.c qrcodegen.c settings.c jail.c svg.c
-	shell.c cyberslate.c x11.c stubs.c evdev_input.c powerd_cli.c app_apps.c tiles.c status.c statusrow.c light.c wifi.c wifi_need.c radio.c awake.c battlog.c
+	shell.c cyberslate.c x11.c stubs.c evdev_input.c powerd_cli.c netd_cli.c app_apps.c tiles.c status.c statusrow.c light.c wifi.c wifi_need.c radio.c awake.c battlog.c
 	ourside.c cover.c lockscreen.c sleepscreen.c powermenu.c screenshot.c markup.c datepick.c field.c
 	pyapp.c pyapp_media.c pyapp_net.c pyapp_check.c headset.c dictate.c vglyph.c call.c llm_core.c llm_stream.c voice.c piggyback.c piggyback_serve.c localsend_serve.c localsend.c ownnet.c transcript.c
 	vault.c vault_ui.c cashu_serve.c seeds_serve.c
@@ -153,6 +153,9 @@ if [ -n "$HOST" ]; then
 	fresh "$B/rossini-powerd-host" "$H/rossini_powerd.c" ||
 		cc -O1 -g -Wall -Wextra -o "$B/rossini-powerd-host" "$H/rossini_powerd.c"
 	ls -l "$B/rossini-powerd-host"
+	fresh "$B/rossini-netd-host" "$H/rossini_netd.c" ||
+		cc -O1 -g -Wall -Wextra -o "$B/rossini-netd-host" "$H/rossini_netd.c"
+	ls -l "$B/rossini-netd-host"
 	exit 0
 fi
 for f in $LINUX_ONLY; do SRCS="$SRCS $(w "$f")"; done
@@ -267,10 +270,14 @@ $GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o
 fresh "$ROOT/bin/rossini-duplex" "$H/rossini_duplex.c" "$H/playout.c" "$H/playout.h" "$H/mic_wave.c" "$H/mic_wave.h" "$H/sco_dict.c" "$H/sco_dict.h" "$H/sco_session.c" "$H/cvsd.c" "$H/msbc.c" "$L/sbc/libsbc.a" ||
 $GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$ROOT/bin/rossini-duplex" "$H/rossini_duplex.c" "$H/playout.c" "$H/mic_wave.c" "$H/sco_dict.c" "$H/sco_session.c" "$H/cvsd.c" "$H/msbc.c" \
 	"$L/sbc/libsbc.a" -lpthread -lm -ldl
-# standalone pure-Linux power daemon (Phase 2.2: static musl, zero Amazon/glibc deps)
+# standalone pure-Linux power daemon (static musl, zero Amazon/glibc deps)
 fresh "$ROOT/bin/rossini-powerd" "$H/rossini_powerd.c" ||
 $CC -static -O2 -s -Wall -Wextra -o "$ROOT/bin/rossini-powerd" "$H/rossini_powerd.c"
 ls -l "$ROOT/bin/rossini-powerd"
+# standalone pure-Linux Wi-Fi, DHCP & clock daemon (static musl, zero Amazon/glibc deps)
+fresh "$ROOT/bin/rossini-netd" "$H/rossini_netd.c" ||
+$CC -static -O2 -s -Wall -Wextra -o "$ROOT/bin/rossini-netd" "$H/rossini_netd.c"
+ls -l "$ROOT/bin/rossini-netd"
 # the framework's one answer powerd needs, with Amazon's UI down
 fresh "$ROOT/bin/rossini-kaf" "$H/rossini_kaf.c" ||
 $GCC -O2 -s -Wall -Wextra $HINC -o "$ROOT/bin/rossini-kaf" "$H/rossini_kaf.c" -ldl

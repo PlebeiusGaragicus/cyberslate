@@ -20,6 +20,7 @@
 #include <time.h>
 
 #include "apps.h"
+#include "rossini.h"
 
 #define PORT 2222
 #define MAX_SECS 7200   /* ssh.sh's auto-stop */
@@ -117,6 +118,15 @@ static void got_radio(int st, const char *out, void *ctx) {
 }
 static void ask_radio(void) {
 	if (radio_busy) return;
+	if (netd_active()) {
+		int r = -1;
+		if (netd_status(&r, NULL, 0, NULL, NULL, 0, NULL, 0) == 0) {
+			char b[8];
+			snprintf(b, sizeof(b), "%d\n", r);
+			got_radio(0, b, NULL);
+			return;
+		}
+	}
 	radio_busy = 1;
 	spawn("lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null", got_radio, NULL);
 }
@@ -238,7 +248,10 @@ static void event(const Ev *e) {
 		return;
 	}
 	if (e->type == EV_TAP && e->hot == HOT_WIFI && !wifi_working) {
-		if (radio == 0) {
+		if (netd_active()) {
+			logm("ssh: wifi %s (rossini-netd)", radio == 0 ? "on" : "ensure");
+			netd_cmd(radio == 0 ? "on" : "ensure", NULL, 0);
+		} else if (radio == 0) {
 			logm("ssh: wirelessEnable 1");
 			lipc_set_bg("com.lab126.cmd", "wirelessEnable", "1");
 		} else {

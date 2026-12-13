@@ -49,6 +49,9 @@ def make_sandbox(td):
         "fw_state": f"{td}/framework.state",
         "x_state": f"{td}/x.state",
         "pd_state": f"{td}/pd.state",
+        "wifid_state": f"{td}/wifid.state",
+        "cmd_state": f"{td}/cmd.state",
+        "tzd_state": f"{td}/tzd.state",
         "powerd_state": f"{td}/powerd.state",
         "cpu_gov": f"{td}/scaling_governor",
         "mnt_fail": f"{td}/mntroot.fail",
@@ -63,6 +66,9 @@ def make_sandbox(td):
     open(sb["fw_state"], "w").write("framework start/running, process 101\n")
     open(sb["x_state"], "w").write("x start/running, process 90\n")
     open(sb["pd_state"], "w").write("powerd start/running, process 80\n")
+    open(sb["wifid_state"], "w").write("wifid start/running, process 70\n")
+    open(sb["cmd_state"], "w").write("cmd start/running, process 71\n")
+    open(sb["tzd_state"], "w").write("tzd start/running, process 72\n")
     open(sb["powerd_state"], "w").write("active\n")
     open(sb["cpu_gov"], "w").write("performance\n")
 
@@ -84,6 +90,9 @@ status)
     framework) cat "{sb['fw_state']}" ;;
     x) cat "{sb['x_state']}" ;;
     powerd) cat "{sb['pd_state']}" ;;
+    wifid) cat "{sb['wifid_state']}" ;;
+    cmd) cat "{sb['cmd_state']}" ;;
+    tzd) cat "{sb['tzd_state']}" ;;
     *) echo "$1 stop/waiting" ;;
     esac
     ;;
@@ -103,6 +112,15 @@ stop)
     powerd)
         echo "powerd stop/waiting" > "{sb['pd_state']}"
         ;;
+    wifid)
+        echo "wifid stop/waiting" > "{sb['wifid_state']}"
+        ;;
+    cmd)
+        echo "cmd stop/waiting" > "{sb['cmd_state']}"
+        ;;
+    tzd)
+        echo "tzd stop/waiting" > "{sb['tzd_state']}"
+        ;;
     esac
     ;;
 start)
@@ -116,6 +134,15 @@ start)
         ;;
     powerd)
         echo "powerd start/running, process 180" > "{sb['pd_state']}"
+        ;;
+    wifid)
+        echo "wifid start/running, process 170" > "{sb['wifid_state']}"
+        ;;
+    cmd)
+        echo "cmd start/running, process 171" > "{sb['cmd_state']}"
+        ;;
+    tzd)
+        echo "tzd start/running, process 172" > "{sb['tzd_state']}"
         ;;
     esac
     ;;
@@ -488,6 +515,67 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
             try: run_our(sb8, "kindle")
             except Exception: pass
             kill_sandbox_bg(sb8)
+
+    # ---- 7. Pure-Linux network mode (ROSSINI_OURSIDE_NETD=1: stop wifid/wifis/cmd/tzd, run rossini-netd) --------
+    netd_host = os.path.join(os.path.dirname(host), "rossini-netd-host")
+    if os.path.exists(powerd_host) and os.path.exists(netd_host):
+        sb9 = make_sandbox(f"{td}/sb-p3")
+        shutil.copy2(powerd_host, f"{sb9['dir']}/bin/rossini-powerd")
+        shutil.copy2(netd_host, f"{sb9['dir']}/bin/rossini-netd")
+        os.chmod(f"{sb9['dir']}/bin/rossini-powerd", 0o755)
+        os.chmod(f"{sb9['dir']}/bin/rossini-netd", 0o755)
+        p3_psock = f"{sb9['tmp']}/powerd.sock"
+        p3_nsock = f"{sb9['tmp']}/netd.sock"
+        p3_bat = f"{sb9['tmp']}/bat"
+        os.makedirs(p3_bat, exist_ok=True)
+        open(f"{sb9['tmp']}/fl", "w").write("0\n")
+        open(f"{p3_bat}/capacity", "w").write("80\n")
+        open(f"{p3_bat}/voltage_now", "w").write("3900000\n")
+        open(f"{p3_bat}/status", "w").write("Discharging\n")
+        open(f"{sb9['tmp']}/ac", "w").write("0\n")
+        open(f"{sb9['tmp']}/wmt", "w").write("0\n")
+        sb9["env"].update({
+            "ROSSINI_OURSIDE_NETD": "1",
+            "ROSSINI_POWERD_PID": f"{sb9['tmp']}/powerd.pid",
+            "ROSSINI_POWERD_SOCK": p3_psock,
+            "ROSSINI_POWERD_LOG": f"{sb9['tmp']}/powerd.log",
+            "ROSSINI_POWERD_FL_SYSFS": f"{sb9['tmp']}/fl",
+            "ROSSINI_POWERD_BAT_DIR": p3_bat,
+            "ROSSINI_POWERD_AC_ONLINE": f"{sb9['tmp']}/ac",
+            "ROSSINI_POWERD_PWRKEY": "/dev/null",
+            "ROSSINI_POWERD_NO_NETLINK": "1",
+            "ROSSINI_NETD_PID": f"{sb9['tmp']}/netd.pid",
+            "ROSSINI_NETD_SOCK": p3_nsock,
+            "ROSSINI_NETD_LOG": f"{sb9['tmp']}/netd.log",
+            "ROSSINI_NETD_WPA_CONF": f"{sb9['tmp']}/wpa.conf",
+            "ROSSINI_NETD_WPA_CTRL_DIR": f"{sb9['tmp']}/wpactrl",
+            "ROSSINI_NETD_WMT_DEV": f"{sb9['tmp']}/wmt",
+            "ROSSINI_NETD_WPA_BIN": "none",
+            "ROSSINI_NETD_DHCP_CMD": "none",
+            "ROSSINI_NETD_FLUSH_CMD": "true",
+            "ROSSINI_NETD_INIT_OFF": "1",
+        })
+        try:
+            run_our(sb9, "boot", "lab126_gui", check_rc=True)
+            p3_ok = wait_for(
+                lambda: os.path.exists(p3_psock) and os.path.exists(p3_nsock) and "launch.sh apps checked" in events_text(sb9),
+                timeout=6.0,
+            )
+            ev9 = events_text(sb9)
+            check("7a. Pure-Linux net launch stops wifid, wifis, cmd & tzd and starts rossini-netd alongside rossini-powerd",
+                  p3_ok and "initctl stop wifid" in ev9 and "initctl stop wifis" in ev9
+                  and "initctl stop cmd" in ev9 and "initctl stop tzd" in ev9, ev9)
+            clear_events(sb9)
+            run_our(sb9, "kindle", check_rc=True)
+            ev9k = events_text(sb9)
+            check("7b. Pure-Linux net kindle stops rossini-netd and restores stock cmd, wifid, tzd, powerd, x, lab126_gui",
+                  not os.path.exists(p3_nsock) and "initctl start cmd" in ev9k
+                  and "initctl start wifid" in ev9k and "initctl start tzd" in ev9k
+                  and "initctl start lab126_gui" in ev9k, ev9k)
+        finally:
+            try: run_our(sb9, "kindle")
+            except Exception: pass
+            kill_sandbox_bg(sb9)
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

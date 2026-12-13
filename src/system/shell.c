@@ -259,7 +259,12 @@ static void radios_off(const char *why) {
 	get_power_state(st, sizeof(st));
 	if (!strcmp(st, "active")) return;   /* (awake after all: power 0 is on its way) */
 	radio_cut = 1;
-	run_bg("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null");
+	if (netd_active()) {
+		netd_cmd("off", NULL, 0);
+		if (radio_bt > 0) run_bg("lipc-set-prop -s com.lab126.btfd BTenable 0:6 2>/dev/null");
+	} else {
+		run_bg("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null");
+	}
 	logm("sleep: Wi-Fi off%s (%s)", radio_bt > 0 ? ", Bluetooth with it" : "", why);
 }
 static void radio_tick(void) {   /* (ui_tick_hook) the 100 s, if the countdown hasn't come first */
@@ -346,7 +351,11 @@ void on_power(const char *what, int value) {
 			if (prog_sleeping) prog_sleeping();   /* (Bitchit: the wallet, whatever was open) */
 			lock_arm();   /* (lockscreen.c: what the wake shows) */
 			rb_hold_refresh = 1, rb_held = 0;   /* (xfbink.c: nothing of ours over the sleep screen) */
-			radio_wifi = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1);
+			if (netd_active()) {
+				if (netd_status(&radio_wifi, NULL, 0, NULL, NULL, 0, NULL, 0) != 0) radio_wifi = -1;
+			} else {
+				radio_wifi = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1);
+			}
 			radio_bt = lipc_get_int("com.lab126.btfd", "BTstate", -1);
 			radio_cut = 0;
 			radio_off_at = radio_wifi == 1 ? now_ms() + RADIO_OFF_MS : 0;
@@ -373,13 +382,19 @@ void on_power(const char *what, int value) {
 				radio_cut = 0;
 			}
 			if (radio_cut) {
-				char cmd[440];
-				snprintf(cmd, sizeof(cmd),
-					 "lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null; if [ %d -gt 0 ]; then i=0; while [ $i -lt 8 ]; do sleep 1; i=$((i+1)); "
-					 "s=$(lipc-get-prop -i com.lab126.btfd BTstate 2>/dev/null); [ -n \"$s\" ] && [ \"$s\" != 0 ] && exit 0; [ $i = 3 ] && "
-					 "lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null; done; fi",
-					 bt_mode_held() ? 0 : radio_bt);
-				run_bg(cmd);
+				if (netd_active()) {
+					netd_cmd("on", NULL, 0);
+					if (!bt_mode_held() && radio_bt > 0)
+						run_bg("lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null");
+				} else {
+					char cmd[440];
+					snprintf(cmd, sizeof(cmd),
+						 "lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null; if [ %d -gt 0 ]; then i=0; while [ $i -lt 8 ]; do sleep 1; i=$((i+1)); "
+						 "s=$(lipc-get-prop -i com.lab126.btfd BTstate 2>/dev/null); [ -n \"$s\" ] && [ \"$s\" != 0 ] && exit 0; [ $i = 3 ] && "
+						 "lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null; done; fi",
+						 bt_mode_held() ? 0 : radio_bt);
+					run_bg(cmd);
+				}
 			}
 			wifi_woke();   /* refresh radio/cmState after sleep and allow reconnect recovery if disconnected */
 			logm("power 0: awake; %s", radio_cut ? (radio_bt > 0 ? "Wi-Fi and Bluetooth back on" : "Wi-Fi back on")
@@ -713,11 +728,109 @@ static int radio_code(const char *l) {
 	if (!strncmp(l, "BTstateChanged ", 15)) return 400 + atoi(l + 15) % 100;
 	return -1;
 }
+static int netd_event_code(const char *l) {
+	if (!strncmp(l, "event radio ", 12)) return 100 + (atoi(l + 12) ? 1 : 0);
+	if (!strncmp(l, "event signal ", 13)) return 200 + atoi(l + 13) % 100;
+	if (!strncmp(l, "event state ", 12)) return 300 + wifi_cm_code(l + 12);
+	return -1;
+}
+static void radio_tell(int k) {
+	if (k < 0) return;
+	fifo_tell("%ld radio %d 0 0 0\n", boot_cs(), k);
+}
+static void radio_main_netd(int nfd) {
+	int bt_fd = -1;
+	pid_t bt_w = -1;
+#ifdef __linux__
+	int p[2];
+	if (pipe(p) == 0) {
+		pid_t me = getpid();
+		bt_w = fork();
+		if (bt_w == 0) {
+			prctl(PR_SET_PDEATHSIG, SIGTERM);
+			if (getppid() != me) _exit(0);
+			dup2(p[1], 1);
+			close(p[0]), close(p[1]);
+			execlp("lipc-wait-event", "lipc-wait-event", "-m", "com.lab126.btfd", "BTstateChanged", (char *)NULL);
+			_exit(127);
+		}
+		close(p[1]);
+		if (bt_w > 0) bt_fd = p[0];
+		else close(p[0]);
+	}
+#endif
+	char nbuf[1024], bbuf[512];
+	size_t nlen = 0, blen = 0;
+	for (;;) {
+		if (getppid() != main_pid) break;
+		if (nfd < 0 && netd_active()) nfd = netd_subscribe_fd();
+		fd_set rfds;
+		FD_ZERO(&rfds);
+		int maxfd = -1;
+		if (nfd >= 0) {
+			FD_SET(nfd, &rfds);
+			maxfd = nfd;
+		}
+		if (bt_fd >= 0) {
+			FD_SET(bt_fd, &rfds);
+			if (bt_fd > maxfd) maxfd = bt_fd;
+		}
+		struct timeval tv = {0, 500000};
+		int sr = select(maxfd + 1, &rfds, NULL, NULL, &tv);
+		if (sr < 0) { if (errno == EINTR) continue; break; }
+		if (sr == 0) continue;
+		if (nfd >= 0 && FD_ISSET(nfd, &rfds)) {
+			ssize_t n = read(nfd, nbuf + nlen, sizeof(nbuf) - 1 - nlen);
+			if (n <= 0) { close(nfd); nfd = -1; nlen = 0; }
+			else {
+				nlen += (size_t)n;
+				nbuf[nlen] = 0;
+				char *s = nbuf, *nl;
+				while ((nl = strchr(s, '\n')) != NULL) {
+					*nl = 0;
+					if (nl > s && nl[-1] == '\r') nl[-1] = 0;
+					radio_tell(netd_event_code(s));
+					s = nl + 1;
+				}
+				size_t rem = strlen(s);
+				if (rem >= sizeof(nbuf) - 1) rem = 0;
+				if (rem > 0) memmove(nbuf, s, rem);
+				nlen = rem;
+			}
+		}
+		if (bt_fd >= 0 && FD_ISSET(bt_fd, &rfds)) {
+			ssize_t n = read(bt_fd, bbuf + blen, sizeof(bbuf) - 1 - blen);
+			if (n <= 0) { close(bt_fd); bt_fd = -1; }
+			else {
+				blen += (size_t)n;
+				bbuf[blen] = 0;
+				char *s = bbuf, *nl;
+				while ((nl = strchr(s, '\n')) != NULL) {
+					*nl = 0;
+					radio_tell(radio_code(s));
+					s = nl + 1;
+				}
+				size_t rem = strlen(s);
+				if (rem >= sizeof(bbuf) - 1) rem = 0;
+				if (rem > 0) memmove(bbuf, s, rem);
+				blen = rem;
+			}
+		}
+	}
+	if (nfd >= 0) close(nfd);
+	if (bt_fd >= 0) close(bt_fd);
+	if (bt_w > 0) kill(bt_w, SIGTERM);
+	_exit(0);
+}
 static void radio_main(void) {
 	static const char *const W[3][2] = {{"com.lab126.cmd", "wirelessEnableChanged"},
 					    {"com.lab126.wifid", "cmStateChange,signalStrength"},
 					    {"com.lab126.btfd", "BTstateChanged"}};
 	child_setup();
+	if (netd_active()) {
+		int nfd = netd_subscribe_fd();
+		if (nfd >= 0) radio_main_netd(nfd);
+	}
 	int p[2];
 	if (pipe(p) < 0) _exit(1);
 	pid_t me = getpid(), w[3];
@@ -1408,7 +1521,7 @@ int main(int argc, char **argv) {
 	ourside_entered();   /* (one of ours is up: our side, until it closes on purpose) */
 	secrets_move_all();  /* (cfg.h: keys off the USB storage, /var/local/rossini) */
 	if (children || (evdev_child && powerd_active())) power_pid = start(power_main);
-	if (children) radio_pid = start(radio_main), wifi_events = bt_events = 1;   /* (the radios' changes, told: no polling) */
+	if (children || (evdev_child && netd_active())) radio_pid = start(radio_main), wifi_events = 1, bt_events = children;   /* (the radios' changes, told: no polling) */
 	uhid_allow();
 	hw_keyboard = hwkbd_present();   /* (the first screen laid out without the on-screen keyboard; its `kbd 1` agrees) */
 	if (children) kbd_pid = start(kbd_main);

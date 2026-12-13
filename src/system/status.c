@@ -493,6 +493,13 @@ static void got_ssid(int st, const char *out, void *ctx) {
 static void ssid_ask(void) {
 	if (ssid_asking) return;
 	ssid_at = now_ms();
+	if (netd_active()) {
+		char n[96] = "";
+		if (netd_status(NULL, NULL, 0, NULL, n, sizeof(n), NULL, 0) == 0) {
+			got_ssid(0, n, NULL);
+			return;
+		}
+	}
 	ssid_asking = spawn("n=$(wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p'); [ -n \"$n\" ] || "
 			    "n=$(echo '{}' | lipc-hash-prop com.lab126.wifid currentEssid 2>/dev/null | sed -n 's/^[[:space:]]*essid = \"\\(.*\\)\"$/\\1/p' | head -n 1); "
 			    "echo \"$n\"", got_ssid, NULL) >= 0;
@@ -867,7 +874,7 @@ static void c_event(const Ev *e) {
 	if (h == HOT_P_WIFI) {
 		int ws = wifi_state(), b = bt_state();
 		if (ws == 0 || ws == 3) wifi_tap();   /* (on; no internet: checks again) */
-		else if (wifi_off_keeps_bt) {   /* (the CyberSlate: one tap; held off, its needs told) */
+		else if (wifi_off_keeps_bt || netd_active()) {   /* (the CyberSlate / rossini-netd: one tap; Bluetooth untouched) */
 			wifi_off("the control center");
 			if (wifi_user_switch) wifi_user_switch(0);
 		}

@@ -13,6 +13,7 @@
 
 #include "apps.h"
 #include "icons.h"
+#include "rossini.h"
 
 static struct { int radio, signal_ok; char state[32], signal[16], profiles[8], ssid[96], ip[32]; } w, shown;
 static int busy, have, working;
@@ -50,8 +51,17 @@ static void got(int st, const char *out, void *ctx) {
 }
 static void ask(void) {
 	if (busy) return;
-	busy = 1;
 	asked_at = now_ms();
+	if (netd_active()) {
+		int r = 0, sig = 0;
+		char st[32] = "", ssid[96] = "", b[256];
+		if (netd_status(&r, st, sizeof(st), &sig, ssid, sizeof(ssid), NULL, 0) == 0) {
+			snprintf(b, sizeof(b), "%d\n%s\n%d/5\n\n%s\n", r, st, sig, ssid);
+			got(0, b, NULL);
+			return;
+		}
+	}
+	busy = 1;
 	/* the SSID: wpa_cli, else wifid's currentEssid (hash-array property) */
 	spawn("for p in 'cmd wirelessEnable -i' 'wifid cmState -s' 'wifid signalStrength -s' 'wifid profileCount -i'; do"
 	      " set -- $p; echo \"$(lipc-get-prop $3 com.lab126.$1 $2 2>/dev/null)\"; done;"
@@ -120,14 +130,23 @@ static void event(const Ev *e) {
 	}
 	if (e->hot == HOT_RADIO && have) {
 		const char *v = w.radio ? "0" : "1";
-		logm("wifi: wirelessEnable %s", v);
-		lipc_set_bg("com.lab126.cmd", "wirelessEnable", v);
+		if (netd_active()) {
+			logm("wifi: %s (rossini-netd)", w.radio ? "off" : "on");
+			netd_cmd(w.radio ? "off" : "on", NULL, 0);
+		} else {
+			logm("wifi: wirelessEnable %s", v);
+			lipc_set_bg("com.lab126.cmd", "wirelessEnable", v);
+		}
 		working = 1, working_since = now_ms();
 		redraw(RD_FAST);
 	} else if (e->hot == HOT_RECONNECT) {
 		logm("wifi: reconnect");
-		run_bg(w.radio ? "lipc-set-prop -s com.lab126.wifid cmDisconnect '' 2>/dev/null; sleep 1; lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>/dev/null"
-			       : "lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null; sleep 2; lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>/dev/null");
+		if (netd_active()) {
+			netd_cmd("reconnect", NULL, 0);
+		} else {
+			run_bg(w.radio ? "lipc-set-prop -s com.lab126.wifid cmDisconnect '' 2>/dev/null; sleep 1; lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>/dev/null"
+				       : "lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null; sleep 2; lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>/dev/null");
+		}
 		working = 1, working_since = now_ms();
 		redraw(RD_FAST);
 	}

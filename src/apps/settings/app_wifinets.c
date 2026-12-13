@@ -160,13 +160,24 @@ static void got(int st, const char *out, void *ctx) {
 }
 static void ask(void) {
 	if (busy) return;
-	busy = 1, asked_at = now_ms();
+	asked_at = now_ms();
+	if (netd_active()) {
+		static char buf[16384];
+		if (netd_dump(buf, sizeof(buf)) == 0) {
+			got(0, buf, NULL);
+			return;
+		}
+	}
+	busy = 1;
 	spawn(ASK, got, NULL);
 }
 static void scan(void) {
 	scanned_at = now_ms();
 	if (joining[0] || !strcmp(cm, "CONNECTING") || !strcmp(cm, "PENDING")) return;
-	if (radio || !have) lipc_set_str_bg("com.lab126.wifid", "scan", "");
+	if (radio || !have) {
+		if (netd_active()) netd_cmd("scan", NULL, 0);
+		else lipc_set_str_bg("com.lab126.wifid", "scan", "");
+	}
 	working_until = now_ms() + 10000;
 }
 
@@ -184,18 +195,23 @@ static void join(const Net *n) {   /* a saved network, by its number (as Amazon'
 	char cmd[560];
 	if (held_say()) return;
 	if (wifi_user_switch) wifi_user_switch(1);   /* explicit manual turn-on: clears hold-off and registers a temporary need */
-	/* Turn radio on only if off (waiting briefly for wifid to leave NA), wait for any in-flight scan to finish
-	 * so ensureConnection does not collide with iwmtk's genericScan socket, then join the saved profile by netid. */
-	snprintf(cmd, sizeof(cmd),
-		 "%si=0; while [ $i -lt 5 ]; do s=$(lipc-get-prop -s com.lab126.wifid scanState 2>/dev/null); "
-		 "[ \"$s\" = Scanning ] || [ \"$s\" = scanning ] || break; sleep 1; i=$((i + 1)); done; "
-		 "lipc-set-prop -s com.lab126.cmd ensureConnection \"wifi:%d\"",
-		 !radio ? "lipc-set-prop -i com.lab126.cmd wirelessEnable 1; "
-			  "i=0; while [ $i -lt 4 ]; do c=$(lipc-get-prop -s com.lab126.wifid cmState 2>/dev/null); "
-			  "[ -n \"$c\" ] && [ \"$c\" != NA ] && break; sleep 1; i=$((i + 1)); done; "
-			: "",
-		 n->netid);
-	run_bg(cmd);
+	if (netd_active()) {
+		snprintf(cmd, sizeof(cmd), "join %d", n->netid);
+		netd_cmd(cmd, NULL, 0);
+	} else {
+		/* Turn radio on only if off (waiting briefly for wifid to leave NA), wait for any in-flight scan to finish
+		 * so ensureConnection does not collide with iwmtk's genericScan socket, then join the saved profile by netid. */
+		snprintf(cmd, sizeof(cmd),
+			 "%si=0; while [ $i -lt 5 ]; do s=$(lipc-get-prop -s com.lab126.wifid scanState 2>/dev/null); "
+			 "[ \"$s\" = Scanning ] || [ \"$s\" = scanning ] || break; sleep 1; i=$((i + 1)); done; "
+			 "lipc-set-prop -s com.lab126.cmd ensureConnection \"wifi:%d\"",
+			 !radio ? "lipc-set-prop -i com.lab126.cmd wirelessEnable 1; "
+				  "i=0; while [ $i -lt 4 ]; do c=$(lipc-get-prop -s com.lab126.wifid cmState 2>/dev/null); "
+				  "[ -n \"$c\" ] && [ \"$c\" != NA ] && break; sleep 1; i=$((i + 1)); done; "
+				: "",
+			 n->netid);
+		run_bg(cmd);
+	}
 	snprintf(joining, sizeof(joining), "%s", n->name);
 	joining_at = now_ms(), working_until = now_ms() + 30000, join_ip = 0;
 	wifi_note_joining(1);
@@ -206,11 +222,16 @@ static void reconnect(const Net *n) {   /* disconnect and re-join without toggli
 	if (held_say()) return;
 	logm("wifi: reconnect %s (netid %d)", n->name, n->netid);
 	if (wifi_user_switch) wifi_user_switch(1);
-	snprintf(cmd, sizeof(cmd),
-		 "lipc-set-prop -s com.lab126.wifid cmDisconnect '' 2>/dev/null; sleep 1; "
-		 "lipc-set-prop -s com.lab126.cmd ensureConnection \"wifi:%d\"",
-		 n->netid);
-	run_bg(cmd);
+	if (netd_active()) {
+		snprintf(cmd, sizeof(cmd), "reconnect %d", n->netid);
+		netd_cmd(cmd, NULL, 0);
+	} else {
+		snprintf(cmd, sizeof(cmd),
+			 "lipc-set-prop -s com.lab126.wifid cmDisconnect '' 2>/dev/null; sleep 1; "
+			 "lipc-set-prop -s com.lab126.cmd ensureConnection \"wifi:%d\"",
+			 n->netid);
+		run_bg(cmd);
+	}
 	snprintf(joining, sizeof(joining), "%s", n->name);
 	joining_at = now_ms(), working_until = now_ms() + 25000, join_ip = 0;
 	wifi_note_joining(1);
@@ -228,6 +249,29 @@ static void hash_str(char *o, size_t n, const char *v) {   /* "V" for lipc's has
 static char new_name[72];
 /* a network not saved: its profile made (PSK NULL or "": open), then joined (got(): by its netid once listed) */
 static void create(const char *name, const char *psk) {
+	if (held_say()) return;
+	if (netd_active()) {
+		char p[1300], body[320], cmd[1400], rep[128];
+		snprintf(body, sizeof(body), "%s\n%d\n%s\n", name, (psk && *psk) ? 1 : 0, (psk && *psk) ? psk : "");
+		secret_path(p, sizeof(p), "wifi-new");
+		int ok = write_file(p, body) == 0;
+		memset(body, 0, sizeof(body));
+		if (!ok) { logm("wifi: couldn't write the new network's file"); return; }
+		chmod(p, 0600);
+		if (wifi_user_switch) wifi_user_switch(1);
+		snprintf(cmd, sizeof(cmd), "add-file %s", p);
+		if (netd_cmd(cmd, rep, sizeof(rep)) == 0) {
+			snprintf(joining, sizeof(joining), "%s", name);
+			joining_at = now_ms(), working_until = now_ms() + 30000, join_ip = 0;
+			wifi_note_joining(1);
+			logm("wifi: added & joining %s via rossini-netd (%s)", name, psk && *psk ? "a password" : "open");
+		} else {
+			unlink(p);
+			snprintf(note, sizeof(note), "%s wasn't saved: check its password", name), note_at = now_ms();
+			logm("wifi: rossini-netd refused %s (%s)", name, rep);
+		}
+		return;
+	}
 	char p[1300], h[600], e[200], k[400] = "", cmd[1500], q[1300];
 	hash_str(e, sizeof(e), name);
 	if (psk && *psk) hash_str(k, sizeof(k), psk);
@@ -408,7 +452,8 @@ static void radio_tap(void) {
 	} else {
 		if (held_say()) return;
 		if (wifi_user_switch) wifi_user_switch(1);
-		logm("wifi: wirelessEnable 1"), lipc_set_bg("com.lab126.cmd", "wirelessEnable", "1");
+		if (netd_active()) logm("wifi: on (rossini-netd)"), netd_cmd("on", NULL, 0);
+		else logm("wifi: wirelessEnable 1"), lipc_set_bg("com.lab126.cmd", "wirelessEnable", "1");
 	}
 	radio = !radio, joining[0] = 0, working_until = now_ms() + 15000;
 	wifi_note_joining(0);
@@ -498,7 +543,7 @@ static void net_draw(void) {
 	y = info_row(y, "Status", st);
 	y = info_row(y, "Signal", sg);
 	y = info_row(y, "Security", security(nt)[0] ? security(nt) : "\xe2\x80\x94");
-	y = info_row(y, "Joins by itself", "When in range (wifid's choice)");
+	y = info_row(y, "Joins by itself", netd_active() ? "When in range" : "When in range (wifid's choice)");
 	y += 30;
 	button(HOT_NJOIN, MARGIN, y, DW - 2 * MARGIN, 84, on ? "Reconnect" : jn ? "Joining\xe2\x80\xa6" : "Join", !on && nt->inrange);
 	y += 104;
@@ -514,8 +559,13 @@ static void forget_yes(void *ctx) {
 	Net *nt = page_net_now();
 	if (!nt) return;
 	char cmd[120];
-	snprintf(cmd, sizeof(cmd), "lipc-set-prop -i com.lab126.wifid deleteProfile %d", nt->netid);
-	run_bg(cmd);
+	if (netd_active()) {
+		snprintf(cmd, sizeof(cmd), "forget %d", nt->netid);
+		netd_cmd(cmd, NULL, 0);
+	} else {
+		snprintf(cmd, sizeof(cmd), "lipc-set-prop -i com.lab126.wifid deleteProfile %d", nt->netid);
+		run_bg(cmd);
+	}
 	logm("wifi: forgot %s (netid %d)", nt->name, nt->netid);
 	int i = (int)(nt - saved);
 	memmove(&saved[i], &saved[i + 1], sizeof(Net) * (size_t)(nsaved - i - 1)), nsaved--;

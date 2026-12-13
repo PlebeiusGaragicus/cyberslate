@@ -49,13 +49,13 @@ K() { "$ROOT/tools/kssh" "$HOST" -o ConnectTimeout=10 -o BatchMode=yes "$@"; }
 
 manifest() {
 	for f in rossini rossini-tts rossini-play rossini-noise rossini-tone rossini-bt rossini-bitchat; do echo "bin/$f rossini/bin/$f r"; done
-	for f in rossini-mic rossini-call rossini-duplex rossini-hfp.so rossini-kaf rossini-powerd; do echo "bin/$f rossini/bin/$f p"; done
+	for f in rossini-mic rossini-call rossini-duplex rossini-hfp.so rossini-kaf rossini-powerd rossini-netd; do echo "bin/$f rossini/bin/$f p"; done
 	[ -f bin/rossini_sco.ko ] && echo "bin/rossini_sco.ko rossini/bin/rossini_sco.ko p"
 	[ -f bin/hostapd ] && echo "bin/hostapd rossini/bin/hostapd p"
 	[ -f bin/rossini-vault ] && echo "bin/rossini-vault rossini/bin/rossini-vault p"
 	echo "device/btstack.sh rossini/btstack.sh p"
 	echo "device/launch.sh rossini/launch.sh r"
-	for f in autostart.sh ourside.sh cmds.sh bt-keyboard.sh storytime-sync.sh hostnet.sh transcribe.sh; do echo "device/$f rossini/$f p"; done
+	for f in autostart.sh ourside.sh dhcp.sh netd-migrate.sh cmds.sh bt-keyboard.sh storytime-sync.sh hostnet.sh transcribe.sh; do echo "device/$f rossini/$f p"; done
 	for f in device/icons/*.png; do case "$f" in */ssh.png) ;; *) echo "$f rossini/icons/${f##*/} p" ;; esac; done
 	for f in device/fonts/*; do echo "$f rossini/fonts/${f##*/} p"; done
 	for f in device/dict/en.txt device/dict/LICENSE.txt; do echo "$f rossini/dict/${f##*/} p"; done
@@ -208,6 +208,9 @@ done
 sync
 if grep -q '^rossini/bin/rossini-powerd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-powerd.sock ] && [ -x $D/ourside.sh ]; then
 	sh $D/ourside.sh powerd-restart >> $L 2>&1
+fi
+if grep -q '^rossini/bin/rossini-netd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-netd.sock ] && [ -x $D/ourside.sh ]; then
+	sh $D/ourside.sh netd-restart >> $L 2>&1
 fi
 if [ "$RESTART" = 1 ]; then
 	if initctl status lab126_gui 2>/dev/null | grep -q stop/ && [ -x $D/ourside.sh ]; then

@@ -40,6 +40,7 @@
 #include <unistd.h>
 
 #include "ui.h"
+#include "rossini.h"
 
 enum { W_OFF, W_SEARCHING, W_ON, W_NOINET };
 static int state = W_SEARCHING, radio = -1, radio_busy, want_on;   /* radio: wirelessEnable, -1 unknown */
@@ -180,7 +181,8 @@ static int ensure_now(const char *why) {
 	if (t - ensure_at < scale_ms(ENSURE_GAP_MS)) return 0;
 	ensure_at = t, working_since = t;
 	logm("wifi: ensure (%s; cm=%s)", why, cm[0] ? cm : "?");
-	lipc_set_str_bg("com.lab126.cmd", "ensureConnection", "wifi");
+	if (netd_active()) netd_cmd("ensure", NULL, 0);
+	else lipc_set_str_bg("com.lab126.cmd", "ensureConnection", "wifi");
 	state = W_SEARCHING;
 	repaint();
 	if (wifi_changed) wifi_changed();
@@ -190,7 +192,8 @@ static void turn_on(const char *why) {
 	const char *h = wifi_mode_held();
 	if (h) { logm("wifi: on asked (%s): %s holds Wi-Fi off", why, h); return; }
 	logm("wifi: on (%s)", why);
-	lipc_set_bg("com.lab126.cmd", "wirelessEnable", "1");
+	if (netd_active()) netd_cmd("on", NULL, 0);
+	else lipc_set_bg("com.lab126.cmd", "wirelessEnable", "1");
 	radio = 1, working_since = now_ms(), disc_since = now_ms(), ensure_tries = 0, state = W_SEARCHING, turned_on = 1, cm[0] = 0;
 	repaint();
 	if (wifi_changed) wifi_changed();
@@ -217,7 +220,17 @@ static void got_radio(int st, const char *out, void *ctx) {   /* wirelessEnable 
 }
 static void ask_radio(void) {
 	if (radio_busy) return;
-	radio_busy = 1, asked_at = now_ms();
+	asked_at = now_ms();
+	if (!getenv("WIFI_RADIO") && netd_active()) {
+		int r = -1, sig = 0;
+		char st[24] = "", b[96];
+		if (netd_status(&r, st, sizeof(st), &sig, NULL, 0, NULL, 0) == 0) {
+			snprintf(b, sizeof(b), "%d\n%s\n%d/5\n", r, st, sig);
+			got_radio(0, b, NULL);
+			return;
+		}
+	}
+	radio_busy = 1;
 	spawn(env_or("WIFI_RADIO", RADIO_DEFAULT), got_radio, NULL);
 }
 static void proven(int ok) {   /* remembered for the next of our apps to open (a new process) */
@@ -384,14 +397,16 @@ void wifi_off_later(void) {
 		logm("wifi: left as it was (we didn't turn it on)");
 		return;
 	}
-	char cmd[800];
+	char cmd[900];
 	snprintf(cmd, sizeof(cmd),
 		 "sleep 2; i=0; while [ $i -lt 45 ] && { pidof curl >/dev/null || "
 		 "{ k=$(cat /var/run/wnkit.pid 2>/dev/null) && [ -n \"$k\" ] && [ -d /proc/$k ]; }; }; do sleep 1; i=$((i + 1)); done; "
 		 "for f in /tmp/rossini-app.pid /var/run/kssh.pid; do p=$(cat $f 2>/dev/null); "
 		 "[ -n \"$p\" ] && [ \"$p\" != %d ] && kill -0 \"$p\" 2>/dev/null && exit 0; done; "
-		 "lipc-set-prop com.lab126.cmd wirelessEnable 0",
-		 (int)getpid());
+		 "%s",
+		 (int)getpid(),
+		 netd_active() ? "/mnt/us/rossini/bin/rossini-netd --cmd off 2>/dev/null"
+			       : "lipc-set-prop com.lab126.cmd wirelessEnable 0");
 	logm("wifi: off in 2 s (closing), once curl and wnkit are done, unless SSH or another of our apps is up by then");
 	run_bg(cmd);
 }
@@ -402,6 +417,14 @@ void wifi_off_later(void) {
 int wifi_off_keeps_bt;
 void wifi_off(const char *why) {
 	turned_on = 0, working_since = 0, disc_since = 0, ensure_tries = ENSURE_MAX;   /* (suppress ensure while shutting down) */
+	if (netd_active()) {
+		/* Under rossini-netd, Wi-Fi powers down independently of Bluetooth (no airplane-mode bounce needed). */
+		logm("wifi: off (%s; via rossini-netd, Bluetooth untouched)", why);
+		netd_cmd("off", NULL, 0);
+		radio = 0, cm[0] = 0;
+		refresh_state();
+		return;
+	}
 	if (bt_mode_held()) {   /* (No emissions: Bluetooth stays down with it) */
 		logm("wifi: off (%s); Bluetooth held off too (%s)", why, bt_mode_held());
 		run_bg("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null");

@@ -43,6 +43,9 @@ int powerd_active(void);
 int powerd_cmd(const char *cmd, char *reply, size_t n);
 int powerd_state(char *out, size_t n);
 int powerd_subscribe_fd(void);
+int netd_active(void);
+int netd_cmd(const char *cmd, char *reply, size_t n);
+int netd_status(int *radio, char *state, size_t sn, int *sig, char *ssid, size_t ssidn, char *ip, size_t ipn);
 void sleepd_start(const char *self);
 void ourside_wake(void);   /* (ourside.c) */
 int sleepscreen_save(const unsigned char *px, int w, int h, int stride);
@@ -336,6 +339,25 @@ static void ssh_on_wake(void) {
  * connected; SEEN logs wifid state transitions. (CyberSlate's sleep-sync uses its own copy in cyberslate.c.) */
 #define WAKE_WIFI_S 100
 int sleep_wifi_up(int *was, char *seen, size_t sn) {
+	if (netd_active()) {
+		*was = -1;
+		netd_status(was, NULL, 0, NULL, NULL, 0, NULL, 0);
+		if (*was == 0 && wifi_mode_held()) { logm("sleep: no Wi-Fi for the sync: %s holds it off", wifi_mode_held()); return 0; }
+		if (*was == 0) netd_cmd("on", NULL, 0);
+		char cm[32] = "";
+		if (sn) seen[0] = 0;
+		for (int i = 0; i < WAKE_WIFI_S * 2; i++) {
+			char was_cm[32];
+			snprintf(was_cm, sizeof(was_cm), "%s", cm);
+			netd_status(NULL, cm, sizeof(cm), NULL, NULL, 0, NULL, 0);
+			if (strcmp(cm, was_cm) && strlen(seen) + strlen(cm) + 12 < sn)
+				snprintf(seen + strlen(seen), sn - strlen(seen), "%s%s@%d", *seen ? " " : "", cm, i / 2);
+			if (!strcmp(cm, "CONNECTED")) return 1;
+			if (i == 0 || i == 20) netd_cmd("ensure", NULL, 0);
+			usleep(500000);
+		}
+		return 0;
+	}
 	*was = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1);
 	if (*was == 0 && wifi_mode_held()) { logm("sleep: no Wi-Fi for the sync: %s holds it off", wifi_mode_held()); return 0; }
 	if (*was == 0 && system("lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null") != 0) {}
@@ -354,7 +376,9 @@ int sleep_wifi_up(int *was, char *seen, size_t sn) {
 	return 0;
 }
 void sleep_wifi_done(int was) {   /* Wi-Fi off again, only if the sync turned it on */
-	if (was == 0 && system("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null") != 0) {}
+	if (was != 0) return;
+	if (netd_active()) { netd_cmd("off", NULL, 0); return; }
+	if (system("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null") != 0) {}
 }
 
 #define SYNCING "/tmp/rossini-sleep-syncing"   /* a wake's sync under way (sleepd_loop defers the suspend) */

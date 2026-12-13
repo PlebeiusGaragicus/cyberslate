@@ -41,6 +41,9 @@ KAF_PID=${ROSSINI_KAF_PID:-/tmp/rossini-kaf.pid}
 POWERD_PID=${ROSSINI_POWERD_PID:-/tmp/rossini-powerd.pid}
 POWERD_SOCK=${ROSSINI_POWERD_SOCK:-/var/run/rossini-powerd.sock}
 POWERD_LOG=${ROSSINI_POWERD_LOG:-$HOME_DIR/logs/rossini-powerd.txt}
+NETD_PID=${ROSSINI_NETD_PID:-/tmp/rossini-netd.pid}
+NETD_SOCK=${ROSSINI_NETD_SOCK:-/var/run/rossini-netd.sock}
+NETD_LOG=${ROSSINI_NETD_LOG:-$HOME_DIR/logs/netd.txt}
 APP_PID=${ROSSINI_APP_PID:-/tmp/rossini-app.pid}
 WPID=${ROSSINI_WATCH_PID:-/tmp/rossini-watch.pid}
 DEPLOY_DIR=${ROSSINI_DEPLOY_DIR:-$DIR/.deploy}
@@ -141,6 +144,102 @@ start_kaf() {
 
 use_pure_linux() {
 	[ "${ROSSINI_OURSIDE_PHASE1:-0}" != 1 ] && [ -x "$DIR/bin/rossini-powerd" ]
+}
+
+use_pure_netd() {
+	[ -x "$DIR/bin/rossini-netd" ] && { [ "${ROSSINI_OURSIDE_NETD:-0}" = 1 ] || [ -f "$HOME_DIR/config/netd-boot" ]; }
+}
+
+netd_alive() {
+	[ -S "$NETD_SOCK" ] || return 1
+	if [ -f "$NETD_PID" ]; then
+		p=$(cat "$NETD_PID" 2>/dev/null)
+		[ -n "$p" ] && kill -0 "$p" 2>/dev/null && return 0
+	fi
+	command -v pidof >/dev/null 2>&1 && [ -n "$(pidof rossini-netd 2>/dev/null)" ]
+}
+
+stop_rossini_netd() {
+	pids=""
+	if [ -f "$NETD_PID" ]; then
+		p=$(cat "$NETD_PID" 2>/dev/null)
+		[ -n "$p" ] && pids="$p"
+		rm -f "$NETD_PID"
+	fi
+	if command -v pidof >/dev/null 2>&1; then
+		for p in $(pidof rossini-netd 2>/dev/null); do
+			case " $pids " in *" $p "*) ;; *) pids="$pids $p" ;; esac
+		done
+	fi
+	for p in $pids; do kill "$p" 2>/dev/null || true; done
+	if [ -n "$pids" ]; then
+		max=8
+		command -v usleep >/dev/null 2>&1 || max=2
+		i=0
+		while [ $i -lt $max ]; do
+			alive=0
+			for p in $pids; do kill -0 "$p" 2>/dev/null && alive=1; done
+			[ $alive = 0 ] && break
+			sleep_half
+			i=$((i + 1))
+		done
+		for p in $pids; do kill -9 "$p" 2>/dev/null || true; done
+	fi
+	rm -f "$NETD_SOCK"
+}
+
+start_rossini_netd() {
+	netd_alive && return 0
+	[ -x "$DIR/bin/rossini-netd" ] || { note "netd: $DIR/bin/rossini-netd missing"; return 1; }
+	mkdir -p "$(dirname "$NETD_LOG")" 2>/dev/null || true
+	rm -f "$NETD_SOCK"
+	if command -v setsid >/dev/null 2>&1; then
+		ROSSINI_NETD_SOCK="$NETD_SOCK" setsid "$DIR/bin/rossini-netd" </dev/null >>"$NETD_LOG" 2>&1 &
+	else
+		ROSSINI_NETD_SOCK="$NETD_SOCK" "$DIR/bin/rossini-netd" </dev/null >>"$NETD_LOG" 2>&1 &
+	fi
+	echo $! > "$NETD_PID"
+	i=0
+	while [ ! -S "$NETD_SOCK" ] && [ $i -lt 30 ]; do
+		if command -v usleep >/dev/null 2>&1; then usleep 100000; else sleep 1; fi
+		i=$((i + 1))
+	done
+	if [ -S "$NETD_SOCK" ]; then
+		note "netd: started rossini-netd (pid $(cat "$NETD_PID" 2>/dev/null), sock=$NETD_SOCK)"
+		return 0
+	fi
+	note "netd: rossini-netd failed to create $NETD_SOCK"
+	stop_rossini_netd
+	return 1
+}
+
+stop_stock_net() {
+	[ -x "$DIR/netd-migrate.sh" ] && /bin/sh "$DIR/netd-migrate.sh" >>"$LOG" 2>&1 || true
+	initctl stop wifid >>"$LOG" 2>&1 || true
+	initctl stop wifis >>"$LOG" 2>&1 || true
+	initctl stop cmd >>"$LOG" 2>&1 || true
+	initctl stop tzd >>"$LOG" 2>&1 || true
+	i=0
+	while [ $i -lt 10 ]; do
+		if initctl status wifid 2>/dev/null | grep -q 'stop/waiting' &&
+		   initctl status cmd 2>/dev/null | grep -q 'stop/waiting'; then
+			break
+		fi
+		sleep_half
+		i=$((i + 1))
+	done
+}
+
+start_stock_net() {
+	stop_rossini_netd
+	for j in cmd wifid tzd; do
+		if initctl status "$j" 2>/dev/null | grep -q 'stop/'; then
+			initctl start "$j" >>"$LOG" 2>&1 || true
+		fi
+	done
+	if [ -e /sys/class/net/wlan0 ] && initctl status wifis 2>/dev/null | grep -q 'stop/'; then
+		initctl start wifis >>"$LOG" 2>&1 || true
+	fi
 }
 
 powerd_alive() {
@@ -299,6 +398,7 @@ restore_stock_stack() {
 	stop_guard
 	stop_kaf
 	stop_rossini_powerd
+	start_stock_net
 	[ -f "$WATCH_JOB" ] && stop_detached_watch
 	if initctl status powerd 2>/dev/null | grep -q 'stop/'; then
 		initctl start powerd >>"$LOG" 2>&1 || true
@@ -403,9 +503,13 @@ status)
 	[ -f "$FALLBACK" ] && echo "boot-fallback: yes" || echo "boot-fallback: no"
 	[ -f "$CHOSEN" ] && echo "kindle-chosen: yes" || echo "kindle-chosen: no"
 	powerd_alive && echo "rossini-powerd: running" || echo "rossini-powerd: stopped"
+	netd_alive && echo "rossini-netd: running" || echo "rossini-netd: stopped"
 	kaf_alive && echo "rossini-kaf: running" || echo "rossini-kaf: stopped"
 	echo "powerd: $(initctl status powerd 2>/dev/null || echo unknown)"
 	echo "x: $(initctl status x 2>/dev/null || echo unknown)"
+	echo "wifid: $(initctl status wifid 2>/dev/null || echo unknown)"
+	echo "cmd: $(initctl status cmd 2>/dev/null || echo unknown)"
+	echo "tzd: $(initctl status tzd 2>/dev/null || echo unknown)"
 	echo "lab126_gui: $(initctl status lab126_gui 2>/dev/null || echo unknown)"
 	echo "framework: $(initctl status framework 2>/dev/null || echo unknown)"
 	[ -f "$JOB" ]
@@ -481,6 +585,13 @@ launch)
 	else
 		start_kaf
 	fi
+	if use_pure_netd; then
+		stop_stock_net
+		if ! start_rossini_netd; then
+			note "launch: rossini-netd failed — restoring stock cmd/wifid/tzd"
+			start_stock_net
+		fi
+	fi
 	start_watch
 	rm -f "$KINDLE_SIDE" "$CHOSEN"
 	note "launch: opening CyberSlate Apps"
@@ -519,6 +630,9 @@ guard)
 				powerd_alive || start_rossini_powerd ""
 			else
 				kaf_alive || start_kaf
+			fi
+			if use_pure_netd; then
+				netd_alive || start_rossini_netd
 			fi
 		fi
 		if ! app_alive; then
@@ -585,6 +699,10 @@ reclaim)
 			do_fallback "rossini-powerd failed on reclaim"
 			exit 1
 		fi
+		if use_pure_netd; then
+			stop_stock_net
+			start_rossini_netd || start_stock_net
+		fi
 		start_watch
 		/bin/sh "$DIR/launch.sh" apps checked >>"$LOG" 2>&1 || true
 		note "reclaim: Amazon UI + x + powerd stopped; pure-Linux rossini-powerd + evdev Apps + guard active"
@@ -609,6 +727,11 @@ powerd-restart)
 	fi
 	stop_rossini_powerd
 	start_rossini_powerd "$cur_fl"
+	;;
+
+netd-restart)
+	stop_rossini_netd
+	start_rossini_netd
 	;;
 
 fallback)

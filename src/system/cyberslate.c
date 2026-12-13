@@ -506,24 +506,32 @@ static int sleep_sync(int argc, char **argv) {
 	tzset();
 	if (!force && !sleep_state_ok()) return 3;
 	double t0 = now_ms();
-	int was = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1), up = 0;
+	int use_netd = netd_active();
+	int was = -1, up = 0;
+	if (use_netd) netd_status(&was, NULL, 0, NULL, NULL, 0, NULL, 0);
+	else was = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1);
 	if (was == 0 && wifi_mode_held()) { logm("sleep-sync: none: %s holds Wi-Fi off", wifi_mode_held()); return 0; }
-	if (was == 0) system("lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null");
-	/* asleep, wifid stays suspended: it suspends on powerd's readyToSuspend and wakes only on resuming or
-	 * notReadyToSuspend (strings in /usr/sbin/wifid). An alarm wake (wakeupFromSuspend, still in screenSaver) sends
-	 * neither, so ensureConnection or toggling wirelessEnable won't connect (and reading cmState fails with "a
-	 * different type"). Wait through powerd's countdown (~60 s after the wake), which sleepscreen.c answers with
-	 * abortSuspend while this runs: powerd then sends notReadyToSuspend and wifid wakes and connects (~3 s). */
+	if (was == 0) {
+		if (use_netd) netd_cmd("on", NULL, 0);
+		else if (system("lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null") != 0) {}
+	}
+	/* Under stock wifid, wifid stays suspended on RTC wake until abortSuspend triggers notReadyToSuspend (~60 s).
+	 * Under rossini-netd, Wi-Fi connects directly in ~3 s without any wifid suspend quirk. */
 	char cm[32] = "", seen[160] = "";
 	for (int i = 0; i < WAKE_WIFI_S * 2 && !up; i++) {
 		char was_cm[32];
 		snprintf(was_cm, sizeof(was_cm), "%s", cm);
-		lipc_get_str("com.lab126.wifid", "cmState", cm, sizeof(cm));
+		if (use_netd) netd_status(NULL, cm, sizeof(cm), NULL, NULL, 0, NULL, 0);
+		else lipc_get_str("com.lab126.wifid", "cmState", cm, sizeof(cm));
 		if (strcmp(cm, was_cm) && strlen(seen) + strlen(cm) + 12 < sizeof(seen))
 			snprintf(seen + strlen(seen), sizeof(seen) - strlen(seen), "%s%s@%d", *seen ? " " : "", cm, i / 2);
 		if (!strcmp(cm, "CONNECTED")) up = 1;
 		else {
-			if (i == 0 || i == 100) system("lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>/dev/null");
+			if (use_netd) {
+				if (i == 0 || i == 20) netd_cmd("ensure", NULL, 0);
+			} else if (i == 0 || i == 100) {
+				if (system("lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>/dev/null") != 0) {}
+			}
 			usleep(500000);
 		}
 	}
@@ -546,10 +554,13 @@ static int sleep_sync(int argc, char **argv) {
 		if ((pyapp_sleep_caps(m) & 2) && (force || sleep_state_ok())) face = pyapp_sleep_sync(m, 60000) ? 0 : 1;
 	}
 	static const char *say[] = {"awake: not now", "not tried", "not set up", "failed", "synced"};
-	logm("sleep: sync: Wi-Fi %s (%.0f s%s; wifid %s), apps %s%s%s%s (%.0f s in all)",
-	     up ? "connected" : "never connected", tw, was == 0 ? ", turned on" : "", seen, say[todo + 3],
+	logm("sleep: sync: Wi-Fi %s (%.0f s%s; %s %s), apps %s%s%s%s (%.0f s in all)",
+	     up ? "connected" : "never connected", tw, was == 0 ? ", turned on" : "", use_netd ? "netd" : "wifid", seen, say[todo + 3],
 	     face > -2 ? ", " : "", face > -2 ? m : "", face > -2 ? (face ? " synced" : " failed") : "", (now_ms() - t0) / 1000);
-	if (was == 0) system("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null");
+	if (was == 0) {
+		if (use_netd) netd_cmd("off", NULL, 0);
+		else if (system("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null") != 0) {}
+	}
 	return !up ? 2 : (todo == 0 || face == 0) ? 1 : 0;
 }
 /* What the command line names: an app (APPS), one of Apps' own (OPENS: Apps, then rossini_open's), or a deep link to a

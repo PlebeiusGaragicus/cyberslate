@@ -283,6 +283,13 @@ int powerd_cmd(const char *cmd, char *reply, size_t n);
 int powerd_state(char *out, size_t n);
 int powerd_subscribe_fd(void);
 
+/* netd_cli.c: standalone rossini-netd UNIX socket client (opt-in when socket exists) */
+int netd_active(void);
+int netd_cmd(const char *cmd, char *reply, size_t n);
+int netd_status(int *radio, char *state, size_t sn, int *sig, char *ssid, size_t ssidn, char *ip, size_t ipn);
+int netd_dump(char *out, size_t n);
+int netd_subscribe_fd(void);
+
 /* shell.c: TEXT as a QR code, centred on CX, in a BOX-high square whose top is Y (Add audiobooks, Web Config) */
 void qr_draw(const char *text, double cx, double y, double box);
 

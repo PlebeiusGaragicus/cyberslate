@@ -125,7 +125,12 @@ static void who_was_up(char *o, size_t n) {   /* what of ours could have asked (
 }
 static void look(const char *why) {
 	static double bt1_since;
-	int m = radio_mode(), w = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1), b = lipc_get_int("com.lab126.btfd", "BTstate", -1);
+	int m = radio_mode(), w = -1, b = lipc_get_int("com.lab126.btfd", "BTstate", -1);
+	if (netd_active()) {
+		if (netd_status(&w, NULL, 0, NULL, NULL, 0, NULL, 0) != 0) w = -1;
+	} else {
+		w = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1);
+	}
 	char up[200];
 	if (m && w == 1) {
 		who_was_up(up, sizeof(up));
@@ -180,12 +185,13 @@ void radio_guard_start(void) {   /* (the watcher's start: a child that waits on 
 	snprintf(lp, sizeof(lp), "%s/logs/radio.txt", kapps_home);
 	setenv("KAPPS_LOG", lp, 1);
 	look("the guard's start");
-	/* two lipc-wait-event (one publisher each), blocked till a change, into one pipe (as shell.c's radio_main) */
+	/* When rossini-netd is active, watch its event socket directly + btfd lipc; otherwise watch cmd + btfd lipc. */
+	int nfd = netd_active() ? netd_subscribe_fd() : -1;
 	static const char *const W[2][2] = {{"com.lab126.cmd", "wirelessEnableChanged"}, {"com.lab126.btfd", "BTstateChanged"}};
 	int p[2] = {-1, -1};
 	pid_t me = getpid();
 	if (pipe(p) == 0)
-		for (int i = 0; i < 2; i++)
+		for (int i = nfd >= 0 ? 1 : 0; i < 2; i++)
 			if (fork() == 0) {
 				prctl(PR_SET_PDEATHSIG, SIGTERM);
 				if (getppid() != me) _exit(0);
@@ -195,21 +201,46 @@ void radio_guard_start(void) {   /* (the watcher's start: a child that waits on 
 				_exit(127);
 			}
 	if (p[1] >= 0) close(p[1]);
-	char buf[512];
-	size_t have = 0;
+	char buf[512], nbuf[512];
+	size_t have = 0, nhave = 0;
 	for (;;) {   /* a change, or the minute's look */
-		struct pollfd pf = {p[0], POLLIN, 0};
-		int r = p[0] >= 0 ? poll(&pf, 1, 60000) : (sleep(60), 0);
-		if (r <= 0) { look("the minute's look"); continue; }
-		ssize_t k = read(p[0], buf + have, sizeof(buf) - 1 - have);
-		if (k <= 0) { close(p[0]), p[0] = -1; continue; }   /* (the waiters are gone: the minute's look alone) */
-		have += (size_t)k, buf[have] = 0;
-		char *nl;
-		while ((nl = strchr(buf, '\n'))) {
-			*nl = 0;
-			look(buf);
-			memmove(buf, nl + 1, strlen(nl + 1) + 1), have = strlen(buf);
+		struct pollfd pf[2];
+		int nf = 0, ip = -1, in = -1;
+		if (p[0] >= 0) ip = nf, pf[nf++] = (struct pollfd){p[0], POLLIN, 0};
+		if (nfd >= 0) in = nf, pf[nf++] = (struct pollfd){nfd, POLLIN, 0};
+		int r = nf > 0 ? poll(pf, (nfds_t)nf, 60000) : (sleep(60), 0);
+		if (r <= 0) {
+			if (nfd < 0 && netd_active()) nfd = netd_subscribe_fd();
+			look("the minute's look");
+			continue;
 		}
-		if (have >= sizeof(buf) - 1) have = 0, buf[0] = 0;
+		if (ip >= 0 && pf[ip].revents) {
+			ssize_t k = read(p[0], buf + have, sizeof(buf) - 1 - have);
+			if (k <= 0) { close(p[0]), p[0] = -1; }
+			else {
+				have += (size_t)k, buf[have] = 0;
+				char *nl;
+				while ((nl = strchr(buf, '\n'))) {
+					*nl = 0;
+					look(buf);
+					memmove(buf, nl + 1, strlen(nl + 1) + 1), have = strlen(buf);
+				}
+				if (have >= sizeof(buf) - 1) have = 0, buf[0] = 0;
+			}
+		}
+		if (in >= 0 && pf[in].revents) {
+			ssize_t k = read(nfd, nbuf + nhave, sizeof(nbuf) - 1 - nhave);
+			if (k <= 0) { close(nfd), nfd = -1; }
+			else {
+				nhave += (size_t)k, nbuf[nhave] = 0;
+				char *nl;
+				while ((nl = strchr(nbuf, '\n'))) {
+					*nl = 0;
+					if (!strncmp(nl > nbuf ? nbuf : "", "event radio ", 12)) look(nbuf);
+					memmove(nbuf, nl + 1, strlen(nl + 1) + 1), nhave = strlen(nbuf);
+				}
+				if (nhave >= sizeof(nbuf) - 1) nhave = 0, nbuf[0] = 0;
+			}
+		}
 	}
 }

@@ -57,37 +57,54 @@ stop_net() {
 	ip link set wlan0 down
 	iw dev wlan0 set type managed 2>/dev/null
 	ip link set wlan0 up
-	start wifis > /dev/null 2>&1
-	start wifid > /dev/null 2>&1
-	if [ "$(cat $R/wireless 2>/dev/null)" = 0 ]; then
-		lipc-set-prop com.lab126.cmd wirelessEnable 0
-		log "back: airplane mode, as it was"
+	if [ -S /var/run/rossini-netd.sock ] && [ -x /mnt/us/rossini/bin/rossini-netd ]; then
+		want=$(cat $R/wireless 2>/dev/null)
+		if [ "$want" = 0 ]; then
+			/mnt/us/rossini/bin/rossini-netd --cmd ap-resume 0 > /dev/null 2>&1
+			log "back: Wi-Fi off, as it was (rossini-netd)"
+		else
+			/mnt/us/rossini/bin/rossini-netd --cmd ap-resume 1 > /dev/null 2>&1
+			i=0; s=
+			while [ $i -lt 30 ]; do
+				s=$(/mnt/us/rossini/bin/rossini-netd --cmd state 2>/dev/null)
+				[ "$s" = CONNECTED ] && break
+				sleep 2; i=$((i + 2))
+			done
+			log "back: Wi-Fi $s after ${i} s (rossini-netd)"
+		fi
 	else
-		i=0
-		s=
-		while [ $i -lt 45 ]; do
-			s=$(lipc-get-prop -s com.lab126.wifid cmState 2>/dev/null)
-			[ "$s" = CONNECTED ] && break
-			sleep 3
-			i=$((i + 3))
-		done
-		if [ "$s" != CONNECTED ]; then
-			log "Wi-Fi not back in 45 s ($s): restart wifim"
-			restart wifim > /dev/null 2>&1
-			sleep 25
-			s=$(lipc-get-prop -s com.lab126.wifid cmState 2>/dev/null)
+		start wifis > /dev/null 2>&1
+		start wifid > /dev/null 2>&1
+		if [ "$(cat $R/wireless 2>/dev/null)" = 0 ]; then
+			lipc-set-prop com.lab126.cmd wirelessEnable 0
+			log "back: airplane mode, as it was"
+		else
+			i=0
+			s=
+			while [ $i -lt 45 ]; do
+				s=$(lipc-get-prop -s com.lab126.wifid cmState 2>/dev/null)
+				[ "$s" = CONNECTED ] && break
+				sleep 3
+				i=$((i + 3))
+			done
 			if [ "$s" != CONNECTED ]; then
-				log "still not ($s): the radio off and on"
-				echo 0 > /dev/wmtWifi
-				sleep 2
-				echo 1 > /dev/wmtWifi
-				sleep 2
+				log "Wi-Fi not back in 45 s ($s): restart wifim"
 				restart wifim > /dev/null 2>&1
 				sleep 25
 				s=$(lipc-get-prop -s com.lab126.wifid cmState 2>/dev/null)
+				if [ "$s" != CONNECTED ]; then
+					log "still not ($s): the radio off and on"
+					echo 0 > /dev/wmtWifi
+					sleep 2
+					echo 1 > /dev/wmtWifi
+					sleep 2
+					restart wifim > /dev/null 2>&1
+					sleep 25
+					s=$(lipc-get-prop -s com.lab126.wifid cmState 2>/dev/null)
+				fi
 			fi
+			log "back: Wi-Fi $s after ${i} s"
 		fi
-		log "back: Wi-Fi $s after ${i} s"
 	fi
 	if [ -f /var/run/kmdns.pid ] && kill "$(cat /var/run/kmdns.pid)" 2>/dev/null; then   # (its socket went with wlan0)
 		i=0   # (gone before the start: start-stop-daemon starts nothing while the old one is still there)
@@ -115,13 +132,20 @@ wifi_apply() {
 	[ -f "$P" ] || return 0
 	while IFS="	" read -r e m k; do
 		[ -n "$e" ] || continue
-		if [ "$m" = none ]; then
-			h="{ essid = \"$e\", secured = \"no\", store_nw_user_pref = (1) }"
+		if [ -S /var/run/rossini-netd.sock ] && [ -x /mnt/us/rossini/bin/rossini-netd ]; then
+			tf="${ROSSINI_SECRETS:-/var/local/rossini}/.wifi-add.$$"
+			(umask 077; printf '%s\n%s\n%s\n' "$e" "$([ "$m" = none ] && echo 0 || echo 1)" "$k" > "$tf")
+			if /mnt/us/rossini/bin/rossini-netd --cmd add-file "$tf" > /dev/null 2>&1; then log "wifi: \"$e\" saved (rossini-netd)"
+			else rm -f "$tf"; log "wifi: \"$e\" NOT saved (rossini-netd)"; fi
 		else
-			h="{ essid = \"$e\", secured = \"yes\", smethod = \"$m\", psk = \"$k\", store_nw_user_pref = (1) }"
+			if [ "$m" = none ]; then
+				h="{ essid = \"$e\", secured = \"no\", store_nw_user_pref = (1) }"
+			else
+				h="{ essid = \"$e\", secured = \"yes\", smethod = \"$m\", psk = \"$k\", store_nw_user_pref = (1) }"
+			fi
+			if echo "$h" | lipc-hash-prop com.lab126.wifid createProfile > /dev/null 2>&1; then log "wifi: \"$e\" saved"
+			else log "wifi: \"$e\" NOT saved"; fi
 		fi
-		if echo "$h" | lipc-hash-prop com.lab126.wifid createProfile > /dev/null 2>&1; then log "wifi: \"$e\" saved"
-		else log "wifi: \"$e\" NOT saved"; fi
 	done < "$P"
 	rm -f "$P"
 }
@@ -159,22 +183,40 @@ start)
 	strays   # (left by an earlier run: one of them could hold the lock)
 	exec 9> $R/lock
 	flock -n 9 || { echo "fail busy"; exit 1; }
-	w=$(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)
-	echo "${w:-1}" > $R/wireless
-	if [ "$w" = 0 ]; then   # (airplane mode: the radio on first; back off at the stop)
-		lipc-set-prop com.lab126.cmd wirelessEnable 1
-		i=0
-		while [ $i -lt 20 ] && ! ip link show wlan0 > /dev/null 2>&1; do sleep 1; i=$((i + 1)); done
+	if [ -S /var/run/rossini-netd.sock ] && [ -x /mnt/us/rossini/bin/rossini-netd ]; then
+		w=$(/mnt/us/rossini/bin/rossini-netd --cmd radio 2>/dev/null)
+		echo "${w:-1}" > $R/wireless
+		if [ "$w" = 0 ]; then
+			/mnt/us/rossini/bin/rossini-netd --cmd on > /dev/null 2>&1
+			i=0
+			while [ $i -lt 20 ] && ! ip link show wlan0 > /dev/null 2>&1; do sleep 1; i=$((i + 1)); done
+		fi
+		mac=$(tr -d ':' < /sys/class/net/wlan0/address 2>/dev/null | tr 'a-f' 'A-F')
+		ssid="CyberSlate-$(echo "$mac" | tail -c 5)"
+		psk=$(tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' < /dev/urandom 2>/dev/null | head -c 10)
+		[ -n "$HOSTNET_PSK" ] && psk=$HOSTNET_PSK   # (tests only)
+		[ ${#psk} -ge 8 ] || fail "no random password"
+		log "start: $ssid for ${2:-no owner} (rossini-netd)"
+		/mnt/us/rossini/bin/rossini-netd --cmd ap-pause > /dev/null 2>&1
+		sleep 1
+	else
+		w=$(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)
+		echo "${w:-1}" > $R/wireless
+		if [ "$w" = 0 ]; then   # (airplane mode: the radio on first; back off at the stop)
+			lipc-set-prop com.lab126.cmd wirelessEnable 1
+			i=0
+			while [ $i -lt 20 ] && ! ip link show wlan0 > /dev/null 2>&1; do sleep 1; i=$((i + 1)); done
+		fi
+		mac=$(tr -d ':' < /sys/class/net/wlan0/address 2>/dev/null | tr 'a-f' 'A-F')
+		ssid="CyberSlate-$(echo "$mac" | tail -c 5)"
+		psk=$(tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' < /dev/urandom 2>/dev/null | head -c 10)
+		[ -n "$HOSTNET_PSK" ] && psk=$HOSTNET_PSK   # (tests only)
+		[ ${#psk} -ge 8 ] || fail "no random password"
+		log "start: $ssid for ${2:-no owner}"
+		stop wifid > /dev/null 2>&1
+		stop wifis > /dev/null 2>&1
+		sleep 2
 	fi
-	mac=$(tr -d ':' < /sys/class/net/wlan0/address 2>/dev/null | tr 'a-f' 'A-F')
-	ssid="CyberSlate-$(echo "$mac" | tail -c 5)"
-	psk=$(tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' < /dev/urandom 2>/dev/null | head -c 10)
-	[ -n "$HOSTNET_PSK" ] && psk=$HOSTNET_PSK   # (tests only)
-	[ ${#psk} -ge 8 ] || fail "no random password"
-	log "start: $ssid for ${2:-no owner}"
-	stop wifid > /dev/null 2>&1
-	stop wifis > /dev/null 2>&1
-	sleep 2
 	echo A > /dev/wmtWifi || fail "AP mode refused"
 	i=0
 	while [ $i -lt 10 ] && ! ip link show ap0 > /dev/null 2>&1; do sleep 1; i=$((i + 1)); done
