@@ -1,14 +1,15 @@
 #!/bin/sh
-# ourside.sh — Boot straight into CyberSlate (Phase 1: no Java framework, no KPPMainApp) on Kindle Basic 2024.
+# ourside.sh — Boot straight into CyberSlate (pure-Linux Phase 2.3: no Java, no KPPMainApp, no X11/blanket,
+# no stock powerd; uses standalone rossini-powerd + ROSSINI_EVDEV=1 direct /dev/fb0 & /dev/input/event1) on Basic 2024.
 #
 #   ourside.sh on             install /etc/upstart/rossini-ourside.conf (replaces nothing of Amazon's; reversible)
 #   ourside.sh off            remove /etc/upstart/rossini-ourside.conf, clear arming flag, stop guard
-#   ourside.sh status         print installed/active/arming/kaf/guard status (exit 0 if installed, 1 if not)
+#   ourside.sh status         print installed/active/arming/powerd/x/guard status (exit 0 if installed, 1 if not)
 #   ourside.sh boot [JOB]     Upstart `starting lab126_gui` / `starting framework` hook (MUST stay instant)
-#   ourside.sh launch         detached boot runner: clear splash, start rossini-kaf + watch + Apps + guard
+#   ourside.sh launch         detached boot runner: stop x + stock powerd, start rossini-powerd + watch + Apps + guard
 #   ourside.sh guard          runtime heartbeat watchdog: relaunch on crash, fall back to stock Kindle on stall/loop
-#   ourside.sh kindle         start Amazon's Kindle UI on demand (from Settings › Kindle)
-#   ourside.sh reclaim        stop Amazon's UI cleanly when returning from Settings › Kindle to CyberSlate
+#   ourside.sh kindle         start Amazon's Kindle UI on demand (stops rossini-powerd, starts stock powerd + x + lab126_gui)
+#   ourside.sh reclaim        stop Amazon's UI + x + stock powerd cleanly when returning from Settings › Kindle
 #   ourside.sh watch-restart  restart detached `rossini watch` (used by deploy-rossini.sh while lab126_gui is stopped)
 #   ourside.sh fallback [WHY] restore stock Amazon Kindle UI immediately
 #
@@ -37,6 +38,9 @@ EMERGENCY=${ROSSINI_EMERGENCY_FILE:-/mnt/us/emergency.sh}
 HEARTBEAT=${ROSSINI_HEARTBEAT:-/tmp/rossini-heartbeat}
 GUARD_PID=${ROSSINI_GUARD_PID:-/tmp/rossini-guard.pid}
 KAF_PID=${ROSSINI_KAF_PID:-/tmp/rossini-kaf.pid}
+POWERD_PID=${ROSSINI_POWERD_PID:-/tmp/rossini-powerd.pid}
+POWERD_SOCK=${ROSSINI_POWERD_SOCK:-/var/run/rossini-powerd.sock}
+POWERD_LOG=${ROSSINI_POWERD_LOG:-$HOME_DIR/logs/rossini-powerd.txt}
 APP_PID=${ROSSINI_APP_PID:-/tmp/rossini-app.pid}
 WPID=${ROSSINI_WATCH_PID:-/tmp/rossini-watch.pid}
 DEPLOY_DIR=${ROSSINI_DEPLOY_DIR:-$DIR/.deploy}
@@ -135,6 +139,112 @@ start_kaf() {
 	note "kaf: started (pid $!)"
 }
 
+use_pure_linux() {
+	[ "${ROSSINI_OURSIDE_PHASE1:-0}" != 1 ] && [ -x "$DIR/bin/rossini-powerd" ]
+}
+
+powerd_alive() {
+	[ -S "$POWERD_SOCK" ] || return 1
+	if [ -f "$POWERD_PID" ]; then
+		p=$(cat "$POWERD_PID" 2>/dev/null)
+		[ -n "$p" ] && kill -0 "$p" 2>/dev/null && return 0
+	fi
+	command -v pidof >/dev/null 2>&1 && [ -n "$(pidof rossini-powerd 2>/dev/null)" ]
+}
+
+stop_rossini_powerd() {
+	pids=""
+	if [ -f "$POWERD_PID" ]; then
+		p=$(cat "$POWERD_PID" 2>/dev/null)
+		[ -n "$p" ] && pids="$p"
+		rm -f "$POWERD_PID"
+	fi
+	if command -v pidof >/dev/null 2>&1; then
+		for p in $(pidof rossini-powerd 2>/dev/null); do
+			case " $pids " in *" $p "*) ;; *) pids="$pids $p" ;; esac
+		done
+	fi
+	for p in $pids; do kill "$p" 2>/dev/null || true; done
+	if [ -n "$pids" ]; then
+		max=8
+		command -v usleep >/dev/null 2>&1 || max=2
+		i=0
+		while [ $i -lt $max ]; do
+			alive=0
+			for p in $pids; do kill -0 "$p" 2>/dev/null && alive=1; done
+			[ $alive = 0 ] && break
+			sleep_half
+			i=$((i + 1))
+		done
+		for p in $pids; do kill -9 "$p" 2>/dev/null || true; done
+	fi
+	rm -f "$POWERD_SOCK"
+}
+
+start_rossini_powerd() {
+	init_fl=$1
+	powerd_alive && return 0
+	[ -x "$DIR/bin/rossini-powerd" ] || { note "powerd: $DIR/bin/rossini-powerd missing"; return 1; }
+	mkdir -p "$(dirname "$POWERD_LOG")" 2>/dev/null || true
+	rm -f "$POWERD_SOCK"
+	case "$init_fl" in ''|*[!0-9]*) init_fl="" ;; esac
+	if command -v setsid >/dev/null 2>&1; then
+		ROSSINI_POWERD_SOCK="$POWERD_SOCK" ROSSINI_POWERD_INIT_LIGHT="$init_fl" \
+			setsid "$DIR/bin/rossini-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
+	else
+		ROSSINI_POWERD_SOCK="$POWERD_SOCK" ROSSINI_POWERD_INIT_LIGHT="$init_fl" \
+			"$DIR/bin/rossini-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
+	fi
+	echo $! > "$POWERD_PID"
+	i=0
+	while [ ! -S "$POWERD_SOCK" ] && [ $i -lt 30 ]; do
+		if command -v usleep >/dev/null 2>&1; then usleep 100000; else sleep 1; fi
+		i=$((i + 1))
+	done
+	if [ -S "$POWERD_SOCK" ]; then
+		note "powerd: started rossini-powerd (pid $(cat "$POWERD_PID" 2>/dev/null), sock=$POWERD_SOCK${init_fl:+, init_light=$init_fl})"
+		return 0
+	fi
+	note "powerd: rossini-powerd failed to create $POWERD_SOCK"
+	stop_rossini_powerd
+	return 1
+}
+
+stop_stock_x_powerd() {
+	initctl stop x >>"$LOG" 2>&1 || true
+	initctl stop powerd >>"$LOG" 2>&1 || true
+	i=0
+	while [ $i -lt 12 ]; do
+		if initctl status x 2>/dev/null | grep -q 'stop/waiting' &&
+		   initctl status powerd 2>/dev/null | grep -q 'stop/waiting'; then
+			break
+		fi
+		sleep_half
+		i=$((i + 1))
+	done
+}
+
+power_state_now() {
+	if [ -S "$POWERD_SOCK" ] && [ -x "$DIR/bin/rossini-powerd" ]; then
+		ROSSINI_POWERD_SOCK="$POWERD_SOCK" "$DIR/bin/rossini-powerd" --cmd state 2>/dev/null || true
+	else
+		lipc-get-prop -s com.lab126.powerd state 2>/dev/null || true
+	fi
+}
+
+stop_app_now() {
+	[ -f "$APP_PID" ] || return 0
+	p=$(cat "$APP_PID" 2>/dev/null)
+	[ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 0
+	kill "$p" 2>/dev/null || true
+	i=0
+	while [ $i -lt 8 ] && kill -0 "$p" 2>/dev/null; do
+		sleep_half
+		i=$((i + 1))
+	done
+	kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null || true
+}
+
 stop_guard() {
 	[ -f "$GUARD_PID" ] || return 0
 	p=$(cat "$GUARD_PID" 2>/dev/null)
@@ -170,6 +280,7 @@ stop_early_amazon_ui() {
 	rm -f "$SPLASH_STARTED" 2>/dev/null || true
 	initctl stop kb 2>/dev/null || true
 	initctl stop statusbar 2>/dev/null || true
+	initctl stop systemui 2>/dev/null || true
 }
 
 clear_boot_splash() {
@@ -183,14 +294,39 @@ set_ondemand() {
 	[ -w "$CPU_GOV" ] && echo ondemand > "$CPU_GOV" 2>/dev/null || true
 }
 
-do_fallback() {
-	why=${1:-requested}
-	note "fallback: $why — restoring stock Kindle UI"
+restore_stock_stack() {
 	: > "$CHOSEN"
 	stop_guard
 	stop_kaf
+	stop_rossini_powerd
 	[ -f "$WATCH_JOB" ] && stop_detached_watch
+	if initctl status powerd 2>/dev/null | grep -q 'stop/'; then
+		initctl start powerd >>"$LOG" 2>&1 || true
+		i=0
+		while [ $i -lt 8 ]; do
+			initctl status powerd 2>/dev/null | grep -q 'start/running' && break
+			sleep_half
+			i=$((i + 1))
+		done
+	fi
+	if initctl status x 2>/dev/null | grep -q 'stop/'; then
+		initctl start x >>"$LOG" 2>&1 || true
+		i=0
+		while [ $i -lt 16 ]; do
+			initctl status x 2>/dev/null | grep -q 'start/running' && break
+			sleep_half
+			i=$((i + 1))
+		done
+		sleep_half
+		sleep_half
+	fi
 	initctl start lab126_gui >>"$LOG" 2>&1 || true
+}
+
+do_fallback() {
+	why=${1:-requested}
+	note "fallback: $why — restoring stock Kindle UI"
+	restore_stock_stack
 }
 
 patch_watch_job_if_needed() {
@@ -221,8 +357,8 @@ patch_watch_job_if_needed() {
 
 case "$1" in
 on)
-	if [ ! -x "$DIR/bin/rossini" ] || [ ! -x "$DIR/bin/rossini-kaf" ]; then
-		say "on: refused (missing $DIR/bin/rossini or $DIR/bin/rossini-kaf)"
+	if [ ! -x "$DIR/bin/rossini" ] || { [ ! -x "$DIR/bin/rossini-powerd" ] && [ ! -x "$DIR/bin/rossini-kaf" ]; }; then
+		say "on: refused (missing $DIR/bin/rossini or $DIR/bin/rossini-powerd)"
 		exit 1
 	fi
 	rootfs_rw || { say "on: couldn't remount / read-write"; exit 1; }
@@ -266,7 +402,10 @@ status)
 	[ -f "$ARMING" ] && echo "boot-arming: present ($ARMING)" || echo "boot-arming: clear"
 	[ -f "$FALLBACK" ] && echo "boot-fallback: yes" || echo "boot-fallback: no"
 	[ -f "$CHOSEN" ] && echo "kindle-chosen: yes" || echo "kindle-chosen: no"
+	powerd_alive && echo "rossini-powerd: running" || echo "rossini-powerd: stopped"
 	kaf_alive && echo "rossini-kaf: running" || echo "rossini-kaf: stopped"
+	echo "powerd: $(initctl status powerd 2>/dev/null || echo unknown)"
+	echo "x: $(initctl status x 2>/dev/null || echo unknown)"
 	echo "lab126_gui: $(initctl status lab126_gui 2>/dev/null || echo unknown)"
 	echo "framework: $(initctl status framework 2>/dev/null || echo unknown)"
 	[ -f "$JOB" ]
@@ -297,7 +436,7 @@ boot)
 		note "boot ($TARGET): $EMERGENCY present — standing aside so kmc runs it"
 		exit 0
 	fi
-	if [ ! -x "$DIR/bin/rossini" ] || [ ! -x "$DIR/bin/rossini-kaf" ]; then
+	if [ ! -x "$DIR/bin/rossini" ] || { [ ! -x "$DIR/bin/rossini-powerd" ] && [ ! -x "$DIR/bin/rossini-kaf" ]; }; then
 		: > "$FALLBACK"
 		note "boot ($TARGET): binaries missing ($DIR/bin) — standing aside for stock Kindle UI"
 		exit 0
@@ -330,7 +469,18 @@ launch)
 	done
 	stop_early_amazon_ui
 	clear_boot_splash
-	start_kaf
+	if use_pure_linux; then
+		init_fl=$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null || true)
+		stop_stock_x_powerd
+		stop_kaf
+		if ! start_rossini_powerd "$init_fl"; then
+			do_fallback "rossini-powerd failed to start"
+			exit 1
+		fi
+		note "launch: pure-Linux mode active (x + stock powerd stopped; rossini-powerd + evdev running)"
+	else
+		start_kaf
+	fi
 	start_watch
 	rm -f "$KINDLE_SIDE" "$CHOSEN"
 	note "launch: opening CyberSlate Apps"
@@ -358,14 +508,18 @@ guard)
 			sleep "$GUARD_POLL"
 			continue
 		fi
-		st=$(lipc-get-prop -s com.lab126.powerd state 2>/dev/null || true)
+		st=$(power_state_now)
 		if [ -n "$st" ] && [ "$st" != active ]; then
 			stalled=0
 			sleep "$GUARD_POLL"
 			continue
 		fi
 		if amazon_down; then
-			kaf_alive || start_kaf
+			if use_pure_linux; then
+				powerd_alive || start_rossini_powerd ""
+			else
+				kaf_alive || start_kaf
+			fi
 		fi
 		if ! app_alive; then
 			if [ -f "$CHOSEN" ]; then
@@ -405,11 +559,7 @@ guard)
 
 kindle)
 	note "kindle: starting Amazon Kindle UI on demand"
-	: > "$CHOSEN"
-	stop_guard
-	stop_kaf
-	[ -f "$WATCH_JOB" ] && stop_detached_watch
-	initctl start lab126_gui >>"$LOG" 2>&1 || true
+	restore_stock_stack
 	;;
 
 reclaim)
@@ -425,16 +575,40 @@ reclaim)
 	done
 	stop_early_amazon_ui
 	: > "$ARMED"
-	start_kaf
-	start_watch
+	if use_pure_linux; then
+		init_fl=$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null || true)
+		stop_app_now
+		stop_detached_watch
+		stop_stock_x_powerd
+		stop_kaf
+		if ! start_rossini_powerd "$init_fl"; then
+			do_fallback "rossini-powerd failed on reclaim"
+			exit 1
+		fi
+		start_watch
+		/bin/sh "$DIR/launch.sh" apps checked >>"$LOG" 2>&1 || true
+		note "reclaim: Amazon UI + x + powerd stopped; pure-Linux rossini-powerd + evdev Apps + guard active"
+	else
+		start_kaf
+		start_watch
+		note "reclaim: Amazon UI stopped; rossini-kaf + watch + guard active"
+	fi
 	detach /bin/sh "$DIR/ourside.sh" guard
-	note "reclaim: Amazon UI stopped; rossini-kaf + watch + guard active"
 	;;
 
 watch-restart)
 	stop_detached_watch
 	sleep 1
 	start_watch
+	;;
+
+powerd-restart)
+	cur_fl=""
+	if [ -S "$POWERD_SOCK" ] && [ -x "$DIR/bin/rossini-powerd" ]; then
+		cur_fl=$(ROSSINI_POWERD_SOCK="$POWERD_SOCK" "$DIR/bin/rossini-powerd" --cmd "light get" 2>/dev/null | awk '{print $2}')
+	fi
+	stop_rossini_powerd
+	start_rossini_powerd "$cur_fl"
 	;;
 
 fallback)

@@ -633,6 +633,7 @@ void keep_awake(void) {
 	awake_asked = now_ms();
 	if (now_ms() - last < 20000) return;
 	last = now_ms();
+	if (access("/var/run/rossini-powerd.sock", F_OK) == 0) return;   /* (rossini-powerd: CyberSlate's awake.c owns idle sleep) */
 	run_bg("lipc-set-prop -i com.lab126.powerd touchScreenSaverTimeout 1");
 }
 

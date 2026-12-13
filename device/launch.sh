@@ -82,4 +82,8 @@ fi
 
 [ -x $DIR/bin/rossini ] || exit 0
 rm -f $PID
+# Pure-Linux mode (Phase 2.3): when rossini-powerd is active or X11 is stopped, run directly on /dev/fb0 + /dev/input/event1.
+if [ -S "${ROSSINI_POWERD_SOCK:-/var/run/rossini-powerd.sock}" ] || initctl status x 2>/dev/null | grep -q stop/; then
+	export ROSSINI_EVDEV=1 ROSSINI_NOWINDOW=1
+fi
 start-stop-daemon -S -b -m -p $PID -x $DIR/bin/rossini -- "$APP"

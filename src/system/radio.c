@@ -120,7 +120,8 @@ static void who_was_up(char *o, size_t n) {   /* what of ours could have asked (
 		b[strcspn(b, " \n")] = 0;
 		k += snprintf(o + k, n - k, "%s in front; ", b);
 	} else k += snprintf(o + k, n - k, "our app not up (Amazon's side); ");
-	snprintf(o + k, n - k, "powerd %s", lipc_get_str("com.lab126.powerd", "state", b, sizeof(b)) == 0 ? b : "?");
+	int ok = powerd_active() ? (powerd_state(b, sizeof(b)) == 0) : (lipc_get_str("com.lab126.powerd", "state", b, sizeof(b)) == 0);
+	snprintf(o + k, n - k, "powerd %s", ok ? b : "?");
 }
 static void look(const char *why) {
 	static double bt1_since;

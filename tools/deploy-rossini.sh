@@ -206,6 +206,9 @@ for m in $D/migrations/*.sh; do   # (each once: files moved to where the new ver
 	if sh "$m" >> $L 2>&1; then echo "${m##*/}" >> $D/migrations/done; else say "FAILED: migration ${m##*/}"; exit 1; fi
 done
 sync
+if grep -q '^rossini/bin/rossini-powerd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-powerd.sock ] && [ -x $D/ourside.sh ]; then
+	sh $D/ourside.sh powerd-restart >> $L 2>&1
+fi
 if [ "$RESTART" = 1 ]; then
 	if initctl status lab126_gui 2>/dev/null | grep -q stop/ && [ -x $D/ourside.sh ]; then
 		sh $D/ourside.sh watch-restart >> $L 2>&1

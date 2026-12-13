@@ -98,8 +98,18 @@ card() {
 }
 uncard() { /usr/bin/xrefresh -d :0.0 2>/dev/null; }
 
-# keep_awake 0|1 — hold the Kindle awake while sshd runs
-keep_awake() { lipc-set-prop com.lab126.powerd preventScreenSaver "$1" 2>>"$LOG"; }
+# keep_awake 0|1 — hold the Kindle awake while sshd runs (under rossini-powerd, CyberSlate's awake.c owns idle sleep)
+pd_state() {
+	if [ -S /var/run/rossini-powerd.sock ] && [ -x /mnt/us/rossini/bin/rossini-powerd ]; then
+		/mnt/us/rossini/bin/rossini-powerd --cmd state 2>/dev/null
+	else
+		lipc-get-prop -s com.lab126.powerd state 2>/dev/null
+	fi
+}
+keep_awake() {
+	[ -S /var/run/rossini-powerd.sock ] && return 0
+	lipc-set-prop com.lab126.powerd preventScreenSaver "$1" 2>>"$LOG"
+}
 
 # powerkey_taken — rossini's Podcasts or Audiobooks holds the power button (and the same keep-awake hold) while it plays
 POWERKEY=/var/run/rossini-powerkey
@@ -312,8 +322,9 @@ button)
 		if [ $rc -ne 0 ]; then [ $rc -eq 255 ] || sleep 5; continue; fi
 		[ -f $PIDFILE ] || break
 		if powerkey_taken; then echo "$(date '+%F %T') power button: the player's (its sleep screen); SSH stays on" >> "$LOG"; continue; fi
-		st=$(lipc-get-prop -s com.lab126.powerd state 2>/dev/null)
-		held=$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null)
+		st=$(pd_state)
+		if [ -S /var/run/rossini-powerd.sock ]; then held=0
+		else held=$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null); fi
 		back=; [ "$st" = active ] && back=", back at the wake"   # (going to sleep: on again at the wake; a press that woke it: off)
 		echo "$(date '+%F %T') power button (state=$st, held=$held): SSH off$back" >> "$LOG"
 		KSSH_BUTTON=$$ stop_sshd
@@ -322,7 +333,7 @@ button)
 		# handled it (a sleep, or this was the press that woke the Kindle)
 		if [ "$st" = active ] && [ "$held" = 1 ]; then
 			sleep 1
-			[ "$(lipc-get-prop -s com.lab126.powerd state 2>/dev/null)" = active ] &&
+			[ "$(pd_state)" = active ] &&
 				lipc-set-prop com.lab126.powerd powerButton 1 2>>"$LOG"
 		fi
 		break

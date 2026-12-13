@@ -236,9 +236,11 @@ static void po_event(const Ev *e) {
 		logm("power: %s", off ? "Turn off" : "Restart");
 		going = off ? "Turning off\xe2\x80\xa6 Hold the power button to start it again." : "Restarting\xe2\x80\xa6";
 		redraw_overlay();
-		/* (Amazon's own restart: powerd's deviceRestart; off: poweroff, after the card is on the screen) */
+		/* (stock powerd: deviceRestart; standalone rossini-powerd: sync; reboot; off: sync; poweroff) */
 		run_bg(env_or(off ? "ROSSINI_POWEROFF_CMD" : "ROSSINI_RESTART_CMD",
-			      off ? "sleep 2; poweroff" : "sleep 2; lipc-set-prop com.lab126.powerd deviceRestart 1"));
+			      off ? "sleep 2; sync; poweroff"
+				  : powerd_active() ? "sleep 2; sync; reboot"
+						    : "sleep 2; lipc-set-prop com.lab126.powerd deviceRestart 1"));
 		return;
 	}
 	armed = 0;   /* (a tap outside the popover: back to the shortcuts) */

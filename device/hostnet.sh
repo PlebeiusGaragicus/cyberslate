@@ -254,7 +254,8 @@ guard)   # (internal) OWNER_PID 0: none
 		[ -f $R/state ] || exit 0   # (being stopped already)
 		[ "$2" != 0 ] && ! kill -0 "$2" 2>/dev/null && why="its app ended"
 		alive $R/hostapd.pid || why="hostapd ended"
-		[ "$(lipc-get-prop -s com.lab126.powerd state 2>/dev/null)" = active ] || why="the Kindle sleeps"
+		pst=$([ -S /var/run/rossini-powerd.sock ] && [ -x /mnt/us/rossini/bin/rossini-powerd ] && /mnt/us/rossini/bin/rossini-powerd --cmd state 2>/dev/null || lipc-get-prop -s com.lab126.powerd state 2>/dev/null)
+		[ "$pst" = active ] || why="the Kindle sleeps"
 		[ $(($(date +%s) - t0)) -ge $MAX_SECS ] && why="$((MAX_SECS / 60)) minutes"
 		[ -n "$why" ] && { stop_net guard > /dev/null; log "the guard stopped it: $why"; exit 0; }
 	done

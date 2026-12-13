@@ -173,7 +173,8 @@ static void launch_apps(const char *why, int delay_s, int locked) {   /* LOCKED:
 		if (delay_s) {
 			sleep((unsigned)delay_s);
 			char st[32] = "";
-			lipc_get_str("com.lab126.powerd", "state", st, sizeof(st));
+			if (powerd_active()) powerd_state(st, sizeof(st));
+			else lipc_get_str("com.lab126.powerd", "state", st, sizeof(st));
 			if (strcmp(st, "active") || app_alive() || access(KINDLE_SIDE, F_OK) == 0) _exit(0);
 		}
 		unsetenv("KAPPS_LOG");

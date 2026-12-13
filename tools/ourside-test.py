@@ -47,6 +47,8 @@ def make_sandbox(td):
         "events": f"{td}/events.log",
         "lab_state": f"{td}/lab126_gui.state",
         "fw_state": f"{td}/framework.state",
+        "x_state": f"{td}/x.state",
+        "pd_state": f"{td}/pd.state",
         "powerd_state": f"{td}/powerd.state",
         "cpu_gov": f"{td}/scaling_governor",
         "mnt_fail": f"{td}/mntroot.fail",
@@ -59,6 +61,8 @@ def make_sandbox(td):
 
     open(sb["lab_state"], "w").write("lab126_gui start/running, process 100\n")
     open(sb["fw_state"], "w").write("framework start/running, process 101\n")
+    open(sb["x_state"], "w").write("x start/running, process 90\n")
+    open(sb["pd_state"], "w").write("powerd start/running, process 80\n")
     open(sb["powerd_state"], "w").write("active\n")
     open(sb["cpu_gov"], "w").write("performance\n")
 
@@ -78,6 +82,8 @@ status)
     case "$1" in
     lab126_gui) cat "{sb['lab_state']}" ;;
     framework) cat "{sb['fw_state']}" ;;
+    x) cat "{sb['x_state']}" ;;
+    powerd) cat "{sb['pd_state']}" ;;
     *) echo "$1 stop/waiting" ;;
     esac
     ;;
@@ -91,6 +97,12 @@ stop)
     framework)
         echo "framework stop/waiting" > "{sb['fw_state']}"
         ;;
+    x)
+        echo "x stop/waiting" > "{sb['x_state']}"
+        ;;
+    powerd)
+        echo "powerd stop/waiting" > "{sb['pd_state']}"
+        ;;
     esac
     ;;
 start)
@@ -98,6 +110,12 @@ start)
     lab126_gui)
         echo "lab126_gui start/running, process 200" > "{sb['lab_state']}"
         echo "framework start/running, process 201" > "{sb['fw_state']}"
+        ;;
+    x)
+        echo "x start/running, process 190" > "{sb['x_state']}"
+        ;;
+    powerd)
+        echo "powerd start/running, process 180" > "{sb['pd_state']}"
         ;;
     esac
     ;;
@@ -413,6 +431,63 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
         try: gproc2.terminate(); gproc2.wait(timeout=2)
         except Exception: pass
         kill_sandbox_bg(sb7)
+
+    # ---- 6. Phase 2.3 pure-Linux mode (rossini-powerd, stop x + stock powerd, restore on kindle/fallback) --------
+    powerd_host = os.path.join(os.path.dirname(host), "rossini-powerd-host")
+    if os.path.exists(powerd_host):
+        sb8 = make_sandbox(f"{td}/sb-p23")
+        shutil.copy2(powerd_host, f"{sb8['dir']}/bin/rossini-powerd")
+        os.chmod(f"{sb8['dir']}/bin/rossini-powerd", 0o755)
+        p23_sock = f"{sb8['tmp']}/powerd.sock"
+        p23_fl = f"{sb8['tmp']}/fl"
+        p23_bat = f"{sb8['tmp']}/bat"
+        os.makedirs(p23_bat, exist_ok=True)
+        open(p23_fl, "w").write("0\n")
+        open(f"{p23_bat}/capacity", "w").write("80\n")
+        open(f"{p23_bat}/voltage_now", "w").write("3900000\n")
+        open(f"{p23_bat}/status", "w").write("Discharging\n")
+        open(f"{sb8['tmp']}/ac", "w").write("0\n")
+        sb8["env"].update({
+            "ROSSINI_POWERD_PID": f"{sb8['tmp']}/powerd.pid",
+            "ROSSINI_POWERD_SOCK": p23_sock,
+            "ROSSINI_POWERD_LOG": f"{sb8['tmp']}/powerd.log",
+            "ROSSINI_POWERD_FL_SYSFS": p23_fl,
+            "ROSSINI_POWERD_BAT_DIR": p23_bat,
+            "ROSSINI_POWERD_AC_ONLINE": f"{sb8['tmp']}/ac",
+            "ROSSINI_POWERD_PWRKEY": "/dev/null",
+            "ROSSINI_POWERD_NO_NETLINK": "1",
+        })
+        try:
+            # 6a. boot + launch stops x, stock powerd & systemui, starts rossini-powerd (no rossini-kaf!), opens Apps
+            run_our(sb8, "boot", "lab126_gui", check_rc=True)
+            p23_ok = wait_for(
+                lambda: os.path.exists(p23_sock) and "launch.sh apps checked" in events_text(sb8),
+                timeout=6.0,
+            )
+            ev8 = events_text(sb8)
+            check("6a. Phase 2.3 launch stops x, stock powerd & systemui, starts rossini-powerd (no kaf), opens Apps",
+                  p23_ok and "initctl stop x" in ev8 and "initctl stop powerd" in ev8
+                  and "initctl stop systemui" in ev8 and "mock-kaf started" not in ev8, ev8)
+            # 6b. kindle stops rossini-powerd and restores stock powerd -> x -> lab126_gui
+            clear_events(sb8)
+            run_our(sb8, "kindle", check_rc=True)
+            ev8k = events_text(sb8)
+            check("6b. Phase 2.3 kindle stops rossini-powerd and starts stock powerd, x, and lab126_gui",
+                  not os.path.exists(p23_sock)
+                  and "initctl start powerd" in ev8k and "initctl start x" in ev8k and "initctl start lab126_gui" in ev8k,
+                  ev8k)
+            # 6c. reclaim stops lab126_gui, x, and stock powerd and restarts rossini-powerd + Apps
+            clear_events(sb8)
+            run_our(sb8, "reclaim", check_rc=True)
+            ev8r = events_text(sb8)
+            check("6c. Phase 2.3 reclaim stops lab126_gui, x, and stock powerd and restarts rossini-powerd + Apps",
+                  os.path.exists(p23_sock)
+                  and "initctl stop lab126_gui" in ev8r and "initctl stop x" in ev8r and "initctl stop powerd" in ev8r
+                  and "launch.sh apps checked" in ev8r, ev8r)
+        finally:
+            try: run_our(sb8, "kindle")
+            except Exception: pass
+            kill_sandbox_bg(sb8)
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

@@ -830,6 +830,7 @@ static void pk_orphaned(void) {   /* (the helper, its app gone) the mark was our
 	char b[24] = "";
 	if (read_file(PK_MARK, b, sizeof(b)) <= 0 || atoi(b) != (int)main_pid) return;
 	unlink(PK_MARK);
+	if (powerd_active()) { powerd_cmd("unhold powerkey", NULL, 0); return; }
 	if (!exists("/var/run/kssh.pid") && system("lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null")) {}
 }
 #ifndef __linux__

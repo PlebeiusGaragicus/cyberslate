@@ -26,6 +26,10 @@ ours() { p=$(cat $PIDF 2>/dev/null); [ -n "$p" ] && [ -d /proc/$p ] && grep -q b
 # `preventScreenSaver 0` (/etc/upstart/acsbtfd.conf), which would otherwise clear the CyberSlate's power-button
 # hold (shell.c powerkey_take) and SSH's keep-awake, making the next power-button press put the Kindle to sleep.
 fd_restart() {
+	if [ -S /var/run/rossini-powerd.sock ]; then
+		restart acsbtfd > /dev/null 2>&1
+		return
+	fi
 	h=$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null)
 	restart acsbtfd > /dev/null 2>&1
 	[ "$h" = 1 ] && lipc-set-prop com.lab126.powerd preventScreenSaver 1

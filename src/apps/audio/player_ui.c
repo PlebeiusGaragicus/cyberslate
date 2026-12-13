@@ -9,6 +9,7 @@
 #include "player_ui.h"
 #include "apps.h"
 #include "icons.h"
+#include "rossini.h"
 #include "settings.h"
 
 const int PLAYER_SKIPS[PLAYER_SKIPS_N] = {10, 15, 30, 45, 60};
@@ -162,10 +163,25 @@ void player_speed(double sx, double ry, int rate, int hot_slower, int hot_faster
 }
 
 /* ---- the light -------------------------------------------------------------------------------------------------------- */
-int player_light_get(void) { return lipc_get_int("com.lab126.powerd", "flIntensity", -1); }
+int player_light_get(void) {
+	if (powerd_active()) {
+		char b[64];
+		int lv = -1, mx = 24;
+		if (powerd_cmd("light get", b, sizeof(b)) == 0 && sscanf(b, "ok %d %d", &lv, &mx) >= 1) return lv;
+		return -1;
+	}
+	return lipc_get_int("com.lab126.powerd", "flIntensity", -1);
+}
 void player_light_set(int v) {
+	if (v < 0) v = 0;
+	if (powerd_active()) {
+		char c[32];
+		snprintf(c, sizeof(c), "light set %d", v);
+		powerd_cmd(c, NULL, 0);
+		return;
+	}
 	char b[12];
-	snprintf(b, sizeof(b), "%d", v < 0 ? 0 : v);
+	snprintf(b, sizeof(b), "%d", v);
 	lipc_set_bg("com.lab126.powerd", "flIntensity", b);
 }
 /* (dims slowly to 1 and restores slowly via statusrow.c's light_mode) */
@@ -191,14 +207,20 @@ void player_light_front(void) {   /* (player_ui.h) */
 enum { HOT_LP_DOWN = 1, HOT_LP_UP, HOT_LP_DARK, HOT_LP_NIGHT };
 static int lp_night = -1;   /* Amazon's dark mode as the card opened: 1 on, 0 off, -1 none on this Kindle */
 static double lp_h(const LightCard *c) { return 170.0 + ((c->off_while != NULL) + (lp_night >= 0)) * LP_ROW; }
-static int light_max(void) {
+static int player_light_max(void) {
+	if (powerd_active()) {
+		char b[64];
+		int lv = 0, mx = 24;
+		if (powerd_cmd("light get", b, sizeof(b)) == 0 && sscanf(b, "ok %d %d", &lv, &mx) == 2 && mx > 0) return mx;
+		return 24;
+	}
 	int mx = lipc_get_int("com.lab126.powerd", "flMaxIntensity", 24);
 	return mx > 0 ? mx : 24;
 }
 void light_card_open(void) { lp_night = ui_dark_get(); usleep(120000); }   /* (the light just came back on: powerd takes a moment) */
 Rect light_card_area(const LightCard *c) { return drect(LP_X - 8, c->y - 8, LP_W + 16, lp_h(c) + 16); }
 void light_card_draw(const LightCard *c) {
-	int lv = player_light_get(), mx = light_max();
+	int lv = player_light_get(), mx = player_light_max();
 	double y0 = c->y;
 	card_frame(LP_X, y0, LP_W, lp_h(c));
 	text_box(SEMI, 12, LP_X + 26, y0 + 12, 200, 50, LEFT, BLACK, "Light");

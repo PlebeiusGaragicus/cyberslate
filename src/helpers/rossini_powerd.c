@@ -396,19 +396,28 @@ static void fl_init(void) {
 		fl_discover_sysfs();
 	}
 
+	int got = 0;
 #ifdef __linux__
 	if (g_fl_is_chr && g_fl_fd >= 0) {
 		int mx = 0, cur = 0;
 		if (ioctl(g_fl_fd, FL_IOCTL_GET_RANGE_MAX, &mx) == 0 && mx > 0) g_fl_max_raw = mx;
 		if (ioctl(g_fl_fd, FL_IOCTL_GET_INTENSITY, &cur) == 0 && cur >= 0) g_fl_raw = cur;
 		g_fl_level = fl_raw_to_level(g_fl_raw);
-		return;
+		got = 1;
 	}
 #endif
-	if (cfg_fl_sysfs[0]) {
+	if (!got && cfg_fl_sysfs[0]) {
 		int cur = 0;
 		if (read_int(cfg_fl_sysfs, &cur) == 0 && cur >= 0) g_fl_raw = cur;
 		g_fl_level = fl_raw_to_level(g_fl_raw);
+	}
+	const char *init_env = getenv("ROSSINI_POWERD_INIT_LIGHT");
+	if (init_env && *init_env && g_fl_raw == 0) {
+		int lv = atoi(init_env);
+		if (lv > 0 && lv <= FL_MAX_LEVEL) {
+			g_fl_level = lv;
+			fl_write_raw(FL_LUT[lv]);
+		}
 	}
 }
 
@@ -466,9 +475,9 @@ static void fl_tick_fade(void) {
 /* ---- Cover config & hall state ----------------------------------------------------------------------------------- */
 static int cover_enabled(void) {
 	FILE *f = fopen(cfg_cover_conf, "r");
-	if (!f) return 1;
+	if (!f) return 0;
 	char line[128];
-	int on = 1;
+	int on = 0;
 	while (fgets(line, sizeof(line), f)) {
 		line[strcspn(line, "\r\n")] = 0;
 		if (!strcmp(line, "cover=off") || !strcmp(line, "cover=0")) on = 0;
@@ -551,9 +560,11 @@ static void do_suspend(void) {
 	arm_rtc_wakealarm();
 	sync();
 
+	int chg_before = g_chg_online;
 	long long t0 = wall_s();
 	g_state = ST_SUSPENDED;
 	logf("entering suspend (%s, rtc=%lld)", cfg_power_state, g_rtc_target);
+	broadcast("suspending mem");
 
 	/* Real /sys/power/state blocks until resume; test mock file returns immediately */
 	int create_ok = strncmp(cfg_power_state, "/sys/", 5) != 0;
@@ -569,12 +580,12 @@ static void do_suspend(void) {
 		return;
 	}
 
-	logf("resumed from suspend after %lld s", slept_s);
-	broadcast("resumed %lld", slept_s);
-
-	/* Refresh hardware state right after resume */
+	/* Refresh hardware state right after resume before broadcasting so subscribers see fresh battery/charger */
 	g_cover_closed = read_hall_closed();
 	poll_battery();
+
+	logf("resumed from suspend after %lld s", slept_s);
+	broadcast("resumed %lld", slept_s);
 
 	long long now_w = wall_s();
 	int rtc_fired = (g_rtc_target > 0 && now_w >= g_rtc_target - 2);
@@ -584,6 +595,14 @@ static void do_suspend(void) {
 		g_state = ST_SCREENSAVER;
 		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
 		broadcast("rtc_wake");
+		return;
+	}
+
+	if (chg_before >= 0 && g_chg_online >= 0 && chg_before != g_chg_online) {
+		logf("resume source: charger %s; staying in screenSaver", g_chg_online ? "connected" : "disconnected");
+		g_state = ST_SCREENSAVER;
+		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
+		if (g_chg_online) broadcast("charger_wake");
 		return;
 	}
 
@@ -849,6 +868,9 @@ static void handle_cmd(Client *c, char *line) {
 	char out[512];
 	if (!strcmp(line, "ping")) {
 		send_all(c->fd, "ok pong\n");
+	} else if (!strcmp(line, "state")) {
+		snprintf(out, sizeof(out), "ok %s\n", STATE_NAMES[g_state]);
+		send_all(c->fd, out);
 	} else if (!strcmp(line, "status")) {
 		snprintf(out, sizeof(out),
 		         "ok state=%s light=%d raw=%d max=%d bat=%d mv=%d ma=%d chg=%d status=%s cover=%s holds=%d rtc=%lld\n",
@@ -1027,11 +1049,60 @@ static void load_config(void) {
 	cfg_no_netlink = env_int("ROSSINI_POWERD_NO_NETLINK", 0);
 }
 
+static int run_client_cmd(int argc, char **argv) {
+	const char *sock = env_or("ROSSINI_POWERD_SOCK", "/var/run/rossini-powerd.sock");
+	char cmd[256] = "";
+	size_t off = 0;
+	for (int i = 0; i < argc && off + 2 < sizeof(cmd); i++)
+		off += (size_t)snprintf(cmd + off, sizeof(cmd) - off, "%s%s", i ? " " : "", argv[i]);
+	if (!cmd[0]) return 2;
+
+	int want_state = !strcmp(cmd, "state");
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0) return 1;
+	struct timeval tv = {1, 0};
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+	struct sockaddr_un sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sun_family = AF_UNIX;
+	snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", sock);
+	if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+		close(fd);
+		return 1;
+	}
+	char req[260];
+	int n = snprintf(req, sizeof(req), "%s\n", cmd);
+	if (write(fd, req, (size_t)n) != n) {
+		close(fd);
+		return 1;
+	}
+	char rep[512];
+	size_t rlen = 0;
+	while (rlen + 1 < sizeof(rep)) {
+		char c;
+		ssize_t r = read(fd, &c, 1);
+		if (r <= 0) break;
+		if (c == '\n') break;
+		if (c != '\r') rep[rlen++] = c;
+	}
+	rep[rlen] = 0;
+	close(fd);
+	if (strncmp(rep, "ok", 2) != 0) {
+		if (rep[0]) fprintf(stderr, "%s\n", rep);
+		return 1;
+	}
+	if (want_state && !strncmp(rep, "ok ", 3)) printf("%s\n", rep + 3);
+	else printf("%s\n", rep);
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	if (argc > 1 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help"))) {
-		printf("usage: rossini-powerd   (configure via ROSSINI_POWERD_* env vars)\n");
+		printf("usage: rossini-powerd [--cmd CMD [ARGS...]]   (configure via ROSSINI_POWERD_* env vars)\n");
 		return 0;
 	}
+	if (argc > 2 && !strcmp(argv[1], "--cmd")) return run_client_cmd(argc - 2, argv + 2);
 
 	signal(SIGPIPE, SIG_IGN);
 	signal(SIGTERM, on_sig);

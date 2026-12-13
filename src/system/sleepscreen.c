@@ -39,6 +39,10 @@ int lipc_get_str(const char *svc, const char *prop, char *out, size_t n);
 const char *screensaver_mode(void);
 int screensaver_updates(void);
 int lipc_get_int(const char *svc, const char *prop, int def);
+int powerd_active(void);
+int powerd_cmd(const char *cmd, char *reply, size_t n);
+int powerd_state(char *out, size_t n);
+int powerd_subscribe_fd(void);
 void sleepd_start(const char *self);
 void ourside_wake(void);   /* (ourside.c) */
 int sleepscreen_save(const unsigned char *px, int w, int h, int stride);
@@ -119,7 +123,8 @@ static pid_t job;   /* a draw under way (its own process group) */
 
 static int asleep(void) {
 	char s[64] = "";
-	lipc_get_str("com.lab126.powerd", "state", s, sizeof(s));
+	if (powerd_active()) powerd_state(s, sizeof(s));
+	else lipc_get_str("com.lab126.powerd", "state", s, sizeof(s));
 	return !strncmp(s, "screenSaver", 11) || !strncmp(s, "readyToSuspend", 14) || !strncmp(s, "suspended", 9);
 }
 /* a fingerprint of the screen's middle (every 4th row of 400): something else drew there */
@@ -354,6 +359,8 @@ void sleep_wifi_done(int was) {   /* Wi-Fi off again, only if the sync turned it
 
 #define SYNCING "/tmp/rossini-sleep-syncing"   /* a wake's sync under way (sleepd_loop defers the suspend) */
 static void wake_sync(void) {   /* `rossini sleep-sync` (main.c), waited for */
+	int pd = powerd_active();
+	if (pd) powerd_cmd("hold sleep-sync", NULL, 0);
 	close(open(SYNCING, O_WRONLY | O_CREAT, 0644));
 	pid_t p = fork();
 	if (p == 0) {
@@ -364,18 +371,20 @@ static void wake_sync(void) {   /* `rossini sleep-sync` (main.c), waited for */
 	}
 	if (p > 0) waitpid(p, NULL, 0);
 	unlink(SYNCING);
+	if (pd) powerd_cmd("unhold sleep-sync", NULL, 0);
 }
 static void draw_job(const char *mode, off_t log_from, int wait, int sync) {   /* in the job's process */
 	double t = now_ms();
+	int pd = powerd_active();
 	if (!strcmp(mode, "none") && wait && under_pick()) _exit(0);
-	if (wait && wait_amazon(log_from) < 0) { logm("sleep: awake again before drawing"); _exit(0); }
+	if (wait && !pd && wait_amazon(log_from) < 0) { logm("sleep: awake again before drawing"); _exit(0); }
 	if (sync) {
 		wake_sync();
 		if (!asleep()) { logm("sleep: awake again after the sync: not drawn"); _exit(0); }
 	}
 	int r = render(mode);
 	logm("sleep: %s drawn (%d) %.1f s after the event", mode, r, (now_ms() - t) / 1000);
-	if (r != 0) _exit(0);
+	if (r != 0 || pd) _exit(0);   /* (under rossini-powerd no blanket/winmgr can overwrite /dev/fb0) */
 	uint32_t sig = fb_sig();   /* keep it on top: drawn over in the next ~10 s while asleep → again (once) */
 	static const int waits[] = {2, 3, 5};
 	for (int i = 0; i < 3; i++) {
@@ -392,6 +401,7 @@ static void job_stop(void) {
 	if (job > 0) kill(-job, SIGTERM), waitpid(job, NULL, 0);
 	job = 0;
 	unlink(SYNCING);
+	if (powerd_active()) powerd_cmd("unhold sleep-sync", NULL, 0);
 }
 static void job_start(const char *mode, int wait, int sync) {
 	job_stop();
@@ -446,13 +456,99 @@ static void arm(int tick) {
 	char cmd[128];
 	int s = secs_to_slot();
 	alarm_at = time(NULL) + s;
+	if (powerd_active()) {
+		snprintf(cmd, sizeof(cmd), "rtc +%d", s);
+		if (powerd_cmd(cmd, NULL, 0) != 0) logm("sleep: rtc +%d refused (rossini-powerd)", s);
+		else if (tick <= 1) logm("sleep: wake in %d s (rossini-powerd rtc)", s);
+		return;
+	}
 	snprintf(cmd, sizeof(cmd), "lipc-set-prop -i com.lab126.powerd rtcWakeup %d 2>/dev/null", s);
 	if (system(cmd) != 0) logm("sleep: rtcWakeup %d refused", s);
 	if (tick <= 1) logm("sleep: wake in %d s (rtcWakeup, tick %d)", s, tick);
 }
 
+static void sleepd_handle(const char *ev, int arg, const char *raw_line) {
+	if (job > 0 && waitpid(job, NULL, WNOHANG) == job) job = 0;
+	const char *mode = screensaver_mode();
+	int ours = strcmp(mode, "book") != 0;
+	if (!strcmp(ev, "goingToScreenSaver")) {
+		close(open("/tmp/rossini-asleep", O_WRONLY | O_CREAT, 0644));   /* (battlog.c: these minutes are "Asleep") */
+		unlink(HIBERNATED);
+		logm("sleep: going to sleep: %s", ours ? mode : "Amazon's book cover (nothing of ours)");
+		if (!strcmp(mode, "none") && sleep_grab(SLEEP_UNDER ".watch") != 0) logm("sleep: none: the screen wasn't grabbed");
+		plug_was = batt_charging();
+		int boot = ours && sleep_has_data && !sleep_has_data(mode);
+		if (boot) logm("sleep: %s has no numbers yet: fetching them first", mode);
+		if (ours) job_start(mode, 1, boot);
+		else sleepscreen_unsave();
+	} else if (!strcmp(ev, "outOfScreenSaver")) {
+		unlink("/tmp/rossini-asleep");
+		alarm_at = 0;
+		if (job > 0) logm("sleep: awake: the draw stopped");
+		job_stop();
+		under_clear();   /* (what was on the screen: not kept past the sleep) */
+		ssh_on_wake();
+		ourside_wake();   /* (Start up › Apps: Apps again if ours died) */
+	} else if (!strcmp(ev, "readyToSuspend")) {
+		if (wakes(mode)) arm(arg);
+		if (job > 0 && access(SYNCING, F_OK) == 0 && !powerd_active()) {   /* (stock powerd: wake sync holds via abortSuspend; rossini-powerd uses hold sleep-sync) */
+			int r = system("lipc-set-prop -i com.lab126.powerd abortSuspend 1 2>/dev/null");
+			logm("sleep: the sync is still running: abortSuspend (tick %d%s)", arg, r ? ", refused" : "");
+		}
+	} else if (!strcmp(ev, "notReadyToSuspend") || !strcmp(ev, "resuming")) {
+		if (access(SYNCING, F_OK) == 0) logm("sleep: powerd: %s (wifid wakes on it)", ev);
+	} else if (!strcmp(ev, "suspending")) {   /* (powerd's "mem" or "disk": the battery report's RAM / hibernation) */
+		char how[16] = "";
+		if (sscanf(raw_line, "%*s \"%15[^\"]\"", how) != 1) sscanf(raw_line, "%*s %15s", how);
+		logm("sleep: suspending: %s", !strcmp(how, "disk") ? "disk (hibernation)" : !strcmp(how, "mem") ? "mem (RAM)" : how);
+		if (!strcmp(how, "disk")) close(open(HIBERNATED, O_WRONLY | O_CREAT, 0644));   /* (cover.c: this sleep went to disk) */
+	} else if (!strcmp(ev, "wakeupFromSuspend")) {
+		int pl = batt_charging(), plug_came = pl && plug_was == 0;
+		plug_was = pl;
+		if (plug_came && !wifi_mode_held() && (!alarm_at || time(NULL) < alarm_at - 30)) {
+			usleep(300000);
+			if (asleep()) { logm("sleep: woke on the charger after %d s, still asleep: a sync", arg); charger_job(); }
+			return;
+		}
+		if (!wakes(mode)) return;
+		/* (every wake says so, the power button's too: only our alarm draws, the button's is Amazon's) */
+		if (!alarm_at || time(NULL) < alarm_at - 30) { logm("sleep: woke after %d s, not our alarm", arg); return; }
+		alarm_at = 0;
+		usleep(300000);
+		if (asleep()) logm("sleep: woke after %d s, still asleep: a sync, then %s again", arg, mode), job_start(mode, 0, 1);
+	}
+}
+
 static void sleepd_loop(void) {
 	for (;;) {
+		if (powerd_active()) {
+			int sfd = powerd_subscribe_fd();
+			if (sfd >= 0) {
+				logm("sleep: subscribed to rossini-powerd");
+				FILE *in = fdopen(sfd, "r");
+				char line[256];
+				while (in && fgets(line, sizeof(line), in)) {
+					line[strcspn(line, "\r\n")] = 0;
+					if (!strncmp(line, "event sleep", 11)) sleepd_handle("goingToScreenSaver", 0, line);
+					else if (!strncmp(line, "event wake", 10)) sleepd_handle("outOfScreenSaver", 0, line);
+					else if (!strncmp(line, "event readyToSuspend", 20)) sleepd_handle("readyToSuspend", 0, line);
+					else if (!strncmp(line, "event suspending ", 17)) {
+						char sline[64];
+						snprintf(sline, sizeof(sline), "suspending %s", line + 17);
+						sleepd_handle("suspending", 0, sline);
+					} else if (!strncmp(line, "event resumed ", 14)) {
+						sleepd_handle("wakeupFromSuspend", atoi(line + 14), line);
+					}
+				}
+				if (in) fclose(in);
+				else close(sfd);
+				logm("sleep: rossini-powerd connection ended: rechecking in 2 s");
+				sleep(2);
+				continue;
+			}
+			sleep(2);
+			continue;
+		}
 		int p[2];
 		if (pipe(p) < 0) { sleep(5); continue; }
 		pid_t w = fork();
@@ -472,55 +568,7 @@ static void sleepd_loop(void) {
 			char ev[64] = "";
 			int arg = 0;
 			if (sscanf(line, "%63s %d", ev, &arg) < 1) continue;
-			if (job > 0 && waitpid(job, NULL, WNOHANG) == job) job = 0;
-			const char *mode = screensaver_mode();
-			int ours = strcmp(mode, "book") != 0;
-			if (!strcmp(ev, "goingToScreenSaver")) {
-				close(open("/tmp/rossini-asleep", O_WRONLY | O_CREAT, 0644));   /* (battlog.c: these minutes are "Asleep") */
-				unlink(HIBERNATED);
-				logm("sleep: going to sleep: %s", ours ? mode : "Amazon's book cover (nothing of ours)");
-				if (!strcmp(mode, "none") && sleep_grab(SLEEP_UNDER ".watch") != 0) logm("sleep: none: the screen wasn't grabbed");
-				plug_was = batt_charging();
-				int boot = ours && sleep_has_data && !sleep_has_data(mode);
-				if (boot) logm("sleep: %s has no numbers yet: fetching them first", mode);
-				if (ours) job_start(mode, 1, boot);
-				else sleepscreen_unsave();
-			} else if (!strcmp(ev, "outOfScreenSaver")) {
-				unlink("/tmp/rossini-asleep");
-				alarm_at = 0;
-				if (job > 0) logm("sleep: awake: the draw stopped");
-				job_stop();
-				under_clear();   /* (what was on the screen: not kept past the sleep) */
-				ssh_on_wake();
-				ourside_wake();   /* (Start up › Apps: Apps again if ours died) */
-			} else if (!strcmp(ev, "readyToSuspend")) {
-				if (wakes(mode)) arm(arg);
-				if (job > 0 && access(SYNCING, F_OK) == 0) {   /* (a wake's sync still waits for Wi-Fi: see the top) */
-					int r = system("lipc-set-prop -i com.lab126.powerd abortSuspend 1 2>/dev/null");
-					logm("sleep: the sync is still running: abortSuspend (tick %d%s)", arg, r ? ", refused" : "");
-				}
-			} else if (!strcmp(ev, "notReadyToSuspend") || !strcmp(ev, "resuming")) {
-				if (access(SYNCING, F_OK) == 0) logm("sleep: powerd: %s (wifid wakes on it)", ev);
-			} else if (!strcmp(ev, "suspending")) {   /* (powerd's "mem" or "disk": the battery report's RAM / hibernation) */
-				char how[16] = "";
-				if (sscanf(line, "%*s \"%15[^\"]\"", how) != 1) sscanf(line, "%*s %15s", how);
-				logm("sleep: suspending: %s", !strcmp(how, "disk") ? "disk (hibernation)" : !strcmp(how, "mem") ? "mem (RAM)" : how);
-				if (!strcmp(how, "disk")) close(open(HIBERNATED, O_WRONLY | O_CREAT, 0644));   /* (cover.c: this sleep went to disk) */
-			} else if (!strcmp(ev, "wakeupFromSuspend")) {
-				int pl = batt_charging(), plug_came = pl && plug_was == 0;
-				plug_was = pl;
-				if (plug_came && !wifi_mode_held() && (!alarm_at || time(NULL) < alarm_at - 30)) {
-					usleep(300000);
-					if (asleep()) { logm("sleep: woke on the charger after %d s, still asleep: a sync", arg); charger_job(); }
-					continue;
-				}
-				if (!wakes(mode)) continue;
-				/* (every wake says so, the power button's too: only our alarm draws, the button's is Amazon's) */
-				if (!alarm_at || time(NULL) < alarm_at - 30) { logm("sleep: woke after %d s, not our alarm", arg); continue; }
-				alarm_at = 0;
-				usleep(300000);
-				if (asleep()) logm("sleep: woke after %d s, still asleep: a sync, then %s again", arg, mode), job_start(mode, 0, 1);
-			}
+			sleepd_handle(ev, arg, line);
 		}
 		if (in) fclose(in);
 		kill(w, SIGTERM), waitpid(w, NULL, 0);

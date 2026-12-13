@@ -95,7 +95,8 @@ static void headphones_watch(const char *launch) {
 	execl("/bin/sh", "sh", "-c",
 	      "L=$1; while :; do o=$(receive-broadcast com.lab126.btfd.media:BTavrcpCommand 600000 2>/dev/null); [ $? = 127 ] && exit 0;"
 	      " b=$(echo \"$o\" | sed -n 2p);"
-	      " if [ \"$b\" = 0 ] && [ \"$(lipc-get-prop -s com.lab126.powerd state 2>/dev/null)\" = active ] && [ \"$(sh \"$L\" where)\" != ours ]; then"
+	      " st=$([ -S /var/run/rossini-powerd.sock ] && /mnt/us/rossini/bin/rossini-powerd --cmd state 2>/dev/null || lipc-get-prop -s com.lab126.powerd state 2>/dev/null);"
+	      " if [ \"$b\" = 0 ] && [ \"$st\" = active ] && [ \"$(sh \"$L\" where)\" != ours ]; then"
 	      "  echo \"$(date '+%Y-%m-%d %H:%M:%S') watch: the headphones' Play, none of ours up: the last played (launch.sh resume)\" >> \"$KAPPS_LOG\";"
 	      "  env -u KAPPS_LOG setsid sh \"$L\" resume < /dev/null > /dev/null 2>&1 &"
 	      " fi; [ -z \"$o\" ] && sleep 1; done",

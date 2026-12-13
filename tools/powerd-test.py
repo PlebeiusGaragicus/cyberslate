@@ -45,7 +45,7 @@ def pack_key(val, t_ms=1000):
 
 
 class MockPowerd:
-    def __init__(self, extra_env=None):
+    def __init__(self, extra_env=None, init_fl="170\n"):
         self.tmp = tempfile.mkdtemp(prefix="powerd-test-")
         self.sock_path = os.path.join(self.tmp, "powerd.sock")
         self.key_fifo = os.path.join(self.tmp, "pwrkey.ev")
@@ -63,7 +63,7 @@ class MockPowerd:
         self.hooks_log = os.path.join(self.tmp, "hooks.log")
         self.stderr_log = os.path.join(self.tmp, "stderr.log")
 
-        wfile(self.fl_file, "170\n")  # level 12
+        wfile(self.fl_file, init_fl)  # default level 12
         wfile(os.path.join(self.bat_dir, "capacity"), "85\n")
         wfile(os.path.join(self.bat_dir, "voltage_now"), "3920000\n")
         wfile(os.path.join(self.bat_dir, "current_now"), "-45000\n")
@@ -189,12 +189,19 @@ class MockPowerd:
 # ---- Run all tests ----
 d = MockPowerd()
 try:
-    # 1. Socket & initial status
+    # 1. Socket & initial status + --cmd client mode
     check("1a. ping responds pong", d.cmd("ping") == "ok pong")
     st = d.cmd("status")
     check("1b. initial status reports active, level 12 (raw 170), battery 85% 3920mV, cover open",
           "state=active" in st and "light=12 raw=170 max=24" in st
           and "bat=85 mv=3920 ma=-45 chg=0 status=Discharging cover=open" in st, st)
+    cli_env = dict(os.environ, ROSSINI_POWERD_SOCK=d.sock_path)
+    r_st = subprocess.run([POWERD, "--cmd", "state"], env=cli_env, capture_output=True, text=True)
+    r_lg = subprocess.run([POWERD, "--cmd", "light", "get"], env=cli_env, capture_output=True, text=True)
+    check("1c. --cmd CLI returns state and light get over UNIX socket",
+          r_st.returncode == 0 and r_st.stdout.strip() == "active"
+          and r_lg.returncode == 0 and r_lg.stdout.strip() == "ok 12 24 170",
+          f"st=({r_st.returncode},{r_st.stdout!r}) lg=({r_lg.returncode},{r_lg.stdout!r})")
 
     # 2. Frontlight 25-entry Rossini LUT + clamping
     lut_ok = True
@@ -326,13 +333,14 @@ try:
     d.cmd(f"rtc {rtc_target}")
     e9 = len(d.events)
     hconn.close()  # auto-releases hold-conn audio -> suspend proceeds!
+    ev_susp = d.wait_event("suspending", secs=2.5, start=e9)
     ev_res = d.wait_event("resumed", secs=2.5, start=e9)
     ev_wk2 = d.wait_event("wake", secs=2.5, start=e9)
     st_mem = rfile(d.state_file)
     alm = rfile(os.path.join(d.rtc_dir, "wakealarm"))
-    check("7a. Connection hold blocks suspend, auto-releases on disconnect, arms RTC wakealarm, and writes mem",
-          blocked and st_mem == "mem" and alm == str(rtc_target) and ev_res is not None and ev_wk2 == "wake resume",
-          f"blocked={blocked} mem={st_mem!r} alm={alm!r} res={ev_res} wk={ev_wk2}")
+    check("7a. Connection hold blocks suspend, auto-releases on disconnect, emits suspending mem, arms RTC wakealarm, and writes mem",
+          blocked and ev_susp == "suspending mem" and st_mem == "mem" and alm == str(rtc_target) and ev_res is not None and ev_wk2 == "wake resume",
+          f"blocked={blocked} susp={ev_susp} mem={st_mem!r} alm={alm!r} res={ev_res} wk={ev_wk2}")
 
     # 7b. RTC alarm wake stays in screenSaver (does not wake screen / frontlight stays 0)
     d.cmd("light set 12")
@@ -349,6 +357,25 @@ try:
           ev_rtc == "rtc_wake" and "state=screenSaver" in st_rtc and fl_rtc == "0",
           f"ev={ev_rtc} st={st_rtc} fl={fl_rtc}")
 
+    # 7c-d. Dedicated low-poll daemon: ROSSINI_POWERD_INIT_LIGHT + charger plug during suspend stays in screenSaver
+    dc = MockPowerd(extra_env={"ROSSINI_POWERD_POLL_MS": "30000", "ROSSINI_POWERD_INIT_LIGHT": "15"}, init_fl="0\n")
+    try:
+        st_il = dc.cmd("status")
+        check("7c. ROSSINI_POWERD_INIT_LIGHT restores level 15 (raw 302) when initial raw brightness is 0",
+              "light=15 raw=302" in st_il and rfile(dc.fl_file) == "302", f"st={st_il} fl={rfile(dc.fl_file)}")
+        e_chg = len(dc.events)
+        dc.cmd("sleep")
+        dc.wait_event("readyToSuspend", secs=2.0, start=e_chg)
+        wfile(dc.ac_file, "1\n")  # charger plugged during suspend (poll_ms=30s so only do_suspend sees it on resume)
+        ev_cw = dc.wait_event("charger_wake", secs=2.5, start=e_chg)
+        st_cw = dc.cmd("status")
+        fl_cw = rfile(dc.fl_file)
+        check("7d. Charger plug during suspend emits charger_wake and stays in screenSaver with light off",
+              ev_cw == "charger_wake" and "state=screenSaver" in st_cw and fl_cw == "0",
+              f"ev={ev_cw} st={st_cw} fl={fl_cw}")
+    finally:
+        dc.close()
+
     # 8a. Charger plug event + low battery while charging NEVER shuts down
     e11 = len(d.events)
     wfile(d.ac_file, "1\n")
@@ -363,9 +390,11 @@ try:
           f"ev={ev_chg} hooks={rfile(d.hooks_log)!r}")
 
     # 8b. Single transient dip when discharging does NOT shut down (requires 2 consecutive readings)
+    wfile(os.path.join(d.bat_dir, "capacity"), "10\n")
+    wfile(os.path.join(d.bat_dir, "voltage_now"), "3700000\n")
     wfile(d.ac_file, "0\n")
     wfile(os.path.join(d.bat_dir, "status"), "Discharging\n")
-    wfile(os.path.join(d.bat_dir, "capacity"), "10\n")
+    d.cmd("poll")
     wfile(os.path.join(d.bat_dir, "voltage_now"), "3450000\n")  # <= 3460 mV once
     d.cmd("poll")
     wfile(os.path.join(d.bat_dir, "voltage_now"), "3700000\n")  # recovered before 2nd poll
