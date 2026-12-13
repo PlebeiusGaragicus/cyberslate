@@ -48,9 +48,9 @@ s.tap(117, 148, 1.2)                             # (the folder's first: Wi-Fi)
 check("Settings is the last of the built-in apps", "apps: open wifi" in s.logtext()[n:], s.logtext()[n:])
 s.tap(40, 44, 1.0)
 s.swipe(600, 500, 150, 500)                      # Settings page 2 (8 per page)
-s.swipe(600, 500, 150, 500)                      # Settings page 3: ends with Kindle
-s.tap(641, 324, 0.8)                             # Kindle tucked at the end of Settings
-check("Kindle lives at the end of Settings and returns to Kindle", s.logged("apps: return to Kindle"), s.logtext()[-400:])
+s.swipe(600, 500, 150, 500)                      # Settings page 3 (under 2-row pager): About | Demo | Start up | Kindle
+s.tap(641, 148, 0.8)                             # Kindle (row 1 col 4 of page 3; bottom-right of full Settings page 1)
+check("Kindle lives in Settings and returns to Kindle", s.logged("apps: return to Kindle"), s.logtext()[-400:])
 print(s.logtext()[-1500:]) if not all(ok) else None
 s.close()
 print("all as expected" if all(ok) else "NOT as expected")
