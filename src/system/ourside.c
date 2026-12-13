@@ -192,6 +192,12 @@ void ourside_boot(void) {
 		logm("ourside: CyberSlate-only boot already launching Apps");
 		return;
 	}
+	char kf[600];
+	snprintf(kf, sizeof(kf), "%s/KINDLE", env_or("KAPPS_DIR", "/mnt/us/rossini"));
+	if (access("/tmp/rossini-boot-fallback", F_OK) == 0 || access(kf, F_OK) == 0) {
+		logm("ourside: fallback/KINDLE escape active: staying on Amazon's side");
+		return;
+	}
 	if (!ourside_on()) return;
 	if (fork() != 0) return;
 	close(open(BOOT_WAIT, O_WRONLY | O_CREAT | O_TRUNC, 0644));

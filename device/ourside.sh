@@ -194,9 +194,9 @@ do_fallback() {
 }
 
 patch_watch_job_if_needed() {
-	# Ensure rossini-watch.conf honors /tmp/rossini-boot-fallback so a failed boot leaves zero CyberSlate daemons running.
+	# Ensure rossini-watch.conf honors /tmp/rossini-boot-fallback and /mnt/us/rossini/KINDLE so recovery boots run zero CyberSlate daemons.
 	[ -f "$WATCH_JOB" ] || return 0
-	grep -q 'rossini-boot-fallback' "$WATCH_JOB" 2>/dev/null && return 0
+	grep -q 'rossini/KINDLE' "$WATCH_JOB" 2>/dev/null && return 0
 	cat > "$WATCH_JOB" <<-'EOF'
 	# The Kindle Basic 2024's gesture watcher: swipe up from the bottom edge opens our apps.
 	# Installed by /mnt/us/rossini/autostart.sh on; `autostart.sh off` removes this file.
@@ -208,7 +208,7 @@ patch_watch_job_if_needed() {
 	normal exit 0
 	script
 		export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-		[ -f /tmp/rossini-boot-fallback ] && exit 0
+		[ -f /tmp/rossini-boot-fallback ] || [ -f /mnt/us/rossini/KINDLE ] && exit 0
 		# the storage (/mnt/us, a FUSE layer) may still be mounting: wait up to 60 s
 		i=0
 		while [ ! -x /mnt/us/rossini/bin/rossini ] && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
@@ -288,14 +288,17 @@ boot)
 		exit 0
 	fi
 	if [ -f "$KINDLE_FILE" ]; then
+		: > "$FALLBACK"
 		note "boot ($TARGET): $KINDLE_FILE present — standing aside for stock Kindle UI"
 		exit 0
 	fi
 	if [ -f "$EMERGENCY" ]; then
+		: > "$FALLBACK"
 		note "boot ($TARGET): $EMERGENCY present — standing aside so kmc runs it"
 		exit 0
 	fi
 	if [ ! -x "$DIR/bin/rossini" ] || [ ! -x "$DIR/bin/rossini-kaf" ]; then
+		: > "$FALLBACK"
 		note "boot ($TARGET): binaries missing ($DIR/bin) — standing aside for stock Kindle UI"
 		exit 0
 	fi

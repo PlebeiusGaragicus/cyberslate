@@ -316,17 +316,19 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
           and "launch.sh" not in events_text(sb4), events_text(sb4))
 
     # 3e-h. Static & external escape hatches: kindle-chosen, KINDLE file, emergency.sh, missing binary
-    for label, setup_fn in [
-        ("3e. escape /tmp/rossini-kindle-chosen stands aside", lambda s: open(s["env"]["ROSSINI_KINDLE_CHOSEN"], "w").write("1")),
-        ("3f. escape /mnt/us/rossini/KINDLE stands aside", lambda s: open(s["env"]["ROSSINI_KINDLE_FILE"], "w").write("1")),
-        ("3g. escape /mnt/us/emergency.sh stands aside", lambda s: open(s["env"]["ROSSINI_EMERGENCY_FILE"], "w").write("#!/bin/sh\n")),
-        ("3h. missing rossini-kaf binary stands aside", lambda s: os.unlink(f"{s['dir']}/bin/rossini-kaf")),
+    for label, setup_fn, expect_fb in [
+        ("3e. escape /tmp/rossini-kindle-chosen stands aside", lambda s: open(s["env"]["ROSSINI_KINDLE_CHOSEN"], "w").write("1"), False),
+        ("3f. escape /mnt/us/rossini/KINDLE stands aside and sets boot-fallback", lambda s: open(s["env"]["ROSSINI_KINDLE_FILE"], "w").write("1"), True),
+        ("3g. escape /mnt/us/emergency.sh stands aside and sets boot-fallback", lambda s: open(s["env"]["ROSSINI_EMERGENCY_FILE"], "w").write("#!/bin/sh\n"), True),
+        ("3h. missing rossini-kaf binary stands aside and sets boot-fallback", lambda s: os.unlink(f"{s['dir']}/bin/rossini-kaf"), True),
     ]:
         sbe = make_sandbox(f"{td}/sb-esc-{label[:2]}")
         setup_fn(sbe)
         run_our(sbe, "boot", "lab126_gui", check_rc=True)
+        fb_ok = (os.path.exists(sbe["env"]["ROSSINI_BOOT_FALLBACK"]) == expect_fb)
         check(label,
               not os.path.exists(sbe["env"]["ROSSINI_BOOT_ARMING"])
+              and fb_ok
               and "initctl stop" not in events_text(sbe), events_text(sbe))
 
     # ---- 4. Settings › Kindle on-demand launch + Reclaim on return in rossini-host -------------------------------
@@ -341,10 +343,9 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
     open(sb5["env"]["ROSSINI_KAF_PID"], "w").write(f"{kaf_proc.pid}\n")
     try:
         k_env = {k: v for k, v in sb5["env"].items() if k != "KAPPS_HOME"}
-        # Open Settings in rossini-host, swipe to page 2, tap Kindle (4th tile of row 1: x=641, y=148)
+        # Open Settings in rossini-host, tap Kindle on page 1 (row 1 col 4: x=641, y=148)
         sk = drive.Slate("apps:utilities", host=host, env=k_env, wait=1.5)
         open(f"{sk.home}/config/startup.conf", "w").write("start=only\n")
-        sk.swipe(600, 500, 150, 500, wait=0.8)
         sk.tap(641, 148, wait=1.5)
         got_kindle = wait_for(lambda: "initctl start lab126_gui" in events_text(sb5), timeout=4.0)
         check("4a. Settings › Kindle in CyberSlate-only mode stops rossini-kaf, touches kindle-chosen, starts lab126_gui",

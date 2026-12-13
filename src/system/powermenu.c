@@ -54,8 +54,10 @@ void power_hold_sync(void) {
 
 /* the Kindle sleeps: a player's sleep screen while one plays, else really (awake.c's awake_sleep) */
 static void power_sleep(const char *why) {
+	int had = menu_up();
 	menu_close();
 	if (power_player_wants()) { logm("power: %s: the player's sleep screen", why); power_player_tap(); return; }
+	if (had) redraw_now(RD_FAST);
 	awake_sleep("power", why);
 }
 

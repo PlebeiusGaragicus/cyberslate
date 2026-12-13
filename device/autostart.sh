@@ -35,7 +35,7 @@ on)
 	normal exit 0
 	script
 		export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-		[ -f /tmp/rossini-boot-fallback ] && exit 0
+		[ -f /tmp/rossini-boot-fallback ] || [ -f /mnt/us/rossini/KINDLE ] && exit 0
 		# the storage (/mnt/us, a FUSE layer) may still be mounting: wait up to 60 s
 		i=0
 		while [ ! -x /mnt/us/rossini/bin/rossini ] && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
