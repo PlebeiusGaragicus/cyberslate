@@ -1,0 +1,417 @@
+#!/usr/bin/env python3
+"""
+tools/ourside-test.py — Phase 1 CyberSlate-only boot, boot-once failsafe, heartbeat watchdog, Settings › Start up
+toggle, Settings › Kindle on-demand launch, and clean reclaim-on-return tests on the Mac (zero device dependency).
+
+Exercises the real rossini-host binary and real device/ourside.sh against a sandboxed mock Upstart/mntroot/lipc
+environment.
+Usage: python3 -I tools/ourside-test.py [BUILD_DIR/rossini-host]
+"""
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, f"{root}/tools")
+import drive
+
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+OUR_SH = f"{root}/device/ourside.sh"
+
+ok = []
+def check(name, cond, why=""):
+    ok.append(bool(cond))
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"   ({why})"))
+
+
+def write_exec(path, body):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(body)
+    os.chmod(path, 0o755)
+
+
+def make_sandbox(td):
+    """Build a self-contained mock Kindle environment for device/ourside.sh."""
+    sb = {
+        "bin": f"{td}/bin",
+        "dir": f"{td}/kapps",
+        "home": f"{td}/home",
+        "upstart": f"{td}/etc-upstart",
+        "varlocal": f"{td}/var-local",
+        "tmp": f"{td}/tmp",
+        "events": f"{td}/events.log",
+        "lab_state": f"{td}/lab126_gui.state",
+        "fw_state": f"{td}/framework.state",
+        "powerd_state": f"{td}/powerd.state",
+        "cpu_gov": f"{td}/scaling_governor",
+        "mnt_fail": f"{td}/mntroot.fail",
+    }
+    for k in ("bin", "dir", "home", "upstart", "varlocal", "tmp"):
+        os.makedirs(sb[k], exist_ok=True)
+    os.makedirs(f"{sb['dir']}/bin", exist_ok=True)
+    shutil.copy2(OUR_SH, f"{sb['dir']}/ourside.sh")
+    os.chmod(f"{sb['dir']}/ourside.sh", 0o755)
+
+    open(sb["lab_state"], "w").write("lab126_gui start/running, process 100\n")
+    open(sb["fw_state"], "w").write("framework start/running, process 101\n")
+    open(sb["powerd_state"], "w").write("active\n")
+    open(sb["cpu_gov"], "w").write("performance\n")
+
+    # Mock mntroot
+    write_exec(f"{sb['bin']}/mntroot", f"""#!/bin/sh
+echo "mntroot $*" >> "{sb['events']}"
+[ -f "{sb['mnt_fail']}" ] && [ "$1" = rw ] && exit 1
+exit 0
+""")
+    # Mock initctl (updates lab126_gui / framework state files realistically)
+    write_exec(f"{sb['bin']}/initctl", f"""#!/bin/sh
+echo "initctl $*" >> "{sb['events']}"
+cmd=$1
+shift
+case "$cmd" in
+status)
+    case "$1" in
+    lab126_gui) cat "{sb['lab_state']}" ;;
+    framework) cat "{sb['fw_state']}" ;;
+    *) echo "$1 stop/waiting" ;;
+    esac
+    ;;
+stop)
+    [ "$1" = "--no-wait" ] || [ "$1" = "-n" ] && shift
+    case "$1" in
+    lab126_gui)
+        echo "lab126_gui stop/waiting" > "{sb['lab_state']}"
+        echo "framework stop/waiting" > "{sb['fw_state']}"
+        ;;
+    framework)
+        echo "framework stop/waiting" > "{sb['fw_state']}"
+        ;;
+    esac
+    ;;
+start)
+    case "$1" in
+    lab126_gui)
+        echo "lab126_gui start/running, process 200" > "{sb['lab_state']}"
+        echo "framework start/running, process 201" > "{sb['fw_state']}"
+        ;;
+    esac
+    ;;
+reload-configuration)
+    ;;
+esac
+exit 0
+""")
+    # Mock lipc-* / send-broadcast
+    write_exec(f"{sb['bin']}/lipc-set-prop", f'#!/bin/sh\necho "lipc-set-prop $*" >> "{sb["events"]}"\nexit 0\n')
+    write_exec(f"{sb['bin']}/lipc-send-event", f'#!/bin/sh\necho "lipc-send-event $*" >> "{sb["events"]}"\nexit 0\n')
+    write_exec(f"{sb['bin']}/send-broadcast", f'#!/bin/sh\necho "send-broadcast $*" >> "{sb["events"]}"\nexit 0\n')
+    write_exec(f"{sb['bin']}/lipc-get-prop", f"""#!/bin/sh
+case "$*" in
+*"powerd state"*) cat "{sb['powerd_state']}" ;;
+*) echo "" ;;
+esac
+exit 0
+""")
+    # Mock binaries in KAPPS_DIR/bin + launch.sh
+    write_exec(f"{sb['dir']}/bin/rossini", f"""#!/bin/sh
+echo "mock-rossini $*" >> "{sb['events']}"
+sleep 60
+""")
+    write_exec(f"{sb['dir']}/bin/rossini-kaf", f"""#!/bin/sh
+echo "mock-kaf started" >> "{sb['events']}"
+trap 'echo "mock-kaf stopped" >> "{sb["events"]}"; kill $sp 2>/dev/null; exit 0' TERM INT
+sleep 60 &
+sp=$!
+wait $sp
+""")
+    write_exec(f"{sb['dir']}/launch.sh", f"""#!/bin/sh
+echo "launch.sh $*" >> "{sb['events']}"
+exit 0
+""")
+
+    env = dict(os.environ)
+    env["PATH"] = f"{sb['bin']}:{env.get('PATH', '')}"
+    env["KAPPS_DIR"] = sb["dir"]
+    env["KAPPS_HOME"] = sb["home"]
+    env["ROSSINI_UPSTART_DIR"] = sb["upstart"]
+    env["ROSSINI_OURSIDE_SH"] = f"{sb['dir']}/ourside.sh"
+    env["ROSSINI_BOOT_ARMING"] = f"{sb['varlocal']}/boot-arming"
+    env["ROSSINI_OURSIDE_ARMED"] = f"{sb['tmp']}/ourside-armed"
+    env["ROSSINI_BOOT_FALLBACK"] = f"{sb['tmp']}/boot-fallback"
+    env["ROSSINI_KINDLE_CHOSEN"] = f"{sb['tmp']}/kindle-chosen"
+    env["ROSSINI_KINDLE_SIDE"] = f"{sb['tmp']}/kindle-side"
+    env["ROSSINI_KINDLE_FILE"] = f"{sb['dir']}/KINDLE"
+    env["ROSSINI_EMERGENCY_FILE"] = f"{sb['tmp']}/emergency.sh"
+    env["ROSSINI_HEARTBEAT"] = f"{sb['tmp']}/heartbeat"
+    env["ROSSINI_GUARD_PID"] = f"{sb['tmp']}/guard.pid"
+    env["ROSSINI_KAF_PID"] = f"{sb['tmp']}/kaf.pid"
+    env["ROSSINI_APP_PID"] = f"{sb['tmp']}/app.pid"
+    env["ROSSINI_WATCH_PID"] = f"{sb['tmp']}/watch.pid"
+    env["ROSSINI_DEPLOY_DIR"] = f"{sb['dir']}/.deploy"
+    env["ROSSINI_KPP_STARTED"] = f"{sb['tmp']}/kppmainapp_started"
+    env["ROSSINI_SPLASH_STARTED"] = f"{sb['tmp']}/KPP_SPLASH_STARTED"
+    env["ROSSINI_CPU_GOV"] = sb["cpu_gov"]
+    env["ROSSINI_OURSIDE_LOG"] = f"{sb['home']}/logs/ourside.txt"
+    env["ROSSINI_GUARD_POLL"] = "1"
+    env["ROSSINI_GUARD_STALL"] = "3"
+    env["ROSSINI_GUARD_MAX_CRASH"] = "2"
+    env["ROSSINI_RECLAIM_DELAY"] = "0"
+    sb["env"] = env
+    return sb
+
+
+def kill_sandbox_bg(sb):
+    for pf in ("guard.pid", "kaf.pid", "watch.pid", "app.pid"):
+        p = f"{sb['tmp']}/{pf}"
+        if os.path.exists(p):
+            try:
+                os.kill(int(open(p).read().strip()), 15)
+            except Exception:
+                pass
+
+
+def run_our(sb, *args, check_rc=False):
+    r = subprocess.run(["/bin/sh", f"{sb['dir']}/ourside.sh", *args], env=sb["env"], capture_output=True, text=True)
+    if check_rc and r.returncode != 0:
+        raise AssertionError(f"ourside.sh {args} failed ({r.returncode}): {r.stdout}\n{r.stderr}")
+    return r
+
+
+def events_text(sb):
+    return open(sb["events"]).read() if os.path.exists(sb["events"]) else ""
+
+
+def clear_events(sb):
+    open(sb["events"], "w").close()
+
+
+def wait_for(fn, timeout=5.0, step=0.1):
+    end = time.time() + timeout
+    while time.time() < end:
+        if fn():
+            return True
+        time.sleep(step)
+    return bool(fn())
+
+
+with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
+    # ---- 1. Boot-once failsafe & heartbeat inside real rossini-host ----------------------------------------------
+    arm1 = f"{td}/arm1/boot-arming"
+    hb1 = f"{td}/hb1"
+    os.makedirs(os.path.dirname(arm1), exist_ok=True)
+    open(arm1, "w").write("armed\n")
+    s = drive.Slate("apps", host=host, env={"ROSSINI_BOOT_ARMING": arm1, "ROSSINI_HEARTBEAT": hb1, "ROSSINI_HEARTBEAT_S": "1"}, wait=1.8)
+    check("1a. first frame alone does NOT clear boot-arming", os.path.exists(arm1))
+    s._line("radio 401")
+    s._line("vis 0")
+    time.sleep(0.5)
+    check("1b. non-user events (radio/vis) do NOT clear boot-arming", os.path.exists(arm1))
+    # Heartbeat must be written and advancing
+    hb_a = open(hb1).read().strip() if os.path.exists(hb1) else ""
+    time.sleep(1.3)
+    hb_b = open(hb1).read().strip() if os.path.exists(hb1) else ""
+    check("1c. runtime heartbeat written and advancing while awake", bool(hb_a) and bool(hb_b) and hb_a != hb_b, f"{hb_a!r} -> {hb_b!r}")
+    # Real user tap clears boot-arming
+    s.tap(379, 980, wait=0.6)   # empty margin tap
+    check("1d. real user touch after frame clears boot-arming", not os.path.exists(arm1) and s.logged("boot confirmed (frame + user input)"))
+    s.close()
+
+    # Power-button tap (powerkey 1) also clears boot-arming after first frame
+    arm2 = f"{td}/arm2/boot-arming"
+    os.makedirs(os.path.dirname(arm2), exist_ok=True)
+    open(arm2, "w").write("armed\n")
+    s2 = drive.Slate("apps", host=host, env={"ROSSINI_BOOT_ARMING": arm2}, wait=1.5)
+    check("1e. boot-arming stays armed before key/button", os.path.exists(arm2))
+    s2._line("key pagedown")
+    time.sleep(0.5)
+    check("1f. real key event after frame clears boot-arming", not os.path.exists(arm2))
+    s2.close()
+
+    # ---- 2. Settings › Start up UI + ourside.sh on/off via spawn() -----------------------------------------------
+    sb = make_sandbox(f"{td}/sb-ui")
+    # Seed an older rossini-watch.conf without boot-fallback guard to verify patching
+    open(f"{sb['upstart']}/rossini-watch.conf", "w").write("start on started lab126_gui\nexec /mnt/us/rossini/bin/rossini watch\n")
+    ui_env = {
+        "PATH": sb["env"]["PATH"],
+        "ROSSINI_UPSTART_DIR": sb["upstart"],
+        "ROSSINI_OURSIDE_SH": f"{sb['dir']}/ourside.sh",
+        "ROSSINI_BOOT_ARMING": sb["env"]["ROSSINI_BOOT_ARMING"],
+        "ROSSINI_OURSIDE_LOG": sb["env"]["ROSSINI_OURSIDE_LOG"],
+        "KAPPS_DIR": sb["dir"],
+    }
+    # Link fonts/dict/py etc. into sb["dir"] so rossini-host loads cleanly from sb["dir"]
+    for sub in ("fonts", "dict", "skills", "icons", "pictures", "pages", "py", "pyapps", "vibe", "examples"):
+        os.symlink(f"{root}/device/{sub}" if os.path.exists(f"{root}/device/{sub}") else f"{root}/{sub}", f"{sb['dir']}/{sub}")
+    su = drive.Slate("startup", host=host, env=ui_env, wait=1.5)
+    # Tap Card 2: CyberSlate only (y = 88 + 64 + 2*(186+16) + 93 = 649)
+    su.tap(379, 649, wait=1.2)
+    job_file = f"{sb['upstart']}/rossini-ourside.conf"
+    conf_p = f"{su.home}/config/startup.conf"
+    conf_txt = open(conf_p).read() if os.path.exists(conf_p) else ""
+    check("2a. Start up › CyberSlate only installs rossini-ourside.conf and sets start=only",
+          os.path.isfile(job_file) and "start=only" in conf_txt, f"job={os.path.isfile(job_file)} conf={conf_txt!r}")
+    check("2b. ourside.sh on patches rossini-watch.conf with rossini-boot-fallback guard",
+          "rossini-boot-fallback" in open(f"{sb['upstart']}/rossini-watch.conf").read())
+    check("2c. ourside.sh on remounts / rw then ro", "mntroot rw" in events_text(sb) and "mntroot ro" in events_text(sb))
+    # Create a stale arming marker, then switch back to Apps (Card 1: y = 88 + 64 + 202 + 93 = 447)
+    open(sb["env"]["ROSSINI_BOOT_ARMING"], "w").write("stale\n")
+    su.tap(379, 447, wait=1.2)
+    conf_txt = open(conf_p).read()
+    check("2d. switching back to Apps removes rossini-ourside.conf, clears boot-arming, sets start=apps",
+          not os.path.exists(job_file) and not os.path.exists(sb["env"]["ROSSINI_BOOT_ARMING"]) and "start=apps" in conf_txt,
+          f"job={os.path.exists(job_file)} conf={conf_txt!r}")
+    # Simulate mntroot rw failure: tapping CyberSlate only must NOT falsely set start=only
+    open(sb["mnt_fail"], "w").write("1")
+    su.tap(379, 649, wait=1.2)
+    conf_txt = open(conf_p).read()
+    check("2e. failed mntroot rw refuses start=only and leaves start=apps",
+          "start=apps" in conf_txt and not os.path.exists(job_file), conf_txt)
+    su.close()
+    kill_sandbox_bg(sb)
+
+    # ---- 3. device/ourside.sh boot & all escape hatches ----------------------------------------------------------
+    sb3 = make_sandbox(f"{td}/sb-boot")
+    try:
+        # 3a. Normal boot: arms boot-arming + ourside-armed, stops lab126_gui, spawns launcher
+        run_our(sb3, "boot", "lab126_gui", check_rc=True)
+        check("3a. boot writes boot-arming + ourside-armed and holds back lab126_gui",
+              os.path.isfile(sb3["env"]["ROSSINI_BOOT_ARMING"])
+              and os.path.isfile(sb3["env"]["ROSSINI_OURSIDE_ARMED"])
+              and "initctl stop --no-wait lab126_gui" in events_text(sb3), events_text(sb3))
+        # Wait for detached launch to clear splash, drop CPU gov, start kaf + watch + Apps
+        launched = wait_for(
+            lambda: "launch.sh apps checked" in events_text(sb3)
+            and "bootSplashCleanup" in events_text(sb3)
+            and "mock-kaf started" in events_text(sb3)
+            and open(sb3["cpu_gov"]).read().strip() == "ondemand",
+            timeout=5.0,
+        )
+        check("3b. detached launcher stops early Amazon UI, sends bootSplashCleanup, drops CPU gov to ondemand, starts kaf + watch + Apps",
+              launched and "bootactions stop 1" in events_text(sb3) and "mock-kaf started" in events_text(sb3)
+              and open(sb3["cpu_gov"]).read().strip() == "ondemand", events_text(sb3))
+        # 3c. Second event in SAME boot (starting framework while ourside-armed is in RAM) holds framework back cleanly
+        clear_events(sb3)
+        run_our(sb3, "boot", "framework", check_rc=True)
+        check("3c. second starting framework in same boot holds back framework without tripping failsafe",
+              "initctl stop --no-wait framework" in events_text(sb3)
+              and not os.path.exists(sb3["env"]["ROSSINI_BOOT_FALLBACK"])
+              and os.path.exists(sb3["env"]["ROSSINI_BOOT_ARMING"]), events_text(sb3))
+    finally:
+        kill_sandbox_bg(sb3)
+
+    # 3d. Simulated 40 s power-hold reboot after unconfirmed boot (RAM cleared, boot-arming still on disk!)
+    sb4 = make_sandbox(f"{td}/sb-failsafe")
+    open(sb4["env"]["ROSSINI_BOOT_ARMING"], "w").write("unconfirmed\n")
+    run_our(sb4, "boot", "lab126_gui", check_rc=True)
+    run_our(sb4, "boot", "framework", check_rc=True)
+    check("3d. boot-once failsafe: clears boot-arming, sets boot-fallback, stands aside on lab126_gui & framework",
+          not os.path.exists(sb4["env"]["ROSSINI_BOOT_ARMING"])
+          and os.path.exists(sb4["env"]["ROSSINI_BOOT_FALLBACK"])
+          and "initctl stop" not in events_text(sb4)
+          and "launch.sh" not in events_text(sb4), events_text(sb4))
+
+    # 3e-h. Static & external escape hatches: kindle-chosen, KINDLE file, emergency.sh, missing binary
+    for label, setup_fn in [
+        ("3e. escape /tmp/rossini-kindle-chosen stands aside", lambda s: open(s["env"]["ROSSINI_KINDLE_CHOSEN"], "w").write("1")),
+        ("3f. escape /mnt/us/rossini/KINDLE stands aside", lambda s: open(s["env"]["ROSSINI_KINDLE_FILE"], "w").write("1")),
+        ("3g. escape /mnt/us/emergency.sh stands aside", lambda s: open(s["env"]["ROSSINI_EMERGENCY_FILE"], "w").write("#!/bin/sh\n")),
+        ("3h. missing rossini-kaf binary stands aside", lambda s: os.unlink(f"{s['dir']}/bin/rossini-kaf")),
+    ]:
+        sbe = make_sandbox(f"{td}/sb-esc-{label[:2]}")
+        setup_fn(sbe)
+        run_our(sbe, "boot", "lab126_gui", check_rc=True)
+        check(label,
+              not os.path.exists(sbe["env"]["ROSSINI_BOOT_ARMING"])
+              and "initctl stop" not in events_text(sbe), events_text(sbe))
+
+    # ---- 4. Settings › Kindle on-demand launch + Reclaim on return in rossini-host -------------------------------
+    sb5 = make_sandbox(f"{td}/sb-kindle")
+    for sub in ("fonts", "dict", "skills", "icons", "pictures", "pages", "py", "pyapps", "vibe", "examples"):
+        os.symlink(f"{root}/device/{sub}" if os.path.exists(f"{root}/device/{sub}") else f"{root}/{sub}", f"{sb5['dir']}/{sub}")
+    # Simulate active CyberSlate-only boot (lab126_gui stopped, ourside-armed present, kaf running)
+    open(sb5["lab_state"], "w").write("lab126_gui stop/waiting\n")
+    open(sb5["fw_state"], "w").write("framework stop/waiting\n")
+    open(sb5["env"]["ROSSINI_OURSIDE_ARMED"], "w").write("")
+    kaf_proc = subprocess.Popen(["/bin/sh", f"{sb5['dir']}/bin/rossini-kaf"], env=sb5["env"])
+    open(sb5["env"]["ROSSINI_KAF_PID"], "w").write(f"{kaf_proc.pid}\n")
+    try:
+        k_env = {k: v for k, v in sb5["env"].items() if k != "KAPPS_HOME"}
+        # Open Settings in rossini-host, swipe to page 2, tap Kindle (4th tile of row 1: x=641, y=148)
+        sk = drive.Slate("apps:utilities", host=host, env=k_env, wait=1.5)
+        open(f"{sk.home}/config/startup.conf", "w").write("start=only\n")
+        sk.swipe(600, 500, 150, 500, wait=0.8)
+        sk.tap(641, 148, wait=1.5)
+        got_kindle = wait_for(lambda: "initctl start lab126_gui" in events_text(sb5), timeout=4.0)
+        check("4a. Settings › Kindle in CyberSlate-only mode stops rossini-kaf, touches kindle-chosen, starts lab126_gui",
+              got_kindle and os.path.exists(sb5["env"]["ROSSINI_KINDLE_CHOSEN"])
+              and "mock-kaf stopped" in events_text(sb5), events_text(sb5))
+        sk.close()
+
+        # Now simulate returning to CyberSlate (swipe up from Kindle → rossini apps launches with start=only + kindle-chosen)
+        clear_events(sb5)
+        open(sb5["env"]["ROSSINI_KPP_STARTED"], "w").write("1\n")
+        seed_ret = f"{td}/seed-ret"
+        os.makedirs(f"{seed_ret}/config", exist_ok=True)
+        open(f"{seed_ret}/config/startup.conf", "w").write("start=only\n")
+        sr = drive.Slate("apps", host=host, env=k_env, seed=seed_ret, wait=1.5)
+        reclaimed = wait_for(lambda: "initctl stop lab126_gui" in events_text(sb5) and "mock-kaf started" in events_text(sb5), timeout=5.0)
+        check("4b. returning to CyberSlate removes kppmainapp_started, stops lab126_gui, and restarts rossini-kaf",
+              reclaimed
+              and not os.path.exists(sb5["env"]["ROSSINI_KPP_STARTED"])
+              and not os.path.exists(sb5["env"]["ROSSINI_KINDLE_CHOSEN"])
+              and sr.logged("returned from Kindle in CyberSlate-only mode: stopping Amazon UI"), events_text(sb5))
+        sr.close()
+    finally:
+        try: kaf_proc.terminate()
+        except Exception: pass
+        kill_sandbox_bg(sb5)
+
+    # ---- 5. Runtime heartbeat watchdog (ourside.sh guard) --------------------------------------------------------
+    # 5a. Asleep (screenSaver): frozen heartbeat must NOT trigger fallback
+    sb6 = make_sandbox(f"{td}/sb-guard-sleep")
+    open(sb6["lab_state"], "w").write("lab126_gui stop/waiting\n")
+    open(sb6["fw_state"], "w").write("framework stop/waiting\n")
+    open(sb6["powerd_state"], "w").write("screenSaver\n")
+    open(sb6["env"]["ROSSINI_HEARTBEAT"], "w").write("1 1\n")
+    fake_app = subprocess.Popen(["/bin/sh", f"{sb6['dir']}/bin/rossini", "apps"], env=sb6["env"])
+    open(sb6["env"]["ROSSINI_APP_PID"], "w").write(f"{fake_app.pid}\n")
+    gproc = subprocess.Popen(["/bin/sh", f"{sb6['dir']}/ourside.sh", "guard"], env=sb6["env"])
+    try:
+        time.sleep(3.5)   # longer than GUARD_STALL=3
+        check("5a. guard ignores frozen heartbeat while Kindle is asleep (screenSaver)",
+              "initctl start lab126_gui" not in events_text(sb6) and fake_app.poll() is None, events_text(sb6))
+        # 5b. Wake up (active) with heartbeat still frozen -> guard kills app and falls back to stock Amazon UI!
+        open(sb6["powerd_state"], "w").write("active\n")
+        fell_back = wait_for(lambda: "initctl start lab126_gui" in events_text(sb6), timeout=8.0)
+        check("5b. guard kills stalled app while awake and launches stock lab126_gui",
+              fell_back and os.path.exists(sb6["env"]["ROSSINI_KINDLE_CHOSEN"]), events_text(sb6))
+    finally:
+        for p in (gproc, fake_app):
+            try: p.terminate(); p.wait(timeout=2)
+            except Exception: pass
+        kill_sandbox_bg(sb6)
+
+    # 5c. Repeated crash loop (> GUARD_MAX_CRASH=2) relaunches then falls back to stock Amazon UI
+    sb7 = make_sandbox(f"{td}/sb-guard-crash")
+    open(sb7["lab_state"], "w").write("lab126_gui stop/waiting\n")
+    open(sb7["fw_state"], "w").write("framework stop/waiting\n")
+    open(sb7["powerd_state"], "w").write("active\n")
+    # No running APP_PID -> launch.sh runs (mock exits immediately without writing APP_PID) -> 3 crashes -> fallback!
+    gproc2 = subprocess.Popen(["/bin/sh", f"{sb7['dir']}/ourside.sh", "guard"], env=sb7["env"])
+    try:
+        fell_back2 = wait_for(lambda: "initctl start lab126_gui" in events_text(sb7), timeout=8.0)
+        ev7 = events_text(sb7)
+        check("5c. guard relaunches on crash and falls back to stock Kindle after repeated crashes",
+              fell_back2 and ev7.count("launch.sh apps checked") == 2 and os.path.exists(sb7["env"]["ROSSINI_KINDLE_CHOSEN"]), ev7)
+    finally:
+        try: gproc2.terminate(); gproc2.wait(timeout=2)
+        except Exception: pass
+        kill_sandbox_bg(sb7)
+
+print("all as expected" if all(ok) else "NOT as expected")
+sys.exit(0 if all(ok) else 1)

@@ -845,14 +845,13 @@ void icon_photos(double cx, double cy, double s, int g) {
 
 /* Built-in C apps: Apps grid (util 0), Settings folder (util 1), Experiments folder (util 2), and tileless routes
  * (util -1). Python apps are discovered from disk and inserted via their app.json "after" chain in apps_build below,
- * giving the first-party order (four per row): Kindle · Agent · Calendar · Journal / Read Along · Storytime ·
- * Podcasts · Audiobooks / Papers · Debate · Academy · Logic / Math · Images · Messages · Experiments / Settings
- * (Experiments holds Cashu, Talk, Pray, Music). First-party apps fill the first page(s); Vibe code and vibe-coded
- * apps always start on a new page (apps_slots). */
+ * giving the first-party order (four per row, 4×4 on page 1): Agent · Calendar · Journal · Read Along /
+ * Storytime · Podcasts · Audiobooks · Papers / Debate · Academy · Logic · Math / Images · Messages · Experiments ·
+ * Settings (Experiments holds Cashu, Talk, Pray, Music; Kindle is tucked inside Settings). First-party apps fill the
+ * first page(s); Vibe code and vibe-coded apps always start on a new page (apps_slots). */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
-	{"kindle", "Kindle", "Kindle", icon_kindle_kid, 0, NULL, 0},
 	{"chat", "Agent", "Ask anything", icon_agent, 0, &agent_home_screen, 1, NULL, agent_online_changed, .settings = agent_settings, .settings_tap = agent_settings_tap},
 	{"reader", "Read Along", "Books read to you", icon_readalong, 0, &books_screen, 0},
 	{"storytime", "Storytime", "Endless new adventures", icon_storytime, 0, &storytime_screen, 1, .settings = storytime_settings, .settings_tap = storytime_settings_tap},
@@ -872,7 +871,7 @@ static const RApp C_APPS[] = {
 	{"bluetooth", "Bluetooth", "Headphones or keyboards", icon_bluetooth, 1, &bluetooth_screen, 0, .settings = voice_settings, .settings_tap = voice_settings_tap},
 	{"screensaver", "Screensaver", "Kindle's sleep mode", icon_screensaver, 1, &screensaver_screen, 0},
 	{"sync", "Sync", "Updates while asleep", icon_sync, 1, &sync_screen, 0},
-	{"startup", "Start up", "Turn on into Apps or Kindle", icon_startup, 1, &startup_screen, 0},
+	{"startup", "Start up", "Kindle, Apps or CyberSlate only", icon_startup, 1, &startup_screen, 0},
 	{"button", "Button", "What the power button does", icon_button, 1, &button_screen, 0},
 	{"power", "Power", "Sleep, Boondocking, radios", icon_power, 1, &power_screen, 0},
 	{"battery", "Battery", "Track use over time", icon_battery_tile, 1, &battery_screen, 0},
@@ -888,6 +887,7 @@ static const RApp C_APPS[] = {
 	{"hidden", "Hidden apps", "Apps you don't use, off", icon_hidden, 1, &hidden_screen, 0},
 	{"about", "About", "This build and this Kindle", icon_about, 1, &about_screen, 0},
 	{"cover", "Cover", "A sleep cover, or none", icon_cover, 1, &cover_screen, 0},
+	{"kindle", "Kindle", "Open Amazon's Kindle UI", icon_kindle_kid, 1, NULL, 0},
 	/* Tileless routes (opened by CLI, deep link, or another app) */
 	{"apps", "Apps", "", NULL, -1, &apps_screen, 0},
 	{"whitenoise", "White Noise", "", NULL, -1, &whitenoise_screen, 1},
@@ -1221,7 +1221,7 @@ static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was 
 		return 1;
 	}
 	if (e->type != EV_TAP) return 0;
-	if (!strcmp(a->id, "kindle")) { logm("apps: return to Kindle"); quit = 1; }   /* (returns immediately, no delay guard) */
+	if (!strcmp(a->id, "kindle")) ourside_open_kindle();   /* (exits to Amazon's UI, starting lab126_gui if stopped) */
 	else if (!strcmp(a->id, "utilities")) push(&settings_screen);
 	else if (!strcmp(a->id, "experiments")) push(&experiments_screen);
 	else rossini_open(a->id);

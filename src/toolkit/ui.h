@@ -233,6 +233,8 @@ void redraw(int how);           /* draw + refresh the top screen(s) after this e
 void redraw_now(int how);
 int redraw_pending(void);       /* a full redraw is coming (skip partial ones) */
 extern void (*ui_after_draw)(void);   /* drawn over every full redraw, after the screens (NULL: nothing) */
+extern void (*ui_on_frame)(void);     /* called after a frame is refreshed to the panel (NULL: nothing) */
+extern void (*ui_on_input)(void);     /* called when a real user touch, key, or button press is handled (NULL: nothing) */
 extern int ui_hold_draw;              /* 1 while our window is covered by another X window: don't touch /dev/fb0 */
 void redraw_area(Rect r);             /* everything drawn again, only R refreshed (GL16); not while a redraw is due */
 void ui_after(double ms, void (*fn)(void));   /* one timer: FN once, MS from now (a new call replaces it) */

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 tools/apps-pages-test.py — Apps' paged home screen on the Mac by real touches, two rows a page (KAPPS_APPS_ROWS=2) so
-the seed's apps make more than one: a swipe left shows the next page, its first tile opens the ninth app (Papers), a
-swipe right goes back, and there is no page before the first or after the last. The pages are in two parts: the 17
-built-in tiles (with Logic following the Academy) end with the Experiments folder and Settings, and the next page starts
+the seed's apps make more than one: a swipe left shows the next page, its first tile opens the ninth app (Debate), a
+swipe right goes back, and there is no page before the first or after the last. The pages are in two parts: the 16
+built-in tiles (Agent..Settings, with Kindle tucked inside Settings) fill two 2×4 pages, and the third page starts
 with Vibe code followed by the vibe-coded apps.
 Usage: python3 -I tools/apps-pages-test.py [BUILD_DIR/rossini-host]
 """
@@ -18,41 +18,39 @@ s = drive.Slate("apps", host=host, env={"KAPPS_APPS_ROWS": "2"})
 def pages(): return [l.split("apps: page ")[1] for l in s.logtext().splitlines() if "apps: page " in l]
 s.swipe(150, 500, 600, 500)                      # right, on the first page: nowhere to go
 check("no page before the first", pages() == [])
-s.swipe(600, 500, 150, 500)                      # left: the second page
-check("a swipe left: the second page", pages() == ["2 of 4"])
-s.tap(117, 148, 1.2)                             # its first tile: the ninth app
-check("its first tile opens Papers", s.logged("apps: open papers") or s.logged("open papers"))
+s.swipe(600, 500, 150, 500)                      # left: the second page (Debate, Academy, Logic, Math / Images, Messages, Experiments, Settings)
+check("a swipe left: the second page", pages() == ["2 of 3"], str(pages()))
+s.tap(117, 148, 1.2)                             # its first tile: the ninth app (Debate)
+check("its first tile opens Debate", s.logged("apps: open debate") or s.logged("open debate"))
 s.tap(40, 44, 1.0)                               # ✕: back to Apps, the page as it was
-s.swipe(600, 500, 150, 500)                      # (17 built-in tiles: with 2 rows a page they fill two pages and
-s.swipe(600, 500, 150, 500)                      # Settings starts a third; the vibe-coded apps are on the fourth)
-s.swipe(600, 500, 150, 500)
-check("back in Apps on that page; swipes left: the third, the fourth, and no page after the last", pages() == ["2 of 4", "3 of 4", "4 of 4"], str(pages()))
-s.tap(117, 148, 1.5)                             # the fourth page's first tile: the Vibe code app
+s.swipe(600, 500, 150, 500)                      # page 3: Vibe code + vibe-coded apps
+s.swipe(600, 500, 150, 500)                      # nowhere past the last
+check("back in Apps on that page; swipes left: the third, and no page after the last", pages() == ["2 of 3", "3 of 3"], str(pages()))
+s.tap(117, 148, 1.5)                             # the third page's first tile: the Vibe code app
 check("the page after the built-in apps starts with Vibe code", s.logged("apps: open vibecoder"))
 s.tap(40, 44, 1.0)
 s.tap(292, 148, 1.2)                             # … then the vibe-coded apps: Pink Noise
 check("… and a vibe-coded app follows it", s.logged("apps: open pinknoise"))
 s.tap(40, 44, 1.0)
-s.swipe(150, 500, 600, 500)                      # the third page: Settings alone
+s.swipe(150, 500, 600, 500)                      # back to page 2: Debate..Settings
 n = len(s.logtext())
-s.tap(117, 148, 1.2)                             # Settings, the last of the built-in
-s.tap(117, 148, 1.2)                             # (the folder's first: Wi-Fi)
-check("Settings is the last of the built-in apps", "apps: open wifi" in s.logtext()[n:], s.logtext()[n:])
-s.tap(40, 44, 1.0); s.tap(40, 44, 1.0)
-s.swipe(150, 500, 600, 500)                      # the second page: Papers, Debate, Academy, Logic / Math, Images, Messages, Experiments
-n = len(s.logtext())
-s.tap(641, 148, 1.2)                             # its fourth: Logic (after the Academy)
+s.tap(467, 148, 1.2)                             # its third tile: Logic (after the Academy)
 check("Logic follows the Academy", "open logic" in s.logtext()[n:], s.logtext()[n:])
 s.tap(40, 44, 1.0)
 n = len(s.logtext())
-s.tap(641, 324, 1.2)                             # its eighth: the Experiments folder (before Settings)
+s.tap(467, 324, 1.2)                             # its seventh: the Experiments folder (before Settings)
 s.tap(117, 148, 1.2)                             # (the folder's first shown: Talk; Cashu is hidden in the seed)
 check("Experiments is the second-last of the built-in apps: Talk inside", "open talk" in s.logtext()[n:], s.logtext()[n:])
 s.tap(40, 44, 1.0); s.tap(40, 44, 1.0)
-s.swipe(150, 500, 600, 500)
-check("three swipes right: the first", pages() == ["2 of 4", "3 of 4", "4 of 4", "3 of 4", "2 of 4", "1 of 4"], str(pages()))
-s.tap(117, 148, 0.8)
-check("the first page's first tile is Kindle's", s.logged("apps: return to Kindle"))
+n = len(s.logtext())
+s.tap(641, 324, 1.2)                             # its eighth (last): Settings
+s.tap(117, 148, 1.2)                             # (the folder's first: Wi-Fi)
+check("Settings is the last of the built-in apps", "apps: open wifi" in s.logtext()[n:], s.logtext()[n:])
+s.tap(40, 44, 1.0)
+s.swipe(600, 500, 150, 500)                      # Settings page 2 (8 per page)
+s.swipe(600, 500, 150, 500)                      # Settings page 3: ends with Kindle
+s.tap(641, 324, 0.8)                             # Kindle tucked at the end of Settings
+check("Kindle lives at the end of Settings and returns to Kindle", s.logged("apps: return to Kindle"), s.logtext()[-400:])
 print(s.logtext()[-1500:]) if not all(ok) else None
 s.close()
 print("all as expected" if all(ok) else "NOT as expected")

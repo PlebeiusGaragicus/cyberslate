@@ -82,8 +82,8 @@ check("closed while playing: stops audio and saves place",
       and "closed, still working: staying up" not in applog()
       and applog().count("(2 of 5)") == 1
       and state().get("qi") == 0)
-# Open Podcasts from Apps (row 2 col 3: x=466, y=324) and tap its header mini-player Play
-s.tap(466, 324, 1.2)
+# Open Podcasts from Apps (row 2 col 2: x=292, y=324) and tap its header mini-player Play
+s.tap(292, 324, 1.2)
 check("Podcasts opens cleanly from Apps", s.logged("open podcasts"))
 s.tap(415, 44, 1.5)
 check("Podcasts plays cleanly after Music closed",

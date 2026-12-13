@@ -398,6 +398,8 @@ static void draw_stack(void) {
 	clear_clip();
 }
 void (*ui_after_draw)(void);   /* (app) drawn over every full redraw, after the screens: rossini's "Waking…" pill */
+void (*ui_on_frame)(void);     /* (app) called after a frame is refreshed to the panel (boot-once failsafe) */
+void (*ui_on_input)(void);     /* (app) called when a real user touch/key/button is handled (boot-once failsafe) */
 static void do_redraw(void) {
 	if (ui_hold_draw) return;
 	int how = pending;
@@ -418,6 +420,7 @@ static void do_redraw(void) {
 		update(blur_new ? (Rect){0, 0, W, H} : t->area(), how == RD_FLASH ? WF_GC16 : WF_GL16, how == RD_FLASH);   /* (a flash asked: status.c's blank) */
 		blur_new = 0;
 		if (press_dirty.w > 0) update(press_dirty, WF_GL16, 0), press_dirty.w = 0;
+		if (ui_on_frame) ui_on_frame();
 		return;
 	}
 	overlay_fresh = 0;
@@ -425,6 +428,7 @@ static void do_redraw(void) {
 	if (ui_after_draw) ui_after_draw();
 	present(how);
 	press_dirty.w = 0, blur_new = 0;
+	if (ui_on_frame) ui_on_frame();
 }
 /* everything drawn again, but only R refreshed (GL16): a small thing over the screen taken away. A full redraw on its
  * way does it instead */
@@ -1107,19 +1111,26 @@ static void handle_line(char *line) {
 	last_input_ms = now_ms();
 	if (!strcmp(what, "type")) {
 		keep_awake();
+		if (ui_on_input) ui_on_input();
 		typed(cs, !strcmp(a, "space") ? " " : a);
 		return;
 	}
-	if (!strcmp(what, "power") || !strcmp(what, "cover") || !strcmp(what, "powerkey")) { on_power(what, atoi(a)); return; }
+	if (!strcmp(what, "power") || !strcmp(what, "cover") || !strcmp(what, "powerkey")) {
+		if (!strcmp(what, "powerkey") && atoi(a) == 1 && ui_on_input) ui_on_input();
+		on_power(what, atoi(a));
+		return;
+	}
 	if (!strcmp(what, "key")) {
 		Ev e = {.type = EV_KEY, .cs = cs, .hot = -1};
 		snprintf(e.key, sizeof(e.key), "%s", a);
 		keep_awake();
+		if (ui_on_input) ui_on_input();
 		deliver(&e);
 		return;
 	}
 	if (!strcmp(what, "finger") && k == 6) {   /* (the Mac's: "finger down|move|up N X Y") */
 		int ty = !strcmp(a, "down") ? EV_FDOWN : !strcmp(a, "move") ? EV_FMOVE : !strcmp(a, "up") ? EV_FUP : 0;
+		if (ty == EV_FUP && ui_on_input) ui_on_input();
 		if (ty) finger_ev(ty, b, c, d, cs);
 		return;
 	}
@@ -1152,6 +1163,7 @@ static void handle_line(char *line) {
 	touching = 0;
 	hold_armed = 0;
 	keep_awake();
+	if (ui_on_input) ui_on_input();
 	if (t && t->moves) {
 		e.type = EV_UP;
 		deliver(&e);

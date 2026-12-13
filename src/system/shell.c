@@ -945,6 +945,10 @@ void ui_tick_hook(void) {
 	static int ticks;
 	if (live) live->beat++;   /* (hang_watch: the loop turns) */
 	int up = rossini_awake();   /* (asleep under the sleep screen: nothing of the header's is read or probed) */
+	if (up) {
+		static unsigned hb_seq;
+		ourside_heartbeat(live ? live->beat : ++hb_seq);
+	}
 	if (up) wifi_icon_tick();
 	radio_tick();
 	wake_watch_tick();
@@ -1319,6 +1323,8 @@ int main(int argc, char **argv) {
 	if (children && prog_headphones) hp_pid = start(hp_main), hp_t0 = now_ms();
 	if (children && prog_watch_main) extra_pid = start(extra_main);
 	setup_hooks(&st, 0);
+	ui_on_frame = ourside_note_frame;
+	ui_on_input = ourside_note_input;
 	prog_start_push(&st);
 	if (getenv("ROSSINI_LOCK")) {   /* (ourside.c: a wake found our app gone; not passed on to our children) */
 		unsetenv("ROSSINI_LOCK");

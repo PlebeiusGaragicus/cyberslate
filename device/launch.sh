@@ -56,8 +56,11 @@ fi
 
 if ours; then
 	old=$(cat $PID)
-	toggle=   # (Apps is open and the gesture came again: just close it)
-	[ "$APP" = apps ] && tr '\0' ' ' < /proc/$old/cmdline 2>/dev/null | grep -q ' apps' && toggle=1
+	toggle=   # (Apps is open and the gesture came again: just close it, unless Amazon's UI is stopped)
+	if [ "$APP" = apps ] && tr '\0' ' ' < /proc/$old/cmdline 2>/dev/null | grep -q ' apps'; then
+		initctl status lab126_gui 2>/dev/null | grep -q stop/ && exit 0
+		toggle=1
+	fi
 	kill "$old"
 	i=0
 	while [ $i -lt 40 ] && kill -0 "$old" 2>/dev/null; do

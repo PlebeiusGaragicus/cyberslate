@@ -55,7 +55,7 @@ manifest() {
 	[ -f bin/rossini-vault ] && echo "bin/rossini-vault rossini/bin/rossini-vault p"
 	echo "device/btstack.sh rossini/btstack.sh p"
 	echo "device/launch.sh rossini/launch.sh r"
-	for f in autostart.sh cmds.sh bt-keyboard.sh storytime-sync.sh hostnet.sh transcribe.sh; do echo "device/$f rossini/$f p"; done
+	for f in autostart.sh ourside.sh cmds.sh bt-keyboard.sh storytime-sync.sh hostnet.sh transcribe.sh; do echo "device/$f rossini/$f p"; done
 	for f in device/icons/*.png; do case "$f" in */ssh.png) ;; *) echo "$f rossini/icons/${f##*/} p" ;; esac; done
 	for f in device/fonts/*; do echo "$f rossini/fonts/${f##*/} p"; done
 	for f in device/dict/en.txt device/dict/LICENSE.txt; do echo "$f rossini/dict/${f##*/} p"; done
@@ -207,7 +207,9 @@ for m in $D/migrations/*.sh; do   # (each once: files moved to where the new ver
 done
 sync
 if [ "$RESTART" = 1 ]; then
-	if [ -f /etc/upstart/rossini-watch.conf ]; then restart rossini-watch > /dev/null 2>&1 || start rossini-watch > /dev/null 2>&1
+	if initctl status lab126_gui 2>/dev/null | grep -q stop/ && [ -x $D/ourside.sh ]; then
+		sh $D/ourside.sh watch-restart >> $L 2>&1
+	elif [ -f /etc/upstart/rossini-watch.conf ]; then restart rossini-watch > /dev/null 2>&1 || start rossini-watch > /dev/null 2>&1
 	else W=$(cat /tmp/rossini-watch.pid 2>/dev/null); [ -n "$W" ] && kill "$W" 2>/dev/null; fi
 	sleep 2
 	if [ -n "$up" ] && [ -n "$F" ] && [ "$F" != apps ] && [ "$F" != kindle ] && $D/bin/rossini has "$F"; then
