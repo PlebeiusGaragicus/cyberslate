@@ -1,6 +1,9 @@
 """
 bookmaker.py — Compiler-pipeline lesson & CliffNotes builder for the Academy.
 
+The Academy's own kind of lesson (`style="lesson"`: a ratio of the book, bottom lines first) is lessonmaker.py's; it
+uses this file's index (Stage 0), Reading Cards (Stage 1), checks of spoken text and quotations, and CompilerJob.
+
 Turns any DRM-free source document (.epub, .txt, .md) of ANY length (short essay to 500k-word classic) into either:
   1. Academy Course (`style="course"`, `compiler-v3`): Two-level Marine Corps briefing architecture ("Tell 'em what
      you're going to tell 'em -> Tell 'em -> Tell 'em what you told 'em"):
@@ -56,7 +59,8 @@ MAX_QUOTES_PER_PART = 2
 
 STYLE_COURSE = "course"
 STYLE_CLIFFNOTES = "cliffnotes"
-VALID_STYLES = (STYLE_COURSE, STYLE_CLIFFNOTES)
+STYLE_LESSON = "lesson"               # lessonmaker.py's: a ratio of the book, bottom lines first
+VALID_STYLES = (STYLE_COURSE, STYLE_CLIFFNOTES, STYLE_LESSON)
 
 BLOOM_LEVELS = ("remember", "understand", "apply", "analyze", "evaluate", "create")
 PAUSE_KINDS = ("predict", "check", "apply", "faded")
@@ -797,9 +801,12 @@ def extract_chunk_prompt(book: Book, index: BookIndex, chunk_id: str) -> str:
         '  "claims": [{"claim": "core claim or argument step", "para_id": "..."}],\n'
         '  "examples": [{"example": "author\'s own concrete example or analogy", "para_id": "..."}],\n'
         '  "quotes": [{"para_id": "...", "text": "verbatim 1-3 whole sentences, <=80 words", "why": "why it matters"}],\n'
-        '  "misconceptions": [{"wrong_idea": "what an adult reader commonly misunderstands", "correction": "what the author actually says", "para_id": "..."}]\n'
+        '  "misconceptions": [{"wrong_idea": "what an adult reader commonly misunderstands", "correction": "what the author actually says", "para_id": "..."}],\n'
+        '  "names": [{"name": "as the book spells it", "kind": "person|place|group|work|term", "role": "who or what this is, in a few plain words", "para_id": "..."}],\n'
+        '  "dates": [{"when": "1519", "what": "what happened then", "para_id": "..."}]\n'
         "}\n"
-        "Aim for 3-6 concepts, 4-8 claims, 2-5 examples, 3-6 verbatim quotes, and 2-4 misconceptions."
+        "Aim for 3-6 concepts, 4-8 claims, 2-5 examples, 3-6 verbatim quotes, and 2-4 misconceptions. `names`: every "
+        "person, place, group or work this chunk's story or argument turns on (at most 12). `dates`: at most 6, [] if none."
         % (book["title"], book["by"] or "unknown author", chunk_id, c["title"],
            ", " + c["sections"] if c["sections"] else "", index.render_chunk(chunk_id), chunk_id)
     )
@@ -833,6 +840,13 @@ def check_card(card: Any, index: BookIndex, chunk_id: str) -> "list[str]":
         ok, snapped, err = index.verify_quote(q["para_id"], q["text"], allowed)
         if ok: q["text"] = snapped
         else: faults.append("quote check failed: %s" % err)
+    for field, need in (("names", ("name", "role")), ("dates", ("when", "what"))):   # (kept when well formed, never a fault)
+        kept = []
+        for item in card.get(field) if isinstance(card.get(field), list) else []:
+            if not isinstance(item, dict) or not all(isinstance(item.get(k), str) and item[k].strip() for k in need): continue
+            if str(item.get("para_id", "")).strip() not in valid_pids: item["para_id"] = ""
+            kept.append(item)
+        card[field] = kept
     card["chunk_id"] = chunk_id
     return faults
 

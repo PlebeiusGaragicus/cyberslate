@@ -2,7 +2,10 @@
 talk.py — raising your hand & live Socratic tutoring with a deterministic 4-step Scaffolding Ladder FSM.
 
 Two ways in, one conversation:
-- Ask / Quote (raised hand or unpacking a quote mid-lesson): direct warm explanation tied back to the lesson.
+- Ask / Quote (raised hand or unpacking a quote mid-lesson): direct warm explanation tied back to the lesson. The
+  teacher has the book's own paragraphs for the part being heard (the step's `from`: booklook.py) and can look
+  further into the book itself (ls, read, grep, search); its answer says where it came from (SOURCE:), and a tap
+  opens the book there.
 - Answer (Thinking pause): deterministic code owns the scaffolding rung (1..4) and mastery state while the local
   LLM performs scoped diagnostic grading against the step's look_for & misconceptions (never sycophantic, never
   trapped in infinite Socratic loops).
@@ -11,12 +14,14 @@ Hidden trailer lines emitted by the teacher and stripped cleanly before display 
   VERDICT: correct | partial | misconception | off_topic | predicted | explained
   MISCONCEPTION: <short phrase or none>
   LATER: <off-topic question the learner chose to save for a future lesson>
+  SOURCE: <path:N of the book's line the answer rests on> | lesson | outside
 """
 import os
 import re
 from typing import TypedDict
 
 import agentkit
+import booklook
 import kit
 import slate
 from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, PALE, SANS, SEMI, WHITE, Draw, Ev)
@@ -24,7 +29,7 @@ from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGH
 import visuals
 import voiceover
 
-HOT_MIC, HOT_TYPE, HOT_LESSON, HOT_PREREQ = 1, 2, 3, 4
+HOT_MIC, HOT_TYPE, HOT_LESSON, HOT_PREREQ, HOT_SOURCE = 1, 2, 3, 4, 5
 W = DW - 2 * MARGIN
 MIC_Y, MIC_H = DH - 150, 104.0          # the talk button
 
@@ -32,11 +37,12 @@ LATER_RE = re.compile(r"(?:^|\n|\s)LATER:\s*(.+?)(?:\n|$)", re.I)
 VERDICT_RE = re.compile(r"^\s*VERDICT:\s*([a-z_\- ]+?)\s*$", re.M | re.I)
 MISC_RE = re.compile(r"^\s*MISCONCEPTION:\s*(.+?)\s*$", re.M | re.I)
 SPEAK_RE = re.compile(r"^\s*SPEAK:\s*", re.M | re.I)
-META_LINE_RE = re.compile(r"^\s*(?:VERDICT|MISCONCEPTION|LATER)\s*:.*$", re.M | re.I)
+SOURCE_RE = re.compile(r"^\s*SOURCE:\s*(.+?)\s*$", re.M | re.I)
+META_LINE_RE = re.compile(r"^\s*(?:VERDICT|MISCONCEPTION|LATER|SOURCE)\s*:.*$", re.M | re.I)
 INLINE_LATER_RE = re.compile(r"(?:\bSo,?\s*)?\bLATER:\s*[^\n]+", re.I)
 # Hide incomplete tag prefixes while tokens are actively streaming
 STREAM_TAG_RE = re.compile(
-    r"(?:\n|^)\s*(?:V(?:E(?:R(?:D(?:I(?:C(?:T)?)?)?)?)?)?|M(?:I(?:S(?:C(?:O(?:N(?:C(?:E(?:P(?:T(?:I(?:O(?:N)?)?)?)?)?)?)?)?)?)?)?)?|S(?:P(?:E(?:A(?:K)?)?)?)?|L(?:A(?:T(?:E(?:R)?)?)?)?)\s*:?[^\n]*$",
+    r"(?:\n|^)\s*(?:V(?:E(?:R(?:D(?:I(?:C(?:T)?)?)?)?)?)?|M(?:I(?:S(?:C(?:O(?:N(?:C(?:E(?:P(?:T(?:I(?:O(?:N)?)?)?)?)?)?)?)?)?)?)?)?|S(?:P(?:E(?:A(?:K)?)?)?)?|S(?:O(?:U(?:R(?:C(?:E)?)?)?)?)?|L(?:A(?:T(?:E(?:R)?)?)?)?)\s*:?[^\n]*$",
     re.I,
 )
 
@@ -221,9 +227,56 @@ def lesson_text(art: dict) -> str:
     return "\n".join(out)
 
 
-def system_prompt(art: dict, step: dict, mode: str = "ask", rung: int = 1) -> str:
+def source_of(text: str) -> str:
+    """What the teacher's answer says it rests on (its SOURCE: line): a book line "path:N", "lesson", "outside", or ""."""
+    m = SOURCE_RE.findall(text or "")
+    return m[-1].strip().strip("<>") if m else ""
+
+
+BOOK_RULES = """
+THE BOOK
+- You can look in the book itself with your tools: grep for a name or an exact phrase, search for a theme, read around
+  a line. Its lines are cited as path:N. Look before you answer whenever the question is about something the lesson
+  passed over or left out, or you are not sure. A question the lesson or the paragraphs above already answer needs no
+  looking.
+- Say which of three things an answer is. What the book reports: state it. What the author argues: say it is the
+  author's ("Restall argues"). Outside the book: if the book does not answer the question, say so first ("The book
+  doesn't say"), then you may answer from general knowledge, and say that is what it is.
+- Quote only words that are in the lesson above or in book lines you have read.
+- For a question about what the book says you may take up to 160 words.
+- After what you say, add one last line that is not spoken:
+  SOURCE: <the path:N of the one book line your answer most rests on> | lesson (it is in the lesson) | outside"""
+
+NO_BOOK_RULES = """
+THE BOOK
+- The book itself is not on this slate, so you cannot look anything up. If the lesson above does not answer the
+  question, say that, and say the lesson left it out; you may then answer from general knowledge, and say that is what
+  it is.
+- Quote the source only with words that are in the lesson above."""
+
+
+def heard_steps(art: dict, i: int) -> "list[dict]":
+    """The steps on screen with step I: itself, and the plain narration that follows it in its part (the player shows
+    and says such a run as one block, so a hand raised during it may be about any of it)."""
+    st = art["steps"]
+    plain = lambda s: bool(s.get("say")) and not any(s.get(k) for k in ("quote", "points", "cast", "worked_example", "scene", "scene_frame"))
+    out = [st[i]]
+    if plain(st[i]):
+        j = i
+        while j + 1 < len(st) and st[j + 1]["part"] == st[i]["part"] and plain(st[j + 1]):
+            j += 1
+            out.append(st[j])
+    return out
+
+
+def system_prompt(art: dict, step: dict, mode: str = "ask", rung: int = 1, source: str = "", book: "bool | None" = None) -> str:
+    """The teacher's instructions. SOURCE: the book's own paragraphs for the part being heard (booklook's render).
+    BOOK: True when the teacher has the book's tools, False when the book isn't on the slate, None for a teacher who
+    only has the lesson (grading a pause)."""
     src = "; ".join("%s, %s (%s)" % (v.get("by", ""), v.get("title", ""), v.get("where", "")) for v in art.get("sources", {}).values())
     here = step.get("say") or step.get("quote") or ""
+    if step in art.get("steps", []) and step.get("say"):
+        here = " ".join(s["say"] for s in heard_steps(art, art["steps"].index(step)))
     r = max(1, min(4, int(rung)))
     pause = ""
     trailer = ""
@@ -297,6 +350,15 @@ def system_prompt(art: dict, step: dict, mode: str = "ask", rung: int = 1) -> st
                 "SPEAK: <2 to 4 warm spoken sentences directly to the student, under 95 words (under 115 on Step 4), plain words, no markdown>\n"
                 "(Never write LATER: inside SPEAK; only if the student already said yes to saving an off-topic topic, add a final line: LATER: <topic>)\n"
             )
+    if book is None:
+        book_rules = "\n- Quote the source only with words that are in the lesson above."
+    else:
+        book_rules = BOOK_RULES if book else NO_BOOK_RULES
+    over = next((s["over"] for s in heard_steps(art, art["steps"].index(step)) if isinstance(s.get("over"), dict)), None) if step in art.get("steps", []) else None
+    passed = ("\nThe lesson passed over a stretch of the book here in a sentence (%s, about %d words): its opening is among the "
+              "paragraphs below." % (over.get("title", ""), int(over.get("words") or 0))) if over else ""
+    book_src = ("\nTHE BOOK'S OWN WORDS for what the student just heard (path:N: paragraph):%s\n<source>\n%s\n</source>\n"
+                % (passed, source)) if source else ""
     return """You are the teacher of a short spoken lesson on a Kindle, talking with one student who has raised their hand.
 
 THE LESSON: "%s" (%s)
@@ -304,20 +366,21 @@ Its sources: %s
 %s
 
 WHERE THE STUDENT IS: part "%s". What they just heard: "%s"
-%s
+%s%s
 HOW YOU TALK
 - Everything you write (before the hidden metadata footer) is spoken aloud in a warm human voice. Speak in whole thoughts
   (think of Grant Sanderson): plain words, warm, honest, never clipped or list-like. No Markdown, no bullet points, no
   numbered lists, no headings, no emoji, no scores or grades.
 - Keep it concise: two to five spoken sentences (under 95 words), unless the student explicitly asks you to go deeper.
-- Ground what you say in the lesson and its sources. Quote the source only with words that are in the lesson above; if
-  you aren't sure of a fact or quotation, say so and say where to check.
+- Ground what you say in the lesson and its sources. If you aren't sure of a fact or quotation, say so and say where
+  to check.
 - A question about the lesson, a word in it, an example from their own life, or a related idea: answer it clearly, then
   tie it back to what they just heard.
 - A question far from the lesson (a recipe, their car, a sandwich): be kind, say it's a good question for another day,
   and offer to save it as a lesson for later. Never say the word "LATER:" aloud in your reply; only if they say yes,
-  put a separate final line: LATER: <their question>%s""" % (
-        art["title"], art.get("question", ""), src, lesson_text(art), step["part_title"], here, pause, trailer)
+  put a separate final line: LATER: <their question>%s%s""" % (
+        art["title"], art.get("question", ""), src, lesson_text(art), step["part_title"], here, book_src, pause,
+        book_rules, trailer)
 
 
 def clean(text: str, streaming: bool = False) -> str:
@@ -413,11 +476,39 @@ class Talk(kit.KitScreen):
         self.gen = 0
         self.wav = os.path.join(app.data, "talks", "said.wav")
         self.redraw_due = False
+        # The book, for a raised hand (a pause's answer is graded from the lesson alone, with no tools)
+        self.waiting = ""        # a question asked while the book was still being opened
+        self.looked = False      # this turn: "Let me look" was said
+        self.source = ""         # the paragraph (a compiler id) the last answer rests on, or "outside"
+        self.book: "booklook.BookText | None" = None
+        if mode != "answer": self.book = booklook.book_of(app, art, self.book_ready)
 
     def enter(self) -> None:
         if self.initial_question:
             q, self.initial_question = self.initial_question, ""
             self.ask(q)
+
+    def book_ready(self) -> None:
+        """The book has been read (on its own thread): a question that waited for it is asked now."""
+        b = self.book
+        if b is not None and b.err: self.app.logm("talk: the book can't be read: %s" % b.err)   # (the teacher goes on without it)
+        if self.waiting:
+            q, self.waiting = self.waiting, ""
+            self.app.after(0, lambda: self.ask(q))
+
+    def has_book(self) -> bool:
+        return self.book is not None and self.book.ready and not self.book.err
+
+    def prompt(self) -> str:
+        if self.mode == "answer":
+            return system_prompt(self.art, self.step, self.mode, rung=self.fsm.rung)
+        if not self.has_book():   # (only a lesson that records its paragraphs says the book is missing)
+            return system_prompt(self.art, self.step, self.mode, book=False if (self.art.get("made") or {}).get("pipeline") == "lesson-v1" else None)
+        assert self.book is not None
+        pids: "list[str]" = []
+        for s in heard_steps(self.art, self.i):
+            pids += [p for p in self.book.step_pids(s) if p not in pids]
+        return system_prompt(self.art, self.step, self.mode, source=self.book.render(pids), book=True)
 
     # ---- what's on the screen ----
 
@@ -517,10 +608,25 @@ class Talk(kit.KitScreen):
             "starting": "Wait for the beep…",
             "listening": "Listening… let go to send" if ptt else "Listening… tap to send",
             "hearing": "Hearing you…",
-            "thinking": "Thinking…",
+            "thinking": "Looking in the book…" if self.looked else ("Opening the book…" if self.waiting else "Thinking…"),
             "speaking": "Speaking… hold glyph to cut in",
         }[self.state]
-        d.text_box(SEMI, 9.5, MARGIN, MIC_Y - 40, W, 32, LEFT, DARK, status)
+        sw = 0.0
+        if self.source and self.state in ("idle", "speaking"):   # (where the last answer came from: a tap opens the book there)
+            if self.source == "outside":
+                lbl = "Outside the book"
+                sw = self.app.text_w(SEMI, 8.8, lbl) + 26.0
+                d.round_frame(DW - MARGIN - sw, MIC_Y - 44, sw, 38, 19, 1.5, GRAY)
+                d.text_box(SEMI, 8.8, DW - MARGIN - sw, MIC_Y - 44, sw, 38, CENTRE, DARK, lbl)
+            elif self.book is not None:
+                ch = self.book.chapter_title(self.source).split(":", 1)[0]
+                lbl = "%s · in the book ›" % (ch[:22] or "Open")
+                sw = self.app.text_w(SEMI, 8.8, lbl) + 28.0
+                sx = DW - MARGIN - sw
+                d.round_frame(sx, MIC_Y - 44, sw, 38, 19, 2, BLACK)
+                d.text_box(SEMI, 8.8, sx, MIC_Y - 44, sw, 38, CENTRE, BLACK, lbl)
+                d.hot_shape(HOT_SOURCE, sx - 6, MIC_Y - 52, sw + 12, 54, sx, MIC_Y - 44, sw, 38, 19)
+        d.text_box(SEMI, 9.5, MARGIN, MIC_Y - 40, W - sw - (12 if sw else 0), 32, LEFT, DARK, status)
         h = 108.0
         y = DH - 22 - h
         on = self.state in ("starting", "listening")
@@ -542,6 +648,13 @@ class Talk(kit.KitScreen):
             try: fn(p)
             except Exception: pass
             return
+        if hot == HOT_SOURCE and self.book is not None and self.source:
+            made = self.art.get("made") or {}
+            self.hush()
+            self.app.logm("talk: open the book at %s" % self.source)
+            self.app.open_book(file=str(made.get("from") or ""), title=self.book.title,
+                               quote=" ".join(self.book.text(self.source).split())[:160], chapter=self.book.chapter_title(self.source))
+            self.app.redraw(); return
         if hot == HOT_TYPE: self.hush(); self.typing = True; self.app.redraw(); return
         if hot == HOT_MIC and not self.app.settings.push_to_talk:
             if self.state in ("idle", "speaking"): self.listen()
@@ -600,6 +713,10 @@ class Talk(kit.KitScreen):
 
     def ask(self, text: str) -> None:
         self.hush()
+        if self.book is not None and not self.book.ready:   # (the book is still being read: book_ready asks)
+            self.waiting, self.state, self.note = text, "thinking", ""
+            self.app.redraw(); return
+        self.looked, self.source = False, ""
         first = not any(m["role"] == "user" for m in self.conv.messages)
         if first and self.mode == "answer":
             sent = '(My answer to the Thinking pause\'s question: "%s")\n%s' % (self.step.get("think", ""), text)
@@ -617,12 +734,34 @@ class Talk(kit.KitScreen):
             if what == "text":
                 self.reply += v
                 self.soon()
+            elif what == "tool":          # (it is looking in the book: said once, and what it said before is dropped)
+                self.reply = ""
+                self.app.logm("talk: %s %s" % (v.get("name"), str(v.get("input"))[:120]))
+                if not self.looked:
+                    self.looked = True
+                    self.say_aside(g, "Let me look.")
+                    self.app.redraw()
             elif what == "done": self.answered(g)
             elif what == "err": self.state, self.note = "idle", "The teacher didn't answer: %s" % v; self.app.redraw()
-        sys_p = system_prompt(self.art, self.step, self.mode, rung=self.fsm.rung)
-        self.turn = agentkit.run_turn(self.app, self.conv, model=self.app.settings.model or "",
-                                      system=sys_p, on=on, effort="none", max_tokens=900, think=False)
+        tools = self.book.tools() if (self.mode != "answer" and self.has_book() and self.book is not None) else None
+        self.turn = agentkit.run_turn(self.app, self.conv, model=self.app.settings.model or "", system=self.prompt(),
+                                      tools=tools, on=on, max_rounds=6, effort="none", max_tokens=1200 if tools else 900, think=False)
         self.app.redraw()
+
+    def say_aside(self, g: int, text: str) -> None:
+        """A few words said while the teacher works (nothing waits on them)."""
+        vid = self.app.active_voice() if hasattr(self.app, "active_voice") else self.app.settings.voice_id()
+        if not vid or self.app.preview: return
+        if self.vo.voice != vid: self.vo = voiceover.VoiceOver(self.app, vid)
+        self.vo.want([text], parallel=1, front=True)
+
+        def go(tries: int) -> None:
+            if g != self.gen or self.state != "thinking": return
+            if not self.vo.ready(text):
+                if tries: self.app.after(0.2, lambda: go(tries - 1))
+                return
+            if self.vo.have(text): self.vo.say(text, lambda: None, rate=self.app.active_rate() if hasattr(self.app, "active_rate") else 1.0)
+        go(10)
 
     def soon(self) -> None:   # (a redraw at most every 0.8 s while the answer streams: e-ink)
         if self.redraw_due: return
@@ -635,6 +774,10 @@ class Talk(kit.KitScreen):
 
     def answered(self, g: int) -> None:
         said, verdict, misc, later = parse_reply(self.reply, self.mode, self.step.get("kind", ""), self.fsm.rung)
+        src = source_of(self.reply)
+        if self.mode != "answer" and src:
+            self.source = "outside" if src.lower().startswith("outside") else (self.book.pid_of(src) if self.has_book() and self.book is not None else "")
+            self.app.logm("talk: the answer rests on %s" % (self.source or src))
         outcome = self.fsm.apply(verdict, misc)
         if later:
             self.app.keep_later(later, self.art["id"])

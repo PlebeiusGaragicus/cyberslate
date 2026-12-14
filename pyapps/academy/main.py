@@ -5,22 +5,28 @@ Thinking Pauses, and Debate's Oral Exam.
 
 Screens:
   Home            Read-Along-style bookshelf of book series (and Topics): covers with spines, lesson counts, progress.
-  SeriesScreen    Inside one book: Course / CliffNotes switcher, study mode selector (Explore · Understand · Mastery),
-                  followed by the ordered lessons of that book.
+  SeriesScreen    Inside one book: a tab for each edition it has (lessons at 1/8 or 1/4 of the book, a Course,
+                  CliffNotes) and More for the ones it could have; how engaged (Listen · Pause and think · Answer
+                  aloud); then the edition's units in order.
   LessonOverview  Inside one lesson: essential question, why it matters, objectives, full table of contents (tap any
                   part to jump directly there), Begin/Resume, and Oral exam.
   Lesson          Flowing multi-page lecture player:
                   - Header: Back + Agent's native TTS voice/speed dropdown (kit.voice_card) + Aa font adjuster.
                   - Body: paginated rich text with live sentence underlining and automatic page turns as voice speaks.
+                  - A lesson's bottom lines and cast: lists, said row by row; a recap asks for them first and waits
+                    two seconds. The bottom lines stay a tap away; "In the book" opens Read Along at a step's paragraphs.
                   - Thinking Pauses: spoken aloud in a distinct Studio voice (bf_emma / af_heart), typed by pedagogy
                     (Guess first [predict], Check your understanding [check], Apply it [apply]), with Another way /
-                    Hear it again and Continue.
+                    Hear it again and Continue. Played as the engagement dial says: Listen asks, waits two seconds
+                    and answers without stopping; Pause and think stops until a tap, then says the answer; Answer
+                    aloud stops for a spoken answer, and a skipped check earns nothing.
                   - Always-present bottom dock: Visual Microphone Glyph on the left (press & hold anytime to ask an
                     off-the-cuff question or answer a pause — pops into talk.py and returns cleanly) and ⏮ ⏸/▶ ⏭
                     transport buttons on the right.
 
 Data (app.data): artifacts/ (lessons built by bookmaker.py), vo/ (audio cache), progress.json ({artifact_id: step}),
-modes.json ({shelf_key: "explore"|"understand"|"mastery"}), talks/ (teacher chats), later.json (saved questions).
+modes.json ({shelf_key: "explore"|"understand"|"mastery"}: Listen, Pause and think, Answer aloud), talks/ (teacher
+chats), index/ (each book's paragraphs, for the teacher: booklook.py), later.json (saved questions).
 """
 import json
 import os
@@ -113,13 +119,15 @@ PAU_GLYPH_H = 108.0
 PAUSE_VOICE_PRIMARY = "bf_emma"      # distinct voice for Thinking Pause questions (vs Micah v1 lecturer)
 PAUSE_VOICE_ALT = "af_heart"
 
+# How engaged (modes.json keeps these keys): the same narration at each stop, the pauses played differently.
 MODES = ("explore", "understand", "mastery")
-MODE_LABEL = {"explore": "Explore", "understand": "Understand", "mastery": "Mastery"}
+MODE_LABEL = {"explore": "Listen", "understand": "Pause and think", "mastery": "Answer aloud"}
 MODE_DESC = {
-    "explore": "Curiosity & big ideas · light pauses, no gates",
-    "understand": "Active checks & misconceptions · balanced pace",
-    "mastery": "Deep mastery · check understanding before advancing",
+    "explore": "Never stops · each question is asked, then answered",
+    "understand": "Stops at each question until you tap",
+    "mastery": "Stops for your answer aloud · the teacher checks it",
 }
+LISTEN_GAP = 2.0                     # seconds of quiet between a question and its answer
 STATUS_LABEL = {"explored": "Explored", "completed": "Completed", "mastered": "Mastered"}
 STATUS_RANK = {"": 0, "explored": 1, "completed": 2, "mastered": 3}
 PAUSE_TITLE = {
@@ -173,8 +181,6 @@ HOT_AA_FONT0 = 65                    # 65=Sans, 66=Serif
 HOT_AA_SPC0 = 67                     # 67=Tight, 68=Normal, 69=Loose
 HOT_SCENE_ZOOM = 74                  # Tap inline scene.py diagram to view full-screen
 HOT_WE_REVEAL = 75                   # Understand-mode optional reveal for a faded worked-example step
-HOT_ED0 = 76                         # SeriesScreen Edition tab 0 (Course)
-HOT_ED1 = 77                         # SeriesScreen Edition tab 1 (CliffNotes)
 HOT_BUILD_ED = 78                    # SeriesScreen on-demand Build CliffNotes / Build Course / View build
 HOT_NEXT_ART = 79                    # Next lesson/chapter CTA (Overview end -> Lesson 01, CliffNotes end -> Next ch)
 HOT_DISCUSS = 80                     # Discuss with Plato CTA (CliffNotes overview/end when no Oral Exam)
@@ -182,11 +188,26 @@ HOT_DEL_ART = 81                     # LessonOverview trash button (opens kit.Co
 HOT_DEL_EDITION = 82                 # SeriesScreen trash button (deletes current edition or whole book via kit.Confirm)
 HOT_READ_ASSIGN = 83                 # LessonOverview Reading Assignment strip (opens Read Along at the passage)
 HOT_ASK_GO = 84                      # AskIntroScreen CTA ("Ask your question")
+HOT_LINES = 85                       # Lesson: the bottom lines, a tap away
+HOT_IN_BOOK = 86                     # Lesson: Read Along at the paragraphs this step condenses
+HOT_ED_MORE = 87                     # SeriesScreen: the tab that offers the editions a book doesn't have yet
+HOT_ED_TAB0 = 90                     # SeriesScreen: 90.. one per edition shown
+HOT_ED_BUILD0 = 96                   # SeriesScreen "More": 96.. one per edition offered
+HOT_OV_TAB2 = 89                     # LessonOverview third tab
+HOT_PLAN = 88                        # LessonOverview, a lesson course's overview: its plan, to change (the build's screen)
 HOT_BUILD0 = 300                     # active/plan-ready build covers on Home
 ASK_HERO = os.path.join(HERE, "assets", "ask-plato-hero.jpg")
 
-EDITIONS = ("course", "cliffnotes")
-EDITION_LABEL = {"course": "Course", "cliffnotes": "CliffNotes"}
+# A book's editions, in the order they are offered: lessons at a ratio of the book (lessonmaker.py), then the two
+# older kinds (bookmaker.py's Course and CliffNotes).
+EDITIONS = ("lesson8", "lesson4", "course", "cliffnotes")
+EDITION_LABEL = {"lesson8": "1/8", "lesson4": "1/4", "course": "Course", "cliffnotes": "CliffNotes"}
+EDITION_WHAT = {
+    "lesson8": ("Lessons at 1/8 of the book", "The bottom lines first, then the book in the author's order, the time spent where the book hangs. The shortest way through."),
+    "lesson4": ("Lessons at 1/4 of the book", "The same lessons with twice the room: more of the author's examples and reasoning, less passed over."),
+    "course": ("Academy Course", "A guided course: objectives planned first, briefings, Thinking Pauses and Oral Exams."),
+    "cliffnotes": ("CliffNotes", "Chapter by chapter, condensed with key passages, played straight through."),
+}
 
 THRESHOLDS = {
     1: "Threshold 1 · The Big Bang",
@@ -226,7 +247,20 @@ def pause_voice_for(lecturer_voice: str) -> str:
 
 def style_of(a: dict) -> str:
     st = str(a.get("style") or (a.get("made") or {}).get("style") or "course").strip().lower()
-    return "cliffnotes" if st == "cliffnotes" else "course"
+    return st if st in ("cliffnotes", "lesson") else "course"
+
+
+def edition_of(a: dict) -> str:
+    """Which of a book's EDITIONS an artifact (or a build's meta) belongs to."""
+    st = style_of(a)
+    if st != "lesson": return st
+    r = a.get("ratio") or (a.get("made") or {}).get("ratio") or 8
+    return "lesson4" if str(r) == "4" else "lesson8"
+
+
+def edition_style(ed: str) -> "tuple[str, int]":
+    """(build style, ratio) of an edition."""
+    return ("lesson", int(ed[6:])) if ed.startswith("lesson") else (ed, 0)
 
 
 def is_overview(a: dict) -> bool:
@@ -281,7 +315,7 @@ def deleted_ids(data: str = "") -> "set[str]":
     return set()
 
 
-INDEX_VER = 1
+INDEX_VER = 2
 
 
 def step_count(a: dict) -> int:
@@ -317,7 +351,7 @@ def _summarize_art(a: dict, path: str) -> dict:
     if bkey and isinstance(bsrc, dict):
         sources_slim[bkey] = {k: bsrc[k] for k in ("short", "title", "by", "where") if k in bsrc}
     made = a.get("made")
-    made_slim = {k: made[k] for k in ("from", "style") if k in made} if isinstance(made, dict) else {}
+    made_slim = {k: made[k] for k in ("from", "style", "ratio") if k in made} if isinstance(made, dict) else {}
     objs = [
         {"id": o["id"], "bloom": o.get("bloom", "understand"), "statement": o["statement"]}
         for o in (a.get("objectives") or [])
@@ -329,6 +363,7 @@ def _summarize_art(a: dict, path: str) -> dict:
         "order": a.get("order", 99),
         "kind": a.get("kind", ""),
         "style": a.get("style", ""),
+        "ratio": a.get("ratio", 0),
         "book": bkey,
         "sources": sources_slim,
         "question": a.get("question", ""),
@@ -419,7 +454,7 @@ def artifact_summaries(data: str = "") -> "list[dict]":
             os.replace(idx_path + ".tmp", idx_path)
         except OSError:
             pass
-    out.sort(key=lambda a: (shelf_of(a) == "Topics", shelf_of(a), style_of(a) != "course", a.get("order", 99)))
+    out.sort(key=lambda a: (shelf_of(a) == "Topics", shelf_of(a), EDITIONS.index(edition_of(a)), a.get("order", 99)))
     return out
 
 
@@ -446,7 +481,7 @@ def artifacts(data: str = "") -> "list[dict]":
     if data:
         _scan(os.path.join(data, "artifacts"))
     _scan(os.path.join(HERE, "artifacts"))
-    out.sort(key=lambda a: (shelf_of(a) == "Topics", shelf_of(a), style_of(a) != "course", a.get("order", 99)))
+    out.sort(key=lambda a: (shelf_of(a) == "Topics", shelf_of(a), EDITIONS.index(edition_of(a)), a.get("order", 99)))
     return out
 
 
@@ -505,12 +540,12 @@ def build_shelves(arts: "list[dict]") -> "list[dict]":
                 "author": book_author_of(a),
                 "year": book_year_of(a),
                 "arts": [],
-                "by_style": {"course": [], "cliffnotes": []},
+                "by_style": {ed: [] for ed in EDITIONS},
                 "styles": [],
             }
         s = by_norm[nkey]
         s["arts"].append(a)
-        s["by_style"][style_of(a)].append(a)
+        s["by_style"][edition_of(a)].append(a)
         if not s["author"] and book_author_of(a):
             s["author"] = book_author_of(a)
         if not s["year"] and book_year_of(a):
@@ -518,7 +553,7 @@ def build_shelves(arts: "list[dict]") -> "list[dict]":
     for s in by_norm.values():
         for st in EDITIONS:
             s["by_style"][st].sort(key=lambda x: (x.get("order", 99), x["id"]))
-        s["arts"] = list(s["by_style"]["course"]) + list(s["by_style"]["cliffnotes"])
+        s["arts"] = [a for ed in EDITIONS for a in s["by_style"][ed]]
         s["styles"] = [st for st in EDITIONS if s["by_style"][st]]
     out_list = [by_norm[k] for k in order]
     out_list.sort(key=lambda s: (s["key"] == "Topics", s["title"].strip().lower()))
@@ -526,11 +561,20 @@ def build_shelves(arts: "list[dict]") -> "list[dict]":
 
 
 def edition_count_label(arts: "list[dict]", style: str) -> str:
-    n_main = sum(1 for a in arts if not is_overview(a))
+    n_main = sum(1 for a in arts if not is_overview(a) and a.get("kind") != "review")
     n = n_main or len(arts)
     if style == "cliffnotes":
         return "CliffNotes · %d ch" % n
+    if style.startswith("lesson"):
+        return "%s · %d lesson%s" % (EDITION_LABEL[style], n, "" if n == 1 else "s")
     return "%d lesson%s" % (n, "" if n == 1 else "s")
+
+
+def shelf_label(shelf: dict) -> str:
+    """What a book holds, for the line under its cover."""
+    eds = shelf.get("styles") or []
+    if len(eds) == 1: return edition_count_label(shelf["by_style"][eds[0]], eds[0])
+    return " · ".join(EDITION_LABEL[e] for e in eds)
 
 
 def minutes(a: dict) -> int:
@@ -590,14 +634,14 @@ def draw_aa_card(d: Draw, app: "AcademyApp", ax: float) -> None:
 
 
 def draw_mode_card(d: Draw, app: "AcademyApp", shelf_key: str) -> None:
-    """Crisp mid-course study-mode picker overlay (Explore / Understand / Mastery)."""
+    """The engagement dial as a card over a lesson: Listen / Pause and think / Answer aloud."""
     cur = app.mode_of(shelf_key)
     cw, ch = 640.0, 366.0
     cx, cy = (DW - cw) / 2.0, 210.0
     d.round_rect(cx, cy, cw, ch, 24, WHITE)
     d.round_frame(cx, cy, cw, ch, 24, 3, BLACK)
-    d.text_box(BOLD, 13, cx + 28, cy + 20, cw - 56, 36, LEFT, BLACK, "Study mode")
-    d.text_box(SANS, 8.5, cx + 28, cy + 56, cw - 56, 24, LEFT, GRAY, "Switch anytime — your progress stays intact")
+    d.text_box(BOLD, 13, cx + 28, cy + 20, cw - 56, 36, LEFT, BLACK, "How engaged")
+    d.text_box(SANS, 8.5, cx + 28, cy + 56, cw - 56, 24, LEFT, GRAY, "The same lesson each way. Change it whenever you like.")
     y = cy + 94.0
     for i, m in enumerate(MODES):
         active = (m == cur)
@@ -676,6 +720,7 @@ class Home(kit.KitScreen):
         tx, tw = x + 24, cw - 48
         st = b.get("status", "cards")
         b_style = str(b.get("style") or "course")
+        b_ed = EDITION_LABEL.get(edition_of(b), "Course")
         badge = (
             "Uploading…" if st == "uploading" else
             "Queued" if st == "queued" else
@@ -710,7 +755,7 @@ class Home(kit.KitScreen):
             "Queued" if st == "queued" else
             "Paused" if st == "paused" else
             "Error" if st == "error" else
-            ("Building CliffNotes…" if b_style == "cliffnotes" else "Building Course…")
+            "Building %s…" % b_ed
         )
         d.text_box(SANS, 8.5, x, py + 11, cw, 24, LEFT, GRAY, sub_cap)
         d.hot_shape(HOT_BUILD0 + bidx, x, y, cw, ch + 40, x, y, cw, ch, 14)
@@ -749,9 +794,7 @@ class Home(kit.KitScreen):
         y = top_y + row * (ch + gap_y + 40.0)
 
         n_less = len(shelf["arts"])
-        styles = shelf.get("styles") or ["course"]
-        has_both = ("course" in styles and "cliffnotes" in styles)
-        only_cn = (styles == ["cliffnotes"])
+        base_lbl = shelf_label(shelf)
         cov = self.shelf_cover(shelf)
 
         # Subtle tactile book-edge accent behind cover (right & bottom)
@@ -794,20 +837,15 @@ class Home(kit.KitScreen):
         if act_builds:
             ab = act_builds[0]
             ab_st = ab.get("status", "")
-            ab_ed = EDITION_LABEL.get(str(ab.get("style") or "course"), "Course")
+            ab_ed = EDITION_LABEL.get(edition_of(ab), "Course")
             b_tag = "Plan ready" if ab_st == "plan_ready" else ("Queued" if ab_st == "queued" else ("Building %s…" % ab_ed))
-            base_lbl = "Course · CliffNotes" if has_both else ("CliffNotes" if only_cn else edition_count_label(shelf["by_style"]["course"], "course"))
             status = "%s · %s" % (base_lbl, b_tag) if b_tag == "Plan ready" else b_tag
         elif done >= n_less:
-            status = "Finished ✓" if n_less == 1 else "%s · Finished ✓" % ("Course · CliffNotes" if has_both else edition_count_label(shelf["arts"], "cliffnotes" if only_cn else "course"))
+            status = "Finished ✓" if n_less == 1 else "%s · Finished ✓" % base_lbl
         elif done > 0 or started > 0:
             status = "%d%% complete" % max(1, round(100 * pct)) if n_less == 1 else "%d of %d done · %d%%" % (done, n_less, max(1, round(100 * pct)))
-        elif has_both:
-            status = "Course · CliffNotes"
-        elif only_cn:
-            status = edition_count_label(shelf["by_style"]["cliffnotes"], "cliffnotes")
         else:
-            status = edition_count_label(shelf["by_style"]["course"], "course")
+            status = base_lbl
         d.text_box(SEMI if (done or started or act_builds) else SANS, 8.5, x, py + 11, cw, 24, LEFT, DARK if (done or started or act_builds) else GRAY, status)
 
         d.hot_shape(HOT_ITEM0 + idx, x, y, cw, ch + 40, x, y, cw, ch, 14)
@@ -907,7 +945,7 @@ class Home(kit.KitScreen):
         if not items:
             d.text_box(BOLD, 14, MARGIN, 420, W, 50, CENTRE, BLACK, "Your bookshelf is empty")
             d.text_wrap(SANS, 10.5, MARGIN + 30, 480, W - 60, 0, 0, CENTRE, GRAY,
-                        "Tap Build a lesson to turn a book into a course or CliffNotes, or Ask Plato anything above.")
+                        "Tap Build a lesson to turn a book into lessons, or Ask Plato anything above.")
         else:
             self.page = max(0, min(self.page, np - 1))
             lo = self.page * self.PER_PAGE
@@ -1012,8 +1050,8 @@ class AskIntroScreen(kit.KitScreen):
 # ---- Screen 2: Inside a Book / Course (Study Mode + Lesson List) ----
 
 class SeriesScreen(kit.KitScreen):
-    """A book's multi-edition hub: switch between Course and CliffNotes (or build missing editions on demand),
-    pick Study Mode for Courses, and open Book Overview (00) or any lesson/chapter."""
+    """Inside one book: a tab for each edition it has (lessons at 1/8 or 1/4, a Course, CliffNotes) and one for making
+    another, the engagement dial (Listen · Pause and think · Answer aloud), then the edition's units in order."""
     name = "academy_series"
     app: "AcademyApp"
     PER_PAGE = 4
@@ -1022,7 +1060,7 @@ class SeriesScreen(kit.KitScreen):
         super().__init__(app)
         self.shelf = shelf
         styles = shelf.get("styles") or ["course"]
-        self.edition = edition if edition in EDITIONS else ("course" if "course" in styles else styles[0])
+        self.edition = edition if edition in EDITIONS + ("more",) else styles[0]   # ("more": the editions it could have)
         self.page = 0
 
     def live_shelf(self) -> dict:
@@ -1047,58 +1085,55 @@ class SeriesScreen(kit.KitScreen):
         d.header(shelf["title"])
         y = HEADER_H + 12
 
-        # Top 2-segment Edition Switcher: Course | CliffNotes (inside every book!)
+        # The editions this book has, and "More" for the ones it could have
+        have = [ed for ed in EDITIONS if (shelf.get("by_style") or {}).get(ed)]
+        missing = [ed for ed in EDITIONS if ed not in have]
+        if self.edition != "more" and self.edition not in have:
+            self.edition = have[0] if have else "more"
+        tabs = have + (["more"] if missing else [])
         eh = 46.0
-        ew = W / 2.0
+        ew = W / float(len(tabs))
+        pt = 9.8 if len(tabs) <= 3 else 8.8
         d.round_frame(MARGIN, y, W, eh, 23, 2.5, BLACK)
-        for i, ed in enumerate(EDITIONS):
+        for i, ed in enumerate(tabs):
             ex = MARGIN + i * ew
             active = (ed == self.edition)
             if active:
                 d.round_rect(ex + 3, y + 3, ew - 6, eh - 6, 20, BLACK)
             elif i > 0:
                 d.line(ex, y + 10, ex, y + eh - 10, 1.5, LIGHT)
-            cnt = len((shelf.get("by_style") or {}).get(ed) or [])
-            lbl = EDITION_LABEL[ed] if not cnt else "%s (%d)" % (EDITION_LABEL[ed], cnt)
-            d.text_box(SEMI if active else SANS, 9.8, ex, y, ew, eh, CENTRE, WHITE if active else BLACK, lbl)
-            d.hot_shape(HOT_ED0 + i, ex, y - 6, ew, eh + 12, ex + 3, y + 3, ew - 6, eh - 6, 20)
+            lbl = "More" if ed == "more" else ("Lessons · " if len(tabs) <= 3 and ed.startswith("lesson") else "") + EDITION_LABEL[ed]
+            d.text_box(SEMI if active else SANS, pt, ex, y, ew, eh, CENTRE, WHITE if active else BLACK, lbl)
+            d.hot_shape(HOT_ED_MORE if ed == "more" else HOT_ED_TAB0 + EDITIONS.index(ed), ex, y - 6, ew, eh + 12, ex + 3, y + 3, ew - 6, eh - 6, 20)
         y += eh + 10
+
+        if self.edition == "more":
+            # One card for each edition the book doesn't have: being built (a tap shows it), or to build
+            d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
+            y += 18
+            ch = 176.0
+            for ed in missing:
+                title_ed, desc_ed = EDITION_WHAT[ed]
+                act_b = self.app.builder.find_active_build(shelf["title"], ed)
+                d.round_rect(MARGIN, y, W, ch, 22, WHITE)
+                d.round_frame(MARGIN, y, W, ch, 22, 2.5, BLACK)
+                d.text_box(BOLD, 12.5, MARGIN + 24, y + 16, W - 190, 36, LEFT, BLACK, title_ed)
+                d.text_wrap(SANS, 9.0, MARGIN + 24, y + 58, W - 48, 3, 0, LEFT, DARK,
+                            (act_b.get("note") or "Being made.") if act_b else desc_ed)
+                cta = "View ›" if act_b else "Make ›"
+                cw = self.app.text_w(BOLD, 9.5, cta) + 30.0
+                d.round_rect(DW - MARGIN - 20 - cw, y + 14, cw, 40, 20, BLACK)
+                d.text_box(BOLD, 9.5, DW - MARGIN - 20 - cw, y + 14, cw, 40, CENTRE, WHITE, cta)
+                d.hot_shape(HOT_ED_BUILD0 + EDITIONS.index(ed), MARGIN, y, W, ch, MARGIN, y, W, ch, 22)
+                y += ch + 14
+            return
 
         arts = self.active_arts(shelf)
         is_cn = (self.edition == "cliffnotes")
-
-        if not arts:
-            # Edition not generated yet: show active build status OR crisp on-demand "Build" card
-            d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
-            y += 28
-            act_b = self.app.builder.find_active_build(shelf["title"], self.edition)
-            if act_b:
-                d.round_rect(MARGIN, y, W, 274, 22, WHITE)
-                d.round_frame(MARGIN, y, W, 274, 22, 2.5, BLACK)
-                d.text_box(BOLD, 13.5, MARGIN + 26, y + 26, W - 52, 38, LEFT, BLACK,
-                           "%s build in progress" % EDITION_LABEL[self.edition])
-                d.text_wrap(SANS, 9.8, MARGIN + 26, y + 74, W - 52, 3, 0, LEFT, DARK,
-                            act_b.get("note") or "In progress — tap below to view.")
-                d.button(HOT_BUILD_ED, MARGIN + 26, y + 180, W - 52, 68, "View build progress ›", 1)
-            else:
-                d.round_rect(MARGIN, y, W, 356, 22, WHITE)
-                d.round_frame(MARGIN, y, W, 356, 22, 2.5, BLACK)
-                title_ed = "CliffNotes edition" if is_cn else "Academy Course"
-                desc_ed = (
-                    "Generate a fast, chapter-by-chapter 60/40 distillation straight from this book's text — "
-                    "Book Overview, key verbatim passages, continuous audio playback, and chapter takeaways."
-                    if is_cn else
-                    "Generate a full guided course from this book — Book Overview, Marine Corps briefings, "
-                    "active Thinking Pauses, spaced review, and Socratic Oral Exams."
-                )
-                d.text_box(BOLD, 14, MARGIN + 26, y + 26, W - 52, 40, LEFT, BLACK, title_ed)
-                d.text_wrap(SANS, 10, MARGIN + 26, y + 78, W - 52, 5, 0, LEFT, DARK, desc_ed)
-                d.button(HOT_BUILD_ED, MARGIN + 26, y + 260, W - 52, 70,
-                         "Build %s" % ("CliffNotes" if is_cn else "Academy Course"), 1)
-            return
+        is_lesson = self.edition.startswith("lesson")
 
         if not is_cn:
-            # Compact Study Mode selector for Course edition (Explore | Understand | Mastery)
+            # How engaged: Listen | Pause and think | Answer aloud
             cur_mode = self.app.mode_of(shelf["key"])
             sw = W / 3.0
             sh = 44.0
@@ -1139,6 +1174,8 @@ class SeriesScreen(kit.KitScreen):
             d.polygon([MARGIN + 24, y + 23, MARGIN + 24, y + 45, MARGIN + 42, y + 34], WHITE)
             if is_overview(r_art):
                 r_lbl = "Resume Book Overview · Part %d of %d" % (r_part, part_count(r_art))
+            elif r_art.get("kind") == "review":
+                r_lbl = "Resume the review · Part %d of %d" % (r_part, part_count(r_art))
             elif is_cn:
                 r_lbl = "Resume Chapter %02d · Part %d of %d" % (r_art.get("order") or 1, r_part, part_count(r_art))
             else:
@@ -1183,7 +1220,7 @@ class SeriesScreen(kit.KitScreen):
             d.round_rect(MARGIN + 18, y + 14, 48, 36, 10, BLACK)
             d.text_box(BOLD, 10.5, MARGIN + 18, y + 14, 48, 36, CENTRE, WHITE, num)
             st_lbl = STATUS_LABEL.get(self.app.status_of(art["id"]), "")
-            badge_lbl = st_lbl or ("Overview" if (ov and not is_rec) else ("Recommended" if is_rec else ""))
+            badge_lbl = st_lbl or ("Overview" if (ov and not is_rec) else ("Review" if art.get("kind") == "review" else ("Recommended" if is_rec else "")))
             badge_solid = (self.app.status_of(art["id"]) == "mastered") or (not st_lbl and is_rec)
             st_w = (self.app.text_w(SEMI, 7.5, badge_lbl) + 22.0) if badge_lbl else 0.0
             d.text_box(BOLD, 13.0, MARGIN + 80, y + 12, W - 104 - st_w, 38, LEFT, BLACK, art["title"])
@@ -1207,6 +1244,10 @@ class SeriesScreen(kit.KitScreen):
                 foot = "Book overview · %d parts · %s" % (npt, where)
             elif is_cn:
                 foot = "CliffNotes · %d parts · %s" % (npt, where)
+            elif is_lesson and art.get("kind") == "review":
+                foot = "Every lesson's bottom lines · %s" % where
+            elif is_lesson and not (summ["fragile"] or summ["mastered"] or summ["developing"]):
+                foot = "%d bottom lines · %s" % (n_obj, where) if n_obj else where
             elif miss_pre and not st_lbl:
                 p_ord = miss_pre[0].get("order") or 1
                 foot = "Builds on Lesson %02d · %s" % (p_ord, where)
@@ -1247,7 +1288,7 @@ class SeriesScreen(kit.KitScreen):
             self.shelf = rem_shelf
             self.edition = (rem_shelf.get("styles") or ["course"])[0]
             self.page = 0
-            self.app.toast("Deleted %s" % EDITION_LABEL[del_ed])
+            self.app.toast("Deleted %s" % EDITION_WHAT[del_ed][0])
             self.app.redraw(RD_FLASH)
 
     def tap(self, hot: int, e: Ev) -> None:
@@ -1258,30 +1299,32 @@ class SeriesScreen(kit.KitScreen):
             only_ed = len(shelf.get("styles") or []) <= 1
             n = len(arts)
             unit_w = "chapter" if self.edition == "cliffnotes" else "lesson"
-            ed_lbl = EDITION_LABEL[self.edition]
+            ed_lbl = EDITION_WHAT[self.edition][0]
             if only_ed:
                 q = "Delete this book?"
                 note = 'Remove "%s" (%d %s%s) from Academy.' % (shelf["title"], n, unit_w, "" if n == 1 else "s")
             else:
                 q = "Delete %s?" % ed_lbl
-                note = "Remove all %d %s%s from %s. The other edition stays." % (
+                note = "Remove all %d %s%s from %s. What else the book has stays." % (
                     n, unit_w, "" if n == 1 else "s", shelf["title"])
             kit.Confirm.ask(self.app, e, q, note, self._delete_edition_now)
             return
-        if hot in (HOT_ED0, HOT_ED1):
-            ed = EDITIONS[hot - HOT_ED0]
+        if hot == HOT_ED_MORE or HOT_ED_TAB0 <= hot < HOT_ED_TAB0 + len(EDITIONS):
+            ed = "more" if hot == HOT_ED_MORE else EDITIONS[hot - HOT_ED_TAB0]
             if ed != self.edition:
                 self.edition, self.page = ed, 0
                 self.app.logm("series: edition %s" % ed)
                 self.app.redraw(RD_FAST)
             return
-        if hot == HOT_BUILD_ED:
+        if hot == HOT_BUILD_ED or HOT_ED_BUILD0 <= hot < HOT_ED_BUILD0 + len(EDITIONS):
             import builder
-            act_b = self.app.builder.find_active_build(shelf["title"], self.edition)
+            ed = self.edition if hot == HOT_BUILD_ED else EDITIONS[hot - HOT_ED_BUILD0]
+            act_b = self.app.builder.find_active_build(shelf["title"], ed)
             if act_b:
                 self.app.push(builder.BuildScreen, act_b["slug"]); return
+            if ed == "more": return
             slug, err = self.app.builder.start_edition(
-                shelf, self.edition, on_open=lambda sl: self.app.push(builder.BuildScreen, sl),
+                shelf, ed, on_open=lambda sl: self.app.push(builder.BuildScreen, sl),
             )
             if err:
                 self.app.toast(err)
@@ -1335,7 +1378,7 @@ class LessonOverview(kit.KitScreen):
         super().__init__(app)
         self.art = app.full_art(art)
         self.shelf_key = shelf_key or shelf_of(self.art)
-        self.tab = 0                 # 0 = Contents, 1 = Learning objectives
+        self.tab = 0                 # 0 = Contents, 1 = objectives / takeaways / bottom lines / the plan, 2 = the timeline
         self.part_page = 0
         self.mode_card = False
 
@@ -1356,9 +1399,42 @@ class LessonOverview(kit.KitScreen):
         elif any("think" in s for s in part["flow"]): tags.append("Pause")
         return " · ".join(tags)
 
+    def list_items(self, tab: int) -> "list[tuple[str, str, str]]":
+        """A tab's list as (a black tag or "", a bold heading or "", text): a CliffNotes chapter's takeaways and
+        terms; a lesson's bottom lines (who says each) and cast; a lesson course's plan, and the book's timeline."""
+        a = self.art
+        out: "list[tuple[str, str, str]]" = []
+        if style_of(a) != "lesson":
+            out += [("TAKEAWAY %d" % k, "", str(t)) for k, t in enumerate(a.get("takeaways") or [], 1) if str(t).strip()]
+            out += [("", str(t["term"]), str(t["meaning"])) for t in (a.get("terms") or [])
+                    if isinstance(t, dict) and t.get("term") and t.get("meaning")]
+            return out
+        if tab == 2:
+            return [("", str(t.get("when") or ""), str(t.get("what") or "")) for t in (a.get("timeline") or []) if isinstance(t, dict)]
+        plan = a.get("plan") if isinstance(a.get("plan"), dict) else None
+        if plan:
+            tot = max(1, int(plan.get("words") or 1))
+            for c in plan.get("chapters") or []:
+                share = "%d%% of the course" % max(1, round(100.0 * int(c.get("words") or 0) / tot)) if c.get("words") else "passed over"
+                txt = str(c.get("why") or "")
+                if c.get("skip"): txt += " Passed over: %s" % c["skip"]
+                out.append(("", "%s · %s" % (c.get("title", ""), share), txt))
+            return out
+        for k, b in enumerate(a.get("bottom_lines") or [], 1):
+            out.append(("%d · %s" % (k, "THE AUTHOR ARGUES" if b.get("stance") == "argues" else "THE BOOK REPORTS"), "", str(b.get("text") or "")))
+        out += [("", str(c["name"]), str(c["role"])) for c in (a.get("cast") or []) if isinstance(c, dict) and c.get("name")]
+        return out
+
+    def plan_build(self) -> str:
+        """The build this lesson course was made by, if the slate still knows it ("" if not): where its plan is changed."""
+        bs = self.app.builder.find_builds_for_book(book_title_of(self.art), edition_of(self.art))
+        return str(bs[0].get("slug") or "") if bs else ""
+
     def draw(self, d: Draw) -> None:
         is_cn = (style_of(self.art) == "cliffnotes")
+        is_lesson = (style_of(self.art) == "lesson")
         is_ov = is_overview(self.art)
+        is_review = self.art.get("kind") == "review"
         d.clear(WHITE)
         d.header(self.art["title"])
         y = HEADER_H + 18
@@ -1370,14 +1446,15 @@ class LessonOverview(kit.KitScreen):
         tks = [str(x).strip() for x in (self.art.get("takeaways") or []) if str(x).strip()]
         terms = [x for x in (self.art.get("terms") or []) if isinstance(x, dict) and x.get("term") and x.get("meaning")]
         meta = "%d min · %d parts" % (minutes(self.art), len(self.art["parts"]))
-        if objs and not is_cn and not is_ov: meta = "%d obj · %s" % (len(objs), meta)
+        if objs and is_lesson and not is_ov: meta = "%d bottom lines · %s" % (len(objs), meta)
+        elif objs and not is_cn and not is_ov: meta = "%d obj · %s" % (len(objs), meta)
         st_lbl = STATUS_LABEL.get(self.app.status_of(self.art["id"]), "")
         if st_lbl: meta += " · " + st_lbl
         exam_res = self.app.exam_of(self.art["id"])
         if exam_res.get("verdict") and not st_lbl:
             meta += " · Exam: %s" % exam_res["verdict"]
-        if is_cn or is_ov:
-            mp_txt = "CliffNotes" if is_cn else "Overview"
+        if is_cn or is_ov or is_review:
+            mp_txt = "CliffNotes" if is_cn else ("Review" if is_review else "Overview")
             mp_w = self.app.text_w(SEMI, 8.5, mp_txt) + 22.0
             mp_x = DW - MARGIN - mp_w
             d.text_box(SANS, 8.5, MARGIN, y + 3, W - mp_w - 12, 24, LEFT, GRAY, meta)
@@ -1416,25 +1493,34 @@ class LessonOverview(kit.KitScreen):
                 d.text_box(SANS, 8.5, MARGIN + 16, y, W - 32, ra_h, LEFT, DARK, lbl)
             y += ra_h + 10
         parts = self.art["parts"]
-        has_tab1 = bool(tks or terms) if is_cn else bool(objs)
+        listed = is_cn or is_lesson      # (tab 1 is list_items', not the Course's objectives)
+        n1 = len(self.list_items(1)) if listed else len(objs)
+        n2 = len(self.list_items(2)) if is_lesson else 0
+        has_tab1 = n1 > 0
         tab1_lbl = (
+            "The plan (%d)" % n1 if (is_lesson and is_ov) else
+            "Bottom lines (%d)" % len(self.art.get("bottom_lines") or []) if is_lesson else
             "Takeaways (%d)" % len(tks) if (is_cn and tks) else
             "Key terms (%d)" % len(terms) if is_cn else
             "Course goals (%d)" % len(objs) if is_ov else
             "Objectives (%d)" % len(objs)
         )
         import learner
-        can_place = (not is_cn and not is_ov and self.app.status_of(self.art["id"]) not in ("completed", "mastered")
+        can_place = (not is_cn and not is_ov and not is_review and self.app.status_of(self.art["id"]) not in ("completed", "mastered")
                      and bool(learner.placement_questions(self.art, limit=2)))
         if has_tab1:
-            # Clean 2-tab bar: Contents (N) | Objectives/Takeaways (M)  [+ right-aligned 'Test out ›' ZPD diagnostic]
+            # The tabs: Contents | what the unit holds | (a lesson course's overview: the book's timeline), and 'Test out ›'
             tab_h = 44.0
-            tw0 = self.app.text_w(BOLD, 10, "Contents (%d)" % len(parts)) + 24.0
-            tw1 = self.app.text_w(BOLD, 10, tab1_lbl) + 24.0
-            d.text_box(BOLD if self.tab == 0 else SANS, 10, MARGIN, y, tw0, tab_h, LEFT, BLACK if self.tab == 0 else GRAY,
-                       "Contents (%d)" % len(parts))
-            d.text_box(BOLD if self.tab == 1 else SANS, 10, MARGIN + tw0 + 18, y, tw1, tab_h, LEFT, BLACK if self.tab == 1 else GRAY,
-                       tab1_lbl)
+            labels = ["Contents (%d)" % len(parts), tab1_lbl] + (["Timeline (%d)" % n2] if n2 else [])
+            self.tab = min(self.tab, len(labels) - 1)
+            tx = MARGIN
+            for k, lbl in enumerate(labels):
+                tw_k = self.app.text_w(BOLD, 10, lbl) + 24.0
+                on = (self.tab == k)
+                d.text_box(BOLD if on else SANS, 10, tx, y, tw_k, tab_h, LEFT, BLACK if on else GRAY, lbl)
+                if on: d.hline(tx, tx + tw_k - 14, y + tab_h - 1.5, 3.5, BLACK)
+                d.hot_shape((HOT_OV_TAB0, HOT_OV_TAB1, HOT_OV_TAB2)[k], tx - 6, y - 4, tw_k + 12, tab_h + 8, tx, y, tw_k - 8, tab_h, 8)
+                tx += tw_k + 18
             if can_place:
                 pl_txt = "Test out ›"
                 pl_w = self.app.text_w(SEMI, 8.2, pl_txt) + 22.0
@@ -1442,13 +1528,14 @@ class LessonOverview(kit.KitScreen):
                 d.round_frame(pl_x, y + 6, pl_w, 30, 15, 1.5, BLACK)
                 d.text_box(SEMI, 8.2, pl_x, y + 6, pl_w, 30, CENTRE, BLACK, pl_txt)
                 d.hot_shape(HOT_TEST_OUT, pl_x - 6, y, pl_w + 12, tab_h, pl_x, y + 6, pl_w, 30, 15)
+            elif is_lesson and is_ov and self.tab == 1 and self.plan_build():
+                pl_txt = "Change ›"
+                pl_w = self.app.text_w(SEMI, 8.2, pl_txt) + 22.0
+                pl_x = DW - MARGIN - pl_w
+                d.round_frame(pl_x, y + 6, pl_w, 30, 15, 1.5, BLACK)
+                d.text_box(SEMI, 8.2, pl_x, y + 6, pl_w, 30, CENTRE, BLACK, pl_txt)
+                d.hot_shape(HOT_PLAN, pl_x - 6, y, pl_w + 12, tab_h, pl_x, y + 6, pl_w, 30, 15)
             d.hline(MARGIN, DW - MARGIN, y + tab_h, 1.5, LIGHT)
-            if self.tab == 0:
-                d.hline(MARGIN, MARGIN + tw0 - 14, y + tab_h - 1.5, 3.5, BLACK)
-            else:
-                d.hline(MARGIN + tw0 + 18, MARGIN + tw0 + 18 + tw1 - 14, y + tab_h - 1.5, 3.5, BLACK)
-            d.hot_shape(HOT_OV_TAB0, MARGIN - 6, y - 4, tw0 + 12, tab_h + 8, MARGIN, y, tw0 - 8, tab_h, 8)
-            d.hot_shape(HOT_OV_TAB1, MARGIN + tw0 + 12, y - 4, tw1 + 12, tab_h + 8, MARGIN + tw0 + 18, y, tw1 - 8, tab_h, 8)
             y += tab_h + 12
         else:
             d.hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT)
@@ -1466,14 +1553,10 @@ class LessonOverview(kit.KitScreen):
         at = self.app.progress.get(self.art["id"], 0)
         cur_part = self.art["steps"][at]["part"] if 0 < at < len(self.art["steps"]) else (len(self.art["parts"]) if at >= len(self.art["steps"]) else -1)
 
-        if self.tab == 1 and has_tab1 and is_cn:
-            # CliffNotes Takeaways & Key Terms/Characters tab
+        if self.tab >= 1 and has_tab1 and listed:
+            # A list: takeaways and terms, bottom lines and cast, the plan, the timeline
             bot_lim = DH - 148.0
-            items_cn: "list[tuple[str, str, str]]" = []
-            for idx, tk in enumerate(tks, 1):
-                items_cn.append(("TAKEAWAY %d" % idx, "", tk))
-            for tm in terms:
-                items_cn.append(("KEY TERM", str(tm["term"]), str(tm["meaning"])))
+            items_cn = self.list_items(self.tab)
             st_pt = 9.0
             lh = self.app.line_h(SANS, st_pt)
             pages_cn: "list[list[tuple[str, str, str, int, float]]]" = [[]]
@@ -1490,7 +1573,7 @@ class LessonOverview(kit.KitScreen):
             np = len(pages_cn)
             self.part_page = max(0, min(self.part_page, np - 1))
             for k, (tag, head, txt, nl, ch) in enumerate(pages_cn[self.part_page]):
-                if tag == "KEY TERM":
+                if not tag:
                     d.text_box(BOLD, 9.5, MARGIN + 4, y + 2, W - 8, 24, LEFT, BLACK, head)
                 else:
                     bw = self.app.text_w(BOLD, 7.5, tag) + 18.0
@@ -1666,7 +1749,7 @@ class LessonOverview(kit.KitScreen):
         if hot == HOT_DEL_ART:
             is_cn = (style_of(self.art) == "cliffnotes")
             is_ov = is_overview(self.art)
-            kind_w = "overview" if is_ov else ("chapter" if is_cn else "lesson")
+            kind_w = "overview" if is_ov else ("chapter" if is_cn else ("review" if self.art.get("kind") == "review" else "lesson"))
             kit.Confirm.ask(
                 self.app, e,
                 "Delete this %s?" % kind_w,
@@ -1691,6 +1774,14 @@ class LessonOverview(kit.KitScreen):
             self.tab, self.part_page = 0, 0; self.app.redraw(RD_FAST); return
         if hot == HOT_OV_TAB1:
             self.tab, self.part_page = 1, 0; self.app.redraw(RD_FAST); return
+        if hot == HOT_OV_TAB2:
+            self.tab, self.part_page = 2, 0; self.app.redraw(RD_FAST); return
+        if hot == HOT_PLAN:
+            sl = self.plan_build()
+            if sl:
+                import builder
+                self.app.push(builder.BuildScreen, sl)
+            return
         if hot == HOT_TEST_OUT:
             self.app.push(PlacementScreen, self.art, self.shelf_key); return
         if hot == HOT_START:
@@ -1742,6 +1833,7 @@ class Lesson(kit.KitScreen):
         self.art, self.st = art, art["steps"]
         self.shelf_key = shelf_key or shelf_of(art)
         self.is_cliffnotes = (style_of(art) == "cliffnotes")
+        self.is_lesson = (style_of(art) == "lesson")
         self.is_overview = is_overview(art)
         vid = app.active_voice() or art.get("voice") or DEFAULT_VOICE
         self.vo = app.vo_for(vid)
@@ -1752,7 +1844,16 @@ class Lesson(kit.KitScreen):
         self.shown_hint = False
         self.tts_card = False        # Agent TTS voice/speed dropdown card open
         self.aa_card = False         # Font size / typeface / spacing dropdown card open
-        self.mode_card = False       # Mid-lesson Explore/Understand/Mastery mode card open
+        self.mode_card = False       # the engagement dial's card open
+        self.lines_card = False      # the lesson's bottom lines, over the lesson
+        # The book itself (booklook.py), read off the loop as the lesson opens: where each step came from, for the
+        # "In the book" link here and for the teacher when a hand is raised
+        self.book: Any = None
+        if self.is_lesson and not app.preview:
+            import booklook
+            self.book = booklook.book_of(app, art, lambda: None)
+        self.asking = False          # a recap's question is being asked: its points are hidden until it is answered
+        self.shown_answer = False    # a pause's answer is on the screen (said after the question, or on Continue)
         self.i = app.progress.get(art["id"], 0) if at is None else at
         if self.i >= len(self.st): self.i = 0
         if at is None and self.i:
@@ -1761,7 +1862,7 @@ class Lesson(kit.KitScreen):
         st0 = state or "voice"
         if st0 in ("pause", "quote_pause") and self.i < len(self.st):
             st0 = "think_pause" if self.st[self.i].get("think") else "silent"
-        self.state = st0             # voice · playing · waiting · held · plain · again · think_pause · silent · end
+        self.state = st0             # voice · playing · waiting · held · plain · again · think_pause · asked · silent · end
         self.replay = False
         self.gen = 0
         # Flowing rich-text pagination + sentence underlining state (textbook sections)
@@ -1827,6 +1928,8 @@ class Lesson(kit.KitScreen):
             t = visuals.worked_example_speech(s["worked_example"], self.active_fade_at(s))
         if t: self.vo.want(sentences(t), parallel=2, front=front)
         if s.get("plain"): self.vo.want(sentences(s["plain"]), parallel=2)
+        if s.get("ask"): self.vo.want(sentences(s["ask"]), parallel=1, front=front)
+        if s.get("answer"): self.vo.want(sentences(s["answer"]), parallel=1)
         if s.get("think"): self.pause_vo.want(sentences(s["think"]), parallel=1, front=front)
         if s.get("hint"): self.pause_vo.want(sentences(s["hint"]), parallel=1)
 
@@ -1915,19 +2018,45 @@ class Lesson(kit.KitScreen):
             except Exception: pass
         self.sent_at = -1
 
+    def mode(self) -> str:
+        return self.app.mode_of(self.shelf_key)
+
     def should_pause(self, s: dict) -> bool:
-        """Whether to stop on step S's Thinking Pause under the user's pauses switch and study mode."""
-        if not self.app.pauses() or not s.get("think"): return False
-        # Explore mode ("light pauses, no gates"): keep curiosity predictions, skip mastery checks & faded steps
-        if self.app.mode_of(self.shelf_key) == "explore" and s.get("kind") in ("check", "apply", "faded"):
-            return False
-        return True
+        """Whether the lesson stops at step S's pause: never when only listening (Listen: the question is asked
+        and answered, listen_pause), nor with the Thinking pauses switch off."""
+        return bool(self.app.pauses() and s.get("think") and self.mode() != "explore")
 
     # ---- view & textbook-section pagination ----
 
     def _is_plain_say(self, st: dict) -> bool:
         return bool(st.get("say") and not st.get("quote") and not st.get("scene")
-                    and not st.get("scene_frame") and not st.get("worked_example"))
+                    and not st.get("scene_frame") and not st.get("worked_example") and not self.is_listed(st))
+
+    @staticmethod
+    def is_listed(st: dict) -> bool:
+        """A step shown as a list and said row by row: a lesson's bottom lines (`points`) or its cast."""
+        return bool(st.get("points") or st.get("cast"))
+
+    def listed_rows(self, s: dict) -> "list[str]":
+        """What each row of a listed step is said as, in order (each is in the step's `say`)."""
+        if s.get("points"): return [str(p.get("text") or "") for p in s["points"]]
+        return ["%s, %s." % (c.get("name", ""), c.get("role", "")) for c in s.get("cast") or []]
+
+    def listed_at(self, s: dict) -> int:
+        """The row being said now (-1: none, or the step's opening words)."""
+        if self.sent_at < 0 or self.sent_at >= len(self.ss) or self.asking: return -1
+        said = str(s.get("say") or "")
+        pos = 0
+        for k in range(self.sent_at + 1):
+            at = said.find(self.ss[k][:24], pos)
+            if at < 0: return -1
+            pos = at + (len(self.ss[k]) if k < self.sent_at else 0)
+        row, p0 = -1, 0
+        for k, t in enumerate(self.listed_rows(s)):
+            at = said.find(t[:24], p0)
+            if at < 0 or at > pos + 2: break
+            row, p0 = k, at + 1
+        return row
 
     def say_run_end(self, i: int) -> int:
         """Index of the last contiguous plain 'say' step in the same part starting at I (rendered as one textbook block)."""
@@ -1940,6 +2069,7 @@ class Lesson(kit.KitScreen):
 
     def display_text(self, i: int) -> str:
         s = self.st[i]
+        if self.is_listed(s): return ""
         if s.get("quote") and self.shown_plain and s.get("plain"): return s["plain"]
         if s.get("quote"): return "“%s”" % s["quote"]
         if isinstance(s.get("worked_example"), dict):
@@ -2094,21 +2224,24 @@ class Lesson(kit.KitScreen):
 
         nxt(start_k)
 
-    def speak_pause_text(self, text: str) -> None:
-        """Speak a Thinking Pause question or Hint aloud in the secondary Studio voice (bf_emma / af_heart)."""
-        if not text or self.app.preview or self.why or self.pause_vo.why: return
+    def speak_pause_text(self, text: str, then=None, vo=None) -> None:
+        """Say a pause's question or hint in the second voice (VO: another voice, for its answer), then THEN.
+        The lesson's state is left as it is: a pause (think_pause) or a question while listening (asked)."""
+        vo = vo or self.pause_vo
+        if not text or self.app.preview or self.why or vo.why: return
         qss = sentences(text)
         if not qss: return
-        self.pause_vo.want(qss, parallel=2, front=True)
+        vo.want(qss, parallel=2, front=True)
         gen = self.gen
+        live = ("think_pause", "asked")
 
         def on_wait(msg: str) -> None:
-            if gen != self.gen or self.state != "think_pause": return
+            if gen != self.gen or self.state not in live: return
             self.audio_note = msg
             self.app.redraw(RD_FAST)
 
         def on_err(msg: str) -> None:
-            if gen != self.gen or self.state != "think_pause": return
+            if gen != self.gen or self.state not in live: return
             self.audio_note = ""
             self.why = msg
             self.app.redraw(RD_FAST)
@@ -2119,15 +2252,65 @@ class Lesson(kit.KitScreen):
             self.app.redraw(RD_FAST)
 
         def nxt(k: int) -> None:
-            if gen != self.gen or self.state != "think_pause" or k >= len(qss): return
-            if self.pause_vo.why:
-                on_err(self.pause_vo.why); return
-            if not self.pause_vo.ready(qss[k]):
+            if gen != self.gen or self.state not in live: return
+            if k >= len(qss):
+                if then: then()
+                return
+            if vo.why:
+                on_err(vo.why); return
+            if not vo.ready(qss[k]):
                 self.app.after(0.25, lambda: nxt(k)); return
-            if self.pause_vo.have(qss[k]):
-                self.pause_vo.say(qss[k], lambda: nxt(k + 1), rate=self.rate(), pos=on_pos, on_err=on_err, on_wait=on_wait)
+            if vo.have(qss[k]):
+                vo.say(qss[k], lambda: nxt(k + 1), rate=self.rate(), pos=on_pos, on_err=on_err, on_wait=on_wait)
+            else:
+                on_err(vo.why or "The voice isn't reachable")
 
         nxt(0)
+
+    def listen_pause(self, i: int) -> None:
+        """Listen: step I's question is asked, two seconds pass, it is answered, and the lesson goes on."""
+        s = self.st[i]
+        self.hush()
+        self.state, self.shown_answer, self.mic_note = "asked", False, ""
+        self.app.logm("step %d (%s): asked and answered" % (i, s["part_id"]))
+        self.app.redraw(RD_FAST)
+        gen = self.gen
+
+        def answer() -> None:
+            if gen != self.gen or self.state != "asked": return
+            self.shown_answer = True
+            self.app.redraw(RD_FAST)
+            self.speak_pause_text(s["answer"], then=lambda: self.go(i + 1), vo=self.vo)
+
+        self.speak_pause_text(s["think"], then=lambda: self.app.after(LISTEN_GAP, answer))
+
+    def say_answer(self, i: int) -> None:
+        """Pause and think: on Continue the pause's answer is shown and said, then the lesson goes on."""
+        s = self.st[i]
+        self.hush()
+        self.shown_answer = True
+        self.app.logm("step %d: the answer, then on" % i)
+        self.app.redraw(RD_FAST)
+        self.speak_pause_text(s["answer"], then=lambda: self.go(self.run_end + 1), vo=self.vo)
+
+    def speak_listed(self, s: dict) -> None:
+        """Say a listed step: its rows one after another. A recap first asks (its `ask`), hides the rows, and
+        leaves two seconds to bring them back before saying them."""
+        gen = self.gen
+        ask = str(s.get("ask") or "")
+
+        def rows() -> None:
+            if gen != self.gen: return
+            self.asking = False
+            if self.state != "playing":       # (paused meanwhile: ▶ starts the step again)
+                self.replay = True
+                self.app.redraw(RD_FAST); return
+            self.speak_sentences(self.ss, lambda: self.passage_said(self.run_end))
+
+        if not ask:
+            rows(); return
+        self.asking = True
+        self.speak_sentences(sentences(ask), lambda: self.app.after(LISTEN_GAP, rows))
 
     def speak_pause_question(self, s: dict) -> None:
         self.speak_pause_text(s.get("think") or "")
@@ -2136,6 +2319,7 @@ class Lesson(kit.KitScreen):
         """Open the dedicated Thinking Pause step (with Hint + Hear again + Voice Glyph + Skip/Continue)."""
         self.hush()
         self.shown_hint = False
+        self.shown_answer = False
         self.mic_note = ""
         self.state = "think_pause"
         self.app.logm("step %d (%s): a thinking pause" % (i, self.st[i]["part_id"]))
@@ -2148,6 +2332,7 @@ class Lesson(kit.KitScreen):
         nxt = self.app.full_art(nxt)
         self.art, self.st = nxt, nxt["steps"]
         self.is_cliffnotes = (style_of(nxt) == "cliffnotes")
+        self.is_lesson = (style_of(nxt) == "lesson")
         self.is_overview = is_overview(nxt)
         self.answered_steps = self.app.answered_of(nxt["id"])
         self.scene_frame, self.scene_key, self.scene_loading, self.scene_err = None, "", False, ""
@@ -2164,6 +2349,7 @@ class Lesson(kit.KitScreen):
     def go(self, i: int, force_silent: bool = False) -> None:
         self.hush()
         self.i, self.shown_plain, self.shown_hint, self.we_revealed, self.we_npages = i, False, False, False, 1
+        self.asking, self.shown_answer = False, False
         self.run_end = self.say_run_end(i) if i < len(self.st) else i
         self.mic_note = ""
         if not self.app.preview and i < len(self.st):
@@ -2173,7 +2359,7 @@ class Lesson(kit.KitScreen):
         if i >= len(self.st):
             self.app.keep_progress(self.art["id"], i)
             m = self.app.mode_of(self.shelf_key)
-            if m == "explore" or self.is_cliffnotes or self.is_overview:
+            if m == "explore" or self.is_cliffnotes or self.is_overview or self.art.get("kind") == "review":
                 self.app.upgrade_status(self.art["id"], "explored")
             else:
                 self.app.upgrade_status(self.art["id"], "completed")
@@ -2196,6 +2382,10 @@ class Lesson(kit.KitScreen):
         self.load_scene_for(s)
         if "think" in s and not s.get("quote") and not s.get("worked_example") and not s.get("say"):
             if not self.should_pause(s):
+                if (s.get("answer") and self.app.pauses() and self.mode() == "explore"
+                        and not (force_silent or self.app.preview or self.why)):
+                    self.listen_pause(i)
+                    return
                 self.app.logm("step %d (%s): a thinking pause, skipped by mode" % (i, s["part_id"]))
                 self.app.after(0, lambda: self.go(i + 1))
                 return
@@ -2204,6 +2394,7 @@ class Lesson(kit.KitScreen):
 
         is_quote = bool(s.get("quote"))
         self.load_view(self.display_text(i), is_quote)
+        if self.is_listed(s): self.ss = sentences(s.get("say") or "")
         if force_silent or self.app.preview or self.why:
             self.state = "silent"
             self.app.logm("step %d (%s): silent" % (i, s["part_id"]))
@@ -2211,13 +2402,14 @@ class Lesson(kit.KitScreen):
             return
         self.state = "playing"
         self.app.logm("step %d (%s): playing" % (i, s["part_id"]))
-        self.speak_sentences(self.ss, lambda: self.passage_said(self.run_end))
+        if self.is_listed(s): self.speak_listed(s)
+        else: self.speak_sentences(self.ss, lambda: self.passage_said(self.run_end))
 
     def passage_said(self, i: int) -> None:
         if self.why:
             self.state = "silent"; self.app.redraw(); return
-        # In CliffNotes continuous mode, quotes flow right into the next passage without halting audio!
-        if self.st[i].get("quote") and not self.is_cliffnotes:
+        # A Course holds on a quotation until Continue; CliffNotes, a lesson, and anything only listened to play on.
+        if self.st[i].get("quote") and not self.is_cliffnotes and not self.is_lesson and self.mode() != "explore":
             self.sent_at = -1
             self.state = "quote_pause"
             self.app.logm("step %d (%s): quote pause" % (i, self.st[i]["part_id"]))
@@ -2257,7 +2449,7 @@ class Lesson(kit.KitScreen):
         return GLYPH_X <= x < GLYPH_X + GLYPH_W and DOCK_Y <= y < DOCK_Y + DOCK_H
 
     def open_talk(self, mode: str, initial_question: str = "") -> None:
-        if self.state in ("playing", "waiting", "plain", "again"):
+        if self.state in ("playing", "waiting", "plain", "again", "asked"):
             self.hush()
             self.state, self.replay = "held", True
         elif self.state == "think_pause":
@@ -2295,7 +2487,7 @@ class Lesson(kit.KitScreen):
     def press_down(self) -> None:
         a = self.app
         self.hush()
-        if self.state in ("playing", "waiting"): self.state, self.replay = "held", True
+        if self.state in ("playing", "waiting", "asked"): self.state, self.replay = "held", True
         if HEARD:
             self.mic = "hearing"
             a.redraw(RD_FAST)
@@ -2393,7 +2585,6 @@ class Lesson(kit.KitScreen):
             return
 
         s = self.st[self.i]
-        is_card = self.is_pause_card()
 
         # Textbook-style section header: eyebrow ("SECTION 1 OF 8") + live Mode Pill + bold heading + accent rule
         sub_y = HEADER_H + 22.0
@@ -2410,6 +2601,12 @@ class Lesson(kit.KitScreen):
         if self.state == "think_pause":
             self.draw_think_body(d, s, body_y)
             self.draw_think_card(d, s)
+        elif self.state == "asked" or (self.state == "held" and s.get("think") and not (s.get("say") or s.get("quote"))):
+            self.draw_think_body(d, s, body_y, bottom=STATUS_Y - 10.0)
+            self.draw_dock(d, False)
+        elif self.is_listed(s):
+            self.draw_listed(d, s, body_y, STATUS_Y - 10.0)
+            self.draw_dock(d, False)
         else:
             # Optional inline ManimCE (`scene.py`) diagram canvas at top of step (tappable to zoom full-screen)
             body_bot = STATUS_Y - 10.0
@@ -2487,8 +2684,8 @@ class Lesson(kit.KitScreen):
                 self.draw_dock(d, False)
 
         # Live mid-lesson Mode Pill (or static CliffNotes / Overview badge) on the Section Eyebrow row
-        if self.is_cliffnotes or self.is_overview:
-            mp_txt = "CliffNotes" if self.is_cliffnotes else "Overview"
+        if self.is_cliffnotes or self.is_overview or self.art.get("kind") == "review":
+            mp_txt = "CliffNotes" if self.is_cliffnotes else ("Overview" if self.is_overview else "Review")
             mp_w = self.app.text_w(SEMI, 8.0, mp_txt) + 20.0
             mp_right = (DW - MARGIN - 138.0) if np > 1 else (DW - MARGIN)
             mp_x = mp_right - mp_w
@@ -2502,6 +2699,14 @@ class Lesson(kit.KitScreen):
             d.round_frame(mp_x, sub_y - 2, mp_w, 28, 14, 1.5, GRAY)
             d.text_box(SEMI, 8.0, mp_x, sub_y - 2, mp_w, 28, CENTRE, DARK, mp_txt)
             d.hot_shape(HOT_LESSON_MODE, mp_x - 6, sub_y - 8, mp_w + 12, 40, mp_x, sub_y - 2, mp_w, 28, 14)
+        # A lesson's bottom lines, a tap away for as long as it plays
+        if self.art.get("bottom_lines") and not self.is_listed(s):
+            bl_txt = "Bottom lines"
+            bl_w = self.app.text_w(SEMI, 8.0, bl_txt) + 22.0
+            bl_x = mp_x - 10.0 - bl_w
+            d.round_frame(bl_x, sub_y - 2, bl_w, 28, 14, 1.5, GRAY)
+            d.text_box(SEMI, 8.0, bl_x, sub_y - 2, bl_w, 28, CENTRE, DARK, bl_txt)
+            d.hot_shape(HOT_LINES, bl_x - 6, sub_y - 8, bl_w + 12, 40, bl_x, sub_y - 2, bl_w, 28, 14)
 
         if self.tts_card:
             kit.voice_card(d, self.app, ax)
@@ -2509,6 +2714,74 @@ class Lesson(kit.KitScreen):
             draw_aa_card(d, self.app, aa_ax)
         elif self.mode_card:
             draw_mode_card(d, self.app, self.shelf_key)
+        elif self.lines_card:
+            self.draw_lines_card(d)
+
+    def draw_points(self, d: Draw, pts: "list[dict]", x: float, y: float, w: float, bottom: float, at: int = -1,
+                    pt: float = 0.0) -> float:
+        """Bottom lines as a numbered list, each under who says it, the one being said (AT) in bold. Shrinks to fit
+        above BOTTOM. Returns the y below the last."""
+        a = self.app
+        pt = pt or min(12.0, a.text_prefs()["pt"])
+        while True:
+            lh = a.line_h(SANS, pt)
+            hs = [22.0 + a.text_lines(BOLD, pt, w - 46, str(p.get("text") or "")) * lh + 16.0 for p in pts]
+            if y + sum(hs) <= bottom or pt <= 8.6: break
+            pt -= 0.6
+        for k, (p, h) in enumerate(zip(pts, hs)):
+            if y + h > bottom + 4: break
+            on = (k == at)
+            d.round_rect(x, y + 2, 32, 32, 16, BLACK if on else WHITE)
+            d.round_frame(x, y + 2, 32, 32, 16, 2, BLACK)
+            d.text_box(BOLD, 9.5, x, y + 2, 32, 32, CENTRE, WHITE if on else BLACK, "%d" % (k + 1))
+            d.text_box(SEMI, 7.5, x + 46, y, w - 46, 20, LEFT, GRAY,
+                       "THE AUTHOR ARGUES" if p.get("stance") == "argues" else "THE BOOK REPORTS")
+            d.text_wrap(BOLD if on else SANS, pt, x + 46, y + 22, w - 46, 0, 0, LEFT, BLACK, str(p.get("text") or ""))
+            y += h
+        return y
+
+    def draw_listed(self, d: Draw, s: dict, y: float, bottom: float) -> None:
+        """A lesson's bottom lines or its cast, as a list: the row being said is marked."""
+        a = self.app
+        if self.asking:   # (a recap: the question alone, the rows held back while the listener brings them to mind)
+            d.text_wrap(BOLD, 14, MARGIN, y + 60, W, 0, 0, LEFT, BLACK, str(s.get("ask") or ""))
+            return
+        at = self.listed_at(s)
+        lead = str(s.get("lead") or "")
+        if lead:
+            y = d.text_wrap(SANS, 9.5, MARGIN, y, W, 4, 0, LEFT, DARK, lead) + 16.0
+        if s.get("points"):
+            self.draw_points(d, s["points"], MARGIN, y, W, bottom, at)
+            return
+        rows = s.get("cast") or []
+        nw = min(280.0, max([a.text_w(BOLD, 11.5, str(c.get("name") or "")) for c in rows] + [120.0]) + 22.0)
+        last = ""
+        for k, c in enumerate(rows):
+            tag = str(c.get("tag") or "")
+            if tag != last and tag == "back":
+                y += 8.0
+                d.text_box(SEMI, 8.0, MARGIN, y, W, 24, LEFT, GRAY, "BACK FROM EARLIER")
+                y += 30.0
+            last = tag
+            role = str(c.get("role") or "")
+            n = min(3, a.text_lines(SANS, 10.5, W - nw - 14, role))
+            h = max(40.0, n * a.line_h(SANS, 10.5) + 14.0)
+            if y + h > bottom: break
+            if k == at: d.fill_rect(MARGIN, y + 4, 5, h - 12, BLACK)
+            d.text_box(BOLD, 11.5, MARGIN + 16, y + 5, nw - 16, 34, LEFT, BLACK, str(c.get("name") or ""))
+            d.text_wrap(SANS, 10.5, MARGIN + nw + 14, y + 3, W - nw - 14, 3, 0, LEFT, DARK, role)
+            d.hline(MARGIN + 16, DW - MARGIN, y + h - 3, 1.0, LIGHT)
+            y += h
+
+    def draw_lines_card(self, d: Draw) -> None:
+        """The lesson's bottom lines over the lesson (a tap anywhere closes it)."""
+        pts = self.art.get("bottom_lines") or []
+        cx, cw = MARGIN - 8.0, W + 16.0
+        cy, ch = HEADER_H + 70.0, DH - HEADER_H - 70.0 - 150.0
+        d.round_rect(cx, cy, cw, ch, 24, WHITE)
+        d.round_frame(cx, cy, cw, ch, 24, 3, BLACK)
+        d.text_box(BOLD, 13, cx + 28, cy + 18, cw - 56, 36, LEFT, BLACK, "The bottom lines")
+        self.draw_points(d, pts, cx + 28, cy + 70, cw - 56, cy + ch - 20, pt=10.5)
 
     def draw_scene_box(self, d: Draw, s: dict, y: float, compact: bool = False) -> float:
         """Draw inline `scene.py` vector diagram box (tappable to zoom full-screen) and return next Y."""
@@ -2669,8 +2942,9 @@ class Lesson(kit.KitScreen):
             d.small_button(HOT_AGAIN, MARGIN + 24, by, bw, 64, "Saying it…" if self.state == "again" else "Hear again")
         d.small_button(HOT_GO, MARGIN + 24 + bw + 16, by, bw, 64, "Continue", 0 if busy else 1)
 
-    def draw_think_body(self, d: Draw, s: dict, y: float) -> None:
-        """Dedicated Thinking Pause screen — question + always-visible framed Hint box when tapped."""
+    def draw_think_body(self, d: Draw, s: dict, y: float, bottom: float = CARD_Y - 14.0) -> None:
+        """A pause's question, with its hint once asked for and its answer once given (BOTTOM: where the body ends:
+        above the pause card, or above the dock when the lesson is only listened to)."""
         kind = s.get("kind", "")
         badge = PAUSE_TITLE.get(kind, "Thinking pause")
         bw = self.app.text_w(SEMI, 9, badge) + 28.0
@@ -2685,6 +2959,10 @@ class Lesson(kit.KitScreen):
             if (y + 54 + q_h + 16 + h_h) > CARD_Y - 14:
                 q_pt = 11.2
         y = d.text_wrap(BOLD, q_pt, MARGIN, y + 54, W, 0, 0, LEFT, BLACK, q_txt) + 16.0
+        if self.shown_answer and s.get("answer"):
+            d.hline(MARGIN, MARGIN + 72, y + 4, 2.5, BLACK)
+            y = d.text_wrap(SANS, 11.0, MARGIN, y + 20, W, max(2, int((bottom - y - 24) // self.app.line_h(SANS, 11.0))), 0, LEFT, BLACK, s["answer"]) + 12.0
+            return
         if self.shown_hint and s.get("hint"):
             h_txt = "Hint: " + s["hint"]
             h_pt = 9.5
@@ -2712,6 +2990,8 @@ class Lesson(kit.KitScreen):
             prompt = "Explained · scheduled for review · tap Continue"
         elif answered:
             prompt = "Passed · tap Continue when ready"
+        elif self.shown_answer:
+            prompt = "The answer · the lesson goes on after it"
         else:
             prompt = "Hold glyph to answer aloud"
         self._draw_card_glyph(d, prompt)
@@ -2721,7 +3001,7 @@ class Lesson(kit.KitScreen):
             d.small_button(HOT_HINT, MARGIN + 24, by, bw, 64, "Hint")
         else:
             d.small_button(HOT_HEAR_PAUSE, MARGIN + 24, by, bw, 64, "Hear again")
-        if answered:
+        if answered or self.shown_answer or (s.get("answer") and not need_check):
             d.small_button(HOT_GO, MARGIN + 24 + bw + 16, by, bw, 64, "Continue", 1)
         elif need_check:
             d.small_button(HOT_GO, MARGIN + 24 + bw + 16, by, bw, 64, "Skip (no mastery)", 0)
@@ -2735,11 +3015,21 @@ class Lesson(kit.KitScreen):
         if self.mic == "hearing": return "Hearing you…"
         if self.audio_note: return self.audio_note
         if self.state == "waiting": return "Getting the voice ready…"
+        if self.state == "asked": return "The answer follows" if not self.shown_answer else "Hold glyph anytime to ask"
         if self.state == "quote_pause": return "Paused on quote · tap ⏭ for next"
         if self.state == "held": return "Paused · hold the glyph anytime to ask"
         if self.why: return "%s · tap ▶ to retry" % self.why
         if is_pause: return "Hold glyph to answer aloud"
         return "Hold glyph anytime to ask"
+
+    def book_pids(self) -> "list[str]":
+        """The book's paragraphs the step on screen stands on ([] when the book isn't on the slate, or not read yet)."""
+        b = self.book
+        if b is None or not b.ready or b.err or not (0 <= self.i < len(self.st)): return []
+        out: "list[str]" = []
+        for k in range(self.i, min(len(self.st), max(self.i, self.run_end) + 1)):   # (the block on screen: one step, or a run of them)
+            out += [p for p in b.step_pids(self.st[k]) if p not in out]
+        return out
 
     def draw_dock(self, d: Draw, is_pause: bool) -> None:
         # Clean status line above dock (mentions swipe when multi-page, unless showing an active audio/mic status)
@@ -2747,7 +3037,15 @@ class Lesson(kit.KitScreen):
         emph = bool(self.audio_note or self.why) and not self.mic_note and self.mic == "idle"
         if self.npages() > 1 and not self.mic_note and self.mic == "idle" and not emph:
             st_txt = "Swipe ‹ › for pages · " + st_txt
-        d.text_box(SEMI if emph else SANS, 8.5, MARGIN, STATUS_Y, W, 28, LEFT, DARK if emph else GRAY, st_txt)
+        lw = 0.0
+        if self.book_pids():   # (Read Along, at what this step condenses or passes over)
+            lbl = "In the book ›"
+            lw = self.app.text_w(SEMI, 8.5, lbl) + 24.0
+            lx = DW - MARGIN - lw
+            d.round_frame(lx, STATUS_Y - 4, lw, 32, 16, 1.5, GRAY)
+            d.text_box(SEMI, 8.5, lx, STATUS_Y - 4, lw, 32, CENTRE, DARK, lbl)
+            d.hot_shape(HOT_IN_BOOK, lx - 6, STATUS_Y - 12, lw + 12, 46, lx, STATUS_Y - 4, lw, 32, 16)
+        d.text_box(SEMI if emph else SANS, 8.5, MARGIN, STATUS_Y, W - lw - (10 if lw else 0), 28, LEFT, DARK if emph else GRAY, st_txt)
 
         # Left: Always-present Visual Microphone Glyph (press & hold anytime!)
         active = self.held or self.mic in ("starting", "listening")
@@ -2767,7 +3065,7 @@ class Lesson(kit.KitScreen):
             d.hot_shape(HOT_PREV, PREV_X - 4, BTN_Y - 6, PREV_W + 8, BTN_H + 12, PREV_X, BTN_Y, PREV_W, BTN_H, 20)
 
         # Right 2: ⏸ / ▶ Play / Pause vector icon
-        playing = self.state in ("playing", "waiting", "plain", "again")
+        playing = self.state in ("playing", "waiting", "plain", "again", "asked")
         emph_play = (not playing) and self.state != "quote_pause"
         fill_bg = BLACK if emph_play else WHITE
         icon_fg = WHITE if emph_play else BLACK
@@ -2845,7 +3143,7 @@ class Lesson(kit.KitScreen):
 
     def event(self, e: Ev) -> None:
         """Allow left/right swipes to turn pages inside multi-page sections without popping the screen."""
-        if e.type == "swipe" and not self.tts_card and not self.mode_card and self.state != "end":
+        if e.type == "swipe" and not self.tts_card and not self.mode_card and not self.lines_card and self.state != "end":
             if e.dir == "l": self.turn_page(1); return
             if e.dir == "r": self.turn_page(-1); return
         super().event(e)
@@ -2901,15 +3199,18 @@ class Lesson(kit.KitScreen):
         self.app.redraw(RD_FLASH)
 
     def tap(self, hot: int, e: Ev) -> None:
+        if self.lines_card:
+            self.lines_card = False
+            self.app.redraw(RD_FAST); return
         if self.mode_card:
             if HOT_MODE_PICK0 <= hot < HOT_MODE_PICK0 + len(MODES):
                 m = MODES[hot - HOT_MODE_PICK0]
                 self.app.set_mode(self.shelf_key, m)
                 self.app.logm("lesson: mode %s" % m)
                 self.mode_card = False
-                # Switching to Explore while on a check/apply quiz immediately resumes continuous listening!
+                # Turned to Listen while stopped at a pause: the lesson goes on from it (asked and answered)
                 if self.state == "think_pause" and not self.should_pause(self.st[self.i]):
-                    self.hush(); self.go(self.run_end + 1); return
+                    self.hush(); self.go(self.i); return
                 self.app.redraw(RD_FAST); return
             self.mode_card = False
             self.app.redraw(RD_FAST); return
@@ -2947,12 +3248,29 @@ class Lesson(kit.KitScreen):
             return
         if hot == HOT_LESSON_MODE:
             self.mode_card = True; self.app.redraw(RD_FAST); return
+        if hot == HOT_IN_BOOK:
+            pids = self.book_pids()
+            if pids:
+                if self.state in ("playing", "waiting", "plain", "again", "asked"):
+                    self.hush(); self.state, self.replay = "held", True
+                made = self.art.get("made") or {}
+                self.app.logm("lesson: Read Along at %s" % pids[0])
+                self.app.open_book(file=str(made.get("from") or ""), title=book_title_of(self.art),
+                                   quote=" ".join(self.book.text(pids[0]).split())[:160], chapter=self.book.chapter_title(pids[0]))
+                self.app.redraw(RD_FAST)
+            return
+        if hot == HOT_LINES:
+            self.lines_card = True
+            self.app.logm("lesson: the bottom lines")
+            self.app.redraw(RD_FAST); return
         if hot == HOT_TTS:
             self.tts_card = True; self.app.redraw(RD_FAST); return
         if hot == HOT_AA:
             self.aa_card = True; self.app.redraw(RD_FAST); return
         if hot == HOT_PAUSE:
-            if self.state in ("playing", "waiting", "plain", "again"):
+            if self.state == "asked":   # (between a question and its answer: ▶ asks it again)
+                self.hush(); self.state, self.replay = "held", True; self.app.redraw(RD_FAST)
+            elif self.state in ("playing", "waiting", "plain", "again"):
                 self.app.play_pause(); self.state = "held"; self.app.redraw(RD_FAST)
             elif self.state == "held":
                 if self.replay:
@@ -2982,8 +3300,11 @@ class Lesson(kit.KitScreen):
                         and self.i not in self.answered_steps)
             if bypassed:
                 self.app.mark_skipped(self.art["id"], self.i)
-                self.app.toast("Skipped · answer checks to earn Mastery")
+                self.app.toast("Skipped · a skipped check earns nothing")
                 self.app.logm("step %d: mastery check skipped -> %d" % (self.i, self.run_end + 1))
+            elif (s.get("answer") and not self.shown_answer and self.i not in self.answered_steps
+                  and not (self.app.preview or self.why)):
+                self.say_answer(self.i); return
             else:
                 self.app.logm("step %d: pause continue/skip -> %d" % (self.i, self.run_end + 1))
             self.hush(); self.go(self.run_end + 1); return
@@ -3012,7 +3333,7 @@ class Lesson(kit.KitScreen):
             self.clear_voice_errors(); self.app.redraw(RD_FLASH); self.go(0); return
 
     def other(self, e: Ev) -> None:
-        if self.tts_card or self.aa_card or self.mode_card or self.state == "end": return
+        if self.tts_card or self.aa_card or self.mode_card or self.lines_card or self.state == "end": return
         if e.type == "down" and self.in_glyph(e) and self.mic == "idle":
             self.held = True
             self.press_down()
@@ -3417,7 +3738,7 @@ class TimelineScreen(kit.KitScreen):
 class AcademySettings(kit.Settings):
     title = "Academy"
     pauses: bool = kit.Switch("Thinking pauses", default=True, heading="Lessons",
-                              note="Stop for predictions, checks, and quotations (spoken in a second voice).")
+                              note=lambda on: "A lesson's questions are asked, in a second voice, as its engagement dial says." if on else "No questions: a lesson plays straight through.")
     voice: str = kit.VoicePick("Voice", default=DEFAULT_VOICE, default_name=DEFAULT_VOICE_NAME,
                                note="The default lecturer voice through headphones.")
     push_to_talk: bool = kit.Switch("Push to talk", default=True, heading="Talking with the teacher",
@@ -3569,8 +3890,8 @@ class AcademyApp(kit.App):
 
     def shelf_arts_of(self, art: dict) -> "list[dict]":
         nkey = norm_book_key(book_title_of(art))
-        st = style_of(art)
-        out = [a for a in self.arts if style_of(a) == st and (norm_book_key(book_title_of(a)) == nkey or shelf_of(a) == shelf_of(art))]
+        st = edition_of(art)
+        out = [a for a in self.arts if edition_of(a) == st and (norm_book_key(book_title_of(a)) == nkey or shelf_of(a) == shelf_of(art))]
         out.sort(key=lambda x: (x.get("order", 99), x["id"]))
         return out
 
@@ -3857,6 +4178,8 @@ class AcademyApp(kit.App):
             t = s.get("say") or s.get("quote") or ""
             if t: lec_ss.extend(sentences(t))
             if s.get("plain"): lec_ss.extend(sentences(s["plain"]))
+            if s.get("ask"): lec_ss.extend(sentences(s["ask"]))
+            if s.get("answer"): lec_ss.extend(sentences(s["answer"]))
             if s.get("think"): pau_ss.extend(sentences(s["think"]))
             if s.get("hint"): pau_ss.extend(sentences(s["hint"]))
         if lec_ss: vo.want(lec_ss, parallel=2, front=front)
@@ -4033,6 +4356,18 @@ def goto_lesson(a: AcademyApp, aid: str = "", at: str = "0", state: str = "silen
 def goto_add(a: AcademyApp) -> None:
     import builder
     a.push(builder.AddScreen)
+
+
+def goto_make(a: AcademyApp, idx: str = "0") -> None:
+    """(`shot academy+make`) what to make of a book on the slate: lessons at a ratio, a Course, CliffNotes."""
+    import bookmaker
+    import builder
+    books = a.device_books()
+    if not books: return
+    got = a.import_book(books[min(int(idx), len(books) - 1)][0])
+    if got:
+        full = os.path.join(a.data, got)
+        a.push(builder.StylePickScreen, full, bookmaker.read_source(full))
 
 
 def goto_timeline(a: AcademyApp) -> None:
