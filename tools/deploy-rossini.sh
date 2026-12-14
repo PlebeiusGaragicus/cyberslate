@@ -218,6 +218,9 @@ fi
 if grep -q '^rossini/bin/rossini-btd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-btd.sock ] && [ -x $D/ourside.sh ]; then
 	sh $D/ourside.sh btd-restart >> $L 2>&1
 fi
+if grep -q '^rossini/ourside.sh ' $S/MANIFEST 2>/dev/null && kill -0 "$(cat /tmp/rossini-guard.pid 2>/dev/null)" 2>/dev/null; then
+	setsid sh $D/ourside.sh guard < /dev/null >> $D/logs/ourside.txt 2>&1 &   # (a running guard keeps the script it began with)
+fi
 if grep -q '^sshd/kmdns ' $S/MANIFEST 2>/dev/null && [ -f /var/run/kmdns.pid ] && [ -x $D/dhcp.sh ]; then
 	sh $D/dhcp.sh kmdns >> $L 2>&1 || true
 fi
