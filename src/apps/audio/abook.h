@@ -9,7 +9,7 @@
 #include <stddef.h>
 
 typedef struct { char *path, *name; double ms, start; } AbFile;   /* a chapter: a file, or a part of one from START (an M4B's) */
-typedef struct { char *name; double ms; } AbChap;   /* a chapter marked inside a one-file book (a podcast's ID3 CHAP): its start */
+typedef struct { char *name; double ms; } AbChap;   /* a chapter marked inside a one-file book (a podcast's ID3 CHAP or a single M4A's chapters): its start */
 typedef struct {
 	char id[17];      /* its files' names and sizes, hashed: a moved or renamed folder keeps its place */
 	char *dir, *title, *author, *cover;   /* cover: a picture's path ("" none) */
@@ -19,7 +19,7 @@ typedef struct {
 	int file, finished;   /* the place (KAPPS_HOME/audiobooks/<id>.state): file, ms in it */
 	double at;
 	long when;        /* last played (0: never) */
-	AbChap *ch;       /* chapters inside its one file (Podcasts), by start; NULL/0: none */
+	AbChap *ch;       /* chapters inside its one file (Podcasts, single M4As), by start; NULL/0: none */
 	int nch;
 } AbBook;
 

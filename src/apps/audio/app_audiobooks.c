@@ -100,15 +100,16 @@ static void copy_book(AbBook *d, const AbBook *s) {
 	if (s->nch > 0 && s->nf == 1 && (d->ch = malloc(sizeof(AbChap) * (size_t)s->nch)))
 		for (int i = 0; i < s->nch; i++) d->ch[i].name = strdup(s->ch[i].name), d->ch[i].ms = s->ch[i].ms, d->nch++;
 }
-/* Podcast chapters: a one-file book with embedded chapters (pb.ch, from ID3 CHAP frames via ep_book) keeps its single
- * file and position; chapters add a Contents button ("Chapters" tab), ⏮ ⏭ chapter stepping, the current chapter under
- * the title, and ticks on the progress bar */
-static int ch_now(void) {   /* the chapter playing (-1: none) */
+/* Embedded chapters: a one-file book with chapter markers (pb.ch, from a podcast's ID3 CHAP frames or a single M4A's
+ * chapters) keeps its single file and timeline; chapters add a "Chapters" tab, ⏮ ⏭ chapter stepping, the current
+ * chapter under the title, and ticks on the progress bar without splitting playback into separate tapes */
+static int ch_at(double ms) {   /* the chapter at MS (-1: none) */
 	if (!pb_open || pb.nch <= 0) return -1;
 	int c = 0;
-	while (c + 1 < pb.nch && pb.ch[c + 1].ms <= pb.at + 500) c++;
+	while (c + 1 < pb.nch && pb.ch[c + 1].ms <= ms + 500) c++;
 	return c;
 }
+static int ch_now(void) { return ch_at(pb.at); }
 /* return-to-previous-position marker after scrubbing or tapping the progress bar (for accidental taps and searching
  * around): remembers where playback was before the first jump, stays put across further scrubs, and draws as an open
  * circle on that chapter's bar; tapping it jumps back and clears it. Also clears after 5 min of listening past the
@@ -136,7 +137,9 @@ static void back_load(void) {   /* (a book into the player) its kept way back, i
 	int f;
 	double ms;
 	ret_file = -1, ret_kept = 0;
-	if (read_file(p, b, sizeof(b)) <= 0 || sscanf(b, "%d %lf", &f, &ms) != 2 || f < 0 || f >= pb.nf) return;
+	if (read_file(p, b, sizeof(b)) <= 0 || sscanf(b, "%d %lf", &f, &ms) != 2) return;
+	if (pb.nf == 1 && f > 0 && f < pb.nch) ms += pb.ch[f].ms, f = 0;
+	if (f < 0 || f >= pb.nf) return;
 	ret_file = f, ret_ms = ms, ret_kept = 1, ret_landed = abook_elapsed(&pb);
 }
 static void free_pb(void) {
@@ -392,7 +395,7 @@ static void ab_go(int file, double ms) {   /* to FILE at MS: playing on, or paus
 	if (!pb_open || file < 0 || file >= pb.nf) return;
 	if (ms < 0) ms = 0;
 	pb.file = file, pb.at = ms, pb.finished = 0;
-	if (sleep_eoc >= 0) sleep_eoc = file;   /* (the end of the chapter it went to) */
+	if (sleep_eoc >= 0) sleep_eoc = pb.nch > 0 ? ch_now() : file;   /* (the end of the chapter it went to) */
 	if (dozing) dz_chapter = file;
 	if (playing) pl_send("go %d %.0f", file, ms);
 	save_place(1);
@@ -462,6 +465,16 @@ static void pl_line(char *l) {
 	if (!strncmp(l, "pos ", 4) && sscanf(l + 4, "%d %lf", &n, &ms) == 2) {
 		if (!pb_open || n < 0 || n >= pb.nf) return;
 		pb.file = n, pb.at = ms;   /* (playing holds the Kindle awake: awake.c reads ab_state; no keep_awake) */
+		if (sleep_eoc >= 0 && pb.nch > 0 && playing == 1 && sleep_eoc + 1 < pb.nch && pb.at >= pb.ch[sleep_eoc + 1].ms) {
+			int next_c = ch_at(pb.at);
+			logm("audiobooks: sleep timer: the end of the chapter");
+			sleep_eoc = -1, sleep_min = 0;
+			ab_pause(1);
+			ab_go(0, pb.ch[next_c].ms);
+			save_place(1);
+			timer_slept("the sleep timer: the end of the chapter");
+			return;
+		}
 		save_place(0);
 		return;
 	}
@@ -515,7 +528,13 @@ static void pl_line(char *l) {
 		powerkey_sync();
 		if (host) end_pending = 1;
 		ab_redraw(0);
-		if (!host && dozing) ab_sleep_kindle("the sleep screen: the end of the book");
+		if (!host && dozing) {
+			sleep_eoc = -1, sleep_min = 0, sleep_at = 0;
+			ab_sleep_kindle("the sleep screen: the end of the book");
+		} else if (sleep_eoc >= 0) {
+			sleep_eoc = -1, sleep_min = 0;
+			timer_slept("the sleep timer: the end of the chapter");
+		}
 		return;
 	}
 	if (!strncmp(l, "err ", 4)) {
@@ -1341,10 +1360,18 @@ static void p_draw(void) {
 	} else {
 		text_box(BOLD, 14, MARGIN, P_INFO_Y, DW - 2 * MARGIN, 52, CENTRE, BLACK, pb.title);
 		if (pb.author[0]) text_box(SANS, 10.5, MARGIN, P_INFO_Y + 48, DW - 2 * MARGIN, 40, CENTRE, DARK, pb.author);
-		char ch[300];
-		if (pb.nf > 1) snprintf(ch, sizeof(ch), "%s  ·  %d of %d", pb.f[pb.file].name, pb.file + 1, pb.nf);
+		char ch[400];
+		int c = ch_now();
+		if (c >= 0) {   /* (single-file chapters: the name cut so "N of M" always shows) */
+			char nm[300], tail[32];
+			snprintf(tail, sizeof(tail), "  ·  %d of %d", c + 1, pb.nch);
+			snprintf(nm, sizeof(nm), "%s", pb.ch[c].name);
+			fit_text(nm, sizeof(nm), SEMI, 10.5, DW - 2 * MARGIN - text_w(SEMI, 10.5, tail));
+			snprintf(ch, sizeof(ch), "%s%s", nm, tail);
+		} else if (pb.nf > 1) snprintf(ch, sizeof(ch), "%s  ·  %d of %d", pb.f[pb.file].name, pb.file + 1, pb.nf);
 		else snprintf(ch, sizeof(ch), "%s", pb.f[pb.file].name);
 		text_box(SEMI, 10.5, MARGIN, P_INFO_Y + 90, DW - 2 * MARGIN, 44, CENTRE, BLACK, ch);
+		p_ch_shown = c;
 	}
 	draw_progress();
 	/* ⏮ 30 ⏯ 30 ⏭ (⏭ grey at the last chapter; the skips' seconds as set) */
@@ -1577,11 +1604,13 @@ static char dz_art_for[17];
 static long dz_shown = -1;
 static double dz_side(void) { return player_doze_side(); }
 static double dz_lines_y(void) { return player_doze_lines_y(); }
-static long dz_key(void) { return pb_open ? (long)pb.file * 256 + playing * 2 + dz_ended + player_doze_noting() * 8 : -1; }   /* (redraw key for footer lines; no countdown shown) */
+static long dz_key(void) { return pb_open ? (long)(pb.nch > 0 ? ch_now() : pb.file) * 256 + playing * 2 + dz_ended + player_doze_noting() * 8 : -1; }   /* (redraw key for footer lines; no countdown shown) */
 static void dz_lines(void) {   /* what plays: the episode's title alone (a book: its title, then the chapter); WAKE */
 	dz_shown = dz_key();
 	if (!pb_open) { fill_rect(0, dz_lines_y(), DW, DH - dz_lines_y(), WHITE); return; }
-	player_doze_lines(host ? NULL : pb.title, host ? pb.title : pb.nf > 1 ? pb.f[pb.file].name : pb.author);
+	int c = ch_now();
+	const char *sub = host ? pb.title : pb.nf > 1 ? pb.f[pb.file].name : c >= 0 ? pb.ch[c].name : pb.author;
+	player_doze_lines(host ? NULL : pb.title, sub);
 }
 static void dz_buttons(void) { player_doze_buttons(playing == 1, HOT_DZ_BACK, as.back, as.fwd); }
 static void dz_strip(void) {   /* (a tap, a headphone button, a pause by the sleep timer) */
@@ -1632,7 +1661,7 @@ static void dz_enter(void) {
 	light_mode(LIGHT_OFF, "the sleep screen");
 	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_DOZE_PLAYING") && pb_open) playing = 1;   /* (previews: as it plays) */
 	logm("audiobooks: the sleep screen: %s%s", pb_open ? pb.title : "nothing in the player",
-	     pb_open && !host ? ", to the end of the chapter" : "");
+	     pb_open && !host && pb.nf > 1 ? ", to the end of the chapter" : "");
 }
 static void dz_leave(void) {
 	dozing = 0;
@@ -1665,6 +1694,7 @@ static void marks_load(void) {
 		snprintf(mk[nmk].note, sizeof(mk[0].note), "%s", n > 3 ? f[3] : "");
 		snprintf(mk[nmk].label, sizeof(mk[0].label), "%s", n > 4 ? f[4] : "");
 		snprintf(mk[nmk].clip, sizeof(mk[0].clip), "%s", n > 5 ? f[5] : "");
+		if (pb.nf == 1 && mk[nmk].file > 0 && mk[nmk].file < pb.nch) mk[nmk].ms += pb.ch[mk[nmk].file].ms, mk[nmk].file = 0;
 		if (mk[nmk].file >= 0 && mk[nmk].file < pb.nf) nmk++;
 	}
 	if (fp) fclose(fp);
@@ -1727,7 +1757,8 @@ static void c_draw(void) {
 			fmt_clock(mk[i].ms, t, sizeof(t));
 			time_t w = (time_t)mk[i].when;
 			strftime(d, sizeof(d), "%b %d", localtime(&w));
-			snprintf(l, sizeof(l), "%s  ·  %s", pb.f[mk[i].file].name, t);
+			int ci = pb.nch > 0 && mk[i].file == 0 ? ch_at(mk[i].ms) : -1;
+			snprintf(l, sizeof(l), "%s  ·  %s", ci >= 0 ? pb.ch[ci].name : pb.f[mk[i].file].name, t);
 			if (mk[i].note[0]) {   /* (its note under it) */
 				char nt[300];
 				snprintf(nt, sizeof(nt), "%s", mk[i].note);
@@ -1829,7 +1860,7 @@ static void sl_event(const Ev *e) {
 		int m = SL_MIN[e->hot - HOT_SL0];
 		sleep_min = m, fade_from = 0;
 		sleep_at = m > 0 ? now_ms() + m * 60000.0 : 0;
-		sleep_eoc = m < 0 && pb_open ? pb.file : -1;
+		sleep_eoc = m < 0 && pb_open ? (pb.nch > 0 ? ch_now() : pb.file) : -1;
 		pl_send("gain %.4f", vol_gain());
 		logm("audiobooks: sleep timer %s", sl_label(e->hot - HOT_SL0));
 		pop();
@@ -2242,6 +2273,7 @@ static void ba_event(const Ev *e) {
 		if (b) {   /* (gone from the list at once: the index catches up in its child) */
 			ba_remove(b);
 			int i = (int)(b - bk);
+			abook_chaps_free(b->ch, b->nch);
 			free(b->dir), free(b->title), free(b->author), free(b->cover);
 			for (int k = 0; k < b->nf; k++) free(b->f[k].path), free(b->f[k].name);
 			free(b->f);

@@ -13,13 +13,15 @@
  * The cover: ID3v2's picture (the front cover if marked, copied out to the cache), else cover/folder/front.* or the
  * folder's only picture. Durations: minimp3's frame scan (it reads the whole file), kept for files that didn't change.
  * MP4/M4B/M4A (mp4.c): ©alb/©nam, aART/©ART, covr (copied out), the length from mdhd, and its chapters (Nero's chpl, or
- * a QuickTime chapter track): an M4B with chapters is a book of parts of one file.
+ * a QuickTime chapter track): an M4B with chapters is split into chapter parts of one file; a single M4A/MP4 (such as
+ * a YouTube download) stays one whole-file timeline with chapter markers (C lines) like a podcast episode.
  *
  * `abook-index` (a child: the screen never waits) writes it all to KAPPS_HOME/cache/audiobooks/index.tsv:
  *   #sig HEX                                the listing it was made from (abook_stale compares)
  *   B ID DIR TITLE AUTHOR COVER
  *   F PATH SIZE MTIME MS NAME [START]       its files, in order; an M4B with chapters: a line a chapter, each
  *                                           the part of the file from START (ms)
+ *   C MS NAME                               chapter markers inside a single-file M4A/MP4, by start (ms)
  * A book's place: KAPPS_HOME/audiobooks/<id>.state, "FILE MS WHEN FINISHED".
  */
 #include <ctype.h>
@@ -49,6 +51,10 @@ int abook_ext_ok(const char *path) {
 static int is_m4(const char *path) {
 	const char *e = strrchr(path, '.');
 	return e && strcasecmp(e, ".mp3");
+}
+static int is_m4b(const char *path) {
+	const char *e = strrchr(path, '.');
+	return e && !strcasecmp(e, ".m4b");
 }
 static int pic_ext(const char *path) {
 	const char *e = strrchr(path, '.');
@@ -184,7 +190,8 @@ static void walk_root(void) {
 		free_ents(found[i].f, found[i].nf);
 	}
 	free(found), found = NULL, nfound = capfound = 0;
-	sig = FNV0;
+	static const char IDX_VER[] = "v2";
+	sig = fnv(FNV0, IDX_VER, sizeof(IDX_VER) - 1);
 	walk(abook_root(), 0, "");
 }
 static void read_sig(char *out, size_t n) {
@@ -614,14 +621,27 @@ int abook_index_main(int argc, char **argv) {
 		fprintf(o, "B\t%s\t%s\t%s\t%s\t%s\n", id, b->dir, title, author, cover);
 		for (int i = 0; i < b->nf; i++) {
 			clean_tab(names[i]);
-			if (!nchap[i]) fprintf(o, "F\t%s\t%ld\t%ld\t%.0f\t%s\n", b->f[i].path, b->f[i].size, b->f[i].mtime, ms[i], names[i]);
-			for (int c = 0; c < nchap[i]; c++) {   /* (its chapters: parts of it) */
-				double st = chap[i][c].ms, en = c + 1 < nchap[i] ? chap[i][c + 1].ms : ms[i];
-				char nm[220];
-				snprintf(nm, sizeof(nm), "%s", chap[i][c].title);
-				clean_tab(nm), trim(nm);
-				if (!nm[0]) snprintf(nm, sizeof(nm), "Chapter %d", c + 1);
-				if (en > st) fprintf(o, "F\t%s\t%ld\t%ld\t%.0f\t%s\t%.0f\n", b->f[i].path, b->f[i].size, b->f[i].mtime, en - st, nm, st);
+			if (b->nf == 1 && nchap[i] >= 2 && !is_m4b(b->f[i].path)) {   /* (single M4A/MP4: one timeline with chapter markers) */
+				fprintf(o, "F\t%s\t%ld\t%ld\t%.0f\t%s\n", b->f[i].path, b->f[i].size, b->f[i].mtime, ms[i], names[i]);
+				for (int c = 0; c < nchap[i]; c++) {
+					double st = chap[i][c].ms, en = c + 1 < nchap[i] ? chap[i][c + 1].ms : ms[i];
+					char nm[220];
+					snprintf(nm, sizeof(nm), "%s", chap[i][c].title);
+					clean_tab(nm), trim(nm);
+					if (!nm[0]) snprintf(nm, sizeof(nm), "Chapter %d", c + 1);
+					if (en > st) fprintf(o, "C\t%.0f\t%s\n", st, nm);
+				}
+			} else if (!nchap[i]) {
+				fprintf(o, "F\t%s\t%ld\t%ld\t%.0f\t%s\n", b->f[i].path, b->f[i].size, b->f[i].mtime, ms[i], names[i]);
+			} else {
+				for (int c = 0; c < nchap[i]; c++) {   /* (an M4B's chapters: parts of it) */
+					double st = chap[i][c].ms, en = c + 1 < nchap[i] ? chap[i][c + 1].ms : ms[i];
+					char nm[220];
+					snprintf(nm, sizeof(nm), "%s", chap[i][c].title);
+					clean_tab(nm), trim(nm);
+					if (!nm[0]) snprintf(nm, sizeof(nm), "Chapter %d", c + 1);
+					if (en > st) fprintf(o, "F\t%s\t%ld\t%ld\t%.0f\t%s\t%.0f\n", b->f[i].path, b->f[i].size, b->f[i].mtime, en - st, nm, st);
+				}
 			}
 			free(names[i]), free(chap[i]);
 		}
@@ -691,6 +711,13 @@ int abook_load(AbBook **out) {
 			a->name = field(&c);
 			x = field(&c), a->start = atof(x), free(x);   /* (a part of the file: an M4B's chapter; absent on whole-file lines: 0) */
 			b->ms += a->ms;
+		} else if (line[0] == 'C' && line[1] == '\t' && n) {
+			AbBook *b = &v[n - 1];
+			b->ch = realloc(b->ch, sizeof(AbChap) * (size_t)(b->nch + 1));
+			char *x = field(&c);
+			b->ch[b->nch].ms = atof(x), free(x);
+			b->ch[b->nch].name = field(&c);
+			b->nch++;
 		}
 	}
 	fclose(f);
@@ -699,6 +726,10 @@ int abook_load(AbBook **out) {
 		char sp[1200], s[96];
 		state_path(b, sp, sizeof(sp));
 		if (read_file(sp, s, sizeof(s)) > 0) sscanf(s, "%d %lf %ld %d", &b->file, &b->at, &b->when, &b->finished);
+		if (b->nf == 1 && b->file > 0 && b->file < b->nch) {   /* (saved when chapters were split into parts: map into the one timeline) */
+			b->at += b->ch[b->file].ms, b->file = 0;
+			if (b->ms > 0 && b->at > b->ms) b->at = b->ms;
+		}
 		if (b->file < 0 || b->file >= b->nf) b->file = 0, b->at = 0;
 	}
 	if (n > 1) qsort(v, (size_t)n, sizeof(AbBook), by_recent);
@@ -707,6 +738,7 @@ int abook_load(AbBook **out) {
 }
 void abook_free(AbBook *b, int n) {
 	for (int i = 0; i < n; i++) {
+		abook_chaps_free(b[i].ch, b[i].nch);
 		for (int k = 0; k < b[i].nf; k++) free(b[i].f[k].path), free(b[i].f[k].name);
 		free(b[i].f), free(b[i].dir), free(b[i].title), free(b[i].author), free(b[i].cover);
 	}

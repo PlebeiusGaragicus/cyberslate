@@ -101,9 +101,23 @@ if have_ffmpeg:
     idx = open(f"{home}/cache/audiobooks/index.tsv", encoding="utf-8").read() if os.path.exists(f"{home}/cache/audiobooks/index.tsv") else ""
     b = [l.split("\t") for l in idx.splitlines() if l.startswith("B\t")]
     f = [l.split("\t") for l in idx.splitlines() if l.startswith("F\t")]
+    c = [l.split("\t") for l in idx.splitlines() if l.startswith("C\t")]
     check("abook-index: a book with the title, the channel as author and a cover", len(b) == 1 and b[0][3] == "Tide tables, read aloud"
           and b[0][4] == "Harbour Talks" and b[0][5] and os.path.getsize(b[0][5]) == len(COVER), (r.stderr[-300:], idx[:600]))
-    check("abook-index: its three chapters, parts of the one file", [x[5] for x in f] == ["Intro", "High water", "Low water"], idx[:900])
+    check("abook-index: single M4A keeps one file + three C chapter markers", len(f) == 1 and len(f[0]) == 6
+          and [(x[1], x[2]) for x in c] == [("0", "Intro"), ("4000", "High water"), ("8000", "Low water")], idx[:900])
+    # an M4B audiobook still splits its chapters into separate F parts
+    m4b_dir = f"{T}/m4b/Tide tables"
+    os.makedirs(m4b_dir)
+    shutil.copy(out, f"{m4b_dir}/Tide tables.m4b")
+    m4b_home = f"{T}/m4b_home"; os.makedirs(f"{m4b_home}/logs")
+    subprocess.run([host, "abook-index"], capture_output=True, text=True, timeout=60,
+                   env=dict(os.environ, KAPPS_HOME=m4b_home, KAPPS_DIR=__import__("drive").kapps_dir(ROOT), AUDIOBOOKS_DIR=f"{T}/m4b"))
+    m4b_idx = open(f"{m4b_home}/cache/audiobooks/index.tsv", encoding="utf-8").read()
+    m4b_f = [l.split("\t") for l in m4b_idx.splitlines() if l.startswith("F\t")]
+    m4b_c = [l.split("\t") for l in m4b_idx.splitlines() if l.startswith("C\t")]
+    check("abook-index: M4B still splits chapters into F parts", len(m4b_f) == 3 and not m4b_c
+          and [x[5] for x in m4b_f] == ["Intro", "High water", "Low water"], m4b_idx[:900])
     try: os.unlink(FRAG + ".bad")
     except OSError: pass
     open(f"{T}/notmp4", "wb").write(b"hello, this is not an mp4 at all")
@@ -198,6 +212,27 @@ if have_ffmpeg:
     s.shot(f"{T}/after.png")
     s.close()
 
+    # ---- YouTube chaptered M4A playback: one tape, chapter markers on timeline, state migration, no mid-video doze sleep ---
+    ab_home = f"{T}/ab_home"
+    os.makedirs(f"{ab_home}/audiobooks", exist_ok=True)
+    os.makedirs(f"{ab_home}/logs", exist_ok=True)
+    # simulate a saved place from when chapters were split into parts (file=1, at=1500 ms -> chapter 1 at 4000 + 1500 = 5500 ms)
+    bid = b[0][1]
+    open(f"{ab_home}/audiobooks/{bid}.state", "w").write("1 1500 1797200000 0\n")
+    s = Slate("audiobooks", host=host, seed=ab_home, env={"AUDIOBOOKS_DIR": f"{T}/book"}, wait=2.5)
+    s.shot(f"{T}/ab-lib.png")
+    s.tap(190, 220, 1.5)   # open the YouTube book in the player
+    s.shot(f"{T}/ab-player.png")
+    s.tap(78, 138, 1.0)    # Contents -> Chapters tab
+    s.shot(f"{T}/ab-chapters.png")
+    s.tap(40, 44, 0.8)     # back to player
+    st_after = open(f"{s.home}/audiobooks/{bid}.state").read().strip()
+    check("YouTube M4A: old multi-part .state migrated into single timeline (file 0, >= 5500 ms)",
+          st_after.startswith("0 ") and float(st_after.split()[1]) >= 5000, st_after)
+    check("YouTube M4A: player uses single timeline without splitting into parts",
+          "audiobooks: playing Tide tables, read aloud" in s.logtext() and "to the end of the chapter" not in s.logtext(), s.logtext()[-600:])
+    s.close()
+
     # ---- Audiobooks' + ---------------------------------------------------------------------------------------------------
     hn = f"{T}/hostnet"; os.makedirs(hn)
     stub = f"{T}/hostnet.sh"
@@ -205,9 +240,9 @@ if have_ffmpeg:
     s = Slate("audiobooks", host=host, env=dict(ENV, ROSSINI_HOSTNET=stub, HOSTNET_RUN=hn), wait=2.5)
     s.tap(534, 44); time.sleep(1)
     s.shot(f"{T}/plus.png")
-    # the card: Search YouTube, Over Wi-Fi, Over the Kindle's own network (rows 128 apart, from the card's top + 110)
-    h = 110 + 3 * 128 + 40; top = (1024 - h) / 2
-    s.tap(379, top + 110 + 2 * 128 + 36); time.sleep(3)
+    # the card: Search YouTube, Over Wi-Fi, From the LocalSend app, Over the Kindle's own network (rows 128 apart, from the card's top + 110)
+    h = 110 + 4 * 128 + 40; top = (1024 - h) / 2
+    s.tap(379, top + 110 + 3 * 128 + 36); time.sleep(3)
     s.shot(f"{T}/own.png")
     calls = open(f"{hn}/calls").read() if os.path.exists(f"{hn}/calls") else ""
     check("Over the Kindle's own network: hostnet.sh start PID local, then the upload page on it", "start" in calls and "local" in calls
