@@ -3,8 +3,8 @@
  * audiobook files), powering the players' AI button and the Agent's Listening context.
  *
  * A recording's transcript lives in the cache as the Agent's other texts do: KAPPS_HOME/cache/books/listen-HASH/
- *   meta            title=, author=, kind=transcript, app= (podcasts | audiobooks), key=, url= (an episode's address:
- *                   the Studio fetches it), seconds= (the whole), words= (once made)
+ *   meta            title=, author=, kind=transcript, app= (podcasts | audiobooks), key=, url= (fallback address
+ *                   used only when the local file isn't on disk), seconds= (the whole), words= (once made)
  *   files           "BOOK_SECONDS TAB PATH" a line: the files and where each starts in the whole
  *   status          transcribe.sh's line: uploading PCT, fetching PCT, waiting, transcribing PCT, done, failed WHY
  *   sentences.tsv   "START TAB END TAB TEXT" a line, seconds from the whole's start (transcribe.sh's, when done)

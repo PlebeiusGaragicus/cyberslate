@@ -4,8 +4,9 @@
 # at a time.
 #
 #   transcribe.sh DIR      DIR (cache/books/listen-HASH) holds `files` ("BOOK_SECONDS TAB PATH" a line: where each
-#                          file starts in the whole; an M4B's parts are one file) and `meta` (url=: an episode's address,
-#                          for one file: the Studio fetches it, so nothing is uploaded; if it can't, the file is sent).
+#                          file starts in the whole; an M4B's parts are one file) and `meta` (url=: fallback address
+#                          used only when the local file isn't on disk; uploading the local file ensures podcast
+#                          timestamps match the downloaded copy rather than dynamically-inserted cloud ads).
 #   ROSSINI_TR_KEY, ROSSINI_TR_BASE (https://api.abvstudio.net/transcripts) in the environment.
 #
 # Each file: sent in 32 MB pieces (uploads; a piece cut off is sent again from where the Studio says it stands, even
@@ -48,7 +49,7 @@ i=0
 while IFS='	' read -r start f <&3; do
 	i=$((i + 1))
 	job=$(cat "$D/job-$i" 2>/dev/null)
-	if [ -z "$job" ] && [ -n "$URL" ] && [ "$NF" = 1 ] && [ ! -f "$D/url-failed" ]; then   # the Studio fetches it
+	if [ -z "$job" ] && [ ! -f "$f" ] && [ -n "$URL" ] && [ "$NF" = 1 ] && [ ! -f "$D/url-failed" ]; then   # fallback when local file is absent (avoids podcast DAI ad mismatch)
 		c=$(api POST /jobs -H 'Content-Type: application/json' -d "{\"url\": \"$(json_str "$URL")\", \"title\": \"$(json_str "$TITLE")\"}")
 		[ "$c" = 202 ] && job=$(field id < "$D/.out") && echo "$job" > "$D/job-$i"
 	fi

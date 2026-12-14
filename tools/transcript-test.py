@@ -114,8 +114,9 @@ for _ in range(60):
     if d and os.path.exists(f"{d}/paper.md"): break
     time.sleep(0.5)
 paper = open(f"{d}/paper.md").read() if d and os.path.exists(f"{d}/paper.md") else ""
-check("the Studio asked to fetch it first; it couldn't: the file sent in pieces", any("url" in j for j in STUDIO["jobs"].values())
-      and STUDIO["pieces"] >= 1 and any(j.get("upload") for j in STUDIO["jobs"].values()), STUDIO["seen"][-12:])
+check("the local podcast file was uploaded in pieces directly (no URL DAI mismatch)",
+      not any("url" in j for j in STUDIO["jobs"].values()) and STUDIO["pieces"] >= 1
+      and any(j.get("upload") for j in STUDIO["jobs"].values()), STUDIO["seen"][-12:])
 check("the key in a header only (never on a command line: the log has no key)", all(a == "Bearer test-key" for _, _, a in STUDIO["seen"])
       and "test-key" not in s.logtext())
 check("made: paper.md, a paragraph led by its time", "[0:00] Welcome to the harbour. The storm came at night." in paper and "[1:00] Pier four" in paper, paper)

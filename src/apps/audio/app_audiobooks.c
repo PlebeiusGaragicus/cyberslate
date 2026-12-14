@@ -1246,7 +1246,7 @@ static void draw_progress(void) {
 		back_arrow(bx + 24, by + bh / 2, 22, BLACK);
 		text_box(SEMI, 9, bx + 42, by, tw + 4, bh, LEFT, BLACK, c);
 	} else text_box(SANS, 9, MARGIN + 160, y + 20, DW - 2 * MARGIN - 320, 40, CENTRE, now_ms() < note_until ? BLACK : GRAY, c);
-	hot_plain(HOT_SCRUB, 0, y - 30, DW, 64);
+	hot_plain(HOT_SCRUB, P_TRACK_X0 - 16, y - 30, (P_TRACK_X1 - P_TRACK_X0) + 32, 64);
 	if (ret_file == pb.file && len > 0 && !scrubbing) {   /* (after the bar's: it wins where they overlap) */
 		double rx = P_TRACK_X0 + (P_TRACK_X1 - P_TRACK_X0) * (ret_ms / len > 1 ? 1 : ret_ms / len);
 		hot_plain(HOT_RET, rx - 30, y - 30, 60, 64);
@@ -1495,7 +1495,11 @@ static int p_scrub(const Ev *e) {
 	}
 	double f = (e->x - P_TRACK_X0) / (P_TRACK_X1 - P_TRACK_X0);
 	f = f < 0 ? 0 : f > 1 ? 1 : f;
-	double ms = f * pb.f[pb.file].ms;
+	double len = pb.f[pb.file].ms;
+	double ms = f * len;
+	/* Never scrub all the way to EOF: an accidental tap near the right edge must not end and auto-delete a podcast. */
+	double cap = len > 20000 ? len - 15000 : len > 2000 ? len - 1000 : len;
+	if (ms > cap) ms = cap;
 	if (e->type == EV_DOWN || e->type == EV_MOVE) {
 		if (e->type == EV_MOVE && fabs(P_TRACK_X0 + (P_TRACK_X1 - P_TRACK_X0) * f - scrub_kx) < 4) return 1;
 		scrub_ms = ms;
@@ -1924,12 +1928,16 @@ static void fx_event(const Ev *e) {
 #define AI_W (DW - 2 * MARGIN)
 #define AI_H 330.0
 #define AI_Y (DH - AI_H - 160)
-enum { HOT_AI_ASK = 1, HOT_AI_READ, HOT_AI_CARD };
+enum { HOT_AI_ASK = 1, HOT_AI_READ, HOT_AI_REDO, HOT_AI_CARD };
 static Rect ai_area(void) { return drect(MARGIN - 8, AI_Y - 8, AI_W + 16, AI_H + 16); }
 static void ai_draw(void) {
 	card_frame(MARGIN, AI_Y, AI_W, AI_H);
 	hot_plain(HOT_AI_CARD, MARGIN, AI_Y, AI_W, AI_H);
-	text_box(SEMI, 12, MARGIN + 30, AI_Y + 22, AI_W - 60, 48, LEFT, BLACK, "Its transcript is here");
+	double rw = 112.0, rx = MARGIN + AI_W - 30 - rw, ry = AI_Y + 22;
+	text_box(SEMI, 12, MARGIN + 30, ry, AI_W - 76 - rw, 48, LEFT, BLACK, "Its transcript is here");
+	round_frame(rx, ry, rw, 46, 14, 2, BLACK);
+	text_box(SEMI, 9, rx, ry, rw, 46, CENTRE, BLACK, "Redo");
+	hot_shape(HOT_AI_REDO, rx - 8, ry - 8, rw + 16, 62, rx, ry, rw, 46, 14);
 	text_box(SANS, 9, MARGIN + 30, AI_Y + 70, AI_W - 60, 36, LEFT, DARK, "Ask the Agent about it, or read it and play from a part.");
 	button(HOT_AI_ASK, MARGIN + 30, AI_Y + 124, AI_W - 60, 76, "Ask the Agent", 1);
 	button(HOT_AI_READ, MARGIN + 30, AI_Y + 214, AI_W - 60, 76, "Read the transcript", 0);
@@ -1940,6 +1948,19 @@ static void ai_event(const Ev *e) {
 	pop();
 	if (h == HOT_AI_ASK) ai_go();
 	else if (h == HOT_AI_READ) push(&ab_transcript_screen);
+	else if (h == HOT_AI_REDO) {
+		char d[800], p[900];
+		if (ai_dir(d, sizeof(d), 1)) {
+			snprintf(p, sizeof(p), "%s/paper.md", d), unlink(p);
+			snprintf(p, sizeof(p), "%s/sentences.tsv", d), unlink(p);
+			snprintf(p, sizeof(p), "%s/status", d), unlink(p);
+			int r = transcript_start(d);
+			if (r == TR_START_NOKEY) toast("Transcripts need ABVStudio's key");
+			else if (r == TR_START_BUSY) toast("Another recording is being transcribed");
+			else toast("Re-transcribing from this file\xe2\x80\xa6");
+			redraw(RD_FAST);
+		}
+	}
 }
 Screen ab_ai_screen = {.name = "audiobook_ai", .draw = ai_draw, .event = ai_event, .overlay = 1, .area = ai_area, .blur = 1};
 static void ai_tap(void) {
