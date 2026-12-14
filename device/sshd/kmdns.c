@@ -6,10 +6,12 @@
  *   kmdns NAME [LOG]     answers A queries for NAME.local with wlan0's IPv4 address
  *
  * Only A (and ANY) questions for that one name; nothing else is ever sent. It announces itself
- * when it starts and whenever the address changes (checked every 30 s: Wi-Fi may come back with
- * another one), and says goodbye (TTL 0) on SIGTERM. Asleep in poll() otherwise: no CPU, no
- * timers beyond the 30 s check. A query from a port other than 5353 (a plain DNS client asking
- * the group) gets a unicast reply with its question, as the RFC's "legacy unicast".
+ * when it starts, whenever the address or link carrier changes, and on SIGUSR1 (checked every 30 s:
+ * Wi-Fi may roam APs or return with another IP), and says goodbye (TTL 0) on SIGTERM. Asleep in
+ * poll() otherwise: no CPU, no timers beyond the 30 s check. Queries with the RFC 6762 QU bit
+ * (unicast-response requested) get a unicast reply straight to the querier as well as multicast, so
+ * dual-band/mesh Wi-Fi multicast drops do not break resolution; queries from a port other than 5353
+ * get a legacy unicast reply with their question.
  *
  * Build (static):
  *   zig cc -target arm-linux-musleabihf -mcpu=cortex_a9 -static -Os -s -Wall -Wextra -o sshd/kmdns sshd/kmdns.c
@@ -36,7 +38,7 @@
 
 static char name[64];        /* NAME, lower case */
 static const char *logf;
-static volatile sig_atomic_t stop;
+static volatile sig_atomic_t stop, rejoin;
 
 static void note(const char *fmt, ...) {
 	FILE *f = logf ? fopen(logf, "a") : stderr;
@@ -124,7 +126,19 @@ static size_t answer(unsigned char *o, unsigned id, struct in_addr addr, unsigne
 	return k + 14;
 }
 
+static long carrier_changes(void) {   /* Linux sysfs link-roam counter; -1 if unavailable */
+	char p[128], b[32];
+	snprintf(p, sizeof(p), "/sys/class/net/%s/carrier_changes", getenv("KMDNS_IF") ? getenv("KMDNS_IF") : "wlan0");
+	FILE *f = fopen(p, "r");
+	if (!f) return -1;
+	long v = -1;
+	if (fgets(b, sizeof(b), f)) v = strtol(b, NULL, 10);
+	fclose(f);
+	return v;
+}
+
 static void on_term(int s) { (void)s; stop = 1; }
+static void on_rejoin(int s) { (void)s; rejoin = 1; }
 
 int main(int argc, char **argv) {
 	if (argc < 2 || !argv[1][0] || strlen(argv[1]) > 60) {
@@ -133,7 +147,7 @@ int main(int argc, char **argv) {
 	}
 	for (size_t i = 0; argv[1][i]; i++) name[i] = (char)tolower((unsigned char)argv[1][i]);
 	logf = argc > 2 ? argv[2] : NULL;
-	signal(SIGTERM, on_term), signal(SIGINT, on_term), signal(SIGHUP, on_term);
+	signal(SIGTERM, on_term), signal(SIGINT, on_term), signal(SIGHUP, on_term), signal(SIGUSR1, on_rejoin);
 
 	int s = socket(AF_INET, SOCK_DGRAM, 0), one = 1;
 	unsigned char ttl = 255, loop = 1;
@@ -141,44 +155,58 @@ int main(int argc, char **argv) {
 #ifdef SO_REUSEPORT
 	setsockopt(s, SOL_SOCKET, SO_REUSEPORT, &one, sizeof(one));
 #endif
-	struct sockaddr_in me = {.sin_family = AF_INET, .sin_port = htons(PORT), .sin_addr.s_addr = htonl(INADDR_ANY)};
+	int port = getenv("KMDNS_PORT") ? atoi(getenv("KMDNS_PORT")) : PORT;
+	if (port <= 0 || port > 65535) port = PORT;
+	struct sockaddr_in me = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY)};
 	if (s < 0 || bind(s, (struct sockaddr *)&me, sizeof(me)) < 0) {
-		note("can't listen on UDP %d: %s", PORT, strerror(errno));
+		note("can't listen on UDP %d: %s", port, strerror(errno));
 		return 1;
 	}
 	setsockopt(s, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof(ttl));   /* (mDNS: 255) */
 	setsockopt(s, IPPROTO_IP, IP_MULTICAST_LOOP, &loop, sizeof(loop));
-	struct sockaddr_in group = {.sin_family = AF_INET, .sin_port = htons(PORT)};
+	struct sockaddr_in group = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
 	inet_pton(AF_INET, GROUP, &group.sin_addr);
 
 	struct in_addr ip = {0}, now;
 	int joined = 0, announce = 0;
-	time_t next_announce = 0;
+	long last_cc = -1;
+	time_t next_announce = 0, last_igmp = 0;
 	unsigned char m[1500], o[512];
 	note("%s.local: started", name);
 	while (!stop) {
-		/* Track wlan0's address: clear membership when the address drops so reconnecting with the same IP
-		 * still re-joins the multicast group and re-announces. Poll every 2 s while waiting for an address. */
+		/* Track wlan0's address and carrier changes: re-join 224.0.0.251 after IP changes, BSSID roams
+		 * (carrier_changes or SIGUSR1), or every 60 s so IGMP-snooping mesh APs keep forwarding queries. */
 		int up = wlan_ip(&now);
+		long cc = up ? carrier_changes() : -1;
+		int want_rejoin = rejoin || (up && joined && cc >= 0 && last_cc >= 0 && cc != last_cc);
+		time_t tnow = time(NULL);
 		if (!up && ip.s_addr) {
 			struct ip_mreq mr = {.imr_multiaddr = group.sin_addr, .imr_interface = ip};
 			if (joined) setsockopt(s, IPPROTO_IP, IP_DROP_MEMBERSHIP, &mr, sizeof(mr));
-			ip.s_addr = 0, joined = 0, announce = 0;
+			ip.s_addr = 0, joined = 0, announce = 0, rejoin = 0, last_cc = -1;
 			note("%s.local: address lost", name);
-		} else if (up && (!joined || now.s_addr != ip.s_addr)) {
+		} else if (up && (!joined || now.s_addr != ip.s_addr || want_rejoin)) {
 			struct ip_mreq mr = {.imr_multiaddr = group.sin_addr, .imr_interface = ip};
 			if (joined) setsockopt(s, IPPROTO_IP, IP_DROP_MEMBERSHIP, &mr, sizeof(mr));
-			ip = now, mr.imr_interface = ip;
+			int changed = !joined || now.s_addr != ip.s_addr;
+			ip = now, mr.imr_interface = ip, rejoin = 0, last_cc = cc, last_igmp = tnow;
 			joined = setsockopt(s, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mr, sizeof(mr)) == 0 || errno == EADDRINUSE;
 			setsockopt(s, IPPROTO_IP, IP_MULTICAST_IF, &ip, sizeof(ip));
 			char a[INET_ADDRSTRLEN];
-			note("%s.local is %s%s", name, inet_ntop(AF_INET, &ip, a, sizeof(a)), joined ? "" : " (couldn't join the group)");
-			announce = 2, next_announce = 0;
+			note("%s.local %s %s%s", name, changed ? "is" : "refreshed", inet_ntop(AF_INET, &ip, a, sizeof(a)),
+			     joined ? "" : " (couldn't join the group)");
+			announce = 3, next_announce = 0;
+		} else if (up && joined && tnow - last_igmp >= 60) {
+			/* Quietly refresh IGMP group membership without logging so mesh APs keep multicast open */
+			struct ip_mreq mr = {.imr_multiaddr = group.sin_addr, .imr_interface = ip};
+			setsockopt(s, IPPROTO_IP, IP_DROP_MEMBERSHIP, &mr, sizeof(mr));
+			joined = setsockopt(s, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mr, sizeof(mr)) == 0 || errno == EADDRINUSE;
+			last_igmp = tnow;
 		}
-		if (announce && ip.s_addr && time(NULL) >= next_announce) {
+		if (announce && ip.s_addr && tnow >= next_announce) {
 			size_t n = answer(o, 0, ip, TTL, 0);
 			sendto(s, o, n, 0, (struct sockaddr *)&group, sizeof(group));
-			announce--, next_announce = time(NULL) + 1;
+			announce--, next_announce = tnow + 1;
 		}
 		struct pollfd p = {s, POLLIN, 0};
 		int r = poll(&p, 1, announce ? 1000 : !ip.s_addr ? 2000 : 30000);
@@ -189,17 +217,19 @@ int main(int argc, char **argv) {
 		if (len < 12 || (m[2] & 0x80) || !ip.s_addr) continue;   /* (not a query, or no address to give) */
 		unsigned qd = (unsigned)m[4] << 8 | m[5];
 		size_t at = 12;
-		int legacy = ntohs(from.sin_port) != PORT;
+		int legacy = ntohs(from.sin_port) != port;
 		for (unsigned q = 0; q < qd && at < (size_t)len; q++) {
 			size_t end;
 			int ours = is_ours(m, (size_t)len, at, &end);
 			if (!end || end + 4 > (size_t)len) break;
 			unsigned type = (unsigned)m[end] << 8 | m[end + 1];
+			unsigned cls = (unsigned)m[end + 2] << 8 | m[end + 3];
 			at = end + 4;
 			if (!ours || (type != 1 && type != 255)) continue;
+			int qu = !legacy && (cls & 0x8000);
 			size_t n = answer(o, (unsigned)m[0] << 8 | m[1], ip, legacy ? 10 : TTL, legacy);
-			if (legacy) sendto(s, o, n, 0, (struct sockaddr *)&from, fl);
-			else sendto(s, o, n, 0, (struct sockaddr *)&group, sizeof(group));
+			if (legacy || qu) sendto(s, o, n, 0, (struct sockaddr *)&from, fl);
+			if (!legacy) sendto(s, o, n, 0, (struct sockaddr *)&group, sizeof(group));
 			break;
 		}
 	}

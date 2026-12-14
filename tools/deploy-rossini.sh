@@ -29,7 +29,7 @@
 # --dry: stop after step 3's list (nothing sent). Exit: 0 deployed or nothing to do, 3 staged and waiting for the
 # audio to stop (--wait only: it swaps by itself; logs/deploy.txt), 1 failed.
 # The manifest: "SOURCE DEST CLASS", DEST under /mnt/us, CLASS r = the app restarts for it, p = plain.
-# Not here (built or made by hand, rarely): sshd/{kmdns,pwrkey,dropbearmulti,authorized_keys}, whitenoise/bin/wnkit,
+# Not here (built or made by hand, rarely): sshd/{pwrkey,dropbearmulti,authorized_keys}, whitenoise/bin/wnkit,
 # fonts/clock.ttf (device only), the Library's scriptlets (pinned: README).
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -61,6 +61,7 @@ manifest() {
 	for f in device/dict/en.txt device/dict/LICENSE.txt; do echo "$f rossini/dict/${f##*/} p"; done
 	for f in device/skills/*.md; do echo "$f rossini/skills/${f##*/} p"; done
 	echo "device/sshd/sshd.sh sshd/sshd.sh p"
+	[ -f bin/sshd/kmdns ] && echo "bin/sshd/kmdns sshd/kmdns p"
 	echo "device/whitenoise/wnkit.sh whitenoise/wnkit.sh p"
 	for f in device/pictures/*.png; do [ -f "$f" ] && echo "$f rossini/pictures/${f##*/} p"; done
 	for f in device/pages/*.html; do [ -f "$f" ] && echo "$f rossini/pages/${f##*/} p"; done
@@ -189,7 +190,7 @@ while read -r f cls; do
 	mkdir -p "/mnt/us/$(dirname "$f")"
 	[ "$cls" = r ] && [ -f "/mnt/us/$f" ] && cp -p "/mnt/us/$f" "/mnt/us/$f.prev"
 	mv "$S/$f" "/mnt/us/$f" || { say "FAILED at $f"; exit 1; }
-	case "$f" in */bin/* | *.sh) chmod 755 "/mnt/us/$f" ;; *.py) PY_LIST="$PY_LIST /mnt/us/$f" ;; esac
+	case "$f" in */bin/* | sshd/kmdns | *.sh) chmod 755 "/mnt/us/$f" ;; *.py) PY_LIST="$PY_LIST /mnt/us/$f" ;; esac
 done < $S/MANIFEST
 if [ -n "$PY_LIST" ]; then   # core pyapps/ and py/ are read-only in app jails, so compile fresh .pyc while root
 	PY=
@@ -211,6 +212,9 @@ if grep -q '^rossini/bin/rossini-powerd ' $S/MANIFEST 2>/dev/null && [ -S /var/r
 fi
 if grep -q '^rossini/bin/rossini-netd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-netd.sock ] && [ -x $D/ourside.sh ]; then
 	sh $D/ourside.sh netd-restart >> $L 2>&1
+fi
+if grep -q '^sshd/kmdns ' $S/MANIFEST 2>/dev/null && [ -f /var/run/kmdns.pid ] && [ -x $D/dhcp.sh ]; then
+	sh $D/dhcp.sh kmdns >> $L 2>&1 || true
 fi
 if [ "$RESTART" = 1 ]; then
 	if initctl status lab126_gui 2>/dev/null | grep -q stop/ && [ -x $D/ourside.sh ]; then

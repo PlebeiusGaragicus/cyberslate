@@ -278,6 +278,11 @@ ls -l "$ROOT/bin/rossini-powerd"
 fresh "$ROOT/bin/rossini-netd" "$H/rossini_netd.c" ||
 $CC -static -O2 -s -Wall -Wextra -o "$ROOT/bin/rossini-netd" "$H/rossini_netd.c"
 ls -l "$ROOT/bin/rossini-netd"
+# mDNS responder for SSH (NAME.local): static musl
+mkdir -p "$ROOT/bin/sshd"
+fresh "$ROOT/bin/sshd/kmdns" "$ROOT/device/sshd/kmdns.c" ||
+$CC -static -Os -s -Wall -Wextra -o "$ROOT/bin/sshd/kmdns" "$ROOT/device/sshd/kmdns.c"
+ls -l "$ROOT/bin/sshd/kmdns"
 # the framework's one answer powerd needs, with Amazon's UI down
 fresh "$ROOT/bin/rossini-kaf" "$H/rossini_kaf.c" ||
 $GCC -O2 -s -Wall -Wextra $HINC -o "$ROOT/bin/rossini-kaf" "$H/rossini_kaf.c" -ldl

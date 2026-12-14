@@ -84,6 +84,11 @@ ntp)
 	exit 0
 	;;
 
+kmdns)
+	refresh_kmdns
+	exit 0
+	;;
+
 deconfig)
 	[ -n "$interface" ] && { /sbin/ifconfig "$interface" 0.0.0.0 2>/dev/null || ip addr flush dev "$interface" 2>/dev/null || true; }
 	netd_tell deconfig
