@@ -1949,6 +1949,7 @@ static void ai_event(const Ev *e) {
 	if (h == HOT_AI_ASK) ai_go();
 	else if (h == HOT_AI_READ) push(&ab_transcript_screen);
 	else if (h == HOT_AI_REDO) {
+		if (transcript_busy()) { toast("Another recording is being transcribed"); return; }
 		char d[800], p[900];
 		if (ai_dir(d, sizeof(d), 1)) {
 			snprintf(p, sizeof(p), "%s/paper.md", d), unlink(p);
@@ -1964,11 +1965,18 @@ static void ai_event(const Ev *e) {
 }
 Screen ab_ai_screen = {.name = "audiobook_ai", .draw = ai_draw, .event = ai_event, .overlay = 1, .area = ai_area, .blur = 1};
 static void ai_tap(void) {
-	char d[800];
+	char d[800], why[64] = "";
+	int pct = 0;
 	if (!audiobooks_ai || !ai_dir(d, sizeof(d), 0)) return;
 	if (wifi_held()) { toast("Wi-Fi is off: the AI needs it"); return; }
-	if (transcript_state(d, NULL, NULL, 0) == TR_DONE) push(&ab_ai_screen);
-	else ai_go();
+	int st = transcript_state(d, &pct, why, sizeof(why));
+	if (st == TR_DONE) push(&ab_ai_screen);
+	else if (st == TR_RUNNING) {
+		char m[96];
+		if (pct > 0) snprintf(m, sizeof(m), "%s %d%%\xe2\x80\xa6", why[0] ? why : "Transcribing", pct);
+		else snprintf(m, sizeof(m), "%s\xe2\x80\xa6", why[0] ? why : "Transcribing");
+		toast(m);
+	} else ai_go();
 }
 /* read-along transcript screen: groups sentences from sentences.tsv (falling back to paper.md) into timestamped
  * paragraphs (roughly every TR_PARA_S seconds), paged to fit. Underlines the active sentence with a partial refresh
