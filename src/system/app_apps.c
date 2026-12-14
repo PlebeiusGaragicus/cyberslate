@@ -852,7 +852,7 @@ void icon_photos(double cx, double cy, double s, int g) {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
-	{"chat", "Agent", "Ask anything", icon_agent, 0, &agent_home_screen, 1, NULL, agent_online_changed, .settings = agent_settings, .settings_tap = agent_settings_tap},
+	{"chat", "Assistant", "Ask anything", icon_agent, 0, &agent_home_screen, 1, NULL, agent_online_changed, .settings = agent_settings, .settings_tap = agent_settings_tap},
 	{"reader", "Read Along", "Books read to you", icon_readalong, 0, &books_screen, 0},
 	{"storytime", "Storytime", "Endless new adventures", icon_storytime, 0, &storytime_screen, 1, .settings = storytime_settings, .settings_tap = storytime_settings_tap},
 	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, podcasts_bg_tick, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap},

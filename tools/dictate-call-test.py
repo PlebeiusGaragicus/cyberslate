@@ -158,8 +158,8 @@ def upds():
     try: return [l.split("upd #", 1)[1].split()[1:] for l in open(f"{s.home}/logs/touch.txt") if "upd #" in l]
     except OSError: return []
 
-# 1. Open New chat -> Talk (Voice mode, PTT on)
-s.tap(379, 210, 1.2)         # New chat
+# 1. Open New chat › -> Talk (Voice mode, PTT on)
+s.tap(555, 330, 1.2)         # New chat › (Row 2 Right)
 s.tap(697, 946, 1.5)         # Talk
 check("Voice mode opened", s.logged("open butler"))
 shot("1-ptt-idle")

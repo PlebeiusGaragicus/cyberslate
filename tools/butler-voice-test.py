@@ -72,8 +72,8 @@ def shot(n):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{n}.png")
 def cfg(n): return read(f"{s.home}/config/{n}").strip()
 shot("talk-1-home")
-check("the home: one New chat, no Voice mode card", s.logged("open bookchat_home"))
-s.tap(379, 210, 1.2)              # New chat
+check("the home: two-tier Assistant + Voice chat + New chat ›", s.logged("open bookchat_home"))
+s.tap(555, 330, 1.2)              # New chat › (Row 2 Right)
 check("a new chat", s.logged("open bookchat"))
 s.tap(300, 946, 1.0); s.tap(697, 868, 1.0)   # the box (the keyboard up), then backspace with nothing typed
 check("backspace with nothing to delete puts the keyboard away", s.logged("keyboard: put away"))
@@ -82,9 +82,9 @@ check("a tap on the blurred options puts the keyboard away, the letter kept",
       s.logged("a tap on the blurred options") and s.logtext().count("keyboard: put away") == 1)
 s.tap(300, 946, 1.0); s.tap(697, 868, 0.8); s.tap(697, 868, 1.0)   # back: the letter deleted, then backspace again hides
 check("…then backspace deletes it, and again puts the keyboard away", s.logtext().count("keyboard: put away") == 2)
-s.tap(294, 44, 1.0)               # the voice ▾ in the header (read aloud off: there all the same)
+s.tap(365, 44, 1.0)               # the voice ▾ in the header (read aloud off: there all the same)
 check("the voice card", s.logged("open bookchat_speed"))
-s.tap(381, 176, 1.0)              # its + : 1.2×
+s.tap(446, 176, 1.0)              # its + : 1.2×
 check("the speed kept (rate=3: 1.2×)", "rate=3" in read(f"{s.home}/config/bot-voice.conf"))
 s.tap(700, 700, 0.8)              # a tap beside the card closes it
 s.tap(675, 555, 1.0)              # Conversational modes: More › (after the six shown, two rows)
@@ -98,7 +98,7 @@ s.hold(535, 308, 1.0, 1.0)        # Thinking: High, by a long press
 check("a long press on a thinking level is its tap", s.logged("bookchat: thinking high"))
 s.swipe(378, 308, 378, 326, 1.0, steps=3)   # … Medium, by a tap that moved a little
 check("a tap that moves a little is still its tap", s.logged("bookchat: thinking medium"))
-s.tap(559, 407, 1.0)              # a set of tools off: Generative UI
+s.tap(315, 407, 1.0)              # a set of tools off: Generative UI (2nd chip)
 check("a set of tools off: kept", s.logged("bookchat: tools views off"))
 shot("talk-2-chat")
 s.tap(697, 946, 1.5)              # Talk, right of Send

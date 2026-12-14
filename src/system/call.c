@@ -23,11 +23,12 @@ const char *call_cmd, *talk_cmd;
 #else
 #define CALL_TMP "/tmp"
 #endif
-static char prompt_f[64], tools_f[64];
+static char prompt_f[64], tools_f[64], hist_f[64];
 static void tmp_paths(void) {
 	if (!prompt_f[0]) {
 		snprintf(prompt_f, sizeof(prompt_f), CALL_TMP "/call-prompt-%ld.txt", (long)getpid());
 		snprintf(tools_f, sizeof(tools_f), CALL_TMP "/call-tools-%ld.json", (long)getpid());
+		snprintf(hist_f, sizeof(hist_f), CALL_TMP "/call-hist-%ld.jsonl", (long)getpid());
 	}
 }
 static Helper h = HELPER_INIT;
@@ -110,6 +111,7 @@ static void finish(void) {
 	on = 0, cb = NULL, dict_cb = NULL;
 	if (prompt_f[0]) unlink(prompt_f);
 	if (tools_f[0]) unlink(tools_f);
+	if (hist_f[0]) unlink(hist_f);
 	audio_back("call");
 	if (dc) dc("err the call ended");
 	if (c) c("ended", "", x);
@@ -136,7 +138,7 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 	if (o->voice && o->voice[0] && strlen(o->voice) < sizeof(voice)) snprintf(voice, sizeof(voice), "%s", o->voice);
 	if (o->speed >= 0.5 && o->speed <= 2) speed = o->speed;
 	snprintf(sp, sizeof(sp), "%.2f", speed);
-	char *av[20];
+	char *av[24];
 	int k = 0;
 	if (studio) {   /* (the contact's id and the model's go on the command line: the helper checks them again) */
 		av[k++] = (char *)talk_cmd, av[k++] = "call", av[k++] = (char *)o->contact;
@@ -147,6 +149,10 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 		if (o->prompt && o->prompt[0]) {
 			if (!put_file(prompt_f, o->prompt)) NO("The call couldn't be set up");
 			av[k++] = "--prompt", av[k++] = prompt_f;
+		}
+		if (o->history && o->history[0]) {
+			if (!put_file(hist_f, o->history)) NO("The call couldn't be set up");
+			av[k++] = "--history", av[k++] = hist_f;
 		}
 		if (o->tools && o->tools[0]) {
 			char *oa = studio_model ? llm_tools_to_openai(o->tools) : NULL;

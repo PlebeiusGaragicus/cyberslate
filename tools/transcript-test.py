@@ -165,7 +165,7 @@ s.close()
 
 # The Agent's picker: Listening, a recording added to a new chat, transcribed there.
 s = Slate("chat", host=host, seed=seed, env=dict(ROSSINI_SECRETS=sec, KAPPS_FAKE_IP="10.0.0.5"), wait=2.5)
-s.tap(379, 210, 1.2)                      # New chat
+s.tap(555, 330, 1.2)                      # New chat › (Row 2 Right)
 s.tap(379, 873, 1.5)                      # Tap here to add content
 s.tap(640, 134, 1.5)                      # Listening
 shot("tr-8-picker")

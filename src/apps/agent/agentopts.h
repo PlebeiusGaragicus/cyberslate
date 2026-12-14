@@ -15,9 +15,9 @@ double pick_pill(double y, const char *kicker, const char *name, int hot_id);
  * PICK(id), then the card closes; a tap beside it closes it */
 void model_card_open(const char *title, const char *note, const char *const *ids, const char *const *names, int n, const char *cur,
 		     void (*pick)(const char *id));
-/* "Tools": a chip with a box a set (Web, To-do & calendar, Generative UI: agenttools.h's AT_* in that order), SETS
+/* "Tools": a chip with a box a set (Web, Generative UI: agenttools.h's AT_WEB, AT_VIEWS), SETS
  * those ticked; set i's tap is HOT0 + i. Returns the row's bottom */
-#define OPT_NSETS 3
+#define OPT_NSETS 2
 extern const int OPT_SET_BIT[OPT_NSETS];
 double tool_chips(double y, int sets, int hot0);
 #endif

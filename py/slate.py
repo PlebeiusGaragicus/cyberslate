@@ -1622,7 +1622,7 @@ class App:
 
     # ---- a voice call: Claude through the headset, with this app's instructions (rossini's call.c) ----
     def call(self, instructions, on, first=None, opening=None, model=None, voice=None, speed=None, tools=None, can_end=False,
-             wave=False, ptt=False):
+             wave=False, ptt=False, history=None, long_replies=False):
         """Start a spoken call with Claude through the Bluetooth headset. INSTRUCTIONS: who it is and what the call is
         for (how to talk on a call it knows already). ON(what, v) comes on the app's loop:
           "state" listening | hearing | thinking | speaking    "you" what was heard    "typed" a call_say() turn
@@ -1637,6 +1637,8 @@ class App:
         WAVE: a d.vglyph() on the screen moves with the voice. PTT: push to talk from the start (the voice alone starts
         nothing: call_talk() as a finger goes down, call_pause() as it lifts: its words come as "heard" and are kept,
         call_send() answers them all; "unheard": a phrase with no voice in it).
+        HISTORY: optional list of {"role": "user"|"assistant", "content": "..."} dicts to resume a prior conversation.
+        LONG_REPLIES: allow fuller spoken/shown answers instead of short phone-call turns.
         One call on the whole slate; only the app in front starts one; the headset's button ends it; it ends when the
         app is closed. Needs Wi-Fi and a headset connected for calls (app.mic())."""
         if self._call: on("err", "A call is on already"); return
@@ -1644,7 +1646,15 @@ class App:
         self._busy += 1
         os.makedirs(os.path.join(self.data, ".jobs"), exist_ok=True)
         req = os.path.join(self.data, ".jobs", "call.json")
-        d = {"instructions": instructions, "can_end": 1 if can_end else 0, "wave": 1 if wave else 0, "ptt": 1 if ptt else 0}
+        d = {"instructions": instructions, "can_end": 1 if can_end else 0, "wave": 1 if wave else 0,
+             "ptt": 1 if ptt else 0, "long_replies": 1 if long_replies else 0}
+        if history:
+            hp = os.path.join(self.data, ".jobs", "call-hist.jsonl")
+            with open(hp, "w") as f:
+                for m in history:
+                    if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content"):
+                        f.write(json.dumps({"role": m["role"], "content": str(m["content"])}) + "\n")
+            d["history"] = hp
         for k, v in (("first", first), ("open", opening), ("model", model), ("voice", voice), ("speed", speed), ("tools", tools)):
             if v: d[k] = v
         with open(req, "w") as f: json.dump(d, f)

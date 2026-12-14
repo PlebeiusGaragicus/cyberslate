@@ -33,7 +33,7 @@ def logged(s): return s in open(log).read()
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 time.sleep(2)
-tap(141, 212)                     # the Agent's home: New chat (its first card)
+tap(555, 330)                     # Assistant home: New chat › (Row 2 Right)
 if not logged("open bookchat\n") and not logged("open bookchat "):
     tap(650, 44)                  # (the header's +)
 check("a chat open", logged("open bookchat"))

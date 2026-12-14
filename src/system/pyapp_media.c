@@ -677,35 +677,55 @@ static void call_line(const char *what, const char *v, void *ctx) {
 	if (!strcmp(what, "ended")) call_app = NULL, pa_log(a, "call: ended");
 	call_say_ev(a, what, v);
 }
-void pa_py_call(PyApp *a, const char *l, const jtok *t) {	static char rq[64 * 1024];
-	static jtok rt[256];
-	char req[700] = "", dd[700], why[160] = "", model[64] = "", voice[64] = "", contact[64] = "", engine[24] = "";
+static int pa_local_only(const char *id) {   /* root grant SECRETS/grants/ID "local=1": never sends to paid 3rd-party APIs */
+	char g[800], v[16] = "";
+	snprintf(g, sizeof(g), "%s/grants/%s", secrets_dir(), id);
+	return cfg_get(g, "local", v, sizeof(v)) && !strcmp(v, "1");
+}
+void pa_py_call(PyApp *a, const char *l, const jtok *t) {	static char rq[128 * 1024];
+	static jtok rt[2048];
+	char req[700] = "", hist_p[700] = "", dd[700], why[160] = "", model[64] = "", voice[64] = "", contact[64] = "", engine[24] = "";
 	int ri = json_get(l, t, 0, "req");
 	if (ri >= 0) json_str(l, t, ri, req, sizeof(req));
 	pa_data(a->id, dd, sizeof(dd));
 	int n = req[0] && pa_in_data(a, req) ? (int)read_beneath(dd, req, rq, sizeof(rq)) : -1;
-	if (n <= 0 || json_parse(rq, (size_t)n, rt, 256) <= 0) snprintf(why, sizeof(why), "The call's request couldn't be read");
+	if (n <= 0 || json_parse(rq, (size_t)n, rt, 2048) <= 0) snprintf(why, sizeof(why), "The call's request couldn't be read");
 	else if (!a->visible) snprintf(why, sizeof(why), "Only the app in front can start a call");
 	if (why[0]) { pa_log(a, "call: refused: %s", why); call_say_ev(a, "err", why), call_say_ev(a, "ended", ""); return; }
 	CallOpts o = {.owner = a->name[0] ? a->name : a->id};
-	char *pr = NULL, *fi = NULL, *op = NULL, *tl = NULL;
+	char *pr = NULL, *fi = NULL, *op = NULL, *tl = NULL, *hi = NULL;
 	int k;
 #define STR(key, dst) do { if ((k = json_get(rq, rt, 0, key)) >= 0 && rt[k].type == J_STR) dst = json_strdup(rq, rt, k); } while (0)
 	STR("instructions", pr); STR("first", fi); STR("open", op);
 #undef STR
 	if ((k = json_get(rq, rt, 0, "tools")) >= 0 && rt[k].type == J_ARR) tl = strndup(rq + rt[k].start, (size_t)(rt[k].end - rt[k].start));
+	if ((k = json_get(rq, rt, 0, "history")) >= 0 && rt[k].type == J_STR) {
+		json_str(rq, rt, k, hist_p, sizeof(hist_p));
+		if (hist_p[0] && pa_in_data(a, hist_p)) hi = pa_slurp_beneath(dd, hist_p, 256 << 10);
+	}
 	if ((k = json_get(rq, rt, 0, "model")) >= 0 && rt[k].type == J_STR) json_str(rq, rt, k, model, sizeof(model));
 	if ((k = json_get(rq, rt, 0, "voice")) >= 0 && rt[k].type == J_STR) json_str(rq, rt, k, voice, sizeof(voice));
 	if ((k = json_get(rq, rt, 0, "speed")) >= 0 && rt[k].type == J_PRIM) o.speed = strtod(rq + rt[k].start, NULL);
 	if ((k = json_get(rq, rt, 0, "can_end")) >= 0 && rt[k].type == J_PRIM) o.can_end = json_int(rq, rt, k) != 0;
 	if ((k = json_get(rq, rt, 0, "wave")) >= 0 && rt[k].type == J_PRIM) o.wave = json_int(rq, rt, k) != 0;
 	if ((k = json_get(rq, rt, 0, "ptt")) >= 0 && rt[k].type == J_PRIM) o.ptt = json_int(rq, rt, k) != 0;
+	if ((k = json_get(rq, rt, 0, "long_replies")) >= 0 && rt[k].type == J_PRIM) o.long_replies = json_int(rq, rt, k) != 0;
 	if ((k = json_get(rq, rt, 0, "contact")) >= 0 && rt[k].type == J_STR) json_str(rq, rt, k, contact, sizeof(contact));
 	if ((k = json_get(rq, rt, 0, "engine")) >= 0 && rt[k].type == J_STR) json_str(rq, rt, k, engine, sizeof(engine));
+	if (pa_local_only(a->id)) {
+		if (model[0] && llm_is_claude(model)) {
+			pa_log(a, "call: refused: local-only app requested third-party model %s", model);
+			call_say_ev(a, "err", "This app runs on your local Studio only");
+			call_say_ev(a, "ended", "");
+			free(pr), free(fi), free(op), free(tl), free(hi);
+			return;
+		}
+		if (!model[0]) snprintf(model, sizeof(model), "default");
+	}
 	if (strspn(contact, "abcdefghijklmnopqrstuvwxyz0123456789-_") != strlen(contact)) contact[0] = 0;   /* (they go on a command line) */
 	if (strspn(engine, "abcdefghijklmnopqrstuvwxyz0123456789-_") != strlen(engine)) engine[0] = 0;
 	o.contact = contact[0] ? contact : NULL, o.engine = engine[0] ? engine : NULL;
-	o.prompt = pr, o.first = fi, o.open = op, o.tools = tl;
+	o.prompt = pr, o.history = hi, o.first = fi, o.open = op, o.tools = tl;
 	o.model = model[0] ? model : NULL, o.voice = voice[0] ? voice : NULL;
 	call_app = a;
 	if (!call_start(&o, call_line, a, why, sizeof(why))) {
@@ -713,7 +733,7 @@ void pa_py_call(PyApp *a, const char *l, const jtok *t) {	static char rq[64 * 10
 		pa_log(a, "call: refused: %s", why);
 		call_say_ev(a, "err", why), call_say_ev(a, "ended", "");
 	} else pa_log(a, "call: started");
-	free(pr), free(fi), free(op), free(tl);
+	free(pr), free(fi), free(op), free(tl), free(hi);
 }
 void pa_py_call_ctl(PyApp *a, const char *l, const jtok *t, const char *c) {	if (call_app != a) return;
 	int ti = json_get(l, t, 0, "text"), vi = json_get(l, t, 0, "v"), ii = json_get(l, t, 0, "id");

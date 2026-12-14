@@ -81,6 +81,15 @@ static int call_nv;   /* (the items the call in this chat began with) */
 static int resumed;   /* (agent_call_resume: lines hold an earlier chat/call; the next call continues it) */
 static int loading;   /* (… being read: not written back meanwhile) */
 static int *who, nlines, cap;   /* who: 3 a view's picture (agenttools.c's address of it); 0 you, 1 the Agent, 2 a tool's card ("todo\tTITLE\tWHEN" | "event\tTITLE\tYYYY-MM-DD\tHH:MM") */
+static char pin_view[120];      /* latest or tapped view URL pinned on the Desk pane above live captions */
+static int pin_full;            /* 1 = pinned visual expanded to full transcript area */
+static double pin_off, pin_max_off, pin_top, pin_bot;
+static int view_hot_idx[32], nview_hot;
+static void pin_set(const char *url) {
+	if (!url || !url[0]) { pin_view[0] = 0, pin_full = 0, pin_off = 0; return; }
+	snprintf(pin_view, sizeof(pin_view), "%s", url);
+	pin_full = 0, pin_off = 0;
+}
 static void card_text(const char *c, char *o, size_t n) {   /* a card as History keeps it: a line of the Agent's */
 	char k[16] = "", t[300] = "", a[40] = "", b[16] = "";
 	sscanf(c, "%15[^\t]\t%299[^\t]\t%39[^\t]\t%15[^\t]", k, t, a, b);
@@ -97,7 +106,11 @@ static void said_save(void) {
 		char *s = lines[i];
 		int ag = who[i] ? 1 : 0, alloc = 0;
 		if (who[i] == 2) { char b[400]; card_text(lines[i], b, sizeof(b)); s = strdup(b), alloc = 1; }
-		else if (who[i] == 3) s = strdup("(A view was shown.)"), alloc = 1;
+		else if (who[i] == 3) {
+			char b[200];
+			snprintf(b, sizeof(b), "![view](%s)", lines[i]);
+			s = strdup(b), alloc = 1;
+		}
 		if (!s) continue;
 		/* Merge consecutive user PTT bubbles into one alternating user message in the .jsonl file */
 		if (m > 0 && !ag && !w[m - 1]) {
@@ -128,6 +141,7 @@ static void said_save(void) {
 static void said_clear(void) {
 	for (int i = 0; i < nlines; i++) free(lines[i]);
 	nlines = 0, chat[0] = 0;
+	pin_set(NULL);
 }
 static void said_more(int i, const char *s) {   /* " S" after line I */
 	size_t l = strlen(lines[i]);
@@ -149,6 +163,7 @@ static void line_add(int w, const char *s) {
 		char *d = strdup(s);
 		if (!d) return;
 		lines[nlines] = d, who[nlines++] = w;
+		if (w == 3) pin_set(s);
 	}
 	said_save();
 }
@@ -471,7 +486,20 @@ void agent_call_resume(const char *name) {
 		int nt = json_parse(l, strlen(l), t, 64), r = nt > 0 ? json_get(l, t, 0, "role") : -1, c = nt > 0 ? json_get(l, t, 0, "content") : -1;
 		if (r >= 0 && c >= 0 && t[c].type == J_STR) {
 			char *txt = json_strdup(l, t, c);
-			if (txt && *txt) line_add(json_eq(l, t, r, "assistant") ? 1 : 0, txt);
+			if (txt && *txt) {
+				if (json_eq(l, t, r, "assistant") && !strncmp(txt, "![view](https://view.slate/", 27)) {
+					char u[120];
+					size_t ul = strcspn(txt + 8, ")");
+					if (ul > 0 && ul < sizeof(u)) {
+						memcpy(u, txt + 8, ul), u[ul] = 0;
+						line_add(3, u);
+					}
+				} else if (json_eq(l, t, r, "assistant") && !strncmp(txt, "https://view.slate/", 19)) {
+					line_add(3, txt);
+				} else {
+					line_add(json_eq(l, t, r, "assistant") ? 1 : 0, txt);
+				}
+			}
 			free(txt);
 		}
 		l = e ? e + 1 : NULL;
@@ -530,7 +558,7 @@ int agent_call_with(const char *text) {
 }
 
 /* ---- the screen ------------------------------------------------------------------------------------------------------------ */
-enum { HOT_CALL = 1, HOT_VOICE, HOT_PTT = 50, HOT_SEND };
+enum { HOT_CALL = 1, HOT_VOICE, HOT_VIEW_EXPAND, HOT_VIEW_CLOSE, HOT_PTT = 50, HOT_SEND, HOT_VIEW_ROW0 = 120 };
 static void icon_phone(double cx, double cy, double s, int g) {   /* a handset: the arc and its two ends */
 	arc(cx, cy, s * 0.42, s * 0.16, 200, 340, g);
 	disc(cx - s * 0.40, cy - s * 0.12, s * 0.13, g);
@@ -554,7 +582,7 @@ void icon_agent_call(double cx, double cy, double s, int g) {   /* (agent.h) its
 #define CARD_H 190.0
 static double said_h(int i, double w) {   /* line I's height as drawn (a bubble's with its tail), and the gap after it */
 	if (who[i] == 2) return CARD_H + 24;
-	if (who[i] == 3) { int vw, vh; return agent_view_file(lines[i], &vw, &vh) ? vh + 18 : 0; }
+	if (who[i] == 3) return agent_view_file(lines[i], &(int){0}, &(int){0}) ? 64 : 0;
 	double tw = who[i] ? w : w * 0.8 - 2 * BUB_PX;
 	double h = text_lines(SANS, LINE_PT, tw, lines[i]) * line_h(SANS, LINE_PT);
 	return (who[i] ? h : h + 2 * BUB_PY + TAIL_H) + 18;
@@ -701,11 +729,71 @@ static void bt_draw(void) {
 	}
 	bottom = sy - 10;
 	hline(MARGIN, DW - MARGIN, y, 1, LIGHT);
+	/* Pinned visual Desk pane: keeps tables/charts visible at the top while spoken sentences stream below */
+	pin_top = pin_bot = pin_max_off = 0;
+	nview_hot = 0;
+	int pvw = 0, pvh = 0;
+	const char *pvp = pin_view[0] ? agent_view_file(pin_view, &pvw, &pvh) : NULL;
+	if (pvp && bottom - y > 180) {
+		double avail = bottom - (y + 10), bar_h = 46, inner_w = w - 16;
+		double sc = pvw > inner_w ? inner_w / pvw : 1.0;
+		double dw_img = pvw * sc, dh_img = pvh * sc;
+		double desk_h;
+		if (pin_full) desk_h = avail;
+		else {
+			double max_split = avail * 0.58;
+			if (avail - max_split < 160 && avail > 260) max_split = avail - 160;
+			desk_h = dh_img + bar_h + 16;
+			if (desk_h > max_split) desk_h = max_split;
+			if (desk_h < 140) desk_h = 140;
+		}
+		double dy = y + 10;
+		pin_top = dy + bar_h, pin_bot = dy + desk_h - 6;
+		round_rect(MARGIN, dy, w, desk_h, 16, WHITE);
+		round_frame(MARGIN, dy, w, desk_h, 16, 2.5, BLACK);
+		text_box(SEMI, 8.5, MARGIN + 16, dy, 220, bar_h, LEFT, DARK, "Visual on screen");
+		double cw = 76, cx = MARGIN + w - cw - 10, cy = dy + 6, ch = 34;
+		round_rect(cx, cy, cw, ch, 10, WHITE);
+		round_frame(cx, cy, cw, ch, 10, 1.5, BLACK);
+		text_box(SEMI, 8.0, cx, cy, cw, ch, CENTRE, BLACK, "Hide");
+		hot_shape(HOT_VIEW_CLOSE, cx - 6, cy - 6, cw + 12, ch + 12, cx, cy, cw, ch, 10);
+		double ew = 96, ex = cx - ew - 10;
+		const char *elbl = pin_full ? "Split" : "Expand";
+		round_rect(ex, cy, ew, ch, 10, WHITE);
+		round_frame(ex, cy, ew, ch, 10, 1.5, BLACK);
+		text_box(SEMI, 8.0, ex, cy, ew, ch, CENTRE, BLACK, elbl);
+		hot_shape(HOT_VIEW_EXPAND, ex - 6, cy - 6, ew + 12, ch + 12, ex, cy, ew, ch, 10);
+		hline(MARGIN + 10, MARGIN + w - 10, dy + bar_h, 1, LIGHT);
+		double ivh = pin_bot - pin_top;
+		pin_max_off = dh_img > ivh ? dh_img - ivh : 0;
+		if (pin_off < 0) pin_off = 0;
+		if (pin_off > pin_max_off) pin_off = pin_max_off;
+		Rect oldc = current_clip();
+		set_clip(drect(MARGIN + 4, pin_top + 2, w - 8, ivh - 2));
+		Gray g = image_load(pvp, dpx(dw_img), dpx(dh_img));
+		if (g.px) {
+			image_draw(&g, dpx(MARGIN + (w - dw_img) / 2), dpx(pin_top + 4 - pin_off));
+			gray_free(&g);
+		}
+		set_clip(oldc);
+		if (pin_max_off > 4 && ivh > 40) {
+			double sh = ivh * ivh / dh_img;
+			if (sh < 28) sh = 28;
+			double sby = pin_top + 4 + (ivh - 8 - sh) * (pin_off / pin_max_off);
+			round_rect(MARGIN + w - 10, pin_top + 4, 4, ivh - 8, 2, LIGHT);
+			round_rect(MARGIN + w - 10, sby, 4, sh, 2, GRAY);
+		}
+		y = dy + desk_h + 6;
+		if (pin_full) {
+			bt_view_top = bt_view_bot = bt_max_off = 0;
+			return;
+		}
+	}
 	/* what was said: scrollable transcript, auto-following the newest at the foot unless the user scrolled up */
 	int show_tool = show_think && tool_chip[0];
 	double think_h = show_think ? line_h(SANS, LINE_PT) + (show_tool ? 8 : 18) : 0;
 	double tool_h = show_tool ? line_h(SANS, 8.0) + 14 : 0;
-	double top = y + 14, view = bottom - top, total = think_h + tool_h;
+	double top = y + 10, view = bottom - top, total = think_h + tool_h;
 	for (int i = 0; i < nlines; i++) total += said_h(i, w);
 	bt_view_top = top, bt_view_bot = bottom;
 	bt_max_off = total > view ? total - view : 0;
@@ -719,12 +807,19 @@ static void bt_draw(void) {
 		double hgt = said_h(i, w);
 		if (ly + hgt > top - 4 && ly < bottom) {
 			if (who[i] == 2) tool_card(lines[i], ly, w);
-			else if (who[i] == 3) {   /* a view's picture, whole or not at all */
-				int vw, vh;
-				const char *vp = agent_view_file(lines[i], &vw, &vh);
-				if (vp && ly >= top - 1) {
-					Gray g = image_load(vp, dpx(vw), dpx(vh));
-					if (g.px) image_draw(&g, dpx(MARGIN + (w - vw) / 2), dpx(ly)), gray_free(&g);
+			else if (who[i] == 3) {   /* compact tappable pill to re-pin any visual onto the Desk */
+				int active = pin_view[0] && !strcmp(pin_view, lines[i]);
+				double ph = 48, pw = 300;
+				const char *lbl = active ? "Visual shown above" : "Visual · Tap to show";
+				pw = text_w(SEMI, 8.5, lbl) + 44;
+				if (pw > w) pw = w;
+				round_rect(MARGIN, ly, pw, ph, 14, active ? PALE : WHITE);
+				round_frame(MARGIN, ly, pw, ph, 14, 1.5, active ? GRAY : BLACK);
+				text_box(SEMI, 8.5, MARGIN + 16, ly, pw - 32, ph, LEFT, active ? DARK : BLACK, lbl);
+				if (nview_hot < 32 && ly >= top && ly + ph <= bottom) {
+					view_hot_idx[nview_hot] = i;
+					hot(HOT_VIEW_ROW0 + nview_hot, MARGIN, ly, pw, ph, 14);
+					nview_hot++;
 				}
 			} else if (who[i]) text_wrap(SANS, LINE_PT, MARGIN, ly, w, 0, 0, LEFT, BLACK, lines[i]);
 			else {   /* yours: a dotted bubble on the right, as your questions in the Agent's chat */
@@ -793,6 +888,15 @@ static void bt_event(const Ev *e) {
 		redraw(RD_FAST);
 		return;
 	}
+	if (e->type == EV_SWIPE && pin_max_off > 4 && (e->dir == 'u' || e->dir == 'd') &&
+	    e->y0 >= pin_top && e->y0 <= pin_bot) {
+		double step = (pin_bot - pin_top) * 0.78;
+		pin_off += (e->dir == 'u' ? 1 : -1) * step;
+		if (pin_off < 0) pin_off = 0;
+		if (pin_off > pin_max_off) pin_off = pin_max_off;
+		redraw(RD_FAST);
+		return;
+	}
 	if (e->type == EV_SWIPE && bt_max_off > 4 && (e->dir == 'u' || e->dir == 'd') &&
 	    e->y0 >= bt_view_top && e->y0 <= bt_view_bot) {
 		double step = (bt_view_bot - bt_view_top) * 0.78;
@@ -813,6 +917,13 @@ static void bt_event(const Ev *e) {
 	if (back) { back_to_chat(); return; }
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_VOICE) { agent_voice_card(vb_x, voice_changed); return; }
+	if (e->hot == HOT_VIEW_EXPAND && pin_view[0]) { pin_full = !pin_full; pin_off = 0; redraw(RD_FAST); return; }
+	if (e->hot == HOT_VIEW_CLOSE && pin_view[0]) { pin_set(NULL); redraw(RD_FAST); return; }
+	if (e->hot >= HOT_VIEW_ROW0 && e->hot < HOT_VIEW_ROW0 + nview_hot) {
+		int idx = view_hot_idx[e->hot - HOT_VIEW_ROW0];
+		if (idx >= 0 && idx < nlines && who[idx] == 3) { pin_set(lines[idx]); redraw(RD_FAST); }
+		return;
+	}
 	if (e->hot == HOT_PTT && call != C_OFF) {   /* (in a call: the helper at once, and the next call's) */
 		ptt_set(!ptt_on());
 		call_ptt(ptt_on());

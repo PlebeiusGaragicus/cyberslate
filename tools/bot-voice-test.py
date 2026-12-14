@@ -50,10 +50,10 @@ def lines(): return open(said).read() if os.path.exists(said) else ""
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 time.sleep(2)
-tap(141, 212)                     # the Agent's home: New chat (its first card)
+tap(555, 330)                     # the Assistant home: New chat › (Row 2 Right)
 check("a chat open", logged("open bookchat"))
-tap(242, 44)                      # read aloud on (the 🗣 right of "Agent")
-tap(297, 44)                      # its ▾: the card
+tap(315, 44)                      # read aloud on (the 🗣 right of "Assistant")
+tap(365, 44)                      # its ▾: the card
 check("the card", logged("open bookchat_speed"))
 tap(250, 276)                     # Voice ›
 check("the picker", logged("open voice-pick"))

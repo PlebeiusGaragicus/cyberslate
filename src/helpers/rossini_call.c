@@ -762,6 +762,32 @@ static char *file_text(const char *path, size_t max)   /* a file's text, MAX byt
 	b[n] = 0;
 	return b;
 }
+static void hist_load(const char *path)   /* seed prior user/assistant turns from a JSONL file (resumed held call) */
+{
+	char *all = file_text(path, 512 << 10);
+	if (!all)
+		return;
+	static jtok t[32];
+	for (char *l = all; l && *l;) {
+		char *e = strchr(l, '\n');
+		if (e)
+			*e = 0;
+		int nt = json_parse(l, strlen(l), t, 32);
+		int r = nt > 0 && t[0].type == J_OBJ ? json_get(l, t, 0, "role") : -1;
+		int c = nt > 0 && t[0].type == J_OBJ ? json_get(l, t, 0, "content") : -1;
+		if (r >= 0 && c >= 0 && t[c].type == J_STR) {
+			const char *role = json_eq(l, t, r, "user") ? "user" : json_eq(l, t, r, "assistant") ? "assistant" : NULL;
+			if (role) {
+				char *txt = json_strdup(l, t, c);
+				if (txt && *txt)
+					hist_add_(role, txt);
+				free(txt);
+			}
+		}
+		l = e ? e + 1 : NULL;
+	}
+	free(all);
+}
 
 /* Spoken-call delivery rules shared by all callers (persona/task come from --prompt). --long selects LONG_TURNS
  * instead of SHORT_TURNS for detailed spoken answers. */
@@ -1677,6 +1703,8 @@ int main(int argc, char **argv)
 			ptt = 1;
 		else if (i + 1 < argc && !strcmp(argv[i], "--prompt"))
 			prompt_extra = file_text(argv[++i], 4 << 20);   /* up to 4 MB so attached books or papers fit */
+		else if (i + 1 < argc && !strcmp(argv[i], "--history"))
+			hist_load(argv[++i]);
 		else if (i + 1 < argc && !strcmp(argv[i], "--effort")) {
 			i++;
 			int word = argv[i][0] && strlen(argv[i]) < sizeof effort && strspn(argv[i], "abcdefghijklmnopqrstuvwxyz") == strlen(argv[i]);

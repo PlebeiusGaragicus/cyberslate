@@ -1488,9 +1488,9 @@ static void set_keep(void) {
 		int ts = llm_tool_sets();   /* (the three sets, as chosen: tools= kept for a chat read by an older build) */
 		char sty[40];
 		llm_setting("mode", sty, sizeof(sty));
-		snprintf(b, sizeof(b), "model=%s\nthinking=%s\nshort_replies=%s\nbookmode=%s\ntools=%s\ntools_web=%s\ntools_cal=%s\ntools_views=%s\nmode=%s\n", cur,
+		snprintf(b, sizeof(b), "model=%s\nthinking=%s\nshort_replies=%s\nbookmode=%s\ntools=%s\ntools_web=%s\ntools_cal=off\ntools_views=%s\nmode=%s\n", cur,
 			 th[0] ? th : "none", sh[0] ? sh : "off", bm[0] ? bm : "search", ts ? "on" : "off", ts & AT_WEB ? "on" : "off",
-			 ts & AT_CAL ? "on" : "off", ts & AT_VIEWS ? "on" : "off", sty);
+			 ts & AT_VIEWS ? "on" : "off", sty);
 		write_file(set_file, b);
 		logm("bookchat: this chat's settings: %s %s short=%s books=%s tools=%d", cur, th, sh, bm, ts);
 		llm_next_model("");   /* (a model picked for it was this chat's alone: the next starts on the Studio's default) */
@@ -1670,7 +1670,7 @@ static void ctx_label(char *out, size_t n) {
 	snprintf(out, n, "%ldk / %ldk", (used + 500) / 1000, (size + 500) / 1000);
 }
 int ag_chat_empty(void) { return ag_fsize(ag_conv) <= 0; }
-const char *ag_chat_title(void) { return "Agent"; }
+const char *ag_chat_title(void) { return "Assistant"; }
 static void draw_header(void) {
 	HeaderBtn b[1] = {{ag_chat_empty() ? NULL : "trash", HOT_DELETE}};
 	header_n(ag_chat_title(), b, turn_pid > 0 ? 0 : 1);
@@ -3054,8 +3054,8 @@ static void options_tap(int h) {
 	if (h == HOT_O_SHORT) {
 		llm_setting("short_replies", v, sizeof(v));
 		llm_next_setting("short_replies", strcmp(v, "on") ? "on" : "off"), logm("bookchat: short replies %s", strcmp(v, "on") ? "on" : "off");
-	} else if (h >= HOT_O_SET0 && h < HOT_O_SET0 + OPT_NSETS) {   /* (write all three tool keys and keep legacy "tools" on as fallback) */
-		static const char *const K[OPT_NSETS] = {"tools_web", "tools_cal", "tools_views"};
+	} else if (h >= HOT_O_SET0 && h < HOT_O_SET0 + OPT_NSETS) {   /* (one-off chat tools: web & views only; calendar/todo live in Assistant) */
+		static const char *const K[OPT_NSETS] = {"tools_web", "tools_views"};
 		int m = llm_tool_sets() ^ OPT_SET_BIT[h - HOT_O_SET0];
 		for (int k = 0; k < OPT_NSETS; k++) llm_next_setting(K[k], m & OPT_SET_BIT[k] ? "on" : "off");
 		llm_next_setting("tools", "on");

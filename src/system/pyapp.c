@@ -932,16 +932,28 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			pa_secret_info(a, nm, &o, &ol, &oc);
 			continue;
 		} else if (!strcmp(f, "ical") && x1 >= 0) {   /* [from, to, path…]: the events of those iCalendar files (in its data
-								* folder) that overlap [from, to), repeats expanded, sorted: [[start, end,
-								* allday, the file's index, title, location, notes, uid], …] (ical.c) */
+								* folder, or in a folder granted via SECRETS/grants/ID reads=) that overlap
+								* [from, to), repeats expanded, sorted: [[start, end, allday, the file's
+								* index, title, location, notes, uid], …] (ical.c) */
 			IcList evs = {0};
-			char dd[700];
+			char dd[700], gp[800], reads[300] = "";
 			int64_t from = (int64_t)NUM(x0), to = (int64_t)NUM(x1);
 			pa_data(a->id, dd, sizeof(dd));
+			snprintf(gp, sizeof(gp), "%s/grants/%s", secrets_dir(), a->id);
+			cfg_get(gp, "reads", reads, sizeof(reads));
 			for (int k = 2; k < t[it].size; k++) {
 				char ip[700];
 				json_str(l, t, json_at(t, it, k), ip, sizeof(ip));
 				char *b = pa_slurp_beneath(dd, ip, 16 << 20);
+				if (!b && reads[0]) {
+					char rc[300], rd[700], *sv = NULL;
+					snprintf(rc, sizeof(rc), "%s", reads);
+					for (char *r = strtok_r(rc, " ,", &sv); !b && r; r = strtok_r(NULL, " ,", &sv)) {
+						if (strchr(r, '/') || r[0] == '.') continue;
+						pa_data(r, rd, sizeof(rd));
+						b = pa_slurp_beneath(rd, ip, 16 << 20);
+					}
+				}
 				if (b && ical_parse(b, k - 2, from, to, &evs) < 0) pa_log(a, "ical: %s isn't an iCalendar file", ip);
 				free(b);
 			}

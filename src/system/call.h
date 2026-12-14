@@ -24,6 +24,7 @@ typedef struct {
 	const char *voice;    /* one of the Studio's voice ids; NULL: call_defaults' */
 	double speed;         /* 0.5–2; 0: call_defaults' */
 	const char *prompt;   /* the caller's instructions, after the medium's rules (NULL: none) */
+	const char *history;  /* optional JSONL of prior {"role","content"} turns to seed the call (NULL: fresh) */
 	const char *tools;    /* a JSON array of Claude tools (NULL: none) */
 	int can_end;          /* Claude may hang up itself (end_call) */
 	int wave;             /* "wave" lines wanted (the caller shows the voice's glyph) */

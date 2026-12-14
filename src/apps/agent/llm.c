@@ -369,15 +369,15 @@ char *llm_mode_body(char *label, size_t ln) {
 	skills_free(v, n);
 	return body;
 }
-/* Enabled tool sets for a chat with no book (tools_web, tools_cal, tools_views: "off" or on; unset falls back to
- * legacy "tools" key, defaulting to all on). */
+/* Enabled tool sets for a one-off chat with no book (tools_web, tools_views: "off" or on; unset falls back to
+ * legacy "tools" key). Personal Calendar & To-do (AT_CAL) are never enabled in one-off chats. */
 int llm_tool_sets(void) {
-	static const char *const K[3] = {"tools_web", "tools_cal", "tools_views"};
-	static const int BIT[3] = {AT_WEB, AT_CAL, AT_VIEWS};
+	static const char *const K[2] = {"tools_web", "tools_views"};
+	static const int BIT[2] = {AT_WEB, AT_VIEWS};
 	char v[16], o[16];
 	int m = 0;
 	llm_setting("tools", o, sizeof(o));
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 2; i++) {
 		llm_setting(K[i], v, sizeof(v));
 		if (v[0] ? strcmp(v, "off") != 0 : strcmp(o, "off") != 0) m |= BIT[i];
 	}

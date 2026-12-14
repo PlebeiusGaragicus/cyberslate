@@ -332,9 +332,35 @@ void pa_turn_start(PyApp *a, const char *l, const jtok *t) {	int ki = json_get(l
 		turn_say(&one, "err", c ? "Refused: the request must be in the app's data folder" : "Too many answers at once");
 		return;
 	}
+	pa_data(a->id, dd, sizeof(dd));
+	/* Enforce SECRETS/grants/ID "local=1" (never send private app requests to third-party APIs like Claude) */
+	{
+		char gp[800], lv[16] = "";
+		snprintf(gp, sizeof(gp), "%s/grants/%s", secrets_dir(), a->id);
+		if (cfg_get(gp, "local", lv, sizeof(lv)) && !strcmp(lv, "1")) {
+			char head[4096];
+			int hn = (int)read_beneath(dd, req, head, sizeof(head) - 1);
+			if (hn > 0) {
+				head[hn] = 0;
+				const char *mp = strstr(head, "\"model\"");
+				if (mp) {
+					const char *q = strchr(mp + 7, '"');
+					char mid[96] = "";
+					if (q) {
+						size_t ml = strcspn(q + 1, "\"");
+						if (ml < sizeof(mid)) memcpy(mid, q + 1, ml), mid[ml] = 0;
+					}
+					if (mid[0] && llm_is_claude(mid)) {
+						pa_log(a, "turn %ld refused: local-only app requested third-party model %s", one.id, mid);
+						turn_say(&one, "err", "This app runs on your local Studio only");
+						return;
+					}
+				}
+			}
+		}
+	}
 	c->a = a, c->id = one.id, c->gen = one.gen, c->over = 0;
 	c->h.line_max = PA_LINE_MAX;
-	pa_data(a->id, dd, sizeof(dd));
 	/* (ROSSINI_LLM_STREAM_CMD, never as root: a program run in llm-stream's place, with its arguments and its lines:
 	 * the tests' model, and the Mac build asking the Kindle's own models, tools/llm-via-kindle.sh) */
 	const char *via = getuid() ? getenv("ROSSINI_LLM_STREAM_CMD") : NULL;

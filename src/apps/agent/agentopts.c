@@ -127,8 +127,8 @@ void model_card_open(const char *title, const char *note, const char *const *ids
 }
 
 /* ---- the tools ---- */
-const int OPT_SET_BIT[OPT_NSETS] = {AT_WEB, AT_CAL, AT_VIEWS};
-static const char *const SET_LABEL[OPT_NSETS] = {"Web search", "Calendar & Todo", "Generative UI"};
+const int OPT_SET_BIT[OPT_NSETS] = {AT_WEB, AT_VIEWS};
+static const char *const SET_LABEL[OPT_NSETS] = {"Web search", "Generative UI"};
 double tool_chips(double y, int sets, int hot0) {   /* small chips as the modes', black when on */
 	double cx = MARGIN, ch = 46, cg = 10;
 	for (int i = 0; i < OPT_NSETS; i++) {

@@ -37,7 +37,7 @@ def cfg(s, n):
 
 # 1. a mode
 s = slate()
-s.tap(379, 210, 1.2)                     # New chat
+s.tap(555, 330, 1.2)                     # New chat › (Row 2 Right)
 s.tap(346, 555, 1.0)                     # Wikipedia article, one of the six shown (two rows, More › after them)
 check("a mode tapped: the new chat's mode, not the defaults' (#180)", s.logged("bookchat: the mode wiki") and cfg(s, "mode") == "" and cfg(s, "thinking") == "")
 shot(s, "modes-1-chosen")
@@ -51,7 +51,7 @@ check("sent: the message as typed, the mode's paragraph in the instructions",
       r and last_user(r[-1]) == "Photosynthesis" and "This conversation's mode is Wikipedia article" in system(r[-1]))
 time.sleep(2.0)
 s.tap(40, 44, 1.5)                       # ‹ (the Agent's home)
-s.tap(379, 210, 1.2)                     # New chat
+s.tap(555, 330, 1.2)                     # New chat › (Row 2 Right)
 s.tap(300, 946, 1.0); s.type("Tides"); time.sleep(0.4)
 s.tap(622, 520, 3.0)
 r = sent()

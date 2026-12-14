@@ -245,15 +245,31 @@ Screen agent_history_screen = {
 
 
 /* ---- Agent home screen ---------------------------------------------------------------------------------------------
- * Shows a "New chat" card above the latest HM_ROWS chats and a "Recent chats ›" header (which opens History). Leaving
- * a chat with ‹ returns here and files it via ag_archive_chat(); a chat whose turn is still running stays filed and
- * shows "Answering…" with live dots until the turn finishes. ‹ here closes the app. */
-#define HM_Y (HEADER_H + 36)
-#define HM_H 176.0
-#define HM_ROWS 6
+ * Two-tier home: Row 1 has the private local Assistant card alongside a read-only Files button; Row 2 has one-off
+ * Voice chat (1-tap default call) beside New chat › (full settings, books & models); below are the latest HM_ROWS
+ * recent one-off chats and a "Recent chats ›" header (which opens History). Leaving a chat with ‹ returns here and
+ * files it via ag_archive_chat(); a chat whose turn is still running stays filed and shows "Answering…" with live
+ * dots until the turn finishes. ‹ here closes the app. */
+#define HM_Y1 (HEADER_H + 22)
+#define HM_H1 146.0
+#define HM_Y2 (HM_Y1 + HM_H1 + 16)
+#define HM_H2 126.0
+#define HM_ROWS 5
 #define HM_LIST_Y (DH - 14 - HM_ROWS * H_ROW_H - 62)   /* "Recent chats ›": its HM_ROWS rows end at the screen's foot */
-enum { HOT_HM_NEW = 1, HOT_HM_ALL, HOT_HM_LIVE, HOT_HM_ROW0 = 100 };
+enum { HOT_HM_NEW = 1, HOT_HM_ALL, HOT_HM_VOICE, HOT_HM_ASSIST, HOT_HM_FILES, HOT_HM_ROW0 = 100 };
 static char hm_note[160];
+static void assistant_status(char *o, size_t n) {   /* optional 1-line status written by pyapps/assistant (e.g. held session) */
+	char p[700];
+	o[0] = 0;
+	snprintf(p, sizeof(p), "%s/assistant/status.txt", kapps_home);
+	if (read_file(p, o, n) > 0) o[strcspn(o, "\r\n")] = 0;
+}
+static void icon_folder(double cx, double cy, double s, int g) {   /* simple crisp folder glyph for Files */
+	double w = s * 0.92, h = s * 0.68, x = cx - w / 2, y = cy - h / 2 + s * 0.05;
+	round_frame(x, y, w, h, 8, 2.5, g);
+	round_rect(x, y - s * 0.14, w * 0.44, s * 0.18, 5, g);
+	line(x + 10, y + h * 0.42, x + w - 10, y + h * 0.42, 2, g);
+}
 static void home_sync(void) {   /* a chat left: filed away; the list again */
 	ag_paths();
 	ag_load_book_choice();   /* (its book goes into the sidecar) */
@@ -264,20 +280,15 @@ static void home_sync(void) {   /* a chat left: filed away; the list again */
 	}
 	scan_past();
 }
-static void hm_card(int id, double x, double w, const char *label, const char *sub, int primary, int book) {   /* BOOK 2: voice */
-	double y = HM_Y;
-	if (primary) round_rect(x, y, w, HM_H, 22, BLACK);
-	else round_rect(x, y, w, HM_H, 22, WHITE), round_frame(x, y, w, HM_H, 22, 3, BLACK);
+static void hm_card(int id, double x, double y, double w, double h, const char *label, const char *sub, int primary, int kind) {   /* kind: 0 agent, 2 voice */
+	if (primary) round_rect(x, y, w, h, 22, BLACK);
+	else round_rect(x, y, w, h, 22, WHITE), round_frame(x, y, w, h, 22, 3, BLACK);
 	int g = primary ? WHITE : BLACK;
-	if (book == 2) {   /* a voice: five bars, the middle one tallest */
-		static const double H[5] = {22, 46, 68, 46, 22};
-		for (int i = 0; i < 5; i++) round_rect(x + w / 2 - 44 + i * 19, y + 54 - H[i] / 2, 12, H[i], 6, g);
-	} else if (book) icon_kindle(x + w / 2, y + 56, 104, g);   /* (drawn at half the scale of icon_agent for the same S) */
-	else icon_agent(x + w / 2, y + 54, 74, g);
-	int three = w < 260;   /* (three across: the words a little smaller, to their card's edges) */
-	text_box(SEMI, three ? 11 : 13, x + 4, y + 96, w - 8, 44, CENTRE, g, label);
-	text_box(SANS, three ? 8.5 : 9, x + 4, y + 136, w - 8, 30, CENTRE, primary ? LIGHT : DARK, sub);
-	hot(id, x, y, w, HM_H, 22);
+	if (kind == 2) ag_icon_voice_bars(x + w / 2, y + 32, 44, g);
+	else icon_agent(x + w / 2, y + 32, 52, g);
+	text_box(SEMI, 12, x + 8, y + 54, w - 16, 34, CENTRE, g, label);
+	text_box(SANS, 8.5, x + 8, y + 86, w - 16, 26, CENTRE, primary ? LIGHT : DARK, sub);
+	hot(id, x, y, w, h, 22);
 }
 void ag_icon_voice_bars(double cx, double cy, double s, int g) {   /* (the Voice mode card's five bars, small) */
 	static const double H[5] = {0.3, 0.62, 0.92, 0.62, 0.3};
@@ -295,10 +306,30 @@ static void hm_row(int id, double y, const char *title, const char *sub, int boo
 static void home_draw(void) {
 	clear_screen(WHITE);
 	header(ag_chat_title(), NULL, 0);
-	hm_card(HOT_HM_NEW, MARGIN, DW - 2 * MARGIN, "New chat", "Ask, or add what you read", 1, 0);
-	double y = HM_LIST_Y > HM_Y + HM_H + 22 ? HM_LIST_Y : HM_Y + HM_H + 22;
+	double full_w = DW - 2 * MARGIN, gap = 16;
+	/* Row 1: Persistent private Assistant card + read-only Files shortcut */
+	double fw = 138, aw = full_w - fw - gap;
+	char ast[160];
+	assistant_status(ast, sizeof(ast));
+	round_rect(MARGIN, HM_Y1, aw, HM_H1, 22, BLACK);
+	icon_agent(MARGIN + 64, HM_Y1 + HM_H1 / 2, 72, WHITE);
+	text_box(SEMI, 15, MARGIN + 118, HM_Y1 + 28, aw - 134, 46, LEFT, WHITE, "Assistant");
+	text_box(SANS, 9.0, MARGIN + 118, HM_Y1 + 78, aw - 134, 42, LEFT, LIGHT,
+		 ast[0] ? ast : "Private \xc2\xb7 Local \xc2\xb7 Voice-first");
+	hot(HOT_HM_ASSIST, MARGIN, HM_Y1, aw, HM_H1, 22);
+	double fx = MARGIN + aw + gap;
+	round_rect(fx, HM_Y1, fw, HM_H1, 22, WHITE);
+	round_frame(fx, HM_Y1, fw, HM_H1, 22, 3, BLACK);
+	icon_folder(fx + fw / 2, HM_Y1 + 52, 52, BLACK);
+	text_box(SEMI, 10.5, fx + 6, HM_Y1 + 92, fw - 12, 36, CENTRE, BLACK, "Files \xe2\x80\xba");
+	hot(HOT_HM_FILES, fx, HM_Y1, fw, HM_H1, 22);
+	/* Row 2: One-off Oracle — quick default Voice chat + configured New chat › */
+	double hw = (full_w - gap) / 2;
+	hm_card(HOT_HM_VOICE, MARGIN, HM_Y2, hw, HM_H2, "Voice chat", "Quick call \xc2\xb7 Default", 0, 2);
+	hm_card(HOT_HM_NEW, MARGIN + hw + gap, HM_Y2, hw, HM_H2, "New chat \xe2\x80\xba", "Books, models & settings", 0, 0);
+	double y = HM_LIST_Y > HM_Y2 + HM_H2 + 20 ? HM_LIST_Y : HM_Y2 + HM_H2 + 20;
 	if (hm_note[0]) text_wrap(SANS, 9, MARGIN, y + 2, DW - 2 * MARGIN, 2, 0, LEFT, BLACK, hm_note);   /* (in the heading's place while
-		it is shown: no room above it with six rows) */
+		it is shown: no room above it with five rows) */
 	else text_box(SEMI, 12, MARGIN, y, DW - 2 * MARGIN, 56, LEFT, BLACK, "Recent chats \xe2\x80\xba");
 	hline(MARGIN, DW - MARGIN, y + 58, 2, BLACK);
 	hot(HOT_HM_ALL, MARGIN - 14, y, DW - 2 * MARGIN + 28, 58, 14);
@@ -321,6 +352,26 @@ static void home_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	hm_note[0] = 0;
 	if (e->hot == HOT_HM_ALL) { push(&agent_history_screen); return; }
+	if (e->hot == HOT_HM_ASSIST || e->hot == HOT_HM_FILES) {
+		Screen *s = pyapp_screen("assistant");
+		if (s) {
+			logm("bookchat: open assistant (%s)", e->hot == HOT_HM_FILES ? "files" : "session");
+			pyapp_push_at(s, e->hot == HOT_HM_FILES ? "files" : "session");
+		} else {
+			snprintf(hm_note, sizeof(hm_note), "Assistant isn't installed yet.");
+			redraw(RD_FAST);
+		}
+		return;
+	}
+	if (e->hot == HOT_HM_VOICE) {
+		llm_next_reset();
+		ag_archive_chat();
+		unlink(ag_book_file);
+		ag_load_book_choice();
+		logm("bookchat: quick voice chat");
+		agent_call_open();
+		return;
+	}
 	if (e->hot == HOT_HM_NEW) {
 		char bm[640];   /* (a new chat defaults to whole-book mode) */
 		snprintf(bm, sizeof(bm), "%s/config/bookmode", kapps_home), unlink(bm);
@@ -373,9 +424,9 @@ static int web_ix(const char *key, const int *v, int def) {
 		if (abs(v[i] - n) < abs(v[best] - n)) best = i;
 	return best;
 }
-/* default tool sets for a new chat: config/tools_web, tools_cal, tools_views ("off" or on; unset means on). A new
- * chat's Tools chips override only that chat. */
-static const char *const TOOL_K[OPT_NSETS] = {"tools_web", "tools_cal", "tools_views"};
+/* default tool sets for a new one-off chat: config/tools_web, tools_views ("off" or on; unset means on).
+ * Personal Calendar & To-do live exclusively in the private local Assistant, never in one-off chats. */
+static const char *const TOOL_K[OPT_NSETS] = {"tools_web", "tools_views"};
 static int default_tool_on(int i) {
 	char v[16], o[16];
 	llm_default_setting(TOOL_K[i], v, sizeof(v));
@@ -390,8 +441,8 @@ double agent_settings(double y) {
 	y = setting_section(y, "A NEW CHAT");
 	y = setting_row(y, HOT_SET_MODEL, "Default model", m[0] ? m : "Not set up");
 	y = setting_row(y, HOT_SET_MORE, "Chat settings", "Thinking, terse replies");
-	static const char *const TN[OPT_NSETS] = {"Web search", "Calendar & Todo", "Generative UI"},
-			      *const TS[OPT_NSETS] = {"Searches and reads pages", "Reads and adds events and to-dos (asks first)",
+	static const char *const TN[OPT_NSETS] = {"Web search", "Generative UI"},
+			      *const TS[OPT_NSETS] = {"Searches and reads pages",
 						      "Draws charts, tables and cards in its answers"};
 	y = setting_section(y, "TOOLS IN A NEW CHAT");
 	for (int i = 0; i < OPT_NSETS; i++) y = setting_switch(y, HOT_SET_TOOL0 + i, TN[i], TS[i], default_tool_on(i));
