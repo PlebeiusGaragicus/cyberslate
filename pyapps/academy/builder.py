@@ -1257,7 +1257,7 @@ class BuildManager:
                 "system": q["system"],
                 "messages": q["messages"],
                 "max_tokens": q["max_tokens"],
-                "effort": "medium",
+                "effort": q.get("effort") or "medium",
                 "think": True,
                 "cache": True,
             }

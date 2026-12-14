@@ -111,7 +111,7 @@ def drive(gen):
         q = next(gen)
         while True:
             ans = kindle_llm.ask(
-                model, q["system"], q["messages"], q["max_tokens"], effort,
+                model, q["system"], q["messages"], q["max_tokens"], q.get("effort") or effort,
                 say=say, label=q["label"],
             )
             q = gen.send(ans)

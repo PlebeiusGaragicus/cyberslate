@@ -174,11 +174,12 @@ class Blueprint(TypedDict):
     units: "list[UnitPlan]"
 
 
-class Ask(TypedDict):
+class Ask(TypedDict, total=False):
     label: str
     system: str
     messages: list
     max_tokens: int
+    effort: str                       # how hard to think on this pass, when the job says (else the driver's own)
 
 
 class Answer(TypedDict, total=False):
@@ -2533,10 +2534,16 @@ class CompilerJob:
         self.save = save or (lambda key, val: None)
         self.log: "list[dict]" = []
 
+    def effort_of(self, label: str) -> str:
+        """How hard the model should think on the pass LABEL ("": as the driver says)."""
+        return ""
+
     def _ask_checked(self, label: str, system_text: str, first_user: str, max_tokens: int, check):
         conv: "list[dict]" = [{"role": "user", "content": first_user}]
+        eff = self.effort_of(label)
         for rnd in range(self.rounds + 1):
-            a: Answer = yield {"label": label, "system": system_text, "messages": conv, "max_tokens": max_tokens}
+            a: Answer = yield {"label": label, "system": system_text, "messages": conv, "max_tokens": max_tokens,
+                               **({"effort": eff} if eff else {})}
             entry: "dict[str, Any]" = {
                 "step": label, "round": rnd + 1, "s": a.get("s"), "usage": a.get("usage"), "done": a.get("done"),
             }

@@ -38,7 +38,9 @@ RATIOS = (8, 4)                       # 1/8, 1/4 of the book's body
 WPM = 175                             # the voice, words a minute (main.py's minutes())
 LESSON_MIN, LESSON_WORDS, LESSON_MAX = 1750, 2600, 3500   # one sitting: 10, 15, 20 minutes of narration
 OPENING_WORDS = 300                   # bottom lines, cast and recap: said on top of the ratio's words
-GROUP_SRC_MAX = 9500                  # source words read in full by one narration pass
+GROUP_SRC_MAX = 6000                  # source words read in full by one narration pass
+GROUP_WORDS = 1000                    # … and the most it is asked to write (more, and a pass thinks its tokens away)
+NARRATION_TOKENS = 24000
 MENTION_WORDS = 30
 SCRAP_WORDS = 350
 KINDS = ("argument", "history", "fiction")
@@ -47,7 +49,7 @@ STANCES = ("reports", "argues")
 SCORE = {0: 0.0, 1: 0.3, 2: 1.0, 3: 2.0, 4: 3.2, 5: 4.5}   # a weight's share of the words, per word of source
 PIN_UP, PIN_DOWN = 1.8, 0.3
 MAX_NEW_NAMES = 6
-LINE_MAX = 45
+LINE_MAX = 34                         # a bottom line's most words: one plain sentence, to be held in the head
 
 BRIEF_TOKENS = 12000
 CAST_TOKENS = 16000
@@ -71,8 +73,8 @@ KIND_RULES = {
         "lines": "the author's claims, and the reasoning that links one to the next",
         "cast": "the author's own terms, and the few people or works the argument turns on",
         "quotes": "Old or dense prose is hard to follow by ear: quote rarely, and only a sentence that is clear aloud.",
-        "stance": "A claim of the author's is said as the author's (\"%s argues\", \"%s's point is\"). What the book "
-                  "gives as plain fact is stated plainly.",
+        "stance": "A claim of the author's is said as the author's (\"%s argues\", \"%s's point is\") and is `argues`: in "
+                  "a book that makes a case, that is most of it. `reports` is only for what the book gives as plain fact.",
     },
     "history": {
         "lines": "what happened, then what the author argues about it",
@@ -495,8 +497,9 @@ def plan_prompt(book: bm.Book, index: bm.BookIndex, chunks: "list[bm.Chunk]", ca
         "}\n"
         "Rules:\n"
         "- `kind`: argument (a case is made), history (events are told and interpreted), fiction (a story).\n"
-        "- `bottom_lines`: 3 to 5, the whole book's. They are the content itself, spoiled: what happens, what the author "
-        "concludes, why it matters. Never \"the listener will learn\". `stance`: reports (the book gives it as fact) or "
+        "- `bottom_lines`: 3 to 5, the whole book's, each one sentence of at most %d words. They are the content itself, "
+        "spoiled: what happens, what the author concludes, why it matters. Never \"the listener will learn\". "
+        "`stance`: reports (the book gives it as fact) or "
         "argues (it is the author's claim or reading; then the sentence says so, naming the author).\n"
         "- `sections`: every chunk above, once, in order. `weight` is how much of that stretch survives:\n"
         "  5 the book hangs on it · 4 a main support · 3 needed to follow · 2 supporting detail, the gist in a few "
@@ -505,7 +508,7 @@ def plan_prompt(book: bm.Book, index: bm.BookIndex, chunks: "list[bm.Chunk]", ca
         "example after example, or scholarly housekeeping is a 0 or a 1, and `skip` says what it was."
         % (book["title"], book["by"] or "an unknown author", book["year"] or "year unknown", total, ratio,
            total // ratio, minutes_label(max(1, round(total / ratio / WPM))),
-           json.dumps(rows, ensure_ascii=False, indent=0), ratio)
+           json.dumps(rows, ensure_ascii=False, indent=0), LINE_MAX - 6, ratio)
     )
 
 
@@ -528,6 +531,8 @@ def check_lines(lines: Any, valid: "set[str]", scope: "list[str]", words: Words,
         if b.get("stance") not in STANCES:
             faults.append("%s stance must be reports or argues" % where); continue
         low = fold(b["text"])
+        if sur and re.search(r"\b%s(?:'s)?\s+(?:\w+\s+){0,2}(?:argu|claim|contend|point|view|case|thesis|reading|account|holds|insist|maintain|suggest|propos|conclu|think|believ)" % re.escape(sur), low):
+            b["stance"] = "argues"   # (the sentence says it is the author's: the label follows the sentence)
         if b["stance"] == "argues" and not ((sur and sur in low) or any(w in low for w in ARGUES_WORDS)):
             faults.append("%s is the author's claim (argues): the sentence must say so (\"%s argues…\")" % (where, author.split()[-1] if author.strip() else "The author"))
         good, bad = _ids(b.get("from"), valid)
@@ -681,8 +686,8 @@ def cut_lessons(index: bm.BookIndex, chunks: "list[bm.Chunk]", alloc: "dict[str,
 
 
 def cut_groups(index: bm.BookIndex, cids: "list[str]", alloc: "dict[str, int]", passed: "list[str]") -> "list[list[str]]":
-    """A lesson's chunks in runs that one narration pass reads: at most GROUP_SRC_MAX words of source in full
-    (a passed-over chunk is read as its card, and costs nothing)."""
+    """A lesson's chunks in runs that one narration pass reads and writes: at most GROUP_SRC_MAX words of source in
+    full (a passed-over chunk is read as its card, and costs nothing) and about GROUP_WORDS to write."""
     out: "list[list[str]]" = []
     cur: "list[str]" = []
     src, bud = 0, 0
@@ -690,7 +695,8 @@ def cut_groups(index: bm.BookIndex, cids: "list[str]", alloc: "dict[str, int]", 
         c = index.chunk_map[cid]
         full = 0 if cid in passed else c["words"]
         new_ch = bool(cur) and index.chunk_map[cur[-1]]["chapter"] != c["chapter"]
-        if cur and full and (src + full > GROUP_SRC_MAX or (new_ch and bud >= 500 and src + full > GROUP_SRC_MAX // 2)):
+        if cur and full and (src + full > GROUP_SRC_MAX or bud + alloc[cid] > GROUP_WORDS
+                             or (new_ch and bud >= 500 and src + full > GROUP_SRC_MAX // 2)):
             out.append(cur); cur, src, bud = [], 0, 0
         cur.append(cid); src += full; bud += alloc[cid]
     if cur: out.append(cur)
@@ -723,7 +729,7 @@ def build_plan(book: bm.Book, index: bm.BookIndex, weights: dict, ratio: int, pi
             "why_it_matters": "", "enduring_understanding": "", "objectives": [], "prerequisites": [],
             "misconceptions": [], "do_not_introduce": [], "sketch": "",
             "chunks": cids, "words": w, "groups": cut_groups(index, cids, alloc, passed),
-            "sig": _sig(ratio, [(c, int(round(alloc[c] / 50.0)), c in passed) for c in cids]),
+            "sig": _sig(ratio, GROUP_SRC_MAX, GROUP_WORDS, [(c, int(round(alloc[c] / 50.0)), c in passed) for c in cids]),
         })
     short = (short or "").strip() or bm._clean_short_title(book["title"])
     by_ch: "list[dict]" = []
@@ -753,7 +759,8 @@ BRIEF_SYS = (
     "first: before the lesson walks through the text they hear, in a few plain sentences, where it ends up. Those "
     "bottom lines are the content itself, given away: what happens, what the author concludes, why it matters. "
     "They are never a list of topics and never a promise of what the listener will be able to do. Use only the "
-    "Reading Cards you are given. Respond with JSON only, inside one ```json block."
+    "Reading Cards you are given. Decide quickly and write: a few lines of thought, not pages. "
+    "Respond with JSON only, inside one ```json block."
 )
 
 
@@ -803,8 +810,9 @@ def brief_prompt(book: bm.Book, plan: dict, k: int, index: bm.BookIndex, cards: 
         '  "cast": ["names from the cast above that this lesson will use"]\n'
         "}\n"
         "Rules:\n"
-        "- `bottom_lines`: 3 to 5, in the order the text reaches them. For this book they are %s. Each stands by "
-        "itself and is at most %d words. Draw them from the stretches that get the most words.\n"
+        "- `bottom_lines`: 3 to 5, in the order the text reaches them. For this book they are %s. Each is one plain "
+        "sentence with one idea in it, at most %d words, that stands by itself: something a listener can hold in their "
+        "head through the lesson. Draw them from the stretches that get the most words.\n"
         "- `stance`: %s\n"
         "- `cast`: only the names a listener must hold to follow this lesson: at most %d that were not heard before, "
         "plus the heard ones it uses. Everyone else will be called by their role. For this book the cast is %s.\n"
@@ -812,7 +820,7 @@ def brief_prompt(book: bm.Book, plan: dict, k: int, index: bm.BookIndex, cards: 
         % (book["title"], book["by"] or "an unknown author", book["year"] or "year unknown", plan["abstract"],
            k + 1, len(plan["units"]), u["covers"], u["words"], minutes_label(max(1, round(u["words"] / WPM))),
            json.dumps(rows, ensure_ascii=False, indent=0), json.dumps(here[:40], ensure_ascii=False, indent=0),
-           rules["lines"], LINE_MAX, rules["stance"] % (author, author), MAX_NEW_NAMES, rules["cast"])
+           rules["lines"], LINE_MAX - 6, rules["stance"] % (author, author), MAX_NEW_NAMES, rules["cast"])
     )
 
 
@@ -862,7 +870,8 @@ def narration_system() -> str:
         + "\n\n## Your task: one stretch of a lesson\n"
         "You write the spoken body of one stretch of a lesson, from the source paragraphs you are given and nothing "
         "else. The lesson's opening (its bottom lines and cast) and its closing are already written: begin in the "
-        "text, end in the text. A separate pass writes the questions. Respond with JSON only, in one ```json block."
+        "text, end in the text. A separate pass writes the questions. The plan is already made: do not deliberate at "
+        "length, write. Respond with JSON only, in one ```json block."
     )
 
 
@@ -920,7 +929,7 @@ def narration_prompt(book: bm.Book, plan: dict, k: int, j: int, index: bm.BookIn
         "Lesson %d of %d: \"%s\". %s\n\n"
         "The lesson's bottom lines. The listener has just heard them; the body is where each one lands:\n%s\n"
         "This stretch lands: %s.\n\n"
-        "The lesson's cast: the only people and groups you may call by name, spelled exactly so. Anyone else is "
+        "The lesson's cast, spelled exactly so. Its people are the only people you may call by name: anyone else is "
         "called by their role (\"the governor of Cuba\"), never by name:\n%s\n\n"
         "What the listener heard just before this stretch: %s\n\n"
         "The words you have: about %d in all, said and quoted together. Where they go (the plan; keep to it):\n%s\n\n"
@@ -979,7 +988,7 @@ def check_narration(nar: Any, ctx: dict, index: bm.BookIndex, cast: "list[dict]"
     valid = set(ctx["scope"])
     allowed_chunks = {index.para_to_chunk[p] for p in ctx["scope"]}
     allowed = set(ctx["allowed"])
-    others = [e for e in cast if e["kind"] in ("person", "group") and e["name"] not in allowed]
+    others = [e for e in cast if e["kind"] == "person" and e["name"][:1].isupper() and e["name"] not in allowed]   # (people: the names a listener loses)
     seen_ids: "set[str]" = set()
     say_w = q_w = n_q = 0
     over_done: "set[str]" = set()
@@ -1022,9 +1031,8 @@ def check_narration(nar: Any, ctx: dict, index: bm.BookIndex, cast: "list[dict]"
                 w = _wc(txt)
                 if w > bm.SAY_MAX: faults.append("%s has a say step of %d words (at most %d): %r…" % (where, w, bm.SAY_MAX, txt[:50]))
                 faults.extend(spoken_faults(txt, where))
-                low = fold(txt)
                 for e in others:
-                    if re.search(r"(?<![\w])%s(?![\w])" % re.escape(fold(e["name"])), low):
+                    if re.search(r"(?<![\w])%s(?![\w])" % re.escape(e["name"]), txt):
                         faults.append("%s names %s, who is not in this lesson's cast: say %r instead" % (where, e["name"], e["role"]))
                 step: "dict[str, Any]" = {"say": txt}
                 ov = [c for c in (st.get("over") if isinstance(st.get("over"), list) else [st.get("over")]) if c in ctx["over"]]
@@ -1393,7 +1401,8 @@ def apply_patch(part: dict, got: Any, ctx_scope: "list[str]", index: bm.BookInde
 
 OVERVIEW_SYS = (
     "You write the spoken opening of a short course on a book, for one adult listening. Plain, warm, direct: who "
-    "wrote it and when, what kind of book it is, and how this course runs through it. The book's bottom lines are "
+    "wrote it and when, what kind of book it is, and how this course runs through it. The listener hears it and "
+    "holds nothing in their hands. The book's bottom lines are "
     "read out right after you, so do not list them. Spoken English only: no lists, no markdown, no em dashes, no "
     "\"in this course we will\". Use only what you are given. Respond with JSON only, inside one ```json block."
 )
@@ -1407,7 +1416,8 @@ def overview_prompt(book: bm.Book, plan: dict) -> str:
     return (
         "Book: \"%s\" by %s (%s). Kind: %s.\n"
         "The book in short: %s\n"
-        "The course: 1/%d of the book, %d lessons, about %s in all.\n"
+        "The course: the whole book from first chapter to last, condensed to one %s of its length, in %d lessons, "
+        "about %s in all.\n"
         "Lessons:\n```json\n%s\n```\n"
         "Where the time goes, chapter by chapter:\n```json\n%s\n```\n\n"
         "Return JSON:\n"
@@ -1418,7 +1428,8 @@ def overview_prompt(book: bm.Book, plan: dict) -> str:
         'why, and what is passed over quickly"\n'
         "}"
         % (book["title"], book["by"] or "an unknown author", book["year"] or "year unknown", plan["kind"],
-           plan["abstract"], plan["ratio"], len(plan["units"]), minutes_label(plan["minutes"]),
+           plan["abstract"], {4: "quarter", 8: "eighth"}.get(plan["ratio"], "1/%d" % plan["ratio"]), len(plan["units"]),
+           minutes_label(plan["minutes"]),
            json.dumps(rows, ensure_ascii=False, indent=0), json.dumps(chs, ensure_ascii=False, indent=0))
     )
 
@@ -1498,6 +1509,11 @@ class LessonJob(bm.CompilerJob):
         out = cast_stems(cast)
         for m in TOKEN_RE.finditer("%s %s" % (self.book["by"], self.book["title"])): out.add(_stem(m.group(0)))
         return out
+
+    def effort_of(self, label: str) -> str:
+        """Writing to a plan that is already made wants little thought (at more, the Studio's model spends a whole
+        pass's tokens deliberating and never writes); reading, casting, weighing and auditing keep the driver's."""
+        return "low" if any(w in label for w in ("brief", "narration", "pauses", "overview", "patch")) else ""
 
     def card_chunks(self) -> "list[str]":
         """The chunks that get a Reading Card: the body's."""
@@ -1605,7 +1621,7 @@ class LessonJob(bm.CompilerJob):
                 nar = yield from self._ask_soft(
                     "%s narration %d of %d" % (tag, j + 1, len(u["groups"])), narration_system(),
                     narration_prompt(self.book, plan, k, j, self.index, cards, cast, brief, ctx, before),
-                    bm.NARRATION_TOKENS,
+                    NARRATION_TOKENS,
                     lambda x, ctx=ctx, j=j: check_narration(x, ctx, self.index, cast, self.words, known, "s%d" % (j + 1)),
                 )
                 if nar is None: return None
