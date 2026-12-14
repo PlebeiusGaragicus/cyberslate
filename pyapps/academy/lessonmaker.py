@@ -1097,7 +1097,16 @@ def lesson_script(parts: "list[dict]") -> str:
     return "\n".join(out)
 
 
-def pause_prompt(brief: dict, parts: "list[dict]") -> str:
+def pause_prompt(brief: dict, parts: "list[dict]", found: "list[dict] | None" = None) -> str:
+    """FOUND: what an editor found wrong with a first set of pauses, when they are written again."""
+    again = ""
+    if found:
+        again = ("\n\nAn editor read a first set of pauses for this lesson and found these defects. Write the pauses again "
+                 "without them:\n- " + "\n- ".join("(after %s) %s Fix: %s" % (x.get("where", "?"), x.get("problem", ""), x.get("fix", "")) for x in found))
+    return _pause_prompt(brief, parts) + again
+
+
+def _pause_prompt(brief: dict, parts: "list[dict]") -> str:
     n = 2 if sum(_wc(s.get("say") or s.get("quote") or "") for p in parts for s in p["flow"]) < 1400 else 3
     return (
         "Lesson: \"%s\". %s\n"
@@ -1335,8 +1344,10 @@ def audit_prompt(art: dict, index: bm.BookIndex, plan: dict, k: int) -> str:
         "Source paragraphs:\n<source>\n%s\n</source>\n\n"
         "The lesson's bottom lines:\n%s\n\n"
         "The lesson's body:\n```json\n%s\n```\n\n"
-        'Return JSON only: {"issues": [{"where": "part id", "problem": "the defect", "fix": "the smallest fix"}]}\n'
-        "At most 6, the ones that matter; [] if it is sound."
+        'Return JSON only: {"issues": [{"where": "the part\'s id, exactly as given and nothing more", "what": "say|plain|pause", '
+        '"problem": "the defect", "fix": "the smallest fix"}]}\n'
+        "`what`: say (the narration), plain (a quotation's restatement), or pause (a question, its answer, hint or "
+        "look_for). At most 6, the ones that matter; [] if it is sound."
         % (index.render_chunks(full),
            "\n".join("%d. %s [%s]" % (n, b["text"], b["stance"]) for n, b in enumerate(art["bottom_lines"], 1)),
            json.dumps(body, ensure_ascii=False, indent=0))
@@ -1652,16 +1663,28 @@ class LessonJob(bm.CompilerJob):
             aud = yield from self._ask_checked("%s audit %d" % (tag, rv), AUDIT_SYS, audit_prompt(art, self.index, plan, k),
                                                bm.AUDIT_TOKENS, bm.check_audit)
             if not aud: break
-            ids = {p["id"] for p in body}
+            ids = sorted((p["id"] for p in body), key=len, reverse=True)
             issues = [x for x in aud["issues"] if isinstance(x, dict) and isinstance(x.get("problem"), str)][:6]
             self.save(self._key(plan, k, "audit-%d" % rv), aud)
             self.note("%s audit %d: %d issues" % (tag, rv, len(issues)))
-            for iss in issues: self.note("    (%s) %s" % (iss.get("where", "?"), iss.get("problem", "")[:180]))
-            todo = [pid for pid in dict.fromkeys(str(x.get("where", "")) for x in issues) if pid in ids]
-            if not todo: break
+            for iss in issues:
+                self.note("    (%s) %s" % (iss.get("where", "?"), iss.get("problem", "")[:180]))
+                w = str(iss.get("where", "")).strip()   # (an editor adds to the id it was given: "s2-the-move, flow 4")
+                iss["where"] = next((pid for pid in ids if w == pid or w.startswith(pid)), w)
+                if iss.get("what") not in ("say", "plain", "pause"):
+                    iss["what"] = "pause" if re.search(r"\b(?:pause|check|apply|hint|think|answer|look_for|question)\b", w[len(iss["where"]):], re.I) else "say"
+            asked = [x for x in issues if x["what"] == "pause" and x["where"] in ids]
+            todo = [pid for pid in dict.fromkeys(x["where"] for x in issues if x["what"] != "pause") if pid in ids]
+            if not todo and not asked: break
+            if asked:   # (a pause is not patched: the pauses are written again, told what was wrong)
+                again = yield from self._ask_checked("%s pauses again" % tag, PAUSE_SYS, pause_prompt(brief, body, asked), PAUSE_TOKENS,
+                                                     lambda x: check_pauses(x, brief, body))
+                if again is not None:
+                    pauses = again
+                    self.save(self._key(plan, k, "pauses"), pauses)
             for pid in todo:
                 at = next(i for i, p in enumerate(body) if p["id"] == pid)
-                mine = [x for x in issues if x.get("where") == pid]
+                mine = [x for x in issues if x.get("where") == pid and x["what"] != "pause"]
                 got = yield from self._ask_checked(
                     "%s patch %s" % (tag, pid), AUDIT_SYS, patch_prompt(body[at], mine), bm.PATCH_TOKENS,
                     lambda x, at=at: apply_patch(body[at], x, scope, self.index, cast, self.words, known)[1],

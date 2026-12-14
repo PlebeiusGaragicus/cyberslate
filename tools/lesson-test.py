@@ -171,7 +171,11 @@ def main() -> None:
         ]},
     ]
 
+    again_prompt: "list[str]" = []
+    pauses_ans: dict = {}
+
     def answer(q: bm.Ask) -> bm.Answer:
+        nonlocal pauses_ans
         label = q["label"]
         calls.append(label)
         tries[label] = tries.get(label, 0) + (0 if len(q["messages"]) > 1 else 1)
@@ -212,7 +216,7 @@ def main() -> None:
             else:
                 ans = {"parts": good_parts}
         elif label == "lesson 01 pauses":
-            ans = {"pauses": [
+            ans = pauses_ans = {"pauses": [
                 {"after": "s1-the-causeway", "kind": "check", "line": 1, "think": "What do the earliest letters say happened on the causeway?",
                  "answer": "They describe a welcome with speeches and gifts. None of them describes a surrender.",
                  "look_for": "A welcome, speeches, gifts; no surrender in the earliest letters.", "misconceptions": ["The emperor gave up his empire at once."],
@@ -224,7 +228,13 @@ def main() -> None:
                               "look_for": "Three stages.", "misconceptions": []} for k in range(1, 5)],
                 "retrieval": [{"line": k, "part": "s1-the-causeway", "prompt": "Recall point %d." % k, "answer": lines[k - 1]["text"]} for k in (1, 2, 3)]}
         elif label == "lesson 01 audit 1":
-            ans = {"issues": [{"where": "s1-the-invention", "problem": "Says two centuries on without saying for whom.", "fix": "Say the paintings were made for the kings of Spain."}]}
+            ans = {"issues": [   # (as a real editor answers: more than the id in `where`, and a pause among the parts)
+                {"where": "s1-the-invention, flow 1 (%s)" % P[c3][0], "problem": "Says two centuries on without saying for whom.", "fix": "Say the paintings were made for the kings of Spain."},
+                {"where": "s1-the-causeway, check hint", "problem": "The hint gives the answer away.", "fix": "Point at the day, not at the gifts."}]}
+        elif label == "lesson 01 pauses again":
+            again_prompt.append(q["messages"][0]["content"])
+            ans = json.loads(json.dumps(pauses_ans))
+            ans["pauses"][0]["hint"] = "Think of the day on the causeway."
         elif label.startswith("lesson 01 patch"):
             ans = {"steps": [{"say": "This is the second point. Reyes argues that the surrender was built in three stages: the second letter of Cortés, the histories of his chaplain, and the paintings made for the kings of Spain two centuries on. What the lords of Tenochtitlan remembered was different: Montezuma received a guest and held him where he could be watched.", "from": [P[c3][0]]}]}
         elif label == "book overview":
@@ -284,7 +294,9 @@ def main() -> None:
     check("a passed-over stretch is named, with where it is", body[3]["over"]["from"] == P[c2][0] and body[3]["over"]["to"] == P[c2][-1] and body[3]["over"]["title"].startswith("Chapter 2"), str(body[3]))
     check("a quotation keeps its reason and its paragraph", body[1]["quote"].startswith("Nothing in the earliest letters") and body[1]["why"] == "better" and body[1]["para_id"] == P[c1][2])
     check("a pause follows its part, with the answer to say", body[-1]["kind"] == "check" and body[-1]["answer"].startswith("They describe a welcome") and body[-1]["objective"] == "b1")
-    check("the audit's fix is in", "for the kings of Spain" in art["parts"][3]["flow"][0]["say"])
+    check("the audit's fix is in, though the editor wrote more than the part's id", "for the kings of Spain" in art["parts"][3]["flow"][0]["say"])
+    check("a pause the editor faulted is written again, told what was wrong", again_prompt and "The hint gives the answer away" in again_prompt[0]
+          and body[-1]["hint"] == "Think of the day on the causeway.", str(body[-1]))
     check("the bottom lines are the lesson's objectives, and the oral exam's", [o["id"] for o in art["objectives"]] == ["b1", "b2", "b3"] and len(art["socrates"]) == 4
           and art["socrates"][0]["objective"] == "b2" and not art["socrates"][0]["ask"].startswith("1."))
     check("the artifact says what it is", art["style"] == "lesson" and art["ratio"] == 4 and art["made"]["pipeline"] == "lesson-v1" and art["made"]["paras"] == len(ix.para_order)
