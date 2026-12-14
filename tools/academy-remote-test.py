@@ -196,6 +196,7 @@ def main():
             with lock:
                 if p == "/academy/jobs":
                     state["uploaded_bytes"] = len(body)
+                    state["upload_qs"] = {k: v[0] for k, v in qs.items()}
                     state["events"].append("POST /jobs")
                     jid = "job2222222222222"
                     j = {
@@ -204,6 +205,8 @@ def main():
                         "title": (qs.get("title") or ["On Liberty"])[0],
                         "author": "John Stuart Mill",
                         "kind": "book",
+                        "style": (qs.get("style") or ["course"])[0],
+                        "ratio": int((qs.get("ratio") or ["0"])[0] or 0),
                         "mode": "understand",
                         "status": "cards",
                         "note": "Reading chunk 1 of 3 (ch1)…",
@@ -329,7 +332,7 @@ def main():
         s.wait(0.4)
 
         # 4. Tap "Build a lesson" button on Home (x=200, y=129) -> Select a book -> tap on-liberty.md (y=315)
-        #    -> StylePickScreen ("Choose what to build") -> tap "Build CliffNotes" (y=600)
+        #    -> StylePickScreen ("Choose what to make") -> tap Lessons' 1/8 (the left of its two ratio buttons)
         s.tap(200, 129)
         s.wait(0.3)
         if shot_dir:
@@ -338,9 +341,11 @@ def main():
         s.wait(0.3)
         if shot_dir:
             s.shot(os.path.join(shot_dir, "02c-pick-style.png"))
-        s.tap(380, 600)
+        s.tap(210, 460)
         check("3a uploaded book via POST /jobs", wait_for(lambda: any(e.startswith("POST /jobs") for e in state["events"])), state["events"])
         check("3b uploaded full book bytes", state["uploaded_bytes"] >= len(SAMPLE_BOOK_MD) - 5, state["uploaded_bytes"])
+        uq = state.get("upload_qs") or {}
+        check("3c asked for lessons at 1/8, made whole", (uq.get("style"), uq.get("ratio"), uq.get("auto_build")) == ("lesson", "8", "all"), uq)
         s.wait(0.5)
         if shot_dir:
             s.shot(os.path.join(shot_dir, "03-build-running-on-studio.png"))
