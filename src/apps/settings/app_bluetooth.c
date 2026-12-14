@@ -49,13 +49,19 @@ void icon_bluetooth(double cx, double cy, double s, int g) {
 
 /* ---- the state -------------------------------------------------------------------------------------------------- */
 #define MAXDEV 8
-typedef struct { char addr[20], name[64]; int connected, cod, hid; } BtDev;   /* (cod: its class, 0 not known; hid: the HID service) */
+typedef struct { char addr[20], name[64]; int connected, cod, hid, slot, pin_slot, batt, chg; } BtDev;
 static int st = -1;           /* BTstate; -1 not known yet */
 static char cname[64];        /* BTconnectedDevName */
 static BtDev dev[MAXDEV];
-static int ndev = -1;         /* -1: not read yet (the cache, then btfd) */
-static BtDev found[MAXDEV];    /* found by a search, not paired */
+static int ndev = -1;         /* -1: not read yet (the cache, then btfd/btd) */
+static BtDev found[MAXDEV];   /* found by a search, not paired */
 static int nfound;
+static BtdSlot btd_sl[2];     /* rossini-btd live slot #1 and #2 state */
+static int btd_route = 3;     /* 1=slot1, 2=slot2, 3=both */
+static int btd_sco = 0;       /* active SCO mic slot (0/1/2) */
+static int btd_nconn = 0;     /* connected audio headsets */
+static int btd_pin = -1;      /* active SSP keyboard passkey (-1 none) */
+static int use_btd(void) { return !getenv("BT_POLL") && btd_active(); }
 static double scan_at;        /* a search started then (0: none) */
 enum { PK_NONE, PK_CHOOSE, PK_AUDIO, PK_KBD };
 static int pk;                /* pairing view: none, choose type, audio, or keyboard */
@@ -134,10 +140,13 @@ static int quoted(const char *l, const char *key, char *out, size_t n) {   /* `k
 	return 1;
 }
 static int look(void) {   /* everything drawn from the state, as one number (a change: redraw) */
-	unsigned h = (unsigned)(st + 2) * 7 + (unsigned)(want + 2) * 131 + (acting[0] ? 977 : 0);
+	unsigned h = (unsigned)(st + 2) * 7 + (unsigned)(want + 2) * 131 + (acting[0] ? 977 : 0) +
+		     (unsigned)btd_route * 29 + (unsigned)btd_nconn * 43 + (unsigned)btd_sco * 17 +
+		     (unsigned)(btd_pin + 2) * 19;
 	for (const char *p = cname; *p; p++) h = h * 31 + (unsigned char)*p;
 	for (int i = 0; i < ndev; i++) {
-		h = h * 17 + (unsigned)dev[i].connected;
+		h = h * 17 + (unsigned)dev[i].connected + (unsigned)dev[i].slot * 5 + (unsigned)dev[i].pin_slot * 11 +
+		    (unsigned)(dev[i].batt + 2) * 3;
 		for (const char *p = dev[i].addr; *p; p++) h = h * 31 + (unsigned char)*p;
 	}
 	return (int)(h & 0x7fffffff);
@@ -209,8 +218,153 @@ static void got(int status, const char *out, void *ctx) {
 		if (done) acting[0] = 0;
 	}
 }
-void bt_tick(int every_ms) {   /* ask btfd if it's time (every second while something tapped is under way) */
+static void btd_refresh(void) {
+	char d[4096];
+	if (btd_dump(d, sizeof(d)) != 0) return;
+	BtDev nd[MAXDEV], fd[MAXDEV];
+	int nn = 0, nf = 0, s = -1, route = 3, sco = 0, pin_code = -1;
+	BtdSlot sl[2];
+	memset(sl, 0, sizeof(sl));
+	sl[0].vol = sl[0].batt = -1;
+	sl[1].vol = sl[1].batt = -1;
+
+	for (char *sv, *l = strtok_r(d, "\n", &sv); l; l = strtok_r(NULL, "\n", &sv)) {
+		if (l[0] == 'S' && l[1] == ' ') s = atoi(l + 2);
+		else if (l[0] == 'D' && l[1] == ' ') route = !strcmp(l + 2, "1") ? 1 : !strcmp(l + 2, "2") ? 2 : 3;
+		else if (l[0] == 'M' && l[1] == ' ') sco = atoi(l + 2);
+		else if (l[0] == 'K' && l[1] == ' ') {
+			char pa[24] = "";
+			int pv = -1;
+			if (sscanf(l + 2, "%23s %d", pa, &pv) == 2 && (!pairing[0] || !strcasecmp(pa, pairing))) pin_code = pv;
+		} else if (l[0] == 'L' && l[1] == ' ') {
+			int sid = 0, conn = 0, a2dp = 0, hfp = 0, vol = -1, batt = -1, chg = 0, off = 0;
+			char addr[24] = "", pin[24] = "";
+			if (sscanf(l + 2, "%d %23s %d %d %d %d %d %d %23s %n",
+				   &sid, addr, &conn, &a2dp, &hfp, &vol, &batt, &chg, pin, &off) >= 9 &&
+			    (sid == 1 || sid == 2)) {
+				BtdSlot *sp = &sl[sid - 1];
+				sp->connected = conn > 0;
+				sp->a2dp = a2dp > 0;
+				sp->hfp = hfp > 0;
+				sp->vol = vol;
+				sp->batt = batt;
+				sp->chg = chg > 0;
+				if (strcmp(addr, "-") != 0) snprintf(sp->addr, sizeof(sp->addr), "%s", addr);
+				if (strcmp(pin, "-") != 0) snprintf(sp->pin, sizeof(sp->pin), "%s", pin);
+				if (off > 0 && strcmp(l + 2 + off, "-") != 0)
+					snprintf(sp->name, sizeof(sp->name), "%s", l + 2 + off);
+			}
+		} else if (l[0] == 'P' && l[1] == ' ' && nn < MAXDEV) {
+			char addr[24] = "";
+			unsigned cod = 0;
+			int conn = 0, sid = 0, hid = 0, off = 0;
+			if (sscanf(l + 2, "%23s %d %d %x %d %n", addr, &conn, &sid, &cod, &hid, &off) >= 5 && addr_ok(addr)) {
+				BtDev *p = &nd[nn++];
+				memset(p, 0, sizeof(*p));
+				snprintf(p->addr, sizeof(p->addr), "%s", addr);
+				p->connected = conn > 0;
+				p->slot = (sid == 1 || sid == 2) ? sid : 0;
+				p->cod = (int)cod;
+				p->hid = hid > 0;
+				p->batt = -1;
+				if (off > 0 && strcmp(l + 2 + off, "-") != 0)
+					snprintf(p->name, sizeof(p->name), "%s", l + 2 + off);
+			}
+		} else if (l[0] == 'F' && l[1] == ' ' && nf < MAXDEV) {
+			char addr[24] = "";
+			int rssi = -127, off = 0;
+			unsigned cod = 0;
+			if (sscanf(l + 2, "%23s %d %x %n", addr, &rssi, &cod, &off) >= 3 && addr_ok(addr)) {
+				int known = 0;
+				for (int k = 0; k < nn; k++) if (!strcasecmp(nd[k].addr, addr)) { known = 1; break; }
+				if (!known) {
+					BtDev *f = &fd[nf++];
+					memset(f, 0, sizeof(*f));
+					snprintf(f->addr, sizeof(f->addr), "%s", addr);
+					f->cod = (int)cod;
+					f->batt = -1;
+					if (off > 0 && strcmp(l + 2 + off, "-") != 0)
+						snprintf(f->name, sizeof(f->name), "%s", l + 2 + off);
+				}
+			}
+		}
+	}
+	if (s < 0) return;
+
+	memcpy(btd_sl, sl, sizeof(sl));
+	btd_route = route;
+	btd_sco = sco;
+	btd_pin = pin_code;
+	btd_nconn = (sl[0].connected ? 1 : 0) + (sl[1].connected ? 1 : 0);
+
+	/* Attach per-slot pin, battery, and charging to paired device rows */
+	for (int i = 0; i < nn; i++) {
+		for (int k = 0; k < 2; k++) {
+			if (sl[k].pin[0] && !strcasecmp(sl[k].pin, nd[i].addr)) nd[i].pin_slot = k + 1;
+			if (sl[k].connected && sl[k].addr[0] && !strcasecmp(sl[k].addr, nd[i].addr)) {
+				nd[i].slot = k + 1;
+				nd[i].batt = sl[k].batt;
+				nd[i].chg = sl[k].chg;
+			}
+		}
+	}
+
+	if (btd_nconn >= 2)
+		snprintf(cname, sizeof(cname), "%s + %s", sl[0].name[0] ? sl[0].name : "#1", sl[1].name[0] ? sl[1].name : "#2");
+	else if (sl[0].connected)
+		snprintf(cname, sizeof(cname), "%s", sl[0].name[0] ? sl[0].name : sl[0].addr);
+	else if (sl[1].connected)
+		snprintf(cname, sizeof(cname), "%s", sl[1].name[0] ? sl[1].name : sl[1].addr);
+	else
+		cname[0] = 0;
+
+	st = s;
+	answered_at = now_ms();
+	nfound = nf;
+	if (nf > 0) memcpy(found, fd, sizeof(BtDev) * (size_t)nf);
+	int same = nn == ndev;
+	for (int i = 0; same && i < nn; i++) same = !strcmp(nd[i].addr, dev[i].addr) && !strcmp(nd[i].name, dev[i].name);
+	memcpy(dev, nd, sizeof(BtDev) * (size_t)nn);
+	ndev = nn;
+	if (!same) cache_save();
+
+	for (int i = 0; i < nn; i++)
+		if (nd[i].connected && !nd[i].hid && addr_ok(nd[i].addr)) {
+			char p[600], b[32] = "";
+			last_path(p, sizeof(p));
+			read_file(p, b, sizeof(b));
+			b[strcspn(b, "\n")] = 0;
+			if (strcmp(b, nd[i].addr)) snprintf(b, sizeof(b), "%s\n", nd[i].addr), write_file(p, b);
+			break;
+		}
+
+	if (want >= 0 && ((want == 1) == (st > 0) || now_ms() - want_at > WAIT_MS)) want = -1;
+	if (pairing[0]) {
+		int paired_now = 0, conn_now = 0;
+		for (int i = 0; i < ndev; i++)
+			if (!strcasecmp(dev[i].addr, pairing)) { paired_now = 1; conn_now = dev[i].connected; break; }
+		if (conn_now || now_ms() - pairing_at > PAIR_MS) {
+			pairing[0] = 0, pairing_name[0] = 0;
+			if (paired_now) pk = PK_NONE, scan_at = 0, nfound = 0;
+		}
+	}
+	if (acting[0]) {
+		int done = now_ms() - acting_at > WAIT_MS;
+		for (int i = 0; i < ndev; i++)
+			if (!strcasecmp(dev[i].addr, acting) && dev[i].connected == acting_conn) done = 1;
+		if (done) acting[0] = 0;
+	}
+}
+void bt_tick(int every_ms) {   /* ask btd/btfd if it's time (every second while something tapped is under way) */
 	if (ndev < 0) cache_load();
+	if (use_btd()) {
+		int scanning = scan_at > 0 && now_ms() - scan_at < SCAN_MS + 5000;
+		if (want >= 0 || acting[0] || pairing[0] || scanning) every_ms = 500;
+		if (now_ms() - asked_at < every_ms - 100) return;
+		asked_at = now_ms();
+		btd_refresh();
+		return;
+	}
 	if (busy) return;
 	int scanning = scan_at > 0 && now_ms() - scan_at < SCAN_MS + 5000;
 	if (want >= 0 || acting[0] || pairing[0] || scanning || kpair[0]) every_ms = 1000;
@@ -224,11 +378,21 @@ int bt_events;
 void bt_changed(int v) {
 	if (v >= 0 && v <= 2 && v != st) logm("bluetooth: btfd says %s (it was %d)", v == 2 ? "connected" : v == 1 ? "on" : "off", st);
 	int was = st;
-	if (v >= 0 && v <= 2) st = v;
+	if (v >= 0 && v <= 2) {
+		st = v;
+		if (want >= 0 && (want == 1) == (st > 0)) want = -1;
+	}
 	asked_at = 0;
 	if (was > 0 && st == 0) headset_event(1);   /* (Bluetooth off: the headset is gone with it, says no event of its own) */
 }
 int bt_state(void) { return want == 1 && st < 1 ? 3 : want == 0 && st > 0 ? 4 : st; }   /* 3 turning on, 4 turning off */
+int bt_connected_count(void) {
+	if (getenv("KAPPS_HEADSET2") && getenv("KAPPS_HEADSET2")[0]) return 2;
+	if (use_btd()) return btd_nconn;
+	int n = 0;
+	for (int i = 0; i < ndev; i++) if (dev[i].connected && !dev[i].hid) n++;
+	return n;
+}
 const char *bt_name(void) { return st == 2 ? cname : ""; }
 int bt_look(void) { return look(); }
 /* Connect $a (an address; $P is btfd) in a shell. Bonding connects A2DP via Bluedroid's connect_all_profiles; sending
@@ -288,6 +452,14 @@ void bt_connect_last(void) {   /* Bluetooth on if it's off (its last headphones 
 	if (!addr_ok(a)) return;
 	if (bt_mode_held()) { logm("bluetooth: connect %s asked: %s holds Bluetooth off", name, bt_mode_held()); return; }
 	logm("bluetooth: connect %s for Listen", name);
+	if (use_btd()) {
+		char cmd[64];
+		btd_cmd("on", NULL, 0);
+		snprintf(cmd, sizeof(cmd), "connect %s", a);
+		btd_cmd(cmd, NULL, 0);
+		asked_at = 0;
+		return;
+	}
 	char c[2400];
 	snprintf(c, sizeof(c),
 		 "a=%s; P=com.lab126.btfd; " WATCH_START_SH
@@ -301,14 +473,16 @@ void bt_connect_last(void) {   /* Bluetooth on if it's off (its last headphones 
 static void bt_switch(int on) {
 	if (on && bt_mode_held()) { logm("bluetooth: on asked: %s holds it off", bt_mode_held()); return; }
 	logm("bluetooth: %s", on ? "on" : "off");
-	lipc_set_str_bg("com.lab126.btfd", "BTenable", on ? "1:6" : "0:6");
+	if (use_btd()) btd_cmd(on ? "on" : "off", NULL, 0);
+	else lipc_set_str_bg("com.lab126.btfd", "BTenable", on ? "1:6" : "0:6");
 	want = on, want_at = now_ms(), asked_at = 0;
 }
 void bt_set(int on) { bt_switch(on); }
 static void bt_scan(void) {   /* three rounds of discovery (each ~10 s) */
 	logm("bluetooth: searching");
-	run_bg("echo $$ > /tmp/rossini-btscan.pid; for i in 1 2 3; do lipc-set-prop com.lab126.btfd DiscoverA2DP 1; sleep 12; done; "
-	       "rm -f /tmp/rossini-btscan.pid");
+	if (use_btd()) btd_cmd("scan 15", NULL, 0);
+	else run_bg("echo $$ > /tmp/rossini-btscan.pid; for i in 1 2 3; do lipc-set-prop com.lab126.btfd DiscoverA2DP 1; sleep 12; done; "
+		    "rm -f /tmp/rossini-btscan.pid");
 	scan_at = now_ms(), nfound = 0, asked_at = 0;
 }
 static char pair_said_name[64];
@@ -360,10 +534,16 @@ static void bt_pair(int i) {
 	if (!addr_ok(found[i].addr)) return;
 	const char *nm = found[i].name[0] ? found[i].name : found[i].addr;
 	logm("bluetooth: pair %s (%s)", nm, found[i].addr);
-	char c[2800];
-	snprintf(c, sizeof(c), PAIR_CMD, found[i].addr);
-	snprintf(pair_said_name, sizeof(pair_said_name), "%s", nm);
-	if (spawn(c, pair_said, NULL) < 0) logm("bluetooth: pair %s: not started", nm);
+	if (use_btd()) {
+		char cmd[64];
+		snprintf(cmd, sizeof(cmd), "pair %s", found[i].addr);
+		btd_cmd(cmd, NULL, 0);
+	} else {
+		char c[2800];
+		snprintf(c, sizeof(c), PAIR_CMD, found[i].addr);
+		snprintf(pair_said_name, sizeof(pair_said_name), "%s", nm);
+		if (spawn(c, pair_said, NULL) < 0) logm("bluetooth: pair %s: not started", nm);
+	}
 	snprintf(pairing, sizeof(pairing), "%s", found[i].addr);
 	snprintf(pairing_name, sizeof(pairing_name), "%s", nm);
 	scan_at = 0, pairing_at = now_ms(), asked_at = 0;
@@ -372,7 +552,12 @@ static int is_keyboard(int cod) { return ((cod >> 8) & 0x1f) == 5 && (cod & 0x40
 static int dev_keyboard(const BtDev *d) { return is_keyboard(d->cod) || d->hid; }
 static void bt_connect(int i, int conn) {
 	logm("bluetooth: %s %s", conn ? "connect" : "disconnect", dev[i].name);
-	if (dev_keyboard(&dev[i]) && addr_ok(dev[i].addr)) {   /* (btfd's are A2DP only: rossini-bt asks btmanagerd's HID host) */
+	if (use_btd() && addr_ok(dev[i].addr)) {
+		char cmd[64];
+		if (conn && dev[i].pin_slot > 0) snprintf(cmd, sizeof(cmd), "connect %s %d", dev[i].addr, dev[i].pin_slot);
+		else snprintf(cmd, sizeof(cmd), "%s %s", conn ? "connect" : "disconnect", dev[i].addr);
+		btd_cmd(cmd, NULL, 0);
+	} else if (dev_keyboard(&dev[i]) && addr_ok(dev[i].addr)) {   /* (btfd's are A2DP only: rossini-bt asks btmanagerd's HID host) */
 		char c[700];
 		snprintf(c, sizeof(c), "%s/bin/rossini-bt hid-%s %s > /dev/null 2>> %s/logs/bt-keyboard.txt", kapps_dir,
 			 conn ? "connect" : "disconnect", dev[i].addr, kapps_home);
@@ -389,7 +574,13 @@ static void bt_connect(int i, int conn) {
 static int forget_idx = -1;   /* the ✕ tapped on this paired device: "Forget this device?" is up */
 static void bt_forget(int i) {
 	logm("bluetooth: forget %s (%s)", dev[i].name, dev[i].addr);
-	lipc_set_str_bg("com.lab126.btfd", "Unbond", dev[i].addr);
+	if (use_btd() && addr_ok(dev[i].addr)) {
+		char cmd[64];
+		snprintf(cmd, sizeof(cmd), "forget %s", dev[i].addr);
+		btd_cmd(cmd, NULL, 0);
+	} else {
+		lipc_set_str_bg("com.lab126.btfd", "Unbond", dev[i].addr);
+	}
 	memmove(&dev[i], &dev[i + 1], sizeof(BtDev) * (size_t)(ndev - i - 1)), ndev--;   /* (gone from ours now, and from the
 		cache: btfd's list says so too at the next poll; while it's off, the cache was all that kept it) */
 	cache_save();
@@ -557,23 +748,28 @@ static int kbd_look(void) {
 }
 
 static void bt_leave_scan(void) {
+	if (use_btd()) { btd_cmd("scan-stop", NULL, 0); return; }
 	run_bg("[ -f /tmp/rossini-btscan.pid ] && kill $(cat /tmp/rossini-btscan.pid) 2>/dev/null; rm -f /tmp/rossini-btscan.pid; "
 	       "lipc-set-prop com.lab126.btfd DiscoverA2DP 0");
 }
 
 /* ---- the screen ------------------------------------------------------------------------------------------------
- * Bluetooth switch, status line, PAIRED DEVICES (with Connect/Disconnect and Forget ✕), and PAIR A DEVICE (which
- * switches the lower area to device type picker, NEW HEADPHONES, or NEW KEYBOARD). No footer notes so they never
- * collide with the device list. */
+ * Compact top status card with radio switch, optional dual-headset Audio route/Swap bar when 2 headsets are connected,
+ * PAIRED header with "+ Pair" at top right, and tightened paired rows with #1/#2 slot pills, Connect/Disconnect, and ✕. */
 enum { HOT_SWITCH = 1, HOT_SCAN, HOT_PAIRDEV, HOT_PK_AUDIO, HOT_PK_KBD, HOT_PK_CANCEL, HOT_KSEARCH, HOT_KDONE,
-       HOT_FORGET_YES, HOT_FORGET_NO, HOT_DEV0 = 100, HOT_DISC0 = 200, HOT_KFOUND0 = 300, HOT_FORGET0 = 400 };
-#define FORGET_W 64.0   /* a paired row's ✕, right of its Connect / Disconnect */
-#define ROW_BTNS (196 + FORGET_W + 24)
-/* PAIR A DEVICE: Pair a device → what kind (headphones or a speaker: btfd's discovery; a keyboard: bt-keyboard.sh) */
-int bt_keyboards = 1;   /* (rossini.h) 0: Pair a device goes straight to headphones and speakers */
-#define SW_Y (HEADER_H + 40)
-#define SW_H 96.0
-#define ROW_H 112.0
+       HOT_FORGET_YES, HOT_FORGET_NO, HOT_ROUTE_BOTH, HOT_ROUTE_1, HOT_ROUTE_2, HOT_SWAP,
+       HOT_DEV0 = 100, HOT_DISC0 = 200, HOT_KFOUND0 = 300, HOT_FORGET0 = 400, HOT_PIN0 = 500 };
+#define FORGET_W 56.0   /* a paired row's ✕, right of its Connect / Disconnect */
+#define BTN_W 184.0
+#define BTN_H 56.0
+#define ROW_BTNS (BTN_W + FORGET_W + 20)
+/* + Pair: what kind (headphones or a speaker: audio discovery; a keyboard: keyboard pairing) */
+int bt_keyboards = 1;   /* (rossini.h) 0: + Pair goes straight to headphones and speakers */
+#define CARD_Y (HEADER_H + 12)
+#define CARD_H 114.0
+#define SEC_Y (CARD_Y + CARD_H + 14)
+#define SEC_H 68.0
+#define ROW_H 92.0
 static int shown = -1;   /* the look last drawn */
 static int scanning(void) { return scan_at > 0 && now_ms() - scan_at < SCAN_MS; }
 static int full_look(void) {
@@ -589,15 +785,12 @@ static int full_look(void) {
 			if (!strcasecmp(dev[i].addr, pairing)) h = h * 17 + 1 + (unsigned)dev[i].connected;
 	return (int)(h & 0x7fffffff);
 }
-static double section(double y, const char *title, int rule) {
-	if (rule) hline(MARGIN, DW - MARGIN, y, 1.5, LIGHT);
-	text_box(SEMI, 9, MARGIN, y + 10, DW - 2 * MARGIN, 44, LEFT, DARK, title);
-	return y + 60;
-}
-static double section_x(double y, const char *title, int rule, const char *cancel) {   /* with Cancel / Stop at its right */
-	double b = section(y, title, rule);
-	if (cancel) small_button(HOT_PK_CANCEL, DW - MARGIN - 150, y + 4, 150, 52, cancel, 0);
-	return b;
+static double section_bar(double y, const char *title, int right_hot, const char *right_label) {
+	double rw = right_label ? 168.0 : 0;
+	text_box(SEMI, 9, MARGIN, y + 10, DW - 2 * MARGIN - rw - (right_label ? 12 : 0), 44, LEFT, DARK, title);
+	if (right_label) small_button(right_hot, DW - MARGIN - rw, y + 4, rw, 52, right_label, 0);
+	hline(MARGIN, DW - MARGIN, y + SEC_H - 4, 1.5, LIGHT);
+	return y + SEC_H;
 }
 static const char *signal_word(int rssi) { return rssi <= -127 ? "" : rssi >= -60 ? " · strong signal" : rssi >= -75 ? " · good signal" : " · weak signal"; }
 static void draw_kbd(double y) {
@@ -639,16 +832,16 @@ static void draw_kbd(double y) {
 			   : !strcmp(kstate, "restoring") ? "Putting Bluetooth back…" : "Restarting Bluetooth to look…";
 	text_box(SANS, 11, MARGIN, y, w, 48, LEFT, DARK, st_t);
 	y += 56;
-	for (int i = 0; i < nkfound && y + ROW_H <= DH - 90; i++, y += ROW_H) {
+	for (int i = 0; i < nkfound && y + ROW_H <= DH - 24; i++, y += ROW_H) {
 		const BtKbd *k = &kfound[i];
 		char nm[64], sub[64];
 		snprintf(nm, sizeof(nm), "%s", k->name[0] ? k->name : k->cod & 0x80 ? "Keyboard and mouse" : "Keyboard");
-		fit_text(nm, sizeof(nm), SANS, 13, w - 220);
+		fit_text(nm, sizeof(nm), SANS, 12.5, w - BTN_W - 20);
 		snprintf(sub, sizeof(sub), "%s%s", k->addr, signal_word(k->rssi));
-		text_box(SANS, 13, MARGIN, y + 8, w - 220, 52, LEFT, BLACK, nm);
-		text_box(SANS, 10, MARGIN, y + 56, w - 220, 40, LEFT, DARK, sub);
-		small_button(HOT_KFOUND0 + i, DW - MARGIN - 196, y + 22, 196, 64, "Pair", 1);
-		hline(MARGIN, DW - MARGIN, y + ROW_H - 4, 1, LIGHT);
+		text_box(SANS, 12.5, MARGIN, y + 8, w - BTN_W - 20, 44, LEFT, BLACK, nm);
+		text_box(SANS, 9.5, MARGIN, y + 50, w - BTN_W - 20, 34, LEFT, DARK, sub);
+		small_button(HOT_KFOUND0 + i, DW - MARGIN - BTN_W, y + (ROW_H - BTN_H) / 2, BTN_W, BTN_H, "Pair", 1);
+		hline(MARGIN, DW - MARGIN, y + ROW_H - 2, 1, LIGHT);
 	}
 	if (!searching) small_button(HOT_KSEARCH, MARGIN, y + 8, 260, 64, "Search again", 0);
 }
@@ -679,46 +872,100 @@ static void bt_draw_main(void) {
 	clear_screen(WHITE);
 	header("Bluetooth", NULL, 0);
 	int s = bt_state(), on = s == 1 || s == 2 || s == 3;
-	double ix = MARGIN + 44, cy = SW_Y + SW_H / 2;
-	tile_dark_begin();   /* (dark mode: as in light, tiles.c) */
-	if (s == 2) icon_tile(ix, cy, 80), icon_bluetooth(ix, cy, 80 * 0.78, WHITE);
-	else round_frame(ix - 40, cy - 40, 80, 80, 80 * 0.24, 3, on ? BLACK : GRAY), icon_bluetooth(ix, cy, 80 * 0.78, on ? BLACK : GRAY);
-	tile_dark_end(ix, cy, 80, s != 2);
-	text_box(SEMI, 16, ix + 64, SW_Y, 360, SW_H, LEFT, BLACK, "Bluetooth");
-	switch_pill(DW - MARGIN - SWITCH_W, cy - 30, on, s >= 3 || s < 0 ? GRAY : BLACK);
-	hot_shape(HOT_SWITCH, MARGIN - 12, SW_Y, DW - 2 * MARGIN + 24, SW_H, DW - MARGIN - SWITCH_W, cy - 30, SWITCH_W, SWITCH_H, SWITCH_H / 2);   /* (the row taps; the switch inverts) */
-	char t[128];
-	if (ksearching()) snprintf(t, sizeof(t), "Looking for keyboards (Bluetooth restarts)");
-	else if (s < 0) snprintf(t, sizeof(t), "Asking…");
-	else if (s == 3) snprintf(t, sizeof(t), "Turning on…");
-	else if (s == 4) snprintf(t, sizeof(t), "Turning off…");
-	else if (s == 2) {
-		int hb = headset_battery(), hc = headset_battery_charging();
-		if (hb >= 0) snprintf(t, sizeof(t), "Connected to %s \xc2\xb7 %d%%%s", cname[0] ? cname : "headphones", hb, hc ? " charging" : "");
-		else snprintf(t, sizeof(t), "Connected to %s", cname[0] ? cname : "headphones");
+	/* Compact summary card matching Wi-Fi's layout: active connection status on left, radio switch on right. */
+	round_frame(MARGIN, CARD_Y, DW - 2 * MARGIN, CARD_H, 18, 2, BLACK);
+	double tx = MARGIN + 24, tw = DW - 2 * MARGIN - 48 - SWITCH_W - 20;
+	char title[96], sub[128];
+	sub[0] = 0;
+	int nconn = 0, nconn_audio = 0;
+	for (int i = 0; i < ndev; i++) {
+		if (dev[i].connected) {
+			nconn++;
+			if (!dev_keyboard(&dev[i])) nconn_audio++;
+		}
 	}
-	else if (s == 1) snprintf(t, sizeof(t), "On · not connected");
-	else snprintf(t, sizeof(t), "Off");
-	fit_text(t, sizeof(t), SANS, 12, DW - 2 * MARGIN);
-	text_box(SANS, 12, MARGIN, SW_Y + SW_H + 16, DW - 2 * MARGIN, 48, LEFT, s == 2 ? BLACK : DARK, t);
-	double sec_y = SW_Y + SW_H + 84;
-	/* Pairing takes over below the status line so a long PAIRED DEVICES list never pushes discovered devices or
-	 * keyboard pairing off the bottom of the screen. */
+	if (use_btd() && btd_nconn > nconn_audio) nconn_audio = btd_nconn;
+	if (ksearching()) {
+		snprintf(title, sizeof(title), "Searching keyboards");
+		snprintf(sub, sizeof(sub), "Bluetooth restarts while searching");
+	} else if (s < 0) {
+		snprintf(title, sizeof(title), "Asking…");
+	} else if (s == 3) {
+		snprintf(title, sizeof(title), "Turning on…");
+	} else if (s == 4) {
+		snprintf(title, sizeof(title), "Turning off…");
+	} else if (s == 2) {
+		int hb = headset_battery(), hc = headset_battery_charging();
+		if (nconn_audio >= 2) {
+			snprintf(title, sizeof(title), "2 headsets connected");
+			snprintf(sub, sizeof(sub), "#1 %s \xc2\xb7 #2 %s",
+				 btd_sl[0].name[0] ? btd_sl[0].name : "Headset 1",
+				 btd_sl[1].name[0] ? btd_sl[1].name : "Headset 2");
+		} else if (nconn >= 2) {
+			snprintf(title, sizeof(title), "%d devices connected", nconn);
+			snprintf(sub, sizeof(sub), "Audio and input active");
+		} else {
+			snprintf(title, sizeof(title), "%s", cname[0] ? cname : "Connected");
+			if (hb >= 0) snprintf(sub, sizeof(sub), "Connected \xc2\xb7 %d%%%s", hb, hc ? " charging" : "");
+			else snprintf(sub, sizeof(sub), "Connected");
+		}
+	} else if (s == 1) {
+		snprintf(title, sizeof(title), "Not connected");
+		snprintf(sub, sizeof(sub), ndev > 0 ? "Tap a device below, or + Pair" : "Tap + Pair to add headphones or keyboard");
+	} else {
+		snprintf(title, sizeof(title), "Off");
+		snprintf(sub, sizeof(sub), "Toggle switch to turn on");
+	}
+	fit_text(title, sizeof(title), SEMI, 15, tw);
+	text_box(SEMI, 15, tx, CARD_Y + (sub[0] ? 16 : (CARD_H - 48) / 2), tw, 48, LEFT, s == 2 ? BLACK : DARK, title);
+	if (sub[0]) {
+		fit_text(sub, sizeof(sub), SANS, 10, tw);
+		text_box(SANS, 10, tx, CARD_Y + 66, tw, 36, LEFT, DARK, sub);
+	}
+	double sx = DW - MARGIN - 24 - SWITCH_W, sy = CARD_Y + (CARD_H - SWITCH_H) / 2;
+	switch_pill(sx, sy, on, s >= 3 || s < 0 ? GRAY : BLACK);
+	hot_shape(HOT_SWITCH, MARGIN, CARD_Y, DW - 2 * MARGIN, CARD_H, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+
+	/* When 2 audio headsets are connected on rossini-btd, show a compact Audio routing + Swap bar directly under the card. */
+	double sec_y = SEC_Y;
+	if (use_btd() && nconn_audio >= 2 && pk == PK_NONE) {
+		double ry = CARD_Y + CARD_H + 12, rh = 50, rr = rh / 2;
+		text_box(SEMI, 9.5, MARGIN, ry, 106, rh, LEFT, DARK, "AUDIO");
+		double px = MARGIN + 110;
+		static const struct { int hot, val; double w; const char *lbl; } pills[3] = {
+			{HOT_ROUTE_BOTH, 3, 110, "Both"},
+			{HOT_ROUTE_1,    1,  80, "#1"},
+			{HOT_ROUTE_2,    2,  80, "#2"},
+		};
+		for (int k = 0; k < 3; k++) {
+			int act = btd_route == pills[k].val;
+			if (act) round_rect(px, ry, pills[k].w, rh, rr, BLACK);
+			else { round_rect(px, ry, pills[k].w, rh, rr, WHITE); round_frame(px, ry, pills[k].w, rh, rr, 2, BLACK); }
+			text_box(SEMI, 10, px, ry, pills[k].w, rh, CENTRE, act ? WHITE : BLACK, pills[k].lbl);
+			hot(pills[k].hot, px, ry, pills[k].w, rh, rr);
+			px += pills[k].w + 10;
+		}
+		double sw = 128;
+		small_button(HOT_SWAP, DW - MARGIN - sw, ry, sw, rh, "Swap", 0);
+		sec_y = ry + rh + 12;
+	}
+
+	/* Pairing takes over below the summary card so a long paired list never pushes discovered devices off screen. */
 	if (pk != PK_NONE && (s == 1 || s == 2 || pk == PK_KBD)) {
 		if (pk == PK_CHOOSE) {
-			double y = section_x(sec_y, "PAIR A DEVICE", 1, "Cancel");
-			text_box(SANS, 12, MARGIN, y, DW - 2 * MARGIN, 52, LEFT, DARK, "What are you pairing?");
-			button(HOT_PK_AUDIO, MARGIN, y + 64, DW - 2 * MARGIN, 84, "Headphones or speaker", 0);
-			button(HOT_PK_KBD, MARGIN, y + 164, DW - 2 * MARGIN, 84, "Keyboard", 0);
+			double y = section_bar(sec_y, "PAIR A DEVICE", HOT_PK_CANCEL, "Cancel");
+			text_box(SANS, 11.5, MARGIN, y + 6, DW - 2 * MARGIN, 44, LEFT, DARK, "What are you pairing?");
+			button(HOT_PK_AUDIO, MARGIN, y + 62, DW - 2 * MARGIN, 82, "Headphones or speaker", 0);
+			button(HOT_PK_KBD, MARGIN, y + 158, DW - 2 * MARGIN, 82, "Keyboard", 0);
 			return;
 		}
 		if (pk == PK_KBD) {
 			int busy_k = ksearching() || (kpair[0] && kresult == -2);
-			double y = section_x(sec_y, "NEW KEYBOARD", 1, ksearching() ? "Stop" : busy_k ? NULL : "Cancel");
-			draw_kbd(y);
+			double y = section_bar(sec_y, "NEW KEYBOARD", HOT_PK_CANCEL, ksearching() ? "Stop" : busy_k ? NULL : "Cancel");
+			draw_kbd(y + 8);
 			return;
 		}
-		double y = section_x(sec_y, "NEW HEADPHONES", 1, pairing[0] ? NULL : "Cancel");
+		double y = section_bar(sec_y, use_btd() ? "PAIR A DEVICE" : "NEW HEADPHONES", HOT_PK_CANCEL, pairing[0] ? NULL : "Cancel");
 		if (pairing[0]) {
 			int paired_now = 0;
 			for (int i = 0; i < ndev; i++)
@@ -727,71 +974,105 @@ static void bt_draw_main(void) {
 			snprintf(msg, sizeof(msg), paired_now ? "Paired with %s. Connecting…" : "Pairing with %s…",
 				 pairing_name[0] ? pairing_name : pairing);
 			fit_text(msg, sizeof(msg), SEMI, 13, DW - 2 * MARGIN);
-			text_box(SEMI, 13, MARGIN, y + 8, DW - 2 * MARGIN, 56, LEFT, BLACK, msg);
-			text_wrap(SANS, 11, MARGIN, y + 68, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
-				  paired_now ? "Finishing the audio connection…" : "Keep the headphones in pairing mode.");
+			text_box(SEMI, 13, MARGIN, y + 12, DW - 2 * MARGIN, 52, LEFT, BLACK, msg);
+			if (use_btd() && btd_pin >= 0 && !paired_now) {
+				char ptxt[16];
+				snprintf(ptxt, sizeof(ptxt), "%06d", btd_pin);
+				text_wrap(SANS, 11, MARGIN, y + 68, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
+					  "Type this code on the keyboard, then press Enter:");
+				round_frame(MARGIN, y + 148, DW - 2 * MARGIN, 144, 18, 3, BLACK);
+				text_box(BOLD, 40, MARGIN, y + 148, DW - 2 * MARGIN, 144, CENTRE, BLACK, ptxt);
+			} else {
+				text_wrap(SANS, 11, MARGIN, y + 68, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
+					  paired_now ? "Finishing the connection…" : "Keep the device in pairing mode.");
+			}
 			return;
 		}
 		if (scanning()) {
-			text_wrap(SANS, 11, MARGIN, y, DW - 2 * MARGIN, 3, 0, LEFT, DARK,
-				  "Searching… Put the headphones in pairing mode (often: hold the power button until a light flashes).");
-			y += 128;
+			text_wrap(SANS, 10.5, MARGIN, y + 8, DW - 2 * MARGIN, 3, 0, LEFT, DARK,
+				  "Searching… Put headphones in pairing mode (often: hold power until the light flashes).");
+			y += 108;
 		} else {
-			small_button(HOT_SCAN, MARGIN, y, 330, 64, scan_at > 0 ? "Search again" : "Pair new headphones", 0);
+			small_button(HOT_SCAN, MARGIN, y + 10, 280, 56, scan_at > 0 ? "Search again" : "Search", 0);
 			if (scan_at > 0 && !nfound)
-				text_box(SANS, 10, MARGIN + 350, y, DW - 2 * MARGIN - 350, 64, LEFT, DARK, "None found");
-			y += 88;
+				text_box(SANS, 10, MARGIN + 300, y + 10, DW - 2 * MARGIN - 300, 56, LEFT, DARK, "None found");
+			y += 80;
 		}
-		for (int i = 0; i < nfound && y + ROW_H <= DH - 10; i++, y += ROW_H) {
+		for (int i = 0; i < nfound && y + ROW_H <= DH - 20; i++, y += ROW_H) {
 			const BtDev *d = &found[i];
 			char nm[64];
 			snprintf(nm, sizeof(nm), "%s", d->name[0] ? d->name : d->addr);
-			fit_text(nm, sizeof(nm), SANS, 13, DW - 2 * MARGIN - 220);
-			text_box(SANS, 13, MARGIN, y + 8, DW - 2 * MARGIN - 220, 52, LEFT, BLACK, nm);
-			text_box(SANS, 10, MARGIN, y + 56, DW - 2 * MARGIN - 220, 40, LEFT, DARK, "Not paired");
-			small_button(HOT_DISC0 + i, DW - MARGIN - 196, y + 22, 196, 64, "Pair", 1);
-			hline(MARGIN, DW - MARGIN, y + ROW_H - 4, 1, LIGHT);
+			fit_text(nm, sizeof(nm), SANS, 12.5, DW - 2 * MARGIN - BTN_W - 20);
+			text_box(SANS, 12.5, MARGIN, y + 10, DW - 2 * MARGIN - BTN_W - 20, 44, LEFT, BLACK, nm);
+			text_box(SANS, 9.5, MARGIN, y + 52, DW - 2 * MARGIN - BTN_W - 20, 32, LEFT, DARK, d->addr);
+			small_button(HOT_DISC0 + i, DW - MARGIN - BTN_W, y + (ROW_H - BTN_H) / 2, BTN_W, BTN_H, "Pair", 1);
+			hline(MARGIN, DW - MARGIN, y + ROW_H - 2, 1, LIGHT);
 		}
 		return;
 	}
-	double y = section(sec_y, "PAIRED DEVICES", 1);
-	if (ndev <= 0) text_box(SANS, 12, MARGIN, y, DW - 2 * MARGIN, 56, LEFT, GRAY, on ? "None paired yet" : "Turn Bluetooth on to see them"), y += 72;
-	/* the rows: up to six fit (shorter rows), above "Pair a device" */
-	double below = 156, rh = ROW_H;
-	if (ndev > 0 && y + ndev * rh > DH - below) rh = (DH - below - y) / ndev;
-	if (rh < 82) rh = 82;
-	for (int i = 0; i < ndev && y + rh <= DH - below + 0.5; i++, y += rh) {
+	char hdr[48];
+	if (ndev > 0) snprintf(hdr, sizeof(hdr), "PAIRED \xc2\xb7 %d", ndev);
+	else snprintf(hdr, sizeof(hdr), "PAIRED DEVICES");
+	double y = section_bar(sec_y, hdr, HOT_PAIRDEV, (s == 1 || s == 2) ? "+ Pair" : NULL);
+	if (ndev <= 0) {
+		text_box(SANS, 11.5, MARGIN, y + 12, DW - 2 * MARGIN, 52, LEFT, GRAY, on ? "None paired yet" : "Turn Bluetooth on to see them");
+		return;
+	}
+	/* Compact rows: up to 8 fit cleanly with "+ Pair" already in the top header. */
+	double bottom = DH - 20, rh = ROW_H;
+	if (y + ndev * rh > bottom) rh = (bottom - y) / ndev;
+	if (rh < 74) rh = 74;
+	for (int i = 0; i < ndev && y + rh <= bottom + 0.5; i++, y += rh) {
 		const BtDev *d = &dev[i];
 		int mine = acting[0] && !strcmp(acting, d->addr), kbd = dev_keyboard(d), audio = !kbd && ((d->cod >> 8) & 0x1f) == 4;
+		int slot_tag = d->slot ? d->slot : d->pin_slot;
+		int batt = use_btd() ? d->batt : (d->connected && !kbd ? headset_battery() : -1);
+		int chg  = use_btd() ? d->chg  : (d->connected && !kbd ? headset_battery_charging() : 0);
 		char sub[64];
-		if (!mine && d->connected && !kbd && headset_battery() >= 0)
-			snprintf(sub, sizeof(sub), "%sConnected \xc2\xb7 %d%%%s", audio ? "Headphones \xc2\xb7 " : "",
-				 headset_battery(), headset_battery_charging() ? " charging" : "");
+		if (mine)
+			snprintf(sub, sizeof(sub), "%s", acting_conn ? (kbd ? "Connecting\xe2\x80\xa6 press a key" : "Connecting\xe2\x80\xa6") : "Disconnecting\xe2\x80\xa6");
+		else if (d->connected && !kbd && batt >= 0)
+			snprintf(sub, sizeof(sub), "Connected \xc2\xb7 %d%%%s", batt, chg ? " charging" : "");
+		else if (d->connected)
+			snprintf(sub, sizeof(sub), "Connected");
+		else if (d->pin_slot > 0 && !kbd)
+			snprintf(sub, sizeof(sub), "Pinned as #%d", d->pin_slot);
 		else
-			snprintf(sub, sizeof(sub), "%s%s", kbd ? "Keyboard \xc2\xb7 " : audio ? "Headphones \xc2\xb7 " : "",
-				 mine ? (acting_conn ? (kbd ? "Connecting\xe2\x80\xa6 press a key on it" : "Connecting\xe2\x80\xa6") : "Disconnecting\xe2\x80\xa6")
-				 : d->connected ? "Connected" : "Not connected");
-		char nm[64];
-		double tw = DW - 2 * MARGIN - ROW_BTNS;
-		snprintf(nm, sizeof(nm), "%s", d->name[0] ? d->name : d->addr);
-		fit_text(nm, sizeof(nm), SANS, 13, tw);
-		fit_text(sub, sizeof(sub), SANS, 10, tw);
-		double sh = ROW_H - rh;   /* (a shorter row: the two lines closer, and up) */
-		text_box(SANS, 13, MARGIN, y + 8 - sh / 3, tw, 52, LEFT, BLACK, nm);
-		text_box(SANS, 10, MARGIN, y + 56 - sh / 2, tw, 40, LEFT, d->connected ? BLACK : DARK, sub);
-		if (s == 1 || s == 2) {
-			small_button(HOT_DEV0 + i, DW - MARGIN - FORGET_W - 196, y + (rh - 68) / 2, 196, 64, d->connected ? "Disconnect" : "Connect",
-				     !d->connected && !mine);
-			double cx = DW - MARGIN - FORGET_W / 2 + 6, cy = y + rh / 2 - 2, r = 11;   /* ✕: Forget this device? */
-			line(cx - r, cy - r, cx + r, cy + r, 3.5, DARK);
-			line(cx - r, cy + r, cx + r, cy - r, 3.5, DARK);
-			hot(HOT_FORGET0 + i, cx - 36, cy - 36, 72, 72, 36);
+			snprintf(sub, sizeof(sub), "%s", kbd ? "Keyboard" : audio ? "Headphones" : "");
+		double left_x = MARGIN;
+		if (slot_tag > 0 && !kbd) {
+			double pw = 42, ph = 32, py = y + (rh - ph) / 2;
+			if (d->slot > 0) round_rect(left_x, py, pw, ph, 9, BLACK);
+			else { round_rect(left_x, py, pw, ph, 9, WHITE); round_frame(left_x, py, pw, ph, 9, 2, BLACK); }
+			char tb[8];
+			snprintf(tb, sizeof(tb), "#%d", slot_tag);
+			text_box(BOLD, 9.5, left_x, py, pw, ph, CENTRE, d->slot > 0 ? WHITE : BLACK, tb);
+			left_x += pw + 12;
 		}
-		hline(MARGIN, DW - MARGIN, y + rh - 4, 1, LIGHT);
+		char nm[64];
+		double tw = DW - MARGIN - left_x - ((s == 1 || s == 2) ? ROW_BTNS : 0);
+		snprintf(nm, sizeof(nm), "%s", d->name[0] ? d->name : d->addr);
+		fit_text(nm, sizeof(nm), d->connected ? SEMI : SANS, 12.5, tw);
+		if (sub[0]) fit_text(sub, sizeof(sub), SANS, 9.5, tw);
+		if (sub[0]) {
+			double gap = rh < 86 ? 4 : 8;
+			text_box(d->connected ? SEMI : SANS, 12.5, left_x, y + gap, tw, 42, LEFT, BLACK, nm);
+			text_box(SANS, 9.5, left_x, y + gap + 38, tw, 32, LEFT, d->connected ? BLACK : DARK, sub);
+		} else {
+			text_box(SANS, 12.5, left_x, y + (rh - 42) / 2, tw, 42, LEFT, BLACK, nm);
+		}
+		if (use_btd() && !kbd && (s == 1 || s == 2))
+			hot_plain(HOT_PIN0 + i, MARGIN, y, DW - MARGIN - ROW_BTNS - MARGIN, rh);
+		if (s == 1 || s == 2) {
+			small_button(HOT_DEV0 + i, DW - MARGIN - FORGET_W - BTN_W, y + (rh - BTN_H) / 2, BTN_W, BTN_H,
+				     d->connected ? "Disconnect" : "Connect", !d->connected && !mine);
+			double cx = DW - MARGIN - FORGET_W / 2 + 4, cy = y + rh / 2, r = 10;   /* ✕: Forget this device? */
+			line(cx - r, cy - r, cx + r, cy + r, 3.2, DARK);
+			line(cx - r, cy + r, cx + r, cy - r, 3.2, DARK);
+			hot(HOT_FORGET0 + i, cx - 32, cy - 32, 64, 64, 32);
+		}
+		hline(MARGIN, DW - MARGIN, y + rh - 2, 1, LIGHT);
 	}
-	if (!(s == 1 || s == 2)) return;
-	y = section(y + 24, "PAIR A DEVICE", ndev <= 0);
-	small_button(HOT_PAIRDEV, MARGIN, y, 330, 64, "Pair a device", 0);
 }
 static void bt_event(const Ev *e) {
 	if (e->type == EV_TAP && e->hot == HOT_BACK) { return_at = 0; pop(); return; }
@@ -803,8 +1084,25 @@ static void bt_event(const Ev *e) {
 		redraw(RD_FAST);
 		return;
 	}
-	if (e->hot == HOT_PAIRDEV && on && !bt_keyboards) { pk = PK_AUDIO; bt_scan(); redraw(RD_FAST); return; }
+	if (e->hot == HOT_PAIRDEV && on && (!bt_keyboards || use_btd())) { pk = PK_AUDIO; bt_scan(); redraw(RD_FAST); return; }
 	if (e->hot == HOT_PAIRDEV && on) { pk = PK_CHOOSE; redraw(RD_FAST); return; }
+	if (e->hot == HOT_ROUTE_BOTH && use_btd()) { btd_cmd("route both", NULL, 0); btd_route = 3; asked_at = 0; redraw(RD_FAST); return; }
+	if (e->hot == HOT_ROUTE_1 && use_btd()) { btd_cmd("route 1", NULL, 0); btd_route = 1; asked_at = 0; redraw(RD_FAST); return; }
+	if (e->hot == HOT_ROUTE_2 && use_btd()) { btd_cmd("route 2", NULL, 0); btd_route = 2; asked_at = 0; redraw(RD_FAST); return; }
+	if (e->hot == HOT_SWAP && use_btd()) { btd_cmd("swap", NULL, 0); asked_at = 0; btd_refresh(); redraw(RD_FAST); return; }
+	if (e->hot >= HOT_PIN0 && e->hot < HOT_PIN0 + ndev && use_btd() && on) {
+		int idx = e->hot - HOT_PIN0;
+		if (addr_ok(dev[idx].addr)) {
+			char cmd[64];
+			if (dev[idx].pin_slot == 0) snprintf(cmd, sizeof(cmd), "pin 1 %s", dev[idx].addr);
+			else if (dev[idx].pin_slot == 1) snprintf(cmd, sizeof(cmd), "pin 2 %s", dev[idx].addr);
+			else snprintf(cmd, sizeof(cmd), "pin %d none", dev[idx].pin_slot);
+			btd_cmd(cmd, NULL, 0);
+			btd_refresh();
+			redraw(RD_FAST);
+		}
+		return;
+	}
 	if (e->hot == HOT_PK_AUDIO && on) { pk = PK_AUDIO; bt_scan(); redraw(RD_FAST); return; }
 	if (e->hot == HOT_PK_KBD && on) { pk = PK_KBD, ksearch_at = 0, nkfound = 0, kpair[0] = 0; redraw(RD_FAST); return; }
 	if (e->hot == HOT_PK_CANCEL) {

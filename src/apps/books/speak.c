@@ -24,6 +24,7 @@ static int word_id, word_at;       /* the last word heard: its sentence's id and
 static char *pend;                 /* "say …\n" lines waiting for ready */
 static size_t npend;
 static double rate = 1;
+static char sv_route[16];          /* dual-headset route override: "" (default), "both", "1", or "2" */
 /* the voice: the Kindle's own ("kindle:joanna" or "kindle:salli"), or one of the Studio's (its id: Kokoro's or a
  * cloned voice's), said with `sayc` (the Kindle's own voice falls back for any sentence the Studio doesn't return:
  * no Wi-Fi, a timeout); its audio is kept only while the program runs (sv_dir, cleared each time it starts) */
@@ -108,9 +109,22 @@ static void send_rate(void) {
 	int n = snprintf(b, sizeof(b), "rate %.2f\n", rate);
 	send_raw(b, (size_t)n);
 }
+static void send_route(void) {
+	char b[32];
+	int n = snprintf(b, sizeof(b), "route %s\n", sv_route[0] ? sv_route : "default");
+	send_raw(b, (size_t)n);
+}
 void speak_rate(double r) {
 	rate = r;
 	if (ready) send_rate();
+}
+void speak_route(const char *to) {
+	char norm[16] = "";
+	if (to && (!strcmp(to, "1") || !strcmp(to, "2") || !strcmp(to, "both")))
+		snprintf(norm, sizeof(norm), "%s", to);
+	if (!strcmp(norm, sv_route)) return;
+	snprintf(sv_route, sizeof(sv_route), "%s", norm);
+	if (ready) send_route();
 }
 void speak_stop(void) {
 	free(pend), pend = NULL, npend = 0;
@@ -122,6 +136,7 @@ static void voice_line(char *l) {
 	if (!strncmp(l, "ready", 5)) {
 		ready = 1;
 		send_rate();
+		if (sv_route[0]) send_route();
 		if (npend) send_raw(pend, npend);
 		free(pend), pend = NULL, npend = 0;
 		return;

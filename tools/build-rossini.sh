@@ -126,7 +126,7 @@ RB="-Dfbink_open=rb_fbink_open -Dfbink_close=rb_fbink_close -Dfbink_init=rb_fbin
 RB=$(echo $RB)   # (one line)
 CYBERSLATE_FILES="
 	draw.c text.c sys.c cfg.c httpd.c helper.c keyboard.c editor.c dict.c json.c net.c pixcache.c rich.c icons.c image.c stb_impl.c qrcodegen.c settings.c jail.c svg.c
-	shell.c cyberslate.c x11.c stubs.c evdev_input.c powerd_cli.c netd_cli.c app_apps.c tiles.c status.c statusrow.c light.c wifi.c wifi_need.c radio.c awake.c battlog.c
+	shell.c cyberslate.c x11.c stubs.c evdev_input.c powerd_cli.c netd_cli.c btd_cli.c app_apps.c tiles.c status.c statusrow.c light.c wifi.c wifi_need.c radio.c awake.c battlog.c
 	ourside.c cover.c lockscreen.c sleepscreen.c powermenu.c screenshot.c markup.c datepick.c field.c
 	pyapp.c pyapp_media.c pyapp_net.c pyapp_check.c headset.c dictate.c vglyph.c call.c llm_core.c llm_stream.c voice.c piggyback.c piggyback_serve.c localsend_serve.c localsend.c ownnet.c transcript.c
 	vault.c vault_ui.c cashu_serve.c seeds_serve.c
@@ -156,6 +156,12 @@ if [ -n "$HOST" ]; then
 	fresh "$B/rossini-netd-host" "$H/rossini_netd.c" ||
 		cc -O1 -g -Wall -Wextra -o "$B/rossini-netd-host" "$H/rossini_netd.c"
 	ls -l "$B/rossini-netd-host"
+	"$ROOT/tools/build-btstack.sh" --host "$B"
+	BT_SRC="$B/btstack-1.8.3"
+	BT_INC="-I$H -I$BT_SRC/src -I$BT_SRC/platform/posix -I$BT_SRC/3rd-party/bluedroid/encoder/include -I$BT_SRC/3rd-party/bluedroid/decoder/include"
+	fresh "$B/rossini-btd-host" "$H/rossini_btd.c" "$H/btd_stpbt.c" "$H/btd_stpbt.h" "$H/btstack_config.h" "$B/lib-host/libbtstack.a" ||
+		cc -O1 -g -Wall -Wextra -Wl,-dead_strip $BT_INC -o "$B/rossini-btd-host" "$H/rossini_btd.c" "$H/btd_stpbt.c" "$B/lib-host/libbtstack.a" -lm
+	ls -l "$B/rossini-btd-host"
 	exit 0
 fi
 for f in $LINUX_ONLY; do SRCS="$SRCS $(w "$f")"; done
@@ -170,7 +176,7 @@ ls -l "$ROOT/bin/rossini"
 fresh "$L/sonic.o" "$R/third_party/sonic.c" ||
 	zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -c -o "$L/sonic.o" "$R/third_party/sonic.c"
 # (each helper below: built again only when one of its sources, a header or this script is newer than it)
-fresh "$ROOT/bin/rossini-tts" "$H/rossini_tts.c" "$L/sonic.o" ||
+fresh "$ROOT/bin/rossini-tts" "$H/rossini_tts.c" "$H/audio_shared.h" "$H/btd_pcm.h" "$L/sonic.o" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC \
 	-o "$ROOT/bin/rossini-tts" "$H/rossini_tts.c" "$L/sonic.o" -ldl -lpthread -lm
 if strings "$ROOT/bin/rossini-tts" | grep -qxE 'stdout|stderr|stdin'; then
@@ -278,6 +284,13 @@ ls -l "$ROOT/bin/rossini-powerd"
 fresh "$ROOT/bin/rossini-netd" "$H/rossini_netd.c" ||
 $CC -static -O2 -s -Wall -Wextra -o "$ROOT/bin/rossini-netd" "$H/rossini_netd.c"
 ls -l "$ROOT/bin/rossini-netd"
+# standalone pure-Linux Bluetooth & dual-headset audio daemon (BlueKitchen BTstack over /dev/stpbt, static musl)
+"$ROOT/tools/build-btstack.sh" "$B"
+BT_SRC="$B/btstack-1.8.3"
+BT_INC="-I$H -I$BT_SRC/src -I$BT_SRC/platform/posix -I$BT_SRC/3rd-party/bluedroid/encoder/include -I$BT_SRC/3rd-party/bluedroid/decoder/include"
+fresh "$ROOT/bin/rossini-btd" "$H/rossini_btd.c" "$H/btd_stpbt.c" "$H/btd_stpbt.h" "$H/btstack_config.h" "$B/lib-arm/libbtstack.a" ||
+$CC -static -Os -s -Wall -Wextra -ffunction-sections -fdata-sections -Wl,--gc-sections $BT_INC -o "$ROOT/bin/rossini-btd" "$H/rossini_btd.c" "$H/btd_stpbt.c" "$B/lib-arm/libbtstack.a" -lm
+ls -l "$ROOT/bin/rossini-btd"
 # mDNS responder for SSH (NAME.local): static musl
 mkdir -p "$ROOT/bin/sshd"
 fresh "$ROOT/bin/sshd/kmdns" "$ROOT/device/sshd/kmdns.c" ||
@@ -292,7 +305,7 @@ for f in rossini-mic rossini-call rossini-duplex rossini-kaf; do
 	fi
 	ls -l "$ROOT/bin/$f"
 done
-fresh "$ROOT/bin/rossini-play" "$H/rossini_play.c" "$H/audio_fx.c" "$H/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" ||
+fresh "$ROOT/bin/rossini-play" "$H/rossini_play.c" "$H/audio_shared.h" "$H/audio_fx.c" "$H/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" ||
 $GCC -O2 -s -Wall -Wextra -D_FILE_OFFSET_BITS=64 $HINC -I"$FD/include" \
 	-o "$ROOT/bin/rossini-play" "$H/rossini_play.c" "$H/audio_fx.c" "$H/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" \
 	-ldl -lpthread -lm
@@ -301,7 +314,7 @@ if strings "$ROOT/bin/rossini-play" | grep -qxE 'stdout|stderr|stdin'; then
 fi
 ls -l "$ROOT/bin/rossini-play"
 # Pink Noise's sound: noise_synth.c's sounds made as they play, libaudioClient dlopen'd; glibc, write() only
-fresh "$ROOT/bin/rossini-noise" "$H/rossini_noise.c" "$H/noise_synth.c" ||
+fresh "$ROOT/bin/rossini-noise" "$H/rossini_noise.c" "$H/audio_shared.h" "$H/btd_pcm.h" "$H/noise_synth.c" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC \
 	-o "$ROOT/bin/rossini-noise" "$H/rossini_noise.c" "$H/noise_synth.c" -ldl -lpthread -lm
 if strings "$ROOT/bin/rossini-noise" | grep -qxE 'stdout|stderr|stdin'; then
@@ -309,7 +322,7 @@ if strings "$ROOT/bin/rossini-noise" | grep -qxE 'stdout|stderr|stdin'; then
 fi
 ls -l "$ROOT/bin/rossini-noise"
 # the apps' instrument: tone_synth.c's notes made as they play (slate.py's note_on, note, loop), as rossini-noise
-fresh "$ROOT/bin/rossini-tone" "$H/rossini_tone.c" "$H/tone_synth.c" "$H/tone_synth.h" ||
+fresh "$ROOT/bin/rossini-tone" "$H/rossini_tone.c" "$H/audio_shared.h" "$H/btd_pcm.h" "$H/tone_synth.c" "$H/tone_synth.h" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC \
 	-o "$ROOT/bin/rossini-tone" "$H/rossini_tone.c" "$H/tone_synth.c" -ldl -lpthread -lm
 if strings "$ROOT/bin/rossini-tone" | grep -qxE 'stdout|stderr|stdin'; then

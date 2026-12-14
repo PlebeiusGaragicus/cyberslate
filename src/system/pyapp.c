@@ -964,6 +964,39 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 		} else if (!strcmp(f, "mic")) {   /* the headset's microphone: 0 none to be had (no recorder here, our Bluetooth stack
 						    * off), 1 no headset connected for calls yet, 2 ready */
 			snprintf(num, sizeof(num), "%d", !voice_mic_cmd && !getenv("KAPPS_HEADSET") ? 0 : !headset_stack() ? 0 : headset_calls() ? 2 : 1);
+		} else if (!strcmp(f, "headsets")) {   /* connected Bluetooth headsets: [{"slot","addr","name","connected","a2dp","hfp","vol","batt","charging","mic"}, …] */
+			json_put(&o, &ol, &oc, "[", 1);
+			int emitted = 0;
+			BtdSlot sl[2];
+			int route = 3, sco = 0;
+			if (btd_active() && btd_read_slots(sl, &route, &sco) == 0) {
+				for (int si = 0; si < 2; si++) {
+					if (!sl[si].connected) continue;
+					if (emitted++) json_put(&o, &ol, &oc, ",", 1);
+					int vpct = sl[si].vol >= 0 ? (sl[si].vol * 100 + 63) / 127 : -1;
+					char hd[160];
+					int hl = snprintf(hd, sizeof(hd), "{\"slot\":%d,\"addr\":", si + 1);
+					json_put(&o, &ol, &oc, hd, (size_t)hl);
+					json_quote(&o, &ol, &oc, sl[si].addr, strlen(sl[si].addr));
+					json_put(&o, &ol, &oc, ",\"name\":", 8);
+					json_quote(&o, &ol, &oc, sl[si].name[0] ? sl[si].name : "Headset", strlen(sl[si].name[0] ? sl[si].name : "Headset"));
+					hl = snprintf(hd, sizeof(hd), ",\"connected\":true,\"a2dp\":%s,\"hfp\":%s,\"vol\":%d,\"batt\":%d,\"charging\":%s,\"mic\":%s}",
+						      sl[si].a2dp ? "true" : "false", sl[si].hfp ? "true" : "false", vpct, sl[si].batt,
+						      sl[si].chg ? "true" : "false", sco == si + 1 ? "true" : "false");
+					json_put(&o, &ol, &oc, hd, (size_t)hl);
+				}
+			} else if (bt_state() == 2 || headset_calls()) {
+				const char *nm = bt_name();
+				char hd[160];
+				json_put(&o, &ol, &oc, "{\"slot\":1,\"addr\":\"\",\"name\":", 29);
+				json_quote(&o, &ol, &oc, nm && nm[0] ? nm : "Headset", strlen(nm && nm[0] ? nm : "Headset"));
+				int hl = snprintf(hd, sizeof(hd), ",\"connected\":true,\"a2dp\":%s,\"hfp\":%s,\"vol\":%d,\"batt\":%d,\"charging\":%s,\"mic\":false}",
+						  bt_state() == 2 ? "true" : "false", headset_calls() ? "true" : "false",
+						  headset_volume(), headset_battery(), headset_battery_charging() ? "true" : "false");
+				json_put(&o, &ol, &oc, hd, (size_t)hl);
+			}
+			json_put(&o, &ol, &oc, "]", 1);
+			continue;
 		} else if (!strcmp(f, "ascent")) snprintf(num, sizeof(num), "%.17g", ascent((int)NUM(x0), NUM(x1)));
 		else if (!strcmp(f, "cap_h")) snprintf(num, sizeof(num), "%.17g", cap_h((int)NUM(x0), NUM(x1)));
 		else if (!strcmp(f, "image_size") && x0 >= 0) {

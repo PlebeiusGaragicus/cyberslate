@@ -137,6 +137,20 @@ class SeededChat(TypedDict):
     turns: int                             # total messages in the chat file
 
 
+class HeadsetInfo(TypedDict):
+    """A connected Bluetooth headset (App.headsets)."""
+    slot: int                              # 1 or 2
+    addr: str                              # "AA:BB:CC:DD:EE:FF" ("" on legacy stack)
+    name: str                              # device name
+    connected: bool
+    a2dp: bool                             # audio playback stream ready
+    hfp: bool                              # headset mic / calls link ready
+    vol: int                               # 0–100 (-1 if unknown)
+    batt: int                              # 0–100 (-1 if unknown)
+    charging: bool
+    mic: bool                              # True if this slot currently owns the SCO mic
+
+
 def spoken_from(js: str, offset_ms: int = 0) -> "tuple[str, list[Spoken]]":
     """The transcriber's answer (mlx_audio's ndjson, Parakeet's: sentences of tokens, a token that begins a word begins with a space) as the
     text and its sentences, every time OFFSET_MS later. ("", []) when it isn't that JSON."""
@@ -1381,8 +1395,20 @@ class App:
         music), 2 ready."""
         return self._ask("mic", [[]])[0]
 
+    def headsets(self) -> "list[HeadsetInfo]":
+        """Connected Bluetooth headsets (up to two simultaneously: slots #1 and #2). Returns a list of HeadsetInfo
+        dicts (empty when none are connected). Use slot=1|2 in record() and to="both"|1|2 in play(), speak(), or
+        tone_route() to address each headset independently."""
+        v = self._ask("headsets", [[]])[0]
+        return list(v) if isinstance(v, list) else []
+
+    @staticmethod
+    def _route_str(to: "str | int") -> str:
+        s = str(to).strip().lower()
+        return s if s in ("1", "2", "both") else ""
+
     def record(self, path: str, on: "Callable[[str, Any], None]", max_s: int = 3600, clean: bool = True, wave: bool = False,
-               copy: "str | None" = None) -> None:
+               copy: "str | None" = None, slot: int = 0) -> None:
         """Record through the Bluetooth headset's microphone into PATH (a 16 kHz mono WAV; in app.data, its folder
         there already). ON(what, value) comes on the app's loop: "rec" (it listens: a beep in the headset said so),
         "done" (written: its seconds), "err" (why not, a sentence to show). WAVE: also "wave", every 0.18 s while it
@@ -1393,12 +1419,14 @@ class App:
         player on the slate lets go of the audio first. One recording at a time on the whole slate. The process stays
         up until it is over (app.busy()), so an app closed meanwhile still gets its file. COPY: a second path (in
         app.data): PATH then gets the voice as heard (levelled, not cleaned: what the transcriber does best with) and
-        COPY the same with the noise cleaned out, to listen to; both the same length."""
+        COPY the same with the noise cleaned out, to listen to; both the same length. SLOT: optional headset slot
+        (1 or 2, from app.headsets()) to record from when two headsets are connected; 0 uses the active default."""
         if self._rec: on("err", "A recording is on already"); return
         self._rec = on
         self._busy += 1
         m: dict = {"c": "record", "path": path, "max": int(max_s), "clean": 1 if clean else 0, "wave": 1 if wave else 0}
         if copy: m["copy"] = copy
+        if int(slot) in (1, 2): m["slot"] = int(slot)
         self._send(m)
 
     def record_stop(self):
@@ -1407,9 +1435,10 @@ class App:
     def recording(self): return self._rec is not None
 
     def play(self, path: str, on: "Callable[[str, Any], None] | None" = None, at: float = 0, rate: float = 1.0,
-             keep: bool = False) -> None:
+             keep: bool = False, to: "str | int" = "") -> None:
         """Play PATH (a WAV, an MP3, an M4A… in app.data) through the headphones, from AT ms, at RATE (0.5–4, the pitch
-        kept). ON(what, value) comes on the app's loop, shown or not:
+        kept). TO: optional dual-headset target ("both", 1, or 2; "" uses Settings › Bluetooth's current route).
+        ON(what, value) comes on the app's loop, shown or not:
           "pos"     ms, once a second while it plays
           "len"     the file's length in ms, as it begins to be heard
           "button"  a headphone button while it plays or is paused (0 Play, 1 Pause, 2 Stop, 3 Next, 4 Previous):
@@ -1424,13 +1453,16 @@ class App:
         self._play = on or (lambda what, v: None)
         self._play_keep = False
         m: dict = {"c": "play", "path": path, "at": int(max(0, at)), "rate": float(rate)}
+        rt = self._route_str(to)
+        if rt: m["to"] = rt
         self._send(m)
 
     def speak(self, text: str, on: "Callable[[str, object], None] | None" = None, rate: float = 1.0,
               parts: "list[str] | None" = None, chosen: bool = False, append: bool = False,
-              marks: "list[tuple[int, int]] | None" = None) -> None:
+              marks: "list[tuple[int, int]] | None" = None, to: "str | int" = "") -> None:
         """Say TEXT aloud through the Bluetooth headphones in the Kindle's own voice. It works offline: no Wi-Fi, no
         AI, no key. Markdown is read as its words (no asterisks said), a sentence at a time; RATE 0.5–3 × her speed.
+        TO: optional dual-headset target ("both", 1, or 2; "" uses Settings › Bluetooth's current route).
         It returns at once. ON(what, value) comes later, on the app's loop: "end" (all of it was said, or something
         else took the sound), "wait" (non-fatal headphone status, e.g. "Reconnecting headphones…"), "err" (value: why
         not, a sentence to show: "No headphones connected", "A call is on").
@@ -1449,6 +1481,8 @@ class App:
         if chosen: m["voice"] = "chosen"
         if append: m["append"] = 1
         if marks: m["marks"] = [[int(k), int(b)] for k, b in marks]
+        rt = self._route_str(to)
+        if rt: m["to"] = rt
         if self._speak_btn: m["buttons"] = 1
         self._send(m)
 
@@ -1537,6 +1571,10 @@ class App:
         "A recording is on: stop it first", "Another sound took the headphones")."""
         self._tone = on
         self._tone_send("warm")
+
+    def tone_route(self, to: "str | int" = "both") -> None:
+        """Route subsequent instrument notes to both headsets ("both"), slot #1 (1), slot #2 (2), or default ("")."""
+        self._tone_send("route %s" % (self._route_str(to) or "default"))
 
     def note_on(self, voice: int, hz: float, vol: float = 0.7, wave: Wave = "sine") -> None:
         """Start a held note: VOICE (0–9, yours to number: a finger, a key) sounds HZ (note_hz("A4") = 440) at VOL

@@ -93,8 +93,23 @@ static int hold_change(int *flag, int v) {
  * its playerActive=1 (the timer is off), Stopped sets it back (20 minutes from then). Announced as playing when audio
  * is handed over, stopped on a pause, after 60 s with nothing to play (a stop, the end of the book), and on exit
  * (quit, EOF, SIGTERM). */
+#include <sys/socket.h>
+#include <sys/un.h>
+#define AUDIO_BTD_SOCK "/var/run/rossini-btd.sock"
+static int audio_btd_present(void) { return access(AUDIO_BTD_SOCK, R_OK | W_OK) == 0; }
+static int audio_btd_connect(void) {
+	int s = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (s < 0) return -1;
+	struct sockaddr_un sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sun_family = AF_UNIX;
+	snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", AUDIO_BTD_SOCK);
+	if (connect(s, (struct sockaddr *)&sa, sizeof(sa)) < 0) { close(s); return -1; }
+	return s;
+}
 static pthread_mutex_t bm = PTHREAD_MUTEX_INITIALIZER;   /* (one announcement at a time; never taken under mu) */
 static void bt_send(int on) {   /* async-signal-safe: fork + execv, a grandchild so nothing is left to reap */
+	if (audio_btd_present()) { bt_on = on; return; }
 	pid_t p = fork();
 	if (p == 0) {
 		if (fork() == 0) {
@@ -165,6 +180,41 @@ static ssize_t cmd_read(char *b, size_t n) {   /* the app's next bytes; 0: it is
 /* ---- headphone buttons: receive-broadcast (it exits after one event, so in a loop; it dies with us) ------------ */
 static void *buttons_main(void *arg) {
 	(void)arg;
+	if (audio_btd_present()) {
+		char buf[1024];
+		while (!quitting) {
+			int s = audio_btd_connect();
+			if (s < 0) { sleep(1); continue; }
+			if (write(s, "subscribe\n", 10) < 0) { close(s); sleep(1); continue; }
+			size_t len = 0;
+			for (;;) {
+				ssize_t n = read(s, buf + len, sizeof(buf) - 1 - len);
+				if (n <= 0) break;
+				len += (size_t)n;
+				buf[len] = 0;
+				char *nl;
+				while ((nl = strchr(buf, '\n')) != NULL) {
+					*nl = 0;
+					int sid = 0;
+					char op[24] = "";
+					if (sscanf(buf, "event media %d %23s", &sid, op) == 2) {
+						int code = !strcmp(op, "play") ? 0 : !strcmp(op, "pause") ? 1
+							 : !strcmp(op, "stop") ? 2 : !strcmp(op, "next") ? 3
+							 : !strcmp(op, "prev") ? 4 : -1;
+						if (code >= 0) say_line("button %d", code);
+					}
+					size_t rem = len - (size_t)(nl - buf + 1);
+					memmove(buf, nl + 1, rem);
+					len = rem;
+					buf[len] = 0;
+				}
+				if (len >= sizeof(buf) - 1) len = 0;
+			}
+			close(s);
+			if (!quitting) sleep(1);
+		}
+		return NULL;
+	}
 	for (;;) {
 		int pfd[2];
 		if (pipe(pfd) < 0) return NULL;
@@ -238,8 +288,95 @@ static void out_looked_now(void) {
 	pthread_cond_broadcast(&cv);
 	pthread_mutex_unlock(&mu);
 }
+static void out_apply_btd(int on, const char *name, int *last, char *last_name, size_t lnsz) {
+	const char *nm = name ? name : "";
+	if (on == *last) {
+		if (on && last_name && strcmp(last_name, nm) != 0) {
+			snprintf(last_name, lnsz, "%s", nm);
+			say_line("out 1 %s", nm);
+		}
+		return;
+	}
+	pthread_mutex_lock(&mu);
+	int r = hold_change(&noout, !on);
+	pthread_mutex_unlock(&mu);
+	if (r > 0 && AUDIO_STREAM_OPEN) a_pause(ahandle), bt_stopped();
+	else if (r < 0 && AUDIO_STREAM_OPEN) a_resume(ahandle);
+	if (last_name) snprintf(last_name, lnsz, "%s", on ? nm : "");
+	if (on) say_line("out 1 %s", nm);
+	else say_line("out 0");
+	*last = on;
+}
+static void out_btd_emit_slots(int sc[2], char sn[2][64], int *last, char *last_name, size_t lnsz) {
+	int on = (sc[0] || sc[1]) ? 1 : 0;
+	char nm[140] = "";
+	if (sc[0] && sc[1]) snprintf(nm, sizeof(nm), "%s + %s", sn[0][0] ? sn[0] : "Headset 1", sn[1][0] ? sn[1] : "Headset 2");
+	else if (sc[0]) snprintf(nm, sizeof(nm), "%s", sn[0]);
+	else if (sc[1]) snprintf(nm, sizeof(nm), "%s", sn[1]);
+	out_apply_btd(on, nm, last, last_name, lnsz);
+}
 static void *out_main(void *arg) {
 	(void)arg;
+	if (audio_btd_present()) {
+		int last = -1, sc[2] = {0, 0};
+		char sn[2][64] = {{0}, {0}};
+		char last_name[140] = "";
+		char buf[2048];
+		while (!quitting) {
+			int s = audio_btd_connect();
+			if (s < 0) {
+				if (!out_looked) { out_apply_btd(0, "", &last, last_name, sizeof(last_name)); out_looked_now(); }
+				sleep(1);
+				continue;
+			}
+			if (write(s, "subscribe\ndump\n", 15) < 0) { close(s); sleep(1); continue; }
+			size_t len = 0;
+			for (;;) {
+				ssize_t n = read(s, buf + len, sizeof(buf) - 1 - len);
+				if (n <= 0) break;
+				len += (size_t)n;
+				buf[len] = 0;
+				char *nl;
+				while ((nl = strchr(buf, '\n')) != NULL) {
+					*nl = 0;
+					int sid = 0, conn = 0, a2dp = 0, hfp = 0, vol = 0, batt = 0, chg = 0, off = 0;
+					char addr[32] = "", pin[32] = "";
+					if (buf[0] == 'L' && buf[1] == ' ' &&
+					    sscanf(buf + 2, "%d %31s %d %d %d %d %d %d %31s %n",
+						   &sid, addr, &conn, &a2dp, &hfp, &vol, &batt, &chg, pin, &off) >= 9 &&
+					    (sid == 1 || sid == 2)) {
+						sc[sid - 1] = (a2dp > 0);
+						const char *nm = (off > 0 && strcmp(buf + 2 + off, "-") != 0) ? buf + 2 + off : "";
+						snprintf(sn[sid - 1], sizeof(sn[sid - 1]), "%s", nm);
+					} else if (!strcmp(buf, "END")) {
+						out_btd_emit_slots(sc, sn, &last, last_name, sizeof(last_name));
+						if (!out_looked) out_looked_now();
+					} else if (!strncmp(buf, "event slot ", 11) &&
+						   sscanf(buf + 11, "%d %31s conn=%d a2dp=%d hfp=%d vol=%d batt=%d chg=%d %n",
+							  &sid, addr, &conn, &a2dp, &hfp, &vol, &batt, &chg, &off) >= 8 &&
+						   (sid == 1 || sid == 2)) {
+						sc[sid - 1] = (a2dp > 0);
+						const char *nm = (off > 0 && strcmp(buf + 11 + off, "-") != 0) ? buf + 11 + off : "";
+						snprintf(sn[sid - 1], sizeof(sn[sid - 1]), "%s", nm);
+						out_btd_emit_slots(sc, sn, &last, last_name, sizeof(last_name));
+						if (!out_looked) out_looked_now();
+					} else if (!strncmp(buf, "event state OFF", 15)) {
+						sc[0] = sc[1] = 0;
+						out_btd_emit_slots(sc, sn, &last, last_name, sizeof(last_name));
+						if (!out_looked) out_looked_now();
+					}
+					size_t rem = len - (size_t)(nl - buf + 1);
+					memmove(buf, nl + 1, rem);
+					len = rem;
+					buf[len] = 0;
+				}
+				if (len >= sizeof(buf) - 1) len = 0;
+			}
+			close(s);
+			if (!quitting) sleep(1);
+		}
+		return NULL;
+	}
 	void *h = dlopen("liblipc.so.1", RTLD_LAZY);
 	if (!h) h = dlopen("/usr/lib/liblipc.so", RTLD_LAZY);
 	void *(*l_open)(void) = NULL;
@@ -312,6 +449,7 @@ static void *out_main(void *arg) {
  * (-1.00 dB): 0% clipping with 1 dB headroom before Speex resampling + SBC. Nudge 4 -> 5 (-i int) whenever a stream
  * opens (in the background: never holds up audio). */
 static void volume_nudge(void) {
+	if (audio_btd_present()) return;
 	if (system("( v=$(lipc-get-prop com.lab126.audiomgrd speakerVolume 2>/dev/null); case \"$v\" in ''|*[!0-9]*) exit 0;; esac; "
 		   "lipc-set-prop -i com.lab126.audiomgrd speakerVolume 4; "
 		   "lipc-set-prop -i com.lab126.audiomgrd speakerVolume 5 ) >/dev/null 2>&1 &") != 0) {}
@@ -366,7 +504,11 @@ static void *click_main(void *arg) {
 		if (quit) return NULL;
 		if (!h) {
 			int cfg[4] = {2, 16, CLICK_RATE, 0};
+#ifdef BTD_PCM_H
+			if (a_init_click(&h, cfg) != 0 || !h) { say_line("err -1 the click's stream failed"); continue; }
+#else
 			if (a_init(&h, cfg) != 0 || !h) { say_line("err -1 the click's stream failed"); continue; }
+#endif
 			pthread_mutex_lock(&ck_mu);
 			if (ck_quit) {   /* (the end came while it opened: not left behind) */
 				pthread_mutex_unlock(&ck_mu);

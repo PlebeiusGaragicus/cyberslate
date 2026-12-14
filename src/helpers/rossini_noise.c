@@ -33,14 +33,8 @@
 #include <unistd.h>
 
 #include "noise_synth.h"
+#include "btd_pcm.h"
 
-static int (*a_init)(int *, int *);
-static int (*a_samples)(int, const void *, int, void *);
-static int (*a_pause)(int);
-static int (*a_resume)(int);
-static int (*a_flush)(int);
-static int (*a_drain)(int);
-static int (*a_destroy)(int *, void *, void *, void *);
 static int ahandle, aopen;
 
 static int debug;
@@ -145,14 +139,8 @@ static void *play_main(void *arg) {
 #include "audio_shared.h"
 
 /* ---- set-up and the commands ---------------------------------------------------------------------------------- */
-#define SYM(h, v, name) \
-	if (!(*(void **)&v = dlsym(h, name))) { say_line("err -1 missing %s", name); return 1; }
 static int load(void) {
-	void *a = dlopen("/usr/lib/libaudioClient.so.1", RTLD_LAZY);
-	if (!a) { say_line("err -1 dlopen audio: %s", dlerror()); return 1; }
-	SYM(a, a_init, "audio_initializeStream") SYM(a, a_samples, "audio_playWaveSamples") SYM(a, a_pause, "audio_pauseStream")
-	SYM(a, a_resume, "audio_resumeStream") SYM(a, a_flush, "audio_flushStream") SYM(a, a_drain, "audio_drainStream")
-	SYM(a, a_destroy, "audio_destroyStream")
+	if (btd_pcm_load_audio() != 0) { say_line("err -1 audio init failed"); return 1; }
 	return 0;
 }
 static void set_mix(char *c) {   /* (under mu) "ID:LEVEL ID:LEVEL …" */
@@ -214,6 +202,9 @@ int main(void) {
 				pthread_mutex_lock(&mu);
 			} else if (!strncmp(c, "click ", 6)) {
 				click_ask(c + 6);
+			} else if (!strncmp(c, "route ", 6)) {
+				const char *v = c + 6;
+				btd_pcm_set_route(!strcmp(v, "1") ? 1u : !strcmp(v, "2") ? 2u : !strcmp(v, "both") ? 3u : 0u);
 			} else if (!strcmp(c, "quit")) {
 				pthread_mutex_unlock(&mu);
 				goto out;

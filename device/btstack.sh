@@ -20,6 +20,11 @@ LOG=$DIR/logs/btstack.txt
 PIDF=/var/tmp/rossini-hfp.pid
 STOPPING=/var/tmp/rossini-hfp.stopping
 CMD=/var/tmp/rossini-hfp.cmd
+BTD_SOCK=${ROSSINI_BTD_SOCK:-/var/run/rossini-btd.sock}
+if [ -S "$BTD_SOCK" ]; then
+	[ "$1" = status ] && echo "rossini-btd"
+	exit 0
+fi
 note() { echo "$(date '+%F %T') $*" >> "$LOG"; echo "$*"; }
 ours() { p=$(cat $PIDF 2>/dev/null); [ -n "$p" ] && [ -d /proc/$p ] && grep -q btmanagerd /proc/$p/comm 2>/dev/null; }
 # Restart acsbtfd while preserving powerd's preventScreenSaver: acsbtfd's upstart post-stop runs

@@ -69,6 +69,7 @@ def make_sandbox(td):
         ("minervad", 201), ("odot", 202), ("logmgr", 203), ("battstressd", 204),
         ("dynconfig", 205), ("appmgrd", 206), ("registrationd", 207), ("todo", 208),
         ("btmanagerd", 301), ("volumd", 302), ("mtp", 303), ("broadcastd", 304),
+        ("acsbtfd", 305), ("audiomgrd", 306), ("ipcservicemanager", 307),
     ]:
         open(f"{sb['states']}/{j}", "w").write(f"{j} start/running, process {pid}\n")
     open(sb["powerd_state"], "w").write("active\n")
@@ -511,7 +512,7 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
             run_our(sb9, "boot", "lab126_gui", check_rc=True)
             p3_ok = wait_for(
                 lambda: os.path.exists(p3_psock) and os.path.exists(p3_nsock)
-                and "initctl stop minervad" in events_text(sb9) and "initctl stop registrationd" in events_text(sb9),
+                and "initctl stop minervad" in events_text(sb9) and "initctl stop dynconfig" in events_text(sb9),
                 timeout=6.0,
             )
             ev9 = events_text(sb9)
@@ -537,6 +538,82 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
             try: run_our(sb9, "kindle")
             except Exception: pass
             kill_sandbox_bg(sb9)
+
+    # ---- 8. Pure-Linux rossini-btd (stops Amazon BT/audio stack, starts rossini-btd, restores on kindle) ---------
+    btd_host = os.path.join(os.path.dirname(host), "rossini-btd-host")
+    if os.path.exists(powerd_host) and os.path.exists(netd_host) and os.path.exists(btd_host):
+        sb10 = make_sandbox(f"{td}/sb-p4")
+        shutil.copy2(powerd_host, f"{sb10['dir']}/bin/rossini-powerd")
+        shutil.copy2(netd_host, f"{sb10['dir']}/bin/rossini-netd")
+        # Wrap rossini-btd-host with --off so it binds sockets cleanly without /dev/stpbt on macOS
+        open(f"{sb10['dir']}/bin/rossini-btd", "w").write(
+            f"#!/bin/sh\nexec \"{btd_host}\" --off --db \"{sb10['tmp']}/btstack.tlv\" "
+            f"--state \"{sb10['tmp']}/bt-devices.conf\" --radio-conf \"{sb10['tmp']}/radio.conf\" "
+            f"--bluedroid-conf /nonexistent \"$@\"\n"
+        )
+        os.chmod(f"{sb10['dir']}/bin/rossini-powerd", 0o755)
+        os.chmod(f"{sb10['dir']}/bin/rossini-netd", 0o755)
+        os.chmod(f"{sb10['dir']}/bin/rossini-btd", 0o755)
+        p4_psock = f"{sb10['tmp']}/powerd.sock"
+        p4_nsock = f"{sb10['tmp']}/netd.sock"
+        p4_bsock = f"{sb10['tmp']}/btd.sock"
+        p4_bpcm = f"{sb10['tmp']}/a2dp.pcm"
+        p4_bat = f"{sb10['tmp']}/bat"
+        os.makedirs(p4_bat, exist_ok=True)
+        open(f"{sb10['tmp']}/fl", "w").write("0\n")
+        open(f"{p4_bat}/capacity", "w").write("80\n")
+        open(f"{p4_bat}/voltage_now", "w").write("3900000\n")
+        open(f"{p4_bat}/status", "w").write("Discharging\n")
+        open(f"{sb10['tmp']}/ac", "w").write("0\n")
+        open(f"{sb10['tmp']}/wmt", "w").write("0\n")
+        sb10["env"].update({
+            "ROSSINI_POWERD_PID": f"{sb10['tmp']}/powerd.pid",
+            "ROSSINI_POWERD_SOCK": p4_psock,
+            "ROSSINI_POWERD_LOG": f"{sb10['tmp']}/powerd.log",
+            "ROSSINI_POWERD_FL_SYSFS": f"{sb10['tmp']}/fl",
+            "ROSSINI_POWERD_BAT_DIR": p4_bat,
+            "ROSSINI_POWERD_AC_ONLINE": f"{sb10['tmp']}/ac",
+            "ROSSINI_POWERD_PWRKEY": "/dev/null",
+            "ROSSINI_POWERD_NO_NETLINK": "1",
+            "ROSSINI_NETD_PID": f"{sb10['tmp']}/netd.pid",
+            "ROSSINI_NETD_SOCK": p4_nsock,
+            "ROSSINI_NETD_LOG": f"{sb10['tmp']}/netd.log",
+            "ROSSINI_NETD_WPA_CONF": f"{sb10['tmp']}/wpa.conf",
+            "ROSSINI_NETD_WPA_CTRL_DIR": f"{sb10['tmp']}/wpactrl",
+            "ROSSINI_NETD_WMT_DEV": f"{sb10['tmp']}/wmt",
+            "ROSSINI_NETD_WPA_BIN": "none",
+            "ROSSINI_NETD_DHCP_CMD": "none",
+            "ROSSINI_NETD_FLUSH_CMD": "true",
+            "ROSSINI_NETD_INIT_OFF": "1",
+            "ROSSINI_BTD_PID": f"{sb10['tmp']}/btd.pid",
+            "ROSSINI_BTD_SOCK": p4_bsock,
+            "ROSSINI_BTD_PCM": p4_bpcm,
+            "ROSSINI_BTD_DEV": "/dev/null",
+            "ROSSINI_BTD_LOG": f"{sb10['tmp']}/btd.log",
+        })
+        try:
+            run_our(sb10, "boot", "lab126_gui", check_rc=True)
+            p4_ok = wait_for(
+                lambda: os.path.exists(p4_psock) and os.path.exists(p4_nsock) and os.path.exists(p4_bsock)
+                and "initctl stop dynconfig" in events_text(sb10),
+                timeout=12.0,
+            )
+            ev10 = events_text(sb10)
+            check("8a. Pure-Linux launch stops Amazon BT/audio stack and starts rossini-btd",
+                  p4_ok and os.path.exists(p4_bsock) and os.path.exists(p4_bpcm)
+                  and "initctl stop acsbtfd" in ev10 and "initctl stop btmanagerd" in ev10
+                  and "initctl stop audiomgrd" in ev10 and "initctl stop broadcastd" in ev10, ev10)
+            clear_events(sb10)
+            run_our(sb10, "kindle", check_rc=True)
+            ev10k = events_text(sb10)
+            check("8b. kindle stops rossini-btd and restores stock BT/audio stack",
+                  not os.path.exists(p4_bsock) and not os.path.exists(p4_bpcm)
+                  and "initctl start btmanagerd" in ev10k and "initctl start acsbtfd" in ev10k
+                  and "initctl start audiomgrd" in ev10k and "initctl start broadcastd" in ev10k, ev10k)
+        finally:
+            try: run_our(sb10, "kindle")
+            except Exception: pass
+            kill_sandbox_bg(sb10)
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

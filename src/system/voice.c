@@ -29,11 +29,14 @@ static void stack_done(int status, const char *out, void *ctx) {
 }
 double voice_settings(double y) {
 	y = setting_section(y, "THE HEADSET MIC");
+	if (btd_active())
+		return setting_switch(y, HOT_SET_STACK, "Native Bluetooth stack", "BlueKitchen BTstack (headset mic + dual audio)", 1);
 	y = setting_switch(y, HOT_SET_STACK, "Headset mic", "Our own Bluetooth stack (restarts Bluetooth)", conf_get("btstack.conf", "on", 1) != 0);
 	return y;
 }
 int voice_settings_tap(const Ev *e) {
 	if (e->hot != HOT_SET_STACK) return 0;
+	if (btd_active()) return 1;
 	int on = conf_get("btstack.conf", "on", 1) == 0;
 	char p[700], cmd[800];
 	cfg_path(p, sizeof(p), "btstack.conf");

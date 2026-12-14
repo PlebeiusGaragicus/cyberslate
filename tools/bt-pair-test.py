@@ -112,33 +112,33 @@ env = {"BT_POLL": f"sh {poll_sh}", "PATH": f"{fbin}:{os.environ.get('PATH', '')}
 s = Slate("bluetooth", host=host, env=env, wait=2.5)
 s.shot(f"{tmp}/01-paired4.png", wait=0.3)
 
-# 1. With 4 paired devices, "Pair a device" is at y = 368 + 4*112 + 24 + 60 = 900 (h=64). Tap it.
-check("4 paired devices: Pair a device button visible", dark_pixels(f"{tmp}/01-paired4.png", 30, 900, 330, 64) > 500)
-s.tap(195, 932, wait=0.5)
+# 1. With 4 paired devices, "+ Pair" sits at the top right of the PAIRED bar: x=560..728, y=232..284.
+check("4 paired devices: + Pair button visible at top right", dark_pixels(f"{tmp}/01-paired4.png", 560, 232, 168, 52) > 400)
+s.tap(644, 258, wait=0.5)
 s.shot(f"{tmp}/02-choose.png", wait=0.2)
 
-# 2. PK_CHOOSE starts at sec_y = 308 -> y = 368; "Headphones or speaker" at 432..516, "Keyboard" at 532..616.
-check("PK_CHOOSE: Headphones or speaker button visible", dark_pixels(f"{tmp}/02-choose.png", 30, 432, 698, 84) > 1000)
-check("PK_CHOOSE: Keyboard button visible on screen", dark_pixels(f"{tmp}/02-choose.png", 30, 532, 698, 84) > 1000)
+# 2. PK_CHOOSE starts at SEC_Y=228 -> y=296; "Headphones or speaker" at 358..440, "Keyboard" at 454..536.
+check("PK_CHOOSE: Headphones or speaker button visible", dark_pixels(f"{tmp}/02-choose.png", 30, 358, 698, 82) > 1000)
+check("PK_CHOOSE: Keyboard button visible on screen", dark_pixels(f"{tmp}/02-choose.png", 30, 454, 698, 82) > 1000)
 
-# 3. Tap "Headphones or speaker" -> PK_AUDIO searching, BLUEBABY appears at y = 368 + 128 = 496..608, Pair button at x=532..728, y=518..582.
-s.tap(379, 474, wait=1.8)
+# 3. Tap "Headphones or speaker" -> PK_AUDIO searching, BLUEBABY appears at y = 296 + 108 = 404..496, Pair button at x=544..728, y=422..478.
+s.tap(379, 399, wait=1.8)
 s.shot(f"{tmp}/03-found.png", wait=0.2)
 check("PK_AUDIO: search started", s.logged("bluetooth: searching"))
-check("PK_AUDIO: BLUEBABY row drawn with 4 paired devices", dark_pixels(f"{tmp}/03-found.png", 30, 496, 480, 100) > 400)
-check("PK_AUDIO: Pair button drawn on BLUEBABY row", dark_pixels(f"{tmp}/03-found.png", 532, 518, 196, 64) > 2000)
+check("PK_AUDIO: BLUEBABY row drawn with 4 paired devices", dark_pixels(f"{tmp}/03-found.png", 30, 404, 480, 92) > 400)
+check("PK_AUDIO: Pair button drawn on BLUEBABY row", dark_pixels(f"{tmp}/03-found.png", 544, 422, 184, 56) > 1500)
 
-# 4. Tap "Pair" on BLUEBABY -> stops discovery, sends Bond, shows pairing progress, then returns to PAIRED DEVICES (5 rows).
-s.tap(630, 550, wait=0.5)
+# 4. Tap "Pair" on BLUEBABY -> stops discovery, sends Bond, shows pairing progress, then returns to PAIRED · 5 (5 rows at y=296..756).
+s.tap(636, 450, wait=0.5)
 s.shot(f"{tmp}/04-pairing.png", wait=0.2)
 check("PK_AUDIO: Pair tapped logs BLUEBABY", s.logged("bluetooth: pair BLUEBABY (F8:73:DF:E0:EE:88)"))
 s.wait(2.5)
 s.shot(f"{tmp}/05-paired5.png", wait=0.2)
 acts = open(actions).read() if os.path.exists(actions) else ""
 check("PAIR_CMD: Bond F8:73:DF:E0:EE:88 sent", "Bond F8:73:DF:E0:EE:88" in acts)
-# With 5 paired devices (rh=100, y=368..868), 5th row is y=768..868 and "Pair a device" is at y=952..1016.
-check("After pairing: returned to PAIRED DEVICES with 5th row drawn", dark_pixels(f"{tmp}/05-paired5.png", 30, 768, 480, 96) > 400)
-check("After pairing: Pair a device button still visible with 5 paired devices", dark_pixels(f"{tmp}/05-paired5.png", 30, 952, 330, 64) > 500)
+# With 5 paired devices (ROW_H=92, y=296..756), 5th row is y=664..756 and "+ Pair" stays pinned at top right (y=232..284).
+check("After pairing: returned to PAIRED with 5th row drawn", dark_pixels(f"{tmp}/05-paired5.png", 30, 664, 480, 92) > 400)
+check("After pairing: + Pair button still visible at top right", dark_pixels(f"{tmp}/05-paired5.png", 560, 232, 168, 52) > 400)
 
 s.close()
 print(f"shots in {tmp}")

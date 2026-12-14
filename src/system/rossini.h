@@ -290,6 +290,18 @@ int netd_status(int *radio, char *state, size_t sn, int *sig, char *ssid, size_t
 int netd_dump(char *out, size_t n);
 int netd_subscribe_fd(void);
 
+/* btd_cli.c: standalone rossini-btd UNIX socket client (opt-in when socket exists) */
+typedef struct {
+	char addr[20], pin[20], name[64];
+	int connected, a2dp, hfp, vol, batt, chg;
+} BtdSlot;
+int btd_active(void);
+int btd_cmd(const char *cmd, char *reply, size_t n);
+int btd_status(int *radio, int *btstate, int *nconn, char *route, size_t rn, int *sco_slot);
+int btd_dump(char *out, size_t n);
+int btd_read_slots(BtdSlot out[2], int *route_out, int *sco_out);
+int btd_subscribe_fd(void);
+
 /* shell.c: TEXT as a QR code, centred on CX, in a BOX-high square whose top is Y (Add audiobooks, Web Config) */
 void qr_draw(const char *text, double cx, double y, double box);
 
@@ -448,6 +460,7 @@ void wifi_event(int kind, int v);   /* 1 wirelessEnable, 2 signal of 5, 3 cmStat
 int wifi_cm_code(const char *s);
 void wifi_ask_now(void);   /* ask acsbtfd if it's been EVERY_MS (in the background) */
 int bt_state(void);           /* -1 not known yet, 0 off, 1 on, 2 connected, 3 turning on, 4 turning off */
+int bt_connected_count(void); /* number of connected audio headsets (0, 1, or 2) */
 const char *bt_name(void);    /* the connected device's name ("" if none) */
 int bt_look(void);            /* everything shown, as one number: a change means redraw */
 void bt_listen_open(void);    /* (Listen's No-headphones card) this screen, closed by itself once headphones connect */

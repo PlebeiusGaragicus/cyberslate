@@ -76,22 +76,63 @@ static void voice_press(void) {
 static void headphones_watch(const char *launch) {
 	cover_apply("the watcher's start");   /* (cover.c: the magnet sensor as Settings › Cover says; the kernel's 1 at power-on) */
 	radio_guard_start();   /* (radio.c: the modes' guard and Bluetooth's idle off, a child of the watcher too) */
-	/* start the CyberSlate's own Bluetooth stack (btstack.sh) unless disabled in Settings (hold Bluetooth › Headset
-	 * mic); detached so it outlives the watcher, and nothing of it survives a restart */
-	char bp[700];
-	cfg_path(bp, sizeof(bp), "btstack.conf");
-	if (cfg_int(bp, "on", 1) && fork() == 0) {
-		setsid();
-		char s[700];
-		snprintf(s, sizeof(s), "%s/btstack.sh", env_or("KAPPS_DIR", "/mnt/us/rossini"));
-		execl("/bin/sh", "sh", s, "start", (char *)NULL);
-		_exit(127);
+	/* start the legacy Bluetooth stack (btstack.sh) unless rossini-btd is running or disabled in Settings */
+	if (!btd_active()) {
+		char bp[700];
+		cfg_path(bp, sizeof(bp), "btstack.conf");
+		if (cfg_int(bp, "on", 1) && fork() == 0) {
+			setsid();
+			char s[700];
+			snprintf(s, sizeof(s), "%s/btstack.sh", env_or("KAPPS_DIR", "/mnt/us/rossini"));
+			execl("/bin/sh", "sh", s, "start", (char *)NULL);
+			_exit(127);
+		}
 	}
 	if (fork() != 0) return;
 #ifdef __linux__
 	prctl(PR_SET_PDEATHSIG, SIGTERM);
 #endif
 	signal(SIGCHLD, SIG_DFL);
+	if (btd_active()) {
+		char buf[1024];
+		for (;;) {
+			int fd = btd_subscribe_fd();
+			if (fd < 0) { sleep(2); continue; }
+			size_t len = 0;
+			for (;;) {
+				ssize_t n = read(fd, buf + len, sizeof(buf) - 1 - len);
+				if (n <= 0) break;
+				len += (size_t)n;
+				buf[len] = 0;
+				char *nl;
+				while ((nl = strchr(buf, '\n')) != NULL) {
+					*nl = 0;
+					int sid = 0;
+					char op[24] = "";
+					if (sscanf(buf, "event media %d %23s", &sid, op) == 2 && !strcmp(op, "play")) {
+						pid_t p = fork();
+						if (p == 0) {
+							execl("/bin/sh", "sh", "-c",
+							      "L=$1; st=$([ -S /var/run/rossini-powerd.sock ] && /mnt/us/rossini/bin/rossini-powerd --cmd state 2>/dev/null || echo active);"
+							      " if [ \"$st\" = active ] && [ \"$(sh \"$L\" where)\" != ours ]; then"
+							      "  echo \"$(date '+%Y-%m-%d %H:%M:%S') watch: the headphones' Play, none of ours up: the last played (launch.sh resume)\" >> \"$KAPPS_LOG\";"
+							      "  env -u KAPPS_LOG setsid sh \"$L\" resume < /dev/null > /dev/null 2>&1 &"
+							      " fi", "sh", launch, (char *)NULL);
+							_exit(127);
+						}
+						if (p > 0) waitpid(p, NULL, 0);
+					}
+					size_t rem = len - (size_t)(nl - buf + 1);
+					memmove(buf, nl + 1, rem);
+					len = rem;
+					buf[len] = 0;
+				}
+				if (len >= sizeof(buf) - 1) len = 0;
+			}
+			close(fd);
+			sleep(2);
+		}
+	}
 	execl("/bin/sh", "sh", "-c",
 	      "L=$1; while :; do o=$(receive-broadcast com.lab126.btfd.media:BTavrcpCommand 600000 2>/dev/null); [ $? = 127 ] && exit 0;"
 	      " b=$(echo \"$o\" | sed -n 2p);"

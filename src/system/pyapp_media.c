@@ -29,7 +29,7 @@ static Helper snd_ply = HELPER_INIT;
 static PyApp *mic_app, *ply_app;
 static int ply_keep, ply_paused, ply_heard;   /* (play's KEEP; paused by play_ctl; audio started) */
 static double ply_paused_at, ply_rate = 1.0;
-static char ply_path[700];
+static char ply_path[700], ply_to[16];
 #define PLY_KEEP_PAUSED_MS (10 * 60 * 1000.0)   /* a kept player paused with its app closed: the app stopped after this */
 static char mic_dest[700], mic_dest2[700];   /* (P; its cleaned copy: "" none) */
 static double ply_ms;
@@ -38,7 +38,7 @@ static double ply_ms;
 enum { PA_OUT_NONE = 0, PA_OUT_PLAY, PA_OUT_SPEAK, PA_OUT_TONE };
 static int pa_out_kind;
 static PyApp *pa_out_app, *spk_app;
-static struct { PyApp *app; char path[700]; long ms; double rate; int keep, waiting; } ply_pend;
+static struct { PyApp *app; char path[700]; char to[16]; long ms; double rate; int keep, waiting; } ply_pend;
 static int pa_out_lost, pa_out_want;
 static double pa_out_asked;
 static const OutCard PA_OC = {
@@ -48,7 +48,7 @@ static const OutCard PA_OC = {
 	.lost = &pa_out_lost, .want = &pa_out_want, .asked = &pa_out_asked,
 };
 static Screen pa_out_screen;
-static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep);
+static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep, const char *to);
 static void snd_say(PyApp *a, const char *kind, const char *what, const char *v, int quoted) {
 	char *o = NULL;
 	size_t ol = 0, oc = 0;
@@ -184,15 +184,16 @@ static void pa_out_check(void) {
 		pa_out_kind = PA_OUT_NONE, pa_out_app = NULL;
 		pa_out_want = 0, pa_out_asked = 0;
 		if (k == PA_OUT_PLAY && ply_pend.waiting) {
-			char p[700];
+			char p[700], to[16];
 			long ms = ply_pend.ms;
 			double r = ply_pend.rate;
 			int kp = ply_pend.keep;
 			snprintf(p, sizeof(p), "%s", ply_pend.path);
+			snprintf(to, sizeof(to), "%s", ply_pend.to);
 			ply_pend.waiting = 0, ply_pend.app = NULL;
 			pop();
 			pa_log(a, "play: headphones connected: starting playback");
-			pa_ply_launch(a, p, ms, r, kp);
+			pa_ply_launch(a, p, ms, r, kp, to);
 		} else {
 			pop();
 			pa_log(a, "%s: headphones connected: resuming", k == PA_OUT_SPEAK ? "speak" : "tone");
@@ -270,16 +271,18 @@ static void ply_line(char *l) {
 	} else if (!strcmp(l, "end")) pa_ply_stop(), snd_say(a, "play", "end", "0", 0);
 	else if (!strcmp(l, "out 0")) {
 		int lost = ply_heard;
-		char p[700];
+		char p[700], to[16];
 		long at_ms = (long)(ply_ms < 0 ? 0 : ply_ms);
 		double r = ply_rate;
 		int kp = ply_keep;
 		snprintf(p, sizeof(p), "%s", ply_path);
+		snprintf(to, sizeof(to), "%s", ply_to);
 		if (helper_running(&snd_ply)) helper_stop(&snd_ply);
 		ply_app = NULL, ply_ms = 0, ply_keep = ply_paused = ply_heard = 0;
 		if (a->visible && top() == a->screen && !pa_sandboxed() && bt_state() >= 0 && p[0]) {
 			ply_pend.app = a;
 			snprintf(ply_pend.path, sizeof(ply_pend.path), "%s", p);
+			snprintf(ply_pend.to, sizeof(ply_pend.to), "%s", to);
 			ply_pend.ms = at_ms, ply_pend.rate = r, ply_pend.keep = kp, ply_pend.waiting = 1;
 			pa_log(a, "play: no headphones (%s): showing headphones card", lost ? "disconnected" : "not connected");
 			snd_say(a, "play", "wait", "No headphones connected", 1);
@@ -385,15 +388,18 @@ static int early_take(PyApp *a, const char *p, const char *p2, long max_s, int c
 	return 1;
 }
 void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700] = "", dd[700], maxs[24], at[16], at2[16] = "";
-	int mx = json_get(l, t, 0, "max"), cl = json_get(l, t, 0, "clean"), wv = json_get(l, t, 0, "wave"), cp = json_get(l, t, 0, "copy");
+	int mx = json_get(l, t, 0, "max"), cl = json_get(l, t, 0, "clean"), wv = json_get(l, t, 0, "wave"), cp = json_get(l, t, 0, "copy"),
+	    sl = json_get(l, t, 0, "slot");
+	int slot = sl >= 0 ? (int)json_int(l, t, sl) : 0;
+	if (slot < 0 || slot > 2) slot = 0;
 	if (!voice_mic_cmd) { mic_err(a, "no recorder on this Kindle"); return; }
 	if (cp >= 0 && !snd_path_of(a, l, t, "copy", p2, sizeof(p2), 0)) { mic_err(a, "the copy must go in the app's data folder"); return; }
 	if (early.on) {   /* (the press started one: this request takes it over, or it is stopped and this goes on as ever) */
-		if (snd_path(a, l, t, p, sizeof(p), 0) &&
+		if (slot == 0 && snd_path(a, l, t, p, sizeof(p), 0) &&
 		    early_take(a, p, p2[0] ? p2 : NULL, mx >= 0 && json_int(l, t, mx) > 0 ? (long)json_int(l, t, mx) : 3600L,
 			       !(cl >= 0 && !json_int(l, t, cl)), wv >= 0 && json_int(l, t, wv)))
 			return;
-		if (early.on) pa_early_clear("the app's path isn't its own", 1);
+		if (early.on) pa_early_clear(slot ? "an explicit headset slot was requested" : "the app's path isn't its own", 1);
 	}
 	if ((mic_app && helper_running(&pa_snd_mic)) || dictate_state() > 0) { mic_err(a, "a recording is on already"); return; }
 	if (!headset_stack()) { mic_err(a, "the headset mic is off (Settings: hold Bluetooth)"); return; }
@@ -416,10 +422,11 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	snprintf(mic_dest2, sizeof(mic_dest2), "%s", p2);
 	snprintf(maxs, sizeof(maxs), "%ld", mx >= 0 && json_int(l, t, mx) > 0 ? (long)json_int(l, t, mx) : 3600L);
 	snprintf(at, sizeof(at), "@%d", fd);
-	const char *env[5];
+	const char *env[7];
 	int ne = 0;
 	if (cl >= 0 && !json_int(l, t, cl)) env[ne++] = "MIC_NO_CLEAN", env[ne++] = "1";
 	if (wv >= 0 && json_int(l, t, wv)) env[ne++] = "MIC_WAVE", env[ne++] = "1";
+	if (slot == 1 || slot == 2) env[ne++] = "SCO_SLOT", env[ne++] = slot == 1 ? "1" : "2";
 	env[ne] = NULL;
 	char *const av[] = {(char *)voice_mic_cmd, "record", at, maxs, p2[0] ? at2 : NULL, NULL};
 	fcntl(fd, F_SETFD, 0);
@@ -432,7 +439,7 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	if (wv >= 0 && json_int(l, t, wv)) vglyph_reset(&pa_vg, 400);
 	pa_log(a, "record: started (%s s at most)", maxs);
 }
-static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep) {
+static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep, const char *to) {
 	audio_claim(a->id, 0);
 	if (bt_state() == 1 && headset_calls() == 1) {
 		pa_log(a, "play: headphones on HFP (A2DP idle): reconnecting");
@@ -442,6 +449,12 @@ static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep) {
 	if (!helper_start(&snd_ply, av, NULL)) { snd_say(a, "play", "err", "The player didn't start", 1); return 0; }
 	helper_watch(&snd_ply, ply_poll);
 	helper_sendf(&snd_ply, "add %s", p);
+	if (to && (!strcmp(to, "1") || !strcmp(to, "2") || !strcmp(to, "both"))) {
+		helper_sendf(&snd_ply, "route %s", to);
+		snprintf(ply_to, sizeof(ply_to), "%s", to);
+	} else {
+		ply_to[0] = 0;
+	}
 	if (r >= 0.5 && r <= 4 && (r < 0.99 || r > 1.01)) helper_sendf(&snd_ply, "rate %.2f", r);
 	helper_sendf(&snd_ply, "go 0 %ld", ms < 0 ? 0L : ms);
 	(void)keep;
@@ -450,17 +463,19 @@ static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep) {
 	pa_log(a, "play: %s", p);
 	return 1;
 }
-void pa_snd_play(PyApp *a, const char *l, const jtok *t) {	char p[700];
+void pa_snd_play(PyApp *a, const char *l, const jtok *t) {	char p[700], to[16] = "";
 	PyApp *was = ply_app ? ply_app : (ply_pend.waiting ? ply_pend.app : NULL);
 	pa_ply_stop();
 	if (was && was != a && pa_alive(was)) snd_say(was, "play", "end", "1", 0);   /* (another app's: taken, it hears so) */
 	if (!voice_play_cmd) { snd_say(a, "play", "err", "No player on this Kindle", 1); return; }
 	if (mic_app || dictate_state() > 0) { snd_say(a, "play", "err", "A recording is on: stop it first", 1); return; }
 	if (!snd_path(a, l, t, p, sizeof(p), 1)) { snd_say(a, "play", "err", "It isn't there to play", 1); return; }
-	int at = json_get(l, t, 0, "at"), rt = json_get(l, t, 0, "rate"), kp = json_get(l, t, 0, "keep");
+	int at = json_get(l, t, 0, "at"), rt = json_get(l, t, 0, "rate"), kp = json_get(l, t, 0, "keep"),
+	    toi = json_get(l, t, 0, "to");
+	if (toi >= 0) json_str(l, t, toi, to, sizeof(to));
 	long ms = at >= 0 ? (long)json_int(l, t, at) : 0;
 	double r = rt >= 0 ? strtod(l + t[rt].start, NULL) : 1;
-	pa_ply_launch(a, p, ms, r, kp >= 0 && json_int(l, t, kp));
+	pa_ply_launch(a, p, ms, r, kp >= 0 && json_int(l, t, kp), to);
 }
 /* {"c":"play_ctl","op":"seek"|"pause"|"resume"|"rate","v":N}: seek (ms), pause, resume, or change playback speed */
 void pa_snd_play_ctl(PyApp *a, const char *l, const jtok *t) {	int o = json_get(l, t, 0, "op"), v = json_get(l, t, 0, "v");
@@ -510,13 +525,13 @@ static void tone_poll(void) {
 	}
 }
 void pa_snd_tone_cmd(PyApp *a, const char *l, const jtok *t) {	static char c[16384];
-	static const char *const ok[] = {"on ", "off ", "note ", "loop ", "unloop", "hush", "warm"};
+	static const char *const ok[] = {"on ", "off ", "note ", "loop ", "unloop", "hush", "warm", "route "};
 	int li = json_get(l, t, 0, "cmd"), k = 0, n;
 	if (li < 0 || !json_str(l, t, li, c, sizeof(c) - 1)) return;
 	for (const char *p = c; *p; p++)   /* (numbers, wave names, and the loop's : , | between them: nothing else) */
 		if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || strchr(" .:,|-", *p))) return;
-	while (k < 7 && strncmp(c, ok[k], strlen(ok[k]))) k++;
-	if (k == 7) return;
+	while (k < 8 && strncmp(c, ok[k], strlen(ok[k]))) k++;
+	if (k == 8) return;
 	if (pa_tone_app != a || !helper_running(&snd_tone)) {
 		if (k == 1 || k == 4 || k == 5) return;   /* (off, unloop, hush: nothing sounds) */
 		if (!a->visible || top_base() != a->screen) return;   /* (only the app in front) */
@@ -812,9 +827,10 @@ static void spk_watch(void) {   /* (speak.c's: its program said something, or en
  *   "marks": [[K, BYTE], …] emits {"what":"mark","v":K} when speech reaches BYTE of part K (mid-sentence page turns).
  *   "buttons": 1 routes headphone Play button presses to this app while it remains the last speaker (pyapp_speak_button). */
 void pa_snd_speak(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l, t, 0, "text"), rt = json_get(l, t, 0, "rate"), pi = json_get(l, t, 0, "parts"), vi = json_get(l, t, 0, "voice"),
-	    ai = json_get(l, t, 0, "append"), mi = json_get(l, t, 0, "marks"), bi = json_get(l, t, 0, "buttons");
-	char *s = ti >= 0 && t[ti].type == J_STR ? json_strdup(l, t, ti) : NULL, vv[16] = "";
+	    ai = json_get(l, t, 0, "append"), mi = json_get(l, t, 0, "marks"), bi = json_get(l, t, 0, "buttons"), toi = json_get(l, t, 0, "to");
+	char *s = ti >= 0 && t[ti].type == J_STR ? json_strdup(l, t, ti) : NULL, vv[16] = "", to[16] = "";
 	if (vi >= 0 && t[vi].type == J_STR) json_str(l, t, vi, vv, sizeof(vv));
+	if (toi >= 0) json_str(l, t, toi, to, sizeof(to));
 	int parts = pi >= 0 && t[pi].type == J_ARR && t[pi].size > 0;
 	if (parts && (!s || !*s)) free(s), s = strdup(" ");
 	const char *why = NULL;
@@ -836,6 +852,7 @@ void pa_snd_speak(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l,
 		speak_voice("kindle:joanna", NULL, NULL, NULL);   /* (the Agent sets its own again at its next answer) */
 		speak_rate(r >= 0.5 && r <= 3 ? r : 1);
 	}
+	speak_route(to);
 	speak_watch(spk_watch);
 	int n = 0, base = 0;
 	if (append) base = speak_last_id() + 1 - spk_first;

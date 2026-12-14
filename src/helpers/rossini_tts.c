@@ -96,14 +96,8 @@ static void *(*e_start)(void *, const char *, float);
 static tts_wave *(*e_synth)(void *, int);
 static int (*e_stop)(void *);
 static void (*e_wavedel)(tts_wave *);
-/* the audio */
-static int (*a_init)(int *, int *);
-static int (*a_samples)(int, const void *, int, void *);
-static int (*a_pause)(int);
-static int (*a_resume)(int);
-static int (*a_flush)(int);
-static int (*a_drain)(int);
-static int (*a_destroy)(int *, void *, void *, void *);
+/* the audio (direct 48 kHz stereo PCM to rossini-btd, with libaudioClient fallback) */
+#include "btd_pcm.h"
 
 typedef struct { void *inst, *voice; float rate_set, vol_set; } Voice;
 static Voice V[2];   /* 0 the narrator's, 1 the dialogue's other voice (NULL voice: none) */
@@ -421,7 +415,14 @@ static void *play_main(void *arg) {
 			pend_add(t0 + (double)it->words[w][2] / srate, "word %d %u %u", it->id, it->words[w][0], it->words[w][1]);
 		pend_add(t0 + (double)it->n / srate, "end %d", it->id);
 		for (long pos = 0; pos < it->n;) {
-			while (HELD && it->gen == gen && !quitting) pthread_cond_wait(&cv, &mu);
+			while (it->gen == gen && !quitting) {
+				if (HELD) { pthread_cond_wait(&cv, &mu); continue; }
+				if (ahandle == BTD_PCM_HANDLE && tl_end > 0) {
+					double ahead = tl_end - now_s();
+					if (ahead > 0.20) { wait_until(tl_end - 0.16); pend_flush(); continue; }
+				}
+				break;
+			}
 			if (it->gen != gen || quitting) break;
 			long n = it->n - pos < CHUNK ? it->n - pos : CHUNK;
 			tl_end += (double)n / srate, handed = 1;
@@ -975,11 +976,7 @@ static int engine_need(void) {   /* (the synthesis thread, or main before the th
 	return engine_state > 0;
 }
 static int audio_load(void) {
-	void *a = dlopen("/usr/lib/libaudioClient.so.1", RTLD_LAZY);
-	if (!a) { say_line("err -1 dlopen audio: %s", dlerror()); return 1; }
-	SYM(a, a_init, "audio_initializeStream") SYM(a, a_samples, "audio_playWaveSamples") SYM(a, a_pause, "audio_pauseStream")
-	SYM(a, a_resume, "audio_resumeStream") SYM(a, a_flush, "audio_flushStream") SYM(a, a_drain, "audio_drainStream")
-	SYM(a, a_destroy, "audio_destroyStream")
+	if (btd_pcm_load_audio() != 0) { say_line("err -1 audio init failed"); return 1; }
 	return 0;
 }
 
@@ -1088,6 +1085,9 @@ int main(void) {
 				pthread_mutex_lock(&mu);
 				rate_want = (float)atof(c + 5);
 				pthread_mutex_unlock(&mu);
+			} else if (!strncmp(c, "route ", 6)) {
+				const char *v = c + 6;
+				btd_pcm_set_route(!strcmp(v, "1") ? 1u : !strcmp(v, "2") ? 2u : !strcmp(v, "both") ? 3u : 0u);
 			} else if (!strcmp(c, "quit")) {
 				have = 0;
 				goto out;

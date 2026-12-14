@@ -31,6 +31,7 @@ void voice_pick_studio(const char *title, const char *cur, void (*chose)(const c
 int studio_voice_key(const char **url, const char **key);
 const char *voice_label(const char *id);
 void speak_rate(double r);               /* the speaking rate (1 = the voice's own), from the next sentence on */
+void speak_route(const char *to);        /* dual-headset route ("both", "1", "2", or ""/"default" for system route) */
 /* Markdown (a model's answer) as what to say: no markers, code blocks left out, links as their text, a list item
  * or a heading its own sentence; '\n' ends a sentence. Malloc'd. The same prefix gives the same text (streaming) */
 char *speak_plain(const char *md);

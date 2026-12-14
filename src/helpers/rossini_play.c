@@ -86,11 +86,12 @@ static int sp_ok;
 #define DIRECT_HANDLE       0x52535432
 #define DIRECT_CLICK_HANDLE 0x5253434b
 #define DIRECT_OUT_RATE     48000
-enum { PCM_CMD_PCM = 1, PCM_CMD_FLUSH = 2, PCM_CMD_PAUSE = 3, PCM_CMD_DRAIN = 4, PCM_CMD_CLICK = 5 };
+enum { PCM_CMD_PCM = 1, PCM_CMD_FLUSH = 2, PCM_CMD_PAUSE = 3, PCM_CMD_DRAIN = 4, PCM_CMD_CLICK = 5, PCM_CMD_ROUTE = 6 };
 typedef struct { uint32_t cmd, len; } pcm_hdr_t;
 
 static pthread_mutex_t pcm_tx_mu = PTHREAD_MUTEX_INITIALIZER;
 static volatile int pcm_fd = -1;
+static uint32_t pcm_route;
 static int no_direct;
 static SpeexResamplerState *pcm_rs, *ck_rs;
 static int pcm_rs_rate;
@@ -404,6 +405,15 @@ static int direct_connect_locked(void) {
 		return -1;
 	}
 	pcm_fd = fd;
+	if (pcm_route) {
+		pcm_hdr_t rh = {PCM_CMD_ROUTE, sizeof(uint32_t)};
+		uint32_t r = pcm_route;
+		if (direct_send_all(fd, &rh, sizeof(rh)) < 0 || direct_send_all(fd, &r, sizeof(r)) < 0) {
+			close(fd);
+			pcm_fd = -1;
+			return -1;
+		}
+	}
 	return 0;
 }
 static void direct_close_locked(void) {
@@ -454,6 +464,7 @@ static int a_init(int *h, int *cfg) {
 		*h = DIRECT_CLICK_HANDLE;
 		return 0;
 	}
+	if (audio_btd_present() || !lib_init) return -1;
 	return lib_init(h, cfg);
 }
 static int a_samples(int h, const void *buf, int nsamples, void *ud) {
@@ -584,6 +595,7 @@ static int open_stream(int rate) {   /* (the play thread's) */
 			return 0;
 		}
 	}
+	if (audio_btd_present() || !lib_init) { say_line("err -1 audio_initializeStream unavailable"); arate = 0; return -1; }
 	int cfg[4] = {2, 16, rate, 0};
 	ahandle = 0;
 	if (lib_init(&ahandle, cfg) != 0 || !ahandle) { say_line("err -1 audio_initializeStream failed"); arate = 0; return -1; }
@@ -786,10 +798,19 @@ static void *play_main(void *arg) {
 	if (!(*(void **)&v = dlsym(h, name))) { say_line("err -1 missing %s", name); return 1; }
 static int load(void) {
 	void *a = dlopen("/usr/lib/libaudioClient.so.1", RTLD_LAZY);   /* (RTLD_LAZY required on device) */
-	if (!a) { say_line("err -1 dlopen audio: %s", dlerror()); return 1; }
-	SYM(a, lib_init, "audio_initializeStream") SYM(a, lib_samples, "audio_playWaveSamples") SYM(a, lib_pause, "audio_pauseStream")
-	SYM(a, lib_resume, "audio_resumeStream") SYM(a, lib_flush, "audio_flushStream") SYM(a, lib_drain, "audio_drainStream")
-	SYM(a, lib_destroy, "audio_destroyStream")
+	if (a) {
+		*(void **)&lib_init = dlsym(a, "audio_initializeStream");
+		*(void **)&lib_samples = dlsym(a, "audio_playWaveSamples");
+		*(void **)&lib_pause = dlsym(a, "audio_pauseStream");
+		*(void **)&lib_resume = dlsym(a, "audio_resumeStream");
+		*(void **)&lib_flush = dlsym(a, "audio_flushStream");
+		*(void **)&lib_drain = dlsym(a, "audio_drainStream");
+		*(void **)&lib_destroy = dlsym(a, "audio_destroyStream");
+	}
+	if (!lib_init && access(PCM_SOCK, R_OK | W_OK) != 0 && !audio_btd_present()) {
+		say_line("err -1 dlopen audio: %s", dlerror());
+		return 1;
+	}
 	void *sp = dlopen("/usr/lib/libspeexdsp.so.1", RTLD_LAZY);
 	if (sp) {
 		*(void **)&sp_init = dlsym(sp, "speex_resampler_init");
@@ -917,6 +938,15 @@ int main(int argc, char **argv) {
 				fx_boost = atoi(c + 6) != 0;
 			} else if (!strncmp(c, "click ", 6)) {
 				click_ask(c + 6);
+			} else if (!strncmp(c, "route ", 6)) {
+				const char *v = c + 6;
+				uint32_t r = !strcmp(v, "1") ? 1u : !strcmp(v, "2") ? 2u : !strcmp(v, "both") ? 3u : 0u;
+				pthread_mutex_unlock(&mu);
+				pthread_mutex_lock(&pcm_tx_mu);
+				pcm_route = r;
+				if (pcm_fd >= 0) direct_send_cmd_locked(PCM_CMD_ROUTE, &r, sizeof(r));
+				pthread_mutex_unlock(&pcm_tx_mu);
+				pthread_mutex_lock(&mu);
 			} else if (!strcmp(c, "stop")) {
 				go_to(-1, 0, 0);
 				active = 0, want_file = -1;

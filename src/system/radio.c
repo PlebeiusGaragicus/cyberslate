@@ -84,7 +84,10 @@ void radio_mode_set(int m, const char *who) {
 									   : "Wi-Fi and Bluetooth off and held off");
 	run_bg("[ -f /var/run/kssh.pid ] && sh /mnt/us/sshd/sshd.sh stop >/dev/null 2>&1");
 	wifi_off(WORD[m]);   /* (Boondocking: Bluetooth back if it was on; No emissions: down with it) */
-	if (m == RADIO_NO_EMISSIONS) run_bg("lipc-set-prop com.lab126.btfd BTenable 0:6 2>/dev/null");
+	if (m == RADIO_NO_EMISSIONS) {
+		if (btd_active()) btd_cmd("off", NULL, 0);
+		else run_bg("lipc-set-prop com.lab126.btfd BTenable 0:6 2>/dev/null");
+	}
 }
 void radio_init(void) { radio_hold_hook = hold; }   /* (prog_init, every process) */
 
@@ -125,7 +128,12 @@ static void who_was_up(char *o, size_t n) {   /* what of ours could have asked (
 }
 static void look(const char *why) {
 	static double bt1_since;
-	int m = radio_mode(), w = -1, b = lipc_get_int("com.lab126.btfd", "BTstate", -1);
+	int m = radio_mode(), w = -1, b = -1;
+	if (btd_active()) {
+		if (btd_status(NULL, &b, NULL, NULL, 0, NULL) != 0) b = -1;
+	} else {
+		b = lipc_get_int("com.lab126.btfd", "BTstate", -1);
+	}
 	if (netd_active()) {
 		if (netd_status(&w, NULL, 0, NULL, NULL, 0, NULL, 0) != 0) w = -1;
 	} else {
@@ -140,7 +148,8 @@ static void look(const char *why) {
 	if (m == RADIO_NO_EMISSIONS && b > 0) {
 		who_was_up(up, sizeof(up));
 		logm("radio: Bluetooth came on in No emissions (%s): off again; up then: %s", why, up);
-		run_bg("lipc-set-prop com.lab126.btfd BTenable 0:6 2>/dev/null");
+		if (btd_active()) btd_cmd("off", NULL, 0);
+		else run_bg("lipc-set-prop com.lab126.btfd BTenable 0:6 2>/dev/null");
 	}
 	/* auto-disable Bluetooth after bt_idle_min with nothing connected */
 	int im = idle_min();
@@ -159,7 +168,8 @@ static void look(const char *why) {
 	if (getenv("ROSSINI_BT_IDLE_S")) wait_ms = atof(getenv("ROSSINI_BT_IDLE_S")) * 1000;   /* (the test's: seconds) */
 	if (now_ms() - bt1_since < wait_ms) return;
 	logm("radio: Bluetooth on with nothing connected for %d min: off (Settings › Power, bt_idle_min)", im);
-	run_bg("lipc-set-prop com.lab126.btfd BTenable 0:6 2>/dev/null");
+	if (btd_active()) btd_cmd("off", NULL, 0);
+	else run_bg("lipc-set-prop com.lab126.btfd BTenable 0:6 2>/dev/null");
 	bt1_since = 0;
 }
 /* `rossini radio-look SECONDS` (rossini.h): the guard's look once a second for that long, into the log it is given
@@ -172,7 +182,10 @@ int radio_look_main(int argc, char **argv) {
 		if (i) sleep(1);
 		look("radio-look");
 	}
-	printf("BTstate %d, a headset for calls %d, bt_idle_min %d\n", lipc_get_int("com.lab126.btfd", "BTstate", -1), headset_calls_now(), idle_min());
+	int b = -1;
+	if (btd_active()) btd_status(NULL, &b, NULL, NULL, 0, NULL);
+	else b = lipc_get_int("com.lab126.btfd", "BTstate", -1);
+	printf("BTstate %d, a headset for calls %d, bt_idle_min %d\n", b, headset_calls_now(), idle_min());
 	return 0;
 }
 void radio_guard_start(void) {   /* (the watcher's start: a child that waits on the radios' events) */
@@ -185,13 +198,15 @@ void radio_guard_start(void) {   /* (the watcher's start: a child that waits on 
 	snprintf(lp, sizeof(lp), "%s/logs/radio.txt", kapps_home);
 	setenv("KAPPS_LOG", lp, 1);
 	look("the guard's start");
-	/* When rossini-netd is active, watch its event socket directly + btfd lipc; otherwise watch cmd + btfd lipc. */
+	/* Watch rossini-netd and/or rossini-btd directly when active, falling back to lipc-wait-event only for legacy radios. */
 	int nfd = netd_active() ? netd_subscribe_fd() : -1;
+	int bfd = btd_active() ? btd_subscribe_fd() : -1;
 	static const char *const W[2][2] = {{"com.lab126.cmd", "wirelessEnableChanged"}, {"com.lab126.btfd", "BTstateChanged"}};
 	int p[2] = {-1, -1};
 	pid_t me = getpid();
-	if (pipe(p) == 0)
-		for (int i = nfd >= 0 ? 1 : 0; i < 2; i++)
+	if ((nfd < 0 || bfd < 0) && pipe(p) == 0) {
+		for (int i = 0; i < 2; i++) {
+			if ((i == 0 && nfd >= 0) || (i == 1 && bfd >= 0)) continue;
 			if (fork() == 0) {
 				prctl(PR_SET_PDEATHSIG, SIGTERM);
 				if (getppid() != me) _exit(0);
@@ -200,17 +215,21 @@ void radio_guard_start(void) {   /* (the watcher's start: a child that waits on 
 				execlp("lipc-wait-event", "lipc-wait-event", "-m", W[i][0], W[i][1], (char *)NULL);
 				_exit(127);
 			}
+		}
+	}
 	if (p[1] >= 0) close(p[1]);
-	char buf[512], nbuf[512];
-	size_t have = 0, nhave = 0;
+	char buf[512], nbuf[512], bbuf[512];
+	size_t have = 0, nhave = 0, bhave = 0;
 	for (;;) {   /* a change, or the minute's look */
-		struct pollfd pf[2];
-		int nf = 0, ip = -1, in = -1;
+		struct pollfd pf[3];
+		int nf = 0, ip = -1, in = -1, ib = -1;
 		if (p[0] >= 0) ip = nf, pf[nf++] = (struct pollfd){p[0], POLLIN, 0};
 		if (nfd >= 0) in = nf, pf[nf++] = (struct pollfd){nfd, POLLIN, 0};
+		if (bfd >= 0) ib = nf, pf[nf++] = (struct pollfd){bfd, POLLIN, 0};
 		int r = nf > 0 ? poll(pf, (nfds_t)nf, 60000) : (sleep(60), 0);
 		if (r <= 0) {
 			if (nfd < 0 && netd_active()) nfd = netd_subscribe_fd();
+			if (bfd < 0 && btd_active()) bfd = btd_subscribe_fd();
 			look("the minute's look");
 			continue;
 		}
@@ -240,6 +259,20 @@ void radio_guard_start(void) {   /* (the watcher's start: a child that waits on 
 					memmove(nbuf, nl + 1, strlen(nl + 1) + 1), nhave = strlen(nbuf);
 				}
 				if (nhave >= sizeof(nbuf) - 1) nhave = 0, nbuf[0] = 0;
+			}
+		}
+		if (ib >= 0 && pf[ib].revents) {
+			ssize_t k = read(bfd, bbuf + bhave, sizeof(bbuf) - 1 - bhave);
+			if (k <= 0) { close(bfd), bfd = -1; }
+			else {
+				bhave += (size_t)k, bbuf[bhave] = 0;
+				char *nl;
+				while ((nl = strchr(bbuf, '\n'))) {
+					*nl = 0;
+					if (!strncmp(bbuf, "event state ", 12)) look(bbuf);
+					memmove(bbuf, nl + 1, strlen(nl + 1) + 1), bhave = strlen(bbuf);
+				}
+				if (bhave >= sizeof(bbuf) - 1) bhave = 0, bbuf[0] = 0;
 			}
 		}
 	}

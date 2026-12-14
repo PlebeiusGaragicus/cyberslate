@@ -10,13 +10,53 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
 #define SCO_BAND _IOW('S', 1, int)
+#define BTD_SOCK "/var/run/rossini-btd.sock"
 
 int sco_wide;
 volatile sig_atomic_t sco_abort;
+static int sco_using_btd;
+
+static int btd_connect_sock(void)
+{
+	if (access(BTD_SOCK, R_OK | W_OK) != 0)
+		return -1;
+	int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (s < 0)
+		return -1;
+	struct sockaddr_un sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sun_family = AF_UNIX;
+	snprintf(sa.sun_path, sizeof sa.sun_path, "%s", BTD_SOCK);
+	if (connect(s, (struct sockaddr *)&sa, sizeof sa) < 0) {
+		close(s);
+		return -1;
+	}
+	return s;
+}
+
+static int btd_send_oneshot(const char *cmd)
+{
+	int s = btd_connect_sock();
+	if (s < 0)
+		return -1;
+	char b[128];
+	int n = snprintf(b, sizeof b, "%s\n", cmd);
+	int ok = write(s, b, (size_t)n) == n ? 0 : -1;
+	struct timeval tv = {1, 0};
+	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+	if (ok == 0) {
+		char r[128];
+		if (read(s, r, sizeof r) < 0) {}
+	}
+	close(s);
+	return ok;
+}
 
 
 double sco_now(void)
@@ -211,8 +251,161 @@ static int open_locked(char *addr, const char *addr_arg, int beep)
 		sco_unlock();
 	return fd;
 }
+static int open_btd(char *addr, const char *addr_arg, int beep)
+{
+	int s = btd_connect_sock();
+	if (s < 0)
+		return -2;
+	struct timeval tv = {0, 200000};
+	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+	if (write(s, "dump\n", 5) != 5) {
+		close(s);
+		return -1;
+	}
+	int slot_hfp[2] = {0, 0};
+	char slot_addr[2][24] = {"", ""};
+	char buf[2048];
+	size_t len = 0;
+	int done = 0;
+	double td = sco_now();
+	while (!done && !sco_abort && sco_now() - td < 2.0) {
+		ssize_t n = read(s, buf + len, sizeof buf - 1 - len);
+		if (n <= 0) {
+			if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+				continue;
+			break;
+		}
+		len += (size_t)n;
+		buf[len] = 0;
+		char *nl;
+		while ((nl = strchr(buf, '\n')) != NULL) {
+			*nl = 0;
+			int sid = 0, conn = 0, a2dp = 0, hfp = 0;
+			char a[32] = "";
+			if (buf[0] == 'L' && buf[1] == ' ' &&
+			    sscanf(buf + 2, "%d %31s %d %d %d", &sid, a, &conn, &a2dp, &hfp) == 5 &&
+			    (sid == 1 || sid == 2)) {
+				slot_hfp[sid - 1] = hfp > 0;
+				if (strcmp(a, "-") != 0)
+					snprintf(slot_addr[sid - 1], sizeof slot_addr[0], "%s", a);
+			} else if (!strcmp(buf, "END")) {
+				done = 1;
+			}
+			size_t rem = len - (size_t)(nl - buf + 1);
+			memmove(buf, nl + 1, rem);
+			len = rem;
+			buf[len] = 0;
+		}
+	}
+
+	int want_slot = 0;
+	const char *env_slot = getenv("SCO_SLOT");
+	if (addr_arg && (!strcmp(addr_arg, "1") || !strcmp(addr_arg, "2")))
+		want_slot = atoi(addr_arg);
+	else if (addr_arg && strlen(addr_arg) >= 17) {
+		if (!strcasecmp(slot_addr[0], addr_arg)) want_slot = 1;
+		else if (!strcasecmp(slot_addr[1], addr_arg)) want_slot = 2;
+	}
+	if (!want_slot && env_slot && (env_slot[0] == '1' || env_slot[0] == '2'))
+		want_slot = env_slot[0] - '0';
+	if (!want_slot)
+		want_slot = slot_hfp[0] ? 1 : slot_hfp[1] ? 2 : 0;
+
+	if (!want_slot || !slot_hfp[want_slot - 1]) {
+		close(s);
+		dprintf(1, "err no headset connected for calls\n");
+		return -1;
+	}
+	snprintf(addr, 18, "%s", slot_addr[want_slot - 1]);
+
+	const char *narrow = getenv("SCO_NARROW");
+	char cmd[64];
+	int cn = snprintf(cmd, sizeof cmd, "subscribe\nmic open %d %s\n",
+			  want_slot, (narrow && narrow[0] && narrow[0] != '0') ? "narrow" : "wide");
+	if (write(s, cmd, (size_t)cn) != cn) {
+		close(s);
+		dprintf(1, "err our Bluetooth stack isn't running\n");
+		return -1;
+	}
+
+	int got_open = 0, codec = 1;
+	len = 0;
+	double t0 = sco_now();
+	while (!sco_abort && !got_open && sco_now() - t0 < 6.0) {
+		ssize_t n = read(s, buf + len, sizeof buf - 1 - len);
+		if (n <= 0) {
+			if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+				continue;
+			break;
+		}
+		len += (size_t)n;
+		buf[len] = 0;
+		char *nl;
+		while ((nl = strchr(buf, '\n')) != NULL) {
+			*nl = 0;
+			int sid = 0, c = 0;
+			if (sscanf(buf, "event sco open %d %d", &sid, &c) == 2 && sid == want_slot) {
+				codec = c;
+				got_open = 1;
+			} else if (!strncmp(buf, "event sco err", 13)) {
+				close(s);
+				dprintf(1, "err the headset didn't open its microphone\n");
+				return -1;
+			}
+			size_t rem = len - (size_t)(nl - buf + 1);
+			memmove(buf, nl + 1, rem);
+			len = rem;
+			buf[len] = 0;
+		}
+	}
+	close(s);
+	if (sco_abort || !got_open) {
+		if (!sco_abort)
+			dprintf(1, "err the headset didn't open its microphone\n");
+		btd_send_oneshot("mic close");
+		return -1;
+	}
+
+	int fd = open(SCO_DEV, O_RDWR);
+	if (fd < 0) {
+		dprintf(1, "err %s: %s\n", SCO_DEV, strerror(errno));
+		btd_send_oneshot("mic close");
+		return -1;
+	}
+	sco_using_btd = 1;
+	sco_wide = (codec == 2);
+	ioctl(fd, SCO_BAND, sco_wide);
+	sco_skip_s = 0;
+	if (beep) {
+		uint8_t b[32 * 8];
+		int good = 0;
+		double tb = sco_now();
+		while (!sco_abort && good < 16 && sco_now() - tb < 3) {
+			ssize_t r = read(fd, b, sizeof b);
+			if (r <= 0 && errno != ETIMEDOUT && errno != EINTR)
+				break;
+			for (ssize_t i = 0; i + 32 <= r; i += 32)
+				good = b[i + 30] | b[i + 31] ? good + 1 : 0;
+		}
+		if (sco_abort) {
+			close(fd);
+			btd_send_oneshot("mic close");
+			return -1;
+		}
+		tick(fd, 880, 120);
+		sco_skip_s = 0.38;
+	}
+	return fd;
+}
+
 static int open_(char *addr, const char *addr_arg, int beep)
 {
+	if (access(BTD_SOCK, R_OK | W_OK) == 0) {
+		int r = open_btd(addr, addr_arg, beep);
+		if (r != -2)
+			return r;
+	}
+	sco_using_btd = 0;
 	char line[64];
 	const char *mode;
 	long mark;
@@ -319,6 +512,12 @@ static void close_(int fd, const char *addr, int beep)
 	 * time sco_cue returns */
 	usleep(250000);
 	close(fd);
+	if (sco_using_btd) {
+		btd_send_oneshot("mic close");
+		sco_using_btd = 0;
+		sco_unlock();
+		return;
+	}
 	snprintf(line, sizeof line, "noaudio %s", addr);
 	sco_hfp(line);
 	/* voice recognition off as well (+BVRA: 0), whoever turned it on: holding the headset's voice button latches VR

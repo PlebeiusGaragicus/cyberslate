@@ -261,9 +261,13 @@ static void radios_off(const char *why) {
 	radio_cut = 1;
 	if (netd_active()) {
 		netd_cmd("off", NULL, 0);
-		if (radio_bt > 0) run_bg("lipc-set-prop -s com.lab126.btfd BTenable 0:6 2>/dev/null");
+		if (radio_bt > 0) {
+			if (btd_active()) btd_cmd("off", NULL, 0);
+			else run_bg("lipc-set-prop -s com.lab126.btfd BTenable 0:6 2>/dev/null");
+		}
 	} else {
 		run_bg("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null");
+		if (radio_bt > 0 && btd_active()) btd_cmd("off", NULL, 0);
 	}
 	logm("sleep: Wi-Fi off%s (%s)", radio_bt > 0 ? ", Bluetooth with it" : "", why);
 }
@@ -356,7 +360,11 @@ void on_power(const char *what, int value) {
 			} else {
 				radio_wifi = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1);
 			}
-			radio_bt = lipc_get_int("com.lab126.btfd", "BTstate", -1);
+			if (btd_active()) {
+				if (btd_status(NULL, &radio_bt, NULL, NULL, 0, NULL) != 0) radio_bt = -1;
+			} else {
+				radio_bt = lipc_get_int("com.lab126.btfd", "BTstate", -1);
+			}
 			radio_cut = 0;
 			radio_off_at = radio_wifi == 1 ? now_ms() + RADIO_OFF_MS : 0;
 			logm("power 1: staying (Start up: Apps); Wi-Fi %s, Bluetooth %s", radio_wifi == 1 ? "off in 100 s if still asleep" : "was off",
@@ -384,16 +392,19 @@ void on_power(const char *what, int value) {
 			if (radio_cut) {
 				if (netd_active()) {
 					netd_cmd("on", NULL, 0);
-					if (!bt_mode_held() && radio_bt > 0)
-						run_bg("lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null");
+					if (!bt_mode_held() && radio_bt > 0) {
+						if (btd_active()) btd_cmd("on", NULL, 0);
+						else run_bg("lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null");
+					}
 				} else {
 					char cmd[440];
 					snprintf(cmd, sizeof(cmd),
 						 "lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null; if [ %d -gt 0 ]; then i=0; while [ $i -lt 8 ]; do sleep 1; i=$((i+1)); "
 						 "s=$(lipc-get-prop -i com.lab126.btfd BTstate 2>/dev/null); [ -n \"$s\" ] && [ \"$s\" != 0 ] && exit 0; [ $i = 3 ] && "
 						 "lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null; done; fi",
-						 bt_mode_held() ? 0 : radio_bt);
+						 (bt_mode_held() || btd_active()) ? 0 : radio_bt);
 					run_bg(cmd);
+					if (!bt_mode_held() && radio_bt > 0 && btd_active()) btd_cmd("on", NULL, 0);
 				}
 			}
 			wifi_woke();   /* refresh radio/cmState after sleep and allow reconnect recovery if disconnected */
@@ -734,47 +745,54 @@ static int netd_event_code(const char *l) {
 	if (!strncmp(l, "event state ", 12)) return 300 + wifi_cm_code(l + 12);
 	return -1;
 }
+static int btd_event_code(const char *l) {
+	if (!strncmp(l, "event state ", 12)) {
+		const char *s = l + 12;
+		if (!strncmp(s, "CONNECTED", 9)) return 402;
+		if (!strncmp(s, "ON", 2)) return 401;
+		if (!strncmp(s, "OFF", 3)) return 400;
+	}
+	return -1;
+}
 static void radio_tell(int k) {
 	if (k < 0) return;
 	fifo_tell("%ld radio %d 0 0 0\n", boot_cs(), k);
 }
-static void radio_main_netd(int nfd) {
+static void radio_main_daemons(int nfd, int bfd) {
 	int bt_fd = -1;
 	pid_t bt_w = -1;
 #ifdef __linux__
-	int p[2];
-	if (pipe(p) == 0) {
-		pid_t me = getpid();
-		bt_w = fork();
-		if (bt_w == 0) {
-			prctl(PR_SET_PDEATHSIG, SIGTERM);
-			if (getppid() != me) _exit(0);
-			dup2(p[1], 1);
-			close(p[0]), close(p[1]);
-			execlp("lipc-wait-event", "lipc-wait-event", "-m", "com.lab126.btfd", "BTstateChanged", (char *)NULL);
-			_exit(127);
+	if (bfd < 0 && !btd_active()) {
+		int p[2];
+		if (pipe(p) == 0) {
+			pid_t me = getpid();
+			bt_w = fork();
+			if (bt_w == 0) {
+				prctl(PR_SET_PDEATHSIG, SIGTERM);
+				if (getppid() != me) _exit(0);
+				dup2(p[1], 1);
+				close(p[0]), close(p[1]);
+				execlp("lipc-wait-event", "lipc-wait-event", "-m", "com.lab126.btfd", "BTstateChanged", (char *)NULL);
+				_exit(127);
+			}
+			close(p[1]);
+			if (bt_w > 0) bt_fd = p[0];
+			else close(p[0]);
 		}
-		close(p[1]);
-		if (bt_w > 0) bt_fd = p[0];
-		else close(p[0]);
 	}
 #endif
-	char nbuf[1024], bbuf[512];
-	size_t nlen = 0, blen = 0;
+	char nbuf[1024], bbuf[512], bdbuf[1024];
+	size_t nlen = 0, blen = 0, bdlen = 0;
 	for (;;) {
 		if (getppid() != main_pid) break;
 		if (nfd < 0 && netd_active()) nfd = netd_subscribe_fd();
+		if (bfd < 0 && btd_active()) bfd = btd_subscribe_fd();
 		fd_set rfds;
 		FD_ZERO(&rfds);
 		int maxfd = -1;
-		if (nfd >= 0) {
-			FD_SET(nfd, &rfds);
-			maxfd = nfd;
-		}
-		if (bt_fd >= 0) {
-			FD_SET(bt_fd, &rfds);
-			if (bt_fd > maxfd) maxfd = bt_fd;
-		}
+		if (nfd >= 0) { FD_SET(nfd, &rfds); if (nfd > maxfd) maxfd = nfd; }
+		if (bfd >= 0) { FD_SET(bfd, &rfds); if (bfd > maxfd) maxfd = bfd; }
+		if (bt_fd >= 0) { FD_SET(bt_fd, &rfds); if (bt_fd > maxfd) maxfd = bt_fd; }
 		struct timeval tv = {0, 500000};
 		int sr = select(maxfd + 1, &rfds, NULL, NULL, &tv);
 		if (sr < 0) { if (errno == EINTR) continue; break; }
@@ -798,6 +816,25 @@ static void radio_main_netd(int nfd) {
 				nlen = rem;
 			}
 		}
+		if (bfd >= 0 && FD_ISSET(bfd, &rfds)) {
+			ssize_t n = read(bfd, bdbuf + bdlen, sizeof(bdbuf) - 1 - bdlen);
+			if (n <= 0) { close(bfd); bfd = -1; bdlen = 0; }
+			else {
+				bdlen += (size_t)n;
+				bdbuf[bdlen] = 0;
+				char *s = bdbuf, *nl;
+				while ((nl = strchr(s, '\n')) != NULL) {
+					*nl = 0;
+					if (nl > s && nl[-1] == '\r') nl[-1] = 0;
+					radio_tell(btd_event_code(s));
+					s = nl + 1;
+				}
+				size_t rem = strlen(s);
+				if (rem >= sizeof(bdbuf) - 1) rem = 0;
+				if (rem > 0) memmove(bdbuf, s, rem);
+				bdlen = rem;
+			}
+		}
 		if (bt_fd >= 0 && FD_ISSET(bt_fd, &rfds)) {
 			ssize_t n = read(bt_fd, bbuf + blen, sizeof(bbuf) - 1 - blen);
 			if (n <= 0) { close(bt_fd); bt_fd = -1; }
@@ -818,6 +855,7 @@ static void radio_main_netd(int nfd) {
 		}
 	}
 	if (nfd >= 0) close(nfd);
+	if (bfd >= 0) close(bfd);
 	if (bt_fd >= 0) close(bt_fd);
 	if (bt_w > 0) kill(bt_w, SIGTERM);
 	_exit(0);
@@ -827,9 +865,10 @@ static void radio_main(void) {
 					    {"com.lab126.wifid", "cmStateChange,signalStrength"},
 					    {"com.lab126.btfd", "BTstateChanged"}};
 	child_setup();
-	if (netd_active()) {
-		int nfd = netd_subscribe_fd();
-		if (nfd >= 0) radio_main_netd(nfd);
+	if (netd_active() || btd_active()) {
+		int nfd = netd_active() ? netd_subscribe_fd() : -1;
+		int bfd = btd_active() ? btd_subscribe_fd() : -1;
+		if (nfd >= 0 || bfd >= 0) radio_main_daemons(nfd, bfd);
 	}
 	int p[2];
 	if (pipe(p) < 0) _exit(1);
@@ -900,6 +939,48 @@ static void extra_main(void) {
  * CPU) and forwards each event as `CS hpbutton N` to prog_headphones. Started only when prog_headphones is set. */
 static void hp_main(void) {
 	child_setup();
+	if (btd_active()) {
+		char buf[1024];
+		for (;;) {
+			if (getppid() != main_pid) _exit(0);
+			int s = btd_subscribe_fd();
+			if (s < 0) { sleep(1); continue; }
+			size_t len = 0;
+			for (;;) {
+				ssize_t n = read(s, buf + len, sizeof(buf) - 1 - len);
+				if (n <= 0) break;
+				len += (size_t)n;
+				buf[len] = 0;
+				char *nl;
+				while ((nl = strchr(buf, '\n')) != NULL) {
+					*nl = 0;
+					int sid = 0;
+					char op[24] = "";
+					if (sscanf(buf, "event media %d %23s", &sid, op) == 2) {
+						int code = !strcmp(op, "play") ? 0 : !strcmp(op, "pause") ? 1
+							 : !strcmp(op, "stop") ? 2 : !strcmp(op, "next") ? 3
+							 : !strcmp(op, "prev") ? 4 : -1;
+						if (code >= 0) {
+							int out = open(fifo, O_WRONLY | O_NONBLOCK);
+							if (out >= 0) {
+								char msg[64];
+								int m = snprintf(msg, sizeof(msg), "%ld hpbutton %d 0 0 0\n", boot_cs(), code);
+								if (write(out, msg, (size_t)m) < 0) {}
+								close(out);
+							}
+						}
+					}
+					size_t rem = len - (size_t)(nl - buf + 1);
+					memmove(buf, nl + 1, rem);
+					len = rem;
+					buf[len] = 0;
+				}
+				if (len >= sizeof(buf) - 1) len = 0;
+			}
+			close(s);
+			sleep(1);
+		}
+	}
 	for (;;) {
 		int p[2];
 		if (pipe(p) < 0) _exit(1);

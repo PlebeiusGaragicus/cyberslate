@@ -48,6 +48,11 @@ POWERD_LOG=${ROSSINI_POWERD_LOG:-$HOME_DIR/logs/rossini-powerd.txt}
 NETD_PID=${ROSSINI_NETD_PID:-/tmp/rossini-netd.pid}
 NETD_SOCK=${ROSSINI_NETD_SOCK:-/var/run/rossini-netd.sock}
 NETD_LOG=${ROSSINI_NETD_LOG:-$HOME_DIR/logs/netd.txt}
+BTD_PID=${ROSSINI_BTD_PID:-/tmp/rossini-btd.pid}
+BTD_SOCK=${ROSSINI_BTD_SOCK:-/var/run/rossini-btd.sock}
+BTD_PCM=${ROSSINI_BTD_PCM:-/var/tmp/rossini-a2dp.pcm}
+BTD_DEV=${ROSSINI_BTD_DEV:-/dev/stpbt}
+BTD_LOG=${ROSSINI_BTD_LOG:-$HOME_DIR/logs/btd.txt}
 APP_PID=${ROSSINI_APP_PID:-/tmp/rossini-app.pid}
 WPID=${ROSSINI_WATCH_PID:-/tmp/rossini-watch.pid}
 DEPLOY_DIR=${ROSSINI_DEPLOY_DIR:-$DIR/.deploy}
@@ -153,6 +158,11 @@ use_pure_linux() {
 use_pure_netd() {
 	[ "${ROSSINI_OURSIDE_PHASE1:-0}" != 1 ] && [ "${ROSSINI_OURSIDE_NETD:-1}" != 0 ] &&
 	[ ! -f "$HOME_DIR/config/netd-legacy" ] && [ -x "$DIR/bin/rossini-netd" ]
+}
+
+use_pure_btd() {
+	[ "${ROSSINI_OURSIDE_PHASE1:-0}" != 1 ] && [ "${ROSSINI_OURSIDE_BTD:-1}" != 0 ] &&
+	[ ! -f "$HOME_DIR/config/btd-legacy" ] && [ -x "$DIR/bin/rossini-btd" ]
 }
 
 # Pure Amazon telemetry, cloud sync, DRM/policy, push messaging, and idle store/media jobs.
@@ -283,6 +293,103 @@ start_stock_net() {
 	if [ -e /sys/class/net/wlan0 ] && initctl status wifis 2>/dev/null | grep -q 'stop/'; then
 		initctl start wifis >>"$LOG" 2>&1 || true
 	fi
+}
+
+btd_alive() {
+	[ -S "$BTD_SOCK" ] || return 1
+	if [ -f "$BTD_PID" ]; then
+		p=$(cat "$BTD_PID" 2>/dev/null)
+		[ -n "$p" ] && kill -0 "$p" 2>/dev/null && return 0
+	fi
+	command -v pidof >/dev/null 2>&1 && [ -n "$(pidof rossini-btd 2>/dev/null)" ]
+}
+
+stop_rossini_btd() {
+	pids=""
+	if [ -f "$BTD_PID" ]; then
+		p=$(cat "$BTD_PID" 2>/dev/null)
+		[ -n "$p" ] && pids="$p"
+		rm -f "$BTD_PID"
+	fi
+	if command -v pidof >/dev/null 2>&1; then
+		for p in $(pidof rossini-btd 2>/dev/null); do
+			case " $pids " in *" $p "*) ;; *) pids="$pids $p" ;; esac
+		done
+	fi
+	for p in $pids; do kill "$p" 2>/dev/null || true; done
+	if [ -n "$pids" ]; then
+		max=8
+		command -v usleep >/dev/null 2>&1 || max=2
+		i=0
+		while [ $i -lt $max ]; do
+			alive=0
+			for p in $pids; do kill -0 "$p" 2>/dev/null && alive=1; done
+			[ $alive = 0 ] && break
+			sleep_half
+			i=$((i + 1))
+		done
+		for p in $pids; do kill -9 "$p" 2>/dev/null || true; done
+	fi
+	rm -f "$BTD_SOCK" "$BTD_PCM"
+}
+
+start_rossini_btd() {
+	btd_alive && return 0
+	[ -x "$DIR/bin/rossini-btd" ] || { note "btd: $DIR/bin/rossini-btd missing"; return 1; }
+	# Ensure MT6631 combo-chip firmware loader (wmt_service) is up before touching /dev/stpbt
+	if [ -f /etc/upstart/wmt.conf ] && ! initctl status wmt 2>/dev/null | grep -q 'start/running'; then
+		initctl start wmt >>"$LOG" 2>&1 || true
+	fi
+	i=0
+	while [ ! -e "$BTD_DEV" ] && [ $i -lt 10 ]; do sleep_half; i=$((i + 1)); done
+	# Load SCO kernel module so HFP wideband/narrowband headset mic works over /dev/rossini_sco
+	if [ ! -e /dev/rossini_sco ] && [ -f "$DIR/bin/rossini_sco.ko" ]; then
+		insmod "$DIR/bin/rossini_sco.ko" >>"$LOG" 2>&1 || true
+	fi
+	mkdir -p "$(dirname "$BTD_LOG")" 2>/dev/null || true
+	rm -f "$BTD_SOCK" "$BTD_PCM"
+	if command -v setsid >/dev/null 2>&1; then
+		ROSSINI_BTD_SOCK="$BTD_SOCK" setsid "$DIR/bin/rossini-btd" --sock "$BTD_SOCK" --pcm "$BTD_PCM" --log "$BTD_LOG" </dev/null >>"$BTD_LOG" 2>&1 &
+	else
+		ROSSINI_BTD_SOCK="$BTD_SOCK" "$DIR/bin/rossini-btd" --sock "$BTD_SOCK" --pcm "$BTD_PCM" --log "$BTD_LOG" </dev/null >>"$BTD_LOG" 2>&1 &
+	fi
+	echo $! > "$BTD_PID"
+	i=0
+	while [ ! -S "$BTD_SOCK" ] && [ $i -lt 30 ]; do
+		if command -v usleep >/dev/null 2>&1; then usleep 100000; else sleep 1; fi
+		i=$((i + 1))
+	done
+	if [ -S "$BTD_SOCK" ]; then
+		note "btd: started rossini-btd (pid $(cat "$BTD_PID" 2>/dev/null), sock=$BTD_SOCK)"
+		return 0
+	fi
+	note "btd: rossini-btd failed to create $BTD_SOCK"
+	stop_rossini_btd
+	return 1
+}
+
+stop_stock_bt() {
+	[ -x "$DIR/btstack.sh" ] && [ -f /var/tmp/rossini-hfp.pid ] && /bin/sh "$DIR/btstack.sh" stop >>"$LOG" 2>&1 || true
+	for j in acsbtfd btmanagerd audiomgrd broadcastd ipcservicemanager; do
+		if initctl status "$j" 2>/dev/null | grep -q 'start/'; then
+			initctl stop "$j" >>"$LOG" 2>&1 || true
+		fi
+	done
+	# Ensure no stray btmanagerd holds /dev/stpbt open
+	if command -v pidof >/dev/null 2>&1; then
+		for p in $(pidof btmanagerd acsbtfd audiomgrd 2>/dev/null); do kill "$p" 2>/dev/null || true; done
+	fi
+	rm -f /var/tmp/rossini-hfp.pid /var/tmp/rossini-hfp.cmd /var/tmp/rossini-hfp.wbs /var/tmp/rossini-hfp.stopping
+	sleep_half
+}
+
+start_stock_bt() {
+	stop_rossini_btd
+	for j in ipcservicemanager broadcastd audiomgrd btmanagerd acsbtfd; do
+		if initctl status "$j" 2>/dev/null | grep -q 'stop/'; then
+			initctl start "$j" >>"$LOG" 2>&1 || true
+		fi
+	done
 }
 
 powerd_alive() {
@@ -442,6 +549,7 @@ restore_stock_stack() {
 	stop_kaf
 	stop_rossini_powerd
 	start_stock_net
+	start_stock_bt
 	start_stock_kindle_deps
 	[ -f "$WATCH_JOB" ] && stop_detached_watch
 	if initctl status powerd 2>/dev/null | grep -q 'stop/'; then
@@ -548,6 +656,7 @@ status)
 	[ -f "$CHOSEN" ] && echo "kindle-chosen: yes" || echo "kindle-chosen: no"
 	powerd_alive && echo "rossini-powerd: running" || echo "rossini-powerd: stopped"
 	netd_alive && echo "rossini-netd: running" || echo "rossini-netd: stopped"
+	btd_alive && echo "rossini-btd: running" || echo "rossini-btd: stopped"
 	kaf_alive && echo "rossini-kaf: running" || echo "rossini-kaf: stopped"
 	echo "powerd: $(initctl status powerd 2>/dev/null || echo unknown)"
 	echo "x: $(initctl status x 2>/dev/null || echo unknown)"
@@ -636,12 +745,20 @@ launch)
 			start_stock_net
 		fi
 	fi
+	if use_pure_btd; then
+		stop_stock_bt
+		if ! start_rossini_btd; then
+			note "launch: rossini-btd failed — restoring stock btmanagerd/acsbtfd/audiomgrd"
+			start_stock_bt
+		fi
+	fi
 	start_watch
 	rm -f "$KINDLE_SIDE" "$CHOSEN"
 	note "launch: opening CyberSlate Apps"
 	/bin/sh "$DIR/launch.sh" apps checked >>"$LOG" 2>&1 || true
 	use_pure_linux && stop_amazon_bloat
 	set_ondemand
+	[ -f "$CHOSEN" ] && exit 0
 	detach /bin/sh "$DIR/ourside.sh" guard
 	;;
 
@@ -678,6 +795,9 @@ guard)
 			fi
 			if use_pure_netd; then
 				netd_alive || start_rossini_netd
+			fi
+			if use_pure_btd; then
+				btd_alive || start_rossini_btd
 			fi
 		fi
 		if ! app_alive; then
@@ -748,6 +868,10 @@ reclaim)
 			stop_stock_net
 			start_rossini_netd || start_stock_net
 		fi
+		if use_pure_btd; then
+			stop_stock_bt
+			start_rossini_btd || start_stock_bt
+		fi
 		start_watch
 		/bin/sh "$DIR/launch.sh" apps checked >>"$LOG" 2>&1 || true
 		stop_amazon_bloat
@@ -778,6 +902,12 @@ powerd-restart)
 netd-restart)
 	stop_rossini_netd
 	start_rossini_netd
+	;;
+
+btd-restart)
+	stop_rossini_btd
+	stop_stock_bt
+	start_rossini_btd
 	;;
 
 prune)

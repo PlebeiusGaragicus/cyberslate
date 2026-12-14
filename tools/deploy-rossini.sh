@@ -49,7 +49,7 @@ K() { "$ROOT/tools/kssh" "$HOST" -o ConnectTimeout=10 -o BatchMode=yes "$@"; }
 
 manifest() {
 	for f in rossini rossini-tts rossini-play rossini-noise rossini-tone rossini-bt rossini-bitchat; do echo "bin/$f rossini/bin/$f r"; done
-	for f in rossini-mic rossini-call rossini-duplex rossini-hfp.so rossini-kaf rossini-powerd rossini-netd; do echo "bin/$f rossini/bin/$f p"; done
+	for f in rossini-mic rossini-call rossini-duplex rossini-hfp.so rossini-kaf rossini-powerd rossini-netd rossini-btd; do echo "bin/$f rossini/bin/$f p"; done
 	[ -f bin/rossini_sco.ko ] && echo "bin/rossini_sco.ko rossini/bin/rossini_sco.ko p"
 	[ -f bin/hostapd ] && echo "bin/hostapd rossini/bin/hostapd p"
 	[ -f bin/rossini-vault ] && echo "bin/rossini-vault rossini/bin/rossini-vault p"
@@ -105,7 +105,7 @@ elif grep -q '^usid [^ ]* 0 [1-9] [1-9]' "$W/remote"; then MODEL=oasis
 else echo "$HOST is not a CyberSlate, the Kindle Basic 2024 or the Oasis 3 ($(head -1 "$W/remote")): nothing sent" >&2; exit 1; fi
 if [ $MODEL = oasis ]; then   # (no ACE Bluetooth there: the helpers stay off it)
 	grep -v -e ' rossini/bin/rossini-bt ' -e ' rossini/bin/rossini-mic ' -e ' rossini/bin/rossini-call ' -e ' rossini/bin/rossini-duplex ' -e ' rossini/bin/rossini-hfp.so ' -e ' rossini/bin/rossini_sco.ko ' \
-		-e ' rossini/btstack.sh ' "$W/local" > "$W/local.m"; mv "$W/local.m" "$W/local"
+		-e ' rossini/bin/rossini-btd ' -e ' rossini/btstack.sh ' "$W/local" > "$W/local.m"; mv "$W/local.m" "$W/local"
 fi
 echo "$HOST: the $( [ $MODEL = basic ] && echo "Kindle Basic 2024" || echo "Oasis 3")"
 
@@ -212,6 +212,9 @@ if grep -q '^rossini/bin/rossini-powerd ' $S/MANIFEST 2>/dev/null && [ -S /var/r
 fi
 if grep -q '^rossini/bin/rossini-netd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-netd.sock ] && [ -x $D/ourside.sh ]; then
 	sh $D/ourside.sh netd-restart >> $L 2>&1
+fi
+if grep -q '^rossini/bin/rossini-btd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-btd.sock ] && [ -x $D/ourside.sh ]; then
+	sh $D/ourside.sh btd-restart >> $L 2>&1
 fi
 if grep -q '^sshd/kmdns ' $S/MANIFEST 2>/dev/null && [ -f /var/run/kmdns.pid ] && [ -x $D/dhcp.sh ]; then
 	sh $D/dhcp.sh kmdns >> $L 2>&1 || true

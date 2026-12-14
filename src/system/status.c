@@ -124,6 +124,7 @@ static void draw_slot(double x, double y, double w, double h) {
 	int g = bt == 1 || bt == 2 ? BLACK : bt == 3 || bt == 4 ? LIGHT : GRAY;
 	icon_bluetooth(btx, y + 14, 32, g);
 	if (bt_linked()) disc(btx - 12, y + 14, 2.4, BLACK), disc(btx + 12, y + 14, 2.4, BLACK);
+	if (bt_connected_count() >= 2) text_box(BOLD, 7.0, btx + 16, y + 1, 16, 22, LEFT, BLACK, "2");
 	if (ssh_on()) icon_ssh(b - 2, low, 38, BLACK);   /* hidden when off rather than greyed */
 	double ly0 = y + 23, ly1 = y + h, mx = light_max() > 0 ? light_max() : 1, f = light_level() / mx;
 	light_icon(bx + bw / 2, y + 9, 23);
@@ -608,8 +609,8 @@ static void c_draw(void) {
 	fit_text(st, sizeof(st), SANS, 8.5, TILE_W - 20);
 	double c0 = x + 18, c1 = c0 + TILE_W + TILE_GAP;   /* (Bluetooth first on the CyberSlate: status_bt_first) */
 	tile(0, status_bt_first ? c1 : c0, asking() || wh ? -1 : own ? 1 : ws > 0, "Wi-Fi", st, HOT_P_WIFI, HOT_P_WIFI_APP);
-	int b = bt_state();
-	snprintf(st, sizeof(st), "%s", b == 2 ? (bt_name()[0] ? bt_name() : "Connected") : b == 1 ? (bt_linked() ? "Connected" : "On") : b == 3 ? "Turning on\xe2\x80\xa6" :
+	int b = bt_state(), bn = bt_connected_count();
+	snprintf(st, sizeof(st), "%s", bn >= 2 ? "2 headsets" : b == 2 ? (bt_name()[0] ? bt_name() : "Connected") : b == 1 ? (bt_linked() ? "Connected" : "On") : b == 3 ? "Turning on\xe2\x80\xa6" :
 		 b == 4 ? "Turning off\xe2\x80\xa6" : b == 0 ? "Off" : "\xe2\x80\xa6");
 	if (bh) snprintf(st, sizeof(st), "%s", bh);
 	fit_text(st, sizeof(st), SANS, 8.5, TILE_W - 20);
@@ -897,9 +898,9 @@ static void c_event(const Ev *e) {
 	} else if (h == HOT_P_DOWN || h == HOT_P_UP) light_set(h == HOT_P_UP ? light_max() : 0);   /* sun = full brightness,
 		moon = off */
 	else if (h == HOT_P_DARK) p_dark = !p_dark, ui_dark_set(p_dark);
-	else if ((h == HOT_P_HEAD0 || h == HOT_P_HEAD0 + 1 || (h >= HOT_P_HEAD0 + 3 && h <= HOT_P_HEAD0 + 5)) && status_head.tap)
+	else if ((h == HOT_P_HEAD0 || h == HOT_P_HEAD0 + 1 || (h >= HOT_P_HEAD0 + 3 && h <= HOT_P_HEAD0 + 7)) && status_head.tap)
 		status_head.tap(h - HOT_P_HEAD0);
-	else if (h == HOT_P_HEAD0 + 2) return;   /* (the headset's row itself: nothing; not "outside") */
+	else if (h == HOT_P_HEAD0 + 2 || h == HOT_P_HEAD0 + 8) return;   /* (the headset's row itself: nothing; not "outside") */
 	else if (h == HOT_P_SYNC && status_sync) status_sync->now();
 	else if (h == HOT_P_PLAY && status_play.toggle) {   /* (on in place, or its app opened playing: the panel gone then) */
 		status_play.toggle();

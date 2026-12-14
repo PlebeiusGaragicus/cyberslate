@@ -41,7 +41,9 @@
 #define VOL_STEP 8   /* of 127: sixteen steps, as headsets' own buttons */
 
 static int hs_vol = -1, hs_batt = -1, hs_batt_chg, hs_calls, hs_kind, hs_anc = -1;
-static double read_at = -1e9, set_at = -1e9, anc_set_at = -1e9;
+static BtdSlot hs_slots[2];
+static int hs_btd_n;
+static double read_at = -1e9, set_at = -1e9, set_at2 = -1e9, anc_set_at = -1e9;
 void (*headset_voice)(void);
 
 static int kv(const char *b, const char *key, int def) {
@@ -50,7 +52,8 @@ static int kv(const char *b, const char *key, int def) {
 		if (!strncmp(p, key, n) && p[n] == '=') return atoi(p + n + 1);
 	return def;
 }
-static int stack_up(void) {   /* our btmanagerd runs (btstack.sh's pid file) */
+static int stack_up(void) {   /* our Bluetooth stack runs (rossini-btd or legacy btstack.sh) */
+	if (btd_active()) return 1;
 	char b[32];
 	return read_file("/var/tmp/rossini-hfp.pid", b, sizeof(b)) > 0 && atoi(b) > 1 && kill(atoi(b), 0) == 0;
 }
@@ -70,8 +73,37 @@ static void hs_read(void) {
 	char b[256], pb[64];
 	const char *pv = preview(pb, sizeof(pb));
 	int vol = -1, batt = -1, chg = 0, calls = 0, kind = 0, anc = -1;
-	if (pv) sscanf(pv, "%d %d %d %d %d %d", &vol, &batt, &calls, &kind, &anc, &chg);
-	else if (bt_state() != 0 && stack_up() && read_file(HS_STATE, b, sizeof(b)) > 0)   /* (a file left by a stack that ended says nothing) */
+	hs_btd_n = 0;
+	if (pv) {
+		sscanf(pv, "%d %d %d %d %d %d", &vol, &batt, &calls, &kind, &anc, &chg);
+		const char *pv2 = getenv("KAPPS_HEADSET2");
+		if (pv2 && pv2[0]) {
+			memset(hs_slots, 0, sizeof(hs_slots));
+			hs_slots[0].connected = hs_slots[0].a2dp = 1;
+			hs_slots[0].vol = vol; hs_slots[0].batt = batt; hs_slots[0].chg = chg; hs_slots[0].hfp = calls;
+			snprintf(hs_slots[0].name, sizeof(hs_slots[0].name), "%s", bt_name()[0] ? bt_name() : "Headset 1");
+			int v2 = -1, b2 = -1, c2 = 0, ch2 = 0;
+			char n2[64] = "Headset 2";
+			sscanf(pv2, "%63[^|]|%d|%d|%d|%d", n2, &v2, &b2, &c2, &ch2);
+			hs_slots[1].connected = hs_slots[1].a2dp = 1;
+			hs_slots[1].vol = v2; hs_slots[1].batt = b2; hs_slots[1].hfp = c2; hs_slots[1].chg = ch2;
+			snprintf(hs_slots[1].name, sizeof(hs_slots[1].name), "%s", n2);
+			hs_btd_n = 2;
+		}
+	} else if (btd_active()) {
+		BtdSlot sl[2];
+		if (btd_read_slots(sl, NULL, NULL) == 0) {
+			if (now_ms() - set_at < 1500 && hs_slots[0].vol >= 0 && sl[0].vol >= 0) sl[0].vol = hs_slots[0].vol;
+			if (now_ms() - set_at2 < 1500 && hs_slots[1].vol >= 0 && sl[1].vol >= 0) sl[1].vol = hs_slots[1].vol;
+			memcpy(hs_slots, sl, sizeof(hs_slots));
+			for (int i = 0; i < 2; i++) if (hs_slots[i].connected) hs_btd_n++;
+			const BtdSlot *p = hs_slots[0].connected ? &hs_slots[0] : hs_slots[1].connected ? &hs_slots[1] : NULL;
+			if (p) {
+				vol = p->vol; batt = p->batt; chg = p->chg;
+				calls = (hs_slots[0].hfp || hs_slots[1].hfp) ? 1 : 0;
+			}
+		}
+	} else if (bt_state() != 0 && stack_up() && read_file(HS_STATE, b, sizeof(b)) > 0)   /* (a file left by a stack that ended says nothing) */
 		vol = kv(b, "volume", -1), batt = kv(b, "battery", -1), chg = kv(b, "battery_charging", 0),
 		calls = kv(b, "calls", 0), kind = kv(b, "kind", 0), anc = kv(b, "anc", -1);
 	if (now_ms() - set_at < 1500 && hs_vol >= 0 && vol >= 0) vol = hs_vol;   /* (what was just asked stands till the headset's answer is in) */
@@ -85,6 +117,10 @@ int headset_calls_now(void) {
 	const char *pv = preview(pb, sizeof(pb));
 	int vol, batt, calls = 0, kind;
 	if (pv) return sscanf(pv, "%d %d %d %d", &vol, &batt, &calls, &kind) >= 3 && calls > 0;
+	if (btd_active()) {
+		BtdSlot sl[2];
+		return btd_read_slots(sl, NULL, NULL) == 0 && (sl[0].hfp || sl[1].hfp);
+	}
 	return stack_up() && read_file(HS_STATE, b, sizeof(b)) > 0 && kv(b, "calls", 0) > 0;
 }
 int headset_volume(void) { hs_read(); return hs_vol < 0 ? -1 : (hs_vol * 100 + 63) / 127; }
@@ -92,7 +128,14 @@ int headset_battery(void) { hs_read(); return hs_batt; }
 int headset_battery_charging(void) { hs_read(); return hs_batt_chg; }
 int headset_calls(void) { hs_read(); return hs_calls; }
 int headset_anc(void) { hs_read(); return hs_anc; }
-int headset_look(void) { hs_read(); return (hs_vol + 2) * 1000 + (hs_batt + 2) * 3 + hs_batt_chg * 19 + hs_calls + hs_kind * 7 + (hs_anc + 2) * 13; }
+int headset_look(void) {
+	hs_read();
+	unsigned h = (unsigned)(hs_vol + 2) * 1000u + (unsigned)(hs_batt + 2) * 3u + (unsigned)hs_batt_chg * 19u +
+		     (unsigned)hs_calls + (unsigned)hs_kind * 7u + (unsigned)(hs_anc + 2) * 13u + (unsigned)hs_btd_n * 31u;
+	if (hs_btd_n >= 2)
+		h = h * 17u + (unsigned)(hs_slots[1].vol + 2) * 23u + (unsigned)(hs_slots[1].batt + 2) * 5u + (unsigned)hs_slots[1].chg * 11u;
+	return (int)(h & 0x7fffffff);
+}
 void headset_anc_set(int mode) {
 	if (mode < 1 || mode > 3) return;
 	hs_read();
@@ -106,8 +149,24 @@ void headset_anc_set(int mode) {
 	}
 	logm("headset: anc %d%s", mode, fd < 0 ? " (rossini-hfp isn't listening)" : "");
 }
-void headset_volume_step(int dir) {
+static void hs_step_slot(int slot_idx, int dir) {
 	hs_read();
+	if (btd_active() || hs_btd_n >= 2) {
+		int idx = slot_idx == 1 ? 1 : 0;
+		int cur = hs_slots[idx].vol;
+		if (cur < 0) return;
+		int v = cur + (dir > 0 ? VOL_STEP : -VOL_STEP);
+		v = v < 0 ? 0 : v > 127 ? 127 : v;
+		if (cur == 127 && dir < 0) v = 120;
+		hs_slots[idx].vol = v;
+		if (idx == 0) hs_vol = v, set_at = now_ms();
+		else set_at2 = now_ms();
+		char cmd[48];
+		snprintf(cmd, sizeof(cmd), "volume %d %d", idx + 1, v);
+		if (btd_active()) btd_cmd(cmd, NULL, 0);
+		logm("headset: slot %d volume %d of 127", idx + 1, v);
+		return;
+	}
 	if (hs_vol < 0) return;
 	int v = hs_vol + (dir > 0 ? VOL_STEP : -VOL_STEP);
 	v = v < 0 ? 0 : v > 127 ? 127 : v;
@@ -120,6 +179,15 @@ void headset_volume_step(int dir) {
 		close(fd);
 	}
 	logm("headset: volume %d of 127%s", v, fd < 0 ? " (rossini-hfp isn't listening)" : "");
+}
+void headset_volume_step(int dir) {
+	hs_read();
+	if (btd_active() && hs_btd_n >= 2) {
+		hs_step_slot(0, dir);
+		hs_step_slot(1, dir);
+		return;
+	}
+	hs_step_slot(hs_slots[0].connected || hs_btd_n == 0 ? 0 : 1, dir);
 }
 /* connected for calls, for what is drawn every second (the header's slot): kept from the last event, no file read */
 static int linked = -1;
@@ -150,7 +218,11 @@ void headset_event(int what) {
 /* shown only when Bluetooth headphones/speaker are connected (A2DP or HFP); hidden as a group with Now Playing */
 static int row_on(void) { hs_read(); return hs_vol >= 0 || hs_batt >= 0 || hs_calls || bt_state() == 2; }
 static int row_shown(void) { return row_on(); }
-static double row_height(void) { return row_on() && hs_anc >= 0 ? 166.0 : 96.0; }
+static double row_height(void) {
+	if (!row_on()) return 96.0;
+	if (hs_btd_n >= 2) return 188.0;
+	return hs_anc >= 0 ? 166.0 : 96.0;
+}
 /* Icon by Bluetooth device class: speaker for loudspeaker/portable/car/hi-fi, headphones with a boom mic when
  * connected for calls, plain headphones otherwise */
 static void icon_headphones(double cx, double cy, double s, int g, int mic) {
@@ -181,9 +253,45 @@ static void icon_speaker(double cx, double cy, double s, int g) {
 	set_clip(old);
 }
 static int is_speaker(void) { return hs_kind == 5 || hs_kind == 7 || hs_kind == 8 || hs_kind == 10; }
+static void draw_slot_row(double x, double y, double w, double h, int slot_num, const BtdSlot *sl,
+			  int hot_down, int hot_up, int hot_abs) {
+	double cy = y + h / 2, vw = sl->vol >= 0 ? 290 : 0;
+	double bx = x, bw = 42, bh = 34;
+	round_rect(bx, cy - bh / 2, bw, bh, 10, BLACK);
+	char tag[8];
+	snprintf(tag, sizeof(tag), "#%d", slot_num);
+	text_box(BOLD, 10, bx, cy - bh / 2, bw, bh, CENTRE, WHITE, tag);
+
+	double tx = bx + bw + 14, tw = w - (tx - x) - vw - (vw ? 14 : 0);
+	char name[96], sub[96] = "";
+	snprintf(name, sizeof(name), "%s", sl->name[0] ? sl->name : slot_num == 1 ? "Headset #1" : "Headset #2");
+	hot_plain(hot_abs, x, y, w - vw - (vw ? 12 : 0), h);
+	fit_text(name, sizeof(name), SEMI, 11.5, tw);
+	text_box(SEMI, 11.5, tx, y + 6, tw, 42, LEFT, BLACK, name);
+	if (sl->batt >= 0) {
+		draw_battery_icon(tx + 19, y + 62, 34, 16, sl->batt, sl->chg);
+		if (sl->chg) snprintf(sub, sizeof(sub), "%d%% \xc2\xb7 Charging", sl->batt);
+		else if (sl->batt <= 15) snprintf(sub, sizeof(sub), "%d%% \xc2\xb7 Low", sl->batt);
+		else snprintf(sub, sizeof(sub), "%d%%", sl->batt);
+		fit_text(sub, sizeof(sub), SANS, 9.5, tw - 48);
+		text_box(SANS, 9.5, tx + 48, y + 46, tw - 48, 32, LEFT, sl->batt <= 15 && !sl->chg ? BLACK : DARK, sub);
+	} else {
+		snprintf(sub, sizeof(sub), sl->hfp ? "Audio & mic" : "Connected");
+		fit_text(sub, sizeof(sub), SANS, 9.5, tw);
+		text_box(SANS, 9.5, tx, y + 46, tw, 32, LEFT, DARK, sub);
+	}
+	if (vw) player_volume_at(x + w - vw, cy - 2, vw, (sl->vol * 100 + 63) / 127, hot_down, hot_up);
+}
 static void row_draw(double x, double y, double w, double h, int hot0) {
 	int on = row_on();
 	if (!on) return;
+	if (hs_btd_n >= 2) {
+		double rh = 90.0;
+		draw_slot_row(x, y, w, rh, 1, &hs_slots[0], hot0, hot0 + 1, hot0 + 2);
+		hline(x, x + w, y + rh + 2, 1.0, LIGHT);
+		draw_slot_row(x, y + rh + 6, w, rh, 2, &hs_slots[1], hot0 + 6, hot0 + 7, hot0 + 8);
+		return;
+	}
 	double top_h = hs_anc >= 0 ? 92.0 : h;
 	double cy = y + top_h / 2, tx = x + 86, vw = hs_vol >= 0 ? 300 : 0, tw = w - 86 - vw - (vw ? 16 : 0);
 	char name[96], sub[96] = "";
@@ -226,7 +334,10 @@ static void row_draw(double x, double y, double w, double h, int hot0) {
 	}
 }
 static int row_tap(int k) {
-	if (k == 0 || k == 1) headset_volume_step(k ? 1 : -1);
+	if (k == 0 || k == 1) {
+		if (hs_btd_n >= 2) hs_step_slot(0, k ? 1 : -1);
+		else headset_volume_step(k ? 1 : -1);
+	} else if (k == 6 || k == 7) hs_step_slot(1, k == 7 ? 1 : -1);
 	else if (k == 3) headset_anc_set(2);
 	else if (k == 4) headset_anc_set(3);
 	else if (k == 5) headset_anc_set(1);
@@ -237,6 +348,36 @@ const StatusHead headset_row = {row_shown, row_height, row_draw, row_tap, headse
 /* ---- the watcher's child: rossini-hfp's log, as it grows ------------------------------------------------------- */
 void headset_watch_main(void (*tell)(const char *what, int value)) {
 #ifdef __linux__
+	if (btd_active()) {
+		char buf[1024];
+		for (;;) {
+			int s = btd_subscribe_fd();
+			if (s < 0) { sleep(2); continue; }
+			size_t len = 0;
+			for (;;) {
+				ssize_t n = read(s, buf + len, sizeof(buf) - 1 - len);
+				if (n <= 0) break;
+				len += (size_t)n;
+				buf[len] = 0;
+				char *nl;
+				while ((nl = strchr(buf, '\n')) != NULL) {
+					*nl = 0;
+					if (!strncmp(buf, "event slot ", 11) || !strncmp(buf, "event headset ", 14) ||
+					    !strncmp(buf, "event state ", 12))
+						tell("headset", 1);
+					else if (!strncmp(buf, "event button ", 13) && strstr(buf, " voice"))
+						tell("headset", 2);
+					size_t rem = len - (size_t)(nl - buf + 1);
+					memmove(buf, nl + 1, rem);
+					len = rem;
+					buf[len] = 0;
+				}
+				if (len >= sizeof(buf) - 1) len = 0;
+			}
+			close(s);
+			sleep(1);
+		}
+	}
 	int in = inotify_init();
 	long at = -1;
 	char b[4096];

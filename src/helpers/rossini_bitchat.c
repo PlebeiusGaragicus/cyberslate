@@ -37,8 +37,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/un.h>
 #include <unistd.h>
 #ifdef __linux__
 #include <sys/prctl.h>
@@ -1081,7 +1083,7 @@ static AceGattcCbs gattc_cbs = {.size = sizeof(AceGattcCbs) - sizeof(gattc_cbs.s
 				.write = cb_write, .notify = cb_notify, .write_desc = cb_wdesc, .gatt_db = cb_db};
 
 /* the scan: devices with bitchat's UUID, or its bit in Apple's overflow area (a backgrounded iPhone) */
-static struct { unsigned char a[6]; int n, rssi, uuid; } cand[32];
+static struct { unsigned char a[6]; int n, rssi, uuid, atype; } cand[32];
 static int ncand;
 static struct { unsigned char a[6]; double until; } bad[16];   /* no bitchat service there: not again for a while */
 static void on_scan_result(AceScan h, AceScanRecord *r) {
@@ -1205,11 +1207,18 @@ static void nap(double secs) {   /* wait, still hearing the app */
 }
 #define WAIT(cond, secs) for (double _e = now_s() + (secs); !(cond) && now_s() < _e && !stop;) pump(), usleep(30000)
 
+static int use_btd;   /* pure-Linux rossini-btd BLE GATT Client bridge (/var/run/rossini-btd.sock) */
 static int use_bsa;   /* the Oasis 3: Broadcom's BSA (bsa_server) in place of Amazon's ACE (below) */
+static int btd_open(void);
+static int btd_write(const unsigned char *d, int n);
+static int btd_link_up(void);
+static void btd_link_down(int leave);
+static void btd_close(void);
 static int bsa_write(const unsigned char *d, int n);
 static int bsa_link_up(void);
 static void bsa_link_down(int leave);
-static int ble_write(const unsigned char *d, int n) {   /* 0: handed to btmanagerd */
+static int ble_write(const unsigned char *d, int n) {   /* 0: handed to BT backend */
+	if (use_btd) return btd_write(d, n);
 	if (use_bsa) return bsa_write(d, n);
 	if (!chr || !conn) return -1;
 	AceCharValue v = chr->value;
@@ -1222,6 +1231,7 @@ static int ble_write(const unsigned char *d, int n) {   /* 0: handed to btmanage
 
 /* one scan, then a link to the best candidate: 0 when linked */
 static int link_up(void) {
+	if (use_btd) return btd_link_up();
 	if (use_bsa) return bsa_link_up();
 	AceScan sc = NULL;
 	pthread_mutex_lock(&lk);
@@ -1296,6 +1306,7 @@ static int link_up(void) {
 	return -1;
 }
 static void link_down(int leave) {
+	if (use_btd) { btd_link_down(leave); return; }
 	if (use_bsa) { bsa_link_down(leave); return; }
 	if (conn && chr) {
 		if (leave) {
@@ -1582,6 +1593,281 @@ static void bsa_link_down(int leave) {
 	for (int i = 0; i < npeer; i++)
 		if (peer[i].direct) peer[i].direct = 0, tell_peer(i);
 	pthread_mutex_unlock(&lk);
+}
+
+/* ---- Bluetooth: pure-Linux rossini-btd UNIX socket BLE GATT Client bridge ------------------------------------------- */
+static AceCharRec btd_linked;
+static int btd_sub_fd = -1, btd_thr_up = 0;
+static volatile int btd_stop_rx = 0, btd_link_st = 0, btd_mtu = -1;
+static pthread_t btd_thr;
+
+static const char *btd_sock_path(void) {
+	const char *p = getenv("ROSSINI_BTD_SOCK");
+	return (p && p[0]) ? p : "/var/run/rossini-btd.sock";
+}
+
+static int btd_dial(void) {
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0) return -1;
+	struct sockaddr_un sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sun_family = AF_UNIX;
+	snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", btd_sock_path());
+	if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+static int btd_rpc(const char *cmd, char *rep, size_t rn) {
+	int fd = btd_dial();
+	if (fd < 0) return -1;
+	char line[1400];
+	int n = snprintf(line, sizeof(line), "%s\n", cmd);
+	if (n <= 0 || n >= (int)sizeof(line)) { close(fd); return -1; }
+	int off = 0;
+	while (off < n) {
+		ssize_t w = write(fd, line + off, (size_t)(n - off));
+		if (w > 0) off += (int)w;
+		else if (w < 0 && errno == EINTR) continue;
+		else { close(fd); return -1; }
+	}
+	struct pollfd p = {.fd = fd, .events = POLLIN};
+	char buf[256];
+	int got = 0;
+	while (got < (int)sizeof(buf) - 1 && poll(&p, 1, 2000) > 0) {
+		ssize_t r = read(fd, buf + got, sizeof(buf) - 1 - (size_t)got);
+		if (r <= 0) break;
+		got += (int)r;
+		buf[got] = 0;
+		char *nl = strchr(buf, '\n');
+		if (nl) { *nl = 0; break; }
+	}
+	close(fd);
+	buf[got] = 0;
+	if (rep && rn) snprintf(rep, rn, "%s", buf);
+	return !strncmp(buf, "ok", 2) ? 0 : -1;
+}
+
+static int btd_unhex(const char *s, unsigned char *out, int max_n) {
+	int n = 0;
+	while (*s && *s != ' ' && *s != '\r' && *s != '\n') {
+		int hi = (*s >= '0' && *s <= '9') ? *s - '0'
+		       : (*s >= 'a' && *s <= 'f') ? *s - 'a' + 10
+		       : (*s >= 'A' && *s <= 'F') ? *s - 'A' + 10 : -1;
+		if (hi < 0 || !s[1]) break;
+		int lo = (s[1] >= '0' && s[1] <= '9') ? s[1] - '0'
+		       : (s[1] >= 'a' && s[1] <= 'f') ? s[1] - 'a' + 10
+		       : (s[1] >= 'A' && s[1] <= 'F') ? s[1] - 'A' + 10 : -1;
+		if (lo < 0 || n >= max_n) break;
+		out[n++] = (unsigned char)((hi << 4) | lo);
+		s += 2;
+	}
+	return n;
+}
+
+static void btd_on_event(char *line) {
+	if (!strncmp(line, "event ble adv ", 14)) {
+		unsigned b[6], atype = 1;
+		int rssi = -100, off = 0;
+		if (sscanf(line + 14, "%x:%x:%x:%x:%x:%x %u %d %n",
+			   &b[0], &b[1], &b[2], &b[3], &b[4], &b[5], &atype, &rssi, &off) < 8 || off <= 0)
+			return;
+		unsigned char addr[6], raw[256];
+		for (int i = 0; i < 6; i++) addr[i] = (unsigned char)b[i];
+		int len = btd_unhex(line + 14 + off, raw, (int)sizeof(raw));
+		int uuid = 0, ovf = 0;
+		for (int i = 0; i + 1 < len;) {
+			int l = raw[i];
+			if (l == 0 || i + 1 + l > len) break;
+			int t = raw[i + 1], vl = l - 1;
+			const unsigned char *v = raw + i + 2;
+			if (t == 0x06 || t == 0x07)
+				for (int k = 0; k + 15 < vl; k += 16) {
+					int m = 1;
+					for (int j = 0; j < 16; j++) m &= v[k + 15 - j] == SVC[j];
+					uuid |= m;
+				}
+			if (t == 0xff && vl >= 19 && v[0] == 0x4c && v[1] == 0x00 && v[2] == 0x01 && (v[15] & 0x80)) ovf = 1;
+			i += 1 + l;
+		}
+		if (!uuid && !ovf) return;
+		pthread_mutex_lock(&lk);
+		int i;
+		for (i = 0; i < ncand; i++)
+			if (!memcmp(cand[i].a, addr, 6)) break;
+		if (i == ncand && ncand < 32) memset(&cand[i], 0, sizeof(cand[i])), memcpy(cand[ncand++].a, addr, 6);
+		if (i < ncand) cand[i].n++, cand[i].rssi = rssi, cand[i].uuid |= uuid, cand[i].atype = (int)atype;
+		pthread_mutex_unlock(&lk);
+	} else if (!strncmp(line, "event ble linked ", 17)) {
+		btd_mtu = atoi(line + 17);
+		conn_state = 0;
+		btd_link_st = 1;
+	} else if (!strcmp(line, "event ble nosvc")) {
+		btd_link_st = -2;
+	} else if (!strncmp(line, "event ble failed", 16)) {
+		btd_link_st = -1;
+	} else if (!strcmp(line, "event ble closed")) {
+		conn_state = 3;
+		btd_link_st = -3;
+	} else if (!strncmp(line, "event ble notify ", 17)) {
+		unsigned char buf[600];
+		int n = btd_unhex(line + 17, buf, (int)sizeof(buf));
+		if (n > 0) {
+			pthread_mutex_lock(&lk);
+			handle_frame(buf, n, 0);
+			pthread_mutex_unlock(&lk);
+		}
+	}
+}
+
+static void *btd_rx_main(void *arg) {
+	(void)arg;
+	char buf[2048];
+	size_t len = 0;
+	while (!btd_stop_rx && btd_sub_fd >= 0) {
+		struct pollfd p = {.fd = btd_sub_fd, .events = POLLIN};
+		int r = poll(&p, 1, 200);
+		if (r <= 0) continue;
+		ssize_t n = read(btd_sub_fd, buf + len, sizeof(buf) - 1 - len);
+		if (n <= 0) {
+			conn_state = 3;
+			btd_link_st = -3;
+			break;
+		}
+		len += (size_t)n;
+		buf[len] = 0;
+		char *nl;
+		while ((nl = strchr(buf, '\n')) != NULL) {
+			*nl = 0;
+			if (nl > buf && nl[-1] == '\r') nl[-1] = 0;
+			btd_on_event(buf);
+			size_t rem = len - (size_t)(nl - buf + 1);
+			memmove(buf, nl + 1, rem);
+			len = rem;
+			buf[len] = 0;
+		}
+		if (len >= sizeof(buf) - 1) len = 0;
+	}
+	return NULL;
+}
+
+static int btd_ensure_sub(void) {
+	if (btd_thr_up && btd_sub_fd >= 0) return 0;
+	if (btd_thr_up) {
+		btd_stop_rx = 1;
+		if (btd_sub_fd >= 0) close(btd_sub_fd), btd_sub_fd = -1;
+		pthread_join(btd_thr, NULL);
+		btd_thr_up = 0;
+	}
+	int fd = btd_dial();
+	if (fd < 0) return -1;
+	if (write(fd, "subscribe\n", 10) != 10) { close(fd); return -1; }
+	btd_sub_fd = fd;
+	btd_stop_rx = 0;
+	if (pthread_create(&btd_thr, NULL, btd_rx_main, NULL) != 0) {
+		close(btd_sub_fd), btd_sub_fd = -1;
+		return -1;
+	}
+	btd_thr_up = 1;
+	return 0;
+}
+
+static int btd_open(void) {
+	if (btd_rpc("ping", NULL, 0) != 0) return -1;
+	return btd_ensure_sub();
+}
+
+static int btd_write(const unsigned char *d, int n) {
+	if (!chr || conn_state != 0 || n <= 0 || n > 600) return -1;
+	static const char hx[] = "0123456789abcdef";
+	char cmd[1240];
+	memcpy(cmd, "ble write ", 10);
+	int k = 10;
+	for (int i = 0; i < n; i++) cmd[k++] = hx[d[i] >> 4], cmd[k++] = hx[d[i] & 0x0F];
+	cmd[k] = 0;
+	int rc = btd_rpc(cmd, NULL, 0);
+	usleep(25000);
+	return rc;
+}
+
+static int btd_link_up(void) {
+	if (btd_ensure_sub() != 0) return -1;
+	pthread_mutex_lock(&lk);
+	ncand = 0;
+	pthread_mutex_unlock(&lk);
+	out("state\tscanning");
+	if (btd_rpc("ble scan", NULL, 0) != 0) { logl("btd BLE scan didn't start"); return -1; }
+	nap(6);
+	btd_rpc("ble scan-stop", NULL, 0);
+	nap(0.3);
+	pthread_mutex_lock(&lk);
+	qsort(cand, (size_t)ncand, sizeof(cand[0]), cand_cmp);
+	int n = ncand, nu = 0;
+	__typeof__(cand) c;
+	memcpy(c, cand, sizeof(cand[0]) * (size_t)n);
+	pthread_mutex_unlock(&lk);
+	for (int i = 0; i < n; i++) nu += c[i].uuid;
+	if (n) logl("scan: %d with bitchat's UUID, %d with the overflow bit alone", nu, n - nu);
+	static const char hx[] = "0123456789abcdef";
+	char svc_hex[33], chr_hex[33];
+	for (int j = 0; j < 16; j++) {
+		svc_hex[2 * j] = hx[SVC[j] >> 4], svc_hex[2 * j + 1] = hx[SVC[j] & 0x0F];
+		chr_hex[2 * j] = hx[CHR[j] >> 4], chr_hex[2 * j + 1] = hx[CHR[j] & 0x0F];
+	}
+	svc_hex[32] = chr_hex[32] = 0;
+	for (int i = 0; i < n && i < 3 && !stop; i++) {
+		int skip = i && c[0].uuid && !c[i].uuid;
+		for (int k = 0; k < 16; k++)
+			if (!memcmp(bad[k].a, c[i].a, 6) && bad[k].until > now_s()) skip = 1;
+		if (skip) continue;
+		out("state\tlinking");
+		conn_state = -1, btd_link_st = 0, btd_mtu = -1, mtu = -1;
+		char cmd[160];
+		snprintf(cmd, sizeof(cmd), "ble connect %02X:%02X:%02X:%02X:%02X:%02X %d %s %s",
+			 c[i].a[0], c[i].a[1], c[i].a[2], c[i].a[3], c[i].a[4], c[i].a[5],
+			 c[i].atype, svc_hex, chr_hex);
+		if (btd_rpc(cmd, NULL, 0) != 0) continue;
+		WAIT(btd_link_st != 0, 20);
+		if (btd_link_st == 1 && conn_state == 0) {
+			mtu = btd_mtu > 0 ? btd_mtu : 23;
+			chr = &btd_linked;
+			logl("linked (btd): MTU %d, %s", mtu, c[i].uuid ? "bitchat advertised" : "a backgrounded iPhone");
+			return 0;
+		}
+		logl("%02X:%02X:…:%02X: %s", c[i].a[0], c[i].a[1], c[i].a[5],
+		     btd_link_st == -2 ? "no bitchat service there (not for 5 minutes)" : "BLE link setup failed");
+		if (btd_link_st == -2)
+			for (int k = 0; k < 16; k++)
+				if (bad[k].until < now_s()) { memcpy(bad[k].a, c[i].a, 6), bad[k].until = now_s() + 300; break; }
+		btd_rpc("ble disconnect", NULL, 0);
+		nap(0.3);
+	}
+	return -1;
+}
+
+static void btd_link_down(int leave) {
+	if (chr && conn_state == 0 && leave) {
+		unsigned char f[200];
+		int n = build(0x03, 7, NULL, NULL, 0, f);
+		btd_write(f, n);
+		usleep(200000);
+	}
+	btd_rpc("ble disconnect", NULL, 0);
+	pthread_mutex_lock(&lk);
+	chr = NULL, have_direct = 0;
+	for (int i = 0; i < npeer; i++)
+		if (peer[i].direct) peer[i].direct = 0, tell_peer(i);
+	pthread_mutex_unlock(&lk);
+}
+
+static void btd_close(void) {
+	btd_rpc("ble scan-stop", NULL, 0);
+	btd_rpc("ble disconnect", NULL, 0);
+	btd_stop_rx = 1;
+	if (btd_sub_fd >= 0) { shutdown(btd_sub_fd, SHUT_RDWR); close(btd_sub_fd); btd_sub_fd = -1; }
+	if (btd_thr_up) { pthread_join(btd_thr, NULL); btd_thr_up = 0; }
 }
 
 /* ---- one helper at a time: any previous instance still running (hung, or its app gone) is ended first, so two
@@ -1876,15 +2162,20 @@ int main(int argc, char **argv) {
 	if (test) return selftest();
 	fcntl(1, F_SETFL, fcntl(1, F_GETFL) | O_NONBLOCK);   /* (out() buffers what the app hasn't read yet) */
 	int ble_on = 0, gattc_on = 0, beacon_on = 0;
-	use_bsa = ace_load() != 0;   /* (no ACE: the Oasis 3; Broadcom's BSA then) */
-	if (use_bsa) {
-		logl("no libace_bt: Broadcom BSA (bsa_server)");
-		if (bsa_open()) { out("state\terror"); stop = 1; }
+	use_btd = (btd_open() == 0);
+	if (use_btd) {
+		logl("using pure-Linux rossini-btd BLE");
 	} else {
-		if (b_open(1 /* dual mode */, NULL, &sess)) { out("state\terror"); return 1; }
-		ble_on = !b_ble_reg(sess, &ble_cbs), gattc_on = ble_on && !b_gattc_reg(sess, &gattc_cbs, 4 /* gadgets */);
-		beacon_on = gattc_on && !b_beacon_reg(sess, &beacon_cbs);
-		if (!beacon_on) { out("state\terror"); logl("BLE registration failed"); stop = 1; }
+		use_bsa = ace_load() != 0;   /* (no ACE: the Oasis 3; Broadcom's BSA then) */
+		if (use_bsa) {
+			logl("no libace_bt: Broadcom BSA (bsa_server)");
+			if (bsa_open()) { out("state\terror"); stop = 1; }
+		} else {
+			if (b_open(1 /* dual mode */, NULL, &sess)) { out("state\terror"); return 1; }
+			ble_on = !b_ble_reg(sess, &ble_cbs), gattc_on = ble_on && !b_gattc_reg(sess, &gattc_cbs, 4 /* gadgets */);
+			beacon_on = gattc_on && !b_beacon_reg(sess, &beacon_cbs);
+			if (!beacon_on) { out("state\terror"); logl("BLE registration failed"); stop = 1; }
+		}
 	}
 	nap(0.5);
 	double next_ann = 0, last_peer_check = now_s(), backoff = 0;
@@ -1930,9 +2221,10 @@ int main(int argc, char **argv) {
 			else if (ble_write(q[i].d, q[i].n)) failed = 1;
 		if (!k) nap(0.05);
 	}
-	alarm(10);   /* (bound shutdown: link_down and deregistering wait on btmanagerd; SIGALRM ends us) */
+	alarm(10);   /* (bound shutdown: link_down and deregistering wait on BT daemon; SIGALRM ends us) */
 	link_down(1);
-	if (use_bsa) bsa_close();
+	if (use_btd) btd_close();
+	else if (use_bsa) bsa_close();
 	else {
 		if (beacon_on) b_beacon_dereg(sess);
 		if (gattc_on) b_gattc_dereg(sess);
