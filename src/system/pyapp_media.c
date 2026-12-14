@@ -828,7 +828,7 @@ static void spk_watch(void) {   /* (speak.c's: its program said something, or en
  *   "buttons": 1 routes headphone Play button presses to this app while it remains the last speaker (pyapp_speak_button). */
 void pa_snd_speak(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l, t, 0, "text"), rt = json_get(l, t, 0, "rate"), pi = json_get(l, t, 0, "parts"), vi = json_get(l, t, 0, "voice"),
 	    ai = json_get(l, t, 0, "append"), mi = json_get(l, t, 0, "marks"), bi = json_get(l, t, 0, "buttons"), toi = json_get(l, t, 0, "to");
-	char *s = ti >= 0 && t[ti].type == J_STR ? json_strdup(l, t, ti) : NULL, vv[16] = "", to[16] = "";
+	char *s = ti >= 0 && t[ti].type == J_STR ? json_strdup(l, t, ti) : NULL, vv[32] = "", to[16] = "";
 	if (vi >= 0 && t[vi].type == J_STR) json_str(l, t, vi, vv, sizeof(vv));
 	if (toi >= 0) json_str(l, t, toi, to, sizeof(to));
 	int parts = pi >= 0 && t[pi].type == J_ARR && t[pi].size > 0;
@@ -849,7 +849,9 @@ void pa_snd_speak(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l,
 	double r = rt >= 0 ? strtod(l + t[rt].start, NULL) : 1;
 	if (!strcmp(vv, "chosen")) readaloud_apply();
 	else {
-		speak_voice("kindle:joanna", NULL, NULL, NULL);   /* (the Agent sets its own again at its next answer) */
+		const char *kv = !strncmp(vv, "kindle:", 7) ? vv
+			       : !strcmp(readaloud_voice(), "kindle:salli") ? "kindle:salli" : "kindle:joanna";
+		speak_voice(kv, NULL, NULL, NULL);   /* (the Agent sets its own again at its next answer) */
 		speak_rate(r >= 0.5 && r <= 3 ? r : 1);
 	}
 	speak_route(to);

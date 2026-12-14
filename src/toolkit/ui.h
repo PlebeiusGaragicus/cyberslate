@@ -201,6 +201,7 @@ struct Screen {
 	int fingers;                /* wants EV_FDOWN/EV_FMOVE/EV_FUP: each finger apart, two at once (set_fingers) */
 	int no_home;                /* a swipe down from the top edge is its own, not Home (the lock, player sleep, a canvas): ui_home */
 	int secure;                 /* trusted secret screen: blocks screenshots/sleep-capture, PR_SET_DUMPABLE=0, flashes on leave */
+	void *ctx;                  /* optional per-instance owner (read via ui_active_screen()->ctx inside callbacks) */
 };
 /* backdrop blur hook (NULL disables blur): returns malloc'd W × H bytes of SRC (STRIDE bytes/row) blurred and washed by FADE */
 extern unsigned char *(*ui_blur)(const unsigned char *src, size_t stride, int inv, int fade);
@@ -222,6 +223,7 @@ Screen *screen_under(const Screen *s);   /* the screen just under S on the stack
  * though on top (header hooks: ✕ or ‹, the Wi-Fi icon) */
 Screen *top_drawn(void);
 int depth_drawn(void);
+Screen *ui_active_screen(void);   /* the screen whose callback (enter/draw/event/leave/resume/tick/flush) is running */
 /* a physical keyboard (the Kindle Basic's Bluetooth one: `CS kbd 1|0` and `CS type KEY` lines). Typing goes to
  * type_screen (the editor's host) while it's on top; on other screens the arrows and space are the page keys
  * (EV_KEY pageup / pagedown). hw_keyboard_changed: called when one connects or goes. */

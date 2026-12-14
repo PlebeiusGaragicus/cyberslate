@@ -54,8 +54,9 @@ def feed(items):
 
 
 def _write(p, text):
-    with open(p + ".tmp", "w", encoding="utf-8") as f: f.write(text)
-    os.replace(p + ".tmp", p)
+    tmp = "%s.%d.tmp" % (p, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f: f.write(text)
+    os.replace(tmp, p)
 
 
 class Store:

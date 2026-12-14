@@ -42,6 +42,7 @@
 #include "reader/reader.h"
 #include "rossini.h"
 #include "shell.h"
+#include "editor.h"
 #include "keyboard.h"
 #include "x11.h"
 #ifdef __linux__
@@ -65,7 +66,12 @@ void qr_draw(const char *text, double cx, double y, double box) {   /* (rossini.
 		for (int c = 0; c < n; c++)
 			if (qrcodegen_getModule(qr, c, r)) fill_rect(ux(dx + c * m), uy(dy + r * m), d, d, BLACK);
 }
-static void on_wifi_changed(void) { rapps_online(); pyapp_online(); }   /* (connected, or not: the app table's online hooks; the Python apps that asked) */
+static void on_wifi_changed(void) {
+	rapps_online();
+	ed_mic_show();
+	/* While asleep, `rossini sleep-sync` turns Wi-Fi on and runs app syncs in sequence; skip duplicate online syncs here. */
+	if (rossini_awake()) pyapp_online();
+}
 char self_exe[512];   /* for the chat's `rossini bookchat-turn` */
 extern uint32_t xwin;
 extern int x_direct;   /* xfbink.c: we draw on the framebuffer ourselves (ROSSINI_DRAW=direct) */

@@ -86,7 +86,8 @@ static void set(int s) {
 }
 int dictate_state(void) {
 	if (st) return st;
-	return (voice_mic_cmd || call_busy() || getenv("KAPPS_HEADSET")) && headset_calls() ? 0 : -1;   /* (the env: previews) */
+	if (!((voice_mic_cmd || call_busy() || getenv("KAPPS_HEADSET")) && headset_calls())) return -1;   /* (the env: previews) */
+	return wifi_online() ? 0 : -2;   /* -2: headset present, disabled while away from Wi-Fi */
 }
 static void said(int status, const char *out, void *ctx) {
 	(void)ctx;
@@ -182,6 +183,7 @@ void dictate_tap(void) {
 		else helper_sendf(&mic, "stop");
 		return;   /* (its `done` comes next: the key stays black till the recording is written) */
 	}
+	if (!wifi_online()) { toast("Dictation needs Wi-Fi"); return; }
 	if ((pyapp_sound_busy() & 1) || pyapp_record_early_on()) { toast("A recording is on"); return; }   /* (Journal's voice memo has the microphone) */
 	if (call_busy()) {
 		if (!call_dictate_start(D_WAV, atoi(D_MAX_S), call_mic_line)) { toast("A call is ending"); return; }

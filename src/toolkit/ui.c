@@ -382,6 +382,23 @@ void blur_put(const unsigned char *b) {
 }
 static Screen *hex_owner;
 static double hex_x, hex_y, hex_w, hex_h;
+static Screen *active_screen;
+Screen *ui_active_screen(void) { return active_screen ? active_screen : top(); }
+static void call_sc(Screen *s, void (*fn)(void)) {
+	if (!s || !fn) return;
+	Screen *prev = active_screen;
+	active_screen = s;
+	fn();
+	active_screen = prev;
+}
+static void call_sc_ev(Screen *s, const Ev *e) {
+	if (!s || !s->event) return;
+	Screen *prev = active_screen;
+	active_screen = s;
+	s->event(e);
+	active_screen = prev;
+}
+
 static void draw_stack(void) {
 	int base = sp - 1;
 	while (base > 0 && stack[base]->overlay) base--;
@@ -392,7 +409,7 @@ static void draw_stack(void) {
 		drawing = stack[i];
 		clear_clip();
 		blur_under(i);
-		if (stack[i]->draw) stack[i]->draw();
+		call_sc(stack[i], stack[i]->draw);
 	}
 	drawing = NULL;
 	clear_clip();
@@ -414,7 +431,7 @@ static void do_redraw(void) {
 		drawing = t;
 		clear_clip();
 		blur_under(sp - 1);
-		t->draw();
+		call_sc(t, t->draw);
 		drawing = NULL;
 		clear_clip();
 		update(blur_new ? (Rect){0, 0, W, H} : t->area(), how == RD_FLASH ? WF_GC16 : WF_GL16, how == RD_FLASH);   /* (a flash asked: status.c's blank) */
@@ -459,7 +476,7 @@ void push(Screen *s) {
 	logm("open %s", s->name);
 	set_moves(s->moves);
 	set_fingers(s->fingers);
-	if (s->enter) s->enter();
+	call_sc(s, s->enter);
 	if (top() != s) return;   /* enter() moved on already */
 	if (s->overlay && clean) overlay_fresh = 1;
 	redraw(RD_FAST);
@@ -485,7 +502,7 @@ void pop(void) {
 	}
 	Screen *s = stack[--sp];
 	blur_drop(sp);
-	if (s->leave) s->leave();
+	call_sc(s, s->leave);
 	int k = 0;
 	for (int i = 0; i < nhot; i++)
 		if (hots[i].owner != s) hots[k++] = hots[i];
@@ -493,7 +510,7 @@ void pop(void) {
 	set_moves(top()->moves);
 	set_fingers(top()->fingers);
 	overlay_fresh = 0;
-	if (top()->resume) top()->resume();
+	call_sc(top(), top()->resume);
 	if (s->deghost || s->secure) deghost();
 	tap_reset();   /* a tap meant for the closed screen (or during deghost) doesn't land here */
 	redraw(s->deghost || s->secure ? RD_FLASH : RD_FAST);
@@ -510,7 +527,7 @@ void replace_top(Screen *s) {   /* the top screen goes (leave; the one below isn
 	if (!sp) { push(s); return; }
 	Screen *old = stack[--sp];
 	blur_drop(sp);
-	if (old->leave) old->leave();
+	call_sc(old, old->leave);
 	int k = 0;
 	for (int i = 0; i < nhot; i++)
 		if (hots[i].owner != old) hots[k++] = hots[i];
@@ -1036,7 +1053,7 @@ static void press_end(int keep) {   /* keep: the tap fires; else just undo */
 
 static void deliver(Ev *e) {
 	Screen *t = top();
-	if (t && t->event) t->event(e);
+	call_sc_ev(t, e);
 }
 
 int hw_keyboard;
@@ -1364,7 +1381,7 @@ void ui_loop(void) {
 				if (in_fd >= 0 && p[i].fd == in_fd) {
 					read_input();
 					Screen *t = top();
-					if (t && t->flush) t->flush();
+					if (t) call_sc(t, t->flush);
 				} else if (i == fgi) {
 					if (fg_fd >= 0 && p[i].fd == fg_fd) fingers_read();
 				} else if (!helpers_ready(p[i].fd)) {
@@ -1377,12 +1394,12 @@ void ui_loop(void) {
 			tlog_check();
 			ui_tick_hook();
 			Screen *t = top();
-			if (t && t->tick && !t->tick_ms) t->tick();
+			if (t && !t->tick_ms) call_sc(t, t->tick);
 		}
 		Screen *t = top();
 		if (t && t->tick && t->tick_ms > 0 && now_ms() >= next_fast) {
 			next_fast = now_ms() + t->tick_ms;
-			t->tick();
+			call_sc(t, t->tick);
 		}
 	}
 	if (got_signal) logm("signal %d: exiting", (int)got_signal);

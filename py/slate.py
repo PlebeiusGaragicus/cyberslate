@@ -1459,10 +1459,11 @@ class App:
 
     def speak(self, text: str, on: "Callable[[str, object], None] | None" = None, rate: float = 1.0,
               parts: "list[str] | None" = None, chosen: bool = False, append: bool = False,
-              marks: "list[tuple[int, int]] | None" = None, to: "str | int" = "") -> None:
+              marks: "list[tuple[int, int]] | None" = None, to: "str | int" = "", voice: str = "") -> None:
         """Say TEXT aloud through the Bluetooth headphones in the Kindle's own voice. It works offline: no Wi-Fi, no
         AI, no key. Markdown is read as its words (no asterisks said), a sentence at a time; RATE 0.5–3 × her speed.
         TO: optional dual-headset target ("both", 1, or 2; "" uses Settings › Bluetooth's current route).
+        VOICE: optional built-in voice id ("kindle:joanna" or "kindle:salli") when CHOSEN is False.
         It returns at once. ON(what, value) comes later, on the app's loop: "end" (all of it was said, or something
         else took the sound), "wait" (non-fatal headphone status, e.g. "Reconnecting headphones…"), "err" (value: why
         not, a sentence to show: "No headphones connected", "A call is on").
@@ -1479,6 +1480,7 @@ class App:
         m: dict = {"c": "speak", "text": str(text), "rate": float(rate)}
         if parts is not None: m["parts"] = [str(p) for p in parts]
         if chosen: m["voice"] = "chosen"
+        elif voice: m["voice"] = str(voice)
         if append: m["append"] = 1
         if marks: m["marks"] = [[int(k), int(b)] for k, b in marks]
         rt = self._route_str(to)

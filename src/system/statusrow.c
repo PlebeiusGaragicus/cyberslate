@@ -115,12 +115,18 @@ void srow_sync_tick(void) {
 	if (now_ms() - burst_t0 > BURST_MAX_MS) { burst_end("gave up", 1); return; }
 	if (!wifi_online()) return;
 	/* the Python apps' own syncs (Calendar's: its feeds and its To-do): each asked once, then watched until none runs */
-	static const char *ids[8];
-	static int nids;
+	static const char **ids;
+	static int nids, capids;
 	static double asked;
 	if (!cal_started) {
 		cal_started = 1, asked = now_ms();
-		pyapp_sync_ids(ids, &nids, 8);
+		int need = pyapp_count();
+		if (need > capids) {
+			const char **ni = realloc(ids, (size_t)need * sizeof(*ids));
+			if (ni) ids = ni, capids = need;
+		}
+		nids = 0;
+		if (ids && capids > 0) pyapp_sync_ids(ids, &nids, capids);
 		for (int i = 0; i < nids; i++) pyapp_sync_now(ids[i]);
 		if (!nids) cal_done = 1;
 	} else if (!cal_done && now_ms() - asked > 1500) {

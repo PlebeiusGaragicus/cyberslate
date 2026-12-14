@@ -63,7 +63,8 @@ int kb_style = KB_STYLE_OUTLINED, kb_swipe_on = 1;
 int kb_mode_key;   /* (keyboard.h) */
 int (*kb_mic)(void);   /* (keyboard.h) */
 static int built_mic = -1, kb_shown;
-static int mic_key(void) { return kb_mic && kb_mic() >= 0; }
+static int mic_key(void) { int m = kb_mic ? kb_mic() : -1; return m >= 0 || m == -2; }
+static int mic_disabled(int i) { return i >= 0 && keys[i].code == K_MIC && kb_mic && kb_mic() == -2; }
 static void conf_path(char *o, size_t n) { snprintf(o, n, "%s/config/keyboard.conf", kapps_home ? kapps_home : "."); }
 void kb_settings_load(void) {
 	char p[600], v[32];
@@ -218,12 +219,14 @@ static void draw_key(int i, int pressed) {
 	const Key *k = &keys[i];
 	if (k->code == K_MODE && kb_swipe_on) pressed = !pressed;   /* (swipe typing on: the key black, as shift's arrow fills) */
 	int mic = k->code == K_MIC && kb_mic ? kb_mic() : 0;
+	if (mic == -2) pressed = 0;   /* (offline: disabled, never inverts) */
 	if (mic == 1) pressed = !pressed;   /* (listening: the key black) */
-	int bg = pressed ? BLACK : WHITE, fg = pressed ? WHITE : BLACK;
+	int bg = pressed ? BLACK : WHITE, fg = pressed ? WHITE : mic == -2 ? GRAY : BLACK;
 	fill_rect(k->x - GAP / 2, k->y - GAP / 2, k->w + GAP, k->h + GAP, WHITE);
 	int large = kb_style == KB_STYLE_LARGE;   /* (the letters bare and bigger; the other keys keep their outline) */
 	round_rect(k->x, k->y, k->w, k->h, 12, bg);
-	if (!pressed && !(large && k->code == K_CHAR)) round_frame(k->x, k->y, k->w, k->h, 12, 2, k->code == K_CHAR ? GRAY : BLACK);
+	if (!pressed && !(large && k->code == K_CHAR))
+		round_frame(k->x, k->y, k->w, k->h, 12, 2, mic == -2 ? LIGHT : k->code == K_CHAR ? GRAY : BLACK);
 	double cx = k->x + k->w / 2, cy = k->y + k->h / 2;
 	char l[16];
 	switch (k->code) {
@@ -245,7 +248,10 @@ static void draw_key(int i, int pressed) {
 	case K_MODE: icon_swipe(cx, cy, fg); break;
 	case K_MIC:
 		if (mic == 2) text_box(SEMI, 14, k->x, k->y - 8, k->w, k->h, CENTRE, GRAY, "\xe2\x80\xa6");   /* (the words on their way) */
-		else icon_mic(cx, cy - 2, fg, bg);
+		else {
+			icon_mic(cx, cy - 2, fg, bg);
+			if (mic == -2) line(cx - 15, cy - 18, cx + 15, cy + 18, 2.8, GRAY);
+		}
 		break;
 	}
 }
@@ -315,7 +321,7 @@ int kb_letter_xy(char c, double *x, double *y) {
 	return 0;
 }
 static void show_key(int i, int pressed) {
-	if (i < 0) return;
+	if (i < 0 || mic_disabled(i)) return;
 	draw_key(i, pressed);
 	Rect r = drect(keys[i].x - GAP / 2, keys[i].y - GAP / 2, keys[i].w + GAP, keys[i].h + GAP);
 	update(r, WF_DU, 0);
@@ -401,7 +407,7 @@ static int type(int i, KbOut *o) {
 		kb_set_swipe_mode(!kb_swipe_on);
 		show_all(WF_GC16);
 		return 1;
-	case K_MIC: o->action = KB_MIC; break;
+	case K_MIC: if (!mic_disabled(i)) o->action = KB_MIC; break;
 	case K_BACK: o->action = KB_BACKSPACE; break;   /* (only when a glide lands on it) */
 	}
 	return 0;

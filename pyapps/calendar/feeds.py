@@ -83,8 +83,9 @@ class Feeds:
 
     def write(self):
         p = self.path("calendars.json")
-        with open(p + ".tmp", "w", encoding="utf-8") as f: json.dump(self.cals, f, ensure_ascii=False)
-        os.replace(p + ".tmp", p)
+        tmp = "%s.%d.tmp" % (p, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f: json.dump(self.cals, f, ensure_ascii=False)
+        os.replace(tmp, p)
 
     def index(self, name):
         for i, c in enumerate(self.cals):
@@ -149,9 +150,10 @@ class Feeds:
             try: os.unlink(p)
             except OSError: pass
             return
-        with open(p + ".tmp", "w", encoding="utf-8") as f:
+        tmp = "%s.%d.tmp" % (p, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f:
             for x in xs: f.write(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n")
-        os.replace(p + ".tmp", p)
+        os.replace(tmp, p)
 
     def store_local(self, x):
         """X replaces an earlier one with the same id."""
@@ -212,7 +214,7 @@ class Feeds:
         t0 = time.monotonic()
 
         def one(c):
-            part = self.file(c) + ".part"
+            part = "%s.%d.part" % (self.file(c), os.getpid())
 
             def got(r):
                 good = False
@@ -230,7 +232,10 @@ class Feeds:
                 self.syncing = False
                 self.sync_failed = bad[0] > 0
                 if ok[0]:
-                    with open(os.path.join(self.dir(), "synced"), "w") as f: f.write("%d\n" % time.time())
+                    sp = os.path.join(self.dir(), "synced")
+                    st = "%s.%d.tmp" % (sp, os.getpid())
+                    with open(st, "w") as f: f.write("%d\n" % time.time())
+                    os.replace(st, sp)
                 self.note = "" if not bad[0] else a.wifi_off_say("Couldn't update: no Wi-Fi?") if not ok[0] else "Some calendars didn't update"
                 a.logm("calendar: %d of %d calendars fetched in %.1f s" % (ok[0], ok[0] + bad[0], time.monotonic() - t0))
                 done(not bad[0])

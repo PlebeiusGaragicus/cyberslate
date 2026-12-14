@@ -581,15 +581,16 @@ static int sleep_sync(int argc, char **argv) {
 	const char *m = screensaver_mode();
 	if (up) {
 		if (force || sleep_state_ok()) {   /* (the Python apps' own syncs: Calendar's, its feeds and its To-do) */
-			const char *ids[8];
-			int n;
-			pyapp_sync_ids(ids, &n, 8);
+			int cap = pyapp_count(), n = 0;
+			const char **ids = cap > 0 ? malloc((size_t)cap * sizeof(*ids)) : NULL;
+			if (ids) pyapp_sync_ids(ids, &n, cap);
 			todo = -1;
 			for (int i = 0; i < n; i++) {
 				int r = pyapp_sync_wait(ids[i], batt_charging() ? 600000 : 60000);   /* (on the charger: time for Journal's briefs) */
 				if (r == 0 && todo != 0) todo = 1;
 				else if (r == 1) todo = 0;
 			}
+			free(ids);
 		} else todo = -3;
 		/* the chosen sleep face, if a Python app's with a sleep sync (Bitcoin's numbers): before it's drawn */
 		if ((pyapp_sleep_caps(m) & 2) && (force || sleep_state_ok())) face = pyapp_sleep_sync(m, 60000) ? 0 : 1;
@@ -719,12 +720,13 @@ static void open_youtube(void) {   /* (Audiobooks › + › Search YouTube) the 
 	if (s) pyapp_push_at(s, "");
 	else toast("YouTube isn't on this Kindle");
 }
-/* a recording and the Agent (transcript.c): the players' AI button opens the Agent's new chat about it (one app
- * at a time: the player's app closes); a time tapped in its answers, or its Listen ›, opens the player there */
-static void audio_ai(const char *dir, const char *title) {
+/* a recording and the Agent (transcript.c): the players' AI popup opens either a new chat (chat_name == NULL) or an
+ * existing thread about it (one app at a time: the player closes); a time tapped in its answers, or Listen ›, reopens the player there */
+static void audio_ai(const char *dir, const char *title, const char *chat_name) {
 	rossini_close_app();
 	rossini_open("chat");
-	agent_listen_new(dir, title);
+	if (chat_name) agent_open(dir, title, chat_name);
+	else agent_listen_new(dir, title);
 }
 static void listen_at(const char *dir, double s) {
 	char p[900], m[2400], key[200] = "";

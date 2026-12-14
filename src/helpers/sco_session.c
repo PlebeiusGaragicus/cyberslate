@@ -21,6 +21,7 @@
 int sco_wide;
 volatile sig_atomic_t sco_abort;
 static int sco_using_btd;
+static int sco_ctl_fd = -1;
 
 static int btd_connect_sock(void)
 {
@@ -325,66 +326,67 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 	}
 	snprintf(addr, 18, "%s", slot_addr[want_slot - 1]);
 
-	int got_open = 0, codec = cur_sco_codec ? cur_sco_codec : 2;
-	if (cur_sco_slot == want_slot && cur_sco_codec > 0) {
-		got_open = 1;
-	} else {
-		const char *narrow = getenv("SCO_NARROW");
-		char cmd[64];
-		int cn = snprintf(cmd, sizeof cmd, "subscribe\nmic open %d %s\n",
-				  want_slot, (narrow && narrow[0] && narrow[0] != '0') ? "narrow" : "wide");
-		if (write(s, cmd, (size_t)cn) != cn) {
-			close(s);
-			dprintf(1, "err our Bluetooth stack isn't running\n");
-			return -1;
-		}
+	int got_open = 0, codec = (cur_sco_slot == want_slot && cur_sco_codec > 0) ? cur_sco_codec : 2;
+	const char *narrow = getenv("SCO_NARROW");
+	char cmd[64];
+	int cn = snprintf(cmd, sizeof cmd, "subscribe\nmic open %d %s hold\n",
+			  want_slot, (narrow && narrow[0] && narrow[0] != '0') ? "narrow" : "wide");
+	if (write(s, cmd, (size_t)cn) != cn) {
+		close(s);
+		dprintf(1, "err our Bluetooth stack isn't running\n");
+		return -1;
+	}
 
-		len = 0;
-		double t0 = sco_now();
-		while (!sco_abort && !got_open && sco_now() - t0 < 6.0) {
-			ssize_t n = read(s, buf + len, sizeof buf - 1 - len);
-			if (n <= 0) {
-				if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
-					continue;
-				break;
+	len = 0;
+	double t0 = sco_now();
+	while (!sco_abort && !got_open && sco_now() - t0 < 6.0) {
+		ssize_t n = read(s, buf + len, sizeof buf - 1 - len);
+		if (n <= 0) {
+			if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+				continue;
+			break;
+		}
+		len += (size_t)n;
+		buf[len] = 0;
+		char *nl;
+		while ((nl = strchr(buf, '\n')) != NULL) {
+			*nl = 0;
+			int sid = 0, c = 0;
+			if (sscanf(buf, "event sco open %d %d", &sid, &c) == 2 && sid == want_slot) {
+				codec = c;
+				got_open = 1;
+			} else if (!strcmp(buf, "ok sco open")) {
+				got_open = 1;
+			} else if (!strncmp(buf, "event sco err", 13)) {
+				close(s);
+				dprintf(1, "err the headset didn't open its microphone\n");
+				return -1;
 			}
-			len += (size_t)n;
+			size_t rem = len - (size_t)(nl - buf + 1);
+			memmove(buf, nl + 1, rem);
+			len = rem;
 			buf[len] = 0;
-			char *nl;
-			while ((nl = strchr(buf, '\n')) != NULL) {
-				*nl = 0;
-				int sid = 0, c = 0;
-				if (sscanf(buf, "event sco open %d %d", &sid, &c) == 2 && sid == want_slot) {
-					codec = c;
-					got_open = 1;
-				} else if (!strcmp(buf, "ok sco open")) {
-					got_open = 1;
-				} else if (!strncmp(buf, "event sco err", 13)) {
-					close(s);
-					dprintf(1, "err the headset didn't open its microphone\n");
-					return -1;
-				}
-				size_t rem = len - (size_t)(nl - buf + 1);
-				memmove(buf, nl + 1, rem);
-				len = rem;
-				buf[len] = 0;
-			}
 		}
 	}
-	close(s);
 	if (sco_abort || !got_open) {
 		if (!sco_abort)
 			dprintf(1, "err the headset didn't open its microphone\n");
-		btd_send_oneshot("mic close");
+		if (write(s, "mic close\n", 10) < 0) {}
+		close(s);
 		return -1;
 	}
+	/* Stop receiving broadcasts on the held control socket; keeping it open ensures rossini-btd releases SCO
+	 * automatically if this helper is killed or exits unexpectedly. */
+	if (write(s, "unsubscribe\n", 12) < 0) {}
 
 	int fd = open(SCO_DEV, O_RDWR);
 	if (fd < 0) {
 		dprintf(1, "err %s: %s\n", SCO_DEV, strerror(errno));
-		btd_send_oneshot("mic close");
+		if (write(s, "mic close\n", 10) < 0) {}
+		close(s);
 		return -1;
 	}
+	sco_ctl_fd = s;
 	sco_using_btd = 1;
 	sco_wide = (codec == 2);
 	ioctl(fd, SCO_BAND, sco_wide);
@@ -402,7 +404,10 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 		}
 		if (sco_abort) {
 			close(fd);
-			btd_send_oneshot("mic close");
+			if (write(sco_ctl_fd, "mic close\n", 10) < 0) {}
+			close(sco_ctl_fd);
+			sco_ctl_fd = -1;
+			sco_using_btd = 0;
 			return -1;
 		}
 		tick(fd, 880, 120);
@@ -526,7 +531,13 @@ static void close_(int fd, const char *addr, int beep)
 	usleep(250000);
 	close(fd);
 	if (sco_using_btd) {
-		btd_send_oneshot("mic close");
+		if (sco_ctl_fd >= 0) {
+			if (write(sco_ctl_fd, "mic close\n", 10) < 0) {}
+			close(sco_ctl_fd);
+			sco_ctl_fd = -1;
+		} else {
+			btd_send_oneshot("mic close");
+		}
 		sco_using_btd = 0;
 		sco_unlock();
 		return;

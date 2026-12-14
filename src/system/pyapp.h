@@ -32,6 +32,7 @@ typedef struct {
 } PySetting;
 
 /* Discovery, registry, and screen bridge */
+int pyapp_count(void);
 int pyapp_rows(PyRow *out, int max);
 int pyapp_rescan(void);
 Screen *pyapp_screen(const char *id);

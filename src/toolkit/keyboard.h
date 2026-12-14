@@ -60,9 +60,9 @@ extern int kb_caps_keys;
  * swipe typing; key is inverted when swipe is on), saved in keyboard.conf. 0: configure style and swipe separately. */
 extern int kb_mode_key;
 void kb_set_swipe_mode(int on);   /* the choice made (saved; the next draw lays the keys out in it) */
-/* Dictation: shows a microphone key left of the comma whenever kb_mic() returns ≥ 0 (headset mic available):
- * 0 idle, 1 listening (inverted), 2 transcribing (grey). Tapping emits KB_MIC; call kb_mic_show() on state change.
- * NULL disables the key. */
+/* Dictation: shows a microphone key left of the comma whenever kb_mic() returns ≥ 0 or -2 (headset mic available):
+ * -2 disabled (offline, greyed out), 0 idle, 1 listening (inverted), 2 transcribing (grey). Tapping emits KB_MIC when
+ * enabled; call kb_mic_show() on state change. NULL disables the key. */
 extern int (*kb_mic)(void);
 void kb_mic_show(void);
 void kb_settings_load(void);

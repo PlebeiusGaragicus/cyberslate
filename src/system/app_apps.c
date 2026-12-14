@@ -907,9 +907,8 @@ static const RApp C_APPS[] = {
  * Settings, the first of the vibe-coded apps' page. A C row of the same id stands instead (the To-do: Calendar's tab).
  * Built at the first ask and again when Apps comes to the front (apps_refresh): a folder copied to the Kindle is an app
  * at the next look at Apps, with no build */
-#define APPS_MAX 96   /* (their hots: HOT_APP0 + the row) */
-static RApp APPS_[APPS_MAX];
-static int napps, apps_built = -1;   /* (pyapp_scans() as the table was built) */
+static RApp *APPS_;
+static int napps, apps_cap, apps_built = -1;   /* (pyapp_scans() as the table was built) */
 /* the system's glyphs an app.json may name ("icon": "book"); its own shapes: icon_ops_draw */
 static const struct { const char *name; void (*fn)(double cx, double cy, double s, int g); } GLYPHS[] = {
 	{"cards", icon_quizme}, {"journal", icon_journal_paper}, {"picture", icon_photos}, {"socrates", icon_socrates}, {"academy", icon_academy}, {"aristotle", icon_aristotle}, {"bitcoin", icon_bitcoin_b},
@@ -923,8 +922,17 @@ static int apps_find(const char *id) {
 		if (!strcmp(APPS_[i].id, id)) return i;
 	return -1;
 }
+static int apps_reserve(int need) {
+	if (need <= apps_cap) return 1;
+	int nc = apps_cap ? apps_cap * 2 : 128;
+	while (nc < need) nc *= 2;
+	RApp *na = realloc(APPS_, (size_t)nc * sizeof(*APPS_));
+	if (!na) return 0;
+	APPS_ = na, apps_cap = nc;
+	return 1;
+}
 static void apps_insert(int at, const PyRow *r) {
-	if (napps == APPS_MAX) return;
+	if (!apps_reserve(napps + 1)) return;
 	memmove(&APPS_[at + 1], &APPS_[at], (size_t)(napps - at) * sizeof(RApp));
 	RApp a = {.id = r->id, .name = r->name, .what = r->what, .util = r->tile ? (r->util == 2 ? 2 : r->util ? 1 : 0) : -1, .screen = r->screen, .net = r->net,
 		  .py_settings = r->settings, .py = 1, .icon_ops = r->icon_ops, .vibe = r->vibe, .icon_svg = r->icon_svg,
@@ -934,11 +942,15 @@ static void apps_insert(int at, const PyRow *r) {
 	APPS_[at] = a, napps++;
 }
 static void apps_build(void) {
-	PyRow py[40];
-	int placed[40] = {0}, n = pyapp_rows(py, 40), moved = 1;
+	int cap = pyapp_count();
+	PyRow *py = cap > 0 ? malloc((size_t)cap * sizeof(*py)) : NULL;
+	int *placed = cap > 0 ? calloc((size_t)cap, sizeof(*placed)) : NULL;
+	int n = (py && placed) ? pyapp_rows(py, cap) : 0, moved = 1;
 	apps_built = pyapp_scans();
 	napps = 0;
-	for (int i = 0; i < NC_APPS; i++) APPS_[napps++] = C_APPS[i];
+	if (apps_reserve(NC_APPS + n)) {
+		for (int i = 0; i < NC_APPS; i++) APPS_[napps++] = C_APPS[i];
+	}
 	for (int i = 0; i < n; i++) placed[i] = apps_find(py[i].id) >= 0;   /* (a C row of that id: it stands) */
 	while (moved) {   /* insert apps that specify an "after" target of the same kind (core vs vibe-coded), repeating
 			   * to resolve chains; a vibe-coded app targeting a core app falls through below so vibe-coded
@@ -966,6 +978,8 @@ static void apps_build(void) {
 			   * any core rows that follow Settings) */
 		apps_insert(at < 0 || !py[i].tile ? napps : at, &py[i]);
 	}
+	free(py);
+	free(placed);
 }
 static int apps_n(void) {
 	if (apps_built != pyapp_scans()) apps_build();
@@ -1162,9 +1176,13 @@ static int util_count(void) {
 }
 static int util_pages(void) { int n = util_count(), ps = page_size(); return n ? (n + ps - 1) / ps : 1; }
 static void grid(int util, double y0) {   /* the apps of a group, 4 across from Y0; Apps: the page shown; the folder: its page */
-	int slot[APPS_MAX], first = 0, k = 0;
-	if (!util) apps_slots(slot), apps_page_fit(), first = apps_page * page_size();
-	for (int i = 0; i < NAPPS; i++) {
+	int total = NAPPS, first = 0, k = 0;
+	int *slot = !util && total > 0 ? malloc((size_t)total * sizeof(*slot)) : NULL;
+	if (!util) {
+		if (!slot) return;
+		apps_slots(slot), apps_page_fit(), first = apps_page * page_size();
+	}
+	for (int i = 0; i < total; i++) {
 		int at;
 		if (util) {
 			if (APPS_[i].util != util || app_hidden(APPS_[i].id)) continue;   /* (Settings › Hidden apps) */
@@ -1186,6 +1204,7 @@ static void grid(int util, double y0) {   /* the apps of a group, 4 across from 
 		/* (a tap anywhere in the cell; the press inverts the tile, not the cell: the rule) */
 		hot_shape(HOT_APP0 + i, x + 4, cy - TILE / 2 - 8, CELL_W - 8, ch - 12, cx - TILE / 2, cy - TILE / 2, TILE, TILE, TILE * 0.24);
 	}
+	free(slot);
 }
 static int info_app;
 /* app I's page: this file's (app_info_screen), or for a Python app that draws its own (app.json "settings": NAME) that

@@ -124,6 +124,7 @@ typedef struct {
 	int      a2dp_paused_for_sco;
 	uint32_t a2dp_starting_ms;
 	uint32_t a2dp_pausing_ms;
+	uint32_t a2dp_start_retry_ms;
 	int      a2dp_start_fails;
 	uint32_t hfp_only_at_ms;     /* HFP SLC established without A2DP yet (auto-open A2DP fallback) */
 	int      hfp_a2dp_nudged;
@@ -202,6 +203,7 @@ typedef struct {
 typedef struct {
 	int      fd;
 	int      subscribed;
+	int      holds_mic;          /* 0=none, 1/2=auto-releases SCO on disconnect */
 	char     buf[2048];
 	size_t   len;
 	btstack_data_source_t ds;
@@ -240,6 +242,9 @@ static int g_default_route = 3;  /* 1=slot1, 2=slot2, 3=both */
 static int g_scanning = 0;
 static int g_sco_slot = 0;       /* 0=none, 1=slot1, 2=slot2 */
 static int g_sco_want_slot = 0;
+static int g_sco_opening_slot = 0;
+static uint32_t g_sco_opening_ms = 0;
+static int g_sco_cancel_pending = 0;
 static int g_sco_want_wide = 1;
 static int g_sco_closing = 0;
 static int g_bt_inited = 0;
@@ -923,8 +928,10 @@ static uint32_t ring_free(const Slot *s) {
 	return RING_FRAMES - ring_avail(s);
 }
 
+static void maybe_open_sco(void);
+
 static void slot_ensure_streaming(Slot *s, uint32_t now_ms) {
-	if (!s || !s->active || g_sco_slot || g_sco_want_slot) return;
+	if (!s || !s->active || g_sco_slot || g_sco_want_slot || (g_sco_opening_slot && !g_sco_cancel_pending)) return;
 	if (!s->a2dp_stream_open) {
 		if (s->hfp_connected && !s->a2dp_sig_open && !s->a2dp_cid &&
 		    (!s->hfp_only_at_ms || now_ms - s->hfp_only_at_ms >= 3000u)) {
@@ -945,6 +952,7 @@ static void slot_ensure_streaming(Slot *s, uint32_t now_ms) {
 		btd_log("slot %d: A2DP suspend timed out, clearing state", s->slot_id);
 	}
 	if (s->a2dp_streaming) return;
+	if (s->a2dp_start_retry_ms && (int32_t)(now_ms - s->a2dp_start_retry_ms) < 0) return;
 	if (s->a2dp_starting) {
 		if (now_ms - s->a2dp_starting_ms < 2000u) return;
 		s->a2dp_starting = 0;
@@ -952,6 +960,7 @@ static void slot_ensure_streaming(Slot *s, uint32_t now_ms) {
 		btd_log("slot %d: A2DP start timed out (try %d)", s->slot_id, s->a2dp_start_fails);
 		if (s->a2dp_start_fails >= 2) {
 			s->a2dp_start_fails = 0;
+			s->a2dp_start_retry_ms = 0;
 			s->hfp_only_at_ms = now_ms;
 			s->hfp_a2dp_nudged = 0;
 			uint16_t cid = s->a2dp_cid;
@@ -963,10 +972,23 @@ static void slot_ensure_streaming(Slot *s, uint32_t now_ms) {
 	}
 	s->a2dp_starting = 1;
 	s->a2dp_starting_ms = now_ms;
+	s->a2dp_start_retry_ms = 0;
 	uint8_t st = a2dp_source_start_stream(s->a2dp_cid, s->local_seid);
 	if (st != ERROR_CODE_SUCCESS) {
 		s->a2dp_starting = 0;
-		btd_log("slot %d: a2dp_source_start_stream -> 0x%02x", s->slot_id, st);
+		s->a2dp_start_fails++;
+		s->a2dp_start_retry_ms = now_ms + 500u;
+		btd_log("slot %d: a2dp_source_start_stream -> 0x%02x (try %d)", s->slot_id, st, s->a2dp_start_fails);
+		if (s->a2dp_start_fails >= 3) {
+			s->a2dp_start_fails = 0;
+			s->a2dp_start_retry_ms = 0;
+			s->hfp_only_at_ms = now_ms;
+			s->hfp_a2dp_nudged = 0;
+			uint16_t cid = s->a2dp_cid;
+			btd_log("slot %d: re-establishing A2DP stream after repeated start errors", s->slot_id);
+			s->a2dp_stream_open = 0;
+			a2dp_source_disconnect(cid);
+		}
 	}
 }
 
@@ -1067,6 +1089,7 @@ static void slot_encode_and_schedule(Slot *s, uint32_t now_ms) {
 			s->a2dp_pausing = 0;
 			s->a2dp_streaming = 0;
 			btd_log("slot %d: A2DP suspend timed out", s->slot_id);
+			if (g_sco_want_slot) maybe_open_sco();
 		}
 		return;
 	}
@@ -1459,18 +1482,35 @@ static void parse_apple_battery(Slot *s, const char *at) {
 }
 
 /* ---- BTstack Packet Handlers ------------------------------------------------------------------------------------ */
+static void resume_a2dp_after_sco(void) {
+	uint32_t now_ms = btstack_run_loop_get_time_ms();
+	for (int i = 0; i < MAX_SLOTS; i++) {
+		g_slots[i].a2dp_paused_for_sco = 0;
+		if (g_slots[i].active && g_slots[i].a2dp_stream_open &&
+		    (ring_avail(&g_slots[i]) > 0 || g_slots[i].tone_frames_left > 0)) {
+			slot_ensure_streaming(&g_slots[i], now_ms);
+		}
+	}
+}
+
 static void maybe_open_sco(void) {
 	if (!g_sco_want_slot || g_sco_slot) return;
 	Slot *s = &g_slots[g_sco_want_slot - 1];
 	if (!s->active || !s->hfp_connected || s->hfp_acl == HCI_CON_HANDLE_INVALID) {
 		g_sco_want_slot = 0;
+		g_sco_opening_slot = 0;
+		g_sco_cancel_pending = 0;
 		broadcast("event sco err not_connected");
+		resume_a2dp_after_sco();
 		return;
 	}
 	/* Pause active A2DP streams cleanly before opening SCO */
 	int waiting = 0;
 	for (int i = 0; i < MAX_SLOTS; i++) {
-		if (g_slots[i].active && g_slots[i].a2dp_streaming && g_slots[i].a2dp_cid && !g_slots[i].a2dp_pausing) {
+		if (!g_slots[i].active) continue;
+		if (g_slots[i].a2dp_pausing) {
+			waiting = 1;
+		} else if (g_slots[i].a2dp_streaming && g_slots[i].a2dp_cid) {
 			g_slots[i].a2dp_paused_for_sco = 1;
 			g_slots[i].a2dp_pausing = 1;
 			g_slots[i].a2dp_pausing_ms = btstack_run_loop_get_time_ms();
@@ -1479,11 +1519,38 @@ static void maybe_open_sco(void) {
 		}
 	}
 	if (waiting) return;   /* wait for A2DP_SUBEVENT_STREAM_SUSPENDED */
+	if (g_sco_opening_slot == s->slot_id) return;
 	uint8_t st = hfp_ag_establish_audio_connection(s->hfp_acl);
 	btd_log("slot %d: hfp_ag_establish_audio_connection(acl=0x%04x) -> 0x%02x", s->slot_id, s->hfp_acl, st);
-	if (st != ERROR_CODE_SUCCESS && st != ERROR_CODE_COMMAND_DISALLOWED) {
+	if (st == ERROR_CODE_SUCCESS || st == ERROR_CODE_COMMAND_DISALLOWED) {
+		g_sco_opening_slot = s->slot_id;
+		g_sco_opening_ms = btstack_run_loop_get_time_ms();
+	} else {
 		g_sco_want_slot = 0;
+		g_sco_opening_slot = 0;
+		g_sco_cancel_pending = 0;
 		broadcast("event sco err status=0x%02x", st);
+		resume_a2dp_after_sco();
+	}
+}
+
+static void mic_close_internal(const char *why) {
+	int had_opening = g_sco_opening_slot;
+	g_sco_want_slot = 0;
+	if (g_sco_slot && g_slots[g_sco_slot - 1].hfp_acl != HCI_CON_HANDLE_INVALID) {
+		hci_con_handle_t acl = g_slots[g_sco_slot - 1].hfp_acl;
+		g_sco_cancel_pending = 0;
+		g_sco_closing = 1;
+		btd_log("slot %d: releasing SCO (%s)", g_sco_slot, why);
+		hfp_ag_release_audio_connection(acl);
+		hfp_ag_deactivate_voice_recognition(acl);
+	} else if (had_opening) {
+		g_sco_cancel_pending = 1;
+		btd_log("slot %d: SCO close while opening (%s); will release on establish", had_opening, why);
+		resume_a2dp_after_sco();
+	} else {
+		g_sco_cancel_pending = 0;
+		resume_a2dp_after_sco();
 	}
 }
 
@@ -1520,7 +1587,8 @@ static void hci_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 			g_scanning = 0;
 			g_ble.scanning = 0;
 			ble_reset(1);
-			g_sco_slot = g_sco_want_slot = 0;
+			g_sco_slot = g_sco_want_slot = g_sco_opening_slot = g_sco_cancel_pending = g_sco_closing = 0;
+			for (int i = 0; i < MAX_CTL_CLIENTS; i++) g_ctl[i].holds_mic = 0;
 			g_pin_code = -1;
 			for (int i = 0; i < MAX_SLOTS; i++) slot_reset(&g_slots[i]);
 			uhid_destroy();
@@ -1820,6 +1888,7 @@ static void a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint1
 		s->a2dp_starting = 0;
 		s->a2dp_pausing = 0;
 		s->a2dp_start_fails = 0;
+		s->a2dp_start_retry_ms = 0;
 		s->sbc_storage_count = 0;
 		s->sbc_ready_to_send = 0;
 		s->last_tick_ms = btstack_run_loop_get_time_ms();
@@ -1862,7 +1931,11 @@ static void a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint1
 		if (!s) break;
 		btd_log("slot %d: A2DP command rejected (sig=0x%02x)", s->slot_id, sig);
 		if (s->a2dp_starting) { s->a2dp_starting = 0; s->a2dp_start_fails++; }
-		if (s->a2dp_pausing) { s->a2dp_pausing = 0; s->a2dp_streaming = 0; }
+		if (s->a2dp_pausing) {
+			s->a2dp_pausing = 0;
+			s->a2dp_streaming = 0;
+			if (g_sco_want_slot) maybe_open_sco();
+		}
 		break;
 	}
 	case A2DP_SUBEVENT_STREAM_RELEASED:
@@ -1872,6 +1945,7 @@ static void a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint1
 			       : a2dp_subevent_signaling_connection_released_get_a2dp_cid(packet);
 		Slot *s = slot_by_a2dp_cid(cid);
 		if (!s) break;
+		int was_pausing = s->a2dp_pausing;
 		s->a2dp_streaming = 0;
 		s->a2dp_starting = 0;
 		s->a2dp_pausing = 0;
@@ -1884,6 +1958,7 @@ static void a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint1
 			emit_slot_event(s);
 			emit_state_event();
 		}
+		if (was_pausing && g_sco_want_slot) maybe_open_sco();
 		break;
 	}
 	default:
@@ -1993,28 +2068,52 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		s->hfp_connected = 0;
 		s->hfp_acl = HCI_CON_HANDLE_INVALID;
 		s->sco_handle = HCI_CON_HANDLE_INVALID;
-		if (g_sco_slot == s->slot_id) { g_sco_slot = 0; broadcast("event sco closed %d", s->slot_id); }
+		if (g_sco_slot == s->slot_id) {
+			g_sco_slot = 0;
+			g_sco_closing = 0;
+			broadcast("event sco closed %d", s->slot_id);
+		}
+		if (g_sco_want_slot == s->slot_id) g_sco_want_slot = 0;
+		if (g_sco_opening_slot == s->slot_id) { g_sco_opening_slot = 0; g_sco_cancel_pending = 0; }
 		if (!s->a2dp_sig_open) slot_reset(s);
 		btd_log("slot %d: HFP SLC released", s->slot_id);
 		emit_slot_event(s);
 		emit_state_event();
+		if (!g_sco_slot && !g_sco_want_slot && !g_sco_opening_slot) resume_a2dp_after_sco();
 		break;
 	}
 	case HFP_SUBEVENT_AUDIO_CONNECTION_ESTABLISHED: {
 		uint8_t st = hfp_subevent_audio_connection_established_get_status(packet);
 		hci_con_handle_t acl = hfp_subevent_audio_connection_established_get_acl_handle(packet);
 		Slot *s = slot_by_hfp_acl(acl);
-		if (!s) break;
+		g_sco_opening_slot = 0;
+		if (!s) {
+			g_sco_want_slot = 0;
+			g_sco_cancel_pending = 0;
+			resume_a2dp_after_sco();
+			break;
+		}
 		if (st != ERROR_CODE_SUCCESS) {
 			g_sco_want_slot = 0;
+			g_sco_cancel_pending = 0;
 			btd_log("slot %d: SCO open failed (0x%02x)", s->slot_id, st);
 			broadcast("event sco err status=0x%02x", st);
+			resume_a2dp_after_sco();
 			break;
 		}
 		s->sco_handle = hfp_subevent_audio_connection_established_get_sco_handle(packet);
 		s->hfp_codec  = hfp_subevent_audio_connection_established_get_negotiated_codec(packet);
 		g_sco_slot = s->slot_id;
 		g_sco_want_slot = 0;
+		if (g_sco_cancel_pending) {
+			g_sco_cancel_pending = 0;
+			g_sco_closing = 1;
+			btd_log("slot %d: SCO established after cancel (handle=0x%04x); releasing immediately",
+				s->slot_id, s->sco_handle);
+			hfp_ag_release_audio_connection(s->hfp_acl);
+			hfp_ag_deactivate_voice_recognition(s->hfp_acl);
+			break;
+		}
 		btd_log("slot %d: SCO established (handle=0x%04x codec=%d)", s->slot_id, s->sco_handle, s->hfp_codec);
 		broadcast("event sco open %d %d", s->slot_id, s->hfp_codec);
 		break;
@@ -2025,19 +2124,15 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		int sid = s ? s->slot_id : g_sco_slot;
 		if (s) s->sco_handle = HCI_CON_HANDLE_INVALID;
 		g_sco_slot = 0;
+		g_sco_opening_slot = 0;
+		g_sco_cancel_pending = 0;
 		g_sco_closing = 0;
 		btd_log("slot %d: SCO released", sid);
 		broadcast("event sco closed %d", sid);
 		if (g_sco_want_slot) {
 			maybe_open_sco();
 		} else {
-			for (int i = 0; i < MAX_SLOTS; i++) {
-				if (g_slots[i].a2dp_paused_for_sco) {
-					g_slots[i].a2dp_paused_for_sco = 0;
-					if (g_slots[i].a2dp_stream_open && ring_avail(&g_slots[i]) > 0)
-						slot_ensure_streaming(&g_slots[i], btstack_run_loop_get_time_ms());
-				}
-			}
+			resume_a2dp_after_sco();
 		}
 		break;
 	}
@@ -2046,6 +2141,7 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		Slot *s = slot_by_hfp_acl(acl);
 		int sid = s ? s->slot_id : 1;
 		g_sco_closing = 0;
+		g_sco_cancel_pending = 0;
 		for (int i = 0; i < MAX_SLOTS; i++) {
 			if (g_slots[i].active && g_slots[i].a2dp_streaming && g_slots[i].a2dp_cid && !g_slots[i].a2dp_pausing) {
 				g_slots[i].a2dp_paused_for_sco = 1;
@@ -2444,7 +2540,8 @@ static void radio_power_off(void) {
 	if (g_ble.state == BLE_CONNECTING) gap_connect_cancel();
 	else if (g_ble.con_handle != HCI_CON_HANDLE_INVALID) gap_disconnect(g_ble.con_handle);
 	ble_reset(1);
-	g_sco_slot = g_sco_want_slot = 0;
+	g_sco_slot = g_sco_want_slot = g_sco_opening_slot = g_sco_cancel_pending = g_sco_closing = 0;
+	for (int i = 0; i < MAX_CTL_CLIENTS; i++) g_ctl[i].holds_mic = 0;
 	if (g_hci_state == 1 || g_hci_state == 2) {
 		g_hci_state = 3;
 		btd_log("radio off");
@@ -2517,6 +2614,9 @@ static void handle_cmd(CtlClient *c, char *line) {
 		send_all(c->fd, "ok subscribed\n");
 		snprintf(rep, sizeof(rep), "event state %s nconn=%d\n", overall_state_str(), connected_count());
 		send_all(c->fd, rep);
+	} else if (!strcmp(line, "unsubscribe")) {
+		c->subscribed = 0;
+		send_all(c->fd, "ok unsubscribed\n");
 	} else if (!strcmp(line, "debug")) {
 		int npcm = 0;
 		for (int i = 0; i < MAX_PCM_CLIENTS; i++) if (g_pcm[i].fd >= 0) npcm++;
@@ -2755,13 +2855,17 @@ static void handle_cmd(CtlClient *c, char *line) {
 	} else if (!strncmp(line, "mic ", 4)) {
 		if (!strncmp(line + 4, "open", 4)) {
 			int sid = 0;
-			char mode[16] = "wide";
-			sscanf(line + 8, "%d %15s", &sid, mode);
+			char mode[16] = "wide", hold[16] = "";
+			sscanf(line + 8, "%d %15s %15s", &sid, mode, hold);
+			int want_hold = !strcmp(mode, "hold") || !strcmp(hold, "hold");
+			if (!strcmp(mode, "hold")) snprintf(mode, sizeof(mode), "wide");
 			if (sid != 1 && sid != 2) {
 				sid = g_slots[0].hfp_connected ? 1 : g_slots[1].hfp_connected ? 2 : 1;
 			}
 			g_sco_want_wide = strcmp(mode, "narrow") != 0;
 			g_sco_closing = 0;
+			g_sco_cancel_pending = 0;
+			if (want_hold) c->holds_mic = sid;
 			if (g_sco_slot == sid) {
 				int codec = g_slots[sid - 1].hfp_codec ? g_slots[sid - 1].hfp_codec : 2;
 				snprintf(rep, sizeof(rep), "ok sco open\nevent sco open %d %d\n", sid, codec);
@@ -2779,16 +2883,11 @@ static void handle_cmd(CtlClient *c, char *line) {
 			snprintf(rep, sizeof(rep), "ok opening sco slot=%d\n", sid);
 			send_all(c->fd, rep);
 		} else if (!strcmp(line + 4, "close")) {
-			g_sco_want_slot = 0;
-			if (g_sco_slot && g_slots[g_sco_slot - 1].hfp_acl != HCI_CON_HANDLE_INVALID) {
-				hci_con_handle_t acl = g_slots[g_sco_slot - 1].hfp_acl;
-				g_sco_closing = 1;
-				hfp_ag_release_audio_connection(acl);
-				hfp_ag_deactivate_voice_recognition(acl);
-			}
+			for (int i = 0; i < MAX_CTL_CLIENTS; i++) g_ctl[i].holds_mic = 0;
+			mic_close_internal("cmd");
 			send_all(c->fd, "ok closing sco\n");
 		} else {
-			send_all(c->fd, "err usage: mic open [1|2] [wide|narrow] | mic close\n");
+			send_all(c->fd, "err usage: mic open [1|2] [wide|narrow] [hold] | mic close\n");
 		}
 	} else if (!strncmp(line, "tone", 4)) {
 		char target[16] = "both";
@@ -2906,12 +3005,21 @@ static void handle_cmd(CtlClient *c, char *line) {
 /* ---- Control UNIX Socket Server (/var/run/rossini-btd.sock) ----------------------------------------------------- */
 static void ctl_close_client(CtlClient *c) {
 	if (c->fd < 0) return;
+	int held = c->holds_mic;
 	btstack_run_loop_disable_data_source_callbacks(&c->ds, DATA_SOURCE_CALLBACK_READ);
 	btstack_run_loop_remove_data_source(&c->ds);
 	close(c->fd);
 	c->fd = -1;
 	c->subscribed = 0;
+	c->holds_mic = 0;
 	c->len = 0;
+	if (held) {
+		int other = 0;
+		for (int i = 0; i < MAX_CTL_CLIENTS; i++) {
+			if (g_ctl[i].fd >= 0 && g_ctl[i].holds_mic) { other = 1; break; }
+		}
+		if (!other) mic_close_internal("client disconnected");
+	}
 }
 
 static void ctl_client_cb(btstack_data_source_t *ds, btstack_data_source_callback_type_t cb_type) {
@@ -3008,6 +3116,26 @@ static void housekeep_cb(btstack_timer_source_t *ts) {
 	/* If a headset initiated incoming A2DP signaling and waited on the Source to open the media stream, nudge it once */
 	uint32_t now_ms = btstack_run_loop_get_time_ms();
 	conn_queue_pump(now_ms);
+	/* Unwedge stale A2DP suspend or SCO open handshake */
+	for (int i = 0; i < MAX_SLOTS; i++) {
+		Slot *s = &g_slots[i];
+		if (s->active && s->a2dp_pausing && now_ms - s->a2dp_pausing_ms > 2000u) {
+			s->a2dp_pausing = 0;
+			s->a2dp_streaming = 0;
+			btd_log("slot %d: A2DP suspend timed out (housekeep)", s->slot_id);
+			if (g_sco_want_slot) maybe_open_sco();
+			else if (s->a2dp_stream_open && (ring_avail(s) > 0 || s->tone_frames_left > 0))
+				slot_ensure_streaming(s, now_ms);
+		}
+	}
+	if (g_sco_opening_slot && !g_sco_slot && now_ms - g_sco_opening_ms >= 8000u) {
+		btd_log("slot %d: SCO establish timed out", g_sco_opening_slot);
+		g_sco_opening_slot = 0;
+		g_sco_want_slot = 0;
+		g_sco_cancel_pending = 0;
+		broadcast("event sco err timeout");
+		resume_a2dp_after_sco();
+	}
 	for (int i = 0; i < MAX_SLOTS; i++) {
 		Slot *s = &g_slots[i];
 		if (s->active && s->a2dp_sig_open && !s->a2dp_stream_open && !s->a2dp_stream_nudged &&

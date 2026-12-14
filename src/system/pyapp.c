@@ -5,9 +5,8 @@
 #include "pixcache.h"
 #include "vault.h"
 
-#define PA_MAX 32             /* (the slots: an app each, in the order they were found) */
-static PyApp PA[PA_MAX];
-static int NPA, pa_scanned, pa_scans;
+static PyApp **PA;
+static int NPA, PA_CAP, pa_scanned, pa_scans;
 static char pa_dir[600];      /* (the KAPPS_DIR the folders were looked for in) */
 static void pa_scan(void);
 /* (KAPPS_DIR as main set it at its start: an app is asked for by name (prog_start_parse) before ui_init sets kapps_dir) */
@@ -16,12 +15,18 @@ static int npa(void) {        /* the slots in use (the folders looked for at the
 	if (!pa_scanned || strcmp(pa_dir, pa_root())) pa_scan();
 	return NPA;
 }
+int pyapp_count(void) {
+	int n = 0;
+	for (int i = 0; i < npa(); i++)
+		if (!PA[i]->gone) n++;
+	return n;
+}
 int pyapp_scans(void) { return npa(), pa_scans; }   /* (rossini.h) how often the folders were read: Apps' table is as old */
 static PyApp *cur;   /* (the app whose line is being read) */
 const char *pyapp_id(int i) {   /* (rossini.h) the installed apps' ids, I from 0; NULL past the last */
 	int k = 0;
 	for (int j = 0; j < npa(); j++)
-		if (!PA[j].gone && k++ == i) return PA[j].id;
+		if (!PA[j]->gone && k++ == i) return PA[j]->id;
 	return NULL;
 }
 static Gray *pic_get(const char *path, int w, int h);
@@ -29,7 +34,7 @@ static Gray *pic_get_turned(const char *path, int w, int h, int turn);
 
 static PyApp *pa_by_screen(const Screen *s) {
 	for (int i = 0; s && i < npa(); i++)
-		if (PA[i].screen == s) return &PA[i];
+		if (PA[i]->screen == s) return PA[i];
 	return NULL;
 }
 int pyapp_has(const Screen *s) { return pa_by_screen(s) != NULL; }   /* (rossini.h) S is a Python app's */
@@ -1558,23 +1563,22 @@ static int zygote_fork(PyApp *a) {   /* 1: A's process forked by the warm Python
 	if (geteuid() == 0) {
 		/* (kept for the app's next start while its paths are the same folders: making one forks rossini, ~60 ms on the
 		 * Kindle, six times the rest of a warm start. The key: each path, its inode, how it is given) */
-		static struct { int fd; char key[1600]; } kept[PA_MAX];
 		JailPath jp[JP_MAX];
 		char u[64], key[1600] = "";
 		double t0 = now_ms();
-		int n = pa_jail_paths(a->id, a->dir, jp), slot = (int)(a - PA);
+		int n = pa_jail_paths(a->id, a->dir, jp);
 		for (int i = 0; i < n; i++) {
 			struct stat st = {0};
 			stat(jp[i].path, &st);
 			size_t kl = strlen(key);
 			snprintf(key + kl, sizeof(key) - kl, "%s|%llu|%llu|%d;", jp[i].path, (unsigned long long)st.st_dev, (unsigned long long)st.st_ino, jp[i].rw);
 		}
-		if (kept[slot].fd > 0 && strcmp(kept[slot].key, key)) close(kept[slot].fd), kept[slot].fd = 0;
-		if (kept[slot].fd <= 0) {
+		if (a->ns_fd > 0 && (!a->ns_key || strcmp(a->ns_key, key))) close(a->ns_fd), a->ns_fd = 0;
+		if (a->ns_fd <= 0) {
 			int f = jail_fd(jp, n);
-			if (f >= 0) kept[slot].fd = f, snprintf(kept[slot].key, sizeof(kept[slot].key), "%s", key);
+			if (f >= 0) { a->ns_fd = f; free(a->ns_key); a->ns_key = strdup(key); }
 		}
-		ns = kept[slot].fd > 0 ? dup(kept[slot].fd) : -1;
+		ns = a->ns_fd > 0 ? dup(a->ns_fd) : -1;
 		if (ns >= 0) fcntl(ns, F_SETFD, FD_CLOEXEC);
 		if (ns < 0) {
 			logm("pyapp %s: its namespace couldn't be made (%s): a cold start", a->id, strerror(errno));
@@ -1715,7 +1719,7 @@ static void pa_poll(PyApp *a) {   /* save/restore `cur` across nested polls and 
 	if (r < 0) pa_ended(a);
 }
 static void pa_poll_all(void) {
-	for (int i = 0; i < npa(); i++) pa_poll(&PA[i]);
+	for (int i = 0; i < npa(); i++) pa_poll(PA[i]);
 }
 void pa_wait(PyApp *a, unsigned frames0, double ms) {   /* its lines read here until a new frame, or MS */	double end = now_ms() + ms;
 	if (a->in_poll) return;   /* (asked from inside one of its own lines: they're read when that one is done) */
@@ -1809,9 +1813,7 @@ int pa_start(PyApp *a, const char *goto_names) {   /* 1 = running (its first fra
 		a->state = PA_FAILED;
 		return 0;
 	}
-	static int watched[PA_MAX];
-	int i = (int)(a - PA);
-	if (!watched[i]) watched[i] = 1, helper_watch(&a->h, pa_poll_all);
+	if (!a->watched) a->watched = 1, helper_watch(&a->h, pa_poll_all);
 	a->state = PA_RUNNING;
 	char jm[64] = "";
 	if (a->warm && zjail_ms >= 0) snprintf(jm, sizeof(jm), " (its namespace: %.0f ms)", zjail_ms);
@@ -1860,7 +1862,7 @@ void pyapp_tick(void) {
 	late_kills();
 	if (npreload && !redraw_pending()) preload_run();
 	for (int i = 0; i < npa(); i++) {
-		PyApp *a = &PA[i];
+		PyApp *a = PA[i];
 		if (a->h.nout) helper_flush(&a->h, 0);   /* (what a busy app hadn't read yet) */
 		if (!a->fallback && a->proven != 1 && a->first_at &&
 		    (a->proven == 2 || (a->state == PA_RUNNING && now_ms() - a->first_at > PA_PROVEN_MS))) {
@@ -2490,22 +2492,18 @@ static void pa_flush(PyApp *a) {
 	if (a->ed_on) ed_flush();
 	if (a->sc_on && sc_app == a) scroller_tick(&pa_sc);
 }
-/* ---- the slots' Screens: PA_MAX of them, made here once. A Screen's calls take no argument, so each slot has its
- * own, which pass its app on */
-#define PA_SLOT(N)                                                                                                       \
-	static void s##N##_enter(void) { pa_enter(&PA[N]); }                                                                 \
-	static void s##N##_draw(void) { pa_draw(&PA[N]); }                                                                   \
-	static void s##N##_event(const Ev *e) { pa_event(&PA[N], e); }                                                       \
-	static void s##N##_leave(void) { pa_leave(&PA[N]); }                                                                 \
-	static void s##N##_resume(void) { pa_resume(&PA[N]); }                                                               \
-	static void s##N##_tick(void) { pa_tick_screen(&PA[N]); }                                                            \
-	static void s##N##_flush(void) { pa_flush(&PA[N]); }
-#define PA_SLOT_SCREEN(N)                                                                                                \
-	{.name = "pyapp", .enter = s##N##_enter, .draw = s##N##_draw, .event = s##N##_event, .leave = s##N##_leave,           \
-	 .resume = s##N##_resume, .tick = s##N##_tick, .flush = s##N##_flush},
-#define PA_SLOTS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31)
-PA_SLOTS(PA_SLOT)
-static Screen pa_screens[PA_MAX] = {PA_SLOTS(PA_SLOT_SCREEN)};
+/* ---- Screen callbacks shared by every PyApp instance (dispatched via ui_active_screen()->ctx) ---- */
+static PyApp *pa_cur_screen(void) {
+	Screen *s = ui_active_screen();
+	return s ? (PyApp *)s->ctx : NULL;
+}
+static void pa_s_enter(void) { PyApp *a = pa_cur_screen(); if (a) pa_enter(a); }
+static void pa_s_draw(void) { PyApp *a = pa_cur_screen(); if (a) pa_draw(a); }
+static void pa_s_event(const Ev *e) { PyApp *a = pa_cur_screen(); if (a) pa_event(a, e); }
+static void pa_s_leave(void) { PyApp *a = pa_cur_screen(); if (a) pa_leave(a); }
+static void pa_s_resume(void) { PyApp *a = pa_cur_screen(); if (a) pa_resume(a); }
+static void pa_s_tick(void) { PyApp *a = pa_cur_screen(); if (a) pa_tick_screen(a); }
+static void pa_s_flush(void) { PyApp *a = pa_cur_screen(); if (a) pa_flush(a); }
 
 /* ---- the apps found: KAPPS_DIR/pyapps/ID/ with a main.py is an app; its app.json (optional) says the rest ----------- */
 int pa_id_ok(const char *s) {   /* a folder's name that is an app's id: a letter, then letters, digits, - _ (31 at most) */	size_t n = 0;
@@ -2578,15 +2576,16 @@ static unsigned long long pa_stamp;   /* (what pa_scan saw: the folders and thei
 /* the app folders, by name: pyapps/ (core: shipped, never changed on the slate), then vibe/ (vibe-coded: the examples
  * shipped and whatever the slate's agent makes; VIBE[i] 1). A name in both is the core one: a vibe-coded app can't take
  * a core app's place */
-static int pa_names(char names[][32], int *vibe, int max, unsigned long long *stamp) {
+static int pa_names(char (**names_out)[32], int **vibe_out, unsigned long long *stamp) {
 	char d[700], p[1100];
-	int n = 0;
+	char (*names)[32] = NULL;
+	int *vibe = NULL, n = 0, cap = 0;
 	for (int v = 0; v < 2; v++) {
 		int n0 = n;
 		snprintf(d, sizeof(d), "%s/%s", pa_root(), PA_ROOT(v));
 		DIR *dir = opendir(d);
 		struct dirent *e;
-		while (dir && (e = readdir(dir)) && n < max) {
+		while (dir && (e = readdir(dir))) {
 			if (!pa_id_ok(e->d_name)) continue;
 			snprintf(p, sizeof(p), "%s/%s/main.py", d, e->d_name);
 			if (!exists(p)) {   /* (no code yet: an app being written, if its folder says so) */
@@ -2596,10 +2595,21 @@ static int pa_names(char names[][32], int *vibe, int max, unsigned long long *st
 			int dup = 0;
 			for (int i = 0; i < n0; i++) dup |= !strcmp(names[i], e->d_name);
 			if (dup) continue;
+			if (n == cap) {
+				int nc = cap ? cap * 2 : 64;
+				char (*nn)[32] = realloc(names, (size_t)nc * sizeof(*names));
+				int *nv = realloc(vibe, (size_t)nc * sizeof(*vibe));
+				if (!nn || !nv) {
+					if (nn) names = nn;
+					if (nv) vibe = nv;
+					break;
+				}
+				names = nn, vibe = nv, cap = nc;
+			}
 			snprintf(names[n++], 32, "%s", e->d_name);
 		}
 		if (dir) closedir(dir);
-		qsort(names + n0, (size_t)(n - n0), 32, (int (*)(const void *, const void *))strcmp);   /* (readdir's order isn't stable) */
+		if (n > n0) qsort(names + n0, (size_t)(n - n0), 32, (int (*)(const void *, const void *))strcmp);   /* (readdir's order isn't stable) */
 		for (int i = n0; i < n; i++) vibe[i] = v;
 	}
 	*stamp = 1469598103934665603ULL;
@@ -2617,24 +2627,38 @@ static int pa_names(char names[][32], int *vibe, int max, unsigned long long *st
 				  has ? (long long)st.st_mtime : 0, bv, exists(mp));
 		for (int j = 0; j < kl; j++) *stamp = (*stamp ^ (unsigned char)k[j]) * 1099511628211ULL;
 	}
+	if (names_out) *names_out = names;
+	else free(names);
+	if (vibe_out) *vibe_out = vibe;
+	else free(vibe);
 	return n;
 }
 static void pa_scan(void) {
-	static char names[PA_MAX * 2][32];
-	static int vibe[PA_MAX * 2];
-	int first = !pa_scanned, n = pa_names(names, vibe, PA_MAX * 2, &pa_stamp);
+	char (*names)[32] = NULL;
+	int *vibe = NULL;
+	int first = !pa_scanned, n = pa_names(&names, &vibe, &pa_stamp);
 	pa_scanned = 1, pa_scans++;
 	snprintf(pa_dir, sizeof(pa_dir), "%s", pa_root());
-	for (int i = 0; i < NPA; i++) PA[i].gone = 1;
+	for (int i = 0; i < NPA; i++) PA[i]->gone = 1;
 	for (int k = 0; k < n; k++) {
 		PyApp *a = NULL;
 		for (int i = 0; i < NPA && !a; i++)
-			if (!strcmp(PA[i].id, names[k])) a = &PA[i];
+			if (!strcmp(PA[i]->id, names[k])) a = PA[i];
 		if (!a) {
-			if (NPA == PA_MAX) { logm("pyapp: %s not taken: %d apps is the most", names[k], PA_MAX); continue; }
-			a = &PA[NPA];
+			a = calloc(1, sizeof(PyApp));
+			if (!a) continue;
+			a->h = (Helper)HELPER_INIT;
 			snprintf(a->id, sizeof(a->id), "%s", names[k]);
-			a->screen = &pa_screens[NPA++], a->screen->name = a->id;
+			a->screen_obj = (Screen){.name = a->id, .enter = pa_s_enter, .draw = pa_s_draw, .event = pa_s_event,
+						 .leave = pa_s_leave, .resume = pa_s_resume, .tick = pa_s_tick, .flush = pa_s_flush, .ctx = a};
+			a->screen = &a->screen_obj;
+			if (NPA == PA_CAP) {
+				int nc = PA_CAP ? PA_CAP * 2 : 64;
+				PyApp **np = realloc(PA, (size_t)nc * sizeof(*PA));
+				if (!np) { free(a); continue; }
+				PA = np, PA_CAP = nc;
+			}
+			PA[NPA++] = a;
 			if (!first) logm("pyapp: a new app: %s", a->id);
 		}
 		a->gone = 0, a->vibe = vibe[k];
@@ -2645,13 +2669,13 @@ static void pa_scan(void) {
 		snprintf(bp, sizeof(bp), "%s/%s/%s/main.py", pa_root(), PA_ROOT(a->vibe), a->id);
 		a->unmade = !exists(bp);
 	}
+	free(names);
+	free(vibe);
 }
 int pyapp_rescan(void) {   /* (rossini.h) the folders looked at again (Apps comes to the front): 1 = something changed */
-	static char names[PA_MAX * 2][32];
-	static int vibe[PA_MAX * 2];
 	unsigned long long now;
 	if (!pa_scanned || strcmp(pa_dir, pa_root())) { pa_scan(); return 1; }
-	pa_names(names, vibe, PA_MAX * 2, &now);
+	pa_names(NULL, NULL, &now);
 	if (now == pa_stamp) return 0;
 	pa_scan();
 	return 1;
@@ -2659,7 +2683,7 @@ int pyapp_rescan(void) {   /* (rossini.h) the folders looked at again (Apps come
 int pyapp_rows(PyRow *out, int max) {   /* (rossini.h) the installed apps as Apps shows them, in the order found */
 	int n = 0;
 	for (int i = 0; i < npa() && n < max; i++) {
-		PyApp *a = &PA[i];
+		PyApp *a = PA[i];
 		if (a->gone) continue;
 		out[n++] = (PyRow){a->id, a->name, a->what, a->settings[0] ? a->settings : NULL, a->after, a->icon, a->icon_ops, a->net,
 				   !a->notile, a->screen, a->vibe, a->last, a->icon_svg[0] ? a->icon_svg : NULL, a->making, a->unmade, a->util};
@@ -2727,7 +2751,7 @@ int pyapp_goto(const char *name) {
  * future render crashes or times out (if no saved face exists, the caller falls back to Today). On scheduled sleep
  * wakes, `rossini sleep-sync` runs {"mode":"sleep_sync"} first with Wi-Fi up so the face has fresh data. */
 PyApp *pa_by_id(const char *id) {	for (int i = 0; id && i < npa(); i++)
-		if (!PA[i].gone && !strcmp(PA[i].id, id)) return &PA[i];
+		if (!PA[i]->gone && !strcmp(PA[i]->id, id)) return PA[i];
 	return NULL;
 }
 static void caps_path(const char *id, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.caps", kapps_home, id); }
@@ -2760,7 +2784,7 @@ const char *pyapp_name(const char *id) { PyApp *a = pa_by_id(id); return a ? a->
 void pyapp_sleep_faces(const char **ids, int *n, int max) {   /* (rossini.h) the apps that offer a sleep face, PA[]'s order */
 	*n = 0;
 	for (int i = 0; i < npa() && *n < max; i++)
-		if (!PA[i].gone && (pyapp_sleep_caps(PA[i].id) & 1)) ids[(*n)++] = PA[i].id;
+		if (!PA[i]->gone && (pyapp_sleep_caps(PA[i]->id) & 1)) ids[(*n)++] = PA[i]->id;
 }
 static void face_path(const char *id, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.face", kapps_home, id); }
 static void face_save(PyApp *a) {   /* its frame's ops, a line each (the tmp file renamed: never half a face) */
@@ -2903,7 +2927,7 @@ static int bg_maybe(const char *id) {   /* true if the app declares bg=1 or its 
 void pyapp_sync_ids(const char **ids, int *n, int max) {   /* (rossini.h) the apps with a sync of their own */
 	*n = 0;
 	for (int i = 0; i < npa() && *n < max; i++)
-		if (!PA[i].gone && bg_maybe(PA[i].id)) ids[(*n)++] = PA[i].id;
+		if (!PA[i]->gone && bg_maybe(PA[i]->id)) ids[(*n)++] = PA[i]->id;
 }
 int pyapp_sync_wait(const char *id, double ms) {   /* (rossini.h) at a sleep's wake, no screen: 0 done, 1 failed, -1 none */
 	PyApp *a = pa_by_id(id);
@@ -3126,11 +3150,11 @@ void pyapp_settings_want(const char *id) {   /* (rossini.h) its page opens: its 
 void pyapp_online(void) {   /* (rossini.h; shell.c, Wi-Fi changed) it reaches the internet: the apps that asked ("online": 1) sync */
 	if (!wifi_online()) return;
 	for (int i = 0; i < npa(); i++)
-		if (!PA[i].gone && PA[i].online) pyapp_sync_now(PA[i].id);
+		if (!PA[i]->gone && PA[i]->online) pyapp_sync_now(PA[i]->id);
 }
 void pyapp_piggyback(void) {   /* (rossini.h; piggyback.c) a phone's page is linked: the same apps sync, through it */
 	for (int i = 0; i < npa(); i++)
-		if (!PA[i].gone && PA[i].online) pyapp_sync_now(PA[i].id);
+		if (!PA[i]->gone && PA[i]->online) pyapp_sync_now(PA[i]->id);
 }
 int pyapp_sync_state(const char *id, int *busy) {   /* (rossini.h) 1 worked, 0 failed, -1 waits, 2 not set up / not known */
 	PyApp *a = pa_by_id(id);

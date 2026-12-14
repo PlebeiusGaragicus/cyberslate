@@ -63,7 +63,11 @@ enum { HOT_RETRY = 1 };
 #define PA_NSW 4           /* (an app's switches on its page in Apps, at most) */
 typedef struct {
 	char id[32];              /* its folder's name */
-	Screen *screen;           /* its slot's */
+	Screen screen_obj;        /* its Screen instance (.ctx points back to this PyApp) */
+	Screen *screen;           /* points to &screen_obj */
+	int watched;              /* helper_watch registered on &h */
+	int ns_fd;                /* cached user/mount namespace fd for warm zygote forks */
+	char *ns_key;             /* path/inode fingerprint for ns_fd */
 	int gone;                 /* its folder isn't there any more (a slot is never given to another app) */
 	/* its manifest (app.json): */
 	char name[48], what[96];  /* Apps' tile and its page ("name", "what") */

@@ -1098,7 +1098,7 @@ Screen audiobooks_screen = {.name = "audiobooks", .enter = lib_enter, .draw = li
 /* ---- the AI button ---------------------------------------------------------------------------------------------------
  * Prepares the recording's transcript (transcript.c) and opens a new Agent chat about it; once a transcript exists,
  * tapping shows a card to either Ask the Agent or Read the transcript (where tapping a sentence jumps playback there). */
-void (*audiobooks_ai)(const char *dir, const char *title);
+void (*audiobooks_ai)(const char *dir, const char *title, const char *chat_name);
 int wifi_held(void);   /* (rossini.h: Wi-Fi is held off; nothing turns it on automatically) */
 /* B's transcript folder made (its meta and files: each file once, at where it starts in the whole; an M4B's parts are
  * one file). KEY podcast:ID or abook:ID; URL its address ("" none) */
@@ -1175,13 +1175,13 @@ int audio_transcript_dir(const char *key, char *dir, size_t n) {
 	if (b) abook_free(b, nb);
 	return ok;
 }
-static void ai_go(void) {   /* the Agent's new chat about it (this app closes) */
+static void ai_go(const char *chat_name) {   /* open Agent chat about this recording (chat_name NULL = new chat) */
 	char d[800];
 	if (!ai_dir(d, sizeof(d), 1)) { toast("Its transcript couldn't be set up"); return; }
-	logm("audiobooks: AI: %s (%s)", pb.title, d);
+	logm("audiobooks: AI: %s (%s%s%s)", pb.title, d, chat_name ? ", thread " : "", chat_name ? (chat_name[0] ? chat_name : "current") : "");
 	char title[300];
 	snprintf(title, sizeof(title), "%s", pb.title);
-	audiobooks_ai(d, title);
+	audiobooks_ai(d, title, chat_name);
 }
 static void ai_tap(void);
 Screen ab_ai_screen, ab_transcript_screen;
@@ -1333,7 +1333,7 @@ static void p_draw(void) {
 		double rx = DW - P_SIDE_X, ry = PLAYER_SIDE_TOP + 28 + (host ? (host->notes ? 200 : 100) : 0);
 		char d[800];
 		int pct = 0, st = ai_dir(d, sizeof(d), 0) ? transcript_state(d, &pct, NULL, 0) : TR_NONE, off = wifi_held();
-		icon_agent(rx, ry, 58, off ? GRAY : BLACK);
+		icon_agent(rx, ry, 58, off && st != TR_DONE ? GRAY : BLACK);
 		if (st == TR_DONE) disc(rx + 26, ry - 26, 6, BLACK);   /* (a dot: its transcript is here) */
 		else if (st == TR_RUNNING) ring(rx + 26, ry - 26, 7, 2.5, BLACK);   /* (being made) */
 		hot(HOT_AI, rx - 44, ry - 44, 88, 88, 44);
@@ -1924,59 +1924,216 @@ static void fx_event(const Ev *e) {
 	if (e->hot == HOT_FXCARD) return;
 	pop();
 }
-/* the AI card (a transcript made): Ask the Agent · Read the transcript */
-#define AI_W (DW - 2 * MARGIN)
-#define AI_H 330.0
-#define AI_Y (DH - AI_H - 160)
-enum { HOT_AI_ASK = 1, HOT_AI_READ, HOT_AI_REDO, HOT_AI_CARD };
-static Rect ai_area(void) { return drect(MARGIN - 8, AI_Y - 8, AI_W + 16, AI_H + 16); }
-static void ai_draw(void) {
-	card_frame(MARGIN, AI_Y, AI_W, AI_H);
-	hot_plain(HOT_AI_CARD, MARGIN, AI_Y, AI_W, AI_H);
-	double rw = 112.0, rx = MARGIN + AI_W - 30 - rw, ry = AI_Y + 22;
-	text_box(SEMI, 12, MARGIN + 30, ry, AI_W - 76 - rw, 48, LEFT, BLACK, "Its transcript is here");
-	round_frame(rx, ry, rw, 46, 14, 2, BLACK);
-	text_box(SEMI, 9, rx, ry, rw, 46, CENTRE, BLACK, "Redo");
-	hot_shape(HOT_AI_REDO, rx - 8, ry - 8, rw + 16, 62, rx, ry, rw, 46, 14);
-	text_box(SANS, 9, MARGIN + 30, AI_Y + 70, AI_W - 60, 36, LEFT, DARK, "Ask the Agent about it, or read it and play from a part.");
-	button(HOT_AI_ASK, MARGIN + 30, AI_Y + 124, AI_W - 60, 76, "Ask the Agent", 1);
-	button(HOT_AI_READ, MARGIN + 30, AI_Y + 214, AI_W - 60, 76, "Read the transcript", 0);
+/* the AI card (always shown on AI button tap): transcript status/action (Transcribe, live progress, or Read + Redo)
+ * above the episode/book's Agent chat threads with "+ New chat". */
+#define AI_W 644.0
+#define AI_TR_H 186.0
+#define AI_CH_HEAD 84.0
+#define AI_CROW 92.0
+#define AI_EMPTY_H 74.0
+#define AI_CPER 4
+#define AI_CMAX 60
+enum { HOT_AI_CARD = 1, HOT_AI_TRANSCRIBE, HOT_AI_READ, HOT_AI_REDO, HOT_AI_NEW, HOT_AI_PREV, HOT_AI_NEXT, HOT_AI_CHAT0 = 100 };
+static char ai_d[800];
+static AgentChatRef ai_chats[AI_CMAX];
+static int ai_nchats, ai_cpage, ai_last_st = -1, ai_last_pct = -1;
+static int ai_pages(void) { return ai_nchats ? (ai_nchats + AI_CPER - 1) / AI_CPER : 1; }
+static int ai_shown(void) {
+	int rem = ai_nchats - ai_cpage * AI_CPER;
+	return rem > AI_CPER ? AI_CPER : rem > 0 ? rem : 0;
 }
-static void ai_event(const Ev *e) {
-	if (e->type != EV_TAP || e->hot == HOT_AI_CARD) return;
-	int h = e->hot;
-	pop();
-	if (h == HOT_AI_ASK) ai_go();
-	else if (h == HOT_AI_READ) push(&ab_transcript_screen);
-	else if (h == HOT_AI_REDO) {
-		if (transcript_busy()) { toast("Another recording is being transcribed"); return; }
-		char d[800], p[900];
-		if (ai_dir(d, sizeof(d), 1)) {
-			snprintf(p, sizeof(p), "%s/paper.md", d), unlink(p);
-			snprintf(p, sizeof(p), "%s/sentences.tsv", d), unlink(p);
-			snprintf(p, sizeof(p), "%s/status", d), unlink(p);
-			int r = transcript_start(d);
-			if (r == TR_START_NOKEY) toast("Transcripts need ABVStudio's key");
-			else if (r == TR_START_BUSY) toast("Another recording is being transcribed");
-			else toast("Re-transcribing from this file\xe2\x80\xa6");
-			redraw(RD_FAST);
+static void ai_geom(double *cx, double *cy, double *ch) {
+	int pages = ai_pages(), shown = ai_shown();
+	double list_h = ai_nchats > 0 ? shown * AI_CROW : AI_EMPTY_H;
+	double foot = pages > 1 ? 70.0 : 16.0;
+	*ch = AI_TR_H + AI_CH_HEAD + list_h + foot;
+	*cx = (DW - AI_W) / 2;
+	*cy = (DH - *ch) / 2;
+	if (*cy < HEADER_H + 24) *cy = HEADER_H + 24;
+}
+static Rect ai_area(void) {
+	double cx, cy, ch;
+	ai_geom(&cx, &cy, &ch);
+	return drect(cx - 8, cy - 8, AI_W + 20, ch + 20);
+}
+static void ai_when(long ts, char *o, size_t n) {
+	if (!ts) { o[0] = 0; return; }
+	time_t t = (time_t)ts, now_t = time(NULL);
+	struct tm lt, nt;
+	localtime_r(&t, &lt), localtime_r(&now_t, &nt);
+	int hr = lt.tm_hour % 12;
+	if (!hr) hr = 12;
+	const char *ap = lt.tm_hour >= 12 ? "PM" : "AM";
+	if (lt.tm_year == nt.tm_year && lt.tm_yday == nt.tm_yday) snprintf(o, n, "Today \xc2\xb7 %d:%02d %s", hr, lt.tm_min, ap);
+	else {
+		char m[16];
+		strftime(m, sizeof(m), "%b", &lt);
+		snprintf(o, n, "%s %d \xc2\xb7 %d:%02d %s", m, lt.tm_mday, hr, lt.tm_min, ap);
+	}
+}
+static void ai_refresh(void) {
+	if (!ai_dir(ai_d, sizeof(ai_d), 0)) ai_d[0] = 0;
+	ai_nchats = ai_d[0] ? agent_chats_about(ai_d, ai_chats, AI_CMAX) : 0;
+	if (ai_nchats > AI_CMAX) ai_nchats = AI_CMAX;
+	if (ai_cpage >= ai_pages()) ai_cpage = ai_pages() - 1;
+	if (ai_cpage < 0) ai_cpage = 0;
+	int pct = 0;
+	ai_last_st = ai_d[0] ? transcript_state(ai_d, &pct, NULL, 0) : TR_NONE;
+	ai_last_pct = pct;
+}
+static void ai_enter(void) { ai_cpage = 0; ai_refresh(); }
+static void ai_resume(void) { ai_refresh(); }
+static void ai_tick(void) {
+	ab_tick();
+	if (!ai_d[0]) return;
+	int pct = 0, st = transcript_state(ai_d, &pct, NULL, 0);
+	if (st != ai_last_st || pct != ai_last_pct) {
+		ai_last_st = st, ai_last_pct = pct;
+		redraw(RD_FAST);
+	}
+}
+static void ai_draw(void) {
+	int pages = ai_pages();
+	if (ai_cpage >= pages) ai_cpage = pages - 1;
+	if (ai_cpage < 0) ai_cpage = 0;
+	double cx, cy, ch;
+	ai_geom(&cx, &cy, &ch);
+	card_frame(cx, cy, AI_W, ch);
+	hot_plain(HOT_AI_CARD, cx, cy, AI_W, ch);
+
+	double tx = cx + 28, tw = AI_W - 56;
+	char why[64] = "";
+	int pct = 0, st = ai_d[0] ? transcript_state(ai_d, &pct, why, sizeof(why)) : TR_NONE;
+	ai_last_st = st, ai_last_pct = pct;
+
+	/* ---- Transcript section ---- */
+	if (st == TR_DONE) {
+		double rw = 104.0, rx = cx + AI_W - 28 - rw, ry = cy + 22;
+		text_box(BOLD, 12.5, tx, ry, tw - rw - 16, 46, LEFT, BLACK, "Transcript");
+		round_frame(rx, ry, rw, 44, 14, 2, BLACK);
+		text_box(SEMI, 9, rx, ry, rw, 44, CENTRE, BLACK, "Redo");
+		hot_shape(HOT_AI_REDO, rx - 8, ry - 8, rw + 16, 60, rx, ry, rw, 44, 14);
+		button(HOT_AI_READ, tx, cy + 84, tw, 76, "Read transcript", 0);
+	} else if (st == TR_RUNNING) {
+		char head[96];
+		if (pct > 0) snprintf(head, sizeof(head), "%s \xc2\xb7 %d%%", why[0] ? why : "Transcribing", pct);
+		else snprintf(head, sizeof(head), "%s\xe2\x80\xa6", why[0] ? why : "Transcribing");
+		text_box(BOLD, 12.5, tx, cy + 22, tw, 46, LEFT, BLACK, head);
+		double py = cy + 88, fw = fmax(24.0, tw * (pct > 100 ? 100 : pct < 0 ? 0 : pct) / 100.0);
+		round_rect(tx, py, tw, 16, 8, LIGHT);
+		round_rect(tx, py, fw, 16, 8, BLACK);
+		text_box(SANS, 9.5, tx, cy + 120, tw, 42, LEFT, DARK, "Working in the background \xe2\x80\x94 keep listening.");
+	} else {
+		text_box(BOLD, 12.5, tx, cy + 22, 220, 46, LEFT, BLACK, "Transcript");
+		if (st == TR_FAILED) {
+			char err[96];
+			snprintf(err, sizeof(err), "%s", why[0] ? why : "Last attempt failed");
+			fit_text(err, sizeof(err), SANS, 9, tw - 220);
+			text_box(SANS, 9, tx + 220, cy + 24, tw - 220, 42, RIGHT, DARK, err);
+		}
+		button(HOT_AI_TRANSCRIBE, tx, cy + 84, tw, 76, "Transcribe", 0);
+	}
+
+	/* ---- Chats section ---- */
+	double y0 = cy + AI_TR_H;
+	hline(cx + 24, cx + AI_W - 24, y0, 1.5, LIGHT);
+	double nw = 204.0;
+	text_box(BOLD, 12.5, tx, y0 + 14, tw - nw - 16, 56, LEFT, BLACK, "Chats");
+	small_button(HOT_AI_NEW, cx + AI_W - 28 - nw, y0 + 14, nw, 56, "+ New chat", 1);
+	hline(cx + 24, cx + AI_W - 24, y0 + AI_CH_HEAD - 4, 1, LIGHT);
+
+	double y = y0 + AI_CH_HEAD;
+	if (ai_nchats == 0) {
+		text_box(SANS, 9.5, tx, y + 8, tw, AI_EMPTY_H - 16, LEFT, GRAY,
+			 host ? "No chats about this episode yet" : "No chats about this book yet");
+	} else {
+		int i0 = ai_cpage * AI_CPER, shown = ai_shown();
+		for (int k = 0; k < shown; k++) {
+			const AgentChatRef *c = &ai_chats[i0 + k];
+			if (k) hline(cx + 28, cx + AI_W - 28, y, 1, LIGHT);
+			char ttl[200], w[48], sub[140];
+			snprintf(ttl, sizeof(ttl), "%s", c->title[0] ? c->title : c->voice ? "Voice chat" : "(no question yet)");
+			fit_text(ttl, sizeof(ttl), SEMI, 10.5, AI_W - 92);
+			ai_when(c->when, w, sizeof(w));
+			size_t sl = 0;
+			sub[0] = 0;
+			if (w[0]) sl += (size_t)snprintf(sub + sl, sizeof(sub) - sl, "%s", w);
+			if (c->voice && c->title[0]) sl += (size_t)snprintf(sub + sl, sizeof(sub) - sl, "%sVoice", sl ? " \xc2\xb7 " : "");
+			if (c->turns > 0) sl += (size_t)snprintf(sub + sl, sizeof(sub) - sl, "%s%d msg%s", sl ? " \xc2\xb7 " : "", c->turns, c->turns == 1 ? "" : "s");
+			if (!c->name[0]) snprintf(sub + sl, sizeof(sub) - sl, "%sCurrent", sl ? " \xc2\xb7 " : "");
+			text_box(SEMI, 10.5, cx + 30, y + 10, AI_W - 92, 40, LEFT, BLACK, ttl);
+			text_box(SANS, 8.5, cx + 30, y + 50, AI_W - 92, 32, LEFT, GRAY, sub);
+			text_box(SEMI, 12, cx + AI_W - 54, y, 32, AI_CROW, CENTRE, GRAY, "\xe2\x80\xba");
+			hot(HOT_AI_CHAT0 + k, cx + 14, y + 4, AI_W - 28, AI_CROW - 8, 16);
+			y += AI_CROW;
+		}
+		if (pages > 1) {
+			hline(cx + 24, cx + AI_W - 24, y, 1, LIGHT);
+			double fy = y + 8;
+			if (ai_cpage > 0) small_button(HOT_AI_PREV, cx + 28, fy, 136, 52, "\xe2\x80\xb9 Prev", 0);
+			char pg[24];
+			snprintf(pg, sizeof(pg), "%d / %d", ai_cpage + 1, pages);
+			text_box(SANS, 9, cx + 170, fy, AI_W - 340, 52, CENTRE, GRAY, pg);
+			if (ai_cpage + 1 < pages) small_button(HOT_AI_NEXT, cx + AI_W - 28 - 136, fy, 136, 52, "Next \xe2\x80\xba", 0);
 		}
 	}
 }
-Screen ab_ai_screen = {.name = "audiobook_ai", .draw = ai_draw, .event = ai_event, .overlay = 1, .area = ai_area, .blur = 1};
+static void ai_start_transcribe(int redo) {
+	if (wifi_held()) { toast("Wi-Fi is off: transcribing needs it"); return; }
+	if (transcript_busy()) { toast("Another recording is being transcribed"); return; }
+	char d[800], p[900];
+	if (!ai_dir(d, sizeof(d), 1)) { toast("Its transcript couldn't be set up"); return; }
+	if (redo) {
+		snprintf(p, sizeof(p), "%s/paper.md", d), unlink(p);
+		snprintf(p, sizeof(p), "%s/sentences.tsv", d), unlink(p);
+		snprintf(p, sizeof(p), "%s/status", d), unlink(p);
+	}
+	int r = transcript_start(d);
+	if (r == TR_START_NOKEY) toast("Transcripts need ABVStudio's key");
+	else if (r == TR_START_BUSY) toast("Another recording is being transcribed");
+	ai_refresh();
+	redraw(RD_FAST);
+}
+static void ai_event(const Ev *e) {
+	int pages = ai_pages();
+	if (e->type == EV_SWIPE) {
+		if (e->dir == 'd') { pop(); return; }
+		if (e->dir == 'l' && ai_cpage + 1 < pages) { ai_cpage++; redraw(RD_FAST); return; }
+		if (e->dir == 'r' && ai_cpage > 0) { ai_cpage--; redraw(RD_FAST); return; }
+		return;
+	}
+	if (e->type != EV_TAP) return;
+	int h = e->hot;
+	if (h == HOT_AI_CARD) return;
+	if (h == HOT_AI_PREV && ai_cpage > 0) { ai_cpage--; redraw(RD_FAST); return; }
+	if (h == HOT_AI_NEXT && ai_cpage + 1 < pages) { ai_cpage++; redraw(RD_FAST); return; }
+	if (h == HOT_AI_TRANSCRIBE) { ai_start_transcribe(0); return; }
+	if (h == HOT_AI_REDO) { ai_start_transcribe(1); return; }
+	if (h == HOT_AI_READ) { pop(); push(&ab_transcript_screen); return; }
+	if (h == HOT_AI_NEW) {
+		if (wifi_held()) { toast("Wi-Fi is off: the AI needs it"); return; }
+		pop();
+		ai_go(NULL);
+		return;
+	}
+	if (h >= HOT_AI_CHAT0 && h < HOT_AI_CHAT0 + AI_CPER) {
+		int idx = ai_cpage * AI_CPER + (h - HOT_AI_CHAT0);
+		if (idx >= 0 && idx < ai_nchats) {
+			char name[24];
+			snprintf(name, sizeof(name), "%s", ai_chats[idx].name);
+			pop();
+			ai_go(name);
+			return;
+		}
+	}
+	pop();
+}
+Screen ab_ai_screen = {.name = "audiobook_ai", .enter = ai_enter, .resume = ai_resume, .draw = ai_draw, .event = ai_event,
+		       .tick = ai_tick, .overlay = 1, .area = ai_area, .blur = 1};
 static void ai_tap(void) {
-	char d[800], why[64] = "";
-	int pct = 0;
+	char d[800];
 	if (!audiobooks_ai || !ai_dir(d, sizeof(d), 0)) return;
-	if (wifi_held()) { toast("Wi-Fi is off: the AI needs it"); return; }
-	int st = transcript_state(d, &pct, why, sizeof(why));
-	if (st == TR_DONE) push(&ab_ai_screen);
-	else if (st == TR_RUNNING) {
-		char m[96];
-		if (pct > 0) snprintf(m, sizeof(m), "%s %d%%\xe2\x80\xa6", why[0] ? why : "Transcribing", pct);
-		else snprintf(m, sizeof(m), "%s\xe2\x80\xa6", why[0] ? why : "Transcribing");
-		toast(m);
-	} else ai_go();
+	push(&ab_ai_screen);
 }
 /* read-along transcript screen: groups sentences from sentences.tsv (falling back to paper.md) into timestamped
  * paragraphs (roughly every TR_PARA_S seconds), paged to fit. Underlines the active sentence with a partial refresh

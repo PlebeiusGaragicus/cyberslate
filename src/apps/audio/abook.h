@@ -90,9 +90,9 @@ extern void (*audiobooks_localsend)(void);          /* the LocalSend card, audio
 extern void (*audiobooks_ownnet)(int on);           /* the Kindle's own network: started (1), stopped (0) */
 extern const AbNet *(*audiobooks_ownnet_state)(void);
 void audiobooks_added(void);          /* (pyapp.c's add_audiobook) a book came in: the library looks again */
-/* the AI button: the Agent about the recording in the player, its transcript (DIR, transcript.c) begun: the CyberSlate's
- * (cyberslate.c: this app closes, the Agent's new chat opens); NULL: no button */
-extern void (*audiobooks_ai)(const char *dir, const char *title);
+/* the AI button: opens the Agent about the recording in the player (DIR, transcript.c); CHAT_NAME NULL starts a new
+ * chat (beginning transcription if needed), "" opens the current chat, or a filed name reopens that thread; NULL: no button */
+extern void (*audiobooks_ai)(const char *dir, const char *title, const char *chat_name);
 /* (apps.h's open-at, by time) book ID from S seconds of the whole; the player shown. NULL ok, else why not */
 const char *audiobooks_open_at_s(const char *id, double s);
 int ab_play_at_s(const AbBook *b, double s);   /* B from S seconds of the whole (its file found), the way back kept */

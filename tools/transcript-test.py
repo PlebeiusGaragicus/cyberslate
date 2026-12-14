@@ -103,12 +103,17 @@ def listen_dir():
 
 s.tap(334, 44, 2.0)                       # the header pill: the player
 shot("tr-1-player")
-s.tap(693, 338, 3.0)                      # its AI button (under the effects)
-check("AI: the Agent's new chat, about the episode", s.logged("audiobooks: AI:") and s.logged("open bookchat"))
+s.tap(693, 338, 1.8)                      # its AI button: always opens the popup card (Transcribe + Chats)
+check("AI (before transcript): always opens popup card", s.logged("open audiobook_ai") and not s.logged("open bookchat"))
+shot("tr-1b-popup-empty")
+s.tap(379, 454, 1.5)                      # Transcribe button inside the popup (stays in popup with live progress)
 d = listen_dir()
 meta = open(f"{d}/meta").read() if d else ""
-check("…its transcript set up: kind=transcript, the episode's key and address, its file", "kind=transcript" in meta and "key=podcast:" in meta
-      and "\nurl=http" in meta and os.path.exists(f"{d}/files"), meta)
+check("…Transcribe starts transcript in place: kind=transcript, key, url, files",
+      "kind=transcript" in meta and "key=podcast:" in meta and "\nurl=http" in meta and os.path.exists(f"{d}/files"), meta)
+shot("tr-1c-popup-progress")
+s.tap(571, 560, 2.5)                      # + New chat button inside the popup
+check("…+ New chat opens the Agent about the episode", s.logged("audiobooks: AI:") and s.logged("open bookchat"))
 shot("tr-2-chat")
 for _ in range(60):
     if d and os.path.exists(f"{d}/paper.md"): break
@@ -134,10 +139,15 @@ s.tap(287, 268, 4.0)                      # the time
 check("a time in the answer tapped: Podcasts opened, the episode from there", s.logged("bookchat: listen from 12 s")
       and s.logged("podcasts: a bookmark:") and "from 12 s" in s.logtext().split("podcasts: a bookmark:")[-1][:200])
 shot("tr-5-played")
-s.tap(693, 338, 2.0)                      # the AI button again: its transcript is here: the card
-check("…the AI again, the transcript made: the card", s.logged("open audiobook_ai"))
+s.tap(693, 338, 2.0)                      # the AI button again: popup shows Read transcript, Redo, and existing chat thread
+check("…the AI again, transcript made: popup with chats", s.logtext().count("open audiobook_ai") >= 2)
 shot("tr-6-card")
-s.tap(379, 785, 2.0)                      # Read the transcript
+s.tap(379, 639, 2.5)                      # tap existing chat thread row -> reopens that thread
+check("…tapping existing chat row reopens that thread", s.logged(", thread ") and s.logtext().count("open bookchat") >= 2)
+shot("tr-6b-reopened-chat")
+s.tap(287, 268, 3.0)                      # jump back to Podcasts via timestamp link
+s.tap(693, 338, 2.0)                      # open AI popup again
+s.tap(379, 445, 2.0)                      # Read transcript button
 shot("tr-7-transcript")
 check("the transcript, a paragraph a time", s.logged("open audiobook_transcript"))
 s.tap(379, 245, 2.0)                      # its second paragraph ([1:00])
