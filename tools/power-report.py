@@ -723,11 +723,31 @@ def print_days(L, since):
     fullc = ratios[len(ratios) // 2] if ratios else 1046
     D = collections.defaultdict(lambda: collections.Counter())
     apps = collections.defaultdict(collections.Counter)
+    def spread(t0, t1, mah, hib=False, secs=True):   # a suspend's hours to each day it crosses, its mAh in proportion
+        t = max(t0, since)
+        while t < t1:
+            nxt = min(t1, next_midnight(t))
+            d = D[day_of(t)]
+            if secs:
+                d["asleep_s"] += nxt - t
+                if hib: d["hib_s"] += nxt - t
+                if mah is None: d["chg_s"] += nxt - t
+                else: d["asleep_dis_s"] += nxt - t
+            if mah is not None: d["asleep_mah_f"] += mah * (nxt - t) / (t1 - t0)
+            t = nxt
+    woke = None   # the suspend that just ended (its two times), till the first step after it
     for a, b in zip(L.rows, L.rows[1:]):
         if b.t < since: continue
         g, dm = b.t - a.t, a.mah - b.mah
         chg = a.st != "D" or b.st != "D"
         if g <= AWAKE_MAX:
+            # The gauge's counter stands still in a suspend and corrects itself in the first step after the wake:
+            # what that step lost beyond its own current is the suspend's.
+            if woke and not chg:
+                own = int(round(max(0, b.ma) * g / 3600))
+                spread(woke[0], woke[1], dm - own, secs=False)
+                dm = own
+            woke = None
             d = D[day_of(b.t)]
             _, kind, _, step = L.info[b.t]
             if b.asleep:
@@ -747,17 +767,10 @@ def print_days(L, since):
                     d["awake_mah"] += dm; d["awake_dis_s"] += g
                     apps[day_of(b.t)][b.app] += dm
                     if b.wifi: d["wifi_mah"] += dm
-        else:   # suspended (or off): its hours to each day it crosses, its mAh in proportion
+        else:   # suspended (or off)
             hib = any(k == "disk" for _, k in susp[bisect.bisect_left(susp_t, a.t):bisect.bisect_left(susp_t, b.t)])
-            t = max(a.t, since)
-            while t < b.t:
-                nxt = min(b.t, next_midnight(t))
-                d = D[day_of(t)]
-                d["asleep_s"] += nxt - t
-                if hib: d["hib_s"] += nxt - t
-                if not chg: d["asleep_mah_f"] += dm * (nxt - t) / g; d["asleep_dis_s"] += nxt - t
-                else: d["chg_s"] += nxt - t
-                t = nxt
+            spread(a.t, b.t, None if chg else dm, hib)
+            woke = None if chg else (a.t, b.t)
     print("2. DAYS  (h; touch + play + idle + ? = awake: a minute with a touch / untouched with sound / untouched and silent /")
     print("   not known: Amazon's screens in front, or no log of ours; asleep = the sleep screen up: 'up' of it not suspended, 'hib' of it in sleeps that hibernated)")
     print(f"{'day':14} {'awake':>5} {'touch':>5} {'play':>5} {'idle':>5} {'?':>4} {'mAh':>4} {'mA':>5} | {'asleep':>6} {'up':>4} {'hib':>5} {'mAh':>4} {'mA':>5} |"
@@ -779,7 +792,7 @@ def print_days(L, since):
         line(k, D[k], apps[k])
         tot.update(D[k]); alla.update(apps[k])
     if len(D) > 1: line("all", tot, alla)
-    print(f"(full ≈ {fullc:.0f} mAh; mAh off the charger, gauge jumps left out; %/day = the day's drain scaled to 24 h)")
+    print(f"(full ≈ {fullc:.0f} mAh; mAh off the charger, gauge jumps left out, but the step after a suspend counts to it beyond its own current: the gauge corrects there; %/day = the day's drain scaled to 24 h)")
     print()
     return tot
 
@@ -922,7 +935,7 @@ def bt_report(L, since, naps):
         c = collections.Counter()
         for e in L.apps:
             if e.t >= since and e.text.startswith("power 1: staying"):
-                c["on" if ("Bluetooth with it" in e.text or "Bluetooth left on" in e.text) else "off" if "Bluetooth was off" in e.text else "?"] += 1
+                c["on" if ("Bluetooth with it" in e.text or "Bluetooth left on" in e.text or "Bluetooth off in" in e.text) else "off" if "Bluetooth was off" in e.text else "?"] += 1
         print(f"no BT column in battery.tsv yet: minutes and cost unknown. At the sleeps of the period (apps.txt's power 1 lines): "
               f"Bluetooth on at {c['on']}, off at {c['off']}" + (f", not said at {c['?']}" if c["?"] else ""))
         print()

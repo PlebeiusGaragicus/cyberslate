@@ -519,6 +519,13 @@ start_watch() {
 	note "watch: started detached (pid $!)"
 }
 
+# A deploy's swap is under way: its stage changed in the last 10 minutes (swap.sh touches it as it closes the app, and
+# every file moved out changes it). A stage left by a swap that failed, or one waiting for the audio to stop, is not a
+# swap: the guard watches as usual.
+deploy_swapping() {
+	[ -d "$DEPLOY_DIR" ] && [ -n "$(find "$DEPLOY_DIR" -maxdepth 0 -mmin -10 2>/dev/null)" ]
+}
+
 amazon_down() {
 	initctl status lab126_gui 2>/dev/null | grep -q 'stop/waiting' &&
 	initctl status framework 2>/dev/null | grep -q 'stop/waiting'
@@ -777,7 +784,7 @@ guard)
 			note "guard: Amazon UI active or requested — exiting"
 			exit 0
 		fi
-		if [ -d "$DEPLOY_DIR" ]; then
+		if deploy_swapping; then
 			sleep "$GUARD_POLL"
 			continue
 		fi

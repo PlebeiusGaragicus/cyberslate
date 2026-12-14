@@ -413,6 +413,27 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
         except Exception: pass
         kill_sandbox_bg(sb7)
 
+    # 5d. A deploy's fresh stage holds the guard back; a stage left behind (a swap that failed) does not
+    sb7d = make_sandbox(f"{td}/sb-guard-deploy")
+    open(sb7d["lab_state"], "w").write("lab126_gui stop/waiting\n")
+    open(sb7d["fw_state"], "w").write("framework stop/waiting\n")
+    open(sb7d["powerd_state"], "w").write("active\n")
+    stage = sb7d["env"]["ROSSINI_DEPLOY_DIR"]
+    os.makedirs(stage, exist_ok=True)
+    gproc3 = subprocess.Popen(["/bin/sh", f"{sb7d['dir']}/ourside.sh", "guard"], env=sb7d["env"])
+    try:
+        time.sleep(3.5)
+        held = "launch.sh apps checked" not in events_text(sb7d)
+        old = time.time() - 20 * 60
+        os.utime(stage, (old, old))
+        back = wait_for(lambda: "launch.sh apps checked" in events_text(sb7d), timeout=8.0)
+        check("5d. guard stands back during a deploy's swap, and watches again over a stage left behind",
+              held and back, events_text(sb7d))
+    finally:
+        try: gproc3.terminate(); gproc3.wait(timeout=2)
+        except Exception: pass
+        kill_sandbox_bg(sb7d)
+
     # ---- 6. Phase 2.3 pure-Linux mode (rossini-powerd, stop x + stock powerd, restore on kindle/fallback) --------
     powerd_host = os.path.join(os.path.dirname(host), "rossini-powerd-host")
     if os.path.exists(powerd_host):

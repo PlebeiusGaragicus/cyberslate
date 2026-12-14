@@ -13,6 +13,9 @@
  *     for 2 consecutive readings -> crit hook, sync(), poweroff).
  *   - Named wake holds (hold / hold-conn / unhold), RTC wakealarm (/sys/class/rtc/rtc0/wakealarm),
  *     and kernel RAM suspend (/sys/power/state "mem").
+ *   - A battery watch: every suspend on the battery arms the RTC (6 h, 2 h at 20% or less, 30 min at 10% or less;
+ *     sooner if a client asked) so the critical-battery check also runs in a long sleep. Such a wake tells nobody,
+ *     lights nothing and suspends again once the gauge has been read twice.
  *   - Line-oriented UNIX control & event socket (/var/run/rossini-powerd.sock).
  *
  * Built as a zero-dependency static musl ARM binary (bin/rossini-powerd) and as a macOS host binary
@@ -107,6 +110,8 @@ static int cfg_ebusy_retry_ms = 2000;
 static int cfg_crit_pct = 2;
 static int cfg_crit_uv = 3460000;   /* 3460 mV = CONF_CRITBATTLEVEL */
 static int cfg_no_netlink = 0;
+static int cfg_batt_watch_s = -1;   /* the battery watch's interval; -1: by the gauge (batt_watch_s), 0: none */
+static int cfg_wake_press_ms = 1000;   /* a press this soon after a resume is the one that woke it */
 
 /* ---- Runtime state ----------------------------------------------------------------------------------------------- */
 static volatile sig_atomic_t g_stop = 0;
@@ -164,7 +169,10 @@ static double g_last_bat_ms = -1e9;
 
 /* Sleep & RTC state */
 static double g_suspend_at = 0;
-static long long g_rtc_target = 0;
+static long long g_rtc_target = 0;     /* a client's wake (wall epoch; 0: none): told as rtc_wake; forgotten at a wake */
+static long long g_rtc_armed = 0;      /* what the RTC's alarm holds for this suspend (the RTC's own epoch; 0: none) */
+static int g_batt_watch = 0;           /* the suspend's resume was the battery watch: asleep again after one more reading */
+static double g_wake_press_until = 0;  /* a power press before this is the resume's own */
 
 /* ---- Time & file helpers ----------------------------------------------------------------------------------------- */
 static double now_ms(void) {
@@ -518,6 +526,8 @@ static void enter_wake(const char *reason) {
 	if (g_state == ST_ACTIVE) return;
 	g_state = ST_ACTIVE;
 	g_suspend_at = 0;
+	g_rtc_target = 0;   /* (a client sets its wake at each readyToSuspend: an old one must not outlive this sleep) */
+	g_batt_watch = 0;
 	int restore = g_fl_saved >= 0 ? g_fl_saved : g_fl_level;
 	g_fl_saved = -1;
 	g_fl_level = restore;
@@ -526,17 +536,60 @@ static void enter_wake(const char *reason) {
 	broadcast("wake %s", reason);
 }
 
+/* The RTC's clock (the alarm is compared with it, not with the system's, which NTP may have stepped since) */
+static long long rtc_now(long long wall) {   /* (wall: the system's now, the answer when the RTC can't be read) */
+	char p[300], b[32];
+	snprintf(p, sizeof(p), "%s/since_epoch", cfg_rtc_dir);
+	if (cfg_rtc_dir[0] && read_str(p, b, sizeof(b)) > 0) {
+		long long v = atoll(b);
+		if (v > 0) return v;
+	}
+	return wall;
+}
+
+/* Seconds to the battery's next look while suspended (0: none: on the charger, or switched off) */
+static int batt_watch_s(void) {
+	if (cfg_batt_watch_s >= 0) return cfg_batt_watch_s;
+	if (g_chg_online == 1 || !g_bat_valid) return 0;
+	if (g_bat_pct <= 10) return 30 * 60;
+	if (g_bat_pct <= 20) return 2 * 3600;
+	return 6 * 3600;
+}
+
+/* The suspend's alarm: the client's wake or the battery watch, whichever is first */
 static void arm_rtc_wakealarm(void) {
-	if (g_rtc_target <= 0 || !cfg_rtc_dir[0]) return;
+	g_rtc_armed = 0;
+	if (!cfg_rtc_dir[0]) return;
+	long long wall = wall_s(), rtc = rtc_now(wall), at = 0;
+	if (g_rtc_target > 0 && g_rtc_target <= wall) {
+		logf("rtc target %lld is %lld s past: dropped", g_rtc_target, wall - g_rtc_target);
+		g_rtc_target = 0;
+	}
+	if (g_rtc_target > 0) at = g_rtc_target - wall + rtc;
+	int watch = batt_watch_s();
+	if (watch > 0 && (at == 0 || rtc + watch < at)) at = rtc + watch;
 	char p[300], val[48];
 	snprintf(p, sizeof(p), "%s/wakealarm", cfg_rtc_dir);
 	/* Kernel RTC interface requires clearing existing alarm with "0" before programming the next epoch */
 	write_str(p, "0\n", 1);
-	snprintf(val, sizeof(val), "%lld\n", g_rtc_target);
-	if (write_str(p, val, 1) == 0)
-		logf("armed rtc wakealarm=%lld (%s)", g_rtc_target, p);
-	else
+	if (at <= 0) return;
+	snprintf(val, sizeof(val), "%lld\n", at);
+	if (write_str(p, val, 1) == 0) {
+		g_rtc_armed = at;
+		logf("armed rtc wakealarm=%lld (in %lld s%s)", at, at - rtc, g_rtc_target > 0 && at == g_rtc_target - wall + rtc ? "" : ", battery watch");
+	} else {
 		logf("failed to arm rtc wakealarm %s: %s", p, strerror(errno));
+	}
+}
+
+/* Did the alarm armed for this suspend go off? The kernel shows a pending alarm's time and nothing once it fired. */
+static int rtc_alarm_fired(void) {
+	if (g_rtc_armed <= 0) return 0;
+	char p[300], b[32] = "";
+	snprintf(p, sizeof(p), "%s/wakealarm", cfg_rtc_dir);
+	if (read_str(p, b, sizeof(b)) <= 0) return 1;
+	long long v = atoll(b);
+	return v <= 0 || v <= rtc_now(wall_s()) + 1;
 }
 
 static void poll_battery(void);
@@ -564,7 +617,8 @@ static void do_suspend(void) {
 	long long t0 = wall_s();
 	g_state = ST_SUSPENDED;
 	logf("entering suspend (%s, rtc=%lld)", cfg_power_state, g_rtc_target);
-	broadcast("suspending mem");
+	if (!g_batt_watch) broadcast("suspending mem");   /* (the battery watch's way back: told once, at the sleep) */
+	g_batt_watch = 0;
 
 	/* Real /sys/power/state blocks until resume; test mock file returns immediately */
 	int create_ok = strncmp(cfg_power_state, "/sys/", 5) != 0;
@@ -584,12 +638,25 @@ static void do_suspend(void) {
 	g_cover_closed = read_hall_closed();
 	poll_battery();
 
+	long long now_w = wall_s();
+	int alarm = rtc_alarm_fired();
+	int client_due = alarm && g_rtc_target > 0 && now_w >= g_rtc_target - 2;
+	g_rtc_armed = 0;
+	if (alarm && !client_due) {
+		/* The battery watch: nobody is told and nothing is lit. poll_battery above was the first reading; the
+		 * loop takes the second (two in a row shut down), then do_suspend again. A press meanwhile wakes. */
+		logf("resumed after %lld s: battery watch (%d%%, %d mV); asleep again after one more reading",
+		     slept_s, g_bat_pct, g_bat_uv / 1000);
+		g_batt_watch = 1;
+		g_state = ST_READY_TO_SUSPEND;
+		g_suspend_at = now_ms() + (double)cfg_poll_ms + 500.0;
+		return;
+	}
+
 	logf("resumed from suspend after %lld s", slept_s);
 	broadcast("resumed %lld", slept_s);
 
-	long long now_w = wall_s();
-	int rtc_fired = (g_rtc_target > 0 && now_w >= g_rtc_target - 2);
-	if (rtc_fired) {
+	if (client_due) {
 		logf("resume source: rtc alarm (target=%lld now=%lld); staying in screenSaver", g_rtc_target, now_w);
 		g_rtc_target = 0;
 		g_state = ST_SCREENSAVER;
@@ -619,6 +686,7 @@ static void do_suspend(void) {
 		return;
 	}
 
+	g_wake_press_until = now_ms() + (double)cfg_wake_press_ms;
 	enter_wake("resume");
 }
 
@@ -685,6 +753,11 @@ static void poll_battery(void) {
 
 /* ---- Power button & cover event handlers ------------------------------------------------------------------------- */
 static void handle_powerkey_short(const char *src) {
+	if (g_state == ST_ACTIVE && now_ms() < g_wake_press_until) {   /* (the key's event comes after the resume) */
+		g_wake_press_until = 0;
+		logf("powerkey short (%s): the press that woke it, nothing more", src);
+		return;
+	}
 	logf("powerkey short (%s, state=%s)", src, STATE_NAMES[g_state]);
 	broadcast("powerkey");
 	if (g_state != ST_ACTIVE) {
@@ -1047,6 +1120,8 @@ static void load_config(void) {
 	cfg_crit_pct = env_int("ROSSINI_POWERD_CRIT_PCT", 2);
 	cfg_crit_uv = env_int("ROSSINI_POWERD_CRIT_UV", 3460000);
 	cfg_no_netlink = env_int("ROSSINI_POWERD_NO_NETLINK", 0);
+	cfg_batt_watch_s = env_int("ROSSINI_POWERD_BATT_WATCH_S", -1);
+	cfg_wake_press_ms = env_int("ROSSINI_POWERD_WAKE_PRESS_MS", 1000);
 }
 
 static int run_client_cmd(int argc, char **argv) {
@@ -1202,6 +1277,9 @@ int main(int argc, char **argv) {
 			if (FD_ISSET(g_srv_fd, &rfds)) {
 				int cfd = accept(g_srv_fd, NULL, NULL);
 				if (cfd >= 0) {
+					/* (a client that stopped reading loses lines: the power button never waits for one) */
+					fcntl(cfd, F_SETFL, fcntl(cfd, F_GETFL, 0) | O_NONBLOCK);
+					fcntl(cfd, F_SETFD, FD_CLOEXEC);
 					int placed = 0;
 					for (int i = 0; i < MAX_CLIENTS; i++) {
 						if (g_clients[i].fd < 0) {

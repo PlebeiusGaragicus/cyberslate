@@ -256,26 +256,28 @@ const char *rossini_front_now(void) {   /* (rossini.h) */
 }
 /* the radios over a sleep (Start up › Apps, on_power below): as they were at the tap, and whether we cut them */
 #define RADIO_OFF_MS 100000.0
-static int radio_wifi = -1, radio_bt = -1, radio_cut;
-static double radio_off_at;   /* when Wi-Fi goes off if still asleep; 0: nothing due */
+static int radio_wifi = -1, radio_bt = -1, radio_cut;   /* radio_cut: 1 Wi-Fi, 2 Bluetooth (bits) */
+static double radio_off_at;   /* when the radios go off if still asleep; 0: nothing due */
+/* What a sleep cuts: Wi-Fi if it was on, and Bluetooth if it was on and ours (rossini-btd: a radio left on draws
+ * through the whole suspend). Amazon's Bluetooth goes off only with Wi-Fi (its airplane mode takes both). */
+static int radio_cuts_bt(void) { return radio_bt > 0 && (radio_wifi == 1 || btd_active()); }
 static void radios_off(const char *why) {
 	if (!radio_off_at) return;
 	radio_off_at = 0;
 	char st[32] = "";
 	get_power_state(st, sizeof(st));
 	if (!strcmp(st, "active")) return;   /* (awake after all: power 0 is on its way) */
-	radio_cut = 1;
-	if (netd_active()) {
-		netd_cmd("off", NULL, 0);
-		if (radio_bt > 0) {
-			if (btd_active()) btd_cmd("off", NULL, 0);
-			else run_bg("lipc-set-prop -s com.lab126.btfd BTenable 0:6 2>/dev/null");
-		}
-	} else {
-		run_bg("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null");
-		if (radio_bt > 0 && btd_active()) btd_cmd("off", NULL, 0);
+	int bt = radio_cuts_bt();
+	radio_cut = (radio_wifi == 1 ? 1 : 0) | (bt ? 2 : 0);
+	if (radio_wifi == 1) {
+		if (netd_active()) netd_cmd("off", NULL, 0);
+		else run_bg("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null");   /* (airplane mode: Amazon's Bluetooth too) */
 	}
-	logm("sleep: Wi-Fi off%s (%s)", radio_bt > 0 ? ", Bluetooth with it" : "", why);
+	if (bt) {
+		if (btd_active()) btd_cmd("off", NULL, 0);
+		else if (netd_active()) run_bg("lipc-set-prop -s com.lab126.btfd BTenable 0:6 2>/dev/null");
+	}
+	logm("sleep: %s (%s)", radio_wifi == 1 ? (bt ? "Wi-Fi off, Bluetooth with it" : "Wi-Fi off") : "Bluetooth off", why);
 }
 static void radio_tick(void) {   /* (ui_tick_hook) the 100 s, if the countdown hasn't come first */
 	if (radio_off_at && now_ms() >= radio_off_at) radios_off("100 s asleep");
@@ -344,8 +346,8 @@ void on_power(const char *what, int value) {
 		if (prog_headphones) prog_headphones(value);
 		return;
 	}
-	/* Start up › Apps (ourside.c): stay running through sleep, turning Wi-Fi off (airplane mode also turns Bluetooth
-	 * off) and restoring both to their pre-sleep state on wake (SSH is restored by sshd.sh's kssh.resume +
+	/* Start up › Apps (ourside.c): stay running through sleep, turning Wi-Fi and Bluetooth off (radios_off: which,
+	 * and how under Amazon's daemons) and restoring both to their pre-sleep state on wake (SSH is restored by sshd.sh's kssh.resume +
 	 * sleepscreen.c; BTenable works in airplane mode and the last headphones reconnect automatically). Run in the
 	 * background because system() blocks the loop while cmd works.
 	 * Defer cutting radios until powerd's first readyToSuspend (`power 2`, ~100 s after sleep) or RADIO_OFF_MS,
@@ -372,9 +374,9 @@ void on_power(const char *what, int value) {
 				radio_bt = lipc_get_int("com.lab126.btfd", "BTstate", -1);
 			}
 			radio_cut = 0;
-			radio_off_at = radio_wifi == 1 ? now_ms() + RADIO_OFF_MS : 0;
+			radio_off_at = radio_wifi == 1 || radio_cuts_bt() ? now_ms() + RADIO_OFF_MS : 0;
 			logm("power 1: staying (Start up: Apps); Wi-Fi %s, Bluetooth %s", radio_wifi == 1 ? "off in 100 s if still asleep" : "was off",
-			     radio_bt > 0 ? (radio_wifi == 1 ? "with it" : "left on") : "was off");
+			     radio_bt > 0 ? (radio_cuts_bt() ? (radio_wifi == 1 ? "with it" : "off in 100 s if still asleep") : "left on") : "was off");
 		} else if (value == 2) {
 			wk_suspended = 1;
 			radios_off("the suspend's countdown");
@@ -391,30 +393,33 @@ void on_power(const char *what, int value) {
 			light_woke();   /* (light.c: a fade the sleep stopped, its level now) */
 			lock_woke();
 			if (prog_woke) prog_woke();
-			if (radio_cut && wifi_mode_held()) {   /* (a mode came on meanwhile: nothing back on) */
-				logm("power 0: %s holds the radios off: none put back", wifi_mode_held());
-				radio_cut = 0;
+			int wifi_back = radio_cut & 1, bt_back = radio_cut & 2;
+			if (wifi_back && wifi_mode_held()) {   /* (a mode came on meanwhile) */
+				logm("power 0: %s holds Wi-Fi off: not put back", wifi_mode_held());
+				wifi_back = 0;
 			}
-			if (radio_cut) {
+			if (bt_back && bt_mode_held()) bt_back = 0;
+			if (wifi_back) {
 				if (netd_active()) {
 					netd_cmd("on", NULL, 0);
-					if (!bt_mode_held() && radio_bt > 0) {
-						if (btd_active()) btd_cmd("on", NULL, 0);
-						else run_bg("lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null");
-					}
-				} else {
+				} else {   /* (Amazon's: out of airplane mode, then its Bluetooth if that didn't come by itself) */
 					char cmd[440];
 					snprintf(cmd, sizeof(cmd),
 						 "lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null; if [ %d -gt 0 ]; then i=0; while [ $i -lt 8 ]; do sleep 1; i=$((i+1)); "
 						 "s=$(lipc-get-prop -i com.lab126.btfd BTstate 2>/dev/null); [ -n \"$s\" ] && [ \"$s\" != 0 ] && exit 0; [ $i = 3 ] && "
 						 "lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null; done; fi",
-						 (bt_mode_held() || btd_active()) ? 0 : radio_bt);
+						 (bt_back && !btd_active()) ? radio_bt : 0);
 					run_bg(cmd);
-					if (!bt_mode_held() && radio_bt > 0 && btd_active()) btd_cmd("on", NULL, 0);
 				}
 			}
+			if (bt_back) {
+				if (btd_active()) btd_cmd("on", NULL, 0);
+				else if (netd_active()) run_bg("lipc-set-prop -s com.lab126.btfd BTenable 1:6 2>/dev/null");
+			}
 			wifi_woke();   /* refresh radio/cmState after sleep and allow reconnect recovery if disconnected */
-			logm("power 0: awake; %s", radio_cut ? (radio_bt > 0 ? "Wi-Fi and Bluetooth back on" : "Wi-Fi back on")
+			logm("power 0: awake; %s", wifi_back ? (bt_back ? "Wi-Fi and Bluetooth back on" : "Wi-Fi back on")
+							   : bt_back ? "Bluetooth back on"
+							   : radio_cut ? "the radios stay off (a mode holds them)"
 							   : radio_wifi == 1 ? "Wi-Fi never went off (woken in time)" : "Wi-Fi left as it was");
 			radio_wifi = radio_bt = -1, radio_cut = 0;
 		}
@@ -671,9 +676,11 @@ static void power_main_sock(int sfd) {
 }
 static void power_main(void) {
 	child_setup();
-	if (powerd_active()) {
+	if (powerd_active()) {   /* (rossini-powerd's socket is there: its events or none, never Amazon's) */
 		int sfd = powerd_subscribe_fd();
 		if (sfd >= 0) power_main_sock(sfd);
+		sleep(1);   /* (it is being started again: the loop starts this watcher again and it asks once more) */
+		_exit(0);
 	}
 	int p[2];
 	if (pipe(p) < 0) _exit(1);
@@ -1266,6 +1273,7 @@ void ui_tick_hook(void) {
 	if (power_pid > 0 && (waitpid(power_pid, NULL, WNOHANG) == power_pid || kill(power_pid, 0) != 0)) {
 		logm("power watcher gone: restarting it");
 		power_pid = start(power_main);
+		powerkey_rehold();   /* (its end is rossini-powerd's: one started again holds nothing for us) */
 	}
 	if (radio_pid > 0 && kill(radio_pid, 0) != 0) {
 		logm("radio watcher gone: restarting it");

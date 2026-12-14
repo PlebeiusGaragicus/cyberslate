@@ -476,6 +476,18 @@ try:
     if hex_id >= 0:
         d.cmd(f"forget {hex_id}")
 
+    # A passphrase with a quote and a backslash goes as typed (wpa_supplicant reads from the first quote to the last)
+    odd_psk = 'pa"ss\\word 99'
+    odd_path = os.path.join(d.tmp, "odd-net")
+    wfile(odd_path, f"OddNet\n1\n{odd_psk}\n")
+    os.chmod(odd_path, 0o600)
+    rep_odd = d.cmd(f"add-file {odd_path}")
+    odd_id = int(rep_odd.split()[-1]) if rep_odd.startswith("ok added ") else -1
+    check("4b3. add-file passes a passphrase with a quote and a backslash as typed",
+          odd_id >= 0 and f'SET_NETWORK {odd_id} psk "{odd_psk}"' in d.wpa.commands, f"rep={rep_odd}")
+    if odd_id >= 0:
+        d.cmd(f"forget {odd_id}")
+
     # After REENABLE_MS, ENABLE_NETWORK all fires so other saved networks stay eligible for roaming
     time.sleep(0.75)
     check("4c. Post-SELECT_NETWORK timer re-enables all saved networks for roaming",

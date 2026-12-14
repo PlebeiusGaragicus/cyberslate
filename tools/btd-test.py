@@ -6,6 +6,7 @@ Drives rossini-btd-host against a mock H4 HCI controller UNIX socket so we verif
   - Control socket CLI & subscribe events (ping, status, dump, on, off, pin, swap, route)
   - State persistence across restarts (pinned slots #1/#2, default route)
   - Radio mode enforcement (No emissions blocks BT and powers off live; Boondocking allows BT)
+  - Who may link and pair (a stranger's link refused, no new key unasked, the address a `pair` named may pair)
   - Direct PCM socket framing (PCM_CMD_ROUTE, PCM_CMD_PCM, FLUSH, PAUSE, DRAIN, CLICK)
   - Clean shutdown & socket cleanup
 """
@@ -39,6 +40,8 @@ class MockHciController:
         self.path = path
         self.stop_ev = threading.Event()
         self.opcodes = []
+        self.cmds = []      # (opcode, params) of every command, in order
+        self.conn = None    # the daemon's connection (inject)
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         if os.path.exists(path):
             os.unlink(path)
@@ -64,8 +67,17 @@ class MockHciController:
         pkt = struct.pack("<BBB", 0x04, 0x0E, len(body)) + body
         conn.sendall(pkt)
 
+    def inject(self, event, payload):
+        """An HCI event from the controller (H4), as a remote device would cause."""
+        self.conn.sendall(struct.pack("<BBB", 0x04, event, len(payload)) + payload)
+
+    def sent(self, opcode, start=0):
+        """The parameters of the commands with this opcode since `start` (an index into cmds)."""
+        return [p for o, p in self.cmds[start:] if o == opcode]
+
     def _handle_cmd(self, conn, opcode, params):
         self.opcodes.append(opcode)
+        self.cmds.append((opcode, params))
         if opcode == 0x1001:  # Read Local Version Info
             # hci_ver=8 (4.2), rev=0, lmp_ver=8, mfg=0x0046 (MediaTek), lmp_sub=0
             self._reply_cc(conn, opcode, struct.pack("<BHBHH", 8, 0, 8, 0x0046, 0))
@@ -122,6 +134,7 @@ class MockHciController:
             except OSError:
                 continue
             conn.settimeout(0.1)
+            self.conn = conn
             buf = bytearray()
             while not self.stop_ev.is_set():
                 try:
@@ -341,6 +354,53 @@ def main():
             log_txt = open(logf).read()
             assert fake_key not in log_txt and "fedcba9876543210" not in log_txt, log_txt
             ok("Bluedroid bt_config.conf migration (keys never logged)")
+
+            # 9b. Who may link and pair: the radio answers pages whenever it is on, so a device nobody paired is refused
+            #     at the link, and a new key is made only with the address a `pair` command named
+            def le(a):
+                return bytes.fromhex(a.replace(":", ""))[::-1]
+
+            stranger, known, wanted = "AA:BB:CC:00:00:01", "B8:84:11:08:47:8A", "AA:BB:CC:00:00:02"
+            n0 = len(hci.cmds)
+            hci.inject(0x04, le(stranger) + bytes([0x04, 0x04, 0x24]) + b"\x01")   # Connection Request (ACL)
+            wait_for(lambda: hci.sent(0x040A, n0))
+            assert hci.sent(0x040A, n0)[0][:6] == le(stranger) and not hci.sent(0x0409, n0), hci.cmds[n0:]
+            assert f"incoming link from {stranger} refused" in open(logf).read()
+            ok("a link from a device nobody paired is refused")
+
+            n1 = len(hci.cmds)
+            hci.inject(0x04, le(known) + bytes([0x04, 0x04, 0x24]) + b"\x01")
+            wait_for(lambda: hci.sent(0x0409, n1))
+            assert hci.sent(0x0409, n1)[0][:6] == le(known) and not hci.sent(0x040A, n1), hci.cmds[n1:]
+            hci.inject(0x03, struct.pack("<BH", 0, 0x0033) + le(known) + b"\x01\x00")   # Connection Complete
+            time.sleep(0.2)
+            n2 = len(hci.cmds)
+            hci.inject(0x31, le(known))                                 # IO Capability Request: a new pairing
+            wait_for(lambda: hci.sent(0x0434, n2))                      # ... Negative Reply
+            assert not hci.sent(0x042B, n2), hci.cmds[n2:]
+            hci.inject(0x33, le(known) + struct.pack("<I", 123456))     # User Confirmation Request
+            wait_for(lambda: hci.sent(0x042D, n2))                      # ... Negative Reply
+            assert not hci.sent(0x042C, n2), hci.cmds[n2:]
+            hci.inject(0x16, le(known))                                 # PIN Code Request
+            wait_for(lambda: hci.sent(0x040E, n2))                      # ... Negative Reply
+            assert not hci.sent(0x040D, n2), hci.cmds[n2:]
+            assert f"pairing with {known} refused" in open(logf).read()
+            ok("a paired device links, but no new key is made unasked (SSP and PIN)")
+
+            n3 = len(hci.cmds)
+            assert btd_cmd(sock, "pair", wanted).startswith("ok connecting"), "pair"
+            hci.inject(0x03, struct.pack("<BH", 0, 0x0034) + le(wanted) + b"\x01\x00")
+            time.sleep(0.2)
+            hci.inject(0x31, le(wanted))
+            wait_for(lambda: hci.sent(0x042B, n3))                      # IO Capability Request Reply
+            hci.inject(0x33, le(wanted) + struct.pack("<I", 654321))
+            wait_for(lambda: hci.sent(0x042C, n3))                      # User Confirmation Request Reply
+            assert not hci.sent(0x0434, n3) and not hci.sent(0x042D, n3), hci.cmds[n3:]
+            ok("the address a pair command named may pair")
+            assert btd_cmd(sock, "disconnect", "all") == "ok disconnected"
+            for h in (0x0033, 0x0034):
+                hci.inject(0x05, struct.pack("<BHB", 0, h, 0x13))   # Disconnection Complete
+            time.sleep(0.2)
 
             # 10. BLE GATT Client bridge (ble scan -> adv event with Bitchat UUID -> scan-stop -> disconnect)
             sub_ble = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

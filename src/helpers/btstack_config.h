@@ -26,6 +26,9 @@
 #define ENABLE_MICRO_ECC_FOR_LE_SECURE_CONNECTIONS
 #define ENABLE_SOFTWARE_AES128
 
+/* Every SSP pairing waits for rossini-btd's own yes or no (HCI_EVENT_IO_CAPABILITY_REQUEST, pair_allowed) */
+#define ENABLE_EXPLICIT_IO_CAPABILITIES_REPLY
+
 /* Logging: errors always, info when enabled */
 #define ENABLE_LOG_ERROR
 #define ENABLE_LOG_INFO

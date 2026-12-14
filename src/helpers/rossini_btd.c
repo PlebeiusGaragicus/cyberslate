@@ -6,8 +6,10 @@
  *   - Dual concurrent A2DP Source + AVRCP (Headset #1 and Headset #2 simultaneously!)
  *   - Independent per-headset PCM routing over /var/tmp/rossini-a2dp.pcm (to=both | 1 | 2)
  *   - Dual HFP AG control links (battery %, charging, voice button per slot) + shared single eSCO mic (/dev/rossini_sco)
- *   - Classic discovery, SSP pairing (auto-confirm for headsets, 6-digit passkey event for keyboards), TLV link keys (0600)
- *   - HID Host (Bluetooth keyboards -> /dev/uhid on Linux)
+ *   - Classic discovery, SSP pairing (confirmed for headsets, 6-digit passkey event for keyboards), TLV link keys (0600)
+ *   - Pairing only with the address a `pair` / `connect` command named, for two minutes; incoming links only from
+ *     that address or a paired device (the radio answers pages whenever it is on: pair_allowed, incoming_filter)
+ *   - HID Host (paired Bluetooth keyboards -> /dev/uhid on Linux)
  *   - Radio-mode policy enforcement (config/radio.conf: No emissions blocks BT; Boondocking allows BT)
  *   - Line-oriented UNIX control/event socket (/var/run/rossini-btd.sock) + --cmd one-shot CLI
  */
@@ -251,6 +253,13 @@ static int g_bt_inited = 0;
 static int g_last_apple_slot = 0;
 static bd_addr_t g_pin_addr;
 static int g_pin_code = -1;
+
+/* Who may pair: only the address the user asked to pair or connect (`pair` / `connect`), for PAIR_WINDOW_MS.
+ * The slate answers pages while the radio is on, so anything in range can try; a new link key is made for nobody else,
+ * and an incoming link is taken only from that address or from a device already in the paired list. */
+#define PAIR_WINDOW_MS 120000u
+static bd_addr_t g_pair_addr;
+static uint32_t  g_pair_until;   /* run-loop ms; 0: no pairing asked for */
 
 static bd_addr_t g_pinned[MAX_SLOTS];
 static int       g_has_pin[MAX_SLOTS];
@@ -595,6 +604,28 @@ static PairedDev *find_paired(const bd_addr_t addr) {
 		if (addr_eq(g_paired[i].addr, addr)) return &g_paired[i];
 	}
 	return NULL;
+}
+
+static void pair_window_open(const bd_addr_t addr) {
+	memcpy(g_pair_addr, addr, 6);
+	g_pair_until = btstack_run_loop_get_time_ms() + PAIR_WINDOW_MS;
+	if (!g_pair_until) g_pair_until = 1;
+}
+
+static int pair_allowed(const bd_addr_t addr) {
+	if (!g_pair_until) return 0;
+	if ((int32_t)(g_pair_until - btstack_run_loop_get_time_ms()) <= 0) { g_pair_until = 0; return 0; }
+	return addr_eq(g_pair_addr, addr);
+}
+
+/* (gap_register_classic_connection_filter) 1: take the incoming link */
+static int incoming_filter(bd_addr_t addr, hci_link_type_t link_type) {
+	(void)link_type;
+	if (find_paired(addr) || pair_allowed(addr)) return 1;
+	char astr[20];
+	addr_fmt(addr, astr, sizeof(astr));
+	btd_log("incoming link from %s refused: not paired, no pairing asked for", astr);
+	return 0;
 }
 
 static PairedDev *upsert_paired(const bd_addr_t addr, const char *name, uint32_t cod, int hid) {
@@ -1385,7 +1416,7 @@ static int pcm_server_init(void) {
 		close(s);
 		return -1;
 	}
-	chmod(cfg_pcm_sock, 0666);
+	chmod(cfg_pcm_sock, 0660);
 	int fl = fcntl(s, F_GETFL, 0);
 	if (fl >= 0) fcntl(s, F_SETFL, fl | O_NONBLOCK);
 	fcntl(s, F_SETFD, FD_CLOEXEC);
@@ -1603,15 +1634,36 @@ static void hci_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		}
 		break;
 	}
+	case HCI_EVENT_IO_CAPABILITY_REQUEST:   /* (the start of every SSP pairing, ours or theirs) */
+		hci_event_io_capability_request_get_bd_addr(packet, addr);
+		if (pair_allowed(addr)) {
+			gap_ssp_io_capabilities_response(addr);
+		} else {
+			addr_fmt(addr, astr, sizeof(astr));
+			btd_log("pairing with %s refused: no pairing asked for", astr);
+			gap_ssp_io_capabilities_negative(addr);
+		}
+		break;
 	case HCI_EVENT_PIN_CODE_REQUEST:
 		hci_event_pin_code_request_get_bd_addr(packet, addr);
-		gap_pin_code_response(addr, "0000");
+		if (pair_allowed(addr)) {
+			gap_pin_code_response(addr, "0000");
+		} else {
+			addr_fmt(addr, astr, sizeof(astr));
+			btd_log("PIN pairing with %s refused: no pairing asked for", astr);
+			gap_pin_code_negative(addr);
+		}
 		break;
 	case HCI_EVENT_USER_CONFIRMATION_REQUEST:
 		hci_event_user_confirmation_request_get_bd_addr(packet, addr);
 		addr_fmt(addr, astr, sizeof(astr));
-		btd_log("SSP auto-confirm for %s (%06u)", astr, (unsigned)hci_event_user_confirmation_request_get_numeric_value(packet));
-		gap_ssp_confirmation_response(addr);
+		if (pair_allowed(addr)) {
+			btd_log("SSP confirm for %s (%06u)", astr, (unsigned)hci_event_user_confirmation_request_get_numeric_value(packet));
+			gap_ssp_confirmation_response(addr);
+		} else {
+			btd_log("SSP confirm for %s refused: no pairing asked for", astr);
+			gap_ssp_confirmation_negative(addr);
+		}
 		break;
 	case HCI_EVENT_USER_PASSKEY_NOTIFICATION: {
 		hci_event_user_passkey_notification_get_bd_addr(packet, addr);
@@ -1626,6 +1678,7 @@ static void hci_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 	case HCI_EVENT_LINK_KEY_NOTIFICATION: {
 		hci_event_link_key_request_get_bd_addr(packet, addr);
 		if (g_pin_code >= 0 && addr_eq(g_pin_addr, addr)) g_pin_code = -1;
+		if (pair_allowed(addr)) g_pair_until = 0;   /* (bonded: the window has done its work) */
 		addr_fmt(addr, astr, sizeof(astr));
 		const char *nm = "";
 		uint32_t cod = 0;
@@ -1810,6 +1863,11 @@ static void a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint1
 					memset(&g_conn_q[i], 0, sizeof(g_conn_q[i]));
 			}
 			conn_queue_pump(btstack_run_loop_get_time_ms());
+			break;
+		}
+		if (!s && !find_paired(addr) && !pair_allowed(addr)) {
+			btd_log("A2DP from %s dropped: not paired, no pairing asked for", astr);
+			a2dp_source_disconnect(cid);
 			break;
 		}
 		if (!s) s = slot_assign(addr, 0);
@@ -2245,7 +2303,15 @@ static void hid_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 	switch (hci_event_hid_meta_get_subevent_code(packet)) {
 	case HID_SUBEVENT_INCOMING_CONNECTION: {
 		uint16_t cid = hid_subevent_incoming_connection_get_hid_cid(packet);
-		hid_host_accept_connection(cid, HID_PROTOCOL_MODE_REPORT);
+		hid_subevent_incoming_connection_get_address(packet, addr);
+		PairedDev *kb = find_paired(addr);
+		if ((kb && kb->hid) || pair_allowed(addr)) {
+			hid_host_accept_connection(cid, HID_PROTOCOL_MODE_REPORT);
+		} else {   /* (what it sends is typed into the slate: only a keyboard the user paired) */
+			addr_fmt(addr, astr, sizeof(astr));
+			btd_log("HID from %s declined: not a paired keyboard", astr);
+			hid_host_decline_connection(cid);
+		}
 		break;
 	}
 	case HID_SUBEVENT_CONNECTION_OPENED: {
@@ -2416,7 +2482,8 @@ static void bt_stack_init_once(void) {
 	gap_set_local_name("CyberSlate");
 	gap_set_class_of_device(0x5A020C);
 	gap_ssp_set_io_capability(SSP_IO_CAPABILITY_DISPLAY_YES_NO);
-	gap_ssp_set_auto_accept(true);
+	gap_ssp_set_auto_accept(false);   /* (hci_handler answers each request: pair_allowed) */
+	gap_register_classic_connection_filter(incoming_filter);
 
 	l2cap_init();
 	sm_init();
@@ -2685,6 +2752,7 @@ static void handle_cmd(CtlClient *c, char *line) {
 		bd_addr_t addr;
 		if (!addr_parse(astr, addr)) { send_all(c->fd, "err bad address\n"); return; }
 		if (g_scanning) { g_scanning = 0; gap_inquiry_stop(); }
+		pair_window_open(addr);
 
 		/* Route HID keyboards to hid_host_connect, audio headsets to A2DP+HFP slot */
 		PairedDev *p = find_paired(addr);
@@ -3087,7 +3155,7 @@ static int ctl_server_init(void) {
 		close(s);
 		return -1;
 	}
-	chmod(cfg_sock, 0666);
+	chmod(cfg_sock, 0660);
 	int fl = fcntl(s, F_GETFL, 0);
 	if (fl >= 0) fcntl(s, F_SETFL, fl | O_NONBLOCK);
 	fcntl(s, F_SETFD, FD_CLOEXEC);

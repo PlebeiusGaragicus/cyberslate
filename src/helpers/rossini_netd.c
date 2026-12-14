@@ -288,7 +288,10 @@ static void set_sig(int sig, int rssi) {
 /* ---- wpa_supplicant.conf bootstrap ------------------------------------------------------------------------------- */
 static void ensure_wpa_conf(void) {
 	struct stat st;
-	if (stat(cfg_wpa_conf, &st) == 0 && st.st_size > 0) return;
+	if (stat(cfg_wpa_conf, &st) == 0 && st.st_size > 0) {
+		if (st.st_mode & 0077) chmod(cfg_wpa_conf, 0600);
+		return;
+	}
 	/* Ensure parent dir exists */
 	char dir[256];
 	snprintf(dir, sizeof(dir), "%s", cfg_wpa_conf);
@@ -558,6 +561,7 @@ static int start_wpa_proc(void) {
 	if (p == 0) {
 		int fd = open("/dev/null", O_RDWR);
 		if (fd >= 0) { dup2(fd, 0); dup2(fd, 1); if (fd > 2) close(fd); }
+		umask(0077);   /* (SAVE_CONFIG writes the file anew with the process's umask: the passwords stay 0600) */
 		execl(cfg_wpa_bin, "wpa_supplicant", "-t", "-c", cfg_wpa_conf, "-i", cfg_iface, "-D", "nl80211", (char *)NULL);
 		_exit(127);
 	}
@@ -987,17 +991,10 @@ static int add_network_from_file(const char *path, int *out_id, char *err, size_
 					wpa_req(cmd, rep, sizeof(rep));
 				}
 			} else {
-				/* Escape \ and " in passphrase */
-				char qpsk[280];
-				size_t q = 0;
-				for (const char *p = psk; *p && q + 3 < sizeof(qpsk); p++) {
-					if (*p == '"' || *p == '\\') qpsk[q++] = '\\';
-					qpsk[q++] = *p;
-				}
-				qpsk[q] = 0;
-				snprintf(cmd, sizeof(cmd), "SET_NETWORK %d psk \"%s\"", id, qpsk);
+				/* The passphrase as typed: wpa_supplicant takes everything between the first quote and the
+				 * last, with no escapes, so a " or a \ inside is itself */
+				snprintf(cmd, sizeof(cmd), "SET_NETWORK %d psk \"%s\"", id, psk);
 				fail = (wpa_req(cmd, rep, sizeof(rep)) != 0 || strncmp(rep, "OK", 2) != 0);
-				memset(qpsk, 0, sizeof(qpsk));
 				memset(cmd, 0, sizeof(cmd));
 				if (!fail) {
 					/* Allow both WPA2-PSK and WPA3-SAE seamlessly */

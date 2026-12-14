@@ -177,6 +177,7 @@ if [ "$RESTART" = 1 ] && [ "$NOW" != 1 ]; then
 fi
 WAS=   # audio playing as the app closes: it plays again after (the app's ROSSINI_RESUME_PLAY)
 [ "$RESTART" = 1 ] && [ "$NOW" = 1 ] && playing && WAS=1
+touch $S   # (ourside.sh's guard stands back while the stage is fresh: deploy_swapping)
 A=$(cat /tmp/rossini-app.pid 2>/dev/null); up=
 F=$(cat /tmp/rossini-front 2>/dev/null); SC=$(cat /tmp/rossini-screen 2>/dev/null)   # (what was in front: opened again after)
 if [ "$RESTART" = 1 ] && [ -n "$A" ] && kill -0 "$A" 2>/dev/null && tr '\0' ' ' < /proc/$A/cmdline | grep -q 'bin/rossini '; then
@@ -207,6 +208,7 @@ for m in $D/migrations/*.sh; do   # (each once: files moved to where the new ver
 	if sh "$m" >> $L 2>&1; then echo "${m##*/}" >> $D/migrations/done; else say "FAILED: migration ${m##*/}"; exit 1; fi
 done
 sync
+touch $S
 if grep -q '^rossini/bin/rossini-powerd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-powerd.sock ] && [ -x $D/ourside.sh ]; then
 	sh $D/ourside.sh powerd-restart >> $L 2>&1
 fi

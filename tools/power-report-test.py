@@ -123,6 +123,9 @@ def build(odd=True, event=False):
     n = len(F.rows)
     F.sess(t, "reader", touched=20, idle=600, by_hand=False, end="power: untouched for powerd's screenSaverTimeout: the Kindle sleeps")
     F.rows[n] = F.rows[n][:12] + ("J",)
+    # the gauge's counter stood still through the 36 h suspend; it corrects by 40 mAh in the first step after the wake
+    F.mah -= 40
+    F.rows[n + 1:] = [r[:1] + (int((r[2] - 40) * 100 / 1046), r[2] - 40) + r[3:] for r in F.rows[n + 1:]]
     # Podcasts over Bluetooth for an hour, paused from the headphones: asleep by itself 10 min later. The player was
     # brought back by itself (a deploy, the headphones' Play): that process logs to podcasts.txt, till Apps starts again
     t = ep("2026-11-30 12:00:00")
@@ -226,6 +229,10 @@ def main():
     check("odd: the new columns and the old month's folder read", "with BT LIGHT IDLE_s HOLD" in out and "\n11-30 12:00:00 → 13:12:00" in out and "\n12-01 09:00:00 → 09:35:00" in out)
     check("odd: Wi-Fi by need: papers, off by itself", any("on by papers; needs: papers; off: nothing needed it" in l for l in out.splitlines()))
     check("odd: Bluetooth on idle against off: +3.0 mA", "idle Bluetooth costs +3.0 mA" in out)
+    days = {l.split()[0]: l.split("|") for l in out.splitlines() if l.startswith("2026-1") and l.count("|") >= 4}
+    slept = sum(float(days[d][1].split()[3]) for d in ("2026-11-28", "2026-11-29", "2026-11-30") if d in days)
+    check("odd: the gauge's 40 mAh correction after a 36 h suspend counts to the sleep, over its days, not as a jump",
+          40 <= slept <= 46 and "jump" not in days.get("2026-11-30", [""])[-1], f"{slept} {days.get('2026-11-30')}")
     check("odd: the lines that show it are quoted", "     apps.txt: 2026-12-01 09:15:03 awake: 10 min untouched, nothing playing: held by SSH" in out
           or "     apps.txt: 2026-12-01 09:35:03 awake:" in out or "apps.txt: 2026-12-01 09:25:03 awake: 20 min untouched" in out
           or "apps.txt: 2026-12-01 09:34:" in out)
