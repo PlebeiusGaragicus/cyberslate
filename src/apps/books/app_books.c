@@ -602,7 +602,7 @@ static double cl_hmax(void) { return DH - BAR_H - 16 - CL_Y - CL_T; }
 #define CL_H (CL_W * 3 / 2)
 enum { HOT_ASK_AGENT = 52, HOT_LISTEN_BOOK = 53, HOT_READ_ALONG = 55, HOT_BOOK_MORE = 57, HOT_BOOKFACE = 58, HOT_TRAY = 59 };
 static Gray small;   /* the cover, fitted to CL_W × CL_H */
-static int keep_sheet;   /* 1 while the ... info popup is over book_sheet_screen */
+static int pop_sheet;   /* 1 when returning from Reader or deleting the book should also dismiss book_sheet_screen */
 extern Screen book_info_screen;
 extern Screen book_del_screen;
 static int sh_ours(void) { return sel->ours && !note[0]; }
@@ -643,7 +643,7 @@ static int sheet_buttons(SheetBtn *b) {   /* Read | Read and Listen | Listen | C
 static void sheet_enter(void) {
 	if (!sel && nbooks) sel = &books[0];   /* (previews) */
 	if (!sel) { pop(); return; }
-	keep_sheet = 0;
+	pop_sheet = 0;
 	memset(&d, 0, sizeof(d));
 	snprintf(d.title, sizeof(d.title), "%s", sel->title);
 	ensure_cover(sel);
@@ -722,11 +722,12 @@ static void sheet_draw(void) {
 		hot(b[i].id, cx - cell / 2 + 4, by + 2, cell - 8, BAR_H - 2, 14);
 	}
 }
-static void ask_ready(const char *dir, const char *title) {   /* (the book in the cache: the Agent's chat about it) */
+static void ask_ready(const char *dir, const char *title) {   /* (the book in the cache: Book chats picker or new chat) */
 	if (top() != &book_sheet_screen) return;
-	agent_ask(dir, title && *title ? title : sel->title);
+	agent_book_chats(dir, title && *title ? title : sel->title);
 }
 static void open_ours(int listen) {   /* 0 read, 1 the player, 2 read along (the page, the voice going) */
+	pop_sheet = 1;
 	snprintf(reader_cover, sizeof(reader_cover), "%s", sel->thumb ? sel->thumb : "");
 	snprintf(reader_author, sizeof(reader_author), "%s", d.authors);
 	reader_listen_next = listen;
@@ -736,7 +737,7 @@ static void sheet_event(const Ev *e) {
 	if (e->type == EV_SWIPE && e->dir == 'd') { pop(); return; }
 	if (e->type != EV_TAP) return;
 	if (reader_preparing()) return;   /* (a book being made ready: it opens by itself) */
-	if (e->hot == HOT_BOOK_MORE) { keep_sheet = 1; push(&book_info_screen); return; }
+	if (e->hot == HOT_BOOK_MORE) { push(&book_info_screen); return; }
 	if (e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot == HOT_READ) { open_ours(0); return; }
 	if (e->hot == HOT_LISTEN_BOOK) { open_ours(1); return; }
@@ -747,9 +748,10 @@ static void sheet_event(const Ev *e) {
 	if (e->hot == HOT_TRAY) return;   /* (the tray between its tiles: nothing) */
 	pop();   /* (off the book and its tray: close) */
 }
-static void sheet_resume(void) {   /* back from the Reader or the Agent: the grid; back from ... info: keep sheet */
-	if (keep_sheet) { keep_sheet = 0; redraw(RD_FAST); return; }
-	if (!quit) pop();
+static void sheet_resume(void) {   /* back from Reader or delete: return to grid; overlays (power menu, screenshot, info, chats) keep the sheet */
+	if (pop_sheet && !quit) { pop_sheet = 0; pop(); return; }
+	pop_sheet = 0;
+	redraw(RD_FAST);
 }
 Screen book_sheet_screen = {.name = "book_sheet", .enter = sheet_enter, .draw = sheet_draw, .event = sheet_event,
 			    .resume = sheet_resume, .leave = sheet_leave, .overlay = 1, .area = sheet_area};
@@ -849,7 +851,7 @@ static void bd_event(const Ev *e) {
 			logm("books: delete failed %s (%s)", sel->loc, strerror(errno));
 		}
 	}
-	keep_sheet = 0;
+	pop_sheet = 1;
 	sel = NULL;
 	pop();   /* close delete confirmation */
 	if (top() == &book_info_screen) pop();   /* close ... info popup (sheet_resume pops book_sheet_screen -> books_screen reloads!) */

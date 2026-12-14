@@ -3373,20 +3373,28 @@ void agent_open(const char *dir, const char *title, const char *name) {
 	push(&agent_screen);
 	chat_over_reader = from_reader, chat_over_app = 0;
 }
-/* a chat file's first question (one line) */
-void ag_first_question(const char *path, char *out, size_t n) {
-	out[0] = 0;
+/* a chat file's first question (one line) and total message count */
+static void first_question_and_turns(const char *path, char *out, size_t n, int *turns) {
+	if (out && n) out[0] = 0;
+	int cnt = 0;
 	char *all = ag_slurp(path, 1 << 20);
 	static jtok t[64];
-	for (char *line = all ? strtok(all, "\n") : NULL; line && !out[0]; line = strtok(NULL, "\n")) {
-		if (!is_user_line(line)) continue;
-		int nt = json_parse(line, strlen(line), t, 64), k = nt > 0 ? json_get(line, t, 0, "content") : -1;
-		if (k >= 0 && t[k].type == J_STR) json_str(line, t, k, out, n);
+	for (char *line = all ? strtok(all, "\n") : NULL; line; line = strtok(NULL, "\n")) {
+		if (!*line) continue;
+		cnt++;
+		if (out && n && !out[0] && is_user_line(line)) {
+			int nt = json_parse(line, strlen(line), t, 64), k = nt > 0 ? json_get(line, t, 0, "content") : -1;
+			if (k >= 0 && t[k].type == J_STR) json_str(line, t, k, out, n);
+		}
 	}
 	free(all);
-	for (char *c = out; *c; c++)
-		if (*c == '\n' || *c == '\t') *c = ' ';
+	if (turns) *turns = cnt;
+	if (out && n) {
+		for (char *c = out; *c; c++)
+			if (*c == '\n' || *c == '\r' || *c == '\t') *c = ' ';
+	}
 }
+void ag_first_question(const char *path, char *out, size_t n) { first_question_and_turns(path, out, n, NULL); }
 static int by_ref_when(const void *a, const void *b) {
 	long x = ((const AgentChatRef *)a)->when, y = ((const AgentChatRef *)b)->when;
 	return x < y ? 1 : x > y ? -1 : 0;
@@ -3396,29 +3404,34 @@ static int by_ref_when(const void *a, const void *b) {
 int agent_chats_about(const char *dir, AgentChatRef *out, int max) {
 	ag_paths();
 	AgentChatRef *all = NULL;
-	int n = 0, cap = 0;
+	int n = 0, cap = 0, has_cur = 0;
 	size_t dl = strlen(dir);
 	char b[1100], d[600];
 	struct stat st;
 	if (read_file(ag_book_file, b, sizeof(b)) > 0 && !strncmp(b, dir, dl) && b[dl] == '\t' && stat(ag_conv, &st) == 0 && st.st_size > 0) {
 		all = realloc(all, (cap = 8) * sizeof(AgentChatRef));
-		all[n].name[0] = 0, all[n].when = (long)st.st_mtime;
-		ag_first_question(ag_conv, all[n].title, sizeof(all[n].title));
-		n++;
+		memset(&all[n], 0, sizeof(AgentChatRef));
+		all[n].name[0] = 0, all[n].when = (long)st.st_mtime, all[n].voice = ag_conv_voice ? 1 : 0;
+		first_question_and_turns(ag_conv, all[n].title, sizeof(all[n].title), &all[n].turns);
+		n++, has_cur = 1;
 	}
 	snprintf(d, sizeof(d), "%s/chats", kapps_home);
 	DIR *dd = opendir(d);
 	struct dirent *de;
 	while (dd && (de = readdir(dd))) {
 		if (strlen(de->d_name) != 22 || strcmp(de->d_name + 17, ".book")) continue;
-		char p[700], j[700];
+		char p[700], j[700], vp[720];
 		snprintf(p, sizeof(p), "%s/%s", d, de->d_name);
 		snprintf(j, sizeof(j), "%s/%.17s.jsonl", d, de->d_name);
 		if (read_file(p, b, sizeof(b)) <= 0 || strncmp(b, dir, dl) || b[dl] != '\t' || stat(j, &st) != 0) continue;
+		if (has_cur && same_file(j, ag_conv)) continue;
 		if (n == cap) all = realloc(all, (cap = cap ? cap * 2 : 8) * sizeof(AgentChatRef));
+		memset(&all[n], 0, sizeof(AgentChatRef));
 		snprintf(all[n].name, sizeof(all[n].name), "%.17s", de->d_name);
 		all[n].when = (long)st.st_mtime;
-		ag_first_question(j, all[n].title, sizeof(all[n].title));
+		ag_voice_path(j, vp, sizeof(vp));
+		all[n].voice = exists(vp) ? 1 : 0;
+		first_question_and_turns(j, all[n].title, sizeof(all[n].title), &all[n].turns);
 		n++;
 	}
 	if (dd) closedir(dd);
@@ -3426,4 +3439,137 @@ int agent_chats_about(const char *dir, AgentChatRef *out, int max) {
 	for (int i = 0; i < n && i < max; i++) out[i] = all[i];
 	free(all);
 	return n;
+}
+
+/* ---- Book chats popup card (Read Along › Chat): existing chats about this book + "+ New chat" (like Journal) ----- */
+#define BC_MAX 60
+#define BC_PER 5
+#define BC_W 644.0
+#define BC_HEAD 96.0
+#define BC_ROW 98.0
+enum { HOT_BC_CARD = 1, HOT_BC_NEW, HOT_BC_PREV, HOT_BC_NEXT, HOT_BC_ROW0 = 100 };
+static char bc_dir[700], bc_title[256];
+static AgentChatRef bc_refs[BC_MAX];
+static int bc_n, bc_page;
+static int bc_pages(void) { return bc_n ? (bc_n + BC_PER - 1) / BC_PER : 1; }
+static int bc_shown(void) {
+	int rem = bc_n - bc_page * BC_PER;
+	return rem > BC_PER ? BC_PER : rem > 0 ? rem : 0;
+}
+static void bc_geom(double *cx, double *cy, double *ch) {
+	int pages = bc_pages(), shown = bc_shown();
+	double foot = pages > 1 ? 70.0 : 20.0;
+	*ch = BC_HEAD + shown * BC_ROW + foot;
+	*cx = (DW - BC_W) / 2;
+	*cy = (DH - *ch) / 2;
+	if (*cy < HEADER_H + 24) *cy = HEADER_H + 24;
+}
+static Rect bc_area(void) {
+	double cx, cy, ch;
+	bc_geom(&cx, &cy, &ch);
+	return drect(cx - 8, cy - 8, BC_W + 20, ch + 20);
+}
+static void bc_when(long ts, char *o, size_t n) {
+	if (!ts) { o[0] = 0; return; }
+	time_t t = (time_t)ts, now_t = time(NULL);
+	struct tm lt, nt;
+	localtime_r(&t, &lt), localtime_r(&now_t, &nt);
+	int hr = lt.tm_hour % 12;
+	if (!hr) hr = 12;
+	const char *ap = lt.tm_hour >= 12 ? "PM" : "AM";
+	if (lt.tm_year == nt.tm_year && lt.tm_yday == nt.tm_yday) snprintf(o, n, "Today \xc2\xb7 %d:%02d %s", hr, lt.tm_min, ap);
+	else {
+		char m[16];
+		strftime(m, sizeof(m), "%b", &lt);
+		snprintf(o, n, "%s %d \xc2\xb7 %d:%02d %s", m, lt.tm_mday, hr, lt.tm_min, ap);
+	}
+}
+static void bc_draw(void) {
+	int pages = bc_pages();
+	if (bc_page >= pages) bc_page = pages - 1;
+	if (bc_page < 0) bc_page = 0;
+	double cx, cy, ch;
+	bc_geom(&cx, &cy, &ch);
+	card_frame(cx, cy, BC_W, ch);
+	hot_plain(HOT_BC_CARD, cx, cy, BC_W, ch);
+	double nw = 204.0;
+	text_box(BOLD, 13, cx + 28, cy + 18, BC_W - nw - 68, 60, LEFT, BLACK, "Book chats");
+	small_button(HOT_BC_NEW, cx + BC_W - 28 - nw, cy + 18, nw, 60, "+ New chat", 1);
+	hline(cx + 24, cx + BC_W - 24, cy + BC_HEAD - 4, 1.5, LIGHT);
+	double y = cy + BC_HEAD;
+	int i0 = bc_page * BC_PER, shown = bc_shown();
+	for (int k = 0; k < shown; k++) {
+		const AgentChatRef *c = &bc_refs[i0 + k];
+		if (k) hline(cx + 28, cx + BC_W - 28, y, 1, LIGHT);
+		char ttl[200], w[48], sub[140];
+		snprintf(ttl, sizeof(ttl), "%s", c->title[0] ? c->title : c->voice ? "Voice chat" : "(no question yet)");
+		fit_text(ttl, sizeof(ttl), SEMI, 10.5, BC_W - 92);
+		bc_when(c->when, w, sizeof(w));
+		size_t sl = 0;
+		sub[0] = 0;
+		if (w[0]) sl += (size_t)snprintf(sub + sl, sizeof(sub) - sl, "%s", w);
+		if (c->voice && c->title[0]) sl += (size_t)snprintf(sub + sl, sizeof(sub) - sl, "%sVoice", sl ? " \xc2\xb7 " : "");
+		if (c->turns > 0) sl += (size_t)snprintf(sub + sl, sizeof(sub) - sl, "%s%d msg%s", sl ? " \xc2\xb7 " : "", c->turns, c->turns == 1 ? "" : "s");
+		if (!c->name[0]) snprintf(sub + sl, sizeof(sub) - sl, "%sCurrent", sl ? " \xc2\xb7 " : "");
+		text_box(SEMI, 10.5, cx + 30, y + 12, BC_W - 92, 42, LEFT, BLACK, ttl);
+		text_box(SANS, 8.5, cx + 30, y + 54, BC_W - 92, 32, LEFT, GRAY, sub);
+		text_box(SEMI, 12, cx + BC_W - 54, y, 32, BC_ROW, CENTRE, GRAY, "\xe2\x80\xba");
+		hot(HOT_BC_ROW0 + k, cx + 14, y + 4, BC_W - 28, BC_ROW - 8, 16);
+		y += BC_ROW;
+	}
+	if (pages > 1) {
+		hline(cx + 24, cx + BC_W - 24, y, 1, LIGHT);
+		double fy = y + 8;
+		if (bc_page > 0) small_button(HOT_BC_PREV, cx + 28, fy, 136, 52, "\xe2\x80\xb9 Prev", 0);
+		char pg[24];
+		snprintf(pg, sizeof(pg), "%d / %d", bc_page + 1, pages);
+		text_box(SANS, 9, cx + 170, fy, BC_W - 340, 52, CENTRE, GRAY, pg);
+		if (bc_page + 1 < pages) small_button(HOT_BC_NEXT, cx + BC_W - 28 - 136, fy, 136, 52, "Next \xe2\x80\xba", 0);
+	}
+}
+static void bc_event(const Ev *e) {
+	int pages = bc_pages();
+	if (e->type == EV_SWIPE) {
+		if (e->dir == 'd') { pop(); return; }
+		if (e->dir == 'l' && bc_page + 1 < pages) { bc_page++; redraw(RD_FAST); return; }
+		if (e->dir == 'r' && bc_page > 0) { bc_page--; redraw(RD_FAST); return; }
+		return;
+	}
+	if (e->type != EV_TAP) return;
+	if (e->hot == HOT_BC_CARD) return;
+	if (e->hot == HOT_BC_PREV && bc_page > 0) { bc_page--; redraw(RD_FAST); return; }
+	if (e->hot == HOT_BC_NEXT && bc_page + 1 < pages) { bc_page++; redraw(RD_FAST); return; }
+	if (e->hot == HOT_BC_NEW) {
+		char dir[700], title[256];
+		snprintf(dir, sizeof(dir), "%s", bc_dir), snprintf(title, sizeof(title), "%s", bc_title);
+		pop();
+		agent_open(dir, title, NULL);
+		return;
+	}
+	if (e->hot >= HOT_BC_ROW0 && e->hot < HOT_BC_ROW0 + BC_PER) {
+		int idx = bc_page * BC_PER + (e->hot - HOT_BC_ROW0);
+		if (idx >= 0 && idx < bc_n) {
+			char dir[700], title[256], name[24];
+			snprintf(dir, sizeof(dir), "%s", bc_dir), snprintf(title, sizeof(title), "%s", bc_title);
+			snprintf(name, sizeof(name), "%s", bc_refs[idx].name);
+			pop();
+			agent_open(dir, title, name);
+			return;
+		}
+	}
+	pop();   /* (tap outside card or back: close) */
+}
+Screen agent_book_chats_screen = {.name = "book_chats", .draw = bc_draw, .event = bc_event, .overlay = 1, .blur = 1, .area = bc_area};
+
+/* (agent.h) Open a book's chat picker (like Journal): jump straight into a new chat when none exist yet, or show the
+ * Book chats card listing existing chats for DIR alongside "+ New chat". */
+void agent_book_chats(const char *dir, const char *title) {
+	if (!dir || !*dir) return;
+	snprintf(bc_dir, sizeof(bc_dir), "%s", dir);
+	snprintf(bc_title, sizeof(bc_title), "%s", title && *title ? title : "Book");
+	bc_n = agent_chats_about(bc_dir, bc_refs, BC_MAX);
+	if (bc_n > BC_MAX) bc_n = BC_MAX;
+	if (bc_n <= 0) { agent_open(bc_dir, bc_title, NULL); return; }
+	bc_page = 0;
+	push(&agent_book_chats_screen);
 }

@@ -8,14 +8,15 @@
 
 /* Screens */
 extern Screen agent_screen, agent_home_screen, agent_picker_screen, agent_models_screen;
-extern Screen agent_more_screen, agent_speed_screen, agent_call_screen;
+extern Screen agent_more_screen, agent_speed_screen, agent_call_screen, agent_book_chats_screen;
 
 /* Chat & content entry points */
-typedef struct { char name[24], title[160]; long when; } AgentChatRef;   /* name "" = current chat */
+typedef struct { char name[24], title[160]; long when; int voice, turns; } AgentChatRef;   /* name "" = current chat */
 extern int (*agent_online)(void);
 void agent_online_changed(void);
 void agent_stop_turn(void);
 void agent_ask(const char *book_dir, const char *title);
+void agent_book_chats(const char *book_dir, const char *title);
 void agent_open(const char *book_dir, const char *title, const char *name);
 int agent_chats_about(const char *book_dir, AgentChatRef *out, int max);
 void agent_article(const char *dir, const char *title);
