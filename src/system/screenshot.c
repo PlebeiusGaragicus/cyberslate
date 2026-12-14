@@ -23,24 +23,44 @@
 
 static unsigned char *shot;   /* the screenshot, W × H (stride W) */
 static int shot_w, shot_h;
+static unsigned char *staged; /* pixels captured when the power button opened Shortcuts, before overlays change */
+static int staged_w, staged_h;
 static float *marks;          /* its markup (markup.c's strokes; MARKUP_MAX points) */
 static int nmarks;
 static char done_photos[64], done_mark;   /* what's been done with it: said on its button */
 static Gray preview;
 
+void screenshot_discard(void) { free(staged), staged = NULL, staged_w = staged_h = 0; }
+void screenshot_stage(void) {
+	if (stack_has_secure()) { screenshot_discard(); return; }
+	if (!fb || W <= 0 || H <= 0) return;
+	if (redraw_pending() && !ui_hold_draw) ui_draw_now();
+	if (staged_w != W || staged_h != H) screenshot_discard();
+	if (!staged && !(staged = malloc((size_t)W * H))) return;
+	staged_w = W, staged_h = H;
+	for (int y = 0; y < H; y++) memcpy(staged + (size_t)y * W, fb + (size_t)y * stride, (size_t)W);
+}
 int screenshot_take(void) {
 	if (stack_has_secure()) {
+		screenshot_discard();
 		logm("screenshot: refused (secure screen)");
 		return -1;
 	}
-	if (!fb || W <= 0 || H <= 0) return -1;
-	if (shot_w != W || shot_h != H) free(shot), shot = NULL;
-	if (!shot && !(shot = malloc((size_t)W * H))) return -1;
-	shot_w = W, shot_h = H;
-	for (int y = 0; y < H; y++) memcpy(shot + (size_t)y * W, fb + (size_t)y * stride, (size_t)W);
+	if (staged && staged_w == W && staged_h == H) {
+		free(shot);
+		shot = staged, shot_w = staged_w, shot_h = staged_h;
+		staged = NULL, staged_w = staged_h = 0;
+	} else {
+		screenshot_discard();
+		if (!fb || W <= 0 || H <= 0) return -1;
+		if (shot_w != W || shot_h != H) free(shot), shot = NULL;
+		if (!shot && !(shot = malloc((size_t)W * H))) return -1;
+		shot_w = W, shot_h = H;
+		for (int y = 0; y < H; y++) memcpy(shot + (size_t)y * W, fb + (size_t)y * stride, (size_t)W);
+	}
 	done_photos[0] = done_mark = 0, nmarks = 0;
 	gray_free(&preview);
-	logm("screenshot: taken (%dx%d)", W, H);
+	logm("screenshot: taken (%dx%d)", shot_w, shot_h);
 	return 0;
 }
 static void shot_name(const char *prefix, char *o, size_t n) {

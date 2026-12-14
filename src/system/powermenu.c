@@ -39,7 +39,10 @@ static int menu_up(void) {   /* the power menu or the screenshot is up (a press 
 	Screen *t = top();
 	return t == &power_menu_screen || t == &power_opts_screen || t == &screenshot_screen || t == &markup_screen;
 }
-static void menu_close(void) { while (menu_up()) pop(); }
+static void menu_close(void) {
+	while (menu_up()) pop();
+	screenshot_discard();
+}
 static int held_mode(void) { return button_mode() != BUTTON_KINDLE; }   /* (the shortcuts' mode) */
 void power_menu_close(void) { menu_close(); }   /* (rossini.h: awake.c, before any sleep) */
 
@@ -71,9 +74,12 @@ void power_tap(void) {
 		const char *mic = pyapp_mic_owner();
 		if (mic && !strcmp(mic, "journal")) { logm("power button: a recording is on: it stops, saved"); journal_voice_press(); return; }
 	}
-	/* While audio is playing (or the player's sleep screen is up), the power button toggles player pseudo-sleep
-	 * regardless of the Button setting; while paused, normal Button behavior applies. */
-	if (power_player_wants()) { tap_at = -1e9; power_player_tap(); return; }
+	/* While audio is playing on the player (or its sleep screen is up), the power button toggles player pseudo-sleep
+	 * regardless of the Button setting; over Control Center or the read-along transcript, Shortcuts opens so a
+	 * screenshot can be taken without yanking the user to the sleep screen. */
+	Screen *t_now = top();
+	int bypass_player = t_now == &status_screen || (t_now && !strcmp(t_now->name, "audiobook_transcript")) || menu_up();
+	if (power_player_wants() && !bypass_player) { tap_at = -1e9; power_player_tap(); return; }
 	if (!held_mode()) { tap_at = -1e9; power_sleep("the power button"); return; }   /* (Power button sleeps: as the Kindle) */
 	int two = t - tap_at < TAP2_MS;
 	tap_at = two ? -1e9 : t;
@@ -81,12 +87,14 @@ void power_tap(void) {
 	if (lock_showing() && !menu_up()) { power_sleep("a press over the lock"); return; }   /* over the lock screen, a
 		press sleeps immediately rather than opening shortcuts */
 	if (menu_up()) { logm("power button: %s closed", top()->name); menu_close(); return; }
+	/* Snapshot the exact visible framebuffer before popping Control Center or pushing the blurred Shortcuts card. */
+	if (!lock_showing() && !stack_has_secure()) screenshot_stage();
 	if (top() == &status_screen) pop();   /* (never stack power menu and control center on each other) */
 	logm("power button: the menu");
 	push(&power_menu_screen);
 }
 
-void power_sleeping(void) { asleep = 1, tap_at = -1e9; }   /* (prog_sleeping, power 1) */
+void power_sleeping(void) { asleep = 1, tap_at = -1e9; screenshot_discard(); }   /* (prog_sleeping, power 1) */
 void power_woke(void) {   /* (prog_woke, power 0) */
 	asleep = 0, woke_at = now_ms();
 	powerkey_rehold();
@@ -122,6 +130,7 @@ static void pm_enter(void) { menu_at = now_ms(), picking = 0; }
 static void pm_leave(void) {
 	if (picking) screensaver_cards_close();
 	picking = 0;
+	screenshot_discard();
 }
 static void chevron(double cx, double cy, double s, double t, int up, int g) {   /* ⌄ (⌃) */
 	double d = up ? -s / 2 : s / 2;
@@ -187,10 +196,10 @@ static void pm_event(const Ev *e) {
 		rossini_close_app();
 		return;
 	}
-	if (e->hot == HOT_SHOT && row1() && !stack_has_secure()) {   /* the screen as it is under the card: drawn without it, then copied */
+	if (e->hot == HOT_SHOT && row1() && !stack_has_secure()) {   /* promote the pixels staged when Power was pressed */
+		int ok = screenshot_take();
 		menu_close();
-		ui_draw_now();
-		if (screenshot_take() == 0) push(&screenshot_screen);
+		if (ok == 0) push(&screenshot_screen);
 		return;
 	}
 	if (e->hot == HOT_PWR) { push(&power_opts_screen); return; }

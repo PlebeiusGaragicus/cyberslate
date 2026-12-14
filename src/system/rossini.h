@@ -157,6 +157,8 @@ int button_mode(void);
 extern Screen button_screen;
 void icon_button(double cx, double cy, double s, int g);
 /* the power button's screenshot (screenshot.c): the screen copied, then what to do with it; Markup draws on it */
+void screenshot_stage(void);
+void screenshot_discard(void);
 int screenshot_take(void);
 extern Screen screenshot_screen, markup_screen;
 void power_tap(void);            /* a tap (prog_powerkey): the menu; two: sleep */
