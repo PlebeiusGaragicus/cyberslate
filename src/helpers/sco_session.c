@@ -263,6 +263,7 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 		return -1;
 	}
 	int slot_hfp[2] = {0, 0};
+	int cur_sco_slot = 0, cur_sco_codec = 0;
 	char slot_addr[2][24] = {"", ""};
 	char buf[2048];
 	size_t len = 0;
@@ -282,7 +283,13 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 			*nl = 0;
 			int sid = 0, conn = 0, a2dp = 0, hfp = 0;
 			char a[32] = "";
-			if (buf[0] == 'L' && buf[1] == ' ' &&
+			if (buf[0] == 'M' && buf[1] == ' ') {
+				int ms = 0, mc = 0;
+				if (sscanf(buf + 2, "%d %d", &ms, &mc) == 2) {
+					cur_sco_slot = ms;
+					cur_sco_codec = mc;
+				}
+			} else if (buf[0] == 'L' && buf[1] == ' ' &&
 			    sscanf(buf + 2, "%d %31s %d %d %d", &sid, a, &conn, &a2dp, &hfp) == 5 &&
 			    (sid == 1 || sid == 2)) {
 				slot_hfp[sid - 1] = hfp > 0;
@@ -318,44 +325,50 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 	}
 	snprintf(addr, 18, "%s", slot_addr[want_slot - 1]);
 
-	const char *narrow = getenv("SCO_NARROW");
-	char cmd[64];
-	int cn = snprintf(cmd, sizeof cmd, "subscribe\nmic open %d %s\n",
-			  want_slot, (narrow && narrow[0] && narrow[0] != '0') ? "narrow" : "wide");
-	if (write(s, cmd, (size_t)cn) != cn) {
-		close(s);
-		dprintf(1, "err our Bluetooth stack isn't running\n");
-		return -1;
-	}
-
-	int got_open = 0, codec = 1;
-	len = 0;
-	double t0 = sco_now();
-	while (!sco_abort && !got_open && sco_now() - t0 < 6.0) {
-		ssize_t n = read(s, buf + len, sizeof buf - 1 - len);
-		if (n <= 0) {
-			if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
-				continue;
-			break;
+	int got_open = 0, codec = cur_sco_codec ? cur_sco_codec : 2;
+	if (cur_sco_slot == want_slot && cur_sco_codec > 0) {
+		got_open = 1;
+	} else {
+		const char *narrow = getenv("SCO_NARROW");
+		char cmd[64];
+		int cn = snprintf(cmd, sizeof cmd, "subscribe\nmic open %d %s\n",
+				  want_slot, (narrow && narrow[0] && narrow[0] != '0') ? "narrow" : "wide");
+		if (write(s, cmd, (size_t)cn) != cn) {
+			close(s);
+			dprintf(1, "err our Bluetooth stack isn't running\n");
+			return -1;
 		}
-		len += (size_t)n;
-		buf[len] = 0;
-		char *nl;
-		while ((nl = strchr(buf, '\n')) != NULL) {
-			*nl = 0;
-			int sid = 0, c = 0;
-			if (sscanf(buf, "event sco open %d %d", &sid, &c) == 2 && sid == want_slot) {
-				codec = c;
-				got_open = 1;
-			} else if (!strncmp(buf, "event sco err", 13)) {
-				close(s);
-				dprintf(1, "err the headset didn't open its microphone\n");
-				return -1;
+
+		len = 0;
+		double t0 = sco_now();
+		while (!sco_abort && !got_open && sco_now() - t0 < 6.0) {
+			ssize_t n = read(s, buf + len, sizeof buf - 1 - len);
+			if (n <= 0) {
+				if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+					continue;
+				break;
 			}
-			size_t rem = len - (size_t)(nl - buf + 1);
-			memmove(buf, nl + 1, rem);
-			len = rem;
+			len += (size_t)n;
 			buf[len] = 0;
+			char *nl;
+			while ((nl = strchr(buf, '\n')) != NULL) {
+				*nl = 0;
+				int sid = 0, c = 0;
+				if (sscanf(buf, "event sco open %d %d", &sid, &c) == 2 && sid == want_slot) {
+					codec = c;
+					got_open = 1;
+				} else if (!strcmp(buf, "ok sco open")) {
+					got_open = 1;
+				} else if (!strncmp(buf, "event sco err", 13)) {
+					close(s);
+					dprintf(1, "err the headset didn't open its microphone\n");
+					return -1;
+				}
+				size_t rem = len - (size_t)(nl - buf + 1);
+				memmove(buf, nl + 1, rem);
+				len = rem;
+				buf[len] = 0;
+			}
 		}
 	}
 	close(s);

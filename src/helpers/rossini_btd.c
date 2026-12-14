@@ -241,6 +241,7 @@ static int g_scanning = 0;
 static int g_sco_slot = 0;       /* 0=none, 1=slot1, 2=slot2 */
 static int g_sco_want_slot = 0;
 static int g_sco_want_wide = 1;
+static int g_sco_closing = 0;
 static int g_bt_inited = 0;
 static int g_last_apple_slot = 0;
 static bd_addr_t g_pin_addr;
@@ -1480,7 +1481,7 @@ static void maybe_open_sco(void) {
 	if (waiting) return;   /* wait for A2DP_SUBEVENT_STREAM_SUSPENDED */
 	uint8_t st = hfp_ag_establish_audio_connection(s->hfp_acl);
 	btd_log("slot %d: hfp_ag_establish_audio_connection(acl=0x%04x) -> 0x%02x", s->slot_id, s->hfp_acl, st);
-	if (st != ERROR_CODE_SUCCESS) {
+	if (st != ERROR_CODE_SUCCESS && st != ERROR_CODE_COMMAND_DISALLOWED) {
 		g_sco_want_slot = 0;
 		broadcast("event sco err status=0x%02x", st);
 	}
@@ -2024,6 +2025,7 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		int sid = s ? s->slot_id : g_sco_slot;
 		if (s) s->sco_handle = HCI_CON_HANDLE_INVALID;
 		g_sco_slot = 0;
+		g_sco_closing = 0;
 		btd_log("slot %d: SCO released", sid);
 		broadcast("event sco closed %d", sid);
 		if (g_sco_want_slot) {
@@ -2043,8 +2045,28 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		hci_con_handle_t acl = hfp_subevent_voice_recognition_activated_get_acl_handle(packet);
 		Slot *s = slot_by_hfp_acl(acl);
 		int sid = s ? s->slot_id : 1;
+		g_sco_closing = 0;
+		for (int i = 0; i < MAX_SLOTS; i++) {
+			if (g_slots[i].active && g_slots[i].a2dp_streaming && g_slots[i].a2dp_cid && !g_slots[i].a2dp_pausing) {
+				g_slots[i].a2dp_paused_for_sco = 1;
+				g_slots[i].a2dp_pausing = 1;
+				g_slots[i].a2dp_pausing_ms = btstack_run_loop_get_time_ms();
+				a2dp_source_pause_stream(g_slots[i].a2dp_cid, g_slots[i].local_seid);
+			}
+		}
 		btd_log("slot %d: headset voice button", sid);
 		broadcast("event button %d voice", sid);
+		break;
+	}
+	case HFP_SUBEVENT_VOICE_RECOGNITION_DEACTIVATED: {
+		hci_con_handle_t acl = hfp_subevent_voice_recognition_deactivated_get_acl_handle(packet);
+		Slot *s = slot_by_hfp_acl(acl);
+		int sid = s ? s->slot_id : 1;
+		if (!g_sco_closing) {
+			btd_log("slot %d: headset voice button (stop)", sid);
+			broadcast("event button %d voice", sid);
+		}
+		g_sco_closing = 0;
 		break;
 	}
 	case HFP_SUBEVENT_HF_INDICATOR: {
@@ -2739,10 +2761,17 @@ static void handle_cmd(CtlClient *c, char *line) {
 				sid = g_slots[0].hfp_connected ? 1 : g_slots[1].hfp_connected ? 2 : 1;
 			}
 			g_sco_want_wide = strcmp(mode, "narrow") != 0;
-			if (g_sco_slot == sid) { send_all(c->fd, "ok sco open\n"); return; }
+			g_sco_closing = 0;
+			if (g_sco_slot == sid) {
+				int codec = g_slots[sid - 1].hfp_codec ? g_slots[sid - 1].hfp_codec : 2;
+				snprintf(rep, sizeof(rep), "ok sco open\nevent sco open %d %d\n", sid, codec);
+				send_all(c->fd, rep);
+				return;
+			}
 			g_sco_want_slot = sid;
 			if (g_sco_slot && g_slots[g_sco_slot - 1].hfp_acl != HCI_CON_HANDLE_INVALID) {
 				/* Release current slot's SCO first; handler will open g_sco_want_slot on release */
+				g_sco_closing = 1;
 				hfp_ag_release_audio_connection(g_slots[g_sco_slot - 1].hfp_acl);
 			} else {
 				maybe_open_sco();
@@ -2753,6 +2782,7 @@ static void handle_cmd(CtlClient *c, char *line) {
 			g_sco_want_slot = 0;
 			if (g_sco_slot && g_slots[g_sco_slot - 1].hfp_acl != HCI_CON_HANDLE_INVALID) {
 				hci_con_handle_t acl = g_slots[g_sco_slot - 1].hfp_acl;
+				g_sco_closing = 1;
 				hfp_ag_release_audio_connection(acl);
 				hfp_ag_deactivate_voice_recognition(acl);
 			}
