@@ -776,6 +776,12 @@ static void pa_open_book(PyApp *a, const char *l, const jtok *t) {
 	pa_log(a, "open_book: %s (q=%.40s ch=%.40s)", found, quote, ch);
 	reader_open_find(found, title[0] ? title : bn, quote, ch, pa_book_failed);
 }
+/* root grant SECRETS/grants/ID "tickets=1": read all tickets and create new ones (never edit or delete) */
+static int pa_tickets_allowed(const PyApp *a) {
+	char g[800], v[16] = "";
+	snprintf(g, sizeof(g), "%s/grants/%s", secrets_dir(), a->id);
+	return cfg_get(g, "tickets", v, sizeof(v)) && !strcmp(v, "1");
+}
 /* the answers: {"r":ID,"v":[…]} */
 static void answer(PyApp *a, const char *l, const jtok *t) {
 	int q = json_get(l, t, 0, "q"), fn = json_get(l, t, 0, "fn"), args = json_get(l, t, 0, "a");
@@ -1089,6 +1095,37 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			json_str(l, t, x0, rel, sizeof(rel));
 			import_device_book(a, rel, dst, sizeof(dst));
 			json_quote(&o, &ol, &oc, dst, strlen(dst));
+			continue;
+		} else if (!strcmp(f, "tickets_read")) {   /* [status, limit]: read-only list of system tickets (requires grant tickets=1) */
+			if (!pa_tickets_allowed(a)) {
+				pa_log(a, "tickets_read refused (no tickets grant)");
+				json_put(&o, &ol, &oc, "{\"error\":\"not permitted\"}", 25);
+				continue;
+			}
+			char st[16] = "all";
+			if (x0 >= 0) json_str(l, t, x0, st, sizeof(st));
+			int lim = x1 >= 0 ? (int)NUM(x1) : 0;
+			tickets_json(&o, &ol, &oc, st, lim);
+			continue;
+		} else if (!strcmp(f, "ticket_create") && x0 >= 0) {   /* [text]: create a new open ticket (never edits/deletes; grant tickets=1) */
+			if (!pa_tickets_allowed(a)) {
+				pa_log(a, "ticket_create refused (no tickets grant)");
+				json_put(&o, &ol, &oc, "{\"error\":\"not permitted\"}", 25);
+				continue;
+			}
+			char *txt = json_strdup(l, t, x0);
+			char id[32] = "";
+			int n = txt ? tickets_create_text(a->id, txt, id, sizeof(id)) : -1;
+			free(txt);
+			if (n > 0) {
+				char hd[80];
+				int hl = snprintf(hd, sizeof(hd), "{\"number\":%d,\"id\":", n);
+				json_put(&o, &ol, &oc, hd, (size_t)hl);
+				json_quote(&o, &ol, &oc, id, strlen(id));
+				json_put(&o, &ol, &oc, "}", 1);
+			} else {
+				json_put(&o, &ol, &oc, "{\"error\":\"could not create ticket\"}", 35);
+			}
 			continue;
 		} else snprintf(num, sizeof(num), "null");
 #undef NUM

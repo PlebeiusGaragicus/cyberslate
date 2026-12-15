@@ -8,7 +8,9 @@
  * red marks, ID.orig.png keeps the original unedited capture, ID.marks stores the stroke points (so re-opening Markup
  * lets Undo remove previous strokes), and the ticket header records a "markup:" line.
  */
+#include <ctype.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +20,7 @@
 #include <unistd.h>
 
 #include "editor.h"
+#include "json.h"
 #include "keyboard.h"
 #include "rossini.h"
 
@@ -426,6 +429,150 @@ int tickets_crash(const char *app, const char *err, const char *where, const cha
 	logm("vibe code: #%d %s filed (%s crashed%s)", num, id, app, has_shot ? ", a screenshot" : "");
 	if (top() == &tickets_screen) load(), redraw(RD_FAST);
 	return num;
+}
+
+/* (rossini.h) create a new plain-text ticket (used by granted Python apps such as Assistant). Allocates a fresh
+ * sequential number and unique T-ID using O_CREAT|O_EXCL so existing tickets can never be overwritten or edited. */
+int tickets_create_text(const char *from, const char *text, char *id_out, size_t id_n) {
+	if (id_out && id_n) id_out[0] = 0;
+	if (!text) return -1;
+	while (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n') text++;
+	size_t len = strlen(text);
+	while (len && (text[len - 1] == ' ' || text[len - 1] == '\t' || text[len - 1] == '\r' || text[len - 1] == '\n')) len--;
+	if (!len) return -1;
+	if (len > 4000) {
+		len = 4000;
+		while (len && ((unsigned char)text[len] & 0xC0) == 0x80) len--;
+	}
+	char who[32] = "";
+	if (from && from[0]) {
+		size_t k = 0;
+		for (const char *s = from; *s && k + 1 < sizeof(who); s++)
+			if (isalnum((unsigned char)*s) || *s == '-' || *s == '_') who[k++] = *s;
+		who[k] = 0;
+	}
+	if (!who[0]) snprintf(who, sizeof(who), "assistant");
+	char d[600], base[24], id[32], p[700], when[40];
+	dir(d, sizeof(d));
+	mkdir(d, 0755);
+	new_id(base, sizeof(base));
+	int fd = -1;
+	for (int seq = 0; seq < 100 && fd < 0; seq++) {
+		if (seq == 0) snprintf(id, sizeof(id), "%s", base);
+		else snprintf(id, sizeof(id), "%s-%d", base, seq + 1);
+		path_of(id, "txt", p, sizeof(p));
+		fd = open(p, O_WRONLY | O_CREAT | O_EXCL, 0644);
+	}
+	if (fd < 0) { logm("vibe code: can't allocate ticket file in %s", d); return -1; }
+	int num = last_num() + 1;
+	time_t t = time(NULL);
+	struct tm tm;
+	localtime_r(&t, &tm);
+	strftime(when, sizeof(when), "%Y-%m-%d %H:%M %Z", &tm);
+	size_t cap = len + 256;
+	char *b = malloc(cap);
+	if (!b) { close(fd), unlink(p); return -1; }
+	int n = snprintf(b, cap, "number: %d\ncreated: %s\nfrom: %s\nstatus: open\n\n%.*s\n", num, when, who, (int)len, text);
+	int bad = n <= 0 || (size_t)n >= cap;
+	if (!bad) {
+		size_t off = 0;
+		while (off < (size_t)n) {
+			ssize_t w = write(fd, b + off, (size_t)n - off);
+			if (w <= 0) { bad = 1; break; }
+			off += (size_t)w;
+		}
+	}
+	free(b);
+	if (close(fd) != 0 || bad) { unlink(p), logm("vibe code: can't write %s", p); return -1; }
+	set_last(num);
+	if (id_out && id_n) snprintf(id_out, id_n, "%s", id);
+	logm("vibe code: #%d %s filed (%s)", num, id, who);
+	if (top() == &tickets_screen) load(), redraw(RD_FAST);
+	return num;
+}
+
+typedef struct {
+	char id[32], created[48], from[48], status[16];
+	int num, shot, seen;
+	char *body;
+} TicketFull;
+
+static int cmp_full_desc(const void *a, const void *b) {
+	const TicketFull *x = a, *y = b;
+	if (x->num != y->num) return y->num - x->num;
+	return strcmp(y->id, x->id);
+}
+
+/* (rossini.h) append a JSON array of tickets (read-only) to *O without touching the UI's tk[] array. */
+void tickets_json(char **o, size_t *ol, size_t *oc, const char *status_filter, int limit) {
+	char d[600];
+	dir(d, sizeof(d));
+	int want_all = !status_filter || !status_filter[0] || !strcmp(status_filter, "all");
+	TicketFull *list = NULL;
+	int n = 0, cap = 0;
+	DIR *dp = opendir(d);
+	struct dirent *e;
+	while (dp && (e = readdir(dp)) && n < 2000) {
+		size_t l = strlen(e->d_name);
+		if (strncmp(e->d_name, "T-", 2) || l < 6 || strcmp(e->d_name + l - 4, ".txt") || l - 4 >= sizeof(list[0].id)) continue;
+		char id[32], p[700], b[8192];
+		snprintf(id, sizeof(id), "%.*s", (int)(l - 4), e->d_name);
+		path_of(id, "txt", p, sizeof(p));
+		if (read_file(p, b, sizeof(b)) <= 0) continue;
+		TicketFull tf;
+		memset(&tf, 0, sizeof(tf));
+		snprintf(tf.id, sizeof(tf.id), "%s", id);
+		snprintf(tf.status, sizeof(tf.status), "open");
+		char *body = strstr(b, "\n\n");
+		for (char *sv, *ln = strtok_r(body ? (*body = 0, b) : b, "\n", &sv); ln; ln = strtok_r(NULL, "\n", &sv)) {
+			if (!strncmp(ln, "number: ", 8)) tf.num = atoi(ln + 8);
+			else if (!strncmp(ln, "created: ", 9)) snprintf(tf.created, sizeof(tf.created), "%s", ln + 9);
+			else if (!strncmp(ln, "from: ", 6)) snprintf(tf.from, sizeof(tf.from), "%s", ln + 6);
+			else if (!strncmp(ln, "status: ", 8)) {
+				if (!strcmp(ln + 8, "done") || !strcmp(ln + 8, "ignored")) snprintf(tf.status, sizeof(tf.status), "%s", ln + 8);
+				else snprintf(tf.status, sizeof(tf.status), "open");
+			} else if (!strncmp(ln, "screenshot: ", 12)) tf.shot = 1;
+			else if (!strncmp(ln, "seen: ", 6)) tf.seen = 1;
+		}
+		if (!want_all && strcmp(tf.status, status_filter) != 0) continue;
+		const char *bt = body ? body + 2 : "";
+		size_t bl = strlen(bt);
+		while (bl && (bt[bl - 1] == '\n' || bt[bl - 1] == '\r')) bl--;
+		tf.body = malloc(bl + 1);
+		if (!tf.body) continue;
+		memcpy(tf.body, bt, bl), tf.body[bl] = 0;
+		if (n == cap) {
+			int nc = cap ? cap * 2 : 64;
+			TicketFull *nl = realloc(list, (size_t)nc * sizeof(*nl));
+			if (!nl) { free(tf.body); break; }
+			list = nl, cap = nc;
+		}
+		list[n++] = tf;
+	}
+	if (dp) closedir(dp);
+	if (n > 1) qsort(list, (size_t)n, sizeof(*list), cmp_full_desc);
+	int emit = (limit > 0 && limit < n) ? limit : n;
+	json_put(o, ol, oc, "[", 1);
+	for (int i = 0; i < emit; i++) {
+		const TicketFull *t = &list[i];
+		char hd[160];
+		int hl = snprintf(hd, sizeof(hd), "%s{\"number\":%d,\"screenshot\":%d,\"seen\":%d,\"id\":",
+				  i ? "," : "", t->num, t->shot, t->seen);
+		json_put(o, ol, oc, hd, (size_t)hl);
+		json_quote(o, ol, oc, t->id, strlen(t->id));
+		json_put(o, ol, oc, ",\"status\":", 10);
+		json_quote(o, ol, oc, t->status, strlen(t->status));
+		json_put(o, ol, oc, ",\"created\":", 11);
+		json_quote(o, ol, oc, t->created, strlen(t->created));
+		json_put(o, ol, oc, ",\"from\":", 8);
+		json_quote(o, ol, oc, t->from, strlen(t->from));
+		json_put(o, ol, oc, ",\"body\":", 8);
+		json_quote(o, ol, oc, t->body, strlen(t->body));
+		json_put(o, ol, oc, "}", 1);
+	}
+	json_put(o, ol, oc, "]", 1);
+	for (int i = 0; i < n; i++) free(list[i].body);
+	free(list);
 }
 
 /* ---- the list ----------------------------------------------------------------------------------------------------- */

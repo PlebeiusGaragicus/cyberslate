@@ -414,6 +414,10 @@ int markup_load(const char *path, float *pts, int max);
 /* an app's crash, filed as a ticket by itself (the screen with it if SHOT): its number; 0 when the same crash's ticket
  * is still open, -1 when it couldn't be written */
 int tickets_crash(const char *app, const char *err, const char *where, const char *ev, const char *tb, int shot);
+/* plain-text ticket created by a granted app (never edits/overwrites existing tickets): number, or -1 on error */
+int tickets_create_text(const char *from, const char *text, char *id_out, size_t id_n);
+/* read-only JSON array of tickets appended to *O; status_filter: ""/"all"/"open"/"done"/"ignored", limit <= 0 for all */
+void tickets_json(char **o, size_t *ol, size_t *oc, const char *status_filter, int limit);
 /* app_apps.c: one line typed in (field_screen), DONE called with it on Save */
 void apps_field(const char *title, const char *hint, const char *text, void (*done)(const char *));
 void apps_note_field(const char *title, const char *hint, const char *text, void (*done)(const char *));   /* (the same, for words: suggestions) */

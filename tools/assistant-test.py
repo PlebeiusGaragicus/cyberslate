@@ -98,9 +98,12 @@ except ValueError:
     core_ok = True
 check("me.md protected from archiving", core_ok)
 
-# Verify show_note was removed from Assistant tools
+# Verify show_note was removed and ticket tools are strictly read/create only
 tnames = [t["name"] for t in prompts.tool_specs(voice=True)]
 check("show_note tool removed (no markdown viewer popups)", "show_note" not in tnames and "show_visual" in tnames)
+check("ticket tools are read_tickets + create_ticket only (no edit/delete)",
+      "read_tickets" in tnames and "create_ticket" in tnames
+      and not any(k in tnames for k in ("edit_ticket", "update_ticket", "delete_ticket", "close_ticket")))
 
 # Verify real git fsck & git log on the pure-Python .git repository + accurate local tz
 fsck = subprocess.run(["git", "-C", cab_dir, "fsck", "--full", "--strict"], capture_output=True, text=True)
@@ -227,11 +230,18 @@ os.makedirs(os.path.join(seed, "calendar", "feeds"), exist_ok=True)
 open(os.path.join(seed, "calendar", ".pyapp"), "w").close()
 with open(os.path.join(seed, "calendar", "todo.jsonl"), "w") as f:
     f.write(json.dumps({"uid": "AABBCC112233", "title": "Buy milk", "priority": "soon", "due": "2026-12-15"}) + "\n")
+os.makedirs(os.path.join(seed, "vibecode"), exist_ok=True)
+with open(os.path.join(seed, "vibecode", ".last"), "w") as f:
+    f.write("42\n")
+with open(os.path.join(seed, "vibecode", "T-20261214-100000.txt"), "w") as f:
+    f.write("number: 41\ncreated: 2026-12-14 10:00 PST\nfrom: chat\nstatus: open\n\nExisting open ticket\n")
+with open(os.path.join(seed, "vibecode", "T-20261214-110000.txt"), "w") as f:
+    f.write("number: 42\ncreated: 2026-12-14 11:00 PST\nfrom: settings\nstatus: done\n\nExisting done ticket\n")
 
 sec = os.path.join(tmp, "secrets")
 os.makedirs(os.path.join(sec, "grants"), exist_ok=True)
 with open(os.path.join(sec, "grants", "assistant"), "w") as f:
-    f.write("keys=llm.env:API_KEY\nhost=api.abvstudio.net\nreads=calendar\nlocal=1\n")
+    f.write("keys=llm.env:API_KEY\nhost=api.abvstudio.net\nreads=calendar\nlocal=1\ntickets=1\n")
 with open(os.path.join(sec, "llm.env"), "w") as f:
     f.write("API_URL=http://127.0.0.1:9/v1/chat/completions\nAPI_KEY=fake\nMODEL=default\n")
 
@@ -300,6 +310,8 @@ else:
         v2 = 'root = Card([Text("Batch Scaling", "heading"), Table(["Size", "Turkey"], [["Home", "1.5 lb"], ["Station", "2.25 lb"]])])'
         for ln in sys.stdin:
             ln = ln.strip()
+            with open(log_p, "a") as lf:
+                lf.write("RES " + ln + "\n")
             if ln.startswith("result a1 "):
                 say("tool a2 show_visual " + json.dumps({"title": "Chili Macros", "view": v1}))
             elif ln.startswith("result a2 "):
@@ -307,6 +319,14 @@ else:
             elif ln.startswith("result a3 "):
                 say("tool a4 propose_todo " + json.dumps({"title": "Buy ground turkey", "due": "2026-12-15"}))
             elif ln.startswith("result a4 "):
+                say("tool a5 read_tickets " + json.dumps({"status": "all"}))
+            elif ln.startswith("result a5 "):
+                say("tool a6 create_ticket " + json.dumps({"title": "Add hold-lock to record button", "details": "Prevent cutouts while walking in rain."}))
+            elif ln.startswith("result a6 "):
+                say("tool a7 create_ticket " + json.dumps({"title": "Second same-second ticket"}))
+            elif ln.startswith("result a7 "):
+                say("tool a8 read_tickets " + json.dumps({"number": 43}))
+            elif ln.startswith("result a8 "):
                 break
             elif ln == "end":
                 say("ended")
@@ -394,6 +414,21 @@ try:
           any(t.get("role") == "saved" and "Turkey Chili" in t.get("text", "") for t in held_d.get("turns", [])))
     check("Visuals list stores both charts (never markdown notes)",
           len(held_d.get("visuals", [])) == 2 and held_d.get("active_vis") == 1)
+    bl_tk = open(butler_log).read()
+    check("read_tickets returns existing open and done tickets",
+          "#41 [open]" in bl_tk and "Existing open ticket" in bl_tk and "#42 [done]" in bl_tk, bl_tk[-600:])
+    check("create_ticket files #43 and #44 without same-second collision",
+          "Filed system Ticket #43" in bl_tk and "Filed system Ticket #44" in bl_tk, bl_tk[-600:])
+    check("read_tickets(number=43) returns full created ticket body",
+          "Prevent cutouts while walking in rain." in bl_tk and "from assistant" in bl_tk, bl_tk[-600:])
+    vdir = os.path.join(s.home, "vibecode")
+    tfiles = sorted(f for f in os.listdir(vdir) if f.startswith("T-") and f.endswith(".txt"))
+    last_val = open(os.path.join(vdir, ".last")).read().strip()
+    orig41 = open(os.path.join(vdir, "T-20261214-100000.txt")).read()
+    check("Ticket files created on disk (#43, #44), .last=44, existing #41 untouched",
+          len(tfiles) == 4 and last_val == "44" and "Existing open ticket" in orig41, f"{tfiles} last={last_val}")
+    check("Ticket created shows quiet inline badge in transcript",
+          any(t.get("role") == "saved" and "Ticket #43" in t.get("text", "") for t in held_d.get("turns", [])))
 
     # Tap Hide on Assistant Desk (y = HEADER_H(74)+10 = 84; bar_h=46 -> cy=90..124, cx=634..708)
     s.tap(670, 108, 0.8)
@@ -483,6 +518,36 @@ try:
         s2.shot(os.path.join(shot_dir, "assistant-text-fallback.png"))
 finally:
     s2.close()
+
+# 3E: Grant enforcement — without `tickets=1`, read_tickets and create_ticket are refused
+print("\n[5] Ticket grant enforcement (denied without tickets=1)")
+sec_denied = os.path.join(tmp, "secrets_denied")
+os.makedirs(os.path.join(sec_denied, "grants"), exist_ok=True)
+with open(os.path.join(sec_denied, "grants", "assistant"), "w") as f:
+    f.write("keys=llm.env:API_KEY\nhost=api.abvstudio.net\nreads=calendar\nlocal=1\n")
+with open(os.path.join(sec_denied, "llm.env"), "w") as f:
+    f.write("API_URL=http://127.0.0.1:9/v1/chat/completions\nAPI_KEY=fake\nMODEL=default\n")
+denied_log = os.path.join(tmp, "butler_denied.log")
+denied_sh = os.path.join(tmp, "butler_denied.sh")
+with open(denied_sh, "w") as f:
+    f.write(f'#!/bin/sh\nexec python3 -I "{butler_py}" "{denied_log}" "$@"\n')
+os.chmod(denied_sh, 0o755)
+env_denied = {
+    "KAPPS_HEADSET": "60 100 1 6",
+    "ROSSINI_CALL_CMD": denied_sh,
+    "KAPPS_WIFI_IF": "lo0",
+    "ROSSINI_SECRETS": sec_denied,
+}
+s3 = drive.Slate("assistant", host=host, env=env_denied, seed=seed)
+try:
+    time.sleep(2.0)
+    dlog = open(denied_log).read() if os.path.isfile(denied_log) else ""
+    tfiles_d = [f for f in os.listdir(os.path.join(s3.home, "vibecode")) if f.startswith("T-") and f.endswith(".txt")]
+    check("Without tickets=1 grant, tickets_read and ticket_create are refused",
+          "not permitted" in dlog and len(tfiles_d) == 2 and s3.logged("tickets_read refused") and s3.logged("ticket_create refused"),
+          f"files={len(tfiles_d)} log={dlog[-300:]}")
+finally:
+    s3.close()
 
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nResult: {ok_n} passed, {fail_n} failed")

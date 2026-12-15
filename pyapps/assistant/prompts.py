@@ -69,7 +69,14 @@ def system_prompt(cabinet: Cabinet, rad: RadicaleStore, schedule_hint: str = "",
         f"- **Assistant's own Calendar & To-do** (`read_assistant_calendar`, `log_activity`, `add_assistant_event`, "
         f"`add_assistant_todo`, `complete_assistant_todo`): This is YOUR separate working memory on their Radicale server "
         f"(never touches their personal calendars). Use it freely without asking permission to log user activity, track "
-        f"milestones, and keep your own reminders/follow-ups.\n",
+        f"milestones, and keep your own reminders/follow-ups.\n\n"
+        f"## System Tickets (Read & Create Only)\n"
+        f"- You have direct access to CyberSlate's real **Tickets** backlog (`read_tickets`, `create_ticket`).\n"
+        f"- Whenever the user mentions a CyberSlate bug, UI/UX annoyance, feature request, or a new tool/capability they "
+        f"want built for the device or for you, call `create_ticket` to file a real system ticket (do NOT bury device/app "
+        f"improvement tickets inside your personal to-do list). Check `read_tickets` when asked about tickets or to avoid "
+        f"filing an obvious duplicate.\n"
+        f"- Permissions are strictly read-all and create-new: you cannot edit or delete existing tickets.\n",
     ]
     if me_text:
         parts.append("## Core Profile (`me.md`)\n" + me_text[:2500])
@@ -316,6 +323,31 @@ def tool_specs(voice: bool = True) -> list[dict[str, Any]]:
                 "required": ["id"],
             },
         },
+        {
+            "name": "read_tickets",
+            "description": "Read CyberSlate system tickets (read-only). Filter by status ('open', 'done', 'ignored', or 'all'), search by keyword, or look up one ticket by number.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "status": {"type": "string", "description": "'open', 'done', 'ignored', or 'all' (default 'all' when number/query is set, else 'open')."},
+                    "number": {"type": "integer", "description": "Optional specific ticket number to read in full (e.g. 276)."},
+                    "query": {"type": "string", "description": "Optional case-insensitive keyword filter across ticket text."},
+                    "limit": {"type": "integer", "description": "Max tickets to return (default 30)."},
+                },
+            },
+        },
+        {
+            "name": "create_ticket",
+            "description": "File a new open CyberSlate system ticket for a bug, UI/UX improvement, feature request, or new capability/tool (never edits or deletes existing tickets).",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "description": "Short 1-line summary (shown in the Tickets list)."},
+                    "details": {"type": "string", "description": "Optional full details, context, repro steps, or desired behavior."},
+                },
+                "required": ["title"],
+            },
+        },
     ]
     if voice:
         specs.append({
@@ -515,5 +547,75 @@ class ToolDispatcher:
                 return f"No Assistant to-do matched id {a.get('id', '')}."
             self.on_saved(f"Completed · {it['title'][:38]}")
             return f"Completed Assistant to-do: {it['title']}."
+
+        if name == "read_tickets":
+            num_arg = a.get("number")
+            want_num = int(num_arg) if isinstance(num_arg, (int, float)) and int(num_arg) > 0 else 0
+            query = str(a.get("query", "") or "").strip().lower()
+            raw_status = str(a.get("status", "") or "").strip().lower()
+            if want_num or query:
+                status = raw_status if raw_status in ("open", "done", "ignored", "all") else "all"
+            else:
+                status = raw_status if raw_status in ("open", "done", "ignored", "all") else "open"
+            lim = max(1, min(int(a.get("limit", 30) or 30), 100))
+            rows = self.app.tickets_read(status=status, limit=0)
+            if want_num:
+                hit = next((r for r in rows if int(r.get("number", 0)) == want_num), None)
+                if not hit:
+                    return f"Ticket #{want_num} not found."
+                shot_s = " · screenshot" if hit.get("screenshot") else ""
+                seen_s = " · synced" if hit.get("seen") else " · new"
+                return (
+                    f"Ticket #{hit.get('number')} ({hit.get('id', '')}) [{hit.get('status', 'open')}]"
+                    f" · {hit.get('created', '')} · from {hit.get('from', '')}{shot_s}{seen_s}\n\n"
+                    f"{hit.get('body', '')}"
+                )
+            if query:
+                rows = [
+                    r for r in rows
+                    if query in str(r.get("body", "")).lower()
+                    or query in str(r.get("from", "")).lower()
+                    or query in str(r.get("id", "")).lower()
+                    or query == str(r.get("number", ""))
+                ]
+            if not rows:
+                return f"No tickets matched (status={status}" + (f", query={query!r}" if query else "") + ")."
+            total = len(rows)
+            out = [f"System tickets ({status}, showing {min(total, lim)} of {total}, newest first):"]
+            for r in rows[:lim]:
+                body = str(r.get("body", "")).strip()
+                first = " ".join(body.splitlines()[0].split()) if body else "(no text)"
+                if len(first) > 180:
+                    first = first[:177] + "…"
+                extra = ""
+                if "\n" in body:
+                    rest = " ".join(body.splitlines()[1:]).strip()
+                    if rest:
+                        extra = " — " + (rest[:140] + "…" if len(rest) > 140 else rest)
+                shot_s = " [shot]" if r.get("screenshot") else ""
+                out.append(
+                    f"- #{r.get('number')} [{r.get('status', 'open')}] ({r.get('created', '')}, from {r.get('from', '')}){shot_s}: {first}{extra}"
+                )
+            return "\n".join(out)
+
+        if name == "create_ticket":
+            title = str(a.get("title", "") or "").strip()
+            details = str(a.get("details", "") or "").strip()
+            fallback = str(a.get("text", "") or "").strip()
+            if not title and fallback:
+                lines = [ln.strip() for ln in fallback.splitlines() if ln.strip()]
+                title = lines[0] if lines else fallback
+                details = "\n".join(lines[1:]) if len(lines) > 1 else ""
+            if not title:
+                return "Error: title is required to create a ticket."
+            body = f"{title}\n\n{details}" if details else title
+            res = self.app.ticket_create(body)
+            if not res or res.get("error") or not res.get("number"):
+                return f"Could not create ticket: {(res or {}).get('error', 'unknown error')}"
+            num = int(res["number"])
+            tid = str(res.get("id", ""))
+            short = title[:36] + ("…" if len(title) > 36 else "")
+            self.on_saved(f"Ticket #{num} · {short}")
+            return f"Filed system Ticket #{num} ({tid}): {title}"
 
         return f"Unknown tool: {name}"

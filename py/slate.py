@@ -120,6 +120,25 @@ class Shrunk(TypedDict):
     bytes: int                             # the written file's size
 
 
+class TicketInfo(TypedDict):
+    """One system ticket returned by App.tickets_read (read-only)."""
+    number: int
+    id: str
+    status: Literal["open", "done", "ignored"]
+    created: str
+    from_: NotRequired[str]                # JSON wire key is "from"
+    screenshot: int
+    seen: int
+    body: str
+
+
+class TicketResult(TypedDict, total=False):
+    """Result of App.ticket_create: {"number": N, "id": "T-..."} or {"error": "..."}."""
+    number: int
+    id: str
+    error: str
+
+
 class Spoken(TypedDict):
     """A sentence of a recording as App.transcribe(times=True) heard it: when it was said, and each word's time."""
     text: str                              # the sentence's words, as written
@@ -1066,6 +1085,21 @@ class App:
         Returns the relative path inside app.data (e.g. 'imports/book.epub'), or '' on failure."""
         v = self._ask("import_book", [[str(rel)]])[0]
         return str(v) if isinstance(v, str) else ""
+
+    def tickets_read(self, status: str = "all", limit: int = 0) -> list[dict[str, Any]]:
+        """Read system tickets (requires root grant `tickets=1`; read-only, newest first).
+        STATUS is 'open', 'done', 'ignored', or 'all'; LIMIT <= 0 returns all matching tickets.
+        Raises PermissionError if the app lacks the tickets grant."""
+        v = self._ask("tickets_read", [[str(status or "all"), int(limit or 0)]])[0]
+        if isinstance(v, dict) and v.get("error"):
+            raise PermissionError(str(v["error"]))
+        return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+
+    def ticket_create(self, text: str) -> TicketResult:
+        """Create a new open system ticket (requires root grant `tickets=1`; never edits or deletes existing tickets).
+        Returns {"number": N, "id": "T-..."} on success or {"error": "..."} on failure."""
+        v = self._ask("ticket_create", [[str(text or "")]])[0]
+        return v if isinstance(v, dict) else {"error": "invalid response"}
 
     def timepick(self, minutes: int, title: str = "", id: str = "") -> None:
         """A time of day over the screen (hours, AM/PM, five minutes), opened at MINUTES past midnight; if Done is
