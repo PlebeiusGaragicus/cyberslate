@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tools/academy-test.py — The Academy driven by taps on the Mac (rossini-host; no voice there, so it plays silent,
 step by step via ›):
-  Bookshelf Home -> tap book cover -> SeriesScreen (More and back; Answer aloud and back to Pause and think) -> tap Lesson 01
+  Bookshelf Home -> tap book cover -> SeriesScreen (Answer aloud and back to Pause and think) -> tap Lesson 01
   -> LessonOverview (contents) -> Begin lesson -> Lesson player:
     - open & close Agent TTS voice/speed dropdown
     - tap Type (raised hand) -> Teacher -> Back to lesson
@@ -38,12 +38,10 @@ ART = _SHELF_ARTS[1] if (HAS_OVERVIEW and len(_SHELF_ARTS) > 1) else _SHELF_ARTS
 
 # Coordinates in 758x1024 design space
 BOOK0 = (190, 310)         # First book cover on Home bookshelf (below 2-button action row)
-ED_MORE = (550, 123)       # More: the editions the book could have, on SeriesScreen (y=100..146)
-ED_COURSE = (200, 123)     # Course edition tab on SeriesScreen
-MODE_MASTERY = (620, 178)  # Answer aloud, in SeriesScreen's engagement pill (y=156..200)
-MODE_UNDER = (380, 178)    # Pause and think
-LESSON0 = (380, 320)       # First lesson card on SeriesScreen (y=242..402)
-LESSON1 = (380, 490)       # Second lesson card on SeriesScreen (y=414..574)
+MODE_MASTERY = (620, 122)  # Answer aloud, in SeriesScreen's engagement pill (y=100..144; a course has no size strip over it)
+MODE_UNDER = (380, 122)    # Pause and think
+LESSON0 = (380, 264)       # First lesson card on SeriesScreen (y=186..346)
+LESSON1 = (380, 434)       # Second lesson card on SeriesScreen (y=358..518)
 BEGIN = (260, 965)         # Begin lesson button on LessonOverview
 BACK = (40, 44)            # Header ‹ Back
 TTS_PILL = (136, 44)       # Left-aligned header Agent TTS dropdown pill (x=84..188)
@@ -63,11 +61,6 @@ def main():
     try:
         # 1. Bookshelf Home -> SeriesScreen
         s.tap(*BOOK0)
-        # 2. More (what else the book could have) and back to its Course
-        s.tap(*ED_MORE)
-        if not s.logged("series: edition more"): fails.append("the More tab didn't open")
-        s.tap(*ED_COURSE)
-        if not s.logged("series: edition course"): fails.append("edition switch to course failed")
         # 3. Switch study mode to Mastery and back to Understand
         s.tap(*MODE_MASTERY)
         if not s.logged("series: mode mastery"): fails.append("mode switch to mastery failed")

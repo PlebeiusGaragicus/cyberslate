@@ -14,8 +14,8 @@ Screens:
                     or Ask Plato anything.
   BookPickScreen    Lists DRM-free .epub/.txt/.md files from app.device_books(); copies only the chosen file into
                     app.data/imports/ via app.import_book() without opening the mount jail.
-  StylePickScreen   What to make of the book: lessons at 1/8 or 1/4 of it (each with how long that comes to), a
-                    Course, or CliffNotes.
+  SizePickScreen    The sizes the book can be made at (the book in 30 minutes, 1/8 of it, 1/4 of it), each with how
+                    long it comes to; a size the shelf already has is opened, not made twice.
   BuildScreen       Shows live progress for a build (with auto-sync on Studio builds), pauses/resumes cleanly,
                     and displays the approved Course Blueprint with incremental Build Lesson N / Build all actions.
                     A lesson course is made whole without asking; its plan (each chapter's share and why) is shown
@@ -40,11 +40,11 @@ ACTIVE_STATUSES = ("uploading", "queued", "researching", "cards", "blueprint", "
 SAFE_ID = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 _URL_ORIGIN_RE = re.compile(r"^(https?)://([^/?#]+)")
 
-STYLE_COURSE = "course"
-STYLE_CLIFFNOTES = "cliffnotes"
-STYLE_LESSON = "lesson"               # lessonmaker.py's: a ratio of the book (meta["ratio"]: 8 or 4)
-VALID_STYLES = (STYLE_COURSE, STYLE_CLIFFNOTES, STYLE_LESSON)
-RATIOS = (8, 4)
+STYLE_COURSE = "course"               # bookmaker.py's Course: what Ask Plato makes of its research
+STYLE_LESSON = "lesson"               # lessonmaker.py's: what a book is made into, at a size (meta["ratio"])
+VALID_STYLES = (STYLE_COURSE, STYLE_LESSON)
+SIZES = (0, 8, 4)                     # a book's sizes as ratios: 0 the book in thirty minutes, then 1/8 and 1/4 of it
+SIZE_EDITION = {0: "quick", 8: "lesson8", 4: "lesson4"}
 
 
 def _bm():
@@ -57,19 +57,29 @@ def _lm():
     return _mod
 
 
+def ratio_of(m: dict) -> int:
+    """A lesson build's size (0, 8 or 4), from its meta or a Studio job."""
+    try: r = int(m.get("ratio") if m.get("ratio") is not None else 8)
+    except (TypeError, ValueError): r = 8
+    return r if r in SIZES else 8
+
+
 def edition_of(m: dict) -> str:
-    """A build's edition, as main.py names a book's (EDITIONS): "lesson8", "lesson4", "course", "cliffnotes"."""
-    st = str(m.get("style") or STYLE_COURSE)
-    if st != STYLE_LESSON: return st if st == STYLE_CLIFFNOTES else STYLE_COURSE
-    return "lesson4" if str(m.get("ratio") or 8) == "4" else "lesson8"
+    """A build's edition, as main.py names them (EDITIONS): "quick", "lesson8", "lesson4", "course"."""
+    if str(m.get("style") or STYLE_COURSE) != STYLE_LESSON: return STYLE_COURSE
+    return SIZE_EDITION[ratio_of(m)]
 
 
 def edition_style(ed: str) -> "tuple[str, int]":
-    return (STYLE_LESSON, int(ed[6:])) if ed.startswith("lesson") else (ed, 0)
+    for r, e in SIZE_EDITION.items():
+        if e == ed: return STYLE_LESSON, r
+    return ed, 0
 
 
 def style_label(style: str, ratio: int = 0) -> str:
-    return "Lessons at 1/%d" % (ratio or 8) if style == STYLE_LESSON else STYLE_LABEL.get(style, style)
+    """What a build makes, as a few words: "The book in 30 minutes", "1/8 of the book", "A course"."""
+    if style != STYLE_LESSON: return "A course"
+    return "The book in 30 minutes" if ratio == 0 else "1/%d of the book" % ratio
 
 
 def _url_quote(s: str) -> str:
@@ -93,9 +103,7 @@ def slug(s: str, n: int = 40) -> str:
 HOT_PICK_BOOK = 10
 HOT_LOCALSEND = 11
 HOT_ASK_PLATO = 12
-HOT_STYLE_COURSE = 14
-HOT_STYLE_CLIFF = 15
-HOT_RATIO0 = 16                       # 16, 17: lessons at RATIOS[0], RATIOS[1]
+HOT_SIZE0 = 16                        # SizePickScreen: 16.. one per size offered
 HOT_BUILD_ONE = 20
 HOT_BUILD_ALL = 21
 HOT_PAUSE_RUN = 22
@@ -108,11 +116,6 @@ HOT_REPIN = 28                        # BuildScreen: make a lesson course again 
 HOT_BOOK0 = 100
 HOT_PIN0 = 200                        # BuildScreen: 200 + 2 × row: less of this chapter; + 1: more
 
-STYLE_LABEL = {STYLE_COURSE: "Academy Course", STYLE_CLIFFNOTES: "CliffNotes", STYLE_LESSON: "Lessons"}
-STYLE_DESC = {
-    STYLE_COURSE: "Guided lessons · briefings, active checks & oral exams",
-    STYLE_CLIFFNOTES: "Fast chapter-by-chapter 60/40 distillation from the text",
-}
 
 
 def norm_book_key(title: str) -> str:
@@ -260,7 +263,7 @@ class BuildManager:
         return [m for m in self.all_builds() if m.get("status") != "done"]
 
     def find_active_build(self, title: str, style: str) -> "dict | None":
-        """The unfinished build of book TITLE's edition STYLE ("lesson8", "lesson4", "course", "cliffnotes")."""
+        """The unfinished build of book TITLE's edition STYLE ("quick", "lesson8", "lesson4", "course")."""
         key = norm_book_key(title)
         for m in self.list_builds():
             if edition_of(m) != style: continue
@@ -291,8 +294,9 @@ class BuildManager:
         return None
 
     def start_edition(self, shelf: dict, edition: str, on_open=None) -> "tuple[str, str]":
-        """Make another edition of a book on the shelf (EDITION: "lesson8", "lesson4", "course", "cliffnotes")."""
+        """Make a book on the shelf at another size (EDITION: "quick", "lesson8", "lesson4")."""
         style, ratio = edition_style(edition)
+        if style != STYLE_LESSON: return "", "A book is made at a size"
         title = str(shelf.get("title") or "").strip()
         if hasattr(self.app, "clear_deleted_for_book"):
             self.app.clear_deleted_for_book(title)
@@ -306,8 +310,7 @@ class BuildManager:
         rem = self.find_remote_for_book(title, src_file) if base else None
         if base and rem and rem.get("remote_id"):
             jid = rem["remote_id"]
-            payload = {"style": style, "short": title, "auto_build": "all" if style == STYLE_LESSON else "0"}
-            if ratio: payload["ratio"] = ratio
+            payload = {"style": style, "short": title, "auto_build": "all", "ratio": ratio}
 
             def got(r):
                 if r.ok:
@@ -322,14 +325,11 @@ class BuildManager:
                     self._notify()
                     if on_open: on_open("srv-" + njid)
                     return
-                if style == STYLE_LESSON and getattr(r, "status", 0) == 400:   # (a Studio that doesn't make lessons yet)
-                    self.app.toast("The Studio can't make lessons yet")
-                    return
                 self.app.toast(_http_err(r))
 
             self.app.https("%s/jobs/%s/edition" % (base, _url_quote(jid)), got,
                            method="POST", body=payload, auth="keys", timeout=30)
-            self.app.toast("Starting %s on Studio…" % style_label(style, ratio))
+            self.app.toast("Making %s on the Studio…" % style_label(style, ratio)[0].lower() + style_label(style, ratio)[1:])
             return "pending", ""
 
         # 2. Fall back to local imported file if present
@@ -370,7 +370,7 @@ class BuildManager:
             "cover_ext": cov_ext,
             "kind": str(j.get("kind") or "book"),
             "style": str(j.get("style") or STYLE_COURSE),
-            "ratio": int(j.get("ratio") or 0),
+            "ratio": ratio_of(j) if j.get("style") == STYLE_LESSON else 0,
             "pins": dict(j.get("pins") or {}) if isinstance(j.get("pins"), dict) else {},
             "mode": str(j.get("mode") or "understand"),
             "status": str(j.get("status") or "queued"),
@@ -531,8 +531,8 @@ class BuildManager:
             self.last_sync_err = ""
             live_slugs = set()
             changed = False
-            for j in jobs:
-                if isinstance(j, dict) and j.get("id"):
+            for j in jobs:   # (a job of a kind the slate does not make is not shown: its shadow goes with the stale ones)
+                if isinstance(j, dict) and j.get("id") and str(j.get("style") or STYLE_COURSE) in VALID_STYLES:
                     live_slugs.add("srv-" + str(j["id"]))
                     if self._apply_remote_job(j, base):
                         changed = True
@@ -608,7 +608,7 @@ class BuildManager:
         if hasattr(self.app, "clear_deleted_for_book"):
             self.app.clear_deleted_for_book(short or book.get("title") or title)
         st = style if style in VALID_STYLES else STYLE_COURSE
-        rt = (ratio if ratio in RATIOS else RATIOS[0]) if st == STYLE_LESSON else 0
+        rt = (ratio if ratio in SIZES else 8) if st == STYLE_LESSON else 0
         base = self.remote_base()
         if base:
             return self._start_remote_upload(base, src_path, book, kind=kind, mode=mode, style=st, short=short,
@@ -672,7 +672,7 @@ class BuildManager:
             "model": self.app.settings.model or "",
             # (a lesson course is made whole: its plan is shown, not waited on)
             "auto_build": "all" if meta.get("style") == STYLE_LESSON else ("1" if meta.get("auto_build_first") else "0"),
-            "ratio": str(meta.get("ratio") or ""),
+            "ratio": str(ratio_of(meta)) if meta.get("style") == STYLE_LESSON else "",
         })
         url = "%s/jobs?%s" % (base, qs)
 
@@ -703,12 +703,11 @@ class BuildManager:
                 self._notify()
                 return
 
-            no_lessons = meta.get("style") == STYLE_LESSON and getattr(r, "status", 0) == 400   # (a Studio that doesn't make lessons yet)
-            if self._is_unsupported_resp(r) or no_lessons:
+            if self._is_unsupported_resp(r):
                 # Server doesn't have /academy or no Studio grant -> seamless local on-device fallback
                 import shutil
                 bm = _bm()
-                if not no_lessons: self.remote_supported = False
+                self.remote_supported = False
                 src = meta.get("source_path") or ""
                 try: shutil.rmtree(self.bdir(up_slug))
                 except OSError: pass
@@ -719,7 +718,7 @@ class BuildManager:
                     loc_slug, err = self._start_local_source(
                         src, book, kind=meta.get("kind", "book"), mode=meta.get("mode", "understand"),
                         style=meta.get("style", STYLE_COURSE), short=meta.get("short", ""),
-                        auto_build_first=bool(meta.get("auto_build_first")), ratio=int(meta.get("ratio") or 0),
+                        auto_build_first=bool(meta.get("auto_build_first")), ratio=ratio_of(meta),
                     )
                     if loc_slug:
                         self._retarget_build_screen(up_slug, loc_slug)
@@ -741,7 +740,7 @@ class BuildManager:
         bm = _bm()
         index = bm.BookIndex(book)
         base_slug = slug(short or book["title"], 24)
-        slug_id = ("%s-cn" % base_slug) if style == STYLE_CLIFFNOTES else ("%s-l%d" % (base_slug, ratio)) if style == STYLE_LESSON else base_slug
+        slug_id = ("%s-%s" % (base_slug, "l%d" % ratio if ratio else "q30")) if style == STYLE_LESSON else base_slug
         cov_path = bm.extract_epub_cover(src_path, os.path.join(self.app.data, "covers"), base_slug)
         meta = {
             "slug": slug_id,
@@ -757,9 +756,9 @@ class BuildManager:
             "ratio": ratio,
             "pins": {},
             "mode": mode,
-            "status": "plan_ready" if style == STYLE_CLIFFNOTES else "cards",
+            "status": "cards",
             "total_cards": len(index.chunks),
-            "done_cards": len(index.chunks) if style == STYLE_CLIFFNOTES else 0,
+            "done_cards": 0,
             "total_units": 0,
             "done_units": [],
             "overview_done": False,
@@ -1017,9 +1016,8 @@ class BuildManager:
 
         bm = _bm()
         style = str(m.get("style") or STYLE_COURSE)
-        is_cn = (style == STYLE_CLIFFNOTES)
         is_lesson = (style == STYLE_LESSON)
-        item_word = "chapter" if is_cn else "lesson"
+        item_word = "lesson"
         model = self.app.settings.model or ""
         kw = dict(
             rounds=2, reviews=1,
@@ -1029,7 +1027,7 @@ class BuildManager:
             model=model or "default",
         )
         if is_lesson:
-            job = _lm().LessonJob(book, index, ratio=int(m.get("ratio") or 8), pins=m.get("pins") or {},
+            job = _lm().LessonJob(book, index, ratio=ratio_of(m), pins=m.get("pins") or {},
                                   short=str(m.get("short") or ""), **kw)
         else:
             job = bm.CompilerJob(book, index, **kw)
@@ -1074,9 +1072,6 @@ class BuildManager:
             self.save_stage(slug_id, "blueprint", bp)
             if not m.get("target_units"):   # (made whole: the plan is shown, not waited on)
                 m["target_units"] = list(range(len(bp["units"])))
-        elif is_cn:
-            bp = job.cliffnotes_blueprint(short_override=str(m.get("short") or ""))
-            m["done_cards"], m["total_cards"] = len(index.chunks), len(index.chunks)
         else:
             # Stage 1: Check which Reading Cards remain
             missing_cid = ""
@@ -1114,19 +1109,18 @@ class BuildManager:
         targets = m.get("target_units") or []
         if not targets:
             m["status"] = "plan_ready"
-            m["note"] = "%s plan ready (%d %ss) — tap to approve" % (
-                "CliffNotes" if is_cn else "Course", len(bp["units"]), item_word
-            )   # (never a lesson course: its targets are every unit)
+            m["note"] = "Course plan ready (%d lessons) — tap to approve" % len(bp["units"])   # (never a book's lessons: their targets are every unit)
             m["updated"] = time.time()
             self.active_slug = ""
             self.save_meta(slug_id, m); self._notify()
             return
 
-        # Unit 00: Book Overview (built automatically before substantive units)
+        # Unit 00: Book Overview (built automatically before substantive units; the thirty minutes has none, nor a review)
         art_dir = os.path.join(self.app.data, "artifacts")
         os.makedirs(art_dir, exist_ok=True)
+        framed = not is_lesson or _lm().has_overview(bp)
         ov_mark = self.load_stage(slug_id, "unit-00/artifact_id")
-        ov_done = bool(ov_mark and os.path.exists(os.path.join(art_dir, ov_mark["id"] + ".json")))
+        ov_done = not framed or bool(ov_mark and os.path.exists(os.path.join(art_dir, ov_mark["id"] + ".json")))
         m["overview_done"] = ov_done
         if not ov_done:
             m["status"] = "building"
@@ -1142,9 +1136,7 @@ class BuildManager:
                 self._save_local_art(slug_id, m, art, "unit-00/artifact_id")
                 self._run_next(gen, slug_id, book, index)
 
-            if is_lesson: ov_gen = job.compile_overview(bp, cast)
-            else: ov_gen = job.compile_cliffnotes_overview(bp) if is_cn else job.compile_overview(bp)
-            self._drive(gen, slug_id, ov_gen, on_ov)
+            self._drive(gen, slug_id, job.compile_overview(bp, cast) if is_lesson else job.compile_overview(bp), on_ov)
             return
 
         # Substantive Units 1..N
@@ -1160,7 +1152,7 @@ class BuildManager:
                 break
         m["done_units"] = done_list
 
-        if next_k is None and is_lesson and len(done_list) >= len(bp["units"]):
+        if next_k is None and is_lesson and framed and len(done_list) >= len(bp["units"]):
             # The last unit: every lesson's bottom lines (no model is asked: the briefs are kept)
             rv_mark = self.load_stage(slug_id, "unit-review/artifact_id")
             if not (rv_mark and os.path.exists(os.path.join(art_dir, rv_mark["id"] + ".json"))):
@@ -1198,9 +1190,7 @@ class BuildManager:
             self._save_local_art(slug_id, m, art, "unit-%02d/artifact_id" % (next_k + 1))
             self._run_next(gen, slug_id, book, index)
 
-        if is_lesson: u_gen = job.compile_lesson(bp, next_k, cards, cast)
-        else: u_gen = job.compile_cliffnotes_unit(bp, next_k) if is_cn else job.compile_unit(bp, next_k, cards)
-        self._drive(gen, slug_id, u_gen, on_unit)
+        self._drive(gen, slug_id, job.compile_lesson(bp, next_k, cards, cast) if is_lesson else job.compile_unit(bp, next_k, cards), on_unit)
 
     def _after_step(self, gen: int, slug_id: str, book: Any, index: Any, ok: bool, label: str) -> None:
         if gen != self._gen: return
@@ -1268,38 +1258,14 @@ class BuildManager:
 
 # ---- UI: '+' Add Screen, Kindle Book Picker, and Live Build / Blueprint Approval Screen ----
 
-def _draw_style_bar(d: Draw, y: float, style: str) -> float:
-    """2-segment build style selector (Academy Course | CliffNotes) with 1-line description. Returns next Y."""
-    sh = 48.0
-    sw = W / 2.0
-    d.round_frame(MARGIN, y, W, sh, 24, 2.5, BLACK)
-    for i, (st, hot) in enumerate(((STYLE_COURSE, HOT_STYLE_COURSE), (STYLE_CLIFFNOTES, HOT_STYLE_CLIFF))):
-        sx = MARGIN + i * sw
-        active = (style == st)
-        if active:
-            d.round_rect(sx + 3, y + 3, sw - 6, sh - 6, 21, BLACK)
-        elif i > 0:
-            d.line(sx, y + 10, sx, y + sh - 10, 1.5, LIGHT)
-        d.text_box(SEMI if active else SANS, 10, sx, y, sw, sh, CENTRE, WHITE if active else BLACK, STYLE_LABEL[st])
-        d.hot_shape(hot, sx, y - 6, sw, sh + 12, sx + 3, y + 3, sw - 6, sh - 6, 21)
-    y += sh + 6.0
-    d.text_box(SANS, 8.5, MARGIN, y, W, 24, CENTRE, DARK, STYLE_DESC.get(style, ""))
-    return y + 32.0
-
-
 class AddScreen(kit.KitScreen):
     """Combined add menu (`academy:add`): build from a Kindle book, send from phone, or Ask Plato anything."""
     name = "academy_add"
-
-    def __init__(self, app, style: str = STYLE_COURSE) -> None:
-        super().__init__(app)
-        self.style = style if style in VALID_STYLES else STYLE_COURSE
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
         d.header("Add to Academy")
         y = HEADER_H + 18
-        y = _draw_style_bar(d, y, self.style)
         n_later = len(getattr(self.app, "later", None) or [])
         ask_desc = (
             ("Saved for later: %d question%s · " % (n_later, "" if n_later == 1 else "s") if n_later else "")
@@ -1307,7 +1273,7 @@ class AddScreen(kit.KitScreen):
         )
         cards = [
             (HOT_PICK_BOOK, "Build from a Kindle book",
-             "Pick any DRM-free EPUB, Markdown, or text file on your CyberSlate and compile it as %s." % STYLE_LABEL[self.style]),
+             "Pick any DRM-free EPUB, Markdown, or text file on your CyberSlate, then how much of it you want: thirty minutes, an eighth, or a quarter."),
             (HOT_LOCALSEND, "Send a book from your phone",
              "Send an EPUB over Wi-Fi with LocalSend. It is also added to your CyberSlate library for Read Along."),
             (HOT_ASK_PLATO, "Ask Plato anything", ask_desc),
@@ -1322,12 +1288,8 @@ class AddScreen(kit.KitScreen):
             y += h + 20
 
     def tap(self, hot: int, e: Ev) -> None:
-        if hot == HOT_STYLE_COURSE:
-            self.style = STYLE_COURSE; self.app.redraw(RD_FAST); return
-        if hot == HOT_STYLE_CLIFF:
-            self.style = STYLE_CLIFFNOTES; self.app.redraw(RD_FAST); return
         if hot == HOT_PICK_BOOK:
-            self.app.push(BookPickScreen, self.style); return
+            self.app.push(BookPickScreen); return
         if hot == HOT_LOCALSEND:
             self.app.localsend(kinds=["book"], max_files=1); return
         if hot == HOT_ASK_PLATO:
@@ -1357,17 +1319,23 @@ class AddScreen(kit.KitScreen):
             with open(dst, "w", encoding="utf-8") as f: f.write("\n\n".join(texts))
             src = dst
         if src:
-            slug, err = self.app.builder.start_source(src, style=self.style)
-            if err: self.app.toast(err)
-            else:
-                self.app.pop()
-                self.app.push(BuildScreen, slug)
+            try: book = _bm().read_source(src)
+            except _bm().NotABook as err:
+                self.app.toast(str(err)); return
+            self.app.push(SizePickScreen, src, book)
 
 
-class StylePickScreen(kit.KitScreen):
-    """After a book is picked or received: what to make of it. Lessons at a ratio of the book (1/8 or 1/4, each
-    with how long that comes to), or one of the two older kinds, a Course or CliffNotes."""
-    name = "academy_pick_style"
+SIZE_WHAT = {
+    0: ("The whole book, quickly", "The bottom lines, then the argument in the author's order. Only listened to, with a spoken check at the end if you like."),
+    8: ("An eighth of the book", "Lessons of about fifteen minutes, the time spent where the book hangs. Listen, pause and think, or answer aloud."),
+    4: ("A quarter of the book", "The same lessons with twice the room: more of the author's examples and reasoning."),
+}
+
+
+class SizePickScreen(kit.KitScreen):
+    """After a book is picked or received: the sizes it can be made at, each with how long it comes to. A size the
+    shelf already has says so and opens; one being made shows its build."""
+    name = "academy_pick_size"
 
     def __init__(self, app, src_path: str, book: Any) -> None:
         super().__init__(app)
@@ -1375,90 +1343,102 @@ class StylePickScreen(kit.KitScreen):
         self.book = book
         try: self.est = _lm().estimate(book)
         except Exception: self.est = {}
+        self.sizes = [r for r in SIZES if r in self.est] or [8, 4]
+        self.short = _bm()._clean_short_title(book.get("title") or "")
+
+    def shelf(self) -> "dict | None":
+        keys = {norm_book_key(self.short), norm_book_key(self.book.get("title") or "")} - {""}
+        return next((x for x in self.app.shelves() if x.get("norm_key") in keys), None)
+
+    def state_of(self, ratio: int) -> "tuple[str, Any]":
+        """("have", shelf) | ("making", build) | ("", None) for the book at this size."""
+        ed = SIZE_EDITION[ratio]
+        sh = self.shelf()
+        if sh and (sh.get("by_style") or {}).get(ed): return "have", sh
+        b = self.app.builder.find_active_build(self.short, ed) or self.app.builder.find_active_build(self.book.get("title") or "", ed)
+        return ("making", b) if b else ("", None)
 
     def draw(self, d: Draw) -> None:
+        lm = _lm()
         d.clear(WHITE)
-        d.header("Choose what to make")
+        d.header("Choose a size")
         y = HEADER_H + 18
-        # Selected book summary strip
+        # The book
         d.round_rect(MARGIN, y, W, 104, 20, PALE)
         d.round_frame(MARGIN, y, W, 104, 20, 1.8, GRAY)
         d.text_box(BOLD, 12.5, MARGIN + 22, y + 14, W - 44, 38, LEFT, BLACK, self.book.get("title") or "Untitled")
-        nch = len(self.book.get("chapters") or [])
         wc = sum(len((c.get("text") or "").split()) for c in (self.book.get("chapters") or []))
         meta = " · ".join(x for x in [
             self.book.get("by") or "",
             "~%dk words" % max(1, round(wc / 1000)) if wc >= 1000 else ("%d words" % wc if wc else ""),
-            "about %s read aloud" % _lm().minutes_label(max(1, round(wc / 175))) if wc >= 1000 else "",
+            "about %s read aloud" % lm.minutes_label(max(1, round(wc / 175))) if wc >= 1000 else "",
         ] if x)
         d.text_box(SANS, 8.8, MARGIN + 22, y + 58, W - 44, 24, LEFT, DARK, meta or self.book.get("file", ""))
         y += 122
 
-        # Lessons: one card, a button for each ratio with what it comes to
-        lh = 320.0
-        d.round_rect(MARGIN, y, W, lh, 24, WHITE)
-        d.round_frame(MARGIN, y, W, lh, 24, 3, BLACK)
-        d.text_box(BOLD, 14.5, MARGIN + 26, y + 20, W - 52, 42, LEFT, BLACK, "Lessons")
-        d.text_wrap(SANS, 9.6, MARGIN + 26, y + 66, W - 52, 2, 0, LEFT, DARK,
-                    "The bottom lines first, then the book in the author's order. Pick how much of it to keep.")
-        bw = (W - 52 - 16) / 2.0
-        for k, r in enumerate(RATIOS):
-            bx, by, bh = MARGIN + 26 + k * (bw + 16), y + 170, 128.0
+        ch = 208.0 if len(self.sizes) >= 3 else 236.0
+        for k, r in enumerate(self.sizes):
             e = self.est.get(r) or {}
-            d.round_rect(bx, by, bw, bh, 20, BLACK if k == 0 else WHITE)
-            d.round_frame(bx, by, bw, bh, 20, 3, BLACK)
-            fg, sub = (WHITE, LIGHT) if k == 0 else (BLACK, DARK)
-            d.text_box(BOLD, 16, bx, by + 12, bw, 46, CENTRE, fg, "1/%d" % r)
-            if e:
-                d.text_box(SEMI, 9.2, bx, by + 60, bw, 28, CENTRE, fg, "about %s" % _lm().minutes_label(e["minutes"]))
-                d.text_box(SANS, 8.6, bx, by + 90, bw, 24, CENTRE, sub, "%d lesson%s" % (e["lessons"], "" if e["lessons"] == 1 else "s"))
-            d.hot_shape(HOT_RATIO0 + k, bx, by, bw, bh, bx, by, bw, bh, 20)
-        y += lh + 16
-
-        choices = [
-            (HOT_STYLE_COURSE, "A Course", "Objectives planned first, briefings, Thinking Pauses and Oral Exams."),
-            (HOT_STYLE_CLIFF, "CliffNotes", "Chapter by chapter with key passages, played straight through."),
-        ]
-        for hot, title, desc in choices:
-            ch = 134.0
-            d.round_rect(MARGIN, y, W, ch, 22, WHITE)
-            d.round_frame(MARGIN, y, W, ch, 22, 2.5, BLACK)
-            d.text_box(BOLD, 12, MARGIN + 26, y + 12, W - 80, 36, LEFT, BLACK, title)
-            d.text_box(BOLD, 14, DW - MARGIN - 54, y, 32, ch, RIGHT, BLACK, "›")
-            d.text_wrap(SANS, 9.0, MARGIN + 26, y + 52, W - 90, 2, 0, LEFT, DARK, desc)
-            d.hot_shape(hot, MARGIN, y, W, ch, MARGIN, y, W, ch, 22)
+            st, _ = self.state_of(r)
+            title, desc = SIZE_WHAT[r]
+            d.round_rect(MARGIN, y, W, ch, 24, WHITE)
+            d.round_frame(MARGIN, y, W, ch, 24, 3, BLACK)
+            # A tile with the size, then what it comes to
+            tw = 138.0
+            d.round_rect(MARGIN + 18, y + 18, tw, ch - 36, 18, BLACK)
+            d.text_box(BOLD, 17, MARGIN + 18, y + 18, tw, ch - 36 - (30 if r else 0), CENTRE, WHITE, "30" if r == 0 else "1/%d" % r)
+            d.text_box(SEMI, 8.5, MARGIN + 18, y + ch - 78, tw, 26, CENTRE, LIGHT, "minutes" if r == 0 else "of the book")
+            tx = MARGIN + 18 + tw + 20
+            cta = "Open ›" if st == "have" else "View ›" if st == "making" else "Make ›"
+            cw = self.app.text_w(BOLD, 9.5, cta) + 34.0
+            d.text_box(BOLD, 12.2, tx, y + 18, DW - MARGIN - tx - cw - 30, 36, LEFT, BLACK, title)
+            if st:
+                d.round_frame(DW - MARGIN - 20 - cw, y + 16, cw, 42, 21, 2, BLACK)
+                d.text_box(BOLD, 9.5, DW - MARGIN - 20 - cw, y + 16, cw, 42, CENTRE, BLACK, cta)
+            else:
+                d.round_rect(DW - MARGIN - 20 - cw, y + 16, cw, 42, 21, BLACK)
+                d.text_box(BOLD, 9.5, DW - MARGIN - 20 - cw, y + 16, cw, 42, CENTRE, WHITE, cta)
+            if st == "have": sub = "Already on your shelf"
+            elif st == "making": sub = "Being made now"
+            elif e: sub = "About %s" % lm.minutes_label(e["minutes"]) + ("" if r == 0 else " · %d lesson%s" % (e["lessons"], "" if e["lessons"] == 1 else "s"))
+            else: sub = ""
+            d.text_box(SEMI, 9.4, tx, y + 62, DW - MARGIN - tx - 20, 28, LEFT, BLACK, sub)
+            d.text_wrap(SANS, 8.8, tx, y + 96, DW - MARGIN - tx - 22, 4, 0, LEFT, DARK, desc)
+            d.hot_shape(HOT_SIZE0 + k, MARGIN, y, W, ch, MARGIN, y, W, ch, 24)
             y += ch + 14
 
-    def _start(self, style: str, ratio: int = 0) -> None:
-        slug, err = self.app.builder.start_source(self.src_path, style=style, ratio=ratio)
-        if err:
-            self.app.toast(err); return
-        self.app.pop()   # StylePickScreen
-        if isinstance(self.app.top(), BookPickScreen):
-            self.app.pop()   # BookPickScreen
-        if isinstance(self.app.top(), AddScreen):
-            self.app.pop()
-        self.app.push(BuildScreen, slug)
+    def _close(self) -> None:
+        while isinstance(self.app.top(), (SizePickScreen, BookPickScreen, AddScreen)): self.app.pop()
 
     def tap(self, hot: int, e: Ev) -> None:
-        if HOT_RATIO0 <= hot < HOT_RATIO0 + len(RATIOS):
-            self._start(STYLE_LESSON, RATIOS[hot - HOT_RATIO0])
-        elif hot == HOT_STYLE_COURSE:
-            self._start(STYLE_COURSE)
-        elif hot == HOT_STYLE_CLIFF:
-            self._start(STYLE_CLIFFNOTES)
+        if not HOT_SIZE0 <= hot < HOT_SIZE0 + len(self.sizes): return
+        ratio = self.sizes[hot - HOT_SIZE0]
+        st, what = self.state_of(ratio)
+        if st == "have":
+            self.app.logm("make: %s is on the shelf: opened" % SIZE_EDITION[ratio])
+            self._close()
+            self.app.open_size(what, SIZE_EDITION[ratio])
+            return
+        if st == "making":
+            self._close()
+            self.app.push(BuildScreen, what["slug"])
+            return
+        slug_id, err = self.app.builder.start_source(self.src_path, style=STYLE_LESSON, ratio=ratio)
+        if err:
+            self.app.toast(err); return
+        self._close()
+        self.app.push(BuildScreen, slug_id)
 
 
 class BookPickScreen(kit.KitScreen):
     """Opened by 'Build a lesson' on Home: send a new book with LocalSend or select a book on the CyberSlate,
-    then choose Course or CliffNotes on StylePickScreen."""
+    then its size on SizePickScreen."""
     name = "academy_pick_book"
     PER_PAGE = 5
 
-    def __init__(self, app, style: str = "") -> None:
+    def __init__(self, app) -> None:
         super().__init__(app)
         self.books = app.device_books()
-        self.preset_style = style if style in VALID_STYLES else ""
         self.page = 0
 
     def draw(self, d: Draw) -> None:
@@ -1514,14 +1494,7 @@ class BookPickScreen(kit.KitScreen):
             book = bm.read_source(full)
         except bm.NotABook as e:
             self.app.toast(str(e)); return
-        if self.preset_style:
-            slug_id, err = self.app.builder.start_source(full, style=self.preset_style)
-            if err:
-                self.app.toast(err); return
-            self.app.pop()
-            self.app.push(BuildScreen, slug_id)
-            return
-        self.app.push(StylePickScreen, full, book)
+        self.app.push(SizePickScreen, full, book)
 
     def tap(self, hot: int, e: Ev) -> None:
         if hot == HOT_LOCALSEND:
@@ -1610,10 +1583,8 @@ class BuildScreen(kit.KitScreen):
         st = m.get("status", "paused")
         is_remote = bool(m.get("remote"))
         style = str(m.get("style") or STYLE_COURSE)
-        is_cn = (style == STYLE_CLIFFNOTES)
-        item_word = "chapter" if is_cn else "lesson"
-        item_cap = "Chapter" if is_cn else "Lesson"
-        what = "CliffNotes" if is_cn else (style_label(style, int(m.get("ratio") or 0)) if style == STYLE_LESSON else "Course")
+        item_word, item_cap = "lesson", "Lesson"
+        what = style_label(style, ratio_of(m)) if style == STYLE_LESSON else "Course"
 
         d.text_box(SEMI, 10, MARGIN, y, W, 32, LEFT, BLACK, m.get("note", "Working…"))
         y += 38

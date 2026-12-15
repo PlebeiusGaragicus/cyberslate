@@ -77,8 +77,8 @@ def _slug(s: str) -> str:
 
 def art_objectives(art: dict) -> "list[dict]":
     """Normalized list of objectives for ART (synthesizes o1 from question for older artifacts without an objectives
-    list; empty for non-gated Book Overviews and CliffNotes chapters)."""
-    if art.get("kind") == "overview" or art.get("order") == 0 or art.get("style") == "cliffnotes":
+    list; empty for a Book Overview, which gates nothing)."""
+    if art.get("kind") == "overview" or art.get("order") == 0:
         return []
     objs = [o for o in (art.get("objectives") or []) if isinstance(o, dict) and o.get("id") and o.get("statement")]
     if objs:
@@ -506,8 +506,8 @@ class LearnerStore:
                     miscs.append(m)
         tot = len(objs)
         st = self.status_of(art["id"])
-        is_light = (art.get("kind") == "overview" or art.get("order") == 0 or art.get("style") == "cliffnotes")
-        # Satisfied if completed/mastered (or explored for Overview/CliffNotes) OR >=half of objectives developing/mastered
+        is_light = (art.get("kind") == "overview" or art.get("order") == 0)
+        # Satisfied if completed/mastered (or explored, for an overview) OR >=half of objectives developing/mastered
         satisfied = (st in ("completed", "mastered")) or (is_light and st == "explored") or (
             tot > 0 and counts["fragile"] == 0 and (counts["mastered"] + counts["developing"]) >= max(1, (tot + 1) // 2)
         )

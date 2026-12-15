@@ -313,7 +313,7 @@ def main():
         s.wait(0.3)
         if shot_dir:
             s.shot(os.path.join(shot_dir, "01b-series-with-build-strip.png"))
-        s.tap(380, 273)
+        s.tap(380, 217)
         s.wait(0.3)
         if shot_dir:
             s.shot(os.path.join(shot_dir, "02-build-plan-ready.png"))
@@ -332,7 +332,7 @@ def main():
         s.wait(0.4)
 
         # 4. Tap "Build a lesson" button on Home (x=200, y=129) -> Select a book -> tap on-liberty.md (y=315)
-        #    -> StylePickScreen ("Choose what to make") -> tap Lessons' 1/8 (the left of its two ratio buttons)
+        #    -> SizePickScreen ("Choose a size") -> tap its first card, 1/8 (a book this short is not offered in 30 minutes)
         s.tap(200, 129)
         s.wait(0.3)
         if shot_dir:
@@ -340,8 +340,8 @@ def main():
         s.tap(380, 315)
         s.wait(0.3)
         if shot_dir:
-            s.shot(os.path.join(shot_dir, "02c-pick-style.png"))
-        s.tap(210, 460)
+            s.shot(os.path.join(shot_dir, "02c-pick-size.png"))
+        s.tap(380, 345)
         check("3a uploaded book via POST /jobs", wait_for(lambda: any(e.startswith("POST /jobs") for e in state["events"])), state["events"])
         check("3b uploaded full book bytes", state["uploaded_bytes"] >= len(SAMPLE_BOOK_MD) - 5, state["uploaded_bytes"])
         uq = state.get("upload_qs") or {}
