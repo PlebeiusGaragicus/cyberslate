@@ -1,6 +1,8 @@
 """
-lessonmaker.py — the Academy's lessons (`style="lesson"`, pipeline `lesson-v1`): a book condensed to a ratio of its
-length (1/4, 1/8), the time spent where the book hangs, each lesson one sitting.
+lessonmaker.py — the Academy's lessons (`style="lesson"`, pipeline `lesson-v1`): a book condensed to one of three
+sizes, the time spent where the book hangs. 1/4 and 1/8 of its length are courses of lessons, each one sitting; the
+third size is the whole book in one sitting of thirty minutes (`ratio` 0: QUICK), heard straight through with no
+pauses, most of the book passed over in a sentence and the stretches it hangs on told.
 
 A lesson plays in this order (assemble_lesson): what the last lesson ended on · the bottom lines, spoiled up front ·
 the cast (who and what is new, who is back) · the body in the author's order, each stretch saying which bottom line it
@@ -14,11 +16,13 @@ Pipeline (LessonJob: generators that yield an Ask and are sent an Answer, as boo
   matter()            code   which chapters are the book: back matter, a timeline, captions and part-title pages are not
   extract_chunk()     model  bookmaker's Reading Card for each chunk of the body (claims, quotations, names)
   cast()              model  the book's cast: one spelling, a role that can stand in for the name
-  plan()              model  a weight for every chunk, why, and what is passed over; then code: the ratio's words shared
+  plan()              model  a weight for every chunk, why, and what is passed over; then code: the size's words shared
                              out by weight (allocate), lessons cut at the author's breaks (cut_lessons)
   compile_overview()  model  unit 00: the book's bottom lines, cast, where the time goes, the book's own timeline
   compile_lesson()    model  the brief (bottom lines, cast) · the narration, a stretch at a time · the pauses · an audit
   compile_review()    code   the last unit: every lesson's bottom lines
+
+The thirty-minute size has neither unit 00 nor the last unit (has_overview): its one lesson is the whole of it.
 """
 import bisect
 import hashlib
@@ -35,9 +39,15 @@ except ImportError:
 STYLE_LESSON = "lesson"
 PIPELINE = "lesson-v1"
 RATIOS = (8, 4)                       # 1/8, 1/4 of the book's body
+QUICK = 0                             # the `ratio` of the third size: the whole book in QUICK_MIN minutes, one sitting
+SIZES = (QUICK,) + RATIOS
+QUICK_MIN = 30
+QUICK_CHUNK_WORDS = 350               # about what a stretch must get to be told at all in the quick size
+QUICK_OFFER_MIN = 40                  # a book whose 1/8 already runs this short is not offered the quick size
 WPM = 175                             # the voice, words a minute (main.py's minutes())
 LESSON_MIN, LESSON_WORDS, LESSON_MAX = 1750, 2600, 3500   # one sitting: 10, 15, 20 minutes of narration
-OPENING_WORDS = 300                   # bottom lines, cast and recap: said on top of the ratio's words
+OPENING_WORDS = 300                   # bottom lines, cast and recap: said on top of the size's words
+QUICK_WORDS = QUICK_MIN * WPM - OPENING_WORDS
 GROUP_SRC_MAX = 6000                  # source words read in full by one narration pass
 GROUP_WORDS = 1000                    # … and the most it is asked to write (more, and a pass thinks its tokens away)
 NARRATION_TOKENS = 24000
@@ -56,6 +66,7 @@ CAST_TOKENS = 16000
 PLAN_TOKENS = 24000
 PAUSE_TOKENS = 14000
 AUDIT_TOKENS = 24000        # (a lesson and all its source go in; the findings are short)
+AUDIT_SRC_MAX = 18000       # source words one audit is given: a lesson with more is audited a stretch at a time
 
 BACK_RE = re.compile(
     r"^(?:acknowledge?ments?|bibliograph\w*.*|notes?|endnotes|references|works cited|sources|further reading|index"
@@ -165,8 +176,35 @@ def timeline(index: bm.BookIndex, mat: "dict[int, str]") -> "list[dict]":
     return out
 
 
+def size_of(v: Any) -> int:
+    """V (a number or its text, from a job or a query) as one of SIZES; anything else is 1/8."""
+    try: r = int(v)
+    except (TypeError, ValueError): return RATIOS[0]
+    return r if r in SIZES else RATIOS[0]
+
+
+def size_label(ratio: int) -> str:
+    return "%d min" % QUICK_MIN if ratio == QUICK else "1/%d" % ratio
+
+
+def size_tag(ratio: int) -> str:
+    """A size as it stands in an artifact's id and a build's folder."""
+    return "q%d" % QUICK_MIN if ratio == QUICK else "l%d" % ratio
+
+
+def budget(total: int, ratio: int) -> float:
+    """The words of narration a size gives a body of TOTAL words (the quick size is never more than 1/8)."""
+    return min(float(QUICK_WORDS), total / float(RATIOS[0])) if ratio == QUICK else total / float(ratio)
+
+
+def has_overview(plan: dict) -> bool:
+    """Whether a plan's course opens on a Book Overview and ends on a review: the quick size is its one lesson."""
+    return plan.get("ratio", RATIOS[0]) != QUICK
+
+
 def estimate(book: bm.Book, index: "bm.BookIndex | None" = None) -> "dict[int, dict]":
-    """Before any model is asked: {ratio: {"words", "minutes", "lessons"}} for the screen that offers the ratios."""
+    """Before any model is asked: {ratio: {"words", "minutes", "lessons"}} for the screen that offers the sizes, in
+    SIZES' order. The quick size is left out of a book whose 1/8 is already about as short."""
     ix = index or bm.BookIndex(book)
     body = sum(c["words"] for c in body_chunks(ix, matter(ix)))
     out = {}
@@ -174,6 +212,11 @@ def estimate(book: bm.Book, index: "bm.BookIndex | None" = None) -> "dict[int, d
         w = body / r
         n = max(1, round(w / LESSON_WORDS))
         out[r] = {"words": int(w), "lessons": n, "minutes": max(1, round((w + n * OPENING_WORDS) / WPM))}
+    if out[RATIOS[0]]["minutes"] > QUICK_OFFER_MIN:
+        w = budget(body, QUICK)
+        quick = {QUICK: {"words": int(w), "lessons": 1, "minutes": max(1, round((w + OPENING_WORDS) / WPM))}}
+        quick.update(out)
+        out = quick
     return out
 
 
@@ -479,6 +522,7 @@ def plan_prompt(book: bm.Book, index: bm.BookIndex, chunks: "list[bm.Chunk]", ca
                        for x in (card.get("claims") or [])[:5] if isinstance(x, dict)],
         })
     total = sum(c["words"] for c in chunks)
+    ratio = ratio or RATIOS[0]            # (the weights are asked once and serve every size: the quick one reads them as 1/8 does)
     return (
         "Book: \"%s\" by %s (%s). The body is %d words; the course will be 1/%d of that, about %d words read aloud "
         "(%s).\n\n"
@@ -582,19 +626,27 @@ def check_plan(got: Any, index: bm.BookIndex, chunks: "list[bm.Chunk]", words: W
     return faults
 
 
-def allocate(chunks: "list[bm.Chunk]", sections: "list[dict]", ratio: int, pins: "dict[str, int] | None" = None) -> "dict[str, int]":
-    """The ratio's words shared among the chunks by weight: {chunk id: words}. No chunk gets more than half its
-    source; a weight of 0 gets a mention. PINS: {chapter number as text: 1 (more) or -1 (less)}, the reader's."""
-    pins = pins or {}
-    n = {c["id"]: c["words"] for c in chunks}
-    score: "dict[str, float]" = {}
+def _scores(chunks: "list[bm.Chunk]", sections: "list[dict]", pins: "dict[str, int] | None") -> "dict[str, float]":
+    """Each chunk's claim on the words: its weight's share for every word of its source, as the reader pinned it."""
+    out: "dict[str, float]" = {}
     for c, s in zip(chunks, sections):
         sc = SCORE[int(s["weight"])]
-        pin = int(pins.get(str(c["chapter"]), 0) or 0)
+        pin = int((pins or {}).get(str(c["chapter"]), 0) or 0)
         if pin > 0: sc = max(sc, SCORE[3]) * PIN_UP
         elif pin < 0: sc *= PIN_DOWN
-        score[c["id"]] = sc * n[c["id"]]
-    total = sum(n.values()) / float(ratio)
+        out[c["id"]] = sc * c["words"]
+    return out
+
+
+def allocate(chunks: "list[bm.Chunk]", sections: "list[dict]", ratio: int, pins: "dict[str, int] | None" = None,
+             mention: "list[str] | None" = None) -> "dict[str, int]":
+    """The size's words shared among the chunks by weight: {chunk id: words}. No chunk gets more than half its
+    source; a weight of 0 gets a mention, and so does every chunk in MENTION (the quick size's passed-over ones, so
+    that its words go to the stretches it tells). PINS: {chapter number as text: 1 (more) or -1 (less)}, the reader's."""
+    n = {c["id"]: c["words"] for c in chunks}
+    score = _scores(chunks, sections, pins)
+    for cid in mention or []: score[cid] = 0.0
+    total = budget(sum(n.values()), ratio)
     out: "dict[str, int]" = {}
     for cid in n:
         if score[cid] <= 0: out[cid] = int(min(MENTION_WORDS, n[cid] // 2))
@@ -616,14 +668,24 @@ def allocate(chunks: "list[bm.Chunk]", sections: "list[dict]", ratio: int, pins:
     return out
 
 
-def passed_over(chunks: "list[bm.Chunk]", sections: "list[dict]", pins: "dict[str, int] | None" = None) -> "list[str]":
+def passed_over(chunks: "list[bm.Chunk]", sections: "list[dict]", pins: "dict[str, int] | None" = None,
+                ratio: int = RATIOS[0]) -> "list[str]":
     """The chunks that are named and not narrated: a weight of 0 or 1 (2, when the reader pinned the chapter down),
-    unless the reader pinned the chapter up."""
-    out = []
-    for c, s in zip(chunks, sections):
-        pin = int((pins or {}).get(str(c["chapter"]), 0) or 0)
-        if pin <= 0 and int(s["weight"]) <= (2 if pin < 0 else 1): out.append(c["id"])
-    return out
+    unless the reader pinned the chapter up. The quick size tells fewer still: of the rest, only as many as can each
+    have about QUICK_CHUNK_WORDS (the heaviest, then the ones with the largest claim on the words; a chapter pinned
+    up is always told, one pinned down never)."""
+    pin = {c["id"]: int((pins or {}).get(str(c["chapter"]), 0) or 0) for c in chunks}
+    out = [c["id"] for c, s in zip(chunks, sections)
+           if pin[c["id"]] <= 0 and int(s["weight"]) <= (2 if pin[c["id"]] < 0 else 1)]
+    if ratio != QUICK: return out
+    score = _scores(chunks, sections, pins)
+    weight = {c["id"]: int(s["weight"]) for c, s in zip(chunks, sections)}
+    told = [c["id"] for c in chunks if c["id"] not in out and pin[c["id"]] >= 0]
+    told.sort(key=lambda cid: (pin[cid] > 0, weight[cid], score[cid]), reverse=True)
+    keep = max(1, int(round(budget(sum(c["words"] for c in chunks), ratio) / QUICK_CHUNK_WORDS)))
+    keep = max(keep, sum(1 for cid in told if pin[cid] > 0))
+    kept = set(told[:keep])
+    return [c["id"] for c in chunks if c["id"] not in kept]
 
 
 def _span_title(index: bm.BookIndex, cids: "list[str]", split: "dict[int, tuple[int, int]]") -> "tuple[str, str]":
@@ -710,18 +772,20 @@ def build_plan(book: bm.Book, index: bm.BookIndex, weights: dict, ratio: int, pi
     words and lessons. Code only: changing a pin or the ratio asks no model."""
     mat = matter(index)
     chunks = body_chunks(index, mat)
-    alloc = allocate(chunks, weights["sections"], ratio, pins)
-    passed = passed_over(chunks, weights["sections"], pins)
-    lessons = cut_lessons(index, chunks, alloc)
+    quick = ratio == QUICK
+    passed = passed_over(chunks, weights["sections"], pins, ratio)
+    alloc = allocate(chunks, weights["sections"], ratio, pins, passed if quick else None)
+    lessons = [[c["id"] for c in chunks]] if quick else cut_lessons(index, chunks, alloc)
     scr = scraps_before(index, mat)
     where: "dict[int, list[int]]" = {}
     for k, cids in enumerate(lessons):
         for ch in dict.fromkeys(index.chunk_map[c]["chapter"] for c in cids): where.setdefault(ch, []).append(k)
     sec = {s["chunk"]: s for s in weights["sections"]}
+    short = (short or "").strip() or bm._clean_short_title(book["title"])
     units = []
     for k, cids in enumerate(lessons):
         split = {ch: (ks.index(k) + 1, len(ks)) for ch, ks in where.items() if len(ks) > 1 and k in ks}
-        title, covers = _span_title(index, cids, split)
+        title, covers = (short[:72], "the whole book, first chapter to last") if quick else _span_title(index, cids, split)
         w = sum(alloc[c] for c in cids)
         top = max(cids, key=lambda c: (sec[c]["weight"], alloc[c]))
         units.append({
@@ -732,7 +796,6 @@ def build_plan(book: bm.Book, index: bm.BookIndex, weights: dict, ratio: int, pi
             "chunks": cids, "words": w, "groups": cut_groups(index, cids, alloc, passed),
             "sig": _sig(ratio, GROUP_SRC_MAX, GROUP_WORDS, [(c, int(round(alloc[c] / 50.0)), c in passed) for c in cids]),
         })
-    short = (short or "").strip() or bm._clean_short_title(book["title"])
     by_ch: "list[dict]" = []
     for c in chunks:
         if not by_ch or by_ch[-1]["chapter"] != c["chapter"]:
@@ -745,7 +808,7 @@ def build_plan(book: bm.Book, index: bm.BookIndex, weights: dict, ratio: int, pi
     for row in by_ch: row.pop("_w")
     total = sum(alloc.values())
     return {
-        "series": "%s (1/%d)" % (short, ratio), "short": short, "year": book["year"], "style": STYLE_LESSON,
+        "series": "%s (%s)" % (short, size_label(ratio)), "short": short, "year": book["year"], "style": STYLE_LESSON,
         "ratio": ratio, "kind": weights["kind"], "abstract": weights["abstract"], "bottom_lines": weights["bottom_lines"],
         "words": total, "minutes": max(1, round((total + OPENING_WORDS * len(units)) / WPM)),
         "alloc": alloc, "passed": passed, "sections": weights["sections"], "scraps": scr, "chapters": by_ch,
@@ -765,9 +828,10 @@ BRIEF_SYS = (
 )
 
 
-def _digest(card: dict, quotes: bool = True) -> dict:
+def _digest(card: dict, quotes: bool = True, claims: int = 99) -> dict:
     d = {"summary": card.get("summary", ""),
-         "claims": [{"claim": x.get("claim", ""), "para_id": x.get("para_id", "")} for x in (card.get("claims") or []) if isinstance(x, dict)]}
+         "claims": [{"claim": x.get("claim", ""), "para_id": x.get("para_id", "")}
+                    for x in (card.get("claims") or [])[:claims] if isinstance(x, dict)]}
     if quotes:
         d["quotes"] = [{"para_id": x.get("para_id", ""), "text": x.get("text", ""), "why": x.get("why", "")}
                        for x in (card.get("quotes") or []) if isinstance(x, dict)]
@@ -780,11 +844,15 @@ def brief_prompt(book: bm.Book, plan: dict, k: int, index: bm.BookIndex, cards: 
     by = {c.get("chunk_id"): c for c in cards}
     rules = KIND_RULES[plan["kind"]]
     author = (book["by"] or "The author").split()[-1]
+    quick = not has_overview(plan)
     rows = []
     for cid in u["chunks"]:
         w = plan["alloc"][cid]
-        rows.append(dict(_digest(by.get(cid, {}), quotes=False), chunk=cid, chapter=index.chunk_map[cid]["title"],
-                         gets="passed over" if cid in plan["passed"] else "about %d words" % w))
+        over = cid in plan["passed"]
+        # (the quick size's brief reads every card of the book: a passed-over stretch gives its summary and one claim)
+        rows.append(dict(_digest(by.get(cid, {}), quotes=False, claims=(1 if over else 4) if quick else 99),
+                         chunk=cid, chapter=index.chunk_map[cid]["title"],
+                         gets="passed over" if over else "about %d words" % w))
     scope_text = fold(" ".join(index.paras[p]["text"] for cid in u["chunks"] for p in index.chunk_map[cid]["para_ids"]))
     here = []
     for e in cast:
@@ -793,9 +861,22 @@ def brief_prompt(book: bm.Book, plan: dict, k: int, index: bm.BookIndex, cards: 
         if n: here.append({"name": e["name"], "role": e["role"], "kind": e["kind"], "times": n,
                            "heard_before": e["name"] in introduced})
     here.sort(key=lambda x: -x["times"])
+    mins = minutes_label(max(1, round(u["words"] / WPM)))
+    if quick:
+        this = ("This lesson is the whole book in one sitting, about %d words (%s): the stretches the book hangs on are "
+                "told, and every other is passed over in a sentence. The book's bottom lines, as the plan has them "
+                "(yours may be these, said for the ear):\n%s"
+                % (u["words"], mins, "\n".join("- %s" % b["text"] for b in plan["bottom_lines"])))
+        opens = ("One or two spoken sentences that place the listener: that this is the whole of this book, by this "
+                 "author, in about %s. Nothing else." % ("half an hour" if 25 <= round(u["words"] / WPM) <= 35 else mins))
+    else:
+        this = "This is lesson %d of %d, covering: %s. It will run about %d words (%s)." % (
+            k + 1, len(plan["units"]), u["covers"], u["words"], mins)
+        opens = ("One or two spoken sentences that place the listener: which lesson of which book this is, and "
+                 "which stretch of it. Nothing else.")
     return (
         "Book: \"%s\" by %s (%s). The whole book, in short: %s\n"
-        "This is lesson %d of %d, covering: %s. It will run about %d words (%s).\n\n"
+        "%s\n\n"
         "Reading Cards for this stretch, in order (`gets`: how much of the lesson each has):\n```json\n%s\n```\n\n"
         "The book's cast, as it appears in this stretch (`times`: how often; `heard_before`: an earlier lesson "
         "introduced it):\n```json\n%s\n```\n\n"
@@ -803,8 +884,7 @@ def brief_prompt(book: bm.Book, plan: dict, k: int, index: bm.BookIndex, cards: 
         "{\n"
         '  "title": "A short title for this lesson, at most 60 characters, no lesson number",\n'
         '  "question": "One sentence: what this lesson settles",\n'
-        '  "opens": "One or two spoken sentences that place the listener: which lesson of which book this is, and '
-        'which stretch of it. Nothing else.",\n'
+        '  "opens": "%s",\n'
         '  "bottom_lines": [\n'
         '    {"text": "One whole spoken sentence", "stance": "reports|argues", "from": ["para_ids of the claims it rests on"]}\n'
         "  ],\n"
@@ -819,8 +899,7 @@ def brief_prompt(book: bm.Book, plan: dict, k: int, index: bm.BookIndex, cards: 
         "plus the heard ones it uses. Everyone else will be called by their role. For this book the cast is %s.\n"
         "- Spoken English: no lists, no markdown, no em dashes, no \"in this lesson we will\"."
         % (book["title"], book["by"] or "an unknown author", book["year"] or "year unknown", plan["abstract"],
-           k + 1, len(plan["units"]), u["covers"], u["words"], minutes_label(max(1, round(u["words"] / WPM))),
-           json.dumps(rows, ensure_ascii=False, indent=0), json.dumps(here[:40], ensure_ascii=False, indent=0),
+           this, json.dumps(rows, ensure_ascii=False, indent=0), json.dumps(here[:40], ensure_ascii=False, indent=0), opens,
            rules["lines"], LINE_MAX - 6, rules["stance"] % (author, author), MAX_NEW_NAMES, rules["cast"])
     )
 
@@ -857,7 +936,7 @@ def check_brief(got: Any, plan: dict, k: int, index: bm.BookIndex, cast: "list[d
 
 # ---- one lesson: the narration, a stretch at a time ----
 
-def guide(sections: "tuple[str, ...]" = ("2", "3", "4", "8")) -> str:
+def guide(sections: "tuple[str, ...]" = ("2", "3", "4", "7")) -> str:
     """maker.md's numbered sections SECTIONS (the voice, faithfulness, quotations, lessons)."""
     full = bm._guide_text()
     parts = re.split(r"(?m)^(?=## \d+\.)", full)
@@ -927,7 +1006,7 @@ def narration_prompt(book: bm.Book, plan: dict, k: int, j: int, index: bm.BookIn
             [dict(_digest(by.get(c, {}), quotes=False), chunk=c) for c in ctx["over"]], ensure_ascii=False, indent=0)
     return (
         "Book: \"%s\" by %s (%s).\n"
-        "Lesson %d of %d: \"%s\". %s\n\n"
+        "%s: \"%s\". %s\n\n"
         "The lesson's bottom lines. The listener has just heard them; the body is where each one lands:\n%s\n"
         "This stretch lands: %s.\n\n"
         "The lesson's cast, spelled exactly so. Its people are the only people you may call by name: anyone else is "
@@ -960,7 +1039,8 @@ def narration_prompt(book: bm.Book, plan: dict, k: int, j: int, index: bm.BookIn
         "A name, a date or a number you say must be in those paragraphs.\n"
         "- A PASSED OVER stretch gets one `say` step where it falls, with `over` naming its chunk: tell the listener "
         "in a sentence or two what the author does there (\"%s now spends a chapter on…\") and what matters of it "
-        "for us. Nothing drops out silently.\n"
+        "for us. Passed-over stretches that stand next to each other may share one step, `over` naming each of them. "
+        "Nothing drops out silently.\n"
         "- %s\n"
         "- A cast name that has not been heard for a while comes back with its role.\n"
         "- Quotations: none are required. Keep one only for one of two reasons, given in `why`: \"better\" (it says the "
@@ -969,7 +1049,9 @@ def narration_prompt(book: bm.Book, plan: dict, k: int, j: int, index: bm.BookIn
         "- Do not greet, do not announce the lesson, do not sum up at the end, and ask the listener nothing.\n"
         "- No em dashes, no markdown, no lists, none of the banned phrases."
         % (book["title"], book["by"] or "an unknown author", book["year"] or "year unknown",
-           k + 1, len(plan["units"]), brief["title"], brief["question"], lines,
+           "Lesson %d of %d" % (k + 1, len(plan["units"])) if has_overview(plan)
+           else "The whole book in one sitting of about %s, most of it passed over" % minutes_label(max(1, round(u["words"] / WPM))),
+           brief["title"], brief["question"], lines,
            ("bottom line%s %s" % ("" if len(ctx["carried"]) == 1 else "s", ", ".join(str(n) for n in ctx["carried"])))
            if ctx["carried"] else "none of them directly; it carries the story or the argument between them",
            people, before, ctx["budget"], "\n".join(where),
@@ -1098,17 +1180,29 @@ def lesson_script(parts: "list[dict]") -> str:
     return "\n".join(out)
 
 
-def pause_prompt(brief: dict, parts: "list[dict]", found: "list[dict] | None" = None) -> str:
-    """FOUND: what an editor found wrong with a first set of pauses, when they are written again."""
+def pause_prompt(brief: dict, parts: "list[dict]", found: "list[dict] | None" = None, quiet: bool = False) -> str:
+    """FOUND: what an editor found wrong with a first set of pauses, when they are written again. QUIET: a lesson
+    heard straight through (the quick size): no pauses, only the questions for after it."""
     again = ""
     if found:
         again = ("\n\nAn editor read a first set of pauses for this lesson and found these defects. Write the pauses again "
                  "without them:\n- " + "\n- ".join("(after %s) %s Fix: %s" % (x.get("where", "?"), x.get("problem", ""), x.get("fix", "")) for x in found))
-    return _pause_prompt(brief, parts) + again
+    return _pause_prompt(brief, parts, quiet) + again
 
 
-def _pause_prompt(brief: dict, parts: "list[dict]") -> str:
+def _pause_prompt(brief: dict, parts: "list[dict]", quiet: bool = False) -> str:
     n = 2 if sum(_wc(s.get("say") or s.get("quote") or "") for p in parts for s in p["flow"]) < 1400 else 3
+    if quiet:
+        rule = ("- `pauses`: none. This lesson is heard straight through with nothing asked on the way: return "
+                "\"pauses\": []. The questions below are for after it, for a listener who wants to find out what stayed.\n")
+    else:
+        rule = (
+            "- %d to %d pauses, each after a different part, spread through the lesson, each on a different bottom line "
+            "(`line`: its number). `check` asks for what was just said, in the listener's own words; `apply` asks them to "
+            "use it on a case of their own. At least one is a check.\n"
+            "- `think`: ONE question, at most 30 words, that can be held in the head and answered aloud. Name the thing "
+            "asked about; never \"that idea\". Never \"write\".\n"
+            "- `answer`: at most 45 words, plain, in the lesson's own terms. `hint`: at most 25 words.\n" % (n, n + 1))
     return (
         "Lesson: \"%s\". %s\n"
         "Its bottom lines:\n%s\n\n"
@@ -1132,22 +1226,18 @@ def _pause_prompt(brief: dict, parts: "list[dict]") -> str:
         "  ]\n"
         "}\n"
         "Rules:\n"
-        "- %d to %d pauses, each after a different part, spread through the lesson, each on a different bottom line "
-        "(`line`: its number). `check` asks for what was just said, in the listener's own words; `apply` asks them to "
-        "use it on a case of their own. At least one is a check.\n"
-        "- `think`: ONE question, at most 30 words, that can be held in the head and answered aloud. Name the thing "
-        "asked about; never \"that idea\". Never \"write\".\n"
-        "- `answer`: at most 45 words, plain, in the lesson's own terms. `hint`: at most 25 words.\n"
+        "%s"
         "- `socrates`: exactly 4, harder than the pauses: explain it, apply it, answer someone who has it wrong, "
         "connect two of the bottom lines. Together they cover every bottom line.\n"
         "- `retrieval`: 3 to 5, one for each bottom line first."
         % (brief["title"], brief["question"],
            "\n".join("%d. %s" % (k, b["text"]) for k, b in enumerate(brief["bottom_lines"], 1)),
-           lesson_script(parts), n, n + 1)
+           lesson_script(parts), rule)
     )
 
 
-def check_pauses(got: Any, brief: dict, parts: "list[dict]") -> "list[str]":
+def check_pauses(got: Any, brief: dict, parts: "list[dict]", quiet: bool = False) -> "list[str]":
+    """QUIET: a lesson with no pauses (any written are dropped); its oral-exam questions and cards are still wanted."""
     if not isinstance(got, dict): return ["return a JSON object"]
     faults: "list[str]" = []
     ids = [p["id"] for p in parts]
@@ -1159,7 +1249,9 @@ def check_pauses(got: Any, brief: dict, parts: "list[dict]") -> "list[str]":
         return v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= nl else 0
 
     ps = got.get("pauses")
-    if not isinstance(ps, list) or not 1 <= len(ps) <= 5:
+    if quiet:
+        got["pauses"] = []
+    elif not isinstance(ps, list) or not 1 <= len(ps) <= 5:
         faults.append("write 2 to 4 pauses")
     else:
         seen: "set[str]" = set()
@@ -1262,7 +1354,7 @@ def start_quote(index: bm.BookIndex, cids: "list[str]") -> str:
 def _wrap(book: bm.Book, plan: dict, index: bm.BookIndex, model: str, order: int, kind: str, slug_tail: str) -> dict:
     year = plan.get("year") or book["year"]
     out: "dict[str, Any]" = {
-        "id": "%s-l%d-%02d-%s" % (bm.series_id(book, plan), plan["ratio"], order, slug_tail),   # type: ignore[arg-type]
+        "id": "%s-%s-%02d-%s" % (bm.series_id(book, plan), size_tag(plan["ratio"]), order, slug_tail),   # type: ignore[arg-type]
         "order": order, "kind": kind, "style": STYLE_LESSON, "ratio": plan["ratio"], "book_kind": plan["kind"], "book": "book",
     }
     if isinstance(year, int) and year > 0: out["pin"] = {"year": year, "threshold": 8, "label": plan["short"]}
@@ -1304,7 +1396,7 @@ def assemble_lesson(book: bm.Book, plan: dict, k: int, index: bm.BookIndex, cast
     out = _wrap(book, plan, index, model, k + 1, "lesson", bm.slug(brief["title"], 28))
     out.update({
         "title": brief["title"], "question": brief["question"],
-        "series": "%s, lesson %d" % (plan["series"], k + 1), "unit_id": u["id"],
+        "series": "%s, lesson %d" % (plan["series"], k + 1) if has_overview(plan) else plan["series"], "unit_id": u["id"],
         "reading_assignment": {
             "book_file": book["file"], "covers": u["covers"], "chapter": index.chunk_map[u["chunks"][0]]["chapter"],
             "chapter_title": index.chunk_map[u["chunks"][0]]["title"], "start_quote": start_quote(index, u["chunks"]),
@@ -1337,11 +1429,38 @@ AUDIT_SYS = (
 )
 
 
-def audit_prompt(art: dict, index: bm.BookIndex, plan: dict, k: int) -> str:
+def audit_slices(plan: dict, k: int, index: bm.BookIndex) -> "list[list[int]]":
+    """Lesson K's narration groups (their numbers) in the runs one audit reads: at most AUDIT_SRC_MAX words of source
+    in full each. A lesson that fits is one run."""
+    out: "list[list[int]]" = []
+    cur: "list[int]" = []
+    src = 0
+    for j, cids in enumerate(plan["units"][k]["groups"]):
+        w = sum(index.chunk_map[c]["words"] for c in cids if c not in plan["passed"])
+        if cur and src + w > AUDIT_SRC_MAX:
+            out.append(cur); cur, src = [], 0
+        cur.append(j); src += w
+    if cur: out.append(cur)
+    return out
+
+
+def audit_prompt(art: dict, index: bm.BookIndex, plan: dict, k: int, groups: "list[int] | None" = None,
+                 of: "tuple[int, int]" = (1, 1)) -> str:
+    """GROUPS: the narration groups this audit reads (audit_slices; None: the whole lesson), OF: (which run, of how
+    many). A part's id says which group wrote it (check_narration's tag, "s3-…")."""
     u = plan["units"][k]
-    full = [c for c in u["chunks"] if c not in plan["passed"]]
-    body = [{"id": p["id"], "title": p["title"], "flow": p["flow"]} for p in art["parts"] if not p.get("role")]
+    js = list(range(len(u["groups"]))) if groups is None else groups
+    tags = {"s%d" % (j + 1) for j in js}
+    full = [c for j in js for c in u["groups"][j] if c not in plan["passed"]]
+    body = [{"id": p["id"], "title": p["title"], "flow": p["flow"]} for p in art["parts"]
+            if not p.get("role") and p["id"].split("-", 1)[0] in tags]
+    one = ""
+    if of[1] > 1:
+        one = ("This is stretch %d of %d of the lesson. Its opening, its other stretches and their source are not shown: "
+               "do not flag a bottom line because it is not landed here, a name whose role may have been given earlier, "
+               "or a question that may rest on an earlier stretch.\n\n" % of)
     return (
+        "%s"
         "Source paragraphs:\n<source>\n%s\n</source>\n\n"
         "The lesson's bottom lines:\n%s\n\n"
         "The lesson's body:\n```json\n%s\n```\n\n"
@@ -1349,7 +1468,7 @@ def audit_prompt(art: dict, index: bm.BookIndex, plan: dict, k: int) -> str:
         '"problem": "the defect", "fix": "the smallest fix"}]}\n'
         "`what`: say (the narration), plain (a quotation's restatement), or pause (a question, its answer, hint or "
         "look_for). At most 6, the ones that matter; [] if it is sound."
-        % (index.render_chunks(full),
+        % (one, index.render_chunks(full),
            "\n".join("%d. %s [%s]" % (n, b["text"], b["stance"]) for n, b in enumerate(art["bottom_lines"], 1)),
            json.dumps(body, ensure_ascii=False, indent=0))
     )
@@ -1499,13 +1618,14 @@ def finish_review(book: bm.Book, plan: dict, index: bm.BookIndex, briefs: "list[
 # ---- the job ----
 
 class LessonJob(bm.CompilerJob):
-    """bookmaker's CompilerJob for `style="lesson"`. RATIO: 4 or 8. PINS: {chapter number as text: 1 | -1}, the
-    reader's own weighting, applied by code. SHORT: the shelf's title for the book."""
+    """bookmaker's CompilerJob for `style="lesson"`. RATIO: one of SIZES (8, 4, or QUICK: the whole book in thirty
+    minutes). PINS: {chapter number as text: 1 | -1}, the reader's own weighting, applied by code. SHORT: the
+    shelf's title for the book."""
 
     def __init__(self, book: bm.Book, index: bm.BookIndex, ratio: int = 8, pins: "dict[str, int] | None" = None,
                  short: str = "", **kw: Any) -> None:
         super().__init__(book, index, **kw)
-        self.ratio = ratio if ratio in RATIOS else RATIOS[0]
+        self.ratio = size_of(ratio)
         self.pins = {str(k): int(v) for k, v in (pins or {}).items() if v}
         self.short = short
         self.mat = matter(index)
@@ -1568,7 +1688,7 @@ class LessonJob(bm.CompilerJob):
 
     def plan(self, cards: "list[dict]", cast: "list[dict]"):
         """The plan (build_plan's), saved as the build's `blueprint`. The model's weights are asked once and kept:
-        a change of ratio or pins is code's work alone."""
+        a change of size or pins is code's work alone."""
         weights = self.load("lesson/weights")
         if weights is None:
             weights = yield from self._ask_checked(
@@ -1581,8 +1701,9 @@ class LessonJob(bm.CompilerJob):
             self.note("plan: weights cached")
         plan = build_plan(self.book, self.index, weights, self.ratio, self.pins, self.short)
         self.save("blueprint", plan)
-        self.note("plan: %s, 1/%d, %d words in %d lessons (about %s)"
-                  % (plan["kind"], self.ratio, plan["words"], len(plan["units"]), minutes_label(plan["minutes"])))
+        self.note("plan: %s, %s, %d words in %d lesson%s (about %s)"
+                  % (plan["kind"], size_label(self.ratio), plan["words"], len(plan["units"]),
+                     "" if len(plan["units"]) == 1 else "s", minutes_label(plan["minutes"])))
         return plan
 
     def _key(self, plan: dict, k: int, what: str) -> str:
@@ -1646,11 +1767,12 @@ class LessonJob(bm.CompilerJob):
             last = body[-1]
             tail = next((s["say"] for s in reversed(last["flow"]) if s.get("say")), "")
             before = "the part \"%s\", which ended: \"%s\"" % (last["title"], " ".join(tail.split()[-45:]))
+        quiet = not has_overview(plan)        # (the quick size is heard straight through: questions for after it only)
         key = self._key(plan, k, "pauses")
         pauses = self.load(key)
-        if pauses is None or check_pauses(pauses, brief, body):
-            pauses = yield from self._ask_checked("%s pauses" % tag, PAUSE_SYS, pause_prompt(brief, body), PAUSE_TOKENS,
-                                                  lambda x: check_pauses(x, brief, body))
+        if pauses is None or check_pauses(pauses, brief, body, quiet):
+            pauses = yield from self._ask_checked("%s pauses" % tag, PAUSE_SYS, pause_prompt(brief, body, quiet=quiet), PAUSE_TOKENS,
+                                                  lambda x: check_pauses(x, brief, body, quiet))
             if pauses is None: return None
             self.save(key, pauses)
         else:
@@ -1662,12 +1784,21 @@ class LessonJob(bm.CompilerJob):
             if done is not None:
                 body = done; art = assemble_lesson(self.book, plan, k, self.index, cast, briefs, body, pauses, model=self.model)
                 continue
-            aud = yield from self._ask_checked("%s audit %d" % (tag, rv), AUDIT_SYS, audit_prompt(art, self.index, plan, k),
-                                               AUDIT_TOKENS, bm.check_audit)
-            if not aud: break
+            slices = audit_slices(plan, k, self.index)
+            issues: "list[dict]" = []
+            read = 0
+            for n, js in enumerate(slices, 1):   # (a lesson with more source than one audit can hold: a stretch at a time)
+                label = "%s audit %d" % (tag, rv) if len(slices) == 1 else "%s audit %d, stretch %d of %d" % (tag, rv, n, len(slices))
+                aud = yield from self._ask_checked(
+                    label, AUDIT_SYS,
+                    audit_prompt(art, self.index, plan, k, None if len(slices) == 1 else js, (n, len(slices))),
+                    AUDIT_TOKENS, bm.check_audit)
+                if not aud: continue
+                read += 1
+                issues += [x for x in aud["issues"] if isinstance(x, dict) and isinstance(x.get("problem"), str)][:6]
+            if not read: break
             ids = sorted((p["id"] for p in body), key=len, reverse=True)
-            issues = [x for x in aud["issues"] if isinstance(x, dict) and isinstance(x.get("problem"), str)][:6]
-            self.save(self._key(plan, k, "audit-%d" % rv), aud)
+            self.save(self._key(plan, k, "audit-%d" % rv), {"issues": issues})
             self.note("%s audit %d: %d issues" % (tag, rv, len(issues)))
             for iss in issues:
                 self.note("    (%s) %s" % (iss.get("where", "?"), iss.get("problem", "")[:180]))
@@ -1675,12 +1806,12 @@ class LessonJob(bm.CompilerJob):
                 iss["where"] = next((pid for pid in ids if w == pid or w.startswith(pid)), w)
                 if iss.get("what") not in ("say", "plain", "pause"):
                     iss["what"] = "pause" if re.search(r"\b(?:pause|check|apply|hint|think|answer|look_for|question)\b", w[len(iss["where"]):], re.I) else "say"
-            asked = [x for x in issues if x["what"] == "pause" and x["where"] in ids]
+            asked = [] if quiet else [x for x in issues if x["what"] == "pause" and x["where"] in ids]
             todo = [pid for pid in dict.fromkeys(x["where"] for x in issues if x["what"] != "pause") if pid in ids]
             if not todo and not asked: break
             if asked:   # (a pause is not patched: the pauses are written again, told what was wrong)
                 again = yield from self._ask_checked("%s pauses again" % tag, PAUSE_SYS, pause_prompt(brief, body, asked), PAUSE_TOKENS,
-                                                     lambda x: check_pauses(x, brief, body))
+                                                     lambda x: check_pauses(x, brief, body, quiet))
                 if again is not None:
                     pauses = again
                     self.save(self._key(plan, k, "pauses"), pauses)

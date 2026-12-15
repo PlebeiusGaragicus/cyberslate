@@ -628,8 +628,8 @@ def test_tier3_worked_examples_and_scenes():
     print("  ok: Tier 3 STEM worked examples, faded completion, scene.py diagram validation & Talk integration")
 
 
-def test_ai_hook_ban_and_cliffnotes(book: bm.Book, idx: bm.BookIndex):
-    # 1. Verify AI-hook cliché ban catches cheesy hooks without false-positives on normal prose
+def test_ai_hook_ban():
+    # The AI-hook cliché ban catches cheesy hooks without false-positives on normal prose
     for bad in (
         "Picture this. You have a job interview coming up.",
         "It is 9:47 on a Tuesday night at the neighborhood rec center.",
@@ -640,89 +640,7 @@ def test_ai_hook_ban_and_cliffnotes(book: bm.Book, idx: bm.BookIndex):
         assert f, "Expected AI hook ban to catch: %r" % bad
     ok_prose = "Adam Smith opens with the bigger picture of how ordinary workers divide simple tasks."
     assert not bm._check_spoken_text(ok_prose, "test", []), bm._check_spoken_text(ok_prose, "test", [])
-
-    # 2. Verify deterministic zero-LLM CliffNotes plan + Overview (00) + Chapter 1 (60/40 classic blend)
-    ch1_pids = idx.chunks[0]["para_ids"]
-    store = {}
-    job = bm.CompilerJob(book, idx, rounds=1, reviews=0, load=store.get, save=store.__setitem__, model="test-oss")
-    bp_cn = job.cliffnotes_blueprint()
-    assert bp_cn["style"] == bm.STYLE_CLIFFNOTES and len(bp_cn["units"]) >= 1, bp_cn
-
-    def fake_cn_ask(q: bm.Ask) -> bm.Answer:
-        lbl = q["label"]
-        if lbl == "cliffnotes overview":
-            ans = {
-                "question": "How do finite contests and infinite play differ across human life?",
-                "abstract": "The Game of Play contrasts finite games played to win with infinite games played to keep play going, then traces freedom, boundaries, self-veiling, and titles.",
-                "genre": "nonfiction",
-                "takeaways": [
-                    "Finite games aim to win and stop; infinite games aim to keep play alive.",
-                    "All genuine play requires free choice; whoever must play cannot play.",
-                ],
-                "terms": [{"term": "Finite game", "meaning": "A contest played within fixed boundaries to declare a winner."}],
-                "parts": [
-                    {"id": "at-a-glance", "title": "Book at a Glance", "steps": [
-                        {"say": "This CliffNotes guide covers James Carse's The Game of Play. Rather than opening with warm-up anecdotes, Carse opens straight with a stark contrast between finite games played to conclude with an agreed winner and infinite games played to keep everyone playing together."},
-                        {"para_id": ch1_pids[0], "quote": "A finite game is played for the purpose of winning, an infinite game for the purpose of continuing the play.", "plain": "Said another way: finite games aim to win, and infinite games aim to keep play alive."},
-                    ]},
-                    {"id": "core-arc", "title": "Main Themes and Arc", "steps": [
-                        {"say": "Across the work, Carse examines how player agreement defines winning without any external authority, why coercion destroys play completely so that whoever must play cannot play, how finite players remain inside fixed boundaries while infinite players alter boundaries to keep the game open, and how self-veiling turns chosen roles into rigid titles that audiences defer to long after a match ends."},
-                    ]},
-                    {"id": "chapter-roadmap", "title": "Chapter Roadmap", "steps": [
-                        {"say": "The chapters move directly from the foundational rules of finite and infinite play in Chapter One into masks, self-veiling, and past-facing titles in Chapter Two. Listen straight through to hear the core argument and verbatim passages in reading order without detours, and hold the voice glyph anytime if you want to pause and ask Plato a question."},
-                    ]},
-                ],
-            }
-        else:
-            ans = {
-                "title": "Two Kinds of Games",
-                "question": "Carse contrasts finite games played to win with infinite play sustained by free choice and flexible boundaries.",
-                "genre": "nonfiction",
-                "takeaways": [
-                    "Winning exists strictly by agreement of the players.",
-                    "Whoever must play cannot play; all play is freely chosen.",
-                    "Finite players play within boundaries; infinite players play with boundaries.",
-                ],
-                "terms": [
-                    {"term": "Infinite game", "meaning": "Play whose rules change to prevent ending and bring more people in."},
-                ],
-                "parts": [
-                    {"id": "brief", "title": "Chapter Brief", "steps": [
-                        {"say": "Chapter One of The Game of Play. Carse distinguishes finite contests played to win from infinite play aimed at continuing, covering player agreement, freedom, and boundaries."},
-                    ]},
-                    {"id": "purpose-agreement", "title": "Purpose and Agreement", "steps": [
-                        {"say": "Carse begins without warm-up stories by separating all play into two distinct kinds based on purpose rather than length or stakes."},
-                        {"para_id": ch1_pids[0], "quote": "A finite game is played for the purpose of winning, an infinite game for the purpose of continuing the play.", "plain": "Said another way: finite games are played to win, and infinite games are played to keep the play alive."},
-                        {"say": "For any finite contest to actually end, Carse notes that only one condition settles the result."},
-                        {"para_id": ch1_pids[1], "quote": "We know that someone has won the game when all the players have agreed who among them is the winner. No other condition than the agreement of the players is absolutely required in determining who has won the game.", "plain": "Said another way: a winner exists solely because all the players agree on who won."},
-                    ]},
-                    {"id": "freedom-boundaries", "title": "Freedom and Boundaries", "steps": [
-                        {"say": "Both forms of play share one absolute prerequisite: genuine voluntary entry."},
-                        {"para_id": ch1_pids[2], "quote": "It is an invariable principle of all play, finite and infinite, that whoever plays, plays freely. Whoever must play, cannot play.", "plain": "Said another way: play is always freely chosen, and coercion destroys play."},
-                        {"say": "That freedom shows up directly in how each player treats rules and limits."},
-                        {"para_id": ch1_pids[3], "quote": "The rules of an infinite game are changed to prevent anyone from winning the game and to bring as many persons as possible into the play. Finite players play within boundaries; infinite players play with boundaries.", "plain": "Said another way: finite players stay inside fixed edges, while infinite players reshape edges so play keeps going."},
-                    ]},
-                    {"id": "recap", "title": "Chapter Recap", "steps": [
-                        {"say": "Bottom line: purpose separates finite from infinite play, agreement settles finite winners, freedom makes all play possible, and infinite players reshape rules to keep everyone in the game."},
-                    ]},
-                ],
-            }
-        txt = "```json\n%s\n```" % json.dumps(ans)
-        return {"text": txt, "message": {"role": "assistant", "content": txt}, "done": "end_turn", "s": 0.5}
-
-    def drive_cn(gen):
-        try:
-            q = next(gen)
-            while True: q = gen.send(fake_cn_ask(q))
-        except StopIteration as e:
-            return e.value
-
-    cn_ov = drive_cn(job.compile_cliffnotes_overview(bp_cn))
-    assert cn_ov is not None and cn_ov["order"] == 0 and cn_ov["style"] == "cliffnotes", cn_ov
-    cn_ch = drive_cn(job.compile_cliffnotes_unit(bp_cn, 0))
-    assert cn_ch is not None and cn_ch["style"] == "cliffnotes" and cn_ch["made"]["pipeline"] == "cliffnotes-v1", cn_ch
-    assert len(cn_ch["takeaways"]) == 3 and len(cn_ch["terms"]) == 1
-    print("  ok: AI-hook cliché ban + CliffNotes 60/40 compiler (00 overview + chapter)")
+    print("  ok: AI-hook cliché ban")
 
 
 if __name__ == "__main__":
@@ -730,7 +648,7 @@ if __name__ == "__main__":
     b, i = test_stage0_index_and_quote_safety()
     test_stage2_blueprint_checks(i)
     test_end_to_end_compiler_and_surgical_repair(b, i)
-    test_ai_hook_ban_and_cliffnotes(b, i)
+    test_ai_hook_ban()
     test_real_epub_if_present()
     test_fsrs_and_ask_helpers()
     test_tier2_learner_model_and_dag()

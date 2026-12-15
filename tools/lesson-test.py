@@ -116,6 +116,12 @@ def main() -> None:
     check("a caption leads into the chapter after it", lm.scraps_before(ix, mat) == {chunks[0]["id"]: [ix.chunks[0]["id"]]}, str(lm.scraps_before(ix, mat)))
     est = lm.estimate(book, ix)
     check("the ratios are offered with their length before any model is asked", est[4]["words"] == 2 * est[8]["words"] and est[8]["lessons"] == 1, str(est))
+    check("a book this short is not offered thirty minutes: its 1/8 is shorter", lm.QUICK not in est and list(est) == [8, 4], str(est))
+    long_book = dict(book, chapters=[dict(c, text="\n\n".join([c["text"]] * 120)) for c in book["chapters"]])
+    est_long = lm.estimate(long_book)
+    check("a long book is offered thirty minutes first, then 1/8 and 1/4",
+          list(est_long) == [0, 8, 4] and est_long[0]["lessons"] == 1 and 28 <= est_long[0]["minutes"] <= 31 and est_long[8]["minutes"] > 40, str(est_long))
+    check("the sizes have names", [lm.size_label(r) for r in lm.SIZES] == ["30 min", "1/8", "1/4"] and lm.size_of("0") == 0 and lm.size_of(None) == 8 and lm.size_of(3) == 8)
 
     P = {c["id"]: c["para_ids"] for c in chunks}
     secs = [{"chunk": c1, "weight": 5, "why": "The meeting is what the book is about.", "skip": ""},
@@ -132,6 +138,20 @@ def main() -> None:
     down = lm.allocate(big, secs, 4, {str(chunks[0]["chapter"]): -1})
     check("a reader's pin moves the words, with no model asked", up[c2] > 3 * a_big[c2] and down[c1] < a_big[c1] and down[c3] > a_big[c3], str((a_big, up, down)))
     check("what is passed over: a low weight, unless the reader pins it up", lm.passed_over(chunks, secs) == [c2] and lm.passed_over(chunks, secs, {str(chunks[1]["chapter"]): 1}) == [])
+    # the thirty-minute size: a long book of thirty stretches, a third of them heavy
+    many = [{"id": "x%d" % k, "words": 3000, "chapter": k + 1} for k in range(30)]
+    msecs = [{"chunk": c["id"], "weight": (5, 3, 2, 4, 1, 3)[k % 6], "why": "", "skip": ""} for k, c in enumerate(many)]
+    qp = lm.passed_over(many, msecs, None, lm.QUICK)
+    told = [c["id"] for c in many if c["id"] not in qp]
+    qa = lm.allocate(many, msecs, lm.QUICK, None, qp)
+    wt = {s["chunk"]: s["weight"] for s in msecs}
+    check("thirty minutes tells only the heaviest stretches, each with enough words to be told",
+          len(told) == 14 and min(wt[c] for c in told) >= 3 and all(wt[c] >= 4 for c in told[:1]) and sum(1 for c in told if wt[c] >= 4) == 10
+          and min(qa[c] for c in told) >= 150 and sum(qa[c] for c in told) / len(told) >= 300 and all(qa[c] <= lm.MENTION_WORDS for c in qp)
+          and abs(sum(qa.values()) - lm.QUICK_WORDS) < 60, str((told, sorted(qa[c] for c in told), sum(qa.values()))))
+    pinned = lm.passed_over(many, msecs, {"5": 1, "1": -1}, lm.QUICK)
+    check("a pin holds at thirty minutes too: up is told, down is passed over", "x4" not in pinned and "x0" in pinned and "x4" in qp and "x0" not in qp, str(pinned))
+    check("the other sizes pass over what they did", lm.passed_over(many, msecs) == [c["id"] for c in many if wt[c["id"]] <= 1])
     cuts = lm.cut_lessons(ix, big, a_big)
     check("lessons are cut at chapters", cuts == [[c1, c2], [c3]] or cuts == [[c1], [c2, c3]], str(cuts))
 
@@ -173,12 +193,15 @@ def main() -> None:
 
     again_prompt: "list[str]" = []
     pauses_ans: dict = {}
+    quick_run = {"on": False}
+    asked: "dict[str, str]" = {}
 
     def answer(q: bm.Ask) -> bm.Answer:
         nonlocal pauses_ans
         label = q["label"]
         calls.append(label)
         tries[label] = tries.get(label, 0) + (0 if len(q["messages"]) > 1 else 1)
+        if quick_run["on"]: asked[label] = q["messages"][0]["content"]
         if label == "card " + c1:
             ans = card(c1, "Montezuma welcomed Cortés on the causeway in 1519, and the earliest letters describe no surrender.", [
                 {"name": "Montezuma", "kind": "person", "role": "emperor of the Mexica", "para_id": P[c1][0]},
@@ -205,6 +228,14 @@ def main() -> None:
             ans = {"title": "Lesson 1: A welcome, not a surrender", "question": "What happened on the causeway, and who made it a surrender?",
                    "opens": "This is the only lesson of Ana Reyes's The Meeting, and it runs through the whole book.",
                    "bottom_lines": lines, "cast": ["Montezuma", "Cortés", "Tenochtitlan"]}
+        elif label == "lesson 01 narration 1 of 2":
+            ans = {"parts": [good_parts[0]]}
+        elif label == "lesson 01 narration 2 of 2":
+            ans = {"parts": [good_parts[1]]}
+        elif label == "lesson 01 audit 1, stretch 1 of 2":
+            ans = {"issues": []}
+        elif label == "lesson 01 audit 1, stretch 2 of 2":
+            ans = {"issues": [{"where": "s2-the-invention", "what": "say", "problem": "Says two centuries on without saying for whom.", "fix": "Say the paintings were made for the kings of Spain."}]}
         elif label.startswith("lesson 01 narration"):
             if len(q["messages"]) == 1:   # (the first try: three things for the check to send back, two for it to mend)
                 bad = json.loads(json.dumps(good_parts))
@@ -315,6 +346,44 @@ def main() -> None:
     plan3 = drive(j3.plan(cards2, cast2))
     check("a pin changes the plan without the model", len(calls) == before and plan3["passed"] == [] and plan2["passed"] == [c2] and plan3["units"][0]["sig"] != plan2["units"][0]["sig"]
           and plan3["chapters"][1]["pin"] == 1, str(plan3["alloc"]))
+
+    # ---- the same book in thirty minutes: one lesson, heard straight through ----
+    keep = (lm.QUICK_CHUNK_WORDS, lm.GROUP_SRC_MAX, lm.AUDIT_SRC_MAX)
+    lm.QUICK_CHUNK_WORDS, lm.GROUP_SRC_MAX, lm.AUDIT_SRC_MAX = 20, max(n[c1], n[c3]) + 5, max(n[c1], n[c3]) + 5   # (a book this small: two stretches told, each its own narration and audit)
+    quick_run["on"] = True
+    before = len(calls)
+    jq = lm.LessonJob(book, ix, ratio=lm.QUICK, rounds=2, reviews=1, note=notes.append, load=store.get, save=store.__setitem__, model="test")
+    cardsq = [drive(jq.extract_chunk(c)) for c in jq.card_chunks()]
+    castq = drive(jq.cast(cardsq))
+    planq = drive(jq.plan(cardsq, castq))
+    check("a second size reads nothing again: the cards, the cast and the weights are kept", calls[before:] == [], str(calls[before:]))
+    check("thirty minutes is one lesson, the whole book, with no overview and no review",
+          planq is not None and planq["ratio"] == 0 and len(planq["units"]) == 1 and planq["units"][0]["chunks"] == [c1, c2, c3]
+          and planq["series"] == "The Meeting (30 min)" and not lm.has_overview(planq) and lm.has_overview(plan) and planq["passed"] == [c2]
+          and planq["units"][0]["groups"] == [[c1, c2], [c3]] and any("plan: history, 30 min" in m for m in notes), str(planq and (planq["units"], planq["passed"])))
+    artq = drive(jq.compile_lesson(planq, 0, cardsq, castq))
+    check("the thirty-minute lesson compiles", artq is not None, "\n".join(notes[-14:]))
+    if artq is None:
+        sys.exit(1)
+    flows = [st for p in artq["parts"] for st in p["flow"]]
+    check("it says what it is", artq["ratio"] == 0 and artq["kind"] == "lesson" and artq["order"] == 1 and artq["id"].startswith("the-meeting-q30-01-")
+          and artq["series"] == "The Meeting (30 min)" and artq["made"]["ratio"] == 0, artq["id"])
+    check("it plays: bottom line, cast, the body, the bottom line again",
+          [p["id"] for p in artq["parts"]] == ["bottom-line", "cast", "s1-the-causeway", "s2-the-invention", "recap"], str([p["id"] for p in artq["parts"]]))
+    check("it is heard straight through: no pause, though the model wrote two", not any(st.get("think") for st in flows)
+          and "\"pauses\": []" in asked["lesson 01 pauses"] and "heard straight through" in asked["lesson 01 pauses"])
+    check("the questions for after it are kept", len(artq["socrates"]) == 4 and len(artq["retrieval"]) == 3)
+    check("what it passes over is named", any(st.get("over", {}).get("from") == P[c2][0] for st in flows))
+    check("its brief is told it is the whole book", "the whole book in one sitting" in asked["lesson 01 brief"] and "lesson 1 of 1" not in asked["lesson 01 brief"]
+          and "The whole book in one sitting" in asked["lesson 01 narration 1 of 2"])
+    a1, a2 = asked["lesson 01 audit 1, stretch 1 of 2"], asked["lesson 01 audit 1, stretch 2 of 2"]
+    check("the audit reads it a stretch at a time, each with its own source",
+          "This is stretch 1 of 2" in a1 and "s1-the-causeway" in a1 and "s2-the-invention" not in a1 and "sweeping the ground" in a1 and "The painters supplied" not in a1
+          and "This is stretch 2 of 2" in a2 and "s2-the-invention" in a2 and "The painters supplied" in a2 and "sweeping the ground" not in a2)
+    check("and its fix is in", "for the kings of Spain" in artq["parts"][3]["flow"][0]["say"] and "lesson 01 pauses again" not in calls[before:], str(calls[before:]))
+    check("a lesson that fits is audited in one piece", lm.audit_slices(plan, 0, ix) == [[0]] and "This is stretch" not in lm.audit_prompt(art, ix, plan, 0))
+    lm.QUICK_CHUNK_WORDS, lm.GROUP_SRC_MAX, lm.AUDIT_SRC_MAX = keep
+    quick_run["on"] = False
 
     # ---- the teacher's book ----
     bt = booklook.BookText(src, art["made"]["paras"])

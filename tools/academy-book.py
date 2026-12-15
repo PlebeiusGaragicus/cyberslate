@@ -1,31 +1,30 @@
 #!/usr/bin/env python3
 """
-tools/academy-book.py — Compiler-pipeline lesson, Course & CliffNotes builder for the Academy.
+tools/academy-book.py — the Academy's compilers, driven from the Mac through the Kindle's model bridge.
 
 Turns any DRM-free book or document (.epub, .txt, .md) of any length into one of:
-  - `--style lesson --ratio 8|4` (lesson-v1, pyapps/academy/lessonmaker.py):
+  - `--style lesson --ratio 0|8|4` (the default; lesson-v1, pyapps/academy/lessonmaker.py). 8 and 4: a course of
+    lessons at 1/8 or 1/4 of the book. 0: the whole book in one sitting of thirty minutes.
       Stage 0  The index, and which chapters are the book (notes, credits, captions and a timeline are not)
       Stage 1  Reading Cards for the body's chunks
       Cast     The book's cast: one spelling, a role for each name
-      Plan     A weight for every chunk (the model), the ratio's words and the lessons (code): plan.md to read
+      Plan     A weight for every chunk (the model), the size's words and the lessons (code): plan.md to read
       Unit 00  Book Overview: the book's bottom lines, cast, where the time goes, the book's own timeline
       Lessons  Brief (bottom lines, cast) -> narration a stretch at a time -> pauses -> audit
       Last     Every lesson's bottom lines as one review
+    The thirty-minute size is its one lesson: no Book Overview, no pauses, no review.
     `--pin CHAPTER=+1,CHAPTER=-1`: more or less of a chapter (its number in plan.md), no model asked again for the plan.
-  - `--style course` (default, compiler-v3):
+    A second size made into the same OUT_DIR reads nothing again: the cards, the cast and the weights are kept.
+  - `--style course` (compiler-v3, what Ask Plato makes of its sources):
       Stage 0  Deterministic paragraph-anchored index (index.json)
       Stage 1  Map: chapter/chunk Reading Cards (~4k–6k tokens each, cards/*.json)
       Stage 2  Reduce: Backward-Design Course Blueprint (blueprint.json)
       Unit 00  Book Overview (abstract, course-wide learning objectives, roadmap)
       Stage 3  Per unit: Outline (brief -> real opening + predict -> teach -> recap) -> Narration -> Assessments
       Stage 4  Scoped Fidelity & Marine Corps Alignment Audit + targeted patching
-  - `--style cliffnotes` (cliffnotes-v1):
-      Stage 0  Deterministic paragraph-anchored index + zero-LLM reading-order chapter plan
-      Unit 00  Book Overview (At a Glance: abstract, themes/arc, chapter roadmap)
-      Chapters 1-pass scoped 60/40 distillation + deterministic word-exact quote verification
 
     python3 -I tools/academy-book.py SOURCE.(epub|txt|md) OUT_DIR
-                                     [--style course|cliffnotes|lesson] [--ratio 8|4] [--pin N=+1,M=-1] [--short TITLE]
+                                     [--style lesson|course] [--ratio 0|8|4] [--pin N=+1,M=-1] [--short TITLE]
                                      [--model ID] [--effort E] [--jobs N] [--only 0,1,3]
                                      [--rounds R] [--reviews V] [--max-chunk-words W]
 
@@ -57,11 +56,13 @@ def opt(name: str, default: str) -> str:
     return default
 
 
-style = opt("--style", bm.STYLE_COURSE).strip().lower()
+style = opt("--style", bm.STYLE_LESSON).strip().lower()
 if style not in bm.VALID_STYLES:
     sys.exit("invalid --style %r (expected %s)" % (style, ", ".join(bm.VALID_STYLES)))
 short_override = opt("--short", "").strip()
 ratio = int(opt("--ratio", "8"))
+if ratio not in lm.SIZES:
+    sys.exit("invalid --ratio %r (expected %s)" % (ratio, ", ".join(str(r) for r in lm.SIZES)))
 pins = {x.split("=")[0].strip(): int(x.split("=")[1]) for x in opt("--pin", "").split(",") if "=" in x}
 model = opt("--model", "default")
 effort = opt("--effort", "medium")
@@ -145,7 +146,8 @@ def new_job():
 
 def write_plan_md(plan: dict) -> None:
     """plan.md: where the time goes, to read before the lessons are made."""
-    lines = ["# %s, 1/%d: %d words in %d lessons, about %s" % (plan["short"], plan["ratio"], plan["words"], len(plan["units"]), lm.minutes_label(plan["minutes"])),
+    lines = ["# %s, %s: %d words in %d lesson%s, about %s" % (plan["short"], lm.size_label(plan["ratio"]), plan["words"], len(plan["units"]),
+                                                              "" if len(plan["units"]) == 1 else "s", lm.minutes_label(plan["minutes"])),
              "", "Kind: %s. %s" % (plan["kind"], plan["abstract"]), "", "## The book's bottom lines", ""]
     lines += ["%d. %s [%s; %s]" % (n, b["text"], b["stance"], ", ".join(b["from"])) for n, b in enumerate(plan["bottom_lines"], 1)]
     lines += ["", "## Where the time goes", "", "| # | Chapter | Source | Gets | Share | Why | Passed over |", "|---|---|---|---|---|---|---|"]
@@ -163,56 +165,52 @@ def write_plan_md(plan: dict) -> None:
     with open(os.path.join(out, "plan.md"), "w", encoding="utf-8") as f: f.write("\n".join(lines) + "\n")
 
 
-if style == bm.STYLE_CLIFFNOTES:
-    bp_job = bm.CompilerJob(book, index, rounds, reviews, note=say, load=load_stage, save=save_stage, model=model)
-    bp = bp_job.cliffnotes_blueprint(short_override=short_override)
+# Stage 1: Map — Chapter/Chunk Reading Cards (sequential when jobs=1 to preserve KV cache)
+def make_card(chunk: bm.Chunk):
+    job = new_job()
+    card = drive(job.extract_chunk(chunk["id"]))
+    if card is None:
+        raise RuntimeError("failed to extract Reading Card for %s" % chunk["id"])
+    return card
+
+card_ids = set(new_job().card_chunks()) if style == bm.STYLE_LESSON else None
+to_card = [c for c in index.chunks if card_ids is None or c["id"] in card_ids]
+if jobs <= 1:
+    cards = [make_card(c) for c in to_card]
 else:
-    # Stage 1: Map — Chapter/Chunk Reading Cards (sequential when jobs=1 to preserve KV cache)
-    def make_card(chunk: bm.Chunk):
-        job = new_job()
-        card = drive(job.extract_chunk(chunk["id"]))
-        if card is None:
-            raise RuntimeError("failed to extract Reading Card for %s" % chunk["id"])
-        return card
+    with ThreadPoolExecutor(jobs) as ex:
+        cards = list(ex.map(make_card, to_card))
 
-    card_ids = set(new_job().card_chunks()) if style == bm.STYLE_LESSON else None
-    to_card = [c for c in index.chunks if card_ids is None or c["id"] in card_ids]
-    if jobs <= 1:
-        cards = [make_card(c) for c in to_card]
-    else:
-        with ThreadPoolExecutor(jobs) as ex:
-            cards = list(ex.map(make_card, to_card))
-
-    bp_job = new_job()
-    if style == bm.STYLE_LESSON:
-        cast = drive(bp_job.cast(cards))
-        if cast is None:
-            sys.exit("cast failed: %s" % bp_job.log)
-        bp = drive(bp_job.plan(cards, cast))
-        if not bp:
-            sys.exit("plan failed: %s" % bp_job.log)
-        write_plan_md(bp)
-    else:
-        # Stage 2: Reduce — Backward-Design Course Blueprint
-        bp = drive(bp_job.blueprint(cards))
-        if not bp:
-            sys.exit("blueprint failed: %s" % bp_job.log)
-        if short_override:
-            bp["short"] = short_override
+bp_job = new_job()
+if style == bm.STYLE_LESSON:
+    cast = drive(bp_job.cast(cards))
+    if cast is None:
+        sys.exit("cast failed: %s" % bp_job.log)
+    bp = drive(bp_job.plan(cards, cast))
+    if not bp:
+        sys.exit("plan failed: %s" % bp_job.log)
+    write_plan_md(bp)
+else:
+    # Stage 2: Reduce — Backward-Design Course Blueprint
+    bp = drive(bp_job.blueprint(cards))
+    if not bp:
+        sys.exit("blueprint failed: %s" % bp_job.log)
+    if short_override:
+        bp["short"] = short_override
 
 for i, u in enumerate(bp["units"]):
     say("  %d. [%s] %s — %s (%s)" % (i + 1, u["id"], u["title"], u["question"], u["covers"]))
 
-n_last = len(bp["units"]) + (1 if style == bm.STYLE_LESSON else 0)   # (a lesson course ends on its review)
-want_nums = [int(x) for x in only.split(",") if x.strip()] if only else [0] + list(range(1, n_last + 1))
+whole = style != bm.STYLE_LESSON or lm.has_overview(bp)   # (the thirty-minute size is its one lesson: no unit 00, no review)
+n_last = len(bp["units"]) + (1 if style == bm.STYLE_LESSON and whole else 0)   # (a lesson course ends on its review)
+want_nums = [int(x) for x in only.split(",") if x.strip()] if only else ([0] if whole else []) + list(range(1, n_last + 1))
 report: "dict[int, dict]" = {}
 
 
 def build_overview() -> None:
     t0 = time.time()
     job = new_job()
-    if style == bm.STYLE_LESSON: gen = job.compile_overview(bp, cast)
-    else: gen = job.compile_cliffnotes_overview(bp) if style == bm.STYLE_CLIFFNOTES else job.compile_overview(bp)
+    gen = job.compile_overview(bp, cast) if style == bm.STYLE_LESSON else job.compile_overview(bp)
     art = drive(gen)
     save_stage("unit-00/log", {"model": model, "effort": effort, "style": style, "log": job.log})
     entry = {
@@ -232,7 +230,7 @@ def build_unit(k: int) -> None:
     t0 = time.time()
     job = new_job()
     if style == bm.STYLE_LESSON: gen = job.compile_review(bp, cards, cast) if k == len(bp["units"]) else job.compile_lesson(bp, k, cards, cast)
-    else: gen = job.compile_cliffnotes_unit(bp, k) if style == bm.STYLE_CLIFFNOTES else job.compile_unit(bp, k, cards)
+    else: gen = job.compile_unit(bp, k, cards)
     art = drive(gen)
     save_stage("unit-%02d/log" % (k + 1), {"model": model, "effort": effort, "style": style, "log": job.log})
     entry = {
@@ -257,7 +255,7 @@ if style == bm.STYLE_LESSON:   # (a lesson's cast and what it carries over come 
     if drive(new_job().brief(bp, len(bp["units"]) - 1, cards, cast)) is None:
         sys.exit("a lesson's brief failed")
 
-if 0 in want_nums:
+if 0 in want_nums and whole:
     build_overview()
 
 unit_ks = [n - 1 for n in want_nums if 1 <= n <= n_last]

@@ -1,19 +1,16 @@
 """
-bookmaker.py — Compiler-pipeline lesson & CliffNotes builder for the Academy.
+bookmaker.py — the Academy's book index, Reading Cards and Course compiler.
 
 The Academy's own kind of lesson (`style="lesson"`: a ratio of the book, bottom lines first) is lessonmaker.py's; it
 uses this file's index (Stage 0), Reading Cards (Stage 1), checks of spoken text and quotations, and CompilerJob.
 
-Turns any DRM-free source document (.epub, .txt, .md) of ANY length (short essay to 500k-word classic) into either:
-  1. Academy Course (`style="course"`, `compiler-v3`): Two-level Marine Corps briefing architecture ("Tell 'em what
-     you're going to tell 'em -> Tell 'em -> Tell 'em what you told 'em"):
-       - `00 · Book Overview`: abstract of the whole text, course-wide learning objectives, lesson roadmap, tensions.
-       - Lessons `01..N`: Part 1 Lesson Overview (`brief`) -> Part 2 Distilled/Verbatim Real Opening of the Text
-         (`opening` + natural `predict` pause) -> Middle Parts (`teach`, author's text & examples first, verbatim
-         quotes, STEM worked examples & diagrams, diagnostic checks) -> Final Part Lesson Recap (`recap`).
-  2. CliffNotes (`style="cliffnotes"`, `cliffnotes-v1`): Fast, chapter-by-chapter study guide in the classic ~60/40
-     blend (tight faithful condensation + verbatim `para_id`-locked key passages) using the same two-level Marine
-     Corps spine (`00 · Book Overview` + `Chapter Brief -> Distilled Text -> Chapter Recap`), zero Thinking Pauses.
+Turns any DRM-free source document (.epub, .txt, .md) of ANY length (short essay to 500k-word classic) into an
+Academy Course (`style="course"`, `compiler-v3`), which is what Ask Plato makes of the sources it finds: a two-level
+Marine Corps briefing architecture ("Tell 'em what you're going to tell 'em -> Tell 'em -> Tell 'em what you told 'em"):
+  - `00 · Book Overview`: abstract of the whole text, course-wide learning objectives, lesson roadmap, tensions.
+  - Lessons `01..N`: Part 1 Lesson Overview (`brief`) -> Part 2 Distilled/Verbatim Real Opening of the Text
+    (`opening` + natural `predict` pause) -> Middle Parts (`teach`, author's text & examples first, verbatim
+    quotes, STEM worked examples & diagrams, diagnostic checks) -> Final Part Lesson Recap (`recap`).
 
 Pipeline (pure Python stdlib — runs identically on the Mac driver, ABVStudio, and the Kindle via app.llm_turn):
 
@@ -27,10 +24,6 @@ Pipeline (pure Python stdlib — runs identically on the Mac driver, ABVStudio, 
     Stage 3B write_narration()     Approved outline + maker.md -> spoken text-first narration + surgical repair.
     Stage 3C write_assessments()   Fed ONLY finished narration -> typed pauses, 4 Socrates questions, FSRS cards.
     Stage 4  audit_unit()          Scoped fidelity + Marine Corps alignment + blind-learner audit + surgical patch.
-  CliffNotes:
-    Plan     cliffnotes_plan()     Deterministic zero-LLM chapter/chunk plan in exact reading order.
-    Unit 00  compile_cliffnotes_overview()  Book at a Glance (`order=0`, `kind="overview"`): abstract, themes, roadmap.
-    Chapter  compile_cliffnotes_unit()      1-pass scoped 60/40 distillation + deterministic word-exact quote verify.
 """
 import json
 import os
@@ -58,9 +51,8 @@ CHUNK_MAX_WORDS = 3800                # ~5k tokens per chunk: fast & KV-friendly
 MAX_QUOTES_PER_PART = 2
 
 STYLE_COURSE = "course"
-STYLE_CLIFFNOTES = "cliffnotes"
 STYLE_LESSON = "lesson"               # lessonmaker.py's: a ratio of the book, bottom lines first
-VALID_STYLES = (STYLE_COURSE, STYLE_CLIFFNOTES, STYLE_LESSON)
+VALID_STYLES = (STYLE_COURSE, STYLE_LESSON)
 
 BLOOM_LEVELS = ("remember", "understand", "apply", "analyze", "evaluate", "create")
 PAUSE_KINDS = ("predict", "check", "apply", "faded")
@@ -113,7 +105,6 @@ REPAIR_TOKENS = 12000
 ASSESS_TOKENS = 16000
 AUDIT_TOKENS = 16000
 PATCH_TOKENS = 14000
-CLIFFNOTES_TOKENS = 14000
 
 
 class Chapter(TypedDict):
@@ -670,26 +661,6 @@ class BookIndex:
                 last_ch = p["chapter"]
             out.append("[%s] %s" % (pid, p["text"]))
             used += pw
-        return "\n".join(out)
-
-    def render_chapter_openings(self, max_per_chunk: int = 120, max_total: int = 2400) -> str:
-        """Compact deterministic map of every chunk's title + opening lines for CliffNotes Book Overview."""
-        out: "list[str]" = []
-        total = 0
-        for c in self.chunks:
-            if total >= max_total:
-                break
-            head = "=== %s (%s%s, %d words) ===" % (c["title"], c["id"], ", " + c["sections"] if c["sections"] else "", c["words"])
-            out.append(head)
-            used = 0
-            for pid in c["para_ids"]:
-                p = self.paras[pid]
-                pw = len(p["text"].split())
-                if used and used + pw > max_per_chunk:
-                    break
-                out.append("[%s] %s" % (pid, p["text"]))
-                used += pw
-                total += pw
         return "\n".join(out)
 
     def verify_quote(
@@ -1952,7 +1923,7 @@ def overview_prompt(book: Book, bp: Blueprint, index: BookIndex) -> str:
 
 def _validate_inline_steps(steps: Any, where: str, index: BookIndex, allowed_chunks: "set[str] | None",
                            allow_chapter_ref: bool = True) -> "tuple[list[dict], list[str], int, int]":
-    """Validate and normalize inline say/quote steps (used by Overview and CliffNotes).
+    """Validate and normalize inline say/quote steps (the Book Overview's).
     Returns (flow_steps, faults, say_words, quote_words)."""
     if not isinstance(steps, list) or not steps:
         return [], ["%s must have a non-empty steps list" % where], 0, 0
@@ -2081,8 +2052,6 @@ def finish_overview(ov: dict, book: Book, bp: Blueprint, model: str = "") -> dic
     return out
 
 
-# ---- CliffNotes Compiler (cliffnotes-v1: Classic 60/40 Blend, Marine Corps 3-Beat, Deterministic Plan) ----
-
 def _clean_short_title(title: str) -> str:
     t = " ".join((title or "").split()).strip()
     if len(t) > 32 and ":" in t:
@@ -2090,416 +2059,6 @@ def _clean_short_title(title: str) -> str:
         if len(head) >= 8:
             t = head
     return t or "Untitled Book"
-
-
-CLIFF_CHAPTER_MAX_WORDS = 9500
-
-
-def _split_part_title(base_t: str, ch: int, part_idx: int, part_tot: int) -> str:
-    """Format a split multi-part chapter title with the part tag UP FRONT so e-ink cards never truncate it identically."""
-    rest = base_t
-    if ":" in base_t:
-        head, tail = base_t.split(":", 1)
-        if re.match(r"^(chapter|ch\.?|book|part|section)\b", head.strip(), re.I):
-            rest = tail.strip()
-    return ("Ch. %d (%d/%d): %s" % (ch, part_idx, part_tot, rest))[:72] if rest else ("Ch. %d (%d/%d)" % (ch, part_idx, part_tot))
-
-
-def cliffnotes_plan(book: Book, index: BookIndex, short_override: str = "") -> Blueprint:
-    """Deterministic, zero-LLM CliffNotes chapter plan in exact reading order (1 real chapter = 1 entry up to 9.5k words;
-    only genuinely huge chapters split cleanly into 'Ch. N (1/2): ...' parts)."""
-    short = (short_override or "").strip() or _clean_short_title(book["title"])
-    # 1. Group consecutive chunks of the SAME chapter together up to CLIFF_CHAPTER_MAX_WORDS
-    by_ch_groups: "list[list[Chunk]]" = []
-    for c in index.chunks:
-        if by_ch_groups and by_ch_groups[-1][0]["chapter"] == c["chapter"]:
-            tot = sum(x["words"] for x in by_ch_groups[-1]) + c["words"]
-            if tot <= CLIFF_CHAPTER_MAX_WORDS:
-                by_ch_groups[-1].append(c)
-                continue
-        by_ch_groups.append([c])
-
-    # 2. Merge tiny adjacent chapters (<650w) only when combined stays <= CHUNK_MAX_WORDS
-    groups: "list[list[Chunk]]" = []
-    for g in by_ch_groups:
-        gw = sum(x["words"] for x in g)
-        if groups and (sum(x["words"] for x in groups[-1]) < 650 or gw < 650):
-            tot = sum(x["words"] for x in groups[-1]) + gw
-            if tot <= CHUNK_MAX_WORDS and len({x["chapter"] for x in groups[-1] + g}) <= 3:
-                groups[-1].extend(g)
-                continue
-        groups.append(list(g))
-
-    # 3. Detect chapters that still had to split into >1 part so part numbers go UP FRONT
-    ch_counts: "dict[int, int]" = {}
-    for g in groups:
-        if len({x["chapter"] for x in g}) == 1:
-            ch = g[0]["chapter"]
-            ch_counts[ch] = ch_counts.get(ch, 0) + 1
-    ch_seen: "dict[int, int]" = {}
-
-    units: "list[UnitPlan]" = []
-    used_ids: "set[str]" = set()
-    for i, g in enumerate(groups):
-        c0 = g[0]
-        if len({x["chapter"] for x in g}) == 1:
-            ch = c0["chapter"]
-            ch_seen[ch] = ch_seen.get(ch, 0) + 1
-            base_t = c0["title"].strip() or ("Chapter %d" % ch)
-            if ch_counts.get(ch, 1) > 1:
-                utitle = _split_part_title(base_t, ch, ch_seen[ch], ch_counts[ch])
-                secs = [x["sections"] for x in g if x.get("sections")]
-                covers = "%s, %s" % (base_t, " to ".join([secs[0], secs[-1]]) if len(secs) > 1 else secs[0]) if secs else ("%s (Part %d of %d)" % (base_t, ch_seen[ch], ch_counts[ch]))
-            else:
-                utitle = base_t
-                covers = base_t
-        else:
-            first_t = g[0]["title"].split(":", 1)[0].strip()
-            last_t = g[-1]["title"].split(":", 1)[0].strip()
-            utitle = "%s – %s" % (first_t, last_t) if first_t != last_t else first_t
-            covers = ", ".join(dict.fromkeys(x["title"].split(":", 1)[0].strip() for x in g))
-        uid_base = slug(utitle, 28) or ("ch-%02d" % (i + 1))
-        uid = uid_base
-        n_suf = 2
-        while uid in used_ids:
-            uid = "%s-%d" % (uid_base, n_suf)
-            n_suf += 1
-        used_ids.add(uid)
-        units.append({
-            "id": uid,
-            "title": utitle[:72],
-            "question": "Condensed summary, key passages, and takeaways for %s." % covers,
-            "why_it_matters": "",
-            "enduring_understanding": "",
-            "objectives": [],
-            "prerequisites": [],
-            "chunks": [x["id"] for x in g],
-            "covers": covers,
-            "misconceptions": [],
-            "do_not_introduce": [],
-            "sketch": "",
-        })
-    bp: "dict[str, Any]" = {
-        "series": "%s (CliffNotes)" % short,
-        "short": short,
-        "year": book["year"],
-        "style": STYLE_CLIFFNOTES,
-        "units": units,
-    }
-    return bp  # type: ignore[return-value]
-
-
-CLIFFNOTES_SYS = (
-    "You write crisp, faithful CliffNotes chapter guides for an adult listening on an e-ink audio slate. "
-    "Use the classic CliffsNotes 60/40 blend: roughly 60% tight, lucid condensation following the author's exact "
-    "sequence, interwoven with roughly 40% exact verbatim quotations copied CHARACTER FOR CHARACTER from the "
-    "tagged [para_id] paragraphs. Follow the Marine Corps 3-beat spine: Chapter Brief -> Distilled Text -> Chapter Recap. "
-    "Zero teacher theatrics, zero Thinking Pauses, zero invented analogies or cliché AI hooks ('Picture this...'), "
-    "zero markdown or bullet lists in spoken prose, zero em dashes. Respond with JSON only inside one ```json block."
-)
-
-
-def cliffnotes_overview_prompt(book: Book, bp: Blueprint, index: BookIndex) -> str:
-    ch_list = [{"chapter": i + 1, "title": u["title"], "covers": u["covers"]} for i, u in enumerate(bp["units"])]
-    return (
-        "Book: \"%s\" by %s (%s).\n"
-        "Chapters in this CliffNotes guide:\n```json\n%s\n```\n\n"
-        "Chapter openings from the actual book (tagged with [para_id]):\n<openings>\n%s\n</openings>\n\n"
-        "Write Unit 00 (CliffNotes Book Overview / At a Glance) as JSON:\n"
-        "{\n"
-        '  "question": "1-sentence core thesis or central premise of the whole book",\n'
-        '  "abstract": "2-4 crisp sentences summarizing the entire book for the overview screen",\n'
-        '  "genre": "nonfiction|narrative",\n'
-        '  "takeaways": ["3 to 5 crisp book-wide takeaways"],\n'
-        '  "terms": [{"term": "Key concept or major character", "meaning": "1-sentence definition or role from the text"}],\n'
-        '  "parts": [\n'
-        "    {\n"
-        '      "id": "at-a-glance",\n'
-        '      "title": "Book at a Glance",\n'
-        '      "steps": [\n'
-        '        {"say": "90-170 words introducing title, author, year, genre, and the whole book\'s core thesis or plot arc"},\n'
-        '        {"para_id": "c1.p001", "quote": "exact verbatim 1-2 sentence opening or thesis quote from <openings>", "plain": "Said another way: ..."}\n'
-        "      ]\n"
-        "    },\n"
-        "    {\n"
-        '      "id": "core-arc",\n'
-        '      "title": "Main Themes and Arc",\n'
-        '      "steps": [\n'
-        '        {"say": "100-180 words laying out the major themes, key figures/concepts, and overarching movement of the work"}\n'
-        "      ]\n"
-        "    },\n"
-        "    {\n"
-        '      "id": "chapter-roadmap",\n'
-        '      "title": "Chapter Roadmap",\n'
-        '      "steps": [\n'
-        '        {"say": "80-160 words previewing the chapters ahead in order so the listener knows the whole map before Chapter 1"}\n'
-        "      ]\n"
-        "    }\n"
-        "  ]\n"
-        "}\n"
-        "Rules:\n"
-        "- Exactly 3 parts: at-a-glance, core-arc, chapter-roadmap.\n"
-        "- Total spoken words (say + quote) 260 to 720 words. Pure spoken prose (no markdown, no lists, no em dashes, no AI clichés).\n"
-        "- Include 1 verbatim quote copied CHARACTER FOR CHARACTER from <openings> with exact para_id and plain starting with 'Said another way: '."
-        % (
-            book["title"], book["by"] or "unknown author", book["year"] or "year unknown",
-            json.dumps(ch_list, ensure_ascii=False, indent=1),
-            index.render_chapter_openings(),
-        )
-    )
-
-
-def check_cliffnotes_overview(ov: Any, index: BookIndex) -> "list[str]":
-    if not isinstance(ov, dict): return ["cliffnotes overview must be a JSON object"]
-    faults: "list[str]" = []
-    for k in ("question", "abstract"):
-        if not isinstance(ov.get(k), str) or not ov[k].strip():
-            faults.append("overview lacks %s" % k)
-        else:
-            ov[k] = normalize_spoken(ov[k])
-    tks = ov.get("takeaways")
-    if not isinstance(tks, list) or len(tks) < 2:
-        faults.append("overview needs 3 to 5 takeaways")
-    else:
-        ov["takeaways"] = [normalize_spoken(str(x)) for x in tks if str(x).strip()][:6]
-    terms = ov.get("terms") or []
-    if not isinstance(terms, list):
-        faults.append("terms must be a list")
-    else:
-        ov["terms"] = [
-            {"term": normalize_spoken(str(x.get("term", ""))), "meaning": normalize_spoken(str(x.get("meaning", "")))}
-            for x in terms if isinstance(x, dict) and x.get("term") and x.get("meaning")
-        ][:10]
-    parts = ov.get("parts")
-    if not isinstance(parts, list) or len(parts) != 3:
-        return faults + ["cliffnotes overview must have exactly 3 parts"]
-    total_w = 0
-    seen: "set[str]" = set()
-    clean_parts: "list[dict]" = []
-    for i, p in enumerate(parts):
-        where = "overview part %d" % (i + 1)
-        if not isinstance(p, dict): faults.append("%s is not an object" % where); continue
-        pid = str(p.get("id") or "").strip()
-        if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", pid) or pid in seen:
-            faults.append("%s invalid/duplicate id %r" % (where, pid)); continue
-        seen.add(pid)
-        tit = str(p.get("title") or "").strip()
-        if not tit: faults.append("%s lacks title" % where); continue
-        flow, pf, sw, qw = _validate_inline_steps(p.get("steps"), "part %r" % pid, index, None, allow_chapter_ref=True)
-        faults.extend(pf)
-        total_w += sw + qw
-        if not any("say" in s for s in flow):
-            faults.append("part %r needs at least one say step" % pid)
-        clean_parts.append({"id": pid, "title": tit, "objectives": [], "flow": flow})
-    if total_w < 160:
-        faults.append("cliffnotes overview is only %d words (need 220-720)" % total_w)
-    elif total_w > 950:
-        faults.append("cliffnotes overview is %d words (trim to <=720)" % total_w)
-    if not faults:
-        ov["_clean_parts"] = clean_parts
-    return faults
-
-
-def finish_cliffnotes_overview(ov: dict, book: Book, bp: Blueprint, model: str = "") -> dict:
-    year = bp.get("year") or book["year"]
-    out: "dict[str, Any]" = {
-        "id": "%s-cn-00-overview" % series_id(book, bp),
-        "unit_id": "cliffnotes-overview",
-        "title": "Book Overview",
-        "question": ov["question"],
-        "series": "%s, overview" % bp["series"],
-        "order": 0,
-        "kind": "overview",
-        "style": STYLE_CLIFFNOTES,
-        "genre": str(ov.get("genre") or "nonfiction"),
-        "book": "book",
-    }
-    if isinstance(year, int) and year > 0:
-        out["pin"] = {"year": year, "threshold": 8, "label": bp["short"]}
-    out["sources"] = {
-        "book": {
-            "title": "%s%s" % (book["title"], " (%d)" % year if year else ""),
-            "by": book["by"],
-            "short": bp["short"],
-            "where": "Your copy: %s" % book["file"],
-        }
-    }
-    out["voice"] = VOICE
-    out["made"] = {"from": book["file"], "pipeline": "cliffnotes-v1", "style": STYLE_CLIFFNOTES, "model": model}
-    out["why_it_matters"] = ov["abstract"]
-    out["enduring_understanding"] = ov["abstract"]
-    out["takeaways"] = ov.get("takeaways") or []
-    out["terms"] = ov.get("terms") or []
-    out["objectives"] = []
-    out["prerequisites"] = []
-    out["misconceptions"] = []
-    out["parts"] = ov.get("_clean_parts") or []
-    out["socrates"] = []
-    return out
-
-
-def cliffnotes_unit_prompt(book: Book, bp: Blueprint, k: int, index: BookIndex) -> str:
-    u = bp["units"][k]
-    prev_t = bp["units"][k - 1]["title"] if k > 0 else "(start of book)"
-    next_t = bp["units"][k + 1]["title"] if k + 1 < len(bp["units"]) else "(end of book)"
-    scoped = index.render_chunks(u["chunks"])
-    src_w = sum(index.chunk_map[cid]["words"] for cid in u["chunks"] if cid in index.chunk_map)
-    target_w = "350 to 650" if src_w < 1200 else ("750 to 1200" if src_w > 5000 else "550 to 950")
-    return (
-        "Book: \"%s\" by %s (%s).\n"
-        "Section %d of %d: \"%s\" (%s)\n"
-        "Previous section: %s | Next section: %s\n\n"
-        "Original source text (ONLY draw from these tagged paragraphs):\n<source>\n%s\n</source>\n\n"
-        "Write a Classic CliffNotes guide (~60%% crisp condensation, ~40%% exact verbatim quotes) as JSON:\n"
-        "{\n"
-        '  "title": "Concise chapter title (<=48 chars; if this is a split part like Ch. 1 (1/2), keep the Ch. N (p/n) prefix and write a unique topic subtitle for THIS part)",\n'
-        '  "question": "1-sentence core thesis or what happens in this section",\n'
-        '  "genre": "nonfiction|narrative",\n'
-        '  "takeaways": ["Crisp takeaway 1", "Crisp takeaway 2", "Crisp takeaway 3"],\n'
-        '  "terms": [{"term": "Key concept or character", "meaning": "1-sentence definition or role strictly from this text"}],\n'
-        '  "parts": [\n'
-        "    {\n"
-        '      "id": "brief",\n'
-        '      "title": "Chapter Brief",\n'
-        '      "steps": [{"say": "35-70 words: Tell them what you are going to say — state which section of the book this is, its core thesis or what happens, and the 2-3 main beats covered"}]\n'
-        "    },\n"
-        "    {\n"
-        '      "id": "short-slug",\n'
-        '      "title": "Descriptive beat title",\n'
-        '      "steps": [\n'
-        '        {"say": "Tight, faithful condensation closely following the author\'s sequence (50-160 words)"},\n'
-        '        {"para_id": "c1.p002", "quote": "Exact verbatim 1-3 sentences copied character for character, <=80 words", "plain": "Said another way: ..."}\n'
-        "      ]\n"
-        "    },\n"
-        "    {\n"
-        '      "id": "recap",\n'
-        '      "title": "Chapter Recap",\n'
-        '      "steps": [{"say": "40-75 words: Tell them what you said — crisp bottom-line takeaway carrying into the next section"}]\n'
-        "    }\n"
-        "  ]\n"
-        "}\n"
-        "Rules:\n"
-        "- 4 to 6 parts total: Part 1 id=\"brief\" (Chapter Brief), 2 to 4 distilled body parts in original reading order, Final part id=\"recap\" (Chapter Recap).\n"
-        "- Target %s total words across all `say` + `quote` steps, with 3 to 6 verified verbatim quotes making up roughly 30%% to 45%% of the words (reuse the original text heavily!).\n"
-        "- Every `quote` MUST be copied CHARACTER FOR CHARACTER from its tagged [para_id] in <source>, with `plain` starting 'Said another way: '.\n"
-        "- Adapt naturally to genre: for nonfiction cover thesis, claims, definitions, author's own examples; for narrative/fiction cover plot beats, characters, motifs, and turning points.\n"
-        "- Zero Thinking Pauses, zero invented anecdotes, zero cliché AI hooks ('Picture this...'), zero markdown/lists, zero em dashes."
-        % (
-            book["title"], book["by"] or "unknown author", book["year"] or "year unknown",
-            k + 1, len(bp["units"]), u["title"], u["covers"], prev_t, next_t, scoped, target_w,
-        )
-    )
-
-
-def check_cliffnotes_unit(cn: Any, unit: UnitPlan, index: BookIndex) -> "list[str]":
-    if not isinstance(cn, dict): return ["cliffnotes unit must be a JSON object"]
-    faults: "list[str]" = []
-    for k in ("title", "question"):
-        if not isinstance(cn.get(k), str) or not cn[k].strip():
-            faults.append("cliffnotes unit lacks %s" % k)
-        else:
-            cn[k] = normalize_spoken(cn[k])
-    tks = cn.get("takeaways")
-    if not isinstance(tks, list) or len(tks) < 2:
-        faults.append("need 3 to 4 takeaways")
-    else:
-        cn["takeaways"] = [normalize_spoken(str(x)) for x in tks if str(x).strip()][:5]
-    terms = cn.get("terms") or []
-    if not isinstance(terms, list):
-        faults.append("terms must be a list")
-    else:
-        cn["terms"] = [
-            {"term": normalize_spoken(str(x.get("term", ""))), "meaning": normalize_spoken(str(x.get("meaning", "")))}
-            for x in terms if isinstance(x, dict) and x.get("term") and x.get("meaning")
-        ][:8]
-
-    parts = cn.get("parts")
-    if not isinstance(parts, list) or len(parts) < 4 or len(parts) > 7:
-        return faults + ["cliffnotes unit must have 4 to 6 parts (brief -> 2-4 body parts -> recap)"]
-
-    allowed = set(unit["chunks"])
-    seen: "set[str]" = set()
-    clean_parts: "list[dict]" = []
-    total_say, total_q, q_count = 0, 0, 0
-
-    for i, p in enumerate(parts):
-        where = "part %d" % (i + 1)
-        if not isinstance(p, dict): faults.append("%s is not an object" % where); continue
-        pid = str(p.get("id") or "").strip()
-        if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", pid) or pid in seen:
-            faults.append("%s invalid/duplicate id %r" % (where, pid)); continue
-        seen.add(pid)
-        tit = str(p.get("title") or "").strip()
-        if not tit: faults.append("%s lacks title" % where); continue
-        flow, pf, sw, qw = _validate_inline_steps(p.get("steps"), "part %r" % pid, index, allowed, allow_chapter_ref=True)
-        faults.extend(pf)
-        total_say += sw
-        total_q += qw
-        q_count += sum(1 for s in flow if "quote" in s)
-        if not any("say" in s for s in flow):
-            faults.append("part %r needs at least one say step" % pid)
-        clean_parts.append({"id": pid, "title": tit, "objectives": [], "flow": flow})
-
-    if clean_parts and clean_parts[0]["id"] != "brief":
-        faults.append("part 1 must have id='brief' (Chapter Brief)")
-    if clean_parts and clean_parts[-1]["id"] != "recap":
-        faults.append("last part must have id='recap' (Chapter Recap)")
-
-    src_w = sum(index.chunk_map[cid]["words"] for cid in unit["chunks"] if cid in index.chunk_map)
-    min_total = 220 if src_w < 800 else 320
-    max_total = 1750 if src_w > 5000 else 1450
-    total_all = total_say + total_q
-    if total_all < min_total:
-        faults.append("cliffnotes section is only %d words (need at least %d)" % (total_all, min_total))
-    elif total_all > max_total:
-        faults.append("cliffnotes section is %d words (trim to stay crisp <= %d words)" % (total_all, max_total - 200))
-    if q_count < 2:
-        faults.append("cliffnotes section needs at least 2 verified verbatim quotes (target 3-6, classic 60/40 blend)")
-    elif total_all > 0 and (total_q / total_all) < 0.14:
-        faults.append("verbatim quotes are only %d%% of words (target ~30-45%% classic CliffsNotes blend; reuse more original text)" % int(100 * total_q / total_all))
-    if not faults:
-        cn["_clean_parts"] = clean_parts
-    return faults
-
-
-def finish_cliffnotes_unit(cn: dict, book: Book, bp: Blueprint, k: int, model: str = "", index: "BookIndex | None" = None) -> dict:
-    u = bp["units"][k]
-    year = bp.get("year") or book["year"]
-    out: "dict[str, Any]" = {
-        "id": "%s-cn-%02d-%s" % (series_id(book, bp), k + 1, slug(cn["title"], 26)),
-        "unit_id": u["id"],
-        "title": cn["title"],
-        "question": cn["question"],
-        "series": "%s, chapter %d" % (bp["series"], k + 1),
-        "order": k + 1,
-        "kind": "chapter",
-        "style": STYLE_CLIFFNOTES,
-        "genre": str(cn.get("genre") or "nonfiction"),
-        "book": "book",
-    }
-    if isinstance(year, int) and year > 0:
-        out["pin"] = {"year": year, "threshold": 8, "label": bp["short"]}
-    out["sources"] = {
-        "book": {
-            "title": "%s%s" % (book["title"], " (%d)" % year if year else ""),
-            "by": book["by"],
-            "short": bp["short"],
-            "where": "Your copy: %s" % book["file"],
-        }
-    }
-    out["voice"] = VOICE
-    out["made"] = {"from": book["file"], "pipeline": "cliffnotes-v1", "style": STYLE_CLIFFNOTES, "model": model}
-    out["reading_assignment"] = _reading_assignment(book, u, index)
-    out["why_it_matters"] = cn["question"]
-    out["enduring_understanding"] = (cn.get("takeaways") or [""])[0]
-    out["takeaways"] = cn.get("takeaways") or []
-    out["terms"] = cn.get("terms") or []
-    out["objectives"] = []
-    out["prerequisites"] = []
-    out["misconceptions"] = []
-    out["parts"] = cn.get("_clean_parts") or []
-    out["socrates"] = []
-    return out
 
 
 # ---- Resumable Compiler Job (generator-based: runs on Mac driver AND Kindle app.llm_turn) ----
@@ -2725,46 +2284,3 @@ class CompilerJob:
             return None
         self.save("overview/draft", ov)
         return finish_overview(ov, self.book, bp, model=self.model)
-
-    def cliffnotes_blueprint(self, short_override: str = "") -> Blueprint:
-        """Deterministic zero-LLM chapter plan for CliffNotes mode (cached as blueprint.json)."""
-        cached = self.load("blueprint")
-        if isinstance(cached, dict) and cached.get("style") == STYLE_CLIFFNOTES and cached.get("units"):
-            self.note("cliffnotes plan: cached (%d chapters)" % len(cached["units"]))
-            return cached  # type: ignore[return-value]
-        bp = cliffnotes_plan(self.book, self.index, short_override=short_override)
-        self.save("blueprint", bp)
-        self.note("cliffnotes plan: %d chapters" % len(bp["units"]))
-        return bp
-
-    def compile_cliffnotes_overview(self, bp: Blueprint):
-        """Compile Unit 00 (Book at a Glance) for CliffNotes mode."""
-        cached = self.load("cn-overview/draft")
-        if cached is not None and not check_cliffnotes_overview(cached, self.index):
-            self.note("cliffnotes overview: cached")
-            return finish_cliffnotes_overview(cached, self.book, bp, model=self.model)
-        ov = yield from self._ask_checked(
-            "cliffnotes overview", CLIFFNOTES_SYS, cliffnotes_overview_prompt(self.book, bp, self.index),
-            OVERVIEW_TOKENS, lambda x: check_cliffnotes_overview(x, self.index),
-        )
-        if ov is None:
-            return None
-        self.save("cn-overview/draft", ov)
-        return finish_cliffnotes_overview(ov, self.book, bp, model=self.model)
-
-    def compile_cliffnotes_unit(self, bp: Blueprint, k: int):
-        """Compile one CliffNotes chapter (classic 60/40 blend, 1 scoped LLM pass + deterministic quote check)."""
-        u = bp["units"][k]
-        tag = "cn-%02d" % (k + 1)
-        cached = self.load("%s/draft" % tag)
-        if cached is not None and not check_cliffnotes_unit(cached, u, self.index):
-            self.note("%s: cached" % tag)
-            return finish_cliffnotes_unit(cached, self.book, bp, k, model=self.model, index=self.index)
-        cn = yield from self._ask_checked(
-            "%s cliffnotes" % tag, CLIFFNOTES_SYS, cliffnotes_unit_prompt(self.book, bp, k, self.index),
-            CLIFFNOTES_TOKENS, lambda x: check_cliffnotes_unit(x, u, self.index),
-        )
-        if cn is None:
-            return None
-        self.save("%s/draft" % tag, cn)
-        return finish_cliffnotes_unit(cn, self.book, bp, k, model=self.model, index=self.index)

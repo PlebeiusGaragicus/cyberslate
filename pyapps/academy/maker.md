@@ -76,20 +76,11 @@ When the source teaches a proof, geometric construction, formula, calculation, o
   - Use `self.add(...)` only (no slow animations needed for static diagrams) and ManimCE grayscale colors (`BLACK`, `DARK_GREY`, `GREY`, `LIGHT_GREY`) with clean spacing so labels never overlap.
   - Pair each `scene` with a concise 1-sentence `scene_caption` explaining what to notice in the figure.
 
-## 7. CliffNotes Style Guide (Classic 60/40 Blend)
+## 7. Lessons (`style: "lesson"`): a book condensed to a size, bottom lines first
 
-When compiling a **CliffNotes** edition (`style: "cliffnotes"`), you are NOT writing a Socratic lecture — you are writing a tight, high-signal, chapter-by-chapter study guide built directly from the original text:
+A lesson is one sitting on a whole book. The book comes in three sizes: a course of lessons at a quarter of its length, a course at an eighth, or the whole of it in one sitting of thirty minutes. Whichever the size, its words are spent like a teacher's hour: the parts the book hangs on get the time, the rest is passed over in a sentence. Sections 1, 5 and 6 do not apply to it.
 
-- **Classic 60/40 blend:** Roughly 60% crisp, faithful condensation closely following the author's sequence, interwoven with roughly 40% exact verbatim `[para_id]` quotations that carry the author's sharpest lines, definitions, or scenes.
-- **Same Marine Corps 3-beat spine per chapter:**
-  1. `brief` (**Chapter Brief**, 35–65 words): State the chapter/section and book, give a 1–2 sentence core thesis (or what happens in narrative works), and preview the 2–3 main beats covered.
-  2. Distilled body parts (2 to 4 parts, ~450–900 words total): Walk straight through the chapter in the author's order. For non-fiction, preserve thesis, key claims, definitions, author's own examples, and verbatim quotes. For fiction/biography/history, preserve plot beats, key characters, themes/motifs, and verbatim quotes.
-  3. `recap` (**Chapter Recap**, 40–75 words): State the crisp bottom-line takeaway to carry into the next chapter.
-- **Zero fluff, zero pauses:** No Thinking Pauses, no fabricated analogies, no teacher theatrics, no banned AI clichés, no markdown/lists. Pure, lucid spoken prose + exact verbatim passages.
-
-## 8. Lessons (`style: "lesson"`): a book condensed to a ratio, bottom lines first
-
-A lesson is one sitting of a short course on a whole book. The course is a fixed fraction of the book (1/4, 1/8), and the fraction is spent like a teacher's hour: the parts the book hangs on get the time, the rest is passed over in a sentence. Sections 1, 5, 6 and 7 do not apply to it.
+- **Thirty minutes is the same lesson, told tighter.** Most of the book is passed over, each stretch in its sentence, so the listener still hears the book's whole shape in the author's order; the few stretches it hangs on are told. It is heard straight through: nothing is asked on the way.
 
 - **The listener already knows where it ends.** Every lesson opens with its bottom lines (three to five sentences that give the outcome away: what happens, what the author concludes, why it matters) and its cast. The body is where each bottom line lands. A part that lands one opens by saying which it is, in a natural sentence: *"This is the second point: the account with no surrender in it."*
 - **The author's order, the planner's weights.** Walk through the text as the author wrote it. Give each stretch the words the plan gives it. Never reorder, never add.
