@@ -34,6 +34,11 @@
 #include "rossini.h"
 #include "shell.h"
 #include "player_ui.h"
+#include "abook.h"
+#include "apps.h"
+#include "pyapp.h"
+#include "call.h"
+#include "speak.h"
 
 #define HS_STATE "/var/tmp/rossini-hfp.state"
 #define HS_CMD "/var/tmp/rossini-hfp.cmd"
@@ -161,9 +166,13 @@ static void hs_step_slot(int slot_idx, int dir) {
 		hs_slots[idx].vol = v;
 		if (idx == 0) hs_vol = v, set_at = now_ms();
 		else set_at2 = now_ms();
-		char cmd[48];
-		snprintf(cmd, sizeof(cmd), "volume %d %d", idx + 1, v);
+		char cmd[56];
+		int in_call = call_busy();
+		int audio_on = ab_state() == 1 || reader_listen_state() == 1 || pinknoise_playing() ||
+			       (pyapp_sound_busy() & 3) || speak_busy();
+		snprintf(cmd, sizeof(cmd), "volume %d %d%s", idx + 1, v, (audio_on || in_call) ? " quiet" : "");
 		if (btd_active()) btd_cmd(cmd, NULL, 0);
+		if (in_call) call_vol_pip(v);
 		logm("headset: slot %d volume %d of 127", idx + 1, v);
 		return;
 	}

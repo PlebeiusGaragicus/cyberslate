@@ -2,6 +2,7 @@
  * agent_chat.c — Agent chat screen: transcript, composer, multi-job turns, settings/voice/model cards.
  */
 #include "agent_internal.h"
+#include "call.h"
 
 #define T_PT 9.0              /* the transcript */
 #define N_PT 8.0              /* the grey notes */
@@ -1768,6 +1769,10 @@ static void tts_voice_chosen(const char *id) {   /* (the picker's tap) kept, and
 		logm("bookchat: read aloud in %s (%s)", voice_label(tts_voice), tts_voice);
 	}
 	tts_voice_apply();
+	if (call_busy()) {
+		if (call_voice(tts_voice)) call_sample(TTS_SAMPLE);
+		return;
+	}
 	audio_claim("agent", AUDIO_SPEAK);
 	speak_stop();
 	speak_say(TTS_SAMPLE, strlen(TTS_SAMPLE));
@@ -1791,7 +1796,11 @@ double readaloud_rate_x(int i) { return TTS_RATES[i < 0 ? 0 : i >= TTS_NRATES ? 
 void readaloud_rate_set(int r) { tts_rate_load(), tts_rate_set(r); }
 static void (*ra_after)(void);
 static void ra_chosen(const char *id) { tts_voice_chosen(id); if (ra_after) ra_after(); }
-void readaloud_pick(void (*after)(void)) { tts_rate_load(), ra_after = after, voice_pick("Read-aloud voice", tts_voice, ra_chosen); }
+void readaloud_pick(void (*after)(void)) {
+	tts_rate_load(), ra_after = after;
+	if (call_busy()) voice_pick_studio("Voice", strncmp(tts_voice, "kindle:", 7) ? tts_voice : "bm_george", ra_chosen);
+	else voice_pick("Read-aloud voice", tts_voice, ra_chosen);
+}
 static char *turn_answer(int *qline) {   /* the latest question's answer so far, as Markdown (NULL: none) */
 	int u = -1;
 	for (int i = nmsg - 1; i >= 0 && u < 0; i--) if (msgs[i].kind == M_USER) u = i;
@@ -2415,7 +2424,11 @@ static void sp_enter(void) {
 }
 static void sp_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
-	if (e->hot == HOT_SP_VOICE) { voice_pick("Read-aloud voice", tts_voice, tts_voice_chosen); return; }
+	if (e->hot == HOT_SP_VOICE) {
+		if (call_busy()) voice_pick_studio("Voice", strncmp(tts_voice, "kindle:", 7) ? tts_voice : "bm_george", tts_voice_chosen);
+		else voice_pick("Read-aloud voice", tts_voice, tts_voice_chosen);
+		return;
+	}
 	if (e->hot != HOT_SP_SLOWER && e->hot != HOT_SP_FASTER) { pop(); return; }
 	tts_rate_set(tts_rate + (e->hot == HOT_SP_FASTER ? 1 : -1));
 	if (sp_changed) sp_changed();

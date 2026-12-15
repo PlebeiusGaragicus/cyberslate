@@ -19,6 +19,7 @@
 #define BTD_SOCK "/var/run/rossini-btd.sock"
 
 int sco_wide;
+int sco_call;
 volatile sig_atomic_t sco_abort;
 static int sco_using_btd;
 static int sco_ctl_fd = -1;
@@ -328,9 +329,10 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 
 	int got_open = 0, codec = (cur_sco_slot == want_slot && cur_sco_codec > 0) ? cur_sco_codec : 2;
 	const char *narrow = getenv("SCO_NARROW");
-	char cmd[64];
-	int cn = snprintf(cmd, sizeof cmd, "subscribe\nmic open %d %s hold\n",
-			  want_slot, (narrow && narrow[0] && narrow[0] != '0') ? "narrow" : "wide");
+	char cmd[80];
+	int cn = snprintf(cmd, sizeof cmd, "subscribe\nmic open %d %s hold%s\n",
+			  want_slot, (narrow && narrow[0] && narrow[0] != '0') ? "narrow" : "wide",
+			  sco_call ? " call" : "");
 	if (write(s, cmd, (size_t)cn) != cn) {
 		close(s);
 		dprintf(1, "err our Bluetooth stack isn't running\n");

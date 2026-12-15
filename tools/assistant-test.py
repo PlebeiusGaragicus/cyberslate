@@ -344,6 +344,7 @@ os.chmod(butler_sh, 0o755)
 env = {
     "KAPPS_HEADSET": "60 100 1 6",
     "ROSSINI_CALL_CMD": butler_sh,
+    "KAPPS_READER_STUDIO": "1",
     "KAPPS_WIFI_IF": "lo0",
     "ROSSINI_SECRETS": sec,
 }
@@ -372,9 +373,14 @@ try:
     chats = [fn for fn in os.listdir(os.path.join(s.home, "chats")) if fn.endswith(".jsonl") and fn != "current.jsonl"]
     saved_txt = open(os.path.join(s.home, "chats", chats[0])).read() if chats else ""
     check("Saved voice .jsonl preserves both ![view](...) links", saved_txt.count("![view](https://view.slate/") >= 2)
-    # Tap ‹ End, then Back to Home
-    s.tap(70, 44, 1.5)
-    s.tap(44, 44, 1.0)
+    # Tap header trash icon during active call (x=555, y=37) -> blurred confirmation card -> Delete ends call & removes thread
+    s.tap(555, 37, 0.8)
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "voice-trash-confirm.png"))
+    check("Voice chat header trash opens blurred delete confirmation card", s.logged("open butler_delete"))
+    s.tap(540, 585, 1.5)
+    check("Confirming Delete ends voice call, removes .jsonl, and returns to Home",
+          bool(chats) and not os.path.exists(os.path.join(s.home, "chats", chats[0])) and s.logged("butler: deleted chat"))
 
     # 3B: Assistant: silent save badge (NO markdown popup) + multi-visual Show/Hide + saved audio card + voice card + Hold/+
     s.tap(260, 175, 3.0)
@@ -423,7 +429,16 @@ try:
     s.tap(430, 160, 0.6)
     bl_sp = open(butler_log).read()
     check("Header voice/speed card changes call speed live", "IN speed " in bl_sp, bl_sp[-200:])
-    # Close voice card by tapping below it
+    # Tap `Voice ›` row inside voice_card (y = HEADER_H + 4 + 150..214 = 228..292) -> opens Studio voice picker!
+    s.tap(340, 260, 0.8)
+    check("Voice row opens voice-pick during active call", s.logged("open voice-pick"))
+    # Tap a Studio voice cell (first American/British cell at y ~ 284, x ~ 115) -> sends `voice` + `sample` to call helper!
+    s.tap(115, 284, 0.8)
+    bl_vc = open(butler_log).read()
+    check("Picking voice in-call switches live call voice & plays SCO sample",
+          "IN voice " in bl_vc and "IN sample Hello!" in bl_vc, bl_vc[-300:])
+    # Close voice-pick (`‹` Back top-left x=44, y=37), then close voice_card by tapping below it
+    s.tap(44, 37, 0.8)
     s.tap(600, 500, 0.6)
 
     # Tap standard ‹ Back (x=44, y=37) -> silently holds session (NO popup!)

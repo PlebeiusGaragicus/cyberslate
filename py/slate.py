@@ -1667,6 +1667,10 @@ class App:
     def call_speed(self, f):
         if self._call: self._send({"c": "call_speed", "v": float(f)})
 
+    def call_voice(self, voice_id: str) -> None:
+        """Switch the active voice call's Studio TTS voice from the next sentence onward."""
+        if self._call and voice_id: self._send({"c": "call_voice", "text": str(voice_id)})
+
     def call_ptt(self, on: bool) -> None:
         """Push to talk on or off in the call (the voice alone starts nothing while it is on)."""
         if self._call: self._send({"c": "call_ptt", "v": 1 if on else 0})
@@ -2002,7 +2006,7 @@ class App:
                 if what not in ("at", "mark"): self._speak = None
                 if fn: fn(what, v)
             elif d.get("kind") == "voice":
-                fn, self._voice = self._voice, None
+                fn = self._voice
                 if fn: fn(str(v))
             elif d.get("kind") == "tone":
                 if self._tone: self._tone(what, v)

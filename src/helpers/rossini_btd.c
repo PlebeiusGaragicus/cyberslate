@@ -151,6 +151,7 @@ typedef struct {
 	uint32_t samples_ready;
 	uint32_t acc_missed;
 	uint32_t last_audio_ms;
+	uint32_t last_pcm_ms;        /* last real PCM audio pushed (excludes software volume pip) */
 	uint32_t sbc_req_ms;
 	uint32_t pkts_sent;
 	uint32_t can_send_reqs;
@@ -172,6 +173,12 @@ typedef struct {
 	double   tone_hz;
 	uint32_t tone_frames_left;
 
+	/* Soft volume-change feedback pip (Hann-windowed warm pop, played only when idle) */
+	uint32_t pip_pad_left;
+	uint32_t pip_total;
+	uint32_t pip_pos;
+	double   pip_hz;
+
 	/* AVRCP */
 	uint16_t avrcp_cid;
 	int      avrcp_connected;
@@ -182,6 +189,7 @@ typedef struct {
 	hci_con_handle_t sco_handle;
 	int      hfp_connected;
 	int      hfp_codec;          /* 1=CVSD, 2=mSBC */
+	int      call_vol;           /* 0..15, -1 unknown (HFP speaker gain +VGS) */
 	int      batt;               /* 0..100, -1 unknown */
 	int      batt_chg;           /* 0 or 1 */
 } Slot;
@@ -248,6 +256,8 @@ static int g_sco_opening_slot = 0;
 static uint32_t g_sco_opening_ms = 0;
 static int g_sco_cancel_pending = 0;
 static int g_sco_want_wide = 1;
+static int g_sco_want_call = 0;
+static int g_sco_call_active = 0;
 static int g_sco_closing = 0;
 static int g_bt_inited = 0;
 static int g_last_apple_slot = 0;
@@ -578,6 +588,24 @@ static void ble_gatt_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, u
 	}
 }
 
+static int gain15_to_vol127(int gain) {
+	if (gain <= 0) return 0;
+	if (gain >= 15) return 127;
+	return (gain * 127 + 7) / 15;
+}
+
+static int vol127_to_gain15(int vol) {
+	if (vol <= 0) return 0;
+	if (vol >= 127) return 15;
+	return (vol * 15 + 63) / 127;
+}
+
+static int slot_reported_vol(const Slot *s) {
+	if (g_sco_slot == s->slot_id && s->call_vol >= 0)
+		return gain15_to_vol127(s->call_vol);
+	return s->vol;
+}
+
 /* ---- Compatibility /var/tmp/rossini-hfp.state writer (for legacy headset.c callers during transition) ----------- */
 static void write_compat_hfp_state(void) {
 	if (cfg_unix_hci) return;   /* skip /var/tmp writes in Mac host tests */
@@ -590,7 +618,7 @@ static void write_compat_hfp_state(void) {
 	if (!f) return;
 	if (s) {
 		fprintf(f, "volume=%d\nbattery=%d\nbattery_charging=%d\ncalls=%d\nkind=%d\nanc=-1\n",
-			s->vol, s->batt, s->batt_chg, s->hfp_connected ? 1 : 0, 6);
+			slot_reported_vol(s), s->batt, s->batt_chg, s->hfp_connected ? 1 : 0, 6);
 	} else {
 		fprintf(f, "volume=-1\nbattery=-1\nbattery_charging=0\ncalls=0\nkind=0\nanc=-1\n");
 	}
@@ -760,6 +788,7 @@ static void slot_reset(Slot *s) {
 	s->sep = sep;
 	s->local_seid = seid;
 	s->vol = -1;
+	s->call_vol = -1;
 	s->batt = -1;
 	s->hfp_acl = HCI_CON_HANDLE_INVALID;
 	s->sco_handle = HCI_CON_HANDLE_INVALID;
@@ -797,8 +826,21 @@ static void emit_slot_event(const Slot *s) {
 	if (s->active && !addr_zero(s->addr)) addr_fmt(s->addr, a, sizeof(a));
 	broadcast("event slot %d %s conn=%d a2dp=%d hfp=%d vol=%d batt=%d chg=%d %s",
 		  s->slot_id, a, slot_connected(s), s->a2dp_stream_open, s->hfp_connected,
-		  s->vol, s->batt, s->batt_chg, s->name[0] ? s->name : "-");
+		  slot_reported_vol(s), s->batt, s->batt_chg, s->name[0] ? s->name : "-");
 	write_compat_hfp_state();
+}
+
+static void slot_set_call_gain(Slot *s, int gain, const char *why) {
+	if (!s || !s->hfp_connected || s->hfp_acl == HCI_CON_HANDLE_INVALID) return;
+	if (gain < 0) gain = 0;
+	if (gain > 15) gain = 15;
+	s->call_vol = gain;
+	btd_log("slot %d: set HFP speaker gain %d/15 (%s)", s->slot_id, gain, why);
+	hfp_ag_set_speaker_gain(s->hfp_acl, gain);
+	if (g_sco_slot == s->slot_id) {
+		broadcast("event headset %d vol %d", s->slot_id, gain15_to_vol127(gain));
+		emit_slot_event(s);
+	}
 }
 
 /* Assign an address to a slot (preferring requested slot, else pinned slot, else first free slot) */
@@ -959,6 +1001,27 @@ static uint32_t ring_free(const Slot *s) {
 	return RING_FRAMES - ring_avail(s);
 }
 
+static int slot_has_audio(const Slot *s) {
+	return ring_avail(s) > 0 || s->tone_frames_left > 0 || s->pip_pad_left > 0 || s->pip_pos < s->pip_total;
+}
+
+static void slot_ensure_streaming(Slot *s, uint32_t now_ms);
+
+static void slot_queue_vol_pip(Slot *s, int vol, uint32_t now_ms) {
+	if (!s || !s->active || !s->a2dp_stream_open) return;
+	if (g_sco_slot || g_sco_want_slot || g_sco_opening_slot) return;
+	if (ring_avail(s) > 0 || s->tone_frames_left > 0) return;
+	if (s->last_pcm_ms && now_ms - s->last_pcm_ms < 500u) return;
+	uint32_t rate = s->sbc_freq ? (uint32_t)s->sbc_freq : 48000u;
+	/* Small pad so AVRCP volume takes effect (or a waking headset DAC unmutes) before the pip plays */
+	s->pip_pad_left = s->a2dp_streaming ? (rate * 45u) / 1000u : (rate * 220u) / 1000u;
+	s->pip_total = (rate * 55u) / 1000u;
+	s->pip_pos = 0;
+	s->pip_hz = 440.0 + (220.0 * (double)(vol < 0 ? 0 : vol > 127 ? 127 : vol)) / 127.0;
+	s->last_audio_ms = now_ms;
+	slot_ensure_streaming(s, now_ms);
+}
+
 static void maybe_open_sco(void);
 
 static void slot_ensure_streaming(Slot *s, uint32_t now_ms) {
@@ -1043,6 +1106,9 @@ static void slot_push_pcm(Slot *s, const int16_t *lr, uint32_t nframes) {
 		s->r_tail++;
 	}
 	s->pcm_frames_in += nframes;
+	s->pip_pad_left = 0;
+	s->pip_total = s->pip_pos = 0;
+	s->last_pcm_ms = now_ms;
 	s->last_audio_ms = now_ms;
 	slot_ensure_streaming(s, now_ms);
 }
@@ -1068,9 +1134,29 @@ static int slot_pull_audio(Slot *s, int16_t *out, uint32_t nframes) {
 
 	uint32_t avail = ring_avail(s);
 	if (avail == 0) {
+		if (s->pip_pad_left > 0 || s->pip_pos < s->pip_total) {
+			double rate = (double)(s->sbc_freq ? s->sbc_freq : 48000);
+			for (uint32_t i = 0; i < nframes; i++) {
+				int16_t v = 0;
+				if (s->pip_pad_left > 0) {
+					s->pip_pad_left--;
+				} else if (s->pip_pos < s->pip_total) {
+					double u = (double)s->pip_pos / (double)s->pip_total;
+					double env = 0.5 * (1.0 - cos(2.0 * M_PI * u));
+					double ph = 2.0 * M_PI * s->pip_hz * (double)s->pip_pos / rate;
+					v = (int16_t)(2600.0 * env * (0.8 * sin(ph) + 0.2 * sin(2.0 * ph)));
+					s->pip_pos++;
+				}
+				out[i * 2] = out[i * 2 + 1] = v;
+			}
+			s->last_audio_ms = btstack_run_loop_get_time_ms();
+			return 1;
+		}
 		memset(out, 0, nframes * 2 * sizeof(int16_t));
 		return 0;
 	}
+	s->pip_pad_left = 0;
+	s->pip_total = s->pip_pos = 0;
 
 	if (s->sbc_freq == PCM_IN_RATE || s->sbc_freq == 0) {
 		uint32_t take = avail < nframes ? avail : nframes;
@@ -1111,7 +1197,7 @@ static int slot_pull_audio(Slot *s, int16_t *out, uint32_t nframes) {
 static void slot_encode_and_schedule(Slot *s, uint32_t now_ms) {
 	if (!s->active) return;
 	if (!s->a2dp_streaming) {
-		if (ring_avail(s) > 0 || s->tone_frames_left > 0)
+		if (slot_has_audio(s))
 			slot_ensure_streaming(s, now_ms);
 		return;
 	}
@@ -1127,7 +1213,7 @@ static void slot_encode_and_schedule(Slot *s, uint32_t now_ms) {
 	if (!s->sbc_configured || !s->sbc_enc) return;
 
 	/* Auto-suspend A2DP cleanly after silence BEFORE encoding more silence frames */
-	if (ring_avail(s) == 0 && s->tone_frames_left == 0 && s->last_audio_ms &&
+	if (!slot_has_audio(s) && s->last_audio_ms &&
 	    now_ms - s->last_audio_ms > IDLE_SUSPEND_MS && !s->sbc_ready_to_send) {
 		s->sbc_storage_count = 0;
 		s->a2dp_pausing = 1;
@@ -1518,7 +1604,7 @@ static void resume_a2dp_after_sco(void) {
 	for (int i = 0; i < MAX_SLOTS; i++) {
 		g_slots[i].a2dp_paused_for_sco = 0;
 		if (g_slots[i].active && g_slots[i].a2dp_stream_open &&
-		    (ring_avail(&g_slots[i]) > 0 || g_slots[i].tone_frames_left > 0)) {
+		    slot_has_audio(&g_slots[i])) {
 			slot_ensure_streaming(&g_slots[i], now_ms);
 		}
 	}
@@ -1565,14 +1651,29 @@ static void maybe_open_sco(void) {
 	}
 }
 
+static void sco_call_begin(Slot *s) {
+	if (!s || g_sco_call_active || !s->hfp_connected) return;
+	int nhfp = (g_slots[0].hfp_connected ? 1 : 0) + (g_slots[1].hfp_connected ? 1 : 0);
+	if (nhfp != 1) return;   /* hfp_ag call_sm targets the active HFP link; keep single-headset safe */
+	hfp_ag_outgoing_call_initiated();
+	hfp_ag_outgoing_call_established();
+	g_sco_call_active = 1;
+	btd_log("slot %d: HFP call active (+CIEV call=1)", s->slot_id);
+}
+
 static void mic_close_internal(const char *why) {
 	int had_opening = g_sco_opening_slot;
 	g_sco_want_slot = 0;
+	g_sco_want_call = 0;
 	if (g_sco_slot && g_slots[g_sco_slot - 1].hfp_acl != HCI_CON_HANDLE_INVALID) {
 		hci_con_handle_t acl = g_slots[g_sco_slot - 1].hfp_acl;
 		g_sco_cancel_pending = 0;
 		g_sco_closing = 1;
 		btd_log("slot %d: releasing SCO (%s)", g_sco_slot, why);
+		if (g_sco_call_active) {
+			g_sco_call_active = 0;
+			hfp_ag_terminate_call();
+		}
 		hfp_ag_release_audio_connection(acl);
 		hfp_ag_deactivate_voice_recognition(acl);
 	} else if (had_opening) {
@@ -1581,6 +1682,10 @@ static void mic_close_internal(const char *why) {
 		resume_a2dp_after_sco();
 	} else {
 		g_sco_cancel_pending = 0;
+		if (g_sco_call_active) {
+			g_sco_call_active = 0;
+			hfp_ag_terminate_call();
+		}
 		resume_a2dp_after_sco();
 	}
 }
@@ -1933,7 +2038,7 @@ static void a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint1
 		btd_log("slot %d: A2DP stream established (cid=0x%04x seid=%u max_payload=%u)",
 		     s->slot_id, cid, s->local_seid, s->max_media_payload);
 		emit_slot_event(s);
-		if (ring_avail(s) > 0 || s->tone_frames_left > 0)
+		if (slot_has_audio(s))
 			slot_ensure_streaming(s, btstack_run_loop_get_time_ms());
 		conn_queue_pump(btstack_run_loop_get_time_ms());
 		break;
@@ -1978,7 +2083,7 @@ static void a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint1
 			avrcp_target_set_playback_status(s->avrcp_cid, AVRCP_PLAYBACK_STATUS_PAUSED);
 		btd_log("slot %d: A2DP stream %s", s->slot_id, sub == A2DP_SUBEVENT_STREAM_SUSPENDED ? "suspended" : "stopped");
 		if (g_sco_want_slot) maybe_open_sco();
-		else if (ring_avail(s) > 0 || s->tone_frames_left > 0)
+		else if (slot_has_audio(s))
 			slot_ensure_streaming(s, btstack_run_loop_get_time_ms());
 		break;
 	}
@@ -2063,6 +2168,25 @@ static void avrcp_target_handler(uint8_t ptype, uint16_t channel, uint8_t *packe
 	Slot *s = slot_by_avrcp_cid(cid);
 	int sid = s ? s->slot_id : 1;
 	avrcp_operation_id_t op = (avrcp_operation_id_t)avrcp_subevent_operation_get_operation_id(packet);
+	if (op == AVRCP_OPERATION_ID_VOLUME_UP || op == AVRCP_OPERATION_ID_VOLUME_DOWN) {
+		int dir = (op == AVRCP_OPERATION_ID_VOLUME_UP) ? 1 : -1;
+		btd_log("slot %d: AVRCP volume button %s (sco=%d call_vol=%d av_vol=%d)",
+			sid, dir > 0 ? "up" : "down", g_sco_slot, s ? s->call_vol : -1, s ? s->vol : -1);
+		if (s && g_sco_slot == s->slot_id && s->hfp_connected && s->hfp_acl != HCI_CON_HANDLE_INVALID) {
+			int cur = s->call_vol >= 0 ? s->call_vol : (s->vol >= 0 ? vol127_to_gain15(s->vol) : 10);
+			slot_set_call_gain(s, cur + dir, "avrcp-btn");
+		} else if (s && s->avrcp_connected && s->avrcp_cid) {
+			int cur = s->vol >= 0 ? s->vol : 64;
+			int nv = cur + dir * 8;
+			if (nv < 0) nv = 0;
+			if (nv > 127) nv = 127;
+			s->vol = nv;
+			avrcp_controller_set_absolute_volume(s->avrcp_cid, (uint8_t)nv);
+			broadcast("event headset %d vol %d", s->slot_id, nv);
+			emit_slot_event(s);
+		}
+		return;
+	}
 	const char *cmd = op == AVRCP_OPERATION_ID_PLAY ? "play"
 			: op == AVRCP_OPERATION_ID_PAUSE ? "pause"
 			: op == AVRCP_OPERATION_ID_STOP ? "stop"
@@ -2071,6 +2195,8 @@ static void avrcp_target_handler(uint8_t ptype, uint16_t channel, uint8_t *packe
 	if (cmd) {
 		btd_log("slot %d: media button %s", sid, cmd);
 		broadcast("event media %d %s", sid, cmd);
+	} else {
+		btd_log("slot %d: AVRCP button op=0x%02x (sco=%d)", sid, (unsigned)op, g_sco_slot);
 	}
 }
 
@@ -2084,8 +2210,15 @@ static void avrcp_controller_handler(uint8_t ptype, uint16_t channel, uint8_t *p
 		Slot *s = slot_by_avrcp_cid(cid);
 		if (s && vol >= 0 && vol <= 127) {
 			s->vol = vol;
-			broadcast("event headset %d vol %d", s->slot_id, vol);
-			emit_slot_event(s);
+			btd_log("slot %d: AVRCP volume %d/127 (sco=%d)", s->slot_id, vol, g_sco_slot);
+			if (g_sco_slot == s->slot_id && s->hfp_connected && s->hfp_acl != HCI_CON_HANDLE_INVALID) {
+				int gain = vol127_to_gain15(vol);
+				if (gain != s->call_vol)
+					slot_set_call_gain(s, gain, "avrcp-sync");
+			} else {
+				broadcast("event headset %d vol %d", s->slot_id, vol);
+				emit_slot_event(s);
+			}
 		}
 	}
 }
@@ -2129,6 +2262,11 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		if (g_sco_slot == s->slot_id) {
 			g_sco_slot = 0;
 			g_sco_closing = 0;
+			g_sco_want_call = 0;
+			if (g_sco_call_active) {
+				g_sco_call_active = 0;
+				hfp_ag_terminate_call();
+			}
 			broadcast("event sco closed %d", s->slot_id);
 		}
 		if (g_sco_want_slot == s->slot_id) g_sco_want_slot = 0;
@@ -2173,7 +2311,9 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 			break;
 		}
 		btd_log("slot %d: SCO established (handle=0x%04x codec=%d)", s->slot_id, s->sco_handle, s->hfp_codec);
+		if (g_sco_want_call) sco_call_begin(s);
 		broadcast("event sco open %d %d", s->slot_id, s->hfp_codec);
+		emit_slot_event(s);
 		break;
 	}
 	case HFP_SUBEVENT_AUDIO_CONNECTION_RELEASED: {
@@ -2185,13 +2325,45 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		g_sco_opening_slot = 0;
 		g_sco_cancel_pending = 0;
 		g_sco_closing = 0;
+		if (g_sco_call_active) {
+			g_sco_call_active = 0;
+			hfp_ag_terminate_call();
+		}
+		if (!g_sco_want_slot) g_sco_want_call = 0;
 		btd_log("slot %d: SCO released", sid);
 		broadcast("event sco closed %d", sid);
+		if (s) emit_slot_event(s);
 		if (g_sco_want_slot) {
 			maybe_open_sco();
 		} else {
 			resume_a2dp_after_sco();
 		}
+		break;
+	}
+	case HFP_SUBEVENT_CALL_TERMINATED: {
+		g_sco_call_active = 0;
+		btd_log("HFP call terminated");
+		break;
+	}
+	case HFP_SUBEVENT_SPEAKER_VOLUME: {
+		hci_con_handle_t acl = hfp_subevent_speaker_volume_get_acl_handle(packet);
+		int gain = hfp_subevent_speaker_volume_get_gain(packet);
+		Slot *s = slot_by_hfp_acl(acl);
+		if (s && gain >= 0 && gain <= 15) {
+			s->call_vol = gain;
+			btd_log("slot %d: HFP speaker gain %d/15", s->slot_id, gain);
+			if (g_sco_slot == s->slot_id) {
+				broadcast("event headset %d vol %d", s->slot_id, gain15_to_vol127(gain));
+				emit_slot_event(s);
+			}
+		}
+		break;
+	}
+	case HFP_SUBEVENT_MICROPHONE_VOLUME: {
+		hci_con_handle_t acl = hfp_subevent_microphone_volume_get_acl_handle(packet);
+		int gain = hfp_subevent_microphone_volume_get_gain(packet);
+		Slot *s = slot_by_hfp_acl(acl);
+		if (s) btd_log("slot %d: HFP mic gain %d/15", s->slot_id, gain);
 		break;
 	}
 	case HFP_SUBEVENT_VOICE_RECOGNITION_ACTIVATED: {
@@ -2636,7 +2808,7 @@ static void handle_dump(int fd) {
 		if (g_has_pin[i] && !addr_zero(g_pinned[i])) addr_fmt(g_pinned[i], pin, sizeof(pin));
 		snprintf(line, sizeof(line), "L %d %s %d %d %d %d %d %d %s %s\n",
 			 s->slot_id, a, slot_connected(s), s->a2dp_stream_open, s->hfp_connected,
-			 s->vol, s->batt, s->batt_chg, pin, s->name[0] ? s->name : "-");
+			 slot_reported_vol(s), s->batt, s->batt_chg, pin, s->name[0] ? s->name : "-");
 		send_all(fd, line);
 	}
 	for (int i = 0; i < g_npaired; i++) {
@@ -2904,37 +3076,61 @@ static void handle_cmd(CtlClient *c, char *line) {
 		broadcast("event route %s", v);
 		send_all(c->fd, "ok route\n");
 	} else if (!strncmp(line, "volume ", 7)) {
-		char target[16] = "";
+		char target[16] = "", opt[16] = "";
 		int vol = -1;
-		if (sscanf(line + 7, "%15s %d", target, &vol) != 2 || vol < 0 || vol > 127) {
-			send_all(c->fd, "err usage: volume <1|2|all> <0..127>\n");
+		if (sscanf(line + 7, "%15s %d %15s", target, &vol, opt) < 2 || vol < 0 || vol > 127) {
+			send_all(c->fd, "err usage: volume <1|2|all> <0..127> [quiet]\n");
+			return;
+		}
+		int quiet = !strcmp(opt, "quiet");
+		int mask = !strcmp(target, "1") ? 1 : !strcmp(target, "2") ? 2 : !strcmp(target, "all") ? 3 : 0;
+		if (!mask) { send_all(c->fd, "err bad slot\n"); return; }
+		uint32_t now_ms = btstack_run_loop_get_time_ms();
+		for (int i = 0; i < MAX_SLOTS; i++) {
+			if (!(mask & (1 << i))) continue;
+			if (g_sco_slot == g_slots[i].slot_id && g_slots[i].hfp_connected &&
+			    g_slots[i].hfp_acl != HCI_CON_HANDLE_INVALID) {
+				slot_set_call_gain(&g_slots[i], vol127_to_gain15(vol), "cmd");
+			} else if (g_slots[i].avrcp_connected && g_slots[i].avrcp_cid) {
+				g_slots[i].vol = vol;
+				avrcp_controller_set_absolute_volume(g_slots[i].avrcp_cid, (uint8_t)vol);
+				emit_slot_event(&g_slots[i]);
+				if (!quiet) slot_queue_vol_pip(&g_slots[i], vol, now_ms);
+			}
+		}
+		send_all(c->fd, "ok volume\n");
+	} else if (!strncmp(line, "callvol ", 8)) {
+		char target[16] = "";
+		int gain = -1;
+		if (sscanf(line + 8, "%15s %d", target, &gain) != 2 || gain < 0 || gain > 15) {
+			send_all(c->fd, "err usage: callvol <1|2|all> <0..15>\n");
 			return;
 		}
 		int mask = !strcmp(target, "1") ? 1 : !strcmp(target, "2") ? 2 : !strcmp(target, "all") ? 3 : 0;
 		if (!mask) { send_all(c->fd, "err bad slot\n"); return; }
 		for (int i = 0; i < MAX_SLOTS; i++) {
-			if ((mask & (1 << i)) && g_slots[i].avrcp_connected && g_slots[i].avrcp_cid) {
-				g_slots[i].vol = vol;
-				avrcp_controller_set_absolute_volume(g_slots[i].avrcp_cid, (uint8_t)vol);
-				emit_slot_event(&g_slots[i]);
-			}
+			if ((mask & (1 << i)) && g_slots[i].hfp_connected && g_slots[i].hfp_acl != HCI_CON_HANDLE_INVALID)
+				slot_set_call_gain(&g_slots[i], gain, "callvol");
 		}
-		send_all(c->fd, "ok volume\n");
+		send_all(c->fd, "ok callvol\n");
 	} else if (!strncmp(line, "mic ", 4)) {
 		if (!strncmp(line + 4, "open", 4)) {
 			int sid = 0;
-			char mode[16] = "wide", hold[16] = "";
-			sscanf(line + 8, "%d %15s %15s", &sid, mode, hold);
-			int want_hold = !strcmp(mode, "hold") || !strcmp(hold, "hold");
-			if (!strcmp(mode, "hold")) snprintf(mode, sizeof(mode), "wide");
+			char mode[16] = "wide", hold[16] = "", extra[16] = "";
+			sscanf(line + 8, "%d %15s %15s %15s", &sid, mode, hold, extra);
+			int want_hold = !strcmp(mode, "hold") || !strcmp(hold, "hold") || !strcmp(extra, "hold");
+			int want_call = !strcmp(mode, "call") || !strcmp(hold, "call") || !strcmp(extra, "call");
+			if (!strcmp(mode, "hold") || !strcmp(mode, "call")) snprintf(mode, sizeof(mode), "wide");
 			if (sid != 1 && sid != 2) {
 				sid = g_slots[0].hfp_connected ? 1 : g_slots[1].hfp_connected ? 2 : 1;
 			}
 			g_sco_want_wide = strcmp(mode, "narrow") != 0;
+			g_sco_want_call = want_call;
 			g_sco_closing = 0;
 			g_sco_cancel_pending = 0;
 			if (want_hold) c->holds_mic = sid;
 			if (g_sco_slot == sid) {
+				if (want_call) sco_call_begin(&g_slots[sid - 1]);
 				int codec = g_slots[sid - 1].hfp_codec ? g_slots[sid - 1].hfp_codec : 2;
 				snprintf(rep, sizeof(rep), "ok sco open\nevent sco open %d %d\n", sid, codec);
 				send_all(c->fd, rep);
@@ -3192,7 +3388,7 @@ static void housekeep_cb(btstack_timer_source_t *ts) {
 			s->a2dp_streaming = 0;
 			btd_log("slot %d: A2DP suspend timed out (housekeep)", s->slot_id);
 			if (g_sco_want_slot) maybe_open_sco();
-			else if (s->a2dp_stream_open && (ring_avail(s) > 0 || s->tone_frames_left > 0))
+			else if (s->a2dp_stream_open && slot_has_audio(s))
 				slot_ensure_streaming(s, now_ms);
 		}
 	}

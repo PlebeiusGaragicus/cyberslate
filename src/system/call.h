@@ -40,6 +40,9 @@ void call_end(void);                                   /* hang up: "ending", the
 void call_tick(void);                                  /* (rossini's tick) a helper that won't end is stopped */
 void call_say(const char *text);                       /* a typed turn: answered aloud as speech is */
 void call_speed(double f);                             /* from the next sentence on */
+int call_voice(const char *id);                        /* switch Studio TTS voice live; 1 if sent to active call */
+int call_sample(const char *text);                     /* play a short preview over the active SCO link (not in transcript) */
+void call_vol_pip(int vol127);                         /* soft volume-change pip over SCO, only when call is silent */
 void call_mute(int on);                                /* a Studio voice's call: silence is sent instead of the mic */
 void call_ptt(int on);                                 /* push to talk on (the voice alone starts no turn) or off */
 void call_talk(void);                                  /* … a phrase begins now (an answer being said stops) */

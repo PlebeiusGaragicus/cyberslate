@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "call.h"
 #include "vglyph.h"
@@ -80,6 +81,7 @@ static char **lines, chat[64];
 static int call_nv;   /* (the items the call in this chat began with) */
 static int resumed;   /* (agent_call_resume: lines hold an earlier chat/call; the next call continues it) */
 static int loading;   /* (… being read: not written back meanwhile) */
+static int deleting_chat;   /* (1 while ending a call from the Delete confirmation card: skip back_to_chat) */
 static int *who, nlines, cap;   /* who: 3 a view's picture (agenttools.c's address of it); 0 you, 1 the Agent, 2 a tool's card ("todo\tTITLE\tWHEN" | "event\tTITLE\tYYYY-MM-DD\tHH:MM") */
 static char pin_view[120], last_pin_view[120];   /* active and last-viewed visual URLs */
 static int pin_full;                             /* 1 = pinned visual expanded to full transcript area */
@@ -405,6 +407,12 @@ static void on_call(const char *what, const char *v, void *ctx) {
 	else if (!strcmp(what, "tool")) tool_do(v);
 	else if (!strcmp(what, "ending")) { call = C_ENDING; return; }
 	else if (!strcmp(what, "ended")) {   /* (the glyph's two-level frames leave their traces: one flash takes them) */
+		if (deleting_chat) {
+			deleting_chat = 0;
+			call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
+			live_partial[0] = 0, saved_cnt = saved_secs = 0, tool_icon[0] = tool_chip[0] = 0;
+			return;
+		}
 		if (live_partial[0] && note[0] && !note_soft) {
 			if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, live_partial), said_save();
 			else line_add(0, live_partial);
@@ -584,7 +592,7 @@ int agent_call_with(const char *text) {
 }
 
 /* ---- the screen ------------------------------------------------------------------------------------------------------------ */
-enum { HOT_CALL = 1, HOT_VOICE, HOT_VIEW_EXPAND, HOT_VIEW_CLOSE, HOT_VIEW_PREV, HOT_VIEW_NEXT, HOT_VIEW_SHOW_ALL, HOT_SAVED_RETRY, HOT_PTT = 50, HOT_SEND, HOT_VIEW_ROW0 = 120 };
+enum { HOT_CALL = 1, HOT_VOICE, HOT_DELETE, HOT_VIEW_EXPAND, HOT_VIEW_CLOSE, HOT_VIEW_PREV, HOT_VIEW_NEXT, HOT_VIEW_SHOW_ALL, HOT_SAVED_RETRY, HOT_PTT = 50, HOT_SEND, HOT_VIEW_ROW0 = 120 };
 static void icon_phone(double cx, double cy, double s, int g) {   /* a handset: the arc and its two ends */
 	arc(cx, cy, s * 0.42, s * 0.16, 200, 340, g);
 	disc(cx - s * 0.40, cy - s * 0.12, s * 0.13, g);
@@ -669,8 +677,8 @@ static void tool_card(const char *c, double y, double w) {
 }
 static int dpx(double v) { return px(v); }   /* (bt_draw has a px of its own) */
 void agent_call_note_card(const char *card, double y, double w) { tool_card(card, y, w); }   /* (agenttools.h: the chat's approval card draws it too) */
-/* Header voice & speed button (speaking head + ▾), opening agent_voice_card(); speed changes apply from the next
- * sentence, voice changes from the next call. */
+/* Header voice & speed button (speaking head + ▾), opening agent_voice_card(); speed and voice changes apply live
+ * from the next sentence (samples play over the active SCO link). */
 #define VB_S 60.0
 #define VB_CARET 44.0
 static void voice_button(double x) {
@@ -695,7 +703,7 @@ static void bt_draw(void) {
 	int in_call = call != C_OFF;
 	double bottom = DH - 24, w = DW - 2 * MARGIN, y = HEADER_H + 16;
 	if (in_call) header_end(call == C_ENDING ? "Ending…" : "End");   /* (‹ End hangs up) */
-	header(in_call ? "" : "Talk", NULL, 0);
+	header(in_call ? "" : "Talk", "trash", HOT_DELETE);
 	/* place voice ▾ right after ‹ End (or "Talk"), matching its left-aligned spot in the chat header */
 	const char *el = call == C_ENDING ? "Ending…" : "End";
 	vb_x = in_call ? 12 + (30 + 18 + 12 + text_w(BOLD, 11.5, el) + 26) + 20 : 76 + text_w(SEMI, 15, "Talk") + 16;
@@ -963,6 +971,51 @@ static void bt_draw(void) {
 		round_rect(DW - 12, sy2, 4, sh, 2, GRAY);
 	}
 }
+/* Delete confirmation card (blurred overlay; no single-tap delete) to end the voice call and discard the thread. */
+static void delete_chat_files(const char *name) {
+	if (!name || !name[0]) return;
+	char p[720];
+	size_t len = strlen(name);
+	int stem = (int)(len > 6 ? len - 6 : len);
+	snprintf(p, sizeof(p), "%s/chats/%s", kapps_home, name);
+	if (unlink(p) == 0) logm("butler: deleted chat (%s)", name);
+	static const char *const EXTS[] = {".voice", ".book", ".set", ".src"};
+	for (int i = 0; i < 4; i++) {
+		snprintf(p, sizeof(p), "%s/chats/%.*s%s", kapps_home, stem, name, EXTS[i]);
+		unlink(p);
+	}
+}
+#define BDC_W (DW - 2 * MARGIN)
+#define BDC_H 280.0
+#define BDC_X MARGIN
+#define BDC_Y 380.0
+enum { HOT_BDC_KEEP = 1, HOT_BDC_DELETE };
+static Rect bdc_area(void) { return drect(BDC_X - 6, BDC_Y - 6, BDC_W + 18, BDC_H + 18); }
+static void bdc_draw(void) {
+	card_frame(BDC_X, BDC_Y, BDC_W, BDC_H);
+	icon_trash(BDC_X + 60, BDC_Y + 62, 52, BLACK);
+	text_box(SEMI, 14, BDC_X + 100, BDC_Y + 30, BDC_W - 130, 64, LEFT, BLACK,
+		 call != C_OFF ? "End and delete this chat?" : "Delete this chat?");
+	text_box(SANS, 10, BDC_X + 30, BDC_Y + 102, BDC_W - 60, 44, LEFT, DARK,
+		 nlines ? "The call ends and this transcript is removed." : "End the call without saving a chat.");
+	double bw = (BDC_W - 90) / 2;
+	button(HOT_BDC_KEEP, BDC_X + 30, BDC_Y + BDC_H - 116, bw, 86, "Cancel", 1);
+	button(HOT_BDC_DELETE, BDC_X + 60 + bw, BDC_Y + BDC_H - 116, bw, 86, "Delete", 0);
+}
+static void bdc_event(const Ev *e) {
+	if (e->type != EV_TAP) return;
+	pop();   /* (Cancel, or a tap beside the card: stay in the call) */
+	if (e->hot != HOT_BDC_DELETE) return;
+	char doomed[64];
+	snprintf(doomed, sizeof(doomed), "%s", chat);
+	deleting_chat = call != C_OFF;
+	said_clear();
+	delete_chat_files(doomed);
+	if (top() == &agent_call_screen) pop();   /* (bt_leave calls hang_up) */
+	if (top() == &agent_screen) pop();        /* (if talked from an existing chat, return to Home) */
+	redraw(RD_FULL);
+}
+static Screen butler_delete_card = {.name = "butler_delete", .draw = bdc_draw, .event = bdc_event, .overlay = 1, .area = bdc_area, .blur = 1};
 /* back to the chat it was talked in (its file reopened there: typed on, or talked again) */
 static void back_to_chat(void) {
 	char n[64];
@@ -1028,6 +1081,7 @@ static void bt_event(const Ev *e) {
 	if (back) { back_to_chat(); return; }
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_VOICE) { agent_voice_card(vb_x, voice_changed); return; }
+	if (e->hot == HOT_DELETE) { push(&butler_delete_card); return; }
 	if (e->hot == HOT_VIEW_EXPAND && pin_view[0]) { pin_full = !pin_full; pin_off = 0; redraw(RD_FAST); return; }
 	if (e->hot == HOT_VIEW_CLOSE && pin_view[0]) {
 		pin_set(NULL);
@@ -1091,7 +1145,7 @@ static void bt_event(const Ev *e) {
 static void bt_leave(void) { hang_up(); }   /* (leaving the screen ends the call: the app's other screens don't show it) */
 static void bt_enter(void) {
 	agent_models_refresh();   /* (the Studio's models asked for again: once in 10 minutes) */
-	bt_follow = 1, bt_off = 0;
+	bt_follow = 1, bt_off = 0, deleting_chat = 0;
 	if (call == C_OFF) note[0] = 0, said_clear(), nv = call_nv = 0, talk_set[0] = 0;   /* (a new call, about nothing, unless told) */
 	if (getenv("KAPPS_PREVIEW") && !nlines) {   /* (previews: a conversation under the controls) */
 		line_add(0, "What's a good book for a long train ride?");

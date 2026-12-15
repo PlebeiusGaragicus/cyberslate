@@ -640,6 +640,7 @@ int main(int argc, char **argv)
 		}
 		pthread_create(&rx, NULL, wav_main, NULL);
 	} else {
+		sco_call = 1;
 		sco_fd = sco_open_quiet(addr, NULL);
 		if (sco_fd < 0) {   /* (its `err …` line is out) */
 			say("ended");

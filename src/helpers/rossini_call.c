@@ -237,7 +237,7 @@ static unsigned live_seq = 1;    /* (mu) monotonic id for each PTT recording seg
 static int retry_req;            /* (mu) user tapped Retry on saved offline audio */
 static char pending_ctx[512];    /* (mu) silent UI note folded into the next user turn */
 static int utt_ready, answer_done = 1;
-typedef struct SentNode { char *text; unsigned turn; struct SentNode *next; } SentNode;
+typedef struct SentNode { char *text; unsigned turn; int preview; struct SentNode *next; } SentNode;
 static SentNode *sq_head, *sq_tail;   /* (mu) the sentences waiting to be said (unbounded list: long replies never drop) */
 static int sq_len;                    /* (mu) */
 static int barge_held, barge_state, barge_hangup, utt_barge;   /* (mu) paused by a barge-in (barge_hold, below); the
@@ -309,6 +309,24 @@ static void cue_send(void)
 	}
 	sco_tone_pad(txq, TXQ, tx_head, &tx_len, (size_t)sco_tx_samples());
 	cue_until = sco_now() + (double)tx_len / (double)rate + 0.45;
+	pthread_cond_broadcast(&cv);
+}
+static void cue_vol_pip(int vol127)   /* (under mu) soft volume feedback pop over SCO when idle */
+{
+	if (state != LISTENING || tx_len || sq_len || dictating || !answer_done)
+		return;
+	int rate = sco_tx_rate();
+	double hz = 440.0 + (220.0 * (double)(vol127 < 0 ? 0 : vol127 > 127 ? 127 : vol127)) / 127.0;
+	sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, 0.0, 50, 0.0);
+	size_t n = (size_t)(rate * 55 / 1000);
+	for (size_t i = 0; i < n && tx_len < TXQ; i++) {
+		double u = (double)i / (double)n;
+		double env = 0.5 * (1.0 - cos(2.0 * M_PI * u));
+		double ph = 2.0 * M_PI * hz * (double)i / (double)rate;
+		txq[(tx_head + tx_len++) % TXQ] = (int16_t)(2600.0 * env * (0.8 * sin(ph) + 0.2 * sin(2.0 * ph)));
+	}
+	sco_tone_pad(txq, TXQ, tx_head, &tx_len, (size_t)sco_tx_samples());
+	cue_until = sco_now() + (double)tx_len / (double)rate + 0.35;
 	pthread_cond_broadcast(&cv);
 }
 static int sco_fd = -1;
@@ -1033,7 +1051,7 @@ static void sent_push(const char *s, unsigned for_turn)
 		SentNode *n = malloc(sizeof *n);
 		char *cp = n ? strdup(s) : NULL;
 		if (n && cp) {
-			n->text = cp, n->turn = for_turn, n->next = NULL;
+			n->text = cp, n->turn = for_turn, n->preview = 0, n->next = NULL;
 			if (sq_tail)
 				sq_tail->next = n;
 			else sq_head = n;
@@ -1109,13 +1127,15 @@ static void speak(const char *text, unsigned for_turn)
 {
 	pthread_mutex_lock(&mu);
 	double sp = speed;
+	char vc[64];
+	snprintf(vc, sizeof vc, "%s", voice);
 	pthread_mutex_unlock(&mu);
-	int ours = !kokoro(voice) && fabs(sp - 1) > 0.01;
+	int ours = !kokoro(vc) && fabs(sp - 1) > 0.01;
 	Buf j = {0};
 	bputs(&j, "{\"input\":");
 	bquote(&j, text);
 	bputs(&j, ",\"voice\":");
-	bquote(&j, voice);
+	bquote(&j, vc);
 	char spj[48];
 	snprintf(spj, sizeof spj, ",\"speed\":%.2f", ours ? 1.0 : sp);
 	bputs(&j, spj);
@@ -1203,13 +1223,15 @@ static void *tts_main(void *arg)
 		sq_len--;
 		char *s = node->text;
 		unsigned t = node->turn;
+		int preview = node->preview;
 		free(node);
 		int live = t == turn;
-		if (live && state == THINKING)
+		if (live && (state == THINKING || (preview && state == LISTENING)))
 			set_state(SPEAKING);
 		pthread_mutex_unlock(&mu);
 		if (live) {
-			say("agent %s", s);
+			if (!preview)
+				say("agent %s", s);
 			speak(s, t);
 		}
 		free(s);
@@ -2276,6 +2298,7 @@ int main(int argc, char **argv)
 	lp_init();
 	if (keys())
 		return 1;
+	sco_call = 1;
 	sco_fd = sco_open(addr, NULL);
 	if (sco_fd < 0)
 		return 1;
@@ -2412,9 +2435,39 @@ int main(int argc, char **argv)
 						pthread_mutex_lock(&mu);
 						snprintf(pending_ctx, sizeof pending_ctx, "%s", l + 8);
 						pthread_mutex_unlock(&mu);
+					} else if (!strncmp(l, "pip ", 4)) {
+						pthread_mutex_lock(&mu);
+						cue_vol_pip(atoi(l + 4));
+						pthread_mutex_unlock(&mu);
 					} else if (!strncmp(l, "speed ", 6)) {
 						pthread_mutex_lock(&mu);
 						speed = speed_ok(atof(l + 6));
+						pthread_mutex_unlock(&mu);
+					} else if (!strncmp(l, "voice ", 6)) {
+						const char *nv = l + 6;
+						if (voice_ok(nv)) {
+							pthread_mutex_lock(&mu);
+							snprintf(voice, sizeof voice, "%s", nv);
+							pthread_mutex_unlock(&mu);
+						}
+					} else if (!strncmp(l, "sample ", 7) && l[7]) {
+						pthread_mutex_lock(&mu);
+						turn++, tx_len = 0;
+						sent_clear();
+						barge_held = 0;
+						answer_done = 1;
+						SentNode *node = malloc(sizeof *node);
+						char *cp = node ? strdup(l + 7) : NULL;
+						if (node && cp) {
+							node->text = cp, node->turn = turn, node->preview = 1, node->next = NULL;
+							sq_head = sq_tail = node;
+							sq_len = 1;
+						} else {
+							free(node);
+							free(cp);
+						}
+						pthread_cond_broadcast(&cv);
+						kill_kids();
 						pthread_mutex_unlock(&mu);
 					}
 					l = nl + 1;

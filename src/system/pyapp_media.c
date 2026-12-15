@@ -742,6 +742,7 @@ void pa_py_call_ctl(PyApp *a, const char *l, const jtok *t, const char *c) {	if 
 	if (!strcmp(c, "call_end")) call_end();
 	else if (!strcmp(c, "call_say") && s) call_say(s);
 	else if (!strcmp(c, "call_speed") && vi >= 0) call_speed(strtod(l + t[vi].start, NULL));
+	else if (!strcmp(c, "call_voice") && s) call_voice(s);
 	else if (!strcmp(c, "call_mute") && vi >= 0) call_mute(strtol(l + t[vi].start, NULL, 10) != 0);
 	else if (!strcmp(c, "call_talk")) call_talk();   /* (push to talk: a finger down on the glyph, its lift, Send) */
 	else if (!strcmp(c, "call_pause")) call_pause();
@@ -788,9 +789,7 @@ void pa_snd_transcribe(PyApp *a, const char *l, const jtok *t) {	int id = json_g
  * requires the foreground app. Emits "end" (0 finished, 1 preempted), "wait" (headphones card shown), or "err". */
 static PyApp *vp_app;
 void pa_vp_chosen(void) {
-	PyApp *a = vp_app;
-	vp_app = NULL;
-	if (a) snd_say(a, "voice", "chose", voice_label(readaloud_voice()), 1);
+	if (vp_app) snd_say(vp_app, "voice", "chose", voice_label(readaloud_voice()), 1);
 }
 void pa_voice_pick(PyApp *a) { vp_app = a, readaloud_pick(pa_vp_chosen); }
 void pa_snd_record_stop(PyApp *a) {
@@ -927,6 +926,7 @@ void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not ke
 	if (pa_tone_app == a) pa_tone_stop();
 	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK);
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
+	if (vp_app == a) vp_app = NULL;
 	if (call_app == a) call_app = NULL, call_end(), pa_log(a, "call: ended with the app");
 }
 int pyapp_sound_busy(void) { return (mic_app ? 1 : 0) | (ply_app && !ply_paused ? 2 : 0); }   /* (rossini.h; paused: nothing heard, the Kindle may sleep) */
@@ -945,6 +945,7 @@ void pa_media_leave(PyApp *a) {   /* (pa_leave) every audio app stops immediatel
 	if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop(), pa_log(a, "play: stopped (the app left the front)");
 	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK), pa_log(a, "speak: stopped (the app left the front)");
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
+	if (vp_app == a) vp_app = NULL;
 }
 void pyapp_sound_quiet(void) {   /* (rossini.h: audio_quiet) the player lets go; its app hears "end" */
 	PyApp *a = spk_app;

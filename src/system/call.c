@@ -235,6 +235,25 @@ void call_say(const char *text) {
 void call_speed(double f) {
 	if (on && !duplex && f >= 0.5 && f <= 2) helper_sendf(&h, "speed %.2f", f);
 }
+int call_voice(const char *id) {
+	if (!on || duplex || ending_at || !helper_running(&h) || !id || !id[0]) return 0;
+	if (!strncmp(id, "kindle:", 7)) return 0;   /* voice calls speak through Studio TTS, not offline Kindle voices */
+	helper_sendf(&h, "voice %s", id);
+	return 1;
+}
+int call_sample(const char *text) {
+	char one[512];
+	if (!on || duplex || ending_at || !helper_running(&h) || !text || !text[0]) return 0;
+	one_line(one, sizeof(one), text);
+	helper_sendf(&h, "sample %s", one);
+	return 1;
+}
+void call_vol_pip(int vol127) {
+	if (!on || duplex || ending_at || !helper_running(&h)) return;
+	if (vol127 < 0) vol127 = 0;
+	if (vol127 > 127) vol127 = 127;
+	helper_sendf(&h, "pip %d", vol127);
+}
 void call_tool_result(const char *id, const char *text) {
 	/* tool results (docs, pages, tables) can be up to 7.5 kB within the helper's 8 kB line limit; newlines are
 	 * encoded as \v and restored by the helper so line-oriented text stays intact */
