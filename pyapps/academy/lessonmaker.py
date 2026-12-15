@@ -55,6 +55,7 @@ BRIEF_TOKENS = 12000
 CAST_TOKENS = 16000
 PLAN_TOKENS = 24000
 PAUSE_TOKENS = 14000
+AUDIT_TOKENS = 24000        # (a lesson and all its source go in; the findings are short)
 
 BACK_RE = re.compile(
     r"^(?:acknowledge?ments?|bibliograph\w*.*|notes?|endnotes|references|works cited|sources|further reading|index"
@@ -1522,9 +1523,10 @@ class LessonJob(bm.CompilerJob):
         return out
 
     def effort_of(self, label: str) -> str:
-        """Writing to a plan that is already made wants little thought (at more, the Studio's model spends a whole
-        pass's tokens deliberating and never writes); reading, casting, weighing and auditing keep the driver's."""
-        return "low" if any(w in label for w in ("brief", "narration", "pauses", "overview", "patch")) else ""
+        """Writing to a plan that is already made, and checking what was written against its source, want little
+        thought (at more, the Studio's model spends a whole pass's tokens deliberating and never answers); reading,
+        casting and weighing keep the driver's."""
+        return "low" if any(w in label for w in ("brief", "narration", "pauses", "overview", "audit", "patch")) else ""
 
     def card_chunks(self) -> "list[str]":
         """The chunks that get a Reading Card: the body's."""
@@ -1661,7 +1663,7 @@ class LessonJob(bm.CompilerJob):
                 body = done; art = assemble_lesson(self.book, plan, k, self.index, cast, briefs, body, pauses, model=self.model)
                 continue
             aud = yield from self._ask_checked("%s audit %d" % (tag, rv), AUDIT_SYS, audit_prompt(art, self.index, plan, k),
-                                               bm.AUDIT_TOKENS, bm.check_audit)
+                                               AUDIT_TOKENS, bm.check_audit)
             if not aud: break
             ids = sorted((p["id"] for p in body), key=len, reverse=True)
             issues = [x for x in aud["issues"] if isinstance(x, dict) and isinstance(x.get("problem"), str)][:6]
