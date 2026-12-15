@@ -173,11 +173,20 @@ typedef struct {
 	double   tone_hz;
 	uint32_t tone_frames_left;
 
-	/* Soft volume-change feedback pip (Hann-windowed warm pop, played only when idle) */
+	/* Soft volume-change feedback pip (warm pop, played only when idle) */
 	uint32_t pip_pad_left;
 	uint32_t pip_total;
 	uint32_t pip_pos;
 	double   pip_hz;
+
+	/* Low-latency UI feedback click overlay (play/pause/skip): mixed ahead of ring, survives pause/flush */
+#define CLICK_MAX_FRAMES 16384u
+	int16_t  click_buf[CLICK_MAX_FRAMES * 2];
+	uint32_t click_pad_left;
+	uint32_t click_pos;
+	uint32_t click_len;
+	double   click_rs_pos;
+	int16_t  click_rs_prev[2];
 
 	/* AVRCP */
 	uint16_t avrcp_cid;
@@ -228,7 +237,7 @@ typedef struct {
 	pcm_hdr_t hdr;
 	uint8_t  hdr_buf[sizeof(pcm_hdr_t)];
 	size_t   hdr_got;
-	uint8_t  payload[16384];
+	uint8_t  payload[65536];
 	size_t   pay_got;
 	btstack_data_source_t ds;
 } PcmClient;
@@ -1002,7 +1011,8 @@ static uint32_t ring_free(const Slot *s) {
 }
 
 static int slot_has_audio(const Slot *s) {
-	return ring_avail(s) > 0 || s->tone_frames_left > 0 || s->pip_pad_left > 0 || s->pip_pos < s->pip_total;
+	return ring_avail(s) > 0 || s->tone_frames_left > 0 || s->pip_pad_left > 0 || s->pip_pos < s->pip_total ||
+	       s->click_pad_left > 0 || s->click_pos < s->click_len;
 }
 
 static void slot_ensure_streaming(Slot *s, uint32_t now_ms);
@@ -1115,6 +1125,71 @@ static void slot_push_pcm(Slot *s, const int16_t *lr, uint32_t nframes) {
 	slot_ensure_streaming(s, now_ms);
 }
 
+static void slot_push_click(Slot *s, const int16_t *lr, uint32_t nframes) {
+	if (!s || !s->active || nframes == 0) return;
+	uint32_t now_ms = btstack_run_loop_get_time_ms();
+	if (!s->a2dp_stream_open) {
+		slot_ensure_streaming(s, now_ms);
+		return;
+	}
+	if (nframes > CLICK_MAX_FRAMES) nframes = CLICK_MAX_FRAMES;
+	memcpy(s->click_buf, lr, nframes * 2u * sizeof(int16_t));
+	s->click_pos = 0;
+	s->click_len = nframes;
+	s->click_rs_pos = 0.0;
+	s->click_rs_prev[0] = s->click_rs_prev[1] = 0;
+	uint32_t rate = s->sbc_freq ? (uint32_t)s->sbc_freq : 48000u;
+	/* Instant when A2DP is already streaming; brief pad on cold wake so headset DAC unmutes before play click */
+	s->click_pad_left = s->a2dp_streaming ? 0u : (rate * 250u) / 1000u;
+	s->last_audio_ms = now_ms;
+	slot_ensure_streaming(s, now_ms);
+}
+
+static inline int16_t clamp_i16(int32_t v) {
+	return v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v;
+}
+
+static int slot_mix_click(Slot *s, int16_t *out, uint32_t nframes) {
+	if (s->click_pad_left == 0 && s->click_pos >= s->click_len) return 0;
+	uint32_t i = 0;
+	while (i < nframes && s->click_pad_left > 0) {
+		s->click_pad_left--;
+		i++;
+	}
+	if (i >= nframes || s->click_pos >= s->click_len) return 1;
+	if (s->sbc_freq == PCM_IN_RATE || s->sbc_freq == 0) {
+		uint32_t rem = s->click_len - s->click_pos;
+		uint32_t take = (nframes - i) < rem ? (nframes - i) : rem;
+		for (uint32_t k = 0; k < take; k++) {
+			uint32_t dst = (i + k) * 2u;
+			uint32_t src = (s->click_pos + k) * 2u;
+			out[dst]     = clamp_i16((int32_t)out[dst] + s->click_buf[src]);
+			out[dst + 1] = clamp_i16((int32_t)out[dst + 1] + s->click_buf[src + 1]);
+		}
+		s->click_pos += take;
+		return 1;
+	}
+	double ratio = (double)PCM_IN_RATE / (double)s->sbc_freq;
+	for (; i < nframes && s->click_pos < s->click_len; i++) {
+		while (s->click_rs_pos >= 1.0 && s->click_pos < s->click_len) {
+			s->click_rs_prev[0] = s->click_buf[s->click_pos * 2u];
+			s->click_rs_prev[1] = s->click_buf[s->click_pos * 2u + 1u];
+			s->click_pos++;
+			s->click_rs_pos -= 1.0;
+		}
+		if (s->click_pos >= s->click_len) break;
+		int16_t n0 = s->click_buf[s->click_pos * 2u];
+		int16_t n1 = s->click_buf[s->click_pos * 2u + 1u];
+		double f = s->click_rs_pos;
+		int32_t c0 = (int32_t)((1.0 - f) * s->click_rs_prev[0] + f * n0);
+		int32_t c1 = (int32_t)((1.0 - f) * s->click_rs_prev[1] + f * n1);
+		out[i * 2u]      = clamp_i16((int32_t)out[i * 2u] + c0);
+		out[i * 2u + 1u] = clamp_i16((int32_t)out[i * 2u + 1u] + c1);
+		s->click_rs_pos += ratio;
+	}
+	return 1;
+}
+
 /* Pull `nframes` stereo samples at `s->sbc_freq` (48000 direct, or 44100 via linear resampling from 48000) */
 static int slot_pull_audio(Slot *s, int16_t *out, uint32_t nframes) {
 	/* Built-in sine test tone takes priority when active */
@@ -1134,6 +1209,7 @@ static int slot_pull_audio(Slot *s, int16_t *out, uint32_t nframes) {
 		return 1;
 	}
 
+	int had = 0;
 	uint32_t avail = ring_avail(s);
 	if (avail == 0) {
 		if (s->pip_pad_left > 0 || s->pip_pos < s->pip_total) {
@@ -1154,48 +1230,54 @@ static int slot_pull_audio(Slot *s, int16_t *out, uint32_t nframes) {
 				out[i * 2] = out[i * 2 + 1] = v;
 			}
 			s->last_audio_ms = btstack_run_loop_get_time_ms();
-			return 1;
+			had = 1;
+		} else {
+			memset(out, 0, nframes * 2 * sizeof(int16_t));
 		}
-		memset(out, 0, nframes * 2 * sizeof(int16_t));
-		return 0;
-	}
-	s->pip_pad_left = 0;
-	s->pip_total = s->pip_pos = 0;
+	} else {
+		s->pip_pad_left = 0;
+		s->pip_total = s->pip_pos = 0;
+		had = 1;
 
-	if (s->sbc_freq == PCM_IN_RATE || s->sbc_freq == 0) {
-		uint32_t take = avail < nframes ? avail : nframes;
-		for (uint32_t i = 0; i < take; i++) {
-			uint32_t pos = (s->r_head & RING_MASK) * 2;
-			out[i * 2]     = s->ring[pos];
-			out[i * 2 + 1] = s->ring[pos + 1];
-			s->r_head++;
+		if (s->sbc_freq == PCM_IN_RATE || s->sbc_freq == 0) {
+			uint32_t take = avail < nframes ? avail : nframes;
+			for (uint32_t i = 0; i < take; i++) {
+				uint32_t pos = (s->r_head & RING_MASK) * 2;
+				out[i * 2]     = s->ring[pos];
+				out[i * 2 + 1] = s->ring[pos + 1];
+				s->r_head++;
+			}
+			if (take < nframes) memset(out + take * 2, 0, (nframes - take) * 2 * sizeof(int16_t));
+		} else {
+			/* Linear resample from 48 kHz -> s->sbc_freq (e.g. 44.1 kHz) */
+			double ratio = (double)PCM_IN_RATE / (double)s->sbc_freq;
+			for (uint32_t i = 0; i < nframes; i++) {
+				while (s->rs_pos >= 1.0 && ring_avail(s) > 0) {
+					uint32_t pos = (s->r_head & RING_MASK) * 2;
+					s->rs_prev[0] = s->ring[pos];
+					s->rs_prev[1] = s->ring[pos + 1];
+					s->r_head++;
+					s->rs_pos -= 1.0;
+				}
+				int16_t n0 = s->rs_prev[0], n1 = s->rs_prev[1];
+				if (ring_avail(s) > 0) {
+					uint32_t pos = (s->r_head & RING_MASK) * 2;
+					n0 = s->ring[pos];
+					n1 = s->ring[pos + 1];
+				}
+				double f = s->rs_pos;
+				out[i * 2]     = (int16_t)((1.0 - f) * s->rs_prev[0] + f * n0);
+				out[i * 2 + 1] = (int16_t)((1.0 - f) * s->rs_prev[1] + f * n1);
+				s->rs_pos += ratio;
+			}
 		}
-		if (take < nframes) memset(out + take * 2, 0, (nframes - take) * 2 * sizeof(int16_t));
-		return 1;
 	}
 
-	/* Linear resample from 48 kHz -> s->sbc_freq (e.g. 44.1 kHz) */
-	double ratio = (double)PCM_IN_RATE / (double)s->sbc_freq;
-	for (uint32_t i = 0; i < nframes; i++) {
-		while (s->rs_pos >= 1.0 && ring_avail(s) > 0) {
-			uint32_t pos = (s->r_head & RING_MASK) * 2;
-			s->rs_prev[0] = s->ring[pos];
-			s->rs_prev[1] = s->ring[pos + 1];
-			s->r_head++;
-			s->rs_pos -= 1.0;
-		}
-		int16_t n0 = s->rs_prev[0], n1 = s->rs_prev[1];
-		if (ring_avail(s) > 0) {
-			uint32_t pos = (s->r_head & RING_MASK) * 2;
-			n0 = s->ring[pos];
-			n1 = s->ring[pos + 1];
-		}
-		double f = s->rs_pos;
-		out[i * 2]     = (int16_t)((1.0 - f) * s->rs_prev[0] + f * n0);
-		out[i * 2 + 1] = (int16_t)((1.0 - f) * s->rs_prev[1] + f * n1);
-		s->rs_pos += ratio;
+	if (slot_mix_click(s, out, nframes)) {
+		s->last_audio_ms = btstack_run_loop_get_time_ms();
+		had = 1;
 	}
-	return 1;
+	return had;
 }
 
 static void slot_encode_and_schedule(Slot *s, uint32_t now_ms) {
@@ -1378,13 +1460,20 @@ static void pcm_update_backpressure(void) {
 static void pcm_dispatch(PcmClient *c) {
 	uint32_t mask = effective_route(c);
 	switch (c->hdr.cmd) {
-	case PCM_CMD_PCM:
-	case PCM_CMD_CLICK: {
+	case PCM_CMD_PCM: {
 		uint32_t nframes = c->hdr.len / 4u;
 		const int16_t *lr = (const int16_t *)c->payload;
 		c->paused = 0;
 		for (int i = 0; i < MAX_SLOTS; i++) {
 			if (mask & (1u << i)) slot_push_pcm(&g_slots[i], lr, nframes);
+		}
+		break;
+	}
+	case PCM_CMD_CLICK: {
+		uint32_t nframes = c->hdr.len / 4u;
+		const int16_t *lr = (const int16_t *)c->payload;
+		for (int i = 0; i < MAX_SLOTS; i++) {
+			if (mask & (1u << i)) slot_push_click(&g_slots[i], lr, nframes);
 		}
 		break;
 	}
@@ -1396,7 +1485,10 @@ static void pcm_dispatch(PcmClient *c) {
 	case PCM_CMD_PAUSE:
 		c->paused = 1;
 		for (int i = 0; i < MAX_SLOTS; i++) {
-			if (mask & (1u << i)) slot_clear_audio(&g_slots[i]);
+			if (mask & (1u << i)) {
+				slot_clear_audio(&g_slots[i]);
+				g_slots[i].last_pcm_ms = 0;
+			}
 		}
 		break;
 	case PCM_CMD_DRAIN:

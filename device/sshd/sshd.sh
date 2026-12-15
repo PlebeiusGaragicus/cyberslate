@@ -249,8 +249,9 @@ start_sshd() {
 	# detached so it survives the scriptlet runner
 	[ -n "$KSSH_IDLE" ] && echo "$KSSH_IDLE" > $IDLEFILE
 	detach $WDPID /bin/sh /var/run/kssh-button.sh watch "${KSSH_IDLE:-0}"
-	# Power-button watcher. KSSH_NO_BUTTON=1 skips it when the caller owns the power button itself.
-	[ -n "$KSSH_NO_BUTTON" ] || detach $BTNPID /bin/sh /var/run/kssh-button.sh button
+	# Power-button watcher (Amazon's powerd only: preventScreenSaver hides the button from powerd).
+	# Under rossini-powerd, CyberSlate owns the power button directly (Power Menu, player sleep screen, sleep).
+	[ -n "$KSSH_NO_BUTTON" ] || [ -S /var/run/rossini-powerd.sock ] || detach $BTNPID /bin/sh /var/run/kssh-button.sh button
 
 	date +%s > $STARTED
 	fp=$($DB dropbearkey -y -f $HOSTKEYS/ed25519 2>/dev/null | sed -n 's/^Fingerprint: //p')
@@ -337,7 +338,7 @@ button)
 		rc=$?
 		if [ $rc -ne 0 ]; then [ $rc -eq 255 ] || sleep 5; continue; fi
 		[ -f $PIDFILE ] || break
-		if powerkey_taken; then echo "$(date '+%F %T') power button: the player's (its sleep screen); SSH stays on" >> "$LOG"; continue; fi
+		if [ -S /var/run/rossini-powerd.sock ] || powerkey_taken; then echo "$(date '+%F %T') power button: CyberSlate's; SSH stays on" >> "$LOG"; continue; fi
 		st=$(pd_state)
 		if [ -S /var/run/rossini-powerd.sock ]; then held=0
 		else held=$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null); fi

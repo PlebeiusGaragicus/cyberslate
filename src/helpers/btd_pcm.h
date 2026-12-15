@@ -110,15 +110,19 @@ static int btd_pcm_connect_locked(void) {
 static int btd_pcm_push_locked(uint32_t cmd, const int16_t *in, int nframes, int ch, int src_rate,
 			       double *posp, int16_t prev[2]) {
 	static int16_t out[2 * 4096];
+	static int16_t ck_out[2 * 16384];
+	int is_click = (cmd == BTD_PCM_CMD_CLICK);
+	int16_t *dst = is_click ? ck_out : out;
+	int cap = is_click ? 16384 : 4096;
 	if (nframes <= 0 || src_rate <= 0) return 0;
 
 	if (src_rate == BTD_OUT_RATE && ch == 2) {
 		int off = 0;
 		while (off < nframes) {
-			int k = nframes - off < 4096 ? nframes - off : 4096;
+			int k = nframes - off < cap ? nframes - off : cap;
 			for (int i = 0; i < 2 * k; i++)
-				out[i] = (int16_t)(((int32_t)in[2 * off + i] * 29204 + 16384) >> 15);
-			if (btd_pcm_send_cmd_locked(cmd, out, (uint32_t)k * 4u) < 0) return -1;
+				dst[i] = (int16_t)(((int32_t)in[2 * off + i] * 29204 + 16384) >> 15);
+			if (btd_pcm_send_cmd_locked(cmd, dst, (uint32_t)k * 4u) < 0) return -1;
 			off += k;
 		}
 		return 0;
@@ -143,16 +147,17 @@ static int btd_pcm_push_locked(uint32_t cmd, const int16_t *in, int nframes, int
 		}
 		int32_t lv = (int32_t)(l0 + (l1 - l0) * frac);
 		int32_t rv = (int32_t)(r0 + (r1 - r0) * frac);
-		out[2 * oc]     = (int16_t)((lv * 29204 + 16384) >> 15);
-		out[2 * oc + 1] = (int16_t)((rv * 29204 + 16384) >> 15);
+		dst[2 * oc]     = (int16_t)((lv * 29204 + 16384) >> 15);
+		dst[2 * oc + 1] = (int16_t)((rv * 29204 + 16384) >> 15);
 		oc++;
 		pos += step;
-		if (oc == 4096) {
-			if (btd_pcm_send_cmd_locked(cmd, out, (uint32_t)oc * 4u) < 0) return -1;
+		if (oc == cap) {
+			if (btd_pcm_send_cmd_locked(cmd, dst, (uint32_t)oc * 4u) < 0) return -1;
 			oc = 0;
+			if (is_click) break;
 		}
 	}
-	if (oc > 0 && btd_pcm_send_cmd_locked(cmd, out, (uint32_t)oc * 4u) < 0) return -1;
+	if (oc > 0 && btd_pcm_send_cmd_locked(cmd, dst, (uint32_t)oc * 4u) < 0) return -1;
 	prev[0] = ch == 2 ? in[2 * (nframes - 1)] : in[nframes - 1];
 	prev[1] = ch == 2 ? in[2 * (nframes - 1) + 1] : in[nframes - 1];
 	*posp = pos - (double)nframes;

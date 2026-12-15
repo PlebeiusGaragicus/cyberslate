@@ -281,12 +281,13 @@ def main():
             ps.sendall(struct.pack("<III", 6, 4, 2))
             # PCM_CMD_PCM (cmd=1, 128 stereo frames = 512 bytes)
             ps.sendall(struct.pack("<II", 1, 512) + b"\x00" * 512)
-            # PCM_CMD_CLICK (cmd=5, len=0), FLUSH (cmd=2), DRAIN (cmd=4 -> expects 0x01 ACK!)
-            ps.sendall(struct.pack("<II", 5, 0))
-            ps.sendall(struct.pack("<II", 2, 0))
-            ps.sendall(struct.pack("<II", 4, 0))
+            # PCM_CMD_CLICK (cmd=5, 5280 stereo frames = 21120 bytes: play/pause click size, must NOT drop socket)
+            ps.sendall(struct.pack("<II", 5, 21120) + b"\x00" * 21120)
+            ps.sendall(struct.pack("<II", 3, 0))   # PAUSE
+            ps.sendall(struct.pack("<II", 2, 0))   # FLUSH
+            ps.sendall(struct.pack("<II", 4, 0))   # DRAIN -> expects 0x01 ACK!
             ack = ps.recv(1)
-            assert ack == b"\x01", f"expected 0x01 DRAIN ACK, got {ack!r}"
+            assert ack == b"\x01", f"expected 0x01 DRAIN ACK after 21120B click, got {ack!r}"
             ps.close()
             assert btd_cmd(sock, "ping") == "ok pong"
             ok("direct PCM socket framing + DRAIN 0x01 ACK")
