@@ -153,10 +153,11 @@ static int keys(void)
 	return write_hdr(HDR_ABV, h);
 }
 
-/* ---- curl children (killed at a barge-in) ----------------------------------------------------------------------------- */
+/* ---- curl children (killed at a barge-in; TTS children tracked apart so voice preview switches never cut LLM/STT) ------ */
 static pthread_mutex_t kid_mu = PTHREAD_MUTEX_INITIALIZER;
 static pid_t kids[4];
-static pid_t curl_start(char *const argv[], int *rfd)   /* its stdout on *RFD */
+static int kid_tts[4];
+static pid_t curl_start_(char *const argv[], int *rfd, int is_tts)   /* its stdout on *RFD */
 {
 	int p[2];
 	if (pipe(p))
@@ -181,11 +182,13 @@ static pid_t curl_start(char *const argv[], int *rfd)   /* its stdout on *RFD */
 	for (int i = 0; i < 4; i++)
 		if (!kids[i]) {
 			kids[i] = pid;
+			kid_tts[i] = is_tts;
 			break;
 		}
 	pthread_mutex_unlock(&kid_mu);
 	return pid;
 }
+static pid_t curl_start(char *const argv[], int *rfd) { return curl_start_(argv, rfd, 0); }
 static int curl_end(pid_t pid, int rfd)   /* its exit status (-1: killed) */
 {
 	int st = 0;
@@ -194,7 +197,7 @@ static int curl_end(pid_t pid, int rfd)   /* its exit status (-1: killed) */
 	pthread_mutex_lock(&kid_mu);
 	for (int i = 0; i < 4; i++)
 		if (kids[i] == pid)
-			kids[i] = 0;
+			kids[i] = 0, kid_tts[i] = 0;
 	pthread_mutex_unlock(&kid_mu);
 	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
@@ -203,6 +206,14 @@ static void kill_kids(void)
 	pthread_mutex_lock(&kid_mu);
 	for (int i = 0; i < 4; i++)
 		if (kids[i])
+			kill(kids[i], SIGTERM);
+	pthread_mutex_unlock(&kid_mu);
+}
+static void kill_tts(void)
+{
+	pthread_mutex_lock(&kid_mu);
+	for (int i = 0; i < 4; i++)
+		if (kids[i] && kid_tts[i])
 			kill(kids[i], SIGTERM);
 	pthread_mutex_unlock(&kid_mu);
 }
@@ -237,9 +248,13 @@ static unsigned live_seq = 1;    /* (mu) monotonic id for each PTT recording seg
 static int retry_req;            /* (mu) user tapped Retry on saved offline audio */
 static char pending_ctx[512];    /* (mu) silent UI note folded into the next user turn */
 static int utt_ready, answer_done = 1;
-typedef struct SentNode { char *text; unsigned turn; int preview; struct SentNode *next; } SentNode;
+typedef struct SentNode { char *text; unsigned turn; unsigned pgen; int preview; struct SentNode *next; } SentNode;
 static SentNode *sq_head, *sq_tail;   /* (mu) the sentences waiting to be said (unbounded list: long replies never drop) */
 static int sq_len;                    /* (mu) */
+static int tts_busy;                  /* (mu) 1 while tts_main is actively synthesizing a sentence */
+static int preview_active;            /* (mu) 1 while only a voice-picker audition sample is queued or speaking */
+static unsigned preview_gen;          /* (mu) bumped per audition sample so a new sample replaces an old one cleanly */
+static int pip_only_tx;               /* (mu) 1 while txq holds only a software-volume feedback pip */
 static int barge_held, barge_state, barge_hangup, utt_barge;   /* (mu) paused by a barge-in (barge_hold, below); the
 		state and the hang-up it paused; the phrase handed is the barge-in's */
 static char *first_msg;
@@ -261,18 +276,23 @@ static size_t dtx_head, dtx_len;   /* (under mu) dictation start/end beeps (drai
 static int dictating;              /* (under mu) keyboard dictation is borrowing this call's SCO link */
 static pthread_mutex_t dict_mu = PTHREAD_MUTEX_INITIALIZER;
 static ScoDict dict_rec;           /* (under dict_mu) live 16 kHz WAV recorder while dictating */
-static void tx_push(const int16_t *s, size_t n, unsigned for_turn)
+static int tx_stale(unsigned for_turn, int preview, unsigned for_pgen)   /* (under mu) */
+{
+	return for_turn != turn || (preview && for_pgen != preview_gen) || quitting;
+}
+static void tx_push(const int16_t *s, size_t n, unsigned for_turn, int preview, unsigned for_pgen)
 {
 	size_t off = 0;
 	pthread_mutex_lock(&mu);
-	while (off < n && for_turn == turn && !quitting) {
-		while (tx_len >= TXQ && for_turn == turn && !quitting) {
+	while (off < n && !tx_stale(for_turn, preview, for_pgen)) {
+		while (tx_len >= TXQ && !tx_stale(for_turn, preview, for_pgen)) {
 			tx_waiting++;
 			pthread_cond_wait(&cv, &mu);
 			tx_waiting--;
 		}
-		if (for_turn != turn || quitting)
+		if (tx_stale(for_turn, preview, for_pgen))
 			break;
+		pip_only_tx = 0;
 		size_t room = TXQ - tx_len;
 		size_t take = n - off < room ? n - off : room;
 		for (size_t i = 0; i < take; i++)
@@ -289,6 +309,7 @@ static void cue(int up)
 {
 	static const double HZ[2] = {523.25, 783.99}, MS[2] = {70, 90};
 	int rate = sco_tx_rate();
+	pip_only_tx = 0;
 	for (int k = 0; k < 2; k++) {
 		sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, HZ[up ? k : 1 - k], (int)MS[k], 7000.0);
 		sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, 0.0, 20, 0.0);
@@ -302,6 +323,7 @@ static void cue_send(void)
 	static const double HZ[3] = {659.25, 783.99, 1046.50};   /* E5 -> G5 -> C6: crisp "sent" chime */
 	static const int MS[3] = {55, 55, 95};
 	int rate = sco_tx_rate();
+	pip_only_tx = 0;
 	for (int k = 0; k < 3; k++) {
 		sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, HZ[k], MS[k], 7000.0);
 		if (k < 2)
@@ -311,21 +333,28 @@ static void cue_send(void)
 	cue_until = sco_now() + (double)tx_len / (double)rate + 0.45;
 	pthread_cond_broadcast(&cv);
 }
-static void cue_vol_pip(int vol127)   /* (under mu) soft volume feedback pop over SCO when idle */
+static void cue_vol_pip(int vol127)   /* (under mu) gentle volume-feedback pop over SCO when the call is silent */
 {
-	if (state != LISTENING || tx_len || sq_len || dictating || !answer_done)
+	if (state != LISTENING || (tx_len && !pip_only_tx) || sq_len || tts_busy || dictating || !answer_done)
 		return;
+	if (pip_only_tx)
+		tx_len = 0;
 	int rate = sco_tx_rate();
-	double hz = 440.0 + (220.0 * (double)(vol127 < 0 ? 0 : vol127 > 127 ? 127 : vol127)) / 127.0;
-	sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, 0.0, 50, 0.0);
-	size_t n = (size_t)(rate * 55 / 1000);
+	double hz = 440.0 + (260.0 * (double)(vol127 < 0 ? 0 : vol127 > 127 ? 127 : vol127)) / 127.0;
+	/* Lead pad lets the headset apply HFP +VGS gain and wake its SCO RX jitter buffer before the pop plays */
+	sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, 0.0, 100, 0.0);
+	size_t n = (size_t)(rate * 110 / 1000);
 	for (size_t i = 0; i < n && tx_len < TXQ; i++) {
 		double u = (double)i / (double)n;
-		double env = 0.5 * (1.0 - cos(2.0 * M_PI * u));
+		double env = u < 0.09 ? 0.5 * (1.0 - cos(M_PI * u / 0.09))
+			   : u < 0.41 ? 1.0
+			   : 0.5 * (1.0 + cos(M_PI * (u - 0.41) / 0.59));
 		double ph = 2.0 * M_PI * hz * (double)i / (double)rate;
-		txq[(tx_head + tx_len++) % TXQ] = (int16_t)(2600.0 * env * (0.8 * sin(ph) + 0.2 * sin(2.0 * ph)));
+		txq[(tx_head + tx_len++) % TXQ] = (int16_t)(7500.0 * env * (0.85 * sin(ph) + 0.15 * sin(2.0 * ph)));
 	}
+	sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, 0.0, 20, 0.0);
 	sco_tone_pad(txq, TXQ, tx_head, &tx_len, (size_t)sco_tx_samples());
+	pip_only_tx = 1;
 	cue_until = sco_now() + (double)tx_len / (double)rate + 0.35;
 	pthread_cond_broadcast(&cv);
 }
@@ -352,6 +381,8 @@ static void *tx_main(void *arg)
 		} else {
 			for (size_t i = 0; i < per; i++)
 				pcm[i] = txq[tx_head], tx_head = (tx_head + 1) % TXQ, tx_len--;
+			if (!tx_len)
+				pip_only_tx = 0;
 			tx_busy_until = sco_now() + (double)tx_len / sco_tx_rate() + 0.15;
 			if (tx_waiting > 0 && tx_len < TXQ - per * 4)
 				pthread_cond_broadcast(&cv);
@@ -486,9 +517,11 @@ static void sent_clear(void)   /* (under mu) drop queued sentences on cut-in or 
  * and the new turn runs; if STT returns empty or too little sure voice was heard, playback resumes where it paused. */
 static void cut_in(void)   /* (under mu) what it is saying or about to say stops, and whatever it was doing for the turn */
 {
-	if (state == THINKING || state == SPEAKING || (barge_held && (barge_state == THINKING || barge_state == SPEAKING)))
+	if (!preview_active && (state == THINKING || state == SPEAKING || (barge_held && (barge_state == THINKING || barge_state == SPEAKING))))
 		say("cut");
 	barge_held = 0;
+	preview_active = 0;
+	pip_only_tx = 0;
 	turn++, tx_len = 0;
 	sent_clear();
 	pthread_cond_broadcast(&cv);
@@ -537,7 +570,7 @@ static void phrase_end(int need)   /* (under mu) handed over when there is enoug
 		memcpy(utt_copy, utt, nutt * sizeof utt[0]), ncopy = nutt;
 		utt_ready = 1, utt_barge = barge_held;
 		if (!barge_held)
-			turn++;   /* (a barge-in's: the answer's turn is ended only once its words have come) */
+			turn++, preview_active = 0;   /* (a barge-in's: the answer's turn is ended only once its words have come) */
 		set_state(THINKING);
 		pthread_cond_broadcast(&cv);
 	} else if (barge_held)
@@ -1048,10 +1081,11 @@ static void sent_push(const char *s, unsigned for_turn)
 {
 	pthread_mutex_lock(&mu);
 	if (for_turn == turn && !quitting) {
+		preview_active = 0;
 		SentNode *n = malloc(sizeof *n);
 		char *cp = n ? strdup(s) : NULL;
 		if (n && cp) {
-			n->text = cp, n->turn = for_turn, n->preview = 0, n->next = NULL;
+			n->text = cp, n->turn = for_turn, n->pgen = 0, n->preview = 0, n->next = NULL;
 			if (sq_tail)
 				sq_tail->next = n;
 			else sq_head = n;
@@ -1090,7 +1124,7 @@ static void lp_init(void)   /* 3.4 kHz at 24 kHz and 7 kHz at 48 kHz, Hamming, u
 }
 /* 24 kHz samples → the link's rate, pushed to the headset (the state carried from one piece of a reply to the next) */
 typedef struct { float hist24[63]; int hp, phase, wide; } Down;
-static void down_push(Down *d, const int16_t *x, size_t nx, unsigned for_turn)
+static void down_push(Down *d, const int16_t *x, size_t nx, unsigned for_turn, int preview, unsigned for_pgen)
 {
 	int16_t out[4096 / 3 + 8];
 	size_t m = 0;
@@ -1115,15 +1149,15 @@ static void down_push(Down *d, const int16_t *x, size_t nx, unsigned for_turn)
 			out[m++] = (int16_t)fmaxf(-32767.f, fminf(32767.f, acc));
 		}
 		if (m >= sizeof out / sizeof out[0] - 2)
-			tx_push(out, m, for_turn), m = 0;
+			tx_push(out, m, for_turn, preview, for_pgen), m = 0;
 	}
 	if (m)
-		tx_push(out, m, for_turn);
+		tx_push(out, m, for_turn, preview, for_pgen);
 }
 /* Kokoro voices (bm_george: language letter, f/m, _name) honor the request's "speed" field; cloned Studio voices
  * (mine:…) ignore it, so their speed is applied locally with Sonic (preserving pitch). */
 static int kokoro(const char *v) { return v[0] >= 'a' && v[0] <= 'z' && (v[1] == 'f' || v[1] == 'm') && v[2] == '_' && v[3]; }
-static void speak(const char *text, unsigned for_turn)
+static void speak(const char *text, unsigned for_turn, int preview, unsigned for_pgen)
 {
 	pthread_mutex_lock(&mu);
 	double sp = speed;
@@ -1152,7 +1186,7 @@ static void speak(const char *text, unsigned for_turn)
 	char *const av[] = {"curl", "-sS", "-f", "-N", "-m", "120", "-H", "@" HDR_ABV, "-H", "content-type: application/json",
 			    "--data-binary", "@" TTS_JSON, tts_url, NULL};
 	int rfd;
-	pid_t pid = curl_start(av, &rfd);
+	pid_t pid = curl_start_(av, &rfd, 1);
 	if (pid < 0)
 		return;
 	Down d = {.wide = sco_tx_rate() == 16000};
@@ -1174,25 +1208,25 @@ static void speak(const char *text, unsigned for_turn)
 		for (size_t i = 0; i + 1 < n; i += 2)
 			x[nx++] = (int16_t)(b[i] | b[i + 1] << 8);
 		pthread_mutex_lock(&mu);
-		stale = for_turn != turn;
+		stale = tx_stale(for_turn, preview, for_pgen);
 		pthread_mutex_unlock(&mu);
 		if (stale)
 			break;
 		if (!so) {
-			down_push(&d, x, nx, for_turn);
+			down_push(&d, x, nx, for_turn, preview, for_pgen);
 			continue;
 		}
 		sonicWriteShortToStream(so, x, (int)nx);
 		int got;
 		while ((got = sonicReadShortFromStream(so, y, (int)(sizeof y / sizeof y[0]))) > 0)
-			down_push(&d, y, (size_t)got, for_turn);
+			down_push(&d, y, (size_t)got, for_turn, preview, for_pgen);
 	}
 	if (so) {
 		if (!stale) {
 			int got;
 			sonicFlushStream(so);
 			while ((got = sonicReadShortFromStream(so, y, (int)(sizeof y / sizeof y[0]))) > 0)
-				down_push(&d, y, (size_t)got, for_turn);
+				down_push(&d, y, (size_t)got, for_turn, preview, for_pgen);
 		}
 		sonicDestroyStream(so);
 	}
@@ -1201,7 +1235,7 @@ static void speak(const char *text, unsigned for_turn)
 static void *tts_main(void *arg)
 {
 	(void)arg;
-	size_t lookahead = (size_t)sco_tx_rate() * 20;   /* keep ~20 s buffered ahead, leaving 40 s of TXQ headroom */
+	size_t lookahead = (size_t)sco_tx_rate() * 5;   /* keep ~5 s buffered ahead so voice/speed changes take effect promptly */
 	for (;;) {
 		pthread_mutex_lock(&mu);
 		while (!quitting && (!sq_head || barge_held || dictating || (sq_head->turn == turn && tx_len > lookahead))) {
@@ -1223,16 +1257,25 @@ static void *tts_main(void *arg)
 		sq_len--;
 		char *s = node->text;
 		unsigned t = node->turn;
+		unsigned pgen = node->pgen;
 		int preview = node->preview;
 		free(node);
-		int live = t == turn;
-		if (live && (state == THINKING || (preview && state == LISTENING)))
-			set_state(SPEAKING);
+		int live = t == turn && (!preview || pgen == preview_gen);
+		if (live) {
+			tts_busy = 1;
+			if (!preview)
+				preview_active = 0;
+			if (state == THINKING || (preview && state == LISTENING))
+				set_state(SPEAKING);
+		}
 		pthread_mutex_unlock(&mu);
 		if (live) {
 			if (!preview)
 				say("agent %s", s);
-			speak(s, t);
+			speak(s, t, preview, pgen);
+			pthread_mutex_lock(&mu);
+			tts_busy = 0;
+			pthread_mutex_unlock(&mu);
 		}
 		free(s);
 	}
@@ -1619,6 +1662,7 @@ static void claude_turn(unsigned my_turn)
 	int stale;
 	pthread_mutex_lock(&mu);
 	answer_done = 0;
+	preview_active = 0;
 	pthread_mutex_unlock(&mu);
 	char *body = claude_body();
 	int fd = open(REQ_JSON, O_WRONLY | O_CREAT | O_TRUNC, 0600);
@@ -2452,22 +2496,33 @@ int main(int argc, char **argv)
 						}
 					} else if (!strncmp(l, "sample ", 7) && l[7]) {
 						pthread_mutex_lock(&mu);
-						turn++, tx_len = 0;
-						sent_clear();
-						barge_held = 0;
-						answer_done = 1;
-						SentNode *node = malloc(sizeof *node);
-						char *cp = node ? strdup(l + 7) : NULL;
-						if (node && cp) {
-							node->text = cp, node->turn = turn, node->preview = 1, node->next = NULL;
-							sq_head = sq_tail = node;
-							sq_len = 1;
-						} else {
-							free(node);
-							free(cp);
+						/* Only play a voice-picker audition sample when idle (or replacing an earlier
+						 * audition sample): never interrupt an active LLM stream or agent reply, which
+						 * will pick up the updated `voice` cleanly on the next sentence synthesized. */
+						int can_preview = answer_done && !barge_held && !dictating &&
+								  ((state == LISTENING && !tts_busy && (!sq_len || preview_active)) ||
+								   (state == SPEAKING && preview_active));
+						if (can_preview) {
+							preview_gen++;
+							preview_active = 1;
+							tx_len = 0;
+							pip_only_tx = 0;
+							sent_clear();
+							SentNode *node = malloc(sizeof *node);
+							char *cp = node ? strdup(l + 7) : NULL;
+							if (node && cp) {
+								node->text = cp, node->turn = turn, node->pgen = preview_gen,
+								node->preview = 1, node->next = NULL;
+								sq_head = sq_tail = node;
+								sq_len = 1;
+							} else {
+								free(node);
+								free(cp);
+								preview_active = 0;
+							}
+							pthread_cond_broadcast(&cv);
+							kill_tts();
 						}
-						pthread_cond_broadcast(&cv);
-						kill_kids();
 						pthread_mutex_unlock(&mu);
 					}
 					l = nl + 1;
@@ -2481,8 +2536,10 @@ int main(int argc, char **argv)
 		pthread_mutex_lock(&mu);
 		/* Less than one SCO packet left counts as done: tx_main waits for a full packet, so checking !tx_len would
 		 * leave state stuck in SPEAKING whenever a reply didn't end on a packet boundary. */
-		if (state == SPEAKING && answer_done && !sq_len && tx_len < (size_t)sco_tx_samples() && sco_now() > tx_busy_until) {
+		if (state == SPEAKING && answer_done && !tts_busy && !sq_len && tx_len < (size_t)sco_tx_samples() && sco_now() > tx_busy_until) {
 			tx_len = 0;
+			preview_active = 0;
+			pip_only_tx = 0;
 			set_state(LISTENING);
 		}
 		if (hangup && state == LISTENING && answer_done && !dictating) {   /* (end_call: its last sentence has been said) */

@@ -1013,12 +1013,14 @@ static void slot_queue_vol_pip(Slot *s, int vol, uint32_t now_ms) {
 	if (ring_avail(s) > 0 || s->tone_frames_left > 0) return;
 	if (s->last_pcm_ms && now_ms - s->last_pcm_ms < 500u) return;
 	uint32_t rate = s->sbc_freq ? (uint32_t)s->sbc_freq : 48000u;
-	/* Small pad so AVRCP volume takes effect (or a waking headset DAC unmutes) before the pip plays */
-	s->pip_pad_left = s->a2dp_streaming ? (rate * 45u) / 1000u : (rate * 220u) / 1000u;
-	s->pip_total = (rate * 55u) / 1000u;
+	/* Pad long enough for a waking Bluetooth headset DAC to unmute after AVDTP_START (short when already streaming) */
+	uint32_t pad_ms = s->a2dp_streaming ? 60u : 450u;
+	s->pip_pad_left = (rate * pad_ms) / 1000u;
+	s->pip_total = (rate * 110u) / 1000u;
 	s->pip_pos = 0;
-	s->pip_hz = 440.0 + (220.0 * (double)(vol < 0 ? 0 : vol > 127 ? 127 : vol)) / 127.0;
+	s->pip_hz = 440.0 + (260.0 * (double)(vol < 0 ? 0 : vol > 127 ? 127 : vol)) / 127.0;
 	s->last_audio_ms = now_ms;
+	btd_log("slot %d: vol pip vol=%d hz=%.0f (streaming=%d pad=%ums)", s->slot_id, vol, s->pip_hz, s->a2dp_streaming, pad_ms);
 	slot_ensure_streaming(s, now_ms);
 }
 
@@ -1142,9 +1144,11 @@ static int slot_pull_audio(Slot *s, int16_t *out, uint32_t nframes) {
 					s->pip_pad_left--;
 				} else if (s->pip_pos < s->pip_total) {
 					double u = (double)s->pip_pos / (double)s->pip_total;
-					double env = 0.5 * (1.0 - cos(2.0 * M_PI * u));
+					double env = u < 0.09 ? 0.5 * (1.0 - cos(M_PI * u / 0.09))
+						   : u < 0.41 ? 1.0
+						   : 0.5 * (1.0 + cos(M_PI * (u - 0.41) / 0.59));
 					double ph = 2.0 * M_PI * s->pip_hz * (double)s->pip_pos / rate;
-					v = (int16_t)(2600.0 * env * (0.8 * sin(ph) + 0.2 * sin(2.0 * ph)));
+					v = (int16_t)(8500.0 * env * (0.85 * sin(ph) + 0.15 * sin(2.0 * ph)));
 					s->pip_pos++;
 				}
 				out[i * 2] = out[i * 2 + 1] = v;
@@ -2054,6 +2058,8 @@ static void a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint1
 		s->a2dp_start_retry_ms = 0;
 		s->sbc_storage_count = 0;
 		s->sbc_ready_to_send = 0;
+		s->samples_ready = 0;
+		s->acc_missed = 0;
 		s->last_tick_ms = btstack_run_loop_get_time_ms();
 		s->last_audio_ms = s->last_tick_ms;
 		if (s->avrcp_connected && s->avrcp_cid)

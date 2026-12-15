@@ -173,7 +173,7 @@ static void hs_step_slot(int slot_idx, int dir) {
 		snprintf(cmd, sizeof(cmd), "volume %d %d%s", idx + 1, v, (audio_on || in_call) ? " quiet" : "");
 		if (btd_active()) btd_cmd(cmd, NULL, 0);
 		if (in_call) call_vol_pip(v);
-		logm("headset: slot %d volume %d of 127", idx + 1, v);
+		logm("headset: slot %d volume %d of 127%s", idx + 1, v, in_call ? " (call)" : audio_on ? " (quiet)" : "");
 		return;
 	}
 	if (hs_vol < 0) return;
@@ -274,7 +274,7 @@ static void draw_slot_row(double x, double y, double w, double h, int slot_num, 
 	double tx = bx + bw + 14, tw = w - (tx - x) - vw - (vw ? 14 : 0);
 	char name[96], sub[96] = "";
 	snprintf(name, sizeof(name), "%s", sl->name[0] ? sl->name : slot_num == 1 ? "Headset #1" : "Headset #2");
-	hot_plain(hot_abs, x, y, w - vw - (vw ? 12 : 0), h);
+	hot_plain(hot_abs, x, y, w, h);   /* cover full row incl. volume bars; −/+ registered after take precedence */
 	fit_text(name, sizeof(name), SEMI, 11.5, tw);
 	text_box(SEMI, 11.5, tx, y + 6, tw, 42, LEFT, BLACK, name);
 	if (sl->batt >= 0) {
@@ -307,7 +307,7 @@ static void row_draw(double x, double y, double w, double h, int hot0) {
 	if (is_speaker()) icon_speaker(x + 40, cy - 2, 62, BLACK);
 	else icon_headphones(x + 40, cy - (hs_calls ? 6 : 2), 62, BLACK, hs_calls);
 	snprintf(name, sizeof(name), "%s", bt_name()[0] ? bt_name() : is_speaker() ? "Speaker" : "Headphones");
-	hot_plain(hot0 + 2, x, y, w - vw - (vw ? 12 : 0), top_h);   /* absorb taps on the row so they do not close the panel */
+	hot_plain(hot0 + 2, x, y, w, h);   /* absorb taps across the row (incl. volume bars); −/+ and ANC pills win above it */
 	fit_text(name, sizeof(name), SEMI, 11.5, tw);
 	text_box(SEMI, 11.5, tx, y + 8, tw, 44, LEFT, BLACK, name);
 	if (hs_batt >= 0) {

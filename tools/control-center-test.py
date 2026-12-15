@@ -67,9 +67,12 @@ s.tap(700, 44, wait=1.0)
 # Tap Transparency pill (middle pill in ANC row at bottom, around x=450, y=720)
 s.tap(450, 720, wait=0.8)
 check("ANC Transparency pill responds below Headphone row", s.logged("headset: anc 3"), s.logtext()[-300:])
-# Tap Volume + on Headphone row (right end of headset row, around x=695, y=640)
+# Tap middle of Volume bars (between - and +, around x=572, y=640): must NOT close Control Center
+s.tap(572, 640, wait=0.8)
+# Tap Volume + on Headphone row (right end of headset row, around x=695, y=640) -> proves panel stayed open
 s.tap(695, 640, wait=0.8)
-check("Headphone volume + responds below Now Playing row", s.logged("headset: volume "), s.logtext()[-300:])
+check("Tapping middle volume bars keeps Control Center open and volume + still responds",
+      s.logged("headset: volume ") and not s.logged("apps: open "), s.logtext()[-300:])
 # Tap Now Playing row (above Headphone row, around x=380, y=544) -> opens Podcasts
 s.tap(380, 544, wait=1.5)
 check("Now Playing row sits above Headphone row and opens Podcasts",
