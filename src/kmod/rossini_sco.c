@@ -366,6 +366,8 @@ static int sco_open(struct inode *ino, struct file *f)
 	}
 	s->open = 1;
 	s->storm = 0;
+	s->storm_t = jiffies;
+	s->storm_n = 0;
 	s->rx_w = s->rx_r = s->tx_w = s->tx_r = 0;
 	s->last_t = 0;
 	s->gap_min_us = ~0U;

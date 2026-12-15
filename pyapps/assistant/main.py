@@ -553,6 +553,12 @@ class SessionScreen(Screen):
             self.call_state = "ending"
             return
         elif what == "ended":
+            if self.live_partial and self.note:
+                if self.draft_open and self.turns and self.turns[-1]["role"] == "user":
+                    self.turns[-1]["text"] += " " + self.live_partial
+                else:
+                    self.turns.append({"role": "user", "text": self.live_partial})
+                self._save_held()
             self.call_state = "off"
             self.holding = False
             self.pieces_out = 0

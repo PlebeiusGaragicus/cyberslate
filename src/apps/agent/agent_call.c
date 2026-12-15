@@ -405,6 +405,10 @@ static void on_call(const char *what, const char *v, void *ctx) {
 	else if (!strcmp(what, "tool")) tool_do(v);
 	else if (!strcmp(what, "ending")) { call = C_ENDING; return; }
 	else if (!strcmp(what, "ended")) {   /* (the glyph's two-level frames leave their traces: one flash takes them) */
+		if (live_partial[0] && note[0] && !note_soft) {
+			if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, live_partial), said_save();
+			else line_add(0, live_partial);
+		}
 		call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
 		live_partial[0] = 0, saved_cnt = saved_secs = 0;
 		tool_icon[0] = tool_chip[0] = 0;
