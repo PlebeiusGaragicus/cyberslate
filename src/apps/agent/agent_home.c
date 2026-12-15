@@ -356,7 +356,7 @@ static void home_event(const Ev *e) {
 		Screen *s = pyapp_screen("assistant");
 		if (s) {
 			logm("bookchat: open assistant (%s)", e->hot == HOT_HM_FILES ? "files" : "session");
-			pyapp_push_at(s, e->hot == HOT_HM_FILES ? "files" : "session");
+			pyapp_push_at(s, e->hot == HOT_HM_FILES ? "!files" : "!session");
 		} else {
 			snprintf(hm_note, sizeof(hm_note), "Assistant isn't installed yet.");
 			redraw(RD_FAST);

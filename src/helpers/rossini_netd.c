@@ -104,6 +104,8 @@ static char g_ip[32] = "";
 static double g_last_sig_ms = 0;
 static double g_last_wpa_try_ms = 0;
 static double g_last_ip_chk_ms = 0;
+static double g_last_keepalive_ms = 0;
+static int g_keepalive_logged = 0;
 static double g_reenable_at = 0;
 static double g_wpa_boot_until = 0;
 static int g_wpa_restarts = 0;
@@ -1403,6 +1405,39 @@ int main(int argc, char **argv) {
 		if (g_radio == RADIO_ON && !strcmp(g_state, "CONNECTED") && g_wpa_cmd_fd >= 0 &&
 		    t - g_last_sig_ms >= (double)cfg_sig_poll_ms) {
 			wpa_poll_signal();
+		}
+
+		/* Mobile hotspot keepalive: iOS Personal Hotspot (172.20.10.x) and Android hotspots (192.168.43.x)
+		 * drop quiet clients after ~90 s of idle time. Send one local 1-byte UDP datagram to the gateway
+		 * discard port every 25 s while awake and connected (zero internet traffic, zero cellular bytes). */
+		if (g_radio == RADIO_ON && !strcmp(g_state, "CONNECTED") && g_ip[0] &&
+		    strcmp(cfg_wpa_bin, "none") != 0 &&
+		    (!strncmp(g_ip, "172.20.10.", 10) || !strncmp(g_ip, "192.168.43.", 11))) {
+			if (t - g_last_keepalive_ms >= 25000.0) {
+				g_last_keepalive_ms = t;
+				char gw[32] = "";
+				if (!strncmp(g_ip, "172.20.10.", 10)) snprintf(gw, sizeof(gw), "172.20.10.1");
+				else snprintf(gw, sizeof(gw), "192.168.43.1");
+				int ufd = socket(AF_INET, SOCK_DGRAM, 0);
+				if (ufd >= 0) {
+					fcntl(ufd, F_SETFL, O_NONBLOCK);
+					fcntl(ufd, F_SETFD, FD_CLOEXEC);
+					struct sockaddr_in sa;
+					memset(&sa, 0, sizeof(sa));
+					sa.sin_family = AF_INET;
+					sa.sin_port = htons(9);
+					if (inet_pton(AF_INET, gw, &sa.sin_addr) == 1) {
+						char z = 0;
+						if (sendto(ufd, &z, 1, MSG_DONTWAIT, (struct sockaddr *)&sa, sizeof(sa)) >= 0 && !g_keepalive_logged) {
+							g_keepalive_logged = 1;
+							logf("hotspot keepalive active (gw %s)", gw);
+						}
+					}
+					close(ufd);
+				}
+			}
+		} else {
+			g_keepalive_logged = 0;
 		}
 
 		/* Periodic kernel IP check on real Linux wlan0 (and PENDING scan completion check) */

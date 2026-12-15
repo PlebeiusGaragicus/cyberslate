@@ -215,6 +215,7 @@ class RadicaleStore:
         self.queue: list[dict[str, Any]] = self._load_json("queue.json")
         self._ensured: set[str] = set()
         self._syncing = False
+        self._flushing = False
 
     def _load_urls(self) -> tuple[str, str]:
         cal_u, todo_u = DEFAULT_CAL_URL, DEFAULT_TODO_URL
@@ -283,11 +284,12 @@ class RadicaleStore:
         self.app.https(url, on_probe, method="PROPFIND", headers={"Depth": "0"}, auth="caldav", timeout=20)
 
     def flush(self) -> None:
-        """Push queued writes to Radicale (non-blocking)."""
-        if not self.queue or not self._has_creds():
+        """Push queued writes to Radicale strictly one at a time (non-blocking)."""
+        if self._flushing or not self.queue or not self._has_creds():
             return
         if self.app.wifi()[0] < 2:
             return
+        self._flushing = True
         job = self.queue[0]
         kind = job.get("kind", "event")
         url = self.cal_url if kind == "event" else self.todo_url
@@ -295,12 +297,14 @@ class RadicaleStore:
 
         def push_now(ok: bool) -> None:
             if not ok:
+                self._flushing = False
                 return
             item = job["item"]
             ics = _event_ics(item) if kind == "event" else _todo_ics(item)
             target = url + item["uid"] + ".ics"
 
             def on_put(r: Any) -> None:
+                self._flushing = False
                 if r.status in (200, 201, 204):
                     if self.queue and self.queue[0] is job:
                         self.queue.pop(0)

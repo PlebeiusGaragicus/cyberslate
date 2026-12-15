@@ -1683,6 +1683,14 @@ class App:
         """… everything kept (and a phrase being heard) answered, as one turn."""
         if self._call: self._send({"c": "call_send"})
 
+    def call_retry(self) -> None:
+        """Retry transcribing any locally saved audio chunks immediately (after Wi-Fi returns)."""
+        if self._call: self._send({"c": "call_retry"})
+
+    def call_context(self, text: str) -> None:
+        """Send a silent UI context note (e.g. a visual was hidden) folded into the next user turn."""
+        if self._call and text: self._send({"c": "call_context", "text": str(text)})
+
     def call_result(self, id, text):
         if self._call: self._send({"c": "call_result", "id": id, "text": text})
 

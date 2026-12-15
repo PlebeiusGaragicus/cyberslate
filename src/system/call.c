@@ -81,7 +81,7 @@ static void one_line(char *o, size_t n, const char *s) {   /* S on a line of the
 		if (*p == '\n' || *p == '\r') *p = ' ';
 }
 static void line_in(char *l) {
-	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard+", "heard", "holding"};
+	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard+", "heard", "holding", "partial", "saved"};
 	if (!strncmp(l, "dict ", 5)) {   /* keyboard dictation borrowing this call's SCO mic (dictate.c) */
 		CallDictLine dc = dict_cb;
 		if (!strncmp(l + 5, "done ", 5) || !strncmp(l + 5, "err ", 4)) dict_cb = NULL;
@@ -213,6 +213,15 @@ void call_pause(void) {
 }
 void call_send(void) {
 	if (on && !duplex) helper_sendf(&h, "send");
+}
+void call_retry(void) {
+	if (on && !duplex) helper_sendf(&h, "retry");
+}
+void call_context(const char *text) {
+	char one[512];
+	if (!on || duplex || !text || !text[0]) return;
+	one_line(one, sizeof(one), text);
+	helper_sendf(&h, "context %s", one);
 }
 void call_mute(int m) {
 	if (on && duplex) helper_sendf(&h, "mute %d", m ? 1 : 0);

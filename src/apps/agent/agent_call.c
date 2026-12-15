@@ -81,13 +81,22 @@ static int call_nv;   /* (the items the call in this chat began with) */
 static int resumed;   /* (agent_call_resume: lines hold an earlier chat/call; the next call continues it) */
 static int loading;   /* (… being read: not written back meanwhile) */
 static int *who, nlines, cap;   /* who: 3 a view's picture (agenttools.c's address of it); 0 you, 1 the Agent, 2 a tool's card ("todo\tTITLE\tWHEN" | "event\tTITLE\tYYYY-MM-DD\tHH:MM") */
-static char pin_view[120];      /* latest or tapped view URL pinned on the Desk pane above live captions */
-static int pin_full;            /* 1 = pinned visual expanded to full transcript area */
+static char pin_view[120], last_pin_view[120];   /* active and last-viewed visual URLs */
+static int pin_full;                             /* 1 = pinned visual expanded to full transcript area */
 static double pin_off, pin_max_off, pin_top, pin_bot;
 static int view_hot_idx[32], nview_hot;
+static char live_partial[4000];                  /* live streaming STT preview while speaking */
+static int saved_cnt, saved_secs;                /* offline saved audio chunks waiting for Wi-Fi / retry */
+static int views_collect(int *idxs, int max) {
+	int n = 0;
+	for (int i = 0; i < nlines && n < max; i++)
+		if (who[i] == 3 && agent_view_file(lines[i], &(int){0}, &(int){0})) idxs[n++] = i;
+	return n;
+}
 static void pin_set(const char *url) {
 	if (!url || !url[0]) { pin_view[0] = 0, pin_full = 0, pin_off = 0; return; }
 	snprintf(pin_view, sizeof(pin_view), "%s", url);
+	snprintf(last_pin_view, sizeof(last_pin_view), "%s", url);
 	pin_full = 0, pin_off = 0;
 }
 static void card_text(const char *c, char *o, size_t n) {   /* a card as History keeps it: a line of the Agent's */
@@ -140,7 +149,7 @@ static void said_save(void) {
 }
 static void said_clear(void) {
 	for (int i = 0; i < nlines; i++) free(lines[i]);
-	nlines = 0, chat[0] = 0;
+	nlines = 0, chat[0] = 0, last_pin_view[0] = 0, live_partial[0] = 0, saved_cnt = saved_secs = 0;
 	pin_set(NULL);
 }
 static void said_more(int i, const char *s) {   /* " S" after line I */
@@ -350,22 +359,33 @@ static void on_call(const char *what, const char *v, void *ctx) {
 	if (!strcmp(what, "state")) {
 		if (note_soft) note[0] = 0, note_soft = 0;
 		call = !strcmp(v, "listening") ? C_LISTENING : !strcmp(v, "hearing") ? C_HEARING : !strcmp(v, "thinking") ? C_THINKING : C_SPEAKING;
-		if (call == C_THINKING) send_pending = 0, draft_open = 0, pieces_out = 0, bt_follow = 1;   /* (sent: the next words are a new bubble) */
+		if (call == C_THINKING) send_pending = 0, draft_open = 0, pieces_out = 0, live_partial[0] = 0, bt_follow = 1;   /* (sent: the next words are a new bubble) */
 		else if (call == C_SPEAKING || call == C_HEARING) send_pending = 0, tool_icon[0] = tool_chip[0] = 0;
 		else if (call == C_LISTENING && !pieces_out) tool_icon[0] = tool_chip[0] = 0;
 	} else if (!strcmp(what, "holding")) {
 		pieces_out = atoi(v);
-	} else if (!strcmp(what, "heard+")) {   /* (continuation chunk of the same >30 s hold: appends to current bubble) */
+	} else if (!strcmp(what, "partial")) {
+		snprintf(live_partial, sizeof(live_partial), "%s", v);
+		bt_follow = 1;
+	} else if (!strcmp(what, "saved")) {
+		int c = 0, s = 0;
+		sscanf(v, "%d %d", &c, &s);
+		saved_cnt = c, saved_secs = s;
+		if (saved_cnt > 0) send_pending = 0;
+	} else if (!strcmp(what, "heard+")) {   /* (continuation chunk: appends to current bubble) */
+		live_partial[0] = 0;
 		if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, v), said_save();
 		else line_add(0, v), draft_open = 1;
 		bt_follow = 1;
 		logm("butler: held+: %.120s", v);
 		heard(v);
 	} else if (!strcmp(what, "heard")) {   /* (a distinct PTT press written out: its own bubble, kept for Send) */
+		live_partial[0] = 0;
 		line_add(0, v), draft_open = 1, bt_follow = 1;
 		logm("butler: held: %.120s", v);
 		heard(v);
 	} else if (!strcmp(what, "you") || !strcmp(what, "typed")) {
+		live_partial[0] = 0;
 		draft_open = 0, bt_follow = 1;
 		line_add(0, v);
 		logm("butler: you: %.120s", v);
@@ -386,6 +406,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 	else if (!strcmp(what, "ending")) { call = C_ENDING; return; }
 	else if (!strcmp(what, "ended")) {   /* (the glyph's two-level frames leave their traces: one flash takes them) */
 		call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
+		live_partial[0] = 0, saved_cnt = saved_secs = 0;
 		tool_icon[0] = tool_chip[0] = 0;
 		/* return to the chat screen with its input box under the transcript; stay here if an error ended the call */
 		if (top() == &agent_call_screen && !(note[0] && !note_soft)) note[0] = 0, back_to_chat();
@@ -451,6 +472,7 @@ static void start_as(const char *first) {
 	vglyph_reset(&vg, 0);
 	if (!call_start(&o, on_call, NULL, why, sizeof(why))) { snprintf(note, sizeof(note), "%s", why); return; }
 	call = C_STARTING, note[0] = 0, holding = pieces_out = draft_open = send_pending = tool_pending = 0;
+	live_partial[0] = 0, saved_cnt = saved_secs = 0;
 	tool_icon[0] = tool_chip[0] = 0;
 	if (!resumed) said_clear();   /* (a call: a new chat; one picked up again goes on in its own) */
 	resumed = 0;
@@ -558,7 +580,7 @@ int agent_call_with(const char *text) {
 }
 
 /* ---- the screen ------------------------------------------------------------------------------------------------------------ */
-enum { HOT_CALL = 1, HOT_VOICE, HOT_VIEW_EXPAND, HOT_VIEW_CLOSE, HOT_PTT = 50, HOT_SEND, HOT_VIEW_ROW0 = 120 };
+enum { HOT_CALL = 1, HOT_VOICE, HOT_VIEW_EXPAND, HOT_VIEW_CLOSE, HOT_VIEW_PREV, HOT_VIEW_NEXT, HOT_VIEW_SHOW_ALL, HOT_SAVED_RETRY, HOT_PTT = 50, HOT_SEND, HOT_VIEW_ROW0 = 120 };
 static void icon_phone(double cx, double cy, double s, int g) {   /* a handset: the arc and its two ends */
 	arc(cx, cy, s * 0.42, s * 0.16, 200, 340, g);
 	disc(cx - s * 0.40, cy - s * 0.12, s * 0.13, g);
@@ -694,7 +716,7 @@ static void bt_draw(void) {
 			vg.x = MARGIN + GPAD, vg.y = by + GPAD;
 			gbox = (Rect){(int)MARGIN, (int)by, (int)gw, (int)bh2};
 			round_frame(MARGIN, by, gw, bh2, 22, held ? 7 : 2.5, BLACK);
-			int can_send = (draft_open || pieces_out > 0) && !send_pending && call != C_ENDING;
+			int can_send = (draft_open || pieces_out > 0 || call == C_HEARING || live_partial[0]) && !send_pending && call != C_ENDING && saved_cnt == 0;
 			double sx = DW - MARGIN - SEND_W;
 			if (can_send) button(HOT_SEND, sx, by, SEND_W, bh2, "Send", 1);
 			else {
@@ -728,10 +750,32 @@ static void bt_draw(void) {
 		hot_shape(HOT_CALL, MARGIN, by - 10, w, bh2 + 20, MARGIN, by, w, bh2, 22);
 	}
 	bottom = sy - 10;
+	/* Offline saved-audio glyph card: shows audio is safely kept while waiting for Wi-Fi (or tap to resume) */
+	if (saved_cnt > 0 && bottom - y > 160) {
+		double sh = 74, cy = bottom - sh - 6;
+		int on_net = wifi_online();
+		round_rect(MARGIN, cy, w, sh, 16, PALE);
+		round_frame(MARGIN, cy, w, sh, 16, 2, BLACK);
+		/* 5-bar waveform glyph on the left */
+		double gx = MARGIN + 26, gmid = cy + sh / 2;
+		static const double BH[5] = {10, 22, 32, 18, 12};
+		for (int b = 0; b < 5; b++)
+			round_rect(gx + b * 9, gmid - BH[b] / 2, 5, BH[b], 2.5, BLACK);
+		char sb[160];
+		snprintf(sb, sizeof(sb), on_net ? "Audio saved (%d s) · Tap to transcribe now"
+						: "Wi-Fi lost · Audio saved (%d s), will resume when back",
+			 saved_secs > 0 ? saved_secs : 1);
+		text_wrap(SEMI, 8.5, MARGIN + 84, cy + 16, w - 100, 2, 0, LEFT, BLACK, sb);
+		hot(HOT_SAVED_RETRY, MARGIN, cy, w, sh, 16);
+		bottom = cy - 6;
+	}
 	hline(MARGIN, DW - MARGIN, y, 1, LIGHT);
-	/* Pinned visual Desk pane: keeps tables/charts visible at the top while spoken sentences stream below */
+	/* Pinned visual Desk pane: keeps tables/charts visible at the top with multi-visual ‹ 1/N › switcher & Show/Hide */
 	pin_top = pin_bot = pin_max_off = 0;
 	nview_hot = 0;
+	int vidxs[32], n_vis = views_collect(vidxs, 32), cur_vis = -1;
+	for (int i = 0; i < n_vis; i++)
+		if (pin_view[0] && !strcmp(lines[vidxs[i]], pin_view)) { cur_vis = i; break; }
 	int pvw = 0, pvh = 0;
 	const char *pvp = pin_view[0] ? agent_view_file(pin_view, &pvw, &pvh) : NULL;
 	if (pvp && bottom - y > 180) {
@@ -751,7 +795,6 @@ static void bt_draw(void) {
 		pin_top = dy + bar_h, pin_bot = dy + desk_h - 6;
 		round_rect(MARGIN, dy, w, desk_h, 16, WHITE);
 		round_frame(MARGIN, dy, w, desk_h, 16, 2.5, BLACK);
-		text_box(SEMI, 8.5, MARGIN + 16, dy, 220, bar_h, LEFT, DARK, "Visual on screen");
 		double cw = 76, cx = MARGIN + w - cw - 10, cy = dy + 6, ch = 34;
 		round_rect(cx, cy, cw, ch, 10, WHITE);
 		round_frame(cx, cy, cw, ch, 10, 1.5, BLACK);
@@ -763,6 +806,23 @@ static void bt_draw(void) {
 		round_frame(ex, cy, ew, ch, 10, 1.5, BLACK);
 		text_box(SEMI, 8.0, ex, cy, ew, ch, CENTRE, BLACK, elbl);
 		hot_shape(HOT_VIEW_EXPAND, ex - 6, cy - 6, ew + 12, ch + 12, ex, cy, ew, ch, 10);
+		double title_end = ex - 10;
+		if (n_vis > 1 && cur_vis >= 0) {   /* multi-visual pager: ‹ 2/3 › */
+			double nw = 38, nx = ex - nw - 10, px2 = nx - nw - 6;
+			round_rect(px2, cy, nw, ch, 10, WHITE);
+			round_frame(px2, cy, nw, ch, 10, 1.5, cur_vis > 0 ? BLACK : LIGHT);
+			text_box(SEMI, 10.0, px2, cy, nw, ch, CENTRE, cur_vis > 0 ? BLACK : GRAY, "‹");
+			if (cur_vis > 0) hot_shape(HOT_VIEW_PREV, px2 - 6, cy - 6, nw + 12, ch + 12, px2, cy, nw, ch, 10);
+			round_rect(nx, cy, nw, ch, 10, WHITE);
+			round_frame(nx, cy, nw, ch, 10, 1.5, cur_vis + 1 < n_vis ? BLACK : LIGHT);
+			text_box(SEMI, 10.0, nx, cy, nw, ch, CENTRE, cur_vis + 1 < n_vis ? BLACK : GRAY, "›");
+			if (cur_vis + 1 < n_vis) hot_shape(HOT_VIEW_NEXT, nx - 6, cy - 6, nw + 12, ch + 12, nx, cy, nw, ch, 10);
+			title_end = px2 - 8;
+		}
+		char vhdr[48];
+		if (n_vis > 1 && cur_vis >= 0) snprintf(vhdr, sizeof(vhdr), "Visual %d of %d", cur_vis + 1, n_vis);
+		else snprintf(vhdr, sizeof(vhdr), "Visual on screen");
+		text_box(SEMI, 8.5, MARGIN + 16, dy, title_end - (MARGIN + 16), bar_h, LEFT, DARK, vhdr);
 		hline(MARGIN + 10, MARGIN + w - 10, dy + bar_h, 1, LIGHT);
 		double ivh = pin_bot - pin_top;
 		pin_max_off = dh_img > ivh ? dh_img - ivh : 0;
@@ -788,13 +848,40 @@ static void bt_draw(void) {
 			bt_view_top = bt_view_bot = bt_max_off = 0;
 			return;
 		}
+	} else if (n_vis > 0 && bottom - y > 100) {   /* Desk hidden: one-tap bar to bring back all visuals */
+		double bh = 44, by2 = y + 8;
+		char lbl[64];
+		if (n_vis == 1) snprintf(lbl, sizeof(lbl), "1 visual hidden · Show");
+		else snprintf(lbl, sizeof(lbl), "%d visuals hidden · Show", n_vis);
+		double pw = text_w(SEMI, 8.5, lbl) + 36;
+		if (pw > w) pw = w;
+		round_rect(MARGIN, by2, pw, bh, 14, WHITE);
+		round_frame(MARGIN, by2, pw, bh, 14, 1.5, BLACK);
+		text_box(SEMI, 8.5, MARGIN + 16, by2, pw - 32, bh, LEFT, BLACK, lbl);
+		hot_shape(HOT_VIEW_SHOW_ALL, MARGIN - 6, by2 - 6, pw + 12, bh + 12, MARGIN, by2, pw, bh, 14);
+		y = by2 + bh + 4;
 	}
 	/* what was said: scrollable transcript, auto-following the newest at the foot unless the user scrolled up */
 	int show_tool = show_think && tool_chip[0];
 	double think_h = show_think ? line_h(SANS, LINE_PT) + (show_tool ? 8 : 18) : 0;
 	double tool_h = show_tool ? line_h(SANS, 8.0) + 14 : 0;
-	double top = y + 10, view = bottom - top, total = think_h + tool_h;
-	for (int i = 0; i < nlines; i++) total += said_h(i, w);
+	int live_inline = live_partial[0] && draft_open && nlines > 0 && who[nlines - 1] == 0;
+	int live_own = live_partial[0] && !live_inline;
+	static char live_buf[8200];
+	double live_h = 0;
+	if (live_own) {
+		snprintf(live_buf, sizeof(live_buf), "%s…", live_partial);
+		double tw = w * 0.8 - 2 * BUB_PX;
+		live_h = text_lines(SANS, LINE_PT, tw, live_buf) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
+	}
+	double top = y + 10, view = bottom - top, total = think_h + tool_h + live_h;
+	for (int i = 0; i < nlines; i++) {
+		if (live_inline && i == nlines - 1) {
+			snprintf(live_buf, sizeof(live_buf), "%s %s…", lines[i], live_partial);
+			double tw = w * 0.8 - 2 * BUB_PX;
+			total += text_lines(SANS, LINE_PT, tw, live_buf) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
+		} else total += said_h(i, w);
+	}
 	bt_view_top = top, bt_view_bot = bottom;
 	bt_max_off = total > view ? total - view : 0;
 	if (bt_follow) bt_off = bt_max_off;
@@ -803,14 +890,25 @@ static void bt_draw(void) {
 	double ly = top - bt_off;
 	Rect old = current_clip();
 	set_clip(drect(0, top, DW, view));
+	int vis_ord = 0;
 	for (int i = 0; i < nlines; i++) {
-		double hgt = said_h(i, w);
+		const char *ltxt = (live_inline && i == nlines - 1) ? live_buf : lines[i];
+		double hgt;
+		if (live_inline && i == nlines - 1) {
+			double tw = w * 0.8 - 2 * BUB_PX;
+			hgt = text_lines(SANS, LINE_PT, tw, ltxt) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
+		} else hgt = said_h(i, w);
+		if (who[i] == 3) vis_ord++;
 		if (ly + hgt > top - 4 && ly < bottom) {
 			if (who[i] == 2) tool_card(lines[i], ly, w);
-			else if (who[i] == 3) {   /* compact tappable pill to re-pin any visual onto the Desk */
+			else if (who[i] == 3) {   /* compact tappable pill to toggle Show / Hide for any visual */
 				int active = pin_view[0] && !strcmp(pin_view, lines[i]);
 				double ph = 48, pw = 300;
-				const char *lbl = active ? "Visual shown above" : "Visual · Tap to show";
+				char lbl[64];
+				if (n_vis > 1)
+					snprintf(lbl, sizeof(lbl), active ? "Visual %d · Showing · Hide" : "Visual %d · Show", vis_ord);
+				else
+					snprintf(lbl, sizeof(lbl), active ? "Visual · Showing · Hide" : "Visual · Show");
 				pw = text_w(SEMI, 8.5, lbl) + 44;
 				if (pw > w) pw = w;
 				round_rect(MARGIN, ly, pw, ph, 14, active ? PALE : WHITE);
@@ -821,15 +919,24 @@ static void bt_draw(void) {
 					hot(HOT_VIEW_ROW0 + nview_hot, MARGIN, ly, pw, ph, 14);
 					nview_hot++;
 				}
-			} else if (who[i]) text_wrap(SANS, LINE_PT, MARGIN, ly, w, 0, 0, LEFT, BLACK, lines[i]);
+			} else if (who[i]) text_wrap(SANS, LINE_PT, MARGIN, ly, w, 0, 0, LEFT, BLACK, ltxt);
 			else {   /* yours: a dotted bubble on the right, as your questions in the Agent's chat */
-				double tw = w * 0.8 - 2 * BUB_PX, one = text_w(SANS, LINE_PT, lines[i]);
+				double tw = w * 0.8 - 2 * BUB_PX, one = text_w(SANS, LINE_PT, ltxt);
 				double bw2 = (one < tw ? one : tw) + 2 * BUB_PX, bx = DW - MARGIN - bw2;
 				dotted_bubble(bx, ly, bw2, hgt - 18 - TAIL_H, 20);
-				text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, lines[i]);
+				text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, ltxt);
 			}
 		}
 		ly += hgt;
+	}
+	if (live_own) {
+		if (ly + live_h > top - 4 && ly < bottom) {
+			double tw = w * 0.8 - 2 * BUB_PX, one = text_w(SANS, LINE_PT, live_buf);
+			double bw2 = (one < tw ? one : tw) + 2 * BUB_PX, bx = DW - MARGIN - bw2;
+			dotted_bubble(bx, ly, bw2, live_h - 18 - TAIL_H, 20);
+			text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, live_buf);
+		}
+		ly += live_h;
 	}
 	if (show_think) {   /* Thinking… in the chat itself, where the Agent's reply will appear (as in agent_chat.c) */
 		if (ly + think_h > top - 4 && ly < bottom)
@@ -918,10 +1025,47 @@ static void bt_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_VOICE) { agent_voice_card(vb_x, voice_changed); return; }
 	if (e->hot == HOT_VIEW_EXPAND && pin_view[0]) { pin_full = !pin_full; pin_off = 0; redraw(RD_FAST); return; }
-	if (e->hot == HOT_VIEW_CLOSE && pin_view[0]) { pin_set(NULL); redraw(RD_FAST); return; }
+	if (e->hot == HOT_VIEW_CLOSE && pin_view[0]) {
+		pin_set(NULL);
+		call_context("User dismissed the visual from screen; do not say it is currently pinned.");
+		redraw(RD_FAST);
+		return;
+	}
+	if ((e->hot == HOT_VIEW_PREV || e->hot == HOT_VIEW_NEXT) && pin_view[0]) {
+		int vidxs[32], n_vis = views_collect(vidxs, 32), cur = -1;
+		for (int i = 0; i < n_vis; i++)
+			if (!strcmp(lines[vidxs[i]], pin_view)) { cur = i; break; }
+		int nxt = cur + (e->hot == HOT_VIEW_NEXT ? 1 : -1);
+		if (cur >= 0 && nxt >= 0 && nxt < n_vis) { pin_set(lines[vidxs[nxt]]); redraw(RD_FAST); }
+		return;
+	}
+	if (e->hot == HOT_VIEW_SHOW_ALL) {
+		int vidxs[32], n_vis = views_collect(vidxs, 32);
+		if (n_vis > 0) {
+			const char *pick = last_pin_view[0] ? last_pin_view : lines[vidxs[n_vis - 1]];
+			pin_set(pick);
+			call_context("User re-opened the visual on screen.");
+			redraw(RD_FAST);
+		}
+		return;
+	}
+	if (e->hot == HOT_SAVED_RETRY && saved_cnt > 0) {
+		call_retry();
+		redraw(RD_FAST);
+		return;
+	}
 	if (e->hot >= HOT_VIEW_ROW0 && e->hot < HOT_VIEW_ROW0 + nview_hot) {
 		int idx = view_hot_idx[e->hot - HOT_VIEW_ROW0];
-		if (idx >= 0 && idx < nlines && who[idx] == 3) { pin_set(lines[idx]); redraw(RD_FAST); }
+		if (idx >= 0 && idx < nlines && who[idx] == 3) {
+			if (pin_view[0] && !strcmp(pin_view, lines[idx])) {
+				pin_set(NULL);
+				call_context("User dismissed the visual from screen; do not say it is currently pinned.");
+			} else {
+				pin_set(lines[idx]);
+				call_context("User opened a visual on screen.");
+			}
+			redraw(RD_FAST);
+		}
 		return;
 	}
 	if (e->hot == HOT_PTT && call != C_OFF) {   /* (in a call: the helper at once, and the next call's) */
@@ -931,7 +1075,7 @@ static void bt_event(const Ev *e) {
 		return;
 	}
 	if (e->hot == HOT_SEND && call != C_OFF && call != C_ENDING) {   /* (what you said, all of it, answered) */
-		if ((!draft_open && !pieces_out) || send_pending) return;
+		if ((!draft_open && !pieces_out && call != C_HEARING && !live_partial[0]) || send_pending || saved_cnt > 0) return;
 		send_pending = 1, bt_follow = 1;
 		call_send();
 		logm("butler: send");

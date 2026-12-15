@@ -146,6 +146,24 @@ token with its start and end in seconds. WAV, MP3, FLAC and M4A are taken, up
 to 50 MB. 25 European languages, detected by itself, with punctuation. A
 7-second clip takes about 1.3 s on the Studio.
 
+### Live streaming transcription (`WSS /v1/audio/transcriptions/stream`)
+
+    WSS https://api.abvstudio.net/v1/audio/transcriptions/stream
+    Authorization: Bearer KEY
+
+Used by `rossini-call` during push-to-talk calls to stream words back live every ~1 s while the user speaks:
+
+- **Client → Server:**
+  - JSON `{"type": "start", "rate": 16000, "seq": N}` — begins a new utterance.
+  - Binary frames — 16 kHz mono signed 16-bit LE PCM audio blocks (~100 ms / 3200 bytes).
+  - JSON `{"type": "commit", "seq": N}` — finalizes the utterance and returns the complete transcript.
+  - JSON `{"type": "cancel"}` | `{"type": "ping"}` | `{"type": "close"}`.
+- **Server → Client:**
+  - `{"type": "started", "seq": N}` | `{"type": "pong"}`
+  - `{"type": "partial", "text": "…", "seq": N, "ms": M}` — live transcript updates (~1 s cadence, only when changed; long monologues checkpoint cleanly at quiet pauses after 10 s so latency stays under ~0.2 s).
+  - `{"type": "final", "text": "…", "seq": N, "ms": M}` — finalized transcript after `commit`.
+  - `{"type": "error", "error": "…", "seq": N}`.
+
 ## Long recordings: transcripts
 
 A podcast episode or an audiobook is too long for one request (Caddy lets 50 MB through, and the transcription server

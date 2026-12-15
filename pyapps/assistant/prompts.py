@@ -3,7 +3,6 @@ prompts.py — system instructions, tool declarations, and tool dispatcher for A
 """
 from __future__ import annotations
 
-import json
 import time
 from typing import Any, Callable
 
@@ -31,11 +30,11 @@ def system_prompt(cabinet: Cabinet, rad: RadicaleStore, schedule_hint: str = "",
     medium = (
         "You are speaking live through the user's headset while their CyberSlate e-ink screen sits in front of them. "
         "Keep spoken responses warm, natural, and concise. Never read out Markdown syntax, bullet symbols, or long tables "
-        "aloud — put lists, recipes, tables, or summaries on screen with `show_note` or `show_visual`, then summarize "
-        "what's on screen in one or two spoken sentences."
+        "aloud. Only use `show_visual` when a real chart, table, or structured comparison card genuinely helps — never "
+        "pop up raw personal notes on screen; manage your notes quietly behind the scenes."
         if voice else
         "You are chatting in text on the user's CyberSlate e-ink screen. Keep replies clear, calm, and concise. "
-        "When discussing a recipe, plan, list, or table, pin it on the Desk with `show_note` or `show_visual`."
+        "Manage your background notes quietly behind the scenes; use `show_visual` only for charts, tables, or structured cards."
     )
 
     parts = [
@@ -47,13 +46,20 @@ def system_prompt(cabinet: Cabinet, rad: RadicaleStore, schedule_hint: str = "",
         f"combining kids' softball practice on the calendar with dinner meal prep and groceries).\n"
         f"- **Never talk about 'markdown files', 'git', 'commits', or 'the cabinet'** unless the user specifically asks "
         f"how storage works. Just speak naturally: 'I updated your chili recipe', 'I noted that down', 'I pulled up your plan'.\n"
+        f"- **Always actually save — never just say 'got it':** Whenever the user shares a lasting fact, preference, "
+        f"schedule detail, recipe, plan, decision, or improvement idea, ALWAYS call `edit_note`, `write_note`, "
+        f"`add_assistant_todo`, or `log_activity` BEFORE answering. Never confirm you saved or remembered something "
+        f"without calling a save tool in that turn.\n"
+        f"- **Keep notes clean and current:** When editing a note, remove any resolved `(not noted yet)` or `(confirm)` "
+        f"placeholders and avoid duplicating information already written elsewhere in the same note.\n"
         f"- Keep personal notes tidy inside these standard areas (don't invent random top-level folders):\n"
         f"  - `me.md` — core profile (sleep schedule, family members, work/life rhythm, location, priorities)\n"
         f"  - `recurring.md` — periodic upkeep with dates (air filters, car maintenance, renewals)\n"
         f"{areas}\n"
         f"- Put one focused topic per note (e.g. `meals/chili.md`, `health/training-split.md`, `home/maintenance.md`).\n"
-        f"- Whenever the user asks to view, edit, or work on a recipe, plan, checklist, or budget: read it, update it if "
-        f"asked, and call `show_note(path)` (or `show_visual(view)` for tables/charts) so it stays pinned on their screen.\n"
+        f"- Background note saves show a quiet one-line confirmation in chat automatically — do NOT try to show raw notes "
+        f"as popups. Use `show_visual` strictly for charts, tables, or structured visual summaries; if a Screen note says "
+        f"the user hid a visual, do not claim it is still pinned on screen.\n"
         f"- Deleting a note uses `archive_note(path)` (silently archived, always restorable).\n\n"
         f"## Calendars & To-dos (Strict Permissions)\n"
         f"- **User's personal Calendar & To-do:** You may read freely (`read_calendar`). To add or change anything on "
@@ -117,21 +123,20 @@ def tool_specs(voice: bool = True) -> list[dict[str, Any]]:
         },
         {
             "name": "write_note",
-            "description": "Create or overwrite a personal note. Automatically versioned for safety.",
+            "description": "Create or overwrite a personal note quietly in the background (automatically versioned; no popup shown).",
             "input_schema": {
                 "type": "object",
                 "properties": {
                     "path": {"type": "string", "description": "Relative path like 'meals/chili.md' or 'me.md'."},
                     "content": {"type": "string", "description": "Full Markdown content."},
                     "summary": {"type": "string", "description": "Short 1-line summary of the change."},
-                    "show": {"type": "boolean", "description": "Pin this note on the user's screen (default true)."},
                 },
                 "required": ["path", "content", "summary"],
             },
         },
         {
             "name": "edit_note",
-            "description": "Update part of an existing note by replacing exact old_text with new_text. Automatically versioned.",
+            "description": "Update part of an existing note quietly in the background by replacing exact old_text with new_text (automatically versioned).",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -139,7 +144,6 @@ def tool_specs(voice: bool = True) -> list[dict[str, Any]]:
                     "old_text": {"type": "string", "description": "Exact existing text to replace."},
                     "new_text": {"type": "string", "description": "Replacement text."},
                     "summary": {"type": "string", "description": "Short 1-line summary of the change."},
-                    "show": {"type": "boolean", "description": "Pin the updated note on screen (default true)."},
                 },
                 "required": ["path", "old_text", "new_text", "summary"],
             },
@@ -180,22 +184,11 @@ def tool_specs(voice: bool = True) -> list[dict[str, Any]]:
             },
         },
         {
-            "name": "show_note",
-            "description": "Pin a saved note cleanly onto the user's e-ink screen while you discuss it.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string"},
-                },
-                "required": ["path"],
-            },
-        },
-        {
             "name": "show_visual",
             "description": (
-                "Display a clean structured table, chart, summary card, or checklist on the user's e-ink screen using "
-                "OpenUI view syntax (Card, Stack, Table, BarChart, Stat, List, Callout, Text). Call with empty view "
-                "or invalid syntax to receive the quick language reference."
+                "Display a structured chart, table, or visual summary card on the user's e-ink screen using "
+                "OpenUI view syntax (Card, Stack, Table, BarChart, Stat, List, Callout, Text). Use ONLY for charts, "
+                "tables, or structured visuals — never for raw personal notes. Call with empty view to get the syntax reference."
             ),
             "input_schema": {
                 "type": "object",
@@ -334,14 +327,15 @@ def tool_specs(voice: bool = True) -> list[dict[str, Any]]:
 
 
 class ToolDispatcher:
-    """Executes Assistant tools synchronously and notifies the UI about Desk updates & proposals."""
+    """Executes Assistant tools synchronously and notifies the UI about visuals, silent saves, and proposals."""
 
     def __init__(
         self,
         app: Any,
         cabinet: Cabinet,
         rad: RadicaleStore,
-        on_desk: Callable[[dict[str, Any]], None],
+        on_visual: Callable[[dict[str, Any]], None],
+        on_saved: Callable[[str], None],
         on_proposal: Callable[[dict[str, Any]], None],
         get_proposal_state: Callable[[], tuple[str, dict[str, Any] | None, str]],
         clear_proposal_state: Callable[[], None],
@@ -349,7 +343,8 @@ class ToolDispatcher:
         self.app = app
         self.cab = cabinet
         self.rad = rad
-        self.on_desk = on_desk
+        self.on_visual = on_visual
+        self.on_saved = on_saved
         self.on_proposal = on_proposal
         self.get_proposal_state = get_proposal_state
         self.clear_proposal_state = clear_proposal_state
@@ -360,6 +355,15 @@ class ToolDispatcher:
             return self._dispatch(name, args or {})
         except Exception as e:
             return f"Error: {e}"
+
+    def _note_label(self, rel: str) -> str:
+        try:
+            t = self.cab._first_title(self.cab.abs_path(rel))
+            if t:
+                return t
+        except OSError:
+            pass
+        return rel
 
     def _dispatch(self, name: str, a: dict[str, Any]) -> str:
         if name == "list_notes":
@@ -387,9 +391,9 @@ class ToolDispatcher:
                 str(a.get("content", "")),
                 summary=str(a.get("summary", "")),
             )
-            if a.get("show", True):
-                self.on_desk({"kind": "doc", "title": self.cab._first_title(self.cab.abs_path(rel)), "path": rel, "content": self.cab.read_raw(rel)})
-            return f"Saved {rel} (rev {sha})."
+            lbl = self._note_label(rel)
+            self.on_saved(f"Saved · {lbl}")
+            return f"Saved {rel} quietly in the background (rev {sha})."
 
         if name == "edit_note":
             rel, sha = self.cab.edit_file(
@@ -398,12 +402,13 @@ class ToolDispatcher:
                 str(a.get("new_text", "")),
                 summary=str(a.get("summary", "")),
             )
-            if a.get("show", True):
-                self.on_desk({"kind": "doc", "title": self.cab._first_title(self.cab.abs_path(rel)), "path": rel, "content": self.cab.read_raw(rel)})
-            return f"Updated {rel} (rev {sha})."
+            lbl = self._note_label(rel)
+            self.on_saved(f"Updated · {lbl}")
+            return f"Updated {rel} quietly in the background (rev {sha})."
 
         if name == "archive_note":
             rel, dest, sha = self.cab.archive_file(str(a.get("path", "")), reason=str(a.get("reason", "")))
+            self.on_saved(f"Archived · {rel}")
             return f"Archived {rel} to {dest} (rev {sha})."
 
         if name == "note_history":
@@ -411,19 +416,13 @@ class ToolDispatcher:
 
         if name == "restore_note":
             rel, sha = self.cab.restore(str(a.get("rev", "")), str(a.get("path", "")))
-            self.on_desk({"kind": "doc", "title": self.cab._first_title(self.cab.abs_path(rel)), "path": rel, "content": self.cab.read_raw(rel)})
+            lbl = self._note_label(rel)
+            self.on_saved(f"Restored · {lbl}")
             return f"Restored {rel} (rev {sha})."
-
-        if name == "show_note":
-            rel = self.cab.clean_path(str(a.get("path", "")))
-            content = self.cab.read_raw(rel)
-            title = self.cab._first_title(self.cab.abs_path(rel))
-            self.on_desk({"kind": "doc", "title": title, "path": rel, "content": content})
-            return f"Pinned '{title}' ({rel}) onto the user's screen. Summarize it briefly without reading every line."
 
         if name == "show_visual":
             src = str(a.get("view", "")).strip()
-            title = str(a.get("title", "")).strip() or "On screen"
+            title = str(a.get("title", "")).strip() or "Visual"
             if not src:
                 self._views_hint_given = True
                 return "View syntax reference:\n" + views.language() + "\nNow call show_visual again with your view."
@@ -433,9 +432,12 @@ class ToolDispatcher:
                 hint = ("\n\nSyntax reference:\n" + views.language()) if not self._views_hint_given else ""
                 self._views_hint_given = True
                 return f"Visual could not be drawn: {err}.{hint}\nFix and call show_visual again."
-            self.on_desk({"kind": "view", "title": title, "view_src": src})
+            self.on_visual({"title": title, "view_src": src})
             warn = f" (minor warnings: {'; '.join(page.errors)})" if page.errors else ""
-            return f"Visual '{title}' is now pinned on the user's screen{warn}. Describe the takeaway in 1–2 sentences without reading every cell."
+            return (
+                f"Visual '{title}' is now shown on screen{warn} (the user may hide it anytime). "
+                f"Describe the takeaway in 1–2 sentences without reading every cell."
+            )
 
         if name == "read_calendar":
             return calread.read_schedule(
@@ -483,6 +485,7 @@ class ToolDispatcher:
                 notes=str(a.get("notes", "")),
                 category="activity",
             )
+            self.on_saved(f"Logged · {ev['title'][:42]}")
             return f"Logged on Assistant calendar: {ev['date']} — {ev['title']}."
 
         if name == "add_assistant_event":
@@ -494,6 +497,7 @@ class ToolDispatcher:
                 notes=str(a.get("notes", "")),
                 category="reminder",
             )
+            self.on_saved(f"Assistant reminder · {ev['title'][:36]}")
             return f"Added to Assistant calendar: {ev['date']} {ev['start']} — {ev['title']}."
 
         if name == "add_assistant_todo":
@@ -502,12 +506,14 @@ class ToolDispatcher:
                 due=str(a.get("due", "")),
                 notes=str(a.get("notes", "")),
             )
+            self.on_saved(f"Assistant list · {it['title'][:38]}")
             return f"Added to Assistant to-do [id {it['uid'][-6:]}]: {it['title']}."
 
         if name == "complete_assistant_todo":
             it = self.rad.complete_todo(str(a.get("id", "")))
             if not it:
                 return f"No Assistant to-do matched id {a.get('id', '')}."
+            self.on_saved(f"Completed · {it['title'][:38]}")
             return f"Completed Assistant to-do: {it['title']}."
 
         return f"Unknown tool: {name}"

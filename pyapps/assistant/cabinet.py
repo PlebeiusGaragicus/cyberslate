@@ -161,7 +161,8 @@ class GitRepo:
             if c and c["tree"] == tree_hex:
                 return parent
         ts = int(time.time())
-        tz_s = -time.timezone if time.daylight == 0 else -time.altzone
+        lt = time.localtime(ts)
+        tz_s = int(getattr(lt, "tm_gmtoff", -time.timezone))
         sign = "+" if tz_s >= 0 else "-"
         tz_abs = abs(tz_s)
         tz = "%s%02d%02d" % (sign, tz_abs // 3600, (tz_abs % 3600) // 60)

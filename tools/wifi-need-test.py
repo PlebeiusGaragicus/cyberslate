@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-tools/wifi-need-test.py — the CyberSlate's smart Wi-Fi (wifi_need.c) on the Mac,
-its minutes as seconds (KAPPS_WIFI_SCALE=0.01: the Bot's 5 min after closing = 3 s, the grace of 10 min = 6 s).
-Stand-in Kindle tools: the radio is a file (lipc-set-prop wirelessEnable writes it, lipc-get-prop reads it), every
-set recorded. Checked: on already and nothing needing it → off after the grace; the Bot turns it on, keeps it while
-in front, off 5 min (3 s) after it closes; held off (config/wifi.conf hold=1) the Bot doesn't turn it on; Podcasts
-opened with the last sync 6+ h old syncs (on), but not while held; the control center's switch holds it off and its
-on releases the hold. Usage: python3 -I tools/wifi-need-test.py [BUILD_DIR/rossini-host]
+tools/wifi-need-test.py — CyberSlate's manual Wi-Fi policy (wifi_need.c) on the Mac.
+
+Checked:
+- Wi-Fi on and idle: NEVER turns off automatically while awake.
+- Wi-Fi off: opening a networked app (Assistant / chat) does NOT auto-turn Wi-Fi on.
+- Control center switch: turning off sets hold=1; turning on clears hold=0.
+- Radio on but READY / stalled PENDING: nudges ensureConnection wifi (retries capped at 3).
+
+Usage: python3 -I tools/wifi-need-test.py [BUILD_DIR/rossini-host]
 """
 import os, shutil, subprocess, sys, tempfile, time
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -55,51 +57,27 @@ def run(app, radio, steps, held=False, synced_ago=60, cm=None, cm_connect=False)
     p.terminate(); p.wait()
     shutil.rmtree(tmp)
 
-def on_already(tap, radio, logged, conf, sets):
-    time.sleep(2)
-    check("on already, nothing needs it: still on in its grace", radio() == "1")
-    time.sleep(6)
-    check("… off after the grace (10 min = 6 s)", radio() == "0" and logged("nothing needs it: off"))
-run("apps", 1, on_already)
-
-def bot(tap, radio, logged, conf, sets):
-    time.sleep(2.5)
-    check("the Bot turns it on", radio() == "1")
-    time.sleep(8)
-    check("… and keeps it while it's in front", radio() == "1")
-    tap(44, 44)                         # the Bot's home: ✕ (to Apps)
-    time.sleep(1.5)
-    check("closed: still on in its linger (5 min = 3 s)", radio() == "1")
+def stays_on_when_idle(tap, radio, logged, conf, sets):
     time.sleep(7)
-    check("… off after it", radio() == "0")
-run("chat", 0, bot)
+    check("on and idle: stays on (never auto-turns off while awake)", radio() == "1" and not logged("nothing needs it: off"))
+run("apps", 1, stays_on_when_idle)
 
-def bot_held(tap, radio, logged, conf, sets):
-    time.sleep(4)
-    check("held off: the Bot doesn't turn it on", radio() == "0" and logged("but it's held off"))
-run("chat", 0, bot_held, held=True)
-
-def pods_stale(tap, radio, logged, conf, sets):
+def stays_off_when_off(tap, radio, logged, conf, sets):
     time.sleep(3)
-    check("Podcasts, the last sync 7 h old: a sync, on", radio() == "1" and logged("sync: starting"))
-run("podcasts", 0, pods_stale, synced_ago=7 * 3600)
-
-def pods_stale_held(tap, radio, logged, conf, sets):
-    time.sleep(3)
-    check("… but not while held off", radio() == "0" and not logged("sync: starting"))
-run("podcasts", 0, pods_stale_held, held=True, synced_ago=7 * 3600)
+    check("off already: opening chat does NOT auto-turn Wi-Fi on", radio() == "0")
+run("chat", 0, stays_off_when_off)
 
 def switch(tap, radio, logged, conf, sets):
     tap(690, 44)                        # the control center
     tap(377, 173, 1.5)                  # Wi-Fi off, one tap
-    check("the control center's off: off and held", radio() == "0" and "hold=1" in conf())
+    check("the control center's off: off and hold=1", radio() == "0" and "hold=1" in conf())
     tap(377, 173, 3)                    # on again
-    check("its on: on, the hold released", radio() == "1" and "hold=0" in conf())
+    check("its on: on and hold=0", radio() == "1" and "hold=0" in conf())
 run("apps", 1, switch)
 
 def ready_demand(tap, radio, logged, conf, sets):
     time.sleep(1.5)
-    check("radio on but READY: Bot nudges ensureConnection wifi", "-s com.lab126.cmd ensureConnection wifi" in sets() and logged("wifi: ensure"))
+    check("radio on but READY: chat nudges ensureConnection wifi", "-s com.lab126.cmd ensureConnection wifi" in sets() and logged("wifi: ensure"))
 run("chat", 1, ready_demand, cm="READY", cm_connect=True)
 
 def ready_capped(tap, radio, logged, conf, sets):
@@ -112,4 +90,6 @@ def pending_stalled(tap, radio, logged, conf, sets):
     time.sleep(2.5)
     check("radio on, stalled PENDING: nudges ensureConnection wifi", "-s com.lab126.cmd ensureConnection wifi" in sets() and logged("stalled"))
 run("apps", 1, pending_stalled, cm="PENDING", cm_connect=True)
+
 print("all as expected" if all(ok) else "NOT as expected")
+sys.exit(0 if all(ok) else 1)

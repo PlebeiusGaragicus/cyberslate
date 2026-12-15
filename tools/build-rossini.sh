@@ -270,7 +270,7 @@ $GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -o "$ROOT/bin/rossini-mi
 # Turn-based voice call helper (Claude or ABVStudio LLM over headset SCO)
 fresh "$ROOT/bin/rossini-call" "$H/rossini_call.c" "$H/mic_wave.c" "$H/mic_wave.h" "$H/sco_dict.c" "$H/sco_dict.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
 $GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/rossini-call" "$H/rossini_call.c" "$H/mic_wave.c" "$H/sco_dict.c" "$R/toolkit/json.c" $MICSRC \
-	$MICLIB "$L/sonic.o" -lpthread -lm
+	$MICLIB "$L/sonic.o" -lpthread -lm -ldl
 # Talk's call: the headset's audio both ways over a WebSocket to ABVStudio's full-duplex models (the
 # Kindle's libcurl, dlopen)
 fresh "$ROOT/bin/rossini-duplex" "$H/rossini_duplex.c" "$H/playout.c" "$H/playout.h" "$H/mic_wave.c" "$H/mic_wave.h" "$H/sco_dict.c" "$H/sco_dict.h" "$H/sco_session.c" "$H/cvsd.c" "$H/msbc.c" "$L/sbc/libsbc.a" ||

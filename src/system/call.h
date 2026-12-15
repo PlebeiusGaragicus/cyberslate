@@ -45,6 +45,8 @@ void call_ptt(int on);                                 /* push to talk on (the v
 void call_talk(void);                                  /* … a phrase begins now (an answer being said stops) */
 void call_pause(void);                                 /* … and ends, written out (`heard`), not answered: say more */
 void call_send(void);                                  /* … and what was said is answered (a phrase being heard ends) */
+void call_retry(void);                                 /* retry any locally saved audio chunks right away */
+void call_context(const char *text);                   /* silent screen-state note folded into the next user turn */
 int call_model_ok(const char *m);                      /* a model id the call takes (letters, digits, _ . : / -) */
 void call_tool_result(const char *id, const char *text);
 int call_busy(void);                                   /* a call is on, whoever's */

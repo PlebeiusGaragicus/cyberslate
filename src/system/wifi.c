@@ -393,8 +393,8 @@ void wifi_auto_on(void) {   /* (after wifi_icon_setup: its question about the ra
  * pid file names the new one; ours is gone) or SSH is on (it needs Wi-Fi). On already when we started (or we never
  * heard whether it was): left as it was */
 void wifi_off_later(void) {
-	if (!turned_on) {
-		logm("wifi: left as it was (we didn't turn it on)");
+	if (!turned_on || wifi_user_switch) {
+		logm("wifi: left as it was");
 		return;
 	}
 	char cmd[900];
