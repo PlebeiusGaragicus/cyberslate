@@ -361,6 +361,16 @@ static void sp_redraw_all_lines(const SplashLog *sl) {
 	for (int i = 0; i < sl->count; i++) sp_row_draw(sl, i);
 }
 
+static uint32_t sp_fb_sig(void) {   /* detect Xorg/pillow overwriting /dev/fb0 mid-teardown */
+	uint32_t h = 2166136261u;
+	if (!fb || W <= 0 || H <= 0 || stride <= 0) return 0;
+	for (int y = 0; y < H; y += 8) {
+		const unsigned char *row = fb + (size_t)y * stride;
+		for (int x = 0; x < W; x += 16) h = (h ^ row[x]) * 16777619u;
+	}
+	return h;
+}
+
 int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_s,
 		       const char *const *lines, int nlines, const char *png_path) {
 	size_t sz = (size_t)stride * H;
@@ -386,8 +396,9 @@ int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_
 	update_all(WF_GC16, 1);
 	if (!fifo_path || !*fifo_path) return 0;
 
-	/* Let the initial full-screen GC16 finish cleanly before partial GL16 line updates start */
+	/* Let the initial full-screen GC16 finish cleanly before non-flashing GL16 updates start */
 	wait_ink();
+	uint32_t last_sig = sp_fb_sig();
 
 	char tmp[640];
 	snprintf(tmp, sizeof(tmp), "%s.%d", fifo_path, (int)getpid());
@@ -410,54 +421,48 @@ int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_
 	while (!quit && !done) {
 		double rem = deadline - now_ms();
 		if (rem <= 0) break;
-		int ms = rem > 500.0 ? 500 : (int)rem;
+		int ms = rem > 250.0 ? 250 : (int)rem;
 		struct pollfd pfd = {fd, POLLIN, 0};
 		int r = poll(&pfd, 1, ms);
-		if (r <= 0 || !(pfd.revents & POLLIN)) continue;
-		if (blen >= sizeof(buf) - 1) blen = 0;
-		ssize_t n = read(fd, buf + blen, sizeof(buf) - 1 - blen);
-		if (n <= 0) continue;
-		blen += (size_t)n;
-		buf[blen] = 0;
-
-		int first_row = -1, last_row = -1, scrolled = 0, full_redraw = 0;
-		char *p = buf, *nl;
-		while ((nl = strchr(p, '\n')) != NULL) {
-			*nl = 0;
-			size_t ll = strlen(p);
-			while (ll > 0 && p[ll - 1] == '\r') p[--ll] = 0;
-			if (!strcmp(p, "QUIT")) {
-				done = 1;
-				break;
-			} else if (!strcmp(p, "REDRAW")) {
-				full_redraw = 1;
-			} else if (*p) {
-				double sec = (now_ms() - sl.t0) / 1000.0;
-				int res = sp_append(&sl, sec, p);
-				if (res < 0) scrolled = 1;
-				else {
-					if (first_row < 0) first_row = res;
-					last_row = res;
+		int changed = 0, full_redraw = 0;
+		if (r > 0 && (pfd.revents & POLLIN)) {
+			if (blen >= sizeof(buf) - 1) blen = 0;
+			ssize_t n = read(fd, buf + blen, sizeof(buf) - 1 - blen);
+			if (n > 0) {
+				blen += (size_t)n;
+				buf[blen] = 0;
+				char *p = buf, *nl;
+				while ((nl = strchr(p, '\n')) != NULL) {
+					*nl = 0;
+					size_t ll = strlen(p);
+					while (ll > 0 && p[ll - 1] == '\r') p[--ll] = 0;
+					if (!strcmp(p, "QUIT")) {
+						done = 1;
+						break;
+					} else if (!strcmp(p, "REDRAW")) {
+						full_redraw = 1;
+					} else if (*p) {
+						double sec = (now_ms() - sl.t0) / 1000.0;
+						sp_append(&sl, sec, p);
+						changed = 1;
+					}
+					p = nl + 1;
+				}
+				if (p > buf) {
+					blen = strlen(p);
+					memmove(buf, p, blen + 1);
 				}
 			}
-			p = nl + 1;
 		}
-		if (p > buf) {
-			blen = strlen(p);
-			memmove(buf, p, blen + 1);
-		}
-		if (full_redraw) {
+		if (done) break;
+		int dirty = (sp_fb_sig() != last_sig);
+		if (full_redraw || changed || dirty) {
+			/* Always repaint header + every log line into /dev/fb0 and push a full non-flashing GL16
+			 * update so Xorg/pillow teardown cannot leave the title or earlier lines wiped. */
 			sp_header_draw(subtitle);
 			sp_redraw_all_lines(&sl);
-			update_all(WF_GC16, 0);
-		} else if (scrolled) {
-			sp_redraw_all_lines(&sl);
-			update(drect(MARGIN, SP_LOG_TOP, DW - 2 * MARGIN, SP_MAX_LINES * SP_ROW_H), WF_GL16, 0);
-		} else if (first_row >= 0) {
-			for (int i = first_row; i <= last_row; i++) sp_row_draw(&sl, i);
-			update(drect(MARGIN, SP_LOG_TOP + first_row * SP_ROW_H,
-				     DW - 2 * MARGIN, (last_row - first_row + 1) * SP_ROW_H),
-			       WF_GL16, 0);
+			update_all(WF_GL16, 0);
+			last_sig = sp_fb_sig();
 		}
 	}
 	close(fd);
