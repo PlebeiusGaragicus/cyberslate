@@ -3,8 +3,8 @@
  * The slow part (tags, durations, covers) is `abook-index`, run in a child; abook_load reads what it wrote, and each
  * book's place.
  */
-#ifndef KAPPS_ABOOK_H
-#define KAPPS_ABOOK_H
+#ifndef CYBERSLATE_ABOOK_H
+#define CYBERSLATE_ABOOK_H
 
 #include <stddef.h>
 
@@ -16,7 +16,7 @@ typedef struct {
 	AbFile *f;
 	int nf;
 	double ms;        /* the whole book */
-	int file, finished;   /* the place (KAPPS_HOME/audiobooks/<id>.state): file, ms in it */
+	int file, finished;   /* the place (CYBERSLATE_HOME/audiobooks/<id>.state): file, ms in it */
 	double at;
 	long when;        /* last played (0: never) */
 	AbChap *ch;       /* chapters inside its one file (Podcasts, single M4As), by start; NULL/0: none */
@@ -40,9 +40,9 @@ int abook_serve_main(int argc, char **argv);   /* `abook-serve ROOT CODE [PORT]`
  * the host's Notes. */
 typedef struct {
 	const char *name;                 /* the player's header ("Podcasts") */
-	const char *conf;                 /* its settings: KAPPS_HOME/config/CONF.conf (speed, volume, light, effects) */
-	const char *dir;                  /* its bookmarks: KAPPS_HOME/DIR/ID.marks */
-	int clips;                        /* a bookmark keeps the minute around it as a sound of its own (KAPPS_HOME/DIR/clips/):
+	const char *conf;                 /* its settings: CYBERSLATE_HOME/config/CONF.conf (speed, volume, light, effects) */
+	const char *dir;                  /* its bookmarks: CYBERSLATE_HOME/DIR/ID.marks */
+	int clips;                        /* a bookmark keeps the minute around it as a sound of its own (CYBERSLATE_HOME/DIR/clips/):
 					   * Podcasts, whose episodes are deleted once played */
 	void (*place)(const AbBook *b);   /* the place, kept: every 10 s and at every stop */
 	void (*ended)(const AbBook *b);   /* B played to its end (from a tick): the host may ab_play another */

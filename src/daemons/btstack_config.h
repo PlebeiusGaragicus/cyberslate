@@ -1,5 +1,5 @@
 /*
- * btstack_config.h — BlueKitchen BTstack configuration for rossini-btd (CyberSlate's standalone Bluetooth daemon).
+ * btstack_config.h — BlueKitchen BTstack configuration for cyberslate-btd (CyberSlate's standalone Bluetooth daemon).
  *
  * Dual-mode Classic + BLE, multi-headset A2DP Source + AVRCP + HFP AG (wideband mSBC via /dev/rossini_sco) + HID Host
  * + Bitchat BLE peripheral/central, single static musl binary on ARMv7 Linux and host build on macOS.
@@ -26,7 +26,7 @@
 #define ENABLE_MICRO_ECC_FOR_LE_SECURE_CONNECTIONS
 #define ENABLE_SOFTWARE_AES128
 
-/* Every SSP pairing waits for rossini-btd's own yes or no (HCI_EVENT_IO_CAPABILITY_REQUEST, pair_allowed) */
+/* Every SSP pairing waits for cyberslate-btd's own yes or no (HCI_EVENT_IO_CAPABILITY_REQUEST, pair_allowed) */
 #define ENABLE_EXPLICIT_IO_CAPABILITIES_REPLY
 
 /* Logging: errors always, info when enabled */

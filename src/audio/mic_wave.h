@@ -1,14 +1,14 @@
 /*
  * mic_wave.h — what the microphone hears, as a picture's numbers: dictation's glyph (dictate.c) moves
- * with them. rossini-mic's `record` feeds it the samples as they come and, with MIC_WAVE set, writes a line of it
+ * with them. cyberslate-mic's `record` feeds it the samples as they come and, with MIC_WAVE set, writes a line of it
  * WAVE_S apart:
  *
  *   wave L B0 … B19     L: how loud, 0–99 (0: the room's own noise, 99: a raised voice);
  *                       B: the sound's 20 bands, 200 Hz … 6.4 kHz a quarter octave each, 0–99: L shared out by how
  *                       much of the sound is in each (the loudest band is L), falling back over a few lines
  */
-#ifndef ROSSINI_MIC_WAVE_H
-#define ROSSINI_MIC_WAVE_H
+#ifndef CYBERSLATE_MIC_WAVE_H
+#define CYBERSLATE_MIC_WAVE_H
 #include <stddef.h>
 #include <stdint.h>
 

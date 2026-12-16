@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""tests/exam-test.py — Debate's Oral exam (pyapps/debate/exam.py) driven by taps on the Mac (rossini-host), every
-model call answered by tests/fake_exam.py (ROSSINI_LLM_STREAM_CMD), no voice (SPECTRUM_PACE=0) and no microphone
+"""tests/exam-test.py — Debate's Oral exam (pyapps/debate/exam.py) driven by taps on the Mac (cyberslate-host), every
+model call answered by tests/fake_exam.py (CYBERSLATE_LLM_STREAM_CMD), no voice (SPECTRUM_PACE=0) and no microphone
 (SPECTRUM_HEARD: what each hold of the glyph "hears"):
   1. the welcome's three theses come; a tap on one starts the exam; Nora asks 2, Marcus 3 (his first a refusal, asked
      again), Dr. Hale 3, each answered by a hold of the glyph and Send; the verdict comes (Passed with revisions) with
      its aporia, and To the Academy hands it over;
   2. Again, a thesis said (held and sent) instead of tapped, one answer, then End: the verdict at once.
-Run: python3 -I tests/exam-test.py [BUILD_DIR/rossini-host] [--shots DIR]."""
+Run: python3 -I tests/exam-test.py [BUILD_DIR/cyberslate-host] [--shots DIR]."""
 import os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -31,7 +31,7 @@ def main():
     shots = ""
     if "--shots" in a: i = a.index("--shots"); shots = a[i + 1]; del a[i:i + 2]
     host = a[0] if a else None
-    env = {"ROSSINI_LLM_STREAM_CMD": os.path.join(ROOT, "tests/fake_exam.py"), "SPECTRUM_PACE": "0",
+    env = {"CYBERSLATE_LLM_STREAM_CMD": os.path.join(ROOT, "tests/fake_exam.py"), "SPECTRUM_PACE": "0",
            "SPECTRUM_HEARD": "|".join(ANSWERS)}
     s = Slate("debate:exam", env=env, **({"host": host} if host else {}))
     fails = []

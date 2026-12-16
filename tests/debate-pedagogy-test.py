@@ -11,14 +11,14 @@ tests/debate-pedagogy-test.py — unit + end-to-end tap + screenshot tests for D
     - skills.CommitmentStore + govern_participant_move: anti-sycophancy block on sturdy belief,
       earned gap movement, strong-trigger entrenchment, legacy backward compatibility
     - skills.SkillStore: persistence, EWMA updates, trend, rematch dedup & pass clearance, open aporias, focus_edge
-  Part 2 (end-to-end on rossini-host with structured Diagnose-Before-Speak + BARS mock LLM):
+  Part 2 (end-to-end on cyberslate-host with structured Diagnose-Before-Speak + BARS mock LLM):
     - Structured Oral Exam: 4-dim scorecard, deterministic verdict, SkillStore write, tight-loop "Redo Marcus's objection"
     - Structured Job Interview: pre-anchored BARS, 3 blind grading passes, 'we'-hiding cap -> mechanical "not yet",
       tight-loop "Redo Q2" -> Before -> After BARS delta ("2 -> 4/5")
     - Structured Street Epistemology: CommitmentStore injection, blocked sycophantic move, earned gap move,
       Coach 4-dim scorecard + epistemic stance + Aporia -> Academy
     - Seeded Home Focus card -> tap into SkillsScreen (8 skill meters, stance, Rematch, Build lesson)
-Run: python3 -I tests/debate-pedagogy-test.py [BUILD_DIR/rossini-host] [--shots DIR]
+Run: python3 -I tests/debate-pedagogy-test.py [BUILD_DIR/cyberslate-host] [--shots DIR]
 """
 import glob
 import json
@@ -432,7 +432,7 @@ def run_e2e(host, shots):
             "We can add express buses for night shifts.",
             "Delivery vans get timed morning access while dedicated bus lanes move twice as many shoppers past small shops.",
         ]
-        env = {"ROSSINI_LLM_STREAM_CMD": mock_path, "SPECTRUM_PACE": "0", "SPECTRUM_HEARD": "|".join(ans_exam)}
+        env = {"CYBERSLATE_LLM_STREAM_CMD": mock_path, "SPECTRUM_PACE": "0", "SPECTRUM_HEARD": "|".join(ans_exam)}
         s = Slate("debate:exam", env=env, **({"host": host} if host else {}))
         try:
             assert wait_for(s, "exam: welcome, 3 theses"), "A: no welcome\n" + s.logtext()
@@ -481,7 +481,7 @@ def run_e2e(host, shots):
             "I would speak privately right after, listen to their concern, and establish decision norms for future reviews.",
             "I owned the scope cut, aligned the principal engineer on our error budget, and cut retry latency by 40 percent.",
         ]
-        env = {"ROSSINI_LLM_STREAM_CMD": mock_path, "SPECTRUM_PACE": "0", "SPECTRUM_HEARD": "|".join(ans_iv)}
+        env = {"CYBERSLATE_LLM_STREAM_CMD": mock_path, "SPECTRUM_PACE": "0", "SPECTRUM_HEARD": "|".join(ans_iv)}
         s = Slate("debate:interview", env=env, **({"host": host} if host else {}))
         try:
             assert wait_for(s, "interview: welcome, 3 jobs"), "B: no welcome"
@@ -510,7 +510,7 @@ def run_e2e(host, shots):
             "Sam, you said your gut kept your crew alive twice in smoke. In a totally new field with zero reps, how could you tell instinct from plain fear?",
             "I am staying where I am.",
         ]
-        env = {"ROSSINI_LLM_STREAM_CMD": mock_path, "SPECTRUM_PACE": "0", "SPECTRUM_HEARD": "|".join(ans_sp)}
+        env = {"CYBERSLATE_LLM_STREAM_CMD": mock_path, "SPECTRUM_PACE": "0", "SPECTRUM_HEARD": "|".join(ans_sp)}
         s = Slate("debate:spectrum", env=env, **({"host": host} if host else {}))
         try:
             assert wait_for(s, "spectrum: welcome, 3 claims"), "C: no welcome\n" + s.logtext()
@@ -567,7 +567,7 @@ def run_e2e(host, shots):
         st.record_interview("Staff Product Manager", [{"bars_score": 4}, {"bars_score": 2}, {"bars_score": 4}], "not yet")
 
         s = Slate("debate", seed=seeded_home,
-                  env={"ROSSINI_LLM_STREAM_CMD": mock_path, "SPECTRUM_PACE": "0"},
+                  env={"CYBERSLATE_LLM_STREAM_CMD": mock_path, "SPECTRUM_PACE": "0"},
                   **({"host": host} if host else {}))
         try:
             time.sleep(0.8)

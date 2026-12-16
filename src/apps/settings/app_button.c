@@ -11,7 +11,7 @@
 #include <sys/stat.h>
 
 #include "cfg.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 static const struct { const char *id, *name, *what; } MODES[] = {
 	{"kindle", "Power button sleeps", "As the Kindle does: a press sleeps it and wakes it."},
@@ -21,8 +21,8 @@ static const struct { const char *id, *name, *what; } MODES[] = {
 #define NM 2
 static int mode = -1;
 static long mode_mt = -1;   /* the file's time when read (read again when it changes: SSH, a test) */
-static void conf(char *p, size_t n) { snprintf(p, n, "%s/config/button.conf", kapps_home); }
-int button_mode(void) {   /* (rossini.h) BUTTON_KINDLE or BUTTON_MENU */
+static void conf(char *p, size_t n) { snprintf(p, n, "%s/config/button.conf", cs_home); }
+int button_mode(void) {   /* (cyberslate.h) BUTTON_KINDLE or BUTTON_MENU */
 	char p[600], v[32] = "";
 	struct stat st;
 	conf(p, sizeof(p));
@@ -37,7 +37,7 @@ int button_mode(void) {   /* (rossini.h) BUTTON_KINDLE or BUTTON_MENU */
 }
 static void button_set(int m) {
 	char p[600];
-	snprintf(p, sizeof(p), "%s/config", kapps_home), mkdir(p, 0755);
+	snprintf(p, sizeof(p), "%s/config", cs_home), mkdir(p, 0755);
 	conf(p, sizeof(p));
 	cfg_set(p, "tap", MODES[m].id);
 	mode = -1, button_mode();

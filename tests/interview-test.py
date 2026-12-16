@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """tests/interview-test.py — Debate's Job interview (pyapps/debate/interview.py) driven by taps on the Mac
-(rossini-host), every model call answered by tests/fake_interview.py (ROSSINI_LLM_STREAM_CMD), no voice
+(cyberslate-host), every model call answered by tests/fake_interview.py (CYBERSLATE_LLM_STREAM_CMD), no voice
 (SPECTRUM_PACE=0) and no microphone (SPECTRUM_HEARD: each free answer, heard at once): the chair's welcome with three
 jobs, a tap on one makes the panel of three, each asks in turn and each answer is kept (words, seconds), the panel's
 feedback is given all three answers and its VERDICT is read, the session file holds it all, Interview again starts over.
-Run: python3 -I tests/interview-test.py [BUILD_DIR/rossini-host] [--shots DIR]."""
+Run: python3 -I tests/interview-test.py [BUILD_DIR/cyberslate-host] [--shots DIR]."""
 import glob, json, os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +30,7 @@ def main():
     shots = ""
     if "--shots" in a: i = a.index("--shots"); shots = a[i + 1]; del a[i:i + 2]
     host = a[0] if a else None
-    env = {"ROSSINI_LLM_STREAM_CMD": os.path.join(ROOT, "tests/fake_interview.py"), "SPECTRUM_PACE": "0",
+    env = {"CYBERSLATE_LLM_STREAM_CMD": os.path.join(ROOT, "tests/fake_interview.py"), "SPECTRUM_PACE": "0",
            "SPECTRUM_HEARD": "|".join(SAID)}
     s = Slate("debate:interview", env=env, **({"host": host} if host else {}))
     fails = []

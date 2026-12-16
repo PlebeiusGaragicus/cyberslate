@@ -23,7 +23,7 @@ PaJob *pa_jobs[PA_JOBS];   /* (the AI questions running: a cancel finds its chil
 }
 int pa_in_data(const PyApp *a, const char *p) {   /* P is in the app's data folder (no ..): the first look; the							* programs open it beneath that folder, no symlink followed (jail.h) */
 	char d[700];
-	snprintf(d, sizeof(d), "%s/%s/", kapps_home, a->id);
+	snprintf(d, sizeof(d), "%s/%s/", cs_home, a->id);
 	return !strncmp(p, d, strlen(d)) && !strstr(p, "/../");
 }
 void pa_start_llm(PyApp *a, const char *l, const jtok *t) {	int id = json_get(l, t, 0, "id"), rq = json_get(l, t, 0, "req"), st = json_get(l, t, 0, "stream");
@@ -35,14 +35,14 @@ void pa_start_llm(PyApp *a, const char *l, const jtok *t) {	int id = json_get(l,
 	if (!j) return;
 	*j = (PaJob){a, (long)json_int(l, t, id), a->jobs_gen, 0, ""};
 	if (!pa_in_data(a, req) || (strm[0] && !pa_in_data(a, strm))) {
-		pa_log(a, "llm %ld refused: its files must be in %s/%s/", j->id, kapps_home, a->id);
+		pa_log(a, "llm %ld refused: its files must be in %s/%s/", j->id, cs_home, a->id);
 		pa_llm_done(1, "refused: the request's files must be in the app's data folder", j);
 		return;
 	}
 	char dd[700], qd[1500];
 	pa_data(a->id, dd, sizeof(dd));
 	sh_quote(qs, sizeof(qs), self_exe), sh_quote(qr, sizeof(qr), req), sh_quote(qt, sizeof(qt), strm), sh_quote(qd, sizeof(qd), dd);
-	snprintf(cmd, sizeof(cmd), "exec %s llm-once %s %s %s 2>>%s/logs/pyapp-%s.txt", qs, qr, qt, qd, kapps_home, a->id);
+	snprintf(cmd, sizeof(cmd), "exec %s llm-once %s %s %s 2>>%s/logs/pyapp-%s.txt", qs, qr, qt, qd, cs_home, a->id);
 	pa_log(a, "llm %ld: started", j->id);
 	j->pid = spawn(cmd, pa_llm_done, j);
 	if (j->pid <= 0) { pa_log(a, "llm %ld: couldn't start", j->id); return; }   /* (llm_done comes anyway) */
@@ -75,10 +75,10 @@ int pa_id_ok(const char *s);void pa_start_check(PyApp *a, const char *l, const j
 		if (!(x >= 0 && x <= DW && y >= 0 && y <= DH)) continue;
 		tn += snprintf(taps + tn, sizeof(taps) - (size_t)tn, " %.0f,%.0f", x, y);
 	}
-	snprintf(pd, sizeof(pd), "%s/%s/.checks", kapps_home, a->id);
+	snprintf(pd, sizeof(pd), "%s/%s/.checks", cs_home, a->id);
 	sh_quote(qp, sizeof(qp), pd);
 	sh_quote(qs, sizeof(qs), self_exe);
-	snprintf(cmd, sizeof(cmd), "exec %s app-check %s --png %s%s 2>>%s/logs/pyapp-%s.txt", qs, app, qp, taps, kapps_home, a->id);
+	snprintf(cmd, sizeof(cmd), "exec %s app-check %s --png %s%s 2>>%s/logs/pyapp-%s.txt", qs, app, qp, taps, cs_home, a->id);
 	pa_log(a, "check of %s: started%s%s", app, tn ? ", taps at" : "", taps);
 	j->pid = spawn(cmd, pa_llm_done, j);
 	if (j->pid <= 0) return;   /* (llm_done comes anyway) */
@@ -106,7 +106,7 @@ void pa_start_shrink(PyApp *a, const char *l, const jtok *t) {
 	pa_data(a->id, dd, sizeof(dd));
 	sh_quote(qs, sizeof(qs), self_exe), sh_quote(q1, sizeof(q1), src), sh_quote(q2, sizeof(q2), dst), sh_quote(qd, sizeof(qd), dd);
 	snprintf(cmd, sizeof(cmd), "exec %s image-fit %s %s %s %d %d %d 2>>%s/logs/pyapp-%s.txt", qs, qd, q1, q2, w, h, q < 30 ? 30 : q > 95 ? 95 : q,
-		 kapps_home, a->id);
+		 cs_home, a->id);
 	j->pid = spawn(cmd, pa_llm_done, j);
 	if (j->pid <= 0) return;   /* (llm_done comes anyway) */
 	for (int i = 0; i < PA_JOBS; i++)
@@ -127,7 +127,7 @@ static void keys_ident(const char *keys, char *o, size_t n);
 #define SEARCH_KEYS "search.env:TAVILY_API_KEY"
 static const char *search_host(void) {
 #ifndef __linux__
-	if (getenv("ROSSINI_SEARCH_HOST")) return getenv("ROSSINI_SEARCH_HOST");   /* (the Mac's tests: a stand-in on this machine) */
+	if (getenv("CYBERSLATE_SEARCH_HOST")) return getenv("CYBERSLATE_SEARCH_HOST");   /* (the Mac's tests: a stand-in on this machine) */
 #endif
 	return "api.tavily.com";
 }
@@ -156,7 +156,7 @@ static void https_done(int status, const char *out, void *ctx) {
 	}
 	pa_llm_done(status, out, ctx);
 }
-int pyapp_net_busy(void) {   /* (rossini.h; wifi_need.c, the tick) a web request or an AI answer runs: YouTube's download goes on
+int pyapp_net_busy(void) {   /* (cyberslate.h; wifi_need.c, the tick) a web request or an AI answer runs: YouTube's download goes on
 			     * after its app closes (slate's busy()), so Wi-Fi and the Kindle stay up for it (a job: awake.c's cap) */
 	for (int i = 0; i < PA_JOBS; i++)
 		if (pa_jobs[i]) return 1;
@@ -171,7 +171,7 @@ void pa_start_https(PyApp *a, const char *l, const jtok *t) {	int id = json_get(
 	if (!j) return;
 	*j = (PaJob){a, (long)json_int(l, t, id), a->jobs_gen, 0, ""};
 	if (!pa_in_data(a, req)) {
-		pa_log(a, "https %ld refused: its request must be in %s/%s/", j->id, kapps_home, a->id);
+		pa_log(a, "https %ld refused: its request must be in %s/%s/", j->id, cs_home, a->id);
 		pa_llm_done(1, "refused: the request must be in the app's data folder", j);
 		return;
 	}
@@ -192,7 +192,7 @@ void pa_start_https(PyApp *a, const char *l, const jtok *t) {	int id = json_get(
 	if (!strcmp(j->auth, "search")) sh_quote(qk, sizeof(qk), SEARCH_KEYS), sh_quote(qh, sizeof(qh), search_host());
 	/* (its id: its secrets, for an "auth"; its key grant; its data folder: all the program opens is beneath it) */
 	snprintf(cmd, sizeof(cmd), "exec %s https-once %s %s %s %s %s %s 2>>%s/logs/pyapp-%s.txt", qs, qr, a->id, qk, qh,
-		 needs_root ? "auth" : "plain", qd, kapps_home, a->id);
+		 needs_root ? "auth" : "plain", qd, cs_home, a->id);
 	j->pid = spawn(cmd, https_done, j);
 	if (j->pid <= 0) { pa_log(a, "https %ld: couldn't start", j->id); return; }   /* (https_done comes anyway) */
 	for (int i = 0; i < PA_JOBS; i++)
@@ -361,9 +361,9 @@ void pa_turn_start(PyApp *a, const char *l, const jtok *t) {	int ki = json_get(l
 	}
 	c->a = a, c->id = one.id, c->gen = one.gen, c->over = 0;
 	c->h.line_max = PA_LINE_MAX;
-	/* (ROSSINI_LLM_STREAM_CMD, never as root: a program run in llm-stream's place, with its arguments and its lines:
+	/* (CYBERSLATE_LLM_STREAM_CMD, never as root: a program run in llm-stream's place, with its arguments and its lines:
 	 * the tests' model, and the Mac build asking the Kindle's own models, tools/llm-via-kindle.sh) */
-	const char *via = getuid() ? getenv("ROSSINI_LLM_STREAM_CMD") : NULL;
+	const char *via = getuid() ? getenv("CYBERSLATE_LLM_STREAM_CMD") : NULL;
 	char *argv[] = {self_exe, "llm-stream", req, dd, NULL}, *argv_via[] = {(char *)via, req, dd, NULL};
 	pa_log(a, "turn %ld: started", c->id);
 	if (!helper_start(&c->h, via ? argv_via : argv, NULL)) {
@@ -405,7 +405,7 @@ void pa_models_say(PyApp *a, const char *l, const jtok *t) {	int ki = json_get(l
 	char def[200] = "", cur[200] = "";   /* (the Agent's own: "agent":true on it, for an app that answers as the Agent does) */
 	agent_models_refresh();
 	if (llm_models(def, sizeof(def), cur, sizeof(cur)) != 0) cur[0] = 0;
-	snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
 	if (read_file(p, all, sizeof(all)) <= 0) all[0] = 0;
 	int k = snprintf(b, sizeof(b), "{\"ev\":\"models\",\"id\":%ld,\"models\":[", ki >= 0 ? (long)json_int(l, t, ki) : 0L);
 	json_put(&o, &ol, &oc, b, (size_t)k);
@@ -636,12 +636,12 @@ void pa_secret_url_set(PyApp *a, const char *l, const jtok *t) {	char name[64] =
 
 /* ---- `rossini llm-once REQ.json [STREAM [ROOT]]`: an app's question to the AI (a child; llm.env's key, never the app's) */
 int llm_once_main(int argc, char **argv) {
-	if (argc < 3) { fprintf(stderr, "usage: rossini llm-once REQ.json [STREAM [ROOT]]\n"); return 2; }
+	if (argc < 3) { fprintf(stderr, "usage: cyberslate llm-once REQ.json [STREAM [ROOT]]\n"); return 2; }
 	/* ROOT (an app's data folder, from rossini): REQ and STREAM are the app's words, and this runs as root (the key):
 	 * both opened beneath ROOT, no symlink followed, so neither is ever another file */
 	const char *root = argc > 4 && argv[4][0] ? argv[4] : NULL;
-	kapps_dir = env_or("KAPPS_DIR", "/mnt/us/rossini");
-	kapps_home = env_or("KAPPS_HOME", kapps_dir);
+	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
+	cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
 	tzset();
 	static char req[256 * 1024];
@@ -729,7 +729,7 @@ static int ho_dropped;
 static int ho_drop_ca(const char *root, int ca) {   /* 0: nobody now, in a namespace that holds ROOT alone (the Kindle);
 							      * CA: the CAs loaded first (what fetches nothing needn't) */
 	if (ho_dropped) return 0;
-	if (ca) net_ca_load();   /* (before nobody: the bundle stays readable; none on the Mac without KAPPS_CA_FILE) */
+	if (ca) net_ca_load();   /* (before nobody: the bundle stays readable; none on the Mac without CYBERSLATE_CA_FILE) */
 	JailPath jp = {root, 1};
 	if (geteuid() == 0 && root && jail_enter_with(&jp, 1, JAIL_DNS)) { printf("Can't shut itself in (%s): not sent\n", strerror(errno)); return 1; }
 	if (getuid() == 0 && priv_drop() != 0) { printf("Can't stop being root: not sent\n"); return 1; }
@@ -751,7 +751,7 @@ static FILE *ho_fopen(const char *root, const char *p, int write) {   /* a file 
 #define FIT_MAX_FILE (48L << 20)
 #define FIT_MAX_PX 25000000L   /* (a decode needs ~4 bytes a pixel) */
 int image_fit_main(int argc, char **argv) {
-	if (argc < 8) { fprintf(stderr, "usage: rossini image-fit ROOT SRC DST W H QUALITY\n"); return 2; }
+	if (argc < 8) { fprintf(stderr, "usage: cyberslate image-fit ROOT SRC DST W H QUALITY\n"); return 2; }
 	const char *root = argv[2][0] ? argv[2] : NULL, *src = argv[3], *dst = argv[4];
 	int w = atoi(argv[5]), h = atoi(argv[6]), q = atoi(argv[7]);
 	if (ho_drop_ca(root, 0)) return 1;   /* (a picture: no network, no CAs: ~0.25 s of CPU saved on the Basic) */
@@ -786,7 +786,7 @@ int image_fit_main(int argc, char **argv) {
 	return 0;
 }
 int https_once_main(int argc, char **argv) {
-	if (argc < 3) { fprintf(stderr, "usage: rossini https-once REQ.json [APP [KEYS HOSTS [plain|auth [ROOT]]]]\n"); return 2; }
+	if (argc < 3) { fprintf(stderr, "usage: cyberslate https-once REQ.json [APP [KEYS HOSTS [plain|auth [ROOT]]]]\n"); return 2; }
 	/* ROOT (the app's data folder, from rossini): the request, its body file and its answer's file are the app's words:
 	 * each opened beneath ROOT, no symlink followed. And once nothing of root's is left to read, this process is in a
 	 * namespace that holds ROOT alone and is nobody: what a server sends is parsed where it can reach nothing else */
@@ -824,7 +824,7 @@ int https_once_main(int argc, char **argv) {
 	if ((k = json_get(req, t, 0, "public")) >= 0 && json_int(req, t, k)) {
 		net_public_only = 1;
 #ifndef __linux__
-		if (getenv("ROSSINI_NET_LOCAL")) net_public_only = 0;   /* (the Mac's tests: their servers are on this machine) */
+		if (getenv("CYBERSLATE_NET_LOCAL")) net_public_only = 0;   /* (the Mac's tests: their servers are on this machine) */
 #endif
 		if (strncmp(url, "https://", 8) && net_public_only) { printf("Only https:// addresses are fetched\n"); return 1; }
 	}
@@ -862,7 +862,7 @@ int https_once_main(int argc, char **argv) {
 	if (key_auth(auth)) {   /* (its row's grant, or the search key: the first key set, Bearer, to those hosts only) */
 		const char *keys = argc > 4 ? argv[4] : "", *khost = argc > 5 ? argv[5] : "";
 		if (argc < 4 || !pa_secret_name_ok(argv[3])) { printf("No such app\n"); free(body); return 1; }
-		kapps_dir = env_or("KAPPS_DIR", "/mnt/us/rossini"), kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"), cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		char key[700] = "", ok_host = 0, ident[900], was[900] = "";
 		url_host(url, ahost, sizeof(ahost));
 		ok_host = host_listed(khost, ahost);   /* only the grant's explicit hosts are allowed (URLs in key files don't authorize hosts) */
@@ -1044,7 +1044,7 @@ int https_once_main(int argc, char **argv) {
 /* ---- `rossini ws-relay URL`: one WebSocket for a Python app (a child, as nobody): its stdin's lines (JSON strings)
  * sent as text messages; what comes, on stdout: {"open":1}, {"msg":"…"} a line each, {"closed":1,"why":"…"} at the end */
 int ws_relay_main(int argc, char **argv) {
-	if (argc < 3) { fprintf(stderr, "usage: rossini ws-relay URL\n"); return 2; }
+	if (argc < 3) { fprintf(stderr, "usage: cyberslate ws-relay URL\n"); return 2; }
 	net_ca_load();
 	/* (nobody, in a namespace with no file of ours in it: what a server sends is parsed where it can reach nothing) */
 	if ((geteuid() == 0 && jail_enter_with(NULL, 0, JAIL_DNS)) || (getuid() == 0 && priv_drop() != 0)) {

@@ -3,7 +3,7 @@
 
     curl -L -o CACHE/test.jsonl https://huggingface.co/datasets/futo-org/swipe.futo.org/resolve/main/test.jsonl
     python3 -I tools/futo-swipes.py CACHE/test.jsonl OUT.txt N SEED
-    KAPPS_DIR=kapps KAPPS_HOME=TMP KAPPS_LOG=/dev/null BUILD/rossini-host dict-eval OUT.txt
+    CYBERSLATE_DIR=kapps CYBERSLATE_HOME=TMP CYBERSLATE_LOG=/dev/null BUILD/cyberslate-host dict-eval OUT.txt
 
 The dataset (futo-org/swipe.futo.org on Hugging Face, MIT licence, ~1M English QWERTY swipes
 volunteers made on phones) has normalised x/y in the letter area plus timestamps. FUTO's QWERTY

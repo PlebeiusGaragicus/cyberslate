@@ -1,8 +1,8 @@
 /*
  * xfbink.c — the few FBInk calls the kapps toolkit (ui.c) makes, on the Kindle Basic 2024, where
- * our app is an ordinary X window over Amazon's UI. tools/build-rossini.sh compiles ui.c with
+ * our app is an ordinary X window over Amazon's UI. tools/build.sh compiles ui.c with
  * -Dfbink_open=rb_fbink_open (and the rest), so ui.c's calls land here, in one of two ways
- * (ROSSINI_DRAW, read once at start):
+ * (CYBERSLATE_DRAW, read once at start):
  *
  * direct (the default): FBInk (master, which knows Rossini) on /dev/fb0 does the drawing surface
  *   and the refreshes, with the toolkit's own waveforms — DU for keys and typing, A2 for the
@@ -16,13 +16,13 @@
  *   its own choosing (GL16-like for everything: slower typing). A flashing refresh also asks it
  *   for a full flash (lab126_flash fidelity 7 = FULL).
  *
- * The window is named ROSSINI_WINDOW (`L:A_N:application_PC:N…` = an app, full screen, no status
+ * The window is named CYBERSLATE_WINDOW (`L:A_N:application_PC:N…` = an app, full screen, no status
  * bar). This connection selects no events once it is mapped: input comes from a second
  * connection (main.c's input process), because only one client may select button presses.
  * Direct way: the window is made at init but shown (x_show) only once the first screen has loaded
  * its content, so the window manager's show-flash and our first frame arrive together for faster
  * startup; the x11 way shows it at once. x_first_frame: the first refresh is logged with
- * the time since main() (rossini_t0).
+ * the time since main() (cyberslate_t0).
  *
  * x_rename(): Amazon's winmgr bug workaround (x11 way). When the window that set the draw mode is
  * hidden (Amazon's keyboard, DM:KB, after `;n` was typed in the search bar), clientLayerChanged
@@ -32,7 +32,7 @@
  * control client re-applies its params (updateControlWindowName → setWindowSpecificParams),
  * so main.c renames the window (a variant, then the real name) once the keyboard has gone.
  *
- * ROSSINI_NOWINDOW (the sleep screen, `rossini sleepscreen`): the direct way with no window at all: it
+ * CYBERSLATE_NOWINDOW (the sleep screen, `rossini sleepscreen`): the direct way with no window at all: it
  * draws over Amazon's sleep screen, which stays where it is.
  *
  * Dark mode (follows Amazon's UI dark mode). Amazon's dark mode (winmgr's epdcMode
@@ -64,7 +64,7 @@ static char wname[200];
 static unsigned char *mem;
 static int w, h;
 
-double rossini_t0;   /* main()'s now_ms() */
+double cyberslate_t0;   /* main()'s now_ms() */
 static int shown;
 /* the window: made (PAINTED: the x11 way), shown later by x_show */
 static int window_up(int painted) {
@@ -73,7 +73,7 @@ static int window_up(int painted) {
 	flash_atom = x_intern(&xc, "lab126_flash");
 	wm_protocols = x_intern(&xc, "WM_PROTOCOLS"), net_wm_ping = x_intern(&xc, "_NET_WM_PING");
 	xwin = x_new_id(&xc), xgc = x_new_id(&xc);
-	snprintf(wname, sizeof(wname), "%s", env_or("ROSSINI_WINDOW", "L:A_N:application_PC:N_ID:com.kindlehacking.app_O:U"));
+	snprintf(wname, sizeof(wname), "%s", env_or("CYBERSLATE_WINDOW", "L:A_N:application_PC:N_ID:com.kindlehacking.app_O:U"));
 	if (x_create_window(&xc, xwin, w, h, XM_STRUCTURE, painted) < 0 || x_set_name(&xc, xwin, wname) < 0 ||
 	    x_create_gc(&xc, xgc, xwin) < 0) {
 		logm("x11: can't create the window");
@@ -95,7 +95,7 @@ int x_show(void) {
 		if (r < 0) return -1;
 		if (r > 0 && (ev[0] & 0x7f) == XE_MAP) mapped = 1;
 	}
-	logm("x11: %s in %.0f ms (%.0f ms after start)", mapped ? "shown" : "NOT mapped yet", now_ms() - t, now_ms() - rossini_t0);
+	logm("x11: %s in %.0f ms (%.0f ms after start)", mapped ? "shown" : "NOT mapped yet", now_ms() - t, now_ms() - cyberslate_t0);
 	x_select_input(&xc, xwin, 0);
 	x_sync(&xc);
 	return 0;
@@ -109,7 +109,7 @@ void x_rename(void) {   /* see the top: re-apply our draw mode */
 }
 
 int rb_fbink_open(void) {
-	x_direct = strcmp(env_or("ROSSINI_DRAW", "direct"), "x11") != 0;
+	x_direct = strcmp(env_or("CYBERSLATE_DRAW", "direct"), "x11") != 0;
 	return x_direct ? fbink_open() : 0;
 }
 int rb_fbink_close(int fd) {
@@ -121,7 +121,7 @@ int rb_fbink_init(int fd, const FBInkConfig *c) {
 	if (xc.fd >= 0) return x_direct ? fbink_init(fd, c) : 0;
 	if (x_direct) {
 		if (fbink_init(fd, c) < 0) { logm("fbink: init failed"); return -1; }
-		if (getenv("ROSSINI_NOWINDOW")) return 0;   /* (the sleep screen: no window, nothing of X's; sleepscreen.c) */
+		if (getenv("CYBERSLATE_NOWINDOW")) return 0;   /* (the sleep screen: no window, nothing of X's; sleepscreen.c) */
 		return window_up(0);
 	}
 	if (window_up(1) < 0 || x_show() < 0) return -1;
@@ -255,7 +255,7 @@ int rb_panel_inverted(void) {
 	if (fd == -2) fd = open("/dev/fb0", O_RDONLY);
 	return fd >= 0 && fb_dark(fd);
 }
-/* Direct /dev/fb0 dark mode (X11-free mode: ROSSINI_NOWINDOW=1): toggles GRAYSCALE_8BIT_INVERTED (2) vs
+/* Direct /dev/fb0 dark mode (X11-free mode: CYBERSLATE_NOWINDOW=1): toggles GRAYSCALE_8BIT_INVERTED (2) vs
  * GRAYSCALE_8BIT (1) via FBIOPUT_VSCREENINFO without winmgr epdcMode, then requests a full redraw with the
  * corresponding GCK16/GLKW16 or GC16/GL16 waveforms. */
 int rb_dark_get(void) {
@@ -303,7 +303,7 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 		if (!rb_cover_held++) logm("x11: a refresh held back while covered (%u,%u %ux%u), and any more till seen", left, top, ww, hh);
 		return 0;
 	}
-	if (first) first = 0, logm("first frame %.0f ms after start", now_ms() - rossini_t0);
+	if (first) first = 0, logm("first frame %.0f ms after start", now_ms() - cyberslate_t0);
 	if (x_direct) {
 		int dk = fb_dark(fd), r;
 		if (!dk) r = fbink_refresh(fd, top, left, ww, hh, c);

@@ -1,7 +1,7 @@
 /*
- * rossini_duplex.c → rossini/bin/rossini-duplex: Talk's full-duplex voice call with one of ABVStudio's speech models
+ * cyberslate_duplex.c → cyberslate/bin/cyberslate-duplex: Talk's full-duplex voice call with one of ABVStudio's speech models
  * (Haru-4B, PersonaPlex-7B, Moshi: they listen and talk at once, a frame every 133 or 80 ms) over the headset's call
- * audio. Unlike rossini-call's turn-based pipeline, there is no STT/LLM/TTS turn boundary: the mic streams up
+ * audio. Unlike cyberslate-call's turn-based pipeline, there is no STT/LLM/TTS turn boundary: the mic streams up
  * continuously, model audio streams down as generated, and barge-in works natively.
  *
  *   the mic (SCO: mSBC at 16 kHz with a headset that has it, else CVSD; sco_session.c, heard at 16 kHz either way)
@@ -10,7 +10,7 @@
  *   ← each of the model's frames at 16 kHz (the Studio resamples) ← a small buffer against the network's jitter
  *   ← the headset (16 kHz on an mSBC link; halved to 8 kHz on a CVSD one).
  *
- *   rossini-duplex call CONTACT [--engine ID]
+ *   cyberslate-duplex call CONTACT [--engine ID]
  *     (system/call.c's: lines out on stdout, `end` or EOF on stdin ends the call.) CONTACT: a contact's id in the
  *     Studio's Phone (a preset: haru, grandma, pizza …; or one of the person's own). The Studio knows its card, who
  *     answers it best and its voice; --engine (haru, personaplex, moshi) says who answers instead.
@@ -19,7 +19,7 @@
  *          then listening or speaking as the model's words stop and start) · `agent TEXT` (the model's words, a
  *          phrase at a time) · `err TEXT` (a busy line: the Studio's sentence, and a busy tone) · `note TEXT` (for
  *          the log, not the app: how the call's sound went) · `ended`
- *   rossini-duplex probe CONTACT IN.wav OUT.wav [--engine ID] [--seconds N]
+ *   cyberslate-duplex probe CONTACT IN.wav OUT.wav [--engine ID] [--seconds N]
  *     (by hand, no headset: IN.wav, 16 kHz mono 16-bit, sent at a microphone's pace; what comes back kept in OUT.wav.)
  *
  * The buffer (playout.c): the model's sound is played `lead` after it arrives, so the next frame is there when this
@@ -29,7 +29,7 @@
  * silence fills it. What happened is said to the Studio as the call hangs up (its Recents keep it as `playback`:
  * gaps, ms cut / shortened / skipped, the lead, late frames and the longest stall, seconds heard and sent against
  * seconds live, ms filled, the longest send, the round trip) and on stderr.
- * The key: ABVStudio's (voice.env API_KEY, or llm.env's when that is ABVStudio's) in ROSSINI_SECRETS, sent as a header
+ * The key: ABVStudio's (voice.env API_KEY, or llm.env's when that is ABVStudio's) in CYBERSLATE_SECRETS, sent as a header
  * by libcurl: never on a command line, never to the app. The address: voice.env CALLS_URL, else api.abvstudio.net.
  */
 #define _GNU_SOURCE
@@ -159,7 +159,7 @@ static int ws_open(void)   /* 0: the socket is open (the handshake done) */
 	snprintf(auth, sizeof auth, "Authorization: Bearer %s", key);
 	c_setopt(curl, 10002, url);                       /* CURLOPT_URL */
 	c_setopt(curl, 10023, c_slist(NULL, auth));       /* CURLOPT_HTTPHEADER */
-	c_setopt(curl, 10018, "rossini-duplex");          /* CURLOPT_USERAGENT */
+	c_setopt(curl, 10018, "cyberslate-duplex");          /* CURLOPT_USERAGENT */
 	c_setopt(curl, 99, 1L);                           /* CURLOPT_NOSIGNAL */
 	c_setopt(curl, 78, 12L);                          /* CURLOPT_CONNECTTIMEOUT */
 	c_setopt(curl, 141, 2L);                          /* CURLOPT_CONNECT_ONLY: 2, a WebSocket of our own to read and write */
@@ -598,7 +598,7 @@ int main(int argc, char **argv)
 	char addr[18] = "", ask[400], contact[64] = "", engine[24] = "";
 	double seconds = 0;
 	if (argc < 3 || (strcmp(argv[1], "call") && strcmp(argv[1], "probe"))) {
-		note("usage: rossini-duplex call CONTACT [--engine ID] | probe CONTACT IN.wav OUT.wav [--engine ID] [--seconds N]");
+		note("usage: cyberslate-duplex call CONTACT [--engine ID] | probe CONTACT IN.wav OUT.wav [--engine ID] [--seconds N]");
 		return 2;
 	}
 	probe = !strcmp(argv[1], "probe");

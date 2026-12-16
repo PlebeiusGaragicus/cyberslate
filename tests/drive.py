@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/drive.py — the CyberSlate on the Mac (rossini-host) driven by taps, with pictures: the harness the tap tests and
+tests/drive.py — the CyberSlate on the Mac (cyberslate-host) driven by taps, with pictures: the harness the tap tests and
 the guide share.
 
 As a module:
@@ -19,7 +19,7 @@ As a command (the same actions as tools/kdrive.py, which drives a Kindle over SS
 e.g. python3 -I tests/drive.py apps tap 690 44 wait 1 shot /tmp/cc.png
 
 The home: tools/shots-seed (invented data: no one's own). The clock is the real one unless SHOT_NOW is set in the
-environment, as tools/shots-rossini.sh sets it (its faked `date` and Kindle tools aren't here: lipc calls fail
+environment, as tools/shots.sh sets it (its faked `date` and Kindle tools aren't here: lipc calls fail
 quietly, as on any Mac run).
 """
 import os, shutil, subprocess, sys, tempfile, time
@@ -74,8 +74,8 @@ def overlay(home, extra):
             else: shutil.copy(src, dst)
 
 
-def make_kapps_dir(dst, root=ROOT, skip=()):
-    """Build a symlinked KAPPS_DIR tree pointing at the flattened repo layout."""
+def make_cs_dir(dst, root=ROOT, skip=()):
+    """Build a symlinked CYBERSLATE_DIR tree pointing at the flattened repo layout."""
     os.makedirs(dst, exist_ok=True)
     for d in ("py", "pyapps", "vibe", "examples", "bin"):
         p = f"{root}/{d}"
@@ -91,33 +91,33 @@ def make_kapps_dir(dst, root=ROOT, skip=()):
     return dst
 
 
-def kapps_dir(root=ROOT):
-    """Return a reusable symlinked KAPPS_DIR under .build/kapps-dir."""
-    return make_kapps_dir(f"{root}/.build/kapps-dir", root)
+def cs_dir(root=ROOT):
+    """Return a reusable symlinked CYBERSLATE_DIR under .build/cs-dir."""
+    return make_cs_dir(f"{root}/.build/cs-dir", root)
 
 
 class Slate:
     def __init__(self, app, host=None, env=None, seed=None, wait=2.0, world=False):
-        """world=True: everything tools/shots-rossini.sh gives a screen (its `--env`): the faked Kindle tools (Wi-Fi
+        """world=True: everything tools/shots.sh gives a screen (its `--env`): the faked Kindle tools (Wi-Fi
         connected, a battery, no network), the fixed clock (2026-11-12 10:30 Pacific, the seed's today) and the seed's
         file times. For the guide's pictures. Without it: the bare seed and the real clock (the tap tests).
         With world, SEED is a folder laid over that home (overlay: tools/guide-seeds/)."""
-        self.host = host or os.environ.get("ROSSINI_HOST") or f"{ROOT}/.build/rossini/rossini-host"
+        self.host = host or os.environ.get("CYBERSLATE_HOST") or f"{ROOT}/.build/cyberslate/cyberslate-host"
         self.tmp = tempfile.mkdtemp(prefix="slate-")
         self.home = f"{self.tmp}/home"
         if world:
-            r = subprocess.run([f"{ROOT}/tools/shots-rossini.sh", "--env", self.tmp], capture_output=True, text=True,
+            r = subprocess.run([f"{ROOT}/tools/shots.sh", "--env", self.tmp], capture_output=True, text=True,
                                env=dict(os.environ, BUILD_DIR=os.path.dirname(self.host)))
-            if r.returncode != 0: sys.exit(f"drive.py: shots-rossini.sh --env failed: {r.stderr[-300:]}")
+            if r.returncode != 0: sys.exit(f"drive.py: shots.sh --env failed: {r.stderr[-300:]}")
             w = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
-            w.pop("KAPPS_PREVIEW", None)   # (a driven session shows what taps make, not the previews' states)
+            w.pop("CYBERSLATE_PREVIEW", None)   # (a driven session shows what taps make, not the previews' states)
             self.book = w.pop("SEED_BOOK", "")
             os.makedirs(f"{self.home}/logs", exist_ok=True)
             if seed: overlay(self.home, seed)
-            self.fifo, self.log = f"{self.tmp}/in", f"{self.home}/logs/kapps.txt"
+            self.fifo, self.log = f"{self.tmp}/in", f"{self.home}/logs/cyberslate.txt"
             os.mkfifo(self.fifo)
             e = dict(os.environ, **w)
-            e.update(KAPPS_LOG=self.log, KAPPS_INPUT=self.fifo, KAPPS_SHOT_LINES="1")
+            e.update(CYBERSLATE_LOG=self.log, CYBERSLATE_INPUT=self.fifo, CYBERSLATE_SHOT_LINES="1")
             e.update(env or {})
             self.env = e
             self.p = subprocess.Popen([self.host, app], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -126,14 +126,14 @@ class Slate:
             return
         shutil.copytree(seed or f"{ROOT}/tools/shots-seed", self.home)
         os.makedirs(f"{self.home}/logs", exist_ok=True)
-        self.fifo, self.log = f"{self.tmp}/in", f"{self.home}/logs/kapps.txt"
+        self.fifo, self.log = f"{self.tmp}/in", f"{self.home}/logs/cyberslate.txt"
         os.mkfifo(self.fifo)
-        kdir = make_kapps_dir(f"{self.tmp}/kapps")
-        e = dict(os.environ, KAPPS_HOME=self.home, KAPPS_DIR=kdir, ROSSINI_SECRETS=f"{self.tmp}/sec",
-                 KAPPS_BOOKS=f"{self.home}/media/books",
+        kdir = make_cs_dir(f"{self.tmp}/cyberslate")
+        e = dict(os.environ, CYBERSLATE_HOME=self.home, CYBERSLATE_DIR=kdir, CYBERSLATE_SECRETS=f"{self.tmp}/sec",
+                 CYBERSLATE_BOOKS=f"{self.home}/media/books",
                  AUDIOBOOKS_DIR=f"{self.home}/media/audiobooks", PODCASTS_DIR=f"{self.home}/media/podcasts",
-                 KAPPS_STORAGE_TEST="1", KAPPS_LOG=self.log, KAPPS_INPUT=self.fifo, KAPPS_SCREEN="1072x1448@300",
-                 KAPPS_SHOT_LINES="1")
+                 CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=self.log, CYBERSLATE_INPUT=self.fifo, CYBERSLATE_SCREEN="1072x1448@300",
+                 CYBERSLATE_SHOT_LINES="1")
         e.update(env or {})
         self.env = e
         self.p = subprocess.Popen([self.host, app], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

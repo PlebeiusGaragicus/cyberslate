@@ -8,13 +8,13 @@ stood in for:
   the Agent's call about it);
   a voice entry plays with the players' controls (play from a place, pause, 15 s on, the speed); a long recording
   (6 minutes) is transcribed in pieces and joined.
-Usage: python3 -I tests/voice-capture-test.py [BUILD_DIR/rossini-host] [SHOTS_DIR]
+Usage: python3 -I tests/voice-capture-test.py [BUILD_DIR/cyberslate-host] [SHOTS_DIR]
 """
 import http.server, json, os, shutil, struct, sys, tempfile, threading, time
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
@@ -65,8 +65,8 @@ print("done %.1f" % (n / 16000.0), flush=True)
 with open(f"{tmp}/mic", "w") as f: f.write('#!/bin/sh\n[ "$1" = record ] || exit 2\nexec python3 -I "%s/mic.py" "$@"\n' % tmp)
 with open(f"{tmp}/play", "w") as f: f.write('#!/bin/sh\necho ready\nwhile read l; do echo "$l" >> "%s/played"; case "$l" in go*) echo "pos 0 15000";; esac; done\n' % tmp)
 os.chmod(f"{tmp}/mic", 0o755); os.chmod(f"{tmp}/play", 0o755)
-env = {"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": f"{tmp}/mic", "ROSSINI_PLAY_CMD": f"{tmp}/play",
-       "ROSSINI_SECRETS": f"{tmp}/sec", "KAPPS_WIFI_IF": "lo0"}
+env = {"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": f"{tmp}/mic", "CYBERSLATE_PLAY_CMD": f"{tmp}/play",
+       "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"}
 def shot(s, name):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{name}.png")
 
@@ -132,7 +132,7 @@ print("ended", flush=True)
 with open(f"{tmp}/butler", "w") as f: f.write('#!/bin/sh\nexec python3 -I "%s/butler.py" "%s/butler.log" "$@"\n' % (tmp, tmp))
 os.chmod(f"{tmp}/butler", 0o755)
 open(f"{seed}/journal/settings.conf", "w").write("brief=0\n")   # (Agent brief off: Share with Agent at the memo's foot)
-s = drive.Slate("journal", host=host, env=dict(env, ROSSINI_CALL_CMD=f"{tmp}/butler"), seed=seed)
+s = drive.Slate("journal", host=host, env=dict(env, CYBERSLATE_CALL_CMD=f"{tmp}/butler"), seed=seed)
 os.unlink(f"{seed}/journal/settings.conf")
 s.tap(400, 180, 1.5)                    # the newest entry
 s.tap(200, 960, 2.0)                    # Share with Agent

@@ -13,7 +13,7 @@
 
 #include "apps.h"
 #include "icons.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 static struct { int radio, signal_ok; char state[32], signal[16], profiles[8], ssid[96], ip[32]; } w, shown;
 static int busy, have, working;
@@ -131,7 +131,7 @@ static void event(const Ev *e) {
 	if (e->hot == HOT_RADIO && have) {
 		const char *v = w.radio ? "0" : "1";
 		if (netd_active()) {
-			logm("wifi: %s (rossini-netd)", w.radio ? "off" : "on");
+			logm("wifi: %s (cyberslate-netd)", w.radio ? "off" : "on");
 			netd_cmd(w.radio ? "off" : "on", NULL, 0);
 		} else {
 			logm("wifi: wirelessEnable %s", v);

@@ -1,19 +1,19 @@
 /*
- * rossini_noise.c — `rossini-noise`: Pink Noise's sound. A mix of noise_synth.c's sounds made as it plays,
- * then libaudioClient (audiomgrd → Bluetooth headphones), as rossini-play plays a book: a glibc program for the same
+ * cyberslate_noise.c — `cyberslate-noise`: Pink Noise's sound. A mix of noise_synth.c's sounds made as it plays,
+ * then libaudioClient (audiomgrd → Bluetooth headphones), as cyberslate-play plays a book: a glibc program for the same
  * reason. Pink Noise (app_pinknoise.c) starts it with pipes; it dies with the app (PR_SET_PDEATHSIG, EOF on stdin).
  * Lines in, on stdin:
  *   mix ID:LEVEL …   the whole mix (levels 0–100; a sound not named fades out, a new one fades in)
  *   gain F           the volume, 0–1 (smoothed: the sleep timer's fade is steps of it)
- *   play | pause     (a pause holds the stream at once, as rossini-play's)
+ *   play | pause     (a pause holds the stream at once, as cyberslate-play's)
  *   click KIND       a tap's sound (audio_shared.h part 4)
  *   quit
  * Lines out: ready | out 0 | out 1 NAME (the headphones) | button N (theirs) | err -1 MESSAGE.
- * The headphones, their buttons and Bluetooth's idle disconnect: audio_shared.h, as rossini-play and rossini-tts.
+ * The headphones, their buttons and Bluetooth's idle disconnect: audio_shared.h, as cyberslate-play and cyberslate-tts.
  * NOISE_RATE (env): the stream's rate if not 44100 (the sounds are made at 44100 and only the clock changes: a test).
  *
- * Build (tools/build-rossini.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -I rossini/src
- *   rossini_noise.c noise_synth.c -ldl -lpthread -lm. No stdout/stderr data symbols (write() only, as rossini-play).
+ * Build (tools/build.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -I cyberslate/src
+ *   cyberslate_noise.c noise_synth.c -ldl -lpthread -lm. No stdout/stderr data symbols (write() only, as cyberslate-play).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>

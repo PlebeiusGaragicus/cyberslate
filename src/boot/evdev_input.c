@@ -1,21 +1,21 @@
 /*
- * evdev_input.c — Direct Linux evdev touchscreen reader for X11-free mode (ROSSINI_EVDEV=1).
+ * evdev_input.c — Direct Linux evdev touchscreen reader for X11-free mode (CYBERSLATE_EVDEV=1).
  *
  * Reads Multi-Touch Protocol B events (ABS_MT_SLOT, ABS_MT_TRACKING_ID, ABS_MT_POSITION_X/Y) — with single-touch
  * (BTN_TOUCH, ABS_X/Y) fallback — directly from /dev/input/event* (auto-detected pt_mt / cyttsp / goodix, or
- * ROSSINI_TOUCH) and writes the toolkit's exact FIFO line protocol:
+ * CYBERSLATE_TOUCH) and writes the toolkit's exact FIFO line protocol:
  *   CS down|move|up X Y RX RY EV_MS
  *
- * This replaces shell.c's X11 input_main when running directly on /dev/fb0 (ROSSINI_NOWINDOW=1) without Xorg,
+ * This replaces shell.c's X11 input_main when running directly on /dev/fb0 (CYBERSLATE_NOWINDOW=1) without Xorg,
  * awesome, or winmgr. Primary-finger tracking locks onto the first finger down and ignores secondary fingers until
  * all fingers lift, preventing mid-gesture coordinate jumps or phantom taps on multi-finger release.
  *
  * Env:
- *   ROSSINI_TOUCH          input device or test FIFO path (default: auto-detect pt_mt / cyttsp / goodix)
- *   ROSSINI_TOUCH_MAX      optional "MAX_X"x"MAX_Y" override when reading a synthetic FIFO without EVIOCGABS
- *   ROSSINI_TOUCH_ROT_BASE base fb0 rotation (auto-detected via accelerometer on devices that have one)
- *   ROSSINI_TOUCH_ROT      optional fixed relative rotation 0..3 (for testing)
- *   ROSSINI_EVDEV_GRAB     "1" to issue EVIOCGRAB (useful when testing alongside X; off by default when X is stopped)
+ *   CYBERSLATE_TOUCH          input device or test FIFO path (default: auto-detect pt_mt / cyttsp / goodix)
+ *   CYBERSLATE_TOUCH_MAX      optional "MAX_X"x"MAX_Y" override when reading a synthetic FIFO without EVIOCGABS
+ *   CYBERSLATE_TOUCH_ROT_BASE base fb0 rotation (auto-detected via accelerometer on devices that have one)
+ *   CYBERSLATE_TOUCH_ROT      optional fixed relative rotation 0..3 (for testing)
+ *   CYBERSLATE_EVDEV_GRAB     "1" to issue EVIOCGRAB (useful when testing alongside X; off by default when X is stopped)
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -168,7 +168,7 @@ static void map_init(TouchMap *m, int dev_fd, int scr_w, int scr_h) {
 	(void)dev_fd;
 #endif
 
-	const char *ov = getenv("ROSSINI_TOUCH_MAX");
+	const char *ov = getenv("CYBERSLATE_TOUCH_MAX");
 	if (ov && *ov) {
 		int mx = 0, my = 0;
 		if (sscanf(ov, "%dx%d", &mx, &my) == 2 && mx > 0 && my > 0) {
@@ -179,11 +179,11 @@ static void map_init(TouchMap *m, int dev_fd, int scr_w, int scr_h) {
 		}
 	}
 
-	const char *rf = getenv("ROSSINI_TOUCH_ROT");
+	const char *rf = getenv("CYBERSLATE_TOUCH_ROT");
 	if (rf && *rf) {
 		m->rot_fixed = ((atoi(rf) % 4) + 4) % 4;
 	} else {
-		const char *rb = getenv("ROSSINI_TOUCH_ROT_BASE");
+		const char *rb = getenv("CYBERSLATE_TOUCH_ROT_BASE");
 		m->rot_base = rb && *rb ? atoi(rb) : (dev_input("", "bma2x2 accel", NULL) ? 0 : -1);
 	}
 	map_turn_now(m);
@@ -335,9 +335,9 @@ void evdev_input_main(const char *fifo_path, int scr_w, int scr_h, pid_t parent_
 		_exit(1);
 	}
 
-	const char *dev = dev_input("ROSSINI_TOUCH", "pt_mt cyttsp goodix", "/dev/input/event1");
-	int want_grab = !strcmp(env_or("ROSSINI_EVDEV_GRAB", "0"), "1");
-	int eof_exit = !strcmp(env_or("ROSSINI_EVDEV_EOF_EXIT", "0"), "1");
+	const char *dev = dev_input("CYBERSLATE_TOUCH", "pt_mt cyttsp goodix", "/dev/input/event1");
+	int want_grab = !strcmp(env_or("CYBERSLATE_EVDEV_GRAB", "0"), "1");
+	int eof_exit = !strcmp(env_or("CYBERSLATE_EVDEV_EOF_EXIT", "0"), "1");
 
 	for (;;) {
 		if (parent_pid > 0 && getppid() != parent_pid) break;

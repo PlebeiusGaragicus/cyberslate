@@ -7,7 +7,7 @@
  *
  * DATA_DIR (/var/local/whitenoise-kit): MDK's data, and secrets/: our secret store (MarmotSecretStore callbacks),
  * one 0600 file per account holding its secret key in hex, and a label → account index.
- * RUN_DIR (/var/run/wnkit, RAM, root only) is the screen's side (rossini/src/apps/messages/app_whitenoise.c):
+ * RUN_DIR (/var/run/wnkit, RAM, root only) is the screen's side (cyberslate/src/apps/messages/app_whitenoise.c):
  *   cmd       a FIFO, one command per line (fields split on single spaces; TEXT is the rest of the line, "\n" in it
  *             means a newline):
  *               login NSEC NAME   import this nsec (the scribble's key; never written to disk by us) and publish a

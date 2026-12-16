@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """
-tests/powerd-test.py — comprehensive unit & integration tests for rossini-powerd
-(src/helpers/rossini_powerd.c, Phase 2.2) against mock sysfs, evdev, uevent, RTC,
+tests/powerd-test.py — comprehensive unit & integration tests for cyberslate-powerd
+(src/helpers/cyberslate_powerd.c, Phase 2.2) against mock sysfs, evdev, uevent, RTC,
 frontlight, and /sys/power/state fixtures on the host.
 
-Usage: python3 -I tests/powerd-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/powerd-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, select, shutil, socket, struct, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# check.sh passes BUILD_DIR/rossini-host as argv[1]; locate sibling rossini-powerd-host
-if len(sys.argv) > 1 and os.path.basename(sys.argv[1]).startswith("rossini-host"):
-    POWERD = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "rossini-powerd-host")
+# check.sh passes BUILD_DIR/cyberslate-host as argv[1]; locate sibling cyberslate-powerd-host
+if len(sys.argv) > 1 and os.path.basename(sys.argv[1]).startswith("cyberslate-host"):
+    POWERD = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "cyberslate-powerd-host")
 elif len(sys.argv) > 1:
     POWERD = sys.argv[1]
 else:
-    POWERD = os.path.join(ROOT, ".build/rossini/rossini-powerd-host")
+    POWERD = os.path.join(ROOT, ".build/cyberslate/cyberslate-powerd-host")
 
 EV_KEY, KEY_POWER = 0x01, 116
 ok = []
@@ -76,24 +76,24 @@ class MockPowerd:
 
         env = dict(
             os.environ,
-            ROSSINI_POWERD_SOCK=self.sock_path,
-            ROSSINI_POWERD_PWRKEY=self.key_fifo,
-            ROSSINI_POWERD_UEVENT_PIPE=self.uev_fifo,
-            ROSSINI_POWERD_FL_SYSFS=self.fl_file,
-            ROSSINI_POWERD_BAT_DIR=self.bat_dir,
-            ROSSINI_POWERD_AC_ONLINE=self.ac_file,
-            ROSSINI_POWERD_HALL_FILE=self.hall_file,
-            ROSSINI_POWERD_RTC_DIR=self.rtc_dir,
-            ROSSINI_POWERD_POWER_STATE=self.state_file,
-            ROSSINI_POWERD_COVER_CONF=self.cover_conf,
-            ROSSINI_POWERD_SLEEP_HOOK=f"echo sleep-hook >> {self.hooks_log}",
-            ROSSINI_POWERD_CRIT_HOOK=f"echo crit-hook >> {self.hooks_log}",
-            ROSSINI_POWERD_POWEROFF_CMD=f"echo poweroff >> {self.hooks_log}",
-            ROSSINI_POWERD_POLL_MS="120",
-            ROSSINI_POWERD_HOLD_MS="280",
-            ROSSINI_POWERD_SUSPEND_DELAY_MS="220",
-            ROSSINI_POWERD_RTS_GRACE_MS="80",
-            ROSSINI_POWERD_NO_NETLINK="1",
+            CYBERSLATE_POWERD_SOCK=self.sock_path,
+            CYBERSLATE_POWERD_PWRKEY=self.key_fifo,
+            CYBERSLATE_POWERD_UEVENT_PIPE=self.uev_fifo,
+            CYBERSLATE_POWERD_FL_SYSFS=self.fl_file,
+            CYBERSLATE_POWERD_BAT_DIR=self.bat_dir,
+            CYBERSLATE_POWERD_AC_ONLINE=self.ac_file,
+            CYBERSLATE_POWERD_HALL_FILE=self.hall_file,
+            CYBERSLATE_POWERD_RTC_DIR=self.rtc_dir,
+            CYBERSLATE_POWERD_POWER_STATE=self.state_file,
+            CYBERSLATE_POWERD_COVER_CONF=self.cover_conf,
+            CYBERSLATE_POWERD_SLEEP_HOOK=f"echo sleep-hook >> {self.hooks_log}",
+            CYBERSLATE_POWERD_CRIT_HOOK=f"echo crit-hook >> {self.hooks_log}",
+            CYBERSLATE_POWERD_POWEROFF_CMD=f"echo poweroff >> {self.hooks_log}",
+            CYBERSLATE_POWERD_POLL_MS="120",
+            CYBERSLATE_POWERD_HOLD_MS="280",
+            CYBERSLATE_POWERD_SUSPEND_DELAY_MS="220",
+            CYBERSLATE_POWERD_RTS_GRACE_MS="80",
+            CYBERSLATE_POWERD_NO_NETLINK="1",
         )
         if extra_env:
             env.update(extra_env)
@@ -209,7 +209,7 @@ try:
     check("1b. initial status reports active, level 12 (raw 170), battery 85% 3920mV, cover open",
           "state=active" in st and "light=12 raw=170 max=24" in st
           and "bat=85 mv=3920 ma=-45 chg=0 status=Discharging cover=open" in st, st)
-    cli_env = dict(os.environ, ROSSINI_POWERD_SOCK=d.sock_path)
+    cli_env = dict(os.environ, CYBERSLATE_POWERD_SOCK=d.sock_path)
     r_st = subprocess.run([POWERD, "--cmd", "state"], env=cli_env, capture_output=True, text=True)
     r_lg = subprocess.run([POWERD, "--cmd", "light", "get"], env=cli_env, capture_output=True, text=True)
     check("1c. --cmd CLI returns state and light get over UNIX socket",
@@ -399,7 +399,7 @@ try:
 
     # 7b3-5. The battery watch: with no client wake asked, a suspend on the battery still arms the RTC; that wake tells
     #        nobody, reads the gauge twice (a critical battery shuts down) and suspends again; a press meanwhile wakes
-    dw = MockPowerd(extra_env={"ROSSINI_POWERD_BATT_WATCH_S": "1"})
+    dw = MockPowerd(extra_env={"CYBERSLATE_POWERD_BATT_WATCH_S": "1"})
     try:
         os.mkfifo(dw.state_file)
         alarm = os.path.join(dw.rtc_dir, "wakealarm")
@@ -446,11 +446,11 @@ try:
         except (NameError, OSError):
             pass
 
-    # 7c-d. Dedicated low-poll daemon: ROSSINI_POWERD_INIT_LIGHT + charger plug during suspend stays in screenSaver
-    dc = MockPowerd(extra_env={"ROSSINI_POWERD_POLL_MS": "30000", "ROSSINI_POWERD_INIT_LIGHT": "15"}, init_fl="0\n")
+    # 7c-d. Dedicated low-poll daemon: CYBERSLATE_POWERD_INIT_LIGHT + charger plug during suspend stays in screenSaver
+    dc = MockPowerd(extra_env={"CYBERSLATE_POWERD_POLL_MS": "30000", "CYBERSLATE_POWERD_INIT_LIGHT": "15"}, init_fl="0\n")
     try:
         st_il = dc.cmd("status")
-        check("7c. ROSSINI_POWERD_INIT_LIGHT restores level 15 (raw 302) when initial raw brightness is 0",
+        check("7c. CYBERSLATE_POWERD_INIT_LIGHT restores level 15 (raw 302) when initial raw brightness is 0",
               "light=15 raw=302" in st_il and rfile(dc.fl_file) == "302", f"st={st_il} fl={rfile(dc.fl_file)}")
         e_chg = len(dc.events)
         dc.cmd("sleep")
@@ -507,9 +507,9 @@ try:
 finally:
     d.close()
 
-# ---- 9. Live end-to-end integration: rossini-host (ROSSINI_EVDEV=1) <-> rossini-powerd-host ----
-ROSSINI_HOST = sys.argv[1] if len(sys.argv) > 1 and os.path.basename(sys.argv[1]).startswith("rossini-host") else os.path.join(ROOT, ".build/rossini/rossini-host")
-if os.path.exists(ROSSINI_HOST):
+# ---- 9. Live end-to-end integration: cyberslate-host (CYBERSLATE_EVDEV=1) <-> cyberslate-powerd-host ----
+CYBERSLATE_HOST = sys.argv[1] if len(sys.argv) > 1 and os.path.basename(sys.argv[1]).startswith("cyberslate-host") else os.path.join(ROOT, ".build/cyberslate/cyberslate-host")
+if os.path.exists(CYBERSLATE_HOST):
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     import drive
     d2 = MockPowerd()
@@ -524,20 +524,20 @@ if os.path.exists(ROSSINI_HOST):
         wfile(os.path.join(home, "config/startup.conf"), "start=apps\ncover=on\n")
         touch_fifo = os.path.join(app_tmp, "touch.ev")
         os.mkfifo(touch_fifo)
-        log = os.path.join(home, "logs/kapps.txt")
+        log = os.path.join(home, "logs/cyberslate.txt")
         env = dict(
             os.environ,
-            KAPPS_HOME=home,
-            KAPPS_DIR=drive.kapps_dir(ROOT),
-            ROSSINI_SECRETS=os.path.join(app_tmp, "sec"),
-            KAPPS_STORAGE_TEST="1",
-            KAPPS_LOG=log,
-            KAPPS_SCREEN="1072x1448@300",
-            ROSSINI_EVDEV="1",
-            ROSSINI_TOUCH=touch_fifo,
-            ROSSINI_POWERD_SOCK=d2.sock_path,
+            CYBERSLATE_HOME=home,
+            CYBERSLATE_DIR=drive.cs_dir(ROOT),
+            CYBERSLATE_SECRETS=os.path.join(app_tmp, "sec"),
+            CYBERSLATE_STORAGE_TEST="1",
+            CYBERSLATE_LOG=log,
+            CYBERSLATE_SCREEN="1072x1448@300",
+            CYBERSLATE_EVDEV="1",
+            CYBERSLATE_TOUCH=touch_fifo,
+            CYBERSLATE_POWERD_SOCK=d2.sock_path,
         )
-        ap = subprocess.Popen([ROSSINI_HOST, "apps"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ap = subprocess.Popen([CYBERSLATE_HOST, "apps"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         tfd = os.open(touch_fifo, os.O_WRONLY)
 
         def logtext():
@@ -562,31 +562,31 @@ if os.path.exists(ROSSINI_HOST):
             os.write(tfd, b"".join(struct.pack("<IIHHi", 20, 60000, t, c, v) for t, c, v in evs2))
             time.sleep(wait_s)
 
-        ready = wait_log("power button: ours (prog_powerkey has its taps) (rossini-powerd)", secs=5.0)
-        check("9a. Live rossini-host connects to rossini-powerd and acquires hold powerkey",
+        ready = wait_log("power button: ours (prog_powerkey has its taps) (cyberslate-powerd)", secs=5.0)
+        check("9a. Live cyberslate-host connects to cyberslate-powerd and acquires hold powerkey",
               ready and "powerkey" in d2.cmd("holds"), f"holds={d2.cmd('holds')} log={logtext()[-300:]}")
 
         # Open Control Center and tap Sun (full brightness) button (right side of light row: x=698, y=64)
         ev_tap(680, 44, wait_s=0.7)
         ev_tap(698, 64, wait_s=0.6)
-        check("9b. Control Center Sun button writes max brightness level 24 (raw 2047) directly via rossini-powerd",
+        check("9b. Control Center Sun button writes max brightness level 24 (raw 2047) directly via cyberslate-powerd",
               rfile(d2.fl_file) == "2047", f"fl={rfile(d2.fl_file)} st={d2.cmd('status')}")
         ev_tap(379, 800, wait_s=0.5)  # close Control Center
 
-        # Hardware power button press via rossini-powerd opens CyberSlate Power Menu!
+        # Hardware power button press via cyberslate-powerd opens CyberSlate Power Menu!
         n0 = len(logtext())
         d2.send_key(1); time.sleep(0.05); d2.send_key(0)
-        check("9c. Hardware KEY_POWER on rossini-powerd opens rossini-host Power Menu",
+        check("9c. Hardware KEY_POWER on cyberslate-powerd opens cyberslate-host Power Menu",
               wait_log("power button: the menu", secs=3.0, start=n0), logtext()[n0:][-300:])
 
-        # Tap Sleep in Power Menu (386, 912) -> rossini-powerd enters screenSaver + light 0, then cover open wakes back!
+        # Tap Sleep in Power Menu (386, 912) -> cyberslate-powerd enters screenSaver + light 0, then cover open wakes back!
         n1 = len(logtext())
         ev_tap(386, 912, wait_s=0.8)
         slept_ok = "state=screenSaver" in d2.cmd("status") and rfile(d2.fl_file) == "0" and wait_log("power 1: staying", secs=2.5, start=n1)
         wfile(d2.hall_file, "1\n"); d2.send_uevent("HALLSENSOR=closed"); time.sleep(0.1)
         wfile(d2.hall_file, "0\n"); d2.send_uevent("HALLSENSOR=opened")
         woke_ok = wait_log("power 0: awake", secs=3.0, start=n1) and "state=active" in d2.cmd("status") and rfile(d2.fl_file) == "2047"
-        check("9d. Power Menu Sleep -> rossini-powerd sleep (light 0) -> cover open wakes rossini-host & restores light 2047",
+        check("9d. Power Menu Sleep -> cyberslate-powerd sleep (light 0) -> cover open wakes cyberslate-host & restores light 2047",
               slept_ok and woke_ok, f"slept={slept_ok} woke={woke_ok} st={d2.cmd('status')} fl={rfile(d2.fl_file)}")
 
         os.close(tfd)

@@ -1,8 +1,8 @@
 #!/bin/sh
-# rossini/migrations/009-assistant.sh — give pyapps/assistant its Studio-only local grant
+# cyberslate/migrations/009-assistant.sh — give pyapps/assistant its Studio-only local grant
 # (reads=calendar, local=1) and copy the Radicale CalDAV login so it can maintain its own
 # assistant-cal and assistant-todo collections without touching the user's personal calendar/todo.
-S=${ROSSINI_SECRETS:-/var/local/rossini}
+S=${CYBERSLATE_SECRETS:-/var/local/cyberslate}
 [ -d "$S" ] || { echo "no secrets folder: no assistant grant written"; exit 0; }
 mkdir -p "$S/grants" "$S/pyapps/assistant" || exit 1
 

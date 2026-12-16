@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make-dict.py — build rossini/dict/en.txt, the keyboard's English word list with frequencies.
+"""make-dict.py — build cyberslate/dict/en.txt, the keyboard's English word list with frequencies.
 
     PY=<python with wordfreq>; $PY -I tools/make-dict.py CACHE_DIR
     (make the venv in the scratchpad: python3 -m venv V; V/bin/pip install wordfreq)
@@ -21,7 +21,7 @@ lower case. A word without data gets FLOOR.
 
 Output: one "word<TAB>frequency" per line, most frequent first; the frequency is per 100
 million words, at least 1. Case: as SCOWL spells it ("I", "Monday", "don't").
-Licences: rossini/dict/LICENSE.txt (SCOWL's notice; the file as a whole is CC BY-SA 4.0).
+Licences: cyberslate/dict/LICENSE.txt (SCOWL's notice; the file as a whole is CC BY-SA 4.0).
 (wordfreq reflects modern usage; Project Gutenberg books skew too old.)
 """
 import hashlib, os, re, sys, tarfile, urllib.request
@@ -94,7 +94,7 @@ def main():
     words = {w for w in words if "'" in w or w.lower() not in apostrophes or pm(w) * 2 >= pm(apostrophes[w.lower()])}
     out = sorted(((max(1, round(max(pm(w), FLOOR) * 100)), w) for w in words), key=lambda x: (-x[0], x[1]))
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    dst = os.path.join(root, "rossini", "dict", "en.txt")
+    dst = os.path.join(root, "device", "dict", "en.txt")
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     with open(dst, "w") as f:
         for n, w in out:

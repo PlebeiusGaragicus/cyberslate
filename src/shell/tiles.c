@@ -5,7 +5,7 @@
 #include <math.h>
 
 #include "icons.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 /* (the 0–100 grid the ₿ outline is traced on: app_apps.c has the same for its own icons) */
 static double gs_, gx_, gy_;

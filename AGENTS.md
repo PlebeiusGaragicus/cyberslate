@@ -12,27 +12,27 @@ If the user cloned this repository to install CyberSlate on their jailbroken Kin
 
 ## Hard Safety & UX Rules
 
-- **Guaranteed way back to stock Kindle UI:** With Start up › Apps, CyberSlate is an X window over Amazon's UI. With Start up › CyberSlate only (`device/startup.sh`), Amazon's UI and daemons are held back at boot and ours run (`docs/rossini-own-stack.md`): its boot-once failsafe, the `KINDLE` file and the guard are the way back, and no change may weaken them. Never `stop lab126_gui` any other way.
-- **Bluetooth pairs only when asked:** `rossini-btd` makes a link key, and takes a link from a device it doesn't know, only for the address a `pair` / `connect` command named (`pair_allowed`). Nothing is confirmed automatically.
+- **Guaranteed way back to stock Kindle UI:** With Start up › Apps, CyberSlate is an X window over Amazon's UI. With Start up › CyberSlate only (`device/startup.sh`), Amazon's UI and daemons are held back at boot and ours run (`docs/own-stack.md`): its boot-once failsafe, the `KINDLE` file and the guard are the way back, and no change may weaken them. Never `stop lab126_gui` any other way.
+- **Bluetooth pairs only when asked:** `cyberslate-btd` makes a link key, and takes a link from a device it doesn't know, only for the address a `pair` / `connect` command named (`pair_allowed`). Nothing is confirmed automatically.
 - **Read-only rootfs:** Writes to `/` (`mntroot rw`, `/etc/upstart/…`) only for user-requested features (`autostart.sh`), always reversible.
 - **No single-tap delete anywhere:** Every destructive delete/reset opens a popup confirmation card in the opposite vertical half from the trigger tap (never a second tap in the same spot):
   - C apps: `ui_confirm()` (`src/toolkit/ui.h`, `.blur = 1`)
   - Python apps: `kit.Confirm.ask()` + `kit.trash_button()` (`py/kit.py`)
 - **Tap highlight matches drawn button shape:** Use `hot_shape()` whenever a touch rect exceeds the drawn border.
-- **Glibc helpers (`src/daemons/`, `src/audio/`, `src/sidecars/`):** Target `arm-linux-gnueabihf.2.20` and must never import stdio data symbols (`stdout`, `stderr`, `stdin`) — `tools/build-rossini.sh` enforces this with `strings`.
+- **Glibc helpers (`src/daemons/`, `src/audio/`, `src/sidecars/`):** Target `arm-linux-gnueabihf.2.20` and must never import stdio data symbols (`stdout`, `stderr`, `stdin`) — `tools/build.sh` enforces this with `strings`.
 - **Zero compiler warnings** on both `--host` and ARM builds.
 - **Target BusyBox `ash`** (not bash) for all scripts in `device/`. Validate with `sh -n`.
-- **Never touch `/mnt/us/rossini/vibe/` user apps on deploy:** `tools/deploy-rossini.sh` never deletes on-device vibe-coded apps or overwrites user-modified files tracked in `.shipped`.
+- **Never touch `/mnt/us/cyberslate/vibe/` user apps on deploy:** `tools/deploy.sh` never deletes on-device vibe-coded apps or overwrites user-modified files tracked in `.shipped`.
 
 ## Build, Test & Guide Loop
 
-- **Host preview build:** `tools/build-rossini.sh --host .build/rossini` → `.build/rossini/rossini-host`
+- **Host preview build:** `tools/build.sh --host .build/cyberslate` → `.build/cyberslate/cyberslate-host`
 - **Quick check (build + `sh -n` + 152 screenshots):** `tools/check.sh --quick`
 - **Full check (+ all tap tests):** `tools/check.sh`
-- **Kindle ARM cross-compile:** `tools/build-rossini.sh .build/rossini` → `bin/rossini` + glibc helpers
+- **Kindle ARM cross-compile:** `tools/build.sh .build/cyberslate` → `bin/cyberslate` + glibc helpers
 - **BT headset-mic kernel module (Basic 2024, Docker):** `tools/build-kmod.sh` → `bin/rossini_sco.ko` (fetches `/proc/config.gz` + stock `.ko` CRCs over SSH)
 - **SSH server binaries (from source):** `tools/build-sshd.sh .build/sshd` → `bin/sshd/{dropbearmulti,kmdns,pwrkey}`
-- **Deploy to Kindle:** `tools/deploy-rossini.sh [--no-build] [--dry] [HOST]`
+- **Deploy to Kindle:** `tools/deploy.sh [--no-build] [--dry] [HOST]`
 - **Commit at phase completion:** Once a phase or milestone is finished and verified (tests + `tools/check.sh` green, zero warnings), commit cleanly to `main` without waiting to be asked.
 - **User guide & showcase site (release-only):**
   - **Skip updating `docs/guide/` and regenerating screenshots during normal UI/feature changes.**

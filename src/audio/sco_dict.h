@@ -1,6 +1,6 @@
 /*
- * sco_dict.h — live 16 kHz dictation WAV recorder and SCO TX beep synthesis, shared by rossini-call and
- * rossini-duplex so keyboard dictation can borrow an already-open SCO call link without tearing down Bluetooth audio.
+ * sco_dict.h — live 16 kHz dictation WAV recorder and SCO TX beep synthesis, shared by cyberslate-call and
+ * cyberslate-duplex so keyboard dictation can borrow an already-open SCO call link without tearing down Bluetooth audio.
  */
 #ifndef SCO_DICT_H
 #define SCO_DICT_H

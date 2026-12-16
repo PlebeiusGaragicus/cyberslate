@@ -8,8 +8,8 @@
  *   httpd_loop(s, serve, port, idle_s);      until a signal or httpd_done; then the hole closed
  *   in SERVE(fd): HttpReq q; if (httpd_read(fd, &q, max_body) == 0) …q.method, q.path, q.query, q.body…
  */
-#ifndef KAPPS_HTTPD_H
-#define KAPPS_HTTPD_H
+#ifndef CYBERSLATE_HTTPD_H
+#define CYBERSLATE_HTTPD_H
 #include <signal.h>
 #include <stddef.h>
 

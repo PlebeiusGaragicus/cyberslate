@@ -2,7 +2,7 @@
  * transcript.c — audio transcription manager using ABVStudio (supports both remote episode URLs and sideloaded local
  * audiobook files), powering the players' AI button and the Agent's Listening context.
  *
- * A recording's transcript lives in the cache as the Agent's other texts do: KAPPS_HOME/cache/books/listen-HASH/
+ * A recording's transcript lives in the cache as the Agent's other texts do: CYBERSLATE_HOME/cache/books/listen-HASH/
  *   meta            title=, author=, kind=transcript, app= (podcasts | audiobooks), key=, url= (fallback address
  *                   used only when the local file isn't on disk), seconds= (the whole), words= (once made)
  *   files           "BOOK_SECONDS TAB PATH" a line: the files and where each starts in the whole
@@ -21,7 +21,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define PARA_S 45.0   /* a paragraph of the transcript: about this long */
 void (*transcript_changed)(const char *dir);
@@ -31,9 +31,9 @@ static pid_t run_pid;
 void transcript_dir_of(const char *key, char *dir, size_t n) {
 	uint64_t h = 1469598103934665603ULL;
 	for (const char *c = key; *c; c++) h = (h ^ (unsigned char)*c) * 1099511628211ULL;
-	snprintf(dir, n, "%s/cache", kapps_home), mkdir(dir, 0755);
-	snprintf(dir, n, "%s/cache/books", kapps_home), mkdir(dir, 0755);
-	snprintf(dir, n, "%s/cache/books/listen-%016llx", kapps_home, (unsigned long long)h);
+	snprintf(dir, n, "%s/cache", cs_home), mkdir(dir, 0755);
+	snprintf(dir, n, "%s/cache/books", cs_home), mkdir(dir, 0755);
+	snprintf(dir, n, "%s/cache/books/listen-%016llx", cs_home, (unsigned long long)h);
 }
 static void clean(char *o, size_t n, const char *s) {   /* one line, no tabs */
 	snprintf(o, n, "%s", s ? s : "");
@@ -169,13 +169,13 @@ int transcript_start(const char *dir) {
 	snprintf(p, sizeof(p), "%s/status", dir);
 	write_file(p, "waiting\n");
 	char cmd[1800], qs[900], qd[900];
-	snprintf(p, sizeof(p), "%s/transcribe.sh", kapps_dir);
+	snprintf(p, sizeof(p), "%s/transcribe.sh", cs_dir);
 	sh_quote(qs, sizeof(qs), p), sh_quote(qd, sizeof(qd), dir);
 	snprintf(cmd, sizeof(cmd), "exec sh %s %s 2>&1", qs, qd);
-	setenv("ROSSINI_TR_KEY", key, 1), setenv("ROSSINI_TR_BASE", base, 1);   /* (the child's environment: not a command line) */
+	setenv("CYBERSLATE_TR_KEY", key, 1), setenv("CYBERSLATE_TR_BASE", base, 1);   /* (the child's environment: not a command line) */
 	char *ctx = strdup(dir);
 	pid_t pid = spawn(cmd, done, ctx);
-	unsetenv("ROSSINI_TR_KEY"), unsetenv("ROSSINI_TR_BASE");
+	unsetenv("CYBERSLATE_TR_KEY"), unsetenv("CYBERSLATE_TR_BASE");
 	memset(key, 0, sizeof(key));
 	if (pid <= 0) { free(ctx); write_file(p, "failed it didn't start\n"); return TR_START_FAILED; }
 	snprintf(running, sizeof(running), "%s", dir), run_pid = pid;

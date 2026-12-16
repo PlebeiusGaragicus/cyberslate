@@ -77,7 +77,7 @@ static char shown_status[300];
 /* ---- paths and files ------------------------------------------------------------------------------ */
 void ag_paths(void) {
 	char d[600];
-	snprintf(d, sizeof(d), "%s/chats", kapps_home);
+	snprintf(d, sizeof(d), "%s/chats", cs_home);
 	mkdir(d, 0755);
 	snprintf(ag_conv, sizeof(ag_conv), "%s/current.jsonl", d);
 	if (cur_stream[0]) snprintf(stream, sizeof(stream), "%s", cur_stream);
@@ -129,7 +129,7 @@ static int online(void) { return !agent_online || agent_online(); }
 /* the draft (takes S; NULL or "" = none), on disk as well */
 static void set_draft(char *s) {
 	char p[640];
-	snprintf(p, sizeof(p), "%s/chats/draft.txt", kapps_home);
+	snprintf(p, sizeof(p), "%s/chats/draft.txt", cs_home);
 	free(draft);
 	draft = s && *s ? s : (free(s), NULL);
 	if (draft) write_file(p, draft);
@@ -228,7 +228,7 @@ static void archive_name(char *to, size_t n) {
 	time_t t = stat(ag_conv, &st) == 0 && st.st_mtime > 1700000000 ? st.st_mtime : time(NULL);
 	do {
 		strftime(stamp, sizeof(stamp), "%Y-%m-%d-%H%M%S", localtime(&t));
-		snprintf(to, n, "%s/chats/%s.jsonl", kapps_home, stamp);
+		snprintf(to, n, "%s/chats/%s.jsonl", cs_home, stamp);
 		t++;
 	} while (exists(to));
 }
@@ -253,7 +253,7 @@ void ag_voice_path(const char *jsonl, char *out, size_t n) {
 void agent_voice_save(char *name, size_t nn, const char *const *text, const int *agent, int n) {
 	char d[600], p[700], m[720];
 	ag_paths();
-	snprintf(d, sizeof(d), "%s/chats", kapps_home);
+	snprintf(d, sizeof(d), "%s/chats", cs_home);
 	if (!name[0]) {
 		char stamp[32];
 		time_t t = time(NULL);
@@ -367,7 +367,7 @@ void ag_archive_chat(void) {   /* the conversation, filed away (with its book); 
 static int restore_chat_for(const char *dir) {
 	if (ag_fsize(ag_conv) > 0) return 0;   /* (filing it away failed: never overwrite the conversation) */
 	char d[600], best[64] = "";
-	snprintf(d, sizeof(d), "%s/chats", kapps_home);
+	snprintf(d, sizeof(d), "%s/chats", cs_home);
 	DIR *dd = opendir(d);
 	struct dirent *de;
 	size_t dl = strlen(dir);
@@ -872,7 +872,7 @@ static const Starter BOOK_STARTERS[] = {
 	{"Themes", "What are the main themes so far?"},
 	{NULL, NULL},
 };
-/* skills loaded from KAPPS_DIR/skills (llm.c), exposed as "/NAME " starter entries */
+/* skills loaded from CYBERSLATE_DIR/skills (llm.c), exposed as "/NAME " starter entries */
 static Skill *skills;
 static int nskills = -1;
 static Starter SKILL_STARTERS[17];
@@ -965,7 +965,7 @@ static void draw_empty(double top, double bot) {
 		double y = top + (bot - top) * 0.22;
 		text_box(SEMI, 14, MARGIN, y, DW - 2 * MARGIN, 50, CENTRE, BLACK, "Not set up yet");
 		text_wrap(SANS, 10, MARGIN + 50, y + 64, DW - 2 * MARGIN - 100, 0, 0, CENTRE, DARK,
-			  "Put LLM_URL, API_KEY and MODEL in /var/local/rossini/llm.env over SSH (or drop llm.env in rossini/config/ over USB: it moves there).");
+			  "Put LLM_URL, API_KEY and MODEL in /var/local/cyberslate/llm.env over SSH (or drop llm.env in cyberslate/config/ over USB: it moves there).");
 		return;
 	}
 	/* While the on-screen keyboard is open, lightly blur the option controls and suppress their hotspots so taps in
@@ -1249,7 +1249,7 @@ static long book_tokens(void) {
 	if (strcmp(sized, book_dir)) {
 		snprintf(sized, sizeof(sized), "%s", book_dir);
 		tokens = -1;
-		Book *b = book_dir[0] && !is_paper ? book_load(book_dir, kapps_home) : NULL;
+		Book *b = book_dir[0] && !is_paper ? book_load(book_dir, cs_home) : NULL;
 		if (b) tokens = llm_book_tokens(b), book_free(b);
 	}
 	return tokens;
@@ -1606,7 +1606,7 @@ static void send_message(void) {
 		ag_set_of(cur_link, sl, sizeof(sl));
 		if (read_file(set_file, b, sizeof(b)) > 0) write_file(sl, b);
 		const char *nm = strrchr(cur_link, '/');
-		snprintf(cur_stream, sizeof(cur_stream), "%s/chats/.stream-%.17s", kapps_home, nm ? nm + 1 : "x");
+		snprintf(cur_stream, sizeof(cur_stream), "%s/chats/.stream-%.17s", cs_home, nm ? nm + 1 : "x");
 		ag_paths();
 	}
 	write_file(stream, "");
@@ -1735,17 +1735,17 @@ static void draw_tts(void) {
 	icon_speaking_head(x + TTS_S / 2, y + TTS_S / 2, TTS_S * 0.66, tts_on ? WHITE : BLACK);
 	hot(HOT_TTS, x, y, TTS_S, TTS_S, 16);
 }
-/* the speed: the Reader's steps, kept in KAPPS_HOME/config/bot-voice.conf ("rate=INDEX") */
+/* the speed: the Reader's steps, kept in CYBERSLATE_HOME/config/bot-voice.conf ("rate=INDEX") */
 static const double TTS_RATES[] = {0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4};
 #define TTS_NRATES ((int)(sizeof(TTS_RATES) / sizeof(TTS_RATES[0])))
 static int tts_rate = -1;   /* an index; -1: not read yet */
 /* Read-aloud voice: bot-voice.conf "voice=ID" (default "kindle:joanna"), chosen via voice_pick() from the popover's
- * Voice row. Studio voices cache audio in KAPPS_HOME/cache/bot-voice (cleared by speak.c when started). */
+ * Voice row. Studio voices cache audio in CYBERSLATE_HOME/cache/bot-voice (cleared by speak.c when started). */
 static char tts_voice[64];
 static void tts_voice_apply(void) {
 	const char *url = NULL, *key = NULL;
 	char d[640];
-	snprintf(d, sizeof(d), "%s/cache/bot-voice", kapps_home);
+	snprintf(d, sizeof(d), "%s/cache/bot-voice", cs_home);
 	if (strncmp(tts_voice, "kindle:", 7) && studio_voice_key(&url, &key)) speak_voice(tts_voice, url, key, d);
 	else speak_voice(tts_voice, NULL, NULL, NULL);
 }
@@ -2152,7 +2152,7 @@ static void chat_enter(void) {
 	ag_load_book_choice();
 	if (!draft_read) {   /* (a message not sent when the program last closed) */
 		char p[640];
-		snprintf(p, sizeof(p), "%s/chats/draft.txt", kapps_home);
+		snprintf(p, sizeof(p), "%s/chats/draft.txt", cs_home);
 		draft_read = 1;
 		if (!draft) draft = ag_slurp(p, ED_CAP - 1);
 		if (draft && !*draft) free(draft), draft = NULL;
@@ -2172,11 +2172,11 @@ static void chat_enter(void) {
 	ag_load_transcript();
 	keep_tick();
 	free(ask_waiting), ask_waiting = NULL;
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_KB") && !ed_kb_on()) ed_set_kb(1);
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_TYPE")) ed_type(getenv("KAPPS_TYPE")), box_changed();
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_VER")) {   /* "LINE:DIR": that question's ‹ (-1) or › (1) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_KB") && !ed_kb_on()) ed_set_kb(1);
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_TYPE")) ed_type(getenv("CYBERSLATE_TYPE")), box_changed();
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_VER")) {   /* "LINE:DIR": that question's ‹ (-1) or › (1) */
 		int ln = 0, dir = 0;
-		sscanf(getenv("KAPPS_VER"), "%d:%d", &ln, &dir);
+		sscanf(getenv("CYBERSLATE_VER"), "%d:%d", &ln, &dir);
 		for (int i = 0; i < nmsg; i++)
 			if (msgs[i].line == ln && msgs[i].kind == M_USER) { ver_go(i, dir); break; }
 	}
@@ -2417,7 +2417,7 @@ static void sp_draw(void) {
 }
 static void sp_enter(void) {
 	tts_rate_load();
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_BOT_VOICE")) {   /* (previews: the picker over the card) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_BOT_VOICE")) {   /* (previews: the picker over the card) */
 		reader_tts_cmd = reader_tts_cmd ? reader_tts_cmd : "true";
 		voice_pick("Read-aloud voice", tts_voice, tts_voice_chosen);
 	}
@@ -2526,7 +2526,7 @@ static void md_listed(int st, const char *out, void *ctx) {
 	md_busy = 0;
 	if (st == 0 && out && *out) {
 		char p[640];
-		snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
+		snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
 		write_file(p, out);
 		chosen_checked(out);
 		default_checked(out);
@@ -2541,7 +2541,7 @@ static void models_fetch(void) {   /* the cached list at once, the endpoint's in
 	md_msg[0] = 0;
 	llm_models(def_model, sizeof(def_model), cur_model, sizeof(cur_model));
 	char p[640], *cached;
-	snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
 	md_load(cached = ag_slurp(p, 64 << 10));
 	free(cached);
 	md_gen++, md_busy = 0;
@@ -2561,7 +2561,7 @@ static void models_fetch(void) {   /* the cached list at once, the endpoint's in
 void agent_models_refresh(void) {
 	char p[640], exe[700], cmd[800];
 	struct stat st;
-	snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
 	if (md_busy || !configured() || !online()) return;
 	if (!stat(p, &st) && time(NULL) - st.st_mtime < 600) return;
 	llm_models(def_model, sizeof(def_model), cur_model, sizeof(cur_model));
@@ -2576,7 +2576,7 @@ static void models_enter(void) {
 	if (!md_busy) { models_fetch(); return; }
 	char p[640], *cached;   /* (from the settings page: its fetch may still be on its way; the cached list as this screen lists it) */
 	llm_models(def_model, sizeof(def_model), cur_model, sizeof(cur_model));
-	snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
 	md_load(cached = ag_slurp(p, 64 << 10));
 	free(cached);
 }
@@ -3257,7 +3257,7 @@ int agent_seeded_list(const char *key, AgentSeededRef *out, int max) {
 		}
 	}
 	char d[600];
-	snprintf(d, sizeof(d), "%s/chats", kapps_home);
+	snprintf(d, sizeof(d), "%s/chats", cs_home);
 	DIR *dd = opendir(d);
 	struct dirent *de;
 	while (dd && (de = readdir(dd))) {
@@ -3311,7 +3311,7 @@ int agent_seeded_resume(const char *key, const char *name) {
 		size_t nl = strlen(name);
 		if (strchr(name, '/') || name[0] == '.' || nl < 7 || strcmp(name + nl - 6, ".jsonl")) return 0;
 		char jp[700], sp[720];
-		snprintf(jp, sizeof(jp), "%s/chats/%s", kapps_home, name);
+		snprintf(jp, sizeof(jp), "%s/chats/%s", cs_home, name);
 		ag_src_of(jp, sp, sizeof(sp));
 		if (!src_matches(sp, key) || ag_fsize(jp) <= 0) return 0;
 		snprintf(pick, sizeof(pick), "%s", name);
@@ -3372,7 +3372,7 @@ void agent_open(const char *dir, const char *title, const char *name) {
 		ag_archive_chat();
 		char from[700], side[720], b[1200];
 		if (name && *name) {
-			snprintf(from, sizeof(from), "%s/chats/%s.jsonl", kapps_home, name);
+			snprintf(from, sizeof(from), "%s/chats/%s.jsonl", cs_home, name);
 			ag_sidecar_path(from, side, sizeof(side));
 			if (ag_bring_in(from)) unlink(side), ag_versions_move(from, ag_conv), ag_set_move(from, ag_conv), ag_src_move(from, ag_conv);
 			else logm("bookchat: can't reopen %s", from);
@@ -3428,7 +3428,7 @@ int agent_chats_about(const char *dir, AgentChatRef *out, int max) {
 		first_question_and_turns(ag_conv, all[n].title, sizeof(all[n].title), &all[n].turns);
 		n++, has_cur = 1;
 	}
-	snprintf(d, sizeof(d), "%s/chats", kapps_home);
+	snprintf(d, sizeof(d), "%s/chats", cs_home);
 	DIR *dd = opendir(d);
 	struct dirent *de;
 	while (dd && (de = readdir(dd))) {

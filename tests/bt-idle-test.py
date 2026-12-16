@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
 tests/bt-idle-test.py — Bluetooth off by itself, and not under a headset that is connected for calls (radio.c's guard),
-on the Mac: `rossini-host radio-look SECONDS` runs the guard's
+on the Mac: `cyberslate-host radio-look SECONDS` runs the guard's
 look once a second with btfd stood in for (lipc-get-prop: BTstate 1, "on, nothing connected", as btfd says once it
-has ended the music's link; lipc-set-prop: its arguments kept) and the wait given in seconds (ROSSINI_BT_IDLE_S).
+has ended the music's link; lipc-set-prop: its arguments kept) and the wait given in seconds (CYBERSLATE_BT_IDLE_S).
   nothing connected: BTenable 0 asked once the wait is over, and said;
-  a headset our stack has for calls (KAPPS_HEADSET, standing in for its state file): never asked, said once;
+  a headset our stack has for calls (CYBERSLATE_HEADSET, standing in for its state file): never asked, said once;
   bt_idle_min 0: never.
-Usage: python3 -I tests/bt-idle-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/bt-idle-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, shutil, subprocess, sys, tempfile
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n)
 
@@ -26,10 +26,10 @@ def run(headset=None, conf="", secs=4):
     for t, body in {"lipc-get-prop": 'case "$*" in *BTstate*) echo 1 ;; *wirelessEnable*) echo 0 ;; *) echo ;; esac',
                     "lipc-set-prop": f'echo "$*" >> \'{tmp}/set.txt\''}.items():
         open(f"{tmp}/bin/{t}", "w").write("#!/bin/sh\n" + body + "\n"); os.chmod(f"{tmp}/bin/{t}", 0o755)
-    env = dict(os.environ, KAPPS_STORAGE_TEST="1", KAPPS_HOME=f"{tmp}/home", KAPPS_DIR=__import__("drive").kapps_dir(root), KAPPS_LOG=f"{tmp}/radio.txt",
-               ROSSINI_BT_IDLE_S="2", PATH=f"{tmp}/bin:{os.environ['PATH']}")
-    env.pop("KAPPS_HEADSET", None)
-    if headset: env["KAPPS_HEADSET"] = headset
+    env = dict(os.environ, CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_HOME=f"{tmp}/home", CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_LOG=f"{tmp}/radio.txt",
+               CYBERSLATE_BT_IDLE_S="2", PATH=f"{tmp}/bin:{os.environ['PATH']}")
+    env.pop("CYBERSLATE_HEADSET", None)
+    if headset: env["CYBERSLATE_HEADSET"] = headset
     r = subprocess.run([host, "radio-look", str(secs)], env=env, capture_output=True, text=True, timeout=60)
     import time; time.sleep(0.5)   # (lipc-set-prop runs in the background)
     out = open(f"{tmp}/set.txt").read(), (open(f"{tmp}/radio.txt").read() if os.path.exists(f"{tmp}/radio.txt") else ""), r.stdout

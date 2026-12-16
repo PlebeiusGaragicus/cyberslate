@@ -35,7 +35,7 @@
 #include "reader/reader.h"
 #include "reader/xml.h"
 #include "rich.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "settings.h"
 
 #define PER_FETCH 40
@@ -99,14 +99,14 @@ extern Screen papers_topics_screen, paper_screen, paper_chats_screen;
 
 /* ---- small things ------------------------------------------------------------------------------------------------- */
 static void cpath(char *o, size_t n, const char *key, int pg, const char *ext) {   /* cache/papers/<topic>.<page>.<ext> */
-	snprintf(o, n, "%s/cache/papers/%s.%d.%s", kapps_home, key, pg, ext);
+	snprintf(o, n, "%s/cache/papers/%s.%d.%s", cs_home, key, pg, ext);
 }
 static void paper_dir(const Paper *p, char *o, size_t n) {   /* cache/books/arxiv-<id> (the Reader's and BookChat's cache) */
 	char id[40];
 	snprintf(id, sizeof(id), "%s", p->id);
 	for (char *c = id; *c; c++)
 		if (*c == '/') *c = '_';   /* (old-style ids: cs/0112017) */
-	snprintf(o, n, "%s/cache/books/arxiv-%s", kapps_home, id);
+	snprintf(o, n, "%s/cache/books/arxiv-%s", cs_home, id);
 }
 static int opened(const Paper *p) {   /* downloaded and made a book */
 	char d[700], m[760];
@@ -166,7 +166,7 @@ static void authors_short(const char *a, char *o, size_t n) {   /* the first thr
 }
 
 /* ---- the reading list (papers/saved.tsv: id, saved at, published, primary, cats, title, authors, comment, abstract) */
-static void saved_path(char *o, size_t n) { snprintf(o, n, "%s/papers/saved.tsv", kapps_home); }
+static void saved_path(char *o, size_t n) { snprintf(o, n, "%s/papers/saved.tsv", cs_home); }
 static char *slurp(const char *p, long max) {
 	FILE *f = fopen(p, "rb");
 	if (!f) return NULL;
@@ -205,7 +205,7 @@ static void field(FILE *f, const char *s, int last) {   /* one TSV field: no tab
 static void save_toggle(Paper *p) {
 	char path[600], tmp[620], d[600];
 	saved_path(path, sizeof(path));
-	snprintf(d, sizeof(d), "%s/papers", kapps_home);
+	snprintf(d, sizeof(d), "%s/papers", cs_home);
 	mkdir(d, 0755);
 	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
 	char *all = slurp(path, 8 << 20);
@@ -350,7 +350,7 @@ static void load_saved_list(void) {
 /* the topic's newest paper last seen (papers/seen: "KEY EPOCH" lines) */
 static long seen_get(const char *key) {
 	char p[600], b[2048];
-	snprintf(p, sizeof(p), "%s/papers/seen", kapps_home);
+	snprintf(p, sizeof(p), "%s/papers/seen", cs_home);
 	if (read_file(p, b, sizeof(b)) <= 0) return 0;
 	size_t kl = strlen(key);
 	for (char *l = strtok(b, "\n"); l; l = strtok(NULL, "\n"))
@@ -359,14 +359,14 @@ static long seen_get(const char *key) {
 }
 static void seen_set(const char *key, long t) {
 	char p[600], b[2048] = "", o[2400] = "";
-	snprintf(p, sizeof(p), "%s/papers/seen", kapps_home);
+	snprintf(p, sizeof(p), "%s/papers/seen", cs_home);
 	read_file(p, b, sizeof(b));
 	size_t kl = strlen(key);
 	for (char *l = strtok(b, "\n"); l; l = strtok(NULL, "\n"))
 		if (strncmp(l, key, kl) || l[kl] != ' ') snprintf(o + strlen(o), sizeof(o) - strlen(o), "%s\n", l);
 	snprintf(o + strlen(o), sizeof(o) - strlen(o), "%s %ld\n", key, t);
 	char d[600];
-	snprintf(d, sizeof(d), "%s/papers", kapps_home);
+	snprintf(d, sizeof(d), "%s/papers", cs_home);
 	mkdir(d, 0755);
 	write_file(p, o);
 }
@@ -483,7 +483,7 @@ static void fetch_page(int pg) {
 		return;
 	}
 	char d[600], tmp[700], url[1000], q1[700], q2[800], q3[1100], cmd[2800];   /* (url: 24 topics ORed, ~660) */
-	snprintf(d, sizeof(d), "%s/cache/papers", kapps_home);
+	snprintf(d, sizeof(d), "%s/cache/papers", cs_home);
 	cpath(tmp, sizeof(tmp), TOPICS[topic].key, pg, "tmp");
 	snprintf(url, sizeof(url),
 		 "https://export.arxiv.org/api/query?search_query=%s&sortBy=submittedDate&sortOrder=descending&start=%d&max_results=%d",
@@ -551,7 +551,7 @@ static HtmlKnown *hk;
 static int nhk, probing, probe_due;
 static double probe_retry_at;
 static int paper_html(const Paper *p);
-static void hk_path(char *o, size_t n) { snprintf(o, n, "%s/cache/papers/html.tsv", kapps_home); }
+static void hk_path(char *o, size_t n) { snprintf(o, n, "%s/cache/papers/html.tsv", cs_home); }
 static void hk_load(void) {
 	free(hk);
 	hk = NULL, nhk = 0;
@@ -727,10 +727,10 @@ static void list_tick(void) {
 }
 static void topic_state(int save) {   /* papers/topic: the topic last chosen */
 	char p[600], b[32];
-	snprintf(p, sizeof(p), "%s/papers/topic", kapps_home);
+	snprintf(p, sizeof(p), "%s/papers/topic", cs_home);
 	if (save) {
 		char d[600];
-		snprintf(d, sizeof(d), "%s/papers", kapps_home);
+		snprintf(d, sizeof(d), "%s/papers", cs_home);
 		mkdir(d, 0755);
 		write_file(p, TOPICS[topic].key);
 		return;
@@ -989,7 +989,7 @@ static void act(int what) {
 	}
 	char d[700], info[760], q1[760], q2[800], q3[200], q4[600], cmd[3000];
 	paper_dir(p, d, sizeof(d));
-	for (char *c = d + strlen(kapps_home) + 1; *c; c++)   /* (cache/, cache/books/, then its own) */
+	for (char *c = d + strlen(cs_home) + 1; *c; c++)   /* (cache/, cache/books/, then its own) */
 		if (*c == '/') *c = 0, mkdir(d, 0755), *c = '/';
 	mkdir(d, 0755);
 	snprintf(info, sizeof(info), "%s/info", d);

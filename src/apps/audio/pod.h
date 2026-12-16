@@ -1,14 +1,14 @@
 /*
  * pod.h — Podcasts' shows and episodes (pod.c), for app_podcasts.c.
  *
- * In KAPPS_HOME/podcasts/: shows.tsv (the subscriptions), SHOWID.eps (its episodes, newest first, from its feed:
+ * In CYBERSLATE_HOME/podcasts/: shows.tsv (the subscriptions), SHOWID.eps (its episodes, newest first, from its feed:
  * `pod-feed`, a child), SHOWID.notes (each episode's notes as text), SHOWID.info (the feed's title, author and
  * artwork), SHOWID.jpg (the artwork, grey, 360 DU; SHOWID.big.jpg as wide as the screen, for podcast sleep), state.tsv
  * (what was played, where, what's in Episodes), saved.txt
  * (Smart Speed's total). The episodes' files: pod_root()/SHOWID/EPID.mp3|m4a (.part while downloading).
  */
-#ifndef KAPPS_POD_H
-#define KAPPS_POD_H
+#ifndef CYBERSLATE_POD_H
+#define CYBERSLATE_POD_H
 
 #include <stddef.h>
 
@@ -37,7 +37,7 @@ typedef struct {
 } Pods;
 
 const char *pod_root(void);                            /* the episodes' files: PODCASTS_DIR, else /mnt/us/podcasts */
-void pod_path(char *o, size_t n, const char *name);    /* KAPPS_HOME/podcasts/NAME */
+void pod_path(char *o, size_t n, const char *name);    /* CYBERSLATE_HOME/podcasts/NAME */
 void pod_id(const char *s, char *out);                 /* 16 hex digits + NUL */
 void pod_load(Pods *p);
 void pod_free(Pods *p);
@@ -53,8 +53,8 @@ void pod_file(const PodShow *s, const PodEp *e, char *o, size_t n);   /* the epi
 int pod_have(const PodShow *s, const PodEp *e);        /* downloaded */
 long long pod_part(const PodShow *s, const PodEp *e);  /* the bytes downloaded so far (-1: none) */
 void pod_drop_file(const PodShow *s, const PodEp *e);  /* its file (and .part) deleted */
-void pod_art(const PodShow *s, char *o, size_t n);     /* KAPPS_HOME/podcasts/SHOWID.jpg */
-void pod_art_big(const PodShow *s, char *o, size_t n); /* KAPPS_HOME/podcasts/SHOWID.big.jpg (the screen's width: podcast sleep) */
+void pod_art(const PodShow *s, char *o, size_t n);     /* CYBERSLATE_HOME/podcasts/SHOWID.jpg */
+void pod_art_big(const PodShow *s, char *o, size_t n); /* CYBERSLATE_HOME/podcasts/SHOWID.big.jpg (the screen's width: podcast sleep) */
 char *pod_notes(const PodShow *s, const PodEp *e);     /* the notes' text (malloc'd; NULL: none) */
 int pod_info(PodShow *s);                              /* SHOWID.info → an empty title, author, artwork filled: 1 changed */
 int pod_art_main(int argc, char **argv);               /* `pod-art DL DST BIG SMALL_PX BIG_PX`: artwork → the two grey JPEGs */

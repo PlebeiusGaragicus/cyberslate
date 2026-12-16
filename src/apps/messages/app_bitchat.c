@@ -1,12 +1,12 @@
 /*
  * app_bitchat.c — Bitchat: Bluetooth mesh chat (`rossini bitchat`, or via Messages): who's nearby, the public chat,
- * and private chats. The radio, protocol and crypto live in the rossini-bitchat helper (bitchat_cmd), run as a child
+ * and private chats. The radio, protocol and crypto live in the cyberslate-bitchat helper (bitchat_cmd), run as a child
  * with pipes while the app is open (tab-separated lines); this file handles the UI and input.
  *
  * Screens: Bitchat (status line, Nearby peers, public chat, input box), private chat (Noise-encrypted once a message
  * has been exchanged: fingerprint, Delivered/Read states), and Your name (what nearby phones show).
  * Messages live in memory only, matching bitchat's own apps: closing the app forgets them. The nickname is stored in
- * KAPPS_HOME/config/bitchat.conf ("kindle" by default). Previews: KAPPS_BC_DEMO=1 uses a demo conversation without a
+ * CYBERSLATE_HOME/config/bitchat.conf ("kindle" by default). Previews: CYBERSLATE_BC_DEMO=1 uses a demo conversation without a
  * helper. The input box, scrolling and bubbles match app_whitenoise.c.
  */
 #include <errno.h>
@@ -28,7 +28,7 @@
 #include "helper.h"
 #include "keyboard.h"
 
-const char *bitchat_cmd;   /* rossini-bitchat (set by rossini); NULL: the screens draw, nothing is heard */
+const char *bitchat_cmd;   /* cyberslate-bitchat (set by rossini); NULL: the screens draw, nothing is heard */
 /* Messages protocol switcher: when set, the title is a pill ("Bitchat" with a chevron) that invokes this callback,
  * and the triple-tap wipe hotspot moves to the blank header band to its right */
 int (*bitchat_allowed)(void);
@@ -104,7 +104,7 @@ static void esc(char *o, size_t cap, const char *s, int n) {
 	o[k] = 0;
 }
 
-/* ---- the helper: rossini-bitchat, a child with pipes, as Audiobooks' player ------------------------------------- */
+/* ---- the helper: cyberslate-bitchat, a child with pipes, as Audiobooks' player ------------------------------------- */
 static Helper hp = HELPER_INIT;   /* (helper.c) */
 static void hp_send(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void hp_send(const char *fmt, ...) {
@@ -125,7 +125,7 @@ static void hp_stop(void) {   /* `quit`, then let it go: it sends a LEAVE and di
 }
 static int wiping_(void);
 static void hp_poll(void);
-static void hp_start(void) {   /* (not while a wipe runs: the new helper would end `rossini-bitchat -W` before it's done) */
+static void hp_start(void) {   /* (not while a wipe runs: the new helper would end `cyberslate-bitchat -W` before it's done) */
 	if (!bitchat_cmd || demo || wiping_() || helper_running(&hp)) return;
 	if (bitchat_allowed && !bitchat_allowed()) { logm("bitchat: off in Messages' settings: no helper"); return; }
 	hp_stop();
@@ -207,7 +207,7 @@ static int on_chat(void) { return top() == &bitchat_screen || top() == &bitchat_
 #define SB 62.0
 #define E_PT 11.0
 enum { HOT_SEND = 7300, HOT_STATUS, HOT_NAME, HOT_SAVE, HOT_TITLE, HOT_WIPE_NO, HOT_WIPE_YES, HOT_SWITCH, HOT_PEER0 = 7400 };
-static int wipe_ask, wiping;   /* the "Wipe everything?" card is up; a wipe is under way (rossini-bitchat -W) */
+static int wipe_ask, wiping;   /* the "Wipe everything?" card is up; a wipe is under way (cyberslate-bitchat -W) */
 static int box_lines = 1, was_empty = 1, chip_rows;
 static double off, drag_y0, drag_off0, last_frame;
 static int dragging, drag_moved, frame_due;
@@ -683,7 +683,7 @@ static void chat_tick(void) {
 	/* idle sleep is handled globally rather than holding the Kindle awake while linked */
 }
 
-/* ---- demo (previews: KAPPS_BC_DEMO=1) ----------------------------------------------------------------------------- */
+/* ---- demo (previews: CYBERSLATE_BC_DEMO=1) ----------------------------------------------------------------------------- */
 static void demo_fill(void) {
 	if (npeers) return;
 	long long t = wall_ms() - 20 * 60000;
@@ -727,7 +727,7 @@ static void save_nick(const char *nk) {   /* NICK ours, in config/bitchat.conf, 
 
 /* ---- panic wipe (triple-tap on the header, matching bitchat's panicClearAllData) -----------------------------------
  * Immediately stops the helper (sending LEAVE), clears all messages, peers and drafts from memory, flashes the e-ink
- * screen to remove ghosts, and rotates the nickname to anon####. In the background, `rossini-bitchat -W` overwrites
+ * screen to remove ghosts, and rotates the nickname to anon####. In the background, `cyberslate-bitchat -W` overwrites
  * and deletes identity keys (generating a new peer ID on next start) and scrubs "bitchat:" lines from all log files
  * (including rotated logs/YYYY-MM/), then restarts the helper. */
 static int wiping_(void) { return wiping; }
@@ -757,11 +757,11 @@ static void wipe_now(void) {
 	save_nick(nk);
 	snprintf(link_state, sizeof(link_state), "starting");
 	if (bitchat_cmd && !demo) {
-		const char *buf = getenv("KAPPS_LOGBUF");
+		const char *buf = getenv("CYBERSLATE_LOGBUF");
 		char cmd[1600];
 		snprintf(cmd, sizeof(cmd),
 			 "'%s' -W; s=$?; for f in '%s'/logs/*.txt* '%s'/logs/2[0-9]*-[0-9][0-9]/*.txt*%s%s%s; do [ -f \"$f\" ] && sed -i '/ bitchat: /d' \"$f\"; done; exit $s",
-			 bitchat_cmd, kapps_home, kapps_home, buf && *buf ? " '" : "", buf && *buf ? buf : "", buf && *buf ? "'" : "");   /* (the
+			 bitchat_cmd, cs_home, cs_home, buf && *buf ? " '" : "", buf && *buf ? buf : "", buf && *buf ? "'" : "");   /* (the
 			old months' logs too: logs/YYYY-MM/, sys.c's logs_month) */
 		wiping = 1;
 		spawn(cmd, wipe_done, NULL);   /* (wipe_done comes even if it can't start) */
@@ -770,14 +770,14 @@ static void wipe_now(void) {
 }
 
 static void main_enter(void) {
-	demo = getenv("KAPPS_BC_DEMO") != NULL;
+	demo = getenv("CYBERSLATE_BC_DEMO") != NULL;
 	load_nick();
 	if (demo) demo_fill();
 	else hp_start();
 	box_open(&bitchat_screen);
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_KB") && !ed_kb_on()) ed_set_kb(1);
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_TYPE")) ed_type(getenv("KAPPS_TYPE")), box_changed();
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_BC_WIPE")) wipe_ask = 1;   /* (previews: the card) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_KB") && !ed_kb_on()) ed_set_kb(1);
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_TYPE")) ed_type(getenv("CYBERSLATE_TYPE")), box_changed();
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_BC_WIPE")) wipe_ask = 1;   /* (previews: the card) */
 }
 static void main_leave(void) {
 	wipe_ask = 0;   /* (a wipe under way goes on: wipe_done starts no helper once we're gone) */
@@ -794,7 +794,7 @@ Screen bitchat_screen = {.name = "bitchat", .enter = main_enter, .draw = draw_ch
 
 /* ---- a private chat ------------------------------------------------------------------------------------------------- */
 static void dm_enter(void) {
-	if (getenv("KAPPS_BC_DEMO")) {   /* (a preview straight onto this screen) */
+	if (getenv("CYBERSLATE_BC_DEMO")) {   /* (a preview straight onto this screen) */
 		demo = 1, demo_fill();
 		if (!dm_peer[0]) snprintf(dm_peer, sizeof(dm_peer), "04806dfebf523419");
 	}

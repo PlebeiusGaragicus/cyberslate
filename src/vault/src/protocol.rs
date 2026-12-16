@@ -1,4 +1,4 @@
-//! Role-enforced JSON-line IPC dispatcher for rossini-vault.
+//! Role-enforced JSON-line IPC dispatcher for cyberslate-vault.
 //!
 //! Request format (one JSON line on stdin):
 //!   {"id": 1, "role": "app"|"trusted"|"receive", "cmd": "...", "args": {...}}

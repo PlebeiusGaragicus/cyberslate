@@ -8,7 +8,7 @@ Google Calendar and personal To-do list (myca/todo/) are never touched:
   - To-do list (Assistant's own working-memory tasks):
       https://cal.abvstudio.net/myca/assistant-todo/
 
-Credentials live in /var/local/rossini/pyapps/assistant/caldav.netrc (sent by rossini via
+Credentials live in /var/local/cyberslate/pyapps/assistant/caldav.netrc (sent by rossini via
 app.https(..., auth="caldav"); Python never sees the password). Local caches live in
 app.data/radicale/ so reads work offline and writes push cleanly in the background.
 """

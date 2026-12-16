@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/reader-test.py — kit.ArticleScreen, the SDK's reader for long texts,
-on the Mac build by real taps, in a probe app of its own (a KAPPS_DIR of the test's: fonts, py, skills linked):
+on the Mac build by real taps, in a probe app of its own (a CYBERSLATE_DIR of the test's: fonts, py, skills linked):
   pages: each page's words (app.rich_text) hold every paragraph once and in order; the right half / a swipe left the
     next, the left half / a swipe right the one before; the place kept under its key (.reader.json) and found again
     when it opens again; the last page marks it finished (ArticleScreen.progress)
@@ -14,7 +14,7 @@ on the Mac build by real taps, in a probe app of its own (a KAPPS_DIR of the tes
     the ▾'s card (speed − +, kept as the Agent's); Stop
   Ask: the Agent opens over the app about the article (its whole text as a paper's, kind=article); ‹ comes back
   kit.sentences: words grouped at . ! ? and at a paragraph's end
-Usage: python3 -I tests/reader-test.py [BUILD_DIR/rossini-host] [--shots DIR]
+Usage: python3 -I tests/reader-test.py [BUILD_DIR/cyberslate-host] [--shots DIR]
 """
 import json, os, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -32,7 +32,7 @@ def check(n, g, why=""):
 TMP = tempfile.mkdtemp(prefix="reader-test-")
 KD = f"{TMP}/dir"
 os.makedirs(f"{KD}/vibe/readprobe")
-import drive as _dr; _dr.make_kapps_dir(KD, ROOT, skip=("vibe", "examples", "bin"))
+import drive as _dr; _dr.make_cs_dir(KD, ROOT, skip=("vibe", "examples", "bin"))
 paras = []
 for s in range(1, 6):
     paras.append("## Section %d" % s)
@@ -82,7 +82,7 @@ class A(kit.App):
 app = A()
 ''' % MD)
 TTS_LOG = f"{TMP}/tts.log"
-ENV = {"KAPPS_DIR": KD, "ROSSINI_TTS_CMD": f"{ROOT}/tests/fake-tts.py", "FAKE_TTS_LOG": TTS_LOG, "FAKE_TTS_WORD_S": "0.12", "FAKE_TTS_WORDS": "1"}
+ENV = {"CYBERSLATE_DIR": KD, "CYBERSLATE_TTS_CMD": f"{ROOT}/tests/fake-tts.py", "FAKE_TTS_LOG": TTS_LOG, "FAKE_TTS_WORD_S": "0.12", "FAKE_TTS_WORDS": "1"}
 LISTEN, MORE, ASK, AA, FOOT = (122, 43), (174, 43), (426, 44), (525, 44), (379, 988)
 ART_X, ART_TOP = 44.0, 88.0 + 56.0
 sys.path.insert(0, f"{ROOT}/py")

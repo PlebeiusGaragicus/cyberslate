@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """
 tests/evdev-test.py — end-to-end host tests for direct framebuffer + evdev touch mode
-(src/system/evdev_input.c, ROSSINI_EVDEV=1, direct /dev/fb0 dark mode).
+(src/system/evdev_input.c, CYBERSLATE_EVDEV=1, direct /dev/fb0 dark mode).
 
-Feeds genuine 16-byte ARMv7 Linux struct input_event packets into a live rossini-host process
-via ROSSINI_TOUCH=<fifo> with zero X11 and verifies:
+Feeds genuine 16-byte ARMv7 Linux struct input_event packets into a live cyberslate-host process
+via CYBERSLATE_TOUCH=<fifo> with zero X11 and verifies:
   1. Multi-Touch Protocol B tap on Apps tile opens the app.
   2. Multi-Touch Protocol B top-down Home swipe returns to Apps.
   3. Multi-Touch Protocol B horizontal swipe turns Apps pages (Page 1 -> Page 2 -> Page 1).
   4. Multi-finger guard: a second finger does not hijack coordinates or trigger a phantom tap on release.
-  5. Direct dark mode (Control Center Dark/Light toggle under ROSSINI_EVDEV=1) calls rb_dark_set directly.
-  6. Sensor scaling (ROSSINI_TOUCH_MAX=4095x4095) and 180-deg rotation (ROSSINI_TOUCH_ROT=2).
+  5. Direct dark mode (Control Center Dark/Light toggle under CYBERSLATE_EVDEV=1) calls rb_dark_set directly.
+  6. Sensor scaling (CYBERSLATE_TOUCH_MAX=4095x4095) and 180-deg rotation (CYBERSLATE_TOUCH_ROT=2).
   7. Single-touch Protocol A fallback (BTN_TOUCH + ABS_X/ABS_Y).
 
-Usage: python3 -I tests/evdev-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/evdev-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, shutil, struct, subprocess, sys, tempfile, time
 
@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import drive
 
-HOST = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, ".build/rossini/rossini-host")
+HOST = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, ".build/cyberslate/cyberslate-host")
 DEV_W, DEV_H = 1072, 1448
 DES_W, DES_H = 758.0, 1024.0
 
@@ -56,7 +56,7 @@ class EvdevSlate:
         self.home = os.path.join(self.tmp, "home")
         shutil.copytree(os.path.join(ROOT, "tools/shots-seed"), self.home)
         os.makedirs(os.path.join(self.home, "logs"), exist_ok=True)
-        self.log = os.path.join(self.home, "logs/kapps.txt")
+        self.log = os.path.join(self.home, "logs/cyberslate.txt")
         self.fifo = os.path.join(self.tmp, "touch.ev")
         os.mkfifo(self.fifo)
         self.t_ms = 10000
@@ -65,15 +65,15 @@ class EvdevSlate:
 
         e = dict(
             os.environ,
-            KAPPS_HOME=self.home,
-            KAPPS_DIR=drive.kapps_dir(ROOT),
-            ROSSINI_SECRETS=os.path.join(self.tmp, "sec"),
-            KAPPS_STORAGE_TEST="1",
-            KAPPS_LOG=self.log,
-            KAPPS_SCREEN=f"{DEV_W}x{DEV_H}@300",
-            ROSSINI_EVDEV="1",
-            ROSSINI_EVDEV_EOF_EXIT="1",
-            ROSSINI_TOUCH=self.fifo,
+            CYBERSLATE_HOME=self.home,
+            CYBERSLATE_DIR=drive.cs_dir(ROOT),
+            CYBERSLATE_SECRETS=os.path.join(self.tmp, "sec"),
+            CYBERSLATE_STORAGE_TEST="1",
+            CYBERSLATE_LOG=self.log,
+            CYBERSLATE_SCREEN=f"{DEV_W}x{DEV_H}@300",
+            CYBERSLATE_EVDEV="1",
+            CYBERSLATE_EVDEV_EOF_EXIT="1",
+            CYBERSLATE_TOUCH=self.fifo,
         )
         if env:
             e.update(env)
@@ -282,7 +282,7 @@ eof_exited = s.close(expect_eof_exit=True)
 check("5c. Closing evdev stream exits app cleanly on EOF", eof_exited)
 
 # ---- 6: Non-1:1 sensor scaling (4095x4095) + 180-deg rotation ----
-s2 = EvdevSlate("apps", env={"ROSSINI_TOUCH_MAX": "4095x4095", "ROSSINI_TOUCH_ROT": "2"}, touch_max=(4095, 4095))
+s2 = EvdevSlate("apps", env={"CYBERSLATE_TOUCH_MAX": "4095x4095", "CYBERSLATE_TOUCH_ROT": "2"}, touch_max=(4095, 4095))
 # Under 180-deg rotation, raw point corresponding to (DES_W - 641, DES_H - 148) maps to (641, 148) = Read Along!
 n5 = len(s2.logtext())
 s2.mt_tap(DES_W - 641, DES_H - 148, wait_s=0.8)

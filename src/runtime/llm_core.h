@@ -4,8 +4,8 @@
  *
  * Inline helpers are safe for standalone glibc helpers (no stdio globals).
  */
-#ifndef ROSSINI_LLM_CORE_H
-#define ROSSINI_LLM_CORE_H
+#ifndef CYBERSLATE_LLM_CORE_H
+#define CYBERSLATE_LLM_CORE_H
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -36,7 +36,7 @@ static inline void llm_oai_completions_url(const char *base, char *out, size_t n
 	else snprintf(out, n, "%s/v1/chat/completions", tmp);
 }
 
-#ifndef ROSSINI_HELPER_ONLY
+#ifndef CYBERSLATE_HELPER_ONLY
 typedef struct {
 	int claude;
 	char url[512], key[512], model[200];

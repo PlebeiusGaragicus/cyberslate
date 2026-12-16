@@ -647,12 +647,12 @@ class ParametricFunction(Mob):
 # ---------------------------------------------------------------- TeX (texd: MathJax 4 in QuickJS)
 
 def texd_path():
-    """Where rossini-texd is: SCENE_TEXD; `texd` in the app's own folder (the cwd: on the Kindle a core app's copy, put
+    """Where cyberslate-texd is: SCENE_TEXD; `texd` in the app's own folder (the cwd: on the Kindle a core app's copy, put
     there by the deploy, as the app's jail sees no other bin/); beside this file; the Mac's host build
-    (.build/rossini/rossini-texd beside the repo, tools/build-texd.sh). "" when none runs here."""
+    (.build/cyberslate/cyberslate-texd beside the repo, tools/build-texd.sh). "" when none runs here."""
     here = os.path.dirname(os.path.realpath(__file__))
     for p in (os.environ.get("SCENE_TEXD", ""), os.path.join(os.getcwd(), "texd"), os.path.join(here, "texd"),
-              os.path.join(here, "..", "..", ".build", "rossini", "rossini-texd"), os.path.join(here, "..", "..", ".build", "scene", "texd-mac")):
+              os.path.join(here, "..", "..", ".build", "cyberslate", "cyberslate-texd"), os.path.join(here, "..", "..", ".build", "scene", "texd-mac")):
         if p and os.path.isfile(p) and os.access(p, os.X_OK): return p
     return ""
 
@@ -680,7 +680,7 @@ class _Texd:
         if cls.proc is None:
             import subprocess
             exe = texd_path()
-            if not exe: raise ValueError("TeX: no texd here (rossini-texd: tools/build-texd.sh)")
+            if not exe: raise ValueError("TeX: no texd here (cyberslate-texd: tools/build-texd.sh)")
             cls.proc = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                         text=True, bufsize=1)
         t0 = time.monotonic()

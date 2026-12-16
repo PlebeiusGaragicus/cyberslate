@@ -11,7 +11,7 @@
  *   OTHER PROVIDERS  Anthropic (claude.env): only a chat or build it is picked for, never a default; web search
  *                    (Tavily, search.env's key: sent by the system, read by no app)
  * Providers of other kinds (transcription, voices, images elsewhere) are not offered: a stub line says so.
- * In tools/shots-rossini.sh (SHOT_NOW set) every value is a fixed sample.
+ * In tools/shots.sh (SHOT_NOW set) every value is a fixed sample.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,7 +20,7 @@
 #include "apps.h"
 #include "cfg.h"
 #include "llm_core.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define DOT3 "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"
 enum { HOT_PV_DEFAULT = 10, HOT_PV_MODELS };
@@ -93,7 +93,7 @@ static void models_read(void) {
 	char p[640];
 	static char all[64 << 10];
 	pm_n = 0, alias_of[0] = 0;
-	snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
 	if (read_file(p, all, sizeof(all)) <= 0) all[0] = 0;
 	for (char *ln = all; *ln;) {
 		char *e = ln + strcspn(ln, "\n"), *nx = *e ? e + 1 : e, *nm = "";

@@ -20,13 +20,13 @@ Over `tools/kssh`, inspect:
 - Storage & FUSE quirks (some older Kindles return `EACCES` on `access(X_OK)` for executable files on `/mnt/us`; CyberSlate uses `stat()` + `0111`).
 
 ## 3. Targeted Code Touchpoints
-- **Input discovery:** `src/toolkit/sys.c` (`dev_input()`), `src/system/watch.c` (swipe-up gesture touch mapping + rotation), `src/system/hwkbd.c` (physical buttons).
-- **Display & rotation:** `src/system/xfbink.c` and `src/system/sleepscreen.c` (verify `fb0` stride and `rotate` handling).
-- **Front light & warmth:** `src/system/light.c`.
-- **Deploy gate & Bluetooth helpers:** `tools/deploy-rossini.sh` (device identification check; omit Basic-only ACE Bluetooth / `rossini_sco.ko` helpers if the device lacks `libace_bt.so` or MT8110 BT-CVSD).
+- **Input discovery:** `src/toolkit/sys.c` (`dev_input()`), `src/shell/watch.c` (swipe-up gesture touch mapping + rotation), `src/shell/hwkbd.c` (physical buttons).
+- **Display & rotation:** `src/boot/xfbink.c` and `src/shell/sleepscreen.c` (verify `fb0` stride and `rotate` handling).
+- **Front light & warmth:** `src/boot/light.c`.
+- **Deploy gate & Bluetooth helpers:** `tools/deploy.sh` (device identification check; omit Basic-only ACE Bluetooth / `rossini_sco.ko` helpers if the device lacks `libace_bt.so` or MT8110 BT-CVSD).
 - **TTS voices:** `src/apps/books/speak.c` (`voice_files()` searches stock TTS voice paths).
 
 ## 4. Safe Testing on Unfamiliar Hardware
-- Always test `tools/build-rossini.sh --host .build/rossini` and `tools/check.sh --quick` first.
+- Always test `tools/build.sh --host .build/cyberslate` and `tools/check.sh --quick` first.
 - Launch with a bounded test or verify `kill` over SSH restores Amazon's UI cleanly before enabling `autostart.sh`.
 - Never write to `/` (`mntroot rw`) until interactive launch, touch alignment, sleep/wake, and clean exit back to Kindle UI are all confirmed.

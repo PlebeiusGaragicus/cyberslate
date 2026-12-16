@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/llmturn-test.py — a Python app's conversation with a model, on the Mac by taps: slate's app.llm_turn and
-app.models, rossini/py/agentkit.py (Conversation, run_turn, Skills), pyapp.c's turns,
+app.models, cyberslate/py/agentkit.py (Conversation, run_turn, Skills), pyapp.c's turns,
 `rossini llm-stream` (llm_stream.c), against tests/fake_llm.py speaking both APIs. A small app made here (a button a
 case) runs each case and writes what it heard; the server keeps what it was sent.
   the endpoint (OpenAI's API): an answer streamed, its tokens, the chat's file; the endpoint's key, never the app's;
@@ -12,13 +12,13 @@ case) runs each case and writes what it heard; the server keeps what it was sent
     a tool: one user message with every result;
   Stop half-way: "stopped", what came is kept as the answer; an error: a sentence, the user's message given back;
   a skill ("/echo …"): its prompt sent, what was typed kept for the screen; the models list.
-Usage: python3 -I tests/llmturn-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/llmturn-test.py [BUILD_DIR/cyberslate-host]
 """
 import json, os, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake_llm
 from drive import Slate, ROOT
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[:400]))
@@ -113,7 +113,7 @@ SKILL = "---\nname: echo\nlabel: Echo\norder: 1\n---\nRepeat the subject below.\
 tmp = tempfile.mkdtemp(prefix="turn-")
 kd, sec, seed = f"{tmp}/kd", f"{tmp}/sec", f"{tmp}/seed"
 os.makedirs(f"{kd}/pyapps/turntest/skills"); os.makedirs(sec)
-import drive as _dr; _dr.make_kapps_dir(kd, ROOT, skip=("pyapps",))
+import drive as _dr; _dr.make_cs_dir(kd, ROOT, skip=("pyapps",))
 open(f"{kd}/pyapps/turntest/main.py", "w").write(APP)
 open(f"{kd}/pyapps/turntest/app.json", "w").write('{"name": "Turn test", "what": "A model, asked", "net": 1}')
 open(f"{kd}/pyapps/turntest/skills/echo.md", "w").write(SKILL)
@@ -123,7 +123,7 @@ open(f"{seed}/cache/models.txt", "w").write("claude-opus-5-5\tClaude Opus 5.5\t1
 srv = fake_llm.start(refuse=["return_progress"])
 a, b = srv.env_lines()
 open(f"{sec}/llm.env", "w").write(a); open(f"{sec}/claude.env", "w").write(b)
-s = Slate("turntest", host=host, seed=seed, env=dict(KAPPS_DIR=kd, ROSSINI_SECRETS=sec), wait=2.5)
+s = Slate("turntest", host=host, seed=seed, env=dict(CYBERSLATE_DIR=kd, CYBERSLATE_SECRETS=sec), wait=2.5)
 
 def out(name, secs=12):
     p = f"{s.home}/turntest/out/{name}.json"

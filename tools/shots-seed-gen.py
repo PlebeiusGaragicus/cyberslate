@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """shots-seed-gen.py — the generated part of tools/shots-seed/.
 
-tools/shots-seed/ is what tools/shots-rossini.sh copies into the home before it draws: invented sample data, so the
+tools/shots-seed/ is what tools/shots.sh copies into the home before it draws: invented sample data, so the
 lists are full. Typed by hand there (not touched here): calendar/ (Calendar's data folder: calendars.json and feeds/,
 the calendars as fetched; todo.jsonl, the To-do's list), journal/journal.jsonl, quizme/decks/ (a sample AI-generated
 deck). Everything else is written by this script, because it is binary (EPUBs, MP3s,
 JPEGs), carries ids hashed from its content (podcasts, audiobooks, the Reader's cache), or is long JSON (the chats):
 
-  media/books/*.epub        the Reader's library (KAPPS_BOOKS): one real little book and 21 one-page ones
-  cache/books/SHA/          that book as the Reader ingests it (made by `rossini-host reader-ingest`: --host), index.tsv
+  media/books/*.epub        the Reader's library (CYBERSLATE_BOOKS): one real little book and 21 one-page ones
+  cache/books/SHA/          that book as the Reader ingests it (made by `cyberslate-host reader-ingest`: --host), index.tsv
   books/                    the Reader's place in it, reader.conf
   media/audiobooks/         Audiobooks' folders (AUDIOBOOKS_DIR): MP3s of two silent frames, the length in the Xing
                             header, ID3v2 tags; audiobooks/ID.state their places
@@ -27,15 +27,15 @@ JPEGs), carries ids hashed from its content (podcasts, audiobooks, the Reader's 
   ID/.pyapp                 the mark of a Python app's data folder (pyapp.c's pa_data_ok): journal, photos, quizme,
                             calendar, blockclock
   config/                   bitchat.conf, llm.env (an endpoint that isn't one: the Bot's screens as when set up)
-  MTIMES                    the files whose time is not MTIME ("YYYYMMDDhhmm path" lines, Pacific time: shots-rossini.sh
+  MTIMES                    the files whose time is not MTIME ("YYYYMMDDhhmm path" lines, Pacific time: shots.sh
                             touches them so): the library's books (it sorts by them), the Reader's place
 
 Nothing here is real: the people, shows, books, papers and addresses are made up (hosts end in .invalid).
-A path in a text file that must be absolute says @HOME@: shots-rossini.sh puts the home's path there.
-MTIME below is the time shots-rossini.sh gives every file not in MTIMES (the Reader's index goes by sizes and times):
+A path in a text file that must be absolute says @HOME@: shots.sh puts the home's path there.
+MTIME below is the time shots.sh gives every file not in MTIMES (the Reader's index goes by sizes and times):
 keep the two the same.
 
-  .build/venv/bin/python3 tools/shots-seed-gen.py [--host BUILD_DIR/rossini-host]     (Pillow: for the JPEGs)
+  .build/venv/bin/python3 tools/shots-seed-gen.py [--host BUILD_DIR/cyberslate-host]     (Pillow: for the JPEGs)
 
 The output is the same bytes on every run (fixed zip dates, a seeded random); --host only for cache/books/SHA/, which is
 left as it is without it.
@@ -44,7 +44,7 @@ import hashlib, io, json, os, random, shutil, struct, subprocess, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEED = os.path.join(ROOT, 'tools', 'shots-seed')
-NOW = 1794508200      # shots-rossini.sh's SHOT_NOW: 2026-11-12 10:30 Pacific
+NOW = 1794508200      # shots.sh's SHOT_NOW: 2026-11-12 10:30 Pacific
 MTIME = 1794502800    # … and the time it gives every file: 2026-11-12 09:00 Pacific (touch -t 202611120900)
 DAY = 86400
 rnd = random.Random(20261112)
@@ -65,7 +65,7 @@ def at(rel, t):
     return t
 
 
-def stamp(t):   # touch -t's, in Pacific time (shots-rossini.sh's TZ)
+def stamp(t):   # touch -t's, in Pacific time (shots.sh's TZ)
     from datetime import datetime
     from zoneinfo import ZoneInfo
     return datetime.fromtimestamp(t, ZoneInfo('America/Los_Angeles')).strftime('%Y%m%d%H%M')
@@ -317,13 +317,13 @@ def books(host):
         shutil.rmtree(cache, ignore_errors=True)
         os.makedirs(cache)
         subprocess.run([host, 'reader-ingest', os.path.join(SEED, path), cache], check=True, stdout=subprocess.DEVNULL,
-                       env=dict(os.environ, KAPPS_HOME=SEED, KAPPS_DIR=SEED))
+                       env=dict(os.environ, CYBERSLATE_HOME=SEED, CYBERSLATE_DIR=SEED))
         for name in ('meta', 'ingest.log'):   # (they name the file by its path here)
             f = os.path.join(cache, sha, name)
             s = open(f).read().replace(SEED, '@HOME@')
             open(f, 'w').write(s)
     elif not os.path.exists(os.path.join(cache, sha, 'meta')):
-        print('cache/books/%s is missing: run again with --host BUILD_DIR/rossini-host' % sha, file=sys.stderr)
+        print('cache/books/%s is missing: run again with --host BUILD_DIR/cyberslate-host' % sha, file=sys.stderr)
     # the Reader's index of ingested files (size, mtime, sha, path), its place in the book (chapter 4's first page:
     # CHAPTER PAGE PT FIRST_BLOCK LAST_BLOCK PERCENT + Listen's place) and its settings as it saves them
     put('cache/books/index.tsv', '%d\t%d\t%s\t@HOME@/%s\n' % (len(lk), lk_time, sha, path))
@@ -491,13 +491,13 @@ def podcasts():
     put('podcasts/a077cf9a85bb64cc.marks', '0\t1421000\t%d\tThe bit about the gulls reading the tide. Find the book she mentions.'
         '\tMosses & Lichens Weekly \u2014 Is It Moss?\t\n' % (NOW - DAY))
     put('podcasts/a077d09a85bb667f.marks', '0\t600000\t%d\t\tMosses & Lichens Weekly \u2014 A Walk With a Hand Lens\ta077d09a85bb667f-600000.wav\n' % (NOW - 9 * DAY))
-    n = 11025   # (half a second of silence, 22.05 kHz mono: `rossini-play clip`'s shape)
+    n = 11025   # (half a second of silence, 22.05 kHz mono: `cyberslate-play clip`'s shape)
     put('podcasts/clips/a077d09a85bb667f-600000.wav', b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' +
         struct.pack('<IHHIIHH', 16, 1, 1, 22050, 44100, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))
     put('podcasts/0c6634e745c4dfb8.marks', '0\t95000\t%d\n' % (NOW - 3 * DAY))
     put('podcasts/state.tsv', tsv(state))
     put('podcasts/saved.txt', '5460000\n')
-    # Add a podcast's last search (Apple's answer, as it keeps it: KAPPS_POD_SEARCH=tide shows it): two subscribed
+    # Add a podcast's last search (Apple's answer, as it keeps it: CYBERSLATE_POD_SEARCH=tide shows it): two subscribed
     hits = [{'collectionName': t, 'artistName': a, 'feedUrl': f, 'artworkUrl100': '', 'artworkUrl600': ''} for t, a, f, _, _ in SHOWS[:2]]
     hits += [{'collectionName': t, 'artistName': a, 'feedUrl': 'https://%s.invalid/feed' % t.lower().replace(' ', '-').replace(',', ''),
               'artworkUrl100': '', 'artworkUrl600': ''}

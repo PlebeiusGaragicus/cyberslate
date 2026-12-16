@@ -9,11 +9,11 @@
 # installed itself (backup/installed.md5); when MD5 is passed, it also verifies the built file matches.
 # The root filesystem is writable only while copying the file in (via a temp file in /app and rename,
 # so power loss cannot leave a partial file), then remounted read-only.
-# The original is kept in /mnt/us/rossini/backup/. "build" prints the generated file (CMDS_SRC overrides
+# The original is kept in /mnt/us/cyberslate/backup/. "build" prints the generated file (CMDS_SRC overrides
 # the original path).
 
 F=/app/kpp_app_cmds.json
-DIR=/mnt/us/rossini
+DIR=/mnt/us/cyberslate
 ORIG=$DIR/backup/kpp_app_cmds.json.orig
 ORIG_MD5=0d665b3ee20c13c270bbaa3ab9ca9e55
 LAUNCH=$DIR/launch.sh
@@ -77,12 +77,12 @@ on)
 	echo "$new" >> $INSTALLED
 	echo "cmds: on ($new); KPPMainApp reads it when it starts: restart kppmainapp" ;;
 off)
-	grep -q 'rossini/launch.sh' $F || { echo "cmds: already off"; exit 0; }
+	grep -q 'cyberslate/launch.sh' $F || { echo "cmds: already off"; exit 0; }
 	[ "$(md5 $ORIG)" = "$ORIG_MD5" ] || { echo "cmds: refusing: no good backup at $ORIG"; exit 1; }
 	put $ORIG || exit 1
 	[ "$(md5 $F)" = "$ORIG_MD5" ] && echo "cmds: off (original restored)" || { echo "cmds: restore failed!"; exit 1; } ;;
 status)
-	grep -q 'rossini/launch.sh' $F && echo "on" || echo "off"
+	grep -q 'cyberslate/launch.sh' $F && echo "on" || echo "off"
 	echo "$F md5 $(md5 $F)"; root_ro && echo "root filesystem read-only" || echo "root filesystem WRITABLE" ;;
 *)
 	echo "usage: cmds.sh on [MD5] | off | build | status"; exit 2 ;;

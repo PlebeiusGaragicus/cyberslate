@@ -1,5 +1,5 @@
-#ifndef KAPPS_ICONS_H
-#define KAPPS_ICONS_H
+#ifndef CYBERSLATE_ICONS_H
+#define CYBERSLATE_ICONS_H
 /* app icons: draw icon_tile (black) first, then the glyph in WHITE */
 void icon_tile(double cx, double cy, double s);
 void icon_kindle(double cx, double cy, double s, int g);

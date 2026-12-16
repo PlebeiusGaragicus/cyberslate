@@ -3,11 +3,11 @@
  * streamed response (an LLM endpoint's server-sent events). Blocking, with timeouts:
  * run it in a child process, never in the UI loop.
  */
-#ifndef KAPPS_NET_H
-#define KAPPS_NET_H
+#ifndef CYBERSLATE_NET_H
+#define CYBERSLATE_NET_H
 #include <stddef.h>
 
-/* loads the trust anchors once (KAPPS_CA_FILE, else /etc/ssl/certs/ca-certificates.crt) */
+/* loads the trust anchors once (CYBERSLATE_CA_FILE, else /etc/ssl/certs/ca-certificates.crt) */
 int net_ca_load(void);
 
 #include <signal.h>

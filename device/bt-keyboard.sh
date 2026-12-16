@@ -1,27 +1,28 @@
 #!/bin/sh
-# bt-keyboard.sh search|restore — finds Bluetooth keyboards for the Bluetooth app (rossini/src/app_bluetooth.c).
+# bt-keyboard.sh search|restore — finds Bluetooth keyboards for the Bluetooth app (cyberslate/src/app_bluetooth.c).
 #
 # Amazon's Bluedroid reports only audio devices to its clients (the inquiry handler drops every other class),
 # so btfd's discovery never lists a keyboard. Bluedroid's HCI log (btsnoop) still records every
 # inquiry result, so a search:
-#   1. keeps a copy of /var/local/zbluetooth/bt_stack.conf (bt_stack.conf.rossini) and turns the log on, written to
-#      /tmp/rossini-bt.snoop (RAM), then restarts btmanagerd (acsbtfd follows it; headphones drop and come back)
+#   1. keeps a copy of /var/local/zbluetooth/bt_stack.conf (bt_stack.conf.cyberslate) and turns the log on, written to
+#      /tmp/cyberslate/bt.snoop (RAM), then restarts btmanagerd (acsbtfd follows it; headphones drop and come back)
 #   2. runs three rounds of discovery (~36 s); the app reads the log as it grows (inquiry results: address, class,
 #      signal, a name if the keyboard sends one)
 #   3. puts the copy back, deletes the log and restarts btmanagerd again: as Amazon ships it
 # Step 3 also runs when the search is killed (the app's Pair ends it early) and from `restore` (the app runs it
 # when the Bluetooth screen opens and a copy is still there: a search that was cut off by a crash or a reboot).
-# Progress: one word in /tmp/rossini-btkbd.state (restarting, searching N, restoring, done). Log:
-# /mnt/us/rossini/logs/bt-keyboard.txt. The app starts it with setsid and stops it with a kill of its process group
+# Progress: one word in /tmp/cyberslate/btkbd.state (restarting, searching N, restoring, done). Log:
+# /mnt/us/cyberslate/logs/bt-keyboard.txt. The app starts it with setsid and stops it with a kill of its process group
 # (a TERM alone waits for the current sleep: ash runs the trap after it).
 
 C=/var/local/zbluetooth/bt_stack.conf
-B=$C.rossini
-SNOOP=/tmp/rossini-bt.snoop
-PIDF=/tmp/rossini-btkbd.pid
-STATE=/tmp/rossini-btkbd.state
-LOG=/mnt/us/rossini/logs/bt-keyboard.txt
+B=$C.cyberslate
+SNOOP=/tmp/cyberslate/bt.snoop
+PIDF=/tmp/cyberslate/btkbd.pid
+STATE=/tmp/cyberslate/btkbd.state
+LOG=/mnt/us/cyberslate/logs/bt-keyboard.txt
 P=com.lab126.btfd
+mkdir -p -m 1777 /tmp/cyberslate 2>/dev/null || true
 
 note() { echo "$(date '+%F %T') bt-keyboard: $1" >> "$LOG"; }
 restart_bt() {   # btmanagerd, then acsbtfd (started on started btmanagerd); wait until btfd answers again

@@ -2,12 +2,13 @@
 # power-log.sh start|stop|status — logs the Kindle Basic 2024's battery draw alongside active radios and processes.
 # Every 10 s while awake: the fuel gauge's current (bd71827, µA); every 60 s one line to logs/power.txt:
 #   TIME STATE CAP% CHARGE_mAh mA_MEAN mA_MIN mA_MAX mV | wifi=wirelessEnable/cmState rx+tx_KB | bt=BTstate |
-#   app=the rossini app up | tts=rossini-tts CPU ticks this minute (playing ≈ 1000+) | ssh=0/1 | CHARGING
+#   app=the rossini app up | tts=cyberslate-tts CPU ticks this minute (playing ≈ 1000+) | ssh=0/1 | CHARGING
 # Asleep, the loop is frozen with everything else: a gap between lines = asleep, and CHARGE across it its drain.
 # Started by hand (SSH), never at boot (the pid file is in /var/run, gone on a reboot); stops itself after 48 h.
-D=/mnt/us/rossini
+D=/mnt/us/cyberslate
 LOG=$D/logs/power.txt
-PIDF=/var/run/rossini-power-log.pid
+PIDF=/var/run/cyberslate/power-log.pid
+mkdir -p /var/run/cyberslate 2>/dev/null || true
 B=/sys/class/power_supply/bd71827_bat
 MAX_S=$((48 * 3600))
 
@@ -30,9 +31,9 @@ loop() {
 			bt=$(lipc-get-prop com.lab126.btfd BTstate 2>/dev/null)
 			net=$(awk '/wlan0:/ { sub(/.*:/, ""); print int(($1 + $9) / 1024) }' /proc/net/dev)
 			net=${net:-0}; dn=0; [ $prev_net -ge 0 ] && [ $net -ge $prev_net ] && dn=$((net - prev_net)); prev_net=$net
-			ap=$(cat /tmp/rossini-app.pid 2>/dev/null); app=-
+			ap=$(cat /tmp/cyberslate/app.pid 2>/dev/null); app=-
 			[ -n "$ap" ] && [ -d /proc/$ap ] && app=$(tr '\0' ' ' < /proc/$ap/cmdline | awk '{ print $2 }')
-			tp=$(pidof rossini-tts | awk '{ print $1 }'); tts=-
+			tp=$(pidof cyberslate-tts | awk '{ print $1 }'); tts=-
 			if [ -n "$tp" ]; then
 				tk=$(awk '{ print $14 + $15 }' /proc/$tp/stat 2>/dev/null); tk=${tk:-0}
 				tts=0; [ $prev_tts -ge 0 ] && [ $tk -ge $prev_tts ] && tts=$((tk - prev_tts)); prev_tts=$tk

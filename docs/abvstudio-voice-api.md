@@ -151,7 +151,7 @@ to 50 MB. 25 European languages, detected by itself, with punctuation. A
     WSS https://api.abvstudio.net/v1/audio/transcriptions/stream
     Authorization: Bearer KEY
 
-Used by `rossini-call` during push-to-talk calls to stream words back live every ~1 s while the user speaks:
+Used by `cyberslate-call` during push-to-talk calls to stream words back live every ~1 s while the user speaks:
 
 - **Client → Server:**
   - JSON `{"type": "start", "rate": 16000, "seq": N}` — begins a new utterance.
@@ -179,7 +179,7 @@ takes one request at a time). It goes to `https://api.abvstudio.net/transcripts/
     DELETE jobs/ID
 
 The Studio cuts it into 10-minute slices for Parakeet (an hour in about 25 s with the GPU free); a job and its
-sentences are kept 7 days. No speakers. The Kindle's side: rossini/transcribe.sh, rossini/src/system/transcript.c.
+sentences are kept 7 days. No speakers. The Kindle's side: device/transcribe.sh, src/runtime/transcript.c.
 
 ## Planned extensions (not live)
 
@@ -190,7 +190,7 @@ sentences are kept 7 days. No speakers. The Kindle's side: rossini/transcribe.sh
 
 ## The Kindle's side
 
-Implemented on the Kindle Basic 2024 in `rossini/src/rossini_tts.c` and `rossini/src/app_reader.c`
+Implemented on the Kindle Basic 2024 in `cyberslate/src/cyberslate_tts.c` and `cyberslate/src/app_reader.c`
 (`studio_*`, `fetch_ahead`, `ofl_*`, the Voice panel, `pick_screen`).
 
 ### Measured from the Kindle (its Wi-Fi, through the VPS)
@@ -211,7 +211,7 @@ Implemented on the Kindle Basic 2024 in `rossini/src/rossini_tts.c` and `rossini
 | A dead route / no such host / a bad key | 4 s (the connect timeout) / 33 ms / 401 in 0.6 s: each falls back to Joanna |
 | A whole novel (Neuromancer: 8,864 pieces, ~10 h) | ~55 min to save, ~580 MB |
 
-The Kindle has curl 8.15 / libcurl 4.8 with OpenSSL 3: rossini-tts loads `libcurl.so.4` (dlopen) and keeps one handle,
+The Kindle has curl 8.15 / libcurl 4.8 with OpenSSL 3: cyberslate-tts loads `libcurl.so.4` (dlopen) and keeps one handle,
 so one TLS handshake serves a whole session.
 
 ### How Read Along uses it
@@ -224,7 +224,7 @@ so one TLS handshake serves a whole session.
 - **Never two requests at once.** The voice's own request first; the read-ahead (the next 24 pieces) and Save this
   book (a whole book, one piece after another) share the connection and give way to it (their request in flight is
   dropped by closing the connection, then asked again).
-- **Saved** as `/mnt/us/rossini/voice/<book sha>/<voice>/<hh>/<fnv1a-64 of the text>.mp3`: the key is the voice and the
+- **Saved** as `/mnt/us/cyberslate/voice/<book sha>/<voice>/<hh>/<fnv1a-64 of the text>.mp3`: the key is the voice and the
   text only.
 - **Fallback:** 4 s to connect, 6 s + 15 ms a character for the answer; then the on-device voice says that piece and
   the Studio is left alone for 15 s (30 s if it couldn't connect), doubling to 2 (5) minutes. A cold Studio (30 s to
@@ -236,7 +236,7 @@ so one TLS handshake serves a whole session.
 ### Cloned voices on the Kindle
 
 - The voice picker is the Studio's list: `GET /v1/audio/voices` each time it opens (at most once a minute), kept in
-  `/mnt/us/rossini/cache/studio-voices.json`. `kind` "cloned" (or an id that isn't Kokoro's shape) = "Your voices",
+  `/mnt/us/cyberslate/cache/studio-voices.json`. `kind` "cloned" (or an id that isn't Kokoro's shape) = "Your voices",
   shown by `name`. Japanese and Mandarin are left out of the picker.
 - A tap on a voice speaks one sentence in it ("It was the best of times…", 109 characters) and chooses it. From the
   Kindle a cloned voice's sample (7.0-8.6 s of audio) arrived in **4.3-4.7 s**, George's in 1.2 s; an id that doesn't

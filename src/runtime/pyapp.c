@@ -7,11 +7,11 @@
 
 static PyApp **PA;
 static int NPA, PA_CAP, pa_scanned, pa_scans;
-static char pa_dir[600];      /* (the KAPPS_DIR the folders were looked for in) */
+static char pa_dir[600];      /* (the CYBERSLATE_DIR the folders were looked for in) */
 static void pa_scan(void);
-/* (KAPPS_DIR as main set it at its start: an app is asked for by name (prog_start_parse) before ui_init sets kapps_dir) */
-static const char *pa_root(void) { return env_or("KAPPS_DIR", kapps_dir); }
-static int npa(void) {        /* the slots in use (the folders looked for at the first ask, and if KAPPS_DIR was set since) */
+/* (CYBERSLATE_DIR as main set it at its start: an app is asked for by name (prog_start_parse) before ui_init sets cs_dir) */
+static const char *pa_root(void) { return env_or("CYBERSLATE_DIR", cs_dir); }
+static int npa(void) {        /* the slots in use (the folders looked for at the first ask, and if CYBERSLATE_DIR was set since) */
 	if (!pa_scanned || strcmp(pa_dir, pa_root())) pa_scan();
 	return NPA;
 }
@@ -21,9 +21,9 @@ int pyapp_count(void) {
 		if (!PA[i]->gone) n++;
 	return n;
 }
-int pyapp_scans(void) { return npa(), pa_scans; }   /* (rossini.h) how often the folders were read: Apps' table is as old */
+int pyapp_scans(void) { return npa(), pa_scans; }   /* (cyberslate.h) how often the folders were read: Apps' table is as old */
 static PyApp *cur;   /* (the app whose line is being read) */
-const char *pyapp_id(int i) {   /* (rossini.h) the installed apps' ids, I from 0; NULL past the last */
+const char *pyapp_id(int i) {   /* (cyberslate.h) the installed apps' ids, I from 0; NULL past the last */
 	int k = 0;
 	for (int j = 0; j < npa(); j++)
 		if (!PA[j]->gone && k++ == i) return PA[j]->id;
@@ -37,8 +37,8 @@ static PyApp *pa_by_screen(const Screen *s) {
 		if (PA[i]->screen == s) return PA[i];
 	return NULL;
 }
-int pyapp_has(const Screen *s) { return pa_by_screen(s) != NULL; }   /* (rossini.h) S is a Python app's */
-const char *pyapp_sync_slot(const Screen *s) {   /* (rossini.h; calsync.c) its frame asked for the sync arrows */
+int pyapp_has(const Screen *s) { return pa_by_screen(s) != NULL; }   /* (cyberslate.h) S is a Python app's */
+const char *pyapp_sync_slot(const Screen *s) {   /* (cyberslate.h; calsync.c) its frame asked for the sync arrows */
 	PyApp *a = pa_by_screen(s);
 	return a && a->state == PA_RUNNING && a->sync_slot ? a->id : NULL;
 }
@@ -49,8 +49,8 @@ int pyapp_depth(const Screen *s) {   /* (cyberslate.c's closes_app: ✕ or ‹) 
 
 /* ---- the folders, the fingerprint -------------------------------------------------------------------------------- */
 #define PA_ROOT(vibe) ((vibe) ? "vibe" : "pyapps")   /* the two folders of apps: vibe-coded (changeable) and core */
-void pa_cur_dir(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/%s/%s", kapps_dir, PA_ROOT(a->vibe), a->id); }static void pa_good_dir(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.good", kapps_home, a->id); }
-static void pa_bad_file(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.bad", kapps_home, a->id); }
+void pa_cur_dir(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/%s/%s", cs_dir, PA_ROOT(a->vibe), a->id); }static void pa_good_dir(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.good", cs_home, a->id); }
+static void pa_bad_file(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.bad", cs_home, a->id); }
 static void fp_walk(const char *dir, const char *rel, unsigned long long *h, int depth) {
 	DIR *d = opendir(dir);
 	if (!d || depth > 4) { if (d) closedir(d); return; }
@@ -89,19 +89,19 @@ static unsigned long long bad_ver(const PyApp *a) {
 	return read_file(p, b, sizeof(b)) > 0 ? strtoull(b, NULL, 16) : 0;
 }
 
-/* ---- an app's data folder: KAPPS_HOME/ID/, the one place its process can write (app.data). The system makes it and
+/* ---- an app's data folder: CYBERSLATE_HOME/ID/, the one place its process can write (app.data). The system makes it and
  * marks it (.pyapp in it). A folder of that name with no mark is something else's (config/, bin/, another program's
- * files): never given to an app, which then doesn't start. On the Kindle KAPPS_HOME is /mnt/us/rossini */
+ * files): never given to an app, which then doesn't start. On the Kindle CYBERSLATE_HOME is /mnt/us/cyberslate */
 int pa_checking;   /* (`rossini app-check`: the newest version run once to see that it starts; nothing marked or kept) */static char crash_app[40], crash_tb[3200], crash_ev[320];   /* (the last crash an app told: crash_ticket) */
 int pa_check_closed;  /* (app-check: app requested close; reported in check output without closing anything) */
-/* App-check runs against an empty sandboxed data folder (KAPPS_HOME/.check/ID), never the app's real data, because
+/* App-check runs against an empty sandboxed data folder (CYBERSLATE_HOME/.check/ID), never the app's real data, because
  * check output and screenshots are sent to a model and simulated taps press its buttons. */
-int pa_sandboxed(void) {   /* (the check itself, and the processes it starts: `pyapp-exec` makes the app's namespace,				   * and must bind the check's folder there, not the real one; ROSSINI_APP_CHECK says so) */
+int pa_sandboxed(void) {   /* (the check itself, and the processes it starts: `pyapp-exec` makes the app's namespace,				   * and must bind the check's folder there, not the real one; CYBERSLATE_APP_CHECK says so) */
 	static int env = -1;
-	if (env < 0) env = getenv("ROSSINI_APP_CHECK") != NULL;
+	if (env < 0) env = getenv("CYBERSLATE_APP_CHECK") != NULL;
 	return pa_checking || env;
 }
-void pa_data(const char *id, char *p, size_t n) { snprintf(p, n, pa_sandboxed() ? "%s/.check/%s" : "%s/%s", kapps_home, id); }int pa_data_ok(const char *id) {   /* 1: there and the app's own (made now if there was none) */	char d[700], m[720];
+void pa_data(const char *id, char *p, size_t n) { snprintf(p, n, pa_sandboxed() ? "%s/.check/%s" : "%s/%s", cs_home, id); }int pa_data_ok(const char *id) {   /* 1: there and the app's own (made now if there was none) */	char d[700], m[720];
 	struct stat st;
 	pa_data(id, d, sizeof(d));
 	snprintf(m, sizeof(m), "%s/.pyapp", d);
@@ -112,7 +112,7 @@ void pa_data(const char *id, char *p, size_t n) { snprintf(p, n, pa_sandboxed() 
  * the Python and the SDK read-only, its folder DIR read-only but for its __pycache__, its data folder; and by its
  * grant (SECRETS/grants/ID "reads=ID2 …": the user's word, root's file) other apps' data folders, read-only. Nothing
  * else of /mnt/us exists for it: not the Journal, not another app's files, not what root runs */
-const char *pa_py_find(void) {	const char *py = getenv("ROSSINI_PYTHON");
+const char *pa_py_find(void) {	const char *py = getenv("CYBERSLATE_PYTHON");
 	/* Prefer /mnt/base-us (underlying ext4 beneath /mnt/us FUSE): bypassing FUSE cuts Python startup from ~0.28 s to ~0.12 s */
 	static const char *const TRY[] = {"/mnt/base-us/python3/bin/python3.14", "/mnt/us/python3/bin/python3.14",
 					  "/opt/homebrew/bin/python3.14", "/usr/local/bin/python3.14"};
@@ -122,13 +122,13 @@ const char *pa_py_find(void) {	const char *py = getenv("ROSSINI_PYTHON");
 }
 static int mf_flag(const char *b, const jtok *t, const char *key, int def);
 /* Core-only manifest check for app builders ("builder": 1 in pyapps/ID/app.json, e.g. Vibe code): grants writable
- * access to KAPPS_DIR/vibe in its mount namespace. Never read from vibe/ so a vibe-coded app cannot grant itself this. */
+ * access to CYBERSLATE_DIR/vibe in its mount namespace. Never read from vibe/ so a vibe-coded app cannot grant itself this. */
 /* core-only manifest check for Cashu vault access ("vault": 1 in pyapps/ID/app.json — never vibe/) */
 static int pa_vault(const char *id) {
 	char p[800];
 	static char b[64 * 1024];
 	static jtok t[1024];
-	snprintf(p, sizeof(p), "%s/pyapps/%s/app.json", env_or("KAPPS_DIR", kapps_dir), id);
+	snprintf(p, sizeof(p), "%s/pyapps/%s/app.json", env_or("CYBERSLATE_DIR", cs_dir), id);
 	int n = read_file(p, b, sizeof(b));
 	return n > 0 && json_parse(b, (size_t)n, t, 1024) > 0 && t[0].type == J_OBJ && mf_flag(b, t, "vault", 0);
 }
@@ -276,7 +276,7 @@ static void crx_check_ap(void) {
 		crx_want_ap = 0;
 		return;
 	}
-	if (!crx_joined && !getenv("KAPPS_PREVIEW") && now_ms() - crx_lease_at >= 2000) {
+	if (!crx_joined && !getenv("CYBERSLATE_PREVIEW") && now_ms() - crx_lease_at >= 2000) {
 		crx_lease_at = now_ms();
 		crx_leases_look();
 	}
@@ -302,13 +302,13 @@ static void pa_cashu_rx_start(PyApp *a, const char *l, const jtok *t) {
 	crx_ap_sent = 0, crx_joined = 0, crx_lease_at = 0;
 	if (crx_want_ap) ownnet_onoff_for(1, "cashu");
 	crx_owner = a;
-	if (getenv("KAPPS_PREVIEW")) {
+	if (getenv("CYBERSLATE_PREVIEW")) {
 		pa_send_json(a, "{\"ev\":\"cashu_rx\",\"line\":\"ready 80\"}");
 		crx_check_ap();
 		return;
 	}
 	char *argv[8] = {(char *)self_exe, "cashu-receive-serve", port_s, mint, amt_s, pub, creq[0] ? creq : NULL, NULL};
-	const char *env[3] = {"ROSSINI_CASHU_RX_PIPE", "1", NULL};
+	const char *env[3] = {"CYBERSLATE_CASHU_RX_PIPE", "1", NULL};
 	if (!helper_start(&crx_h, argv, env)) {
 		crx_owner = NULL;
 		if (crx_want_ap) ownnet_onoff_for(0, "cashu"), crx_want_ap = 0;
@@ -381,7 +381,7 @@ static void pa_seeds_watch_start(PyApp *a, const char *l, const jtok *t) {
 	sw_port = 8081;
 	int k = json_get(l, t, 0, "port");
 	if (k >= 0 && json_int(l, t, k) > 0) sw_port = (int)json_int(l, t, k);
-	if (getenv("KAPPS_PREVIEW")) {
+	if (getenv("CYBERSLATE_PREVIEW")) {
 		snprintf(sw_ip, sizeof(sw_ip), "192.168.1.42");
 		snprintf(sw_tok, sizeof(sw_tok), "0123456789abcdef0123456789abcdef");
 		sw_owner = a;
@@ -401,7 +401,7 @@ static void pa_seeds_watch_start(PyApp *a, const char *l, const jtok *t) {
 	char port_s[16];
 	snprintf(port_s, sizeof(port_s), "%d", sw_port);
 	char *argv[5] = {(char *)self_exe, "seeds-serve", port_s, sw_tok, NULL};
-	const char *env[3] = {"ROSSINI_SEEDS_SERVE_PIPE", "1", NULL};
+	const char *env[3] = {"CYBERSLATE_SEEDS_SERVE_PIPE", "1", NULL};
 	sw_owner = a;
 	if (!helper_start(&sw_h, argv, env)) {
 		sw_owner = NULL;
@@ -414,7 +414,7 @@ int pa_builder(const char *id) {
 	char p[800];
 	static char b[64 * 1024];
 	static jtok t[1024];
-	snprintf(p, sizeof(p), "%s/pyapps/%s/app.json", env_or("KAPPS_DIR", kapps_dir), id);
+	snprintf(p, sizeof(p), "%s/pyapps/%s/app.json", env_or("CYBERSLATE_DIR", cs_dir), id);
 	int n = read_file(p, b, sizeof(b));
 	return n > 0 && json_parse(b, (size_t)n, t, 1024) > 0 && t[0].type == J_OBJ && mf_flag(b, t, "builder", 0);
 }
@@ -428,13 +428,13 @@ int pa_jail_paths(const char *id, const char *dir, JailPath *jp) {   /* DIR NULL
 			if (e && e != s[n]) *e = 0;
 		}
 		if (s[n][0] == '/' && strcmp(s[n], "/")) jp[n] = (JailPath){s[n], 0}, n++;
-		snprintf(s[n], sizeof(s[0]), "%s/py", env_or("KAPPS_DIR", kapps_dir)), jp[n] = (JailPath){s[n], 0}, n++;
+		snprintf(s[n], sizeof(s[0]), "%s/py", env_or("CYBERSLATE_DIR", cs_dir)), jp[n] = (JailPath){s[n], 0}, n++;
 		snprintf(s[n], sizeof(s[0]), "%s", dir), jp[n] = (JailPath){s[n], 0}, n++;
 		snprintf(s[n], sizeof(s[0]), "%s/__pycache__", dir), jp[n] = (JailPath){s[n], 1}, n++;
 		if (pa_builder(id)) {   /* (the Vibe code app: the vibe-coded apps' folder, to write; the store's apps, to read) */
-			snprintf(s[n], sizeof(s[0]), "%s/vibe", env_or("KAPPS_DIR", kapps_dir)), mkdir(s[n], 0755);
+			snprintf(s[n], sizeof(s[0]), "%s/vibe", env_or("CYBERSLATE_DIR", cs_dir)), mkdir(s[n], 0755);
 			jp[n] = (JailPath){s[n], 1}, n++;
-			snprintf(s[n], sizeof(s[0]), "%s/examples", env_or("KAPPS_DIR", kapps_dir));
+			snprintf(s[n], sizeof(s[0]), "%s/examples", env_or("CYBERSLATE_DIR", cs_dir));
 			if (exists(s[n])) jp[n] = (JailPath){s[n], 0}, n++;
 		}
 	}
@@ -461,7 +461,7 @@ void pa_log(const PyApp *a, const char *fmt, ...) __attribute__((format(printf, 
 	vsnprintf(m, sizeof(m), fmt, ap);
 	va_end(ap);
 	logm("pyapp %s: %s", a->id, m);
-	snprintf(p, sizeof(p), "%s/logs/pyapp-%s.txt", kapps_home, a->id);
+	snprintf(p, sizeof(p), "%s/logs/pyapp-%s.txt", cs_home, a->id);
 	FILE *f = fopen(p, "a");
 	if (!f) return;
 	time_t t = time(NULL);
@@ -469,7 +469,7 @@ void pa_log(const PyApp *a, const char *fmt, ...) __attribute__((format(printf, 
 	char ts[32];
 	localtime_r(&t, &tm);
 	strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tm);
-	fprintf(f, "--- %s rossini: %s\n", ts, m);
+	fprintf(f, "--- %s cyberslate: %s\n", ts, m);
 	fclose(f);
 }
 
@@ -597,8 +597,8 @@ static int add_audiobook(PyApp *a, const char *file, const char *name, char *dst
 	return 1;
 }
 /* ---- device_books / import_book: core apps (e.g. the Academy) can list DRM-free books (.epub/.txt/.md) in
- * CyberSlate's books folder and Amazon's documents folder (/mnt/us/books, /mnt/us/documents; or KAPPS_BOOKS /
- * KAPPS_HOME/{books,documents} on Mac) and copy a user-chosen book into app.data/imports/ without exposing those
+ * CyberSlate's books folder and Amazon's documents folder (/mnt/us/books, /mnt/us/documents; or CYBERSLATE_BOOKS /
+ * CYBERSLATE_HOME/{books,documents} on Mac) and copy a user-chosen book into app.data/imports/ without exposing those
  * folders to the mount jail. New books saved via LocalSend go into our own books folder, never Amazon's documents/.
  * Sandboxed checks and vibe apps get nothing. */
 static const char *book_ext_ok(const char *name) {
@@ -608,7 +608,7 @@ static const char *book_ext_ok(const char *name) {
 }
 static int book_scan_roots(char roots[][700], int max) {
 	int nr = 0;
-	const char *env = getenv("KAPPS_BOOKS");
+	const char *env = getenv("CYBERSLATE_BOOKS");
 	struct stat st;
 	if ((env && env[0]) || (!stat("/mnt/us/documents", &st) && S_ISDIR(st.st_mode))) {
 		char buf[1024];
@@ -616,16 +616,16 @@ static int book_scan_roots(char roots[][700], int max) {
 		for (char *sv, *d = strtok_r(buf, " \t", &sv); d && nr < max; d = strtok_r(NULL, " \t", &sv))
 			snprintf(roots[nr++], 700, "%s", d);
 	} else {
-		if (nr < max) snprintf(roots[nr++], 700, "%s/books", kapps_home);
-		if (nr < max) snprintf(roots[nr++], 700, "%s/documents", kapps_home);
+		if (nr < max) snprintf(roots[nr++], 700, "%s/books", cs_home);
+		if (nr < max) snprintf(roots[nr++], 700, "%s/documents", cs_home);
 	}
 	return nr;
 }
 static void book_write_dir(char *out, size_t n) {
-	const char *env = getenv("KAPPS_BOOKS");
+	const char *env = getenv("CYBERSLATE_BOOKS");
 	struct stat st;
 	if ((env && env[0]) || (!stat("/mnt/us/documents", &st) && S_ISDIR(st.st_mode))) reader_books_write_dir(out, n);
-	else snprintf(out, n, "%s/books", kapps_home);
+	else snprintf(out, n, "%s/books", cs_home);
 }
 typedef struct { char rel[360]; long long size; int root_i; } DevBook;
 static int dev_book_cmp(const void *a, const void *b) {
@@ -986,7 +986,7 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			else snprintf(num, sizeof(num), "null");
 		} else if (!strcmp(f, "mic")) {   /* the headset's microphone: 0 none to be had (no recorder here, our Bluetooth stack
 						    * off), 1 no headset connected for calls yet, 2 ready */
-			snprintf(num, sizeof(num), "%d", !voice_mic_cmd && !getenv("KAPPS_HEADSET") ? 0 : !headset_stack() ? 0 : headset_calls() ? 2 : 1);
+			snprintf(num, sizeof(num), "%d", !voice_mic_cmd && !getenv("CYBERSLATE_HEADSET") ? 0 : !headset_stack() ? 0 : headset_calls() ? 2 : 1);
 		} else if (!strcmp(f, "headsets")) {   /* connected Bluetooth headsets: [{"slot","addr","name","connected","a2dp","hfp","vol","batt","charging","mic"}, …] */
 			json_put(&o, &ol, &oc, "[", 1);
 			int emitted = 0;
@@ -1323,7 +1323,7 @@ static void on_line(char *l) {
 		return;   /* (a check: it draws and says what it offers; nothing else of it is done) */
 	if (json_eq(l, t, c, "close")) {
 		if (a->visible && a->over && top() == a->screen) a->over = 0, pop();   /* (a quick note: back to what was there) */
-		else if (a->visible && stack_has(a->screen)) rossini_close_app();
+		else if (a->visible && stack_has(a->screen)) cyberslate_close_app();
 	} else if (json_eq(l, t, c, "exit")) {
 		int ok = json_get(l, t, 0, "ok");
 		a->exiting = 1, a->sync_ok = ok < 0 || json_int(l, t, ok);
@@ -1341,7 +1341,7 @@ static void on_line(char *l) {
 		if (ap >= 0) json_str(l, t, ap, id, sizeof(id));
 		if (a->vibe || !pa_builder(a->id) || !pa_id_ok(id) || !a->visible || top_base() != a->screen) return;
 		pyapp_rescan();
-		if (pa_by_id(id)) rossini_open(id);
+		if (pa_by_id(id)) cyberslate_open(id);
 	}
 	else if (json_eq(l, t, c, "settings")) settings_keep(a, l, t);
 	else if (json_eq(l, t, c, "llm_turn")) pa_turn_start(a, l, t);
@@ -1534,14 +1534,14 @@ static void on_line(char *l) {
  * pre-imports the SDK and standard library, and waits on a Unix datagram socket. Launching an app sends its id, dir,
  * and fds (stdin/stdout pipes, log, and mount-namespace fd on device) over SCM_RIGHTS; the forked child starts in
  * ~10 ms instead of a cold Python startup. Restarts automatically if it exits or if py/ changes; skipped in `rossini shot`
- * (KAPPS_SHOT), and any failure falls back to a cold `pyapp-exec` start. */
+ * (CYBERSLATE_SHOT), and any failure falls back to a cold `pyapp-exec` start. */
 static int zfd = -1, zready;
 static pid_t zpid;
 static unsigned long long zver;
 static double zstarted, zfailed_at = -1e12;
 static unsigned long long py_fingerprint(void) {
 	char d[700];
-	snprintf(d, sizeof(d), "%s/py", kapps_dir);
+	snprintf(d, sizeof(d), "%s/py", cs_dir);
 	unsigned long long h = 1469598103934665603ULL;
 	fp_walk(d, "", &h, 0);
 	return h;
@@ -1553,7 +1553,7 @@ static void zygote_stop(const char *why) {
 	zpid = 0;
 }
 static void zygote_start(void) {
-	if (getenv("KAPPS_SHOT") || now_ms() - zfailed_at < 60000) return;
+	if (getenv("CYBERSLATE_SHOT") || now_ms() - zfailed_at < 60000) return;
 	int sv[2];
 	if (socketpair(AF_UNIX, SOCK_DGRAM, 0, sv)) return;
 	pid_t p = fork();
@@ -1596,7 +1596,7 @@ static int zygote_fork(PyApp *a) {   /* 1: A's process forked by the warm Python
 	if (pipe(out)) { close(in[0]), close(in[1]); return 0; }
 	char lp[700], lq[720];
 	struct stat st;
-	snprintf(lp, sizeof(lp), "%s/logs/pyapp-%s.txt", kapps_home, a->id);
+	snprintf(lp, sizeof(lp), "%s/logs/pyapp-%s.txt", cs_home, a->id);
 	if (!stat(lp, &st) && st.st_size > 512 * 1024) snprintf(lq, sizeof(lq), "%s.1", lp), rename(lp, lq);
 	int lf = open(lp, O_WRONLY | O_CREAT | O_APPEND, 0644);
 	if (lf >= 0) {
@@ -1820,7 +1820,7 @@ static void hello(PyApp *a, const char *goto_names) {
 	}
 	json_put(&o, &ol, &oc, ",\"data\":", 8), json_quote(&o, &ol, &oc, data, strlen(data));
 	snprintf(b, sizeof(b), ",\"preview\":%d,\"touchlog\":%d,\"kb_top\":%.3f,\"kb_keys\":%.3f,\"fb_w\":%d,\"fb_h\":%d,\"version\":\"%llx\",\"fallback\":%d,\"over\":%d",
-		 getenv("KAPPS_PREVIEW") || pa_sandboxed() ? 1 : 0, tlog_on ? 1 : 0, (double)KB_TOP, (double)KB_Y, W, H, a->ver, a->fallback, a->over);   /* (a check is a
+		 getenv("CYBERSLATE_PREVIEW") || pa_sandboxed() ? 1 : 0, tlog_on ? 1 : 0, (double)KB_TOP, (double)KB_Y, W, H, a->ver, a->fallback, a->over);   /* (a check is a
 		  * preview too: nothing of it is done, so a call's screen shows its `preview` lines, not "Calling…" for ever) */
 	json_put(&o, &ol, &oc, b, strlen(b));
 	append_goto(&o, &ol, &oc, goto_names);
@@ -1894,7 +1894,7 @@ static void promote(PyApp *a) {   /* this version works: the good copy */
 	if (pa_fingerprint(g) == a->ver) return;
 	if (pa_fingerprint(c) != a->ver) { pa_log(a, "not kept as the good copy: its folder changed while it ran"); return; }
 	char p[700];
-	snprintf(p, sizeof(p), "%s/pyapps", kapps_home);
+	snprintf(p, sizeof(p), "%s/pyapps", cs_home);
 	mkdir(p, 0755);
 	sh_quote(qc, sizeof(qc), c), sh_quote(qg, sizeof(qg), g);
 	snprintf(cmd, sizeof(cmd), "rm -rf %s.tmp && cp -pR %s %s.tmp && rm -rf %s %s.tmp/__pycache__ && mv %s.tmp %s", qg, qc, qg, qg, qg, qg, qg);
@@ -1933,7 +1933,7 @@ void pyapp_tick(void) {
 			if (a->h.pid > 0) kill(a->h.pid, SIGUSR1), usleep(300000);
 			a->back_at = 0;
 			pa_stop(a, "Back unanswered");
-			if (stack_has(a->screen)) rossini_close_app();
+			if (stack_has(a->screen)) cyberslate_close_app();
 			continue;
 		}
 		if (!a->visible && a->hidden_at) {
@@ -2185,7 +2185,7 @@ static void frame_editor(PyApp *a) {
 	snprintf(a->ed_id, sizeof(a->ed_id), "%s", id);
 	kb_quiet = 1;
 	if (N(8)) ed_set_kb(1);
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_TYPE")) ed_type(getenv("KAPPS_TYPE"));
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_TYPE")) ed_type(getenv("CYBERSLATE_TYPE"));
 	kb_quiet = 0;
 #undef N
 }
@@ -2422,7 +2422,7 @@ static void send_ev(PyApp *a, const Ev *e, const char *type) {
 }
 void pa_event(PyApp *a, const Ev *e) {	if (a->state != PA_RUNNING) {
 		if (e->type != EV_TAP) return;
-		if (e->hot == HOT_BACK) rossini_close_app();
+		if (e->hot == HOT_BACK) cyberslate_close_app();
 		else if (e->hot == HOT_RETRY) {   /* (the newest version again, whatever failed before) */
 			char p[700];
 			pa_bad_file(a, p, sizeof(p));
@@ -2557,7 +2557,7 @@ static void pa_s_resume(void) { PyApp *a = pa_cur_screen(); if (a) pa_resume(a);
 static void pa_s_tick(void) { PyApp *a = pa_cur_screen(); if (a) pa_tick_screen(a); }
 static void pa_s_flush(void) { PyApp *a = pa_cur_screen(); if (a) pa_flush(a); }
 
-/* ---- the apps found: KAPPS_DIR/pyapps/ID/ with a main.py is an app; its app.json (optional) says the rest ----------- */
+/* ---- the apps found: CYBERSLATE_DIR/pyapps/ID/ with a main.py is an app; its app.json (optional) says the rest ----------- */
 int pa_id_ok(const char *s) {   /* a folder's name that is an app's id: a letter, then letters, digits, - _ (31 at most) */	size_t n = 0;
 	if (!(*s >= 'a' && *s <= 'z')) return 0;
 	for (; *s; s++, n++)
@@ -2724,7 +2724,7 @@ static void pa_scan(void) {
 	free(names);
 	free(vibe);
 }
-int pyapp_rescan(void) {   /* (rossini.h) the folders looked at again (Apps comes to the front): 1 = something changed */
+int pyapp_rescan(void) {   /* (cyberslate.h) the folders looked at again (Apps comes to the front): 1 = something changed */
 	unsigned long long now;
 	if (!pa_scanned || strcmp(pa_dir, pa_root())) { pa_scan(); return 1; }
 	pa_names(NULL, NULL, &now);
@@ -2732,7 +2732,7 @@ int pyapp_rescan(void) {   /* (rossini.h) the folders looked at again (Apps come
 	pa_scan();
 	return 1;
 }
-int pyapp_rows(PyRow *out, int max) {   /* (rossini.h) the installed apps as Apps shows them, in the order found */
+int pyapp_rows(PyRow *out, int max) {   /* (cyberslate.h) the installed apps as Apps shows them, in the order found */
 	int n = 0;
 	for (int i = 0; i < npa() && n < max; i++) {
 		PyApp *a = PA[i];
@@ -2742,7 +2742,7 @@ int pyapp_rows(PyRow *out, int max) {   /* (rossini.h) the installed apps as App
 	}
 	return n;
 }
-PyApp *pa_by_id(const char *id);Screen *pyapp_screen(const char *id) {   /* (rossini.h) app ID's Screen; NULL: not installed */
+PyApp *pa_by_id(const char *id);Screen *pyapp_screen(const char *id) {   /* (cyberslate.h) app ID's Screen; NULL: not installed */
 	PyApp *a = pa_by_id(id);
 	return a ? a->screen : NULL;
 }
@@ -2798,7 +2798,7 @@ int pyapp_goto(const char *name) {
 }
 
 /* ---- sleep faces: an app using `slate.App(…, sleep=Face, sleep_sync=fn)` declares its capabilities at start
- * ({"c":"caps"} → KAPPS_HOME/pyapps/ID.caps) and appears in Screensaver. On sleep, `rossini sleepscreen ID` launches
+ * ({"c":"caps"} → CYBERSLATE_HOME/pyapps/ID.caps) and appears in Screensaver. On sleep, `rossini sleepscreen ID` launches
  * the app with {"mode":"sleep"} to render one frame and exit, saving its ops to pyapps/ID.face as a fallback if a
  * future render crashes or times out (if no saved face exists, the caller falls back to Today). On scheduled sleep
  * wakes, `rossini sleep-sync` runs {"mode":"sleep_sync"} first with Wi-Fi up so the face has fresh data. */
@@ -2806,20 +2806,20 @@ PyApp *pa_by_id(const char *id) {	for (int i = 0; id && i < npa(); i++)
 		if (!PA[i]->gone && !strcmp(PA[i]->id, id)) return PA[i];
 	return NULL;
 }
-static void caps_path(const char *id, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.caps", kapps_home, id); }
+static void caps_path(const char *id, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.caps", cs_home, id); }
 static void caps_save(PyApp *a, int face, int sync, int bg) {
 	char p[700], want[64], have[64] = "";
 	caps_path(a->id, p, sizeof(p));
 	snprintf(want, sizeof(want), "face=%d\nsync=%d\nbg=%d\n", face, sync, bg);
 	if (read_file(p, have, sizeof(have)) > 0 && !strcmp(have, want)) return;
 	char d[700];
-	snprintf(d, sizeof(d), "%s/pyapps", kapps_home);
+	snprintf(d, sizeof(d), "%s/pyapps", cs_home);
 	mkdir(d, 0755);
 	if (write_file(p, want)) pa_log(a, "can't write %s", p);
 	else pa_log(a, "it offers: %s%s%s", face ? "a sleep face" : "no sleep face", sync ? ", synced at the sleep's wakes" : "",
 		    bg ? ", a sync of its own" : "");
 }
-int pyapp_sleep_caps(const char *id) {   /* (rossini.h) 1: ID has a sleep face, |2 and its sleep sync; |4 a sync of its own */
+int pyapp_sleep_caps(const char *id) {   /* (cyberslate.h) 1: ID has a sleep face, |2 and its sleep sync; |4 a sync of its own */
 	PyApp *a = pa_by_id(id);
 	if (!a) { pyapp_rescan(); a = pa_by_id(id); }
 	if (!a) return 0;
@@ -2833,12 +2833,12 @@ int pyapp_sleep_caps(const char *id) {   /* (rossini.h) 1: ID has a sleep face, 
 	return (a->sleep_face ? 1 : 0) | ((a->sleep_face && a->sleep_sync) ? 2 : 0);
 }
 const char *pyapp_name(const char *id) { PyApp *a = pa_by_id(id); return a ? a->name : NULL; }
-void pyapp_sleep_faces(const char **ids, int *n, int max) {   /* (rossini.h) the apps that offer a sleep face, PA[]'s order */
+void pyapp_sleep_faces(const char **ids, int *n, int max) {   /* (cyberslate.h) the apps that offer a sleep face, PA[]'s order */
 	*n = 0;
 	for (int i = 0; i < npa() && *n < max; i++)
 		if (!PA[i]->gone && (pyapp_sleep_caps(PA[i]->id) & 1)) ids[(*n)++] = PA[i]->id;
 }
-static void face_path(const char *id, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.face", kapps_home, id); }
+static void face_path(const char *id, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.face", cs_home, id); }
 static void face_save(PyApp *a) {   /* its frame's ops, a line each (the tmp file renamed: never half a face) */
 	char p[700], q[720];
 	face_path(a->id, p, sizeof(p));
@@ -2888,7 +2888,7 @@ void pa_wait_end(PyApp *a, double ms) {   /* (its process gone, or stopped after
 	}
 	if (pa_alive(a)) pa_stop(a, "its sleep run went on too long");
 }
-Screen *pyapp_sleep_screen(const char *id) {   /* (rossini.h) ID's sleep face, drawn now or the kept one; NULL: none */
+Screen *pyapp_sleep_screen(const char *id) {   /* (cyberslate.h) ID's sleep face, drawn now or the kept one; NULL: none */
 	PyApp *a = pa_by_id(id);
 	if (!a) return NULL;
 	a->mode = PA_SLEEP, a->visible = 0;
@@ -2931,7 +2931,7 @@ static int run_headless(PyApp *a, int mode, double ms, const char *what) {   /* 
 	a->mode = PA_APP, a->sync_busy = 0;
 	return r;
 }
-int pyapp_sleep_sync(const char *id, double ms) {   /* (rossini.h) ID's sleep sync, waited for (≤ MS): 0 done, 1 failed, -1 none */
+int pyapp_sleep_sync(const char *id, double ms) {   /* (cyberslate.h) ID's sleep sync, waited for (≤ MS): 0 done, 1 failed, -1 none */
 	PyApp *a = pa_by_id(id);
 	if (!a || !(pyapp_sleep_caps(id) & 2)) return -1;
 	return run_headless(a, PA_SLEEP_SYNC, ms, "its sleep sync");
@@ -2976,18 +2976,18 @@ static int bg_maybe(const char *id) {   /* true if the app declares bg=1 or its 
 	caps_path(id, p, sizeof(p));
 	return read_file(p, b, sizeof(b)) <= 0 || !strstr(b, "bg=") || strstr(b, "bg=1");
 }
-void pyapp_sync_ids(const char **ids, int *n, int max) {   /* (rossini.h) the apps with a sync of their own */
+void pyapp_sync_ids(const char **ids, int *n, int max) {   /* (cyberslate.h) the apps with a sync of their own */
 	*n = 0;
 	for (int i = 0; i < npa() && *n < max; i++)
 		if (!PA[i]->gone && bg_maybe(PA[i]->id)) ids[(*n)++] = PA[i]->id;
 }
-int pyapp_sync_wait(const char *id, double ms) {   /* (rossini.h) at a sleep's wake, no screen: 0 done, 1 failed, -1 none */
+int pyapp_sync_wait(const char *id, double ms) {   /* (cyberslate.h) at a sleep's wake, no screen: 0 done, 1 failed, -1 none */
 	PyApp *a = pa_by_id(id);
 	if (!a || !bg_maybe(id)) return -1;
 	int r = run_headless(a, PA_BG_SYNC, ms, "its sync (a sleep's wake)");
 	return pyapp_sleep_caps(id) & 4 ? r : -1;   /* (it said it has none) */
 }
-void pyapp_sync_now(const char *id) {   /* (rossini.h) now: the running app is asked; else it runs with no screen, not waited for */
+void pyapp_sync_now(const char *id) {   /* (cyberslate.h) now: the running app is asked; else it runs with no screen, not waited for */
 	PyApp *a = pa_by_id(id);
 	if (!a || a->sync_busy) return;
 	if (a->state == PA_RUNNING && pa_alive(a) && a->mode == PA_APP) { pa_send_json(a, "{\"ev\":\"sync\"}"); return; }
@@ -2997,7 +2997,7 @@ void pyapp_sync_now(const char *id) {   /* (rossini.h) now: the running app is a
 	pa_log(a, "its sync, asked for (no screen)");
 	if (!pa_start(a, NULL)) a->mode = PA_APP, a->sync_busy = 0, a->sync_res = 0 + 2;
 }
-void sw_path(const char *id, char *p, size_t n) { pa_data(id, p, n), strncat(p, "/settings.conf", n - strlen(p) - 1); }int pyapp_switch(const char *id, int i, const char **name, const char **sub, int *on) {   /* (rossini.h) its switch I: 0 none */
+void sw_path(const char *id, char *p, size_t n) { pa_data(id, p, n), strncat(p, "/settings.conf", n - strlen(p) - 1); }int pyapp_switch(const char *id, int i, const char **name, const char **sub, int *on) {   /* (cyberslate.h) its switch I: 0 none */
 	PyApp *a = pa_by_id(id);
 	if (!a || i < 0 || i >= a->nsw) return 0;
 	char p[740];
@@ -3005,7 +3005,7 @@ void sw_path(const char *id, char *p, size_t n) { pa_data(id, p, n), strncat(p, 
 	*name = a->sw[i].name, *sub = a->sw[i].sub, *on = cfg_int(p, a->sw[i].key, a->sw[i].def) != 0;
 	return 1;
 }
-void pyapp_switch_flip(const char *id, int i) {   /* (rossini.h) switch I turned over; its sync runs (it may want to act) */
+void pyapp_switch_flip(const char *id, int i) {   /* (cyberslate.h) switch I turned over; its sync runs (it may want to act) */
 	const char *nm, *sub;
 	int on;
 	if (!pyapp_switch(id, i, &nm, &sub, &on) || !pa_data_ok(id)) return;
@@ -3019,9 +3019,9 @@ void pyapp_switch_flip(const char *id, int i) {   /* (rossini.h) switch I turned
 /* ---- declared app settings (kit.Settings): displayed directly on the app's long-press page in Apps rather than in a
  * nested submenu. At startup the app sends {"c":"settings","fields":[...]} with kinds "choice", "model" (populated from
  * cache/models.txt), "voice", "switch", "date" (opens month picker with years), "number" (min/max/step stepper), or
- * "text" (single-line editor). The schema is cached in KAPPS_HOME/pyapps/ID.settings; values are stored in
+ * "text" (single-line editor). The schema is cached in CYBERSLATE_HOME/pyapps/ID.settings; values are stored in
  * ID/settings.conf, and running apps receive {"ev":"setting","key"}. Uncached or modified apps are probed once headless. */
-static void set_path(const char *id, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.settings", kapps_home, id); }
+static void set_path(const char *id, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.settings", cs_home, id); }
 static void settings_keep(PyApp *a, const char *l, const jtok *t) {
 	int f = json_get(l, t, 0, "fields");
 	char p[700], d[700];
@@ -3031,7 +3031,7 @@ static void settings_keep(PyApp *a, const char *l, const jtok *t) {
 	set_path(a->id, p, sizeof(p));
 	int hn = read_file(p, have, sizeof(have));
 	if (hn == (int)n && !memcmp(have, l + t[f].start, n)) return;
-	snprintf(d, sizeof(d), "%s/pyapps", kapps_home), mkdir(d, 0755);
+	snprintf(d, sizeof(d), "%s/pyapps", cs_home), mkdir(d, 0755);
 	FILE *o = fopen(p, "wb");
 	if (!o) return;
 	fwrite(l + t[f].start, 1, n, o);
@@ -3071,7 +3071,7 @@ static int setting_load(const char *id, int i, PySetting *o, char vals[PYSET_MAX
 	if (o->kind == 'm') {   /* self-hosted Studio models from cache/models.txt (ID \t NAME …); Claude models are
 				 * excluded from app defaults and only selected per-use */
 		static char all[64 << 10];
-		snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
+		snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
 		if (read_file(p, all, sizeof(all)) <= 0) all[0] = 0;
 		for (char *ln = all; *ln && o->n < PYSET_MAX;) {
 			char *e = ln + strcspn(ln, "\n"), *nx = *e ? e + 1 : e, *tb;
@@ -3132,12 +3132,12 @@ static int setting_load(const char *id, int i, PySetting *o, char vals[PYSET_MAX
 	if (e >= 0 && t[e].type == J_STR) json_str(b, t, e, o->note, sizeof(o->note));   /* (a note that depends on the value) */
 	return 1;
 }
-int pyapp_setting(const char *id, int i, PySetting *o) {   /* (rossini.h) its setting I and what it is set to; 0: none */
+int pyapp_setting(const char *id, int i, PySetting *o) {   /* (cyberslate.h) its setting I and what it is set to; 0: none */
 	static char vals[PYSET_MAX][200];
 	return setting_load(id, i, o, vals);
 }
 static void setting_put(PyApp *a, const PySetting *s, const char *val);
-void pyapp_setting_pick(const char *id, int i, int k) {   /* (rossini.h) its setting I: choice K taken, a switch turned over,
+void pyapp_setting_pick(const char *id, int i, int k) {   /* (cyberslate.h) its setting I: choice K taken, a switch turned over,
 							   * a number stepped down (K 0) or up (K 1) */
 	static char vals[PYSET_MAX][200];
 	PySetting s;
@@ -3154,7 +3154,7 @@ void pyapp_setting_pick(const char *id, int i, int k) {   /* (rossini.h) its set
 	else return;
 	setting_put(a, &s, val);
 }
-void pyapp_setting_set(const char *id, int i, const char *text) {   /* (rossini.h) its setting I, a date or a text: set to TEXT */
+void pyapp_setting_set(const char *id, int i, const char *text) {   /* (cyberslate.h) its setting I, a date or a text: set to TEXT */
 	static char vals[PYSET_MAX][200];
 	PySetting s;
 	PyApp *a = pa_by_id(id);
@@ -3180,7 +3180,7 @@ static void setting_put(PyApp *a, const PySetting *sp, const char *val) {
 		free(o);
 	}
 }
-void pyapp_settings_want(const char *id) {   /* (rossini.h) its page opens: its settings asked of it if none are kept, or its code is newer */
+void pyapp_settings_want(const char *id) {   /* (cyberslate.h) its page opens: its settings asked of it if none are kept, or its code is newer */
 	PyApp *a = pa_by_id(id);
 	char p[740], c[740], m[800];
 	struct stat sp, sm;
@@ -3199,16 +3199,16 @@ void pyapp_settings_want(const char *id) {   /* (rossini.h) its page opens: its 
 	pa_log(a, "its settings asked of it (no screen)");
 	if (!pa_start(a, NULL)) a->mode = PA_APP, a->sync_busy = 0;
 }
-void pyapp_online(void) {   /* (rossini.h; shell.c, Wi-Fi changed) it reaches the internet: the apps that asked ("online": 1) sync */
+void pyapp_online(void) {   /* (cyberslate.h; shell.c, Wi-Fi changed) it reaches the internet: the apps that asked ("online": 1) sync */
 	if (!wifi_online()) return;
 	for (int i = 0; i < npa(); i++)
 		if (!PA[i]->gone && PA[i]->online) pyapp_sync_now(PA[i]->id);
 }
-void pyapp_piggyback(void) {   /* (rossini.h; piggyback.c) a phone's page is linked: the same apps sync, through it */
+void pyapp_piggyback(void) {   /* (cyberslate.h; piggyback.c) a phone's page is linked: the same apps sync, through it */
 	for (int i = 0; i < npa(); i++)
 		if (!PA[i]->gone && PA[i]->online) pyapp_sync_now(PA[i]->id);
 }
-int pyapp_sync_state(const char *id, int *busy) {   /* (rossini.h) 1 worked, 0 failed, -1 waits, 2 not set up / not known */
+int pyapp_sync_state(const char *id, int *busy) {   /* (cyberslate.h) 1 worked, 0 failed, -1 waits, 2 not set up / not known */
 	PyApp *a = pa_by_id(id);
 	if (busy) *busy = a && a->sync_busy;
 	return a && a->sync_res ? a->sync_res - 2 : 2;
@@ -3216,16 +3216,16 @@ int pyapp_sync_state(const char *id, int *busy) {   /* (rossini.h) 1 worked, 0 f
 
 
 /* ---- per-app inbox: delivers items from the system or other apps (bookmarks, screenshots, handoffs) without C code
- * touching app-internal storage. Each item is KAPPS_HOME/ID/inbox/<ms>-<n>.json (with companion files via
+ * touching app-internal storage. Each item is CYBERSLATE_HOME/ID/inbox/<ms>-<n>.json (with companion files via
  * pyapp_inbox_path); the app drains them in order via slate's App(inbox=fn) at start and on {"ev":"inbox"}. */
 static unsigned inbox_n;
 static int inbox_dir(const char *id, char *p, size_t n) {   /* 1: there, a real folder of the app's (not a link it left) */
 	struct stat st;
 	if (!pa_data_ok(id)) { p[0] = 0; return 0; }
-	snprintf(p, n, "%s/%s/inbox", kapps_home, id), mkdir(p, 0777);
+	snprintf(p, n, "%s/%s/inbox", cs_home, id), mkdir(p, 0777);
 	return !lstat(p, &st) && S_ISDIR(st.st_mode);
 }
-int pyapp_inbox_path(const char *id, const char *name, char *p, size_t n) {   /* (rossini.h) a file to send with an item */
+int pyapp_inbox_path(const char *id, const char *name, char *p, size_t n) {   /* (cyberslate.h) a file to send with an item */
 	char d[700];
 	p[0] = 0;
 	if (!inbox_dir(id, d, sizeof(d))) return -1;
@@ -3235,7 +3235,7 @@ int pyapp_inbox_path(const char *id, const char *name, char *p, size_t n) {   /*
 /* ---- {"c":"localsend","kinds":"audio,image","max_files":N,"max_bytes":B}: opens the LocalSend receive overlay
  * (localsend.c) so a phone can send matching files. On close, delivers
  * {"ev":"localsend","why":"done"|"cancel"|"timeout","files":[NAME…],"texts":[…]}, with received files moved into
- * KAPPS_HOME/ID/inbox/localsend/ (kept separate from inbox/ JSON items); the app never sees ports or addresses.
+ * CYBERSLATE_HOME/ID/inbox/localsend/ (kept separate from inbox/ JSON items); the app never sees ports or addresses.
  * In sandboxed app-check runs, skips the overlay and injects two stock images and/or a sample text immediately so
  * receive paths are exercised (books/audio-only requests reply "cancel"). */
 static char ls_id[32];
@@ -3298,7 +3298,7 @@ static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 	if (a && o && a->state == PA_RUNNING && pa_alive(a)) pa_send_json(a, o);
 	free(o), free(texts), free(t);
 }
-static int ls_sample(const char *id, const char *rel, const char *name) {   /* KAPPS_DIR/REL into the check's inbox/localsend/NAME: 1 */
+static int ls_sample(const char *id, const char *rel, const char *name) {   /* CYBERSLATE_DIR/REL into the check's inbox/localsend/NAME: 1 */
 	char dd[700], dir[760], src[760], dst[860], b[65536];
 	pa_data(id, dd, sizeof(dd));
 	snprintf(dir, sizeof(dir), "%s/inbox", dd), mkdir(dir, 0777);
@@ -3331,7 +3331,7 @@ static void pa_localsend(PyApp *a, const char *l, const jtok *t) {
 		pa_send_json(a, "{\"ev\":\"localsend\",\"why\":\"cancel\",\"files\":[],\"texts\":[]}");
 }
 
-void pyapp_inbox(const char *id, const char *json) {   /* (rossini.h) an item for app ID */
+void pyapp_inbox(const char *id, const char *json) {   /* (cyberslate.h) an item for app ID */
 	char d[700], dd[700], p[760];
 	pa_data(id, dd, sizeof(dd));
 	if (!inbox_dir(id, d, sizeof(d))) { logm("pyapp %s: no inbox (its data folder isn't its own)", id); return; }

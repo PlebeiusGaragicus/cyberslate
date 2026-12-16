@@ -47,12 +47,12 @@ class CalApp(kit.App, todo.TodoMixin):
         self.viewed = True
         try: b = open(os.path.join(self.data, "view")).read()
         except OSError: b = ""
-        v = os.environ.get("KAPPS_VIEW") if self.preview and os.environ.get("KAPPS_VIEW") else b
+        v = os.environ.get("CYBERSLATE_VIEW") if self.preview and os.environ.get("CYBERSLATE_VIEW") else b
         self.view = V_MONTH
         for i, name in enumerate(VIEWS):
             if i and v.startswith(name): self.view = i
         self.anchor = day_start(time.time())
-        d = os.environ.get("KAPPS_DATE", "") if self.preview else ""   # previews: YYYY-MM-DD
+        d = os.environ.get("CYBERSLATE_DATE", "") if self.preview else ""   # previews: YYYY-MM-DD
         if feeds.noon_of(d): self.anchor = day_start(feeds.noon_of(d))
 
     def view_save(self):

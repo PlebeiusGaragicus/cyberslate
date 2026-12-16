@@ -4,16 +4,16 @@
 #include "pyapp_internal.h"
 
 /* ---- sound: headset microphone recording, file playback, and transcription for Python apps ---------------------------
- *   {"c":"record","path":P,"max":S,"clean":0|1,"wave":0|1[,"copy":P2]}   rossini-mic records (beeping in the headset
+ *   {"c":"record","path":P,"max":S,"clean":0|1,"wave":0|1[,"copy":P2]}   cyberslate-mic records (beeping in the headset
  *        once listening) into P, opened beneath the app's data folder with no symlinks followed (jail.h) and passed as
  *        an open descriptor (`record @FD`). Streams to disk as it records so a power cut loses at most the last ~2 s.
- *        CLEAN 0 disables noise cleaning. WAVE 1 reports level and 20 bands (rossini-mic `wave` lines, mic_wave.h)
+ *        CLEAN 0 disables noise cleaning. WAVE 1 reports level and 20 bands (cyberslate-mic `wave` lines, mic_wave.h)
  *        every 0.18 s while in front ("what":"wave","v":[L,B0…B19], each 0–99, or directly to d.vglyph()).
  *        COPY P2 writes P levelled/uncleaned (for transcription) and P2 cleaned (for listening), both opened beneath
  *        the app's data folder.
  *   {"c":"record_stop"}   stops recording ("done" follows immediately with P complete; the recorder finishes its end
  *        beeps and releases the headset mic shortly after, serialized with calls via sco_session.c's lock).
- *   {"c":"play","path":P[,"keep":1]}, {"c":"play_stop"}   rossini-play plays P (WAV, MP3, …) over Bluetooth
+ *   {"c":"play","path":P[,"keep":1]}, {"c":"play_stop"}   cyberslate-play plays P (WAV, MP3, …) over Bluetooth
  *        headphones; playback stops when leaving an app (`pa_media_leave`; "keep" is ignored).
  *   {"c":"transcribe","id":N,"path":P[,"times":1]}   sends P to ABVStudio's transcription endpoint (API key passed on
  *        curl's stdin, never visible to the app) and returns the result as {"ev":"job","id":N,"status":0,"out":"…"}.
@@ -261,7 +261,7 @@ static void ply_line(char *l) {
 		snd_say(a, "play", "len", v, 0);
 	} else if (sscanf(l, "button %d", &n) == 1) {
 		/* ignore headphone buttons while asleep so a paused player cannot resume under the sleep screen */
-		if (!rossini_awake()) { pa_log(a, "play: headphone button %d: the Kindle sleeps: nothing", n); return; }
+		if (!cyberslate_awake()) { pa_log(a, "play: headphone button %d: the Kindle sleeps: nothing", n); return; }
 		char v[16];
 		snprintf(v, sizeof(v), "%d", n);
 		pa_log(a, "play: headphone button %d", n);
@@ -314,7 +314,7 @@ static int snd_path_of(PyApp *a, const char *l, const jtok *t, const char *key, 
 	return ok;
 }
 static int snd_path(PyApp *a, const char *l, const jtok *t, char *p, size_t n, int must_exist) { return snd_path_of(a, l, t, "path", p, n, must_exist); }
-void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy) {   /* (rossini.h) 1: the recorder runs, for APP to take over */
+void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy) {   /* (cyberslate.h) 1: the recorder runs, for APP to take over */
 	char dd[700], p[760], maxs[24], at[16], at2[16] = "";
 	if (!voice_mic_cmd || !headset_stack() || !headset_calls() || !pyapp_screen(app)) return 0;
 	if (mic_app || early.on || helper_running(&pa_snd_mic) || dictate_state() > 0 || call_busy()) return 0;
@@ -353,7 +353,7 @@ void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int c
 	logm("pyapp %s: record: started at the press (%s s at most), for the app to take over", app, maxs);
 	return 1;
 }
-int pyapp_record_early_on(void) { return early.on; }   /* (rossini.h) one runs that no app has taken yet */
+int pyapp_record_early_on(void) { return early.on; }   /* (cyberslate.h) one runs that no app has taken yet */
 /* the app's request meets the recorder the press started: 1 taken over (A has the recording, at P), 0 there was none
  * for it (one that was for another wish is stopped first) */
 static int early_take(PyApp *a, const char *p, const char *p2, long max_s, int clean, int wave) {
@@ -486,9 +486,9 @@ void pa_snd_play_ctl(PyApp *a, const char *l, const jtok *t) {	int o = json_get(
 	else if (json_eq(l, t, o, "resume")) audio_claim(a->id, AUDIO_PYAPP), helper_sendf(&snd_ply, "resume"), ply_paused = 0;
 	else if (json_eq(l, t, o, "rate") && x >= 0.5 && x <= 4) helper_sendf(&snd_ply, "rate %.2f", x);
 }
-/* ---- tone instrument: {"c":"tone","cmd":LINE}, where LINE is a rossini-tone command (on, off, note, loop, unloop,
- * hush, warm; see rossini_tone.c), emitted by slate.py's note_on/note_off/note/loop/loop_stop/hush/tone_events.
- * Only the foreground app plays: rossini-tone starts on its first note (preempting other players via audio_claim) and
+/* ---- tone instrument: {"c":"tone","cmd":LINE}, where LINE is a cyberslate-tone command (on, off, note, loop, unloop,
+ * hush, warm; see cyberslate_tone.c), emitted by slate.py's note_on/note_off/note/loop/loop_stop/hush/tone_events.
+ * Only the foreground app plays: cyberslate-tone starts on its first note (preempting other players via audio_claim) and
  * stops when the app leaves the foreground, ends, or loses audio to a recording or player. Events arrive as
  * {"ev":"sound","kind":"tone","what":"step"|"err","v":…}. */
 static Helper snd_tone = HELPER_INIT;
@@ -774,7 +774,7 @@ void pa_snd_transcribe(PyApp *a, const char *l, const jtok *t) {	int id = json_g
 	}
 	/* the key in the child's environment and curl's stdin, never on a command line (ps shows those) */
 	snprintf(cmd, sizeof(cmd), "printf 'Authorization: Bearer %%s\\n' \"$ST_KEY\" | curl -sS -f -m 180 -H @- "
-		 "-F 'file=@%s' -F %s '%s' 2>>%s/logs/pyapp-%s.txt", p, fmt, url, kapps_home, a->id);
+		 "-F 'file=@%s' -F %s '%s' 2>>%s/logs/pyapp-%s.txt", p, fmt, url, cs_home, a->id);
 	setenv("ST_KEY", key, 1);
 	j->pid = spawn(cmd, pa_llm_done, j);
 	unsetenv("ST_KEY");
@@ -784,7 +784,7 @@ void pa_snd_transcribe(PyApp *a, const char *l, const jtok *t) {	int id = json_g
 		if (!pa_jobs[i]) { pa_jobs[i] = j; break; }
 }
 /* {"c":"speak","text":T,"rate":F}, {"c":"speak_stop"}: speak T over Bluetooth headphones using the Kindle's offline
- * voice (speak.c: rossini-tts, Joanna; no network or API key), stripping Markdown and queueing one sentence at a time
+ * voice (speak.c: cyberslate-tts, Joanna; no network or API key), stripping Markdown and queueing one sentence at a time
  * at F× speed (0.5–3). Replaces any current speech (unless "append": 1 below), claims audio from other players, and
  * requires the foreground app. Emits "end" (0 finished, 1 preempted), "wait" (headphones card shown), or "err". */
 static PyApp *vp_app;
@@ -908,7 +908,7 @@ void pa_snd_speak(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l,
 	pa_log(a, "speak: %d sentence%s%s", n, n == 1 ? "" : "s", append ? " more" : "");
 	if (speak_out() == 0) spk_watch();
 }
-/* (rossini.h) the headphones' Play (cyberslate.c's headphones): the app's, if it spoke last, still asks for it ("buttons")
+/* (cyberslate.h) the headphones' Play (cyberslate.c's headphones): the app's, if it spoke last, still asks for it ("buttons")
  * and is in front: {"what":"button"}; 1 if so */
 int pyapp_speak_button(int b) {
 	PyApp *a = pa_spk_owner;
@@ -929,13 +929,13 @@ void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not ke
 	if (vp_app == a) vp_app = NULL;
 	if (call_app == a) call_app = NULL, call_end(), pa_log(a, "call: ended with the app");
 }
-int pyapp_sound_busy(void) { return (mic_app ? 1 : 0) | (ply_app && !ply_paused ? 2 : 0); }   /* (rossini.h; paused: nothing heard, the Kindle may sleep) */
+int pyapp_sound_busy(void) { return (mic_app ? 1 : 0) | (ply_app && !ply_paused ? 2 : 0); }   /* (cyberslate.h; paused: nothing heard, the Kindle may sleep) */
 const char *pyapp_mic_owner(void) { return mic_app ? mic_app->id : early.on ? early.app : NULL; }
 void pyapp_record_stop_active(void) {
 	if (mic_app) pa_snd_record_stop(mic_app);
 	else if (early.on) pa_early_clear("stopped", 1);
 }
-int pyapp_play_hears_buttons(void) { return ply_app && helper_running(&snd_ply); }   /* (pyapp.h: rossini-play hears the headphones' buttons) */
+int pyapp_play_hears_buttons(void) { return ply_app && helper_running(&snd_ply); }   /* (pyapp.h: cyberslate-play hears the headphones' buttons) */
 int pa_ply_holds(const PyApp *a) {   /* no app plays audio in the background after exiting to Apps */
 	(void)a;
 	return 0;
@@ -947,7 +947,7 @@ void pa_media_leave(PyApp *a) {   /* (pa_leave) every audio app stops immediatel
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
 	if (vp_app == a) vp_app = NULL;
 }
-void pyapp_sound_quiet(void) {   /* (rossini.h: audio_quiet) the player lets go; its app hears "end" */
+void pyapp_sound_quiet(void) {   /* (cyberslate.h: audio_quiet) the player lets go; its app hears "end" */
 	PyApp *a = spk_app;
 	pa_spk_owner = NULL, pa_spk_btn = 0;   /* (another sound has the headphones: their Play is that one's) */
 	if (a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK), snd_say(a, "speak", "end", "1", 0);   /* (an app's speaking, "end" 1: taken; speak.c's program is closed by audio_quiet) */

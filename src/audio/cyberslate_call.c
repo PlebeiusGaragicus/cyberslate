@@ -14,7 +14,7 @@
  * Stdout: state listening|hearing|thinking|speaking | you/typed/heard/heard+/partial/agent TEXT |
  *         holding N | saved N SECS | cut | tool ID NAME JSON | hangup | err TEXT | ended |
  *         wave L B0..B19 | unheard | dict rec|wave …|done S|err TEXT
- * Secrets: ROSSINI_SECRETS (claude.env, llm.env, voice.env); passed to curl via 0600 /var/tmp headers.
+ * Secrets: CYBERSLATE_SECRETS (claude.env, llm.env, voice.env); passed to curl via 0600 /var/tmp headers.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -42,7 +42,7 @@
 #include "sco_session.h"
 #include "third_party/sonic.h"
 #include "toolkit/json.h"
-#define ROSSINI_HELPER_ONLY
+#define CYBERSLATE_HELPER_ONLY
 #include "runtime/llm_core.h"
 
 #define CLAUDE_URL LLM_CLAUDE_URL
@@ -58,7 +58,7 @@ static int oai;   /* MODEL is the endpoint's (llm.env), not Claude: chat complet
 static int model_ok(const char *m) { return llm_model_id_ok(m); }
 static int voice_given;      /* (VOICE on the command line: voice.env's BUTLER_VOICE not read) */
 static double speed = 1;     /* (mu) the voice's speed, Kokoro's: the request's "speed" */
-static int voice_ok(const char *v)   /* a voice id: letters, digits and _ . : - (rossini-tts's rule) */
+static int voice_ok(const char *v)   /* a voice id: letters, digits and _ . : - (cyberslate-tts's rule) */
 {
 	if (!*v || strlen(v) >= sizeof voice)
 		return 0;
@@ -717,7 +717,7 @@ static void *rx_main(void *arg)
 				dict_end(0, "the recording couldn't be written");
 			continue;
 		}
-		if (waves) {   /* (what the mic hears, as rossini-mic's `record` tells it: the screen's glyph) */
+		if (waves) {   /* (what the mic hears, as cyberslate-mic's `record` tells it: the screen's glyph) */
 			mic_wave_feed(&wave, raw, m);
 			if (sco_now() - last_wave >= WAVE_S) {
 				char wl[160];
@@ -1896,7 +1896,7 @@ static int ws_open(SttWs *w)
 	long code = 0;
 	w_setopt(c, 10002, stt_ws_url);       /* CURLOPT_URL */
 	w_setopt(c, 10023, hl);               /* CURLOPT_HTTPHEADER */
-	w_setopt(c, 10018, "rossini-call");   /* CURLOPT_USERAGENT */
+	w_setopt(c, 10018, "cyberslate-call");   /* CURLOPT_USERAGENT */
 	w_setopt(c, 99, 1L);                  /* CURLOPT_NOSIGNAL */
 	w_setopt(c, 78, 6L);                  /* CURLOPT_CONNECTTIMEOUT */
 	w_setopt(c, 141, 2L);                 /* CURLOPT_CONNECT_ONLY = 2 (WebSocket) */

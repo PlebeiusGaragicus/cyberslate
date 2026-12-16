@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """
-tests/awake-test.py — who keeps the Kindle awake, seen and logged (rossini/src/system/awake.c, battlog.c's four
-columns, sys.c's logs by month), on the Mac: rossini-host in Apps mode with
-its files faked (ROSSINI_SSH_PID, ROSSINI_STAY_FILE, ROSSINI_BATT, ROSSINI_SYSLOG, ROSSINI_BACKLIGHT, ROSSINI_LIGHT_FILE, ROSSINI_AWAKE_FILE)
-and the watch every 4 s (ROSSINI_AWAKE_WATCH_S).
+tests/awake-test.py — who keeps the Kindle awake, seen and logged (cyberslate/src/system/awake.c, battlog.c's four
+columns, sys.c's logs by month), on the Mac: cyberslate-host in Apps mode with
+its files faked (CYBERSLATE_SSH_PID, CYBERSLATE_STAY_FILE, CYBERSLATE_BATT, CYBERSLATE_SYSLOG, CYBERSLATE_BACKLIGHT, CYBERSLATE_LIGHT_FILE, CYBERSLATE_AWAKE_FILE)
+and the watch every 4 s (CYBERSLATE_AWAKE_WATCH_S).
   hold: NAME on/off lines for SSH, Stay on, the charger, Bluetooth, a job (White Noise waiting), the lock;
   awake: … held by SSH, Stay on / sleeps in 10 min / held by nothing known (Button: Kindle, the limit passed);
   wake: by … from `wakesrc N`, `resumed N` and the syslog's reason; an alarm's wake under the sleep screen;
-  battery.tsv's line as the watcher's child would write it (`rossini-host battlog-line`): BT LIGHT IDLE_s HOLD;
+  battery.tsv's line as the watcher's child would write it (`cyberslate-host battlog-line`): BT LIGHT IDLE_s HOLD;
   a new month: last month's logs moved to logs/YYYY-MM/, read back in order; touch.txt's "not recording" once a day.
-Usage: python3 -I tests/awake-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/awake-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Slate
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 tmp = tempfile.mkdtemp(prefix="awake-")
 ok = []
 def check(n, g): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n)
@@ -29,15 +29,15 @@ os.makedirs(f"{tmp}/batt")
 for k, v in (("status", "Discharging"), ("capacity", "72"), ("charge_now", "753000"), ("current_now", "-21000")):
     put(f"{tmp}/batt/{k}", v + "\n")
 pidf, stay, syslog, pub, light = f"{tmp}/kssh.pid", f"{tmp}/stay-on", f"{tmp}/messages", f"{tmp}/awake", f"{tmp}/brightness"
-level = f"{tmp}/light"                              # (light.c's /tmp/rossini-light: the level our app last set)
-env = {"ROSSINI_AWAKE_WATCH_S": "4", "ROSSINI_IDLE_SLEEP_S": "600", "ROSSINI_PAUSE_SLEEP_CMD": "true",
-       "ROSSINI_SSH_PID": pidf, "ROSSINI_STAY_FILE": stay, "ROSSINI_BATT": f"{tmp}/batt", "ROSSINI_SYSLOG": syslog,
-       "ROSSINI_AWAKE_FILE": pub, "ROSSINI_BACKLIGHT": light, "ROSSINI_LIGHT_FILE": level}
+level = f"{tmp}/light"                              # (light.c's /tmp/cyberslate/light: the level our app last set)
+env = {"CYBERSLATE_AWAKE_WATCH_S": "4", "CYBERSLATE_IDLE_SLEEP_S": "600", "CYBERSLATE_PAUSE_SLEEP_CMD": "true",
+       "CYBERSLATE_SSH_PID": pidf, "CYBERSLATE_STAY_FILE": stay, "CYBERSLATE_BATT": f"{tmp}/batt", "CYBERSLATE_SYSLOG": syslog,
+       "CYBERSLATE_AWAKE_FILE": pub, "CYBERSLATE_BACKLIGHT": light, "CYBERSLATE_LIGHT_FILE": level}
 
 
 def battline(s, since=None):
-    """the header, the line and (SINCE given) battlog_load's count, as `rossini-host battlog-line` prints them"""
-    e = dict(os.environ, KAPPS_HOME=s.home, KAPPS_DIR=__import__("drive").kapps_dir(ROOT), **env)
+    """the header, the line and (SINCE given) battlog_load's count, as `cyberslate-host battlog-line` prints them"""
+    e = dict(os.environ, CYBERSLATE_HOME=s.home, CYBERSLATE_DIR=__import__("drive").cs_dir(ROOT), **env)
     r = subprocess.run([host, "battlog-line"] + ([str(since)] if since is not None else []), env=e, capture_output=True, text=True)
     return r.stdout.splitlines()
 
@@ -104,12 +104,12 @@ s.close()
 
 # ---- a job (Web Config's page up: keep_awake each tick), and the limit passed in Button: Kindle (awake.c's sleep there too)
 put(f"{seed}/config/button.conf", "tap=kindle\n")
-s = Slate("webconfig", host=host, env=dict(env, ROSSINI_IDLE_SLEEP_S="5"), seed=seed)
+s = Slate("webconfig", host=host, env=dict(env, CYBERSLATE_IDLE_SLEEP_S="5"), seed=seed)
 s.wait(9)
 check("a job (keep_awake asked, no touch): said, the watch names it, HOLD J",
       s.logged("hold: job on (keep_awake asked, webconfig in front)") and s.logged("nothing playing: held by job") and "J" in battline(s)[1].split()[12])
 s.close()
-s = Slate("todo", host=host, env=dict(env, ROSSINI_IDLE_SLEEP_S="5"), seed=seed)
+s = Slate("todo", host=host, env=dict(env, CYBERSLATE_IDLE_SLEEP_S="5"), seed=seed)
 s.wait(9)
 check("past the limit, Button: Kindle: asleep by awake.c (powerd's own timer until 2026-11-21)", s.logged("awake: untouched 5 s, nothing holding it: the Kindle sleeps"))
 s.close()
@@ -132,7 +132,7 @@ t0 = int(time.time()) - 40 * 86400
 L = f"{seed}/logs"
 os.makedirs(f"{L}/wake-syslog", exist_ok=True)
 put(f"{L}/.month", last + "\n")
-put(f"{L}/kapps.txt", "an old line\n"), put(f"{L}/sleep.txt", "an old sleep\n"), put(f"{L}/wake-syslog/20261031-070000.txt", "syslog\n")
+put(f"{L}/cyberslate.txt", "an old line\n"), put(f"{L}/sleep.txt", "an old sleep\n"), put(f"{L}/wake-syslog/20261031-070000.txt", "syslog\n")
 put(f"{L}/battery.tsv.1", "# EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP (battlog.c)\n" + f"{t0} 90 940 20 D apps 0 0 0\n")
 put(f"{L}/battery.tsv", f"{t0 + 60} 90 940 21 D apps 0 0 0\n" + f"{t0 + 120} 90 939 21 D apps 0 0 0 1 6 40 S\n")
 put(f"{L}/touch.txt", "x" * (8 * 1024 * 1024 + 10)), put(f"{seed}/touchlog", "")
@@ -140,9 +140,9 @@ s = Slate("todo", host=host, env=env, seed=seed)
 s.wait(3)
 H = f"{s.home}/logs"
 check("a new month: last month's files in logs/" + last,
-      all(os.path.exists(f"{H}/{last}/{n}") for n in ("kapps.txt", "sleep.txt", "battery.tsv", "touch.txt", "wake-syslog/20261031-070000.txt"))
-      and open(f"{H}/{last}/kapps.txt").read() == "an old line\n" and open(f"{H}/.month").read().strip() == time.strftime("%Y-%m", now))
-check("… battery.tsv.1 stays, the new kapps.txt says what moved", os.path.exists(f"{H}/battery.tsv.1") and s.logged(f"logs: {last}'s moved to logs/{last} (")
+      all(os.path.exists(f"{H}/{last}/{n}") for n in ("cyberslate.txt", "sleep.txt", "battery.tsv", "touch.txt", "wake-syslog/20261031-070000.txt"))
+      and open(f"{H}/{last}/cyberslate.txt").read() == "an old line\n" and open(f"{H}/.month").read().strip() == time.strftime("%Y-%m", now))
+check("… battery.tsv.1 stays, the new cyberslate.txt says what moved", os.path.exists(f"{H}/battery.tsv.1") and s.logged(f"logs: {last}'s moved to logs/{last} (")
       and "an old line" not in s.logtext())
 check("… the touch recorder records again (a new touch.txt)", os.path.exists(f"{H}/touch.txt") and os.path.getsize(f"{H}/touch.txt") < 1024 * 1024
       and not s.logged("not recording"))

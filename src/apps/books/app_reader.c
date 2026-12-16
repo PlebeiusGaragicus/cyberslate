@@ -2,7 +2,7 @@
  * app_reader.c — Read Along e-book reader (EPUB, AZW3, MOBI, KFX, arXiv papers) with TTS Listen.
  *
  * Books are ingested into cache/books/<sha256>/ by `rossini reader-ingest`, laid out by reader/layout.c,
- * and read aloud via rossini-tts (Amazon Joanna/Salli or ABVStudio voices) with sentence underlining,
+ * and read aloud via cyberslate-tts (Amazon Joanna/Salli or ABVStudio voices) with sentence underlining,
  * automatic page turns, and a player sleep screen (reader_doze_screen). Position is stored per paragraph
  * in books/<sha256>.state; typography/voice preferences in books/reader.conf.
  */
@@ -78,7 +78,7 @@ static const StVoice ST_VOICES[] = {
 	{"af_sky", "Sky"}};
 #define NST ((int)(sizeof(ST_VOICES) / sizeof(ST_VOICES[0])))
 /* a voice id: Kokoro's (bm_george: a language's letter, f or m, _name) or a cloned voice's, whatever the Studio names
- * it (e.g. mine:3f2a…): letters, digits and _ . : - (rossini-tts's voice_ok) */
+ * it (e.g. mine:3f2a…): letters, digits and _ . : - (cyberslate-tts's voice_ok) */
 static int st_id_ok(const char *v) {
 	if (!*v || strlen(v) > 63) return 0;
 	for (; *v; v++)
@@ -86,7 +86,7 @@ static int st_id_ok(const char *v) {
 	return 1;
 }
 static int st_kokoro(const char *v) { return v[0] >= 'a' && v[0] <= 'z' && (v[1] == 'f' || v[1] == 'm') && v[2] == '_' && v[3]; }
-/* the Studio's voices as it lists them: GET …/v1/audio/voices, cached in KAPPS_HOME/cache/studio-voices.json and
+/* the Studio's voices as it lists them: GET …/v1/audio/voices, cached in CYBERSLATE_HOME/cache/studio-voices.json and
  * refreshed when the picker opens (pv_fetch: curl, the key through the environment and stdin, never a command
  * line). {"data": [{"id", "name"?, "kind"?}]}: a cloned voice is one whose kind says so or whose id isn't Kokoro's
  * shape; its name is the list's. Without a list: the 28 English voices above. Japanese and Mandarin (j, z) are left
@@ -141,7 +141,7 @@ static int pv_cmp(const void *a, const void *b) {
 static void pv_load(void) {
 	free(pv), pv = NULL, npv = 0, pv_loaded = 1;
 	char p[1400], *b = malloc(65536);
-	snprintf(p, sizeof(p), "%s/cache/studio-voices.json", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/studio-voices.json", cs_home);
 	int n = b ? read_file(p, b, 65536) : -1;
 	if (n > 0) {
 		jtok *t = malloc(sizeof(jtok) * 4096);
@@ -179,7 +179,7 @@ static const char *st_name(const char *id) {   /* (a voice not in the list: its 
 	own[0] = (char)toupper((unsigned char)own[0]);
 	return own;
 }
-/* Listen's speeds (rs.rate): 0.6–3.4 by 0.2; below 0.67 rossini-tts stretches the speech */
+/* Listen's speeds (rs.rate): 0.6–3.4 by 0.2; below 0.67 cyberslate-tts stretches the speech */
 #define NBOLD 5   /* Bold 0–4 (text_bold) */
 
 #define TOC_ROW 58.0   /* Contents: compact rows */
@@ -208,7 +208,7 @@ static int menu;   /* 0 reading, 1 the menu (top bar + the band under it), 2 the
 static int toc_resume;   /* Contents opened while playing (it pauses): play on when it closes */
 static int scrubbing;    /* a finger on the menu's slider (draw_band) */
 
-const char *reader_books_dirs(void) { return env_or("KAPPS_BOOKS", "/mnt/us/books /mnt/us/documents"); }
+const char *reader_books_dirs(void) { return env_or("CYBERSLATE_BOOKS", "/mnt/us/books /mnt/us/documents"); }
 void reader_books_write_dir(char *o, size_t n) {
 	const char *p = reader_books_dirs();
 	while (*p == ' ' || *p == '\t') p++;
@@ -238,11 +238,11 @@ static void layout_opts(LayoutOpts *o) {
 }
 
 /* ---- the cache, meta, toc, settings and position ---------------------------------------- */
-static void state_path(char *p, size_t n) { snprintf(p, n, "%s/books/%s.state", kapps_home, rsha); }
-static void settings_path(char *p, size_t n) { snprintf(p, n, "%s/books/reader.conf", kapps_home); }
+static void state_path(char *p, size_t n) { snprintf(p, n, "%s/books/%s.state", cs_home, rsha); }
+static void settings_path(char *p, size_t n) { snprintf(p, n, "%s/books/reader.conf", cs_home); }
 static void books_dir(void) {
 	char d[1200];
-	snprintf(d, sizeof(d), "%s/books", kapps_home);
+	snprintf(d, sizeof(d), "%s/books", cs_home);
 	mkdir(d, 0755);
 }
 static void save_settings(void) {   /* KEY=value (cfg.h); load_settings also reads legacy positional formats */
@@ -256,7 +256,7 @@ static void save_settings(void) {   /* KEY=value (cfg.h); load_settings also rea
 		 rs.cdeep, rs.vol);
 	write_file(p, b);
 }
-static void stv_path(char *p, size_t n) { snprintf(p, n, "%s/books/reader-voice.conf", kapps_home); }
+static void stv_path(char *p, size_t n) { snprintf(p, n, "%s/books/reader-voice.conf", cs_home); }
 static void save_stv(void) {
 	books_dir();
 	char p[1400], b[200];
@@ -570,7 +570,7 @@ static int listening;                /* Listen: 0 off, 1 speaking, 2 paused */
 /* the listening state the pause|play button was last drawn for: the page's and player's ticks redraw when it differs */
 static int play_drawn = -1;
 static int play_stale(void) { return play_drawn != listening && !redraw_pending(); }
-/* headphone state (from rossini-tts's `out` lines): -1 not known (no word from the voice yet, or nothing watches
+/* headphone state (from cyberslate-tts's `out` lines): -1 not known (no word from the voice yet, or nothing watches
  * them), 0 none connected, 1 connected. With none, Play opens the No-headphones card (audio_screen) instead */
 static int out_state = -1;
 static int out_want;      /* play as soon as they connect (Play, Connect or Bluetooth › while there were none) */
@@ -661,15 +661,15 @@ static void turn(int d) {
 
 static void mark_arrive(void);
 static void reader_enter(void) {
-	if (!rdir[0]) {   /* previews/tests: KAPPS_READER_DIR opens a cache dir directly */
-		const char *d = getenv("KAPPS_READER_DIR");
+	if (!rdir[0]) {   /* previews/tests: CYBERSLATE_READER_DIR opens a cache dir directly */
+		const char *d = getenv("CYBERSLATE_READER_DIR");
 		if (d) {
 			snprintf(rdir, sizeof(rdir), "%s", d);
-			snprintf(rsha, sizeof(rsha), "%s", getenv("KAPPS_READER_SHA") ? getenv("KAPPS_READER_SHA") : "preview");
+			snprintf(rsha, sizeof(rsha), "%s", getenv("CYBERSLATE_READER_SHA") ? getenv("CYBERSLATE_READER_SHA") : "preview");
 		}
 	}
 	menu = 0;
-	if (getenv("KAPPS_READER_TTS")) reader_tts_cmd = getenv("KAPPS_READER_TTS");   /* (tests: a stand-in voice program) */
+	if (getenv("CYBERSLATE_READER_TTS")) reader_tts_cmd = getenv("CYBERSLATE_READER_TTS");   /* (tests: a stand-in voice program) */
 	load_meta();
 	load_toc();
 	load_settings();
@@ -683,16 +683,16 @@ static void reader_enter(void) {
 	/* an older state: its page. Else the page itself while it still begins with that paragraph (the layout it was saved
 	 * in): the paragraph's own start can be a page before, where a page that begins mid-paragraph reopened */
 	if (block < 0 || (rlay && page < layout_pages(rlay) && layout_page_first_block(rlay, page + 1) == block)) set_page(page);
-	if (getenv("KAPPS_READER_CHAPTER")) open_chapter(atoi(getenv("KAPPS_READER_CHAPTER")) - 1, 0, -1);   /* previews */
-	if (getenv("KAPPS_READER_PAGE")) set_page(atoi(getenv("KAPPS_READER_PAGE")) - 1);
-	if (getenv("KAPPS_READER_MENU")) menu = atoi(getenv("KAPPS_READER_MENU"));
-	if (getenv("KAPPS_READER_JUMP") && rlay) scrub_preview(atof(getenv("KAPPS_READER_JUMP")), 0);   /* (previews: a slide to
-						there and lifted, so Back shows; or still held: KAPPS_READER_SCRUB) */
-	if (getenv("KAPPS_READER_SCRUB") && rlay) scrub_preview(atof(getenv("KAPPS_READER_SCRUB")), 1);
+	if (getenv("CYBERSLATE_READER_CHAPTER")) open_chapter(atoi(getenv("CYBERSLATE_READER_CHAPTER")) - 1, 0, -1);   /* previews */
+	if (getenv("CYBERSLATE_READER_PAGE")) set_page(atoi(getenv("CYBERSLATE_READER_PAGE")) - 1);
+	if (getenv("CYBERSLATE_READER_MENU")) menu = atoi(getenv("CYBERSLATE_READER_MENU"));
+	if (getenv("CYBERSLATE_READER_JUMP") && rlay) scrub_preview(atof(getenv("CYBERSLATE_READER_JUMP")), 0);   /* (previews: a slide to
+						there and lifted, so Back shows; or still held: CYBERSLATE_READER_SCRUB) */
+	if (getenv("CYBERSLATE_READER_SCRUB") && rlay) scrub_preview(atof(getenv("CYBERSLATE_READER_SCRUB")), 1);
 	if (open_mark.on) mark_arrive();
-	if (getenv("KAPPS_READER_LISTEN") && rlay) set_foot(1), listening = atoi(getenv("KAPPS_READER_LISTEN"));   /* (previews: the
+	if (getenv("CYBERSLATE_READER_LISTEN") && rlay) set_foot(1), listening = atoi(getenv("CYBERSLATE_READER_LISTEN"));   /* (previews: the
 						footer while listening, 1 playing or 2 paused, no voice) */
-	if (getenv("KAPPS_READER_PLAYER") && listening) reader_listen_next = 1, reader_tts_cmd = reader_tts_cmd ? reader_tts_cmd : "true";
+	if (getenv("CYBERSLATE_READER_PLAYER") && listening) reader_listen_next = 1, reader_tts_cmd = reader_tts_cmd ? reader_tts_cmd : "true";
 	save_state();   /* (in the current format, with the page's paragraphs) */
 	lp_view = rpage + 1;   /* (opened where it was left: Listen resumes at its place) */
 	if (reader_listen_next == 2 && reader_tts_cmd && rlay) listen_start();   /* (Books' Listen and Read Along: the page) */
@@ -701,15 +701,15 @@ static void reader_enter(void) {
 		push(&player_screen);
 	}
 	reader_listen_next = 0;
-	if (getenv("KAPPS_READER_LIGHT") && top() == &reader_screen) push(&light_screen);   /* (previews) */
-	if (getenv("KAPPS_READER_VOICE") && top() == &reader_screen) {   /* (previews: the Voice panel; 2, 3: picking the narrator's,
-						the characters' voice. KAPPS_READER_STUDIO=1: as if the Studio's key were there) */
-		int v = atoi(getenv("KAPPS_READER_VOICE"));
+	if (getenv("CYBERSLATE_READER_LIGHT") && top() == &reader_screen) push(&light_screen);   /* (previews) */
+	if (getenv("CYBERSLATE_READER_VOICE") && top() == &reader_screen) {   /* (previews: the Voice panel; 2, 3: picking the narrator's,
+						the characters' voice. CYBERSLATE_READER_STUDIO=1: as if the Studio's key were there) */
+		int v = atoi(getenv("CYBERSLATE_READER_VOICE"));
 		reader_tts_cmd = reader_tts_cmd ? reader_tts_cmd : "true";
 		push(&voice_screen);
 		if (v > 1) pick_who = v == 3, push(&pick_screen);
 	}
-	const char *au = getenv("KAPPS_READER_AUTO");   /* (tests, with KAPPS_READER_TTS: "listen", "save" or both, as if tapped) */
+	const char *au = getenv("CYBERSLATE_READER_AUTO");   /* (tests, with CYBERSLATE_READER_TTS: "listen", "save" or both, as if tapped) */
 	if (au && rlay && strstr(au, "listen")) listen_start();
 	if (au && rlay && strstr(au, "save")) ofl_start();
 	if (au && rlay && strstr(au, "pick")) push(&pick_screen), pk_auto = 1;   /* (the picker opened, and after 2 s one voice
@@ -717,9 +717,9 @@ static void reader_enter(void) {
 }
 
 
-/* ---- Listen (reader_tts_cmd: the Kindle Basic 2024's rossini-tts) --------------------------------------------- */
+/* ---- Listen (reader_tts_cmd: the Kindle Basic 2024's cyberslate-tts) --------------------------------------------- */
 const char *reader_tts_cmd;
-static Helper tts_h = HELPER_INIT;   /* the voice program (rossini-tts): helper.c */
+static Helper tts_h = HELPER_INIT;   /* the voice program (cyberslate-tts): helper.c */
 static int tts_ready;
 static char tts_err[160];
 typedef struct { int id, a, b, *off; } Unit;   /* words a..b-1, each one's byte offset in the text sent (-1: not said) */
@@ -755,7 +755,7 @@ static int studio_here(void) {
 	abv_studio_key(st_key, sizeof(st_key));
 	if (!secret_get("voice.env", "VOICE_URL", st_url, sizeof(st_url))) snprintf(st_url, sizeof(st_url), "https://api.abvstudio.net/v1/audio/speech");
 	st_known = st_key[0] != 0;
-	if (getenv("KAPPS_READER_STUDIO")) st_known = atoi(getenv("KAPPS_READER_STUDIO"));
+	if (getenv("CYBERSLATE_READER_STUDIO")) st_known = atoi(getenv("CYBERSLATE_READER_STUDIO"));
 	return st_known && reader_tts_cmd;
 }
 static int studio_on(void) { return stv.on && studio_here(); }
@@ -766,7 +766,7 @@ static void tts_kill(void) {
 	helper_stop(&tts_h);
 	tts_ready = 0, out_state = -1;
 }
-/* the built-in voices: on the Basic, Joanna is Amazon's own and Salli is copied to KAPPS_DIR/voices/english/ (her
+/* the built-in voices: on the Basic, Joanna is Amazon's own and Salli is copied to CYBERSLATE_DIR/voices/english/ (her
  * .mpa, json and lex load in the Basic's engine); on the Oasis 3 it is the other way round (speak.c's voice_files
  * finds either). Selected by rs.voice (reader.conf's `voice` key). */
 static const char *VOICE_NAME[] = {"Joanna", "Salli"};
@@ -776,7 +776,7 @@ static int salli_here(void) {   /* both voices, so a choice */
 }
 static const char *voice_name(void) { return studio_on() ? st_name(stv.nar) : VOICE_NAME[rs.voice == 1 && salli_here()]; }
 static int narrator(void) { return rs.voice == 1 && salli_here(); }   /* 0 Joanna, 1 Salli */
-/* the characters' voice (rs.chr: 0 Joanna, 1 Salli), and whether rossini-tts needs it loaded as its voice 1 (not the
+/* the characters' voice (rs.chr: 0 Joanna, 1 Salli), and whether cyberslate-tts needs it loaded as its voice 1 (not the
  * narrator's). Either can be Deep (rs.ndeep, rs.cdeep): lowered by resampling to sound male, with Salli lowered
  * further because her base pitch is higher (0.78 still sounds female) */
 static int chr_base(void) { return rs.chr == 1 && salli_here(); }   /* 0 Joanna, 1 Salli */
@@ -787,10 +787,10 @@ static int tts_spawn(void) {   /* the voice program, with a pipe each way (its s
 	if (helper_running(&tts_h)) return 1;
 	tts_kill();
 	char vd[1400] = "";
-	if (studio_on()) {   /* (the book's saved audio: KAPPS_HOME/voice/SHA/VOICE/HH/HASH.mp3, rossini-tts's) */
-		snprintf(vd, sizeof(vd), "%s/voice", kapps_home);
+	if (studio_on()) {   /* (the book's saved audio: CYBERSLATE_HOME/voice/SHA/VOICE/HH/HASH.mp3, cyberslate-tts's) */
+		snprintf(vd, sizeof(vd), "%s/voice", cs_home);
 		mkdir(vd, 0755);
-		snprintf(vd, sizeof(vd), "%s/voice/%s", kapps_home, rsha);
+		snprintf(vd, sizeof(vd), "%s/voice/%s", cs_home, rsha);
 	}
 	char sv[700], sa[700], jv[700], ja[700];
 	voice_files(1, sv, sizeof(sv), sa, sizeof(sa));
@@ -850,7 +850,7 @@ static int ends_clause(const char *s) {   /* , ; : or a dash at the end: where a
 }
 /* ---- Expressive: each piece read with its own pace, loudness, pitch and pause.
  * The engine's neural voice takes only pace and loudness (pitch_factor and SSML prosody are ignored), so pitch is
- * rossini-tts's own resampling (`sayx`). Dialogue is split from its tags at quotation marks and read in the characters'
+ * cyberslate-tts's own resampling (`sayx`). Dialogue is split from its tags at quotation marks and read in the characters'
  * voice or spoken tone (expr_of); headings are slower with a long pause; pauses: 0.09 s at a quote's edge, 0.22 s
  * between sentences, 0.55 s between paragraphs, 0.9 s after a heading, 1.1 s at a scene break (a skipped wordless
  * block), 1.2 s at a chapter's end; speech with "!" is louder, quicker and higher, "?" louder and higher. Off: plain
@@ -957,7 +957,7 @@ static void studio_expr(int a, int b, Expr *e) {
 	if (!rs.expr) e->voice = 0, e->rate = e->vol = e->pitch = 1;   /* (as the engine reads; the pauses stay) */
 }
 /* the read-ahead (the Studio's voices): the FA_PIECES pieces after those with the voice are asked for ahead of it
- * (rossini-tts's `fetch`: saved, not played), so a gap in the Wi-Fi or a slow answer is not heard, and the radio works
+ * (cyberslate-tts's `fetch`: saved, not played), so a gap in the Wi-Fi or a slow answer is not heard, and the radio works
  * in bursts. fa_word: the first word not asked for yet; fa_n: pieces asked for and not yet with the voice */
 #define FA_PIECES 24
 static int fa_word = -1, fa_n;
@@ -1034,7 +1034,7 @@ static void listen_restart(int word) {   /* forget what the voice has and read f
 	fa_word = -1, fa_n = 0;
 	while (nsent) unit_drop(0);
 	serial++, unit_k = 0, next_word = word, cur_a = cur_b = -1;
-	if (listening == 2) tts_send("pause");   /* `stop` unpauses rossini-tts; re-pause so page turns, skips or
+	if (listening == 2) tts_send("pause");   /* `stop` unpauses cyberslate-tts; re-pause so page turns, skips or
 						 * speed/voice changes while paused wait for Play */
 	pl_light_sync();
 	listen_fill();
@@ -1079,7 +1079,7 @@ static void listen_stop(void) {
 	pl_light_sync();
 	logm("listen: stopped");
 }
-/* (rossini.h) a call or a recording is about to use the headset: Listen stops (its place kept so Listen can resume
+/* (cyberslate.h) a call or a recording is about to use the headset: Listen stops (its place kept so Listen can resume
  * from it) and the voice program ends to close its audio stream (an open stream keeps A2DP active, blocking SCO) */
 void reader_release(void) {
 	if (!helper_running(&tts_h)) return;
@@ -1121,11 +1121,11 @@ static void voice_changed(void) {   /* the voices changed (narrator, dialogue): 
 /* ---- saving a book for offline playback -------------------------------------------------------------------------
  * The Voice panel's Save this book: every chapter, from the one being read and round, is laid out (its own layout: the
  * open chapter's changes under the reader's hands), cut into the very pieces Listen would say (unit_build: a piece's
- * saved audio is found by its voice and its text) and handed to rossini-tts's `save` queue, 120 pieces at a time; its
+ * saved audio is found by its voice and its text) and handed to cyberslate-tts's `save` queue, 120 pieces at a time; its
  * `saved DONE REFUSED LEFT` lines say how far it is. A chapter whose pieces are all in is marked in books/SHA.voice, a
  * line per choice of voices: "NARRATOR CHARACTERS EXPRESSIVE WANT 0110…" (a character per chapter). WANT: asked for
  * and not finished, so it goes on by itself whenever the voice runs for this book (Listen); alone it runs while the
- * book stays open, the Kindle kept awake, and the voice program ends with it. The audio is KAPPS_HOME/voice/SHA/
+ * book stays open, the Kindle kept awake, and the voice program ends with it. The audio is CYBERSLATE_HOME/voice/SHA/
  * (all voices; ~16 kB a second of speech); Delete removes it all */
 static struct {
 	int on, want;         /* running; asked for and not finished (kept in the .voice file) */
@@ -1141,7 +1141,7 @@ static struct {
 	int own;              /* the voice program was started for saving alone (no Listen since): it ends with the saving */
 	int kill_due;         /* finished or stopped while not listening: the voice program ends at the next tick */
 } ofl = {.ch = -1, .kb = -1};
-static void ofl_path(char *p, size_t n) { snprintf(p, n, "%s/books/%s.voice", kapps_home, rsha); }
+static void ofl_path(char *p, size_t n) { snprintf(p, n, "%s/books/%s.voice", cs_home, rsha); }
 static void ofl_key(char *k, size_t n) { snprintf(k, n, "%s %s %d ", stv.nar, stv.chr, rs.expr); }
 static char *ofl_file(size_t *cap) {   /* the .voice file (malloc'd, "" if none): a few lines of nchapters + ~60 */
 	*cap = 8 * ((size_t)nchapters + 200) + 1;
@@ -1307,7 +1307,7 @@ static void ofl_stop(int forget) {   /* stop saving (FORGET clears ofl.want so i
 static void ofl_delete(void) {   /* the book's saved audio, every voice's */
 	ofl_stop(1);
 	char c[1500];
-	snprintf(c, sizeof(c), "rm -rf '%s/voice/%s'", kapps_home, rsha);
+	snprintf(c, sizeof(c), "rm -rf '%s/voice/%s'", cs_home, rsha);
 	run_bg(c);
 	ofl_path(c, sizeof(c));
 	unlink(c);
@@ -1536,7 +1536,7 @@ static void reader_tick(void) {
  * to the level. On the page's footer (PLAY), a wide pause|resume button takes the right of the row for a larger touch
  * target; elsewhere the Voice button is at the right and the volume takes the rest */
 #define VOL_PW 236.0  /* the volume's width beside a pause|resume button */
-/* the volume (reader.conf's `volume`, 0–100, steps of 10): software gain in rossini-tts, squared (50 = −12 dB).
+/* the volume (reader.conf's `volume`, 0–100, steps of 10): software gain in cyberslate-tts, squared (50 = −12 dB).
  * audiomgrd's speakerVolume stays stuck at 80 over Bluetooth headphones (sets of 1–8 or 0–100 are accepted and
  * ignored), leaving the headphones' own volume independent */
 static void vol_set(int v) {
@@ -2210,7 +2210,7 @@ static void toc_event(const Ev *e) {
 }
 
 /* ---- opening a book file (from Books) ------------------------------------------ */
-static void index_path(char *p, size_t n) { snprintf(p, n, "%s/cache/books/index.tsv", kapps_home); }
+static void index_path(char *p, size_t n) { snprintf(p, n, "%s/cache/books/index.tsv", cs_home); }
 static int index_find(const char *path, long size, long mtime, char sha[65]) {
 	char ip[1200], line[1400];
 	index_path(ip, sizeof(ip));
@@ -2233,7 +2233,7 @@ int reader_cached(const char *path, char sha[65]) {
 	struct stat st;
 	char meta[1400];
 	if (stat(path, &st) != 0 || !index_find(path, (long)st.st_size, (long)st.st_mtime, sha)) return 0;
-	snprintf(meta, sizeof(meta), "%s/cache/books/%s/meta", kapps_home, sha);
+	snprintf(meta, sizeof(meta), "%s/cache/books/%s/meta", cs_home, sha);
 	return exists(meta);
 }
 void reader_remember(const char *path, const char *sha) {
@@ -2251,7 +2251,7 @@ static void (*ingest_ready)(const char *dir, const char *title);   /* reader_pre
 const char *reader_preparing(void) { return preparing[0] ? preparing : NULL; }
 static void open_cached(const char *sha) {
 	snprintf(rsha, sizeof(rsha), "%s", sha);
-	snprintf(rdir, sizeof(rdir), "%s/cache/books/%s", kapps_home, rsha);
+	snprintf(rdir, sizeof(rdir), "%s/cache/books/%s", cs_home, rsha);
 	push(&reader_screen);
 }
 static void ingest_done(int st, const char *out, void *ctx) {
@@ -2268,7 +2268,7 @@ static void ingest_done(int st, const char *out, void *ctx) {
 		if (top() != from) return;
 		if (ingest_ready) {
 			char d[1300];
-			snprintf(d, sizeof(d), "%s/cache/books/%s", kapps_home, sha);
+			snprintf(d, sizeof(d), "%s/cache/books/%s", cs_home, sha);
 			ingest_ready(d, ingest_title);
 		} else open_cached(sha);
 		return;
@@ -2276,7 +2276,7 @@ static void ingest_done(int st, const char *out, void *ctx) {
 	char why[300];
 	const char *r = out ? strstr(out, "REFUSED: ") : NULL;
 	if (r) snprintf(why, sizeof(why), "Our reader can't open this book: %.*s", (int)strcspn(r + 9, "\n"), r + 9);
-	else snprintf(why, sizeof(why), "Our reader couldn't read this book (kapps/cache/books/%s/ingest.log).", sha);
+	else snprintf(why, sizeof(why), "Our reader couldn't read this book (cyberslate/cache/books/%s/ingest.log).", sha);
 	if (top() == from && ingest_failed) ingest_failed(why);
 	else if (top() == from) redraw(RD_FULL);
 }
@@ -2289,10 +2289,10 @@ void reader_prepare(const char *path, const char *title, void (*ready)(const cha
 	if (preparing[0] || stat(path, &st) != 0) return;
 	char sha[65], meta[1400];
 	if (index_find(path, (long)st.st_size, (long)st.st_mtime, sha)) {
-		snprintf(meta, sizeof(meta), "%s/cache/books/%s/meta", kapps_home, sha);
+		snprintf(meta, sizeof(meta), "%s/cache/books/%s/meta", cs_home, sha);
 		if (exists(meta)) {   /* already ingested */
 			if (!ready) { open_cached(sha); return; }
-			snprintf(meta, sizeof(meta), "%s/cache/books/%s", kapps_home, sha);
+			snprintf(meta, sizeof(meta), "%s/cache/books/%s", cs_home, sha);
 			ready(meta, title ? title : "");
 			return;
 		}
@@ -2302,7 +2302,7 @@ void reader_prepare(const char *path, const char *title, void (*ready)(const cha
 	snprintf(preparing, sizeof(preparing), "Preparing %s…", title && *title ? title : "the book");
 	ingest_size = (long)st.st_size, ingest_mtime = (long)st.st_mtime, ingest_failed = failed, ingest_ready = ready;
 	char cache[1200], exe[700], ep[1400], ca[1300], cmd[3600];
-	snprintf(cache, sizeof(cache), "%s/cache/books", kapps_home);
+	snprintf(cache, sizeof(cache), "%s/cache/books", cs_home);
 	sh_quote(exe, sizeof(exe), self_exe);
 	sh_quote(ep, sizeof(ep), path);
 	sh_quote(ca, sizeof(ca), cache);
@@ -2409,7 +2409,7 @@ void reader_listen_toggle(void) {
 }
 int reader_resume_last(const char *sha, const char *author, const char *cover, int play) {
 	char meta[1400];
-	snprintf(meta, sizeof(meta), "%s/cache/books/%s/meta", kapps_home, sha);
+	snprintf(meta, sizeof(meta), "%s/cache/books/%s/meta", cs_home, sha);
 	if (strlen(sha) != 64 || !exists(meta)) return 0;
 	snprintf(reader_author, sizeof(reader_author), "%s", author ? author : "");
 	snprintf(reader_cover, sizeof(reader_cover), "%s", cover ? cover : "");
@@ -2419,7 +2419,7 @@ int reader_resume_last(const char *sha, const char *author, const char *cover, i
 }
 int reader_open_at(const char *sha, int ch, int blk, int wi) {
 	char meta[1400];
-	snprintf(meta, sizeof(meta), "%s/cache/books/%s/meta", kapps_home, sha);
+	snprintf(meta, sizeof(meta), "%s/cache/books/%s/meta", cs_home, sha);
 	if (strlen(sha) != 64 || !exists(meta)) { logm("reader: a bookmark's book %s isn't in the cache", sha); return 0; }
 	open_mark.on = 1, open_mark.ch = ch, open_mark.blk = blk, open_mark.wi = wi;
 	open_cached(sha);
@@ -2428,7 +2428,7 @@ int reader_open_at(const char *sha, int ch, int blk, int wi) {
 /* the Reader's last position in a cached book: % of the book (-1 = never opened here) and when */
 int reader_progress(const char *sha, long *when) {
 	char p[1400], b[128];
-	snprintf(p, sizeof(p), "%s/books/%s.state", kapps_home, sha);
+	snprintf(p, sizeof(p), "%s/books/%s.state", cs_home, sha);
 	struct stat st;
 	if (stat(p, &st) != 0 || read_file(p, b, sizeof(b)) <= 0) return -1;
 	int ch, pg, b0, b1, pct = -1;
@@ -2637,8 +2637,8 @@ static void pl_note_set(const char *s) {
 	snprintf(pl_note, sizeof(pl_note), "%s", s);
 	pl_note_until = now_ms() + 3000;
 }
-/* bookmarks: KAPPS_HOME/books/SHA.marks, a line each: CH \t BLK \t WI \t WHEN \t SNIPPET \t NOTE */
-static void marks_path(char *p, size_t n) { snprintf(p, n, "%s/books/%s.marks", kapps_home, rsha); }
+/* bookmarks: CYBERSLATE_HOME/books/SHA.marks, a line each: CH \t BLK \t WI \t WHEN \t SNIPPET \t NOTE */
+static void marks_path(char *p, size_t n) { snprintf(p, n, "%s/books/%s.marks", cs_home, rsha); }
 static const char *rz_section(char *b, size_t n);
 static int lm_ch, lm_blk, lm_wi;   /* the bookmark just made: the card's trash takes it back */
 static void mark_undo(void) {
@@ -2689,7 +2689,7 @@ int reader_bookmark_now(int dry) {   /* (apps.h) Listen's place now (the power b
 	if (!dry) bookmark_add(0);
 	return 1;
 }
-/* ⏯ and the skips tapped on screen (player and sleep screen): play a short feedback click via rossini-tts (not on
+/* ⏯ and the skips tapped on screen (player and sleep screen): play a short feedback click via cyberslate-tts (not on
  * headphone button presses) */
 static int sentence_start_from(int w, int dir);
 static void pl_go(int w);
@@ -3007,11 +3007,11 @@ static void marks_enter(void) {
 static Screen marks_screen = {.name = "contents", .enter = marks_enter, .draw = marks_draw, .event = marks_event,
 			      .tick = listen_bg_tick, .tick_ms = 200};
 
-/* a headphone button (rossini-tts's `button N`, AVRCP through acsbtfd's broadcast): Play (0) toggles
+/* a headphone button (cyberslate-tts's `button N`, AVRCP through acsbtfd's broadcast): Play (0) toggles
  * play/pause, or starts at Listen's place; Pause (1) pauses, Stop (2) pauses (never loses the place); Next (3) and
  * Previous (4) skip 30 s, as the player's buttons do. On the page or in the player alike */
 static void listen_button(int code) {
-	if (!rossini_awake()) { logm("listen: headphone button %d: the Kindle sleeps: nothing", code); return; }   /* (as Audiobooks') */
+	if (!cyberslate_awake()) { logm("listen: headphone button %d: the Kindle sleeps: nothing", code); return; }   /* (as Audiobooks') */
 	logm("listen: headphone button %d", code);
 	if (code == 0) {
 		if (!listening) listen_start();
@@ -3163,7 +3163,7 @@ static void vp_du(int status, const char *out, void *ctx) {   /* the saved audio
 static void voice_enter(void) {
 	if (!studio_here() || !rsha[0]) return;
 	char c[1500];
-	snprintf(c, sizeof(c), "du -sk '%s/voice/%s' 2>/dev/null | cut -f1", kapps_home, rsha);
+	snprintf(c, sizeof(c), "du -sk '%s/voice/%s' 2>/dev/null | cut -f1", cs_home, rsha);
 	spawn(c, vp_du, NULL);
 }
 static void voice_tick(void) {
@@ -3246,7 +3246,7 @@ static int pk_layout(int draw, int *sel_page) {
 		y += PK_LABEL;
 		for (int v = 0, c = 0; v < 2; v++) {
 			char j[700], m[700];
-			if (!voice_files(v, j, sizeof(j), m, sizeof(m)) && !getenv("KAPPS_PREVIEW")) continue;   /* (previews: both) */
+			if (!voice_files(v, j, sizeof(j), m, sizeof(m)) && !getenv("CYBERSLATE_PREVIEW")) continue;   /* (previews: both) */
 			int sel = !strcmp(KV_ID[v], cur);
 			double x = lx + c++ * (cw + PK_GAP);
 			if (sel && sel_page) *sel_page = 0;
@@ -3324,7 +3324,7 @@ static void pv_got(int status, const char *out, void *ctx) {   /* the Studio's l
 	redraw(RD_FAST);
 }
 static void pv_fetch(void) {
-	if (!studio_here() || !st_key[0] || getenv("KAPPS_PREVIEW") || now_ms() - pv_fetched < 60000 || strchr(st_url, '\'')) return;
+	if (!studio_here() || !st_key[0] || getenv("CYBERSLATE_PREVIEW") || now_ms() - pv_fetched < 60000 || strchr(st_url, '\'')) return;
 	char url[320], cmd[3400];
 	snprintf(url, sizeof(url) - 8, "%s", st_url);
 	char *sl = strrchr(url, '/');   /* …/v1/audio/speech → …/v1/audio/voices */
@@ -3334,12 +3334,12 @@ static void pv_fetch(void) {
 	/* the key: in the child's environment and curl's stdin, never on a command line (ps shows those) */
 	snprintf(cmd, sizeof(cmd), "mkdir -p '%s/cache' && printf 'Authorization: Bearer %%s\\n' \"$ST_KEY\" | "
 		 "curl -sS -f -m 20 -H @- -o '%s/cache/studio-voices.json.tmp' '%s' 2>/dev/null && "
-		 "mv '%s/cache/studio-voices.json.tmp' '%s/cache/studio-voices.json'", kapps_home, kapps_home, url, kapps_home, kapps_home);
+		 "mv '%s/cache/studio-voices.json.tmp' '%s/cache/studio-voices.json'", cs_home, cs_home, url, cs_home, cs_home);
 	setenv("ST_KEY", st_key, 1);
 	spawn(cmd, pv_got, NULL);
 	unsetenv("ST_KEY");
 }
-/* (rossini.h) the Studio's voices for an app's voice setting (pyapp.c, kit.VoicePick): voice I's id and name, its
+/* (cyberslate.h) the Studio's voices for an app's voice setting (pyapp.c, kit.VoicePick): voice I's id and name, its
  * group's (MINE: a cloned voice); 0 past the last. The list as kept; studio_voices_fetch asks the Studio again (at
  * most once a minute) */
 int studio_voice_at(int i, const char **id, const char **name, int *mine) {
@@ -3428,7 +3428,7 @@ static void pick_event(const Ev *e) {
 static void pick_tick(void) {
 	listen_bg_tick();
 	static double next;
-	if (!pk_auto || now_ms() < next) return;   /* (tests, KAPPS_READER_AUTO=pick: three voices tapped 2 s apart, then Done) */
+	if (!pk_auto || now_ms() < next) return;   /* (tests, CYBERSLATE_READER_AUTO=pick: three voices tapped 2 s apart, then Done) */
 	next = now_ms() + 2000;
 	Ev e = {.type = EV_TAP, .hot = pk_auto > 3 ? HOT_PK_DONE : HOT_PK0 + (pk_auto - 1) * 5 % (npv ? npv : 1)};
 	pk_auto = pk_auto > 3 ? 0 : pk_auto + 1;
@@ -3461,7 +3461,7 @@ const char *voice_label(const char *id) {   /* a voice's name: "Joanna", or the 
 
 /* ---- No headphones -----------------------------------------------------------------------------------------------
  * The Kindle Basic has no speaker, so this card opens over the page or player when Play is tapped without headphones
- * or when headphones disconnect during playback (which pauses and holds audio in rossini-tts). Offers Connect NAME
+ * or when headphones disconnect during playback (which pauses and holds audio in cyberslate-tts). Offers Connect NAME
  * (last headphones via reader_bt_connect, enabling Bluetooth if off), Bluetooth › (returns here automatically on
  * connect), and Not now (or tap outside). After Play, Connect or Bluetooth › it auto-resumes on connect (out_want);
  * after a mid-playback disconnect alone, it stays paused until Play is tapped. */

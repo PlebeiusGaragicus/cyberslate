@@ -1,5 +1,5 @@
 /*
- * app_audiobooks.c — Audiobooks library (cassette grid) and shared audio player (rossini-play).
+ * app_audiobooks.c — Audiobooks library (cassette grid) and shared audio player (cyberslate-play).
  *
  * Indexes AUDIOBOOKS_DIR (/mnt/us/audiobooks) via `abook-index`, supports bookmarks, sleep timer,
  * upload/YouTube entry points (+), and hosts Podcasts playback via AbHost (abook.h) with Smart Speed,
@@ -27,7 +27,7 @@
 #include "pod.h"
 #include "transcript.h"
 
-const char *audiobooks_play_cmd;   /* rossini-play (set by rossini); NULL: the screens draw, nothing plays */
+const char *audiobooks_play_cmd;   /* cyberslate-play (set by rossini); NULL: the screens draw, nothing plays */
 void (*audiobooks_wifi_on)(void);    /* Wi-Fi on, if it's off (rossini's wifi_auto_on); NULL: no Add audiobooks */
 void (*audiobooks_qr)(const char *text, double cx, double y, double box);   /* a QR code (rossini's qrcodegen) */
 void (*audiobooks_powerkey)(int on);   /* the power button taken from powerd, or given back (rossini's); NULL: never */
@@ -39,7 +39,7 @@ Screen audiobooks_screen, audiobook_screen, audiobook_contents_screen, ab_transc
 Screen ab_light_screen, ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen, ab_doze_screen, ab_src_screen;
 static const AbHost *host;   /* another app's player (Podcasts), NULL: Audiobooks' own */
 
-/* ---- settings (KAPPS_HOME/config/audiobooks.conf, or the host's) -------------------------------------------------- */
+/* ---- settings (CYBERSLATE_HOME/config/audiobooks.conf, or the host's) -------------------------------------------------- */
 /* skip_back/skip_fwd: skip intervals in seconds for the player's ⏪ ⏩ buttons, the sleep screen, and headphone
  * Prev/Next (configured in Apps › Podcasts or Audiobooks from PLAYER_SKIPS; 30 s by default) */
 static struct { int rate, vol, dark, smart, boost, back, fwd; } as = {2, 100, 0, 1, 1, 30, 30};
@@ -48,7 +48,7 @@ static int skip_ok(long s) {
 		if (PLAYER_SKIPS[k] == s) return 1;
 	return 0;
 }
-static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/%s.conf", kapps_home, host ? host->conf : "audiobooks"); }
+static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/%s.conf", cs_home, host ? host->conf : "audiobooks"); }
 static void load_conf(void) {
 	char p[1200];
 	conf_path(p, sizeof(p));
@@ -60,7 +60,7 @@ static void load_conf(void) {
 }
 static void save_conf(void) {
 	char p[1200], b[200];
-	snprintf(p, sizeof(p), "%s/config", kapps_home);
+	snprintf(p, sizeof(p), "%s/config", cs_home);
 	mkdir(p, 0755);
 	conf_path(p, sizeof(p));
 	int n = snprintf(b, sizeof(b), "rate=%d\nvolume=%d\nlight_off=%d\nskip_back=%d\nskip_fwd=%d\n", as.rate, as.vol, as.dark, as.back, as.fwd);
@@ -70,16 +70,16 @@ static void save_conf(void) {
 /* the skips' seconds of app CONF's player ("podcasts", "audiobooks"), for Apps' page; and setting one (FWD: ⏩) */
 void player_skips(const char *conf, int *back, int *fwd) {
 	char p[1200];
-	snprintf(p, sizeof(p), "%s/config/%s.conf", kapps_home, conf);
+	snprintf(p, sizeof(p), "%s/config/%s.conf", cs_home, conf);
 	long b = cfg_int(p, "skip_back", 30), f = cfg_int(p, "skip_fwd", 30);
 	*back = skip_ok(b) ? (int)b : 30, *fwd = skip_ok(f) ? (int)f : 30;
 }
 void player_set_skip(const char *conf, int fwd, int secs) {
 	char p[1200];
 	if (!skip_ok(secs)) return;
-	snprintf(p, sizeof(p), "%s/config", kapps_home);
+	snprintf(p, sizeof(p), "%s/config", cs_home);
 	mkdir(p, 0755);
-	snprintf(p, sizeof(p), "%s/config/%s.conf", kapps_home, conf);
+	snprintf(p, sizeof(p), "%s/config/%s.conf", cs_home, conf);
 	cfg_seti(p, fwd ? "skip_fwd" : "skip_back", secs);
 	if (!strcmp(conf, host ? host->conf : "audiobooks")) *(fwd ? &as.fwd : &as.back) = secs;   /* (its player open: now) */
 	logm("%s: skip %s %d s", conf, fwd ? "forward" : "back", secs);
@@ -117,12 +117,12 @@ static int ch_now(void) { return ch_at(pb.at); }
 #define RET_KEEP_MS 300000.0
 static int ret_file = -1;          /* -1: none */
 static double ret_ms, ret_landed;  /* where to go back to; the book's elapsed ms where the last jump landed */
-/* RET_KEPT: persistent return target from a bookmark/transcript jump (ab_play_at), saved in KAPPS_HOME/<dir>/ID.back
+/* RET_KEPT: persistent return target from a bookmark/transcript jump (ab_play_at), saved in CYBERSLATE_HOME/<dir>/ID.back
  * ("FILE MS") across closes and sleeps. Unlike a scrub return, it doesn't expire after 5 min and also shows a "Back to"
  * pill under the bar (since it may be in another chapter); clears when tapped, when listening reaches it, or on a new jump */
 static int ret_kept;
 static void ret_tick(void);
-static void back_path(char *p, size_t n, const char *id) { snprintf(p, n, "%s/%s/%s.back", kapps_home, host ? host->dir : "audiobooks", id); }
+static void back_path(char *p, size_t n, const char *id) { snprintf(p, n, "%s/%s/%s.back", cs_home, host ? host->dir : "audiobooks", id); }
 static void back_clear(void) {
 	if (ret_kept && pb_open) {
 		char p[1200];
@@ -247,8 +247,8 @@ static void place_at(const AbBook *b, double ms, int *file, double *at) {   /* M
 	*file = 0, *at = 0;
 }
 
-/* ---- the player (rossini-play) ------------------------------------------------------------------------------------- */
-static Helper pl = HELPER_INIT;   /* the player (rossini-play): helper.c */
+/* ---- the player (cyberslate-play) ------------------------------------------------------------------------------------- */
+static Helper pl = HELPER_INIT;   /* the player (cyberslate-play): helper.c */
 static int pl_gen;                /* a new player (callbacks of the old one's lines know) */
 static double saved_said, saved_book;   /* Smart Speed: the player's total as last said; this book's since it opened */
 static int end_pending;   /* a host's book ended: its `ended`, from the next tick (not inside pl_poll) */
@@ -407,7 +407,7 @@ static void ab_skip(double d) {   /* D ms on or back, across chapters */
 	place_at(&pb, abook_elapsed(&pb) + d, &f, &at);
 	ab_go(f, at);
 }
-/* play a short audio click (rossini-play `click`) for on-screen ⏯, ⏪, ⏩ taps so accidental taps are audible
+/* play a short audio click (cyberslate-play `click`) for on-screen ⏯, ⏪, ⏩ taps so accidental taps are audible
  * (headphone buttons produce their own feedback) */
 static void ab_toggle_tap(void) {
 	int was = playing == 1;
@@ -440,7 +440,7 @@ static void ab_stop(void) {   /* (leaving the app) */
 	light_sync();
 	powerkey_sync();
 }
-/* (rossini.h) called by Voice Memo before opening the headset mic: stop and exit the player so its A2DP stream closes
+/* (cyberslate.h) called by Voice Memo before opening the headset mic: stop and exit the player so its A2DP stream closes
  * completely (a headset sends nothing on SCO while an A2DP stream is open, even a paused one). Playing again restarts
  * from the saved place */
 void audiobooks_release(void) {
@@ -568,7 +568,7 @@ static void pl_line(char *l) {
 		int c = atoi(l + 7);
 		/* (ignore while sleeping: during the ~90 s before powerd suspends, CPU and Bluetooth are still up and a
 		 * stray Play press would otherwise start audio under the sleep screen) */
-		if (!rossini_awake()) { logm("audiobooks: headphone button %d: the Kindle sleeps: nothing", c); return; }
+		if (!cyberslate_awake()) { logm("audiobooks: headphone button %d: the Kindle sleeps: nothing", c); return; }
 		logm("audiobooks: headphone button %d", c);
 		if (c == 0) ab_toggle();
 		else if (c == 1 || c == 2) ab_pause(1);
@@ -979,10 +979,10 @@ static void lib_enter(void) {
 	lpage = 0;
 	reload();
 	if (nbk < 0 || abook_stale()) index_start();
-	if (getenv("KAPPS_PREVIEW")) ui_run_jobs(8000);
-	if (getenv("KAPPS_AB_NOW") && nbk > 0 && !pb_open) copy_book(&pb, &bk[0]), pb_open = 1, playing = 1;   /* (previews: the header's pill) */
+	if (getenv("CYBERSLATE_PREVIEW")) ui_run_jobs(8000);
+	if (getenv("CYBERSLATE_AB_NOW") && nbk > 0 && !pb_open) copy_book(&pb, &bk[0]), pb_open = 1, playing = 1;   /* (previews: the header's pill) */
 	cue_last();
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_PAGE")) lpage = atoi(getenv("KAPPS_PAGE"));   /* (previews: that page) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_PAGE")) lpage = atoi(getenv("CYBERSLATE_PAGE"));   /* (previews: that page) */
 	logm("audiobooks: %d books%s", nbk > 0 ? nbk : 0, indexing ? ", indexing" : "");
 }
 static int lib_added;   /* a book came in (audiobooks_added): looked for at once */
@@ -1099,7 +1099,7 @@ Screen audiobooks_screen = {.name = "audiobooks", .enter = lib_enter, .draw = li
  * Prepares the recording's transcript (transcript.c) and opens a new Agent chat about it; once a transcript exists,
  * tapping shows a card to either Ask the Agent or Read the transcript (where tapping a sentence jumps playback there). */
 void (*audiobooks_ai)(const char *dir, const char *title, const char *chat_name);
-int wifi_held(void);   /* (rossini.h: Wi-Fi is held off; nothing turns it on automatically) */
+int wifi_held(void);   /* (cyberslate.h: Wi-Fi is held off; nothing turns it on automatically) */
 /* B's transcript folder made (its meta and files: each file once, at where it starts in the whole; an M4B's parts are
  * one file). KEY podcast:ID or abook:ID; URL its address ("" none) */
 static int prep_book(const AbBook *b, const char *key, const char *url, char *dir, size_t n) {
@@ -1307,7 +1307,7 @@ static void p_draw(void) {
 	else {
 		marks_load();
 		c_none = pb.nch <= 0 && nmk <= 0;
-		if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_AB_CPOP")) c_none = 1, cpop_until = now_ms() + CPOP_MS;   /* (previews: struck, its popover) */
+		if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_AB_CPOP")) c_none = 1, cpop_until = now_ms() + CPOP_MS;   /* (previews: struck, its popover) */
 		player_contents_icon(mx, my, c_none ? HOT_MARKS_NONE : HOT_MARKS);
 		if (c_none) line(mx - 34, my + 30, mx + 34, my - 30, 11, WHITE), line(mx - 30, my + 27, mx + 30, my - 27, 4, BLACK);   /* (struck through) */
 	}
@@ -1396,10 +1396,10 @@ static void vol_step(int d) {
 	pl_send("gain %.4f", vol_gain());
 	logm("audiobooks: volume %d", as.vol);
 }
-static void marks_path(char *p, size_t n) {   /* KAPPS_HOME/audiobooks/ID.marks (or the host's folder) */
-	snprintf(p, n, "%s/%s", kapps_home, host ? host->dir : "audiobooks");
+static void marks_path(char *p, size_t n) {   /* CYBERSLATE_HOME/audiobooks/ID.marks (or the host's folder) */
+	snprintf(p, n, "%s/%s", cs_home, host ? host->dir : "audiobooks");
 	mkdir(p, 0755);
-	snprintf(p, n, "%s/%s/%s.marks", kapps_home, host ? host->dir : "audiobooks", pb.id);
+	snprintf(p, n, "%s/%s/%s.marks", cs_home, host ? host->dir : "audiobooks", pb.id);
 }
 /* Marks file format: FILE \t MS \t WHEN \t NOTE \t LABEL \t CLIP (note from the bookmark card, "Show — Episode" label
  * for cross-episode bookmark lists, and clip filename in DIR/clips/ or ""). Files written before the last three columns
@@ -1410,8 +1410,8 @@ static char lm_clip[96];
 static void clip_drop(const char *dir, const char *name) {   /* a bookmark's clip, and one still being made */
 	char c[1400];
 	if (!name || !name[0] || strchr(name, '/')) return;
-	snprintf(c, sizeof(c), "%s/%s/clips/%s", kapps_home, dir, name), unlink(c);
-	snprintf(c, sizeof(c), "%s/%s/clips/%s.part", kapps_home, dir, name), unlink(c);
+	snprintf(c, sizeof(c), "%s/%s/clips/%s", cs_home, dir, name), unlink(c);
+	snprintf(c, sizeof(c), "%s/%s/clips/%s.part", cs_home, dir, name), unlink(c);
 }
 static void mark_undo(void) {
 	char p[1200], pre[48];
@@ -1432,13 +1432,13 @@ static void clip_made(int st, const char *out, void *ctx) {
 	(void)ctx;
 	logm("audiobooks: a bookmark's clip: %s%.100s", st == 0 ? "" : "not made: ", out ? out : "");
 }
-/* save the 60 s window around the bookmark (30 s before and after) as a standalone WAV via `rossini-play clip` in a
+/* save the 60 s window around the bookmark (30 s before and after) as a standalone WAV via `cyberslate-play clip` in a
  * child, so the bookmark stays playable after the episode file is deleted */
 static void clip_make(char *name, size_t n) {
 	char dir[1200], out[1400], qs[2600], qo[2900], cmd[6200];
 	name[0] = 0;
 	if (!host || !host->clips || !audiobooks_play_cmd || pb.file < 0 || pb.file >= pb.nf || !pb.f[pb.file].path) return;
-	snprintf(dir, sizeof(dir), "%s/%s/clips", kapps_home, host->dir);
+	snprintf(dir, sizeof(dir), "%s/%s/clips", cs_home, host->dir);
 	mkdir(dir, 0755);
 	snprintf(name, n, "%s-%.0f.wav", pb.id, pb.at);
 	snprintf(out, sizeof(out), "%s/%s", dir, name);
@@ -1580,15 +1580,15 @@ static void p_event(const Ev *e) {
 	redraw(RD_FAST);
 }
 static void p_enter(void) {
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_DOZE_OPEN")) dz_preview_open = 1;
-	if (!pb_open && nbk > 0 && getenv("KAPPS_PREVIEW")) {   /* (previews: the first book, not playing) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_DOZE_OPEN")) dz_preview_open = 1;
+	if (!pb_open && nbk > 0 && getenv("CYBERSLATE_PREVIEW")) {   /* (previews: the first book, not playing) */
 		copy_book(&pb, &bk[0]);
 		pb_open = 1;
 	}
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_DOZE_PLAYING") && pb_open) playing = 1;   /* (previews: as it plays: the LOCK key) */
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_AB_RET") && pb_open)   /* (previews: the way back's circle at S seconds) */
-		ret_file = pb.file, ret_ms = atof(getenv("KAPPS_AB_RET")) * 1000, ret_landed = abook_elapsed(&pb),
-		ret_kept = !!getenv("KAPPS_AB_KEPT");   /* (… a bookmark's, kept: its pill too) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_DOZE_PLAYING") && pb_open) playing = 1;   /* (previews: as it plays: the LOCK key) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_AB_RET") && pb_open)   /* (previews: the way back's circle at S seconds) */
+		ret_file = pb.file, ret_ms = atof(getenv("CYBERSLATE_AB_RET")) * 1000, ret_landed = abook_elapsed(&pb),
+		ret_kept = !!getenv("CYBERSLATE_AB_KEPT");   /* (… a bookmark's, kept: its pill too) */
 	light_sync();
 }
 static void p_leave(void) { light_sync(); }
@@ -1663,7 +1663,7 @@ static void dz_tick(void) {
 static void dz_enter(void) {
 	dozing = 1, dz_shown = -1, dz_ended = 0, dz_chapter = pb.file;
 	light_mode(LIGHT_OFF, "the sleep screen");
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_DOZE_PLAYING") && pb_open) playing = 1;   /* (previews: as it plays) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_DOZE_PLAYING") && pb_open) playing = 1;   /* (previews: as it plays) */
 	logm("audiobooks: the sleep screen: %s%s", pb_open ? pb.title : "nothing in the player",
 	     pb_open && !host && pb.nf > 1 ? ", to the end of the chapter" : "");
 }
@@ -1876,7 +1876,7 @@ static void sl_event(const Ev *e) {
 Screen ab_sleep_screen = {.name = "audiobook_sleep", .draw = sl_draw, .event = sl_event, .overlay = 1, .area = sl_area,
 				 .tick = ab_tick, .blur = 1};
 
-/* Effects (a host's: Podcasts): Smart Speed and Voice Boost, each a row with a switch (rossini-play's audio_fx.c) */
+/* Effects (a host's: Podcasts): Smart Speed and Voice Boost, each a row with a switch (cyberslate-play's audio_fx.c) */
 #define FX_H 420.0
 #define FX_Y (P_ROW_Y - 60 - FX_H)
 enum { HOT_FX_SMART = 1, HOT_FX_BOOST, HOT_FXCARD };
@@ -2430,8 +2430,8 @@ static void ba_remove(AbBook *b) {   /* the book's files (only under AUDIOBOOKS_
 		sh_quote(q, sizeof(q), b->dir), snprintf(cmd, sizeof(cmd), "rm -rf %s", q);
 	}
 	run_bg(cmd);
-	snprintf(p, sizeof(p), "%s/audiobooks/%s.state", kapps_home, b->id), unlink(p);
-	snprintf(p, sizeof(p), "%s/audiobooks/%s.marks", kapps_home, b->id), unlink(p);
+	snprintf(p, sizeof(p), "%s/audiobooks/%s.state", cs_home, b->id), unlink(p);
+	snprintf(p, sizeof(p), "%s/audiobooks/%s.marks", cs_home, b->id), unlink(p);
 	if (strstr(b->cover, "/cache/audiobooks/covers/")) unlink(b->cover);
 }
 static void ba_event(const Ev *e) {
@@ -2480,7 +2480,7 @@ static void ba_event(const Ev *e) {
 }
 static void ba_enter(void) {
 	ba_confirm = 0;
-	if (!act_id[0] && nbk > 0 && getenv("KAPPS_PREVIEW")) snprintf(act_id, sizeof(act_id), "%s", bk[0].id);   /* (previews) */
+	if (!act_id[0] && nbk > 0 && getenv("CYBERSLATE_PREVIEW")) snprintf(act_id, sizeof(act_id), "%s", bk[0].id);   /* (previews) */
 }
 Screen ab_actions_screen = {.name = "audiobook_actions", .enter = ba_enter, .draw = ba_draw, .event = ba_event, .overlay = 1, .blur = 1,
 				   .area = ba_area, .tick = ab_tick};
@@ -2703,10 +2703,10 @@ static void add_enter(void) {
 	else snprintf(sv_root, sizeof(sv_root), "%s", abook_root());
 	mkdir(sv_root, 0755);
 	ab_add_screen.tick_ms = 500;
-	if (getenv("KAPPS_AB_ADD_OWN")) add_own = 1;   /* (previews: on the Kindle's own network) */
+	if (getenv("CYBERSLATE_AB_ADD_OWN")) add_own = 1;   /* (previews: on the Kindle's own network) */
 	if (add_own && audiobooks_ownnet) audiobooks_ownnet(1);
 	else if (audiobooks_wifi_on) audiobooks_wifi_on();
-	if (getenv("KAPPS_AB_ADD_DEMO")) {   /* (previews: a server running, a file coming in) */
+	if (getenv("CYBERSLATE_AB_ADD_DEMO")) {   /* (previews: a server running, a file coming in) */
 		sv_ready = 1, sv_files = 2, sv_bytes = 41200000, sv_size = 20730094, sv_done = 8000000;
 		snprintf(sv_code, sizeof(sv_code), "4821");
 		snprintf(sv_cur, sizeof(sv_cur), "The Tao of Philosophy/04 Seeing Through the Net.mp3");

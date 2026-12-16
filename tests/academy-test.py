@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tests/academy-test.py — The Academy driven by taps on the Mac (rossini-host; no voice there, so it plays silent,
+"""tests/academy-test.py — The Academy driven by taps on the Mac (cyberslate-host; no voice there, so it plays silent,
 step by step via ›):
   Bookshelf Home -> tap book cover -> SeriesScreen (Answer aloud and back to Pause and think) -> tap Lesson 01
   -> LessonOverview (contents) -> Begin lesson -> Lesson player:
@@ -8,7 +8,7 @@ step by step via ›):
     - step through every passage & multi-page quote via ›
     - on Thinking Pauses: Another way -> Hear it again -> Type to answer -> Back -> Continue
     - reach Socrates' questions at the end.
-Run: python3 -I tests/academy-test.py [BUILD_DIR/rossini-host]."""
+Run: python3 -I tests/academy-test.py [BUILD_DIR/cyberslate-host]."""
 import json
 import os
 import sys

@@ -6,7 +6,7 @@
  *   Swipe to type: switch (when kb_mode_key is unset); when off, touches never trigger a swipe so fast two-finger
  *     typing registers cleanly as separate keystrokes.
  *   Try-it box: a live editor (suggestions, autocorrect, and swipe when enabled) to test the setting immediately.
- * Settings live in KAPPS_HOME/config/keyboard.conf (src/toolkit/keyboard.c) and are read each time a keyboard opens,
+ * Settings live in CYBERSLATE_HOME/config/keyboard.conf (src/toolkit/keyboard.c) and are read each time a keyboard opens,
  * so every app's keyboard picks them up.
  */
 #include <math.h>
@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 #include "editor.h"
 #include "keyboard.h"
 
@@ -86,7 +86,7 @@ static void k_enter(void) {
 		    .fw = DW - 2 * MARGIN - 16};   /* (the band a line is cleared in: inside the frame's round ends) */
 	ed_open(&o, NULL, 0, 0);
 	place();
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_KB")) ed_set_kb(1);
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_KB")) ed_set_kb(1);
 }
 static void k_event(const Ev *e) {
 	if (e->type == EV_TAP && e->hot >= HOT_STYLE0 && e->hot <= HOT_STYLE0 + KB_STYLE_LARGE) {
@@ -118,7 +118,7 @@ static void k_leave(void) { ed_close(), keyboard_screen.tick_ms = 0; }
 Screen keyboard_screen = {.name = "keyboard", .enter = k_enter, .draw = k_draw, .event = k_event, .leave = k_leave,
 			  .tick = ed_tick, .flush = ed_flush, .moves = 1};
 
-/* (rossini.h) Keyboard tile icon: rows of keys and a space bar inside a frame */
+/* (cyberslate.h) Keyboard tile icon: rows of keys and a space bar inside a frame */
 void icon_keyboard_tile(double cx, double cy, double s, int g) {
 	double w = s * 0.78, h = s * 0.5, x = cx - w / 2, y = cy - h / 2, t = s * 0.045;
 	round_frame(x, y, w, h, s * 0.07, t, g);

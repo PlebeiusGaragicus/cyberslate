@@ -55,7 +55,7 @@ g_reg = sn.classify_geometry("region", [[0.60, 0.10], [0.90, 0.10], [0.90, 0.30]
 check("1f. region highlight classified",
       g_reg["shape"] == "region" and g_reg["quadrant"] == "upper-right", g_reg)
 
-# 2. Clock calibration (rossini-mic sco_skip_s + SCO buffer skew)
+# 2. Clock calibration (cyberslate-mic sco_skip_s + SCO buffer skew)
 t_rec = 1000.0
 t_stop = 1012.46   # 12.46 s wall time vs 12.00 s WAV -> 0.46 s startup skip
 cal = sn.calibrate_gestures(

@@ -2,7 +2,7 @@
 Quizme — study decks the AI writes, played alone on the Kindle (docs/guide/quizme.md). Basic learning powered by AI
 study decks, not a game: no points.
 
-Decks:   DATA/decks/NAME.jsonl (DATA: KAPPS_HOME/quizme), newest first; + makes a new one.
+Decks:   DATA/decks/NAME.jsonl (DATA: CYBERSLATE_HOME/quizme), newest first; + makes a new one.
          {"deck":"title","topic":"…what the user typed…","made":"YYYY-MM-DD"}, then a card a line:
          {"q":"…","a":"…","wrong":["…","…","…"],"why":"…"}. "deck" may be "" (the first making names it). Cards are
          only ever appended: a card's index is its place.

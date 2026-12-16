@@ -2,21 +2,21 @@
 """
 tests/ssh-forget-test.py — SSH › Add a computer's Forget, on the Mac: a stand-in key in a temporary
 secrets folder; the small "Forget this key…" opens the warning card; Keep the key, a tap outside it and one tap on Forget
-the key all leave the key; a second tap on Forget the key deletes it. Usage: python3 -I tests/ssh-forget-test.py [BUILD_DIR/rossini-host]
+the key all leave the key; a second tap on Forget the key deletes it. Usage: python3 -I tests/ssh-forget-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, shutil, subprocess, sys, tempfile, time
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 tmp = tempfile.mkdtemp(); home = f"{tmp}/home"; sec = f"{tmp}/sec"
 shutil.copytree(f"{root}/tools/shots-seed", home)
 os.makedirs(f"{home}/logs", exist_ok=True); os.makedirs(sec)
 key = f"{sec}/ssh-computer-key"
 open(key, "w").write("-----BEGIN OPENSSH PRIVATE KEY-----\nstand-in\n-----END OPENSSH PRIVATE KEY-----\n")
-fifo, log = f"{tmp}/in", f"{home}/logs/kapps.txt"
+fifo, log = f"{tmp}/in", f"{home}/logs/cyberslate.txt"
 os.mkfifo(fifo)
-env = dict(os.environ, KAPPS_HOME=home, KAPPS_DIR=__import__("drive").kapps_dir(root), ROSSINI_SECRETS=sec, KAPPS_STORAGE_TEST="1",
-           KAPPS_LOG=log, KAPPS_INPUT=fifo, KAPPS_SCREEN="1072x1448@300", KAPPS_FAKE_SSH="1")
+env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_SECRETS=sec, CYBERSLATE_STORAGE_TEST="1",
+           CYBERSLATE_LOG=log, CYBERSLATE_INPUT=fifo, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_FAKE_SSH="1")
 p = subprocess.Popen([host, "ssh"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 out, cs = open(fifo, "w"), [99990000000]
 def send(what, x, y):

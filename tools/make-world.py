@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""make-world.py — the world map Night Shift's location picker draws (rossini/icons/world.png).
+"""make-world.py — the world map Night Shift's location picker draws (cyberslate/icons/world.png).
 
-    VENV/bin/python -I tools/make-world.py LAND.geojson rossini/icons/world.png
+    VENV/bin/python -I tools/make-world.py LAND.geojson cyberslate/icons/world.png
 
 LAND.geojson: Natural Earth's 1:110m land (public domain), ne_110m_land.geojson from
 github.com/nvkelso/natural-earth-vector (geojson/). Needs Pillow (a venv in the session scratchpad).

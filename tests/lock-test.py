@@ -1,35 +1,35 @@
 #!/usr/bin/env python3
-"""lock-test.py — slide to unlock (rossini/src/system/lockscreen.c) driven on the Mac by scripted touches.
+"""lock-test.py — slide to unlock (cyberslate/src/system/lockscreen.c) driven on the Mac by scripted touches.
 
-  python3 -I tests/lock-test.py [BUILD_DIR/rossini-host]     (default .build/rossini/rossini-host)
+  python3 -I tests/lock-test.py [BUILD_DIR/cyberslate-host]     (default .build/cyberslate/cyberslate-host)
 
-rossini-host apps starts locked (ROSSINI_LOCK=1) in a copy of tools/shots-seed, in Apps mode. A tap, a short slide, a
+cyberslate-host apps starts locked (CYBERSLATE_LOCK=1) in a copy of tools/shots-seed, in Apps mode. A tap, a short slide, a
 vertical swipe, a swipe down from the top edge (Home on other screens) and a slide that doesn't start on the knob must
 leave it locked; a full slide unlocks. Then power 1 arms
-it again, and a wake left untouched asks for sleep after 10 s (ROSSINI_PAUSE_SLEEP_CMD: a file here, not powerd); the
+it again, and a wake left untouched asks for sleep after 10 s (CYBERSLATE_PAUSE_SLEEP_CMD: a file here, not powerd); the
 power button's press over the lock sleeps it again (no shortcuts there).
 Then the pattern (lock=pattern, a stored 0-3-6-7: the left column, then the bottom's middle): a wrong pattern and a
 2-dot one stay locked; 0 → 6 → 7 unlocks (the middle dot 3, passed over, is taken as Android does). Last, Utilities ›
 Unlock: Pattern with none stored opens the setting; 0-1-2-5 drawn twice is saved (its hash checked) and lock=pattern;
 then Slide asks for the pattern (a wrong one keeps it; the right one deletes it, lock=slide), and a pattern file left
 under lock=slide is deleted when Unlock opens.
-Touches go in as the panel's pixels (KAPPS_INPUT lines "CS down|move|up X Y 0 0"). Exit 0: all as expected.
+Touches go in as the panel's pixels (CYBERSLATE_INPUT lines "CS down|move|up X Y 0 0"). Exit 0: all as expected.
 """
 import hashlib, os, shutil, subprocess, sys, tempfile, time
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 tmp = tempfile.mkdtemp()
 home = f"{tmp}/home"
 shutil.copytree(f"{root}/tools/shots-seed", home)
 os.makedirs(f"{home}/logs", exist_ok=True)
 open(f"{home}/config/startup.conf", "w").write("start=apps\n")
-fifo, log = f"{tmp}/in", f"{home}/logs/kapps.txt"
+fifo, log = f"{tmp}/in", f"{home}/logs/cyberslate.txt"
 os.mkfifo(fifo)
-env = dict(os.environ, KAPPS_HOME=home, KAPPS_DIR=__import__("drive").kapps_dir(root), ROSSINI_SECRETS=f"{tmp}/sec", KAPPS_STORAGE_TEST="1",
-           KAPPS_LOG=log, KAPPS_INPUT=fifo, KAPPS_SCREEN="1072x1448@300", ROSSINI_LOCK="1",
-           ROSSINI_PAUSE_SLEEP_CMD=f"echo pressed >> {tmp}/slept")
+env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_SECRETS=f"{tmp}/sec", CYBERSLATE_STORAGE_TEST="1",
+           CYBERSLATE_LOG=log, CYBERSLATE_INPUT=fifo, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_LOCK="1",
+           CYBERSLATE_PAUSE_SLEEP_CMD=f"echo pressed >> {tmp}/slept")
 p = subprocess.Popen([host, "apps"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 out, cs, ok = open(fifo, "w"), [99990000000], []
 
@@ -109,7 +109,7 @@ p.terminate(), p.wait()
 os.remove(f"{tmp}/sec/unlock-pattern")
 open(f"{home}/config/startup.conf", "w").write("start=apps\nlock=slide\n")
 os.remove(fifo), os.mkfifo(fifo)
-env.pop("ROSSINI_LOCK", None)
+env.pop("CYBERSLATE_LOCK", None)
 p = subprocess.Popen([host, "unlock"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 out = open(fifo, "w")
 time.sleep(2)

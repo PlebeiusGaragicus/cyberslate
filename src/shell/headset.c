@@ -1,10 +1,10 @@
 /*
  * headset.c — Bluetooth headset state, volume/ANC control, and control center row via our Bluetooth stack.
  *
- * rossini-hfp.so (helpers/rossini_hfp.c, inside our btmanagerd) keeps /var/tmp/rossini-hfp.state: the headset's
+ * cyberslate-hfp.so (helpers/cyberslate_hfp.c, inside our btmanagerd) keeps /tmp/cyberslate/hfp.state: the headset's
  * battery (Apple's accessory report over Hands-Free, tens of a percent), its own volume for music (AVRCP's absolute
  * volume, 0–127: what its buttons change) and whether it is connected for calls (its microphone). Here that is read
- * (when asked, at most every 300 ms; at once after an event), the volume is set (`volume N` into rossini-hfp's FIFO)
+ * (when asked, at most every 300 ms; at once after an event), the volume is set (`volume N` into cyberslate-hfp's FIFO)
  * and the control center's row is drawn (status.c's status_head, set by cyberslate.c):
  *     (its picture)  NAME                          − ▁▂▃▅▆ +
  *                    Battery 80 %
@@ -12,10 +12,10 @@
  * (together with the control center's Now Playing row). The players' volume pill controls this headset volume when
  * available (player_ui.c: player_vol_*), falling back to software gain otherwise.
  *
- * Its events (the shell's watcher child, prog_watch_main → headset_watch_main: inotify on rossini-hfp's log, no
+ * Its events (the shell's watcher child, prog_watch_main → headset_watch_main: inotify on cyberslate-hfp's log, no
  * polling) come as `headset N` to headset_event: 1 something changed (redraw what shows it), 2 the headset's
  * voice-assistant press (headset_voice, set by cyberslate.c: a voice memo in Journal).
- * Previews: KAPPS_HEADSET="VOLUME BATTERY CALLS KIND [ANC [CHARGING]]" (0–127, 0–100, 0|1, the device class,
+ * Previews: CYBERSLATE_HEADSET="VOLUME BATTERY CALLS KIND [ANC [CHARGING]]" (0–127, 0–100, 0|1, the device class,
  * -1/0..3 ANC, 0|1 charging; -1 not told).
  */
 #include <errno.h>
@@ -31,7 +31,7 @@
 
 #include "editor.h"
 #include "icons.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "shell.h"
 #include "player_ui.h"
 #include "abook.h"
@@ -40,9 +40,9 @@
 #include "call.h"
 #include "speak.h"
 
-#define HS_STATE "/var/tmp/rossini-hfp.state"
-#define HS_CMD "/var/tmp/rossini-hfp.cmd"
-#define HS_LOG "/var/tmp/rossini-hfp.log"
+#define HS_STATE "/tmp/cyberslate/hfp.state"
+#define HS_CMD "/tmp/cyberslate/hfp.cmd"
+#define HS_LOG "/tmp/cyberslate/hfp.log"
 #define VOL_STEP 8   /* of 127: sixteen steps, as headsets' own buttons */
 
 static int hs_vol = -1, hs_batt = -1, hs_batt_chg, hs_calls, hs_kind, hs_anc = -1;
@@ -57,18 +57,18 @@ static int kv(const char *b, const char *key, int def) {
 		if (!strncmp(p, key, n) && p[n] == '=') return atoi(p + n + 1);
 	return def;
 }
-static int stack_up(void) {   /* our Bluetooth stack runs (rossini-btd or legacy btstack.sh) */
+static int stack_up(void) {   /* our Bluetooth stack runs (cyberslate-btd or legacy btstack.sh) */
 	if (btd_active()) return 1;
 	char b[32];
-	return read_file("/var/tmp/rossini-hfp.pid", b, sizeof(b)) > 0 && atoi(b) > 1 && kill(atoi(b), 0) == 0;
+	return read_file("/tmp/cyberslate/hfp.pid", b, sizeof(b)) > 0 && atoi(b) > 1 && kill(atoi(b), 0) == 0;
 }
-int headset_stack(void) {   /* (rossini.h; previews: KAPPS_HEADSET set says it runs) */
-	return getenv("KAPPS_HEADSET") ? 1 : stack_up();
+int headset_stack(void) {   /* (cyberslate.h; previews: CYBERSLATE_HEADSET set says it runs) */
+	return getenv("CYBERSLATE_HEADSET") ? 1 : stack_up();
 }
-/* previews and tests: KAPPS_HEADSET is "VOLUME BATTERY CALLS KIND", or "@FILE" holding that (a test changes it, then
+/* previews and tests: CYBERSLATE_HEADSET is "VOLUME BATTERY CALLS KIND", or "@FILE" holding that (a test changes it, then
  * tells `headset 1`: dictate-test.py's headset connecting under an open keyboard) */
 static const char *preview(char *b, size_t n) {
-	const char *pv = getenv("KAPPS_HEADSET");
+	const char *pv = getenv("CYBERSLATE_HEADSET");
 	if (pv && pv[0] == '@') return read_file(pv + 1, b, n) > 0 ? b : "";
 	return pv;
 }
@@ -81,7 +81,7 @@ static void hs_read(void) {
 	hs_btd_n = 0;
 	if (pv) {
 		sscanf(pv, "%d %d %d %d %d %d", &vol, &batt, &calls, &kind, &anc, &chg);
-		const char *pv2 = getenv("KAPPS_HEADSET2");
+		const char *pv2 = getenv("CYBERSLATE_HEADSET2");
 		if (pv2 && pv2[0]) {
 			memset(hs_slots, 0, sizeof(hs_slots));
 			hs_slots[0].connected = hs_slots[0].a2dp = 1;
@@ -115,7 +115,7 @@ static void hs_read(void) {
 	if (now_ms() - anc_set_at < 2000 && hs_anc >= 1 && anc >= 0) anc = hs_anc;
 	hs_vol = vol, hs_batt = batt, hs_batt_chg = batt >= 0 && chg > 0 ? 1 : 0, hs_calls = calls, hs_kind = kind, hs_anc = anc;
 }
-/* connected for calls now, by the files themselves (rossini.h): for a process that isn't the app (radio.c's guard, a
+/* connected for calls now, by the files themselves (cyberslate.h): for a process that isn't the app (radio.c's guard, a
  * child of the watcher: no events reach it, and bt_state() is never known there) */
 int headset_calls_now(void) {
 	char b[256], pb[64];
@@ -152,7 +152,7 @@ void headset_anc_set(int mode) {
 		if (write(fd, s, (size_t)n) < 0) {}
 		close(fd);
 	}
-	logm("headset: anc %d%s", mode, fd < 0 ? " (rossini-hfp isn't listening)" : "");
+	logm("headset: anc %d%s", mode, fd < 0 ? " (cyberslate-hfp isn't listening)" : "");
 }
 static void hs_step_slot(int slot_idx, int dir) {
 	hs_read();
@@ -187,7 +187,7 @@ static void hs_step_slot(int slot_idx, int dir) {
 		if (write(fd, s, (size_t)n) < 0) {}
 		close(fd);
 	}
-	logm("headset: volume %d of 127%s", v, fd < 0 ? " (rossini-hfp isn't listening)" : "");
+	logm("headset: volume %d of 127%s", v, fd < 0 ? " (cyberslate-hfp isn't listening)" : "");
 }
 void headset_volume_step(int dir) {
 	hs_read();
@@ -354,7 +354,7 @@ static int row_tap(int k) {
 }
 const StatusHead headset_row = {row_shown, row_height, row_draw, row_tap, headset_look};
 
-/* ---- the watcher's child: rossini-hfp's log, as it grows ------------------------------------------------------- */
+/* ---- the watcher's child: cyberslate-hfp's log, as it grows ------------------------------------------------------- */
 void headset_watch_main(void (*tell)(const char *what, int value)) {
 #ifdef __linux__
 	if (btd_active()) {

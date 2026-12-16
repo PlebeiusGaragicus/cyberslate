@@ -1,5 +1,5 @@
 #!/bin/sh
-# vibecode.sh — the agent's side of Vibe code (rossini/src/apps/app_vibecode.c): tickets filed on the CyberSlate about
+# vibecode.sh — the agent's side of Vibe code (cyberslate/src/apps/app_vibecode.c): tickets filed on the CyberSlate about
 # what should change. A ticket is referenced by #N or its file's T-ID.
 #
 # `sync` copies every ticket into vibecode/ (not in git) and writes `seen: DATE` into new tickets on the Kindle
@@ -17,13 +17,13 @@
 #   tools/vibecode.sh ignore N        mark it ignored, the same way (marked not to work on)
 #   tools/vibecode.sh logs N [MIN]    (the Kindle) every log line (logs/*.txt) from MIN minutes (15) before it to 2 after
 #
-# Files: /mnt/us/rossini/vibecode/T-YYYYMMDD-HHMMSS.txt (+ .png) on the Kindle, the same names in vibecode/ here
+# Files: /mnt/us/cyberslate/vibecode/T-YYYYMMDD-HHMMSS.txt (+ .png) on the Kindle, the same names in vibecode/ here
 # (VIBE_LOCAL), plus .synced (the last sync's time) and .new (what it brought). A ticket gone from the Kindle
 # (deleted on the device) moves to vibecode/deleted/. HOST: VIBE_HOST, default cyberslate.local.
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 HOST=${VIBE_HOST:-cyberslate.local}
-D=/mnt/us/rossini/vibecode
+D=/mnt/us/cyberslate/vibecode
 L=${VIBE_LOCAL:-$ROOT/vibecode}
 k() { "$ROOT/tools/kssh" "$HOST" "$@"; }
 field() { sed -n "s/^$1: //p" "$2" | head -1; }
@@ -146,7 +146,7 @@ logs)
 	from=$(TZ=PST8PDT date -j -r $((t - min * 60)) '+%Y-%m-%d %H:%M:%S')
 	to=$(TZ=PST8PDT date -j -r $((t + 120)) '+%Y-%m-%d %H:%M:%S')
 	echo "logs from $from to $to (ticket $id):"
-	k "cd /mnt/us/rossini/logs && for f in *.txt; do awk -v a='$from' -v b='$to' -v f=\$f '{ s = \$1 \" \" \$2 }
+	k "cd /mnt/us/cyberslate/logs && for f in *.txt; do awk -v a='$from' -v b='$to' -v f=\$f '{ s = \$1 \" \" \$2 }
 		s >= a && s <= b { print f \": \" \$0 }' \$f; done | sort -t: -k2" ;;
 *) sed -n '2,22p' "$0"; exit 2 ;;
 esac

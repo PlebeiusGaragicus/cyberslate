@@ -1,6 +1,6 @@
 #!/bin/sh
-# tests/fake-mic.sh — a stand-in for rossini-mic on the Mac: for the guide's pictures (tools/guide.py,
-# ROSSINI_MIC_CMD=$ROOT/tests/fake-mic.sh with KAPPS_HEADSET set) of a voice memo and of dictation while they listen.
+# tests/fake-mic.sh — a stand-in for cyberslate-mic on the Mac: for the guide's pictures (tools/guide.py,
+# CYBERSLATE_MIC_CMD=$ROOT/tests/fake-mic.sh with CYBERSLATE_HEADSET set) of a voice memo and of dictation while they listen.
 # `record OUT.wav|@FD [MAX_S]` as the real one: `rec`, then with MIC_WAVE the same `wave` line again and again (one
 # voice, so the picture is the same every run), until `stop` (or EOF); then OUT a second of silence and `done 1.0`.
 [ "$1" = record ] || { echo "usage: fake-mic.sh record OUT.wav|@FD [MAX_S]" >&2; exit 2; }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""btd-test.py — host tests for rossini-btd (BlueKitchen BTstack daemon).
+"""btd-test.py — host tests for cyberslate-btd (BlueKitchen BTstack daemon).
 
-Drives rossini-btd-host against a mock H4 HCI controller UNIX socket so we verify:
+Drives cyberslate-btd-host against a mock H4 HCI controller UNIX socket so we verify:
   - HCI bring-up to WORKING (Reset, Read BD_ADDR, Buffer Size, Features, SSP, Name/CoD)
   - Control socket CLI & subscribe events (ping, status, dump, on, off, pin, swap, route)
   - State persistence across restarts (pinned slots #1/#2, default route)
@@ -25,12 +25,12 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if len(sys.argv) > 1:
-    ROSSINI_HOST = os.path.abspath(sys.argv[1])
-    BDIR = os.path.dirname(ROSSINI_HOST)
+    CYBERSLATE_HOST = os.path.abspath(sys.argv[1])
+    BDIR = os.path.dirname(CYBERSLATE_HOST)
 else:
-    BDIR = os.environ.get("BUILD_DIR") or os.path.join(os.path.dirname(ROOT), ".build", "rossini")
-    ROSSINI_HOST = os.path.join(BDIR, "rossini-host")
-BTD = os.path.join(BDIR, "rossini-btd-host")
+    BDIR = os.environ.get("BUILD_DIR") or os.path.join(os.path.dirname(ROOT), ".build", "cyberslate")
+    CYBERSLATE_HOST = os.path.join(BDIR, "cyberslate-host")
+BTD = os.path.join(BDIR, "cyberslate-btd-host")
 
 
 class MockHciController:
@@ -220,7 +220,7 @@ def stop_btd(proc):
 
 def main():
     if not os.path.exists(BTD):
-        print(f"missing {BTD}; run build-rossini.sh --host first", file=sys.stderr)
+        print(f"missing {BTD}; run build.sh --host first", file=sys.stderr)
         sys.exit(1)
 
     passed = 0
@@ -422,8 +422,8 @@ def main():
             assert btd_cmd(sock, "ble", "disconnect") == "ok ble disconnected"
             ok("BLE scan + Bitchat UUID advertising event bridge")
 
-            # 11. Live rossini-host <-> rossini-btd-host Settings > Bluetooth UI integration
-            if os.path.exists(ROSSINI_HOST):
+            # 11. Live cyberslate-host <-> cyberslate-btd-host Settings > Bluetooth UI integration
+            if os.path.exists(CYBERSLATE_HOST):
                 sys.path.insert(0, os.path.join(ROOT, "tests"))
                 import drive
 
@@ -431,22 +431,22 @@ def main():
                 home = os.path.join(ui_dir, "home")
                 shutil.copytree(os.path.join(ROOT, "tools/shots-seed"), home)
                 os.makedirs(os.path.join(home, "logs"), exist_ok=True)
-                log_ui = os.path.join(home, "logs/kapps.txt")
+                log_ui = os.path.join(home, "logs/cyberslate.txt")
                 touch_fifo = os.path.join(ui_dir, "touch.ev")
                 os.mkfifo(touch_fifo)
                 env_ui = dict(
                     os.environ,
-                    KAPPS_HOME=home,
-                    KAPPS_DIR=drive.kapps_dir(ROOT),
-                    ROSSINI_SECRETS=os.path.join(ui_dir, "sec"),
-                    KAPPS_STORAGE_TEST="1",
-                    KAPPS_LOG=log_ui,
-                    KAPPS_SCREEN="1072x1448@300",
-                    ROSSINI_EVDEV="1",
-                    ROSSINI_TOUCH=touch_fifo,
-                    ROSSINI_BTD_SOCK=sock,
+                    CYBERSLATE_HOME=home,
+                    CYBERSLATE_DIR=drive.cs_dir(ROOT),
+                    CYBERSLATE_SECRETS=os.path.join(ui_dir, "sec"),
+                    CYBERSLATE_STORAGE_TEST="1",
+                    CYBERSLATE_LOG=log_ui,
+                    CYBERSLATE_SCREEN="1072x1448@300",
+                    CYBERSLATE_EVDEV="1",
+                    CYBERSLATE_TOUCH=touch_fifo,
+                    CYBERSLATE_BTD_SOCK=sock,
                 )
-                ap = subprocess.Popen([ROSSINI_HOST, "bluetooth"], env=env_ui,
+                ap = subprocess.Popen([CYBERSLATE_HOST, "bluetooth"], env=env_ui,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 tfd = os.open(touch_fifo, os.O_WRONLY)
 
@@ -478,7 +478,7 @@ def main():
                     wait_for(lambda: "L 2 - 0 0 0 -1 -1 0 - -" in btd_cmd(sock, "dump"), timeout=3.0)
                     ev_tap(120, 358, wait_s=0.4)
                     wait_for(lambda: "L 1 - 0 0 0 -1 -1 0 B8:84:11:08:47:8A -" in btd_cmd(sock, "dump"), timeout=3.0)
-                    ok("live rossini-host Settings > Bluetooth toggle + slot pin")
+                    ok("live cyberslate-host Settings > Bluetooth toggle + slot pin")
                 finally:
                     os.close(tfd)
                     ap.terminate()
@@ -492,7 +492,7 @@ def main():
             proc = None
 
             # 12. Live Python SDK dual-headset primitives (app.headsets(), speak/play/tone to=, record slot=)
-            if os.path.exists(ROSSINI_HOST):
+            if os.path.exists(CYBERSLATE_HOST):
                 sys.path.insert(0, os.path.join(ROOT, "tests"))
                 import drive
 
@@ -547,7 +547,7 @@ def main():
                 shutil.copytree(os.path.join(ROOT, "tools/shots-seed"), home)
                 os.makedirs(os.path.join(home, "logs"), exist_ok=True)
                 os.makedirs(kdir, exist_ok=True)
-                real_kdir = drive.kapps_dir(ROOT)
+                real_kdir = drive.cs_dir(ROOT)
                 for sub in os.listdir(real_kdir):
                     if sub != "vibe":
                         os.symlink(os.path.join(real_kdir, sub), os.path.join(kdir, sub))
@@ -599,28 +599,28 @@ def main():
                 tfd2 = os.open(touch_fifo, os.O_RDWR)
                 env_sdk = dict(
                     os.environ,
-                    KAPPS_HOME=home,
-                    KAPPS_DIR=kdir,
-                    ROSSINI_SECRETS=os.path.join(sdk_dir, "sec"),
-                    KAPPS_STORAGE_TEST="1",
-                    KAPPS_LOG=os.path.join(home, "logs/kapps.txt"),
-                    KAPPS_SCREEN="1072x1448@300",
-                    ROSSINI_EVDEV="1",
-                    ROSSINI_TOUCH=touch_fifo,
-                    ROSSINI_BTD_SOCK=fake_sock,
-                    ROSSINI_TTS_CMD=ftts,
-                    ROSSINI_PLAY_CMD=fplay,
-                    ROSSINI_TONE_CMD=ftone,
-                    ROSSINI_MIC_CMD=fmic,
+                    CYBERSLATE_HOME=home,
+                    CYBERSLATE_DIR=kdir,
+                    CYBERSLATE_SECRETS=os.path.join(sdk_dir, "sec"),
+                    CYBERSLATE_STORAGE_TEST="1",
+                    CYBERSLATE_LOG=os.path.join(home, "logs/cyberslate.txt"),
+                    CYBERSLATE_SCREEN="1072x1448@300",
+                    CYBERSLATE_EVDEV="1",
+                    CYBERSLATE_TOUCH=touch_fifo,
+                    CYBERSLATE_BTD_SOCK=fake_sock,
+                    CYBERSLATE_TTS_CMD=ftts,
+                    CYBERSLATE_PLAY_CMD=fplay,
+                    CYBERSLATE_TONE_CMD=ftone,
+                    CYBERSLATE_MIC_CMD=fmic,
                 )
-                ap2 = subprocess.Popen([ROSSINI_HOST, "dualsdk"], env=env_sdk,
+                ap2 = subprocess.Popen([CYBERSLATE_HOST, "dualsdk"], env=env_sdk,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 try:
                     hs_path = os.path.join(ddir, "headsets.json")
                     try:
                         wait_for(lambda: os.path.exists(hs_path) and os.path.exists(mic_log), timeout=6.0)
                     except AssertionError:
-                        kl = open(os.path.join(home, "logs/kapps.txt"), errors="replace").read() if os.path.exists(os.path.join(home, "logs/kapps.txt")) else ""
+                        kl = open(os.path.join(home, "logs/cyberslate.txt"), errors="replace").read() if os.path.exists(os.path.join(home, "logs/cyberslate.txt")) else ""
                         pl = open(os.path.join(home, "logs/pyapp-dualsdk.txt"), errors="replace").read() if os.path.exists(os.path.join(home, "logs/pyapp-dualsdk.txt")) else ""
                         raise AssertionError(f"sdk timeout: hs={os.path.exists(hs_path)} tts={os.path.exists(tts_log)} play={os.path.exists(play_log)} tone={os.path.exists(tone_log)} mic={os.path.exists(mic_log)}\nkapps:\n{kl[-800:]}\npyapp:\n{pl[-800:]}")
                     time.sleep(0.2)

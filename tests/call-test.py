@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
 tests/call-test.py — the voice call for a Python app (call.c, pyapp.c's `call`, slate's app.call) on the Mac by taps,
-from Debate's call modes (`debate:calls`), rossini-butler stood in for (it logs its arguments, its prompt file and every line it is sent):
+from Debate's call modes (`debate:calls`), cyberslate-butler stood in for (it logs its arguments, its prompt file and every line it is sent):
   a mode's card starts a call on the Studio's default model with the mode's instructions and its stage direction (`open`, not shown);
   the call's lines reach the screen and the session's file; Hint sends a typed turn (`say (Hint)`);
   the speed (the Agent's, its ▾ in the header) changed in the call; ‹ End ends the call (`end`), ‹ then goes back and the app's process doesn't linger;
   Teach Socrates has the aporia tool: the gap it names shows in a band, and To the Academy hands it to the Academy.
-Usage: python3 -I tests/call-test.py [BUILD_DIR/rossini-host] [SHOTS_DIR]
+Usage: python3 -I tests/call-test.py [BUILD_DIR/cyberslate-host] [SHOTS_DIR]
 """
 import glob, json, os, shutil, sys, tempfile, time
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
@@ -52,8 +52,8 @@ with open(f"{tmp}/butler", "w") as f: f.write('#!/bin/sh\nexec python3 -I "%s/bu
 os.chmod(f"{tmp}/butler", 0o755)
 def bl(): return open(f"{tmp}/butler.log").read() if os.path.exists(f"{tmp}/butler.log") else ""
 
-s = drive.Slate("debate:calls", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_CALL_CMD": f"{tmp}/butler", "KAPPS_WIFI_IF": "lo0",
-                                          "KAPPS_FAKE_IP": "10.0.0.5"})
+s = drive.Slate("debate:calls", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_CALL_CMD": f"{tmp}/butler", "CYBERSLATE_WIFI_IF": "lo0",
+                                          "CYBERSLATE_FAKE_IP": "10.0.0.5"})
 def shot(name):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{name}.png")
 s.tap(379, 577, 3.0)                      # Job interview (the call modes' third card, `debate:calls`)

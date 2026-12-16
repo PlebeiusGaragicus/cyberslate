@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# a stand-in for rossini-tts (the Reader's tests on the Mac): its protocol, no sound. Every line it gets goes to FAKE_TTS_LOG.
+# a stand-in for cyberslate-tts (the Reader's tests on the Mac): its protocol, no sound. Every line it gets goes to FAKE_TTS_LOG.
 import sys, os, threading, time, queue
 log = open(os.environ.get("FAKE_TTS_LOG", "/dev/null"), "a", buffering=1)
 lock = threading.Lock()

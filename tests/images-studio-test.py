@@ -12,7 +12,7 @@ tests/images-studio-test.py — End-to-end tap + network test of CyberSlate's Im
   8. ★ Favorites hero button queries /studio/assets?starred=1
   9. Sketch Pad pins + Loose/Medium toggle uploads /studio/sketches and queues Medium ControlNet batch
 
-Usage: python3 -I tests/images-studio-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/images-studio-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server
 import json
@@ -284,7 +284,7 @@ os.makedirs(f"{sec}/grants", mode=0o700, exist_ok=True)
 open(f"{sec}/photos.env", "w").write(f"PHOTOS_URL={URL}\nPHOTOS_KEY={KEY}\n")
 open(f"{sec}/grants/photos", "w").write("keys=photos.env:PHOTOS_KEY\nhost=127.0.0.1\n")
 
-s = Slate("photos", host=host, seed=seed, env={"KAPPS_FAKE_IP": "192.168.1.9", "ROSSINI_SECRETS": sec}, wait=2.5)
+s = Slate("photos", host=host, seed=seed, env={"CYBERSLATE_FAKE_IP": "192.168.1.9", "CYBERSLATE_SECRETS": sec}, wait=2.5)
 time.sleep(1.0)
 
 # 1. Agent-style Home fetches capabilities, batches & recent images mosaic.

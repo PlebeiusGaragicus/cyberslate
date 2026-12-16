@@ -24,17 +24,17 @@ def main(a):
     app_id = st["id"]
     T = tempfile.mkdtemp(prefix="vibereplay-")
     KD = f"{T}/kd"
-    import drive as _dr; _dr.make_kapps_dir(KD, ROOT, skip=("vibe", "bin"))
+    import drive as _dr; _dr.make_cs_dir(KD, ROOT, skip=("vibe", "bin"))
     shutil.copytree(f"{ROOT}/vibe", f"{KD}/vibe", ignore=shutil.ignore_patterns("__pycache__"))
-    env = {"KAPPS_DIR": KD, "ROSSINI_LLM_STREAM_CMD": f"{ROOT}/tests/replay_coder.py", "REPLAY_BUILD": build,
-           "REPLAY_SPEED": speed, "VIBE_WIFI_WAIT": "0", "KAPPS_WIFI_IF": "lo0",   # (online: lo0 has an address)
+    env = {"CYBERSLATE_DIR": KD, "CYBERSLATE_LLM_STREAM_CMD": f"{ROOT}/tests/replay_coder.py", "REPLAY_BUILD": build,
+           "REPLAY_SPEED": speed, "VIBE_WIFI_WAIT": "0", "CYBERSLATE_WIFI_IF": "lo0",   # (online: lo0 has an address)
            "SHOT_NOW": "%d@%d" % (st["started"] - 20, time.time() + 1)}   # (the day it was made, a clock that runs: its quote, its minutes)
     os.makedirs(out, exist_ok=True)
     for f in os.listdir(out):
         if f.endswith(".png") or f in ("frames.tsv", "reel.mp4"): os.remove(f"{out}/{f}")
 
     s = Slate("apps", host=host, env=env, wait=2.5, world=True)
-    home = s.env.get("KAPPS_HOME", s.home)
+    home = s.env.get("CYBERSLATE_HOME", s.home)
     os.makedirs(f"{home}/cache", exist_ok=True)
     with open(f"{home}/cache/models.txt", "w") as f:   # (the model's name as the Kindle showed it)
         f.write("default\t%s\t524288\tnone,low,medium,high\tmedium\n" % st.get("model_name", "default"))

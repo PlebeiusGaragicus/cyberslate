@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """
 tests/cover-test.py — Utilities › Cover (cover.c) on the Mac by real taps and the power watcher's lines:
-the choice saved (startup.conf cover=on|off) and the magnet sensor's switch written (ROSSINI_HALL: a file here, not
+the choice saved (startup.conf cover=on|off) and the magnet sensor's switch written (CYBERSLATE_HALL: a file here, not
 /sys); then in Apps mode with the slide lock, a wake by the cover (`wakesrc 6`) with Cover opens the lock at once,
-with No cover goes back to sleep at once (ROSSINI_PAUSE_SLEEP_CMD: a file here, not powerd), and a wake by the power
-button (`wakesrc 1`) keeps the lock either way, and so does a cover's number out of hibernation (No cover). Usage: python3 -I tests/cover-test.py [BUILD_DIR/rossini-host]
+with No cover goes back to sleep at once (CYBERSLATE_PAUSE_SLEEP_CMD: a file here, not powerd), and a wake by the power
+button (`wakesrc 1`) keeps the lock either way, and so does a cover's number out of hibernation (No cover). Usage: python3 -I tests/cover-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, shutil, subprocess, sys, tempfile, time
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 tmp = tempfile.mkdtemp(); home = f"{tmp}/home"
 shutil.copytree(f"{root}/tools/shots-seed", home)
 os.makedirs(f"{home}/logs", exist_ok=True)
-log, hall, slept = f"{home}/logs/kapps.txt", f"{tmp}/hall_enable", f"{tmp}/slept"
+log, hall, slept = f"{home}/logs/cyberslate.txt", f"{tmp}/hall_enable", f"{tmp}/slept"
 open(hall, "w").write("1\n")
-env = dict(os.environ, KAPPS_HOME=home, KAPPS_DIR=__import__("drive").kapps_dir(root), ROSSINI_SECRETS=f"{tmp}/sec", KAPPS_STORAGE_TEST="1",
-           KAPPS_LOG=log, KAPPS_SCREEN="1072x1448@300", ROSSINI_HALL=hall, ROSSINI_PAUSE_SLEEP_CMD=f"echo pressed >> {slept}")
+env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_SECRETS=f"{tmp}/sec", CYBERSLATE_STORAGE_TEST="1",
+           CYBERSLATE_LOG=log, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_HALL=hall, CYBERSLATE_PAUSE_SLEEP_CMD=f"echo pressed >> {slept}")
 def conf(): f = f"{home}/config/startup.conf"; return open(f).read() if os.path.exists(f) else ""
 def logged(s): return s in open(log).read() if os.path.exists(log) else False
 def nslept(): return open(slept).read().count("pressed") if os.path.exists(slept) else 0
@@ -27,7 +27,7 @@ runs = [0]
 def run(app, extra=None):
     runs[0] += 1; fifo = f"{tmp}/in-{runs[0]}"
     os.mkfifo(fifo)
-    p = subprocess.Popen([host, app], env=dict(env, KAPPS_INPUT=fifo, **(extra or {})),
+    p = subprocess.Popen([host, app], env=dict(env, CYBERSLATE_INPUT=fifo, **(extra or {})),
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return p, open(fifo, "w")
 cs = [99990000000]
@@ -80,12 +80,12 @@ line(out, "power 0 0 0 0", 1.0)
 check("No cover, a wake by the power button: awake, locked", nslept() == n0 + 1
       and open(log).read().count("lock: unlocked") == 1)
 line(out, "power 1 0 0 0", 0.6)
-open("/tmp/rossini-hibernated", "w").close()   # (sleepscreen.c's mark: this sleep went to disk)
+open("/tmp/cyberslate/hibernated", "w").close()   # (sleepscreen.c's mark: this sleep went to disk)
 line(out, "wakesrc 6 0 0 0", 0.1)
 line(out, "power 0 0 0 0", 1.0)
 check("No cover, a cover's number out of hibernation: awake, locked (taken as the power button)", nslept() == n0 + 1
       and logged("out of hibernation, and No cover: taken as the power button")
-      and not os.path.exists("/tmp/rossini-hibernated"))
+      and not os.path.exists("/tmp/cyberslate/hibernated"))
 p.terminate(); p.wait()
 print(open(log).read()[-2500:]) if not all(ok) else None
 shutil.rmtree(tmp) if all(ok) else print("kept", tmp)

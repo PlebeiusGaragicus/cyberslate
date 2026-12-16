@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 #include "cfg.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 typedef struct { const char *id, *name; int grp; } Cat;
 static const char *const GROUPS[] = {"Computer science", "Economics", "Electrical engineering and systems science",
@@ -132,12 +132,12 @@ static int following(const char *id) {
 static void save(void) {
 	char p[700], b[FOLLOW_MAX * 26 + 4] = "", c[700];
 	for (int i = 0; i < nfol; i++) snprintf(b + strlen(b), sizeof(b) - strlen(b), "%s\n", fol[i]);
-	snprintf(c, sizeof(c), "%s/config", kapps_home);
+	snprintf(c, sizeof(c), "%s/config", cs_home);
 	mkdir(c, 0755);
 	fpath(p, sizeof(p));
 	write_file(p, b);
 	for (int k = 0; k < 100; k++) {   /* ("All my topics": another query now) */
-		snprintf(c, sizeof(c), "%s/cache/papers/all.%d.xml", kapps_home, k);
+		snprintf(c, sizeof(c), "%s/cache/papers/all.%d.xml", cs_home, k);
 		if (unlink(c) != 0) break;
 	}
 	papers_topics_rev++;

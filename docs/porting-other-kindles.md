@@ -11,7 +11,7 @@ Reference of verified hardware and firmware differences across Kindle generation
 | Firmware / Kernel | 5.19.6, Linux 4.9.77, glibc 2.20 | 5.18.2.1.1, Linux 4.1.15, glibc 2.20 | Older firmware; `bcmdhd` Wi-Fi driver |
 | Inputs | Touch `pt_mt`, power `bd71828-pwrkey` | Touch `cyttsp5_mt`, power `max77796-key`, page buttons `gpio-keys`, cover `hall_sensor_disp`, `bma2x2`, 2× `max44009_als` | Standard touch/power |
 | Front light | `flIntensity` 0–24 (cool only) | `flIntensity` 0–24 + warmth `currentAmberLevel` 0–24 | `flIntensity` 0–24 |
-| Bluetooth / Audio | ACE BT/BLE (`libace_bt.so`), `btmanagerd` + `rossini-hfp.so` + `rossini_sco.ko` (mSBC/CVSD), `libaudioClient` | Broadcom BSA (`libbsa.so` → `bsa_server`, requires `-rdynamic` for `g_lab126_log_mask`); **no ACE**, no `rossini-bt` / HFP mic stack | No Bluetooth audio stack |
+| Bluetooth / Audio | ACE BT/BLE (`libace_bt.so`), `btmanagerd` + `cyberslate-hfp.so` + `rossini_sco.ko` (mSBC/CVSD), `libaudioClient` | Broadcom BSA (`libbsa.so` → `bsa_server`, requires `-rdynamic` for `g_lab126_log_mask`); **no ACE**, no `cyberslate-bt` / HFP mic stack | No Bluetooth audio stack |
 | Storage / FUSE quirks | `/mnt/us` FUSE (no Unix permissions) | Amazon `fsp` FUSE returns `EACCES` on `access(X_OK)` even for runnable binaries — check `stat` `S_ISREG` + `0111` instead | USB mass storage |
 | Sleep screen | `/var/local/custom_screensavers` | No `/var/local/custom_screensavers` on 5.18 | Custom sleep via Bitchit |
 | Wi-Fi AP mode | MediaTek `wlan0` (`device/hostnet.sh`) | Broadcom `bcmdhd` (reloads driver on stop) | Broadcom `bcmdhd` |

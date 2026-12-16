@@ -45,7 +45,7 @@ static unsigned char *slurp(const char *path) {
 int fonts_load(void) {
 	char p[512];
 	for (int i = 0; i < NFONTS; i++) {
-		snprintf(p, sizeof(p), "%s/fonts/%s", kapps_dir, FONT_FILES[i]);
+		snprintf(p, sizeof(p), "%s/fonts/%s", cs_dir, FONT_FILES[i]);
 		font_data[i] = slurp(p);
 		if (!font_data[i] || !stbtt_InitFont(&font[i], font_data[i], stbtt_GetFontOffsetForIndex(font_data[i], 0))) {
 			if (i == MARKER || i == CYBER || i == CLOCK || i == SCRIPT) {   /* (optional: another face under its name) */
@@ -64,7 +64,7 @@ int fonts_load(void) {
 	}
 	nfb = 0;
 	for (int i = 0; i < NFB; i++) {   /* (optional: missing ones are just not there) */
-		snprintf(p, sizeof(p), "%s/fonts/%s", kapps_dir, FALLBACK_FILES[i]);
+		snprintf(p, sizeof(p), "%s/fonts/%s", cs_dir, FALLBACK_FILES[i]);
 		unsigned char *d = slurp(p);
 		int k = NFONTS + nfb;
 		if (!d || !stbtt_InitFont(&font[k], d, stbtt_GetFontOffsetForIndex(d, 0))) { free(d); continue; }
@@ -197,7 +197,7 @@ static Glyph *glyph(int f, double em, unsigned cp) {
 	return glyph(f, em, cp);
 }
 
-/* Swap CYBER's face to another font file (e.g. cycling rossini/fonts/cyber/): returns 0, or -1 if unreadable (keeping
+/* Swap CYBER's face to another font file (e.g. cycling cyberslate/fonts/cyber/): returns 0, or -1 if unreadable (keeping
  * the current face). Clears the glyph and metric caches so no stale CYBER entries remain. */
 int font_swap(int f, const char *path) {
 	if (f != CYBER) return -1;

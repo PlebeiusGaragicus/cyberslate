@@ -1,12 +1,12 @@
 /*
- * rossini_tts.c — `rossini-tts`: the Reader's voice on the Kindle Basic 2024. Amazon's own on-device
+ * cyberslate_tts.c — `cyberslate-tts`: the Reader's voice on the Kindle Basic 2024. Amazon's own on-device
  * neural engine (libtts_engine.so: IVONA's "NTTS" Joanna, an acoustic model + MelGAN vocoder on TensorFlow Lite 2.10,
  * 24 kHz) driven directly, and the audio played through libaudioClient (audiomgrd → Bluetooth headphones). Nothing of
  * Amazon's TTS daemon or UI is used. On the Basic: ~0.3 s of CPU per second of speech, first audio after ~0.2 s,
  * rate_factor 0.67–4 (CPU cost scales with speech length).
  *
- * It is its own program because the engine and libaudioClient are glibc libraries and bin/rossini is static musl: the
- * Reader (rossini/src/app_reader.c, reader_tts_* hooks; rossini/src/tts.c) starts it with pipes and kills it when
+ * It is its own program because the engine and libaudioClient are glibc libraries and bin/cyberslate is static musl: the
+ * Reader (cyberslate/src/app_reader.c, reader_tts_* hooks; cyberslate/src/tts.c) starts it with pipes and kills it when
  * it closes (it also dies with the Reader: PR_SET_PDEATHSIG, and on EOF on stdin). Lines in, on stdin:
  *   say ID TEXT    queue a sentence (TEXT to the end of the line; plain text, no SSML)
  *   sayx ID VOICE RATE VOL PITCH PAUSE TEXT   the same, "expressive" (the Reader's Expressive mode): VOICE
@@ -49,8 +49,8 @@
  * type 1 a word, 2 a sentence, 4 a phoneme (word 1 its name), 5 the voice; START/END byte offsets in the text, SAMPLE
  * from the start of the chunk tts_streamer_synth returned it with.
  *
- * Build (tools/build-rossini.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -o rossini-tts
- *   rossini_tts.c sonic.o -ldl -lpthread -lm (minimp3 and Sonic from rossini/src/third_party). printf to stdout is not
+ * Build (tools/build.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -o cyberslate-tts
+ *   cyberslate_tts.c sonic.o -ldl -lpthread -lm (minimp3 and Sonic from cyberslate/src/third_party). printf to stdout is not
  *   used at all (a dynamic zig binary must not import the stdout/stderr data symbols on these devices): every line goes
  *   out with write().
  */
@@ -96,7 +96,7 @@ static void *(*e_start)(void *, const char *, float);
 static tts_wave *(*e_synth)(void *, int);
 static int (*e_stop)(void *);
 static void (*e_wavedel)(tts_wave *);
-/* the audio (direct 48 kHz stereo PCM to rossini-btd, with libaudioClient fallback) */
+/* the audio (direct 48 kHz stereo PCM to cyberslate-btd, with libaudioClient fallback) */
 #include "btd_pcm.h"
 
 typedef struct { void *inst, *voice; float rate_set, vol_set; } Voice;

@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
 tests/bt-icon-test.py — the header's Bluetooth rune follows what is connected, at once (status.c's slot),
-on the Mac: rossini-host with btfd's events sent as the radio watcher sends them (`radio 400|401|402`) and the headset's
-as our own stack's watcher does (`headset 1`, KAPPS_HEADSET standing in for its state file).
+on the Mac: cyberslate-host with btfd's events sent as the radio watcher sends them (`radio 400|401|402`) and the headset's
+as our own stack's watcher does (`headset 1`, CYBERSLATE_HEADSET standing in for its state file).
   on → connected → on: the rune's two dots come and go within half a second, nothing else touched (Apps, a Python app);
   a headset our stack has for calls while btfd says "on" (it ended the music's link, its 20-minute power save): the
   dots stay; Bluetooth off: gone.
-Usage: python3 -I tests/bt-icon-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/bt-icon-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Slate, png_rows, SCALE
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 tmp = tempfile.mkdtemp(prefix="bticon-")
 ok = []
 def check(n, g): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n)
@@ -41,7 +41,7 @@ for app in ("apps", "journal"):
     check("… on again: the dots go", differ(slot(s, f"{app}-on2"), on) == 0)
     s.close()
 
-s = Slate("apps", host=host, env={"BT_POLL": f"sh {tmp}/poll.sh", "KAPPS_HEADSET": "60 80 1 6"}, wait=3.0)
+s = Slate("apps", host=host, env={"BT_POLL": f"sh {tmp}/poll.sh", "CYBERSLATE_HEADSET": "60 80 1 6"}, wait=3.0)
 tell(s, "radio 402", 1.5)
 conn = slot(s, "hs-connected")
 tell(s, "radio 401")

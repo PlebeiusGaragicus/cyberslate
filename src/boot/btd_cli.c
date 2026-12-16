@@ -1,8 +1,8 @@
 /*
- * btd_cli.c — Lightweight UNIX socket client for standalone rossini-btd.
+ * btd_cli.c — Lightweight UNIX socket client for standalone cyberslate-btd.
  *
- * When /var/run/rossini-btd.sock (or ROSSINI_BTD_SOCK) is present, CyberSlate talks
- * directly to rossini-btd in <1 ms with zero Amazon btfd/btmanagerd/lipc overhead.
+ * When /var/run/cyberslate/btd.sock (or CYBERSLATE_BTD_SOCK) is present, CyberSlate talks
+ * directly to cyberslate-btd in <1 ms with zero Amazon btfd/btmanagerd/lipc overhead.
  * When the socket is absent, btd_active() returns 0 in a single stat() check and all
  * callers fall back to the legacy stack unchanged.
  */
@@ -16,10 +16,10 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 
 static const char *sock_path(void) {
-	return env_or("ROSSINI_BTD_SOCK", "/var/run/rossini-btd.sock");
+	return env_or("CYBERSLATE_BTD_SOCK", "/var/run/cyberslate/btd.sock");
 }
 
 int btd_active(void) {

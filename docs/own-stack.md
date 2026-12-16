@@ -9,36 +9,36 @@ spec; this page holds what the code can't say: the kernel's behaviour, the contr
 
 | Area | Ours | Over | Instead of Amazon's |
 |---|---|---|---|
-| Screen, touch | `rossini` (`ROSSINI_EVDEV=1`: `xfbink.c`, `evdev_input.c`) | `/dev/fb0` (HWTCON), `/dev/input/event1` (`pt_mt`) | Xorg, awesome, blanket, lab126_gui, the Java framework, KPPMainApp, pillow |
-| Power, light, battery | `rossini-powerd` (`src/helpers/rossini_powerd.c`) | `/dev/input/event0` (`bd71828-pwrkey`), uevents, `/dev/frontlight`, `/sys/class/power_supply/bd71827_bat`, `/sys/class/rtc/rtc0`, `/sys/power/state` | powerd, deviced, systemui |
-| Wi-Fi, DHCP, clock | `rossini-netd` (`rossini_netd.c`), `device/dhcp.sh` | `/dev/wmtWifi`, `wlan0`, the stock `wpa_supplicant` binary's control socket, BusyBox `udhcpc`, `ntpdate` | wifid, cmd, tzd |
-| Bluetooth, audio out, headset mic | `rossini-btd` (`rossini_btd.c`, BTstack 1.8.3) | `/dev/stpbt` (HCI H4), `/dev/rossini_sco` (`rossini_sco.ko`), `/dev/uhid` | btmanagerd, acsbtfd, audiomgrd, broadcastd, ipcservicemanager, playermgr |
-| Boot, the way back, the watchdog | `device/startup.sh` (`/etc/upstart/rossini-startup.conf`) | Upstart's `starting lab126_gui` / `starting framework` | – |
+| Screen, touch | `rossini` (`CYBERSLATE_EVDEV=1`: `xfbink.c`, `evdev_input.c`) | `/dev/fb0` (HWTCON), `/dev/input/event1` (`pt_mt`) | Xorg, awesome, blanket, lab126_gui, the Java framework, KPPMainApp, pillow |
+| Power, light, battery | `cyberslate-powerd` (`src/daemons/cyberslate_powerd.c`) | `/dev/input/event0` (`bd71828-pwrkey`), uevents, `/dev/frontlight`, `/sys/class/power_supply/bd71827_bat`, `/sys/class/rtc/rtc0`, `/sys/power/state` | powerd, deviced, systemui |
+| Wi-Fi, DHCP, clock | `cyberslate-netd` (`cyberslate_netd.c`), `device/dhcp.sh` | `/dev/wmtWifi`, `wlan0`, the stock `wpa_supplicant` binary's control socket, BusyBox `udhcpc`, `ntpdate` | wifid, cmd, tzd |
+| Bluetooth, audio out, headset mic | `cyberslate-btd` (`cyberslate_btd.c`, BTstack 1.8.3) | `/dev/stpbt` (HCI H4), `/dev/rossini_sco` (`rossini_sco.ko`), `/dev/uhid` | btmanagerd, acsbtfd, audiomgrd, broadcastd, ipcservicemanager, playermgr |
+| Boot, the way back, the watchdog | `device/startup.sh` (`/etc/upstart/cyberslate-startup.conf`) | Upstart's `starting lab126_gui` / `starting framework` | – |
 
-Each daemon is one static musl binary with a line-oriented UNIX socket (`/var/run/rossini-{powerd,netd,btd}.sock`,
-mode 0660; `BINARY --cmd …` is a one-shot client) and a log under `/mnt/us/rossini/logs/` (`rossini-powerd.txt`,
+Each daemon is one static musl binary with a line-oriented UNIX socket (`/var/run/cyberslate/{powerd,netd,btd}.sock`,
+mode 0660; `BINARY --cmd …` is a one-shot client) and a log under `/mnt/us/cyberslate/logs/` (`cyberslate-powerd.txt`,
 `netd.txt`, `btd.txt`). The app talks to a daemon when its socket exists (`powerd_cli.c`, `netd_cli.c`, `btd_cli.c`) and
 to Amazon's over lipc otherwise. `config/netd-legacy` and `config/btd-legacy` keep Amazon's Wi-Fi or Bluetooth daemons.
 
 Still Amazon's while ours runs: `wmt_service` (loads the MT6631's firmware), `tizen-mtp` + `volumd` (USB: books by
 drag and drop, and the `KINDLE` file below), `udevd`, `lipc-daemon`, `dbus`, `syslog-ng`, `crond` (`tinyrot` and
-`loginfo` every 15 min), `session-keeper`, `mdpd`, `tee-supplicant`, and `libtts_engine.so` inside `rossini-tts`.
+`loginfo` every 15 min), `session-keeper`, `mdpd`, `tee-supplicant`, and `libtts_engine.so` inside `cyberslate-tts`.
 
 ## The way back (the contract every change keeps)
 
-- **Boot once.** The Upstart hook writes `/var/local/rossini/boot-arming` before it holds Amazon back; `rossini`
+- **Boot once.** The Upstart hook writes `/var/local/cyberslate/boot-arming` before it holds Amazon back; `rossini`
   removes it only after a drawn frame *and* a real touch or key. A boot that finds it (and no
-  `/tmp/rossini-startup-armed` from the same boot) removes it and stands aside: Amazon's UI, nothing of ours. So a
+  `/tmp/cyberslate/startup-armed` from the same boot) removes it and stands aside: Amazon's UI, nothing of ours. So a
   ~40 s power-button hold on a slate that doesn't answer leads to Amazon's UI.
-- **Asked for before anything is held back:** `/tmp/rossini-kindle-chosen`, `/mnt/us/rossini/KINDLE` (a file made
+- **Asked for before anything is held back:** `/tmp/cyberslate/kindle-chosen`, `/mnt/us/cyberslate/KINDLE` (a file made
   over USB from any computer), `/mnt/us/emergency.sh` (the jailbreak's), missing binaries.
 - **The guard** (`startup.sh guard`, every 15 s while awake): starts a daemon that died, opens the app again if it
   died (more than 3 times in a row: Amazon's UI), and starts Amazon's UI when the app's heartbeat
-  (`/tmp/rossini-heartbeat`) stands still for 180 s. It stands back only while a deploy's stage
-  (`/mnt/us/rossini/.deploy`) changed in the last 10 minutes.
+  (`/tmp/cyberslate/heartbeat`) stands still for 180 s. It stands back only while a deploy's stage
+  (`/mnt/us/cyberslate/.deploy`) changed in the last 10 minutes.
 - **Settings › Kindle** shows `rossini splash "Booting…"` (with live boot-console steps) and starts
   Amazon's stack on demand (`startup.sh kindle`); swiping up triggers `startup.sh reclaim` directly from `launch.sh`
-  (guarded by `/tmp/rossini-reclaim.lock`, streaming live steps on `rossini splash "Loading CyberSlate…"` with no
+  (guarded by `/tmp/cyberslate/reclaim.lock`, streaming live steps on `rossini splash "Loading CyberSlate…"` with no
   intermediate X11 window) to tear Amazon's stack back down. Automated fallback never invokes `rossini splash`.
 - The hook must return at once (Upstart waits for it): no loop, no sleep, no network.
 - Amazon's own crash counters must not be fed: `lab126_gui.conf` gives up after 3 restarts or 2 reboots ("contact
@@ -46,7 +46,7 @@ drag and drop, and the `KINDLE` file below), `udevd`, `lipc-daemon`, `dbus`, `sy
   run shorter than 300 s (`/tmp/kppmainapp_started`): remove that file before stopping `lab126_gui`.
 - The PMIC's long press (`PWRON_LONGPRESS`, ~20–40 s) resets the hardware whatever Linux does.
 
-## Power (`rossini-powerd`)
+## Power (`cyberslate-powerd`)
 
 - States `active → screenSaver → readyToSuspend → suspended`, told to subscribers as `sleep`, `readyToSuspend`,
   `suspending mem`, `resumed N`, `wake WHY`, `rtc_wake`, `charger_wake`. 10 s in screenSaver, then 4 s of
@@ -66,18 +66,18 @@ drag and drop, and the `KINDLE` file below), `udevd`, `lipc-daemon`, `dbus`, `sy
 - **No hibernation.** Amazon's powerd suspends to RAM, wakes itself after an hour and hibernates (`/usr/sbin/snapshot`,
   Falcon, partitions p6/p7). Ours stays in RAM suspend. What that costs: `docs/plan-our-side-only.md` in the lab repo.
 
-## Wi-Fi (`rossini-netd`)
+## Wi-Fi (`cyberslate-netd`)
 
 - `/dev/wmtWifi` takes `"1"` (station), `"0"` (off), `"A"` (access point, for `hostnet.sh`'s hostapd); Bluetooth is
   untouched by it. `wmt_service` must be running first.
-- Networks live in `/var/local/rossini/wpa_supplicant.conf` (0600; wpa_supplicant rewrites it at `SAVE_CONFIG` with
+- Networks live in `/var/local/cyberslate/wpa_supplicant.conf` (0600; wpa_supplicant rewrites it at `SAVE_CONFIG` with
   its own umask, so netd starts it with 077). `netd-migrate.sh` fills it once from Amazon's wifid.
 - A passphrase goes to wpa_supplicant as typed between quotes: it reads from the first quote to the last, with no
   escapes. An SSID goes hex-encoded. A 64-hex key goes unquoted.
 - `dump` never carries a key. Radio modes (`config/radio.conf`) are enforced in the daemon: Boondocking and No
   emissions refuse `on`, `join`, `ensure`.
 
-## Bluetooth (`rossini-btd`)
+## Bluetooth (`cyberslate-btd`)
 
 - `open("/dev/stpbt")` powers the MT6631's Bluetooth on and `close()` powers it off; no ioctl. It carries whole H4
   packets. Before `HCI_Reset` the chip wants its address (`0xFC1A`, from `/proc/idme/bt_mac_addr`) and radio table
@@ -88,9 +88,9 @@ drag and drop, and the `KINDLE` file below), `udevd`, `lipc-daemon`, `dbus`, `sy
   (`pair_allowed`); an incoming link is taken only from that address or a device in the paired list
   (`incoming_filter`); a keyboard's reports reach `/dev/uhid` only from a paired keyboard. Nothing is confirmed
   automatically outside that window. A headset that lost its key is paired again from Settings › Bluetooth.
-- Keys: `/var/local/rossini/btstack.tlv` (0600); the list, the slots and the route: `bt-devices.conf`. Bluedroid's
+- Keys: `/var/local/cyberslate/btstack.tlv` (0600); the list, the slots and the route: `bt-devices.conf`. Bluedroid's
   keys (`/var/local/zbluetooth/bt_config.conf`) are imported once, byte-reversed (Bluedroid stores them MSB first).
-- Audio in: `/var/tmp/rossini-a2dp.pcm` (framed PCM from `rossini-play`, `-tts`, `-noise`, `-tone`; `btd_pcm.h`), one
+- Audio in: `/var/run/cyberslate/a2dp.pcm` (framed PCM from `cyberslate-play`, `-tts`, `-noise`, `-tone`; `btd_pcm.h`), one
   SBC encoder per headset. The mic is one eSCO link at a time over `/dev/rossini_sco`; the MT6631 wants the voice
   setting `0x0063` for mSBC (rewritten in `btd_stpbt.c`).
 - `/etc/upstart/acsbtfd.conf`'s `post-stop` calls `lipc-set-prop com.lab126.powerd preventScreenSaver 0`, so `startup.sh`

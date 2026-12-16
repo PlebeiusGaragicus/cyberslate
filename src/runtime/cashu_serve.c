@@ -5,7 +5,7 @@
  *
  * Runs as a child while the Cashu Receive screen is open on the Kindle's own Wi-Fi (`hostnet.sh local`).
  * HTTP parsing runs as `nobody` (`httpd_loop_privsep`); ONLY the validated body (<= 64 KB) crosses the
- * privsep pipe to the parent, which hands it straight to `rossini-vault` via stdin/stdout pipe with
+ * privsep pipe to the parent, which hands it straight to `cyberslate-vault` via stdin/stdout pipe with
  * `"role":"receive", "cmd":"accept"` — never writing plaintext payment bodies to `/tmp`.
  */
 #define _GNU_SOURCE
@@ -23,7 +23,7 @@
 #include "httpd.h"
 #include "jail.h"
 #include "json.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define MAX_BODY 65536
 
@@ -42,7 +42,7 @@ static void say(const char *fmt, ...) {
 }
 
 static int find_vault(char *out, size_t n) {
-	const char *env = getenv("ROSSINI_VAULT_BIN");
+	const char *env = getenv("CYBERSLATE_VAULT_BIN");
 	if (env && !access(env, X_OK)) { snprintf(out, n, "%s", env); return 0; }
 #ifndef __linux__
 	if (self_exe[0]) {
@@ -51,35 +51,35 @@ static int find_vault(char *out, size_t n) {
 		char *sl = strrchr(dir, '/');
 		if (sl) {
 			*sl = 0;
-			snprintf(out, n, "%s/rossini-vault-host", dir);
+			snprintf(out, n, "%s/cyberslate-vault-host", dir);
 			if (!access(out, X_OK)) return 0;
-			snprintf(out, n, "%s/../cashu/rossini-vault-host", dir);
+			snprintf(out, n, "%s/../cashu/cyberslate-vault-host", dir);
 			if (!access(out, X_OK)) return 0;
 		}
 	}
 	const char *try[] = {
-		".build/cashu/rossini-vault-host",
-		"../.build/cashu/rossini-vault-host",
-		"../../.build/cashu/rossini-vault-host",
+		".build/cashu/cyberslate-vault-host",
+		"../.build/cashu/cyberslate-vault-host",
+		"../../.build/cashu/cyberslate-vault-host",
 	};
 	for (size_t i = 0; i < sizeof(try) / sizeof(try[0]); i++)
 		if (!access(try[i], X_OK)) { snprintf(out, n, "%s", try[i]); return 0; }
 #endif
-	snprintf(out, n, "%s/bin/rossini-vault", env_or("KAPPS_DIR", kapps_dir));
+	snprintf(out, n, "%s/bin/cyberslate-vault", env_or("CYBERSLATE_DIR", cs_dir));
 	if (!access(out, X_OK)) return 0;
 	return -1;
 }
 
 /* Parent side of httpd_loop_privsep: route validated body through the single persistent
- * `rossini-vault` daemon via `pyapp.c` pipe (zero split-brain, zero /tmp files); falls back to
- * a one-shot `rossini-vault` only when invoked standalone without ROSSINI_CASHU_RX_PIPE=1. */
+ * `cyberslate-vault` daemon via `pyapp.c` pipe (zero split-brain, zero /tmp files); falls back to
+ * a one-shot `cyberslate-vault` only when invoked standalone without CYBERSLATE_CASHU_RX_PIPE=1. */
 static size_t priv_accept(char *body, size_t n, char *out, size_t on) {
 	out[0] = 0;
 	if (!n || n > MAX_BODY) {
 		snprintf(out, on, "{\"ok\":false,\"error\":\"payment body empty or too large\"}");
 		return strlen(out);
 	}
-	const char *pipe_mode = getenv("ROSSINI_CASHU_RX_PIPE");
+	const char *pipe_mode = getenv("CYBERSLATE_CASHU_RX_PIPE");
 	if (pipe_mode && pipe_mode[0] == '1') {
 		char *msg = NULL;
 		size_t ml = 0, mc = 0;
@@ -121,8 +121,8 @@ static size_t priv_accept(char *body, size_t n, char *out, size_t on) {
 		snprintf(out, on, "{\"ok\":false,\"error\":\"vault binary not found\"}");
 		return strlen(out);
 	}
-	int mock = getenv("KAPPS_PREVIEW") != NULL || (getenv("ROSSINI_VAULT_MOCK") && getenv("ROSSINI_VAULT_MOCK")[0] == '1');
-	const char *env_dir = getenv("ROSSINI_VAULT_DIR");
+	int mock = getenv("CYBERSLATE_PREVIEW") != NULL || (getenv("CYBERSLATE_VAULT_MOCK") && getenv("CYBERSLATE_VAULT_MOCK")[0] == '1');
+	const char *env_dir = getenv("CYBERSLATE_VAULT_DIR");
 	const char *dir = (env_dir && env_dir[0]) ? env_dir
 	                : (!access("/var/base-local", W_OK) ? "/var/base-local/cashu" : "/var/local/cashu");
 #ifdef __linux__
@@ -346,7 +346,7 @@ static void serve(int fd) {
 
 int cashu_receive_serve_main(int argc, char **argv) {
 	if (argc < 6) {
-		fprintf(stderr, "usage: rossini cashu-receive-serve PORT MINT AMOUNT PUBKEY [CREQ]\n");
+		fprintf(stderr, "usage: cyberslate cashu-receive-serve PORT MINT AMOUNT PUBKEY [CREQ]\n");
 		return 2;
 	}
 	int port = atoi(argv[2]);

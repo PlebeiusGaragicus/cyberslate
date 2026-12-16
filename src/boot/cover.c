@@ -1,5 +1,5 @@
 /*
- * cover.c — Settings › Cover: magnetic sleep-cover toggle. Two choices, saved in KAPPS_HOME/config/startup.conf as
+ * cover.c — Settings › Cover: magnetic sleep-cover toggle. Two choices, saved in CYBERSLATE_HOME/config/startup.conf as
  * "cover=on|off" (defaults to off):
  *
  *   No cover  disables the cover magnet sensor via eink_hall `hall_enable` 0 (drivers/char/eink_hall.c drops open
@@ -19,11 +19,11 @@
 
 #include "cfg.h"
 #include "player_ui.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define WAKE_COVER 6   /* (powerd's outOfScreenSaver number for the cover; 1 is the power button: awake.c) */
 
-static const char *hall_path(void) { return env_or("ROSSINI_HALL", "/sys/devices/platform/eink_hall/hall_enable"); }
+static const char *hall_path(void) { return env_or("CYBERSLATE_HALL", "/sys/devices/platform/eink_hall/hall_enable"); }
 int cover_on(void) {
 	char p[600], v[16];
 	cfg_path(p, sizeof(p), "startup.conf");

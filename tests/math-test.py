@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-tests/math-test.py [BUILD_DIR/rossini-host] [N] — the Math app's skills (pyapps/math/skills.py), each drawn N times (1,000): the answer reads
+tests/math-test.py [BUILD_DIR/cyberslate-host] [N] — the Math app's skills (pyapps/math/skills.py), each drawn N times (1,000): the answer reads
 back right (typed as a fraction, and said in words where it's a number), four distinct choices with the right one
 among them, every usual mistake is wrong, and (for 6 draws a skill) the worked solution's scene runs with no error;
-the lessons (pyapps/math/lessons/*.py) run with no error. Needs rossini-texd (tools/build-texd.sh .build/rossini).
+the lessons (pyapps/math/lessons/*.py) run with no error. Needs cyberslate-texd (tools/build-texd.sh .build/cyberslate).
 """
 import os, sys, time
 from fractions import Fraction

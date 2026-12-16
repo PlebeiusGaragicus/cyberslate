@@ -1,10 +1,10 @@
 /*
- * vault.c — persistent IPC bridge to `rossini-vault` + shared QR code renderer (`draw_qr_box`).
+ * vault.c — persistent IPC bridge to `cyberslate-vault` + shared QR code renderer (`draw_qr_box`).
  *
- * Launches `rossini-vault` inside its own mount namespace (`jail_enter_with`) as `jail_uid("cashu-vault")`
+ * Launches `cyberslate-vault` inside its own mount namespace (`jail_enter_with`) as `jail_uid("cashu-vault")`
  * with access ONLY to `/var/local/cashu` (0700, vault UID) and a private RAM tmpfs at `/tmp` (no `/mnt/us`,
- * no other app data, no filesystem socket path). On macOS host builds or when `KAPPS_PREVIEW` /
- * `ROSSINI_VAULT_MOCK=1` is set, launches `rossini-vault-host` (with `--mock` in preview mode).
+ * no other app data, no filesystem socket path). On macOS host builds or when `CYBERSLATE_PREVIEW` /
+ * `CYBERSLATE_VAULT_MOCK=1` is set, launches `cyberslate-vault-host` (with `--mock` in preview mode).
  */
 #define _GNU_SOURCE
 #include "vault.h"
@@ -23,7 +23,7 @@
 #include "jail.h"
 #include "json.h"
 #include "qrcodegen.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "ui.h"
 
 /* ---- shared QR drawer (used by pyapp.c `d.qr` and vault_ui.c trusted Send QR) ----------------------------------- */
@@ -49,7 +49,7 @@ int draw_qr_box(double x, double y, double size, const char *text, int invert) {
 	return 0;
 }
 
-/* ---- persistent `rossini-vault` child over private pipes + helper_watch ----------------------------------------- */
+/* ---- persistent `cyberslate-vault` child over private pipes + helper_watch ----------------------------------------- */
 #define VAULT_QMAX 32
 typedef struct {
 	unsigned long id;
@@ -101,31 +101,31 @@ static void vault_poll(void) {
 }
 
 static int find_vault_bin(char *out, size_t n) {
-	const char *env = getenv("ROSSINI_VAULT_BIN");
+	const char *env = getenv("CYBERSLATE_VAULT_BIN");
 	if (env && !access(env, X_OK)) { snprintf(out, n, "%s", env); return 0; }
 #ifndef __linux__
-	/* Mac host builds: prefer host Mach-O binary relative to rossini-host or cwd */
+	/* Mac host builds: prefer host Mach-O binary relative to cyberslate-host or cwd */
 	if (self_exe[0]) {
 		char dir[600];
 		snprintf(dir, sizeof(dir), "%s", self_exe);
 		char *sl = strrchr(dir, '/');
 		if (sl) {
 			*sl = 0;
-			snprintf(out, n, "%s/rossini-vault-host", dir);
+			snprintf(out, n, "%s/cyberslate-vault-host", dir);
 			if (!access(out, X_OK)) return 0;
-			snprintf(out, n, "%s/../cashu/rossini-vault-host", dir);
+			snprintf(out, n, "%s/../cashu/cyberslate-vault-host", dir);
 			if (!access(out, X_OK)) return 0;
 		}
 	}
 	const char *try[] = {
-		".build/cashu/rossini-vault-host",
-		"../.build/cashu/rossini-vault-host",
-		"../../.build/cashu/rossini-vault-host",
+		".build/cashu/cyberslate-vault-host",
+		"../.build/cashu/cyberslate-vault-host",
+		"../../.build/cashu/cyberslate-vault-host",
 	};
 	for (size_t i = 0; i < sizeof(try) / sizeof(try[0]); i++)
 		if (!access(try[i], X_OK)) { snprintf(out, n, "%s", try[i]); return 0; }
 #endif
-	snprintf(out, n, "%s/bin/rossini-vault", env_or("KAPPS_DIR", kapps_dir));
+	snprintf(out, n, "%s/bin/cyberslate-vault", env_or("CYBERSLATE_DIR", cs_dir));
 	if (!access(out, X_OK)) return 0;
 	return -1;
 }
@@ -137,10 +137,10 @@ static int vault_start(void) {
 		logm("vault: binary not found");
 		return 0;
 	}
-	int mock = getenv("KAPPS_PREVIEW") != NULL || (getenv("ROSSINI_VAULT_MOCK") && getenv("ROSSINI_VAULT_MOCK")[0] == '1');
-	int mock_locked = getenv("ROSSINI_VAULT_MOCK_LOCKED") && getenv("ROSSINI_VAULT_MOCK_LOCKED")[0] == '1';
+	int mock = getenv("CYBERSLATE_PREVIEW") != NULL || (getenv("CYBERSLATE_VAULT_MOCK") && getenv("CYBERSLATE_VAULT_MOCK")[0] == '1');
+	int mock_locked = getenv("CYBERSLATE_VAULT_MOCK_LOCKED") && getenv("CYBERSLATE_VAULT_MOCK_LOCKED")[0] == '1';
 	char data_dir[700];
-	const char *env_dir = getenv("ROSSINI_VAULT_DIR");
+	const char *env_dir = getenv("CYBERSLATE_VAULT_DIR");
 	if (env_dir && env_dir[0]) snprintf(data_dir, sizeof(data_dir), "%s", env_dir);
 #ifdef __linux__
 	/* On Kindle 5.19+, /var/local is fscrypt-encrypted under root's keyring (ENOKEY for non-root UIDs);
@@ -148,7 +148,7 @@ static int vault_start(void) {
 	else if (!access("/var/base-local", W_OK)) snprintf(data_dir, sizeof(data_dir), "/var/base-local/cashu");
 	else snprintf(data_dir, sizeof(data_dir), "/var/local/cashu");
 #else
-	else snprintf(data_dir, sizeof(data_dir), "%s/.vault", kapps_home);
+	else snprintf(data_dir, sizeof(data_dir), "%s/.vault", cs_home);
 #endif
 	mkdir(data_dir, 0700);
 	uid_t vuid = jail_uid("cashu-vault");

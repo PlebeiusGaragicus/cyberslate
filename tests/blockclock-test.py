@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-tests/blockclock-test.py — Bitcoin (rossini/pyapps/blockclock) by real touches on the Mac, in
+tests/blockclock-test.py — Bitcoin (cyberslate/pyapps/blockclock) by real touches on the Mac, in
 the shots' world (the seed's numbers and four years of closes): it opens with them; a hold on the mountain shows a day
 (the layer: the numbers band and the marker redrawn as the finger slides, A2), lifting brings the price now back;
 Refresh asks for a fetch; ✕ closes it.
-Usage: python3 -I tests/blockclock-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/blockclock-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

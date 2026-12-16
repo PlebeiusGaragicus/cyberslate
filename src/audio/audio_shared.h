@@ -1,5 +1,5 @@
 /*
- * audio_shared.h — shared code for the libaudioClient helpers (rossini-tts, rossini-play, rossini-noise, rossini-tone),
+ * audio_shared.h — shared code for the libaudioClient helpers (cyberslate-tts, cyberslate-play, cyberslate-noise, cyberslate-tone),
  * each with its own static state under `mu`. Included up to four times with AUDIO_SHARED_PART set:
  *
  *   1  say_line (a line to the app, one writer at a time), now_s
@@ -15,7 +15,7 @@
  *   AUDIO_HOLD_SHIFT(d)   what else moves on by D seconds when a hold ends (the player's segments; others: nothing)
  *   AUDIO_STREAM_OPEN     a stream is open to pause or resume
  *   AUDIO_GOING           audio is going out now (out_main looks for the headphones every second then, else every 3 s)
- * Rebuild all audio helpers (tools/build-rossini.sh) after changing this file.
+ * Rebuild all audio helpers (tools/build.sh) after changing this file.
  */
 #if AUDIO_SHARED_PART == 1
 static pthread_mutex_t out_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -95,7 +95,7 @@ static int hold_change(int *flag, int v) {
  * (quit, EOF, SIGTERM). */
 #include <sys/socket.h>
 #include <sys/un.h>
-#define AUDIO_BTD_SOCK "/var/run/rossini-btd.sock"
+#define AUDIO_BTD_SOCK "/var/run/cyberslate/btd.sock"
 static int audio_btd_present(void) { return access(AUDIO_BTD_SOCK, R_OK | W_OK) == 0; }
 static int audio_btd_connect(void) {
 	int s = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -457,7 +457,7 @@ static void volume_nudge(void) {
 #elif AUDIO_SHARED_PART == 4
 /* ---- the clicks: short audio feedback for play/pause/skip taps on a second stream of its own (the main stream
  * buffers ~0.7 s, which would delay clicks), opened on first use and closed after CLICK_IDLE_S idle; scaled by `gain`.
- * Used by rossini-play, rossini-tts and rossini-noise (`click play|pause|back|fwd`). --------------------------------- */
+ * Used by cyberslate-play, cyberslate-tts and cyberslate-noise (`click play|pause|back|fwd`). --------------------------------- */
 #define CLICK_RATE 44100
 #define CLICK_IDLE_S 10
 static pthread_mutex_t ck_mu = PTHREAD_MUTEX_INITIALIZER;

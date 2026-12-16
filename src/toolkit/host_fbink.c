@@ -1,8 +1,8 @@
 /*
  * host_fbink.c — a stand-in for the few FBInk calls rossini makes, so the whole
- * UI builds and runs on the Mac for previews (tools/build-rossini.sh --host).
+ * UI builds and runs on the Mac for previews (tools/build.sh --host).
  * The "framebuffer" is memory; refreshes are counted, not shown.
- * KAPPS_SCREEN=WxH@DPI picks the screen (default 758x1024@212, the design canvas).
+ * CYBERSLATE_SCREEN=WxH@DPI picks the screen (default 758x1024@212, the design canvas).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,7 +20,7 @@ int fbink_open(void) { return 3; }
 int fbink_close(int fd) { (void)fd; return 0; }
 int fbink_init(int fd, const FBInkConfig *c) {
 	(void)fd, (void)c;
-	const char *s = getenv("KAPPS_SCREEN");
+	const char *s = getenv("CYBERSLATE_SCREEN");
 	if (s) sscanf(s, "%dx%d@%d", &w, &h, &dpi);
 	str = (w + 31) & ~31;
 	free(mem);
@@ -42,9 +42,9 @@ unsigned char *fbink_get_fb_pointer(int fd, size_t *size) {
 	return mem;
 }
 int host_save_pgm(const char *path);
-/* KAPPS_DUMP_DIR: save the screen at every refresh (NNN.pgm), and list the
+/* CYBERSLATE_DUMP_DIR: save the screen at every refresh (NNN.pgm), and list the
  * refreshes in refreshes.txt — for scripted tests of the UI on the Mac */
-/* KAPPS_HOST_PANEL=FILE: simulates the Kindle Basic 2024 panel for testing ui.c's update_free(): each refresh gets
+/* CYBERSLATE_HOST_PANEL=FILE: simulates the Kindle Basic 2024 panel for testing ui.c's update_free(): each refresh gets
  * a marker and inks for its measured waveform duration (A2 120 ms, DU 213, GL16 298, GC16 366), delayed behind any
  * overlapping update still inking (starting 140 ms after that one ends); wait_for_complete sleeps until completion.
  * Every refresh sent onto an inking region is listed in FILE. */
@@ -69,7 +69,7 @@ static void panel_refresh(uint32_t t, uint32_t l, uint32_t ww, uint32_t hh, cons
 	marker++;
 	panel[marker % PANEL].x = l, panel[marker % PANEL].y = t, panel[marker % PANEL].w = ww, panel[marker % PANEL].h = hh;
 	panel[marker % PANEL].end = start + ms;
-	if (hit || getenv("KAPPS_HOST_PANEL_ALL")) {
+	if (hit || getenv("CYBERSLATE_HOST_PANEL_ALL")) {
 		FILE *f = fopen(log, "a");
 		if (f)
 			fprintf(f, "%.1f #%u wfm %u %ux%u+%u+%u onto %d inking (first: %ux%u+%u+%u, %.0f ms left) ends in %.0f\n", now, marker, m, ww, hh, l, t,
@@ -80,9 +80,9 @@ static void panel_refresh(uint32_t t, uint32_t l, uint32_t ww, uint32_t hh, cons
 int fbink_refresh(int fd, uint32_t t, uint32_t l, uint32_t ww, uint32_t hh, const FBInkConfig *c) {
 	(void)fd;
 	static int n;
-	const char *pl = getenv("KAPPS_HOST_PANEL");
+	const char *pl = getenv("CYBERSLATE_HOST_PANEL");
 	if (pl && *pl) panel_refresh(t, l, ww, hh, c, pl);
-	const char *d = getenv("KAPPS_DUMP_DIR");
+	const char *d = getenv("CYBERSLATE_DUMP_DIR");
 	if (!d) return 0;
 	char p[512];
 	snprintf(p, sizeof(p), "%s/%03d.pgm", d, n);

@@ -1,8 +1,8 @@
 /*
  * pyapp_internal.h — private types and cross-module helpers shared among pyapp*.c.
  */
-#ifndef ROSSINI_PYAPP_INTERNAL_H
-#define ROSSINI_PYAPP_INTERNAL_H
+#ifndef CYBERSLATE_PYAPP_INTERNAL_H
+#define CYBERSLATE_PYAPP_INTERNAL_H
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -38,7 +38,7 @@
 #include "keyboard.h"
 #include "net.h"
 #include "rich.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "plat.h"
 #include "shell.h"
 #include "speak.h"
@@ -78,7 +78,7 @@ typedef struct {
 	int net;                  /* opening it turns Wi-Fi on ("net": 1) */
 	int notile;               /* no tile in Apps ("tile": 0): opened by name only */
 	int util;                 /* tile folder: 1 = Settings (core apps only, e.g. Demo), 2 = Experiments */
-	int vibe;                 /* a vibe-coded app: its folder is KAPPS_DIR/vibe/ID (one the slate's agent may change), not pyapps/ID (core) */
+	int vibe;                 /* a vibe-coded app: its folder is CYBERSLATE_DIR/vibe/ID (one the slate's agent may change), not pyapps/ID (core) */
 	int last;                 /* its tile is the first after Settings: the first of the vibe-coded apps' page ("last": 1: the Vibe code app) */
 	char icon_svg[700];       /* its own glyph as a picture ("icon": "icon.svg", a file in its folder): its path; "" none */
 	double making;            /* being written by the Vibe code app (its folder's .building: how far, 0–1); < 0: not */

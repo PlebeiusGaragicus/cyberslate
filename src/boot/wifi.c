@@ -30,7 +30,7 @@
  * (DNS is often not ready the instant DHCP finishes); then re-checked every 60 s while online (10 s while offline),
  * only while wifi_icon_visible, in a background curl (spawn). wifi_note_online() marks online immediately when an app
  * succeeds on its own. WIFI_PROBE and WIFI_RADIO override the commands for host tests. The last proof timestamp is
- * saved in /tmp/rossini-net-ok so a newly launched process starts connected without a grey flash if under 1 min old.
+ * saved in /tmp/cyberslate/net-ok so a newly launched process starts connected without a grey flash if under 1 min old.
  */
 #include <signal.h>
 #include <stdio.h>
@@ -40,14 +40,14 @@
 #include <unistd.h>
 
 #include "ui.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 enum { W_OFF, W_SEARCHING, W_ON, W_NOINET };
 static int state = W_SEARCHING, radio = -1, radio_busy, want_on;   /* radio: wirelessEnable, -1 unknown */
 static char want_why[32] = "opening";   /* (what wanted it on: the log's) */
 void (*wifi_user_switch)(int on);   /* hook notified on manual Wi-Fi toggle (wifi_need.c) */
-const char *(*radio_hold_hook)(int which);   /* (rossini.h) */
-const char *wifi_mode_held(void) { return radio_hold_hook ? radio_hold_hook(1) : NULL; }   /* (rossini.h; 1: RADIO_WIFI) */
+const char *(*radio_hold_hook)(int which);   /* (cyberslate.h) */
+const char *wifi_mode_held(void) { return radio_hold_hook ? radio_hold_hook(1) : NULL; }   /* (cyberslate.h; 1: RADIO_WIFI) */
 const char *wifi_off_say(const char *otherwise) {   /* (apps.h) */
 	static char b[64];
 	if (!wifi_mode_held()) return otherwise;
@@ -80,12 +80,12 @@ static int shown_look = -1;   /* what the header's icon shows (wifi_look) */
 #define ENSURE_STALL_MS 15000.0 /* wait if stuck in PENDING/CONNECTING with no IP before nudging */
 #define ENSURE_MAX 3            /* max automatic nudges per disconnect (stops if no saved network is in range) */
 #define JOIN_GUARD_MS 35000.0   /* suppress generic ensure while app_wifinets.c joins a specific netid */
-static double scale_ms(double ms) {   /* KAPPS_WIFI_SCALE speeds up timers in host tests */
+static double scale_ms(double ms) {   /* CYBERSLATE_WIFI_SCALE speeds up timers in host tests */
 	static double k = -1;
-	if (k < 0) k = getenv("KAPPS_WIFI_SCALE") ? atof(getenv("KAPPS_WIFI_SCALE")) : 1, k = k > 0 ? k : 1;
+	if (k < 0) k = getenv("CYBERSLATE_WIFI_SCALE") ? atof(getenv("CYBERSLATE_WIFI_SCALE")) : 1, k = k > 0 ? k : 1;
 	return ms * k;
 }
-#define PROVEN_FILE "/tmp/rossini-net-ok"   /* the last proof's time, for the next of our apps (no grey flash as it opens) */
+#define PROVEN_FILE "/tmp/cyberslate/net-ok"   /* the last proof's time, for the next of our apps (no grey flash as it opens) */
 #define PROBE_DEFAULT \
 	"curl -s -m 5 http://spectrum.s3.amazonaws.com/kindle-wifi/wifistub-eink.html 2>/dev/null | " \
 	"grep -c 81ce4465-7167-4dcb-835b-dcc9e44c112a"
@@ -93,7 +93,7 @@ static double scale_ms(double ms) {   /* KAPPS_WIFI_SCALE speeds up timers in ho
 	"for p in 'cmd wirelessEnable -i' 'wifid cmState -s' 'wifid signalStrength -s'; do set -- $p; " \
 	"echo \"$(lipc-get-prop $3 com.lab126.$1 $2 2>/dev/null)\"; done"
 
-/* (rossini.h) 1: the Kindle's Wi-Fi is its own network just now (the CyberSlate's Piggyback): nothing is connecting,
+/* (cyberslate.h) 1: the Kindle's Wi-Fi is its own network just now (the CyberSlate's Piggyback): nothing is connecting,
  * the arcs stay still (grey, the dot black) */
 int (*wifi_own_net)(void);
 static int own_net(void) { return wifi_own_net && wifi_own_net(); }
@@ -401,11 +401,11 @@ void wifi_off_later(void) {
 	snprintf(cmd, sizeof(cmd),
 		 "sleep 2; i=0; while [ $i -lt 45 ] && { pidof curl >/dev/null || "
 		 "{ k=$(cat /var/run/wnkit.pid 2>/dev/null) && [ -n \"$k\" ] && [ -d /proc/$k ]; }; }; do sleep 1; i=$((i + 1)); done; "
-		 "for f in /tmp/rossini-app.pid /var/run/kssh.pid; do p=$(cat $f 2>/dev/null); "
+		 "for f in /tmp/cyberslate/app.pid /var/run/kssh.pid; do p=$(cat $f 2>/dev/null); "
 		 "[ -n \"$p\" ] && [ \"$p\" != %d ] && kill -0 \"$p\" 2>/dev/null && exit 0; done; "
 		 "%s",
 		 (int)getpid(),
-		 netd_active() ? "/mnt/us/rossini/bin/rossini-netd --cmd off 2>/dev/null"
+		 netd_active() ? "/mnt/us/cyberslate/bin/cyberslate-netd --cmd off 2>/dev/null"
 			       : "lipc-set-prop com.lab126.cmd wirelessEnable 0");
 	logm("wifi: off in 2 s (closing), once curl and wnkit are done, unless SSH or another of our apps is up by then");
 	run_bg(cmd);
@@ -418,8 +418,8 @@ int wifi_off_keeps_bt;
 void wifi_off(const char *why) {
 	turned_on = 0, working_since = 0, disc_since = 0, ensure_tries = ENSURE_MAX;   /* (suppress ensure while shutting down) */
 	if (netd_active()) {
-		/* Under rossini-netd, Wi-Fi powers down independently of Bluetooth (no airplane-mode bounce needed). */
-		logm("wifi: off (%s; via rossini-netd, Bluetooth untouched)", why);
+		/* Under cyberslate-netd, Wi-Fi powers down independently of Bluetooth (no airplane-mode bounce needed). */
+		logm("wifi: off (%s; via cyberslate-netd, Bluetooth untouched)", why);
 		netd_cmd("off", NULL, 0);
 		radio = 0, cm[0] = 0;
 		refresh_state();

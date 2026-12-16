@@ -1,8 +1,8 @@
 /*
- * rossini_bitchat.c — `rossini-bitchat`: bitchat over Bluetooth LE for the Bitchat app (rossini/src/app_bitchat.c).
+ * cyberslate_bitchat.c — `cyberslate-bitchat`: bitchat over Bluetooth LE for the Bitchat app (cyberslate/src/app_bitchat.c).
  * Uses Amazon's libace_bt.so on the Basic (btmanagerd keeps the radio, so headphones and keyboards stay connected;
  * declarations in ace_ble.h) or Broadcom's libbsa.so on the Oasis 3 (bsa_ble.h), and dlopen'ed zlib for raw inflate,
- * so it is a glibc helper like rossini-play. Crypto is built in (Monocypher and SHA-256) so it does not depend on
+ * so it is a glibc helper like cyberslate-play. Crypto is built in (Monocypher and SHA-256) so it does not depend on
  * OpenSSL 3. The app starts it with pipes; it exits on `quit`, stdin EOF, SIGTERM, or parent exit (PR_SET_PDEATHSIG),
  * sending a LEAVE first (bounded to 10 s on shutdown). It scans, links to the best bitchat phone as a GATT client
  * (matching the service UUID first, else Apple's overflow bit of a backgrounded iPhone), and rescans if the link drops.
@@ -17,11 +17,11 @@
  * Live packets are accepted within ±120 s of the linked phone's clock (which ours tracks), signing keys are bound over
  * Noise, unsigned handshakes and mismatched fragments from strangers cannot disrupt sessions or crash reassembly, a
  * lockfile (LOCKF) keeps one helper at a time, and stdout is non-blocking and buffered.
- * Keys: /var/local/rossini-bitchat/keys (64 bytes, made once and kept: phones pin our signing key to our ID), until a
- *   wipe: `rossini-bitchat -W` (the app's triple tap on its title) overwrites and deletes them, a new ID next time.
+ * Keys: /var/local/cyberslate-bitchat/keys (64 bytes, made once and kept: phones pin our signing key to our ID), until a
+ *   wipe: `cyberslate-bitchat -W` (the app's triple tap on its title) overwrites and deletes them, a new ID next time.
  *
- * Build (tools/build-rossini.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s rossini_bitchat.c
- *   -ldl -lpthread; no stdio data symbols (write() only, as rossini-play). On the Mac, `-T` tests the packets and
+ * Build (tools/build.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s cyberslate_bitchat.c
+ *   -ldl -lpthread; no stdio data symbols (write() only, as cyberslate-play). On the Mac, `-T` tests the packets and
  *   Noise against a simulated phone (BITCHAT_LIBZ and BITCHAT_KEYS override the zlib and key paths).
  */
 #define _GNU_SOURCE
@@ -52,7 +52,7 @@
 static const unsigned char SVC[16] = {0xF4, 0x7B, 0x5E, 0x2D, 0x4A, 0x9E, 0x4C, 0x5A, 0x9B, 0x3F, 0x8E, 0x1D, 0x2C, 0x3A, 0x4B, 0x5C};
 static const unsigned char CHR[16] = {0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6, 0x4A, 0x5B, 0x8C, 0x9D, 0x0E, 0x1F, 0x2A, 0x3B, 0x4C, 0x5D};
 static const unsigned char BCAST[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-#define KEYDIR "/var/local/rossini-bitchat"
+#define KEYDIR "/var/local/cyberslate-bitchat"
 #define PEER_TTL 180   /* s without an announce or a message: gone (Android's timeout) */
 
 static pthread_mutex_t out_mu = PTHREAD_MUTEX_INITIALIZER, lk = PTHREAD_MUTEX_INITIALIZER;
@@ -1207,7 +1207,7 @@ static void nap(double secs) {   /* wait, still hearing the app */
 }
 #define WAIT(cond, secs) for (double _e = now_s() + (secs); !(cond) && now_s() < _e && !stop;) pump(), usleep(30000)
 
-static int use_btd;   /* pure-Linux rossini-btd BLE GATT Client bridge (/var/run/rossini-btd.sock) */
+static int use_btd;   /* pure-Linux cyberslate-btd BLE GATT Client bridge (/var/run/cyberslate/btd.sock) */
 static int use_bsa;   /* the Oasis 3: Broadcom's BSA (bsa_server) in place of Amazon's ACE (below) */
 static int btd_open(void);
 static int btd_write(const unsigned char *d, int n);
@@ -1595,15 +1595,15 @@ static void bsa_link_down(int leave) {
 	pthread_mutex_unlock(&lk);
 }
 
-/* ---- Bluetooth: pure-Linux rossini-btd UNIX socket BLE GATT Client bridge ------------------------------------------- */
+/* ---- Bluetooth: pure-Linux cyberslate-btd UNIX socket BLE GATT Client bridge ------------------------------------------- */
 static AceCharRec btd_linked;
 static int btd_sub_fd = -1, btd_thr_up = 0;
 static volatile int btd_stop_rx = 0, btd_link_st = 0, btd_mtu = -1;
 static pthread_t btd_thr;
 
 static const char *btd_sock_path(void) {
-	const char *p = getenv("ROSSINI_BTD_SOCK");
-	return (p && p[0]) ? p : "/var/run/rossini-btd.sock";
+	const char *p = getenv("CYBERSLATE_BTD_SOCK");
+	return (p && p[0]) ? p : "/var/run/cyberslate/btd.sock";
 }
 
 static int btd_dial(void) {
@@ -1872,7 +1872,7 @@ static void btd_close(void) {
 
 /* ---- one helper at a time: any previous instance still running (hung, or its app gone) is ended first, so two
  * never share the radio and our keys ------------------------------------------------------------------------------------ */
-#define LOCKF "/tmp/rossini-bitchat.pid"
+#define LOCKF "/tmp/cyberslate/bitchat.pid"
 static int is_helper(pid_t p) {
 	char path[40], b[256] = "";
 	snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)p);
@@ -1880,9 +1880,10 @@ static int is_helper(pid_t p) {
 	if (f < 0) return 0;
 	ssize_t r = read(f, b, sizeof(b) - 1);
 	close(f);
-	return r > 0 && strstr(b, "rossini-bitchat") != NULL;   /* (argv[0], the program's path) */
+	return r > 0 && strstr(b, "cyberslate-bitchat") != NULL;   /* (argv[0], the program's path) */
 }
 static void only_one(void) {
+	if (mkdir("/tmp/cyberslate", 0777) == 0) chmod("/tmp/cyberslate", 01777);
 	int f = open(LOCKF, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
 	if (f < 0) return;
 	for (int t = 0; flock(f, LOCK_EX | LOCK_NB); t++) {   /* SIGTERM, 3 s; SIGKILL, 3 s more */
@@ -1891,12 +1892,12 @@ static void only_one(void) {
 			if (pread(f, b, sizeof(b) - 1, 0) > 0) {
 				pid_t p = (pid_t)atoi(b);
 				if (p > 1 && p != getpid() && is_helper(p)) {
-					logl("an older rossini-bitchat (%d) still runs: %s", (int)p, t ? "killed" : "ended");
+					logl("an older cyberslate-bitchat (%d) still runs: %s", (int)p, t ? "killed" : "ended");
 					kill(p, t ? SIGKILL : SIGTERM);
 				}
 			}
 		}
-		if (t == 60) { logl("the older rossini-bitchat holds on; going on anyway"); break; }
+		if (t == 60) { logl("the older cyberslate-bitchat holds on; going on anyway"); break; }
 		usleep(100000);
 	}
 	char b[24];
@@ -2164,7 +2165,7 @@ int main(int argc, char **argv) {
 	int ble_on = 0, gattc_on = 0, beacon_on = 0;
 	use_btd = (btd_open() == 0);
 	if (use_btd) {
-		logl("using pure-Linux rossini-btd BLE");
+		logl("using pure-Linux cyberslate-btd BLE");
 	} else {
 		use_bsa = ace_load() != 0;   /* (no ACE: the Oasis 3; Broadcom's BSA then) */
 		if (use_bsa) {

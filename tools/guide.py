@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/guide.py — the user's guide, a page an app, written by a script that drives the CyberSlate on the Mac
-(rossini-host on tools/shots-seed's invented home, a fixed clock: no Kindle, no one's own data, the same pictures every
+(cyberslate-host on tools/shots-seed's invented home, a fixed clock: no Kindle, no one's own data, the same pictures every
 run).
 
     python3 -I tools/guide.py [--host BIN] [--check] APP…       APP: a file docs/guide/src/APP.md

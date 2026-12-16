@@ -11,12 +11,13 @@
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
 #define SCO_BAND _IOW('S', 1, int)
-#define BTD_SOCK "/var/run/rossini-btd.sock"
+#define BTD_SOCK "/var/run/cyberslate/btd.sock"
 
 int sco_wide;
 int sco_call;
@@ -222,12 +223,14 @@ static void tick(int fd, double freq, int ms)
  * goes on to play the end beeps and close the link, and a call begun in that moment (the card's Start a
  * conversation) would find the audio up, then have it closed under it. So: a lock held from before the open until
  * after the close (or the program's end); the next one waits for it, 8 s at most */
-#define SCO_LOCK "/var/tmp/rossini-sco.lock"
+#define SCO_LOCK "/tmp/cyberslate/sco.lock"
 static int lock_fd = -1;
 static int sco_lock(void)
 {
-	if (lock_fd < 0)
+	if (lock_fd < 0) {
+		if (mkdir("/tmp/cyberslate", 0777) == 0) chmod("/tmp/cyberslate", 01777);
 		lock_fd = open(SCO_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	}
 	for (double t0 = sco_now(); lock_fd >= 0 && !sco_abort && flock(lock_fd, LOCK_EX | LOCK_NB) && sco_now() - t0 < 8;)
 		usleep(50000);
 	return sco_abort ? -1 : 0;
@@ -377,7 +380,7 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 		close(s);
 		return -1;
 	}
-	/* Stop receiving broadcasts on the held control socket; keeping it open ensures rossini-btd releases SCO
+	/* Stop receiving broadcasts on the held control socket; keeping it open ensures cyberslate-btd releases SCO
 	 * automatically if this helper is killed or exits unexpectedly. */
 	if (write(s, "unsubscribe\n", 12) < 0) {}
 
@@ -434,7 +437,7 @@ static int open_(char *addr, const char *addr_arg, int beep)
 	if (addr_arg)
 		snprintf(addr, 18, "%s", addr_arg);
 	else if (sco_last_addr(addr)) {
-		/* not connected for calls: rossini-hfp asks the headset that is here for music (it does so by itself within
+		/* not connected for calls: cyberslate-hfp asks the headset that is here for music (it does so by itself within
 		 * seconds of one arriving; this is for a recording started before that) */
 		mark = sco_log_size();
 		sco_hfp("connect");
@@ -478,7 +481,7 @@ static int open_(char *addr, const char *addr_arg, int beep)
 		dprintf(1, "err %s: %s\n", SCO_DEV, strerror(errno));
 		goto fail;
 	}
-	sco_wide = sco_log_has(" codec 2 ", mark);	/* rossini-hfp agreed mSBC with the headset for this link */
+	sco_wide = sco_log_has(" codec 2 ", mark);	/* cyberslate-hfp agreed mSBC with the headset for this link */
 	ioctl(fd, SCO_BAND, sco_wide);
 	sco_skip_s = 0;
 	if (beep) {

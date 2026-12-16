@@ -9,7 +9,7 @@
  *                       checks answered as online (iOS: no captive sheet; the page opens in the browser from the
  *                       screen's second QR code), any other address a page that opens /TOKEN/; else 404
  *
- * Writes go through cfg.h: the keys' files are secrets (secret_path: /var/local/rossini, 0600), written atomically.
+ * Writes go through cfg.h: the keys' files are secrets (secret_path: /var/local/cyberslate, 0600), written atomically.
  * Wi-Fi networks are queued in the secrets folder (wifi-pending: "ESSID\tSMETHOD\tPSK" lines) and made by hostnet.sh
  * wifi-apply when the session ends: while the Kindle hosts its own network wifid isn't running, and a new network
  * made on the home Wi-Fi might take the Kindle off it under the phone.
@@ -26,7 +26,7 @@
 #include "cfg.h"
 #include "httpd.h"
 #include "json.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "sshshare.h"
 
 static const char *token;
@@ -305,9 +305,9 @@ static void serve(int fd) {
 }
 
 int web_config_main(int argc, char **argv) {
-	if (argc < 4) { fprintf(stderr, "usage: rossini web-config PORT TOKEN [direct]\n"); return 2; }
-	kapps_dir = env_or("KAPPS_DIR", "/mnt/us/rossini");
-	kapps_home = env_or("KAPPS_HOME", kapps_dir);
+	if (argc < 4) { fprintf(stderr, "usage: cyberslate web-config PORT TOKEN [direct]\n"); return 2; }
+	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
+	cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 	int port = atoi(argv[2]);
 	token = argv[3];
 	direct = argc > 4 && !strcmp(argv[4], "direct");

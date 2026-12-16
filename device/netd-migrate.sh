@@ -1,6 +1,6 @@
 #!/bin/sh
 # netd-migrate.sh [--force] — One-time, secret-safe migration of saved Wi-Fi profiles from Amazon's wifid
-# (and any queued Web Config wifi-pending entries) into /var/local/rossini/wpa_supplicant.conf (mode 0600).
+# (and any queued Web Config wifi-pending entries) into /var/local/cyberslate/wpa_supplicant.conf (mode 0600).
 #
 # Never prints passwords to stdout, stderr, or logs. Idempotent: skips if DEST already has at least one
 # `network={` block unless --force is passed.
@@ -8,13 +8,13 @@
 FORCE=0
 [ "$1" = "--force" ] && FORCE=1
 
-DIR=${KAPPS_DIR:-/mnt/us/rossini}
-HOME_DIR=${KAPPS_HOME:-$DIR}
-SECRETS=${ROSSINI_SECRETS:-/var/local/rossini}
-DEST=${ROSSINI_NETD_WPA_CONF:-$SECRETS/wpa_supplicant.conf}
-CTRL_DIR=${ROSSINI_NETD_WPA_CTRL_DIR:-/var/run/wpa_supplicant}
-PENDING=${ROSSINI_WIFI_PENDING:-$SECRETS/wifi-pending}
-LOG=${ROSSINI_NETD_LOG:-$HOME_DIR/logs/netd.txt}
+DIR=${CYBERSLATE_DIR:-/mnt/us/cyberslate}
+HOME_DIR=${CYBERSLATE_HOME:-$DIR}
+SECRETS=${CYBERSLATE_SECRETS:-/var/local/cyberslate}
+DEST=${CYBERSLATE_NETD_WPA_CONF:-$SECRETS/wpa_supplicant.conf}
+CTRL_DIR=${CYBERSLATE_NETD_WPA_CTRL_DIR:-/var/run/wpa_supplicant}
+PENDING=${CYBERSLATE_WIFI_PENDING:-$SECRETS/wifi-pending}
+LOG=${CYBERSLATE_NETD_LOG:-$HOME_DIR/logs/netd.txt}
 
 note() {
 	mkdir -p "$(dirname "$LOG")" 2>/dev/null

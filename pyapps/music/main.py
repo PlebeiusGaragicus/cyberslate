@@ -1,7 +1,7 @@
 """
 Music — the user's own songs, played through Bluetooth headphones.
 
-The library is whatever is under app.data/library/ (on the Kindle /mnt/us/rossini/music/library/, a folder per album or
+The library is whatever is under app.data/library/ (on the Kindle /mnt/us/cyberslate/music/library/, a folder per album or
 mix: copied there over SSH or USB), every .mp3, .m4a, .m4b, .mp4 and .wav in it, looked at again when the app comes to
 the front and a folder changed. A song's artist and title come from its file's name ("Artist - Title.mp3"; no " - ":
 the folder's name is the artist).
@@ -409,7 +409,7 @@ class Songs(kit.ListScreen):
     def draw_empty(self, d: Draw) -> None:
         d.text_box(SEMI, 15, MARGIN, 330, DW - 2 * MARGIN, 60, CENTRE, BLACK, "No music yet")
         d.text_wrap(SANS, 11, MARGIN + 30, 410, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK,
-                    "Copy your MP3s (or M4As) into the folder rossini/music/library on the Kindle, a folder for each "
+                    "Copy your MP3s (or M4As) into the folder cyberslate/music/library on the Kindle, a folder for each "
                     "album or mix. They show here the next time Music opens.")
 
     def draw_over(self, d: Draw) -> None: mini_player(d, self.app)

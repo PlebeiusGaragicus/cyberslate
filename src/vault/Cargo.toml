@@ -1,5 +1,5 @@
 [package]
-name = "rossini-vault"
+name = "cyberslate-vault"
 version = "0.1.0"
 edition = "2021"
 description = "CyberSlate isolated Cashu ecash & Seeds vault (Argon2id + XChaCha20-Poly1305 + CDK/redb)"

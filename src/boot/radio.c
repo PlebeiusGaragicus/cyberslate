@@ -35,7 +35,7 @@
 #include <unistd.h>
 
 #include "cfg.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "plat.h"
 
 static const char *const WORD[] = {NULL, "Boondocking", "No emissions"};
@@ -43,10 +43,10 @@ static const char *const ID[] = {"", "boondocking", "no-emissions"};
 static long mt = -2;
 static int mode;
 static void conf(char *p, size_t n) { cfg_path(p, n, "radio.conf"); }
-int radio_mode(void) {   /* (rossini.h) RADIO_NORMAL, RADIO_BOONDOCKING, RADIO_NO_EMISSIONS */
+int radio_mode(void) {   /* (cyberslate.h) RADIO_NORMAL, RADIO_BOONDOCKING, RADIO_NO_EMISSIONS */
 	char p[600], v[32] = "";
 	struct stat st;
-	if (!kapps_home) return 0;
+	if (!cs_home) return 0;
 	conf(p, sizeof(p));
 	long m = stat(p, &st) == 0 ? (long)st.st_mtime : -1;
 	if (m == mt) return mode;
@@ -117,9 +117,9 @@ static void who_was_up(char *o, size_t n) {   /* what of ours could have asked (
 	int k = 0;
 	o[0] = 0;
 	if (read_file("/var/run/kssh.pid", b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0) k += snprintf(o + k, n - k, "sshd runs; ");
-	if (exists("/tmp/rossini-sleep-syncing")) k += snprintf(o + k, n - k, "a sleep sync runs; ");
-	if (read_file("/tmp/rossini-app.pid", b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0 &&
-	    read_file("/tmp/rossini-front", b, sizeof(b)) > 0) {
+	if (exists("/tmp/cyberslate/sleep-syncing")) k += snprintf(o + k, n - k, "a sleep sync runs; ");
+	if (read_file("/tmp/cyberslate/app.pid", b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0 &&
+	    read_file("/tmp/cyberslate/front", b, sizeof(b)) > 0) {
 		b[strcspn(b, " \n")] = 0;
 		k += snprintf(o + k, n - k, "%s in front; ", b);
 	} else k += snprintf(o + k, n - k, "our app not up (Amazon's side); ");
@@ -154,8 +154,8 @@ static void look(const char *why) {
 	/* auto-disable Bluetooth after bt_idle_min with nothing connected */
 	int im = idle_min();
 	char f[32] = "";
-	if (read_file("/tmp/rossini-front", f, sizeof(f)) > 0) f[strcspn(f, " \n")] = 0;
-	int quiet = b == 1 && im > 0 && !exists("/tmp/rossini-asleep") && strcmp(f, "bluetooth") && !running("rossini-bitchat");
+	if (read_file("/tmp/cyberslate/front", f, sizeof(f)) > 0) f[strcspn(f, " \n")] = 0;
+	int quiet = b == 1 && im > 0 && !exists("/tmp/cyberslate/asleep") && strcmp(f, "bluetooth") && !running("cyberslate-bitchat");
 	static int calls_said;   /* (said once a stretch: the minute's look comes back here for as long as it lasts) */
 	int calls = quiet && headset_calls_now();
 	if (calls && !calls_said) logm("radio: Bluetooth on, nothing connected by btfd's count, a headset is here for calls: left on");
@@ -165,16 +165,16 @@ static void look(const char *why) {
 	if (!quiet) { bt1_since = 0; return; }
 	if (!bt1_since) bt1_since = now_ms();
 	double wait_ms = im * 60000.0;
-	if (getenv("ROSSINI_BT_IDLE_S")) wait_ms = atof(getenv("ROSSINI_BT_IDLE_S")) * 1000;   /* (the test's: seconds) */
+	if (getenv("CYBERSLATE_BT_IDLE_S")) wait_ms = atof(getenv("CYBERSLATE_BT_IDLE_S")) * 1000;   /* (the test's: seconds) */
 	if (now_ms() - bt1_since < wait_ms) return;
 	logm("radio: Bluetooth on with nothing connected for %d min: off (Settings › Power, bt_idle_min)", im);
 	if (btd_active()) btd_cmd("off", NULL, 0);
 	else run_bg("lipc-set-prop com.lab126.btfd BTenable 0:6 2>/dev/null");
 	bt1_since = 0;
 }
-/* `rossini radio-look SECONDS` (rossini.h): the guard's look once a second for that long, into the log it is given
- * (KAPPS_LOG) and what it sees on stdout. By hand over SSH (does the watcher's process see the headset?) and for
- * tools/bt-idle-test.py, which shortens the wait (ROSSINI_BT_IDLE_S). It acts as the guard would: by hand on the
+/* `rossini radio-look SECONDS` (cyberslate.h): the guard's look once a second for that long, into the log it is given
+ * (CYBERSLATE_LOG) and what it sees on stdout. By hand over SSH (does the watcher's process see the headset?) and for
+ * tools/bt-idle-test.py, which shortens the wait (CYBERSLATE_BT_IDLE_S). It acts as the guard would: by hand on the
  * Kindle keep SECONDS under bt_idle_min's minutes */
 int radio_look_main(int argc, char **argv) {
 	int secs = argc > 2 ? atoi(argv[2]) : 1;
@@ -195,10 +195,10 @@ void radio_guard_start(void) {   /* (the watcher's start: a child that waits on 
 	if (getppid() != parent) _exit(0);
 	signal(SIGCHLD, SIG_DFL);
 	char lp[600];
-	snprintf(lp, sizeof(lp), "%s/logs/radio.txt", kapps_home);
-	setenv("KAPPS_LOG", lp, 1);
+	snprintf(lp, sizeof(lp), "%s/logs/radio.txt", cs_home);
+	setenv("CYBERSLATE_LOG", lp, 1);
 	look("the guard's start");
-	/* Watch rossini-netd and/or rossini-btd directly when active, falling back to lipc-wait-event only for legacy radios. */
+	/* Watch cyberslate-netd and/or cyberslate-btd directly when active, falling back to lipc-wait-event only for legacy radios. */
 	int nfd = netd_active() ? netd_subscribe_fd() : -1;
 	int bfd = btd_active() ? btd_subscribe_fd() : -1;
 	static const char *const W[2][2] = {{"com.lab126.cmd", "wirelessEnableChanged"}, {"com.lab126.btfd", "BTstateChanged"}};

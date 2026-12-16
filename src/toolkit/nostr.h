@@ -4,8 +4,8 @@
  * check every signature, and keep them on disk for the Nostr app.
  * No keys on the device: nothing is ever signed or published.
  */
-#ifndef KAPPS_NOSTR_H
-#define KAPPS_NOSTR_H
+#ifndef CYBERSLATE_NOSTR_H
+#define CYBERSLATE_NOSTR_H
 #include <stddef.h>
 
 typedef struct {
@@ -22,7 +22,7 @@ typedef struct {
 int nostr_decode_hex(const char *bech, char hex[65]);
 void nostr_npub(const char hex[65], char *out, size_t n);   /* hex → npub1… */
 
-/* the cache directory: KAPPS_HOME/cache/nostr */
+/* the cache directory: CYBERSLATE_HOME/cache/nostr */
 const char *nostr_dir(void);
 /* `rossini nostr-sync`: fetch, verify, merge, prune; progress on stdout. Exit status */
 int nostr_sync_main(void);

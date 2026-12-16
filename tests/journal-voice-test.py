@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 tests/journal-voice-test.py — Journal's voice memos on the Mac by real taps, the
-recorder and the player stood in for by scripts (ROSSINI_MIC_CMD, ROSSINI_PLAY_CMD) and ABVStudio's transcription by a
-server here (voice.env's TRANSCRIBE_URL; Wi-Fi "online": KAPPS_WIFI_IF=lo0):
+recorder and the player stood in for by scripts (CYBERSLATE_MIC_CMD, CYBERSLATE_PLAY_CMD) and ABVStudio's transcription by a
+server here (voice.env's TRANSCRIBE_URL; Wi-Fi "online": CYBERSLATE_WIFI_IF=lo0):
   + (a new entry), a few words typed, Voice memo: the recording starts, the glyph moves with the voice (the layer's
   frames, A2, unwaited; none while the voice doesn't change); Stop: one flash, an entry with those words, its
   recording in audio/, its length; its words come and follow what was typed (heard); the list shows it; opened (a
@@ -10,13 +10,13 @@ server here (voice.env's TRANSCRIBE_URL; Wi-Fi "online": KAPPS_WIFI_IF=lo0):
   the entry and its recording. The entry is in the file from the recording's start ("rec"); one left "rec" by a cut
   (a dead battery) is mended when Journal opens and its words fetched by themselves. The headset's voice button over
   another app records a memo; again: it is saved, with Wi-Fi or none, no card. The power button while a memo records: it stops and is saved.
-Usage: python3 -I tests/journal-voice-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/journal-voice-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, struct, sys, threading, time
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 
@@ -70,8 +70,8 @@ echo ready
 while read a b c; do [ "$a" = go ] && { sleep 0.6; echo "pos 0 1000"; sleep 0.6; echo end; }; done
 ''')
 os.chmod(mic, 0o755); os.chmod(play, 0o755)
-s = drive.Slate("journal", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": mic, "ROSSINI_PLAY_CMD": play,
-                                           "ROSSINI_SECRETS": f"{tmp}/sec", "KAPPS_WIFI_IF": "lo0"})
+s = drive.Slate("journal", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": mic, "CYBERSLATE_PLAY_CMD": play,
+                                           "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
 jf, ad = f"{s.home}/journal/journal.jsonl", f"{s.home}/journal/audio"
 os.makedirs(f"{s.home}/journal", exist_ok=True)
 open(f"{s.home}/journal/settings.conf", "w").write("brief=0\n")   # (no agent's brief here: tests/journal-brief-test.py has it)
@@ -149,8 +149,8 @@ seed2 = f"{tmp}/seed2"
 shutil.copytree(s.home, seed2, ignore=shutil.ignore_patterns("logs"))
 print(s.logtext()[-1800:]) if not all(ok) else None
 s.close()
-s = drive.Slate("journal", host=host, seed=seed2, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": mic, "ROSSINI_PLAY_CMD": play,
-                                                       "ROSSINI_SECRETS": f"{tmp}/sec", "KAPPS_WIFI_IF": "lo0"})
+s = drive.Slate("journal", host=host, seed=seed2, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": mic, "CYBERSLATE_PLAY_CMD": play,
+                                                       "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
 jf = f"{s.home}/journal/journal.jsonl"
 t = time.time()
 while time.time() - t < 8 and not any(x.get("heard") for x in entries() if x.get("audio") == "V-20261130-090000.wav"): time.sleep(0.3)
@@ -162,8 +162,8 @@ check("and its words fetched by themselves (Wi-Fi up)", m.get("heard") == 1 and 
 print(s.logtext()[-1800:]) if not all(ok) else None
 s.close()
 # the headset's voice button over another app (Pink Noise): a memo recorded over it; the button again: saved, back there
-s = drive.Slate("pinknoise", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": mic, "ROSSINI_PLAY_CMD": play,
-                                             "ROSSINI_SECRETS": f"{tmp}/sec", "KAPPS_WIFI_IF": "lo0"})
+s = drive.Slate("pinknoise", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": mic, "CYBERSLATE_PLAY_CMD": play,
+                                             "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
 jf = f"{s.home}/journal/journal.jsonl"
 n0 = len(entries()) if os.path.exists(jf) else 0
 def starts(): return open(f"{tmp}/mic-starts").read().count("started") if os.path.exists(f"{tmp}/mic-starts") else 0
@@ -207,8 +207,8 @@ check("… and the second memo saves cleanly too", not h2.get("rec") and h2.get(
 print(s.logtext()[-2500:]) if not all(ok) else None
 s.close()
 # the same with no Wi-Fi: no card (there is no conversation to start): saved, said, back to what was in front
-s = drive.Slate("pinknoise", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": mic, "ROSSINI_PLAY_CMD": play,
-                                             "ROSSINI_SECRETS": f"{tmp}/sec"})
+s = drive.Slate("pinknoise", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": mic, "CYBERSLATE_PLAY_CMD": play,
+                                             "CYBERSLATE_SECRETS": f"{tmp}/sec"})
 jf = f"{s.home}/journal/journal.jsonl"
 n0 = len(entries()) if os.path.exists(jf) else 0
 s._line("headset 2"); time.sleep(2.0)
@@ -252,8 +252,8 @@ s.close()
 bad = f"{tmp}/mic-bad"
 with open(bad, "w") as f: f.write("#!/bin/sh\necho started >> '%s/mic-starts'\necho 'err no headset connected for calls'\n" % tmp)
 os.chmod(bad, 0o755)
-s = drive.Slate("pinknoise", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": bad, "ROSSINI_PLAY_CMD": play,
-                                             "ROSSINI_SECRETS": f"{tmp}/sec"})
+s = drive.Slate("pinknoise", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": bad, "CYBERSLATE_PLAY_CMD": play,
+                                             "CYBERSLATE_SECRETS": f"{tmp}/sec"})
 m0 = starts()
 s._line("headset 2"); time.sleep(2.5)
 lt = s.logtext()

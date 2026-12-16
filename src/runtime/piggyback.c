@@ -14,8 +14,8 @@
  *     to URL with KEY through it; DONE(0, the answer | 1, why) later. Note: the API key itself is sent to the allowed
  *     phone browser.
  *   What uses it: a Python app's transcribe (pyapp.c), when Wi-Fi has no internet; apps query app.piggyback().
- * Tests (the Mac): ROSSINI_HOSTNET (a stand-in for hostnet.sh), HOSTNET_RUN (its folder), KAPPS_PIGGYBACK_PORT,
- * KAPPS_PIGGYBACK_SPOOL. tools/piggyback-test.py.
+ * Tests (the Mac): CYBERSLATE_HOSTNET (a stand-in for hostnet.sh), HOSTNET_RUN (its folder), CYBERSLATE_PIGGYBACK_PORT,
+ * CYBERSLATE_PIGGYBACK_SPOOL. tools/piggyback-test.py.
  */
 #include <math.h>
 #include <signal.h>
@@ -26,7 +26,7 @@
 #include <unistd.h>
 
 #include "helper.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 enum { N_OFF, N_STARTING, N_UP };
 enum { L_NONE, L_ASKED, L_ALLOWED };
@@ -46,19 +46,19 @@ static long next_id = 1;
 extern Screen piggyback_ask;
 
 static const char *run_dir(void) { return env_or("HOSTNET_RUN", "/var/run/hostnet"); }
-static const char *spool(void) { return env_or("KAPPS_PIGGYBACK_SPOOL", "/tmp/rossini-piggyback"); }
+static const char *spool(void) { return env_or("CYBERSLATE_PIGGYBACK_SPOOL", "/tmp/cyberslate/piggyback"); }
 static void hostnet(char *cmd, size_t n, const char *args) {
 	char q[700], hp[640];
-	const char *h = getenv("ROSSINI_HOSTNET");
+	const char *h = getenv("CYBERSLATE_HOSTNET");
 	if (h) snprintf(hp, sizeof(hp), "%s", h);
-	else snprintf(hp, sizeof(hp), "%s/hostnet.sh", kapps_dir);
+	else snprintf(hp, sizeof(hp), "%s/hostnet.sh", cs_dir);
 	sh_quote(q, sizeof(q), hp);
 	snprintf(cmd, n, "sh %s %s", q, args);
 }
 static void show(void) {
 	if (top() == &piggyback_screen || top() == &piggyback_ask) redraw(RD_FAST);
 }
-Screen *piggyback_status(const char **says) {   /* (rossini.h) the control center's Wi-Fi tile while it is up */
+Screen *piggyback_status(const char **says) {   /* (cyberslate.h) the control center's Wi-Fi tile while it is up */
 	if (net == N_OFF) return NULL;
 	*says = net == N_STARTING ? "Piggyback \xc2\xb7 starting" : lnk != L_ALLOWED ? "Piggyback \xc2\xb7 waiting" :
 		now_ms() - alive_at < ALIVE_MS ? "Piggyback \xc2\xb7 linked" : "Piggyback \xc2\xb7 silent";
@@ -146,7 +146,7 @@ static void sv_poll(void) {
 }
 static void sv_start(void) {
 	char p[8];
-	snprintf(p, sizeof(p), "%d", atoi(env_or("KAPPS_PIGGYBACK_PORT", "80")));
+	snprintf(p, sizeof(p), "%d", atoi(env_or("CYBERSLATE_PIGGYBACK_PORT", "80")));
 	mkdir(spool(), 0700), chmod(spool(), 0700);
 	char *const av[] = {self_exe, "piggyback-serve", p, token, (char *)spool(), NULL};
 	ready = 0;
@@ -160,7 +160,7 @@ static void net_stop(const char *why) {   /* everything of it ends; the Kindle's
 	fail_all("Piggyback stopped");
 	wifi_need_off("piggyback");
 	if (top() == &piggyback_ask) pop();
-	if (was == N_OFF || getenv("KAPPS_PREVIEW")) return;
+	if (was == N_OFF || getenv("CYBERSLATE_PREVIEW")) return;
 	char cmd[900];
 	hostnet(cmd, sizeof(cmd), "stop piggyback > /dev/null 2>&1");
 	run_bg(cmd);
@@ -224,7 +224,7 @@ static void leases_look(void) {
 }
 
 void piggyback_tick(void) {   /* (prog_tick: once a second, whatever is in front) */
-	if (net != N_UP || getenv("KAPPS_PREVIEW")) return;
+	if (net != N_UP || getenv("CYBERSLATE_PREVIEW")) return;
 	double t = now_ms();
 	char p[400];
 	snprintf(p, sizeof(p), "%s/state", run_dir());

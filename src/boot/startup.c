@@ -1,6 +1,6 @@
 /*
  * startup.c — Startup modes and boot-once failsafe on the Kindle Basic 2024.
- * Apps › Settings › Start up saves KAPPS_HOME/config/startup.conf as "start=kindle|apps|only" (default: kindle):
+ * Apps › Settings › Start up saves CYBERSLATE_HOME/config/startup.conf as "start=kindle|apps|only" (default: kindle):
  *
  *   Kindle           The Kindle powers on into Amazon's UI; a swipe up opens Apps, and our app closes on sleep
  *                    (shell.c power_main), waking back to Amazon's side.
@@ -9,9 +9,9 @@
  *                    - Wi-Fi and Bluetooth turn off once sleep commits (~100 s or readyToSuspend) and return on wake.
  *                    - Closing our app on purpose (Settings › Kindle, etc.) leaves KINDLE_SIDE in RAM so Amazon's side
  *                      stays up until Apps is opened again.
- *   CyberSlate only  - Installs /etc/upstart/rossini-startup.conf (`startup.sh on`) to hold back lab126_gui and
- *                      framework at boot, launching rossini-kaf + watcher + Apps + heartbeat guard directly.
- *                    - Boot-once failsafe: `startup.sh boot` writes /var/local/rossini/boot-arming (+ sync) before
+ *   CyberSlate only  - Installs /etc/upstart/cyberslate-startup.conf (`startup.sh on`) to hold back lab126_gui and
+ *                      framework at boot, launching cyberslate-kaf + watcher + Apps + heartbeat guard directly.
+ *                    - Boot-once failsafe: `startup.sh boot` writes /var/local/cyberslate/boot-arming (+ sync) before
  *                      holding back Amazon; `rossini` unlinks it only after presenting a live frame AND handling the
  *                      first real user touch, key, or power-button press. A 40 s power-hold reboot before then
  *                      recovers straight into untouched stock Kindle UI.
@@ -30,15 +30,15 @@
 #include <unistd.h>
 
 #include "cfg.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "shell.h"
 
-/* (RAM) runtime markers, /tmp/rossini-… or /tmp/chit-… (prog_exe: its launch.sh's names) */
-static const char *tmp_file(char *b, size_t n, const char *what) { snprintf(b, n, "/tmp/%s-%s", prog_exe, what); return b; }
+/* (RAM) runtime markers, /tmp/cyberslate/… */
+static const char *tmp_file(char *b, size_t n, const char *what) { snprintf(b, n, "/tmp/%s/%s", prog_exe, what); return b; }
 static char ks_[64], bt_[64], ap_[64], bw_[64];
-#define KINDLE_SIDE env_or("ROSSINI_KINDLE_SIDE", tmp_file(ks_, sizeof(ks_), "kindle-side"))
+#define KINDLE_SIDE env_or("CYBERSLATE_KINDLE_SIDE", tmp_file(ks_, sizeof(ks_), "kindle-side"))
 #define BOOTED tmp_file(bt_, sizeof(bt_), "booted")             /* the watcher has run since this boot */
-#define APP_PID env_or("ROSSINI_APP_PID", tmp_file(ap_, sizeof(ap_), "app.pid"))
+#define APP_PID env_or("CYBERSLATE_APP_PID", tmp_file(ap_, sizeof(ap_), "app.pid"))
 #define BOOT_WAIT tmp_file(bw_, sizeof(bw_), "boot-wait")       /* startup_boot still waiting for Home */
 
 enum { SU_KINDLE = 0, SU_APPS = 1, SU_ONLY = 2 };
@@ -46,20 +46,20 @@ enum { SU_KINDLE = 0, SU_APPS = 1, SU_ONLY = 2 };
 int startup_stay;   /* this app process: Apps or CyberSlate-only mode (read at start, and when Start up changes it) */
 static int kindle_opening;   /* Settings › Kindle was tapped: intentional handoff to Amazon's UI */
 
-static const char *arming_path(void) { return env_or("ROSSINI_BOOT_ARMING", "/var/local/rossini/boot-arming"); }
-static const char *armed_path(void) { return env_or("ROSSINI_STARTUP_ARMED", "/tmp/rossini-startup-armed"); }
-static const char *chosen_path(void) { return env_or("ROSSINI_KINDLE_CHOSEN", "/tmp/rossini-kindle-chosen"); }
-static const char *heartbeat_path(void) { return env_or("ROSSINI_HEARTBEAT", "/tmp/rossini-heartbeat"); }
+static const char *arming_path(void) { return env_or("CYBERSLATE_BOOT_ARMING", "/var/local/cyberslate/boot-arming"); }
+static const char *armed_path(void) { return env_or("CYBERSLATE_STARTUP_ARMED", "/tmp/cyberslate/startup-armed"); }
+static const char *chosen_path(void) { return env_or("CYBERSLATE_KINDLE_CHOSEN", "/tmp/cyberslate/kindle-chosen"); }
+static const char *heartbeat_path(void) { return env_or("CYBERSLATE_HEARTBEAT", "/tmp/cyberslate/heartbeat"); }
 static void upstart_job_path(char *p, size_t n) {
-	snprintf(p, n, "%s/rossini-startup.conf", env_or("ROSSINI_UPSTART_DIR", "/etc/upstart"));
+	snprintf(p, n, "%s/cyberslate-startup.conf", env_or("CYBERSLATE_UPSTART_DIR", "/etc/upstart"));
 }
 static void startup_script(char *p, size_t n) {
-	const char *ov = getenv("ROSSINI_STARTUP_SH");
+	const char *ov = getenv("CYBERSLATE_STARTUP_SH");
 	if (ov && *ov) snprintf(p, n, "%s", ov);
-	else snprintf(p, n, "%s/startup.sh", env_or("KAPPS_DIR", "/mnt/us/rossini"));
+	else snprintf(p, n, "%s/startup.sh", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
 }
 
-static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/startup.conf", kapps_home); }
+static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/startup.conf", cs_home); }
 static int startup_mode(void) {
 	char p[600], v[24];
 	conf_path(p, sizeof(p));
@@ -107,7 +107,7 @@ void startup_note_input(void) { if (!arm_input) arm_input = 1, arm_maybe_clear()
 
 void startup_heartbeat(unsigned beat) {
 	static double last_ms;
-	const char *ev = getenv("ROSSINI_HEARTBEAT_S");
+	const char *ev = getenv("CYBERSLATE_HEARTBEAT_S");
 	double iv = ev && *ev ? atof(ev) * 1000.0 : 10000.0;
 	if (iv < 500.0) iv = 500.0;
 	double t = now_ms();
@@ -156,7 +156,7 @@ static void save_mode(int mode) {
 	static const char *const VALS[] = {"kindle", "apps", "only"};
 	static const char *const NAMES[] = {"Kindle", "Apps", "CyberSlate only"};
 	char p[600];
-	snprintf(p, sizeof(p), "%s/config", kapps_home);
+	snprintf(p, sizeof(p), "%s/config", cs_home);
 	mkdir(p, 0755);
 	conf_path(p, sizeof(p));
 	cfg_set(p, "start", VALS[mode]);
@@ -171,7 +171,7 @@ static void launch_apps(const char *why, int delay_s, int locked) {   /* LOCKED:
 	logm("startup: %s: opening Apps%s%s", why, delay_s ? " in a moment" : "", locked ? ", locked" : "");
 	if (fork() == 0) {
 		setsid();
-		if (locked) setenv("ROSSINI_LOCK", "1", 1);
+		if (locked) setenv("CYBERSLATE_LOCK", "1", 1);
 		if (delay_s) {
 			sleep((unsigned)delay_s);
 			char st[32] = "";
@@ -179,9 +179,9 @@ static void launch_apps(const char *why, int delay_s, int locked) {   /* LOCKED:
 			else lipc_get_str("com.lab126.powerd", "state", st, sizeof(st));
 			if (strcmp(st, "active") || app_alive() || access(KINDLE_SIDE, F_OK) == 0) _exit(0);
 		}
-		unsetenv("KAPPS_LOG");
+		unsetenv("CYBERSLATE_LOG");
 		char l[600];
-		snprintf(l, sizeof(l), "%s/launch.sh", env_or("KAPPS_DIR", "/mnt/us/rossini"));
+		snprintf(l, sizeof(l), "%s/launch.sh", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
 		execl("/bin/sh", "sh", l, "apps", "checked", (char *)NULL);
 		_exit(127);
 	}
@@ -196,8 +196,9 @@ void startup_boot(void) {
 		return;
 	}
 	char kf[600];
-	snprintf(kf, sizeof(kf), "%s/KINDLE", env_or("KAPPS_DIR", "/mnt/us/rossini"));
-	if (access("/tmp/rossini-boot-fallback", F_OK) == 0 || access(kf, F_OK) == 0) {
+	snprintf(kf, sizeof(kf), "%s/KINDLE", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
+	const char *rkf = env_or("CYBERSLATE_ROOT_KINDLE_FILE", "/mnt/us/KINDLE");
+	if (access("/tmp/cyberslate/boot-fallback", F_OK) == 0 || access(kf, F_OK) == 0 || access(rkf, F_OK) == 0) {
 		logm("startup: fallback/KINDLE escape active: staying on Amazon's side");
 		return;
 	}
@@ -501,9 +502,9 @@ static void su_pick(int mode) {
 	if (su_busy) return;
 	int cur = startup_mode();
 	su_err[0] = 0;
-	/* Mac preview without ROSSINI_STARTUP_SH: update config directly without running mntroot/initctl */
-	const char *custom_sh = getenv("ROSSINI_STARTUP_SH");
-	if (!custom_sh && getenv("KAPPS_PREVIEW")) {
+	/* Mac preview without CYBERSLATE_STARTUP_SH: update config directly without running mntroot/initctl */
+	const char *custom_sh = getenv("CYBERSLATE_STARTUP_SH");
+	if (!custom_sh && getenv("CYBERSLATE_PREVIEW")) {
 		save_mode(mode);
 		redraw(RD_FAST);
 		return;

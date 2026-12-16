@@ -1,7 +1,7 @@
 #!/bin/sh
 # tools/deploy-python.sh [--dry] [HOST] — the Python apps' interpreter (CPython 3.14.7, tools/build-python.sh) to a
 # CyberSlate's /mnt/us/python3. Rarely: the interpreter changes with this repo's build of it, not with
-# the apps (those go with tools/deploy-rossini.sh). HOST: cyberslate.local (the default).
+# the apps (those go with tools/deploy.sh). HOST: cyberslate.local (the default).
 #   - builds it if BUILD_DIR (default .build/python) has none;
 #   - its stamp (the version and the binary's md5) against /mnt/us/python3/VERSION on the Kindle: the same, nothing sent;
 #   - else the tree goes over as one tar into /mnt/us/python3.new, then replaces /mnt/us/python3 (an app opened meanwhile
@@ -15,7 +15,7 @@ O=$B/out/mnt/us/python3
 [ -x "$O/bin/python3.14" ] || "$ROOT/tools/build-python.sh" "$B"
 STAMP="3.14.7 $(md5 -q "$O/bin/python3.14" 2>/dev/null || md5sum < "$O/bin/python3.14" | cut -c1-32)"
 K() { "$ROOT/tools/kssh" "$HOST" -o ConnectTimeout=10 -o BatchMode=yes "$@"; }
-K 'test -d /mnt/us/rossini' || { echo "deploy-python: $HOST has no /mnt/us/rossini: not a CyberSlate" >&2; exit 1; }
+K 'test -d /mnt/us/cyberslate' || { echo "deploy-python: $HOST has no /mnt/us/cyberslate: not a CyberSlate" >&2; exit 1; }
 HAVE=$(K 'cat /mnt/us/python3/VERSION 2>/dev/null' || true)
 if [ "$HAVE" = "$STAMP" ]; then echo "deploy-python: $HOST has it already ($STAMP)"; exit 0; fi
 echo "deploy-python: $HOST has '${HAVE:-nothing}', sending $STAMP ($(du -sh "$O" | cut -f1))"

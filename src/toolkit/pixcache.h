@@ -3,11 +3,11 @@
  * pictures as they were decoded and fitted (an app's thumbnails: decoded once, not at every open), and the CA bundle's
  * trust anchors (net.c: parsed once, not at every https request).
  */
-#ifndef KAPPS_PIXCACHE_H
-#define KAPPS_PIXCACHE_H
+#ifndef CYBERSLATE_PIXCACHE_H
+#define CYBERSLATE_PIXCACHE_H
 #include "ui.h"
 
-/* the folder: /var/local/rossini-cache on the Kindle (ext4, 0700, root's), when this process is root; ROSSINI_PRIV_DIR if
+/* the folder: /var/local/cyberslate-cache on the Kindle (ext4, 0700, root's), when this process is root; CYBERSLATE_PRIV_DIR if
  * set (the Mac's tests; "" = none). NULL: nothing is kept (not root, or the folder isn't root's alone) */
 const char *priv_dir(void);
 

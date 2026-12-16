@@ -7,18 +7,18 @@
 #ifndef SHELL_H
 #define SHELL_H
 
-#include "rossini.h"
+#include "cyberslate.h"
 
 /* What the command line names: an app, or a deep link to a screen further in (prog_start_parse). Fields a program
  * doesn't use stay 0 */
 typedef struct {
-	const char *app, *open, *info;   /* app: the table's name; open: then rossini_open(open); info: apps:info's ID */
+	const char *app, *open, *info;   /* app: the table's name; open: then cyberslate_open(open); info: apps:info's ID */
 	Screen *first;
 	int st, ph, light, util;         /* (the CyberSlate's deep links: Storytime's, Photos'; light: apps:status) */
 } Start;
 
 /* ---- each program's ---------------------------------------------------------------------------------------------- */
-extern const char *const prog_dir;   /* its folder on the Kindle (KAPPS_DIR's default): /mnt/us/rossini, /mnt/us/chit */
+extern const char *const prog_dir;   /* its folder on the Kindle (CYBERSLATE_DIR's default): /mnt/us/cyberslate, /mnt/us/chit */
 extern const char *const prog_exe;   /* its program's name in DIR/bin: rossini, chit */
 extern const char *const prog_usage; /* its own commands and deep links, for the usage line */
 /* first thing in main, in every process (the app, the watcher, a child): the shared files' settings for it */

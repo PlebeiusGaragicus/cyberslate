@@ -4,7 +4,7 @@ headphones (e.g. Logic, Math, Debate, Pray, and the Academy), falling back seaml
 TTS (Joanna/Salli via app.speak) whenever offline, when a Kindle voice is chosen, or when the Studio isn't reachable.
 
 A passage's Studio audio depends only on its voice and its words, so it is kept: app.data/vo/VOICE-HASH.mp3, asked for
-once (POST VOICE_URL {"voice", "response_format": "mp3", "input"}: rossini-tts's request, with the system's Studio key
+once (POST VOICE_URL {"voice", "response_format": "mp3", "input"}: cyberslate-tts's request, with the system's Studio key
 as the app's grant sends it: SECRETS/grants/ID, keys voice.env:API_KEY or llm.env's, host api.abvstudio.net). prepare()
 fetches what a lesson needs, in order, while it plays (a cloned voice takes seconds a sentence): the lesson starts once
 the first is here, and the player waits at a passage whose audio is still coming (ready()). say() plays cached Studio

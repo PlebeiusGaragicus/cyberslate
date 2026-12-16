@@ -29,12 +29,12 @@ CLIENT_ID = "101"   # (its X-Youtube-Client-Name)
 # the client a search is asked as (the website's)
 WEB = {"clientName": "WEB", "clientVersion": "2.20251201.01.00"}
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
-SITE = os.environ.get("ROSSINI_YT_SITE", "https://www.youtube.com")    # (tests: tools/youtube-test.py's own server)
-THUMBS = os.environ.get("ROSSINI_YT_THUMBS", "https://i.ytimg.com")
+SITE = os.environ.get("CYBERSLATE_YT_SITE", "https://www.youtube.com")    # (tests: tools/youtube-test.py's own server)
+THUMBS = os.environ.get("CYBERSLATE_YT_THUMBS", "https://i.ytimg.com")
 API = SITE + "/youtubei/v1/"
 VIDEOS_ONLY = "EgIQAQ%3D%3D"   # (a search's filter: videos, no channels, playlists or shorts' shelves)
-AUDIO_ITAGS = (140,)           # AAC-LC 129 kb/s in an m4a: what rossini-play decodes (FAAD2)
-CHUNK = int(os.environ.get("ROSSINI_YT_CHUNK", 6 << 20))   # a download's piece: googlevideo slows one long request to a crawl
+AUDIO_ITAGS = (140,)           # AAC-LC 129 kb/s in an m4a: what cyberslate-play decodes (FAAD2)
+CHUNK = int(os.environ.get("CYBERSLATE_YT_CHUNK", 6 << 20))   # a download's piece: googlevideo slows one long request to a crawl
 
 
 class Request(NamedTuple):

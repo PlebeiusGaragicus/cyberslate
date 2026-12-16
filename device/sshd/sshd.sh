@@ -19,13 +19,13 @@
 #     key): a tap while awake stops SSH and presses for powerd, so the Kindle sleeps (and our
 #     apps close). A press that woke the Kindle only stops SSH.
 #     A hold is left to Amazon (its restart menu): pwrkey tells a tap from a hold (sshd/pwrkey.c).
-#     While Podcasts or Audiobooks plays on its sleep screen, /var/run/rossini-powerkey holds its pid:
+#     While Podcasts or Audiobooks plays on its sleep screen, /var/run/cyberslate/powerkey holds its pid:
 #     the tap belongs to the player (SSH stays on), and stopping SSH leaves the keep-awake hold intact.
 #   - mDNS discovery as cyberslate-xxxx.local (NAME, from /proc/usid): kmdns runs with SSH and
 #     answers for that name only; UDP 5353 is opened in the firewall only while it runs
 #   - nothing runs at boot
 #   - "Back on after sleep": while /mnt/us/sshd/on-wake exists, rossini's sleep daemon
-#     (rossini/src/system/sleepscreen.c) runs `KSSH_IDLE=600 sshd.sh start` at every wake (outOfScreenSaver).
+#     (cyberslate/src/system/sleepscreen.c) runs `KSSH_IDLE=600 sshd.sh start` at every wake (outOfScreenSaver).
 #     With KSSH_IDLE set, the watchdog stops SSH after KSSH_IDLE seconds with no login (so an accidental wake
 #     costs minutes awake, not 2 hours), and still enforces the 2 h cap.
 #   - Resume after sleep: if SSH was on when the Kindle went to sleep, it returns on wake. A stop for sleep
@@ -98,21 +98,21 @@ card() {
 }
 uncard() { /usr/bin/xrefresh -d :0.0 2>/dev/null; }
 
-# keep_awake 0|1 — hold the Kindle awake while sshd runs (under rossini-powerd, CyberSlate's awake.c owns idle sleep)
+# keep_awake 0|1 — hold the Kindle awake while sshd runs (under cyberslate-powerd, CyberSlate's awake.c owns idle sleep)
 pd_state() {
-	if [ -S /var/run/rossini-powerd.sock ] && [ -x /mnt/us/rossini/bin/rossini-powerd ]; then
-		/mnt/us/rossini/bin/rossini-powerd --cmd state 2>/dev/null
+	if [ -S /var/run/cyberslate/powerd.sock ] && [ -x /mnt/us/cyberslate/bin/cyberslate-powerd ]; then
+		/mnt/us/cyberslate/bin/cyberslate-powerd --cmd state 2>/dev/null
 	else
 		lipc-get-prop -s com.lab126.powerd state 2>/dev/null
 	fi
 }
 keep_awake() {
-	[ -S /var/run/rossini-powerd.sock ] && return 0
+	[ -S /var/run/cyberslate/powerd.sock ] && return 0
 	lipc-set-prop com.lab126.powerd preventScreenSaver "$1" 2>>"$LOG"
 }
 
 # powerkey_taken — rossini's Podcasts or Audiobooks holds the power button (and the same keep-awake hold) while it plays
-POWERKEY=/var/run/rossini-powerkey
+POWERKEY=/var/run/cyberslate/powerkey
 powerkey_taken() { [ -f $POWERKEY ] && kill -0 "$(cat $POWERKEY 2>/dev/null)" 2>/dev/null; }
 
 # logged_in — is anyone connected? (dropbear forks a child per connection)
@@ -174,7 +174,7 @@ stop_sshd() {
 
 start_sshd() {
 	# Boondocking, No emissions (the CyberSlate's radio.c, config/radio.conf): SSH needs Wi-Fi, which they hold off
-	m=$(sed -n 's/^mode=//p' "${RADIO_CONF:-/mnt/us/rossini/config/radio.conf}" 2>/dev/null)
+	m=$(sed -n 's/^mode=//p' "${RADIO_CONF:-/mnt/us/cyberslate/config/radio.conf}" 2>/dev/null)
 	if [ -n "$m" ]; then note "Not started: $m holds Wi-Fi off (Utilities > Power)."; return 1; fi
 	stop_sshd
 	rm -f $RESUME
@@ -183,18 +183,18 @@ start_sshd() {
 	if [ ! -s $DIR/authorized_keys ]; then note "No keys in $DIR/authorized_keys."; return 1; fi
 	ip=$(ipaddr)
 	if [ -z "$ip" ]; then   # Wi-Fi on (airplane mode off), or nudge wifid/netd if radio is already on but idle
-		if [ -S /var/run/rossini-netd.sock ] && [ -x /mnt/us/rossini/bin/rossini-netd ]; then
-			if [ "$(/mnt/us/rossini/bin/rossini-netd --cmd radio 2>/dev/null)" != 1 ]; then
-				note "Turning Wi-Fi on (rossini-netd)."
-				/mnt/us/rossini/bin/rossini-netd --cmd on >>"$LOG" 2>&1
+		if [ -S /var/run/cyberslate/netd.sock ] && [ -x /mnt/us/cyberslate/bin/cyberslate-netd ]; then
+			if [ "$(/mnt/us/cyberslate/bin/cyberslate-netd --cmd radio 2>/dev/null)" != 1 ]; then
+				note "Turning Wi-Fi on (cyberslate-netd)."
+				/mnt/us/cyberslate/bin/cyberslate-netd --cmd on >>"$LOG" 2>&1
 			else
-				note "Wi-Fi on but disconnected; requesting connection (rossini-netd)."
-				/mnt/us/rossini/bin/rossini-netd --cmd ensure >>"$LOG" 2>&1
+				note "Wi-Fi on but disconnected; requesting connection (cyberslate-netd)."
+				/mnt/us/cyberslate/bin/cyberslate-netd --cmd ensure >>"$LOG" 2>&1
 			fi
 			i=0
 			while [ $i -lt 20 ] && [ -z "$ip" ]; do
 				sleep 1
-				[ "$i" = 6 ] && /mnt/us/rossini/bin/rossini-netd --cmd ensure >>"$LOG" 2>&1
+				[ "$i" = 6 ] && /mnt/us/cyberslate/bin/cyberslate-netd --cmd ensure >>"$LOG" 2>&1
 				ip=$(ipaddr); i=$((i + 1))
 			done
 		else
@@ -250,8 +250,8 @@ start_sshd() {
 	[ -n "$KSSH_IDLE" ] && echo "$KSSH_IDLE" > $IDLEFILE
 	detach $WDPID /bin/sh /var/run/kssh-button.sh watch "${KSSH_IDLE:-0}"
 	# Power-button watcher (Amazon's powerd only: preventScreenSaver hides the button from powerd).
-	# Under rossini-powerd, CyberSlate owns the power button directly (Power Menu, player sleep screen, sleep).
-	[ -n "$KSSH_NO_BUTTON" ] || [ -S /var/run/rossini-powerd.sock ] || detach $BTNPID /bin/sh /var/run/kssh-button.sh button
+	# Under cyberslate-powerd, CyberSlate owns the power button directly (Power Menu, player sleep screen, sleep).
+	[ -n "$KSSH_NO_BUTTON" ] || [ -S /var/run/cyberslate/powerd.sock ] || detach $BTNPID /bin/sh /var/run/kssh-button.sh button
 
 	date +%s > $STARTED
 	fp=$($DB dropbearkey -y -f $HOSTKEYS/ed25519 2>/dev/null | sed -n 's/^Fingerprint: //p')
@@ -338,9 +338,9 @@ button)
 		rc=$?
 		if [ $rc -ne 0 ]; then [ $rc -eq 255 ] || sleep 5; continue; fi
 		[ -f $PIDFILE ] || break
-		if [ -S /var/run/rossini-powerd.sock ] || powerkey_taken; then echo "$(date '+%F %T') power button: CyberSlate's; SSH stays on" >> "$LOG"; continue; fi
+		if [ -S /var/run/cyberslate/powerd.sock ] || powerkey_taken; then echo "$(date '+%F %T') power button: CyberSlate's; SSH stays on" >> "$LOG"; continue; fi
 		st=$(pd_state)
-		if [ -S /var/run/rossini-powerd.sock ]; then held=0
+		if [ -S /var/run/cyberslate/powerd.sock ]; then held=0
 		else held=$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null); fi
 		back=; [ "$st" = active ] && back=", back at the wake"   # (going to sleep: on again at the wake; a press that woke it: off)
 		echo "$(date '+%F %T') power button (state=$st, held=$held): SSH off$back" >> "$LOG"

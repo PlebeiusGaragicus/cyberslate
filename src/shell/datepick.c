@@ -11,7 +11,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 
 static void ymd_of(time_t t, char o[11]) {
 	struct tm tm;
@@ -65,7 +65,7 @@ void date_pick(char *ymd, int allow_none) {
 	pick = ymd, pick_none = allow_none, pick_years = 0;
 	push(&date_pick_screen);
 }
-void date_pick_years(char *ymd, int allow_none) {   /* (rossini.h) the same, with « » that step a year */
+void date_pick_years(char *ymd, int allow_none) {   /* (cyberslate.h) the same, with « » that step a year */
 	pick = ymd, pick_none = allow_none, pick_years = 1;
 	push(&date_pick_screen);
 }
@@ -160,7 +160,7 @@ static char tp_title[32];
 enum { HOT_TAM = 1, HOT_TPM, HOT_TDONE, HOT_TCANCEL, HOT_TH0 = 100, HOT_TM0 = 200 };
 extern Screen time_pick_screen;
 static Rect tp_area(void) { return drect(TP_X, TP_Y, TP_W, TP_H); }
-void time_pick(int *min, int start, const char *title) {   /* (rossini.h) open at START; *MIN set only if Done is tapped */
+void time_pick(int *min, int start, const char *title) {   /* (cyberslate.h) open at START; *MIN set only if Done is tapped */
 	int m = start < 0 ? 0 : start % 1440;
 	tp_out = min, tp_h = m / 60 % 12 ? m / 60 % 12 : 12, tp_m = m % 60 / 5 * 5, tp_pm = m >= 720;
 	snprintf(tp_title, sizeof(tp_title), "%s", title ? title : "");

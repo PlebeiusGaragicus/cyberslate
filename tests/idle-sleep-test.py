@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """
 tests/idle-sleep-test.py — the idle matrix: left untouched, the Kindle is asked to sleep within the limit, whatever is
-in front, in both Button modes; with a hold on, it stays awake until the hold ends. On the Mac, rossini-host by real
-scripted taps (tests/drive.py's Slate), the limits 6 s (ROSSINI_IDLE_SLEEP_S, ROSSINI_PAUSE_SLEEP_S), 48 cells at a
+in front, in both Button modes; with a hold on, it stays awake until the hold ends. On the Mac, cyberslate-host by real
+scripted taps (tests/drive.py's Slate), the limits 6 s (CYBERSLATE_IDLE_SLEEP_S, CYBERSLATE_PAUSE_SLEEP_S), 48 cells at a
 time: about a minute (its two 1 min timers).
 
-  python3 -I tests/idle-sleep-test.py [BUILD_DIR/rossini-host] [--only REGEX] [--list] [--jobs N] [--keep] [-v]
+  python3 -I tests/idle-sleep-test.py [BUILD_DIR/cyberslate-host] [--only REGEX] [--list] [--jobs N] [--keep] [-v]
 
 A cell = a fresh home (tools/shots-seed), one Button mode (config/button.conf: `shortcuts` tap=menu, `kindle`
 tap=kindle), a screen reached by taps, then nothing. "Asked to sleep": the program ran its sleep command
-(player_sleep_kindle; here ROSSINI_PAUSE_SLEEP_CMD, a line in a file) within LIMIT + MARGIN of the last touch and not
+(player_sleep_kindle; here CYBERSLATE_PAUSE_SLEEP_CMD, a line in a file) within LIMIT + MARGIN of the last touch and not
 before LIMIT - 1; the log's line that says why ("…: the Kindle sleeps") is shown with -v.
   every app             the ids the program's own usage line names (app_apps.c's rapp_list: a new app is here by itself)
                         and the deep links there that need no id, opened and left; the power button's shortcuts
   every player state    Podcasts, Audiobooks, Storytime, Read Along's Listen (the player, and on the page), Pink Noise:
                         playing (never a real sleep), paused, its sleep screen up playing and paused, the sleep timer
-                        run out, the episode / book ended. The sound is a stand-in rossini-play / rossini-noise /
-                        rossini-tts (STANDIN below): the apps' real code, no audio. (White Noise plays nothing: an app.)
+                        run out, the episode / book ended. The sound is a stand-in cyberslate-play / cyberslate-noise /
+                        cyberslate-tts (STANDIN below): the apps' real code, no audio. (White Noise plays nothing: an app.)
   every hold            a job (Read Along saving a book: awake while it runs, asleep after), the lock (its own 10 s),
                         SSH running and Stay on (HOOKS below: only a program that has those variables can be told);
                         a login, a job's cap, the timers by the minute: NEEDS_HOOK below
@@ -39,23 +39,23 @@ KNOWN_GAPS = []
 # A hold a test can fake only through a variable of the program's. Its name is looked for in the program: a build
 # without it prints the cells that need it as gaps ("not run, needs a hook"); one with it runs them.
 HOOKS = {
-    "ROSSINI_SSH_PID": "sshd's pid file, for /var/run/kssh.pid (powermenu.c:94 power_tick; no Mac test can write there)",
-    "ROSSINI_STAY_FILE": "Stay on's file, for /mnt/us/sshd/stay-on (cyberslate.c:100 ssh_stay_file); sshd.sh's last-login beside it",
-    "ROSSINI_JOB_CAP_S": "a job's cap (awake.c: 30 min untouched)",
+    "CYBERSLATE_SSH_PID": "sshd's pid file, for /var/run/kssh.pid (powermenu.c:94 power_tick; no Mac test can write there)",
+    "CYBERSLATE_STAY_FILE": "Stay on's file, for /mnt/us/sshd/stay-on (cyberslate.c:100 ssh_stay_file); sshd.sh's last-login beside it",
+    "CYBERSLATE_JOB_CAP_S": "a job's cap (awake.c: 30 min untouched)",
 }
 # Cells nobody can write yet: what they need isn't in the program under any name (the names here are proposals).
 # Printed as gaps. Once the name is in the program: FAIL (write the cell, drop the line).
 NEEDS_HOOK = [
-    ("Podcasts, Audiobooks: the sleep timer by the minute (15 min …) run out", "ROSSINI_TIMER_MIN_S",
+    ("Podcasts, Audiobooks: the sleep timer by the minute (15 min …) run out", "CYBERSLATE_TIMER_MIN_S",
      "the timers count real minutes (app_audiobooks.c:1732); Audiobooks' End of chapter and Pink Noise's 1 min are run"),
 ]
 
 LIMIT, MARGIN, LOCK_S = 6, 5, 10   # the idle limits here; how late a sleep may be asked; the lock's own time (lockscreen.c)
 MODES = {"shortcuts": "menu", "kindle": "kindle"}   # Utilities › Button: Power button shortcuts / Power button sleeps
 
-# ---- a stand-in for rossini-play, rossini-noise and rossini-tts (their lines, no sound; every line they're sent goes
-# to IDLE_TEST_HELPER_LOG). rossini-play: `pos` twice a second while it plays; IDLE_TEST_END_S: `end` after that long
-# playing; IDLE_TEST_NEXT_S: the next chapter's `file` after that long. rossini-tts: tests/fake-tts.py's answers
+# ---- a stand-in for cyberslate-play, cyberslate-noise and cyberslate-tts (their lines, no sound; every line they're sent goes
+# to IDLE_TEST_HELPER_LOG). cyberslate-play: `pos` twice a second while it plays; IDLE_TEST_END_S: `end` after that long
+# playing; IDLE_TEST_NEXT_S: the next chapter's `file` after that long. cyberslate-tts: tests/fake-tts.py's answers
 # (IDLE_TEST_WORD_S a word said, IDLE_TEST_SAVE_S a piece saved) and, which that one hasn't, `pause` and `resume`:
 # without them a paused Listen goes on "reading" (a `start` a sentence, each one a keep_awake)
 STANDIN = r'''
@@ -72,7 +72,7 @@ st = {"on": 0, "file": 0, "ms": 0.0, "played": 0.0, "nf": 0, "nexted": 0}
 def ticker():
     while True:
         time.sleep(0.5)
-        if not st["on"] or name != "rossini-play": continue
+        if not st["on"] or name != "cyberslate-play": continue
         st["ms"] += 500; st["played"] += 0.5
         if END_S and st["played"] >= END_S: st["on"] = 0; out("end"); continue
         if NEXT_S and st["played"] >= NEXT_S and st["file"] + 1 < st["nf"] and not st["nexted"]:
@@ -116,7 +116,7 @@ def voice():
         elif c == "savestop": sgen[0] += 1; done[0] = 0; out("saved 0 0 0")
         elif c == "quit": break
     os._exit(0)
-if name == "rossini-tts": voice()
+if name == "cyberslate-tts": voice()
 threading.Thread(target=ticker, daemon=True).start()
 out("ready"); out("out 1 Stand-in headphones")
 for line in sys.stdin:
@@ -142,7 +142,7 @@ class World(Slate):
         self.home = f"{self.tmp}/home"
         shutil.copytree(f"{ROOT}/tools/shots-seed", self.home)
         os.makedirs(f"{self.home}/logs", exist_ok=True)
-        for d, _, fs in os.walk(self.home):   # (the seed's own paths, as tools/shots-rossini.sh fills them in)
+        for d, _, fs in os.walk(self.home):   # (the seed's own paths, as tools/shots.sh fills them in)
             for f in fs:
                 p = os.path.join(d, f)
                 if os.path.getsize(p) < 200000:
@@ -151,22 +151,22 @@ class World(Slate):
         open(f"{self.home}/config/button.conf", "w").write(f"tap={MODES[mode]}\n")
         open(f"{self.home}/config/voice.env", "w").write("API_KEY=stand-in-key\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n")   # (the Studio's key: Save for offline; VOICE_URL: never the real Studio with a stand-in key)
         for name, text in (conf or {}).items(): open(f"{self.home}/config/{name}", "w").write(text)
-        self.fifo, self.log, self.slept, self.hlog = f"{self.tmp}/in", f"{self.home}/logs/kapps.txt", f"{self.tmp}/slept", f"{self.tmp}/helper.txt"
+        self.fifo, self.log, self.slept, self.hlog = f"{self.tmp}/in", f"{self.home}/logs/cyberslate.txt", f"{self.tmp}/slept", f"{self.tmp}/helper.txt"
         os.mkfifo(self.fifo)
-        e = dict(os.environ, KAPPS_HOME=self.home, KAPPS_DIR=World.kd, ROSSINI_SECRETS=f"{self.tmp}/sec",
-                 KAPPS_BOOKS=f"{self.home}/media/books",
+        e = dict(os.environ, CYBERSLATE_HOME=self.home, CYBERSLATE_DIR=World.kd, CYBERSLATE_SECRETS=f"{self.tmp}/sec",
+                 CYBERSLATE_BOOKS=f"{self.home}/media/books",
                  AUDIOBOOKS_DIR=f"{self.home}/media/audiobooks", PODCASTS_DIR=f"{self.home}/media/podcasts",
-                 KAPPS_STORAGE_TEST="1", KAPPS_LOG=self.log, KAPPS_INPUT=self.fifo, KAPPS_SCREEN="1072x1448@300",
-                 KAPPS_SHOT_LINES="1", ROSSINI_IDLE_SLEEP_S=str(LIMIT), ROSSINI_PAUSE_SLEEP_S=str(LIMIT),
-                 ROSSINI_PAUSE_SLEEP_CMD=f"echo slept >> '{self.slept}'", IDLE_TEST_HELPER_LOG=self.hlog, IDLE_TEST_WORD_S="0.12")
-        for k in [k for k in e if k.startswith("KAPPS_PREVIEW")]: del e[k]
+                 CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=self.log, CYBERSLATE_INPUT=self.fifo, CYBERSLATE_SCREEN="1072x1448@300",
+                 CYBERSLATE_SHOT_LINES="1", CYBERSLATE_IDLE_SLEEP_S=str(LIMIT), CYBERSLATE_PAUSE_SLEEP_S=str(LIMIT),
+                 CYBERSLATE_PAUSE_SLEEP_CMD=f"echo slept >> '{self.slept}'", IDLE_TEST_HELPER_LOG=self.hlog, IDLE_TEST_WORD_S="0.12")
+        for k in [k for k in e if k.startswith("CYBERSLATE_PREVIEW")]: del e[k]
         e.update(env or {})
         if "ssh" in hold:    # sshd "runs": its pid file, a live pid in it (ours)
-            e["ROSSINI_SSH_PID"] = f"{self.tmp}/kssh.pid"
-            open(e["ROSSINI_SSH_PID"], "w").write(f"{os.getpid()}\n")
+            e["CYBERSLATE_SSH_PID"] = f"{self.tmp}/kssh.pid"
+            open(e["CYBERSLATE_SSH_PID"], "w").write(f"{os.getpid()}\n")
         if "stay" in hold:   # SSH › Stay on is on
-            e["ROSSINI_STAY_FILE"] = f"{self.tmp}/stay-on"
-            open(e["ROSSINI_STAY_FILE"], "w").write("SSH stays on (idle-sleep-test)\n")
+            e["CYBERSLATE_STAY_FILE"] = f"{self.tmp}/stay-on"
+            open(e["CYBERSLATE_STAY_FILE"], "w").write("SSH stays on (idle-sleep-test)\n")
         if "login" in hold:  # … and sshd.sh saw a login a minute ago (its last-login, beside stay-on)
             open(f"{self.tmp}/last-login", "w").write(f"{int(time.time()) - 60}\n")
         if "stay" in hold and "login" not in hold and "stale" not in hold and "nolog" not in hold:   # (no login for 40 min)
@@ -174,7 +174,7 @@ class World(Slate):
         if "stale" in hold:  # … set 25 h ago, no login since (and stopping SSH then: a line in a file)
             open(f"{self.tmp}/last-login", "w").write(f"{int(time.time()) - 25 * 3600}\n")
         if "stale" in hold or "stale_only" in hold:
-            e["ROSSINI_SSH_STOP_CMD"] = f"echo stopped >> '{self.tmp}/ssh-stopped'"
+            e["CYBERSLATE_SSH_STOP_CMD"] = f"echo stopped >> '{self.tmp}/ssh-stopped'"
             t = time.time() - 25 * 3600
             os.utime(f"{self.tmp}/stay-on", (t, t))
         self.p = subprocess.Popen([World.host, app], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -265,7 +265,7 @@ class World(Slate):
         return True, f"awake {secs} s"
 
 
-# ---- where the taps go (design units, 758 x 1024; found on tools/shots-rossini.sh's pictures)
+# ---- where the taps go (design units, 758 x 1024; found on tools/shots.sh's pictures)
 POD_PLAY = (619, 286)        # Podcasts › Episodes: the first episode's ▶ (it opens the player, playing)
 AB_PILL = (368, 44)          # Audiobooks: the header's pill, its cover (the player, cued)
 PLAYER_PLAY = (379, 793)     # the player's ⏯ (Podcasts, Audiobooks)
@@ -295,7 +295,7 @@ def story_playing(w):
 def listen_still(w): return lambda: "the voice stopped" if w.logged("listen: stopped") or w.logged("listen: the end of the book") else None
 def pn_playing(w):
     w.tap(*PN_WHITE); w.need("pinknoise: playing"); w.sound("play")
-def pn_still(w): return lambda: "the sound stopped" if w.logged("pinknoise: paused") or w.logged("rossini-noise ended") else None
+def pn_still(w): return lambda: "the sound stopped" if w.logged("pinknoise: paused") or w.logged("cyberslate-noise ended") else None
 
 
 # -- the shared player (Podcasts, Audiobooks): START puts it in the player, playing
@@ -366,7 +366,7 @@ def c_page_paused(w):
 def c_pn_paused(w): pn_playing(w); w.tap(*PN_PLAY); w.need("pinknoise: paused"); w.mark("the pause", w.touched); return w.sleeps()
 def c_pn_doze_paused(w):
     pn_playing(w); w.power(); w.need("open pn_doze"); w.tap(*DOZE_PLAY); w.need("pinknoise: paused"); w.mark("the pause", w.touched); return w.sleeps()
-def c_pn_timer(doze):   # its sleep timer, 1 min (the shots' KAPPS_PN_TIMER: set as the app opens, 59 s left), run out
+def c_pn_timer(doze):   # its sleep timer, 1 min (the shots' CYBERSLATE_PN_TIMER: set as the app opens, 59 s left), run out
     def run(w):
         pn_playing(w)
         if doze: w.power(); w.need("open pn_doze")
@@ -374,7 +374,7 @@ def c_pn_timer(doze):   # its sleep timer, 1 min (the shots' KAPPS_PN_TIMER: set
     return run
 
 # -- the holds
-def c_job(w):   # Read Along, a book open, Save for offline running (KAPPS_READER_AUTO=save; the stand-in voice's IDLE_TEST_SAVE_S a piece)
+def c_job(w):   # Read Along, a book open, Save for offline running (CYBERSLATE_READER_AUTO=save; the stand-in voice's IDLE_TEST_SAVE_S a piece)
     w.tap(*BOOK_SMALL); w.need("open book_sheet"); w.tap(*SHEET_READ); w.need("listen: offline: saving the book")
     w.mark("the job started")
     t = w.asked_by(LIMIT + 3)   # (it runs ~12 s)
@@ -405,8 +405,8 @@ def c_paused_awake(start):
 def app_ids(host):
     """what the program itself says opens: its usage line's ids (rapp_list: every row of APPS_ with a screen) and the deep
     links that need no id"""
-    # (KAPPS_DIR: the Python apps are the folders it finds there, no rows of the program's)
-    u = subprocess.run([host, "no-such-app"], capture_output=True, text=True, env=dict(os.environ, KAPPS_DIR=__import__("drive").kapps_dir(ROOT))).stderr
+    # (CYBERSLATE_DIR: the Python apps are the folders it finds there, no rows of the program's)
+    u = subprocess.run([host, "no-such-app"], capture_output=True, text=True, env=dict(os.environ, CYBERSLATE_DIR=__import__("drive").cs_dir(ROOT))).stderr
     m = re.search(r"^usage: \S+ (\S+)$", u, re.M)
     if not m: sys.exit(f"idle-sleep-test: no usage line from {host}:\n{u}")
     ids = m.group(1).split("|")
@@ -422,9 +422,9 @@ def app_ids(host):
 class Cell:
     def __init__(self, name, app, mode, run, env=None, conf=None, hold=(), first=False):
         self.name, self.app, self.mode, self.run, self.env, self.conf, self.hold, self.first = name, app, mode, run, env, conf, hold, first
-        self.needs = [{"ssh": "ROSSINI_SSH_PID", "stay": "ROSSINI_STAY_FILE", "login": "ROSSINI_STAY_FILE",
-                       "stale": "ROSSINI_STAY_FILE", "nolog": "ROSSINI_STAY_FILE",
-                       "stale_only": "ROSSINI_STAY_FILE"}[h] for h in hold]
+        self.needs = [{"ssh": "CYBERSLATE_SSH_PID", "stay": "CYBERSLATE_STAY_FILE", "login": "CYBERSLATE_STAY_FILE",
+                       "stale": "CYBERSLATE_STAY_FILE", "nolog": "CYBERSLATE_STAY_FILE",
+                       "stale_only": "CYBERSLATE_STAY_FILE"}[h] for h in hold]
 
 
 def cells(host):
@@ -436,7 +436,7 @@ def cells(host):
             if a in JOB_APPS: add(f"app {a}: a job, awake ({JOB_APPS[a]})", a, c_app_awake); continue
             add(f"app {a}", a, lambda w: (w.need("open "), w.sleeps())[1])
         add("app webconfig, a job capped at 8 s: asleep after its cap", "webconfig", lambda w: (w.need("open "), w.sleeps(limit=8, soonest=7))[1],
-            {"ROSSINI_JOB_CAP_S": "8"})
+            {"CYBERSLATE_JOB_CAP_S": "8"})
         if mode == "shortcuts": add("the power button's shortcuts left open", "todo", c_menu)
         END, NEXT, FAST = {"IDLE_TEST_END_S": "4"}, {"IDLE_TEST_NEXT_S": "5"}, {"IDLE_TEST_WORD_S": "0.01"}
         for name, app, start in (("Podcasts", "podcasts", pod_playing), ("Audiobooks", "audiobooks", ab_playing)):
@@ -464,7 +464,7 @@ def cells(host):
         add("Pink Noise: paused", "pinknoise", c_pn_paused)
         add("Pink Noise: its sleep screen up, playing", "pinknoise", c_doze_playing(pn_playing, "open pn_doze", pn_still))
         add("Pink Noise: its sleep screen up, paused", "pinknoise", c_pn_doze_paused)
-        TIMER = {"KAPPS_PREVIEW": "1", "KAPPS_PN_TIMER": "1"}   # (a minute: these cells start first, the run waits for them)
+        TIMER = {"CYBERSLATE_PREVIEW": "1", "CYBERSLATE_PN_TIMER": "1"}   # (a minute: these cells start first, the run waits for them)
         add("Pink Noise: the sleep timer (1 min) run out", "pinknoise", c_pn_timer(0), TIMER, first=True)
         add("Pink Noise: its sleep screen up, the sleep timer (1 min) run out", "pinknoise", c_pn_timer(1), TIMER, first=True)
         # Auto Sleep (on by default; config/power.conf listen_doze=0: off)
@@ -477,7 +477,7 @@ def cells(host):
         add("Pink Noise: playing untouched: its sleep screen by itself", "pinknoise", c_auto_doze(pn_playing, "pn_doze", pn_still))
         # the holds
         add("a job (Read Along saving a book): awake while it runs, asleep after", "reader", c_job,
-            {"KAPPS_READER_AUTO": "save", "IDLE_TEST_SAVE_S": "1.5"})
+            {"CYBERSLATE_READER_AUTO": "save", "IDLE_TEST_SAVE_S": "1.5"})
         add(f"the lock, not unlocked: asleep again in its own {LOCK_S} s", "apps", c_lock, conf={"startup.conf": "start=apps\n"})
         add("SSH running, To-do open: awake", "todo", c_app_awake, hold=("ssh",))
         add("SSH running, Podcasts paused: awake", "podcasts", c_paused_awake(pod_playing), hold=("ssh",))
@@ -542,8 +542,8 @@ def main(a):
         elif x == "--list": listing = True
         elif x.startswith("-"): sys.exit(__doc__)
         else: host = x
-    host = host or os.environ.get("ROSSINI_HOST") or f"{ROOT}/.build/rossini/rossini-host"
-    if not os.access(host, os.X_OK): sys.exit(f"idle-sleep-test: no {host}: tools/build-rossini.sh --host BUILD_DIR")
+    host = host or os.environ.get("CYBERSLATE_HOST") or f"{ROOT}/.build/cyberslate/cyberslate-host"
+    if not os.access(host, os.X_OK): sys.exit(f"idle-sleep-test: no {host}: tools/build.sh --host BUILD_DIR")
     t0 = time.monotonic()
     todo = [c for c in cells(host) if not only or re.search(only, c.name)]
     if listing:
@@ -553,11 +553,11 @@ def main(a):
     program = open(host, "rb").read()
     World.host = host
     World.base = tempfile.mkdtemp(prefix="idle-")
-    World.kd = f"{World.base}/kd"   # KAPPS_DIR: the app's folder as it is, but bin/: the stand-in sound
+    World.kd = f"{World.base}/kd"   # CYBERSLATE_DIR: the app's folder as it is, but bin/: the stand-in sound
     os.makedirs(f"{World.kd}/bin")
-    from drive import make_kapps_dir
-    make_kapps_dir(World.kd, ROOT)
-    for n in ("rossini-play", "rossini-noise", "rossini-tts"):
+    from drive import make_cs_dir
+    make_cs_dir(World.kd, ROOT)
+    for n in ("cyberslate-play", "cyberslate-noise", "cyberslate-tts"):
         open(f"{World.kd}/bin/{n}", "w").write(f"#!{sys.executable} -I\n{STANDIN}")
         os.chmod(f"{World.kd}/bin/{n}", 0o755)
     lines = []

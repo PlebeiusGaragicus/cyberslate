@@ -27,7 +27,7 @@
 
 #include "ui.h"
 
-const char *kapps_dir = "/mnt/us/kapps", *kapps_home = "/mnt/us/kapps";
+const char *cs_dir = "/mnt/us/cyberslate", *cs_home = "/mnt/us/cyberslate";
 
 double now_ms(void) {
 	struct timespec ts;
@@ -82,16 +82,16 @@ const char *dev_input(const char *env, const char *words, const char *def) {
 /* the screen turns with the Kindle (an accelerometer: the Oasis 3), so no edge is always the bottom; asked once */
 int dev_turns(void) {
 	static int t = -1;
-	if (t < 0) t = dev_input("ROSSINI_ACCEL", "bma2x2 accel", NULL) != NULL;
+	if (t < 0) t = dev_input("CYBERSLATE_ACCEL", "bma2x2 accel", NULL) != NULL;
 	return t;
 }
-/* the fuel gauge: ROSSINI_BATT, else the Basic's bd71827_bat, else the Oasis 3's max77796-battery */
+/* the fuel gauge: CYBERSLATE_BATT, else the Basic's bd71827_bat, else the Oasis 3's max77796-battery */
 const char *batt_dir(void) {
 	static const char *d;
 	if (d) return d;
 	const char *c[] = {"/sys/class/power_supply/bd71827_bat", "/sys/class/power_supply/max77796-battery"};
-	d = getenv("ROSSINI_BATT") && *getenv("ROSSINI_BATT") ? getenv("ROSSINI_BATT") : c[0];
-	for (int i = 0; i < 2 && !getenv("ROSSINI_BATT"); i++) {
+	d = getenv("CYBERSLATE_BATT") && *getenv("CYBERSLATE_BATT") ? getenv("CYBERSLATE_BATT") : c[0];
+	for (int i = 0; i < 2 && !getenv("CYBERSLATE_BATT"); i++) {
 		char p[200];
 		snprintf(p, sizeof(p), "%s/capacity", c[i]);
 		if (exists(p)) { d = c[i]; break; }
@@ -121,7 +121,7 @@ long batt_read(const char *name) {
 }
 
 /* ---- log -------------------------------------------------------------------------
- * KAPPS_LOG is the log file (on the storage); KAPPS_LOGBUF a RAM buffer used
+ * CYBERSLATE_LOG is the log file (on the storage); CYBERSLATE_LOGBUF a RAM buffer used
  * while the storage is exported over USB, appended to the log once it's back.
  * The launcher's shell writes the same buffer (its power watcher). */
 static void flush_buf(const char *buf, const char *logf) {
@@ -149,10 +149,10 @@ void logm(const char *fmt, ...) {
 	vsnprintf(line + n, sizeof(line) - n - 1, fmt, ap);
 	va_end(ap);
 	strcat(line, "\n");
-	const char *buf = getenv("KAPPS_LOGBUF");
+	const char *buf = getenv("CYBERSLATE_LOGBUF");
 	char deflog[512];
-	snprintf(deflog, sizeof(deflog), "%s/logs/kapps.txt", kapps_home);
-	const char *logf = env_or("KAPPS_LOG", deflog);
+	snprintf(deflog, sizeof(deflog), "%s/logs/cyberslate.txt", cs_home);
+	const char *logf = env_or("CYBERSLATE_LOG", deflog);
 	if (buf && *buf) {
 		FILE *f = fopen(buf, "a");
 		if (f) { fputs(line, f); fclose(f); }
@@ -162,11 +162,11 @@ void logm(const char *fmt, ...) {
 		FILE *f = fopen(logf, "a");
 		if (f) { fputs(line, f); fclose(f); }
 	}
-	if (getenv("KAPPS_LOG_STDERR")) fputs(line, stderr);
+	if (getenv("CYBERSLATE_LOG_STDERR")) fputs(line, stderr);
 }
 
 /* ---- monthly log archival ------------------------------------------------------------------------------------------
- * While logs_keep is set, nothing in KAPPS_HOME/logs is trimmed or deleted; on the first write of a new month, last
+ * While logs_keep is set, nothing in CYBERSLATE_HOME/logs is trimmed or deleted; on the first write of a new month, last
  * month's files (and the wake-syslog folder) move into logs/YYYY-MM/ under their own names. Checked once per month per
  * process by logm, battlog.c and the touch recorder via logs/.month (written without moving anything on first run).
  * Moves only forward (a process with an earlier clock or TZ moves nothing), and only the process that creates
@@ -188,24 +188,24 @@ static int month_name(const char *s) {   /* S is "YYYY-MM" */
 }
 void logs_month(void) {
 	static int at = -1;   /* the month this process last looked in */
-	if (!logs_keep || !kapps_home) return;
+	if (!logs_keep || !cs_home) return;
 	char cur[16], was[16] = "", mark[600], dir[600];
 	int m = month_now(cur, sizeof(cur));
 	if (m == at) return;
 	at = m;   /* (before any logm below: it comes back here) */
-	snprintf(mark, sizeof(mark), "%s/logs/.month", kapps_home);
+	snprintf(mark, sizeof(mark), "%s/logs/.month", cs_home);
 	read_file(mark, was, sizeof(was));
 	was[strcspn(was, "\r\n")] = 0;
 	if (month_name(was) && strcmp(was, cur) >= 0) return;   /* (this month's already, or a later one's: never back) */
 	char line[24];
 	snprintf(line, sizeof(line), "%s\n", cur);
 	if (!month_name(was)) { write_file(mark, line); return; }   /* (the first run: from now on) */
-	snprintf(dir, sizeof(dir), "%s/logs/%s", kapps_home, was);
+	snprintf(dir, sizeof(dir), "%s/logs/%s", cs_home, was);
 	int mine = mkdir(dir, 0777) == 0;
 	write_file(mark, line);
 	if (!mine) return;   /* (another process moves them, or did) */
 	char logs[600], (*names)[96] = malloc(512 * 96);
-	snprintf(logs, sizeof(logs), "%s/logs", kapps_home);
+	snprintf(logs, sizeof(logs), "%s/logs", cs_home);
 	DIR *d = opendir(logs);
 	struct dirent *de;
 	int n = 0, moved = 0;
@@ -226,13 +226,13 @@ void logs_month(void) {
 	logm("logs: %s's moved to logs/%s (%d of them); nothing is deleted", was, was, moved);
 }
 static int month_cmp(const void *a, const void *b) { return strcmp(a, b); }
-/* a log read back whole (rossini.h's battlog_load, About's installs): FN gets each file of NAME there is, oldest
+/* a log read back whole (cyberslate.h's battlog_load, About's installs): FN gets each file of NAME there is, oldest
  * first: logs/YYYY-MM/NAME by month (those before FROM, "YYYY-MM", left out; NULL: all), then logs/NAME.1, then
  * logs/NAME */
 void logs_each(const char *name, const char *from, void (*fn)(const char *path, void *ctx), void *ctx) {
 	char logs[600], p[800], months[240][8];
 	int n = 0;
-	snprintf(logs, sizeof(logs), "%s/logs", kapps_home);
+	snprintf(logs, sizeof(logs), "%s/logs", cs_home);
 	DIR *d = opendir(logs);
 	struct dirent *de;
 	while (d && n < 240 && (de = readdir(d)))
@@ -250,9 +250,9 @@ void logs_each(const char *name, const char *from, void (*fn)(const char *path, 
 }
 
 /* ---- the touch recorder ------------------------------------------------------------------
- * On while KAPPS_HOME/touchlog exists (checked every 2 s): every input line, screen refresh
+ * On while CYBERSLATE_HOME/touchlog exists (checked every 2 s): every input line, screen refresh
  * (with duration), and keyboard/editor interpretation — stamped with CLOCK_BOOTTIME in ms
- * (input lines use cs) — goes to KAPPS_HOME/logs/touch.txt for tuning typing and refreshes.
+ * (input lines use cs) — goes to CYBERSLATE_HOME/logs/touch.txt for tuning typing and refreshes.
  * Under logs_keep, touch.txt archives to logs/YYYY-MM/ at month boundaries. At 8 MB (~1 day
  * of use) it rotates to touch.txt.1 (replacing any earlier .1) so the latest day is always
  * kept and total size stays ≤ 16 MB. Recording writes to storage on every input line, so
@@ -282,7 +282,7 @@ void tlog_check(void) {
 	if (now_ms() - tlog_checked < 2000) return;
 	tlog_checked = now_ms();
 	char flag[512];
-	snprintf(flag, sizeof(flag), "%s/touchlog", kapps_home);
+	snprintf(flag, sizeof(flag), "%s/touchlog", cs_home);
 	int want = storage_present() && exists(flag);
 	if (logs_keep && want && tlog_on && month_now(NULL, 0) != tlog_month) {   /* (a new month: touch.txt has moved, or
 		is about to: closed, and opened again below) */
@@ -293,7 +293,7 @@ void tlog_check(void) {
 	}
 	if (want == tlog_on) return;
 	if (want) {
-		snprintf(tlog_path, sizeof(tlog_path), "%s/logs/touch.txt", kapps_home);
+		snprintf(tlog_path, sizeof(tlog_path), "%s/logs/touch.txt", cs_home);
 		struct stat st;
 		logs_month();
 		tlog_month = month_now(NULL, 0);
@@ -351,10 +351,18 @@ int read_file(const char *path, char *buf, size_t n) {
 	buf[got] = 0;
 	return (int)got;
 }
+void ensure_runtime_dirs(void) {
+	if (mkdir("/tmp/cyberslate", 0777) == 0) chmod("/tmp/cyberslate", 01777);
+	mkdir("/var/run/cyberslate", 0755);
+}
 int write_file(const char *path, const char *s) {   /* (a crash or a power cut mid-write leaves the old file, not half) */
 	char tmp[1200];
 	if (snprintf(tmp, sizeof(tmp), "%s.tmp.%d", path, (int)getpid()) >= (int)sizeof(tmp)) return -1;
 	FILE *f = fopen(tmp, "w");
+	if (!f && errno == ENOENT && (!strncmp(path, "/tmp/cyberslate/", 16) || !strncmp(path, "/var/run/cyberslate/", 20))) {
+		ensure_runtime_dirs();
+		f = fopen(tmp, "w");
+	}
 	if (!f) return -1;
 	int ok = fputs(s, f) >= 0;
 	ok = fclose(f) == 0 && ok;
@@ -363,7 +371,7 @@ int write_file(const char *path, const char *s) {   /* (a crash or a power cut m
 }
 int exists(const char *path) { return access(path, F_OK) == 0; }
 int storage_present(void) {
-	const char *t = getenv("KAPPS_STORAGE_TEST");   /* previews: pretend it's there */
+	const char *t = getenv("CYBERSLATE_STORAGE_TEST");   /* previews: pretend it's there */
 	if (t) return *t == '1';
 	return exists("/mnt/us/documents");
 }
@@ -399,7 +407,7 @@ static pid_t fork_sh(const char *cmd, int *outfd) {
 		dup2(nul, 0);
 		if (outfd) dup2(p[1], 1);
 		else dup2(nul, 1);
-		if (!getenv("KAPPS_CHILD_STDERR")) dup2(nul, 2);
+		if (!getenv("CYBERSLATE_CHILD_STDERR")) dup2(nul, 2);
 		for (int fd = 3; fd < 256; fd++) close(fd);
 		signal(SIGPIPE, SIG_DFL);
 		execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
@@ -633,7 +641,7 @@ void keep_awake(void) {
 	awake_asked = now_ms();
 	if (now_ms() - last < 20000) return;
 	last = now_ms();
-	if (access("/var/run/rossini-powerd.sock", F_OK) == 0) return;   /* (rossini-powerd: CyberSlate's awake.c owns idle sleep) */
+	if (access("/var/run/cyberslate/powerd.sock", F_OK) == 0) return;   /* (cyberslate-powerd: CyberSlate's awake.c owns idle sleep) */
 	run_bg("lipc-set-prop -i com.lab126.powerd touchScreenSaverTimeout 1");
 }
 
@@ -643,11 +651,11 @@ int wifi_ip(char *out, size_t n) {
 	if (s < 0) return 0;
 	struct ifreq ifr;
 	memset(&ifr, 0, sizeof(ifr));
-	snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", env_or("KAPPS_WIFI_IF", "wlan0"));
+	snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", env_or("CYBERSLATE_WIFI_IF", "wlan0"));
 	int ok = ioctl(s, SIOCGIFADDR, &ifr) == 0;
 	close(s);
 	if (!ok) {
-		const char *fake = getenv("KAPPS_FAKE_IP");   /* previews */
+		const char *fake = getenv("CYBERSLATE_FAKE_IP");   /* previews */
 		if (fake) { snprintf(out, n, "%s", fake); return 1; }
 		return 0;
 	}

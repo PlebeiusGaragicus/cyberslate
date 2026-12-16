@@ -8,7 +8,7 @@ tests/assistant-test.py — unit + end-to-end tap tests for:
      cue, live partial & saved-audio offline card + retry, header voice/speed dropdown, silent Back hold -> resume with
      `--history` -> `+` Confirm fresh chat, Files › without ghost voice call, and no-headset text fallback.
 
-Usage: python3 -I tests/assistant-test.py [BUILD_DIR/rossini-host] [SHOT_DIR]
+Usage: python3 -I tests/assistant-test.py [BUILD_DIR/cyberslate-host] [SHOT_DIR]
 """
 import http.server
 import json
@@ -31,7 +31,7 @@ from cabinet import Cabinet
 import prompts
 import radicale
 
-host = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(ROOT), ".build", "rossini", "rossini-host")
+host = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(ROOT), ".build", "cyberslate", "cyberslate-host")
 shot_dir = sys.argv[2] if len(sys.argv) > 2 else ""
 if shot_dir:
     os.makedirs(shot_dir, exist_ok=True)
@@ -220,9 +220,9 @@ httpd.shutdown()
 
 
 # ==============================================================================
-# 3. End-to-end rossini-host tap tests
+# 3. End-to-end cyberslate-host tap tests
 # ==============================================================================
-print("\n[3] End-to-end rossini-host tap tests")
+print("\n[3] End-to-end cyberslate-host tap tests")
 seed = os.path.join(tmp, "seed")
 os.makedirs(os.path.join(seed, "chats"), exist_ok=True)
 os.makedirs(os.path.join(seed, "config"), exist_ok=True)
@@ -362,11 +362,11 @@ with open(butler_sh, "w") as f:
 os.chmod(butler_sh, 0o755)
 
 env = {
-    "KAPPS_HEADSET": "60 100 1 6",
-    "ROSSINI_CALL_CMD": butler_sh,
-    "KAPPS_READER_STUDIO": "1",
-    "KAPPS_WIFI_IF": "lo0",
-    "ROSSINI_SECRETS": sec,
+    "CYBERSLATE_HEADSET": "60 100 1 6",
+    "CYBERSLATE_CALL_CMD": butler_sh,
+    "CYBERSLATE_READER_STUDIO": "1",
+    "CYBERSLATE_WIFI_IF": "lo0",
+    "CYBERSLATE_SECRETS": sec,
 }
 
 s = drive.Slate("chat", host=host, env=env, seed=seed)
@@ -510,7 +510,7 @@ finally:
 
 # 3D: No-headset text fallback
 print("\n[4] Text fallback (no headset)")
-env_no_mic = {"KAPPS_WIFI_IF": "lo0", "ROSSINI_SECRETS": sec}
+env_no_mic = {"CYBERSLATE_WIFI_IF": "lo0", "CYBERSLATE_SECRETS": sec}
 s2 = drive.Slate("assistant", host=host, env=env_no_mic, seed=seed)
 try:
     check("Assistant opens cleanly in text mode with no headset", s2.logged("open assistant"))
@@ -533,10 +533,10 @@ with open(denied_sh, "w") as f:
     f.write(f'#!/bin/sh\nexec python3 -I "{butler_py}" "{denied_log}" "$@"\n')
 os.chmod(denied_sh, 0o755)
 env_denied = {
-    "KAPPS_HEADSET": "60 100 1 6",
-    "ROSSINI_CALL_CMD": denied_sh,
-    "KAPPS_WIFI_IF": "lo0",
-    "ROSSINI_SECRETS": sec_denied,
+    "CYBERSLATE_HEADSET": "60 100 1 6",
+    "CYBERSLATE_CALL_CMD": denied_sh,
+    "CYBERSLATE_WIFI_IF": "lo0",
+    "CYBERSLATE_SECRETS": sec_denied,
 }
 s3 = drive.Slate("assistant", host=host, env=env_denied, seed=seed)
 try:

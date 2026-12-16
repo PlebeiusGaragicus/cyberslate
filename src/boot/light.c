@@ -13,13 +13,13 @@
 #include <unistd.h>
 
 #include "player_ui.h"
-#include "rossini.h"
+#include "cyberslate.h"
 /* ---- the light ---------------------------------------------------------------------------------------------------- */
 static int light_lv = -1, light_mx = 24;
 static int fd_from = -1, fd_to;   /* the fade under way (fd_from -1: none): where it started and where it goes */
 static double fd_at;
 #define LIGHT_FADE_MS 2000.0   /* duration of a full fade, down or up */
-void light_read(void) {   /* (waits for powerd: two processes under lipc; <0.5 ms IPC under rossini-powerd) */
+void light_read(void) {   /* (waits for powerd: two processes under lipc; <0.5 ms IPC under cyberslate-powerd) */
 	if (powerd_active()) {
 		char b[64];
 		int lv = -1, mx = 24;
@@ -36,7 +36,7 @@ void light_read(void) {   /* (waits for powerd: two processes under lipc; <0.5 m
 /* Reading the level without blocking the loop on powerd (two lipc-get-prop calls take ~50–100 ms each): light_recall
  * loads the last known level from LIGHT_LAST (RAM) so a fresh start draws it at once; light_read_bg queries powerd in
  * the background and calls CHANGED if the answer differs (a level set since the query, or a fade under way, wins). */
-#define LIGHT_LAST "/tmp/rossini-light"
+#define LIGHT_LAST "/tmp/cyberslate/light"
 static int light_said = -1, light_said_mx;
 static double light_set_at;
 static void light_note(void) {   /* (kept for the next start, when it changed) */
@@ -91,7 +91,7 @@ int light_level(void) { return light_lv < 0 ? 0 : light_lv; }
 int light_max(void) { return light_mx; }
 static int lm_base = -1, lm_target = -1;   /* the level to come back to (-1: none kept); where the light is going */
 #define FADE_STEPS 14          /* at most: a lipc call takes ~0.1 s, so 23 steps (24 → 1) wouldn't fit in 2 s; levels skip */
-#define FADE_TOK "/tmp/rossini-lightfade"
+#define FADE_TOK "/tmp/cyberslate/lightfade"
 /* The fade: one shell loop in the background (a step every FADE_MS / steps; each lipc call takes ~0.1 s), stopped by
  * the next fade or a manual light_set. Each fade writes its token number to FADE_TOK before the loop starts; the loop
  * checks it before every step and exits if another token or 0 is there (using a token avoids the race where a stop
@@ -151,7 +151,7 @@ static void fade_to(int to) {
 /* The level to come back to is persisted in config/light-base from dim until restored (or overridden by hand), so an
  * app restart while dimmed doesn't lose the pre-dim level and leave the light stuck at 1; light_restore_stale restores
  * it on startup. A dim that interrupts a fade back up keeps the fade's target, not the mid-fade level. */
-static void base_path(char *p, size_t n) { snprintf(p, n, "%s/config/light-base", kapps_home); }
+static void base_path(char *p, size_t n) { snprintf(p, n, "%s/config/light-base", cs_home); }
 static void base_save(int v) {
 	char p[600], b[16];
 	base_path(p, sizeof(p));
@@ -226,7 +226,7 @@ void light_sleeping(void) {
 	wake_to = fd_to;
 	logm("light: the sleep: the fade stopped; %d at the wake", fd_to);
 }
-/* (rossini.h; awake.c's sleep_ask) a sleep is asked for: the players' sleep screens close first (their light back up),
+/* (cyberslate.h; awake.c's sleep_ask) a sleep is asked for: the players' sleep screens close first (their light back up),
  * and a fade begun now would race powerd putting the light out. Their levels wait for the wake instead */
 void light_sleep_coming(void) {
 	coming_at = now_ms();

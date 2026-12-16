@@ -3,8 +3,8 @@
  * record, the central directory, and deflate/stored entries. No ZIP64, no
  * encryption, size caps (zip bombs). Deflate entries are inflated with puff.
  */
-#ifndef KAPPS_READER_ZIP_H
-#define KAPPS_READER_ZIP_H
+#ifndef CYBERSLATE_READER_ZIP_H
+#define CYBERSLATE_READER_ZIP_H
 
 #include <stddef.h>
 

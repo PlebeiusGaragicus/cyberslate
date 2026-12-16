@@ -8,11 +8,11 @@ ABVStudio's transcription over Wi-Fi, become the entry's text (what was typed be
 voice entry has a microphone under its time; opened, its player sits over the first lines of its words (a tap opens all
 of them on a scrolling page). A voice memo's text is not editable.
 
-The file: journal.jsonl in the app's data folder (app.data: /mnt/us/rossini/journal/ on the Kindle), a line each:
+The file: journal.jsonl in the app's data folder (app.data: /mnt/us/cyberslate/journal/ on the Kindle), a line each:
 {"date":"YYYY-MM-DD","time":"HH:MM","text":…[,"image":…][,"audio":NAME,"secs":S[,"heard":1][,"rec":1][,"blank":1]]}
 (heard: its words are in the text; rec: being recorded; blank: the transcriber heard no words in it, so it isn't sent
 again automatically). A voice memo is an entry from its first second so a power loss mid-recording never loses it:
-rossini-mic writes its WAV as it records, and an entry left "rec" with no active recording (a power cut or crash) is
+cyberslate-mic writes its WAV as it records, and an entry left "rec" with no active recording (a power cut or crash) is
 mended when Journal next runs using the file's length (all but the last 2 s). Its words are fetched automatically when
 Wi-Fi is up (configurable on Journal's page in Apps via "Auto-send for transcription", app.json's switch "auto"; the
 app's sync runs when Wi-Fi comes up, at sleep wakes and from the control center's Sync). Only this app writes the file;
@@ -403,7 +403,7 @@ class List(kit.ListScreen):
         numbered = ensure_numbers() if mended else ensure_numbers(raw, parsed)
         self.app.J = load() if (mended or numbered) else entries
         self.app.after(0.4, self.sync_waiting)   # (after the first frame: draw the list first, then start background work)
-        pv = os.environ.get("KAPPS_JOURNAL_OPEN") if self.app.preview else None   # (previews: entry N of the file open)
+        pv = os.environ.get("CYBERSLATE_JOURNAL_OPEN") if self.app.preview else None   # (previews: entry N of the file open)
         if pv and pv.isdigit() and int(pv) < len(self.app.J): open_entry(self.app, self.app.J[int(pv)])
 
     def sync_waiting(self):

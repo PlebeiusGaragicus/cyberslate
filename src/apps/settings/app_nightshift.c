@@ -17,7 +17,7 @@
 #include <time.h>
 
 #include "cfg.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 enum { NS_OFF, NS_SUN, NS_TIME };
 static const char *NS_ID[] = {"off", "sun", "time"};
@@ -136,7 +136,7 @@ static void subsolar(time_t t, double *dec, double *lon) {   /* where the sun is
 static void map_draw(void) {
 	if (!world.px) {
 		char p[600];
-		snprintf(p, sizeof(p), "%s/icons/world.png", env_or("KAPPS_DIR", "/mnt/us/rossini"));
+		snprintf(p, sizeof(p), "%s/icons/world.png", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
 		world = image_load(p, px(MAP_W), px(MAP_H));
 		if (!world.px) { text_box(SANS, 10, MAP_X, MAP_Y, MAP_W, MAP_H, CENTRE, GRAY, "No map (icons/world.png)"); return; }
 	}

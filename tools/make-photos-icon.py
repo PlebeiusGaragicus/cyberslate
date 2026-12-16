@@ -8,7 +8,7 @@ the print's greys are stretched 1–99.5 %.
 WAVE.jpg: Hokusai, Under the Wave off Kanagawa, the Met's Open Access photo (CC0, JP1847) from Wikimedia Commons:
   https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/The_Great_Wave_off_Kanagawa.jpg/1280px-The_Great_Wave_off_Kanagawa.jpg
   (1280x883, sha256 82a97a09f95ce3f20ed56e2e98cea620583fb11f4b821a08c3e198dacd7fbb14)
-Writes OUT_DIR/photos-A.png … (each a candidate; the chosen one becomes rossini/icons/photos.png) and
+Writes OUT_DIR/photos-A.png … (each a candidate; the chosen one becomes cyberslate/icons/photos.png) and
 OUT_DIR/photos-sheet.png (all of them, 3× and at the tile's size, on white, to look at).
 """
 import sys

@@ -10,7 +10,7 @@
 
 #include "editor.h"
 #include "keyboard.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 static char f_title[64], f_hint[200];
 static int f_prose;   /* apps_note_field's: words (suggestions, autocorrect, capitals) */

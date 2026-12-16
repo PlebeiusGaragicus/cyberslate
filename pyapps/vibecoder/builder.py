@@ -10,7 +10,7 @@ What is kept, all in the Vibe code app's own data folder (app.data/builds/):
     ID.json            the build's state (BuildState): what was asked, how it stands, its steps, its tokens
     ID/chat-N.jsonl    the conversation of request N, a message a line (agentkit.Conversation)
     ID/before-N/       the app's files as they were before request N changed them (for "Put it back")
-and in the app's own folder (KAPPS_DIR/vibe/ID/), while it is being written: `.building`, a number 0–1 the home
+and in the app's own folder (CYBERSLATE_DIR/vibe/ID/), while it is being written: `.building`, a number 0–1 the home
 screen draws as a ring on its tile.
 """
 import json
@@ -32,9 +32,9 @@ STEPS_KEPT: int = 300       # steps kept in the state file
 PICS: int = 12             # pictures of its screens a build shows its model, in all (each stays in the conversation)
 FINISHED: str = " You are finished: answer the user now in one or two plain sentences. Call no more tools unless something that was asked for is still missing."
 
-SDK_DIR: str = os.path.dirname(os.path.abspath(slate.__file__))   # KAPPS_DIR/py
-VIBE_DIR: str = os.path.join(os.path.dirname(SDK_DIR), "vibe")    # KAPPS_DIR/vibe: the vibe-coded apps
-STORE_DIR: str = os.path.join(os.path.dirname(SDK_DIR), "examples")   # KAPPS_DIR/examples: the store's apps (not installed; the agent's examples too)
+SDK_DIR: str = os.path.dirname(os.path.abspath(slate.__file__))   # CYBERSLATE_DIR/py
+VIBE_DIR: str = os.path.join(os.path.dirname(SDK_DIR), "vibe")    # CYBERSLATE_DIR/vibe: the vibe-coded apps
+STORE_DIR: str = os.path.join(os.path.dirname(SDK_DIR), "examples")   # CYBERSLATE_DIR/examples: the store's apps (not installed; the agent's examples too)
 HERE: str = os.path.dirname(os.path.abspath(__file__))            # this app's own folder: prompt.md, skills/
 
 Status = Literal["running", "done", "failed", "stopped"]
@@ -567,7 +567,7 @@ def unmade() -> set[str]:
     except OSError: return set()
 
 
-# ---- the store: finished apps to add as they are, or to add and change (KAPPS_DIR/examples/ID/) -----------------------------
+# ---- the store: finished apps to add as they are, or to add and change (CYBERSLATE_DIR/examples/ID/) -----------------------------
 class Example(TypedDict):
     """One app of the store, from its folder's app.json."""
     id: str                 # its folder's name: the id it is installed under

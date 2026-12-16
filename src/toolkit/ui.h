@@ -12,8 +12,8 @@
  * FBInk is only used for the framebuffer and the refresh ioctls, which differ
  * between Kindle generations.
  */
-#ifndef KAPPS_UI_H
-#define KAPPS_UI_H
+#ifndef CYBERSLATE_UI_H
+#define CYBERSLATE_UI_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -40,7 +40,7 @@ extern int W, H, stride;      /* device screen */
 extern double U, OX, OY;      /* design → device: OX + x * U */
 extern unsigned char *fb;
 extern int screen_dpi, fb_rotate, inv_gray;
-extern const char *kapps_dir, *kapps_home;
+extern const char *cs_dir, *cs_home;
 
 double X(double x);
 double Y(double y);
@@ -364,19 +364,20 @@ extern int logs_keep;
 void logs_month(void);   /* before a log's line is written by anything but logm: the month's turn, if it has come */
 void logs_each(const char *name, const char *from, void (*fn)(const char *path, void *ctx), void *ctx);   /* NAME's
 				files, oldest first: logs/YYYY-MM/NAME (from month FROM, NULL all), logs/NAME.1, logs/NAME */
-/* the touch recorder: on while KAPPS_HOME/touchlog exists; lines go to KAPPS_HOME/logs/touch.txt */
+/* the touch recorder: on while CYBERSLATE_HOME/touchlog exists; lines go to CYBERSLATE_HOME/logs/touch.txt */
 extern int tlog_on;
 void tlog_check(void);   /* (the main loop, every 2 s) */
 void tlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 int read_file(const char *path, char *buf, size_t n);   /* bytes read, -1; NUL-terminated */
 int write_file(const char *path, const char *s);   /* whole, atomically (PATH.tmp.PID renamed over it); 0 = ok */
+void ensure_runtime_dirs(void);                    /* ensure /tmp/cyberslate (01777) and /var/run/cyberslate (0755) exist */
 int exists(const char *path);
 int storage_present(void);                    /* /mnt/us is there (not exported over USB) */
 const char *env_or(const char *name, const char *def);
 const char *dev_input(const char *env, const char *words, const char *def);   /* env, else the first input device whose
 							   * name has one of WORDS (space-separated, lower case, in order), else DEF */
 int dev_turns(void);                /* the screen turns with the Kindle (the Oasis 3's accelerometer): no fixed bottom edge */
-const char *batt_dir(void);         /* the fuel gauge's sysfs folder (ROSSINI_BATT, bd71827_bat, max77796-battery) */
+const char *batt_dir(void);         /* the fuel gauge's sysfs folder (CYBERSLATE_BATT, bd71827_bat, max77796-battery) */
 long batt_read(const char *name);   /* one of its files, in the Basic's units (µA, µAh, °C) */
 int batt_charging(void);              /* on the charger (its status: Charging, Full, Not charging) */
 int lipc_get_int(const char *svc, const char *prop, int def);

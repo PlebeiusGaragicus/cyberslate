@@ -7,12 +7,12 @@ kit.Text), on its page in Apps, on the Mac by taps, with a fixed clock (12 Nov 2
   a date: its row opens the month with « » (a year at a step); a day tapped is kept; Cancel keeps what was
   a text: its row opens a line to type; Save keeps it
   the app reads them as a str, an int, a str (kit's parse), and hears a change while it runs
-Usage: python3 -I tests/setting-kinds-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/setting-kinds-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import ROOT, Slate
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[-500:]))
@@ -48,7 +48,7 @@ class Born(kit.App):
     settings = S
 app = Born()
 ''')
-ENV = {"KAPPS_DIR": KD, "SHOT_NOW": "1794508200", "TZ": "PST8PDT,M3.2.0,M11.1.0"}
+ENV = {"CYBERSLATE_DIR": KD, "SHOT_NOW": "1794508200", "TZ": "PST8PDT,M3.2.0,M11.1.0"}
 # the page (app_apps.c info_rows): the heading from 268; Born's row 332–410, its note, the stepper's rings at y 486 (− x 512, + x 702), Name's row 526–604
 ROW_DATE, ROW_TEXT, STEP_Y, MINUS, PLUS = 370, 564, 486, 512, 702
 CELL = lambda col, row: (44 + (col + 0.5) * 670 / 7, 308 + (row + 0.5) * 66)   # (datepick.c: the month's cells)

@@ -174,7 +174,7 @@ class StudioApp(kit.App):
     def setup(self) -> None:
         self.ov, self.heard, self.asking, self.why, self.job, self.net_wait = None, 0.0, False, "", None, 0.0
         self.touched = 0.0     # (the last touch: an answer waits STILL_S after it)
-        view = os.environ.get("KAPPS_VIEW", "") if self.preview else ""
+        view = os.environ.get("CYBERSLATE_VIEW", "") if self.preview else ""
         self.tab = 1 if view == "system" else 0
         if self.preview:
             self.ov = sample()

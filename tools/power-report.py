@@ -10,7 +10,7 @@ Extends tools/battery-report.py's day table with session, radio, and oddity anal
 --save DIR keeps what --ssh fetched (else a temp dir, named in the first line). Exit status 0 when a report was
 written, whatever it found (2: no logs, or bad usage); the last line is "N oddities".
 
-DIR holds the Kindle's /mnt/us/rossini/logs files apps.txt, battery.tsv, sleep.txt, wakes.txt, and sshd's ssh.txt
+DIR holds the Kindle's /mnt/us/cyberslate/logs files apps.txt, battery.tsv, sleep.txt, wakes.txt, and sshd's ssh.txt
 (/mnt/us/sshd/ssh.txt) as DIR/sshd/ssh.txt (--ssh puts it there) or DIR/ssh.txt. Each is read as DIR/YYYY-MM/NAME
 (old months, oldest first), then NAME.1, then NAME. "apps.txt" here is every log of our app's own process: the app
 logs to logs/NAME.txt of the name it was started as, apps.txt from Apps and podcasts.txt (audiobooks.txt …) when a
@@ -190,7 +190,7 @@ def fetch(host, out, days):
         m = (m + datetime.timedelta(days=32)).replace(day=1)
     pats = []
     for sub in [""] + [mo + "/" for mo in months]:
-        pats += [f"rossini/logs/{sub}*.txt", f"rossini/logs/{sub}*.txt.1", f"rossini/logs/{sub}battery.tsv", f"rossini/logs/{sub}battery.tsv.1"]
+        pats += [f"cyberslate/logs/{sub}*.txt", f"cyberslate/logs/{sub}*.txt.1", f"cyberslate/logs/{sub}battery.tsv", f"cyberslate/logs/{sub}battery.tsv.1"]
     pats += ["sshd/ssh.txt", "sshd/ssh.txt.1"]
     cmd = "cd /mnt/us && tar -cf - $(ls -d " + " ".join(pats) + " 2>/dev/null | grep -v '/touch\\.txt')"
     for attempt in range(3):
@@ -200,7 +200,7 @@ def fetch(host, out, days):
     else:
         sys.stderr.write(f"power-report: nothing from {host} over tools/kssh ({r.stderr.decode(errors='replace').strip()[:200]})\n")
         return False
-    ours = re.compile(r"(?:\./)?rossini/logs/((?:\d{4}-\d\d/)?(?:[\w+-][\w.+-]*\.txt|battery\.tsv)(?:\.1)?)$")
+    ours = re.compile(r"(?:\./)?cyberslate/logs/((?:\d{4}-\d\d/)?(?:[\w+-][\w.+-]*\.txt|battery\.tsv)(?:\.1)?)$")
     with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tf:
         for mem in tf:
             m = ours.match(mem.name)

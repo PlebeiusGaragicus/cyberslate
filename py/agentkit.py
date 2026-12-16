@@ -676,7 +676,7 @@ REFUSED = "The user said no to this. Don't ask for it again in this answer: answ
 
 
 def web_ability(app: App, ask: str = ASK_NEVER, limits: "Callable[[], tuple[int, int]] | None" = None, **kw: Any) -> Ability:
-    """The web as an ability: web_tools' two tools (KW: its arguments) and the `web` skill (rossini/py/skills/web).
+    """The web as an ability: web_tools' two tools (KW: its arguments) and the `web` skill (cyberslate/py/skills/web).
     It reads and changes nothing, so it isn't asked for (ASK). LIMITS() → (searches, pages) one answer may make (a
     setting of the app's, read at each call; None: web_tools' own counts for the chat): past them the model is told
     to answer with what it has. A weak model that keeps searching stops there."""

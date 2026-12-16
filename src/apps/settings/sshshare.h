@@ -2,8 +2,8 @@
  * sshshare.h — SSH › Add a computer's key (sshshare.c, the CyberSlate only: never in Bitchit's build). The screen
  * (app_ssh.c's ssh_share_open), and Web config's page (webconfig.c) offering the same key as a file.
  */
-#ifndef ROSSINI_SSHSHARE_H
-#define ROSSINI_SSHSHARE_H
+#ifndef CYBERSLATE_SSHSHARE_H
+#define CYBERSLATE_SSHSHARE_H
 #include <stddef.h>
 #define SSH_SHARE_FILE "cyberslate_ed25519"   /* its name on the computer (~/.ssh/) */
 int ssh_share_have(void);                    /* the key is made (and not forgotten) */

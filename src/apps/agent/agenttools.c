@@ -3,13 +3,13 @@
  *   web_search  Tavily with the system key (search.env, sent by `rossini https-once`, never read here); falls back to
  *               Wikipedia search if unconfigured or refused
  *   web_fetch   fetches one https:// URL as text (`https-once`, public internet only): stripped HTML or raw JSON
- *   show        renders a view (rossini/py/views.py's language) via the headless Python app `viewshot`
- *               (`rossini app-check viewshot`, ROSSINI_VIEW = program) into chats/views/HASH.png (FNV-1a hash of the
+ *   show        renders a view (cyberslate/py/views.py's language) via the headless Python app `viewshot`
+ *               (`rossini app-check viewshot`, CYBERSLATE_VIEW_SRC = program) into chats/views/HASH.png (FNV-1a hash of the
  *               program text), shown inline under the step's chips
  *   read_calendar, add_todo, add_event, change_todo
  *               reads Calendar's feeds and to-do list directly; writes are never applied here — they are shown for
  *               approval in agent_chat.c or agent_call.c before handing off to Calendar
- * Skills (rossini/py/skills/NAME/SKILL.md): the web skill is prepended to the first web result, and the views skill is
+ * Skills (cyberslate/py/skills/NAME/SKILL.md): the web skill is prepended to the first web result, and the views skill is
  * returned instead of rendering on the first `show` call ("[skill: NAME]" in the conversation marks it given). Per-turn
  * web calls are capped by config/web_searches and config/web_pages (defaults: 3 and 6). */
 #define _GNU_SOURCE   /* (strcasestr, on the Kindle's musl) */
@@ -24,7 +24,7 @@
 
 #include "apps.h"
 #include "ical.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "json.h"
 #include "ui.h"
 #include "agenttools.h"
@@ -100,7 +100,7 @@ const char *agent_tool_icon(const char *name) { return !strcmp(name, "web_search
 /* a SKILL.md: its description (one line) into WHAT, its how-to returned (malloc'd, "" if it can't be read) */
 static char *skill(const char *name, char *what, size_t wn) {
 	char p[700];
-	snprintf(p, sizeof(p), "%s/py/skills/%s/SKILL.md", kapps_dir, name);
+	snprintf(p, sizeof(p), "%s/py/skills/%s/SKILL.md", cs_dir, name);
 	char *s = file_all(p, 64 << 10, NULL), *body = s;
 	if (what && wn) what[0] = 0;
 	if (!s) return strdup("");
@@ -161,7 +161,7 @@ char *agent_tools_prompt_for(int voice, int sets) {
 /* ---- the web: `rossini https-once` does the request (as nobody; a search's key is sent by it, never seen here) ---- */
 static long https(const char *url, const char *post, int search, long max, char *type, size_t tn, char **body, char *why, size_t wn) {
 	char dir[600], rq[700], out[700], cmd[3200], qs[900], qr[1500], line[2400] = "", nums[80];
-	snprintf(dir, sizeof(dir), "%s/chats", kapps_home), mkdir(dir, 0777);
+	snprintf(dir, sizeof(dir), "%s/chats", cs_home), mkdir(dir, 0777);
 	snprintf(rq, sizeof(rq), "%s/.web-%d.req", dir, (int)getpid());
 	snprintf(out, sizeof(out), "%s/.web-%d.out", dir, (int)getpid());
 	*body = NULL, type[0] = 0, why[0] = 0;
@@ -405,7 +405,7 @@ static char *web_fetch(const char *url, long off, long chunk) {
 void agent_view_path(const char *view, char *p, size_t n) {
 	unsigned long h = 2166136261UL;
 	for (const unsigned char *s = (const unsigned char *)view; *s; s++) h = ((h ^ *s) * 16777619UL) & 0xffffffffUL;
-	snprintf(p, n, "%s/chats/views/%08lx.png", kapps_home, h);
+	snprintf(p, n, "%s/chats/views/%08lx.png", cs_home, h);
 }
 int agent_view_url(const char *view, char *u, size_t n) {
 	char p[700];
@@ -418,7 +418,7 @@ const char *agent_view_file(const char *url, int *w, int *h) {
 	static char p[700];
 	unsigned char hd[24];
 	if (strncmp(url, "https://view.slate/", 19) || strchr(url + 19, '/')) return NULL;
-	snprintf(p, sizeof(p), "%s/chats/views/%s", kapps_home, url + 19);
+	snprintf(p, sizeof(p), "%s/chats/views/%s", cs_home, url + 19);
 	FILE *f = fopen(p, "rb");
 	size_t n = f ? fread(hd, 1, 24, f) : 0;
 	if (f) fclose(f);
@@ -440,17 +440,17 @@ static void give(const char *conv, const char *mark, int voice) {
 }
 static char *show(const char *view, const char *conv, int voice) {
 	char png[700], dir[700], cmd[1200], qs[900], out[700], w[24];
-	snprintf(dir, sizeof(dir), "%s/chats", kapps_home), mkdir(dir, 0777);
-	snprintf(dir, sizeof(dir), "%s/chats/views", kapps_home), mkdir(dir, 0777);
+	snprintf(dir, sizeof(dir), "%s/chats", cs_home), mkdir(dir, 0777);
+	snprintf(dir, sizeof(dir), "%s/chats/views", cs_home), mkdir(dir, 0777);
 	agent_view_path(view, png, sizeof(png));
 	unlink(png);
 	snprintf(w, sizeof(w), "%g", AGENT_VIEW_W);
-	setenv("ROSSINI_VIEW", view, 1), setenv("ROSSINI_SHOT", png, 1), setenv("ROSSINI_VIEW_W", w, 1);
+	setenv("CYBERSLATE_VIEW_SRC", view, 1), setenv("CYBERSLATE_VIEW_PNG", png, 1), setenv("CYBERSLATE_VIEW_W", w, 1);
 	sh_quote(qs, sizeof(qs), self_exe);
 	snprintf(cmd, sizeof(cmd), "%s app-check viewshot >/dev/null 2>&1", qs);
 	if (system(cmd) != 0) logm("agent: the view's check failed");
-	unsetenv("ROSSINI_VIEW"), unsetenv("ROSSINI_SHOT"), unsetenv("ROSSINI_VIEW_W");
-	snprintf(out, sizeof(out), "%s/.check/viewshot/out.json", kapps_home);
+	unsetenv("CYBERSLATE_VIEW_SRC"), unsetenv("CYBERSLATE_VIEW_PNG"), unsetenv("CYBERSLATE_VIEW_W");
+	snprintf(out, sizeof(out), "%s/.check/viewshot/out.json", cs_home);
 	char *js = file_all(out, 256 << 10, NULL), *err = NULL, *lang = NULL;
 	static jtok t[64];
 	int ok = 0, k;
@@ -479,7 +479,7 @@ static char *show(const char *view, const char *conv, int voice) {
 	return r.s;
 }
 
-/* ---- the calendar: the Calendar app's own files, read (KAPPS_HOME/calendar: feeds/CAL.ics as it last fetched them,
+/* ---- the calendar: the Calendar app's own files, read (CYBERSLATE_HOME/calendar: feeds/CAL.ics as it last fetched them,
  * todo.jsonl); what changes them is handed to that app, on the user's word (agent_note, agent_note_do) ---- */
 #include <dirent.h>
 static char *read_calendar(const char *from, long days) {
@@ -495,7 +495,7 @@ static char *read_calendar(const char *from, long days) {
 	if (days > 62) days = 62;
 	int64_t b = ical_day_start(a, (int)days);
 	IcList l = {0};
-	snprintf(dir, sizeof(dir), "%s/calendar/feeds", kapps_home);
+	snprintf(dir, sizeof(dir), "%s/calendar/feeds", cs_home);
 	DIR *dd = opendir(dir);
 	struct dirent *de;
 	int cal = 0;
@@ -527,7 +527,7 @@ static char *read_calendar(const char *from, long days) {
 	if (!l.n) bp(&o, "(none)\n");
 	ical_free(&l);
 	bp(&o, "\nTo-dos not done:\n");
-	snprintf(p, sizeof(p), "%s/calendar/todo.jsonl", kapps_home);
+	snprintf(p, sizeof(p), "%s/calendar/todo.jsonl", cs_home);
 	char *all = file_all(p, 4 << 20, NULL);
 	static jtok t[64];
 	int nd = 0;
@@ -549,7 +549,7 @@ static char *read_calendar(const char *from, long days) {
 /* a to-do of the list by the id read_calendar gave (the end of its uid): 1 found */
 static int todo_find(const char *id, char *uid, size_t un, char *title, size_t tn, char *notes, size_t nn, char *due, size_t dn) {
 	char p[700];
-	snprintf(p, sizeof(p), "%s/calendar/todo.jsonl", kapps_home);
+	snprintf(p, sizeof(p), "%s/calendar/todo.jsonl", cs_home);
 	char *all = file_all(p, 4 << 20, NULL);
 	static jtok t[64];
 	size_t il = strlen(id);
@@ -738,7 +738,7 @@ void agent_tool_chip(const char *name, const char *args, char *out, int n) {
 	else snprintf(out, (size_t)n, "%s: %s", !strcmp(name, "add_event") ? "event" : "to-do", v);
 }
 int agent_tool_main(int argc, char **argv) {
-	if (argc < 4) { fprintf(stderr, "usage: rossini agent-tool NAME ARGS_JSON [SKILLS_FILE]\n"); return 2; }
+	if (argc < 4) { fprintf(stderr, "usage: cyberslate agent-tool NAME ARGS_JSON [SKILLS_FILE]\n"); return 2; }
 	char *r = agent_tool(argv[2], argv[3], argc > 4 && argv[4][0] ? argv[4] : NULL, argc > 4);
 	fputs(r, stdout);
 	free(r);

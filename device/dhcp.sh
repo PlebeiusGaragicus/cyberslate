@@ -1,25 +1,26 @@
 #!/bin/sh
-# dhcp.sh — BusyBox udhcpc callback + lightweight NTP/RTC clock sync for rossini-netd.
+# dhcp.sh — BusyBox udhcpc callback + lightweight NTP/RTC clock sync for cyberslate-netd.
 #
 #   udhcpc invokes:  dhcp.sh deconfig|bound|renew|nak   (with interface, ip, subnet, broadcast, router, dns, domain)
 #   direct clock:    dhcp.sh ntp                        (sync UTC via ntpdate/sntp and write bd70528-rtc via hwclock)
 #
 # Writes BOTH /var/run/resolv.conf (/etc/resolv.conf symlink target on Rossini) and /tmp/resolv.conf atomically,
-# notifies rossini-netd (`bound IP` / `deconfig`), refreshes kmdns on IP change, and runs a rate-limited NTP sync.
+# notifies cyberslate-netd (`bound IP` / `deconfig`), refreshes kmdns on IP change, and runs a rate-limited NTP sync.
 
 PATH=/sbin:/usr/sbin:/bin:/usr/bin:$PATH
 export PATH
 
-DIR=${KAPPS_DIR:-/mnt/us/rossini}
-HOME_DIR=${KAPPS_HOME:-$DIR}
-NETD_BIN=${ROSSINI_NETD_BIN:-$DIR/bin/rossini-netd}
-NETD_SOCK=${ROSSINI_NETD_SOCK:-/var/run/rossini-netd.sock}
-RESOLV_RUN=${ROSSINI_RESOLV_RUN:-/var/run/resolv.conf}
-RESOLV_TMP=${ROSSINI_RESOLV_TMP:-/tmp/resolv.conf}
-IF_STATE_DIR=${ROSSINI_IF_STATE_DIR:-/tmp}
-NTP_STAMP=${ROSSINI_NTP_STAMP:-/tmp/rossini-ntp-ok}
-NTP_GAP=${ROSSINI_NTP_GAP:-21600}
-LOG=${ROSSINI_DHCP_LOG:-$HOME_DIR/logs/netd.txt}
+DIR=${CYBERSLATE_DIR:-/mnt/us/cyberslate}
+HOME_DIR=${CYBERSLATE_HOME:-$DIR}
+NETD_BIN=${CYBERSLATE_NETD_BIN:-$DIR/bin/cyberslate-netd}
+NETD_SOCK=${CYBERSLATE_NETD_SOCK:-/var/run/cyberslate/netd.sock}
+RESOLV_RUN=${CYBERSLATE_RESOLV_RUN:-/var/run/resolv.conf}
+RESOLV_TMP=${CYBERSLATE_RESOLV_TMP:-/tmp/resolv.conf}
+IF_STATE_DIR=${CYBERSLATE_IF_STATE_DIR:-/tmp}
+NTP_STAMP=${CYBERSLATE_NTP_STAMP:-/tmp/cyberslate/ntp-ok}
+NTP_GAP=${CYBERSLATE_NTP_GAP:-21600}
+LOG=${CYBERSLATE_DHCP_LOG:-$HOME_DIR/logs/netd.txt}
+mkdir -p "$(dirname "$NTP_STAMP")" 2>/dev/null || true
 
 note() {
 	mkdir -p "$(dirname "$LOG")" 2>/dev/null
@@ -28,7 +29,7 @@ note() {
 
 netd_tell() {
 	[ -S "$NETD_SOCK" ] && [ -x "$NETD_BIN" ] &&
-		ROSSINI_NETD_SOCK="$NETD_SOCK" "$NETD_BIN" --cmd "$@" >/dev/null 2>&1 || true
+		CYBERSLATE_NETD_SOCK="$NETD_SOCK" "$NETD_BIN" --cmd "$@" >/dev/null 2>&1 || true
 }
 
 sync_clock() {
@@ -42,8 +43,8 @@ sync_clock() {
 		fi
 	fi
 	ok=0
-	if [ -n "${ROSSINI_NTP_CMD:-}" ]; then
-		if sh -c "$ROSSINI_NTP_CMD" >/dev/null 2>&1; then ok=1; fi
+	if [ -n "${CYBERSLATE_NTP_CMD:-}" ]; then
+		if sh -c "$CYBERSLATE_NTP_CMD" >/dev/null 2>&1; then ok=1; fi
 	elif command -v ntpdate >/dev/null 2>&1; then
 		if ntpdate -u -b -t 5 time.cloudflare.com pool.ntp.org time.google.com >/dev/null 2>&1; then ok=1; fi
 	elif command -v sntp >/dev/null 2>&1; then
@@ -51,8 +52,8 @@ sync_clock() {
 	fi
 	if [ "$ok" = 1 ]; then
 		date +%s > "$NTP_STAMP" 2>/dev/null || true
-		if [ -n "${ROSSINI_HWCLOCK_CMD:-}" ]; then
-			sh -c "$ROSSINI_HWCLOCK_CMD" >/dev/null 2>&1 || true
+		if [ -n "${CYBERSLATE_HWCLOCK_CMD:-}" ]; then
+			sh -c "$CYBERSLATE_HWCLOCK_CMD" >/dev/null 2>&1 || true
 		else
 			/bin/busybox hwclock -w -u >/dev/null 2>&1 || hwclock -w -u >/dev/null 2>&1 || true
 		fi
@@ -100,7 +101,7 @@ bound|renew)
 	NETMASK=""
 	[ -n "$broadcast" ] && BROADCAST="broadcast $broadcast"
 	[ -n "$subnet" ] && NETMASK="netmask $subnet"
-	if [ "${ROSSINI_DHCP_DRY:-0}" != 1 ]; then
+	if [ "${CYBERSLATE_DHCP_DRY:-0}" != 1 ]; then
 		/sbin/ifconfig "$interface" "$ip" $BROADCAST $NETMASK 2>/dev/null || true
 		if [ -n "$router" ]; then
 			while /sbin/route del default gw 0.0.0.0 dev "$interface" 2>/dev/null; do :; done
@@ -138,9 +139,9 @@ bound|renew)
 
 	note "$1 $interface ip=$ip gw=${router:-none} dns=${dns:-fallback}"
 	netd_tell bound "$ip"
-	[ "${ROSSINI_DHCP_DRY:-0}" != 1 ] && [ "$1" = bound ] && refresh_kmdns
+	[ "${CYBERSLATE_DHCP_DRY:-0}" != 1 ] && [ "$1" = bound ] && refresh_kmdns
 	# Non-blocking clock sync in background so udhcpc returns immediately
-	if [ "${ROSSINI_DHCP_NO_NTP:-0}" != 1 ]; then
+	if [ "${CYBERSLATE_DHCP_NO_NTP:-0}" != 1 ]; then
 		if command -v setsid >/dev/null 2>&1; then
 			setsid /bin/sh "$0" ntp auto </dev/null >/dev/null 2>&1 &
 		else

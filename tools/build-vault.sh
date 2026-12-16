@@ -1,10 +1,10 @@
 #!/bin/sh
 # build-vault.sh [--host] [--test] [BUILD_DIR] — build/test the isolated Cashu & Seeds Rust vault (src/vault/).
 #
-#   tools/build-vault.sh [BUILD_DIR]                 static ARMv7 musl → bin/rossini-vault
-#   tools/build-vault.sh --host [BUILD_DIR]          native Mac/Linux binary → BUILD_DIR/rossini-vault-host
+#   tools/build-vault.sh [BUILD_DIR]                 static ARMv7 musl → bin/cyberslate-vault
+#   tools/build-vault.sh --host [BUILD_DIR]          native Mac/Linux binary → BUILD_DIR/cyberslate-vault-host
 #   tools/build-vault.sh --test [BUILD_DIR]          run all unit, K1/F4/F5 refusal, and fuzzer tests natively
-#   tools/build-vault.sh --test --host [BUILD_DIR]   run tests, then build native rossini-vault-host
+#   tools/build-vault.sh --test --host [BUILD_DIR]   run tests, then build native cyberslate-vault-host
 #
 # Everything stays inside BUILD_DIR (default .build/cashu): no writes to ~/.rustup or ~/.cargo.
 # Requires rustup and (for ARMv7 cross-compile) zig on PATH.
@@ -54,8 +54,8 @@ if [ "$DO_TEST" = 1 ]; then
 fi
 if [ "$DO_HOST" = 1 ]; then
 	cargo build $LOCK_FLAG --release
-	cp "$CARGO_TARGET_DIR/release/rossini-vault" "$B/rossini-vault-host"
-	ls -lh "$B/rossini-vault-host"
+	cp "$CARGO_TARGET_DIR/release/cyberslate-vault" "$B/cyberslate-vault-host"
+	ls -lh "$B/cyberslate-vault-host"
 fi
 if [ "$DO_TEST" = 0 ] && [ "$DO_HOST" = 0 ]; then
 	rustup target add "$T" --toolchain "$RUSTUP_TOOLCHAIN" >/dev/null 2>&1 || true
@@ -64,14 +64,14 @@ if [ "$DO_TEST" = 0 ] && [ "$DO_HOST" = 0 ]; then
 	STRIP=$(find "$RUSTUP_HOME/toolchains" -name llvm-strip -type f | head -1)
 	mkdir -p "$ROOT/bin"
 	if [ -n "$STRIP" ]; then
-		"$STRIP" -o "$ROOT/bin/rossini-vault" "$CARGO_TARGET_DIR/$T/release/rossini-vault"
+		"$STRIP" -o "$ROOT/bin/cyberslate-vault" "$CARGO_TARGET_DIR/$T/release/cyberslate-vault"
 	else
-		cp "$CARGO_TARGET_DIR/$T/release/rossini-vault" "$ROOT/bin/rossini-vault"
+		cp "$CARGO_TARGET_DIR/$T/release/cyberslate-vault" "$ROOT/bin/cyberslate-vault"
 	fi
-	ls -lh "$ROOT/bin/rossini-vault"
+	ls -lh "$ROOT/bin/cyberslate-vault"
 	if command -v sha256sum >/dev/null 2>&1; then
-		sha256sum "$ROOT/bin/rossini-vault"
+		sha256sum "$ROOT/bin/cyberslate-vault"
 	else
-		shasum -a 256 "$ROOT/bin/rossini-vault"
+		shasum -a 256 "$ROOT/bin/cyberslate-vault"
 	fi
 fi

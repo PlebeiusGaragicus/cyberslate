@@ -1,6 +1,6 @@
 #!/bin/sh
 # tools/build-python.sh BUILD_DIR — CPython 3.14.7 for the Kindle Basic 2024 (Cortex-A7, glibc 2.20 target, as the
-# glibc helpers), cross-compiled on the Mac with zig cc: what the Python apps run on (rossini/py, rossini/pyapps;
+# glibc helpers), cross-compiled on the Mac with zig cc: what the Python apps run on (cyberslate/py, cyberslate/pyapps;
 # docs/writing-a-python-app.md). tools/deploy-python.sh sends it.
 #
 # Fetches (SHA-256 checked) CPython, zlib, libffi and SQLite into BUILD_DIR, builds zlib/libffi/SQLite static, then

@@ -7,14 +7,14 @@ PK_CHOOSE and discovered rows have the full screen):
      "Pair" button while scanning (and after Cancel returns to PAIRED DEVICES).
   3. Tapping "Pair" stops discovery, sends Bond for BLUEBABY, shows pairing progress, and returns cleanly to
      PAIRED DEVICES once bonded & connected (5 paired devices fitting above "Pair a device").
-Usage: python3 -I tests/bt-pair-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/bt-pair-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Slate, png_rows, SCALE
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 tmp = tempfile.mkdtemp(prefix="btpair-")
 ok = []
 def check(n, g): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n)

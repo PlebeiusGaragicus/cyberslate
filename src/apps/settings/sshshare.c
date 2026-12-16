@@ -4,7 +4,7 @@
  *
  * One shared client key: generated via `dropbearkey -t ed25519` and converted to OpenSSH private-key format. Its public
  * half is added to sshd's authorized_keys (/mnt/us/sshd/authorized_keys and any live copy dropbear reads while SSH is
- * on) tagged with COMMENT; its private half is stored in the root-only secrets folder (/var/local/rossini, never
+ * on) tagged with COMMENT; its private half is stored in the root-only secrets folder (/var/local/cyberslate, never
  * /mnt/us which is exposed over USB). Forgetting removes both so computers with that key lose access.
  * Shared as a QR code (shell snippet saving ~/.ssh/cyberslate_ed25519 and connecting) and as a file download in Web
  * Config (webconfig.c: /TOKEN/ssh/cyberslate_ed25519). Anyone who sees the QR code can log in as root.
@@ -22,7 +22,7 @@
 
 #include "cfg.h"
 #include "qrcodegen.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "sshshare.h"
 
 extern const char *ssh_keys_file, *ssh_dropbear, *ssh_name;   /* (app_ssh.c, set by shell.c for the Basic's sshd/) */
@@ -50,13 +50,13 @@ static void puts_(Buf *b, const void *p, size_t n) { put32(b, (uint32_t)n), putb
 static void key_path(char *p, size_t n) { secret_path(p, n, SECRET); }
 int ssh_share_have(void) {   /* (sshshare.h) the key for computers is made (and not forgotten) */
 	char p[600];
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_SSH_SHARE_DEMO")) return 1;
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_SSH_SHARE_DEMO")) return 1;
 	key_path(p, sizeof(p));
 	return access(p, R_OK) == 0;
 }
 int ssh_share_pem(char *o, size_t n) {   /* (sshshare.h) the private key, OpenSSH's format; 0: none */
 	char p[600];
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_SSH_SHARE_DEMO")) {   /* (previews: a made-up key, the length of a real one) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_SSH_SHARE_DEMO")) {   /* (previews: a made-up key, the length of a real one) */
 		snprintf(o, n, "-----BEGIN OPENSSH PRIVATE KEY-----\n");
 		for (int i = 0; i < 5; i++) strncat(o, "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n", n - strlen(o) - 1);
 		strncat(o, "-----END OPENSSH PRIVATE KEY-----\n", n - strlen(o) - 1);
@@ -173,7 +173,7 @@ static char done_msg[160];   /* after a Forget: said under the header */
 Screen ssh_forget_screen;
 static int other_keys(void) {   /* authorized_keys' lines that aren't ours (the Mac's deploy key, …) */
 	char b[16384];
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_SSH_SHARE_DEMO")) return 1;   /* (previews: the Mac's key) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_SSH_SHARE_DEMO")) return 1;   /* (previews: the Mac's key) */
 	if (read_file(ssh_keys_file ? ssh_keys_file : "/mnt/us/sshd/authorized_keys", b, sizeof(b)) <= 0) return 0;
 	int n = 0;
 	for (char *l = strtok(b, "\n"); l; l = strtok(NULL, "\n"))
@@ -304,7 +304,7 @@ Screen ssh_forget_screen = {.name = "ssh_forget", .enter = fc_enter, .draw = fc_
 				   .area = fc_area};
 static void sh_enter(void) {
 	shown = armed = 0, err[0] = done_msg[0] = 0;
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_SSH_SHARE_DEMO")) shown = atoi(getenv("KAPPS_SSH_SHARE_DEMO")) > 1;   /* (2: the code) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_SSH_SHARE_DEMO")) shown = atoi(getenv("CYBERSLATE_SSH_SHARE_DEMO")) > 1;   /* (2: the code) */
 }
 static void sh_leave(void) { shown = armed = 0; }
 Screen ssh_share_screen = {.name = "ssh_share", .enter = sh_enter, .leave = sh_leave, .draw = sh_draw, .event = sh_event};

@@ -2,7 +2,7 @@
  * dictate.c — system-wide voice dictation into any active editor via the keyboard's microphone key (keyboard.h's
  * kb_mic, shown while a headset is connected for calls).
  *
- *   tap mic:      pauses other audio (audio_quiet), starts `rossini-mic record` (beeps in the headset when live),
+ *   tap mic:      pauses other audio (audio_quiet), starts `cyberslate-mic record` (beeps in the headset when live),
  *                 and opens the Listening overlay;
  *   tap Done:     sends `stop`; writes the WAV without noise cleaning (MIC_NO_CLEAN: cleaning takes a third of the
  *                 recording's length without improving transcription) and posts it to ABVStudio's transcription
@@ -15,7 +15,7 @@
  * so navigation cannot switch fields before the words arrive. Cancel stops recording and drops any pending result.
  *
  * Above the card while listening sits a white plate with the halftone dot waveform glyph (vglyph.c), driven by
- * rossini-mic's `wave` lines (mic_wave.h, every 0.18 s). Each update refreshes only the glyph box in A2 (fast 2-level
+ * cyberslate-mic's `wave` lines (mic_wave.h, every 0.18 s). Each update refreshes only the glyph box in A2 (fast 2-level
  * waveform): the box must sit inside the white plate because A2 turns any grey it touches black or white. Frames with
  * no changed dots are skipped, and when listening ends (Done, Cancel, or error) the whole screen flashes once to clear
  * A2 ghosting.
@@ -29,15 +29,15 @@
 #include "call.h"
 #include "editor.h"
 #include "helper.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "vglyph.h"
 
-#define D_WAV "/var/tmp/rossini-dictate.wav"
+#define D_WAV "/tmp/cyberslate/dictate.wav"
 #define D_MAX_S "120"
 static Helper mic = HELPER_INIT;
 static int st;        /* 0 idle, 1 listening, 2 the words being fetched */
 static int dropped;   /* Cancel was tapped: what comes back goes nowhere */
-static int via_call;  /* 1 when borrowing an active voice call's SCO link instead of running rossini-mic */
+static int via_call;  /* 1 when borrowing an active voice call's SCO link instead of running cyberslate-mic */
 
 extern Screen dictate_screen;
 #define DC_H 330.0              /* the card */
@@ -86,7 +86,7 @@ static void set(int s) {
 }
 int dictate_state(void) {
 	if (st) return st;
-	if (!((voice_mic_cmd || call_busy() || getenv("KAPPS_HEADSET")) && headset_calls())) return -1;   /* (the env: previews) */
+	if (!((voice_mic_cmd || call_busy() || getenv("CYBERSLATE_HEADSET")) && headset_calls())) return -1;   /* (the env: previews) */
 	return wifi_online() ? 0 : -2;   /* -2: headset present, disabled while away from Wi-Fi */
 }
 static void said(int status, const char *out, void *ctx) {
@@ -157,7 +157,7 @@ static void dc_resume(void) {
 }
 Screen dictate_screen = {.name = "dictate", .draw = dc_draw, .event = dc_event, .overlay = 1, .area = dc_area, .blur = 1,
 			 .resume = dc_resume};
-/* (rossini.h) abort active dictation without inserting text (e.g. on power-button press), popping the card so
+/* (cyberslate.h) abort active dictation without inserting text (e.g. on power-button press), popping the card so
  * recording cannot continue under another screen and paste into the wrong field */
 void dictate_cancel(const char *why) {
 	if (!st) return;

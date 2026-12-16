@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """
 tests/piggyback-test.py — Piggyback (piggyback.c, piggyback_serve.c) on the Mac by real taps, hostnet.sh stood in for by
-a script (ROSSINI_HOSTNET, HOSTNET_RUN), the phone's page by this test (its requests, as rossini/pages/piggyback.html
+a script (CYBERSLATE_HOSTNET, HOSTNET_RUN), the phone's page by this test (its requests, as cyberslate/pages/piggyback.html
 makes them) and ABVStudio's transcription by a server here (voice.env's TRANSCRIBE_URL). The Kindle has no internet (no
-KAPPS_WIFI_IF):
+CYBERSLATE_WIFI_IF):
   Start: the Kindle's network asked for (start PID local), "1. Join"; a lease in udhcpd's file: "2. Open"; the page
   is served; a browser's hello: the card, with what it is (iPhone, Safari, iOS) and nothing handed to it yet; another
   browser's requests refused; Allow: linked, and Journal's memo that waited is handed to the page (its address, the
   key, its fields), its file fetched, its words posted back: the entry has them. A second browser while one is linked:
   busy. A request the server refuses: the entry stays without words. Stop: the network's stop asked for, the page
   gone. The network gone by itself (the guard): the screen says so.
-Usage: python3 -I tests/piggyback-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/piggyback-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 
@@ -69,9 +69,9 @@ os.chmod(mic, 0o755)
 os.makedirs(f"{seed}/pyapps", exist_ok=True)   # (what Journal says of itself at its first run: it has a sync of its own)
 with open(f"{seed}/pyapps/journal.caps", "w") as f: f.write("face=0\nsync=0\nbg=1\n")
 port = free_port()
-s = drive.Slate("piggyback", host=host, seed=seed, env={"ROSSINI_HOSTNET": hn, "HOSTNET_RUN": f"{tmp}/run", "KAPPS_PIGGYBACK_PORT": str(port),
-                                                        "KAPPS_PIGGYBACK_SPOOL": f"{tmp}/spool", "ROSSINI_SECRETS": f"{tmp}/sec",
-                                                        "KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": mic})
+s = drive.Slate("piggyback", host=host, seed=seed, env={"CYBERSLATE_HOSTNET": hn, "HOSTNET_RUN": f"{tmp}/run", "CYBERSLATE_PIGGYBACK_PORT": str(port),
+                                                        "CYBERSLATE_PIGGYBACK_SPOOL": f"{tmp}/spool", "CYBERSLATE_SECRETS": f"{tmp}/sec",
+                                                        "CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": mic})
 jf = f"{s.home}/journal/journal.jsonl"
 def memo(name): return [e for e in (json.loads(l) for l in open(jf) if l.strip()) if e.get("audio") == name][0]
 # a memo by the headset's button, with no Wi-Fi: Journal comes up over this screen, records, saves, and closes again;
@@ -197,7 +197,7 @@ check("… and the page is gone", wait(lambda: req(f"/{tok}/")[0] == 0))
 stop.set()
 s.shot(f"{tmp}/stopped.png")
 
-# the page itself (rossini/pages/piggyback.html's script, under Node: tools/piggyback-page.js): started again, it asks, is
+# the page itself (cyberslate/pages/piggyback.html's script, under Node: tools/piggyback-page.js): started again, it asks, is
 # allowed, and carries the memo that was refused
 node = shutil.which("node")
 s.tap(379, 585, 1.5)                                   # Start again

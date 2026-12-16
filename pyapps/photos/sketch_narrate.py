@@ -153,7 +153,7 @@ def calibrate_gestures(
 ) -> list[dict[str, Any]]:
     """Convert monotonic wall-clock gesture times into audio-relative [t0_ms, t1_ms].
 
-    rossini-mic drops ~0.38 s (`sco_skip_s`) of start-beep echo after printing `rec`. Comparing
+    cyberslate-mic drops ~0.38 s (`sco_skip_s`) of start-beep echo after printing `rec`. Comparing
     wall duration `(t_stop_mono - t_rec_mono)` against actual WAV duration `audio_ms` estimates
     that exact leading offset so gesture times line up tightly with Parakeet word timestamps.
     """

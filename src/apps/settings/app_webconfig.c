@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 #include "helper.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define HN_STATE "/var/run/hostnet/state"
 enum { M_OFF, M_HOME, M_STARTING, M_DIRECT, M_STOPPED };
@@ -80,7 +80,7 @@ static void direct_start(void) {
 	helper_stop(&sv);
 	mode = M_STARTING, ready = 0, note[0] = 0;
 	char cmd[900], q[700], hp[640];
-	snprintf(hp, sizeof(hp), "%s/hostnet.sh", kapps_dir);
+	snprintf(hp, sizeof(hp), "%s/hostnet.sh", cs_dir);
 	sh_quote(q, sizeof(q), hp);
 	snprintf(cmd, sizeof(cmd), "sh %s start %d 2>&1", q, (int)getpid());
 	spawn(cmd, hn_done, NULL);
@@ -148,7 +148,7 @@ static void wc_event(const Ev *e) {
 static void wc_tick(void) {
 	if (mode == M_OFF) return;
 	keep_awake();   /* (the phone is typing: the Kindle mustn't sleep under it) */
-	if (mode == M_DIRECT && !exists(HN_STATE) && !getenv("KAPPS_PREVIEW")) {
+	if (mode == M_DIRECT && !exists(HN_STATE) && !getenv("CYBERSLATE_PREVIEW")) {
 		mode = M_STOPPED, ready = 0;
 		helper_stop(&sv);
 		snprintf(note, sizeof(note), "The Kindle's network stopped (it slept, or 30 minutes went by).");
@@ -158,9 +158,9 @@ static void wc_tick(void) {
 static void wc_enter(void) {
 	nsaved = 0, note[0] = 0, ip[0] = 0;
 	new_token();
-	if (getenv("KAPPS_PREVIEW")) {   /* (previews: nothing started; the home Wi-Fi's look, or the direct one's) */
+	if (getenv("CYBERSLATE_PREVIEW")) {   /* (previews: nothing started; the home Wi-Fi's look, or the direct one's) */
 		snprintf(token, sizeof(token), "0123456789abcdef0123456789abcdef");
-		if (getenv("KAPPS_WEBCONFIG_DIRECT")) mode = M_DIRECT, snprintf(ssid, sizeof(ssid), "CyberSlate-D3B5"),
+		if (getenv("CYBERSLATE_WEBCONFIG_DIRECT")) mode = M_DIRECT, snprintf(ssid, sizeof(ssid), "CyberSlate-D3B5"),
 						      snprintf(psk, sizeof(psk), "k7mq2xh9ra"), snprintf(ip, sizeof(ip), "10.42.0.1");
 		else mode = M_HOME, snprintf(ip, sizeof(ip), "192.168.4.93");
 		ready = 1;
@@ -174,9 +174,9 @@ static void wc_leave(void) {
 	int was = mode;
 	mode = M_OFF, ready = 0;
 	helper_stop(&sv);
-	if (getenv("KAPPS_PREVIEW")) return;
+	if (getenv("CYBERSLATE_PREVIEW")) return;
 	char cmd[900], q[700], hp[640];
-	snprintf(hp, sizeof(hp), "%s/hostnet.sh", kapps_dir);
+	snprintf(hp, sizeof(hp), "%s/hostnet.sh", cs_dir);
 	sh_quote(q, sizeof(q), hp);
 	snprintf(cmd, sizeof(cmd), "sh %s %s > /dev/null 2>&1", q, was == M_HOME ? "wifi-apply" : "stop webconfig-closed");
 	run_bg(cmd);

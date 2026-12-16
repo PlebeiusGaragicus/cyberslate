@@ -9,7 +9,7 @@
  *   rossini reader-page CACHE_DIR CH PAGE OUT.png
  *                                          lay out a chapter and draw one page
  *
- * CACHE_DIR defaults to $KAPPS_HOME/cache/books (or /mnt/us/kapps/cache/books).
+ * CACHE_DIR defaults to $CYBERSLATE_HOME/cache/books (or /mnt/us/cyberslate/cache/books).
  * reader-page needs ui_init (it draws into the framebuffer); the others do not.
  */
 #include "reader.h"
@@ -40,16 +40,16 @@ void reader_sha256_file(const char *path, char out[65]) {
 }
 
 static const char *default_cache(void) {
-	const char *h = getenv("KAPPS_HOME");
+	const char *h = getenv("CYBERSLATE_HOME");
 	static char p[600];
-	snprintf(p, sizeof(p), "%s/cache/books", h ? h : "/mnt/us/kapps");
+	snprintf(p, sizeof(p), "%s/cache/books", h ? h : "/mnt/us/cyberslate");
 	return p;
 }
 
 int reader_cmd_main(int argc, char **argv) {
 	const char *cmd = argv[1];
 	if (!strcmp(cmd, "reader-ingest")) {
-		if (argc < 3) { fprintf(stderr, "usage: kapps reader-ingest EPUB [CACHE_DIR]\n"); return 2; }
+		if (argc < 3) { fprintf(stderr, "usage: cyberslate reader-ingest EPUB [CACHE_DIR]\n"); return 2; }
 		const char *cache = argc > 3 ? argv[3] : default_cache();
 		char sha[65];
 		reader_sha256_file(argv[2], sha);
@@ -65,7 +65,7 @@ int reader_cmd_main(int argc, char **argv) {
 		return r ? 1 : 0;
 	}
 	if (!strcmp(cmd, "paper-ingest")) {
-		if (argc < 3) { fprintf(stderr, "usage: kapps paper-ingest DIR\n"); return 2; }
+		if (argc < 3) { fprintf(stderr, "usage: cyberslate paper-ingest DIR\n"); return 2; }
 		static char log[32768];
 		alarm(120);   /* (a pathological paper can't hang Papers: it gives up after 2 minutes) */
 		int r = paper_ingest(argv[2], log, sizeof(log));
@@ -73,7 +73,7 @@ int reader_cmd_main(int argc, char **argv) {
 		return r ? 1 : 0;
 	}
 	if (!strcmp(cmd, "reader-info")) {
-		if (argc < 3) { fprintf(stderr, "usage: kapps reader-info CACHE_DIR\n"); return 2; }
+		if (argc < 3) { fprintf(stderr, "usage: cyberslate reader-info CACHE_DIR\n"); return 2; }
 		char p[1400], buf[4096];
 		snprintf(p, sizeof(p), "%s/meta", argv[2]);
 		if (read_file(p, buf, sizeof(buf)) > 0) fputs(buf, stdout);
@@ -92,16 +92,16 @@ int reader_cmd_main(int argc, char **argv) {
 		if (read_file(p, buf, sizeof(buf)) > 0) { puts("--- ingest.log ---"); fputs(buf, stdout); }
 		return 0;
 	}
-	fprintf(stderr, "kapps: unknown reader command '%s'\n", cmd);
+	fprintf(stderr, "cyberslate: unknown reader command '%s'\n", cmd);
 	return 2;
 }
 
 int reader_render_main(int argc, char **argv) {
-	if (argc < 6) { fprintf(stderr, "usage: kapps reader-page CACHE_DIR CHAPTER PAGE OUT.png\n"); return 2; }
+	if (argc < 6) { fprintf(stderr, "usage: cyberslate reader-page CACHE_DIR CHAPTER PAGE OUT.png\n"); return 2; }
 	char p[1400];
 	snprintf(p, sizeof(p), "%s/ch/%04d.blk", argv[2], atoi(argv[3]));
 	Chapter *c = chapter_load(p);
-	if (!c) { fprintf(stderr, "kapps: cannot load %s\n", p); return 1; }
+	if (!c) { fprintf(stderr, "cyberslate: cannot load %s\n", p); return 1; }
 	LayoutOpts o = {.pt = 10.5, .x = MARGIN, .w = DW - 2 * MARGIN, .top = MARGIN, .bottom = DH - MARGIN,
 			.justify = 1, .dir = argv[2]};
 	Layout *l = layout_chapter(c, &o);

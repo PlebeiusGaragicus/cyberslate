@@ -2,13 +2,13 @@
  * dict.h — the keyboard's English dictionary: spelling, completions, and
  * decoding where the fingers actually landed into the words they meant.
  */
-#ifndef KAPPS_DICT_H
-#define KAPPS_DICT_H
+#ifndef CYBERSLATE_DICT_H
+#define CYBERSLATE_DICT_H
 
 #define DICT_WORD 40
 typedef struct { char word[DICT_WORD]; double cost; unsigned freq; } DictCand;
 
-/* rossini/dict/en.txt (KAPPS_DIR) + the user's words (KAPPS_HOME/dict/user.txt); once */
+/* cyberslate/dict/en.txt (CYBERSLATE_DIR) + the user's words (CYBERSLATE_HOME/dict/user.txt); once */
 int dict_load(void);
 void dict_load_bg(void);   /* the same on a thread; dict_ready() once it's done */
 int dict_ready(void);

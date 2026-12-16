@@ -1332,7 +1332,7 @@ class WalkRunScreen(kit.KitScreen):
         g = self.gen
         fname = "q%d.wav" % (self.q_idx + 1)
 
-        # Automated test hook (SPECTRUM_HEARD) so rossini-host tests drive WalkRunScreen end-to-end!
+        # Automated test hook (SPECTRUM_HEARD) so cyberslate-host tests drive WalkRunScreen end-to-end!
         if stage.HEARD:
             self.phase = "recording"
             self.started_t = time.monotonic()
@@ -1361,7 +1361,7 @@ class WalkRunScreen(kit.KitScreen):
 
         def on_rec(kind, val):
             if self.gone:
-                # On vfat (/mnt/us), remove the temp take dir once rossini-mic releases the open wav fd
+                # On vfat (/mnt/us), remove the temp take dir once cyberslate-mic releases the open wav fd
                 if kind in ("done", "err") and not self.take.get("answers"):
                     self.sync.store.delete_take(self.sid, self.take["id"])
                 return

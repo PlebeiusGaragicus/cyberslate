@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/playout-test.py — a call's sound for the headset (rossini/src/helpers/playout.c, rossini-duplex's queue) on the
+tests/playout-test.py — a call's sound for the headset (cyberslate/src/helpers/playout.c, cyberslate-duplex's queue) on the
 Mac: the file compiled as it is and driven through ctypes with frames whose arrivals are made up (a clock of 7.5 ms
 packets, as the headset's link takes them):
   frames a little early and late: no gap, nothing cut;
@@ -10,11 +10,11 @@ packets, as the headset's link takes them):
   a stall of 3 s: only then is sound cut whole;
   a frame late by more than the lead: the lead grows by what was missing; a stall leaves it; a calm half minute
   makes it shorter; a CVSD link's 8 kHz the same.
-Usage: python3 -I tests/playout-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/playout-test.py [BUILD_DIR/cyberslate-host]
 """
 import ctypes, math, os, random, subprocess, sys
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-build = os.path.dirname(os.path.abspath(sys.argv[1])) if len(sys.argv) > 1 else f"{root}/.build/rossini"
+build = os.path.dirname(os.path.abspath(sys.argv[1])) if len(sys.argv) > 1 else f"{root}/.build/cyberslate"
 ok = []
 def check(n, g): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n)
 

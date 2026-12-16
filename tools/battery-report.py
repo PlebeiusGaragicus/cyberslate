@@ -4,9 +4,9 @@
     python3 -I tools/battery-report.py DIR [--days N] [--sleeps]
     python3 -I tools/battery-report.py --ssh HOST [--days N] [--sleeps]   (fetches with tools/kssh into a temp dir)
 
-DIR holds the device's /mnt/us/rossini/logs files: battery.tsv (+ .1; battlog.c, a line a minute while awake,
+DIR holds the device's /mnt/us/cyberslate/logs files: battery.tsv (+ .1; battlog.c, a line a minute while awake,
 EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP) and sleep.txt (sleepscreen.c: "sleep: suspending: mem|disk",
-"woke after N s"). Over USB: DIR = /Volumes/Kindle/rossini/logs.
+"woke after N s"). Over USB: DIR = /Volumes/Kindle/cyberslate/logs.
 
 Per day (Pacific): hours awake and asleep, the mAh each cost, asleep mA, awake mAh by app and with Wi-Fi on, and
 the day's drain as % of the battery. --sleeps lists every sleep (a gap of 20+ min between lines, off the charger):
@@ -26,7 +26,7 @@ def fetch(host, out):
     kssh = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kssh")
     for name in ("battery.tsv.1", "battery.tsv", "sleep.txt.1", "sleep.txt"):
         with open(os.path.join(out, name), "wb") as f:
-            subprocess.run([kssh, host, "-o", "ConnectTimeout=10", f"cat /mnt/us/rossini/logs/{name} 2>/dev/null"],
+            subprocess.run([kssh, host, "-o", "ConnectTimeout=10", f"cat /mnt/us/cyberslate/logs/{name} 2>/dev/null"],
                            stdout=f, check=False)
 
 

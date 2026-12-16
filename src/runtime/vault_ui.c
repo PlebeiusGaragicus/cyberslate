@@ -5,7 +5,7 @@
  *   - Screenshots & sleep-screen capture are refused while on the stack (ui.c / screenshot.c).
  *   - PR_SET_DUMPABLE=0 is enforced on Linux; leaving flashes the panel through black.
  *   - All secret buffers (passphrase words, seed words, bearer QR tokens) are wiped on leave.
- *   - Only this file sends `"role": "trusted"` requests to `rossini-vault` (vault.c).
+ *   - Only this file sends `"role": "trusted"` requests to `cyberslate-vault` (vault.c).
  */
 #include "vault.h"
 
@@ -16,7 +16,7 @@
 #include <string.h>
 
 #include "json.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "ui.h"
 
 static void wipe_buf(void *p, size_t n) {
@@ -46,7 +46,7 @@ static int os_rand_below(unsigned int bound, unsigned int *out) {
 	return -1;
 }
 
-/* ---- BIP-39 English wordlist (loaded once from rossini-vault) --------------------------------------------------- */
+/* ---- BIP-39 English wordlist (loaded once from cyberslate-vault) --------------------------------------------------- */
 static char WL[2048][10];
 static int nwl, wl_loading;
 static void wm_recompute(void);

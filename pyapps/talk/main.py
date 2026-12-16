@@ -20,7 +20,7 @@ with a busy tone; a key's call takes nobody's turn there.
 
 The network: /v1/calls… with the system's key (app.https auth="keys": grants/talk, written by the deploy's migration
 004): GET the list, POST /characters (a new contact), PUT and DELETE /characters/ID, POST /characters/draft (one
-written from a line). The call's sound is rossini-duplex's, which holds the key itself.
+written from a line). The call's sound is cyberslate-duplex's, which holds the key itself.
 
 Data (app.data): contacts.json (the last list: {"at", "contacts": [Contact], "studio": Studio}), answers.json (who
 answers each contact, where that was chosen: {id: engine}), sessions/YYYY-MM-DD-HHMMSS.jsonl (a first line

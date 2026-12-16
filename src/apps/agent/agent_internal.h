@@ -2,8 +2,8 @@
  * agent_internal.h — private types and cross-module helpers shared among agent_chat.c,
  * agent_picker.c, and agent_home.c.
  */
-#ifndef ROSSINI_AGENT_INTERNAL_H
-#define ROSSINI_AGENT_INTERNAL_H
+#ifndef CYBERSLATE_AGENT_INTERNAL_H
+#define CYBERSLATE_AGENT_INTERNAL_H
 #include <dirent.h>
 #include <math.h>
 #include <stdint.h>
@@ -30,7 +30,7 @@
 #include "llm_core.h"
 #include "reader/reader.h"
 #include "rich.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "settings.h"
 #include "speak.h"
 

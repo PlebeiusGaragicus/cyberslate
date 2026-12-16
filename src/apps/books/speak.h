@@ -1,10 +1,10 @@
 /*
  * speak.h — a voice for text that isn't a book (such as BookChat's replies read aloud):
- * reader_tts_cmd (rossini-tts) run with pipes, as the Reader's Listen runs it, with sentences queued.
+ * reader_tts_cmd (cyberslate-tts) run with pipes, as the Reader's Listen runs it, with sentences queued.
  * One voice at a time; without reader_tts_cmd nothing here does anything.
  */
-#ifndef KAPPS_SPEAK_H
-#define KAPPS_SPEAK_H
+#ifndef CYBERSLATE_SPEAK_H
+#define CYBERSLATE_SPEAK_H
 #include <stddef.h>
 
 int speak_available(void);               /* there's a voice program */

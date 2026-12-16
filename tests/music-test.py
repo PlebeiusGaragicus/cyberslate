@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """
-tests/music-test.py — Music (pyapps/music) on the Mac by real taps, rossini-play stood in for by a script
-(ROSSINI_PLAY_CMD) that says each file is 2.5 s long and ends the first one by itself:
+tests/music-test.py — Music (pyapps/music) on the Mac by real taps, cyberslate-play stood in for by a script
+(CYBERSLATE_PLAY_CMD) that says each file is 2.5 s long and ends the first one by itself:
   the library is read from music/library (artist and title from the name, by artist); a tap on a song plays it,
   its length is kept; its end plays the next; a headphone Next skips; the mini player's ⏯ pauses (the place kept);
   Now Playing opens from it; Shuffle plays everything in a random order; ✕ closes the app back to Apps and immediately
   stops playback while saving track and position (no background audio on CyberSlate); opening Podcasts and playing works
   cleanly afterwards.
-Usage: python3 -I tests/music-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/music-test.py [BUILD_DIR/cyberslate-host]
 """
 import json, os, shutil, sys, tempfile, time
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 
@@ -39,7 +39,7 @@ while read a b c; do
 done
 ''' % (count, count))
 os.chmod(play, 0o755)
-s = drive.Slate("music", host=host, seed=seed, env={"ROSSINI_PLAY_CMD": play, "KAPPS_HEADSET": "60 100 1 6"})
+s = drive.Slate("music", host=host, seed=seed, env={"CYBERSLATE_PLAY_CMD": play, "CYBERSLATE_HEADSET": "60 100 1 6"})
 st = f"{s.home}/music/state.json"
 def state():
     try: return json.load(open(st))

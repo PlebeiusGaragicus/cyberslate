@@ -11,12 +11,12 @@
  * app's own loop handles the bottom-edge swipe via ui.c's ui_home. The watcher process also spawns the sleep screen
  * daemon (sleepscreen.c, a child via main.c) so both run from boot.
  *
- * The touchscreen (detected by name: Basic's pt_mt, Oasis 3's cyttsp5_mt, or ROSSINI_TOUCH) is read alongside X
+ * The touchscreen (detected by name: Basic's pt_mt, Oasis 3's cyttsp5_mt, or CYBERSLATE_TOUCH) is read alongside X
  * without grabbing it so Amazon keeps every touch. On devices with an accelerometer (Oasis 3), fb0's `rotate` (0/2
  * portrait, 1/3 landscape) changes while raw touch coordinates stay in rotate-0 panel orientation, so the bottom edge
  * is computed from current rotation on each touch-down; the Basic has no accelerometer and raw touch matches the
  * screen. Blocks in poll() between touches. `--dry` only logs. Started at boot (autostart.sh) or by launch.sh
- * (pid /tmp/rossini-watch.pid, log logs/watch.txt).
+ * (pid /tmp/cyberslate/watch.pid, log logs/watch.txt).
  *
  * Start up › Apps (startup.c): on first start after boot, startup_boot opens Apps once Amazon's Home is up.
  * watch_started hook (cyberslate.c): runs the Bluetooth AVRCP Play listener (com.lab126.btfd.media:BTavrcpCommand)
@@ -70,7 +70,7 @@ static int bottom_now(void) { return rel & 1 ? ax.maximum : ay.maximum; }
 static int dry;
 static char launch[600];
 static double fired = -1e9;
-void (*watch_started)(const char *launch);   /* (rossini.h) hook called once the watcher starts (e.g. cyberslate.c's
+void (*watch_started)(const char *launch);   /* (cyberslate.h) hook called once the watcher starts (e.g. cyberslate.c's
 					      * headphone Play-button listener) */
 static void open_apps(const char *how) {
 	if (now_ms() - fired < 1500) return;
@@ -79,7 +79,7 @@ static void open_apps(const char *how) {
 	if (dry) return;
 	if (fork() == 0) {
 		setsid();
-		unsetenv("KAPPS_LOG");   /* (the app logs to its own file, not ours) */
+		unsetenv("CYBERSLATE_LOG");   /* (the app logs to its own file, not ours) */
 		execl("/bin/sh", "sh", launch, "apps", "checked", (char *)NULL);
 		_exit(127);
 	}
@@ -112,15 +112,15 @@ static void where_read(void) {   /* (the answer is complete at EOF) */
 
 int watch_main(int argc, char **argv) {
 	dry = argc > 2 && !strcmp(argv[2], "--dry");
-	const char *dev = dev_input("ROSSINI_TOUCH", "pt_mt cyttsp goodix", "/dev/input/event1");
-	snprintf(launch, sizeof(launch), "%s/launch.sh", env_or("KAPPS_DIR", "/mnt/us/rossini"));
+	const char *dev = dev_input("CYBERSLATE_TOUCH", "pt_mt cyttsp goodix", "/dev/input/event1");
+	snprintf(launch, sizeof(launch), "%s/launch.sh", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
 	int fd = open(dev, O_RDONLY);
 	if (fd < 0) { logm("watch: can't read %s", dev); return 1; }
 	ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &ax);
 	ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &ay);
 	if (ay.maximum <= 0) ay.maximum = 1447;
 	if (ax.maximum <= 0) ax.maximum = 1071;
-	const char *rb = getenv("ROSSINI_TOUCH_ROT_BASE");   /* (else 0 where an accelerometer turns the screen: the Oasis 3) */
+	const char *rb = getenv("CYBERSLATE_TOUCH_ROT_BASE");   /* (else 0 where an accelerometer turns the screen: the Oasis 3) */
 	rot_base = rb && *rb ? atoi(rb) : dev_input("", "bma2x2 accel", NULL) ? 0 : -1;
 	signal(SIGCHLD, SIG_IGN);   /* (launch.sh: nothing to wait for) */
 	logm("watch: %s (%dx%d%s), a swipe up from the bottom edge opens Apps (Home, the Library, a book's swipe-up "

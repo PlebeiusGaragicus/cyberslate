@@ -1,7 +1,7 @@
 # Writing an app in Python
 
-Quizme (`rossini/pyapps/quizme/main.py`, screens, the editor, the AI) and Eyeball
-(`rossini/pyapps/eyeball/main.py`, a drag) are good starting examples.
+Quizme (`cyberslate/pyapps/quizme/main.py`, screens, the editor, the AI) and Eyeball
+(`cyberslate/pyapps/eyeball/main.py`, a drag) are good starting examples.
 The C contract (`docs/writing-an-app.md`) applies here too: the same screens, rules, and drawing calls,
 written in Python.
 
@@ -9,24 +9,24 @@ written in Python.
 
 | Where | What |
 |---|---|
-| `rossini/pyapps/ID/main.py` | The app: `app = slate.App("ID", FirstScreen)`, its screens and its data. More `.py` files in the folder are fine (`import` them). |
-| `rossini/py/slate.py` | The SDK: `App`, `Screen`, `Draw`, `Ev`, `log`, `pager_event` and the toolkit's constants (fonts, greys, `DW`, `MARGIN`, `HOT_BACK`…). |
-| `rossini/py/run.py` | How the app is started: it imports `main`, then runs `app.run()`. A load error is reported whole. |
-| `rossini/py/zygote.py` | The warm Python: imports the SDK and the usual standard library once; each app opened is a fork of it that runs `run.run_app`. |
-| `rossini/pyapps/ID/app.json` | What Apps shows of it (below, "The manifest"). Optional: without it the app is named after its folder. |
-| `rossini/pyapps/calendar/` | The biggest one: Calendar, the To-do and Today (ten files; feeds, a sync, an editor, a sleep face, settings with secrets). |
-| `rossini/src/system/pyapp.c` | rossini's side: the folders found, the process, the frames, the questions, the AI, the versions, the error screen. Nothing in it names an app. |
+| `cyberslate/pyapps/ID/main.py` | The app: `app = slate.App("ID", FirstScreen)`, its screens and its data. More `.py` files in the folder are fine (`import` them). |
+| `cyberslate/py/slate.py` | The SDK: `App`, `Screen`, `Draw`, `Ev`, `log`, `pager_event` and the toolkit's constants (fonts, greys, `DW`, `MARGIN`, `HOT_BACK`…). |
+| `cyberslate/py/run.py` | How the app is started: it imports `main`, then runs `app.run()`. A load error is reported whole. |
+| `cyberslate/py/zygote.py` | The warm Python: imports the SDK and the usual standard library once; each app opened is a fork of it that runs `run.run_app`. |
+| `cyberslate/pyapps/ID/app.json` | What Apps shows of it (below, "The manifest"). Optional: without it the app is named after its folder. |
+| `cyberslate/pyapps/calendar/` | The biggest one: Calendar, the To-do and Today (ten files; feeds, a sync, an editor, a sleep face, settings with secrets). |
+| `src/runtime/pyapp.c` | rossini's side: the folders found, the process, the frames, the questions, the AI, the versions, the error screen. Nothing in it names an app. |
 
-**A new app is a folder: no C, no build.** Put `rossini/pyapps/ID/` (a `main.py`, an `app.json`) on the Kindle
-(`tools/deploy-rossini.sh` sends every app's `.py` files and `app.json`; or copy the folder to
-`/mnt/us/rossini/pyapps/`), and it is in Apps the next time Apps comes to the front. ID is the folder's name: a
+**A new app is a folder: no C, no build.** Put `cyberslate/pyapps/ID/` (a `main.py`, an `app.json`) on the Kindle
+(`tools/deploy.sh` sends every app's `.py` files and `app.json`; or copy the folder to
+`/mnt/us/cyberslate/pyapps/`), and it is in Apps the next time Apps comes to the front. ID is the folder's name: a
 lowercase letter, then lowercase letters, digits, `-` or `_`, 31 at most. `rossini ID` and `rossini shot ID out.png`
 open it by name. 32 Python apps at most.
 
 ## Two folders: core and vibe-coded
 
-`rossini/pyapps/ID/` holds the core Python apps (Calendar, Journal, Photos, Debate, Vibe code): changed only by a deploy.
-`rossini/vibe/ID/` holds the vibe-coded ones (Quizme, Eyeball, Bitcoin, and what the slate's agent makes):
+`cyberslate/pyapps/ID/` holds the core Python apps (Calendar, Journal, Photos, Debate, Vibe code): changed only by a deploy.
+`cyberslate/vibe/ID/` holds the vibe-coded ones (Quizme, Eyeball, Bitcoin, and what the slate's agent makes):
 the ones that may be changed on the slate. Everything below is the same for both. Of one id in both folders the core app stands. On Apps the core apps are the first page (ending with
 the Experiments folder, then Settings); the next page starts with the Vibe code app and the vibe-coded apps follow it (outline tiles), never on the first page. An `"after"` works within a
 kind: a vibe-coded app that names a core one is the last of the vibe-coded.
@@ -34,7 +34,7 @@ kind: a vibe-coded app that names a core one is the last of the vibe-coded.
 **The docstrings are the reference.** `slate.Draw`, `Screen`, `Ev`, the app's core calls
 and kit's `KitScreen`, `ListScreen`, `TwoTap`, `Settings` say what each call does, its units and what it returns; the
 Vibe code app's agent reads them as `/docs/slate.md` and `/docs/kit.md`, made from the source when asked
-(`rossini/pyapps/vibecoder/tools.py`, `api_doc`), so they are never out of date. A new SDK call isn't done until its
+(`cyberslate/pyapps/vibecoder/tools.py`, `api_doc`), so they are never out of date. A new SDK call isn't done until its
 docstring would let someone who can't see the code use it.
 
 **An app's own method must not take an SDK method's name** (`run`, `push`, `pop`, `close`, `redraw`, `top`, `models`…):
@@ -65,13 +65,13 @@ older calls are being annotated as they are touched.
 | `tile` | `0`: no tile; opened by name only. |
 | `util` | `1`: its tile is in the Settings folder, not on Apps' pages (a core app only; Demo). `after` then names one of the folder's (`about`, `wordmark`…). `2`: in the Experiments folder, before Settings (Cashu, Talk, Pray, Music). |
 | `online` | `1`: its sync (`App(sync=)`) runs each time Wi-Fi comes up (Journal: memos' words that waited). |
-| `builder` | `1`, a core app only (the Vibe code app): it may write the vibe-coded apps' folder (`KAPPS_DIR/vibe` is in its namespace, writable) and ask `app.app_check`, `app.open_app`, `app.app_free`. Read from `pyapps/ID/app.json` alone: nothing in `vibe/` can say it of itself. |
+| `builder` | `1`, a core app only (the Vibe code app): it may write the vibe-coded apps' folder (`CYBERSLATE_DIR/vibe` is in its namespace, writable) and ask `app.app_check`, `app.open_app`, `app.app_free`. Read from `pyapps/ID/app.json` alone: nothing in `vibe/` can say it of itself. |
 
 **An SVG icon** (`toolkit/svg.c`, nanosvg): `icon.svg` beside `main.py`, `viewBox="0 0 100 100"`. A glyph is
 one ink on its tile, so the picture is read as ink: black all of it, white none (a white shape over a black one cuts it
 out), where nothing is drawn the tile shows. Paths, the basic shapes, strokes and `g` transforms work; `text`, `<style>`,
 `use`, `image`, filters and masks don't. 64 KB at most. The Vibe code app's skill `icon` is the how-to
-(`rossini/pyapps/vibecoder/skills/icon/SKILL.md`).
+(`cyberslate/pyapps/vibecoder/skills/icon/SKILL.md`).
 
 An icon's shapes are in a box 100 across centred on (0, 0), y down; the tile leaves it about 78% of its width. Each
 shape's last number is its ink: 1 the glyph's colour (white on Apps' black tile), 0 the tile's, between them a grey.
@@ -82,7 +82,7 @@ h, r, t, c]`, `["line", x0, y0, x1, y1, t, c]`, `["arc", x, y, r, t, a0, a1, c]`
 The manifest is read when rossini starts and when Apps comes to the front, if a folder or an `app.json` changed. What
 it can't say: which system keys the app may use. That is a grant, the system's to give ("System keys", below).
 A C app's row of the same id stands instead of the manifest's tile (the To-do's, which opens Calendar on its tab).
-Test: `tools/manifest-test.py`.
+Test: `tests/manifest-test.py`.
 
 ## An app
 
@@ -110,7 +110,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
 - **Screen**: `enter`, `draw(d)`, `event(e)`, `resume` (the screen above it closed), `leave`, and `tick` (about once a
   second while on top, if `ticks = True`). `draw` draws everything from state and changes nothing.
 - **App**: `push(Cls, *args)`, `pop()`, `replace_top(Cls)`, `close()`, `redraw(RD_FAST|RD_FULL)`, `toast(msg)`.
-  `data` is the app's data folder (`KAPPS_HOME/ID/`, on the Kindle `/mnt/us/rossini/ID/`): everything the app keeps
+  `data` is the app's data folder (`CYBERSLATE_HOME/ID/`, on the Kindle `/mnt/us/cyberslate/ID/`): everything the app keeps
   goes there (its files, its settings, its cache), and it is the only place it can write ("What an app can reach",
   below). Apps have no shared `config` or `home` folder. `preview` is True for the guide's and the
   shots' runs, so make them deterministic (Quizme seeds its shuffle).
@@ -160,7 +160,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
     rossini copies it as the Photo mode's picture (the sleep screen's file is the system's, not the app's to write).
   - `app.logm(msg)` puts a line in rossini's own log too.
   - Apps cannot run root scripts; network access goes through `app.https` or `app.websocket`.
-  - A deep link to a screen with arguments: `rossini photos:album:ID:N` (or rossini_open of it) becomes
+  - A deep link to a screen with arguments: `rossini photos:album:ID:N` (or cyberslate_open of it) becomes
     `goto_album(app, "ID", "N")`; any `APP:NAME…` works the same.
 - **A scroll view** (Journal): `d.scroll(y, h, content_h, max_off, off, rule, stops)`, then the rows `with d.row(y, h):`
   in content coordinates. rossini scrolls the band under the finger, in pops from stop to stop, as the C lists do. A
@@ -181,15 +181,15 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   BearSSL with the Kindle's certificates), as nobody from its first line when it carries no login or key, in a
   namespace that holds the app's data folder and nothing else. The request, its body file and its answer's file are
   opened beneath that folder with no symlink followed.
-  `app.cancel(job)` stops one. Tested on the Mac against a local HTTPS server: `tools/https-test.py`.
+  `app.cancel(job)` stops one. Tested on the Mac against a local HTTPS server: `tests/https-test.py`.
 - **System keys an app may use**: the system can grant an app keys from the secrets folder's KEY=value files: a file
-  `SECRETS/grants/ID` (on the Kindle `/var/local/rossini/grants/ID`, root's, written over SSH) with two lines,
+  `SECRETS/grants/ID` (on the Kindle `/var/local/cyberslate/grants/ID`, root's, written over SSH) with two lines,
   `keys=photos.env:PHOTOS_KEY storytime.env:STORY_KEY llm.env:API_KEY` and `host=api.abvstudio.net` (several hosts:
   a space between). `app.https(…, auth="keys")` sends the first one set as Bearer, only to the grant's hosts;
   `app.secret_env(file, "X_URL")` reads a URL from those files, never a key (a URL there adds no host). A refusal (401, 403) stops it until a key file
   changes. The grant is the system's, not the app's: nothing in the app's folder gives it a key, and without the file
   the request isn't sent ("No key set"). (Example: Photos.)
-- **The web for an agent, or for anything a model or a page chose** (`web.py`; `tools/web-test.py`):
+- **The web for an agent, or for anything a model or a page chose** (`web.py`; `tests/web-test.py`):
   `web.search(app, query, done, kind="web" | "images", count=8)` → `done(found)`: `found["hits"]` (each a `web.Hit`:
   title, url, text; a picture also thumb, width, height, licence, by, page), `found["note"]` (who answered, what
   failed). Pages come from the slate's search service when it has a key (`SECRETS/search.env`, `TAVILY_API_KEY=tvly-…`:
@@ -213,7 +213,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   "x.jpg"), …)`.
 - **WebSockets**: `w = app.websocket(url, on_message, on_close=None, on_open=None)` (ws:// or wss://: a nostr relay,
   any live service); `w.send(text)`, `w.close()`. Each is a `rossini ws-relay` child, as nobody; pings are answered
-  there; messages up to 8 MB; at most 6 open (across apps); all of an app's close with it. tools/websocket-test.py.
+  there; messages up to 8 MB; at most 6 open (across apps); all of an app's close with it. tests/websocket-test.py.
 - **Logins (secrets)**: `app.secret_set(name, machine, login, password)` hands a login to rossini, which keeps it
   root's (SECRETS/pyapps/ID/NAME.netrc, 0600) and never gives it back: `app.secret_info(name)` says the machine, the
   login and whether a password is kept. `app.https(…, auth=NAME)` has rossini add it (Basic) to that request, and only
@@ -283,20 +283,20 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   - **Narration in one of the Studio's voices** (`py/voiceover.py`: Math's lessons, Academy's artifacts):
     `v = voiceover.VoiceOver(app, voice)`; `v.prepare(texts, step, done)` fetches each text's MP3 once (kept in
     `data/vo/`; needs the app's grant: "System keys" above), `v.ready(t)`, `v.have(t)`, `v.say(t, done)`, `v.stop()`.
-  - `app.speak(text, on=None, rate=1.0)` says a text through the headphones in the Kindle's own voice (rossini-tts,
+  - `app.speak(text, on=None, rate=1.0)` says a text through the headphones in the Kindle's own voice (cyberslate-tts,
     Joanna): offline, no key. Markdown is said as its words, a sentence at a time; a new text takes the place of the
     one being said. `on("end", 0)` (all said, or something else took the audio) or `on("err", why)` ("No headphones
     connected", "A call is on", "No voice on this Kindle", …). `app.speak_stop()`, `app.speaking()`. Only the app in
     front; it stops with the app; every other player lets go first. In a check nothing is said and `on` never comes.
-    tools/speak-test.py.
-  - **The instrument** (`rossini-tone`): notes made as they play. `app.note_on(voice, hz, vol, wave)` a held
+    tests/speak-test.py.
+  - **The instrument** (`cyberslate-tone`): notes made as they play. `app.note_on(voice, hz, vol, wave)` a held
     note (voice 0–9; again while it sounds: it glides there), `app.note_off(voice)`, `app.note(hz, ms, vol, wave, at)`
     a note by itself (`at` ms after now: notes sent together keep their spacing), `app.loop(steps, step_ms)` a loop of
-    steps of `slate.Note`s kept in time by rossini-tone (again while it plays: from the next step), `app.loop_stop()`,
+    steps of `slate.Note`s kept in time by cyberslate-tone (again while it plays: from the next step), `app.loop_stop()`,
     `app.hush()`, `app.tone_events(on)` (opens the sound now; `on("step", i)`, `on("err", why)`). `slate.WAVES`,
     `note_hz`, `scale_hz`, `SCALES`. Only the app in front; leaving it stops everything; the first note stops other
     players. A ~50 ms lead + Bluetooth's lag: play on the finger's down. In a check nothing is heard. The agent's skill:
-    vibecoder/skills/music. tools/tone-test.py; tools/tone-preview.sh renders the waves to a WAV on the Mac.
+    vibecoder/skills/music. tests/tone-test.py; tools/tone-preview.sh renders the waves to a WAV on the Mac.
     `slate.wav_info / wav_read / wav_write / wav_peaks / wav_quietest` read and cut 16-bit mono WAVs (a recording
     being made too: Journal sends a piece at each pause while it records).
 - **A sheet over what was in front**: `d.backdrop()` draws the screen the app came over (pushed over another app:
@@ -376,7 +376,7 @@ class Bitcoin(kit.App):
     settings = BitcoinSettings      # self.app.settings.years is an int, in every screen
 ```
 
-- Values of their own (`tools/setting-kinds-test.py`): `kit.Number(label, default, lo, hi, step=1)` (− value
+- Values of their own (`tests/setting-kinds-test.py`): `kit.Number(label, default, lo, hi, step=1)` (− value
   +; an int when all four are), `kit.Date(label, default="")` ("YYYY-MM-DD", "" not set: its row opens the month
   with « » for years) and `kit.Text(label, default="")` (its row opens a line to type, field.c's). In the schema:
   kinds "number" (with "min", "max", "step"), "date", "text"; pyapp.c `pyapp_setting_set`. A note of these is a text,
@@ -399,13 +399,13 @@ class Bitcoin(kit.App):
 - A vibe-coded app's page has **Archive** and **Change** pinned at its foot, the system's: Archive asks on a card
   (it says how to get the app back: Settings › Hidden apps) and deletes nothing; Change opens the Vibe code app on
   the app (`vibecoder:change:ID`): say what to change and its agent changes it.
-- The examples: `rossini/vibe/blockclock` (a Choice, a Value, `changed`), `rossini/vibe/quizme` (a Choice, `links`),
-  `rossini/pyapps/vibecoder` (a ModelPick).
+- The examples: `cyberslate/vibe/blockclock` (a Choice, a Value, `changed`), `cyberslate/vibe/quizme` (a Choice, `links`),
+  `cyberslate/pyapps/vibecoder` (a ModelPick).
 
 ## A conversation with a model
 
 `app.llm()` is one question, one answer. A chat (streamed, with tools, kept in a file) is `agentkit.py` on
-`app.llm_turn()`. See the minimal test app inside `tools/llmturn-test.py`.
+`app.llm_turn()`. See the minimal test app inside `tests/llmturn-test.py`.
 
 ```python
 import agentkit
@@ -434,7 +434,7 @@ turn.stop()            # Stop: what came is kept as the answer
   model reads the error). All of a round's results go back in one message. `max_rounds` (40) ends a runaway. A tool
   that must wait for something (a program, a web request) returns `agentkit.Later(start)`: `start(done)` is called at
   once and calls `done(text)` or `done(text, True)` (an error) when it has the answer; the turn waits, the loop doesn't.
-- **The example with real tools**: the Vibe code app (`rossini/pyapps/vibecoder/builder.py`): file tools, a check that
+- **The example with real tools**: the Vibe code app (`cyberslate/pyapps/vibecoder/builder.py`): file tools, a check that
   answers later, a turn that is sent back when its result fails.
 - **Abilities**: what an agent can do besides answer, each an `agentkit.Ability` (a few tools, a line saying
   when to use it and when not, a skill: its how-to as a `SKILL.md`, and whether the user is asked: `ASK_EACH` for
@@ -464,7 +464,7 @@ turn.stop()            # Stop: what came is kept as the answer
 `app.talk(contact, on, engine=None)`: a call with one of ABVStudio's full-duplex speech models (Haru-4B,
 PersonaPlex-7B, Moshi) through the headset. They listen and talk at once: they can be talked over and say "mm-hm".
 Not Claude: small conversation models that chat in character, make things up and follow no instructions; no tools,
-nothing typed. Talk is the example (`rossini/pyapps/talk/`).
+nothing typed. Talk is the example (`cyberslate/pyapps/talk/`).
 
 ```python
 def on(what, v):                        # "state" ringing|listening|speaking · "agent" (the model's words, a phrase at
@@ -481,12 +481,12 @@ app.call_mute(True); app.call_end(); app.calling()
   (`on("err", "The Studio is busy with a picture. …")`, a busy tone in the headset, then `"ended"`).
 - As a screen: `kit.CallScreen` with `place()` replaced (`self.app.talk(id, self.on_call)`), `speed_pill()` drawn as
   something else (Talk: Mute), `state_words` for the words of its states.
-- The sound is `rossini-duplex`'s (16 kHz both ways over a WebSocket; it holds the Studio's key, the app never does).
-  Test: `tools/talk-test.py` (a stand-in helper: `ROSSINI_DUPLEX_CMD`).
+- The sound is `cyberslate-duplex`'s (16 kHz both ways over a WebSocket; it holds the Studio's key, the app never does).
+  Test: `tests/talk-test.py` (a stand-in helper: `CYBERSLATE_DUPLEX_CMD`).
 
 ## A voice call
 
-An app can hold a spoken call with Claude through the headset. Debate is the example (`rossini/pyapps/debate/`).
+An app can hold a spoken call with Claude through the headset. Debate is the example (`cyberslate/pyapps/debate/`).
 
 ```python
 def on(what, v):                        # on the app's loop
@@ -515,11 +515,11 @@ app.call_speed(1.2); app.call_end(); app.calling()
 - It ends with `call_end()`, the headset's button, the app closed, or the app's process gone. Keep what was said on
   disk as it comes (the screens are gone when the app closes).
 - The chat look: `d.bubble(x, y, w, h)` is the dotted bubble for the user's words (a tail under its right).
-- Test: `tools/call-test.py` (a stand-in rossini-butler: `ROSSINI_BUTLER_CMD`).
+- Test: `tests/call-test.py` (a stand-in cyberslate-butler: `CYBERSLATE_BUTLER_CMD`).
 
 ## A sleep face
 
-An app can draw the Kindle's sleep screen. Bitcoin's Block Clock is one (`rossini/pyapps/blockclock/main.py`).
+An app can draw the Kindle's sleep screen. Bitcoin's Block Clock is one (`cyberslate/pyapps/blockclock/main.py`).
 
 ```python
 class Face(Screen):                     # drawn once, no touch: app.sleeping is True
@@ -531,7 +531,7 @@ def sleep_sync(app, done):              # optional: at the sleep's wakes, Wi-Fi 
 app = slate.App("blockclock", Main, sleep=Face, sleep_sync=sleep_sync)
 ```
 
-- **Offered**: every start sends `{"c":"caps"}`, which rossini keeps as `KAPPS_HOME/pyapps/ID.caps`. Screensaver then
+- **Offered**: every start sends `{"c":"caps"}`, which rossini keeps as `CYBERSLATE_HOME/pyapps/ID.caps`. Screensaver then
   shows a card under the app's name. The card is a capture (`pyapps/ID.face.png`), made again when the face changes.
 - **Drawn**: `rossini sleepscreen ID` (sleepscreen.c, after Amazon's cover lands) starts the app with
   `{"mode":"sleep"}`. The face's screen draws one frame and the process ends. rossini inks it as it inks its own faces,
@@ -544,7 +544,7 @@ app = slate.App("blockclock", Main, sleep=Face, sleep_sync=sleep_sync)
 - **Rules**: a face is a still picture. Draw it from what the app keeps on disk, with no fetch and no Wi-Fi; the sync
   does those. Don't use `app.wifi()`, a layer or the editor in it. One frame's ops are all that's kept, so a picture
   it shows (`d.image`) must still be there at the next sleep.
-- **Test**: `tools/shots-rossini.sh OUT sleep-ID`, the guide's `> sleep ID NAME`, and `tools/sleepface-test.py`
+- **Test**: `tools/shots.sh OUT sleep-ID`, the guide's `> sleep ID NAME`, and `tests/sleepface-test.py`
   (drawn, kept, the kept one after a crash, Today with none, the sync, Screensaver's card).
 
 ## What an app can reach
@@ -557,11 +557,11 @@ On the Kindle an app's process runs in a mount namespace of its own (`toolkit/ja
 
 | Path | |
 |---|---|
-| `/mnt/us/rossini/ID/` | its data folder (`app.data`): read and write |
-| `/mnt/us/rossini/pyapps/ID/` | its code: read-only, but for `__pycache__` |
-| `/mnt/us/rossini/py/`, `/mnt/base-us/python3/` | the SDK and the Python: read-only |
+| `/mnt/us/cyberslate/ID/` | its data folder (`app.data`): read and write |
+| `/mnt/us/cyberslate/pyapps/ID/` | its code: read-only, but for `__pycache__` |
+| `/mnt/us/cyberslate/py/`, `/mnt/base-us/python3/` | the SDK and the Python: read-only |
 | `/lib`, `/dev/null zero urandom random`, `/tmp` | glibc; an empty 2 MB `/tmp` of its own |
-| `/mnt/us/rossini/ID2/` | another app's data, read-only, only with a grant (below) |
+| `/mnt/us/cyberslate/ID2/` | another app's data, read-only, only with a grant (below) |
 
 Nothing else exists for it: not the Journal, another app's files, the Kindle's books, `bin/` and the scripts root runs,
 `/var/local` (the keys), `/proc`, `/etc`, `/bin`. It can't signal or trace another app (another uid), and nothing
@@ -569,7 +569,7 @@ setuid counts. So:
 
 - **Keep everything in `app.data`.** A path outside it doesn't exist. rossini draws a picture the app names
   (`d.image(path)`) and reads its feed and inbox there.
-- **Another app's data**: a grant, the system's file (`/var/local/rossini/grants/ID`, root's, written over SSH):
+- **Another app's data**: a grant, the system's file (`/var/local/cyberslate/grants/ID`, root's, written over SSH):
   `reads=journal` gives ID Journal's data folder, read-only. Without it, it isn't there. No app has one today.
 - **The data folder is the system's to give**: rossini makes it and marks it (`.pyapp` in it). An app whose id is the
   name of a folder that is something else's (`config`, `bin`, `books`…) doesn't start: "its data folder's name is
@@ -582,7 +582,7 @@ setuid counts. So:
 - **Its network is its own**: the process can still open sockets by address; `app.https` and `app.websocket` are the
   supported way (they have the certificates and the names). What it can send is only what it can read.
 - On the Mac there are no namespaces (the builds and tests run as you): the layout and the path rules are the same,
-  the walls aren't there. `tools/jail-test.py` checks the path rules on the Mac and the walls on the Kindle
+  the walls aren't there. `tests/jail-test.py` checks the path rules on the Mac and the walls on the Kindle
   (`--kindle cyberslate.local`); `rossini pyapp-jail ID CMD…` runs a command as app ID's process would.
 
 Not walled: an app can fill its data folder (the disk), use the CPU, and reach the network. Pictures it names are
@@ -601,12 +601,12 @@ decoded by rossini, as root.
   started a second after rossini, and again if it ends (after a minute) or if `py/` changes (a deploy: that open is
   cold). An app forked from it says "from the warm Python" in its log. If it isn't ready, or any step fails, the app
   starts cold. It ends with its rossini, and the apps it forked end with it. Not used by `rossini shot`.
-- **The log**: `KAPPS_HOME/logs/pyapp-ID.txt` (one old copy kept as `.1` past 512 KB) has its stderr. That is every
+- **The log**: `CYBERSLATE_HOME/logs/pyapp-ID.txt` (one old copy kept as `.1` past 512 KB) has its stderr. That is every
   `log()` line, every traceback and faulthandler dump, and every rossini line about it (`--- … rossini: …`: started,
-  first frame in N ms, crashed, marked bad, kept as good). `ROSSINI_PY_TRACE=1` adds each event and frame (ops, ms).
+  first frame in N ms, crashed, marked bad, kept as good). `CYBERSLATE_PY_TRACE=1` adds each event and frame (ops, ms).
 - **Versions** (retains the last known-good version as a fallback):
   1. A version is the fingerprint of its folder: names, sizes and mtimes, `__pycache__` aside.
-  2. A version that has drawn and run 20 s, or closed cleanly, is copied to `KAPPS_HOME/pyapps/ID.good`.
+  2. A version that has drawn and run 20 s, or closed cleanly, is copied to `CYBERSLATE_HOME/pyapps/ID.good`.
   3. A version that crashes (at load, or later) while a different good copy exists is marked. `pyapps/ID.bad` holds
      its fingerprint. The good copy then runs at once, with a toast: "A new version failed: the last one runs".
   4. The good copy keeps running until the folder changes again (a new deploy). A crash with no other copy shows the
@@ -615,7 +615,7 @@ decoded by rossini, as root.
 
 ## Does it start, and what does it show? (`rossini app-check ID`)
 
-`rossini app-check ID [--png DIR] [X,Y …]` (on the Mac: `rossini-host app-check ID`, with KAPPS_DIR and KAPPS_HOME set)
+`rossini app-check ID [--png DIR] [X,Y …]` (on the Mac: `cyberslate-host app-check ID`, with CYBERSLATE_DIR and CYBERSLATE_HOME set)
 starts an app's newest version once with no screen, as opening it would (its own process, its namespace, its uid),
 until its first frame; taps it at each X,Y in turn (design units, eight at most), as a finger would; then starts it
 once more as its sleep face if it offers one; and prints one line of JSON:
@@ -634,7 +634,7 @@ once more as its sleep face if it offers one; and prints one line of JSON:
 - **A tap** is answered with the frame it led to, or `"same":1` (nothing drew), `"closed":1` (the app asked to be
   closed: the later taps aren't done), or the handler's `"error"` and `"where"` (exit 1, the traceback in "log").
   `"hot"` is the touch area found under it (−1 none, 9000 the header's Back).
-- **A checked app never sees its real data**: its data folder for the check is `KAPPS_HOME/.check/ID`, emptied before
+- **A checked app never sees its real data**: its data folder for the check is `CYBERSLATE_HOME/.check/ID`, emptied before
   each check. What a check reports goes to a model, and its taps press the app's buttons (Reset, Delete): neither may
   touch what the user keeps in the app. So a check always shows a first start.
 - Every frame is drawn into a buffer of the check's own, never the panel. Nothing the app asks for besides drawing is
@@ -651,20 +651,20 @@ tool's result); by hand it is the quickest look at an app just copied to the Kin
 On the Mac (the host build runs the same Python, `/opt/homebrew/bin/python3.14`, with `-B`, so it writes no
 `__pycache__` into the repo):
 
-1. `tools/build-rossini.sh --host BUILD_DIR`, then `BUILD_DIR/rossini-host shot ID+SCREEN… out.png`. This draws a
-   screen through the real protocol. `tools/shots-rossini.sh` includes the app's screens; compare them before and after.
+1. `tools/build.sh --host BUILD_DIR`, then `BUILD_DIR/cyberslate-host shot ID+SCREEN… out.png`. This draws a
+   screen through the real protocol. `tools/shots.sh` includes the app's screens; compare them before and after.
 2. `python3 -I tools/drive.py ID tap X Y … shot out.png` drives it by taps (`Slate` in a test). The test is
-   `tools/ID-test.py`; `tools/check.sh` runs every one. `tools/pyapp-test.py` checks the safety nets above.
+   `tests/ID-test.py`; `tools/check.sh` runs every one. `tests/pyapp-test.py` checks the safety nets above.
 3. The guide: `docs/guide/src/ID.md` and `python3 -I tools/guide.py ID` (`--check` after a change).
 4. When something fails, read `HOME/logs/pyapp-ID.txt`: the drive harness's home, or the shots' temp one.
 
 On the Kindle:
 
-1. `tools/deploy-rossini.sh` (the app's files are class `p`: no restart needed, the next open runs them). The interpreter
+1. `tools/deploy.sh` (the app's files are class `p`: no restart needed, the next open runs them). The interpreter
    is `tools/deploy-python.sh` (once).
-2. A screen without touching the panel: `KAPPS_HOME=/tmp/h ROSSINI_PY_TRACE=1 /mnt/us/rossini/bin/rossini shot
+2. A screen without touching the panel: `CYBERSLATE_HOME=/tmp/h CYBERSLATE_PY_TRACE=1 /mnt/us/cyberslate/bin/cyberslate shot
    ID+SCREEN /tmp/h/x.png` over `tools/kssh`, with seed data copied into `/tmp/h/ID/`.
-3. Its log is `/mnt/us/rossini/logs/pyapp-ID.txt`.
+3. Its log is `/mnt/us/cyberslate/logs/pyapp-ID.txt`.
 
 ## Keeping startup fast
 
@@ -693,7 +693,7 @@ from the warm Python by following five habits:
    `app.fit_text_many` (in `kit.ListScreen`, override `measure(items)`). When a background sync finishes with no actual
    changes, skip rewriting unchanged JSON files and skip calling `redraw()`.
 5. **Precompile `.pyc` for read-only core apps.** Core `pyapps/ID/` folders are mounted read-only inside app jails, so
-   an app process cannot write `.pyc` files itself. `tools/deploy-rossini.sh` byte-compiles every swapped `.py` file on
+   an app process cannot write `.pyc` files itself. `tools/deploy.sh` byte-compiles every swapped `.py` file on
    deploy, and `py/zygote.py` compiles any stale `.pyc` in `py/` and `pyapps/` on boot while root.
 
 ## Costs and limits (measured on the Basic)
@@ -701,7 +701,7 @@ from the warm Python by following five habits:
 - **Opening**: started cold, the first frame comes 0.26–0.40 s after the start for Quizme and Eyeball and 0.3–0.6 s for
   Journal. The interpreter runs from `/mnt/base-us/python3`, the ext4 under `/mnt/us`'s FUSE, which starts in
   0.12 s instead of 0.28 s. From the warm Python (ready ~1–2 s after rossini starts; it holds 12 MB while it waits):
-  Quizme ~32 ms, Debate ~24 ms Python work, Journal ~98 ms, Academy ~115 ms total to first frame. `deploy-rossini.sh`
+  Quizme ~32 ms, Debate ~24 ms Python work, Journal ~98 ms, Academy ~115 ms total to first frame. `deploy.sh`
   and `zygote.py` keep `.pyc` compiled so deployed core apps never pay source-compile latency at open.
 - **Speed**: a frame takes 3–17 ms including its measures. A tap is answered within the 400 ms rossini waits.
   Pure-Python loops are slow: 1M steps take 2.9 s, 17× slower than Lua. Per-pixel work doesn't belong in an app; send

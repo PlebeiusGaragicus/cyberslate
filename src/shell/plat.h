@@ -1,9 +1,9 @@
 /*
- * plat.h — Linux-only stubs for files also compiled in the macOS host build (tools/build-rossini.sh --host:
- * `rossini-host shot`). The child processes that call these are never started on macOS.
+ * plat.h — Linux-only stubs for files also compiled in the macOS host build (tools/build.sh --host:
+ * `cyberslate-host shot`). The child processes that call these are never started on macOS.
  */
-#ifndef ROSSINI_PLAT_H
-#define ROSSINI_PLAT_H
+#ifndef CYBERSLATE_PLAT_H
+#define CYBERSLATE_PLAT_H
 #ifdef __linux__
 #include <sys/prctl.h>
 #else

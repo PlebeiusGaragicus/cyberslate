@@ -10,7 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 
 /* two arrows chasing each other round a circle */
 void icon_sync(double cx, double cy, double s, int g) {

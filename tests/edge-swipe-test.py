@@ -7,7 +7,7 @@ or on its own (Journal, which Apps then replaces). A swipe down starting below t
 or a swipe up from the bottom edge stays the screen's own (scrolling lists never trigger Home). With the keyboard up
 Home is disabled, and player pseudo-sleep screens (.no_home) ignore both top-down and bottom-up swipes. The lock's side
 is in tests/lock-test.py.
-Usage: python3 -I tests/edge-swipe-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/edge-swipe-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -56,7 +56,7 @@ check("blockclock: swipe down left of status slot goes Home", homes(s) == 1, s.l
 s.close()
 
 # player pseudo-sleep screen (ab_doze_screen): neither swipe up nor swipe down leaves it
-s = Slate("audiobooks", host=host, env={"KAPPS_PREVIEW": "1", "KAPPS_DOZE_OPEN": "1", "KAPPS_DOZE_PLAYING": "1"}, wait=2.0)
+s = Slate("audiobooks", host=host, env={"CYBERSLATE_PREVIEW": "1", "CYBERSLATE_DOZE_OPEN": "1", "CYBERSLATE_DOZE_PLAYING": "1"}, wait=2.0)
 s.tap(190, 260, wait=1.8)   # first audiobook opens player -> pushes podcast_sleep on tick
 check("player pseudo-sleep screen opened", s.logged("open podcast_sleep"), s.logtext()[-300:])
 edge_up(s)

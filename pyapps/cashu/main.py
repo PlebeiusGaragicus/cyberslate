@@ -2,7 +2,7 @@
 Cashu & Seeds — CyberSlate core app.
 
 All cryptographic keys, passphrase KDF, blind signing, and seed derivation live in the isolated
-`rossini-vault` process. All sensitive user input and bearer QR screens live in `.secure` C screens
+`cyberslate-vault` process. All sensitive user input and bearer QR screens live in `.secure` C screens
 (`vault_ui.c`). This Python app renders the everyday UI and calls `app.vault(...)` / `app.secure(...)`.
 """
 import time

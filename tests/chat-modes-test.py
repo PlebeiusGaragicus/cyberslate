@@ -2,18 +2,18 @@
 """
 tests/chat-modes-test.py — a new chat's Conversational modes (skill files that last the whole conversation) and a
 content's questions, on the Mac by taps, against tests/fake_llm.py:
-  a mode (Wikipedia article, rossini/skills/wiki.md) tapped: sets the new chat's mode without writing it as a default
+  a mode (Wikipedia article, cyberslate/skills/wiki.md) tapped: sets the new chat's mode without writing it as a default
   (config/), sets its thinking (medium); tapped again: clears it; chosen, then a message sent: the mode's paragraph in
   the instructions, the message as typed, medium thinking; then a new chat: on the defaults again, no mode;
   with a book: Summarize chapter first of its questions; its tap puts its chip in the box and sends nothing; Send sends
   its words, with how far through the book they are in the instructions.
-Usage: python3 -I tests/chat-modes-test.py [BUILD_DIR/rossini-host] [SHOT_DIR]
+Usage: python3 -I tests/chat-modes-test.py [BUILD_DIR/cyberslate-host] [SHOT_DIR]
 """
 import os, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake_llm
 from drive import Slate, ROOT
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 ok = []
 def check(n, g): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n)
@@ -24,7 +24,7 @@ def slate():
     srv = fake_llm.start()
     a, b = srv.env_lines()
     open(f"{sec}/llm.env", "w").write(a); open(f"{sec}/claude.env", "w").write(b)
-    return Slate("chat", host=host, seed=seed, env=dict(ROSSINI_SECRETS=sec, KAPPS_FAKE_IP="10.0.0.5"))
+    return Slate("chat", host=host, seed=seed, env=dict(CYBERSLATE_SECRETS=sec, CYBERSLATE_FAKE_IP="10.0.0.5"))
 def done(s): s.close(); srv.stop(); shutil.rmtree(tmp, ignore_errors=True)
 def shot(s, n):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{n}.png")

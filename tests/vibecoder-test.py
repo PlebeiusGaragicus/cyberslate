@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 tests/vibecoder-test.py — the Vibe code app writing and changing an app, on the Mac by taps, with a scripted model in
-the real one's place (tests/fake_coder.py, run where `rossini llm-stream` would be: ROSSINI_LLM_STREAM_CMD). In a
-KAPPS_DIR of its own: nothing is written into the repo.
+the real one's place (tests/fake_coder.py, run where `rossini llm-stream` would be: CYBERSLATE_LLM_STREAM_CMD). In a
+CYBERSLATE_DIR of its own: nothing is written into the repo.
 
-  the file tools (rossini/pyapps/vibecoder/tools.py, by themselves): read's offset, limit and notices; edit's exact,
+  the file tools (cyberslate/pyapps/vibecoder/tools.py, by themselves): read's offset, limit and notices; edit's exact,
     unique, non-overlapping replacements; ls, find, grep; only /app is written; no path leaves the tree (.., a symlink,
     a dotfile); a Python file that doesn't compile is said at the write; the SDK's docs made from its source
   `rossini app-check`: an app that starts (its texts, its sleep face), one that raises (the error, where, its log), one
@@ -17,12 +17,12 @@ KAPPS_DIR of its own: nothing is written into the repo.
   a model that never writes anything: sent back three times, then failed; its tile waits on; Delete asks twice
   a model that goes on changing an app that passed its check: the harness ends the turn; what broke is put back
   the store (rossini/examples): its list, an app's page, Add (the app copied to vibe/, and it starts), then Open
-Usage: python3 -I tests/vibecoder-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/vibecoder-test.py [BUILD_DIR/cyberslate-host]
 """
 import json, os, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Slate, ROOT
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[:500]))
@@ -33,7 +33,7 @@ os.makedirs(f"{KD}/vibe")
 for d in ("fonts", "dict", "skills", "icons"): os.symlink(f"{ROOT}/device/{d}", f"{KD}/{d}")
 for d in ("py", "pyapps", "examples"): os.symlink(f"{ROOT}/{d}", f"{KD}/{d}")
 shutil.copytree(f"{ROOT}/vibe/quizme", f"{KD}/vibe/quizme", ignore=shutil.ignore_patterns("__pycache__"))
-ENV = {"KAPPS_DIR": KD, "ROSSINI_LLM_STREAM_CMD": f"{ROOT}/tests/fake_coder.py", "FAKE_CODER_SLOW": "7", "FAKE_CODER_LOG": T, "VIBE_WIFI_WAIT": "0"}
+ENV = {"CYBERSLATE_DIR": KD, "CYBERSLATE_LLM_STREAM_CMD": f"{ROOT}/tests/fake_coder.py", "FAKE_CODER_SLOW": "7", "FAKE_CODER_LOG": T, "VIBE_WIFI_WAIT": "0"}
 
 # ---- the file tools ----
 sys.path.insert(0, f"{ROOT}/pyapps/vibecoder")
@@ -93,7 +93,7 @@ check("… kit's too: the bases and declared settings", "## class ListScreen(Kit
 
 # ---- `rossini app-check` ----
 def app_check(app_id, home, *more):
-    e = dict(os.environ, KAPPS_DIR=KD, KAPPS_HOME=home, KAPPS_SCREEN="1072x1448@300", ROSSINI_SECRETS=f"{T}/sec")
+    e = dict(os.environ, CYBERSLATE_DIR=KD, CYBERSLATE_HOME=home, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_SECRETS=f"{T}/sec")
     r = subprocess.run([host, "app-check", app_id, *more], env=e, capture_output=True, text=True, timeout=60)
     lines = [l for l in r.stdout.splitlines() if l.startswith("{")]
     return (json.loads(lines[-1]) if lines else {}), r.returncode
@@ -168,7 +168,7 @@ req = {"model": "some-open-model", "system": "s", "messages": [
         {"type": "text", "text": "OK: it starts."}, {"type": "text", "text": "The first screen (half size):"},
         {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "aGVsbG8="}}]}]}]}
 json.dump(req, open(f"{T}/req-pics.json", "w"))
-e9 = dict(os.environ, KAPPS_DIR=KD, KAPPS_HOME=H0, ROSSINI_SECRETS=f"{T}/sec9", LLM_STREAM_BODY="1")
+e9 = dict(os.environ, CYBERSLATE_DIR=KD, CYBERSLATE_HOME=H0, CYBERSLATE_SECRETS=f"{T}/sec9", LLM_STREAM_BODY="1")
 o9 = subprocess.run([host, "llm-stream", f"{T}/req-pics.json"], env=e9, capture_output=True, text=True, timeout=30).stdout
 try: m9 = json.loads(o9)["messages"]
 except (ValueError, KeyError): m9 = []
@@ -231,7 +231,7 @@ check("Open: the new app opens", s.logged("apps: open dice") and "first frame" i
 s.tap(40, 44, wait=1.0)
 a_done = f"{T}/apps-done.png"; s.shot(a_done)
 os.rename(f"{D}/icon.svg", f"{D}/icon.svg.off"); a_noicon = f"{T}/apps-noicon.png"
-e = dict(s.env, KAPPS_APPS_PAGE="2"); e.pop("KAPPS_INPUT", None)   # (the vibe-coded apps' page: Dice's tile is there)
+e = dict(s.env, CYBERSLATE_APPS_PAGE="2"); e.pop("CYBERSLATE_INPUT", None)   # (the vibe-coded apps' page: Dice's tile is there)
 subprocess.run([host, "shot", "apps", a_noicon], env=e, capture_output=True, timeout=60)
 subprocess.run([host, "shot", "apps", f"{T}/apps-icon0.png"], env=e, capture_output=True, timeout=60)
 os.rename(f"{D}/icon.svg.off", f"{D}/icon.svg")

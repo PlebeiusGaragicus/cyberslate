@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/manifest-test.py — a Python app is its folder (pyapp.c's pa_scan, app_apps.c's apps_build), by real
-taps on the Mac, in a KAPPS_DIR of its own with apps made here (never the repo's):
+taps on the Mac, in a CYBERSLATE_DIR of its own with apps made here (never the repo's):
   1. A folder with a main.py and an app.json is an app: its tile is in Apps where "after" says, under its name; a tap
      opens it; `rossini shot ID` and its deep link ID:settings open it by name.
   2. Its own glyph ("icon": shapes) is drawn; a folder with only a main.py is an app too, named after the folder, its
@@ -10,13 +10,13 @@ taps on the Mac, in a KAPPS_DIR of its own with apps made here (never the repo's
   4. Its page in Apps (hold its tile) has a Settings row when its manifest names its Settings screen.
   5. A system key goes with app.https(auth="keys") only once the system grants it (SECRETS/grants/ID), only to the
      grant's hosts; an app can't give itself one, widen it by a URL in a key file, or replace a secret by a file in config/.
-Usage: python3 -I tests/manifest-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/manifest-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Slate, ROOT
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(g)
@@ -62,8 +62,8 @@ def make(id, manifest=None, more="", where=None):
 
 def usage_ids():
     """the ids `rossini APP` takes, in Apps' order (its usage text)"""
-    r = subprocess.run([host, "nosuchapp"], env=dict(os.environ, KAPPS_DIR=KD, KAPPS_HOME=TMP), capture_output=True, text=True)
-    return r.stderr.split("\n")[0].replace("usage: rossini ", "").split("|")
+    r = subprocess.run([host, "nosuchapp"], env=dict(os.environ, CYBERSLATE_DIR=KD, CYBERSLATE_HOME=TMP), capture_output=True, text=True)
+    return r.stderr.split("\n")[0].replace("usage: cyberslate ", "").split("|")
 
 
 SEED = f"{TMP}/seed"   # the invented home, every app hidden but Papers and the ones made here: Apps' slots are then known
@@ -77,7 +77,7 @@ def seed():
 
 
 def slate(app="apps", env=None):
-    e = {"KAPPS_DIR": KD}
+    e = {"CYBERSLATE_DIR": KD}
     e.update(env or {})
     return Slate(app, host=host, seed=seed(), env=e, wait=2.5)
 
@@ -90,7 +90,7 @@ def pylog(s, id):
 def shot_cli(name, out, env=None):
     home = f"{TMP}/home-{len(os.listdir(TMP))}"
     shutil.copytree(seed(), home)
-    e = dict(os.environ, KAPPS_HOME=home, KAPPS_DIR=KD, ROSSINI_SECRETS=f"{TMP}/nosec", KAPPS_SCREEN="1072x1448@300", KAPPS_STORAGE_TEST="1")
+    e = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=KD, CYBERSLATE_SECRETS=f"{TMP}/nosec", CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_STORAGE_TEST="1")
     e.update(env or {})
     r = subprocess.run([host, "shot", name, out], env=e, capture_output=True, text=True, timeout=60)
     return r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0, home
@@ -189,7 +189,7 @@ with open(f"{sec}/keyed.env", "w") as f: f.write("KEYED_KEY=k-777\n")
 
 
 def keyed():
-    s = slate("keyed", env={"ROSSINI_SECRETS": sec, "KAPPS_FAKE_IP": "192.168.1.9"})
+    s = slate("keyed", env={"CYBERSLATE_SECRETS": sec, "CYBERSLATE_FAKE_IP": "192.168.1.9"})
     for _ in range(40):
         if "keys: status" in pylog(s, "keyed"): break
         time.sleep(0.25)

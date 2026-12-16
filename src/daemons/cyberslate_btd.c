@@ -1,17 +1,17 @@
 /*
- * rossini_btd.c — CyberSlate's standalone pure-Linux Bluetooth & Dual-Headset Audio daemon.
+ * cyberslate_btd.c — CyberSlate's standalone pure-Linux Bluetooth & Dual-Headset Audio daemon.
  *
  * Replaces Amazon's btmanagerd, acsbtfd, audiomgrd, broadcastd, and lipc Bluetooth paths with a single static
  * BlueKitchen BTstack daemon speaking standard HCI H4 directly over MT6631's /dev/stpbt:
  *   - Dual concurrent A2DP Source + AVRCP (Headset #1 and Headset #2 simultaneously!)
- *   - Independent per-headset PCM routing over /var/tmp/rossini-a2dp.pcm (to=both | 1 | 2)
+ *   - Independent per-headset PCM routing over /var/run/cyberslate/a2dp.pcm (to=both | 1 | 2)
  *   - Dual HFP AG control links (battery %, charging, voice button per slot) + shared single eSCO mic (/dev/rossini_sco)
  *   - Classic discovery, SSP pairing (confirmed for headsets, 6-digit passkey event for keyboards), TLV link keys (0600)
  *   - Pairing only with the address a `pair` / `connect` command named, for two minutes; incoming links only from
  *     that address or a paired device (the radio answers pages whenever it is on: pair_allowed, incoming_filter)
  *   - HID Host (paired Bluetooth keyboards -> /dev/uhid on Linux)
  *   - Radio-mode policy enforcement (config/radio.conf: No emissions blocks BT; Boondocking allows BT)
- *   - Line-oriented UNIX control/event socket (/var/run/rossini-btd.sock) + --cmd one-shot CLI
+ *   - Line-oriented UNIX control/event socket (/var/run/cyberslate/btd.sock) + --cmd one-shot CLI
  */
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -71,14 +71,14 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#define DEFAULT_SOCK       "/var/run/rossini-btd.sock"
-#define DEFAULT_PCM_SOCK   "/var/tmp/rossini-a2dp.pcm"
-#define DEFAULT_DB         "/var/local/rossini/btstack.tlv"
-#define DEFAULT_STATE      "/var/local/rossini/bt-devices.conf"
+#define DEFAULT_SOCK       "/var/run/cyberslate/btd.sock"
+#define DEFAULT_PCM_SOCK   "/var/run/cyberslate/a2dp.pcm"
+#define DEFAULT_DB         "/var/local/cyberslate/btstack.tlv"
+#define DEFAULT_STATE      "/var/local/cyberslate/bt-devices.conf"
 #define DEFAULT_DEV        "/dev/stpbt"
-#define DEFAULT_RADIO_CONF "/mnt/us/rossini/config/radio.conf"
-#define DEFAULT_LOG        "/mnt/us/rossini/logs/btd.txt"
-#define COMPAT_HFP_STATE   "/var/tmp/rossini-hfp.state"
+#define DEFAULT_RADIO_CONF "/mnt/us/cyberslate/config/radio.conf"
+#define DEFAULT_LOG        "/mnt/us/cyberslate/logs/btd.txt"
+#define COMPAT_HFP_STATE   "/tmp/cyberslate/hfp.state"
 
 #define MAX_SLOTS          2
 #define MAX_PAIRED         16
@@ -86,7 +86,7 @@
 #define MAX_CTL_CLIENTS    16
 #define MAX_PCM_CLIENTS    16
 
-/* Direct PCM socket protocol (backward-compatible with rossini_play.c + dual-headset route) */
+/* Direct PCM socket protocol (backward-compatible with cyberslate_play.c + dual-headset route) */
 #define PCM_IN_RATE        48000
 enum {
 	PCM_CMD_PCM   = 1,
@@ -328,7 +328,7 @@ static bd_addr_t g_hid_addr;
 static int g_uhid_fd = -1;
 #endif
 
-/* BLE GATT Client bridge (used by rossini-bitchat) */
+/* BLE GATT Client bridge (used by cyberslate-bitchat) */
 enum { BLE_IDLE = 0, BLE_CONNECTING, BLE_SVC_DISC, BLE_CHR_DISC, BLE_CCCD, BLE_READY };
 static struct {
 	int      scanning;
@@ -615,7 +615,7 @@ static int slot_reported_vol(const Slot *s) {
 	return s->vol;
 }
 
-/* ---- Compatibility /var/tmp/rossini-hfp.state writer (for legacy headset.c callers during transition) ----------- */
+/* ---- Compatibility /tmp/cyberslate/hfp.state writer (for legacy headset.c callers during transition) ----------- */
 static void write_compat_hfp_state(void) {
 	if (cfg_unix_hci) return;   /* skip /var/tmp writes in Mac host tests */
 	const Slot *s = g_slots[0].active && (g_slots[0].a2dp_sig_open || g_slots[0].hfp_connected)
@@ -635,7 +635,7 @@ static void write_compat_hfp_state(void) {
 	rename(tmp, COMPAT_HFP_STATE);
 }
 
-/* ---- Persistent paired devices & pinned slots (/var/local/rossini/bt-devices.conf) ------------------------------ */
+/* ---- Persistent paired devices & pinned slots (/var/local/cyberslate/bt-devices.conf) ------------------------------ */
 static PairedDev *find_paired(const bd_addr_t addr) {
 	for (int i = 0; i < g_npaired; i++) {
 		if (addr_eq(g_paired[i].addr, addr)) return &g_paired[i];
@@ -1393,7 +1393,7 @@ static void audio_timer_cb(btstack_timer_source_t *ts) {
 	btstack_run_loop_add_timer(ts);
 }
 
-/* ---- Direct PCM Socket Server (/var/tmp/rossini-a2dp.pcm) ------------------------------------------------------- */
+/* ---- Direct PCM Socket Server (/var/run/cyberslate/a2dp.pcm) ------------------------------------------------------- */
 static void pcm_close_client(PcmClient *c) {
 	if (c->fd < 0) return;
 	btstack_run_loop_disable_data_source_callbacks(&c->ds, DATA_SOURCE_CALLBACK_READ);
@@ -1585,8 +1585,17 @@ static void pcm_accept_cb(btstack_data_source_t *ds, btstack_data_source_callbac
 	close(fd);
 }
 
+static void ensure_parent_dir(const char *path) {
+	char d[256];
+	snprintf(d, sizeof(d), "%s", path);
+	char *s = strrchr(d, '/');
+	if (s && s != d) { *s = 0; mkdir(d, 0755); }
+}
+
 static int pcm_server_init(void) {
 	if (!cfg_pcm_sock || !cfg_pcm_sock[0] || !strcmp(cfg_pcm_sock, "none")) return 0;
+	ensure_parent_dir(cfg_pcm_sock);
+	if (mkdir("/tmp/cyberslate", 0777) == 0) chmod("/tmp/cyberslate", 01777);
 	unlink(cfg_pcm_sock);
 	int s = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (s < 0) return -1;
@@ -3364,7 +3373,7 @@ static void handle_cmd(CtlClient *c, char *line) {
 	}
 }
 
-/* ---- Control UNIX Socket Server (/var/run/rossini-btd.sock) ----------------------------------------------------- */
+/* ---- Control UNIX Socket Server (/var/run/cyberslate/btd.sock) ----------------------------------------------------- */
 static void ctl_close_client(CtlClient *c) {
 	if (c->fd < 0) return;
 	int held = c->holds_mic;
@@ -3438,6 +3447,7 @@ static void ctl_accept_cb(btstack_data_source_t *ds, btstack_data_source_callbac
 }
 
 static int ctl_server_init(void) {
+	ensure_parent_dir(cfg_sock);
 	unlink(cfg_sock);
 	int s = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (s < 0) return -1;
@@ -3532,7 +3542,7 @@ static int run_cmd_client(const char *sock_path, int argc, char **argv) {
 	sa.sun_family = AF_UNIX;
 	snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", sock_path);
 	if (connect(s, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
-		fprintf(stderr, "rossini-btd: connect %s: %s\n", sock_path, strerror(errno));
+		fprintf(stderr, "cyberslate-btd: connect %s: %s\n", sock_path, strerror(errno));
 		close(s);
 		return 1;
 	}
@@ -3574,12 +3584,12 @@ static int run_cmd_client(const char *sock_path, int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
-	const char *env_hci = getenv("ROSSINI_BTD_HCI_SOCK");
+	const char *env_hci = getenv("CYBERSLATE_BTD_HCI_SOCK");
 	if (env_hci && env_hci[0]) {
 		cfg_dev = env_hci;
 		cfg_unix_hci = 1;
 	}
-	const char *env_sock = getenv("ROSSINI_BTD_SOCK");
+	const char *env_sock = getenv("CYBERSLATE_BTD_SOCK");
 	if (env_sock && env_sock[0]) cfg_sock = env_sock;
 
 	int cmd_idx = -1;
@@ -3596,12 +3606,12 @@ int main(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--off")) cfg_init_off = 1;
 		else if (!strcmp(argv[i], "--cmd")) { cmd_idx = i + 1; break; }
 		else {
-			fprintf(stderr, "usage: rossini-btd [--sock PATH] [--pcm PATH] [--db PATH] [--state PATH] [--dev PATH] [--off] | --cmd CMD...\n");
+			fprintf(stderr, "usage: cyberslate-btd [--sock PATH] [--pcm PATH] [--db PATH] [--state PATH] [--dev PATH] [--off] | --cmd CMD...\n");
 			return 2;
 		}
 	}
 	if (cmd_idx >= 0) {
-		if (cmd_idx >= argc) { fprintf(stderr, "rossini-btd: --cmd needs a command\n"); return 2; }
+		if (cmd_idx >= argc) { fprintf(stderr, "cyberslate-btd: --cmd needs a command\n"); return 2; }
 		return run_cmd_client(cfg_sock, argc - cmd_idx, argv + cmd_idx);
 	}
 

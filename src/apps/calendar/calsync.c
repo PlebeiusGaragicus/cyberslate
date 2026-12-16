@@ -10,7 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 
 /* two arcs chasing each other, each with a head, turned ROT degrees clockwise */
 static void arrows(double cx, double cy, double r, double rot, int g) {

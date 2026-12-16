@@ -13,7 +13,7 @@
  */
 #include <stddef.h>
 #include <stdint.h>
-#include "rossini.h"   /* (before linux/input.h: its EV_KEY macro would break ui.h's enum; below it, EV_KEY is the kernel's) */
+#include "cyberslate.h"   /* (before linux/input.h: its EV_KEY macro would break ui.h's enum; below it, EV_KEY is the kernel's) */
 
 #include <dirent.h>
 #include <errno.h>

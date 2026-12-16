@@ -10,7 +10,7 @@ tests/mempool-test.py — Mempool vibe app (`vibe/mempool`) interactive, sleep f
      fetches all 6 endpoints from a local mock mempool.space server (`settings.conf api=...`),
      writes the atomic cache files, and `rossini sleepscreen mempool --png` renders the freshly synced data.
 
-Usage: python3 -I tests/mempool-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/mempool-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server
 import json
@@ -24,7 +24,7 @@ import threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import ROOT, Slate
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok: list[bool] = []
 
 
@@ -57,12 +57,12 @@ finally:
 # 2 & 3. Cold-start manifest `.caps` + empty-cache `sleep-sync --force` + sleep face render
 TMP = tempfile.mkdtemp(prefix="mempool-test-")
 try:
-    r = subprocess.run([f"{ROOT}/tools/shots-rossini.sh", "--env", f"{TMP}/w"], capture_output=True, text=True,
+    r = subprocess.run([f"{ROOT}/tools/shots.sh", "--env", f"{TMP}/w"], capture_output=True, text=True,
                        env=dict(os.environ, BUILD_DIR=os.path.dirname(host)))
     if r.returncode != 0:
-        sys.exit("shots-rossini.sh --env failed: " + r.stderr[-300:])
+        sys.exit("shots.sh --env failed: " + r.stderr[-300:])
     ENV = dict(os.environ, **dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l and not l.startswith("SEED_BOOK")))
-    H = ENV["KAPPS_HOME"]
+    H = ENV["CYBERSLATE_HOME"]
     # Remove any seeded mempool cache and ensure no pyapps/mempool.caps exists (true cold start!)
     shutil.rmtree(f"{H}/mempool/cache", ignore_errors=True)
     for f in (f"{H}/pyapps/mempool.caps", f"{H}/pyapps/mempool.face"):
@@ -102,7 +102,7 @@ try:
         with open(f"{H}/mempool/settings.conf", "w") as f:
             f.write(f"api=http://127.0.0.1:{srv.server_address[1]}/api\n")
 
-        e = dict(ENV, KAPPS_HOME=H, KAPPS_LOG=f"{H}/logs/sleep.txt", KAPPS_FAKE_IP="192.168.1.9")
+        e = dict(ENV, CYBERSLATE_HOME=H, CYBERSLATE_LOG=f"{H}/logs/sleep.txt", CYBERSLATE_FAKE_IP="192.168.1.9")
         r_sync = subprocess.run([host, "sleep-sync", "--force"], env=e, capture_output=True, text=True, timeout=60)
         sleep_log = open(f"{H}/logs/sleep.txt", errors="replace").read() if os.path.exists(f"{H}/logs/sleep.txt") else r_sync.stderr
         check("cold-start sleep-sync runs without prior .caps", "mempool synced" in sleep_log, sleep_log[-400:])

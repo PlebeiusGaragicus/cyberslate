@@ -3,9 +3,9 @@
 tests/startup-test.py — Phase 1 CyberSlate-only boot, boot-once failsafe, heartbeat watchdog, Settings › Start up
 toggle, Settings › Kindle on-demand launch, and clean reclaim-on-return tests on the Mac (zero device dependency).
 
-Exercises the real rossini-host binary and real device/startup.sh against a sandboxed mock Upstart/mntroot/lipc
+Exercises the real cyberslate-host binary and real device/startup.sh against a sandboxed mock Upstart/mntroot/lipc
 environment.
-Usage: python3 -I tests/startup-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/startup-test.py [BUILD_DIR/cyberslate-host]
 """
 import os
 import shutil
@@ -19,7 +19,7 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 OUR_SH = f"{root}/device/startup.sh"
 
 ok = []
@@ -116,13 +116,13 @@ case "$*" in
 esac
 exit 0
 """)
-    # Mock binaries in KAPPS_DIR/bin + launch.sh
-    write_exec(f"{sb['dir']}/bin/rossini", f"""#!/bin/sh
-echo "mock-rossini $*" >> "{sb['events']}"
+    # Mock binaries in CYBERSLATE_DIR/bin + launch.sh
+    write_exec(f"{sb['dir']}/bin/cyberslate", f"""#!/bin/sh
+echo "mock-cyberslate $*" >> "{sb['events']}"
 case "$1" in splash|has) exit 0 ;; esac
 sleep 60
 """)
-    write_exec(f"{sb['dir']}/bin/rossini-kaf", f"""#!/bin/sh
+    write_exec(f"{sb['dir']}/bin/cyberslate-kaf", f"""#!/bin/sh
 echo "mock-kaf started" >> "{sb['events']}"
 trap 'echo "mock-kaf stopped" >> "{sb["events"]}"; kill $sp 2>/dev/null; exit 0' TERM INT
 sleep 60 &
@@ -136,36 +136,37 @@ exit 0
 
     env = dict(os.environ)
     env["PATH"] = f"{sb['bin']}:{env.get('PATH', '')}"
-    env["KAPPS_DIR"] = sb["dir"]
-    env["KAPPS_HOME"] = sb["home"]
-    env["ROSSINI_UPSTART_DIR"] = sb["upstart"]
-    env["ROSSINI_STARTUP_SH"] = f"{sb['dir']}/startup.sh"
-    env["ROSSINI_BOOT_ARMING"] = f"{sb['varlocal']}/boot-arming"
-    env["ROSSINI_STARTUP_ARMED"] = f"{sb['tmp']}/startup-armed"
-    env["ROSSINI_BOOT_FALLBACK"] = f"{sb['tmp']}/boot-fallback"
-    env["ROSSINI_KINDLE_CHOSEN"] = f"{sb['tmp']}/kindle-chosen"
-    env["ROSSINI_KINDLE_SIDE"] = f"{sb['tmp']}/kindle-side"
-    env["ROSSINI_KINDLE_FILE"] = f"{sb['dir']}/KINDLE"
-    env["ROSSINI_EMERGENCY_FILE"] = f"{sb['tmp']}/emergency.sh"
-    env["ROSSINI_HEARTBEAT"] = f"{sb['tmp']}/heartbeat"
-    env["ROSSINI_GUARD_PID"] = f"{sb['tmp']}/guard.pid"
-    env["ROSSINI_KAF_PID"] = f"{sb['tmp']}/kaf.pid"
-    env["ROSSINI_APP_PID"] = f"{sb['tmp']}/app.pid"
-    env["ROSSINI_WATCH_PID"] = f"{sb['tmp']}/watch.pid"
-    env["ROSSINI_DEPLOY_DIR"] = f"{sb['dir']}/.deploy"
-    env["ROSSINI_KPP_STARTED"] = f"{sb['tmp']}/kppmainapp_started"
-    env["ROSSINI_SPLASH_STARTED"] = f"{sb['tmp']}/KPP_SPLASH_STARTED"
-    env["ROSSINI_CPU_GOV"] = sb["cpu_gov"]
-    env["ROSSINI_STARTUP_LOG"] = f"{sb['home']}/logs/startup.txt"
-    env["ROSSINI_GUARD_POLL"] = "1"
-    env["ROSSINI_GUARD_STALL"] = "3"
-    env["ROSSINI_GUARD_MAX_CRASH"] = "2"
-    env["ROSSINI_RECLAIM_DELAY"] = "0"
-    env["ROSSINI_RECLAIM_LOCK"] = f"{sb['tmp']}/reclaim.lock"
-    env["ROSSINI_SPLASH_FIFO"] = f"{sb['tmp']}/splash.fifo"
-    env["ROSSINI_SPLASH_PID"] = f"{sb['tmp']}/splash.pid"
-    env["ROSSINI_HFP_PID"] = f"{sb['tmp']}/hfp.pid"
-    env["ROSSINI_HFP_STOPPING"] = f"{sb['tmp']}/hfp.stopping"
+    env["CYBERSLATE_DIR"] = sb["dir"]
+    env["CYBERSLATE_HOME"] = sb["home"]
+    env["CYBERSLATE_UPSTART_DIR"] = sb["upstart"]
+    env["CYBERSLATE_STARTUP_SH"] = f"{sb['dir']}/startup.sh"
+    env["CYBERSLATE_BOOT_ARMING"] = f"{sb['varlocal']}/boot-arming"
+    env["CYBERSLATE_STARTUP_ARMED"] = f"{sb['tmp']}/startup-armed"
+    env["CYBERSLATE_BOOT_FALLBACK"] = f"{sb['tmp']}/boot-fallback"
+    env["CYBERSLATE_KINDLE_CHOSEN"] = f"{sb['tmp']}/kindle-chosen"
+    env["CYBERSLATE_KINDLE_SIDE"] = f"{sb['tmp']}/kindle-side"
+    env["CYBERSLATE_KINDLE_FILE"] = f"{sb['dir']}/KINDLE"
+    env["CYBERSLATE_ROOT_KINDLE_FILE"] = f"{sb['tmp']}/root-KINDLE"
+    env["CYBERSLATE_EMERGENCY_FILE"] = f"{sb['tmp']}/emergency.sh"
+    env["CYBERSLATE_HEARTBEAT"] = f"{sb['tmp']}/heartbeat"
+    env["CYBERSLATE_GUARD_PID"] = f"{sb['tmp']}/guard.pid"
+    env["CYBERSLATE_KAF_PID"] = f"{sb['tmp']}/kaf.pid"
+    env["CYBERSLATE_APP_PID"] = f"{sb['tmp']}/app.pid"
+    env["CYBERSLATE_WATCH_PID"] = f"{sb['tmp']}/watch.pid"
+    env["CYBERSLATE_DEPLOY_DIR"] = f"{sb['dir']}/.deploy"
+    env["CYBERSLATE_KPP_STARTED"] = f"{sb['tmp']}/kppmainapp_started"
+    env["CYBERSLATE_SPLASH_STARTED"] = f"{sb['tmp']}/KPP_SPLASH_STARTED"
+    env["CYBERSLATE_CPU_GOV"] = sb["cpu_gov"]
+    env["CYBERSLATE_STARTUP_LOG"] = f"{sb['home']}/logs/startup.txt"
+    env["CYBERSLATE_GUARD_POLL"] = "1"
+    env["CYBERSLATE_GUARD_STALL"] = "3"
+    env["CYBERSLATE_GUARD_MAX_CRASH"] = "2"
+    env["CYBERSLATE_RECLAIM_DELAY"] = "0"
+    env["CYBERSLATE_RECLAIM_LOCK"] = f"{sb['tmp']}/reclaim.lock"
+    env["CYBERSLATE_SPLASH_FIFO"] = f"{sb['tmp']}/splash.fifo"
+    env["CYBERSLATE_SPLASH_PID"] = f"{sb['tmp']}/splash.pid"
+    env["CYBERSLATE_HFP_PID"] = f"{sb['tmp']}/hfp.pid"
+    env["CYBERSLATE_HFP_STOPPING"] = f"{sb['tmp']}/hfp.stopping"
     sb["env"] = env
     return sb
 
@@ -205,12 +206,12 @@ def wait_for(fn, timeout=5.0, step=0.1):
 
 
 with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
-    # ---- 1. Boot-once failsafe & heartbeat inside real rossini-host ----------------------------------------------
+    # ---- 1. Boot-once failsafe & heartbeat inside real cyberslate-host ----------------------------------------------
     arm1 = f"{td}/arm1/boot-arming"
     hb1 = f"{td}/hb1"
     os.makedirs(os.path.dirname(arm1), exist_ok=True)
     open(arm1, "w").write("armed\n")
-    s = drive.Slate("apps", host=host, env={"ROSSINI_BOOT_ARMING": arm1, "ROSSINI_HEARTBEAT": hb1, "ROSSINI_HEARTBEAT_S": "1"}, wait=1.8)
+    s = drive.Slate("apps", host=host, env={"CYBERSLATE_BOOT_ARMING": arm1, "CYBERSLATE_HEARTBEAT": hb1, "CYBERSLATE_HEARTBEAT_S": "1"}, wait=1.8)
     check("1a. first frame alone does NOT clear boot-arming", os.path.exists(arm1))
     s._line("radio 401")
     s._line("vis 0")
@@ -230,7 +231,7 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
     arm2 = f"{td}/arm2/boot-arming"
     os.makedirs(os.path.dirname(arm2), exist_ok=True)
     open(arm2, "w").write("armed\n")
-    s2 = drive.Slate("apps", host=host, env={"ROSSINI_BOOT_ARMING": arm2}, wait=1.5)
+    s2 = drive.Slate("apps", host=host, env={"CYBERSLATE_BOOT_ARMING": arm2}, wait=1.5)
     check("1e. boot-arming stays armed before key/button", os.path.exists(arm2))
     s2._line("key pagedown")
     time.sleep(0.5)
@@ -239,36 +240,37 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
 
     # ---- 2. Settings › Start up UI + startup.sh on/off via spawn() -----------------------------------------------
     sb = make_sandbox(f"{td}/sb-ui")
-    # Seed an older rossini-watch.conf without boot-fallback guard to verify patching
-    open(f"{sb['upstart']}/rossini-watch.conf", "w").write("start on started lab126_gui\nexec /mnt/us/rossini/bin/rossini watch\n")
+    # Seed an older cyberslate-watch.conf without boot-fallback guard to verify patching
+    open(f"{sb['upstart']}/cyberslate-watch.conf", "w").write("start on started lab126_gui\nexec /mnt/us/cyberslate/bin/cyberslate watch\n")
     ui_env = {
         "PATH": sb["env"]["PATH"],
-        "ROSSINI_UPSTART_DIR": sb["upstart"],
-        "ROSSINI_STARTUP_SH": f"{sb['dir']}/startup.sh",
-        "ROSSINI_BOOT_ARMING": sb["env"]["ROSSINI_BOOT_ARMING"],
-        "ROSSINI_STARTUP_LOG": sb["env"]["ROSSINI_STARTUP_LOG"],
-        "KAPPS_DIR": sb["dir"],
+        "CYBERSLATE_UPSTART_DIR": sb["upstart"],
+        "CYBERSLATE_STARTUP_SH": f"{sb['dir']}/startup.sh",
+        "CYBERSLATE_BOOT_ARMING": sb["env"]["CYBERSLATE_BOOT_ARMING"],
+        "CYBERSLATE_STARTUP_LOG": sb["env"]["CYBERSLATE_STARTUP_LOG"],
+        "CYBERSLATE_DIR": sb["dir"],
     }
-    # Link fonts/dict/py etc. into sb["dir"] so rossini-host loads cleanly from sb["dir"]
+    # Link fonts/dict/py etc. into sb["dir"] so cyberslate-host loads cleanly from sb["dir"]
     for sub in ("fonts", "dict", "skills", "icons", "pictures", "pages", "py", "pyapps", "vibe", "examples"):
         os.symlink(f"{root}/device/{sub}" if os.path.exists(f"{root}/device/{sub}") else f"{root}/{sub}", f"{sb['dir']}/{sub}")
     su = drive.Slate("startup", host=host, env=ui_env, wait=1.5)
     # Tap Card 2: CyberSlate only (y = 88 + 64 + 2*(186+16) + 93 = 649)
     su.tap(379, 649, wait=1.2)
-    job_file = f"{sb['upstart']}/rossini-startup.conf"
+    job_file = f"{sb['upstart']}/cyberslate-startup.conf"
     conf_p = f"{su.home}/config/startup.conf"
     conf_txt = open(conf_p).read() if os.path.exists(conf_p) else ""
-    check("2a. Start up › CyberSlate only installs rossini-startup.conf and sets start=only",
+    check("2a. Start up › CyberSlate only installs cyberslate-startup.conf and sets start=only",
           os.path.isfile(job_file) and "start=only" in conf_txt, f"job={os.path.isfile(job_file)} conf={conf_txt!r}")
-    check("2b. startup.sh on patches rossini-watch.conf with rossini-boot-fallback guard",
-          "rossini-boot-fallback" in open(f"{sb['upstart']}/rossini-watch.conf").read())
+    check("2b. startup.sh on patches cyberslate-watch.conf with boot-fallback and KINDLE guards",
+          "/tmp/cyberslate/boot-fallback" in open(f"{sb['upstart']}/cyberslate-watch.conf").read()
+          and "/mnt/us/KINDLE" in open(f"{sb['upstart']}/cyberslate-watch.conf").read())
     check("2c. startup.sh on remounts / rw then ro", "mntroot rw" in events_text(sb) and "mntroot ro" in events_text(sb))
     # Create a stale arming marker, then switch back to Apps (Card 1: y = 88 + 64 + 202 + 93 = 447)
-    open(sb["env"]["ROSSINI_BOOT_ARMING"], "w").write("stale\n")
+    open(sb["env"]["CYBERSLATE_BOOT_ARMING"], "w").write("stale\n")
     su.tap(379, 447, wait=1.2)
     conf_txt = open(conf_p).read()
-    check("2d. switching back to Apps removes rossini-startup.conf, clears boot-arming, sets start=apps",
-          not os.path.exists(job_file) and not os.path.exists(sb["env"]["ROSSINI_BOOT_ARMING"]) and "start=apps" in conf_txt,
+    check("2d. switching back to Apps removes cyberslate-startup.conf, clears boot-arming, sets start=apps",
+          not os.path.exists(job_file) and not os.path.exists(sb["env"]["CYBERSLATE_BOOT_ARMING"]) and "start=apps" in conf_txt,
           f"job={os.path.exists(job_file)} conf={conf_txt!r}")
     # Simulate mntroot rw failure: tapping CyberSlate only must NOT falsely set start=only
     open(sb["mnt_fail"], "w").write("1")
@@ -285,8 +287,8 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
         # 3a. Normal boot: arms boot-arming + startup-armed, stops lab126_gui, spawns launcher
         run_our(sb3, "boot", "lab126_gui", check_rc=True)
         check("3a. boot writes boot-arming + startup-armed and holds back lab126_gui",
-              os.path.isfile(sb3["env"]["ROSSINI_BOOT_ARMING"])
-              and os.path.isfile(sb3["env"]["ROSSINI_STARTUP_ARMED"])
+              os.path.isfile(sb3["env"]["CYBERSLATE_BOOT_ARMING"])
+              and os.path.isfile(sb3["env"]["CYBERSLATE_STARTUP_ARMED"])
               and "initctl stop --no-wait lab126_gui" in events_text(sb3), events_text(sb3))
         # Wait for detached launch to clear splash, drop CPU gov, start kaf + watch + Apps
         launched = wait_for(
@@ -304,72 +306,73 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
         run_our(sb3, "boot", "framework", check_rc=True)
         check("3c. second starting framework in same boot holds back framework without tripping failsafe",
               "initctl stop --no-wait framework" in events_text(sb3)
-              and not os.path.exists(sb3["env"]["ROSSINI_BOOT_FALLBACK"])
-              and os.path.exists(sb3["env"]["ROSSINI_BOOT_ARMING"]), events_text(sb3))
+              and not os.path.exists(sb3["env"]["CYBERSLATE_BOOT_FALLBACK"])
+              and os.path.exists(sb3["env"]["CYBERSLATE_BOOT_ARMING"]), events_text(sb3))
     finally:
         kill_sandbox_bg(sb3)
 
     # 3d. Simulated 40 s power-hold reboot after unconfirmed boot (RAM cleared, boot-arming still on disk!)
     sb4 = make_sandbox(f"{td}/sb-failsafe")
-    open(sb4["env"]["ROSSINI_BOOT_ARMING"], "w").write("unconfirmed\n")
+    open(sb4["env"]["CYBERSLATE_BOOT_ARMING"], "w").write("unconfirmed\n")
     run_our(sb4, "boot", "lab126_gui", check_rc=True)
     run_our(sb4, "boot", "framework", check_rc=True)
     check("3d. boot-once failsafe: clears boot-arming, sets boot-fallback, stands aside on lab126_gui & framework",
-          not os.path.exists(sb4["env"]["ROSSINI_BOOT_ARMING"])
-          and os.path.exists(sb4["env"]["ROSSINI_BOOT_FALLBACK"])
+          not os.path.exists(sb4["env"]["CYBERSLATE_BOOT_ARMING"])
+          and os.path.exists(sb4["env"]["CYBERSLATE_BOOT_FALLBACK"])
           and "initctl stop" not in events_text(sb4)
           and "launch.sh" not in events_text(sb4), events_text(sb4))
 
     # 3e-h. Static & external escape hatches: kindle-chosen, KINDLE file, emergency.sh, missing binary
     for label, setup_fn, expect_fb in [
-        ("3e. escape /tmp/rossini-kindle-chosen stands aside", lambda s: open(s["env"]["ROSSINI_KINDLE_CHOSEN"], "w").write("1"), False),
-        ("3f. escape /mnt/us/rossini/KINDLE stands aside and sets boot-fallback", lambda s: open(s["env"]["ROSSINI_KINDLE_FILE"], "w").write("1"), True),
-        ("3g. escape /mnt/us/emergency.sh stands aside and sets boot-fallback", lambda s: open(s["env"]["ROSSINI_EMERGENCY_FILE"], "w").write("#!/bin/sh\n"), True),
-        ("3h. missing rossini-kaf binary stands aside and sets boot-fallback", lambda s: os.unlink(f"{s['dir']}/bin/rossini-kaf"), True),
+        ("3e. escape /tmp/cyberslate/kindle-chosen stands aside", lambda s: open(s["env"]["CYBERSLATE_KINDLE_CHOSEN"], "w").write("1"), False),
+        ("3f. escape /mnt/us/cyberslate/KINDLE stands aside and sets boot-fallback", lambda s: open(s["env"]["CYBERSLATE_KINDLE_FILE"], "w").write("1"), True),
+        ("3f2. escape /mnt/us/KINDLE stands aside and sets boot-fallback", lambda s: open(s["env"]["CYBERSLATE_ROOT_KINDLE_FILE"], "w").write("1"), True),
+        ("3g. escape /mnt/us/emergency.sh stands aside and sets boot-fallback", lambda s: open(s["env"]["CYBERSLATE_EMERGENCY_FILE"], "w").write("#!/bin/sh\n"), True),
+        ("3h. missing cyberslate-kaf binary stands aside and sets boot-fallback", lambda s: os.unlink(f"{s['dir']}/bin/cyberslate-kaf"), True),
     ]:
         sbe = make_sandbox(f"{td}/sb-esc-{label[:2]}")
         setup_fn(sbe)
         run_our(sbe, "boot", "lab126_gui", check_rc=True)
-        fb_ok = (os.path.exists(sbe["env"]["ROSSINI_BOOT_FALLBACK"]) == expect_fb)
+        fb_ok = (os.path.exists(sbe["env"]["CYBERSLATE_BOOT_FALLBACK"]) == expect_fb)
         check(label,
-              not os.path.exists(sbe["env"]["ROSSINI_BOOT_ARMING"])
+              not os.path.exists(sbe["env"]["CYBERSLATE_BOOT_ARMING"])
               and fb_ok
               and "initctl stop" not in events_text(sbe), events_text(sbe))
 
-    # ---- 4. Settings › Kindle on-demand launch + Reclaim on return in rossini-host -------------------------------
+    # ---- 4. Settings › Kindle on-demand launch + Reclaim on return in cyberslate-host -------------------------------
     sb5 = make_sandbox(f"{td}/sb-kindle")
     for sub in ("fonts", "dict", "skills", "icons", "pictures", "pages", "py", "pyapps", "vibe", "examples"):
         os.symlink(f"{root}/device/{sub}" if os.path.exists(f"{root}/device/{sub}") else f"{root}/{sub}", f"{sb5['dir']}/{sub}")
     # Simulate active CyberSlate-only boot (lab126_gui stopped, startup-armed present, kaf running)
     open(sb5["lab_state"], "w").write("lab126_gui stop/waiting\n")
     open(sb5["fw_state"], "w").write("framework stop/waiting\n")
-    open(sb5["env"]["ROSSINI_STARTUP_ARMED"], "w").write("")
-    kaf_proc = subprocess.Popen(["/bin/sh", f"{sb5['dir']}/bin/rossini-kaf"], env=sb5["env"])
-    open(sb5["env"]["ROSSINI_KAF_PID"], "w").write(f"{kaf_proc.pid}\n")
+    open(sb5["env"]["CYBERSLATE_STARTUP_ARMED"], "w").write("")
+    kaf_proc = subprocess.Popen(["/bin/sh", f"{sb5['dir']}/bin/cyberslate-kaf"], env=sb5["env"])
+    open(sb5["env"]["CYBERSLATE_KAF_PID"], "w").write(f"{kaf_proc.pid}\n")
     try:
-        k_env = {k: v for k, v in sb5["env"].items() if k != "KAPPS_HOME"}
-        # Open Settings in rossini-host, tap Kindle on page 1 (row 1 col 4: x=641, y=148)
+        k_env = {k: v for k, v in sb5["env"].items() if k != "CYBERSLATE_HOME"}
+        # Open Settings in cyberslate-host, tap Kindle on page 1 (row 1 col 4: x=641, y=148)
         sk = drive.Slate("apps:utilities", host=host, env=k_env, wait=1.5)
         open(f"{sk.home}/config/startup.conf", "w").write("start=only\n")
         sk.tap(641, 148, wait=1.5)
         got_kindle = wait_for(lambda: "initctl start lab126_gui" in events_text(sb5), timeout=4.0)
-        check("4a. Settings › Kindle in CyberSlate-only mode stops rossini-kaf, touches kindle-chosen, starts lab126_gui",
-              got_kindle and os.path.exists(sb5["env"]["ROSSINI_KINDLE_CHOSEN"])
+        check("4a. Settings › Kindle in CyberSlate-only mode stops cyberslate-kaf, touches kindle-chosen, starts lab126_gui",
+              got_kindle and os.path.exists(sb5["env"]["CYBERSLATE_KINDLE_CHOSEN"])
               and "mock-kaf stopped" in events_text(sb5), events_text(sb5))
         sk.close()
 
         # Now simulate returning to CyberSlate (swipe up from Kindle → rossini apps launches with start=only + kindle-chosen)
         clear_events(sb5)
-        open(sb5["env"]["ROSSINI_KPP_STARTED"], "w").write("1\n")
+        open(sb5["env"]["CYBERSLATE_KPP_STARTED"], "w").write("1\n")
         seed_ret = f"{td}/seed-ret"
         os.makedirs(f"{seed_ret}/config", exist_ok=True)
         open(f"{seed_ret}/config/startup.conf", "w").write("start=only\n")
         sr = drive.Slate("apps", host=host, env=k_env, seed=seed_ret, wait=1.5)
         reclaimed = wait_for(lambda: "initctl stop lab126_gui" in events_text(sb5) and "mock-kaf started" in events_text(sb5), timeout=5.0)
-        check("4b. returning to CyberSlate removes kppmainapp_started, stops lab126_gui, and restarts rossini-kaf",
+        check("4b. returning to CyberSlate removes kppmainapp_started, stops lab126_gui, and restarts cyberslate-kaf",
               reclaimed
-              and not os.path.exists(sb5["env"]["ROSSINI_KPP_STARTED"])
-              and not os.path.exists(sb5["env"]["ROSSINI_KINDLE_CHOSEN"])
+              and not os.path.exists(sb5["env"]["CYBERSLATE_KPP_STARTED"])
+              and not os.path.exists(sb5["env"]["CYBERSLATE_KINDLE_CHOSEN"])
               and sr.logged("returned from Kindle in CyberSlate-only mode: stopping Amazon UI"), events_text(sb5))
         sr.close()
     finally:
@@ -383,9 +386,9 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
     open(sb6["lab_state"], "w").write("lab126_gui stop/waiting\n")
     open(sb6["fw_state"], "w").write("framework stop/waiting\n")
     open(sb6["powerd_state"], "w").write("screenSaver\n")
-    open(sb6["env"]["ROSSINI_HEARTBEAT"], "w").write("1 1\n")
-    fake_app = subprocess.Popen(["/bin/sh", f"{sb6['dir']}/bin/rossini", "apps"], env=sb6["env"])
-    open(sb6["env"]["ROSSINI_APP_PID"], "w").write(f"{fake_app.pid}\n")
+    open(sb6["env"]["CYBERSLATE_HEARTBEAT"], "w").write("1 1\n")
+    fake_app = subprocess.Popen(["/bin/sh", f"{sb6['dir']}/bin/cyberslate", "apps"], env=sb6["env"])
+    open(sb6["env"]["CYBERSLATE_APP_PID"], "w").write(f"{fake_app.pid}\n")
     gproc = subprocess.Popen(["/bin/sh", f"{sb6['dir']}/startup.sh", "guard"], env=sb6["env"])
     try:
         time.sleep(3.5)   # longer than GUARD_STALL=3
@@ -395,7 +398,7 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
         open(sb6["powerd_state"], "w").write("active\n")
         fell_back = wait_for(lambda: "initctl start lab126_gui" in events_text(sb6), timeout=8.0)
         check("5b. guard kills stalled app while awake and launches stock lab126_gui",
-              fell_back and os.path.exists(sb6["env"]["ROSSINI_KINDLE_CHOSEN"]), events_text(sb6))
+              fell_back and os.path.exists(sb6["env"]["CYBERSLATE_KINDLE_CHOSEN"]), events_text(sb6))
     finally:
         for p in (gproc, fake_app):
             try: p.terminate(); p.wait(timeout=2)
@@ -413,7 +416,7 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
         fell_back2 = wait_for(lambda: "initctl start lab126_gui" in events_text(sb7), timeout=8.0)
         ev7 = events_text(sb7)
         check("5c. guard relaunches on crash and falls back to stock Kindle after repeated crashes",
-              fell_back2 and ev7.count("launch.sh apps checked") == 2 and os.path.exists(sb7["env"]["ROSSINI_KINDLE_CHOSEN"]), ev7)
+              fell_back2 and ev7.count("launch.sh apps checked") == 2 and os.path.exists(sb7["env"]["CYBERSLATE_KINDLE_CHOSEN"]), ev7)
     finally:
         try: gproc2.terminate(); gproc2.wait(timeout=2)
         except Exception: pass
@@ -424,7 +427,7 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
     open(sb7d["lab_state"], "w").write("lab126_gui stop/waiting\n")
     open(sb7d["fw_state"], "w").write("framework stop/waiting\n")
     open(sb7d["powerd_state"], "w").write("active\n")
-    stage = sb7d["env"]["ROSSINI_DEPLOY_DIR"]
+    stage = sb7d["env"]["CYBERSLATE_DEPLOY_DIR"]
     os.makedirs(stage, exist_ok=True)
     gproc3 = subprocess.Popen(["/bin/sh", f"{sb7d['dir']}/startup.sh", "guard"], env=sb7d["env"])
     try:
@@ -440,12 +443,12 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
         except Exception: pass
         kill_sandbox_bg(sb7d)
 
-    # ---- 6. Phase 2.3 pure-Linux mode (rossini-powerd, stop x + stock powerd, restore on kindle/fallback) --------
-    powerd_host = os.path.join(os.path.dirname(host), "rossini-powerd-host")
+    # ---- 6. Phase 2.3 pure-Linux mode (cyberslate-powerd, stop x + stock powerd, restore on kindle/fallback) --------
+    powerd_host = os.path.join(os.path.dirname(host), "cyberslate-powerd-host")
     if os.path.exists(powerd_host):
         sb8 = make_sandbox(f"{td}/sb-p23")
-        shutil.copy2(powerd_host, f"{sb8['dir']}/bin/rossini-powerd")
-        os.chmod(f"{sb8['dir']}/bin/rossini-powerd", 0o755)
+        shutil.copy2(powerd_host, f"{sb8['dir']}/bin/cyberslate-powerd")
+        os.chmod(f"{sb8['dir']}/bin/cyberslate-powerd", 0o755)
         p23_sock = f"{sb8['tmp']}/powerd.sock"
         p23_fl = f"{sb8['tmp']}/fl"
         p23_bat = f"{sb8['tmp']}/bat"
@@ -456,39 +459,39 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
         open(f"{p23_bat}/status", "w").write("Discharging\n")
         open(f"{sb8['tmp']}/ac", "w").write("0\n")
         sb8["env"].update({
-            "ROSSINI_POWERD_PID": f"{sb8['tmp']}/powerd.pid",
-            "ROSSINI_POWERD_SOCK": p23_sock,
-            "ROSSINI_POWERD_LOG": f"{sb8['tmp']}/powerd.log",
-            "ROSSINI_POWERD_FL_SYSFS": p23_fl,
-            "ROSSINI_POWERD_BAT_DIR": p23_bat,
-            "ROSSINI_POWERD_AC_ONLINE": f"{sb8['tmp']}/ac",
-            "ROSSINI_POWERD_PWRKEY": "/dev/null",
-            "ROSSINI_POWERD_NO_NETLINK": "1",
+            "CYBERSLATE_POWERD_PID": f"{sb8['tmp']}/powerd.pid",
+            "CYBERSLATE_POWERD_SOCK": p23_sock,
+            "CYBERSLATE_POWERD_LOG": f"{sb8['tmp']}/powerd.log",
+            "CYBERSLATE_POWERD_FL_SYSFS": p23_fl,
+            "CYBERSLATE_POWERD_BAT_DIR": p23_bat,
+            "CYBERSLATE_POWERD_AC_ONLINE": f"{sb8['tmp']}/ac",
+            "CYBERSLATE_POWERD_PWRKEY": "/dev/null",
+            "CYBERSLATE_POWERD_NO_NETLINK": "1",
         })
         try:
-            # 6a. boot + launch stops x, stock powerd & systemui, starts rossini-powerd (no rossini-kaf!), opens Apps
+            # 6a. boot + launch stops x, stock powerd & systemui, starts cyberslate-powerd (no cyberslate-kaf!), opens Apps
             run_our(sb8, "boot", "lab126_gui", check_rc=True)
             p23_ok = wait_for(
                 lambda: os.path.exists(p23_sock) and "launch.sh apps checked" in events_text(sb8),
                 timeout=6.0,
             )
             ev8 = events_text(sb8)
-            check("6a. Phase 2.3 launch stops x, stock powerd & systemui, starts rossini-powerd (no kaf), opens Apps",
+            check("6a. Phase 2.3 launch stops x, stock powerd & systemui, starts cyberslate-powerd (no kaf), opens Apps",
                   p23_ok and "initctl stop x" in ev8 and "initctl stop powerd" in ev8
                   and "initctl stop systemui" in ev8 and "mock-kaf started" not in ev8, ev8)
-            # 6b. kindle stops rossini-powerd and restores stock powerd -> x -> lab126_gui
+            # 6b. kindle stops cyberslate-powerd and restores stock powerd -> x -> lab126_gui
             clear_events(sb8)
             run_our(sb8, "kindle", check_rc=True)
             ev8k = events_text(sb8)
-            check("6b. Phase 2.3 kindle stops rossini-powerd and starts stock powerd, x, and lab126_gui",
+            check("6b. Phase 2.3 kindle stops cyberslate-powerd and starts stock powerd, x, and lab126_gui",
                   not os.path.exists(p23_sock)
                   and "initctl start powerd" in ev8k and "initctl start x" in ev8k and "initctl start lab126_gui" in ev8k,
                   ev8k)
-            # 6c. reclaim stops lab126_gui, x, and stock powerd and restarts rossini-powerd + Apps
+            # 6c. reclaim stops lab126_gui, x, and stock powerd and restarts cyberslate-powerd + Apps
             clear_events(sb8)
             run_our(sb8, "reclaim", check_rc=True)
             ev8r = events_text(sb8)
-            check("6c. Phase 2.3 reclaim stops lab126_gui, x, and stock powerd and restarts rossini-powerd + Apps",
+            check("6c. Phase 2.3 reclaim stops lab126_gui, x, and stock powerd and restarts cyberslate-powerd + Apps",
                   os.path.exists(p23_sock)
                   and "initctl stop lab126_gui" in ev8r and "initctl stop x" in ev8r and "initctl stop powerd" in ev8r
                   and "launch.sh apps checked" in ev8r, ev8r)
@@ -497,14 +500,14 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
             except Exception: pass
             kill_sandbox_bg(sb8)
 
-    # ---- 7. Pure-Linux default netd + Amazon telemetry/bloat pruning (no ROSSINI_STARTUP_NETD needed!) -----------
-    netd_host = os.path.join(os.path.dirname(host), "rossini-netd-host")
+    # ---- 7. Pure-Linux default netd + Amazon telemetry/bloat pruning (no CYBERSLATE_STARTUP_NETD needed!) -----------
+    netd_host = os.path.join(os.path.dirname(host), "cyberslate-netd-host")
     if os.path.exists(powerd_host) and os.path.exists(netd_host):
         sb9 = make_sandbox(f"{td}/sb-p3")
-        shutil.copy2(powerd_host, f"{sb9['dir']}/bin/rossini-powerd")
-        shutil.copy2(netd_host, f"{sb9['dir']}/bin/rossini-netd")
-        os.chmod(f"{sb9['dir']}/bin/rossini-powerd", 0o755)
-        os.chmod(f"{sb9['dir']}/bin/rossini-netd", 0o755)
+        shutil.copy2(powerd_host, f"{sb9['dir']}/bin/cyberslate-powerd")
+        shutil.copy2(netd_host, f"{sb9['dir']}/bin/cyberslate-netd")
+        os.chmod(f"{sb9['dir']}/bin/cyberslate-powerd", 0o755)
+        os.chmod(f"{sb9['dir']}/bin/cyberslate-netd", 0o755)
         p3_psock = f"{sb9['tmp']}/powerd.sock"
         p3_nsock = f"{sb9['tmp']}/netd.sock"
         p3_bat = f"{sb9['tmp']}/bat"
@@ -516,24 +519,24 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
         open(f"{sb9['tmp']}/ac", "w").write("0\n")
         open(f"{sb9['tmp']}/wmt", "w").write("0\n")
         sb9["env"].update({
-            "ROSSINI_POWERD_PID": f"{sb9['tmp']}/powerd.pid",
-            "ROSSINI_POWERD_SOCK": p3_psock,
-            "ROSSINI_POWERD_LOG": f"{sb9['tmp']}/powerd.log",
-            "ROSSINI_POWERD_FL_SYSFS": f"{sb9['tmp']}/fl",
-            "ROSSINI_POWERD_BAT_DIR": p3_bat,
-            "ROSSINI_POWERD_AC_ONLINE": f"{sb9['tmp']}/ac",
-            "ROSSINI_POWERD_PWRKEY": "/dev/null",
-            "ROSSINI_POWERD_NO_NETLINK": "1",
-            "ROSSINI_NETD_PID": f"{sb9['tmp']}/netd.pid",
-            "ROSSINI_NETD_SOCK": p3_nsock,
-            "ROSSINI_NETD_LOG": f"{sb9['tmp']}/netd.log",
-            "ROSSINI_NETD_WPA_CONF": f"{sb9['tmp']}/wpa.conf",
-            "ROSSINI_NETD_WPA_CTRL_DIR": f"{sb9['tmp']}/wpactrl",
-            "ROSSINI_NETD_WMT_DEV": f"{sb9['tmp']}/wmt",
-            "ROSSINI_NETD_WPA_BIN": "none",
-            "ROSSINI_NETD_DHCP_CMD": "none",
-            "ROSSINI_NETD_FLUSH_CMD": "true",
-            "ROSSINI_NETD_INIT_OFF": "1",
+            "CYBERSLATE_POWERD_PID": f"{sb9['tmp']}/powerd.pid",
+            "CYBERSLATE_POWERD_SOCK": p3_psock,
+            "CYBERSLATE_POWERD_LOG": f"{sb9['tmp']}/powerd.log",
+            "CYBERSLATE_POWERD_FL_SYSFS": f"{sb9['tmp']}/fl",
+            "CYBERSLATE_POWERD_BAT_DIR": p3_bat,
+            "CYBERSLATE_POWERD_AC_ONLINE": f"{sb9['tmp']}/ac",
+            "CYBERSLATE_POWERD_PWRKEY": "/dev/null",
+            "CYBERSLATE_POWERD_NO_NETLINK": "1",
+            "CYBERSLATE_NETD_PID": f"{sb9['tmp']}/netd.pid",
+            "CYBERSLATE_NETD_SOCK": p3_nsock,
+            "CYBERSLATE_NETD_LOG": f"{sb9['tmp']}/netd.log",
+            "CYBERSLATE_NETD_WPA_CONF": f"{sb9['tmp']}/wpa.conf",
+            "CYBERSLATE_NETD_WPA_CTRL_DIR": f"{sb9['tmp']}/wpactrl",
+            "CYBERSLATE_NETD_WMT_DEV": f"{sb9['tmp']}/wmt",
+            "CYBERSLATE_NETD_WPA_BIN": "none",
+            "CYBERSLATE_NETD_DHCP_CMD": "none",
+            "CYBERSLATE_NETD_FLUSH_CMD": "true",
+            "CYBERSLATE_NETD_INIT_OFF": "1",
         })
         try:
             run_our(sb9, "boot", "lab126_gui", check_rc=True)
@@ -543,7 +546,7 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
                 timeout=6.0,
             )
             ev9 = events_text(sb9)
-            check("7a. Default pure-Linux launch stops wifid/wifis/cmd/tzd + starts rossini-netd alongside rossini-powerd",
+            check("7a. Default pure-Linux launch stops wifid/wifis/cmd/tzd + starts cyberslate-netd alongside cyberslate-powerd",
                   p3_ok and "initctl stop wifid" in ev9 and "initctl stop wifis" in ev9
                   and "initctl stop cmd" in ev9 and "initctl stop tzd" in ev9, ev9)
             check("7b. Launch prunes Amazon telemetry/cloud jobs while leaving BT (btmanagerd/broadcastd) and USB (volumd/mtp) untouched",
@@ -556,7 +559,7 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
             ev9k = events_text(sb9)
             dyn_i = ev9k.find("initctl start dynconfig")
             x_i = ev9k.find("initctl start x")
-            check("7c. kindle stops rossini-netd and restores cmd/wifid/tzd, dynconfig (before x), appmgrd, powerd, x, lab126_gui",
+            check("7c. kindle stops cyberslate-netd and restores cmd/wifid/tzd, dynconfig (before x), appmgrd, powerd, x, lab126_gui",
                   not os.path.exists(p3_nsock) and "initctl start cmd" in ev9k
                   and "initctl start wifid" in ev9k and "initctl start tzd" in ev9k
                   and "initctl start appmgrd" in ev9k and dyn_i >= 0 and x_i > dyn_i
@@ -566,21 +569,21 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
             except Exception: pass
             kill_sandbox_bg(sb9)
 
-    # ---- 8. Pure-Linux rossini-btd (stops Amazon BT/audio stack, starts rossini-btd, restores on kindle) ---------
-    btd_host = os.path.join(os.path.dirname(host), "rossini-btd-host")
+    # ---- 8. Pure-Linux cyberslate-btd (stops Amazon BT/audio stack, starts cyberslate-btd, restores on kindle) ---------
+    btd_host = os.path.join(os.path.dirname(host), "cyberslate-btd-host")
     if os.path.exists(powerd_host) and os.path.exists(netd_host) and os.path.exists(btd_host):
         sb10 = make_sandbox(f"{td}/sb-p4")
-        shutil.copy2(powerd_host, f"{sb10['dir']}/bin/rossini-powerd")
-        shutil.copy2(netd_host, f"{sb10['dir']}/bin/rossini-netd")
-        # Wrap rossini-btd-host with --off so it binds sockets cleanly without /dev/stpbt on macOS
-        open(f"{sb10['dir']}/bin/rossini-btd", "w").write(
+        shutil.copy2(powerd_host, f"{sb10['dir']}/bin/cyberslate-powerd")
+        shutil.copy2(netd_host, f"{sb10['dir']}/bin/cyberslate-netd")
+        # Wrap cyberslate-btd-host with --off so it binds sockets cleanly without /dev/stpbt on macOS
+        open(f"{sb10['dir']}/bin/cyberslate-btd", "w").write(
             f"#!/bin/sh\nexec \"{btd_host}\" --off --db \"{sb10['tmp']}/btstack.tlv\" "
             f"--state \"{sb10['tmp']}/bt-devices.conf\" --radio-conf \"{sb10['tmp']}/radio.conf\" "
             f"--bluedroid-conf /nonexistent \"$@\"\n"
         )
-        os.chmod(f"{sb10['dir']}/bin/rossini-powerd", 0o755)
-        os.chmod(f"{sb10['dir']}/bin/rossini-netd", 0o755)
-        os.chmod(f"{sb10['dir']}/bin/rossini-btd", 0o755)
+        os.chmod(f"{sb10['dir']}/bin/cyberslate-powerd", 0o755)
+        os.chmod(f"{sb10['dir']}/bin/cyberslate-netd", 0o755)
+        os.chmod(f"{sb10['dir']}/bin/cyberslate-btd", 0o755)
         p4_psock = f"{sb10['tmp']}/powerd.sock"
         p4_nsock = f"{sb10['tmp']}/netd.sock"
         p4_bsock = f"{sb10['tmp']}/btd.sock"
@@ -594,29 +597,29 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
         open(f"{sb10['tmp']}/ac", "w").write("0\n")
         open(f"{sb10['tmp']}/wmt", "w").write("0\n")
         sb10["env"].update({
-            "ROSSINI_POWERD_PID": f"{sb10['tmp']}/powerd.pid",
-            "ROSSINI_POWERD_SOCK": p4_psock,
-            "ROSSINI_POWERD_LOG": f"{sb10['tmp']}/powerd.log",
-            "ROSSINI_POWERD_FL_SYSFS": f"{sb10['tmp']}/fl",
-            "ROSSINI_POWERD_BAT_DIR": p4_bat,
-            "ROSSINI_POWERD_AC_ONLINE": f"{sb10['tmp']}/ac",
-            "ROSSINI_POWERD_PWRKEY": "/dev/null",
-            "ROSSINI_POWERD_NO_NETLINK": "1",
-            "ROSSINI_NETD_PID": f"{sb10['tmp']}/netd.pid",
-            "ROSSINI_NETD_SOCK": p4_nsock,
-            "ROSSINI_NETD_LOG": f"{sb10['tmp']}/netd.log",
-            "ROSSINI_NETD_WPA_CONF": f"{sb10['tmp']}/wpa.conf",
-            "ROSSINI_NETD_WPA_CTRL_DIR": f"{sb10['tmp']}/wpactrl",
-            "ROSSINI_NETD_WMT_DEV": f"{sb10['tmp']}/wmt",
-            "ROSSINI_NETD_WPA_BIN": "none",
-            "ROSSINI_NETD_DHCP_CMD": "none",
-            "ROSSINI_NETD_FLUSH_CMD": "true",
-            "ROSSINI_NETD_INIT_OFF": "1",
-            "ROSSINI_BTD_PID": f"{sb10['tmp']}/btd.pid",
-            "ROSSINI_BTD_SOCK": p4_bsock,
-            "ROSSINI_BTD_PCM": p4_bpcm,
-            "ROSSINI_BTD_DEV": "/dev/null",
-            "ROSSINI_BTD_LOG": f"{sb10['tmp']}/btd.log",
+            "CYBERSLATE_POWERD_PID": f"{sb10['tmp']}/powerd.pid",
+            "CYBERSLATE_POWERD_SOCK": p4_psock,
+            "CYBERSLATE_POWERD_LOG": f"{sb10['tmp']}/powerd.log",
+            "CYBERSLATE_POWERD_FL_SYSFS": f"{sb10['tmp']}/fl",
+            "CYBERSLATE_POWERD_BAT_DIR": p4_bat,
+            "CYBERSLATE_POWERD_AC_ONLINE": f"{sb10['tmp']}/ac",
+            "CYBERSLATE_POWERD_PWRKEY": "/dev/null",
+            "CYBERSLATE_POWERD_NO_NETLINK": "1",
+            "CYBERSLATE_NETD_PID": f"{sb10['tmp']}/netd.pid",
+            "CYBERSLATE_NETD_SOCK": p4_nsock,
+            "CYBERSLATE_NETD_LOG": f"{sb10['tmp']}/netd.log",
+            "CYBERSLATE_NETD_WPA_CONF": f"{sb10['tmp']}/wpa.conf",
+            "CYBERSLATE_NETD_WPA_CTRL_DIR": f"{sb10['tmp']}/wpactrl",
+            "CYBERSLATE_NETD_WMT_DEV": f"{sb10['tmp']}/wmt",
+            "CYBERSLATE_NETD_WPA_BIN": "none",
+            "CYBERSLATE_NETD_DHCP_CMD": "none",
+            "CYBERSLATE_NETD_FLUSH_CMD": "true",
+            "CYBERSLATE_NETD_INIT_OFF": "1",
+            "CYBERSLATE_BTD_PID": f"{sb10['tmp']}/btd.pid",
+            "CYBERSLATE_BTD_SOCK": p4_bsock,
+            "CYBERSLATE_BTD_PCM": p4_bpcm,
+            "CYBERSLATE_BTD_DEV": "/dev/null",
+            "CYBERSLATE_BTD_LOG": f"{sb10['tmp']}/btd.log",
         })
         try:
             run_our(sb10, "boot", "lab126_gui", check_rc=True)
@@ -628,25 +631,25 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
             ev10 = events_text(sb10)
             acs_i = ev10.find("initctl stop acsbtfd")
             pd_i = ev10.find("initctl stop powerd")
-            check("8a. Pure-Linux launch stops Amazon BT/audio stack (acsbtfd before powerd), shows splash, starts rossini-btd",
+            check("8a. Pure-Linux launch stops Amazon BT/audio stack (acsbtfd before powerd), shows splash, starts cyberslate-btd",
                   p4_ok and os.path.exists(p4_bsock) and os.path.exists(p4_bpcm)
                   and acs_i >= 0 and pd_i > acs_i
-                  and "mock-rossini splash Loading CyberSlate" in ev10
+                  and "mock-cyberslate splash Loading CyberSlate" in ev10
                   and "initctl stop btmanagerd" in ev10
                   and "initctl stop audiomgrd" in ev10 and "initctl stop broadcastd" in ev10, ev10)
             clear_events(sb10)
             run_our(sb10, "kindle", check_rc=True)
             ev10k = events_text(sb10)
-            check("8b. kindle shows Booting splash, stops rossini-btd, and restores stock BT/audio stack",
+            check("8b. kindle shows Booting splash, stops cyberslate-btd, and restores stock BT/audio stack",
                   not os.path.exists(p4_bsock) and not os.path.exists(p4_bpcm)
-                  and "mock-rossini splash Booting" in ev10k
+                  and "mock-cyberslate splash Booting" in ev10k
                   and "initctl start btmanagerd" in ev10k and "initctl start acsbtfd" in ev10k
                   and "initctl start audiomgrd" in ev10k and "initctl start broadcastd" in ev10k, ev10k)
             # 8c. reclaim stops legacy HFP directly (never calling btstack.sh stop), stops acsbtfd before powerd, and shows splash
             clear_events(sb10)
             write_exec(f"{sb10['dir']}/btstack.sh", f"#!/bin/sh\necho \"btstack.sh $*\" >> \"{sb10['events']}\"\nexit 0\n")
             fake_hfp = subprocess.Popen(["/bin/sleep", "30"])
-            open(sb10["env"]["ROSSINI_HFP_PID"], "w").write(f"{fake_hfp.pid}\n")
+            open(sb10["env"]["CYBERSLATE_HFP_PID"], "w").write(f"{fake_hfp.pid}\n")
             run_our(sb10, "reclaim", check_rc=True)
             try:
                 fake_hfp.wait(timeout=2)
@@ -657,36 +660,36 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
             r_pd = ev10r.find("initctl stop powerd")
             check("8c. reclaim shows splash, stops legacy HFP directly (no btstack.sh stop), stops acsbtfd before powerd",
                   os.path.exists(p4_bsock)
-                  and "mock-rossini splash Loading CyberSlate" in ev10r
+                  and "mock-cyberslate splash Loading CyberSlate" in ev10r
                   and "btstack.sh" not in ev10r
                   and fake_hfp.poll() is not None
-                  and os.path.exists(sb10["env"]["ROSSINI_HFP_STOPPING"])
+                  and os.path.exists(sb10["env"]["CYBERSLATE_HFP_STOPPING"])
                   and r_acs >= 0 and r_pd > r_acs, ev10r)
             # 8d. fallback never invokes rossini splash (safety contract: must not depend on rossini binary)
             clear_events(sb10)
             run_our(sb10, "fallback", "test", check_rc=True)
             check("8d. fallback restores stock stack without invoking rossini splash",
-                  "mock-rossini splash" not in events_text(sb10) and "initctl start lab126_gui" in events_text(sb10),
+                  "mock-cyberslate splash" not in events_text(sb10) and "initctl start lab126_gui" in events_text(sb10),
                   events_text(sb10))
         finally:
             try: run_our(sb10, "kindle")
             except Exception: pass
             kill_sandbox_bg(sb10)
 
-    # ---- 9. Direct reclaim from launch.sh (no X11 double-flash) + lock dedupe + real rossini-host splash PNG ----
+    # ---- 9. Direct reclaim from launch.sh (no X11 double-flash) + lock dedupe + real cyberslate-host splash PNG ----
     sb11 = make_sandbox(f"{td}/sb-direct-reclaim")
     shutil.copy2(f"{root}/device/launch.sh", f"{sb11['dir']}/launch.sh")
     os.chmod(f"{sb11['dir']}/launch.sh", 0o755)
     os.makedirs(f"{sb11['home']}/config", exist_ok=True)
     open(f"{sb11['home']}/config/startup.conf", "w").write("start=only\n")
-    open(sb11["env"]["ROSSINI_KINDLE_CHOSEN"], "w").write("")
+    open(sb11["env"]["CYBERSLATE_KINDLE_CHOSEN"], "w").write("")
     # Replace startup.sh with a fast recorder that also holds RECLAIM_LOCK briefly
     write_exec(f"{sb11['dir']}/startup.sh", f"""#!/bin/sh
 echo "direct-startup $*" >> "{sb11['events']}"
-mkdir -p "{sb11['env']['ROSSINI_RECLAIM_LOCK']}"
-echo $$ > "{sb11['env']['ROSSINI_RECLAIM_LOCK']}/pid"
+mkdir -p "{sb11['env']['CYBERSLATE_RECLAIM_LOCK']}"
+echo $$ > "{sb11['env']['CYBERSLATE_RECLAIM_LOCK']}/pid"
 sleep 1
-rm -rf "{sb11['env']['ROSSINI_RECLAIM_LOCK']}"
+rm -rf "{sb11['env']['CYBERSLATE_RECLAIM_LOCK']}"
 exit 0
 """)
     r_dir = subprocess.run(["/bin/sh", f"{sb11['dir']}/launch.sh", "apps", "checked"], env=sb11["env"], capture_output=True, text=True)
@@ -698,41 +701,41 @@ exit 0
     ev11 = events_text(sb11)
     check("9a. launch.sh triggers direct reclaim on swipe-up without starting X11 rossini apps, and dedupes while busy",
           r_dir.returncode == 0 and got_dir and ev11.count("direct-startup reclaim") == 1
-          and "mock-rossini apps" not in ev11 and r_where.stdout.strip() == "ours",
+          and "mock-cyberslate apps" not in ev11 and r_where.stdout.strip() == "ours",
           f"rc={r_dir.returncode} where={r_where.stdout!r} ev={ev11!r}")
 
     sp1 = f"{td}/splash-os.png"
     sp2 = f"{td}/splash-reader.png"
     senv = dict(os.environ)
-    senv["KAPPS_DIR"] = f"{root}/device"
-    senv["KAPPS_HOME"] = td
+    senv["CYBERSLATE_DIR"] = f"{root}/device"
+    senv["CYBERSLATE_HOME"] = td
     rs1 = subprocess.run([
         host, "splash", "Loading CyberSlate…",
         "--line", ".. Stopping stock UI (lab126_gui)...",
         "--line", "OK Stopped stock UI & framework",
-        "--line", "OK Started rossini-powerd (light=0)",
-        "--line", "OK Started rossini-netd (wlan0)",
-        "--line", "OK Started rossini-btd (/dev/stpbt)",
+        "--line", "OK Started cyberslate-powerd (light=0)",
+        "--line", "OK Started cyberslate-netd (wlan0)",
+        "--line", "OK Started cyberslate-btd (/dev/stpbt)",
         "--png", sp1,
     ], env=senv, capture_output=True, text=True)
     rs2 = subprocess.run([
         host, "splash", "Booting…",
-        "--line", "OK Stopped rossini-powerd & guard",
+        "--line", "OK Stopped cyberslate-powerd & guard",
         "--line", "OK Handing off to display & stock reader...",
         "--png", sp2,
     ], env=senv, capture_output=True, text=True)
-    # Also test live --fifo streaming + QUIT exit in real rossini-host
+    # Also test live --fifo streaming + QUIT exit in real cyberslate-host
     fifo_p = f"{td}/test-splash.fifo"
     fp = subprocess.Popen([host, "splash", "Loading CyberSlate…", "--fifo", fifo_p, "--timeout", "10"], env=senv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     fifo_up = wait_for(lambda: os.path.exists(fifo_p) and stat.S_ISFIFO(os.stat(fifo_p).st_mode), timeout=4.0)
     if fifo_up:
         with open(fifo_p, "w") as fw:
-            fw.write(".. Stopping stock UI...\nOK Started rossini-powerd\nQUIT\n")
+            fw.write(".. Stopping stock UI...\nOK Started cyberslate-powerd\nQUIT\n")
     try:
         fp.wait(timeout=4.0)
     except Exception:
         fp.kill()
-    check("9b. rossini-host splash renders both boot-console PNGs and streams --fifo cleanly to QUIT",
+    check("9b. cyberslate-host splash renders both boot-console PNGs and streams --fifo cleanly to QUIT",
           rs1.returncode == 0 and rs2.returncode == 0
           and os.path.exists(sp1) and os.path.getsize(sp1) > 2000
           and os.path.exists(sp2) and os.path.getsize(sp2) > 2000

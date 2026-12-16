@@ -1,5 +1,5 @@
 /*
- * rossini_kaf.c → rossini-kaf (glibc): a stand-in for the one answer of Amazon's Java framework that powerd needs, for
+ * cyberslate_kaf.c → cyberslate-kaf (glibc): a stand-in for the one answer of Amazon's Java framework that powerd needs, for
  * the CyberSlate with Amazon's UI not running.
  *
  * powerd asks the framework's LIPC publisher com.lab126.kaf for its int property frameworkStarted at every press of
@@ -13,7 +13,7 @@
  * `… framework` is anything but stop/waiting (checked every second), and on TERM/INT. It refuses to start if the name
  * is taken (the framework runs) or either job isn't stopped.
  *
- *   rossini-kaf        runs until then; lines on stderr ("kaf: …")
+ *   cyberslate-kaf        runs until then; lines on stderr ("kaf: …")
  * liblipc is Amazon's (dlopen, as audio_shared.h does): no headers of theirs. No stdio data symbols (dprintf).
  */
 #include <dlfcn.h>

@@ -3,7 +3,7 @@
 
     python3 -I tools/ink-report.py touch.txt [--swipes]
 
-Pull the log without the editor's lines (they hold typed text):  tools/kssh IP 'grep -v " ed " /mnt/us/rossini/logs/touch.txt'
+Pull the log without the editor's lines (they hold typed text):  tools/kssh IP 'grep -v " ed " /mnt/us/cyberslate/logs/touch.txt'
 Prints each waveform's duration on the panel, what each trail A2 lands on while it is sent (another update still
 inking), and each key's press → un-press. The waiter thread waits on the markers in turn, so a completion is only
 "exact" when it came > 3 ms after the previous one was logged; the others are upper bounds.

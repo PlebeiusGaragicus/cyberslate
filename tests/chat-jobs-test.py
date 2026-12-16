@@ -5,13 +5,13 @@ tests/fake_llm.py ("slow …": a word every 0.15 s, 40 of them):
   a chat sent, then ‹: filed while its answer comes (Answering… in Recent chats), no note in the way; a New chat sent
   meanwhile; both answers whole in their own files; a chat opened again while its answer comes shows it coming, and
   its file and current.jsonl are the one file.
-Usage: python3 -I tests/chat-jobs-test.py [BUILD_DIR/rossini-host] [SHOT_DIR]
+Usage: python3 -I tests/chat-jobs-test.py [BUILD_DIR/cyberslate-host] [SHOT_DIR]
 """
 import glob, json, os, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake_llm
 from drive import Slate, ROOT
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 ok = []
 def check(n, g, why=""): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g or not why else "   " + str(why)[:600]))
@@ -20,7 +20,7 @@ shutil.copytree(f"{ROOT}/tools/shots-seed", seed); os.makedirs(sec)
 srv = fake_llm.start()
 a, b = srv.env_lines()
 open(f"{sec}/llm.env", "w").write(a); open(f"{sec}/claude.env", "w").write(b)
-s = Slate("chat", host=host, seed=seed, env=dict(ROSSINI_SECRETS=sec, KAPPS_FAKE_IP="10.0.0.5"))
+s = Slate("chat", host=host, seed=seed, env=dict(CYBERSLATE_SECRETS=sec, CYBERSLATE_FAKE_IP="10.0.0.5"))
 def shot(n):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{n}.png")
 def chats(): return {p: open(p).read() for p in glob.glob(f"{s.home}/chats/2*.jsonl")}

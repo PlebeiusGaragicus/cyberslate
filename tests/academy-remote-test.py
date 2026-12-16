@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tests/academy-remote-test.py — End-to-end test of Academy's ABVStudio background compiler client
-(pyapps/academy/builder.py + main.py) running inside the real rossini-host binary against a local HTTP stub
+(pyapps/academy/builder.py + main.py) running inside the real cyberslate-host binary against a local HTTP stub
 implementing /academy/jobs, /build, /pause, /resume, /cover, /artifacts/{aid}, and DELETE:
   1. Opening Academy auto-syncs GET /academy/jobs with Bearer key (grants/academy), mirrors the active Studio
      build onto Home, pulls already-finished Lesson 1 + book cover automatically.
@@ -9,7 +9,7 @@ implementing /academy/jobs, /build, /pause, /resume, /cover, /artifacts/{aid}, a
   3. Tapping '+' -> 'Build from a Kindle book' -> picking sample.md uploads the book bytes via POST /academy/jobs,
      transitions seamlessly to BuildScreen ('Running on ABVStudio · safe to close Academy or sleep'), pauses via
      POST /pause, and deletes cleanly via the trash popup confirmation (DELETE /academy/jobs/{jid}).
-Run: python3 -I tests/academy-remote-test.py [BUILD_DIR/rossini-host] [SHOT_DIR]."""
+Run: python3 -I tests/academy-remote-test.py [BUILD_DIR/cyberslate-host] [SHOT_DIR]."""
 import http.server
 import json
 import os
@@ -294,7 +294,7 @@ def main():
         if not cond:
             fails.append(f"{name}" + (f" ({detail})" if detail else ""))
 
-    s = Slate("academy", seed=seed_dir, env={"ROSSINI_SECRETS": sec, "KAPPS_BOOKS": f"{seed_dir}/books {seed_dir}/documents"}, **({"host": host} if host else {}))
+    s = Slate("academy", seed=seed_dir, env={"CYBERSLATE_SECRETS": sec, "CYBERSLATE_BOOKS": f"{seed_dir}/books {seed_dir}/documents"}, **({"host": host} if host else {}))
     try:
         art1_path = os.path.join(s.home, "academy", "artifacts", SAMPLE_ART1["id"] + ".json")
         art2_path = os.path.join(s.home, "academy", "artifacts", SAMPLE_ART2["id"] + ".json")

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 tests/youtube-test.py — YouTube's audio in Audiobooks, on the Mac, with no
-YouTube: a server of the test's own stands in for it (HTTPS, a certificate of its own as KAPPS_CA_FILE; the app's
-ROSSINI_YT_SITE and ROSSINI_YT_THUMBS point there).
+YouTube: a server of the test's own stands in for it (HTTPS, a certificate of its own as CYBERSLATE_CA_FILE; the app's
+CYBERSLATE_YT_SITE and CYBERSLATE_YT_THUMBS point there).
 
   yt.py by itself: a search's answer read (live streams left out, the visitor id), the player's (the original track,
     not a dubbed one or the evened-out one; a refusal's reason), chapters from a description, a pasted link's id
@@ -13,9 +13,9 @@ ROSSINI_YT_SITE and ROSSINI_YT_THUMBS point there).
     AUDIOBOOKS/YouTube/TITLE/TITLE.m4a and the list says so; downloads.json kept
   Audiobooks' +: the card; Search YouTube opens the app over the library; Over the Kindle's own network starts the
     network (a stand-in hostnet.sh) and the upload page on it, Done stops both
-Usage: python3 -I tests/youtube-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/youtube-test.py [BUILD_DIR/cyberslate-host]
 Live (optional, against the real YouTube when downloads stop working):
-python3 -I tests/youtube-test.py --live [BUILD_DIR/rossini-host]
+python3 -I tests/youtube-test.py --live [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, ssl, struct, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +25,7 @@ import m4a, yt
 
 LIVE = "--live" in sys.argv
 args = [a for a in sys.argv[1:] if a != "--live"]
-host = args[0] if args else f"{ROOT}/.build/rossini/rossini-host"
+host = args[0] if args else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[-700:]))
@@ -97,7 +97,7 @@ if have_ffmpeg:
     check("ffmpeg decodes the M4A whole", r.returncode == 0 and not r.stderr.strip(), r.stderr)
     home = f"{T}/home"; os.makedirs(f"{home}/logs")
     r = subprocess.run([host, "abook-index"], capture_output=True, text=True, timeout=60,
-                       env=dict(os.environ, KAPPS_HOME=home, KAPPS_DIR=__import__("drive").kapps_dir(ROOT), AUDIOBOOKS_DIR=f"{T}/book"))
+                       env=dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=__import__("drive").cs_dir(ROOT), AUDIOBOOKS_DIR=f"{T}/book"))
     idx = open(f"{home}/cache/audiobooks/index.tsv", encoding="utf-8").read() if os.path.exists(f"{home}/cache/audiobooks/index.tsv") else ""
     b = [l.split("\t") for l in idx.splitlines() if l.startswith("B\t")]
     f = [l.split("\t") for l in idx.splitlines() if l.startswith("F\t")]
@@ -112,7 +112,7 @@ if have_ffmpeg:
     shutil.copy(out, f"{m4b_dir}/Tide tables.m4b")
     m4b_home = f"{T}/m4b_home"; os.makedirs(f"{m4b_home}/logs")
     subprocess.run([host, "abook-index"], capture_output=True, text=True, timeout=60,
-                   env=dict(os.environ, KAPPS_HOME=m4b_home, KAPPS_DIR=__import__("drive").kapps_dir(ROOT), AUDIOBOOKS_DIR=f"{T}/m4b"))
+                   env=dict(os.environ, CYBERSLATE_HOME=m4b_home, CYBERSLATE_DIR=__import__("drive").cs_dir(ROOT), AUDIOBOOKS_DIR=f"{T}/m4b"))
     m4b_idx = open(f"{m4b_home}/cache/audiobooks/index.tsv", encoding="utf-8").read()
     m4b_f = [l.split("\t") for l in m4b_idx.splitlines() if l.startswith("F\t")]
     m4b_c = [l.split("\t") for l in m4b_idx.splitlines() if l.startswith("C\t")]
@@ -175,7 +175,7 @@ ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(f"{T}/c.pem",
 srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
 U = "https://localhost:%d" % srv.server_address[1]
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-ENV = {"KAPPS_CA_FILE": f"{T}/c.pem", "ROSSINI_YT_SITE": U, "ROSSINI_YT_THUMBS": U, "ROSSINI_YT_CHUNK": "40000"}
+ENV = {"CYBERSLATE_CA_FILE": f"{T}/c.pem", "CYBERSLATE_YT_SITE": U, "CYBERSLATE_YT_THUMBS": U, "CYBERSLATE_YT_CHUNK": "40000"}
 
 if have_ffmpeg:
     s = Slate("youtube", host=host, env=ENV, wait=2.5)
@@ -237,7 +237,7 @@ if have_ffmpeg:
     hn = f"{T}/hostnet"; os.makedirs(hn)
     stub = f"{T}/hostnet.sh"
     open(stub, "w").write('#!/bin/sh\necho "$@" >> %s/calls\ncase "$1" in start) touch %s/state; echo "on CyberSlate-T3ST pw12345678 127.0.0.1";; stop) rm -f %s/state;; esac\n' % (hn, hn, hn))
-    s = Slate("audiobooks", host=host, env=dict(ENV, ROSSINI_HOSTNET=stub, HOSTNET_RUN=hn), wait=2.5)
+    s = Slate("audiobooks", host=host, env=dict(ENV, CYBERSLATE_HOSTNET=stub, HOSTNET_RUN=hn), wait=2.5)
     s.tap(534, 44); time.sleep(1)
     s.shot(f"{T}/plus.png")
     # the card: Search YouTube, Over Wi-Fi, From the LocalSend app, Over the Kindle's own network (rows 128 apart, from the card's top + 110)
@@ -259,7 +259,7 @@ if have_ffmpeg:
     s.close()
 
 if LIVE:   # the real YouTube: a search, and a short video's download (needs the internet)
-    s = Slate("youtube", host=host, env={"KAPPS_CA_FILE": "/etc/ssl/cert.pem"}, wait=2.5)
+    s = Slate("youtube", host=host, env={"CYBERSLATE_CA_FILE": "/etc/ssl/cert.pem"}, wait=2.5)
     s.type("https://www.youtube.com/watch?v=jNQXAC9IVRw"); s.key("enter"); time.sleep(6)
     s.tap(400, 300); time.sleep(1.5); s.tap(379, 800); time.sleep(25)
     lg = open(s.home + "/logs/pyapp-youtube.txt").read()

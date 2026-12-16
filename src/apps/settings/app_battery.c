@@ -20,7 +20,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 
 enum { HOT_RANGE0 = 10 };
 static int range;   /* 0: 24 hours, 1: 7 days */

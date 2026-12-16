@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """tests/spectrum-test.py — Debate's Street Epistemology (Boghossian's Spectrum game, pyapps/debate/square.py)
-driven by taps on the Mac (rossini-host), every model call answered by tests/fake_spectrum.py (ROSSINI_LLM_STREAM_CMD),
+driven by taps on the Mac (cyberslate-host), every model call answered by tests/fake_spectrum.py (CYBERSLATE_LLM_STREAM_CMD),
 no voice (SPECTRUM_PACE=0) and no microphone (SPECTRUM_HEARD: what each hold of the glyph "hears"): the card opens it,
 opened at `debate:spectrum`, the welcome's three claims come, a tap on one shows the lines, a tap on a line puts the user there and casts one
 person across from them (the model put him on the user's side: the game mirrors him), the turns go round (his refusal
 is asked again; his step toward true is taken), a hold of the glyph keeps its words grey until Send sends them, Wrap
 up closes it, the coach's debrief comes with its aporia, and To the Academy hands it over.
-Run: python3 -I tests/spectrum-test.py [BUILD_DIR/rossini-host] [--shots DIR]."""
+Run: python3 -I tests/spectrum-test.py [BUILD_DIR/cyberslate-host] [--shots DIR]."""
 import os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -31,7 +31,7 @@ def main():
     shots = ""
     if "--shots" in a: i = a.index("--shots"); shots = a[i + 1]; del a[i:i + 2]
     host = a[0] if a else None
-    env = {"ROSSINI_LLM_STREAM_CMD": os.path.join(ROOT, "tests/fake_spectrum.py"), "SPECTRUM_PACE": "0",
+    env = {"CYBERSLATE_LLM_STREAM_CMD": os.path.join(ROOT, "tests/fake_spectrum.py"), "SPECTRUM_PACE": "0",
            "SPECTRUM_HEARD": "|".join(SAID)}
     s = Slate("debate:spectrum", env=env, **({"host": host} if host else {}))
     fails = []

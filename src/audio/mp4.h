@@ -1,9 +1,9 @@
 /*
  * mp4.h — an MP4/M4B/M4A's audio track, tags, cover and chapters (mp4.c). Plain C;
- * abook.c reads the tags, length and chapters, rossini-play the samples (decoded there by FAAD2).
+ * abook.c reads the tags, length and chapters, cyberslate-play the samples (decoded there by FAAD2).
  */
-#ifndef KAPPS_MP4_H
-#define KAPPS_MP4_H
+#ifndef CYBERSLATE_MP4_H
+#define CYBERSLATE_MP4_H
 
 #include <stdint.h>
 

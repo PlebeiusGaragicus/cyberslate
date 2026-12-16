@@ -1,8 +1,8 @@
 /*
- * ace_ble.h — the few types of Amazon's libace_bt.so (the client of btmanagerd) that rossini-bitchat uses for BLE:
- * our own declarations, as rossini_bt.c and rossini_play.c declare theirs. The layouts match what btmanagerd and
+ * ace_ble.h — the few types of Amazon's libace_bt.so (the client of btmanagerd) that cyberslate-bitchat uses for BLE:
+ * our own declarations, as cyberslate_bt.c and cyberslate_play.c declare theirs. The layouts match what btmanagerd and
  * libace_bt.so read on the Kindle Basic 2024 (firmware 5.19.6) and the ACE SDK in Espressif's ACS package 1.15.0.
- * All 32-bit ARM; the asserts below keep them honest there. Calls are dlsym'ed by name (rossini_bitchat.c).
+ * All 32-bit ARM; the asserts below keep them honest there. Calls are dlsym'ed by name (cyberslate_bitchat.c).
  */
 #ifndef ACE_BLE_H
 #define ACE_BLE_H

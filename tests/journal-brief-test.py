@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-tests/journal-brief-test.py — Journal's briefs by the agent (rossini/pyapps/journal/brief.py)
+tests/journal-brief-test.py — Journal's briefs by the agent (cyberslate/pyapps/journal/brief.py)
 on the Mac, against tests/fake_llm.py as the Studio:
   a recent memo with words gets its brief as Journal opens (its sync): the request asks the endpoint's default model
   (never Claude), with file_brief and the web among its tools; the brief is kept beside the memo (NAME.brief.json);
   a memo too short, or older than three days, gets none by itself; the memo's screen shows the brief; Continue with
   Agent begins the Agent's chat with the voice-memo skill, the words and the brief as its answer.
-Usage: python3 -I tests/journal-brief-test.py [BUILD_DIR/rossini-host] [SHOTS_DIR]
+Usage: python3 -I tests/journal-brief-test.py [BUILD_DIR/cyberslate-host] [SHOTS_DIR]
 """
 import json, os, shutil, struct, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake_llm
 from drive import Slate, ROOT
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 ok = []
 def check(n, g, why=""):
@@ -42,7 +42,7 @@ with open(f"{j}/journal.jsonl", "w") as f:
             w.write(b"RIFF" + struct.pack("<I", 36 + 2 * n) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16) + b"data" + struct.pack("<I", 2 * n)); w.write(bytes(2 * n))
         json.dump([], open(f"{j}/audio/{name[:-4]}.words.json", "w"))   # (no times: none asked for again)
 
-s = Slate("journal", host=host, seed=seed, env={"ROSSINI_SECRETS": sec, "KAPPS_WIFI_IF": "lo0"}, wait=2.5)
+s = Slate("journal", host=host, seed=seed, env={"CYBERSLATE_SECRETS": sec, "CYBERSLATE_WIFI_IF": "lo0"}, wait=2.5)
 bp = f"{s.home}/journal/audio/V-20261205-100000.brief.json"
 for _ in range(150):
     if os.path.exists(bp): break
@@ -83,7 +83,7 @@ with open(f"{j}/journal.jsonl", "w") as f:
         shutil.copy(f"{j}/audio/V-20261205-100000.wav", f"{j}/audio/{name}")
         json.dump([], open(f"{j}/audio/{name[:-4]}.words.json", "w"))
 n0 = len(srv.requests)
-s = Slate("journal", host=host, seed=seed, env={"ROSSINI_SECRETS": sec, "KAPPS_WIFI_IF": "lo0"}, wait=4.0)
+s = Slate("journal", host=host, seed=seed, env={"CYBERSLATE_SECRETS": sec, "CYBERSLATE_WIFI_IF": "lo0"}, wait=4.0)
 s._line("wifi 1"); time.sleep(2.0)
 rq = [r for r in srv.requests[n0:] if r["path"].endswith("/chat/completions")]
 errs = [json.load(open(f"{s.home}/journal/audio/{n}")) for n in sorted(os.listdir(f"{s.home}/journal/audio")) if n.endswith(".brief.json") and n.startswith("V-20261205-11")]

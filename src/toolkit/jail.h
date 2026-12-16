@@ -4,7 +4,7 @@
  * all of it (including other apps' data and binaries run by root). Each app process therefore gets a mount namespace
  * of its own whose root is an empty tmpfs holding only what it is given:
  *
- *   JailPath p[] = {{"/mnt/us/rossini/py", 0}, {"/mnt/us/rossini/pyapps/tally", 0}, {"/mnt/us/rossini/tally", 1}};
+ *   JailPath p[] = {{"/mnt/us/cyberslate/py", 0}, {"/mnt/us/cyberslate/pyapps/tally", 0}, {"/mnt/us/cyberslate/tally", 1}};
  *   jail_enter(p, 3);            this process, from here on (root, Linux; elsewhere nothing happens, 0)
  *   priv_drop_to(uid, gid);      permanently drops root (jail_uid(ID): a distinct uid per app, so no app signals or
  *                                traces another)
@@ -19,8 +19,8 @@
  * Root, and helpers outside a jail, never follow a path an app wrote: open_beneath walks it from the app's data
  * folder a component at a time, no symlink and no "..", so what opens is in that folder whatever the app planted.
  */
-#ifndef ROSSINI_JAIL_H
-#define ROSSINI_JAIL_H
+#ifndef CYBERSLATE_JAIL_H
+#define CYBERSLATE_JAIL_H
 #include <stddef.h>
 #include <sys/types.h>
 

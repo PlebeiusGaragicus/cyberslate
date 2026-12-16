@@ -40,17 +40,17 @@ from typing import Callable, Literal, TypedDict
 
 from slate import App, Response, Shrunk, log
 
-SEARCH_URL: str = os.environ.get("ROSSINI_SEARCH_URL", "https://api.tavily.com/search")      # (the key goes to rossini's own host for it, whatever this says)
-EXTRACT_URL: str = os.environ.get("ROSSINI_EXTRACT_URL", "https://api.tavily.com/extract")   # read(paid=…): a page a site refuses us, read by the search service
-WIKI_URL: str = os.environ.get("ROSSINI_WIKI_URL", "https://en.wikipedia.org/w/api.php")
-COMMONS_URL: str = os.environ.get("ROSSINI_COMMONS_URL", "https://commons.wikimedia.org/w/api.php")
-OPENVERSE_URL: str = os.environ.get("ROSSINI_OPENVERSE_URL", "https://api.openverse.org/v1/images/")
+SEARCH_URL: str = os.environ.get("CYBERSLATE_SEARCH_URL", "https://api.tavily.com/search")      # (the key goes to rossini's own host for it, whatever this says)
+EXTRACT_URL: str = os.environ.get("CYBERSLATE_EXTRACT_URL", "https://api.tavily.com/extract")   # read(paid=…): a page a site refuses us, read by the search service
+WIKI_URL: str = os.environ.get("CYBERSLATE_WIKI_URL", "https://en.wikipedia.org/w/api.php")
+COMMONS_URL: str = os.environ.get("CYBERSLATE_COMMONS_URL", "https://commons.wikimedia.org/w/api.php")
+OPENVERSE_URL: str = os.environ.get("CYBERSLATE_OPENVERSE_URL", "https://api.openverse.org/v1/images/")
 
 PAGE_MAX: int = 3 << 20          # read(): a page's bytes at most
 HTML_MAX: int = 1500 * 1024      # … and of an HTML page, what is turned into text (Python reads ~0.5 MB a second on the Kindle)
 TEXT_FILE_MAX: int = 2 << 20     # keep(): a text or data file's bytes at most
 PICTURE_MAX: int = 32 << 20      # keep(): a picture's bytes at most, as the server sends it
-WAITS: tuple[float, ...] = tuple(float(x) for x in os.environ.get("ROSSINI_WEB_WAITS", "3 6 12 20").split())   # keep(): seconds waited before each new try
+WAITS: tuple[float, ...] = tuple(float(x) for x in os.environ.get("CYBERSLATE_WEB_WAITS", "3 6 12 20").split())   # keep(): seconds waited before each new try
                                  # after "too many requests" (429) or "busy" (503), unless the server says how long (Retry-After, 30 s at most)
 THUMB_W: int = 500               # an image hit's smaller version: about this wide
 

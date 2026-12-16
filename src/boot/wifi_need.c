@@ -18,7 +18,7 @@
 #include "agent.h"
 #include "apps.h"
 #include "cfg.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "shell.h"
 
 static int held = -1;
@@ -107,10 +107,10 @@ void wifi_need_init(void) {
 
 /* Manual Wi-Fi while awake: never turn Wi-Fi off when idle. */
 void wifi_need_tick(void) {
-	if (!rossini_awake()) return;
+	if (!cyberslate_awake()) return;
 	if (wifi_radio() == 1 && !wifi_online() && !wifi_mode_held()) {
 		Screen *tb = top_base();
-		const char *f = (tb == &agent_screen || tb == &agent_call_screen || tb == &agent_home_screen) ? "chat" : rossini_front_now();
+		const char *f = (tb == &agent_screen || tb == &agent_call_screen || tb == &agent_home_screen) ? "chat" : cyberslate_front_now();
 		if (f && *f && needs_net(f)) wifi_ensure(f);
 	}
 }

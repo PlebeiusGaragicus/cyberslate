@@ -9,7 +9,7 @@ app.https), is written as one M4A with the title, channel, picture and chapters 
 the app closes goes on (the process stays up for it: slate's busy(); rossini keeps Wi-Fi and the Kindle up while a
 request runs). With no search the screen lists the downloads, newest first.
 
-Files (app.data, /mnt/us/rossini/youtube/): downloads.json (the list, 60 at most: id, title, channel, secs, state,
+Files (app.data, /mnt/us/cyberslate/youtube/): downloads.json (the list, 60 at most: id, title, channel, secs, state,
 got, size, error, at), thumbs/ID.jpg (a result's picture, made grey by rossini), .dl/ID.N (a download's pieces,
 kept when it stops: Download again goes on from them), .dl/ID.cover.jpg, ID.m4a (made, then moved to Audiobooks).
 """

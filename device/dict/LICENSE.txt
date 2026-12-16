@@ -1,4 +1,4 @@
-rossini/dict/en.txt: the on-screen keyboard's English word list, built by tools/make-dict.py.
+cyberslate/dict/en.txt: the on-screen keyboard's English word list, built by tools/make-dict.py.
 
 This file as a whole is licensed under the Creative Commons Attribution-ShareAlike 4.0
 International licence (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/),

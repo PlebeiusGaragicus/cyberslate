@@ -8,13 +8,13 @@ bookchat_models_refresh), against a local server shaped like its GET /v1/models:
   3. llm.env without MODEL: the model asked for is the server's own "default".
   4. The Bot opened: the list asked for again by itself and kept (cache/models.txt); not within ten minutes of the last.
   5. A sticky config/model file left on disk is removed: every new chat starts on the Studio's default.
-Usage: python3 -I tests/models-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/models-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Slate, ROOT
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(g)
@@ -64,7 +64,7 @@ def home(chosen=None, name="home"):
 
 
 def run(args, h):
-    e = dict(os.environ, KAPPS_HOME=h, KAPPS_DIR=__import__("drive").kapps_dir(ROOT), ROSSINI_SECRETS=SEC)
+    e = dict(os.environ, CYBERSLATE_HOME=h, CYBERSLATE_DIR=__import__("drive").cs_dir(ROOT), CYBERSLATE_SECRETS=SEC)
     return subprocess.run([host] + args, env=e, capture_output=True, text=True, timeout=60)
 
 
@@ -94,7 +94,7 @@ check("3 … and a MODEL there still pins it", asked[:1] == ["big-27b"], asked)
 # ---- 4, 5: the Bot opened, the list old
 def bot(chosen):
     llm_env()
-    s = Slate("chat", host=host, seed=home(chosen, "seed"), env={"ROSSINI_SECRETS": SEC, "KAPPS_FAKE_IP": "192.168.1.9"}, wait=2.5)
+    s = Slate("chat", host=host, seed=home(chosen, "seed"), env={"CYBERSLATE_SECRETS": SEC, "CYBERSLATE_FAKE_IP": "192.168.1.9"}, wait=2.5)
     for _ in range(40):
         if "flash-next" in open(f"{s.home}/cache/models.txt").read(): break
         time.sleep(0.25)

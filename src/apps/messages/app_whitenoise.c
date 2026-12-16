@@ -58,7 +58,7 @@
 #include "keyboard.h"
 #include "qrcodegen.h"
 #include "rich.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define TARGET 300               /* touch samples (each ≥ 3 px from the last) to fill the bar */
 #define AREA_X MARGIN
@@ -1060,8 +1060,8 @@ static void chat_enter(void) {
 	box_lines = n < 1 ? 1 : n > MAX_LINES ? MAX_LINES : n;
 	was_empty = box_empty();
 	place_editor();
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_KB") && !ed_kb_on()) ed_set_kb(1);   /* (harness) */
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_TYPE")) ed_type(getenv("KAPPS_TYPE")), box_changed();
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_KB") && !ed_kb_on()) ed_set_kb(1);   /* (harness) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_TYPE")) ed_type(getenv("CYBERSLATE_TYPE")), box_changed();
 }
 static void chat_leave(void) {
 	int n;

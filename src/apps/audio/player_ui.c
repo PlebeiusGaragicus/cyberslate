@@ -9,7 +9,7 @@
 #include "player_ui.h"
 #include "apps.h"
 #include "icons.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "settings.h"
 
 const int PLAYER_SKIPS[PLAYER_SKIPS_N] = {10, 15, 30, 45, 60};
@@ -431,7 +431,7 @@ static struct {
 	int (*state)(void);
 	void (*toggle)(void), (*undo)(void), (*note)(const char *text);
 } mc;
-void apps_note_field(const char *title, const char *hint, const char *text, void (*done)(const char *));   /* (rossini.h: field.c) */
+void apps_note_field(const char *title, const char *hint, const char *text, void (*done)(const char *));   /* (cyberslate.h: field.c) */
 enum { HOT_MC_NOTE = 1, HOT_MC_DONE, HOT_MC_DEL };
 #define MC_W (DW - 2 * MARGIN + 28)
 #define MC_H 250.0
@@ -496,7 +496,7 @@ void player_mark_card(const char *when, int (*state)(void), void (*toggle)(void)
 	mc.state = state, mc.toggle = toggle, mc.undo = undo, mc.note = note, mc.paused = mc.typing = 0;
 	push(&player_mark_screen);
 }
-static void lastplay_path(char *p, size_t n) { snprintf(p, n, "%s/config/lastplay", kapps_home); }
+static void lastplay_path(char *p, size_t n) { snprintf(p, n, "%s/config/lastplay", cs_home); }
 static void no_tabs(char *d, size_t n, const char *s) {
 	snprintf(d, n, "%s", s ? s : "");
 	for (char *c = d; *c; c++) if (*c == '\t' || *c == '\n') *c = ' ';
@@ -507,7 +507,7 @@ void player_now_playing(const char *app, const char *id, const char *title, cons
 	no_tabs(l.sub, sizeof(l.sub), sub), no_tabs(l.cover, sizeof(l.cover), cover);
 	if (player_last(&was) && !strcmp(was.app, l.app) && !strcmp(was.id, l.id) && !strcmp(was.title, l.title)) return;   /* (as it is) */
 	char p[1200], b[1600], d[1200];
-	snprintf(d, sizeof(d), "%s/config", kapps_home);
+	snprintf(d, sizeof(d), "%s/config", cs_home);
 	mkdir(d, 0755);
 	lastplay_path(p, sizeof(p));
 	snprintf(b, sizeof(b), "%s\t%s\t%s\t%s\t%s\n", l.app, l.id, l.title, l.sub, l.cover);

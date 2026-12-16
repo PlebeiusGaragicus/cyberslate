@@ -7,7 +7,7 @@
  *   BTstate (r Int)            0 off, 1 on (not connected), 2 connected
  *   BTconnectedDevName (r Str) connected device name
  *   ListPaired (Has)           bd_name, bd_address, is_connected per device; EMPTY while Bluetooth is off, so the
- *                              last list seen is cached in KAPPS_HOME/cache/bt-paired ("ADDRESS NAME" lines)
+ *                              last list seen is cached in CYBERSLATE_HOME/cache/bt-paired ("ADDRESS NAME" lines)
  *   BTenable (w Str)           "1:6" on, "0:6" off (6 is the flag Amazon's Settings sends); works in airplane mode,
  *                              and the last-connected headphones reconnect automatically if powered on (~3 s)
  *   Connect / Disconnect (w Str) device address (~1.5 s)
@@ -35,7 +35,7 @@
 #include <unistd.h>
 
 #include "icons.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 /* the Bluetooth rune: a stem and two arrowheads on its right, crossing over to the left */
 void icon_bluetooth(double cx, double cy, double s, int g) {
@@ -56,7 +56,7 @@ static BtDev dev[MAXDEV];
 static int ndev = -1;         /* -1: not read yet (the cache, then btfd/btd) */
 static BtDev found[MAXDEV];   /* found by a search, not paired */
 static int nfound;
-static BtdSlot btd_sl[2];     /* rossini-btd live slot #1 and #2 state */
+static BtdSlot btd_sl[2];     /* cyberslate-btd live slot #1 and #2 state */
 static int btd_route = 3;     /* 1=slot1, 2=slot2, 3=both */
 static int btd_sco = 0;       /* active SCO mic slot (0/1/2) */
 static int btd_nconn = 0;     /* connected audio headsets */
@@ -88,9 +88,9 @@ static int addr_ok(const char *a) {   /* (an address goes into a shell command: 
 	for (; *a; a++) if (!(*a == ':' || (*a >= '0' && *a <= '9') || (*a >= 'A' && *a <= 'F') || (*a >= 'a' && *a <= 'f'))) return 0;
 	return 1;
 }
-static void last_path(char *p, size_t n) { snprintf(p, n, "%s/cache/bt-last", kapps_home); }
+static void last_path(char *p, size_t n) { snprintf(p, n, "%s/cache/bt-last", cs_home); }
 
-static void cache_path(char *p, size_t n) { snprintf(p, n, "%s/cache/bt-paired", kapps_home); }
+static void cache_path(char *p, size_t n) { snprintf(p, n, "%s/cache/bt-paired", cs_home); }
 static void cache_load(void) {
 	char p[600], b[1024];
 	cache_path(p, sizeof(p));
@@ -108,7 +108,7 @@ static void cache_load(void) {
 }
 static void cache_save(void) {
 	char p[600], b[1024] = "";
-	snprintf(p, sizeof(p), "%s/cache", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache", cs_home);
 	mkdir(p, 0755);
 	for (int i = 0; i < ndev; i++)
 		snprintf(b + strlen(b), sizeof(b) - strlen(b), "%s %s\n", dev[i].addr, dev[i].name);
@@ -387,7 +387,7 @@ void bt_changed(int v) {
 }
 int bt_state(void) { return want == 1 && st < 1 ? 3 : want == 0 && st > 0 ? 4 : st; }   /* 3 turning on, 4 turning off */
 int bt_connected_count(void) {
-	if (getenv("KAPPS_HEADSET2") && getenv("KAPPS_HEADSET2")[0]) return 2;
+	if (getenv("CYBERSLATE_HEADSET2") && getenv("CYBERSLATE_HEADSET2")[0]) return 2;
 	if (use_btd()) return btd_nconn;
 	int n = 0;
 	for (int i = 0; i < ndev; i++) if (dev[i].connected && !dev[i].hid) n++;
@@ -481,8 +481,8 @@ void bt_set(int on) { bt_switch(on); }
 static void bt_scan(void) {   /* three rounds of discovery (each ~10 s) */
 	logm("bluetooth: searching");
 	if (use_btd()) btd_cmd("scan 15", NULL, 0);
-	else run_bg("echo $$ > /tmp/rossini-btscan.pid; for i in 1 2 3; do lipc-set-prop com.lab126.btfd DiscoverA2DP 1; sleep 12; done; "
-		    "rm -f /tmp/rossini-btscan.pid");
+	else run_bg("echo $$ > /tmp/cyberslate/btscan.pid; for i in 1 2 3; do lipc-set-prop com.lab126.btfd DiscoverA2DP 1; sleep 12; done; "
+		    "rm -f /tmp/cyberslate/btscan.pid");
 	scan_at = now_ms(), nfound = 0, asked_at = 0;
 }
 static char pair_said_name[64];
@@ -510,7 +510,7 @@ static void pair_said(int status, const char *out, void *ctx) {   /* (a watched 
  * a pairing confirmation if btfd asks, wait up to 6 s for Bluedroid's auto-connect, else Connect (CONNECT_SH). */
 #define PAIR_CMD \
 	"a=%s; P=com.lab126.btfd; " \
-	"if [ -f /tmp/rossini-btscan.pid ]; then kill $(cat /tmp/rossini-btscan.pid) 2>/dev/null; rm -f /tmp/rossini-btscan.pid; " \
+	"if [ -f /tmp/cyberslate/btscan.pid ]; then kill $(cat /tmp/cyberslate/btscan.pid) 2>/dev/null; rm -f /tmp/cyberslate/btscan.pid; " \
 	"lipc-set-prop $P DiscoverA2DP 0; sleep 1; fi; " \
 	"L=$(wc -l < /var/log/messages 2>/dev/null); L=${L:-0}; t0=$(date +%%s); " \
 	"lipc-set-prop $P Bond $a; echo 'Bond sent'; i=0; while [ $i -lt 40 ]; do sleep 1; i=$((i+1)); " \
@@ -557,10 +557,10 @@ static void bt_connect(int i, int conn) {
 		if (conn && dev[i].pin_slot > 0) snprintf(cmd, sizeof(cmd), "connect %s %d", dev[i].addr, dev[i].pin_slot);
 		else snprintf(cmd, sizeof(cmd), "%s %s", conn ? "connect" : "disconnect", dev[i].addr);
 		btd_cmd(cmd, NULL, 0);
-	} else if (dev_keyboard(&dev[i]) && addr_ok(dev[i].addr)) {   /* (btfd's are A2DP only: rossini-bt asks btmanagerd's HID host) */
+	} else if (dev_keyboard(&dev[i]) && addr_ok(dev[i].addr)) {   /* (btfd's are A2DP only: cyberslate-bt asks btmanagerd's HID host) */
 		char c[700];
-		snprintf(c, sizeof(c), "%s/bin/rossini-bt hid-%s %s > /dev/null 2>> %s/logs/bt-keyboard.txt", kapps_dir,
-			 conn ? "connect" : "disconnect", dev[i].addr, kapps_home);
+		snprintf(c, sizeof(c), "%s/bin/cyberslate-bt hid-%s %s > /dev/null 2>> %s/logs/bt-keyboard.txt", cs_dir,
+			 conn ? "connect" : "disconnect", dev[i].addr, cs_home);
 		run_bg(c);
 	} else if (conn && addr_ok(dev[i].addr)) {
 		char c[2000];
@@ -594,11 +594,11 @@ static void bt_forget(int i) {
  * (disabling the log and restoring Bluetooth), then runs Bond and watches btfd events in KB_PAIRF for
  * btPairNumericPinToDisplay (passkey to type on the keyboard + Enter) and Bond_Result. btmanagerd auto-connects the
  * keyboard once bonded (hwkbd.c claims its input device). */
-#define KB_SNOOP "/tmp/rossini-bt.snoop"
-#define KB_PIDF "/tmp/rossini-btkbd.pid"
-#define KB_STATEF "/tmp/rossini-btkbd.state"
-#define KB_PAIRF "/tmp/rossini-btpair.txt"
-#define KB_CONF_COPY "/var/local/zbluetooth/bt_stack.conf.rossini"
+#define KB_SNOOP "/tmp/cyberslate/bt.snoop"
+#define KB_PIDF "/tmp/cyberslate/btkbd.pid"
+#define KB_STATEF "/tmp/cyberslate/btkbd.state"
+#define KB_PAIRF "/tmp/cyberslate/btpair.txt"
+#define KB_CONF_COPY "/var/local/zbluetooth/bt_stack.conf.cyberslate"
 #define KB_PAIR_MS 120000.0
 typedef struct { char addr[20], name[64]; int cod, rssi; } BtKbd;
 static BtKbd kfound[MAXDEV];
@@ -682,7 +682,7 @@ static void kbd_read_log(void) {   /* the HCI log as it is now (H4 btsnoop): the
 static void kbd_search(void) {
 	char c[700];
 	logm("bluetooth: looking for keyboards (bt-keyboard.sh: the HCI log on, Bluetooth restarted twice)");
-	snprintf(c, sizeof(c), "setsid sh %s/bt-keyboard.sh search < /dev/null > /dev/null 2>&1", kapps_dir);
+	snprintf(c, sizeof(c), "setsid sh %s/bt-keyboard.sh search < /dev/null > /dev/null 2>&1", cs_dir);
 	unlink(KB_STATEF), unlink(KB_SNOOP);
 	run_bg(c);
 	ksearch_at = now_ms(), nkfound = 0, kpair[0] = 0, kpin = -1, kresult = -2, kstate[0] = 0;
@@ -749,7 +749,7 @@ static int kbd_look(void) {
 
 static void bt_leave_scan(void) {
 	if (use_btd()) { btd_cmd("scan-stop", NULL, 0); return; }
-	run_bg("[ -f /tmp/rossini-btscan.pid ] && kill $(cat /tmp/rossini-btscan.pid) 2>/dev/null; rm -f /tmp/rossini-btscan.pid; "
+	run_bg("[ -f /tmp/cyberslate/btscan.pid ] && kill $(cat /tmp/cyberslate/btscan.pid) 2>/dev/null; rm -f /tmp/cyberslate/btscan.pid; "
 	       "lipc-set-prop com.lab126.btfd DiscoverA2DP 0");
 }
 
@@ -764,7 +764,7 @@ enum { HOT_SWITCH = 1, HOT_SCAN, HOT_PAIRDEV, HOT_PK_AUDIO, HOT_PK_KBD, HOT_PK_C
 #define BTN_H 56.0
 #define ROW_BTNS (BTN_W + FORGET_W + 20)
 /* + Pair: what kind (headphones or a speaker: audio discovery; a keyboard: keyboard pairing) */
-int bt_keyboards = 1;   /* (rossini.h) 0: + Pair goes straight to headphones and speakers */
+int bt_keyboards = 1;   /* (cyberslate.h) 0: + Pair goes straight to headphones and speakers */
 #define CARD_Y (HEADER_H + 12)
 #define CARD_H 114.0
 #define SEC_Y (CARD_Y + CARD_H + 14)
@@ -926,7 +926,7 @@ static void bt_draw_main(void) {
 	switch_pill(sx, sy, on, s >= 3 || s < 0 ? GRAY : BLACK);
 	hot_shape(HOT_SWITCH, MARGIN, CARD_Y, DW - 2 * MARGIN, CARD_H, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 
-	/* When 2 audio headsets are connected on rossini-btd, show a compact Audio routing + Swap bar directly under the card. */
+	/* When 2 audio headsets are connected on cyberslate-btd, show a compact Audio routing + Swap bar directly under the card. */
 	double sec_y = SEC_Y;
 	if (use_btd() && nconn_audio >= 2 && pk == PK_NONE) {
 		double ry = CARD_Y + CARD_H + 12, rh = 50, rr = rh / 2;
@@ -1150,7 +1150,7 @@ static void bt_enter(void) {
 	if (exists(KB_CONF_COPY) && !ksearching()) {   /* (a keyboard search cut off: Bluetooth's settings put back) */
 		char c[600];
 		logm("bluetooth: a keyboard search's copy of bt_stack.conf is still there: restoring it");
-		snprintf(c, sizeof(c), "setsid sh %s/bt-keyboard.sh restore < /dev/null > /dev/null 2>&1", kapps_dir);
+		snprintf(c, sizeof(c), "setsid sh %s/bt-keyboard.sh restore < /dev/null > /dev/null 2>&1", cs_dir);
 		run_bg(c);
 	}
 	bt_tick(0);

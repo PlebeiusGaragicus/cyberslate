@@ -31,7 +31,7 @@
 #include "apps.h"
 #include "icons.h"
 #include "reader/reader.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 typedef struct {
 	char *title, *loc, *thumb, *uuid;   /* uuid "" = not in Amazon's catalog (a file only we read) */
@@ -136,7 +136,7 @@ static void ensure_cover(Book *b) {
 	const char *e = strrchr(b->loc, '.');
 	if (!e || strcasecmp(e, ".epub")) return;
 	char cdir[600], cp[1024];
-	snprintf(cdir, sizeof(cdir), "%s/cache/books/covers", kapps_home);
+	snprintf(cdir, sizeof(cdir), "%s/cache/books/covers", cs_home);
 	if (reader_epub_cover(b->loc, cdir, cp, sizeof(cp)) && image_size(cp, &b->tw, &b->th) == 0)
 		b->thumb = strdup(cp);
 }
@@ -227,7 +227,7 @@ static void files_listed(int st, const char *out, void *ctx) {
 	qsort(books, nbooks, sizeof(Book), strcmp(sort_mode, "az") ? by_recent : by_title);
 	loaded_once = 1;
 	if (page >= npages()) page = npages() - 1;
-	const char *kp = getenv("KAPPS_PAGE");   /* (previews: that page) */
+	const char *kp = getenv("CYBERSLATE_PAGE");   /* (previews: that page) */
 	if (kp && atoi(kp) > 0 && atoi(kp) <= npages()) page = atoi(kp) - 1;
 	logm("books: %d (%s)", nbooks, sort_mode);
 	if (top() == &books_screen) redraw(RD_FULL);
@@ -264,13 +264,13 @@ static void load(int force) {
 
 static void enter(void) {
 	char p[512], v[16];
-	snprintf(p, sizeof(p), "%s/library.sort", kapps_home);
+	snprintf(p, sizeof(p), "%s/library.sort", cs_home);
 	if (read_file(p, v, sizeof(v)) > 0 && !strncmp(v, "az", 2)) snprintf(sort_mode, sizeof(sort_mode), "az");
 	else snprintf(sort_mode, sizeof(sort_mode), "recent");
 	note[0] = 0;
 	unsigned m = spawn_mark();
 	load(0);
-	ui_run_since(m, getenv("KAPPS_PREVIEW") ? 5000 : 1500);
+	ui_run_since(m, getenv("CYBERSLATE_PREVIEW") ? 5000 : 1500);
 }
 static void resume(void) {   /* back from the Reader: its progress and order changed */
 	note[0] = 0;
@@ -376,7 +376,7 @@ static void event(const Ev *e) {
 		const char *m = strcmp(sort_mode, "az") ? "az" : "recent";
 		snprintf(sort_mode, sizeof(sort_mode), "%s", m);
 		char p[512];
-		snprintf(p, sizeof(p), "%s/library.sort", kapps_home);
+		snprintf(p, sizeof(p), "%s/library.sort", cs_home);
 		write_file(p, m);
 		qsort(books, nbooks, sizeof(Book), strcmp(sort_mode, "az") ? by_recent : by_title);
 		for (int i = 0; i < nbooks; i++) gray_free(&books[i].cover);
@@ -504,7 +504,7 @@ static void book_enter(void) {
 		 sel->uuid);
 	unsigned m = spawn_mark();
 	spawn(cmd, got_details, NULL);
-	ui_run_since(m, getenv("KAPPS_PREVIEW") ? 3000 : 800);
+	ui_run_since(m, getenv("CYBERSLATE_PREVIEW") ? 3000 : 800);
 }
 static void book_leave(void) { gray_free(&big); }
 
@@ -564,7 +564,7 @@ static void read_in_kindle(void) {
 	}
 	*o = 0;
 	char line[2300];
-	snprintf(line, sizeof(line), "%s/logs/library.txt", kapps_home);
+	snprintf(line, sizeof(line), "%s/logs/library.txt", cs_home);
 	FILE *f = fopen(line, "a");
 	if (f) {
 		time_t t = time(NULL);
@@ -658,7 +658,7 @@ static void sheet_enter(void) {
 		 sel->uuid);
 	unsigned m = spawn_mark();
 	spawn(cmd, got_details, NULL);
-	ui_run_since(m, getenv("KAPPS_PREVIEW") ? 3000 : 400);
+	ui_run_since(m, getenv("CYBERSLATE_PREVIEW") ? 3000 : 400);
 }
 static void sheet_leave(void) { gray_free(&small); }
 static void sheet_draw(void) {
@@ -842,7 +842,7 @@ static void bd_event(const Ev *e) {
 	int ok = 0;
 	if (sel && sel->loc && sel->loc[0]) {
 		char cov_prefix[700];
-		snprintf(cov_prefix, sizeof(cov_prefix), "%s/cache/books/covers/", kapps_home);
+		snprintf(cov_prefix, sizeof(cov_prefix), "%s/cache/books/covers/", cs_home);
 		if (sel->thumb && !strncmp(sel->thumb, cov_prefix, strlen(cov_prefix))) unlink(sel->thumb);
 		if (unlink(sel->loc) == 0) {
 			logm("books: deleted %s", sel->loc);

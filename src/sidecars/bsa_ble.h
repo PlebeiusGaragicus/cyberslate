@@ -1,7 +1,7 @@
 /*
  * bsa_ble.h -- declarations for the Broadcom BSA client API as compiled into
  * the Kindle Oasis 3's /usr/lib/libbsa.so.1 (firmware 5.18.2.1.1, 32-bit ARM
- * EABI hard-float, glibc 2.20), used by rossini-bitchat via dlopen/dlsym.
+ * EABI hard-float, glibc 2.20), used by cyberslate-bitchat via dlopen/dlsym.
  *
  * Layouts were derived from the Oasis binaries themselves:
  *   libbsa.so.1.0 (Ghidra decompile + llvm-objdump; Ghidra addr = file VA + 0x10000),

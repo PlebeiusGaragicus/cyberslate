@@ -1,8 +1,8 @@
 /*
- * rossini.h — CyberSlate internal interfaces shared across src/.
+ * cyberslate.h — CyberSlate internal interfaces shared across src/.
  */
-#ifndef ROSSINI_H
-#define ROSSINI_H
+#ifndef CYBERSLATE_H
+#define CYBERSLATE_H
 #include <time.h>
 
 #include "apps.h"
@@ -73,12 +73,12 @@ void icon_about(double cx, double cy, double s, int g);
 extern Screen wordmark_screen;   /* app_apps.c: Settings › Wordmark, CYBERSLATE's face picked from a list */
 void icon_wordmark(double cx, double cy, double s, int g);
 void apps_wordmark_next(int draw);   /* cycle CYBERSLATE wordmark font; DRAW refreshes bar now */
-int rossini_awake(void);             /* 0 from sleep power 1 until wake repaint */
+int cyberslate_awake(void);             /* 0 from sleep power 1 until wake repaint */
 void apps_page_head(const char *id, int hot_open);   /* (app_apps.c) the top row of app ID's page: tile, name, a small Open (for a page a Python app draws) */
 extern Screen apps_screen, settings_screen, experiments_screen, news_screen, app_info_screen;   /* (app_info_screen: an app's Settings, from holding it) */
-/* The table of apps (app_apps.c APPS_). id: what `rossini ID`, rossini_open(ID) and launch.sh take; name, what, icon:
+/* The table of apps (app_apps.c APPS_). id: what `rossini ID`, cyberslate_open(ID) and launch.sh take; name, what, icon:
  * its tile; util: 0 on Apps' grid, 1 in the Settings folder, 2 in the Experiments folder, -1 no tile; screen: its first
- * screen (NULL: opened by code of its own: rossini_open, Apps); net: opening it turns Wi-Fi on if it's off; tick:
+ * screen (NULL: opened by code of its own: cyberslate_open, Apps); net: opening it turns Wi-Fi on if it's off; tick:
  * called each second whatever is in front (work that outlives its screens); online: called when Wi-Fi connects or drops
  * (both NULL for most) */
 typedef struct {
@@ -171,10 +171,10 @@ void power_player_tap(void);     /* (cyberslate.c) the tap theirs */
 void power_menu_close(void);     /* (powermenu.c) the shortcuts and the screenshot closed */
 /* awake.c: who keeps the Kindle awake, and the one owner of its sleeping by itself.
  * apps.txt: "hold: NAME on/off (why)", "awake: N min untouched, nothing playing: held by …/sleeps in M min",
- * "wake: by WHAT (raw)"; battery.tsv's BT LIGHT IDLE_s HOLD (battlog_more) through /tmp/rossini-awake */
+ * "wake: by WHAT (raw)"; battery.tsv's BT LIGHT IDLE_s HOLD (battlog_more) through /tmp/cyberslate/awake */
 int awake_sleep_min(void);         /* the one setting: minutes untouched before it sleeps (2, 5, 10, 30) */
 void awake_set_sleep_min(int m);
-int awake_limit_s(void);           /* … in seconds (ROSSINI_IDLE_SLEEP_S in tests) */
+int awake_limit_s(void);           /* … in seconds (CYBERSLATE_IDLE_SLEEP_S in tests) */
 int awake_holds_text(char (*o)[120], int max);   /* what keeps it awake now, a line each (Settings › Power) */
 double awake_idle_left(void);      /* seconds until it sleeps by the setting alone, whatever holds it; ≤ 0: due */
 void awake_init(void);       /* (prog_init, every process: battlog's columns, the wake's hooks) */
@@ -183,7 +183,7 @@ void srow_sync_charger(void);   /* a sync of everything now, not the user's (sta
 void awake_tick(void);       /* (prog_tick, once a second) */
 void awake_sleeping(void);   /* (prog_sleeping, `power 1`) */
 void awake_woke(void);       /* (prog_woke, `power 0`) */
-const char *awake_ssh_pidfile(void);   /* sshd's pid file (/var/run/kssh.pid; ROSSINI_SSH_PID in tests) */
+const char *awake_ssh_pidfile(void);   /* sshd's pid file (/var/run/kssh.pid; CYBERSLATE_SSH_PID in tests) */
 /* the sleep screens' cards in the power menu (powermenu.c): in that box, NCOLS across; a card's hot chooses it (1) */
 void screensaver_cards_open(double x, double y, double w, double h, int ncols);
 const char *screensaver_mode_name(void);   /* the chosen sleep screen's name ("Today", "Block Clock", …) */
@@ -218,7 +218,7 @@ void startup_entered(void);     /* one of our windowed apps opened (reclaims Ama
 void startup_open_kindle(void); /* Settings › Kindle: exit to Amazon UI (starting lab126_gui if stopped) */
 void startup_note_frame(void);  /* boot-once failsafe: first live frame presented */
 void startup_note_input(void);  /* boot-once failsafe: first real user touch/key/button handled */
-void startup_heartbeat(unsigned beat); /* runtime watchdog: update /tmp/rossini-heartbeat while awake */
+void startup_heartbeat(unsigned beat); /* runtime watchdog: update /tmp/cyberslate/heartbeat while awake */
 void startup_boot(void);        /* the watcher's start: Apps at power-on (Apps mode, once per boot) */
 void startup_wake(void);        /* the watcher at a wake: Apps again if ours died */
 int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_s,
@@ -275,27 +275,27 @@ extern Screen localsend_screen, localsend_ask, localsend_app_screen;
 void icon_localsend(double cx, double cy, double s, int g);
 int web_config_main(int argc, char **argv);
 
-/* xfbink.c / host_stubs.c: direct /dev/fb0 dark mode (X11-free mode: ROSSINI_EVDEV=1 / ROSSINI_NOWINDOW=1) */
+/* xfbink.c / host_stubs.c: direct /dev/fb0 dark mode (X11-free mode: CYBERSLATE_EVDEV=1 / CYBERSLATE_NOWINDOW=1) */
 int rb_dark_get(void);
 int rb_dark_set(int on);
 
-/* evdev_input.c: direct /dev/input/event* touch reader (X11-free mode: ROSSINI_EVDEV=1) */
+/* evdev_input.c: direct /dev/input/event* touch reader (X11-free mode: CYBERSLATE_EVDEV=1) */
 void evdev_input_main(const char *fifo_path, int scr_w, int scr_h, pid_t parent_pid);
 
-/* powerd_cli.c: standalone rossini-powerd UNIX socket client (opt-in when socket exists) */
+/* powerd_cli.c: standalone cyberslate-powerd UNIX socket client (opt-in when socket exists) */
 int powerd_active(void);
 int powerd_cmd(const char *cmd, char *reply, size_t n);
 int powerd_state(char *out, size_t n);
 int powerd_subscribe_fd(void);
 
-/* netd_cli.c: standalone rossini-netd UNIX socket client (opt-in when socket exists) */
+/* netd_cli.c: standalone cyberslate-netd UNIX socket client (opt-in when socket exists) */
 int netd_active(void);
 int netd_cmd(const char *cmd, char *reply, size_t n);
 int netd_status(int *radio, char *state, size_t sn, int *sig, char *ssid, size_t ssidn, char *ip, size_t ipn);
 int netd_dump(char *out, size_t n);
 int netd_subscribe_fd(void);
 
-/* btd_cli.c: standalone rossini-btd UNIX socket client (opt-in when socket exists) */
+/* btd_cli.c: standalone cyberslate-btd UNIX socket client (opt-in when socket exists) */
 typedef struct {
 	char addr[20], pin[20], name[64];
 	int connected, a2dp, hfp, vol, batt, chg;
@@ -390,7 +390,7 @@ extern const StatusHead headset_row;
 int headset_volume(void);            /* its own volume for music, 0–100; -1: it doesn't tell (or our stack isn't up) */
 void headset_volume_step(int dir);   /* a step up or down of sixteen, sent to it */
 int headset_anc(void);               /* Apple/Beats AAP listening mode: -1 unsupported, 1 Off, 2 ANC, 3 Transparency */
-void headset_anc_set(int mode);      /* set listening mode (1..3) via rossini-hfp.cmd */
+void headset_anc_set(int mode);      /* set listening mode (1..3) via cyberslate-hfp.cmd */
 int headset_battery(void);           /* 0–100 (1% over AAP / HFP BIEV, tens over HFP XAPL); -1 not told */
 int headset_battery_charging(void);  /* 1 charging (AAP), 0 otherwise */
 int headset_calls(void);             /* connected for calls: its microphone can be used */
@@ -448,18 +448,18 @@ void sleepscreen_unsave(void);   /* those gone again (only if they're ours) */
 /* the screen at the sleep, for "None": /dev/fb0 as it was, "RSU1" + w, h, stride, rotate (int32)
  * + h rows; in RAM, gone at the wake. SLEEP_UNDER is the one drawn; .app (the app's, before its lock lands in the fb)
  * and .watch (the daemon's) are the two grabs it is chosen from */
-#define SLEEP_UNDER "/tmp/rossini-sleep-under"
-#define HIBERNATED "/tmp/rossini-hibernated"   /* this sleep went to disk (sleepscreen.c, from its suspending to the next goingToScreenSaver; cover.c) */
-#define LOCK_SHOWN "/tmp/rossini-lock-shown"   /* the app's pid while its lock shows after a wake (lockscreen.c):
+#define SLEEP_UNDER "/tmp/cyberslate/sleep-under"
+#define HIBERNATED "/tmp/cyberslate/hibernated"   /* this sleep went to disk (sleepscreen.c, from its suspending to the next goingToScreenSaver; cover.c) */
+#define LOCK_SHOWN "/tmp/cyberslate/lock-shown"   /* the app's pid while its lock shows after a wake (lockscreen.c):
 						* a sleep then keeps the last frame, the screen being the lock */
 int sleep_grab(const char *path);   /* /dev/fb0 → PATH: 0 = saved */
-const char *sleep_under_path(void);  /* app_screensaver.c: the grab None draws (SLEEP_UNDER; ROSSINI_SLEEP_UNDER: tests) */
+const char *sleep_under_path(void);  /* app_screensaver.c: the grab None draws (SLEEP_UNDER; CYBERSLATE_SLEEP_UNDER: tests) */
 
 /* app_bluetooth.c: Bluetooth: on/off, the connection, paired devices (Connect/Disconnect), through acsbtfd;
  * its state for Apps' row */
 extern Screen bluetooth_screen;
 extern int bt_keyboards;   /* Pair a device offers Keyboard (1, default); 0 where there's no HID host to pair one with (the
-			    * Oasis 3: Amazon's BSA stack has none; the CyberSlate sets it from rossini-bt being there) */
+			    * Oasis 3: Amazon's BSA stack has none; the CyberSlate sets it from cyberslate-bt being there) */
 void icon_bluetooth(double cx, double cy, double s, int g);
 void bt_tick(int every_ms);
 extern int bt_events;           /* shell.c's radio watcher is up: btfd's changes come to bt_changed */
@@ -483,11 +483,11 @@ int hwkbd_present(void);      /* one is connected now */
 void hwkbd_run(int fifo_fd);  /* the child's loop: `kbd 1|0`, `type KEY`, `key pageup|pagedown` lines; never returns */
 
 /* cyberslate.c / shell.c: opening and closing apps (Apps opens what's tapped); watch.c: the gesture that opens Apps */
-void rossini_open(const char *app);   /* chat, calendar, day, tomorrow, todo, todo:N, journal, blockclock, ssh, wifi,
+void cyberslate_open(const char *app);   /* chat, calendar, day, tomorrow, todo, todo:N, journal, blockclock, ssh, wifi,
 				       * screensaver, reader (Books), eyeball, whitenoise, papers, news, bluetooth, storytime: here */
-void rossini_front(const char *app);   /* the app in front is now APP (the battery's log; Messages' protocols) */
-void rossini_close_app(void);   /* an app's ✕: back to Apps (opened on its own: Apps takes its place) */
-void rossini_app_closed(void);  /* (cyberslate.c: what closing an app does: the Agent's answer stops) */
+void cyberslate_front(const char *app);   /* the app in front is now APP (the battery's log; Messages' protocols) */
+void cyberslate_close_app(void);   /* an app's ✕: back to Apps (opened on its own: Apps takes its place) */
+void cyberslate_app_closed(void);  /* (cyberslate.c: what closing an app does: the Agent's answer stops) */
 int watch_main(int argc, char **argv);
 
 /* wifi.c: the header's Wi-Fi icon; Wi-Fi on for the whole session (the process: on as it starts, if off; off as it
@@ -513,7 +513,7 @@ void wifi_need_off(const char *who);
 void wifi_need_for(const char *who, double ms, int user);         /* needed for MS from now */
 int wifi_held(void);                      /* the user turned it off: nothing automatic turns it on */
 int srow_sync_if_stale(void);             /* (statusrow.c) a sync of everything if the last is 6+ h old (not while held) */
-const char *rossini_front_now(void);      /* (shell.c) the app in front: "apps" while Apps is on top */
+const char *cyberslate_front_now(void);      /* (shell.c) the app in front: "apps" while Apps is on top */
 void wifi_off_later(void);           /* off, 2 s after we close, if we turned it on (not if SSH or another of ours is up) */
 void wifi_draw(double x, double y, double w, double h);   /* the header's Wi-Fi icon, anywhere */
 int wifi_state(void);                /* 0 off, 1 on (no address, or not checked yet), 2 connected, 3 no internet */
@@ -554,7 +554,7 @@ typedef struct { long t; int cap, mah, ma; char st; char app[24]; int wifi, audi
 static inline int batt_plugged(const BattRow *r) { return r->st != 'D' || r->ma <= 2; }
 int battlog_load(long since, BattRow **rows);   /* the rows since SINCE (epoch), oldest first; *rows malloc'd */
 double battlog_hours_left(void);            /* screen-on hours at the recent screen-on rate (sleep left out); -1 not known */
-void front_set(const char *app);            /* shell.c: our app in front, for the log (/tmp/rossini-front) */
+void front_set(const char *app);            /* shell.c: our app in front, for the log (/tmp/cyberslate/front) */
 void wifi_check_soon(void);          /* an app couldn't reach what it needs: check the internet now */
 extern int (*wifi_icon_visible)(void);   /* the internet is checked only while this says the icon shows */
 /* app_storytime.c: Storytime: new stories after a book on this Kindle, written on ABVStudio
@@ -570,10 +570,10 @@ void icon_socrates(double cx, double cy, double s, int g);   /* (app_apps.c: Deb
 void icon_academy(double cx, double cy, double s, int g);   /* (app_apps.c: the Academy's tile, Raphael's Plato) */
 void icon_aristotle(double cx, double cy, double s, int g);   /* (app_apps.c: Logic's tile, Raphael's Aristotle) */
 void icon_photos(double cx, double cy, double s, int g);   /* (app_apps.c: a mountain and the sun in a print) */
-/* app_pinknoise.c: Pink Noise: sounds made as they play (noise_synth.c, by rossini-noise), mixed, a sleep
+/* app_pinknoise.c: Pink Noise: sounds made as they play (noise_synth.c, by cyberslate-noise), mixed, a sleep
  * timer, the players' sleep screen on the power button */
 extern Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_doze_screen, pn_out_screen;
-extern const char *pinknoise_cmd;            /* rossini-noise (set by rossini); NULL: nothing plays */
+extern const char *pinknoise_cmd;            /* cyberslate-noise (set by rossini); NULL: nothing plays */
 extern void (*pinknoise_powerkey)(int on);   /* take the power button from powerd (1) or give it back (0); NULL: never */
 void pinknoise_power_key(void);              /* rossini's `powerkey` line while it holds the button */
 int pinknoise_hears_buttons(void);           /* its helper runs: the headphones' buttons are its own */
@@ -581,8 +581,8 @@ void pinknoise_tick(void);                   /* (Apps' row: each second, whateve
 int pinknoise_dozing(void);                  /* its sleep screen is up */
 int pinknoise_playing(void);                 /* its sounds play now (awake.c: a hold) */
 /* the headset's microphone (voice.c) */
-extern const char *voice_mic_cmd, *voice_play_cmd;   /* rossini-mic, rossini-play (set by rossini); NULL: none */
-extern const char *tone_cmd;   /* rossini-tone: the apps' instrument (pyapp.c's {"c":"tone"}); NULL: none */
+extern const char *voice_mic_cmd, *voice_play_cmd;   /* cyberslate-mic, cyberslate-play (set by rossini); NULL: none */
+extern const char *tone_cmd;   /* cyberslate-tone: the apps' instrument (pyapp.c's {"c":"tone"}); NULL: none */
 int transcribe_endpoint(char *url, size_t un, char *key, size_t kn);   /* ABVStudio's transcription: its address and key; 0: no key */
 #include "transcript.h"   /* (a recording made text: transcript.c) */
 /* (dictate.c, the CyberSlate's) dictation into whatever text is being typed: the keyboard's microphone key */

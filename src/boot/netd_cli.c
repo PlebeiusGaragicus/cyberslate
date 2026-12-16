@@ -1,8 +1,8 @@
 /*
- * netd_cli.c — Lightweight UNIX socket client for standalone rossini-netd.
+ * netd_cli.c — Lightweight UNIX socket client for standalone cyberslate-netd.
  *
- * When /var/run/rossini-netd.sock (or ROSSINI_NETD_SOCK) is present, CyberSlate talks
- * directly to rossini-netd in <1 ms with zero Amazon wifid/cmd/lipc overhead. When the
+ * When /var/run/cyberslate/netd.sock (or CYBERSLATE_NETD_SOCK) is present, CyberSlate talks
+ * directly to cyberslate-netd in <1 ms with zero Amazon wifid/cmd/lipc overhead. When the
  * socket is absent, netd_active() returns 0 in a single stat() check and all callers
  * fall back to Amazon's wifid/cmd unchanged.
  */
@@ -16,10 +16,10 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 
 static const char *sock_path(void) {
-	return env_or("ROSSINI_NETD_SOCK", "/var/run/rossini-netd.sock");
+	return env_or("CYBERSLATE_NETD_SOCK", "/var/run/cyberslate/netd.sock");
 }
 
 int netd_active(void) {

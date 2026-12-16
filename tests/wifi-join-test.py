@@ -4,12 +4,12 @@ tests/wifi-join-test.py — Utilities › Wi-Fi (app_wifinets.c) on the Mac by r
 that logs what it's told: a saved network joins by its netid (ensureConnection "wifi:4", never its name: cmd only
 resolves numbers); a nearby one asks for its password and makes a profile from a file (the password in the hash, never
 on a command line, the file gone after); a saved network's page forgets it after two taps.
-Usage: python3 -I tests/wifi-join-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/wifi-join-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, shutil, subprocess, sys, tempfile, time
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 tmp = tempfile.mkdtemp(); home, sec, bin_ = f"{tmp}/home", f"{tmp}/sec", f"{tmp}/bin"
@@ -32,10 +32,10 @@ esac
 ''')
 for t in ("lipc-send-event", "lipc-wait-event", "iptables", "wpa_cli"): fake(t, "exit 0\n")
 for t in ("curl", "wget"): fake(t, "exit 7\n")
-fifo, log = f"{tmp}/in", f"{home}/logs/kapps.txt"
+fifo, log = f"{tmp}/in", f"{home}/logs/cyberslate.txt"
 os.mkfifo(fifo)
-env = dict(os.environ, KAPPS_HOME=home, KAPPS_DIR=__import__("drive").kapps_dir(root), ROSSINI_SECRETS=sec, KAPPS_STORAGE_TEST="1",
-           KAPPS_LOG=log, KAPPS_INPUT=fifo, KAPPS_SCREEN="1072x1448@300", PATH=f"{bin_}:{os.environ['PATH']}")
+env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_SECRETS=sec, CYBERSLATE_STORAGE_TEST="1",
+           CYBERSLATE_LOG=log, CYBERSLATE_INPUT=fifo, CYBERSLATE_SCREEN="1072x1448@300", PATH=f"{bin_}:{os.environ['PATH']}")
 p = subprocess.Popen([host, "wifi"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 out, cs = open(fifo, "w"), [99990000000]
 def tap(x, y, wait=0.6):

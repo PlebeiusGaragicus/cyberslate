@@ -49,23 +49,23 @@
  *       tail of /var/log/messages is read WAKE_LOOK_MS after the wake: one file read, no process). A wake that leaves
  *       the sleep screen up (an alarm: powerd's hibernate_s2h after an hour, Amazon's dem_heartbeat, our sleep
  *       screen's sync) gets its line too, "…; still asleep".
- *   /tmp/rossini-awake, for battlog.c's child in the watcher (another process): "PID TOUCH_EPOCH HOLD BT", one line,
+ *   /tmp/cyberslate/awake, for battlog.c's child in the watcher (another process): "PID TOUCH_EPOCH HOLD BT", one line,
  *     rewritten (whole, atomically; RAM) when HOLD or BT change and at most every PUB_MS when the last touch did: so
  *     nothing while it lies untouched. TOUCH_EPOCH is the last input our app saw (a touch, a key, the power button, a
  *     wake's `power 0`) as wall-clock seconds; time suspended since doesn't count (the loop's clock stands still).
  *   logs/battery.tsv's four columns after ASLEEP (awake_cols, asked by battlog.c each minute, in the watcher):
  *     BT     0 off, 1 on with nothing connected, 2 connected; -1 not known (our app isn't up, or hasn't heard yet)
- *     LIGHT  the front light's level 0-24: what our app last set or read (/tmp/rossini-light, light.c's), but 0 when
+ *     LIGHT  the front light's level 0-24: what our app last set or read (/tmp/cyberslate/light, light.c's), but 0 when
  *            the light's own sysfs number (/sys/class/backlight/…/brightness, raw 0-2047) is 0, and a level worked out
  *            from that number when it is lit and our app says off or nothing (an estimate: 7 is level 1, 2047 level
  *            24, even steps of the logarithm between); -1 neither known
  *     IDLE_s whole seconds since TOUCH_EPOCH; -1 our app isn't up
  *     HOLD   the letters above that are on, in that order, no separator; "-" none. Our app not up: S and D only
  *            (their files are looked at here)
- * Tests (tools/awake-test.py): ROSSINI_AWAKE_WATCH_S (the watch's seconds), ROSSINI_SYSLOG (the syslog's file),
- * ROSSINI_SSH_PID (sshd's pid file, power_tick's look too), ROSSINI_STAY_FILE (cyberslate.c: Stay on's file),
- * ROSSINI_BACKLIGHT (the light's sysfs file), ROSSINI_LIGHT_FILE (light.c's level), ROSSINI_AWAKE_FILE (the file
- * above), ROSSINI_BATT (sys.c: the gauge's folder); `rossini battlog-line [SINCE]` prints battery.tsv's names and line.
+ * Tests (tools/awake-test.py): CYBERSLATE_AWAKE_WATCH_S (the watch's seconds), CYBERSLATE_SYSLOG (the syslog's file),
+ * CYBERSLATE_SSH_PID (sshd's pid file, power_tick's look too), CYBERSLATE_STAY_FILE (cyberslate.c: Stay on's file),
+ * CYBERSLATE_BACKLIGHT (the light's sysfs file), CYBERSLATE_LIGHT_FILE (light.c's level), CYBERSLATE_AWAKE_FILE (the file
+ * above), CYBERSLATE_BATT (sys.c: the gauge's folder); `rossini battlog-line [SINCE]` prints battery.tsv's names and line.
  */
 #include <dirent.h>
 #include <math.h>
@@ -82,20 +82,20 @@
 #include "cfg.h"
 #include "player_ui.h"
 #include "call.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "shell.h"
 #include "speak.h"
 
-#define PUB env_or("ROSSINI_AWAKE_FILE", "/tmp/rossini-awake")
+#define PUB env_or("CYBERSLATE_AWAKE_FILE", "/tmp/cyberslate/awake")
 #define PUB_MS 5000.0
-#define LIGHT_LAST env_or("ROSSINI_LIGHT_FILE", "/tmp/rossini-light")   /* (light.c's: "LEVEL MAX"; the variable: tests) */
+#define LIGHT_LAST env_or("CYBERSLATE_LIGHT_FILE", "/tmp/cyberslate/light")   /* (light.c's: "LEVEL MAX"; the variable: tests) */
 #define JOB_MS 30000.0        /* a job: keep_awake asked this recently */
 static double job_at = -1e9;   /* a job was last seen asking (keep_awake, Podcasts fetching) */
 static double job_since_ms;     /* … since (0: no job now) */
 static char job_why[80];
-static double job_cap_ms(void) {   /* a job holds this long untouched at most (ROSSINI_JOB_CAP_S: tests) */
+static double job_cap_ms(void) {   /* a job holds this long untouched at most (CYBERSLATE_JOB_CAP_S: tests) */
 	static double v = -1;
-	if (v < 0) v = atoi(env_or("ROSSINI_JOB_CAP_S", "1800")) * 1000.0, v = v > 0 ? v : 1800000.0;
+	if (v < 0) v = atoi(env_or("CYBERSLATE_JOB_CAP_S", "1800")) * 1000.0, v = v > 0 ? v : 1800000.0;
 	return v;
 }
 #define WATCH_LATE_S 3        /* the watch line this long after its minute: a sleep due then comes first */
@@ -113,9 +113,9 @@ static const char *const NAMES[H_N] = {"playing", "job", "SSH", "Stay on", "lock
 typedef struct { int on, early; time_t since; } Hold;
 static Hold hd[H_N];
 static int looked;   /* the first look is over: from here a hold found on has started, not "was already" */
-void (*awake_charger_hook)(int plugged);   /* (rossini.h) the charger came or went (seen awake; not as the app starts) */
+void (*awake_charger_hook)(int plugged);   /* (cyberslate.h) the charger came or went (seen awake; not as the app starts) */
 
-/* ---- the one setting (rossini.h): config/power.conf, read again when its time changes ------------------------------- */
+/* ---- the one setting (cyberslate.h): config/power.conf, read again when its time changes ------------------------------- */
 static const int SLEEP_MINS[] = {2, 5, 10, 30};
 static long conf_mt = -2;
 static int conf_sleep_min = 10, conf_listen_doze = 1;
@@ -149,13 +149,13 @@ void awake_set_listen_doze(int on) {
 	conf_mt = -2;
 	logm("power: while listening, the sleep screen by itself %s", awake_listen_doze() ? "on" : "off");
 }
-int awake_limit_s(void) {   /* the one setting in seconds (ROSSINI_IDLE_SLEEP_S: tests) */
+int awake_limit_s(void) {   /* the one setting in seconds (CYBERSLATE_IDLE_SLEEP_S: tests) */
 	static int env = -1;
-	if (env < 0) env = atoi(env_or("ROSSINI_IDLE_SLEEP_S", "0"));
+	if (env < 0) env = atoi(env_or("CYBERSLATE_IDLE_SLEEP_S", "0"));
 	return env > 0 ? env : awake_sleep_min() * 60;
 }
 
-const char *awake_ssh_pidfile(void) { return env_or("ROSSINI_SSH_PID", "/var/run/kssh.pid"); }   /* (rossini.h) */
+const char *awake_ssh_pidfile(void) { return env_or("CYBERSLATE_SSH_PID", "/var/run/kssh.pid"); }   /* (cyberslate.h) */
 static int pid_file_alive(const char *path) {
 	char b[32];
 	return read_file(path, b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0;
@@ -229,7 +229,7 @@ static void look_files(void) {
 		with it: nobody has used it for a day; sshd.sh's watchdog does the same when our app isn't up) */
 		logm("ssh: Stay on switched off by itself: no SSH login for %ld h; SSH stopped", (long)((now - seen) / 3600));
 		stay_on = 0, stay_since = 0, stay_expired = 1;
-		run_bg(env_or("ROSSINI_SSH_STOP_CMD", "[ -f /mnt/us/sshd/sshd.sh ] && sh /mnt/us/sshd/sshd.sh stop >/dev/null 2>&1"));
+		run_bg(env_or("CYBERSLATE_SSH_STOP_CMD", "[ -f /mnt/us/sshd/sshd.sh ] && sh /mnt/us/sshd/sshd.sh stop >/dev/null 2>&1"));
 	}
 	if (!ssh_alive) stay_expired = 0;
 	long ago = login_at > 0 ? (long)(now - login_at) : -1;
@@ -255,7 +255,7 @@ static int bt_now(void) {   /* 0 off, 1 on with nothing connected, 2 connected; 
 	int s = bt_state();
 	/* only Bluetooth screens poll btfd, and btfd events fire only on change, so starting in another app would
 	 * leave BT unknown (-1); poll at most once a minute while unknown and awake, then let events keep it current */
-	if (s < 0 && rossini_awake()) bt_tick(60000);
+	if (s < 0 && cyberslate_awake()) bt_tick(60000);
 	return s < 0 ? -1 : s == 2 ? 2 : s == 1 || s == 4 ? 1 : 0;   /* (3 turning on: still off; 4 turning off: still on) */
 }
 
@@ -283,7 +283,7 @@ static int backlight_raw(void) {   /* the front light's own number (the Basic: s
 	char b[32];
 	if (!tried) {
 		tried = 1;
-		const char *e = getenv("ROSSINI_BACKLIGHT");
+		const char *e = getenv("CYBERSLATE_BACKLIGHT");
 		DIR *d = e ? NULL : opendir("/sys/class/backlight");
 		struct dirent *de;
 		if (e) snprintf(path, sizeof(path), "%s", e);
@@ -327,7 +327,7 @@ static time_t res_wall;
 static char said_stamp[24];   /* the syslog stamp of powerd's reason line last said: not said for a second wake */
 /* powerd's last "def:sm:wakeup:from=STATE,reason = REASON" not older than SINCE in the syslog's tail; 1: found */
 static int syslog_reason(time_t since, char *state, size_t sn, char *reason, size_t rn, char *stamp, size_t tn) {
-	FILE *f = fopen(env_or("ROSSINI_SYSLOG", "/var/log/messages"), "r");
+	FILE *f = fopen(env_or("CYBERSLATE_SYSLOG", "/var/log/messages"), "r");
 	if (!f) return 0;
 	fseek(f, 0, SEEK_END);
 	long size = ftell(f), from = size > SYSLOG_TAIL ? size - SYSLOG_TAIL : 0;
@@ -402,7 +402,7 @@ void awake_woke(void) {   /* (prog_woke, `power 0`) */
 	sleeping = 0, wake_ms = now_ms(), asked_at = -1e9;
 }
 
-/* ---- the sleep: every one the CyberSlate asks for (rossini.h) ---------------------------------------------------------- */
+/* ---- the sleep: every one the CyberSlate asks for (cyberslate.h) ---------------------------------------------------------- */
 static int sleep_ask(const char *who, const char *why, int automatic) {
 	double now = now_ms();
 	if (automatic && now - asked_at < ASK_AGAIN_MS) {   /* manual requests always go through (power button, Sleep) */
@@ -427,18 +427,18 @@ static double last_touch(void) {   /* the last touch, key, button or wake (or ou
 
 /* ---- the watch: every 10 min untouched, awake and nothing playing ---------------------------------------------------- */
 static double played_at = -1e9;   /* when something was last seen playing (now_ms) */
-double awake_idle_left(void) {   /* (rossini.h) seconds until the sleep by the setting alone; 0 or less: due */
+double awake_idle_left(void) {   /* (cyberslate.h) seconds until the sleep by the setting alone; 0 or less: due */
 	double from = last_touch() > played_at ? last_touch() : played_at;
 	return awake_limit_s() - (now_ms() - from) / 1000;
 }
 static void watch(int playing) {
 	static int every;
-	if (!every) every = atoi(env_or("ROSSINI_AWAKE_WATCH_S", "600")), every = every > 0 ? every : 600;
+	if (!every) every = atoi(env_or("CYBERSLATE_AWAKE_WATCH_S", "600")), every = every > 0 ? every : 600;
 	/* untouched and nothing playing since: the last touch (a key, a button, the wake), or the sound's end if later */
 	double idle = (now_ms() - (ui_last_input() > played_at ? ui_last_input() : played_at)) / 1000;
 	long k = (long)((idle - (every > WATCH_LATE_S ? WATCH_LATE_S : 0)) / every);
 	if (idle < every) { watch_said = 0; return; }
-	if (playing || !rossini_awake() || k <= watch_said) return;
+	if (playing || !cyberslate_awake() || k <= watch_said) return;
 	watch_said = k;
 	char by[200] = "";
 	static const int AWAKE[] = {H_JOB, H_SSH, H_LOCK};   /* (what holds it; Stay on through SSH's) */
@@ -451,7 +451,7 @@ static void watch(int playing) {
 	else logm("awake: %ld min untouched, nothing playing: held by nothing known (%ld min past the limit)", min, (long)(-left / 60));
 }
 
-/* ---- the live holds, in words (rossini.h: Settings › Power's "Keeping it awake now") -------------------------------- */
+/* ---- the live holds, in words (cyberslate.h: Settings › Power's "Keeping it awake now") -------------------------------- */
 int awake_holds_text(char (*o)[120], int max) {
 	int n = 0;
 	const char *snd = sounding();
@@ -471,7 +471,7 @@ int awake_holds_text(char (*o)[120], int max) {
 
 /* ---- the decision, once a second ----------------------------------------------------------------------------------------- */
 static void decide(int playing, double touch) {
-	if (sleeping || !rossini_awake() || lock_showing()) return;   /* (the lock: its own 10 s) */
+	if (sleeping || !cyberslate_awake() || lock_showing()) return;   /* (the lock: its own 10 s) */
 	if (playing) {   /* never do a real sleep while audio plays: after the idle timeout, enter the player's
 		pseudo-sleep screen instead (Auto Sleep) */
 		if (awake_listen_doze() && power_player_wants() && !player_dozing() && now_ms() - touch >= awake_limit_s() * 1000.0) {
@@ -506,7 +506,7 @@ void awake_tick(void) {
 	if (!start_ms) start_ms = now;
 	if (podcasts_net_busy()) job_at = now, snprintf(job_why, sizeof(job_why), "Podcasts is fetching");
 	else if (!snd && now - k < 2000 && k - ui_last_input() > 2000 && k - played_at > 2000) {
-		const char *f = rossini_front_now();
+		const char *f = cyberslate_front_now();
 		job_at = now, snprintf(job_why, sizeof(job_why), "keep_awake asked, %s in front", f && *f ? f : "apps");
 	}
 	/* a job holds at most JOB_CAP_MS from its start or the last touch, whichever is later: then it holds nothing until
@@ -527,16 +527,16 @@ void awake_tick(void) {
 	int lock = lock_showing(), bt = bt_now();
 	hold(H_PLAY, snd != NULL, snd ? snd : ab_state() == 2 || reader_listen_state() == 2 ? "paused" : "stopped", 0);
 	hold(H_JOB, job, job ? job_why : capped ? "capped" : "not asked for 30 s", 0);
-	hold(H_SSH, ssh_counts, ssh_counts || ssh_alive ? ssh_why : rossini_awake() ? "sshd stopped" : "sshd stopped: asleep",
+	hold(H_SSH, ssh_counts, ssh_counts || ssh_alive ? ssh_why : cyberslate_awake() ? "sshd stopped" : "sshd stopped: asleep",
 	     stay_on ? 0 : ssh_since);
 	hold(H_STAY, stay_on, stay_on ? "sshd/stay-on is there: SSH never stops by itself; it holds the Kindle awake only while "
 					"a login is live or was in the last 30 min, and goes by itself after 24 h with none"
 				      : "sshd/stay-on is gone", stay_since);
-	hold(H_LOCK, lock, lock ? (rossini_awake() ? "the lock screen is up" : "armed for the sleep") : "unlocked or closed", 0);
+	hold(H_LOCK, lock, lock ? (cyberslate_awake() ? "the lock screen is up" : "armed for the sleep") : "unlocked or closed", 0);
 	if (bt >= 0) {
 		char why[96];
 		if (bt == 2) snprintf(why, sizeof(why), "connected: %s", bt_name());
-		else snprintf(why, sizeof(why), "%s", bt ? "nothing connected" : rossini_awake() ? "turned off" : "off: asleep");
+		else snprintf(why, sizeof(why), "%s", bt ? "nothing connected" : cyberslate_awake() ? "turned off" : "off: asleep");
 		hold(H_BT, bt > 0, why, 0);
 	}
 	if (plugged != hd[H_CHARGER].on) {

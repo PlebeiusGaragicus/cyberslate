@@ -28,7 +28,7 @@ const char *pod_root(void) {
 	const char *e = getenv("PODCASTS_DIR");
 	return e && *e ? e : "/mnt/us/podcasts";
 }
-void pod_path(char *o, size_t n, const char *name) { snprintf(o, n, "%s/podcasts/%s", kapps_home, name); }
+void pod_path(char *o, size_t n, const char *name) { snprintf(o, n, "%s/podcasts/%s", cs_home, name); }
 void pod_id(const char *s, char *out) {
 	uint64_t h = 1469598103934665603ULL;
 	for (; *s; s++) h = (h ^ (unsigned char)*s) * 1099511628211ULL;
@@ -58,7 +58,7 @@ static void put_field(FILE *f, const char *s, int last) {
 }
 static void mkdirs(void) {
 	char p[1200];
-	snprintf(p, sizeof(p), "%s/podcasts", kapps_home);
+	snprintf(p, sizeof(p), "%s/podcasts", cs_home);
 	mkdir(p, 0755);
 }
 static FILE *open_tmp(const char *name, char *tmp, size_t n) {   /* NAME.tmp, renamed by close_tmp */

@@ -1,8 +1,8 @@
 /*
  * pyapp.h — public interface to the Python app runtime (pyapp_*.c).
  */
-#ifndef ROSSINI_PYAPP_H
-#define ROSSINI_PYAPP_H
+#ifndef CYBERSLATE_PYAPP_H
+#define CYBERSLATE_PYAPP_H
 #include <stddef.h>
 #include "ui.h"
 

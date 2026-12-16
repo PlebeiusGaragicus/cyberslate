@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/pyapp-test.py — the Python apps' safety nets (rossini/src/system/pyapp.c), by real taps on the Mac:
+tests/pyapp-test.py — the Python apps' safety nets (cyberslate/src/system/pyapp.c), by real taps on the Mac:
   1. Quizme runs from a copy of its folder; closed cleanly, its version is kept as the good copy (pyapps/quizme.good).
   2. A new version that fails to load (an exception in main.py): marked bad, the good copy runs instead, a toast says
      so, the log says what failed and where.
@@ -12,8 +12,8 @@ tests/pyapp-test.py — the Python apps' safety nets (rossini/src/system/pyapp.c
      it hung (SIGUSR1 to slate's faulthandler first).
   6. Two questions in one handler while an event waits aside: both answered, Back still closes it.
   7. app.rich_cuts with STEP 1: every line's top, however long the text.
-Each in its own KAPPS_DIR (fonts, py/ linked; pyapps/quizme copied, then broken on purpose), never the repo's.
-Usage: python3 -I tests/pyapp-test.py [BUILD_DIR/rossini-host]
+Each in its own CYBERSLATE_DIR (fonts, py/ linked; pyapps/quizme copied, then broken on purpose), never the repo's.
+Usage: python3 -I tests/pyapp-test.py [BUILD_DIR/cyberslate-host]
 """
 import json, os, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +30,7 @@ KD = f"{TMP}/dir"
 os.makedirs(f"{KD}/pyapps"); os.makedirs(f"{KD}/vibe")
 for d in ("fonts", "dict", "skills", "icons"): os.symlink(f"{ROOT}/device/{d}", f"{KD}/{d}")
 os.symlink(f"{ROOT}/py", f"{KD}/py")
-APP = f"{KD}/vibe/quizme"   # (a vibe-coded app: rossini/vibe)
+APP = f"{KD}/vibe/quizme"   # (a vibe-coded app: cyberslate/vibe)
 shutil.copytree(f"{ROOT}/vibe/quizme", APP, ignore=shutil.ignore_patterns("__pycache__"))
 MAIN = f"{APP}/main.py"
 GOOD_SRC = open(MAIN).read()
@@ -38,7 +38,7 @@ CLOSE, PLUS = (40, 44), (534, 44)   # the header's ✕ (HOT_BACK), Quizme's +
 
 
 def slate(seed):
-    return Slate("quizme", host=host, seed=seed, env={"KAPPS_DIR": KD, "KAPPS_PREVIEW": "1"}, wait=2.5)
+    return Slate("quizme", host=host, seed=seed, env={"CYBERSLATE_DIR": KD, "CYBERSLATE_PREVIEW": "1"}, wait=2.5)
 
 
 def keep_home(s, name):

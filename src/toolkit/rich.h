@@ -5,8 +5,8 @@
  * Nostr mentions the person's name. Characters the fonts don't have (emoji) are
  * left out. Used for articles, chat transcripts, and any other rich-text screen.
  */
-#ifndef KAPPS_RICH_H
-#define KAPPS_RICH_H
+#ifndef CYBERSLATE_RICH_H
+#define CYBERSLATE_RICH_H
 
 typedef struct Rich Rich;
 typedef const char *(*rich_name_fn)(const char *pubkey_hex);   /* "" = unknown */

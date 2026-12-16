@@ -1,5 +1,5 @@
 /*
- * btd_stpbt.h — MT6631 /dev/stpbt HCI H4 transport and chipset vendor init for rossini-btd.
+ * btd_stpbt.h — MT6631 /dev/stpbt HCI H4 transport and chipset vendor init for cyberslate-btd.
  */
 #ifndef BTD_STPBT_H
 #define BTD_STPBT_H
@@ -8,7 +8,7 @@
 #include "hci_transport.h"
 
 typedef struct {
-	const char *dev_path;      /* default "/dev/stpbt" (or UNIX socket path via ROSSINI_BTD_HCI_SOCK) */
+	const char *dev_path;      /* default "/dev/stpbt" (or UNIX socket path via CYBERSLATE_BTD_HCI_SOCK) */
 	const char *mac_path;      /* default "/proc/idme/bt_mac_addr" */
 	const char *mfg_path;      /* default "/proc/idme/bt_mfg" */
 	int         is_unix_sock;  /* 1 for host-test UNIX stream socket, 0 for /dev/stpbt chardev */

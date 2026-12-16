@@ -1,4 +1,4 @@
-//! Process hardening for rossini-vault:
+//! Process hardening for cyberslate-vault:
 //! - Redacted panic hook that aborts immediately without printing secrets or stack values.
 //! - Restrictive umask (0077) so no created file is ever group/world readable.
 //! - On Linux: PR_SET_DUMPABLE=0 (blocks Amazon's /usr/bin/system_crash_handler pipe),

@@ -1,9 +1,9 @@
 /*
- * rossini_play.c — `rossini-play`: Audiobooks' player on the Kindle Basic 2024.
+ * cyberslate_play.c — `cyberslate-play`: Audiobooks' player on the Kindle Basic 2024.
  * One book's files, in order: decoded (minimp3; MP4/M4B/M4A: mp4.c and FAAD2; 16-bit PCM WAV), sped up or slowed down
- * with the pitch kept (Sonic), our volume, then direct 48 kHz stereo A2DP to rossini-hfp.so (falling back to
- * libaudioClient / audiomgrd → Bluetooth headphones), as rossini-tts plays its voice. A glibc program for the same
- * reason (libaudioClient is glibc). Audiobooks (rossini/src/app_audiobooks.c) starts it with pipes; it dies with
+ * with the pitch kept (Sonic), our volume, then direct 48 kHz stereo A2DP to cyberslate-hfp.so (falling back to
+ * libaudioClient / audiomgrd → Bluetooth headphones), as cyberslate-tts plays its voice. A glibc program for the same
+ * reason (libaudioClient is glibc). Audiobooks (cyberslate/src/app_audiobooks.c) starts it with pipes; it dies with
  * the app (PR_SET_PDEATHSIG, EOF on stdin).
  * Lines in, on stdin:
  *   add PATH     the book's next file
@@ -20,7 +20,7 @@
  *                level
  *   stop         nothing plays (the list stays; `go` again)
  *   quit
- * Lines out, on stdout, as the audio is heard (the mixer's own clock: see rossini-tts):
+ * Lines out, on stdout, as the audio is heard (the mixer's own clock: see cyberslate-tts):
  *   ready | file N MS (file N begins to be heard; MS its length) | pos N MS (twice a second while playing, and at a
  *   pause) | end (the last file is over) | err N MESSAGE (file N can't be played; the next one plays) | out 0 |
  *   out 1 NAME | button N | saved MS (the source time Smart Speed has left out since we started, as it grows by 1 s)
@@ -29,8 +29,8 @@
  * The stream is always 16-bit stereo at the file's rate (a mono file is doubled), so mono and stereo files run into
  * each other without a new stream; only a change of sample rate opens one (after the old one has played out).
  *
- * Build (tools/build-rossini.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -I rossini/src
- *   rossini_play.c rossini/src/third_party/sonic.c -ldl -lpthread -lm. No stdout/stderr data symbols (printf and
+ * Build (tools/build.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -I cyberslate/src
+ *   cyberslate_play.c cyberslate/src/third_party/sonic.c -ldl -lpthread -lm. No stdout/stderr data symbols (printf and
  *   fprintf(stderr) are never used: every line goes out with write()).
  */
 #define _GNU_SOURCE
@@ -66,7 +66,7 @@
 #include "mp4.h"
 #include "neaacdec.h"
 
-/* the audio (libaudioClient fallback + direct 48 kHz stereo A2DP to rossini-hfp.so via /var/tmp/rossini-a2dp.pcm) */
+/* the audio (libaudioClient fallback + direct 48 kHz stereo A2DP to cyberslate-hfp.so via /var/run/cyberslate/a2dp.pcm) */
 static int (*lib_init)(int *, int *);
 static int (*lib_samples)(int, const void *, int, void *);
 static int (*lib_pause)(int);
@@ -82,7 +82,7 @@ static int (*sp_proc)(SpeexResamplerState *, const int16_t *, uint32_t *, int16_
 static int (*sp_reset)(SpeexResamplerState *);
 static int sp_ok;
 
-#define PCM_SOCK            "/var/tmp/rossini-a2dp.pcm"
+#define PCM_SOCK            "/var/run/cyberslate/a2dp.pcm"
 #define DIRECT_HANDLE       0x52535432
 #define DIRECT_CLICK_HANDLE 0x5253434b
 #define DIRECT_OUT_RATE     48000
@@ -125,7 +125,7 @@ static int fx_smart, fx_boost;
 static double saved_all, saved_said;   /* Smart Speed's ms left out, and as last said */
 static double tl_end, pause_t, delay_s;   /* the audio handed over so far is heard by tl_end (+ delay_s) */
 
-/* lines sent when the audio reaches them (file N, end), as rossini-tts's start/word/end */
+/* lines sent when the audio reaches them (file N, end), as cyberslate-tts's start/word/end */
 typedef struct { double t; char line[48]; } Pend;
 #define MAXPEND 64
 static Pend pend[MAXPEND];
@@ -367,11 +367,11 @@ static double src_ms(const Src *s) {
 	return s->mp4 ? s->base_ms + (double)s->out * 1000.0 / s->rate : (double)s->at * 1000.0 / s->rate;
 }
 
-/* ---- Bluetooth's idle disconnect: as rossini-tts (bt_send there) ----------------------------------------------- */
+/* ---- Bluetooth's idle disconnect: as cyberslate-tts (bt_send there) ----------------------------------------------- */
 #define AUDIO_SHARED_PART 3
 #include "audio_shared.h"
 
-/* ---- the stream (direct 48 kHz stereo to rossini-hfp.so, with automatic fallback to libaudioClient) ------------ */
+/* ---- the stream (direct 48 kHz stereo to cyberslate-hfp.so, with automatic fallback to libaudioClient) ------------ */
 static int direct_send_all(int fd, const void *buf, size_t n) {
 	const uint8_t *p = buf;
 	size_t sent = 0;
@@ -787,7 +787,7 @@ static void *play_main(void *arg) {
 	return NULL;
 }
 
-/* ---- headphone buttons and the headphones: as rossini-tts ----------------------------------------------------- */
+/* ---- headphone buttons and the headphones: as cyberslate-tts ----------------------------------------------------- */
 
 /* ---- the clicks: audio_shared.h part 4 ------------------------------------------------------------------------- */
 #define AUDIO_SHARED_PART 4
@@ -834,7 +834,7 @@ static void go_to(int n, double ms, int keep_pause) {   /* (under mu) a new plac
 	}
 	if (keep_pause && was_paused) pause_t = now_s();
 }
-/* `rossini-play clip SRC START_MS END_MS OUT.wav` (extract a bookmark clip, kept after its episode is
+/* `cyberslate-play clip SRC START_MS END_MS OUT.wav` (extract a bookmark clip, kept after its episode is
  * deleted): that stretch of SRC, whatever it is (MP3, M4A, WAV: the sources above), as a 16-bit mono WAV, at half the
  * rate when that is 32 kHz or more (speech: a minute is ~2.6 MB). Written as OUT.part, renamed when whole. No audio
  * device, no threads: nothing of the player runs. stdout: "clip N ms", or why not (exit 1) */
@@ -882,7 +882,7 @@ int main(int argc, char **argv) {
 	signal(SIGPIPE, SIG_IGN);
 	term_init();   /* (SIGTERM, SIGINT: the command loop ends, the streams closed: audio_shared.h) */
 	debug = getenv("PLAY_DEBUG") != NULL;
-	no_direct = getenv("ROSSINI_NO_DIRECT_A2DP") != NULL;
+	no_direct = getenv("CYBERSLATE_NO_DIRECT_A2DP") != NULL;
 	if (load()) return 1;
 	pthread_t tp, tb, to;
 	pthread_create(&tp, NULL, play_main, NULL);

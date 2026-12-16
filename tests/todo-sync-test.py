@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-tests/todo-sync-test.py — the To-do's CalDAV sync (rossini/pyapps/calendar/caldav.py)
+tests/todo-sync-test.py — the To-do's CalDAV sync (cyberslate/pyapps/calendar/caldav.py)
 against a LOCAL Radicale, with urllib playing both the Kindle's requests and the iPhone (objects shaped like iOS
 Reminders': VTIMEZONE, VALARM, X-APPLE-*, a DUE with a time). Then once end to end on the Mac build: `rossini sleep-sync
 --force` runs the app's sync with no screen, its requests through rossini (https-once), the login from the app's secret.
 
 Radicale: started here with uvx (its cache in .build/uv-cache), on a free port, a scratch folder, user kindle:testpw.
 Without uv: says so and passes (the sync's logic is then untested here).
-Usage: python3 -I tests/todo-sync-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/todo-sync-test.py [BUILD_DIR/cyberslate-host]
 """
 import base64, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 os.environ["TZ"] = "PST8PDT,M3.2.0,M11.1.0"
@@ -17,7 +17,7 @@ sys.path.insert(0, f"{ROOT}/pyapps/calendar")
 sys.path.insert(0, f"{ROOT}/tests")
 import caldav, store as storemod
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g))
@@ -341,11 +341,11 @@ check("status auth, the change kept", st == "auth" and g("Kindle made v3", "dirt
 
 print("14. end to end on the Mac build: `rossini sleep-sync --force` runs the app's sync, no screen, its login rossini's")
 if os.path.exists(host):
-    r = subprocess.run([f"{ROOT}/tools/shots-rossini.sh", "--env", f"{TMP}/w"], capture_output=True, text=True,
+    r = subprocess.run([f"{ROOT}/tools/shots.sh", "--env", f"{TMP}/w"], capture_output=True, text=True,
                        env=dict(os.environ, BUILD_DIR=os.path.dirname(host)))
     E = dict(os.environ, **dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l and not l.startswith("SEED_BOOK")))
     H = f"{TMP}/home"
-    shutil.copytree(E["KAPPS_HOME"], H, symlinks=True)
+    shutil.copytree(E["CYBERSLATE_HOME"], H, symlinks=True)
     sec = f"{TMP}/secrets"
     os.makedirs(f"{sec}/pyapps/calendar", mode=0o700)
     open(f"{sec}/pyapps/calendar/caldav.netrc", "w").write("machine 127.0.0.1 login kindle password testpw\n")
@@ -355,7 +355,7 @@ if os.path.exists(host):
     open(f"{T2}/todo.jsonl", "w").write('{"title":"Made on the Mac build","priority":"asap","created":"2026-11-20","uid":"MAC-1","dirty":1}\n')
     os.makedirs(f"{H}/pyapps", exist_ok=True)
     open(f"{H}/pyapps/calendar.caps", "w").write("face=1\nsync=0\nbg=1\n")
-    E.update(KAPPS_FAKE_IP="192.168.1.9", KAPPS_HOME=H, KAPPS_LOG=f"{H}/logs/sleep.txt", ROSSINI_SECRETS=sec, KAPPS_DIR=__import__("drive").kapps_dir(ROOT))
+    E.update(CYBERSLATE_FAKE_IP="192.168.1.9", CYBERSLATE_HOME=H, CYBERSLATE_LOG=f"{H}/logs/sleep.txt", CYBERSLATE_SECRETS=sec, CYBERSLATE_DIR=__import__("drive").cs_dir(ROOT))
     subprocess.run([host, "sleep-sync", "--force"], env=E, capture_output=True, timeout=200)
     sl = open(f"{H}/logs/sleep.txt", errors="replace").read() if os.path.exists(f"{H}/logs/sleep.txt") else ""
     pl = open(f"{H}/logs/pyapp-calendar.txt", errors="replace").read() if os.path.exists(f"{H}/logs/pyapp-calendar.txt") else ""

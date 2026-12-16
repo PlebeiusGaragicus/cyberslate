@@ -32,8 +32,8 @@
 /* (not ui.h, as watch.c: <linux/input.h> there; only what's needed) */
 void logm(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 const char *env_or(const char *name, const char *def);
-extern const char *kapps_home;   /* program home (/mnt/us/rossini or /mnt/us/chit), set by shell.c for `watch`
-				  * even when KAPPS_HOME is unset in the watcher's environment */
+extern const char *cs_home;   /* program home (/mnt/us/cyberslate or /mnt/us/chit), set by shell.c for `watch`
+				  * even when CYBERSLATE_HOME is unset in the watcher's environment */
 double now_ms(void);
 int lipc_get_str(const char *svc, const char *prop, char *out, size_t n);
 const char *screensaver_mode(void);
@@ -50,24 +50,24 @@ void sleepd_start(const char *self);
 void startup_wake(void);   /* (startup.c) */
 int sleepscreen_save(const unsigned char *px, int w, int h, int stride);
 void sleepscreen_unsave(void);
-#define SLEEP_UNDER "/tmp/rossini-sleep-under"   /* (rossini.h) */
-#define HIBERNATED "/tmp/rossini-hibernated"      /* (rossini.h) */
-#define LOCK_SHOWN "/tmp/rossini-lock-shown"     /* (rossini.h) */
+#define SLEEP_UNDER "/tmp/cyberslate/sleep-under"   /* (cyberslate.h) */
+#define HIBERNATED "/tmp/cyberslate/hibernated"      /* (cyberslate.h) */
+#define LOCK_SHOWN "/tmp/cyberslate/lock-shown"     /* (cyberslate.h) */
 int sleep_grab(const char *path);
 int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
 
 #define AMAZON_WAIT_MS 7000   /* the most we wait for Amazon's sleep screen to land */
 static const int SLOT_HOURS[] = {0, 6, 12, 18};   /* scheduled wake hours (Pacific): sync then redraw; "Midnight"
 						   * mode uses only the first slot (screensaver_updates() == 1) */
-/* (rossini.h) space-separated sleep screen modes refreshed by `sleep-sync` on scheduled wakes (CyberSlate: today;
+/* (cyberslate.h) space-separated sleep screen modes refreshed by `sleep-sync` on scheduled wakes (CyberSlate: today;
  * Bitchit: Block Clock and Mempool) */
 const char *sleep_wake_modes = "today";
-/* (rossini.h) returns non-zero if MODE already has cached data (NULL: always). A mode with no data bootstraps by
+/* (cyberslate.h) returns non-zero if MODE already has cached data (NULL: always). A mode with no data bootstraps by
  * running a sync before drawing on sleep regardless of the scheduled-updates setting. */
 int (*sleep_has_data)(const char *mode);
-int (*sleep_mode_syncs)(const char *mode);   /* (rossini.h; the CyberSlate's: a Python app's face with a sleep sync) */
-int (*sleep_ssh_may_start)(void);   /* (rossini.h; the CyberSlate's: not while the user holds Wi-Fi off) */
-int sleep_ssh_on_wake_file = 1;   /* (rossini.h) */
+int (*sleep_mode_syncs)(const char *mode);   /* (cyberslate.h; the CyberSlate's: a Python app's face with a sleep sync) */
+int (*sleep_ssh_may_start)(void);   /* (cyberslate.h; the CyberSlate's: not while the user holds Wi-Fi off) */
+int sleep_ssh_on_wake_file = 1;   /* (cyberslate.h) */
 static int wakes(const char *mode) {   /* MODE wakes to be updated, as Screensaver says (Off: never) */
 	size_t n = strlen(mode);
 	if (wifi_mode_held()) return 0;   /* (Boondocking, No emissions: no wake to fetch; the schedule is kept for after) */
@@ -85,7 +85,7 @@ int sleepscreen_save(const unsigned char *px, int w, int h, int stride) {
 	char tmp[300], name[300], lk[320];
 	double t = now_ms();
 	mkdir(SS_DIR, 0755);
-	int fd = open(SS_DIR "/.rossini", O_WRONLY | O_CREAT | O_TRUNC, 0644);   /* (ours: sleepscreen_unsave may clear it) */
+	int fd = open(SS_DIR "/.cyberslate", O_WRONLY | O_CREAT | O_TRUNC, 0644);   /* (ours: sleepscreen_unsave may clear it) */
 	if (fd >= 0) close(fd);
 	snprintf(tmp, sizeof(tmp), "%s/.frame.%d.png", SS_DIR, (int)getpid());
 	if (!stbi_write_png(tmp, w, h, 1, px, stride)) { unlink(tmp); logm("sleep: the frame wasn't saved"); return -1; }
@@ -109,7 +109,7 @@ int sleepscreen_save(const unsigned char *px, int w, int h, int stride) {
 }
 void sleepscreen_unsave(void) {   /* "Book cover": Amazon's own images again */
 	struct stat st;
-	if (stat(SS_DIR "/.rossini", &st) != 0) return;   /* (not ours, or gone already) */
+	if (stat(SS_DIR "/.cyberslate", &st) != 0 && stat(SS_DIR "/.rossini", &st) != 0) return;   /* (not ours, or gone already) */
 	DIR *d = opendir(SS_DIR);
 	struct dirent *e;
 	char p[300];
@@ -117,6 +117,7 @@ void sleepscreen_unsave(void) {   /* "Book cover": Amazon's own images again */
 		if (!strncmp(e->d_name, "bg_ss", 5) || !strncmp(e->d_name, ".frame.", 7))
 			snprintf(p, sizeof(p), "%s/%s", SS_DIR, e->d_name), unlink(p);
 	if (d) closedir(d);
+	unlink(SS_DIR "/.cyberslate");
 	unlink(SS_DIR "/.rossini");
 	if (rmdir(SS_DIR) == 0) logm("sleep: Amazon's own sleep images again (%s removed)", SS_DIR);
 }
@@ -151,7 +152,7 @@ static uint32_t fb_sig(void) {
 	return h;
 #endif
 }
-/* (rossini.h) Snapshot /dev/fb0 to PATH for "none" sleep mode: header ("RSU1", w, h, stride, rotate) followed by raw
+/* (cyberslate.h) Snapshot /dev/fb0 to PATH for "none" sleep mode: header ("RSU1", w, h, stride, rotate) followed by raw
  * rows. Written atomically via temp file and rename with mode 0600. */
 int sleep_grab(const char *path) {
 #ifndef __linux__
@@ -186,7 +187,7 @@ int sleep_grab(const char *path) {
 static void under_clear(void) { unlink(SLEEP_UNDER), unlink(SLEEP_UNDER ".app"), unlink(SLEEP_UNDER ".watch"), unlink(SLEEP_UNDER ".keep"); }
 static int app_alive(void) {   /* (our app runs: at `power 1` it grabs the screen itself, SLEEP_UNDER.app) */
 	char b[32] = "";
-	int fd = open("/tmp/rossini-app.pid", O_RDONLY);
+	int fd = open("/tmp/cyberslate/app.pid", O_RDONLY);
 	if (fd < 0) return 0;
 	ssize_t k = read(fd, b, sizeof(b) - 1);
 	close(fd);
@@ -242,7 +243,7 @@ static int wait_amazon(off_t from) {
 static int render_with(const char *mode, const char *opt) {   /* `rossini sleepscreen MODE [OPT]`; its exit status */
 	pid_t p = fork();
 	if (p == 0) {
-		execl(self_path, "rossini", "sleepscreen", mode, opt, (char *)NULL);
+		execl(self_path, "cyberslate", "sleepscreen", mode, opt, (char *)NULL);
 		_exit(127);
 	}
 	int st = 0;
@@ -260,7 +261,7 @@ static int lock_shown(void) {   /* the app's lock shows (LOCK_SHOWN names the ap
 	if (fd < 0) return 0;
 	ssize_t k = read(fd, b, sizeof(b) - 1);
 	close(fd);
-	fd = open("/tmp/rossini-app.pid", O_RDONLY);
+	fd = open("/tmp/cyberslate/app.pid", O_RDONLY);
 	if (fd < 0) return 0;
 	ssize_t j = read(fd, a, sizeof(a) - 1);
 	close(fd);
@@ -269,7 +270,7 @@ static int lock_shown(void) {   /* the app's lock shows (LOCK_SHOWN names the ap
 static int under_pick(void) {
 	/* If the lock screen is still up from a wake, keep the previous sleep frame immediately rather than waiting for
 	 * the app's .keep marker (which can arrive after the 1 s wait if the app is busy redrawing the lock). */
-	if (lock_shown() && access(SS_DIR "/.rossini", F_OK) == 0) {
+	if (lock_shown() && access(SS_DIR "/.cyberslate", F_OK) == 0) {
 		unlink(SLEEP_UNDER ".keep"), unlink(SLEEP_UNDER ".app"), unlink(SLEEP_UNDER ".watch");
 		logm("sleep: none: the lock is showing: the last sleep's frame stays");
 		return 1;
@@ -278,7 +279,7 @@ static int under_pick(void) {
 		double t = now_ms();
 		while (access(SLEEP_UNDER ".app", F_OK) != 0 && access(SLEEP_UNDER ".keep", F_OK) != 0 && now_ms() - t < 1000) usleep(50000);
 	}
-	if (unlink(SLEEP_UNDER ".keep") == 0 && access(SS_DIR "/.rossini", F_OK) == 0) {
+	if (unlink(SLEEP_UNDER ".keep") == 0 && access(SS_DIR "/.cyberslate", F_OK) == 0) {
 		unlink(SLEEP_UNDER ".app"), unlink(SLEEP_UNDER ".watch");
 		logm("sleep: none: the lock was up: the last sleep's frame stays");
 		return 1;
@@ -332,7 +333,7 @@ static void ssh_on_wake(void) {
 	if (p > 0) waitpid(p, NULL, 0);
 }
 
-/* (rossini.h) Bring up Wi-Fi during a sleep wake for `sleep-sync`: enables wireless if it was off (*WAS = 0), sends
+/* (cyberslate.h) Bring up Wi-Fi during a sleep wake for `sleep-sync`: enables wireless if it was off (*WAS = 0), sends
  * ensureConnection, and waits up to WAKE_WIFI_S for wifid to reach CONNECTED. Because wifid suspends on readyToSuspend
  * and only wakes on resuming or notReadyToSuspend (neither of which an RTC wake emits), the wait spans powerd's
  * suspend countdown until sleepd_loop sends abortSuspend, triggering notReadyToSuspend (~3 s to connect). Returns 1 if
@@ -381,7 +382,7 @@ void sleep_wifi_done(int was) {   /* Wi-Fi off again, only if the sync turned it
 	if (system("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null") != 0) {}
 }
 
-#define SYNCING "/tmp/rossini-sleep-syncing"   /* a wake's sync under way (sleepd_loop defers the suspend) */
+#define SYNCING "/tmp/cyberslate/sleep-syncing"   /* a wake's sync under way (sleepd_loop defers the suspend) */
 static void wake_sync(void) {   /* `rossini sleep-sync` (main.c), waited for */
 	int pd = powerd_active();
 	if (pd) powerd_cmd("hold sleep-sync", NULL, 0);
@@ -390,7 +391,7 @@ static void wake_sync(void) {   /* `rossini sleep-sync` (main.c), waited for */
 	if (p == 0) {
 		int fd = open("/dev/null", O_WRONLY);
 		if (fd >= 0) dup2(fd, 1), dup2(fd, 2);
-		execl(self_path, "rossini", "sleep-sync", (char *)NULL);
+		execl(self_path, "cyberslate", "sleep-sync", (char *)NULL);
 		_exit(127);
 	}
 	if (p > 0) waitpid(p, NULL, 0);
@@ -408,7 +409,7 @@ static void draw_job(const char *mode, off_t log_from, int wait, int sync) {   /
 	}
 	int r = render(mode);
 	logm("sleep: %s drawn (%d) %.1f s after the event", mode, r, (now_ms() - t) / 1000);
-	if (r != 0 || pd) _exit(0);   /* (under rossini-powerd no blanket/winmgr can overwrite /dev/fb0) */
+	if (r != 0 || pd) _exit(0);   /* (under cyberslate-powerd no blanket/winmgr can overwrite /dev/fb0) */
 	uint32_t sig = fb_sig();   /* keep it on top: drawn over in the next ~10 s while asleep → again (once) */
 	static const int waits[] = {2, 3, 5};
 	for (int i = 0; i < 3; i++) {
@@ -455,7 +456,7 @@ static time_t alarm_at;   /* the slot asked for (0: none) */
 static int secs_to_slot(void) {   /* to 5 s past the next slot (an RTC a second early must not draw the day before),
 				   * at least a minute away; config/sleep-test-wake overrides (tests) */
 	char p[600], b[32] = "";
-	snprintf(p, sizeof(p), "%s/config/sleep-test-wake", kapps_home);
+	snprintf(p, sizeof(p), "%s/config/sleep-test-wake", cs_home);
 	int fd = open(p, O_RDONLY);
 	if (fd >= 0) {
 		ssize_t k = read(fd, b, sizeof(b) - 1);
@@ -482,8 +483,8 @@ static void arm(int tick) {
 	alarm_at = time(NULL) + s;
 	if (powerd_active()) {
 		snprintf(cmd, sizeof(cmd), "rtc +%d", s);
-		if (powerd_cmd(cmd, NULL, 0) != 0) logm("sleep: rtc +%d refused (rossini-powerd)", s);
-		else if (tick <= 1) logm("sleep: wake in %d s (rossini-powerd rtc)", s);
+		if (powerd_cmd(cmd, NULL, 0) != 0) logm("sleep: rtc +%d refused (cyberslate-powerd)", s);
+		else if (tick <= 1) logm("sleep: wake in %d s (cyberslate-powerd rtc)", s);
 		return;
 	}
 	snprintf(cmd, sizeof(cmd), "lipc-set-prop -i com.lab126.powerd rtcWakeup %d 2>/dev/null", s);
@@ -496,7 +497,7 @@ static void sleepd_handle(const char *ev, int arg, const char *raw_line) {
 	const char *mode = screensaver_mode();
 	int ours = strcmp(mode, "book") != 0;
 	if (!strcmp(ev, "goingToScreenSaver")) {
-		close(open("/tmp/rossini-asleep", O_WRONLY | O_CREAT, 0644));   /* (battlog.c: these minutes are "Asleep") */
+		close(open("/tmp/cyberslate/asleep", O_WRONLY | O_CREAT, 0644));   /* (battlog.c: these minutes are "Asleep") */
 		unlink(HIBERNATED);
 		logm("sleep: going to sleep: %s", ours ? mode : "Amazon's book cover (nothing of ours)");
 		if (!strcmp(mode, "none") && sleep_grab(SLEEP_UNDER ".watch") != 0) logm("sleep: none: the screen wasn't grabbed");
@@ -506,7 +507,7 @@ static void sleepd_handle(const char *ev, int arg, const char *raw_line) {
 		if (ours) job_start(mode, 1, boot);
 		else sleepscreen_unsave();
 	} else if (!strcmp(ev, "outOfScreenSaver")) {
-		unlink("/tmp/rossini-asleep");
+		unlink("/tmp/cyberslate/asleep");
 		alarm_at = 0;
 		if (job > 0) logm("sleep: awake: the draw stopped");
 		job_stop();
@@ -515,7 +516,7 @@ static void sleepd_handle(const char *ev, int arg, const char *raw_line) {
 		startup_wake();   /* (Start up › Apps: Apps again if ours died) */
 	} else if (!strcmp(ev, "readyToSuspend")) {
 		if (wakes(mode)) arm(arg);
-		if (job > 0 && access(SYNCING, F_OK) == 0 && !powerd_active()) {   /* (stock powerd: wake sync holds via abortSuspend; rossini-powerd uses hold sleep-sync) */
+		if (job > 0 && access(SYNCING, F_OK) == 0 && !powerd_active()) {   /* (stock powerd: wake sync holds via abortSuspend; cyberslate-powerd uses hold sleep-sync) */
 			int r = system("lipc-set-prop -i com.lab126.powerd abortSuspend 1 2>/dev/null");
 			logm("sleep: the sync is still running: abortSuspend (tick %d%s)", arg, r ? ", refused" : "");
 		}
@@ -548,7 +549,7 @@ static void sleepd_loop(void) {
 		if (powerd_active()) {
 			int sfd = powerd_subscribe_fd();
 			if (sfd >= 0) {
-				logm("sleep: subscribed to rossini-powerd");
+				logm("sleep: subscribed to cyberslate-powerd");
 				FILE *in = fdopen(sfd, "r");
 				char line[256];
 				while (in && fgets(line, sizeof(line), in)) {
@@ -566,7 +567,7 @@ static void sleepd_loop(void) {
 				}
 				if (in) fclose(in);
 				else close(sfd);
-				logm("sleep: rossini-powerd connection ended: rechecking in 2 s");
+				logm("sleep: cyberslate-powerd connection ended: rechecking in 2 s");
 				sleep(2);
 				continue;
 			}
@@ -608,8 +609,8 @@ void sleepd_start(const char *self) {
 	if (getppid() != parent) _exit(0);
 	signal(SIGCHLD, SIG_DFL);
 	char lp[600];
-	snprintf(lp, sizeof(lp), "%s/logs/sleep.txt", kapps_home);
-	setenv("KAPPS_LOG", lp, 1);
+	snprintf(lp, sizeof(lp), "%s/logs/sleep.txt", cs_home);
+	setenv("CYBERSLATE_LOG", lp, 1);
 	logm("sleep: watching powerd; the sleep screen is %s", screensaver_mode());
 	under_clear();
 	if (ssh_stay_on() && !asleep()) ssh_on_wake();   /* (Stay on: SSH back as the watcher starts, a restart of the Kindle too) */

@@ -1,7 +1,7 @@
 /*
  * jail.c — a Python app's mount namespace, its uid, and paths an app names opened beneath its folder (jail.h).
  *
- * The namespace (Linux, root): unshare(CLONE_NEWNS), every mount private, a tmpfs at /var/run/rossini-jail as the new
+ * The namespace (Linux, root): unshare(CLONE_NEWNS), every mount private, a tmpfs at /var/run/cyberslate/jail as the new
  * root, the paths given bound into it at their own names (a bind, then remounted read-only or not, nosuid, nodev),
  * pivot_root, the old root detached. The Kindle's kernel (4.9.77) has no Landlock and no overlayfs; it has
  * namespaces. Nothing here names an app.
@@ -119,7 +119,7 @@ int priv_drop_to(uid_t uid, gid_t gid) {
 
 /* ---- the namespace ---------------------------------------------------------------------------------------------- */
 #ifdef __linux__
-#define JROOT "/var/run/rossini-jail"
+#define JROOT "/var/run/cyberslate/jail"
 static int mkpath(const char *p, int dir) {   /* P's folders made (and P itself: a folder, or an empty file) */
 	char b[1200];
 	struct stat st;
@@ -149,6 +149,7 @@ static int bind_at(const char *src, const char *at, int rw, int dev) {   /* SRC 
 }
 int jail_enter_with(const JailPath *p, int n, int flags) {
 	if (geteuid() != 0) return 0;
+	mkdir("/var/run/cyberslate", 0755);
 	mkdir(JROOT, 0700);
 	if (unshare(CLONE_NEWNS)) return -1;
 	if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL)) return -1;

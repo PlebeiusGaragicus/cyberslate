@@ -7,8 +7,8 @@
  * kfx.c, latexml.c, ingest.c) runs on the Mac host and on the device with the
  * same code.
  */
-#ifndef KAPPS_READER_H
-#define KAPPS_READER_H
+#ifndef CYBERSLATE_READER_H
+#define CYBERSLATE_READER_H
 
 #include <stddef.h>
 

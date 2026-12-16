@@ -265,9 +265,9 @@ def main():
     # --ssh: the fetch, with a stand-in for tools/kssh that runs the command here, DIR as the Kindle's /mnt/us
     kindle, got, fake = os.path.join(tmp, "kindle"), os.path.join(tmp, "fetched"), os.path.join(tmp, "kssh")
     shutil.rmtree(kindle, ignore_errors=True); shutil.rmtree(got, ignore_errors=True)
-    shutil.copytree(dirs["odd"], os.path.join(kindle, "rossini", "logs"), ignore=shutil.ignore_patterns("report.txt"))
-    shutil.move(os.path.join(kindle, "rossini", "logs", "sshd"), os.path.join(kindle, "sshd"))
-    open(os.path.join(kindle, "rossini", "logs", "touch.txt"), "w").write("x" * 4096)
+    shutil.copytree(dirs["odd"], os.path.join(kindle, "cyberslate", "logs"), ignore=shutil.ignore_patterns("report.txt"))
+    shutil.move(os.path.join(kindle, "cyberslate", "logs", "sshd"), os.path.join(kindle, "sshd"))
+    open(os.path.join(kindle, "cyberslate", "logs", "touch.txt"), "w").write("x" * 4096)
     open(fake, "w").write(f"#!/bin/sh\nshift\nexec sh -c \"$(printf '%s' \"$*\" | sed 's|/mnt/us|{kindle}|')\"\n")
     os.chmod(fake, 0o755)
     now = datetime.datetime.now(TZ)

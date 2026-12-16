@@ -1,10 +1,10 @@
 #!/bin/sh
-# rossini/migrations/008-academy.sh — migrates devices with legacy "plato" paths to the Academy's "academy" id:
+# cyberslate/migrations/008-academy.sh — migrates devices with legacy "plato" paths to the Academy's "academy" id:
 # moves its data folder, key grant, and hidden.conf entry, and removes pyapps/plato once pyapps/academy is installed
 # (a deploy never deletes pyapps folders, so leaving it would show two Academies in Apps). Run once on the Kindle
 # by the deploy's swap, our app closed. Moves and never overwrites; existing targets are left untouched and logged.
-H=/mnt/us/rossini
-S=${ROSSINI_SECRETS:-/var/local/rossini}
+H=/mnt/us/cyberslate
+S=${CYBERSLATE_SECRETS:-/var/local/cyberslate}
 mv1() {   # mv1 FROM TO: FROM moved to TO, if FROM is there and TO isn't
 	[ -e "$1" ] || return 0
 	if [ -e "$2" ]; then echo "left: $1 (its new place, $2, is taken)"; return 0; fi

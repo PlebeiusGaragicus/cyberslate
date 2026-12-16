@@ -20,12 +20,12 @@ As the overlay runs it (no --accept-all; --kinds audio,image --max-files 2 --pin
  13. five wrong PINs: 429 from then on.
 The multicast side (224.0.0.167:53317) is not tried here (--if none: it announces nothing): the port is the Mac's own
 LocalSend's when that runs, and a test shouldn't show up on nearby phones.
-Usage: python3 -I tests/localsend-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/localsend-test.py [BUILD_DIR/cyberslate-host]
 """
 import hashlib, http.client, json, os, shutil, socket, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g))

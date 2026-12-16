@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 tests/tone-test.py — the instrument (slate.py's note_on, note, loop, tone_events) and each finger (Screen.fingers), by
-scripted touches on the Mac. A test app (written here, in its own KAPPS_DIR) plays a held note per finger
-and a loop; a stand-in for rossini-tone (ROSSINI_TONE_CMD) writes every line it is sent and answers a loop with
+scripted touches on the Mac. A test app (written here, in its own CYBERSLATE_DIR) plays a held note per finger
+and a loop; a stand-in for cyberslate-tone (CYBERSLATE_TONE_CMD) writes every line it is sent and answers a loop with
 "step 2" and a word "nohp" with "out 0":
   1. the screen's warm-up (tone_events) starts the instrument; two fingers each get their own held note, a move glides
      it, an up lets it go; the note lines are what slate.py says they are
@@ -10,7 +10,7 @@ and a loop; a stand-in for rossini-tone (ROSSINI_TONE_CMD) writes every line it 
   3. off / hush sent with nothing sounding start nothing (the instrument stopped first: the app's ✕ … opened again)
   4. the app's ✕: the instrument stops (the stand-in sees its stdin end)
   5. a screen without fingers on gets no finger events; a bad wave name is the app's own error, never sent
-Usage: python3 -I tests/tone-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/tone-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -110,7 +110,7 @@ def finger(s, what, n, x, y, wait=0.15):
     time.sleep(wait)
 
 
-s = Slate("tonetest", host=host, env={"KAPPS_DIR": KD, "ROSSINI_TONE_CMD": FAKE}, wait=3.0)
+s = Slate("tonetest", host=host, env={"CYBERSLATE_DIR": KD, "CYBERSLATE_TONE_CMD": FAKE}, wait=3.0)
 check("1. the app opens", s.logged("pyapp tonetest: first frame"), s.logtext())
 time.sleep(0.5)
 check("1. the warm-up started the instrument", s.logged("tone: the instrument started") and sent()[:1] == ["warm"], sent())
@@ -157,7 +157,7 @@ Home.tap = tap2
 ''')
 t = time.time() + 2
 os.utime(f"{KD}/vibe/tonetest/main.py", (t, t))
-s = Slate("tonetest", host=host, env={"KAPPS_DIR": KD, "ROSSINI_TONE_CMD": FAKE}, wait=3.0)
+s = Slate("tonetest", host=host, env={"CYBERSLATE_DIR": KD, "CYBERSLATE_TONE_CMD": FAKE}, wait=3.0)
 time.sleep(0.5)
 check("3. off, hush, unloop with nothing sounding start nothing", "quiet sent" in pylog(s) and sent() == []
       and not s.logged("tone: the instrument started"), (pylog(s)[-400:], sent()))

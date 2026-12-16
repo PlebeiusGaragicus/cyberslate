@@ -4,10 +4,10 @@ tests/lesson-test.py — the Academy's lesson compiler (pyapps/academy/lessonmak
 chapters are the book, the ratio's words shared out by weight and by a reader's pin, lessons cut at chapters, a
 narration sent back for a name that is not in the book, a name outside the lesson's cast and a passed-over stretch
 left unnamed, a variant spelling put right by code, a number's paragraph found for it, the finished artifact's
-shape, and a second run that asks the model nothing. Then, on the Mac build (rossini-host), that lesson played by
+shape, and a second run that asks the model nothing. Then, on the Mac build (cyberslate-host), that lesson played by
 taps: its bottom lines and cast as lists, the bottom lines a tap away, a pause and its Continue, the end; and a raised
 hand whose teacher (tests/fake_llm.py) is given the book's own paragraphs for the step and looks further with grep.
-Run: python3 -I tests/lesson-test.py [BUILD_DIR/rossini-host]
+Run: python3 -I tests/lesson-test.py [BUILD_DIR/cyberslate-host]
 """
 import json
 import os
@@ -406,7 +406,7 @@ def main() -> None:
           talk.source_of("It was a welcome.\nSOURCE: ch/03-chapter-1-the-causeway.md:3") == "ch/03-chapter-1-the-causeway.md:3"
           and talk.clean("It was a welcome.\nSOURCE: outside") == "It was a welcome." and talk.clean("It was.\nSOUR", streaming=True) == "It was.")
 
-    host = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, ".build", "rossini", "rossini-host")
+    host = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, ".build", "cyberslate", "cyberslate-host")
     if os.path.exists(host): play(host, [ov, art, rv], src, P[c1], P[c2])
     else: print("(no Mac build at %s: the lesson is not played)" % host)
     print("ALL PASSED" if all(ok) else "%d FAILED" % ok.count(False))
@@ -429,7 +429,7 @@ def play(host: str, arts: "list[dict]", src: str, p1: "list[str]", p2: "list[str
     srv = fake_llm.start()
     la, lb = srv.env_lines()
     open(os.path.join(sec, "llm.env"), "w").write(la); open(os.path.join(sec, "claude.env"), "w").write(lb)
-    s = Slate("academy", host=host, seed=seed, env=dict(ROSSINI_SECRETS=sec, KAPPS_FAKE_IP="10.0.0.5",
+    s = Slate("academy", host=host, seed=seed, env=dict(CYBERSLATE_SECRETS=sec, CYBERSLATE_FAKE_IP="10.0.0.5",
                                                          ACADEMY_HEARD='use tool: grep {"pattern": "counterfeited"}'))
     art = arts[1]
     steps = [dict(st, part_id=p["id"]) for p in art["parts"] for st in p["flow"]]

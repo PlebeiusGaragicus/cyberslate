@@ -18,7 +18,7 @@
 #include <time.h>
 #include <math.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 #include "shell.h"
 
 static unsigned char *shot;   /* the screenshot, W × H (stride W) */
@@ -143,10 +143,10 @@ static void ss_event(const Ev *e) {
 		return;
 	case HOT_PHOTOS:
 		if (done_photos[0]) return;
-		snprintf(p, sizeof(p), "%s/photos", kapps_home), mkdir(p, 0755);
-		snprintf(p, sizeof(p), "%s/photos/screenshots", kapps_home), mkdir(p, 0755);
+		snprintf(p, sizeof(p), "%s/photos", cs_home), mkdir(p, 0755);
+		snprintf(p, sizeof(p), "%s/photos/screenshots", cs_home), mkdir(p, 0755);
 		shot_name("shot-", name, sizeof(name));
-		snprintf(p, sizeof(p), "%s/photos/screenshots/%s.png", kapps_home, name);
+		snprintf(p, sizeof(p), "%s/photos/screenshots/%s.png", cs_home, name);
 		if (write_png(p) == 0) snprintf(done_photos, sizeof(done_photos), "%s", name), logm("screenshot: in Photos (%s)", name);
 		else logm("screenshot: not saved (%s)", p);
 		redraw(RD_FAST);
@@ -173,9 +173,9 @@ static void ss_event(const Ev *e) {
 	}
 }
 static void ss_enter(void) {   /* (the Mac's shots: no press, so a picture of the panel's shape stands in) */
-	if (shot || !getenv("KAPPS_PREVIEW")) return;
+	if (shot || !getenv("CYBERSLATE_PREVIEW")) return;
 	char p[600];
-	snprintf(p, sizeof(p), "%s/icons/ss-today.png", kapps_dir);
+	snprintf(p, sizeof(p), "%s/icons/ss-today.png", cs_dir);
 	Gray g = image_load(p, W, H);
 	if (!g.px || !(shot = malloc((size_t)W * H))) { gray_free(&g); return; }
 	memset(shot, 255, (size_t)W * H), shot_w = W, shot_h = H;

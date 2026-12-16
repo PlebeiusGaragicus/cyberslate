@@ -65,7 +65,7 @@ static void meta_line(const char *b, const char *key, char *o, size_t n) {   /* 
 }
 static void scan_papers(void) {   /* the ingested papers, newest first */
 	char d[600];
-	snprintf(d, sizeof(d), "%s/cache/books", kapps_home);
+	snprintf(d, sizeof(d), "%s/cache/books", cs_home);
 	DIR *dd = opendir(d);
 	struct dirent *de;
 	int first = nbook;
@@ -120,12 +120,12 @@ jtok *ag_j_parse(const char *s, int *nt) {   /* all of S's tokens (malloc'd), NU
  * Agent that no library lists (cache/books/article-*), newest first */
 static void scan_articles(void) {
 	int first = nbook;
-	DIR *dd = opendir(kapps_home);
+	DIR *dd = opendir(cs_home);
 	struct dirent *de;
 	while (dd && (de = readdir(dd))) {
 		if (de->d_name[0] == '.' || strlen(de->d_name) > 60) continue;
 		char ad[700], m[800];
-		snprintf(ad, sizeof(ad), "%s/%s", kapps_home, de->d_name);
+		snprintf(ad, sizeof(ad), "%s/%s", cs_home, de->d_name);
 		snprintf(m, sizeof(m), "%s/.pyapp", ad);   /* (an app's data folder: pyapp.c's mark) */
 		if (!exists(m)) continue;
 		snprintf(m, sizeof(m), "%s/library.json", ad);
@@ -164,7 +164,7 @@ static void scan_articles(void) {
 	if (dd) closedir(dd);
 	int libs = nbook;
 	char d[600];
-	snprintf(d, sizeof(d), "%s/cache/books", kapps_home);
+	snprintf(d, sizeof(d), "%s/cache/books", cs_home);
 	dd = opendir(d);
 	while (dd && (de = readdir(dd))) {
 		if (strncmp(de->d_name, "article-", 8)) continue;
@@ -256,9 +256,9 @@ int agent_article_cache(const char *app, const char *key, const char *title, con
 	for (const char *c = app; *c; c++) h = (h ^ (unsigned char)*c) * 1099511628211ULL;
 	h = (h ^ 0) * 1099511628211ULL;
 	for (const char *c = key && *key ? key : t; *c; c++) h = (h ^ (unsigned char)*c) * 1099511628211ULL;
-	snprintf(dir, dn, "%s/cache", kapps_home), mkdir(dir, 0755);
-	snprintf(dir, dn, "%s/cache/books", kapps_home), mkdir(dir, 0755);
-	snprintf(dir, dn, "%s/cache/books/article-%016llx", kapps_home, (unsigned long long)h), mkdir(dir, 0755);
+	snprintf(dir, dn, "%s/cache", cs_home), mkdir(dir, 0755);
+	snprintf(dir, dn, "%s/cache/books", cs_home), mkdir(dir, 0755);
+	snprintf(dir, dn, "%s/cache/books/article-%016llx", cs_home, (unsigned long long)h), mkdir(dir, 0755);
 	int w = 0;
 	for (const char *c = md; *c; c++) w += (c == md || c[-1] == ' ' || c[-1] == '\n') && *c != ' ' && *c != '\n';
 	if (words) *words = w;
@@ -275,7 +275,7 @@ int agent_article_cache(const char *app, const char *key, const char *title, con
 
 static void choose_sha(const char *sha) {
 	char dir[700], meta[800], b[4096], title[256] = "";
-	snprintf(dir, sizeof(dir), "%s/cache/books/%s", kapps_home, sha);
+	snprintf(dir, sizeof(dir), "%s/cache/books/%s", cs_home, sha);
 	snprintf(meta, sizeof(meta), "%s/meta", dir);
 	if (read_file(meta, b, sizeof(b)) > 0) {
 		char *t = strstr(b, "title=");
@@ -350,7 +350,7 @@ static void pick(int i) {
 	if (reader_cached(picks[i].path, sha)) { choose_sha(sha); return; }
 	snprintf(pending, sizeof(pending), "%s", picks[i].path);
 	char cache[1200], exe[700], ep[1400], ca[1300], cmd[3600];
-	snprintf(cache, sizeof(cache), "%s/cache/books", kapps_home);
+	snprintf(cache, sizeof(cache), "%s/cache/books", cs_home);
 	sh_quote(exe, sizeof(exe), self_exe);
 	sh_quote(ep, sizeof(ep), picks[i].path);
 	sh_quote(ca, sizeof(ca), cache);

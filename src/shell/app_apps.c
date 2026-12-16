@@ -24,7 +24,7 @@
 #include "json.h"
 #include "keyboard.h"
 #include "player_ui.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "settings.h"
 
 /* ---- Built-in tile icons: drawn on a 0–100 grid in G on the tile; INK is the tile background (holes, lines) ----- */
@@ -674,7 +674,7 @@ void icon_quizme(double cx, double cy, double s, int g) {
 	text_box(BOLD, s * 0.22, fx, fy, w, h, CENTRE, g, "?");
 }
 /* ---- Journal icons (Journal itself is Python; its tile and Dream catcher are drawn in C) ------------------------ */
-/* (rossini.h) Dream catcher (control center's quick note): a hoop with a star web strung across it and three hanging
+/* (cyberslate.h) Dream catcher (control center's quick note): a hoop with a star web strung across it and three hanging
  * feathered strands, S across */
 void icon_dreamcatcher(double cx, double cy, double s, int g) {
 	double r = s * 0.27, hy = cy - s * 0.17, t = s > 40 ? 2.6 : 2;
@@ -693,7 +693,7 @@ void icon_dreamcatcher(double cx, double cy, double s, int g) {
 	}
 }
 
-/* (rossini.h) Journal icon (non-tile / light-background variant): a brain at the top with sparkles and dust falling
+/* (cyberslate.h) Journal icon (non-tile / light-background variant): a brain at the top with sparkles and dust falling
  * onto a slate whose screen turns them into lines. Drawn on a 0–100 grid; G is the foreground, INK is the background. */
 static double js_, jx_, jy_;
 #define JX(v) (jx_ + (v) * js_)
@@ -760,7 +760,7 @@ static void icon_hotspot(double cx, double cy, double s, int g) {   /* a compass
 	disc(cx, cy, s * 0.035, g == WHITE ? BLACK : WHITE);
 }
 
-/* Full-bleed bitmap tile icons loaded from KAPPS_DIR/icons/ (e.g. socrates.png for Debate — David's The Death of
+/* Full-bleed bitmap tile icons loaded from CYBERSLATE_DIR/icons/ (e.g. socrates.png for Debate — David's The Death of
  * Socrates, CC0/Met, cut out onto tile black — academy.png for the Academy, aristotle.png for Logic — Raphael's Plato
  * and Aristotle from The School of Athens, PD — photos.png for Photos). Rendered full bleed and masked to the tile's
  * rounded corners; each icon_* wrapper draws a vector fallback if its PNG is missing. */
@@ -777,7 +777,7 @@ static void corner_mask(double kx, double ky, int sx, int sy, double r, int g) {
 	q[n++] = kx + sx, q[n++] = ky + sy;
 	polygon(q, n / 2, g);
 }
-/* Draw KAPPS_DIR/icons/FILE (cached in slot K) full bleed with the tile's rounded corners; returns 1 if drawn, 0 if
+/* Draw CYBERSLATE_DIR/icons/FILE (cached in slot K) full bleed with the tile's rounded corners; returns 1 if drawn, 0 if
  * missing. Reloads automatically if the file's mtime or tile pixel size changes. */
 static int tile_picture(int k, const char *file, double cx, double cy, double s, int g) {
 	static Gray pics[4];
@@ -789,7 +789,7 @@ static int tile_picture(int k, const char *file, double cx, double cy, double s,
 	double tile = s / 0.78, side = tile;
 	char p[600];
 	struct stat st;
-	snprintf(p, sizeof(p), "%s/icons/%s", kapps_dir, file);
+	snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
 	long mt = stat(p, &st) == 0 ? (long)st.st_mtime : 0;
 	if (tried_w != px(side) || tried_mt != mt) {
 		gray_free(&pic);
@@ -1036,7 +1036,7 @@ static void icon_ops_draw(const char *ops, double cx, double cy, double s, int g
 #undef PY
 	}
 }
-void rapp_icon(const RApp *a, double cx, double cy, double s, int g) {   /* (rossini.h) */
+void rapp_icon(const RApp *a, double cx, double cy, double s, int g) {   /* (cyberslate.h) */
 	if (a->icon) a->icon(cx, cy, s, g);
 	else if (a->icon_svg && svg_icon(a->icon_svg, cx, cy, s, g)) {}   /* (its icon.svg; one that can't be drawn: its initial) */
 	else if (a->icon_ops) icon_ops_draw(a->icon_ops, cx, cy, s, g);
@@ -1126,9 +1126,9 @@ static void unread_badge(double cx, double cy) {   /* Messages: White Noise's un
  * and Vibe code followed by all vibe-coded apps always starts on a new page regardless of leftover slots. If no
  * vibe-coded tiles are visible, no extra page is added. */
 #define PAGE_ROWS 5
-static int apps_page = -1;   /* (-1: not looked at yet: the first, or KAPPS_APPS_PAGE's, counted from 1: a picture of another) */
-static int page_size(void) {   /* (KAPPS_APPS_ROWS: the tests' small pages) */
-	const char *e = getenv("KAPPS_APPS_ROWS");
+static int apps_page = -1;   /* (-1: not looked at yet: the first, or CYBERSLATE_APPS_PAGE's, counted from 1: a picture of another) */
+static int page_size(void) {   /* (CYBERSLATE_APPS_ROWS: the tests' small pages) */
+	const char *e = getenv("CYBERSLATE_APPS_ROWS");
 	int r = e ? atoi(e) : 0;
 	return (r >= 1 && r <= PAGE_ROWS ? r : PAGE_ROWS) * COLS;
 }
@@ -1148,7 +1148,7 @@ static int apps_slots(int *slot) {   /* the pages; SLOT[row] (if asked): its pag
 static int apps_pages(void) { return apps_slots(NULL); }
 static void apps_page_fit(void) {   /* the page shown is one there is */
 	if (apps_page < 0) {
-		const char *e = getenv("KAPPS_APPS_PAGE");
+		const char *e = getenv("CYBERSLATE_APPS_PAGE");
 		apps_page = e ? atoi(e) - 1 : 0;
 	}
 	int n = apps_pages();
@@ -1215,7 +1215,7 @@ static void info_open(int i) {
 		char link[96];
 		const char *c = strchr(a->py_settings, ':');
 		snprintf(link, sizeof(link), "%.*s:!%s", c ? (int)(c - a->py_settings) : 0, a->py_settings, c ? c + 1 : "");
-		rossini_open(link);
+		cyberslate_open(link);
 		return;
 	}
 	info_app = i, push(&app_info_screen);
@@ -1232,7 +1232,7 @@ static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was 
 	if (a->py && a->making >= 0 && a->unmade && (e->type == EV_TAP || e->type == EV_HOLD)) {   /* (being written: how it goes) */
 		char link[96];
 		snprintf(link, sizeof(link), "vibecoder:build:%s", a->id);
-		rossini_open(link);
+		cyberslate_open(link);
 		return 1;
 	}
 	if (e->type == EV_HOLD) {   /* its page and settings */
@@ -1243,11 +1243,11 @@ static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was 
 	if (!strcmp(a->id, "kindle")) startup_open_kindle();   /* (exits to Amazon's UI, starting lab126_gui if stopped) */
 	else if (!strcmp(a->id, "utilities")) push(&settings_screen);
 	else if (!strcmp(a->id, "experiments")) push(&experiments_screen);
-	else rossini_open(a->id);
+	else cyberslate_open(a->id);
 	return 1;
 }
 
-/* The CYBERSLATE wordmark over Apps. Fonts live in KAPPS_DIR/fonts/cyber/ (.ttf, .otf; device-only personal-use demos
+/* The CYBERSLATE wordmark over Apps. Fonts live in CYBERSLATE_DIR/fonts/cyber/ (.ttf, .otf; device-only personal-use demos
  * unpacked by tools/cyber-fonts.sh), sorted by name. A double tap on the wordmark advances to the next font; the chosen
  * face persists in config/wordmark.conf ("font=NAME") across wakes, app switches, and restarts. Falls back to Audiowide
  * (text.c's CYBER), then Plex Mono Bold. Each face is scaled to fit and clipped to the bar. */
@@ -1258,7 +1258,7 @@ static int cy_cmp(const void *a, const void *b) { return strcmp((const char *)a,
 static void cy_scan(void) {
 	char p[700], conf[700], b[160] = "";
 	cy_n = 0;
-	snprintf(p, sizeof(p), "%s/fonts/cyber", kapps_dir);
+	snprintf(p, sizeof(p), "%s/fonts/cyber", cs_dir);
 	DIR *d = opendir(p);
 	struct dirent *e;
 	while (d && (e = readdir(d)) && cy_n < CY_MAX) {
@@ -1292,7 +1292,7 @@ static void cy_keep(void) {   /* the face shown, remembered */
 }
 static int cy_swap(int i) {   /* face I into CYBER: 0, or -1 (as it was) */
 	char p[800];
-	snprintf(p, sizeof(p), "%s/fonts/cyber/%s", kapps_dir, cy_name[i]);
+	snprintf(p, sizeof(p), "%s/fonts/cyber/%s", cs_dir, cy_name[i]);
 	return font_swap(CYBER, p);
 }
 static void cy_step(void) {   /* the next font in CYBER (one that won't load is skipped) */
@@ -1447,7 +1447,7 @@ static void apps_enter(void) {
 static void apps_leave(void) { apps_depth = 0; }
 static void apps_resume(void) {   /* an app (or a page) opened from here closed */
 	apps_refresh();
-	rossini_app_closed();
+	cyberslate_app_closed();
 	wn_unread = wn_unread_count();
 	srow_resume();
 }
@@ -1478,7 +1478,7 @@ static void apps_tick(void) {
 	time_t now = time(NULL);
 	struct tm tm;
 	localtime_r(&now, &tm);
-	if (tm.tm_hour * 60 + tm.tm_min == ck_shown || top() != &apps_screen || !rossini_awake() || redraw_pending()) return;
+	if (tm.tm_hour * 60 + tm.tm_min == ck_shown || top() != &apps_screen || !cyberslate_awake() || redraw_pending()) return;
 	Rect r = ck_rect();
 	fill_rect(MARGIN - 4, 8, ck_w() + 8, HEADER_H - 16, WHITE);
 	clock_draw();
@@ -1514,7 +1514,7 @@ static void util_event(const Ev *e) {
 }
 static void util_enter(void) { util_page = 0, folder = 1; }
 static void exp_enter(void) { util_page = 0, folder = 2; }
-static void util_resume(void) { rossini_app_closed(); }
+static void util_resume(void) { cyberslate_app_closed(); }
 Screen settings_screen = {.name = "utilities", .enter = util_enter, .draw = util_draw, .event = util_event, .resume = util_resume, .moves = 1};
 /* Experiments folder: experimental apps (app.json "util": 2), sharing util_draw/util_event */
 Screen experiments_screen = {.name = "experiments", .enter = exp_enter, .draw = util_draw, .event = util_event, .resume = util_resume, .moves = 1};
@@ -1537,7 +1537,7 @@ static void info_enter(void) {
 	if (info_py(&APPS_[info_app])) pyapp_settings_want(info_py(&APPS_[info_app]));
 }
 /* the page's top row: the tile, the name and its line, a small Open (hot HOT_OPEN_) at the right; a rule under it.
- * (rossini.h: a Python app that draws its own page asks for it by id, slate's d.app_head) */
+ * (cyberslate.h: a Python app that draws its own page asks for it by id, slate's d.app_head) */
 static void page_head(int i, int hot_open) {
 	const RApp *a = &APPS_[i];
 	double y = HEADER_H + 24, bw = 150;
@@ -1679,13 +1679,13 @@ static void info_event(const Ev *e) {
 	}
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) { pop(); return; }
-	if (e->hot == HOT_OPEN) { pop(); rossini_open(a->id); return; }
+	if (e->hot == HOT_OPEN) { pop(); cyberslate_open(a->id); return; }
 	if (e->hot == HOT_ARCHIVE && a->vibe) { push(&archive_card); return; }
 	if (e->hot == HOT_CHANGE && a->vibe) {   /* open Vibe code to modify this app ("vibecoder:change:ID") */
 		char link[96];
 		snprintf(link, sizeof(link), "vibecoder:change:%s", a->id);
 		pop();
-		rossini_open(link);
+		cyberslate_open(link);
 		return;
 	}
 	if (a->py && e->hot >= HOT_PYSW && e->hot < HOT_PYSW + 8) { pyapp_switch_flip(a->id, e->hot - HOT_PYSW); redraw(RD_FAST); return; }

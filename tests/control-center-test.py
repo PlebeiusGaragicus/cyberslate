@@ -9,7 +9,7 @@ Verifies:
      volume + and ANC pills answer at their expected lower positions, and tapping Now Playing opens its app.
   4. Dynamic shrink while open: dropping Bluetooth shrinks the panel cleanly without leaving old row pixels behind.
 
-Usage: python3 -I tests/control-center-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/control-center-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -61,7 +61,7 @@ s.close()
 hs_file = os.path.join(tmp, "hs.txt")
 open(hs_file, "w").write("64 71 1 6 2 0\n")
 poll2 = make_poll(2, "BLUEBABY")
-s = Slate("apps", host=host, env={"BT_POLL": f"sh {poll2}", "SHOT_BT": "2", "KAPPS_HEADSET": "@" + hs_file}, wait=2.0)
+s = Slate("apps", host=host, env={"BT_POLL": f"sh {poll2}", "SHOT_BT": "2", "CYBERSLATE_HEADSET": "@" + hs_file}, wait=2.0)
 open(os.path.join(s.home, "config", "lastplay"), "w").write(LASTPLAY)
 s.tap(700, 44, wait=1.0)
 # Tap Transparency pill (middle pill in ANC row at bottom, around x=450, y=720)
@@ -81,7 +81,7 @@ s.close()
 
 # 4. Dynamic shrink while open: open with BT connected + ANC, then drop BT -> panel shrinks cleanly
 open(hs_file, "w").write("64 71 1 6 2 0\n")
-s = Slate("apps", host=host, env={"BT_POLL": f"sh {poll2}", "SHOT_BT": "2", "KAPPS_HEADSET": "@" + hs_file}, wait=2.0)
+s = Slate("apps", host=host, env={"BT_POLL": f"sh {poll2}", "SHOT_BT": "2", "CYBERSLATE_HEADSET": "@" + hs_file}, wait=2.0)
 open(os.path.join(s.home, "config", "lastplay"), "w").write(LASTPLAY)
 s.tap(700, 44, wait=1.0)
 open(hs_file, "w").write("-1 -1 0 0 -1 0\n")

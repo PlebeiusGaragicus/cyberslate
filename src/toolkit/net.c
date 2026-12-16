@@ -163,7 +163,7 @@ static void ca_cache_write(const char *cp, const struct stat *bs) {
 
 int net_ca_load(void) {
 	if (ntas) return 0;
-	const char *path = getenv("KAPPS_CA_FILE");
+	const char *path = getenv("CYBERSLATE_CA_FILE");
 	if (!path) path = "/etc/ssl/certs/ca-certificates.crt";
 	struct stat bs;
 	char cp[420] = "";
@@ -406,7 +406,7 @@ Conn *ws_open(const char *url, int timeout_ms, char *err, size_t errn) {
 	k64[o] = 0;
 	char req[1024];
 	int rl = snprintf(req, sizeof(req),
-			  "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: kapps (Kindle)\r\nUpgrade: websocket\r\n"
+			  "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: CyberSlate (Kindle)\r\nUpgrade: websocket\r\n"
 			  "Connection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n",
 			  path, host, k64);
 	char resp[2048];
@@ -562,10 +562,10 @@ Http *http_open(const char *method, const char *url, const char *headers, const 
 	int typed = 0;
 	for (const char *l = h; *l && !typed; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : "") typed = !strncasecmp(l, "Content-Type:", 13);
 	int rl = body ? snprintf(req, sizeof(req),
-				 "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: kapps (Kindle)\r\n%s"
+				 "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: CyberSlate (Kindle)\r\n%s"
 				 "Content-Length: %zu\r\nConnection: close\r\n%s\r\n",
 				 method, path, host, typed ? "" : "Content-Type: application/json\r\n", n, h)
-		      : snprintf(req, sizeof(req), "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: kapps (Kindle)\r\nConnection: close\r\n%s\r\n",
+		      : snprintf(req, sizeof(req), "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: CyberSlate (Kindle)\r\nConnection: close\r\n%s\r\n",
 				 method, path, host, h);
 	if (rl >= (int)sizeof(req)) { snprintf(err, errn, "headers too long"); close(c->fd), free(c); return NULL; }
 	if (wr(c, req, rl) < 0 || (body && n && wr(c, body, n) < 0) || read_headers(c, resp, sizeof(resp)) < 0) {

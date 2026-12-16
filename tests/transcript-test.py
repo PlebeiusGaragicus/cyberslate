@@ -9,13 +9,13 @@ tests/fake_llm.py:
   ("[0:12]") a link: a tap plays the episode from there (Podcasts opened); the player's AI again: the card (Ask the
   Agent · Read the transcript); the transcript read along: a sentence tapped plays from there, the transcript staying in
   front (the sentence playing underlined), ⏯ in its top bar.
-Usage: python3 -I tests/transcript-test.py [BUILD_DIR/rossini-host] [SHOT_DIR]
+Usage: python3 -I tests/transcript-test.py [BUILD_DIR/cyberslate-host] [SHOT_DIR]
 """
 import glob, http.server, json, os, re, shutil, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake_llm
 from drive import Slate, ROOT
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 ok = []
 def check(n, g, why=""): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g or not why else "   " + str(why)[:700]))
@@ -94,7 +94,7 @@ srv = fake_llm.start()
 a, b = srv.env_lines()
 open(f"{sec}/llm.env", "w").write(a); open(f"{sec}/claude.env", "w").write(b)
 open(f"{sec}/voice.env", "w").write(f"API_KEY=test-key\nTRANSCRIBE_URL=http://127.0.0.1:{studio.server_port}/v1/audio/transcriptions\n")
-s = Slate("podcasts", host=host, seed=seed, env=dict(ROSSINI_SECRETS=sec, KAPPS_FAKE_IP="10.0.0.5"), wait=2.5)
+s = Slate("podcasts", host=host, seed=seed, env=dict(CYBERSLATE_SECRETS=sec, CYBERSLATE_FAKE_IP="10.0.0.5"), wait=2.5)
 def shot(n):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{n}.png")
 def listen_dir():
@@ -164,7 +164,7 @@ shot("tr-7c-paused")
 s.close()
 
 # The Agent's picker: Listening, a recording added to a new chat, transcribed there.
-s = Slate("chat", host=host, seed=seed, env=dict(ROSSINI_SECRETS=sec, KAPPS_FAKE_IP="10.0.0.5"), wait=2.5)
+s = Slate("chat", host=host, seed=seed, env=dict(CYBERSLATE_SECRETS=sec, CYBERSLATE_FAKE_IP="10.0.0.5"), wait=2.5)
 s.tap(555, 330, 1.2)                      # New chat › (Row 2 Right)
 s.tap(379, 873, 1.5)                      # Tap here to add content
 s.tap(640, 134, 1.5)                      # Listening

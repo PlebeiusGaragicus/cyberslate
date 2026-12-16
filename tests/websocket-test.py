@@ -8,7 +8,7 @@ on the Mac against a small WebSocket server this test runs (a nostr relay's shap
   4. two connections at once;
   5. the server closes: on_close, once, with why;
   6. a URL that isn't ws:// or wss://: closed at once, said why.
-Usage: python3 -I tests/websocket-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/websocket-test.py [BUILD_DIR/cyberslate-host]
 """
 import base64, hashlib, json, os, shutil, socket, struct, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -100,7 +100,7 @@ def _go(self):
     a.websocket("http://127.0.0.1:{PORT}/", None, lambda why: _rec(ev="closed", c=3, why=why))
 Decks.enter = _go
 ''')
-s = Slate("quizme", host=host, env={"KAPPS_DIR": KD}, wait=2.5)
+s = Slate("quizme", host=host, env={"CYBERSLATE_DIR": KD}, wait=2.5)
 res = []
 for _ in range(60):
     try: res = [json.loads(l) for l in open(f"{s.home}/quizme/ws-results.jsonl")]

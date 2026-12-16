@@ -2,8 +2,8 @@
  * editor.h — the text editor (keyboard, autocorrect, swipe, selection) in an
  * area of a screen: Notes full-screen, BookChat's message box. One at a time.
  */
-#ifndef KAPPS_EDITOR_H
-#define KAPPS_EDITOR_H
+#ifndef CYBERSLATE_EDITOR_H
+#define CYBERSLATE_EDITOR_H
 #include "ui.h"
 
 #define ED_CAP (64 * 1024)   /* bytes of text it edits */

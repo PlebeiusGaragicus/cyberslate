@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include "cfg.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "settings.h"
 
 const char *voice_mic_cmd, *voice_play_cmd, *tone_cmd;
@@ -41,7 +41,7 @@ int voice_settings_tap(const Ev *e) {
 	char p[700], cmd[800];
 	cfg_path(p, sizeof(p), "btstack.conf");
 	if (cfg_seti(p, "on", on)) logm("voice: can't write %s", p);
-	snprintf(cmd, sizeof(cmd), "sh '%s/btstack.sh' %s", kapps_dir, on ? "start" : "stop");
+	snprintf(cmd, sizeof(cmd), "sh '%s/btstack.sh' %s", cs_dir, on ? "start" : "stop");
 	logm("voice: headset mic %s", on ? "on" : "off");
 	spawn(cmd, stack_done, NULL);
 	redraw(RD_FAST);

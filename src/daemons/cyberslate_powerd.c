@@ -1,5 +1,5 @@
 /*
- * rossini_powerd.c — Standalone pure-Linux power daemon for the Kindle Basic 2024 (Phase 2.2).
+ * cyberslate_powerd.c — Standalone pure-Linux power daemon for the Kindle Basic 2024 (Phase 2.2).
  *
  * Replaces Amazon's powerd + lipc power calls when running CyberSlate without Amazon userland:
  *   - Frontlight control via /dev/frontlight ioctls (FL_IOCTL_SET_INTENSITY / GET_INTENSITY / GET_RANGE_MAX,
@@ -16,10 +16,10 @@
  *   - A battery watch: every suspend on the battery arms the RTC (6 h, 2 h at 20% or less, 30 min at 10% or less;
  *     sooner if a client asked) so the critical-battery check also runs in a long sleep. Such a wake tells nobody,
  *     lights nothing and suspends again once the gauge has been read twice.
- *   - Line-oriented UNIX control & event socket (/var/run/rossini-powerd.sock).
+ *   - Line-oriented UNIX control & event socket (/var/run/cyberslate/powerd.sock).
  *
- * Built as a zero-dependency static musl ARM binary (bin/rossini-powerd) and as a macOS host binary
- * (rossini-powerd-host) for automated testing against mock sysfs/evdev/uevent fixtures.
+ * Built as a zero-dependency static musl ARM binary (bin/cyberslate-powerd) and as a macOS host binary
+ * (cyberslate-powerd-host) for automated testing against mock sysfs/evdev/uevent fixtures.
  */
 #include <ctype.h>
 #include <dirent.h>
@@ -392,7 +392,7 @@ static void fl_init(void) {
 	g_fl_level = 0;
 
 	/* Prefer explicit sysfs override when provided (tests); else try /dev/frontlight ioctl on Linux */
-	const char *sysfs_env = getenv("ROSSINI_POWERD_FL_SYSFS");
+	const char *sysfs_env = getenv("CYBERSLATE_POWERD_FL_SYSFS");
 	if (sysfs_env && *sysfs_env) {
 		snprintf(cfg_fl_sysfs, sizeof(cfg_fl_sysfs), "%s", sysfs_env);
 	} else {
@@ -419,7 +419,7 @@ static void fl_init(void) {
 		if (read_int(cfg_fl_sysfs, &cur) == 0 && cur >= 0) g_fl_raw = cur;
 		g_fl_level = fl_raw_to_level(g_fl_raw);
 	}
-	const char *init_env = getenv("ROSSINI_POWERD_INIT_LIGHT");
+	const char *init_env = getenv("CYBERSLATE_POWERD_INIT_LIGHT");
 	if (init_env && *init_env && g_fl_raw == 0) {
 		int lv = atoi(init_env);
 		if (lv > 0 && lv <= FL_MAX_LEVEL) {
@@ -517,7 +517,7 @@ static void enter_sleep(const char *reason) {
 	     reason, g_fl_saved, cfg_suspend_delay_ms, suspend_holds_count());
 	broadcast("sleep %s", reason);
 	if (cfg_sleep_hook[0]) {
-		int sync_hook = env_int("ROSSINI_POWERD_SLEEP_HOOK_SYNC", 0);
+		int sync_hook = env_int("CYBERSLATE_POWERD_SLEEP_HOOK_SYNC", 0);
 		run_hook(cfg_sleep_hook, sync_hook);
 	}
 }
@@ -680,7 +680,7 @@ static void do_suspend(void) {
 		return;
 	}
 
-	if (env_int("ROSSINI_POWERD_STAY_SS_ON_RESUME", 0)) {
+	if (env_int("CYBERSLATE_POWERD_STAY_SS_ON_RESUME", 0)) {
 		g_state = ST_SCREENSAVER;
 		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
 		return;
@@ -1074,7 +1074,15 @@ static void discover_pwrkey(void) {
 }
 #endif
 
+static void ensure_parent_dir(const char *path) {
+	char d[256];
+	snprintf(d, sizeof(d), "%s", path);
+	char *s = strrchr(d, '/');
+	if (s && s != d) { *s = 0; mkdir(d, 0755); }
+}
+
 static int open_server_sock(const char *path) {
+	ensure_parent_dir(path);
 	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (fd < 0) return -1;
 	struct sockaddr_un sa;
@@ -1091,41 +1099,41 @@ static int open_server_sock(const char *path) {
 }
 
 static void load_config(void) {
-	snprintf(cfg_sock, sizeof(cfg_sock), "%s", env_or("ROSSINI_POWERD_SOCK", "/var/run/rossini-powerd.sock"));
-	snprintf(cfg_pwrkey, sizeof(cfg_pwrkey), "%s", env_or("ROSSINI_POWERD_PWRKEY", ""));
-	snprintf(cfg_fl_dev, sizeof(cfg_fl_dev), "%s", env_or("ROSSINI_POWERD_FL_DEV", "/dev/frontlight"));
-	snprintf(cfg_fl_sysfs, sizeof(cfg_fl_sysfs), "%s", env_or("ROSSINI_POWERD_FL_SYSFS", ""));
-	snprintf(cfg_bat_dir, sizeof(cfg_bat_dir), "%s", env_or("ROSSINI_POWERD_BAT_DIR", "/sys/class/power_supply/bd71827_bat"));
-	snprintf(cfg_ac_online, sizeof(cfg_ac_online), "%s", env_or("ROSSINI_POWERD_AC_ONLINE", "/sys/class/power_supply/bd71827_ac/online"));
+	snprintf(cfg_sock, sizeof(cfg_sock), "%s", env_or("CYBERSLATE_POWERD_SOCK", "/var/run/cyberslate/powerd.sock"));
+	snprintf(cfg_pwrkey, sizeof(cfg_pwrkey), "%s", env_or("CYBERSLATE_POWERD_PWRKEY", ""));
+	snprintf(cfg_fl_dev, sizeof(cfg_fl_dev), "%s", env_or("CYBERSLATE_POWERD_FL_DEV", "/dev/frontlight"));
+	snprintf(cfg_fl_sysfs, sizeof(cfg_fl_sysfs), "%s", env_or("CYBERSLATE_POWERD_FL_SYSFS", ""));
+	snprintf(cfg_bat_dir, sizeof(cfg_bat_dir), "%s", env_or("CYBERSLATE_POWERD_BAT_DIR", "/sys/class/power_supply/bd71827_bat"));
+	snprintf(cfg_ac_online, sizeof(cfg_ac_online), "%s", env_or("CYBERSLATE_POWERD_AC_ONLINE", "/sys/class/power_supply/bd71827_ac/online"));
 	snprintf(cfg_hall_file, sizeof(cfg_hall_file), "%s",
-	         env_or("ROSSINI_POWERD_HALL_FILE", "/sys/devices/platform/10019000.i2c/i2c-1/1-004b/bd71828-lid.6.auto/hall_detect"));
-	snprintf(cfg_uevent_pipe, sizeof(cfg_uevent_pipe), "%s", env_or("ROSSINI_POWERD_UEVENT_PIPE", ""));
-	snprintf(cfg_rtc_dir, sizeof(cfg_rtc_dir), "%s", env_or("ROSSINI_POWERD_RTC_DIR", "/sys/class/rtc/rtc0"));
-	snprintf(cfg_power_state, sizeof(cfg_power_state), "%s", env_or("ROSSINI_POWERD_POWER_STATE", "/sys/power/state"));
-	snprintf(cfg_sleep_hook, sizeof(cfg_sleep_hook), "%s", env_or("ROSSINI_POWERD_SLEEP_HOOK", ""));
-	snprintf(cfg_crit_hook, sizeof(cfg_crit_hook), "%s", env_or("ROSSINI_POWERD_CRIT_HOOK", ""));
-	snprintf(cfg_poweroff_cmd, sizeof(cfg_poweroff_cmd), "%s", env_or("ROSSINI_POWERD_POWEROFF_CMD", "/sbin/poweroff"));
-	snprintf(cfg_cover_conf, sizeof(cfg_cover_conf), "%s", env_or("ROSSINI_POWERD_COVER_CONF", "/mnt/us/rossini/config/startup.conf"));
+	         env_or("CYBERSLATE_POWERD_HALL_FILE", "/sys/devices/platform/10019000.i2c/i2c-1/1-004b/bd71828-lid.6.auto/hall_detect"));
+	snprintf(cfg_uevent_pipe, sizeof(cfg_uevent_pipe), "%s", env_or("CYBERSLATE_POWERD_UEVENT_PIPE", ""));
+	snprintf(cfg_rtc_dir, sizeof(cfg_rtc_dir), "%s", env_or("CYBERSLATE_POWERD_RTC_DIR", "/sys/class/rtc/rtc0"));
+	snprintf(cfg_power_state, sizeof(cfg_power_state), "%s", env_or("CYBERSLATE_POWERD_POWER_STATE", "/sys/power/state"));
+	snprintf(cfg_sleep_hook, sizeof(cfg_sleep_hook), "%s", env_or("CYBERSLATE_POWERD_SLEEP_HOOK", ""));
+	snprintf(cfg_crit_hook, sizeof(cfg_crit_hook), "%s", env_or("CYBERSLATE_POWERD_CRIT_HOOK", ""));
+	snprintf(cfg_poweroff_cmd, sizeof(cfg_poweroff_cmd), "%s", env_or("CYBERSLATE_POWERD_POWEROFF_CMD", "/sbin/poweroff"));
+	snprintf(cfg_cover_conf, sizeof(cfg_cover_conf), "%s", env_or("CYBERSLATE_POWERD_COVER_CONF", "/mnt/us/cyberslate/config/startup.conf"));
 
-	cfg_poll_ms = env_int("ROSSINI_POWERD_POLL_MS", 5000);
+	cfg_poll_ms = env_int("CYBERSLATE_POWERD_POLL_MS", 5000);
 	if (cfg_poll_ms < 50) cfg_poll_ms = 50;
-	cfg_hold_ms = env_int("ROSSINI_POWERD_HOLD_MS", 3000);
+	cfg_hold_ms = env_int("CYBERSLATE_POWERD_HOLD_MS", 3000);
 	if (cfg_hold_ms < 50) cfg_hold_ms = 50;
-	cfg_suspend_delay_ms = env_int("ROSSINI_POWERD_SUSPEND_DELAY_MS", 10000);
+	cfg_suspend_delay_ms = env_int("CYBERSLATE_POWERD_SUSPEND_DELAY_MS", 10000);
 	if (cfg_suspend_delay_ms < 50) cfg_suspend_delay_ms = 50;
-	cfg_rts_grace_ms = env_int("ROSSINI_POWERD_RTS_GRACE_MS", 4000);
+	cfg_rts_grace_ms = env_int("CYBERSLATE_POWERD_RTS_GRACE_MS", 4000);
 	if (cfg_rts_grace_ms < 20) cfg_rts_grace_ms = 20;
-	cfg_ebusy_retry_ms = env_int("ROSSINI_POWERD_EBUSY_RETRY_MS", 2000);
+	cfg_ebusy_retry_ms = env_int("CYBERSLATE_POWERD_EBUSY_RETRY_MS", 2000);
 	if (cfg_ebusy_retry_ms < 50) cfg_ebusy_retry_ms = 50;
-	cfg_crit_pct = env_int("ROSSINI_POWERD_CRIT_PCT", 2);
-	cfg_crit_uv = env_int("ROSSINI_POWERD_CRIT_UV", 3460000);
-	cfg_no_netlink = env_int("ROSSINI_POWERD_NO_NETLINK", 0);
-	cfg_batt_watch_s = env_int("ROSSINI_POWERD_BATT_WATCH_S", -1);
-	cfg_wake_press_ms = env_int("ROSSINI_POWERD_WAKE_PRESS_MS", 1000);
+	cfg_crit_pct = env_int("CYBERSLATE_POWERD_CRIT_PCT", 2);
+	cfg_crit_uv = env_int("CYBERSLATE_POWERD_CRIT_UV", 3460000);
+	cfg_no_netlink = env_int("CYBERSLATE_POWERD_NO_NETLINK", 0);
+	cfg_batt_watch_s = env_int("CYBERSLATE_POWERD_BATT_WATCH_S", -1);
+	cfg_wake_press_ms = env_int("CYBERSLATE_POWERD_WAKE_PRESS_MS", 1000);
 }
 
 static int run_client_cmd(int argc, char **argv) {
-	const char *sock = env_or("ROSSINI_POWERD_SOCK", "/var/run/rossini-powerd.sock");
+	const char *sock = env_or("CYBERSLATE_POWERD_SOCK", "/var/run/cyberslate/powerd.sock");
 	char cmd[256] = "";
 	size_t off = 0;
 	for (int i = 0; i < argc && off + 2 < sizeof(cmd); i++)
@@ -1174,7 +1182,7 @@ static int run_client_cmd(int argc, char **argv) {
 
 int main(int argc, char **argv) {
 	if (argc > 1 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help"))) {
-		printf("usage: rossini-powerd [--cmd CMD [ARGS...]]   (configure via ROSSINI_POWERD_* env vars)\n");
+		printf("usage: cyberslate-powerd [--cmd CMD [ARGS...]]   (configure via CYBERSLATE_POWERD_* env vars)\n");
 		return 0;
 	}
 	if (argc > 2 && !strcmp(argv[1], "--cmd")) return run_client_cmd(argc - 2, argv + 2);

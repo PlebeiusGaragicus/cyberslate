@@ -139,7 +139,7 @@ def markdown(b: Brief, head: str = "") -> str:
 
 
 def chat_question(words: str, label: str) -> str:
-    """The Agent's chat's first message for a memo: the voice-memo skill (rossini/skills/voice-memo.md) and its words."""
+    """The Agent's chat's first message for a memo: the voice-memo skill (cyberslate/skills/voice-memo.md) and its words."""
     return "/voice-memo Recorded %s.\n\n%s" % (label, words.strip())
 
 

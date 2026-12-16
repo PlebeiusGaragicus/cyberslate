@@ -31,7 +31,7 @@ REPORT_BODY = ('<?xml version="1.0" encoding="utf-8"?>\n'
                '<D:prop><D:getetag/><C:calendar-data/></D:prop>\n'
                '<C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VTODO"/></C:comp-filter></C:filter>\n'
                '</C:calendar-query>\n')
-PRODID = "-//rossini//todo//EN"
+PRODID = "-//cyberslate//todo//EN"
 
 
 # ---- iCalendar text -------------------------------------------------------------------------------------------------

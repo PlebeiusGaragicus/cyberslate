@@ -3,11 +3,11 @@
 tools/vibe-try.py — run the Vibe code app on the Mac against real models, keeping each run's generated app, turns,
 tokens, and timing.
 
-    python3 -I tools/vibe-try.py OUT_DIR MODEL NAME "what it should do" ["its icon"] [--host BUILD_DIR/rossini-host] [--shots N]
+    python3 -I tools/vibe-try.py OUT_DIR MODEL NAME "what it should do" ["its icon"] [--host BUILD_DIR/cyberslate-host] [--shots N]
                                  [--effort auto|none|low|medium|high]     (the Vibe code app's setting Thinking; auto)
 
 The Mac build's Vibe code app is driven by taps as a user would (New app, the name, the description, Build), in a
-home and a KAPPS_DIR of its own (a copy of rossini/vibe: nothing is written into the repo). Each of the agent's
+home and a CYBERSLATE_DIR of its own (a copy of cyberslate/vibe: nothing is written into the repo). Each of the agent's
 requests is sent by the Kindle with its own keys (tools/llm-via-kindle.sh over SSH: the keys never leave it; what its web tools fetch, the Mac
 fetches itself, and a web search has no key here: Wikipedia and the picture catalogues), to MODEL
 (an id of the Kindle's cache/models.txt: "default" is the endpoint's, "claude-opus-5-5" …). Kept in OUT_DIR:
@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from drive import Slate, ROOT
 
 a = sys.argv[1:]
-host, shots = f"{ROOT}/.build/rossini/rossini-host", 3
+host, shots = f"{ROOT}/.build/cyberslate/cyberslate-host", 3
 if "--host" in a: i = a.index("--host"); host = a[i + 1]; del a[i:i + 2]
 if "--shots" in a: i = a.index("--shots"); shots = int(a[i + 1]); del a[i:i + 2]
 effort = "auto"
@@ -45,7 +45,7 @@ for d in ("fonts", "dict", "skills", "icons", "py", "pyapps", "examples"):
     if os.path.exists(p): os.symlink(p, f"{KD}/{d}")
 shutil.copytree(f"{ROOT}/vibe", f"{KD}/vibe", ignore=shutil.ignore_patterns("__pycache__", "cache"))
 shutil.copytree(f"{ROOT}/tools/shots-seed", seed)
-r = subprocess.run([f"{ROOT}/tools/kssh", kindle, "cat /mnt/us/rossini/cache/models.txt"], capture_output=True, text=True, timeout=40)
+r = subprocess.run([f"{ROOT}/tools/kssh", kindle, "cat /mnt/us/cyberslate/cache/models.txt"], capture_output=True, text=True, timeout=40)
 if r.returncode or model not in [l.split("\t")[0] for l in r.stdout.splitlines()]: sys.exit(f"vibe-try: {kindle} lists no model {model!r}:\n{r.stdout}{r.stderr}")
 os.makedirs(f"{seed}/cache", exist_ok=True)
 open(f"{seed}/cache/models.txt", "w").write(r.stdout)
@@ -54,8 +54,8 @@ open(f"{seed}/vibecoder/.pyapp", "w").close()
 open(f"{seed}/vibecoder/settings.conf", "w").write(f"model={model}\neffort={effort}\n")
 
 CA = next((p for p in ("/etc/ssl/cert.pem", "/opt/homebrew/etc/ca-certificates/cert.pem") if os.path.exists(p)), "")   # (the Mac's certificates, for the agent's own web tools)
-s = Slate("vibecoder", host=host, seed=seed, wait=2.5, env={"KAPPS_DIR": KD, "ROSSINI_LLM_STREAM_CMD": f"{ROOT}/tools/llm-via-kindle.sh", "VIBE_HOST": kindle, "VIBE_WIFI_WAIT": "0",
-                                                           **({"KAPPS_CA_FILE": CA} if CA and "KAPPS_CA_FILE" not in os.environ else {})})
+s = Slate("vibecoder", host=host, seed=seed, wait=2.5, env={"CYBERSLATE_DIR": KD, "CYBERSLATE_LLM_STREAM_CMD": f"{ROOT}/tools/llm-via-kindle.sh", "VIBE_HOST": kindle, "VIBE_WIFI_WAIT": "0",
+                                                           **({"CYBERSLATE_CA_FILE": CA} if CA and "CYBERSLATE_CA_FILE" not in os.environ else {})})
 os.makedirs(out, exist_ok=True)
 t0 = time.time()
 try:
@@ -89,7 +89,7 @@ try:
     if os.path.isdir(f"{KD}/vibe/{app_id}"): shutil.copytree(f"{KD}/vibe/{app_id}", f"{out}/app", ignore=shutil.ignore_patterns("__pycache__", ".*"))
     made = os.path.isfile(f"{KD}/vibe/{app_id}/main.py")
     env = dict(s.env)
-    env.pop("KAPPS_INPUT", None)
+    env.pop("CYBERSLATE_INPUT", None)
     subprocess.run([host, "shot", "apps", f"{out}/apps.png"], env=env, capture_output=True, timeout=60)
     for k in range(1, shots + 1) if made else []:
         subprocess.run([host, "shot", app_id, f"{out}/open-{k}.png"], env=env, capture_output=True, timeout=60)

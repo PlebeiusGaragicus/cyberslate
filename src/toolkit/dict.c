@@ -1,7 +1,7 @@
 /*
  * dict.c — the keyboard's dictionary (see dict.h).
  *
- * rossini/dict/en.txt ("word<TAB>frequency", tools/make-dict.py) is read once
+ * cyberslate/dict/en.txt ("word<TAB>frequency", tools/make-dict.py) is read once
  * into memory (~71,000 words, ~3 MB) and sorted by its key: the word's letters
  * in lower case, without apostrophes ("don't" → "dont").
  *
@@ -101,20 +101,20 @@ static void load_file(const char *p, unsigned fixed) {
 	}
 	fclose(f);
 }
-static void user_path(char *p, size_t n) { snprintf(p, n, "%s/dict/user.txt", kapps_home); }
+static void user_path(char *p, size_t n) { snprintf(p, n, "%s/dict/user.txt", cs_home); }
 
 /* ---- cached dictionary on storage ---------------------------------------------------------------------------
- * KAPPS_HOME/cache/dict.bin stores the sorted entries and strings along with the size and mtime of en.txt and
+ * CYBERSLATE_HOME/cache/dict.bin stores the sorted entries and strings along with the size and mtime of en.txt and
  * user.txt; subsequent loads mmap it directly (saving ~1 s of parsing and sorting on the Kindle Basic 2024) unless a
  * source list changed (a learned word rebuilds the cache once). */
 #define CACHE_MAGIC "kdict-1"
 typedef struct { char magic[8]; uint32_t n, pool; int64_t en_size, en_time, user_size, user_time; double lnmax; } CacheHead;
 typedef struct { uint32_t w, k, freq, klen; } CacheRec;   /* offsets into the strings */
-static void cache_path(char *p, size_t n) { snprintf(p, n, "%s/cache/dict.bin", kapps_home); }
+static void cache_path(char *p, size_t n) { snprintf(p, n, "%s/cache/dict.bin", cs_home); }
 static void lists_stamp(CacheHead *h) {
 	char p[512];
 	struct stat st;
-	snprintf(p, sizeof(p), "%s/dict/en.txt", kapps_dir);
+	snprintf(p, sizeof(p), "%s/dict/en.txt", cs_dir);
 	h->en_size = stat(p, &st) == 0 ? (int64_t)st.st_size : -1, h->en_time = h->en_size >= 0 ? (int64_t)st.st_mtime : 0;
 	user_path(p, sizeof(p));
 	h->user_size = stat(p, &st) == 0 ? (int64_t)st.st_size : -1, h->user_time = h->user_size >= 0 ? (int64_t)st.st_mtime : 0;
@@ -147,7 +147,7 @@ static int cache_load(void) {
 }
 static void cache_save(void) {
 	char p[512], tmp[530];
-	snprintf(p, sizeof(p), "%s/cache", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache", cs_home);
 	mkdir(p, 0755);
 	cache_path(p, sizeof(p));
 	snprintf(tmp, sizeof(tmp), "%s.tmp", p);
@@ -185,11 +185,11 @@ static void load_now(void) {
 		return;
 	}
 	char p[512];
-	snprintf(p, sizeof(p), "%s/dict/en.txt", kapps_dir);
+	snprintf(p, sizeof(p), "%s/dict/en.txt", cs_dir);
 	load_file(p, 0);
 	user_path(p, sizeof(p));
 	load_file(p, USER_FREQ);
-	if (!nents) { logm("dict: no word list at %s/dict/en.txt", kapps_dir); return; }
+	if (!nents) { logm("dict: no word list at %s/dict/en.txt", cs_dir); return; }
 	qsort(ents, nents, sizeof(Entry), cmp_ent);
 	unsigned mx = 1;
 	for (int i = 0; i < nents; i++)
@@ -497,7 +497,7 @@ void dict_learn(const char *word) {
 	if (rest_lower) w[0] = (char)tolower((unsigned char)w[0]);
 	if (!w[0] || strlen(word) >= DICT_WORD || dict_lookup(w)) return;
 	char p[512];
-	snprintf(p, sizeof(p), "%s/dict", kapps_home);
+	snprintf(p, sizeof(p), "%s/dict", cs_home);
 	mkdir(p, 0755);
 	user_path(p, sizeof(p));
 	FILE *f = fopen(p, "a");
@@ -509,8 +509,8 @@ void dict_learn(const char *word) {
 
 /* ---- rossini dict-bench [RING]: timings without a screen (over SSH) ---------------------------------------- */
 int dict_bench_main(int argc, char **argv) {
-	kapps_dir = env_or("KAPPS_DIR", "/mnt/us/kapps");
-	kapps_home = env_or("KAPPS_HOME", "/mnt/us/kapps");
+	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
+	cs_home = env_or("CYBERSLATE_HOME", "/mnt/us/cyberslate");
 	double t0 = now_ms();
 	if (!dict_load()) return 1;
 	printf("load: %d words in %.0f ms\n", nents, now_ms() - t0);
@@ -563,9 +563,9 @@ static double env_d(const char *n, double d) {
 	return v && *v ? atof(v) : d;
 }
 int dict_eval_main(int argc, char **argv) {
-	kapps_dir = env_or("KAPPS_DIR", "/mnt/us/kapps");
-	kapps_home = env_or("KAPPS_HOME", "/mnt/us/kapps");
-	if (argc < 3 || !dict_load()) { fprintf(stderr, "usage: kapps dict-eval FILE\n"); return 2; }
+	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
+	cs_home = env_or("CYBERSLATE_HOME", "/mnt/us/cyberslate");
+	if (argc < 3 || !dict_load()) { fprintf(stderr, "usage: cyberslate dict-eval FILE\n"); return 2; }
 	SW_LOC = env_d("DICT_SW_LOC", SW_LOC), SW_COVER = env_d("DICT_SW_COVER", SW_COVER);
 	SW_LAMBDA = env_d("DICT_SW_LAMBDA", SW_LAMBDA), SW_END = env_d("DICT_SW_END", SW_END);
 	SW_ENDW = env_d("DICT_SW_ENDW", SW_ENDW), SW_ORDER = env_d("DICT_SW_ORDER", SW_ORDER);

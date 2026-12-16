@@ -1,6 +1,6 @@
 /*
  * app_screensaver.c — Apps › Settings › Screensaver: picks the sleep screen via preview cards, saved in
- * KAPPS_HOME/config/screensaver.conf as `mode=today|blockclock|book|photo|none|<app-face>` (defaults to the first
+ * CYBERSLATE_HOME/config/screensaver.conf as `mode=today|blockclock|book|photo|none|<app-face>` (defaults to the first
  * offered mode):
  *   Today       app_today.c: date, next 24 hours of calendars, and to-dos;
  *   Block Clock app_blockclock.c in sleep form (no ✕, no Refresh, no fetch): cached Bitcoin numbers;
@@ -28,10 +28,10 @@
 #include "cfg.h"
 #include "apps.h"
 #include "icons.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 /* Fixed sleep modes followed by app-provided sleep faces (Python apps with `sleep=`, queried via screensaver_faces
- * from pyapp.c; NULL on Bitchit). Each face card uses a capture at KAPPS_HOME/pyapps/ID.face.png, generated on demand. */
+ * from pyapp.c; NULL on Bitchit). Each face card uses a capture at CYBERSLATE_HOME/pyapps/ID.face.png, generated on demand. */
 #define MAXM 16
 #define NFIXED 5
 static struct { const char *id, *name; } MODES[MAXM] = {
@@ -39,7 +39,7 @@ static struct { const char *id, *name; } MODES[MAXM] = {
 };
 static int NMODES = NFIXED;
 #define M_NONE 4
-int (*screensaver_faces)(const char **ids, const char **names, int max);   /* (rossini.h) the program's extra faces */
+int (*screensaver_faces)(const char **ids, const char **names, int max);   /* (cyberslate.h) the program's extra faces */
 static char face_ids[MAXM - NFIXED][32], face_names[MAXM - NFIXED][48];
 static void modes_load(void) {   /* the apps' faces now (an app says so at each start: they come and go) */
 	const char *ids[MAXM - NFIXED], *names[MAXM - NFIXED];
@@ -55,10 +55,10 @@ static void modes_load(void) {   /* the apps' faces now (an app says so at each 
 	NMODES = k;
 }
 #define SS_DEFAULT "today blockclock book photo none"
-int screensaver_cols = 3;   /* (rossini.h) */
-static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/screensaver.conf", kapps_home); }
-void screensaver_photo_path(char *p, size_t n) { snprintf(p, n, "%s/config/sleep-photo.jpg", kapps_home); }
-Screen *screensaver_photos;      /* (rossini.h) Photos, to pick the photo */
+int screensaver_cols = 3;   /* (cyberslate.h) */
+static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/screensaver.conf", cs_home); }
+void screensaver_photo_path(char *p, size_t n) { snprintf(p, n, "%s/config/sleep-photo.jpg", cs_home); }
+Screen *screensaver_photos;      /* (cyberslate.h) Photos, to pick the photo */
 static int have_photo(void) {
 	char p[600];
 	struct stat st;
@@ -93,7 +93,7 @@ const char *screensaver_mode(void) {
 	int o[MAXM];
 	return order(o) ? MODES[o[0]].id : "today";   /* (none chosen yet: the first offered) */
 }
-/* (rossini.h) Updates while asleep: config/screensaver.conf update=off|midnight|4, returning the daily wake count
+/* (cyberslate.h) Updates while asleep: config/screensaver.conf update=off|midnight|4, returning the daily wake count
  * (0, 1, or 4) for sleep screens that refresh while asleep (sleepscreen.c sleep_wake_modes). Defaults to 4. */
 int screensaver_updates(void) {
 	char p[600], v[16] = "";
@@ -109,7 +109,7 @@ static const char *const UPD_SAY[] = {
 };
 static int upd_index(void) { int u = screensaver_updates(); return u == 0 ? 0 : u == 1 ? 1 : 2; }
 enum { HOT_MODE0 = 10, HOT_UPD0 = 30 };
-/* (rossini.h) Updates while asleep: its title, Off | Midnight | 4 a day, what it does under it (DARK: the PW4's fast
+/* (cyberslate.h) Updates while asleep: its title, Off | Midnight | 4 a day, what it does under it (DARK: the PW4's fast
  * refreshes split GRAY), from Y; where it ends */
 double screensaver_updates_draw(double uy) {
 	double sw = DW - 2 * MARGIN, segw = sw / 3;
@@ -136,7 +136,7 @@ int screensaver_updates_event(const Ev *e) {
 	redraw(RD_FAST);
 	return 1;
 }
-void (*screensaver_chosen)(const char *id);   /* (rossini.h) the program's, when a choice is made (Bitchit: a fetch if
+void (*screensaver_chosen)(const char *id);   /* (cyberslate.h) the program's, when a choice is made (Bitchit: a fetch if
 					       * it has no numbers yet) */
 void screensaver_set(const char *id) {
 	char p[600];
@@ -161,7 +161,7 @@ void icon_screensaver(double cx, double cy, double s, int g) {
 }
 
 /* ---- preview cards: panel-proportioned thumbnails with name underneath, the active one framed in black with a ✓.
- * Today and Block Clock use static sample captures (KAPPS_DIR/icons/ss-today.png with example events/to-dos, and
+ * Today and Block Clock use static sample captures (CYBERSLATE_DIR/icons/ss-today.png with example events/to-dos, and
  * ss-blockclock.png, generated with `rossini sleepscreen MODE --png FILE`). Book cover shows the thumbnail of the
  * most recently opened book in cc.db (Amazon draws the real cover). Photo shows config/sleep-photo.jpg; tapping when
  * unset or already active opens Photos to pick one. */
@@ -217,17 +217,17 @@ static void thumb_load(int i) {
 	pic_box(&pw, &ph);
 	if (i != 2 && i != 3 && i < NFIXED && thumbs[i].px) return;   /* static PNGs are decoded once per run */
 	gray_free(&thumbs[i]);
-	if (i == 0) snprintf(p, sizeof(p), "%s/icons/ss-today.png", kapps_dir);
-	else if (i == 1) snprintf(p, sizeof(p), "%s/icons/ss-blockclock.png", kapps_dir);
+	if (i == 0) snprintf(p, sizeof(p), "%s/icons/ss-today.png", cs_dir);
+	else if (i == 1) snprintf(p, sizeof(p), "%s/icons/ss-blockclock.png", cs_dir);
 	else if (i == 2) snprintf(p, sizeof(p), "%s", book_thumb);
-	else if (i == M_NONE) snprintf(p, sizeof(p), "%s/icons/ss-none.png", kapps_dir);   /* (Apps blurred: `rossini sleepscreen none --png` with ROSSINI_SLEEP_UNDER a shot of Apps) */
+	else if (i == M_NONE) snprintf(p, sizeof(p), "%s/icons/ss-none.png", cs_dir);   /* (Apps blurred: `rossini sleepscreen none --png` with CYBERSLATE_SLEEP_UNDER a shot of Apps) */
 	else if (i >= NFIXED) { face_card(i); return; }
 	else screensaver_photo_path(p, sizeof(p));
 	if (p[0] && exists(p)) thumbs[i] = i == 3 ? load_cover(p, px(pw), px(ph)) : image_load(p, px(pw), px(ph));   /* (Photo: as it sleeps) */
 }
-/* an app's face as its card: KAPPS_HOME/pyapps/ID.face.png, captured by `rossini sleepscreen ID --png` when there is
+/* an app's face as its card: CYBERSLATE_HOME/pyapps/ID.face.png, captured by `rossini sleepscreen ID --png` when there is
  * none or its face changed since (pyapps/ID.face, written at each sleep) */
-static void face_png(int i, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.face.png", kapps_home, MODES[i].id); }
+static void face_png(int i, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.face.png", cs_home, MODES[i].id); }
 static int capturing[MAXM];
 static void face_captured(int st, const char *out, void *ctx) {
 	(void)out;
@@ -243,7 +243,7 @@ static void face_card(int i) {
 	double pw, ph;
 	pic_box(&pw, &ph);
 	face_png(i, p, sizeof(p));
-	snprintf(f, sizeof(f), "%s/pyapps/%s.face", kapps_home, MODES[i].id);
+	snprintf(f, sizeof(f), "%s/pyapps/%s.face", cs_home, MODES[i].id);
 	struct stat sp, sf;
 	int have = !stat(p, &sp), stale = have && !stat(f, &sf) && sf.st_mtime > sp.st_mtime;
 	if (have && !thumbs[i].px) thumbs[i] = image_load(p, px(pw), px(ph));
@@ -369,7 +369,7 @@ int screensaver_cards_tap(int id) {
 	return 0;
 }
 void screensaver_cards_close(void) { ss_leave(); }
-const char *screensaver_mode_name(void) {   /* (rossini.h) the chosen one's name: "Today", "Block Clock", … */
+const char *screensaver_mode_name(void) {   /* (cyberslate.h) the chosen one's name: "Today", "Block Clock", … */
 	const char *m = screensaver_mode();
 	for (int i = 0; i < NMODES; i++)
 		if (!strcmp(m, MODES[i].id)) return MODES[i].name;
@@ -392,11 +392,11 @@ static void sp_leave(void) { gray_free(&sp_img); }
 Screen sleepphoto_screen = {.name = "sleepphoto", .enter = sp_enter, .draw = sp_draw, .leave = sp_leave};
 
 /* ---- None sleep screen (`rossini sleepscreen none`): blurs and washes the captured pre-sleep screen (SLEEP_UNDER, or
- * ROSSINI_SLEEP_UNDER .png for card capture) via blur_backdrop. Rotates the capture if the panel orientation changed
+ * CYBERSLATE_SLEEP_UNDER .png for card capture) via blur_backdrop. Rotates the capture if the panel orientation changed
  * (e.g. Oasis accelerometer). */
 #define UNDER_WASH 40   /* (lighter than the popups' 70: it's the whole screen, nothing over it) */
 static unsigned char *sb_px;   /* W × H fb bytes, blurred */
-const char *sleep_under_path(void) { return env_or("ROSSINI_SLEEP_UNDER", SLEEP_UNDER); }
+const char *sleep_under_path(void) { return env_or("CYBERSLATE_SLEEP_UNDER", SLEEP_UNDER); }
 static unsigned char *under_load(int *inv) {   /* the grab as W × H fb bytes (stride W), turned to the panel's way */
 	const char *path = sleep_under_path();
 	size_t pl = strlen(path);

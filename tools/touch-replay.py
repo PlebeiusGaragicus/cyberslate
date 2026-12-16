@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""touch-replay.py — replay real touches from a kinput ring log through the Mac build (rossini-host).
+"""touch-replay.py — replay real touches from a kinput ring log through the Mac build (cyberslate-host).
 
-    python3 tools/touch-replay.py RING.txt ROSSINI_HOST [--touches]
+    python3 tools/touch-replay.py RING.txt CYBERSLATE_HOST [--touches]
 
-RING.txt: what `kinput serve` writes on SIGUSR1 (/mnt/us/kapps/logs/kinput-ring.txt;
+RING.txt: what `kinput serve` writes on SIGUSR1 (/mnt/us/cyberslate/logs/kinput-ring.txt;
 over SSH: `tools/kssh 'killall -USR1 kinput'`, then copy the file into recon/).
-ROSSINI_HOST: tools/build-rossini.sh --host DIR → DIR/rossini-host.
+CYBERSLATE_HOST: tools/build.sh --host DIR → DIR/cyberslate-host.
 
 TOUCH_OFFSET="DX DY N" starts the replay with that learned tap offset (the device's dict/touch.txt).
 TOUCH_LOG=FILE turns the touch recorder on in the replay and copies its log (upd/kb lines) there at the end.
 
-Default: opens a new entry in the Journal (`rossini-host journal`, its + tapped), plays every touch that starts on
+Default: opens a new entry in the Journal (`cyberslate-host journal`, its + tapped), plays every touch that starts on
 the keyboard in real time (with the original timestamps, so ghost/glide timing
 rules see what the device saw), saves (‹), and prints the entry's text. Compare builds of
 keyboard.c this way. Held backspaces depend on the repeat timer, so text right
@@ -80,9 +80,9 @@ def replay(ring, host):
     if os.environ.get("TOUCH_LOG"):
         open(f"{home}/touchlog", "w").close()
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    env = dict(os.environ, KAPPS_SCREEN="758x1024@212", KAPPS_DIR=f"{root}/kapps", KAPPS_HOME=home,
-               KAPPS_STORAGE_TEST="1", KAPPS_LOG=f"{home}/logs/kapps.txt", KAPPS_INPUT=fifo, ROSSINI_JOURNAL=notes,
-               ROSSINI_TODO=f"{tmp}/todo")
+    env = dict(os.environ, CYBERSLATE_SCREEN="758x1024@212", CYBERSLATE_DIR=f"{root}/kapps", CYBERSLATE_HOME=home,
+               CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=f"{home}/logs/cyberslate.txt", CYBERSLATE_INPUT=fifo, CYBERSLATE_JOURNAL=notes,
+               CYBERSLATE_TODO=f"{tmp}/todo")
     proc = subprocess.Popen([host, "journal"], env=env)
     out = open(fifo, "w")
 

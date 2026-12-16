@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/pray-test.py — Unit + end-to-end rossini-host tap & screenshot verification for Pray (pyapps/pray/).
+tests/pray-test.py — Unit + end-to-end cyberslate-host tap & screenshot verification for Pray (pyapps/pray/).
 
 Tests:
   1. Unit invariants: BASE_LAYER always prepended for built-ins, Timeline/Learning Mode, and custom guides;
@@ -15,7 +15,7 @@ Tests:
   6. '+ New' custom guide creation -> saved in custom_personas.json & visible on Home Page 2.
   7. 'Log' tab -> renders saved sittings -> trash button opens kit.Confirm popup (no single-tap delete!) -> Delete removes sitting.
 
-Run: python3 -I tests/pray-test.py [BUILD_DIR/rossini-host] [--shots DIR]
+Run: python3 -I tests/pray-test.py [BUILD_DIR/cyberslate-host] [--shots DIR]
 """
 import json
 import os
@@ -114,7 +114,7 @@ def main() -> None:
 
     fake_llm = os.path.join(ROOT, "tools", "fake_pray.py")
     env = {
-        "ROSSINI_LLM_STREAM_CMD": fake_llm,
+        "CYBERSLATE_LLM_STREAM_CMD": fake_llm,
         "PRAY_PACE": "0",
         "PRAY_HEARD": "I feel scattered today and want to pause.",
     }

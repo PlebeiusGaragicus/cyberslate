@@ -1,7 +1,7 @@
 # Writing an app for the CyberSlate
 
-The whole contract, with the app to copy: `rossini/src/apps/example/app_example.c` ("Tally", ~110 lines, no tile:
-`rossini example`). It is built, drawn and tap-tested with everything else (`tools/example-test.py`), so it stays true.
+The whole contract, with the app to copy: `cyberslate/src/apps/example/app_example.c` ("Tally", ~110 lines, no tile:
+`cyberslate example`). It is built, drawn and tap-tested with everything else (`tests/example-test.py`), so it stays true.
 Apps can also be written in Python (`docs/writing-a-python-app.md`) using the same screens and rules.
 
 What this is not: there are no classes and no event bus. It is C, one process, one loop. An app is a row in a table
@@ -11,10 +11,10 @@ and a few functions the loop calls. That is the SDK; the pieces below are all of
 
 | Where | What |
 |---|---|
-| `rossini/src/apps/FAMILY/app_NAME.c` | the app: its screens, its data, its Settings rows (a new family: a new folder, added to `SRC_DIRS` in tools/build-rossini.sh) |
-| `rossini/src/system/app_apps.c`, `APPS_[]` | one row: `{"id", "Name", "A line about it", icon_fn, util, &first_screen, net, tick, online, .settings = …, .settings_tap = …}` |
-| `rossini/src/system/rossini.h` | what that row names: `extern Screen NAME_screen;`, the icon, the settings pair |
-| `tools/build-rossini.sh`, `OURS` | the file's name (not its path: `w NAME` finds it; no two files share a name) |
+| `cyberslate/src/apps/FAMILY/app_NAME.c` | the app: its screens, its data, its Settings rows (a new family: a new folder, added to `SRC_DIRS` in tools/build.sh) |
+| `src/shell/app_apps.c`, `APPS_[]` | one row: `{"id", "Name", "A line about it", icon_fn, util, &first_screen, net, tick, online, .settings = …, .settings_tap = …}` |
+| `src/shell/cyberslate.h` | what that row names: `extern Screen NAME_screen;`, the icon, the settings pair |
+| `tools/build.sh`, `OURS` | the file's name (not its path: `w NAME` finds it; no two files share a name) |
 
 Nothing else names an app. `rossini ID`, `launch.sh ID`, the tile, Hidden apps and the Settings page all come from the row.
 
@@ -55,10 +55,10 @@ the bottom edge goes home.
 
 ## State and settings files
 
-`cfg_path(p, n, "NAME.conf")` → `KAPPS_HOME/config/NAME.conf`; `cfg_get` / `cfg_set` / `cfg_seti` read and write
+`cfg_path(p, n, "NAME.conf")` → `CYBERSLATE_HOME/config/NAME.conf`; `cfg_get` / `cfg_set` / `cfg_seti` read and write
 `KEY=value`. Secrets (keys, passwords) go through `secret_path` (root-only, off the USB drive), never `config/`.
-Bigger data: a folder of its own under `KAPPS_HOME` (lists as JSONL, written to a temporary file and renamed:
-`write_file` does that). Every path must come from `kapps_home` or an environment variable, never a literal
+Bigger data: a folder of its own under `CYBERSLATE_HOME` (lists as JSONL, written to a temporary file and renamed:
+`write_file` does that). Every path must come from `cs_home` or an environment variable, never a literal
 `/mnt/us/…`: the Mac build, the shots and the guide run on an invented home.
 
 ## Slow work never runs on the loop
@@ -81,10 +81,10 @@ Rows: `setting_section`, `setting_row` (name … value ›), `setting_switch`, `
 
 ## Proving it works (before a commit)
 
-1. `tools/build-rossini.sh --host BUILD_DIR`, then `BUILD_DIR/rossini-host shot ID out.png`: look at it.
-2. Add its names to `LIST` in tools/shots-rossini.sh (`ID`, `ID+inner_screen`, `apps:info:ID`); an inner screen
+1. `tools/build.sh --host BUILD_DIR`, then `BUILD_DIR/cyberslate-host shot ID out.png`: look at it.
+2. Add its names to `LIST` in tools/shots.sh (`ID`, `ID+inner_screen`, `apps:info:ID`); an inner screen
    opened by name needs a line in cyberslate.c's `prog_inner_screen`.
-3. A tap test: copy tools/example-test.py (`Slate(app)`, `tap`, `type`, `shot`, `logged`); check files and log lines.
+3. A tap test: copy tests/example-test.py (`Slate(app)`, `tap`, `type`, `shot`, `logged`); check files and log lines.
 4. `BUILD_DIR=… tools/check.sh`: host build, vault tests, every screen against the base, and every tap test.
 5. Its guide page: `docs/guide/src/ID.md` (prose with `> app`, `> tap`, `> shot` lines), `python3 -I tools/guide.py ID`.
 6. README's map: one line for each new file.

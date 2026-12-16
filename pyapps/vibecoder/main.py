@@ -3,7 +3,7 @@ Vibe code — the app that makes apps. A core app: not one the slate's agent
 may change. Its manifest says "builder": 1, which gives it, and only it, the vibe-coded apps' folder to write.
 
   Home        "New app", "Vibe store", and every app it has written or changed: how each stands
-  Store       the store's finished apps (KAPPS_DIR/examples); StoreItem: one, with Add and Add and change
+  Store       the store's finished apps (CYBERSLATE_DIR/examples); StoreItem: one, with Add and Add and change
   New         a name, what the app should do, how its icon should look, the model that writes it → Build
   BuildScreen one app's writing as it goes: the steps, Stop; then Open, Change, Put it back, or Try again / Delete
   ChangeAsk   what to change in an app that is there (an app's page in Apps › Change: vibecoder:change:ID)
@@ -111,7 +111,7 @@ def status_line(s: BuildState) -> str:
 
 # ---- the store: finished apps to add ------------------------------------------------------------------------------------------
 class Store(kit.ListScreen):
-    """The store's apps (KAPPS_DIR/examples): a name and a line each; a tap opens its page."""
+    """The store's apps (CYBERSLATE_DIR/examples): a name and a line each; a tap opens its page."""
     name = "vibecoder_store"
     title = "Vibe store"
     app: "VibeCode"

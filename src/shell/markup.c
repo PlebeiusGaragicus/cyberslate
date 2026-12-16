@@ -19,7 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 
 int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
 
@@ -277,9 +277,9 @@ static void mk_enter(void) {   /* (the Mac's shots open it bare: the screenshot'
 	static Gray g;
 	static float demo[8];
 	static int dn;
-	if (src || !getenv("KAPPS_PREVIEW")) return;
+	if (src || !getenv("CYBERSLATE_PREVIEW")) return;
 	char p[600];
-	snprintf(p, sizeof(p), "%s/icons/ss-today.png", kapps_dir);
+	snprintf(p, sizeof(p), "%s/icons/ss-today.png", cs_dir);
 	if (!g.px) g = image_load(p, W, H);
 	if (!g.px) return;
 	src = g.px, sw = g.w, sh = g.h, sstride = g.w;

@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """
-tests/apps-pages-test.py — Apps' paged home screen on the Mac by real touches, two rows a page (KAPPS_APPS_ROWS=2) so
+tests/apps-pages-test.py — Apps' paged home screen on the Mac by real touches, two rows a page (CYBERSLATE_APPS_ROWS=2) so
 the seed's apps make more than one: a swipe left shows the next page, its first tile opens the ninth app (Debate), a
 swipe right goes back, and there is no page before the first or after the last. The pages are in two parts: the 16
 built-in tiles (Agent..Settings, with Kindle tucked inside Settings) fill two 2×4 pages, and the third page starts
 with Vibe code followed by the vibe-coded apps.
-Usage: python3 -I tests/apps-pages-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/apps-pages-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, sys
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""): ok.append(g); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + why))
-s = drive.Slate("apps", host=host, env={"KAPPS_APPS_ROWS": "2"})
+s = drive.Slate("apps", host=host, env={"CYBERSLATE_APPS_ROWS": "2"})
 def pages(): return [l.split("apps: page ")[1] for l in s.logtext().splitlines() if "apps: page " in l]
 s.swipe(150, 500, 600, 500)                      # right, on the first page: nowhere to go
 check("no page before the first", pages() == [])

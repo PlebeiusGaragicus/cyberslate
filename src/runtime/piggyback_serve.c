@@ -7,7 +7,7 @@
  *
  * One browser at a time, and only after the Kindle's own screen allowed it (piggyback.c's card): the key goes to no
  * page that wasn't.
- *   GET  /TOKEN/                      the page (KAPPS_DIR/pages/piggyback.html)
+ *   GET  /TOKEN/                      the page (CYBERSLATE_DIR/pages/piggyback.html)
  *   POST /TOKEN/hello  [sid=S]        a browser asks: {"sid":S,"state":"wait"|"ok"|"denied"|"busy"} (a new one: `ask`)
  *   GET  /TOKEN/next?sid=S            {"state":…[,"job":{"id","url","auth","file","name","fields":{…}}]}: polled
  *   GET  /TOKEN/file/ID?sid=S         the job's file
@@ -33,7 +33,7 @@
 
 #include "httpd.h"
 #include "json.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define NJOB 8
 #define FILE_MAX (48u << 20)
@@ -146,7 +146,7 @@ static void peer(int fd, char *out, size_t n) {
 }
 static void send_page(int fd) {
 	char p[700];
-	snprintf(p, sizeof(p), "%s/pages/piggyback.html", kapps_dir);
+	snprintf(p, sizeof(p), "%s/pages/piggyback.html", cs_dir);
 	FILE *f = fopen(p, "r");
 	static char b[65536];
 	size_t n = f ? fread(b, 1, sizeof(b), f) : 0;
@@ -266,9 +266,9 @@ static void serve(int fd) {
 }
 
 int piggyback_serve_main(int argc, char **argv) {
-	if (argc < 5) { fprintf(stderr, "usage: rossini piggyback-serve PORT TOKEN SPOOL\n"); return 2; }
-	kapps_dir = env_or("KAPPS_DIR", "/mnt/us/rossini");
-	kapps_home = env_or("KAPPS_HOME", kapps_dir);
+	if (argc < 5) { fprintf(stderr, "usage: cyberslate piggyback-serve PORT TOKEN SPOOL\n"); return 2; }
+	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
+	cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 	int port = atoi(argv[2]);
 	token = argv[3], spool = argv[4];
 	if (strlen(token) < 16) { say("bad a short token"); return 1; }

@@ -179,8 +179,8 @@ static struct { char id[17], why[64]; } fails[32];
 static int nfails;
 static char art_tried[64][17];
 static int nart_tried;
-static int offline(void) { return getenv("KAPPS_PREVIEW") && !getenv("KAPPS_POD_NET"); }   /* (previews: no network, unless
-	KAPPS_POD_NET=1: the Mac's test of the checks and downloads) */
+static int offline(void) { return getenv("CYBERSLATE_PREVIEW") && !getenv("CYBERSLATE_POD_NET"); }   /* (previews: no network, unless
+	CYBERSLATE_POD_NET=1: the Mac's test of the checks and downloads) */
 static const char *failed(const char *eid) {
 	for (int i = 0; i < nfails; i++)
 		if (!strcmp(fails[i].id, eid)) return fails[i].why;
@@ -218,7 +218,7 @@ static int have_ip(void) {
 }
 static void podcasts_dir(void) {
 	char p[1200];
-	snprintf(p, sizeof(p), "%s/podcasts", kapps_home);
+	snprintf(p, sizeof(p), "%s/podcasts", cs_home);
 	mkdir(p, 0755);
 }
 static void rf_done(int st, const char *out, void *ctx);
@@ -606,7 +606,7 @@ static int h_busy(void) { return dl_busy || rf_busy; }
 /* Import: Overcast's OPML (every outline with an xmlUrl; its episodes' outlines have none), or a text of
  * addresses. Imported shows put nothing in Episodes until a new episode comes (latest = now): an import of fifty shows
  * mustn't download fifty episodes. */
-static void h_add_dir(char *o, size_t n) { snprintf(o, n, "%s/podcasts/import", kapps_home); }
+static void h_add_dir(char *o, size_t n) { snprintf(o, n, "%s/podcasts/import", cs_home); }
 static int imp_new, imp_had;
 static void imp_one(const char *url, const char *title) {
 	char id[17];
@@ -1018,7 +1018,7 @@ static void ac_event(const Ev *e) {
 	pop();
 }
 static void ac_enter(void) {
-	if (!getenv("KAPPS_PREVIEW") || ac_sid[0]) return;
+	if (!getenv("CYBERSLATE_PREVIEW") || ac_sid[0]) return;
 	build_eps();   /* (previews: the first episode in Episodes) */
 	if (nref) snprintf(ac_sid, sizeof(ac_sid), "%s", refs[0].s->id), snprintf(ac_eid, sizeof(ac_eid), "%s", refs[0].e->id);
 }
@@ -1027,7 +1027,7 @@ Screen podcast_actions_screen = {.name = "podcast_actions", .enter = ac_enter, .
 				 .area = ac_area, .tick = pc_tick};
 
 /* ---- Bookmarks tab ---------------------------------------------------------------------------------------------------
- * All episode bookmarks (KAPPS_HOME/podcasts/EPID.marks), newest first. A tap plays the episode from that timestamp if
+ * All episode bookmarks (CYBERSLATE_HOME/podcasts/EPID.marks), newest first. A tap plays the episode from that timestamp if
  * it is still on the Kindle, otherwise plays the saved 60 s clip around the bookmark (podcasts/clips/) so finished and
  * deleted episodes stay listenable; with neither, re-queues the episode download. × opens a delete confirmation for
  * the bookmark and its clip. */
@@ -1043,11 +1043,11 @@ static int bm_cmp(const void *a, const void *b) {
 }
 static int bm_per(void) { return per_page(LIST_Y, BM_ROW); }
 static int bm_pages(void) { return nbm ? (nbm + bm_per() - 1) / bm_per() : 1; }
-static void bm_clip_path(const char *name, char *p, size_t n) { snprintf(p, n, "%s/podcasts/clips/%s", kapps_home, name); }
+static void bm_clip_path(const char *name, char *p, size_t n) { snprintf(p, n, "%s/podcasts/clips/%s", cs_home, name); }
 static void bm_load(void) {
 	char d[1200], p[1500], line[1200], *f[6];
 	nbm = 0;
-	snprintf(d, sizeof(d), "%s/podcasts", kapps_home);
+	snprintf(d, sizeof(d), "%s/podcasts", cs_home);
 	DIR *dir = opendir(d);
 	struct dirent *de;
 	while (dir && (de = readdir(dir))) {
@@ -1149,7 +1149,7 @@ static void bm_del_yes(void *ctx) {
 	int i = bm_del_idx;
 	if (i < 0 || i >= nbm) return;
 	char p[1500], pre[48];
-	snprintf(p, sizeof(p), "%s/podcasts/%s.marks", kapps_home, bm[i].id);
+	snprintf(p, sizeof(p), "%s/podcasts/%s.marks", cs_home, bm[i].id);
 	snprintf(pre, sizeof(pre), "0\t%.0f\t", bm[i].ms);
 	logm("podcasts: a bookmark deleted (%s at %.0f s): %s", bm[i].id, bm[i].ms / 1000, player_marks_drop(p, pre) ? "done" : "not found");
 	if (bm[i].clip[0] && !strchr(bm[i].clip, '/')) {
@@ -1266,14 +1266,14 @@ static void list_enter(void) {
 		for (int k = 0; k < P.s[i].nep; k++)
 			if (P.s[i].ep[k].played) pod_drop_file(&P.s[i], &P.s[i].ep[k]);
 	cue_last();
-	if (getenv("KAPPS_POD_TAB")) tab = atoi(getenv("KAPPS_POD_TAB"));   /* (previews) */
+	if (getenv("CYBERSLATE_POD_TAB")) tab = atoi(getenv("CYBERSLATE_POD_TAB"));   /* (previews) */
 	if (tab == 2) bm_load();
-	if (getenv("KAPPS_POD_NOW")) {   /* (previews: the header's pill, the first downloaded episode) */
+	if (getenv("CYBERSLATE_POD_NOW")) {   /* (previews: the header's pill, the first downloaded episode) */
 		build_eps();
 		for (int i = 0; i < nref; i++)
 			if (pod_have(refs[i].s, refs[i].e)) { play_ep(refs[i].s, refs[i].e); break; }
 	}
-	if (getenv("KAPPS_POD_IMPORT")) say("%s", h_added(getenv("KAPPS_POD_IMPORT")));   /* (tests: a file imported) */
+	if (getenv("CYBERSLATE_POD_IMPORT")) say("%s", h_added(getenv("CYBERSLATE_POD_IMPORT")));   /* (tests: a file imported) */
 	logm("podcasts: %d shows, %.0f min saved by Smart Speed", P.n, P.saved / 60000);
 	net_kick();
 }
@@ -1400,7 +1400,7 @@ static void sh_event(const Ev *e) {
 	redraw(RD_FAST);
 }
 static void sh_enter(void) {
-	if (getenv("KAPPS_PREVIEW") && !sh_sid[0] && P.n) snprintf(sh_sid, sizeof(sh_sid), "%s", P.s[0].id);   /* (previews) */
+	if (getenv("CYBERSLATE_PREVIEW") && !sh_sid[0] && P.n) snprintf(sh_sid, sizeof(sh_sid), "%s", P.s[0].id);   /* (previews) */
 }
 Screen podcast_show_screen = {.name = "podcast_show", .enter = sh_enter, .draw = sh_draw, .event = sh_event, .tick = pc_tick,
 			      .moves = 1};
@@ -1579,7 +1579,7 @@ static void s_draw(void) {
 		double hy = text_wrap(SANS, 10, MARGIN + 10, y + 10, DW - 2 * MARGIN - 20, 0, 0, LEFT, DARK,
 				      "Type a show's name to search Apple's podcast directory, or a feed's address (https://…) to "
 				      "subscribe to it.");
-		if ((audiobooks_wifi_on || getenv("KAPPS_PREVIEW")) && (!ed_osk() || hy + 110 < KB_TOP))   /* (Overcast OPML
+		if ((audiobooks_wifi_on || getenv("CYBERSLATE_PREVIEW")) && (!ed_osk() || hy + 110 < KB_TOP))   /* (Overcast OPML
 			or feed list import over Wi-Fi) */
 			button(HOT_IMPORT, MARGIN + 10, hy + 24, DW - 2 * MARGIN - 20, 72, "Import from a computer or phone", 0);
 		return;
@@ -1651,13 +1651,13 @@ static void s_flush(void) {
 	if (s_go) s_go = 0, search_go();
 }
 static void s_enter_screen(void) {
-	snprintf(s_dir, sizeof(s_dir), "%s/podcasts/search", kapps_home);
+	snprintf(s_dir, sizeof(s_dir), "%s/podcasts/search", cs_home);
 	podcasts_dir();
 	s_opts = (EdOpts){.screen = &podcast_search_screen, .x = MARGIN + 10, .w = DW - 2 * MARGIN - 84, .pt = 12, .y = F_Y + 10,
 			  .bottom = F_Y + F_H - 6, .bottom_kb = F_Y + F_H - 6, .fx = MARGIN - 4, .fw = DW - 2 * MARGIN - 56,   /* (the × right of it) */
 			  .changed = s_changed, .kb_changed = s_kb, .plain = 1, .enter = s_enter};
 	nhits = -1, searching = 0, s_page = 0;
-	const char *pre = getenv("KAPPS_POD_SEARCH");   /* (previews: a query whose results.json is in s_dir) */
+	const char *pre = getenv("CYBERSLATE_POD_SEARCH");   /* (previews: a query whose results.json is in s_dir) */
 	ed_open(&s_opts, pre ? pre : "", pre ? (int)strlen(pre) : 0, 0);
 	if (pre) snprintf(q, sizeof(q), "%s", pre), hits_read();
 	else ed_set_kb(1);
@@ -1767,7 +1767,7 @@ static void nt_event(const Ev *e) {
 static void nt_enter(void) {
 	PodShow *s = show_by(nt_sid);
 	PodEp *e = ep_by(s, nt_eid);
-	if (!e && getenv("KAPPS_PREVIEW") && P.n && P.s[0].nep)   /* (previews: the first show's newest) */
+	if (!e && getenv("CYBERSLATE_PREVIEW") && P.n && P.s[0].nep)   /* (previews: the first show's newest) */
 		s = &P.s[0], e = &s->ep[0], snprintf(nt_sid, sizeof(nt_sid), "%s", s->id), snprintf(nt_eid, sizeof(nt_eid), "%s", e->id);
 	nt_page = 0;
 	nt_top0 = HEADER_H + 24;

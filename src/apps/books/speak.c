@@ -1,5 +1,5 @@
 /*
- * speak.c — see speak.h. The protocol is rossini-tts's (rossini/src/rossini_tts.c): `say ID TEXT` lines in; `ready`,
+ * speak.c — see speak.h. The protocol is cyberslate-tts's (cyberslate/src/cyberslate_tts.c): `say ID TEXT` lines in; `ready`,
  * `start ID`, `end ID`, `out 0|1 NAME`, `err ID MESSAGE` out. Sentences wait here until it's ready, then all go.
  */
 #include <ctype.h>
@@ -14,7 +14,7 @@
 
 #include "apps.h"
 #include "helper.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "speak.h"
 
 static Helper vh = HELPER_INIT;   /* the voice program */
@@ -48,13 +48,13 @@ void speak_close(void) {
 	free(pend), pend = NULL, npend = 0;
 }
 /* a voice's files (salli 0: Joanna, 1: Salli): Amazon's own where the Kindle has her (json + lex in /usr/lib/tts/english,
- * the .mpa in /mnt/us/voice/english: Joanna on the Basic, Salli on the Oasis 3), else our copy in KAPPS_DIR/voices/english
+ * the .mpa in /mnt/us/voice/english: Joanna on the Basic, Salli on the Oasis 3), else our copy in CYBERSLATE_DIR/voices/english
  * (the other Kindle's engine loads the copied voice) */
 int voice_files(int salli, char *json, size_t nj, char *mpa, size_t nm) {
 	const char *v = salli ? "en_us_salli24_a11y" : "en_us_joanna24_a11y";
 	snprintf(json, nj, "/usr/lib/tts/english/%s.json", v), snprintf(mpa, nm, "/mnt/us/voice/english/%s.mpa", v);
 	if (exists(json) && exists(mpa)) return 1;
-	snprintf(json, nj, "%s/voices/english/%s.json", kapps_dir, v), snprintf(mpa, nm, "%s/voices/english/%s.mpa", kapps_dir, v);
+	snprintf(json, nj, "%s/voices/english/%s.json", cs_dir, v), snprintf(mpa, nm, "%s/voices/english/%s.mpa", cs_dir, v);
 	return exists(json) && exists(mpa);
 }
 static int spawn_voice(void) {

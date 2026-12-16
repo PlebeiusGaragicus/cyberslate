@@ -174,7 +174,7 @@ def start(port=0, log_dir=None, refuse=()): return Server(port, log_dir, refuse)
 if __name__ == "__main__":
     s = start(int(sys.argv[1]) if len(sys.argv) > 1 else 8765)
     a, b = s.env_lines()
-    print("llm.env:\n%s\nclaude.env:\n%s\n(a secrets folder with those two files: ROSSINI_SECRETS=DIR; Ctrl-C ends)" % (a, b))
+    print("llm.env:\n%s\nclaude.env:\n%s\n(a secrets folder with those two files: CYBERSLATE_SECRETS=DIR; Ctrl-C ends)" % (a, b))
     try:
         while True: time.sleep(3600)
     except KeyboardInterrupt: pass

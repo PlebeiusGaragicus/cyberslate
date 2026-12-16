@@ -1,7 +1,7 @@
 /*
- * rossini_tone.c — `rossini-tone`: the apps' instrument (slate.py's note_on, note,
+ * cyberslate_tone.c — `cyberslate-tone`: the apps' instrument (slate.py's note_on, note,
  * loop). tone_synth.c's notes made as they play, then libaudioClient (audiomgrd → Bluetooth headphones), as
- * rossini-noise plays Pink Noise: a glibc program for the same reason. rossini (pyapp.c) starts it with pipes for the
+ * cyberslate-noise plays Pink Noise: a glibc program for the same reason. rossini (pyapp.c) starts it with pipes for the
  * app in front; it dies with rossini (PR_SET_PDEATHSIG, EOF on stdin).
  * Lines in, on stdin:
  *   on V HZ VOL WAVE           held voice V (0–9) sounds; again while it sounds: it glides there (a finger moving)
@@ -17,10 +17,10 @@
  * The lag: the notes are handed over at most AHEAD (50 ms) before they are due, in 10 ms pieces, and silence goes on
  * being handed over while the stream is open (so the Bluetooth link stays up and the lag stays the same); the stream
  * closes after IDLE_S with nothing sounding. Bluetooth's own lag (A2DP, the headphones' buffer) comes on top.
- * The headphones and Bluetooth's idle disconnect: audio_shared.h, as rossini-play and rossini-noise.
+ * The headphones and Bluetooth's idle disconnect: audio_shared.h, as cyberslate-play and cyberslate-noise.
  *
- * Build (tools/build-rossini.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -I rossini/src
- *   rossini_tone.c tone_synth.c -ldl -lpthread -lm. No stdout/stderr data symbols (write() only, as rossini-play).
+ * Build (tools/build.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -I cyberslate/src
+ *   cyberslate_tone.c tone_synth.c -ldl -lpthread -lm. No stdout/stderr data symbols (write() only, as cyberslate-play).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -79,7 +79,7 @@ static int npend;
 #define CHUNK 441         /* 10 ms a hand-over */
 #define IDLE_S 20         /* nothing sounding this long: the stream closes (the next note opens it again): the
                            * Bluetooth link isn't kept streaming silence for long (the battery) */
-#define BT_DELAY_S 0.15   /* Bluetooth's own lag, guessed (rossini-play's PLAY_DELAY_MS): when a step is heard */
+#define BT_DELAY_S 0.15   /* Bluetooth's own lag, guessed (cyberslate-play's PLAY_DELAY_MS): when a step is heard */
 static int open_stream(void) {
 	int cfg[4] = {2, 16, TS_RATE, 0};
 	ahandle = 0;

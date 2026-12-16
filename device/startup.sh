@@ -1,74 +1,78 @@
 #!/bin/sh
 # startup.sh — Boot straight into CyberSlate (pure-Linux: no Java, no KPPMainApp, no X11/blanket, no stock
-# powerd, no stock wifid/cmd/tzd, and no Amazon telemetry/cloud daemons; uses standalone rossini-powerd,
-# rossini-netd, and ROSSINI_EVDEV=1 direct /dev/fb0 & /dev/input/event1) on Basic 2024.
+# powerd, no stock wifid/cmd/tzd, and no Amazon telemetry/cloud daemons; uses standalone cyberslate-powerd,
+# cyberslate-netd, and CYBERSLATE_EVDEV=1 direct /dev/fb0 & /dev/input/event1) on Basic 2024.
 #
-#   startup.sh on             install /etc/upstart/rossini-startup.conf (replaces nothing of Amazon's; reversible)
-#   startup.sh off            remove /etc/upstart/rossini-startup.conf, clear arming flag, stop guard
+#   startup.sh on             install /etc/upstart/cyberslate-startup.conf (replaces nothing of Amazon's; reversible)
+#   startup.sh off            remove /etc/upstart/cyberslate-startup.conf, clear arming flag, stop guard
 #   startup.sh status         print installed/active/arming/powerd/netd/x/guard status (exit 0 if installed, 1 if not)
 #   startup.sh boot [JOB]     Upstart `starting lab126_gui` / `starting framework` hook (MUST stay instant)
-#   startup.sh launch         detached boot runner: stop Amazon UI/powerd/net/telemetry, start rossini-powerd/netd + Apps + guard
+#   startup.sh launch         detached boot runner: stop Amazon UI/powerd/net/telemetry, start cyberslate-powerd/netd + Apps + guard
 #   startup.sh guard          runtime heartbeat watchdog: relaunch on crash, fall back to stock Kindle on stall/loop
 #   startup.sh kindle         start Amazon's Kindle UI on demand (stops our daemons, restores stock net/deps/powerd/x/lab126_gui)
 #   startup.sh reclaim        stop Amazon's UI/powerd/net/telemetry cleanly when returning from Settings › Kindle
 #   startup.sh prune          stop idle Amazon telemetry/cloud/bloat jobs now (keeps Bluetooth and USB MTP untouched)
-#   startup.sh watch-restart  restart detached `rossini watch` (used by deploy-rossini.sh while lab126_gui is stopped)
-#   startup.sh powerd-restart restart standalone rossini-powerd preserving current frontlight
-#   startup.sh netd-restart   restart standalone rossini-netd
+#   startup.sh watch-restart  restart detached `cyberslate watch` (used by deploy.sh while lab126_gui is stopped)
+#   startup.sh powerd-restart restart standalone cyberslate-powerd preserving current frontlight
+#   startup.sh netd-restart   restart standalone cyberslate-netd
 #   startup.sh fallback [WHY] restore stock Amazon Kindle UI immediately
 #
 # Safety contract (boot-once failsafe):
-#   1. Before holding back lab126_gui, `boot` writes persistent /var/local/rossini/boot-arming (+ sync) and RAM
-#      /tmp/rossini-startup-armed.
-#   2. `rossini` unlinks boot-arming ONLY after drawing a frame AND handling the first real user touch/key/button.
+#   1. Before holding back lab126_gui, `boot` writes persistent /var/local/cyberslate/boot-arming (+ sync) and RAM
+#      /tmp/cyberslate/startup-armed.
+#   2. `cyberslate` unlinks boot-arming ONLY after drawing a frame AND handling the first real user touch/key/button.
 #   3. If a reboot happens before boot-arming is cleared (e.g. 40 s power-button reset), RAM startup-armed is gone
-#      while boot-arming remains: `boot` clears boot-arming, touches /tmp/rossini-boot-fallback, and stands completely
-#      aside (stock Amazon UI boots, and rossini-watch also stands aside — nothing of ours runs).
+#      while boot-arming remains: `boot` clears boot-arming, touches /tmp/cyberslate/boot-fallback, and stands completely
+#      aside (stock Amazon UI boots, and cyberslate-watch also stands aside — nothing of ours runs).
 #   4. Additional escape hatches checked before holding anything back:
-#      /tmp/rossini-kindle-chosen, /mnt/us/rossini/KINDLE, /mnt/us/emergency.sh, or missing binaries.
+#      /tmp/cyberslate/kindle-chosen, /mnt/us/cyberslate/KINDLE, /mnt/us/emergency.sh, or missing binaries.
 
-DIR=${KAPPS_DIR:-/mnt/us/rossini}
-HOME_DIR=${KAPPS_HOME:-$DIR}
-ETC_UPSTART=${ROSSINI_UPSTART_DIR:-/etc/upstart}
-JOB=$ETC_UPSTART/rossini-startup.conf
-WATCH_JOB=$ETC_UPSTART/rossini-watch.conf
-ARMING=${ROSSINI_BOOT_ARMING:-/var/local/rossini/boot-arming}
-ARMED=${ROSSINI_STARTUP_ARMED:-/tmp/rossini-startup-armed}
-FALLBACK=${ROSSINI_BOOT_FALLBACK:-/tmp/rossini-boot-fallback}
-CHOSEN=${ROSSINI_KINDLE_CHOSEN:-/tmp/rossini-kindle-chosen}
-KINDLE_SIDE=${ROSSINI_KINDLE_SIDE:-/tmp/rossini-kindle-side}
-KINDLE_FILE=${ROSSINI_KINDLE_FILE:-/mnt/us/rossini/KINDLE}
-EMERGENCY=${ROSSINI_EMERGENCY_FILE:-/mnt/us/emergency.sh}
-HEARTBEAT=${ROSSINI_HEARTBEAT:-/tmp/rossini-heartbeat}
-GUARD_PID=${ROSSINI_GUARD_PID:-/tmp/rossini-guard.pid}
-KAF_PID=${ROSSINI_KAF_PID:-/tmp/rossini-kaf.pid}
-POWERD_PID=${ROSSINI_POWERD_PID:-/tmp/rossini-powerd.pid}
-POWERD_SOCK=${ROSSINI_POWERD_SOCK:-/var/run/rossini-powerd.sock}
-POWERD_LOG=${ROSSINI_POWERD_LOG:-$HOME_DIR/logs/rossini-powerd.txt}
-NETD_PID=${ROSSINI_NETD_PID:-/tmp/rossini-netd.pid}
-NETD_SOCK=${ROSSINI_NETD_SOCK:-/var/run/rossini-netd.sock}
-NETD_LOG=${ROSSINI_NETD_LOG:-$HOME_DIR/logs/netd.txt}
-BTD_PID=${ROSSINI_BTD_PID:-/tmp/rossini-btd.pid}
-BTD_SOCK=${ROSSINI_BTD_SOCK:-/var/run/rossini-btd.sock}
-BTD_PCM=${ROSSINI_BTD_PCM:-/var/tmp/rossini-a2dp.pcm}
-BTD_DEV=${ROSSINI_BTD_DEV:-/dev/stpbt}
-BTD_LOG=${ROSSINI_BTD_LOG:-$HOME_DIR/logs/btd.txt}
-APP_PID=${ROSSINI_APP_PID:-/tmp/rossini-app.pid}
-WPID=${ROSSINI_WATCH_PID:-/tmp/rossini-watch.pid}
-DEPLOY_DIR=${ROSSINI_DEPLOY_DIR:-$DIR/.deploy}
-KPP_STARTED=${ROSSINI_KPP_STARTED:-/tmp/kppmainapp_started}
-SPLASH_STARTED=${ROSSINI_SPLASH_STARTED:-/var/local/decanter/KPP_SPLASH_STARTED}
-CPU_GOV=${ROSSINI_CPU_GOV:-/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor}
-LOG=${ROSSINI_STARTUP_LOG:-$HOME_DIR/logs/startup.txt}
-GUARD_POLL=${ROSSINI_GUARD_POLL:-15}
-GUARD_STALL=${ROSSINI_GUARD_STALL:-180}
-GUARD_MAX_CRASH=${ROSSINI_GUARD_MAX_CRASH:-3}
-RECLAIM_DELAY=${ROSSINI_RECLAIM_DELAY:-0}
-RECLAIM_LOCK=${ROSSINI_RECLAIM_LOCK:-/tmp/rossini-reclaim.lock}
-SPLASH_FIFO=${ROSSINI_SPLASH_FIFO:-/tmp/rossini-splash.fifo}
-SPLASH_PID=${ROSSINI_SPLASH_PID:-/tmp/rossini-splash.pid}
-HFP_PID=${ROSSINI_HFP_PID:-/var/tmp/rossini-hfp.pid}
-HFP_STOPPING=${ROSSINI_HFP_STOPPING:-/var/tmp/rossini-hfp.stopping}
+DIR=${CYBERSLATE_DIR:-/mnt/us/cyberslate}
+HOME_DIR=${CYBERSLATE_HOME:-$DIR}
+ETC_UPSTART=${CYBERSLATE_UPSTART_DIR:-/etc/upstart}
+JOB=$ETC_UPSTART/cyberslate-startup.conf
+WATCH_JOB=$ETC_UPSTART/cyberslate-watch.conf
+ARMING=${CYBERSLATE_BOOT_ARMING:-/var/local/cyberslate/boot-arming}
+ARMED=${CYBERSLATE_STARTUP_ARMED:-/tmp/cyberslate/startup-armed}
+FALLBACK=${CYBERSLATE_BOOT_FALLBACK:-/tmp/cyberslate/boot-fallback}
+CHOSEN=${CYBERSLATE_KINDLE_CHOSEN:-/tmp/cyberslate/kindle-chosen}
+KINDLE_SIDE=${CYBERSLATE_KINDLE_SIDE:-/tmp/cyberslate/kindle-side}
+KINDLE_FILE=${CYBERSLATE_KINDLE_FILE:-/mnt/us/cyberslate/KINDLE}
+ROOT_KINDLE_FILE=${CYBERSLATE_ROOT_KINDLE_FILE:-/mnt/us/KINDLE}
+EMERGENCY=${CYBERSLATE_EMERGENCY_FILE:-/mnt/us/emergency.sh}
+HEARTBEAT=${CYBERSLATE_HEARTBEAT:-/tmp/cyberslate/heartbeat}
+GUARD_PID=${CYBERSLATE_GUARD_PID:-/tmp/cyberslate/guard.pid}
+KAF_PID=${CYBERSLATE_KAF_PID:-/tmp/cyberslate/kaf.pid}
+POWERD_PID=${CYBERSLATE_POWERD_PID:-/tmp/cyberslate/powerd.pid}
+POWERD_SOCK=${CYBERSLATE_POWERD_SOCK:-/var/run/cyberslate/powerd.sock}
+POWERD_LOG=${CYBERSLATE_POWERD_LOG:-$HOME_DIR/logs/cyberslate-powerd.txt}
+NETD_PID=${CYBERSLATE_NETD_PID:-/tmp/cyberslate/netd.pid}
+NETD_SOCK=${CYBERSLATE_NETD_SOCK:-/var/run/cyberslate/netd.sock}
+NETD_LOG=${CYBERSLATE_NETD_LOG:-$HOME_DIR/logs/netd.txt}
+BTD_PID=${CYBERSLATE_BTD_PID:-/tmp/cyberslate/btd.pid}
+BTD_SOCK=${CYBERSLATE_BTD_SOCK:-/var/run/cyberslate/btd.sock}
+BTD_PCM=${CYBERSLATE_BTD_PCM:-/var/run/cyberslate/a2dp.pcm}
+BTD_DEV=${CYBERSLATE_BTD_DEV:-/dev/stpbt}
+BTD_LOG=${CYBERSLATE_BTD_LOG:-$HOME_DIR/logs/btd.txt}
+APP_PID=${CYBERSLATE_APP_PID:-/tmp/cyberslate/app.pid}
+WPID=${CYBERSLATE_WATCH_PID:-/tmp/cyberslate/watch.pid}
+DEPLOY_DIR=${CYBERSLATE_DEPLOY_DIR:-$DIR/.deploy}
+KPP_STARTED=${CYBERSLATE_KPP_STARTED:-/tmp/kppmainapp_started}
+SPLASH_STARTED=${CYBERSLATE_SPLASH_STARTED:-/var/local/decanter/KPP_SPLASH_STARTED}
+CPU_GOV=${CYBERSLATE_CPU_GOV:-/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor}
+LOG=${CYBERSLATE_STARTUP_LOG:-$HOME_DIR/logs/startup.txt}
+GUARD_POLL=${CYBERSLATE_GUARD_POLL:-15}
+GUARD_STALL=${CYBERSLATE_GUARD_STALL:-180}
+GUARD_MAX_CRASH=${CYBERSLATE_GUARD_MAX_CRASH:-3}
+RECLAIM_DELAY=${CYBERSLATE_RECLAIM_DELAY:-0}
+RECLAIM_LOCK=${CYBERSLATE_RECLAIM_LOCK:-/tmp/cyberslate/reclaim.lock}
+SPLASH_FIFO=${CYBERSLATE_SPLASH_FIFO:-/tmp/cyberslate/splash.fifo}
+SPLASH_PID=${CYBERSLATE_SPLASH_PID:-/tmp/cyberslate/splash.pid}
+HFP_PID=${CYBERSLATE_HFP_PID:-/tmp/cyberslate/hfp.pid}
+HFP_STOPPING=${CYBERSLATE_HFP_STOPPING:-/tmp/cyberslate/hfp.stopping}
+
+mkdir -p -m 1777 /tmp/cyberslate 2>/dev/null || true
+mkdir -p /var/run/cyberslate 2>/dev/null || true
 
 note() {
 	mkdir -p "$(dirname "$LOG")" 2>/dev/null
@@ -87,11 +91,11 @@ detach() {
 }
 
 splash_start() {
-	[ "${ROSSINI_STARTUP_NO_SPLASH:-0}" = 1 ] && return 0
-	[ -x "$DIR/bin/rossini" ] || return 0
+	[ "${CYBERSLATE_STARTUP_NO_SPLASH:-0}" = 1 ] && return 0
+	[ -x "$DIR/bin/cyberslate" ] || return 0
 	splash_stop
 	rm -f "$SPLASH_FIFO"
-	KAPPS_DIR="$DIR" KAPPS_HOME="$HOME_DIR" "$DIR/bin/rossini" splash "$1" --fifo "$SPLASH_FIFO" >>"$LOG" 2>&1 </dev/null &
+	CYBERSLATE_DIR="$DIR" CYBERSLATE_HOME="$HOME_DIR" "$DIR/bin/cyberslate" splash "$1" --fifo "$SPLASH_FIFO" >>"$LOG" 2>&1 </dev/null &
 	echo $! > "$SPLASH_PID"
 	i=0
 	while [ ! -p "$SPLASH_FIFO" ] && [ $i -lt 30 ]; do
@@ -167,7 +171,7 @@ pid_matches() {
 app_alive() {
 	[ -f "$APP_PID" ] || return 1
 	p=$(cat "$APP_PID" 2>/dev/null)
-	pid_matches "$p" 'rossini'
+	pid_matches "$p" 'cyberslate'
 }
 
 kaf_alive() {
@@ -175,7 +179,7 @@ kaf_alive() {
 		p=$(cat "$KAF_PID" 2>/dev/null)
 		[ -n "$p" ] && kill -0 "$p" 2>/dev/null && return 0
 	fi
-	command -v pidof >/dev/null 2>&1 && [ -n "$(pidof rossini-kaf 2>/dev/null)" ]
+	command -v pidof >/dev/null 2>&1 && [ -n "$(pidof cyberslate-kaf 2>/dev/null)" ]
 }
 
 stop_kaf() {
@@ -186,7 +190,7 @@ stop_kaf() {
 		rm -f "$KAF_PID"
 	fi
 	if command -v pidof >/dev/null 2>&1; then
-		for p in $(pidof rossini-kaf 2>/dev/null); do
+		for p in $(pidof cyberslate-kaf 2>/dev/null); do
 			case " $pids " in *" $p "*) ;; *) pids="$pids $p" ;; esac
 		done
 	fi
@@ -207,24 +211,24 @@ stop_kaf() {
 
 start_kaf() {
 	kaf_alive && return 0
-	[ -x "$DIR/bin/rossini-kaf" ] || { note "kaf: $DIR/bin/rossini-kaf missing"; return 1; }
-	detach "$DIR/bin/rossini-kaf"
+	[ -x "$DIR/bin/cyberslate-kaf" ] || { note "kaf: $DIR/bin/cyberslate-kaf missing"; return 1; }
+	detach "$DIR/bin/cyberslate-kaf"
 	echo $! > "$KAF_PID"
 	note "kaf: started (pid $!)"
 }
 
 use_pure_linux() {
-	[ "${ROSSINI_STARTUP_PHASE1:-0}" != 1 ] && [ -x "$DIR/bin/rossini-powerd" ]
+	[ "${CYBERSLATE_STARTUP_PHASE1:-0}" != 1 ] && [ -x "$DIR/bin/cyberslate-powerd" ]
 }
 
 use_pure_netd() {
-	[ "${ROSSINI_STARTUP_PHASE1:-0}" != 1 ] && [ "${ROSSINI_STARTUP_NETD:-1}" != 0 ] &&
-	[ ! -f "$HOME_DIR/config/netd-legacy" ] && [ -x "$DIR/bin/rossini-netd" ]
+	[ "${CYBERSLATE_STARTUP_PHASE1:-0}" != 1 ] && [ "${CYBERSLATE_STARTUP_NETD:-1}" != 0 ] &&
+	[ ! -f "$HOME_DIR/config/netd-legacy" ] && [ -x "$DIR/bin/cyberslate-netd" ]
 }
 
 use_pure_btd() {
-	[ "${ROSSINI_STARTUP_PHASE1:-0}" != 1 ] && [ "${ROSSINI_STARTUP_BTD:-1}" != 0 ] &&
-	[ ! -f "$HOME_DIR/config/btd-legacy" ] && [ -x "$DIR/bin/rossini-btd" ]
+	[ "${CYBERSLATE_STARTUP_PHASE1:-0}" != 1 ] && [ "${CYBERSLATE_STARTUP_BTD:-1}" != 0 ] &&
+	[ ! -f "$HOME_DIR/config/btd-legacy" ] && [ -x "$DIR/bin/cyberslate-btd" ]
 }
 
 # Pure Amazon telemetry, cloud sync, DRM/policy, push messaging, and idle store/media jobs.
@@ -235,7 +239,7 @@ AMAZON_BLOAT_JOBS="minerva_service platformmetricsd minervaproxy minervad odot l
 STOCK_KINDLE_DEPS="dynconfig demd dpmd ace_eventmgr ace_messaging_service appmgrd playermgr playermgr_limit registrationd todo"
 
 stop_amazon_bloat() {
-	[ "${ROSSINI_STARTUP_KEEP_BLOAT:-0}" = 1 ] && return 0
+	[ "${CYBERSLATE_STARTUP_KEEP_BLOAT:-0}" = 1 ] && return 0
 	n=0
 	for j in $AMAZON_BLOAT_JOBS; do
 		if initctl status "$j" 2>/dev/null | grep -q 'start/'; then
@@ -265,10 +269,10 @@ netd_alive() {
 		p=$(cat "$NETD_PID" 2>/dev/null)
 		[ -n "$p" ] && kill -0 "$p" 2>/dev/null && return 0
 	fi
-	command -v pidof >/dev/null 2>&1 && [ -n "$(pidof rossini-netd 2>/dev/null)" ]
+	command -v pidof >/dev/null 2>&1 && [ -n "$(pidof cyberslate-netd 2>/dev/null)" ]
 }
 
-stop_rossini_netd() {
+stop_cyberslate_netd() {
 	pids=""
 	if [ -f "$NETD_PID" ]; then
 		p=$(cat "$NETD_PID" 2>/dev/null)
@@ -276,7 +280,7 @@ stop_rossini_netd() {
 		rm -f "$NETD_PID"
 	fi
 	if command -v pidof >/dev/null 2>&1; then
-		for p in $(pidof rossini-netd 2>/dev/null); do
+		for p in $(pidof cyberslate-netd 2>/dev/null); do
 			case " $pids " in *" $p "*) ;; *) pids="$pids $p" ;; esac
 		done
 	fi
@@ -297,9 +301,9 @@ stop_rossini_netd() {
 	rm -f "$NETD_SOCK"
 }
 
-start_rossini_netd() {
+start_cyberslate_netd() {
 	netd_alive && return 0
-	[ -x "$DIR/bin/rossini-netd" ] || { note "netd: $DIR/bin/rossini-netd missing"; return 1; }
+	[ -x "$DIR/bin/cyberslate-netd" ] || { note "netd: $DIR/bin/cyberslate-netd missing"; return 1; }
 	# Ensure MT6631 combo-chip firmware loader (wmt_service) is up before touching /dev/wmtWifi
 	if [ -f /etc/upstart/wmt.conf ] && ! initctl status wmt 2>/dev/null | grep -q 'start/running'; then
 		initctl start wmt >>"$LOG" 2>&1 || true
@@ -309,9 +313,9 @@ start_rossini_netd() {
 	mkdir -p "$(dirname "$NETD_LOG")" 2>/dev/null || true
 	rm -f "$NETD_SOCK"
 	if command -v setsid >/dev/null 2>&1; then
-		ROSSINI_NETD_SOCK="$NETD_SOCK" setsid "$DIR/bin/rossini-netd" </dev/null >>"$NETD_LOG" 2>&1 &
+		CYBERSLATE_NETD_SOCK="$NETD_SOCK" setsid "$DIR/bin/cyberslate-netd" </dev/null >>"$NETD_LOG" 2>&1 &
 	else
-		ROSSINI_NETD_SOCK="$NETD_SOCK" "$DIR/bin/rossini-netd" </dev/null >>"$NETD_LOG" 2>&1 &
+		CYBERSLATE_NETD_SOCK="$NETD_SOCK" "$DIR/bin/cyberslate-netd" </dev/null >>"$NETD_LOG" 2>&1 &
 	fi
 	echo $! > "$NETD_PID"
 	i=0
@@ -320,11 +324,11 @@ start_rossini_netd() {
 		i=$((i + 1))
 	done
 	if [ -S "$NETD_SOCK" ]; then
-		note "netd: started rossini-netd (pid $(cat "$NETD_PID" 2>/dev/null), sock=$NETD_SOCK)"
+		note "netd: started cyberslate-netd (pid $(cat "$NETD_PID" 2>/dev/null), sock=$NETD_SOCK)"
 		return 0
 	fi
-	note "netd: rossini-netd failed to create $NETD_SOCK"
-	stop_rossini_netd
+	note "netd: cyberslate-netd failed to create $NETD_SOCK"
+	stop_cyberslate_netd
 	return 1
 }
 
@@ -346,7 +350,7 @@ stop_stock_net() {
 }
 
 start_stock_net() {
-	stop_rossini_netd
+	stop_cyberslate_netd
 	for j in cmd wifid tzd; do
 		if initctl status "$j" 2>/dev/null | grep -q 'stop/'; then
 			initctl start "$j" >>"$LOG" 2>&1 || true
@@ -363,10 +367,10 @@ btd_alive() {
 		p=$(cat "$BTD_PID" 2>/dev/null)
 		[ -n "$p" ] && kill -0 "$p" 2>/dev/null && return 0
 	fi
-	command -v pidof >/dev/null 2>&1 && [ -n "$(pidof rossini-btd 2>/dev/null)" ]
+	command -v pidof >/dev/null 2>&1 && [ -n "$(pidof cyberslate-btd 2>/dev/null)" ]
 }
 
-stop_rossini_btd() {
+stop_cyberslate_btd() {
 	pids=""
 	if [ -f "$BTD_PID" ]; then
 		p=$(cat "$BTD_PID" 2>/dev/null)
@@ -374,7 +378,7 @@ stop_rossini_btd() {
 		rm -f "$BTD_PID"
 	fi
 	if command -v pidof >/dev/null 2>&1; then
-		for p in $(pidof rossini-btd 2>/dev/null); do
+		for p in $(pidof cyberslate-btd 2>/dev/null); do
 			case " $pids " in *" $p "*) ;; *) pids="$pids $p" ;; esac
 		done
 	fi
@@ -395,9 +399,9 @@ stop_rossini_btd() {
 	rm -f "$BTD_SOCK" "$BTD_PCM"
 }
 
-start_rossini_btd() {
+start_cyberslate_btd() {
 	btd_alive && return 0
-	[ -x "$DIR/bin/rossini-btd" ] || { note "btd: $DIR/bin/rossini-btd missing"; return 1; }
+	[ -x "$DIR/bin/cyberslate-btd" ] || { note "btd: $DIR/bin/cyberslate-btd missing"; return 1; }
 	# Ensure MT6631 combo-chip firmware loader (wmt_service) is up before touching /dev/stpbt
 	if [ -f /etc/upstart/wmt.conf ] && ! initctl status wmt 2>/dev/null | grep -q 'start/running'; then
 		initctl start wmt >>"$LOG" 2>&1 || true
@@ -411,9 +415,9 @@ start_rossini_btd() {
 	mkdir -p "$(dirname "$BTD_LOG")" 2>/dev/null || true
 	rm -f "$BTD_SOCK" "$BTD_PCM"
 	if command -v setsid >/dev/null 2>&1; then
-		ROSSINI_BTD_SOCK="$BTD_SOCK" setsid "$DIR/bin/rossini-btd" --sock "$BTD_SOCK" --pcm "$BTD_PCM" --log "$BTD_LOG" </dev/null >>"$BTD_LOG" 2>&1 &
+		CYBERSLATE_BTD_SOCK="$BTD_SOCK" setsid "$DIR/bin/cyberslate-btd" --sock "$BTD_SOCK" --pcm "$BTD_PCM" --log "$BTD_LOG" </dev/null >>"$BTD_LOG" 2>&1 &
 	else
-		ROSSINI_BTD_SOCK="$BTD_SOCK" "$DIR/bin/rossini-btd" --sock "$BTD_SOCK" --pcm "$BTD_PCM" --log "$BTD_LOG" </dev/null >>"$BTD_LOG" 2>&1 &
+		CYBERSLATE_BTD_SOCK="$BTD_SOCK" "$DIR/bin/cyberslate-btd" --sock "$BTD_SOCK" --pcm "$BTD_PCM" --log "$BTD_LOG" </dev/null >>"$BTD_LOG" 2>&1 &
 	fi
 	echo $! > "$BTD_PID"
 	i=0
@@ -422,16 +426,16 @@ start_rossini_btd() {
 		i=$((i + 1))
 	done
 	if [ -S "$BTD_SOCK" ]; then
-		note "btd: started rossini-btd (pid $(cat "$BTD_PID" 2>/dev/null), sock=$BTD_SOCK)"
+		note "btd: started cyberslate-btd (pid $(cat "$BTD_PID" 2>/dev/null), sock=$BTD_SOCK)"
 		return 0
 	fi
-	note "btd: rossini-btd failed to create $BTD_SOCK"
-	stop_rossini_btd
+	note "btd: cyberslate-btd failed to create $BTD_SOCK"
+	stop_cyberslate_btd
 	return 1
 }
 
 stop_stock_bt() {
-	# Tear down any legacy rossini-hfp btmanagerd directly instead of calling `btstack.sh stop`
+	# Tear down any legacy cyberslate-hfp btmanagerd directly instead of calling `btstack.sh stop`
 	# (which restarts Amazon's btmanagerd + acsbtfd and waits up to 23 s for BTstate).
 	if [ -f "$HFP_PID" ]; then
 		: > "$HFP_STOPPING"
@@ -453,12 +457,12 @@ stop_stock_bt() {
 	if command -v pidof >/dev/null 2>&1; then
 		for p in $(pidof btmanagerd acsbtfd audiomgrd 2>/dev/null); do kill "$p" 2>/dev/null || true; done
 	fi
-	rm -f /var/tmp/rossini-hfp.cmd /var/tmp/rossini-hfp.wbs
+	rm -f /tmp/cyberslate/hfp.cmd /tmp/cyberslate/hfp.wbs
 	sleep_half
 }
 
 start_stock_bt() {
-	stop_rossini_btd
+	stop_cyberslate_btd
 	for j in ipcservicemanager broadcastd audiomgrd btmanagerd acsbtfd; do
 		if initctl status "$j" 2>/dev/null | grep -q 'stop/'; then
 			initctl start "$j" >>"$LOG" 2>&1 || true
@@ -472,10 +476,10 @@ powerd_alive() {
 		p=$(cat "$POWERD_PID" 2>/dev/null)
 		[ -n "$p" ] && kill -0 "$p" 2>/dev/null && return 0
 	fi
-	command -v pidof >/dev/null 2>&1 && [ -n "$(pidof rossini-powerd 2>/dev/null)" ]
+	command -v pidof >/dev/null 2>&1 && [ -n "$(pidof cyberslate-powerd 2>/dev/null)" ]
 }
 
-stop_rossini_powerd() {
+stop_cyberslate_powerd() {
 	pids=""
 	if [ -f "$POWERD_PID" ]; then
 		p=$(cat "$POWERD_PID" 2>/dev/null)
@@ -483,7 +487,7 @@ stop_rossini_powerd() {
 		rm -f "$POWERD_PID"
 	fi
 	if command -v pidof >/dev/null 2>&1; then
-		for p in $(pidof rossini-powerd 2>/dev/null); do
+		for p in $(pidof cyberslate-powerd 2>/dev/null); do
 			case " $pids " in *" $p "*) ;; *) pids="$pids $p" ;; esac
 		done
 	fi
@@ -504,19 +508,19 @@ stop_rossini_powerd() {
 	rm -f "$POWERD_SOCK"
 }
 
-start_rossini_powerd() {
+start_cyberslate_powerd() {
 	init_fl=$1
 	powerd_alive && return 0
-	[ -x "$DIR/bin/rossini-powerd" ] || { note "powerd: $DIR/bin/rossini-powerd missing"; return 1; }
+	[ -x "$DIR/bin/cyberslate-powerd" ] || { note "powerd: $DIR/bin/cyberslate-powerd missing"; return 1; }
 	mkdir -p "$(dirname "$POWERD_LOG")" 2>/dev/null || true
 	rm -f "$POWERD_SOCK"
 	case "$init_fl" in ''|*[!0-9]*) init_fl="" ;; esac
 	if command -v setsid >/dev/null 2>&1; then
-		ROSSINI_POWERD_SOCK="$POWERD_SOCK" ROSSINI_POWERD_INIT_LIGHT="$init_fl" \
-			setsid "$DIR/bin/rossini-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
+		CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" CYBERSLATE_POWERD_INIT_LIGHT="$init_fl" \
+			setsid "$DIR/bin/cyberslate-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
 	else
-		ROSSINI_POWERD_SOCK="$POWERD_SOCK" ROSSINI_POWERD_INIT_LIGHT="$init_fl" \
-			"$DIR/bin/rossini-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
+		CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" CYBERSLATE_POWERD_INIT_LIGHT="$init_fl" \
+			"$DIR/bin/cyberslate-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
 	fi
 	echo $! > "$POWERD_PID"
 	i=0
@@ -525,11 +529,11 @@ start_rossini_powerd() {
 		i=$((i + 1))
 	done
 	if [ -S "$POWERD_SOCK" ]; then
-		note "powerd: started rossini-powerd (pid $(cat "$POWERD_PID" 2>/dev/null), sock=$POWERD_SOCK${init_fl:+, init_light=$init_fl})"
+		note "powerd: started cyberslate-powerd (pid $(cat "$POWERD_PID" 2>/dev/null), sock=$POWERD_SOCK${init_fl:+, init_light=$init_fl})"
 		return 0
 	fi
-	note "powerd: rossini-powerd failed to create $POWERD_SOCK"
-	stop_rossini_powerd
+	note "powerd: cyberslate-powerd failed to create $POWERD_SOCK"
+	stop_cyberslate_powerd
 	return 1
 }
 
@@ -548,8 +552,8 @@ stop_stock_x_powerd() {
 }
 
 power_state_now() {
-	if [ -S "$POWERD_SOCK" ] && [ -x "$DIR/bin/rossini-powerd" ]; then
-		ROSSINI_POWERD_SOCK="$POWERD_SOCK" "$DIR/bin/rossini-powerd" --cmd state 2>/dev/null || true
+	if [ -S "$POWERD_SOCK" ] && [ -x "$DIR/bin/cyberslate-powerd" ]; then
+		CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" "$DIR/bin/cyberslate-powerd" --cmd state 2>/dev/null || true
 	else
 		lipc-get-prop -s com.lab126.powerd state 2>/dev/null || true
 	fi
@@ -587,8 +591,8 @@ start_watch() {
 		p=$(cat "$WPID" 2>/dev/null)
 		if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then return 0; fi
 	fi
-	[ -x "$DIR/bin/rossini" ] || return 1
-	detach "$DIR/bin/rossini" watch
+	[ -x "$DIR/bin/cyberslate" ] || return 1
+	detach "$DIR/bin/cyberslate" watch
 	echo $! > "$WPID"
 	note "watch: started detached (pid $!)"
 }
@@ -629,8 +633,8 @@ restore_stock_stack() {
 	splash_log ".. Stopping CyberSlate daemons..."
 	stop_guard
 	stop_kaf
-	stop_rossini_powerd
-	splash_log "OK Stopped rossini-powerd & guard"
+	stop_cyberslate_powerd
+	splash_log "OK Stopped cyberslate-powerd & guard"
 	splash_log ".. Starting stock network stack..."
 	start_stock_net
 	splash_log "OK Started stock network (wifid, cmd, tzd)"
@@ -676,13 +680,13 @@ do_fallback() {
 }
 
 patch_watch_job_if_needed() {
-	# Ensure rossini-watch.conf honors /tmp/rossini-boot-fallback and /mnt/us/rossini/KINDLE so recovery boots run zero CyberSlate daemons.
+	# Ensure cyberslate-watch.conf honors /tmp/cyberslate/boot-fallback, /mnt/us/cyberslate/KINDLE, and /mnt/us/KINDLE so recovery boots run zero CyberSlate daemons.
 	[ -f "$WATCH_JOB" ] || return 0
-	grep -q 'rossini/KINDLE' "$WATCH_JOB" 2>/dev/null && return 0
+	grep -q '/mnt/us/KINDLE' "$WATCH_JOB" 2>/dev/null && return 0
 	cat > "$WATCH_JOB" <<-'EOF'
 	# The Kindle Basic 2024's gesture watcher: swipe up from the bottom edge opens our apps.
-	# Installed by /mnt/us/rossini/autostart.sh on; `autostart.sh off` removes this file.
-	description "rossini watch: bottom-edge swipe opens our apps"
+	# Installed by /mnt/us/cyberslate/autostart.sh on; `autostart.sh off` removes this file.
+	description "cyberslate watch: bottom-edge swipe opens our apps"
 	start on started lab126_gui
 	stop on stopping lab126_gui
 	respawn
@@ -690,21 +694,22 @@ patch_watch_job_if_needed() {
 	normal exit 0
 	script
 		export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-		[ -f /tmp/rossini-boot-fallback ] || [ -f /mnt/us/rossini/KINDLE ] && exit 0
+		[ -f /tmp/cyberslate/boot-fallback ] || [ -f /mnt/us/cyberslate/KINDLE ] || [ -f /mnt/us/KINDLE ] && exit 0
 		# the storage (/mnt/us, a FUSE layer) may still be mounting: wait up to 60 s
 		i=0
-		while [ ! -x /mnt/us/rossini/bin/rossini ] && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
-		[ -x /mnt/us/rossini/bin/rossini ] || exit 0
-		echo $$ > /tmp/rossini-watch.pid
-		exec /mnt/us/rossini/bin/rossini watch
+		while [ ! -x /mnt/us/cyberslate/bin/cyberslate ] && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
+		[ -x /mnt/us/cyberslate/bin/cyberslate ] || exit 0
+		mkdir -p -m 1777 /tmp/cyberslate 2>/dev/null || true
+		echo $$ > /tmp/cyberslate/watch.pid
+		exec /mnt/us/cyberslate/bin/cyberslate watch
 	end script
 	EOF
 }
 
 case "$1" in
 on)
-	if [ ! -x "$DIR/bin/rossini" ] || { [ ! -x "$DIR/bin/rossini-powerd" ] && [ ! -x "$DIR/bin/rossini-kaf" ]; }; then
-		say "on: refused (missing $DIR/bin/rossini or $DIR/bin/rossini-powerd)"
+	if [ ! -x "$DIR/bin/cyberslate" ] || { [ ! -x "$DIR/bin/cyberslate-powerd" ] && [ ! -x "$DIR/bin/cyberslate-kaf" ]; }; then
+		say "on: refused (missing $DIR/bin/cyberslate or $DIR/bin/cyberslate-powerd)"
 		exit 1
 	fi
 	rootfs_rw || { say "on: couldn't remount / read-write"; exit 1; }
@@ -712,14 +717,14 @@ on)
 	mkdir -p "$ETC_UPSTART"
 	cat > "$JOB" <<-'EOF'
 	# Boot straight into CyberSlate (no Java framework, no KPPMainApp) with boot-once failsafe.
-	# Installed by /mnt/us/rossini/startup.sh on; `startup.sh off` removes this file.
-	description "rossini startup: hold back Amazon UI with boot-once fallback"
+	# Installed by /mnt/us/cyberslate/startup.sh on; `startup.sh off` removes this file.
+	description "cyberslate startup: hold back Amazon UI with boot-once fallback"
 	start on starting lab126_gui or starting framework
 	task
 	script
 		export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-		[ -x /mnt/us/rossini/startup.sh ] || exit 0
-		exec /bin/sh /mnt/us/rossini/startup.sh boot "${JOB:-lab126_gui}"
+		[ -x /mnt/us/cyberslate/startup.sh ] || exit 0
+		exec /bin/sh /mnt/us/cyberslate/startup.sh boot "${JOB:-lab126_gui}"
 	end script
 	EOF
 	patch_watch_job_if_needed
@@ -748,10 +753,10 @@ status)
 	[ -f "$ARMING" ] && echo "boot-arming: present ($ARMING)" || echo "boot-arming: clear"
 	[ -f "$FALLBACK" ] && echo "boot-fallback: yes" || echo "boot-fallback: no"
 	[ -f "$CHOSEN" ] && echo "kindle-chosen: yes" || echo "kindle-chosen: no"
-	powerd_alive && echo "rossini-powerd: running" || echo "rossini-powerd: stopped"
-	netd_alive && echo "rossini-netd: running" || echo "rossini-netd: stopped"
-	btd_alive && echo "rossini-btd: running" || echo "rossini-btd: stopped"
-	kaf_alive && echo "rossini-kaf: running" || echo "rossini-kaf: stopped"
+	powerd_alive && echo "cyberslate-powerd: running" || echo "cyberslate-powerd: stopped"
+	netd_alive && echo "cyberslate-netd: running" || echo "cyberslate-netd: stopped"
+	btd_alive && echo "cyberslate-btd: running" || echo "cyberslate-btd: stopped"
+	kaf_alive && echo "cyberslate-kaf: running" || echo "cyberslate-kaf: stopped"
 	echo "powerd: $(initctl status powerd 2>/dev/null || echo unknown)"
 	echo "x: $(initctl status x 2>/dev/null || echo unknown)"
 	echo "wifid: $(initctl status wifid 2>/dev/null || echo unknown)"
@@ -777,9 +782,9 @@ boot)
 		note "boot ($TARGET): kindle chosen in this power cycle — standing aside"
 		exit 0
 	fi
-	if [ -f "$KINDLE_FILE" ]; then
+	if [ -f "$KINDLE_FILE" ] || [ -f "$ROOT_KINDLE_FILE" ]; then
 		: > "$FALLBACK"
-		note "boot ($TARGET): $KINDLE_FILE present — standing aside for stock Kindle UI"
+		note "boot ($TARGET): KINDLE escape file present — standing aside for stock Kindle UI"
 		exit 0
 	fi
 	if [ -f "$EMERGENCY" ]; then
@@ -787,7 +792,7 @@ boot)
 		note "boot ($TARGET): $EMERGENCY present — standing aside so kmc runs it"
 		exit 0
 	fi
-	if [ ! -x "$DIR/bin/rossini" ] || { [ ! -x "$DIR/bin/rossini-powerd" ] && [ ! -x "$DIR/bin/rossini-kaf" ]; }; then
+	if [ ! -x "$DIR/bin/cyberslate" ] || { [ ! -x "$DIR/bin/cyberslate-powerd" ] && [ ! -x "$DIR/bin/cyberslate-kaf" ]; }; then
 		: > "$FALLBACK"
 		note "boot ($TARGET): binaries missing ($DIR/bin) — standing aside for stock Kindle UI"
 		exit 0
@@ -834,35 +839,35 @@ launch)
 		stop_stock_x_powerd
 		stop_kaf
 		splash_log "OK Stopped Xorg & stock powerd"
-		if ! start_rossini_powerd "$init_fl"; then
-			splash_log "FAIL rossini-powerd failed; restoring stock UI"
-			do_fallback "rossini-powerd failed to start"
+		if ! start_cyberslate_powerd "$init_fl"; then
+			splash_log "FAIL cyberslate-powerd failed; restoring stock UI"
+			do_fallback "cyberslate-powerd failed to start"
 			exit 1
 		fi
-		splash_log "OK Started rossini-powerd (light=${init_fl:-0})"
-		note "launch: pure-Linux mode active (x + stock powerd stopped; rossini-powerd + evdev running)"
+		splash_log "OK Started cyberslate-powerd (light=${init_fl:-0})"
+		note "launch: pure-Linux mode active (x + stock powerd stopped; cyberslate-powerd + evdev running)"
 	else
 		start_kaf
-		splash_log "OK Started rossini-kaf"
+		splash_log "OK Started cyberslate-kaf"
 	fi
 	if use_pure_netd; then
 		splash_log ".. Stopping stock network stack..."
 		stop_stock_net
-		if ! start_rossini_netd; then
-			splash_log "WARN rossini-netd failed; using stock network"
-			note "launch: rossini-netd failed — restoring stock cmd/wifid/tzd"
+		if ! start_cyberslate_netd; then
+			splash_log "WARN cyberslate-netd failed; using stock network"
+			note "launch: cyberslate-netd failed — restoring stock cmd/wifid/tzd"
 			start_stock_net
 		else
-			splash_log "OK Started rossini-netd (wlan0)"
+			splash_log "OK Started cyberslate-netd (wlan0)"
 		fi
 	fi
 	if use_pure_btd; then
-		if ! start_rossini_btd; then
-			splash_log "WARN rossini-btd failed; using stock Bluetooth"
-			note "launch: rossini-btd failed — restoring stock btmanagerd/acsbtfd/audiomgrd"
+		if ! start_cyberslate_btd; then
+			splash_log "WARN cyberslate-btd failed; using stock Bluetooth"
+			note "launch: cyberslate-btd failed — restoring stock btmanagerd/acsbtfd/audiomgrd"
 			start_stock_bt
 		else
-			splash_log "OK Started rossini-btd (/dev/stpbt)"
+			splash_log "OK Started cyberslate-btd (/dev/stpbt)"
 		fi
 	fi
 	start_watch
@@ -906,15 +911,15 @@ guard)
 		fi
 		if amazon_down; then
 			if use_pure_linux; then
-				powerd_alive || start_rossini_powerd ""
+				powerd_alive || start_cyberslate_powerd ""
 			else
 				kaf_alive || start_kaf
 			fi
 			if use_pure_netd; then
-				netd_alive || start_rossini_netd
+				netd_alive || start_cyberslate_netd
 			fi
 			if use_pure_btd; then
-				btd_alive || start_rossini_btd
+				btd_alive || start_cyberslate_btd
 			fi
 		fi
 		if ! app_alive; then
@@ -1011,27 +1016,27 @@ reclaim)
 		stop_stock_x_powerd
 		stop_kaf
 		splash_log "OK Stopped Xorg & stock powerd"
-		if ! start_rossini_powerd "$init_fl"; then
-			splash_log "FAIL rossini-powerd failed; restoring stock UI"
-			do_fallback "rossini-powerd failed on reclaim"
+		if ! start_cyberslate_powerd "$init_fl"; then
+			splash_log "FAIL cyberslate-powerd failed; restoring stock UI"
+			do_fallback "cyberslate-powerd failed on reclaim"
 			exit 1
 		fi
-		splash_log "OK Started rossini-powerd (light=${init_fl:-0})"
+		splash_log "OK Started cyberslate-powerd (light=${init_fl:-0})"
 		if use_pure_netd; then
 			splash_log ".. Stopping stock network stack..."
 			stop_stock_net
-			if start_rossini_netd; then
-				splash_log "OK Started rossini-netd (wlan0)"
+			if start_cyberslate_netd; then
+				splash_log "OK Started cyberslate-netd (wlan0)"
 			else
-				splash_log "WARN rossini-netd failed; using stock network"
+				splash_log "WARN cyberslate-netd failed; using stock network"
 				start_stock_net
 			fi
 		fi
 		if use_pure_btd; then
-			if start_rossini_btd; then
-				splash_log "OK Started rossini-btd (/dev/stpbt)"
+			if start_cyberslate_btd; then
+				splash_log "OK Started cyberslate-btd (/dev/stpbt)"
 			else
-				splash_log "WARN rossini-btd failed; using stock Bluetooth"
+				splash_log "WARN cyberslate-btd failed; using stock Bluetooth"
 				start_stock_bt
 			fi
 		fi
@@ -1040,14 +1045,14 @@ reclaim)
 		splash_log "OK Launching CyberSlate Apps..."
 		command -v usleep >/dev/null 2>&1 && usleep 250000 || true
 		splash_stop
-		ROSSINI_FROM_RECLAIM=1 /bin/sh "$DIR/launch.sh" apps checked >>"$LOG" 2>&1 || true
+		CYBERSLATE_FROM_RECLAIM=1 /bin/sh "$DIR/launch.sh" apps checked >>"$LOG" 2>&1 || true
 		stop_amazon_bloat
 		note "reclaim: Amazon UI + x + powerd + bloat stopped; pure-Linux daemons + evdev Apps + guard active"
 	else
 		start_kaf
 		start_watch
 		splash_stop
-		note "reclaim: Amazon UI stopped; rossini-kaf + watch + guard active"
+		note "reclaim: Amazon UI stopped; cyberslate-kaf + watch + guard active"
 	fi
 	rm -rf "$RECLAIM_LOCK"
 	trap - EXIT
@@ -1062,22 +1067,22 @@ watch-restart)
 
 powerd-restart)
 	cur_fl=""
-	if [ -S "$POWERD_SOCK" ] && [ -x "$DIR/bin/rossini-powerd" ]; then
-		cur_fl=$(ROSSINI_POWERD_SOCK="$POWERD_SOCK" "$DIR/bin/rossini-powerd" --cmd "light get" 2>/dev/null | awk '{print $2}')
+	if [ -S "$POWERD_SOCK" ] && [ -x "$DIR/bin/cyberslate-powerd" ]; then
+		cur_fl=$(CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" "$DIR/bin/cyberslate-powerd" --cmd "light get" 2>/dev/null | awk '{print $2}')
 	fi
-	stop_rossini_powerd
-	start_rossini_powerd "$cur_fl"
+	stop_cyberslate_powerd
+	start_cyberslate_powerd "$cur_fl"
 	;;
 
 netd-restart)
-	stop_rossini_netd
-	start_rossini_netd
+	stop_cyberslate_netd
+	start_cyberslate_netd
 	;;
 
 btd-restart)
-	stop_rossini_btd
+	stop_cyberslate_btd
 	stop_stock_bt
-	start_rossini_btd
+	start_cyberslate_btd
 	;;
 
 prune)

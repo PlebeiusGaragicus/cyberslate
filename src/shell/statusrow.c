@@ -21,7 +21,7 @@
 
 #include "icons.h"
 #include "player_ui.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define AUTO_SYNC_S (6 * 3600)   /* auto-sync when opening Apps or a synced app if the last sync is at least 6 h old */
 #define BURST_MAX_MS 75000.0      /* a sync gives up after this (Wi-Fi never came, a relay hung) */
@@ -42,7 +42,7 @@ int wn_unread_count(void) {   /* White Noise's unread messages (-1: not set up, 
 static time_t synced_at;
 static time_t last_sync(void) {   /* cache/today-synced: "EPOCH ok|failed" (sets sync_result) */
 	char p[600], b[48] = "";
-	snprintf(p, sizeof(p), "%s/cache/today-synced", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/today-synced", cs_home);
 	if (read_file(p, b, sizeof(b)) <= 0) return 0;
 	if (!burst) sync_result = strstr(b, "failed") ? 0 : strstr(b, "ok") ? 1 : -1;
 	return synced_at = (time_t)atoll(b);
@@ -51,9 +51,9 @@ static void burst_end(const char *why, int bad) {
 	burst = 0, burst_gen++;
 	sync_result = !bad;
 	char p[600], t[48];
-	snprintf(p, sizeof(p), "%s/cache", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache", cs_home);
 	mkdir(p, 0755);
-	snprintf(p, sizeof(p), "%s/cache/today-synced", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/today-synced", cs_home);
 	snprintf(t, sizeof(t), "%lld %s", (long long)time(NULL), bad ? "failed" : "ok");
 	write_file(p, t);
 	synced_at = time(NULL);
@@ -95,8 +95,8 @@ static void sync_start(int user) {
 	if (sync_changed) sync_changed();
 }
 void srow_sync_now(void) { sync_start(1); }   /* (the control center's Sync: the user's) */
-void srow_sync_charger(void) { if (!wifi_held()) sync_start(0); }   /* (rossini.h) plugged in: not while the user holds Wi-Fi off */
-int srow_sync_if_stale(void) {   /* (rossini.h) a sync of everything if the last is AUTO_SYNC_S old; not while held off */
+void srow_sync_charger(void) { if (!wifi_held()) sync_start(0); }   /* (cyberslate.h) plugged in: not while the user holds Wi-Fi off */
+int srow_sync_if_stale(void) {   /* (cyberslate.h) a sync of everything if the last is AUTO_SYNC_S old; not while held off */
 	if (burst || wifi_held() || time(NULL) - last_sync() < AUTO_SYNC_S) return 0;
 	logm("sync: the last one is over %d h old", AUTO_SYNC_S / 3600);
 	sync_start(0);

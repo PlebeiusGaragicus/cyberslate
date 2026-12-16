@@ -3,8 +3,8 @@
  * array of tokens that point back into it; nothing is copied until asked.
  * Enough for Nostr relay messages and our own cache files.
  */
-#ifndef KAPPS_JSON_H
-#define KAPPS_JSON_H
+#ifndef CYBERSLATE_JSON_H
+#define CYBERSLATE_JSON_H
 #include <stddef.h>
 
 enum { J_OBJ = 1, J_ARR, J_STR, J_PRIM };   /* PRIM: number, true, false, null */

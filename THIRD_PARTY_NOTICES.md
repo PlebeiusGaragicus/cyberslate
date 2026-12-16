@@ -15,11 +15,11 @@ Because this repository ships **source code only**, upstream libraries are fetch
 - **Keyboard dictionary** (`device/dict/en.txt`): Derived from SCOWL + wordfreq (`device/dict/LICENSE.txt`).
 
 ## Fetched & Built from Source at Build Time (Not Shipped)
-- **FBInk** (`tools/build-rossini.sh`, pinned commit): GPL-3.0.
-- **BearSSL 0.6** (`tools/build-rossini.sh`): MIT License.
-- **FAAD2 2.11.4** (`tools/build-rossini.sh`): GPL-2.0+.
-- **BlueZ libsbc** (`tools/build-rossini.sh`): LGPL-2.1+ / GPL-2.0+.
-- **RNNoise 0.1** (`tools/build-rossini.sh`): BSD-3-Clause.
+- **FBInk** (`tools/build.sh`, pinned commit): GPL-3.0.
+- **BearSSL 0.6** (`tools/build.sh`): MIT License.
+- **FAAD2 2.11.4** (`tools/build.sh`): GPL-2.0+.
+- **BlueZ libsbc** (`tools/build.sh`): LGPL-2.1+ / GPL-2.0+.
+- **RNNoise 0.1** (`tools/build.sh`): BSD-3-Clause.
 - **Dropbear** (`tools/build-sshd.sh`): MIT-style Dropbear License.
 - **hostapd 2.11 + libnl 3.11** (`tools/build-hostapd.sh`): BSD-3-Clause / LGPL-2.1.
 - **CPython 3.14.7** (`tools/build-python.sh`): PSF License 2.0.

@@ -20,7 +20,7 @@
 
 #include "abook.h"
 #include "cfg.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "settings.h"
 
 enum { HOT_SLEEP0 = SETTING_HOT0, HOT_AUTO = SETTING_HOT0 + 10, HOT_BOON, HOT_NOEMIT, HOT_BTIDLE };

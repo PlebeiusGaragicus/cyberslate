@@ -2,7 +2,7 @@
 """
 tools/math-ask-try.py OUT_DIR MODEL "question" [APP] — Math's Ask (or APP's: logic), by a real model, on the Mac: pyapps/APP/ask.py's prompt
 sent by the Kindle with its own keys (tools/llm-via-kindle.sh; VIBE_HOST: the Kindle), the scene run here
-(rossini-texd), its errors sent back once as the app does. OUT_DIR gets explainer.py (what would be kept), and the
+(cyberslate-texd), its errors sent back once as the app does. OUT_DIR gets explainer.py (what would be kept), and the
 errors left. Render it with lab/scene/try.py.
 """
 import json, os, subprocess, sys, tempfile, time

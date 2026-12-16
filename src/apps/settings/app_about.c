@@ -1,15 +1,15 @@
 /*
  * app_about.c — Settings › About: what is installed, and on what. Read when it opens; nothing on the network.
  *
- *   THIS BUILD   the commit (tools/deploy-rossini.sh's VERSION, KAPPS_DIR/VERSION: "REV DATE TIME rossini MD5"; REV
+ *   THIS BUILD   the commit (tools/deploy.sh's VERSION, CYBERSLATE_DIR/VERSION: "REV DATE TIME rossini MD5"; REV
  *                "+dirty": not all of it committed), when it was installed (the Mac's clock, Pacific), the binary's
  *                fingerprint (MD5's first 8), the installs so far (logs/deploy.txt's "deploy: done" lines), how long
  *                this run has been going (/proc/self/stat).
  *   THIS KINDLE  the model (/etc/version.txt: "stinger" the Oasis 3, "rossini" the Kindle Basic 2024), Amazon's
  *                software (/etc/prettyversion.txt), Linux (uname), up for (/proc/uptime), storage (statvfs of
- *                KAPPS_HOME, /mnt/us's).
+ *                CYBERSLATE_HOME, /mnt/us's).
  *
- * In tools/shots-rossini.sh (SHOT_NOW set) every value is a fixed sample, so the screenshot doesn't change.
+ * In tools/shots.sh (SHOT_NOW set) every value is a fixed sample, so the screenshot doesn't change.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,7 +20,7 @@
 #include <unistd.h>
 
 #include "icons.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 enum { NROW = 10 };
 static struct { const char *sec; char k[24], v[120]; } R[NROW];
@@ -74,13 +74,13 @@ static void gather(void) {
 	}
 	/* the build */
 	char r[48] = "", dt[16] = "", tm[16] = "", md5[16] = "";
-	snprintf(p, sizeof(p), "%s/VERSION", kapps_dir);
+	snprintf(p, sizeof(p), "%s/VERSION", cs_dir);
 	if (read_file(p, b, sizeof(b)) > 0) sscanf(b, "%47s %15s %15s %*s %15s", r, dt, tm, md5);
 	char *dirty = strstr(r, "+dirty");
 	if (dirty) *dirty = 0;
 	snprintf(rev, sizeof(rev), "%s", r);
 	if (r[0]) snprintf(v, sizeof(v), "%s%s", r, dirty ? ", with changes not committed" : "");
-	else snprintf(v, sizeof(v), "Not installed by deploy-rossini.sh");
+	else snprintf(v, sizeof(v), "Not installed by deploy.sh");
 	add("THIS BUILD", "Build", v);
 	v[0] = 0;
 	if (dt[0]) when(dt, tm, v, sizeof(v));
@@ -135,7 +135,7 @@ static void gather(void) {
 	add("THIS KINDLE", "Up for", v);
 	v[0] = 0;
 	struct statvfs sv;
-	if (statvfs(kapps_home, &sv) == 0 && sv.f_blocks) {
+	if (statvfs(cs_home, &sv) == 0 && sv.f_blocks) {
 		double gb = 1e9, fr = (double)sv.f_bavail * sv.f_frsize / gb, all = (double)sv.f_blocks * sv.f_frsize / gb;
 		snprintf(v, sizeof(v), "%.1f GB free of %.1f GB", fr, all);
 	}

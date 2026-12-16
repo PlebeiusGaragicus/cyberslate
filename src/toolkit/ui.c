@@ -952,7 +952,7 @@ void set_moves(int on) {
  * (without grabbing it, so X still gets all touches). Decodes MT protocol B (ABS_MT_SLOT, ABS_MT_TRACKING_ID,
  * ABS_MT_POSITION_X/Y) and emits EV_FDOWN / EV_FMOVE / EV_FUP per slot on SYN_REPORT. The Kindle Basic 2024's
  * pt_mt controller tracks at most two fingers; its raw coordinates match screen pixels without rotation. Opened
- * only while a .fingers screen is on top. On Mac builds, KAPPS_INPUT accepts "CS finger down|move|up N X Y". */
+ * only while a .fingers screen is on top. On Mac builds, CYBERSLATE_INPUT accepts "CS finger down|move|up N X Y". */
 #define FG_MAX 10
 static int fg_fd = -1, fg_cur;
 static struct { int id, x, y, was, sx, sy; } fg[FG_MAX];
@@ -960,7 +960,7 @@ typedef struct { unsigned long sec, usec; unsigned short type, code; int value; 
 	names clash with ours) */
 void set_fingers(int on) {
 	if (on && fg_fd < 0) {
-		const char *dev = dev_input("ROSSINI_TOUCH", "pt_mt cyttsp goodix", NULL);
+		const char *dev = dev_input("CYBERSLATE_TOUCH", "pt_mt cyttsp goodix", NULL);
 		fg_fd = dev ? open(dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC) : -1;
 		for (int i = 0; i < FG_MAX; i++) fg[i].id = -1, fg[i].was = 0;
 		fg_cur = 0;
@@ -1014,15 +1014,15 @@ static void fingers_read(void) {
 }
 
 static int open_input(void) {
-	if (getenv("KAPPS_NO_INPUT")) return -1;
-	const char *fifo = getenv("KAPPS_INPUT");
+	if (getenv("CYBERSLATE_NO_INPUT")) return -1;
+	const char *fifo = getenv("CYBERSLATE_INPUT");
 	if (!fifo || !*fifo) {
 		/* not under the launcher: run our own input server */
-		snprintf(own_fifo, sizeof(own_fifo), "/var/run/kapps-input.%d", getpid());
+		snprintf(own_fifo, sizeof(own_fifo), "/tmp/cyberslate/input.%d", getpid());
 		if (mkfifo(own_fifo, 0600) != 0) { own_fifo[0] = 0; return -1; }
 		fifo = own_fifo;
 		char kinput[512];
-		snprintf(kinput, sizeof(kinput), "%s/bin/kinput", kapps_dir);
+		snprintf(kinput, sizeof(kinput), "%s/bin/kinput", cs_dir);
 		serve_pid = fork();
 		if (serve_pid == 0) { execl(kinput, "kinput", "serve", fifo, (char *)NULL); _exit(127); }
 	}
@@ -1087,9 +1087,9 @@ extern void on_power(const char *what, int value);   /* main.c: stop mode sleeps
 int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
 static void do_redraw(void);
 static void handle_line(char *line) {
-	/* `CS shot PATH` (when KAPPS_SHOT_LINES is set, used by tools/drive.py): flush any pending redraw and save the
+	/* `CS shot PATH` (when CYBERSLATE_SHOT_LINES is set, used by tools/drive.py): flush any pending redraw and save the
 	 * framebuffer as a PNG. */
-	if (getenv("KAPPS_SHOT_LINES")) {
+	if (getenv("CYBERSLATE_SHOT_LINES")) {
 		char *sp = strstr(line, " shot ");
 		if (sp && sp - line < 24) {
 			do_redraw();
@@ -1274,12 +1274,12 @@ static volatile sig_atomic_t got_signal;
 static void on_signal(int sig) { got_signal = sig; quit = 1; }
 
 int ui_init(void) {
-	kapps_dir = env_or("KAPPS_DIR", "/mnt/us/kapps");
-	kapps_home = env_or("KAPPS_HOME", "/mnt/us/kapps");
+	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
+	cs_home = env_or("CYBERSLATE_HOME", "/mnt/us/cyberslate");
 	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);   /* the device clock is UTC; show Pacific */
 	tzset();
 	tlog_check();
-	ui_mode_pause = strcmp(env_or("KAPPS_UI_MODE", "pause"), "stop") != 0;
+	ui_mode_pause = strcmp(env_or("CYBERSLATE_UI_MODE", "pause"), "stop") != 0;
 	ui_power_exit = ui_mode_pause && !strcmp(env_or("POWER_EXIT", "0"), "1");
 
 	memset(&cfg, 0, sizeof(cfg));

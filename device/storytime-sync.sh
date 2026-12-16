@@ -11,7 +11,7 @@
 # Illustrated booklets: requests with kind=booklet go to POST /booklets; GET /booklets.tsv → server-booklets.tsv;
 # completed booklets → booklets/ID/ (pictures.tsv, N.jpg, cover.jpg, then booklet.tsv); GET /styles.tsv and style
 # samples once a day. Missing booklet/style endpoints (404/405) are ignored quietly.
-D=${KAPPS_HOME:-/mnt/us/rossini}
+D=${CYBERSLATE_HOME:-/mnt/us/cyberslate}
 S=$D/storytime
 OUT=${STORY_BOOKS:-$S/books}   # kept out of documents/ and books/ so stories stay out of the Reader's Books
 mkdir -p "$S/requests" "$S/stories" "$S/covers" "$S/booklets" "$S/styles" "$OUT"
@@ -31,9 +31,9 @@ trap 'rm -rf "$LOCK"' EXIT
 # Nothing is sent unless storytime.env exists (STORY_URL, default https://api.abvstudio.net/storytime; STORY_KEY,
 # falling back to llm.env's API_KEY). After a 401/403, further requests are paused until the config file changes:
 # abvstudio.net bans an IP for an hour after a few refused logins.
-# Key files live root-owned in ROSSINI_SECRETS; a file placed in config/ over USB takes precedence until moved
+# Key files live root-owned in CYBERSLATE_SECRETS; a file placed in config/ over USB takes precedence until moved
 # (matches cfg.h secret_path).
-SEC=${ROSSINI_SECRETS:-/var/local/rossini}
+SEC=${CYBERSLATE_SECRETS:-/var/local/cyberslate}
 sec() { if [ -f "$D/config/$1" ]; then echo "$D/config/$1"; else echo "$SEC/$1"; fi; }
 CONF=$(sec storytime.env)
 [ -f "$CONF" ] || { echo "config"; exit 0; }

@@ -32,14 +32,14 @@ const char *priv_dir(void) {
 	static const char *dir;
 	if (checked) return dir;
 	checked = 1;
-	const char *e = getenv("ROSSINI_PRIV_DIR");
+	const char *e = getenv("CYBERSLATE_PRIV_DIR");
 	if (e) {
 		if (*e && (mkdir(e, 0700) == 0 || errno == EEXIST)) dir = e;
 		return dir;
 	}
 #ifdef __linux__
 	if (geteuid() != 0) return NULL;
-	static const char d[] = "/var/local/rossini-cache";   /* (not the secrets' folder, /var/local/rossini: nothing secret here) */
+	static const char d[] = "/var/local/cyberslate-cache";   /* (not the secrets' folder, /var/local/cyberslate: nothing secret here) */
 	struct stat st;
 	if (mkdir(d, 0700) != 0 && errno != EEXIST) return NULL;
 	/* (root's alone: what is read back from here is trusted, trust anchors among it) */

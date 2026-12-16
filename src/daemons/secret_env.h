@@ -1,19 +1,19 @@
 /*
  * secret_env.h — lightweight KEY=value reader for glibc helpers (no stdin/stdout/stderr imports).
  */
-#ifndef ROSSINI_SECRET_ENV_H
-#define ROSSINI_SECRET_ENV_H
+#ifndef CYBERSLATE_SECRET_ENV_H
+#define CYBERSLATE_SECRET_ENV_H
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static int secret_env_get(const char *file, const char *key, char *out, size_t n)
 {
-	const char *dir = getenv("ROSSINI_SECRETS");
+	const char *dir = getenv("CYBERSLATE_SECRETS");
 	char p[600], l[1200];
 	if (n)
 		out[0] = 0;
-	snprintf(p, sizeof p, "%s/%s", dir && *dir ? dir : "/var/local/rossini", file);
+	snprintf(p, sizeof p, "%s/%s", dir && *dir ? dir : "/var/local/cyberslate", file);
 	FILE *f = fopen(p, "r");
 	int found = 0;
 	if (!f)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/netd-test.py — comprehensive unit & integration tests for rossini-netd:
+tests/netd-test.py — comprehensive unit & integration tests for cyberslate-netd:
   - Mock wpa_supplicant UNIX datagram ctrl_iface server (real protocol: PING, ATTACH, STATUS,
     SIGNAL_POLL, LIST_NETWORKS, SCAN, BSS FIRST/NEXT, ADD_NETWORK, SET_NETWORK, ENABLE_NETWORK,
     SELECT_NETWORK, REMOVE_NETWORK, SAVE_CONFIG, DISCONNECT, RECONNECT + unsolicited CTRL-EVENTs)
@@ -8,19 +8,19 @@ tests/netd-test.py — comprehensive unit & integration tests for rossini-netd:
   - Real device/netd-migrate.sh against mock lipc-hash-prop profileData + wifi-pending (0600, no leaked PSKs)
   - Boondocking / No emissions enforcement via config/radio.conf
   - AP mode pause/resume (ap-pause / ap-resume)
-  - Live end-to-end integration: rossini-host (Settings › Wi-Fi + header icon) <-> rossini-netd-host
+  - Live end-to-end integration: cyberslate-host (Settings › Wi-Fi + header icon) <-> cyberslate-netd-host
 
-Usage: python3 -I tests/netd-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/netd-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, select, shutil, socket, stat, struct, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if len(sys.argv) > 1 and os.path.basename(sys.argv[1]).startswith("rossini-host"):
-    NETD = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "rossini-netd-host")
-    ROSSINI_HOST = os.path.abspath(sys.argv[1])
+if len(sys.argv) > 1 and os.path.basename(sys.argv[1]).startswith("cyberslate-host"):
+    NETD = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "cyberslate-netd-host")
+    CYBERSLATE_HOST = os.path.abspath(sys.argv[1])
 else:
-    NETD = os.path.join(ROOT, ".build/rossini/rossini-netd-host")
-    ROSSINI_HOST = os.path.join(ROOT, ".build/rossini/rossini-host")
+    NETD = os.path.join(ROOT, ".build/cyberslate/cyberslate-netd-host")
+    CYBERSLATE_HOST = os.path.join(ROOT, ".build/cyberslate/cyberslate-host")
 
 ok = []
 
@@ -277,16 +277,16 @@ class MockNetd:
         dhcp_sh = os.path.join(ROOT, "device/dhcp.sh")
         self.mock_dhcp = os.path.join(self.tmp, "mock-udhcpc.sh")
         wfile(self.mock_dhcp, f"""#!/bin/sh
-export ROSSINI_NETD_BIN="{NETD}"
-export ROSSINI_NETD_SOCK="{self.sock_path}"
-export ROSSINI_RESOLV_RUN="{self.resolv_run}"
-export ROSSINI_RESOLV_TMP="{self.resolv_tmp}"
-export ROSSINI_IF_STATE_DIR="{self.tmp}"
-export ROSSINI_NTP_STAMP="{self.tmp}/ntp-stamp"
-export ROSSINI_DHCP_LOG="{self.dhcp_log}"
-export ROSSINI_DHCP_DRY=1
-export ROSSINI_NTP_CMD='echo ntp-synced >> "{self.ntp_log}"'
-export ROSSINI_HWCLOCK_CMD='echo hwclock-written >> "{self.ntp_log}"'
+export CYBERSLATE_NETD_BIN="{NETD}"
+export CYBERSLATE_NETD_SOCK="{self.sock_path}"
+export CYBERSLATE_RESOLV_RUN="{self.resolv_run}"
+export CYBERSLATE_RESOLV_TMP="{self.resolv_tmp}"
+export CYBERSLATE_IF_STATE_DIR="{self.tmp}"
+export CYBERSLATE_NTP_STAMP="{self.tmp}/ntp-stamp"
+export CYBERSLATE_DHCP_LOG="{self.dhcp_log}"
+export CYBERSLATE_DHCP_DRY=1
+export CYBERSLATE_NTP_CMD='echo ntp-synced >> "{self.ntp_log}"'
+export CYBERSLATE_HWCLOCK_CMD='echo hwclock-written >> "{self.ntp_log}"'
 export interface=wlan0 ip=192.168.5.77 subnet=255.255.255.0 router=192.168.5.1 dns="1.1.1.1 8.8.8.8" domain="lan"
 sh "{dhcp_sh}" bound
 sleep 60
@@ -295,17 +295,17 @@ sleep 60
 
         self.env = dict(
             os.environ,
-            ROSSINI_NETD_SOCK=self.sock_path,
-            ROSSINI_NETD_WPA_CONF=self.wpa_conf,
-            ROSSINI_NETD_WPA_CTRL_DIR=self.ctrl_dir,
-            ROSSINI_NETD_IFACE="wlan0",
-            ROSSINI_NETD_WMT_DEV=self.wmt_file,
-            ROSSINI_NETD_WPA_BIN="none",
-            ROSSINI_NETD_DHCP_CMD=f"sh '{self.mock_dhcp}'",
-            ROSSINI_NETD_FLUSH_CMD="true",
-            ROSSINI_NETD_RADIO_CONF=self.radio_conf,
-            ROSSINI_NETD_SIG_POLL_MS="250",
-            ROSSINI_NETD_REENABLE_MS="600",
+            CYBERSLATE_NETD_SOCK=self.sock_path,
+            CYBERSLATE_NETD_WPA_CONF=self.wpa_conf,
+            CYBERSLATE_NETD_WPA_CTRL_DIR=self.ctrl_dir,
+            CYBERSLATE_NETD_IFACE="wlan0",
+            CYBERSLATE_NETD_WMT_DEV=self.wmt_file,
+            CYBERSLATE_NETD_WPA_BIN="none",
+            CYBERSLATE_NETD_DHCP_CMD=f"sh '{self.mock_dhcp}'",
+            CYBERSLATE_NETD_FLUSH_CMD="true",
+            CYBERSLATE_NETD_RADIO_CONF=self.radio_conf,
+            CYBERSLATE_NETD_SIG_POLL_MS="250",
+            CYBERSLATE_NETD_REENABLE_MS="600",
         )
         if extra_env:
             self.env.update(extra_env)
@@ -399,7 +399,7 @@ sleep 60
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 
-# ---- 1-7. Core rossini-netd + dhcp.sh + wpa_supplicant ctrl_iface tests ------------------------------------------
+# ---- 1-7. Core cyberslate-netd + dhcp.sh + wpa_supplicant ctrl_iface tests ------------------------------------------
 d = MockNetd()
 try:
     # 1. Startup auto-connects -> CTRL-EVENT-CONNECTED -> mock udhcpc -> real dhcp.sh bound -> CONNECTED + resolv.conf + NTP!
@@ -585,9 +585,9 @@ EOF
     menv = dict(
         os.environ,
         PATH=f"{mbin}:{os.environ.get('PATH', '')}",
-        ROSSINI_NETD_WPA_CONF=dest,
-        ROSSINI_WIFI_PENDING=pend,
-        ROSSINI_NETD_LOG=mlog,
+        CYBERSLATE_NETD_WPA_CONF=dest,
+        CYBERSLATE_WIFI_PENDING=pend,
+        CYBERSLATE_NETD_LOG=mlog,
     )
     r1 = subprocess.run(["/bin/sh", os.path.join(ROOT, "device/netd-migrate.sh")], env=menv, capture_output=True, text=True)
     conf_txt = rfile(dest)
@@ -611,8 +611,8 @@ EOF
 finally:
     shutil.rmtree(mig_tmp, ignore_errors=True)
 
-# ---- 9. Live end-to-end integration: rossini-host <-> rossini-netd-host ------------------------------------------
-if os.path.exists(ROSSINI_HOST):
+# ---- 9. Live end-to-end integration: cyberslate-host <-> cyberslate-netd-host ------------------------------------------
+if os.path.exists(CYBERSLATE_HOST):
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     import drive
     d2 = MockNetd()
@@ -622,22 +622,22 @@ if os.path.exists(ROSSINI_HOST):
         home = os.path.join(app_tmp, "home")
         shutil.copytree(os.path.join(ROOT, "tools/shots-seed"), home)
         os.makedirs(os.path.join(home, "logs"), exist_ok=True)
-        log = os.path.join(home, "logs/kapps.txt")
+        log = os.path.join(home, "logs/cyberslate.txt")
         touch_fifo = os.path.join(app_tmp, "touch.ev")
         os.mkfifo(touch_fifo)
         env = dict(
             os.environ,
-            KAPPS_HOME=home,
-            KAPPS_DIR=drive.kapps_dir(ROOT),
-            ROSSINI_SECRETS=os.path.join(app_tmp, "sec"),
-            KAPPS_STORAGE_TEST="1",
-            KAPPS_LOG=log,
-            KAPPS_SCREEN="1072x1448@300",
-            ROSSINI_EVDEV="1",
-            ROSSINI_TOUCH=touch_fifo,
-            ROSSINI_NETD_SOCK=d2.sock_path,
+            CYBERSLATE_HOME=home,
+            CYBERSLATE_DIR=drive.cs_dir(ROOT),
+            CYBERSLATE_SECRETS=os.path.join(app_tmp, "sec"),
+            CYBERSLATE_STORAGE_TEST="1",
+            CYBERSLATE_LOG=log,
+            CYBERSLATE_SCREEN="1072x1448@300",
+            CYBERSLATE_EVDEV="1",
+            CYBERSLATE_TOUCH=touch_fifo,
+            CYBERSLATE_NETD_SOCK=d2.sock_path,
         )
-        ap = subprocess.Popen([ROSSINI_HOST, "apps:utilities"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ap = subprocess.Popen([CYBERSLATE_HOST, "apps:utilities"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         tfd = os.open(touch_fifo, os.O_WRONLY)
 
         def logtext():
@@ -665,22 +665,22 @@ if os.path.exists(ROSSINI_HOST):
         ready = wait_log("evdev: reading", secs=4.0)
         # Open Settings › Wi-Fi (Row 2 Col 1 of Settings Page 1: x=117, y=324)
         ev_tap(117, 324, wait_s=0.8)
-        check("9a. Live rossini-host opens Settings › Wi-Fi backed by rossini-netd (zero lipc)",
+        check("9a. Live cyberslate-host opens Settings › Wi-Fi backed by cyberslate-netd (zero lipc)",
               ready and wait_log("open wifi", secs=2.5), logtext()[-300:])
 
         # Toggle Wi-Fi switch OFF on Settings › Wi-Fi (top-right pill switch: x=660, y=156)
         n0 = len(logtext())
         ev_tap(660, 156, wait_s=0.8)
         st_off = d2.cmd("status")
-        check("9b. Settings › Wi-Fi switch OFF turns rossini-netd radio off without airplane-mode bounce",
-              "radio=0 state=NA" in st_off and wait_log("via rossini-netd, Bluetooth untouched", secs=2.5, start=n0),
+        check("9b. Settings › Wi-Fi switch OFF turns cyberslate-netd radio off without airplane-mode bounce",
+              "radio=0 state=NA" in st_off and wait_log("via cyberslate-netd, Bluetooth untouched", secs=2.5, start=n0),
               f"st={st_off} log={logtext()[n0:][-250:]}")
 
-        # Toggle Wi-Fi switch back ON -> rossini-netd reconnects and streams event radio 1 + state CONNECTED to radio_main!
+        # Toggle Wi-Fi switch back ON -> cyberslate-netd reconnects and streams event radio 1 + state CONNECTED to radio_main!
         n1 = len(logtext())
         ev_tap(660, 156, wait_s=1.2)
         st_on = d2.cmd("status")
-        check("9c. Settings › Wi-Fi switch ON turns rossini-netd on and streams live events to rossini-host",
+        check("9c. Settings › Wi-Fi switch ON turns cyberslate-netd on and streams live events to cyberslate-host",
               "radio=1 state=CONNECTED" in st_on and wait_log("wifi: CONNECTED (event)", secs=3.5, start=n1),
               f"st={st_on} log={logtext()[n1:][-250:]}")
 

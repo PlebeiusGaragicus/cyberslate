@@ -16,7 +16,7 @@
 #include <time.h>
 
 #include "icons.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 /* screen opened by the Wi-Fi tile's › (cyberslate.c's prog_init overrides this with app_wifinets.c's saved-networks screen) */
 Screen *wifi_app_screen = &wifi_screen;
@@ -88,7 +88,7 @@ static int ssh_on(void);
 /* Connected state for the Bluetooth dots and tile label: btfd's BTstate 2, or a headset linked over Hands-Free
  * (status_bt_linked, CyberSlate's headset.c). btfd tracks only A2DP and drops it after 20 minutes of silence as a
  * power-save timeout even while HFP remains active for recording and button presses. */
-int (*status_bt_linked)(void);   /* (rossini.h) */
+int (*status_bt_linked)(void);   /* (cyberslate.h) */
 static int bt_linked(void) {
 	int b = bt_state();
 	return b == 2 || (b == 1 && status_bt_linked && status_bt_linked());
@@ -151,8 +151,8 @@ static void light_changed(void) {   /* (light_read_bg's answer differs from what
 	repaint();
 	if (top() == &status_screen) redraw_overlay();
 }
-void status_slot_now(void) {   /* (rossini.h) a radio's or the headset's change was just told: the slot now, not at the next second */
-	if (rossini_awake() && slot_shown >= 0 && slot_look() != slot_shown) repaint();
+void status_slot_now(void) {   /* (cyberslate.h) a radio's or the headset's change was just told: the slot now, not at the next second */
+	if (cyberslate_awake() && slot_shown >= 0 && slot_look() != slot_shown) repaint();
 }
 void status_tick(void) {   /* once a second: the battery every 2 s, the light on the minute */
 	if (open_soon && lw > 0 && !redraw_pending() && top() != &status_screen) open_soon = 0, push(&status_screen);
@@ -205,7 +205,7 @@ void status_setup(void) {
 enum { HOT_P_WIFI = 1, HOT_P_BT, HOT_P_SSH, HOT_P_WIFI_APP, HOT_P_BT_APP, HOT_P_SSH_APP, HOT_P_DOWN, HOT_P_UP, HOT_P_DARK,
        HOT_P_BATT, HOT_P_SYNC, HOT_P_THIRD, HOT_P_WIDE, HOT_P_PLAY, HOT_P_PLAYROW, HOT_P_COOL, HOT_P_WARM, HOT_P_DOT0 = 100,
        HOT_P_WDOT0 = 200, HOT_P_R2_0 = 300, HOT_P_BESIDE = 310, HOT_P_MODE, HOT_P_MODE_APP, HOT_P_HEAD0 = 320 };
-StatusMode status_mode;   /* (rossini.h) */
+StatusMode status_mode;   /* (cyberslate.h) */
 /* the warmth (the Oasis 3): powerd's currentAmberLevel, -1 where there is none (asked once a process: the Basic has none) */
 static int warm_lv = -2, warm_mx = 24;
 static void warm_read(void) {
@@ -262,13 +262,13 @@ static void dots_show(int lv, int wf) {   /* just the circles, now (DU while the
 	dots_paint(lv);
 	update(drect(dot_x0 - 4, dot_cy - dot_pitch, dot_pitch * dot_n + 8, 2 * dot_pitch), wf, 0);
 }
-/* (rossini.h) Control center options set by cyberslate.c: Sync row, custom action rows, and radio modes. */
+/* (cyberslate.h) Control center options set by cyberslate.c: Sync row, custom action rows, and radio modes. */
 const StatusSync *status_sync;   /* (cyberslate.c: statusrow.c's) */
-StatusBtn status_btn_third, status_btn_wide;   /* (rossini.h; name NULL: none) */
-StatusBtn status_row2[3];   /* (rossini.h; the second row's: name NULL none) */
-double status_row2_share[3];   /* (rossini.h) their widths' shares (all 0: equal) */
-int status_bt_first;        /* (rossini.h) tile order Bluetooth · Wi-Fi · SSH (CyberSlate) instead of Wi-Fi first */
-/* (rossini.h) Active hotspot / own-network hook (CyberSlate's Piggyback): returns the screen to open on tap and fills
+StatusBtn status_btn_third, status_btn_wide;   /* (cyberslate.h; name NULL: none) */
+StatusBtn status_row2[3];   /* (cyberslate.h; the second row's: name NULL none) */
+double status_row2_share[3];   /* (cyberslate.h) their widths' shares (all 0: equal) */
+int status_bt_first;        /* (cyberslate.h) tile order Bluetooth · Wi-Fi · SSH (CyberSlate) instead of Wi-Fi first */
+/* (cyberslate.h) Active hotspot / own-network hook (CyberSlate's Piggyback): returns the screen to open on tap and fills
  * *SAYS for the Wi-Fi tile (NULL when inactive), preventing the tile from showing "Connecting…" or killing the radio. */
 Screen *(*status_wifi_own)(const char **says);
 static Screen *wifi_own(const char **says) {
@@ -276,10 +276,10 @@ static Screen *wifi_own(const char **says) {
 	if (says) *says = none;
 	return status_wifi_own ? status_wifi_own(says ? says : &none) : NULL;
 }
-int status_batt_first;      /* (rossini.h) (sync) | Battery right under the tiles, the buttons under it (the CyberSlate) */
-StatusBtn status_beside_batt;   /* (rossini.h) a third beside (sync) | Battery, under SSH (the CyberSlate: Vibe code) */
-StatusPlay status_play;   /* (rossini.h; state NULL: no play row) */
-StatusHead status_head;   /* (rossini.h; shown NULL: no headset row) */
+int status_batt_first;      /* (cyberslate.h) (sync) | Battery right under the tiles, the buttons under it (the CyberSlate) */
+StatusBtn status_beside_batt;   /* (cyberslate.h) a third beside (sync) | Battery, under SSH (the CyberSlate: Vibe code) */
+StatusPlay status_play;   /* (cyberslate.h; state NULL: no play row) */
+StatusHead status_head;   /* (cyberslate.h; shown NULL: no headset row) */
 #define HEAD_H 96.0
 static int head_shown(void) { return status_head.shown && status_head.shown(); }
 static double head_h(void) {
@@ -442,7 +442,7 @@ static int bd_make(void) {
 	logm("status: backdrop made %.0f ms", now_ms() - t0);
 	return 1;
 }
-/* (rossini.h) SRC blurred as the panel's backdrop is, washed by FADE: W × H fb bytes, malloc'd; NULL if no memory */
+/* (cyberslate.h) SRC blurred as the panel's backdrop is, washed by FADE: W × H fb bytes, malloc'd; NULL if no memory */
 unsigned char *blur_backdrop(const unsigned char *src, size_t sstride, int src_inv, int fade) {
 	int bw, bh;
 	unsigned short *small = bd_blocks(src, sstride, src_inv, &bw, &bh);
@@ -875,7 +875,7 @@ static void c_event(const Ev *e) {
 	if (h == HOT_P_WIFI) {
 		int ws = wifi_state(), b = bt_state();
 		if (ws == 0 || ws == 3) wifi_tap();   /* (on; no internet: checks again) */
-		else if (wifi_off_keeps_bt || netd_active()) {   /* (the CyberSlate / rossini-netd: one tap; Bluetooth untouched) */
+		else if (wifi_off_keeps_bt || netd_active()) {   /* (the CyberSlate / cyberslate-netd: one tap; Bluetooth untouched) */
 			wifi_off("the control center");
 			if (wifi_user_switch) wifi_user_switch(0);
 		}

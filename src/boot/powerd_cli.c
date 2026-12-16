@@ -1,8 +1,8 @@
 /*
- * powerd_cli.c — Lightweight UNIX socket client for standalone rossini-powerd (Phase 2.2).
+ * powerd_cli.c — Lightweight UNIX socket client for standalone cyberslate-powerd (Phase 2.2).
  *
- * When /var/run/rossini-powerd.sock (or ROSSINI_POWERD_SOCK) is present, CyberSlate talks
- * directly to rossini-powerd in <0.5 ms with zero lipc/fork overhead. When the socket is absent
+ * When /var/run/cyberslate/powerd.sock (or CYBERSLATE_POWERD_SOCK) is present, CyberSlate talks
+ * directly to cyberslate-powerd in <0.5 ms with zero lipc/fork overhead. When the socket is absent
  * (stock mode and Phase 1), powerd_active() returns 0 in a single access() check and all callers
  * fall back to Amazon's lipc powerd unchanged.
  */
@@ -16,10 +16,10 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 
 static const char *sock_path(void) {
-	return env_or("ROSSINI_POWERD_SOCK", "/var/run/rossini-powerd.sock");
+	return env_or("CYBERSLATE_POWERD_SOCK", "/var/run/cyberslate/powerd.sock");
 }
 
 int powerd_active(void) {

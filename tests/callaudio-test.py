@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/callaudio-test.py — the headset's call audio coders on the Mac: rossini/src/helpers/cvsd.c and
+tests/callaudio-test.py — the headset's call audio coders on the Mac: cyberslate/src/helpers/cvsd.c and
 msbc.c, built here with cc and run on made-up sound and on captures from the Basic (recon/bt-mic/).
   1. CVSD: a tone through the encoder and back; the encoder writes a byte's lowest bit first (Bluetooth's order: read
      that way its bits run on across a byte's edge nearly as they do inside one; read the other way they don't).
@@ -8,14 +8,14 @@ msbc.c, built here with cc and run on made-up sound and on captures from the Bas
      order smears it past).
   3. mSBC: a tone through the encoder and back; a wideband device capture decodes with few frames concealed; a stream
      that slips by some bytes is followed; a frame marked bad or broken is concealed, the length kept.
-mSBC needs BlueZ's libsbc in BUILD_DIR/sbc-2.0 (tools/build-rossini.sh fetches it with the Kindle's build); without it
+mSBC needs BlueZ's libsbc in BUILD_DIR/sbc-2.0 (tools/build.sh fetches it with the Kindle's build); without it
 those checks say so and pass.
-Usage: python3 -I tests/callaudio-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/callaudio-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-B = os.path.dirname(os.path.abspath(sys.argv[1])) if len(sys.argv) > 1 else f"{ROOT}/.build/rossini"
+B = os.path.dirname(os.path.abspath(sys.argv[1])) if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate"
 H = f"{ROOT}/src/audio"
 SBC = f"{B}/sbc-2.0"
 def check(n, g, why=""):

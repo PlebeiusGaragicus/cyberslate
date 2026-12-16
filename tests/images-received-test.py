@@ -11,13 +11,13 @@ LocalSend app stood in for by this test and ABVStudio by a server here:
      bytes the same), the take it became is kept, and Create opens with it as a reference;
   4. Use again: not sent twice;
   5. Delete asks first; Delete: the picture, its original and its line are gone.
-Usage: python3 -I tests/images-received-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/images-received-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.client, http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import ROOT, Slate
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g))
@@ -68,7 +68,7 @@ open(f"{seed}/photos/inbox/localsend/From Ana.jpg", "wb").write(PICS[2])
 json.dump({"kind": "localsend", "files": ["From Ana.jpg"]}, open(f"{seed}/photos/inbox/0000000000001-0001.json", "w"))
 s0 = socket.socket(); s0.bind(("127.0.0.1", 0)); port = s0.getsockname()[1]; s0.close()
 s = Slate("photos:album:received", host=host, seed=seed, wait=3.0,
-          env={"KAPPS_FAKE_IP": "192.168.1.9", "ROSSINI_SECRETS": sec, "KAPPS_LOCALSEND_PORT": str(port), "KAPPS_LOCALSEND_IF": "none"})
+          env={"CYBERSLATE_FAKE_IP": "192.168.1.9", "CYBERSLATE_SECRETS": sec, "CYBERSLATE_LOCALSEND_PORT": str(port), "CYBERSLATE_LOCALSEND_IF": "none"})
 P = f"{s.home}/photos"
 def index():
     try: return json.load(open(f"{P}/received/index.json"))

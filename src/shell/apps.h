@@ -1,5 +1,5 @@
-#ifndef KAPPS_APPS_H
-#define KAPPS_APPS_H
+#ifndef CYBERSLATE_APPS_H
+#define CYBERSLATE_APPS_H
 #include "agent.h"
 #include "ical.h"
 #include "ui.h"

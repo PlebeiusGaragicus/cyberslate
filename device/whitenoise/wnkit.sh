@@ -1,6 +1,6 @@
 #!/bin/sh
 # wnkit.sh — starts and stops wnkit (whitenoise/src/wnkit.c: White Noise through MDK's C interface, one client for
-# its whole life) for rossini's White Noise screen (rossini/src/apps/messages/app_whitenoise.c), and over SSH. Runs as root.
+# its whole life) for rossini's White Noise screen (cyberslate/src/apps/messages/app_whitenoise.c), and over SSH. Runs as root.
 #
 #   wnkit.sh start         start wnkit (detached) unless it runs, and its memory guard; wait ≤ 45 s for its status.
 #                          One that is "stopping" (sending what's left, ≤ 15 s) is waited for first, then a new one

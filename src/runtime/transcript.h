@@ -1,10 +1,10 @@
 /*
  * transcript.h — ABVStudio audio transcript manager (transcript.c), stored in cache/books/listen-HASH alongside the
  * Agent's other texts (meta kind=transcript, files, status, sentences.tsv, paper.md with per-paragraph timestamps).
- * Kept separate from rossini.h so audio players (apps/audio) can include it directly.
+ * Kept separate from cyberslate.h so audio players (apps/audio) can include it directly.
  */
-#ifndef ROSSINI_TRANSCRIPT_H
-#define ROSSINI_TRANSCRIPT_H
+#ifndef CYBERSLATE_TRANSCRIPT_H
+#define CYBERSLATE_TRANSCRIPT_H
 #include <stddef.h>
 typedef struct { const char *path; double start_s; } TrFile;   /* a file of the recording, and where it starts in the whole */
 enum { TR_NONE, TR_RUNNING, TR_DONE, TR_FAILED };

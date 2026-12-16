@@ -14,7 +14,7 @@
 
 #include "cfg.h"
 #include "icons.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 static const char *const HIDE_DEFAULT[] = {"cashu"};   /* hidden until switched on (testnet Cashu) */
 

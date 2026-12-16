@@ -1,7 +1,7 @@
 """
 slate.py — the CyberSlate's SDK for apps written in Python (docs/writing-a-python-app.md is the contract).
 
-An app is a folder, rossini/pyapps/ID/ (on the Kindle /mnt/us/rossini/pyapps/ID/), with a main.py that defines
+An app is a folder, cyberslate/pyapps/ID/ (on the Kindle /mnt/us/cyberslate/pyapps/ID/), with a main.py that defines
 `app = slate.App(...)` and its screens. rossini (C) runs it as its own process (`rossini pyapp-exec`: nobody, a memory
 limit, its log) and talks to it in lines of JSON over stdin/stdout:
 
@@ -19,7 +19,7 @@ limit, its log) and talks to it in lines of JSON over stdin/stdout:
                   {"c": "tone", "cmd": …}                         the instrument: notes made as they play (answers: {"ev": "sound", "kind": "tone", …})
                   {"c": "call"|"call_say"|"call_speed"|"call_result"|"call_end", …}      a voice call (answers: {"ev": "call", …})
 
-Drawing is the C toolkit's (rossini/src/toolkit/ui.h) call for call, in design units (758 × 1024): `d.text(SANS, 12,
+Drawing is the C toolkit's (cyberslate/src/toolkit/ui.h) call for call, in design units (758 × 1024): `d.text(SANS, 12,
 MARGIN, y, BLACK, "Hi")`. What a C draw returns (text_wrap's y below, text_lines) comes back the same here: the text
 is measured by rossini's own fonts, so a Python screen lays out exactly as a C one.
 
@@ -236,7 +236,7 @@ LEFT, CENTRE, RIGHT = 0, 1, 2
 BLACK, DARK, GRAY, LIGHT, PALE, WHITE = 0x00, 0x44, 0x88, 0xC4, 0xE8, 0xFF
 DW, DH, MARGIN, HEADER_H = 758.0, 1024.0, 30.0, 88.0
 PAGE_TOP = HEADER_H + 180   # an app's page in Apps: its rows begin here, under the top row (d.app_head)
-STATUS_W = 150.0   # (rossini.h: the header's status slot)
+STATUS_W = 150.0   # (cyberslate.h: the header's status slot)
 HOT_BACK, HOT_PREV, HOT_NEXT = 9000, 9001, 9002
 RD_NONE, RD_FAST, RD_FULL, RD_FLASH = 0, 1, 2, 3
 RD_QUIET = -1   # drawn into the framebuffer, not refreshed: the app's own update() refreshes what it wants
@@ -318,7 +318,7 @@ def _wave(w: str) -> str:
     return w
 
 _shot_now = os.environ.get("SHOT_NOW", "").split("@")
-if _shot_now[0].isdigit():   # (the Mac's pictures: the fixed clock rossini-host keeps, so the app's too; "EPOCH@WALL": one that runs)
+if _shot_now[0].isdigit():   # (the Mac's pictures: the fixed clock cyberslate-host keeps, so the app's too; "EPOCH@WALL": one that runs)
     _now, _wall0, _tt = float(_shot_now[0]), float(_shot_now[1]) if len(_shot_now) > 1 else 0.0, time.time
     _lt, _sf = time.localtime, time.strftime
     time.time = (lambda: _now + _tt() - _wall0) if _wall0 else (lambda: _now)
@@ -765,7 +765,7 @@ class App:
         self.preview = False
         self.touchlog = False
         self.over = False
-        self.data = ""          # its data folder (KAPPS_HOME/ID/): the one place it can write, and all it keeps
+        self.data = ""          # its data folder (CYBERSLATE_HOME/ID/): the one place it can write, and all it keeps
         self.visible = False
         self.kb = 0
         self.text = ""          # the editor's text, as the last event brought it
@@ -1174,7 +1174,7 @@ class App:
 
     def vault(self, cmd: str, args: "dict[str, Any] | None" = None,
               cb: "Callable[[bool, dict[str, Any]], None] | None" = None) -> int:
-        """Call the isolated `rossini-vault` helper as role `app` (core apps with `"vault": 1` only).
+        """Call the isolated `cyberslate-vault` helper as role `app` (core apps with `"vault": 1` only).
         CB(ok, data) runs on the app's loop with the unwrapped result dict (when ok) or error dict."""
         self._jid += 1
         j = self._jid
@@ -1259,7 +1259,7 @@ class App:
         return time.monotonic() - self._input_at
 
     def logm(self, msg):
-        """A line in rossini's own log (logs/kapps.txt, "pyapp ID: …") as well as the app's."""
+        """A line in rossini's own log (logs/cyberslate.txt, "pyapp ID: …") as well as the app's."""
         self._send({"c": "log", "m": msg})
 
     def llm(self, system, user, done, stream=None):
@@ -1596,7 +1596,7 @@ class App:
         """True while a speak() text is still being said."""
         return self._speak is not None
 
-    # ---- the instrument: notes made as they play, through the headphones (rossini-tone) ----
+    # ---- the instrument: notes made as they play, through the headphones (cyberslate-tone) ----
     # Only the app in front plays (notes sent from behind are dropped); its notes stop when it leaves the front, when a
     # recording starts or another app plays; the first note stops a podcast or a book that was playing. The lag from a
     # call to the ear is Bluetooth's (a fifth of a second or so): an instrument plays on the finger's down, not its up.
@@ -2181,7 +2181,7 @@ class App:
 
     def run(self):
         global _trace
-        _trace = os.environ.get("ROSSINI_PY_TRACE") == "1"
+        _trace = os.environ.get("CYBERSLATE_PY_TRACE") == "1"
         log("start: python %s, %s" % (sys.version.split()[0], self.id))
         try:   # (SIGUSR1: where every thread is, into the log; rossini sends it before stopping an app that hangs)
             import faulthandler, signal

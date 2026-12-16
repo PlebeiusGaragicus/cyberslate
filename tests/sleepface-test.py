@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 tests/sleepface-test.py — Python apps' sleep faces (pyapp.c's pyapp_sleep_*, slate's App(sleep=…, sleep_sync=…)) on
-the Mac, with the shots' world (tools/shots-rossini.sh --env: the seed, the fixed clock, faked tools):
-  1. `rossini sleepscreen blockclock --png`: Bitcoin's face drawn by Python, matching tools/shots-rossini.sh's
+the Mac, with the shots' world (tools/shots.sh --env: the seed, the fixed clock, faked tools):
+  1. `rossini sleepscreen blockclock --png`: Bitcoin's face drawn by Python, matching tools/shots.sh's
      sleep-blockclock picture, its ops kept (pyapps/blockclock.face), what it offers kept
      (pyapps/blockclock.caps: a face and a sync).
   2. A face that crashes: the kept one is drawn instead (the same pixels), the log says so.
@@ -14,32 +14,32 @@ the Mac, with the shots' world (tools/shots-rossini.sh --env: the seed, the fixe
   6. An app given a face (Quizme, in the test's copy only): it says so at its next start, Screensaver offers it (its
      card captured), a tap there chooses it, and it is what the sleep screen draws.
   7. An app made while the CyberSlate runs: a process that read the folders before finds its face (the sleep watcher).
-Each in its own KAPPS_DIR (py/ linked, pyapps/ copied: broken on purpose), never the repo's.
-Usage: python3 -I tests/sleepface-test.py [BUILD_DIR/rossini-host]
+Each in its own CYBERSLATE_DIR (py/ linked, pyapps/ copied: broken on purpose), never the repo's.
+Usage: python3 -I tests/sleepface-test.py [BUILD_DIR/cyberslate-host]
 """
 import json, os, shutil, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import ROOT
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(g)
     print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + why))
 
 TMP = tempfile.mkdtemp(prefix="sleepface-test-")
-r = subprocess.run([f"{ROOT}/tools/shots-rossini.sh", "--env", f"{TMP}/w"], capture_output=True, text=True,
+r = subprocess.run([f"{ROOT}/tools/shots.sh", "--env", f"{TMP}/w"], capture_output=True, text=True,
                    env=dict(os.environ, BUILD_DIR=os.path.dirname(host)))
-if r.returncode: sys.exit("shots-rossini.sh --env failed: " + r.stderr[-300:])
+if r.returncode: sys.exit("shots.sh --env failed: " + r.stderr[-300:])
 ENV = dict(os.environ, **dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l and not l.startswith("SEED_BOOK")))
-HOME0 = ENV["KAPPS_HOME"]
+HOME0 = ENV["CYBERSLATE_HOME"]
 KD = f"{TMP}/dir"
 os.makedirs(KD)
 for d in ("fonts", "dict", "skills", "icons"): os.symlink(f"{ROOT}/device/{d}", f"{KD}/{d}")
 os.symlink(f"{ROOT}/py", f"{KD}/py")
 shutil.copytree(f"{ROOT}/pyapps", f"{KD}/pyapps", ignore=shutil.ignore_patterns("__pycache__"))
 shutil.copytree(f"{ROOT}/vibe", f"{KD}/vibe", ignore=shutil.ignore_patterns("__pycache__"))   # (the vibe-coded apps: Quizme, Bitcoin)
-ENV["KAPPS_DIR"] = KD
+ENV["CYBERSLATE_DIR"] = KD
 FACE = f"{KD}/vibe/blockclock/main.py"
 GOOD = open(FACE).read()
 n_home = [0]
@@ -55,7 +55,7 @@ def home(mode):
 
 
 def sleepscreen(h, mode, out):
-    e = dict(ENV, KAPPS_HOME=h, KAPPS_LOG=f"{h}/logs/sleep.txt")
+    e = dict(ENV, CYBERSLATE_HOME=h, CYBERSLATE_LOG=f"{h}/logs/sleep.txt")
     subprocess.run([host, "sleepscreen", mode, "--png", out], env=e, capture_output=True, timeout=60)
     return os.path.exists(out)
 
@@ -70,7 +70,7 @@ def same(a, b): return os.path.exists(a) and os.path.exists(b) and open(a, "rb")
 
 # reference Block Clock and Today pictures from the shots tool (the same world)
 REF = f"{TMP}/ref"
-subprocess.run([f"{ROOT}/tools/shots-rossini.sh", REF, "sleep-blockclock", "sleep-today"], capture_output=True,
+subprocess.run([f"{ROOT}/tools/shots.sh", REF, "sleep-blockclock", "sleep-today"], capture_output=True,
                env=dict(os.environ, BUILD_DIR=os.path.dirname(host)))
 
 # 1. drawn by Python, kept
@@ -113,7 +113,7 @@ class Mempool(http.server.BaseHTTPRequestHandler):
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Mempool)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 with open(f"{h4}/blockclock/settings.conf", "a") as f: f.write("api=http://127.0.0.1:%d/api\n" % srv.server_address[1])
-e = dict(ENV, KAPPS_HOME=h4, KAPPS_LOG=f"{h4}/logs/sleep.txt", KAPPS_FAKE_IP="192.168.1.9")
+e = dict(ENV, CYBERSLATE_HOME=h4, CYBERSLATE_LOG=f"{h4}/logs/sleep.txt", CYBERSLATE_FAKE_IP="192.168.1.9")
 subprocess.run([host, "sleep-sync", "--force"], env=e, capture_output=True, timeout=200)
 st = read(f"{h4}/blockclock/cache/stats").split()
 check("4. the wake's sync: the new height and price kept", st[:2] == ["999999", "101234.00"], str(st) + read(f"{h4}/logs/sleep.txt")[-300:])
@@ -137,13 +137,13 @@ q = q.replace("class QuizApp(kit.App):", "class QFace(Screen):\n    name = 'qfac
               "class QuizApp(kit.App):")
 with open(QM, "w") as f: f.write(q)
 h6 = home("today")
-e = dict(ENV, KAPPS_HOME=h6, KAPPS_LOG=f"{h6}/logs/shot.txt")
+e = dict(ENV, CYBERSLATE_HOME=h6, CYBERSLATE_LOG=f"{h6}/logs/shot.txt")
 subprocess.run([host, "shot", "quizme", f"{TMP}/6q.png"], env=e, capture_output=True, timeout=60)
 check("6. a new face: said at its start", read(f"{h6}/pyapps/quizme.caps") == "face=1\nsync=0\nbg=0\n", read(f"{h6}/pyapps/quizme.caps"))
 subprocess.run([host, "shot", "screensaver", f"{TMP}/6s.png", "4000"], env=e, capture_output=True, timeout=60)
 check("6. Screensaver offers it: its card captured", os.path.exists(f"{h6}/pyapps/quizme.face.png"), read(f"{h6}/logs/shot.txt")[-300:])
 from drive import Slate
-s = Slate("screensaver", host=host, env={k: e[k] for k in ("KAPPS_DIR",)}, seed=h6, wait=2.5)
+s = Slate("screensaver", host=host, env={k: e[k] for k in ("CYBERSLATE_DIR",)}, seed=h6, wait=2.5)
 s.tap(139, 867, wait=1.0)   # (the seventh card: after Today, Block Clock, Book cover, Photo, None, Mempool)
 check("6. chosen there", "mode=quizme" in read(f"{s.home}/config/screensaver.conf"), read(f"{s.home}/config/screensaver.conf") + s.logtext()[-300:])
 s.close()
@@ -154,7 +154,7 @@ check("6. … and drawn as the sleep screen", sleepscreen(h6, "quizme", f"{TMP}/
 # 7. an app made while the CyberSlate runs (the slate's own agent writes one; the check's start says what it offers):
 #    a long-lived process that scanned the folders earlier must find its face without Apps coming to the front (tested
 #    via the power menu's sleep-screen cards here; on the Kindle this covers the long-lived sleep watcher)
-s = Slate("apps", host=host, env={k: e[k] for k in ("KAPPS_DIR",)}, seed=h6, wait=2.5)
+s = Slate("apps", host=host, env={k: e[k] for k in ("CYBERSLATE_DIR",)}, seed=h6, wait=2.5)
 os.makedirs(f"{KD}/vibe/newface")
 with open(f"{KD}/vibe/newface/main.py", "w") as f:
     f.write('import kit\nfrom slate import BLACK, DH, DW, WHITE, Draw, Screen\n\n\nclass Home(kit.KitScreen):\n    name = "newface"\n\n'

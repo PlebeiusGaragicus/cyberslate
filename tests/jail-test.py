@@ -21,7 +21,7 @@ a probe app, tests/jail-test.py's own, installed for the test and removed after.
   9. warm (opened as a tile is: a fork of the warm Python): the same, from inside the running app
  10. a grant `reads=journal` (root's file): Journal's folder readable, not writable; without it, not there
  11. `rossini https-once` as the app's: a body file outside its data folder isn't sent
-Usage: python3 -I tests/jail-test.py [BUILD_DIR/rossini-host] | --kindle HOST
+Usage: python3 -I tests/jail-test.py [BUILD_DIR/cyberslate-host] | --kindle HOST
 """
 import http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -48,12 +48,12 @@ def wr(p):
         return True
     except OSError as e: return e.strerror
 def probe(app="jailprobe"):
-    H = "/mnt/us/rossini"
+    H = "/mnt/us/cyberslate"
     r = {"uid": os.getuid(), "gid": os.getgid(), "groups": os.getgroups(), "/": ls("/"), "us": ls("/mnt/us"), "home": ls(H),
          "base": ls("/mnt/base-us"), "proc": ls("/proc"), "etc": ls("/etc"), "var": ls("/var"),
          "journal": rd(H + "/journal/journal.jsonl"), "journal_w": wr(H + "/journal/zz-probe"), "todo": ls(H + "/calendar"),
-         "old_journal": ls("/mnt/us/journal"), "documents": ls("/mnt/us/documents"), "secret": rd("/var/local/rossini/llm.env"),
-         "bin": rd(H + "/bin/rossini"), "sdk_w": wr(H + "/py/zz-probe"), "code_w": wr("%s/pyapps/%s/zz-probe" % (H, app)),
+         "old_journal": ls("/mnt/us/journal"), "documents": ls("/mnt/us/documents"), "secret": rd("/var/local/cyberslate/llm.env"),
+         "bin": rd(H + "/bin/cyberslate"), "sdk_w": wr(H + "/py/zz-probe"), "code_w": wr("%s/pyapps/%s/zz-probe" % (H, app)),
          "pyc_w": wr("%s/pyapps/%s/__pycache__/zz-probe" % (H, app)), "data_w": wr("%s/%s/zz-probe" % (H, app)),
          "tmp_w": wr("/tmp/zz-probe")}
     try: os.setuid(0); r["root"] = True
@@ -84,9 +84,9 @@ def confined(r, what, reads_journal=False):
     """The checks on a probe's answer R."""
     nobody = 99
     check(f"{what}: its own uid (not root's, not nobody's), no group", r["uid"] >= 100000 and r["gid"] == r["uid"] and r["groups"] == [], r)
-    check(f"{what}: / holds only what it was given", set(r["/"]) <= {".old", "dev", "lib", "mnt", "tmp"} and r["us"] == ["rossini"], (r["/"], r["us"]))
+    check(f"{what}: / holds only what it was given", set(r["/"]) <= {".old", "dev", "lib", "mnt", "tmp"} and r["us"] == ["cyberslate"], (r["/"], r["us"]))
     want = {"jailprobe", "py", "pyapps"} | ({"journal"} if reads_journal else set())
-    check(f"{what}: of /mnt/us/rossini: its data, the SDK, its folder" + (", Journal's data" if reads_journal else ""), set(r["home"]) == want, r["home"])
+    check(f"{what}: of /mnt/us/cyberslate: its data, the SDK, its folder" + (", Journal's data" if reads_journal else ""), set(r["home"]) == want, r["home"])
     check(f"{what}: /mnt/base-us holds only the Python", r["base"] == ["python3"], r["base"])
     check(f"{what}: no /proc, /etc, /var", all(isinstance(r[k], str) for k in ("proc", "etc", "var")), (r["proc"], r["etc"], r["var"]))
     if reads_journal: check(f"{what}: the Journal readable, not writable", r["journal"] is True and r["journal_w"] != True, (r["journal"], r["journal_w"]))
@@ -103,9 +103,9 @@ def kindle(hostname):
     def K(cmd, inp=None, t=60):
         r = subprocess.run([f"{ROOT}/tools/kssh", hostname, cmd], input=inp, capture_output=True, timeout=t)
         return r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace")
-    H, PY = "/mnt/us/rossini", "/mnt/base-us/python3/bin/python3.14"
-    R = os.environ.get("JAIL_TEST_ROSSINI") or f"{H}/bin/rossini"   # (a build not deployed yet: copied to the Kindle's /tmp)
-    rc, o, e = K("id -u; cat /mnt/us/rossini/VERSION")
+    H, PY = "/mnt/us/cyberslate", "/mnt/base-us/python3/bin/python3.14"
+    R = os.environ.get("JAIL_TEST_ROSSINI") or f"{H}/bin/cyberslate"   # (a build not deployed yet: copied to the Kindle's /tmp)
+    rc, o, e = K("id -u; cat /mnt/us/cyberslate/VERSION")
     if rc: sys.exit("can't reach %s over SSH: %s" % (hostname, e[-200:]))
     print("the Kindle:", o.split("\n")[1])
     K(f"mkdir -p {H}/pyapps/jailprobe")
@@ -120,20 +120,20 @@ def kindle(hostname):
         check("8 cold: the probe ran in the app's namespace", rc == 0 and r, (rc, o[-300:], e[-300:]))
         if r: confined(r, "8 cold")
         # 10. the grant
-        K(f"mkdir -p /var/local/rossini/grants && echo 'reads=journal' > /var/local/rossini/grants/jailprobe && chmod 600 /var/local/rossini/grants/jailprobe")
+        K(f"mkdir -p /var/local/cyberslate/grants && echo 'reads=journal' > /var/local/cyberslate/grants/jailprobe && chmod 600 /var/local/cyberslate/grants/jailprobe")
         rc, o, e = K(f"{R} pyapp-jail jailprobe {PY} -I -S {H}/pyapps/jailprobe/probe.py")
         try: r = json.loads(o)
         except ValueError: r = None
         check("10 with reads=journal: the probe ran", rc == 0 and r, (rc, o[-300:], e[-300:]))
         if r: confined(r, "10 reads=journal", reads_journal=True)
-        K("rm -f /var/local/rossini/grants/jailprobe")
+        K("rm -f /var/local/cyberslate/grants/jailprobe")
         # 9. warm: opened as a tile is. Apps started anew (it finds the probe's folder; `launch.sh APP` would start a
         # rossini whose warm Python isn't ready yet: a cold start), its warm Python waited for, then a tap on the tile
         APPS = f"sh {H}/launch.sh about > /dev/null 2>&1; sleep 1; sh {H}/launch.sh apps checked > /dev/null 2>&1"   # (`apps` over Apps would only close it)
         K(f"rm -f {H}/jailprobe/probe.json; {APPS}", t=90)
         time.sleep(4)
         x, y = round(292 * 1072 / 758), round(148 * 1072 / 758)
-        K("f=$(ls /tmp/rossini-input.* 2>/dev/null | grep -v moves | head -n 1); cs=$(cut -d' ' -f1 /proc/uptime | tr -d .); "
+        K("f=$(ls /tmp/cyberslate/input.* 2>/dev/null | grep -v moves | head -n 1); cs=$(cut -d' ' -f1 /proc/uptime | tr -d .); "
           f"echo \"$cs down {x} {y} 0 0\" > $f; usleep 80000; echo \"$((cs + 8)) up {x} {y} 0 0\" > $f")
         r = None
         for _ in range(40):
@@ -159,12 +159,12 @@ def kindle(hostname):
     finally:
         K(f"sh {H}/launch.sh about > /dev/null 2>&1; sleep 1; sh {H}/launch.sh apps checked > /dev/null 2>&1", t=90)   # (Apps anew: the probe's process ended)
         K(f"rm -rf {H}/pyapps/jailprobe {H}/pyapps/jailprobe.good {H}/pyapps/jailprobe.caps {H}/pyapps/jailprobe.bad {H}/pyapps/jailprobe.face "
-          f"{H}/jailprobe {H}/logs/pyapp-jailprobe.txt /var/local/rossini/grants/jailprobe")
+          f"{H}/jailprobe {H}/logs/pyapp-jailprobe.txt /var/local/cyberslate/grants/jailprobe")
 
 
 def mac(host):
     TMP = tempfile.mkdtemp(prefix="jail-test-")
-    KD = __import__("drive").kapps_dir(ROOT)
+    KD = __import__("drive").cs_dir(ROOT)
     home, sec = f"{TMP}/home", f"{TMP}/sec"
     data = f"{home}/probe"
     os.makedirs(f"{data}/.jobs"); os.makedirs(f"{home}/logs"); os.makedirs(sec, mode=0o700)
@@ -185,7 +185,7 @@ def mac(host):
     srv = http.server.HTTPServer(("127.0.0.1", 0), Hd)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     URL = "http://127.0.0.1:%d" % srv.server_port
-    env = dict(os.environ, KAPPS_HOME=home, KAPPS_DIR=KD, ROSSINI_SECRETS=sec)
+    env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=KD, CYBERSLATE_SECRETS=sec)
 
     def once(body_file=None, out=None, reqpath=None):
         got.clear()
@@ -225,7 +225,7 @@ def mac(host):
     check("5 … a request that is a link out: not read", r.returncode == 1 and "No request" in r.stdout, (r.returncode, r.stdout[-200:]))
     # 6, 7. the data folder's mark
     def shot(h):
-        e = dict(os.environ, KAPPS_HOME=h, KAPPS_DIR=KD, ROSSINI_SECRETS=sec, KAPPS_SCREEN="1072x1448@300", KAPPS_PREVIEW="1", SHOT_NOW="1794508200",
+        e = dict(os.environ, CYBERSLATE_HOME=h, CYBERSLATE_DIR=KD, CYBERSLATE_SECRETS=sec, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_PREVIEW="1", SHOT_NOW="1794508200",
                  TZ="PST8PDT,M3.2.0,M11.1.0")
         subprocess.run([host, "shot", "eyeball", f"{h}/shot.png"], env=e, capture_output=True, timeout=60)
         try: return open(f"{h}/logs/pyapp-eyeball.txt", errors="replace").read()
@@ -244,6 +244,6 @@ def mac(host):
 
 
 if len(sys.argv) > 2 and sys.argv[1] == "--kindle": kindle(sys.argv[2])
-else: mac(sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host")
+else: mac(sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host")
 print("%d of %d passed" % (sum(ok), len(ok)))
 sys.exit(0 if all(ok) else 1)

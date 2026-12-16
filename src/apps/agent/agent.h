@@ -1,8 +1,8 @@
 /*
  * agent.h — public interface to the Agent app (agent_chat.c, agent_call.c, llm.c).
  */
-#ifndef ROSSINI_AGENT_H
-#define ROSSINI_AGENT_H
+#ifndef CYBERSLATE_AGENT_H
+#define CYBERSLATE_AGENT_H
 #include <stddef.h>
 #include "ui.h"
 

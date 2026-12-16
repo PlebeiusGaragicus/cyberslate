@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-tests/web-test.py — the web for apps and agents (rossini/py/web.py, agentkit.web_tools, the Vibe code
+tests/web-test.py — the web for apps and agents (cyberslate/py/web.py, agentkit.web_tools, the Vibe code
 agent's `download`; pyapp.c's "public" requests, the search key, `rossini image-fit`), on the Mac against a server this
-test runs (HTTPS, a certificate of its own given as KAPPS_CA_FILE; ROSSINI_NET_LOCAL lets a "public" request reach it).
+test runs (HTTPS, a certificate of its own given as CYBERSLATE_CA_FILE; CYBERSLATE_NET_LOCAL lets a "public" request reach it).
 
   the programs by themselves: a "public" request refuses http, this machine and every private range (no connection is
     tried); image-fit shrinks a picture into a grey JPEG or bare pixels, and refuses what isn't a picture
-  from an app (a probe app in the test's own KAPPS_DIR): web.search with the system's key (sent as Bearer, to the search
+  from an app (a probe app in the test's own CYBERSLATE_DIR): web.search with the system's key (sent as Bearer, to the search
     host only, never seen by the app), without one (Wikipedia, and the note says so), for pictures (Commons and Openverse
     in turn, licences and sizes); web.read (a page as text with its links and pictures, or its markup with html=True,
     JSON as it is, a picture not read); web.keep (a PNG kept as a grey JPEG in its box, a text file as it came, WebP and binary refused); web.sheet;
@@ -14,13 +14,13 @@ test runs (HTTPS, a certificate of its own given as KAPPS_CA_FILE; ROSSINI_NET_L
   the Vibe code agent (tests/fake_coder.py's "from the web" script): web_search (a sheet of the results for a model
     that sees), web_fetch, download (pictures as .jpg in /app/assets, data files, never code; SOURCES.txt; a sheet of
     what was saved); a check that names a picture that isn't there; the working files gone at the end
-Usage: python3 -I tests/web-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/web-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, ssl, subprocess, sys, tempfile, threading, time, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import ROOT, Slate
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[-700:]))
@@ -133,7 +133,7 @@ def once(url, env=None, **more):
     req = dict({"method": "GET", "url": url, "headers": [], "out": f"{T}/out.body", "max": 1 << 20, "timeout": 6000, "public": 1}, **more)
     json.dump(req, open(f"{T}/req.json", "w"))
     t0 = time.time()
-    r = subprocess.run([host, "https-once", f"{T}/req.json", "x", "", "", "plain", T], env=dict(os.environ, KAPPS_CA_FILE=f"{T}/c.pem", **(env or {})), capture_output=True, text=True, timeout=30)
+    r = subprocess.run([host, "https-once", f"{T}/req.json", "x", "", "", "plain", T], env=dict(os.environ, CYBERSLATE_CA_FILE=f"{T}/c.pem", **(env or {})), capture_output=True, text=True, timeout=30)
     return r.returncode, r.stdout.strip(), time.time() - t0
 inward = ["https://localhost:%d/page.html" % PORT, "https://127.0.0.1:%d/" % PORT, "https://10.0.0.1/", "https://192.168.1.1/", "https://172.16.5.5/", "https://169.254.169.254/",
           "https://100.64.0.1/", "https://0.0.0.0/", "https://192.0.0.8/", "https://224.0.0.1/"]
@@ -144,7 +144,7 @@ got = [once(u) for u in ("https://[::1]:%d/" % PORT, "https://[fd00::1]/", "http
 check("… nor an IPv6 address written out (none is taken at all)", all(rc == 1 for rc, o, dt in got) and not seen["paths"], got)
 rc, o, _ = once("http://example.com/")
 check("… and nothing that isn't https", rc == 1 and "Only https://" in o, o)
-rc, o, _ = once(U + "/page.html", {"ROSSINI_NET_LOCAL": "1"})
+rc, o, _ = once(U + "/page.html", {"CYBERSLATE_NET_LOCAL": "1"})
 check("(the test's switch lets it reach this test's server)", rc == 0 and '"status":200' in o, o)
 rc, o, _ = once(U + "/page.html", public=0)
 check("a request that isn't marked public is as before", rc == 0 and '"status":200' in o, o)
@@ -240,7 +240,7 @@ app = Probe()
 ''' % U)
 SEC = f"{T}/sec"; os.makedirs(SEC, mode=0o700)
 open(f"{SEC}/search.env", "w").write("TAVILY_API_KEY=tvly-test\n")
-ENV = {"KAPPS_DIR": KD, "KAPPS_CA_FILE": f"{T}/c.pem", "ROSSINI_SECRETS": SEC, "ROSSINI_NET_LOCAL": "1", "ROSSINI_SEARCH_HOST": "localhost", "VIBE_WIFI_WAIT": "0", "ROSSINI_WEB_WAITS": "0.3 0.3 0.3"}
+ENV = {"CYBERSLATE_DIR": KD, "CYBERSLATE_CA_FILE": f"{T}/c.pem", "CYBERSLATE_SECRETS": SEC, "CYBERSLATE_NET_LOCAL": "1", "CYBERSLATE_SEARCH_HOST": "localhost", "VIBE_WIFI_WAIT": "0", "CYBERSLATE_WEB_WAITS": "0.3 0.3 0.3"}
 
 def run_probe(env, want):
     s = Slate("webprobe", host=host, env=env, wait=2.0)
@@ -325,7 +325,7 @@ check("d.image: the app's own picture drawn, and turned 180 and 90", len(set(row
 s.close()
 SEC2 = f"{T}/sec2"; os.makedirs(SEC2, mode=0o700)
 n_before = len(seen["search"])
-s, res = run_probe(dict(ENV, ROSSINI_SECRETS=SEC2), 24)
+s, res = run_probe(dict(ENV, CYBERSLATE_SECRETS=SEC2), 24)
 f = g("search")
 check("no search key: Wikipedia alone, the note says so, the search service isn't asked", res.get("folder", [0, 0])[1] is False and f.get("ok") and "only Wikipedia was searched" in f.get("note", "")
       and f["hits"] == [{"title": "Tide table", "url": U + "/wiki/Tide_table", "text": "A tide table & more", "source": "wikipedia"}]
@@ -374,8 +374,8 @@ s.close()
 
 # ---- the Vibe code agent ----
 os.makedirs(f"{KD}/vibe", exist_ok=True)
-E2 = dict(ENV, ROSSINI_LLM_STREAM_CMD=f"{ROOT}/tests/fake_coder.py", FAKE_CODER_WEB=U, ROSSINI_SEARCH_URL=U + "/search", ROSSINI_WIKI_URL=U + "/w/api.php", ROSSINI_COMMONS_URL=U + "/w/api.php",
-          ROSSINI_OPENVERSE_URL=U + "/v1/images/")
+E2 = dict(ENV, CYBERSLATE_LLM_STREAM_CMD=f"{ROOT}/tests/fake_coder.py", FAKE_CODER_WEB=U, CYBERSLATE_SEARCH_URL=U + "/search", CYBERSLATE_WIKI_URL=U + "/w/api.php", CYBERSLATE_COMMONS_URL=U + "/w/api.php",
+          CYBERSLATE_OPENVERSE_URL=U + "/v1/images/")
 s = Slate("vibecoder", host=host, env=E2, wait=2.5)
 s.tap(200, 157, wait=1.0)                 # New app
 s.type("Lamp"); s.key("enter"); s.type("A lighthouse picture from the web", wait=0.6)

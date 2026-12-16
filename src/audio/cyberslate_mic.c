@@ -1,24 +1,24 @@
 /*
- * rossini_mic.c → rossini/bin/rossini-mic: a Bluetooth headset's microphone, recorded for Journal's voice memos
+ * cyberslate_mic.c → cyberslate/bin/cyberslate-mic: a Bluetooth headset's microphone, recorded for Journal's voice memos
  * (slate's App.record, pyapp.c) and dictation (dictate.c).
  *
- *   rossini-mic record OUT.wav|@FD [MAX_S [COPY.wav|@FD2]]   the app's: lines out on stdout, `stop` (or EOF) on stdin
+ *   cyberslate-mic record OUT.wav|@FD [MAX_S [COPY.wav|@FD2]]   the app's: lines out on stdout, `stop` (or EOF) on stdin
  *       ends it. The WAV is written as it records (live_*, below): at most 2 s of it lost to a power cut, nothing to
  *       wait for at Stop. With COPY: OUT as heard (levelled, not cleaned: for the transcriber), COPY cleaned (to listen to).
  *       out: `rec` (listening: the start's beep has played) · `level N` (0–100, the loudest of the last 0.25 s, four
  *            times a second) · `wave L B0 … B19` (with MIC_WAVE set, dictation's: how loud and the sound's twenty
  *            bands, 0–99, every 0.18 s: mic_wave.h) · `time S` (seconds recorded, once a second) · `done S` (OUT.wav whole) · `err TEXT`
  *            (nothing recorded)
- *   rossini-mic rec OUT.wav SECONDS [ADDR]   by hand (tools/hfp-lab.sh mic): the same, for SECONDS
- *   rossini-mic clean IN.wav OUT.wav   run noise suppression and levelling over an existing WAV
- *   rossini-mic live IN.wav OUT.wav    offline: a 16 kHz WAV through `record`'s processing, as if it came from the air
- *   rossini-mic raw OUT.raw SECONDS [HZ [SNAP]]   diagnostic (tools/hfp-lab.sh raw): the packets as the driver gives them
+ *   cyberslate-mic rec OUT.wav SECONDS [ADDR]   by hand (tools/hfp-lab.sh mic): the same, for SECONDS
+ *   cyberslate-mic clean IN.wav OUT.wav   run noise suppression and levelling over an existing WAV
+ *   cyberslate-mic live IN.wav OUT.wav    offline: a 16 kHz WAV through `record`'s processing, as if it came from the air
+ *   cyberslate-mic raw OUT.raw SECONDS [HZ [SNAP]]   diagnostic (tools/hfp-lab.sh raw): the packets as the driver gives them
  *       (32 bytes each), no beeps; HZ > 0: a steady tone of that pitch goes to the headset meanwhile (its echo in the
  *       mic is a signal whose phase shows any slip between packets); SNAP: the driver keeps that many interrupts'
  *       SRAM (/proc/rossini_sco_snap)
  *
- * Needs our Bluetooth stack (rossini/btstack.sh: btmanagerd with rossini-hfp.so, /dev/rossini_sco) and the headset
- * connected over Hands-Free (the address: the last "conn 3" in /var/tmp/rossini-hfp.log). It suspends A2DP (the
+ * Needs our Bluetooth stack (cyberslate/btstack.sh: btmanagerd with cyberslate-hfp.so, /dev/rossini_sco) and the headset
+ * connected over Hands-Free (the address: the last "conn 3" in /tmp/cyberslate/hfp.log). It suspends A2DP (the
  * headset sends nothing on SCO while a stream is started), opens SCO, beeps once the headset's microphone sends
  * (sco_session.c), records, beeps twice and closes SCO again (never left open: connsys would replay the last packets
  * as a loud buzz). The air is mSBC when the headset has it (16 kHz, a 7 kHz band: msbc.c) and CVSD otherwise (cvsd.c:
@@ -28,7 +28,7 @@
  * up (+36 dB at most: quiet headset mics like the OpenMove and Beats Studio Pro sit 30–40 dB below full scale),
  * RNNoise takes the hiss out (memo_clean.c, `record`'s 16 kHz only: brings noise between words from ~14 to ~35 dB
  * under speech) and the peak goes to -1 dBFS.
- * Lines go out with write() only (no stdio data symbols: the glibc helpers' rule, tools/build-rossini.sh).
+ * Lines go out with write() only (no stdio data symbols: the glibc helpers' rule, tools/build.sh).
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -185,7 +185,7 @@ static void wav_head(int fd, long long n, int final)
 
 	sco_wav_header(h, 16000, (uint32_t)n);
 	if (pwrite(fd, h, 44, 0) != 44)
-		dprintf(2, "rossini-mic: the header: %s\n", strerror(errno));
+		dprintf(2, "cyberslate-mic: the header: %s\n", strerror(errno));
 	if (final)
 		fsync(fd);
 	else
@@ -288,7 +288,7 @@ static long long live_end(Live *L)	/* what RNNoise still holds (no further than 
 /* ---- record: the app's ------------------------------------------------------------------------------------------ */
 /* OUT is a path, or @N: a file the caller opened (rossini: in the app's folder, walked with no symlink followed) and
  * left open as fd N. SIGTERM (the app gone, a deploy) or the headset going quiet end it as Stop does: what was
- * recorded is kept. Killed outright, the file has all but its last 2 s, and rossini-hfp.so closes the call audio
+ * recorded is kept. Killed outright, the file has all but its last 2 s, and cyberslate-hfp.so closes the call audio
  * within 6 s (its sco_watch) */
 static volatile sig_atomic_t term;
 static void on_term(int sig) { (void)sig; term = 1; sco_abort = 1; }
@@ -404,7 +404,7 @@ static int record(const char *out, double max_s, const char *copy)
 		sco_close_quiet(fd, addr);
 	else
 		sco_close(fd, addr);
-	dprintf(2, "rossini-mic: %lu packets, %lu valid, %s, %.1f s%s%s%s\n", packets, valid, rx.wide ? "mSBC" : "CVSD",
+	dprintf(2, "cyberslate-mic: %lu packets, %lu valid, %s, %.1f s%s%s%s\n", packets, valid, rx.wide ? "mSBC" : "CVSD",
 		(double)n / 16000, term ? " (SIGTERM)" : "", why ? ": " : "", why ? why : "");
 	if (!valid || n <= 0) {	/* (nothing to keep: the caller removes an @N file) */
 		dprintf(1, "err %s\n", why ? why : "nothing came from the headset");
@@ -456,15 +456,15 @@ static int rec(const char *out, double secs, const char *addr_arg)
 		return 1;
 	}
 	sco_close(fd, addr);
-	dprintf(2, "rossini-mic: %lu packets, %lu valid, %s\n", packets, valid, rx.wide ? "mSBC" : "CVSD");
+	dprintf(2, "cyberslate-mic: %lu packets, %lu valid, %s\n", packets, valid, rx.wide ? "mSBC" : "CVSD");
 	s = valid ? finish(tmp, out, 16000) : -1;
 	if (!getenv("MIC_KEEP_RAW"))	/* (diagnostic: keep OUT.wav.raw, the 16 kHz samples before levelling) */
 		unlink(tmp);
 	if (s < 0) {
-		dprintf(2, "rossini-mic: nothing written\n");
+		dprintf(2, "cyberslate-mic: nothing written\n");
 		return 1;
 	}
-	dprintf(2, "rossini-mic: %.1f s\n", s);
+	dprintf(2, "cyberslate-mic: %.1f s\n", s);
 	return 0;
 }
 
@@ -512,7 +512,7 @@ static int raw(const char *out, double secs, double hz, int snap)
 	if (t >= 0)
 		close(t);
 	sco_close_quiet(fd, addr);
-	dprintf(2, "rossini-mic: %lu packets, %lu valid, %lu sent, %s\n", packets, valid, sent, sco_wide ? "mSBC" : "CVSD");
+	dprintf(2, "cyberslate-mic: %lu packets, %lu valid, %lu sent, %s\n", packets, valid, sent, sco_wide ? "mSBC" : "CVSD");
 	return packets ? 0 : 1;
 }
 
@@ -527,7 +527,7 @@ static int clean(const char *in, const char *out)
 	double s;
 
 	if (f < 0 || read(f, h, 44) != 44 || memcmp(h, "RIFF", 4) || memcmp(h + 36, "data", 4) || h[22] != 1 || h[34] != 16) {
-		dprintf(2, "rossini-mic: %s: not one of our WAVs\n", in);
+		dprintf(2, "cyberslate-mic: %s: not one of our WAVs\n", in);
 		return 1;
 	}
 	snprintf(tmp, sizeof tmp, "%s.raw", out);
@@ -542,10 +542,10 @@ static int clean(const char *in, const char *out)
 	s = finish(tmp, out, (int)(h[24] | h[25] << 8 | h[26] << 16));
 	unlink(tmp);
 	if (s < 0) {
-		dprintf(2, "rossini-mic: %s: not written\n", out);
+		dprintf(2, "cyberslate-mic: %s: not written\n", out);
 		return 1;
 	}
-	dprintf(2, "rossini-mic: %s: %.1f s\n", out, s);
+	dprintf(2, "cyberslate-mic: %s: %.1f s\n", out, s);
 	return 0;
 }
 
@@ -560,7 +560,7 @@ static int live(const char *in, const char *out)
 	double t0 = sco_now();
 
 	if (f < 0 || o < 0 || read(f, h, 44) != 44 || memcmp(h, "RIFF", 4) || (h[24] | h[25] << 8) != 16000) {
-		dprintf(2, "rossini-mic: %s: not a 16 kHz WAV of ours\n", in);
+		dprintf(2, "cyberslate-mic: %s: not a 16 kHz WAV of ours\n", in);
 		return 1;
 	}
 	if (live_init(&L, o, -1) < 0)
@@ -569,7 +569,7 @@ static int live(const char *in, const char *out)
 		if (live_feed(&L, b, (size_t)r / 2) < 0)
 			return 1;
 	close(f);
-	dprintf(2, "rossini-mic: %s: %.1f s in %.2f s\n", out, (double)live_end(&L) / 16000, sco_now() - t0);
+	dprintf(2, "cyberslate-mic: %s: %.1f s in %.2f s\n", out, (double)live_end(&L) / 16000, sco_now() - t0);
 	return 0;
 }
 
@@ -585,6 +585,6 @@ int main(int argc, char **argv)
 		return rec(argv[2], atof(argv[3]), argc > 4 ? argv[4] : NULL);
 	if (argc >= 4 && !strcmp(argv[1], "raw"))
 		return raw(argv[2], atof(argv[3]), argc > 4 ? atof(argv[4]) : 0, argc > 5 ? atoi(argv[5]) : 0);
-	dprintf(2, "usage: rossini-mic record OUT.wav|@FD [MAX_S] | live IN.wav OUT.wav | rec OUT.wav SECONDS [AA:BB:CC:DD:EE:FF] | clean IN.wav OUT.wav | raw OUT.raw SECONDS [HZ [SNAP]]\n");
+	dprintf(2, "usage: cyberslate-mic record OUT.wav|@FD [MAX_S] | live IN.wav OUT.wav | rec OUT.wav SECONDS [AA:BB:CC:DD:EE:FF] | clean IN.wav OUT.wav | raw OUT.raw SECONDS [HZ [SNAP]]\n");
 	return 2;
 }

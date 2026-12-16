@@ -13,7 +13,7 @@ the box the square and its lines covered from the saved scene, draws them at the
 in A2 and waits for the panel. Each new puzzle is one flashing GC16; each lift, a flashing GC16 under the header to
 clear A2 ghosts. The line above the button shows the
 last drag's frames, fps, refresh ("ink"), draw and touch→ink times (rossini's, per layer); they go to the log too.
-Best score: KAPPS_HOME/eyeball.best.
+Best score: CYBERSLATE_HOME/eyeball.best.
 """
 import math
 import os

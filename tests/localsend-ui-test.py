@@ -17,13 +17,13 @@ A Python app (Quizme, in the test's copy only) asks for pictures, two at most (a
   inbox/localsend/ and its `localsend` event names them; nothing went to Books.
   In a check's run (`rossini app-check`, the sandbox): no card and no receiver; two sample pictures arrive at once in
   the check's own folder.
-Usage: python3 -I tests/localsend-ui-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/localsend-ui-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g))
@@ -33,8 +33,8 @@ def free_port():
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 tmp = tempfile.mkdtemp(prefix="ls-ui-")
 port = free_port()
-s = drive.Slate("localsend", host=host, env={"KAPPS_LOCALSEND_PORT": str(port), "KAPPS_LOCALSEND_IF": "none", "KAPPS_FAKE_IP": "127.0.0.1",
-                                             "KAPPS_RECEIVED": f"{tmp}/received"})
+s = drive.Slate("localsend", host=host, env={"CYBERSLATE_LOCALSEND_PORT": str(port), "CYBERSLATE_LOCALSEND_IF": "none", "CYBERSLATE_FAKE_IP": "127.0.0.1",
+                                             "CYBERSLATE_RECEIVED": f"{tmp}/received"})
 books, audio, recv, spool = f"{s.home}/media/books", f"{s.home}/media/audiobooks", f"{tmp}/received", f"{s.home}/localsend/spool"
 API = "/api/localsend/v2/"
 def req(method, path, body=None):
@@ -121,8 +121,8 @@ import re
 def session(app):
     global port, s
     port = free_port()
-    s = drive.Slate(app, host=host, env={"KAPPS_LOCALSEND_PORT": str(port), "KAPPS_LOCALSEND_IF": "none", "KAPPS_FAKE_IP": "127.0.0.1",
-                                         "KAPPS_RECEIVED": f"{tmp}/received-{app}"}, wait=2.5)
+    s = drive.Slate(app, host=host, env={"CYBERSLATE_LOCALSEND_PORT": str(port), "CYBERSLATE_LOCALSEND_IF": "none", "CYBERSLATE_FAKE_IP": "127.0.0.1",
+                                         "CYBERSLATE_RECEIVED": f"{tmp}/received-{app}"}, wait=2.5)
 def send(key, n_asked):
     th = threading.Thread(target=ask, args=(key,)); th.start()
     wait(lambda: s.logged("asks to send %d files" % n_asked))
@@ -191,8 +191,8 @@ def _event(self, e):
 Decks.event = _event
 ''')
 port = free_port()
-s = drive.Slate("quizme", host=host, env={"KAPPS_DIR": KD, "KAPPS_LOCALSEND_PORT": str(port), "KAPPS_LOCALSEND_IF": "none",
-                                          "KAPPS_FAKE_IP": "127.0.0.1", "KAPPS_CHILD_STDERR": "1"}, wait=2.5)
+s = drive.Slate("quizme", host=host, env={"CYBERSLATE_DIR": KD, "CYBERSLATE_LOCALSEND_PORT": str(port), "CYBERSLATE_LOCALSEND_IF": "none",
+                                          "CYBERSLATE_FAKE_IP": "127.0.0.1", "CYBERSLATE_CHILD_STDERR": "1"}, wait=2.5)
 books = f"{s.home}/media/books"
 b0 = tree(books)
 s.tap(379, 1010, 1.5)   # (a tap on nothing: the copy asks)
@@ -223,7 +223,7 @@ s.close()
 home = f"{tmp}/check-home"
 os.makedirs(home)
 r = subprocess.run([host, "app-check", "quizme", "379,1010"], capture_output=True, text=True, timeout=60,
-                   env=dict(os.environ, KAPPS_DIR=KD, KAPPS_HOME=home, KAPPS_SCREEN="1072x1448@300", KAPPS_LOCALSEND_PORT=str(port)))
+                   env=dict(os.environ, CYBERSLATE_DIR=KD, CYBERSLATE_HOME=home, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_LOCALSEND_PORT=str(port)))
 cj = f"{home}/.check/quizme/ls.json"
 c = json.load(open(cj)) if os.path.exists(cj) else {}
 check("a check's run: no receiver; two sample pictures in the check's own folder, its event says done",

@@ -185,7 +185,7 @@ const char *llm_effort_for(const LlmModel *m, const char *choice) {
 	return out[0] ? out : EFFORT_NAMES[want];
 }
 
-/* ---- skills: KAPPS_DIR/skills/NAME.md, a header between --- lines (name, label, order, length: long | short,
+/* ---- skills: CYBERSLATE_DIR/skills/NAME.md, a header between --- lines (name, label, order, length: long | short,
  * thinking: minimum effort), then the instructions. A user message "/NAME rest" is sent as the instructions + the rest
  * (the conversation keeps "/NAME rest"); the last message's skill sets turn length (long overrides short_replies) and
  * raises thinking effort. */
@@ -196,7 +196,7 @@ static int skill_cmp(const void *a, const void *b) {
 int skills_load(Skill **out) {
 	*out = NULL;
 	char d[600];
-	snprintf(d, sizeof(d), "%s/skills", kapps_dir);
+	snprintf(d, sizeof(d), "%s/skills", cs_dir);
 	DIR *dir = opendir(d);
 	if (!dir) return 0;
 	int n = 0, cap = 0;
@@ -275,7 +275,7 @@ int llm_model_meta(const char *id, LlmModel *m) {
 	m->thinks = -1;
 	char p[600];
 	static char all[64 << 10];
-	snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
 	if (read_file(p, all, sizeof(all)) <= 0) return 0;
 	int found = 0;
 	for (char *l = all; *l && !found;) {
@@ -325,12 +325,12 @@ static void defaults_once(void) {   /* one-time migration clearing stale config/
 	static int done;
 	char p[600];
 	if (done++) return;
-	snprintf(p, sizeof(p), "%s/config/.defaults-180b", kapps_home);   /* sentinel marking defaults (including tool switches) migrated */
+	snprintf(p, sizeof(p), "%s/config/.defaults-180b", cs_home);   /* sentinel marking defaults (including tool switches) migrated */
 	if (exists(p)) return;
 	static const char *const K[] = {"mode", "thinking", "short_replies", "tools", "tools_web", "tools_cal", "tools_views"};
 	for (int i = 0; i < 7; i++) {
 		char q[600];
-		snprintf(q, sizeof(q), "%s/config/%s", kapps_home, K[i]);
+		snprintf(q, sizeof(q), "%s/config/%s", cs_home, K[i]);
 		unlink(q);
 	}
 	write_file(p, "");
@@ -338,7 +338,7 @@ static void defaults_once(void) {   /* one-time migration clearing stale config/
 void llm_default_setting(const char *name, char *out, size_t n) {
 	char p[600];
 	defaults_once();
-	snprintf(p, sizeof(p), "%s/config/%s", kapps_home, name);
+	snprintf(p, sizeof(p), "%s/config/%s", cs_home, name);
 	out[0] = 0;
 	if (read_file(p, out, n) > 0) out[strcspn(out, " \t\r\n")] = 0;
 	else out[0] = 0;
@@ -385,9 +385,9 @@ int llm_tool_sets(void) {
 }
 void llm_set_setting(const char *name, const char *value) {
 	char p[600];
-	snprintf(p, sizeof(p), "%s/config", kapps_home);
+	snprintf(p, sizeof(p), "%s/config", cs_home);
 	mkdir(p, 0755);
-	snprintf(p, sizeof(p), "%s/config/%s", kapps_home, name);
+	snprintf(p, sizeof(p), "%s/config/%s", cs_home, name);
 	write_file(p, value);
 }
 long llm_context(void) {   /* llm.env's CONTEXT (128000 if not set) */
@@ -420,7 +420,7 @@ static int studio_id_ok(const char *m) {
 		if (!((*m >= 'a' && *m <= 'z') || (*m >= 'A' && *m <= 'Z') || (*m >= '0' && *m <= '9') || strchr("_.:/-", *m))) return 0;
 	return 1;
 }
-static void default_path(char *p, size_t n) { snprintf(p, n, "%s/config/default_model", kapps_home); }
+static void default_path(char *p, size_t n) { snprintf(p, n, "%s/config/default_model", cs_home); }
 void studio_chosen_default(char *o, size_t n) {   /* config/default_model's, "" when none (or not one of the Studio's) */
 	char p[600], v[200] = "";
 	default_path(p, sizeof(p));
@@ -451,7 +451,7 @@ static int conf_load(LlmConf *c, char *err, size_t errn) {
 	char p[600], v[1200];
 	secret_path(p, sizeof(p), "llm.env");
 	char chosen[200] = "", cp[600];   /* (the screen's model: Claude's needs no llm.env) */
-	snprintf(cp, sizeof(cp), "%s/config/model", kapps_home);
+	snprintf(cp, sizeof(cp), "%s/config/model", cs_home);
 	if (exists(cp)) unlink(cp);   /* (remove legacy sticky config/model; new chats always start from the Studio default) */
 	snprintf(chosen, sizeof(chosen), "%s", next_model);
 	char own[200] = "";   /* (a begun chat's own model: chat_set) */
@@ -1282,7 +1282,7 @@ static int claude_event(Reply *rp, const char *d, size_t n, char *err, size_t er
 
 /* ---- the turn ----------------------------------------------------------------------------------------- */
 int agent_turn_main(int argc, char **argv) {
-	if (argc < 4) { fprintf(stderr, "usage: rossini agent-turn CONV.jsonl STREAM [BOOK_DIR [PAPER_DIR…]]\n"); return 2; }
+	if (argc < 4) { fprintf(stderr, "usage: cyberslate agent-turn CONV.jsonl STREAM [BOOK_DIR [PAPER_DIR…]]\n"); return 2; }
 	const char *stream = argv[3];
 	conv_path = argv[2];
 	char err[600] = "";
@@ -1296,7 +1296,7 @@ int agent_turn_main(int argc, char **argv) {
 	llm_model_meta(conf.model, &meta);
 	nskills = skills_load(&skills);
 	if (argc > 4 && argv[4][0]) {
-		book = book_load(argv[4], kapps_home);
+		book = book_load(argv[4], cs_home);
 		if (!book) { printf("The book isn't ready (%s)\n", argv[4]); return 1; }
 		book_mode = 1;
 		int more = argc > 5 ? argc - 5 : 0;   /* (papers and articles after the first: each its share of half the context) */
@@ -1476,11 +1476,11 @@ int llm_complete(const char *system, const char *user, int stream_fd, char **out
 
 /* `rossini book-tool BOOK_DIR NAME ARGS_JSON`: run one book tool (or "voice" / "prompt" inspection) */
 int book_tool_main(int argc, char **argv) {
-	if (argc < 5) { fprintf(stderr, "usage: rossini book-tool BOOK_DIR NAME ARGS_JSON\n"); return 2; }
+	if (argc < 5) { fprintf(stderr, "usage: cyberslate book-tool BOOK_DIR NAME ARGS_JSON\n"); return 2; }
 	char err[600];
 	conf_load(&conf, err, sizeof(err));
 	book_mode = 1;
-	Book *b = book_load(argv[2], kapps_home);
+	Book *b = book_load(argv[2], cs_home);
 	if (!b) { fprintf(stderr, "not an ingested book: %s\n", argv[2]); return 1; }
 	if (!strcmp(argv[3], "voice")) {   /* (Voice mode's: what a call about BOOK_DIR [ARGS_JSON: more folders, a space between] is told, and the book's tools) */
 		char *dirs[8] = {argv[2]};
@@ -1591,7 +1591,7 @@ char *llm_voice_context(char *const *dirs, int n) {
 	Buf s = {0};
 	int papers = 0;
 	for (int i = 0; i < n; i++) {
-		Book *b = book_load(dirs[i], kapps_home);
+		Book *b = book_load(dirs[i], cs_home);
 		if (!b) continue;
 		char p[800];
 		snprintf(p, sizeof(p), "%s/paper.md", dirs[i]);

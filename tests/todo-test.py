@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-tests/todo-test.py — the To-do (rossini/pyapps/calendar/todo.py, Calendar's first tab) by real
+tests/todo-test.py — the To-do (cyberslate/pyapps/calendar/todo.py, Calendar's first tab) by real
 touches on the Mac, on a small list of its own: the circle ticks an item (done today, to the end of the file, to be
 synced) and a second tap undoes it; the star is today's and not synced; + then a title, Enter (on to the notes), notes,
 Done: a new item, said; opened by its deep link it changes priority; Delete asks twice; Clear asks twice and keeps the
 done ones in done.jsonl; a file changed by another process (a sync) shows by itself; Calendar's Day tab leaves for
 Calendar; ✕ closes the app; its Settings (the server, the login kept by rossini).
-Usage: python3 -I tests/todo-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/todo-test.py [BUILD_DIR/cyberslate-host]
 """
 import json, os, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -123,7 +123,7 @@ s6.wait(1.0); s6.tap(*DONE, wait=1.0)
 s6.tap(380, 449, wait=1.0); s6.type("kindle", wait=1.5); s6.tap(*DONE, wait=1.0)
 s6.tap(380, 527, wait=1.0); s6.type("s3cret-pw", wait=1.5); s6.tap(*DONE, wait=1.0)
 conf = open(f"{s6.home}/calendar/caldav.conf").read() if os.path.exists(f"{s6.home}/calendar/caldav.conf") else ""
-nf = f"{s6.env['ROSSINI_SECRETS']}/pyapps/calendar/caldav.netrc"
+nf = f"{s6.env['CYBERSLATE_SECRETS']}/pyapps/calendar/caldav.netrc"
 net = open(nf).read() if os.path.exists(nf) else ""
 check("Settings: the server kept", "https://dav.example.org/me/todo/" in conf, conf)
 check("… the login kept by rossini for that host (0600)", net == 'machine "dav.example.org" login "kindle" password "s3cret-pw"\n'

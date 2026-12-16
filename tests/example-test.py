@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-tests/example-test.py — the example app (rossini/src/apps/example/app_example.c, docs/writing-an-app.md) by real taps
+tests/example-test.py — the example app (cyberslate/src/apps/example/app_example.c, docs/writing-an-app.md) by real taps
 on the Mac: + counts and saves, its Settings page changes the step, Reset needs two taps (one, then a tap elsewhere,
 resets nothing), a command's answer arrives off the loop. Also the pattern for a new app's own test: tests/drive.py's
-Slate. Usage: python3 -I tests/example-test.py [BUILD_DIR/rossini-host]
+Slate. Usage: python3 -I tests/example-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

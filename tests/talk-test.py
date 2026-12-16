@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-tests/talk-test.py — Talk (rossini/pyapps/talk; call.c's second kind of call, slate's app.talk) on the Mac by taps,
-ABVStudio's /v1/calls… and rossini-duplex both stood in for (the helper logs its arguments and every line it is sent;
+tests/talk-test.py — Talk (cyberslate/pyapps/talk; call.c's second kind of call, slate's app.talk) on the Mac by taps,
+ABVStudio's /v1/calls… and cyberslate-duplex both stood in for (the helper logs its arguments and every line it is sent;
 the Studio keeps every request it got):
   Home asks the Studio who can be called with the key the system grants it (never the app's own), lists the
   person's contacts and the Studio's under its headings, and keeps the list and what the Studio said of itself;
-  a row starts a call: `rossini-duplex call ID`, Ringing… then the model's words on the screen and in the session's
+  a row starts a call: `cyberslate-duplex call ID`, Ringing… then the model's words on the screen and in the session's
   file; Mute sends `mute 1`, again `mute 0`; Back ends the call (`end`); the helper's `note` goes to the log;
   a GPU in use at the Studio: said at the foot, no call placed; a busy line said by the helper: its sentence shown;
   the Studio not reachable: the kept list, still callable;
@@ -15,13 +15,13 @@ the Studio keeps every request it got):
   + New, a line typed, Write it: POST /v1/calls/characters/draft (its writer away: said, nothing made), the editor
   on what came, Save; the editor's "Have the Studio write what is empty": the contact so far sent, only what was
   empty taken; a voice chosen from those of who answers.
-Usage: python3 -I tests/talk-test.py [BUILD_DIR/rossini-host] [SHOTS_DIR]      TALK_TEST_LOG=N: the log's last N characters
+Usage: python3 -I tests/talk-test.py [BUILD_DIR/cyberslate-host] [SHOTS_DIR]      TALK_TEST_LOG=N: the log's last N characters
 """
 import glob, http.server, json, os, shutil, sys, tempfile, threading
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 ok = []
 def check(n, g): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n)
@@ -136,7 +136,7 @@ with open(f"{tmp}/duplex", "w") as f: f.write('#!/bin/sh\nexec python3 -I "%s/du
 os.chmod(f"{tmp}/duplex", 0o755)
 def dl(): return open(f"{tmp}/duplex.log").read() if os.path.exists(f"{tmp}/duplex.log") else ""
 
-ENV = {"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_DUPLEX_CMD": f"{tmp}/duplex", "KAPPS_WIFI_IF": "lo0", "KAPPS_FAKE_IP": "10.0.0.5", "ROSSINI_SECRETS": sec}
+ENV = {"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_DUPLEX_CMD": f"{tmp}/duplex", "CYBERSLATE_WIFI_IF": "lo0", "CYBERSLATE_FAKE_IP": "10.0.0.5", "CYBERSLATE_SECRETS": sec}
 s = drive.Slate("talk", host=host, env=ENV, wait=3.0)
 def shot(name):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{name}.png")
@@ -156,7 +156,7 @@ check("…and keeps who can be called, the person's own first, with what the Stu
 check("the key is nowhere in the app's folder", KEY not in "".join(open(p, errors="replace").read() for p in glob.glob(f"{s.home}/talk/**", recursive=True) if os.path.isfile(p)))
 shot("talk-home")
 s.tap(300, 604, 3.0)                      # Tony's Pizza, under "Places to call"
-check("a row: a call with that contact, answered by its own model (`rossini-duplex call pizza`)", dl().startswith("args call pizza\n"))
+check("a row: a call with that contact, answered by its own model (`cyberslate-duplex call pizza`)", dl().startswith("args call pizza\n"))
 check("…as the system's one call", s.logged("call: Talk (the Studio's pizza)"))
 ses = sorted(glob.glob(f"{s.home}/talk/sessions/*.jsonl"))
 L = [json.loads(l) for l in open(ses[0])] if ses else []

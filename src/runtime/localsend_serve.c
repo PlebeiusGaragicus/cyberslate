@@ -64,7 +64,7 @@
 #include "bearssl_hash.h"
 #include "httpd.h"
 #include "json.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define GROUP "224.0.0.167"
 #define MPORT 53317                     /* the group's port, whatever --port the HTTP side has (a test beside the Mac's own LocalSend) */
@@ -109,7 +109,7 @@ static char *oneline(const char *s, char *out, size_t n) {   /* S for a log line
 	return out;
 }
 
-/* ---- kinds (rossini.h): what a file is, by its name, and whether its first bytes agree ---------------------------- */
+/* ---- kinds (cyberslate.h): what a file is, by its name, and whether its first bytes agree ---------------------------- */
 static int ext_in(const char *name, const char *const *list) {
 	const char *e = strrchr(name, '.');
 	for (int i = 0; e && list[i]; i++)
@@ -690,7 +690,7 @@ int localsend_serve_main(int argc, char **argv) {
 		else spool = NULL, i = argc;
 	}
 	if (!spool || port < 1024 || port > 65535 || strlen(spool) > 900) {
-		fprintf(stderr, "usage: rossini localsend-serve SPOOL [--kinds book,audio,image,text|any] [--max-files N] [--max-bytes B] [--pin NNNN]\n"
+		fprintf(stderr, "usage: cyberslate localsend-serve SPOOL [--kinds book,audio,image,text|any] [--max-files N] [--max-bytes B] [--pin NNNN]\n"
 				"       [--port 53317] [--alias NAME] [--if IF] [--idle 600] [--beacon S] [--stamp] [--no-drop] [--accept-all]\n");
 		return 2;
 	}

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-tests/zygote-test.py — the warm Python (rossini/py/zygote.py, pyapp.c's zygote_*) by real taps on the Mac:
+tests/zygote-test.py — the warm Python (cyberslate/py/zygote.py, pyapp.c's zygote_*) by real taps on the Mac:
 it gets ready by itself after rossini starts; Quizme and Journal opened from Apps are forked from it ("from the warm
 Python" in their logs) and draw; a closed one's process goes; a change to py/ (a deploy) starts it anew, that open
-cold, and the next one warm again; Calendar, whose views.py has an SDK module's name, gets its own. In its own KAPPS_DIR (py/ copied, so it can be changed), never the repo's.
-Usage: python3 -I tests/zygote-test.py [BUILD_DIR/rossini-host]
+cold, and the next one warm again; Calendar, whose views.py has an SDK module's name, gets its own. In its own CYBERSLATE_DIR (py/ copied, so it can be changed), never the repo's.
+Usage: python3 -I tests/zygote-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, re, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +25,7 @@ shutil.copytree(f"{ROOT}/py", f"{KD}/py", ignore=shutil.ignore_patterns("__pycac
 QUIZME, JOURNAL, CLOSE = (641, 148), (640, 148), (40, 44)   # (Apps' tiles: the second page's fourth (Vibe code, Pink Noise, Eyeball, Quizme: the vibe-coded apps' page), the first page's fourth; the header's ✕)
 def page(n): s.swipe(600, 500, 150, 500) if n == 2 else s.swipe(150, 500, 600, 500)   # Apps' second page, its first
 
-s = Slate("apps", host=host, env={"KAPPS_DIR": KD}, wait=1.5)
+s = Slate("apps", host=host, env={"CYBERSLATE_DIR": KD}, wait=1.5)
 def pylog(app):
     try: return open(f"{s.home}/logs/pyapp-{app}.txt", errors="replace").read()
     except OSError: return ""

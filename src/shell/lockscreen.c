@@ -18,7 +18,7 @@
  * LOCKOUT_MS. Disabling or changing a pattern/PIN requires entering it first, and disabling deletes the stored hash
  * (any leftover hash while disabled is deleted when Unlock opens) so a forgotten secret can never lock the device later.
  * Recovery if forgotten: delete the hash file over SSH to fall back to Slide. A wake that relaunches our app
- * (startup_wake) starts locked via ROSSINI_LOCK=1; cold power-on is not locked.
+ * (startup_wake) starts locked via CYBERSLATE_LOCK=1; cold power-on is not locked.
  *
  * Visibility after wake: winmgr pushes two full-screen updates ~1–1.5 s after outOfScreenSaver that can overwrite our
  * initial frame. If untouched for REASSERT_MS after wake, lock_screen redraws with full GC16; any touch off the knob
@@ -38,7 +38,7 @@
 #include "bearssl.h"
 #include "cfg.h"
 #include "player_ui.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "shell.h"
 
 #define LOCK_IDLE_MS 10000.0
@@ -47,7 +47,7 @@
 #define LOCK_FADE 70   /* (the panel's BLUR_FADE: the same wash toward white) */
 #define SS_DIR "/var/local/custom_screensavers"
 enum { L_NONE, L_SLIDE, L_PATTERN, L_PIN };
-int lock_pin;   /* (rossini.h) enable PIN mode (CyberSlate: 1; Bitchit: 0, three modes only) */
+int lock_pin;   /* (cyberslate.h) enable PIN mode (CyberSlate: 1; Bitchit: 0, three modes only) */
 
 /* ---- the mode, and what's stored: the pattern's or the PIN's salted hash ----------------------------------------------- */
 #define F_PATTERN "unlock-pattern"
@@ -75,7 +75,7 @@ static void code_delete(const char *f, const char *why) {
 static void pattern_delete(const char *why) { code_delete(FPAT, why); }
 static int lock_mode(void) {
 	char p[600], v[16] = "";
-	const char *e = getenv("KAPPS_LOCK_MODE");   /* (previews and tests) */
+	const char *e = getenv("CYBERSLATE_LOCK_MODE");   /* (previews and tests) */
 	if (e && !strcmp(e, "pattern")) return L_PATTERN;   /* (previews: the grid, with no pattern stored) */
 	if (e && !strcmp(e, "pin") && lock_pin) return L_PIN;   /* (… the keypad) */
 	if (e) snprintf(v, sizeof(v), "%s", e);
@@ -277,10 +277,10 @@ static int drag, mode, fails;
 static double locked_until;
 static char msg[80];
 
-static int sleep_frame(char *p, size_t n) {   /* our last sleep frame's file (ROSSINI_SLEEP_FRAME in previews) */
-	const char *e = getenv("ROSSINI_SLEEP_FRAME");
+static int sleep_frame(char *p, size_t n) {   /* our last sleep frame's file (CYBERSLATE_SLEEP_FRAME in previews) */
+	const char *e = getenv("CYBERSLATE_SLEEP_FRAME");
 	if (e) { snprintf(p, n, "%s", e); return exists(p); }
-	if (!exists(SS_DIR "/.rossini")) return 0;   /* (not ours: Book cover mode, Amazon's own images) */
+	if (!exists(SS_DIR "/.cyberslate")) return 0;   /* (not ours: Book cover mode, Amazon's own images) */
 	DIR *d = opendir(SS_DIR);
 	struct dirent *de;
 	int found = 0;
@@ -355,7 +355,7 @@ static void unlock(void) {
 	pop();
 	redraw(RD_FAST);   /* show the app underneath at once with GL16 (a flash here makes ghosting worse) */
 }
-int lock_open(const char *why) {   /* (rossini.h) */
+int lock_open(const char *why) {   /* (cyberslate.h) */
 	if (top() != &lock_screen) return 0;
 	logm("lock: opened without unlocking: %s", why);
 	unlock();
@@ -449,11 +449,11 @@ static void lk_tick(void) {   /* (each second) the wait over; not unlocked in ti
  * powerkey_rehold on wake). No sleep is needed between releasing preventScreenSaver and sending powerButton 1. */
 void player_sleep_kindle(void) {
 	powerkey_quiet();   /* (shell.c: the hold isn't taken again while this lets it go) */
-	if (!getenv("ROSSINI_PAUSE_SLEEP_CMD") && powerd_active()) {
+	if (!getenv("CYBERSLATE_PAUSE_SLEEP_CMD") && powerd_active()) {
 		powerd_cmd("sleep", NULL, 0);
 		return;
 	}
-	run_bg(env_or("ROSSINI_PAUSE_SLEEP_CMD",
+	run_bg(env_or("CYBERSLATE_PAUSE_SLEEP_CMD",
 		      "if [ \"$(lipc-get-prop com.lab126.powerd preventScreenSaver)\" = 1 ]; then"
 		      " [ -f /var/run/kssh.pid ] && [ -f /mnt/us/sshd/sshd.sh ] && KSSH_SLEEP=1 sh /mnt/us/sshd/sshd.sh stop >/dev/null 2>&1;"
 		      " lipc-set-prop com.lab126.powerd preventScreenSaver 0; fi;"
@@ -461,13 +461,13 @@ void player_sleep_kindle(void) {
 }
 static int lock_up;   /* the lock is on the stack (on top, or something pushed over it while asleep) */
 static void lk_leave(void) { lock_up = 0, unlink(LOCK_SHOWN); }
-int lock_showing(void) { return lock_up; }   /* (rossini.h) */
+int lock_showing(void) { return lock_up; }   /* (cyberslate.h) */
 static void lk_enter(void) {
 	lock_up = 1;
 	drag = 0, nseq = 0, mode = lock_mode();
 	pin_clear();
 	if (locked_until <= now_ms()) msg[0] = 0;
-	if (getenv("KAPPS_PREVIEW")) bg_make();   /* (previews: ROSSINI_SLEEP_FRAME's) */
+	if (getenv("CYBERSLATE_PREVIEW")) bg_make();   /* (previews: CYBERSLATE_SLEEP_FRAME's) */
 }
 /* reset the 10 s idle timer on resume so time spent under an overlay (such as the power menu) doesn't immediately sleep */
 static void lk_resume(void) {
@@ -540,7 +540,7 @@ static void un_draw(void) {
 	if (code_mode(cur))
 		button(HOT_CHANGE, MARGIN, CARD_Y + nmodes() * (CARD_H + 18) + 10, DW - 2 * MARGIN, 84,
 		       cur == L_PIN ? "Change the PIN" : "Change the pattern", 0);
-	char forgot[200];   /* (the device's secrets folder; not ROSSINI_SECRETS: the Mac's tests) */
+	char forgot[200];   /* (the device's secrets folder; not CYBERSLATE_SECRETS: the Mac's tests) */
 	if (lock_pin)
 		snprintf(forgot, sizeof(forgot), "Forgot it? Over SSH, delete %s/unlock-pattern or unlock-pin: it's Slide again.",
 			 SECRETS_DEFAULT);
@@ -562,7 +562,7 @@ static void un_event(const Ev *e) {
 }
 static void un_enter(void) {   /* a pattern (PIN) kept while Pattern (PIN) is off: deleted (it might be forgotten by the next use) */
 	int m = lock_mode();
-	if (getenv("KAPPS_LOCK_MODE")) return;
+	if (getenv("CYBERSLATE_LOCK_MODE")) return;
 	if (m != L_PATTERN && pattern_stored(NULL, 0, NULL, 0)) pattern_delete("Pattern is off");
 	if (lock_pin && m != L_PIN && code_stored(F_PIN, NULL, 0, NULL, 0)) code_delete(F_PIN, "PIN is off");
 }
@@ -629,7 +629,7 @@ static void ck_tick(void) {
 static void ck_enter(void) {
 	nseq = 0, pin_clear();
 	ck_kind = lock_mode();
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_LOCK_MODE") && !strcmp(getenv("KAPPS_LOCK_MODE"), "pin") && lock_pin) ck_kind = L_PIN;
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_LOCK_MODE") && !strcmp(getenv("CYBERSLATE_LOCK_MODE"), "pin") && lock_pin) ck_kind = L_PIN;
 	if (ck_until <= now_ms()) ck_msg[0] = 0;
 }
 static void ck_leave(void) { pin_clear(); }
@@ -704,7 +704,7 @@ static void st_event(const Ev *e) {
 static void st_enter(void) {
 	nfirst = 0, nseq = 0, set_msg[0] = 0, memset(first_pin, 0, sizeof(first_pin)), pin_clear();
 	if (!code_mode(set_kind) || !lock_pin) set_kind = L_PATTERN;
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_LOCK_MODE") && !strcmp(getenv("KAPPS_LOCK_MODE"), "pin") && lock_pin) set_kind = L_PIN;
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_LOCK_MODE") && !strcmp(getenv("CYBERSLATE_LOCK_MODE"), "pin") && lock_pin) set_kind = L_PIN;
 }
 static void st_leave(void) { memset(first_pin, 0, sizeof(first_pin)), pin_clear(); }
 Screen unlock_set_screen = {.name = "unlock-set", .enter = st_enter, .leave = st_leave, .draw = st_draw, .event = st_event, .moves = 1,

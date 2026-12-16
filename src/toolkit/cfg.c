@@ -9,7 +9,7 @@
 #include "cfg.h"
 #include "ui.h"
 
-extern const char *kapps_home;
+extern const char *cs_home;
 
 static char *slurp(const char *path) {   /* the whole file, NUL-terminated (malloc'd); NULL: none */
 	FILE *f = fopen(path, "r");
@@ -37,7 +37,7 @@ static const char *value_of(const char *l, const char *key, size_t kl) {   /* L 
 	return *l == '=' ? l + 1 : NULL;
 }
 
-void cfg_path(char *p, size_t n, const char *name) { snprintf(p, n, "%s/config/%s", kapps_home, name); }
+void cfg_path(char *p, size_t n, const char *name) { snprintf(p, n, "%s/config/%s", cs_home, name); }
 
 int cfg_get(const char *path, const char *key, char *out, size_t n) {
 	if (n) out[0] = 0;
@@ -125,7 +125,7 @@ int cfg_has_keys(const char *path) {
 }
 
 /* ---- secrets ------------------------------------------------------------------------------------------------- */
-const char *secrets_dir(void) { return env_or("ROSSINI_SECRETS", SECRETS_DEFAULT); }
+const char *secrets_dir(void) { return env_or("CYBERSLATE_SECRETS", SECRETS_DEFAULT); }
 static int move_secret(const char *from, const char *to) {   /* 0: TO holds FROM's bytes (checked) and FROM is gone */
 	char *b = slurp(from), tmp[1300];
 	if (!b) return -1;
@@ -149,7 +149,7 @@ static int move_secret(const char *from, const char *to) {   /* 0: TO holds FROM
 void secret_path(char *p, size_t n, const char *name) {
 	char old[1200];
 	const char *d = secrets_dir();
-	snprintf(old, sizeof(old), "%s/config/%s", kapps_home, name);
+	snprintf(old, sizeof(old), "%s/config/%s", cs_home, name);
 	snprintf(p, n, "%s/%s", d, name);
 	mkdir(d, 0700), chmod(d, 0700);   /* (root's alone: /var/local's folders inherit javauser's group and setgid) */
 	if (!exists(old)) return;
@@ -183,7 +183,7 @@ void secrets_move_all(void) {
 	char names[400], p[1300], old[1200];
 	snprintf(names, sizeof(names), "%s", SECRET_FILES);
 	for (char *sv, *n = strtok_r(names, " ", &sv); n; n = strtok_r(NULL, " ", &sv)) {
-		snprintf(old, sizeof(old), "%s/config/%s", kapps_home, n);
+		snprintf(old, sizeof(old), "%s/config/%s", cs_home, n);
 		if (exists(old)) secret_path(p, sizeof(p), n);
 	}
 }

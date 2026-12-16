@@ -4,20 +4,20 @@ tests/editor-cover-test.py — covered editor state preservation (editor.c), on 
 Agent's box, then the control center's Vibe code over it, "ok" typed there and saved, Vibe code's list closed, the
 Agent left. The Agent's draft (chats/draft.txt, written as it's left) must be its own "Hi", not the ticket's "ok" (the
 editor is shared; editor.c keeps a covered screen's text and restores it). The ticket must be filed with "ok".
-Usage: python3 -I tests/editor-cover-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/editor-cover-test.py [BUILD_DIR/cyberslate-host]
 """
 import glob, os, shutil, subprocess, sys, tempfile, time
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 tmp = tempfile.mkdtemp(); home = f"{tmp}/home"
 shutil.copytree(f"{root}/tools/shots-seed", home)
 os.makedirs(f"{home}/logs", exist_ok=True)
 for f in glob.glob(f"{home}/chats/draft.txt"): os.remove(f)
-fifo, log = f"{tmp}/in", f"{home}/logs/kapps.txt"
+fifo, log = f"{tmp}/in", f"{home}/logs/cyberslate.txt"
 os.mkfifo(fifo)
-env = dict(os.environ, KAPPS_HOME=home, KAPPS_DIR=__import__("drive").kapps_dir(root), ROSSINI_SECRETS=f"{tmp}/sec", KAPPS_STORAGE_TEST="1",
-           KAPPS_LOG=log, KAPPS_INPUT=fifo, KAPPS_SCREEN="1072x1448@300")
+env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_SECRETS=f"{tmp}/sec", CYBERSLATE_STORAGE_TEST="1",
+           CYBERSLATE_LOG=log, CYBERSLATE_INPUT=fifo, CYBERSLATE_SCREEN="1072x1448@300")
 p = subprocess.Popen([host, "chat"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 out, cs = open(fifo, "w"), [99990000000]
 def tap(x, y, wait=0.6):

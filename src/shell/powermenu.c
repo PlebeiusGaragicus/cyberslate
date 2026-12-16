@@ -25,7 +25,7 @@
 #include <string.h>
 
 #include "player_ui.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "shell.h"
 
 #define TAP2_MS 600.0
@@ -44,7 +44,7 @@ static void menu_close(void) {
 	screenshot_discard();
 }
 static int held_mode(void) { return button_mode() != BUTTON_KINDLE; }   /* (the shortcuts' mode) */
-void power_menu_close(void) { menu_close(); }   /* (rossini.h: awake.c, before any sleep) */
+void power_menu_close(void) { menu_close(); }   /* (cyberslate.h: awake.c, before any sleep) */
 
 /* Keep the power-button hold whenever our app is up and awake (both Button modes). Do not release it while our window
  * is covered: on wake the sleep screen briefly covers our window, and releasing the hold there hands the button back
@@ -193,7 +193,7 @@ static void pm_event(const Ev *e) {
 	if (e->hot == HOT_HOME && row1()) {
 		logm("power: Home");
 		menu_close();
-		rossini_close_app();
+		cyberslate_close_app();
 		return;
 	}
 	if (e->hot == HOT_SHOT && row1() && !stack_has_secure()) {   /* promote the pixels staged when Power was pressed */
@@ -245,8 +245,8 @@ static void po_event(const Ev *e) {
 		logm("power: %s", off ? "Turn off" : "Restart");
 		going = off ? "Turning off\xe2\x80\xa6 Hold the power button to start it again." : "Restarting\xe2\x80\xa6";
 		redraw_overlay();
-		/* (stock powerd: deviceRestart; standalone rossini-powerd: sync; reboot; off: sync; poweroff) */
-		run_bg(env_or(off ? "ROSSINI_POWEROFF_CMD" : "ROSSINI_RESTART_CMD",
+		/* (stock powerd: deviceRestart; standalone cyberslate-powerd: sync; reboot; off: sync; poweroff) */
+		run_bg(env_or(off ? "CYBERSLATE_POWEROFF_CMD" : "CYBERSLATE_RESTART_CMD",
 			      off ? "sleep 2; sync; poweroff"
 				  : powerd_active() ? "sleep 2; sync; reboot"
 						    : "sleep 2; lipc-set-prop com.lab126.powerd deviceRestart 1"));

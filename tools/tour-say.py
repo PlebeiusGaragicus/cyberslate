@@ -26,7 +26,7 @@ def main(a):
     T = tempfile.mkdtemp(prefix="say-")
     for k, t in todo:
         body = json.dumps({"input": t, "voice": voice, "response_format": "wav"})
-        cmd = ('K=$(sed -n "s/^API_KEY=//p" /var/local/rossini/llm.env | tr -d "\\"\\r"); cat > /tmp/tour-say.json; '
+        cmd = ('K=$(sed -n "s/^API_KEY=//p" /var/local/cyberslate/llm.env | tr -d "\\"\\r"); cat > /tmp/tour-say.json; '
                'printf "Authorization: Bearer %s\\n" "$K" | curl -sS -f -m 120 -H @- -H "Content-Type: application/json" '
                '--data-binary @/tmp/tour-say.json https://api.abvstudio.net/v1/audio/speech; rm -f /tmp/tour-say.json')
         r = subprocess.run([f"{ROOT}/tools/kssh", host, cmd], input=body.encode(), capture_output=True, timeout=180)

@@ -1,6 +1,6 @@
 """
 store.py — the To-do's list on disk:
-todo.jsonl in FOLDER (the app's data folder: /mnt/us/rossini/todo/ on the Kindle), one item a line, in the order they were made (a done one moves to the
+todo.jsonl in FOLDER (the app's data folder: /mnt/us/cyberslate/todo/ on the Kindle), one item a line, in the order they were made (a done one moves to the
 end): {"title", "notes", "priority": asap|priority|soon, "due", "done", "created", "star", "uid", "href", "etag",
 "dirty"} (dates YYYY-MM-DD, empty ones left out; uid always; href and etag once the server has it; dirty, a number,
 while it's changed here and not yet on the server; star, this Kindle's alone, never synced). Clear appends the done

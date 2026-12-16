@@ -11,8 +11,8 @@
  * screen should GL16 kb_dirty()'s area once typing pauses, to restore the
  * antialiasing.
  */
-#ifndef KAPPS_KEYBOARD_H
-#define KAPPS_KEYBOARD_H
+#ifndef CYBERSLATE_KEYBOARD_H
+#define CYBERSLATE_KEYBOARD_H
 #include "ui.h"
 
 #define KB_H 398.0                 /* design units, at the bottom of the canvas */
@@ -40,16 +40,16 @@ typedef struct {
 /* Swipe detection, per device: 0 (PW2/Oasis) = a motion that starts with a jump (a second finger landing:
  * their controllers glide between the two over ~100 ms) needs SWIPE_CS_JUMP of fast motion to be a swipe;
  * N > 0 = it's a swipe once N reports in a row moved fast (the Kindle Basic: X jumps to a second finger in
- * one report and then stays, so a jump that keeps moving is a quick swipe). KAPPS_KB_JUMP_STEPS overrides. */
+ * one report and then stays, so a jump that keeps moving is a quick swipe). CYBERSLATE_KB_JUMP_STEPS overrides. */
 extern int kb_jump_steps;
 /* 1 (Kindle Basic 2024): defer swipe-trail updates that overlap an inking region until it finishes (ui.c
- * update_free; HWTCON stalls overlapping updates and flashes keys black). 0: send immediately. KAPPS_KB_TRAIL_PACE overrides. */
+ * update_free; HWTCON stalls overlapping updates and flashes keys black). 0: send immediately. CYBERSLATE_KB_TRAIL_PACE overrides. */
 extern int kb_trail_pace;
 /* > 0 (Kindle Basic 2024: 45, 0.6 key): treat a touch as a swipe once the finger moves this far (design units)
  * from touch-down onto another letter at any speed (catches slow, short swipes like "as"). 0: speed and length
- * rules only. KAPPS_KB_SWIPE_DIST overrides. */
+ * rules only. CYBERSLATE_KB_SWIPE_DIST overrides. */
 extern double kb_swipe_dist;
-/* Keyboard preferences in KAPPS_HOME/config/keyboard.conf (`style=outlined|large`, `swipe=on|off`), reloaded by
+/* Keyboard preferences in CYBERSLATE_HOME/config/keyboard.conf (`style=outlined|large`, `swipe=on|off`), reloaded by
  * kb_reset(). Large: bare bigger letters without key outlines. Swipe off: hunt-and-peck only. */
 enum { KB_STYLE_OUTLINED, KB_STYLE_LARGE };
 extern int kb_style, kb_swipe_on;

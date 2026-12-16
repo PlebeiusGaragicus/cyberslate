@@ -1,11 +1,11 @@
 #!/bin/sh
-# rossini/migrations/003-voicememo.sh — migrates recordings from the standalone Voice Memo app into Journal: moves
-# each /mnt/us/rossini/memos/NAME.wav (with optional transcript NAME.txt) to journal/audio/NAME.wav and appends a
+# cyberslate/migrations/003-voicememo.sh — migrates recordings from the standalone Voice Memo app into Journal: moves
+# each /mnt/us/cyberslate/memos/NAME.wav (with optional transcript NAME.txt) to journal/audio/NAME.wav and appends a
 # journal/journal.jsonl entry ({"date","time","text","audio","secs"[,"heard":1]}). Run once on the Kindle by the
 # deploy's swap, our app closed. Moves and never overwrites; a memo whose name isn't a timestamp or whose target
 # already exists stays in place. Accepts NAME as YYYYMMDD.HHMM (-2, -3 … for multiples in a minute) or
 # YYYY-MM-DD-HHMMSS.
-H=${ROSSINI_HOME:-/mnt/us/rossini}
+H=${CYBERSLATE_HOME:-/mnt/us/cyberslate}
 M=$H/memos J=$H/journal
 [ -d "$M" ] || { echo "no memos"; exit 0; }
 if [ -e "$J" ] && [ ! -e "$J/.pyapp" ]; then echo "$J is there and isn't an app's data folder: nothing moved"; exit 1; fi
@@ -26,7 +26,7 @@ for w in "$M"/*.wav; do
 	*) echo "left: $w (its name isn't a time)"; continue ;;
 	esac
 	if [ -e "$J/audio/$name.wav" ]; then echo "left: $w (its new place is taken)"; continue; fi
-	# its length from the header (rossini-mic's: the rate at 24, the data's bytes at 40; 16-bit mono)
+	# its length from the header (cyberslate-mic's: the rate at 24, the data's bytes at 40; 16-bit mono)
 	rate=$(od -An -tu4 -j24 -N4 "$w" 2>/dev/null | tr -d ' ') bytes=$(od -An -tu4 -j40 -N4 "$w" 2>/dev/null | tr -d ' ')
 	secs=$(awk -v b="${bytes:-0}" -v r="${rate:-0}" 'BEGIN { printf "%.1f", (r + 0 > 0 ? b / (2 * r) : 0) }')
 	[ -n "$secs" ] || secs=0

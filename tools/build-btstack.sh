@@ -1,11 +1,11 @@
 #!/bin/sh
 # build-btstack.sh [--host] [BUILD_DIR] — fetch BlueKitchen BTstack v1.8.3 (pinned SHA-256) and compile libbtstack.a
-# for rossini-btd (ARMv7 static musl by default, or native host with --host).
+# for cyberslate-btd (ARMv7 static musl by default, or native host with --host).
 set -e
 HOST=0
 if [ "$1" = "--host" ]; then HOST=1; shift; fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-B=${1:-$ROOT/.build/rossini}
+B=${1:-$ROOT/.build/cyberslate}
 mkdir -p "$B"
 B=$(cd "$B" && pwd)
 

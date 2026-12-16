@@ -1,5 +1,5 @@
-/* player_ui.h — shared UI and controls for Audiobooks' player (app_audiobooks.c: files played by rossini-play;
- * Podcasts uses it too) and the Reader's Listen (app_reader.c: sentences fed to rossini-tts). Each keeps its engine,
+/* player_ui.h — shared UI and controls for Audiobooks' player (app_audiobooks.c: files played by cyberslate-play;
+ * Podcasts uses it too) and the Reader's Listen (app_reader.c: sentences fed to cyberslate-tts). Each keeps its engine,
  * its screens and its settings; they share the controls' glyphs, the bottom row's pills, the Light card, the No
  * headphones card, the sleep screen, and bookmark helpers. */
 #ifndef PLAYER_UI_H
@@ -39,7 +39,7 @@ Rect player_volume_area(double ry, double w);                                /* 
 /* What a player's volume pill shows and steps: the headset's own volume when it reports one (headset.c, the same
  * level its buttons change), leaving the player's own gain at full; when the headset doesn't report volume, fall back
  * to the player's own gain (OWN, 0–100, squared). */
-int headset_volume(void);                 /* (headset.c, as rossini.h says them) */
+int headset_volume(void);                 /* (headset.c, as cyberslate.h says them) */
 void headset_volume_step(int dir);
 int headset_calls(void);
 int bt_state(void);
@@ -63,7 +63,7 @@ int light_is_dim(void);
  * center is open or another screen (e.g. a note or another app) covers the player that asked for it, and dims again
  * when the player returns to the front */
 void player_light_front(void);
-int rossini_awake(void);   /* (shell.c; as rossini.h) 0 while the Kindle sleeps: the players ignore headphone buttons then */
+int cyberslate_awake(void);   /* (shell.c; as cyberslate.h) 0 while the Kindle sleeps: the players ignore headphone buttons then */
 void light_restore_stale(void);   /* an app start: a dim an earlier run left (config/light-base): the light back */
 void light_sleeping(void);   /* (power 1) a fade under way: stopped at once, its end level kept for the wake */
 void light_woke(void);       /* (power 0) that level */
@@ -140,7 +140,7 @@ int player_mark_fields(char *line, char **f, int max);   /* LINE cut at its tabs
  * note typed (in its marks file); UNDO: the card's trash (confirmed in a popup): the bookmark out of the player's list */
 extern Screen player_mark_screen;
 void player_mark_card(const char *when, int (*state)(void), void (*toggle)(void), void (*undo)(void), void (*note)(const char *text));
-/* the last thing played: KAPPS_HOME/config/lastplay, one line APP\tID\tTITLE\tSUB\tCOVER, written as each player starts
+/* the last thing played: CYBERSLATE_HOME/config/lastplay, one line APP\tID\tTITLE\tSUB\tCOVER, written as each player starts
  * (Podcasts, Audiobooks: play_book; Read Along: listen_start). The control center's play row and the headphones' Play
  * read it (cyberslate.c) */
 typedef struct { char app[16], id[72], title[300], sub[300], cover[600]; } PlayerLast;

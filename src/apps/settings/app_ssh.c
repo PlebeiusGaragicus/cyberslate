@@ -6,7 +6,7 @@
  * Amazon's com.lab126.cmd wirelessEnable) or "Reconnect Wi-Fi", so SSH can be
  * brought up without leaving for the Wi-Fi screen.
  *
- * ssh_script, ssh_keys_file, ssh_dropbear: set by rossini/src/main.c for its standalone sshd/ (sshd.sh, which also
+ * ssh_script, ssh_keys_file, ssh_dropbear: set by cyberslate/src/main.c for its standalone sshd/ (sshd.sh, which also
  * turns Wi-Fi on when starting); NULL falls back to kapps' own.
  * ssh_wake_file: enables the "Back on after sleep" switch above the button; when the file exists, sleepscreen.c starts
  * sshd.sh on every wake with KSSH_IDLE=600 so SSH stops after 10 minutes with no login (/var/run/kssh.idle holds the
@@ -20,7 +20,7 @@
 #include <time.h>
 
 #include "apps.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define PORT 2222
 #define MAX_SECS 7200   /* ssh.sh's auto-stop */
@@ -33,7 +33,7 @@ const char *ssh_name;   /* set: the Mac finds it by this name too (the Kindle Ba
 /* Set by CyberSlate's prog_init (sshshare.c): adds "Add a computer" in the header to share a client key via QR code.
  * NULL on Bitchit, which never displays private keys. */
 void (*ssh_share_open)(void);
-static void kapps_path(char *p, size_t n, const char *set, const char *base, const char *rel) {
+static void cs_path(char *p, size_t n, const char *set, const char *base, const char *rel) {
 	if (set) snprintf(p, n, "%s", set);
 	else snprintf(p, n, "%s/%s", base, rel);
 }
@@ -72,7 +72,7 @@ static void stay_row(void) {
 }
 
 static int ssh_running(void) {
-	if (getenv("KAPPS_FAKE_SSH")) return 1;
+	if (getenv("CYBERSLATE_FAKE_SSH")) return 1;
 	char b[32];
 	if (read_file("/var/run/kssh.pid", b, sizeof(b)) <= 0) return 0;
 	int pid = atoi(b);
@@ -80,7 +80,7 @@ static int ssh_running(void) {
 }
 static long started_at(void) {
 	char b[32];
-	if (getenv("KAPPS_FAKE_SSH")) return time(NULL) - 1800;
+	if (getenv("CYBERSLATE_FAKE_SSH")) return time(NULL) - 1800;
 	if (read_file("/var/run/kssh.started", b, sizeof(b)) > 0) return atol(b);
 	return time(NULL);
 }
@@ -92,7 +92,7 @@ static void got_fp(int st, const char *out, void *ctx) {
 }
 static int count_keys(void) {
 	char p[512], b[8192];
-	kapps_path(p, sizeof(p), ssh_keys_file, kapps_home, "ssh/authorized_keys");
+	cs_path(p, sizeof(p), ssh_keys_file, cs_home, "ssh/authorized_keys");
 	if (read_file(p, b, sizeof(b)) <= 0) return 0;
 	int n = 0;
 	for (char *l = b; *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : l + strlen(l))
@@ -138,7 +138,7 @@ static void enter(void) {
 	keys = count_keys();
 	if (!fp[0]) {
 		char cmd[800], db[512];
-		kapps_path(db, sizeof(db), ssh_dropbear, kapps_dir, "bin/dropbearmulti");
+		cs_path(db, sizeof(db), ssh_dropbear, cs_dir, "bin/dropbearmulti");
 		snprintf(cmd, sizeof(cmd),
 			 "'%s' dropbearkey -y -f /var/local/kssh/ed25519 2>/dev/null | sed -n 's/^Fingerprint: //p'", db);
 		unsigned m = spawn_mark();
@@ -209,7 +209,7 @@ static void draw(void) {
 			 "%s). It keeps the Kindle awake and stops by itself after 2 hours, "
 			 "or when you put the Kindle to sleep.",
 			 ssh_script ? "turns Wi-Fi on and " : "", PORT, keys, keys == 1 ? "" : "s",
-			 ssh_keys_file ? ssh_keys_file : "kapps/ssh/authorized_keys");
+			 ssh_keys_file ? ssh_keys_file : "cyberslate/ssh/authorized_keys");
 		text_wrap(SANS, 11, MARGIN, 230, DW - 2 * MARGIN, 0, 0, LEFT, BLACK, s);
 		double py = ssh_stay_file ? 410 : 470;   /* (room for the Wi-Fi button above "Stay on") */
 		panel(MARGIN, py, DW - 2 * MARGIN, 80);
@@ -234,7 +234,7 @@ static void done(int st, const char *out, void *ctx) {
 		for (const char *p = out; *p; p++)
 			if (*p == '\n' && p[1]) last = p + 1;
 		snprintf(msg, sizeof(msg), "%.*s", (int)strcspn(last, "\n"), last);
-		if (!msg[0]) snprintf(msg, sizeof(msg), "Failed: see %s", ssh_script ? "sshd/ssh.txt" : "kapps/logs/ssh.txt");
+		if (!msg[0]) snprintf(msg, sizeof(msg), "Failed: see %s", ssh_script ? "sshd/ssh.txt" : "cyberslate/logs/ssh.txt");
 	}
 	logm("ssh: %s (exit %d)", ssh_running() ? "on" : "off", st);
 	if (top() == &ssh_screen) redraw(RD_FAST);
@@ -249,7 +249,7 @@ static void event(const Ev *e) {
 	}
 	if (e->type == EV_TAP && e->hot == HOT_WIFI && !wifi_working) {
 		if (netd_active()) {
-			logm("ssh: wifi %s (rossini-netd)", radio == 0 ? "on" : "ensure");
+			logm("ssh: wifi %s (cyberslate-netd)", radio == 0 ? "on" : "ensure");
 			netd_cmd(radio == 0 ? "on" : "ensure", NULL, 0);
 		} else if (radio == 0) {
 			logm("ssh: wirelessEnable 1");
@@ -282,7 +282,7 @@ static void event(const Ev *e) {
 	}
 	if (e->type != EV_TAP || e->hot != HOT_TOGGLE || busy || ssh_switching) return;
 	char cmd[800], sp[512];
-	kapps_path(sp, sizeof(sp), ssh_script, kapps_dir, "apps/ssh.sh");
+	cs_path(sp, sizeof(sp), ssh_script, cs_dir, "apps/ssh.sh");
 	snprintf(cmd, sizeof(cmd), "sh '%s' %s 2>&1", sp, ssh_running() ? "stop" : "start");
 	busy = 1, ssh_switching = 1;
 	msg[0] = 0;

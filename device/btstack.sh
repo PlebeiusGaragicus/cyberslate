@@ -1,7 +1,7 @@
 #!/bin/sh
 # btstack.sh start|stop|step|status: the CyberSlate's Bluetooth stack on the Kindle Basic 2024.
 #
-# Runs Amazon's btmanagerd with rossini-hfp.so preloaded (Hands-Free so a headset's mic works; wideband when
+# Runs Amazon's btmanagerd with cyberslate-hfp.so preloaded (Hands-Free so a headset's mic works; wideband when
 # the headset supports it, or narrowband if config/btstack.conf sets `wide=0`) and rossini_sco.ko loaded
 # (/dev/rossini_sco, the call audio). Everything else (A2DP, keyboards, Bitchat's BLE) is Amazon's own code,
 # unchanged. Nothing on the root filesystem changes, so a restart always brings Amazon's stock stack back.
@@ -14,15 +14,17 @@
 #   stop    ours ended (TERM, KILL after 2 s), Amazon's started, acsbtfd restarted. The module stays (unused).
 #   step    acsbtfd put in step with btmanagerd when it says no headphones are connected and one is (in_step below)
 #   status  which btmanagerd runs, and the headset's Hands-Free state
-# Log: /mnt/us/rossini/logs/btstack.txt. rossini-hfp's own lines: /var/tmp/rossini-hfp.log.
-DIR=${KAPPS_DIR:-/mnt/us/rossini}
+# Log: /mnt/us/cyberslate/logs/btstack.txt. cyberslate-hfp's own lines: /tmp/cyberslate/hfp.log.
+DIR=${CYBERSLATE_DIR:-/mnt/us/cyberslate}
 LOG=$DIR/logs/btstack.txt
-PIDF=/var/tmp/rossini-hfp.pid
-STOPPING=/var/tmp/rossini-hfp.stopping
-CMD=/var/tmp/rossini-hfp.cmd
-BTD_SOCK=${ROSSINI_BTD_SOCK:-/var/run/rossini-btd.sock}
+PIDF=/tmp/cyberslate/hfp.pid
+STOPPING=/tmp/cyberslate/hfp.stopping
+CMD=/tmp/cyberslate/hfp.cmd
+BTD_SOCK=${CYBERSLATE_BTD_SOCK:-/var/run/cyberslate/btd.sock}
+mkdir -p -m 1777 /tmp/cyberslate 2>/dev/null || true
+mkdir -p /var/run/cyberslate 2>/dev/null || true
 if [ -S "$BTD_SOCK" ]; then
-	[ "$1" = status ] && echo "rossini-btd"
+	[ "$1" = status ] && echo "cyberslate-btd"
 	exit 0
 fi
 note() { echo "$(date '+%F %T') $*" >> "$LOG"; echo "$*"; }
@@ -31,7 +33,7 @@ ours() { p=$(cat $PIDF 2>/dev/null); [ -n "$p" ] && [ -d /proc/$p ] && grep -q b
 # `preventScreenSaver 0` (/etc/upstart/acsbtfd.conf), which would otherwise clear the CyberSlate's power-button
 # hold (shell.c powerkey_take) and SSH's keep-awake, making the next power-button press put the Kindle to sleep.
 fd_restart() {
-	if [ -S /var/run/rossini-powerd.sock ]; then
+	if [ -S /var/run/cyberslate/powerd.sock ]; then
 		restart acsbtfd > /dev/null 2>&1 || start acsbtfd > /dev/null 2>&1
 		return
 	fi
@@ -59,16 +61,16 @@ audio_here() {	# the address of an audio device ListPaired says is connected
 # (BTstate is 1 and ListPaired says disconnected, so mic/dictation works while playback fails).
 hfp_here() {
 	ours || return 1
-	[ -r /var/tmp/rossini-hfp.state ] || return 1
+	[ -r /tmp/cyberslate/hfp.state ] || return 1
 	awk -F= '$1 == "calls" { c = $2 } $1 == "addr" { a = $2 }
 		END { if (c == 1 && length(a) == 17 && a ~ /^[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]$/) print a }' \
-		/var/tmp/rossini-hfp.state 2>/dev/null
+		/tmp/cyberslate/hfp.state 2>/dev/null
 }
 in_step() {
 	# If acsbtfd stopped (e.g. normal exit 0 when btmanagerd restarted), bring it back first
 	status acsbtfd 2>/dev/null | grep -q 'start/running' || { start acsbtfd > /dev/null 2>&1; sleep 2; }
 	[ "$(lipc-get-prop $P BTstate 2>/dev/null)" = 2 ] && return 0
-	LOCK=/var/tmp/rossini-bt-step.lock
+	LOCK=/tmp/cyberslate/bt-step.lock
 	j=0
 	while ! mkdir $LOCK 2>/dev/null; do	# (another is at it: its end is ours; one left by a killed script: 30 s)
 		sleep 1
@@ -117,31 +119,31 @@ start)
 	mkdir -p "$DIR/logs"
 	# the module loads at every boot (the watcher runs this): a load that crashed the kernel would crash every boot after
 	# it. The marker is on /var/local (kept across a restart) while insmod runs; found here, that load never finished.
-	GUARD=/var/local/rossini/sco-loading
+	GUARD=/var/local/cyberslate/sco-loading
 	if ! lsmod | grep -q '^rossini_sco '; then
 		if [ -e $GUARD ]; then
 			note "start: the last load of rossini_sco.ko never finished (a crash?): not loaded again (rm $GUARD to try)"
 		else
-			mkdir -p /var/local/rossini && : > $GUARD && sync
+			mkdir -p /var/local/cyberslate && : > $GUARD && sync
 			insmod "$DIR/bin/rossini_sco.ko" 2>> "$LOG" || note "start: rossini_sco.ko didn't load (the mic won't work)"
 			rm -f $GUARD; sync
 		fi
 	fi
-	[ -f "$DIR/bin/rossini-hfp.so" ] || { note "start: no $DIR/bin/rossini-hfp.so"; exit 1; }
+	[ -f "$DIR/bin/cyberslate-hfp.so" ] || { note "start: no $DIR/bin/cyberslate-hfp.so"; exit 1; }
 	stop btmanagerd > /dev/null 2>&1
 	sleep 1
 	pkill -x btmanagerd
 	sleep 1
-	rm -f /var/tmp/rossini-a2dp.pcm "$STOPPING"
-	: > /var/tmp/rossini-hfp.log
-	# wideband (mSBC, 16 kHz) with a headset that has it, unless config/btstack.conf says wide=0: rossini-hfp.so looks
+	rm -f /var/run/cyberslate/a2dp.pcm "$STOPPING"
+	: > /tmp/cyberslate/hfp.log
+	# wideband (mSBC, 16 kHz) with a headset that has it, unless config/btstack.conf says wide=0: cyberslate-hfp.so looks
 	# for this file as Hands-Free registers
-	if grep -q '^wide=0' "$DIR/config/btstack.conf" 2>/dev/null; then rm -f /var/tmp/rossini-hfp.wbs
-	else : > /var/tmp/rossini-hfp.wbs; fi
+	if grep -q '^wide=0' "$DIR/config/btstack.conf" 2>/dev/null; then rm -f /tmp/cyberslate/hfp.wbs
+	else : > /tmp/cyberslate/hfp.wbs; fi
 	(. /etc/upstart/env 2>/dev/null
 	 # Discard stdout, matching /etc/upstart/btmanagerd.conf (`2>> $STDERR` only): with `-f`, btmanagerd dumps a
 	 # 1836-byte hex struct twice a second during audio playback (~56 MB/h), which fills the 64 MB /var tmpfs.
-	 setsid env LD_PRELOAD="$DIR/bin/rossini-hfp.so" nice -n -10 btmanagerd -f > /dev/null 2>> /tmp/btmanagerd.err < /dev/null &
+	 setsid env LD_PRELOAD="$DIR/bin/cyberslate-hfp.so" nice -n -10 btmanagerd -f > /dev/null 2>> /tmp/btmanagerd.err < /dev/null &
 	 echo $! > $PIDF)
 	sleep 3
 	if ! ours; then
@@ -184,11 +186,11 @@ start)
 	while [ $i -lt 6 ]; do
 		timeout 3 sh -c "echo init > $CMD"
 		sleep 1
-		grep -q ' init 0$\| err init: already' /var/tmp/rossini-hfp.log 2>/dev/null && break
+		grep -q ' init 0$\| err init: already' /tmp/cyberslate/hfp.log 2>/dev/null && break
 		i=$((i + 1))
 		sleep 2
 	done
-	[ $i -lt 6 ] || note "start: rossini-hfp didn't take init (no microphone): $(grep ' err init' /var/tmp/rossini-hfp.log | tail -1)"
+	[ $i -lt 6 ] || note "start: cyberslate-hfp didn't take init (no microphone): $(grep ' err init' /tmp/cyberslate/hfp.log | tail -1)"
 	in_step start wake
 	# Lock audiomgrd digital gain to step 5 -> OutputStreamVolume=50 (table[125] = 0.8912x / -1.00 dB, 0% clipping;
 	# note set takes 1..8 and clamps >7 to 80 = +14.0 dB hard clipping)
@@ -202,7 +204,7 @@ stop)
 	kill "$p" 2> /dev/null
 	sleep 2
 	[ -d /proc/$p ] && kill -9 "$p" 2> /dev/null && sleep 1
-	rm -f $PIDF /var/tmp/rossini-a2dp.pcm
+	rm -f $PIDF /var/run/cyberslate/a2dp.pcm
 	status btmanagerd | grep -q running || start btmanagerd > /dev/null 2>&1
 	sleep 2
 	fd_restart
@@ -224,7 +226,7 @@ acsbtfd)	# (the guard's: acsbtfd restarted, powerd's hold kept)
 status)
 	if ours; then
 		echo "ours ($(cat $PIDF))"
-		grep -E ' conn [0-9] | audio [0-9] ' /var/tmp/rossini-hfp.log 2>/dev/null | tail -2
+		grep -E ' conn [0-9] | audio [0-9] ' /tmp/cyberslate/hfp.log 2>/dev/null | tail -2
 	else
 		echo "Amazon's ($(pidof btmanagerd))"
 	fi

@@ -1,4 +1,4 @@
-//! Deterministic mock vault (`rossini-vault --mock`) for Mac screenshots, tap tests, and user guides.
+//! Deterministic mock vault (`cyberslate-vault --mock`) for Mac screenshots, tap tests, and user guides.
 //! Obeys the exact same role separation and lock/unlock rules without touching real keys, flash, or network.
 
 use serde_json::{json, Value};

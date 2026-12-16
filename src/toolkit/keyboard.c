@@ -65,7 +65,7 @@ int (*kb_mic)(void);   /* (keyboard.h) */
 static int built_mic = -1, kb_shown;
 static int mic_key(void) { int m = kb_mic ? kb_mic() : -1; return m >= 0 || m == -2; }
 static int mic_disabled(int i) { return i >= 0 && keys[i].code == K_MIC && kb_mic && kb_mic() == -2; }
-static void conf_path(char *o, size_t n) { snprintf(o, n, "%s/config/keyboard.conf", kapps_home ? kapps_home : "."); }
+static void conf_path(char *o, size_t n) { snprintf(o, n, "%s/config/keyboard.conf", cs_home ? cs_home : "."); }
 void kb_settings_load(void) {
 	char p[600], v[32];
 	conf_path(p, sizeof(p));
@@ -79,7 +79,7 @@ void kb_settings_load(void) {
 }
 int kb_settings_save(void) {
 	char p[600], b[80];
-	snprintf(p, sizeof(p), "%s/config", kapps_home ? kapps_home : ".");
+	snprintf(p, sizeof(p), "%s/config", cs_home ? cs_home : ".");
 	mkdir(p, 0755);
 	conf_path(p, sizeof(p));
 	snprintf(b, sizeof(b), "style=%s\nswipe=%s\n", kb_style == KB_STYLE_LARGE ? "large" : "outlined", kb_swipe_on ? "on" : "off");
@@ -703,11 +703,11 @@ void kb_autocap(int on) {
 	show_shift();
 }
 void kb_reset(int cap) {
-	const char *js = getenv("KAPPS_KB_JUMP_STEPS");   /* (replays of another device's touches) */
+	const char *js = getenv("CYBERSLATE_KB_JUMP_STEPS");   /* (replays of another device's touches) */
 	if (js && *js) kb_jump_steps = atoi(js);
-	const char *tp = getenv("KAPPS_KB_TRAIL_PACE");   /* (1/0: to compare on the device) */
+	const char *tp = getenv("CYBERSLATE_KB_TRAIL_PACE");   /* (1/0: to compare on the device) */
 	if (tp && *tp) kb_trail_pace = atoi(tp);
-	const char *sd = getenv("KAPPS_KB_SWIPE_DIST");   /* (design units; 0: off) */
+	const char *sd = getenv("CYBERSLATE_KB_SWIPE_DIST");   /* (design units; 0: off) */
 	if (sd && *sd) kb_swipe_dist = atof(sd);
 	if (kb_trail_pace) ui_track_ink();   /* (from the first press on: the trail must know what the keys sent) */
 	kb_settings_load();

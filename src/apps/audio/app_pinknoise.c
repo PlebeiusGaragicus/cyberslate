@@ -2,7 +2,7 @@
  * app_pinknoise.c — Pink Noise (`rossini pinknoise`, a tile in Apps): ambient sound mixer with per-sound levels,
  * presets, saved mixes, a sleep timer, and the players' sleep screen.
  *
- * The sounds are noise_synth.c's, made as they play by rossini-noise (pinknoise_cmd, rossini_noise.c), a child with
+ * The sounds are noise_synth.c's, made as they play by cyberslate-noise (pinknoise_cmd, cyberslate_noise.c), a child with
  * pipes: `mix ID:LEVEL …`, `gain`, `play`, `pause`, `click`; it says `out 0|1` (the headphones) and `button N` (theirs).
  * Only while the app is open, as Audiobooks: leaving it stops the sound.
  *
@@ -33,9 +33,9 @@
 #include "helper.h"
 #include "noise_synth.h"
 #include "player_ui.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
-const char *pinknoise_cmd;            /* rossini-noise (set by rossini); NULL: the screens draw, nothing plays */
+const char *pinknoise_cmd;            /* cyberslate-noise (set by rossini); NULL: the screens draw, nothing plays */
 void (*pinknoise_powerkey)(int on);   /* the power button taken from powerd (1) or given back (0); NULL: never */
 Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_doze_screen, pn_out_screen;
 
@@ -261,7 +261,7 @@ static void load_conf(void) {
 	if (!cfg_get(p, "name", mix_name, sizeof(mix_name))) mix_name[0] = 0;
 	vol = (int)cfg_int(p, "vol", 70), dim = (int)cfg_int(p, "dim", 0) != 0;
 	vol = vol < 0 ? 0 : vol > 100 ? 100 : vol;
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_PN_MIX")) mix_parse(&mx, getenv("KAPPS_PN_MIX")), mix_name[0] = 0;   /* (the shots) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_PN_MIX")) mix_parse(&mx, getenv("CYBERSLATE_PN_MIX")), mix_name[0] = 0;   /* (the shots) */
 }
 static void mixes_load(void) {
 	char p[600], b[4096];
@@ -290,7 +290,7 @@ static void mixes_save(void) {
 	else remove(p);
 }
 
-/* ---- the sound (rossini-noise) ----------------------------------------------------------------------------------- */
+/* ---- the sound (cyberslate-noise) ----------------------------------------------------------------------------------- */
 static Helper hp = HELPER_INIT;
 static int pn_open;          /* the app's screen is up (entered, not left) */
 static int playing;          /* 1 playing, 0 not */
@@ -376,7 +376,7 @@ static void pn_play(int on) {   /* (the mix must have something in it to play) *
 	powerkey_sync_(0);
 }
 static void pn_toggle(void) { pn_play(!playing); }
-/* (rossini.h) a call or a recording: the sound stops and its program ends (its audio stream with it) */
+/* (cyberslate.h) a call or a recording: the sound stops and its program ends (its audio stream with it) */
 void pinknoise_release(void) {
 	if (!helper_running(&hp)) return;
 	logm("pinknoise: let go of the audio (a call or a recording)");
@@ -410,7 +410,7 @@ static void mix_apply(const Mix *m, const char *name) {   /* a built-in or saved
 	logm("pinknoise: the mix %s", name ? name : "");
 	pn_play(1);
 }
-/* (rossini.h) the Kindle is about to sleep, whoever asked (awake.c's awake_sleep): the sleep screen closed, the button
+/* (cyberslate.h) the Kindle is about to sleep, whoever asked (awake.c's awake_sleep): the sleep screen closed, the button
  * given back first (the press that follows is powerd's) */
 void pinknoise_sleep_prep(void) {
 	if (!pn_open && !dozing && !pk_held) return;
@@ -442,7 +442,7 @@ static void hp_line(char *l) {
 	}
 	if (!strncmp(l, "button ", 7)) {   /* the headphones' Play toggles, Pause and Stop pause */
 		int c = atoi(l + 7);
-		if (!rossini_awake()) { logm("pinknoise: headphone button %d: the Kindle sleeps: nothing", c); return; }
+		if (!cyberslate_awake()) { logm("pinknoise: headphone button %d: the Kindle sleeps: nothing", c); return; }
 		logm("pinknoise: headphone button %d", c);
 		if (c == 0) pn_toggle();
 		else if (c == 1 || c == 2) pn_play(0);
@@ -450,17 +450,17 @@ static void hp_line(char *l) {
 		return;
 	}
 	if (!strncmp(l, "err ", 4)) {
-		logm("pinknoise: rossini-noise: %s", l + 4);
+		logm("pinknoise: cyberslate-noise: %s", l + 4);
 		const char *m = strchr(l + 4, ' ');
 		set_note(m ? m + 1 : l + 4);
 		pn_redraw();
 		return;
 	}
-	if (!strcmp(l, "ready")) logm("pinknoise: rossini-noise is ready");
+	if (!strcmp(l, "ready")) logm("pinknoise: cyberslate-noise is ready");
 }
 static void hp_poll(void) {
 	if (helper_poll(&hp, hp_line) < 0) {
-		logm("pinknoise: rossini-noise ended");
+		logm("pinknoise: cyberslate-noise ended");
 		helper_stop(&hp);
 		out_state = -1;
 		if (playing) playing = 0, set_note("The sound stopped"), pn_redraw();
@@ -486,8 +486,8 @@ void pinknoise_tick(void) {
 	light_sync();
 }
 int pinknoise_hears_buttons(void) { return helper_running(&hp); }
-int pinknoise_dozing(void) { return dozing; }    /* (rossini.h: awake.c's Auto Sleep) */
-int pinknoise_playing(void) { return playing; }   /* (rossini.h: awake.c's "playing") */
+int pinknoise_dozing(void) { return dozing; }    /* (cyberslate.h: awake.c's Auto Sleep) */
+int pinknoise_playing(void) { return playing; }   /* (cyberslate.h: awake.c's "playing") */
 /* rossini's `powerkey` line while the button is ours */
 void pinknoise_power_key(void) {
 	if (!pk_held) { logm("pinknoise: power button: not ours now"); return; }
@@ -651,9 +651,9 @@ static void pn_enter(void) {
 	pn_open = 1, playing = 0, kindle_sleeping = 0, sleep_at = 0, sleep_min = 0, fading = 0, light_saved = -1;
 	note_until = 0;
 	logm("pinknoise: open (%d sound%s in the mix)", mx.n, mx.n == 1 ? "" : "s");
-	if (getenv("KAPPS_PREVIEW")) {   /* (the shots: as it plays, a timer set) */
-		if (getenv("KAPPS_PN_PLAYING")) playing = 1;
-		if (getenv("KAPPS_PN_TIMER")) sleep_min = atoi(getenv("KAPPS_PN_TIMER")), sleep_at = now_ms() + sleep_min * 60000.0 - 1000;
+	if (getenv("CYBERSLATE_PREVIEW")) {   /* (the shots: as it plays, a timer set) */
+		if (getenv("CYBERSLATE_PN_PLAYING")) playing = 1;
+		if (getenv("CYBERSLATE_PN_TIMER")) sleep_min = atoi(getenv("CYBERSLATE_PN_TIMER")), sleep_at = now_ms() + sleep_min * 60000.0 - 1000;
 	}
 }
 static void pn_leave(void) {
@@ -926,7 +926,7 @@ static void dz_event(const Ev *e) {
 static void dz_enter(void) {
 	dozing = 1;
 	light_mode(LIGHT_OFF, "the sleep screen");
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_PN_PLAYING")) playing = 1;
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_PN_PLAYING")) playing = 1;
 	logm("pinknoise: the sleep screen");
 }
 static void dz_leave(void) {

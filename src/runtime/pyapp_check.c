@@ -6,9 +6,9 @@
 
 /* ---- `rossini pyapp-exec ID DIR`: the app's process, set up, then Python ------------------------------------------- */
 int pyapp_exec_main(int argc, char **argv) {
-	if (argc < 4) { fprintf(stderr, "usage: rossini pyapp-exec ID DIR\n"); return 2; }
+	if (argc < 4) { fprintf(stderr, "usage: cyberslate pyapp-exec ID DIR\n"); return 2; }
 	const char *id = argv[2], *dir = argv[3];
-	const char *kd = env_or("KAPPS_DIR", "/mnt/us/rossini"), *kh = env_or("KAPPS_HOME", kd);
+	const char *kd = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"), *kh = env_or("CYBERSLATE_HOME", kd);
 	char p[800], q[820];
 	snprintf(p, sizeof(p), "%s/logs/pyapp-%s.txt", kh, id);
 	struct stat st;
@@ -19,7 +19,7 @@ int pyapp_exec_main(int argc, char **argv) {
 	setrlimit(RLIMIT_AS, &rl);
 	setpgid(0, 0);
 	signal(SIGPIPE, SIG_DFL);
-	kapps_dir = kd, kapps_home = kh;
+	cs_dir = kd, cs_home = kh;
 	const char *py = pa_py_find();
 	int kindle = !access("/mnt/us", F_OK);   /* (asked before the namespace: in it /mnt/us is there anyway) */
 	if (geteuid() == 0) {   /* (the Kindle) its own namespace: only its folder, its data, the SDK and the Python */
@@ -56,13 +56,13 @@ int pyapp_exec_main(int argc, char **argv) {
 /* ---- `rossini pyapp-jail ID CMD ARG…`: CMD run as app ID's process is (its namespace, its uid): what an app can reach,
  * looked at from inside (tools/jail-test.py). CMD's path as it is in there (the Python: /mnt/base-us/python3/bin/…) */
 int pa_id_ok(const char *s);int pyapp_jail_main(int argc, char **argv) {
-	if (argc < 4 || !pa_id_ok(argv[2])) { fprintf(stderr, "usage: rossini pyapp-jail ID CMD ARG…\n"); return 2; }
+	if (argc < 4 || !pa_id_ok(argv[2])) { fprintf(stderr, "usage: cyberslate pyapp-jail ID CMD ARG…\n"); return 2; }
 	const char *id = argv[2];
-	kapps_dir = env_or("KAPPS_DIR", "/mnt/us/rossini"), kapps_home = env_or("KAPPS_HOME", kapps_dir);
+	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"), cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 	char dir[700];
-	snprintf(dir, sizeof(dir), "%s/pyapps/%s", kapps_dir, id);
-	if (!exists(dir)) snprintf(dir, sizeof(dir), "%s/vibe/%s", kapps_dir, id);   /* (a vibe-coded app's folder) */
-	if (!pa_data_ok(id)) { fprintf(stderr, "pyapp-jail: %s/%s isn't an app's data folder\n", kapps_home, id); return 1; }
+	snprintf(dir, sizeof(dir), "%s/pyapps/%s", cs_dir, id);
+	if (!exists(dir)) snprintf(dir, sizeof(dir), "%s/vibe/%s", cs_dir, id);   /* (a vibe-coded app's folder) */
+	if (!pa_data_ok(id)) { fprintf(stderr, "pyapp-jail: %s/%s isn't an app's data folder\n", cs_home, id); return 1; }
 	char pc[720];
 	snprintf(pc, sizeof(pc), "%s/__pycache__", dir), mkdir(pc, 0777);   /* (as a start makes it) */
 	if (geteuid() == 0) {
@@ -205,9 +205,9 @@ static void check_look(PyApp *a, int raw, const char *name, char **o, size_t *ol
 	}
 	n += snprintf(b + n, sizeof(b) - (size_t)n, "}");
 	json_put(o, ol, oc, b, (size_t)n);
-	/* ROSSINI_SHOT (agenttools.c: one of the Agent's views, drawn by the app viewshot): the part of the first frame the
+	/* CYBERSLATE_VIEW_PNG (agenttools.c: one of the Agent's views, drawn by the app viewshot): the part of the first frame the
 	 * app's `shot` file names ("X W H", design units), whole size, as that PNG */
-	const char *full = getenv("ROSSINI_SHOT");
+	const char *full = getenv("CYBERSLATE_VIEW_PNG");
 	if (full && name && !strcmp(name, "first")) {
 		char dd[700], hp[720], hb[80] = "";
 		double sx = 0, sw = 0, sh = 0;
@@ -314,7 +314,7 @@ static int check_run(PyApp *a, int mode, int nt, const double *tx, const double 
 	return ok;
 }
 int pyapp_check_main(int argc, char **argv) {
-	if (argc < 3 || !pa_id_ok(argv[2])) { fprintf(stderr, "usage: rossini app-check ID [--png DIR] [X,Y …]\n"); return 2; }
+	if (argc < 3 || !pa_id_ok(argv[2])) { fprintf(stderr, "usage: cyberslate app-check ID [--png DIR] [X,Y …]\n"); return 2; }
 	PyApp *a = pa_by_id(argv[2]);
 	char c[700], lp[700], *o = NULL;
 	size_t ol = 0, oc = 0;
@@ -325,14 +325,14 @@ int pyapp_check_main(int argc, char **argv) {
 		else if (nt < 8 && sscanf(argv[i], "%lf,%lf", &tx[nt], &ty[nt]) == 2) nt++;
 	if (a) pa_cur_dir(a, c, sizeof(c));
 	if (!a || !pa_fingerprint(c)) { printf("{\"ok\":0,\"error\":\"there is no main.py in the app's folder\",\"where\":\"\",\"log\":\"\"}\n"); return 1; }
-	snprintf(lp, sizeof(lp), "%s/logs/pyapp-%s.txt", kapps_home, a->id);
+	snprintf(lp, sizeof(lp), "%s/logs/pyapp-%s.txt", cs_home, a->id);
 	struct stat st;
 	long at = stat(lp, &st) ? 0 : (long)st.st_size;
 	pa_checking = 1;
-	setenv("ROSSINI_APP_CHECK", "1", 1);
+	setenv("CYBERSLATE_APP_CHECK", "1", 1);
 	{   /* its data folder for this check: empty (pa_data) */
 		char dd[700], par[700], q[1500], cmd[1600];
-		snprintf(par, sizeof(par), "%s/.check", kapps_home);
+		snprintf(par, sizeof(par), "%s/.check", cs_home);
 		mkdir(par, 0777);
 		pa_data(a->id, dd, sizeof(dd));
 		sh_quote(q, sizeof(q), dd);
@@ -380,7 +380,7 @@ int pyapp_check_main(int argc, char **argv) {
 /* ---- `rossini pyapp-zygote`: the warm Python's process (stdin: its socket), set up as an app's, then zygote.py ------ */
 int pyapp_zygote_main(int argc, char **argv) {
 	(void)argc, (void)argv;
-	const char *kd = env_or("KAPPS_DIR", "/mnt/us/rossini"), *kh = env_or("KAPPS_HOME", kd);
+	const char *kd = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"), *kh = env_or("CYBERSLATE_HOME", kd);
 	char p[800], q[820];
 	snprintf(p, sizeof(p), "%s/logs/pyapp-zygote.txt", kh);
 	struct stat st;

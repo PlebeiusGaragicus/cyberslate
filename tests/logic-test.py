@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/logic-test.py [BUILD_DIR/rossini-host] [N] — the Logic app (pyapps/logic): every answer it calls right, decided
+tests/logic-test.py [BUILD_DIR/cyberslate-host] [N] — the Logic app (pyapps/logic): every answer it calls right, decided
 again here the slow way, by code that shares nothing with pyapps/logic/engine.py but the statements' meaning:
   1. the engine against every world (all 256 sets of kinds for three terms, all 65,536 for four) and every row;
   2. each skill drawn N times (1,000): the choices distinct, the right one among them, and its `proof` holds: a
@@ -8,8 +8,8 @@ again here the slow way, by code that shares nothing with pyapps/logic/engine.py
      conclusions offered exactly the right one follows; "sound" is valid with premises true of bank.THINGS (read here
      as sets of names); statements called the same agree on every row; a form called valid has no bad row;
   3. the written bank: every fallacy has passages, every kind in a sentence is a kind;
-  4. each skill's explanation runs on the board with no error and nothing off it (needs rossini-texd:
-     tools/build-texd.sh .build/rossini);
+  4. each skill's explanation runs on the board with no error and nothing off it (needs cyberslate-texd:
+     tools/build-texd.sh .build/cyberslate);
   5. the lessons run, their captions fit the strip, their cards are made; Ask's instructions are whole;
   6. the app by taps: a right answer counts once (progress.json), Show me why opens the board, Home's parts open.
 """

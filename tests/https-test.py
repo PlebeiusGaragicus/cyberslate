@@ -2,7 +2,7 @@
 """
 tests/https-test.py — Python apps' web requests (slate's app.https(), pyapp.c's {"c":"https"} and `rossini https-once`)
 on the Mac, against a local HTTPS server this test runs (a certificate made for it, given to rossini as
-KAPPS_CA_FILE), from an app (Quizme, in the test's copy only, asks them all as it opens):
+CYBERSLATE_CA_FILE), from an app (Quizme, in the test's copy only, asks them all as it opens):
   1. a GET of JSON: ok, the status, the type, resp.json()
   2. a POST of a dict (sent as JSON) with a header of its own: the server saw both
   3. bytes sent with a type of their own
@@ -17,13 +17,13 @@ KAPPS_CA_FILE), from an app (Quizme, in the test's copy only, asks them all as i
  12–17. a login rossini keeps for the app (secret_set), a refused one not sent again
  18. an address that is itself the secret (secret_url_set): fetched by name, never said back; only its host is the app's
  19. a granted key in a request's body ({{KEY}}, key_in="body"): there, on no header, to the grant's hosts only
-Usage: python3 -I tests/https-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/https-test.py [BUILD_DIR/cyberslate-host]
 """
 import base64, http.server, json, os, shutil, ssl, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import ROOT, Slate
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g))
@@ -160,7 +160,7 @@ SEC = f"{TMP}/sec"
 os.makedirs(f"{SEC}/grants", mode=0o700)
 with open(f"{SEC}/svc.env", "w") as f: f.write('SVC_KEY="k-quo\\te"\n')   # (a key with a backslash: escaped as JSON in the body)
 with open(f"{SEC}/grants/quizme", "w") as f: f.write("keys=svc.env:SVC_KEY\nhost=localhost\n")
-s = Slate("quizme", host=host, env={"KAPPS_DIR": KD, "KAPPS_CA_FILE": CA, "KAPPS_CHILD_STDERR": "1", "ROSSINI_SECRETS": SEC}, wait=2.5)
+s = Slate("quizme", host=host, env={"CYBERSLATE_DIR": KD, "CYBERSLATE_CA_FILE": CA, "CYBERSLATE_CHILD_STDERR": "1", "CYBERSLATE_SECRETS": SEC}, wait=2.5)
 res_p = f"{s.home}/quizme/https-results.jsonl"
 res = {}
 for _ in range(60):

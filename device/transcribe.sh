@@ -1,13 +1,13 @@
 #!/bin/sh
 # transcribe.sh — transcribes a podcast or audiobook via ABVStudio's transcripts API (by URL when available, or by
-# uploading large local audio files in chunks). Deployed as /mnt/us/rossini/transcribe.sh; run by transcript.c, one
+# uploading large local audio files in chunks). Deployed as /mnt/us/cyberslate/transcribe.sh; run by transcript.c, one
 # at a time.
 #
 #   transcribe.sh DIR      DIR (cache/books/listen-HASH) holds `files` ("BOOK_SECONDS TAB PATH" a line: where each
 #                          file starts in the whole; an M4B's parts are one file) and `meta` (url=: fallback address
 #                          used only when the local file isn't on disk; uploading the local file ensures podcast
 #                          timestamps match the downloaded copy rather than dynamically-inserted cloud ads).
-#   ROSSINI_TR_KEY, ROSSINI_TR_BASE (https://api.abvstudio.net/transcripts) in the environment.
+#   CYBERSLATE_TR_KEY, CYBERSLATE_TR_BASE (https://api.abvstudio.net/transcripts) in the environment.
 #
 # Each file: sent in 32 MB pieces (uploads; a piece cut off is sent again from where the Studio says it stands, even
 # from a later run: DIR/upload-N keeps the upload's id), then a job; its sentences come when it is done, moved by the
@@ -15,12 +15,12 @@
 # "done", "failed WHY" (PCT of the whole). At the end DIR/sentences.tsv: "START END TEXT" a line, seconds from the
 # whole's start. The key goes to curl in a header file, never on a command line.
 D=$1
-B=${ROSSINI_TR_BASE:-https://api.abvstudio.net/transcripts}
+B=${CYBERSLATE_TR_BASE:-https://api.abvstudio.net/transcripts}
 PIECE_MB=32
 [ -d "$D" ] && [ -f "$D/files" ] || { echo "no $D/files"; exit 2; }
 H=$D/.h
 umask 077
-printf 'Authorization: Bearer %s\n' "$ROSSINI_TR_KEY" > "$H"
+printf 'Authorization: Bearer %s\n' "$CYBERSLATE_TR_KEY" > "$H"
 trap 'rm -f "$H" "$D/.body" "$D/.out"' EXIT
 say() { echo "$*" > "$D/status.tmp" && mv "$D/status.tmp" "$D/status"; }
 fail() { say "failed $*"; echo "$*"; exit 1; }

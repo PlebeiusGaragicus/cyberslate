@@ -14,7 +14,7 @@ longer of the two (sound + its pause, 0.6 s by default; "secs": at least that). 
                                                 added each STEP
   sound: "say" (Micah v1's line, an MP3), "sound" (a clip), both from the beat's start ("say_at": seconds later);
   {"sting": true}: tools/make-sting.py's ending, its frames and its sounds.
-Writes rossini/pyapps/demo/assets/tours/ID/: tour.json (title, line, secs, thumb, frames [[ms, file, "fast"|"full"]]),
+Writes cyberslate/pyapps/demo/assets/tours/ID/: tour.json (title, line, secs, thumb, frames [[ms, file, "fast"|"full"]]),
 the frames (16 greys, 4-bit PNG, the same picture kept once) and audio.mp3 (everything mixed, mono). Built
 (and kept in git: they ship). --preview: the tour as a video, to watch on the Mac. Needs Pillow, ffmpeg, sox.
 """

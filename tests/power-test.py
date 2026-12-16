@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-tests/power-test.py — the power button on the Mac (rossini/src/system/powermenu.c, screenshot.c, app_button.c)
+tests/power-test.py — the power button on the Mac (cyberslate/src/system/powermenu.c, screenshot.c, app_button.c)
 by `powerkey` lines (shell.c's helper writes one for each press on the Kindle).
 Power button shortcuts (the default): a press opens them, a press closes them, two presses sleep; Sleep sleeps; ▾ shows
 the sleep screens' cards, one chosen; ⏻'s Restart asks again before it restarts; Home goes to Apps; a tap above closes;
-left untouched past the idle limit (ROSSINI_IDLE_SLEEP_S, here 6 s) the Kindle sleeps.
+left untouched past the idle limit (CYBERSLATE_IDLE_SLEEP_S, here 6 s) the Kindle sleeps.
 Screenshot (the shortcuts' button): taken; Save to Photos writes photos/screenshots/shot-….png;
 Markup's stroke and Done; Journal entry: an entry with "image"; Vibe code ticket: a ticket with the screenshot,
 and one with Include off. Photos: the Screenshots tab.
-Power button sleeps (tap=kindle): a press opens nothing of ours. Usage: python3 -I tests/power-test.py [BUILD_DIR/rossini-host]
+Power button sleeps (tap=kindle): a press opens nothing of ours. Usage: python3 -I tests/power-test.py [BUILD_DIR/cyberslate-host]
 """
 import glob, os, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -17,8 +17,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 host = sys.argv[1] if len(sys.argv) > 1 else None
 tmp = tempfile.mkdtemp()
-env = {"ROSSINI_PAUSE_SLEEP_CMD": f"echo slept >> {tmp}/slept", "ROSSINI_RESTART_CMD": f"echo restart >> {tmp}/restart",
-       "ROSSINI_IDLE_SLEEP_S": "600"}
+env = {"CYBERSLATE_PAUSE_SLEEP_CMD": f"echo slept >> {tmp}/slept", "CYBERSLATE_RESTART_CMD": f"echo restart >> {tmp}/restart",
+       "CYBERSLATE_IDLE_SLEEP_S": "600"}
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 def slept(): return open(f"{tmp}/slept").read().count("slept") if os.path.exists(f"{tmp}/slept") else 0
@@ -99,7 +99,7 @@ s.tap(465, 44); time.sleep(0.8); s.type("Buy milk"); s.tap(507, 44); time.sleep(
 check("To-do: a new item saved, \"Saved in To-do\" said", s.logged("open toast"))
 s.close()
 
-env["ROSSINI_IDLE_SLEEP_S"] = "6"
+env["CYBERSLATE_IDLE_SLEEP_S"] = "6"
 s = Slate("todo", host=host, env=env)
 n0 = slept()
 s.wait(3); s.tap(300, 50); s.wait(4)

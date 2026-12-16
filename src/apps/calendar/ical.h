@@ -10,8 +10,8 @@
  * events. Floating times and dates are in the local zone (env TZ).
  * (To-do handles its own VTODOs in pyapps/todo/caldav.py.)
  */
-#ifndef KAPPS_ICAL_H
-#define KAPPS_ICAL_H
+#ifndef CYBERSLATE_ICAL_H
+#define CYBERSLATE_ICAL_H
 #include <stdint.h>
 
 typedef struct {

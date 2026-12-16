@@ -7,10 +7,10 @@
  * logs/battery.tsv:
  *   EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP
  * mA is the minute's mean drawn (negative charging); STATUS is C charging, F full, N not charging (plugged in and
- * full, held by the charger), or D discharging; APP is our app in front (/tmp/rossini-front, main.c's front_set, while
- * /tmp/rossini-app.pid is alive) or "kindle" (Amazon's UI); WIFI 1 = wlan0 up; AUDIO 1 = rossini-tts used the CPU this
- * minute (speaking: Listen, Bot's read aloud), or rossini-play did (Audiobooks uses ~3% of a core, so it has a lower
- * threshold); ASLEEP 1 = the screensaver is up (/tmp/rossini-asleep, sleepscreen.c) while the Kindle is not yet
+ * full, held by the charger), or D discharging; APP is our app in front (/tmp/cyberslate/front, main.c's front_set, while
+ * /tmp/cyberslate/app.pid is alive) or "kindle" (Amazon's UI); WIFI 1 = wlan0 up; AUDIO 1 = cyberslate-tts used the CPU this
+ * minute (speaking: Listen, Bot's read aloud), or cyberslate-play did (Audiobooks uses ~3% of a core, so it has a lower
+ * threshold); ASLEEP 1 = the screensaver is up (/tmp/cyberslate/asleep, sleepscreen.c) while the Kindle is not yet
  * suspended. While suspended this process is frozen: the next line follows a gap, and CHARGE across it is sleep drain.
  * When battlog_more is set (awake.c), four extra columns record why the Kindle was awake:
  *   … ASLEEP BT LIGHT IDLE_s HOLD
@@ -32,26 +32,26 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 
-#define FRONT "/tmp/rossini-front"
+#define FRONT "/tmp/cyberslate/front"
 #define ROT_BYTES (1400 * 1024)
 
 void front_set(const char *app) { write_file(FRONT, app); }
-const char *battlog_more_names;           /* (rossini.h) the program's own columns after ASLEEP: their names, */
+const char *battlog_more_names;           /* (cyberslate.h) the program's own columns after ASLEEP: their names, */
 void (*battlog_more)(char *o, size_t n);  /* and the minute's values, each after a space ("": none this minute) */
 
 static long rd(const char *name) { return batt_read(name); }   /* (sys.c: the Basic's units on either Kindle) */
 static void front_app(char *o, size_t n) {
 	char b[64];
 	snprintf(o, n, "kindle");
-	if (read_file("/tmp/rossini-app.pid", b, sizeof(b)) <= 0 || atoi(b) <= 0 || kill(atoi(b), 0) != 0) return;
+	if (read_file("/tmp/cyberslate/app.pid", b, sizeof(b)) <= 0 || atoi(b) <= 0 || kill(atoi(b), 0) != 0) return;
 	if (read_file(FRONT, b, sizeof(b)) > 0 && b[0]) {
 		b[strcspn(b, " \n\t")] = 0;
 		snprintf(o, n, "%s", b);
 	} else snprintf(o, n, "apps");
 }
-static long ticks_of(const char *comm) {   /* the CPU so far of the processes called COMM ("(rossini-tts)"), -1 none */
+static long ticks_of(const char *comm) {   /* the CPU so far of the processes called COMM ("(cyberslate-tts)"), -1 none */
 	DIR *d = opendir("/proc");
 	struct dirent *de;
 	long sum = -1;
@@ -67,7 +67,7 @@ static long ticks_of(const char *comm) {   /* the CPU so far of the processes ca
 	if (d) closedir(d);
 	return sum;
 }
-/* (rossini.h) the "# …" line naming the columns, and the line of this minute (MA: the minute's mean current; AUDIO:
+/* (cyberslate.h) the "# …" line naming the columns, and the line of this minute (MA: the minute's mean current; AUDIO:
  * a voice or the player worked): what loop() writes, and what `rossini battlog-line` prints (the tests) */
 void battlog_head(char *o, size_t n) {
 	snprintf(o, n, "# EPOCH CAP%% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP%s%s (battlog.c)\n",
@@ -81,11 +81,11 @@ void battlog_line(char *o, size_t n, long ma, int audio) {
 	int wifi = read_file("/sys/class/net/wlan0/operstate", b, sizeof(b)) > 0 && !strncmp(b, "up", 2);
 	if (battlog_more) battlog_more(more, sizeof(more));
 	snprintf(o, n, "%ld %ld %ld %ld %s %s %d %d %d%s\n", (long)time(NULL), rd("capacity"), rd("charge_now") / 1000, ma, st, app, wifi,
-		 audio, exists("/tmp/rossini-asleep"), more);
+		 audio, exists("/tmp/cyberslate/asleep"), more);
 }
 static void loop(void) {
 	char path[600], rot[620];
-	snprintf(path, sizeof(path), "%s/logs/battery.tsv", kapps_home);
+	snprintf(path, sizeof(path), "%s/logs/battery.tsv", cs_home);
 	snprintf(rot, sizeof(rot), "%s.1", path);
 	long sum = 0, n = 0, prev_tts = -1, prev_play = -1;
 	time_t last = time(NULL);
@@ -97,7 +97,7 @@ static void loop(void) {
 		sum += -rd("current_now") / 1000, n++;
 		time_t now = time(NULL);
 		if (now - last < 60 && now - last >= 0) continue;
-		long tk = ticks_of("(rossini-tts)"), pk = ticks_of("(rossini-play)");
+		long tk = ticks_of("(cyberslate-tts)"), pk = ticks_of("(cyberslate-play)");
 		int audio = (tk >= 0 && prev_tts >= 0 && tk - prev_tts > 300) ||   /* (speaking ≈ 1000+ ticks a minute; idle ~0) */
 			    (pk >= 0 && prev_play >= 0 && pk - prev_play > 60);    /* (playing ≈ 180 a minute at 1×; paused ~0) */
 		prev_tts = tk, prev_play = pk;
@@ -131,8 +131,8 @@ void battlog_start(void) {
 	if (getppid() != parent) _exit(0);
 	signal(SIGCHLD, SIG_DFL);
 	char lp[600];
-	snprintf(lp, sizeof(lp), "%s/logs/watch.txt", kapps_home);
-	setenv("KAPPS_LOG", lp, 1);
+	snprintf(lp, sizeof(lp), "%s/logs/watch.txt", cs_home);
+	setenv("CYBERSLATE_LOG", lp, 1);
 	logm("battlog: a line a minute to logs/battery.tsv");
 	loop();
 	_exit(0);

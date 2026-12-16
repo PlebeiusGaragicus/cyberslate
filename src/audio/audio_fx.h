@@ -1,9 +1,9 @@
 /*
- * audio_fx.h — Smart Speed (pauses shortened) and Voice Boost (loudness evened) for rossini-play (audio_fx.c).
+ * audio_fx.h — Smart Speed (pauses shortened) and Voice Boost (loudness evened) for cyberslate-play (audio_fx.c).
  * Plain C: tools/fx-test.c runs it on the Mac.
  */
-#ifndef ROSSINI_AUDIO_FX_H
-#define ROSSINI_AUDIO_FX_H
+#ifndef CYBERSLATE_AUDIO_FX_H
+#define CYBERSLATE_AUDIO_FX_H
 
 #include <stdint.h>
 

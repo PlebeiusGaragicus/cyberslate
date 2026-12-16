@@ -162,8 +162,8 @@ class SessionScreen(Screen):
 
     def enter(self) -> None:
         self._load_held()
-        if self.a.preview and os.environ.get("KAPPS_ASSISTANT_PREVIEW") in ("desk", "proposal", "saved"):
-            self._seed_preview(os.environ.get("KAPPS_ASSISTANT_PREVIEW") or "desk")
+        if self.a.preview and os.environ.get("CYBERSLATE_ASSISTANT_PREVIEW") in ("desk", "proposal", "saved"):
+            self._seed_preview(os.environ.get("CYBERSLATE_ASSISTANT_PREVIEW") or "desk")
             return
         # Defer starting audio/sync one beat so `goto_files` / `goto_doc` never grab Bluetooth SCO.
         self.a.after(0.01, self._begin_session)

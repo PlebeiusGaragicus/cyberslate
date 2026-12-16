@@ -15,7 +15,7 @@ enum { HOT_HCANCEL = 1, HOT_HDELETE, HOT_HF0 = 60, HOT_HROW0 = 100 };
 static int cmp_past(const void *a, const void *b) { return strcmp(((const Past *)b)->name, ((const Past *)a)->name); }
 static int past_live(int i) {   /* PAST[I]'s answer is coming (a turn runs on it) */
 	char p[700];
-	snprintf(p, sizeof(p), "%s/chats/%s", kapps_home, past[i].name);
+	snprintf(p, sizeof(p), "%s/chats/%s", cs_home, past[i].name);
 	return ag_job_on(p) != NULL;
 }
 static void live_dots(double cx, double cy) {   /* an answer coming: three dots, as a chat's typing */
@@ -28,7 +28,7 @@ static void scan_past(void) {   /* <date-time>.jsonl: its first question, how ma
 	char d[600];
 	int cap = 0;
 	static jtok t[64];
-	snprintf(d, sizeof(d), "%s/chats", kapps_home);
+	snprintf(d, sizeof(d), "%s/chats", cs_home);
 	DIR *dir = opendir(d);
 	struct dirent *de;
 	while (dir && (de = readdir(dir))) {
@@ -159,7 +159,7 @@ static void history_draw(void) {
 }
 int ag_reopen_name(const char *name) {   /* chats/NAME becomes the current conversation, its book with it; 0 = it didn't */
 	char from[700], sc[720], b[AG_MAX_ITEMS * 1000 + 100];
-	snprintf(from, sizeof(from), "%s/chats/%s", kapps_home, name);
+	snprintf(from, sizeof(from), "%s/chats/%s", cs_home, name);
 	if (!ag_chat_empty()) ag_archive_chat();
 	else ag_cur_forget();
 	if (!ag_bring_in(from)) { logm("bookchat: can't reopen %s", from); return 0; }
@@ -185,7 +185,7 @@ static int reopen_file(int i) { return ag_reopen_name(past[i].name); }   /* (PAS
 void agent_back_from_call(const char *name) {
 	char p[700];
 	ag_paths();
-	snprintf(p, sizeof(p), "%s/chats/%s", kapps_home, name);
+	snprintf(p, sizeof(p), "%s/chats/%s", cs_home, name);
 	if (!name[0] || !exists(p)) return;
 	if (!ag_reopen_name(name)) return;
 	logm("bookchat: back from the call (%s)", name);
@@ -203,7 +203,7 @@ static void history_event(const Ev *e) {
 		if (e->type != EV_TAP) return;
 		if (e->hot == HOT_HDELETE) {
 			char p[700];
-			snprintf(p, sizeof(p), "%s/chats/%s", kapps_home, past[hconfirm].name);
+			snprintf(p, sizeof(p), "%s/chats/%s", cs_home, past[hconfirm].name);
 			AgJob *j = ag_job_on(p);
 			if (j) j->stopped = 1, kill_tree(j->pid, SIGTERM);   /* (its answer was coming: it stops) */
 			if (unlink(p) == 0) logm("bookchat: deleted %s", past[hconfirm].name);
@@ -261,7 +261,7 @@ static char hm_note[160];
 static void assistant_status(char *o, size_t n) {   /* optional 1-line status written by pyapps/assistant (e.g. held session) */
 	char p[700];
 	o[0] = 0;
-	snprintf(p, sizeof(p), "%s/assistant/status.txt", kapps_home);
+	snprintf(p, sizeof(p), "%s/assistant/status.txt", cs_home);
 	if (read_file(p, o, n) > 0) o[strcspn(o, "\r\n")] = 0;
 }
 static void icon_folder(double cx, double cy, double s, int g) {   /* simple crisp folder glyph for Files */
@@ -374,7 +374,7 @@ static void home_event(const Ev *e) {
 	}
 	if (e->hot == HOT_HM_NEW) {
 		char bm[640];   /* (a new chat defaults to whole-book mode) */
-		snprintf(bm, sizeof(bm), "%s/config/bookmode", kapps_home), unlink(bm);
+		snprintf(bm, sizeof(bm), "%s/config/bookmode", cs_home), unlink(bm);
 		ag_archive_chat();
 		unlink(ag_book_file);
 		ag_load_book_choice();

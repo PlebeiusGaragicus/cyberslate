@@ -299,7 +299,7 @@ static int auto_space = -1;   /* the cursor position right after a space we adde
 /* your touch: the average offset of taps from the keys of the words they ended up as (decoding only) */
 static double off_x, off_y;
 static int off_n, off_loaded;
-static void offset_path(char *p, size_t n) { snprintf(p, n, "%s/dict/touch.txt", kapps_home); }
+static void offset_path(char *p, size_t n) { snprintf(p, n, "%s/dict/touch.txt", cs_home); }
 static void offset_load(void) {
 	if (off_loaded) return;
 	off_loaded = 1;
@@ -310,7 +310,7 @@ static void offset_load(void) {
 }
 static void offset_save(void) {
 	char p[512], b[128];
-	snprintf(p, sizeof(p), "%s/dict", kapps_home);
+	snprintf(p, sizeof(p), "%s/dict", cs_home);
 	mkdir(p, 0755);
 	offset_path(p, sizeof(p));
 	snprintf(b, sizeof(b), "%.2f %.2f %d\n", off_x, off_y, off_n);

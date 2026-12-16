@@ -2,7 +2,7 @@
 """
 tests/cashu-test.py — Cashu & Seeds end-to-end tap, IPC, HTTP privsep, and leak tests on the Mac.
 
-1. Real encrypted vault (`rossini-vault-host` with CS_VAULT_KDF_FAST=1):
+1. Real encrypted vault (`cyberslate-vault-host` with CS_VAULT_KDF_FAST=1):
    - Role isolation: `app` role cannot call `init`, `unlock`, `pay_confirm`, `backup_words`,
      `seeds_save_testnet`, or `wipe_vault`; `receive` role can only call `accept`.
    - Locked privacy: `summary`, `coins`, `history`, `seeds_list` all refused while locked.
@@ -15,14 +15,14 @@ tests/cashu-test.py — Cashu & Seeds end-to-end tap, IPC, HTTP privsep, and lea
    - Active idle auto-lock wipes `wallet.redb` without any IPC traffic.
 2. Mock vault Lightning `"invoice"` key & `receive_online` contract check.
 3. Privsep HTTP servers:
-   - `rossini-host seeds-serve PORT TOKEN` (404 without token, 200 form with token, 400 bad xpub,
-     200 + vault JSON over `ROSSINI_SEEDS_SERVE_PIPE=1` on valid xpub).
-   - `rossini-host cashu-receive-serve PORT MINT AMOUNT PUBKEY` (`GET /` 200, `POST /pay` 200
-     with `"received": N` over `ROSSINI_CASHU_RX_PIPE=1`, `POST /paste` 400 on refusal).
-4. Full Cashu UI walkthrough on `rossini-host` + log-leak grep across `s.home/logs/` verifying
+   - `cyberslate-host seeds-serve PORT TOKEN` (404 without token, 200 form with token, 400 bad xpub,
+     200 + vault JSON over `CYBERSLATE_SEEDS_SERVE_PIPE=1` on valid xpub).
+   - `cyberslate-host cashu-receive-serve PORT MINT AMOUNT PUBKEY` (`GET /` 200, `POST /pay` 200
+     with `"received": N` over `CYBERSLATE_CASHU_RX_PIPE=1`, `POST /paste` 400 on refusal).
+4. Full Cashu UI walkthrough on `cyberslate-host` + log-leak grep across `s.home/logs/` verifying
    zero leaked `cashuA`, `cashuB`, or test seed words.
 
-Usage: python3 -I tests/cashu-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/cashu-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server
 import json
@@ -40,7 +40,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import ROOT, Slate
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok: list[bool] = []
 
 
@@ -54,9 +54,9 @@ def check(name: str, cond: bool, detail: str = "") -> None:
 
 def find_vault_host() -> str | None:
     candidates = [
-        os.environ.get("ROSSINI_VAULT_BIN", ""),
-        f"{ROOT}/.build/cashu/rossini-vault-host",
-        f"{os.path.dirname(ROOT)}/.build/cashu/rossini-vault-host",
+        os.environ.get("CYBERSLATE_VAULT_BIN", ""),
+        f"{ROOT}/.build/cashu/cyberslate-vault-host",
+        f"{os.path.dirname(ROOT)}/.build/cashu/cyberslate-vault-host",
     ]
     for p in candidates:
         if p and os.access(p, os.X_OK):
@@ -74,11 +74,11 @@ def free_port() -> int:
 
 def test_locked_unlock_ui(vault_bin: str) -> None:
     env = {
-        "ROSSINI_VAULT_BIN": vault_bin,
-        "ROSSINI_VAULT_MOCK": "1",
-        "ROSSINI_VAULT_MOCK_LOCKED": "1",
-        "KAPPS_PREVIEW": "1",
-        "ROSSINI_PY_TRACE": "1",
+        "CYBERSLATE_VAULT_BIN": vault_bin,
+        "CYBERSLATE_VAULT_MOCK": "1",
+        "CYBERSLATE_VAULT_MOCK_LOCKED": "1",
+        "CYBERSLATE_PREVIEW": "1",
+        "CYBERSLATE_PY_TRACE": "1",
     }
     s = Slate("cashu", host=host, env=env, wait=2.2)
     try:
@@ -98,10 +98,10 @@ def test_locked_unlock_ui(vault_bin: str) -> None:
 
 def test_ui(vault_bin: str) -> None:
     env = {
-        "ROSSINI_VAULT_BIN": vault_bin,
-        "ROSSINI_VAULT_MOCK": "1",
-        "KAPPS_PREVIEW": "1",
-        "ROSSINI_PY_TRACE": "1",
+        "CYBERSLATE_VAULT_BIN": vault_bin,
+        "CYBERSLATE_VAULT_MOCK": "1",
+        "CYBERSLATE_PREVIEW": "1",
+        "CYBERSLATE_PY_TRACE": "1",
     }
     s = Slate("cashu", host=host, env=env, wait=2.2)
     try:
@@ -177,13 +177,13 @@ def test_ui(vault_bin: str) -> None:
 
 
 def test_http_servers() -> None:
-    # 1. `rossini-host seeds-serve PORT TOKEN` token auth + privsep pipe
+    # 1. `cyberslate-host seeds-serve PORT TOKEN` token auth + privsep pipe
     port = free_port()
     tok = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
     p = subprocess.Popen(
         [host, "seeds-serve", str(port), tok],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, env=dict(os.environ, ROSSINI_SEEDS_SERVE_PIPE="1"),
+        text=True, env=dict(os.environ, CYBERSLATE_SEEDS_SERVE_PIPE="1"),
     )
     assert p.stdin and p.stdout
     try:
@@ -239,12 +239,12 @@ def test_http_servers() -> None:
         p.terminate()
         p.wait(timeout=3)
 
-    # 2. `rossini-host cashu-receive-serve` pipe routing & HTTP status codes
+    # 2. `cyberslate-host cashu-receive-serve` pipe routing & HTTP status codes
     port2 = free_port()
     p2 = subprocess.Popen(
         [host, "cashu-receive-serve", str(port2), "https://testnut.cashu.space", "500", "02" + "11" * 32],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, env=dict(os.environ, ROSSINI_CASHU_RX_PIPE="1"),
+        text=True, env=dict(os.environ, CYBERSLATE_CASHU_RX_PIPE="1"),
     )
     assert p2.stdin and p2.stdout
     try:
@@ -453,7 +453,7 @@ def test_real_vault_ipc(vault_bin: str) -> None:
 
 vault_bin = find_vault_host()
 if not vault_bin:
-    check("rossini-vault-host binary present", False, "run tools/build-vault.sh --host first")
+    check("cyberslate-vault-host binary present", False, "run tools/build-vault.sh --host first")
 else:
     test_real_vault_ipc(vault_bin)
     test_http_servers()

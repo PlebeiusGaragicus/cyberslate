@@ -1,6 +1,6 @@
 /*
  * helper.h — line-oriented child helper process with non-blocking stdin/stdout pipes
- * (used by rossini-tts, rossini-play, rossini-bitchat, Python apps, upload servers, etc.).
+ * (used by cyberslate-tts, cyberslate-play, cyberslate-bitchat, Python apps, upload servers, etc.).
  *
  *   static Helper h = HELPER_INIT;                            (a zero-initialised Helper in a static struct also works)
  *   if (!helper_running(&h)) helper_start(&h, argv, env);     env: "NAME", "VALUE", …, NULL (set in the child) or NULL
@@ -16,8 +16,8 @@
  * ON_LINE may stop or restart the helper. A line longer than the buffer is dropped whole (not its tail read as a new
  * line). helper_running asks the kernel (waitpid), never kill(pid, 0): a pid that ended may be another process's.
  */
-#ifndef KAPPS_HELPER_H
-#define KAPPS_HELPER_H
+#ifndef CYBERSLATE_HELPER_H
+#define CYBERSLATE_HELPER_H
 #include <stddef.h>
 #include <sys/types.h>
 

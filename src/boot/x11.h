@@ -3,8 +3,8 @@
  * (no libX11: the binary stays static, with nothing from the device's libraries).
  * The Kindle's Xorg runs without -auth, so a local client connects with no cookie.
  */
-#ifndef ROSSINI_X11_H
-#define ROSSINI_X11_H
+#ifndef CYBERSLATE_X11_H
+#define CYBERSLATE_X11_H
 #include <stdint.h>
 
 typedef struct {

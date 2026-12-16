@@ -1,8 +1,8 @@
 /*
- * btd_pcm.h — shared direct 48 kHz stereo PCM client for /var/tmp/rossini-a2dp.pcm (rossini-btd)
+ * btd_pcm.h — shared direct 48 kHz stereo PCM client for /var/run/cyberslate/a2dp.pcm (cyberslate-btd)
  * with automatic fallback to libaudioClient.so.1 (audiomgrd) when on the legacy BT stack.
  *
- * Used by rossini-tts (Joanna & Salli offline TTS + Studio), rossini-noise, and rossini-tone.
+ * Used by cyberslate-tts (Joanna & Salli offline TTS + Studio), cyberslate-noise, and cyberslate-tone.
  * Zero stdio data symbols (no stdout/stderr/stdin).
  */
 #ifndef BTD_PCM_H
@@ -18,8 +18,8 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#define BTD_PCM_SOCK     "/var/tmp/rossini-a2dp.pcm"
-#define BTD_CTL_SOCK     "/var/run/rossini-btd.sock"
+#define BTD_PCM_SOCK     "/var/run/cyberslate/a2dp.pcm"
+#define BTD_CTL_SOCK     "/var/run/cyberslate/btd.sock"
 #define BTD_PCM_HANDLE   0x52535432
 #define BTD_CLICK_HANDLE 0x5253434b
 #define BTD_OUT_RATE     48000
@@ -84,7 +84,7 @@ static int btd_pcm_send_cmd_locked(uint32_t cmd, const void *data, uint32_t len)
 
 static int btd_pcm_connect_locked(void) {
 	if (btd_pcm_fd >= 0) return 0;
-	if (getenv("ROSSINI_NO_DIRECT_A2DP")) return -1;
+	if (getenv("CYBERSLATE_NO_DIRECT_A2DP")) return -1;
 	if (access(BTD_PCM_SOCK, R_OK | W_OK) != 0) return -1;
 	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (fd < 0) return -1;

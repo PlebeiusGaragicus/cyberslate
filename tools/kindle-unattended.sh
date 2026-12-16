@@ -10,7 +10,7 @@
 #
 # HOST: cyberslate.local (the default; only the Kindle Basic 2024 is accepted). Run on the Mac. It writes one ash script
 # to the Kindle's /tmp (tmpfs) and starts it DETACHED (setsid: it outlives the SSH session and SSH itself). That script:
-#   - logs to /mnt/us/rossini/logs/unattended.txt (every line: time, the run's name);
+#   - logs to /mnt/us/cyberslate/logs/unattended.txt (every line: time, the run's name);
 #   - runs --start's command at once (a mode on) and --end's at the end (the mode off), each ≤ 120 s (then killed),
 #     output logged;
 #   - --sleep-in S: S seconds after the start it asks the Kindle to sleep with the command our app's every Sleep ends
@@ -29,7 +29,7 @@
 #     own rtcWakeup (the next slot) on the same ticks: ours is then written again 0.3 s after each tick, to be the
 #     last (NOT proven which of two writers powerd keeps: the run's "wakeupFromSuspend N" must be about --wake);
 #   - the lock: a wake left alone sleeps the Kindle again after 10 s (lockscreen.c LOCK_IDLE_MS). A wake this script
-#     made is unlocked by a slide written into the app's input FIFO (/tmp/rossini-input.PID, as tools/kdrive.py). Only
+#     made is unlocked by a slide written into the app's input FIFO (/tmp/cyberslate/input.PID, as tools/kdrive.py). Only
 #     the slide lock: with Unlock set to Pattern or PIN this tool refuses to start (it could not bring the Kindle back).
 #     A wake by the button is the user's: nothing is slid;
 #   - samples every --every seconds (default 5) while awake and logs each change: powerd's state and hold, Wi-Fi
@@ -80,7 +80,7 @@ done
 [ "$STAY" -le 50 ] || { echo "kindle-unattended: --alarm-stay is at most 50 (powerd suspends again ~60 s after an alarm's wake)" >&2; exit 2; }
 [ -n "$DEADLINE" ] || DEADLINE=$((${SLEEP_IN:-120} + WAKE + STAY + OBSERVE + 210))
 K() { "$ROOT/tools/kssh" "$HOST" "$@"; }
-RLOG=/mnt/us/rossini/logs/unattended.txt
+RLOG=/mnt/us/cyberslate/logs/unattended.txt
 
 case "$ACT" in
 status)
@@ -97,8 +97,8 @@ esac
 # what the Kindle is, and whether a run may start (one SSH call)
 PRE=$(K 'echo "usid $(cut -c1-4 /proc/usid 2>/dev/null) $(grep -c MT8110 /proc/cpuinfo)"
 p=$(cat /tmp/kindle-unattended.pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && echo "running $p"
-echo "lock $(sed -n "s/^lock=//p" /mnt/us/rossini/config/startup.conf 2>/dev/null | head -n 1)"
-t() { s=0; for q in $(pidof rossini-play rossini-tts rossini-noise 2>/dev/null); do set -- $(sed "s/.*) //" /proc/$q/stat 2>/dev/null); s=$((s + ${12:-0} + ${13:-0})); done; echo $s; }
+echo "lock $(sed -n "s/^lock=//p" /mnt/us/cyberslate/config/startup.conf 2>/dev/null | head -n 1)"
+t() { s=0; for q in $(pidof cyberslate-play cyberslate-tts cyberslate-noise 2>/dev/null); do set -- $(sed "s/.*) //" /proc/$q/stat 2>/dev/null); s=$((s + ${12:-0} + ${13:-0})); done; echo $s; }
 a=$(t); sleep 2; b=$(t); echo "audio $((b - a))"
 echo "powerd $(lipc-get-prop com.lab126.powerd state 2>/dev/null)"') ||
 	{ echo "kindle-unattended: $HOST doesn't answer over SSH" >&2; exit 1; }
@@ -147,13 +147,13 @@ exit 0
 
 #==DEVICE==
 # (from here on: the script that runs on the Kindle, BusyBox ash; the Mac part above prepends its settings)
-LOG=/mnt/us/rossini/logs/unattended.txt
+LOG=/mnt/us/cyberslate/logs/unattended.txt
 D=/tmp/kindle-unattended.d
 PIDF=/tmp/kindle-unattended.pid
 P=com.lab126.powerd
 SSHD=/mnt/us/sshd/sshd.sh
-APPS=/mnt/us/rossini/logs/apps.txt
-SLEEPL=/mnt/us/rossini/logs/sleep.txt
+APPS=/mnt/us/cyberslate/logs/apps.txt
+SLEEPL=/mnt/us/cyberslate/logs/sleep.txt
 SSHL=/mnt/us/sshd/ssh.txt
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
@@ -163,9 +163,9 @@ get() { lipc-get-prop "$1" "$2" 2>/dev/null; }
 state() { get $P state; }
 ssh_up() { p=$(cat /var/run/kssh.pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
 sz() { s=$(wc -c < "$1" 2>/dev/null); echo "${s:-0}"; }
-ticks() {   # the players' CPU ticks so far (as tools/deploy-rossini.sh)
+ticks() {   # the players' CPU ticks so far (as tools/deploy.sh)
 	t=0
-	for q in $(pidof rossini-play rossini-tts rossini-noise 2>/dev/null); do
+	for q in $(pidof cyberslate-play cyberslate-tts cyberslate-noise 2>/dev/null); do
 		set -- $(sed 's/.*) //' /proc/$q/stat 2>/dev/null)
 		t=$((t + ${12:-0} + ${13:-0}))
 	done
@@ -207,12 +207,12 @@ ask_sleep() {   # the command our app's Sleep runs (lockscreen.c player_sleep_ki
 slide_if_locked() {   # our own wake: the lock would sleep the Kindle again after 10 s. The slide lock only.
 	i=0; lp=
 	while [ $i -lt 6 ]; do
-		lp=$(cat /tmp/rossini-lock-shown 2>/dev/null)
-		[ -n "$lp" ] && kill -0 "$lp" 2>/dev/null && [ -p /tmp/rossini-input.$lp ] && break
+		lp=$(cat /tmp/cyberslate/lock-shown 2>/dev/null)
+		[ -n "$lp" ] && kill -0 "$lp" 2>/dev/null && [ -p /tmp/cyberslate/input.$lp ] && break
 		lp=; sleep 1; i=$((i + 1))
 	done
 	if [ -z "$lp" ]; then note "no lock is showing (none set, or our app isn't up): nothing to slide"; return; fi
-	f=/tmp/rossini-input.$lp
+	f=/tmp/cyberslate/input.$lp
 	w=$(cut -d, -f1 /sys/class/graphics/fb0/virtual_size 2>/dev/null); w=${w:-1072}
 	# (design units, 758 wide: the knob's middle 114,872 → 700,872; lockscreen.c TRACK_*, tools/lock-test.py)
 	y=$((872 * w / 758)); x0=$((114 * w / 758)); x1=$((700 * w / 758))
@@ -335,11 +335,11 @@ W0=$(get com.lab126.cmd wirelessEnable); B0=$(get com.lab126.btfd BTstate); SSH0
 A0=$(sz $APPS); S0=$(sz $SLEEPL); H0=$(sz $SSHL)
 FIN= LW= RD= WD= WOKE_BY_US= SLID= ASKED= last_s=
 # the sleep screen's own alarm (sleepscreen.c arm: Today with Updates while asleep on) is written on the same ticks
-SSC=/mnt/us/rossini/config/screensaver.conf
+SSC=/mnt/us/cyberslate/config/screensaver.conf
 OWN_ALARM=
 ssm=$(sed -n 's/^mode=//p' $SSC 2>/dev/null | head -n 1)   # (unset: Today, 4 a day: app_screensaver.c)
 if { [ -z "$ssm" ] || [ "$ssm" = today ]; } && [ "$(sed -n 's/^update=//p' $SSC 2>/dev/null | head -n 1)" != off ]; then OWN_ALARM=1; fi
-note "=== start (pid $$): wake $WAKE_S s after the suspend${SLEEP_IN:+, sleep asked in $SLEEP_IN s}, observe $OBSERVE_S s, deadline $DEADLINE_S s; lock=$(sed -n 's/^lock=//p' /mnt/us/rossini/config/startup.conf 2>/dev/null | head -n 1), stay-on $([ -f /mnt/us/sshd/stay-on ] && echo yes || echo no), front $(cat /tmp/rossini-front 2>/dev/null)"
+note "=== start (pid $$): wake $WAKE_S s after the suspend${SLEEP_IN:+, sleep asked in $SLEEP_IN s}, observe $OBSERVE_S s, deadline $DEADLINE_S s; lock=$(sed -n 's/^lock=//p' /mnt/us/cyberslate/config/startup.conf 2>/dev/null | head -n 1), stay-on $([ -f /mnt/us/sshd/stay-on ] && echo yes || echo no), front $(cat /tmp/cyberslate/front 2>/dev/null)"
 [ -n "$OWN_ALARM" ] && note "the sleep screen sets its own alarm (Today, Updates while asleep on): ours is written again 0.3 s after each tick; an alarm's wake runs its sync"
 sample
 trap 'finish "a signal (--stop?)"' TERM INT HUP

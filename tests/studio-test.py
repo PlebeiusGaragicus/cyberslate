@@ -8,7 +8,7 @@ it: SECRETS/grants/studio, llm.env's API_KEY as Bearer; the address from llm.env
   3. it never asks by itself; Refresh asks again, and what changed there is drawn;
   4. opened again with the Studio down: what it last heard is shown at once, and why there is nothing newer;
   5. a refused key (401): said, the kept answer still shown; without a grant nothing is sent.
-Usage: python3 -I tests/studio-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/studio-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -94,8 +94,8 @@ def wait_for(fn, secs=10):
     return False
 
 
-E = {"KAPPS_FAKE_IP": "192.168.1.9"}
-s = Slate("studio", host=host, env={**E, "ROSSINI_SECRETS": secrets("k-123")}, wait=2.5)
+E = {"CYBERSLATE_FAKE_IP": "192.168.1.9"}
+s = Slate("studio", host=host, env={**E, "CYBERSLATE_SECRETS": secrets("k-123")}, wait=2.5)
 kept = f"{s.home}/studio/overview.json"
 wait_for(lambda: os.path.exists(kept))
 time.sleep(1.0)
@@ -122,7 +122,7 @@ shutil.copytree(s.home, home1, symlinks=True)
 s.close()
 
 n0 = len(seen)
-s = Slate("studio", host=host, seed=home1, env={**E, "ROSSINI_SECRETS": secrets("k-123", port=9)}, wait=2.5)   # (nothing listens there)
+s = Slate("studio", host=host, seed=home1, env={**E, "CYBERSLATE_SECRETS": secrets("k-123", port=9)}, wait=2.5)   # (nothing listens there)
 wait_for(lambda: "isn't answering" in applog(s) or "can't be asked" in applog(s))
 time.sleep(2.5)
 s.shot(f"{TMP}/down.png")
@@ -133,13 +133,13 @@ s.close()
 
 KEY["good"] = "k-new"   # (the server's key changed: ours is refused)
 n0 = len(seen)
-s = Slate("studio", host=host, seed=home1, env={**E, "ROSSINI_SECRETS": secrets("k-123")}, wait=2.5)
+s = Slate("studio", host=host, seed=home1, env={**E, "CYBERSLATE_SECRETS": secrets("k-123")}, wait=2.5)
 wait_for(lambda: "refused" in applog(s))
 check("5. a refused key: said, the kept answer still there", "refused this Kindle's key" in applog(s) and len(seen) == n0 + 1 and
       json.load(open(f"{s.home}/studio/overview.json"))["overview"]["commit"] == "abc1234def", (applog(s)[-300:], seen[n0:]))
 s.close()
 n0 = len(seen)
-s = Slate("studio", host=host, env={**E, "ROSSINI_SECRETS": secrets("k-new", grant=False)}, wait=2.5)
+s = Slate("studio", host=host, env={**E, "CYBERSLATE_SECRETS": secrets("k-new", grant=False)}, wait=2.5)
 wait_for(lambda: "answer:" in applog(s), 6)
 check("   … without a grant nothing is sent, and it says there is no key", len(seen) == n0 and "no key for the Studio" in applog(s), (applog(s)[-300:], seen[n0:]))
 s.close()

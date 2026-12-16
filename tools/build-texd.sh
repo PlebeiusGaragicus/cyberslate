@@ -1,6 +1,6 @@
 #!/bin/sh
-# tools/build-texd.sh BUILD_DIR — rossini-texd, TeX → SVG (MathJax 4 in QuickJS-ng; src/helpers/texd/), for the Math app
-# and py/scene.py: BUILD_DIR/rossini-texd (this Mac, for the host build, guide shots and tests) and bin/rossini-texd
+# tools/build-texd.sh BUILD_DIR — cyberslate-texd, TeX → SVG (MathJax 4 in QuickJS-ng; src/helpers/texd/), for the Math app
+# and py/scene.py: BUILD_DIR/cyberslate-texd (this Mac, for the host build, guide shots and tests) and bin/cyberslate-texd
 # (the Kindle: static musl, Cortex-A7). Fetches pinned QuickJS-ng (git) and MathJax (npm) into BUILD_DIR only, bundles
 # tex.mjs with esbuild, compiles it to bytecode with qjsc. Needs git, npm, cmake, cc, zig. ~3.6 MB of bytecode: the
 # font ranges kept (RANGES) cover Latin, Greek, the math alphabets, arrows, symbols and shapes; not other scripts.
@@ -39,9 +39,9 @@ cat "$B/pre.js" "$B/tex.js" > "$B/texd.js"
 "$B/mac-qjs/qjsc" -C -s -N mj -o "$B/mj_bc.c" "$B/texd.js"
 
 Q="$B/quickjs"
-FILES="$SRC/rossini_texd.c $B/mj_bc.c $Q/quickjs.c $Q/libregexp.c $Q/libunicode.c $Q/dtoa.c"
-cc -O2 -D_GNU_SOURCE -I"$Q" -o "$1/rossini-texd" $FILES -lm
+FILES="$SRC/cyberslate_texd.c $B/mj_bc.c $Q/quickjs.c $Q/libregexp.c $Q/libunicode.c $Q/dtoa.c"
+cc -O2 -D_GNU_SOURCE -I"$Q" -o "$1/cyberslate-texd" $FILES -lm
 mkdir -p "$ROOT/bin"
-zig cc -target arm-linux-musleabihf -mcpu=cortex_a7 -O2 -s -static -D_GNU_SOURCE -I"$Q" -o "$ROOT/bin/rossini-texd" $FILES -lm
-printf 'D \\frac{a}{b}\n' | "$1/rossini-texd" 2>/dev/null | head -1 | grep -q '^OK ' || { echo "build-texd: the Mac build doesn't answer" >&2; exit 1; }
-ls -l "$1/rossini-texd" "$ROOT/bin/rossini-texd"
+zig cc -target arm-linux-musleabihf -mcpu=cortex_a7 -O2 -s -static -D_GNU_SOURCE -I"$Q" -o "$ROOT/bin/cyberslate-texd" $FILES -lm
+printf 'D \\frac{a}{b}\n' | "$1/cyberslate-texd" 2>/dev/null | head -1 | grep -q '^OK ' || { echo "build-texd: the Mac build doesn't answer" >&2; exit 1; }
+ls -l "$1/cyberslate-texd" "$ROOT/bin/cyberslate-texd"

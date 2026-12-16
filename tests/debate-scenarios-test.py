@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/debate-scenarios-test.py — End-to-end rossini-host tap + HTTP stub + screenshot test for
+tests/debate-scenarios-test.py — End-to-end cyberslate-host tap + HTTP stub + screenshot test for
 Debate's Scenarios ("Sittings"), Saved Threads, Full-Screen Offline Walk Takes & Ask Socrates (+ New):
   1. Home renders 3 live stages + Scenarios & Takes card + '+ New' header button.
   2. ScenariosScreen auto-syncs with ABVStudio /debate HTTP stub: mirrors remote Olive Garden Hostess
@@ -13,7 +13,7 @@ Debate's Scenarios ("Sittings"), Saved Threads, Full-Screen Offline Walk Takes &
      TakeReviewScreen with deterministic Critical Miss + checklist rows.
   6. SocratesAskScreen ('+ New') taps quick idea, aligns with Socrates, renders Ready-to-Build Brief card,
      and submits POST /debate/scenarios cleanly.
-Run: python3 -I tests/debate-scenarios-test.py [BUILD_DIR/rossini-host] [--shots DIR]
+Run: python3 -I tests/debate-scenarios-test.py [BUILD_DIR/cyberslate-host] [--shots DIR]
 """
 import http.server
 import io
@@ -324,8 +324,8 @@ def main():
             "I would give the family of six an honest ten-minute update at the host stand, ask the manager to help clear a clean section, and stagger seating so neither server gets overwhelmed.",
         ]
         env = {
-            "ROSSINI_LLM_STREAM_CMD": mock_llm,
-            "ROSSINI_SECRETS": sec_dir,
+            "CYBERSLATE_LLM_STREAM_CMD": mock_llm,
+            "CYBERSLATE_SECRETS": sec_dir,
             "SPECTRUM_PACE": "0",
             "SPECTRUM_HEARD": "|".join(heard),
         }
@@ -374,7 +374,7 @@ def main():
             "Scene is safe, high-speed motorcycle crash, one patient, calling ALS and police for traffic, holding manual c-spine, patient groaning so verbal on AVPU, checking airway patent, placing high-flow oxygen, immediate tourniquet on the bleeding right thigh, quick trauma scan, load and go to trauma center.",
         ]
         s2 = Slate("debate:scenarios", env={
-            "ROSSINI_LLM_STREAM_CMD": mock_llm,
+            "CYBERSLATE_LLM_STREAM_CMD": mock_llm,
             "SPECTRUM_PACE": "0",
             "SPECTRUM_HEARD": "|".join(nremt_heard),
         }, **({"host": host} if host else {}))
@@ -401,7 +401,7 @@ def main():
             "Immediate needle decompression right chest, high-flow oxygen, load and go to trauma center.",
         ]
         s2b = Slate("debate:scenarios", env={
-            "ROSSINI_LLM_STREAM_CMD": mock_llm,
+            "CYBERSLATE_LLM_STREAM_CMD": mock_llm,
             "SPECTRUM_PACE": "0",
             "SPECTRUM_HEARD": "|".join(sim_heard),
         }, **({"host": host} if host else {}))
@@ -434,8 +434,8 @@ def main():
 
         # ---- 3. Ask Socrates (+ New Scenario) Alignment -> Brief Card -> POST /debate/scenarios ----
         s3 = Slate("debate:ask", env={
-            "ROSSINI_LLM_STREAM_CMD": mock_llm,
-            "ROSSINI_SECRETS": sec_dir,
+            "CYBERSLATE_LLM_STREAM_CMD": mock_llm,
+            "CYBERSLATE_SECRETS": sec_dir,
             "SPECTRUM_PACE": "0",
         }, **({"host": host} if host else {}))
         try:
@@ -486,8 +486,8 @@ def main():
 
         # ---- 4b. Live Panel opens Olive Garden Interview (never Oral exam!) ----
         s5 = Slate("debate:interviews", env={
-            "ROSSINI_LLM_STREAM_CMD": mock_llm,
-            "ROSSINI_SECRETS": sec_dir,
+            "CYBERSLATE_LLM_STREAM_CMD": mock_llm,
+            "CYBERSLATE_SECRETS": sec_dir,
         }, **({"host": host} if host else {}))
         try:
             assert wait_for(lambda: "GET /scene" in state["events"], 10.0)

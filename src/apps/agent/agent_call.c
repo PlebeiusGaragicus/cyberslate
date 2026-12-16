@@ -1,6 +1,6 @@
 /*
  * Agent voice call screen — switches any Agent chat into a live spoken call over the headset mic
- * via call.c / rossini-butler, using the chat's model, mode, tool sets, and read-aloud voice/speed.
+ * via call.c / cyberslate-butler, using the chat's model, mode, tool sets, and read-aloud voice/speed.
  * Transcript turns are saved back into the same chat file; ‹ End returns to typing in that chat.
  */
 #include <math.h>
@@ -15,7 +15,7 @@
 #include "json.h"
 #include "llm_core.h"
 #include <ctype.h>
-#include "rossini.h"
+#include "cyberslate.h"
 #include "agenttools.h"
 #include "agentopts.h"
 #include "booktools.h"
@@ -107,7 +107,7 @@ static void card_text(const char *c, char *o, size_t n) {   /* a card as History
 	snprintf(o, n, "(%s: %s%s%s%s%s)", !strcmp(k, "todo") ? "To-do" : "Event", t, a[0] ? ", " : "", a, b[0] ? " " : "", b);
 }
 static void said_save(void) {
-	if (!nlines || loading || getenv("KAPPS_PREVIEW")) return;
+	if (!nlines || loading || getenv("CYBERSLATE_PREVIEW")) return;
 	char **l = malloc(sizeof(char *) * (size_t)nlines);
 	int *w = malloc(sizeof(int) * (size_t)nlines);
 	int *own = calloc((size_t)nlines, sizeof(int));
@@ -141,7 +141,7 @@ static void said_save(void) {
 	if (call_nv && chat[0]) {   /* (what it was about: its .book beside it, as a chat's; History shows it) */
 		char sc[800], b[VMAX * 1000 + 20];
 		int n = 0;
-		snprintf(sc, sizeof(sc), "%s/chats/%.*s.book", kapps_home, (int)(strlen(chat) > 6 ? strlen(chat) - 6 : strlen(chat)), chat);
+		snprintf(sc, sizeof(sc), "%s/chats/%.*s.book", cs_home, (int)(strlen(chat) > 6 ? strlen(chat) - 6 : strlen(chat)), chat);
 		b[0] = 0;
 		for (int i = 0; i < call_nv && n < (int)sizeof(b); i++) n += snprintf(b + n, sizeof(b) - n, "%s\t%s\n", vdir[i], vtitle[i]);
 		write_file(sc, b);
@@ -191,7 +191,7 @@ static int bt_follow = 1;
 static Rect gbox;                             /* glyph button rect for push-to-talk hold */
 static char note[200];
 static int note_soft;   /* (the note is a hint for one tap: the call's next state clears it) */
-/* identity prompts and voice-call instructions passed to rossini-butler */
+/* identity prompts and voice-call instructions passed to cyberslate-butler */
 static const char *const WHO =
 	"You are Claude, made by Anthropic, in the Voice mode of the Agent on the user's Kindle. You have no other name: "
 	"never call yourself Butler.";
@@ -340,7 +340,7 @@ static void tool_do(const char *l) {
 		int vk = json_parse(js, strlen(js), t, 16) > 0 && t[0].type == J_OBJ ? json_get(js, t, 0, "view") : -1;
 		if (vk >= 0) j->view = json_strdup(js, t, vk);
 	}
-	snprintf(marks, sizeof(marks), "%s/chats/.voice-skills", kapps_home);
+	snprintf(marks, sizeof(marks), "%s/chats/.voice-skills", cs_home);
 	sh_quote(qs, sizeof(qs), self_exe), sh_quote(qm, sizeof(qm), marks), sh_quote(qj, jl, js);
 	snprintf(cmd, jl + 2400, "exec %s agent-tool %s %s %s 2>/dev/null", qs, name, qj, qm);
 	tool_pending++;
@@ -476,7 +476,7 @@ static void start_as(const char *first) {
 	}
 	free(at);
 	free(bt);
-	snprintf(marks, sizeof(marks), "%s/chats/.voice-skills", kapps_home);
+	snprintf(marks, sizeof(marks), "%s/chats/.voice-skills", cs_home);
 	write_file(marks, "");   /* (the skills given in this call: none yet) */
 	pn = 0, pn_line = -1;
 	CallOpts o = {.owner = "Voice mode", .model = mid, .ptt = ptt_on(), .voice = v, .speed = speed_x(), .prompt = prompt,
@@ -508,7 +508,7 @@ void agent_call_resume(const char *name) {
 	char p[700], b[VMAX * 1000 + 100];
 	if (call != C_OFF) { if (top() != &agent_call_screen) push(&agent_call_screen); return; }
 	if (top() != &agent_call_screen) push(&agent_call_screen);   /* (its enter: about nothing, nothing said) */
-	snprintf(p, sizeof(p), "%s/chats/%s", kapps_home, name);
+	snprintf(p, sizeof(p), "%s/chats/%s", cs_home, name);
 	snprintf(chat, sizeof(chat), "%s", name);
 	char *all = malloc(4 << 20);
 	if (all && read_file(p, all, 4 << 20) <= 0) all[0] = 0;
@@ -540,7 +540,7 @@ void agent_call_resume(const char *name) {
 	}
 	free(all);
 	loading = 0;
-	snprintf(p, sizeof(p), "%s/chats/%.*s.book", kapps_home, (int)(strlen(name) > 6 ? strlen(name) - 6 : strlen(name)), name);
+	snprintf(p, sizeof(p), "%s/chats/%.*s.book", cs_home, (int)(strlen(name) > 6 ? strlen(name) - 6 : strlen(name)), name);
 	if (read_file(p, b, sizeof(b)) > 0)   /* (what it is about: "DIR TAB TITLE" a line) */
 		for (char *l = b; *l;) {
 			char *e = strchr(l, '\n'), *tb = strchr(l, '\t');
@@ -548,7 +548,7 @@ void agent_call_resume(const char *name) {
 			if (tb && tb != l) { *tb = 0; voice_add(l, tb + 1); }
 			l = e ? e + 1 : l + strlen(l);
 		}
-	snprintf(talk_set, sizeof(talk_set), "%s/chats/%.*s.set", kapps_home, (int)(strlen(name) > 6 ? strlen(name) - 6 : strlen(name)), name);
+	snprintf(talk_set, sizeof(talk_set), "%s/chats/%.*s.set", cs_home, (int)(strlen(name) > 6 ? strlen(name) - 6 : strlen(name)), name);
 	if (!exists(talk_set)) talk_set[0] = 0;   /* (a chat that began as a call: the settings of now) */
 	resumed = nlines > 0;
 	call_nv = nv;
@@ -977,11 +977,11 @@ static void delete_chat_files(const char *name) {
 	char p[720];
 	size_t len = strlen(name);
 	int stem = (int)(len > 6 ? len - 6 : len);
-	snprintf(p, sizeof(p), "%s/chats/%s", kapps_home, name);
+	snprintf(p, sizeof(p), "%s/chats/%s", cs_home, name);
 	if (unlink(p) == 0) logm("butler: deleted chat (%s)", name);
 	static const char *const EXTS[] = {".voice", ".book", ".set", ".src"};
 	for (int i = 0; i < 4; i++) {
-		snprintf(p, sizeof(p), "%s/chats/%.*s%s", kapps_home, stem, name, EXTS[i]);
+		snprintf(p, sizeof(p), "%s/chats/%.*s%s", cs_home, stem, name, EXTS[i]);
 		unlink(p);
 	}
 }
@@ -1147,7 +1147,7 @@ static void bt_enter(void) {
 	agent_models_refresh();   /* (the Studio's models asked for again: once in 10 minutes) */
 	bt_follow = 1, bt_off = 0, deleting_chat = 0;
 	if (call == C_OFF) note[0] = 0, said_clear(), nv = call_nv = 0, talk_set[0] = 0;   /* (a new call, about nothing, unless told) */
-	if (getenv("KAPPS_PREVIEW") && !nlines) {   /* (previews: a conversation under the controls) */
+	if (getenv("CYBERSLATE_PREVIEW") && !nlines) {   /* (previews: a conversation under the controls) */
 		line_add(0, "What's a good book for a long train ride?");
 		line_add(1, "Try The Remains of the Day by Kazuo Ishiguro. It's quiet, funny and sad, and it fits a long journey.");
 		line_add(0, "Is it long?");

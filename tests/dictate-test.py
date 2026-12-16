@@ -11,13 +11,13 @@ transcription stood in for:
   A2 (the touch recorder's `upd` lines); when the listening ends, the whole screen flashes once;
   the power button while it listens: dictation ends with nothing typed, no card left behind;
   a headset connecting or leaving while the keyboard is up: the keyboard is drawn again, the key with it.
-Usage: python3 -I tests/dictate-test.py [BUILD_DIR/rossini-host] [SHOTS_DIR]
+Usage: python3 -I tests/dictate-test.py [BUILD_DIR/cyberslate-host] [SHOTS_DIR]
 """
 import http.server, os, shutil, sys, tempfile, threading
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
@@ -37,7 +37,7 @@ tmp = tempfile.mkdtemp(prefix="dict-")
 os.makedirs(f"{tmp}/sec")
 with open(f"{tmp}/sec/voice.env", "w") as f: f.write("API_KEY=test-key\nTRANSCRIBE_URL=http://127.0.0.1:%d/t\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n" % srv.server_port)   # (VOICE_URL: never the real Studio with a stand-in key: its VPS bans the address after five 401s)
 # the recorder: `rec`, a `wave` line every 0.18 s (a loud voice and a quiet one in turn), then `done` at `stop` (as
-# rossini-mic: before it closes the headset, which takes a moment more)
+# cyberslate-mic: before it closes the headset, which takes a moment more)
 LOUD = "wave 99 8 6 16 30 43 54 89 93 51 71 96 99 77 54 26 20 16 7 6 3"
 QUIET = "wave 19 13 10 11 19 11 18 17 13 12 14 12 15 13 15 13 10 9 13 18 13"
 with open(f"{tmp}/mic", "w") as f: f.write('#!/bin/sh\n[ "$1" = record ] || exit 2\nprintf RIFF > "$2"\necho rec\n'
@@ -47,8 +47,8 @@ os.chmod(f"{tmp}/mic", 0o755)
 
 NEW, DONE, MIC = (534, 44), (40, 44), (230, 965)         # Journal's +, the note's ‹ (it keeps what was typed), the keyboard's microphone key
 CARD_DONE, CARD_CANCEL = (379, 810), (379, 912)           # the card's two buttons
-s = drive.Slate("journal", host=host, env={"KAPPS_HEADSET": "60 100 1 6", "ROSSINI_MIC_CMD": f"{tmp}/mic",
-                                           "ROSSINI_SECRETS": f"{tmp}/sec", "KAPPS_WIFI_IF": "lo0"})
+s = drive.Slate("journal", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": f"{tmp}/mic",
+                                           "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
 def shot(name):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{name}.png")
 open(f"{s.home}/touchlog", "w").close()   # (the touch recorder: every refresh in logs/touch.txt; looked for every 2 s)
@@ -115,8 +115,8 @@ s.close()
 # again without it when the headset disconnects
 hs = f"{tmp}/headset"
 with open(hs, "w") as f: f.write("60 100 0 6\n")
-s = drive.Slate("journal", host=host, env={"KAPPS_HEADSET": "@" + hs, "ROSSINI_MIC_CMD": f"{tmp}/mic",
-                                           "ROSSINI_SECRETS": f"{tmp}/sec", "KAPPS_WIFI_IF": "lo0"})
+s = drive.Slate("journal", host=host, env={"CYBERSLATE_HEADSET": "@" + hs, "CYBERSLATE_MIC_CMD": f"{tmp}/mic",
+                                           "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
 open(f"{s.home}/touchlog", "w").close()
 s.wait(2.2)
 s.tap(*NEW, wait=1.0)

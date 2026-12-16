@@ -6,8 +6,8 @@
  * Runs as a child while WatchXpubScreen is open. A phone on the same Wi-Fi scans the QR containing
  * the per-session 128-bit TOKEN, pastes an xpub/zpub/tpub/vpub and a custom label, and POSTs to
  * /TOKEN/watch. HTTP parsing runs as `nobody` (`httpd_loop_privsep`); the parent side re-validates
- * both fields and routes JSON directly over stdin/stdout pipe (`ROSSINI_SEEDS_SERVE_PIPE=1`) to the
- * persistent `rossini-vault` daemon's `seeds_watch_add` command (zero shell interpolation).
+ * both fields and routes JSON directly over stdin/stdout pipe (`CYBERSLATE_SEEDS_SERVE_PIPE=1`) to the
+ * persistent `cyberslate-vault` daemon's `seeds_watch_add` command (zero shell interpolation).
  *
  *   GET  /TOKEN/        HTML form (label + xpub)
  *   POST /TOKEN/watch   200 "Watching it..." on ok, 400 with error on refusal
@@ -76,7 +76,7 @@ static void page(int fd, int code, const char *msg, int form) {
 }
 
 /* Parent side of httpd_loop_privsep: re-validate "LABEL\nXPUB" from untrusted nobody child
- * and forward JSON directly to persistent `rossini-vault` via stdout/stdin pipe. */
+ * and forward JSON directly to persistent `cyberslate-vault` via stdout/stdin pipe. */
 static size_t priv_watch(char *req, size_t n, char *out, size_t on) {
 	out[0] = 0;
 	char *x = memchr(req, '\n', n);
@@ -91,7 +91,7 @@ static size_t priv_watch(char *req, size_t n, char *out, size_t on) {
 		if (!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z')))
 			return (size_t)snprintf(out, on, "{\"ok\":false,\"error\":\"that isn't an xpub\"}");
 
-	const char *pipe_mode = getenv("ROSSINI_SEEDS_SERVE_PIPE");
+	const char *pipe_mode = getenv("CYBERSLATE_SEEDS_SERVE_PIPE");
 	if (!pipe_mode || pipe_mode[0] != '1')
 		return (size_t)snprintf(out, on, "{\"ok\":false,\"error\":\"vault pipe unavailable\"}");
 
@@ -174,7 +174,7 @@ static void serve(int fd) {
 }
 
 int seeds_serve_main(int argc, char **argv) {
-	if (argc < 4) { fprintf(stderr, "usage: rossini seeds-serve PORT TOKEN\n"); return 2; }
+	if (argc < 4) { fprintf(stderr, "usage: cyberslate seeds-serve PORT TOKEN\n"); return 2; }
 	int port = atoi(argv[2]);
 	sv_token = argv[3];
 	if (strlen(sv_token) < 16) { say("refused token too short"); return 1; }

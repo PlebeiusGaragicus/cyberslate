@@ -1,7 +1,7 @@
 """visuals.py — STEM worked examples, faded completion, and ManimCE (`scene.py`) diagram bridge for the Academy.
 
 Implements Sweller's worked-example effect (worked example -> faded completion -> independent practice) and bridges
-CyberSlate's AST-whitelisted `py/scene.py` (+ `rossini-texd` MathJax 4) into Academy's paginated lesson player and
+CyberSlate's AST-whitelisted `py/scene.py` (+ `cyberslate-texd` MathJax 4) into Academy's paginated lesson player and
 compiler validation pipeline.
 """
 import os
@@ -31,14 +31,14 @@ def _get_scene() -> Any:
 
 
 def _ensure_texd_env() -> None:
-    """Ensure scene.py finds rossini-texd in the Academy's folder, cyberslate/py, or the Mac host build."""
+    """Ensure scene.py finds cyberslate-texd in the Academy's folder, cyberslate/py, or the Mac host build."""
     sc_mod = _get_scene()
     if sc_mod is None or sc_mod.texd_path():
         return
     for cand in (
         os.path.join(HERE, "texd"),
-        os.path.abspath(os.path.join(HERE, "..", "..", "..", ".build", "rossini", "rossini-texd")),
-        os.path.abspath(os.path.join(HERE, "..", "..", ".build", "rossini", "rossini-texd")),
+        os.path.abspath(os.path.join(HERE, "..", "..", "..", ".build", "cyberslate", "cyberslate-texd")),
+        os.path.abspath(os.path.join(HERE, "..", "..", ".build", "cyberslate", "cyberslate-texd")),
     ):
         if os.path.isfile(cand) and os.access(cand, os.X_OK):
             os.environ["SCENE_TEXD"] = cand

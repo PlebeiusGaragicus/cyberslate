@@ -7,10 +7,10 @@ screenshots it names, copied into site/assets/img (walkthroughs) and site/assets
   python3 -I tools/build-site.py --refresh  … and draw again the screens only this script draws (EXTRA_SHOTS)
 
 Where the pictures come from, in this order: docs/guide/img (the guide's own), the shots of every screen
-(SHOTS_DIR, default .build/rossini/shots-now: tools/shots-rossini.sh), the Demo app's tour frames
+(SHOTS_DIR, default .build/cyberslate/shots-now: tools/shots.sh), the Demo app's tour frames
 (pyapps/demo/assets/tours/made-on-demand), and the picture the site already has (so a build without the host
 program keeps what is there). Three screens are in neither the guide nor the shots (the control center, Debate,
-Talk): this script asks tools/shots-rossini.sh for them once and keeps them in site/assets/img.
+Talk): this script asks tools/shots.sh for them once and keeps them in site/assets/img.
 A walkthrough's text is the guide page's own (docs/guide/APP.md): every picture with the text beside it.
 Anything asked for and not found is listed at the end; the site then leaves that screen out.
 """
@@ -25,15 +25,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "site")
 GUIDE = os.path.join(ROOT, "docs", "guide")
 TOUR = os.path.join(ROOT, "pyapps", "demo", "assets", "tours", "made-on-demand")
-SHOTS = os.environ.get("SHOTS_DIR") or os.path.join(ROOT, ".build", "rossini", "shots-now")
+SHOTS = os.environ.get("SHOTS_DIR") or os.path.join(ROOT, ".build", "cyberslate", "shots-now")
 # (when checked out inside a parent workspace, the build folder may live one level up)
 if not os.path.isdir(SHOTS):
-    alt = os.path.join(os.path.dirname(ROOT), ".build", "rossini", "shots-now")
+    alt = os.path.join(os.path.dirname(ROOT), ".build", "cyberslate", "shots-now")
     if os.path.isdir(alt):
         SHOTS = alt
 BUILD = os.path.dirname(SHOTS)
 EXTRA = os.path.join(BUILD, "site-shots")
-EXTRA_SHOTS = ["apps:status", "debate", "talk"]   # (shots-rossini.sh names; their files: `:` as `-`)
+EXTRA_SHOTS = ["apps:status", "debate", "talk"]   # (shots.sh names; their files: `:` as `-`)
 REFRESH = "--refresh" in sys.argv[1:]
 
 IMG_OUT = os.path.join(SITE, "assets", "img")
@@ -66,15 +66,15 @@ def copy_img(src, dst_name, folder=IMG_OUT):
 
 
 def draw_extra_shots():
-    """The screens only the site shows, drawn by tools/shots-rossini.sh when the site has none yet (or --refresh)."""
+    """The screens only the site shows, drawn by tools/shots.sh when the site has none yet (or --refresh)."""
     want = [n for n in EXTRA_SHOTS
             if REFRESH or not os.path.isfile(os.path.join(IMG_OUT, "shot-" + n.replace(":", "-") + ".png"))]
     if not want:
         return
-    if not os.path.isfile(os.path.join(BUILD, "rossini-host")):
-        print(f"build-site: no {BUILD}/rossini-host, so not drawn: {' '.join(want)}", file=sys.stderr)
+    if not os.path.isfile(os.path.join(BUILD, "cyberslate-host")):
+        print(f"build-site: no {BUILD}/cyberslate-host, so not drawn: {' '.join(want)}", file=sys.stderr)
         return
-    subprocess.run([os.path.join(ROOT, "tools", "shots-rossini.sh"), EXTRA] + want,
+    subprocess.run([os.path.join(ROOT, "tools", "shots.sh"), EXTRA] + want,
                    env={**os.environ, "BUILD_DIR": BUILD}, stdout=subprocess.DEVNULL, check=False)
 
 

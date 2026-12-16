@@ -23,7 +23,7 @@ CyberSlate does not ship prebuilt binaries or an automated installer. This proce
 Confirm your workstation toolchain works before touching the Kindle:
 
 ```sh
-tools/build-rossini.sh --host .build/rossini
+tools/build.sh --host .build/cyberslate
 tools/check.sh --quick
 ```
 
@@ -86,17 +86,17 @@ echo "=== BT ==="; ls /usr/lib/libace_bt.so* /usr/lib/libbsa.so* 2>/dev/null'
 - **Kindle Basic 2024 (`G6G3`, `MT8110`):** Works out of the box — continue to Step 5.
 - **Any other Kindle model:** Have your coding agent read [docs/porting-other-kindles.md](docs/porting-other-kindles.md) and `agent-skills/cyberslate-porting/SKILL.md`. CyberSlate discovers input devices, battery sysfs, and screen rotation at runtime, but non-Basic models may need:
   - CPU target adjustment (`-mcpu=cortex_a9` for older i.MX6 devices)
-  - Input device name tokens in `src/toolkit/sys.c` (`dev_input`) and `src/system/watch.c`
-  - Panel rotation/stride or front-light/warmth sysfs paths in `src/system/light.c`
-  - Skipping Basic-only ACE Bluetooth helpers in `tools/deploy-rossini.sh`
+  - Input device name tokens in `src/toolkit/sys.c` (`dev_input`) and `src/shell/watch.c`
+  - Panel rotation/stride or front-light/warmth sysfs paths in `src/boot/light.c`
+  - Skipping Basic-only ACE Bluetooth helpers in `tools/deploy.sh`
 
 ---
 
 ## Step 5 — Cross-Compile & Deploy CyberSlate
 
-1. **Build CyberSlate + all helpers** (fetches & checksums FBInk, BearSSL, FAAD2, libsbc, RNNoise once into `.build/rossini`):
+1. **Build CyberSlate + all helpers** (fetches & checksums FBInk, BearSSL, FAAD2, libsbc, RNNoise once into `.build/cyberslate`):
    ```sh
-   tools/build-rossini.sh .build/rossini
+   tools/build.sh .build/cyberslate
    ```
 2. **Build hostapd** (for Web Config / Piggyback / Audiobook upload over the Kindle's own Wi-Fi):
    ```sh
@@ -114,14 +114,14 @@ echo "=== BT ==="; ls /usr/lib/libace_bt.so* /usr/lib/libbsa.so* 2>/dev/null'
    *(Pulls `/proc/config.gz` and stock `.ko` CRCs from your Kindle over SSH once into `.build/kmod/`, fetches Amazon's checksummed 5.19.6 GPL kernel source, compiles `bin/rossini_sco.ko` inside Docker with `gcc-4.9`, and verifies MODVERSIONS CRCs + vermagic before deploying. First kernel build takes ~25 min on Apple Silicon, faster on x86_64 Linux; subsequent module builds take seconds.)*
 5. **Deploy CyberSlate over SSH:**
    ```sh
-   tools/deploy-rossini.sh --no-build
+   tools/deploy.sh --no-build
    ```
    *(First deploy: pass `--dry` first to preview the file list, then deploy.)*
 6. **Launch CyberSlate:**
    ```sh
-   tools/kssh 'sh /mnt/us/rossini/launch.sh apps'
+   tools/kssh 'sh /mnt/us/cyberslate/launch.sh apps'
    ```
-   Optional: enable the swipe-up-from-bottom gesture watcher at boot (`Settings › Start up` or `tools/kssh 'sh /mnt/us/rossini/autostart.sh on'`).
+   Optional: enable the swipe-up-from-bottom gesture watcher at boot (`Settings › Start up` or `tools/kssh 'sh /mnt/us/cyberslate/autostart.sh on'`).
 
 ---
 
@@ -133,4 +133,4 @@ Open **Apps › Settings › Web Config** on your Kindle and scan the QR code fr
 - **Optional Tavily web search key** (`search.env`)
 - **Calendar & To-do** (iCal feeds, Google Apps Script, CalDAV)
 
-No secrets live in the repository; all keys are stored root-only under `/var/local/rossini/` on the Kindle.
+No secrets live in the repository; all keys are stored root-only under `/var/local/cyberslate/` on the Kindle.

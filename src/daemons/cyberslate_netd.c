@@ -1,32 +1,32 @@
 /*
- * rossini_netd.c — Standalone pure-Linux Wi-Fi, DHCP & clock daemon for CyberSlate.
+ * cyberslate_netd.c — Standalone pure-Linux Wi-Fi, DHCP & clock daemon for CyberSlate.
  *
  * Replaces Amazon's wifid, cmd, and tzd in a single static-musl binary with zero glibc/LIPC deps:
  *   - Direct MT6631 radio power via /dev/wmtWifi ("1" STA / "0" off) or wmt_cli, independent of Bluetooth.
- *   - Manages wpa_supplicant (/var/local/rossini/wpa_supplicant.conf, mode 0600) and speaks its native
+ *   - Manages wpa_supplicant (/var/local/cyberslate/wpa_supplicant.conf, mode 0600) and speaks its native
  *     UNIX datagram control socket (/var/run/wpa_supplicant/wlan0) for status, signal polling, scanning,
  *     saved profiles, joining, adding (via 0600 temp file), and forgetting networks.
- *   - Spawns udhcpc (with /mnt/us/rossini/dhcp.sh for IP, routes, /var/run/resolv.conf, kmdns, and NTP+hwclock)
+ *   - Spawns udhcpc (with /mnt/us/cyberslate/dhcp.sh for IP, routes, /var/run/resolv.conf, kmdns, and NTP+hwclock)
  *     on CTRL-EVENT-CONNECTED and tears it down cleanly on disconnect or radio off.
  *   - Enforces CyberSlate radio modes (Boondocking / No emissions in config/radio.conf) at the daemon boundary.
  *   - Supports clean AP-mode pause/resume (ap-pause / ap-resume) for hostnet.sh (Piggyback / LocalSend / Web Config).
- *   - Exposes a line-based UNIX stream control socket (/var/run/rossini-netd.sock) plus `--cmd` CLI client mode.
+ *   - Exposes a line-based UNIX stream control socket (/var/run/cyberslate/netd.sock) plus `--cmd` CLI client mode.
  *
  * Environment overrides (all optional; used by tools/netd-test.py on host):
- *   ROSSINI_NETD_SOCK           control socket path (default /var/run/rossini-netd.sock)
- *   ROSSINI_NETD_WPA_CONF       wpa_supplicant.conf path (default /var/local/rossini/wpa_supplicant.conf)
- *   ROSSINI_NETD_WPA_CTRL_DIR   wpa_supplicant ctrl_interface dir (default /var/run/wpa_supplicant)
- *   ROSSINI_NETD_IFACE          interface name (default wlan0)
- *   ROSSINI_NETD_WMT_DEV        /dev/wmtWifi path (default /dev/wmtWifi)
- *   ROSSINI_NETD_RADIO_ON_CMD   override command to power Wi-Fi radio on
- *   ROSSINI_NETD_RADIO_OFF_CMD  override command to power Wi-Fi radio off
- *   ROSSINI_NETD_WPA_BIN        wpa_supplicant binary (default /usr/bin/wpa_supplicant; "none" for external mock)
- *   ROSSINI_NETD_DHCP_CMD       command started on connect (default udhcpc -f -i IFACE -s /mnt/us/rossini/dhcp.sh ...)
- *   ROSSINI_NETD_FLUSH_CMD      optional override to flush interface IP on disconnect/off
- *   ROSSINI_NETD_RADIO_CONF     config/radio.conf path (default /mnt/us/rossini/config/radio.conf)
- *   ROSSINI_NETD_INIT_OFF       "1" to start with radio off (default "0")
- *   ROSSINI_NETD_SIG_POLL_MS    signal poll interval while connected (default 15000)
- *   ROSSINI_NETD_REENABLE_MS    delay after SELECT_NETWORK before re-enabling all saved profiles (default 25000)
+ *   CYBERSLATE_NETD_SOCK           control socket path (default /var/run/cyberslate/netd.sock)
+ *   CYBERSLATE_NETD_WPA_CONF       wpa_supplicant.conf path (default /var/local/cyberslate/wpa_supplicant.conf)
+ *   CYBERSLATE_NETD_WPA_CTRL_DIR   wpa_supplicant ctrl_interface dir (default /var/run/wpa_supplicant)
+ *   CYBERSLATE_NETD_IFACE          interface name (default wlan0)
+ *   CYBERSLATE_NETD_WMT_DEV        /dev/wmtWifi path (default /dev/wmtWifi)
+ *   CYBERSLATE_NETD_RADIO_ON_CMD   override command to power Wi-Fi radio on
+ *   CYBERSLATE_NETD_RADIO_OFF_CMD  override command to power Wi-Fi radio off
+ *   CYBERSLATE_NETD_WPA_BIN        wpa_supplicant binary (default /usr/bin/wpa_supplicant; "none" for external mock)
+ *   CYBERSLATE_NETD_DHCP_CMD       command started on connect (default udhcpc -f -i IFACE -s /mnt/us/cyberslate/dhcp.sh ...)
+ *   CYBERSLATE_NETD_FLUSH_CMD      optional override to flush interface IP on disconnect/off
+ *   CYBERSLATE_NETD_RADIO_CONF     config/radio.conf path (default /mnt/us/cyberslate/config/radio.conf)
+ *   CYBERSLATE_NETD_INIT_OFF       "1" to start with radio off (default "0")
+ *   CYBERSLATE_NETD_SIG_POLL_MS    signal poll interval while connected (default 15000)
+ *   CYBERSLATE_NETD_REENABLE_MS    delay after SELECT_NETWORK before re-enabling all saved profiles (default 25000)
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -506,7 +506,7 @@ static void start_dhcp(void) {
 		return;
 	}
 	if (p == 0) {
-		setenv("ROSSINI_NETD_SOCK", cfg_sock, 1);
+		setenv("CYBERSLATE_NETD_SOCK", cfg_sock, 1);
 		int fd = open("/dev/null", O_RDWR);
 		if (fd >= 0) { dup2(fd, 0); if (fd > 2) close(fd); }
 		execl("/bin/sh", "sh", "-c", cfg_dhcp_cmd, (char *)NULL);
@@ -1238,7 +1238,15 @@ static void client_read(Client *c) {
 }
 
 /* ---- Server socket & CLI client mode ----------------------------------------------------------------------------- */
+static void ensure_parent_dir(const char *path) {
+	char d[256];
+	snprintf(d, sizeof(d), "%s", path);
+	char *s = strrchr(d, '/');
+	if (s && s != d) { *s = 0; mkdir(d, 0755); }
+}
+
 static int open_server_sock(const char *path) {
+	ensure_parent_dir(path);
 	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (fd < 0) return -1;
 	struct sockaddr_un sa;
@@ -1255,7 +1263,7 @@ static int open_server_sock(const char *path) {
 }
 
 static int run_client_cmd(int argc, char **argv) {
-	const char *sock = env_or("ROSSINI_NETD_SOCK", "/var/run/rossini-netd.sock");
+	const char *sock = env_or("CYBERSLATE_NETD_SOCK", "/var/run/cyberslate/netd.sock");
 	char cmd[256] = "";
 	size_t off = 0;
 	for (int i = 0; i < argc && off + 2 < sizeof(cmd); i++)
@@ -1318,30 +1326,30 @@ static int run_client_cmd(int argc, char **argv) {
 }
 
 static void load_config(void) {
-	snprintf(cfg_sock, sizeof(cfg_sock), "%s", env_or("ROSSINI_NETD_SOCK", "/var/run/rossini-netd.sock"));
-	snprintf(cfg_wpa_conf, sizeof(cfg_wpa_conf), "%s", env_or("ROSSINI_NETD_WPA_CONF", "/var/local/rossini/wpa_supplicant.conf"));
-	snprintf(cfg_wpa_ctrl_dir, sizeof(cfg_wpa_ctrl_dir), "%s", env_or("ROSSINI_NETD_WPA_CTRL_DIR", "/var/run/wpa_supplicant"));
-	snprintf(cfg_iface, sizeof(cfg_iface), "%s", env_or("ROSSINI_NETD_IFACE", "wlan0"));
-	snprintf(cfg_wmt_dev, sizeof(cfg_wmt_dev), "%s", env_or("ROSSINI_NETD_WMT_DEV", "/dev/wmtWifi"));
-	snprintf(cfg_radio_on_cmd, sizeof(cfg_radio_on_cmd), "%s", env_or("ROSSINI_NETD_RADIO_ON_CMD", ""));
-	snprintf(cfg_radio_off_cmd, sizeof(cfg_radio_off_cmd), "%s", env_or("ROSSINI_NETD_RADIO_OFF_CMD", ""));
-	snprintf(cfg_wpa_bin, sizeof(cfg_wpa_bin), "%s", env_or("ROSSINI_NETD_WPA_BIN", "/usr/bin/wpa_supplicant"));
+	snprintf(cfg_sock, sizeof(cfg_sock), "%s", env_or("CYBERSLATE_NETD_SOCK", "/var/run/cyberslate/netd.sock"));
+	snprintf(cfg_wpa_conf, sizeof(cfg_wpa_conf), "%s", env_or("CYBERSLATE_NETD_WPA_CONF", "/var/local/cyberslate/wpa_supplicant.conf"));
+	snprintf(cfg_wpa_ctrl_dir, sizeof(cfg_wpa_ctrl_dir), "%s", env_or("CYBERSLATE_NETD_WPA_CTRL_DIR", "/var/run/wpa_supplicant"));
+	snprintf(cfg_iface, sizeof(cfg_iface), "%s", env_or("CYBERSLATE_NETD_IFACE", "wlan0"));
+	snprintf(cfg_wmt_dev, sizeof(cfg_wmt_dev), "%s", env_or("CYBERSLATE_NETD_WMT_DEV", "/dev/wmtWifi"));
+	snprintf(cfg_radio_on_cmd, sizeof(cfg_radio_on_cmd), "%s", env_or("CYBERSLATE_NETD_RADIO_ON_CMD", ""));
+	snprintf(cfg_radio_off_cmd, sizeof(cfg_radio_off_cmd), "%s", env_or("CYBERSLATE_NETD_RADIO_OFF_CMD", ""));
+	snprintf(cfg_wpa_bin, sizeof(cfg_wpa_bin), "%s", env_or("CYBERSLATE_NETD_WPA_BIN", "/usr/bin/wpa_supplicant"));
 	char def_dhcp[256];
 	snprintf(def_dhcp, sizeof(def_dhcp),
-	         "/sbin/udhcpc -f -i %s -s /mnt/us/rossini/dhcp.sh -t 8 -T 2 -A 10", cfg_iface);
-	snprintf(cfg_dhcp_cmd, sizeof(cfg_dhcp_cmd), "%s", env_or("ROSSINI_NETD_DHCP_CMD", def_dhcp));
-	snprintf(cfg_flush_cmd, sizeof(cfg_flush_cmd), "%s", env_or("ROSSINI_NETD_FLUSH_CMD", ""));
-	snprintf(cfg_radio_conf, sizeof(cfg_radio_conf), "%s", env_or("ROSSINI_NETD_RADIO_CONF", "/mnt/us/rossini/config/radio.conf"));
-	cfg_init_off = env_int("ROSSINI_NETD_INIT_OFF", 0);
-	cfg_sig_poll_ms = env_int("ROSSINI_NETD_SIG_POLL_MS", 15000);
+	         "/sbin/udhcpc -f -i %s -s /mnt/us/cyberslate/dhcp.sh -t 8 -T 2 -A 10", cfg_iface);
+	snprintf(cfg_dhcp_cmd, sizeof(cfg_dhcp_cmd), "%s", env_or("CYBERSLATE_NETD_DHCP_CMD", def_dhcp));
+	snprintf(cfg_flush_cmd, sizeof(cfg_flush_cmd), "%s", env_or("CYBERSLATE_NETD_FLUSH_CMD", ""));
+	snprintf(cfg_radio_conf, sizeof(cfg_radio_conf), "%s", env_or("CYBERSLATE_NETD_RADIO_CONF", "/mnt/us/cyberslate/config/radio.conf"));
+	cfg_init_off = env_int("CYBERSLATE_NETD_INIT_OFF", 0);
+	cfg_sig_poll_ms = env_int("CYBERSLATE_NETD_SIG_POLL_MS", 15000);
 	if (cfg_sig_poll_ms < 200) cfg_sig_poll_ms = 200;
-	cfg_reenable_ms = env_int("ROSSINI_NETD_REENABLE_MS", 25000);
+	cfg_reenable_ms = env_int("CYBERSLATE_NETD_REENABLE_MS", 25000);
 	if (cfg_reenable_ms < 500) cfg_reenable_ms = 500;
 }
 
 int main(int argc, char **argv) {
 	if (argc > 1 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help"))) {
-		printf("usage: rossini-netd [--cmd CMD [ARGS...]]   (configure via ROSSINI_NETD_* env vars)\n");
+		printf("usage: cyberslate-netd [--cmd CMD [ARGS...]]   (configure via CYBERSLATE_NETD_* env vars)\n");
 		return 0;
 	}
 	if (argc > 2 && !strcmp(argv[1], "--cmd")) return run_client_cmd(argc - 2, argv + 2);

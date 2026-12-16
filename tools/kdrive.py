@@ -18,7 +18,7 @@ the Mac from invented data). Actions, one after another:
   launch APP         launch.sh APP (an app, or a deep link `rossini has` accepts)
   wait S             S seconds
   shot OUT.png       the framebuffer (8-bit grey; the visible half) as a PNG
-Touches go into the running app's input FIFO (/tmp/rossini-input.PID), stamped with /proc/uptime in centiseconds as the
+Touches go into the running app's input FIFO (/tmp/cyberslate/input.PID), stamped with /proc/uptime in centiseconds as the
 input process stamps them. Needs Pillow for shot (the scratchpad's venv). Usage:
   python3 -I tools/kdrive.py cyberslate.local launch chat wait 2 tap 380 900 type "Hello there" shot /tmp/x.png
 """
@@ -29,13 +29,13 @@ def ssh(cmd, inp=None):
     r = subprocess.run([f"{root}/tools/kssh", host, cmd], input=inp, capture_output=True, timeout=120)
     if r.returncode != 0: sys.exit(f"ssh failed: {r.stderr.decode(errors='replace')[-300:]}")
     return r.stdout
-geo = ssh("cat /sys/class/graphics/fb0/virtual_size /sys/class/graphics/fb0/stride; for f in /tmp/rossini-input.*; do case $f in *.moves) continue;; esac; [ -p $f ] && [ -d /proc/${f##*.} ] && echo $f && break; done").decode().split()
+geo = ssh("cat /sys/class/graphics/fb0/virtual_size /sys/class/graphics/fb0/stride; for f in /tmp/cyberslate/input.*; do case $f in *.moves) continue;; esac; [ -p $f ] && [ -d /proc/${f##*.} ] && echo $f && break; done").decode().split()
 W, stride, fifo = int(geo[0].split(",")[0]), int(geo[1]), geo[2] if len(geo) > 2 else ""
 H = round(W * 1448 / 1072)
 S = W / 758.0
 def q(l): return l.replace("'", "'\\''")   # (a typed apostrophe, inside the shell's single quotes)
 def lines(ls):   # each line stamped as the input process does: /proc/uptime in centiseconds
-    if not fifo: sys.exit("no app running (no /tmp/rossini-input.PID)")
+    if not fifo: sys.exit("no app running (no /tmp/cyberslate/input.PID)")
     script = "cs=$(cut -d' ' -f1 /proc/uptime | tr -d .); " + "; ".join(
         f"echo \"$((cs + {i}))\" '{q(l)}' > {fifo}; usleep {int(d * 1000000)}" for i, (l, d) in enumerate(ls))
     ssh(script)
@@ -72,9 +72,9 @@ while i < len(args):
     elif a == "key":
         lines([(f"key {args[i + 1]}", 0.4)]); i += 2
     elif a == "launch":
-        ssh(f"sh /mnt/us/rossini/launch.sh {args[i + 1]} > /dev/null 2>&1"); i += 2
+        ssh(f"sh /mnt/us/cyberslate/launch.sh {args[i + 1]} > /dev/null 2>&1"); i += 2
         time.sleep(2.5)
-        geo = ssh("for f in /tmp/rossini-input.*; do case $f in *.moves) continue;; esac; [ -p $f ] && [ -d /proc/${f##*.} ] && echo $f && break; done").decode().split()
+        geo = ssh("for f in /tmp/cyberslate/input.*; do case $f in *.moves) continue;; esac; [ -p $f ] && [ -d /proc/${f##*.} ] && echo $f && break; done").decode().split()
         fifo = geo[0] if geo else ""
     elif a == "wait":
         time.sleep(float(args[i + 1])); i += 2

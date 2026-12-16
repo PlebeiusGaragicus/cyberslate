@@ -10,7 +10,7 @@
  * book (storytime_pick_screen lists Reader-compatible books on the Kindle, newest opened first, prepared by Reader
  * ingest), choose "A new story" (30 · 60 · 90 min, model from cache/models.txt, Surprise me) or "Illustrations".
  *
- * Files (KAPPS_HOME/storytime/; storytime-sync.sh handles network sync in a child):
+ * Files (CYBERSLATE_HOME/storytime/; storytime-sync.sh handles network sync in a child):
  *   requests/ID.req      queued request (id= book= dir= minutes= model= book_title= author= created=); renamed to
  *                        ID.sent once submitted. ID.cancel requests cancellation on next sync.
  *   server.tsv           server story rows (id status stage progress book book_title author minutes model title teaser
@@ -42,7 +42,7 @@
 #include "cfg.h"
 #include "icons.h"
 #include "llm_core.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "settings.h"
 
 /* ---- the files -------------------------------------------------------------------------------------------------- */
@@ -59,7 +59,7 @@ typedef struct {
 static Story shelf[MAXS], pend[40];
 static int nshelf, npend;
 
-static void sdir(char *p, size_t n, const char *sub) { snprintf(p, n, "%s/storytime%s%s", kapps_home, sub ? "/" : "", sub ? sub : ""); }
+static void sdir(char *p, size_t n, const char *sub) { snprintf(p, n, "%s/storytime%s%s", cs_home, sub ? "/" : "", sub ? sub : ""); }
 static void field(char *o, size_t n, const char *s) { snprintf(o, n, "%s", strcmp(s, "-") ? s : ""); }
 static int split(char *l, char **f, int max) {   /* tab-separated, in place */
 	int k = 0;
@@ -115,7 +115,7 @@ static int in_pend(const char *id) {
 }
 static int has_file(const char *sub, const char *id, const char *ext) {
 	char p[700];
-	snprintf(p, sizeof(p), "%s/storytime/%s/%s%s", kapps_home, sub, id, ext);
+	snprintf(p, sizeof(p), "%s/storytime/%s/%s%s", cs_home, sub, id, ext);
 	return exists(p);
 }
 static void req_val(const char *buf, const char *key, char *o, size_t n) {
@@ -147,7 +147,7 @@ static void load(void) {
 		snprintf(s->path, sizeof(s->path), "%.*s", (int)strcspn(nl + 1, "\n"), nl + 1);
 		if (!s->id[0] || !exists(s->path)) continue;   /* (its EPUB deleted: off the shelf) */
 		s->opened = has_file("opened", s->id, "");
-		snprintf(s->cover, sizeof(s->cover), "%s/storytime/covers/%s.jpg", kapps_home, s->id);
+		snprintf(s->cover, sizeof(s->cover), "%s/storytime/covers/%s.jpg", cs_home, s->id);
 		if (!exists(s->cover)) s->cover[0] = 0;
 		nshelf++;
 	}
@@ -317,7 +317,7 @@ static void sync_now(void) {
 	if (syncing) return;
 	if (!wifi_online()) return;   /* (it starts once Wi-Fi has an address: the tick) */
 	char cmd[700];
-	snprintf(cmd, sizeof(cmd), "sh %s/storytime-sync.sh 2>>%s/logs/storytime.txt", kapps_dir, kapps_home);
+	snprintf(cmd, sizeof(cmd), "sh %s/storytime-sync.sh 2>>%s/logs/storytime.txt", cs_dir, cs_home);
 	syncing = 1;
 	spawn(cmd, synced, NULL);
 }
@@ -707,9 +707,9 @@ static const Story *cur(void) {   /* the story shown (found again by id after a 
 static void cant_open(const char *why) { logm("storytime: can't open: %s", why ? why : "?"); }
 static void open_story(const Story *c, int listen) {
 	char p[700];
-	snprintf(p, sizeof(p), "%s/storytime/opened", kapps_home);
+	snprintf(p, sizeof(p), "%s/storytime/opened", cs_home);
 	mkdir(p, 0755);
-	snprintf(p, sizeof(p), "%s/storytime/opened/%s", kapps_home, c->id);
+	snprintf(p, sizeof(p), "%s/storytime/opened/%s", cs_home, c->id);
 	write_file(p, "");
 	snprintf(reader_cover, sizeof(reader_cover), "%s", c->cover);   /* (the player shows it) */
 	snprintf(reader_author, sizeof(reader_author), "Storytime · after %s", c->author[0] ? c->author : c->btitle);
@@ -720,23 +720,23 @@ static void open_story(const Story *c, int listen) {
 static void delete_story(const Story *c) {   /* here only (the server keeps it; deleted/ID keeps the sync from fetching it again) */
 	char p[700];
 	logm("storytime: delete %s (%s)", c->id, c->title);
-	snprintf(p, sizeof(p), "%s/storytime/deleted", kapps_home), mkdir(p, 0755);
-	snprintf(p, sizeof(p), "%s/storytime/deleted/%s", kapps_home, c->id), write_file(p, "");
+	snprintf(p, sizeof(p), "%s/storytime/deleted", cs_home), mkdir(p, 0755);
+	snprintf(p, sizeof(p), "%s/storytime/deleted/%s", cs_home, c->id), write_file(p, "");
 	unlink(c->path);
 	if (c->cover[0]) unlink(c->cover);
-	snprintf(p, sizeof(p), "%s/storytime/stories/%s.tsv", kapps_home, c->id), unlink(p);
-	snprintf(p, sizeof(p), "%s/storytime/opened/%s", kapps_home, c->id), unlink(p);
+	snprintf(p, sizeof(p), "%s/storytime/stories/%s.tsv", cs_home, c->id), unlink(p);
+	snprintf(p, sizeof(p), "%s/storytime/opened/%s", cs_home, c->id), unlink(p);
 }
 static void cancel_story(const Story *c) {
 	char p[700];
-	snprintf(p, sizeof(p), "%s/storytime/requests/%s.cancel", kapps_home, c->id);
+	snprintf(p, sizeof(p), "%s/storytime/requests/%s.cancel", cs_home, c->id);
 	write_file(p, "");
 	logm("storytime: cancel %s", c->id);
 }
 static void model_name(const char *id, char *o, size_t n) {   /* cache/models.txt's name for it (ID \t NAME), else the id */
 	char p[600], b[4096];
 	snprintf(o, n, "%s", id);
-	snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
 	if (read_file(p, b, sizeof(b)) <= 0) return;
 	for (char *sv, *l = strtok_r(b, "\n", &sv); l; l = strtok_r(NULL, "\n", &sv)) {
 		char *f[3];
@@ -994,7 +994,7 @@ static void listed(int st, const char *out, void *ctx) {   /* "TITLE \037 PATH \
 		s->cached = reader_cached(s->loc, sha);
 		if (s->cached) {   /* its length, from the Reader's ingest */
 			char mp[700], mb[1024];
-			snprintf(mp, sizeof(mp), "%s/cache/books/%s/meta", kapps_home, sha);
+			snprintf(mp, sizeof(mp), "%s/cache/books/%s/meta", cs_home, sha);
 			if (read_file(mp, mb, sizeof(mb)) > 0) {
 				char *w = strstr(mb, "\nwords=");
 				if (w) s->words = atoi(w + 7);
@@ -1027,8 +1027,8 @@ static void list_books(void) {
 /* the chosen book (storytime/book: PATH \n TITLE \n AUTHOR \n THUMB), its text made ready by the Reader's ingest */
 static void book_save(void) {
 	char p[700], b[2000];
-	snprintf(p, sizeof(p), "%s/storytime", kapps_home), mkdir(p, 0755);
-	snprintf(p, sizeof(p), "%s/storytime/book", kapps_home);
+	snprintf(p, sizeof(p), "%s/storytime", cs_home), mkdir(p, 0755);
+	snprintf(p, sizeof(p), "%s/storytime/book", cs_home);
 	snprintf(b, sizeof(b), "%s\n%s\n%s\n%s\n", book_loc, book_title, book_author, book_thumb);
 	write_file(p, b);
 }
@@ -1041,7 +1041,7 @@ static void book_load(void) {
 	char p[700], b[2000];
 	book_loc[0] = book_title[0] = book_author[0] = book_thumb[0] = 0;
 	book_set_dir(NULL);
-	snprintf(p, sizeof(p), "%s/storytime/book", kapps_home);
+	snprintf(p, sizeof(p), "%s/storytime/book", cs_home);
 	if (read_file(p, b, sizeof(b)) <= 0) return;
 	char *f[4] = {b, "", "", ""};
 	for (int k = 1; k < 4; k++) {
@@ -1054,7 +1054,7 @@ static void book_load(void) {
 	snprintf(book_author, sizeof(book_author), "%s", f[2]), snprintf(book_thumb, sizeof(book_thumb), "%s", f[3]);
 	char sha[65], dir[700];
 	if (!exists(book_loc)) { book_loc[0] = 0; return; }
-	if (reader_cached(book_loc, sha)) snprintf(dir, sizeof(dir), "%s/cache/books/%s", kapps_home, sha), book_set_dir(dir);
+	if (reader_cached(book_loc, sha)) snprintf(dir, sizeof(dir), "%s/cache/books/%s", cs_home, sha), book_set_dir(dir);
 }
 static void cover_load(void) {
 	gray_free(&book_cover);
@@ -1065,7 +1065,7 @@ static void load_models(void) {   /* cache/models.txt (ID \t NAME \t …), exclu
 				   * chosen model, falling back to Gemma 26B, then the server's "default" */
 	char p[600], b[4096];
 	nmodels = 0;
-	snprintf(p, sizeof(p), "%s/cache/models.txt", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
 	if (read_file(p, b, sizeof(b)) > 0)
 		for (char *sv, *l = strtok_r(b, "\n", &sv); l && nmodels < 12; l = strtok_r(NULL, "\n", &sv)) {
 			char *f[3];
@@ -1075,7 +1075,7 @@ static void load_models(void) {   /* cache/models.txt (ID \t NAME \t …), exclu
 		}
 	if (!nmodels) snprintf(models[0][0], 80, "default"), snprintf(models[0][1], 80, "The server's default"), nmodels = 1;
 	char want[80] = "";
-	snprintf(p, sizeof(p), "%s/storytime/model", kapps_home);
+	snprintf(p, sizeof(p), "%s/storytime/model", cs_home);
 	if (read_file(p, want, sizeof(want)) > 0) want[strcspn(want, "\n")] = 0;
 	model_i = -1;
 	for (int i = 0; i < nmodels && model_i < 0; i++)
@@ -1098,7 +1098,7 @@ static void go_button(double y, const char *label, int ready) {
 	text_box(SANS, 13, MARGIN, y, DW - 2 * MARGIN, 96, CENTRE, GRAY, label);
 	hot(HOT_GO, MARGIN, y, DW - 2 * MARGIN, 96, 16);
 }
-static void style_path(const char *name, char *o, size_t n) { snprintf(o, n, "%s/storytime/styles/%s.jpg", kapps_home, name); }
+static void style_path(const char *name, char *o, size_t n) { snprintf(o, n, "%s/storytime/styles/%s.jpg", cs_home, name); }
 static const int LENS[3] = {30, 60, 90};
 /* Default story length in minutes (config/storytime.conf minutes=, configured via Apps › hold Storytime) */
 int storytime_minutes(void) {
@@ -1109,7 +1109,7 @@ int storytime_minutes(void) {
 }
 void storytime_set_minutes(int n) {
 	char p[700];
-	snprintf(p, sizeof(p), "%s/config", kapps_home);
+	snprintf(p, sizeof(p), "%s/config", cs_home);
 	mkdir(p, 0755);
 	cfg_path(p, sizeof(p), "storytime.conf");
 	cfg_seti(p, "minutes", n);
@@ -1233,23 +1233,23 @@ static void submit(void) {
 	char id[40], p[700], body[3000];
 	snprintf(id, sizeof(id), "%08lx%08lx", (unsigned long)time(NULL), (unsigned long)(rand() ^ ((long)now_ms() << 8)));
 	char mk[800];
-	snprintf(mk, sizeof(mk), "%s/storytime", kapps_home), mkdir(mk, 0755);
-	snprintf(p, sizeof(p), "%s/storytime/requests", kapps_home), mkdir(p, 0755);
+	snprintf(mk, sizeof(mk), "%s/storytime", cs_home), mkdir(mk, 0755);
+	snprintf(p, sizeof(p), "%s/storytime/requests", cs_home), mkdir(p, 0755);
 	if (new_kind)   /* Illustrations: kind=booklet, the style (the agent decides how many pictures) */
 		snprintf(body, sizeof(body), "id=%s\nkind=booklet\nbook=%s\ndir=%s\nstyle=%s\nmodel=%s\nbook_title=%s\nauthor=%s\ncreated=%ld\n",
 			 id, book_sha, book_dir, new_style, models[model_i][0], book_title, book_author, (long)time(NULL));
 	else
 		snprintf(body, sizeof(body), "id=%s\nbook=%s\ndir=%s\nminutes=%d\nmodel=%s\nbook_title=%s\nauthor=%s\ncreated=%ld\n", id,
 			 book_sha, book_dir, minutes, models[model_i][0], book_title, book_author, (long)time(NULL));
-	snprintf(p, sizeof(p), "%s/storytime/requests/%s.req", kapps_home, id);
+	snprintf(p, sizeof(p), "%s/storytime/requests/%s.req", cs_home, id);
 	write_file(p, body);
-	snprintf(p, sizeof(p), "%s/storytime/model", kapps_home);
+	snprintf(p, sizeof(p), "%s/storytime/model", cs_home);
 	write_file(p, models[model_i][0]);
 	if (new_kind) logm("storytime: asked for illustrations of %s (%s): %s", book_title, new_style[0] ? new_style : "suited", id);
 	else logm("storytime: asked for %d min after %s (%s): %s", minutes, book_title, models[model_i][0], id);
 	if (tab != new_kind) {   /* (the shelf it lands on) */
 		tab = new_kind, page = 0;
-		snprintf(p, sizeof(p), "%s/storytime/tab", kapps_home), write_file(p, tab ? "1" : "0");
+		snprintf(p, sizeof(p), "%s/storytime/tab", cs_home), write_file(p, tab ? "1" : "0");
 	}
 	pop();
 	load();
@@ -1265,7 +1265,7 @@ static void new_event(const Ev *e) {
 	if (e->hot >= HOT_KIND0 && e->hot < HOT_KIND0 + 2) {
 		char p[600];
 		new_kind = e->hot - HOT_KIND0;
-		snprintf(p, sizeof(p), "%s/storytime/new_kind", kapps_home), write_file(p, new_kind ? "1" : "0");
+		snprintf(p, sizeof(p), "%s/storytime/new_kind", cs_home), write_file(p, new_kind ? "1" : "0");
 		redraw(RD_FULL);
 		return;
 	}
@@ -1298,9 +1298,9 @@ static void new_enter(void) {
 	agent_models_refresh();   /* (the server's list as it is now: here by the next look, the one kept until then) */
 	load_models();
 	load_styles();
-	snprintf(p, sizeof(p), "%s/storytime/new_kind", kapps_home);
+	snprintf(p, sizeof(p), "%s/storytime/new_kind", cs_home);
 	new_kind = read_file(p, b, sizeof(b)) > 0 && b[0] == '1';
-	snprintf(p, sizeof(p), "%s/storytime/style", kapps_home), b[0] = 0;
+	snprintf(p, sizeof(p), "%s/storytime/style", cs_home), b[0] = 0;
 	if (read_file(p, b, sizeof(b)) > 0) b[strcspn(b, "\n")] = 0;
 	snprintf(new_style, sizeof(new_style), "%s", b);
 	style_thumb_load();
@@ -1325,8 +1325,8 @@ static void model_event(const Ev *e) {
 	if (e->hot >= HOT_MOD0 && e->hot < HOT_MOD0 + nmodels) {
 		char p[700];
 		model_i = e->hot - HOT_MOD0;
-		snprintf(p, sizeof(p), "%s/storytime", kapps_home), mkdir(p, 0755);
-		snprintf(p, sizeof(p), "%s/storytime/model", kapps_home);
+		snprintf(p, sizeof(p), "%s/storytime", cs_home), mkdir(p, 0755);
+		snprintf(p, sizeof(p), "%s/storytime/model", cs_home);
 		write_file(p, models[model_i][0]);
 		pop();
 		redraw(RD_FAST);
@@ -1509,7 +1509,7 @@ static void style_event(const Ev *e) {
 	if (e->hot >= HOT_STY0 && e->hot < HOT_STY0 + nstcells()) {
 		char p[600];
 		snprintf(new_style, sizeof(new_style), "%s", cell_name(e->hot - HOT_STY0));
-		snprintf(p, sizeof(p), "%s/storytime/style", kapps_home), write_file(p, new_style);
+		snprintf(p, sizeof(p), "%s/storytime/style", cs_home), write_file(p, new_style);
 		pop();
 	}
 }
@@ -1652,9 +1652,9 @@ static void turn(int d) {
 static void delete_booklet(void) {   /* here only: its folder (the server keeps it; deleted/ID: not fetched again) */
 	char p[700];
 	logm("storytime: delete booklet %s", vid);
-	snprintf(p, sizeof(p), "%s/storytime/deleted", kapps_home), mkdir(p, 0755);
-	snprintf(p, sizeof(p), "%s/storytime/deleted/%s", kapps_home, vid), write_file(p, "");
-	snprintf(p, sizeof(p), "%s/storytime/opened/%s", kapps_home, vid), unlink(p);
+	snprintf(p, sizeof(p), "%s/storytime/deleted", cs_home), mkdir(p, 0755);
+	snprintf(p, sizeof(p), "%s/storytime/deleted/%s", cs_home, vid), write_file(p, "");
+	snprintf(p, sizeof(p), "%s/storytime/opened/%s", cs_home, vid), unlink(p);
 	DIR *d = opendir(vdir);
 	for (struct dirent *e; d && (e = readdir(d));) {
 		if (e->d_name[0] == '.') continue;
@@ -1697,8 +1697,8 @@ static void view_enter(void) {
 	if (c) {
 		char p[700];
 		snprintf(vdir, sizeof(vdir), "%s", c->path), snprintf(vid, sizeof(vid), "%s", c->id);
-		snprintf(p, sizeof(p), "%s/storytime/opened", kapps_home), mkdir(p, 0755);
-		snprintf(p, sizeof(p), "%s/storytime/opened/%s", kapps_home, c->id), write_file(p, "");
+		snprintf(p, sizeof(p), "%s/storytime/opened", cs_home), mkdir(p, 0755);
+		snprintf(p, sizeof(p), "%s/storytime/opened/%s", cs_home, c->id), write_file(p, "");
 		logm("storytime: view booklet %s (%s)", c->id, c->btitle);
 	}
 	char cp[600];

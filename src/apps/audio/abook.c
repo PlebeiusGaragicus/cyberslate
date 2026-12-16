@@ -16,13 +16,13 @@
  * a QuickTime chapter track): an M4B with chapters is split into chapter parts of one file; a single M4A/MP4 (such as
  * a YouTube download) stays one whole-file timeline with chapter markers (C lines) like a podcast episode.
  *
- * `abook-index` (a child: the screen never waits) writes it all to KAPPS_HOME/cache/audiobooks/index.tsv:
+ * `abook-index` (a child: the screen never waits) writes it all to CYBERSLATE_HOME/cache/audiobooks/index.tsv:
  *   #sig HEX                                the listing it was made from (abook_stale compares)
  *   B ID DIR TITLE AUTHOR COVER
  *   F PATH SIZE MTIME MS NAME [START]       its files, in order; an M4B with chapters: a line a chapter, each
  *                                           the part of the file from START (ms)
  *   C MS NAME                               chapter markers inside a single-file M4A/MP4, by start (ms)
- * A book's place: KAPPS_HOME/audiobooks/<id>.state, "FILE MS WHEN FINISHED".
+ * A book's place: CYBERSLATE_HOME/audiobooks/<id>.state, "FILE MS WHEN FINISHED".
  */
 #include <ctype.h>
 #include <dirent.h>
@@ -42,7 +42,7 @@
 #include "third_party/minimp3_ex.h"
 
 const char *abook_root(void) { return env_or("AUDIOBOOKS_DIR", "/mnt/us/audiobooks"); }
-static void index_path(char *p, size_t n) { snprintf(p, n, "%s/cache/audiobooks/index.tsv", kapps_home); }
+static void index_path(char *p, size_t n) { snprintf(p, n, "%s/cache/audiobooks/index.tsv", cs_home); }
 
 int abook_ext_ok(const char *path) {
 	const char *e = strrchr(path, '.');
@@ -519,11 +519,11 @@ static void folder_cover(const char *dir, char *out, size_t n) {   /* cover/fold
 int abook_index_main(int argc, char **argv) {
 	(void)argc, (void)argv;
 	char p[1200], tmp[1300], covers[1200];
-	snprintf(p, sizeof(p), "%s/cache", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache", cs_home);
 	mkdir(p, 0755);
-	snprintf(p, sizeof(p), "%s/cache/audiobooks", kapps_home);
+	snprintf(p, sizeof(p), "%s/cache/audiobooks", cs_home);
 	mkdir(p, 0755);
-	snprintf(covers, sizeof(covers), "%s/cache/audiobooks/covers", kapps_home);
+	snprintf(covers, sizeof(covers), "%s/cache/audiobooks/covers", cs_home);
 	mkdir(covers, 0755);
 	read_old();
 	walk_root();
@@ -654,10 +654,10 @@ int abook_index_main(int argc, char **argv) {
 }
 
 /* ---- the books, as the screen wants them ------------------------------------------------------------------------- */
-static void state_path(const AbBook *b, char *p, size_t n) { snprintf(p, n, "%s/audiobooks/%s.state", kapps_home, b->id); }
+static void state_path(const AbBook *b, char *p, size_t n) { snprintf(p, n, "%s/audiobooks/%s.state", cs_home, b->id); }
 void abook_save_place(const AbBook *b) {
 	char p[1200], s[96];
-	snprintf(p, sizeof(p), "%s/audiobooks", kapps_home);
+	snprintf(p, sizeof(p), "%s/audiobooks", cs_home);
 	mkdir(p, 0755);
 	state_path(b, p, sizeof(p));
 	snprintf(s, sizeof(s), "%d %.0f %ld %d\n", b->file, b->at, b->when, b->finished);

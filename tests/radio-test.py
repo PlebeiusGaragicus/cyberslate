@@ -5,16 +5,16 @@ Stand-in Kindle tools as tests/wifi-need-test.py's: the radios are files (lipc-s
 them, lipc-get-prop reads them), every set recorded. With config/radio.conf's mode set, nothing that asks turns a radio
 on: an internet app (the Bot), the control center's Wi-Fi tile, the sleep screen's sync (`sleep-sync --force`); in
 Boondocking Bluetooth still turns on, in No emissions it doesn't. Utilities › Power's switches write the mode and cut
-the radios; a held tile opens that page. Usage: python3 -I tests/radio-test.py [BUILD_DIR/rossini-host]
+the radios; a held tile opens that page. Usage: python3 -I tests/radio-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, shutil, subprocess, sys, tempfile, time
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 
-# where the taps go (design units; tools/shots-rossini.sh's apps-status.png and power.png)
+# where the taps go (design units; tools/shots.sh's apps-status.png and power.png)
 CC_BT, CC_WIFI, CC_BOON, CC_SSH = (136, 173), (377, 173), (533, 157), (533, 253)
 PW_BOON, PW_NOEMIT = (679, 472), (679, 550)
 
@@ -38,11 +38,11 @@ class Kindle:
         for t in ("curl", "wget"): tools[t] = "exit 7"
         for t, body in tools.items():
             open(f"{bin_}/{t}", "w").write("#!/bin/sh\n" + body + "\n"); os.chmod(f"{bin_}/{t}", 0o755)
-        self.fifo, self.log = f"{self.tmp}/in", f"{home}/logs/kapps.txt"
+        self.fifo, self.log = f"{self.tmp}/in", f"{home}/logs/cyberslate.txt"
         os.mkfifo(self.fifo)
-        self.env = dict(os.environ, KAPPS_HOME=home, KAPPS_DIR=__import__("drive").kapps_dir(root), ROSSINI_SECRETS=f"{self.tmp}/sec", KAPPS_STORAGE_TEST="1",
-                        KAPPS_LOG=self.log, KAPPS_INPUT=self.fifo, KAPPS_SCREEN="1072x1448@300", KAPPS_WIFI_SCALE="0.01",
-                        ROSSINI_PAUSE_SLEEP_CMD="true", PATH=f"{bin_}:{os.environ['PATH']}")
+        self.env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_SECRETS=f"{self.tmp}/sec", CYBERSLATE_STORAGE_TEST="1",
+                        CYBERSLATE_LOG=self.log, CYBERSLATE_INPUT=self.fifo, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_WIFI_SCALE="0.01",
+                        CYBERSLATE_PAUSE_SLEEP_CMD="true", PATH=f"{bin_}:{os.environ['PATH']}")
         self.p = subprocess.Popen([host, app, *args], env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.out, self.cs = open(self.fifo, "w"), 99990000000
         time.sleep(1.5)
@@ -112,7 +112,7 @@ open(f"{tmp}/set.txt", "w").close()
 for t, body in {"lipc-get-prop": 'case "$*" in *wirelessEnable*) echo 0 ;; *) echo ;; esac',
                 "lipc-set-prop": f'echo "$*" >> \'{tmp}/set.txt\''}.items():
     open(f"{tmp}/bin/{t}", "w").write("#!/bin/sh\n" + body + "\n"); os.chmod(f"{tmp}/bin/{t}", 0o755)
-env = dict(os.environ, KAPPS_STORAGE_TEST="1", KAPPS_HOME=f"{tmp}/home", KAPPS_DIR=f"{tmp}/home", KAPPS_LOG=f"{tmp}/sleep.txt", PATH=f"{tmp}/bin:{os.environ['PATH']}")
+env = dict(os.environ, CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_HOME=f"{tmp}/home", CYBERSLATE_DIR=f"{tmp}/home", CYBERSLATE_LOG=f"{tmp}/sleep.txt", PATH=f"{tmp}/bin:{os.environ['PATH']}")
 subprocess.run([host, "sleep-sync", "--force"], env=env, capture_output=True, timeout=30)
 log = open(f"{tmp}/sleep.txt").read() if os.path.exists(f"{tmp}/sleep.txt") else ""
 check("Boondocking: the sleep screen's sync turns Wi-Fi on not", "wirelessEnable 1" not in open(f"{tmp}/set.txt").read()

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/photos-net-test.py — Photos' network (rossini/pyapps/photos/net.py) on the Mac against a local server shaped like
+tests/photos-net-test.py — Photos' network (cyberslate/pyapps/photos/net.py) on the Mac against a local server shaped like
 ABVStudio's /photos, through rossini (app.https with the key the system grants it (SECRETS/grants/photos):
 photos.env's PHOTOS_KEY as Bearer, the URL from photos.env's PHOTOS_URL):
   1. opening lists the albums (GET /albums.tsv), the key on it, never in the app's hands;
@@ -8,7 +8,7 @@ photos.env's PHOTOS_KEY as Bearer, the URL from photos.env's PHOTOS_URL):
   3. the covers come (GET thumbs?ids=…&px=…&q=80 into grid/: several in one answer); a server without it is asked
      one at a time (GET /PID.jpg?w=W&q=80: tests/images-studio-test.py's server);
   4. a refused key (401): "auth", and not sent again until a key file changes.
-Usage: python3 -I tests/photos-net-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/photos-net-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -88,7 +88,7 @@ def secrets(key):
     return sec
 
 
-s = Slate("photos", host=host, seed=seed, env={"KAPPS_FAKE_IP": "192.168.1.9", "ROSSINI_SECRETS": secrets(KEY["good"])}, wait=2.5)
+s = Slate("photos", host=host, seed=seed, env={"CYBERSLATE_FAKE_IP": "192.168.1.9", "CYBERSLATE_SECRETS": secrets(KEY["good"])}, wait=2.5)
 for _ in range(60):
     if os.path.exists(f"{s.home}/photos/grid/np1.jpg") and any(m == "BODY" for m, _, _ in seen): break
     time.sleep(0.25)
@@ -111,7 +111,7 @@ s.close()
 
 KEY["good"] = "k-new"   # (the server's key changed: ours is refused)
 n0 = len(seen)
-s = Slate("photos", host=host, seed=home1, env={"KAPPS_FAKE_IP": "192.168.1.9", "ROSSINI_SECRETS": secrets("k-123")}, wait=2.5)
+s = Slate("photos", host=host, seed=home1, env={"CYBERSLATE_FAKE_IP": "192.168.1.9", "CYBERSLATE_SECRETS": secrets("k-123")}, wait=2.5)
 time.sleep(3)
 s.tap(379, 50, wait=3)   # (the status line: list again)
 first = len([1 for m, p, a in seen[n0:] if m == "GET"])

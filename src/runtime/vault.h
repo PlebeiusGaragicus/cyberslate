@@ -2,18 +2,18 @@
  * vault.h — isolated Cashu & Seeds Rust vault IPC bridge, trusted C screens, and nobody receive server.
  *
  * Security boundary:
- *   - `rossini-vault` runs as its own UID inside a private mount namespace (jail.c) over a private pipe.
+ *   - `cyberslate-vault` runs as its own UID inside a private mount namespace (jail.c) over a private pipe.
  *   - `vault_req()` tags requests with "app" (from pyapps/cashu/ with core-only `"vault": 1` manifest)
  *     or "trusted" (ONLY from vault_ui.c's `.secure` C screens).
  *   - `vault_on_sleep()` pops any `.secure` screens and locks the vault before sleep or exit.
  */
-#ifndef ROSSINI_VAULT_H
-#define ROSSINI_VAULT_H
+#ifndef CYBERSLATE_VAULT_H
+#define CYBERSLATE_VAULT_H
 #include <stddef.h>
 
 typedef void (*vault_cb)(int ok, const char *json, void *ctx);
 
-/* Start `rossini-vault` if not running and enqueue one JSON-line request.
+/* Start `cyberslate-vault` if not running and enqueue one JSON-line request.
  * `role` MUST be "app", "trusted", or "receive". `args_json` is a JSON object string (or NULL / "{}").
  * Returns request id > 0 on enqueue, or 0 on immediate failure (cb called with ok=0). */
 unsigned long vault_req(const char *role, const char *cmd, const char *args_json, vault_cb cb, void *ctx);

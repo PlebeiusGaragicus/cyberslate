@@ -433,9 +433,9 @@ static void oa_messages(Buf *b, const char *d, const jtok *t, int msgs) {
 }
 
 static int no_effort, no_usage, no_progress;   /* the endpoint refused it once: not sent again */
-/* …nor by the next request (each is a new process): KAPPS_HOME/cache/llm-refused.txt, "URL<TAB>FIELD" lines, forgotten
+/* …nor by the next request (each is a new process): CYBERSLATE_HOME/cache/llm-refused.txt, "URL<TAB>FIELD" lines, forgotten
  * after a day (a server learns new fields) */
-static void refused_path(char *p, size_t n) { snprintf(p, n, "%s/cache/llm-refused.txt", kapps_home); }
+static void refused_path(char *p, size_t n) { snprintf(p, n, "%s/cache/llm-refused.txt", cs_home); }
 static void refused_load(void) {
 	char p[700];
 	static char all[8192];
@@ -616,7 +616,7 @@ static int call(const char *body, char *err, size_t errn) {
 }
 
 int llm_stream_main(int argc, char **argv) {
-	if (argc < 3) { fprintf(stderr, "usage: rossini llm-stream REQ.json [ROOT]\n"); return 2; }
+	if (argc < 3) { fprintf(stderr, "usage: cyberslate llm-stream REQ.json [ROOT]\n"); return 2; }
 	const char *root = argc > 3 && argv[3][0] ? argv[3] : NULL;
 	size_t cap = 16u << 20;   /* (a book whole is ~1 MB of text) */
 	char *req = malloc(cap);

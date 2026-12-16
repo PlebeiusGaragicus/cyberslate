@@ -1,6 +1,6 @@
 /*
  * sco_dict.c — live 16 kHz dictation WAV recorder (150 Hz high-pass, envelope AGC, soft limiter) and SCO TX tone
- * synthesis. Matches rossini_mic.c's MIC_NO_CLEAN path without importing any stdio data symbols.
+ * synthesis. Matches cyberslate_mic.c's MIC_NO_CLEAN path without importing any stdio data symbols.
  */
 #define _GNU_SOURCE
 #include "sco_dict.h"

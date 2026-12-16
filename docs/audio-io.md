@@ -32,9 +32,9 @@ libbt-vendor.so.1.0).
 
 ### As built
 
-- **HFP:** our own btmanagerd with `rossini-hfp.so` preloaded (`src/helpers/rossini_hfp.c`): on `init` it takes
+- **HFP:** our own btmanagerd with `cyberslate-hfp.so` preloaded (`src/daemons/cyberslate_hfp.c`): on `init` it takes
   `btif_hf_get_interface()` (Android 7 layout, 0x4c bytes) and runs the Audio Gateway as a phone with no call.
-  Commands in through `/var/tmp/rossini-hfp.cmd`, events out in `/var/tmp/rossini-hfp.log`. Started by
+  Commands in through `/tmp/cyberslate/hfp.cmd`, events out in `/tmp/cyberslate/hfp.log`. Started by
   `device/btstack.sh`. Service Level Connection in 0.6 s; call audio opens in 35–61 ms on a link the Kindle
   paged and ~1.2 s on one the headset made (below).
 - **Mic PCM:** `rossini_sco.ko` (`src/kmod/`, `tools/build-kmod.sh`): the BSP's `mtk-btcvsd.c` from Amazon's 5.19.6
@@ -83,7 +83,7 @@ libbt-vendor.so.1.0).
 - libbluetooth calls `BTA_AgRegister`, `bta_ag_at_parse` and `btsnd_hcic_setup_esco_conn` through its PLT, so the
   shim's own are found first: bit 9 added; `AT+BAC`, `AT+BCS`, `AT+BCC` renamed in the buffer to `+ZAC`, `+ZCS`,
   `+ZCC`, which the stack hands to `on_unknown`; the link's settings replaced once mSBC is agreed. Only when
-  `/var/tmp/rossini-hfp.wbs` exists as Hands-Free registers (`btstack.sh` makes it unless `wide=0`).
+  `/tmp/cyberslate/hfp.wbs` exists as Hands-Free registers (`btstack.sh` makes it unless `wide=0`).
 - The exchange: `+BCS: 2` out, the headset's `AT+BCS=2` back (waited for 2 s). Once a connection, at its first
   opening; again after the headset's `AT+BAC` or an mSBC link that failed. No answer, or a headset without codec 2:
   `+BCS: 1` and CVSD. An mSBC link that doesn't come up is opened once more as CVSD, and that headset stays on CVSD
@@ -117,7 +117,7 @@ libbt-vendor.so.1.0).
   control channel asks `btif_hf_is_call_idle()` before a start (one caller, through the PLT); the shim defines it:
   not idle from `a2dp-suspend` to `noaudio` / `endcall`. The start is refused "in call", as on a phone, and the
   music starts again by itself after. With an audiobook playing: 930 of 930 packets valid, 117 starts refused.
-- SCO left open leaves the headset in call mode, with no music. `rossini-mic` closes it on SIGTERM. After a SIGKILL,
+- SCO left open leaves the headset in call mode, with no music. `cyberslate-mic` closes it on SIGTERM. After a SIGKILL,
   or the headset's own `AT+BCC` with nobody listening, the shim's `sco_watch` closes it: `/proc/rossini_sco` not
   `open 1` on three looks 2 s apart (5.5 s).
 
@@ -208,22 +208,22 @@ None of these is in the shim: it wraps `btsnd_hcic_accept_conn` and `btsnd_hcic_
 - Amazon's stack and the headset exchange a "play position" notification every second while connected.
 - In the log: `button voice 1|0` (`AT+BVRA`), `button audio` (the headset's `AT+BCC`), `button answer|hangup|redial`,
   `vol speaker|mic N` (0–15), `battery N`, `volume N`.
-- `/var/tmp/rossini-hfp.state`, rewritten at each change: `addr`, `calls`, `battery`, `battery_charging`,
+- `/tmp/cyberslate/hfp.state`, rewritten at each change: `addr`, `calls`, `battery`, `battery_charging`,
   `call_volume`, `volume`, `kind` (the minor device class from bt_config.conf's `DevClass`), `anc`.
 
 ### Measuring on the Kindle
 
-- A quiet opening of call audio (nothing heard): `/mnt/us/rossini/bin/rossini-mic raw /var/tmp/x.raw 1 0 0`, then
-  the new lines of `/var/tmp/rossini-hfp.log`: `audio up in N ms` is the setup (`esco:` is written for mSBC only).
-- A start as the user hears it: `SCO_DEBUG=1 /mnt/us/rossini/bin/rossini-mic rec /var/tmp/m.wav 2`.
+- A quiet opening of call audio (nothing heard): `/mnt/us/cyberslate/bin/cyberslate-mic raw /var/tmp/x.raw 1 0 0`, then
+  the new lines of `/tmp/cyberslate/hfp.log`: `audio up in N ms` is the setup (`esco:` is written for mSBC only).
+- A start as the user hears it: `SCO_DEBUG=1 /mnt/us/cyberslate/bin/cyberslate-mic rec /var/tmp/m.wav 2`.
 - `/proc/rossini_sco` after a session: `irqs`, `rx N valid N xrun N`, `tx N silence N`, the last control word and
   pointers, `chip rx_overflow N tx_underflow N gap_us MIN..MAX` (healthy: no overflow past the first, gaps ~22500).
-- What connsys does, interrupt by interrupt: `rossini-mic raw OUT.raw SECONDS HZ SNAP` (kindle-hacking's
+- What connsys does, interrupt by interrupt: `cyberslate-mic raw OUT.raw SECONDS HZ SNAP` (kindle-hacking's
   `tools/hfp-lab.sh raw`). HZ: a steady tone to the headset, whose echo in the mic shows any slip between packets by
   its phase. SNAP (≤ 512): each interrupt's time, control word, pointers and 1 KiB of SRAM, read from
   `/proc/rossini_sco_snap`.
-- `SCO_MODE=call|vr` opens the audio as a phone call or as voice recognition (`rossini-mic`, by hand).
-- On the Mac: `tools/sco-decode.py` (a raw capture to sound), `tools/callaudio-test.py` (both coders, the bit order,
+- `SCO_MODE=call|vr` opens the audio as a phone call or as voice recognition (`cyberslate-mic`, by hand).
+- On the Mac: `tools/sco-decode.py` (a raw capture to sound), `tests/callaudio-test.py` (both coders, the bit order,
   concealment, on made-up sound and on captures). The captures, in kindle-hacking's `recon/bt-mic/`:
   `sco-nb-2026-11-28-1737.raw` (CVSD), `sco-2026-11-30-090509.raw` (mSBC), `sco-2026-11-30-085431.*` (the late
   interrupt, with its snap), `hci-2026-12-03.txt` (HCI lines of fast and slow links).

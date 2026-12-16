@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/calendar-test.py — Calendar (rossini/pyapps/calendar) by real touches on the Mac, against a local server that
+tests/calendar-test.py — Calendar (cyberslate/pyapps/calendar) by real touches on the Mac, against a local server that
 stands for the calendars' feeds
 and the Google script:
   1. it opens on the tab kept (data/view), its events read by rossini (app.ical)
@@ -14,13 +14,13 @@ and the Google script:
   7. Edit it (calendar:event:UID, Edit): only what changed is sent; Delete: two taps
   8. the tabs: To-do, and back; the control center's shortcuts by name (todo, day, today)
   9. `rossini sleep-sync --force`: both of its syncs with no screen
-Usage: python3 -I tests/calendar-test.py [BUILD_DIR/rossini-host]
+Usage: python3 -I tests/calendar-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import ROOT, Slate
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g))
@@ -73,7 +73,7 @@ shutil.copytree(f"{ROOT}/tools/shots-seed", SEED)
 C = f"{SEED}/calendar"
 with open(f"{C}/view", "w") as f: f.write("week\n")
 with open(f"{C}/add-event.json", "w") as f: json.dump({"calendar": "Home"}, f)
-ENV = {"ROSSINI_SECRETS": SEC, "KAPPS_FAKE_IP": "192.168.1.9"}
+ENV = {"CYBERSLATE_SECRETS": SEC, "CYBERSLATE_FAKE_IP": "192.168.1.9"}
 def plog(s):
     try: return open(f"{s.home}/logs/pyapp-calendar.txt", errors="replace").read()
     except OSError: return ""
@@ -198,13 +198,13 @@ got.clear()
 SEC = f"{TMP}/sec"
 os.makedirs(f"{SEC}/pyapps/calendar", mode=0o700)
 with open(f"{SEC}/pyapps/calendar/cal-c1.url", "w") as f: f.write(U + "/secret-a/home.ics\n")
-r = subprocess.run([f"{ROOT}/tools/shots-rossini.sh", "--env", f"{TMP}/w"], capture_output=True, text=True, env=dict(os.environ, BUILD_DIR=os.path.dirname(host)))
+r = subprocess.run([f"{ROOT}/tools/shots.sh", "--env", f"{TMP}/w"], capture_output=True, text=True, env=dict(os.environ, BUILD_DIR=os.path.dirname(host)))
 E = dict(os.environ, **dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l and not l.startswith("SEED_BOOK")))
-Hm = E["KAPPS_HOME"]
+Hm = E["CYBERSLATE_HOME"]
 os.makedirs(f"{Hm}/pyapps", exist_ok=True)
 with open(f"{Hm}/pyapps/calendar.caps", "w") as f: f.write("face=1\nsync=0\nbg=1\n")
-E.update(KAPPS_FAKE_IP="192.168.1.9", KAPPS_LOG=f"{Hm}/logs/sleep.txt", ROSSINI_SECRETS=SEC, KAPPS_DIR=__import__("drive").kapps_dir(ROOT))
-E.pop("KAPPS_PREVIEW", None)
+E.update(CYBERSLATE_FAKE_IP="192.168.1.9", CYBERSLATE_LOG=f"{Hm}/logs/sleep.txt", CYBERSLATE_SECRETS=SEC, CYBERSLATE_DIR=__import__("drive").cs_dir(ROOT))
+E.pop("CYBERSLATE_PREVIEW", None)
 subprocess.run([host, "sleep-sync", "--force"], env=E, capture_output=True, timeout=200)
 sl = open(f"{Hm}/logs/sleep.txt", errors="replace").read() if os.path.exists(f"{Hm}/logs/sleep.txt") else ""
 check("9 sleep-sync: the app's sync run with no screen, a feed fetched", "/secret-a/home.ics" in got and "Fetched event" in open(f"{Hm}/calendar/feeds/c1.ics").read(), (got, sl[-400:]))

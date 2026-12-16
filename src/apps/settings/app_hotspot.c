@@ -32,7 +32,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define CTRL "/var/run/wpa_supplicant/wlan0"
 #define SPIN_S 24.0   /* seconds a turn */
@@ -299,7 +299,7 @@ static void go(void) {
 	ns = 0, t0 = now_ms(), scan_sent = 0, last_count = -1, st = S_COUNT, scans_ok = scans_busy = 0;
 	for (int i = 0; i < nb; i++) bss[i].tsf[0] = 0;
 	char p[300];
-	snprintf(p, sizeof(p), "%s/logs/hotspot.tsv", kapps_home);
+	snprintf(p, sizeof(p), "%s/logs/hotspot.tsv", cs_home);
 	if (!lg) lg = fopen(p, "a");
 	if (lg) {
 		char f[64];

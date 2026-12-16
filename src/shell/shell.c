@@ -10,7 +10,7 @@
  *   powerkey — HAL powerButtonPressed while preventScreenSaver is held (`CS powerkey 1`)
  *   hwkbd    — Bluetooth keyboard / page-turn keys (`kbd`, `type`, `key`)
  *
- * Env: KAPPS_DIR (default /mnt/us/rossini), KAPPS_HOME, ROSSINI_LIBRARY, ROSSINI_DM.
+ * Env: CYBERSLATE_DIR (default /mnt/us/cyberslate), CYBERSLATE_HOME, CYBERSLATE_LIBRARY, CYBERSLATE_DM.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -40,7 +40,7 @@
 #include "dict.h"
 #include "player_ui.h"
 #include "reader/reader.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "shell.h"
 #include "editor.h"
 #include "keyboard.h"
@@ -56,7 +56,7 @@ int needs_net(const char *app) {   /* (shell.h) */
 	return a && a->net;
 }
 /* a QR code of TEXT in a BOX square at (CX, Y) (Add audiobooks' address; as White Noise's My code) */
-void qr_draw(const char *text, double cx, double y, double box) {   /* (rossini.h) */
+void qr_draw(const char *text, double cx, double y, double box) {   /* (cyberslate.h) */
 	uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(10)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
 	if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_MEDIUM, 1, 10, qrcodegen_Mask_AUTO, true)) return;
 	int n = qrcodegen_getSize(qr), m = px(box) / (n + 8);   /* (whole device pixels per module, a 4-module margin) */
@@ -70,18 +70,18 @@ static void on_wifi_changed(void) {
 	rapps_online();
 	ed_mic_show();
 	/* While asleep, `rossini sleep-sync` turns Wi-Fi on and runs app syncs in sequence; skip duplicate online syncs here. */
-	if (rossini_awake()) pyapp_online();
+	if (cyberslate_awake()) pyapp_online();
 }
 char self_exe[512];   /* for the chat's `rossini bookchat-turn` */
 extern uint32_t xwin;
-extern int x_direct;   /* xfbink.c: we draw on the framebuffer ourselves (ROSSINI_DRAW=direct) */
-extern double rossini_t0;
+extern int x_direct;   /* xfbink.c: we draw on the framebuffer ourselves (CYBERSLATE_DRAW=direct) */
+extern double cyberslate_t0;
 void x_rename(void);
 void rb_x_damage_all(void);
 void rb_x_events(void);   /* xfbink.c: winmgr's wake triggers met (its flash now, not after 5 s) */
 int x_show(void);
 int rb_panel_inverted(void);   /* (xfbink.c: Amazon's dark mode inverts the panel now) */
-static int from_library;   /* ROSSINI_LIBRARY: started from a Library item, before the Library is back in front */
+static int from_library;   /* CYBERSLATE_LIBRARY: started from a Library item, before the Library is back in front */
 
 /* Toolkit hooks */
 /* Run CMD as we return to Amazon's UI (e.g. Books' Read in Kindle): Amazon's UI stays running underneath our window,
@@ -120,7 +120,7 @@ static int wk_suspended;       /* powerd's suspend countdown came in this sleep 
 static double wk_repaint;      /* ms from the wake line to our repaint */
 static char wk_seen[240];      /* the differences found, "" none */
 static void wake_record(double t) {
-	const char *h = getenv("KAPPS_HOME");
+	const char *h = getenv("CYBERSLATE_HOME");
 	char p[300], when[32], name[32], from[32], line[600], cmd[700];
 	struct tm lt, ut;
 	time_t from_t = wk_wall - 5;
@@ -149,7 +149,7 @@ static void wake_check(void) {
 	double t = (now_ms() - wk_t0) / 1000;
 	wk_step++;
 	if (n) {
-		const char *h = getenv("KAPPS_HOME");
+		const char *h = getenv("CYBERSLATE_HOME");
 		if (!wk_seen[0]) {
 			char a[300], b[300];
 			snprintf(a, sizeof(a), "%s/logs/wake-seen.gray", h), snprintf(b, sizeof(b), "%s/logs/wake-ours.gray", h);
@@ -200,7 +200,7 @@ static void hold_release(const char *why) {
 	rb_hold_refresh = 0;
 	if (rb_held) logm("awake (%s): %d refresh%s held back while asleep", why, rb_held, rb_held == 1 ? "" : "es");
 }
-int rossini_awake(void) { return !slept; }
+int cyberslate_awake(void) { return !slept; }
 /* Recovery for a missed `power 0`: after suspend, our lipc listener occasionally misses outOfScreenSaver even though
  * powerd emitted it. Without `power 0`, powermenu.c stays asleep (leaving the power button with powerd), the lock's
  * 10 s timeout never starts, and the radios aren't restored. When X Expose arrives while power0_owed is set, poll
@@ -237,7 +237,7 @@ void ui_wake_hook(void) {
 	}
 	slept = 0;
 }
-/* the app in front, for the battery's log (battlog.c reads /tmp/rossini-front): the one opened last, or Apps while
+/* the app in front, for the battery's log (battlog.c reads /tmp/cyberslate/front): the one opened last, or Apps while
  * Apps (or its Settings/Experiments folder) is on top; an overlay (a card, a menu) doesn't change it */
 static char front_app[32];
 static void front_check(void) {
@@ -247,10 +247,10 @@ static void front_check(void) {
 	const char *a = prog_is_apps(t) ? "apps" : front_app;
 	if (strcmp(a, shown)) snprintf(shown, sizeof(shown), "%s", a), front_set(a);
 	static Screen *named;   /* the top screen's name too, for a deploy to come back to it */
-	if (t != named) named = t, write_file("/tmp/rossini-screen", t->name ? t->name : "");
+	if (t != named) named = t, write_file("/tmp/cyberslate/screen", t->name ? t->name : "");
 }
-void rossini_front(const char *app) { snprintf(front_app, sizeof(front_app), "%s", app); }
-const char *rossini_front_now(void) {   /* (rossini.h) */
+void cyberslate_front(const char *app) { snprintf(front_app, sizeof(front_app), "%s", app); }
+const char *cyberslate_front_now(void) {   /* (cyberslate.h) */
 	Screen *t = top();
 	return t && prog_is_apps(t) ? "apps" : front_app;
 }
@@ -258,7 +258,7 @@ const char *rossini_front_now(void) {   /* (rossini.h) */
 #define RADIO_OFF_MS 100000.0
 static int radio_wifi = -1, radio_bt = -1, radio_cut;   /* radio_cut: 1 Wi-Fi, 2 Bluetooth (bits) */
 static double radio_off_at;   /* when the radios go off if still asleep; 0: nothing due */
-/* What a sleep cuts: Wi-Fi if it was on, and Bluetooth if it was on and ours (rossini-btd: a radio left on draws
+/* What a sleep cuts: Wi-Fi if it was on, and Bluetooth if it was on and ours (cyberslate-btd: a radio left on draws
  * through the whole suspend). Amazon's Bluetooth goes off only with Wi-Fi (its airplane mode takes both). */
 static int radio_cuts_bt(void) { return radio_bt > 0 && (radio_wifi == 1 || btd_active()); }
 static void radios_off(const char *why) {
@@ -282,9 +282,9 @@ static void radios_off(const char *why) {
 static void radio_tick(void) {   /* (ui_tick_hook) the 100 s, if the countdown hasn't come first */
 	if (radio_off_at && now_ms() >= radio_off_at) radios_off("100 s asleep");
 }
-#define WOKE_MARK "/tmp/rossini-woke"   /* the last power 0 (seconds, CLOCK_MONOTONIC): the input process reads it */
+#define WOKE_MARK "/tmp/cyberslate/woke"   /* the last power 0 (seconds, CLOCK_MONOTONIC): the input process reads it */
 #define LATE_SS_S 6                     /* covered this soon after a wake: Amazon's sleep screen's window, late */
-int x_vis = -1;   /* (rossini.h) our window's last VisibilityNotify: -1 none yet (the Mac: always) */
+int x_vis = -1;   /* (cyberslate.h) our window's last VisibilityNotify: -1 none yet (the Mac: always) */
 int x_covered(void) { return x_vis == 2; }
 int x_obscured(void) { return x_vis == 1 || x_vis == 2; }
 static int pk_ceded;   /* powerkey_cede (below): the button powerd's till the next wake, whoever wants it */
@@ -676,7 +676,7 @@ static void power_main_sock(int sfd) {
 }
 static void power_main(void) {
 	child_setup();
-	if (powerd_active()) {   /* (rossini-powerd's socket is there: its events or none, never Amazon's) */
+	if (powerd_active()) {   /* (cyberslate-powerd's socket is there: its events or none, never Amazon's) */
 		int sfd = powerd_subscribe_fd();
 		if (sfd >= 0) power_main_sock(sfd);
 		sleep(1);   /* (it is being started again: the loop starts this watcher again and it asks once more) */
@@ -935,7 +935,7 @@ static void extra_main(void) {
  * powerButtonPressed still arrives. This helper writes `CS powerkey 1` for a tap. A hold triggers Amazon's restart
  * menu (~4 s late), distinguished via the key input device. PK_MARK (our pid) tells sshd.sh's button watcher to
  * leave taps to us and its stop to leave the hold. Started on first take; if we exit holding it, it releases the hold. */
-#define PK_MARK "/var/run/rossini-powerkey"
+#define PK_MARK "/var/run/cyberslate/powerkey"
 #define PK_TAP_MS 1500
 /* Power-button debouncing and HAL stall recovery:
  * - The HAL can emit repeated powerButtonPressed events (~0.15 s apart) for a single physical press, so each tap
@@ -1161,7 +1161,7 @@ void powerkey_take(int on) {   /* (shell.h) */
 	pk_held = on;
 	if (powerd_active()) {
 		powerd_cmd(on ? "hold powerkey" : "unhold powerkey", NULL, 0);
-		logm("power button: %s (rossini-powerd)", on ? "ours (prog_powerkey has its taps)" : "powerd's again");
+		logm("power button: %s (cyberslate-powerd)", on ? "ours (prog_powerkey has its taps)" : "powerd's again");
 		return;
 	}
 	if (on) {
@@ -1239,7 +1239,7 @@ static pid_t start(void (*fn)(void)) {
 void ui_tick_hook(void) {
 	static int ticks;
 	if (live) live->beat++;   /* (hang_watch: the loop turns) */
-	int up = rossini_awake();   /* (asleep under the sleep screen: nothing of the header's is read or probed) */
+	int up = cyberslate_awake();   /* (asleep under the sleep screen: nothing of the header's is read or probed) */
 	if (up) {
 		static unsigned hb_seq;
 		startup_heartbeat(live ? live->beat : ++hb_seq);
@@ -1273,7 +1273,7 @@ void ui_tick_hook(void) {
 	if (power_pid > 0 && (waitpid(power_pid, NULL, WNOHANG) == power_pid || kill(power_pid, 0) != 0)) {
 		logm("power watcher gone: restarting it");
 		power_pid = start(power_main);
-		powerkey_rehold();   /* (its end is rossini-powerd's: one started again holds nothing for us) */
+		powerkey_rehold();   /* (its end is cyberslate-powerd's: one started again holds nothing for us) */
 	}
 	if (radio_pid > 0 && kill(radio_pid, 0) != 0) {
 		logm("radio watcher gone: restarting it");
@@ -1302,7 +1302,7 @@ void ui_tick_hook(void) {
 }
 
 /* from a Library item: the jailbreak's launcher is in front while we load; show the window once appmgrd has the
- * Library (KPPMainApp) in front again (≤ 4 s) + ROSSINI_SETTLE_MS, or the Library's raise lands over us */
+ * Library (KPPMainApp) in front again (≤ 4 s) + CYBERSLATE_SETTLE_MS, or the Library's raise lands over us */
 static void wait_for_library(void) {
 	double t = now_ms();
 	char app[128] = "";
@@ -1311,7 +1311,7 @@ static void wait_for_library(void) {
 		if (!strncmp(app, "com.lab126.KPPMainApp", 21)) break;
 		usleep(80000);
 	}
-	int settle = atoi(env_or("ROSSINI_SETTLE_MS", "0"));   /* (0: the Library is raised before activeApp reports it) */
+	int settle = atoi(env_or("CYBERSLATE_SETTLE_MS", "0"));   /* (0: the Library is raised before activeApp reports it) */
 	logm("library: %s after %.0f ms, then %d ms", strncmp(app, "com.lab126.KPPMainApp", 21) ? "not in front" : "in front",
 	     now_ms() - t, settle);
 	if (settle > 0) usleep((useconds_t)settle * 1000);
@@ -1348,7 +1348,7 @@ void defenv(const char *k, const char *v) {   /* (shell.h) */
 }
 
 /* `rossini sleepscreen [MODE] [--force]`: the sleep screen drawn once on the panel, with one flashing GC16, no window
- * and no input (ROSSINI_NOWINDOW, KAPPS_NO_INPUT): MODE today, blockclock or photo (default: Screensaver's choice; book
+ * and no input (CYBERSLATE_NOWINDOW, CYBERSLATE_NO_INPUT): MODE today, blockclock or photo (default: Screensaver's choice; book
  * draws nothing). --png FILE: drawn into the fb only, saved there, the fb put back, nothing refreshed (any state). Only while powerd says the Kindle is asleep (checked again just before the refresh: a wake meanwhile
  * leaves Amazon's UI alone), unless --force (tests). Exit 0 drawn, 1 failed, 3 awake, 4 nothing to draw. */
 int sleep_state_ok(void) {   /* (shell.h) */
@@ -1365,13 +1365,13 @@ static int sleepscreen_render(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--save")) save = 1;
 		else if (!strcmp(argv[i], "--png") && i + 1 < argc) png = argv[++i], force = 1;
 		else mode = argv[i];
-	defenv("KAPPS_DIR", prog_dir);
-	defenv("KAPPS_HOME", getenv("KAPPS_DIR"));
+	defenv("CYBERSLATE_DIR", prog_dir);
+	defenv("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR"));
 	char p[600];
-	snprintf(p, sizeof(p), "%s/logs/sleep.txt", getenv("KAPPS_HOME"));
-	defenv("KAPPS_LOG", p);
-	setenv("KAPPS_NO_INPUT", "1", 1), setenv("ROSSINI_NOWINDOW", "1", 1);
-	kapps_home = getenv("KAPPS_HOME");
+	snprintf(p, sizeof(p), "%s/logs/sleep.txt", getenv("CYBERSLATE_HOME"));
+	defenv("CYBERSLATE_LOG", p);
+	setenv("CYBERSLATE_NO_INPUT", "1", 1), setenv("CYBERSLATE_NOWINDOW", "1", 1);
+	cs_home = getenv("CYBERSLATE_HOME");
 	if (!force && !sleep_state_ok()) { logm("sleepscreen: awake: not drawn"); return 3; }
 	ink_wait_estimated = 1;   /* (as the apps: a marker wait on HWTCON stalls 5 s) */
 	if (ui_init() < 0) return 1;   /* (first: a Python app's face measures its text with the toolkit's fonts) */
@@ -1475,29 +1475,29 @@ static void setup_hooks(const Start *st, int shot) {
 }
 /* `rossini shot APP OUT.png [WAIT_MS]`: APP's first screen (start_parse: any app or deep link) drawn once
  * into the framebuffer and saved, with no window, no input and no refresh; the fb is put back, so on the Kindle the
- * panel never shows it. On the Mac (tools/build-rossini.sh --host, tools/shots-rossini.sh) this is how every screen is
+ * panel never shows it. On the Mac (tools/build.sh --host, tools/shots.sh) this is how every screen is
  * looked at and compared before and after a change. WAIT_MS (3000): how long its background jobs get to finish. */
 int (*prog_goto)(const char *name);
 static int shot_main(int argc, char **argv) {
 	Start st;
 	char names[256];
 	snprintf(names, sizeof(names), "%s", argc > 2 ? argv[2] : "");
-	char *more = strchr(names, '+');   /* APP+NAME+NAME: prog_inner_screen's, pushed in turn (with the KAPPS_…
-		settings of tools/shots-rossini.sh's header: a book open in the Reader, a player's cards, …) */
+	char *more = strchr(names, '+');   /* APP+NAME+NAME: prog_inner_screen's, pushed in turn (with the CYBERSLATE_…
+		settings of tools/shots.sh's header: a book open in the Reader, a player's cards, …) */
 	if (more) *more++ = 0;
 	if (argc < 4 || !prog_start_parse(names, &st)) {
 		fprintf(stderr, "usage: %s shot APP[+SCREEN…] OUT.png [WAIT_MS]   (APP: as `%s APP`, or a deep link)\n", prog_exe, prog_exe);
 		return 2;
 	}
 	main_pid = getpid();
-	defenv("KAPPS_DIR", prog_dir);
-	defenv("KAPPS_HOME", getenv("KAPPS_DIR"));
+	defenv("CYBERSLATE_DIR", prog_dir);
+	defenv("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR"));
 	char p[600];
-	snprintf(p, sizeof(p), "%s/logs/shot.txt", getenv("KAPPS_HOME"));
-	defenv("KAPPS_LOG", p);
-	defenv("KAPPS_UI_MODE", "pause");
-	setenv("KAPPS_NO_INPUT", "1", 1), setenv("ROSSINI_NOWINDOW", "1", 1);
-	setenv("KAPPS_SHOT", "1", 1);   /* (the chit's Pay, Load and Receive show previews then: a shot moves no money) */
+	snprintf(p, sizeof(p), "%s/logs/shot.txt", getenv("CYBERSLATE_HOME"));
+	defenv("CYBERSLATE_LOG", p);
+	defenv("CYBERSLATE_UI_MODE", "pause");
+	setenv("CYBERSLATE_NO_INPUT", "1", 1), setenv("CYBERSLATE_NOWINDOW", "1", 1);
+	setenv("CYBERSLATE_SHOT", "1", 1);   /* (the chit's Pay, Load and Receive show previews then: a shot moves no money) */
 	snprintf(front_app, sizeof(front_app), "%s", st.app);
 	ink_wait_estimated = 1;
 	if (ui_init() < 0) return 1;
@@ -1512,7 +1512,7 @@ static int shot_main(int argc, char **argv) {
 	for (char *n = more ? strtok_r(more, "+", &save) : NULL; n; n = strtok_r(NULL, "+", &save)) {
 		Screen *in = prog_inner_screen(n);
 		if (!in && prog_goto && prog_goto(n)) { ui_run_jobs(wait); continue; }
-		if (!in) { fprintf(stderr, "rossini shot: no screen '%s'\n", n); ui_close(); return 2; }
+		if (!in) { fprintf(stderr, "cyberslate shot: no screen '%s'\n", n); ui_close(); return 2; }
 		push(in);
 		ui_run_jobs(wait);
 	}
@@ -1541,13 +1541,13 @@ static int splash_main(int argc, char **argv) {
 			if (nlines < 32) lines[nlines++] = argv[++i];
 		} else if (!sub) sub = argv[i];
 	}
-	defenv("KAPPS_DIR", prog_dir);
-	defenv("KAPPS_HOME", getenv("KAPPS_DIR"));
+	defenv("CYBERSLATE_DIR", prog_dir);
+	defenv("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR"));
 	char p[600];
-	snprintf(p, sizeof(p), "%s/logs/splash.txt", getenv("KAPPS_HOME"));
-	defenv("KAPPS_LOG", p);
-	setenv("KAPPS_NO_INPUT", "1", 1), setenv("ROSSINI_NOWINDOW", "1", 1);
-	kapps_home = getenv("KAPPS_HOME");
+	snprintf(p, sizeof(p), "%s/logs/splash.txt", getenv("CYBERSLATE_HOME"));
+	defenv("CYBERSLATE_LOG", p);
+	setenv("CYBERSLATE_NO_INPUT", "1", 1), setenv("CYBERSLATE_NOWINDOW", "1", 1);
+	cs_home = getenv("CYBERSLATE_HOME");
 	ink_wait_estimated = 1;
 	if (ui_init() < 0) return 1;
 	int rc = startup_splash_run(sub, fifo_path, timeout_s, lines, nlines, png);
@@ -1556,24 +1556,25 @@ static int splash_main(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
-	rossini_t0 = now_ms();
+	cyberslate_t0 = now_ms();
+	ensure_runtime_dirs();
 	prog_init();   /* (the program's settings of the shared files: every process, the watcher's too) */
 	const char *app = argc > 1 ? argv[1] : "";
-	defenv("KAPPS_DIR", prog_dir);   /* (the program's folder, /mnt/us/rossini or /mnt/us/chit: every default below follows it) */
+	defenv("CYBERSLATE_DIR", prog_dir);   /* (the program's folder, /mnt/us/cyberslate or /mnt/us/chit: every default below follows it) */
 	if (!strchr(argv[0], '/') || !realpath(argv[0], self_exe))
-		snprintf(self_exe, sizeof(self_exe), "%s/bin/%s", getenv("KAPPS_DIR"), prog_exe);
+		snprintf(self_exe, sizeof(self_exe), "%s/bin/%s", getenv("CYBERSLATE_DIR"), prog_exe);
 	if (!strcmp(app, "pin") || !strcmp(app, "unpin")) return pin_main(argc, argv, !strcmp(app, "pin"));
 	if (!strcmp(app, "watch")) {   /* (no window: the gesture watcher, watch.c, and the sleep screen's, sleepscreen.c) */
-		kapps_dir = env_or("KAPPS_DIR", prog_dir);
-		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		char lp[600];
-		snprintf(lp, sizeof(lp), "%s/logs", kapps_home);
+		snprintf(lp, sizeof(lp), "%s/logs", cs_home);
 		mkdir(lp, 0755);
 		setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
 		tzset();
 		if (!(argc > 2 && !strcmp(argv[2], "--dry"))) sleepd_start(self_exe);
-		snprintf(lp, sizeof(lp), "%s/logs/watch.txt", kapps_home);
-		defenv("KAPPS_LOG", lp);
+		snprintf(lp, sizeof(lp), "%s/logs/watch.txt", cs_home);
+		defenv("CYBERSLATE_LOG", lp);
 		uhid_allow();   /* (at boot: the Bluetooth keyboard's input device) */
 		if (!(argc > 2 && !strcmp(argv[2], "--dry"))) battlog_start();   /* (the battery's log: a child, logs/battery.tsv) */
 		return watch_main(argc, argv);
@@ -1604,46 +1605,46 @@ int main(int argc, char **argv) {
 	main_pid = getpid();
 	live = mmap(NULL, sizeof(*live), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 	if (live == MAP_FAILED) live = NULL;
-	defenv("KAPPS_DIR", prog_dir);
-	defenv("KAPPS_HOME", getenv("KAPPS_DIR"));
+	defenv("CYBERSLATE_DIR", prog_dir);
+	defenv("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR"));
 	char p[600], name[200];
-	snprintf(p, sizeof(p), "%s/logs", getenv("KAPPS_HOME"));
+	snprintf(p, sizeof(p), "%s/logs", getenv("CYBERSLATE_HOME"));
 	mkdir(p, 0755);
-	snprintf(p, sizeof(p), "%s/logs/%s.txt", getenv("KAPPS_HOME"), app);
-	defenv("KAPPS_LOG", p);
-	defenv("KAPPS_UI_MODE", "pause");   /* (the toolkit's sleep holds stay off: powerd decides) */
-	const char *dm = getenv("ROSSINI_DM");
+	snprintf(p, sizeof(p), "%s/logs/%s.txt", getenv("CYBERSLATE_HOME"), app);
+	defenv("CYBERSLATE_LOG", p);
+	defenv("CYBERSLATE_UI_MODE", "pause");   /* (the toolkit's sleep holds stay off: powerd decides) */
+	const char *dm = getenv("CYBERSLATE_DM");
 	snprintf(name, sizeof(name), "L:A_N:application_PC:N_ID:com.kindlehacking.%s_O:U%s%s", app, dm && *dm ? "_DM:" : "",
 		 dm && *dm ? dm : "");
-	setenv("ROSSINI_WINDOW", name, 1);
-	int use_evdev = !strcmp(env_or("ROSSINI_EVDEV", "0"), "1");
-	if (use_evdev) setenv("ROSSINI_NOWINDOW", "1", 1);
+	setenv("CYBERSLATE_WINDOW", name, 1);
+	int use_evdev = !strcmp(env_or("CYBERSLATE_EVDEV", "0"), "1");
+	if (use_evdev) setenv("CYBERSLATE_NOWINDOW", "1", 1);
 #ifdef __linux__
 	int children = 1;
 	int evdev_child = use_evdev;
-#else   /* the Mac (rossini-host APP): no window and none of the children below unless ROSSINI_EVDEV=1
-	   drives the evdev reader from ROSSINI_TOUCH; otherwise touches come from KAPPS_INPUT if set */
+#else   /* the Mac (cyberslate-host APP): no window and none of the children below unless CYBERSLATE_EVDEV=1
+	   drives the evdev reader from CYBERSLATE_TOUCH; otherwise touches come from CYBERSLATE_INPUT if set */
 	int children = 0;
-	int evdev_child = use_evdev && !getenv("KAPPS_INPUT");
-	setenv("ROSSINI_NOWINDOW", "1", 1);
-	if (!getenv("KAPPS_INPUT") && !evdev_child) setenv("KAPPS_NO_INPUT", "1", 1);
+	int evdev_child = use_evdev && !getenv("CYBERSLATE_INPUT");
+	setenv("CYBERSLATE_NOWINDOW", "1", 1);
+	if (!getenv("CYBERSLATE_INPUT") && !evdev_child) setenv("CYBERSLATE_NO_INPUT", "1", 1);
 #endif
 	if (children || evdev_child) {
-		snprintf(fifo, sizeof(fifo), "/tmp/rossini-input.%d", (int)main_pid);
+		snprintf(fifo, sizeof(fifo), "/tmp/cyberslate/input.%d", (int)main_pid);
 		unlink(fifo);
 		if (mkfifo(fifo, 0600) != 0) { perror("mkfifo"); return 1; }
-		setenv("KAPPS_INPUT", fifo, 1);
+		setenv("CYBERSLATE_INPUT", fifo, 1);
 	}
 
-	from_library = !strcmp(env_or("ROSSINI_LIBRARY", "0"), "1");
+	from_library = !strcmp(env_or("CYBERSLATE_LIBRARY", "0"), "1");
 	snprintf(front_app, sizeof(front_app), "%s", app);
 	if (ui_init() < 0) { if (fifo[0]) unlink(fifo); return 1; }
-	startup_stay = startup_on();   /* (Start up: Apps stays through sleep; must run after ui_init sets kapps_home,
+	startup_stay = startup_on();   /* (Start up: Apps stays through sleep; must run after ui_init sets cs_home,
 					* otherwise startup.conf isn't found and Apps closes at sleep) */
-	logm("%s start (pid %d, uptime %.2f s; ui in %.0f ms)%s", app, (int)main_pid, uptime_s(), now_ms() - rossini_t0,
+	logm("%s start (pid %d, uptime %.2f s; ui in %.0f ms)%s", app, (int)main_pid, uptime_s(), now_ms() - cyberslate_t0,
 	     from_library ? ", from the Library" : "");
 	startup_entered();   /* (one of ours is up: our side, until it closes on purpose) */
-	secrets_move_all();  /* (cfg.h: keys off the USB storage, /var/local/rossini) */
+	secrets_move_all();  /* (cfg.h: keys off the USB storage, /var/local/cyberslate) */
 	if (children || (evdev_child && powerd_active())) power_pid = start(power_main);
 	if (children || (evdev_child && netd_active())) radio_pid = start(radio_main), wifi_events = 1, bt_events = children;   /* (the radios' changes, told: no polling) */
 	uhid_allow();
@@ -1659,11 +1660,11 @@ int main(int argc, char **argv) {
 	ui_on_frame = startup_note_frame;
 	ui_on_input = startup_note_input;
 	prog_start_push(&st);
-	if (getenv("ROSSINI_LOCK")) {   /* (startup.c: a wake found our app gone; not passed on to our children) */
-		unsetenv("ROSSINI_LOCK");
+	if (getenv("CYBERSLATE_LOCK")) {   /* (startup.c: a wake found our app gone; not passed on to our children) */
+		unsetenv("CYBERSLATE_LOCK");
 		if (lock_wanted()) push(&lock_screen), lock_woke(), logm("lock: started locked (a wake)");
 	}
-	logm("loaded %.0f ms after start", now_ms() - rossini_t0);
+	logm("loaded %.0f ms after start", now_ms() - cyberslate_t0);
 	if (from_library) wait_for_library();
 	if (!use_evdev) x_show();   /* (then the input process: X's Expose for the showing isn't a `wake`) */
 	if (evdev_child) input_pid = start(evdev_child_main);

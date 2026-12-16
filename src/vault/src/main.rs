@@ -1,9 +1,9 @@
-//! rossini-vault — isolated Cashu ecash & Seeds vault daemon for CyberSlate.
+//! cyberslate-vault — isolated Cashu ecash & Seeds vault daemon for CyberSlate.
 //!
 //! Usage:
-//!   rossini-vault --dir /var/local/cashu [--work /tmp/vault]
-//!   rossini-vault --mock [--locked]
-//!   rossini-vault --bench-kdf
+//!   cyberslate-vault --dir /var/local/cashu [--work /tmp/vault]
+//!   cyberslate-vault --mock [--locked]
+//!   cyberslate-vault --bench-kdf
 
 mod crypto;
 mod harden;
@@ -50,7 +50,7 @@ async fn main() -> Result<()> {
 
     let args: Vec<String> = std::env::args().collect();
     let mut data_dir = PathBuf::from("/var/local/cashu");
-    let mut work_dir = PathBuf::from(format!("/tmp/rossini-vault-{}", std::process::id()));
+    let mut work_dir = PathBuf::from(format!("/tmp/cyberslate/vault-{}", std::process::id()));
     let mut mock_mode = false;
     let mut mock_locked = false;
     let mut bench = false;
@@ -74,11 +74,11 @@ async fn main() -> Result<()> {
             "--locked" => mock_locked = true,
             "--bench-kdf" => bench = true,
             "-h" | "--help" => {
-                eprintln!("usage: rossini-vault --dir PATH [--work PATH] | --mock [--locked] | --bench-kdf");
+                eprintln!("usage: cyberslate-vault --dir PATH [--work PATH] | --mock [--locked] | --bench-kdf");
                 return Ok(());
             }
             other => {
-                eprintln!("rossini-vault: unknown flag '{other}'");
+                eprintln!("cyberslate-vault: unknown flag '{other}'");
                 std::process::exit(2);
             }
         }

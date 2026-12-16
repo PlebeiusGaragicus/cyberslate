@@ -15,7 +15,7 @@
 #include "helper.h"
 #include "json.h"
 #include "llm_core.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 const char *call_cmd, *talk_cmd;
 #ifdef __linux__
@@ -36,7 +36,7 @@ static CallLine cb;
 static CallDictLine dict_cb;
 static void *cb_ctx;
 static char owner[48];
-static int on, duplex;   /* a call is on; … with one of the Studio's voices (rossini-duplex) */
+static int on, duplex;   /* a call is on; … with one of the Studio's voices (cyberslate-duplex) */
 static double ending_at;   /* (now_ms() when `end` was sent; 0: not ending) */
 
 int call_busy(void) { return on; }
@@ -194,7 +194,7 @@ void call_end(void) {
 	if (!ending_at) ending_at = now_ms();
 	if (cb) cb("ending", "", cb_ctx);
 }
-/* (rossini.h; prog_tick, once a second) force-stop a helper that has not exited 6 s after `end` (SIGTERM, then
+/* (cyberslate.h; prog_tick, once a second) force-stop a helper that has not exited 6 s after `end` (SIGTERM, then
  * SIGKILL) and finish the call, so a wedged helper thread cannot leave Voice mode stuck at "Ending…" blocking calls */
 void call_tick(void) {
 	if (!on || !ending_at || now_ms() - ending_at < 6000) return;

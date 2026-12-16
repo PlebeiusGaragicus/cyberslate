@@ -37,7 +37,7 @@
 #include "apps.h"
 #include "cfg.h"
 #include "icons.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 #define MAXN 32
 typedef struct { char name[72], km[32]; int netid, inrange, sig, secured; } Net;
@@ -264,11 +264,11 @@ static void create(const char *name, const char *psk) {
 			snprintf(joining, sizeof(joining), "%s", name);
 			joining_at = now_ms(), working_until = now_ms() + 30000, join_ip = 0;
 			wifi_note_joining(1);
-			logm("wifi: added & joining %s via rossini-netd (%s)", name, psk && *psk ? "a password" : "open");
+			logm("wifi: added & joining %s via cyberslate-netd (%s)", name, psk && *psk ? "a password" : "open");
 		} else {
 			unlink(p);
 			snprintf(note, sizeof(note), "%s wasn't saved: check its password", name), note_at = now_ms();
-			logm("wifi: rossini-netd refused %s (%s)", name, rep);
+			logm("wifi: cyberslate-netd refused %s (%s)", name, rep);
 		}
 		return;
 	}
@@ -452,7 +452,7 @@ static void radio_tap(void) {
 	} else {
 		if (held_say()) return;
 		if (wifi_user_switch) wifi_user_switch(1);
-		if (netd_active()) logm("wifi: on (rossini-netd)"), netd_cmd("on", NULL, 0);
+		if (netd_active()) logm("wifi: on (cyberslate-netd)"), netd_cmd("on", NULL, 0);
 		else logm("wifi: wirelessEnable 1"), lipc_set_bg("com.lab126.cmd", "wirelessEnable", "1");
 	}
 	radio = !radio, joining[0] = 0, working_until = now_ms() + 15000;
@@ -586,8 +586,8 @@ static void net_event(const Ev *e) {
 	redraw(RD_FAST);
 }
 static void net_enter(void) {
-	const char *e = getenv("KAPPS_WIFINET");   /* (shots: a saved network's page, by its netid) */
-	if (getenv("KAPPS_PREVIEW") && e)
+	const char *e = getenv("CYBERSLATE_WIFINET");   /* (shots: a saved network's page, by its netid) */
+	if (getenv("CYBERSLATE_PREVIEW") && e)
 		for (int i = 0; i < nsaved; i++)
 			if (saved[i].netid == atoi(e)) snprintf(page_net, sizeof(page_net), "%s", saved[i].name);
 }

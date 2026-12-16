@@ -5,18 +5,18 @@ tested on the Mac by real taps:
   1. In Agent Voice mode (Push to talk on), holding the glyph and tapping Send shows "Thinking…" (and any running
      tool chip) in the chat transcript itself and dims the Send button.
   2. Opening Power › Screenshot › Ticket while the Agent call is still thinking, then tapping the keyboard microphone
-     key, borrows the active call's SCO link (`dictate` / `dictate_stop` / `dictate_cancel` to rossini-call) instead
-     of spawning a competing rossini-mic: logs `dictate: listening`, animates the dictation glyph in A2, transcribes
+     key, borrows the active call's SCO link (`dictate` / `dictate_stop` / `dictate_cancel` to cyberslate-call) instead
+     of spawning a competing cyberslate-mic: logs `dictate: listening`, animates the dictation glyph in A2, transcribes
      the WAV into the ticket editor on Done, and cancels cleanly on Cancel.
   3. Closing the ticket returns to the still-live Agent call with its mic glyph responsive, and ‹ End closes cleanly.
-Usage: python3 -I tests/dictate-call-test.py [BUILD_DIR/rossini-host] [SHOTS_DIR]
+Usage: python3 -I tests/dictate-call-test.py [BUILD_DIR/cyberslate-host] [SHOTS_DIR]
 """
 import http.server, os, shutil, sys, tempfile, threading, time
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
@@ -41,7 +41,7 @@ seed, kd, sec = f"{tmp}/seed", f"{tmp}/kd", f"{tmp}/sec"
 shutil.copytree(f"{root}/tools/shots-seed", seed)
 os.makedirs(f"{kd}/bin", exist_ok=True)
 os.makedirs(sec, exist_ok=True)
-drive.make_kapps_dir(kd, root, skip=("bin",))
+drive.make_cs_dir(kd, root, skip=("bin",))
 
 # VOICE_URL points at Mac discard port so nothing reaches real api.abvstudio.net
 voice_env = (
@@ -56,14 +56,14 @@ open(f"{seed}/config/butler.conf", "w").write("ptt=1\n")
 call_log = f"{tmp}/call.log"
 mic_log = f"{tmp}/mic.log"
 
-# Stand-in rossini-mic: must NEVER be called while a voice call is active
-open(f"{kd}/bin/rossini-mic", "w").write(f"""#!/bin/sh
+# Stand-in cyberslate-mic: must NEVER be called while a voice call is active
+open(f"{kd}/bin/cyberslate-mic", "w").write(f"""#!/bin/sh
 echo "CALLED $*" >> '{mic_log}'
 exit 1
 """)
-os.chmod(f"{kd}/bin/rossini-mic", 0o755)
+os.chmod(f"{kd}/bin/cyberslate-mic", 0o755)
 
-# Stand-in rossini-call: supports PTT + in-call dictation protocol (dictate / dictate_stop / dictate_cancel)
+# Stand-in cyberslate-call: supports PTT + in-call dictation protocol (dictate / dictate_stop / dictate_cancel)
 LOUD = "wave 99 8 6 16 30 43 54 89 93 51 71 96 99 77 54 26 20 16 7 6 3"
 QUIET = "wave 19 13 10 11 19 11 18 17 13 12 14 12 15 13 15 13 10 9 13 18 13"
 open(f"{tmp}/call.py", "w").write(f"""
@@ -128,8 +128,8 @@ for raw in sys.stdin:
 stop_all.set()
 say("ended")
 """)
-open(f"{kd}/bin/rossini-call", "w").write(f'#!/bin/sh\nexec python3 -I "{tmp}/call.py" "$@"\n')
-os.chmod(f"{kd}/bin/rossini-call", 0o755)
+open(f"{kd}/bin/cyberslate-call", "w").write(f'#!/bin/sh\nexec python3 -I "{tmp}/call.py" "$@"\n')
+os.chmod(f"{kd}/bin/cyberslate-call", 0o755)
 
 def read(p): return open(p).read() if os.path.exists(p) else ""
 
@@ -138,13 +138,13 @@ s = drive.Slate(
     host=host,
     seed=seed,
     env={
-        "KAPPS_DIR": kd,
-        "KAPPS_HEADSET": "60 100 1 6",
-        "ROSSINI_MIC_CMD": f"{kd}/bin/rossini-mic",
-        "ROSSINI_CALL_CMD": f"{kd}/bin/rossini-call",
-        "ROSSINI_SECRETS": sec,
-        "KAPPS_WIFI_IF": "lo0",
-        "KAPPS_FAKE_IP": "10.0.0.5",
+        "CYBERSLATE_DIR": kd,
+        "CYBERSLATE_HEADSET": "60 100 1 6",
+        "CYBERSLATE_MIC_CMD": f"{kd}/bin/cyberslate-mic",
+        "CYBERSLATE_CALL_CMD": f"{kd}/bin/cyberslate-call",
+        "CYBERSLATE_SECRETS": sec,
+        "CYBERSLATE_WIFI_IF": "lo0",
+        "CYBERSLATE_FAKE_IP": "10.0.0.5",
     },
 )
 def shot(name):
@@ -190,8 +190,8 @@ check("New ticket screen opened over active call", s.logged("open vibecode_new")
 # 4. Tap keyboard microphone key -> borrows active call's mic!
 u0 = len(upds())
 s.tap(230, 965, 2.0)         # Keyboard mic key
-check("Dictation borrowed active call (no rossini-mic spawned)",
-      not os.path.exists(mic_log) and "in dictate /var/tmp/rossini-dictate.wav 120" in read(call_log))
+check("Dictation borrowed active call (no cyberslate-mic spawned)",
+      not os.path.exists(mic_log) and "in dictate /tmp/cyberslate/dictate.wav 120" in read(call_log))
 check("Dictation started and listening",
       s.logged("dictate: sharing the call's microphone") and s.logged("dictate: listening"))
 shot("4-dictate-over-call")

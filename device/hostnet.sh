@@ -1,10 +1,10 @@
 #!/bin/sh
 # hostnet.sh — runs the Kindle's own Wi-Fi access point so a phone can connect directly without a shared network.
-# Deployed as /mnt/us/rossini/hostnet.sh.
+# Deployed as /mnt/us/cyberslate/hostnet.sh.
 #
 #   hostnet.sh start [OWNER_PID]   → "on SSID PSK IP", or "fail WHY". Leaves normal Wi-Fi: stops Amazon's wifid and
 #                                   wpa_supplicant (upstart wifid, wifis), switches the driver to AP mode (`A` to
-#                                   /dev/wmtWifi: creates ap0 beside wlan0), starts hostapd (rossini/bin/hostapd,
+#                                   /dev/wmtWifi: creates ap0 beside wlan0), starts hostapd (cyberslate/bin/hostapd,
 #                                   WPA2, fresh random password each time) on ap0, assigns IP on ap0, runs udhcpd
 #                                   for the phone, and runs BusyBox dnsd answering every name with IP (so the phone's
 #                                   captive-portal check opens our page automatically).
@@ -22,8 +22,8 @@
 # It never stays on by mistake: a guard (`hostnet.sh guard OWNER_PID`, detached) stops it when OWNER_PID ends, when
 # the Kindle starts to sleep (powerd not active), if hostapd dies, or after MAX_SECS. Nothing of it survives a restart
 # (all in RAM: /var/run/hostnet); a 40 s power hold is the last resort.
-# BusyBox ash. Log: /mnt/us/rossini/logs/hostnet.txt.
-D=/mnt/us/rossini
+# BusyBox ash. Log: /mnt/us/cyberslate/logs/hostnet.txt.
+D=/mnt/us/cyberslate
 R=/var/run/hostnet
 HOSTAPD=$D/bin/hostapd
 IP=10.42.0.1
@@ -57,20 +57,20 @@ stop_net() {
 	ip link set wlan0 down
 	iw dev wlan0 set type managed 2>/dev/null
 	ip link set wlan0 up
-	if [ -S /var/run/rossini-netd.sock ] && [ -x /mnt/us/rossini/bin/rossini-netd ]; then
+	if [ -S /var/run/cyberslate/netd.sock ] && [ -x /mnt/us/cyberslate/bin/cyberslate-netd ]; then
 		want=$(cat $R/wireless 2>/dev/null)
 		if [ "$want" = 0 ]; then
-			/mnt/us/rossini/bin/rossini-netd --cmd ap-resume 0 > /dev/null 2>&1
-			log "back: Wi-Fi off, as it was (rossini-netd)"
+			/mnt/us/cyberslate/bin/cyberslate-netd --cmd ap-resume 0 > /dev/null 2>&1
+			log "back: Wi-Fi off, as it was (cyberslate-netd)"
 		else
-			/mnt/us/rossini/bin/rossini-netd --cmd ap-resume 1 > /dev/null 2>&1
+			/mnt/us/cyberslate/bin/cyberslate-netd --cmd ap-resume 1 > /dev/null 2>&1
 			i=0; s=
 			while [ $i -lt 30 ]; do
-				s=$(/mnt/us/rossini/bin/rossini-netd --cmd state 2>/dev/null)
+				s=$(/mnt/us/cyberslate/bin/cyberslate-netd --cmd state 2>/dev/null)
 				[ "$s" = CONNECTED ] && break
 				sleep 2; i=$((i + 2))
 			done
-			log "back: Wi-Fi $s after ${i} s (rossini-netd)"
+			log "back: Wi-Fi $s after ${i} s (cyberslate-netd)"
 		fi
 	else
 		start wifis > /dev/null 2>&1
@@ -128,15 +128,15 @@ stop_net() {
 # Web Config's networks (the secrets folder's wifi-pending: "ESSID<TAB>SMETHOD<TAB>PSK" lines, SMETHOD wpa2 or none)
 # made in Amazon's wifid as its own UI does (createProfile: essid, secured, smethod, psk), then the file removed
 wifi_apply() {
-	P=${ROSSINI_SECRETS:-/var/local/rossini}/wifi-pending
+	P=${CYBERSLATE_SECRETS:-/var/local/cyberslate}/wifi-pending
 	[ -f "$P" ] || return 0
 	while IFS="	" read -r e m k; do
 		[ -n "$e" ] || continue
-		if [ -S /var/run/rossini-netd.sock ] && [ -x /mnt/us/rossini/bin/rossini-netd ]; then
-			tf="${ROSSINI_SECRETS:-/var/local/rossini}/.wifi-add.$$"
+		if [ -S /var/run/cyberslate/netd.sock ] && [ -x /mnt/us/cyberslate/bin/cyberslate-netd ]; then
+			tf="${CYBERSLATE_SECRETS:-/var/local/cyberslate}/.wifi-add.$$"
 			(umask 077; printf '%s\n%s\n%s\n' "$e" "$([ "$m" = none ] && echo 0 || echo 1)" "$k" > "$tf")
-			if /mnt/us/rossini/bin/rossini-netd --cmd add-file "$tf" > /dev/null 2>&1; then log "wifi: \"$e\" saved (rossini-netd)"
-			else rm -f "$tf"; log "wifi: \"$e\" NOT saved (rossini-netd)"; fi
+			if /mnt/us/cyberslate/bin/cyberslate-netd --cmd add-file "$tf" > /dev/null 2>&1; then log "wifi: \"$e\" saved (cyberslate-netd)"
+			else rm -f "$tf"; log "wifi: \"$e\" NOT saved (cyberslate-netd)"; fi
 		else
 			if [ "$m" = none ]; then
 				h="{ essid = \"$e\", secured = \"no\", store_nw_user_pref = (1) }"
@@ -170,7 +170,7 @@ fail() {
 case "$1" in
 start)
 	# Boondocking, No emissions (radio.c; the CyberSlate's config/radio.conf): the radio stays off, whatever asks
-	m=$(sed -n 's/^mode=//p' "${RADIO_CONF:-/mnt/us/rossini/config/radio.conf}" 2>/dev/null)
+	m=$(sed -n 's/^mode=//p' "${RADIO_CONF:-/mnt/us/cyberslate/config/radio.conf}" 2>/dev/null)
 	if [ -n "$m" ]; then log "start refused: $m holds Wi-Fi off"; echo "fail $m holds Wi-Fi off"; exit 1; fi
 	if alive $R/hostapd.pid && [ -f $R/state ]; then echo "on $(cat $R/state)"; exit 0; fi
 	[ -x $HOSTAPD ] || { echo "fail no hostapd"; exit 1; }
@@ -183,11 +183,11 @@ start)
 	strays   # (left by an earlier run: one of them could hold the lock)
 	exec 9> $R/lock
 	flock -n 9 || { echo "fail busy"; exit 1; }
-	if [ -S /var/run/rossini-netd.sock ] && [ -x /mnt/us/rossini/bin/rossini-netd ]; then
-		w=$(/mnt/us/rossini/bin/rossini-netd --cmd radio 2>/dev/null)
+	if [ -S /var/run/cyberslate/netd.sock ] && [ -x /mnt/us/cyberslate/bin/cyberslate-netd ]; then
+		w=$(/mnt/us/cyberslate/bin/cyberslate-netd --cmd radio 2>/dev/null)
 		echo "${w:-1}" > $R/wireless
 		if [ "$w" = 0 ]; then
-			/mnt/us/rossini/bin/rossini-netd --cmd on > /dev/null 2>&1
+			/mnt/us/cyberslate/bin/cyberslate-netd --cmd on > /dev/null 2>&1
 			i=0
 			while [ $i -lt 20 ] && ! ip link show wlan0 > /dev/null 2>&1; do sleep 1; i=$((i + 1)); done
 		fi
@@ -196,8 +196,8 @@ start)
 		psk=$(tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' < /dev/urandom 2>/dev/null | head -c 10)
 		[ -n "$HOSTNET_PSK" ] && psk=$HOSTNET_PSK   # (tests only)
 		[ ${#psk} -ge 8 ] || fail "no random password"
-		log "start: $ssid for ${2:-no owner} (rossini-netd)"
-		/mnt/us/rossini/bin/rossini-netd --cmd ap-pause > /dev/null 2>&1
+		log "start: $ssid for ${2:-no owner} (cyberslate-netd)"
+		/mnt/us/cyberslate/bin/cyberslate-netd --cmd ap-pause > /dev/null 2>&1
 		sleep 1
 	else
 		w=$(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)
@@ -296,7 +296,7 @@ guard)   # (internal) OWNER_PID 0: none
 		[ -f $R/state ] || exit 0   # (being stopped already)
 		[ "$2" != 0 ] && ! kill -0 "$2" 2>/dev/null && why="its app ended"
 		alive $R/hostapd.pid || why="hostapd ended"
-		pst=$([ -S /var/run/rossini-powerd.sock ] && [ -x /mnt/us/rossini/bin/rossini-powerd ] && /mnt/us/rossini/bin/rossini-powerd --cmd state 2>/dev/null || lipc-get-prop -s com.lab126.powerd state 2>/dev/null)
+		pst=$([ -S /var/run/cyberslate/powerd.sock ] && [ -x /mnt/us/cyberslate/bin/cyberslate-powerd ] && /mnt/us/cyberslate/bin/cyberslate-powerd --cmd state 2>/dev/null || lipc-get-prop -s com.lab126.powerd state 2>/dev/null)
 		[ "$pst" = active ] || why="the Kindle sleeps"
 		[ $(($(date +%s) - t0)) -ge $MAX_SECS ] && why="$((MAX_SECS / 60)) minutes"
 		[ -n "$why" ] && { stop_net guard > /dev/null; log "the guard stopped it: $why"; exit 0; }
@@ -307,10 +307,10 @@ test)   # SSH-safe AP test: start local AP (and optional receive page when AMOUN
 	log "test: $r"
 	sp=
 	if [ -n "$3" ] && [ "${r%% *}" = on ]; then
-		D=${KAPPS_DIR:-/mnt/us/rossini}
+		D=${CYBERSLATE_DIR:-/mnt/us/cyberslate}
 		M=${CASHU_TEST_MINT:-https://testnut.cashu.space}
 		K=${CASHU_TEST_PUBKEY:-020000000000000000000000000000000000000000000000000000000000000001}
-		KAPPS_DIR="$D" "$D/bin/rossini" cashu-receive-serve 80 "$M" "$3" "$K" >> "$LOG" 2>&1 &
+		CYBERSLATE_DIR="$D" "$D/bin/cyberslate" cashu-receive-serve 80 "$M" "$3" "$K" >> "$LOG" 2>&1 &
 		sp=$!
 		log "test: cashu-receive-serve for $3 sat (pid $sp)"
 	fi

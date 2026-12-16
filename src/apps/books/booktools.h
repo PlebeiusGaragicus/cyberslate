@@ -3,8 +3,8 @@
  * toc.md and ch/NN-slug.md, one paragraph per line; and the tools BookChat gives
  * the model.
  */
-#ifndef KAPPS_BOOKTOOLS_H
-#define KAPPS_BOOKTOOLS_H
+#ifndef CYBERSLATE_BOOKTOOLS_H
+#define CYBERSLATE_BOOKTOOLS_H
 
 typedef struct {
 	char path[96], title[200];

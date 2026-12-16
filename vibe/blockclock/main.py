@@ -6,7 +6,7 @@ Utilities › Screensaver › Block Clock draws Face as the Kindle sleeps, and i
 (sleep_sync). The example of an app with settings (kit.Settings), a sleep face and its own fetches, typed
 throughout: read Data and BitcoinSettings first.
 
-Data:   KAPPS_HOME/cache/blockclock/: stats ("HEIGHT USD EPOCH", what the last fetch got), prices.txt ("EPOCH USD" a
+Data:   CYBERSLATE_HOME/cache/blockclock/: stats ("HEIGHT USD EPOCH", what the last fetch got), prices.txt ("EPOCH USD" a
         line, one close a day, the lookback's days, oldest first). The network is the app's own (app.https):
         mempool.space's /blocks/tip/height and /v1/prices,
         and /v1/historical-price (hist.json, the daily history, ~800 KB). settings.conf's api= names another mempool

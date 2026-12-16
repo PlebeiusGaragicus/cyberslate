@@ -10,7 +10,7 @@ nothing else. `check` is ours (builder.py adds it).
 What the agent sees is a small tree of its own (Space), not the Kindle's:
 
     /app/        the app being written: the only folder it can write; relative paths are in it
-    /examples/   finished apps' folders, to read: the store's (KAPPS_DIR/examples) and the other vibe-coded apps installed
+    /examples/   finished apps' folders, to read: the store's (CYBERSLATE_DIR/examples) and the other vibe-coded apps installed
     /sdk/        slate.py, kit.py, agentkit.py: the SDK's source
     /docs/       slate.md, kit.md, agentkit.md: the SDK's classes and calls with their docstrings, no code (made from
                  /sdk as it is now, so they are never out of date)

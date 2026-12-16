@@ -1,7 +1,7 @@
 /*
  * app_messages.c — Messages: one tile in Apps for the CyberSlate's messaging protocols, White Noise
  * (app_whitenoise.c: MLS over Nostr relays, through wnkit) and Bitchat (app_bitchat.c: Bluetooth mesh, through
- * rossini-bitchat). Nothing broadcasts Bluetooth or connects to relays until a protocol is chosen; each protocol
+ * cyberslate-bitchat). Nothing broadcasts Bluetooth or connects to relays until a protocol is chosen; each protocol
  * screen shows its own protocol name in a header pill whose popover switches protocols explicitly.
  *
  *   messages_pick_screen  the first open (nothing chosen yet): a large card per protocol. Nothing is started here: no
@@ -12,12 +12,12 @@
  *                         wnkit stopped, or Bitchat's helper told to quit) and opens that one in its place, and
  *                         remembers it. A tap outside, or on the one in use, just closes the popover.
  *
- * Apps' Messages tile opens the chosen protocol straight away (rossini_open("messages") → messages_proto()). The
+ * Apps' Messages tile opens the chosen protocol straight away (cyberslate_open("messages") → messages_proto()). The
  * deep links `whitenoise` and `bitchat` open one directly without changing the saved choice. White Noise's background
  * check (statusrow.c) and the tile's unread badge only run while White Noise is the chosen protocol.
  * Bitchat defaults to off because its security on the CyberSlate is unproven; it is enabled explicitly via Apps › hold
  * Messages (config/messages.conf "bitchat=1"). When off: no card, no popover row, the deep link is refused (main.c
- * rossini_open) and rossini-bitchat never starts (app_bitchat.c hp_start checks bitchat_allowed); turning it off while
+ * cyberslate_open) and cyberslate-bitchat never starts (app_bitchat.c hp_start checks bitchat_allowed); turning it off while
  * chosen clears the active choice.
  * Adding a protocol: add a row to PROTOS (its screen's title calls header_switch(…, HOT) and a tap calls messages_menu()).
  */
@@ -28,7 +28,7 @@
 
 #include "cfg.h"
 #include "icons.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "settings.h"
 
 typedef struct {
@@ -45,13 +45,13 @@ static const Proto PROTOS[] = {
 #define NPROTO (int)(sizeof(PROTOS) / sizeof(PROTOS[0]))
 enum { HOT_PROTO0 = 50 };
 
-/* ---- the choice: KAPPS_HOME/config/messages.conf "proto=ID" -------------------------------------------------------- */
+/* ---- the choice: CYBERSLATE_HOME/config/messages.conf "proto=ID" -------------------------------------------------------- */
 static const Proto *proto_by_id(const char *id) {
 	for (int i = 0; i < NPROTO; i++)
 		if (!strcmp(PROTOS[i].id, id)) return &PROTOS[i];
 	return NULL;
 }
-int messages_bitchat_on(void) {   /* (rossini.h) Bitchat turned on in Messages' settings; off by default */
+int messages_bitchat_on(void) {   /* (cyberslate.h) Bitchat turned on in Messages' settings; off by default */
 	char path[600], v[8] = "";
 	cfg_path(path, sizeof(path), "messages.conf");
 	return cfg_get(path, "bitchat", v, sizeof(v)) && !strcmp(v, "1");
@@ -70,7 +70,7 @@ const char *messages_proto(void) {   /* the chosen protocol's ID, "" before one 
 	if (cfg_get(path, "proto", p, sizeof(p)) && proto_by_id(p) && shown(proto_by_id(p))) snprintf(id, sizeof(id), "%s", p);
 	return id;
 }
-void messages_set_bitchat(int on) {   /* (rossini.h: Messages' settings page) */
+void messages_set_bitchat(int on) {   /* (cyberslate.h: Messages' settings page) */
 	char path[600];
 	cfg_path(path, sizeof(path), "messages.conf");
 	cfg_set(path, "bitchat", on ? "1" : "0");
@@ -85,7 +85,7 @@ static const Proto *cur;   /* the protocol whose screen the popover opened over 
 static void go(const Proto *p) {   /* P's screen in the top screen's place (the old one's leave stops its radio) */
 	logm("messages: %s", p->id);
 	choose(p);
-	rossini_front(p->id);
+	cyberslate_front(p->id);
 	if (!strcmp(p->id, "whitenoise")) wifi_auto_on();   /* (the relays; Bitchat needs no Wi-Fi) */
 	replace_top(p->screen);
 	redraw(RD_FULL);
@@ -123,7 +123,7 @@ static void pick_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot >= HOT_PROTO0 && e->hot < HOT_PROTO0 + NPROTO && shown(&PROTOS[e->hot - HOT_PROTO0])) go(&PROTOS[e->hot - HOT_PROTO0]);
 }
-static void pick_enter(void) { rossini_front("messages"); }
+static void pick_enter(void) { cyberslate_front("messages"); }
 Screen messages_pick_screen = {.name = "messages", .enter = pick_enter, .draw = pick_draw, .event = pick_event};
 
 /* ---- the popover under the title's pill ------------------------------------------------------------------------------ */

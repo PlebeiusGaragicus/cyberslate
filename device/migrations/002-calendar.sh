@@ -1,17 +1,17 @@
 #!/bin/sh
-# rossini/migrations/002-calendar.sh — migrates data from the standalone C Calendar and To-do apps into the unified
+# cyberslate/migrations/002-calendar.sh — migrates data from the standalone C Calendar and To-do apps into the unified
 # Python Calendar app (pyapps/calendar, which owns Calendar, To-do, and Today): moves app data into
-# /mnt/us/rossini/calendar/ and secrets into rossini's per-app secrets store. Run once on the Kindle by the deploy's
-# swap, our app closed. It moves and never overwrites; obsolete files go to /mnt/us/rossini/backup/.
+# /mnt/us/cyberslate/calendar/ and secrets into rossini's per-app secrets store. Run once on the Kindle by the deploy's
+# swap, our app closed. It moves and never overwrites; obsolete files go to /mnt/us/cyberslate/backup/.
 #   todo/{todo.jsonl,done.jsonl,caldav/,caldav.conf,sync.json,…}        → calendar/
-#   /var/local/rossini/pyapps/todo/ (the To-do's login)                   → …/pyapps/calendar/
-#   /var/local/rossini/calendars.txt ("NAME URL" lines)                   → calendar/calendars.json (names; hidden ones
+#   /var/local/cyberslate/pyapps/todo/ (the To-do's login)                   → …/pyapps/calendar/
+#   /var/local/cyberslate/calendars.txt ("NAME URL" lines)                   → calendar/calendars.json (names; hidden ones
 #       from config/calendars-hidden.txt) and …/pyapps/calendar/cal-cN.url (each address: root's, 0600)
 #   cache/agenda/N-NAME.ics, synced                                       → calendar/feeds/cN.ics, synced
 #   agenda.view; cache/added-events.jsonl; cache/basil-events.txt         → calendar/view; calendar/…
 #   add-event.env's CALENDAR                                              → calendar/add-event.json
 #   the grant of the Google script's token (grants/calendar), if add-event.env is there and no grant is
-H=${ROSSINI_HOME:-/mnt/us/rossini} S=${ROSSINI_SECRETS:-/var/local/rossini}
+H=${CYBERSLATE_HOME:-/mnt/us/cyberslate} S=${CYBERSLATE_SECRETS:-/var/local/cyberslate}
 C=$H/calendar B=$H/backup/before-python-calendar
 mv1() {   # mv1 FROM TO: FROM moved to TO, if FROM is there and TO isn't
 	[ -e "$1" ] || return 0

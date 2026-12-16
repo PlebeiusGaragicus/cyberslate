@@ -2,7 +2,7 @@
  * Tickets (Settings › Tickets) — feedback notes and crash reports with optional screenshots,
  * synced to the dev machine via tools/vibecode.sh.
  *
- * Stored in KAPPS_HOME/vibecode/T-YYYYMMDD-HHMMSS.txt (plus optional .png), numbered sequentially
+ * Stored in CYBERSLATE_HOME/vibecode/T-YYYYMMDD-HHMMSS.txt (plus optional .png), numbered sequentially
  * via vibecode/.last, with header fields: number, created, from, screenshot, markup, status (open|done|ignored), seen.
  * Marked-up screenshots (markup.c) highlight regions for the developer: ID.png holds the screenshot composited with
  * red marks, ID.orig.png keeps the original unedited capture, ID.marks stores the stroke points (so re-opening Markup
@@ -22,7 +22,7 @@
 #include "editor.h"
 #include "json.h"
 #include "keyboard.h"
-#include "rossini.h"
+#include "cyberslate.h"
 
 int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
 int stbi_info(char const *filename, int *x, int *y, int *comp);
@@ -43,7 +43,7 @@ static Ticket *cur_ticket(void) {
 	return NULL;
 }
 
-static void dir(char *p, size_t n) { snprintf(p, n, "%s/vibecode", kapps_home); }
+static void dir(char *p, size_t n) { snprintf(p, n, "%s/vibecode", cs_home); }
 static void path_of(const char *id, const char *ext, char *p, size_t n) {
 	char d[600];
 	dir(d, sizeof(d));
@@ -321,8 +321,8 @@ static void c_tick(void) { if (!c_view) ed_tick(); }
 static void c_flush(void) { if (!c_view) ed_flush(); }
 static void c_enter(void) {
 	c_view = 0, c_include = 1;
-	if (getenv("KAPPS_PREVIEW") && getenv("KAPPS_VIBE_SHOT") && !pend_shot[0])   /* (shots: a seed's screenshot going with it) */
-		snprintf(pend_shot, sizeof(pend_shot), "%s", getenv("KAPPS_VIBE_SHOT")), c_view = getenv("KAPPS_VIBE_VIEW") != NULL;
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_VIBE_SHOT") && !pend_shot[0])   /* (shots: a seed's screenshot going with it) */
+		snprintf(pend_shot, sizeof(pend_shot), "%s", getenv("CYBERSLATE_VIBE_SHOT")), c_view = getenv("CYBERSLATE_VIBE_VIEW") != NULL;
 	EdOpts o = {.screen = &tickets_new_screen, .x = MARGIN, .w = (pend_shot[0] ? DW - MARGIN - C_TW - 20 : DW - MARGIN) - MARGIN,
 		    .pt = 11, .y = C_TOP, .bottom = KB_TOP - 30, .bottom_kb = KB_TOP - 30, .fx = MARGIN - 4,
 		    .fw = (pend_shot[0] ? DW - MARGIN - C_TW - 20 : DW - MARGIN) - MARGIN + 8, .kb_changed = c_kb_changed};   /* default editor mode:
@@ -340,7 +340,7 @@ void tickets_from_panel(void) {
 	char d[600], id[32], p[700], from[32] = "";
 	if (top() == &status_screen) pop();
 	ui_draw_now();
-	read_file("/tmp/rossini-front", from, sizeof(from));
+	read_file("/tmp/cyberslate/front", from, sizeof(from));
 	from[strcspn(from, "\n")] = 0;
 	dir(d, sizeof(d));
 	mkdir(d, 0755);
@@ -353,11 +353,11 @@ void tickets_from_panel(void) {
 	compose();
 }
 
-/* (rossini.h) the power button's screenshot (screenshot.c): PX (W × H, STRIDE apart) saved as the new ticket's PNG, then
+/* (cyberslate.h) the power button's screenshot (screenshot.c): PX (W × H, STRIDE apart) saved as the new ticket's PNG, then
  * the text, as from the panel */
 void tickets_from_pixels(const unsigned char *px_, int w, int h, int stride_, const float *pts, int np) {
 	char d[600], id[32], p[700], from[32] = "";
-	read_file("/tmp/rossini-front", from, sizeof(from));
+	read_file("/tmp/cyberslate/front", from, sizeof(from));
 	from[strcspn(from, "\n")] = 0;
 	dir(d, sizeof(d));
 	mkdir(d, 0755);
@@ -375,7 +375,7 @@ void tickets_from_pixels(const unsigned char *px_, int w, int h, int stride_, co
 	compose();
 }
 
-/* (rossini.h) an app crashed (pyapp.c's crash_ticket): a ticket written at once, no screen of its own: "APP crashed:
+/* (cyberslate.h) an app crashed (pyapp.c's crash_ticket): a ticket written at once, no screen of its own: "APP crashed:
  * ERROR", where, what it was handling and the traceback; the screen as it was when SHOT. vibecode/.crashes keeps
  * "NUM<tab>APP|ERROR|WHERE" a line, so a crash whose ticket is still open isn't filed again */
 int tickets_crash(const char *app, const char *err, const char *where, const char *ev, const char *tb, int shot) {
@@ -431,7 +431,7 @@ int tickets_crash(const char *app, const char *err, const char *where, const cha
 	return num;
 }
 
-/* (rossini.h) create a new plain-text ticket (used by granted Python apps such as Assistant). Allocates a fresh
+/* (cyberslate.h) create a new plain-text ticket (used by granted Python apps such as Assistant). Allocates a fresh
  * sequential number and unique T-ID using O_CREAT|O_EXCL so existing tickets can never be overwritten or edited. */
 int tickets_create_text(const char *from, const char *text, char *id_out, size_t id_n) {
 	if (id_out && id_n) id_out[0] = 0;
@@ -503,7 +503,7 @@ static int cmp_full_desc(const void *a, const void *b) {
 	return strcmp(y->id, x->id);
 }
 
-/* (rossini.h) append a JSON array of tickets (read-only) to *O without touching the UI's tk[] array. */
+/* (cyberslate.h) append a JSON array of tickets (read-only) to *O without touching the UI's tk[] array. */
 void tickets_json(char **o, size_t *ol, size_t *oc, const char *status_filter, int limit) {
 	char d[600];
 	dir(d, sizeof(d));

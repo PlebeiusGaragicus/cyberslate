@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 tests/butler-voice-test.py — talking in the Agent's chat (one chat, typed or talked), on the Mac by real taps.
-Stand-ins in KAPPS_DIR/bin: rossini-tts (the samples) and
-rossini-butler (the call: records its arguments and what it's sent, says `state listening`, a question and a long
-answer, `heard` for each `pause`); a stand-in Studio key (config/voice.env); KAPPS_FAKE_IP for Wi-Fi.
+Stand-ins in CYBERSLATE_DIR/bin: cyberslate-tts (the samples) and
+cyberslate-butler (the call: records its arguments and what it's sent, says `state listening`, a question and a long
+answer, `heard` for each `pause`); a stand-in Studio key (config/voice.env); CYBERSLATE_FAKE_IP for Wi-Fi.
 Checked: the Agent's home has one New chat (no Voice mode card); in a new chat the voice ▾ is in the header (read aloud
 off) and its card's speed is kept; a conversational mode (a style), the model (the Studio's card) and a set of tools set there;
 Talk beside the box: the call rings with the chat's model, the Agent's voice and speed, --long (Short replies off), the
@@ -11,12 +11,12 @@ style in its prompt and the sets of tools chosen; in the call the voice ▾ in t
 Push to talk is a small button at the foot (`ptt 1`, kept), the glyph held twice (`talk`, `pause`: one bubble),
 Send (`send`); ‹ End: back in the chat, its box under what was said (the chat file: both turns); Talk again: the same
 chat talked on (its lines shown, the call told it).
-Usage: python3 -I tests/butler-voice-test.py [BUILD_DIR/rossini-host] [SHOT_DIR]   (SHOT_DIR: the screens as PNGs)
+Usage: python3 -I tests/butler-voice-test.py [BUILD_DIR/cyberslate-host] [SHOT_DIR]   (SHOT_DIR: the screens as PNGs)
 """
 import os, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Slate, ROOT
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/rossini/rossini-host"
+host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 tmp = tempfile.mkdtemp(); seed, kd = f"{tmp}/seed", f"{tmp}/kd"
 shutil.copytree(f"{ROOT}/tools/shots-seed", seed)
@@ -24,9 +24,9 @@ shutil.copytree(f"{ROOT}/tools/shots-seed", seed)
 # stand-in key: five 401s in five minutes ban this IP at the VPS for an hour.)
 open(f"{seed}/config/voice.env", "w").write("API_KEY=stand-in-key\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n")
 os.makedirs(f"{kd}/bin")
-import drive as _dr; _dr.make_kapps_dir(kd, ROOT, skip=("bin",))
+import drive as _dr; _dr.make_cs_dir(kd, ROOT, skip=("bin",))
 said, call = f"{tmp}/said.txt", f"{tmp}/call.txt"
-open(f"{kd}/bin/rossini-tts", "w").write(f"""#!/bin/sh
+open(f"{kd}/bin/cyberslate-tts", "w").write(f"""#!/bin/sh
 env | grep '^TTS_' | sed 's/^/env /' >> '{said}'
 echo ready
 while read l; do
@@ -35,7 +35,7 @@ while read l; do
 	case $1 in say|sayc) echo "start $2"; echo "end $2" ;; esac
 done
 """)
-open(f"{kd}/bin/rossini-call", "w").write(f"""#!/bin/sh
+open(f"{kd}/bin/cyberslate-call", "w").write(f"""#!/bin/sh
 echo "args $*" >> '{call}'
 [ "$4" = --prompt ] && cat "$5" > '{call}.prompt'
 for a in "$@"; do [ "$t" = 1 ] && cat "$a" > '{call}.tools'; t=; [ "$a" = --tools ] && t=1; done
@@ -56,9 +56,9 @@ done
 kill $!
 echo ended
 """)
-for f in ("rossini-tts", "rossini-call"): os.chmod(f"{kd}/bin/{f}", 0o755)
+for f in ("cyberslate-tts", "cyberslate-call"): os.chmod(f"{kd}/bin/{f}", 0o755)
 open(f"{seed}/config/bot-voice.conf", "w").write("voice=bm_daniel\nrate=2\n")   # (the Agent's voice: Daniel, 1×)
-s = Slate("chat", host=host, seed=seed, env=dict(KAPPS_DIR=kd, KAPPS_FAKE_IP="10.0.0.5"))
+s = Slate("chat", host=host, seed=seed, env=dict(CYBERSLATE_DIR=kd, CYBERSLATE_FAKE_IP="10.0.0.5"))
 open(f"{s.home}/touchlog", "w").close()   # (the touch recorder: every refresh in logs/touch.txt; looked for every 2 s)
 time.sleep(2.2)
 def upds():   # the refreshes so far: [waveform, ("flash",) "x,y", "WxH", …]

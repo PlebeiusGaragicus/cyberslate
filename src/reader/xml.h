@@ -5,8 +5,8 @@
  * rather than rejected. Names are stored as written but compared
  * case-insensitively.
  */
-#ifndef KAPPS_READER_XML_H
-#define KAPPS_READER_XML_H
+#ifndef CYBERSLATE_READER_XML_H
+#define CYBERSLATE_READER_XML_H
 
 #include <stddef.h>
 

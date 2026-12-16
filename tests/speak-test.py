@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
 tests/speak-test.py — a Python app's app.speak (pyapp.c's {"c":"speak"}) on the Mac by real taps, the voice
-program stood in for by tests/fake-tts.py (ROSSINI_TTS_CMD):
+program stood in for by tests/fake-tts.py (CYBERSLATE_TTS_CMD):
   1. Say: Markdown reaches the voice as plain sentences, one `say` each, the first voice of the Kindle; "end" comes
      once all of it was said.
   2. Say again while it talks: the first is stopped (`stop`), the new text is said; one "end".
   3. Stop: `stop` goes, no "end" or "err" comes for it.
   4. No headphones (the voice program says `out 0`): "err" with "No headphones connected", nothing kept waiting.
   5. No voice program: "err" at once.
-An app of its own in a KAPPS_DIR made here (rossini's py/ and fonts linked), never the repo's.
-Usage: python3 -I tests/speak-test.py [BUILD_DIR/rossini-host]
+An app of its own in a CYBERSLATE_DIR made here (rossini's py/ and fonts linked), never the repo's.
+Usage: python3 -I tests/speak-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -68,7 +68,7 @@ SAY, OTHER, STOP = (379, 245), (379, 365), (379, 485)
 
 def run(env, word_s="0.05"):
     log = f"{TMP}/tts-{len(ok)}.log"
-    e = {"KAPPS_DIR": KD, "FAKE_TTS_LOG": log, "FAKE_TTS_WORD_S": word_s}
+    e = {"CYBERSLATE_DIR": KD, "FAKE_TTS_LOG": log, "FAKE_TTS_WORD_S": word_s}
     e.update(env)
     return Slate("talker", host=host, env=e, wait=2.5), log
 
@@ -86,7 +86,7 @@ def pylog(s):
 FAKE = f"{ROOT}/tests/fake-tts.py"
 
 # 1. the text as plain sentences, then "end"
-s, tl = run({"ROSSINI_TTS_CMD": FAKE})
+s, tl = run({"CYBERSLATE_TTS_CMD": FAKE})
 s.tap(*SAY, 2.5)
 said = [l.split(" ", 2)[2] for l in lines(tl) if l.startswith("say ")]
 check("Markdown is said as plain sentences", said == ["The Fool.", "A new road, taken lightly.", "Trust the first step.", "Pack little."], said)
@@ -95,7 +95,7 @@ check("the app's log says what happened", "speak: 4 sentences" in pylog(s) and "
 s.close()
 
 # 2. a new text takes the first one's place; 3. Stop
-s, tl = run({"ROSSINI_TTS_CMD": FAKE}, word_s="0.4")
+s, tl = run({"CYBERSLATE_TTS_CMD": FAKE}, word_s="0.4")
 s.tap(*SAY, 0.8)
 s.tap(*OTHER, 0.5)
 l = lines(tl)
@@ -112,7 +112,7 @@ s.close()
 deaf = f"{TMP}/deaf-tts"
 with open(deaf, "w") as f: f.write("#!/bin/sh\necho 'ready 0.67 4.00 0 0'\necho 'out 0'\nwhile read l; do :; done\n")
 os.chmod(deaf, 0o755)
-s, tl = run({"ROSSINI_TTS_CMD": deaf})
+s, tl = run({"CYBERSLATE_TTS_CMD": deaf})
 s.tap(*SAY, 2.0)
 check("no headphones: \"err\" says so", "heard err No headphones connected (speaking False)" in pylog(s), pylog(s)[-300:])
 s.close()

@@ -26,16 +26,16 @@
 #include "reader/reader.h"
 #include "json.h"
 #include "call.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "shell.h"
 #include "editor.h"
 #include "speak.h"
 #include "vault.h"
 
-const char *const prog_dir = "/mnt/us/rossini", *const prog_exe = "rossini";
+const char *const prog_dir = "/mnt/us/cyberslate", *const prog_exe = "cyberslate";
 static int last_state(char *t, size_t tn, char *s, size_t sn);   /* (the last played: below) */
 static void last_toggle(void), last_open(void), headphones(int b);
-/* (rossini.h) before a Voice mode call or voice memo recording/playback: every player of ours stops and ends its
+/* (cyberslate.h) before a Voice mode call or voice memo recording/playback: every player of ours stops and ends its
  * helper process. A paused player keeps its audio stream open, an open stream keeps A2DP active, and a headset sends
  * nothing on SCO while A2DP is active */
 static int last_playing(void);
@@ -76,15 +76,15 @@ static void voice_press(void) {
 static void headphones_watch(const char *launch) {
 	cover_apply("the watcher's start");   /* (cover.c: the magnet sensor as Settings › Cover says; the kernel's 1 at power-on) */
 	radio_guard_start();   /* (radio.c: the modes' guard and Bluetooth's idle off, a child of the watcher too) */
-	/* start the legacy Bluetooth stack (btstack.sh) unless rossini-btd is running, CyberSlate-only owns BT via
-	 * rossini-btd (e.g. a temporary Settings › Kindle visit), or disabled in Settings */
+	/* start the legacy Bluetooth stack (btstack.sh) unless cyberslate-btd is running, CyberSlate-only owns BT via
+	 * cyberslate-btd (e.g. a temporary Settings › Kindle visit), or disabled in Settings */
 	if (!btd_active()) {
-		const char *kd = env_or("KAPPS_DIR", "/mnt/us/rossini");
+		const char *kd = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
 		char bp[700], btd_bin[700], btd_leg[700];
-		snprintf(btd_bin, sizeof(btd_bin), "%s/bin/rossini-btd", kd);
+		snprintf(btd_bin, sizeof(btd_bin), "%s/bin/cyberslate-btd", kd);
 		cfg_path(btd_leg, sizeof(btd_leg), "btd-legacy");
 		if (startup_only_on() && access(btd_leg, F_OK) != 0 && access(btd_bin, X_OK) == 0) {
-			logm("watch: skipping legacy btstack.sh (CyberSlate-only uses rossini-btd)");
+			logm("watch: skipping legacy btstack.sh (CyberSlate-only uses cyberslate-btd)");
 		} else {
 			cfg_path(bp, sizeof(bp), "btstack.conf");
 			if (cfg_int(bp, "on", 1) && fork() == 0) {
@@ -121,10 +121,10 @@ static void headphones_watch(const char *launch) {
 						pid_t p = fork();
 						if (p == 0) {
 							execl("/bin/sh", "sh", "-c",
-							      "L=$1; st=$([ -S /var/run/rossini-powerd.sock ] && /mnt/us/rossini/bin/rossini-powerd --cmd state 2>/dev/null || echo active);"
+							      "L=$1; st=$([ -S /var/run/cyberslate/powerd.sock ] && /mnt/us/cyberslate/bin/cyberslate-powerd --cmd state 2>/dev/null || echo active);"
 							      " if [ \"$st\" = active ] && [ \"$(sh \"$L\" where)\" != ours ]; then"
-							      "  echo \"$(date '+%Y-%m-%d %H:%M:%S') watch: the headphones' Play, none of ours up: the last played (launch.sh resume)\" >> \"$KAPPS_LOG\";"
-							      "  env -u KAPPS_LOG setsid sh \"$L\" resume < /dev/null > /dev/null 2>&1 &"
+							      "  echo \"$(date '+%Y-%m-%d %H:%M:%S') watch: the headphones' Play, none of ours up: the last played (launch.sh resume)\" >> \"$CYBERSLATE_LOG\";"
+							      "  env -u CYBERSLATE_LOG setsid sh \"$L\" resume < /dev/null > /dev/null 2>&1 &"
 							      " fi", "sh", launch, (char *)NULL);
 							_exit(127);
 						}
@@ -144,10 +144,10 @@ static void headphones_watch(const char *launch) {
 	execl("/bin/sh", "sh", "-c",
 	      "L=$1; while :; do o=$(receive-broadcast com.lab126.btfd.media:BTavrcpCommand 600000 2>/dev/null); [ $? = 127 ] && exit 0;"
 	      " b=$(echo \"$o\" | sed -n 2p);"
-	      " st=$([ -S /var/run/rossini-powerd.sock ] && /mnt/us/rossini/bin/rossini-powerd --cmd state 2>/dev/null || lipc-get-prop -s com.lab126.powerd state 2>/dev/null);"
+	      " st=$([ -S /var/run/cyberslate/powerd.sock ] && /mnt/us/cyberslate/bin/cyberslate-powerd --cmd state 2>/dev/null || lipc-get-prop -s com.lab126.powerd state 2>/dev/null);"
 	      " if [ \"$b\" = 0 ] && [ \"$st\" = active ] && [ \"$(sh \"$L\" where)\" != ours ]; then"
-	      "  echo \"$(date '+%Y-%m-%d %H:%M:%S') watch: the headphones' Play, none of ours up: the last played (launch.sh resume)\" >> \"$KAPPS_LOG\";"
-	      "  env -u KAPPS_LOG setsid sh \"$L\" resume < /dev/null > /dev/null 2>&1 &"
+	      "  echo \"$(date '+%Y-%m-%d %H:%M:%S') watch: the headphones' Play, none of ours up: the last played (launch.sh resume)\" >> \"$CYBERSLATE_LOG\";"
+	      "  env -u CYBERSLATE_LOG setsid sh \"$L\" resume < /dev/null > /dev/null 2>&1 &"
 	      " fi; [ -z \"$o\" ] && sleep 1; done",
 	      "sh", launch, (char *)NULL);
 	_exit(127);
@@ -173,7 +173,7 @@ static void sleeping_grab(void) {
  * Calendar is a Python app (pyapps/calendar): To-do is its first tab and Today is both its sleep face and a page of
  * its own; system shortcuts route to its screens via app_alias below */
 #define CAL_APP "calendar"
-static void cc_todo(void) { rossini_open("todo"); }
+static void cc_todo(void) { cyberslate_open("todo"); }
 static void cc_today(void) {   /* (over whatever is in front: its swipe up comes back here) */
 	logm("status: Today");
 	if (top() == &status_screen) pop();
@@ -197,7 +197,7 @@ static int face_syncs(const char *mode) { return (pyapp_sleep_caps(mode) & 2) !=
 static char face_boot_id[32];
 static double face_boot_at;
 static void face_chosen(const char *id) {   /* chosen in Screensaver with no cached data yet: fetch right away */
-	if (!id || !id[0] || getenv("KAPPS_PREVIEW") || wifi_mode_held()) return;
+	if (!id || !id[0] || getenv("CYBERSLATE_PREVIEW") || wifi_mode_held()) return;
 	if (!(pyapp_sleep_caps(id) & 2) || pyapp_sleep_has_data(id)) return;
 	if (wifi_online()) {
 		logm("screensaver: %s has no data yet: fetching now", id);
@@ -236,7 +236,7 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	screensaver_faces = py_faces;   /* (… and Screensaver offers it) */
 	screensaver_chosen = face_chosen;   /* (choosing a face with empty cache fetches immediately) */
 	wifi_need_init();   /* (Wi-Fi on only when needed: wifi_need.c) */
-	ssh_stay_file = env_or("ROSSINI_STAY_FILE", "/mnt/us/sshd/stay-on");   /* (SSH's "Stay on": development; every process, the
+	ssh_stay_file = env_or("CYBERSLATE_STAY_FILE", "/mnt/us/sshd/stay-on");   /* (SSH's "Stay on": development; every process, the
 		watcher's sleep daemon too; the variable: tests) */
 	wifi_off_keeps_bt = 1;   /* (Wi-Fi off in one tap; Bluetooth on again) */
 	wifi_app_screen = &wifinets_screen;   /* (the control center's Wi-Fi ›: saved networks) */
@@ -279,14 +279,14 @@ const char *const prog_usage =
 	"deep links: storytime:new|pick|story:ID|read:ID, photos:album:ID[:N], apps:status|utilities|info:ID, day, tomorrow, "
 	"journal, todo:item:N, wordmark";
 
-int sleep_form;   /* (rossini.h: a C screen drawn as the sleep screen, not opened: shell.c's sleepscreen_render) */
+int sleep_form;   /* (cyberslate.h: a C screen drawn as the sleep screen, not opened: shell.c's sleepscreen_render) */
 /* ---- Journal entry points: quick note (with or without a screenshot) and headset voice memo ------------------- */
-void journal_quick_note(void) {   /* (rossini.h) the control center's Dream catcher: a new entry over whatever is in front */
+void journal_quick_note(void) {   /* (cyberslate.h) the control center's Dream catcher: a new entry over whatever is in front */
 	if (top() == &status_screen) pop();
 	logm("journal: a quick note");
 	pyapp_push_at(pyapp_screen("journal"), "quick");
 }
-void journal_voice_press(void) {   /* (rossini.h) the headset's button: Journal's `record` (starts a memo, or stops the one on) */
+void journal_voice_press(void) {   /* (cyberslate.h) the headset's button: Journal's `record` (starts a memo, or stops the one on) */
 	if (lock_showing()) { logm("journal: the headset's button, but the Kindle is locked"); return; }
 	const char *mic = pyapp_mic_owner();
 	if (mic && strcmp(mic, "journal") != 0) {
@@ -302,13 +302,13 @@ void journal_voice_press(void) {   /* (rossini.h) the headset's button: Journal'
 	if (!(pyapp_sound_busy() & 1) && !pyapp_record_early_on()) pyapp_record_early("journal", 3600, 1, 1, 1);   /* (Journal asks for the cleaned copy too: the same wishes) */
 	pyapp_push_at(pyapp_screen("journal"), "record");
 }
-int journal_image_path(char *p, size_t n) {   /* (rossini.h) a screenshot for Journal: a PNG in its inbox */
+int journal_image_path(char *p, size_t n) {   /* (cyberslate.h) a screenshot for Journal: a PNG in its inbox */
 	char name[40];
 	time_t t = time(NULL);
 	strftime(name, sizeof(name), "J-%Y%m%d-%H%M%S.png", localtime(&t));
 	return pyapp_inbox_path("journal", name, p, n);
 }
-void journal_quick_note_image(const char *path) {   /* (rossini.h) a quick note with that picture (Journal moves it in) */
+void journal_quick_note_image(const char *path) {   /* (cyberslate.h) a quick note with that picture (Journal moves it in) */
 	const char *b = strrchr(path, '/');
 	char at[80];
 	snprintf(at, sizeof(at), "quick:%s", b ? b + 1 : path);
@@ -335,7 +335,7 @@ static int last_playing(void) {   /* the last played is in its player, playing *
 	if (!player_last(&last) || !last_live()) return 0;
 	return (last_audio() ? ab_state() : reader_listen_state()) == 1;
 }
-/* (rossini.h) after a call or recording ends: resume whatever audio_quiet stopped, in its player in place (no screen
+/* (cyberslate.h) after a call or recording ends: resume whatever audio_quiet stopped, in its player in place (no screen
  * changes); does nothing if nothing was playing when audio_quiet ran */
 void audio_back(const char *who) {
 	if (!quiet_was) return;
@@ -370,9 +370,9 @@ static void resume_last(int play, const char *why) {
 		redraw(RD_FAST);
 		return;
 	}
-	rossini_close_app();   /* (one app at a time: two of the player's hosts at once would share its one player) */
+	cyberslate_close_app();   /* (one app at a time: two of the player's hosts at once would share its one player) */
 	const char *e = NULL;
-	rossini_open(last_audio() ? last.app : "reader");
+	cyberslate_open(last_audio() ? last.app : "reader");
 	if (!last_audio()) e = reader_resume_last(last.id, last.sub, last.cover, play) ? NULL : "the book isn't in Read Along any more";
 	else e = !strcmp(last.app, "podcasts") ? podcasts_resume(last.id, play) : audiobooks_resume(last.id, play);
 	if (e) logm("the last played: %s", e), pop();
@@ -401,7 +401,7 @@ static void headphones(int b) {   /* (prog_headphones: Play, with none of our pl
 	}
 	if (pyapp_speak_button(b)) return;   /* (an app reading aloud, or paused by this button: Play pauses and plays it) */
 	if (ab_ticking() || reader_hears_buttons() || pinknoise_hears_buttons() || pyapp_play_hears_buttons()) return;   /* (a player's helper heard it: it's theirs) */
-	if (!rossini_awake()) { logm("the headphones' Play: asleep: nothing"); return; }
+	if (!cyberslate_awake()) { logm("the headphones' Play: asleep: nothing"); return; }
 	resume_last(1, "the headphones' Play");
 }
 /* the header: ✕ where Back leaves the app (a first screen, Calendar's To-do tab, and Journal), ‹
@@ -421,7 +421,7 @@ static int closes_app(void) {
  * requests only trigger a sync if one is due (6 h); explicit user actions (download, search, Refresh) turn Wi-Fi on
  * even if held off. */
 static void pod_wifi_on(void) {
-	if (!rossini_awake()) return;
+	if (!cyberslate_awake()) return;
 	srow_sync_if_stale();
 }   /* (not between a power 1 and the wake's repaint) */
 static void pod_wifi_user(void) { wifi_need_for("Podcasts", 120000, 1); }   /* (its fetching keeps it after) */
@@ -439,19 +439,19 @@ static int sync_app(const char *app) {
 /* Eyeball's A2 drag frames leave ghosts: flash the screen it closes back to once (full black/white/screen deghosting
  * takes ~9 s on this panel) */
 static int flash_back;
-void rossini_app_closed(void) {
+void cyberslate_app_closed(void) {
 	agent_stop_turn();
 	if (flash_back) flash_back = 0, redraw(RD_FLASH);
 }
 static int root_to_apps(void) {   /* (pop_root: the last screen's Back) */
 	if (quit || top() == &apps_screen) return 0;
 	logm("%s closed: Apps", top()->name);
-	rossini_app_closed();
+	cyberslate_app_closed();
 	from_apps = 1;
 	replace_root(&apps_screen);
 	return 1;
 }
-void rossini_close_app(void) {
+void cyberslate_close_app(void) {
 	if (apps_depth && depth() > apps_depth) {   /* (opened from Apps: back to it) */
 		while (depth() > apps_depth) pop();
 		return;
@@ -471,7 +471,7 @@ static int home_swipe(void) {
 		return 1;
 	}
 	logm("home: a swipe down from the top edge over %s", top()->name);
-	rossini_close_app();
+	cyberslate_close_app();
 	return 1;
 }
 /* Charger state changed while awake: keep Wi-Fi on while plugged in (wifi_need.c, 1 min linger after unplug) and sync
@@ -497,7 +497,7 @@ static const char *app_alias(const char *app) {
 	if (!strcmp(app, "day") || !strcmp(app, "tomorrow") || !strcmp(app, "today")) { snprintf(b, sizeof(b), CAL_APP ":%s", app); return b; }
 	return app;
 }
-void rossini_open(const char *app) {
+void cyberslate_open(const char *app) {
 	if (!strcmp(app, "resume")) { resume_last(1, "resume"); return; }   /* (the watcher's, at the headphones' Play) */
 	app = app_alias(app);
 	if (!strcmp(app, "messages")) {   /* the chosen protocol; none yet: the cards, with nothing started */
@@ -509,7 +509,7 @@ void rossini_open(const char *app) {
 		apps_info("messages");
 		return;
 	}
-	rossini_front(app);
+	cyberslate_front(app);
 	const RApp *a = rapp(app);
 	logm("apps: open %s", app);
 	if (needs_net(app)) wifi_auto_on();   /* (wifi_need.c: a need while it's in front, 5 min after) */
@@ -545,12 +545,12 @@ void power_player_tap(void) {   /* (whose: Listen's, Pink Noise's or the player'
 #define WAKE_WIFI_S 100   /* (past powerd's countdown, ~70-85 s after the wake: see the wait's comment) */
 static int sleep_sync(int argc, char **argv) {
 	int force = argc > 2 && !strcmp(argv[2], "--force");
-	defenv("KAPPS_DIR", "/mnt/us/rossini");
-	defenv("KAPPS_HOME", getenv("KAPPS_DIR"));
+	defenv("CYBERSLATE_DIR", "/mnt/us/cyberslate");
+	defenv("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR"));
 	char p[600];
-	snprintf(p, sizeof(p), "%s/logs/sleep.txt", getenv("KAPPS_HOME"));
-	defenv("KAPPS_LOG", p);
-	kapps_dir = getenv("KAPPS_DIR"), kapps_home = getenv("KAPPS_HOME");
+	snprintf(p, sizeof(p), "%s/logs/sleep.txt", getenv("CYBERSLATE_HOME"));
+	defenv("CYBERSLATE_LOG", p);
+	cs_dir = getenv("CYBERSLATE_DIR"), cs_home = getenv("CYBERSLATE_HOME");
 	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
 	tzset();
 	if (!force && !sleep_state_ok()) return 3;
@@ -565,7 +565,7 @@ static int sleep_sync(int argc, char **argv) {
 		else if (system("lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null") != 0) {}
 	}
 	/* Under stock wifid, wifid stays suspended on RTC wake until abortSuspend triggers notReadyToSuspend (~60 s).
-	 * Under rossini-netd, Wi-Fi connects directly in ~3 s without any wifid suspend quirk. */
+	 * Under cyberslate-netd, Wi-Fi connects directly in ~3 s without any wifid suspend quirk. */
 	char cm[32] = "", seen[160] = "";
 	for (int i = 0; i < WAKE_WIFI_S * 2 && !up; i++) {
 		char was_cm[32];
@@ -613,7 +613,7 @@ static int sleep_sync(int argc, char **argv) {
 	}
 	return !up ? 2 : (todo == 0 || face == 0) ? 1 : 0;
 }
-/* What the command line names: an app (APPS), one of Apps' own (OPENS: Apps, then rossini_open's), or a deep link to a
+/* What the command line names: an app (APPS), one of Apps' own (OPENS: Apps, then cyberslate_open's), or a deep link to a
  * screen further in (reachable over SSH and `rossini shot`):
  *   storytime:new, storytime:pick (New story; its book picker over that), storytime:story:ID (a story's page),
  *   storytime:read:ID (that story opened in the Reader); photos:album:ID[:N] (that album; its picture N);
@@ -651,20 +651,20 @@ int prog_start_parse(const char *app, Start *st) {
 void prog_start_push(const Start *st) {
 	light_restore_stale();   /* (a dim an earlier run of the app left: the light back first) */
 	push(st->first);
-	if (st->open) rossini_open(st->open);
-	/* restore state after a deploy (tools/deploy-rossini.sh passes ROSSINI_RESUME for the screen on top): reopen the
+	if (st->open) cyberslate_open(st->open);
+	/* restore state after a deploy (tools/deploy.sh passes CYBERSLATE_RESUME for the screen on top): reopen the
 	 * player if it still has a loaded book or episode */
-	const char *rs_ = getenv("ROSSINI_RESUME");
+	const char *rs_ = getenv("CYBERSLATE_RESUME");
 	if (rs_ && (!strcmp(rs_, "audiobook") || !strcmp(rs_, "podcast_sleep")) && ab_now()) push(&audiobook_screen);
 	/* if audio was playing before the deploy closed us, resume it in its player */
-	const char *rp = getenv("ROSSINI_RESUME_PLAY");
+	const char *rp = getenv("CYBERSLATE_RESUME_PLAY");
 	if (rp && *rp == '1') {
-		unsetenv("ROSSINI_RESUME_PLAY");   /* (not for our children) */
+		unsetenv("CYBERSLATE_RESUME_PLAY");   /* (not for our children) */
 		resume_last(1, "a deploy");
 	}
 	if (st->light) status_open_soon();
 	if (st->util) push(st->util == 2 ? &experiments_screen : &settings_screen);
-	if (st->info && !apps_info(st->info)) fprintf(stderr, "rossini: no app %s\n", st->info);
+	if (st->info && !apps_info(st->info)) fprintf(stderr, "cyberslate: no app %s\n", st->info);
 	if (st->st == 3) push(&storytime_story_screen);
 	else if (st->st) push(&storytime_new_screen);
 	if (st->st == 2) push(&storytime_pick_screen);
@@ -679,41 +679,41 @@ static int runnable(const char *p) {
 void prog_setup(const Start *st, int shot) {
 	(void)shot;
 	static char tts[600];
-	snprintf(tts, sizeof(tts), "%s/bin/rossini-tts", getenv("KAPPS_DIR"));
+	snprintf(tts, sizeof(tts), "%s/bin/cyberslate-tts", getenv("CYBERSLATE_DIR"));
 	if (runnable(tts)) reader_tts_cmd = tts;
 	static char play[600];
-	snprintf(play, sizeof(play), "%s/bin/rossini-play", getenv("KAPPS_DIR"));
+	snprintf(play, sizeof(play), "%s/bin/cyberslate-play", getenv("CYBERSLATE_DIR"));
 	if (runnable(play)) audiobooks_play_cmd = play;
 	static char noise[600];
-	snprintf(noise, sizeof(noise), "%s/bin/rossini-noise", getenv("KAPPS_DIR"));
+	snprintf(noise, sizeof(noise), "%s/bin/cyberslate-noise", getenv("CYBERSLATE_DIR"));
 	if (runnable(noise)) pinknoise_cmd = noise;
 	static char mic[600];
-	snprintf(mic, sizeof(mic), "%s/bin/rossini-mic", getenv("KAPPS_DIR"));
+	snprintf(mic, sizeof(mic), "%s/bin/cyberslate-mic", getenv("CYBERSLATE_DIR"));
 	if (runnable(mic)) voice_mic_cmd = mic;
 	if (runnable(play)) voice_play_cmd = play;
-	if (getenv("ROSSINI_MIC_CMD")) voice_mic_cmd = strdup(getenv("ROSSINI_MIC_CMD"));
-	if (getenv("ROSSINI_PLAY_CMD")) voice_play_cmd = strdup(getenv("ROSSINI_PLAY_CMD"));
+	if (getenv("CYBERSLATE_MIC_CMD")) voice_mic_cmd = strdup(getenv("CYBERSLATE_MIC_CMD"));
+	if (getenv("CYBERSLATE_PLAY_CMD")) voice_play_cmd = strdup(getenv("CYBERSLATE_PLAY_CMD"));
 	static char tone[600];
-	snprintf(tone, sizeof(tone), "%s/bin/rossini-tone", getenv("KAPPS_DIR"));
+	snprintf(tone, sizeof(tone), "%s/bin/cyberslate-tone", getenv("CYBERSLATE_DIR"));
 	if (runnable(tone)) tone_cmd = tone;
-	if (getenv("ROSSINI_TONE_CMD")) tone_cmd = strdup(getenv("ROSSINI_TONE_CMD"));
-	if (getenv("ROSSINI_TTS_CMD")) reader_tts_cmd = strdup(getenv("ROSSINI_TTS_CMD"));
+	if (getenv("CYBERSLATE_TONE_CMD")) tone_cmd = strdup(getenv("CYBERSLATE_TONE_CMD"));
+	if (getenv("CYBERSLATE_TTS_CMD")) reader_tts_cmd = strdup(getenv("CYBERSLATE_TTS_CMD"));
 	static char callbin[600];
-	snprintf(callbin, sizeof(callbin), "%s/bin/rossini-call", getenv("KAPPS_DIR"));
-	if (!runnable(callbin)) snprintf(callbin, sizeof(callbin), "%s/bin/rossini-butler", getenv("KAPPS_DIR"));
+	snprintf(callbin, sizeof(callbin), "%s/bin/cyberslate-call", getenv("CYBERSLATE_DIR"));
+	if (!runnable(callbin)) snprintf(callbin, sizeof(callbin), "%s/bin/cyberslate-butler", getenv("CYBERSLATE_DIR"));
 	if (runnable(callbin)) call_cmd = callbin, agent_voice_resume = agent_call_resume, agent_voice_new = agent_call_new;
-	const char *call_env = getenv("ROSSINI_CALL_CMD") ? getenv("ROSSINI_CALL_CMD") : getenv("ROSSINI_BUTLER_CMD");
+	const char *call_env = getenv("CYBERSLATE_CALL_CMD") ? getenv("CYBERSLATE_CALL_CMD") : getenv("CYBERSLATE_BUTLER_CMD");
 	if (call_env) call_cmd = strdup(call_env), agent_voice_resume = agent_call_resume, agent_voice_new = agent_call_new;
 	static char duplex[600];
-	snprintf(duplex, sizeof(duplex), "%s/bin/rossini-duplex", getenv("KAPPS_DIR"));
+	snprintf(duplex, sizeof(duplex), "%s/bin/cyberslate-duplex", getenv("CYBERSLATE_DIR"));
 	if (runnable(duplex)) talk_cmd = duplex;
-	if (getenv("ROSSINI_DUPLEX_CMD")) talk_cmd = strdup(getenv("ROSSINI_DUPLEX_CMD"));
+	if (getenv("CYBERSLATE_DUPLEX_CMD")) talk_cmd = strdup(getenv("CYBERSLATE_DUPLEX_CMD"));
 	pinknoise_powerkey = powerkey_pn;
 	static char bitchat[600];
-	snprintf(bitchat, sizeof(bitchat), "%s/bin/rossini-bitchat", getenv("KAPPS_DIR"));
+	snprintf(bitchat, sizeof(bitchat), "%s/bin/cyberslate-bitchat", getenv("CYBERSLATE_DIR"));
 	if (runnable(bitchat)) bitchat_cmd = bitchat;
 	static char bt[600];
-	snprintf(bt, sizeof(bt), "%s/bin/rossini-bt", getenv("KAPPS_DIR"));
+	snprintf(bt, sizeof(bt), "%s/bin/cyberslate-bt", getenv("CYBERSLATE_DIR"));
 	bt_keyboards = runnable(bt);
 	bitchat_allowed = messages_bitchat_on;
 	bitchat_switch = messages_menu;
@@ -731,8 +731,8 @@ static void open_youtube(void) {   /* (Audiobooks › + › Search YouTube) the 
 /* a recording and the Agent (transcript.c): the players' AI popup opens either a new chat (chat_name == NULL) or an
  * existing thread about it (one app at a time: the player closes); a time tapped in its answers, or Listen ›, reopens the player there */
 static void audio_ai(const char *dir, const char *title, const char *chat_name) {
-	rossini_close_app();
-	rossini_open("chat");
+	cyberslate_close_app();
+	cyberslate_open("chat");
 	if (chat_name) agent_open(dir, title, chat_name);
 	else agent_listen_new(dir, title);
 }
@@ -744,8 +744,8 @@ static void listen_at(const char *dir, double s) {
 	if (!pod && !ab) { toast("That recording isn't known here"); return; }
 	const char *id = strchr(key, ':') + 1;
 	logm("the Agent: %s from %.0f s", key, s);
-	rossini_close_app();
-	rossini_open(pod ? "podcasts" : "audiobooks");
+	cyberslate_close_app();
+	cyberslate_open(pod ? "podcasts" : "audiobooks");
 	const char *e = s < 0 ? (pod ? podcasts_resume(id, 0) : audiobooks_resume(id, 0)) : pod ? podcasts_open_at(id, s * 1000) : audiobooks_open_at_s(id, s);
 	if (e) toast(e);
 }
@@ -826,29 +826,29 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 	if (!strcmp(app, "piggyback-serve")) return piggyback_serve_main(argc, argv);   /* (Piggyback's page, a child) */
 	if (!strcmp(app, "localsend-serve")) return localsend_serve_main(argc, argv);   /* (LocalSend receiver helper) */
 	if (!strcmp(app, "cashu-receive-serve")) {
-		kapps_dir = env_or("KAPPS_DIR", prog_dir);
-		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		return cashu_receive_serve_main(argc, argv);
 	}
 	if (!strcmp(app, "seeds-serve")) {
-		kapps_dir = env_or("KAPPS_DIR", prog_dir);
-		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		return seeds_serve_main(argc, argv);
 	}
 	if (!strcmp(app, "agent-tool")) {   /* (no window: one of the Agent's tools for Voice mode, a child: agenttools.c) */
-		kapps_dir = env_or("KAPPS_DIR", prog_dir);
-		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		return agent_tool_main(argc, argv);
 	}
 	if (!strcmp(app, "book-tool") || !strcmp(app, "bookchat-tool")) {
-		kapps_dir = env_or("KAPPS_DIR", prog_dir);
-		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		return book_tool_main(argc, argv);
 	}
 	if (!strcmp(app, "reader-page")) {
-		defenv("KAPPS_DIR", prog_dir);
-		defenv("KAPPS_HOME", getenv("KAPPS_DIR"));
-		setenv("KAPPS_NO_INPUT", "1", 1), setenv("ROSSINI_NOWINDOW", "1", 1);
+		defenv("CYBERSLATE_DIR", prog_dir);
+		defenv("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR"));
+		setenv("CYBERSLATE_NO_INPUT", "1", 1), setenv("CYBERSLATE_NOWINDOW", "1", 1);
 		if (ui_init() < 0) return 1;
 		int r = reader_render_main(argc, argv);
 		ui_close();
@@ -857,8 +857,8 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 	if (!strcmp(app, "sleep-sync")) return sleep_sync(argc, argv);
 	if (!strcmp(app, "battlog-line")) {   /* (tests, tools/awake-test.py: the names and this minute's line as battlog.c's child
 		in the watcher would write them, and with SINCE (an epoch) what battlog_load reads back; nothing is written) */
-		kapps_dir = env_or("KAPPS_DIR", prog_dir);
-		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		char l[300];
 		battlog_head(l, sizeof(l)), fputs(l, stdout);
 		battlog_line(l, sizeof(l), 0, 0), fputs(l, stdout);
@@ -874,13 +874,13 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 	}
 	if (!strcmp(app, "reader-ingest") || !strcmp(app, "reader-info") || !strcmp(app, "paper-ingest")) {   /* (no window: a child of
 		the Agent's book picker, and of Papers: a book or an arXiv paper made into the Reader's cache) */
-		defenv("KAPPS_HOME", env_or("KAPPS_DIR", prog_dir));
+		defenv("CYBERSLATE_HOME", env_or("CYBERSLATE_DIR", prog_dir));
 		return reader_cmd_main(argc, argv);
 	}
 	if (!strcmp(app, "agent-turn") || !strcmp(app, "agent-models") ||
 	    !strcmp(app, "bookchat-turn") || !strcmp(app, "bookchat-models")) {
-		kapps_dir = env_or("KAPPS_DIR", prog_dir);
-		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
 		tzset();
 		return strstr(app, "-turn") ? agent_turn_main(argc, argv) : agent_models_main(argc, argv);
@@ -889,38 +889,38 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 	if (!strcmp(app, "pyapp-jail")) return pyapp_jail_main(argc, argv);   /* (no window: a command as an app's process runs) */
 	if (!strcmp(app, "pyapp-zygote")) return pyapp_zygote_main(argc, argv);   /* (no window: the warm Python, pyapp.c) */
 	if (!strcmp(app, "app-check")) {   /* (no window: a vibe-coded app started once to see that it draws: pyapp.c) */
-		defenv("KAPPS_DIR", prog_dir);
-		defenv("KAPPS_HOME", getenv("KAPPS_DIR"));
-		setenv("KAPPS_NO_INPUT", "1", 1), setenv("ROSSINI_NOWINDOW", "1", 1);
+		defenv("CYBERSLATE_DIR", prog_dir);
+		defenv("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR"));
+		setenv("CYBERSLATE_NO_INPUT", "1", 1), setenv("CYBERSLATE_NOWINDOW", "1", 1);
 		if (ui_init() < 0) return 1;
 		int r = pyapp_check_main(argc, argv);
 		ui_close();
 		return r;
 	}
 	if (!strcmp(app, "llm-stream")) {   /* (no window: an app's streamed request to a model, a child: llm_stream.c) */
-		kapps_dir = env_or("KAPPS_DIR", prog_dir);
-		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		return llm_stream_main(argc, argv);
 	}
 	if (!strcmp(app, "llm-once")) return llm_once_main(argc, argv);     /* (no window: a Python app's AI question, a child) */
 	if (!strcmp(app, "https-once")) return https_once_main(argc, argv);
 	if (!strcmp(app, "radio-look")) {   /* (no window: radio.c's guard, its look by hand and for tools/bt-idle-test.py) */
-		kapps_dir = env_or("KAPPS_DIR", prog_dir);
-		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		return radio_look_main(argc, argv);
 	}
 	if (!strcmp(app, "image-fit")) return image_fit_main(argc, argv);   /* (no window: a downloaded picture made ours, a child, as nobody) */
 	if (!strcmp(app, "ws-relay")) return ws_relay_main(argc, argv);    /* (no window: a Python app's WebSocket, a child, as nobody) */
 	if (!strcmp(app, "abook-serve")) return abook_serve_main(argc, argv);
 	if (!strcmp(app, "abook-index")) {   /* (no window: Audiobooks' index of /mnt/us/audiobooks, in a child; abook.c) */
-		kapps_dir = env_or("KAPPS_DIR", prog_dir);
-		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		return abook_index_main(argc, argv);
 	}
 	if (!strcmp(app, "pod-art")) return pod_art_main(argc, argv);   /* (no window: a show's artwork made, in a child; pod.c) */
 	if (!strcmp(app, "pod-feed")) {   /* (no window: a podcast's feed read, in a child; pod.c) */
-		kapps_dir = env_or("KAPPS_DIR", prog_dir);
-		kapps_home = env_or("KAPPS_HOME", kapps_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		return pod_feed_main(argc, argv);
 	}
 	return NO_CMD;

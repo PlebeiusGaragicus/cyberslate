@@ -18,8 +18,8 @@
  *
  * The helper is not trusted: a path it names must be SESSION/NAME under the spool and a plain file (never a link)
  * before anything of ours touches it.
- * Tests (the Mac): KAPPS_LOCALSEND_PORT (its HTTP port), KAPPS_LOCALSEND_IF (`none`: it announces nothing),
- * KAPPS_RECEIVED, KAPPS_BOOKS, AUDIOBOOKS_DIR. tools/localsend-ui-test.py.
+ * Tests (the Mac): CYBERSLATE_LOCALSEND_PORT (its HTTP port), CYBERSLATE_LOCALSEND_IF (`none`: it announces nothing),
+ * CYBERSLATE_RECEIVED, CYBERSLATE_BOOKS, AUDIOBOOKS_DIR. tools/localsend-ui-test.py.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -36,7 +36,7 @@
 #include "cfg.h"
 #include "helper.h"
 #include "json.h"
-#include "rossini.h"
+#include "cyberslate.h"
 #include "settings.h"
 
 #define LS_ITEMS 200
@@ -58,7 +58,7 @@ static struct {
 extern Screen localsend_ask;
 static int watched;
 
-static const char *received_dir(void) { return env_or("KAPPS_RECEIVED", "/mnt/us/received"); }
+static const char *received_dir(void) { return env_or("CYBERSLATE_RECEIVED", "/mnt/us/received"); }
 static void books_dir(char *o, size_t n);
 
 static void book_norm_stem(const char *name, char *out, size_t n) {
@@ -115,7 +115,7 @@ static int copy_file(const char *src, const char *dst) {
 	if (out >= 0 && (close(out) != 0 || r < 0)) unlink(dst), out = -1;
 	return out >= 0 ? 0 : -1;
 }
-int localsend_move(const char *src, const char *dir, char *dst, size_t n) {   /* (rossini.h) never over a file: "name (2).ext" */
+int localsend_move(const char *src, const char *dir, char *dst, size_t n) {   /* (cyberslate.h) never over a file: "name (2).ext" */
 	const char *base = strrchr(src, '/');
 	base = base ? base + 1 : src;
 	const char *dot = strrchr(base, '.');
@@ -287,13 +287,13 @@ static void sv_start(void) {
 		if (random_token(t)) snprintf(L.pin, sizeof(L.pin), "%04u", (unsigned)(strtoul(t + 24, NULL, 16) % 10000));
 	}
 	snprintf(mf, sizeof(mf), "%d", L.max_files), snprintf(mb, sizeof(mb), "%lld", L.max_bytes);
-	snprintf(port, sizeof(port), "%d", atoi(env_or("KAPPS_LOCALSEND_PORT", "53317")));
+	snprintf(port, sizeof(port), "%d", atoi(env_or("CYBERSLATE_LOCALSEND_PORT", "53317")));
 	av[n++] = self_exe, av[n++] = "localsend-serve", av[n++] = L.spool, av[n++] = "--idle", av[n++] = "0";
 	av[n++] = "--kinds", av[n++] = L.kinds_s, av[n++] = "--port", av[n++] = port;
 	if (L.max_files > 0) av[n++] = "--max-files", av[n++] = mf;
 	if (L.max_bytes > 0) av[n++] = "--max-bytes", av[n++] = mb;
 	if (L.pin[0]) av[n++] = "--pin", av[n++] = L.pin;
-	if (getenv("KAPPS_LOCALSEND_IF")) av[n++] = "--if", av[n++] = getenv("KAPPS_LOCALSEND_IF");
+	if (getenv("CYBERSLATE_LOCALSEND_IF")) av[n++] = "--if", av[n++] = getenv("CYBERSLATE_LOCALSEND_IF");
 	av[n] = NULL;
 	if (!helper_start(&L.sv, av, NULL)) { snprintf(L.note, sizeof(L.note), "LocalSend couldn't start here."); return; }
 	if (!watched) helper_watch(&L.sv, sv_poll), watched = 1;
@@ -334,10 +334,10 @@ int localsend_receive(const LsAsk *ask, ls_done_fn done, void *ctx) {
 static void ls_enter(void) {
 	char d[700];
 	if (!L.open) L.open = 1, L.kinds = LS_ANY, snprintf(L.kinds_s, sizeof(L.kinds_s), "any"), L.done = NULL, L.n = 0;   /* (a shot: by its name) */
-	snprintf(d, sizeof(d), "%s/localsend", kapps_home), mkdir(d, 0755);
-	snprintf(L.spool, sizeof(L.spool), "%s/localsend/spool", kapps_home), mkdir(L.spool, 0755);
+	snprintf(d, sizeof(d), "%s/localsend", cs_home), mkdir(d, 0755);
+	snprintf(L.spool, sizeof(L.spool), "%s/localsend/spool", cs_home), mkdir(L.spool, 0755);
 	L.quiet_from = L.wifi_from = now_ms();
-	if (getenv("KAPPS_PREVIEW")) {   /* (shots: no network, nothing started) */
+	if (getenv("CYBERSLATE_PREVIEW")) {   /* (shots: no network, nothing started) */
 		L.state = W_LISTEN, snprintf(L.name, sizeof(L.name), "CyberSlate-7Q2X");
 		if (L.pin_on) snprintf(L.pin, sizeof(L.pin), "4071");
 		return;
@@ -359,7 +359,7 @@ static void ls_leave(void) {
 			logm("localsend: %s wasn't filed: kept as %s", strrchr(L.it[i].path, '/') + 1, dst);
 		free((char *)L.it[i].path), free((char *)L.it[i].from);
 	}
-	if (!getenv("KAPPS_PREVIEW")) spool_clean();
+	if (!getenv("CYBERSLATE_PREVIEW")) spool_clean();
 	L.n = 0, L.open = 0, L.asking = L.receiving = 0, L.done = NULL;
 }
 static void ls_close(const char *why) {
@@ -369,7 +369,7 @@ static void ls_close(const char *why) {
 }
 static void ls_tick(void) {
 	double t = now_ms();
-	if (getenv("KAPPS_PREVIEW")) return;
+	if (getenv("CYBERSLATE_PREVIEW")) return;
 	if (L.state == W_WIFI) {
 		if (wifi_online()) sv_start(), show();
 		else if (t - L.wifi_from > 30000 && !L.note[0]) snprintf(L.note, sizeof(L.note), "Wi-Fi isn't connected. Join a network in Settings, then open this again."), show();
@@ -427,7 +427,7 @@ Screen localsend_screen = {.name = "localsend_receive", .enter = ls_enter, .leav
 #define LA_H 560.0
 static Rect la_area(void) { return drect(LA_X - 4, LA_Y - 4, LA_W + 12, LA_H + 14); }
 static void la_enter(void) {
-	if (getenv("KAPPS_PREVIEW") && !L.a_sid[0]) {   /* (a shot: by its name) */
+	if (getenv("CYBERSLATE_PREVIEW") && !L.a_sid[0]) {   /* (a shot: by its name) */
 		snprintf(L.a_who, sizeof(L.a_who), "Ana's iPhone"), snprintf(L.a_model, sizeof(L.a_model), "iPhone");
 		snprintf(L.a_names[0], sizeof(L.a_names[0]), "The Odyssey.epub"), snprintf(L.a_names[1], sizeof(L.a_names[0]), "IMG_2619.PNG");
 		snprintf(L.a_names[2], sizeof(L.a_names[0]), "IMG_2620.PNG");
@@ -481,7 +481,7 @@ typedef struct { long t; int kind; char from[60], name[160], where[700]; } Row; 
 static Row rows[NROW];
 static int nrows, app_pin;
 enum { HOT_RECV = 1, HOT_PIN, HOT_JOURNAL0 = 50 };
-static void hist_path(char *p, size_t n) { snprintf(p, n, "%s/localsend/received.tsv", kapps_home); }
+static void hist_path(char *p, size_t n) { snprintf(p, n, "%s/localsend/received.tsv", cs_home); }
 static void hist_load(void) {
 	char p[700], l[1200];
 	hist_path(p, sizeof(p));
@@ -541,7 +541,7 @@ static void folder_name(const char *s, char *o, size_t n) {   /* a folder's name
 static void books_dir(char *o, size_t n) {   /* CyberSlate's own books folder (/mnt/us/books, separate from Amazon's documents/) */
 	reader_books_write_dir(o, n);
 }
-/* (rossini.h) each thing to where it belongs, and into the LocalSend app's list: a book to the Reader's folder, audio
+/* (cyberslate.h) each thing to where it belongs, and into the LocalSend app's list: a book to the Reader's folder, audio
  * to Audiobooks (a folder of its own a send), a text kept for Journal, anything else to `received` */
 void localsend_route(const LsItem *it, int n) {
 	char dst[1200], dir[900], adir[900] = "", folder[100], day[16], *pics = NULL;   /* PICS: Images' inbox item, as it grows */
@@ -563,8 +563,8 @@ void localsend_route(const LsItem *it, int n) {
 			if (fd >= 0) close(fd);
 			if (r > 0) {
 				t[r] = 0;
-				snprintf(p, sizeof(p), "%s/localsend/texts", kapps_home), mkdir(p, 0755);
-				snprintf(p, sizeof(p), "%s/localsend/texts/%ld-%d.txt", kapps_home, (long)now, i);
+				snprintf(p, sizeof(p), "%s/localsend/texts", cs_home), mkdir(p, 0755);
+				snprintf(p, sizeof(p), "%s/localsend/texts/%ld-%d.txt", cs_home, (long)now, i);
 				if (!write_file(p, t)) hist_add(LS_TEXT, it[i].from, t, p), moved++;
 			}
 			free(t);

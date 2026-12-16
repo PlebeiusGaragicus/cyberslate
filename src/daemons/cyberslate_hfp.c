@@ -1,15 +1,15 @@
 /*
- * rossini_hfp.c → rossini/bin/rossini-hfp.so: Bluetooth Hands-Free (the Audio Gateway side) inside
+ * cyberslate_hfp.c → cyberslate/bin/cyberslate-hfp.so: Bluetooth Hands-Free (the Audio Gateway side) inside
  * Amazon's btmanagerd, so a headset's microphone can reach the Kindle. Loaded with LD_PRELOAD into our own
  * btmanagerd instance (tools/hfp-lab.sh start); `stop` puts Amazon's back (`start btmanagerd`). No rootfs write.
  *
  * Bluedroid (libbluetooth.so, Android 7 era) has the AG built in and exports btif_hf_get_interface(), but nothing
- * of Amazon's ever calls it (libace_bt has no HFP calls; docs/rossini-audio-io.md). This does, on command, and
+ * of Amazon's ever calls it (libace_bt has no HFP calls; docs/audio-io.md). This does, on command, and
  * answers what a headset asks while the link comes up (AT+CIND?, +COPS?, +CLCC, …) as a phone with no call would.
  * The audio itself doesn't come through here: Bluedroid sends SCO to the chip's PCM side, and the chip to the
- * SoC's BT-CVSD block: /dev/rossini_sco (rossini/src/kmod/rossini_sco.c).
+ * SoC's BT-CVSD block: /dev/rossini_sco (cyberslate/src/kmod/rossini_sco.c).
  *
- * Commands, a line each, into the FIFO /var/tmp/rossini-hfp.cmd (made and opened at load, as root: btmanagerd
+ * Commands, a line each, into the FIFO /tmp/cyberslate/hfp.cmd (made and opened at load, as root: btmanagerd
  * then drops to uid 1003, and root's echo still reaches it):
  *   init                 btif_hf init (once; after btmanagerd has the stack up)
  *   connect [AA:BB:…]    the Service Level Connection to a paired headset (no address: the one connected for music)
@@ -28,7 +28,7 @@
  *   role AA:BB:… [master|slave]   diagnostic: log link role (`role 0|1 ADDR`: 0 = Kindle); with arg, request switch
  *   drop AA:BB:…         diagnostic: end the ACL link via HCI Disconnect (logs its handle).
  *                        `connect AA:BB:…` after it is the Kindle calling the headset back
- * Events, a line each, appended to /var/tmp/rossini-hfp.log: "conn N ADDR", "audio N ADDR", "wbs N", "at …",
+ * Events, a line each, appended to /tmp/cyberslate/hfp.log: "conn N ADDR", "audio N ADDR", "wbs N", "at …",
  * "button voice|answer|hangup|redial|key", "vol speaker|mic N", "codecs LIST ADDR" (the headset's AT+BAC),
  * "codec 1|2 ADDR" (what the next SCO carries: CVSD or mSBC; just before it opens), "role 0|1 ADDR", "link ADDR: …"
  * (who called whom, at each Accept / Create Connection and at `conn 3`), "audio up in N ms" (the setup command to
@@ -38,7 +38,7 @@
  * here. Three libbluetooth functions are called through its PLT, so our definitions interpose them: BTA_AgRegister (adds
  * codec negotiation), bta_ag_at_parse (rewrites AT+BAC, AT+BCS and AT+BCC in the buffer to +ZAC, +ZCS, +ZCC so the
  * stack hands them to on_unknown) and btsnd_hcic_setup_esco_conn (uses transparent air mode with HFP T2 settings when
- * mSBC is agreed). Active only when /var/tmp/rossini-hfp.wbs exists as the AG registers.
+ * mSBC is agreed). Active only when /tmp/cyberslate/hfp.wbs exists as the AG registers.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -58,9 +58,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#define CMD_FIFO "/var/tmp/rossini-hfp.cmd"
-#define LOG_FILE "/var/tmp/rossini-hfp.log"
-#define PCM_SOCK "/var/tmp/rossini-a2dp.pcm"
+#define CMD_FIFO "/tmp/cyberslate/hfp.cmd"
+#define LOG_FILE "/tmp/cyberslate/hfp.log"
+#define PCM_SOCK "/var/run/cyberslate/a2dp.pcm"
 
 /* Android 7's bt_hf.h, as libbluetooth.so lays it out: bthfInterface is 0x4c bytes (size + 18 calls; cleanup at
  * +0x40, connect at +8: libacehal_bt's bthal_hfp_* agree), the callbacks wbs at +0x28 and cind at +0x34. */
@@ -170,7 +170,7 @@ static volatile int want_msbc;		/* the next eSCO is to be transparent */
 static volatile int opening;		/* connect_audio sent, no "audio 2" yet */
 static volatile int msbc_failed;	/* an mSBC link didn't come up with this headset: CVSD until it reconnects */
 static volatile int codec_agreed;	/* the codec this connection's exchange settled (1, 2); 0: not asked yet */
-/* What is known of the headset, for whoever draws it (the control center): /var/tmp/rossini-hfp.state, KEY=value
+/* What is known of the headset, for whoever draws it (the control center): /tmp/cyberslate/hfp.state, KEY=value
  * lines, written whole and renamed at every change. calls: 1 connected for calls; battery: 0–100 (1% precision over
  * Apple AAP or HFP 1.7 BIEV, else 10–100 in tens over HFP AT+IPHONEACCEV; -1 not told); battery_charging: 1 charging
  * (AAP), 0 otherwise; call_volume: the headset's own for calls (0–15, its AT+VGS); volume: its own for music (0–127,
@@ -178,7 +178,7 @@ static volatile int codec_agreed;	/* the codec this connection's exchange settle
  * class of the audio major, from bt_config.conf's DevClass: 1 headset, 2 hands-free, 5 loudspeaker, 6 headphones,
  * 7 portable audio, 8 car audio, 10 hi-fi; 0 not known), for its picture; anc: Apple/Beats AAP listening mode
  * (-1 unsupported, 0 ready/unknown, 1 Off, 2 Noise Cancellation, 3 Transparency). */
-#define STATE_FILE "/var/tmp/rossini-hfp.state"
+#define STATE_FILE "/tmp/cyberslate/hfp.state"
 static volatile int st_hf_battery = -1, st_aap_battery = -1, st_aap_charging;
 static volatile int st_vgs = -1, st_avvol = -1, st_calls, st_anc = -1;
 static char st_addr[18];
@@ -231,7 +231,7 @@ static void state_write(void)
  * Bluedroid's A2DP control channel refuses a start while in a call when btif_hf_is_call_idle() returns 0 (called via
  * PLT). We interpose it to return 0 from `a2dp-suspend` until `noaudio` / `endcall`, after which the next audio write
  * restarts music automatically.
- * And nothing may be left behind by a program that died with the audio open (rossini-mic has no say when it is
+ * And nothing may be left behind by a program that died with the audio open (cyberslate-mic has no say when it is
  * killed; the headset's own AT+BCC opens SCO with nobody listening): the headset would stay in its call mode, silent
  * for music. sco_watch looks every 2 s while there is something to look at: SCO up and nobody has /dev/rossini_sco
  * open on three looks → closed; the hold with no SCO up or coming on five looks → let go. */
@@ -256,8 +256,8 @@ int btif_hf_is_call_idle(void)
  * over the air. Here we fix that with zero rootfs writes:
  *   1. btif_media_task_audio_feeding_init_req (PLT): patch 48 kHz 16-bit PCM feeding from 1 ch -> 2 ch (stereo), so
  *      btif_media_aa_read_feeding takes its zero-copy same-rate/same-channel path (UIPC_Read(1, ..., 512) -> SBC_Encoder).
- *   2. /var/tmp/rossini-a2dp.pcm (UNIX stream socket, created as root before btmanagerd drops to uid 1003): accepts
- *      framed 48 kHz 16-bit interleaved stereo PCM from rossini-play (bypassing audiomgrd completely), plus instant
+ *   2. /var/run/cyberslate/a2dp.pcm (UNIX stream socket, created as root before btmanagerd drops to uid 1003): accepts
+ *      framed 48 kHz 16-bit interleaved stereo PCM from cyberslate-play (bypassing audiomgrd completely), plus instant
  *      flush/pause/drain and low-latency mixed UI clicks.
  *   3. UIPC_Read (PLT): when our stereo client is active, feeds 512-byte stereo frames from our ring buffer (+ optional
  *      mixed click) and masks audiomgrd's idle STOP/SUSPEND on ch 0 (turning them into CHECK_READY so audiomgrd gets
@@ -1125,7 +1125,7 @@ void btif_rc_handler(unsigned char event, void *p_data)
 		}
 	} else if (event == 9 /* BTA_AV_RC_CLOSE_EVT */)
 		st_avvol = -1, state_write();
-	if (getenv("ROSSINI_HFP_DEBUG") && p_data) {
+	if (getenv("CYBERSLATE_HFP_DEBUG") && p_data) {
 		const uint8_t *m = p_data;
 		say("rc event %d: %02x %02x %02x %02x %02x %02x %02x %02x  %02x %02x %02x %02x", event, m[0], m[1], m[2], m[3], m[4], m[5],
 		    m[6], m[7], m[8], m[9], m[10], m[11]);
@@ -1418,7 +1418,7 @@ static hf_callbacks_t cbs = {
 
 /* Bluedroid registers the AG without codec negotiation: its +BRSF is 3431 (0xd67) with bit 9 (BTA_AG_FEAT_CODEC)
  * clear, so mSBC-capable headsets (e.g. OpenMove AT+BRSF=959, bit 7 set) never send AT+BAC and SCO stays CVSD.
- * btif_hf_execute_service calls BTA_AgRegister via PLT, so we interpose it to set the bit when /var/tmp/rossini-hfp.wbs
+ * btif_hf_execute_service calls BTA_AgRegister via PLT, so we interpose it to set the bit when /tmp/cyberslate/hfp.wbs
  * exists and log the features either way. */
 #define AG_FEAT_CODEC 0x200
 /* Hands-Free follows A2DP. Amazon's connection manager connects headsets for A2DP only ("HFP Not Supported in
@@ -1915,7 +1915,7 @@ void BTA_AgRegister(unsigned int services, unsigned char sec, unsigned int featu
 		say("err ag register: libbluetooth's BTA_AgRegister not found");
 		return;
 	}
-	wbs_on = access("/var/tmp/rossini-hfp.wbs", F_OK) == 0;
+	wbs_on = access("/tmp/cyberslate/hfp.wbs", F_OK) == 0;
 	if (wbs_on)
 		f |= AG_FEAT_CODEC;
 	say("ag register services 0x%x sec 0x%x features 0x%x -> 0x%x app %u", services, sec, features, f, app_id);
@@ -2099,6 +2099,8 @@ __attribute__((constructor)) static void start(void)
 
 	if (n <= 0 || !strstr(exe, "btmanagerd"))
 		return;
+	if (mkdir("/tmp/cyberslate", 0777) == 0) chmod("/tmp/cyberslate", 01777);
+	mkdir("/var/run/cyberslate", 0755);
 	log_fd = open(LOG_FILE, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 	unlink(CMD_FIFO);
 	if (mkfifo(CMD_FIFO, 0600)) {
