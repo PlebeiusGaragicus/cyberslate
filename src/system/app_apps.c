@@ -1240,7 +1240,7 @@ static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was 
 		return 1;
 	}
 	if (e->type != EV_TAP) return 0;
-	if (!strcmp(a->id, "kindle")) ourside_open_kindle();   /* (exits to Amazon's UI, starting lab126_gui if stopped) */
+	if (!strcmp(a->id, "kindle")) startup_open_kindle();   /* (exits to Amazon's UI, starting lab126_gui if stopped) */
 	else if (!strcmp(a->id, "utilities")) push(&settings_screen);
 	else if (!strcmp(a->id, "experiments")) push(&experiments_screen);
 	else rossini_open(a->id);

@@ -18,7 +18,7 @@
  * LOCKOUT_MS. Disabling or changing a pattern/PIN requires entering it first, and disabling deletes the stored hash
  * (any leftover hash while disabled is deleted when Unlock opens) so a forgotten secret can never lock the device later.
  * Recovery if forgotten: delete the hash file over SSH to fall back to Slide. A wake that relaunches our app
- * (ourside_wake) starts locked via ROSSINI_LOCK=1; cold power-on is not locked.
+ * (startup_wake) starts locked via ROSSINI_LOCK=1; cold power-on is not locked.
  *
  * Visibility after wake: winmgr pushes two full-screen updates ~1–1.5 s after outOfScreenSaver that can overwrite our
  * initial frame. If untouched for REASSERT_MS after wake, lock_screen redraws with full GC16; any touch off the knob
@@ -524,7 +524,7 @@ static int code_mode(int m) { return m == L_PATTERN || m == L_PIN; }
 static void un_draw(void) {
 	clear_screen(WHITE);
 	header("Unlock", NULL, 0);
-	int apps = ourside_on(), cur = lock_mode();
+	int apps = startup_on(), cur = lock_mode();
 	text_box(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 56, LEFT, apps ? DARK : GRAY,
 		 apps ? "What a wake asks for" : "With Start up › Apps only (Kindle mode: Amazon's)");
 	for (int i = 0; i < nmodes(); i++) {

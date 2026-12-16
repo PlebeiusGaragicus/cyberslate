@@ -13,7 +13,7 @@ spec; this page holds what the code can't say: the kernel's behaviour, the contr
 | Power, light, battery | `rossini-powerd` (`src/helpers/rossini_powerd.c`) | `/dev/input/event0` (`bd71828-pwrkey`), uevents, `/dev/frontlight`, `/sys/class/power_supply/bd71827_bat`, `/sys/class/rtc/rtc0`, `/sys/power/state` | powerd, deviced, systemui |
 | Wi-Fi, DHCP, clock | `rossini-netd` (`rossini_netd.c`), `device/dhcp.sh` | `/dev/wmtWifi`, `wlan0`, the stock `wpa_supplicant` binary's control socket, BusyBox `udhcpc`, `ntpdate` | wifid, cmd, tzd |
 | Bluetooth, audio out, headset mic | `rossini-btd` (`rossini_btd.c`, BTstack 1.8.3) | `/dev/stpbt` (HCI H4), `/dev/rossini_sco` (`rossini_sco.ko`), `/dev/uhid` | btmanagerd, acsbtfd, audiomgrd, broadcastd, ipcservicemanager, playermgr |
-| Boot, the way back, the watchdog | `device/ourside.sh` (`/etc/upstart/rossini-ourside.conf`) | Upstart's `starting lab126_gui` / `starting framework` | – |
+| Boot, the way back, the watchdog | `device/startup.sh` (`/etc/upstart/rossini-startup.conf`) | Upstart's `starting lab126_gui` / `starting framework` | – |
 
 Each daemon is one static musl binary with a line-oriented UNIX socket (`/var/run/rossini-{powerd,netd,btd}.sock`,
 mode 0660; `BINARY --cmd …` is a one-shot client) and a log under `/mnt/us/rossini/logs/` (`rossini-powerd.txt`,
@@ -28,17 +28,17 @@ drag and drop, and the `KINDLE` file below), `udevd`, `lipc-daemon`, `dbus`, `sy
 
 - **Boot once.** The Upstart hook writes `/var/local/rossini/boot-arming` before it holds Amazon back; `rossini`
   removes it only after a drawn frame *and* a real touch or key. A boot that finds it (and no
-  `/tmp/rossini-ourside-armed` from the same boot) removes it and stands aside: Amazon's UI, nothing of ours. So a
+  `/tmp/rossini-startup-armed` from the same boot) removes it and stands aside: Amazon's UI, nothing of ours. So a
   ~40 s power-button hold on a slate that doesn't answer leads to Amazon's UI.
 - **Asked for before anything is held back:** `/tmp/rossini-kindle-chosen`, `/mnt/us/rossini/KINDLE` (a file made
   over USB from any computer), `/mnt/us/emergency.sh` (the jailbreak's), missing binaries.
-- **The guard** (`ourside.sh guard`, every 15 s while awake): starts a daemon that died, opens the app again if it
+- **The guard** (`startup.sh guard`, every 15 s while awake): starts a daemon that died, opens the app again if it
   died (more than 3 times in a row: Amazon's UI), and starts Amazon's UI when the app's heartbeat
   (`/tmp/rossini-heartbeat`) stands still for 180 s. It stands back only while a deploy's stage
   (`/mnt/us/rossini/.deploy`) changed in the last 10 minutes.
 - **Settings › Kindle** shows `rossini splash "Booting…"` (with live boot-console steps) and starts
-  Amazon's stack on demand (`ourside.sh kindle`); swiping up triggers `ourside.sh reclaim` directly from `launch.sh`
-  (guarded by `/tmp/rossini-reclaim.lock`, streaming live steps on `rossini splash "Loading CyberSlate OS…"` with no
+  Amazon's stack on demand (`startup.sh kindle`); swiping up triggers `startup.sh reclaim` directly from `launch.sh`
+  (guarded by `/tmp/rossini-reclaim.lock`, streaming live steps on `rossini splash "Loading CyberSlate…"` with no
   intermediate X11 window) to tear Amazon's stack back down. Automated fallback never invokes `rossini splash`.
 - The hook must return at once (Upstart waits for it): no loop, no sleep, no network.
 - Amazon's own crash counters must not be fed: `lab126_gui.conf` gives up after 3 restarts or 2 reboots ("contact
@@ -93,7 +93,7 @@ drag and drop, and the `KINDLE` file below), `udevd`, `lipc-daemon`, `dbus`, `sy
 - Audio in: `/var/tmp/rossini-a2dp.pcm` (framed PCM from `rossini-play`, `-tts`, `-noise`, `-tone`; `btd_pcm.h`), one
   SBC encoder per headset. The mic is one eSCO link at a time over `/dev/rossini_sco`; the MT6631 wants the voice
   setting `0x0063` for mSBC (rewritten in `btd_stpbt.c`).
-- `/etc/upstart/acsbtfd.conf`'s `post-stop` calls `lipc-set-prop com.lab126.powerd preventScreenSaver 0`, so `ourside.sh`
+- `/etc/upstart/acsbtfd.conf`'s `post-stop` calls `lipc-set-prop com.lab126.powerd preventScreenSaver 0`, so `startup.sh`
   stops stock Bluetooth before stopping stock `powerd` (otherwise `initctl stop acsbtfd` stalls on lipc and fails).
   During temporary **Settings › Kindle** visits, `rossini watch` skips starting legacy `btstack.sh` unless
   `config/btd-legacy` is set.
@@ -124,5 +124,5 @@ many sleeps is a number.
 ## Checking it
 
 Host tests (in `tools/check.sh`): `powerd-test.py`, `netd-test.py`, `btd-test.py` (a mock H4 controller),
-`ourside-test.py`, `evdev-test.py`. On the Kindle, over SSH and undone by themselves (in the lab repo's `tools/`):
-`ourside-probe.sh`, `fbdirect-probe.sh`, `powerd-probe.sh`, `netd-probe.sh`, `btd-probe.sh`.
+`startup-test.py`, `evdev-test.py`. On the Kindle, over SSH and undone by themselves (in the lab repo's `tools/`):
+`startup-probe.sh`, `fbdirect-probe.sh`, `powerd-probe.sh`, `netd-probe.sh`, `btd-probe.sh`.

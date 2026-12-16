@@ -1,27 +1,27 @@
 #!/bin/sh
-# ourside.sh — Boot straight into CyberSlate (pure-Linux: no Java, no KPPMainApp, no X11/blanket, no stock
+# startup.sh — Boot straight into CyberSlate (pure-Linux: no Java, no KPPMainApp, no X11/blanket, no stock
 # powerd, no stock wifid/cmd/tzd, and no Amazon telemetry/cloud daemons; uses standalone rossini-powerd,
 # rossini-netd, and ROSSINI_EVDEV=1 direct /dev/fb0 & /dev/input/event1) on Basic 2024.
 #
-#   ourside.sh on             install /etc/upstart/rossini-ourside.conf (replaces nothing of Amazon's; reversible)
-#   ourside.sh off            remove /etc/upstart/rossini-ourside.conf, clear arming flag, stop guard
-#   ourside.sh status         print installed/active/arming/powerd/netd/x/guard status (exit 0 if installed, 1 if not)
-#   ourside.sh boot [JOB]     Upstart `starting lab126_gui` / `starting framework` hook (MUST stay instant)
-#   ourside.sh launch         detached boot runner: stop Amazon UI/powerd/net/telemetry, start rossini-powerd/netd + Apps + guard
-#   ourside.sh guard          runtime heartbeat watchdog: relaunch on crash, fall back to stock Kindle on stall/loop
-#   ourside.sh kindle         start Amazon's Kindle UI on demand (stops our daemons, restores stock net/deps/powerd/x/lab126_gui)
-#   ourside.sh reclaim        stop Amazon's UI/powerd/net/telemetry cleanly when returning from Settings › Kindle
-#   ourside.sh prune          stop idle Amazon telemetry/cloud/bloat jobs now (keeps Bluetooth and USB MTP untouched)
-#   ourside.sh watch-restart  restart detached `rossini watch` (used by deploy-rossini.sh while lab126_gui is stopped)
-#   ourside.sh powerd-restart restart standalone rossini-powerd preserving current frontlight
-#   ourside.sh netd-restart   restart standalone rossini-netd
-#   ourside.sh fallback [WHY] restore stock Amazon Kindle UI immediately
+#   startup.sh on             install /etc/upstart/rossini-startup.conf (replaces nothing of Amazon's; reversible)
+#   startup.sh off            remove /etc/upstart/rossini-startup.conf, clear arming flag, stop guard
+#   startup.sh status         print installed/active/arming/powerd/netd/x/guard status (exit 0 if installed, 1 if not)
+#   startup.sh boot [JOB]     Upstart `starting lab126_gui` / `starting framework` hook (MUST stay instant)
+#   startup.sh launch         detached boot runner: stop Amazon UI/powerd/net/telemetry, start rossini-powerd/netd + Apps + guard
+#   startup.sh guard          runtime heartbeat watchdog: relaunch on crash, fall back to stock Kindle on stall/loop
+#   startup.sh kindle         start Amazon's Kindle UI on demand (stops our daemons, restores stock net/deps/powerd/x/lab126_gui)
+#   startup.sh reclaim        stop Amazon's UI/powerd/net/telemetry cleanly when returning from Settings › Kindle
+#   startup.sh prune          stop idle Amazon telemetry/cloud/bloat jobs now (keeps Bluetooth and USB MTP untouched)
+#   startup.sh watch-restart  restart detached `rossini watch` (used by deploy-rossini.sh while lab126_gui is stopped)
+#   startup.sh powerd-restart restart standalone rossini-powerd preserving current frontlight
+#   startup.sh netd-restart   restart standalone rossini-netd
+#   startup.sh fallback [WHY] restore stock Amazon Kindle UI immediately
 #
 # Safety contract (boot-once failsafe):
 #   1. Before holding back lab126_gui, `boot` writes persistent /var/local/rossini/boot-arming (+ sync) and RAM
-#      /tmp/rossini-ourside-armed.
+#      /tmp/rossini-startup-armed.
 #   2. `rossini` unlinks boot-arming ONLY after drawing a frame AND handling the first real user touch/key/button.
-#   3. If a reboot happens before boot-arming is cleared (e.g. 40 s power-button reset), RAM ourside-armed is gone
+#   3. If a reboot happens before boot-arming is cleared (e.g. 40 s power-button reset), RAM startup-armed is gone
 #      while boot-arming remains: `boot` clears boot-arming, touches /tmp/rossini-boot-fallback, and stands completely
 #      aside (stock Amazon UI boots, and rossini-watch also stands aside — nothing of ours runs).
 #   4. Additional escape hatches checked before holding anything back:
@@ -30,10 +30,10 @@
 DIR=${KAPPS_DIR:-/mnt/us/rossini}
 HOME_DIR=${KAPPS_HOME:-$DIR}
 ETC_UPSTART=${ROSSINI_UPSTART_DIR:-/etc/upstart}
-JOB=$ETC_UPSTART/rossini-ourside.conf
+JOB=$ETC_UPSTART/rossini-startup.conf
 WATCH_JOB=$ETC_UPSTART/rossini-watch.conf
 ARMING=${ROSSINI_BOOT_ARMING:-/var/local/rossini/boot-arming}
-ARMED=${ROSSINI_OURSIDE_ARMED:-/tmp/rossini-ourside-armed}
+ARMED=${ROSSINI_STARTUP_ARMED:-/tmp/rossini-startup-armed}
 FALLBACK=${ROSSINI_BOOT_FALLBACK:-/tmp/rossini-boot-fallback}
 CHOSEN=${ROSSINI_KINDLE_CHOSEN:-/tmp/rossini-kindle-chosen}
 KINDLE_SIDE=${ROSSINI_KINDLE_SIDE:-/tmp/rossini-kindle-side}
@@ -59,7 +59,7 @@ DEPLOY_DIR=${ROSSINI_DEPLOY_DIR:-$DIR/.deploy}
 KPP_STARTED=${ROSSINI_KPP_STARTED:-/tmp/kppmainapp_started}
 SPLASH_STARTED=${ROSSINI_SPLASH_STARTED:-/var/local/decanter/KPP_SPLASH_STARTED}
 CPU_GOV=${ROSSINI_CPU_GOV:-/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor}
-LOG=${ROSSINI_OURSIDE_LOG:-$HOME_DIR/logs/ourside.txt}
+LOG=${ROSSINI_STARTUP_LOG:-$HOME_DIR/logs/startup.txt}
 GUARD_POLL=${ROSSINI_GUARD_POLL:-15}
 GUARD_STALL=${ROSSINI_GUARD_STALL:-180}
 GUARD_MAX_CRASH=${ROSSINI_GUARD_MAX_CRASH:-3}
@@ -87,7 +87,7 @@ detach() {
 }
 
 splash_start() {
-	[ "${ROSSINI_OURSIDE_NO_SPLASH:-0}" = 1 ] && return 0
+	[ "${ROSSINI_STARTUP_NO_SPLASH:-0}" = 1 ] && return 0
 	[ -x "$DIR/bin/rossini" ] || return 0
 	splash_stop
 	rm -f "$SPLASH_FIFO"
@@ -214,16 +214,16 @@ start_kaf() {
 }
 
 use_pure_linux() {
-	[ "${ROSSINI_OURSIDE_PHASE1:-0}" != 1 ] && [ -x "$DIR/bin/rossini-powerd" ]
+	[ "${ROSSINI_STARTUP_PHASE1:-0}" != 1 ] && [ -x "$DIR/bin/rossini-powerd" ]
 }
 
 use_pure_netd() {
-	[ "${ROSSINI_OURSIDE_PHASE1:-0}" != 1 ] && [ "${ROSSINI_OURSIDE_NETD:-1}" != 0 ] &&
+	[ "${ROSSINI_STARTUP_PHASE1:-0}" != 1 ] && [ "${ROSSINI_STARTUP_NETD:-1}" != 0 ] &&
 	[ ! -f "$HOME_DIR/config/netd-legacy" ] && [ -x "$DIR/bin/rossini-netd" ]
 }
 
 use_pure_btd() {
-	[ "${ROSSINI_OURSIDE_PHASE1:-0}" != 1 ] && [ "${ROSSINI_OURSIDE_BTD:-1}" != 0 ] &&
+	[ "${ROSSINI_STARTUP_PHASE1:-0}" != 1 ] && [ "${ROSSINI_STARTUP_BTD:-1}" != 0 ] &&
 	[ ! -f "$HOME_DIR/config/btd-legacy" ] && [ -x "$DIR/bin/rossini-btd" ]
 }
 
@@ -235,7 +235,7 @@ AMAZON_BLOAT_JOBS="minerva_service platformmetricsd minervaproxy minervad odot l
 STOCK_KINDLE_DEPS="dynconfig demd dpmd ace_eventmgr ace_messaging_service appmgrd playermgr playermgr_limit registrationd todo"
 
 stop_amazon_bloat() {
-	[ "${ROSSINI_OURSIDE_KEEP_BLOAT:-0}" = 1 ] && return 0
+	[ "${ROSSINI_STARTUP_KEEP_BLOAT:-0}" = 1 ] && return 0
 	n=0
 	for j in $AMAZON_BLOAT_JOBS; do
 		if initctl status "$j" 2>/dev/null | grep -q 'start/'; then
@@ -712,14 +712,14 @@ on)
 	mkdir -p "$ETC_UPSTART"
 	cat > "$JOB" <<-'EOF'
 	# Boot straight into CyberSlate (no Java framework, no KPPMainApp) with boot-once failsafe.
-	# Installed by /mnt/us/rossini/ourside.sh on; `ourside.sh off` removes this file.
-	description "rossini ourside: hold back Amazon UI with boot-once fallback"
+	# Installed by /mnt/us/rossini/startup.sh on; `startup.sh off` removes this file.
+	description "rossini startup: hold back Amazon UI with boot-once fallback"
 	start on starting lab126_gui or starting framework
 	task
 	script
 		export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-		[ -x /mnt/us/rossini/ourside.sh ] || exit 0
-		exec /bin/sh /mnt/us/rossini/ourside.sh boot "${JOB:-lab126_gui}"
+		[ -x /mnt/us/rossini/startup.sh ] || exit 0
+		exec /bin/sh /mnt/us/rossini/startup.sh boot "${JOB:-lab126_gui}"
 	end script
 	EOF
 	patch_watch_job_if_needed
@@ -806,7 +806,7 @@ boot)
 	: > "$ARMED"
 	initctl stop --no-wait "$TARGET" 2>/dev/null || true
 	note "boot ($TARGET): armed ($ARMING written), held back $TARGET, spawning launcher"
-	detach /bin/sh "$DIR/ourside.sh" launch
+	detach /bin/sh "$DIR/startup.sh" launch
 	exit 0
 	;;
 
@@ -820,7 +820,7 @@ launch)
 	done
 	stop_early_amazon_ui
 	clear_boot_splash
-	splash_start "Loading CyberSlate OS…"
+	splash_start "Loading CyberSlate…"
 	splash_log "OK Held back stock UI (lab126_gui, framework)"
 	# Stop stock BT before stock powerd: acsbtfd's post-stop calls lipc-set-prop on com.lab126.powerd and hangs if powerd is already down.
 	if use_pure_btd; then
@@ -876,7 +876,7 @@ launch)
 	use_pure_linux && stop_amazon_bloat
 	set_ondemand
 	[ -f "$CHOSEN" ] && exit 0
-	detach /bin/sh "$DIR/ourside.sh" guard
+	detach /bin/sh "$DIR/startup.sh" guard
 	;;
 
 guard)
@@ -966,7 +966,7 @@ reclaim)
 	fi
 	trap 'splash_stop; rm -rf "$RECLAIM_LOCK"' EXIT
 	note "reclaim: returning from stock reader — stopping stock UI cleanly"
-	splash_start "Loading CyberSlate OS…"
+	splash_start "Loading CyberSlate…"
 	[ "$RECLAIM_DELAY" -gt 0 ] 2>/dev/null && sleep "$RECLAIM_DELAY"
 	rm -f "$CHOSEN" "$KINDLE_SIDE" "$KPP_STARTED"
 	had_kpp=0; had_java=0; had_pillow=0
@@ -1051,7 +1051,7 @@ reclaim)
 	fi
 	rm -rf "$RECLAIM_LOCK"
 	trap - EXIT
-	detach /bin/sh "$DIR/ourside.sh" guard
+	detach /bin/sh "$DIR/startup.sh" guard
 	;;
 
 watch-restart)
@@ -1090,7 +1090,7 @@ fallback)
 	;;
 
 *)
-	echo "usage: ourside.sh on|off|status|boot [JOB]|launch|guard|kindle|reclaim|watch-restart|fallback [WHY]"
+	echo "usage: startup.sh on|off|status|boot [JOB]|launch|guard|kindle|reclaim|watch-restart|fallback [WHY]"
 	exit 2
 	;;
 esac

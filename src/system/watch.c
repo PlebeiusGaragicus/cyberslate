@@ -18,7 +18,7 @@
  * screen. Blocks in poll() between touches. `--dry` only logs. Started at boot (autostart.sh) or by launch.sh
  * (pid /tmp/rossini-watch.pid, log logs/watch.txt).
  *
- * Start up › Apps (ourside.c): on first start after boot, ourside_boot opens Apps once Amazon's Home is up.
+ * Start up › Apps (startup.c): on first start after boot, startup_boot opens Apps once Amazon's Home is up.
  * watch_started hook (cyberslate.c): runs the Bluetooth AVRCP Play listener (com.lab126.btfd.media:BTavrcpCommand)
  * so pressing Play on headphones while no CyberSlate app is open resumes playback via `launch.sh resume` (while an
  * app is open, shell.c handles AVRCP directly).
@@ -39,7 +39,7 @@ const char *env_or(const char *name, const char *def);
 const char *dev_input(const char *env, const char *words, const char *def);
 double now_ms(void);
 int watch_main(int argc, char **argv);
-void ourside_boot(void);   /* (ourside.c: Start up › Apps) */
+void startup_boot(void);   /* (startup.c: Start up › Apps) */
 
 #define MAXS 32
 #define BOTTOM_ZONE 110   /* device px from the panel's bottom where the swipe must start (~9 mm) */
@@ -126,7 +126,7 @@ int watch_main(int argc, char **argv) {
 	logm("watch: %s (%dx%d%s), a swipe up from the bottom edge opens Apps (Home, the Library, a book's swipe-up "
 	     "screen)%s", dev, ax.maximum + 1, ay.maximum + 1, rot_base >= 0 ? ", turned with the screen" : "",
 	     dry ? " (dry run: only logged)" : "");
-	if (!dry) ourside_boot();   /* (Start up › Apps: Apps at power-on, once per boot) */
+	if (!dry) startup_boot();   /* (Start up › Apps: Apps at power-on, once per boot) */
 	if (!dry && watch_started) watch_started(launch);
 
 	int cur = 0, id[MAXS], x[MAXS], y[MAXS];

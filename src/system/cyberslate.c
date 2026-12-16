@@ -83,7 +83,7 @@ static void headphones_watch(const char *launch) {
 		char bp[700], btd_bin[700], btd_leg[700];
 		snprintf(btd_bin, sizeof(btd_bin), "%s/bin/rossini-btd", kd);
 		cfg_path(btd_leg, sizeof(btd_leg), "btd-legacy");
-		if (ourside_only_on() && access(btd_leg, F_OK) != 0 && access(btd_bin, X_OK) == 0) {
+		if (startup_only_on() && access(btd_leg, F_OK) != 0 && access(btd_bin, X_OK) == 0) {
 			logm("watch: skipping legacy btstack.sh (CyberSlate-only uses rossini-btd)");
 		} else {
 			cfg_path(bp, sizeof(bp), "btstack.conf");

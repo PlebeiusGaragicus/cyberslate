@@ -206,22 +206,22 @@ void icon_power(double cx, double cy, double s, int g);
 void icon_tent(double cx, double cy, double s, int g);   /* Boondocking's */
 void icon_sync(double cx, double cy, double s, int g);
 void icon_screensaver(double cx, double cy, double s, int g);
-/* ourside.c: Start up (Apps › Settings): Kindle, Apps (over Amazon's UI), or CyberSlate only (boot straight into
+/* startup.c: Start up (Apps › Settings): Kindle, Apps (over Amazon's UI), or CyberSlate only (boot straight into
  * CyberSlate with Amazon's UI and Java held back, boot-once failsafe, and on-demand Settings › Kindle) */
 extern Screen startup_screen;
-extern int ourside_stay;        /* this app process stays through sleep (Apps or CyberSlate-only mode) */
-int ourside_on(void);           /* config/startup.conf says start=apps or start=only */
-int ourside_only_on(void);      /* config/startup.conf says start=only (boot straight into CyberSlate) */
-int ourside_only_active(void);  /* this boot is running in CyberSlate-only mode (lab126_gui held back) */
-void ourside_leave(void);       /* the app closes on purpose: Amazon's side until Apps opens (Apps mode) */
-void ourside_entered(void);     /* one of our windowed apps opened (reclaims Amazon UI if returning from Kindle) */
-void ourside_open_kindle(void); /* Settings › Kindle: exit to Amazon UI (starting lab126_gui if stopped) */
-void ourside_note_frame(void);  /* boot-once failsafe: first live frame presented */
-void ourside_note_input(void);  /* boot-once failsafe: first real user touch/key/button handled */
-void ourside_heartbeat(unsigned beat); /* runtime watchdog: update /tmp/rossini-heartbeat while awake */
-void ourside_boot(void);        /* the watcher's start: Apps at power-on (Apps mode, once per boot) */
-void ourside_wake(void);        /* the watcher at a wake: Apps again if ours died */
-int ourside_splash_run(const char *subtitle, const char *fifo_path, int timeout_s,
+extern int startup_stay;        /* this app process stays through sleep (Apps or CyberSlate-only mode) */
+int startup_on(void);           /* config/startup.conf says start=apps or start=only */
+int startup_only_on(void);      /* config/startup.conf says start=only (boot straight into CyberSlate) */
+int startup_only_active(void);  /* this boot is running in CyberSlate-only mode (lab126_gui held back) */
+void startup_leave(void);       /* the app closes on purpose: Amazon's side until Apps opens (Apps mode) */
+void startup_entered(void);     /* one of our windowed apps opened (reclaims Amazon UI if returning from Kindle) */
+void startup_open_kindle(void); /* Settings › Kindle: exit to Amazon UI (starting lab126_gui if stopped) */
+void startup_note_frame(void);  /* boot-once failsafe: first live frame presented */
+void startup_note_input(void);  /* boot-once failsafe: first real user touch/key/button handled */
+void startup_heartbeat(unsigned beat); /* runtime watchdog: update /tmp/rossini-heartbeat while awake */
+void startup_boot(void);        /* the watcher's start: Apps at power-on (Apps mode, once per boot) */
+void startup_wake(void);        /* the watcher at a wake: Apps again if ours died */
+int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_s,
 		       const char *const *lines, int nlines, const char *png_path);
 void apps_wordmark_load(void);  /* load remembered CYBERSLATE wordmark font into CYBER */
 /* app_webconfig.c, webconfig.c: Web Config (Settings): the settings from the phone's browser */

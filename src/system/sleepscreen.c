@@ -47,7 +47,7 @@ int netd_active(void);
 int netd_cmd(const char *cmd, char *reply, size_t n);
 int netd_status(int *radio, char *state, size_t sn, int *sig, char *ssid, size_t ssidn, char *ip, size_t ipn);
 void sleepd_start(const char *self);
-void ourside_wake(void);   /* (ourside.c) */
+void startup_wake(void);   /* (startup.c) */
 int sleepscreen_save(const unsigned char *px, int w, int h, int stride);
 void sleepscreen_unsave(void);
 #define SLEEP_UNDER "/tmp/rossini-sleep-under"   /* (rossini.h) */
@@ -512,7 +512,7 @@ static void sleepd_handle(const char *ev, int arg, const char *raw_line) {
 		job_stop();
 		under_clear();   /* (what was on the screen: not kept past the sleep) */
 		ssh_on_wake();
-		ourside_wake();   /* (Start up › Apps: Apps again if ours died) */
+		startup_wake();   /* (Start up › Apps: Apps again if ours died) */
 	} else if (!strcmp(ev, "readyToSuspend")) {
 		if (wakes(mode)) arm(arg);
 		if (job > 0 && access(SYNCING, F_OK) == 0 && !powerd_active()) {   /* (stock powerd: wake sync holds via abortSuspend; rossini-powerd uses hold sleep-sync) */

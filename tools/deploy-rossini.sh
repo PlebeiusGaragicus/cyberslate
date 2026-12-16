@@ -55,7 +55,7 @@ manifest() {
 	[ -f bin/rossini-vault ] && echo "bin/rossini-vault rossini/bin/rossini-vault p"
 	echo "device/btstack.sh rossini/btstack.sh p"
 	echo "device/launch.sh rossini/launch.sh r"
-	for f in autostart.sh ourside.sh dhcp.sh netd-migrate.sh cmds.sh bt-keyboard.sh storytime-sync.sh hostnet.sh transcribe.sh; do echo "device/$f rossini/$f p"; done
+	for f in autostart.sh startup.sh dhcp.sh netd-migrate.sh cmds.sh bt-keyboard.sh storytime-sync.sh hostnet.sh transcribe.sh; do echo "device/$f rossini/$f p"; done
 	for f in device/icons/*.png; do case "$f" in */ssh.png) ;; *) echo "$f rossini/icons/${f##*/} p" ;; esac; done
 	for f in device/fonts/*; do echo "$f rossini/fonts/${f##*/} p"; done
 	for f in device/dict/en.txt device/dict/LICENSE.txt; do echo "$f rossini/dict/${f##*/} p"; done
@@ -177,7 +177,7 @@ if [ "$RESTART" = 1 ] && [ "$NOW" != 1 ]; then
 fi
 WAS=   # audio playing as the app closes: it plays again after (the app's ROSSINI_RESUME_PLAY)
 [ "$RESTART" = 1 ] && [ "$NOW" = 1 ] && playing && WAS=1
-touch $S   # (ourside.sh's guard stands back while the stage is fresh: deploy_swapping)
+touch $S   # (startup.sh's guard stands back while the stage is fresh: deploy_swapping)
 A=$(cat /tmp/rossini-app.pid 2>/dev/null); up=
 F=$(cat /tmp/rossini-front 2>/dev/null); SC=$(cat /tmp/rossini-screen 2>/dev/null)   # (what was in front: opened again after)
 if [ "$RESTART" = 1 ] && [ -n "$A" ] && kill -0 "$A" 2>/dev/null && tr '\0' ' ' < /proc/$A/cmdline | grep -q 'bin/rossini '; then
@@ -209,24 +209,24 @@ for m in $D/migrations/*.sh; do   # (each once: files moved to where the new ver
 done
 sync
 touch $S
-if grep -q '^rossini/bin/rossini-powerd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-powerd.sock ] && [ -x $D/ourside.sh ]; then
-	sh $D/ourside.sh powerd-restart >> $L 2>&1
+if grep -q '^rossini/bin/rossini-powerd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-powerd.sock ] && [ -x $D/startup.sh ]; then
+	sh $D/startup.sh powerd-restart >> $L 2>&1
 fi
-if grep -q '^rossini/bin/rossini-netd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-netd.sock ] && [ -x $D/ourside.sh ]; then
-	sh $D/ourside.sh netd-restart >> $L 2>&1
+if grep -q '^rossini/bin/rossini-netd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-netd.sock ] && [ -x $D/startup.sh ]; then
+	sh $D/startup.sh netd-restart >> $L 2>&1
 fi
-if grep -q '^rossini/bin/rossini-btd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-btd.sock ] && [ -x $D/ourside.sh ]; then
-	sh $D/ourside.sh btd-restart >> $L 2>&1
+if grep -q '^rossini/bin/rossini-btd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/rossini-btd.sock ] && [ -x $D/startup.sh ]; then
+	sh $D/startup.sh btd-restart >> $L 2>&1
 fi
-if grep -q '^rossini/ourside.sh ' $S/MANIFEST 2>/dev/null && kill -0 "$(cat /tmp/rossini-guard.pid 2>/dev/null)" 2>/dev/null; then
-	setsid sh $D/ourside.sh guard < /dev/null >> $D/logs/ourside.txt 2>&1 &   # (a running guard keeps the script it began with)
+if grep -q '^rossini/startup.sh ' $S/MANIFEST 2>/dev/null && kill -0 "$(cat /tmp/rossini-guard.pid 2>/dev/null)" 2>/dev/null; then
+	setsid sh $D/startup.sh guard < /dev/null >> $D/logs/startup.txt 2>&1 &   # (a running guard keeps the script it began with)
 fi
 if grep -q '^sshd/kmdns ' $S/MANIFEST 2>/dev/null && [ -f /var/run/kmdns.pid ] && [ -x $D/dhcp.sh ]; then
 	sh $D/dhcp.sh kmdns >> $L 2>&1 || true
 fi
 if [ "$RESTART" = 1 ]; then
-	if initctl status lab126_gui 2>/dev/null | grep -q stop/ && [ -x $D/ourside.sh ]; then
-		sh $D/ourside.sh watch-restart >> $L 2>&1
+	if initctl status lab126_gui 2>/dev/null | grep -q stop/ && [ -x $D/startup.sh ]; then
+		sh $D/startup.sh watch-restart >> $L 2>&1
 	elif [ -f /etc/upstart/rossini-watch.conf ]; then restart rossini-watch > /dev/null 2>&1 || start rossini-watch > /dev/null 2>&1
 	else W=$(cat /tmp/rossini-watch.pid 2>/dev/null); [ -n "$W" ] && kill "$W" 2>/dev/null; fi
 	sleep 2

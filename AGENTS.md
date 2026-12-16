@@ -12,7 +12,7 @@ If the user cloned this repository to install CyberSlate on their jailbroken Kin
 
 ## Hard Safety & UX Rules
 
-- **Guaranteed way back to stock Kindle UI:** With Start up › Apps, CyberSlate is an X window over Amazon's UI. With Start up › CyberSlate only (`device/ourside.sh`), Amazon's UI and daemons are held back at boot and ours run (`docs/rossini-own-stack.md`): its boot-once failsafe, the `KINDLE` file and the guard are the way back, and no change may weaken them. Never `stop lab126_gui` any other way.
+- **Guaranteed way back to stock Kindle UI:** With Start up › Apps, CyberSlate is an X window over Amazon's UI. With Start up › CyberSlate only (`device/startup.sh`), Amazon's UI and daemons are held back at boot and ours run (`docs/rossini-own-stack.md`): its boot-once failsafe, the `KINDLE` file and the guard are the way back, and no change may weaken them. Never `stop lab126_gui` any other way.
 - **Bluetooth pairs only when asked:** `rossini-btd` makes a link key, and takes a link from a device it doesn't know, only for the address a `pair` / `connect` command named (`pair_allowed`). Nothing is confirmed automatically.
 - **Read-only rootfs:** Writes to `/` (`mntroot rw`, `/etc/upstart/…`) only for user-requested features (`autostart.sh`), always reversible.
 - **No single-tap delete anywhere:** Every destructive delete/reset opens a popup confirmation card in the opposite vertical half from the trigger tap (never a second tap in the same spot):

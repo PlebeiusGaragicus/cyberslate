@@ -1,22 +1,22 @@
 /*
- * ourside.c — Startup modes and boot-once failsafe on the Kindle Basic 2024.
+ * startup.c — Startup modes and boot-once failsafe on the Kindle Basic 2024.
  * Apps › Settings › Start up saves KAPPS_HOME/config/startup.conf as "start=kindle|apps|only" (default: kindle):
  *
  *   Kindle           The Kindle powers on into Amazon's UI; a swipe up opens Apps, and our app closes on sleep
  *                    (shell.c power_main), waking back to Amazon's side.
- *   Apps             - Power on opens Apps over Amazon's UI via the watcher's boot hook (`rossini watch`, ourside_boot).
+ *   Apps             - Power on opens Apps over Amazon's UI via the watcher's boot hook (`rossini watch`, startup_boot).
  *                    - Sleep keeps our app alive; on wake, X puts our window back on top and Expose redraws it.
  *                    - Wi-Fi and Bluetooth turn off once sleep commits (~100 s or readyToSuspend) and return on wake.
  *                    - Closing our app on purpose (Settings › Kindle, etc.) leaves KINDLE_SIDE in RAM so Amazon's side
  *                      stays up until Apps is opened again.
- *   CyberSlate only  - Installs /etc/upstart/rossini-ourside.conf (`ourside.sh on`) to hold back lab126_gui and
+ *   CyberSlate only  - Installs /etc/upstart/rossini-startup.conf (`startup.sh on`) to hold back lab126_gui and
  *                      framework at boot, launching rossini-kaf + watcher + Apps + heartbeat guard directly.
- *                    - Boot-once failsafe: `ourside.sh boot` writes /var/local/rossini/boot-arming (+ sync) before
+ *                    - Boot-once failsafe: `startup.sh boot` writes /var/local/rossini/boot-arming (+ sync) before
  *                      holding back Amazon; `rossini` unlinks it only after presenting a live frame AND handling the
  *                      first real user touch, key, or power-button press. A 40 s power-hold reboot before then
  *                      recovers straight into untouched stock Kindle UI.
  *                    - Settings › Kindle starts Amazon's UI on demand; returning to CyberSlate stops lab126_gui and
- *                      framework cleanly again (`ourside.sh reclaim`) to reclaim RAM immediately.
+ *                      framework cleanly again (`startup.sh reclaim`) to reclaim RAM immediately.
  */
 #include <fcntl.h>
 #include <poll.h>
@@ -39,24 +39,24 @@ static char ks_[64], bt_[64], ap_[64], bw_[64];
 #define KINDLE_SIDE env_or("ROSSINI_KINDLE_SIDE", tmp_file(ks_, sizeof(ks_), "kindle-side"))
 #define BOOTED tmp_file(bt_, sizeof(bt_), "booted")             /* the watcher has run since this boot */
 #define APP_PID env_or("ROSSINI_APP_PID", tmp_file(ap_, sizeof(ap_), "app.pid"))
-#define BOOT_WAIT tmp_file(bw_, sizeof(bw_), "boot-wait")       /* ourside_boot still waiting for Home */
+#define BOOT_WAIT tmp_file(bw_, sizeof(bw_), "boot-wait")       /* startup_boot still waiting for Home */
 
 enum { SU_KINDLE = 0, SU_APPS = 1, SU_ONLY = 2 };
 
-int ourside_stay;   /* this app process: Apps or CyberSlate-only mode (read at start, and when Start up changes it) */
+int startup_stay;   /* this app process: Apps or CyberSlate-only mode (read at start, and when Start up changes it) */
 static int kindle_opening;   /* Settings › Kindle was tapped: intentional handoff to Amazon's UI */
 
 static const char *arming_path(void) { return env_or("ROSSINI_BOOT_ARMING", "/var/local/rossini/boot-arming"); }
-static const char *armed_path(void) { return env_or("ROSSINI_OURSIDE_ARMED", "/tmp/rossini-ourside-armed"); }
+static const char *armed_path(void) { return env_or("ROSSINI_STARTUP_ARMED", "/tmp/rossini-startup-armed"); }
 static const char *chosen_path(void) { return env_or("ROSSINI_KINDLE_CHOSEN", "/tmp/rossini-kindle-chosen"); }
 static const char *heartbeat_path(void) { return env_or("ROSSINI_HEARTBEAT", "/tmp/rossini-heartbeat"); }
 static void upstart_job_path(char *p, size_t n) {
-	snprintf(p, n, "%s/rossini-ourside.conf", env_or("ROSSINI_UPSTART_DIR", "/etc/upstart"));
+	snprintf(p, n, "%s/rossini-startup.conf", env_or("ROSSINI_UPSTART_DIR", "/etc/upstart"));
 }
-static void ourside_script(char *p, size_t n) {
-	const char *ov = getenv("ROSSINI_OURSIDE_SH");
+static void startup_script(char *p, size_t n) {
+	const char *ov = getenv("ROSSINI_STARTUP_SH");
 	if (ov && *ov) snprintf(p, n, "%s", ov);
-	else snprintf(p, n, "%s/ourside.sh", env_or("KAPPS_DIR", "/mnt/us/rossini"));
+	else snprintf(p, n, "%s/startup.sh", env_or("KAPPS_DIR", "/mnt/us/rossini"));
 }
 
 static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/startup.conf", kapps_home); }
@@ -68,9 +68,9 @@ static int startup_mode(void) {
 	if (!strcmp(v, "apps")) return SU_APPS;
 	return SU_KINDLE;
 }
-int ourside_on(void) { return startup_mode() != SU_KINDLE; }
-int ourside_only_on(void) { return startup_mode() == SU_ONLY; }
-int ourside_only_active(void) {
+int startup_on(void) { return startup_mode() != SU_KINDLE; }
+int startup_only_on(void) { return startup_mode() == SU_ONLY; }
+int startup_only_active(void) {
 	return access(armed_path(), F_OK) == 0 && access(chosen_path(), F_OK) != 0;
 }
 
@@ -97,15 +97,15 @@ static void arm_maybe_clear(void) {
 				int dfd = open(dir, O_RDONLY);
 				if (dfd >= 0) { fsync(dfd); close(dfd); }
 			}
-			logm("ourside: boot confirmed (frame + user input): cleared %s", p);
+			logm("startup: boot confirmed (frame + user input): cleared %s", p);
 		}
 	}
 	arm_cleared = 1;
 }
-void ourside_note_frame(void) { if (!arm_drawn) arm_drawn = 1, arm_maybe_clear(); }
-void ourside_note_input(void) { if (!arm_input) arm_input = 1, arm_maybe_clear(); }
+void startup_note_frame(void) { if (!arm_drawn) arm_drawn = 1, arm_maybe_clear(); }
+void startup_note_input(void) { if (!arm_input) arm_input = 1, arm_maybe_clear(); }
 
-void ourside_heartbeat(unsigned beat) {
+void startup_heartbeat(unsigned beat) {
 	static double last_ms;
 	const char *ev = getenv("ROSSINI_HEARTBEAT_S");
 	double iv = ev && *ev ? atof(ev) * 1000.0 : 10000.0;
@@ -122,29 +122,29 @@ void ourside_heartbeat(unsigned beat) {
 /* Closing on purpose: in Apps mode (Amazon's UI underneath), write KINDLE_SIDE so Amazon stays until Apps opens again.
  * In CyberSlate-only mode (lab126_gui stopped), only write KINDLE_SIDE when Settings › Kindle was explicitly chosen so
  * an unexpected exit is relaunched by the guard instead of stranding the screen blank. */
-void ourside_leave(void) {
-	if (ourside_stay && (!ourside_only_active() || kindle_opening))
+void startup_leave(void) {
+	if (startup_stay && (!startup_only_active() || kindle_opening))
 		close(open(KINDLE_SIDE, O_WRONLY | O_CREAT, 0644));
 }
 
-void ourside_entered(void) {
+void startup_entered(void) {
 	unlink(KINDLE_SIDE);
-	if (ourside_only_on() && access(chosen_path(), F_OK) == 0) {
+	if (startup_only_on() && access(chosen_path(), F_OK) == 0) {
 		unlink(chosen_path());
 		char sh[600], cmd[700];
-		ourside_script(sh, sizeof(sh));
+		startup_script(sh, sizeof(sh));
 		snprintf(cmd, sizeof(cmd), "sh '%s' reclaim", sh);
-		logm("ourside: returned from Kindle in CyberSlate-only mode: stopping Amazon UI");
+		logm("startup: returned from Kindle in CyberSlate-only mode: stopping Amazon UI");
 		run_bg(cmd);
 	}
 }
 
-void ourside_open_kindle(void) {
+void startup_open_kindle(void) {
 	kindle_opening = 1;
 	logm("apps: return to Kindle");
-	if (ourside_only_active()) {
+	if (startup_only_active()) {
 		char sh[600], cmd[700];
-		ourside_script(sh, sizeof(sh));
+		startup_script(sh, sizeof(sh));
 		snprintf(cmd, sizeof(cmd), "sh '%s' kindle", sh);
 		after_exit(cmd);
 		return;
@@ -160,15 +160,15 @@ static void save_mode(int mode) {
 	mkdir(p, 0755);
 	conf_path(p, sizeof(p));
 	cfg_set(p, "start", VALS[mode]);
-	ourside_stay = mode != SU_KINDLE;
-	logm("ourside: start up %s", NAMES[mode]);
+	startup_stay = mode != SU_KINDLE;
+	logm("startup: start up %s", NAMES[mode]);
 }
 
 /* ---- the watcher's side (`rossini watch`: watch.c, sleepscreen.c) ------------------------------------------------ */
 /* Launch Apps after DELAY_S if still awake, none of ours is running, and KINDLE_SIDE is absent (opening immediately on
  * wake lets Amazon's repaint land over our window and trigger the cover rule 5 s later). */
 static void launch_apps(const char *why, int delay_s, int locked) {   /* LOCKED: it starts on the lock screen */
-	logm("ourside: %s: opening Apps%s%s", why, delay_s ? " in a moment" : "", locked ? ", locked" : "");
+	logm("startup: %s: opening Apps%s%s", why, delay_s ? " in a moment" : "", locked ? ", locked" : "");
 	if (fork() == 0) {
 		setsid();
 		if (locked) setenv("ROSSINI_LOCK", "1", 1);
@@ -188,20 +188,20 @@ static void launch_apps(const char *why, int delay_s, int locked) {   /* LOCKED:
 }
 /* the watcher starts: the first time since this boot (BOOTED, RAM) and in Apps mode, Apps once Amazon's Home is up
  * (appmgrd's activeApp is KPPMainApp; ≤ 180 s), in a child so the watcher goes on */
-void ourside_boot(void) {
+void startup_boot(void) {
 	if (access(BOOTED, F_OK) == 0) return;   /* (a respawned watcher: not a boot) */
 	close(open(BOOTED, O_WRONLY | O_CREAT, 0644));
 	if (access(armed_path(), F_OK) == 0) {
-		logm("ourside: CyberSlate-only boot already launching Apps");
+		logm("startup: CyberSlate-only boot already launching Apps");
 		return;
 	}
 	char kf[600];
 	snprintf(kf, sizeof(kf), "%s/KINDLE", env_or("KAPPS_DIR", "/mnt/us/rossini"));
 	if (access("/tmp/rossini-boot-fallback", F_OK) == 0 || access(kf, F_OK) == 0) {
-		logm("ourside: fallback/KINDLE escape active: staying on Amazon's side");
+		logm("startup: fallback/KINDLE escape active: staying on Amazon's side");
 		return;
 	}
-	if (!ourside_on()) return;
+	if (!startup_on()) return;
 	if (fork() != 0) return;
 	close(open(BOOT_WAIT, O_WRONLY | O_CREAT | O_TRUNC, 0644));
 	char a[128] = "";
@@ -221,9 +221,9 @@ void ourside_boot(void) {
 	_exit(0);
 }
 /* the wake (sleepscreen.c, outOfScreenSaver): in Apps / CyberSlate-only mode, if our app is gone unexpectedly, open Apps */
-void ourside_wake(void) {
-	if (!ourside_on() || app_alive() || access(KINDLE_SIDE, F_OK) == 0 || access(chosen_path(), F_OK) == 0) return;
-	struct stat st;   /* While ourside_boot is still waiting for Amazon's Home after boot, don't launch on wake: opening
+void startup_wake(void) {
+	if (!startup_on() || app_alive() || access(KINDLE_SIDE, F_OK) == 0 || access(chosen_path(), F_OK) == 0) return;
+	struct stat st;   /* While startup_boot is still waiting for Amazon's Home after boot, don't launch on wake: opening
 		Apps before Home is up leaves X failing to raise our window so touches never reach the lock screen. */
 	if (stat(BOOT_WAIT, &st) == 0 && time(NULL) - st.st_mtime < 200) { logm("wake: Home not up since the power-on yet: Apps opens with it"); return; }
 	launch_apps("wake, no app of ours up", 3, lock_wanted());
@@ -257,7 +257,7 @@ int stbi_write_png(char const *filename, int w, int h, int comp, const void *dat
 
 static void sp_header_draw(const char *subtitle) {
 	static const char *NAME = "CYBERSLATE";
-	const char *sub = subtitle && *subtitle ? subtitle : "Loading CyberSlate OS\xe2\x80\xa6";
+	const char *sub = subtitle && *subtitle ? subtitle : "Loading CyberSlate\xe2\x80\xa6";
 	clear_screen(WHITE);
 	apps_wordmark_load();
 	double w0 = text_w(CYBER, 20, NAME), c0 = cap_h(CYBER, 20);
@@ -360,7 +360,7 @@ static void sp_redraw_all_lines(const SplashLog *sl) {
 	for (int i = 0; i < sl->count; i++) sp_row_draw(sl, i);
 }
 
-int ourside_splash_run(const char *subtitle, const char *fifo_path, int timeout_s,
+int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_s,
 		       const char *const *lines, int nlines, const char *png_path) {
 	size_t sz = (size_t)stride * H;
 	unsigned char *was = png_path ? malloc(sz) : NULL;
@@ -490,9 +490,9 @@ static void su_done(int status, const char *out, void *ctx) {
 		su_err[0] = 0;
 		save_mode(want);
 	} else {
-		logm("ourside: boot hook change to mode %d failed (rc=%d): %s", want, status, out ? out : "");
-		snprintf(su_err, sizeof(su_err), want == SU_ONLY ? "Couldn't enable CyberSlate-only boot (see logs/ourside.txt)."
-								 : "Couldn't remove boot hook (see logs/ourside.txt).");
+		logm("startup: boot hook change to mode %d failed (rc=%d): %s", want, status, out ? out : "");
+		snprintf(su_err, sizeof(su_err), want == SU_ONLY ? "Couldn't enable CyberSlate-only boot (see logs/startup.txt)."
+								 : "Couldn't remove boot hook (see logs/startup.txt).");
 	}
 	redraw(RD_FAST);
 }
@@ -501,8 +501,8 @@ static void su_pick(int mode) {
 	if (su_busy) return;
 	int cur = startup_mode();
 	su_err[0] = 0;
-	/* Mac preview without ROSSINI_OURSIDE_SH: update config directly without running mntroot/initctl */
-	const char *custom_sh = getenv("ROSSINI_OURSIDE_SH");
+	/* Mac preview without ROSSINI_STARTUP_SH: update config directly without running mntroot/initctl */
+	const char *custom_sh = getenv("ROSSINI_STARTUP_SH");
 	if (!custom_sh && getenv("KAPPS_PREVIEW")) {
 		save_mode(mode);
 		redraw(RD_FAST);
@@ -510,7 +510,7 @@ static void su_pick(int mode) {
 	}
 	char job[600], sh[600], cmd[700];
 	upstart_job_path(job, sizeof(job));
-	ourside_script(sh, sizeof(sh));
+	startup_script(sh, sizeof(sh));
 	int installed = access(job, F_OK) == 0;
 	if (mode == SU_ONLY && !installed) {
 		su_busy = 1, su_pending = mode;

@@ -58,13 +58,13 @@ if [ "$APP" = apps ] && [ "${ROSSINI_FROM_RECLAIM:-0}" != 1 ]; then
 		echo "$(date '+%F %T') apps: reclaim already in progress" >> "$DIR/launch.txt"
 		exit 0
 	fi
-	if [ -f "$CHOSEN" ] && [ -x "$DIR/ourside.sh" ] && grep -q '^start=only$' "$HOME_DIR/config/startup.conf" 2>/dev/null; then
+	if [ -f "$CHOSEN" ] && [ -x "$DIR/startup.sh" ] && grep -q '^start=only$' "$HOME_DIR/config/startup.conf" 2>/dev/null; then
 		echo "$(date '+%F %T') apps: direct reclaim from Kindle" >> "$DIR/launch.txt"
 		mkdir -p "$HOME_DIR/logs" 2>/dev/null || true
 		if command -v setsid >/dev/null 2>&1; then
-			setsid /bin/sh "$DIR/ourside.sh" reclaim < /dev/null >> "$HOME_DIR/logs/ourside.txt" 2>&1 &
+			setsid /bin/sh "$DIR/startup.sh" reclaim < /dev/null >> "$HOME_DIR/logs/startup.txt" 2>&1 &
 		else
-			/bin/sh "$DIR/ourside.sh" reclaim < /dev/null >> "$HOME_DIR/logs/ourside.txt" 2>&1 &
+			/bin/sh "$DIR/startup.sh" reclaim < /dev/null >> "$HOME_DIR/logs/startup.txt" 2>&1 &
 		fi
 		exit 0
 	fi

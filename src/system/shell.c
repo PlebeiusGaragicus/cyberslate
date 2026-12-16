@@ -346,14 +346,14 @@ void on_power(const char *what, int value) {
 		if (prog_headphones) prog_headphones(value);
 		return;
 	}
-	/* Start up › Apps (ourside.c): stay running through sleep, turning Wi-Fi and Bluetooth off (radios_off: which,
+	/* Start up › Apps (startup.c): stay running through sleep, turning Wi-Fi and Bluetooth off (radios_off: which,
 	 * and how under Amazon's daemons) and restoring both to their pre-sleep state on wake (SSH is restored by sshd.sh's kssh.resume +
 	 * sleepscreen.c; BTenable works in airplane mode and the last headphones reconnect automatically). Run in the
 	 * background because system() blocks the loop while cmd works.
 	 * Defer cutting radios until powerd's first readyToSuspend (`power 2`, ~100 s after sleep) or RADIO_OFF_MS,
 	 * whichever comes first, so an accidental sleep followed by an immediate wake leaves them untouched. Never defer
 	 * past readyToSuspend: a timer firing after resume would cut Wi-Fi in the middle of an alarm wake's sleep-sync. */
-	if (ourside_stay && !strcmp(what, "power")) {
+	if (startup_stay && !strcmp(what, "power")) {
 		if (value == 1) {
 			if (wk_step < 3) wake_record((now_ms() - wk_t0) / 1000), wk_step = 3, rb_watch(0);   /* (asleep again first) */
 			slept = 1, power0_at = 0, wk_slept_at = time(NULL), wk_suspended = 0;
@@ -447,7 +447,7 @@ static char fifo[64];
  * watcher ignores swipes over our window, a blocked event loop (which ui.c's 30 s CPU timer does not catch) would
  * otherwise hold the screen. The loop increments live->beat in shared memory every tick; on goingToScreenSaver,
  * hang_watch checks whether it advances within HANG_MS and terminates the process (SIGTERM, then SIGKILL after 2 s)
- * if not. Setting live->hung skips ourside_leave so the next wake reopens Apps (power button twice recovers a freeze). */
+ * if not. Setting live->hung skips startup_leave so the next wake reopens Apps (power button twice recovers a freeze). */
 #define HANG_MS 5000
 typedef struct { volatile unsigned beat; volatile int hung; } Live;
 static Live *live;   /* (MAP_SHARED, made before the children; NULL: no watch) */
@@ -482,7 +482,7 @@ static void child_setup(void) {   /* die with the app */
 static int asleep_still(const char **st_out) {
 	static char st[32];
 	static int unknown;
-	if (!ourside_on()) return 0;
+	if (!startup_on()) return 0;
 	if (get_power_state(st, sizeof(st)) != 0) {
 		snprintf(st, sizeof(st), "not read");
 		*st_out = st;
@@ -556,7 +556,7 @@ static void input_main(void) {
 				if (asleep_still(&st)) {
 					logm("covered while %s: staying (Start up: Apps)", st);
 					stayed = 1, stay_at = now_ms() / 1000, no_wake = 0;
-				} else if (ourside_on() && read_file(WOKE_MARK, wb, sizeof(wb)) > 0 && now_ms() / 1000 - atof(wb) < LATE_SS_S
+				} else if (startup_on() && read_file(WOKE_MARK, wb, sizeof(wb)) > 0 && now_ms() / 1000 - atof(wb) < LATE_SS_S
 					   && reshown_wake < 2) {
 					/* Amazon's sleep screen window can arrive late over ours right after a quick wake;
 					 * re-map ours instead of closing. */
@@ -637,7 +637,7 @@ static void power_main_sock(int sfd) {
 		while ((nl = strchr(start, '\n')) != NULL) {
 			*nl = 0;
 			if (nl > start && nl[-1] == '\r') nl[-1] = 0;
-			int stay = ourside_on();
+			int stay = startup_on();
 			if (!strcmp(start, "event powerkey")) {
 				fifo_tell("%ld powerkey 1 0 0 0\n", boot_cs());
 			} else if (!strncmp(start, "event resumed ", 14)) {
@@ -701,9 +701,9 @@ static void power_main(void) {
 	FILE *in = fdopen(p[0], "r");
 	char line[256];
 	while (in && fgets(line, sizeof(line), in)) {
-		/* Start up › Apps (ourside.c; the file, not ourside_stay: this child's copy wouldn't see a change): told, not
+		/* Start up › Apps (startup.c; the file, not startup_stay: this child's copy wouldn't see a change): told, not
 		 * closed, the wake too (`power 0`: Wi-Fi and Bluetooth as they were), and the suspend's countdown (`power 2`) */
-		int stay = ourside_on(), going = strstr(line, "goingToScreenSaver") != NULL, ready = strstr(line, "readyToSuspend") != NULL;
+		int stay = startup_on(), going = strstr(line, "goingToScreenSaver") != NULL, ready = strstr(line, "readyToSuspend") != NULL;
 		/* Log wake reason (Apps mode only; nothing acts on `resumed`): `resumed N` from wakeupFromSuspend N (seconds
 		 * suspended, for both button wakes and alarm wakes under the sleep screen), and `wakesrc N` before `power 0`
 		 * from outOfScreenSaver (on Basic: 1 = power button, 6 = cover opened). */
@@ -1242,7 +1242,7 @@ void ui_tick_hook(void) {
 	int up = rossini_awake();   /* (asleep under the sleep screen: nothing of the header's is read or probed) */
 	if (up) {
 		static unsigned hb_seq;
-		ourside_heartbeat(live ? live->beat : ++hb_seq);
+		startup_heartbeat(live ? live->beat : ++hb_seq);
 	}
 	if (up) wifi_icon_tick();
 	radio_tick();
@@ -1550,7 +1550,7 @@ static int splash_main(int argc, char **argv) {
 	kapps_home = getenv("KAPPS_HOME");
 	ink_wait_estimated = 1;
 	if (ui_init() < 0) return 1;
-	int rc = ourside_splash_run(sub, fifo_path, timeout_s, lines, nlines, png);
+	int rc = startup_splash_run(sub, fifo_path, timeout_s, lines, nlines, png);
 	ui_close();
 	return rc;
 }
@@ -1638,11 +1638,11 @@ int main(int argc, char **argv) {
 	from_library = !strcmp(env_or("ROSSINI_LIBRARY", "0"), "1");
 	snprintf(front_app, sizeof(front_app), "%s", app);
 	if (ui_init() < 0) { if (fifo[0]) unlink(fifo); return 1; }
-	ourside_stay = ourside_on();   /* (Start up: Apps stays through sleep; must run after ui_init sets kapps_home,
+	startup_stay = startup_on();   /* (Start up: Apps stays through sleep; must run after ui_init sets kapps_home,
 					* otherwise startup.conf isn't found and Apps closes at sleep) */
 	logm("%s start (pid %d, uptime %.2f s; ui in %.0f ms)%s", app, (int)main_pid, uptime_s(), now_ms() - rossini_t0,
 	     from_library ? ", from the Library" : "");
-	ourside_entered();   /* (one of ours is up: our side, until it closes on purpose) */
+	startup_entered();   /* (one of ours is up: our side, until it closes on purpose) */
 	secrets_move_all();  /* (cfg.h: keys off the USB storage, /var/local/rossini) */
 	if (children || (evdev_child && powerd_active())) power_pid = start(power_main);
 	if (children || (evdev_child && netd_active())) radio_pid = start(radio_main), wifi_events = 1, bt_events = children;   /* (the radios' changes, told: no polling) */
@@ -1656,10 +1656,10 @@ int main(int argc, char **argv) {
 		ui_dark_direct_get = rb_dark_get;
 		ui_dark_direct_set = rb_dark_set;
 	}
-	ui_on_frame = ourside_note_frame;
-	ui_on_input = ourside_note_input;
+	ui_on_frame = startup_note_frame;
+	ui_on_input = startup_note_input;
 	prog_start_push(&st);
-	if (getenv("ROSSINI_LOCK")) {   /* (ourside.c: a wake found our app gone; not passed on to our children) */
+	if (getenv("ROSSINI_LOCK")) {   /* (startup.c: a wake found our app gone; not passed on to our children) */
 		unsetenv("ROSSINI_LOCK");
 		if (lock_wanted()) push(&lock_screen), lock_woke(), logm("lock: started locked (a wake)");
 	}
@@ -1670,7 +1670,7 @@ int main(int argc, char **argv) {
 	else if (children) input_pid = start(input_main);
 	ui_loop();
 	if (live && live->hung) logm("closed by the hang watch: not on purpose (Apps again at the wake)");
-	else ourside_leave();   /* (in Apps mode, Amazon's side until Apps opens again) */
+	else startup_leave();   /* (in Apps mode, Amazon's side until Apps opens again) */
 
 	/* save: leave every screen, top first (the editor saves the note in its leave) */
 	prog_closing();   /* (the CyberSlate: if Chat has an answer coming, Wi-Fi goes, its message back in the draft) */
