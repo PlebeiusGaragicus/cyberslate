@@ -9,7 +9,7 @@ run).
 docs/guide/src/APP.md is the page as it reads, with lines that start "> " run instead of printed:
     > app NAME [VAR=value…]      start the app (a deep link works: todo:item:3) in a fresh home; first, and again for a fresh start.
                                  seed=FOLDER: that folder laid over the home (tools/guide-seeds/; drive.py's overlay)
-                                 A value with spaces in quotes ("60 80 1 6"); $ROOT is the repository (tools/fake-mic.sh)
+                                 A value with spaces in quotes ("60 80 1 6"); $ROOT is the repository (tests/fake-mic.sh)
     > tap X Y | hold X Y [S] | swipe X Y X2 Y2 | type TEXT | key NAME | wait S      (design units, 758 x 1024)
     > shot NAME [NAME…]          the screen now → docs/guide/img/APP-NAME.png (536 px wide), and here in the page as a
                                  picture 268 wide; several NAMEs on one line (each a `shot`, or `=NAME` for one taken
@@ -20,7 +20,7 @@ Everything else is copied to docs/guide/APP.md. --check: the pictures go to a te
 ones kept: prints which differ (the screens a change altered), writes nothing.
 """
 import filecmp, os, shlex, subprocess, sys, tempfile
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
 from drive import Slate, ROOT
 
 G = f"{ROOT}/docs/guide"

@@ -1,0 +1,600 @@
+#!/usr/bin/env python3
+"""
+tests/powerd-test.py — comprehensive unit & integration tests for rossini-powerd
+(src/helpers/rossini_powerd.c, Phase 2.2) against mock sysfs, evdev, uevent, RTC,
+frontlight, and /sys/power/state fixtures on the host.
+
+Usage: python3 -I tests/powerd-test.py [BUILD_DIR/rossini-host]
+"""
+import os, select, shutil, socket, struct, subprocess, sys, tempfile, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# check.sh passes BUILD_DIR/rossini-host as argv[1]; locate sibling rossini-powerd-host
+if len(sys.argv) > 1 and os.path.basename(sys.argv[1]).startswith("rossini-host"):
+    POWERD = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "rossini-powerd-host")
+elif len(sys.argv) > 1:
+    POWERD = sys.argv[1]
+else:
+    POWERD = os.path.join(ROOT, ".build/rossini/rossini-powerd-host")
+
+EV_KEY, KEY_POWER = 0x01, 116
+ok = []
+
+
+def check(name, cond, detail=""):
+    ok.append(bool(cond))
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond or not detail else f"   [{detail}]"))
+
+
+def wfile(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+
+
+def rfile(path):
+    try:
+        return open(path).read().strip()
+    except OSError:
+        return ""
+
+
+def pack_key(val, t_ms=1000):
+    sec, usec = divmod(t_ms, 1000)
+    return struct.pack("<IIHHi", sec, usec * 1000, EV_KEY, KEY_POWER, val)
+
+
+class MockPowerd:
+    def __init__(self, extra_env=None, init_fl="170\n"):
+        self.tmp = tempfile.mkdtemp(prefix="powerd-test-")
+        self.sock_path = os.path.join(self.tmp, "powerd.sock")
+        self.key_fifo = os.path.join(self.tmp, "pwrkey.ev")
+        self.uev_fifo = os.path.join(self.tmp, "uevents.pipe")
+        os.mkfifo(self.key_fifo)
+        os.mkfifo(self.uev_fifo)
+
+        self.fl_file = os.path.join(self.tmp, "fl_brightness")
+        self.bat_dir = os.path.join(self.tmp, "bat")
+        self.ac_file = os.path.join(self.tmp, "ac_online")
+        self.hall_file = os.path.join(self.tmp, "hall_detect")
+        self.rtc_dir = os.path.join(self.tmp, "rtc0")
+        self.state_file = os.path.join(self.tmp, "power_state")
+        self.cover_conf = os.path.join(self.tmp, "startup.conf")
+        self.hooks_log = os.path.join(self.tmp, "hooks.log")
+        self.stderr_log = os.path.join(self.tmp, "stderr.log")
+
+        wfile(self.fl_file, init_fl)  # default level 12
+        wfile(os.path.join(self.bat_dir, "capacity"), "85\n")
+        wfile(os.path.join(self.bat_dir, "voltage_now"), "3920000\n")
+        wfile(os.path.join(self.bat_dir, "current_now"), "-45000\n")
+        wfile(os.path.join(self.bat_dir, "status"), "Discharging\n")
+        wfile(self.ac_file, "0\n")
+        wfile(self.hall_file, "0\n")
+        os.makedirs(self.rtc_dir, exist_ok=True)
+        wfile(os.path.join(self.rtc_dir, "wakealarm"), "0\n")
+        wfile(self.cover_conf, "cover=on\n")
+
+        env = dict(
+            os.environ,
+            ROSSINI_POWERD_SOCK=self.sock_path,
+            ROSSINI_POWERD_PWRKEY=self.key_fifo,
+            ROSSINI_POWERD_UEVENT_PIPE=self.uev_fifo,
+            ROSSINI_POWERD_FL_SYSFS=self.fl_file,
+            ROSSINI_POWERD_BAT_DIR=self.bat_dir,
+            ROSSINI_POWERD_AC_ONLINE=self.ac_file,
+            ROSSINI_POWERD_HALL_FILE=self.hall_file,
+            ROSSINI_POWERD_RTC_DIR=self.rtc_dir,
+            ROSSINI_POWERD_POWER_STATE=self.state_file,
+            ROSSINI_POWERD_COVER_CONF=self.cover_conf,
+            ROSSINI_POWERD_SLEEP_HOOK=f"echo sleep-hook >> {self.hooks_log}",
+            ROSSINI_POWERD_CRIT_HOOK=f"echo crit-hook >> {self.hooks_log}",
+            ROSSINI_POWERD_POWEROFF_CMD=f"echo poweroff >> {self.hooks_log}",
+            ROSSINI_POWERD_POLL_MS="120",
+            ROSSINI_POWERD_HOLD_MS="280",
+            ROSSINI_POWERD_SUSPEND_DELAY_MS="220",
+            ROSSINI_POWERD_RTS_GRACE_MS="80",
+            ROSSINI_POWERD_NO_NETLINK="1",
+        )
+        if extra_env:
+            env.update(extra_env)
+
+        self._err = open(self.stderr_log, "w")
+        self.p = subprocess.Popen([POWERD], env=env, stdout=subprocess.DEVNULL, stderr=self._err)
+        for _ in range(50):
+            if os.path.exists(self.sock_path):
+                break
+            time.sleep(0.05)
+
+        self.sub = self._connect()
+        assert self.cmd_on(self.sub, "subscribe") == "ok subscribed"
+        self.events = []
+        self.key_w = os.open(self.key_fifo, os.O_WRONLY)
+        self.uev_w = os.open(self.uev_fifo, os.O_WRONLY)
+
+    def _connect(self):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(self.sock_path)
+        s.settimeout(2.0)
+        return s
+
+    def cmd_on(self, s, line):
+        s.sendall((line + "\n").encode())
+        buf = b""
+        while b"\n" not in buf:
+            ch = s.recv(4096)
+            if not ch:
+                break
+            buf += ch
+        return buf.decode(errors="replace").strip()
+
+    def cmd(self, line):
+        s = self._connect()
+        try:
+            return self.cmd_on(s, line)
+        finally:
+            s.close()
+
+    def drain_events(self, wait_s=0.15):
+        end = time.time() + wait_s
+        while True:
+            rem = max(0.0, end - time.time())
+            r, _, _ = select.select([self.sub], [], [], rem)
+            if not r:
+                break
+            chunk = self.sub.recv(4096).decode(errors="replace")
+            if not chunk:
+                break
+            for ln in chunk.splitlines():
+                if ln.startswith("event "):
+                    self.events.append(ln[6:])
+
+    def wait_event(self, prefix, secs=2.5, start=0):
+        end = time.time() + secs
+        while time.time() < end:
+            self.drain_events(0.05)
+            for ev in self.events[start:]:
+                if ev == prefix or ev.startswith(prefix + " "):
+                    return ev
+        return None
+
+    def send_key(self, val):
+        os.write(self.key_w, pack_key(val))
+
+    def send_uevent(self, line):
+        os.write(self.uev_w, (line + "\n").encode())
+
+    def close(self):
+        try:
+            self.cmd("quit")
+        except Exception:
+            pass
+        for fd in (self.key_w, self.uev_w):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        try:
+            self.sub.close()
+        except OSError:
+            pass
+        try:
+            self.p.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait()
+        self._err.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def release_suspend(d, wait=1.5):
+    """With the power state a FIFO, the daemon's write waits like a real suspend until this reads it."""
+    fd = os.open(d.state_file, os.O_RDONLY | os.O_NONBLOCK)
+    end, data = time.time() + wait, b""
+    while time.time() < end and not data:
+        try:
+            data = os.read(fd, 16)
+        except BlockingIOError:
+            pass
+        time.sleep(0.02)
+    os.close(fd)
+    return data.decode().strip()
+
+
+# ---- Run all tests ----
+d = MockPowerd()
+try:
+    # 1. Socket & initial status + --cmd client mode
+    check("1a. ping responds pong", d.cmd("ping") == "ok pong")
+    st = d.cmd("status")
+    check("1b. initial status reports active, level 12 (raw 170), battery 85% 3920mV, cover open",
+          "state=active" in st and "light=12 raw=170 max=24" in st
+          and "bat=85 mv=3920 ma=-45 chg=0 status=Discharging cover=open" in st, st)
+    cli_env = dict(os.environ, ROSSINI_POWERD_SOCK=d.sock_path)
+    r_st = subprocess.run([POWERD, "--cmd", "state"], env=cli_env, capture_output=True, text=True)
+    r_lg = subprocess.run([POWERD, "--cmd", "light", "get"], env=cli_env, capture_output=True, text=True)
+    check("1c. --cmd CLI returns state and light get over UNIX socket",
+          r_st.returncode == 0 and r_st.stdout.strip() == "active"
+          and r_lg.returncode == 0 and r_lg.stdout.strip() == "ok 12 24 170",
+          f"st=({r_st.returncode},{r_st.stdout!r}) lg=({r_lg.returncode},{r_lg.stdout!r})")
+
+    # 2. Frontlight 25-entry Rossini LUT + clamping
+    lut_ok = True
+    for lv, raw in ((0, 0), (1, 7), (6, 37), (12, 170), (24, 2047)):
+        d.cmd(f"light set {lv}")
+        if rfile(d.fl_file) != str(raw):
+            lut_ok = False
+    d.cmd("light set -5")
+    lut_ok = lut_ok and rfile(d.fl_file) == "0"
+    d.cmd("light set 99")
+    lut_ok = lut_ok and rfile(d.fl_file) == "2047"
+    check("2. Frontlight writes exact 25-level Rossini LUT (0..24 -> 0..2047) with clamping", lut_ok, rfile(d.fl_file))
+
+    # 3. Smooth non-blocking fade + mid-fade override
+    d.cmd("light set 12")
+    d.cmd("light fade 2 250")
+    time.sleep(0.11)
+    mid = int(rfile(d.fl_file) or "-1")
+    time.sleep(0.25)
+    end_raw = int(rfile(d.fl_file) or "-1")
+    check("3. Smooth non-blocking frontlight fade ramps intermediate values and lands at target (level 2 = 10)",
+          10 < mid < 170 and end_raw == 10, f"mid={mid} end={end_raw}")
+
+    # 4a. Evdev powerkey short press -> sleep (light 0, sleep hook) -> short press -> wake (restores light)
+    d.cmd("light set 15")  # raw 302
+    d.cmd("hold testblock")  # prevent instant suspend during short-press wake test
+    e0 = len(d.events)
+    d.send_key(1); time.sleep(0.05); d.send_key(0)
+    ev_slp = d.wait_event("sleep", start=e0)
+    time.sleep(0.15)
+    raw_asleep = rfile(d.fl_file)
+    hooks = rfile(d.hooks_log)
+    check("4a. Evdev short power press sleeps, turns frontlight off, and runs sleep hook",
+          ev_slp == "sleep powerkey" and raw_asleep == "0" and "sleep-hook" in hooks,
+          f"ev={ev_slp} raw={raw_asleep} hooks={hooks!r}")
+
+    # 4b. Light set while asleep is deferred until wake
+    d.cmd("light set 8")  # raw 72
+    raw_still_off = rfile(d.fl_file)
+    e1 = len(d.events)
+    d.send_key(1); time.sleep(0.05); d.send_key(0)
+    ev_wk = d.wait_event("wake", start=e1)
+    raw_woke = rfile(d.fl_file)
+    check("4b. Light change while asleep stays off until wake, then applies level 8 (raw 72)",
+          raw_still_off == "0" and ev_wk == "wake powerkey" and raw_woke == "72",
+          f"asleep={raw_still_off} ev={ev_wk} woke={raw_woke}")
+
+    # 4c. Mid-fade sleep saves target level (20 -> 840) and restores it on wake
+    d.cmd("light fade 20 800")
+    time.sleep(0.08)
+    d.cmd("sleep")
+    off_mid = rfile(d.fl_file)
+    d.cmd("wake")
+    restored = rfile(d.fl_file)
+    check("4c. Sleep mid-fade cuts light immediately and wake restores fade target (level 20 = 840)",
+          off_mid == "0" and restored == "840", f"off={off_mid} restored={restored}")
+
+    # 4d. Evdev power button hold (>= hold_ms) emits powerhold without double-firing powerkey
+    e2 = len(d.events)
+    d.send_key(1)
+    ev_hld = d.wait_event("powerhold", secs=1.5, start=e2)
+    d.send_key(0)
+    d.drain_events(0.15)
+    pk_after = [e for e in d.events[e2:] if e == "powerkey"]
+    check("4d. Evdev power hold emits powerhold while held and does not emit short powerkey on release",
+          ev_hld == "powerhold" and not pk_after, f"ev={ev_hld} after={d.events[e2:]}")
+
+    # 4e. hold powerkey intercepts short press while awake (forwards event, does NOT sleep)
+    d.cmd("hold powerkey")
+    e3 = len(d.events)
+    d.send_key(1); time.sleep(0.05); d.send_key(0)
+    ev_pk = d.wait_event("powerkey", start=e3)
+    d.drain_events(0.15)
+    st_held = d.cmd("status")
+    check("4e. hold powerkey forwards short press to subscribers without auto-sleeping",
+          ev_pk == "powerkey" and "state=active" in st_held, f"ev={ev_pk} st={st_held}")
+    d.cmd("unhold powerkey")
+
+    # 5. BD71828 PMIC uevents (short = ACTION=online, mid = ACTION=offline) + deduplication
+    e4 = len(d.events)
+    d.send_uevent("ACTION=online DEVPATH=/devices/platform/10019000.i2c/i2c-1/1-004b SUBSYSTEM=i2c DRIVER=rohm-bd71828")
+    d.send_key(1); d.send_key(0)  # simultaneous synthetic evdev pulse must be deduplicated!
+    ev_s1 = d.wait_event("sleep", start=e4)
+    d.drain_events(0.2)
+    pk_cnt = sum(1 for e in d.events[e4:] if e == "powerkey")
+    d.cmd("wake")
+    e5 = len(d.events)
+    d.send_uevent("ACTION=offline DEVPATH=/devices/platform/10019000.i2c/i2c-1/1-004b SUBSYSTEM=i2c DRIVER=rohm-bd71828")
+    ev_mid = d.wait_event("powerhold", start=e5)
+    check("5. BD71828 PMIC uevents handle short (online, deduplicated) and mid hold (offline)",
+          ev_s1 == "sleep powerkey" and pk_cnt == 1 and ev_mid == "powerhold",
+          f"slp={ev_s1} pk_cnt={pk_cnt} mid={ev_mid}")
+
+    # 6. Hall cover sensor + cover=off config
+    e6 = len(d.events)
+    wfile(d.hall_file, "1\n")
+    d.send_uevent("HALLSENSOR=closed")
+    ev_c1 = d.wait_event("sleep", start=e6)
+    e7 = len(d.events)
+    wfile(d.hall_file, "0\n")
+    d.send_uevent("HALLSENSOR=opened")
+    ev_c2 = d.wait_event("wake", start=e7)
+    wfile(d.cover_conf, "cover=off\n")
+    e8 = len(d.events)
+    wfile(d.hall_file, "1\n")
+    d.send_uevent("HALLSENSOR=closed")
+    ev_c3 = d.wait_event("cover", start=e8)
+    d.drain_events(0.15)
+    st_covoff = d.cmd("status")
+    wfile(d.cover_conf, "cover=on\n")
+    wfile(d.hall_file, "0\n")
+    d.send_uevent("HALLSENSOR=opened")
+    d.drain_events(0.1)
+    check("6. Hall cover sleeps/wakes when cover=on and ignores sleep when cover=off",
+          ev_c1 == "sleep cover" and ev_c2 == "wake cover" and ev_c3 == "cover closed" and "state=active" in st_covoff,
+          f"c1={ev_c1} c2={ev_c2} c3={ev_c3} st={st_covoff}")
+
+    # 7a. Holds block suspend; connection-scoped hold auto-releases on disconnect; RTC wakealarm + mem suspend
+    d.cmd("unhold testblock")
+    hconn = d._connect()
+    assert d.cmd_on(hconn, "hold-conn audio") == "ok held"
+    if os.path.exists(d.state_file):
+        os.unlink(d.state_file)
+    d.cmd("sleep")
+    time.sleep(0.4)
+    blocked = not os.path.exists(d.state_file) and "state=screenSaver" in d.cmd("status")
+
+    rtc_target = int(time.time()) + 300
+    d.cmd(f"rtc {rtc_target}")
+    e9 = len(d.events)
+    hconn.close()  # auto-releases hold-conn audio -> suspend proceeds!
+    ev_susp = d.wait_event("suspending", secs=2.5, start=e9)
+    ev_res = d.wait_event("resumed", secs=2.5, start=e9)
+    ev_wk2 = d.wait_event("wake", secs=2.5, start=e9)
+    st_mem = rfile(d.state_file)
+    alm = rfile(os.path.join(d.rtc_dir, "wakealarm"))
+    check("7a. Connection hold blocks suspend, auto-releases on disconnect, emits suspending mem, arms RTC wakealarm, and writes mem",
+          blocked and ev_susp == "suspending mem" and st_mem == "mem" and alm == str(rtc_target) and ev_res is not None and ev_wk2 == "wake resume",
+          f"blocked={blocked} susp={ev_susp} mem={st_mem!r} alm={alm!r} res={ev_res} wk={ev_wk2}")
+
+    # 7b. RTC alarm wake stays in screenSaver (does not wake screen / frontlight stays 0)
+    d.cmd("light set 12")
+    if os.path.exists(d.state_file):
+        os.unlink(d.state_file)
+    os.mkfifo(d.state_file)   # a suspend that lasts until release_suspend
+    d.cmd("rtc +2")
+    e10 = len(d.events)
+    d.cmd("sleep")
+    d.wait_event("suspending", secs=2.5, start=e10)
+    time.sleep(2.2)   # the alarm's second passes
+    mem_b = release_suspend(d)
+    ev_rtc = d.wait_event("rtc_wake", secs=2.5, start=e10)
+    d.cmd("hold testblock")   # (no second suspend while we look)
+    st_rtc = d.cmd("status")
+    fl_rtc = rfile(d.fl_file)
+    d.cmd("wake")
+    d.cmd("unhold testblock")
+    os.unlink(d.state_file)
+    check("7b. RTC alarm resume emits rtc_wake and stays in screenSaver with frontlight off",
+          mem_b == "mem" and ev_rtc == "rtc_wake" and "state=screenSaver" in st_rtc and fl_rtc == "0",
+          f"mem={mem_b!r} ev={ev_rtc} st={st_rtc} fl={fl_rtc}")
+
+    # 7b2. A wake target already past is dropped (not told as an alarm), and none outlives a wake; the press that
+    #      woke it, arriving after the resume, is neither a sleep nor told
+    d.cmd("rtc 1000")
+    d.drain_events(0.1)
+    e10b = len(d.events)
+    d.cmd("sleep")
+    ev_wk_stale = d.wait_event("wake", secs=2.5, start=e10b)
+    d.send_key(1); time.sleep(0.03); d.send_key(0)
+    time.sleep(0.3)
+    d.drain_events(0.1)
+    evs_stale = d.events[e10b:]
+    st_stale = d.cmd("status")
+    check("7b2. A past wake target is dropped, a wake forgets the target, and the waking press does nothing more",
+          ev_wk_stale == "wake resume" and "rtc_wake" not in evs_stale and "powerkey" not in evs_stale
+          and "sleep powerkey" not in evs_stale and "state=active" in st_stale and "rtc=0" in st_stale
+          and "s past: dropped" in rfile(d.stderr_log) and "the press that woke it" in rfile(d.stderr_log),
+          f"evs={evs_stale} st={st_stale}")
+    time.sleep(1.0)   # (past the waking press's window: the button is a button again)
+
+    # 7b3-5. The battery watch: with no client wake asked, a suspend on the battery still arms the RTC; that wake tells
+    #        nobody, reads the gauge twice (a critical battery shuts down) and suspends again; a press meanwhile wakes
+    dw = MockPowerd(extra_env={"ROSSINI_POWERD_BATT_WATCH_S": "1"})
+    try:
+        os.mkfifo(dw.state_file)
+        alarm = os.path.join(dw.rtc_dir, "wakealarm")
+        ew = len(dw.events)
+        dw.cmd("sleep")
+        dw.wait_event("suspending", secs=2.5, start=ew)
+        time.sleep(0.2)
+        alm1 = int(rfile(alarm) or 0)
+        time.sleep(1.2)
+        release_suspend(dw)
+        time.sleep(1.1)   # one more reading (poll + 0.5 s), then asleep again with a new alarm
+        dw.drain_events(0.1)
+        evs_w = dw.events[ew:]
+        alm2 = int(rfile(alarm) or 0)
+        check("7b3. The battery watch arms the RTC with no client wake, tells nobody at its wake and suspends again",
+              alm1 > 0 and alm2 > alm1 and evs_w.count("suspending mem") == 1
+              and not any(e.startswith(("resumed", "wake", "rtc_wake")) for e in evs_w)
+              and "battery watch" in rfile(dw.stderr_log), f"alm1={alm1} alm2={alm2} evs={evs_w}")
+
+        ew2 = len(dw.events)
+        time.sleep(0.3)
+        release_suspend(dw)   # (its alarm's second has passed)
+        time.sleep(0.15)
+        dw.send_key(1); time.sleep(0.03); dw.send_key(0)
+        ev_wk_w = dw.wait_event("wake", secs=2.0, start=ew2)
+        check("7b4. A power press during the battery watch's look wakes", ev_wk_w == "wake powerkey", f"ev={ev_wk_w} evs={dw.events[ew2:]}")
+
+        ew3 = len(dw.events)
+        dw.cmd("sleep")
+        dw.wait_event("suspending", secs=2.5, start=ew3)
+        wfile(os.path.join(dw.bat_dir, "capacity"), "1\n")   # runs down while suspended
+        time.sleep(1.4)
+        release_suspend(dw)
+        ev_crit_w = dw.wait_event("critbatt", secs=2.5, start=ew3)
+        time.sleep(0.2)
+        keep = os.open(dw.state_file, os.O_RDONLY | os.O_NONBLOCK)   # (later writes return at once: the daemon can quit)
+        check("7b5. A battery found critical by the watch's two readings shuts down",
+              ev_crit_w is not None and ev_crit_w.startswith("critbatt 1") and "poweroff" in rfile(dw.hooks_log),
+              f"ev={ev_crit_w} hooks={rfile(dw.hooks_log)!r}")
+    finally:
+        dw.close()
+        try:
+            os.close(keep)
+        except (NameError, OSError):
+            pass
+
+    # 7c-d. Dedicated low-poll daemon: ROSSINI_POWERD_INIT_LIGHT + charger plug during suspend stays in screenSaver
+    dc = MockPowerd(extra_env={"ROSSINI_POWERD_POLL_MS": "30000", "ROSSINI_POWERD_INIT_LIGHT": "15"}, init_fl="0\n")
+    try:
+        st_il = dc.cmd("status")
+        check("7c. ROSSINI_POWERD_INIT_LIGHT restores level 15 (raw 302) when initial raw brightness is 0",
+              "light=15 raw=302" in st_il and rfile(dc.fl_file) == "302", f"st={st_il} fl={rfile(dc.fl_file)}")
+        e_chg = len(dc.events)
+        dc.cmd("sleep")
+        dc.wait_event("readyToSuspend", secs=2.0, start=e_chg)
+        wfile(dc.ac_file, "1\n")  # charger plugged during suspend (poll_ms=30s so only do_suspend sees it on resume)
+        ev_cw = dc.wait_event("charger_wake", secs=2.5, start=e_chg)
+        st_cw = dc.cmd("status")
+        fl_cw = rfile(dc.fl_file)
+        check("7d. Charger plug during suspend emits charger_wake and stays in screenSaver with light off",
+              ev_cw == "charger_wake" and "state=screenSaver" in st_cw and fl_cw == "0",
+              f"ev={ev_cw} st={st_cw} fl={fl_cw}")
+    finally:
+        dc.close()
+
+    # 8a. Charger plug event + low battery while charging NEVER shuts down
+    e11 = len(d.events)
+    wfile(d.ac_file, "1\n")
+    wfile(os.path.join(d.bat_dir, "status"), "Charging\n")
+    wfile(os.path.join(d.bat_dir, "capacity"), "1\n")
+    wfile(os.path.join(d.bat_dir, "voltage_now"), "3400000\n")
+    d.send_uevent("SUBSYSTEM=power_supply ACTION=change")
+    ev_chg = d.wait_event("charger", start=e11)
+    time.sleep(0.45)  # multiple poll cycles at 1% / 3400 mV while charging
+    check("8a. Charger plug notifies subscribers and 1%/3400mV while charging NEVER triggers shutdown",
+          ev_chg == "charger 1" and "poweroff" not in rfile(d.hooks_log),
+          f"ev={ev_chg} hooks={rfile(d.hooks_log)!r}")
+
+    # 8b. Single transient dip when discharging does NOT shut down (requires 2 consecutive readings)
+    wfile(os.path.join(d.bat_dir, "capacity"), "10\n")
+    wfile(os.path.join(d.bat_dir, "voltage_now"), "3700000\n")
+    wfile(d.ac_file, "0\n")
+    wfile(os.path.join(d.bat_dir, "status"), "Discharging\n")
+    d.cmd("poll")
+    wfile(os.path.join(d.bat_dir, "voltage_now"), "3450000\n")  # <= 3460 mV once
+    d.cmd("poll")
+    wfile(os.path.join(d.bat_dir, "voltage_now"), "3700000\n")  # recovered before 2nd poll
+    d.cmd("poll")
+    check("8b. Single transient voltage dip below 3460 mV does not trigger shutdown",
+          "poweroff" not in rfile(d.hooks_log), rfile(d.hooks_log))
+
+    # 8c. Two consecutive critical discharging readings -> critbatt event, light 0, crit-hook BEFORE poweroff
+    d.cmd("light set 12")
+    e12 = len(d.events)
+    wfile(os.path.join(d.bat_dir, "capacity"), "2\n")
+    wfile(os.path.join(d.bat_dir, "voltage_now"), "3440000\n")
+    ev_crit = d.wait_event("critbatt", secs=2.5, start=e12)
+    time.sleep(0.2)
+    hlines = rfile(d.hooks_log).splitlines()
+    crit_idx = hlines.index("crit-hook") if "crit-hook" in hlines else -1
+    po_idx = hlines.index("poweroff") if "poweroff" in hlines else -1
+    check("8c. Two consecutive critical battery readings cut light, emit critbatt, run crit-hook then poweroff",
+          ev_crit == "critbatt 2 3440" and rfile(d.fl_file) == "0" and 0 <= crit_idx < po_idx,
+          f"ev={ev_crit} fl={rfile(d.fl_file)} hooks={hlines}")
+finally:
+    d.close()
+
+# ---- 9. Live end-to-end integration: rossini-host (ROSSINI_EVDEV=1) <-> rossini-powerd-host ----
+ROSSINI_HOST = sys.argv[1] if len(sys.argv) > 1 and os.path.basename(sys.argv[1]).startswith("rossini-host") else os.path.join(ROOT, ".build/rossini/rossini-host")
+if os.path.exists(ROSSINI_HOST):
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    import drive
+    d2 = MockPowerd()
+    d2.cmd("hold test-no-suspend")
+    d2.cmd("light set 12")  # raw 170
+    app_tmp = tempfile.mkdtemp(prefix="powerd-app-")
+    try:
+        home = os.path.join(app_tmp, "home")
+        shutil.copytree(os.path.join(ROOT, "tools/shots-seed"), home)
+        os.makedirs(os.path.join(home, "logs"), exist_ok=True)
+        os.makedirs(os.path.join(home, "config"), exist_ok=True)
+        wfile(os.path.join(home, "config/startup.conf"), "start=apps\ncover=on\n")
+        touch_fifo = os.path.join(app_tmp, "touch.ev")
+        os.mkfifo(touch_fifo)
+        log = os.path.join(home, "logs/kapps.txt")
+        env = dict(
+            os.environ,
+            KAPPS_HOME=home,
+            KAPPS_DIR=drive.kapps_dir(ROOT),
+            ROSSINI_SECRETS=os.path.join(app_tmp, "sec"),
+            KAPPS_STORAGE_TEST="1",
+            KAPPS_LOG=log,
+            KAPPS_SCREEN="1072x1448@300",
+            ROSSINI_EVDEV="1",
+            ROSSINI_TOUCH=touch_fifo,
+            ROSSINI_POWERD_SOCK=d2.sock_path,
+        )
+        ap = subprocess.Popen([ROSSINI_HOST, "apps"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        tfd = os.open(touch_fifo, os.O_WRONLY)
+
+        def logtext():
+            return open(log, errors="replace").read() if os.path.exists(log) else ""
+
+        def wait_log(needle, secs=4.0, start=0):
+            end = time.time() + secs
+            while time.time() < end:
+                if needle in logtext()[start:]:
+                    return True
+                time.sleep(0.08)
+            return needle in logtext()[start:]
+
+        def ev_tap(dx, dy, wait_s=0.6):
+            px, py = round(dx * 1072 / 758.0), round(dy * 1448 / 1024.0)
+            EV_SYN, SYN_REPORT, EV_ABS = 0, 0, 3
+            SLOT, X, Y, TID = 0x2F, 0x35, 0x36, 0x39
+            evs = [(EV_ABS, SLOT, 0), (EV_ABS, TID, 77), (EV_ABS, X, px), (EV_ABS, Y, py), (EV_SYN, SYN_REPORT, 0)]
+            os.write(tfd, b"".join(struct.pack("<IIHHi", 20, 0, t, c, v) for t, c, v in evs))
+            time.sleep(0.06)
+            evs2 = [(EV_ABS, SLOT, 0), (EV_ABS, TID, -1), (EV_SYN, SYN_REPORT, 0)]
+            os.write(tfd, b"".join(struct.pack("<IIHHi", 20, 60000, t, c, v) for t, c, v in evs2))
+            time.sleep(wait_s)
+
+        ready = wait_log("power button: ours (prog_powerkey has its taps) (rossini-powerd)", secs=5.0)
+        check("9a. Live rossini-host connects to rossini-powerd and acquires hold powerkey",
+              ready and "powerkey" in d2.cmd("holds"), f"holds={d2.cmd('holds')} log={logtext()[-300:]}")
+
+        # Open Control Center and tap Sun (full brightness) button (right side of light row: x=698, y=64)
+        ev_tap(680, 44, wait_s=0.7)
+        ev_tap(698, 64, wait_s=0.6)
+        check("9b. Control Center Sun button writes max brightness level 24 (raw 2047) directly via rossini-powerd",
+              rfile(d2.fl_file) == "2047", f"fl={rfile(d2.fl_file)} st={d2.cmd('status')}")
+        ev_tap(379, 800, wait_s=0.5)  # close Control Center
+
+        # Hardware power button press via rossini-powerd opens CyberSlate Power Menu!
+        n0 = len(logtext())
+        d2.send_key(1); time.sleep(0.05); d2.send_key(0)
+        check("9c. Hardware KEY_POWER on rossini-powerd opens rossini-host Power Menu",
+              wait_log("power button: the menu", secs=3.0, start=n0), logtext()[n0:][-300:])
+
+        # Tap Sleep in Power Menu (386, 912) -> rossini-powerd enters screenSaver + light 0, then cover open wakes back!
+        n1 = len(logtext())
+        ev_tap(386, 912, wait_s=0.8)
+        slept_ok = "state=screenSaver" in d2.cmd("status") and rfile(d2.fl_file) == "0" and wait_log("power 1: staying", secs=2.5, start=n1)
+        wfile(d2.hall_file, "1\n"); d2.send_uevent("HALLSENSOR=closed"); time.sleep(0.1)
+        wfile(d2.hall_file, "0\n"); d2.send_uevent("HALLSENSOR=opened")
+        woke_ok = wait_log("power 0: awake", secs=3.0, start=n1) and "state=active" in d2.cmd("status") and rfile(d2.fl_file) == "2047"
+        check("9d. Power Menu Sleep -> rossini-powerd sleep (light 0) -> cover open wakes rossini-host & restores light 2047",
+              slept_ok and woke_ok, f"slept={slept_ok} woke={woke_ok} st={d2.cmd('status')} fl={rfile(d2.fl_file)}")
+
+        os.close(tfd)
+        ap.terminate()
+        ap.wait(timeout=4.0)
+    finally:
+        d2.close()
+        shutil.rmtree(app_tmp, ignore_errors=True)
+
+print("all as expected" if all(ok) else "NOT as expected")
+sys.exit(0 if all(ok) else 1)

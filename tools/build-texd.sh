@@ -6,7 +6,7 @@
 # font ranges kept (RANGES) cover Latin, Greek, the math alphabets, arrows, symbols and shapes; not other scripts.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SRC="$ROOT/src/helpers/texd"
+SRC="$ROOT/src/sidecars/texd"
 [ -n "$1" ] || { echo "usage: tools/build-texd.sh BUILD_DIR" >&2; exit 2; }
 B=$(mkdir -p "$1" && cd "$1" && pwd)/texd
 mkdir -p "$B"

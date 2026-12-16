@@ -7,7 +7,7 @@ CyberSlate's own reader, and reads them aloud through Bluetooth headphones while
 
 ## Your books
 
-> app reader KAPPS_READER_TTS=tools/fake-tts.py FAKE_TTS_WORD_S=30
+> app reader KAPPS_READER_TTS=tests/fake-tts.py FAKE_TTS_WORD_S=30
 > shot list
 
 **Apps › Read Along** opens on your books.

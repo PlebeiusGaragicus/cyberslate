@@ -20,7 +20,7 @@ fetches itself, and a web search has no key here: Wikipedia and the picture cata
 Exit 0 if the build ended "done".
 """
 import json, os, shutil, subprocess, sys, tempfile, time
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
 from drive import Slate, ROOT
 
 a = sys.argv[1:]

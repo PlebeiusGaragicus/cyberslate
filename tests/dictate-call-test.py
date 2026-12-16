@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""
+tests/dictate-call-test.py — Voice mode Send/Thinking indicator and keyboard dictation over an active call,
+tested on the Mac by real taps:
+  1. In Agent Voice mode (Push to talk on), holding the glyph and tapping Send shows "Thinking…" (and any running
+     tool chip) in the chat transcript itself and dims the Send button.
+  2. Opening Power › Screenshot › Ticket while the Agent call is still thinking, then tapping the keyboard microphone
+     key, borrows the active call's SCO link (`dictate` / `dictate_stop` / `dictate_cancel` to rossini-call) instead
+     of spawning a competing rossini-mic: logs `dictate: listening`, animates the dictation glyph in A2, transcribes
+     the WAV into the ticket editor on Done, and cancels cleanly on Cancel.
+  3. Closing the ticket returns to the still-live Agent call with its mic glyph responsive, and ‹ End closes cleanly.
+Usage: python3 -I tests/dictate-call-test.py [BUILD_DIR/rossini-host] [SHOTS_DIR]
+"""
+import http.server, os, shutil, sys, tempfile, threading, time
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, f"{root}/tests")
+import drive
+
+host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/rossini/rossini-host"
+shots = sys.argv[2] if len(sys.argv) > 2 else None
+ok = []
+def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
+
+asked = {"n": 0}
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        asked["n"] += 1
+        out = b"Fix the send indicator."
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+    def log_message(self, *a): pass
+
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+tmp = tempfile.mkdtemp(prefix="dictcall-")
+seed, kd, sec = f"{tmp}/seed", f"{tmp}/kd", f"{tmp}/sec"
+shutil.copytree(f"{root}/tools/shots-seed", seed)
+os.makedirs(f"{kd}/bin", exist_ok=True)
+os.makedirs(sec, exist_ok=True)
+drive.make_kapps_dir(kd, root, skip=("bin",))
+
+# VOICE_URL points at Mac discard port so nothing reaches real api.abvstudio.net
+voice_env = (
+    "API_KEY=test-key\n"
+    f"TRANSCRIBE_URL=http://127.0.0.1:{srv.server_port}/t\n"
+    "VOICE_URL=http://127.0.0.1:9/v1/audio/speech\n"
+)
+open(f"{seed}/config/voice.env", "w").write(voice_env)
+open(f"{sec}/voice.env", "w").write(voice_env)
+open(f"{seed}/config/butler.conf", "w").write("ptt=1\n")
+
+call_log = f"{tmp}/call.log"
+mic_log = f"{tmp}/mic.log"
+
+# Stand-in rossini-mic: must NEVER be called while a voice call is active
+open(f"{kd}/bin/rossini-mic", "w").write(f"""#!/bin/sh
+echo "CALLED $*" >> '{mic_log}'
+exit 1
+""")
+os.chmod(f"{kd}/bin/rossini-mic", 0o755)
+
+# Stand-in rossini-call: supports PTT + in-call dictation protocol (dictate / dictate_stop / dictate_cancel)
+LOUD = "wave 99 8 6 16 30 43 54 89 93 51 71 96 99 77 54 26 20 16 7 6 3"
+QUIET = "wave 19 13 10 11 19 11 18 17 13 12 14 12 15 13 15 13 10 9 13 18 13"
+open(f"{tmp}/call.py", "w").write(f"""
+import os, sys, threading, time
+log = open({call_log!r}, "a")
+def say(s):
+    sys.stdout.write(s + "\\n")
+    sys.stdout.flush()
+def rec_log(s):
+    log.write(s + "\\n")
+    log.flush()
+
+dictating = threading.Event()
+stop_all = threading.Event()
+dict_path = [None]
+LOUD = {LOUD!r}
+QUIET = {QUIET!r}
+
+def wave_loop():
+    flip = False
+    while not stop_all.is_set():
+        w = LOUD if flip else QUIET
+        flip = not flip
+        if dictating.is_set():
+            say("dict " + w)
+        else:
+            say(w)
+        time.sleep(0.18)
+
+threading.Thread(target=wave_loop, daemon=True).start()
+say("state listening")
+n = 0
+for raw in sys.stdin:
+    l = raw.strip()
+    rec_log("in " + l)
+    if l == "end":
+        break
+    elif l == "talk":
+        say("state hearing")
+    elif l == "pause":
+        n += 1
+        say("state listening")
+        say("holding 0")
+        say(f"heard Please find the Appendix A reference ({{n}}).")
+    elif l == "send":
+        say("state thinking")
+        say('tool t1 web_search {{"query":"Appendix A court analysis"}}')
+    elif l.startswith("dictate "):
+        parts = l.split()
+        dict_path[0] = parts[1]
+        with open(dict_path[0], "wb") as f:
+            f.write(b"RIFF\\x24\\x00\\x00\\x00WAVEfmt ")
+        dictating.set()
+        say("dict rec")
+    elif l == "dictate_stop":
+        dictating.clear()
+        say("dict done 2.0")
+    elif l == "dictate_cancel":
+        dictating.clear()
+        if dict_path[0] and os.path.exists(dict_path[0]):
+            os.unlink(dict_path[0])
+stop_all.set()
+say("ended")
+""")
+open(f"{kd}/bin/rossini-call", "w").write(f'#!/bin/sh\nexec python3 -I "{tmp}/call.py" "$@"\n')
+os.chmod(f"{kd}/bin/rossini-call", 0o755)
+
+def read(p): return open(p).read() if os.path.exists(p) else ""
+
+s = drive.Slate(
+    "chat",
+    host=host,
+    seed=seed,
+    env={
+        "KAPPS_DIR": kd,
+        "KAPPS_HEADSET": "60 100 1 6",
+        "ROSSINI_MIC_CMD": f"{kd}/bin/rossini-mic",
+        "ROSSINI_CALL_CMD": f"{kd}/bin/rossini-call",
+        "ROSSINI_SECRETS": sec,
+        "KAPPS_WIFI_IF": "lo0",
+        "KAPPS_FAKE_IP": "10.0.0.5",
+    },
+)
+def shot(name):
+    if shots:
+        os.makedirs(shots, exist_ok=True)
+        s.shot(f"{shots}/{name}.png")
+open(f"{s.home}/touchlog", "w").close()
+s.wait(2.2)
+
+def upds():
+    try: return [l.split("upd #", 1)[1].split()[1:] for l in open(f"{s.home}/logs/touch.txt") if "upd #" in l]
+    except OSError: return []
+
+# 1. Open New chat › -> Talk (Voice mode, PTT on)
+s.tap(555, 330, 1.2)         # New chat › (Row 2 Right)
+s.tap(697, 946, 1.5)         # Talk
+check("Voice mode opened", s.logged("open butler"))
+shot("1-ptt-idle")
+
+# 2. Hold glyph -> release -> Send
+s.hold(250, 946, 0.8, 1.2)
+check("held phrase transcribed", s.logged("butler: held: Please find the Appendix A reference"))
+shot("2-ptt-held")
+
+s.tap(650, 946, 1.2)         # Send
+check("Send sent to call helper", "in send" in read(call_log))
+shot("3-ptt-thinking")
+
+# Tapping Send again while thinking should do nothing (disabled button)
+send_count = read(call_log).count("in send")
+s.tap(650, 946, 0.6)
+check("Send disabled while thinking (second tap ignored)", read(call_log).count("in send") == send_count)
+
+# 3. Power menu -> Screenshot -> Ticket while call is still thinking
+s._line("powerkey 1 0 0 0")
+s.wait(0.9)
+check("Power menu opened over active call", s.logged("open power_menu"))
+s.tap(550, 790, 1.0)         # Screenshot button (right half of row 1 in power menu)
+check("Screenshot screen opened", s.logged("open screenshot"))
+s.tap(550, 954, 1.0)         # Ticket button (bottom right of screenshot actions)
+check("New ticket screen opened over active call", s.logged("open vibecode_new"))
+
+# 4. Tap keyboard microphone key -> borrows active call's mic!
+u0 = len(upds())
+s.tap(230, 965, 2.0)         # Keyboard mic key
+check("Dictation borrowed active call (no rossini-mic spawned)",
+      not os.path.exists(mic_log) and "in dictate /var/tmp/rossini-dictate.wav 120" in read(call_log))
+check("Dictation started and listening",
+      s.logged("dictate: sharing the call's microphone") and s.logged("dictate: listening"))
+shot("4-dictate-over-call")
+
+a2_dict = [u for u in upds()[u0:] if u[0] == "A2"]
+check("Dictation glyph animated in A2 (%d frames)" % len(a2_dict), len(a2_dict) >= 3)
+
+# 5. Tap Done -> transcribed words land in ticket editor
+s.tap(379, 810, 2.0)         # Dictation card Done
+check("Done stopped call-backed dictation and transcribed",
+      "in dictate_stop" in read(call_log) and asked["n"] == 1 and s.logged("dictate: 23 characters"))
+shot("5-ticket-dictated")
+
+# 6. Start dictation again and Cancel -> call stays alive, nothing sent to STT
+s.tap(230, 965, 1.5)
+s.tap(379, 912, 1.0)         # Dictation card Cancel
+check("Cancel sent dictate_cancel without touching STT",
+      "in dictate_cancel" in read(call_log) and asked["n"] == 1 and s.logged("dictate: cancelled"))
+
+# 7. Save ticket -> returns to still-live Agent call
+s.tap(510, 44, 2.5)          # Save ticket (header button left of status pill)
+s.tap(379, 512, 1.0)         # dismiss filed toast if still up
+u1 = len(upds())
+s.wait(1.5)
+a2_call = [u for u in upds()[u1:] if u[0] == "A2"]
+check("Back in Agent call: call mic glyph still responsive (%d frames)" % len(a2_call), len(a2_call) >= 3)
+
+# Verify the ticket file actually contains the dictated text
+import glob
+tks = sorted(glob.glob(f"{s.home}/vibecode/T-*.txt"))
+check("Ticket saved with dictated words", bool(tks) and "Fix the send indicator." in read(tks[-1]))
+
+# 8. End call cleanly
+s.tap(60, 44, 1.5)
+check("Call ended cleanly after returning", "in end" in read(call_log) and s.logged("call: ended (Voice mode)"))
+
+if not all(ok):
+    print("--- apps.txt tail ---")
+    print(s.logtext()[-2500:])
+    print("--- call.log ---")
+    print(read(call_log))
+s.close()
+srv.shutdown()
+shutil.rmtree(tmp, ignore_errors=True)
+print("all as expected" if all(ok) else "%d FAILED" % ok.count(False))
+sys.exit(0 if all(ok) else 1)

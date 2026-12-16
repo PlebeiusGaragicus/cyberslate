@@ -79,7 +79,7 @@ It does nothing while the Kindle is locked.
 **From a note.** In a new note (**+**), **Voice memo** is at the right of the top bar while headphones with a microphone are
 connected. What you typed goes first in the memo's entry.
 
-> app journal KAPPS_HEADSET="60 80 1 6" ROSSINI_MIC_CMD=$ROOT/tools/fake-mic.sh
+> app journal KAPPS_HEADSET="60 80 1 6" ROSSINI_MIC_CMD=$ROOT/tests/fake-mic.sh
 > tap 534 44
 > wait 1.5
 > type Ideas for the garden

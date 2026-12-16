@@ -119,7 +119,7 @@ back to the letters.
 While headphones with a microphone are connected for calls, the keyboard has a **microphone** key, left of the comma,
 in every place you type.
 
-> app journal KAPPS_HEADSET="60 80 1 6" ROSSINI_MIC_CMD=$ROOT/tools/fake-mic.sh
+> app journal KAPPS_HEADSET="60 80 1 6" ROSSINI_MIC_CMD=$ROOT/tests/fake-mic.sh
 > tap 534 44
 > wait 1.5
 > tap 230 965

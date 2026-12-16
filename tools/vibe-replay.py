@@ -5,12 +5,12 @@ build and recorded as it goes.
 
 BUILD: a kept build (build.json + chat-1.jsonl, as docs/demo-reel/quotes-build). On the guide's invented home and
 fixed clock, Apps goes to its second page, opens Vibe code, New app, types the name and the request a letter at a time,
-Build; tools/replay_coder.py answers as the model did, at its pace (S: faster); the tools and the check run for real.
+Build; tests/replay_coder.py answers as the model did, at its pace (S: faster); the tools and the check run for real.
 When the build is done, Open. Every change of the screen is a frame: OUT/NNNNNN.png (ms), frames.tsv, reel.mp4
 (tools/krecord.py's stitch; --max-hold there cuts waits). Writes nothing in the repository.
 """
 import hashlib, json, os, shutil, sys, tempfile, threading, time
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests")]
 from drive import Slate, ROOT
 import krecord
 
@@ -26,7 +26,7 @@ def main(a):
     KD = f"{T}/kd"
     import drive as _dr; _dr.make_kapps_dir(KD, ROOT, skip=("vibe", "bin"))
     shutil.copytree(f"{ROOT}/vibe", f"{KD}/vibe", ignore=shutil.ignore_patterns("__pycache__"))
-    env = {"KAPPS_DIR": KD, "ROSSINI_LLM_STREAM_CMD": f"{ROOT}/tools/replay_coder.py", "REPLAY_BUILD": build,
+    env = {"KAPPS_DIR": KD, "ROSSINI_LLM_STREAM_CMD": f"{ROOT}/tests/replay_coder.py", "REPLAY_BUILD": build,
            "REPLAY_SPEED": speed, "VIBE_WIFI_WAIT": "0", "KAPPS_WIFI_IF": "lo0",   # (online: lo0 has an address)
            "SHOT_NOW": "%d@%d" % (st["started"] - 20, time.time() + 1)}   # (the day it was made, a clock that runs: its quote, its minutes)
     os.makedirs(out, exist_ok=True)

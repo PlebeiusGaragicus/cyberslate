@@ -25,8 +25,10 @@ HOST=
 [ "$1" = --host ] && { HOST=1; shift; }
 R=$ROOT/src
 T=$R/toolkit
-H=$R/helpers
-SRC_DIRS="$T $R/system $R/apps $R/apps/audio $R/apps/books $R/apps/agent $R/apps/calendar $R/apps/messages $R/apps/settings $R/apps/example $H"
+D=$R/daemons
+A=$R/audio
+S=$R/sidecars
+SRC_DIRS="$T $R/boot $R/shell $R/runtime $R/apps $R/apps/audio $R/apps/books $R/apps/agent $R/apps/calendar $R/apps/messages $R/apps/settings $R/apps/example $D $A $S"
 w() {
 	for d in $SRC_DIRS; do [ -f "$d/$1" ] && { echo "$d/$1"; return 0; }; done
 	echo "build-rossini.sh: no source named $1" >&2; echo "/nonexistent/$1"
@@ -77,7 +79,7 @@ fi
 
 INC="-I$R"; for d in $SRC_DIRS; do INC="$INC -I$d"; done
 INC="$INC -I$FB -I$FB/stb -I$BR/inc"
-HINC="-I$R -I$H"   # (the glibc helpers: their own folder, and third_party/ by its path)
+HINC="-I$R -I$D -I$A -I$S"   # (the glibc helpers: daemons, audio, sidecars, and third_party/ by its path)
 
 # Per-file objects with compiler-generated header dependency files (-MMD -MF):
 # only sources whose .c, included .h, flags, or this script changed are recompiled, in parallel.
@@ -146,21 +148,21 @@ if [ -n "$HOST" ]; then
 	mkdir -p "$B/hostinc/linux"   # (fbink.h includes <linux/fb.h> for two struct names only)
 	printf 'struct fb_var_screeninfo;\nstruct fb_fix_screeninfo;\n' > "$B/hostinc/linux/fb.h"
 	# shellcheck disable=SC2086
-	objs "$B/obj-host" "cc -O1 -g -Wall -Wextra -Wno-unused-function $INC -I$B/hostinc" "$T/ui.c" "$T/host_fbink.c" "$R/system/host_stubs.c" $SRCS
+	objs "$B/obj-host" "cc -O1 -g -Wall -Wextra -Wno-unused-function $INC -I$B/hostinc" "$T/ui.c" "$T/host_fbink.c" "$R/boot/host_stubs.c" $SRCS
 	# shellcheck disable=SC2086
 	cc -g -o "$B/rossini-host" $OBJS "$L/libbearssl.a" -lm
 	ls -l "$B/rossini-host"
-	fresh "$B/rossini-powerd-host" "$H/rossini_powerd.c" ||
-		cc -O1 -g -Wall -Wextra -o "$B/rossini-powerd-host" "$H/rossini_powerd.c"
+	fresh "$B/rossini-powerd-host" "$D/rossini_powerd.c" ||
+		cc -O1 -g -Wall -Wextra -o "$B/rossini-powerd-host" "$D/rossini_powerd.c"
 	ls -l "$B/rossini-powerd-host"
-	fresh "$B/rossini-netd-host" "$H/rossini_netd.c" ||
-		cc -O1 -g -Wall -Wextra -o "$B/rossini-netd-host" "$H/rossini_netd.c"
+	fresh "$B/rossini-netd-host" "$D/rossini_netd.c" ||
+		cc -O1 -g -Wall -Wextra -o "$B/rossini-netd-host" "$D/rossini_netd.c"
 	ls -l "$B/rossini-netd-host"
 	"$ROOT/tools/build-btstack.sh" --host "$B"
 	BT_SRC="$B/btstack-1.8.3"
-	BT_INC="-I$H -I$BT_SRC/src -I$BT_SRC/platform/posix -I$BT_SRC/3rd-party/bluedroid/encoder/include -I$BT_SRC/3rd-party/bluedroid/decoder/include"
-	fresh "$B/rossini-btd-host" "$H/rossini_btd.c" "$H/btd_stpbt.c" "$H/btd_stpbt.h" "$H/btstack_config.h" "$B/lib-host/libbtstack.a" ||
-		cc -O1 -g -Wall -Wextra -Wl,-dead_strip $BT_INC -o "$B/rossini-btd-host" "$H/rossini_btd.c" "$H/btd_stpbt.c" "$B/lib-host/libbtstack.a" -lm
+	BT_INC="-I$D -I$BT_SRC/src -I$BT_SRC/platform/posix -I$BT_SRC/3rd-party/bluedroid/encoder/include -I$BT_SRC/3rd-party/bluedroid/decoder/include"
+	fresh "$B/rossini-btd-host" "$D/rossini_btd.c" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-host/libbtstack.a" ||
+		cc -O1 -g -Wall -Wextra -Wl,-dead_strip $BT_INC -o "$B/rossini-btd-host" "$D/rossini_btd.c" "$D/btd_stpbt.c" "$B/lib-host/libbtstack.a" -lm
 	ls -l "$B/rossini-btd-host"
 	exit 0
 fi
@@ -176,21 +178,21 @@ ls -l "$ROOT/bin/rossini"
 fresh "$L/sonic.o" "$R/third_party/sonic.c" ||
 	zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -c -o "$L/sonic.o" "$R/third_party/sonic.c"
 # (each helper below: built again only when one of its sources, a header or this script is newer than it)
-fresh "$ROOT/bin/rossini-tts" "$H/rossini_tts.c" "$H/audio_shared.h" "$H/btd_pcm.h" "$L/sonic.o" ||
+fresh "$ROOT/bin/rossini-tts" "$A/rossini_tts.c" "$A/audio_shared.h" "$D/btd_pcm.h" "$L/sonic.o" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC \
-	-o "$ROOT/bin/rossini-tts" "$H/rossini_tts.c" "$L/sonic.o" -ldl -lpthread -lm
+	-o "$ROOT/bin/rossini-tts" "$A/rossini_tts.c" "$L/sonic.o" -ldl -lpthread -lm
 if strings "$ROOT/bin/rossini-tts" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "rossini-tts imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
 fi
 ls -l "$ROOT/bin/rossini-tts"
-fresh "$ROOT/bin/rossini-bt" "$H/rossini_bt.c" ||
+fresh "$ROOT/bin/rossini-bt" "$D/rossini_bt.c" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC -o "$ROOT/bin/rossini-bt" \
-	"$H/rossini_bt.c" -ldl
+	"$D/rossini_bt.c" -ldl
 ls -l "$ROOT/bin/rossini-bt"
 # Hands-Free inside btmanagerd: a library LD_PRELOADed into our own btmanagerd
-fresh "$ROOT/bin/rossini-hfp.so" "$H/rossini_hfp.c" ||
+fresh "$ROOT/bin/rossini-hfp.so" "$D/rossini_hfp.c" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra -fPIC -shared $HINC \
-	-o "$ROOT/bin/rossini-hfp.so" "$H/rossini_hfp.c" -ldl -lpthread
+	-o "$ROOT/bin/rossini-hfp.so" "$D/rossini_hfp.c" -ldl -lpthread
 if strings "$ROOT/bin/rossini-hfp.so" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "rossini-hfp.so imports a stdio data symbol" >&2; exit 1
 fi
@@ -198,10 +200,10 @@ ls -l "$ROOT/bin/rossini-hfp.so"
 # Bitchat's helper: BLE through libace_bt.so (our own declarations, ace_ble.h; on the Oasis 3, Broadcom's libbsa.so:
 # bsa_ble.h) and zlib, dlopen'ed from the Kindle; crypto built in (Monocypher 4.0.2, src/third_party/monocypher);
 # glibc, write() only, as rossini-play
-# (-rdynamic: the Oasis's libbsa.so takes g_lab126_log_mask from the program: src/helpers/bsa_ble.h)
-fresh "$ROOT/bin/rossini-bitchat" "$H/rossini_bitchat.c" "$R/third_party/monocypher/monocypher.c" "$R/third_party/monocypher/monocypher-ed25519.c" ||
+# (-rdynamic: the Oasis's libbsa.so takes g_lab126_log_mask from the program: src/sidecars/bsa_ble.h)
+fresh "$ROOT/bin/rossini-bitchat" "$S/rossini_bitchat.c" "$R/third_party/monocypher/monocypher.c" "$R/third_party/monocypher/monocypher-ed25519.c" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC -rdynamic -o "$ROOT/bin/rossini-bitchat" \
-	"$H/rossini_bitchat.c" "$R/third_party/monocypher/monocypher.c" "$R/third_party/monocypher/monocypher-ed25519.c" -ldl -lpthread
+	"$S/rossini_bitchat.c" "$R/third_party/monocypher/monocypher.c" "$R/third_party/monocypher/monocypher-ed25519.c" -ldl -lpthread
 if strings "$ROOT/bin/rossini-bitchat" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "rossini-bitchat imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
 fi
@@ -223,7 +225,7 @@ if [ ! -f "$L/faad/libfaad.a" ]; then
 	for f in "$FD"/libfaad/*.c; do
 		$GCC -O2 -DAPPLY_DRC -DHAVE_INTTYPES_H=1 -DHAVE_MEMCPY=1 -DHAVE_STRING_H=1 -DHAVE_STRINGS_H=1 -DHAVE_SYS_STAT_H=1 \
 			-DHAVE_SYS_TYPES_H=1 -DHAVE_LRINTF=1 -DPACKAGE_VERSION='"2.11.4"' -I"$FD/include" -I"$FD/libfaad" \
-			-include "$H/faad_quiet.h" \
+			-include "$A/faad_quiet.h" \
 			-c "$f" -o "$L/faad/$(basename "${f%.c}").o"
 	done
 	zig ar rcs "$L/faad/libfaad.a" "$L"/faad/*.o
@@ -262,34 +264,34 @@ if [ ! -f "$L/sbc/libsbc.a" ]; then
 	done
 	zig ar rcs "$L/sbc/libsbc.a" "$L"/sbc/*.o
 fi
-MICSRC="$H/sco_session.c $H/cvsd.c $H/msbc.c $H/memo_clean.c"   # (the call audio, its coders, the cleaning: both helpers')
+MICSRC="$A/sco_session.c $A/cvsd.c $A/msbc.c $A/memo_clean.c"   # (the call audio, its coders, the cleaning: both helpers')
 MICLIB="$L/rnnoise/librnnoise.a $L/sbc/libsbc.a"
-fresh "$ROOT/bin/rossini-mic" "$H/rossini_mic.c" "$H/mic_wave.c" "$H/mic_wave.h" $MICSRC $MICLIB ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -o "$ROOT/bin/rossini-mic" "$H/rossini_mic.c" "$H/mic_wave.c" $MICSRC \
+fresh "$ROOT/bin/rossini-mic" "$A/rossini_mic.c" "$A/mic_wave.c" "$A/mic_wave.h" $MICSRC $MICLIB ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -o "$ROOT/bin/rossini-mic" "$A/rossini_mic.c" "$A/mic_wave.c" $MICSRC \
 	$MICLIB -lm
 # Turn-based voice call helper (Claude or ABVStudio LLM over headset SCO)
-fresh "$ROOT/bin/rossini-call" "$H/rossini_call.c" "$H/mic_wave.c" "$H/mic_wave.h" "$H/sco_dict.c" "$H/sco_dict.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/rossini-call" "$H/rossini_call.c" "$H/mic_wave.c" "$H/sco_dict.c" "$R/toolkit/json.c" $MICSRC \
+fresh "$ROOT/bin/rossini-call" "$A/rossini_call.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/rossini-call" "$A/rossini_call.c" "$A/mic_wave.c" "$A/sco_dict.c" "$R/toolkit/json.c" $MICSRC \
 	$MICLIB "$L/sonic.o" -lpthread -lm -ldl
 # Talk's call: the headset's audio both ways over a WebSocket to ABVStudio's full-duplex models (the
 # Kindle's libcurl, dlopen)
-fresh "$ROOT/bin/rossini-duplex" "$H/rossini_duplex.c" "$H/playout.c" "$H/playout.h" "$H/mic_wave.c" "$H/mic_wave.h" "$H/sco_dict.c" "$H/sco_dict.h" "$H/sco_session.c" "$H/cvsd.c" "$H/msbc.c" "$L/sbc/libsbc.a" ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$ROOT/bin/rossini-duplex" "$H/rossini_duplex.c" "$H/playout.c" "$H/mic_wave.c" "$H/sco_dict.c" "$H/sco_session.c" "$H/cvsd.c" "$H/msbc.c" \
+fresh "$ROOT/bin/rossini-duplex" "$A/rossini_duplex.c" "$A/playout.c" "$A/playout.h" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/sco_session.c" "$A/cvsd.c" "$A/msbc.c" "$L/sbc/libsbc.a" ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$ROOT/bin/rossini-duplex" "$A/rossini_duplex.c" "$A/playout.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/sco_session.c" "$A/cvsd.c" "$A/msbc.c" \
 	"$L/sbc/libsbc.a" -lpthread -lm -ldl
 # standalone pure-Linux power daemon (static musl, zero Amazon/glibc deps)
-fresh "$ROOT/bin/rossini-powerd" "$H/rossini_powerd.c" ||
-$CC -static -O2 -s -Wall -Wextra -o "$ROOT/bin/rossini-powerd" "$H/rossini_powerd.c"
+fresh "$ROOT/bin/rossini-powerd" "$D/rossini_powerd.c" ||
+$CC -static -O2 -s -Wall -Wextra -o "$ROOT/bin/rossini-powerd" "$D/rossini_powerd.c"
 ls -l "$ROOT/bin/rossini-powerd"
 # standalone pure-Linux Wi-Fi, DHCP & clock daemon (static musl, zero Amazon/glibc deps)
-fresh "$ROOT/bin/rossini-netd" "$H/rossini_netd.c" ||
-$CC -static -O2 -s -Wall -Wextra -o "$ROOT/bin/rossini-netd" "$H/rossini_netd.c"
+fresh "$ROOT/bin/rossini-netd" "$D/rossini_netd.c" ||
+$CC -static -O2 -s -Wall -Wextra -o "$ROOT/bin/rossini-netd" "$D/rossini_netd.c"
 ls -l "$ROOT/bin/rossini-netd"
 # standalone pure-Linux Bluetooth & dual-headset audio daemon (BlueKitchen BTstack over /dev/stpbt, static musl)
 "$ROOT/tools/build-btstack.sh" "$B"
 BT_SRC="$B/btstack-1.8.3"
-BT_INC="-I$H -I$BT_SRC/src -I$BT_SRC/platform/posix -I$BT_SRC/3rd-party/bluedroid/encoder/include -I$BT_SRC/3rd-party/bluedroid/decoder/include"
-fresh "$ROOT/bin/rossini-btd" "$H/rossini_btd.c" "$H/btd_stpbt.c" "$H/btd_stpbt.h" "$H/btstack_config.h" "$B/lib-arm/libbtstack.a" ||
-$CC -static -Os -s -Wall -Wextra -ffunction-sections -fdata-sections -Wl,--gc-sections $BT_INC -o "$ROOT/bin/rossini-btd" "$H/rossini_btd.c" "$H/btd_stpbt.c" "$B/lib-arm/libbtstack.a" -lm
+BT_INC="-I$D -I$BT_SRC/src -I$BT_SRC/platform/posix -I$BT_SRC/3rd-party/bluedroid/encoder/include -I$BT_SRC/3rd-party/bluedroid/decoder/include"
+fresh "$ROOT/bin/rossini-btd" "$D/rossini_btd.c" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-arm/libbtstack.a" ||
+$CC -static -Os -s -Wall -Wextra -ffunction-sections -fdata-sections -Wl,--gc-sections $BT_INC -o "$ROOT/bin/rossini-btd" "$D/rossini_btd.c" "$D/btd_stpbt.c" "$B/lib-arm/libbtstack.a" -lm
 ls -l "$ROOT/bin/rossini-btd"
 # mDNS responder for SSH (NAME.local): static musl
 mkdir -p "$ROOT/bin/sshd"
@@ -297,34 +299,34 @@ fresh "$ROOT/bin/sshd/kmdns" "$ROOT/device/sshd/kmdns.c" ||
 $CC -static -Os -s -Wall -Wextra -o "$ROOT/bin/sshd/kmdns" "$ROOT/device/sshd/kmdns.c"
 ls -l "$ROOT/bin/sshd/kmdns"
 # the framework's one answer powerd needs, with Amazon's UI down
-fresh "$ROOT/bin/rossini-kaf" "$H/rossini_kaf.c" ||
-$GCC -O2 -s -Wall -Wextra $HINC -o "$ROOT/bin/rossini-kaf" "$H/rossini_kaf.c" -ldl
+fresh "$ROOT/bin/rossini-kaf" "$D/rossini_kaf.c" ||
+$GCC -O2 -s -Wall -Wextra $HINC -o "$ROOT/bin/rossini-kaf" "$D/rossini_kaf.c" -ldl
 for f in rossini-mic rossini-call rossini-duplex rossini-kaf; do
 	if strings "$ROOT/bin/$f" | grep -qxE 'stdout|stderr|stdin'; then
 		echo "$f imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
 	fi
 	ls -l "$ROOT/bin/$f"
 done
-fresh "$ROOT/bin/rossini-play" "$H/rossini_play.c" "$H/audio_shared.h" "$H/audio_fx.c" "$H/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" ||
+fresh "$ROOT/bin/rossini-play" "$A/rossini_play.c" "$A/audio_shared.h" "$A/audio_fx.c" "$A/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" ||
 $GCC -O2 -s -Wall -Wextra -D_FILE_OFFSET_BITS=64 $HINC -I"$FD/include" \
-	-o "$ROOT/bin/rossini-play" "$H/rossini_play.c" "$H/audio_fx.c" "$H/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" \
+	-o "$ROOT/bin/rossini-play" "$A/rossini_play.c" "$A/audio_fx.c" "$A/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" \
 	-ldl -lpthread -lm
 if strings "$ROOT/bin/rossini-play" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "rossini-play imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
 fi
 ls -l "$ROOT/bin/rossini-play"
 # Pink Noise's sound: noise_synth.c's sounds made as they play, libaudioClient dlopen'd; glibc, write() only
-fresh "$ROOT/bin/rossini-noise" "$H/rossini_noise.c" "$H/audio_shared.h" "$H/btd_pcm.h" "$H/noise_synth.c" ||
+fresh "$ROOT/bin/rossini-noise" "$A/rossini_noise.c" "$A/audio_shared.h" "$D/btd_pcm.h" "$A/noise_synth.c" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC \
-	-o "$ROOT/bin/rossini-noise" "$H/rossini_noise.c" "$H/noise_synth.c" -ldl -lpthread -lm
+	-o "$ROOT/bin/rossini-noise" "$A/rossini_noise.c" "$A/noise_synth.c" -ldl -lpthread -lm
 if strings "$ROOT/bin/rossini-noise" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "rossini-noise imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
 fi
 ls -l "$ROOT/bin/rossini-noise"
 # the apps' instrument: tone_synth.c's notes made as they play (slate.py's note_on, note, loop), as rossini-noise
-fresh "$ROOT/bin/rossini-tone" "$H/rossini_tone.c" "$H/audio_shared.h" "$H/btd_pcm.h" "$H/tone_synth.c" "$H/tone_synth.h" ||
+fresh "$ROOT/bin/rossini-tone" "$A/rossini_tone.c" "$A/audio_shared.h" "$D/btd_pcm.h" "$A/tone_synth.c" "$A/tone_synth.h" ||
 zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC \
-	-o "$ROOT/bin/rossini-tone" "$H/rossini_tone.c" "$H/tone_synth.c" -ldl -lpthread -lm
+	-o "$ROOT/bin/rossini-tone" "$A/rossini_tone.c" "$A/tone_synth.c" -ldl -lpthread -lm
 if strings "$ROOT/bin/rossini-tone" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "rossini-tone imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
 fi

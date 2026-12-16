@@ -19,7 +19,7 @@ If the user cloned this repository to install CyberSlate on their jailbroken Kin
   - C apps: `ui_confirm()` (`src/toolkit/ui.h`, `.blur = 1`)
   - Python apps: `kit.Confirm.ask()` + `kit.trash_button()` (`py/kit.py`)
 - **Tap highlight matches drawn button shape:** Use `hot_shape()` whenever a touch rect exceeds the drawn border.
-- **Glibc helpers (`src/helpers/`):** Target `arm-linux-gnueabihf.2.20` and must never import stdio data symbols (`stdout`, `stderr`, `stdin`) — `tools/build-rossini.sh` enforces this with `strings`.
+- **Glibc helpers (`src/daemons/`, `src/audio/`, `src/sidecars/`):** Target `arm-linux-gnueabihf.2.20` and must never import stdio data symbols (`stdout`, `stderr`, `stdin`) — `tools/build-rossini.sh` enforces this with `strings`.
 - **Zero compiler warnings** on both `--host` and ARM builds.
 - **Target BusyBox `ash`** (not bash) for all scripts in `device/`. Validate with `sh -n`.
 - **Never touch `/mnt/us/rossini/vibe/` user apps on deploy:** `tools/deploy-rossini.sh` never deletes on-device vibe-coded apps or overwrites user-modified files tracked in `.shipped`.

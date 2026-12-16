@@ -47,12 +47,12 @@ else
 	CFLAGS="-O2 -ffunction-sections -fdata-sections"
 fi
 
-CFG="$ROOT/src/helpers/btstack_config.h"
+CFG="$ROOT/src/daemons/btstack_config.h"
 OUT="$L/libbtstack.a"
 OD="$L/btstack-obj"
 mkdir -p "$L" "$OD"
 
-INC="-I$ROOT/src/helpers \
+INC="-I$ROOT/src/daemons \
 	-I$SRC/src \
 	-I$SRC/platform/posix \
 	-I$SRC/3rd-party/bluedroid/encoder/include \
