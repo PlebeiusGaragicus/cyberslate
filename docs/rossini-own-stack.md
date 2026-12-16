@@ -36,7 +36,7 @@ drag and drop, and the `KINDLE` file below), `udevd`, `lipc-daemon`, `dbus`, `sy
   died (more than 3 times in a row: Amazon's UI), and starts Amazon's UI when the app's heartbeat
   (`/tmp/rossini-heartbeat`) stands still for 180 s. It stands back only while a deploy's stage
   (`/mnt/us/rossini/.deploy`) changed in the last 10 minutes.
-- **Settings › Kindle** shows `rossini splash "Starting stock reader…"` (with live boot-console steps) and starts
+- **Settings › Kindle** shows `rossini splash "Booting…"` (with live boot-console steps) and starts
   Amazon's stack on demand (`ourside.sh kindle`); swiping up triggers `ourside.sh reclaim` directly from `launch.sh`
   (guarded by `/tmp/rossini-reclaim.lock`, streaming live steps on `rossini splash "Loading CyberSlate OS…"` with no
   intermediate X11 window) to tear Amazon's stack back down. Automated fallback never invokes `rossini splash`.

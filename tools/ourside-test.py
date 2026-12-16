@@ -637,9 +637,9 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
             clear_events(sb10)
             run_our(sb10, "kindle", check_rc=True)
             ev10k = events_text(sb10)
-            check("8b. kindle shows Starting stock reader splash, stops rossini-btd, and restores stock BT/audio stack",
+            check("8b. kindle shows Booting splash, stops rossini-btd, and restores stock BT/audio stack",
                   not os.path.exists(p4_bsock) and not os.path.exists(p4_bpcm)
-                  and "mock-rossini splash Starting stock reader" in ev10k
+                  and "mock-rossini splash Booting" in ev10k
                   and "initctl start btmanagerd" in ev10k and "initctl start acsbtfd" in ev10k
                   and "initctl start audiomgrd" in ev10k and "initctl start broadcastd" in ev10k, ev10k)
             # 8c. reclaim stops legacy HFP directly (never calling btstack.sh stop), stops acsbtfd before powerd, and shows splash
@@ -716,7 +716,7 @@ exit 0
         "--png", sp1,
     ], env=senv, capture_output=True, text=True)
     rs2 = subprocess.run([
-        host, "splash", "Starting stock reader…",
+        host, "splash", "Booting…",
         "--line", "OK Stopped rossini-powerd & guard",
         "--line", "OK Handing off to display & stock reader...",
         "--png", sp2,

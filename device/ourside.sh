@@ -955,7 +955,7 @@ guard)
 
 kindle)
 	note "kindle: starting stock reader UI on demand"
-	splash_start "Starting stock reader…"
+	splash_start "Booting…"
 	restore_stock_stack
 	;;
 
