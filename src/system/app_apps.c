@@ -1284,6 +1284,7 @@ static void cy_load(void) {   /* the remembered face (none, or it won't load: th
 	if (cy_i >= 0 && cy_swap(cy_i) == 0) return;
 	if (cy_n > 0) cy_step();
 }
+void apps_wordmark_load(void) { cy_load(); }
 static void cy_keep(void) {   /* the face shown, remembered */
 	char conf[700];
 	cfg_path(conf, sizeof(conf), "wordmark.conf");

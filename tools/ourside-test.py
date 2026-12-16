@@ -119,6 +119,7 @@ exit 0
     # Mock binaries in KAPPS_DIR/bin + launch.sh
     write_exec(f"{sb['dir']}/bin/rossini", f"""#!/bin/sh
 echo "mock-rossini $*" >> "{sb['events']}"
+case "$1" in splash|has) exit 0 ;; esac
 sleep 60
 """)
     write_exec(f"{sb['dir']}/bin/rossini-kaf", f"""#!/bin/sh
@@ -160,6 +161,11 @@ exit 0
     env["ROSSINI_GUARD_STALL"] = "3"
     env["ROSSINI_GUARD_MAX_CRASH"] = "2"
     env["ROSSINI_RECLAIM_DELAY"] = "0"
+    env["ROSSINI_RECLAIM_LOCK"] = f"{sb['tmp']}/reclaim.lock"
+    env["ROSSINI_SPLASH_FIFO"] = f"{sb['tmp']}/splash.fifo"
+    env["ROSSINI_SPLASH_PID"] = f"{sb['tmp']}/splash.pid"
+    env["ROSSINI_HFP_PID"] = f"{sb['tmp']}/hfp.pid"
+    env["ROSSINI_HFP_STOPPING"] = f"{sb['tmp']}/hfp.stopping"
     sb["env"] = env
     return sb
 
@@ -620,21 +626,118 @@ with tempfile.TemporaryDirectory(prefix="ourside-test.") as td:
                 timeout=12.0,
             )
             ev10 = events_text(sb10)
-            check("8a. Pure-Linux launch stops Amazon BT/audio stack and starts rossini-btd",
+            acs_i = ev10.find("initctl stop acsbtfd")
+            pd_i = ev10.find("initctl stop powerd")
+            check("8a. Pure-Linux launch stops Amazon BT/audio stack (acsbtfd before powerd), shows splash, starts rossini-btd",
                   p4_ok and os.path.exists(p4_bsock) and os.path.exists(p4_bpcm)
-                  and "initctl stop acsbtfd" in ev10 and "initctl stop btmanagerd" in ev10
+                  and acs_i >= 0 and pd_i > acs_i
+                  and "mock-rossini splash Loading CyberSlate OS" in ev10
+                  and "initctl stop btmanagerd" in ev10
                   and "initctl stop audiomgrd" in ev10 and "initctl stop broadcastd" in ev10, ev10)
             clear_events(sb10)
             run_our(sb10, "kindle", check_rc=True)
             ev10k = events_text(sb10)
-            check("8b. kindle stops rossini-btd and restores stock BT/audio stack",
+            check("8b. kindle shows Starting stock reader splash, stops rossini-btd, and restores stock BT/audio stack",
                   not os.path.exists(p4_bsock) and not os.path.exists(p4_bpcm)
+                  and "mock-rossini splash Starting stock reader" in ev10k
                   and "initctl start btmanagerd" in ev10k and "initctl start acsbtfd" in ev10k
                   and "initctl start audiomgrd" in ev10k and "initctl start broadcastd" in ev10k, ev10k)
+            # 8c. reclaim stops legacy HFP directly (never calling btstack.sh stop), stops acsbtfd before powerd, and shows splash
+            clear_events(sb10)
+            write_exec(f"{sb10['dir']}/btstack.sh", f"#!/bin/sh\necho \"btstack.sh $*\" >> \"{sb10['events']}\"\nexit 0\n")
+            fake_hfp = subprocess.Popen(["/bin/sleep", "30"])
+            open(sb10["env"]["ROSSINI_HFP_PID"], "w").write(f"{fake_hfp.pid}\n")
+            run_our(sb10, "reclaim", check_rc=True)
+            try:
+                fake_hfp.wait(timeout=2)
+            except Exception:
+                fake_hfp.kill()
+            ev10r = events_text(sb10)
+            r_acs = ev10r.find("initctl stop acsbtfd")
+            r_pd = ev10r.find("initctl stop powerd")
+            check("8c. reclaim shows splash, stops legacy HFP directly (no btstack.sh stop), stops acsbtfd before powerd",
+                  os.path.exists(p4_bsock)
+                  and "mock-rossini splash Loading CyberSlate OS" in ev10r
+                  and "btstack.sh" not in ev10r
+                  and fake_hfp.poll() is not None
+                  and os.path.exists(sb10["env"]["ROSSINI_HFP_STOPPING"])
+                  and r_acs >= 0 and r_pd > r_acs, ev10r)
+            # 8d. fallback never invokes rossini splash (safety contract: must not depend on rossini binary)
+            clear_events(sb10)
+            run_our(sb10, "fallback", "test", check_rc=True)
+            check("8d. fallback restores stock stack without invoking rossini splash",
+                  "mock-rossini splash" not in events_text(sb10) and "initctl start lab126_gui" in events_text(sb10),
+                  events_text(sb10))
         finally:
             try: run_our(sb10, "kindle")
             except Exception: pass
             kill_sandbox_bg(sb10)
+
+    # ---- 9. Direct reclaim from launch.sh (no X11 double-flash) + lock dedupe + real rossini-host splash PNG ----
+    sb11 = make_sandbox(f"{td}/sb-direct-reclaim")
+    shutil.copy2(f"{root}/device/launch.sh", f"{sb11['dir']}/launch.sh")
+    os.chmod(f"{sb11['dir']}/launch.sh", 0o755)
+    os.makedirs(f"{sb11['home']}/config", exist_ok=True)
+    open(f"{sb11['home']}/config/startup.conf", "w").write("start=only\n")
+    open(sb11["env"]["ROSSINI_KINDLE_CHOSEN"], "w").write("")
+    # Replace ourside.sh with a fast recorder that also holds RECLAIM_LOCK briefly
+    write_exec(f"{sb11['dir']}/ourside.sh", f"""#!/bin/sh
+echo "direct-ourside $*" >> "{sb11['events']}"
+mkdir -p "{sb11['env']['ROSSINI_RECLAIM_LOCK']}"
+echo $$ > "{sb11['env']['ROSSINI_RECLAIM_LOCK']}/pid"
+sleep 1
+rm -rf "{sb11['env']['ROSSINI_RECLAIM_LOCK']}"
+exit 0
+""")
+    r_dir = subprocess.run(["/bin/sh", f"{sb11['dir']}/launch.sh", "apps", "checked"], env=sb11["env"], capture_output=True, text=True)
+    got_dir = wait_for(lambda: "direct-ourside reclaim" in events_text(sb11), timeout=3.0)
+    # While RECLAIM_LOCK is held, `launch.sh where` reports `ours` and a second swipe does not double-trigger
+    r_where = subprocess.run(["/bin/sh", f"{sb11['dir']}/launch.sh", "where"], env=sb11["env"], capture_output=True, text=True)
+    subprocess.run(["/bin/sh", f"{sb11['dir']}/launch.sh", "apps", "checked"], env=sb11["env"], capture_output=True, text=True)
+    time.sleep(1.3)
+    ev11 = events_text(sb11)
+    check("9a. launch.sh triggers direct reclaim on swipe-up without starting X11 rossini apps, and dedupes while busy",
+          r_dir.returncode == 0 and got_dir and ev11.count("direct-ourside reclaim") == 1
+          and "mock-rossini apps" not in ev11 and r_where.stdout.strip() == "ours",
+          f"rc={r_dir.returncode} where={r_where.stdout!r} ev={ev11!r}")
+
+    sp1 = f"{td}/splash-os.png"
+    sp2 = f"{td}/splash-reader.png"
+    senv = dict(os.environ)
+    senv["KAPPS_DIR"] = f"{root}/device"
+    senv["KAPPS_HOME"] = td
+    rs1 = subprocess.run([
+        host, "splash", "Loading CyberSlate OS…",
+        "--line", ".. Stopping stock UI (lab126_gui)...",
+        "--line", "OK Stopped stock UI & framework",
+        "--line", "OK Started rossini-powerd (light=0)",
+        "--line", "OK Started rossini-netd (wlan0)",
+        "--line", "OK Started rossini-btd (/dev/stpbt)",
+        "--png", sp1,
+    ], env=senv, capture_output=True, text=True)
+    rs2 = subprocess.run([
+        host, "splash", "Starting stock reader…",
+        "--line", "OK Stopped rossini-powerd & guard",
+        "--line", "OK Handing off to display & stock reader...",
+        "--png", sp2,
+    ], env=senv, capture_output=True, text=True)
+    # Also test live --fifo streaming + QUIT exit in real rossini-host
+    fifo_p = f"{td}/test-splash.fifo"
+    fp = subprocess.Popen([host, "splash", "Loading CyberSlate OS…", "--fifo", fifo_p, "--timeout", "10"], env=senv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    fifo_up = wait_for(lambda: os.path.exists(fifo_p) and stat.S_ISFIFO(os.stat(fifo_p).st_mode), timeout=4.0)
+    if fifo_up:
+        with open(fifo_p, "w") as fw:
+            fw.write(".. Stopping stock UI...\nOK Started rossini-powerd\nQUIT\n")
+    try:
+        fp.wait(timeout=4.0)
+    except Exception:
+        fp.kill()
+    check("9b. rossini-host splash renders both boot-console PNGs and streams --fifo cleanly to QUIT",
+          rs1.returncode == 0 and rs2.returncode == 0
+          and os.path.exists(sp1) and os.path.getsize(sp1) > 2000
+          and os.path.exists(sp2) and os.path.getsize(sp2) > 2000
+          and fifo_up and fp.returncode == 0 and not os.path.exists(fifo_p),
+          f"rc1={rs1.returncode} rc2={rs2.returncode} fifo_up={fifo_up} fp_rc={fp.returncode}")
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

@@ -1527,6 +1527,34 @@ static int shot_main(int argc, char **argv) {
 	return ok ? 0 : 1;
 }
 
+/* `rossini splash [SUBTITLE] [--fifo PATH] [--timeout S] [--line TEXT]... [--png FILE]`: full-screen e-ink boot
+ * console drawn directly on /dev/fb0 with no X11 window (boot, stock reader switch, and swipe-up reclaim). */
+static int splash_main(int argc, char **argv) {
+	const char *sub = NULL, *png = NULL, *fifo_path = NULL;
+	const char *lines[32];
+	int nlines = 0, timeout_s = 45;
+	for (int i = 2; i < argc; i++) {
+		if (!strcmp(argv[i], "--png") && i + 1 < argc) png = argv[++i];
+		else if (!strcmp(argv[i], "--fifo") && i + 1 < argc) fifo_path = argv[++i];
+		else if (!strcmp(argv[i], "--timeout") && i + 1 < argc) timeout_s = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--line") && i + 1 < argc) {
+			if (nlines < 32) lines[nlines++] = argv[++i];
+		} else if (!sub) sub = argv[i];
+	}
+	defenv("KAPPS_DIR", prog_dir);
+	defenv("KAPPS_HOME", getenv("KAPPS_DIR"));
+	char p[600];
+	snprintf(p, sizeof(p), "%s/logs/splash.txt", getenv("KAPPS_HOME"));
+	defenv("KAPPS_LOG", p);
+	setenv("KAPPS_NO_INPUT", "1", 1), setenv("ROSSINI_NOWINDOW", "1", 1);
+	kapps_home = getenv("KAPPS_HOME");
+	ink_wait_estimated = 1;
+	if (ui_init() < 0) return 1;
+	int rc = ourside_splash_run(sub, fifo_path, timeout_s, lines, nlines, png);
+	ui_close();
+	return rc;
+}
+
 int main(int argc, char **argv) {
 	rossini_t0 = now_ms();
 	prog_init();   /* (the program's settings of the shared files: every process, the watcher's too) */
@@ -1559,6 +1587,7 @@ int main(int argc, char **argv) {
 	if (!strcmp(app, "dict-bench")) return dict_bench_main(argc, argv);
 	if (!strcmp(app, "dict-eval")) return dict_eval_main(argc, argv);
 	if (!strcmp(app, "sleepscreen")) return sleepscreen_render(argc, argv);
+	if (!strcmp(app, "splash")) return splash_main(argc, argv);
 	{   /* the program's own commands: children with no window (the CyberSlate's chat turns, syncs …; Bitchit's pages) */
 		int rc;
 		if (prog_command(app, argc, argv, &rc)) return rc;
@@ -1567,7 +1596,7 @@ int main(int argc, char **argv) {
 	if (!prog_start_parse(app, &st)) {
 		char ids[700];
 		rapp_list(ids, sizeof(ids));
-		fprintf(stderr, "usage: %s %s\n  | has APP | watch [--dry] | sleepscreen [MODE] [--force | --png FILE] | pin|unpin FILE…"
+		fprintf(stderr, "usage: %s %s\n  | has APP | watch [--dry] | sleepscreen [MODE] [--force | --png FILE] | splash [TEXT] [--png FILE] | pin|unpin FILE…"
 				" | shot APP[+SCREEN…] OUT.png [WAIT_MS]%s\n", prog_exe, ids, prog_usage);
 		return 2;
 	}

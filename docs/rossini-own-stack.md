@@ -36,7 +36,10 @@ drag and drop, and the `KINDLE` file below), `udevd`, `lipc-daemon`, `dbus`, `sy
   died (more than 3 times in a row: Amazon's UI), and starts Amazon's UI when the app's heartbeat
   (`/tmp/rossini-heartbeat`) stands still for 180 s. It stands back only while a deploy's stage
   (`/mnt/us/rossini/.deploy`) changed in the last 10 minutes.
-- **Settings › Kindle** starts Amazon's stack on demand (`ourside.sh kindle`); coming back stops it (`reclaim`).
+- **Settings › Kindle** shows `rossini splash "Starting stock reader…"` (with live boot-console steps) and starts
+  Amazon's stack on demand (`ourside.sh kindle`); swiping up triggers `ourside.sh reclaim` directly from `launch.sh`
+  (guarded by `/tmp/rossini-reclaim.lock`, streaming live steps on `rossini splash "Loading CyberSlate OS…"` with no
+  intermediate X11 window) to tear Amazon's stack back down. Automated fallback never invokes `rossini splash`.
 - The hook must return at once (Upstart waits for it): no loop, no sleep, no network.
 - Amazon's own crash counters must not be fed: `lab126_gui.conf` gives up after 3 restarts or 2 reboots ("contact
   customer service"); a job held by `stop --no-wait` on `starting` counts nothing. `KPPMainAppCrashRecovery` counts a
@@ -90,6 +93,10 @@ drag and drop, and the `KINDLE` file below), `udevd`, `lipc-daemon`, `dbus`, `sy
 - Audio in: `/var/tmp/rossini-a2dp.pcm` (framed PCM from `rossini-play`, `-tts`, `-noise`, `-tone`; `btd_pcm.h`), one
   SBC encoder per headset. The mic is one eSCO link at a time over `/dev/rossini_sco`; the MT6631 wants the voice
   setting `0x0063` for mSBC (rewritten in `btd_stpbt.c`).
+- `/etc/upstart/acsbtfd.conf`'s `post-stop` calls `lipc-set-prop com.lab126.powerd preventScreenSaver 0`, so `ourside.sh`
+  stops stock Bluetooth before stopping stock `powerd` (otherwise `initctl stop acsbtfd` stalls on lipc and fails).
+  During temporary **Settings › Kindle** visits, `rossini watch` skips starting legacy `btstack.sh` unless
+  `config/btd-legacy` is set.
 
 ## A sleep
 

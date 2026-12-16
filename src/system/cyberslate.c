@@ -76,16 +76,24 @@ static void voice_press(void) {
 static void headphones_watch(const char *launch) {
 	cover_apply("the watcher's start");   /* (cover.c: the magnet sensor as Settings › Cover says; the kernel's 1 at power-on) */
 	radio_guard_start();   /* (radio.c: the modes' guard and Bluetooth's idle off, a child of the watcher too) */
-	/* start the legacy Bluetooth stack (btstack.sh) unless rossini-btd is running or disabled in Settings */
+	/* start the legacy Bluetooth stack (btstack.sh) unless rossini-btd is running, CyberSlate-only owns BT via
+	 * rossini-btd (e.g. a temporary Settings › Kindle visit), or disabled in Settings */
 	if (!btd_active()) {
-		char bp[700];
-		cfg_path(bp, sizeof(bp), "btstack.conf");
-		if (cfg_int(bp, "on", 1) && fork() == 0) {
-			setsid();
-			char s[700];
-			snprintf(s, sizeof(s), "%s/btstack.sh", env_or("KAPPS_DIR", "/mnt/us/rossini"));
-			execl("/bin/sh", "sh", s, "start", (char *)NULL);
-			_exit(127);
+		const char *kd = env_or("KAPPS_DIR", "/mnt/us/rossini");
+		char bp[700], btd_bin[700], btd_leg[700];
+		snprintf(btd_bin, sizeof(btd_bin), "%s/bin/rossini-btd", kd);
+		cfg_path(btd_leg, sizeof(btd_leg), "btd-legacy");
+		if (ourside_only_on() && access(btd_leg, F_OK) != 0 && access(btd_bin, X_OK) == 0) {
+			logm("watch: skipping legacy btstack.sh (CyberSlate-only uses rossini-btd)");
+		} else {
+			cfg_path(bp, sizeof(bp), "btstack.conf");
+			if (cfg_int(bp, "on", 1) && fork() == 0) {
+				setsid();
+				char s[700];
+				snprintf(s, sizeof(s), "%s/btstack.sh", kd);
+				execl("/bin/sh", "sh", s, "start", (char *)NULL);
+				_exit(127);
+			}
 		}
 	}
 	if (fork() != 0) return;

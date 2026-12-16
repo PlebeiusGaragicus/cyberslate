@@ -63,7 +63,12 @@ LOG=${ROSSINI_OURSIDE_LOG:-$HOME_DIR/logs/ourside.txt}
 GUARD_POLL=${ROSSINI_GUARD_POLL:-15}
 GUARD_STALL=${ROSSINI_GUARD_STALL:-180}
 GUARD_MAX_CRASH=${ROSSINI_GUARD_MAX_CRASH:-3}
-RECLAIM_DELAY=${ROSSINI_RECLAIM_DELAY:-2}
+RECLAIM_DELAY=${ROSSINI_RECLAIM_DELAY:-0}
+RECLAIM_LOCK=${ROSSINI_RECLAIM_LOCK:-/tmp/rossini-reclaim.lock}
+SPLASH_FIFO=${ROSSINI_SPLASH_FIFO:-/tmp/rossini-splash.fifo}
+SPLASH_PID=${ROSSINI_SPLASH_PID:-/tmp/rossini-splash.pid}
+HFP_PID=${ROSSINI_HFP_PID:-/var/tmp/rossini-hfp.pid}
+HFP_STOPPING=${ROSSINI_HFP_STOPPING:-/var/tmp/rossini-hfp.stopping}
 
 note() {
 	mkdir -p "$(dirname "$LOG")" 2>/dev/null
@@ -79,6 +84,63 @@ detach() {
 	else
 		"$@" </dev/null >>"$LOG" 2>&1 &
 	fi
+}
+
+splash_start() {
+	[ "${ROSSINI_OURSIDE_NO_SPLASH:-0}" = 1 ] && return 0
+	[ -x "$DIR/bin/rossini" ] || return 0
+	splash_stop
+	rm -f "$SPLASH_FIFO"
+	KAPPS_DIR="$DIR" KAPPS_HOME="$HOME_DIR" "$DIR/bin/rossini" splash "$1" --fifo "$SPLASH_FIFO" >>"$LOG" 2>&1 </dev/null &
+	echo $! > "$SPLASH_PID"
+	i=0
+	while [ ! -p "$SPLASH_FIFO" ] && [ $i -lt 30 ]; do
+		kill -0 "$(cat "$SPLASH_PID" 2>/dev/null)" 2>/dev/null || break
+		if command -v usleep >/dev/null 2>&1; then usleep 100000; else sleep 1; fi
+		i=$((i + 1))
+	done
+}
+
+splash_log() {
+	[ -p "$SPLASH_FIFO" ] || return 0
+	p=$(cat "$SPLASH_PID" 2>/dev/null)
+	[ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 0
+	printf '%s\n' "$1" > "$SPLASH_FIFO" 2>/dev/null || true
+}
+
+splash_stop() {
+	p=$(cat "$SPLASH_PID" 2>/dev/null)
+	if [ -p "$SPLASH_FIFO" ] && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
+		printf 'QUIT\n' > "$SPLASH_FIFO" 2>/dev/null || true
+		i=0
+		while [ $i -lt 15 ] && kill -0 "$p" 2>/dev/null; do
+			if command -v usleep >/dev/null 2>&1; then usleep 100000; else sleep 1; fi
+			i=$((i + 1))
+		done
+	fi
+	if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
+		kill "$p" 2>/dev/null || true
+		sleep_half
+		kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null || true
+	fi
+	rm -f "$SPLASH_PID" "$SPLASH_FIFO"
+}
+
+acquire_reclaim_lock() {
+	if mkdir "$RECLAIM_LOCK" 2>/dev/null; then
+		echo $$ > "$RECLAIM_LOCK/pid"
+		return 0
+	fi
+	rp=$(cat "$RECLAIM_LOCK/pid" 2>/dev/null)
+	if [ -n "$rp" ] && kill -0 "$rp" 2>/dev/null; then
+		return 1
+	fi
+	rm -rf "$RECLAIM_LOCK"
+	if mkdir "$RECLAIM_LOCK" 2>/dev/null; then
+		echo $$ > "$RECLAIM_LOCK/pid"
+		return 0
+	fi
+	return 1
 }
 
 sleep_half() {
@@ -369,7 +431,19 @@ start_rossini_btd() {
 }
 
 stop_stock_bt() {
-	[ -x "$DIR/btstack.sh" ] && [ -f /var/tmp/rossini-hfp.pid ] && /bin/sh "$DIR/btstack.sh" stop >>"$LOG" 2>&1 || true
+	# Tear down any legacy rossini-hfp btmanagerd directly instead of calling `btstack.sh stop`
+	# (which restarts Amazon's btmanagerd + acsbtfd and waits up to 23 s for BTstate).
+	if [ -f "$HFP_PID" ]; then
+		: > "$HFP_STOPPING"
+		p=$(cat "$HFP_PID" 2>/dev/null)
+		if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
+			kill "$p" 2>/dev/null || true
+			i=0
+			while [ $i -lt 4 ] && kill -0 "$p" 2>/dev/null; do sleep_half; i=$((i + 1)); done
+			kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null || true
+		fi
+		rm -f "$HFP_PID"
+	fi
 	for j in acsbtfd btmanagerd audiomgrd broadcastd ipcservicemanager; do
 		if initctl status "$j" 2>/dev/null | grep -q 'start/'; then
 			initctl stop "$j" >>"$LOG" 2>&1 || true
@@ -379,7 +453,7 @@ stop_stock_bt() {
 	if command -v pidof >/dev/null 2>&1; then
 		for p in $(pidof btmanagerd acsbtfd audiomgrd 2>/dev/null); do kill "$p" 2>/dev/null || true; done
 	fi
-	rm -f /var/tmp/rossini-hfp.pid /var/tmp/rossini-hfp.cmd /var/tmp/rossini-hfp.wbs /var/tmp/rossini-hfp.stopping
+	rm -f /var/tmp/rossini-hfp.cmd /var/tmp/rossini-hfp.wbs
 	sleep_half
 }
 
@@ -552,14 +626,23 @@ set_ondemand() {
 
 restore_stock_stack() {
 	: > "$CHOSEN"
+	splash_log ".. Stopping CyberSlate daemons..."
 	stop_guard
 	stop_kaf
 	stop_rossini_powerd
+	splash_log "OK Stopped rossini-powerd & guard"
+	splash_log ".. Starting stock network stack..."
 	start_stock_net
+	splash_log "OK Started stock network (wifid, cmd, tzd)"
+	splash_log ".. Starting stock Bluetooth stack..."
 	start_stock_bt
+	splash_log "OK Started stock Bluetooth stack"
+	splash_log ".. Starting stock system services..."
 	start_stock_kindle_deps
+	splash_log "OK Started stock system services"
 	[ -f "$WATCH_JOB" ] && stop_detached_watch
 	if initctl status powerd 2>/dev/null | grep -q 'stop/'; then
+		splash_log ".. Starting stock power manager..."
 		initctl start powerd >>"$LOG" 2>&1 || true
 		i=0
 		while [ $i -lt 8 ]; do
@@ -567,7 +650,11 @@ restore_stock_stack() {
 			sleep_half
 			i=$((i + 1))
 		done
+		splash_log "OK Started stock power manager"
 	fi
+	splash_log "OK Handing off to display & stock reader..."
+	command -v usleep >/dev/null 2>&1 && usleep 300000 || true
+	splash_stop
 	if initctl status x 2>/dev/null | grep -q 'stop/'; then
 		initctl start x >>"$LOG" 2>&1 || true
 		i=0
@@ -733,34 +820,57 @@ launch)
 	done
 	stop_early_amazon_ui
 	clear_boot_splash
+	splash_start "Loading CyberSlate OS…"
+	splash_log "OK Held back stock UI (lab126_gui, framework)"
+	# Stop stock BT before stock powerd: acsbtfd's post-stop calls lipc-set-prop on com.lab126.powerd and hangs if powerd is already down.
+	if use_pure_btd; then
+		splash_log ".. Stopping stock Bluetooth stack..."
+		stop_stock_bt
+		splash_log "OK Stopped stock Bluetooth stack"
+	fi
 	if use_pure_linux; then
 		init_fl=$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null || true)
+		splash_log ".. Stopping Xorg & stock powerd..."
 		stop_stock_x_powerd
 		stop_kaf
+		splash_log "OK Stopped Xorg & stock powerd"
 		if ! start_rossini_powerd "$init_fl"; then
+			splash_log "FAIL rossini-powerd failed; restoring stock UI"
 			do_fallback "rossini-powerd failed to start"
 			exit 1
 		fi
+		splash_log "OK Started rossini-powerd (light=${init_fl:-0})"
 		note "launch: pure-Linux mode active (x + stock powerd stopped; rossini-powerd + evdev running)"
 	else
 		start_kaf
+		splash_log "OK Started rossini-kaf"
 	fi
 	if use_pure_netd; then
+		splash_log ".. Stopping stock network stack..."
 		stop_stock_net
 		if ! start_rossini_netd; then
+			splash_log "WARN rossini-netd failed; using stock network"
 			note "launch: rossini-netd failed — restoring stock cmd/wifid/tzd"
 			start_stock_net
+		else
+			splash_log "OK Started rossini-netd (wlan0)"
 		fi
 	fi
 	if use_pure_btd; then
-		stop_stock_bt
 		if ! start_rossini_btd; then
+			splash_log "WARN rossini-btd failed; using stock Bluetooth"
 			note "launch: rossini-btd failed — restoring stock btmanagerd/acsbtfd/audiomgrd"
 			start_stock_bt
+		else
+			splash_log "OK Started rossini-btd (/dev/stpbt)"
 		fi
 	fi
 	start_watch
+	splash_log "OK Started input watcher (/dev/input/event1)"
 	rm -f "$KINDLE_SIDE" "$CHOSEN"
+	splash_log "OK Launching CyberSlate Apps..."
+	command -v usleep >/dev/null 2>&1 && usleep 250000 || true
+	splash_stop
 	note "launch: opening CyberSlate Apps"
 	/bin/sh "$DIR/launch.sh" apps checked >>"$LOG" 2>&1 || true
 	use_pure_linux && stop_amazon_bloat
@@ -844,50 +954,103 @@ guard)
 	;;
 
 kindle)
-	note "kindle: starting Amazon Kindle UI on demand"
+	note "kindle: starting stock reader UI on demand"
+	splash_start "Starting stock reader…"
 	restore_stock_stack
 	;;
 
 reclaim)
-	note "reclaim: returning from Kindle — stopping Amazon UI cleanly"
+	if ! acquire_reclaim_lock; then
+		note "reclaim: already in progress — ignoring duplicate trigger"
+		exit 0
+	fi
+	trap 'splash_stop; rm -rf "$RECLAIM_LOCK"' EXIT
+	note "reclaim: returning from stock reader — stopping stock UI cleanly"
+	splash_start "Loading CyberSlate OS…"
 	[ "$RECLAIM_DELAY" -gt 0 ] 2>/dev/null && sleep "$RECLAIM_DELAY"
 	rm -f "$CHOSEN" "$KINDLE_SIDE" "$KPP_STARTED"
-	initctl stop lab126_gui >>"$LOG" 2>&1 || true
+	had_kpp=0; had_java=0; had_pillow=0
+	if command -v pidof >/dev/null 2>&1; then
+		[ -n "$(pidof KPPMainApp 2>/dev/null)" ] && had_kpp=1
+		[ -n "$(pidof java 2>/dev/null)" ] && had_java=1
+		[ -n "$(pidof pillow 2>/dev/null)" ] && had_pillow=1
+	fi
+	splash_log ".. Stopping stock UI (lab126_gui)..."
+	initctl stop lab126_gui >>"$LOG" 2>&1 &
+	stop_pid=$!
 	i=0
 	while [ $i -lt 30 ]; do
+		if [ "$had_kpp" = 1 ] && [ -z "$(pidof KPPMainApp 2>/dev/null)" ]; then
+			had_kpp=0; splash_log "OK Stopped reader app (KPPMainApp)"
+		fi
+		if [ "$had_pillow" = 1 ] && [ -z "$(pidof pillow 2>/dev/null)" ]; then
+			had_pillow=0; splash_log "OK Stopped UI chrome (pillow)"
+		fi
+		if [ "$had_java" = 1 ] && [ -z "$(pidof java 2>/dev/null)" ]; then
+			had_java=0; splash_log "OK Stopped Java runtime"
+		fi
 		amazon_down && break
 		sleep_half
 		i=$((i + 1))
 	done
+	wait "$stop_pid" 2>/dev/null || true
 	stop_early_amazon_ui
+	splash_log "OK Stopped stock UI & framework"
 	: > "$ARMED"
 	if use_pure_linux; then
 		init_fl=$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null || true)
 		stop_app_now
 		stop_detached_watch
+		# Stop stock BT before stock powerd so acsbtfd's post-stop lipc call succeeds without timing out.
+		if use_pure_btd; then
+			splash_log ".. Stopping stock Bluetooth stack..."
+			stop_stock_bt
+			splash_log "OK Stopped stock Bluetooth stack"
+		fi
+		splash_log ".. Stopping Xorg & stock powerd..."
 		stop_stock_x_powerd
 		stop_kaf
+		splash_log "OK Stopped Xorg & stock powerd"
 		if ! start_rossini_powerd "$init_fl"; then
+			splash_log "FAIL rossini-powerd failed; restoring stock UI"
 			do_fallback "rossini-powerd failed on reclaim"
 			exit 1
 		fi
+		splash_log "OK Started rossini-powerd (light=${init_fl:-0})"
 		if use_pure_netd; then
+			splash_log ".. Stopping stock network stack..."
 			stop_stock_net
-			start_rossini_netd || start_stock_net
+			if start_rossini_netd; then
+				splash_log "OK Started rossini-netd (wlan0)"
+			else
+				splash_log "WARN rossini-netd failed; using stock network"
+				start_stock_net
+			fi
 		fi
 		if use_pure_btd; then
-			stop_stock_bt
-			start_rossini_btd || start_stock_bt
+			if start_rossini_btd; then
+				splash_log "OK Started rossini-btd (/dev/stpbt)"
+			else
+				splash_log "WARN rossini-btd failed; using stock Bluetooth"
+				start_stock_bt
+			fi
 		fi
 		start_watch
-		/bin/sh "$DIR/launch.sh" apps checked >>"$LOG" 2>&1 || true
+		splash_log "OK Started input watcher (/dev/input/event1)"
+		splash_log "OK Launching CyberSlate Apps..."
+		command -v usleep >/dev/null 2>&1 && usleep 250000 || true
+		splash_stop
+		ROSSINI_FROM_RECLAIM=1 /bin/sh "$DIR/launch.sh" apps checked >>"$LOG" 2>&1 || true
 		stop_amazon_bloat
 		note "reclaim: Amazon UI + x + powerd + bloat stopped; pure-Linux daemons + evdev Apps + guard active"
 	else
 		start_kaf
 		start_watch
+		splash_stop
 		note "reclaim: Amazon UI stopped; rossini-kaf + watch + guard active"
 	fi
+	rm -rf "$RECLAIM_LOCK"
+	trap - EXIT
 	detach /bin/sh "$DIR/ourside.sh" guard
 	;;
 

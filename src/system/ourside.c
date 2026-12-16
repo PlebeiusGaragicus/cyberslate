@@ -19,11 +19,13 @@
  *                      framework cleanly again (`ourside.sh reclaim`) to reclaim RAM immediately.
  */
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -225,6 +227,241 @@ void ourside_wake(void) {
 		Apps before Home is up leaves X failing to raise our window so touches never reach the lock screen. */
 	if (stat(BOOT_WAIT, &st) == 0 && time(NULL) - st.st_mtime < 200) { logm("wake: Home not up since the power-on yet: Apps opens with it"); return; }
 	launch_apps("wake, no app of ours up", 3, lock_wanted());
+}
+
+/* ---- Full-screen e-ink boot console (`rossini splash`) -----------------------------------------------------------
+ * Draws the CYBERSLATE wordmark + calm subtitle above a Linux-style scrolling monospace log area directly on
+ * /dev/fb0 (no X11 window). In --fifo mode, creates the FIFO atomically (mkfifo tmp -> O_RDWR|O_NONBLOCK -> rename)
+ * so shell writers never block, streams incoming lines with non-flashing partial GL16 updates, and exits cleanly
+ * on QUIT, SIGTERM, or timeout. */
+#define SP_MAX_LINES 27
+#define SP_LINE_LEN  128
+#define SP_HEADER_Y  96.0
+#define SP_LOG_TOP   256.0
+#define SP_ROW_H     25.5
+#define SP_FONT_PT   6.9
+
+typedef struct {
+	double sec;
+	char tag[8];
+	char msg[SP_LINE_LEN];
+} SplashLine;
+
+typedef struct {
+	SplashLine lines[SP_MAX_LINES];
+	int count;
+	double t0;
+} SplashLog;
+
+int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
+
+static void sp_header_draw(const char *subtitle) {
+	static const char *NAME = "CYBERSLATE";
+	const char *sub = subtitle && *subtitle ? subtitle : "Loading CyberSlate OS\xe2\x80\xa6";
+	clear_screen(WHITE);
+	apps_wordmark_load();
+	double w0 = text_w(CYBER, 20, NAME), c0 = cap_h(CYBER, 20);
+	double pt = 20 * (DW - 2 * MARGIN - 96.0) / (w0 > 1 ? w0 : 1);
+	if (c0 > 0.5 && 20 * 46.0 / c0 < pt) pt = 20 * 46.0 / c0;
+	double cap = cap_h(CYBER, pt), asc = ascent(CYBER, pt);
+	text(CYBER, pt, (DW - text_w(CYBER, pt, NAME)) / 2, SP_HEADER_Y - (asc - cap), BLACK, NAME);
+	hline(MARGIN, DW - MARGIN, SP_HEADER_Y + cap + 22.0, 2.0, LIGHT);
+	text_box(SANS, 11.5, MARGIN, SP_HEADER_Y + cap + 36.0, DW - 2 * MARGIN, 42.0, CENTRE, DARK, sub);
+	hline(MARGIN, DW - MARGIN, SP_LOG_TOP - 14.0, 1.5, PALE);
+}
+
+static void sp_row_draw(const SplashLog *sl, int row) {
+	if (row < 0 || row >= sl->count) return;
+	const SplashLine *ln = &sl->lines[row];
+	double ry = SP_LOG_TOP + row * SP_ROW_H;
+	fill_rect(MARGIN, ry, DW - 2 * MARGIN, SP_ROW_H, WHITE);
+	Rect was = current_clip();
+	set_clip(drect(MARGIN, ry, DW - 2 * MARGIN, SP_ROW_H));
+	double ty = ry + (SP_ROW_H - line_h(MONO, SP_FONT_PT)) / 2.0;
+	char ts[24];
+	snprintf(ts, sizeof(ts), "[%5.2f] ", ln->sec);
+	double x = text(MONO, SP_FONT_PT, MARGIN, ty, GRAY, ts);
+	int msg_col = DARK;
+	if (ln->tag[0]) {
+		x = text(MONO, SP_FONT_PT, x, ty, DARK, "[");
+		if (!strcmp(ln->tag, "OK")) {
+			x = text(MONO_BOLD, SP_FONT_PT, x, ty, BLACK, " OK ");
+			msg_col = BLACK;
+		} else if (!strcmp(ln->tag, "..")) {
+			x = text(MONO, SP_FONT_PT, x, ty, GRAY, "....");
+			msg_col = DARK;
+		} else if (!strcmp(ln->tag, "WARN")) {
+			x = text(MONO_BOLD, SP_FONT_PT, x, ty, DARK, "WARN");
+			msg_col = DARK;
+		} else if (!strcmp(ln->tag, "FAIL")) {
+			x = text(MONO_BOLD, SP_FONT_PT, x, ty, BLACK, "FAIL");
+			msg_col = BLACK;
+		} else {
+			x = text(MONO_BOLD, SP_FONT_PT, x, ty, DARK, ln->tag);
+		}
+		x = text(MONO, SP_FONT_PT, x, ty, DARK, "] ");
+	}
+	text(MONO, SP_FONT_PT, x, ty, msg_col, ln->msg);
+	set_clip(was);
+}
+
+static int sp_append(SplashLog *sl, double sec, const char *raw) {
+	if (!raw) return 0;
+	while (*raw == '\r' || *raw == '\n') raw++;
+	if (!*raw) return 0;
+	int scrolled = 0;
+	if (sl->count >= SP_MAX_LINES) {
+		memmove(&sl->lines[0], &sl->lines[1], sizeof(sl->lines[0]) * (SP_MAX_LINES - 1));
+		sl->count = SP_MAX_LINES - 1;
+		scrolled = 1;
+	}
+	SplashLine *ln = &sl->lines[sl->count++];
+	ln->sec = sec < 0 ? 0.0 : sec;
+	ln->tag[0] = 0;
+	const char *msg = raw;
+	if (!strncmp(raw, "OK ", 3)) snprintf(ln->tag, sizeof(ln->tag), "OK"), msg = raw + 3;
+	else if (!strncmp(raw, ".. ", 3)) snprintf(ln->tag, sizeof(ln->tag), ".."), msg = raw + 3;
+	else if (!strncmp(raw, "WARN ", 5)) snprintf(ln->tag, sizeof(ln->tag), "WARN"), msg = raw + 5;
+	else if (!strncmp(raw, "FAIL ", 5)) snprintf(ln->tag, sizeof(ln->tag), "FAIL"), msg = raw + 5;
+	else if (!strncmp(raw, "INFO ", 5)) msg = raw + 5;
+	snprintf(ln->msg, sizeof(ln->msg), "%s", msg);
+	size_t n = strlen(ln->msg);
+	while (n > 0 && (ln->msg[n - 1] == '\r' || ln->msg[n - 1] == '\n')) ln->msg[--n] = 0;
+	return scrolled ? -1 : sl->count - 1;
+}
+
+static void sp_seed_hw(SplashLog *sl) {
+	char buf[SP_LINE_LEN];
+	struct utsname u;
+	if (uname(&u) == 0) {
+		snprintf(buf, sizeof(buf), "%s %s %s", u.sysname, u.release, u.machine);
+		sp_append(sl, 0.0, buf);
+	}
+	snprintf(buf, sizeof(buf), "fb0: %dx%d 8bpp @ %d dpi (direct)", W, H, screen_dpi);
+	sp_append(sl, 0.0, buf);
+	FILE *f = fopen("/proc/meminfo", "r");
+	if (f) {
+		long tot = 0, avail = 0;
+		char line[128];
+		while (fgets(line, sizeof(line), f)) {
+			if (!strncmp(line, "MemTotal:", 9)) tot = atol(line + 9);
+			else if (!strncmp(line, "MemAvailable:", 13)) avail = atol(line + 13);
+		}
+		fclose(f);
+		if (tot > 0) {
+			snprintf(buf, sizeof(buf), "mem: %ld MiB free / %ld MiB total", avail / 1024, tot / 1024);
+			sp_append(sl, 0.0, buf);
+		}
+	}
+}
+
+static void sp_redraw_all_lines(const SplashLog *sl) {
+	fill_rect(MARGIN, SP_LOG_TOP, DW - 2 * MARGIN, SP_MAX_LINES * SP_ROW_H, WHITE);
+	for (int i = 0; i < sl->count; i++) sp_row_draw(sl, i);
+}
+
+int ourside_splash_run(const char *subtitle, const char *fifo_path, int timeout_s,
+		       const char *const *lines, int nlines, const char *png_path) {
+	size_t sz = (size_t)stride * H;
+	unsigned char *was = png_path ? malloc(sz) : NULL;
+	if (was) memcpy(was, fb, sz);
+
+	SplashLog sl;
+	memset(&sl, 0, sizeof(sl));
+	sl.t0 = now_ms();
+	sp_header_draw(subtitle);
+	sp_seed_hw(&sl);
+	for (int i = 0; i < nlines; i++)
+		sp_append(&sl, png_path ? 0.15 * (i + 1) : (now_ms() - sl.t0) / 1000.0, lines[i]);
+	sp_redraw_all_lines(&sl);
+
+	if (png_path) {
+		int ok = stbi_write_png(png_path, W, H, 1, fb, stride);
+		if (was) memcpy(fb, was, sz);
+		free(was);
+		return ok ? 0 : 1;
+	}
+
+	update_all(WF_GC16, 1);
+	if (!fifo_path || !*fifo_path) return 0;
+
+	/* Let the initial full-screen GC16 finish cleanly before partial GL16 line updates start */
+	wait_ink();
+
+	char tmp[640];
+	snprintf(tmp, sizeof(tmp), "%s.%d", fifo_path, (int)getpid());
+	unlink(tmp);
+	unlink(fifo_path);
+	int fd = -1;
+	if (mkfifo(tmp, 0600) == 0) {
+		fd = open(tmp, O_RDWR | O_NONBLOCK);
+		if (fd < 0 || rename(tmp, fifo_path) != 0) {
+			if (fd >= 0) close(fd), fd = -1;
+			unlink(tmp);
+		}
+	}
+	if (fd < 0) return 0;
+
+	double deadline = now_ms() + (timeout_s > 0 ? timeout_s : 45) * 1000.0;
+	char buf[2048];
+	size_t blen = 0;
+	int done = 0;
+	while (!quit && !done) {
+		double rem = deadline - now_ms();
+		if (rem <= 0) break;
+		int ms = rem > 500.0 ? 500 : (int)rem;
+		struct pollfd pfd = {fd, POLLIN, 0};
+		int r = poll(&pfd, 1, ms);
+		if (r <= 0 || !(pfd.revents & POLLIN)) continue;
+		if (blen >= sizeof(buf) - 1) blen = 0;
+		ssize_t n = read(fd, buf + blen, sizeof(buf) - 1 - blen);
+		if (n <= 0) continue;
+		blen += (size_t)n;
+		buf[blen] = 0;
+
+		int first_row = -1, last_row = -1, scrolled = 0, full_redraw = 0;
+		char *p = buf, *nl;
+		while ((nl = strchr(p, '\n')) != NULL) {
+			*nl = 0;
+			size_t ll = strlen(p);
+			while (ll > 0 && p[ll - 1] == '\r') p[--ll] = 0;
+			if (!strcmp(p, "QUIT")) {
+				done = 1;
+				break;
+			} else if (!strcmp(p, "REDRAW")) {
+				full_redraw = 1;
+			} else if (*p) {
+				double sec = (now_ms() - sl.t0) / 1000.0;
+				int res = sp_append(&sl, sec, p);
+				if (res < 0) scrolled = 1;
+				else {
+					if (first_row < 0) first_row = res;
+					last_row = res;
+				}
+			}
+			p = nl + 1;
+		}
+		if (p > buf) {
+			blen = strlen(p);
+			memmove(buf, p, blen + 1);
+		}
+		if (full_redraw) {
+			sp_header_draw(subtitle);
+			sp_redraw_all_lines(&sl);
+			update_all(WF_GC16, 0);
+		} else if (scrolled) {
+			sp_redraw_all_lines(&sl);
+			update(drect(MARGIN, SP_LOG_TOP, DW - 2 * MARGIN, SP_MAX_LINES * SP_ROW_H), WF_GL16, 0);
+		} else if (first_row >= 0) {
+			for (int i = first_row; i <= last_row; i++) sp_row_draw(&sl, i);
+			update(drect(MARGIN, SP_LOG_TOP + first_row * SP_ROW_H,
+				     DW - 2 * MARGIN, (last_row - first_row + 1) * SP_ROW_H),
+			       WF_GL16, 0);
+		}
+	}
+	close(fd);
+	unlink(fifo_path);
+	return 0;
 }
 
 /* ---- Apps › Settings › Start up ---------------------------------------------------------------------------------- */

@@ -15,19 +15,27 @@
 # never over a book page (where Amazon uses the swipe). `launch.sh where` prints one of home, toolbar, ours, page;
 # the watcher checks on touch-down and launches `apps checked`. Running `apps` while Apps is open closes it.
 
-DIR=/mnt/us/rossini
-PID=/tmp/rossini-app.pid
+DIR=${KAPPS_DIR:-/mnt/us/rossini}
+HOME_DIR=${KAPPS_HOME:-$DIR}
+PID=${ROSSINI_APP_PID:-/tmp/rossini-app.pid}
+CHOSEN=${ROSSINI_KINDLE_CHOSEN:-/tmp/rossini-kindle-chosen}
+RECLAIM_LOCK=${ROSSINI_RECLAIM_LOCK:-/tmp/rossini-reclaim.lock}
 
 # where: home (KPPMainApp in front: Home, the Library; or Amazon's UI not running), toolbar (a book's swipe-up screen: Amazon's top
 # chrome above the first app window; windows are listed top first), ours (one of our apps is up), or page
 # ours: verify the pid file's process is both alive and bin/rossini (guards against PID reuse by another program)
 ours() {
-	[ -f $PID ] || return 1
-	p=$(cat $PID 2>/dev/null)
+	[ -f "$PID" ] || return 1
+	p=$(cat "$PID" 2>/dev/null)
 	[ -n "$p" ] && kill -0 "$p" 2>/dev/null && tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q 'bin/rossini '
 }
+reclaim_busy() {
+	[ -d "$RECLAIM_LOCK" ] || return 1
+	rp=$(cat "$RECLAIM_LOCK/pid" 2>/dev/null)
+	[ -n "$rp" ] && kill -0 "$rp" 2>/dev/null
+}
 where() {
-	if ours; then echo ours; return; fi
+	if ours || reclaim_busy; then echo ours; return; fi
 	# Amazon's UI is stopped: no Amazon screen can own the swipe
 	initctl status lab126_gui 2>/dev/null | grep -q stop/ && { echo home; return; }
 	[ "$(lipc-get-prop -s com.lab126.appmgrd activeApp 2>/dev/null)" = com.lab126.KPPMainApp ] && { echo home; return; }
@@ -39,25 +47,42 @@ where() {
 
 # any app the program knows (`rossini has APP`: app_apps.c's table)
 APP=$1
-[ -n "$APP" ] && [ -x $DIR/bin/rossini ] && $DIR/bin/rossini has "$APP" || exit 0
+[ -n "$APP" ] && [ -x "$DIR/bin/rossini" ] && "$DIR/bin/rossini" has "$APP" || exit 0
 if [ "$APP" = apps ] && [ "$2" != checked ] && [ "$(where)" = page ]; then
-	echo "$(date '+%F %T') apps: not on a book's page" >> $DIR/launch.txt
+	echo "$(date '+%F %T') apps: not on a book's page" >> "$DIR/launch.txt"
 	exit 0
 fi
+# Returning from Settings › Kindle in CyberSlate-only mode: reclaim directly without opening a temporary X11 window.
+if [ "$APP" = apps ] && [ "${ROSSINI_FROM_RECLAIM:-0}" != 1 ]; then
+	if reclaim_busy; then
+		echo "$(date '+%F %T') apps: reclaim already in progress" >> "$DIR/launch.txt"
+		exit 0
+	fi
+	if [ -f "$CHOSEN" ] && [ -x "$DIR/ourside.sh" ] && grep -q '^start=only$' "$HOME_DIR/config/startup.conf" 2>/dev/null; then
+		echo "$(date '+%F %T') apps: direct reclaim from Kindle" >> "$DIR/launch.txt"
+		mkdir -p "$HOME_DIR/logs" 2>/dev/null || true
+		if command -v setsid >/dev/null 2>&1; then
+			setsid /bin/sh "$DIR/ourside.sh" reclaim < /dev/null >> "$HOME_DIR/logs/ourside.txt" 2>&1 &
+		else
+			/bin/sh "$DIR/ourside.sh" reclaim < /dev/null >> "$HOME_DIR/logs/ourside.txt" 2>&1 &
+		fi
+		exit 0
+	fi
+fi
 read -r UP _ < /proc/uptime
-echo "$(date '+%F %T') $APP uid=$(id -u)${2:+ ($2)} uptime $UP" >> $DIR/launch.txt
+echo "$(date '+%F %T') $APP uid=$(id -u)${2:+ ($2)} uptime $UP" >> "$DIR/launch.txt"
 [ "$2" = library ] && export ROSSINI_LIBRARY=1
 
-WPID=/tmp/rossini-watch.pid
-if [ -x $DIR/bin/rossini ] && ! { [ -f $WPID ] && kill -0 "$(cat $WPID)" 2>/dev/null; }; then
-	setsid $DIR/bin/rossini watch < /dev/null > /dev/null 2>&1 &
-	echo $! > $WPID
+WPID=${ROSSINI_WATCH_PID:-/tmp/rossini-watch.pid}
+if [ -x "$DIR/bin/rossini" ] && ! { [ -f "$WPID" ] && kill -0 "$(cat "$WPID")" 2>/dev/null; }; then
+	setsid "$DIR/bin/rossini" watch < /dev/null > /dev/null 2>&1 &
+	echo $! > "$WPID"
 fi
 
 if ours; then
-	old=$(cat $PID)
+	old=$(cat "$PID")
 	toggle=   # (Apps is open and the gesture came again: just close it, unless Amazon's UI is stopped)
-	if [ "$APP" = apps ] && tr '\0' ' ' < /proc/$old/cmdline 2>/dev/null | grep -q ' apps'; then
+	if [ "$APP" = apps ] && tr '\0' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -q ' apps'; then
 		initctl status lab126_gui 2>/dev/null | grep -q stop/ && exit 0
 		toggle=1
 	fi
@@ -69,7 +94,7 @@ if ours; then
 	done
 	# still alive after 4 s: stuck in its loop; SIGKILL so the new launch doesn't open a second window over it
 	if kill -0 "$old" 2>/dev/null; then
-		echo "$(date '+%F %T') $old still there 4 s after TERM: KILL" >> $DIR/launch.txt
+		echo "$(date '+%F %T') $old still there 4 s after TERM: KILL" >> "$DIR/launch.txt"
 		kill -9 "$old"
 		i=0
 		while [ $i -lt 20 ] && kill -0 "$old" 2>/dev/null; do
@@ -80,10 +105,10 @@ if ours; then
 	[ -n "$toggle" ] && exit 0
 fi
 
-[ -x $DIR/bin/rossini ] || exit 0
-rm -f $PID
+[ -x "$DIR/bin/rossini" ] || exit 0
+rm -f "$PID"
 # Pure-Linux mode (Phase 2.3): when rossini-powerd is active or X11 is stopped, run directly on /dev/fb0 + /dev/input/event1.
 if [ -S "${ROSSINI_POWERD_SOCK:-/var/run/rossini-powerd.sock}" ] || initctl status x 2>/dev/null | grep -q stop/; then
 	export ROSSINI_EVDEV=1 ROSSINI_NOWINDOW=1
 fi
-start-stop-daemon -S -b -m -p $PID -x $DIR/bin/rossini -- "$APP"
+start-stop-daemon -S -b -m -p "$PID" -x "$DIR/bin/rossini" -- "$APP"

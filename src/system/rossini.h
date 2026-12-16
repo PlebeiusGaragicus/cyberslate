@@ -221,6 +221,9 @@ void ourside_note_input(void);  /* boot-once failsafe: first real user touch/key
 void ourside_heartbeat(unsigned beat); /* runtime watchdog: update /tmp/rossini-heartbeat while awake */
 void ourside_boot(void);        /* the watcher's start: Apps at power-on (Apps mode, once per boot) */
 void ourside_wake(void);        /* the watcher at a wake: Apps again if ours died */
+int ourside_splash_run(const char *subtitle, const char *fifo_path, int timeout_s,
+		       const char *const *lines, int nlines, const char *png_path);
+void apps_wordmark_load(void);  /* load remembered CYBERSLATE wordmark font into CYBER */
 /* app_webconfig.c, webconfig.c: Web Config (Settings): the settings from the phone's browser */
 extern Screen webconfig_screen;
 void icon_webconfig(double cx, double cy, double s, int g);
