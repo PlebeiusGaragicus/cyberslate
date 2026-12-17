@@ -1455,7 +1455,8 @@ class App:
         return s if s in ("1", "2", "both") else ""
 
     def record(self, path: str, on: "Callable[[str, Any], None]", max_s: int = 3600, clean: bool = True, wave: bool = False,
-               copy: "str | None" = None, slot: int = 0, stream: bool = False, paused: bool = False) -> None:
+               copy: "str | None" = None, slot: int = 0, stream: bool = False, paused: bool = False,
+               offrecord: bool = False) -> None:
         """Record through the Bluetooth headset's microphone into PATH (a 16 kHz mono WAV; in app.data, its folder
         there already). ON(what, value) comes on the app's loop: "rec" (it listens: a beep in the headset said so),
         "done" (written: its seconds), "err" (why not, a sentence to show). WAVE: also "wave", every 0.18 s while it
@@ -1470,7 +1471,16 @@ class App:
         (1 or 2, from app.headsets()) to record from when two headsets are connected; 0 uses the active default.
         STREAM: live-stream speech to ABVStudio's WebSocket transcriber in parallel while writing WAV to disk, emitting
         "partial" (live text) and "final" ("START_MS END_MS TEXT") events; degrades silently offline.
-        PAUSED: open SCO warm in a paused state (use record_resume()/record_pause() for instant <50 ms PTT toggling)."""
+        PAUSED: open SCO warm in a paused state (use record_resume()/record_pause() for instant <50 ms PTT toggling).
+        OFFRECORD (with STREAM): the recorder obeys two spoken phrases. "Off the record" said anywhere: from those
+        words on nothing is written to PATH or COPY and no "partial" or "final" comes, though it still listens
+        (its audio still goes to the transcriber, which is how it hears the way back). ON gets "off"; then "cut" with
+        the recording's length in ms now (PATH ends where "off the record" began; the "final" before it has only
+        the words said before the phrase). "On the record" said alone after a pause, record_pause() or
+        record_on_the_record() ends it: ON gets "on", and the recording goes on from the cut, so the times of later
+        words are still positions in PATH. Note the clock time at "off" and at "on" yourself if you show the gap.
+        The headset plays three falling notes at "off", three rising at "on", and answers "can you hear me?" aloud.
+        With no connection to the transcriber the phrases can't be heard: off stays off until a pause or a tap."""
         if self._rec: on("err", "A recording is on already"); return
         self._rec = on
         self._busy += 1
@@ -1478,6 +1488,7 @@ class App:
         if copy: m["copy"] = copy
         if stream: m["stream"] = 1
         if paused: m["paused"] = 1
+        if offrecord and stream: m["offrecord"] = 1
         if int(slot) in (1, 2): m["slot"] = int(slot)
         self._send(m)
 
@@ -1488,6 +1499,10 @@ class App:
     def record_resume(self) -> None:
         """Resume a paused recording immediately over the warm SCO link."""
         if self._rec: self._send({"c": "record_resume"})
+
+    def record_on_the_record(self) -> None:
+        """Back on the record, by a tap: ends what "off the record" began (record(offrecord=True)); "on" follows."""
+        if self._rec: self._send({"c": "record_onrecord"})
 
     def record_play(self, at_ms: int = 0, end_ms: int = 0) -> None:
         """Play back from AT_MS (stopping at END_MS when > AT_MS) in the active paused recording over the warm SCO link."""

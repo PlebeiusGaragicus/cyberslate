@@ -64,6 +64,7 @@ manifest() {
 	[ -f bin/sshd/kmdns ] && echo "bin/sshd/kmdns sshd/kmdns p"
 	echo "device/whitenoise/wnkit.sh whitenoise/wnkit.sh p"
 	for f in device/pictures/*.png; do [ -f "$f" ] && echo "$f cyberslate/pictures/${f##*/} p"; done
+	for f in device/spoken/*.wav; do [ -f "$f" ] && echo "$f cyberslate/spoken/${f##*/} p"; done   # (what the slate says by itself: tools/voice-clips.py)
 	for f in device/pages/*.html; do [ -f "$f" ] && echo "$f cyberslate/pages/${f##*/} p"; done
 	for f in py/*.py py/skills/*/SKILL.md pyapps/*/*.py pyapps/*/app.json vibe/*/*.py vibe/*/app.json \
 		vibe/*/*.svg pyapps/*/*.svg pyapps/*/*.md pyapps/*/skills/*/SKILL.md \

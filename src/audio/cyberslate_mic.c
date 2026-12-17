@@ -9,9 +9,15 @@
  *            times a second) · `wave L B0 … B19` (with MIC_WAVE set, dictation's: how loud and the sound's twenty
  *            bands, 0–99, every 0.18 s: mic_wave.h) · `time S` (seconds recorded, once a second) · `done S` (OUT.wav whole) · `err TEXT`
  *            (nothing recorded)
+ *       With MIC_STREAM and MIC_OFFRECORD (off_sync, below): "off the record" said stops the writing and the telling
+ *       of words, the listening goes on; "on the record" said alone, a `pause` or `onrecord` on stdin brings them back.
+ *       out: `off` · `cut MS` (the memo now ends there: what was said from "off the record" on is gone from it) · `on`.
+ *       "Can you hear me" said alone is answered in the headset: the clip MIC_SAY_REC, or MIC_SAY_OFF when off the
+ *       record (16 kHz WAVs).
  *   cyberslate-mic rec OUT.wav SECONDS [ADDR]   by hand (tools/hfp-lab.sh mic): the same, for SECONDS
  *   cyberslate-mic clean IN.wav OUT.wav   run noise suppression and levelling over an existing WAV
- *   cyberslate-mic live IN.wav OUT.wav    offline: a 16 kHz WAV through `record`'s processing, as if it came from the air
+ *   cyberslate-mic live IN.wav OUT.wav [COPY.wav]   offline: a 16 kHz WAV through `record`'s processing, as if it came
+ *       from the air; with MIC_STREAM at the speed it was spoken, its words streamed and told as `record` tells them
  *   cyberslate-mic raw OUT.raw SECONDS [HZ [SNAP]]   diagnostic (tools/hfp-lab.sh raw): the packets as the driver gives them
  *       (32 bytes each), no beeps; HZ > 0: a steady tone of that pitch goes to the headset meanwhile (its echo in the
  *       mic is a signal whose phase shows any slip between packets); SNAP: the driver keeps that many interrupts'
@@ -50,6 +56,7 @@
 #include "sco_session.h"
 #include "memo_clean.h"
 #include "mic_wave.h"
+#include "record_words.h"
 #include "stt_ws.h"
 
 #define SKIP_S 0.6
@@ -180,6 +187,8 @@ typedef struct {
 	MemoClean *mc;
 	double a, x1, y1, env, gain, synced;
 	long long in, skip, n, n2;	/* samples in (with the skipped start), the first kept, samples written (the copy's) */
+	long long kept;		/* samples given to the files (the cleaner may still hold the last of them) */
+	int mute;		/* off the record: levelled for whoever listens, written nowhere */
 } Live;
 
 static void wav_head(int fd, long long n, int final)
@@ -268,6 +277,12 @@ static int live_feed_ex(Live *L, const int16_t *pcm, size_t m, int16_t *lvl_out,
 	}
 	if (lvl_n)
 		*lvl_n = k;
+	if (L->mute) {
+		for (size_t i = 0; lvl_out && i < k; i++)
+			lvl_out[i] = (int16_t)lrint(fmax(-32767, fmin(32767, w[i] * LV_POST)));
+		return 0;
+	}
+	L->kept += (long long)k;
 	if (!L->mc)
 		return live_out(L, w, k, lvl_out);
 	if (L->fd2 >= 0 && out_to(L->fd, &L->n, w, k, lvl_out) < 0)   /* (with a copy: the memo as heard, the copy cleaned) */
@@ -277,11 +292,6 @@ static int live_feed_ex(Live *L, const int16_t *pcm, size_t m, int16_t *lvl_out,
 			lvl_out[i] = (int16_t)lrint(fmax(-32767, fmin(32767, w[i] * LV_POST)));
 	}
 	return live_out(L, c, memo_clean(L->mc, w, k, c), NULL);
-}
-
-static int live_feed(Live *L, const int16_t *pcm, size_t m)
-{
-	return live_feed_ex(L, pcm, m, NULL, NULL);
 }
 
 static void live_discard(Live *L)	/* discarded recording: free cleaner and close fds immediately with no fsync */
@@ -295,11 +305,40 @@ static void live_discard(Live *L)	/* discarded recording: free cleaner and close
 		close(L->fd2);
 }
 
+/* The memo ends at sample S: what was written after it is gone from both files, and what the cleaner still held of
+ * it too (a new one: nothing of the old sound comes out into what is written next). */
+static void live_cut(Live *L, long long s)
+{
+	if (s < 0)
+		s = 0;
+	if (s < L->n && !ftruncate(L->fd, (off_t)(44 + s * 2)) && lseek(L->fd, (off_t)(44 + s * 2), SEEK_SET) >= 0)
+		L->n = s;
+	if (L->fd2 >= 0) {
+		static const int16_t zero[256];
+
+		if (L->n < L->n2 && !ftruncate(L->fd2, (off_t)(44 + L->n * 2)) && lseek(L->fd2, (off_t)(44 + L->n * 2), SEEK_SET) >= 0)
+			L->n2 = L->n;
+		while (L->n2 < L->n) {	/* (the cleaner was behind: the copy as long as the memo all the same) */
+			size_t m = (size_t)(L->n - L->n2 < 256 ? L->n - L->n2 : 256);
+
+			if (write(L->fd2, zero, m * 2) != (ssize_t)(m * 2))
+				break;
+			L->n2 += (long long)m;
+		}
+	}
+	if (L->mc) {
+		memo_clean_free(L->mc);
+		L->mc = memo_clean_new();
+	}
+	L->kept = L->n;
+	live_head(L, 0);
+}
+
 static long long live_end(Live *L)	/* what RNNoise still holds (no further than what came in), the header, closed */
 {
 	if (L->mc) {
 		int16_t c[1024];
-		long long want = L->in - L->skip - (L->fd2 >= 0 ? L->n2 : L->n);
+		long long want = L->kept - (L->fd2 >= 0 ? L->n2 : L->n);
 		size_t m = memo_clean_flush(L->mc, c);
 
 		if (want > 0)
@@ -377,10 +416,16 @@ static int say_prefixed(const char *prefix, const char *body)
 
 #define MS_RING_CAP (16000u * 16u)   /* 16 s ring buffer absorbs TLS handshake and brief Wi-Fi jitter */
 
+/* How an utterance ended: as ever (its final is told); at "off the record" (COMMIT_CUT: its final is told up to
+ * those words, and where they began in the memo); or off the record itself (COMMIT_DROP: nothing of it is told). */
+enum { COMMIT_TOLD, COMMIT_CUT, COMMIT_DROP };
+
 typedef struct MicCommit {
 	unsigned seq;
 	long long start_ms, end_ms;
 	int broken;
+	int kind, cut_word;	/* COMMIT_CUT: the word where "off the record" began in the partial that said it */
+	unsigned gen;		/* … and which stretch off the record it began */
 	int16_t *pcm;
 	size_t n;
 	struct MicCommit *next;
@@ -399,6 +444,16 @@ typedef struct {
 	long long utt_start_ms, utt_end_ms;
 	MicCommit *cq_head, *cq_tail;
 	volatile sig_atomic_t quit;
+	/* Off the record (MIC_OFFRECORD; all under mu). The stream's thread hears the words and changes OFF; the
+	 * recording loop reads what happened (off_sync) and does the rest: the files, the cues, the lines. */
+	int offrec;		/* the words are acted on */
+	int off;		/* off the record now: what is heard is neither written nor told */
+	unsigned off_gen;	/* which stretch off the record (a cut belongs to one) */
+	int asked_from;		/* this utterance's words up to the question last answered */
+	int ev_off, ev_on, ev_ask, ev_cut;
+	unsigned ev_cut_gen;
+	long long ev_cut_ms;	/* where "off the record" began in the memo; -1: the final had no times */
+	volatile sig_atomic_t ev_any;
 } MicStream;
 
 static volatile sig_atomic_t term;
@@ -432,7 +487,7 @@ static size_t ring_pop(MicStream *ms, int16_t *out, size_t max_n)
 	return take;
 }
 
-static void stream_commit_locked(MicStream *ms)
+static void stream_commit_as(MicStream *ms, int kind, int cut_word)
 {
 	if (!ms->in_utt)
 		return;
@@ -442,7 +497,10 @@ static void stream_commit_locked(MicStream *ms)
 		mc->start_ms = ms->utt_start_ms;
 		mc->end_ms = ms->utt_end_ms;
 		mc->broken = ms->utt_broken;
-		if (!ms->utt_broken && ms->rlen > 0 && ms->ring) {
+		mc->kind = kind, mc->cut_word = cut_word, mc->gen = ms->off_gen;
+		/* (only an utterance told whole sends what the ring still holds: at "off the record" the transcriber has
+		 * those words already, and what was said after them isn't sent to be transcribed with them) */
+		if (kind == COMMIT_TOLD && !ms->utt_broken && ms->rlen > 0 && ms->ring) {
 			mc->pcm = malloc(ms->rlen * sizeof(int16_t));
 			if (mc->pcm)
 				mc->n = ring_pop(ms, mc->pcm, ms->rlen);
@@ -463,6 +521,30 @@ static void stream_commit_locked(MicStream *ms)
 	pthread_cond_broadcast(&ms->cv);
 }
 
+static void stream_commit_locked(MicStream *ms) { stream_commit_as(ms, ms->off ? COMMIT_DROP : COMMIT_TOLD, 0); }
+
+/* The utterance can't be streamed any more (the link, a full ring). On the record it is marked broken, and its words
+ * come after Stop from the memo. Off the record there is no memo: it is let go, and the next sound begins another, so
+ * "on the record" is heard again once the link is back. */
+static void stream_break_locked(MicStream *ms)
+{
+	if (ms->off) {
+		stream_commit_as(ms, COMMIT_DROP, 0);
+		return;
+	}
+	ms->utt_broken = 1;
+	ms->rhead = 0;
+	ms->rlen = 0;
+}
+
+static void stream_break(MicStream *ms, unsigned seq)
+{
+	pthread_mutex_lock(&ms->mu);
+	if (ms->seq == seq && ms->in_utt)
+		stream_break_locked(ms);
+	pthread_mutex_unlock(&ms->mu);
+}
+
 static void stream_feed(MicStream *ms, const int16_t *pcm, size_t k, long long start_ms, long long end_ms)
 {
 	if (!ms->on || !k)
@@ -474,13 +556,12 @@ static void stream_feed(MicStream *ms, const int16_t *pcm, size_t k, long long s
 		ms->utt_start_ms = start_ms;
 		ms->rhead = 0;
 		ms->rlen = 0;
+		ms->asked_from = 0;
 	}
 	ms->utt_end_ms = end_ms;
 	if (!ms->utt_broken && ms->ring) {
 		if (ms->rlen + k > MS_RING_CAP) {
-			ms->utt_broken = 1;
-			ms->rhead = 0;
-			ms->rlen = 0;
+			stream_break_locked(ms);
 			pthread_cond_broadcast(&ms->cv);
 		} else {
 			ring_push(ms, pcm, k);
@@ -502,11 +583,83 @@ static int stream_flush(MicStream *ms)
 	return had;
 }
 
+/* A partial of utterance SEQ says TEXT so far (SETTLED: the speaker has paused, none of it is provisional). Returns
+ * 0 when it is told as ever, 1 when it must not be: it is off the record, or its utterance is over; 2: it says "off
+ * the record" (not told either: that utterance has just ended, and its final will be told up to those words). */
+static int stream_words(MicStream *ms, unsigned seq, const char *text, int settled)
+{
+	int quiet = 0, w;
+
+	if (!ms->offrec)
+		return 0;
+	pthread_mutex_lock(&ms->mu);
+	if (ms->seq != seq || !ms->in_utt) {
+		quiet = 1;
+	} else if (ms->off) {
+		int cmd = settled ? rw_said_alone(text, 0) : RW_NONE;
+
+		quiet = 1;
+		if (cmd == RW_ON)
+			ms->off = 0, ms->ev_on = 1;
+		else if (cmd == RW_ASK)
+			ms->ev_ask = 1;
+		if (settled)	/* (a pause: what was said is let go, so no stretch's words pile up at the transcriber) */
+			stream_commit_as(ms, COMMIT_DROP, 0);
+	} else if ((w = rw_off_at(text)) >= 0) {
+		quiet = 2;
+		ms->off = 1, ms->off_gen++, ms->ev_off = 1;
+		stream_commit_as(ms, COMMIT_CUT, w);
+	} else if (settled && rw_said_alone(text, ms->asked_from) == RW_ASK) {
+		ms->ev_ask = 1;
+		ms->asked_from = rw_count(text);
+	}
+	if (ms->ev_off || ms->ev_on || ms->ev_ask)
+		ms->ev_any = 1;
+	pthread_mutex_unlock(&ms->mu);
+	return quiet;
+}
+
+#define OFF_BACK_MS 3000   /* "off the record" began at most this long before it was heard (when no final says when) */
+#define OFF_QUIET_S 2.5    /* a partial that is still the last one after this long: the speaker has paused */
+
+/* The utterance that ended at "off the record" (MC) is over: TXT, its final's words (or the last partial's when no
+ * final came; NULL: none), is told up to those words, and the recording loop where they began in the memo (JSON: the
+ * final with its words' times, or NULL). */
+static void stream_cut_told(MicStream *ms, const MicCommit *mc, char *txt, const char *json)
+{
+	long long at = json ? rw_off_ms(json) : -1, cut_ms = at >= 0 ? mc->start_ms + at : -1;
+
+	say_line("stream_miss");	/* (its words come without their times: the memo is asked for them after Stop) */
+	if (txt) {
+		int w = rw_off_at(txt);
+		size_t n = rw_offset(txt, w >= 0 ? w : mc->cut_word);
+
+		while (n > 0 && strchr(" ,;:-", txt[n - 1]))
+			n--;
+		txt[n] = 0;
+	}
+	if (txt && txt[0]) {
+		long long end = cut_ms >= 0 ? cut_ms : mc->end_ms - OFF_BACK_MS;
+		char fp[64];
+
+		snprintf(fp, sizeof fp, "final %lld %lld ", mc->start_ms, end > mc->start_ms ? end : mc->start_ms);
+		say_prefixed(fp, txt);
+	}
+	pthread_mutex_lock(&ms->mu);
+	ms->ev_cut = 1, ms->ev_cut_gen = mc->gen, ms->ev_cut_ms = cut_ms, ms->ev_any = 1;
+	pthread_mutex_unlock(&ms->mu);
+}
+
 static void *stream_main(void *arg)
 {
 	MicStream *ms = arg;
 	SttWs ws = {.fd = -1};
 	char *last_partial = NULL;
+	/* The transcriber calls a pause by a partial with no provisional words. A last word it revised at the pause stays
+	 * provisional until more is said, so a partial that is still the last one OFF_QUIET_S later is a pause too. */
+	char *held = NULL;	/* the last partial's words, while they wait to be called a pause */
+	unsigned held_seq = 0;
+	double held_at = 0;
 
 	/* Pre-warm the WebSocket connection so TLS overlaps with mic startup or PTT idle. */
 	if (!stream_abort && !ms->quit)
@@ -554,8 +707,11 @@ static void *stream_main(void *arg)
 				free(mc);
 				break;
 			}
-			if (mc->broken) {
-				say_line("stream_miss");
+			if (mc->broken || mc->kind == COMMIT_DROP) {
+				if (mc->kind == COMMIT_TOLD)
+					say_line("stream_miss");
+				if (mc->kind == COMMIT_CUT)
+					stream_cut_told(ms, mc, NULL, NULL);
 				if (ws.curl && ws.seq == mc->seq) {
 					stt_ws_send(&ws, "{\"type\":\"cancel\"}", 17, STT_WS_TEXT, &stream_abort);
 					ws.seq = 0;
@@ -610,6 +766,12 @@ static void *stream_main(void *arg)
 						if (rr == 0)
 							continue;
 						char *txt = stt_ws_parse_ex(ws.rbuf, typ, sizeof typ, &mseq, &has_sents);
+						if (!strcmp(typ, "final") && (mseq == 0 || mseq == mc->seq) && mc->kind == COMMIT_CUT) {
+							stream_cut_told(ms, mc, txt, has_sents ? ws.rbuf : NULL);
+							free(txt);
+							got_final = 1;
+							break;
+						}
 						if (!strcmp(typ, "final") && (mseq == 0 || mseq == mc->seq)) {
 							if (has_sents && ws.rbuf) {
 								char wp[48];
@@ -642,7 +804,9 @@ static void *stream_main(void *arg)
 				else
 					ws.seq = 0, ws.sent = 0;
 			}
-			if (!got_final && !stream_abort) {
+			if (!got_final && !stream_abort && mc->kind == COMMIT_CUT) {
+				stream_cut_told(ms, mc, last_partial, NULL);
+			} else if (!got_final && !stream_abort) {
 				say_line("stream_miss");
 				if (last_partial && last_partial[0]) {
 					char fp[64];
@@ -658,12 +822,21 @@ static void *stream_main(void *arg)
 		}
 		if (quit)
 			break;
+		if (held && (held_seq != cur_seq || !active)) {
+			free(held);
+			held = NULL;
+		}
 		if (active) {
 			if (!ws.curl) {
 				if (stt_ws_open_ex(&ws, ms->ws_url, ms->api_key, "cyberslate-mic", &ms->quit) != 0) {
 					usleep(120000);
 					continue;
 				}
+			}
+			if (held && sco_now() - held_at >= OFF_QUIET_S) {
+				stream_words(ms, cur_seq, held, 1);
+				free(held);
+				held = NULL;
 			}
 			if (ws.seq != cur_seq) {
 				char st[96];
@@ -687,13 +860,7 @@ static void *stream_main(void *arg)
 				if (snap_n > 0) {
 					if (stt_ws_send(&ws, snap, snap_n * sizeof(int16_t), STT_WS_BINARY, &stream_abort) != 0) {
 						stt_ws_close(&ws);
-						pthread_mutex_lock(&ms->mu);
-						if (ms->seq == cur_seq && ms->in_utt) {
-							ms->utt_broken = 1;
-							ms->rhead = 0;
-							ms->rlen = 0;
-						}
-						pthread_mutex_unlock(&ms->mu);
+						stream_break(ms, cur_seq);
 						continue;
 					}
 					ws.sent += snap_n;
@@ -703,13 +870,7 @@ static void *stream_main(void *arg)
 				int had_sent = ws.sent > 0;
 				stt_ws_close(&ws);
 				if (had_sent) {
-					pthread_mutex_lock(&ms->mu);
-					if (ms->seq == cur_seq && ms->in_utt) {
-						ms->utt_broken = 1;
-						ms->rhead = 0;
-						ms->rlen = 0;
-					}
-					pthread_mutex_unlock(&ms->mu);
+					stream_break(ms, cur_seq);
 				}
 				continue;
 			}
@@ -721,13 +882,7 @@ static void *stream_main(void *arg)
 					int had_sent = ws.sent > 0;
 					stt_ws_close(&ws);
 					if (had_sent) {
-						pthread_mutex_lock(&ms->mu);
-						if (ms->seq == cur_seq && ms->in_utt) {
-							ms->utt_broken = 1;
-							ms->rhead = 0;
-							ms->rlen = 0;
-						}
-						pthread_mutex_unlock(&ms->mu);
+						stream_break(ms, cur_seq);
 					}
 					break;
 				}
@@ -736,9 +891,21 @@ static void *stream_main(void *arg)
 				char *txt = stt_ws_parse_ex(ws.rbuf, typ, sizeof typ, &mseq, NULL);
 				if (!strcmp(typ, "partial") && (mseq == 0 || mseq == cur_seq) && txt && txt[0]) {
 					char *lk = NULL, *tl = NULL;
+					int split = stt_ws_parse_split(ws.rbuf, &lk, &tl);
+					int settled = split && !(tl && tl[0]);
+					int quiet = stream_words(ms, cur_seq, txt, settled);
+
+					free(held);
+					held = ms->offrec && !settled && quiet != 2 ? strdup(txt) : NULL;
+					held_seq = cur_seq, held_at = sco_now();
 					free(last_partial);
 					last_partial = txt;
-					if (stt_ws_parse_split(ws.rbuf, &lk, &tl) && tl && tl[0]) {
+					if (quiet == 1) {	/* (off the record: not kept either) */
+						free(last_partial);
+						last_partial = NULL;
+					} else if (quiet) {
+						/* (kept: the stand-in for the final of the utterance it ended) */
+					} else if (split && tl && tl[0]) {
 						size_t ll = lk ? strlen(lk) : 0, tl_len = strlen(tl);
 						char *comb = malloc(ll + tl_len + 2);
 						if (comb) {
@@ -756,6 +923,8 @@ static void *stream_main(void *arg)
 					}
 					free(lk);
 					free(tl);
+					if (quiet == 2)	/* (that utterance is over: its final is next) */
+						break;
 				} else {
 					free(txt);
 				}
@@ -763,6 +932,7 @@ static void *stream_main(void *arg)
 		}
 	}
 	free(last_partial);
+	free(held);
 	if (ws.curl) {
 		if (!stream_abort)
 			stt_ws_send(&ws, "{\"type\":\"close\"}", 16, STT_WS_TEXT, &stream_abort);
@@ -786,12 +956,12 @@ static void stream_start(MicStream *ms)
 	pthread_cond_init(&ms->cv, NULL);
 	ms->seq = 1;
 	ms->on = 1;
+	ms->offrec = getenv("MIC_OFFRECORD") != NULL;
 	if (pthread_create(&ms->thr, NULL, stream_main, ms) != 0) {
 		ms->on = 0;
+		ms->offrec = 0;
 		free(ms->ring);
 		ms->ring = NULL;
-		pthread_mutex_destroy(&ms->mu);
-		pthread_cond_destroy(&ms->cv);
 	}
 }
 
@@ -826,9 +996,83 @@ static void stream_stop(MicStream *ms, int discard)
 		free(mc->pcm);
 		free(mc);
 	}
-	pthread_mutex_destroy(&ms->mu);
-	pthread_cond_destroy(&ms->cv);
-	ms->on = 0;
+	ms->cq_tail = NULL;
+	ms->in_utt = 0;
+	ms->on = 0;	/* (its lock stays: off_sync reads what the thread found last) */
+}
+
+/* ---- off the record ------------------------------------------------------------------------------------------------
+ * "Off the record" said (the stream's thread hears it in a partial, about a second later): from where those words
+ * began, nothing is kept. The memo is cut back to there (by the final's word times; OFF_BACK_MS before it was heard
+ * when there are none), the microphone's sound goes on to the transcriber and nowhere else, and none of its words are
+ * told. "On the record" said alone as a sentence, a `pause` or `onrecord` ends it: the memo goes on from the cut, so
+ * its times are the memo's own and nothing in it says how long the gap was (the app keeps that).
+ * The lines: `off`, then (the final up to those words, if any, and) `cut MS`, the memo's length after the cut, then `on`.
+ * A link that fails off the record leaves it off the record: nothing is written until one of those three. */
+typedef struct {
+	int off;		/* off the record: the memo isn't written */
+	int cut_wait;		/* … and where it ends isn't known yet */
+	unsigned gen;		/* which stretch (MicStream.off_gen) */
+	long long heard_n;	/* the memo's length when "off the record" was heard: the words began before it */
+	long long utt_n;	/* … and where the utterance they are in began: never cut before it */
+} OffRec;
+
+enum { OFF_WENT = 1, OFF_BACK = 2, OFF_ASKED = 4 };
+
+static void off_cut(OffRec *o, Live *L, long long ms)	/* MS -1: not known */
+{
+	long long s = ms >= 0 ? ms * 16 : o->heard_n - OFF_BACK_MS * 16;
+
+	if (s > o->heard_n)
+		s = o->heard_n;
+	if (s < o->utt_n)
+		s = o->utt_n;
+	live_cut(L, s);
+	o->cut_wait = 0;
+	say_line("cut %lld", L->n / 16);
+}
+
+/* What the stream found since the last call, done: the memo cut, the lines said. END: off the record ends here, if it
+ * is on (a pause, a tap, the recording's end). Returns OFF_WENT | OFF_BACK | OFF_ASKED: what the caller plays. */
+static int off_sync(OffRec *o, MicStream *ms, Live *L, int end)
+{
+	int went, back, asked, cut, did = 0;
+	unsigned gen, cut_gen;
+	long long cut_ms;
+
+	if (!ms->offrec || (!end && !ms->ev_any))
+		return 0;
+	pthread_mutex_lock(&ms->mu);
+	went = ms->ev_off, back = ms->ev_on, asked = ms->ev_ask, cut = ms->ev_cut, cut_gen = ms->ev_cut_gen, cut_ms = ms->ev_cut_ms;
+	ms->ev_off = ms->ev_on = ms->ev_ask = ms->ev_cut = 0;
+	ms->ev_any = 0;
+	if (end && ms->off) {
+		ms->off = 0;
+		stream_commit_as(ms, COMMIT_DROP, 0);
+		back = 1;
+	}
+	gen = ms->off_gen;
+	pthread_mutex_unlock(&ms->mu);
+	if (went) {
+		o->off = 1, o->cut_wait = 1, o->gen = gen, o->heard_n = L->n;
+		L->mute = 1;
+		say_line("off");
+		did |= OFF_WENT;
+	}
+	if (cut && o->cut_wait && cut_gen == o->gen)
+		off_cut(o, L, cut_ms);
+	if (back && o->off) {
+		if (o->cut_wait)	/* (the final hasn't said where: nothing may be written before the cut is made) */
+			off_cut(o, L, -1);
+		o->off = 0;
+		L->mute = 0;
+		o->utt_n = L->n;
+		say_line("on");
+		did |= OFF_BACK;
+	}
+	if (asked)
+		did |= OFF_ASKED;
+	return did;
 }
 
 /* ---- record: the app's ------------------------------------------------------------------------------------------ */
@@ -870,6 +1114,58 @@ static void mic_cue_enqueue(int16_t *q, size_t head, size_t *len, int up)
 		q[(head + (*len)++) % MIC_CUE_CAP] = 0;
 }
 
+/* Off the record's cues, three notes where push-to-talk's are two: G5 E5 C5 going off, C5 E5 G5 coming back; and
+ * the same note twice for "I hear you" when there is no clip to say it. */
+enum { CUE_OFF, CUE_ON, CUE_HERE };
+static void mic_cue_record(int16_t *q, size_t head, size_t *len, int cue)
+{
+	static const double HZ[3][3] = {{783.99, 659.25, 523.25}, {523.25, 659.25, 783.99}, {659.25, 659.25, 0}};
+	int rate = sco_tx_rate();
+	size_t per = (size_t)sco_tx_samples();
+	for (int k = 0; k < 3 && HZ[cue][k] > 0; k++) {
+		mic_tone_push(q, head, len, rate, HZ[cue][k], 80, 7000.0);
+		mic_tone_push(q, head, len, rate, 0.0, 25, 0.0);
+	}
+	while (*len % per && *len < MIC_CUE_CAP)
+		q[(head + (*len)++) % MIC_CUE_CAP] = 0;
+}
+
+/* A few words to say in the headset: a 16 kHz mono 16-bit WAV of ours (a 44-byte header), at most CLIP_MAX_S of it. */
+#define CLIP_MAX_S 8
+typedef struct {
+	int16_t *pcm;
+	size_t n;
+} Clip;
+static Clip clip_load(const char *path)
+{
+	Clip c = {NULL, 0};
+	uint8_t h[44];
+	int f = path && path[0] ? open(path, O_RDONLY) : -1;
+
+	if (f < 0)
+		return c;
+	if (read(f, h, 44) == 44 && !memcmp(h, "RIFF", 4) && !memcmp(h + 36, "data", 4) && h[22] == 1 && h[34] == 16 &&
+	    (h[24] | h[25] << 8 | h[26] << 16) == 16000 && (c.pcm = malloc(CLIP_MAX_S * 16000 * sizeof(int16_t))) != NULL) {
+		ssize_t r, got = 0;
+
+		while (got < CLIP_MAX_S * 16000 * 2 && (r = read(f, (char *)c.pcm + got, (size_t)(CLIP_MAX_S * 16000 * 2 - got))) > 0)
+			got += r;
+		c.n = (size_t)got / 2;
+	}
+	close(f);
+	return c;
+}
+
+static void stream_note(MicStream *ms, Live *L, const int16_t *lvl, size_t lk)	/* what was just levelled, to the stream */
+{
+	if (ms->on && lk > 0) {
+		long long end_ms = (long long)(L->n * 1000 / 16000);
+		long long start_ms = L->n > (long long)lk ? (long long)((L->n - (long long)lk) * 1000 / 16000) : 0;
+
+		stream_feed(ms, lvl, lk, start_ms, end_ms);
+	}
+}
+
 static int record(const char *out, double max_s, const char *copy)
 {
 	char addr[18], inbuf[256];
@@ -892,6 +1188,11 @@ static int record(const char *out, double max_s, const char *copy)
 	int cue_tail = 0;
 	unsigned long packets = 0, valid = 0;
 	long long n;
+	OffRec off = {0};
+	Clip say_rec = clip_load(getenv("MIC_SAY_REC")), say_off = clip_load(getenv("MIC_SAY_OFF"));
+	const Clip *saying = NULL;	/* the clip being said in the headset ("I'm here") */
+	size_t say_pos = 0;
+	int did;
 
 	{
 		struct sigaction sa = {.sa_handler = on_term};	/* (no SA_RESTART: poll and read come back) */
@@ -928,13 +1229,29 @@ static int record(const char *out, double max_s, const char *copy)
 		say_line("paused");
 	t0 = sco_now();
 	while (!stop && !term && (max_s <= 0 || sco_now() - t0 < max_s)) {
-		int want_tx = cue_len > 0 || cue_tail > 0 || play_active || play_tail > 0;
+		int want_tx = cue_len > 0 || cue_tail > 0 || play_active || play_tail > 0 || saying;
 		struct pollfd p[2] = {{fd, POLLIN | (want_tx ? POLLOUT : 0), 0}, {0, POLLIN, 0}};
 
 		if (poll(p, 2, 1500) <= 0) {
 			if (!term)
 				why = "the headset stopped sending";
 			break;
+		}
+		if ((did = off_sync(&off, &ms, &L, 0)) != 0) {
+			const Clip *c = off.off ? &say_off : &say_rec;
+
+			if (did & (OFF_WENT | OFF_BACK)) {
+				cue_head = cue_len = 0, cue_tail = 0;
+				sco_tx_init(&tx);
+				mic_cue_record(cue_q, cue_head, &cue_len, off.off ? CUE_OFF : CUE_ON);
+			}
+			if ((did & OFF_ASKED) && !paused && !saying && !cue_len) {	/* ("can you hear me": yes, and what it does) */
+				sco_tx_init(&tx);
+				if (c->n)
+					saying = c, say_pos = 0;
+				else
+					cue_head = 0, cue_tail = 0, mic_cue_record(cue_q, cue_head, &cue_len, CUE_HERE);
+			}
 		}
 		if (p[1].revents) {	/* stdin commands: `pause`, `resume`, `play MS`, `play_stop`, `stop`, or EOF */
 			ssize_t r = read(0, inbuf + inlen, sizeof inbuf - 1 - inlen);
@@ -962,10 +1279,14 @@ static int record(const char *out, double max_s, const char *copy)
 						stop = 1;
 					} else if (!strcmp(inbuf, "pause")) {
 						if (!paused) {
+							/* (a pause ends off the record: the next `resume` is a wish to record) */
+							int was_off = off_sync(&off, &ms, &L, 1) & OFF_BACK;
+
 							paused = 1;
 							peak = 0;
+							saying = NULL;
 							live_head(&L, 0);
-							if (!stream_flush(&ms) && ms.on)
+							if (!stream_flush(&ms) && ms.on && !was_off)
 								say_line("final 0 0 ");
 							cue_head = cue_len = 0;
 							cue_tail = 0;
@@ -982,6 +1303,7 @@ static int record(const char *out, double max_s, const char *copy)
 						if (paused) {
 							paused = 0;
 							peak = 0;
+							off.utt_n = L.n;
 							mic_wave_init(&wave);
 							cue_head = cue_len = 0;
 							cue_tail = 0;
@@ -1011,6 +1333,12 @@ static int record(const char *out, double max_s, const char *copy)
 						} else {
 							say_line("play_done");
 						}
+					} else if (!strcmp(inbuf, "onrecord")) {
+						if (off_sync(&off, &ms, &L, 1) & OFF_BACK) {
+							cue_head = cue_len = 0, cue_tail = 0;
+							sco_tx_init(&tx);
+							mic_cue_record(cue_q, cue_head, &cue_len, CUE_ON);
+						}
 					} else if (!strcmp(inbuf, "play_stop")) {
 						if (play_active) {
 							play_active = 0;
@@ -1028,7 +1356,7 @@ static int record(const char *out, double max_s, const char *copy)
 					inlen = 0;
 			}
 		}
-		if ((p[0].revents & POLLOUT) && (cue_len > 0 || cue_tail > 0 || play_active || play_tail > 0)) {
+		if ((p[0].revents & POLLOUT) && (cue_len > 0 || cue_tail > 0 || play_active || play_tail > 0 || saying)) {
 			int16_t out_pcm[SCO_RX_MAX];
 			uint8_t air[60];
 			int per = sco_tx_samples();
@@ -1050,6 +1378,14 @@ static int record(const char *out, double max_s, const char *copy)
 				sco_tx_packet(&tx, out_pcm, air);
 				if (write(fd, air, 60) == 60)
 					cue_tail--;
+			} else if (saying) {
+				int step = sco_tx_rate() == 16000 ? 1 : 2;
+
+				for (int i = 0; i < per; i++, say_pos += (size_t)step)
+					out_pcm[i] = say_pos < saying->n ? (int16_t)(saying->pcm[say_pos] * 0.5) : 0;
+				sco_tx_packet(&tx, out_pcm, air);
+				if (write(fd, air, 60) == 60 && say_pos >= saying->n)
+					saying = NULL, play_tail = 10;
 			} else if (play_active) {
 				int rfd = L.fd2 >= 0 ? L.fd2 : L.fd;
 				int step = sco_tx_rate() == 16000 ? 1 : 2;
@@ -1121,11 +1457,7 @@ static int record(const char *out, double max_s, const char *copy)
 				why = "the memo couldn't be written";
 				break;
 			}
-			if (ms.on && lk > 0) {
-				long long end_ms = (long long)(L.n * 1000 / 16000);
-				long long start_ms = L.n > (long long)lk ? (long long)((L.n - (long long)lk) * 1000 / 16000) : 0;
-				stream_feed(&ms, lvl, lk, start_ms, end_ms);
-			}
+			stream_note(&ms, &L, lvl, lk);
 		}
 		if (!paused && sco_now() - last_level >= 0.25) {	/* 0–100: -60 … 0 dB of what +36 dB would make of it */
 			double db = 20 * log10((peak * MAX_GAIN + 1) / 32768.0);
@@ -1151,6 +1483,8 @@ static int record(const char *out, double max_s, const char *copy)
 		}
 	}
 	stream_stop(&ms, discard);
+	if (!discard)
+		off_sync(&off, &ms, &L, 1);	/* (off the record to the end: cut where it began, by the final if it came) */
 	if (discard) {
 		live_discard(&L);
 		say_line("done 0.0");
@@ -1317,33 +1651,57 @@ static int clean(const char *in, const char *out)
 }
 
 /* ---- live: run a 16 kHz WAV through `record`'s per-packet pipeline offline --------------------------------------- */
-static int live(const char *in, const char *out)
+/* With MIC_STREAM it goes at the speed it was spoken and its words are streamed, told and acted on as `record`
+ * does (off the record too: tests/offrecord-device.py), with no headset: nothing is played. */
+static int live(const char *in, const char *out, const char *copy)
 {
 	uint8_t h[44];
-	int16_t b[480];
+	int16_t b[160], lvl[160];
 	int f = open(in, O_RDONLY), o = open(out, O_RDWR | O_CREAT | O_TRUNC, 0644);
+	int o2 = copy ? open(copy, O_RDWR | O_CREAT | O_TRUNC, 0644) : -1;
 	ssize_t r;
 	Live L;
+	MicStream ms;
+	OffRec off = {0};
+	long long fed = 0;
 	double t0 = sco_now();
 
-	if (f < 0 || o < 0 || read(f, h, 44) != 44 || memcmp(h, "RIFF", 4) || (h[24] | h[25] << 8) != 16000) {
+	if (f < 0 || o < 0 || (copy && o2 < 0) || read(f, h, 44) != 44 || memcmp(h, "RIFF", 4) || (h[24] | h[25] << 8) != 16000) {
 		dprintf(2, "cyberslate-mic: %s: not a 16 kHz WAV of ours\n", in);
 		return 1;
 	}
-	if (live_init(&L, o, -1) < 0)
+	if (live_init(&L, o, o2) < 0)
 		return 1;
-	while ((r = read(f, b, sizeof b)) > 0)
-		if (live_feed(&L, b, (size_t)r / 2) < 0)
+	signal(SIGPIPE, SIG_IGN);
+	stream_start(&ms);
+	if (ms.on)
+		L.skip = 0, say_line("stream_on");
+	while ((r = read(f, b, sizeof b)) > 0) {
+		size_t lk = 0;
+
+		if (off_sync(&off, &ms, &L, 0) & OFF_ASKED)	/* (`record` answers in the headset) */
+			dprintf(2, "cyberslate-mic: asked whether it hears, %s the record\n", off.off ? "off" : "on");
+		if (live_feed_ex(&L, b, (size_t)r / 2, ms.on ? lvl : NULL, &lk) < 0)
 			return 1;
+		stream_note(&ms, &L, lvl, lk);
+		fed += r / 2;
+		while (ms.on && (double)fed / 16000 > sco_now() - t0)
+			usleep(2000);
+	}
 	close(f);
-	dprintf(2, "cyberslate-mic: %s: %.1f s in %.2f s\n", out, (double)live_end(&L) / 16000, sco_now() - t0);
+	stream_stop(&ms, 0);
+	off_sync(&off, &ms, &L, 1);
+	long long n = live_end(&L);
+	if (getenv("MIC_STREAM"))
+		say_line("done %.1f", (double)n / 16000);
+	dprintf(2, "cyberslate-mic: %s: %.1f s in %.2f s\n", out, (double)n / 16000, sco_now() - t0);
 	return 0;
 }
 
 int main(int argc, char **argv)
 {
-	if (argc == 4 && !strcmp(argv[1], "live"))
-		return live(argv[2], argv[3]);
+	if ((argc == 4 || argc == 5) && !strcmp(argv[1], "live"))
+		return live(argv[2], argv[3], argc > 4 ? argv[4] : NULL);
 	if (argc == 4 && !strcmp(argv[1], "clean"))
 		return clean(argv[2], argv[3]);
 	if (argc >= 3 && !strcmp(argv[1], "record"))
@@ -1352,6 +1710,6 @@ int main(int argc, char **argv)
 		return rec(argv[2], atof(argv[3]), argc > 4 ? argv[4] : NULL);
 	if (argc >= 4 && !strcmp(argv[1], "raw"))
 		return raw(argv[2], atof(argv[3]), argc > 4 ? atof(argv[4]) : 0, argc > 5 ? atoi(argv[5]) : 0);
-	dprintf(2, "usage: cyberslate-mic record OUT.wav|@FD [MAX_S] | live IN.wav OUT.wav | rec OUT.wav SECONDS [AA:BB:CC:DD:EE:FF] | clean IN.wav OUT.wav | raw OUT.raw SECONDS [HZ [SNAP]]\n");
+	dprintf(2, "usage: cyberslate-mic record OUT.wav|@FD [MAX_S] | live IN.wav OUT.wav [COPY.wav] | rec OUT.wav SECONDS [AA:BB:CC:DD:EE:FF] | clean IN.wav OUT.wav | raw OUT.raw SECONDS [HZ [SNAP]]\n");
 	return 2;
 }

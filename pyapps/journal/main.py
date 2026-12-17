@@ -25,6 +25,12 @@ starts a new bubble; "stop recording" stops it), the glyph at the foot, and "Rec
 in tens of seconds). After Stop it is saved, the sheet closes and a toast confirms, with Wi-Fi or without (on Wi-Fi its
 words and agent brief follow automatically). A voice entry plays with the audio players' controls.
 
+Off the record: "off the record" said while it records (the recorder hears it: App.record's offrecord) and from those
+words on nothing is kept, in the recording or in the words, while it goes on listening; "on the record" said alone,
+a pause or the On the record button brings it back. Where it happened the words have a black bar with the times
+(GAP_LINE), as a redacted page has; the gaps are kept beside the recording (NAME.gaps.json: where in the recording,
+from when to when), so words fetched again from the recording get their bars back (weave_gaps).
+
 Journal is an inbox to the Agent: a written entry with words has Share with Agent at its foot (a new Agent chat or voice
 call seeded with its words), and a voice memo with a brief has Chat › to continue from the transcript and synopsis.
 
@@ -66,8 +72,9 @@ def audio_path(name): return os.path.join(journal_dir(), "audio", name)
 # NAME.words.json holding its sentences with per-word timestamps (slate.Spoken) for tap-to-seek and follow-along.
 def copy_name(name, kind): return name[:-4] + "." + kind + ".wav"
 def words_path(name): return audio_path(name[:-4] + ".words.json")
+def gaps_path(name): return audio_path(name[:-4] + ".gaps.json")
 def brief_path(name): return brief.path_of(audio_path(name))   # (its brief by the agent: brief.py)
-def memo_files(name): return [audio_path(name), audio_path(copy_name(name, "kindle")), words_path(name), brief_path(name)]
+def memo_files(name): return [audio_path(name), audio_path(copy_name(name, "kindle")), words_path(name), gaps_path(name), brief_path(name)]
 
 
 def play_path(name):   # the RNNoise-cleaned copy when present, else the original WAV (older memos stored only one file)
@@ -86,6 +93,79 @@ def save_words(name, sents):
     p = words_path(name)
     with open(p + ".tmp", "w") as f: json.dump(sents, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(p + ".tmp", p)
+
+
+# ---- off the record: a memo's gaps, [{"at": ms into the recording, "from": "HH:MM", "to": "HH:MM" or ""}] ----------------
+def load_gaps(name):
+    try:
+        with open(gaps_path(name)) as f: d = json.load(f)
+        return [g for g in d if isinstance(g, dict) and isinstance(g.get("at"), int)] if isinstance(d, list) else []
+    except (OSError, ValueError): return []
+
+
+def save_gaps(name, gaps):
+    p = gaps_path(name)
+    with open(p + ".tmp", "w") as f: json.dump(gaps, f, separators=(",", ":"))
+    os.replace(p + ".tmp", p)
+
+
+def gap_label(g):   # "2:14–2:21 PM", "11:58 AM–12:03 PM", "2:14 PM" (within the minute, or never ended)
+    a, b = time_label(g.get("from") or ""), time_label(g.get("to") or "")
+    if not b or a == b: return a
+    return (a[:-3] if a[-2:] == b[-2:] else a) + "–" + b
+
+
+GAP_END = "■■"   # what a gap's line begins and ends with (a glyph the text font has)
+
+
+def gap_line(g):
+    """A gap as a line of the memo's text, whoever reads it (the list, the agent's brief, a chat seeded with it):
+    "■■ OFF THE RECORD · 2:14–2:21 PM ■■". Where the memo's words are drawn it becomes a black bar (draw_gaps)."""
+    return "%s OFF THE RECORD · %s %s" % (GAP_END, gap_label(g), GAP_END)
+
+
+def draw_gaps(d, a, x, top, w, md, pt, y0=0.0, y1=1e7):
+    """MD's gap lines blacked out where d.rich(x, top, w, md, pt, y0, y1) has just drawn them: each line of one a
+    black bar under its words, the words white on it, as a redacted page has."""
+    if GAP_END not in md: return
+    run = None   # (the gap line being read: {a line's y: [(x, w, h, word)]}, from its first ■■ to its last)
+    for bx, by, bw, bh, _, t in a.rich_words(w, md, pt, 0.0, 1e7):
+        if run is None:
+            if t == GAP_END: run = {by: [(bx, bw, bh, t)]}
+            continue
+        run.setdefault(by, []).append((bx, bw, bh, t))
+        if t != GAP_END: continue
+        for ly, bs in run.items():
+            if not (y0 - 0.5 <= ly < y1 - 0.5): continue
+            x0, x1, lh = bs[0][0], bs[-1][0] + bs[-1][1], max(b[2] for b in bs)
+            d.fill_rect(x + x0 - 8, top + ly - y0, x1 - x0 + 16, lh, BLACK)
+            for wx, _, _, wt in bs:
+                if wt != GAP_END: d.text(SANS, pt, x + wx, top + ly - y0, WHITE, wt)
+        run = None
+
+
+def weave_gaps(name, text, sents):
+    """Memo NAME's words TEXT, transcribed from its recording (SENTS: with their times, or None), with its gaps off the
+    record marked where they are in it: the recording is cut there, so its transcript runs on as if nothing happened."""
+    gaps = load_gaps(name)
+    if not gaps: return text
+    words = [(w[0], w[1]) for se in (sents or []) for w in se.get("words") or []]
+    if not words: return "\n---\n".join(([text] if text else []) + [gap_line(g) for g in gaps])   # (no times: at its end)
+    parts, cur, k = [], [], 0
+    for w, at in words:
+        while k < len(gaps) and at >= gaps[k]["at"] - 60:
+            if cur: parts.append(" ".join(cur)); cur = []
+            parts.append(gap_line(gaps[k])); k += 1
+        cur.append(w)
+    if cur: parts.append(" ".join(cur))
+    return "\n---\n".join(parts + [gap_line(g) for g in gaps[k:]])
+
+
+def voice_rows(vo):
+    """The recording's finished pieces in the order they were said: ("seg", its stream segment) and ("gap", a gap off
+    the record). Both have their place in the recording; a gap is before the words that begin where it was cut."""
+    rows = [((seg[0], 1), "seg", seg) for seg in vo.get("stream_segs") or []] + [((g["at"], 0), "gap", g) for g in vo.get("gaps") or []]
+    return [(kind, x) for _, kind, x in sorted(rows, key=lambda r: r[0])]
 
 
 class Entry:
@@ -892,6 +972,7 @@ class VoiceEntryScreen(Screen):
         d.fill_rect(*self.box, WHITE)
         d.bubble(x, y, w, h, 20)
         d.rich(x + 24, y + 14, bw, md, BOX_PT, y0, y1)
+        draw_gaps(d, a, x + 24, y + 14, bw, md, BOX_PT, y0, y1)
         if m and ul: underline(d, m, self.cur, x + 24, y + 14, y0, y1)
         if more or m: d.text_box(SEMI, 8, x + 24, y + h - 38, bw, 30, slate.RIGHT, DARK, "Read along  ›" if m else "Read it all  ›")
         d.hot(HOT_WORDS, x, y, w, h, 20)
@@ -1187,6 +1268,7 @@ class WordsScreen(kit.ListScreen):
 
     def draw_row(self, d, it, y, h):
         d.rich(MARGIN, y, DW - 2 * MARGIN, self.words(), self.PT, it[0], it[1])
+        draw_gaps(d, self.app, MARGIN, y, DW - 2 * MARGIN, self.words(), self.PT, it[0], it[1])
         m = self.timed()
         if not m: return
         d.hot_plain(self.HOT_TEXT0 + self.drawing, 0, y, DW, h)   # (a word tapped: found by where the finger was)
@@ -1230,12 +1312,16 @@ class WordsScreen(kit.ListScreen):
 
 # ---- full-screen Voice Notebook (replaces modal VoiceScreen; uses shared kit.VoiceDock) ------------------------------
 HOT_REC, HOT_CANCEL, HOT_STOP = 1, 2, 3
+HOT_ONREC = 197   # "On the record": the way back by a tap
 HOT_PLAY_BG, HOT_PLAY_STOP = 198, 199   # tap whitespace or ■ stop pill to stop live SCO replay
 HOT_BUB0 = 200   # tappable live transcript bubbles while paused (tap a word/sentence to play back over SCO)
 # Live transcript words appear in full-width dotted speech bubbles (matching agent chat), newest at the foot above the
 # dock: each completed capture segment is its own finished bubble, and live speech starts in a fresh bubble.
 LONG_PAUSE = 3000
 BUB_PT, BUB_PX, BUB_PY, BUB_TAIL, BUB_GAP = 10.5, 18.0, 12.0, 16.0, 16.0
+# A gap off the record among the bubbles: a black bar the page's width, its times in white, as on a redacted page.
+# While it is still on, the bar says since when, and under it what brings the recording back and the button that does.
+GAP_H, GAP_BTN_W, GAP_BTN_H = 48.0, 280.0, 64.0
 
 
 def _synth_sents(txt, start_ms, end_ms):
@@ -1318,6 +1404,8 @@ class NotebookScreen(Screen):
         Row 2: State A `[ Push to talk ] [ Send to Assistant / Currently offline ]`,
                State B full-width 52-col framed living `d.vglyph`,
                State C `[ 41-col framed d.vglyph ] [ Done ]`
+    - Off the record ("off the record" said): a black bar among the bubbles with since when, the dock's status
+      "Off the record", and under the bar `[ On the record ]`; said alone, "on the record" does the same.
     - Headset press enters in State C (`Continuous: On`); 2nd headset press pauses to State A without closing.
     - Manual `+` voice entry restores the remembered Continuous/PTT preference (`voice-dock.conf`)."""
     name, ticks, moves = "journal_voice", True, True
@@ -1385,6 +1473,11 @@ class NotebookScreen(Screen):
             self.play_bub = 0
             self.play_sent = 1
             self.play_sec_shown = 2
+        elif mode == "offrecord":
+            self.dock.continuous = True
+            self.dock.holding = False
+            self.preview_partial = ""
+            self.preview_bubs = [self.preview_bubs[0], {"gap": "2:14–2:21 PM"}, self.preview_bubs[1], {"gap": "since 2:26 PM", "open": True}]
         elif mode == "held":
             self.dock.continuous = False
             self.dock.holding = True
@@ -1525,6 +1618,7 @@ class NotebookScreen(Screen):
     def _current_timed_bubbles(self):
         if self.app.preview or self.preview_state:
             bubs = [
+                dict(b, text="", sents=[]) if isinstance(b, dict) else
                 {"text": b, "start": i * 4000, "end": (i + 1) * 4000, "sents": _synth_sents(b, i * 4000, (i + 1) * 4000)}
                 for i, b in enumerate(self.preview_bubs)
             ]
@@ -1631,7 +1725,7 @@ class NotebookScreen(Screen):
             return
         a.live_step()
         vo = a.rec_voice
-        active = bool(vo and vo["state"] == "rec")
+        active = bool(vo and vo["state"] == "rec" and not vo.get("off"))   # (off the record: the recording's length stands still)
         self.dock.tick_timer(active=active)
 
     def draw(self, d):
@@ -1678,8 +1772,11 @@ class NotebookScreen(Screen):
                 rows[-1]["tail"] = "…"
             else:
                 rows.append({"text": "", "tail": "…", "sents": []})
-        elif vo and vo.get("no_words"):
+        elif vo and vo.get("no_words") and not vo.get("off"):
             rows.append({"text": "(no words heard)", "tail": "", "sents": [], "placeholder": True})
+        if vo and vo.get("off"):   # (off the record now: the bar that is still open, under everything said so far)
+            rows.append({"text": "", "sents": [], "gap": "since " + time_label(vo["off"]["from"]), "open": True})
+        off_now = any(r.get("open") for r in rows)
 
         self.bub_rects = []
         self.all_bubs = []
@@ -1702,6 +1799,10 @@ class NotebookScreen(Screen):
             for binfo in rows:
                 btail = binfo.get("tail", "")
                 bsents = binfo.get("sents") or []
+                if binfo.get("gap"):
+                    layouts.append(None)
+                    heights.append(GAP_H + (12.0 + GAP_BTN_H if binfo.get("open") else 0.0) + BUB_GAP)
+                    continue
                 if not btail and bsents:
                     wlines = _bubble_word_lines(a, bsents, tw)
                     layouts.append(wlines)
@@ -1730,6 +1831,19 @@ class NotebookScreen(Screen):
                     bh = h - BUB_GAP - BUB_TAIL
                     if wlines:
                         self.all_bubs.append((bi, cy_top, bh, binfo, wlines))
+                    if binfo.get("gap"):
+                        if ly + h > y - 4 and ly < self.tx_bot:
+                            d.fill_rect(MARGIN, ly, w, GAP_H, BLACK)
+                            d.text_box(BOLD, 9.0, MARGIN + 16, ly, w - 32, GAP_H, CENTRE, WHITE, "OFF THE RECORD  ·  " + binfo["gap"])
+                            if binfo.get("open"):
+                                gy = ly + GAP_H + 12.0
+                                d.text_wrap(SANS, 8.5, MARGIN + 4, gy + 6, w - GAP_BTN_W - 28, 2, 0, LEFT, DARK,
+                                            "Listening, keeping nothing. Say “on the record” by itself, or tap.")
+                                if gy >= y and gy + GAP_BTN_H <= self.tx_bot:
+                                    d.small_button(HOT_ONREC, DW - MARGIN - GAP_BTN_W, gy, GAP_BTN_W, GAP_BTN_H, "On the record")
+                        ly += h
+                        cy_top += h
+                        continue
                     if ly + h > y - 4 and ly < self.tx_bot:
                         d.bubble(MARGIN, ly, w, bh, 20)
                         if wlines:
@@ -1776,6 +1890,8 @@ class NotebookScreen(Screen):
             status = "Discarding…" if (vo and vo.get("after_save") == "discard") else "Saving…"
         elif self.play_ms >= 0:
             status = ""   # drawn as a crisp tappable ■ M:SS stop pill on Row 1 right below
+        elif off_now:
+            status = "Off the record"
         elif self.dock.holding or self.dock.continuous:
             status = "Recording" if online else "Recording (offline)"
         else:
@@ -1865,6 +1981,11 @@ class NotebookScreen(Screen):
 
         if e.hot in (HOT_PLAY_STOP, HOT_PLAY_BG):
             self.stop_live_play(redraw=True)
+            return
+
+        if e.hot == HOT_ONREC:
+            a.logm("journal: On the record tapped")
+            a.record_on_the_record()   # (the recorder answers "on": voice_on closes the gap)
             return
 
         if e.hot >= HOT_BUB0 and e.hot < HOT_BUB0 + 120:
@@ -1984,6 +2105,8 @@ class JournalApp(kit.App):
             "user_captured": not bool(paused),
             "no_words": False,
             "secs": 0.0,
+            "off": None,   # off the record now: {"from": "HH:MM", "at": ms into the recording once it is cut, else None}
+            "gaps": [],    # … and the stretches that are over (load_gaps)
         }
         self.live = {"name": name, "e": e, "cut": 0, "pieces": [], "ok": bool(auto_transcribe()), "fin": False, "t": 0.0}
         self.logm("journal: a voice memo: opening the microphone")
@@ -1996,6 +2119,7 @@ class JournalApp(kit.App):
             copy=audio_path(copy_name(name, "kindle")),
             stream=True,
             paused=bool(paused),
+            offrecord=True,
         )
 
     def voice_pause(self):
@@ -2053,9 +2177,12 @@ class JournalApp(kit.App):
     def notebook_bubbles_timed(self):
         """Live bubbles with sentence/word timestamps for paused tap-to-play and sentence underlining in NotebookScreen."""
         vo = self.rec_voice
-        if vo and (vo.get("stream_segs") or vo.get("partial") or vo.get("partial_locked") or vo.get("partial_tail")):
+        if vo and (vo.get("stream_segs") or vo.get("gaps") or vo.get("partial") or vo.get("partial_locked") or vo.get("partial_tail")):
             bubs = []
-            for seg in vo.get("stream_segs", []):
+            for kind, seg in voice_rows(vo):
+                if kind == "gap":
+                    bubs.append({"text": "", "start": seg["at"], "end": seg["at"], "sents": [], "gap": gap_label(seg)})
+                    continue
                 start_ms, end_ms, txt = seg[0], seg[1], seg[2]
                 sents = seg[4] if len(seg) > 4 and seg[4] else _synth_sents(txt, start_ms, end_ms)
                 if not txt:
@@ -2149,6 +2276,33 @@ class JournalApp(kit.App):
         elif what == "stream_on":
             vo["stream_on"] = True
             return
+        elif what == "off":   # ("off the record" was said: nothing is kept from those words on; it still listens)
+            vo["off"] = {"from": time.strftime("%H:%M"), "at": None}
+            self.logm("journal: off the record")
+            if isinstance(top, NotebookScreen):
+                top.follow = True
+                top.dock.timer_pause()
+        elif what == "cut":   # (the recording now ends where those words began: V ms; the words before them have come)
+            try: at = int(v)
+            except (ValueError, TypeError): return
+            vo["partial"] = vo["partial_locked"] = vo["partial_tail"] = ""
+            vo["secs"] = at / 1000.0
+            if vo.get("off"):
+                vo["off"]["at"] = at
+                save_gaps(vo["name"], vo["gaps"] + [{"at": at, "from": vo["off"]["from"], "to": ""}])
+            if isinstance(top, NotebookScreen):
+                top.dock.timer_set(vo["secs"])
+        elif what == "on":   # (back on the record: said, a pause, or the button)
+            g = vo.get("off")
+            vo["off"] = None
+            if g:
+                vo["gaps"].append({"at": g["at"] if g["at"] is not None else int(vo.get("secs", 0) * 1000), "from": g["from"], "to": time.strftime("%H:%M")})
+                save_gaps(vo["name"], vo["gaps"])
+                vo["stream_break"] = True
+                self.logm("journal: on the record (%s)" % gap_label(vo["gaps"][-1]))
+            if isinstance(top, NotebookScreen):
+                top.follow = True
+                if vo["state"] == "rec": top.dock.timer_start()
         elif what == "stream_miss":
             vo["stream_miss"] = True
             vo["stream_words_ok"] = False
@@ -2257,7 +2411,12 @@ class JournalApp(kit.App):
                 and bool(vo.get("stream_words_ok"))
                 and bool(stream_sents)
             )
-            stream_parts = [seg[2] for seg in stream_segs if seg[2]]
+            if vo.get("off"):   # (it ended off the record with no word from the recorder: the gap runs to the end)
+                g = vo["off"]
+                vo["gaps"].append({"at": g["at"] if g["at"] is not None else int(secs * 1000), "from": g["from"], "to": time.strftime("%H:%M")})
+                vo["off"] = None
+            if vo["gaps"] and after != "discard": save_gaps(e.audio, vo["gaps"])
+            stream_parts = [gap_line(x) if kind == "gap" else x[2] for kind, x in voice_rows(vo) if kind == "gap" or x[2]]
             if stream_tail:
                 stream_parts.append(stream_tail)
             stream_text = "\n---\n".join(stream_parts).strip()
@@ -2437,6 +2596,7 @@ class JournalApp(kit.App):
             if self.visible: self.redraw(RD_FAST)
             return
         self.logm("journal: the words of %s: %d characters" % (name, len(text)))
+        text = weave_gaps(name, text, sents)
         for e in load():
             if e.audio == name:
                 e.text, e.heard = with_words(e, text), True
@@ -2619,7 +2779,7 @@ def goto_quick(a, image=""):   # a quick note (the control center's Dream catche
     else: a.logm("journal: a quick note: an entry is open already")
 
 
-def goto_voice(a, mode=""):   # (`shot journal+voice[:paused|held|continuous]`: full-screen voice notebook)
+def goto_voice(a, mode=""):   # (`shot journal+voice[:paused|held|continuous|offrecord]`: full-screen voice notebook)
     a.push(NotebookScreen, None, None, mode)
 
 
@@ -2647,8 +2807,8 @@ def goto_record(a):
         a.push(NotebookScreen, None, True)
 
 
-def goto_words(a, mode=""):   # (`shot journal+words[:segments]`: the newest voice memo's words, whole)
-    if mode == "segments":
+def goto_words(a, mode=""):   # (`shot journal+words[:segments|offrecord]`: the newest voice memo's words, whole)
+    if mode in ("segments", "offrecord"):
         d, t = now_stamp()
         e = Entry()
         e.num, e.date, e.time, e.audio, e.secs, e.heard = 296, d, t, "V-preview-segments.wav", 42.0, True
@@ -2657,6 +2817,9 @@ def goto_words(a, mode=""):   # (`shot journal+words[:segments]`: the newest voi
             "Second push-to-talk segment: tapping a word replays just that bubble and underlines the spoken sentence.\n---\n"
             "Third thought before heading home: separate segments with a clean rule in the full-screen transcript view."
         )
+        if mode == "offrecord":   # (a memo with a gap off the record: the bar among its words)
+            parts = e.text.split("\n---\n")
+            e.text = "\n---\n".join([parts[0], gap_line({"at": 9000, "from": "14:14", "to": "14:21"}), parts[2]])
         a.push(WordsScreen, e)
         return
     v = [e for e in a.J if e.audio]

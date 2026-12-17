@@ -181,6 +181,39 @@ None of these is in the shim: it wraps `btsnd_hcic_accept_conn` and `btsnd_hcic_
 `BTM_SetPowerMode` and `BTM_ReadPowerMode` are in `libbluetooth.so`; BTM calls belong on the stack's thread, which
 `bta_dmexecutecallback(fn, arg)` reaches.
 
+### Off the record
+
+`cyberslate-mic record` with `MIC_STREAM` and `MIC_OFFRECORD` (`App.record(stream=True, offrecord=True)`; Journal's
+voice memos) acts on what its live transcript says (`src/audio/record_words.c`, `off_sync` in `cyberslate_mic.c`).
+
+- "Off the record", anywhere in a sentence, in any partial (about a second after it is said): from then on the
+  microphone's sound is levelled and streamed but written to neither WAV, and no `partial` or `final` is told. The
+  utterance it was said in is committed without the sound still waiting to be sent; its final is told cut before the
+  phrase, without word times (`stream_miss`: the app asks the memo for them after Stop), and both WAVs are cut back to
+  where the phrase began by that final's token times (3 s before it was heard when there are none: a final that
+  didn't come, a pause or the button within that second). RNNoise is started again at the cut, so nothing it held
+  comes out into what is written next. Lines: `off`, the final, `cut MS` (the memo's length now).
+- Off the record, an utterance is let go (`cancel`) at each pause the transcriber reports (a partial with an empty
+  `tail`), so its words don't pile up there; a link that fails lets it go too and the next sound begins another.
+  Nothing of it is logged or kept on the Kindle. The sound does go to the Studio's transcriber, which is how the way
+  back is heard; the broker's `stt_stream.py` keeps it in memory for the utterance and logs sizes only.
+- "On the record" comes back only as a whole sentence after which the speaker paused (the last sentence of a partial
+  with an empty `tail`, or of one that is still the last 2.5 s later: the Studio leaves a word it revised at the pause
+  in `tail`), so "I'd go on the record as saying" doesn't start the recording under what is said next. It may be led
+  in: "okay, we're back on the record". `pause` and `onrecord` on stdin end it too. Line: `on`. The memo goes on
+  from the cut: its times stay positions in the WAV, and the app keeps how long the gap was (Journal:
+  `NAME.gaps.json`, and a black bar in the words).
+- "Can you hear me", "are you still there", "are you recording" and the like, as a whole sentence followed by a
+  pause, are answered in the headset over the call audio: `spoken/recording.wav`, or `spoken/off-the-record.wav`
+  when off the record (`MIC_SAY_REC`, `MIC_SAY_OFF`; made by `tools/voice-clips.py`), a double note when there is
+  no clip. The answer comes back through the headset's microphone into a memo that is on the record.
+- The cues over the call audio: three falling notes going off, three rising coming back (push-to-talk's are two).
+- With no stream (offline, a server without one) no phrase is heard: "off the record" does nothing and no cue
+  plays, and a stretch that is off stays off until a pause or the button.
+- `python3 -I tests/offrecord-device.py` runs the recorder's `live` mode on the Kindle against a stand-in transcriber
+  on loopback (no headset): what is told, where the cut lands, and that none of the off-the-record sound is in the
+  memo. `tests/record-words-test.py` has the phrases; `tests/journal-offrecord-test.py` Journal's side.
+
 ### A sleeping link
 
 - The stack asks for sniff 7 s after the last traffic (HCI Sniff Mode max 800 / min 400 slots, attempt 4, timeout 1;

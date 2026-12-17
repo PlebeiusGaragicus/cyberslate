@@ -43,6 +43,7 @@ own code, on invented data and a fixed clock: `python3 -I tools/guide.py APP` ru
 | Music | Your own songs through the headphones: every song by artist, Shuffle, Now Playing | no page yet |
 | Illustrated | In Storytime: a book's most picturable passages, drawn as a booklet | no page yet |
 | Voice memos | Thoughts spoken into your Bluetooth headphones, started from their voice button anywhere; kept in Journal, played back and written out by ABVStudio | [Journal](journal.md#voice-memos) |
+| Off the record | Say "off the record" while a voice memo records: from those words on nothing is kept, in the recording or its words, though it still listens; "on the record" said by itself, a pause or the button brings it back. A black bar with the times marks the gap. "Can you hear me?" is answered in the headphones | [Journal](journal.md#voice-memos) |
 | Memo briefs | The agent's brief of each voice memo (summary, drafts, a quick search) on your own ABVStudio model, made by itself when Wi-Fi comes up or the Kindle is plugged in; Continue with Agent | [Journal](journal.md#a-voice-memo-opened) |
 
 ## Reading and study

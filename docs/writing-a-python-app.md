@@ -267,7 +267,9 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
     and it goes to the disk every 2 s, so a power cut or a crash leaves all but the last 2 s (a 16-bit WAV's length
     from its size: Journal's `mend`). The app closing stops it and keeps what was said. Every player on the slate lets
     go of the audio first, and no music starts in the headset while it records. One recording at a time on the whole
-    slate (the keyboard's dictation key is one too).
+    slate (the keyboard's dictation key is one too). With `stream=True` its words come live (`"partial"`, `"final"`);
+    with `offrecord=True` as well the recorder obeys "off the record" and "on the record" by itself (`"off"`, `"cut"`,
+    `"on"`: the docstring; Journal's voice memos are the example, `docs/audio-io.md` says how it is done).
   - `app.play(path, on, at=0, rate=1.0, keep=False)` plays a WAV, MP3 or M4A of the app's through the headphones from
     `at` ms: `on("pos", ms)` once a second, `"len"` (the file's length in ms), `"button"` (a headphone button: 0 Play,
     1 Pause, 2 Stop, 3 Next, 4 Previous), `"end"` (0: over; 1: something else took the audio: don't go on), `"err"`

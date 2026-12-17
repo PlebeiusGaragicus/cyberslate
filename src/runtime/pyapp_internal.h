@@ -187,6 +187,7 @@ void pa_snd_record_stop(PyApp *a);
 void pa_snd_record_abort(PyApp *a);
 void pa_snd_record_pause(PyApp *a);
 void pa_snd_record_resume(PyApp *a);
+void pa_snd_record_onrecord(PyApp *a);
 void pa_snd_record_play(PyApp *a, const char *l, const jtok *t);
 void pa_snd_record_play_stop(PyApp *a);
 void pa_snd_play_stop(PyApp *a);

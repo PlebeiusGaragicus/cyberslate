@@ -76,7 +76,7 @@ int pyapp_sound_busy(void);
 const char *pyapp_mic_owner(void);    /* app id owning the active/early mic recording, or NULL */
 void pyapp_record_stop_active(void);  /* cleanly stop whichever Python app currently owns the mic */
 int pyapp_play_hears_buttons(void);   /* an app's player (app.play) runs: the headphones' buttons are its */
-int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy, int stream);
+int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy, int stream, int offrecord);
 int pyapp_record_early_on(void);
 void pyapp_sound_quiet(void);
 int pyapp_capture_active(void);       /* front Python screen is actively capturing voice (PTT held or Continuous) */

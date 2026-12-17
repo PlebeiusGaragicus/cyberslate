@@ -85,14 +85,37 @@ static void mic_err(PyApp *a, const char *why) {
 #define EARLY_NAME ".early.wav"
 #define EARLY_COPY ".early-copy.wav"
 static struct {
-	int on, rec, clean, wave, copy, stream, stream_on, stream_miss;
+	int on, rec, clean, wave, copy, stream, offrecord, stream_on, stream_miss;
 	long max;
 	double t0;
 	char app[40];
 	char partial[1024];
 	char finals[4][1024];
 	int nfinals;
+	char marks[6][24];   /* off the record's lines, in order: "off", "cut MS", "on" */
+	int nmarks;
 } early;
+/* What goes with a recorder that acts on "off the record" (App.record's offrecord): the wish, and the clips it says
+ * in the headset when asked whether it hears (device/spoken/). ENV gets up to 6 more entries; P1, P2: room for the paths. */
+static int mic_offrecord_env(const char **env, int ne, char *p1, char *p2, size_t pn) {
+	snprintf(p1, pn, "%s/spoken/recording.wav", cs_dir);
+	snprintf(p2, pn, "%s/spoken/off-the-record.wav", cs_dir);
+	env[ne++] = "MIC_OFFRECORD", env[ne++] = "1";
+	env[ne++] = "MIC_SAY_REC", env[ne++] = p1;
+	env[ne++] = "MIC_SAY_OFF", env[ne++] = p2;
+	return ne;
+}
+static void mic_mark(PyApp *a, const char *l) {   /* `off`, `cut MS`, `on` told to the app */
+	if (!strncmp(l, "cut ", 4)) {
+		char v[32];
+		snprintf(v, sizeof(v), "%ld", atol(l + 4));
+		snd_say(a, "record", "cut", v, 0);
+	} else {
+		pa_log(a, "record: %s the record", l);
+		snd_say(a, "record", l, "1", 0);
+	}
+}
+static int mic_mark_is(const char *l) { return !strcmp(l, "off") || !strcmp(l, "on") || !strncmp(l, "cut ", 4); }
 static void early_path_of(char *p, size_t n, const char *name) {
 	char dd[700];
 	pa_data(early.app, dd, sizeof(dd));
@@ -120,6 +143,7 @@ static void mic_line(char *l) {
 		else if (!strcmp(l, "stream_miss")) early.stream_miss = 1;
 		else if (!strncmp(l, "partial ", 8)) snprintf(early.partial, sizeof(early.partial), "%s", l + 8);
 		else if (!strncmp(l, "final ", 6) && early.nfinals < 4) snprintf(early.finals[early.nfinals++], sizeof(early.finals[0]), "%s", l + 6);
+		else if (mic_mark_is(l) && early.nmarks < 6) snprintf(early.marks[early.nmarks++], sizeof(early.marks[0]), "%s", l);
 		else if (!strncmp(l, "err ", 4) || !strncmp(l, "done ", 5)) pa_early_clear(l, 0);
 		return;
 	}
@@ -151,6 +175,7 @@ static void mic_line(char *l) {
 		if (pa_vg_app == a) vglyph_reset(&pa_vg, 400);
 		snd_say(a, "record", "resumed", "1", 0);
 	} else if (!strncmp(l, "partial ", 8)) snd_say(a, "record", "partial", l + 8, 1);
+	else if (mic_mark_is(l)) mic_mark(a, l);
 	else if (!strncmp(l, "final_words ", 12)) snd_say(a, "record", "final_words", l + 12, 1);
 	else if (!strncmp(l, "final ", 6)) snd_say(a, "record", "final", l + 6, 1);
 	else if (!strcmp(l, "stream_on")) snd_say(a, "record", "stream_on", "1", 0);
@@ -346,8 +371,8 @@ static int snd_path_of(PyApp *a, const char *l, const jtok *t, const char *key, 
 	return ok;
 }
 static int snd_path(PyApp *a, const char *l, const jtok *t, char *p, size_t n, int must_exist) { return snd_path_of(a, l, t, "path", p, n, must_exist); }
-void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy, int stream) {   /* (cyberslate.h) 1: the recorder runs, for APP to take over */
-	char dd[700], p[760], maxs[24], at[16], at2[16] = "";
+void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy, int stream, int offrecord) {   /* (cyberslate.h) 1: the recorder runs, for APP to take over */
+	char dd[700], p[760], maxs[24], at[16], at2[16] = "", say1[760], say2[760];
 	if (!voice_mic_cmd || !headset_stack() || !headset_calls() || !pyapp_screen(app)) return 0;
 	if (mic_app || early.on || helper_running(&pa_snd_mic) || dictate_state() > 0 || call_busy()) return 0;
 	snprintf(early.app, sizeof(early.app), "%s", app);
@@ -369,11 +394,12 @@ void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int c
 	audio_quiet(app);
 	snprintf(maxs, sizeof(maxs), "%ld", max_s > 0 ? max_s : 3600L);
 	snprintf(at, sizeof(at), "@%d", fd);
-	const char *env[7];
+	const char *env[13];
 	int ne = 0;
 	if (!clean) env[ne++] = "MIC_NO_CLEAN", env[ne++] = "1";
 	if (wave) env[ne++] = "MIC_WAVE", env[ne++] = "1";
 	if (stream) env[ne++] = "MIC_STREAM", env[ne++] = "1";
+	if (stream && offrecord) ne = mic_offrecord_env(env, ne, say1, say2, sizeof(say1));
 	env[ne] = NULL;
 	char *const av[] = {(char *)voice_mic_cmd, "record", at, maxs, copy ? at2 : NULL, NULL};
 	fcntl(fd, F_SETFD, 0);
@@ -382,8 +408,8 @@ void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int c
 	close(fd);
 	if (fd2 >= 0) close(fd2);
 	early.on = 1, early.rec = 0, early.clean = clean != 0, early.wave = wave != 0, early.copy = copy != 0,
-	early.stream = stream != 0, early.stream_on = 0, early.stream_miss = 0, early.max = atol(maxs),
-	early.t0 = now_ms(), early.partial[0] = 0, early.nfinals = 0;
+	early.stream = stream != 0, early.offrecord = stream && offrecord, early.stream_on = 0, early.stream_miss = 0, early.max = atol(maxs),
+	early.t0 = now_ms(), early.partial[0] = 0, early.nfinals = 0, early.nmarks = 0;
 	if (!ok) { pa_early_clear("the recorder didn't start", 1); return 0; }
 	helper_watch(&pa_snd_mic, mic_poll);
 	logm("pyapp %s: record: started at the press (%s s at most), for the app to take over", app, maxs);
@@ -392,11 +418,11 @@ void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int c
 int pyapp_record_early_on(void) { return early.on; }   /* (cyberslate.h) one runs that no app has taken yet */
 /* the app's request meets the recorder the press started: 1 taken over (A has the recording, at P), 0 there was none
  * for it (one that was for another wish is stopped first) */
-static int early_take(PyApp *a, const char *p, const char *p2, long max_s, int clean, int wave, int stream, int paused) {
+static int early_take(PyApp *a, const char *p, const char *p2, long max_s, int clean, int wave, int stream, int offrecord, int paused) {
 	char dd[700], ep[760], n1[64], n2[256];
 	if (!early.on) return 0;
 	if (paused || strcmp(a->id, early.app) || max_s != early.max || clean != early.clean || wave != early.wave ||
-	    stream != early.stream || (p2 != NULL) != early.copy || !helper_running(&pa_snd_mic)) {
+	    stream != early.stream || offrecord != early.offrecord || (p2 != NULL) != early.copy || !helper_running(&pa_snd_mic)) {
 		pa_early_clear(strcmp(a->id, early.app) ? "another app asks" : "the app asks for another kind of recording", 1);
 		return 0;
 	}
@@ -425,14 +451,16 @@ static int early_take(PyApp *a, const char *p, const char *p2, long max_s, int c
 	if (early.stream_miss) snd_say(a, "record", "stream_miss", "1", 0);
 	for (int i = 0; i < early.nfinals; i++) snd_say(a, "record", "final", early.finals[i], 1);
 	if (early.partial[0]) snd_say(a, "record", "partial", early.partial, 1);
-	early.nfinals = 0, early.partial[0] = 0, early.stream_on = 0, early.stream_miss = 0;
+	for (int i = 0; i < early.nmarks; i++) mic_mark(a, early.marks[i]);
+	early.nfinals = 0, early.nmarks = 0, early.partial[0] = 0, early.stream_on = 0, early.stream_miss = 0;
 	return 1;
 }
-void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700] = "", dd[700], maxs[24], at[16], at2[16] = "";
+void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700] = "", dd[700], maxs[24], at[16], at2[16] = "", say1[760], say2[760];
 	int mx = json_get(l, t, 0, "max"), cl = json_get(l, t, 0, "clean"), wv = json_get(l, t, 0, "wave"), cp = json_get(l, t, 0, "copy"),
-	    sl = json_get(l, t, 0, "slot"), st = json_get(l, t, 0, "stream"), ps = json_get(l, t, 0, "paused");
+	    sl = json_get(l, t, 0, "slot"), st = json_get(l, t, 0, "stream"), ps = json_get(l, t, 0, "paused"), of = json_get(l, t, 0, "offrecord");
 	int slot = sl >= 0 ? (int)json_int(l, t, sl) : 0;
 	int stream = st >= 0 && json_int(l, t, st);
+	int offrecord = stream && of >= 0 && json_int(l, t, of);
 	int paused = ps >= 0 && json_int(l, t, ps);
 	if (slot < 0 || slot > 2) slot = 0;
 	if (!voice_mic_cmd) { mic_err(a, "no recorder on this Kindle"); return; }
@@ -440,7 +468,7 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	if (early.on) {   /* (the press started one: this request takes it over, or it is stopped and this goes on as ever) */
 		if (slot == 0 && snd_path(a, l, t, p, sizeof(p), 0) &&
 		    early_take(a, p, p2[0] ? p2 : NULL, mx >= 0 && json_int(l, t, mx) > 0 ? (long)json_int(l, t, mx) : 3600L,
-			       !(cl >= 0 && !json_int(l, t, cl)), wv >= 0 && json_int(l, t, wv), stream, paused))
+			       !(cl >= 0 && !json_int(l, t, cl)), wv >= 0 && json_int(l, t, wv), stream, offrecord, paused))
 			return;
 		if (early.on) pa_early_clear(slot ? "an explicit headset slot was requested" : "the app's path isn't its own", 1);
 	}
@@ -465,11 +493,12 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	snprintf(mic_dest2, sizeof(mic_dest2), "%s", p2);
 	snprintf(maxs, sizeof(maxs), "%ld", mx >= 0 && json_int(l, t, mx) > 0 ? (long)json_int(l, t, mx) : 3600L);
 	snprintf(at, sizeof(at), "@%d", fd);
-	const char *env[11];
+	const char *env[17];
 	int ne = 0;
 	if (cl >= 0 && !json_int(l, t, cl)) env[ne++] = "MIC_NO_CLEAN", env[ne++] = "1";
 	if (wv >= 0 && json_int(l, t, wv)) env[ne++] = "MIC_WAVE", env[ne++] = "1";
 	if (stream) env[ne++] = "MIC_STREAM", env[ne++] = "1";
+	if (offrecord) ne = mic_offrecord_env(env, ne, say1, say2, sizeof(say1));
 	if (paused) env[ne++] = "MIC_PAUSED", env[ne++] = "1";
 	if (slot == 1 || slot == 2) env[ne++] = "SCO_SLOT", env[ne++] = slot == 1 ? "1" : "2";
 	env[ne] = NULL;
@@ -483,7 +512,7 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	helper_watch(&pa_snd_mic, mic_poll);
 	mic_app = a;
 	if (wv >= 0 && json_int(l, t, wv)) vglyph_reset(&pa_vg, paused ? 0 : 400);
-	pa_log(a, "record: started (%s s at most%s%s)", maxs, stream ? ", stream" : "", paused ? ", paused" : "");
+	pa_log(a, "record: started (%s s at most%s%s%s)", maxs, stream ? ", stream" : "", offrecord ? ", off the record by voice" : "", paused ? ", paused" : "");
 }
 static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep, const char *to) {
 	audio_claim(a->id, 0);
@@ -884,6 +913,9 @@ void pa_snd_record_play(PyApp *a, const char *l, const jtok *t) {
 	if (ms < 0) ms = 0;
 	if (end_ms > ms) helper_sendf(&pa_snd_mic, "play %ld %ld", ms, end_ms);
 	else helper_sendf(&pa_snd_mic, "play %ld", ms);
+}
+void pa_snd_record_onrecord(PyApp *a) {   /* (off the record ends, by a tap) */
+	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "onrecord");
 }
 void pa_snd_record_play_stop(PyApp *a) {
 	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "play_stop");

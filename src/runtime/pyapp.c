@@ -1418,6 +1418,7 @@ static void on_line(char *l) {
 	}
 	else if (json_eq(l, t, c, "record_pause")) pa_snd_record_pause(a);
 	else if (json_eq(l, t, c, "record_resume")) pa_snd_record_resume(a);
+	else if (json_eq(l, t, c, "record_onrecord")) pa_snd_record_onrecord(a);
 	else if (json_eq(l, t, c, "record_play")) pa_snd_record_play(a, l, t);
 	else if (json_eq(l, t, c, "record_play_stop")) pa_snd_record_play_stop(a);
 	else if (json_eq(l, t, c, "capturing")) { int k = json_get(l, t, 0, "on"); a->capturing = k >= 0 && json_int(l, t, k) != 0; }

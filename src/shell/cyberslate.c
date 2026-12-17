@@ -302,9 +302,9 @@ void journal_voice_press(void) {   /* (cyberslate.h) the headset's button: open 
 	if (top() == &status_screen) pop();
 	logm("journal: the headset's button: a voice memo");
 	/* start the recorder immediately before Journal finishes launching (pyapp.c), matching journal/main.py's
-	 * NotebookScreen (`self.record(..., clean=True, wave=True, copy=..., stream=True)`).
+	 * NotebookScreen (`self.record(..., clean=True, wave=True, copy=..., stream=True, offrecord=True)`).
 	 * Skip when this press arrived while an active or early recorder is already starting. */
-	if (!(pyapp_sound_busy() & 1) && !pyapp_record_early_on()) pyapp_record_early("journal", 3600, 1, 1, 1, 1);
+	if (!(pyapp_sound_busy() & 1) && !pyapp_record_early_on()) pyapp_record_early("journal", 3600, 1, 1, 1, 1, 1);
 	pyapp_push_at(pyapp_screen("journal"), "record");
 }
 int journal_image_path(char *p, size_t n) {   /* (cyberslate.h) a screenshot for Journal: a PNG in its inbox */
