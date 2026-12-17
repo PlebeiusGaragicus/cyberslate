@@ -245,15 +245,15 @@ Screen agent_history_screen = {
 
 
 /* ---- Agent home screen ---------------------------------------------------------------------------------------------
- * Two-tier home: Row 1 has the private local Assistant card alongside a read-only Files button; Row 2 has one-off
- * Voice chat (1-tap default call) beside New chat › (full settings, books & models); below are the latest HM_ROWS
- * recent one-off chats and a "Recent chats ›" header (which opens History). Leaving a chat with ‹ returns here and
- * files it via ag_archive_chat(); a chat whose turn is still running stays filed and shows "Answering…" with live
- * dots until the turn finishes. ‹ here closes the app. */
+ * Two-tier home: Row 1 has the private local Personal Assistant card alongside a read-only Files › button; Row 2 has
+ * Blank Slate (1-tap fresh clean-slate voice/text chat with zero personal context) beside Options › (books, models,
+ * modes & typed chat); below are the latest HM_ROWS recent chats and a "Recent chats ›" header (History). Leaving a
+ * chat with ‹ returns here and files it via ag_archive_chat(); a chat whose turn is still running stays filed and
+ * shows "Answering…" with live dots until the turn finishes. ‹ here closes the app. */
 #define HM_Y1 (HEADER_H + 22)
-#define HM_H1 146.0
+#define HM_H1 142.0
 #define HM_Y2 (HM_Y1 + HM_H1 + 16)
-#define HM_H2 126.0
+#define HM_H2 132.0
 #define HM_ROWS 5
 #define HM_LIST_Y (DH - 14 - HM_ROWS * H_ROW_H - 62)   /* "Recent chats ›": its HM_ROWS rows end at the screen's foot */
 enum { HOT_HM_NEW = 1, HOT_HM_ALL, HOT_HM_VOICE, HOT_HM_ASSIST, HOT_HM_FILES, HOT_HM_ROW0 = 100 };
@@ -270,6 +270,16 @@ static void icon_folder(double cx, double cy, double s, int g) {   /* simple cri
 	round_rect(x, y - s * 0.14, w * 0.44, s * 0.18, 5, g);
 	line(x + 10, y + h * 0.42, x + w - 10, y + h * 0.42, 2, g);
 }
+static void icon_sliders(double cx, double cy, double s, int g) {   /* three clean horizontal sliders for Options */
+	static const double pos[3] = {0.28, 0.72, 0.42};
+	double w = s * 0.92, x = cx - w / 2, r = s * 0.11;
+	for (int i = 0; i < 3; i++) {
+		double y = cy + (i - 1) * s * 0.28, kx = x + w * pos[i];
+		line(x, y, x + w, y, 2.5, g);
+		disc(kx, y, r, WHITE);
+		ring(kx, y, r, 2.5, g);
+	}
+}
 static void home_sync(void) {   /* a chat left: filed away; the list again */
 	ag_paths();
 	ag_load_book_choice();   /* (its book goes into the sidecar) */
@@ -279,16 +289,6 @@ static void home_sync(void) {   /* a chat left: filed away; the list again */
 		ag_load_book_choice();
 	}
 	scan_past();
-}
-static void hm_card(int id, double x, double y, double w, double h, const char *label, const char *sub, int primary, int kind) {   /* kind: 0 agent, 2 voice */
-	if (primary) round_rect(x, y, w, h, 22, BLACK);
-	else round_rect(x, y, w, h, 22, WHITE), round_frame(x, y, w, h, 22, 3, BLACK);
-	int g = primary ? WHITE : BLACK;
-	if (kind == 2) ag_icon_voice_bars(x + w / 2, y + 32, 44, g);
-	else icon_agent(x + w / 2, y + 32, 52, g);
-	text_box(SEMI, 12, x + 8, y + 54, w - 16, 34, CENTRE, g, label);
-	text_box(SANS, 8.5, x + 8, y + 86, w - 16, 26, CENTRE, primary ? LIGHT : DARK, sub);
-	hot(id, x, y, w, h, 22);
 }
 void ag_icon_voice_bars(double cx, double cy, double s, int g) {   /* (the Voice mode card's five bars, small) */
 	static const double H[5] = {0.3, 0.62, 0.92, 0.62, 0.3};
@@ -307,26 +307,35 @@ static void home_draw(void) {
 	clear_screen(WHITE);
 	header(ag_chat_title(), NULL, 0);
 	double full_w = DW - 2 * MARGIN, gap = 16;
-	/* Row 1: Persistent private Assistant card + read-only Files shortcut */
-	double fw = 138, aw = full_w - fw - gap;
+	/* Row 1: Persistent private Personal Assistant card + read-only Files › button */
+	double fw = 162, aw = full_w - fw - gap;
 	char ast[160];
 	assistant_status(ast, sizeof(ast));
 	round_rect(MARGIN, HM_Y1, aw, HM_H1, 22, BLACK);
-	icon_agent(MARGIN + 64, HM_Y1 + HM_H1 / 2, 72, WHITE);
-	text_box(SEMI, 15, MARGIN + 118, HM_Y1 + 28, aw - 134, 46, LEFT, WHITE, "Assistant");
-	text_box(SANS, 9.0, MARGIN + 118, HM_Y1 + 78, aw - 134, 42, LEFT, LIGHT,
-		 ast[0] ? ast : "Private \xc2\xb7 Local \xc2\xb7 Voice-first");
+	icon_agent(MARGIN + 60, HM_Y1 + HM_H1 / 2, 68, WHITE);
+	text_box(SEMI, 14.5, MARGIN + 112, HM_Y1 + 26, aw - 126, 46, LEFT, WHITE, "Personal Assistant");
+	text_box(SANS, 9.0, MARGIN + 112, HM_Y1 + 76, aw - 126, 42, LEFT, LIGHT,
+		 ast[0] ? ast : "Knows you \xc2\xb7 Local \xc2\xb7 Voice-first");
 	hot(HOT_HM_ASSIST, MARGIN, HM_Y1, aw, HM_H1, 22);
 	double fx = MARGIN + aw + gap;
 	round_rect(fx, HM_Y1, fw, HM_H1, 22, WHITE);
 	round_frame(fx, HM_Y1, fw, HM_H1, 22, 3, BLACK);
-	icon_folder(fx + fw / 2, HM_Y1 + 52, 52, BLACK);
-	text_box(SEMI, 10.5, fx + 6, HM_Y1 + 92, fw - 12, 36, CENTRE, BLACK, "Files \xe2\x80\xba");
+	icon_folder(fx + fw / 2, HM_Y1 + 50, 50, BLACK);
+	text_box(SEMI, 10.5, fx + 8, HM_Y1 + 90, fw - 16, 36, CENTRE, BLACK, "Files \xe2\x80\xba");
 	hot(HOT_HM_FILES, fx, HM_Y1, fw, HM_H1, 22);
-	/* Row 2: One-off Oracle — quick default Voice chat + configured New chat › */
-	double hw = (full_w - gap) / 2;
-	hm_card(HOT_HM_VOICE, MARGIN, HM_Y2, hw, HM_H2, "Voice chat", "Quick call \xc2\xb7 Default", 0, 2);
-	hm_card(HOT_HM_NEW, MARGIN + hw + gap, HM_Y2, hw, HM_H2, "New chat \xe2\x80\xba", "Books, models & settings", 0, 0);
+	/* Row 2: Blank Slate (fresh clean-slate voice/text chat, no personal memory) + Options › (books, models & modes) */
+	round_rect(MARGIN, HM_Y2, aw, HM_H2, 22, WHITE);
+	round_frame(MARGIN, HM_Y2, aw, HM_H2, 22, 3, BLACK);
+	ag_icon_voice_bars(MARGIN + 60, HM_Y2 + HM_H2 / 2, 50, BLACK);
+	text_box(SEMI, 14.5, MARGIN + 112, HM_Y2 + 22, aw - 126, 46, LEFT, BLACK, "Blank Slate");
+	text_box(SANS, 9.0, MARGIN + 112, HM_Y2 + 72, aw - 126, 40, LEFT, DARK,
+		 "Fresh \xc2\xb7 No personal memory");
+	hot(HOT_HM_VOICE, MARGIN, HM_Y2, aw, HM_H2, 22);
+	round_rect(fx, HM_Y2, fw, HM_H2, 22, WHITE);
+	round_frame(fx, HM_Y2, fw, HM_H2, 22, 3, BLACK);
+	icon_sliders(fx + fw / 2, HM_Y2 + 46, 48, BLACK);
+	text_box(SEMI, 10.5, fx + 8, HM_Y2 + 84, fw - 16, 36, CENTRE, BLACK, "Options \xe2\x80\xba");
+	hot(HOT_HM_NEW, fx, HM_Y2, fw, HM_H2, 22);
 	double y = HM_LIST_Y > HM_Y2 + HM_H2 + 20 ? HM_LIST_Y : HM_Y2 + HM_H2 + 20;
 	if (hm_note[0]) text_wrap(SANS, 9, MARGIN, y + 2, DW - 2 * MARGIN, 2, 0, LEFT, BLACK, hm_note);   /* (in the heading's place while
 		it is shown: no room above it with five rows) */
@@ -368,8 +377,14 @@ static void home_event(const Ev *e) {
 		ag_archive_chat();
 		unlink(ag_book_file);
 		ag_load_book_choice();
-		logm("bookchat: quick voice chat");
-		agent_call_open();
+		if (headset_calls()) {
+			logm("bookchat: blank slate voice");
+			agent_call_open();
+		} else {
+			ag_err_msg[0] = 0, ag_follow = 1, ag_pin = -1, ag_off = 0;
+			logm("bookchat: blank slate text");
+			push(&agent_screen);
+		}
 		return;
 	}
 	if (e->hot == HOT_HM_NEW) {

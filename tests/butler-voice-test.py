@@ -72,8 +72,8 @@ def shot(n):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{n}.png")
 def cfg(n): return read(f"{s.home}/config/{n}").strip()
 shot("talk-1-home")
-check("the home: two-tier Assistant + Voice chat + New chat ›", s.logged("open bookchat_home"))
-s.tap(555, 330, 1.2)              # New chat › (Row 2 Right)
+check("the home: two-tier Personal Assistant + Blank Slate + Options ›", s.logged("open bookchat_home"))
+s.tap(652, 330, 1.2)              # Options › (Row 2 Right)
 check("a new chat", s.logged("open bookchat"))
 s.tap(300, 946, 1.0); s.tap(697, 868, 1.0)   # the box (the keyboard up), then backspace with nothing typed
 check("backspace with nothing to delete puts the keyboard away", s.logged("keyboard: put away"))

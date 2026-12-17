@@ -159,7 +159,7 @@ def upds():
     except OSError: return []
 
 # 1. Open New chat › -> Talk (Voice mode, PTT on)
-s.tap(555, 330, 1.2)         # New chat › (Row 2 Right)
+s.tap(652, 330, 1.2)         # Options › (Row 2 Right)
 s.tap(697, 946, 1.5)         # Talk
 check("Voice mode opened", s.logged("open butler"))
 shot("1-ptt-idle")

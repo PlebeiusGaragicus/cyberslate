@@ -50,7 +50,7 @@ def lines(): return open(said).read() if os.path.exists(said) else ""
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 time.sleep(2)
-tap(555, 330)                     # the Assistant home: New chat › (Row 2 Right)
+tap(652, 330)                     # the Assistant home: Options › (Row 2 Right)
 check("a chat open", logged("open bookchat"))
 tap(315, 44)                      # read aloud on (the 🗣 right of "Assistant")
 tap(365, 44)                      # its ▾: the card

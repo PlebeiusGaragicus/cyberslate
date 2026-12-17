@@ -28,7 +28,7 @@ def answered(text, words):
     return any(json.loads(l).get("role") == "assistant" and words in (json.loads(l).get("content") or "") for l in text.splitlines() if l.strip())
 before = set(chats())
 def send(text):
-    s.tap(555, 330, 1.2)                     # New chat › (Row 2 Right)
+    s.tap(652, 330, 1.2)                     # Options › (Row 2 Right)
     s.tap(300, 946, 1.0); s.type(text); time.sleep(0.4)
     s.tap(622, 520, 1.5)                     # Send (the keyboard up)
 
