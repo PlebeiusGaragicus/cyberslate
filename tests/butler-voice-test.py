@@ -124,10 +124,11 @@ shot("talk-4-continuous")
 s.tap(650, 946, 0.6)
 check("Continuous On with nothing transcribed yet: Send stays disabled", read(call).count("in send") == 0)
 # Power button in State C -> stops continuous capture cleanly into State A without opening Power Shortcuts
+offs = read(call).count("in continuous 0")   # (the call's start says it once too)
 s._line("powerkey 1 0 0 0"); time.sleep(1.0)
 check("Power button in Continuous stops capture without opening Shortcuts",
       s.logged("power button: voice chat capture stopped") and not s.logged("power button: the menu")
-      and "in pause" in read(call) and "in continuous 0" in read(call))
+      and "in pause" in read(call) and read(call).count("in continuous 0") == offs + 1)
 # Clear the held phrase from the Continuous test via Send so the PTT test starts fresh
 s.tap(650, 946, 1.2)
 shot("talk-4-ptt")

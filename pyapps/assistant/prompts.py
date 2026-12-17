@@ -369,12 +369,10 @@ class ToolDispatcher:
         cabinet: Cabinet,
         rad: RadicaleStore,
         on_visual: Callable[[dict[str, Any]], None],
-        on_saved: Callable[..., None],
+        on_saved: Callable[[str, dict[str, Any]], None],
         on_proposal: Callable[[dict[str, Any]], None],
-        get_proposal_state: Callable[[], tuple[str, dict[str, Any] | None, str]],
-        clear_proposal_state: Callable[[], None],
-        on_tool_activity: Callable[[str, str], None] | None = None,
-        answer_proposals: Callable[[], str] | None = None,
+        on_tool_activity: Callable[[str, str], None],
+        answer_proposals: Callable[[], str],
     ) -> None:
         self.app = app
         self.cab = cabinet
@@ -382,21 +380,9 @@ class ToolDispatcher:
         self.on_visual = on_visual
         self.on_saved = on_saved
         self.on_proposal = on_proposal
-        self.get_proposal_state = get_proposal_state
-        self.clear_proposal_state = clear_proposal_state
         self.on_tool_activity = on_tool_activity
         self.answer_proposals = answer_proposals
         self._views_hint_given = False
-
-    def _emit_saved(self, label: str, meta: dict[str, Any] | None = None) -> None:
-        try:
-            self.on_saved(label, meta or {})
-        except TypeError:
-            self.on_saved(label)
-
-    def _emit_activity(self, icon: str, label: str) -> None:
-        if self.on_tool_activity:
-            self.on_tool_activity(icon, label)
 
     def _prev_rev(self, path: str) -> str:
         try:
@@ -426,7 +412,7 @@ class ToolDispatcher:
     def _dispatch(self, name: str, a: dict[str, Any]) -> str:
         if name == "list_notes":
             folder = str(a.get("folder", "")).strip()
-            self._emit_activity("doc", f"Listed notes · {folder}" if folder else "Listed notes")
+            self.on_tool_activity("doc", f"Listed notes · {folder}" if folder else "Listed notes")
             rows = self.cab.list_files(
                 folder=folder,
                 include_archive=bool(a.get("include_archive", False)),
@@ -438,7 +424,7 @@ class ToolDispatcher:
         if name == "read_note":
             p = str(a.get("path", ""))
             lbl = self._note_label(p)
-            self._emit_activity("doc", f"Read · {lbl[:34]}")
+            self.on_tool_activity("doc", f"Read · {lbl[:34]}")
             return self.cab.read_file(
                 p,
                 offset=int(a.get("offset", 0) or 0),
@@ -447,7 +433,7 @@ class ToolDispatcher:
 
         if name == "search_notes":
             q = str(a.get("query", "")).strip()
-            self._emit_activity("search", f"Searched notes · {q[:28]}" if q else "Searched notes")
+            self.on_tool_activity("search", f"Searched notes · {q[:28]}" if q else "Searched notes")
             return self.cab.search(q, folder=str(a.get("folder", "")))
 
         if name == "write_note":
@@ -456,7 +442,7 @@ class ToolDispatcher:
             summary = str(a.get("summary", ""))
             rel, sha = self.cab.write_file(path, str(a.get("content", "")), summary=summary)
             lbl = self._note_label(rel)
-            self._emit_saved(f"Saved · {lbl}", {
+            self.on_saved(f"Saved · {lbl}", {
                 "kind": "note", "path": rel, "title": lbl, "summary": summary,
                 "rev": sha, "prev_rev": prev_rev,
             })
@@ -470,7 +456,7 @@ class ToolDispatcher:
                 path, str(a.get("old_text", "")), str(a.get("new_text", "")), summary=summary,
             )
             lbl = self._note_label(rel)
-            self._emit_saved(f"Updated · {lbl}", {
+            self.on_saved(f"Updated · {lbl}", {
                 "kind": "note", "path": rel, "title": lbl, "summary": summary,
                 "rev": sha, "prev_rev": prev_rev,
             })
@@ -479,20 +465,20 @@ class ToolDispatcher:
         if name == "archive_note":
             reason = str(a.get("reason", ""))
             rel, dest, sha = self.cab.archive_file(str(a.get("path", "")), reason=reason)
-            self._emit_saved(f"Archived · {rel}", {
+            self.on_saved(f"Archived · {rel}", {
                 "kind": "note_archive", "path": rel, "archive_path": dest, "title": rel, "reason": reason,
             })
             return f"Archived {rel} to {dest} (rev {sha})."
 
         if name == "note_history":
             p = str(a.get("path", "")).strip()
-            self._emit_activity("doc", f"Checked history · {p[:26]}" if p else "Checked note history")
+            self.on_tool_activity("doc", f"Checked history · {p[:26]}" if p else "Checked note history")
             return self.cab.history(path=p, limit=int(a.get("limit", 10) or 10))
 
         if name == "restore_note":
             rel, sha = self.cab.restore(str(a.get("rev", "")), str(a.get("path", "")))
             lbl = self._note_label(rel)
-            self._emit_saved(f"Restored · {lbl}", {"kind": "note", "path": rel, "title": lbl, "rev": sha})
+            self.on_saved(f"Restored · {lbl}", {"kind": "note", "path": rel, "title": lbl, "rev": sha})
             return f"Restored {rel} (rev {sha})."
 
         if name == "show_visual":
@@ -515,7 +501,7 @@ class ToolDispatcher:
             )
 
         if name == "read_calendar":
-            self._emit_activity("cal", "Checked calendar & to-dos")
+            self.on_tool_activity("cal", "Checked calendar & to-dos")
             return calread.read_schedule(
                 self.app,
                 days_back=int(a.get("days_back", 1) or 1),
@@ -533,25 +519,10 @@ class ToolDispatcher:
             )
 
         if name == "answer_proposal":
-            if self.answer_proposals:
-                return self.answer_proposals()
-            st, prop, heard = self.get_proposal_state()
-            if st == "approved" and prop:
-                done_msg = prop["done"]
-                self.clear_proposal_state()
-                return done_msg
-            if st == "dismissed":
-                self.clear_proposal_state()
-                return "Dismissed: nothing on the user's personal calendar or to-do list was changed."
-            if st == "pending":
-                return (
-                    f"Still waiting for approval (last heard: '{heard[:120]}'). "
-                    f"Only tapping Approve or saying the word 'approved' confirms it; 'cancel' dismisses it."
-                )
-            return "No proposal is pending."
+            return self.answer_proposals()
 
         if name == "read_assistant_calendar":
-            self._emit_activity("cal", "Checked assistant calendar")
+            self.on_tool_activity("cal", "Checked assistant calendar")
             return self.rad.summary(
                 days_back=int(a.get("days_back", 14) or 14),
                 days_ahead=int(a.get("days_ahead", 30) or 30),
@@ -564,7 +535,7 @@ class ToolDispatcher:
                 notes=str(a.get("notes", "")),
                 category="activity",
             )
-            self._emit_saved(f"Logged · {ev['title'][:42]}", {
+            self.on_saved(f"Logged · {ev['title'][:42]}", {
                 "kind": "rad_event", "title": ev["title"], "date": ev.get("date", ""),
                 "start": ev.get("start", ""), "notes": ev.get("notes", ""),
             })
@@ -579,7 +550,7 @@ class ToolDispatcher:
                 notes=str(a.get("notes", "")),
                 category="reminder",
             )
-            self._emit_saved(f"Assistant reminder · {ev['title'][:36]}", {
+            self.on_saved(f"Assistant reminder · {ev['title'][:36]}", {
                 "kind": "rad_event", "title": ev["title"], "date": ev.get("date", ""),
                 "start": ev.get("start", ""), "notes": ev.get("notes", ""),
             })
@@ -591,7 +562,7 @@ class ToolDispatcher:
                 due=str(a.get("due", "")),
                 notes=str(a.get("notes", "")),
             )
-            self._emit_saved(f"Assistant list · {it['title'][:38]}", {
+            self.on_saved(f"Assistant list · {it['title'][:38]}", {
                 "kind": "rad_todo", "uid": it["uid"], "title": it["title"],
                 "due": it.get("due", ""), "notes": it.get("notes", ""),
             })
@@ -601,7 +572,7 @@ class ToolDispatcher:
             it = self.rad.complete_todo(str(a.get("id", "")))
             if not it:
                 return f"No Assistant to-do matched id {a.get('id', '')}."
-            self._emit_saved(f"Completed · {it['title'][:38]}", {
+            self.on_saved(f"Completed · {it['title'][:38]}", {
                 "kind": "rad_todo_done", "uid": it.get("uid", ""), "title": it["title"],
             })
             return f"Completed Assistant to-do: {it['title']}."
@@ -611,11 +582,11 @@ class ToolDispatcher:
             want_num = int(num_arg) if isinstance(num_arg, (int, float)) and int(num_arg) > 0 else 0
             query = str(a.get("query", "") or "").strip().lower()
             if want_num:
-                self._emit_activity("ticket", f"Checked Ticket #{want_num}")
+                self.on_tool_activity("ticket", f"Checked Ticket #{want_num}")
             elif query:
-                self._emit_activity("ticket", f"Searched tickets · {query[:26]}")
+                self.on_tool_activity("ticket", f"Searched tickets · {query[:26]}")
             else:
-                self._emit_activity("ticket", "Checked tickets")
+                self.on_tool_activity("ticket", "Checked tickets")
             raw_status = str(a.get("status", "") or "").strip().lower()
             if want_num or query:
                 status = raw_status if raw_status in ("open", "done", "ignored", "all") else "all"
@@ -679,7 +650,7 @@ class ToolDispatcher:
             num = int(res["number"])
             tid = str(res.get("id", ""))
             short = title[:36] + ("…" if len(title) > 36 else "")
-            self._emit_saved(f"Ticket #{num} · {short}", {
+            self.on_saved(f"Ticket #{num} · {short}", {
                 "kind": "ticket", "number": num, "id": tid, "title": title,
                 "body": body, "created": time.strftime("%Y-%m-%d %H:%M"),
             })

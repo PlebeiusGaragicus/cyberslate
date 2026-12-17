@@ -46,10 +46,6 @@ HOT_DESK_CLOSE = 4
 HOT_DESK_PREV = 5
 HOT_DESK_NEXT = 6
 HOT_DESK_SHOW_ALL = 7
-HOT_PROP_YES = 8
-HOT_PROP_NO = 9
-HOT_PTT = 10
-HOT_SEND = 11
 HOT_CALL_RETRY = 12
 HOT_SAVED_RETRY = 13
 HOT_TYPE_SEND = 14
@@ -58,7 +54,6 @@ HOT_UNSENT_SEND = 16
 HOT_MODAL_CLOSE = 17
 HOT_MODAL_UNDO = 18
 HOT_MODAL_BG = 19
-HOT_GLYPH_INT = 21
 
 # Inline visual pills (200..259), offline audio bubbles (300..459), tappable saved cards (500..559), inline proposals (600..759)
 HOT_VIS_ROW0 = 200
@@ -67,6 +62,16 @@ HOT_AUDIO_BODY0 = 400
 HOT_SAVED0 = 500
 HOT_PROP_YES0 = 600
 HOT_PROP_NO0 = 700
+
+# An approved proposal's pill, by what Calendar was handed
+PROP_DONE = {
+    "todo_add": "Added to-do",
+    "todo_edit": "Updated to-do",
+    "todo_delete": "Removed to-do",
+    "cal_add": "Added event",
+    "cal_edit": "Updated event",
+    "cal_delete": "Removed event",
+}
 
 # Hot IDs for FilesScreen & DocScreen
 HOT_ARCHIVE_TOGGLE = 20
@@ -230,7 +235,6 @@ class SessionScreen(Screen):
             on_hold_end=self._on_hold_end,
             on_continuous_change=self._on_continuous_change,
             on_action=self._on_dock_send,
-            hot_glyph=HOT_GLYPH_INT,
             on_glyph_tap=self._on_glyph_tap,
         )
 
@@ -250,8 +254,6 @@ class SessionScreen(Screen):
             on_visual=self._add_visual,
             on_saved=self._add_saved_badge,
             on_proposal=self._add_proposal,
-            get_proposal_state=self._get_proposal_state,
-            clear_proposal_state=self._clear_proposal_state,
             on_tool_activity=self._add_tool_activity,
             answer_proposals=self._answer_proposals,
         )
@@ -619,13 +621,6 @@ class SessionScreen(Screen):
             self._ensure_conv()
         self.a.redraw(RD_FLASH)
 
-    def _restart_call_if_idle(self) -> None:
-        if self.a.top() is self and self.mode == "voice":
-            if self.a.calling():
-                self.a.after(0.15, self._restart_call_if_idle)
-            else:
-                self._start_call()
-
     # ---- Tool UI callbacks ----
     def _insert_after_seg(self, seg_id: int, item: dict[str, Any]) -> None:
         """Insert a tool/saved/proposal/visual item right after its originating LLM round (prevents mid-sentence splice)."""
@@ -706,16 +701,6 @@ class SessionScreen(Screen):
         self._save_held()
         self.a.redraw(RD_FAST)
 
-    def _get_proposal_state(self) -> tuple[str, dict[str, Any] | None, str]:
-        pends = self._pending_proposals()
-        if pends:
-            return "pending", pends[-1].get("prop"), self.prop_heard
-        return "none", None, self.prop_heard
-
-    def _clear_proposal_state(self) -> None:
-        self.prop_heard = ""
-        self._recent_prop_results = []
-
     def _answer_proposals(self) -> str:
         parts: list[str] = []
         if self._recent_prop_results:
@@ -790,7 +775,7 @@ class SessionScreen(Screen):
             title = str(meta.get("title") or "")
             sub = str(meta.get("created") or "")
             body = str(meta.get("body") or "")
-            if num and hasattr(self.a, "tickets_read"):
+            if num:
                 try:
                     rows = self.a.tickets_read(status="all", limit=0)
                     hit = next((r for r in rows if int(r.get("number", 0)) == num), None)
@@ -960,9 +945,13 @@ class SessionScreen(Screen):
     def _unsent_texts(self) -> list[str]:
         return [str(t.get("text", "")).strip() for t in self.turns if t.get("role") == "user" and t.get("unsent") and str(t.get("text", "")).strip()]
 
+    def _has_live(self) -> bool:
+        """Words said in this call that Send would answer: written out, being written out, or being heard."""
+        return self.draft_open or self.pieces_out > 0 or bool(self.live_partial)
+
     def _can_send_voice(self) -> bool:
         return (
-            (self.draft_open or self.pieces_out > 0 or bool(self.live_partial) or bool(self._unsent_texts()))
+            (self._has_live() or bool(self._unsent_texts()))
             and not self.send_pending
             and self.call_state not in ("off", "starting", "ending")
             and self.saved_cnt == 0
@@ -1003,7 +992,6 @@ class SessionScreen(Screen):
 
     def _on_hold_start(self) -> None:
         self._stop_audio_preview()
-        self._clear_soft_note()
         self.follow = True
         self.a.call_talk()
         self.a.redraw(RD_FAST)
@@ -1019,7 +1007,6 @@ class SessionScreen(Screen):
         _continuous_set(self.a.data, on)
         self.a.call_continuous(on)
         if on:
-            self._clear_soft_note()
             self.follow = True
             if self.call_state in ("listening", "speaking"):
                 self.a.call_talk()
@@ -1062,8 +1049,7 @@ class SessionScreen(Screen):
         self._stop_audio_preview()
         if not self._can_send_voice():
             return
-        has_live = self.draft_open or self.pieces_out > 0 or bool(self.live_partial)
-        if not has_live and self._unsent_texts():
+        if not self._has_live() and self._unsent_texts():
             self._send_unsent_turns()
             return
         self.send_pending = True
@@ -1076,10 +1062,6 @@ class SessionScreen(Screen):
         if self.mode == "voice" and self.call_state not in ("off", "starting", "ending"):
             self.dock.tick_timer(active=True)
 
-    def _clear_soft_note(self) -> None:
-        if self.note and self.note.startswith("Nothing heard"):
-            self.note = ""
-
     def _clear_placeholder(self) -> None:
         while self.turns and _is_placeholder(self.turns[-1]):
             self.turns.pop()
@@ -1088,7 +1070,6 @@ class SessionScreen(Screen):
         if what == "state":
             self.call_state = str(v)
             if self.call_state == "thinking":
-                self._clear_soft_note()
                 self.dock.timer_reset()
                 self.send_pending = False
                 self.draft_open = False
@@ -1096,12 +1077,10 @@ class SessionScreen(Screen):
                 self.live_partial = ""
                 self.follow = True
             elif self.call_state == "hearing":
-                self._clear_soft_note()
                 self.dock.timer_start()
                 self.send_pending = False
                 self.tool_status = ""
             elif self.call_state == "speaking":
-                self._clear_soft_note()
                 self.dock.timer_pause()
                 self.send_pending = False
                 self.tool_status = ""
@@ -1119,7 +1098,6 @@ class SessionScreen(Screen):
             except (ValueError, TypeError):
                 pass
         elif what == "partial":
-            self._clear_soft_note()
             self._clear_placeholder()
             s = str(v)
             if "\t" in s:
@@ -1180,7 +1158,6 @@ class SessionScreen(Screen):
                 self.send_pending = False
         elif what in ("heard+", "heard"):
             s = str(v)
-            self._clear_soft_note()
             self._clear_placeholder()
             if self.pieces_out > 0:
                 self.pieces_out -= 1
@@ -1201,7 +1178,6 @@ class SessionScreen(Screen):
                 self._save_held()
         elif what in ("you", "typed"):
             s = str(v)
-            self._clear_soft_note()
             self._clear_placeholder()
             self.live_partial = ""
             self.draft_open = False
@@ -1248,7 +1224,6 @@ class SessionScreen(Screen):
             return
         elif what == "agent":
             s = str(v)
-            self._clear_soft_note()
             self.send_pending = False
             self.tool_status = ""
             placed = False
@@ -1585,7 +1560,7 @@ class SessionScreen(Screen):
         by = y + card_h - 62.0
         no_lbl = str(prop.get("no") or "Dismiss")
         yes_lbl = str(prop.get("yes") or "Approve")
-        if by >= clip_top - 4.0 and by + 48.0 <= clip_bot + 4.0:
+        if yes_hot and by >= clip_top - 4.0 and by + 48.0 <= clip_bot + 4.0:
             d.small_button(no_hot, x + 18.0, by, bw, 48.0, no_lbl, 0)
             d.small_button(yes_hot, x + 32.0 + bw, by, bw, 48.0, yes_lbl, 1)
         else:
@@ -1878,14 +1853,7 @@ class SessionScreen(Screen):
                         reverted = bool(meta.get("reverted"))
                         if role == "proposal":
                             pr = r.get("prop") or {}
-                            _pk = {
-                                "todo_add": "Added to-do",
-                                "todo_edit": "Updated to-do",
-                                "todo_delete": "Removed to-do",
-                                "cal_add": "Added event",
-                                "cal_edit": "Updated event",
-                                "cal_delete": "Removed event",
-                            }.get(str((pr.get("inbox") or {}).get("kind") or pr.get("kind") or ""), "Approved")
+                            _pk = PROP_DONE.get(str((pr.get("inbox") or {}).get("kind") or pr.get("kind") or ""), "Approved")
                             _pt = str(pr.get("title") or "").strip()
                             base_txt = f"{_pk} · {_pt}" if _pt else str(pr.get("done") or _pk)
                             if not meta:
@@ -1925,8 +1893,8 @@ class SessionScreen(Screen):
                                 self.prop_yes_map[yh] = pid
                                 self.prop_no_map[nh] = pid
                                 prop_hot_n += 1
-                            else:
-                                yh, nh = HOT_PROP_YES, HOT_PROP_NO
+                            else:   # (no way to say which card a tap is for: its buttons drawn, not live)
+                                yh = nh = 0
                             self._draw_inline_proposal(d, x, ly + 4.0, w, ch, pr, yh, nh, y, y + view_h)
                         else:
                             d.text_box(SANS, 8.0, x + 6, ly + 2, w - 12, 26, LEFT, GRAY, f"Dismissed · {pr.get('title', 'proposal')}")
@@ -2013,6 +1981,12 @@ class SessionScreen(Screen):
     def event(self, e: Ev) -> None:
         if e.text is not None:
             self.draft_text = e.text
+
+        # The power button stops the microphone whatever card is open over the dock
+        if e.type == "stop_capture":
+            if self.mode == "voice" and self.call_state != "off":
+                self.dock.event(e, enabled=self.call_state not in ("starting", "ending"))
+            return
 
         # Tappable detail modal captures all taps while open
         if self.detail_modal:
@@ -2162,14 +2136,6 @@ class SessionScreen(Screen):
 
         if e.hot in self.prop_no_map:
             self._dismiss_proposal(self.prop_no_map[e.hot])
-            return
-
-        if e.hot == HOT_PROP_YES:
-            self._approve_proposal()
-            return
-
-        if e.hot == HOT_PROP_NO:
-            self._dismiss_proposal()
             return
 
         if e.hot == HOT_CALL_RETRY and self.call_state == "off":

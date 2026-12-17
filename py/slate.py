@@ -1735,8 +1735,7 @@ class App:
                     if role == "tool" and m.get("tool_call_id"):
                         f.write(json.dumps({"role": "tool", "tool_call_id": str(m["tool_call_id"]), "content": str(m.get("content", ""))}) + "\n")
                     elif role == "assistant" and isinstance(m.get("tool_calls"), list) and m["tool_calls"]:
-                        obj = {"role": "assistant", "content": m.get("content") if m.get("content") is not None else None, "tool_calls": m["tool_calls"]}
-                        f.write(json.dumps(obj) + "\n")
+                        f.write(json.dumps({"role": "assistant", "content": m.get("content"), "tool_calls": m["tool_calls"]}) + "\n")
                     elif role in ("user", "assistant") and m.get("content"):
                         f.write(json.dumps({"role": role, "content": str(m["content"])}) + "\n")
             d["history"] = hp

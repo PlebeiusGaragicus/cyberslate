@@ -214,7 +214,6 @@ static double bt_off, bt_max_off, bt_view_top, bt_view_bot;   /* transcript scro
 static int bt_follow = 1;
 static Rect gbox;                             /* Push-to-talk button rect in State A */
 static char note[200];
-static int note_soft;   /* (the note is a hint for one tap: the call's next state clears it) */
 /* identity prompts and voice-call instructions passed to cyberslate-butler */
 static const char *const WHO =
 	"You are Claude, made by Anthropic, in the Voice mode of the Agent on the user's Kindle. You have no other name: "
@@ -404,7 +403,6 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		return;
 	}
 	if (!strcmp(what, "state")) {
-		if (note_soft) note[0] = 0, note_soft = 0;
 		call = !strcmp(v, "listening") ? C_LISTENING : !strcmp(v, "hearing") ? C_HEARING : !strcmp(v, "thinking") ? C_THINKING : C_SPEAKING;
 		if (call == C_THINKING) {
 			cap_timer_reset();
@@ -428,7 +426,6 @@ static void on_call(const char *what, const char *v, void *ctx) {
 	} else if (!strcmp(what, "holding")) {
 		pieces_out = atoi(v);
 	} else if (!strcmp(what, "partial")) {
-		if (note_soft) note[0] = 0, note_soft = 0;
 		drop_placeholder();
 		snprintf(live_partial, sizeof(live_partial), "%s", v);
 		bt_follow = 1;
@@ -482,7 +479,6 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		saved_cnt = c, saved_secs = s;
 		if (saved_cnt > 0) send_pending = 0;
 	} else if (!strcmp(what, "heard+") || !strcmp(what, "heard")) {   /* (written out phrase kept for Send) */
-		if (note_soft) note[0] = 0, note_soft = 0;
 		drop_placeholder();
 		if (pieces_out > 0) pieces_out--;
 		live_partial[0] = 0;
@@ -497,7 +493,6 @@ static void on_call(const char *what, const char *v, void *ctx) {
 			heard(v);
 		}
 	} else if (!strcmp(what, "you") || !strcmp(what, "typed")) {
-		if (note_soft) note[0] = 0, note_soft = 0;
 		drop_placeholder();
 		live_partial[0] = 0;
 		draft_open = 0, bt_follow = 1;
@@ -510,14 +505,13 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		logm("butler: you: %.120s", v);
 		heard(v);
 	} else if (!strcmp(what, "agent")) {
-		if (note_soft) note[0] = 0, note_soft = 0;
 		send_pending = 0, tool_icon[0] = tool_chip[0] = 0;
 		line_add(1, v);   /* (a sentence as it starts to be said: shown then, not at the turn's end) */
 	} else if (!strcmp(what, "cut")) {
 		tool_icon[0] = tool_chip[0] = 0;
 		if (nlines && who[nlines - 1] == 1) said_more(nlines - 1, "…"), said_save();
 		return;
-	} else if (!strcmp(what, "err")) snprintf(note, sizeof(note), "%s", v), note_soft = 0, send_pending = 0;
+	} else if (!strcmp(what, "err")) snprintf(note, sizeof(note), "%s", v), send_pending = 0;
 	else if (!strcmp(what, "unheard")) {
 		if (pieces_out > 0) pieces_out--;
 		if (!draft_open && pieces_out <= 0) {
@@ -539,7 +533,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 			live_partial[0] = 0, saved_cnt = saved_secs = 0, tool_icon[0] = tool_chip[0] = 0;
 			return;
 		}
-		if (live_partial[0] && note[0] && !note_soft) {
+		if (live_partial[0] && note[0]) {
 			char clean_p[4000];
 			const char *tb = strchr(live_partial, '\t');
 			if (tb) {
@@ -559,7 +553,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		live_partial[0] = 0, saved_cnt = saved_secs = 0;
 		tool_icon[0] = tool_chip[0] = 0;
 		/* return to the chat screen with its input box under the transcript; stay here if an error ended the call */
-		if (top() == &agent_call_screen && !(note[0] && !note_soft)) note[0] = 0, back_to_chat();
+		if (top() == &agent_call_screen && !note[0]) back_to_chat();
 		if (top() == &agent_call_screen) redraw(RD_FLASH);
 		return;
 	}
@@ -1380,7 +1374,6 @@ static void bt_event(const Ev *e) {
 	/* State A -> State B: finger DOWN on Push to talk latches full-row living glyph across the entire screen. */
 	if (e->type == EV_DOWN && call != C_OFF && call != C_STARTING && call != C_ENDING && !continuous && !holding && gbox.w > 0 &&
 	    e->x0 >= gbox.x && e->x0 < gbox.x + gbox.w && e->y0 >= gbox.y && e->y0 < gbox.y + gbox.h) {
-		if (note_soft) note[0] = 0, note_soft = 0;
 		holding = 1, hold_rel_pending = 0, bt_follow = 1;
 		hold_last_x = e->x0, hold_last_y = e->y0;
 		cap_timer_start();
@@ -1533,7 +1526,6 @@ static void bt_event(const Ev *e) {
 		continuous_save(continuous);
 		call_continuous(continuous);
 		if (continuous) {
-			if (note_soft) note[0] = 0, note_soft = 0;
 			bt_follow = 1;
 			vglyph_reset(&vg, 220);
 			if (call == C_LISTENING || call == C_SPEAKING) {

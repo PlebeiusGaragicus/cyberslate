@@ -632,10 +632,16 @@ try:
     check("Continuous On notifies call helper (`continuous 1`) and keeps Send disabled until words are transcribed",
           "IN continuous 1" in bl_cont and bl_cont.count("IN send") == sends_before_c,
           f"sends={sends_before_c}->{bl_cont.count('IN send')}")
+    # The voice card open over the dock (header button x = 286..390, y = 37): Power still stops the microphone
+    s.tap(338, 37, 0.8)
+    offs_before = open(butler_log).read().count("IN continuous 0")   # (each call's start says it once too)
     s._line("powerkey 1 0 0 0"); time.sleep(0.8)
     bl_cont_off = open(butler_log).read()
-    check("Assistant VoiceDock: Power button in Continuous stops capture (`continuous 0`) without opening Shortcuts",
-          s.logged("power button: active capture stopped") and not s.logged("power button: the menu") and "IN continuous 0" in bl_cont_off)
+    check("Assistant VoiceDock: Power button in Continuous stops capture (`continuous 0`) without opening Shortcuts, a card open over the dock or not",
+          s.logged("power button: active capture stopped") and not s.logged("power button: the menu")
+          and bl_cont_off.count("IN continuous 0") == offs_before + 1,
+          f"offs={offs_before}->{bl_cont_off.count('IN continuous 0')}")
+    s.tap(380, 600, 0.6)              # (below the card: closed)
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-no-words-bubble.png"))
     # Ephemeral `(no words heard)` bubble must NOT enable Send and must NOT persist into held.json on Back!

@@ -2215,6 +2215,7 @@ DOCK_A_L, DOCK_A_R = 464.0, 218.0        # State A: Push to talk (464) + 16 + Ac
 DOCK_C_L, DOCK_C_R = 524.0, 158.0        # State C: 41-col glyph (524) + 16 + Done/Send (158) = 698
 HOT_DOCK_CONT = 9580
 HOT_DOCK_ACTION = 9581
+HOT_DOCK_GLYPH = 9582
 
 
 class VoiceDock:
@@ -2226,7 +2227,9 @@ class VoiceDock:
       - State A (Paused, `Continuous: Off`, finger up): `[ Push to talk (464) ]  [ Action (218) ]`
       - State B (Holding PTT, `Continuous: Off`, finger down anywhere): full-width `698 × 112` thick-framed
         52-column `d.vglyph` (zero buttons; finger drift across the entire screen stays latched until `EV_UP` or Power)
-      - State C (Continuous On): `[ 41-col framed d.vglyph (524) ]  [ Done / Send (158) ]`
+      - State C (Continuous On): `[ 41-col framed d.vglyph (524) ]  [ Done / Send (158) ]`. With `on_glyph_tap`
+        given, the glyph box is a button in the frames drawn with `glyph_tappable=True` (the Assistant: while the
+        answer is thought or said, a tap there stops it and hears you).
 
     Wire `screen.moves = True` and `screen.ticks = True`, pass events to `dock.event(e)` first, call
     `dock.tick_timer()` inside `tick()`, and call `dock.sync_capturing(False)` in `leave()`."""
@@ -2242,7 +2245,7 @@ class VoiceDock:
         on_done: "Callable[[], None] | None" = None,
         hot_cont: int = HOT_DOCK_CONT,
         hot_action: int = HOT_DOCK_ACTION,
-        hot_glyph: int = 0,
+        hot_glyph: int = HOT_DOCK_GLYPH,
         on_glyph_tap: "Callable[[], None] | None" = None,
     ) -> None:
         self.app = app
@@ -2426,7 +2429,7 @@ class VoiceDock:
             gx = MARGIN + (DOCK_C_L - 41 * 12.0) / 2.0
             gy = by + (bh - 84.0) / 2.0
             d.vglyph(gx, gy, rows=3, cols=41)
-            if glyph_tappable and self.hot_glyph > 0 and self.on_glyph_tap:
+            if glyph_tappable and self.on_glyph_tap:
                 d.hot(self.hot_glyph, MARGIN, by, DOCK_C_L, bh, 22)
             sx = MARGIN + DOCK_C_L + DOCK_BGAP
             if done_label:
@@ -2548,7 +2551,7 @@ class VoiceDock:
                 self.on_action()
                 return True
 
-        if self.hot_glyph > 0 and e.hot == self.hot_glyph and self.continuous and self.on_glyph_tap:
+        if e.hot == self.hot_glyph and self.continuous and self.on_glyph_tap:
             self.on_glyph_tap()
             return True
 

@@ -273,7 +273,8 @@ static SentNode *sq_head, *sq_tail;   /* (mu) the sentences waiting to be said (
 static int sq_len;                    /* (mu) */
 static unsigned cur_round;            /* monotonic LLM round id across tool iterations (matches tool_round / turn_seg) */
 static unsigned last_emitted_round;   /* last round id announced via turn_seg before tts_main's `agent` line */
-static unsigned reset_gen;            /* (mu) bumped on in-session `reset` so stale turns never write back into hist[] */
+static unsigned reset_gen;            /* (mu) bumped by `reset`: the worker empties hist[] before its next turn (hist_fresh),
+					 and a turn begun before it tells the app nothing more for the history */
 static int tts_busy;                  /* (mu) 1 while tts_main is actively synthesizing a sentence */
 static int preview_active;            /* (mu) 1 while only a voice-picker audition sample is queued or speaking */
 static unsigned preview_gen;          /* (mu) bumped per audition sample so a new sample replaces an old one cleanly */
@@ -660,6 +661,19 @@ static void bg_listen_cancel(void)   /* (under mu) drop background listen silent
 	if (!live_seq)
 		live_seq = 1;
 }
+static void bg_listen_promote(int cut)   /* (under mu) what was heard in the background is the phrase being heard from
+					    here, its words so far shown (CUT: the answer stops for it) */
+{
+	bg_listen = 0;
+	if (cut)
+		cut_in();
+	hangup = 0;   /* (you went on: the call doesn't end under you) */
+	set_state(HEARING);
+	if (bg_partial[0])
+		say("partial %s", bg_partial);
+	bg_partial[0] = 0;
+	pthread_cond_broadcast(&cv);
+}
 static void phrase_begin(void)   /* (under mu) a phrase from here, the 0.3 s before it in front */
 {
 	nutt = 0;
@@ -710,8 +724,11 @@ static void phrase_chunk(void)   /* (under mu) PTT silence boundary (or safety c
 			live_seq = 1;
 		hold_enqueue_owned(owned, n, hold_chunked, seq, 0);
 		hold_chunked = 1;
-	} else {
+	} else {   /* (no sure voice in it: dropped, and the live stream begun again: what it was sent is not in ptt_pcm now) */
 		ptt_n = 0;
+		live_seq++;
+		if (!live_seq)
+			live_seq = 1;
 	}
 	nutt = 0, sure = 0, voiced = 0, quiet = 0;
 }
@@ -1741,6 +1758,7 @@ static void tools_run(unsigned my_turn, unsigned my_round, const char *said)
 	if (oai && c.s)
 		say_prefixed("hist ", c.s);
 	pthread_mutex_lock(&mu);
+	unsigned my_reset = reset_gen;
 	hist_add_raw("assistant", c.s);
 	struct timespec dl;
 	clock_gettime(CLOCK_REALTIME, &dl);
@@ -1750,9 +1768,10 @@ static void tools_run(unsigned my_turn, unsigned my_round, const char *said)
 		for (int i = 0; i < ntc; i++)
 			if (!tc[i].result)
 				all = 0;
-		if (all || quitting || pthread_cond_timedwait(&cv, &mu, &dl))
+		if (all || quitting || my_reset != reset_gen || pthread_cond_timedwait(&cv, &mu, &dl))
 			break;
 	}
+	int was_reset = my_reset != reset_gen;   /* (a fresh thread since: the results are not its history) */
 	if (!oai)
 		bputs(&r, "[");
 	for (int i = 0; i < ntc; i++) {
@@ -1767,7 +1786,8 @@ static void tools_run(unsigned my_turn, unsigned my_round, const char *said)
 			if (one.s) {
 				bputs(&r, i ? "," : "");
 				bputs(&r, one.s);
-				say_prefixed("hist ", one.s);
+				if (!was_reset)
+					say_prefixed("hist ", one.s);
 			}
 			free(one.s);
 		} else {
@@ -2010,15 +2030,9 @@ static void claude_turn(unsigned my_turn)
 		pthread_mutex_lock(&mu);
 		if (barge_held)   /* (you are being heard: the pause comes back to nothing to say) */
 			barge_state = LISTENING;
-		else if (bg_listen) {
-			bg_listen = 0;
-			set_state(HEARING);
-			if (bg_partial[0]) {
-				say("partial %s", bg_partial);
-				bg_partial[0] = 0;
-			}
-			pthread_cond_broadcast(&cv);
-		} else
+		else if (bg_listen)
+			bg_listen_promote(0);
+		else
 			set_state(LISTENING);
 		pthread_mutex_unlock(&mu);
 	}
@@ -2283,14 +2297,9 @@ static void *stt_main(void *arg)
 						int emit = 1;
 						pthread_mutex_lock(&mu);
 						if (bg_listen && cur_seq == live_seq) {
-							if (wc >= BG_BARGE_WORDS) {
-								/* Confirmed user speech (3+ words): pause/cut TTS and promote seamlessly to HEARING */
-								bg_listen = 0;
+							if (wc >= BG_BARGE_WORDS) {   /* (words enough to mean it: the answer stops, this partial shown below) */
 								bg_partial[0] = 0;
-								cut_in();
-								hangup = 0;
-								set_state(HEARING);
-								pthread_cond_broadcast(&cv);
+								bg_listen_promote(1);
 							} else {
 								if (has_split)
 									snprintf(bg_partial, sizeof bg_partial, "%s\t%s", lk ? lk : "", tl);
@@ -2346,6 +2355,20 @@ static void *stt_main(void *arg)
 	return NULL;
 }
 
+static void hist_fresh(void)   /* (under mu, the worker's alone, as hist[] and the prompt are) after a `reset`: the history
+				  emptied, with whatever a turn cut by it still wrote, and the prompt read again */
+{
+	static unsigned hist_gen;
+	if (hist_gen == reset_gen)
+		return;
+	hist_gen = reset_gen;
+	for (int i = 0; i < nhist; i++)
+		free(hist[i].text);
+	nhist = 0;
+	char *np = prompt_path[0] ? file_text(prompt_path, 4 << 20) : NULL;
+	if (np)
+		free(prompt_extra), prompt_extra = np;
+}
 static void *worker_main(void *arg)
 {
 	(void)arg;
@@ -2357,6 +2380,7 @@ static void *worker_main(void *arg)
 			pthread_mutex_unlock(&mu);
 			return NULL;
 		}
+		hist_fresh();
 		char *fm = first_msg;
 		int fk = first_kind;
 		first_msg = NULL;
@@ -2369,6 +2393,8 @@ static void *worker_main(void *arg)
 			unsigned st = turn;
 			if (all)
 				set_state(THINKING);
+			else if (state == LISTENING)   /* (nothing to answer: said again, so an app in Continuous hears on) */
+				say("state listening");
 			pthread_mutex_unlock(&mu);
 			if (all) {
 				hist_add("user", all);
@@ -2535,15 +2561,7 @@ int main(int argc, char **argv)
 						wav_play_stop_locked(1);
 						if (!dictating) {
 							if (bg_listen) {
-								bg_listen = 0;
-								cut_in();
-								hangup = 0;
-								set_state(HEARING);
-								if (bg_partial[0]) {
-									say("partial %s", bg_partial);
-									bg_partial[0] = 0;
-								}
-								pthread_cond_broadcast(&cv);
+								bg_listen_promote(1);
 							} else {
 								if (state == THINKING || state == SPEAKING) {
 									if (ptt && !continuous_mode)
@@ -2617,16 +2635,6 @@ int main(int argc, char **argv)
 						}
 						hq_tail = NULL;
 						hold_pending = 0;
-						for (int hi = 0; hi < nhist; hi++)
-							free(hist[hi].text);
-						nhist = 0;
-						if (prompt_path[0]) {
-							char *np = file_text(prompt_path, 4 << 20);
-							if (np) {
-								free(prompt_extra);
-								prompt_extra = np;
-							}
-						}
 						set_state(LISTENING);
 						pthread_cond_broadcast(&cv);
 						pthread_mutex_unlock(&mu);
@@ -2757,17 +2765,10 @@ int main(int argc, char **argv)
 			tx_len = 0;
 			preview_active = 0;
 			pip_only_tx = 0;
-			if (bg_listen) {
-				bg_listen = 0;
-				set_state(HEARING);
-				if (bg_partial[0]) {
-					say("partial %s", bg_partial);
-					bg_partial[0] = 0;
-				}
-				pthread_cond_broadcast(&cv);
-			} else {
+			if (bg_listen)
+				bg_listen_promote(0);
+			else
 				set_state(LISTENING);
-			}
 		}
 		if (hangup && state == LISTENING && answer_done && !dictating) {   /* (end_call: its last sentence has been said) */
 			say("hangup");
