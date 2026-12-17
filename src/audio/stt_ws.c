@@ -7,6 +7,7 @@
 #include <dlfcn.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -18,6 +19,14 @@ typedef long long ws_off;
 struct ws_frame { int age, flags; ws_off offset, bytesleft; size_t len; };
 
 #define CURLE_AGAIN 81
+#define STT_WS_RBUF_MAX (2u * 1024u * 1024u)
+
+static int ws_progress(void *ud, int64_t dt, int64_t dn, int64_t ut, int64_t un)
+{
+	(void)dt, (void)dn, (void)ut, (void)un;
+	const volatile sig_atomic_t *ab = ud;
+	return ab && *ab ? 1 : 0;
+}
 
 static int (*w_global)(long);
 static void *(*w_easy)(void);
@@ -99,17 +108,24 @@ void stt_ws_close(SttWs *w)
 		w_slist_free(w->hdrs);
 		w->hdrs = NULL;
 	}
+	free(w->rbuf);
+	w->rbuf = NULL;
 	w->fd = -1;
 	w->seq = 0;
 	w->sent = 0;
 	w->rlen = 0;
+	w->rcap = 0;
+	w->rready = 0;
 }
 
-int stt_ws_open(SttWs *w, const char *ws_url, const char *api_key, const char *user_agent)
+int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char *user_agent,
+		   const volatile sig_atomic_t *abort_flag)
 {
 	if (w->curl)
 		return 0;
 	if (!ws_url || !ws_url[0] || !api_key || !api_key[0] || stt_ws_load() != 0)
+		return -1;
+	if (abort_flag && *abort_flag)
 		return -1;
 	if (w->fail_at > 0 && ws_now() - w->fail_at < 4.0)
 		return -1;
@@ -124,8 +140,13 @@ int stt_ws_open(SttWs *w, const char *ws_url, const char *api_key, const char *u
 	w_setopt(c, 10023, hl);                                         /* CURLOPT_HTTPHEADER */
 	w_setopt(c, 10018, user_agent ? user_agent : "cyberslate");     /* CURLOPT_USERAGENT */
 	w_setopt(c, 99, 1L);                                            /* CURLOPT_NOSIGNAL */
-	w_setopt(c, 78, 6L);                                            /* CURLOPT_CONNECTTIMEOUT */
+	w_setopt(c, 78, 5L);                                            /* CURLOPT_CONNECTTIMEOUT */
 	w_setopt(c, 141, 2L);                                           /* CURLOPT_CONNECT_ONLY = 2 (WebSocket) */
+	if (abort_flag) {
+		w_setopt(c, 20219, ws_progress);                        /* CURLOPT_XFERINFOFUNCTION */
+		w_setopt(c, 10057, (void *)abort_flag);                 /* CURLOPT_XFERINFODATA */
+		w_setopt(c, 43, 0L);                                    /* CURLOPT_NOPROGRESS */
+	}
 	int r = w_perform(c);
 	w_getinfo(c, 0x200002, &code);                                  /* CURLINFO_RESPONSE_CODE */
 	if (r || (code && code != 101)) {
@@ -141,7 +162,13 @@ int stt_ws_open(SttWs *w, const char *ws_url, const char *api_key, const char *u
 	w->ping_at = ws_now();
 	w->fail_at = 0;
 	w->rlen = 0;
+	w->rready = 0;
 	return 0;
+}
+
+int stt_ws_open(SttWs *w, const char *ws_url, const char *api_key, const char *user_agent)
+{
+	return stt_ws_open_ex(w, ws_url, api_key, user_agent, NULL);
 }
 
 int stt_ws_send(SttWs *w, const void *buf, size_t n, unsigned flags, const volatile sig_atomic_t *abort_flag)
@@ -171,15 +198,19 @@ int stt_ws_send(SttWs *w, const void *buf, size_t n, unsigned flags, const volat
 	return 0;
 }
 
-int stt_ws_recv(SttWs *w, int timeout_ms, char *out, size_t on, const volatile sig_atomic_t *abort_flag)
+int stt_ws_recv_dyn(SttWs *w, int timeout_ms, const volatile sig_atomic_t *abort_flag)
 {
 	if (!w->curl)
 		return -1;
+	if (w->rready) {
+		w->rlen = 0;
+		w->rready = 0;
+	}
 	double deadline = ws_now() + (double)timeout_ms / 1000.0;
 	for (;;) {
 		size_t got = 0;
 		const struct ws_frame *meta = NULL;
-		char tmp[2048];
+		char tmp[4096];
 		int r = w_ws_recv(w->curl, tmp, sizeof tmp, &got, &meta);
 		if (r == CURLE_AGAIN) {
 			double rem = deadline - ws_now();
@@ -204,38 +235,104 @@ int stt_ws_recv(SttWs *w, int timeout_ms, char *out, size_t on, const volatile s
 		if (meta && (meta->flags & STT_WS_CLOSE))
 			return -1;
 		if (meta && (meta->flags & STT_WS_TEXT)) {
-			if (w->rlen + got < sizeof w->rbuf - 1) {
-				memcpy(w->rbuf + w->rlen, tmp, got);
-				w->rlen += got;
-				w->rbuf[w->rlen] = 0;
+			if (w->rlen + got + 1 <= STT_WS_RBUF_MAX) {
+				if (w->rlen + got + 1 > w->rcap) {
+					size_t nc = w->rcap ? w->rcap * 2 : 8192;
+					while (nc < w->rlen + got + 1)
+						nc *= 2;
+					if (nc > STT_WS_RBUF_MAX)
+						nc = STT_WS_RBUF_MAX;
+					char *nb = realloc(w->rbuf, nc);
+					if (nb)
+						w->rbuf = nb, w->rcap = nc;
+				}
+				if (w->rbuf && w->rlen + got + 1 <= w->rcap) {
+					memcpy(w->rbuf + w->rlen, tmp, got);
+					w->rlen += got;
+					w->rbuf[w->rlen] = 0;
+				}
 			}
 			if (meta->bytesleft == 0) {
-				size_t cp = w->rlen < on - 1 ? w->rlen : on - 1;
-				memcpy(out, w->rbuf, cp);
-				out[cp] = 0;
-				w->rlen = 0;
+				if (!w->rbuf) {
+					w->rbuf = malloc(1);
+					if (!w->rbuf)
+						return -1;
+					w->rbuf[0] = 0;
+					w->rcap = 1;
+				}
+				w->rready = 1;
 				return 1;
 			}
 		}
 	}
 }
 
-void stt_ws_parse(const char *msg, char *typ, size_t tn, char *txt, size_t xn, unsigned *seq_out)
+int stt_ws_recv(SttWs *w, int timeout_ms, char *out, size_t on, const volatile sig_atomic_t *abort_flag)
 {
-	jtok t[64];
-	typ[0] = txt[0] = 0;
+	int rr = stt_ws_recv_dyn(w, timeout_ms, abort_flag);
+	if (rr != 1)
+		return rr;
+	if (out && on) {
+		size_t cp = w->rlen < on - 1 ? w->rlen : on - 1;
+		if (cp && w->rbuf)
+			memcpy(out, w->rbuf, cp);
+		out[cp] = 0;
+	}
+	return 1;
+}
+
+char *stt_ws_parse_ex(const char *msg, char *typ, size_t tn, unsigned *seq_out, int *has_sentences_out)
+{
+	jtok st[128];
+	jtok *t = st, *heap = NULL;
+	int cap = 128, nt;
+	size_t mlen = msg ? strlen(msg) : 0;
+
+	if (typ && tn)
+		typ[0] = 0;
 	if (seq_out)
 		*seq_out = 0;
-	int nt = json_parse(msg, strlen(msg), t, 64);
-	if (nt < 1 || t[0].type != J_OBJ)
-		return;
+	if (has_sentences_out)
+		*has_sentences_out = 0;
+	if (!mlen)
+		return NULL;
+
+	nt = json_parse(msg, mlen, t, cap);
+	while (nt == -2 && cap < 262144) {
+		cap = cap < 1024 ? 1024 : cap * 2;
+		jtok *nb = realloc(heap, (size_t)cap * sizeof(jtok));
+		if (!nb)
+			break;
+		heap = t = nb;
+		nt = json_parse(msg, mlen, t, cap);
+	}
+	if (nt < 1 || t[0].type != J_OBJ) {
+		free(heap);
+		return NULL;
+	}
 	int k = json_get(msg, t, 0, "type");
-	if (k >= 0 && t[k].type == J_STR)
+	if (typ && tn && k >= 0 && t[k].type == J_STR)
 		json_str(msg, t, k, typ, tn);
-	k = json_get(msg, t, 0, "text");
-	if (k >= 0 && t[k].type == J_STR)
-		json_str(msg, t, k, txt, xn);
 	k = json_get(msg, t, 0, "seq");
 	if (seq_out && k >= 0 && t[k].type == J_PRIM)
 		*seq_out = (unsigned)json_int(msg, t, k);
+	k = json_get(msg, t, 0, "sentences");
+	if (has_sentences_out && k >= 0 && t[k].type == J_ARR && t[k].size > 0)
+		*has_sentences_out = 1;
+	k = json_get(msg, t, 0, "text");
+	char *txt = (k >= 0 && t[k].type == J_STR) ? json_strdup(msg, t, k) : NULL;
+	free(heap);
+	return txt;
+}
+
+void stt_ws_parse(const char *msg, char *typ, size_t tn, char *txt, size_t xn, unsigned *seq_out)
+{
+	if (txt && xn)
+		txt[0] = 0;
+	char *s = stt_ws_parse_ex(msg, typ, tn, seq_out, NULL);
+	if (s) {
+		if (txt && xn)
+			snprintf(txt, xn, "%s", s);
+		free(s);
+	}
 }

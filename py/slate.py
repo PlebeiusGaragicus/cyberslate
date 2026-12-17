@@ -183,12 +183,25 @@ def spoken_from(js: str, offset_ms: int = 0) -> "tuple[str, list[Spoken]]":
     out: "list[Spoken]" = []
     for se in d.get("sentences") or []:
         words: "list[tuple[str, int, int]]" = []
-        for tk in se.get("tokens") or []:
-            t = str(tk.get("text", ""))
-            a, b = int(float(tk.get("start", 0)) * 1000) + offset_ms, int(float(tk.get("end", 0)) * 1000) + offset_ms
-            alone = t.startswith(" ") and any(ch.isalnum() for ch in t)   # (" ," is punctuation: the word before's)
-            if not words or alone or not t.strip(): words.append((t.strip(), a, b))
-            else: w = words[-1]; words[-1] = (w[0] + t, w[1], b)   # (a piece of the word before: "qu" "ick")
+        if se.get("tokens"):
+            for tk in se.get("tokens") or []:
+                t = str(tk.get("text", ""))
+                a, b = int(float(tk.get("start", 0)) * 1000) + offset_ms, int(float(tk.get("end", 0)) * 1000) + offset_ms
+                alone = t.startswith(" ") and any(ch.isalnum() for ch in t)   # (" ," is punctuation: the word before's)
+                if not words or alone or not t.strip(): words.append((t.strip(), a, b))
+                else: w = words[-1]; words[-1] = (w[0] + t, w[1], b)   # (a piece of the word before: "qu" "ick")
+        elif se.get("words"):
+            # Pre-grouped words: either [word, start_ms, end_ms] (integers) or {"word"/"text", "start", "end"} (seconds).
+            for w_ in se.get("words") or []:
+                if isinstance(w_, (list, tuple)) and len(w_) >= 3:
+                    wt = str(w_[0]).strip()
+                    a, b = int(w_[1]) + offset_ms, int(w_[2]) + offset_ms
+                    if wt: words.append((wt, a, b))
+                elif isinstance(w_, dict):
+                    wt = str(w_.get("word", w_.get("text", ""))).strip()
+                    a = int(float(w_.get("start", 0)) * 1000) + offset_ms
+                    b = int(float(w_.get("end", 0)) * 1000) + offset_ms
+                    if wt: words.append((wt, a, b))
         words = [w for w in words if w[0]]
         if words: out.append({"text": str(se.get("text", "")).strip(), "start": words[0][1], "end": words[-1][2], "words": words})
     return str(d.get("text", "")).strip(), out

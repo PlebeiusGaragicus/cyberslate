@@ -95,7 +95,8 @@ class Entry:
         self.audio, self.secs = "", 0.0   # a voice memo: its recording (in audio/), its length
         self.heard = False                # … its words are in the text (the transcript came)
         self.rec = False                  # … being recorded (or cut short: mend())
-        self.redo = False                 # … its words to be fetched again (e.g. legacy transcripts truncated at 4,095 bytes)
+        self.redo = False                 # … its words to be fetched again (live-stream draft or legacy 4,095-byte cap)
+        self.head = -1                    # … length of typed prefix before redo words (-1: legacy heuristic)
         self.blank = False                # … the transcriber heard no words in it (not sent again unless asked)
         self.seen = False                 # … opened since its brief came (until then its row is bold)
         self.orig = None   # its line as read (how a change finds it again)
@@ -110,6 +111,7 @@ class Entry:
         if self.audio and self.heard: d["heard"] = 1
         if self.audio and self.rec: d["rec"] = 1
         if self.audio and self.redo: d["redo"] = 1
+        if self.audio and self.redo and self.head >= 0: d["head"] = self.head
         if self.audio and self.blank and not self.heard: d["blank"] = 1
         if self.audio and self.seen: d["seen"] = 1
         return json.dumps(d, ensure_ascii=False, separators=(",", ":"))
@@ -132,6 +134,7 @@ def parse(line):
     e.heard = bool(d.get("heard"))
     e.rec = bool(d.get("rec"))
     e.redo = bool(d.get("redo"))
+    e.head = int(d["head"]) if isinstance(d.get("head"), int) and d["head"] >= 0 else -1
     e.blank = bool(d.get("blank"))
     e.seen = bool(d.get("seen"))
     e.orig = line
@@ -227,8 +230,11 @@ def change(e, new_line):
 
 def with_words(e, text):
     """E's text with its recording's words TEXT after what was typed; for one fetched again (redo), what was typed is
-    what came before the old words (where the new ones begin in it), the old words replaced."""
+    preserved via e.head (or where the new words begin in e.text) and the old words are replaced."""
     if e.redo:
+        if e.head >= 0:
+            prefix = e.text[:e.head].strip()
+            return (prefix + "\n" + text).strip() if prefix else text.strip()
         k = e.text.find(text[:40]) if len(text) >= 40 else -1
         return ((e.text[:k] if k >= 0 else "") + text).strip()
     return (e.text + "\n" + text).strip()
@@ -919,6 +925,7 @@ class VoiceEntryScreen(Screen):
         y += 58
         why = ""
         if a.briefing == e.audio: why = "The agent is reading it…"
+        elif e.redo and e.audio in a.transcribing: why = "Refining transcript… Its brief comes right after."
         elif not e.heard or not e.text.strip(): why = "Its brief comes after its words." if not e.blank else ""
         elif len(e.text.split()) < brief.MIN_WORDS: why = "Too short for a brief."
         elif b and b.get("err") and b.get("tries", 0) >= brief.MAX_TRIES: why = "No brief came (%s)." % b["err"][:80]
@@ -1788,8 +1795,13 @@ class JournalApp(kit.App):
             "want_paused": bool(paused),
             "started_paused": bool(paused),
             "after_save": "save",
+            "stream_on": False,
             "stream_had": False,
+            "stream_miss": False,
+            "stream_words_ok": True,
             "stream_segs": [],
+            "stream_sents": [],
+            "pending_sents": None,
             "stream_break": False,
             "partial": "",
             "secs": 0.0,
@@ -1864,14 +1876,16 @@ class JournalApp(kit.App):
         if vo and (vo.get("stream_segs") or vo.get("partial")):
             bubs = []
             prev_end = None
-            for start_ms, end_ms, txt, brk in vo.get("stream_segs", []):
+            for seg in vo.get("stream_segs", []):
+                start_ms, end_ms, txt, brk = seg[0], seg[1], seg[2], seg[3]
+                sub_segs = seg[4] if len(seg) > 4 and seg[4] else [(start_ms, end_ms, txt)]
                 if not txt:
                     continue
                 if not bubs or brk or (prev_end is not None and start_ms - prev_end >= LONG_PAUSE):
-                    bubs.append({"text": txt, "segs": [(start_ms, end_ms, txt)]})
+                    bubs.append({"text": txt, "segs": list(sub_segs)})
                 else:
                     bubs[-1]["text"] += " " + txt
-                    bubs[-1]["segs"].append((start_ms, end_ms, txt))
+                    bubs[-1]["segs"].extend(sub_segs)
                 prev_end = end_ms
             return bubs, vo.get("partial", ""), False
         L = self.live
@@ -1965,6 +1979,23 @@ class JournalApp(kit.App):
             except (ValueError, TypeError):
                 pass
             return
+        elif what == "stream_on":
+            vo["stream_on"] = True
+            return
+        elif what == "stream_miss":
+            vo["stream_miss"] = True
+            vo["stream_words_ok"] = False
+            return
+        elif what == "final_words":
+            parts = str(v).split(" ", 1)
+            if len(parts) == 2:
+                try:
+                    off_ms = int(parts[0])
+                except ValueError:
+                    off_ms = 0
+                _, sents = slate.spoken_from(parts[1], off_ms)
+                vo["pending_sents"] = sents or None
+            return
         elif what == "partial":
             vo["stream_had"] = True
             vo["partial"] = str(v).strip()
@@ -1973,6 +2004,7 @@ class JournalApp(kit.App):
         elif what == "final":
             vo["stream_had"] = True
             vo["partial"] = ""
+            pending_sents = vo.pop("pending_sents", None)
             parts = str(v).split(" ", 2)
             if len(parts) == 3:
                 try:
@@ -1990,7 +2022,27 @@ class JournalApp(kit.App):
             if txt:
                 brk = bool(vo.get("stream_break"))
                 vo["stream_break"] = False
-                vo["stream_segs"].append((s_ms, e_ms, txt, brk))
+                sub_segs = [(s_ms, e_ms, txt)]
+                if pending_sents:
+                    if stop_spoken:
+                        want = len(txt.split())
+                        trimmed, seen = [], 0
+                        for se in pending_sents:
+                            ws = se["words"][:max(0, want - seen)]
+                            seen += len(ws)
+                            if ws:
+                                trimmed.append({"text": " ".join(w[0] for w in ws), "start": ws[0][1], "end": ws[-1][2], "words": ws})
+                            if seen >= want:
+                                break
+                        pending_sents = trimmed
+                    if pending_sents:
+                        vo["stream_sents"].extend(pending_sents)
+                        sub_segs = [(se["start"], se["end"], se["text"]) for se in pending_sents if se.get("text")] or sub_segs
+                    else:
+                        vo["stream_words_ok"] = False
+                else:
+                    vo["stream_words_ok"] = False
+                vo["stream_segs"].append((s_ms, e_ms, txt, brk, sub_segs))
                 if isinstance(top, NotebookScreen):
                     top.follow = True
             if stop_spoken and isinstance(top, NotebookScreen):
@@ -2017,8 +2069,16 @@ class JournalApp(kit.App):
             after = vo.get("after_save", "save")
             secs = float(v or 0)
             stream_segs = vo.get("stream_segs") or []
+            stream_sents = vo.get("stream_sents") or []
             stream_tail = (vo.get("partial") or "").strip()
-            stream_parts = [t for _, _, t, _ in stream_segs if t]
+            stream_complete = (
+                bool(stream_segs)
+                and not stream_tail
+                and not vo.get("stream_miss")
+                and bool(vo.get("stream_words_ok"))
+                and bool(stream_sents)
+            )
+            stream_parts = [seg[2] for seg in stream_segs if seg[2]]
             if stream_tail:
                 stream_parts.append(stream_tail)
             stream_text = " ".join(stream_parts).strip()
@@ -2043,19 +2103,39 @@ class JournalApp(kit.App):
                 return
 
             e.secs, e.rec = secs, False
-            if stream_text:
+            if stream_complete:
+                # Single-pass WebSocket transcription returned both final text and word timestamps:
+                # write .words.json directly and skip any second HTTP transcription upload.
+                save_words(e.audio, stream_sents)
                 e.text = with_words(e, stream_text)
                 e.heard = True
                 self.live = None
+            elif stream_text:
+                typed = e.text.strip()
+                e.text = (typed + "\n" + stream_text).strip() if typed else stream_text
+                if auto_transcribe():
+                    # Show streamed words immediately; whole-WAV pass upgrades e.text and attaches
+                    # word timestamps before /synopsis runs (used when WS lacked sentences or dropped).
+                    e.heard = False
+                    e.redo = True
+                    e.head = len(typed)
+                else:
+                    e.heard = True
+                self.live = None
             change(e, e.line())
-            self.logm("journal: a voice memo saved (%s, %s)" % (e.audio, clock_label(e.secs)))
+            if stream_complete:
+                self.logm("journal: a voice memo saved (%s, %s, single-pass %d sentences)" % (e.audio, clock_label(e.secs), len(stream_sents)))
+            else:
+                self.logm("journal: a voice memo saved (%s, %s)" % (e.audio, clock_label(e.secs)))
             if not stream_text:
                 self.live_finish(e)
+            elif stream_complete:
+                self.brief_all()
             else:
-                # Word timestamps & /synopsis fetched cleanly in background when Wi-Fi is up without overwriting e.text
                 if auto_transcribe() and can_hear(self):
                     self.transcribe_entry(e)
-                self.brief_all()
+                if e.heard:
+                    self.brief_all()
 
             if after == "assistant":
                 u = top.under if isinstance(top, NotebookScreen) else None
@@ -2151,13 +2231,19 @@ class JournalApp(kit.App):
         self.asked.discard(name)
         if ok and not text:   # (it was heard, and there are no words in it: noise, a breath. Not sent again by itself)
             self.logm("journal: no words were heard in %s" % name)
+            kept = False
             for e in load():
                 if e.audio == name and not e.heard:
-                    e.blank = True
+                    if e.redo and e.text.strip():
+                        e.heard, e.redo, e.head = True, False, -1
+                        kept = True
+                    else:
+                        e.blank = True
                     change(e, e.line())
                     break
-            if asked and self.visible: self.toast("No words were heard in it")
+            if asked and self.visible and not kept: self.toast("No words were heard in it")
             self.after_change(name)
+            if kept and not self.sync_wait: self.brief_all()
             return
         if not ok:   # (said only when it was asked for by a tap: the sync tries again by itself)
             self.logm("journal: no words came back for %s (%s)" % (name, text[:80] or "nothing"))
@@ -2169,6 +2255,7 @@ class JournalApp(kit.App):
             if e.audio == name:
                 e.text, e.heard = with_words(e, text), True
                 e.redo = e.blank = False
+                e.head = -1
                 change(e, e.line())
                 break
         self.after_change(name)
@@ -2211,7 +2298,7 @@ class JournalApp(kit.App):
 
     def live_step(self):
         L, vo = self.live, self.rec_voice
-        if not L or not vo or vo["state"] != "rec" or vo.get("stream_had") or not L["ok"] or time.monotonic() - L["t"] < 0.9: return
+        if not L or not vo or vo["state"] != "rec" or vo.get("stream_on") or vo.get("stream_had") or not L["ok"] or time.monotonic() - L["t"] < 0.9: return
         L["t"] = time.monotonic()
         if not can_hear(self): L["ok"] = False; self.logm("journal: offline: the words after Stop, whole"); return
         p = audio_path(L["name"])

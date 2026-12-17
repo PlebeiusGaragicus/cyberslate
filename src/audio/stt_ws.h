@@ -21,8 +21,10 @@ typedef struct {
 	size_t sent;
 	double fail_at;
 	double ping_at;
-	char rbuf[8192];
+	char *rbuf;
 	size_t rlen;
+	size_t rcap;
+	int rready;
 } SttWs;
 
 /* Resolve TRANSCRIBE_WS_URL (or derive from TRANSCRIBE_URL) and ABVStudio API key from CYBERSLATE_SECRETS.
@@ -32,19 +34,30 @@ int stt_ws_config(char *ws_url, size_t un, char *api_key, size_t kn);
 /* Dynamically load libcurl WebSocket symbols. Returns 0 on success, -1 if unavailable. */
 int stt_ws_load(void);
 
-/* Close an active WebSocket connection and reset session fields. */
+/* Close an active WebSocket connection and reset session fields (frees rbuf). */
 void stt_ws_close(SttWs *w);
 
 /* Open a WebSocket connection to WS_URL with Bearer API_KEY (4 s backoff after failure).
- * Returns 0 on success, -1 on failure. */
+ * Optional ABORT_FLAG interrupts the handshake quickly if non-zero. Returns 0 on success, -1 on failure. */
+int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char *user_agent,
+		   const volatile sig_atomic_t *abort_flag);
 int stt_ws_open(SttWs *w, const char *ws_url, const char *api_key, const char *user_agent);
 
 /* Send a complete WebSocket frame (STT_WS_TEXT or STT_WS_BINARY). Returns 0 on success, -1 on error/abort. */
 int stt_ws_send(SttWs *w, const void *buf, size_t n, unsigned flags, const volatile sig_atomic_t *abort_flag);
 
-/* Receive one complete WebSocket text frame (timeout_ms == 0 is non-blocking).
+/* Receive one complete WebSocket text frame into w->rbuf (growable up to 2 MiB; timeout_ms == 0 is non-blocking).
+ * Returns 1 if a complete NUL-terminated frame is ready in w->rbuf (length w->rlen), 0 if none ready, -1 on error. */
+int stt_ws_recv_dyn(SttWs *w, int timeout_ms, const volatile sig_atomic_t *abort_flag);
+
+/* Receive one complete WebSocket text frame copied into OUT (truncating at ON-1).
  * Returns 1 if a frame was copied into OUT, 0 if none ready, -1 on close/error. */
 int stt_ws_recv(SttWs *w, int timeout_ms, char *out, size_t on, const volatile sig_atomic_t *abort_flag);
 
-/* Parse a JSON frame from /v1/audio/transcriptions/stream into type ("partial"|"final"|"error"|...), text, seq. */
+/* Parse a JSON frame from /v1/audio/transcriptions/stream into type ("partial"|"final"|"error"|...), text, seq.
+ * Handles arbitrarily large frames (e.g. final frames containing a "sentences" array). */
 void stt_ws_parse(const char *msg, char *typ, size_t tn, char *txt, size_t xn, unsigned *seq_out);
+
+/* Extended parse: returns heap-allocated text (caller frees; NULL if absent/empty) and sets *has_sentences_out = 1
+ * when the frame carries a non-empty "sentences" array. */
+char *stt_ws_parse_ex(const char *msg, char *typ, size_t tn, unsigned *seq_out, int *has_sentences_out);

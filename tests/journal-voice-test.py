@@ -326,5 +326,67 @@ pm2 = open(play_mic_log).read() if os.path.exists(play_mic_log) else ""
 check("NotebookScreen paused: tapping active bubble again stops SCO playback",
       "CMD play_stop" in pm2)
 s.tap(80, 44, 2.0)
+# Without final_words, Pass 2 HTTP whole-WAV pass runs and upgrades e.text cleanly instead of discarding it
+t = time.time()
+while time.time() - t < 8:
+    es = [json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()] if os.path.exists(f"{s.home}/journal/journal.jsonl") else []
+    if es and es[-1].get("heard") == 1:
+        break
+    time.sleep(0.25)
+es = [json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()] if os.path.exists(f"{s.home}/journal/journal.jsonl") else []
+v_up = es[-1] if es else {}
+check("fallback Pass 2 upgrades streamed draft to full-WAV transcript and clears redo/head",
+      v_up.get("heard") == 1 and v_up.get("text") == "It was low tide and the herons were out."
+      and "redo" not in v_up and "head" not in v_up)
+s.close()
+
+# Single-pass WS transcription with final_words: writes .words.json directly and skips any second HTTP upload
+sp_mic = f"{tmp}/mic-singlepass"
+sp_json = json.dumps({
+    "type": "final", "seq": 1, "text": "Developing new user interface.",
+    "sentences": [{
+        "text": "Developing new user interface.", "start": 0.1, "end": 1.8,
+        "tokens": [
+            {"text": " Developing", "start": 0.1, "end": 0.6},
+            {"text": " new", "start": 0.6, "end": 0.8},
+            {"text": " user", "start": 0.9, "end": 1.2},
+            {"text": " interface.", "start": 1.2, "end": 1.8},
+        ]
+    }]
+}, separators=(",", ":"))
+with open(sp_mic, "w") as f:
+    f.write(f'''#!/bin/sh
+[ "$1" = record ] || exit 2
+sleep 0.2; echo rec; echo stream_on
+while read l; do
+    case "$l" in
+        stop) break ;;
+    esac
+done
+printf 'final_words 1000 %s\\n' '{sp_json}'
+echo "final 1000 3200 Developing new user interface."
+python3 -I -c "
+import os, struct, sys
+n = 32000
+for o in sys.argv[1:]:
+    f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')
+    f.write(b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))" "$2" $4
+echo "done 2.0"
+''')
+os.chmod(sp_mic, 0o755)
+times_before = got.get("times", 0)
+s = drive.Slate("journal", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": sp_mic, "CYBERSLATE_PLAY_CMD": play,
+                                           "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
+s._line("headset 2"); time.sleep(1.5)
+s.tap(80, 44, 1.8)   # ‹ Save triggers stop -> final_words + final -> done
+es = [json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()] if os.path.exists(f"{s.home}/journal/journal.jsonl") else []
+v_sp = es[-1] if es else {}
+wp = f"{s.home}/journal/audio/{v_sp.get('audio', '')[:-4]}.words.json"
+ws_data = json.load(open(wp)) if v_sp.get("audio") and os.path.exists(wp) else []
+check("single-pass WS writes .words.json directly with offset timestamps",
+      v_sp.get("heard") == 1 and v_sp.get("text") == "Developing new user interface."
+      and len(ws_data) == 1 and ws_data[0]["start"] == 1100 and ws_data[0]["words"][0][0] == "Developing")
+check("single-pass WS skips redundant HTTP transcription upload",
+      got.get("times", 0) == times_before)
 s.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 print("all as expected" if all(ok) else "NOT as expected")

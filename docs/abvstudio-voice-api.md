@@ -151,7 +151,7 @@ to 50 MB. 25 European languages, detected by itself, with punctuation. A
     WSS https://api.abvstudio.net/v1/audio/transcriptions/stream
     Authorization: Bearer KEY
 
-Used by `cyberslate-call` during push-to-talk calls to stream words back live every ~1 s while the user speaks:
+Used by `cyberslate-call` (voice calls) and `cyberslate-mic` (live Journal memos) to stream words back live every ~1 s while the user speaks:
 
 - **Client → Server:**
   - JSON `{"type": "start", "rate": 16000, "seq": N}` — begins a new utterance.
@@ -161,7 +161,7 @@ Used by `cyberslate-call` during push-to-talk calls to stream words back live ev
 - **Server → Client:**
   - `{"type": "started", "seq": N}` | `{"type": "pong"}`
   - `{"type": "partial", "text": "…", "seq": N, "ms": M}` — live transcript updates (~1 s cadence, only when changed; long monologues checkpoint cleanly at quiet pauses after 10 s so latency stays under ~0.2 s).
-  - `{"type": "final", "text": "…", "seq": N, "ms": M}` — finalized transcript after `commit`.
+  - `{"type": "final", "text": "…", "seq": N, "ms": M, "sentences": [...]}` — finalized transcript after `commit`. When the optional `"sentences"` array is included (same Parakeet `sentences`/`tokens` structure in seconds as HTTP `ndjson`, or pre-grouped `words` in ms, offset from the start of `seq`), Journal writes `.words.json` directly in a single pass with no second HTTP transcription upload.
   - `{"type": "error", "error": "…", "seq": N}`.
 
 ## Long recordings: transcripts
