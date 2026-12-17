@@ -360,6 +360,18 @@ static void cue_vol_pip(int vol127)   /* (under mu) gentle volume-feedback pop o
 	pthread_cond_broadcast(&cv);
 }
 static int sco_fd = -1;
+static int wav_play_fd = -1;       /* (mu) inline saved-audio WAV playback over active SCO link */
+static int wav_play_tail;          /* (mu) silence packets after WAV playback stops so connsys doesn't buzz */
+static void wav_play_stop_locked(int emit)
+{
+	if (wav_play_fd >= 0) {
+		close(wav_play_fd);
+		wav_play_fd = -1;
+		wav_play_tail = 8;
+		if (emit)
+			say("wav_done");
+	}
+}
 static void *tx_main(void *arg)
 {
 	(void)arg;
@@ -370,7 +382,8 @@ static void *tx_main(void *arg)
 		int16_t pcm[SCO_RX_MAX];
 		uint8_t air[60];
 		pthread_mutex_lock(&mu);
-		while (!quitting && dtx_len < per && (tx_len < per || barge_held || dictating))
+		while (!quitting && dtx_len < per &&
+		       ((tx_len < per && wav_play_fd < 0 && wav_play_tail <= 0) || barge_held || dictating))
 			pthread_cond_wait(&cv, &mu);
 		if (quitting) {
 			pthread_mutex_unlock(&mu);
@@ -379,7 +392,7 @@ static void *tx_main(void *arg)
 		if (dtx_len >= per) {
 			for (size_t i = 0; i < per; i++)
 				pcm[i] = dict_txq[dtx_head], dtx_head = (dtx_head + 1) % DTXQ, dtx_len--;
-		} else {
+		} else if (tx_len >= per) {
 			for (size_t i = 0; i < per; i++)
 				pcm[i] = txq[tx_head], tx_head = (tx_head + 1) % TXQ, tx_len--;
 			if (!tx_len)
@@ -387,6 +400,25 @@ static void *tx_main(void *arg)
 			tx_busy_until = sco_now() + (double)tx_len / sco_tx_rate() + 0.15;
 			if (tx_waiting > 0 && tx_len < TXQ - per * 4)
 				pthread_cond_broadcast(&cv);
+		} else if (wav_play_fd >= 0) {
+			int step = sco_tx_rate() == 16000 ? 1 : 2;
+			size_t need = per * (size_t)step;
+			int16_t src[SCO_RX_MAX * 2];
+			memset(src, 0, sizeof src);
+			ssize_t got = read(wav_play_fd, src, need * 2);
+			size_t n = got > 0 ? (size_t)(got / 2) : 0;
+			for (size_t i = 0; i < per; i++)
+				pcm[i] = (int16_t)(src[i * (size_t)step] * 0.45);
+			if (n < need) {
+				close(wav_play_fd);
+				wav_play_fd = -1;
+				wav_play_tail = 8;
+				say("wav_done");
+			}
+		} else {
+			memset(pcm, 0, per * sizeof pcm[0]);
+			if (wav_play_tail > 0)
+				wav_play_tail--;
 		}
 		pthread_mutex_unlock(&mu);
 		sco_tx_packet(&tx, pcm, air);
@@ -411,13 +443,17 @@ static void *tx_main(void *arg)
 static int waves;   /* --wave */
 static int ptt;     /* (mu) push to talk: `talk` begins a phrase and `send` ends it; the voice alone starts nothing */
 static int send_req;   /* (mu) `send` asked: flush all held chunks and send */
+static char save_dir[512];   /* --save-dir DIR: durable storage for offline/untranscribed WAVs (never unlinked on exit) */
 typedef struct HoldChunk {
 	unsigned seq;
 	int16_t *pcm;
 	size_t n;
 	int cont;
 	int offline;
-	char wav[96];
+	int persisted;
+	int reported;
+	char base[96];
+	char wav[640];
 	struct HoldChunk *next;
 } HoldChunk;
 static HoldChunk *hq_head, *hq_tail;   /* (mu) FIFO of chunks waiting to transcribe (never discarded on Wi-Fi drop) */
@@ -1286,7 +1322,9 @@ static void *tts_main(void *arg)
 static int write_utt_path(const char *path, const int16_t *s, size_t n)
 {
 	uint8_t h[44];
-	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	char tmp[700];
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	if (fd < 0)
 		return -1;
 	/* the level up for the transcriber (the OpenMove's mic is ~40 dB down): the peak to -3 dBFS, ×30 at most */
@@ -1301,12 +1339,21 @@ static int write_utt_path(const char *path, const int16_t *s, size_t n)
 	sco_wav_header(h, 16000, (uint32_t)n);
 	int ok = v && write(fd, h, 44) == 44 && write(fd, v, n * 2) == (ssize_t)(n * 2);
 	free(v);
-	close(fd);
-	return ok ? 0 : -1;
+	if (close(fd) != 0)
+		ok = 0;
+	if (!ok) {
+		unlink(tmp);
+		return -1;
+	}
+	if (rename(tmp, path) != 0) {
+		unlink(tmp);
+		return -1;
+	}
+	return 0;
 }
 static int transcribe_wav(const char *path, char *out, size_t on)
 {
-	char farg[160];
+	char farg[700];
 	snprintf(farg, sizeof farg, "file=@%s", path);
 	char *const av[] = {"curl", "-sS", "-f", "--connect-timeout", "8", "-m", "30", "-H", "@" HDR_ABV, "-F", farg,
 			    "-F", "response_format=text", stt_url, NULL};
@@ -1818,10 +1865,34 @@ static int ws_recv_text(SttWs *w, int timeout_ms, char *out, size_t on) { return
 static void ws_parse_msg(const char *msg, char *typ, size_t tn, char *txt, size_t xn, unsigned *seq_out) {
 	stt_ws_parse(msg, typ, tn, txt, xn, seq_out);
 }
+static void persist_chunk_wav(HoldChunk *hc)
+{
+	if (hc->wav[0])
+		return;
+	if (save_dir[0]) {
+		mkdir(save_dir, 0755);
+		time_t now = time(NULL);
+		struct tm tm;
+		localtime_r(&now, &tm);
+		snprintf(hc->base, sizeof hc->base, "S-%04d%02d%02d-%02d%02d%02d-%u.wav",
+			 tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, hc->seq);
+		snprintf(hc->wav, sizeof hc->wav, "%s/%s", save_dir, hc->base);
+		if (write_utt_path(hc->wav, hc->pcm, hc->n) == 0) {
+			hc->persisted = 1;
+			return;
+		}
+		hc->wav[0] = 0;
+		hc->base[0] = 0;
+	}
+	snprintf(hc->wav, sizeof hc->wav, "/var/tmp/butler-saved-%ld-%u.wav", (long)getpid(), hc->seq);
+	write_utt_path(hc->wav, hc->pcm, hc->n);
+}
 static void chunk_finish_ok(HoldChunk *hc, const char *said)   /* removes HC from hq_head (takes mu) */
 {
-	char wav[96];
+	char wav[640], base[96];
+	int was_reported = hc->persisted && hc->reported;
 	snprintf(wav, sizeof wav, "%s", hc->wav);
+	snprintf(base, sizeof base, "%s", hc->base);
 	pthread_mutex_lock(&mu);
 	if (hq_head == hc) {
 		hq_head = hc->next;
@@ -1831,6 +1902,8 @@ static void chunk_finish_ok(HoldChunk *hc, const char *said)   /* removes HC fro
 	if (hold_pending > 0)
 		hold_pending--;
 	say("holding %d", hold_pending);
+	if (was_reported && base[0])
+		say("saved_ok %s %s", base, (said && said[0]) ? said : "");
 	if (said && said[0]) {
 		held_append(said);
 		say(hc->cont ? "heard+ %s" : "heard %s", said);
@@ -1873,11 +1946,8 @@ static void *stt_main(void *arg)
 
 		if (hc) {
 			char said[4000] = "";
-			/* Persist backup WAV to disk BEFORE attempting network commit so audio is never lost */
-			if (!hc->wav[0]) {
-				snprintf(hc->wav, sizeof hc->wav, "/var/tmp/butler-saved-%ld-%u.wav", (long)getpid(), hc->seq);
-				write_utt_path(hc->wav, hc->pcm, hc->n);
-			}
+			/* Persist backup WAV to durable disk BEFORE attempting network commit so audio is never lost */
+			persist_chunk_wav(hc);
 			int ok = 0;
 			if (ws.curl && ws.seq == hc->seq) {
 				/* Flush any remaining unsent tail samples, then commit */
@@ -1933,6 +2003,13 @@ static void *stt_main(void *arg)
 				pthread_mutex_lock(&mu);
 				hc->offline = 1;
 				last_retry = sco_now();
+				if (hc->persisted && !hc->reported && hc->base[0]) {
+					hc->reported = 1;
+					int secs = (int)((hc->n + 8000) / 16000);
+					if (secs < 1)
+						secs = 1;
+					say("saved_wav %s %d", hc->base, secs);
+				}
 				saved_report(0, 0);
 				pthread_mutex_unlock(&mu);
 			}
@@ -2123,6 +2200,8 @@ int main(int argc, char **argv)
 			prompt_extra = file_text(argv[++i], 4 << 20);   /* up to 4 MB so attached books or papers fit */
 		else if (i + 1 < argc && !strcmp(argv[i], "--history"))
 			hist_load(argv[++i]);
+		else if (i + 1 < argc && !strcmp(argv[i], "--save-dir"))
+			snprintf(save_dir, sizeof save_dir, "%s", argv[++i]);
 		else if (i + 1 < argc && !strcmp(argv[i], "--effort")) {
 			i++;
 			int word = argv[i][0] && strlen(argv[i]) < sizeof effort && strspn(argv[i], "abcdefghijklmnopqrstuvwxyz") == strlen(argv[i]);
@@ -2215,6 +2294,7 @@ int main(int argc, char **argv)
 						pthread_mutex_unlock(&mu);
 					} else if (!strcmp(l, "talk")) {   /* a phrase begins now: an answer being said or thought stops */
 						pthread_mutex_lock(&mu);
+						wav_play_stop_locked(1);
 						if (!dictating) {
 							/* (an answer being thought or said stops; nothing else: a held phrase still being written
 							 * out goes on, its words kept, when you talk again at once) */
@@ -2234,6 +2314,7 @@ int main(int argc, char **argv)
 						pthread_mutex_unlock(&mu);
 					} else if (!strcmp(l, "send")) {   /* … and ends: answered (push to talk: with all that was kept) */
 						pthread_mutex_lock(&mu);
+						wav_play_stop_locked(1);
 						if (dictating) {
 							;
 						} else if (ptt) {
@@ -2285,6 +2366,29 @@ int main(int argc, char **argv)
 					} else if (!strcmp(l, "retry")) {
 						pthread_mutex_lock(&mu);
 						retry_req = 1;
+						pthread_cond_broadcast(&cv);
+						pthread_mutex_unlock(&mu);
+					} else if (!strncmp(l, "play_wav ", 9) && l[9]) {
+						pthread_mutex_lock(&mu);
+						wav_play_stop_locked(0);
+						int wfd = open(l + 9, O_RDONLY);
+						if (wfd >= 0) {
+							uint8_t wh[44];
+							if (read(wfd, wh, 44) == 44 && !memcmp(wh, "RIFF", 4)) {
+								wav_play_fd = wfd;
+								wav_play_tail = 0;
+								pthread_cond_broadcast(&cv);
+							} else {
+								close(wfd);
+								say("wav_done");
+							}
+						} else {
+							say("wav_done");
+						}
+						pthread_mutex_unlock(&mu);
+					} else if (!strcmp(l, "play_wav_stop")) {
+						pthread_mutex_lock(&mu);
+						wav_play_stop_locked(1);
 						pthread_cond_broadcast(&cv);
 						pthread_mutex_unlock(&mu);
 					} else if (!strncmp(l, "context ", 8) && l[8]) {
@@ -2362,6 +2466,7 @@ int main(int argc, char **argv)
 	}
 	pthread_mutex_lock(&mu);
 	turn++, tx_len = 0;
+	wav_play_stop_locked(0);
 	sent_clear();
 	pthread_cond_broadcast(&cv);
 	pthread_mutex_unlock(&mu);
@@ -2371,10 +2476,37 @@ int main(int argc, char **argv)
 	pthread_join(tts, NULL);
 	pthread_join(tx, NULL);
 	pthread_join(rx, NULL);
+	/* Flush any in-progress offline/held recording to durable save_dir BEFORE exit so closing never drops audio */
+	if (save_dir[0] && ptt && ptt_pcm && ptt_n > 16000 / 2) {
+		mkdir(save_dir, 0755);
+		time_t now = time(NULL);
+		struct tm tm;
+		localtime_r(&now, &tm);
+		char base[96], path[640];
+		snprintf(base, sizeof base, "S-%04d%02d%02d-%02d%02d%02d-live.wav",
+			 tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+		snprintf(path, sizeof path, "%s/%s", save_dir, base);
+		if (write_utt_path(path, ptt_pcm, ptt_n) == 0) {
+			int secs = (int)((ptt_n + 8000) / 16000);
+			if (secs < 1)
+				secs = 1;
+			say("saved_wav %s %d", base, secs);
+		}
+	}
 	while (hq_head) {
 		HoldChunk *hc = hq_head;
 		hq_head = hc->next;
-		if (hc->wav[0])
+		if (save_dir[0]) {
+			persist_chunk_wav(hc);
+			if (hc->persisted && !hc->reported && hc->base[0]) {
+				hc->reported = 1;
+				int secs = (int)((hc->n + 8000) / 16000);
+				if (secs < 1)
+					secs = 1;
+				say("saved_wav %s %d", hc->base, secs);
+			}
+		}
+		if (hc->wav[0] && !hc->persisted)
 			unlink(hc->wav);
 		free(hc->pcm), free(hc);
 	}

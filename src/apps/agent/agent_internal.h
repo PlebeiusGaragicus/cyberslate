@@ -5,6 +5,7 @@
 #ifndef CYBERSLATE_AGENT_INTERNAL_H
 #define CYBERSLATE_AGENT_INTERNAL_H
 #include <dirent.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdint.h>
 #include <signal.h>
@@ -21,6 +22,7 @@
 #include "apps.h"
 #include "booktools.h"
 #include "editor.h"
+#include "helper.h"
 #include "icons.h"
 #include "agenttools.h"
 #include "agentopts.h"
@@ -77,4 +79,5 @@ void ag_first_question(const char *path, char *out, size_t n);
 void ag_icon_voice_bars(double cx, double cy, double s, int g);
 void ag_home_jobs_changed(void);
 int ag_reopen_name(const char *name);
+void ag_call_audio_synced(const char *chat_name, const char *base, const char *text);
 #endif

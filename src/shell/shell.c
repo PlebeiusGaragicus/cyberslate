@@ -70,7 +70,10 @@ static void on_wifi_changed(void) {
 	rapps_online();
 	ed_mic_show();
 	/* While asleep, `rossini sleep-sync` turns Wi-Fi on and runs app syncs in sequence; skip duplicate online syncs here. */
-	if (cyberslate_awake()) pyapp_online();
+	if (cyberslate_awake()) {
+		pyapp_online();
+		agent_sync_pending();
+	}
 }
 char self_exe[512];   /* for the chat's `rossini bookchat-turn` */
 extern uint32_t xwin;

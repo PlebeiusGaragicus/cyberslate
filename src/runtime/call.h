@@ -34,6 +34,7 @@ typedef struct {
 	const char *open;     /* … or a stage direction, not shown: Claude speaks first */
 	const char *contact;  /* one of ABVStudio's voices instead of Claude: a contact's id in its Phone (the rest above unused) */
 	const char *engine;   /* … answered by this model (haru, personaplex, moshi); NULL: the contact's own */
+	const char *save_dir; /* durable folder for offline/untranscribed WAVs (never deleted on call exit); NULL: /var/tmp */
 } CallOpts;
 int call_start(const CallOpts *o, CallLine cb, void *ctx, char *why, size_t n);   /* 0: refused, WHY a sentence to show */
 void call_end(void);                                   /* hang up: "ending", then "ended" */
@@ -49,6 +50,8 @@ void call_talk(void);                                  /* … a phrase begins no
 void call_pause(void);                                 /* … and ends, written out (`heard`), not answered: say more */
 void call_send(void);                                  /* … and what was said is answered (a phrase being heard ends) */
 void call_retry(void);                                 /* retry any locally saved audio chunks right away */
+void call_play_wav(const char *path);                  /* play a 16 kHz mono WAV over the active SCO link */
+void call_play_wav_stop(void);                         /* stop active SCO WAV playback */
 void call_context(const char *text);                   /* silent screen-state note folded into the next user turn */
 int call_model_ok(const char *m);                      /* a model id the call takes (letters, digits, _ . : / -) */
 void call_tool_result(const char *id, const char *text);

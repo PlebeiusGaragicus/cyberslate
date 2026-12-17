@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "call.h"
@@ -106,6 +107,14 @@ static void card_text(const char *c, char *o, size_t n) {   /* a card as History
 	sscanf(c, "%15[^\t]\t%299[^\t]\t%39[^\t]\t%15[^\t]", k, t, a, b);
 	snprintf(o, n, "(%s: %s%s%s%s%s)", !strcmp(k, "todo") ? "To-do" : "Event", t, a[0] ? ", " : "", a, b[0] ? " " : "", b);
 }
+static int has_pending_audio(void) {
+	for (int i = 0; i < nlines; i++) if (who[i] == 4) return 1;
+	return 0;
+}
+static int has_unsent_user(void) {
+	for (int i = 0; i < nlines; i++) if (who[i] == 5 && lines[i][0]) return 1;
+	return 0;
+}
 static void said_save(void) {
 	if (!nlines || loading || getenv("CYBERSLATE_PREVIEW")) return;
 	char **l = malloc(sizeof(char *) * (size_t)nlines);
@@ -115,7 +124,7 @@ static void said_save(void) {
 	int m = 0;
 	for (int i = 0; i < nlines; i++) {
 		char *s = lines[i];
-		int ag = who[i] ? 1 : 0, alloc = 0;
+		int ag = who[i] == 4 ? 4 : who[i] == 5 ? 5 : who[i] ? 1 : 0, alloc = 0;
 		if (who[i] == 2) { char b[400]; card_text(lines[i], b, sizeof(b)); s = strdup(b), alloc = 1; }
 		else if (who[i] == 3) {
 			char b[200];
@@ -123,8 +132,8 @@ static void said_save(void) {
 			s = strdup(b), alloc = 1;
 		}
 		if (!s) continue;
-		/* Merge consecutive user PTT bubbles into one alternating user message in the .jsonl file */
-		if (m > 0 && !ag && !w[m - 1]) {
+		/* Merge consecutive normal user PTT bubbles into one alternating user message in the .jsonl file */
+		if (m > 0 && ag == 0 && w[m - 1] == 0) {
 			size_t a = strlen(l[m - 1]), b = strlen(s);
 			char *cat = malloc(a + b + 2);
 			if (cat) {
@@ -149,9 +158,13 @@ static void said_save(void) {
 	for (int i = 0; i < m; i++) if (own[i]) free(l[i]);
 	free(l), free(w), free(own);
 }
+static char bt_playing[96];                   /* inline audio bubble currently playing over SCO */
+static char resolved_wav_txt[4000];           /* suppress duplicate `heard` right after `saved_ok` */
+static int aud_hot_idx[32], naud_hot;
 static void said_clear(void) {
 	for (int i = 0; i < nlines; i++) free(lines[i]);
 	nlines = 0, chat[0] = 0, last_pin_view[0] = 0, live_partial[0] = 0, saved_cnt = saved_secs = 0;
+	bt_playing[0] = 0, resolved_wav_txt[0] = 0;
 	pin_set(NULL);
 }
 static void said_more(int i, const char *s) {   /* " S" after line I */
@@ -410,34 +423,78 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		if (note_soft) note[0] = 0, note_soft = 0;
 		snprintf(live_partial, sizeof(live_partial), "%s", v);
 		bt_follow = 1;
+	} else if (!strcmp(what, "wav_done")) {
+		bt_playing[0] = 0;
+	} else if (!strcmp(what, "saved_wav")) {
+		char base[96] = "";
+		int secs = 1;
+		sscanf(v, "%95s %d", base, &secs);
+		if (secs < 1) secs = 1;
+		if (base[0]) {
+			int dup = 0;
+			size_t bl = strlen(base);
+			for (int i = 0; i < nlines; i++)
+				if (who[i] == 4 && !strncmp(lines[i], base, bl) && (lines[i][bl] == '\t' || !lines[i][bl])) { dup = 1; break; }
+			if (!dup) {
+				char entry[128];
+				snprintf(entry, sizeof(entry), "%s\t%d", base, secs);
+				line_add(4, entry);
+			}
+			send_pending = 0, live_partial[0] = 0, bt_follow = 1;
+		}
+	} else if (!strcmp(what, "saved_ok")) {
+		char base[96] = "";
+		const char *sp = strchr(v, ' ');
+		if (sp) snprintf(base, sizeof(base), "%.*s", (int)(sp - v < 95 ? sp - v : 95), v);
+		else snprintf(base, sizeof(base), "%s", v);
+		const char *said = sp ? sp + 1 : "";
+		if (base[0]) {
+			if (!strcmp(bt_playing, base)) bt_playing[0] = 0;
+			size_t bl = strlen(base);
+			for (int i = 0; i < nlines; i++) {
+				if (who[i] == 4 && !strncmp(lines[i], base, bl) && (lines[i][bl] == '\t' || !lines[i][bl])) {
+					free(lines[i]);
+					lines[i] = strdup(said[0] ? said : "(no words heard)");
+					who[i] = 0;
+					if (said[0]) {
+						draft_open = 1;
+						snprintf(resolved_wav_txt, sizeof(resolved_wav_txt), "%s", said);
+					}
+					said_save();
+					break;
+				}
+			}
+			bt_follow = 1;
+		}
 	} else if (!strcmp(what, "saved")) {
 		int c = 0, s = 0;
 		sscanf(v, "%d %d", &c, &s);
 		saved_cnt = c, saved_secs = s;
 		if (saved_cnt > 0) send_pending = 0;
-	} else if (!strcmp(what, "heard+")) {   /* (continuation chunk: appends to current bubble) */
+	} else if (!strcmp(what, "heard+") || !strcmp(what, "heard")) {   /* (written out phrase kept for Send) */
 		if (note_soft) note[0] = 0, note_soft = 0;
 		if (pieces_out > 0) pieces_out--;
 		live_partial[0] = 0;
-		if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, v), said_save();
-		else line_add(0, v), draft_open = 1;
-		bt_follow = 1;
-		logm("butler: held+: %.120s", v);
-		heard(v);
-	} else if (!strcmp(what, "heard")) {   /* (a distinct PTT press written out: its own bubble, kept for Send) */
-		if (note_soft) note[0] = 0, note_soft = 0;
-		if (pieces_out > 0) pieces_out--;
-		live_partial[0] = 0;
-		if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, v), said_save();
-		else line_add(0, v), draft_open = 1;
-		bt_follow = 1;
-		logm("butler: held: %.120s", v);
-		heard(v);
+		if (resolved_wav_txt[0] && !strcmp(resolved_wav_txt, v)) {
+			resolved_wav_txt[0] = 0;
+		} else {
+			resolved_wav_txt[0] = 0;
+			if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, v), said_save();
+			else line_add(0, v), draft_open = 1;
+			bt_follow = 1;
+			logm("butler: %s: %.120s", !strcmp(what, "heard+") ? "held+" : "held", v);
+			heard(v);
+		}
 	} else if (!strcmp(what, "you") || !strcmp(what, "typed")) {
 		if (note_soft) note[0] = 0, note_soft = 0;
 		live_partial[0] = 0;
 		draft_open = 0, bt_follow = 1;
-		line_add(0, v);
+		if (!strcmp(what, "typed") && nlines && who[nlines - 1] == 5 && !strcmp(lines[nlines - 1], v)) {
+			who[nlines - 1] = 0;
+			said_save();
+		} else {
+			line_add(0, v);
+		}
 		logm("butler: you: %.120s", v);
 		heard(v);
 	} else if (!strcmp(what, "agent")) {
@@ -532,8 +589,11 @@ static void start_as(const char *first) {
 	pn = 0, pn_line = -1;
 	continuous = continuous_cfg();
 	cap_timer_reset();
+	char sdir[640];
+	snprintf(sdir, sizeof(sdir), "%s/chats/audio", cs_home);
+	mkdir(sdir, 0755);
 	CallOpts o = {.owner = "Voice mode", .model = mid, .ptt = 1, .voice = v, .speed = speed_x(), .prompt = prompt,
-		      .tools = tools, .can_end = 1, .first = first, .wave = 1, .long_replies = long_replies()};
+		      .tools = tools, .can_end = 1, .first = first, .wave = 1, .long_replies = long_replies(), .save_dir = sdir};
 	vglyph_reset(&vg, 0);
 	if (!call_start(&o, on_call, NULL, why, sizeof(why))) { snprintf(note, sizeof(note), "%s", why); return; }
 	call = C_STARTING, note[0] = 0, holding = pieces_out = draft_open = send_pending = tool_pending = 0;
@@ -571,7 +631,16 @@ void agent_call_resume(const char *name) {
 		if (e) *e = 0;
 		static jtok t[64];
 		int nt = json_parse(l, strlen(l), t, 64), r = nt > 0 ? json_get(l, t, 0, "role") : -1, c = nt > 0 ? json_get(l, t, 0, "content") : -1;
-		if (r >= 0 && c >= 0 && t[c].type == J_STR) {
+		int pend = r >= 0 && json_eq(l, t, r, "user") ? json_get(l, t, 0, "pending") : -1;
+		int aud = r >= 0 && json_eq(l, t, r, "user") ? json_get(l, t, 0, "audio") : -1;
+		int uns = r >= 0 && json_eq(l, t, r, "user") ? json_get(l, t, 0, "unsent") : -1;
+		if (pend >= 0 && json_int(l, t, pend) && aud >= 0 && t[aud].type == J_STR) {
+			char base[96] = "", entry[128];
+			json_str(l, t, aud, base, sizeof(base));
+			int sc = json_get(l, t, 0, "secs"), secs = sc >= 0 ? (int)json_int(l, t, sc) : 1;
+			if (secs < 1) secs = 1;
+			if (base[0]) { snprintf(entry, sizeof(entry), "%s\t%d", base, secs); line_add(4, entry); }
+		} else if (r >= 0 && c >= 0 && t[c].type == J_STR) {
 			char *txt = json_strdup(l, t, c);
 			if (txt && *txt) {
 				if (json_eq(l, t, r, "assistant") && !strncmp(txt, "![view](https://view.slate/", 27)) {
@@ -584,7 +653,7 @@ void agent_call_resume(const char *name) {
 				} else if (json_eq(l, t, r, "assistant") && !strncmp(txt, "https://view.slate/", 19)) {
 					line_add(3, txt);
 				} else {
-					line_add(json_eq(l, t, r, "assistant") ? 1 : 0, txt);
+					line_add(json_eq(l, t, r, "assistant") ? 1 : (uns >= 0 && json_int(l, t, uns) ? 5 : 0), txt);
 				}
 			}
 			free(txt);
@@ -661,8 +730,24 @@ int agent_call_with(const char *text) {
 	return 1;
 }
 
+void ag_call_audio_synced(const char *chat_name, const char *base, const char *text) {
+	if (!base || !base[0]) return;
+	if (chat[0] && chat_name && strcmp(chat, chat_name) && strcmp(chat_name, "current.jsonl")) return;
+	size_t bl = strlen(base);
+	int hit = 0;
+	for (int i = 0; i < nlines; i++) {
+		if (who[i] == 4 && !strncmp(lines[i], base, bl) && (lines[i][bl] == '\t' || !lines[i][bl])) {
+			if (!strcmp(bt_playing, base)) bt_playing[0] = 0;
+			free(lines[i]);
+			lines[i] = strdup((text && text[0]) ? text : "(no words heard)");
+			who[i] = (text && text[0]) ? 5 : 0;
+			hit = 1;
+		}
+	}
+	if (hit && top() == &agent_call_screen) redraw(RD_FAST);
+}
 /* ---- the screen ------------------------------------------------------------------------------------------------------------ */
-enum { HOT_CALL = 1, HOT_VOICE, HOT_DELETE, HOT_VIEW_EXPAND, HOT_VIEW_CLOSE, HOT_VIEW_PREV, HOT_VIEW_NEXT, HOT_VIEW_SHOW_ALL, HOT_SAVED_RETRY, HOT_PTT = 50, HOT_SEND, HOT_VIEW_ROW0 = 120 };
+enum { HOT_CALL = 1, HOT_VOICE, HOT_DELETE, HOT_VIEW_EXPAND, HOT_VIEW_CLOSE, HOT_VIEW_PREV, HOT_VIEW_NEXT, HOT_VIEW_SHOW_ALL, HOT_SAVED_RETRY, HOT_PTT = 50, HOT_SEND, HOT_VIEW_ROW0 = 120, HOT_AUD_PLAY0 = 200, HOT_AUD_BODY0 = 260 };
 static void icon_phone(double cx, double cy, double s, int g) {   /* a handset: the arc and its two ends */
 	arc(cx, cy, s * 0.42, s * 0.16, 200, 340, g);
 	disc(cx - s * 0.40, cy - s * 0.12, s * 0.13, g);
@@ -696,9 +781,11 @@ void icon_agent_call(double cx, double cy, double s, int g) {   /* (agent.h) its
 static double said_h(int i, double w) {   /* line I's height as drawn (a bubble's with its tail), and the gap after it */
 	if (who[i] == 2) return CARD_H + 24;
 	if (who[i] == 3) return agent_view_file(lines[i], &(int){0}, &(int){0}) ? 64 : 0;
-	double tw = who[i] ? w : w * 0.92 - 2 * BUB_PX;
+	if (who[i] == 4) return 84.0 + TAIL_H + 18;
+	int is_user = who[i] == 0 || who[i] == 5;
+	double tw = is_user ? w * 0.92 - 2 * BUB_PX : w;
 	double h = text_lines(SANS, LINE_PT, tw, lines[i]) * line_h(SANS, LINE_PT);
-	return (who[i] ? h : h + 2 * BUB_PY + TAIL_H) + 18;
+	return (is_user ? h + 2 * BUB_PY + TAIL_H : h) + 18;
 }
 /* Tool approval card: a to-do is drawn as a sticky note in marker font with a folded corner; a calendar event is drawn
  * as an invitation with a torn-off calendar leaf (month band and day) beside the script title and time. */
@@ -802,7 +889,7 @@ static void bt_draw(void) {
 	if (in_call) {
 		int state_b = !continuous && holding;
 		int state_c = continuous && !holding;
-		int can_send = (draft_open || pieces_out > 0 || call == C_HEARING || live_partial[0]) && !send_pending && call != C_ENDING && saved_cnt == 0;
+		int can_send = (draft_open || pieces_out > 0 || call == C_HEARING || live_partial[0] || has_unsent_user()) && !send_pending && call != C_ENDING && saved_cnt == 0;
 		/* Row 1: Left [ Continuous: On/Off ] pill · Center ~M:SS (5 s step) · Right status */
 		const char *pl = continuous ? "Continuous: On" : "Continuous: Off";
 		double pw = text_w(SEMI, 8.5, pl) + 34, ph = 42, px = MARGIN, py = sy + 2;
@@ -885,8 +972,8 @@ static void bt_draw(void) {
 		hot_shape(HOT_CALL, MARGIN, by - 10, w, bh2 + 20, MARGIN, by, w, bh2, 22);
 	}
 	bottom = DOCK_TOP;
-	/* Offline saved-audio glyph card: shows audio is safely kept while waiting for Wi-Fi (or tap to resume) */
-	if (saved_cnt > 0 && bottom - y > 160) {
+	/* Legacy offline saved-audio banner ONLY when no inline audio bubble is shown */
+	if (saved_cnt > 0 && !has_pending_audio() && bottom - y > 160) {
 		double sh = 74, cy = bottom - sh - 6;
 		int on_net = wifi_online();
 		round_rect(MARGIN, cy, w, sh, 16, PALE);
@@ -907,7 +994,7 @@ static void bt_draw(void) {
 	hline(MARGIN, DW - MARGIN, y, 1, LIGHT);
 	/* Pinned visual Desk pane: keeps tables/charts visible at the top with multi-visual ‹ 1/N › switcher & Show/Hide */
 	pin_top = pin_bot = pin_max_off = 0;
-	nview_hot = 0;
+	nview_hot = 0, naud_hot = 0;
 	int vidxs[32], n_vis = views_collect(vidxs, 32), cur_vis = -1;
 	for (int i = 0; i < n_vis; i++)
 		if (pin_view[0] && !strcmp(lines[vidxs[i]], pin_view)) { cur_vis = i; break; }
@@ -1054,8 +1141,23 @@ static void bt_draw(void) {
 					hot(HOT_VIEW_ROW0 + nview_hot, MARGIN, ly, pw, ph, 14);
 					nview_hot++;
 				}
-			} else if (who[i]) text_wrap(SANS, LINE_PT, MARGIN, ly, w, 0, 0, LEFT, BLACK, ltxt);
-			else {   /* yours: a dotted bubble on the right, 92% max width */
+			} else if (who[i] == 4) {   /* inline human audio bubble awaiting transcription */
+				char base[96] = "";
+				int secs = 1;
+				const char *tab = strchr(lines[i], '\t');
+				if (tab) snprintf(base, sizeof(base), "%.*s", (int)(tab - lines[i] < 95 ? tab - lines[i] : 95), lines[i]), secs = atoi(tab + 1);
+				else snprintf(base, sizeof(base), "%s", lines[i]);
+				double bw2 = w * 0.92 < 468.0 ? w * 0.92 : 468.0, bh = 84.0;
+				double bx = DW - MARGIN - bw2;
+				agent_draw_audio_bubble(bx, ly, bw2, bh, secs, !strcmp(bt_playing, base), agent_audio_syncing(base), wifi_online());
+				if (naud_hot < 32 && ly >= top - 10 && ly + bh <= bottom + 10) {
+					aud_hot_idx[naud_hot] = i;
+					hot_shape(HOT_AUD_PLAY0 + naud_hot, bx + 10, ly + 10, 64, bh - 20, bx + 19, ly + bh / 2 - 23, 46, 46, 23);
+					hot_shape(HOT_AUD_BODY0 + naud_hot, bx + 76, ly + 6, bw2 - 82, bh - 12, bx, ly, bw2, bh, 20);
+					naud_hot++;
+				}
+			} else if (who[i] == 1) text_wrap(SANS, LINE_PT, MARGIN, ly, w, 0, 0, LEFT, BLACK, ltxt);
+			else {   /* yours (0 or 5 unsent): a dotted bubble on the right, 92% max width */
 				double tw = w * 0.92 - 2 * BUB_PX, one = text_w(SANS, LINE_PT, ltxt);
 				double bw2 = (one < tw ? one : tw) + 2 * BUB_PX;
 				if (bw2 < 68.0) bw2 = 68.0;
@@ -1242,6 +1344,33 @@ static void bt_event(const Ev *e) {
 		}
 		return;
 	}
+	if (e->hot >= HOT_AUD_PLAY0 && e->hot < HOT_AUD_PLAY0 + naud_hot) {
+		int idx = aud_hot_idx[e->hot - HOT_AUD_PLAY0];
+		if (idx >= 0 && idx < nlines && who[idx] == 4) {
+			char base[96] = "";
+			const char *tab = strchr(lines[idx], '\t');
+			if (tab) snprintf(base, sizeof(base), "%.*s", (int)(tab - lines[idx] < 95 ? tab - lines[idx] : 95), lines[idx]);
+			else snprintf(base, sizeof(base), "%s", lines[idx]);
+			if (!strcmp(bt_playing, base)) {
+				bt_playing[0] = 0;
+				call_play_wav_stop();
+			} else if (base[0]) {
+				char wp[760];
+				snprintf(wp, sizeof(wp), "%s/chats/audio/%s", cs_home, base);
+				if (exists(wp)) {
+					snprintf(bt_playing, sizeof(bt_playing), "%s", base);
+					call_play_wav(wp);
+				}
+			}
+			redraw(RD_FAST);
+		}
+		return;
+	}
+	if (e->hot >= HOT_AUD_BODY0 && e->hot < HOT_AUD_BODY0 + naud_hot) {
+		if (wifi_online()) { call_retry(); agent_sync_pending(); redraw(RD_FAST); }
+		else toast("Will transcribe when Wi-Fi returns");
+		return;
+	}
 	if (e->hot == HOT_SAVED_RETRY && saved_cnt > 0) {
 		call_retry();
 		redraw(RD_FAST);
@@ -1284,11 +1413,23 @@ static void bt_event(const Ev *e) {
 		return;
 	}
 	if (e->hot == HOT_SEND && call != C_OFF && call != C_ENDING) {   /* (what you said, all of it, answered) */
-		if ((!draft_open && !pieces_out && call != C_HEARING && !live_partial[0]) || send_pending || saved_cnt > 0) return;
+		int has_live = draft_open || pieces_out > 0 || call == C_HEARING || live_partial[0];
+		if ((!has_live && !has_unsent_user()) || send_pending || saved_cnt > 0) return;
+		bt_playing[0] = 0;
 		send_pending = 1, bt_follow = 1;
 		cap_timer_reset();
-		call_send();
-		logm("butler: send");
+		if (!has_live && has_unsent_user()) {
+			for (int i = nlines - 1; i >= 0; i--) {
+				if (who[i] == 5 && lines[i][0]) {
+					call_say(lines[i]);
+					logm("butler: send unsent");
+					break;
+				}
+			}
+		} else {
+			call_send();
+			logm("butler: send");
+		}
 		redraw(RD_FAST);
 		return;
 	}

@@ -21,7 +21,7 @@
 #define GAP 20.0              /* between messages */
 #define BAR_W 6.0             /* the scroll bar */
 #define BAR_GRAB 40.0         /* the strip along the right edge where a finger takes the scroll bar */
-enum { HOT_DELETE = 1, HOT_SEND, HOT_BOOK, HOT_HISTORY, HOT_EDIT_CANCEL, HOT_MORE, HOT_SKILL_X, HOT_TTS, HOT_TTS_MORE, HOT_TALK };
+enum { HOT_DELETE = 1, HOT_SEND, HOT_BOOK, HOT_HISTORY, HOT_EDIT_CANCEL, HOT_MORE, HOT_SKILL_X, HOT_TTS, HOT_TTS_MORE, HOT_TALK, HOT_UNSENT_SEND };
 /* set if this chat has a .voice sidecar (shown with voice-bars icon in lists); preserved when re-archived */
 int ag_conv_voice;
 static char last_filed[700];   /* (ag_archive_chat: where the conversation went) */
@@ -268,10 +268,30 @@ void agent_voice_save(char *name, size_t nn, const char *const *text, const int 
 	char *o = NULL;
 	size_t l = 0, c = 0;
 	for (int i = 0; i < n; i++) {
-		const char *h = agent[i] ? "{\"role\":\"assistant\",\"content\":" : "{\"role\":\"user\",\"content\":";
+		if (agent[i] == 4) {   /* durable offline audio clip awaiting transcription ("BASE.wav\tSECS") */
+			char base[120] = "";
+			int secs = 1;
+			const char *tab = strchr(text[i], '\t');
+			if (tab) {
+				snprintf(base, sizeof(base), "%.*s", (int)(tab - text[i]), text[i]);
+				secs = atoi(tab + 1);
+			} else {
+				snprintf(base, sizeof(base), "%s", text[i]);
+			}
+			if (secs < 1) secs = 1;
+			const char *h = "{\"role\":\"user\",\"content\":\"\",\"audio\":";
+			json_put(&o, &l, &c, h, strlen(h));
+			json_quote(&o, &l, &c, base, strlen(base));
+			char tail[64];
+			int tn = snprintf(tail, sizeof(tail), ",\"secs\":%d,\"pending\":1}\n", secs);
+			json_put(&o, &l, &c, tail, (size_t)tn);
+			continue;
+		}
+		const char *h = agent[i] == 1 ? "{\"role\":\"assistant\",\"content\":" : "{\"role\":\"user\",\"content\":";
 		json_put(&o, &l, &c, h, strlen(h));
 		json_quote(&o, &l, &c, text[i], strlen(text[i]));
-		json_put(&o, &l, &c, "}\n", 2);
+		if (agent[i] == 5) json_put(&o, &l, &c, ",\"unsent\":1}\n", 13);
+		else json_put(&o, &l, &c, "}\n", 2);
 	}
 	if (o) write_file(p, o);
 	free(o);
@@ -600,7 +620,7 @@ static void place_editor(void) {
 }
 
 /* ---- the transcript --------------------------------------------------------------------------------- */
-enum { M_ANSWER, M_USER, M_NOTE };
+enum { M_ANSWER, M_USER, M_NOTE, M_AUDIO };
 typedef struct {
 	int kind, live;   /* live: the answer streaming in */
 	char *text;
@@ -608,6 +628,9 @@ typedef struct {
 	double w, h, y;   /* the block's size and its top in the transcript */
 	int line;         /* the conversation line it came from (conv_lines' numbering) */
 	int vi, vn;       /* a question with versions: this is vi (from 0) of vn (‹ i/n › under it) */
+	char audio[96];   /* M_AUDIO: durable WAV basename under chats/audio/ */
+	int secs;         /* M_AUDIO: duration in seconds */
+	int unsent;       /* M_USER: transcribed from offline audio, waiting for user to send */
 } Msg;
 static Msg *msgs;
 static int nmsg, cmsg;
@@ -680,6 +703,12 @@ static void msg_layout(Msg *m) {
 	if (m->r) rich_free(m->r);
 	m->r = NULL;
 	if (m->kind == M_NOTE) { m->w = text_w_max(), m->h = chips(m->text, 0, 0, 0); return; }
+	if (m->kind == M_AUDIO) {
+		double mw = text_w_max() * 0.92;
+		m->w = mw < 468.0 ? mw : 468.0;
+		m->h = 84.0 + TAIL_H;
+		return;
+	}
 	double right = 0, bottom = 0;
 	if (m->text && *m->text) {
 		double w = m->kind == M_USER ? text_w_max() * 0.8 - 2 * BUB_PX : text_w_max();
@@ -694,14 +723,15 @@ static void msg_layout(Msg *m) {
 	else bottom = line_h(SANS, T_PT), right = text_w(SANS, T_PT, "Thinking…");
 	if (m->live && shown_status[0] && !status_in_place(m)) bottom += 8 + status_h();
 	m->w = m->kind == M_USER ? right + 2 * BUB_PX : right;
-	m->h = m->kind == M_USER ? bottom + 2 * BUB_PY + TAIL_H + (m->vn > 1 ? VER_H : 0) : bottom;
+	m->h = m->kind == M_USER ? bottom + 2 * BUB_PY + TAIL_H + (m->vn > 1 ? VER_H : 0) + (m->unsent ? 58.0 : 0.0) : bottom;
 }
 static Ver *vers;   /* the other versions of this chat (load_transcript) */
 static int nvers;
 static void msg_add(int kind, int live, char *text, int line) {
 	if (nmsg == cmsg) cmsg = cmsg ? cmsg * 2 : 32, msgs = realloc(msgs, cmsg * sizeof(Msg));
 	Msg *m = &msgs[nmsg++];
-	*m = (Msg){kind, live, text, NULL, 0, 0, 0, line, 0, 1};
+	memset(m, 0, sizeof(*m));
+	m->kind = kind, m->live = live, m->text = text, m->line = line, m->vn = 1;
 	if (kind == M_USER && nvers) m->vn = v_at(vers, nvers, line, &m->vi, -1, NULL);
 	msg_layout(m);
 }
@@ -784,7 +814,26 @@ void ag_load_transcript(void) {
 		int r = json_get(line, t, 0, "role"), k = json_get(line, t, 0, "content"), calls = json_get(line, t, 0, "tool_calls");
 		if (r < 0) continue;
 		int user = json_eq(line, t, r, "user");
-		if (k >= 0 && t[k].type == J_STR && t[k].end > t[k].start) msg_add(user ? M_USER : M_ANSWER, 0, json_strdup(line, t, k), ln);
+		int pend = user ? json_get(line, t, 0, "pending") : -1;
+		int aud = user ? json_get(line, t, 0, "audio") : -1;
+		int uns = user ? json_get(line, t, 0, "unsent") : -1;
+		if (user && pend >= 0 && json_int(line, t, pend) && aud >= 0 && t[aud].type == J_STR) {
+			msg_add(M_AUDIO, 0, strdup(""), ln);
+			Msg *m = &msgs[nmsg - 1];
+			json_str(line, t, aud, m->audio, sizeof(m->audio));
+			int sc = json_get(line, t, 0, "secs");
+			m->secs = sc >= 0 ? (int)json_int(line, t, sc) : 1;
+			if (m->secs < 1) m->secs = 1;
+			msg_layout(m);
+			continue;
+		}
+		if (k >= 0 && t[k].type == J_STR && t[k].end > t[k].start) {
+			msg_add(user ? M_USER : M_ANSWER, 0, json_strdup(line, t, k), ln);
+			if (user && uns >= 0 && json_int(line, t, uns)) {
+				msgs[nmsg - 1].unsent = 1;
+				msg_layout(&msgs[nmsg - 1]);
+			}
+		}
 		if (!user && calls >= 0 && t[calls].type == J_ARR) {
 			char *note = tool_note(line, t, calls);
 			if (note) msg_add(M_NOTE, 0, note, ln);
@@ -1015,6 +1064,217 @@ void dotted_bubble(double x, double y, double w, double h, double r) {   /* (als
 		for (int i = 1; i <= m; i++) disc(bx + (tipx - bx) * i / m, y + h + (tipy - (y + h)) * i / m, dot, BLACK);
 	}
 }
+/* Inline human audio bubble shared across Blank Slate (agent_chat.c / agent_call.c), matching Personal Assistant:
+ * right-aligned dotted bubble containing a circular Play/Pause button, compact 7-bar audio glyph, duration, and status. */
+void agent_draw_audio_bubble(double bx, double ly, double bw, double bh, int secs, int playing, int syncing, int online_now) {
+	static const double BARS[7] = {10.0, 19.0, 27.0, 15.0, 24.0, 17.0, 11.0};
+	dotted_bubble(bx, ly, bw, bh, 20);
+	double pcx = bx + 42.0, pcy = ly + bh / 2.0, pr = 23.0;
+	disc(pcx, pcy, pr, playing ? BLACK : WHITE);
+	ring(pcx, pcy, pr, 2.5, BLACK);
+	if (playing) {
+		fill_rect(pcx - 7.5, pcy - 9.0, 5.0, 18.0, WHITE);
+		fill_rect(pcx + 2.5, pcy - 9.0, 5.0, 18.0, WHITE);
+	} else {
+		double tri[6] = {pcx - 5.5, pcy - 9.5, pcx + 10.5, pcy, pcx - 5.5, pcy + 9.5};
+		polygon(tri, 3, BLACK);
+	}
+	double gx = bx + 80.0, gmid = ly + 29.0;
+	for (int bi = 0; bi < 7; bi++)
+		round_rect(gx + bi * 8.0, gmid - BARS[bi] / 2.0, 4.5, BARS[bi], 2.2, BLACK);
+	char dur[24];
+	int s = secs > 0 ? secs : 1;
+	snprintf(dur, sizeof(dur), "%d:%02d", s / 60, s % 60);
+	text_box(SEMI, 10.0, gx + 68.0, ly + 12.0, bw - 166.0, 34.0, LEFT, BLACK, dur);
+	const char *sub = playing ? "Playing\xe2\x80\xa6"
+			: syncing ? "Transcribing\xe2\x80\xa6"
+			: online_now ? "Audio saved \xc2\xb7 tap to transcribe"
+			: "Audio saved \xc2\xb7 syncs on Wi-Fi";
+	text_box(SANS, 8.0, bx + 80.0, ly + 47.0, bw - 98.0, 28.0, LEFT, DARK, sub);
+}
+/* ---- inline audio playback & system-wide background sync for Blank Slate offline audio bubbles ---------------------- */
+static Helper chat_ply = HELPER_INIT;
+static char chat_playing[96];
+static void chat_play_stop(void) {
+	if (helper_running(&chat_ply)) helper_stop(&chat_ply);
+	chat_playing[0] = 0;
+}
+static void chat_play_line(char *l) {
+	if (!strncmp(l, "end", 3) || !strncmp(l, "err ", 4)) {
+		chat_play_stop();
+		if (top() == &agent_screen) redraw(RD_FAST);
+	}
+}
+static void chat_play_poll(void) {
+	if (helper_poll(&chat_ply, chat_play_line) < 0 && chat_playing[0]) {
+		chat_playing[0] = 0;
+		if (top() == &agent_screen) redraw(RD_FAST);
+	}
+}
+static void chat_play_toggle(const char *base) {
+	if (!base || !base[0]) return;
+	if (!strcmp(chat_playing, base)) { chat_play_stop(); redraw(RD_FAST); return; }
+	chat_play_stop();
+	if (!voice_play_cmd) return;
+	char p[760];
+	snprintf(p, sizeof(p), "%s/chats/audio/%s", cs_home, base);
+	if (!exists(p)) return;
+	audio_claim("chat", 0);
+	char *const av[] = {(char *)voice_play_cmd, NULL};
+	if (!helper_start(&chat_ply, av, NULL)) return;
+	helper_watch(&chat_ply, chat_play_poll);
+	helper_sendf(&chat_ply, "add %s", p);
+	helper_sendf(&chat_ply, "go 0 0");
+	snprintf(chat_playing, sizeof(chat_playing), "%s", base);
+	redraw(RD_FAST);
+}
+static pid_t ag_sync_pid;
+static char ag_sync_chat[700], ag_sync_base[96], ag_sync_hdr[120], ag_sync_out[120];
+int agent_audio_syncing(const char *base) { return ag_sync_pid > 0 && base && !strcmp(ag_sync_base, base); }
+static int rewrite_chat_audio(const char *path, const char *base, const char *text) {
+	char *all = NULL, **ls = NULL;
+	int n = file_lines(path, &all, &ls);
+	if (!n) { free(ls), free(all); return 0; }
+	char tmp[720];
+	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	FILE *f = fopen(tmp, "wb");
+	if (!f) { free(ls), free(all); return 0; }
+	int changed = 0;
+	static jtok t[64];
+	for (int i = 0; i < n; i++) {
+		int nt = json_parse(ls[i], strlen(ls[i]), t, 64);
+		int p = nt > 0 ? json_get(ls[i], t, 0, "pending") : -1;
+		int a = nt > 0 ? json_get(ls[i], t, 0, "audio") : -1;
+		char ab[96] = "";
+		if (p >= 0 && json_int(ls[i], t, p) && a >= 0 && t[a].type == J_STR &&
+		    json_str(ls[i], t, a, ab, sizeof(ab)) && !strcmp(ab, base)) {
+			const char *use = (text && text[0]) ? text : "(no words heard)";
+			char *o = NULL;
+			size_t ol = 0, oc = 0;
+			const char *h = "{\"role\":\"user\",\"content\":";
+			json_put(&o, &ol, &oc, h, strlen(h));
+			json_quote(&o, &ol, &oc, use, strlen(use));
+			if (text && text[0]) json_put(&o, &ol, &oc, ",\"unsent\":1}\n", 13);
+			else json_put(&o, &ol, &oc, "}\n", 2);
+			if (o) fwrite(o, 1, ol, f), free(o);
+			changed = 1;
+		} else {
+			fputs(ls[i], f), fputc('\n', f);
+		}
+	}
+	int ok = fclose(f) == 0;
+	free(ls), free(all);
+	if (ok && changed && rename(tmp, path) == 0) return 1;
+	unlink(tmp);
+	return 0;
+}
+static int find_pending_in(const char *path, char *base, size_t bn) {
+	char *all = ag_slurp(path, 1 << 20);
+	if (!all) return 0;
+	static jtok t[64];
+	int found = 0;
+	for (char *ln = strtok(all, "\n"); ln; ln = strtok(NULL, "\n")) {
+		if (!strstr(ln, "\"pending\"") || !strstr(ln, "\"audio\"")) continue;
+		int nt = json_parse(ln, strlen(ln), t, 64);
+		int p = nt > 0 ? json_get(ln, t, 0, "pending") : -1;
+		int a = nt > 0 ? json_get(ln, t, 0, "audio") : -1;
+		if (p >= 0 && json_int(ln, t, p) && a >= 0 && t[a].type == J_STR && json_str(ln, t, a, base, bn) && base[0]) {
+			char wp[760];
+			snprintf(wp, sizeof(wp), "%s/chats/audio/%s", cs_home, base);
+			if (exists(wp)) { found = 1; break; }
+		}
+	}
+	free(all);
+	return found;
+}
+static void ag_sync_done(int status, const char *out, void *ctx) {
+	(void)ctx;
+	(void)out;
+	ag_sync_pid = 0;
+	if (ag_sync_hdr[0]) unlink(ag_sync_hdr), ag_sync_hdr[0] = 0;
+	char txt[4000] = "";
+	if (status == 0 && ag_sync_out[0] && read_file(ag_sync_out, txt, sizeof(txt)) > 0) {
+		size_t tl = strlen(txt);
+		while (tl && (txt[tl - 1] == '\n' || txt[tl - 1] == '\r' || txt[tl - 1] == ' ')) txt[--tl] = 0;
+		char *s = txt;
+		while (*s == ' ' || *s == '\n' || *s == '\r') s++;
+		if (rewrite_chat_audio(ag_sync_chat, ag_sync_base, s)) {
+			if (!strcmp(ag_sync_chat, ag_conv) && cur_link[0] && exists(cur_link))
+				rewrite_chat_audio(cur_link, ag_sync_base, s);
+			else if (cur_link[0] && !strcmp(ag_sync_chat, cur_link) && exists(ag_conv))
+				rewrite_chat_audio(ag_conv, ag_sync_base, s);
+			char wp[760];
+			snprintf(wp, sizeof(wp), "%s/chats/audio/%s", cs_home, ag_sync_base);
+			unlink(wp);
+			const char *bn = strrchr(ag_sync_chat, '/');
+			logm("bookchat: synced offline audio %s (%zu chars)", ag_sync_base, strlen(s));
+			ag_call_audio_synced(bn ? bn + 1 : ag_sync_chat, ag_sync_base, s);
+			ag_home_jobs_changed();
+			if (top() == &agent_screen) ag_load_transcript(), redraw(RD_FAST);
+		}
+	} else {
+		logm("bookchat: offline audio sync failed for %s (status %d)", ag_sync_base, status);
+	}
+	if (ag_sync_out[0]) unlink(ag_sync_out), ag_sync_out[0] = 0;
+	ag_sync_chat[0] = 0, ag_sync_base[0] = 0;
+	if (status == 0) agent_sync_pending();   /* chain next pending clip if any */
+}
+void agent_sync_pending(void) {
+	if (ag_sync_pid > 0 || !wifi_online()) return;
+	char url[400], key[200];
+	if (!transcribe_endpoint(url, sizeof(url), key, sizeof(key))) return;
+	ag_paths();
+	char hit_chat[700] = "", hit_base[96] = "";
+	if (exists(ag_conv) && find_pending_in(ag_conv, hit_base, sizeof(hit_base))) {
+		snprintf(hit_chat, sizeof(hit_chat), "%s", ag_conv);
+	} else {
+		char d[620];
+		snprintf(d, sizeof(d), "%s/chats", cs_home);
+		DIR *dir = opendir(d);
+		struct dirent *de;
+		while (dir && (de = readdir(dir))) {
+			size_t l = strlen(de->d_name);
+			if (l != 23 || strcmp(de->d_name + 17, ".jsonl")) continue;
+			char fp[700];
+			snprintf(fp, sizeof(fp), "%s/%s", d, de->d_name);
+			if (find_pending_in(fp, hit_base, sizeof(hit_base))) {
+				snprintf(hit_chat, sizeof(hit_chat), "%s", fp);
+				break;
+			}
+		}
+		if (dir) closedir(dir);
+	}
+	if (!hit_chat[0] || !hit_base[0]) return;
+	snprintf(ag_sync_chat, sizeof(ag_sync_chat), "%s", hit_chat);
+	snprintf(ag_sync_base, sizeof(ag_sync_base), "%s", hit_base);
+	snprintf(ag_sync_hdr, sizeof(ag_sync_hdr), "/tmp/cyberslate-agsync-h-%ld", (long)getpid());
+	snprintf(ag_sync_out, sizeof(ag_sync_out), "/tmp/cyberslate-agsync-o-%ld", (long)getpid());
+	unlink(ag_sync_hdr);
+	int fd = open(ag_sync_hdr, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+	if (fd < 0) { ag_sync_chat[0] = 0, ag_sync_base[0] = 0; return; }
+	char hb[260];
+	int hn = snprintf(hb, sizeof(hb), "Authorization: Bearer %s\n", key);
+	if (write(fd, hb, (size_t)hn) != hn) { close(fd); unlink(ag_sync_hdr); ag_sync_chat[0] = 0, ag_sync_base[0] = 0; return; }
+	close(fd);
+	char wp[760], qu[500], qh[200], qo[200], qw[900], cmd[2200];
+	snprintf(wp, sizeof(wp), "%s/chats/audio/%s", cs_home, hit_base);
+	sh_quote(qu, sizeof(qu), url);
+	sh_quote(qh, sizeof(qh), ag_sync_hdr);
+	sh_quote(qo, sizeof(qo), ag_sync_out);
+	sh_quote(qw, sizeof(qw), wp);
+	snprintf(cmd, sizeof(cmd), "curl -sS -f --connect-timeout 8 -m 30 -H @%s -F file=@%s -F response_format=text -o %s %s",
+		 qh, qw, qo, qu);
+	logm("bookchat: syncing offline audio %s", hit_base);
+	ag_sync_pid = spawn(cmd, ag_sync_done, NULL);
+	if (ag_sync_pid <= 0) {
+		ag_sync_pid = 0;
+		unlink(ag_sync_hdr);
+		ag_sync_hdr[0] = 0, ag_sync_out[0] = 0, ag_sync_chat[0] = 0, ag_sync_base[0] = 0;
+	} else {
+		ag_home_jobs_changed();
+		if (top() == &agent_screen) redraw(RD_FAST);
+	}
+}
 static void arrow_xy(double *x, double *y) { *x = DW / 2, *y = view_bottom() - DOWN_R - 14; }
 static void draw_down_arrow(void) {
 	double cx, cy;
@@ -1113,12 +1373,21 @@ static void draw_transcript(void) {
 		const Msg *m = &msgs[i];
 		double y = top + m->y - ag_off;
 		if (y > bot || y + m->h < top) continue;
-		if (m->kind == M_USER) {
+		if (m->kind == M_AUDIO) {
+			double x = DW - MARGIN - BAR_W - 4 - m->w;
+			agent_draw_audio_bubble(x, y, m->w, m->h - TAIL_H, m->secs,
+						!strcmp(chat_playing, m->audio), agent_audio_syncing(m->audio), wifi_online());
+		} else if (m->kind == M_USER) {
 			double x = DW - MARGIN - BAR_W - 4 - m->w;
 			double vh = m->vn > 1 ? VER_H : 0;
-			dotted_bubble(x, y, m->w, m->h - TAIL_H - vh, 20);
+			double uh = m->unsent ? 58.0 : 0.0;
+			dotted_bubble(x, y, m->w, m->h - TAIL_H - vh - uh, 20);
 			rich_draw_at(m->r, 0, x + BUB_PX, y + BUB_PY, top - 40, bot);
-			if (vh) draw_versions(m, y + m->h - VER_H);
+			if (vh) draw_versions(m, y + m->h - vh - uh);
+			if (m->unsent && turn_pid <= 0) {
+				double sw = 188.0, sh = 46.0, sx = DW - MARGIN - BAR_W - 4 - sw, sy = y + m->h - uh + 6.0;
+				small_button(HOT_UNSENT_SEND, sx, sy, sw, sh, "Send now \xe2\x80\xba", 1);
+			}
 		} else if (m->kind == M_NOTE) chips(m->text, MARGIN, y, 1);
 		else {
 			double right, b = line_h(SANS, T_PT);
@@ -1658,6 +1927,33 @@ static void send_aside(const char *q) {
 	if (keep) box_set(keep), set_draft(keep);
 	else free(keep);
 }
+static int audio_tap(double x, double y) {
+	double top = view_top(), right = DW - MARGIN - BAR_W - 4;
+	for (int i = 0; i < nmsg; i++) {
+		const Msg *m = &msgs[i];
+		if (m->kind != M_AUDIO) continue;
+		double my = top + m->y - ag_off, mx = right - m->w, mh = m->h - TAIL_H;
+		if (x < mx || x > right || y < my || y > my + mh) continue;
+		if (x <= mx + 76.0) chat_play_toggle(m->audio);
+		else if (wifi_online()) agent_sync_pending();
+		else toast("Will transcribe when Wi-Fi returns");
+		return 1;
+	}
+	return 0;
+}
+static void send_unsent(void) {
+	if (turn_pid > 0) return;
+	for (int i = nmsg - 1; i >= 0; i--) {
+		if (msgs[i].kind == M_USER && msgs[i].unsent && msgs[i].text && msgs[i].text[0]) {
+			char *q = strdup(msgs[i].text);
+			int ln = msgs[i].line;
+			if (ln >= 0) conv_keep(ln, ln + 1);
+			send_aside(q);
+			free(q);
+			return;
+		}
+	}
+}
 
 /* ---- the screen ------------------------------------------------------------------------------------------- */
 /* the context indicator: "41k / 260k" left of the header's buttons, from llm.c's STREAM.ctx (the server's token count) */
@@ -2056,7 +2352,9 @@ static void chat_event(const Ev *e) {
 		if (e->hot == HOT_TTS_MORE) { sp_anchor = -1, sp_changed = NULL; push(&agent_speed_screen); return; }
 		if (e->hot == HOT_TALK) { talk(); return; }
 		if (drag_moved && in_view) return;   /* (it scrolled, or took the scroll bar) */
+		if (e->hot == HOT_UNSENT_SEND) { send_unsent(); return; }
 		if (in_view && turn_pid <= 0 && edit_from < 0 && ver_tap(e->x, e->y)) return;
+		if (in_view && audio_tap(e->x, e->y)) return;
 		if (in_view && listen_tap(e->x, e->y)) return;
 		if (e->hot == HOT_BACK) { pop(); return; }
 		if (e->hot == HOT_SEND) {
@@ -2219,6 +2517,7 @@ static void chat_leave(void) {
 	ed_close();
 	msgs_free();
 	agent_screen.tick_ms = 0;
+	chat_play_stop();
 	speak_close();   /* (the voice stops with the chat) */
 	tts_on = 0;      /* (reset TTS toggle on leave so the next chat opens quiet) */
 }

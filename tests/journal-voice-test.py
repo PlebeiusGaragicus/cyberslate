@@ -281,5 +281,50 @@ check("the press, the recorder fails: Journal says why, nothing left behind",
       and not os.path.exists(f"{s.home}/journal/.early.wav") and not [f for f in os.listdir(f"{s.home}/journal/audio") if f.startswith(time.strftime("V-%Y%m%d-%H%M"))]
       and "CRASH" not in lt)
 print(lt[-2500:]) if not ok[-1] else None
+s.close()
+
+# Live tap-to-play words while paused in NotebookScreen (SCO playback without Bluetooth teardown)
+play_mic_log = f"{tmp}/play-mic.log"
+play_mic = f"{tmp}/mic-play"
+with open(play_mic, "w") as f:
+    f.write(f'''#!/bin/sh
+[ "$1" = record ] || exit 2
+sleep 0.2; echo rec
+echo "final 0 3200 First recorded thought about the firehouse chili and two headsets."
+while read l; do
+    echo "CMD $l" >> "{play_mic_log}"
+    case "$l" in
+        pause) echo paused ;;
+        resume) echo resumed ;;
+        play\\ *)
+            ms=${{l#play }}
+            echo "play_pos $ms"
+            ;;
+        play_stop) echo play_done ;;
+        stop) break ;;
+    esac
+done
+python3 -I -c "
+import os, struct, sys
+n = 32000
+for o in sys.argv[1:]:
+    f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')
+    f.write(b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))" "$2" $4
+echo "done 2.0"
+''')
+os.chmod(play_mic, 0o755)
+s = drive.Slate("journal", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": play_mic, "CYBERSLATE_PLAY_CMD": play,
+                                           "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
+s._line("headset 2"); time.sleep(2.0)
+s._line("headset 2"); time.sleep(0.8)   # pause into State A (tap-to-play enabled)
+s.tap(360, 125, 0.8)                   # tap inside the transcribed bubble -> sends `play MS` over warm SCO
+pm1 = open(play_mic_log).read() if os.path.exists(play_mic_log) else ""
+check("NotebookScreen paused: tapping a transcribed bubble starts SCO playback at word timestamp",
+      "CMD play " in pm1 and s.logged("journal: live play bubble 0 at"))
+s.tap(360, 125, 0.8)                   # tapping the active bubble again stops playback cleanly
+pm2 = open(play_mic_log).read() if os.path.exists(play_mic_log) else ""
+check("NotebookScreen paused: tapping active bubble again stops SCO playback",
+      "CMD play_stop" in pm2)
+s.tap(80, 44, 2.0)
 s.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 print("all as expected" if all(ok) else "NOT as expected")

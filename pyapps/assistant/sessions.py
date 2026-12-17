@@ -36,7 +36,9 @@ def topic_of(turns: list[dict[str, Any]], visuals: list[dict[str, Any]] | None =
 
 def has_user_turn(turns: list[dict[str, Any]]) -> bool:
     return any(
-        isinstance(t, dict) and t.get("role") == "user" and str(t.get("text", "")).strip()
+        isinstance(t, dict)
+        and t.get("role") == "user"
+        and (bool(str(t.get("text", "")).strip()) or bool(t.get("audio")))
         for t in turns
     )
 
@@ -52,7 +54,10 @@ def format_markdown(rec: dict[str, Any]) -> str:
     topic = str(rec.get("topic") or "Conversation").strip() or "Conversation"
     started = float(rec.get("started") or rec.get("ended") or time.time())
     turns = [t for t in (rec.get("turns") or []) if isinstance(t, dict)]
-    spoken_n = sum(1 for t in turns if t.get("role") in ("user", "assistant") and str(t.get("text", "")).strip())
+    spoken_n = sum(
+        1 for t in turns
+        if t.get("role") in ("user", "assistant") and (str(t.get("text", "")).strip() or t.get("audio"))
+    )
     meta = [f"{_fmt_when(started)}", f"{spoken_n} turn{'s' if spoken_n != 1 else ''}"]
     src = rec.get("source")
     if isinstance(src, dict) and src.get("app") == "journal":
@@ -64,6 +69,11 @@ def format_markdown(rec: dict[str, Any]) -> str:
         txt = str(t.get("text", "")).strip()
         if role == "user" and txt:
             lines.append(f"**You:** {txt}")
+            lines.append("")
+        elif role == "user" and t.get("audio"):
+            secs = int(t.get("secs") or 0)
+            dur = f"{secs // 60}:{secs % 60:02d}" if secs > 0 else "audio"
+            lines.append(f"**You:** _[Saved voice clip ({dur}) — awaiting transcription]_")
             lines.append("")
         elif role == "assistant" and txt:
             if "\n" in txt or txt.startswith(("#", "-", "*", "1.", ">", "|")):
@@ -166,7 +176,10 @@ def list_sessions(data_dir: str) -> list[dict[str, Any]]:
             if not isinstance(d, dict):
                 continue
             turns = [t for t in (d.get("turns") or []) if isinstance(t, dict)]
-            spoken_n = sum(1 for t in turns if t.get("role") in ("user", "assistant") and str(t.get("text", "")).strip())
+            spoken_n = sum(
+                1 for t in turns
+                if t.get("role") in ("user", "assistant") and (str(t.get("text", "")).strip() or t.get("audio"))
+            )
             started = float(d.get("started") or d.get("ended") or os.path.getmtime(jp))
             ended = float(d.get("ended") or started)
             out.append({
@@ -208,3 +221,67 @@ def read_session_md(data_dir: str, sid: str) -> tuple[str, str]:
     if rec is not None:
         return (title, format_markdown(rec))
     return (title, "_Could not open archived session._")
+
+
+def pending_session_audios(data_dir: str) -> list[str]:
+    """Return unique audio basenames still marked pending in any archived session."""
+    sdir = sessions_dir(data_dir)
+    if not os.path.isdir(sdir):
+        return []
+    seen: list[str] = []
+    for n in sorted(os.listdir(sdir)):
+        if not n.endswith(".json"):
+            continue
+        jp = os.path.join(sdir, n)
+        try:
+            d = json.loads(open(jp, "r", encoding="utf-8").read())
+            if not isinstance(d, dict):
+                continue
+            for t in d.get("turns") or []:
+                if isinstance(t, dict) and t.get("pending") and t.get("audio"):
+                    fn = os.path.basename(str(t["audio"]))
+                    if fn and fn not in seen:
+                        seen.append(fn)
+        except (OSError, ValueError):
+            continue
+    return seen
+
+
+def resolve_session_audio(data_dir: str, fname: str, text: str) -> bool:
+    """Replace pending audio FNAME with transcribed TEXT in archived sessions, updating both .json and .md."""
+    sdir = sessions_dir(data_dir)
+    if not os.path.isdir(sdir):
+        return False
+    base = os.path.basename(fname)
+    changed_any = False
+    for n in sorted(os.listdir(sdir)):
+        if not n.endswith(".json"):
+            continue
+        jp = os.path.join(sdir, n)
+        mp = os.path.join(sdir, n[:-5] + ".md")
+        try:
+            d = json.loads(open(jp, "r", encoding="utf-8").read())
+            if not isinstance(d, dict):
+                continue
+            turns = d.get("turns") or []
+            hit = False
+            for t in turns:
+                if isinstance(t, dict) and t.get("pending") and os.path.basename(str(t.get("audio") or "")) == base:
+                    t["text"] = text.strip() or "(no words heard)"
+                    t.pop("pending", None)
+                    t.pop("audio", None)
+                    t.pop("secs", None)
+                    hit = True
+            if hit:
+                d["topic"] = topic_of(turns, d.get("visuals"), max_len=64)
+                jtmp, mtmp = jp + ".tmp", mp + ".tmp"
+                with open(jtmp, "w", encoding="utf-8") as f:
+                    json.dump(d, f, ensure_ascii=False, indent=2)
+                os.replace(jtmp, jp)
+                with open(mtmp, "w", encoding="utf-8") as f:
+                    f.write(format_markdown(d))
+                os.replace(mtmp, mp)
+                changed_any = True
+        except (OSError, ValueError):
+            continue
+    return changed_any

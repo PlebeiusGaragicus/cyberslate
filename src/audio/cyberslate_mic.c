@@ -664,12 +664,15 @@ static int record(const char *out, double max_s, const char *copy)
 	int fd, t = out[0] == '@' ? atoi(out + 1) : open(out, O_RDWR | O_CREAT | O_TRUNC, 0644), stop = 0, peak = 0;
 	int t2 = !copy ? -1 : copy[0] == '@' ? atoi(copy + 1) : open(copy, O_RDWR | O_CREAT | O_TRUNC, 0644);
 	ScoRx rx;
+	ScoTx tx;
 	Live L;
 	MicStream ms;
-	double t0, last_level = 0, last_time = 0, last_wave = 0;
+	double t0, last_level = 0, last_time = 0, last_wave = 0, last_ppos = 0;
 	MicWave wave;
 	int waves = getenv("MIC_WAVE") != NULL;
 	int paused = getenv("MIC_PAUSED") != NULL && strcmp(getenv("MIC_PAUSED"), "0") != 0;
+	int play_active = 0, play_tail = 0;
+	long long play_sample = 0;
 	unsigned long packets = 0, valid = 0;
 	long long n;
 
@@ -698,6 +701,7 @@ static int record(const char *out, double max_s, const char *copy)
 		return 1;	/* (sco_open said why) */
 	}
 	sco_rx_init(&rx);
+	sco_tx_init(&tx);
 	mic_wave_init(&wave);
 	stream_start(&ms);
 	say_line("rec");
@@ -705,14 +709,14 @@ static int record(const char *out, double max_s, const char *copy)
 		say_line("paused");
 	t0 = sco_now();
 	while (!stop && !term && (max_s <= 0 || sco_now() - t0 < max_s)) {
-		struct pollfd p[2] = {{fd, POLLIN, 0}, {0, POLLIN, 0}};
+		struct pollfd p[2] = {{fd, POLLIN | ((play_active || play_tail > 0) ? POLLOUT : 0), 0}, {0, POLLIN, 0}};
 
 		if (poll(p, 2, 1500) <= 0) {
 			if (!term)
 				why = "the headset stopped sending";
 			break;
 		}
-		if (p[1].revents) {	/* stdin commands: `pause`, `resume`, `stop`, or EOF */
+		if (p[1].revents) {	/* stdin commands: `pause`, `resume`, `play MS`, `play_stop`, `stop`, or EOF */
 			ssize_t r = read(0, inbuf + inlen, sizeof inbuf - 1 - inlen);
 
 			if (r <= 0) {
@@ -726,6 +730,11 @@ static int record(const char *out, double max_s, const char *copy)
 					if (nl > inbuf && nl[-1] == '\r')
 						nl[-1] = 0;
 					if (!strcmp(inbuf, "stop")) {
+						if (play_active) {
+							play_active = 0;
+							play_tail = 0;
+							say_line("play_done");
+						}
 						stop = 1;
 					} else if (!strcmp(inbuf, "pause")) {
 						if (!paused) {
@@ -736,11 +745,39 @@ static int record(const char *out, double max_s, const char *copy)
 							say_line("paused");
 						}
 					} else if (!strcmp(inbuf, "resume")) {
+						if (play_active) {
+							play_active = 0;
+							play_tail = 6;
+							say_line("play_done");
+						}
 						if (paused) {
 							paused = 0;
 							peak = 0;
 							mic_wave_init(&wave);
 							say_line("resumed");
+						}
+					} else if (!strncmp(inbuf, "play ", 5)) {
+						long long start_ms = atoll(inbuf + 5);
+						if (start_ms < 0)
+							start_ms = 0;
+						if (paused && L.n > 0) {
+							live_head(&L, 0);
+							play_sample = start_ms * 16;   /* 16 samples/ms at 16 kHz */
+							if (play_sample >= L.n)
+								play_sample = L.n > 1600 ? L.n - 1600 : 0;
+							play_active = 1;
+							play_tail = 0;
+							last_ppos = 0;
+							sco_tx_init(&tx);
+							say_line("play_pos %lld", play_sample / 16);
+						} else {
+							say_line("play_done");
+						}
+					} else if (!strcmp(inbuf, "play_stop")) {
+						if (play_active) {
+							play_active = 0;
+							play_tail = 10;
+							say_line("play_done");
 						}
 					}
 					size_t rem = inlen - (size_t)(nl + 1 - inbuf);
@@ -750,6 +787,48 @@ static int record(const char *out, double max_s, const char *copy)
 				}
 				if (inlen >= sizeof inbuf - 2)
 					inlen = 0;
+			}
+		}
+		if ((p[0].revents & POLLOUT) && (play_active || play_tail > 0)) {
+			int16_t out_pcm[SCO_RX_MAX];
+			uint8_t air[60];
+			int per = sco_tx_samples();
+			if (play_active) {
+				int rfd = L.fd2 >= 0 ? L.fd2 : L.fd;
+				int step = sco_tx_rate() == 16000 ? 1 : 2;
+				int need = per * step;
+				int16_t src[SCO_RX_MAX * 2];
+				long long avail = L.n > play_sample ? L.n - play_sample : 0;
+				int take = avail < need ? (int)avail : need;
+				memset(src, 0, sizeof src);
+				if (take > 0) {
+					ssize_t got = pread(rfd, src, (size_t)take * 2, (off_t)(44 + play_sample * 2));
+					if (got < 0)
+						take = 0;
+					else
+						take = (int)(got / 2);
+				}
+				for (int i = 0; i < per; i++)
+					out_pcm[i] = (int16_t)(src[i * step] * 0.45);
+				sco_tx_packet(&tx, out_pcm, air);
+				if (write(fd, air, 60) == 60) {
+					play_sample += take;
+					double now_p = sco_now();
+					if (now_p - last_ppos >= 0.25) {
+						say_line("play_pos %lld", play_sample / 16);
+						last_ppos = now_p;
+					}
+					if (play_sample >= L.n || take < need) {
+						play_active = 0;
+						play_tail = 10;
+						say_line("play_done");
+					}
+				}
+			} else if (play_tail > 0) {
+				memset(out_pcm, 0, (size_t)per * sizeof out_pcm[0]);
+				sco_tx_packet(&tx, out_pcm, air);
+				if (write(fd, air, 60) == 60)
+					play_tail--;
 			}
 		}
 		if (p[0].revents & POLLIN) {

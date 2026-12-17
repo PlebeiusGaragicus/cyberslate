@@ -1476,6 +1476,14 @@ class App:
         """Resume a paused recording immediately over the warm SCO link."""
         if self._rec: self._send({"c": "record_resume"})
 
+    def record_play(self, at_ms: int = 0) -> None:
+        """Play back from AT_MS in the active paused recording over the warm SCO link (emits play_pos / play_done)."""
+        if self._rec: self._send({"c": "record_play", "at": max(0, int(at_ms))})
+
+    def record_play_stop(self) -> None:
+        """Stop live SCO playback of the active paused recording."""
+        if self._rec: self._send({"c": "record_play_stop"})
+
     def record_stop(self):
         if self._rec: self._send({"c": "record_stop"})
 
@@ -1742,6 +1750,14 @@ class App:
     def call_retry(self) -> None:
         """Retry transcribing any locally saved audio chunks immediately (after Wi-Fi returns)."""
         if self._call: self._send({"c": "call_retry"})
+
+    def call_play_wav(self, path: str) -> None:
+        """Play a saved 16 kHz mono WAV under app.data over the active call's SCO link (emits wav_done)."""
+        if self._call and path: self._send({"c": "call_play_wav", "path": path})
+
+    def call_play_wav_stop(self) -> None:
+        """Stop saved-audio WAV playback over the active call's SCO link."""
+        if self._call: self._send({"c": "call_play_wav_stop"})
 
     def call_context(self, text: str) -> None:
         """Send a silent UI context note (e.g. a visual was hidden) folded into the next user turn."""

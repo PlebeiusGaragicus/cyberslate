@@ -1217,6 +1217,7 @@ class WordsScreen(kit.ListScreen):
 
 # ---- full-screen Voice Notebook (replaces modal VoiceScreen; uses shared kit.VoiceDock) ------------------------------
 HOT_REC, HOT_CANCEL, HOT_STOP = 1, 2, 3
+HOT_BUB0 = 200   # tappable live transcript bubbles while paused (tap a word/sentence to play back over SCO)
 # Live transcript words appear in full-width dotted speech bubbles (matching agent chat), newest at the foot above the
 # dock: each committed piece joins the active bubble unless it begins after a pause/resume break or >= LONG_PAUSE ms
 # after the previous piece ended.
@@ -1265,6 +1266,10 @@ class NotebookScreen(Screen):
         self.closing = False
         self.preview_bubs = []
         self.preview_partial = ""
+        self.bub_rects = []     # [(bi, ly, bh, binfo)] for paused tap-to-play word hit-testing
+        self.play_ms = -1       # >= 0 while live SCO playback is active
+        self.play_bub = -1      # index of bubble currently highlighted during SCO playback
+        self.play_sec_shown = -1
 
     def enter(self):
         a = self.app
@@ -1306,8 +1311,18 @@ class NotebookScreen(Screen):
         vo = self.app.rec_voice
         return bool(vo and vo["state"] in ("opening", "rec", "paused"))
 
+    def stop_live_play(self, redraw=False):
+        if self.play_ms >= 0 or self.play_bub >= 0:
+            self.play_ms = -1
+            self.play_bub = -1
+            self.play_sec_shown = -1
+            self.app.record_play_stop()
+            if redraw:
+                self.app.redraw(RD_FAST)
+
     def _on_hold_start(self):
         a = self.app
+        self.stop_live_play()
         self.follow = True
         a.voice_resume()
         a.redraw(RD_FAST)
@@ -1321,6 +1336,7 @@ class NotebookScreen(Screen):
         a = self.app
         voice_continuous_set(on)
         if on:
+            self.stop_live_play()
             self.follow = True
             a.voice_resume()
         else:
@@ -1352,6 +1368,7 @@ class NotebookScreen(Screen):
         a = self.app
         if self.closing:
             return
+        self.stop_live_play()
         self.closing = True
         self.dock.holding = False
         self.dock.continuous = False
@@ -1372,6 +1389,7 @@ class NotebookScreen(Screen):
         text = self._current_text()
         if not text:
             return
+        self.stop_live_play()
         self.closing = True
         self.dock.holding = False
         self.dock.continuous = False
@@ -1392,6 +1410,7 @@ class NotebookScreen(Screen):
         a = self.app
         if self.closing:
             return
+        self.stop_live_play()
         self.closing = True
         self.dock.holding = False
         self.dock.continuous = False
@@ -1413,10 +1432,58 @@ class NotebookScreen(Screen):
         a.pop()
         a.toast("Discarded")
 
-    def _current_bubbles(self):
+    def _current_timed_bubbles(self):
         if self.app.preview or self.preview_state:
-            return list(self.preview_bubs), self.preview_partial, False
-        return self.app.notebook_bubbles()
+            bubs = [{"text": b, "segs": [(i * 4000, (i + 1) * 4000, b)]} for i, b in enumerate(self.preview_bubs)]
+            return bubs, self.preview_partial, False
+        return self.app.notebook_bubbles_timed()
+
+    def _current_bubbles(self):
+        bubs, partial, pending = self._current_timed_bubbles()
+        return [b["text"] for b in bubs], partial, pending
+
+    def _tap_bubble(self, bi, ex, ey):
+        """While paused, compute the tapped word's millisecond timestamp inside bubble BI and play over SCO."""
+        hit = next((r for r in self.bub_rects if r[0] == bi), None)
+        if not hit:
+            return
+        _, ly, bh, binfo = hit
+        segs = binfo.get("segs") or []
+        txt = binfo.get("text") or ""
+        if not segs or not txt:
+            return
+        # Toggle off if tapping the currently playing bubble again
+        if self.play_ms >= 0 and self.play_bub == bi:
+            self.stop_live_play(redraw=True)
+            return
+        a = self.app
+        w = DW - 2 * MARGIN
+        tw = max(40.0, w - 2 * BUB_PX)
+        lh = max(12.0, a.line_h(SANS, BUB_PT))
+        n_lines = max(1, a.text_lines(SANS, BUB_PT, tw, txt))
+        row_i = max(0, min(n_lines - 1, int((ey - (ly + BUB_PY)) / lh)))
+        fx = max(0.0, min(1.0, (ex - (MARGIN + BUB_PX)) / tw))
+        frac = max(0.0, min(1.0, (row_i + fx) / float(n_lines)))
+        char_pos = int(frac * len(txt))
+        # Map character offset onto the exact segment (start_ms, end_ms, seg_txt)
+        cur = 0
+        chosen_ms = segs[0][0]
+        for s_ms, e_ms, stxt in segs:
+            end_c = cur + len(stxt)
+            if char_pos <= end_c + 1:
+                sf = max(0.0, min(1.0, (char_pos - cur) / float(max(1, len(stxt)))))
+                dur = max(0, e_ms - s_ms)
+                chosen_ms = int(s_ms + sf * dur)
+                break
+            cur = end_c + 1
+            chosen_ms = s_ms
+        start_ms = max(0, chosen_ms - 150)
+        self.play_ms = start_ms
+        self.play_bub = bi
+        self.play_sec_shown = start_ms // 1000
+        a.logm("journal: live play bubble %d at %.1f s" % (bi, start_ms / 1000.0))
+        a.record_play(start_ms)
+        a.redraw(RD_FAST)
 
     def _current_text(self):
         bubs, partial, _ = self._current_bubbles()
@@ -1470,19 +1537,21 @@ class NotebookScreen(Screen):
             self.dock.draw(d, enabled=False, status="Mic unavailable", action_label="Send to\nAssistant", action_enabled=False)
             return
 
-        bubs, partial, pending_piece = self._current_bubbles()
-        rows = list(bubs)
+        timed_bubs, partial, pending_piece = self._current_timed_bubbles()
+        rows = [dict(b) for b in timed_bubs]
         if partial:
             if rows and not (vo and vo.get("stream_break")):
-                rows[-1] = rows[-1] + " " + partial + "…"
+                rows[-1]["text"] = rows[-1]["text"] + " " + partial + "…"
             else:
-                rows.append(partial + "…")
+                rows.append({"text": partial + "…", "segs": []})
         elif pending_piece:
             if rows:
-                rows[-1] = rows[-1] + " …"
+                rows[-1]["text"] = rows[-1]["text"] + " …"
             else:
-                rows.append("…")
+                rows.append({"text": "…", "segs": []})
 
+        self.bub_rects = []
+        can_tap_play = (not self.dock.holding and not self.dock.continuous and st == "paused")
         if not rows:
             self.scroll_max = 0.0
             self.scroll_off = 0.0
@@ -1497,8 +1566,8 @@ class NotebookScreen(Screen):
             tw = w - 2 * BUB_PX
             lh = a.line_h(SANS, BUB_PT)
             heights = []
-            for txt in rows:
-                n = a.text_lines(SANS, BUB_PT, tw, txt)
+            for binfo in rows:
+                n = a.text_lines(SANS, BUB_PT, tw, binfo["text"])
                 heights.append(n * lh + 2 * BUB_PY + BUB_TAIL + BUB_GAP)
             total = sum(heights) + 8.0
             self.scroll_max = max(0.0, total - view_h)
@@ -1508,10 +1577,19 @@ class NotebookScreen(Screen):
                 self.scroll_off = max(0.0, min(self.scroll_off, self.scroll_max))
             ly = y + 4.0 - self.scroll_off
             with d.clip(0, y, DW, view_h):
-                for txt, h in zip(rows, heights):
+                for bi, (binfo, h) in enumerate(zip(rows, heights)):
+                    bh = h - BUB_GAP - BUB_TAIL
                     if ly + h > y - 4 and ly < self.tx_bot:
-                        d.bubble(MARGIN, ly, w, h - BUB_GAP - BUB_TAIL, 20)
-                        d.text_wrap(SANS, BUB_PT, MARGIN + BUB_PX, ly + BUB_PY, tw + 2, 0, 0, LEFT, BLACK, txt)
+                        d.bubble(MARGIN, ly, w, bh, 20)
+                        if self.play_ms >= 0 and self.play_bub == bi:
+                            d.round_rect(MARGIN + 7, ly + 10, 4.5, max(16.0, bh - 20.0), 2.2, BLACK)
+                        d.text_wrap(SANS, BUB_PT, MARGIN + BUB_PX, ly + BUB_PY, tw + 2, 0, 0, LEFT, BLACK, binfo["text"])
+                        if can_tap_play and binfo.get("segs") and bi < 120 and ly + bh > y and ly < self.tx_bot:
+                            self.bub_rects.append((bi, ly, bh, binfo))
+                            cy0 = max(y, ly)
+                            cy1 = min(self.tx_bot, ly + bh)
+                            if cy1 - cy0 > 12:
+                                d.hot_plain(HOT_BUB0 + bi, MARGIN, cy0, w, cy1 - cy0)
                     ly += h
             if self.scroll_max > 4 and view_h > 40:
                 sh = max(28.0, view_h * view_h / total)
@@ -1526,6 +1604,9 @@ class NotebookScreen(Screen):
             status = "Opening mic…"
         elif st == "saving":
             status = "Saving…"
+        elif self.play_ms >= 0:
+            ps = max(0, int(self.play_ms) // 1000)
+            status = "Playing %d:%02d" % (ps // 60, ps % 60)
         elif self.dock.holding or self.dock.continuous:
             status = "Recording" if online else "Recording (offline)"
         else:
@@ -1551,6 +1632,9 @@ class NotebookScreen(Screen):
 
         # Headset 2nd press on New Entry toggles State C <-> State A without closing!
         if e.type == "headset_press":
+            if self.play_ms >= 0:
+                self.stop_live_play(redraw=True)
+                return
             if self.dock.holding or self.dock.continuous:
                 self.pause_capture()
             elif dock_en:
@@ -1560,6 +1644,10 @@ class NotebookScreen(Screen):
                 self.follow = True
                 a.voice_resume()
                 a.redraw(RD_FAST)
+            return
+
+        if e.type == "stop_capture" and self.play_ms >= 0:
+            self.stop_live_play(redraw=True)
             return
 
         if self.dock.event(e, enabled=dock_en):
@@ -1595,6 +1683,10 @@ class NotebookScreen(Screen):
                 self.discard_and_close,
                 yes="Discard",
             )
+            return
+
+        if e.hot >= HOT_BUB0 and e.hot < HOT_BUB0 + 120:
+            self._tap_bubble(e.hot - HOT_BUB0, e.x, e.y)
             return
 
         if e.hot == HOT_REC:
@@ -1766,8 +1858,8 @@ class JournalApp(kit.App):
             keep=True,
         )
 
-    def notebook_bubbles(self):
-        """Live bubbles for NotebookScreen: prefers instant WebSocket stream segments, falls back to WAV pieces."""
+    def notebook_bubbles_timed(self):
+        """Live bubbles with millisecond segment timestamps for paused tap-to-play in NotebookScreen."""
         vo = self.rec_voice
         if vo and (vo.get("stream_segs") or vo.get("partial")):
             bubs = []
@@ -1776,13 +1868,35 @@ class JournalApp(kit.App):
                 if not txt:
                     continue
                 if not bubs or brk or (prev_end is not None and start_ms - prev_end >= LONG_PAUSE):
-                    bubs.append(txt)
+                    bubs.append({"text": txt, "segs": [(start_ms, end_ms, txt)]})
                 else:
-                    bubs[-1] += " " + txt
+                    bubs[-1]["text"] += " " + txt
+                    bubs[-1]["segs"].append((start_ms, end_ms, txt))
                 prev_end = end_ms
             return bubs, vo.get("partial", ""), False
-        bubs, out = self.live_bubbles()
-        return bubs, "", out
+        L = self.live
+        if not L:
+            return [], "", False
+        bubs, end, ss = [], None, L.get("sents", {})
+        for k, t in enumerate(L["pieces"]):
+            if not t:
+                continue
+            sn = ss.get(k) or []
+            s0 = sn[0]["start"] if sn else (end or 0)
+            e0 = sn[-1]["end"] if sn else (s0 + 2000)
+            if not bubs or (sn and end is not None and s0 - end >= LONG_PAUSE):
+                bubs.append({"text": t, "segs": [(s0, e0, t)]})
+            else:
+                bubs[-1]["text"] += " " + t
+                bubs[-1]["segs"].append((s0, e0, t))
+            if sn:
+                end = sn[-1]["end"]
+        return bubs, "", any(t is None for t in L["pieces"])
+
+    def notebook_bubbles(self):
+        """Live bubbles for NotebookScreen: prefers instant WebSocket stream segments, falls back to WAV pieces."""
+        bubs, partial, pending = self.notebook_bubbles_timed()
+        return [b["text"] for b in bubs], partial, pending
 
     def voice_on(self, what, v):
         vo = self.rec_voice
@@ -1817,6 +1931,31 @@ class JournalApp(kit.App):
             if isinstance(top, NotebookScreen):
                 top.dock.timer_start()
                 top.dock.sync_capturing(enabled=top._dock_enabled())
+        elif what == "play_pos":
+            try:
+                pms = int(v)
+            except (ValueError, TypeError):
+                return
+            if isinstance(top, NotebookScreen) and top.play_ms >= 0:
+                top.play_ms = pms
+                nb = top.play_bub
+                for bi, _, _, binfo in top.bub_rects:
+                    segs = binfo.get("segs") or []
+                    if segs and segs[0][0] <= pms + 250:
+                        nb = bi
+                sec = pms // 1000
+                if nb != top.play_bub or sec != top.play_sec_shown:
+                    top.play_bub = nb
+                    top.play_sec_shown = sec
+                    self.redraw(RD_FAST)
+            return
+        elif what == "play_done":
+            if isinstance(top, NotebookScreen) and (top.play_ms >= 0 or top.play_bub >= 0):
+                top.play_ms = -1
+                top.play_bub = -1
+                top.play_sec_shown = -1
+                self.redraw(RD_FAST)
+            return
         elif what == "time":
             try:
                 secs = float(v)

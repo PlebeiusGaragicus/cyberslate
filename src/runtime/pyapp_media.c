@@ -150,6 +150,11 @@ static void mic_line(char *l) {
 		snd_say(a, "record", "resumed", "1", 0);
 	} else if (!strncmp(l, "partial ", 8)) snd_say(a, "record", "partial", l + 8, 1);
 	else if (!strncmp(l, "final ", 6)) snd_say(a, "record", "final", l + 6, 1);
+	else if (!strncmp(l, "play_pos ", 9)) {
+		char v[32];
+		snprintf(v, sizeof(v), "%ld", atol(l + 9));
+		snd_say(a, "record", "play_pos", v, 0);
+	} else if (!strcmp(l, "play_done")) snd_say(a, "record", "play_done", "1", 0);
 	else if (!strncmp(l, "time ", 5)) {
 		char v[32];
 		snprintf(v, sizeof(v), "%d", atoi(l + 5));
@@ -758,6 +763,12 @@ void pa_py_call(PyApp *a, const char *l, const jtok *t) {	static char rq[128 * 1
 	o.contact = contact[0] ? contact : NULL, o.engine = engine[0] ? engine : NULL;
 	o.prompt = pr, o.history = hi, o.first = fi, o.open = op, o.tools = tl;
 	o.model = model[0] ? model : NULL, o.voice = voice[0] ? voice : NULL;
+	char sdir[740] = "";
+	if (!contact[0]) {
+		snprintf(sdir, sizeof(sdir), "%s/audio", dd);
+		mkdir(sdir, 0755);
+		o.save_dir = sdir;
+	}
 	call_app = a;
 	if (!call_start(&o, call_line, a, why, sizeof(why))) {
 		call_app = NULL;
@@ -779,6 +790,11 @@ void pa_py_call_ctl(PyApp *a, const char *l, const jtok *t, const char *c) {	if 
 	else if (!strcmp(c, "call_pause")) call_pause();
 	else if (!strcmp(c, "call_send")) call_send();
 	else if (!strcmp(c, "call_retry")) call_retry();
+	else if (!strcmp(c, "call_play_wav")) {
+		char wp[700];
+		if (snd_path(a, l, t, wp, sizeof(wp), 1)) call_play_wav(wp);
+		else call_say_ev(a, "wav_done", "");
+	} else if (!strcmp(c, "call_play_wav_stop")) call_play_wav_stop();
 	else if (!strcmp(c, "call_context") && s) call_context(s);
 	else if (!strcmp(c, "call_ptt") && vi >= 0) call_ptt(strtol(l + t[vi].start, NULL, 10) != 0);
 	else if (!strcmp(c, "call_result") && id[0]) call_tool_result(id, s ? s : "");
@@ -834,6 +850,16 @@ void pa_snd_record_pause(PyApp *a) {
 void pa_snd_record_resume(PyApp *a) {
 	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "resume");
 	if (pa_vg_app == a) vglyph_reset(&pa_vg, 400);
+}
+void pa_snd_record_play(PyApp *a, const char *l, const jtok *t) {
+	if (mic_app != a || !helper_running(&pa_snd_mic)) return;
+	int at = json_get(l, t, 0, "at");
+	long ms = at >= 0 ? (long)json_int(l, t, at) : 0;
+	if (ms < 0) ms = 0;
+	helper_sendf(&pa_snd_mic, "play %ld", ms);
+}
+void pa_snd_record_play_stop(PyApp *a) {
+	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "play_stop");
 }
 void pa_snd_play_stop(PyApp *a) { if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop(); }
 void pa_snd_speak_stop(PyApp *a) { if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK); }

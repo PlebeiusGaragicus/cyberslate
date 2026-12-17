@@ -43,6 +43,9 @@ void agent_default_model_open(void);
 double agent_settings(double y);
 int agent_settings_tap(const Ev *e);
 void dotted_bubble(double x, double y, double w, double h, double r);
+void agent_draw_audio_bubble(double bx, double ly, double bw, double bh, int secs, int playing, int syncing, int online_now);
+void agent_sync_pending(void);
+int agent_audio_syncing(const char *base);
 
 /* Read-aloud voice/rate shared across apps (bot-voice.conf) */
 void readaloud_apply(void);

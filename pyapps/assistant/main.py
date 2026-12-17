@@ -54,9 +54,12 @@ HOT_CALL_RETRY = 12
 HOT_SAVED_RETRY = 13
 HOT_TYPE_SEND = 14
 HOT_TYPE_STOP = 15
+HOT_UNSENT_SEND = 16
 
-# Inline visual toggle pills in transcript (200..263)
+# Inline visual toggle pills (200..263) and inline offline audio bubbles (300..359 play, 400..459 retry)
 HOT_VIS_ROW0 = 200
+HOT_AUDIO_PLAY0 = 300
+HOT_AUDIO_BODY0 = 400
 
 # Hot IDs for FilesScreen & DocScreen
 HOT_ARCHIVE_TOGGLE = 20
@@ -77,9 +80,36 @@ def _short_topic(turns: list[dict[str, Any]], visuals: list[dict[str, Any]]) -> 
         if t.get("role") == "user" and t.get("text"):
             s = " ".join(str(t["text"]).split())
             return s[:32] + ("…" if len(s) > 32 else "")
+    if any(t.get("role") == "user" and t.get("audio") for t in turns):
+        return "Saved voice clip"
     if visuals and visuals[-1].get("title"):
         return str(visuals[-1]["title"])[:32]
     return "Active session"
+
+
+def _fmt_dur(secs: int) -> str:
+    s = max(1, int(secs or 0))
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def _status_line(
+    turns: list[dict[str, Any]],
+    visuals: list[dict[str, Any]],
+    now: float,
+    prop_pending: bool = False,
+    prop_title: str = "",
+) -> str:
+    pend_a = sum(1 for t in turns if isinstance(t, dict) and t.get("pending") and t.get("audio"))
+    unsent = sum(1 for t in turns if isinstance(t, dict) and t.get("unsent") and str(t.get("text", "")).strip())
+    if pend_a > 0:
+        return f"Pending · {pend_a} audio saved · {_fmt_time(now)}\n"
+    if prop_pending:
+        pt = (prop_title or "Review change")[:28]
+        return f"Needs approval · {pt}\n"
+    if unsent > 0:
+        return f"Pending · Ready to send · {_fmt_time(now)}\n"
+    topic = _short_topic(turns, visuals)
+    return f"Holding: {topic} · {_fmt_time(now)}\n"
 
 
 def _fmt_time(ts: float) -> str:
@@ -138,6 +168,10 @@ class SessionScreen(Screen):
         self.desk_max_off = 0.0
         self.desk_rect = (0.0, 0.0, 0.0, 0.0)
         self.vis_hot_map: dict[int, int] = {}
+        self.audio_play_map: dict[int, str] = {}
+        self.audio_body_map: dict[int, str] = {}
+        self.playing_audio = ""
+        self._resolved_wav_text = ""
         self.scroll_off = 0.0
         self.scroll_max = 0.0
         self.follow = True
@@ -201,7 +235,7 @@ class SessionScreen(Screen):
             item, self.seed_item = self.seed_item, None
             self.apply_seed(item, start_now=False)
         pv = os.environ.get("CYBERSLATE_ASSISTANT_PREVIEW", "")
-        if self.a.preview and pv in ("desk", "proposal", "saved", "paused", "held", "continuous"):
+        if self.a.preview and pv in ("desk", "proposal", "saved", "paused", "held", "continuous", "audio_bubble"):
             self._seed_preview(pv)
             return
         # Defer starting audio/sync one beat so `goto_files` / `goto_doc` / `goto_seed` settle cleanly.
@@ -212,6 +246,8 @@ class SessionScreen(Screen):
             return
         self._session_started = True
         self.a.rad.sync()
+        if any(t.get("pending") and t.get("audio") for t in self.turns) and (self.a.wifi()[1] or self.a.piggyback()):
+            self.a.sync_pending_audio()
         mic = 0 if self.a.preview else self.a.mic()
         has_mic = mic >= 1
         self.mode = "voice" if has_mic else "text"
@@ -297,6 +333,10 @@ class SessionScreen(Screen):
         if kind == "saved":
             self.saved_cnt = 1
             self.saved_secs = 14
+        elif kind == "audio_bubble":
+            self.turns.append({"role": "user", "audio": "S-20261216-170500-1.wav", "secs": 18, "text": "", "pending": True})
+            self.dock.continuous = False
+            self.dock.holding = False
             self.live_partial = "Also let's check what we need from the store for tonight's dinner"
         elif kind == "paused":
             self.dock.continuous = False
@@ -332,6 +372,7 @@ class SessionScreen(Screen):
             self.prop_state = "pending"
 
     def leave(self) -> None:
+        self._stop_audio_preview()
         self.dock.sync_capturing(False)
         if self.a.calling():
             self.a.call_end()
@@ -396,7 +437,13 @@ class SessionScreen(Screen):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f)
         os.replace(tmp, self._held_path())
-        st = f"Holding: {topic} · {_fmt_time(now)}\n"
+        st = _status_line(
+            self.turns,
+            self.visuals,
+            now,
+            prop_pending=(self.prop_state == "pending" and bool(self.proposal)),
+            prop_title=str((self.proposal or {}).get("title") or ""),
+        )
         stmp = self._status_path() + ".tmp"
         with open(stmp, "w", encoding="utf-8") as f:
             f.write(st)
@@ -595,7 +642,10 @@ class SessionScreen(Screen):
         hist = [
             {"role": t["role"], "content": t["text"]}
             for t in self.turns[-30:]
-            if t.get("role") in ("user", "assistant") and t.get("text")
+            if t.get("role") in ("user", "assistant")
+            and t.get("text")
+            and not t.get("pending")
+            and not t.get("unsent")
         ]
         if first_turn and hist and hist[-1].get("role") == "user" and hist[-1].get("content") == first_turn:
             hist = hist[:-1]
@@ -614,15 +664,55 @@ class SessionScreen(Screen):
         )
         self.a.redraw(RD_FAST)
 
+    def _has_pending_audio(self) -> bool:
+        return any(t.get("pending") and t.get("audio") for t in self.turns)
+
+    def _unsent_texts(self) -> list[str]:
+        return [str(t.get("text", "")).strip() for t in self.turns if t.get("role") == "user" and t.get("unsent") and str(t.get("text", "")).strip()]
+
     def _can_send_voice(self) -> bool:
         return (
-            (self.draft_open or self.pieces_out > 0 or self.call_state == "hearing" or bool(self.live_partial))
+            (self.draft_open or self.pieces_out > 0 or self.call_state == "hearing" or bool(self.live_partial) or bool(self._unsent_texts()))
             and not self.send_pending
             and self.call_state not in ("off", "starting", "ending")
             and self.saved_cnt == 0
         )
 
+    def _stop_audio_preview(self) -> None:
+        if not self.playing_audio:
+            return
+        self.playing_audio = ""
+        if self.a.calling():
+            self.a.call_play_wav_stop()
+        else:
+            self.a.play_stop()
+
+    def _on_audio_play_ev(self, what: str, _v: Any) -> None:
+        if what in ("end", "err") and self.playing_audio:
+            self.playing_audio = ""
+            self.a.redraw(RD_FAST)
+
+    def _toggle_audio_bubble(self, fname: str) -> None:
+        if not fname:
+            return
+        if self.playing_audio == fname:
+            self._stop_audio_preview()
+            self.a.redraw(RD_FAST)
+            return
+        self._stop_audio_preview()
+        abs_p = os.path.join(self.a.data, "audio", os.path.basename(fname))
+        if not os.path.isfile(abs_p):
+            self.a.toast("Audio file missing")
+            return
+        self.playing_audio = os.path.basename(fname)
+        if self.a.calling():
+            self.a.call_play_wav(abs_p)
+        else:
+            self.a.play(abs_p, on=self._on_audio_play_ev)
+        self.a.redraw(RD_FAST)
+
     def _on_hold_start(self) -> None:
+        self._stop_audio_preview()
         self._clear_soft_note()
         self.follow = True
         self.a.call_talk()
@@ -650,13 +740,39 @@ class SessionScreen(Screen):
         self._save_held()
         self.a.redraw(RD_FAST)
 
-    def _on_dock_send(self) -> None:
-        if self._can_send_voice():
+    def _send_unsent_turns(self) -> bool:
+        parts = self._unsent_texts()
+        if not parts:
+            return False
+        combined = " ".join(parts)
+        for t in self.turns:
+            if t.get("unsent"):
+                t.pop("unsent", None)
+        self._save_held()
+        if self.mode == "voice" and self.a.calling():
+            self._seed_echo = combined
             self.send_pending = True
             self.follow = True
             self.dock.timer_reset()
-            self.a.call_send()
+            self.a.call_say(combined)
             self.a.redraw(RD_FAST)
+        else:
+            self._send_text(combined, already_shown=True)
+        return True
+
+    def _on_dock_send(self) -> None:
+        self._stop_audio_preview()
+        if not self._can_send_voice():
+            return
+        has_live = self.draft_open or self.pieces_out > 0 or self.call_state == "hearing" or bool(self.live_partial)
+        if not has_live and self._unsent_texts():
+            self._send_unsent_turns()
+            return
+        self.send_pending = True
+        self.follow = True
+        self.dock.timer_reset()
+        self.a.call_send()
+        self.a.redraw(RD_FAST)
 
     def tick(self) -> None:
         if self.mode == "voice" and self.call_state not in ("off", "starting", "ending"):
@@ -704,6 +820,43 @@ class SessionScreen(Screen):
             self._clear_soft_note()
             self.live_partial = str(v).strip()
             self.follow = True
+        elif what == "wav_done":
+            if self.playing_audio:
+                self.playing_audio = ""
+        elif what == "saved_wav":
+            parts = str(v).split()
+            fname = os.path.basename(parts[0]) if parts else ""
+            try:
+                secs = max(1, int(parts[1])) if len(parts) > 1 else 1
+            except ValueError:
+                secs = 1
+            if fname and not any(t.get("audio") == fname for t in self.turns):
+                if not self.started_at:
+                    self.started_at = time.time()
+                self.turns.append({"role": "user", "audio": fname, "secs": secs, "text": "", "pending": True})
+                self.send_pending = False
+                self.live_partial = ""
+                self.follow = True
+                self._save_held()
+        elif what == "saved_ok":
+            parts = str(v).split(" ", 1)
+            fname = os.path.basename(parts[0]) if parts else ""
+            said = parts[1].strip() if len(parts) > 1 else ""
+            if fname:
+                if self.playing_audio == fname:
+                    self._stop_audio_preview()
+                for t in self.turns:
+                    if t.get("audio") == fname and t.get("pending"):
+                        t["text"] = said or "(no words heard)"
+                        t.pop("pending", None)
+                        t.pop("audio", None)
+                        t.pop("secs", None)
+                        if said:
+                            self.draft_open = True
+                            self._resolved_wav_text = said
+                        break
+                self.follow = True
+                self._save_held()
         elif what == "saved":
             parts = str(v).split()
             try:
@@ -713,38 +866,26 @@ class SessionScreen(Screen):
                 self.saved_cnt, self.saved_secs = 0, 0
             if self.saved_cnt > 0:
                 self.send_pending = False
-        elif what == "heard+":
+        elif what in ("heard+", "heard"):
             s = str(v)
             self._clear_soft_note()
             if self.pieces_out > 0:
                 self.pieces_out -= 1
             self.live_partial = ""
-            if not self.started_at:
-                self.started_at = time.time()
-            if self.draft_open and self.turns and self.turns[-1]["role"] == "user":
-                self.turns[-1]["text"] += " " + s
+            if self._resolved_wav_text and s.strip() == self._resolved_wav_text.strip():
+                self._resolved_wav_text = ""
             else:
-                self.turns.append({"role": "user", "text": s})
-                self.draft_open = True
-            self.follow = True
-            self._check_spoken_approval(s)
-            self._save_held()
-        elif what == "heard":
-            s = str(v)
-            self._clear_soft_note()
-            if self.pieces_out > 0:
-                self.pieces_out -= 1
-            self.live_partial = ""
-            if not self.started_at:
-                self.started_at = time.time()
-            if self.draft_open and self.turns and self.turns[-1]["role"] == "user":
-                self.turns[-1]["text"] += " " + s
-            else:
-                self.turns.append({"role": "user", "text": s})
-                self.draft_open = True
-            self.follow = True
-            self._check_spoken_approval(s)
-            self._save_held()
+                self._resolved_wav_text = ""
+                if not self.started_at:
+                    self.started_at = time.time()
+                if self.draft_open and self.turns and self.turns[-1]["role"] == "user" and not self.turns[-1].get("pending"):
+                    self.turns[-1]["text"] += " " + s
+                else:
+                    self.turns.append({"role": "user", "text": s})
+                    self.draft_open = True
+                self.follow = True
+                self._check_spoken_approval(s)
+                self._save_held()
         elif what in ("you", "typed"):
             s = str(v)
             self._clear_soft_note()
@@ -968,8 +1109,8 @@ class SessionScreen(Screen):
             ed_y = bot_y - box_h
             footer_top = ed_y - 10.0
 
-        # Offline saved-audio glyph card (when Wi-Fi drops while recording/transcribing)
-        if self.saved_cnt > 0 and footer_top - y > 160:
+        # Legacy offline saved-audio banner ONLY when helper emitted `saved N S` without durable inline bubbles
+        if self.saved_cnt > 0 and not self._has_pending_audio() and footer_top - y > 160:
             sh = 74.0
             scy = footer_top - sh - 6.0
             self._draw_saved_audio_card(d, MARGIN, scy, w, sh)
@@ -1023,7 +1164,7 @@ class SessionScreen(Screen):
             kit.voice_card(d, self.a, self.vx + kit.TTS_S + kit.TTS_CARET / 2.0)
 
     def _draw_saved_audio_card(self, d: Draw, x: float, y: float, w: float, h: float) -> None:
-        on_net = self.a.wifi()[0] >= 2
+        on_net = self.a.wifi()[1] or self.a.piggyback()
         d.round_rect(x, y, w, h, 16, PALE)
         d.round_frame(x, y, w, h, 16, 2.0, BLACK)
         gx = x + 24.0
@@ -1121,11 +1262,13 @@ class SessionScreen(Screen):
 
     def _draw_transcript(self, d: Draw, x: float, y: float, w: float, view_h: float) -> None:
         self.vis_hot_map = {}
+        self.audio_play_map = {}
+        self.audio_body_map = {}
         if view_h < 30:
             return
         rows = [dict(r) for r in self.turns]
         if self.live_partial:
-            if self.draft_open and rows and rows[-1].get("role") == "user":
+            if self.draft_open and rows and rows[-1].get("role") == "user" and not rows[-1].get("pending"):
                 rows[-1]["text"] = f"{rows[-1]['text']} {self.live_partial}…"
             else:
                 rows.append({"role": "user", "text": f"{self.live_partial}…"})
@@ -1133,6 +1276,8 @@ class SessionScreen(Screen):
             rows.append({"role": "assistant", "text": self.live_reply})
         elif self.active_turn or self.call_state == "thinking" or self.send_pending:
             rows.append({"role": "note", "text": f"{self.tool_status}…" if self.tool_status else "Thinking…"})
+        elif self.mode == "text" and self._unsent_texts():
+            rows.append({"role": "unsent_action", "text": ""})
 
         if not rows:
             prompt = (
@@ -1147,9 +1292,13 @@ class SessionScreen(Screen):
         heights: list[float] = []
         for r in rows:
             role, txt = r.get("role", "assistant"), str(r.get("text", ""))
-            if role == "user":
+            if role == "user" and r.get("pending") and r.get("audio"):
+                h = 84.0 + TAIL_H + 16.0
+            elif role == "user":
                 tw = w * 0.92 - 2 * BUB_PX
                 h = self.a.text_lines(SANS, LINE_PT, tw, txt) * self.a.line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 16
+            elif role == "unsent_action":
+                h = 58.0
             elif role == "saved":
                 h = 40.0
             elif role == "visual":
@@ -1169,17 +1318,60 @@ class SessionScreen(Screen):
 
         ly = y + 4 - self.scroll_off
         vis_hot_n = 0
+        aud_hot_n = 0
+        on_net = self.a.wifi()[1] or self.a.piggyback()
         with d.clip(0, y, DW, view_h):
             for r, h in zip(rows, heights):
                 if ly + h > y - 4 and ly < y + view_h:
                     role, txt = r.get("role", "assistant"), str(r.get("text", ""))
-                    if role == "user":
+                    if role == "user" and r.get("pending") and r.get("audio"):
+                        fname = os.path.basename(str(r.get("audio") or ""))
+                        secs = max(1, int(r.get("secs") or 1))
+                        bh = 84.0
+                        bw = min(w * 0.92, 468.0)
+                        bx = x + w - bw
+                        d.bubble(bx, ly, bw, bh, 20)
+                        # Play/Pause circle button on the left of the inline human audio bubble
+                        pcx, pcy, pr = bx + 42.0, ly + bh / 2.0, 23.0
+                        is_play = self.playing_audio == fname
+                        d.disc(pcx, pcy, pr, BLACK if is_play else WHITE)
+                        d.ring(pcx, pcy, pr, 2.5, BLACK)
+                        if is_play:
+                            d.fill_rect(pcx - 7.5, pcy - 9.0, 5.0, 18.0, WHITE)
+                            d.fill_rect(pcx + 2.5, pcy - 9.0, 5.0, 18.0, WHITE)
+                        else:
+                            d.polygon([pcx - 5.5, pcy - 9.5, pcx + 10.5, pcy, pcx - 5.5, pcy + 9.5], BLACK)
+                        # Mini waveform glyph + duration on top right, status underneath
+                        gx, gmid = bx + 80.0, ly + 29.0
+                        for bi, bar_h in enumerate((10.0, 19.0, 27.0, 15.0, 24.0, 17.0, 11.0)):
+                            d.round_rect(gx + bi * 8.0, gmid - bar_h / 2.0, 4.5, bar_h, 2.2, BLACK)
+                        d.text_box(SEMI, 10.0, gx + 68.0, ly + 12.0, bw - 166.0, 34.0, LEFT, BLACK, _fmt_dur(secs))
+                        sub = (
+                            "Playing…" if is_play
+                            else "Transcribing…" if fname in self.a._transcribing
+                            else "Audio saved · tap to transcribe" if on_net
+                            else "Audio saved · syncs on Wi-Fi"
+                        )
+                        d.text_box(SANS, 8.0, bx + 80.0, ly + 47.0, bw - 98.0, 28.0, LEFT, DARK, sub)
+                        if aud_hot_n < 60 and ly >= y - 10 and ly + bh <= y + view_h + 10:
+                            pid = HOT_AUDIO_PLAY0 + aud_hot_n
+                            bid = HOT_AUDIO_BODY0 + aud_hot_n
+                            self.audio_play_map[pid] = fname
+                            self.audio_body_map[bid] = fname
+                            d.hot_shape(pid, bx + 10.0, ly + 10.0, 64.0, bh - 20.0, pcx - pr, pcy - pr, pr * 2, pr * 2, pr)
+                            d.hot_shape(bid, bx + 76.0, ly + 6.0, bw - 82.0, bh - 12.0, bx, ly, bw, bh, 20)
+                            aud_hot_n += 1
+                    elif role == "user":
                         tw = w * 0.92 - 2 * BUB_PX
                         one = self.a.text_w(SANS, LINE_PT, txt)
                         bw = max(68.0, min(one, tw) + 2 * BUB_PX)
                         bx = x + w - bw
                         d.bubble(bx, ly, bw, h - 16 - TAIL_H, 20)
                         d.text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw - 2 * BUB_PX + 2, 0, 0, LEFT, BLACK, txt)
+                    elif role == "unsent_action":
+                        sw, sh = 188.0, 46.0
+                        sx = x + w - sw
+                        d.small_button(HOT_UNSENT_SEND, sx, ly + 2, sw, sh, "Send now ›", 1)
                     elif role == "saved":
                         # Quiet, unobtrusive inline pill showing a background note/list edit really happened
                         lbl = f"✓  {txt}"
@@ -1309,6 +1501,7 @@ class SessionScreen(Screen):
 
         if e.hot == HOT_BACK:
             # Default: silently hold the session and go back (no popup)
+            self._stop_audio_preview()
             if self.a.calling():
                 self.a.call_end()
             if self.active_turn:
@@ -1364,6 +1557,24 @@ class SessionScreen(Screen):
                 self._hide_visual()
             else:
                 self._show_visual_idx(vidx)
+            return
+
+        if e.hot in self.audio_play_map:
+            self._toggle_audio_bubble(self.audio_play_map[e.hot])
+            return
+
+        if e.hot in self.audio_body_map:
+            if self.a.wifi()[1] or self.a.piggyback():
+                if self.a.calling():
+                    self.a.call_retry()
+                self.a.sync_pending_audio()
+                self.a.redraw(RD_FAST)
+            else:
+                self.a.toast("Will transcribe when Wi-Fi returns")
+            return
+
+        if e.hot == HOT_UNSENT_SEND:
+            self._send_unsent_turns()
             return
 
         if e.hot == HOT_SAVED_RETRY and self.saved_cnt > 0:
@@ -1588,6 +1799,121 @@ class AssistantApp(kit.App):
     def setup(self) -> None:
         self.cab = Cabinet(os.path.join(self.data, "cabinet"))
         self.rad = RadicaleStore(self)
+        self._transcribing: set[str] = set()
+
+    def _collect_pending_audios(self) -> list[str]:
+        found: list[str] = []
+        hp = os.path.join(self.data, "held.json")
+        if os.path.isfile(hp):
+            try:
+                d = json.loads(open(hp, "r", encoding="utf-8").read())
+                if isinstance(d, dict):
+                    for t in d.get("turns") or []:
+                        if isinstance(t, dict) and t.get("pending") and t.get("audio"):
+                            fn = os.path.basename(str(t["audio"]))
+                            if fn and fn not in found:
+                                found.append(fn)
+            except (OSError, ValueError):
+                pass
+        for fn in sessions.pending_session_audios(self.data):
+            if fn not in found:
+                found.append(fn)
+        return [
+            fn for fn in found
+            if os.path.isfile(os.path.join(self.data, "audio", fn)) and fn not in self._transcribing
+        ]
+
+    def _apply_transcribed_audio(self, fname: str, text: str) -> None:
+        clean = (text or "").strip()
+        hp = os.path.join(self.data, "held.json")
+        if os.path.isfile(hp):
+            try:
+                d = json.loads(open(hp, "r", encoding="utf-8").read())
+                if isinstance(d, dict):
+                    turns = d.get("turns") or []
+                    hit = False
+                    for t in turns:
+                        if isinstance(t, dict) and t.get("pending") and os.path.basename(str(t.get("audio") or "")) == fname:
+                            t["text"] = clean or "(no words heard)"
+                            t.pop("pending", None)
+                            t.pop("audio", None)
+                            t.pop("secs", None)
+                            if clean:
+                                t["unsent"] = True
+                            hit = True
+                    if hit:
+                        now = time.time()
+                        vis = d.get("visuals") if isinstance(d.get("visuals"), list) else []
+                        d["topic"] = _short_topic(turns, vis)
+                        d["updated"] = now
+                        tmp = hp + ".tmp"
+                        with open(tmp, "w", encoding="utf-8") as f:
+                            json.dump(d, f)
+                        os.replace(tmp, hp)
+                        st = _status_line(turns, vis, now)
+                        sp = os.path.join(self.data, "status.txt")
+                        with open(sp + ".tmp", "w", encoding="utf-8") as f:
+                            f.write(st)
+                        os.replace(sp + ".tmp", sp)
+            except (OSError, ValueError):
+                pass
+        sessions.resolve_session_audio(self.data, fname, clean)
+        for scr in self.stack:
+            if isinstance(scr, SessionScreen):
+                changed = False
+                for t in scr.turns:
+                    if t.get("pending") and os.path.basename(str(t.get("audio") or "")) == fname:
+                        if scr.playing_audio == fname:
+                            scr._stop_audio_preview()
+                        t["text"] = clean or "(no words heard)"
+                        t.pop("pending", None)
+                        t.pop("audio", None)
+                        t.pop("secs", None)
+                        if clean:
+                            t["unsent"] = True
+                        changed = True
+                if changed:
+                    scr._save_held()
+                    if self.top() is scr:
+                        self.redraw(RD_FAST)
+        try:
+            os.unlink(os.path.join(self.data, "audio", fname))
+        except OSError:
+            pass
+
+    def sync_pending_audio(self, done: Callable[[Any], None] | None = None) -> None:
+        todo = self._collect_pending_audios()
+        if not todo:
+            if done:
+                done(True)
+            return
+        if not self.wifi()[1] and not self.piggyback():
+            if done:
+                done(-1)
+            return
+        state = {"left": len(todo), "ok": True}
+        self.logm(f"assistant: syncing {len(todo)} pending audio clip(s)")
+
+        def _finish_one(fn: str, ok: bool, out: str) -> None:
+            self._transcribing.discard(fn)
+            if not ok:
+                state["ok"] = False
+                self.logm(f"assistant: sync audio {fn} failed: {out}")
+            else:
+                self.logm(f"assistant: synced audio {fn} ({len((out or '').strip())} chars)")
+                self._apply_transcribed_audio(fn, out or "")
+            state["left"] -= 1
+            if state["left"] <= 0 and done:
+                done(state["ok"])
+
+        for fn in todo:
+            self._transcribing.add(fn)
+            abs_p = os.path.join(self.data, "audio", fn)
+            self.transcribe(abs_p, lambda ok, out, _fn=fn: _finish_one(_fn, bool(ok), str(out or "")))
+
+    def sync(self, done: Callable[[Any], None]) -> None:
+        """System Wi-Fi/background sync: transcribe any offline audio bubbles in place without auto-sending."""
+        self.sync_pending_audio(done)
 
 
 def _pop_seed_inbox(a: AssistantApp) -> dict[str, Any] | None:

@@ -676,6 +676,129 @@ try:
 finally:
     s_br.close()
 
+# 3C4: Durable offline audio bubbles (Assistant + Blank Slate), auto-sync on Wi-Fi reconnect, and Home inbox filters
+print("\n[3.7] Durable offline audio bubbles, system auto-sync & Inbox filters")
+stt_hits: list[int] = []
+class _SttH(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        ln = int(self.headers.get("Content-Length", 0))
+        self.rfile.read(ln)
+        stt_hits.append(ln)
+        out = b"Check NVDA price and remind me to pick up milk."
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+    def log_message(self, *a):
+        pass
+stt_srv = http.server.HTTPServer(("127.0.0.1", 0), _SttH)
+threading.Thread(target=stt_srv.serve_forever, daemon=True).start()
+
+import struct as _struct
+def _make_wav(path: str, secs: int = 1) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    n = 16000 * secs
+    with open(path, "wb") as wf:
+        wf.write(b"RIFF" + _struct.pack("<I", 36 + 2 * n) + b"WAVEfmt "
+                 + _struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)
+                 + b"data" + _struct.pack("<I", 2 * n) + bytes(2 * n))
+
+off_sec = os.path.join(tmp, "sec_offline")
+shutil.copytree(sec, off_sec)
+with open(os.path.join(off_sec, "voice.env"), "w") as f:
+    f.write(f"API_KEY=fake-stt-key\nTRANSCRIBE_URL=http://127.0.0.1:{stt_srv.server_port}/v1/audio/transcriptions\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n")
+
+# (a) Personal Assistant: saved_wav persists across closing the app, survives offline reopen, and auto-syncs on Wi-Fi!
+off_call_log = os.path.join(tmp, "off_call.log")
+off_call_sh = os.path.join(tmp, "off_call.sh")
+with open(off_call_sh, "w") as f:
+    f.write(f'''#!/bin/sh
+echo "CALL $*" >> "{off_call_log}"
+sdir=""
+prev=""
+for a in "$@"; do
+    if [ "$prev" = "--save-dir" ]; then sdir="$a"; fi
+    prev="$a"
+done
+echo "state listening"
+if [ -n "$sdir" ] && [ ! -f "$sdir/.emitted" ]; then
+    mkdir -p "$sdir"
+    touch "$sdir/.emitted"
+    python3 -I -c "import struct,sys; n=16000; open(sys.argv[1],'wb').write(b'RIFF'+struct.pack('<I',36+2*n)+b'WAVEfmt '+struct.pack('<IHHIIHH',16,1,1,16000,32000,2,16)+b'data'+struct.pack('<I',2*n)+bytes(2*n))" "$sdir/S-20261216-170500-1.wav"
+    echo "saved_wav S-20261216-170500-1.wav 14"
+fi
+while read l; do
+    echo "IN $l" >> "{off_call_log}"
+    case "$l" in
+        play_wav\\ *) echo "wav_done" ;;
+        end) break ;;
+    esac
+done
+echo ended
+''')
+os.chmod(off_call_sh, 0o755)
+off_seed = os.path.join(tmp, "off_seed")
+shutil.copytree(seed, off_seed)
+# Seed a Blank Slate pending offline chat for inbox filter + auto-sync testing
+_make_wav(os.path.join(off_seed, "chats", "audio", "C-20261216-170501-1.wav"), 1)
+with open(os.path.join(off_seed, "chats", "2026-12-16-170501.jsonl"), "w", encoding="utf-8") as f:
+    f.write(json.dumps({"role": "user", "content": "", "audio": "C-20261216-170501-1.wav", "secs": 12, "pending": 1}) + "\n")
+open(os.path.join(off_seed, "chats", "2026-12-16-170501.voice"), "w").close()
+
+s_off = drive.Slate("chat", host=host, seed=off_seed, env={
+    "CYBERSLATE_HEADSET": "60 100 1 6",
+    "CYBERSLATE_CALL_CMD": off_call_sh,
+    "CYBERSLATE_SECRETS": off_sec,
+    "CYBERSLATE_WIFI_IF": "lo0",
+})
+try:
+    wait_for(lambda: s_off.logged("open bookchat_home"), 6.0)
+    # Blank Slate pending audio auto-transcribes on Home enter when Wi-Fi is up -> becomes unsent ("Pending · Ready to send")!
+    c_path = os.path.join(s_off.home, "chats", "2026-12-16-170501.jsonl")
+    wait_for(lambda: "Check NVDA price" in open(c_path, encoding="utf-8").read(), 8.0)
+    c_after = open(c_path, encoding="utf-8").read()
+    check("Blank Slate pending audio auto-transcribes in place on Wi-Fi without auto-sending",
+          "Check NVDA price" in c_after and '"unsent":1' in c_after and '"assistant"' not in c_after
+          and not os.path.exists(os.path.join(s_off.home, "chats", "audio", "C-20261216-170501-1.wav")),
+          c_after)
+    # Tap inline Pending filter pill on the Recent chats › row (x=495, y=455) -> filters cleanly!
+    s_off.tap(495, 455, 0.8)
+    if shot_dir:
+        s_off.shot(os.path.join(shot_dir, "home-pending-filter.png"))
+    # Open the pending Blank Slate thread (first filtered row y~540) -> shows transcribed bubble + Send transcribed ›
+    s_off.tap(300, 540, 1.0)
+    check("Inline Pending filter opens the pending Blank Slate chat cleanly", s_off.logged("open bookchat"))
+    if shot_dir:
+        s_off.shot(os.path.join(shot_dir, "blank-slate-unsent.png"))
+    s_off.tap(44, 37, 1.0)   # back to Home
+
+    # Now open Personal Assistant -> call helper receives --save-dir & emits saved_wav -> close Assistant!
+    s_off.tap(260, 175, 0.8)
+    a_held_p = os.path.join(s_off.home, "assistant", "held.json")
+    wait_for(lambda: os.path.isfile(a_held_p) and "S-20261216-170500-1.wav" in open(a_held_p).read(), 8.0)
+    # Close Personal Assistant BEFORE transcription finishes -> WAV and inline bubble MUST survive!
+    s_off.tap(44, 37, 1.5)
+    a_wav = os.path.join(s_off.home, "assistant", "audio", "S-20261216-170500-1.wav")
+    a_held_after = json.loads(open(a_held_p, encoding="utf-8").read()) if os.path.isfile(a_held_p) else {}
+    a_stat = open(os.path.join(s_off.home, "assistant", "status.txt"), encoding="utf-8").read() if os.path.isfile(os.path.join(s_off.home, "assistant", "status.txt")) else ""
+    ocl = open(off_call_log).read() if os.path.isfile(off_call_log) else ""
+    check("Personal Assistant passes --save-dir and persists inline audio bubble + WAV across closing app",
+          "--save-dir " in ocl and os.path.isfile(a_wav)
+          and any(t.get("pending") and t.get("audio") == "S-20261216-170500-1.wav" for t in a_held_after.get("turns", []))
+          and "Pending" in a_stat and "audio saved" in a_stat,
+          f"wav={os.path.isfile(a_wav)} stat={a_stat!r}")
+    # Reopen Personal Assistant while online -> sync_pending_audio transcribes it in place to unsent without auto-sending!
+    s_off.tap(260, 175, 0.8)
+    wait_for(lambda: "Check NVDA price" in open(a_held_p, encoding="utf-8").read(), 8.0)
+    a_held_synced = json.loads(open(a_held_p, encoding="utf-8").read())
+    check("Personal Assistant auto-transcribes saved inline audio bubble in place (unsent, never auto-sent)",
+          any(t.get("role") == "user" and "Check NVDA price" in str(t.get("text", "")) and t.get("unsent") for t in a_held_synced.get("turns", []))
+          and not os.path.exists(a_wav),
+          str(a_held_synced.get("turns")))
+finally:
+    s_off.close()
+    stt_srv.shutdown()
+
 # 3D: No-headset text fallback
 print("\n[4] Text fallback (no headset)")
 env_no_mic = {"CYBERSLATE_WIFI_IF": "lo0", "CYBERSLATE_SECRETS": sec}

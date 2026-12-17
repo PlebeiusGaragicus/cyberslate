@@ -4,7 +4,7 @@
 #include "agent_internal.h"
 
 /* ---- History: the filed-away conversations ------------------------------------------------------------------ */
-typedef struct { char name[40], title[160], book[120]; time_t when; int n, voice; } Past;
+typedef struct { char name[40], title[160], book[120], pending_base[96]; time_t when; int n, voice, pending_audio, unsent, err_flag; } Past;
 static Past *past;
 static int npast, hpage, hconfirm = -1;
 #define H_ROW_H 104.0
@@ -52,26 +52,34 @@ static void scan_past(void) {   /* <date-time>.jsonl: its first question, how ma
 		int whole = all && (long)strlen(all) < max;
 		for (char *line = all ? strtok(all, "\n") : NULL; line; line = strtok(NULL, "\n")) {
 			if (strncmp(line, "{\"role\":\"tool\"", 14) == 0) continue;
-			if (p->title[0]) break;
 			int nt = json_parse(line, strlen(line), t, 64), r = nt > 0 ? json_get(line, t, 0, "role") : -1;
 			int k = nt > 0 ? json_get(line, t, 0, "content") : -1;
-			if (r >= 0 && k >= 0 && json_eq(line, t, r, "user") && t[k].type == J_STR) {
-				int sh = json_get(line, t, 0, "shown");   /* (agentkit's: what was typed, when more was sent) */
-				if (json_get(line, t, 0, "voice") >= 0) p->voice = 1;   /* (voice flag in jsonl, kept alongside .voice sidecars) */
-				json_str(line, t, sh >= 0 && t[sh].type == J_STR ? sh : k, p->title, sizeof(p->title));
-				for (char *c = p->title; *c; c++)
-					if (*c == '\n' || *c == '\t') *c = ' ';
-				char *lt = strstr(p->title, "(Local time:");   /* (… and the time it adds for the model) */
-				if (lt) {
-					while (lt > p->title && lt[-1] == ' ') lt--;
-					*lt = 0;
+			if (r >= 0 && json_eq(line, t, r, "user")) {
+				int pd = json_get(line, t, 0, "pending"), au = json_get(line, t, 0, "audio"), un = json_get(line, t, 0, "unsent");
+				if (pd >= 0 && json_int(line, t, pd) && au >= 0 && t[au].type == J_STR) {
+					p->pending_audio++;
+					if (!p->pending_base[0]) json_str(line, t, au, p->pending_base, sizeof(p->pending_base));
+					p->voice = 1;
+				}
+				if (un >= 0 && json_int(line, t, un)) p->unsent = 1;
+				if (!p->title[0] && k >= 0 && t[k].type == J_STR && t[k].end > t[k].start) {
+					int sh = json_get(line, t, 0, "shown");   /* (agentkit's: what was typed, when more was sent) */
+					if (json_get(line, t, 0, "voice") >= 0) p->voice = 1;   /* (voice flag in jsonl, kept alongside .voice sidecars) */
+					json_str(line, t, sh >= 0 && t[sh].type == J_STR ? sh : k, p->title, sizeof(p->title));
+					for (char *c = p->title; *c; c++)
+						if (*c == '\n' || *c == '\t') *c = ' ';
+					char *lt = strstr(p->title, "(Local time:");   /* (… and the time it adds for the model) */
+					if (lt) {
+						while (lt > p->title && lt[-1] == ' ') lt--;
+						*lt = 0;
+					}
 				}
 			}
 		}
 		free(all);
 		if (whole) break;
 		}
-		if (!p->title[0]) snprintf(p->title, sizeof(p->title), "(no question)");
+		if (!p->title[0]) snprintf(p->title, sizeof(p->title), p->pending_audio ? "Saved voice clip" : "(no question)");
 		char sc[720], b[AG_MAX_ITEMS * 1000 + 100];   /* its book (and how many more: "Title +2") */
 		ag_sidecar_path(f, sc, sizeof(sc));
 		if (read_file(sc, b, sizeof(b)) > 0 && strchr(b, '\t')) {
@@ -256,8 +264,52 @@ Screen agent_history_screen = {
 #define HM_H2 132.0
 #define HM_ROWS 5
 #define HM_LIST_Y (DH - 14 - HM_ROWS * H_ROW_H - 62)   /* "Recent chats ›": its HM_ROWS rows end at the screen's foot */
-enum { HOT_HM_NEW = 1, HOT_HM_ALL, HOT_HM_VOICE, HOT_HM_ASSIST, HOT_HM_FILES, HOT_HM_ROW0 = 100 };
+enum { HOT_HM_NEW = 1, HOT_HM_ALL, HOT_HM_VOICE, HOT_HM_ASSIST, HOT_HM_FILES, HOT_HM_F0 = 20, HOT_HM_ROW0 = 100 };
 static char hm_note[160];
+static int hm_filter;   /* 0 All | 1 Pending | 2 Working */
+static int hm_vis[HM_ROWS], hm_nvis;
+static int past_pending(int i) { return past[i].pending_audio > 0 || past[i].unsent || past[i].err_flag; }
+static void past_status_sub(int i, char *out, size_t on) {
+	const Past *p = &past[i];
+	if (past_live(i)) {
+		snprintf(out, on, "Answering\xe2\x80\xa6");
+	} else if (p->pending_audio > 0) {
+		snprintf(out, on, agent_audio_syncing(p->pending_base) ? "Syncing audio\xe2\x80\xa6"
+			: wifi_online() ? "Audio saved \xc2\xb7 syncing on connect"
+			: "Audio saved \xc2\xb7 waiting for Wi-Fi");
+	} else if (p->unsent) {
+		snprintf(out, on, "Pending \xc2\xb7 Ready to send");
+	} else if (p->err_flag) {
+		snprintf(out, on, "Error \xc2\xb7 Tap to retry");
+	} else {
+		past_when(p->when, out, on);
+	}
+	if (p->book[0]) snprintf(out + strlen(out), on - strlen(out), " \xc2\xb7 %s", p->book);
+	else if (p->voice && !p->pending_audio && !p->unsent) snprintf(out + strlen(out), on - strlen(out), " \xc2\xb7 Talked");
+}
+static void draw_inline_filters(double x, double y, double w, double h, int cur, int hot0, int n_pend, int n_work) {
+	char l0[24] = "All", l1[32], l2[32];
+	if (n_pend > 0) snprintf(l1, sizeof(l1), "Pending %d", n_pend);
+	else snprintf(l1, sizeof(l1), "Pending");
+	if (n_work > 0) snprintf(l2, sizeof(l2), "Working %d", n_work);
+	else snprintf(l2, sizeof(l2), "Working");
+	const char *lbl[3] = {l0, l1, l2};
+	double fr[3] = {0.22, 0.39, 0.39};
+	round_rect(x, y, w, h, h / 2, WHITE);
+	round_frame(x, y, w, h, h / 2, 1.5, BLACK);
+	double sx = x;
+	for (int i = 0; i < 3; i++) {
+		double sw = w * fr[i];
+		if (i == cur) {
+			round_rect(sx + 2, y + 2, sw - 4, h - 4, (h - 4) / 2, BLACK);
+		} else if (i > 0 && i - 1 != cur) {
+			line(sx, y + 8, sx, y + h - 8, 1.0, LIGHT);
+		}
+		text_box(SEMI, 8.0, sx + 4, y, sw - 8, h, CENTRE, i == cur ? WHITE : BLACK, lbl[i]);
+		hot_shape(hot0 + i, sx, y - 8, sw, h + 16, sx + 2, y + 2, sw - 4, h - 4, (h - 4) / 2);
+		sx += sw;
+	}
+}
 static void assistant_status(char *o, size_t n) {   /* optional 1-line status written by pyapps/assistant (e.g. held session) */
 	char p[700];
 	o[0] = 0;
@@ -337,30 +389,50 @@ static void home_draw(void) {
 	text_box(SEMI, 10.5, fx + 8, HM_Y2 + 84, fw - 16, 36, CENTRE, BLACK, "Options \xe2\x80\xba");
 	hot(HOT_HM_NEW, fx, HM_Y2, fw, HM_H2, 22);
 	double y = HM_LIST_Y > HM_Y2 + HM_H2 + 20 ? HM_LIST_Y : HM_Y2 + HM_H2 + 20;
-	if (hm_note[0]) text_wrap(SANS, 9, MARGIN, y + 2, DW - 2 * MARGIN, 2, 0, LEFT, BLACK, hm_note);   /* (in the heading's place while
-		it is shown: no room above it with five rows) */
-	else text_box(SEMI, 12, MARGIN, y, DW - 2 * MARGIN, 56, LEFT, BLACK, "Recent chats \xe2\x80\xba");
-	hline(MARGIN, DW - MARGIN, y + 58, 2, BLACK);
-	hot(HOT_HM_ALL, MARGIN - 14, y, DW - 2 * MARGIN + 28, 58, 14);
-	y += 62;
-	int shown = 0;
-	for (int i = 0; i < npast && shown < HM_ROWS; i++, shown++, y += H_ROW_H) {
-		char when[240];
-		past_when(past[i].when, when, sizeof(when));
-		if (past_live(i)) snprintf(when, sizeof(when), "Answering\xe2\x80\xa6");   /* (its answer coming: the dots too) */
-		if (past[i].book[0]) snprintf(when + strlen(when), sizeof(when) - strlen(when), " \xc2\xb7 %s", past[i].book);
-		else if (past[i].voice) snprintf(when + strlen(when), sizeof(when) - strlen(when), " \xc2\xb7 Talked");
-		hm_row(HOT_HM_ROW0 + i, y, past[i].title, when, past[i].voice ? 2 : past[i].book[0] != 0);
-		if (past_live(i)) live_dots(DW - MARGIN - 30, y + 30);
+	int n_pend = 0, n_work = 0;
+	for (int i = 0; i < npast; i++) {
+		if (past_live(i)) n_work++;
+		if (past_pending(i)) n_pend++;
 	}
-	if (!shown) text_wrap(SANS, 10.5, MARGIN + 30, y + 30, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK,
-			     "Your chats show here. Each one is kept once you go back from it.");
+	if (hm_note[0]) {
+		text_wrap(SANS, 9, MARGIN, y + 2, DW - 2 * MARGIN, 2, 0, LEFT, BLACK, hm_note);
+	} else {
+		double fw_seg = 414.0, fx_seg = DW - MARGIN - fw_seg;
+		text_box(SEMI, 12, MARGIN, y, fx_seg - MARGIN - 12, 56, LEFT, BLACK, "Recent chats \xe2\x80\xba");
+		hot(HOT_HM_ALL, MARGIN - 14, y, fx_seg - MARGIN + 6, 58, 14);
+		draw_inline_filters(fx_seg, y + 6, fw_seg, 42, hm_filter, HOT_HM_F0, n_pend, n_work);
+	}
+	hline(MARGIN, DW - MARGIN, y + 58, 2, BLACK);
+	y += 62;
+	hm_nvis = 0;
+	for (int i = 0; i < npast && hm_nvis < HM_ROWS; i++) {
+		int live = past_live(i);
+		if (hm_filter == 1 && !past_pending(i)) continue;
+		if (hm_filter == 2 && !live) continue;
+		char when[240];
+		past_status_sub(i, when, sizeof(when));
+		hm_row(HOT_HM_ROW0 + hm_nvis, y, past[i].title, when, past[i].voice ? 2 : past[i].book[0] != 0);
+		if (live) live_dots(DW - MARGIN - 30, y + 30);
+		hm_vis[hm_nvis++] = i;
+		y += H_ROW_H;
+	}
+	if (!hm_nvis) {
+		const char *empty = hm_filter == 1 ? "Nothing pending right now."
+				  : hm_filter == 2 ? "Nothing running right now."
+				  : "Your chats show here. Each one is kept once you go back from it.";
+		text_wrap(SANS, 10.5, MARGIN + 30, y + 30, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK, empty);
+	}
 }
 static void home_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) { pop(); return; }
 	hm_note[0] = 0;
 	if (e->hot == HOT_HM_ALL) { push(&agent_history_screen); return; }
+	if (e->hot >= HOT_HM_F0 && e->hot < HOT_HM_F0 + 3) {
+		int nf = e->hot - HOT_HM_F0;
+		if (nf != hm_filter) hm_filter = nf, redraw(RD_FAST);
+		return;
+	}
 	if (e->hot == HOT_HM_ASSIST || e->hot == HOT_HM_FILES) {
 		Screen *s = pyapp_screen("assistant");
 		if (s) {
@@ -398,12 +470,13 @@ static void home_event(const Ev *e) {
 		push(&agent_screen);
 		return;
 	}
-	int i = e->hot - HOT_HM_ROW0;
-	if (i >= 0 && i < npast && reopen_file(i)) push(&agent_screen);
+	int k = e->hot - HOT_HM_ROW0;
+	if (k >= 0 && k < hm_nvis && hm_vis[k] >= 0 && hm_vis[k] < npast && reopen_file(hm_vis[k])) push(&agent_screen);
 }
 static void home_enter(void) {
 	hm_note[0] = 0, ag_home_open_chat = 0;
 	home_sync();
+	if (wifi_online()) agent_sync_pending();
 	if (ag_turns_running()) agent_home_screen.tick_ms = 5000;
 	agent_models_refresh();
 }

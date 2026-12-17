@@ -81,7 +81,7 @@ static void one_line(char *o, size_t n, const char *s) {   /* S on a line of the
 		if (*p == '\n' || *p == '\r') *p = ' ';
 }
 static void line_in(char *l) {
-	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard+", "heard", "holding", "partial", "saved"};
+	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard+", "heard", "holding", "partial", "saved_wav", "saved_ok", "saved"};
 	if (!strncmp(l, "dict ", 5)) {   /* keyboard dictation borrowing this call's SCO mic (dictate.c) */
 		CallDictLine dc = dict_cb;
 		if (!strncmp(l + 5, "done ", 5) || !strncmp(l + 5, "err ", 4)) dict_cb = NULL;
@@ -90,6 +90,7 @@ static void line_in(char *l) {
 	}
 	if (!cb) return;
 	if (!strcmp(l, "unheard")) { cb("unheard", "", cb_ctx); return; }
+	if (!strcmp(l, "wav_done")) { cb("wav_done", "", cb_ctx); return; }
 	for (size_t i = 0; i < sizeof(W) / sizeof(W[0]); i++) {
 		size_t k = strlen(W[i]);
 		if (!strncmp(l, W[i], k) && l[k] == ' ') {
@@ -166,6 +167,7 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 		if (o->ptt) av[k++] = "--ptt";
 		if (o->long_replies) av[k++] = "--long";
 		if (effort[0]) av[k++] = "--effort", av[k++] = effort;
+		if (o->save_dir && o->save_dir[0]) av[k++] = "--save-dir", av[k++] = (char *)o->save_dir;
 	}
 	av[k] = NULL;
 	audio_quiet("call");
@@ -216,6 +218,12 @@ void call_send(void) {
 }
 void call_retry(void) {
 	if (on && !duplex) helper_sendf(&h, "retry");
+}
+void call_play_wav(const char *path) {
+	if (on && !duplex && path && path[0]) helper_sendf(&h, "play_wav %s", path);
+}
+void call_play_wav_stop(void) {
+	if (on && !duplex) helper_sendf(&h, "play_wav_stop");
 }
 void call_context(const char *text) {
 	char one[512];

@@ -186,6 +186,8 @@ void pa_media_leave(PyApp *a);
 void pa_snd_record_stop(PyApp *a);
 void pa_snd_record_pause(PyApp *a);
 void pa_snd_record_resume(PyApp *a);
+void pa_snd_record_play(PyApp *a, const char *l, const jtok *t);
+void pa_snd_record_play_stop(PyApp *a);
 void pa_snd_play_stop(PyApp *a);
 void pa_snd_speak_stop(PyApp *a);
 void pa_voice_pick(PyApp *a);

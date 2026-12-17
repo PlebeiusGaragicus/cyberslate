@@ -1414,6 +1414,8 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "record_stop")) pa_snd_record_stop(a);
 	else if (json_eq(l, t, c, "record_pause")) pa_snd_record_pause(a);
 	else if (json_eq(l, t, c, "record_resume")) pa_snd_record_resume(a);
+	else if (json_eq(l, t, c, "record_play")) pa_snd_record_play(a, l, t);
+	else if (json_eq(l, t, c, "record_play_stop")) pa_snd_record_play_stop(a);
 	else if (json_eq(l, t, c, "capturing")) { int k = json_get(l, t, 0, "on"); a->capturing = k >= 0 && json_int(l, t, k) != 0; }
 	else if (json_eq(l, t, c, "play")) pa_snd_play(a, l, t);
 	else if (json_eq(l, t, c, "play_stop")) pa_snd_play_stop(a);
@@ -1445,6 +1447,8 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "call_pause")) pa_py_call_ctl(a, l, t, "call_pause");
 	else if (json_eq(l, t, c, "call_send")) pa_py_call_ctl(a, l, t, "call_send");
 	else if (json_eq(l, t, c, "call_retry")) pa_py_call_ctl(a, l, t, "call_retry");
+	else if (json_eq(l, t, c, "call_play_wav")) pa_py_call_ctl(a, l, t, "call_play_wav");
+	else if (json_eq(l, t, c, "call_play_wav_stop")) pa_py_call_ctl(a, l, t, "call_play_wav_stop");
 	else if (json_eq(l, t, c, "call_context")) pa_py_call_ctl(a, l, t, "call_context");
 	else if (json_eq(l, t, c, "call_ptt")) pa_py_call_ctl(a, l, t, "call_ptt");
 	else if (json_eq(l, t, c, "transcribe")) pa_snd_transcribe(a, l, t);
