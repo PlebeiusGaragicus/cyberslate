@@ -867,10 +867,12 @@ void pa_snd_record_resume(PyApp *a) {
 }
 void pa_snd_record_play(PyApp *a, const char *l, const jtok *t) {
 	if (mic_app != a || !helper_running(&pa_snd_mic)) return;
-	int at = json_get(l, t, 0, "at");
+	int at = json_get(l, t, 0, "at"), end = json_get(l, t, 0, "end");
 	long ms = at >= 0 ? (long)json_int(l, t, at) : 0;
+	long end_ms = end >= 0 ? (long)json_int(l, t, end) : 0;
 	if (ms < 0) ms = 0;
-	helper_sendf(&pa_snd_mic, "play %ld", ms);
+	if (end_ms > ms) helper_sendf(&pa_snd_mic, "play %ld %ld", ms, end_ms);
+	else helper_sendf(&pa_snd_mic, "play %ld", ms);
 }
 void pa_snd_record_play_stop(PyApp *a) {
 	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "play_stop");

@@ -404,7 +404,7 @@ ROW_CHARS = 480   # a row shows at most ENTRY_LINES lines (~45 characters each):
 def row_text(e):
     """What a row of the list measures and draws: the text's first ROW_CHARS (long memos are ~10,000 chars, so
     measuring every row's full text at open would stall), cut at a word boundary for a clean "…"."""
-    t = e.text or " "
+    t = re.sub(r"\n---\n", " ", e.text or "") or " "
     if len(t) <= ROW_CHARS: return t
     k = t.rfind(" ", 0, ROW_CHARS)
     return t[:k if k > 0 else ROW_CHARS] + " …"
@@ -525,7 +525,7 @@ def open_entry(a, e):   # (a voice memo has a screen of its own: its player, its
 
 
 def first_words(t, n=8):
-    w = t.split()
+    w = [x for x in (t or "").split() if x != "---"]
     return " ".join(w[:n]) + ("…" if len(w) > n else "")
 
 
@@ -720,13 +720,13 @@ class EntryScreen(Screen):
         if not self.skip: self.commit()   # (closed some other way: Apps opened, the Kindle asleep)
 
 
-def timed_words(a, e, w, pt):
+def timed_words(a, e, w, pt, dividers=True):
     """Memo E's words as d.rich draws them at width W, size PT, matched to their times (NAME.words.json): ([(word boxes
     [(x, y, w, h)], its time ms or None, its sentence or -1)], [each sentence's start ms]), [] when it has no times.
     Built once a text (difflib: what was typed with it, or words told apart, just have no time of their own)."""
-    md = memo_md(e)
-    key = (e.audio, w, pt, md, os.path.getmtime(words_path(e.audio)) if os.path.exists(words_path(e.audio)) else 0)
-    c = TIMED.get((e.audio, w, pt))
+    md = memo_md(e, dividers=dividers)
+    key = (e.audio, w, pt, dividers, md, os.path.getmtime(words_path(e.audio)) if os.path.exists(words_path(e.audio)) else 0)
+    c = TIMED.get((e.audio, w, pt, dividers))
     if c and c[0] == key: return c[1], c[2]
     out, starts = [], []
     sents = load_words(e.audio) or []
@@ -751,7 +751,7 @@ def timed_words(a, e, w, pt):
                 if b == f: sent[i] = b
         out = [(boxes, tw[at[i]][1] if at[i] is not None else None, sent[i]) for i, (boxes, _) in enumerate(disp)]
         starts = [se["start"] for se in sents]
-    TIMED[(e.audio, w, pt)] = (key, out, starts)
+    TIMED[(e.audio, w, pt, dividers)] = (key, out, starts)
     return out, starts
 
 
@@ -761,10 +761,16 @@ def line_tops(a, w, md, pt):   # the lines' tops of MD as d.rich draws it at wid
     return (t if t and t[0] < 0.5 else [0.0] + t), c[0]
 
 
-TIMED = {}   # (audio, width, size) → (what it was built from, the words' map, the sentences' starts)
+TIMED = {}   # (audio, width, size, dividers) → (what it was built from, the words' map, the sentences' starts)
 
 
-def memo_md(e): return e.text.strip().replace("\n", "\n\n")   # (what was typed with it: a paragraph of its own)
+def memo_md(e, dividers=True):
+    """Memo E's text as Markdown for d.rich(): standalone '---' lines render as horizontal rules between PTT segments
+    in WordsScreen; with dividers=False (compact VoiceEntryScreen box) they collapse to spaces."""
+    t = (e.text or "").strip()
+    if not dividers:
+        t = re.sub(r"\n---\n", " ", t)
+    return t.replace("\n", "\n\n")
 
 
 def sentence_at(starts, ms): return max([i for i, st in enumerate(starts) if st <= ms + 200] or [0])
@@ -818,7 +824,7 @@ class VoiceEntryScreen(Screen):
     def heard_at(self, ms):   # (the player's position: the box shows what is heard, at once)
         a = self.app
         if a.top() is not self: return
-        m, starts = timed_words(a, self.e, self.box_w(), BOX_PT)
+        m, starts = timed_words(a, self.e, self.box_w(), BOX_PT, dividers=False)
         if not m: return
         self.cur = -1 if ms < 0 else sentence_at(starts, ms)
         v = self.view()
@@ -827,17 +833,17 @@ class VoiceEntryScreen(Screen):
         a.redraw(slate.RD_QUIET)   # (the box alone)
         a.update(x, y, w, h, "GL16")
 
-    def tops(self): return line_tops(self.app, self.box_w(), memo_md(self.e), BOX_PT)[0]
+    def tops(self): return line_tops(self.app, self.box_w(), memo_md(self.e, dividers=False), BOX_PT)[0]
 
     def view(self):
         """What the words' box shows: (markdown, its first line's top, the bottom, underline, the sentence heard).
         The box shows fixed pages of BOX_LINES lines each, underlining the sentence being spoken and flipping to the
         page containing the current word so it turns like a page rather than scrolling line by line."""
         a, e, bw = self.app, self.e, self.box_w()
-        md = memo_md(e)
+        md = memo_md(e, dividers=False)
         tops, total = line_tops(a, bw, md, BOX_PT)
         if self.cur >= 0:
-            m, _ = timed_words(a, e, bw, BOX_PT)
+            m, _ = timed_words(a, e, bw, BOX_PT, dividers=False)
             sw = [(boxes, at) for boxes, at, sk in m if sk == self.cur and boxes]
             if sw:
                 line_of = lambda y: max([i for i, t in enumerate(tops) if t <= y + 0.5] or [0])
@@ -879,7 +885,7 @@ class VoiceEntryScreen(Screen):
         tops = self.tops()
         self.shown = v = self.view()
         md, y0, y1, ul, _ = v
-        m, _ = timed_words(a, e, bw, BOX_PT)
+        m, _ = timed_words(a, e, bw, BOX_PT, dividers=False)
         more = len(tops) > BOX_LINES
         h = min(len(tops), BOX_LINES) * lh * 1.18 + 28 + (30 if more or m else 0)
         self.box = (x - 4, y - 4, w + 8, h + TAIL_H + 8)
@@ -1224,12 +1230,78 @@ class WordsScreen(kit.ListScreen):
 
 # ---- full-screen Voice Notebook (replaces modal VoiceScreen; uses shared kit.VoiceDock) ------------------------------
 HOT_REC, HOT_CANCEL, HOT_STOP = 1, 2, 3
+HOT_PLAY_BG, HOT_PLAY_STOP = 198, 199   # tap whitespace or ■ stop pill to stop live SCO replay
 HOT_BUB0 = 200   # tappable live transcript bubbles while paused (tap a word/sentence to play back over SCO)
 # Live transcript words appear in full-width dotted speech bubbles (matching agent chat), newest at the foot above the
-# dock: each committed piece joins the active bubble unless it begins after a pause/resume break or >= LONG_PAUSE ms
-# after the previous piece ended.
+# dock: each completed capture segment is its own finished bubble, and live speech starts in a fresh bubble.
 LONG_PAUSE = 3000
 BUB_PT, BUB_PX, BUB_PY, BUB_TAIL, BUB_GAP = 10.5, 18.0, 12.0, 16.0, 16.0
+
+
+def _synth_sents(txt, start_ms, end_ms):
+    """Build proportional sentence/word timestamps when exact Parakeet word timings are unavailable."""
+    raw = [s.strip() for s in re.split(r"(?<=[.!?])\s+", (txt or "").strip()) if s.strip()]
+    if not raw:
+        return []
+    total_c = max(1, sum(len(s) for s in raw))
+    dur = max(200, int(end_ms) - int(start_ms))
+    out, cur_c = [], 0
+    for s in raw:
+        s0 = int(start_ms + dur * cur_c / total_c)
+        e0 = int(start_ms + dur * (cur_c + len(s)) / total_c)
+        cur_c += len(s)
+        ws_txt = s.split()
+        w_tot = max(1, sum(len(w) for w in ws_txt))
+        words, wc = [], 0
+        for w in ws_txt:
+            wa = int(s0 + (e0 - s0) * wc / w_tot)
+            wb = int(s0 + (e0 - s0) * (wc + len(w)) / w_tot)
+            wc += len(w)
+            words.append((w, wa, wb))
+        if words:
+            out.append({"text": s, "start": words[0][1], "end": words[-1][2], "words": words})
+    return out
+
+
+def _bubble_word_lines(app, sents, tw):
+    """Wrap bubble SENTS into visual lines with exact word boxes:
+    returns [(line_words: [(word_str, x_px, w_px, start_ms, sent_idx), ...]), ...]."""
+    toks = []
+    for si, se in enumerate(sents or []):
+        ws = se.get("words") or []
+        if ws:
+            for w_ in ws:
+                wt = str(w_[0]).strip()
+                if wt:
+                    toks.append((wt, int(w_[1]), si))
+        else:
+            st = str(se.get("text") or "").strip()
+            s0 = int(se.get("start") or 0)
+            for wt in st.split():
+                toks.append((wt, s0, si))
+    if not toks:
+        return []
+    uniq = list(dict.fromkeys([" ", *(t[0] for t in toks)]))
+    widths = app.text_w_many([(SANS, BUB_PT, s) for s in uniq])
+    wm = dict(zip(uniq, widths))
+    sp_w = float(wm.get(" ", 6.0))
+    lines = []
+    cur = []
+    cur_w = 0.0
+    for wt, w_ms, si in toks:
+        ww = float(wm.get(wt, 10.0))
+        need = (sp_w + ww) if cur else ww
+        if cur and cur_w + need > tw:
+            lines.append(cur)
+            cur = [(wt, 0.0, ww, w_ms, si)]
+            cur_w = ww
+        else:
+            x0 = (cur_w + sp_w) if cur else 0.0
+            cur.append((wt, x0, ww, w_ms, si))
+            cur_w = x0 + ww
+    if cur:
+        lines.append(cur)
+    return lines
 
 
 def rec_label(secs):   # "Recording · 1:20"
@@ -1273,9 +1345,11 @@ class NotebookScreen(Screen):
         self.closing = False
         self.preview_bubs = []
         self.preview_partial = ""
-        self.bub_rects = []     # [(bi, ly, bh, binfo)] for paused tap-to-play word hit-testing
+        self.bub_rects = []     # [(bi, ly, bh, binfo, word_lines)] visible bubbles for paused tap-to-play hit-testing
+        self.all_bubs = []      # [(bi, cy_top, bh, binfo, word_lines)] all bubbles in scroll-content coords for play_pos tracking
         self.play_ms = -1       # >= 0 while live SCO playback is active
-        self.play_bub = -1      # index of bubble currently highlighted during SCO playback
+        self.play_bub = -1      # index of bubble currently playing
+        self.play_sent = -1     # index of sentence within play_bub currently underlined
         self.play_sec_shown = -1
 
     def enter(self):
@@ -1303,6 +1377,14 @@ class NotebookScreen(Screen):
             self.dock.continuous = False
             self.dock.holding = False
             self.preview_partial = ""
+        elif mode == "playing":
+            self.dock.continuous = False
+            self.dock.holding = False
+            self.preview_partial = ""
+            self.play_ms = 2400
+            self.play_bub = 0
+            self.play_sent = 1
+            self.play_sec_shown = 2
         elif mode == "held":
             self.dock.continuous = False
             self.dock.holding = True
@@ -1319,9 +1401,10 @@ class NotebookScreen(Screen):
         return bool(vo and vo["state"] in ("opening", "rec", "paused"))
 
     def stop_live_play(self, redraw=False):
-        if self.play_ms >= 0 or self.play_bub >= 0:
+        if self.play_ms >= 0 or self.play_bub >= 0 or self.play_sent >= 0:
             self.play_ms = -1
             self.play_bub = -1
+            self.play_sent = -1
             self.play_sec_shown = -1
             self.app.record_play_stop()
             if redraw:
@@ -1441,7 +1524,10 @@ class NotebookScreen(Screen):
 
     def _current_timed_bubbles(self):
         if self.app.preview or self.preview_state:
-            bubs = [{"text": b, "segs": [(i * 4000, (i + 1) * 4000, b)]} for i, b in enumerate(self.preview_bubs)]
+            bubs = [
+                {"text": b, "start": i * 4000, "end": (i + 1) * 4000, "sents": _synth_sents(b, i * 4000, (i + 1) * 4000)}
+                for i, b in enumerate(self.preview_bubs)
+            ]
             lk, tl = kit.split_live_partial(self.preview_partial)
             return bubs, lk, tl, False
         return self.app.notebook_bubbles_timed()
@@ -1452,47 +1538,83 @@ class NotebookScreen(Screen):
         return [b["text"] for b in bubs], partial, pending
 
     def _tap_bubble(self, bi, ex, ey):
-        """While paused, compute the tapped word's millisecond timestamp inside bubble BI and play over SCO."""
+        """While paused, jump SCO playback directly to the tapped word, underline its sentence, and stop when this bubble ends."""
         hit = next((r for r in self.bub_rects if r[0] == bi), None)
         if not hit:
             return
-        _, ly, bh, binfo = hit
-        segs = binfo.get("segs") or []
-        txt = binfo.get("text") or ""
-        if not segs or not txt:
-            return
-        # Toggle off if tapping the currently playing bubble again
-        if self.play_ms >= 0 and self.play_bub == bi:
-            self.stop_live_play(redraw=True)
+        _, ly, bh, binfo, wlines = hit
+        sents = binfo.get("sents") or []
+        if not sents or not wlines:
             return
         a = self.app
-        w = DW - 2 * MARGIN
-        tw = max(40.0, w - 2 * BUB_PX)
         lh = max(12.0, a.line_h(SANS, BUB_PT))
-        n_lines = max(1, a.text_lines(SANS, BUB_PT, tw, txt))
-        row_i = max(0, min(n_lines - 1, int((ey - (ly + BUB_PY)) / lh)))
-        fx = max(0.0, min(1.0, (ex - (MARGIN + BUB_PX)) / tw))
-        frac = max(0.0, min(1.0, (row_i + fx) / float(n_lines)))
-        char_pos = int(frac * len(txt))
-        # Map character offset onto the exact segment (start_ms, end_ms, seg_txt)
-        cur = 0
-        chosen_ms = segs[0][0]
-        for s_ms, e_ms, stxt in segs:
-            end_c = cur + len(stxt)
-            if char_pos <= end_c + 1:
-                sf = max(0.0, min(1.0, (char_pos - cur) / float(max(1, len(stxt)))))
-                dur = max(0, e_ms - s_ms)
-                chosen_ms = int(s_ms + sf * dur)
-                break
-            cur = end_c + 1
-            chosen_ms = s_ms
-        start_ms = max(0, chosen_ms - 150)
+        row_i = max(0, min(len(wlines) - 1, int((ey - (ly + BUB_PY)) / lh)))
+        lwords = wlines[row_i]
+        cx = ex - (MARGIN + BUB_PX)
+        # Measure exact rendered word spans on the tapped line so hit-testing matches d.text kerning pixel-for-pixel.
+        qs = []
+        for idx, (wt, _, _, _, _) in enumerate(lwords):
+            pre = " ".join(lwords[k][0] for k in range(idx))
+            qs.append((SANS, BUB_PT, pre + " ") if pre else (SANS, BUB_PT, ""))
+            qs.append((SANS, BUB_PT, wt))
+        meas = a.text_w_many(qs) if qs else []
+        best = None
+        bd = 1e9
+        for idx, (wt, wx_est, ww_est, w_ms, w_si) in enumerate(lwords):
+            wx = float(meas[2 * idx]) if (2 * idx < len(meas) and idx > 0) else (0.0 if idx == 0 else wx_est)
+            ww = float(meas[2 * idx + 1]) if (2 * idx + 1 < len(meas)) else ww_est
+            dd = 0.0 if wx <= cx <= wx + ww else min(abs(cx - wx), abs(cx - (wx + ww)))
+            if dd < bd:
+                bd = dd
+                best = (w_ms, w_si)
+        if best is None:
+            best = (int(sents[0].get("start") or 0), 0)
+        chosen_ms, chosen_si = best
+        seg_start = max(0, int(binfo.get("start") or 0))
+        start_ms = max(seg_start, int(chosen_ms) - 150)
+        seg_end = int(binfo.get("end") or 0)
+        sent_end = int(sents[-1].get("end") or 0)
+        if seg_end > start_ms and sent_end > start_ms:
+            end_ms = min(seg_end, sent_end + 350)
+        else:
+            end_ms = max(seg_end, sent_end)
         self.play_ms = start_ms
         self.play_bub = bi
+        self.play_sent = chosen_si
         self.play_sec_shown = start_ms // 1000
-        a.logm("journal: live play bubble %d at %.1f s" % (bi, start_ms / 1000.0))
-        a.record_play(start_ms)
+        a.logm("journal: live play bubble %d sent %d at %.1f s..%.1f s" % (bi, chosen_si, start_ms / 1000.0, end_ms / 1000.0))
+        a.record_play(start_ms, end_ms)
         a.redraw(RD_FAST)
+
+    def sync_play_pos(self, pms):
+        """Track SCO playback position within the tapped bubble (never auto-advances into the next bubble)."""
+        if self.play_ms < 0:
+            return
+        self.play_ms = pms
+        ns = self.play_sent
+        hit_bub = next((entry for entry in self.all_bubs if entry[0] == self.play_bub), None)
+        if hit_bub is not None:
+            for si, se in enumerate(hit_bub[3].get("sents") or []):
+                if int(se.get("start") or 0) <= pms + 200:
+                    ns = si
+        sec = pms // 1000
+        moved = False
+        if hit_bub is not None and self.scroll_max > 4 and ns != self.play_sent:
+            _, cy_top, _, _, wlines = hit_bub
+            lh = max(12.0, self.app.line_h(SANS, BUB_PT))
+            ris = [ri for ri, lw in enumerate(wlines) if any(si == ns for _, _, _, _, si in lw)]
+            if ris:
+                view_h = max(40.0, self.tx_bot - self.tx_top)
+                s_top = cy_top + BUB_PY + min(ris) * lh
+                s_bot = cy_top + BUB_PY + (max(ris) + 1) * lh
+                if s_top < self.scroll_off + 12.0 or s_bot > self.scroll_off + view_h - 12.0:
+                    self.scroll_off = max(0.0, min(self.scroll_max, s_top - 48.0))
+                    self.follow = self.scroll_off >= self.scroll_max - 4.0
+                    moved = True
+        if ns != self.play_sent or sec != self.play_sec_shown or moved:
+            self.play_sent = ns
+            self.play_sec_shown = sec
+            self.app.redraw(RD_FAST)
 
     def _current_text(self):
         bubs, partial, _ = self._current_bubbles()
@@ -1550,15 +1672,16 @@ class NotebookScreen(Screen):
         rows = [dict(b) for b in timed_bubs]
         if p_locked or p_tail:
             tail_disp = (p_tail + "…") if p_tail else ""
-            rows.append({"text": p_locked, "tail": tail_disp, "segs": []})
+            rows.append({"text": p_locked, "tail": tail_disp, "sents": []})
         elif pending_piece:
             if rows:
                 rows[-1]["tail"] = "…"
             else:
-                rows.append({"text": "", "tail": "…", "segs": []})
+                rows.append({"text": "", "tail": "…", "sents": []})
 
         self.bub_rects = []
-        can_tap_play = (not self.dock.holding and not self.dock.continuous and st == "paused")
+        self.all_bubs = []
+        can_tap_play = (not self.dock.holding and not self.dock.continuous and (st == "paused" or self.preview_state in ("paused", "playing")))
         if not rows:
             self.scroll_max = 0.0
             self.scroll_off = 0.0
@@ -1572,15 +1695,23 @@ class NotebookScreen(Screen):
         else:
             tw = w - 2 * BUB_PX
             lh = a.line_h(SANS, BUB_PT)
+            layouts = []
             heights = []
             for binfo in rows:
                 btail = binfo.get("tail", "")
-                if btail and binfo["text"]:
-                    n = max(1, len(kit.live_text_lines(a, SANS, BUB_PT, tw, binfo["text"], btail)))
-                elif btail:
-                    n = a.text_lines(SANS, BUB_PT, tw, btail)
+                bsents = binfo.get("sents") or []
+                if not btail and bsents:
+                    wlines = _bubble_word_lines(a, bsents, tw)
+                    layouts.append(wlines)
+                    n = max(1, len(wlines))
                 else:
-                    n = a.text_lines(SANS, BUB_PT, tw, binfo["text"])
+                    layouts.append(None)
+                    if btail and binfo["text"]:
+                        n = max(1, len(kit.live_text_lines(a, SANS, BUB_PT, tw, binfo["text"], btail)))
+                    elif btail:
+                        n = a.text_lines(SANS, BUB_PT, tw, btail)
+                    else:
+                        n = a.text_lines(SANS, BUB_PT, tw, binfo["text"])
                 heights.append(n * lh + 2 * BUB_PY + BUB_TAIL + BUB_GAP)
             total = sum(heights) + 8.0
             self.scroll_max = max(0.0, total - view_h)
@@ -1589,21 +1720,42 @@ class NotebookScreen(Screen):
             else:
                 self.scroll_off = max(0.0, min(self.scroll_off, self.scroll_max))
             ly = y + 4.0 - self.scroll_off
+            cy_top = 4.0
+            if can_tap_play and self.play_ms >= 0:
+                d.hot_plain(HOT_PLAY_BG, 0, y, DW, view_h)
             with d.clip(0, y, DW, view_h):
-                for bi, (binfo, h) in enumerate(zip(rows, heights)):
+                for bi, (binfo, h, wlines) in enumerate(zip(rows, heights, layouts)):
                     bh = h - BUB_GAP - BUB_TAIL
+                    if wlines:
+                        self.all_bubs.append((bi, cy_top, bh, binfo, wlines))
                     if ly + h > y - 4 and ly < self.tx_bot:
                         d.bubble(MARGIN, ly, w, bh, 20)
-                        if self.play_ms >= 0 and self.play_bub == bi:
-                            d.round_rect(MARGIN + 7, ly + 10, 4.5, max(16.0, bh - 20.0), 2.2, BLACK)
-                        kit.draw_live_text(d, a, SANS, BUB_PT, MARGIN + BUB_PX, ly + BUB_PY, tw, lh, binfo["text"], binfo.get("tail", ""))
-                        if can_tap_play and binfo.get("segs") and bi < 120 and ly + bh > y and ly < self.tx_bot:
-                            self.bub_rects.append((bi, ly, bh, binfo))
+                        if wlines:
+                            active_si = self.play_sent if (self.play_ms >= 0 and self.play_bub == bi) else -1
+                            for ri, lwords in enumerate(wlines):
+                                row_y = ly + BUB_PY + ri * lh
+                                line_txt = " ".join(wt for wt, _, _, _, _ in lwords)
+                                d.text(SANS, BUB_PT, MARGIN + BUB_PX, row_y, BLACK, line_txt)
+                                if active_si >= 0:
+                                    # Exact sentence underline on every wrapped line containing active_si (matches WordsScreen)
+                                    idxs = [idx for idx, (_, _, _, _, si) in enumerate(lwords) if si == active_si]
+                                    if idxs:
+                                        i0, i1 = idxs[0], idxs[-1]
+                                        pre = " ".join(lwords[k][0] for k in range(i0))
+                                        seg = " ".join(lwords[k][0] for k in range(i0, i1 + 1))
+                                        lx0 = a.text_w(SANS, BUB_PT, pre + " ") if pre else 0.0
+                                        lx1 = lx0 + a.text_w(SANS, BUB_PT, seg)
+                                        d.hline(MARGIN + BUB_PX + lx0, MARGIN + BUB_PX + lx1, row_y + lh * 0.90, 2.5, BLACK)
+                        else:
+                            kit.draw_live_text(d, a, SANS, BUB_PT, MARGIN + BUB_PX, ly + BUB_PY, tw, lh, binfo["text"], binfo.get("tail", ""))
+                        if can_tap_play and wlines and bi < 120 and ly + bh > y and ly < self.tx_bot:
+                            self.bub_rects.append((bi, ly, bh, binfo, wlines))
                             cy0 = max(y, ly)
                             cy1 = min(self.tx_bot, ly + bh)
                             if cy1 - cy0 > 12:
                                 d.hot_plain(HOT_BUB0 + bi, MARGIN, cy0, w, cy1 - cy0)
                     ly += h
+                    cy_top += h
             if self.scroll_max > 4 and view_h > 40:
                 sh = max(28.0, view_h * view_h / total)
                 sby = y + (view_h - sh) * (self.scroll_off / self.scroll_max)
@@ -1618,8 +1770,7 @@ class NotebookScreen(Screen):
         elif st == "saving":
             status = "Discarding…" if (vo and vo.get("after_save") == "discard") else "Saving…"
         elif self.play_ms >= 0:
-            ps = max(0, int(self.play_ms) // 1000)
-            status = "Playing %d:%02d" % (ps // 60, ps % 60)
+            status = ""   # drawn as a crisp tappable ■ M:SS stop pill on Row 1 right below
         elif self.dock.holding or self.dock.continuous:
             status = "Recording" if online else "Recording (offline)"
         else:
@@ -1638,6 +1789,15 @@ class NotebookScreen(Screen):
             done_label="Done",
             ptt_sub="" if has_words else "Hold anywhere",
         )
+        if self.play_ms >= 0:
+            ps = max(0, int(self.play_ms) // 1000)
+            plbl = "Stop  %d:%02d" % (ps // 60, ps % 60)
+            pw = max(140.0, a.text_w(SEMI, 8.5, plbl) + 52.0)
+            px, py, ph = DW - MARGIN - pw, kit.DOCK_R1_Y + 2.0, 42.0
+            d.round_rect(px, py, pw, ph, ph / 2, BLACK)
+            d.fill_rect(px + 16.0, py + (ph - 11.0) / 2.0, 11.0, 11.0, WHITE)
+            d.text_box(SEMI, 8.5, px + 36.0, py, pw - 48.0, ph, LEFT, WHITE, plbl)
+            d.hot(HOT_PLAY_STOP, px, py, pw, ph, ph / 2)
 
     def event(self, e):
         a = self.app
@@ -1696,6 +1856,10 @@ class NotebookScreen(Screen):
                 self.discard_and_close,
                 yes="Discard",
             )
+            return
+
+        if e.hot in (HOT_PLAY_STOP, HOT_PLAY_BG):
+            self.stop_live_play(redraw=True)
             return
 
         if e.hot >= HOT_BUB0 and e.hot < HOT_BUB0 + 120:
@@ -1879,16 +2043,16 @@ class JournalApp(kit.App):
         )
 
     def notebook_bubbles_timed(self):
-        """Live bubbles with millisecond segment timestamps for paused tap-to-play in NotebookScreen."""
+        """Live bubbles with sentence/word timestamps for paused tap-to-play and sentence underlining in NotebookScreen."""
         vo = self.rec_voice
         if vo and (vo.get("stream_segs") or vo.get("partial") or vo.get("partial_locked") or vo.get("partial_tail")):
             bubs = []
             for seg in vo.get("stream_segs", []):
                 start_ms, end_ms, txt = seg[0], seg[1], seg[2]
-                sub_segs = seg[4] if len(seg) > 4 and seg[4] else [(start_ms, end_ms, txt)]
+                sents = seg[4] if len(seg) > 4 and seg[4] else _synth_sents(txt, start_ms, end_ms)
                 if not txt:
                     continue
-                bubs.append({"text": txt, "segs": list(sub_segs)})
+                bubs.append({"text": txt, "start": start_ms, "end": end_ms, "sents": list(sents)})
             return bubs, vo.get("partial_locked", ""), vo.get("partial_tail", ""), False
         L = self.live
         if not L:
@@ -1900,11 +2064,13 @@ class JournalApp(kit.App):
             sn = ss.get(k) or []
             s0 = sn[0]["start"] if sn else (end or 0)
             e0 = sn[-1]["end"] if sn else (s0 + 2000)
+            sents = list(sn) if sn else _synth_sents(t, s0, e0)
             if not bubs or (sn and end is not None and s0 - end >= LONG_PAUSE):
-                bubs.append({"text": t, "segs": [(s0, e0, t)]})
+                bubs.append({"text": t, "start": s0, "end": e0, "sents": sents})
             else:
                 bubs[-1]["text"] += " " + t
-                bubs[-1]["segs"].append((s0, e0, t))
+                bubs[-1]["end"] = max(bubs[-1]["end"], e0)
+                bubs[-1]["sents"].extend(sents)
             if sn:
                 end = sn[-1]["end"]
         return bubs, "", "", any(t is None for t in L["pieces"])
@@ -1953,22 +2119,13 @@ class JournalApp(kit.App):
             except (ValueError, TypeError):
                 return
             if isinstance(top, NotebookScreen) and top.play_ms >= 0:
-                top.play_ms = pms
-                nb = top.play_bub
-                for bi, _, _, binfo in top.bub_rects:
-                    segs = binfo.get("segs") or []
-                    if segs and segs[0][0] <= pms + 250:
-                        nb = bi
-                sec = pms // 1000
-                if nb != top.play_bub or sec != top.play_sec_shown:
-                    top.play_bub = nb
-                    top.play_sec_shown = sec
-                    self.redraw(RD_FAST)
+                top.sync_play_pos(pms)
             return
         elif what == "play_done":
-            if isinstance(top, NotebookScreen) and (top.play_ms >= 0 or top.play_bub >= 0):
+            if isinstance(top, NotebookScreen) and (top.play_ms >= 0 or top.play_bub >= 0 or top.play_sent >= 0):
                 top.play_ms = -1
                 top.play_bub = -1
+                top.play_sent = -1
                 top.play_sec_shown = -1
                 self.redraw(RD_FAST)
             return
@@ -2029,7 +2186,7 @@ class JournalApp(kit.App):
             if txt:
                 brk = bool(vo.get("stream_break"))
                 vo["stream_break"] = False
-                sub_segs = [(s_ms, e_ms, txt)]
+                bub_sents = None
                 if pending_sents:
                     if stop_spoken:
                         want = len(txt.split())
@@ -2044,12 +2201,12 @@ class JournalApp(kit.App):
                         pending_sents = trimmed
                     if pending_sents:
                         vo["stream_sents"].extend(pending_sents)
-                        sub_segs = [(se["start"], se["end"], se["text"]) for se in pending_sents if se.get("text")] or sub_segs
+                        bub_sents = list(pending_sents)
                     else:
                         vo["stream_words_ok"] = False
                 else:
                     vo["stream_words_ok"] = False
-                vo["stream_segs"].append((s_ms, e_ms, txt, brk, sub_segs))
+                vo["stream_segs"].append((s_ms, e_ms, txt, brk, bub_sents or _synth_sents(txt, s_ms, e_ms)))
                 if isinstance(top, NotebookScreen):
                     top.follow = True
             if stop_spoken and isinstance(top, NotebookScreen):
@@ -2088,7 +2245,7 @@ class JournalApp(kit.App):
             stream_parts = [seg[2] for seg in stream_segs if seg[2]]
             if stream_tail:
                 stream_parts.append(stream_tail)
-            stream_text = " ".join(stream_parts).strip()
+            stream_text = "\n---\n".join(stream_parts).strip()
             self.rec_voice = None
             if after == "discard" or (secs <= 0 and not e.text.strip() and not stream_text and not e.image):
                 self.live = None
@@ -2468,7 +2625,18 @@ def goto_record(a):
         a.push(NotebookScreen, None, True)
 
 
-def goto_words(a):   # (`shot journal+words`: the newest voice memo's words, whole)
+def goto_words(a, mode=""):   # (`shot journal+words[:segments]`: the newest voice memo's words, whole)
+    if mode == "segments":
+        d, t = now_stamp()
+        e = Entry()
+        e.num, e.date, e.time, e.audio, e.secs, e.heard = 296, d, t, "V-preview-segments.wav", 42.0, True
+        e.text = (
+            "Walking back along the ridge trail. The unified push-to-talk dock feels consistent across Journal and Assistant.\n---\n"
+            "Second push-to-talk segment: tapping a word replays just that bubble and underlines the spoken sentence.\n---\n"
+            "Third thought before heading home: separate segments with a clean rule in the full-screen transcript view."
+        )
+        a.push(WordsScreen, e)
+        return
     v = [e for e in a.J if e.audio]
     if v: a.push(WordsScreen, v[-1])
 

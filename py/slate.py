@@ -1489,9 +1489,12 @@ class App:
         """Resume a paused recording immediately over the warm SCO link."""
         if self._rec: self._send({"c": "record_resume"})
 
-    def record_play(self, at_ms: int = 0) -> None:
-        """Play back from AT_MS in the active paused recording over the warm SCO link (emits play_pos / play_done)."""
-        if self._rec: self._send({"c": "record_play", "at": max(0, int(at_ms))})
+    def record_play(self, at_ms: int = 0, end_ms: int = 0) -> None:
+        """Play back from AT_MS (stopping at END_MS when > AT_MS) in the active paused recording over the warm SCO link."""
+        if not self._rec: return
+        msg = {"c": "record_play", "at": max(0, int(at_ms))}
+        if end_ms and int(end_ms) > msg["at"]: msg["end"] = int(end_ms)
+        self._send(msg)
 
     def record_play_stop(self) -> None:
         """Stop live SCO playback of the active paused recording."""

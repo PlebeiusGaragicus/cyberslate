@@ -866,7 +866,7 @@ static int record(const char *out, double max_s, const char *copy)
 	int waves = getenv("MIC_WAVE") != NULL;
 	int paused = getenv("MIC_PAUSED") != NULL && strcmp(getenv("MIC_PAUSED"), "0") != 0;
 	int play_active = 0, play_tail = 0;
-	long long play_sample = 0;
+	long long play_sample = 0, play_end = 0;
 	int16_t cue_q[MIC_CUE_CAP];
 	size_t cue_head = 0, cue_len = 0;
 	int cue_tail = 0;
@@ -969,7 +969,9 @@ static int record(const char *out, double max_s, const char *copy)
 							say_line("resumed");
 						}
 					} else if (!strncmp(inbuf, "play ", 5)) {
-						long long start_ms = atoll(inbuf + 5);
+						char *ep = NULL;
+						long long start_ms = strtoll(inbuf + 5, &ep, 10);
+						long long end_ms = (ep && *ep) ? strtoll(ep, NULL, 10) : 0;
 						if (start_ms < 0)
 							start_ms = 0;
 						if (paused && L.n > 0) {
@@ -977,6 +979,9 @@ static int record(const char *out, double max_s, const char *copy)
 							play_sample = start_ms * 16;   /* 16 samples/ms at 16 kHz */
 							if (play_sample >= L.n)
 								play_sample = L.n > 1600 ? L.n - 1600 : 0;
+							play_end = (end_ms > start_ms) ? end_ms * 16 : L.n;
+							if (play_end > L.n)
+								play_end = L.n;
 							play_active = 1;
 							play_tail = 0;
 							last_ppos = 0;
@@ -988,6 +993,7 @@ static int record(const char *out, double max_s, const char *copy)
 					} else if (!strcmp(inbuf, "play_stop")) {
 						if (play_active) {
 							play_active = 0;
+							play_end = 0;
 							play_tail = 10;
 							say_line("play_done");
 						}
@@ -1028,7 +1034,8 @@ static int record(const char *out, double max_s, const char *copy)
 				int step = sco_tx_rate() == 16000 ? 1 : 2;
 				int need = per * step;
 				int16_t src[SCO_RX_MAX * 2];
-				long long avail = L.n > play_sample ? L.n - play_sample : 0;
+				long long lim = (play_end > 0 && play_end < L.n) ? play_end : L.n;
+				long long avail = lim > play_sample ? lim - play_sample : 0;
 				int take = avail < need ? (int)avail : need;
 				memset(src, 0, sizeof src);
 				if (take > 0) {
@@ -1048,8 +1055,9 @@ static int record(const char *out, double max_s, const char *copy)
 						say_line("play_pos %lld", play_sample / 16);
 						last_ppos = now_p;
 					}
-					if (play_sample >= L.n || take < need) {
+					if (play_sample >= lim || take < need) {
 						play_active = 0;
+						play_end = 0;
 						play_tail = 10;
 						say_line("play_done");
 					}

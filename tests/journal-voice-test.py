@@ -290,15 +290,15 @@ with open(play_mic, "w") as f:
     f.write(f'''#!/bin/sh
 [ "$1" = record ] || exit 2
 sleep 0.2; echo rec
-echo "final 0 3200 First recorded thought about the firehouse chili and two headsets."
+echo "final 0 4200 First recorded thought about the firehouse chili. Second sentence plays when tapped."
 while read l; do
     echo "CMD $l" >> "{play_mic_log}"
     case "$l" in
         pause) echo paused ;;
         resume) echo resumed ;;
         play\\ *)
-            ms=${{l#play }}
-            echo "play_pos $ms"
+            rest=${{l#play }}
+            echo "play_pos ${{rest%% *}}"
             ;;
         play_stop) echo play_done ;;
         stop) break ;;
@@ -317,14 +317,25 @@ s = drive.Slate("journal", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "
                                            "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
 s._line("headset 2"); time.sleep(2.0)
 s._line("headset 2"); time.sleep(0.8)   # pause into State A (tap-to-play enabled)
-s.tap(360, 125, 0.8)                   # tap inside the transcribed bubble -> sends `play MS` over warm SCO
+s.tap(140, 125, 0.8)                   # tap sentence 0 inside bubble -> starts SCO playback bounded to bubble end
 pm1 = open(play_mic_log).read() if os.path.exists(play_mic_log) else ""
-check("NotebookScreen paused: tapping a transcribed bubble starts SCO playback at word timestamp",
-      "CMD play " in pm1 and s.logged("journal: live play bubble 0 at"))
-s.tap(360, 125, 0.8)                   # tapping the active bubble again stops playback cleanly
+p1_lines = [ln for ln in pm1.splitlines() if ln.startswith("CMD play ")]
+p1_parts = p1_lines[0].split() if p1_lines else []
+check("NotebookScreen paused: tapping a transcribed bubble starts SCO playback bounded to bubble end",
+      len(p1_lines) == 1 and len(p1_parts) == 4 and int(p1_parts[3]) <= 4200 and s.logged("journal: live play bubble 0 sent 0 at"))
+s.tap(360, 165, 0.8)                   # tapping another word while playing re-triggers from that word (never stops)
 pm2 = open(play_mic_log).read() if os.path.exists(play_mic_log) else ""
-check("NotebookScreen paused: tapping active bubble again stops SCO playback",
-      "CMD play_stop" in pm2)
+check("NotebookScreen paused: tapping again while playing re-triggers playback at tapped sentence",
+      pm2.count("CMD play ") == 2 and "CMD play_stop" not in pm2 and s.logged("journal: live play bubble 0 sent 1 at"))
+s.tap(650, 860, 0.8)                   # tapping ■ Stop pill on Row 1 right stops SCO playback
+pm3 = open(play_mic_log).read() if os.path.exists(play_mic_log) else ""
+check("NotebookScreen paused: tapping ■ Stop pill stops SCO playback",
+      pm3.count("CMD play_stop") == 1)
+s.tap(140, 125, 0.8)                   # restart playback, then tap blank space below bubbles to stop
+s.tap(360, 460, 0.8)
+pm4 = open(play_mic_log).read() if os.path.exists(play_mic_log) else ""
+check("NotebookScreen paused: tapping empty whitespace below bubbles stops SCO playback",
+      pm4.count("CMD play ") == 3 and pm4.count("CMD play_stop") == 2)
 s.tap(80, 44, 2.0)
 # Without final_words, Pass 2 HTTP whole-WAV pass runs and upgrades e.text cleanly instead of discarding it
 t = time.time()
@@ -385,9 +396,84 @@ wp = f"{s.home}/journal/audio/{v_sp.get('audio', '')[:-4]}.words.json"
 ws_data = json.load(open(wp)) if v_sp.get("audio") and os.path.exists(wp) else []
 check("single-pass WS writes .words.json directly with offset timestamps",
       v_sp.get("heard") == 1 and v_sp.get("text") == "Developing new user interface."
+      and "---" not in (v_sp.get("text") or "")
       and len(ws_data) == 1 and ws_data[0]["start"] == 1100 and ws_data[0]["words"][0][0] == "Developing")
 check("single-pass WS skips redundant HTTP transcription upload",
       got.get("times", 0) == times_before)
+s.close()
+
+# Multi-segment PTT recording: exact Parakeet word timestamps on live tap, bubble-bounded end_ms, and '---' divider on save
+ms_log = f"{tmp}/ms-mic.log"
+ms_mic = f"{tmp}/mic-multiseg"
+ms_j1 = json.dumps({
+    "type": "final", "seq": 1, "text": "First morning idea.",
+    "sentences": [{
+        "text": "First morning idea.", "start": 0.2, "end": 1.6,
+        "tokens": [
+            {"text": " First", "start": 0.2, "end": 0.6},
+            {"text": " morning", "start": 0.6, "end": 1.1},
+            {"text": " idea.", "start": 1.1, "end": 1.6},
+        ]
+    }]
+}, separators=(",", ":"))
+ms_j2 = json.dumps({
+    "type": "final", "seq": 2, "text": "Second trail thought.",
+    "sentences": [{
+        "text": "Second trail thought.", "start": 0.05, "end": 1.9,
+        "tokens": [
+            {"text": " Second", "start": 0.05, "end": 0.5},
+            {"text": " trail", "start": 0.8, "end": 1.2},
+            {"text": " thought.", "start": 1.4, "end": 1.9},
+        ]
+    }]
+}, separators=(",", ":"))
+with open(ms_mic, "w") as f:
+    f.write(f'''#!/bin/sh
+[ "$1" = record ] || exit 2
+sleep 0.2; echo rec; echo stream_on
+printf 'final_words 0 %s\\n' '{ms_j1}'
+echo "final 0 3000 First morning idea."
+printf 'final_words 3000 %s\\n' '{ms_j2}'
+echo "final 3000 6200 Second trail thought."
+while read l; do
+    echo "CMD $l" >> "{ms_log}"
+    case "$l" in
+        pause) echo paused ;;
+        resume) echo resumed ;;
+        play\\ *)
+            rest=${{l#play }}
+            echo "play_pos ${{rest%% *}}"
+            ;;
+        play_stop) echo play_done ;;
+        stop) break ;;
+    esac
+done
+python3 -I -c "
+import os, struct, sys
+n = 32000
+for o in sys.argv[1:]:
+    f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')
+    f.write(b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))" "$2" $4
+echo "done 6.2"
+''')
+os.chmod(ms_mic, 0o755)
+s = drive.Slate("journal", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": ms_mic, "CYBERSLATE_PLAY_CMD": play,
+                                           "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
+s._line("headset 2"); time.sleep(2.0)
+s._line("headset 2"); time.sleep(0.8)   # pause into State A
+s.tap(80, 225, 0.8)                    # tap first word of bubble 1 ("Second" at 3050ms) -> clamped >= 3000ms
+s.tap(270, 225, 0.8)                   # tap third word of bubble 1 ("thought." at 4400ms) -> exact 4250ms re-trigger
+ms_cmds = [ln for ln in (open(ms_log).read().splitlines() if os.path.exists(ms_log) else []) if ln.startswith("CMD play ")]
+ms_p0 = ms_cmds[0].split() if len(ms_cmds) > 0 else []
+ms_p1 = ms_cmds[1].split() if len(ms_cmds) > 1 else []
+check("multi-segment tap clamps start to segment boundary and lands on exact Parakeet word timestamp",
+      len(ms_p0) == 4 and int(ms_p0[2]) == 3000 and 4900 <= int(ms_p0[3]) <= 6200
+      and len(ms_p1) == 4 and int(ms_p1[2]) == 4250 and int(ms_p1[3]) == int(ms_p0[3]))
+s.tap(80, 44, 1.8)                     # ‹ Save
+es = [json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()] if os.path.exists(f"{s.home}/journal/journal.jsonl") else []
+v_ms = es[-1] if es else {}
+check("multi-segment PTT recording saves '---' horizontal divider between segments",
+      v_ms.get("heard") == 1 and v_ms.get("text") == "First morning idea.\n---\nSecond trail thought.")
 s.close()
 
 # Trash -> Discard on NotebookScreen sends immediate `abort` (no 15 s commit wait) and deletes entry + WAV
