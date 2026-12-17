@@ -252,7 +252,7 @@ def ensure_numbers(raw=None, parsed=None):
     """Assign monotonic numbers chronologically to any journal entries that lack 'n' yet, and keep journal/last in sync."""
     if raw is None: raw = read_lines()
     if parsed is None: parsed = [(i, parse(l)) for i, l in enumerate(raw)]
-    un = [(i, e) for i, e in parsed if e is not None and e.num <= 0]
+    un = [(i, e) for i, e in parsed if e is not None and e.num <= 0 and not e.rec]
     last_n = read_last_num()
     hi = max([last_n] + [e.num for _, e in parsed if e is not None])
     if not un:
@@ -458,6 +458,7 @@ def mend(a, entries=None):
             a.logm("journal: a voice memo cut short with nothing in it (%s %s)" % (e.date, e.time))
             change(e, e.line() if e.text or e.image else None)
         else:
+            if e.num <= 0: e.num = next_num()
             a.logm("journal: a voice memo cut short, mended (%s, %s)" % (os.path.basename(p), clock_label(secs)))
             change(e, e.line())
         changed = True
@@ -1395,15 +1396,17 @@ def rec_label(secs):   # "Recording · 1:20"
 
 
 class NotebookScreen(Screen):
-    """Full-screen Journal New Entry voice notebook with live streaming transcription and the unified kit.VoiceDock.
+    """Full-screen voice capture notebook with live streaming transcription and the unified kit.VoiceDock.
 
-    - Header: `‹ Save` pill (left, HOT_BACK), `Journal · #N` (title), Trash icon (right, HOT_DEL -> blurred kit.Confirm).
+    - Header: `‹ Save` pill (left, HOT_BACK), `Voice note` (title), Trash icon (right, HOT_DEL -> blurred kit.Confirm).
     - Body: scrollable full-width `d.bubble()` live streaming bubbles (auto-following newest text).
     - Bottom dock (`kit.VoiceDock`):
         Row 1: `[ Continuous: On/Off ]` (left) · `~M:SS` 5 s timer (center) · status (right)
         Row 2: State A `[ Push to talk ] [ Send to Assistant / Currently offline ]`,
                State B full-width 52-col framed living `d.vglyph`,
                State C `[ 41-col framed d.vglyph ] [ Done ]`
+    - `‹ Save` saves Entry #N in Journal (with automatic transcription & brief); `Send to Assistant` hands the words
+      straight to Personal Assistant as Turn 1 without saving to Journal or running a brief.
     - Off the record ("off the record" said): a black bar among the bubbles with since when, the dock's status
       "Off the record", and under the bar `[ On the record ]`; said alone, "on the record" does the same.
     - Headset press enters in State C (`Continuous: On`); 2nd headset press pauses to State A without closing.
@@ -1565,7 +1568,7 @@ class NotebookScreen(Screen):
         a.pop()
 
     def send_to_assistant(self):
-        """State A right button: save Entry #N and branch straight into Personal Assistant (Turn 1)."""
+        """State A right button: hand the live words straight to Personal Assistant (Turn 1) without saving to Journal."""
         a = self.app
         if self.closing or not can_hear(a):
             return
@@ -1586,7 +1589,7 @@ class NotebookScreen(Screen):
         if vo and vo.get("e"):
             e = vo["e"]
             a.rec_voice = None
-            a._handoff_to_assistant(e, self.under)
+            a._handoff_to_assistant(text, e, self.under)
 
     def discard_and_close(self):
         """Confirmed Trash card: stop recorder and delete Entry #N + WAV files."""
@@ -1732,10 +1735,7 @@ class NotebookScreen(Screen):
         a = self.app
         vo = a.rec_voice
         st = "rec" if (a.preview or self.preview_state) else (vo["state"] if vo else "idle")
-        e = vo.get("e") if vo else None
-        title = ("Entry #%d" % e.num) if (e and e.num) else "New entry"
-        if a.preview or self.preview_state:
-            title = "Entry #294"
+        title = "Voice note"
 
         d.clear(WHITE)
         d.header_end("Save")
@@ -1887,7 +1887,8 @@ class NotebookScreen(Screen):
         if st == "opening":
             status = "Opening mic…"
         elif st == "saving":
-            status = "Discarding…" if (vo and vo.get("after_save") == "discard") else "Saving…"
+            after = vo.get("after_save") if vo else ""
+            status = "Discarding…" if after == "discard" else "Sending…" if after == "assistant" else "Saving…"
         elif self.play_ms >= 0:
             status = ""   # drawn as a crisp tappable ■ M:SS stop pill on Row 1 right below
         elif off_now:
@@ -2079,8 +2080,7 @@ class JournalApp(kit.App):
             return
         os.makedirs(os.path.join(journal_dir(), "audio"), exist_ok=True)
         name = time.strftime("V-%Y%m%d-%H%M%S.wav")
-        e = Entry()   # (in the file from the start: a power cut still leaves it, and the recording, mended later)
-        e.num = next_num()
+        e = Entry()   # (in the file from the start: a power cut still leaves it, and the recording, mended later; #N allocated on Save)
         e.date, e.time, e.text, e.image, e.audio, e.rec = date, tm, text, image, name, True
         change(e, e.line())
         self.rec_voice = {
@@ -2150,29 +2150,28 @@ class JournalApp(kit.App):
             if isinstance(self.top(), NotebookScreen) and self.visible:
                 self.redraw(RD_FAST if after == "discard" else RD_FLASH)
 
-    def _handoff_to_assistant(self, e, under=None):
-        """Replace NotebookScreen with saved Entry #N underneath and launch Assistant seeded with Turn 1."""
-        text = (e.text or "").strip()
-        self.J = load()
-        lst = self.stack[0] if self.stack and isinstance(self.stack[0], List) else None
-        if lst:
-            lst.reveal = e
-        if len(self.stack) == 1 and isinstance(self.top(), NotebookScreen):
-            self.replace_top(VoiceEntryScreen, e)
-        else:
-            if isinstance(self.top(), NotebookScreen):
-                self.pop()
-            if under and self.top() is under:
-                under.skip = True
-                self.pop()
-            self.push(VoiceEntryScreen, e)
-        self.logm("journal: sent #%d to Assistant (%d chars)" % (e.num, len(text)))
+    def _handoff_to_assistant(self, text, e, under=None):
+        """Hand the captured words straight to Personal Assistant as Turn 1, then remove the temporary Journal capture."""
+        text = (text or "").strip()
+        self.logm("journal: sent to Assistant (%d chars)" % len(text))
         self.hand(
             "assistant",
-            {"kind": "seed", "source": "journal", "entry": e.num, "audio": e.audio, "text": text},
+            {"kind": "seed", "text": text},
             open="seed",
-            keep=True,
+            keep=False,
         )
+        if e:
+            if e.audio:
+                for p in memo_files(e.audio):
+                    try:
+                        os.unlink(p)
+                    except OSError:
+                        pass
+            change(e, None)
+        if len(self.stack) > 1:
+            back_from(self, e, under, gone=True)
+        else:
+            self.J = load()
 
     def notebook_bubbles_timed(self):
         """Live bubbles with sentence/word timestamps for paused tap-to-play and sentence underlining in NotebookScreen."""
@@ -2411,6 +2410,24 @@ class JournalApp(kit.App):
                 and bool(vo.get("stream_words_ok"))
                 and bool(stream_sents)
             )
+            if after == "assistant":
+                bubs, p_lk, p_tl, _ = self.notebook_bubbles_timed()
+                spoken_parts = [b["text"].strip() for b in bubs if b.get("text") and b["text"].strip()]
+                tail = " ".join(p for p in (p_lk, p_tl) if p).strip()
+                if tail:
+                    spoken_parts.append(tail)
+                typed = e.text.strip()
+                spoken = "\n".join(spoken_parts).strip()
+                hand_text = (typed + "\n" + spoken).strip() if (typed and spoken) else (spoken or typed)
+                self.rec_voice = None
+                self.live = None
+                u = top.under if isinstance(top, NotebookScreen) else None
+                if u:
+                    u.pend_image, self.text = "", ""
+                if hand_text:
+                    self._handoff_to_assistant(hand_text, e, u)
+                    return
+                after = "discard"
             if vo.get("off"):   # (it ended off the record with no word from the recorder: the gap runs to the end)
                 g = vo["off"]
                 vo["gaps"].append({"at": g["at"] if g["at"] is not None else int(secs * 1000), "from": g["from"], "to": time.strftime("%H:%M")})
@@ -2447,6 +2464,8 @@ class JournalApp(kit.App):
                     self.redraw(RD_FAST)
                 return
 
+            if e.num <= 0:
+                e.num = next_num()
             e.secs, e.rec = secs, False
             if stream_complete:
                 # Single-pass WebSocket transcription returned both final text and word timestamps:
@@ -2482,12 +2501,6 @@ class JournalApp(kit.App):
                 if e.heard:
                     self.brief_all()
 
-            if after == "assistant":
-                u = top.under if isinstance(top, NotebookScreen) else None
-                if u:
-                    u.pend_image, self.text = "", ""
-                self._handoff_to_assistant(e, u)
-                return
             if isinstance(top, NotebookScreen):
                 u = top.under
                 if u: u.pend_image, self.text = "", ""

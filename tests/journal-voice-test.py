@@ -496,13 +496,15 @@ os.chmod(ab_mic, 0o755)
 s = drive.Slate("journal", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": ab_mic, "CYBERSLATE_PLAY_CMD": play,
                                            "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
 j_before = len([l for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()]) if os.path.exists(f"{s.home}/journal/journal.jsonl") else 0
+last_before = open(f"{s.home}/journal/last").read().strip() if os.path.exists(f"{s.home}/journal/last") else ""
 s._line("headset 2"); time.sleep(1.5)
 s.tap(534, 44, 1.0)   # top-right Trash icon -> blurred Confirm card
 s.tap(519, 812, 1.2)  # Discard button on Confirm card
 ab_cmds = open(ab_log).read() if os.path.exists(ab_log) else ""
 ab_entries = [json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()] if os.path.exists(f"{s.home}/journal/journal.jsonl") else []
-check("NotebookScreen Discard sends immediate abort to recorder and removes entry",
-      "CMD abort" in ab_cmds and len(ab_entries) == j_before and not any(x.get("audio") for x in ab_entries))
+last_after = open(f"{s.home}/journal/last").read().strip() if os.path.exists(f"{s.home}/journal/last") else ""
+check("NotebookScreen Discard sends immediate abort to recorder and removes entry without burning #N",
+      "CMD abort" in ab_cmds and len(ab_entries) == j_before and not any(x.get("audio") for x in ab_entries) and last_after == last_before)
 s.close()
 
 # Online silent Continuous entry: empty `final` shows ephemeral `(no words heard)` bubble; `‹ Save` auto-discards (no ghost memo!)

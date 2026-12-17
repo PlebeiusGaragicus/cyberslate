@@ -304,12 +304,16 @@ class SessionScreen(Screen):
         self._archive_held()
         self._clear_held()
         self.started_at = time.time()
-        src: dict[str, Any] = {"app": str(item.get("source") or "journal")}
-        if item.get("entry") is not None:
-            src["entry"] = item.get("entry")
-        if item.get("audio"):
-            src["audio"] = str(item.get("audio"))
-        self.source = src
+        src_app = str(item.get("source") or "").strip()
+        if src_app:
+            src: dict[str, Any] = {"app": src_app}
+            if item.get("entry") is not None:
+                src["entry"] = item.get("entry")
+            if item.get("audio"):
+                src["audio"] = str(item.get("audio"))
+            self.source = src
+        else:
+            self.source = None
         self.turns = [{"role": "user", "text": text}]
         self._pending_first = text
         self._seed_echo = text
@@ -905,12 +909,13 @@ class SessionScreen(Screen):
         self.dock.timer_reset()
         self.pieces_out = 0
         self.draft_open = False
-        self.send_pending = False
         self.live_partial = ""
         self.saved_cnt = 0
         self.saved_secs = 0
         first_turn = self._pending_first
         self._pending_first = ""
+        # Hold off automatic Continuous `call_talk()` on startup `state listening` until `first_turn` enters thinking.
+        self.send_pending = bool(first_turn)
         if self.llm_hist:
             # Resume with exact structured LLM history (including tool_calls + tool results) just like the original chat
             hist = list(self.llm_hist[-60:])
@@ -1012,7 +1017,7 @@ class SessionScreen(Screen):
         self.a.call_continuous(on)
         if on:
             self.follow = True
-            if self.call_state in ("listening", "speaking"):
+            if self.call_state in ("listening", "speaking") and not self.send_pending:
                 self.a.call_talk()
         else:
             if self.call_state == "hearing":

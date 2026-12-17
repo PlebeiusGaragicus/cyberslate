@@ -692,13 +692,13 @@ try:
 finally:
     shutil.rmtree(mig_tmp, ignore_errors=True)
 
-# 3C3: Journal -> Assistant Turn-1 branching (Send to Assistant) & Back return to Journal Entry #N
-print("\n[3.6] Journal -> Assistant Turn-1 branching & Back return")
+# 3C3: Journal -> Assistant Turn-1 handoff (ephemeral: no Journal save/brief, no source badge; works with Continuous On)
+print("\n[3.6] Journal -> Assistant Turn-1 handoff (ephemeral + Continuous: On + overlay Back)")
 jmic = os.path.join(tmp, "jmic.sh")
 with open(jmic, "w") as f:
     f.write(f'''#!/bin/sh
 [ "$1" = record ] || exit 2
-sleep 0.2; echo rec
+sleep 0.2; echo rec; echo stream_on
 echo "partial Thinking through our firehouse chili prep"
 sleep 0.2
 echo "final 0 1800 Thinking through our firehouse chili prep for five people."
@@ -722,28 +722,44 @@ branch_seed = os.path.join(tmp, "branch_seed")
 shutil.copytree(seed, branch_seed)
 os.makedirs(os.path.join(branch_seed, "assistant"), exist_ok=True)
 open(os.path.join(branch_seed, "assistant", ".pyapp"), "w").close()
+with open(os.path.join(branch_seed, "assistant", "voice-dock.conf"), "w", encoding="utf-8") as f:
+    f.write("continuous=1\n")
 with open(os.path.join(branch_seed, "assistant", "held.json"), "w", encoding="utf-8") as f:
     json.dump({"topic": "Earlier held chat", "started": time.time() - 300, "updated": time.time() - 60,
                "turns": [{"role": "user", "text": "Earlier held chat question"}, {"role": "assistant", "text": "Earlier reply."}]}, f)
 os.makedirs(os.path.join(branch_seed, "journal"), exist_ok=True)
 open(os.path.join(branch_seed, "journal", ".pyapp"), "w").close()
 with open(os.path.join(branch_seed, "journal", "settings.conf"), "w") as f:
-    f.write("brief=0\nauto=0\n")
+    f.write("brief=1\nauto=1\n")
+with open(os.path.join(branch_seed, "journal", "last"), "w") as f:
+    f.write("5\n")
+with open(os.path.join(branch_seed, "journal", "journal.jsonl"), "w") as f:
+    f.write(json.dumps({"n": 5, "date": "2026-12-16", "time": "09:00", "text": "Existing entry."}) + "\n")
 branch_log = os.path.join(tmp, "branch_butler.log")
 branch_sh = os.path.join(tmp, "branch_butler.sh")
 with open(branch_sh, "w") as f:
     f.write(f'''#!/bin/sh
 echo "CALL $*" >> "{branch_log}"
 echo "state listening"
+answered=0
 while read l; do
     echo "IN $l" >> "{branch_log}"
     case "$l" in
         first\\ *)
             echo "you ${{l#first }}"
             echo "state thinking"
+            sleep 0.25
             echo "state speaking"
             echo "agent Got your firehouse chili prep note."
+            answered=1
+            echo "ANSWERED" >> "{branch_log}"
             echo "state listening"
+            ;;
+        talk)
+            if [ "$answered" = 0 ]; then
+                echo "PREMATURE_TALK" >> "{branch_log}"
+            fi
+            echo "state hearing"
             ;;
         end) break ;;
     esac
@@ -769,27 +785,76 @@ try:
     time.sleep(0.8)
     # Tap Send to Assistant (State A right button: x=619, y=950)
     s_br.tap(619, 950, 0.5)
-    wait_for(lambda: os.path.isfile(branch_log) and "IN first " in open(branch_log).read(), 10.0)
-    time.sleep(0.5)
+    wait_for(lambda: os.path.isfile(branch_log) and "ANSWERED" in open(branch_log).read(), 10.0)
+    wait_for(lambda: os.path.isfile(branch_log) and "IN talk" in open(branch_log).read(), 5.0)
+    time.sleep(0.4)
     bs_dir = os.path.join(s_br.home, "assistant", "sessions")
     bs_files = sorted(f for f in os.listdir(bs_dir) if f.endswith(".json")) if os.path.isdir(bs_dir) else []
     b_held_p = os.path.join(s_br.home, "assistant", "held.json")
     b_held = json.loads(open(b_held_p, encoding="utf-8").read()) if os.path.isfile(b_held_p) else {}
     b_bl = open(branch_log).read() if os.path.isfile(branch_log) else ""
+    b_jlines = [json.loads(ln) for ln in open(os.path.join(s_br.home, "journal", "journal.jsonl")) if ln.strip()]
+    b_jlast = open(os.path.join(s_br.home, "journal", "last")).read().strip()
+    b_jaudio = os.listdir(os.path.join(s_br.home, "journal", "audio")) if os.path.isdir(os.path.join(s_br.home, "journal", "audio")) else []
     check("Send to Assistant archives prior held Assistant chat before seeding Turn 1",
           len(bs_files) == 1 and "Earlier held chat question" in open(os.path.join(bs_dir, bs_files[0])).read(),
           f"archived={bs_files}")
-    check("Send to Assistant opens Assistant seeded with Journal Entry #N as Turn 1",
-          s_br.logged("open assistant") and b_held.get("source", {}).get("app") == "journal"
-          and any("firehouse chili prep" in str(t.get("text", "")) for t in b_held.get("turns", []))
-          and "IN first Thinking through our firehouse chili prep" in b_bl,
-          f"held_src={b_held.get('source')} log={b_bl[-300:]}")
-    # Back from Assistant returns cleanly to Journal Entry #N underneath!
+    check("Send to Assistant with Continuous: On answers Turn 1 without premature cut-in talk, then resumes listening",
+          s_br.logged("open assistant")
+          and "IN first Thinking through our firehouse chili prep" in b_bl
+          and "PREMATURE_TALK" not in b_bl
+          and b_bl.find("ANSWERED") < b_bl.find("IN talk")
+          and any("Got your firehouse chili prep note." in str(t.get("text", "")) for t in b_held.get("turns", [])),
+          f"log={b_bl[-400:]}")
+    check("Send to Assistant skips Journal save, synopsis, WAV retention, number increment, and Journal source tag",
+          len(b_jlines) == 1 and b_jlines[0].get("n") == 5
+          and b_jlast == "5" and not b_jaudio
+          and not s_br.logged("the agent's brief")
+          and b_held.get("source") is None,
+          f"jlines={len(b_jlines)} last={b_jlast} audio={b_jaudio} src={b_held.get('source')}")
+    # Back from Assistant returns cleanly to Journal's List underneath!
     s_br.tap(44, 37, 1.5)
-    check("Back from branched Assistant returns cleanly to Journal without crash",
-          not s_br.logged("CRASH") and s_br.logged("journal: sent #"))
+    check("Back from Assistant returns cleanly to Journal List without crash",
+          not s_br.logged("CRASH") and s_br.logged("journal: sent to Assistant"))
 finally:
     s_br.close()
+
+# Headset overlay over another app (Pink Noise) -> Send to Assistant -> Back returns to Pink Noise (not Journal)
+ov_log = os.path.join(tmp, "ov_butler.log")
+ov_sh = os.path.join(tmp, "ov_butler.sh")
+with open(ov_sh, "w") as f:
+    f.write(open(branch_sh).read().replace(branch_log, ov_log))
+os.chmod(ov_sh, 0o755)
+s_ov = drive.Slate("pinknoise", host=host, seed=branch_seed, env={
+    "CYBERSLATE_HEADSET": "60 100 1 6",
+    "CYBERSLATE_MIC_CMD": jmic,
+    "CYBERSLATE_CALL_CMD": ov_sh,
+    "CYBERSLATE_WIFI_IF": "lo0",
+    "CYBERSLATE_SECRETS": sec,
+})
+try:
+    wait_for(lambda: s_ov.logged("open pinknoise"), 6.0)
+    s_ov._line("headset 2")
+    wait_for(lambda: s_ov.logged("open journal_voice"), 8.0)
+    time.sleep(1.0)
+    s_ov._line("headset 2")
+    time.sleep(0.8)
+    s_ov.tap(619, 950, 0.5)
+    wait_for(lambda: os.path.isfile(ov_log) and "ANSWERED" in open(ov_log).read(), 10.0)
+    wait_for(lambda: s_ov.logged("pyapp journal: ended"), 5.0)
+    # Back from Assistant returns straight to Pink Noise without re-opening Journal!
+    s_ov.tap(44, 37, 1.5)
+    ov_jlines = [json.loads(ln) for ln in open(os.path.join(s_ov.home, "journal", "journal.jsonl")) if ln.strip()]
+    ov_jlast = open(os.path.join(s_ov.home, "journal", "last")).read().strip()
+    ov_jaudio = os.listdir(os.path.join(s_ov.home, "journal", "audio")) if os.path.isdir(os.path.join(s_ov.home, "journal", "audio")) else []
+    check("Overlay headset Send to Assistant closes Journal cleanly and Back returns to underlying app",
+          s_ov.logged("pyapp journal: ended") and s_ov.logged("call: ended (Assistant)")
+          and len(ov_jlines) == 1 and ov_jlast == "5" and not ov_jaudio
+          and "PREMATURE_TALK" not in open(ov_log).read()
+          and not s_ov.logged("CRASH"),
+          f"jlines={len(ov_jlines)} last={ov_jlast} audio={ov_jaudio}")
+finally:
+    s_ov.close()
 
 # 3C4: Durable offline audio bubbles (Assistant + Blank Slate), auto-sync on Wi-Fi reconnect, and Home inbox filters
 print("\n[3.7] Durable offline audio bubbles, system auto-sync & Inbox filters")

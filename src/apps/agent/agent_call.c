@@ -672,7 +672,8 @@ static void start_as(const char *first) {
 	vglyph_reset(&vg, 0);
 	if (!call_start(&o, on_call, NULL, why, sizeof(why))) { snprintf(note, sizeof(note), "%s", why); return; }
 	call_continuous(continuous);
-	call = C_STARTING, note[0] = 0, holding = pieces_out = draft_open = send_pending = tool_pending = 0;
+	call = C_STARTING, note[0] = 0, holding = pieces_out = draft_open = tool_pending = 0;
+	send_pending = (first && first[0]) ? 1 : 0;   /* (a seeded first turn: don't cut in with Continuous `talk` on startup `listening`) */
 	live_partial[0] = 0, saved_cnt = saved_secs = 0;
 	call_clips_clear();
 	resolved_wav_set(NULL);
@@ -1581,7 +1582,7 @@ static void bt_event(const Ev *e) {
 		if (continuous) {
 			bt_follow = 1;
 			vglyph_reset(&vg, 220);
-			if (call == C_LISTENING || call == C_SPEAKING) {
+			if ((call == C_LISTENING || call == C_SPEAKING) && !send_pending) {
 				call_talk();
 				cap_timer_start();
 			}

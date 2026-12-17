@@ -2613,14 +2613,13 @@ int main(int argc, char **argv)
 	pthread_create(&rx, NULL, rx_main, NULL);
 	pthread_create(&stt, NULL, stt_main, NULL);
 	pthread_create(&wk, NULL, worker_main, NULL);
-	/* Start in listening state rather than having the model speak first. */
-	say("state listening");
 	/* stdin: `end`, or EOF (the app gone), `speed F`; ten times a second: an answer all said → listening again */
 	static char in[20000];   /* (a tool's result is a line of up to 8 kB) */
 	size_t nin = 0;
+	int announced = 0;
 	while (!quitting) {
 		struct pollfd p = {0, POLLIN, 0};
-		if (poll(&p, 1, 100) > 0) {
+		if (poll(&p, 1, announced ? 100 : 0) > 0) {
 			ssize_t r = read(0, in + nin, sizeof in - 1 - nin);
 			if (r <= 0)
 				quitting = 1;
@@ -2879,6 +2878,13 @@ int main(int argc, char **argv)
 			}
 		}
 		pthread_mutex_lock(&mu);
+		if (!announced && !quitting) {
+			/* Announce initial listening only after draining any already-buffered startup `first`/`open`
+			 * command from stdin, so a Continuous-mode client never sees a spurious `listening` before it. */
+			announced = 1;
+			if (!first_msg && state == LISTENING)
+				say("state listening");
+		}
 		/* Less than one SCO packet left counts as done: tx_main waits for a full packet, so checking !tx_len would
 		 * leave state stuck in SPEAKING whenever a reply didn't end on a packet boundary. */
 		if (state == SPEAKING && answer_done && !tts_busy && !sq_len && tx_len < (size_t)sco_tx_samples() && sco_now() > tx_busy_until) {
