@@ -391,22 +391,30 @@ static void last_toggle(void) {   /* (status_play.toggle: in its player, ⏯ the
 	resume_last(1, "the control center's play");
 }
 static void last_open(void) { resume_last(0, "the control center"); }
-static void headphones(int b) {   /* (prog_headphones: Play/Pause, with none of our players hearing it) */
-	if (b != 0 && b != 1) return;
+static void headphones(int b) {   /* (prog_headphones: AVRCP 0 Play, 1 Pause, 2 Stop, 3 Next, 4 Prev) */
+	if (b < 0 || b > 4) return;
 	/* during dictation, a Voice mode call, or a voice memo, a short press may arrive as AVRCP Play or Pause
-	 * (or AT+CHUP translated to Play); use it to stop/toggle capture instead of resuming the last played media */
-	if (dictate_state() == 1) { logm("the headphones' Play/Pause: dictating: done"); dictate_tap(); return; }
-	if (call_busy() && agent_call_ptt_button()) return;   /* (push to talk: Play/Pause is Talk, then Send) */
-	if (call_busy()) { logm("the headphones' Play/Pause: in a call: it ends"); call_end(); return; }
-	if (pyapp_sound_busy() & 1) {
-		const char *mic = pyapp_mic_owner();
-		if (mic && !strcmp(mic, "journal")) { logm("the headphones' Play/Pause: a recording: it stops"); journal_voice_press(); }
-		else { logm("the headphones' Play/Pause: %s recording: it stops", mic ? mic : "app"); pyapp_record_stop_active(); }
+	 * (or AT+CHUP translated to Play); use it to stop/toggle capture instead of resuming or controlling media */
+	if (b == 0 || b == 1) {
+		if (dictate_state() == 1) { logm("the headphones' Play/Pause: dictating: done"); dictate_tap(); return; }
+		if (call_busy() && agent_call_ptt_button()) return;   /* (push to talk: Play/Pause is Talk, then Send) */
+		if (call_busy()) { logm("the headphones' Play/Pause: in a call: it ends"); call_end(); return; }
+		if (pyapp_sound_busy() & 1) {
+			const char *mic = pyapp_mic_owner();
+			if (mic && !strcmp(mic, "journal")) { logm("the headphones' Play/Pause: a recording: it stops"); journal_voice_press(); }
+			else { logm("the headphones' Play/Pause: %s recording: it stops", mic ? mic : "app"); pyapp_record_stop_active(); }
+			return;
+		}
+	}
+	/* Under cyberslate-btd, route AVRCP media buttons centrally to the active player (audio helpers do not subscribe
+	 * to btd.sock). Under legacy Amazon Bluetooth, each helper runs receive-broadcast itself, so yield when running. */
+	if (btd_active()) {
+		if (ab_media_button(b) || reader_media_button(b) || pinknoise_media_button(b) || pyapp_play_media_button(b)) return;
+	} else if (ab_ticking() || reader_hears_buttons() || pinknoise_hears_buttons() || pyapp_play_hears_buttons()) {
 		return;
 	}
-	if (pyapp_speak_button(b)) return;   /* (an app reading aloud, or paused by this button: Play/Pause toggles it) */
-	if (b != 0) return;   /* (idle Pause never launches or resumes last played media) */
-	if (ab_ticking() || reader_hears_buttons() || pinknoise_hears_buttons() || pyapp_play_hears_buttons()) return;   /* (a player's helper heard it: it's theirs) */
+	if ((b == 0 || b == 1) && pyapp_speak_button(b)) return;   /* (an app reading aloud, or paused by this button: Play/Pause toggles it) */
+	if (b != 0) return;   /* (idle Pause/Stop/Next/Prev never launch or resume last played media) */
 	if (!cyberslate_awake()) { logm("the headphones' Play: asleep: nothing"); return; }
 	resume_last(1, "the headphones' Play");
 }

@@ -162,9 +162,12 @@ int main(void) {
 	debug = getenv("NOISE_DEBUG") != NULL;
 	if (getenv("NOISE_RATE") && atoi(getenv("NOISE_RATE")) >= 8000) rate = atoi(getenv("NOISE_RATE"));
 	if (load()) return 1;
-	pthread_t tp, tb, to;
+	pthread_t tp, to;
 	pthread_create(&tp, NULL, play_main, NULL);
-	pthread_create(&tb, NULL, buttons_main, NULL);
+	if (!audio_btd_present()) {
+		pthread_t tb;
+		pthread_create(&tb, NULL, buttons_main, NULL);
+	}
 	pthread_create(&to, NULL, out_main, NULL);
 	click_start();
 	say_line("ready");

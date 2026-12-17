@@ -298,6 +298,14 @@ void pa_ply_stop(void) {
 	ply_app = NULL, ply_ms = 0, ply_keep = ply_paused = ply_heard = 0;
 	pa_out_clear(PA_OUT_PLAY);
 }
+static void ply_handle_button(PyApp *a, int n) {
+	/* ignore headphone buttons while asleep so a paused player cannot resume under the sleep screen */
+	if (!cyberslate_awake()) { pa_log(a, "play: headphone button %d: the Kindle sleeps: nothing", n); return; }
+	char v[16];
+	snprintf(v, sizeof(v), "%d", n);
+	pa_log(a, "play: headphone button %d", n);
+	snd_say(a, "play", "button", v, 0);
+}
 static void ply_line(char *l) {
 	PyApp *a = ply_app;
 	int n;
@@ -317,12 +325,7 @@ static void ply_line(char *l) {
 		snprintf(v, sizeof(v), "%.0f", ms);
 		snd_say(a, "play", "len", v, 0);
 	} else if (sscanf(l, "button %d", &n) == 1) {
-		/* ignore headphone buttons while asleep so a paused player cannot resume under the sleep screen */
-		if (!cyberslate_awake()) { pa_log(a, "play: headphone button %d: the Kindle sleeps: nothing", n); return; }
-		char v[16];
-		snprintf(v, sizeof(v), "%d", n);
-		pa_log(a, "play: headphone button %d", n);
-		snd_say(a, "play", "button", v, 0);
+		ply_handle_button(a, n);
 	} else if (!strncmp(l, "out 1", 5)) {
 		ply_heard = 1;
 	} else if (!strcmp(l, "end")) pa_ply_stop(), snd_say(a, "play", "end", "0", 0);
@@ -1066,6 +1069,11 @@ void pyapp_record_stop_active(void) {
 	else if (early.on) pa_early_clear("stopped", 1);
 }
 int pyapp_play_hears_buttons(void) { return ply_app && helper_running(&snd_ply); }   /* (pyapp.h: cyberslate-play hears the headphones' buttons) */
+int pyapp_play_media_button(int b) {
+	if (!pyapp_play_hears_buttons()) return 0;
+	ply_handle_button(ply_app, b);
+	return 1;
+}
 int pa_ply_holds(const PyApp *a) {   /* no app plays audio in the background after exiting to Apps */
 	(void)a;
 	return 0;

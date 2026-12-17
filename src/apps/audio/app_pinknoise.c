@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #include "cfg.h"
@@ -245,13 +246,13 @@ static void mix_title(const Mix *m, const char *name, char *o, size_t n) {   /* 
 	if (!m->n) snprintf(o, n, "Nothing in the mix");
 }
 static void save_conf(void) {
-	char p[600], s[256];
+	char d[600], p[600], s[256], b[512];
+	snprintf(d, sizeof(d), "%s/config", cs_home);
+	mkdir(d, 0755);
 	conf_path(p, sizeof(p));
 	mix_str(&mx, s, sizeof(s));
-	cfg_set(p, "mix", s);
-	cfg_set(p, "name", mix_name);
-	cfg_seti(p, "vol", vol);
-	cfg_seti(p, "dim", dim);
+	snprintf(b, sizeof(b), "mix=%s\nname=%s\nvol=%d\ndim=%d\n", s, mix_name, vol, dim);
+	write_file(p, b);
 }
 static void load_conf(void) {
 	char p[600], s[256];
@@ -298,13 +299,8 @@ static int out_state = -1, out_want, out_lost;   /* the headphones: -1 not known
 static double out_asked;
 static char note[120];
 static double note_until;
-static int dozing, pk_held, kindle_sleeping;
-static double pk_tap_at;
-static double sleep_at;      /* the sleep timer: when (now_ms), 0 off */
-static int sleep_min;        /* … the choice shown (0 off) */
-static int fading;           /* its last 30 s: the gain going down */
-static int light_saved = -1;
-#define FADE_MS 30000.0
+static PlayerSession pn_sess = PLAYER_SESSION_INIT("pinknoise", "the mix", &pinknoise_screen, &pn_doze_screen, 0, &pinknoise_powerkey);
+static PlayerTimer pn_timer = {.fade_ms = 30000.0};   /* countdown timer + 30 s fade-out */
 static float vol_gain(void) { return player_vol_gain(vol); }   /* (squared, as the players'; full when the pill sets the headset's own) */
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void say(const char *fmt, ...) {
@@ -320,15 +316,10 @@ static void set_note(const char *s) { snprintf(note, sizeof(note), "%s", s), not
 static void pn_redraw(void);
 static void out_card(int lost);
 static void powerkey_sync_(int force) {   /* the button: ours while it plays (or its sleep screen is up), else powerd's */
-	int want = pn_open && (playing || dozing) && !kindle_sleeping;
-	if (!pinknoise_powerkey || want == pk_held) return;
-	if (!want && !force && now_ms() - pk_tap_at < 2000) return;   /* (a tick gives it back) */
-	pk_held = want;
-	pinknoise_powerkey(want);
+	player_session_pk_sync(&pn_sess, pn_open && (playing || pn_sess.dozing), force);
 }
 static void light_sync(void) {   /* Playback Dimming: slowly down to 1 while it plays with the mix in front */
-	if (dozing) return;
-	player_light_hold(dim && playing && pn_open && top_base() == &pinknoise_screen, &light_saved, "pinknoise");
+	player_session_light_sync(&pn_sess, dim && playing && pn_open && top_base() == &pinknoise_screen);
 }
 static void send_mix(void) {
 	char b[300];
@@ -361,15 +352,15 @@ static void pn_play(int on) {   /* (the mix must have something in it to play) *
 	if (on) {
 		audio_claim("pinknoise", AUDIO_PINKNOISE);
 		if (!hp_spawn()) { set_note(pinknoise_cmd ? "The sound didn't start" : "No sound on this Kindle"); playing = 0; return; }
-		if (fading) fading = 0;
+		if (pn_timer.fading) pn_timer.fading = 0;
 		say("gain %.4f", vol_gain());
 		say("play");
 		if (!playing) logm("pinknoise: playing %d sound%s", mx.n, mx.n == 1 ? "" : "s");
-		playing = 1, kindle_sleeping = 0;
+		playing = 1, pn_sess.kindle_sleeping = 0;
 	} else if (playing) {
 		say("pause");
 		playing = 0;
-		if (fading) fading = 0, say("gain %.4f", vol_gain());
+		if (pn_timer.fading) pn_timer.fading = 0, say("gain %.4f", vol_gain());
 		logm("pinknoise: paused");
 	}
 	light_sync();
@@ -399,7 +390,7 @@ static void mix_changed(void) {   /* (by hand) */
 static void vol_step(int d) {
 	if (!player_vol_step(&vol, d)) return;   /* (the headset's own was stepped: player_ui.h) */
 	save_conf();
-	if (!fading) say("gain %.4f", vol_gain());
+	if (!pn_timer.fading) say("gain %.4f", vol_gain());
 	logm("pinknoise: volume %d", vol);
 }
 static void mix_apply(const Mix *m, const char *name) {   /* a built-in or saved mix: in place of this one, playing */
@@ -413,13 +404,21 @@ static void mix_apply(const Mix *m, const char *name) {   /* a built-in or saved
 /* (cyberslate.h) the Kindle is about to sleep, whoever asked (awake.c's awake_sleep): the sleep screen closed, the button
  * given back first (the press that follows is powerd's) */
 void pinknoise_sleep_prep(void) {
-	if (!pn_open && !dozing && !pk_held) return;
-	kindle_sleeping = 1;
-	while (top() && top() != &pn_doze_screen && top() != &pinknoise_screen && top()->overlay) pop();
-	if (top() == &pn_doze_screen) pop();
-	powerkey_sync_(1);
+	player_session_sleep_prep(&pn_sess, pn_open, 0);
 }
 static void sleep_kindle(const char *why) { awake_sleep("pinknoise", why); }   /* (the timer's end, a press paused) */
+static void pn_handle_button(int c) {   /* the headphones' Play toggles, Pause and Stop pause */
+	if (!cyberslate_awake()) { logm("pinknoise: headphone button %d: the Kindle sleeps: nothing", c); return; }
+	logm("pinknoise: headphone button %d", c);
+	if (c == 0) pn_toggle();
+	else if (c == 1 || c == 2) pn_play(0);
+	pn_redraw();
+}
+int pinknoise_media_button(int b) {
+	if (!pinknoise_hears_buttons()) return 0;
+	pn_handle_button(b);
+	return 1;
+}
 static void hp_line(char *l) {
 	if (!strncmp(l, "out ", 4)) {
 		int on = l[4] == '1', was = out_state;
@@ -440,13 +439,8 @@ static void hp_line(char *l) {
 		pn_redraw();
 		return;
 	}
-	if (!strncmp(l, "button ", 7)) {   /* the headphones' Play toggles, Pause and Stop pause */
-		int c = atoi(l + 7);
-		if (!cyberslate_awake()) { logm("pinknoise: headphone button %d: the Kindle sleeps: nothing", c); return; }
-		logm("pinknoise: headphone button %d", c);
-		if (c == 0) pn_toggle();
-		else if (c == 1 || c == 2) pn_play(0);
-		pn_redraw();
+	if (!strncmp(l, "button ", 7)) {   /* (legacy / fake-helper button line) */
+		pn_handle_button(atoi(l + 7));
 		return;
 	}
 	if (!strncmp(l, "err ", 4)) {
@@ -470,41 +464,26 @@ static void hp_poll(void) {
 /* (Apps' row tick: each second, whatever is in front) the sleep timer, the button, the light */
 void pinknoise_tick(void) {
 	if (!pn_open) return;
-	if (sleep_at > 0 && playing) {
-		double left = sleep_at - now_ms();
-		if (left <= 0) {
-			logm("pinknoise: sleep timer: over");
-			sleep_at = 0, sleep_min = 0, fading = 0;
-			pn_play(0);
-			say("gain %.4f", vol_gain());   /* (the fade undone, for the next Play) */
-			sleep_kindle("the sleep timer");
-			return;
-		}
-		if (left < FADE_MS) fading = 1, say("gain %.4f", vol_gain() * left / FADE_MS);
+	double scale = 1.0;
+	int r = player_timer_tick(&pn_timer, playing, &scale);
+	if (r == 2) {
+		logm("pinknoise: sleep timer: over");
+		pn_play(0);
+		say("gain %.4f", vol_gain());   /* (the fade undone, for the next Play) */
+		sleep_kindle("the sleep timer");
+		return;
+	} else if (r == 1) {
+		say("gain %.4f", vol_gain() * scale);
 	}
 	powerkey_sync_(0);   /* (playing holds the Kindle awake: awake.c reads pinknoise_playing) */
 	light_sync();
 }
 int pinknoise_hears_buttons(void) { return helper_running(&hp); }
-int pinknoise_dozing(void) { return dozing; }    /* (cyberslate.h: awake.c's Auto Sleep) */
+int pinknoise_dozing(void) { return pn_sess.dozing; }    /* (cyberslate.h: awake.c's Auto Sleep) */
 int pinknoise_playing(void) { return playing; }   /* (cyberslate.h: awake.c's "playing") */
 /* rossini's `powerkey` line while the button is ours */
 void pinknoise_power_key(void) {
-	if (!pk_held) { logm("pinknoise: power button: not ours now"); return; }
-	pk_tap_at = now_ms();
-	if (dozing) {   /* the sleep screen: always back to the mix */
-		if (top() != &pn_doze_screen) return;
-		logm("pinknoise: power button: back to the mix%s", playing ? "" : " (paused)");
-		pop();
-		redraw(RD_FLASH);
-		return;
-	}
-	if (!playing) { sleep_kindle("the power button, paused"); return; }
-	logm("pinknoise: power button: the sleep screen");
-	while (top() && top()->overlay) pop();
-	if (top() != &pinknoise_screen) return;
-	push(&pn_doze_screen);
-	redraw(RD_FLASH);
+	player_session_power_key(&pn_sess, playing, 1, "the power button, paused");
 }
 
 /* ---- the screen ------------------------------------------------------------------------------------------------- */
@@ -538,9 +517,8 @@ static void level_bar(int row, double y, int lv) {   /* ten steps; a tap on one 
 	}
 }
 static void timer_label(char *o, size_t n) {
-	if (sleep_at > 0) {
-		int m = (int)ceil((sleep_at - now_ms()) / 60000.0);
-		if (m < 1) m = 1;
+	if (pn_timer.at > 0) {
+		int m = player_timer_mins_left(&pn_timer);
 		if (m >= 60) snprintf(o, n, "%d:%02d left", m / 60, m % 60);
 		else snprintf(o, n, "%d min left", m);
 	} else snprintf(o, n, "Sleep timer");
@@ -594,10 +572,10 @@ static void pn_draw(void) {
 	else player_tri(DW / 2 - 12, ry, 36, 1, WHITE);
 	hot(HOT_PLAY, DW / 2 - 52, ry - 52, 104, 104, 52);
 	double tw = 252, tx = DW - MARGIN - tw, hh = PLAYER_ROW_H;
-	if (sleep_at > 0) round_rect(tx, ry - hh / 2, tw, hh, hh / 2, BLACK);
+	if (pn_timer.at > 0) round_rect(tx, ry - hh / 2, tw, hh, hh / 2, BLACK);
 	else round_frame(tx, ry - hh / 2, tw, hh, hh / 2, 2.5, BLACK);
-	int tg = sleep_at > 0 ? WHITE : BLACK;
-	moon(tx + 36, ry, 15, tg, sleep_at > 0 ? BLACK : WHITE);
+	int tg = pn_timer.at > 0 ? WHITE : BLACK;
+	moon(tx + 36, ry, 15, tg, pn_timer.at > 0 ? BLACK : WHITE);
 	timer_label(t, sizeof(t));
 	text_box(SEMI, 10, tx + 58, ry - hh / 2, tw - 70, hh, LEFT, tg, t);
 	hot(HOT_TIMER, tx, ry - hh / 2, tw, hh, hh / 2);
@@ -637,8 +615,14 @@ static void pn_event(const Ev *e) {
 	} else if (h >= HOT_RM0 && h < HOT_RM0 + NS_MAX_ON) {
 		if (h - HOT_RM0 < mx.n) tile_tap(mx.k[h - HOT_RM0]);
 	} else if (h == HOT_PLAY) pn_toggle_tap();
-	else if (h == HOT_VDOWN || h == HOT_VUP) vol_step(h == HOT_VUP ? 1 : -1);
-	else if (h == HOT_TIMER) { push(&pn_timer_screen); return; }
+	else if (h == HOT_VDOWN || h == HOT_VUP) {
+		vol_step(h == HOT_VUP ? 1 : -1);
+		if (!redraw_pending()) {
+			player_volume(CTRL_Y, 230, player_vol_now(vol), HOT_VDOWN, HOT_VUP);
+			update(player_volume_area(CTRL_Y, 230), WF_GL16, 0);
+		}
+		return;
+	} else if (h == HOT_TIMER) { push(&pn_timer_screen); return; }
 	else if (h == HOT_MIXES) { push(&pn_mixes_screen); return; }
 	else if (h == HOT_DIM) { dim = !dim, save_conf(), light_sync(); }
 	else if (h == HOT_AUTO) player_auto_tap();
@@ -648,26 +632,32 @@ static void pn_event(const Ev *e) {
 static void pn_enter(void) {
 	load_conf();
 	mixes_load();
-	pn_open = 1, playing = 0, kindle_sleeping = 0, sleep_at = 0, sleep_min = 0, fading = 0, light_saved = -1;
+	pn_open = 1, playing = 0, pn_sess.kindle_sleeping = 0, pn_sess.light_saved = -1;
+	player_timer_clear(&pn_timer);
 	note_until = 0;
 	logm("pinknoise: open (%d sound%s in the mix)", mx.n, mx.n == 1 ? "" : "s");
 	if (getenv("CYBERSLATE_PREVIEW")) {   /* (the shots: as it plays, a timer set) */
 		if (getenv("CYBERSLATE_PN_PLAYING")) playing = 1;
-		if (getenv("CYBERSLATE_PN_TIMER")) sleep_min = atoi(getenv("CYBERSLATE_PN_TIMER")), sleep_at = now_ms() + sleep_min * 60000.0 - 1000;
+		if (getenv("CYBERSLATE_PN_TIMER")) {
+			int tm = atoi(getenv("CYBERSLATE_PN_TIMER"));
+			player_timer_set(&pn_timer, tm);
+			if (pn_timer.at > 0) pn_timer.at -= 1000;
+		}
 	}
 }
 static void pn_leave(void) {
 	if (playing) logm("pinknoise: closed: the sound stops");
 	hp_kill();
-	playing = 0, pn_open = 0, sleep_at = 0, fading = 0;
+	playing = 0, pn_open = 0;
+	player_timer_clear(&pn_timer);
 	light_sync();
-	if (light_saved >= 0) light_saved = -1, light_mode(LIGHT_NORMAL, "pinknoise");
+	if (pn_sess.light_saved >= 0) pn_sess.light_saved = -1, light_mode(LIGHT_NORMAL, "pinknoise");
 	powerkey_sync_(1);
 	save_conf();
 }
 static void pn_tick(void) {
 	static int shown_m = -1;
-	int m = sleep_at > 0 ? (int)ceil((sleep_at - now_ms()) / 60000.0) : -1;   /* (the timer's minutes, as they change) */
+	int m = pn_timer.at > 0 ? player_timer_mins_left(&pn_timer) : -1;   /* (the timer's minutes, as they change) */
 	if (note_until > 0 && now_ms() >= note_until) note_until = 0, redraw(RD_FAST);
 	else if (m != shown_m && !redraw_pending()) redraw(RD_FAST);
 	shown_m = m;
@@ -791,48 +781,33 @@ Screen pn_mixes_screen = {.name = "pn_mixes", .enter = mc_enter, .draw = mc_draw
 			  .blur = 1};
 
 /* ---- the sleep timer ---------------------------------------------------------------------------------------------- */
-#define TC_W (DW - 2 * MARGIN)
-#define TC_H 540.0
-#define TC_X MARGIN
-#define TC_Y (CTRL_Y - 60 - TC_H)
-enum { HOT_TC0 = 1, HOT_TCCARD = 20 };
 static const int TC_MIN[] = {0, 15, 30, 45, 60, 120, 240, 480};
 static const char *TC_LABEL[] = {"Off", "15 min", "30 min", "45 min", "1 hour", "2 hours", "4 hours", "8 hours"};
-static Rect tc_area(void) { return drect(TC_X - 8, TC_Y - 8, TC_W + 16, TC_H + 16); }
-static void tc_draw(void) {
-	card_frame(TC_X, TC_Y, TC_W, TC_H);
-	hot_plain(HOT_TCCARD, TC_X, TC_Y, TC_W, TC_H);
-	moon(TC_X + 50, TC_Y + 50, 20, BLACK, WHITE);
-	text_box(SEMI, 14, TC_X + 90, TC_Y + 20, TC_W - 120, 60, LEFT, BLACK, "Sleep timer");
-	char s[96];
-	if (sleep_at > 0) {
+static const char *tc_label(int i) { return TC_LABEL[i]; }
+static void tc_moon(double cx, double cy) { moon(cx, cy, 20, BLACK, WHITE); }
+static void tc_sub(char *s, size_t n) {
+	if (pn_timer.at > 0) {
 		char l[40];
 		timer_label(l, sizeof(l));
-		snprintf(s, sizeof(s), "%s. The last 30 s fade out, then the Kindle sleeps.", l);
-	} else snprintf(s, sizeof(s), "The last 30 s fade out, then the Kindle sleeps.");
-	text_wrap(SANS, 10, TC_X + 30, TC_Y + 84, TC_W - 60, 2, 0, LEFT, DARK, s);
-	double bw = (TC_W - 60 - 16) / 2, bh = 76;
-	for (int i = 0; i < 8; i++) {
-		double x = TC_X + 30 + (i % 2) * (bw + 16), y = TC_Y + 160 + (i / 2) * (bh + 16);
-		button(HOT_TC0 + i, x, y, bw, bh, TC_LABEL[i], TC_MIN[i] == sleep_min);
-	}
+		snprintf(s, n, "%s. The last 30 s fade out, then the Kindle sleeps.", l);
+	} else snprintf(s, n, "The last 30 s fade out, then the Kindle sleeps.");
 }
-static void tc_event(const Ev *e) {
-	if (e->type != EV_TAP) return;
-	if (e->hot >= HOT_TC0 && e->hot < HOT_TC0 + 8) {
-		int m = TC_MIN[e->hot - HOT_TC0];
-		sleep_min = m;
-		sleep_at = m > 0 ? now_ms() + m * 60000.0 : 0;
-		if (fading) fading = 0, say("gain %.4f", vol_gain());
-		logm("pinknoise: sleep timer %s", TC_LABEL[e->hot - HOT_TC0]);
-		pop();
-		if (m > 0 && !playing && mx.n) pn_play(1);   /* (a timer: for something playing) */
-		redraw(RD_FAST);
-		return;
-	}
-	if (e->hot == HOT_TCCARD) return;
-	pop();
+static void tc_pick(int i, int m) {
+	int was_fading = pn_timer.fading;
+	player_timer_set(&pn_timer, m);
+	if (was_fading) say("gain %.4f", vol_gain());
+	logm("pinknoise: sleep timer %s", TC_LABEL[i]);
+	if (m > 0 && !playing && mx.n) pn_play(1);   /* (a timer: for something playing) */
+	redraw(RD_FAST);
 }
+static PlayerSleepCard tc_card(void) {
+	return (PlayerSleepCard){.bottom_ref = CTRL_Y - 60, .h = 540.0, .grid_y = 160.0, .wrap_sub = 1,
+				 .moon_icon = tc_moon, .choices = TC_MIN, .nchoices = 8, .current = pn_timer.mins,
+				 .label = tc_label, .subtitle = tc_sub, .on_pick = tc_pick};
+}
+static Rect tc_area(void) { PlayerSleepCard c = tc_card(); return player_sleep_card_area(&c); }
+static void tc_draw(void) { PlayerSleepCard c = tc_card(); player_sleep_card_draw(&c); }
+static void tc_event(const Ev *e) { PlayerSleepCard c = tc_card(); player_sleep_card_event(&c, e); }
 Screen pn_timer_screen = {.name = "pn_timer", .draw = tc_draw, .event = tc_event, .overlay = 1, .area = tc_area, .blur = 1};
 
 /* ---- No headphones (Read Along's card) ------------------------------------------------------------------------------ */
@@ -924,16 +899,12 @@ static void dz_event(const Ev *e) {
 	if (!redraw_pending()) dz_strip();
 }
 static void dz_enter(void) {
-	dozing = 1;
-	light_mode(LIGHT_OFF, "the sleep screen");
+	player_session_doze_enter(&pn_sess, "the sleep screen");
 	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_PN_PLAYING")) playing = 1;
 	logm("pinknoise: the sleep screen");
 }
 static void dz_leave(void) {
-	dozing = 0;
-	light_saved = -1;
-	if (dim && playing) light_saved = 1, light_mode(LIGHT_DIM, "the sleep screen over");
-	else light_mode(LIGHT_NORMAL, "the sleep screen over");
+	player_session_doze_leave(&pn_sess, dim && playing, "the sleep screen over");
 	powerkey_sync_(0);
 	logm("pinknoise: the sleep screen: over");
 }

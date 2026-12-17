@@ -75,9 +75,11 @@ void ab_sleep_prep(void);                 /* (awake.c, before any sleep) the but
 const AbBook *ab_now(void);           /* the book in the player (NULL: none) */
 int ab_state(void);                   /* 0 stopped, 1 playing, 2 paused */
 void ab_toggle_play(void);
+void ab_toggle_play_tap(void);        /* toggle playback with tap click (header/mini-player ⏯) */
 void ab_close(void);                  /* the app closing: the sound stops, the place kept, the player empty */
 void ab_tick_all(void);               /* from the host's screens' ticks: the player's lines, the sleep timer */
 int ab_ticking(void);                 /* the player runs */
+int ab_media_button(int b);           /* route centralized AVRCP button 0..4 when active; 1 if handled */
 int ab_tick_ms(void);                 /* a player screen's tick_ms now: 0 (1 s), 250 while something steps faster */
 void ab_draw_now(const char *title);   /* after the header TITLE: the book in the player, centred in the header (clear of TITLE) */
 double ab_saved_now(void);            /* Smart Speed's ms left out of the book in the player since it opened */

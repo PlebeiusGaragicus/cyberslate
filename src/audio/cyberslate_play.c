@@ -884,9 +884,12 @@ int main(int argc, char **argv) {
 	debug = getenv("PLAY_DEBUG") != NULL;
 	no_direct = getenv("CYBERSLATE_NO_DIRECT_A2DP") != NULL;
 	if (load()) return 1;
-	pthread_t tp, tb, to;
+	pthread_t tp, to;
 	pthread_create(&tp, NULL, play_main, NULL);
-	pthread_create(&tb, NULL, buttons_main, NULL);
+	if (!audio_btd_present()) {
+		pthread_t tb;
+		pthread_create(&tb, NULL, buttons_main, NULL);
+	}
 	pthread_create(&to, NULL, out_main, NULL);
 	click_start();
 	say_line("ready");

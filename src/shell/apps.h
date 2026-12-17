@@ -45,6 +45,7 @@ extern int reader_listen_next;   /* 1: audiobook-style player; 2: page read-alon
 extern char reader_cover[600], reader_author[256];
 int reader_listen_state(void);   /* 0 idle, 1 speaking, 2 paused */
 int reader_hears_buttons(void);
+int reader_media_button(int b);   /* route centralized AVRCP button 0..4 when active; 1 if handled */
 int reader_bookmark_now(int dry);
 const char *reader_open_sha(void);
 void reader_listen_toggle(void);

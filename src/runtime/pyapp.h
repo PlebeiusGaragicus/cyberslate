@@ -77,6 +77,7 @@ void pyapp_mic_vol_pip(int vol127);
 const char *pyapp_mic_owner(void);    /* app id owning the active/early mic recording, or NULL */
 void pyapp_record_stop_active(void);  /* cleanly stop whichever Python app currently owns the mic */
 int pyapp_play_hears_buttons(void);   /* an app's player (app.play) runs: the headphones' buttons are its */
+int pyapp_play_media_button(int b);   /* route centralized AVRCP button 0..4 when active; 1 if handled */
 int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy, int stream, int offrecord);
 int pyapp_record_early_on(void);
 void pyapp_sound_quiet(void);

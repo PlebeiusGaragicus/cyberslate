@@ -996,8 +996,11 @@ int main(void) {
 	pthread_t ts, tp;
 	pthread_create(&ts, NULL, synth_main, NULL);
 	pthread_create(&tp, NULL, play_main, NULL);
-	pthread_t tb, to;
-	pthread_create(&tb, NULL, buttons_main, NULL);
+	pthread_t to;
+	if (!audio_btd_present()) {
+		pthread_t tb;
+		pthread_create(&tb, NULL, buttons_main, NULL);
+	}
 	pthread_create(&to, NULL, out_main, NULL);   /* (its first word, "out 0|1", within a few ms: before any audio) */
 	click_start();
 	if (cl_on) {

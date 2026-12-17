@@ -177,44 +177,11 @@ static ssize_t cmd_read(char *b, size_t n) {   /* the app's next bytes; 0: it is
 	}
 }
 
-/* ---- headphone buttons: receive-broadcast (it exits after one event, so in a loop; it dies with us) ------------ */
+/* ---- headphone buttons: legacy Amazon receive-broadcast only (under cyberslate-btd, cyberslate subscribes once to
+ * btd.sock in shell.c and routes AVRCP media buttons centrally to the active player) ------------------------------ */
 static void *buttons_main(void *arg) {
 	(void)arg;
-	if (audio_btd_present()) {
-		char buf[1024];
-		while (!quitting) {
-			int s = audio_btd_connect();
-			if (s < 0) { sleep(1); continue; }
-			if (write(s, "subscribe\n", 10) < 0) { close(s); sleep(1); continue; }
-			size_t len = 0;
-			for (;;) {
-				ssize_t n = read(s, buf + len, sizeof(buf) - 1 - len);
-				if (n <= 0) break;
-				len += (size_t)n;
-				buf[len] = 0;
-				char *nl;
-				while ((nl = strchr(buf, '\n')) != NULL) {
-					*nl = 0;
-					int sid = 0;
-					char op[24] = "";
-					if (sscanf(buf, "event media %d %23s", &sid, op) == 2) {
-						int code = !strcmp(op, "play") ? 0 : !strcmp(op, "pause") ? 1
-							 : !strcmp(op, "stop") ? 2 : !strcmp(op, "next") ? 3
-							 : !strcmp(op, "prev") ? 4 : -1;
-						if (code >= 0) say_line("button %d", code);
-					}
-					size_t rem = len - (size_t)(nl - buf + 1);
-					memmove(buf, nl + 1, rem);
-					len = rem;
-					buf[len] = 0;
-				}
-				if (len >= sizeof(buf) - 1) len = 0;
-			}
-			close(s);
-			if (!quitting) sleep(1);
-		}
-		return NULL;
-	}
+	if (audio_btd_present()) return NULL;
 	for (;;) {
 		int pfd[2];
 		if (pipe(pfd) < 0) return NULL;

@@ -1225,7 +1225,7 @@ static void list_event(const Ev *e) {
 		return;
 	case HOT_STATUS: if (!rf_busy && !dl_busy) refresh_all(), wifi_user(); redraw(RD_FAST); return;   /* (explicit Refresh tap) */
 	case AB_HOT_MINI: push(&audiobook_screen); return;
-	case AB_HOT_MINI_PLAY: ab_toggle_play(); redraw(RD_FAST); return;
+	case AB_HOT_MINI_PLAY: ab_toggle_play_tap(); redraw(RD_FAST); return;
 	default: break;
 	}
 	if (tab == 2) { bm_event(e); return; }
@@ -1378,7 +1378,7 @@ static void sh_event(const Ev *e) {
 	case HOT_BACK: pop(); return;
 	case HOT_MORE: ac_open(s, NULL); return;
 	case AB_HOT_MINI: push(&audiobook_screen); return;
-	case AB_HOT_MINI_PLAY: ab_toggle_play(); redraw(RD_FAST); return;
+	case AB_HOT_MINI_PLAY: ab_toggle_play_tap(); redraw(RD_FAST); return;
 	default: break;
 	}
 	if (e->hot >= HOT_DL0 && e->hot < HOT_DL0 + s->nep) { dl_tap(s, &s->ep[e->hot - HOT_DL0]); return; }

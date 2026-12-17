@@ -578,6 +578,7 @@ extern const char *pinknoise_cmd;            /* cyberslate-noise (set by rossini
 extern void (*pinknoise_powerkey)(int on);   /* take the power button from powerd (1) or give it back (0); NULL: never */
 void pinknoise_power_key(void);              /* rossini's `powerkey` line while it holds the button */
 int pinknoise_hears_buttons(void);           /* its helper runs: the headphones' buttons are its own */
+int pinknoise_media_button(int b);           /* route centralized AVRCP button 0..4 when active; 1 if handled */
 void pinknoise_tick(void);                   /* (Apps' row: each second, whatever is in front) the sleep timer */
 int pinknoise_dozing(void);                  /* its sleep screen is up */
 int pinknoise_playing(void);                 /* its sounds play now (awake.c: a hold) */

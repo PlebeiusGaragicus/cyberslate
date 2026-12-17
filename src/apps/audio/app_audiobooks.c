@@ -256,27 +256,20 @@ static int playing;          /* 0 stopped, 1 playing, 2 paused */
 static int out_state = -1;   /* the headphones: -1 not known, 0 none, 1 connected */
 static int out_want, out_lost;   /* play once they connect; the card says they went while playing */
 static double out_asked;     /* the card's Connect tapped (0: not) */
-static double last_save, paused_at, fade_from;
+static double last_save, paused_at;
 static char note[160];
 static double note_until;
-static double sleep_at;      /* the sleep timer: when (now_ms), 0 off */
+static PlayerTimer ab_timer = {.fade_ms = 10000.0};   /* countdown timer + 10 s fade-out */
 static int sleep_eoc = -1;   /* … or at the end of this chapter (its file; -1 off) */
-static int sleep_min;        /* the choice shown (0 off, -1 the chapter's end) */
-static int dozing;           /* the sleep screen (podcast sleep) is up */
+static PlayerSession ab_sess = PLAYER_SESSION_INIT("audiobooks", "the player", &audiobook_screen, &ab_doze_screen, 1, &audiobooks_powerkey);
 static int dz_preview_open;   /* (previews: the sleep screen over the player at its first tick) */
 static int dz_chapter;       /* (Audiobooks') the chapter it plays to the end of, there */
 static int dz_ended;         /* … which ended: the Kindle sleeps now */
-static int pk_held;          /* the power button is ours (audiobooks_powerkey(1) said) */
-static int kindle_sleeping;  /* told to sleep: the button stays powerd's until something plays again */
-static double pk_tap_at;     /* the last tap we took: ours 2 s more, so sshd.sh's watcher, hearing it too, still sees so */
 /* Audiobooks, or a host with podcast sleep, playing or its screen up: the power button is ours; otherwise powerd's (it
  * sleeps). FORCE: given back now (the app closing, the Kindle told to sleep), not after the tap's 2 s */
 static void powerkey_sync_(int force) {
-	int want = (!host || host->doze) && pb_open && (playing == 1 || dozing) && !kindle_sleeping;
-	if (!audiobooks_powerkey || want == pk_held) return;
-	if (!want && !force && now_ms() - pk_tap_at < 2000) return;   /* (a tick gives it back) */
-	pk_held = want;
-	audiobooks_powerkey(want);
+	int want = (!host || host->doze) && pb_open && (playing == 1 || ab_sess.dozing);
+	player_session_pk_sync(&ab_sess, want, force);
 }
 static void powerkey_sync(void) { powerkey_sync_(0); }
 static void timer_slept(const char *why);   /* (below: the sleep timer ran out) */
@@ -319,11 +312,8 @@ static void save_place(int now) {
  * overlay card over it) is in front; turns fully off on the sleep screen regardless of the setting; fades back up on
  * pause, stop, leaving the player for the list/Apps/Home, opening the Light card, or closing the app. Checked each tick
  * (ab_tick_all) so every exit path restores brightness. */
-static int light_saved = -1;
 static void light_sync(void) {
-	if (dozing) return;   /* (the sleep screen: off, dz_enter) */
-	player_light_hold(as.dark && playing == 1 && top() != &ab_light_screen && top_base() == &audiobook_screen, &light_saved,
-			  "audiobooks");
+	player_session_light_sync(&ab_sess, as.dark && playing == 1 && top() != &ab_light_screen && top_base() == &audiobook_screen);
 }
 static void out_card(int lost);
 static void ab_go(int file, double ms);
@@ -357,7 +347,7 @@ static void play_book(const AbBook *b) {
 		else pl_send("add %s", pb.f[i].path);
 	}
 	pl_send("go %d %.0f", pb.file, pb.at);
-	playing = 1, paused_at = 0, kindle_sleeping = 0;
+	playing = 1, paused_at = 0, ab_sess.kindle_sleeping = 0;
 	logm("audiobooks: playing %s, %s at %.0f s", pb.title, pb.f[pb.file].name, pb.at / 1000);
 	player_now_playing(host ? host->dir : "audiobooks", pb.id, pb.title, pb.author, pb.cover);   /* (the last played: the control center, the headphones) */
 	save_place(1);
@@ -370,7 +360,7 @@ static void ab_pause(int on) {
 	if (!on && out_state == 0) { out_want = 1; out_card(0); return; }   /* (nothing to hear it with) */
 	if (on && playing == 1) {
 		pl_send("pause"), playing = 2, paused_at = now_ms();
-		if (fade_from > 0) fade_from = 0, pl_send("gain %.4f", vol_gain());
+		if (ab_timer.fading) ab_timer.fading = 0, pl_send("gain %.4f", vol_gain());
 		save_place(1);
 	} else if (!on && playing == 2) {
 		audio_claim(host ? host->dir : "audiobooks", AUDIO_ABOOK);
@@ -381,7 +371,7 @@ static void ab_pause(int on) {
 			place_at(&pb, e, &f, &at);
 			ab_go(f, at);
 		}
-		pl_send("resume"), playing = 1, paused_at = 0, kindle_sleeping = 0;
+		pl_send("resume"), playing = 1, paused_at = 0, ab_sess.kindle_sleeping = 0;
 	}
 	light_sync();
 	powerkey_sync();
@@ -396,7 +386,7 @@ static void ab_go(int file, double ms) {   /* to FILE at MS: playing on, or paus
 	if (ms < 0) ms = 0;
 	pb.file = file, pb.at = ms, pb.finished = 0;
 	if (sleep_eoc >= 0) sleep_eoc = pb.nch > 0 ? ch_now() : file;   /* (the end of the chapter it went to) */
-	if (dozing) dz_chapter = file;
+	if (ab_sess.dozing) dz_chapter = file;
 	if (playing) pl_send("go %d %.0f", file, ms);
 	save_place(1);
 }
@@ -452,11 +442,26 @@ static void dz_strip(void);
 static void ab_redraw(int full) {   /* (the player, or a list with its pill: Audiobooks', or the host's) */
 	Screen *t = top();
 	if (t == &ab_doze_screen) {   /* (the sleep screen: only the buttons and the line over them change) */
-		if (!redraw_pending() && !kindle_sleeping) dz_strip();
+		if (!redraw_pending() && !ab_sess.kindle_sleeping) dz_strip();
 		return;
 	}
 	if (t == &audiobook_screen || t == &audiobooks_screen || (host && t && !t->overlay && t != &ab_add_screen))
 		redraw(full ? RD_FULL : RD_FAST);
+}
+static void ab_handle_button(int c) {   /* (headphone buttons: Play toggles, Pause/Stop pause, Next/Previous skip) */
+	/* (ignore while sleeping: during the ~90 s before powerd suspends, CPU and Bluetooth are still up and a
+	 * stray Play press would otherwise start audio under the sleep screen) */
+	if (!cyberslate_awake()) { logm("audiobooks: headphone button %d: the Kindle sleeps: nothing", c); return; }
+	logm("audiobooks: headphone button %d", c);
+	if (c == 0) ab_toggle();
+	else if (c == 1 || c == 2) ab_pause(1);
+	else if (c == 3 || c == 4) ab_skip(c == 3 ? as.fwd * 1000.0 : -as.back * 1000.0);
+	ab_redraw(0);
+}
+int ab_media_button(int b) {
+	if (!ab_ticking()) return 0;
+	ab_handle_button(b);
+	return 1;
 }
 static long prog_shown = -1;
 static void pl_line(char *l) {
@@ -468,7 +473,7 @@ static void pl_line(char *l) {
 		if (sleep_eoc >= 0 && pb.nch > 0 && playing == 1 && sleep_eoc + 1 < pb.nch && pb.at >= pb.ch[sleep_eoc + 1].ms) {
 			int next_c = ch_at(pb.at);
 			logm("audiobooks: sleep timer: the end of the chapter");
-			sleep_eoc = -1, sleep_min = 0;
+			sleep_eoc = -1, ab_timer.mins = 0;
 			ab_pause(1);
 			ab_go(0, pb.ch[next_c].ms);
 			save_place(1);
@@ -486,8 +491,8 @@ static void pl_line(char *l) {
 		}
 		int changed = n != pb.file;
 		if (changed) pb.file = n, pb.at = 0;   /* (the next chapter; a `go` is announced too, at the place it went to) */
-		if (!host && dozing && n != dz_chapter && playing == 1) {   /* (Audiobooks' sleep screen: the chapter is over) */
-			sleep_eoc = -1, sleep_min = 0, sleep_at = 0;
+		if (!host && ab_sess.dozing && n != dz_chapter && playing == 1) {   /* (Audiobooks' sleep screen: the chapter is over) */
+			sleep_eoc = -1, player_timer_clear(&ab_timer);
 			ab_pause(1);
 			ab_go(n, 0);
 			dz_ended = 1;
@@ -498,7 +503,7 @@ static void pl_line(char *l) {
 		}
 		if (sleep_eoc >= 0 && n != sleep_eoc && playing == 1) {   /* (the sleep timer: this chapter is over) */
 			logm("audiobooks: sleep timer: the end of the chapter");
-			sleep_eoc = -1, sleep_min = 0;
+			sleep_eoc = -1, ab_timer.mins = 0;
 			ab_pause(1);
 			ab_go(n, 0);
 			save_place(1);
@@ -528,11 +533,11 @@ static void pl_line(char *l) {
 		powerkey_sync();
 		if (host) end_pending = 1;
 		ab_redraw(0);
-		if (!host && dozing) {
-			sleep_eoc = -1, sleep_min = 0, sleep_at = 0;
+		if (!host && ab_sess.dozing) {
+			sleep_eoc = -1, player_timer_clear(&ab_timer);
 			ab_sleep_kindle("the sleep screen: the end of the book");
 		} else if (sleep_eoc >= 0) {
-			sleep_eoc = -1, sleep_min = 0;
+			sleep_eoc = -1, ab_timer.mins = 0;
 			timer_slept("the sleep timer: the end of the chapter");
 		}
 		return;
@@ -564,16 +569,8 @@ static void pl_line(char *l) {
 		ab_redraw(0);
 		return;
 	}
-	if (!strncmp(l, "button ", 7)) {   /* (headphone buttons: Play toggles, Pause/Stop pause, Next/Previous skip) */
-		int c = atoi(l + 7);
-		/* (ignore while sleeping: during the ~90 s before powerd suspends, CPU and Bluetooth are still up and a
-		 * stray Play press would otherwise start audio under the sleep screen) */
-		if (!cyberslate_awake()) { logm("audiobooks: headphone button %d: the Kindle sleeps: nothing", c); return; }
-		logm("audiobooks: headphone button %d", c);
-		if (c == 0) ab_toggle();
-		else if (c == 1 || c == 2) ab_pause(1);
-		else if (c == 3 || c == 4) ab_skip(c == 3 ? as.fwd * 1000.0 : -as.back * 1000.0);
-		ab_redraw(0);
+	if (!strncmp(l, "button ", 7)) {   /* (legacy / fake-helper button line) */
+		ab_handle_button(atoi(l + 7));
 		return;
 	}
 	if (!strcmp(l, "ready")) logm("audiobooks: the player is ready");
@@ -596,34 +593,22 @@ static void timer_slept(const char *why) {
 	ab_sleep_kindle(why);
 }
 static void sleep_tick(void) {
-	if (!sleep_at || playing != 1) return;
-	double left = sleep_at - now_ms();
-	if (left <= 0) {
+	double scale = 1.0;
+	int r = player_timer_tick(&ab_timer, playing == 1, &scale);
+	if (r == 2) {
 		logm("audiobooks: sleep timer: paused");
-		sleep_at = 0, sleep_min = 0, fade_from = 0;
 		ab_pause(1);
 		pl_send("gain %.4f", vol_gain());   /* (the fade undone, for the next Play) */
 		ab_redraw(0);
 		timer_slept("the sleep timer");
-		return;
-	}
-	if (left < 10000) {   /* the last 10 s: quieter and quieter */
-		if (!fade_from) fade_from = now_ms();
-		pl_send("gain %.4f", vol_gain() * left / 10000.0);
+	} else if (r == 1) {
+		pl_send("gain %.4f", vol_gain() * scale);
 	}
 }
 /* (abook.h) called by awake_sleep before the Kindle sleeps: close the sleep screen and hand the power button back to
  * powerd */
 void ab_sleep_prep(void) {
-	if (!pb_open && !dozing && !pk_held) return;
-	kindle_sleeping = 1;
-	/* close the sleep screen before sleeping (dz_leave restores the frontlight) so waking returns to the player
-	 * instead of a dark sleep screen where every power-button press sleeps the Kindle again */
-	if (dozing) {
-		while (top() && top() != &ab_doze_screen && top()->overlay) pop();
-		if (top() == &ab_doze_screen) pop(), logm("audiobooks: the sleep screen closed first: the wake shows the player");
-	}
-	powerkey_sync_(1);   /* (given back first: the press that follows is powerd's) */
+	player_session_sleep_prep(&ab_sess, pb_open, 1);
 }
 void ab_sleep_kindle(const char *why) { awake_sleep("audiobooks", why); }   /* (abook.h) */
 void ab_tick_all(void) {
@@ -647,7 +632,7 @@ int ab_ticking(void) { return pl.rfd >= 0 || end_pending; }
  * transitions: sleep-timer fade-out, pending book-end callback, or an active popover. */
 int ab_tick_ms(void) {
 	if (end_pending || cpop_until > 0) return 250;
-	if (sleep_at && playing == 1 && sleep_at - now_ms() < 11000) return 250;
+	if (player_timer_fast(&ab_timer, playing == 1)) return 250;
 	return 0;
 }
 static void ab_tick(void) {
@@ -699,17 +684,17 @@ static void bottom_row(double ry) {   /* volume · speed · the sleep timer */
 /* sleep timer button: filled while active with minutes remaining; repainted in place by prog_repaint each minute */
 static double sleep_ry;
 static int sleep_shown = -1;
-static int sleep_mins(void) { return sleep_at > 0 ? (int)ceil((sleep_at - now_ms()) / 60000.0) : sleep_eoc >= 0 ? -2 : 0; }
+static int sleep_mins(void) { return ab_timer.at > 0 ? player_timer_mins_left(&ab_timer) : sleep_eoc >= 0 ? -2 : 0; }
 static void sleep_btn(double ry) {
 	sleep_ry = ry, sleep_shown = sleep_mins();
 	double tx = DW - MARGIN - SLEEP_W, ty = ry - SLEEP_W / 2;
-	int on = sleep_at > 0 || sleep_eoc >= 0;
+	int on = ab_timer.at > 0 || sleep_eoc >= 0;
 	round_rect(tx, ty, SLEEP_W, SLEEP_W, 16, on ? BLACK : WHITE);
 	round_frame(tx, ty, SLEEP_W, SLEEP_W, 16, 2.5, BLACK);
 	if (on) {
 		char m[16];
 		if (sleep_eoc >= 0) snprintf(m, sizeof(m), "end");
-		else snprintf(m, sizeof(m), "%d", (int)ceil((sleep_at - now_ms()) / 60000.0));
+		else snprintf(m, sizeof(m), "%d", player_timer_mins_left(&ab_timer));
 		icon_moon(tx + 24, ty + 26, 26, WHITE);
 		text_box(SEMI, 9, tx, ty + 34, SLEEP_W, 36, CENTRE, WHITE, m);
 	} else icon_moon(tx + SLEEP_W / 2, ty + SLEEP_W / 2, 40, BLACK);
@@ -1006,7 +991,7 @@ static void lib_leave(void) {   /* (the app closes: the sound stops, the place i
 /* ---- for a host (Podcasts) ---------------------------------------------------------------------------------------- */
 void ab_use(const AbHost *h) {
 	host = h;
-	kindle_sleeping = 0;
+	ab_sess.kindle_sleeping = 0;
 	load_conf();
 }
 void ab_play(const AbBook *b) { play_book(b); }
@@ -1053,35 +1038,19 @@ void ab_play_at(const AbBook *b, int file, double ms) {
 const AbBook *ab_now(void) { return pb_open ? &pb : NULL; }
 int ab_state(void) { return pb_open ? playing : 0; }
 void ab_toggle_play(void) { ab_toggle(); }
+void ab_toggle_play_tap(void) { ab_toggle_tap(); }
 double ab_saved_now(void) { return saved_book; }
-int ab_dozing(void) { return dozing; }
+int ab_dozing(void) { return ab_sess.dozing; }
 /* rossini's `powerkey` line: a tap powerd ignored because we hold it (not ours now: a press a moment after we gave it
  * back, which powerd had) */
 void ab_power_key(void) {
-	if (!pk_held) { logm("audiobooks: power button: not ours now"); return; }
-	pk_tap_at = now_ms();
-	if (dozing) {   /* on the sleep screen, power always exits back to the player whether playing or paused */
-		if (top() != &ab_doze_screen) return;
-		logm("audiobooks: power button: back to the player%s", playing == 1 ? "" : " (paused)");
-		pop();
-		redraw(RD_FLASH);   /* (the artwork's ghost gone) */
-		return;
-	}
-	if (playing != 1) {   /* paused on the player (during the 2 s grace window before returning the key): sleep the Kindle
-		for real, waking back to the player */
-		ab_sleep_kindle("the power button, paused");
-		return;
-	}
-	logm("audiobooks: power button: the sleep screen");
-	while (top() && top()->overlay) pop();   /* (a card) */
-	if (top() != &audiobook_screen) push(&audiobook_screen);   /* (so power brings the player back) */
-	push(&ab_doze_screen);
-	redraw(RD_FLASH);
+	player_session_power_key(&ab_sess, playing == 1, 1, "the power button, paused");
 }
 void ab_close(void) {
 	ab_stop();
 	free_pb();
-	sleep_at = 0, sleep_eoc = -1, sleep_min = 0, end_pending = 0;
+	player_timer_clear(&ab_timer);
+	sleep_eoc = -1, end_pending = 0;
 	powerkey_sync_(1);
 }
 Screen audiobooks_screen = {.name = "audiobooks", .enter = lib_enter, .draw = lib_draw, .event = lib_event, .tick = ab_tick,
@@ -1463,7 +1432,7 @@ static void bookmark_add(int ask) {   /* ASK: the player's + (a card: a note?), 
 	snprintf(note, sizeof(note), "Bookmarked at %s", l);
 	note_until = now_ms() + 3000;
 	logm("audiobooks: bookmark: file %d at %.0f s%s", pb.file, pb.at / 1000, lm_clip[0] ? ", its clip being made" : "");
-	if (dozing) player_doze_note(note);
+	if (ab_sess.dozing) player_doze_note(note);
 	else if (ask) player_mark_card(l, ab_state, ab_toggle_play, mark_undo, mark_note);
 }
 /* (apps.h) the power button's screenshot's Bookmark (screenshot.c): what the player has open, where it is now. DRY: only
@@ -1653,7 +1622,7 @@ static void dz_event(const Ev *e) {
 }
 static void dz_tick(void) {
 	ab_tick_all();
-	if (top() != &ab_doze_screen || kindle_sleeping) return;   /* (already going to sleep: don't repaint the footer lines) */
+	if (top() != &ab_doze_screen || ab_sess.kindle_sleeping) return;   /* (already going to sleep: don't repaint the footer lines) */
 	if (!redraw_pending() && dz_key() != dz_shown) {
 		dz_lines();
 		double s = dz_lines_y();
@@ -1661,17 +1630,14 @@ static void dz_tick(void) {
 	}
 }
 static void dz_enter(void) {
-	dozing = 1, dz_shown = -1, dz_ended = 0, dz_chapter = pb.file;
-	light_mode(LIGHT_OFF, "the sleep screen");
+	player_session_doze_enter(&ab_sess, "the sleep screen");
+	dz_shown = -1, dz_ended = 0, dz_chapter = pb.file;
 	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_DOZE_PLAYING") && pb_open) playing = 1;   /* (previews: as it plays) */
 	logm("audiobooks: the sleep screen: %s%s", pb_open ? pb.title : "nothing in the player",
 	     pb_open && !host && pb.nf > 1 ? ", to the end of the chapter" : "");
 }
 static void dz_leave(void) {
-	dozing = 0;
-	light_saved = -1;   /* (from off: up to 1 if it still plays with Dim while listening, else back to the level) */
-	if (as.dark && playing == 1) light_saved = 1, light_mode(LIGHT_DIM, "the sleep screen over");
-	else light_mode(LIGHT_NORMAL, "the sleep screen over");
+	player_session_doze_leave(&ab_sess, as.dark && playing == 1, "the sleep screen over");
 	gray_free(&dz_art), dz_art_for[0] = 0;
 	powerkey_sync();   /* (paused: the button is powerd's again) */
 	logm("audiobooks: the sleep screen: over");
@@ -1830,53 +1796,37 @@ Screen audiobook_contents_screen = {.name = "audiobook_contents", .enter = c_ent
 				    .tick = ab_tick};
 
 /* ---- the cards: sleep timer, light, no headphones, a book's actions ------------------------------------------------- */
-#define SL_W (DW - 2 * MARGIN)
-#define SL_H 470.0
-#define SL_X MARGIN
-#define SL_Y (P_ROW_Y - 60 - SL_H)
-enum { HOT_SL0 = 1, HOT_SLCARD = 20 };
 static const int SL_MIN[] = {0, 15, 30, 45, 60, -1};
 static const char *SL_LABEL[] = {"Off", "15 min", "30 min", "45 min", "1 hour", "End of chapter"};
 /* the first choice disables the countdown timer: playback runs to the end of the episode/book and stops without
  * auto-advancing; the Kindle then sleeps immediately if on the sleep screen, or after the normal idle timeout (awake.c) */
 static const char *sl_label(int i) { return i ? SL_LABEL[i] : host ? "End of episode" : "End of book"; }
-static Rect sl_area(void) { return drect(SL_X - 8, SL_Y - 8, SL_W + 16, SL_H + 16); }
-static void sl_draw(void) {
-	card_frame(SL_X, SL_Y, SL_W, SL_H);
-	hot_plain(HOT_SLCARD, SL_X, SL_Y, SL_W, SL_H);
-	icon_moon(SL_X + 50, SL_Y + 50, 46, BLACK);
-	text_box(SEMI, 14, SL_X + 90, SL_Y + 20, SL_W - 120, 60, LEFT, BLACK, "Sleep timer");
-	char s[96];
-	if (sleep_eoc >= 0) snprintf(s, sizeof(s), "Stops at the end of this chapter");
-	else if (sleep_at > 0) snprintf(s, sizeof(s), "Stops in %d min", (int)ceil((sleep_at - now_ms()) / 60000.0));
-	else snprintf(s, sizeof(s), "Pauses the %s, then the Kindle sleeps", host ? "episode" : "book");
-	text_box(SANS, 10, SL_X + 30, SL_Y + 86, SL_W - 60, 44, LEFT, DARK, s);
-	double bw = (SL_W - 60 - 16) / 2, bh = 76;
-	for (int i = 0; i < 6; i++) {
-		double x = SL_X + 30 + (i % 2) * (bw + 16), y = SL_Y + 146 + (i / 2) * (bh + 16);
-		int sel = SL_MIN[i] == sleep_min;
-		button(HOT_SL0 + i, x, y, bw, bh, sl_label(i), sel);
-	}
+static void sl_moon(double cx, double cy) { icon_moon(cx, cy, 46, BLACK); }
+static void sl_sub(char *s, size_t n) {
+	if (sleep_eoc >= 0) snprintf(s, n, "Stops at the end of this chapter");
+	else if (ab_timer.at > 0) snprintf(s, n, "Stops in %d min", player_timer_mins_left(&ab_timer));
+	else snprintf(s, n, "Pauses the %s, then the Kindle sleeps", host ? "episode" : "book");
 }
-static void sl_event(const Ev *e) {
-	if (e->type != EV_TAP) return;
-	if (e->hot >= HOT_SL0 && e->hot < HOT_SL0 + 6) {
-		int m = SL_MIN[e->hot - HOT_SL0];
-		sleep_min = m, fade_from = 0;
-		sleep_at = m > 0 ? now_ms() + m * 60000.0 : 0;
-		sleep_eoc = m < 0 && pb_open ? (pb.nch > 0 ? ch_now() : pb.file) : -1;
-		pl_send("gain %.4f", vol_gain());
-		logm("audiobooks: sleep timer %s", sl_label(e->hot - HOT_SL0));
-		pop();
-		return;
-	}
-	if (e->hot == HOT_SLCARD) return;
-	pop();
+static void sl_pick(int i, int m) {
+	player_timer_set(&ab_timer, m);
+	sleep_eoc = m < 0 && pb_open ? (pb.nch > 0 ? ch_now() : pb.file) : -1;
+	pl_send("gain %.4f", vol_gain());
+	logm("audiobooks: sleep timer %s", sl_label(i));
 }
+static PlayerSleepCard sl_card(void) {
+	return (PlayerSleepCard){.bottom_ref = P_ROW_Y - 60, .h = 470.0, .grid_y = 146.0, .wrap_sub = 0,
+				 .moon_icon = sl_moon, .choices = SL_MIN, .nchoices = 6, .current = ab_timer.mins,
+				 .label = sl_label, .subtitle = sl_sub, .on_pick = sl_pick};
+}
+static Rect sl_area(void) { PlayerSleepCard c = sl_card(); return player_sleep_card_area(&c); }
+static void sl_draw(void) { PlayerSleepCard c = sl_card(); player_sleep_card_draw(&c); }
+static void sl_event(const Ev *e) { PlayerSleepCard c = sl_card(); player_sleep_card_event(&c, e); }
 Screen ab_sleep_screen = {.name = "audiobook_sleep", .draw = sl_draw, .event = sl_event, .overlay = 1, .area = sl_area,
 				 .tick = ab_tick, .blur = 1};
 
 /* Effects (a host's: Podcasts): Smart Speed and Voice Boost, each a row with a switch (cyberslate-play's audio_fx.c) */
+#define SL_W (DW - 2 * MARGIN)
+#define SL_X MARGIN
 #define FX_H 420.0
 #define FX_Y (P_ROW_Y - 60 - FX_H)
 enum { HOT_FX_SMART = 1, HOT_FX_BOOST, HOT_FXCARD };
@@ -2316,7 +2266,7 @@ static void tr_event(const Ev *e) {
 	}
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK || e->hot == HOT_MINI) { pop(); return; }
-	if (e->hot == HOT_MINI_PLAY) { ab_toggle_play(); redraw(RD_FAST); return; }
+	if (e->hot == HOT_MINI_PLAY) { ab_toggle_play_tap(); redraw(RD_FAST); return; }
 	if (e->hot != HOT_TR_TEXT) return;
 	int k = tr_hit(e->x, e->y);
 	if (k < 0) return;
@@ -2347,7 +2297,7 @@ const char *audiobooks_open_at_s(const char *id, double s) {   /* (abook.h) */
 Screen ab_fx_screen = {.name = "audiobook_effects", .draw = fx_draw, .event = fx_event, .overlay = 1, .area = fx_area,
 		       .tick = ab_tick, .blur = 1};
 
-static const LightCard LP = {.y = HEADER_H - 6, .off_while = &as.dark, .changed = save_conf, .saved = &light_saved};
+static const LightCard LP = {.y = HEADER_H - 6, .off_while = &as.dark, .changed = save_conf, .saved = &ab_sess.light_saved};
 static Rect lp_area(void) { return light_card_area(&LP); }
 static void lp_draw(void) { light_card_draw(&LP); }
 static void lp_event(const Ev *e) {

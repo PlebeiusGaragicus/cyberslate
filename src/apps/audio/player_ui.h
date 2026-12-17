@@ -157,4 +157,59 @@ double player_dim_button(int on, int hot_id);
 double player_auto_button(int hot_id, double right);
 void player_auto_tap(void);
 void player_header_title(const char *t, double right);
+
+/* ---- Shared player session lifecycle (Audiobooks/Podcasts, Pink Noise, Read Along Listen) ---------------------------
+ * Owns power-button interception (with 2 s post-tap grace window), playback frontlight dimming, sleep-screen
+ * entry/exit, and pre-sleep cleanup (popping the sleep screen so wake returns to the player). */
+typedef struct {
+	const char *who;                   /* log prefix ("audiobooks", "pinknoise", "listen") */
+	const char *player_name;           /* wake target label ("the player", "the mix") */
+	Screen *player_screen;             /* base player screen */
+	Screen *doze_screen;               /* sleep screen */
+	int push_player;                   /* 1: push player_screen before doze_screen if not on top */
+	void (*const *powerkey)(int on);   /* pointer to global hook (e.g. &audiobooks_powerkey) */
+	int dozing;
+	int pk_held;
+	int kindle_sleeping;
+	double pk_tap_at;
+	int light_saved;                   /* -1 when not dimmed; init with PLAYER_SESSION_INIT */
+} PlayerSession;
+#define PLAYER_SESSION_INIT(w, pn, ps, ds, pp, pk) {w, pn, ps, ds, pp, pk, 0, 0, 0, 0.0, -1}
+void player_session_pk_sync(PlayerSession *s, int want, int force);
+void player_session_light_sync(PlayerSession *s, int dim_want);
+void player_session_doze_enter(PlayerSession *s, const char *light_who);
+void player_session_doze_leave(PlayerSession *s, int dim_back, const char *light_who);
+void player_session_sleep_prep(PlayerSession *s, int active, int log_close);
+void player_session_power_key(PlayerSession *s, int playing, int can_doze, const char *pause_why);
+
+/* ---- Shared countdown sleep timer and chooser card (Audiobooks/Podcasts, Pink Noise) -------------------------------- */
+typedef struct {
+	double at;       /* deadline (now_ms), 0 = off */
+	int mins;        /* selected choice in minutes (0 = off, <0 = player-specific e.g. end of chapter) */
+	int fading;      /* 1 while fading down before expiration */
+	double fade_ms;  /* fade duration in ms (10000 Audiobooks, 30000 Pink Noise) */
+} PlayerTimer;
+void player_timer_set(PlayerTimer *t, int mins);
+void player_timer_clear(PlayerTimer *t);
+int player_timer_mins_left(const PlayerTimer *t);
+int player_timer_fast(const PlayerTimer *t, int playing);
+/* Advance countdown while PLAYING: returns 0 (idle/waiting), 1 (fading: *GAIN_SCALE in 0..1), 2 (expired & cleared). */
+int player_timer_tick(PlayerTimer *t, int playing, double *gain_scale);
+
+typedef struct {
+	double bottom_ref;                        /* y reference above bottom row (card top is bottom_ref - h) */
+	double h;                                 /* card height (470 Audiobooks, 540 Pink Noise) */
+	double grid_y;                            /* y offset of choice grid from card top (146 or 160) */
+	int wrap_sub;                             /* 0 single-line text_box (+86), 1 two-line text_wrap (+84) */
+	void (*moon_icon)(double cx, double cy);  /* header crescent glyph */
+	const int *choices;                       /* choice values in minutes */
+	int nchoices;
+	int current;                              /* currently selected choice value */
+	const char *(*label)(int idx);
+	void (*subtitle)(char *buf, size_t n);
+	void (*on_pick)(int idx, int mins);       /* called right after pop() on choice tap */
+} PlayerSleepCard;
+Rect player_sleep_card_area(const PlayerSleepCard *c);
+void player_sleep_card_draw(const PlayerSleepCard *c);
+void player_sleep_card_event(const PlayerSleepCard *c, const Ev *e);
 #endif

@@ -599,3 +599,132 @@ double podcasts_settings(double y) { return skip_settings(y, "podcasts"); }
 int podcasts_settings_tap(const Ev *e) { return skip_settings_tap(e, "podcasts"); }
 double audiobooks_settings(double y) { return skip_settings(y, "audiobooks"); }
 int audiobooks_settings_tap(const Ev *e) { return skip_settings_tap(e, "audiobooks"); }
+
+/* ---- Shared player session lifecycle (player_ui.h) ------------------------------------------------------------------ */
+void player_session_pk_sync(PlayerSession *s, int want, int force) {
+	if (!s || !s->powerkey || !*s->powerkey) return;
+	int w = want && !s->kindle_sleeping;
+	if (w == s->pk_held) return;
+	if (!w && !force && now_ms() - s->pk_tap_at < 2000) return;   /* (keep key 2 s after our tap; a tick returns it) */
+	s->pk_held = w;
+	(*s->powerkey)(w);
+}
+void player_session_light_sync(PlayerSession *s, int dim_want) {
+	if (!s || s->dozing) return;   /* (the sleep screen owns the light while up) */
+	player_light_hold(dim_want, &s->light_saved, s->who);
+}
+void player_session_doze_enter(PlayerSession *s, const char *light_who) {
+	if (!s) return;
+	s->dozing = 1;
+	light_mode(LIGHT_OFF, light_who);
+}
+void player_session_doze_leave(PlayerSession *s, int dim_back, const char *light_who) {
+	if (!s) return;
+	s->dozing = 0;
+	s->light_saved = -1;
+	if (dim_back) s->light_saved = 1, light_mode(LIGHT_DIM, light_who);
+	else light_mode(LIGHT_NORMAL, light_who);
+}
+void player_session_sleep_prep(PlayerSession *s, int active, int log_close) {
+	if (!s || (!active && !s->dozing && !s->pk_held)) return;
+	s->kindle_sleeping = 1;
+	if (s->dozing) {
+		while (top() && top() != s->doze_screen && top()->overlay) pop();
+		if (top() == s->doze_screen) {
+			pop();
+			if (log_close) logm("%s: the sleep screen closed first: the wake shows the player", s->who);
+		}
+	}
+	player_session_pk_sync(s, 0, 1);
+}
+void player_session_power_key(PlayerSession *s, int playing, int can_doze, const char *pause_why) {
+	if (!s) return;
+	if (!s->pk_held) { logm("%s: power button: not ours now", s->who); return; }
+	s->pk_tap_at = now_ms();
+	if (s->dozing) {   /* on the sleep screen, power always exits back to the player whether playing or paused */
+		if (top() != s->doze_screen) return;
+		logm("%s: power button: back to %s%s", s->who, s->player_name, playing ? "" : " (paused)");
+		pop();
+		redraw(RD_FLASH);
+		return;
+	}
+	if (!playing || !can_doze) {
+		awake_sleep(s->who, pause_why);
+		return;
+	}
+	logm("%s: power button: the sleep screen", s->who);
+	while (top() && top()->overlay) pop();
+	if (s->push_player) {
+		if (top() != s->player_screen) push(s->player_screen);
+	} else if (top() != s->player_screen) return;
+	push(s->doze_screen);
+	redraw(RD_FLASH);
+}
+
+/* ---- Shared countdown sleep timer and chooser card (player_ui.h) ---------------------------------------------------- */
+void player_timer_set(PlayerTimer *t, int mins) {
+	if (!t) return;
+	t->mins = mins;
+	t->fading = 0;
+	t->at = mins > 0 ? now_ms() + mins * 60000.0 : 0;
+}
+void player_timer_clear(PlayerTimer *t) {
+	if (!t) return;
+	t->at = 0, t->mins = 0, t->fading = 0;
+}
+int player_timer_mins_left(const PlayerTimer *t) {
+	if (!t || t->at <= 0) return 0;
+	int m = (int)ceil((t->at - now_ms()) / 60000.0);
+	return m < 1 ? 1 : m;
+}
+int player_timer_fast(const PlayerTimer *t, int playing) {
+	return t && t->at > 0 && playing && t->at - now_ms() < t->fade_ms + 1000.0;
+}
+int player_timer_tick(PlayerTimer *t, int playing, double *gain_scale) {
+	if (!t || t->at <= 0 || !playing) return 0;
+	double left = t->at - now_ms();
+	if (left <= 0) {
+		player_timer_clear(t);
+		if (gain_scale) *gain_scale = 0.0;
+		return 2;
+	}
+	if (t->fade_ms > 0 && left < t->fade_ms) {
+		t->fading = 1;
+		if (gain_scale) *gain_scale = left / t->fade_ms;
+		return 1;
+	}
+	return 0;
+}
+
+enum { HOT_PSC0 = 1, HOT_PSCCARD = 20 };
+Rect player_sleep_card_area(const PlayerSleepCard *c) {
+	double x = MARGIN, w = DW - 2 * MARGIN, y = c->bottom_ref - c->h;
+	return drect(x - 8, y - 8, w + 16, c->h + 16);
+}
+void player_sleep_card_draw(const PlayerSleepCard *c) {
+	double x = MARGIN, w = DW - 2 * MARGIN, y = c->bottom_ref - c->h;
+	card_frame(x, y, w, c->h);
+	hot_plain(HOT_PSCCARD, x, y, w, c->h);
+	if (c->moon_icon) c->moon_icon(x + 50, y + 50);
+	text_box(SEMI, 14, x + 90, y + 20, w - 120, 60, LEFT, BLACK, "Sleep timer");
+	char s[128] = "";
+	if (c->subtitle) c->subtitle(s, sizeof(s));
+	if (c->wrap_sub) text_wrap(SANS, 10, x + 30, y + 84, w - 60, 2, 0, LEFT, DARK, s);
+	else text_box(SANS, 10, x + 30, y + 86, w - 60, 44, LEFT, DARK, s);
+	double bw = (w - 60 - 16) / 2, bh = 76;
+	for (int i = 0; i < c->nchoices; i++) {
+		double bx = x + 30 + (i % 2) * (bw + 16), by = y + c->grid_y + (i / 2) * (bh + 16);
+		button(HOT_PSC0 + i, bx, by, bw, bh, c->label ? c->label(i) : "", c->choices[i] == c->current);
+	}
+}
+void player_sleep_card_event(const PlayerSleepCard *c, const Ev *e) {
+	if (e->type != EV_TAP) return;
+	if (e->hot >= HOT_PSC0 && e->hot < HOT_PSC0 + c->nchoices) {
+		int i = e->hot - HOT_PSC0;
+		pop();
+		if (c->on_pick) c->on_pick(i, c->choices[i]);
+		return;
+	}
+	if (e->hot == HOT_PSCCARD) return;
+	pop();
+}
