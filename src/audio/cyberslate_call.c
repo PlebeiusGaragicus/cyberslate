@@ -615,6 +615,8 @@ static void cut_in(void)   /* (under mu) what it is saying or about to say stops
 	barge_held = 0;
 	barge_auto = 0;
 	barge_auto_frames = 0;
+	barge_hangup = 0;
+	hangup = 0;
 	vad_win = 0;
 	preview_active = 0;
 	pip_only_tx = 0;
@@ -2041,8 +2043,13 @@ static void claude_turn(unsigned my_turn)
 	stale = my_turn != turn;
 	int was_reset = my_reset != reset_gen;
 	answer_done = !(ntc && !stale);   /* (tools to run: Claude is asked again, and the answer goes on) */
-	if (end_asked && !stale && !err[0])
-		hangup = 1;   /* (the main loop ends the call once all of it is said; a word from you first: not) */
+	if (end_asked && !stale && !err[0]) {
+		if (barge_held)
+			barge_hangup = 1;
+		else
+			hangup = 1;   /* (the main loop ends the call once all of it is said; a word from you first: not) */
+		say("note end_call requested");
+	}
 	pthread_mutex_unlock(&mu);
 	if (err[0] && !stale)
 		say("err %s", err);
@@ -2639,17 +2646,21 @@ int main(int argc, char **argv)
 		struct pollfd p = {0, POLLIN, 0};
 		if (poll(&p, 1, announced ? 100 : 0) > 0) {
 			ssize_t r = read(0, in + nin, sizeof in - 1 - nin);
-			if (r <= 0)
+			if (r < 0 && (errno == EINTR || errno == EAGAIN))
+				continue;
+			if (r <= 0) {
+				say("note exit: stdin %s", r == 0 ? "eof" : strerror(errno));
 				quitting = 1;
-			else {
+			} else {
 				nin += (size_t)r;
 				in[nin] = 0;
 				char *l = in, *nl;
 				while ((nl = strchr(l, '\n'))) {
 					*nl = 0;
-					if (!strcmp(l, "end"))
+					if (!strcmp(l, "end")) {
+						say("note exit: end");
 						quitting = 1;
-					else if (!strncmp(l, "result ", 7)) {   /* `result ID TEXT`: a tool's answer */
+					} else if (!strncmp(l, "result ", 7)) {   /* `result ID TEXT`: a tool's answer */
 						char *sp = strchr(l + 7, ' ');
 						pthread_mutex_lock(&mu);
 						for (int i = 0; sp && i < ntc; i++)
@@ -2727,6 +2738,7 @@ int main(int argc, char **argv)
 						if (dictating) {
 							;
 						} else if (ptt) {
+							hangup = 0, barge_hangup = 0;
 							int had = held_len > 0 || hq_head != NULL || hold_pending > 0;
 							if (state == HEARING) {
 								int got = phrase_hold(0);
@@ -2916,7 +2928,9 @@ int main(int argc, char **argv)
 			pip_only_tx = 0;
 			set_state(LISTENING);
 		}
-		if (hangup && state == LISTENING && answer_done && !dictating) {   /* (end_call: its last sentence has been said) */
+		if (hangup && state == LISTENING && answer_done && !dictating &&
+		    !send_req && !hq_head && !hold_pending && !held_len && !utt_ready && !first_msg) {   /* (end_call: its last sentence has been said) */
+			say("note end_call: hanging up");
 			say("hangup");
 			quitting = 1;
 		}
