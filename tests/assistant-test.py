@@ -370,6 +370,7 @@ for ln in sys.stdin:
     elif ln == "talk":
         say("state hearing")
     elif ln == "pause":
+        say("unheard")
         say("state listening")
     elif ln == "reset" or ln.startswith("reset "):
         say("state listening")
@@ -635,8 +636,16 @@ try:
     bl_cont_off = open(butler_log).read()
     check("Assistant VoiceDock: Power button in Continuous stops capture (`continuous 0`) without opening Shortcuts",
           s.logged("power button: active capture stopped") and not s.logged("power button: the menu") and "IN continuous 0" in bl_cont_off)
-    # Back to Home
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "assistant-no-words-bubble.png"))
+    # Ephemeral `(no words heard)` bubble must NOT enable Send and must NOT persist into held.json on Back!
+    s.tap(650, 950, 0.5)
+    check("Placeholder `(no words heard)` bubble keeps Send disabled", open(butler_log).read().count("IN send") == sends_before_c)
+    # Back to Home -> empty chat with only `(no words heard)` must leave ZERO held.json / status.txt behind
     s.tap(44, 37, 1.2)
+    check("Leaving empty chat after `(no words heard)` persists no held.json or status.txt",
+          not os.path.exists(os.path.join(s.home, "assistant", "held.json"))
+          and not os.path.exists(os.path.join(s.home, "assistant", "status.txt")))
 
     # 3C: Files › does NOT start a ghost voice call, and its Sessions tab opens the archived conversation read-only!
     calls_before = open(butler_log).read().count("CALL ")

@@ -1139,7 +1139,7 @@ static int rewrite_chat_audio(const char *path, const char *base, const char *te
 	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
 	FILE *f = fopen(tmp, "wb");
 	if (!f) { free(ls), free(all); return 0; }
-	int changed = 0;
+	int changed = 0, kept = 0;
 	static jtok t[64];
 	for (int i = 0; i < n; i++) {
 		int nt = json_parse(ls[i], strlen(ls[i]), t, 64);
@@ -1148,23 +1148,37 @@ static int rewrite_chat_audio(const char *path, const char *base, const char *te
 		char ab[96] = "";
 		if (p >= 0 && json_int(ls[i], t, p) && a >= 0 && t[a].type == J_STR &&
 		    json_str(ls[i], t, a, ab, sizeof(ab)) && !strcmp(ab, base)) {
-			const char *use = (text && text[0]) ? text : "(no words heard)";
-			char *o = NULL;
-			size_t ol = 0, oc = 0;
-			const char *h = "{\"role\":\"user\",\"content\":";
-			json_put(&o, &ol, &oc, h, strlen(h));
-			json_quote(&o, &ol, &oc, use, strlen(use));
-			if (text && text[0]) json_put(&o, &ol, &oc, ",\"unsent\":1}\n", 13);
-			else json_put(&o, &ol, &oc, "}\n", 2);
-			if (o) fwrite(o, 1, ol, f), free(o);
+			if (text && text[0]) {
+				char *o = NULL;
+				size_t ol = 0, oc = 0;
+				const char *h = "{\"role\":\"user\",\"content\":";
+				json_put(&o, &ol, &oc, h, strlen(h));
+				json_quote(&o, &ol, &oc, text, strlen(text));
+				json_put(&o, &ol, &oc, ",\"unsent\":1}\n", 13);
+				if (o) fwrite(o, 1, ol, f), free(o), kept++;
+			}
 			changed = 1;
 		} else {
 			fputs(ls[i], f), fputc('\n', f);
+			kept++;
 		}
 	}
 	int ok = fclose(f) == 0;
 	free(ls), free(all);
-	if (ok && changed && rename(tmp, path) == 0) return 1;
+	if (ok && changed) {
+		if (!kept) {
+			unlink(tmp);
+			unlink(path);
+			size_t pl = strlen(path);
+			if (pl > 6 && !strcmp(path + pl - 6, ".jsonl")) {
+				char vp[720];
+				snprintf(vp, sizeof(vp), "%.*s.voice", (int)(pl - 6), path);
+				unlink(vp);
+			}
+			return 1;
+		}
+		if (rename(tmp, path) == 0) return 1;
+	}
 	unlink(tmp);
 	return 0;
 }

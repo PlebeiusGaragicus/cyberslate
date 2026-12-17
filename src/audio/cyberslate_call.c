@@ -2787,8 +2787,9 @@ int main(int argc, char **argv)
 	pthread_join(tts, NULL);
 	pthread_join(tx, NULL);
 	pthread_join(rx, NULL);
-	/* Flush any in-progress offline/held recording to durable save_dir BEFORE exit so closing never drops audio */
-	if (save_dir[0] && ptt && !bg_listen && ptt_pcm && ptt_n > 16000 / 2) {
+	/* Flush any in-progress offline/held recording to durable save_dir BEFORE exit ONLY when real speech was detected
+	 * (sure >= FRAMES_PTT), so opening a Continuous chat silently and leaving never saves a ghost audio bubble. */
+	if (save_dir[0] && ptt && state == HEARING && !bg_listen && ptt_pcm && ptt_n > PRE + 16000 / 5 && sure >= FRAMES_PTT) {
 		mkdir(save_dir, 0755);
 		time_t now = time(NULL);
 		struct tm tm;

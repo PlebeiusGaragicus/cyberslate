@@ -82,9 +82,18 @@ GPAD = 12.0
 SEND_W = 148.0
 
 
+def _is_placeholder(t: dict[str, Any]) -> bool:
+    """Ephemeral `(no words heard)` speech bubble shown in-session until real speech replaces it (never persisted)."""
+    return bool(t.get("placeholder")) or (
+        t.get("role") == "user"
+        and not t.get("audio")
+        and str(t.get("text") or "").strip() == "(no words heard)"
+    )
+
+
 def _short_topic(turns: list[dict[str, Any]], visuals: list[dict[str, Any]]) -> str:
     for t in turns:
-        if t.get("role") == "user" and t.get("text"):
+        if t.get("role") == "user" and t.get("text") and not _is_placeholder(t):
             s = " ".join(str(t["text"]).split())
             return s[:32] + ("…" if len(s) > 32 else "")
     if any(t.get("role") == "user" and t.get("audio") for t in turns):
@@ -464,7 +473,7 @@ class SessionScreen(Screen):
         try:
             d = json.loads(open(p, "r", encoding="utf-8").read())
             if isinstance(d, dict):
-                self.turns = [t for t in d.get("turns", []) if isinstance(t, dict)]
+                self.turns = [t for t in d.get("turns", []) if isinstance(t, dict) and not _is_placeholder(t)]
                 lh = d.get("llm_hist")
                 if isinstance(lh, list):
                     self.llm_hist = [m for m in lh if isinstance(m, dict) and m.get("role") in ("user", "assistant", "tool")]
@@ -487,18 +496,24 @@ class SessionScreen(Screen):
             pass
 
     def _save_held(self) -> None:
-        if not self.turns and not self.visuals:
+        real_turns = [t for t in self.turns if not _is_placeholder(t)]
+        if not real_turns and not self.visuals:
+            for p in (self._held_path(), self._status_path()):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
             return
         now = time.time()
         if not self.started_at:
             self.started_at = now
-        topic = _short_topic(self.turns, self.visuals)
+        topic = _short_topic(real_turns, self.visuals)
         data: dict[str, Any] = {
             "topic": topic,
             "started": self.started_at,
             "updated": now,
             "continuous": self.dock.continuous,
-            "turns": self.turns,
+            "turns": real_turns,
             "llm_hist": self.llm_hist[-80:],
             "visuals": self.visuals[-48:],
             "active_vis": self.active_vis,
@@ -511,7 +526,7 @@ class SessionScreen(Screen):
         os.replace(tmp, self._held_path())
         pend_props = self._pending_proposals()
         st = _status_line(
-            self.turns,
+            real_turns,
             self.visuals,
             now,
             prop_pending=bool(pend_props),
@@ -524,7 +539,7 @@ class SessionScreen(Screen):
 
     def _archive_held(self) -> str | None:
         """Permanently archive the current or on-disk held session before clearing it."""
-        turns = self.turns
+        turns = [t for t in self.turns if not _is_placeholder(t)]
         visuals = self.visuals
         started = self.started_at or None
         source = self.source
@@ -1065,6 +1080,10 @@ class SessionScreen(Screen):
         if self.note and self.note.startswith("Nothing heard"):
             self.note = ""
 
+    def _clear_placeholder(self) -> None:
+        while self.turns and _is_placeholder(self.turns[-1]):
+            self.turns.pop()
+
     def _on_call(self, what: str, v: Any) -> None:
         if what == "state":
             self.call_state = str(v)
@@ -1101,6 +1120,7 @@ class SessionScreen(Screen):
                 pass
         elif what == "partial":
             self._clear_soft_note()
+            self._clear_placeholder()
             s = str(v)
             if "\t" in s:
                 lk, tl = kit.split_live_partial(s)
@@ -1119,6 +1139,7 @@ class SessionScreen(Screen):
             except ValueError:
                 secs = 1
             if fname and not any(t.get("audio") == fname for t in self.turns):
+                self._clear_placeholder()
                 if not self.started_at:
                     self.started_at = time.time()
                 self.turns.append({"role": "user", "audio": fname, "secs": secs, "text": "", "pending": True})
@@ -1140,8 +1161,11 @@ class SessionScreen(Screen):
                         t.pop("audio", None)
                         t.pop("secs", None)
                         if said:
+                            t.pop("placeholder", None)
                             self.draft_open = True
                             self._resolved_wav_text = said
+                        else:
+                            t["placeholder"] = True
                         break
                 self.follow = True
                 self._save_held()
@@ -1157,6 +1181,7 @@ class SessionScreen(Screen):
         elif what in ("heard+", "heard"):
             s = str(v)
             self._clear_soft_note()
+            self._clear_placeholder()
             if self.pieces_out > 0:
                 self.pieces_out -= 1
             self.live_partial = ""
@@ -1177,6 +1202,7 @@ class SessionScreen(Screen):
         elif what in ("you", "typed"):
             s = str(v)
             self._clear_soft_note()
+            self._clear_placeholder()
             self.live_partial = ""
             self.draft_open = False
             if not self.started_at:
@@ -1262,6 +1288,9 @@ class SessionScreen(Screen):
             self.live_partial = ""
             if not self.draft_open and self.pieces_out <= 0:
                 self.send_pending = False
+                self._clear_placeholder()
+                self.turns.append({"role": "user", "text": "(no words heard)", "placeholder": True})
+                self.follow = True
         elif what == "err":
             self.note = str(v)
             self.send_pending = False
@@ -1829,7 +1858,10 @@ class SessionScreen(Screen):
                         bx = x + w - bw
                         d.bubble(bx, ly, bw, h - 16 - TAIL_H, 20)
                         lh_u = self.a.line_h(SANS, LINE_PT)
-                        kit.draw_live_text(d, self.a, SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw - 2 * BUB_PX, lh_u, txt, btail)
+                        if r.get("placeholder"):
+                            d.text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw - 2 * BUB_PX + 2, 0, 0, LEFT, GRAY, txt)
+                        else:
+                            kit.draw_live_text(d, self.a, SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw - 2 * BUB_PX, lh_u, txt, btail)
                     elif role == "unsent_action":
                         sw, sh = 188.0, 46.0
                         sx = x + w - sw
@@ -2381,30 +2413,42 @@ class AssistantApp(kit.App):
                 d = json.loads(open(hp, "r", encoding="utf-8").read())
                 if isinstance(d, dict):
                     turns = d.get("turns") or []
+                    new_turns = []
                     hit = False
                     for t in turns:
                         if isinstance(t, dict) and t.get("pending") and os.path.basename(str(t.get("audio") or "")) == fname:
-                            t["text"] = clean or "(no words heard)"
-                            t.pop("pending", None)
-                            t.pop("audio", None)
-                            t.pop("secs", None)
-                            if clean:
-                                t["unsent"] = True
                             hit = True
+                            if clean:
+                                t["text"] = clean
+                                t["unsent"] = True
+                                t.pop("pending", None)
+                                t.pop("audio", None)
+                                t.pop("secs", None)
+                                new_turns.append(t)
+                        elif isinstance(t, dict) and not _is_placeholder(t):
+                            new_turns.append(t)
                     if hit:
-                        now = time.time()
                         vis = d.get("visuals") if isinstance(d.get("visuals"), list) else []
-                        d["topic"] = _short_topic(turns, vis)
-                        d["updated"] = now
-                        tmp = hp + ".tmp"
-                        with open(tmp, "w", encoding="utf-8") as f:
-                            json.dump(d, f)
-                        os.replace(tmp, hp)
-                        st = _status_line(turns, vis, now)
                         sp = os.path.join(self.data, "status.txt")
-                        with open(sp + ".tmp", "w", encoding="utf-8") as f:
-                            f.write(st)
-                        os.replace(sp + ".tmp", sp)
+                        if not new_turns and not vis:
+                            for p in (hp, sp):
+                                try:
+                                    os.unlink(p)
+                                except OSError:
+                                    pass
+                        else:
+                            now = time.time()
+                            d["turns"] = new_turns
+                            d["topic"] = _short_topic(new_turns, vis)
+                            d["updated"] = now
+                            tmp = hp + ".tmp"
+                            with open(tmp, "w", encoding="utf-8") as f:
+                                json.dump(d, f)
+                            os.replace(tmp, hp)
+                            st = _status_line(new_turns, vis, now)
+                            with open(sp + ".tmp", "w", encoding="utf-8") as f:
+                                f.write(st)
+                            os.replace(sp + ".tmp", sp)
             except (OSError, ValueError):
                 pass
         sessions.resolve_session_audio(self.data, fname, clean)
@@ -2420,7 +2464,10 @@ class AssistantApp(kit.App):
                         t.pop("audio", None)
                         t.pop("secs", None)
                         if clean:
+                            t.pop("placeholder", None)
                             t["unsent"] = True
+                        else:
+                            t["placeholder"] = True
                         changed = True
                 if changed:
                     scr._save_held()

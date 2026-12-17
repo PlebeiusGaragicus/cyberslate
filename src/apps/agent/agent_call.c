@@ -123,6 +123,7 @@ static void said_save(void) {
 	if (!l || !w || !own) { free(l), free(w), free(own); return; }
 	int m = 0;
 	for (int i = 0; i < nlines; i++) {
+		if (who[i] == 6) continue;   /* ephemeral `(no words heard)` placeholder: never persisted to .jsonl */
 		char *s = lines[i];
 		int ag = who[i] == 4 ? 4 : who[i] == 5 ? 5 : who[i] ? 1 : 0, alloc = 0;
 		if (who[i] == 2) { char b[400]; card_text(lines[i], b, sizeof(b)); s = strdup(b), alloc = 1; }
@@ -166,6 +167,11 @@ static void said_clear(void) {
 	nlines = 0, chat[0] = 0, last_pin_view[0] = 0, live_partial[0] = 0, saved_cnt = saved_secs = 0;
 	bt_playing[0] = 0, resolved_wav_txt[0] = 0;
 	pin_set(NULL);
+}
+static void drop_placeholder(void) {
+	while (nlines > 0 && who[nlines - 1] == 6) {
+		free(lines[--nlines]);
+	}
 }
 static void said_more(int i, const char *s) {   /* " S" after line I */
 	size_t l = strlen(lines[i]);
@@ -423,6 +429,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		pieces_out = atoi(v);
 	} else if (!strcmp(what, "partial")) {
 		if (note_soft) note[0] = 0, note_soft = 0;
+		drop_placeholder();
 		snprintf(live_partial, sizeof(live_partial), "%s", v);
 		bt_follow = 1;
 	} else if (!strcmp(what, "wav_done")) {
@@ -433,6 +440,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		sscanf(v, "%95s %d", base, &secs);
 		if (secs < 1) secs = 1;
 		if (base[0]) {
+			drop_placeholder();
 			int dup = 0;
 			size_t bl = strlen(base);
 			for (int i = 0; i < nlines; i++)
@@ -457,7 +465,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 				if (who[i] == 4 && !strncmp(lines[i], base, bl) && (lines[i][bl] == '\t' || !lines[i][bl])) {
 					free(lines[i]);
 					lines[i] = strdup(said[0] ? said : "(no words heard)");
-					who[i] = 0;
+					who[i] = said[0] ? 0 : 6;
 					if (said[0]) {
 						draft_open = 1;
 						snprintf(resolved_wav_txt, sizeof(resolved_wav_txt), "%s", said);
@@ -475,6 +483,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		if (saved_cnt > 0) send_pending = 0;
 	} else if (!strcmp(what, "heard+") || !strcmp(what, "heard")) {   /* (written out phrase kept for Send) */
 		if (note_soft) note[0] = 0, note_soft = 0;
+		drop_placeholder();
 		if (pieces_out > 0) pieces_out--;
 		live_partial[0] = 0;
 		if (resolved_wav_txt[0] && !strcmp(resolved_wav_txt, v)) {
@@ -489,6 +498,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		}
 	} else if (!strcmp(what, "you") || !strcmp(what, "typed")) {
 		if (note_soft) note[0] = 0, note_soft = 0;
+		drop_placeholder();
 		live_partial[0] = 0;
 		draft_open = 0, bt_follow = 1;
 		if (!strcmp(what, "typed") && nlines && who[nlines - 1] == 5 && !strcmp(lines[nlines - 1], v)) {
@@ -510,7 +520,14 @@ static void on_call(const char *what, const char *v, void *ctx) {
 	} else if (!strcmp(what, "err")) snprintf(note, sizeof(note), "%s", v), note_soft = 0, send_pending = 0;
 	else if (!strcmp(what, "unheard")) {
 		if (pieces_out > 0) pieces_out--;
-		if (!draft_open && pieces_out <= 0) send_pending = 0;
+		if (!draft_open && pieces_out <= 0) {
+			send_pending = 0;
+			if (!live_partial[0]) {
+				drop_placeholder();
+				line_add(6, "(no words heard)");
+				bt_follow = 1;
+			}
+		}
 	}
 	else if (!strcmp(what, "tool")) tool_do(v);
 	else if (!strcmp(what, "ending")) { call = C_ENDING; cap_timer_pause(); return; }
@@ -666,6 +683,8 @@ void agent_call_resume(const char *name) {
 					}
 				} else if (json_eq(l, t, r, "assistant") && !strncmp(txt, "https://view.slate/", 19)) {
 					line_add(3, txt);
+				} else if (json_eq(l, t, r, "user") && !strcmp(txt, "(no words heard)")) {
+					;   /* skip legacy placeholder bubbles on resume */
 				} else {
 					line_add(json_eq(l, t, r, "assistant") ? 1 : (uns >= 0 && json_int(l, t, uns) ? 5 : 0), txt);
 				}
@@ -755,7 +774,7 @@ void ag_call_audio_synced(const char *chat_name, const char *base, const char *t
 			if (!strcmp(bt_playing, base)) bt_playing[0] = 0;
 			free(lines[i]);
 			lines[i] = strdup((text && text[0]) ? text : "(no words heard)");
-			who[i] = (text && text[0]) ? 5 : 0;
+			who[i] = (text && text[0]) ? 5 : 6;
 			hit = 1;
 		}
 	}
@@ -797,7 +816,7 @@ static double said_h(int i, double w) {   /* line I's height as drawn (a bubble'
 	if (who[i] == 2) return CARD_H + 24;
 	if (who[i] == 3) return agent_view_file(lines[i], &(int){0}, &(int){0}) ? 64 : 0;
 	if (who[i] == 4) return 84.0 + TAIL_H + 18;
-	int is_user = who[i] == 0 || who[i] == 5;
+	int is_user = who[i] == 0 || who[i] == 5 || who[i] == 6;
 	double tw = is_user ? w * 0.92 - 2 * BUB_PX : w;
 	double h = text_lines(SANS, LINE_PT, tw, lines[i]) * line_h(SANS, LINE_PT);
 	return (is_user ? h + 2 * BUB_PY + TAIL_H : h) + 18;
@@ -1242,7 +1261,7 @@ static void bt_draw(void) {
 					naud_hot++;
 				}
 			} else if (who[i] == 1) text_wrap(SANS, LINE_PT, MARGIN, ly, w, 0, 0, LEFT, BLACK, ltxt);
-			else {   /* yours (0 or 5 unsent): a dotted bubble on the right, 92% max width */
+			else {   /* yours (0, 5 unsent, or 6 ephemeral placeholder): a dotted bubble on the right, 92% max width */
 				double tw = w * 0.92 - 2 * BUB_PX, one = text_w(SANS, LINE_PT, ltxt);
 				double bw2 = (one < tw ? one : tw) + 2 * BUB_PX;
 				if (bw2 < 68.0) bw2 = 68.0;
@@ -1251,7 +1270,7 @@ static void bt_draw(void) {
 				if (live_inline && i == nlines - 1)
 					live_wrap_draw(bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX, live_lk, live_tl, 1);
 				else
-					text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, ltxt);
+					text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, who[i] == 6 ? GRAY : BLACK, ltxt);
 			}
 		}
 		ly += hgt;
