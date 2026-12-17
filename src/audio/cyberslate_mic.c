@@ -1204,6 +1204,7 @@ static int record(const char *out, double max_s, const char *copy)
 		say_line("err the memo couldn't be written (%s)", strerror(errno));
 		return 1;
 	}
+	sco_call = 1;
 	fd = sco_open(addr, NULL);
 	/* the beep back through the headset's mic */
 	if (fd >= 0)

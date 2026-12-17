@@ -199,6 +199,8 @@ typedef struct {
 	int      hfp_connected;
 	int      hfp_codec;          /* 1=CVSD, 2=mSBC */
 	int      call_vol;           /* 0..15, -1 unknown (HFP speaker gain +VGS) */
+	int      vra_active;         /* 1 while HFP voice recognition (AT+BVRA=1) is open on this slot */
+	int      vra_closing;        /* 1 while AG-initiated SCO/VR close is awaiting VRA_DEACTIVATED */
 	int      batt;               /* 0..100, -1 unknown */
 	int      batt_chg;           /* 0 or 1 */
 } Slot;
@@ -1756,6 +1758,16 @@ static void maybe_open_sco(void) {
 	}
 }
 
+static bool btd_hfp_call_sm_handler(hfp_ag_call_event_t event) {
+	if (event == HFP_AG_TERMINATE_CALL_BY_HF && g_sco_slot && g_sco_call_active) {
+		int sid = g_sco_slot;
+		btd_log("slot %d: headset call button (AT+CHUP)", sid);
+		broadcast("event media %d play", sid);
+		return false;   /* keep SCO + call=1 up; app decides pause/resume, stop playback, PTT, or end call */
+	}
+	return true;
+}
+
 static void sco_call_begin(Slot *s) {
 	if (!s || g_sco_call_active || !s->hfp_connected) return;
 	int nhfp = (g_slots[0].hfp_connected ? 1 : 0) + (g_slots[1].hfp_connected ? 1 : 0);
@@ -1771,7 +1783,8 @@ static void mic_close_internal(const char *why) {
 	g_sco_want_slot = 0;
 	g_sco_want_call = 0;
 	if (g_sco_slot && g_slots[g_sco_slot - 1].hfp_acl != HCI_CON_HANDLE_INVALID) {
-		hci_con_handle_t acl = g_slots[g_sco_slot - 1].hfp_acl;
+		Slot *s = &g_slots[g_sco_slot - 1];
+		hci_con_handle_t acl = s->hfp_acl;
 		g_sco_cancel_pending = 0;
 		g_sco_closing = 1;
 		btd_log("slot %d: releasing SCO (%s)", g_sco_slot, why);
@@ -1779,6 +1792,7 @@ static void mic_close_internal(const char *why) {
 			g_sco_call_active = 0;
 			hfp_ag_terminate_call();
 		}
+		if (s->vra_active) s->vra_closing = 1;
 		hfp_ag_release_audio_connection(acl);
 		hfp_ag_deactivate_voice_recognition(acl);
 	} else if (had_opening) {
@@ -2364,6 +2378,8 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		Slot *s = slot_by_hfp_acl(acl);
 		if (!s) break;
 		s->hfp_connected = 0;
+		s->vra_active = 0;
+		s->vra_closing = 0;
 		s->hfp_acl = HCI_CON_HANDLE_INVALID;
 		s->sco_handle = HCI_CON_HANDLE_INVALID;
 		if (g_sco_slot == s->slot_id) {
@@ -2413,6 +2429,7 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 			g_sco_closing = 1;
 			btd_log("slot %d: SCO established after cancel (handle=0x%04x); releasing immediately",
 				s->slot_id, s->sco_handle);
+			if (s->vra_active) s->vra_closing = 1;
 			hfp_ag_release_audio_connection(s->hfp_acl);
 			hfp_ag_deactivate_voice_recognition(s->hfp_acl);
 			break;
@@ -2431,6 +2448,7 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		g_sco_slot = 0;
 		g_sco_opening_slot = 0;
 		g_sco_cancel_pending = 0;
+		if (g_sco_closing && s && s->vra_active) s->vra_closing = 1;
 		g_sco_closing = 0;
 		if (g_sco_call_active) {
 			g_sco_call_active = 0;
@@ -2477,6 +2495,7 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		hci_con_handle_t acl = hfp_subevent_voice_recognition_activated_get_acl_handle(packet);
 		Slot *s = slot_by_hfp_acl(acl);
 		int sid = s ? s->slot_id : 1;
+		if (s) { s->vra_active = 1; s->vra_closing = 0; }
 		g_sco_closing = 0;
 		g_sco_cancel_pending = 0;
 		for (int i = 0; i < MAX_SLOTS; i++) {
@@ -2495,7 +2514,9 @@ static void hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16
 		hci_con_handle_t acl = hfp_subevent_voice_recognition_deactivated_get_acl_handle(packet);
 		Slot *s = slot_by_hfp_acl(acl);
 		int sid = s ? s->slot_id : 1;
-		if (!g_sco_closing) {
+		int ignore = g_sco_closing || (s && s->vra_closing);
+		if (s) { s->vra_active = 0; s->vra_closing = 0; }
+		if (!ignore) {
 			btd_log("slot %d: headset voice button (stop)", sid);
 			broadcast("event button %d voice", sid);
 		}
@@ -2836,6 +2857,7 @@ static void bt_stack_init_once(void) {
 	hfp_ag_init_call_hold_services((int)(sizeof(call_hold_svcs) / sizeof(call_hold_svcs[0])), call_hold_svcs);
 	hfp_ag_init_apple_identification("CyberSlate", 0x06);   /* supports battery + docked/charging reporting */
 	hfp_ag_register_packet_handler(hfp_handler);
+	hfp_ag_register_custom_call_sm_handler(btd_hfp_call_sm_handler);
 
 	memset(sdp_hfp_buf, 0, sizeof(sdp_hfp_buf));
 	hfp_ag_create_sdp_record_with_codecs(sdp_hfp_buf, sdp_create_service_record_handle(), 1,

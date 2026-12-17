@@ -25,7 +25,7 @@ void sco_cue(int fd, const double *freq, int ntones);   /* tones (0: a 0.1 s gap
 /* A2DP suspended, SCO opened, the device opened, the start's beep, once the headset's microphone sends (quiet: none): the fd,
  * or -1 (an `err …` line on stdout; SCO closed again). ADDR gets the headset's address (ADDR_ARG: that one) */
 extern int sco_wide;                           /* after an open: 1 when the link carries mSBC (16 kHz), 0 CVSD */
-extern int sco_call;                           /* set to 1 before open for two-way voice calls (+CIEV call=1 on HFP) */
+extern int sco_call;                           /* set to 1 before open for active HFP call state (+CIEV call=1: headset volume buttons) */
 extern volatile sig_atomic_t sco_abort;        /* set by SIGTERM handler so sco_open/sco_lock abort promptly */
 int sco_open(char *addr, const char *addr_arg);
 int sco_open_quiet(char *addr, const char *addr_arg);   /* … without the beep */
