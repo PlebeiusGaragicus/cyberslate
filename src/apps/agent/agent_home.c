@@ -278,7 +278,7 @@ static void past_status_sub(int i, char *out, size_t on) {
 			: wifi_online() ? "Audio saved \xc2\xb7 syncing on connect"
 			: "Audio saved \xc2\xb7 waiting for Wi-Fi");
 	} else if (p->unsent) {
-		snprintf(out, on, "Pending \xc2\xb7 Ready to send");
+		snprintf(out, on, wifi_online() ? "Pending \xc2\xb7 Ready to send" : "Pending \xc2\xb7 Waiting for Wi-Fi");
 	} else if (p->err_flag) {
 		snprintf(out, on, "Error \xc2\xb7 Tap to retry");
 	} else {

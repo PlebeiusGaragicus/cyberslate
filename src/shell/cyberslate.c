@@ -230,6 +230,10 @@ static int py_faces(const char **ids, const char **names, int max) {   /* (Scree
 		if (strcmp(ids[i], CAL_APP)) ids[k] = ids[i], names[k++] = pyapp_name(ids[i]);   /* (Calendar's face is the mode "today") */
 	return k;
 }
+static void headset_ui_changed(void) {
+	player_vol_told();
+	agent_headset_changed();
+}
 void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are their defaults, but these name its own parts) */
 	sleep_mode_syncs = face_syncs;   /* (a Python app's sleep face with a sleep sync wakes as Today does) */
 	sleep_has_data = pyapp_sleep_has_data;   /* (empty cache bootstraps on sleep instead of showing "No data yet") */
@@ -257,7 +261,7 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	status_head = headset_row;   /* (… and its headset row: headset.c) */
 	status_bt_linked = headset_linked;   /* (… and "connected" when the headset is there for calls alone) */
 	prog_watch_main = headset_watch_main, prog_told = headset_told;   /* (the headset's changes and its voice button) */
-	headset_voice = voice_press, headset_changed = player_vol_told;
+	headset_voice = voice_press, headset_changed = headset_ui_changed;
 	prog_headphones = headphones;      /* (the headphones' Play: the last played) */
 	watch_started = headphones_watch;  /* (… and while none of ours is up: the watcher's) */
 	status_sync = &srow_status_sync;   /* (its Sync row: statusrow.c) */

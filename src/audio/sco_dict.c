@@ -171,7 +171,11 @@ void sco_tone_pad(int16_t *q, size_t qcap, size_t head, size_t *len, size_t per)
 
 void sco_dict_cue_start(int16_t *q, size_t qcap, size_t head, size_t *len, int rate, size_t per)
 {
-	sco_tone_push(q, qcap, head, len, rate, 880.0, 120, 4500.0);
+	/* Rising C5->G5 chime: unified active-recording signal across voice chat, Journal, record(), and dictation. */
+	sco_tone_push(q, qcap, head, len, rate, 523.25, 70, 7000.0);
+	sco_tone_push(q, qcap, head, len, rate, 0.0, 20, 0.0);
+	sco_tone_push(q, qcap, head, len, rate, 783.99, 90, 7000.0);
+	sco_tone_push(q, qcap, head, len, rate, 0.0, 20, 0.0);
 	sco_tone_pad(q, qcap, head, len, per);
 }
 

@@ -232,24 +232,38 @@ void sco_cue(int fd, const double *freq, int ntones)
 }
 
 double sco_skip_s;
-/* a short tone (MS long, faded in and out) */
-static void tick(int fd, double freq, int ms)
+/* Active-recording start chime: rising two-note C5->G5 matching cyberslate_call.c cue(1) and cyberslate_mic.c. */
+static void start_chime(int fd)
 {
+	static const double HZ[2] = {523.25, 783.99};
+	static const int MS[2] = {70, 90};
 	ScoTx tx;
-	int rate = sco_tx_rate(), per = sco_tx_samples(), n = rate * ms / 1000;
+	int rate = sco_tx_rate(), per = sco_tx_samples();
+	size_t fade = (size_t)(rate * 0.008), gap = (size_t)(rate * 20 / 1000);
+	int16_t buf[3600];
+	size_t len = 0;
 
+	for (int k = 0; k < 2; k++) {
+		size_t n = (size_t)(rate * MS[k] / 1000);
+		size_t fl = fade * 2 > n ? n / 2 : fade;
+
+		for (size_t i = 0; i < n && len < sizeof buf / sizeof buf[0]; i++) {
+			double env = i < fl ? 0.5 - 0.5 * cos(M_PI * (double)i / (double)fl)
+				   : i >= n - fl ? 0.5 - 0.5 * cos(M_PI * (double)(n - 1 - i) / (double)fl)
+				   : 1.0;
+
+			buf[len++] = (int16_t)(7000.0 * env * sin(2.0 * M_PI * HZ[k] * (double)i / (double)rate));
+		}
+		for (size_t i = 0; i < gap && len < sizeof buf / sizeof buf[0]; i++)
+			buf[len++] = 0;
+	}
+	while (len % (size_t)per && len < sizeof buf / sizeof buf[0])
+		buf[len++] = 0;
 	sco_tx_init(&tx);
-	for (int i = 0; i + per <= n + per - 1; i += per) {
-		int16_t pcm[MSBC_SAMPLES];
+	for (size_t i = 0; i + (size_t)per <= len; i += (size_t)per) {
 		uint8_t air[60];
 
-		for (int k = 0; k < per; k++) {
-			int j = i + k;
-			double env = j >= n ? 0 : fmin(1.0, fmin(j, n - j) / (rate / 200.0));
-
-			pcm[k] = (int16_t)(3000 * env * sin(2 * M_PI * freq * j / rate));
-		}
-		sco_tx_packet(&tx, pcm, air);
+		sco_tx_packet(&tx, buf + i, air);
 		if (write(fd, air, 60) != 60)
 			break;
 	}
@@ -452,8 +466,10 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 			sco_using_btd = 0;
 			return -1;
 		}
-		tick(fd, 880, 120);
-		sco_skip_s = 0.38;
+		if (beep == 1) {
+			start_chime(fd);
+			sco_skip_s = 0.48;
+		}
 	}
 	return fd;
 }
@@ -544,11 +560,12 @@ static int open_(char *addr, const char *addr_arg, int beep)
 		if (getenv("SCO_DEBUG"))	/* (by hand: where a start's time went) */
 			dprintf(2, "start: the microphone %s, the beep %.2f s after the device opened\n",
 				good >= 16 ? "sending" : "never valid", sco_now() - t0);
-		tick(fd, 880, 120);
-		/* the beep leaks back through the microphone: written in one go (the driver buffers 18 packets, 135 ms,
-		 * before a write waits), it appears loud in the OpenRun's mic from 0.12 s to 0.28 s after the write and
-		 * rings out around 0.39 s for this 0.12 s beep */
-		sco_skip_s = 0.38;
+		if (beep == 1) {
+			start_chime(fd);
+			/* the chime leaks back through the microphone: written in one go (the driver buffers 18 packets, 135 ms,
+			 * before a write waits), it rings out ~0.48 s for the 0.20 s two-note chime */
+			sco_skip_s = 0.48;
+		}
 	}
 	return fd;
 fail:
@@ -558,6 +575,7 @@ fail:
 }
 
 int sco_open(char *addr, const char *addr_arg) { return open_locked(addr, addr_arg, 1); }
+int sco_open_warm(char *addr, const char *addr_arg) { return open_locked(addr, addr_arg, 2); }
 int sco_open_quiet(char *addr, const char *addr_arg) { return open_locked(addr, addr_arg, 0); }
 
 static void close_(int fd, const char *addr, int beep)

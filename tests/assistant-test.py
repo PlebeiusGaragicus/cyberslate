@@ -979,8 +979,8 @@ finally:
     s_off.close()
     stt_srv.shutdown()
 
-# 3D: No-headset text fallback
-print("\n[4] Text fallback (no headset)")
+# 3D: Offline + no-headset / headset parity across Personal Assistant and Blank Slate
+print("\n[4] Offline & headset parity (Assistant + Blank Slate)")
 env_no_mic = {"CYBERSLATE_WIFI_IF": "lo0", "CYBERSLATE_SECRETS": sec}
 s2 = drive.Slate("assistant", host=host, env=env_no_mic, seed=seed)
 try:
@@ -989,6 +989,91 @@ try:
         s2.shot(os.path.join(shot_dir, "assistant-text-fallback.png"))
 finally:
     s2.close()
+
+# 3D2: BT stack up (mic() == 1, no HFP headset) + Wi-Fi OFF -> BOTH open in text mode; Voice button disabled; Send queues unsent!
+nohs_log = os.path.join(tmp, "butler_nohs.log")
+nohs_sh = os.path.join(tmp, "butler_nohs.sh")
+with open(nohs_sh, "w") as f:
+    f.write(f'#!/bin/sh\nexec python3 -I "{butler_py}" "{nohs_log}" "$@"\n')
+os.chmod(nohs_sh, 0o755)
+env_off_nohs = {
+    "CYBERSLATE_WIFI_IF": "nonexistent0",
+    "CYBERSLATE_HEADSET": "-1 -1 0 0",
+    "CYBERSLATE_CALL_CMD": nohs_sh,
+    "CYBERSLATE_SECRETS": sec,
+}
+s_off_nohs = drive.Slate("chat", host=host, env=env_off_nohs, seed=seed)
+try:
+    # Personal Assistant with mic()==1 + Wi-Fi off: text mode, zero calls, no "Calls need Wi-Fi", voice button disabled
+    s_off_nohs.tap(260, 175, 2.2)
+    s_off_nohs.tap(696, 962, 0.8)   # tap greyed Voice button right of Send -> ignored
+    check("Offline Personal Assistant with BT stack up and no headset opens in text mode with zero calls",
+          s_off_nohs.logged("open assistant") and not os.path.exists(nohs_log) and not s_off_nohs.logged("Calls need Wi-Fi"))
+    s_off_nohs.tap(44, 37, 1.0)     # Back to Home
+    # Blank Slate with no headset + Wi-Fi off: opens text chat, greyed Voice button ignored, Send queues unsent:1
+    s_off_nohs.tap(260, 330, 1.4)
+    s_off_nohs.tap(697, 946, 0.8)   # tap greyed Voice button right of Send -> ignored
+    check("Offline Blank Slate without headset opens text mode and keeps Voice button disabled",
+          s_off_nohs.logged("open bookchat") and not s_off_nohs.logged("open butler") and not os.path.exists(nohs_log))
+    s_off_nohs.tap(300, 946, 0.8)   # focus text box (opens keyboard)
+    s_off_nohs.type("Check tides later")
+    time.sleep(0.4)
+    s_off_nohs.tap(622, 520, 1.0)   # Send (keyboard up) -> queues offline as unsent:1
+    cur_p = os.path.join(s_off_nohs.home, "chats", "current.jsonl")
+    cur_raw = open(cur_p, encoding="utf-8").read() if os.path.isfile(cur_p) else ""
+    check("Offline Blank Slate Send queues message as unsent:1 instead of blocking",
+          '"unsent":1' in cur_raw and "Check tides later" in cur_raw, cur_raw)
+finally:
+    s_off_nohs.close()
+
+# 3D3: Headset connected (mic() == 2) + Wi-Fi OFF -> BOTH open voice mode offline; Continuous Done saves without Send!
+offhs_log = os.path.join(tmp, "butler_offhs.log")
+offhs_sh = os.path.join(tmp, "butler_offhs.sh")
+with open(offhs_sh, "w") as f:
+    f.write(f'#!/bin/sh\nexec python3 -I "{butler_py}" "{offhs_log}" "$@"\n')
+os.chmod(offhs_sh, 0o755)
+env_off_hs = {
+    "CYBERSLATE_WIFI_IF": "nonexistent0",
+    "CYBERSLATE_HEADSET": "60 100 1 6",
+    "CYBERSLATE_CALL_CMD": offhs_sh,
+    "CYBERSLATE_SECRETS": sec,
+}
+s_off_hs = drive.Slate("chat", host=host, env=env_off_hs, seed=seed)
+try:
+    # Blank Slate with headset + Wi-Fi off -> starts voice call offline (no "Calls need Wi-Fi")
+    s_off_hs.tap(260, 330, 1.8)
+    bl_bs = open(offhs_log).read() if os.path.isfile(offhs_log) else ""
+    check("Offline Blank Slate with headset opens voice call without 'Calls need Wi-Fi' refusal",
+          s_off_hs.logged("open butler") and "CALL " in bl_bs and not s_off_hs.logged("Calls need Wi-Fi"), bl_bs[-200:])
+    # Toggle Continuous On -> tap Done -> sends continuous 0 + pause (NOT send) and keeps continuous=1 on disk
+    s_off_hs.tap(130, 861, 0.8)
+    s_off_hs.tap(650, 946, 0.8)     # Done button (offline State C)
+    bl_bs2 = open(offhs_log).read()
+    bconf = open(os.path.join(s_off_hs.home, "config", "butler.conf")).read() if os.path.isfile(os.path.join(s_off_hs.home, "config", "butler.conf")) else ""
+    check("Offline Blank Slate Continuous Done pauses without calling Send and preserves continuous=1 preference",
+          "IN continuous 1" in bl_bs2 and "IN pause" in bl_bs2 and "IN send" not in bl_bs2 and "continuous=1" in bconf,
+          f"conf={bconf!r} log={bl_bs2[-250:]}")
+    s_off_hs.tap(44, 37, 1.2)       # ‹ End -> back to chat
+    s_off_hs.tap(44, 37, 1.0)       # ‹ Back -> Home
+    # Personal Assistant with headset + Wi-Fi off -> starts voice call offline, Continuous Done pauses without Send
+    calls_pre = open(offhs_log).read().count("CALL ")
+    s_off_hs.tap(260, 175, 2.5)
+    bl_pa = open(offhs_log).read()
+    check("Offline Personal Assistant with headset opens voice call without 'Calls need Wi-Fi' refusal",
+          bl_pa.count("CALL ") > calls_pre and not s_off_hs.logged("Calls need Wi-Fi"),
+          f"calls={calls_pre}->{bl_pa.count('CALL ')}")
+    pauses_pre = bl_pa.count("IN pause")
+    sends_pre = bl_pa.count("IN send")
+    s_off_hs.tap(130, 861, 0.8)     # Continuous On
+    s_off_hs.tap(650, 950, 0.8)     # Done button (offline State C)
+    bl_pa2 = open(offhs_log).read()
+    vconf_p = os.path.join(s_off_hs.home, "assistant", "voice-dock.conf")
+    vconf = open(vconf_p).read() if os.path.isfile(vconf_p) else ""
+    check("Offline Personal Assistant Continuous Done pauses without calling Send and preserves continuous=1 preference",
+          bl_pa2.count("IN pause") > pauses_pre and bl_pa2.count("IN send") == sends_pre and "continuous=1" in vconf,
+          f"pauses={pauses_pre}->{bl_pa2.count('IN pause')} sends={sends_pre}->{bl_pa2.count('IN send')} conf={vconf!r}")
+finally:
+    s_off_hs.close()
 
 # 3E: Grant enforcement — without `tickets=1`, read_tickets and create_ticket are refused
 print("\n[5] Ticket grant enforcement (denied without tickets=1)")
@@ -1161,6 +1246,32 @@ check("barge-in appends single ellipsis, keeps agent text above, and streams liv
       and scr.live_partial == "Hold on\tactually"
       and scr._can_send_voice(),
       f"turns={scr.turns[-1]!r} partial={scr.live_partial!r}")
+
+# Offline typed queueing + explicit "Send now ›" in Personal Assistant
+ua.wifi = lambda: (False, False)
+ua.piggyback = lambda: False
+scr.mode = "text"
+scr.active_turn = None
+scr.turns = []
+scr.conv = None
+scr.ed_text = ""
+scr.draft_text = ""
+scr.ed_id = "asst-0"
+scr._send_text("Pick up olive oil")
+check("Offline Personal Assistant _send_text queues unsent turn without invoking LLM",
+      len(scr.turns) == 1 and scr.turns[0].get("text") == "Pick up olive oil" and scr.turns[0].get("unsent") is True and scr.active_turn is None,
+      str(scr.turns))
+check("Offline Personal Assistant _send_unsent_turns stays blocked while Wi-Fi is off",
+      scr._send_unsent_turns() is False and scr.turns[0].get("unsent") is True,
+      str(scr.turns))
+ua.wifi = lambda: (True, True)
+sent_online = []
+orig_send_text = scr._send_text
+scr._send_text = lambda text, already_shown=False: sent_online.append((text, already_shown))
+check("Online Personal Assistant _send_unsent_turns sends queued text on explicit tap",
+      scr._send_unsent_turns() is True and sent_online == [("Pick up olive oil", True)] and not scr.turns[0].get("unsent"),
+      f"sent={sent_online} turns={scr.turns}")
+scr._send_text = orig_send_text
 
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nResult: {ok_n} passed, {fail_n} failed")

@@ -22,13 +22,17 @@ long sco_log_size(void);
 int sco_log_has(const char *what, long from);  /* cyberslate-hfp's log has WHAT after byte FROM */
 int sco_last_addr(char *out);                  /* the headset connected for calls (18 bytes): 0, or -1 none */
 void sco_cue(int fd, const double *freq, int ntones);   /* tones (0: a 0.1 s gap) into the headset */
-/* A2DP suspended, SCO opened, the device opened, the start's beep, once the headset's microphone sends (quiet: none): the fd,
- * or -1 (an `err …` line on stdout; SCO closed again). ADDR gets the headset's address (ADDR_ARG: that one) */
+/* A2DP suspended, SCO opened, the device opened, once the headset's microphone sends:
+ *   sco_open:       waits for valid RX packets, then plays the rising C5->G5 chime (active recording starts now)
+ *   sco_open_warm:  waits for valid RX packets, silent (session starts paused: no chime until capture starts)
+ *   sco_open_quiet: opens immediately without RX warmup or chime
+ * Returns fd, or -1 (an `err …` line on stdout; SCO closed again). ADDR gets the headset's address (ADDR_ARG: that one). */
 extern int sco_wide;                           /* after an open: 1 when the link carries mSBC (16 kHz), 0 CVSD */
 extern int sco_nocall;                         /* set to 1 before open to skip +CIEV:2,1 (raw diagnostics only) */
 extern volatile sig_atomic_t sco_abort;        /* set by SIGTERM handler so sco_open/sco_lock abort promptly */
 int sco_open(char *addr, const char *addr_arg);
-int sco_open_quiet(char *addr, const char *addr_arg);   /* … without the beep */
+int sco_open_warm(char *addr, const char *addr_arg);    /* RX warmup, silent */
+int sco_open_quiet(char *addr, const char *addr_arg);   /* no RX warmup, silent */
 void sco_close(int fd, const char *addr);       /* the end beeps, the device closed, SCO closed */
 void sco_close_quiet(int fd, const char *addr);
 /* sco_skip_s: after an open with its beep, how much of what the microphone gives next is the beep itself (what to

@@ -58,7 +58,7 @@ echo ended
 """)
 for f in ("cyberslate-tts", "cyberslate-call"): os.chmod(f"{kd}/bin/{f}", 0o755)
 open(f"{seed}/config/bot-voice.conf", "w").write("voice=bm_daniel\nrate=2\n")   # (the Agent's voice: Daniel, 1×)
-s = Slate("chat", host=host, seed=seed, env=dict(CYBERSLATE_DIR=kd, CYBERSLATE_FAKE_IP="10.0.0.5"))
+s = Slate("chat", host=host, seed=seed, env=dict(CYBERSLATE_DIR=kd, CYBERSLATE_FAKE_IP="10.0.0.5", CYBERSLATE_HEADSET="60 100 1 6"))
 open(f"{s.home}/touchlog", "w").close()   # (the touch recorder: every refresh in logs/touch.txt; looked for every 2 s)
 time.sleep(2.2)
 def upds():   # the refreshes so far: [waveform, ("flash",) "x,y", "WxH", …]

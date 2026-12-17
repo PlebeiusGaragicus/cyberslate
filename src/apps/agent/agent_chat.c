@@ -607,10 +607,12 @@ int add_bar(void) { return !chat_begun() && nitem < AG_MAX_ITEMS; }
 static int nbars(void) { return nitem + add_bar(); }
 static int has_bar(void) { return nbars() > 0; }
 #define EDIT_H 58.0           /* the "Editing" strip above the box */
+#define OFFLINE_H 40.0        /* the "No Wi-Fi" notice banner under the header */
 static double edit_h(void) { return edit_from >= 0 ? EDIT_H : 0; }
+static double offline_h(void) { return !online() && !getenv("CYBERSLATE_PREVIEW") ? OFFLINE_H : 0; }
 static int bars_low(void) { return !chat_begun(); }
-static double bars_y(void) { return bars_low() ? box_top() - 12 - edit_h() - nbars() * BAR_H : HEADER_H; }
-static double view_top(void) { return HEADER_H + (bars_low() ? 0 : nbars() * BAR_H); }
+static double bars_y(void) { return bars_low() ? box_top() - 12 - edit_h() - nbars() * BAR_H : HEADER_H + offline_h(); }
+static double view_top(void) { return HEADER_H + offline_h() + (bars_low() ? 0 : nbars() * BAR_H); }
 static double view_bottom(void) { return bars_low() && has_bar() ? bars_y() - 4 : box_top() - 14 - edit_h(); }
 static double view_h(void) { return view_bottom() - view_top(); }
 static void send_xy(double *x, double *y) { *x = DW - MARGIN - SB / 2 - (talk_shown() ? SB + 12 : 0), *y = box_bottom() - (ed_line_h() + 2 * BOX_PY) / 2; }
@@ -630,7 +632,8 @@ typedef struct {
 	int vi, vn;       /* a question with versions: this is vi (from 0) of vn (‹ i/n › under it) */
 	char audio[96];   /* M_AUDIO: durable WAV basename under chats/audio/ */
 	int secs;         /* M_AUDIO: duration in seconds */
-	int unsent;       /* M_USER: transcribed from offline audio, waiting for user to send */
+	int unsent;       /* M_USER: queued offline or transcribed from offline audio, waiting for explicit Send now */
+	int unsent_btn;   /* 1 on the last unsent bubble: reserves space for "Send now ›" / "Queued · waiting for Wi-Fi" */
 } Msg;
 static Msg *msgs;
 static int nmsg, cmsg;
@@ -723,7 +726,7 @@ static void msg_layout(Msg *m) {
 	else bottom = line_h(SANS, T_PT), right = text_w(SANS, T_PT, "Thinking…");
 	if (m->live && shown_status[0] && !status_in_place(m)) bottom += 8 + status_h();
 	m->w = m->kind == M_USER ? right + 2 * BUB_PX : right;
-	m->h = m->kind == M_USER ? bottom + 2 * BUB_PY + TAIL_H + (m->vn > 1 ? VER_H : 0) + (m->unsent ? 58.0 : 0.0) : bottom;
+	m->h = m->kind == M_USER ? bottom + 2 * BUB_PY + TAIL_H + (m->vn > 1 ? VER_H : 0) + (m->unsent_btn ? 58.0 : 0.0) : bottom;
 }
 static Ver *vers;   /* the other versions of this chat (load_transcript) */
 static int nvers;
@@ -829,10 +832,8 @@ void ag_load_transcript(void) {
 		}
 		if (k >= 0 && t[k].type == J_STR && t[k].end > t[k].start) {
 			msg_add(user ? M_USER : M_ANSWER, 0, json_strdup(line, t, k), ln);
-			if (user && uns >= 0 && json_int(line, t, uns)) {
+			if (user && uns >= 0 && json_int(line, t, uns))
 				msgs[nmsg - 1].unsent = 1;
-				msg_layout(&msgs[nmsg - 1]);
-			}
 		}
 		if (!user && calls >= 0 && t[calls].type == J_ARR) {
 			char *note = tool_note(line, t, calls);
@@ -851,6 +852,13 @@ void ag_load_transcript(void) {
 		}
 	}
 	free(all);
+	for (int i = nmsg - 1; i >= 0; i--) {
+		if (msgs[i].kind == M_USER && msgs[i].unsent) {
+			msgs[i].unsent_btn = 1;
+			msg_layout(&msgs[i]);
+			break;
+		}
+	}
 	if (turn_pid > 0) msg_add(M_ANSWER, 1, live_text(), -1);
 	stack();
 }
@@ -1397,13 +1405,19 @@ static void draw_transcript(void) {
 		} else if (m->kind == M_USER) {
 			double x = DW - MARGIN - BAR_W - 4 - m->w;
 			double vh = m->vn > 1 ? VER_H : 0;
-			double uh = m->unsent ? 58.0 : 0.0;
+			double uh = m->unsent_btn ? 58.0 : 0.0;
 			dotted_bubble(x, y, m->w, m->h - TAIL_H - vh - uh, 20);
 			rich_draw_at(m->r, 0, x + BUB_PX, y + BUB_PY, top - 40, bot);
 			if (vh) draw_versions(m, y + m->h - vh - uh);
-			if (m->unsent && turn_pid <= 0) {
-				double sw = 188.0, sh = 46.0, sx = DW - MARGIN - BAR_W - 4 - sw, sy = y + m->h - uh + 6.0;
-				small_button(HOT_UNSENT_SEND, sx, sy, sw, sh, "Send now \xe2\x80\xba", 1);
+			if (m->unsent_btn && turn_pid <= 0) {
+				double sh = 46.0, sy = y + m->h - uh + 6.0;
+				if (online()) {
+					double sw = 188.0, sx = DW - MARGIN - BAR_W - 4 - sw;
+					small_button(HOT_UNSENT_SEND, sx, sy, sw, sh, "Send now \xe2\x80\xba", 1);
+				} else {
+					double sx = MARGIN, sw = DW - 2 * MARGIN - BAR_W - 4;
+					text_box(SANS, 8.5, sx, sy, sw, sh, RIGHT, GRAY, "Queued \xc2\xb7 waiting for Wi-Fi");
+				}
 			}
 		} else if (m->kind == M_NOTE) chips(m->text, MARGIN, y, 1);
 		else {
@@ -1519,8 +1533,8 @@ static void draw_send(void) {
 	if (turn_pid > 0) {   /* Stop: a square */
 		disc(cx, cy, SB / 2, BLACK);
 		round_rect(cx - 10, cy - 10, 20, 20, 3, WHITE);
-	} else {              /* Send: an arrow up (grey: nothing to send, or no connection) */
-		int on = (!box_empty() || cur_start >= 0) && online();
+	} else {              /* Send: an arrow up (always enabled when text/starter is ready; queues offline) */
+		int on = !box_empty() || cur_start >= 0;
 		disc(cx, cy, SB / 2, on ? BLACK : LIGHT);
 		line(cx, cy + 13, cx, cy - 13, 5, WHITE);
 		line(cx - 11, cy - 2, cx, cy - 13, 5, WHITE);
@@ -1623,7 +1637,7 @@ static void draw_talk(void) {
 	if (!talk_shown()) return;
 	double cx, cy;
 	talk_xy(&cx, &cy);
-	int on = turn_pid <= 0;
+	int on = turn_pid <= 0 && headset_calls() > 0;
 	fill_rect(cx - SB / 2 - 4, cy - SB / 2 - 4, SB + 8, SB + 8, WHITE);
 	ring(cx, cy, SB / 2 - 1.5, 3, on ? BLACK : LIGHT);
 	ag_icon_voice_bars(cx + 2, cy, 34, on ? BLACK : LIGHT);
@@ -1936,6 +1950,51 @@ static void send_message(void) {
 	redraw(RD_FAST);
 }
 
+/* Queue a typed message locally when Wi-Fi is off; awaits an explicit "Send now ›" tap once Wi-Fi returns. */
+static void queue_offline_message(void) {
+	int n;
+	const char *text = ed_text(&n);
+	while (n && (text[n - 1] == ' ' || text[n - 1] == '\n')) n--;
+	while (n && (*text == ' ' || *text == '\n')) text++, n--;
+	if (!n || turn_pid > 0) return;
+	const Skill *sk = chosen();
+	if (edit_from >= 0) {
+		version_save();
+		if (!conv_keep(edit_from, 1 << 30)) return;
+		logm("bookchat: edited the question at line %d (queued offline)", edit_from);
+		edit_from = -1;
+		free(edit_saved), edit_saved = NULL;
+	}
+	const char *head = "{\"role\":\"user\",\"content\":";
+	char *o = NULL;
+	size_t l = 0, c = 0;
+	json_put(&o, &l, &c, head, strlen(head));
+	char *with = NULL;
+	if (sk && (with = malloc(strlen(sk->name) + n + 3))) {
+		n = sprintf(with, "/%s %.*s", sk->name, n, text);
+		text = with;
+	}
+	json_quote(&o, &l, &c, text, n);
+	free(with);
+	json_put(&o, &l, &c, ",\"unsent\":1}\n", 13);
+	FILE *f = fopen(ag_conv, "ab");
+	if (!f) { snprintf(ag_err_msg, sizeof(ag_err_msg), "Can't write %s", ag_conv); free(o); redraw(RD_FAST); return; }
+	fwrite(o, 1, l, f), fclose(f);
+	free(o);
+	ag_err_msg[0] = 0, shown_status[0] = 0, wifi_note = 0;
+	set_keep();
+	ed_clear();
+	cur_skill = cur_start = -1;
+	set_draft(NULL);
+	box_lines = 1, was_empty = 1;
+	if (ed_kb_on()) ed_set_kb(0);
+	place_editor();
+	ag_load_transcript();
+	ag_pin = -1, ag_follow = 1;
+	stack();
+	redraw(RD_FAST);
+}
+
 /* send Q without losing what the box holds (a draft stays in it) */
 static void send_aside(const char *q) {
 	char *keep = box_empty() && cur_skill < 0 ? NULL : box_full();
@@ -1959,17 +2018,28 @@ static int audio_tap(double x, double y) {
 	return 0;
 }
 static void send_unsent(void) {
-	if (turn_pid > 0) return;
-	for (int i = nmsg - 1; i >= 0; i--) {
+	if (turn_pid > 0 || !online()) return;
+	size_t tot = 0;
+	int cnt = 0;
+	for (int i = 0; i < nmsg; i++)
+		if (msgs[i].kind == M_USER && msgs[i].unsent && msgs[i].text && msgs[i].text[0])
+			tot += strlen(msgs[i].text) + 2, cnt++;
+	if (!cnt) return;
+	char *q = malloc(tot + 1);
+	if (!q) return;
+	q[0] = 0;
+	for (int i = 0; i < nmsg; i++) {
 		if (msgs[i].kind == M_USER && msgs[i].unsent && msgs[i].text && msgs[i].text[0]) {
-			char *q = strdup(msgs[i].text);
-			int ln = msgs[i].line;
-			if (ln >= 0) conv_keep(ln, ln + 1);
-			send_aside(q);
-			free(q);
-			return;
+			if (q[0]) strcat(q, "\n\n");
+			strcat(q, msgs[i].text);
 		}
 	}
+	for (int i = nmsg - 1; i >= 0; i--) {
+		if (msgs[i].kind == M_USER && msgs[i].unsent && msgs[i].line >= 0)
+			conv_keep(msgs[i].line, msgs[i].line + 1);
+	}
+	send_aside(q);
+	free(q);
 }
 
 /* ---- the screen ------------------------------------------------------------------------------------------- */
@@ -2168,6 +2238,13 @@ static void tts_toggle(void) {
 	else speak_stop();
 	redraw(RD_FAST);   /* (full draw to keep hotspots registered) */
 }
+static void draw_offline_banner(void) {
+	if (offline_h() <= 0) return;
+	fill_rect(0, HEADER_H, DW, OFFLINE_H, PALE);
+	hline(0, DW, HEADER_H + OFFLINE_H, 1.0, LIGHT);
+	text_box(SEMI, 8.5, MARGIN, HEADER_H, DW - 2 * MARGIN, OFFLINE_H, CENTRE, DARK,
+		 "No Wi-Fi \xc2\xb7 Messages queue until connected");
+}
 static int listen_pending(int *st, int *pct, char *why, size_t wn);
 static void chat_draw(void) {
 	set_sync();
@@ -2177,6 +2254,7 @@ static void chat_draw(void) {
 	draw_header();
 	if (speak_available()) draw_tts();
 	else draw_ctx();
+	draw_offline_banner();
 	if (has_bar()) draw_bookbar();
 	draw_transcript();
 	draw_box();
@@ -2276,28 +2354,24 @@ static void send_or_note(void) {
 		stack(), redraw(RD_FAST);
 		return;
 	}
-	if (online() && cur_start >= 0 && starters() && turn_pid <= 0) {   /* a question chosen: its words, what is typed after them */
+	if (cur_start >= 0 && starters() && turn_pid <= 0) {   /* a question chosen: its words, what is typed after them */
 		int n;
 		const char *t = ed_text(&n), *q = starters()[cur_start].prompt;
 		char *m = malloc(strlen(q) + (size_t)n + 4);
 		if (!m) return;
 		sprintf(m, "%s", q);
 		if (!box_empty()) sprintf(m + strlen(m), "\n\n%.*s", n, t);
-		logm("bookchat: the question \"%s\" sent", starters()[cur_start].label);
+		logm("bookchat: the question \"%s\" %s", starters()[cur_start].label, online() ? "sent" : "queued offline");
 		cur_start = -1;
 		box_set(m);
 		free(m);
 		place_editor(), stack();
-		send_message();
+		if (online()) send_message();
+		else queue_offline_message();
 		return;
 	}
 	if (online()) send_message();
-	else if (!box_empty() && !wifi_note) {   /* (it stays in the box, and in the draft when closed) */
-		snprintf(ag_err_msg, sizeof(ag_err_msg), "%s", wifi_off_say("No Wi-Fi yet: Send works once it's connected. Your message stays here, even if you close the app."));
-		wifi_note = 1;
-		stack();
-		redraw(RD_FAST);
-	}
+	else if (!box_empty()) queue_offline_message();
 }
 static int enter_sends(void) {   /* Enter on a physical keyboard (shift+Enter: a new line); not while an answer comes */
 	if (turn_pid <= 0 && !box_empty()) send_or_note();
@@ -2500,7 +2574,7 @@ static void chat_enter(void) {
  * agent_call_resume); an empty chat starts a new call with its items (agent_voice_new). This screen stays underneath
  * so ending the call returns here via agent_back_from_call(). */
 static void talk(void) {
-	if (!talk_shown() || turn_pid > 0) return;
+	if (!talk_shown() || turn_pid > 0 || !headset_calls()) return;
 	edit_end(0);
 	if (ag_chat_empty()) {
 		const char *d[AG_MAX_ITEMS], *t[AG_MAX_ITEMS];
@@ -2542,8 +2616,9 @@ Screen agent_screen = {
 	.name = "bookchat", .enter = chat_enter, .draw = chat_draw, .event = chat_event, .tick = chat_tick,
 	.leave = chat_leave, .resume = chat_resume, .flush = chat_flush, .moves = 1,
 };
-/* connectivity changed (via agent_online): update Send button and send any queued offline starter */
+/* connectivity changed (via agent_online): update banner, queued-message Send buttons, and offline voice screen */
 void agent_online_changed(void) {
+	if (top() == &agent_call_screen) { ag_call_online_changed(); return; }
 	if (top() != &agent_screen || turn_pid > 0) return;
 	if (ask_waiting && online()) {   /* (a Summarize that came while offline) */
 		char *q = ask_waiting;
@@ -2552,16 +2627,13 @@ void agent_online_changed(void) {
 		free(q);
 		return;
 	}
-	if (wifi_note && online()) {
-		wifi_note = 0, ag_err_msg[0] = 0;
-		stack();
-		redraw(RD_FAST);
-		return;
-	}
-	draw_send();
-	double cx, cy;
-	send_xy(&cx, &cy);
-	update(drect(cx - SB / 2 - 4, cy - SB / 2 - 4, SB + 8, SB + 8), WF_GL16, 0);
+	if (wifi_note && online()) wifi_note = 0, ag_err_msg[0] = 0;
+	stack();
+	redraw(RD_FAST);
+}
+void agent_headset_changed(void) {
+	if (top() != &agent_screen || !talk_shown()) return;
+	redraw(RD_FAST);
 }
 /* ---- question long-press menu: Edit · Delete -----------------------------------------------------------------------
  * Edit loads the question into the input box with an "Editing" bar; Send branches a new version while keeping the

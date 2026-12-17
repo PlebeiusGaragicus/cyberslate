@@ -832,6 +832,13 @@ void ag_call_audio_synced(const char *chat_name, const char *base, const char *t
 	}
 	if (hit && top() == &agent_call_screen) redraw(RD_FAST);
 }
+void ag_call_online_changed(void) {
+	if (wifi_online()) {
+		if (call != C_OFF && call != C_ENDING) call_retry();
+		agent_sync_pending();
+	}
+	if (top() == &agent_call_screen) redraw(RD_FAST);
+}
 /* ---- the screen ------------------------------------------------------------------------------------------------------------ */
 enum { HOT_CALL = 1, HOT_VOICE, HOT_DELETE, HOT_VIEW_EXPAND, HOT_VIEW_CLOSE, HOT_VIEW_PREV, HOT_VIEW_NEXT, HOT_VIEW_SHOW_ALL, HOT_SAVED_RETRY, HOT_PTT = 50, HOT_SEND, HOT_GLYPH_INT, HOT_VIEW_ROW0 = 120, HOT_AUD_PLAY0 = 200, HOT_AUD_BODY0 = 260 };
 static void icon_phone(double cx, double cy, double s, int g) {   /* a handset: the arc and its two ends */
@@ -1028,6 +1035,13 @@ static void bt_draw(void) {
 	const char *el = call == C_ENDING ? "Ending…" : "End";
 	vb_x = in_call ? 12 + (30 + 18 + 12 + text_w(BOLD, 11.5, el) + 26) + 20 : 76 + text_w(SEMI, 15, "Talk") + 16;
 	voice_button(vb_x);
+	int on_net = wifi_online();
+	if (!on_net && !getenv("CYBERSLATE_PREVIEW")) {
+		fill_rect(0, HEADER_H, DW, 40.0, PALE);
+		hline(0, DW, HEADER_H + 40.0, 1.0, LIGHT);
+		text_box(SEMI, 8.5, MARGIN, HEADER_H, w, 40.0, CENTRE, DARK, "No Wi-Fi \xc2\xb7 Audio saves until connected");
+		y = HEADER_H + 40.0 + 12.0;
+	}
 	const char *ml = call_mode;
 	if (call_nv || ml[0]) {   /* (what it's about, and its mode: a grey line) */
 		char a[400];
@@ -1043,7 +1057,7 @@ static void bt_draw(void) {
 	if (in_call) {
 		int state_b = !continuous && holding;
 		int state_c = continuous && !holding;
-		int can_send = (draft_open || pieces_out > 0 || live_partial[0] || has_unsent_user()) && !send_pending && call != C_ENDING && saved_cnt == 0;
+		int can_send = on_net && (draft_open || pieces_out > 0 || live_partial[0] || has_unsent_user()) && !send_pending && call != C_ENDING && saved_cnt == 0;
 		/* Row 1: Left [ Continuous: On/Off ] pill · Center ~M:SS (5 s step) · Right status */
 		const char *pl = continuous ? "Continuous: On" : "Continuous: Off";
 		double pw = text_w(SEMI, 8.5, pl) + 34, ph = 42, px = MARGIN, py = sy + 2;
@@ -1093,7 +1107,14 @@ static void bt_draw(void) {
 			vglyph_draw(&vg);
 			if (call == C_SPEAKING || call == C_THINKING) hot(HOT_GLYPH_INT, MARGIN, by, DOCK_C_L, bh2, 22);
 			double sx = MARGIN + DOCK_C_L + DOCK_BGAP;
-			if (can_send) button(HOT_SEND, sx, by, DOCK_C_R, bh2, "Send", 1);
+			if (!on_net) {
+				if (call != C_STARTING && call != C_ENDING) button(HOT_SEND, sx, by, DOCK_C_R, bh2, "Done", 0);
+				else {
+					round_rect(sx, by, DOCK_C_R, bh2, 22, WHITE);
+					round_frame(sx, by, DOCK_C_R, bh2, 22, 2, LIGHT);
+					text_box(SEMI, 12.5, sx + 8, by, DOCK_C_R - 16, bh2, CENTRE, GRAY, "Done");
+				}
+			} else if (can_send) button(HOT_SEND, sx, by, DOCK_C_R, bh2, "Send", 1);
 			else {
 				round_rect(sx, by, DOCK_C_R, bh2, 22, WHITE);
 				round_frame(sx, by, DOCK_C_R, bh2, 22, 2, LIGHT);
@@ -1127,8 +1148,8 @@ static void bt_draw(void) {
 		hot_shape(HOT_CALL, MARGIN, by - 10, w, bh2 + 20, MARGIN, by, w, bh2, 22);
 	}
 	bottom = DOCK_TOP;
-	/* Legacy offline saved-audio banner ONLY when no inline audio bubble is shown */
-	if (saved_cnt > 0 && !has_pending_audio() && bottom - y > 160) {
+	/* Legacy saved-audio banner when online (e.g. Studio temporarily unreachable) and no inline audio bubble is shown */
+	if (saved_cnt > 0 && on_net && !has_pending_audio() && bottom - y > 160) {
 		double sh = 74, cy = bottom - sh - 6;
 		int on_net = wifi_online();
 		round_rect(MARGIN, cy, w, sh, 16, PALE);
@@ -1609,7 +1630,22 @@ static void bt_event(const Ev *e) {
 		redraw(RD_FAST);
 		return;
 	}
-	if (e->hot == HOT_SEND && call != C_OFF && call != C_ENDING) {   /* (what you said, all of it, answered) */
+	if (e->hot == HOT_SEND && call != C_OFF && call != C_ENDING) {   /* (what you said, all of it, answered — or Done while offline in Continuous) */
+		if (!wifi_online()) {
+			if (continuous && call != C_STARTING) {
+				continuous = 0;
+				call_continuous(0);
+				cap_timer_pause();
+				if (call == C_HEARING) {
+					call_pause();
+					if (!pieces_out) pieces_out = 1;
+				}
+				vglyph_reset(&vg, 0);
+				logm("butler: done (offline continuous)");
+				redraw(RD_FAST);
+			}
+			return;
+		}
 		int has_live = draft_open || pieces_out > 0 || live_partial[0];
 		if ((!has_live && !has_unsent_user()) || send_pending || saved_cnt > 0) return;
 		bt_playing[0] = 0;

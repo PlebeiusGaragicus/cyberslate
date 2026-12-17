@@ -14,6 +14,7 @@ extern Screen agent_more_screen, agent_speed_screen, agent_call_screen, agent_bo
 typedef struct { char name[24], title[160]; long when; int voice, turns; } AgentChatRef;   /* name "" = current chat */
 extern int (*agent_online)(void);
 void agent_online_changed(void);
+void agent_headset_changed(void);
 void agent_stop_turn(void);
 void agent_ask(const char *book_dir, const char *title);
 void agent_book_chats(const char *book_dir, const char *title);

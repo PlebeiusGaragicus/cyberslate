@@ -1204,7 +1204,8 @@ static int record(const char *out, double max_s, const char *copy)
 		say_line("err the memo couldn't be written (%s)", strerror(errno));
 		return 1;
 	}
-	fd = sco_open(addr, NULL);
+	/* Silent warmup when starting paused (no misleading "talk now" chime); rising C5->G5 when recording starts immediately. */
+	fd = paused ? sco_open_warm(addr, NULL) : sco_open(addr, NULL);
 	/* the beep back through the headset's mic */
 	if (fd >= 0)
 		L.skip = (long long)(sco_skip_s * 16000);

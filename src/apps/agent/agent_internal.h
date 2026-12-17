@@ -80,4 +80,5 @@ void ag_icon_voice_bars(double cx, double cy, double s, int g);
 void ag_home_jobs_changed(void);
 int ag_reopen_name(const char *name);
 void ag_call_audio_synced(const char *chat_name, const char *base, const char *text);
+void ag_call_online_changed(void);
 #endif

@@ -477,6 +477,7 @@ static void *tx_main(void *arg)
 static int waves;   /* --wave */
 static int ptt;     /* (mu) push to talk: `talk` begins a phrase and `send` ends it; the voice alone starts nothing */
 static int continuous_mode;   /* (mu) Continuous: On in UI (explicit-send mode with immediate VAD barge-in) */
+static int cont_armed;        /* (mu) Continuous has played its C5->G5 start chime (stays 1 across replies/barge-in) */
 static int send_req;   /* (mu) `send` asked: flush all held chunks and send */
 static char save_dir[512];   /* --save-dir DIR: durable storage for offline/untranscribed WAVs (never unlinked on exit) */
 typedef struct HoldChunk {
@@ -2259,6 +2260,8 @@ static void *stt_main(void *arg)
 	int live_offline_notified = 0;
 	int link_fails = 0;         /* chunks in a row the link didn't take */
 	double link_retry_at = 0;   /* when a saved chunk is tried next */
+	int ws_fails = 0;           /* live WebSocket open failures in a row (backs off when offline) */
+	double ws_retry_at = 0;     /* earliest time to retry ws_open during hearing */
 	unsigned seen_reset = 0;
 	while (!quitting) {
 		/* 1. A chunk to write out. One not tried yet comes first: the live stream holds most of it and its commit is all
@@ -2271,11 +2274,13 @@ static void *stt_main(void *arg)
 			live_offline_notified = 0;
 			link_fails = 0;
 			link_retry_at = 0;
+			ws_fails = 0;
+			ws_retry_at = 0;
 		}
 		HoldChunk *hc = NULL;
 		int asked = retry_req;
 		if (asked)
-			retry_req = 0, link_fails = 0, link_retry_at = 0;
+			retry_req = 0, link_fails = 0, link_retry_at = 0, ws_fails = 0, ws_retry_at = 0;
 		/* Only treat the live socket as carrying a phrase once sure voice was heard: silent waiting in Continuous
 		 * mode must not hold up saved-clip retries for 12-60 s. */
 		int carrying = ptt && state == HEARING && ws.curl && ws.seq == live_seq && sure > 0;
@@ -2310,6 +2315,7 @@ static void *stt_main(void *arg)
 				hc->said = said, said = NULL;
 				hc->done = 1, hc->offline = 0;
 				link_fails = 0, link_retry_at = 0;
+				ws_fails = 0, ws_retry_at = 0;
 				live_offline_notified = 0;
 				chunk_tell(hc);
 				gone = chunks_settle();
@@ -2370,15 +2376,26 @@ static void *stt_main(void *arg)
 		pthread_mutex_unlock(&mu);
 
 		if (hearing) {
-			if (!ws.curl && ws_open(&ws) != 0) {
-				/* Offline while recording: keep recording into ptt_pcm and notify UI once (never on brief
-				 * unconfirmed auto-barge, nor for a server that answered and has no streaming) */
-				if (!(auto_wait && cur_n < 16000 * 3) && !live_offline_notified && cur_n >= 16000 && !ws.http) {
-					live_offline_notified = 1;
-					live_lost(cur_n);
+			if (!ws.curl) {
+				if (sco_now() >= ws_retry_at) {
+					if (ws_open(&ws) == 0) {
+						ws_fails = 0;
+						ws_retry_at = 0;
+					} else {
+						ws_fails++;
+						ws_retry_at = sco_now() + retry_wait(ws_fails);
+					}
 				}
-				usleep(120000);
-				continue;
+				if (!ws.curl) {
+					/* Offline while recording: keep recording into ptt_pcm and notify UI once (never on brief
+					 * unconfirmed auto-barge, nor for a server that answered and has no streaming) */
+					if (!(auto_wait && cur_n < 16000 * 3) && !live_offline_notified && cur_n >= 16000 && !ws.http) {
+						live_offline_notified = 1;
+						live_lost(cur_n);
+					}
+					usleep(120000);
+					continue;
+				}
 			}
 			if (ws.curl) {
 				if (ws.seq != cur_seq) {
@@ -2629,7 +2646,8 @@ int main(int argc, char **argv)
 	lp_init();
 	if (keys())
 		return 1;
-	sco_fd = sco_open(addr, NULL);
+	/* Under --ptt (Assistant & Blank Slate), warm SCO silently so Paused stays quiet; active capture plays C5->G5. */
+	sco_fd = ptt ? sco_open_warm(addr, NULL) : sco_open(addr, NULL);
 	if (sco_fd < 0)
 		return 1;
 	pthread_t rx, tx, tts, wk, stt;
@@ -2692,7 +2710,10 @@ int main(int argc, char **argv)
 						pthread_mutex_unlock(&mu);
 					} else if (!strncmp(l, "continuous ", 11)) {   /* Continuous: On/Off in UI (explicit-send mode) */
 						pthread_mutex_lock(&mu);
-						continuous_mode = l[11] == '1';
+						int want = l[11] == '1';
+						if (want != continuous_mode)
+							cont_armed = 0;
+						continuous_mode = want;
 						if (!continuous_mode && barge_auto && barge_held)
 							barge_auto_cancel();
 						pthread_cond_broadcast(&cv);
@@ -2721,8 +2742,11 @@ int main(int argc, char **argv)
 								}
 								if (state != HEARING) {
 									phrase_begin();
-									if (ptt && !continuous_mode)
+									if (ptt && (!continuous_mode || !cont_armed)) {
 										cue(1);
+										if (continuous_mode)
+											cont_armed = 1;
+									}
 								}
 							}
 						}

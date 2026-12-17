@@ -126,7 +126,7 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 	if (studio ? !talk_cmd : !call_cmd) NO("Calls aren't on this Kindle");
 	if (on) NO("A call is on in %s", owner);
 	if (lock_showing()) NO("The Kindle is locked");
-	if (!wifi_online()) NO("Calls need Wi-Fi");
+	if (studio && !wifi_online()) NO("Calls need Wi-Fi");
 	if ((pyapp_sound_busy() & 1) || pyapp_record_early_on() || dictate_state() > 0) NO("A recording is on");
 	call_defaults(model, sizeof(model), voice, sizeof(voice), &speed);
 	if (o->model && call_model_ok(o->model)) snprintf(model, sizeof(model), "%s", o->model);

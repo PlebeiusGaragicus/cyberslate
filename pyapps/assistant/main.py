@@ -54,6 +54,7 @@ HOT_UNSENT_SEND = 16
 HOT_MODAL_CLOSE = 17
 HOT_MODAL_UNDO = 18
 HOT_MODAL_BG = 19
+HOT_SWITCH_VOICE = 21
 
 # Inline visual pills (200..259), offline audio bubbles (300..459), tappable saved cards (500..559), inline proposals (600..759)
 HOT_VIS_ROW0 = 200
@@ -228,6 +229,8 @@ class SessionScreen(Screen):
         self.note = ""
         self.tool_status = ""
         self._session_started = False
+        self._last_online = True
+        self._last_mic_ready = False
         self.dock = kit.VoiceDock(
             self.a,
             continuous=_continuous_get(self.a.data) if self.a.data else False,
@@ -265,21 +268,38 @@ class SessionScreen(Screen):
             item, self.seed_item = self.seed_item, None
             self.apply_seed(item, start_now=False)
         pv = self.preview_kind or os.environ.get("CYBERSLATE_ASSISTANT_PREVIEW", "")
-        if (self.a.preview or self.preview_kind) and pv in ("desk", "proposal", "detail", "saved", "paused", "held", "continuous", "audio_bubble"):
+        if (self.a.preview or self.preview_kind) and pv in ("desk", "proposal", "detail", "saved", "paused", "held", "continuous", "audio_bubble", "offline_text", "offline_voice"):
             self._seed_preview(pv)
             return
         # Defer starting audio/sync one beat so `goto_files` / `goto_doc` / `goto_seed` settle cleanly.
         self.a.after(0.01, self._begin_session)
 
+    def _is_online(self) -> bool:
+        pk = getattr(self, "preview_kind", "")
+        if pk in ("offline_text", "offline_voice"):
+            return False
+        if getattr(self.a, "preview", False):
+            return True
+        return bool(self.a.wifi()[1] or self.a.piggyback())
+
+    def _has_headset(self) -> bool:
+        pk = getattr(self, "preview_kind", "")
+        if pk == "offline_voice":
+            return True
+        if pk == "offline_text" or getattr(self.a, "preview", False):
+            return False
+        return self.a.mic() >= 2
+
     def _begin_session(self) -> None:
         if self._session_started or self.a.top() is not self:
             return
         self._session_started = True
+        self._last_online = self._is_online()
         self.a.rad.sync()
-        if any(t.get("pending") and t.get("audio") for t in self.turns) and (self.a.wifi()[1] or self.a.piggyback()):
+        if any(t.get("pending") and t.get("audio") for t in self.turns) and self._last_online:
             self.a.sync_pending_audio()
-        mic = 0 if self.a.preview else self.a.mic()
-        has_mic = mic >= 1
+        has_mic = self._has_headset()
+        self._last_mic_ready = has_mic
         self.mode = "voice" if has_mic else "text"
         if self.mode == "voice":
             self._start_call()
@@ -336,8 +356,24 @@ class SessionScreen(Screen):
 
     def _seed_preview(self, kind: str = "desk") -> None:
         self._session_started = True
-        self.mode = "voice" if kind in ("desk", "saved", "paused", "held", "continuous") else "text"
-        self.call_state = "listening" if self.mode == "voice" else "off"
+        self.preview_kind = kind
+        self.mode = "voice" if kind in ("desk", "saved", "paused", "held", "continuous", "offline_voice") else "text"
+        self.call_state = "hearing" if kind == "offline_voice" else ("listening" if self.mode == "voice" else "off")
+        self._last_online = kind not in ("offline_text", "offline_voice")
+        self._last_mic_ready = kind == "offline_voice"
+        if kind == "offline_text":
+            self.visuals = []
+            self.active_vis = None
+            self.turns = [{"role": "user", "text": "Remind me to buy olive oil and limes before dinner.", "unsent": True}]
+            return
+        if kind == "offline_voice":
+            self.visuals = []
+            self.active_vis = None
+            self.dock.continuous = True
+            self.dock.holding = False
+            self.dock.timer_set(15.0)
+            self.turns = [{"role": "user", "audio": "S-20261217-143000-1.wav", "secs": 12, "text": "", "pending": True}]
+            return
         v1 = (
             'root = Card([header, tbl])\n'
             'header = Text("Firehouse Meal Scaling (1.5x)", "heading")\n'
@@ -960,7 +996,8 @@ class SessionScreen(Screen):
 
     def _can_send_voice(self) -> bool:
         return (
-            (self._has_live() or bool(self._unsent_texts()))
+            self._is_online()
+            and (self._has_live() or bool(self._unsent_texts()))
             and not self.send_pending
             and self.call_state not in ("off", "starting", "ending")
             and self.saved_cnt == 0
@@ -1035,10 +1072,12 @@ class SessionScreen(Screen):
             self.a.redraw(RD_FAST)
 
     def _send_unsent_turns(self) -> bool:
+        if not self._is_online():
+            return False
         parts = self._unsent_texts()
         if not parts:
             return False
-        combined = " ".join(parts)
+        combined = "\n\n".join(parts) if self.mode == "text" else " ".join(parts)
         for t in self.turns:
             if t.get("unsent"):
                 t.pop("unsent", None)
@@ -1056,6 +1095,18 @@ class SessionScreen(Screen):
 
     def _on_dock_send(self) -> None:
         self._stop_audio_preview()
+        if not self._is_online():
+            if self.dock.continuous and self.call_state not in ("off", "starting", "ending"):
+                self.dock.continuous = False
+                self.dock.timer_pause()
+                self.dock.sync_capturing(enabled=True)
+                self.a.call_continuous(False)
+                if self.call_state == "hearing":
+                    self.a.call_pause()
+                    if not self.pieces_out:
+                        self.pieces_out = 1
+                self.a.redraw(RD_FAST)
+            return
         if not self._can_send_voice():
             return
         if not self._has_live() and self._unsent_texts():
@@ -1070,6 +1121,25 @@ class SessionScreen(Screen):
     def tick(self) -> None:
         if self.mode == "voice" and self.call_state not in ("off", "starting", "ending"):
             self.dock.tick_timer(active=True)
+        if self.a.preview or not self._session_started:
+            return
+        dirty = False
+        on_net = self._is_online()
+        if on_net != self._last_online:
+            self._last_online = on_net
+            if on_net:
+                if self.a.calling():
+                    self.a.call_retry()
+                if self._has_pending_audio():
+                    self.a.sync_pending_audio()
+            dirty = True
+        if self.mode == "text":
+            mic_ready = self._has_headset()
+            if mic_ready != self._last_mic_ready:
+                self._last_mic_ready = mic_ready
+                dirty = True
+        if dirty:
+            self.a.redraw(RD_FAST)
 
     def _clear_placeholder(self) -> None:
         self.turns = [t for t in self.turns if not _is_placeholder(t)]
@@ -1330,6 +1400,7 @@ class SessionScreen(Screen):
             self.tool_status = ""
             if self.note and ("headset" in self.note.lower() or "mic" in self.note.lower()):
                 self.mode = "text"
+                self._last_mic_ready = self._has_headset()
                 self._ensure_conv()
                 if self._seed_echo:
                     msg, self._seed_echo = self._seed_echo, ""
@@ -1371,12 +1442,27 @@ class SessionScreen(Screen):
         self.conv = agentkit.Conversation(p)
         if not self.conv.messages and self.turns:
             for t in self.turns:
-                if t.get("role") in ("user", "assistant") and t.get("text"):
+                if t.get("role") in ("user", "assistant") and t.get("text") and not t.get("pending") and not t.get("unsent"):
                     self.conv.messages.append({"role": t["role"], "content": t["text"]})
 
     def _send_text(self, text: str, already_shown: bool = False) -> None:
         msg = (text or "").strip()
         if not msg or self.active_turn:
+            return
+        if not self._is_online():
+            self.note = ""
+            if not self.started_at:
+                self.started_at = time.time()
+            if not already_shown:
+                self.turns.append({"role": "user", "text": msg, "unsent": True})
+            elif self.turns and self.turns[-1].get("role") == "user":
+                self.turns[-1]["unsent"] = True
+            self.ed_id = f"asst-{int(time.time() * 1000)}"
+            self.ed_text = ""
+            self.draft_text = ""
+            self.follow = True
+            self._save_held()
+            self.a.redraw(RD_FAST)
             return
         self._ensure_conv()
         assert self.conv is not None
@@ -1470,6 +1556,13 @@ class SessionScreen(Screen):
 
         w = DW - 2 * MARGIN
         y = HEADER_H + 10.0
+        on_net = self._is_online()
+        if not on_net:
+            d.fill_rect(0, HEADER_H, DW, 40.0, PALE)
+            d.hline(0, DW, HEADER_H + 40.0, 1.0, LIGHT)
+            banner = "No Wi-Fi · Audio saves until connected" if self.mode == "voice" else "No Wi-Fi · Messages queue until connected"
+            d.text_box(SEMI, 8.5, MARGIN, HEADER_H, w, 40.0, CENTRE, DARK, banner)
+            y = HEADER_H + 40.0 + 10.0
 
         if self.note:
             d.text_wrap(SANS, 8.5, MARGIN, y, w, 2, 0, LEFT, BLACK, self.note)
@@ -1484,8 +1577,8 @@ class SessionScreen(Screen):
             ed_y = bot_y - box_h
             footer_top = ed_y - 10.0
 
-        # Legacy offline saved-audio banner ONLY when helper emitted `saved N S` without durable inline bubbles
-        if self.saved_cnt > 0 and not self._has_pending_audio() and footer_top - y > 160:
+        # Legacy saved-audio banner ONLY when online (e.g. Studio temporarily unreachable) and no inline audio bubble is shown
+        if self.saved_cnt > 0 and on_net and not self._has_pending_audio() and footer_top - y > 160:
             sh = 74.0
             scy = footer_top - sh - 6.0
             self._draw_saved_audio_card(d, MARGIN, scy, w, sh)
@@ -1757,12 +1850,20 @@ class SessionScreen(Screen):
         elif self.mode == "text" and self._unsent_texts():
             rows.append((-1, {"role": "unsent_action", "text": ""}))
 
+        on_net = self._is_online()
         if not rows:
-            prompt = (
-                "Speak naturally — ask about your schedule, recipes, training, home upkeep, or plans."
-                if self.mode == "voice"
-                else "No headset connected — type anything to talk with your private local Assistant."
-            )
+            if self.mode == "voice":
+                prompt = (
+                    "Speak naturally — ask about your schedule, recipes, training, home upkeep, or plans."
+                    if on_net
+                    else "Speak naturally — your voice saves here until Wi-Fi returns."
+                )
+            else:
+                prompt = (
+                    "No headset connected — type anything to talk with your private local Assistant."
+                    if on_net
+                    else "No headset connected — type anything to queue it until Wi-Fi returns."
+                )
             d.text_wrap(SANS, 9.5, x + 20, y + 24, w - 40, 4, 0, CENTRE, DARK, prompt)
             self.scroll_max = 0.0
             return
@@ -1818,7 +1919,6 @@ class SessionScreen(Screen):
         aud_hot_n = 0
         saved_hot_n = 0
         prop_hot_n = 0
-        on_net = self.a.wifi()[1] or self.a.piggyback()
         with d.clip(0, y, DW, view_h):
             for (tidx, r), h in zip(rows, heights):
                 if ly + h > y - 4 and ly < y + view_h:
@@ -1872,9 +1972,13 @@ class SessionScreen(Screen):
                         else:
                             kit.draw_live_text(d, self.a, SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw - 2 * BUB_PX, lh_u, txt, btail)
                     elif role == "unsent_action":
-                        sw, sh = 188.0, 46.0
-                        sx = x + w - sw
-                        d.small_button(HOT_UNSENT_SEND, sx, ly + 2, sw, sh, "Send now ›", 1)
+                        sh = 46.0
+                        if on_net:
+                            sw = 188.0
+                            sx = x + w - sw
+                            d.small_button(HOT_UNSENT_SEND, sx, ly + 2, sw, sh, "Send now ›", 1)
+                        else:
+                            d.text_box(SANS, 8.5, x, ly + 2, w, sh, RIGHT, GRAY, "Queued · waiting for Wi-Fi")
                     elif role == "tool":
                         ph = 30.0
                         pw = min(w, self.a.text_w(SANS, 8.0, txt) + 46.0)
@@ -1965,6 +2069,7 @@ class SessionScreen(Screen):
             d.round_rect(DW - 12, sby, 4, sh, 2, GRAY)
 
     def _draw_footer(self, d: Draw, w: float) -> None:
+        on_net = self._is_online()
         if self.mode == "voice":
             in_call = self.call_state != "off"
             if in_call:
@@ -1979,13 +2084,14 @@ class SessionScreen(Screen):
                     else "Recording" if self.dock.continuous
                     else "Paused"
                 )
+                offline_cont = (not on_net) and self.dock.continuous
                 self.dock.draw(
                     d,
                     enabled=dock_en,
                     status=status,
-                    action_label="Send",
-                    action_enabled=self._can_send_voice(),
-                    action_primary=True,
+                    action_label="Done" if offline_cont else "Send",
+                    action_enabled=dock_en if offline_cont else self._can_send_voice(),
+                    action_primary=not offline_cont,
                     done_label="",
                     ptt_sub="" if (self.draft_open or self.live_partial) else "Hold anywhere",
                     glyph_tappable=(self.call_state in ("speaking", "thinking")),
@@ -1998,18 +2104,31 @@ class SessionScreen(Screen):
             box_h = 84.0
             bot_y = (KB_TOP - 8.0) if self.kb_up else (DH - 20.0)
             ed_y = bot_y - box_h
-            btn_w = 128.0
-            ed_w = w - btn_w - 14
+            talk_s = 64.0
+            gap = 12.0
+            btn_w = 112.0
+            ed_w = w - btn_w - gap - talk_s - gap
             d.round_frame(MARGIN, ed_y, ed_w, box_h, 20, 2, BLACK)
             d.editor(
                 self.ed_id, MARGIN + 14, ed_w - 28, 10.5, ed_y + 10,
                 DH - 28.0, KB_TOP - 16.0, kb=self.kb_up, text=self.ed_text,
                 fx=MARGIN + 8, fw=ed_w - 16, single=1,
             )
+            sx = MARGIN + ed_w + gap
             if self.active_turn:
-                d.small_button(HOT_TYPE_STOP, MARGIN + ed_w + 14, ed_y + 10, btn_w, 64, "Stop", 1)
+                d.small_button(HOT_TYPE_STOP, sx, ed_y + 10, btn_w, 64, "Stop", 1)
             else:
-                d.small_button(HOT_TYPE_SEND, MARGIN + ed_w + 14, ed_y + 10, btn_w, 64, "Send", 1)
+                d.small_button(HOT_TYPE_SEND, sx, ed_y + 10, btn_w, 64, "Send", 1)
+            tcx = sx + btn_w + gap + talk_s / 2.0
+            tcy = ed_y + box_h / 2.0
+            voice_on = (not self.active_turn) and self._last_mic_ready
+            vc = BLACK if voice_on else LIGHT
+            d.ring(tcx, tcy, talk_s / 2.0 - 1.5, 3.0, vc)
+            bs = 34.0
+            for bi, bh in enumerate((0.30, 0.62, 0.92, 0.62, 0.30)):
+                d.round_rect(tcx + 2.0 - bs * 0.5 + bi * bs * 0.22, tcy - bh * bs / 2.0, bs * 0.13, bh * bs, bs * 0.065, vc)
+            if voice_on:
+                d.hot(HOT_SWITCH_VOICE, tcx - talk_s / 2.0, tcy - talk_s / 2.0, talk_s, talk_s, talk_s / 2.0)
 
     # ---- Events ----
     def event(self, e: Ev) -> None:
@@ -2178,6 +2297,12 @@ class SessionScreen(Screen):
 
         if e.hot == HOT_TYPE_SEND and self.mode == "text":
             self._send_text(self.draft_text)
+            return
+
+        if e.hot == HOT_SWITCH_VOICE and self.mode == "text" and not self.active_turn and self._has_headset():
+            self.kb_up = False
+            self.mode = "voice"
+            self._start_call()
             return
 
         if e.hot == HOT_TYPE_STOP and self.active_turn:
