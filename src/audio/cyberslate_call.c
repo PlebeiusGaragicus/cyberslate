@@ -291,10 +291,10 @@ static int tts_busy;                  /* (mu) 1 while tts_main is actively synth
 static int preview_active;            /* (mu) 1 while only a voice-picker audition sample is queued or speaking */
 static unsigned preview_gen;          /* (mu) bumped per audition sample so a new sample replaces an old one cleanly */
 static int pip_only_tx;               /* (mu) 1 while txq holds only a software-volume feedback pip */
-static int barge_held, barge_auto, barge_state, barge_hangup, utt_barge;   /* (mu) paused by a barge-in (barge_hold,
-		below); barge_auto: Continuous VAD pause awaiting first STT words (auto-resumes after quiet); the state and
-		the hang-up it paused; the phrase handed is the barge-in's */
-static uint32_t vad_win;           /* (mu) 25-frame (250 ms) sliding window of VAD hits during THINKING/SPEAKING */
+static int barge_held, barge_auto, barge_auto_frames, barge_state, barge_hangup, utt_barge;   /* (mu) paused by a
+		barge-in (barge_hold, below); barge_auto: Continuous VAD pause awaiting first STT words (auto-resumes after
+		quiet or BG_MAX_FRAMES); the state and the hang-up it paused; the phrase handed is the barge-in's */
+static uint32_t vad_win;           /* (mu) 25-frame (250 ms) sliding window of VAD hits during active playback */
 static char *first_msg;
 static int first_kind;   /* 0 `first` (shown as yours), 1 `open` (not shown), 2 `say` (typed) */
    /* (under mu) the app's `first TEXT`: the call's first turn, as if said (Journal's "Send to Agent") */      /* answer_done: Claude's stream for the turn has ended */
@@ -472,7 +472,8 @@ static void *tx_main(void *arg)
 #define FRAMES_SURE 25
 #define VAD_SURE 0.7f
 #define FRAMES_PTT 10   /* (push to talk: you meant to speak, so a tenth of a second of sure voice is enough) */
-#define BG_RESUME_FRAMES 180   /* 1.8 s quiet after an automatic barge-in with no words: resume paused TTS */
+#define BG_RESUME_FRAMES 150   /* 1.5 s quiet after an automatic barge-in with no words: resume paused TTS */
+#define BG_MAX_FRAMES 300      /* 3.0 s total cap without STT words (room noise must never stall or drop a reply) */
 static int waves;   /* --wave */
 static int ptt;     /* (mu) push to talk: `talk` begins a phrase and `send` ends it; the voice alone starts nothing */
 static int continuous_mode;   /* (mu) Continuous: On in UI (explicit-send mode with immediate VAD barge-in) */
@@ -613,6 +614,7 @@ static void cut_in(void)   /* (under mu) what it is saying or about to say stops
 		say("cut");
 	barge_held = 0;
 	barge_auto = 0;
+	barge_auto_frames = 0;
 	vad_win = 0;
 	preview_active = 0;
 	pip_only_tx = 0;
@@ -635,7 +637,7 @@ static void barge_hold(void)   /* (under mu) a barge-in: what it says pauses (a 
 }
 static void barge_resume(void)   /* (under mu) no words in it: the answer goes on from where it paused */
 {
-	barge_held = 0, barge_auto = 0, vad_win = 0, hangup = barge_hangup;
+	barge_held = 0, barge_auto = 0, barge_auto_frames = 0, vad_win = 0, hangup = barge_hangup;
 	set_state(barge_state == SPEAKING || tx_len || sq_len ? SPEAKING : !answer_done ? THINKING : LISTENING);
 	say("note barge-in without words: the answer goes on");
 	pthread_cond_broadcast(&cv);
@@ -643,6 +645,7 @@ static void barge_resume(void)   /* (under mu) no words in it: the answer goes o
 static void barge_auto_cancel(void)   /* (under mu) drop an unconfirmed Continuous auto-barge and resume paused TTS */
 {
 	barge_auto = 0;
+	barge_auto_frames = 0;
 	ptt_n = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0, vad_win = 0;
 	live_seq++;
 	if (!live_seq)
@@ -731,6 +734,7 @@ static int phrase_hold(int with_cue)   /* (under mu) a held phrase ends (`pause`
 {
 	int got = 0;
 	barge_auto = 0;
+	barge_auto_frames = 0;
 	if (with_cue)
 		cue(0);
 	if (hold_chunked) {
@@ -884,7 +888,9 @@ static void *rx_main(void *arg)
 			pthread_cond_broadcast(&cv);
 		double now = sco_now();
 		for (int f = 0; f < frames; f++) {
-			int talking_back = (state == THINKING || state == SPEAKING) && !preview_active;
+			/* Under Continuous/PTT, voice barge-in arms only once the assistant is actually SPEAKING (never
+			 * during THINKING right after Send, where a Send-chime echo or post-Send breath would stall the reply). */
+			int talking_back = (ptt ? state == SPEAKING : (state == THINKING || state == SPEAKING)) && !preview_active;
 			int past_cue = now >= cue_until;
 			if (talking_back) {
 				int hit = (v >= VAD_BARGE_THR && past_cue) ? 1 : 0;
@@ -899,26 +905,28 @@ static void *rx_main(void *arg)
 			if (state == HEARING && v >= VAD_SURE && past_cue)
 				sure++;
 			/* Push-to-talk / explicit-send mode: chunk cleanly at natural breath pauses after >= 12 s (60 s safety cap).
-			 * In Continuous mode during THINKING/SPEAKING, a consonant-tolerant sliding-window VAD pauses TTS right away
+			 * In Continuous mode during SPEAKING, a consonant-tolerant sliding-window VAD pauses TTS right away
 			 * (barge_hold) and enters HEARING so live partials stream immediately. Once STT confirms any real word,
-			 * cut_in() finalizes the interrupt; if 1.8 s of quiet passes with no words (cough/noise), barge_auto_cancel()
-			 * resumes TTS where it paused. */
+			 * cut_in() finalizes the interrupt; if 1.5 s of quiet or 3.0 s total pass with no words (cough/room noise),
+			 * barge_auto_cancel() unconditionally resumes TTS where it paused. */
 			if (ptt) {
+				if (state == HEARING && barge_auto && barge_held) {
+					barge_auto_frames++;
+					if (quiet >= BG_RESUME_FRAMES || barge_auto_frames >= BG_MAX_FRAMES) {
+						barge_auto_cancel();
+						continue;
+					}
+				}
 				if (state == HEARING && ((ptt_n >= PTT_SILENCE_MIN && quiet >= PTT_SILENCE_FRAMES) || ptt_n >= PTT_HARD_CAP)) {
 					if (barge_auto && barge_held) {
-						if (sure >= FRAMES_PTT)
-							cut_in();
-						else {
-							barge_auto_cancel();
-							continue;
-						}
+						barge_auto_cancel();
+						continue;
 					}
 					phrase_chunk();
-				} else if (state == HEARING && barge_auto && barge_held && quiet >= BG_RESUME_FRAMES) {
-					barge_auto_cancel();
 				} else if (continuous_mode && barge_hit) {
 					barge_hold();
 					barge_auto = 1;
+					barge_auto_frames = 0;
 					vad_win = 0;
 					voiced = win_hits;
 					phrase_begin();
