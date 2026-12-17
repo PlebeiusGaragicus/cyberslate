@@ -1107,10 +1107,13 @@ scr.mode = "voice"
 class _StubDock:
     holding = False
     continuous = False
+    def timer_start(self): pass
     def timer_reset(self): pass
     def timer_pause(self): pass
     def sync_capturing(self, _v): pass
 scr.dock = _StubDock()
+scr.cur_seg = 0
+scr.tool_seg = 0
 scr._check_spoken_approval = lambda _s: None
 scr._pending_proposals = lambda: []
 scr._on_call("saved_wav", f"{clips[0]} 3")
@@ -1124,6 +1127,40 @@ held_after_end = json.loads(open(held_u, encoding="utf-8").read())
 check("live heard draft becomes unsent=True when call ends before Send",
       any(t.get("text") == "later phrase while earlier waits" and t.get("unsent") for t in held_after_end.get("turns", [])),
       str(held_after_end.get("turns")))
+
+# Continuous barge-in UI: false-trigger resume clears partial cleanly; real barge-in cuts agent above and shows human bubble below
+scr.turns = [{"role": "user", "text": "What is on my list?"}, {"role": "assistant", "text": "First, call the dentist."}]
+scr.draft_open = False
+scr.pieces_out = 0
+scr.send_pending = False
+scr.live_partial = ""
+scr.dock.continuous = True
+scr.call_state = "speaking"
+scr.follow = False
+scr._on_call("state", "hearing")
+check("barge-in hearing scrolls to bottom and enables timer without flashing Send before words",
+      scr.call_state == "hearing" and scr.follow and not scr._can_send_voice(),
+      f"st={scr.call_state} follow={scr.follow} send={scr._can_send_voice()}")
+# False trigger resumes speaking and clears any stray partial without appending ellipsis
+scr.live_partial = "stray"
+scr._on_call("state", "speaking")
+check("barge-in false-trigger resume clears stray partial and leaves agent text intact",
+      scr.call_state == "speaking" and scr.live_partial == "" and not scr.turns[-1]["text"].endswith("…"),
+      f"st={scr.call_state} partial={scr.live_partial!r} last={scr.turns[-1]!r}")
+# Real barge-in: agent streams above while user's live partial renders in bottom human bubble
+scr._on_call("state", "hearing")
+scr._on_call("cut", "")
+scr._on_call("cut", "")
+scr._on_call("partial", "Hold on\tactually")
+scr._on_call("agent", "Second, pick up groceries.")
+check("barge-in appends single ellipsis, keeps agent text above, and streams live human bubble below with Send enabled",
+      scr.turns[-1]["role"] == "assistant"
+      and scr.turns[-1]["text"].startswith("First, call the dentist.…")
+      and not scr.turns[-1]["text"].startswith("First, call the dentist.……")
+      and "Second, pick up groceries." in scr.turns[-1]["text"]
+      and scr.live_partial == "Hold on\tactually"
+      and scr._can_send_voice(),
+      f"turns={scr.turns[-1]!r} partial={scr.live_partial!r}")
 
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nResult: {ok_n} passed, {fail_n} failed")

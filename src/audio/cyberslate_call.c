@@ -291,12 +291,14 @@ static int tts_busy;                  /* (mu) 1 while tts_main is actively synth
 static int preview_active;            /* (mu) 1 while only a voice-picker audition sample is queued or speaking */
 static unsigned preview_gen;          /* (mu) bumped per audition sample so a new sample replaces an old one cleanly */
 static int pip_only_tx;               /* (mu) 1 while txq holds only a software-volume feedback pip */
-static int barge_held, barge_state, barge_hangup, utt_barge;   /* (mu) paused by a barge-in (barge_hold, below); the
-		state and the hang-up it paused; the phrase handed is the barge-in's */
+static int barge_held, barge_auto, barge_state, barge_hangup, utt_barge;   /* (mu) paused by a barge-in (barge_hold,
+		below); barge_auto: Continuous VAD pause awaiting first STT words (auto-resumes after quiet); the state and
+		the hang-up it paused; the phrase handed is the barge-in's */
+static uint32_t vad_win;           /* (mu) 25-frame (250 ms) sliding window of VAD hits during THINKING/SPEAKING */
 static char *first_msg;
 static int first_kind;   /* 0 `first` (shown as yours), 1 `open` (not shown), 2 `say` (typed) */
    /* (under mu) the app's `first TEXT`: the call's first turn, as if said (Journal's "Send to Agent") */      /* answer_done: Claude's stream for the turn has ended */
-#define PRE (16000 * 3 / 10)       /* 0.3 s before the VAD was sure: the phrase's first sound */
+#define PRE (16000 / 2)            /* 0.5 s before the VAD was sure: keeps the interrupting word's full onset */
 static int16_t pre[PRE];
 static size_t pre_pos;
 
@@ -457,7 +459,9 @@ static void *tx_main(void *arg)
 
 /* ---- hearing: the mic, cleaned, and the VAD's state machine ---------------------------------------------------------- */
 #define FRAMES_START 5      /* 50 ms of voice: a phrase begins (listening) */
-#define FRAMES_BARGE 25     /* 250 ms of sure voice: you cut in (thinking, speaking) */
+#define VAD_BARGE_THR 0.75f /* RNNoise speech probability per 10 ms frame for barge-in */
+#define VAD_BARGE_WIN 25    /* 250 ms sliding window (tolerates brief consonant dips) */
+#define VAD_BARGE_NEED 15   /* >= 150 ms of voice in the 250 ms window triggers barge-in */
 #define FRAMES_END 85       /* 0.85 s under the VAD: the phrase is over */
 /* Wait 1.2 s (instead of 0.85 s) when under 1 s of the utterance was sure voice, so brief fillers ("I mean", "Well,")
  * while thinking don't trigger a turn prematurely. */
@@ -468,13 +472,10 @@ static void *tx_main(void *arg)
 #define FRAMES_SURE 25
 #define VAD_SURE 0.7f
 #define FRAMES_PTT 10   /* (push to talk: you meant to speak, so a tenth of a second of sure voice is enough) */
-#define BG_CANCEL_FRAMES 150   /* 1.5 s quiet during background continuous listen without 3+ words: drop silently */
-#define BG_BARGE_WORDS 3       /* minimum spoken words required before background continuous listen interrupts TTS */
+#define BG_RESUME_FRAMES 180   /* 1.8 s quiet after an automatic barge-in with no words: resume paused TTS */
 static int waves;   /* --wave */
 static int ptt;     /* (mu) push to talk: `talk` begins a phrase and `send` ends it; the voice alone starts nothing */
-static int continuous_mode;   /* (mu) Continuous: On in UI (explicit-send mode with 3-word background barge-in) */
-static int bg_listen;         /* (mu) silently streaming mic during THINKING/SPEAKING until BG_BARGE_WORDS confirmed */
-static char bg_partial[4096]; /* (mu) buffered <3-word partial in case assistant finishes speaking while user talks */
+static int continuous_mode;   /* (mu) Continuous: On in UI (explicit-send mode with immediate VAD barge-in) */
 static int send_req;   /* (mu) `send` asked: flush all held chunks and send */
 static char save_dir[512];   /* --save-dir DIR: durable storage for offline/untranscribed WAVs (never unlinked on exit) */
 typedef struct HoldChunk {
@@ -599,11 +600,20 @@ static void sent_clear(void)   /* (under mu) drop queued sentences on cut-in or 
 /* A barge-in pauses playback rather than cutting immediately: output to the headset stops and no next sentence starts,
  * while generation and TTS keep buffering behind the pause. Once STT returns actual words, the answer is cut (`cut`)
  * and the new turn runs; if STT returns empty or too little sure voice was heard, playback resumes where it paused. */
+static int popcnt32(uint32_t x)
+{
+	int n = 0;
+	for (; x; x &= x - 1)
+		n++;
+	return n;
+}
 static void cut_in(void)   /* (under mu) what it is saying or about to say stops, and whatever it was doing for the turn */
 {
 	if (!preview_active && (state == THINKING || state == SPEAKING || (barge_held && (barge_state == THINKING || barge_state == SPEAKING))))
 		say("cut");
 	barge_held = 0;
+	barge_auto = 0;
+	vad_win = 0;
 	preview_active = 0;
 	pip_only_tx = 0;
 	turn++, tx_len = 0;
@@ -625,10 +635,20 @@ static void barge_hold(void)   /* (under mu) a barge-in: what it says pauses (a 
 }
 static void barge_resume(void)   /* (under mu) no words in it: the answer goes on from where it paused */
 {
-	barge_held = 0, hangup = barge_hangup;
+	barge_held = 0, barge_auto = 0, vad_win = 0, hangup = barge_hangup;
 	set_state(barge_state == SPEAKING || tx_len || sq_len ? SPEAKING : !answer_done ? THINKING : LISTENING);
 	say("note barge-in without words: the answer goes on");
 	pthread_cond_broadcast(&cv);
+}
+static void barge_auto_cancel(void)   /* (under mu) drop an unconfirmed Continuous auto-barge and resume paused TTS */
+{
+	barge_auto = 0;
+	ptt_n = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0, vad_win = 0;
+	live_seq++;
+	if (!live_seq)
+		live_seq = 1;
+	barge_resume();
+	say("holding %d", undone_chunks());
 }
 static int count_words(const char *s)
 {
@@ -649,43 +669,7 @@ static int count_words(const char *s)
 		n++;
 	return n;
 }
-static void bg_listen_begin(void)   /* (under mu) silently stream mic during THINKING/SPEAKING without pausing TTS */
-{
-	bg_listen = 1;
-	bg_partial[0] = 0;
-	ptt_n = 0;
-	if (!ptt_grow(PRE))
-		for (size_t i = 0; i < PRE; i++)
-			ptt_pcm[ptt_n++] = pre[(pre_pos + i) % PRE];
-	live_seq++;
-	if (!live_seq)
-		live_seq = 1;
-	quiet = 0, sure = voiced, hold_chunked = 0;
-	pthread_cond_broadcast(&cv);
-}
-static void bg_listen_cancel(void)   /* (under mu) drop background listen silently with zero TTS disruption */
-{
-	bg_listen = 0;
-	bg_partial[0] = 0;
-	ptt_n = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0;
-	live_seq++;
-	if (!live_seq)
-		live_seq = 1;
-}
-static void bg_listen_promote(int cut)   /* (under mu) what was heard in the background is the phrase being heard from
-					    here, its words so far shown (CUT: the answer stops for it) */
-{
-	bg_listen = 0;
-	if (cut)
-		cut_in();
-	hangup = 0;   /* (you went on: the call doesn't end under you) */
-	set_state(HEARING);
-	if (bg_partial[0])
-		say("partial %s", bg_partial);
-	bg_partial[0] = 0;
-	pthread_cond_broadcast(&cv);
-}
-static void phrase_begin(void)   /* (under mu) a phrase from here, the 0.3 s before it in front */
+static void phrase_begin(void)   /* (under mu) a phrase from here, the 0.5 s before it in front */
 {
 	nutt = 0;
 	ptt_n = 0;
@@ -746,6 +730,7 @@ static void phrase_chunk(void)   /* (under mu) PTT silence boundary (or safety c
 static int phrase_hold(int with_cue)   /* (under mu) a held phrase ends (`pause`, `send`): written out and kept; returns 1 if speech was queued */
 {
 	int got = 0;
+	barge_auto = 0;
 	if (with_cue)
 		cue(0);
 	if (hold_chunked) {
@@ -799,7 +784,7 @@ static void dict_end(int keep, const char *err_msg)
 		return;
 	pthread_mutex_lock(&mu);
 	dictating = 0;
-	voiced = 0, quiet = 0;
+	voiced = 0, quiet = 0, vad_win = 0;
 	if (keep && ok) {
 		sco_dict_cue_end(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples());
 		cue_until = sco_now() + 0.9;
@@ -887,7 +872,7 @@ static void *rx_main(void *arg)
 			hp_y = HP_A * (hp_y + raw[i] - hp_x), hp_x = raw[i];
 			int16_t sv = (int16_t)fmaxf(-32767.f, fminf(32767.f, hp_y));
 			pre[pre_pos] = sv, pre_pos = (pre_pos + 1) % PRE;
-			if (state == HEARING || bg_listen) {
+			if (state == HEARING) {
 				if (ptt) {
 					if (ptt_n < PTT_MAX && !ptt_grow(ptt_n + 1))
 						ptt_pcm[ptt_n++] = sv;
@@ -895,28 +880,55 @@ static void *rx_main(void *arg)
 					utt[nutt++] = sv;
 			}
 		}
-		if ((state == HEARING || bg_listen) && ptt)
+		if (state == HEARING && ptt)
 			pthread_cond_broadcast(&cv);
+		double now = sco_now();
 		for (int f = 0; f < frames; f++) {
-			int talking_back = state == THINKING || state == SPEAKING;
-			float need = talking_back ? 0.9f : 0.6f;   /* (its own voice in your ear: surer before it stops) */
-			voiced = v >= need ? voiced + 1 : 0;
+			int talking_back = (state == THINKING || state == SPEAKING) && !preview_active;
+			int past_cue = now >= cue_until;
+			if (talking_back) {
+				int hit = (v >= VAD_BARGE_THR && past_cue) ? 1 : 0;
+				vad_win = ((vad_win << 1) | (uint32_t)hit) & ((1u << VAD_BARGE_WIN) - 1u);
+			} else {
+				vad_win = 0;
+			}
+			int win_hits = talking_back ? popcnt32(vad_win) : 0;
+			int barge_hit = talking_back && !barge_held && v >= VAD_BARGE_THR && past_cue && win_hits >= VAD_BARGE_NEED;
+			voiced = v >= 0.6f ? voiced + 1 : 0;
 			quiet = v < 0.35f ? quiet + 1 : 0;
-			if ((state == HEARING || bg_listen) && v >= VAD_SURE && sco_now() >= cue_until)
+			if (state == HEARING && v >= VAD_SURE && past_cue)
 				sure++;
 			/* Push-to-talk / explicit-send mode: chunk cleanly at natural breath pauses after >= 12 s (60 s safety cap).
-			 * In Continuous mode during THINKING/SPEAKING, silently monitor speech (`bg_listen`) and pause TTS only once
-			 * live STT confirms 3+ real words, then promote seamlessly to HEARING without ever auto-sending. */
+			 * In Continuous mode during THINKING/SPEAKING, a consonant-tolerant sliding-window VAD pauses TTS right away
+			 * (barge_hold) and enters HEARING so live partials stream immediately. Once STT confirms any real word,
+			 * cut_in() finalizes the interrupt; if 1.8 s of quiet passes with no words (cough/noise), barge_auto_cancel()
+			 * resumes TTS where it paused. */
 			if (ptt) {
-				if (state == HEARING && ((ptt_n >= PTT_SILENCE_MIN && quiet >= PTT_SILENCE_FRAMES) || ptt_n >= PTT_HARD_CAP))
+				if (state == HEARING && ((ptt_n >= PTT_SILENCE_MIN && quiet >= PTT_SILENCE_FRAMES) || ptt_n >= PTT_HARD_CAP)) {
+					if (barge_auto && barge_held) {
+						if (sure >= FRAMES_PTT)
+							cut_in();
+						else {
+							barge_auto_cancel();
+							continue;
+						}
+					}
 					phrase_chunk();
-				else if (continuous_mode && talking_back && !bg_listen && voiced >= FRAMES_BARGE)
-					bg_listen_begin();
-				else if (bg_listen && (quiet >= BG_CANCEL_FRAMES || ptt_n >= 16000 * 12))
-					bg_listen_cancel();
-			} else if ((state == LISTENING && voiced >= FRAMES_START) || (talking_back && voiced >= FRAMES_BARGE)) {
-				if (talking_back)   /* barge-in: the answer pauses (it goes once your words come) */
+				} else if (state == HEARING && barge_auto && barge_held && quiet >= BG_RESUME_FRAMES) {
+					barge_auto_cancel();
+				} else if (continuous_mode && barge_hit) {
 					barge_hold();
+					barge_auto = 1;
+					vad_win = 0;
+					voiced = win_hits;
+					phrase_begin();
+				}
+			} else if ((state == LISTENING && voiced >= FRAMES_START) || barge_hit) {
+				if (talking_back) {   /* barge-in: the answer pauses (it goes once your words come) */
+					barge_hold();
+					voiced = win_hits;
+				}
+				vad_win = 0;
 				phrase_begin();
 			} else if (state == HEARING && (nutt >= UTT_MAX || quiet >= (sure < FRAMES_SHORT ? FRAMES_END_SHORT : FRAMES_END)))
 				phrase_end(FRAMES_SURE);   /* (a phrase: enough of it, and sure enough) */
@@ -2041,8 +2053,6 @@ static void claude_turn(unsigned my_turn)
 		pthread_mutex_lock(&mu);
 		if (barge_held)   /* (you are being heard: the pause comes back to nothing to say) */
 			barge_state = LISTENING;
-		else if (bg_listen)
-			bg_listen_promote(0);
 		else
 			set_state(LISTENING);
 		pthread_mutex_unlock(&mu);
@@ -2253,7 +2263,7 @@ static void *stt_main(void *arg)
 			retry_req = 0, link_fails = 0, link_retry_at = 0;
 		/* Only treat the live socket as carrying a phrase once sure voice was heard: silent waiting in Continuous
 		 * mode must not hold up saved-clip retries for 12-60 s. */
-		int carrying = ptt && (state == HEARING || bg_listen) && ws.curl && ws.seq == live_seq && sure > 0;
+		int carrying = ptt && state == HEARING && ws.curl && ws.seq == live_seq && sure > 0;
 		for (HoldChunk *h = hq_head; h && !hc; h = h->next)
 			if (!h->done && !h->offline)
 				hc = h;
@@ -2324,10 +2334,10 @@ static void *stt_main(void *arg)
 			continue;
 		}
 
-		/* 2. Active PTT or background Continuous recording: stream live PCM over WebSocket and emit live partials */
+		/* 2. Active PTT / Continuous recording: stream live PCM over WebSocket and emit live partials */
 		pthread_mutex_lock(&mu);
-		int hearing = ptt && (state == HEARING || bg_listen);
-		int is_bg = bg_listen;
+		int hearing = ptt && state == HEARING;
+		int auto_wait = barge_auto && barge_held;
 		unsigned cur_seq = live_seq;
 		size_t cur_n = ptt_n;
 		int16_t snap[4800];
@@ -2346,9 +2356,9 @@ static void *stt_main(void *arg)
 
 		if (hearing) {
 			if (!ws.curl && ws_open(&ws) != 0) {
-				/* Offline while recording: keep recording into ptt_pcm and notify UI once (never on silent bg_listen,
-				 * nor for a server that answered and has no streaming: its phrases go by plain transcription) */
-				if (!is_bg && !live_offline_notified && cur_n >= 16000 && !ws.http) {
+				/* Offline while recording: keep recording into ptt_pcm and notify UI once (never on brief
+				 * unconfirmed auto-barge, nor for a server that answered and has no streaming) */
+				if (!(auto_wait && cur_n < 16000 * 3) && !live_offline_notified && cur_n >= 16000 && !ws.http) {
 					live_offline_notified = 1;
 					live_lost(cur_n);
 				}
@@ -2383,17 +2393,19 @@ static void *stt_main(void *arg)
 				if (ws.curl && stt_ws_stalled(&ws, STT_WS_STALL_S))
 					ws_close(&ws);
 				if (!ws.curl) {
-					if (!is_bg && !live_offline_notified) {
+					if (!(auto_wait && cur_n < 16000 * 3) && !live_offline_notified) {
 						live_offline_notified = 1;
 						live_lost(cur_n);
 					}
 					continue;
 				}
-				/* Drain any incoming live partial updates without blocking audio streaming */
+				/* Drain any incoming live partial updates without blocking audio streaming (skip the 40 ms poll
+				 * wait while catching up on buffered pre-roll audio) */
+				int wait_ms = (cur_n > ws.sent && cur_n - ws.sent >= 1600) ? 0 : 40;
 				for (int k = 0; k < 4; k++) {
 					char typ[24], txt[4000];
 					unsigned mseq = 0;
-					int rr = stt_ws_recv_dyn(&ws, k == 0 ? 40 : 0, &quitting);
+					int rr = stt_ws_recv_dyn(&ws, k == 0 ? wait_ms : 0, &quitting);
 					if (rr < 0) {
 						ws_close(&ws);
 						break;
@@ -2407,15 +2419,13 @@ static void *stt_main(void *arg)
 						int wc = count_words(txt);
 						int emit = 1;
 						pthread_mutex_lock(&mu);
-						if (bg_listen && cur_seq == live_seq) {
-							if (wc >= BG_BARGE_WORDS) {   /* (words enough to mean it: the answer stops, this partial shown below) */
-								bg_partial[0] = 0;
-								bg_listen_promote(1);
+						if (cur_seq != live_seq) {
+							emit = 0;
+						} else if (barge_held) {
+							if (wc >= 1) {
+								say("note barge-in: words heard (%d): cut", wc);
+								cut_in();
 							} else {
-								if (has_split)
-									snprintf(bg_partial, sizeof bg_partial, "%s\t%s", lk ? lk : "", tl);
-								else
-									snprintf(bg_partial, sizeof bg_partial, "%s", txt);
 								emit = 0;
 							}
 						}
@@ -2457,7 +2467,7 @@ static void *stt_main(void *arg)
 		int fresh = 0;
 		for (HoldChunk *h = hq_head; h && !fresh; h = h->next)
 			fresh = !h->done && !h->offline;
-		if (!quitting && !fresh && !retry_req && !(ptt && (state == HEARING || bg_listen))) {
+		if (!quitting && !fresh && !retry_req && !(ptt && state == HEARING)) {
 			struct timespec ts;
 			clock_gettime(CLOCK_REALTIME, &ts);
 			ts.tv_nsec += 200000000;
@@ -2649,8 +2659,12 @@ int main(int argc, char **argv)
 						int k = l[0] == 'f' ? 0 : l[0] == 'o' ? 1 : 2;
 						pthread_mutex_lock(&mu);
 						if (k == 2) {
-							if (bg_listen)
-								bg_listen_cancel();
+							if (barge_auto && barge_held) {
+								ptt_n = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0;
+								live_seq++;
+								if (!live_seq)
+									live_seq = 1;
+							}
 							cut_in(), hangup = 0;
 						}
 						free(first_msg);
@@ -2660,15 +2674,15 @@ int main(int argc, char **argv)
 					} else if (!strncmp(l, "continuous ", 11)) {   /* Continuous: On/Off in UI (explicit-send mode) */
 						pthread_mutex_lock(&mu);
 						continuous_mode = l[11] == '1';
-						if (!continuous_mode && bg_listen)
-							bg_listen_cancel();
+						if (!continuous_mode && barge_auto && barge_held)
+							barge_auto_cancel();
 						pthread_cond_broadcast(&cv);
 						pthread_mutex_unlock(&mu);
 					} else if (!strncmp(l, "ptt ", 4)) {   /* push to talk on or off (a phrase being heard goes on) */
 						pthread_mutex_lock(&mu);
 						ptt = l[4] == '1';
-						if (!ptt && bg_listen)
-							bg_listen_cancel();
+						if (!ptt && barge_auto && barge_held)
+							barge_auto_cancel();
 						if (!ptt && (held_len || hq_head))   /* (words held and not sent: answered now, the voice's turns from here) */
 							send_req = 1, pthread_cond_broadcast(&cv);
 						say("note push to talk %s", ptt ? "on" : "off");
@@ -2677,8 +2691,8 @@ int main(int argc, char **argv)
 						pthread_mutex_lock(&mu);
 						wav_play_stop_locked(1);
 						if (!dictating) {
-							if (bg_listen) {
-								bg_listen_promote(1);
+							if (barge_auto && barge_held) {
+								cut_in();
 							} else {
 								if (state == THINKING || state == SPEAKING) {
 									if (ptt && !continuous_mode)
@@ -2725,8 +2739,6 @@ int main(int argc, char **argv)
 					} else if (!strcmp(l, "reset")) {   /* fresh thread in-session: clear history & state, keep SCO warm */
 						pthread_mutex_lock(&mu);
 						reset_gen++;
-						if (bg_listen)
-							bg_listen_cancel();
 						cut_in();
 						hangup = 0;
 						wav_play_stop_locked(1);
@@ -2736,7 +2748,10 @@ int main(int argc, char **argv)
 						send_req = 0;
 						utt_ready = 0;
 						free(first_msg), first_msg = NULL;
-						ptt_n = 0, nutt = 0, voiced = 0, hold_chunked = 0;
+						ptt_n = 0, nutt = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0;
+						live_seq++;
+						if (!live_seq)
+							live_seq = 1;
 						pending_ctx[0] = 0;
 						cur_round = 0, last_emitted_round = 0;
 						while (hq_head) {
@@ -2772,10 +2787,10 @@ int main(int argc, char **argv)
 								say("dict err the recording couldn't be written (%s)", strerror(errno));
 							} else {
 								pthread_mutex_lock(&mu);
-								if (bg_listen)
-									bg_listen_cancel();
 								if (state == HEARING) {
-									if (barge_held)
+									if (barge_auto && barge_held)
+										barge_auto_cancel();
+									else if (barge_held)
 										barge_resume();
 									else nutt = 0, voiced = 0, set_state(LISTENING);
 								}
@@ -2891,10 +2906,7 @@ int main(int argc, char **argv)
 			tx_len = 0;
 			preview_active = 0;
 			pip_only_tx = 0;
-			if (bg_listen)
-				bg_listen_promote(0);
-			else
-				set_state(LISTENING);
+			set_state(LISTENING);
 		}
 		if (hangup && state == LISTENING && answer_done && !dictating) {   /* (end_call: its last sentence has been said) */
 			say("hangup");
@@ -2915,8 +2927,8 @@ int main(int argc, char **argv)
 	pthread_join(tx, NULL);
 	pthread_join(rx, NULL);
 	/* Flush any in-progress offline/held recording to durable save_dir BEFORE exit ONLY when real speech was detected
-	 * (sure >= FRAMES_PTT), so opening a Continuous chat silently and leaving never saves a ghost audio bubble. */
-	if (save_dir[0] && ptt && state == HEARING && !bg_listen && ptt_pcm && ptt_n > PRE + 16000 / 5 && sure >= FRAMES_PTT) {
+	 * (sure >= FRAMES_PTT), so opening a Continuous chat silently or exiting mid-cough never saves a ghost bubble. */
+	if (save_dir[0] && ptt && state == HEARING && !(barge_auto && barge_held) && ptt_pcm && ptt_n > PRE + 16000 / 5 && sure >= FRAMES_PTT) {
 		mkdir(save_dir, 0755);
 		time_t now = time(NULL);
 		struct tm tm;

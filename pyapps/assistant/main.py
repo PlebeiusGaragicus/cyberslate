@@ -1090,10 +1090,12 @@ class SessionScreen(Screen):
                 self.dock.timer_start()
                 self.send_pending = False
                 self.tool_status = ""
+                self.follow = True
             elif self.call_state == "speaking":
                 self.dock.timer_pause()
                 self.send_pending = False
                 self.tool_status = ""
+                self.live_partial = ""
             elif self.call_state == "listening":
                 if not self.pieces_out:
                     self.tool_status = ""
@@ -1272,8 +1274,9 @@ class SessionScreen(Screen):
             self._save_held()
         elif what == "cut":
             self.tool_status = ""
-            if self.turns and self.turns[-1]["role"] == "assistant":
+            if self.turns and self.turns[-1]["role"] == "assistant" and not str(self.turns[-1].get("text", "")).endswith("…"):
                 self.turns[-1]["text"] += "…"
+                self._save_held()
             return
         elif what == "tool":
             self._handle_call_tool(v)

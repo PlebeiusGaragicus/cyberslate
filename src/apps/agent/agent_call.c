@@ -450,10 +450,10 @@ static void on_call(const char *what, const char *v, void *ctx) {
 			send_pending = 0, draft_open = 0, pieces_out = 0, live_partial[0] = 0, bt_follow = 1;
 		} else if (call == C_HEARING) {
 			cap_timer_start();
-			send_pending = 0, tool_icon[0] = tool_chip[0] = 0;
+			send_pending = 0, tool_icon[0] = tool_chip[0] = 0, bt_follow = 1;
 		} else if (call == C_SPEAKING) {
 			cap_timer_pause();
-			send_pending = 0, tool_icon[0] = tool_chip[0] = 0;
+			send_pending = 0, tool_icon[0] = tool_chip[0] = 0, live_partial[0] = 0;
 		} else if (call == C_LISTENING) {
 			if (!pieces_out) tool_icon[0] = tool_chip[0] = 0;
 			if (continuous && !holding && !send_pending) {
@@ -556,7 +556,11 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		line_add(1, v);   /* (a sentence as it starts to be said: shown then, not at the turn's end) */
 	} else if (!strcmp(what, "cut")) {
 		tool_icon[0] = tool_chip[0] = 0;
-		if (nlines && who[nlines - 1] == 1) said_more(nlines - 1, "…"), said_save();
+		if (nlines && who[nlines - 1] == 1) {
+			size_t ln = strlen(lines[nlines - 1]);
+			if (ln < 3 || memcmp(lines[nlines - 1] + ln - 3, "\xe2\x80\xa6", 3) != 0)
+				said_more(nlines - 1, "…"), said_save();
+		}
 		return;
 	} else if (!strcmp(what, "err")) snprintf(note, sizeof(note), "%s", v), send_pending = 0;
 	else if (!strcmp(what, "unheard")) {
