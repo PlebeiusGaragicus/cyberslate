@@ -12,7 +12,7 @@
  * Stdin:  ptt 1|0 | talk | pause | send | retry | context TEXT | speed F | first/open/say TEXT |
  *         result ID TEXT | dictate PATH [MAX_S] | dictate_stop | dictate_cancel | end
  * Stdout: state listening|hearing|thinking|speaking | you/typed/heard/heard+/partial/agent TEXT |
- *         holding N | saved N SECS | saved_wav FILE SECS | saved_ok FILE TEXT | cut | tool ID NAME JSON | hangup |
+ *         holding N | saved N SECS | saved_wav FILE SECS | saved_ok FILE TEXT | saved_giveup FILE | cut | tool ID NAME JSON | hangup |
  *         err TEXT | ended |
  *         wave L B0..B19 | unheard | dict rec|wave …|done S|err TEXT
  * Secrets: CYBERSLATE_SECRETS (claude.env, llm.env, voice.env); passed to curl via 0600 /var/tmp headers.
@@ -74,6 +74,19 @@ static volatile sig_atomic_t quitting;
 
 /* ---- lines out (write() only: the glibc helpers' rule) ------------------------------------------------------------ */
 static pthread_mutex_t out_mu = PTHREAD_MUTEX_INITIALIZER;
+static void write_all_fd1(const char *buf, size_t n)
+{
+	size_t off = 0;
+	while (off < n) {
+		ssize_t w = write(1, buf + off, n - off);
+		if (w < 0 && errno == EINTR)
+			continue;
+		if (w <= 0)
+			return;
+		off += (size_t)w;
+	}
+}
+
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void say(const char *fmt, ...)
 {
@@ -92,8 +105,7 @@ static void say(const char *fmt, ...)
 			b[i] = ' ';
 	b[n++] = '\n';
 	pthread_mutex_lock(&out_mu);
-	if (write(1, b, (size_t)n) < 0) {
-	}
+	write_all_fd1(b, (size_t)n);
 	pthread_mutex_unlock(&out_mu);
 }
 
@@ -110,8 +122,7 @@ static void say_prefixed(const char *prefix, const char *s)
 		buf[pl + i] = (s[i] == '\n' || s[i] == '\r') ? ' ' : s[i];
 	buf[pl + sl] = '\n';
 	pthread_mutex_lock(&out_mu);
-	if (write(1, buf, pl + sl + 1) < 0) {
-	}
+	write_all_fd1(buf, pl + sl + 1);
 	pthread_mutex_unlock(&out_mu);
 	free(buf);
 }
@@ -491,6 +502,8 @@ typedef struct HoldChunk {
 	int persisted;
 	int reported;
 	int drop;
+	int server_fails; /* consecutive server refusals for this chunk (after CHUNK_MAX_REFUSALS, left to app sync) */
+	int gave_up;      /* server refused repeatedly: kept on disk for app sync, no longer blocks `send` */
 	char base[96];
 	char wav[640];
 	struct HoldChunk *next;
@@ -551,6 +564,14 @@ static void held_append(const char *s)   /* (under mu) */
 	memcpy(held + held_len, s, sl + 1);
 	held_len += sl;
 }
+static int undone_chunks(void)   /* (under mu) chunks still waiting to be transcribed */
+{
+	int n = 0;
+	for (HoldChunk *h = hq_head; h; h = h->next)
+		if (!h->done)
+			n++;
+	return n;
+}
 static void hold_enqueue_owned(int16_t *pcm, size_t n, int cont, unsigned seq, int offline)   /* (under mu) takes ownership of PCM */
 {
 	HoldChunk *hc = calloc(1, sizeof *hc);
@@ -564,7 +585,7 @@ static void hold_enqueue_owned(int16_t *pcm, size_t n, int cont, unsigned seq, i
 	else hq_head = hc;
 	hq_tail = hc;
 	hold_pending++;
-	say("holding %d", hold_pending);
+	say("holding %d", undone_chunks());
 	if (offline)
 		saved_report(0, 0);
 	pthread_cond_broadcast(&cv);
@@ -2090,7 +2111,9 @@ static void chunks_dispose(HoldChunk *list)   /* chunks taken off the queue: the
 	while (list) {
 		HoldChunk *hc = list;
 		list = hc->next;
-		if (hc->wav[0])
+		/* Keep durable WAVs handed off to the app's sync (gave_up, or reset while already reported as a saved bubble). */
+		int keep = hc->persisted && hc->reported && (hc->gave_up || (hc->drop && !hc->done));
+		if (hc->wav[0] && !keep)
 			unlink(hc->wav);
 		chunk_free(hc);
 	}
@@ -2125,8 +2148,10 @@ static HoldChunk *chunks_settle(void)
 		*end = hc, end = &hc->next;
 		if (hold_pending > 0)
 			hold_pending--;
-		say("holding %d", hold_pending);
-		if (hc->said && hc->said[0])
+		say("holding %d", undone_chunks());
+		if (hc->gave_up) {
+			;   /* left saved on disk for app sync: do not emit unheard or resume barge-in */
+		} else if (hc->said && hc->said[0])
 			held_append(hc->said);
 		else if (barge_held && !held_len && !hold_pending && state != HEARING)
 			barge_resume();   /* (a push-to-talk barge-in with no words in it: the paused answer goes on) */
@@ -2147,6 +2172,7 @@ enum {
 				answered the open and refused (ws->http). Plain transcription may still take it */
 };
 #define STT_FINAL_S 15.0
+#define CHUNK_MAX_REFUSALS 5
 static int chunk_over_ws(SttWs *ws, const HoldChunk *hc, char **said)   /* *SAID: the words, the caller's to free (NULL: none) */
 {
 	*said = NULL;
@@ -2196,7 +2222,7 @@ static int chunk_over_ws(SttWs *ws, const HoldChunk *hc, char **said)   /* *SAID
 			return CHUNK_OK;
 		}
 		free(txt);
-		if (!strcmp(typ, "error")) {   /* (the server's own trouble with this one: the socket is as good as before) */
+		if (!strcmp(typ, "error") && (mseq == 0 || mseq == hc->seq)) {   /* (the server's own trouble with this one: the socket is as good as before) */
 			ws->seq = 0, ws->sent = 0;
 			return CHUNK_SERVER;
 		}
@@ -2222,17 +2248,26 @@ static void *stt_main(void *arg)
 	int live_offline_notified = 0;
 	int link_fails = 0;         /* chunks in a row the link didn't take */
 	double link_retry_at = 0;   /* when a saved chunk is tried next */
+	unsigned seen_reset = 0;
 	while (!quitting) {
 		/* 1. A chunk to write out. One not tried yet comes first: the live stream holds most of it and its commit is all
 		 *    that is left. Then the oldest saved one, when a retry is due and the socket isn't carrying the phrase being
 		 *    said (a retry would begin that phrase's stream again): between phrases, after a commit, or at once when
 		 *    asked (`retry`). A saved chunk that must wait holds up neither the chunks after it nor the live stream. */
 		pthread_mutex_lock(&mu);
+		if (seen_reset != reset_gen) {
+			seen_reset = reset_gen;
+			live_offline_notified = 0;
+			link_fails = 0;
+			link_retry_at = 0;
+		}
 		HoldChunk *hc = NULL;
 		int asked = retry_req;
 		if (asked)
 			retry_req = 0, link_fails = 0, link_retry_at = 0;
-		int carrying = ptt && (state == HEARING || bg_listen) && ws.curl && ws.seq == live_seq;
+		/* Only treat the live socket as carrying a phrase once sure voice was heard: silent waiting in Continuous
+		 * mode must not hold up saved-clip retries for 12-60 s. */
+		int carrying = ptt && (state == HEARING || bg_listen) && ws.curl && ws.seq == live_seq && sure > 0;
 		for (HoldChunk *h = hq_head; h && !hc; h = h->next)
 			if (!h->done && !h->offline)
 				hc = h;
@@ -2249,9 +2284,10 @@ static void *stt_main(void *arg)
 			persist_chunk_wav(hc);
 			int r = chunk_over_ws(&ws, hc, &said);
 			if (r == CHUNK_SERVER && !quitting && ws.http != 401 && ws.http != 403) {
-				char text[4000];
-				if (transcribe_wav(hc->wav, text, sizeof text) == 0)
+				char *text = malloc(32768);
+				if (text && transcribe_wav(hc->wav, text, 32768) == 0)
 					said = strdup(text), r = CHUNK_OK;
+				free(text);
 			}
 			HoldChunk *gone = NULL;
 			pthread_mutex_lock(&mu);
@@ -2266,10 +2302,9 @@ static void *stt_main(void *arg)
 				live_offline_notified = 0;
 				chunk_tell(hc);
 				gone = chunks_settle();
+				if (!gone)
+					say("holding %d", undone_chunks());
 			} else if (!quitting) {
-				hc->offline = 1;
-				link_fails++;
-				link_retry_at = sco_now() + retry_wait(link_fails);
 				if (hc->persisted && !hc->reported && hc->base[0]) {
 					hc->reported = 1;
 					int secs = (int)((hc->n + 8000) / 16000);
@@ -2277,7 +2312,25 @@ static void *stt_main(void *arg)
 						secs = 1;
 					say("saved_wav %s %d", hc->base, secs);
 				}
-				saved_report(0, 0);
+				/* A phrase the server itself refuses repeatedly is left saved on disk for the app's sync
+				 * so it stops retrying for the rest of the call and lets `send` go through with the rest. */
+				int server_refused = (r == CHUNK_SERVER && ws.http != 401 && ws.http != 403);
+				if (server_refused && ++hc->server_fails >= CHUNK_MAX_REFUSALS) {
+					hc->gave_up = 1;
+					hc->done = 1;
+					hc->offline = 0;
+					link_fails = 0, link_retry_at = 0;
+					if (hc->persisted && hc->reported && hc->base[0])
+						say("saved_giveup %s", hc->base);
+					gone = chunks_settle();
+					if (!gone)
+						say("holding %d", undone_chunks());
+				} else {
+					hc->offline = 1;
+					link_fails++;
+					link_retry_at = sco_now() + retry_wait(link_fails);
+					saved_report(0, 0);
+				}
 			}
 			pthread_mutex_unlock(&mu);
 			free(said);
@@ -2411,6 +2464,10 @@ static void *stt_main(void *arg)
 			}
 		}
 		pthread_mutex_lock(&mu);
+		if (live_offline_notified) {   /* (not hearing now: clear any live-only offline notice if phrase ended unheard) */
+			live_offline_notified = 0;
+			saved_report(0, 0);
+		}
 		int fresh = 0;
 		for (HoldChunk *h = hq_head; h && !fresh; h = h->next)
 			fresh = !h->done && !h->offline;
@@ -2704,13 +2761,15 @@ int main(int argc, char **argv)
 							if (hc == hq_busy) {
 								hc->drop = 1;
 							} else {
-								if (hc->wav[0] && !hc->persisted)
+								int keep = hc->persisted && hc->reported && !hc->done;
+								if (hc->wav[0] && !keep)
 									unlink(hc->wav);
 								chunk_free(hc);
 							}
 						}
 						hq_tail = NULL;
 						hold_pending = 0;
+						saved_report(0, 0);
 						set_state(LISTENING);
 						pthread_cond_broadcast(&cv);
 						pthread_mutex_unlock(&mu);

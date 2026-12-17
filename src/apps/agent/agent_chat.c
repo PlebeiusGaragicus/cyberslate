@@ -1192,7 +1192,8 @@ static int find_pending_in(const char *path, char *base, size_t bn) {
 		int nt = json_parse(ln, strlen(ln), t, 64);
 		int p = nt > 0 ? json_get(ln, t, 0, "pending") : -1;
 		int a = nt > 0 ? json_get(ln, t, 0, "audio") : -1;
-		if (p >= 0 && json_int(ln, t, p) && a >= 0 && t[a].type == J_STR && json_str(ln, t, a, base, bn) && base[0]) {
+		if (p >= 0 && json_int(ln, t, p) && a >= 0 && t[a].type == J_STR && json_str(ln, t, a, base, bn) && base[0] &&
+		    !agent_call_owns_audio(base)) {
 			char wp[760];
 			snprintf(wp, sizeof(wp), "%s/chats/audio/%s", cs_home, base);
 			if (exists(wp)) { found = 1; break; }
@@ -1234,7 +1235,9 @@ static void ag_sync_done(int status, const char *out, void *ctx) {
 	if (status == 0) agent_sync_pending();   /* chain next pending clip if any */
 }
 void agent_sync_pending(void) {
-	if (ag_sync_pid > 0 || !wifi_online()) return;
+	if (!wifi_online()) return;
+	if (agent_call_owns_audio(NULL)) call_retry();
+	if (ag_sync_pid > 0) return;
 	char url[400], key[200];
 	if (!transcribe_endpoint(url, sizeof(url), key, sizeof(key))) return;
 	ag_paths();

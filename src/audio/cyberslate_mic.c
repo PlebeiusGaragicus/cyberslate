@@ -534,11 +534,15 @@ static void *stream_main(void *arg)
 				ts.tv_sec++, ts.tv_nsec -= 1000000000;
 			pthread_cond_timedwait(&ms->cv, &ms->mu, &ts);
 			pthread_mutex_unlock(&ms->mu);
-			if (ws.curl && !stream_abort && sco_now() - ws.ping_at >= 20.0) {
-				if (stt_ws_send(&ws, "{\"type\":\"ping\"}", 15, STT_WS_TEXT, &stream_abort) != 0)
+			if (ws.curl && !stream_abort) {
+				if (sco_now() - ws.ping_at >= 20.0) {
+					if (stt_ws_send(&ws, "{\"type\":\"ping\"}", 15, STT_WS_TEXT, &stream_abort) != 0)
+						stt_ws_close(&ws);
+					else
+						ws.ping_at = sco_now();
+				}
+				if (ws.curl && (stt_ws_recv_dyn(&ws, 0, &stream_abort) < 0 || stt_ws_stalled(&ws, STT_WS_STALL_S)))
 					stt_ws_close(&ws);
-				else
-					ws.ping_at = sco_now();
 			}
 			continue;
 		}
@@ -599,7 +603,7 @@ static void *stream_main(void *arg)
 						unsigned mseq = 0;
 						int has_sents = 0;
 						int rr = stt_ws_recv_dyn(&ws, 150, &stream_abort);
-						if (rr < 0) {
+						if (rr < 0 || (rr == 0 && stt_ws_stalled(&ws, STT_WS_STALL_S))) {
 							ok = 0;
 							break;
 						}
@@ -627,7 +631,7 @@ static void *stream_main(void *arg)
 						} else {
 							free(txt);
 						}
-						if (!strcmp(typ, "error")) {
+						if (!strcmp(typ, "error") && (mseq == 0 || mseq == mc->seq)) {
 							ok = 0;
 							break;
 						}
@@ -694,6 +698,20 @@ static void *stream_main(void *arg)
 					}
 					ws.sent += snap_n;
 				}
+			}
+			if (ws.curl && stt_ws_stalled(&ws, STT_WS_STALL_S)) {
+				int had_sent = ws.sent > 0;
+				stt_ws_close(&ws);
+				if (had_sent) {
+					pthread_mutex_lock(&ms->mu);
+					if (ms->seq == cur_seq && ms->in_utt) {
+						ms->utt_broken = 1;
+						ms->rhead = 0;
+						ms->rlen = 0;
+					}
+					pthread_mutex_unlock(&ms->mu);
+				}
+				continue;
 			}
 			for (int k = 0; k < 4 && !stream_abort; k++) {
 				char typ[24];

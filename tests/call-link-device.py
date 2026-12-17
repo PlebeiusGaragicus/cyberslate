@@ -30,8 +30,11 @@ SCRIPTS = {
 "slow": "talk\nsay 3\npause\nwait 10\nheld\n",
 "nows": "talk\nsay 3\npause\nwait 3\ntalk\nsay 2\npause\nwait 3\nheld\n",
 "reset": "talk\nsay 2\nsh down\nsay 6\npause\nwait 2\nreset\nwait 1\nsh up\ntalk\nsay 3\npause\nwait 6\nheld\n",
+"reset_keep": "talk\nsay 2\nsh down\nsay 3\npause\nwait 6\nreset\nwait 1\nsh up\ntalk\nsay 3\npause\nwait 6\nheld\n",
+"giveup": "talk\nsay 2\npause\nwait 1\ntalk\nsay 3\npause\nwait 1\ntalk\nsay 3\npause\nretry\nwait 1\nretry\nwait 1\nretry\nwait 1\nretry\nwait 2\nheld\n",
+"cont_silent": "talk\nsay 2\nsh down\nsay 3\npause\nwait 2\nsh up\ntalk\nsilent 6\npause\nwait 2\nheld\n",
 }
-MODES = {"stuck": "err4", "slow": "slow", "nows": "nows"}
+MODES = {"stuck": "err4", "slow": "slow", "nows": "nows", "giveup": "err_forever"}
 
 os.makedirs(out, exist_ok=True)
 call = open(f"{src}/audio/cyberslate_call.c").read().replace("/var/tmp/butler-", f"{K}/b-")
@@ -98,6 +101,18 @@ check("nows: … and nothing said to be offline", not at(ev, r"^saved [1-9]") an
 ev, srv, left = run("reset")
 check("reset: the clip being tried on the dead link is let go", not at(ev, "^saved_wav") and not at(ev, "phrase2") and not left, left)
 check("reset: … and the next phrase is heard", re.search(r"held\[\d+\]: phrase4 of \S+ \| pending 0 \| queued no", held(ev)) is not None, held(ev))
+
+ev, srv, left = run("reset_keep")
+check("reset_keep: an already-reported saved clip stays on disk for the archived thread", at(ev, r"^saved_wav \S+-2\.wav") is not None and any(f.endswith("-2.wav") for f in left), (ev, left))
+check("reset_keep: … saved count resets to 0 and the next phrase is heard", at(ev, r"^saved 0 0") is not None and re.search(r"held\[\d+\]: phrase4 of \S+ \| pending 0 \| queued no", held(ev)) is not None, (held(ev), left))
+
+ev, srv, left = run("giveup")
+check("giveup: a permanently refused phrase is handed off after 5 tries (saved_giveup, WAV kept)", at(ev, r"^saved_giveup \S+-4\.wav") is not None and any(f.endswith("-4.wav") for f in left), (ev, left))
+check("giveup: … and held/send settles with the other phrases, nothing left waiting", re.search(r"phrase2 .*phrase6 .*pending 0 \| queued no", held(ev)) is not None and "phrase4" not in held(ev), held(ev))
+
+ev, srv, left = run("cont_silent")
+p = [t for t, l in ev if l == "-- pause"]; up = at(ev, "run.sh up"); ok2 = at(ev, r"^saved_ok \S+-2\.wav phrase2")
+check("cont_silent: quiet Continuous wait does not block saved-clip retry", ok2 is not None and up is not None and up < ok2 < p[1] and re.search(r"phrase2 .*pending 0 \| queued no", held(ev)) is not None and not left, (up, ok2, p, held(ev), left))
 
 rules = subprocess.run(kssh + ["iptables -S | grep -c 18765; rm -rf /var/tmp/call-link"], capture_output=True, text=True).stdout.strip()
 check("the Kindle's firewall is as it was", rules == "0", rules)

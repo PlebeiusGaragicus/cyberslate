@@ -149,6 +149,7 @@ int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char
 	w_setopt(c, 10018, user_agent ? user_agent : "cyberslate");     /* CURLOPT_USERAGENT */
 	w_setopt(c, 99, 1L);                                            /* CURLOPT_NOSIGNAL */
 	w_setopt(c, 78, 5L);                                            /* CURLOPT_CONNECTTIMEOUT */
+	w_setopt(c, 13, 10L);                                           /* CURLOPT_TIMEOUT (caps HTTP Upgrade handshake only) */
 	w_setopt(c, 141, 2L);                                           /* CURLOPT_CONNECT_ONLY = 2 (WebSocket) */
 	if (abort_flag) {
 		w_setopt(c, 20219, ws_progress);                        /* CURLOPT_XFERINFOFUNCTION */

@@ -2,7 +2,7 @@
 tests/call-link-device.py: the streaming WebSocket (/v1/audio/transcriptions/stream) and the plain POST. Its words are
 made up from how much audio came ("phraseSEQ of N.Ns", a partial a second of audio; "posted N s").
 MODE: nows (the WebSocket's open is answered 404), slow (a final takes 7 s), err4 (phrase 4's commit is answered with an
-error, and the POST with 503, three times each)."""
+error, and the POST with 503, three times each), err_forever (phrase 4 is always refused on both WS and POST)."""
 import base64, hashlib, json, os, socket, struct, sys, threading, time
 PORT = int(sys.argv[1]); MODE = sys.argv[2] if len(sys.argv) > 2 else ""
 T0 = time.time(); ERRS = {"commit": 3, "post": 3}
@@ -33,6 +33,8 @@ def serve(c):
                 x = c.recv(65536)
                 if not x: break
                 rest += x
+            if MODE == "err_forever":
+                c.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); log("POST 503"); return
             if MODE == "err4" and ERRS["post"] > 0:
                 ERRS["post"] -= 1; c.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); log("POST 503"); return
             body = f"posted {len(rest)//32000} s\n".encode()
@@ -65,6 +67,8 @@ def serve(c):
             elif k == "start": seq = ev.get("seq", seq + 1); got = told = 0; send(c, json.dumps({"type": "started", "seq": seq})); log("start", seq)
             elif k == "commit":
                 if MODE == "slow": time.sleep(7)
+                if MODE == "err_forever" and seq == 4:
+                    send(c, json.dumps({"type": "error", "error": "permanent", "seq": seq})); log("error", seq); got = told = 0; continue
                 if MODE == "err4" and seq == 4 and ERRS["commit"] > 0:
                     ERRS["commit"] -= 1; send(c, json.dumps({"type": "error", "error": "made up", "seq": seq})); log("error", seq); got = told = 0; continue
                 send(c, json.dumps({"type": "final", "text": f"phrase{seq} of {got/32000:.1f}s", "seq": seq})); log("final", seq, f"{got/32000:.1f}s"); got = told = 0

@@ -956,6 +956,110 @@ try:
 finally:
     s3.close()
 
+# 3F: Unit checks — 2-at-a-time audio sync cap, live draft preservation on call end, saved_giveup release
+print("\n[6] Audio sync concurrency cap & call-end draft preservation")
+import main as asst_main
+unit_data = os.path.join(tmp, "unit_asst")
+os.makedirs(os.path.join(unit_data, "audio"), exist_ok=True)
+clips = [f"S-20261217-08000{i}-{i}.wav" for i in range(5)]
+for fn in clips:
+    with open(os.path.join(unit_data, "audio", fn), "wb") as f:
+        f.write(b"RIFF" + b"\x00" * 40)
+held_u = os.path.join(unit_data, "held.json")
+with open(held_u, "w", encoding="utf-8") as f:
+    json.dump({"turns": [{"role": "user", "audio": fn, "secs": 2, "text": "", "pending": True} for fn in clips]}, f)
+
+ua = asst_main.AssistantApp.__new__(asst_main.AssistantApp)
+ua.data = unit_data
+ua.stack = []
+ua._transcribing = set()
+ua._sync_queued = set()
+ua._call_clips = set()
+in_flight = []
+max_in_flight = [0]
+retried = [0]
+is_calling = [False]
+ua.wifi = lambda: (True, True)
+ua.piggyback = lambda: False
+ua.logm = lambda _s: None
+ua.calling = lambda: is_calling[0]
+ua.call_retry = lambda: retried.__setitem__(0, retried[0] + 1)
+ua.redraw = lambda *_a: None
+ua.call_play_wav_stop = lambda: None
+ua.play_stop = lambda: None
+def _fake_transcribe(path: str, cb) -> None:
+    in_flight.append((os.path.basename(path), cb))
+    if len(in_flight) > max_in_flight[0]:
+        max_in_flight[0] = len(in_flight)
+ua.transcribe = _fake_transcribe
+
+ua._call_clips.add(clips[0])
+done_res = []
+ua.sync_pending_audio(lambda ok: done_res.append(ok))
+# While clips[0] is owned by helper, only clips[1..4] sync, at most 2 at a time
+check("sync_pending_audio caps concurrency at 2 and skips _call_clips",
+      len(in_flight) == 2 and max_in_flight[0] == 2 and all(fn != clips[0] for fn, _ in in_flight),
+      f"in_flight={[x[0] for x in in_flight]} max={max_in_flight[0]}")
+# Calling sync_pending_audio again while queued must not start duplicate uploads
+ua.sync_pending_audio()
+check("second sync_pending_audio does not double-queue clips waiting in queue",
+      len(in_flight) == 2 and max_in_flight[0] == 2,
+      f"in_flight={[x[0] for x in in_flight]} max={max_in_flight[0]}")
+while in_flight:
+    fn, cb = in_flight.pop(0)
+    cb(True, f"words for {fn}")
+check("all 4 non-call clips finished via 2-at-a-time queue",
+      done_res == [True] and max_in_flight[0] == 2 and not ua._transcribing and not ua._sync_queued,
+      f"done={done_res} max={max_in_flight[0]}")
+is_calling[0] = True
+ua.sync(lambda _ok: None)
+check("Wi-Fi sync wakes running call helper with call_retry when _call_clips is non-empty",
+      retried[0] == 1, f"retried={retried[0]}")
+
+# Live heard draft becomes unsent=True on call end, and saved_giveup drops clip from _call_clips
+scr = asst_main.SessionScreen.__new__(asst_main.SessionScreen)
+scr.a = ua
+scr.turns = []
+scr.llm_hist = []
+scr.visuals = []
+scr.active_vis = None
+scr.source = None
+scr.started_at = 0.0
+scr.call_state = "listening"
+scr.draft_open = False
+scr.pieces_out = 1
+scr.send_pending = False
+scr.live_partial = ""
+scr.saved_cnt = 0
+scr.saved_secs = 0
+scr.tool_status = ""
+scr.note = ""
+scr.playing_audio = ""
+scr.follow = True
+scr._resolved_wav_text = ""
+scr._seed_echo = ""
+scr.mode = "voice"
+class _StubDock:
+    holding = False
+    continuous = False
+    def timer_reset(self): pass
+    def timer_pause(self): pass
+    def sync_capturing(self, _v): pass
+scr.dock = _StubDock()
+scr._check_spoken_approval = lambda _s: None
+scr._pending_proposals = lambda: []
+scr._on_call("saved_wav", f"{clips[0]} 3")
+scr._on_call("heard", "later phrase while earlier waits")
+scr._on_call("saved_giveup", clips[0])
+check("saved_giveup releases clip from _call_clips while keeping bubble",
+      clips[0] not in ua._call_clips and any(t.get("audio") == clips[0] for t in scr.turns),
+      f"call_clips={ua._call_clips}")
+scr._on_call("ended", "")
+held_after_end = json.loads(open(held_u, encoding="utf-8").read())
+check("live heard draft becomes unsent=True when call ends before Send",
+      any(t.get("text") == "later phrase while earlier waits" and t.get("unsent") for t in held_after_end.get("turns", [])),
+      str(held_after_end.get("turns")))
+
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nResult: {ok_n} passed, {fail_n} failed")
 print("assistant-test: " + ("FAILED" if fail_n else "ok"))

@@ -498,7 +498,10 @@ class SessionScreen(Screen):
             pass
 
     def _save_held(self) -> None:
-        real_turns = [t for t in self.turns if not _is_placeholder(t)]
+        real_turns = [
+            ({**{k: v for k, v in t.items() if k != "draft"}, "unsent": True} if t.get("draft") else t)
+            for t in self.turns if not _is_placeholder(t)
+        ]
         if not real_turns and not self.visuals:
             for p in (self._held_path(), self._status_path()):
                 try:
@@ -1064,8 +1067,7 @@ class SessionScreen(Screen):
             self.dock.tick_timer(active=True)
 
     def _clear_placeholder(self) -> None:
-        while self.turns and _is_placeholder(self.turns[-1]):
-            self.turns.pop()
+        self.turns = [t for t in self.turns if not _is_placeholder(t)]
 
     def _on_call(self, what: str, v: Any) -> None:
         if what == "state":
@@ -1074,6 +1076,8 @@ class SessionScreen(Screen):
                 self.dock.timer_reset()
                 self.send_pending = False
                 self.draft_open = False
+                for t in self.turns:
+                    t.pop("draft", None)
                 self.pieces_out = 0
                 self.live_partial = ""
                 self.follow = True
@@ -1144,6 +1148,7 @@ class SessionScreen(Screen):
                         t.pop("secs", None)
                         if said:
                             t.pop("placeholder", None)
+                            t["draft"] = True
                             self.draft_open = True
                             self._resolved_wav_text = said
                         else:
@@ -1151,6 +1156,11 @@ class SessionScreen(Screen):
                         break
                 self.follow = True
                 self._save_held()
+        elif what == "saved_giveup":
+            fname = os.path.basename(str(v).strip())
+            if fname:
+                self.a._call_clips.discard(fname)
+            return
         elif what == "saved":
             parts = str(v).split()
             try:
@@ -1168,14 +1178,16 @@ class SessionScreen(Screen):
             self.live_partial = ""
             if self._resolved_wav_text and s.strip() == self._resolved_wav_text.strip():
                 self._resolved_wav_text = ""
+                self._check_spoken_approval(s)
             else:
                 self._resolved_wav_text = ""
                 if not self.started_at:
                     self.started_at = time.time()
                 if self.draft_open and self.turns and self.turns[-1]["role"] == "user" and not self.turns[-1].get("pending"):
                     self.turns[-1]["text"] += " " + s
+                    self.turns[-1]["draft"] = True
                 else:
-                    self.turns.append({"role": "user", "text": s})
+                    self.turns.append({"role": "user", "text": s, "draft": True})
                     self.draft_open = True
                 self.follow = True
                 self._check_spoken_approval(s)
@@ -1279,14 +1291,23 @@ class SessionScreen(Screen):
             self.dock.sync_capturing(False)
             return
         elif what == "ended":
+            dirty = False
             if self.live_partial and self.note:
                 clean_p = " ".join(p for p in kit.split_live_partial(self.live_partial) if p)
                 if clean_p:
-                    if self.draft_open and self.turns and self.turns[-1]["role"] == "user":
+                    if self.draft_open and self.turns and self.turns[-1]["role"] == "user" and not self.turns[-1].get("pending"):
                         self.turns[-1]["text"] += " " + clean_p
+                        self.turns[-1]["draft"] = True
                     else:
-                        self.turns.append({"role": "user", "text": clean_p})
-                    self._save_held()
+                        self.turns.append({"role": "user", "text": clean_p, "draft": True})
+                    dirty = True
+            for t in self.turns:
+                if t.pop("draft", None):
+                    if t.get("role") == "user" and str(t.get("text") or "").strip():
+                        t["unsent"] = True
+                        dirty = True
+            if dirty:
+                self._save_held()
             self.call_state = "off"
             self.a._call_clips.clear()
             self.dock.holding = False
@@ -2353,8 +2374,9 @@ class AssistantApp(kit.App):
         self.cab = Cabinet(os.path.join(self.data, "cabinet"))
         self.rad = RadicaleStore(self)
         self._transcribing: set[str] = set()
+        self._sync_queued: set[str] = set()
         # The saved clips the running call's helper still holds: it sends them itself when the link is back, so the
-        # sync here leaves them alone until their words come (`saved_ok`) or the call ends.
+        # sync here leaves them alone until their words come (`saved_ok`), it gives up (`saved_giveup`), or the call ends.
         self._call_clips: set[str] = set()
 
     def _collect_pending_audios(self) -> list[str]:
@@ -2376,7 +2398,9 @@ class AssistantApp(kit.App):
                 found.append(fn)
         return [
             fn for fn in found
-            if os.path.isfile(os.path.join(self.data, "audio", fn)) and fn not in self._transcribing
+            if os.path.isfile(os.path.join(self.data, "audio", fn))
+            and fn not in self._transcribing
+            and fn not in self._sync_queued
             and fn not in self._call_clips
         ]
 
@@ -2463,11 +2487,33 @@ class AssistantApp(kit.App):
             if done:
                 done(-1)
             return
-        state = {"left": len(todo), "ok": True}
-        self.logm(f"assistant: syncing {len(todo)} pending audio clip(s)")
+        queue = list(todo)
+        self._sync_queued.update(queue)
+        state = {"left": len(queue), "active": 0, "ok": True, "finished": False}
+        self.logm(f"assistant: syncing {len(queue)} pending audio clip(s)")
+
+        def _maybe_done() -> None:
+            if state["left"] <= 0 and not state["finished"]:
+                state["finished"] = True
+                if done:
+                    done(state["ok"])
+
+        def _pump() -> None:
+            while state["active"] < 2 and queue:
+                fn = queue.pop(0)
+                self._sync_queued.discard(fn)
+                abs_p = os.path.join(self.data, "audio", fn)
+                if not os.path.isfile(abs_p) or fn in self._transcribing or fn in self._call_clips:
+                    state["left"] -= 1
+                    continue
+                self._transcribing.add(fn)
+                state["active"] += 1
+                self.transcribe(abs_p, lambda ok, out, _fn=fn: _finish_one(_fn, bool(ok), str(out or "")))
+            _maybe_done()
 
         def _finish_one(fn: str, ok: bool, out: str) -> None:
             self._transcribing.discard(fn)
+            state["active"] = max(0, state["active"] - 1)
             if not ok:
                 state["ok"] = False
                 self.logm(f"assistant: sync audio {fn} failed: {out}")
@@ -2475,16 +2521,14 @@ class AssistantApp(kit.App):
                 self.logm(f"assistant: synced audio {fn} ({len((out or '').strip())} chars)")
                 self._apply_transcribed_audio(fn, out or "")
             state["left"] -= 1
-            if state["left"] <= 0 and done:
-                done(state["ok"])
+            _pump()
 
-        for fn in todo:
-            self._transcribing.add(fn)
-            abs_p = os.path.join(self.data, "audio", fn)
-            self.transcribe(abs_p, lambda ok, out, _fn=fn: _finish_one(_fn, bool(ok), str(out or "")))
+        _pump()
 
     def sync(self, done: Callable[[Any], None]) -> None:
         """System Wi-Fi/background sync: transcribe any offline audio bubbles in place without auto-sending."""
+        if self.calling() and self._call_clips:
+            self.call_retry()
         self.sync_pending_audio(done)
 
 

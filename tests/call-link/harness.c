@@ -5,25 +5,30 @@
  * call_copy.c (its files in /var/tmp renamed, so a call going on at the same time is not disturbed).
  *
  * Usage: call-link WS_URL HTTP_URL SAVE_DIR < SCRIPT
- * Script, a line a step: talk | say SECONDS | pause | chunk | retry | reset | wait SECONDS | sh COMMAND | held
+ * Script, a line a step: talk | say SECONDS | silent SECONDS | pause | chunk | retry | reset | wait SECONDS | sh COMMAND | held
  */
 #define main call_main
 #include "call_copy.c"
 #undef main
 #include <sys/time.h>
 
-static void feed(double secs)   /* as rx_main: 20 ms of sound at a time into the phrase being heard */
+static void feed(double secs, int voiced_on)   /* as rx_main: 20 ms of sound (or silence) into the phrase being heard */
 {
 	static double ph;
 	for (int i = 0; i < (int)(secs * 50) && !quitting; i++) {
 		pthread_mutex_lock(&mu);
 		if (state == HEARING || bg_listen) {
 			for (int k = 0; k < 320; k++) {
-				ph += 2 * M_PI * 220 / 16000;
+				int16_t s = 0;
+				if (voiced_on) {
+					ph += 2 * M_PI * 220 / 16000;
+					s = (int16_t)(6000 * sin(ph));
+				}
 				if (ptt_n < PTT_MAX && !ptt_grow(ptt_n + 1))
-					ptt_pcm[ptt_n++] = (int16_t)(6000 * sin(ph));
+					ptt_pcm[ptt_n++] = s;
 			}
-			sure += 2;
+			if (voiced_on)
+				sure += 2;
 			pthread_cond_broadcast(&cv);
 		}
 		pthread_mutex_unlock(&mu);
@@ -56,7 +61,9 @@ int main(int argc, char **argv)
 				phrase_begin();
 			pthread_mutex_unlock(&mu);
 		} else if (!strncmp(l, "say ", 4))
-			feed(atof(l + 4));
+			feed(atof(l + 4), 1);
+		else if (!strncmp(l, "silent ", 7))
+			feed(atof(l + 7), 0);
 		else if (!strcmp(l, "pause")) {
 			pthread_mutex_lock(&mu);
 			if (state == HEARING)
@@ -74,6 +81,7 @@ int main(int argc, char **argv)
 			pthread_mutex_unlock(&mu);
 		} else if (!strcmp(l, "reset")) {
 			pthread_mutex_lock(&mu);
+			reset_gen++;
 			held_len = 0;
 			while (hq_head) {
 				HoldChunk *hc = hq_head;
@@ -81,12 +89,14 @@ int main(int argc, char **argv)
 				if (hc == hq_busy)
 					hc->drop = 1;
 				else {
-					if (hc->wav[0] && !hc->persisted)
+					int keep = hc->persisted && hc->reported && !hc->done;
+					if (hc->wav[0] && !keep)
 						unlink(hc->wav);
 					chunk_free(hc);
 				}
 			}
 			hq_tail = NULL, hold_pending = 0;
+			saved_report(0, 0);
 			pthread_cond_broadcast(&cv);
 			pthread_mutex_unlock(&mu);
 		} else if (!strncmp(l, "wait ", 5))

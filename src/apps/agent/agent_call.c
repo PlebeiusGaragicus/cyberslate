@@ -160,18 +160,51 @@ static void said_save(void) {
 	free(l), free(w), free(own);
 }
 static char bt_playing[96];                   /* inline audio bubble currently playing over SCO */
-static char resolved_wav_txt[4000];           /* suppress duplicate `heard` right after `saved_ok` */
+static char *resolved_wav_txt;                /* suppress duplicate `heard` right after `saved_ok` (arbitrary length) */
+static void resolved_wav_set(const char *s) {
+	free(resolved_wav_txt);
+	resolved_wav_txt = (s && s[0]) ? strdup(s) : NULL;
+}
+#define CALL_CLIPS_MAX 64
+static char call_clips[CALL_CLIPS_MAX][96];   /* clips owned by the running helper: agent_sync_pending leaves them alone */
+static int ncall_clips;
+static void call_clips_clear(void) { ncall_clips = 0; }
+static void call_clips_add(const char *base) {
+	if (!base || !base[0]) return;
+	for (int i = 0; i < ncall_clips; i++)
+		if (!strcmp(call_clips[i], base)) return;
+	if (ncall_clips < CALL_CLIPS_MAX)
+		snprintf(call_clips[ncall_clips++], sizeof(call_clips[0]), "%s", base);
+}
+static void call_clips_drop(const char *base) {
+	if (!base || !base[0]) return;
+	for (int i = 0; i < ncall_clips; i++)
+		if (!strcmp(call_clips[i], base)) {
+			memmove(call_clips[i], call_clips[i + 1], (size_t)(ncall_clips - i - 1) * sizeof(call_clips[0]));
+			ncall_clips--;
+			return;
+		}
+}
 static int aud_hot_idx[32], naud_hot;
 static void said_clear(void) {
 	for (int i = 0; i < nlines; i++) free(lines[i]);
 	nlines = 0, chat[0] = 0, last_pin_view[0] = 0, live_partial[0] = 0, saved_cnt = saved_secs = 0;
-	bt_playing[0] = 0, resolved_wav_txt[0] = 0;
+	bt_playing[0] = 0;
+	resolved_wav_set(NULL);
+	call_clips_clear();
 	pin_set(NULL);
 }
 static void drop_placeholder(void) {
-	while (nlines > 0 && who[nlines - 1] == 6) {
-		free(lines[--nlines]);
+	int dst = 0;
+	for (int i = 0; i < nlines; i++) {
+		if (who[i] == 6) {
+			free(lines[i]);
+			continue;
+		}
+		if (dst != i) lines[dst] = lines[i], who[dst] = who[i];
+		dst++;
 	}
+	nlines = dst;
 }
 static void said_more(int i, const char *s) {   /* " S" after line I */
 	size_t l = strlen(lines[i]);
@@ -201,6 +234,14 @@ static void line_add(int w, const char *s) {
 /* ---- call state ---------------------------------------------------------------------------------------------------- */
 enum { C_OFF, C_STARTING, C_LISTENING, C_HEARING, C_THINKING, C_SPEAKING, C_ENDING };
 static int call = C_OFF;
+int agent_call_owns_audio(const char *base) {
+	if (call == C_OFF) return 0;
+	if (!base) return ncall_clips > 0;
+	if (!base[0]) return 0;
+	for (int i = 0; i < ncall_clips; i++)
+		if (!strcmp(call_clips[i], base)) return 1;
+	return 0;
+}
 static VGlyph vg = {.rows = 3};
 static int holding, pieces_out, draft_open, send_pending;   /* capture: finger on PTT; held phrases being written out; draft bubble open; Send tapped */
 static int hold_rel_pending;
@@ -437,6 +478,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		sscanf(v, "%95s %d", base, &secs);
 		if (secs < 1) secs = 1;
 		if (base[0]) {
+			if (call != C_OFF && call != C_ENDING) call_clips_add(base);
 			drop_placeholder();
 			int dup = 0;
 			size_t bl = strlen(base);
@@ -456,6 +498,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		else snprintf(base, sizeof(base), "%s", v);
 		const char *said = sp ? sp + 1 : "";
 		if (base[0]) {
+			call_clips_drop(base);
 			if (!strcmp(bt_playing, base)) bt_playing[0] = 0;
 			size_t bl = strlen(base);
 			for (int i = 0; i < nlines; i++) {
@@ -465,7 +508,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 					who[i] = said[0] ? 0 : 6;
 					if (said[0]) {
 						draft_open = 1;
-						snprintf(resolved_wav_txt, sizeof(resolved_wav_txt), "%s", said);
+						resolved_wav_set(said);
 					}
 					said_save();
 					break;
@@ -473,6 +516,9 @@ static void on_call(const char *what, const char *v, void *ctx) {
 			}
 			bt_follow = 1;
 		}
+	} else if (!strcmp(what, "saved_giveup")) {
+		call_clips_drop(v);
+		return;
 	} else if (!strcmp(what, "saved")) {
 		int c = 0, s = 0;
 		sscanf(v, "%d %d", &c, &s);
@@ -482,10 +528,11 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		drop_placeholder();
 		if (pieces_out > 0) pieces_out--;
 		live_partial[0] = 0;
-		if (resolved_wav_txt[0] && !strcmp(resolved_wav_txt, v)) {
-			resolved_wav_txt[0] = 0;
+		if (resolved_wav_txt && !strcmp(resolved_wav_txt, v)) {
+			resolved_wav_set(NULL);
+			heard(v);
 		} else {
-			resolved_wav_txt[0] = 0;
+			resolved_wav_set(NULL);
 			if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, v), said_save();
 			else line_add(0, v), draft_open = 1;
 			bt_follow = 1;
@@ -531,6 +578,8 @@ static void on_call(const char *what, const char *v, void *ctx) {
 			deleting_chat = 0;
 			call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
 			live_partial[0] = 0, saved_cnt = saved_secs = 0, tool_icon[0] = tool_chip[0] = 0;
+			call_clips_clear();
+			resolved_wav_set(NULL);
 			return;
 		}
 		if (live_partial[0] && note[0]) {
@@ -551,6 +600,8 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		}
 		call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
 		live_partial[0] = 0, saved_cnt = saved_secs = 0;
+		call_clips_clear();
+		resolved_wav_set(NULL);
 		tool_icon[0] = tool_chip[0] = 0;
 		/* return to the chat screen with its input box under the transcript; stay here if an error ended the call */
 		if (top() == &agent_call_screen && !note[0]) back_to_chat();
@@ -623,6 +674,8 @@ static void start_as(const char *first) {
 	call_continuous(continuous);
 	call = C_STARTING, note[0] = 0, holding = pieces_out = draft_open = send_pending = tool_pending = 0;
 	live_partial[0] = 0, saved_cnt = saved_secs = 0;
+	call_clips_clear();
+	resolved_wav_set(NULL);
 	tool_icon[0] = tool_chip[0] = 0;
 	if (!resumed) said_clear();   /* (a call: a new chat; one picked up again goes on in its own) */
 	resumed = 0;

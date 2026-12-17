@@ -81,7 +81,7 @@ static void one_line(char *o, size_t n, const char *s) {   /* S on a line of the
 		if (*p == '\n' || *p == '\r') *p = ' ';
 }
 static void line_in(char *l) {
-	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard+", "heard", "holding", "partial", "saved_wav", "saved_ok", "saved", "hist", "turn_seg", "tool_round"};
+	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard+", "heard", "holding", "partial", "saved_wav", "saved_ok", "saved_giveup", "saved", "hist", "turn_seg", "tool_round"};
 	if (!strncmp(l, "dict ", 5)) {   /* keyboard dictation borrowing this call's SCO mic (dictate.c) */
 		CallDictLine dc = dict_cb;
 		if (!strncmp(l + 5, "done ", 5) || !strncmp(l + 5, "err ", 4)) dict_cb = NULL;
