@@ -11,7 +11,10 @@
 
 #define STT_WS_TEXT   1u
 #define STT_WS_BINARY 2u
+#define STT_WS_CONT   4u
 #define STT_WS_CLOSE  8u
+#define STT_WS_PING   16u
+#define STT_WS_PONG   32u
 
 typedef struct {
 	void *curl;
@@ -25,6 +28,7 @@ typedef struct {
 	size_t rlen;
 	size_t rcap;
 	int rready;
+	int in_text;
 } SttWs;
 
 /* Resolve TRANSCRIBE_WS_URL (or derive from TRANSCRIBE_URL) and ABVStudio API key from CYBERSLATE_SECRETS.

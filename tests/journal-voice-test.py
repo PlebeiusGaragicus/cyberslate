@@ -388,5 +388,34 @@ check("single-pass WS writes .words.json directly with offset timestamps",
       and len(ws_data) == 1 and ws_data[0]["start"] == 1100 and ws_data[0]["words"][0][0] == "Developing")
 check("single-pass WS skips redundant HTTP transcription upload",
       got.get("times", 0) == times_before)
+s.close()
+
+# Trash -> Discard on NotebookScreen sends immediate `abort` (no 15 s commit wait) and deletes entry + WAV
+ab_log = f"{tmp}/abort-mic.log"
+ab_mic = f"{tmp}/mic-abort"
+with open(ab_mic, "w") as f:
+    f.write(f'''#!/bin/sh
+[ "$1" = record ] || exit 2
+sleep 0.2; echo rec; echo stream_on
+while read l; do
+    echo "CMD $l" >> "{ab_log}"
+    case "$l" in
+        pause) echo paused ;;
+        abort) echo "done 0.0"; exit 0 ;;
+        stop) echo "done 1.0"; exit 0 ;;
+    esac
+done
+''')
+os.chmod(ab_mic, 0o755)
+s = drive.Slate("journal", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": ab_mic, "CYBERSLATE_PLAY_CMD": play,
+                                           "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
+j_before = len([l for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()]) if os.path.exists(f"{s.home}/journal/journal.jsonl") else 0
+s._line("headset 2"); time.sleep(1.5)
+s.tap(534, 44, 1.0)   # top-right Trash icon -> blurred Confirm card
+s.tap(519, 812, 1.2)  # Discard button on Confirm card
+ab_cmds = open(ab_log).read() if os.path.exists(ab_log) else ""
+ab_entries = [json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()] if os.path.exists(f"{s.home}/journal/journal.jsonl") else []
+check("NotebookScreen Discard sends immediate abort to recorder and removes entry",
+      "CMD abort" in ab_cmds and len(ab_entries) == j_before and not any(x.get("audio") for x in ab_entries))
 s.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 print("all as expected" if all(ok) else "NOT as expected")

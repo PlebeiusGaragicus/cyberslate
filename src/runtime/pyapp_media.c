@@ -853,6 +853,10 @@ void pa_snd_record_stop(PyApp *a) {
 	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "stop");
 	if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
 }
+void pa_snd_record_abort(PyApp *a) {
+	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "abort");
+	if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
+}
 void pa_snd_record_pause(PyApp *a) {
 	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "pause");
 	if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);

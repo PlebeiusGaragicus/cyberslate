@@ -1497,8 +1497,9 @@ class App:
         """Stop live SCO playback of the active paused recording."""
         if self._rec: self._send({"c": "record_play_stop"})
 
-    def record_stop(self):
-        if self._rec: self._send({"c": "record_stop"})
+    def record_stop(self, discard: bool = False):
+        if self._rec:
+            self._send({"c": "record_stop", "discard": 1} if discard else {"c": "record_stop"})
 
     def set_capturing(self, on: bool) -> None:
         """Tell the shell whether this screen is actively capturing voice (PTT held or Continuous): while True, a

@@ -184,6 +184,7 @@ int pa_mic_is(const PyApp *a);
 int pa_ply_holds(const PyApp *a);
 void pa_media_leave(PyApp *a);
 void pa_snd_record_stop(PyApp *a);
+void pa_snd_record_abort(PyApp *a);
 void pa_snd_record_pause(PyApp *a);
 void pa_snd_record_resume(PyApp *a);
 void pa_snd_record_play(PyApp *a, const char *l, const jtok *t);

@@ -1550,13 +1550,7 @@ class NotebookScreen(Screen):
         rows = [dict(b) for b in timed_bubs]
         if p_locked or p_tail:
             tail_disp = (p_tail + "…") if p_tail else ""
-            if rows and not (vo and vo.get("stream_break")):
-                if p_locked:
-                    rows[-1]["text"] = (rows[-1]["text"] + " " + p_locked).strip()
-                if tail_disp:
-                    rows[-1]["tail"] = tail_disp
-            else:
-                rows.append({"text": p_locked, "tail": tail_disp, "segs": []})
+            rows.append({"text": p_locked, "tail": tail_disp, "segs": []})
         elif pending_piece:
             if rows:
                 rows[-1]["tail"] = "…"
@@ -1622,7 +1616,7 @@ class NotebookScreen(Screen):
         if st == "opening":
             status = "Opening mic…"
         elif st == "saving":
-            status = "Saving…"
+            status = "Discarding…" if (vo and vo.get("after_save") == "discard") else "Saving…"
         elif self.play_ms >= 0:
             ps = max(0, int(self.play_ms) // 1000)
             status = "Playing %d:%02d" % (ps // 60, ps % 60)
@@ -1856,9 +1850,9 @@ class JournalApp(kit.App):
         if self.rec_voice and self.rec_voice["state"] in ("opening", "rec", "paused"):
             self.rec_voice["after_save"] = after
             self.rec_voice["state"], self.rec_voice["msg"] = "saving", ""
-            self.record_stop()
+            self.record_stop(discard=(after == "discard"))
             if isinstance(self.top(), NotebookScreen) and self.visible:
-                self.redraw(RD_FLASH)
+                self.redraw(RD_FAST if after == "discard" else RD_FLASH)
 
     def _handoff_to_assistant(self, e, under=None):
         """Replace NotebookScreen with saved Entry #N underneath and launch Assistant seeded with Turn 1."""
@@ -1889,18 +1883,12 @@ class JournalApp(kit.App):
         vo = self.rec_voice
         if vo and (vo.get("stream_segs") or vo.get("partial") or vo.get("partial_locked") or vo.get("partial_tail")):
             bubs = []
-            prev_end = None
             for seg in vo.get("stream_segs", []):
-                start_ms, end_ms, txt, brk = seg[0], seg[1], seg[2], seg[3]
+                start_ms, end_ms, txt = seg[0], seg[1], seg[2]
                 sub_segs = seg[4] if len(seg) > 4 and seg[4] else [(start_ms, end_ms, txt)]
                 if not txt:
                     continue
-                if not bubs or brk or (prev_end is not None and start_ms - prev_end >= LONG_PAUSE):
-                    bubs.append({"text": txt, "segs": list(sub_segs)})
-                else:
-                    bubs[-1]["text"] += " " + txt
-                    bubs[-1]["segs"].extend(sub_segs)
-                prev_end = end_ms
+                bubs.append({"text": txt, "segs": list(sub_segs)})
             return bubs, vo.get("partial_locked", ""), vo.get("partial_tail", ""), False
         L = self.live
         if not L:

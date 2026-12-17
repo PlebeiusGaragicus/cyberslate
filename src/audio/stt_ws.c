@@ -116,6 +116,7 @@ void stt_ws_close(SttWs *w)
 	w->rlen = 0;
 	w->rcap = 0;
 	w->rready = 0;
+	w->in_text = 0;
 }
 
 int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char *user_agent,
@@ -163,6 +164,7 @@ int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char
 	w->fail_at = 0;
 	w->rlen = 0;
 	w->rready = 0;
+	w->in_text = 0;
 	return 0;
 }
 
@@ -234,8 +236,12 @@ int stt_ws_recv_dyn(SttWs *w, int timeout_ms, const volatile sig_atomic_t *abort
 			return -1;
 		if (meta && (meta->flags & STT_WS_CLOSE))
 			return -1;
-		if (meta && (meta->flags & STT_WS_TEXT)) {
-			if (w->rlen + got + 1 <= STT_WS_RBUF_MAX) {
+		if (meta && (meta->flags & (STT_WS_PING | STT_WS_PONG | STT_WS_BINARY)))
+			continue;
+		if (meta && (meta->flags & STT_WS_TEXT))
+			w->in_text = 1;
+		if (meta && w->in_text) {
+			if (got && w->rlen + got + 1 <= STT_WS_RBUF_MAX) {
 				if (w->rlen + got + 1 > w->rcap) {
 					size_t nc = w->rcap ? w->rcap * 2 : 8192;
 					while (nc < w->rlen + got + 1)
@@ -252,7 +258,7 @@ int stt_ws_recv_dyn(SttWs *w, int timeout_ms, const volatile sig_atomic_t *abort
 					w->rbuf[w->rlen] = 0;
 				}
 			}
-			if (meta->bytesleft == 0) {
+			if (meta->bytesleft == 0 && !(meta->flags & STT_WS_CONT)) {
 				if (!w->rbuf) {
 					w->rbuf = malloc(1);
 					if (!w->rbuf)
@@ -260,6 +266,7 @@ int stt_ws_recv_dyn(SttWs *w, int timeout_ms, const volatile sig_atomic_t *abort
 					w->rbuf[0] = 0;
 					w->rcap = 1;
 				}
+				w->in_text = 0;
 				w->rready = 1;
 				return 1;
 			}

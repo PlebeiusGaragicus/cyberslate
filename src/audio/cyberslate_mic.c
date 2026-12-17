@@ -284,6 +284,17 @@ static int live_feed(Live *L, const int16_t *pcm, size_t m)
 	return live_feed_ex(L, pcm, m, NULL, NULL);
 }
 
+static void live_discard(Live *L)	/* discarded recording: free cleaner and close fds immediately with no fsync */
+{
+	if (L->mc) {
+		memo_clean_free(L->mc);
+		L->mc = NULL;
+	}
+	close(L->fd);
+	if (L->fd2 >= 0)
+		close(L->fd2);
+}
+
 static long long live_end(Live *L)	/* what RNNoise still holds (no further than what came in), the header, closed */
 {
 	if (L->mc) {
@@ -391,6 +402,7 @@ typedef struct {
 } MicStream;
 
 static volatile sig_atomic_t term;
+static volatile sig_atomic_t stream_abort;
 
 static void ring_push(MicStream *ms, const int16_t *pcm, size_t k)
 {
@@ -495,10 +507,12 @@ static void *stream_main(void *arg)
 	char *last_partial = NULL;
 
 	/* Pre-warm the WebSocket connection so TLS overlaps with mic startup or PTT idle. */
-	if (!term && !ms->quit)
+	if (!stream_abort && !ms->quit)
 		stt_ws_open_ex(&ws, ms->ws_url, ms->api_key, "cyberslate-mic", &ms->quit);
 
 	for (;;) {
+		if (stream_abort)
+			break;
 		pthread_mutex_lock(&ms->mu);
 		MicCommit *mc = ms->cq_head;
 		if (mc) {
@@ -518,8 +532,8 @@ static void *stream_main(void *arg)
 				ts.tv_sec++, ts.tv_nsec -= 1000000000;
 			pthread_cond_timedwait(&ms->cv, &ms->mu, &ts);
 			pthread_mutex_unlock(&ms->mu);
-			if (ws.curl && sco_now() - ws.ping_at >= 20.0) {
-				if (stt_ws_send(&ws, "{\"type\":\"ping\"}", 15, STT_WS_TEXT, &term) != 0)
+			if (ws.curl && !stream_abort && sco_now() - ws.ping_at >= 20.0) {
+				if (stt_ws_send(&ws, "{\"type\":\"ping\"}", 15, STT_WS_TEXT, &stream_abort) != 0)
 					stt_ws_close(&ws);
 				else
 					ws.ping_at = sco_now();
@@ -529,10 +543,15 @@ static void *stream_main(void *arg)
 		pthread_mutex_unlock(&ms->mu);
 
 		if (mc) {
+			if (stream_abort) {
+				free(mc->pcm);
+				free(mc);
+				break;
+			}
 			if (mc->broken) {
 				say_line("stream_miss");
 				if (ws.curl && ws.seq == mc->seq) {
-					stt_ws_send(&ws, "{\"type\":\"cancel\"}", 17, STT_WS_TEXT, &term);
+					stt_ws_send(&ws, "{\"type\":\"cancel\"}", 17, STT_WS_TEXT, &stream_abort);
 					ws.seq = 0;
 					ws.sent = 0;
 				}
@@ -542,42 +561,42 @@ static void *stream_main(void *arg)
 				free(mc);
 				continue;
 			}
-			if (!ws.curl && !term && !ms->quit)
+			if (!ws.curl && !stream_abort && !ms->quit)
 				stt_ws_open_ex(&ws, ms->ws_url, ms->api_key, "cyberslate-mic", &ms->quit);
 			int got_final = 0;
-			if (ws.curl) {
+			if (ws.curl && !stream_abort) {
 				int ok = 1;
 				if (ws.seq != mc->seq) {
 					char st[96];
 					snprintf(st, sizeof st, "{\"type\":\"start\",\"rate\":16000,\"seq\":%u}", mc->seq);
-					ok = stt_ws_send(&ws, st, strlen(st), STT_WS_TEXT, &term) == 0;
+					ok = stt_ws_send(&ws, st, strlen(st), STT_WS_TEXT, &stream_abort) == 0;
 					ws.seq = mc->seq;
 					ws.sent = 0;
 					free(last_partial);
 					last_partial = NULL;
 				}
 				size_t off = 0;
-				while (ok && off < mc->n && !term) {
+				while (ok && off < mc->n && !stream_abort) {
 					size_t take = mc->n - off;
 					if (take > 3200)
 						take = 3200;
-					if (stt_ws_send(&ws, mc->pcm + off, take * sizeof(int16_t), STT_WS_BINARY, &term) != 0)
+					if (stt_ws_send(&ws, mc->pcm + off, take * sizeof(int16_t), STT_WS_BINARY, &stream_abort) != 0)
 						ok = 0;
 					else
 						off += take, ws.sent += take;
 				}
-				if (ok) {
+				if (ok && !stream_abort) {
 					char cm[96];
 					snprintf(cm, sizeof cm, "{\"type\":\"commit\",\"seq\":%u}", mc->seq);
-					ok = stt_ws_send(&ws, cm, strlen(cm), STT_WS_TEXT, &term) == 0;
+					ok = stt_ws_send(&ws, cm, strlen(cm), STT_WS_TEXT, &stream_abort) == 0;
 				}
-				if (ok) {
+				if (ok && !stream_abort) {
 					double dl = sco_now() + 15.0;
-					while (sco_now() < dl && !term) {
+					while (sco_now() < dl && !stream_abort) {
 						char typ[24];
 						unsigned mseq = 0;
 						int has_sents = 0;
-						int rr = stt_ws_recv_dyn(&ws, 150, &term);
+						int rr = stt_ws_recv_dyn(&ws, 150, &stream_abort);
 						if (rr < 0) {
 							ok = 0;
 							break;
@@ -617,7 +636,7 @@ static void *stream_main(void *arg)
 				else
 					ws.seq = 0, ws.sent = 0;
 			}
-			if (!got_final) {
+			if (!got_final && !stream_abort) {
 				say_line("stream_miss");
 				if (last_partial && last_partial[0]) {
 					char fp[64];
@@ -643,7 +662,7 @@ static void *stream_main(void *arg)
 			if (ws.seq != cur_seq) {
 				char st[96];
 				snprintf(st, sizeof st, "{\"type\":\"start\",\"rate\":16000,\"seq\":%u}", cur_seq);
-				if (stt_ws_send(&ws, st, strlen(st), STT_WS_TEXT, &term) != 0) {
+				if (stt_ws_send(&ws, st, strlen(st), STT_WS_TEXT, &stream_abort) != 0) {
 					stt_ws_close(&ws);
 					continue;
 				}
@@ -660,7 +679,7 @@ static void *stream_main(void *arg)
 					snap_n = ring_pop(ms, snap, 4800);
 				pthread_mutex_unlock(&ms->mu);
 				if (snap_n > 0) {
-					if (stt_ws_send(&ws, snap, snap_n * sizeof(int16_t), STT_WS_BINARY, &term) != 0) {
+					if (stt_ws_send(&ws, snap, snap_n * sizeof(int16_t), STT_WS_BINARY, &stream_abort) != 0) {
 						stt_ws_close(&ws);
 						pthread_mutex_lock(&ms->mu);
 						if (ms->seq == cur_seq && ms->in_utt) {
@@ -674,10 +693,10 @@ static void *stream_main(void *arg)
 					ws.sent += snap_n;
 				}
 			}
-			for (int k = 0; k < 4; k++) {
+			for (int k = 0; k < 4 && !stream_abort; k++) {
 				char typ[24];
 				unsigned mseq = 0;
-				int rr = stt_ws_recv_dyn(&ws, k == 0 ? 40 : 0, &term);
+				int rr = stt_ws_recv_dyn(&ws, k == 0 ? 40 : 0, &stream_abort);
 				if (rr < 0) {
 					int had_sent = ws.sent > 0;
 					stt_ws_close(&ws);
@@ -725,7 +744,8 @@ static void *stream_main(void *arg)
 	}
 	free(last_partial);
 	if (ws.curl) {
-		stt_ws_send(&ws, "{\"type\":\"close\"}", 16, STT_WS_TEXT, &term);
+		if (!stream_abort)
+			stt_ws_send(&ws, "{\"type\":\"close\"}", 16, STT_WS_TEXT, &stream_abort);
 		stt_ws_close(&ws);
 	}
 	return NULL;
@@ -734,6 +754,7 @@ static void *stream_main(void *arg)
 static void stream_start(MicStream *ms)
 {
 	memset(ms, 0, sizeof *ms);
+	stream_abort = 0;
 	if (!getenv("MIC_STREAM"))
 		return;
 	if (stt_ws_config(ms->ws_url, sizeof ms->ws_url, ms->api_key, sizeof ms->api_key) != 0)
@@ -754,12 +775,25 @@ static void stream_start(MicStream *ms)
 	}
 }
 
-static void stream_stop(MicStream *ms)
+static void stream_stop(MicStream *ms, int discard)
 {
 	if (!ms->on)
 		return;
 	pthread_mutex_lock(&ms->mu);
-	stream_commit_locked(ms);
+	if (discard) {
+		stream_abort = 1;
+		ms->in_utt = 0;
+		ms->rhead = ms->rlen = 0;
+		while (ms->cq_head) {
+			MicCommit *mc = ms->cq_head;
+			ms->cq_head = mc->next;
+			free(mc->pcm);
+			free(mc);
+		}
+		ms->cq_tail = NULL;
+	} else {
+		stream_commit_locked(ms);
+	}
 	ms->quit = 1;
 	pthread_cond_broadcast(&ms->cv);
 	pthread_mutex_unlock(&ms->mu);
@@ -782,7 +816,7 @@ static void stream_stop(MicStream *ms)
  * left open as fd N. SIGTERM (the app gone, a deploy) or the headset going quiet end it as Stop does: what was
  * recorded is kept. Killed outright, the file has all but its last 2 s, and cyberslate-hfp.so closes the call audio
  * within 6 s (its sco_watch) */
-static void on_term(int sig) { (void)sig; term = 1; sco_abort = 1; }
+static void on_term(int sig) { (void)sig; term = 1; stream_abort = 1; sco_abort = 1; }
 
 /* ---- PTT cue chime over SCO TX: two short notes (rising C5->G5 on resume/PTT down, falling G5->C5 on pause/lift),
  * matching cyberslate-call's push-to-talk audio cue so muscle memory is identical across Journal and Assistant. ---- */
@@ -821,7 +855,7 @@ static int record(const char *out, double max_s, const char *copy)
 	char addr[18], inbuf[256];
 	size_t inlen = 0;
 	const char *why = NULL;
-	int fd, t = out[0] == '@' ? atoi(out + 1) : open(out, O_RDWR | O_CREAT | O_TRUNC, 0644), stop = 0, peak = 0;
+	int fd, t = out[0] == '@' ? atoi(out + 1) : open(out, O_RDWR | O_CREAT | O_TRUNC, 0644), stop = 0, discard = 0, peak = 0;
 	int t2 = !copy ? -1 : copy[0] == '@' ? atoi(copy + 1) : open(copy, O_RDWR | O_CREAT | O_TRUNC, 0644);
 	ScoRx rx;
 	ScoTx tx;
@@ -895,11 +929,15 @@ static int record(const char *out, double max_s, const char *copy)
 					*nl = 0;
 					if (nl > inbuf && nl[-1] == '\r')
 						nl[-1] = 0;
-					if (!strcmp(inbuf, "stop")) {
+					if (!strcmp(inbuf, "stop") || !strcmp(inbuf, "abort")) {
 						if (play_active) {
 							play_active = 0;
 							play_tail = 0;
 							say_line("play_done");
+						}
+						if (!strcmp(inbuf, "abort")) {
+							discard = 1;
+							stream_abort = 1;
 						}
 						stop = 1;
 					} else if (!strcmp(inbuf, "pause")) {
@@ -1083,7 +1121,18 @@ static int record(const char *out, double max_s, const char *copy)
 			last_time = sco_now();
 		}
 	}
-	stream_stop(&ms);
+	stream_stop(&ms, discard);
+	if (discard) {
+		live_discard(&L);
+		say_line("done 0.0");
+		sco_close_quiet(fd, addr);
+		dprintf(2, "cyberslate-mic: %lu packets, %lu valid, %s (discarded)\n", packets, valid, rx.wide ? "mSBC" : "CVSD");
+		if (out[0] != '@')
+			unlink(out);
+		if (copy && copy[0] != '@')
+			unlink(copy);
+		return 0;
+	}
 	n = live_end(&L);
 	/* Emit `done` as soon as the WAV is closed so the UI doesn't wait 2–4 s on the end beeps and SCO teardown; the
 	 * next call audio user waits for teardown to finish via sco_session.c's lock. */
