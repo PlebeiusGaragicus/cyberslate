@@ -503,5 +503,41 @@ ab_cmds = open(ab_log).read() if os.path.exists(ab_log) else ""
 ab_entries = [json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()] if os.path.exists(f"{s.home}/journal/journal.jsonl") else []
 check("NotebookScreen Discard sends immediate abort to recorder and removes entry",
       "CMD abort" in ab_cmds and len(ab_entries) == j_before and not any(x.get("audio") for x in ab_entries))
+s.close()
+
+# Online silent Continuous entry: empty `final` shows ephemeral `(no words heard)` bubble; `‹ Save` auto-discards (no ghost memo!)
+sil_mic = f"{tmp}/mic-silent"
+with open(sil_mic, "w") as f:
+    f.write('''#!/bin/sh
+[ "$1" = record ] || exit 2
+sleep 0.2; echo rec; echo stream_on
+while read l; do
+    case "$l" in
+        pause) echo "final 0 0 "; echo paused ;;
+        resume) echo resumed ;;
+        stop) break ;;
+    esac
+done
+python3 -I -c "
+import os, struct, sys
+n = 32000
+for o in sys.argv[1:]:
+    f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')
+    f.write(b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))" "$2" $4
+echo "done 2.5"
+''')
+os.chmod(sil_mic, 0o755)
+times_before_sil = got.get("times", 0)
+s = drive.Slate("journal", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": sil_mic, "CYBERSLATE_PLAY_CMD": play,
+                                           "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"})
+j_before_sil = len([l for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()]) if os.path.exists(f"{s.home}/journal/journal.jsonl") else 0
+s._line("headset 2"); time.sleep(1.5)
+s._line("headset 2"); time.sleep(0.8)   # pause -> empty `final 0 0 ` -> ephemeral `(no words heard)` bubble
+s.tap(619, 950, 0.5)                    # Send to Assistant must stay disabled on placeholder bubble
+s.tap(80, 44, 1.5)                      # ‹ Save -> online silent entry auto-discarded cleanly
+sil_entries = [json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()] if os.path.exists(f"{s.home}/journal/journal.jsonl") else []
+sil_wavs = [fn for fn in os.listdir(f"{s.home}/journal/audio") if fn.endswith(".wav")] if os.path.isdir(f"{s.home}/journal/audio") else []
+check("Online silent entry with `(no words heard)` auto-discards on ‹ Save with no ghost entry or HTTP upload",
+      len(sil_entries) == j_before_sil and not sil_wavs and got.get("times", 0) == times_before_sil and not s.logged("open assistant"))
 s.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 print("all as expected" if all(ok) else "NOT as expected")

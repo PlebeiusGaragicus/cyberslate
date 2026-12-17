@@ -1678,6 +1678,8 @@ class NotebookScreen(Screen):
                 rows[-1]["tail"] = "…"
             else:
                 rows.append({"text": "", "tail": "…", "sents": []})
+        elif vo and vo.get("no_words"):
+            rows.append({"text": "(no words heard)", "tail": "", "sents": [], "placeholder": True})
 
         self.bub_rects = []
         self.all_bubs = []
@@ -1747,7 +1749,10 @@ class NotebookScreen(Screen):
                                         lx1 = lx0 + a.text_w(SANS, BUB_PT, seg)
                                         d.hline(MARGIN + BUB_PX + lx0, MARGIN + BUB_PX + lx1, row_y + lh * 0.90, 2.5, BLACK)
                         else:
-                            kit.draw_live_text(d, a, SANS, BUB_PT, MARGIN + BUB_PX, ly + BUB_PY, tw, lh, binfo["text"], binfo.get("tail", ""))
+                            if binfo.get("placeholder"):
+                                d.text_wrap(SANS, BUB_PT, MARGIN + BUB_PX, ly + BUB_PY, tw + 2, 0, 0, LEFT, GRAY, binfo["text"])
+                            else:
+                                kit.draw_live_text(d, a, SANS, BUB_PT, MARGIN + BUB_PX, ly + BUB_PY, tw, lh, binfo["text"], binfo.get("tail", ""))
                         if can_tap_play and wlines and bi < 120 and ly + bh > y and ly < self.tx_bot:
                             self.bub_rects.append((bi, ly, bh, binfo, wlines))
                             cy0 = max(y, ly)
@@ -1976,6 +1981,8 @@ class JournalApp(kit.App):
             "partial": "",
             "partial_locked": "",
             "partial_tail": "",
+            "user_captured": not bool(paused),
+            "no_words": False,
             "secs": 0.0,
         }
         self.live = {"name": name, "e": e, "cut": 0, "pieces": [], "ok": bool(auto_transcribe()), "fin": False, "t": 0.0}
@@ -2006,6 +2013,7 @@ class JournalApp(kit.App):
         if not vo or vo["state"] not in ("opening", "rec", "paused"):
             return
         vo["want_paused"] = False
+        vo["user_captured"] = True
         if vo["state"] == "paused":
             vo["state"] = "rec"
             self.record_resume()
@@ -2161,6 +2169,8 @@ class JournalApp(kit.App):
             vo["partial_locked"] = lk
             vo["partial_tail"] = tl
             vo["partial"] = " ".join(p for p in (lk, tl) if p)
+            if vo["partial"]:
+                vo["no_words"] = False
             if isinstance(top, NotebookScreen):
                 top.follow = True
         elif what == "final":
@@ -2184,6 +2194,7 @@ class JournalApp(kit.App):
                 txt = txt[:m.start()].rstrip(" ,")
                 stop_spoken = True
             if txt:
+                vo["no_words"] = False
                 brk = bool(vo.get("stream_break"))
                 vo["stream_break"] = False
                 bub_sents = None
@@ -2207,6 +2218,10 @@ class JournalApp(kit.App):
                 else:
                     vo["stream_words_ok"] = False
                 vo["stream_segs"].append((s_ms, e_ms, txt, brk, bub_sents or _synth_sents(txt, s_ms, e_ms)))
+                if isinstance(top, NotebookScreen):
+                    top.follow = True
+            elif vo.get("user_captured"):
+                vo["no_words"] = True
                 if isinstance(top, NotebookScreen):
                     top.follow = True
             if stop_spoken and isinstance(top, NotebookScreen):
@@ -2246,8 +2261,15 @@ class JournalApp(kit.App):
             if stream_tail:
                 stream_parts.append(stream_tail)
             stream_text = "\n---\n".join(stream_parts).strip()
+            online_silent = bool(
+                vo.get("stream_on")
+                and not vo.get("stream_miss")
+                and not stream_text
+                and not e.text.strip()
+                and not e.image
+            )
             self.rec_voice = None
-            if after == "discard" or (secs <= 0 and not e.text.strip() and not stream_text and not e.image):
+            if after == "discard" or online_silent or (secs <= 0 and not e.text.strip() and not stream_text and not e.image):
                 self.live = None
                 for p in memo_files(e.audio):
                     try:

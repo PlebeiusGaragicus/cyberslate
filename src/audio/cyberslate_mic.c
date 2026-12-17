@@ -491,13 +491,15 @@ static void stream_feed(MicStream *ms, const int16_t *pcm, size_t k, long long s
 	pthread_mutex_unlock(&ms->mu);
 }
 
-static void stream_flush(MicStream *ms)
+static int stream_flush(MicStream *ms)
 {
 	if (!ms->on)
-		return;
+		return 0;
 	pthread_mutex_lock(&ms->mu);
+	int had = ms->in_utt;
 	stream_commit_locked(ms);
 	pthread_mutex_unlock(&ms->mu);
+	return had;
 }
 
 static void *stream_main(void *arg)
@@ -610,10 +612,10 @@ static void *stream_main(void *arg)
 								snprintf(wp, sizeof wp, "final_words %lld ", mc->start_ms);
 								say_prefixed(wp, ws.rbuf);
 							}
-							if (txt && txt[0]) {
+							{
 								char fp[64];
 								snprintf(fp, sizeof fp, "final %lld %lld ", mc->start_ms, mc->end_ms);
-								say_prefixed(fp, txt);
+								say_prefixed(fp, (txt && txt[0]) ? txt : "");
 							}
 							free(txt);
 							got_final = 1;
@@ -945,7 +947,8 @@ static int record(const char *out, double max_s, const char *copy)
 							paused = 1;
 							peak = 0;
 							live_head(&L, 0);
-							stream_flush(&ms);
+							if (!stream_flush(&ms) && ms.on)
+								say_line("final 0 0 ");
 							cue_head = cue_len = 0;
 							cue_tail = 0;
 							sco_tx_init(&tx);
