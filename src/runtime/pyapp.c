@@ -1454,6 +1454,7 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "call_play_wav")) pa_py_call_ctl(a, l, t, "call_play_wav");
 	else if (json_eq(l, t, c, "call_play_wav_stop")) pa_py_call_ctl(a, l, t, "call_play_wav_stop");
 	else if (json_eq(l, t, c, "call_context")) pa_py_call_ctl(a, l, t, "call_context");
+	else if (json_eq(l, t, c, "call_reset")) pa_py_call_ctl(a, l, t, "call_reset");
 	else if (json_eq(l, t, c, "call_ptt")) pa_py_call_ctl(a, l, t, "call_ptt");
 	else if (json_eq(l, t, c, "transcribe")) pa_snd_transcribe(a, l, t);
 	else if (json_eq(l, t, c, "secret_set")) pa_secret_set(a, l, t);
@@ -2483,6 +2484,12 @@ void pa_event(PyApp *a, const Ev *e) {	if (a->state != PA_RUNNING) {
 	if (!type) return;
 	if (e->type == EV_DOWN || e->type == EV_MOVE || e->type == EV_UP) { send_ev(a, e, type); return; }   /* (no wait: a drag
 		goes at the finger's pace; the app draws its layer when it has caught up) */
+	if (a->capturing && (e->type == EV_HOLD || e->type == EV_SWIPE || (e->type == EV_TAP && e->hot < 0))) {
+		/* While actively capturing touch/voice (e.g. PTT hold), never stall the touch loop for PA_SYNC_MS on
+		 * swallowed gestures: a 400 ms wait would delay an EV_DOWN after a capacitive touch dropout past debounce. */
+		send_ev(a, e, type);
+		return;
+	}
 	if (e->type == EV_TAP && e->hot == HOT_BACK && !a->back_at) a->back_at = now_ms();
 	unsigned f0 = a->frames;
 	send_ev(a, e, type);

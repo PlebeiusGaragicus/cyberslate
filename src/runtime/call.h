@@ -53,6 +53,7 @@ void call_retry(void);                                 /* retry any locally save
 void call_play_wav(const char *path);                  /* play a 16 kHz mono WAV over the active SCO link */
 void call_play_wav_stop(void);                         /* stop active SCO WAV playback */
 void call_context(const char *text);                   /* silent screen-state note folded into the next user turn */
+void call_reset(const char *prompt);                   /* clear conversation history in-session without dropping SCO */
 int call_model_ok(const char *m);                      /* a model id the call takes (letters, digits, _ . : / -) */
 void call_tool_result(const char *id, const char *text);
 int call_busy(void);                                   /* a call is on, whoever's */

@@ -2260,6 +2260,11 @@ class VoiceDock:
         self.timer_rect = (DW / 2 - 74.0, DOCK_R1_Y, 148.0, DOCK_R1_H)
         self.dock_rect = (MARGIN - 6.0, DOCK_R1_Y - 4.0, DOCK_W + 12.0, DOCK_BOT - DOCK_R1_Y + 10.0)
         self._last_capturing: "bool | None" = None
+        # Release debounce absorbs 25–150 ms capacitive touch micro-dropouts during sustained thumb holds
+        self._rel_gen = 0
+        self._rel_pending = False
+        self._last_x = 0.0
+        self._last_y = 0.0
 
     def timer_start(self) -> None:
         if self.cap_start_t is None:
@@ -2434,14 +2439,24 @@ class VoiceDock:
             sx = MARGIN + DOCK_A_L + DOCK_BGAP
             self._draw_label_button(d, self.hot_action, sx, by, DOCK_A_R, bh, action_label, enabled and action_enabled, action_primary)
 
-    def stop_capture(self, enabled: bool = True) -> bool:
-        """Stop active PTT hold or Continuous recording cleanly into State A (Paused)."""
+    def _finish_hold(self, enabled: bool = True) -> None:
+        self._rel_pending = False
+        self._rel_gen += 1
         if self.holding:
             self.holding = False
             self.timer_pause()
             self.sync_capturing(enabled)
             if self.on_hold_end:
                 self.on_hold_end()
+
+    def _maybe_finish_hold(self, gen: int, enabled: bool) -> None:
+        if self._rel_pending and gen == self._rel_gen:
+            self._finish_hold(enabled)
+
+    def stop_capture(self, enabled: bool = True) -> bool:
+        """Stop active PTT hold or Continuous recording cleanly into State A (Paused)."""
+        if self.holding:
+            self._finish_hold(enabled)
             return True
         if self.continuous:
             self.continuous = False
@@ -2455,7 +2470,7 @@ class VoiceDock:
         return False
 
     def event(self, e: Ev, enabled: bool = True) -> bool:
-        """Handle dock gestures (screen-wide PTT latch, Continuous pill, Done/Send, Power stop). True if consumed."""
+        """Handle dock gestures (screen-wide PTT latch, capacitive dropout debounce, Continuous pill, Done/Send, Power stop)."""
         if e.type == "stop_capture":
             return self.stop_capture(enabled)
 
@@ -2467,20 +2482,38 @@ class VoiceDock:
             px, py, pw, ph = self.ptt_rect
             if pw > 0 and px <= e.x0 < px + pw and py <= e.y0 < py + ph:
                 self.holding = True
+                self._rel_pending = False
+                self._rel_gen += 1
+                self._last_x, self._last_y = e.x0, e.y0
                 self.timer_start()
                 self.sync_capturing(enabled)
                 if self.on_hold_start:
                     self.on_hold_start()
                 return True
 
-        # State B: finger drift anywhere on screen stays latched until EV_UP ends the hold
+        # State B: finger drift anywhere on screen stays latched; brief capacitive UP->DOWN dropouts (<180 ms) re-latch silently
         if self.holding:
+            if e.type == "move":
+                self._last_x, self._last_y = e.x, e.y
+                return True
             if e.type == "up":
-                self.holding = False
-                self.timer_pause()
-                self.sync_capturing(enabled)
-                if self.on_hold_end:
-                    self.on_hold_end()
+                self._last_x, self._last_y = e.x, e.y
+                self._rel_pending = True
+                self._rel_gen += 1
+                gen = self._rel_gen
+                self.app.after(0.18, lambda: self._maybe_finish_hold(gen, enabled))
+                return True
+            if e.type == "down":
+                if self._rel_pending:
+                    if abs(e.x0 - self._last_x) + abs(e.y0 - self._last_y) <= 160.0:
+                        self._rel_pending = False
+                        self._rel_gen += 1
+                        self._last_x, self._last_y = e.x0, e.y0
+                        return True
+                    # Fast intentional tap elsewhere (e.g. Send): commit release now and let the new tap through
+                    self._finish_hold(enabled)
+                    return False
+                return True
             return True
 
         if e.type != "tap":

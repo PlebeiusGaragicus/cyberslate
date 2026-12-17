@@ -197,6 +197,8 @@ enum { C_OFF, C_STARTING, C_LISTENING, C_HEARING, C_THINKING, C_SPEAKING, C_ENDI
 static int call = C_OFF;
 static VGlyph vg = {.rows = 3};
 static int holding, pieces_out, draft_open, send_pending;   /* capture: finger on PTT; held phrases being written out; draft bubble open; Send tapped */
+static int hold_rel_pending;
+static double hold_last_x, hold_last_y;
 static int continuous;                        /* 1 = State C (Continuous hands-free), 0 = State A/B (PTT) */
 static double cap_acc_s, cap_start_ms;        /* active capture elapsed seconds for ~M:SS (5 s step) */
 static int cap_shown_bucket = -1;             /* last drawn 5 s timer bucket (-1 = hidden) */
@@ -719,7 +721,7 @@ int agent_call_capturing(void) {
 void agent_call_power_stop(void) {
 	if (top() != &agent_call_screen || call == C_OFF || call == C_ENDING) return;
 	if (!holding && !continuous) return;
-	holding = 0;
+	holding = 0, hold_rel_pending = 0;
 	continuous = 0;
 	cap_timer_pause();
 	if (call == C_HEARING) {
@@ -1336,12 +1338,30 @@ static void back_to_chat(void) {
 	pop();
 	if (n[0]) agent_back_from_call(n);
 }
+static void bt_finish_hold(void) {
+	hold_rel_pending = 0;
+	if (!holding) return;
+	holding = 0;
+	cap_timer_pause();
+	if (call == C_HEARING) {
+		call_pause();
+		if (!pieces_out) pieces_out = 1;
+	}
+	vglyph_reset(&vg, 0);
+	logm("butler: let go: written out");
+	redraw_area(drect(MARGIN - 6, DOCK_R1_Y - 4, DW - 2 * MARGIN + 12, DOCK_BOT - DOCK_R1_Y + 10));
+}
+static void bt_hold_release_cb(void) {
+	if (hold_rel_pending && top() == &agent_call_screen) bt_finish_hold();
+	else hold_rel_pending = 0;
+}
 static void bt_event(const Ev *e) {
 	/* State A -> State B: finger DOWN on Push to talk latches full-row living glyph across the entire screen. */
-	if (e->type == EV_DOWN && call != C_OFF && call != C_STARTING && call != C_ENDING && !continuous && gbox.w > 0 &&
+	if (e->type == EV_DOWN && call != C_OFF && call != C_STARTING && call != C_ENDING && !continuous && !holding && gbox.w > 0 &&
 	    e->x0 >= gbox.x && e->x0 < gbox.x + gbox.w && e->y0 >= gbox.y && e->y0 < gbox.y + gbox.h) {
 		if (note_soft) note[0] = 0, note_soft = 0;
-		holding = 1, bt_follow = 1;
+		holding = 1, hold_rel_pending = 0, bt_follow = 1;
+		hold_last_x = e->x0, hold_last_y = e->y0;
 		cap_timer_start();
 		vglyph_reset(&vg, 220);
 		call_talk();
@@ -1349,20 +1369,33 @@ static void bt_event(const Ev *e) {
 		redraw_area(drect(MARGIN - 6, DOCK_R1_Y - 4, DW - 2 * MARGIN + 12, DOCK_BOT - DOCK_R1_Y + 10));
 		return;
 	}
-	/* While holding PTT (State B), finger drift anywhere on screen is ignored until EV_UP ends the hold. */
+	/* While holding PTT (State B), finger drift anywhere on screen stays latched; <180 ms capacitive UP->DOWN dropouts re-latch silently. */
 	if (holding) {
-		if (e->type == EV_UP) {
-			holding = 0;
-			cap_timer_pause();
-			if (call == C_HEARING) {
-				call_pause();
-				if (!pieces_out) pieces_out = 1;
-			}
-			vglyph_reset(&vg, 0);
-			logm("butler: let go: written out");
-			redraw_area(drect(MARGIN - 6, DOCK_R1_Y - 4, DW - 2 * MARGIN + 12, DOCK_BOT - DOCK_R1_Y + 10));
+		if (e->type == EV_MOVE) {
+			hold_last_x = e->x, hold_last_y = e->y;
+			return;
 		}
-		return;
+		if (e->type == EV_UP) {
+			hold_last_x = e->x, hold_last_y = e->y;
+			hold_rel_pending = 1;
+			ui_after(180, bt_hold_release_cb);
+			return;
+		}
+		if (e->type == EV_DOWN) {
+			if (hold_rel_pending) {
+				if (fabs(e->x0 - hold_last_x) + fabs(e->y0 - hold_last_y) <= 160.0) {
+					hold_rel_pending = 0;
+					hold_last_x = e->x0, hold_last_y = e->y0;
+					return;
+				}
+				bt_finish_hold();
+				/* fall through so fast intentional tap elsewhere (e.g. Send) registers cleanly */
+			} else {
+				return;
+			}
+		} else {
+			return;
+		}
 	}
 	if (e->type == EV_KEY && bt_max_off > 4) {
 		double step = (bt_view_bot - bt_view_top) * 0.8;
@@ -1526,7 +1559,7 @@ static void call_screen_tick(void) {
 	if (bkt != cap_shown_bucket && !redraw_pending())
 		redraw_area(drect(DW / 2 - 74, DOCK_R1_Y, 148, DOCK_R1_H));
 }
-static void bt_leave(void) { cap_timer_reset(); hang_up(); }   /* (leaving the screen ends the call: the app's other screens don't show it) */
+static void bt_leave(void) { hold_rel_pending = 0; cap_timer_reset(); hang_up(); }   /* (leaving the screen ends the call: the app's other screens don't show it) */
 static void bt_enter(void) {
 	agent_models_refresh();   /* (the Studio's models asked for again: once in 10 minutes) */
 	bt_follow = 1, bt_off = 0, deleting_chat = 0;

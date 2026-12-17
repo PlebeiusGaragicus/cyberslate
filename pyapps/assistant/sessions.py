@@ -86,6 +86,20 @@ def format_markdown(rec: dict[str, Any]) -> str:
         elif role == "saved" and txt:
             lines.append(f"> ✓ {txt}")
             lines.append("")
+        elif role == "tool" and txt:
+            lines.append(f"> _{txt}_")
+            lines.append("")
+        elif role == "proposal":
+            pr = t.get("prop") or {}
+            st = t.get("state", "pending")
+            pt = str(pr.get("title") or "").strip()
+            if st == "approved":
+                lines.append(f"> ✓ {pr.get('done') or pt}")
+            elif st == "dismissed":
+                lines.append(f"> _Dismissed: {pt}_")
+            else:
+                lines.append(f"> _Pending approval: {pt}_")
+            lines.append("")
         elif role == "visual":
             vtitle = str(t.get("title") or "Visual").strip()
             lines.append(f"> Visual: {vtitle}")

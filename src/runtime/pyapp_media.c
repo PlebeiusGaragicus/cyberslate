@@ -747,7 +747,7 @@ void pa_py_call(PyApp *a, const char *l, const jtok *t) {	static char rq[128 * 1
 	if ((k = json_get(rq, rt, 0, "tools")) >= 0 && rt[k].type == J_ARR) tl = strndup(rq + rt[k].start, (size_t)(rt[k].end - rt[k].start));
 	if ((k = json_get(rq, rt, 0, "history")) >= 0 && rt[k].type == J_STR) {
 		json_str(rq, rt, k, hist_p, sizeof(hist_p));
-		if (hist_p[0] && pa_in_data(a, hist_p)) hi = pa_slurp_beneath(dd, hist_p, 256 << 10);
+		if (hist_p[0] && pa_in_data(a, hist_p)) hi = pa_slurp_beneath(dd, hist_p, 512 << 10);
 	}
 	if ((k = json_get(rq, rt, 0, "model")) >= 0 && rt[k].type == J_STR) json_str(rq, rt, k, model, sizeof(model));
 	if ((k = json_get(rq, rt, 0, "voice")) >= 0 && rt[k].type == J_STR) json_str(rq, rt, k, voice, sizeof(voice));
@@ -806,6 +806,16 @@ void pa_py_call_ctl(PyApp *a, const char *l, const jtok *t, const char *c) {	if 
 		else call_say_ev(a, "wav_done", "");
 	} else if (!strcmp(c, "call_play_wav_stop")) call_play_wav_stop();
 	else if (!strcmp(c, "call_context") && s) call_context(s);
+	else if (!strcmp(c, "call_reset")) {
+		char *pr = NULL;
+		if (s && s[0] && pa_in_data(a, s)) {
+			char dd[700];
+			pa_data(a->id, dd, sizeof(dd));
+			pr = pa_slurp_beneath(dd, s, 4 << 20);
+		}
+		call_reset(pr);
+		free(pr);
+	}
 	else if (!strcmp(c, "call_ptt") && vi >= 0) call_ptt(strtol(l + t[vi].start, NULL, 10) != 0);
 	else if (!strcmp(c, "call_result") && id[0]) call_tool_result(id, s ? s : "");
 	free(s);

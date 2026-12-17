@@ -1729,8 +1729,16 @@ class App:
             hp = os.path.join(self.data, ".jobs", "call-hist.jsonl")
             with open(hp, "w") as f:
                 for m in history:
-                    if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content"):
-                        f.write(json.dumps({"role": m["role"], "content": str(m["content"])}) + "\n")
+                    if not isinstance(m, dict):
+                        continue
+                    role = m.get("role")
+                    if role == "tool" and m.get("tool_call_id"):
+                        f.write(json.dumps({"role": "tool", "tool_call_id": str(m["tool_call_id"]), "content": str(m.get("content", ""))}) + "\n")
+                    elif role == "assistant" and isinstance(m.get("tool_calls"), list) and m["tool_calls"]:
+                        obj = {"role": "assistant", "content": m.get("content") if m.get("content") is not None else None, "tool_calls": m["tool_calls"]}
+                        f.write(json.dumps(obj) + "\n")
+                    elif role in ("user", "assistant") and m.get("content"):
+                        f.write(json.dumps({"role": role, "content": str(m["content"])}) + "\n")
             d["history"] = hp
         for k, v in (("first", first), ("open", opening), ("model", model), ("voice", voice), ("speed", speed), ("tools", tools)):
             if v: d[k] = v
@@ -1779,6 +1787,16 @@ class App:
     def call_context(self, text: str) -> None:
         """Send a silent UI context note (e.g. a visual was hidden) folded into the next user turn."""
         if self._call and text: self._send({"c": "call_context", "text": str(text)})
+
+    def call_reset(self, instructions: str = "") -> None:
+        """Reset conversation history in-session without closing the warm Bluetooth SCO link."""
+        if not self._call: return
+        p = ""
+        if instructions:
+            os.makedirs(os.path.join(self.data, ".jobs"), exist_ok=True)
+            p = os.path.join(self.data, ".jobs", "call-reset-prompt.txt")
+            with open(p, "w") as f: f.write(instructions)
+        self._send({"c": "call_reset", "text": p})
 
     def call_result(self, id, text):
         if self._call: self._send({"c": "call_result", "id": id, "text": text})

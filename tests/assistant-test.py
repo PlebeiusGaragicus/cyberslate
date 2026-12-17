@@ -300,11 +300,15 @@ else:
     has_hist = "--history" in args
     prior_asst = open(log_p).read().count("CALL ") if os.path.exists(log_p) else 0
     if not has_hist and prior_asst <= 2:
-        # Test silent write_note (NO desk popup!) + 2 show_visual calls + live partial + saved audio card
+        # Test silent write_note (NO desk popup!) + 2 show_visual calls + read/create tickets + 2 concurrent proposals + round ordering + structured hist
         say("partial Pull up a new chili")
         time.sleep(0.12)
         say("you Pull up a new chili recipe, chart macros, and propose buying turkey")
+        say("hist " + json.dumps({"role": "user", "content": "Pull up a new chili recipe, chart macros, and propose buying turkey"}))
         say("state thinking")
+        say("turn_seg 1")
+        say("agent Let me save that recipe and check your tickets")
+        say("tool_round 1")
         say("tool a1 write_note " + json.dumps({"path": "meals/chili.md", "content": "# Turkey Chili\n\n- 1.5 lb ground turkey\n- 2 tbsp cumin\n", "summary": "Create turkey chili recipe"}))
         v1 = 'root = Card([Text("Chili Macros", "heading"), BarChart(["Protein", "Carbs", "Fat"], [42, 28, 12])])'
         v2 = 'root = Card([Text("Batch Scaling", "heading"), Table(["Size", "Turkey"], [["Home", "1.5 lb"], ["Station", "2.25 lb"]])])'
@@ -317,22 +321,34 @@ else:
             elif ln.startswith("result a2 "):
                 say("tool a3 show_visual " + json.dumps({"title": "Batch Scaling", "view": v2}))
             elif ln.startswith("result a3 "):
-                say("tool a4 propose_todo " + json.dumps({"title": "Buy ground turkey", "due": "2026-12-15"}))
+                say("tool a4 read_tickets " + json.dumps({"status": "all"}))
             elif ln.startswith("result a4 "):
-                say("tool a5 read_tickets " + json.dumps({"status": "all"}))
+                say("tool a5 create_ticket " + json.dumps({"title": "Add hold-lock to record button", "details": "Prevent cutouts while walking in rain."}))
             elif ln.startswith("result a5 "):
-                say("tool a6 create_ticket " + json.dumps({"title": "Add hold-lock to record button", "details": "Prevent cutouts while walking in rain."}))
+                say("tool a6 create_ticket " + json.dumps({"title": "Second same-second ticket"}))
             elif ln.startswith("result a6 "):
-                say("tool a7 create_ticket " + json.dumps({"title": "Second same-second ticket"}))
+                say("tool a7 read_tickets " + json.dumps({"number": 43}))
             elif ln.startswith("result a7 "):
-                say("tool a8 read_tickets " + json.dumps({"number": 43}))
+                say("tool a8 propose_todo " + json.dumps({"title": "Buy ground turkey", "due": "2026-12-15", "notes": "2 lbs lean ground turkey from Costco"}))
             elif ln.startswith("result a8 "):
+                say("tool a9 propose_todo " + json.dumps({"title": "Pick up cumin and chili powder", "notes": "Check spice rack first"}))
+            elif ln.startswith("result a9 "):
                 break
             elif ln == "end":
                 say("ended")
                 sys.exit(0)
+        # Simulate late-arriving TTS sentence from round 1 before turn_seg 2 -> must stay merged ABOVE tool badges!
+        say("agent right now.")
+        say("hist " + json.dumps({
+            "role": "assistant",
+            "content": "Let me save that recipe and check your tickets right now.",
+            "tool_calls": [{"id": "a5", "type": "function", "function": {"name": "create_ticket", "arguments": "{\"title\":\"Add hold-lock to record button\"}"}}],
+        }))
+        say("hist " + json.dumps({"role": "tool", "tool_call_id": "a5", "content": "Filed system Ticket #43."}))
+        say("turn_seg 2")
         say("state speaking")
         say("agent Saved your turkey chili recipe quietly and put both visuals on screen.")
+        say("hist " + json.dumps({"role": "assistant", "content": "Saved your turkey chili recipe quietly and put both visuals on screen."}))
         say("state listening")
         time.sleep(0.1)
         say("saved 1 12")
@@ -351,6 +367,12 @@ for ln in sys.stdin:
         lf.write("IN " + ln + "\n")
     if ln == "retry":
         say("saved 0 0")
+    elif ln == "talk":
+        say("state hearing")
+    elif ln == "pause":
+        say("state listening")
+    elif ln == "reset" or ln.startswith("reset "):
+        say("state listening")
     elif ln == "end":
         say("ended")
         break
@@ -457,6 +479,21 @@ try:
           len(tfiles) == 4 and last_val == "44" and "Existing open ticket" in orig41, f"{tfiles} last={last_val}")
     check("Ticket created shows quiet inline badge in transcript",
           any(t.get("role") == "saved" and "Ticket #43" in t.get("text", "") for t in held_d.get("turns", [])))
+    turns_3b = held_d.get("turns", [])
+    check("Read-only tools log subtle inline tool-activity pills",
+          any(t.get("role") == "tool" and "Checked tickets" in str(t.get("text", "")) for t in turns_3b))
+    pre_idx = next((i for i, t in enumerate(turns_3b) if t.get("role") == "assistant" and "check your tickets right now." in str(t.get("text", ""))), -1)
+    first_tool_idx = next((i for i, t in enumerate(turns_3b) if t.get("role") in ("saved", "tool", "proposal")), -1)
+    post_idx = next((i for i, t in enumerate(turns_3b) if t.get("role") == "assistant" and "put both visuals on screen" in str(t.get("text", ""))), -1)
+    check("Late pre-tool sentence merges above tool badges; post-tool reply starts new after_tool block",
+          0 <= pre_idx < first_tool_idx < post_idx and bool(turns_3b[post_idx].get("after_tool")),
+          f"pre={pre_idx} tool={first_tool_idx} post={post_idx}")
+    prop_turns = [t for t in turns_3b if t.get("role") == "proposal" and t.get("state") == "pending"]
+    check("Multiple concurrent proposals appear inline with full details",
+          len(prop_turns) == 2
+          and "2 lbs lean ground turkey from Costco" in str(prop_turns[0].get("prop", {}).get("details", ""))
+          and "Check spice rack first" in str(prop_turns[1].get("prop", {}).get("details", "")),
+          f"props={len(prop_turns)}")
 
     # Tap Hide on Assistant Desk (y = HEADER_H(74)+10 = 84; bar_h=46 -> cy=90..124, cx=634..708)
     s.tap(670, 108, 0.8)
@@ -477,12 +514,41 @@ try:
     bl_retry = open(butler_log).read()
     check("Tapping Audio saved card sends `retry` to call helper", "IN retry" in bl_retry)
 
-    # Tap Approve on Proposal Card (now that saved card cleared: cy = 836 - 176 - 8 = 652; Approve y = 790)
-    s.tap(540, 790, 1.0)
+    # Hide Visual Desk again so the full scrollable transcript shows both inline proposals & ticket pills
+    s.tap(670, 108, 0.8)
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "assistant-inline-proposals.png"))
+
+    # Tap Approve on inline proposal #1 ("Buy ground turkey") & Dismiss on inline proposal #2 ("Pick up cumin")
+    # Bottom-up in tx (bot ~826): assistant after_tool (~84px) -> prop #2 (~206px, y~536..742, btns y~692) -> prop #1 (~232px, y~304..536, btns y~486)
+    s.tap(540, 482, 1.0)
     cal_inbox = os.path.join(s.home, "calendar", "inbox")
-    inbox_files = os.listdir(cal_inbox) if os.path.isdir(cal_inbox) else []
-    check("Tapping Approve hands todo_add to Calendar inbox",
-          len(inbox_files) > 0 and "Buy ground turkey" in open(os.path.join(cal_inbox, inbox_files[0])).read())
+    inbox_files = sorted(os.listdir(cal_inbox)) if os.path.isdir(cal_inbox) else []
+    check("Tapping inline Approve hands todo_add to Calendar inbox",
+          len(inbox_files) > 0 and "Buy ground turkey" in open(os.path.join(cal_inbox, inbox_files[0])).read(),
+          f"inbox={inbox_files}")
+
+    # Now proposal #1 collapsed to a 46px approved pill, so proposal #2 sits cleanly near bottom; tap Dismiss (left button)
+    s.tap(200, 690, 0.8)
+    held_after_prop = json.loads(open(os.path.join(s.home, "assistant", "held.json")).read())
+    p_states = [t.get("state") for t in held_after_prop.get("turns", []) if t.get("role") == "proposal"]
+    check("Second inline proposal can be dismissed independently",
+          p_states == ["approved", "dismissed"], f"states={p_states}")
+
+    # Tap the approved `✓ Added to-do · Buy ground turkey ›` pill -> opens detail modal -> tap Undo (`Remove to-do`)!
+    # In the rendered transcript, the approved pill sits at y ~ 634..670 (above the Dismissed row at y ~ 678)
+    s.tap(220, 650, 0.9)
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "assistant-detail-modal.png"))
+    # Modal Undo button sits on right half of centered modal (~x=520, y~588); wait 2.2s so the 1.6s toast closes cleanly
+    s.tap(520, 588, 2.2)
+    inbox_after_undo = sorted(os.listdir(cal_inbox)) if os.path.isdir(cal_inbox) else []
+    undo_bodies = [open(os.path.join(cal_inbox, fn)).read() for fn in inbox_after_undo]
+    held_after_undo = json.loads(open(os.path.join(s.home, "assistant", "held.json")).read())
+    reverted_ok = any(t.get("role") == "proposal" and (t.get("meta") or {}).get("reverted") for t in held_after_undo.get("turns", []))
+    check("Tapping approved pill opens detail modal and Undo reverts to-do in Calendar inbox",
+          reverted_ok and any('"todo_delete"' in b and "Buy ground turkey" in b for b in undo_bodies),
+          f"reverted={reverted_ok} inbox={inbox_after_undo}")
 
     # Tap header Voice/Speed button (x = 286..390, y = 37) -> opens kit.voice_card
     s.tap(340, 37, 0.8)
@@ -511,12 +577,32 @@ try:
     check("Standard Back holds session silently and updates Home card",
           st_txt.startswith("Holding:") and os.path.isfile(os.path.join(s.home, "assistant", "held.json")), st_txt)
 
-    # Re-open Assistant -> resumes WITH --history
+    # Re-open Assistant -> resumes WITH --history carrying exact structured tool_calls + tool results
     s.tap(260, 175, 2.5)
     bl_res = open(butler_log).read()
-    check("Resuming held Assistant passes --history", "--history" in bl_res and "HIST " in bl_res)
+    check("Resuming held Assistant passes exact structured --history with tool_calls and tool results",
+          "--history" in bl_res and "HIST " in bl_res and '"tool_calls"' in bl_res and '"role": "tool"' in bl_res,
+          bl_res[-400:])
+
+    # Capacitive touch micro-dropout debounce test on Push to talk:
+    # A 60 ms EV_UP->EV_DOWN flicker must NOT pause capture; a real lift (>180 ms) MUST send pause.
+    pauses_0 = open(butler_log).read().count("IN pause")
+    talks_0 = open(butler_log).read().count("IN talk")
+    s._touch("down", 230, 950); time.sleep(0.20)
+    s._touch("up", 230, 950); time.sleep(0.06)
+    s._touch("down", 231, 950); time.sleep(0.28)
+    bl_flicker = open(butler_log).read()
+    check("PTT absorbs 60 ms capacitive touch micro-dropout without pausing",
+          bl_flicker.count("IN talk") > talks_0 and bl_flicker.count("IN pause") == pauses_0,
+          f"talks={talks_0}->{bl_flicker.count('IN talk')} pauses={pauses_0}->{bl_flicker.count('IN pause')}")
+    s._touch("up", 231, 950); time.sleep(0.35)
+    bl_rel = open(butler_log).read()
+    check("PTT real lift (>180 ms) sends pause cleanly",
+          bl_rel.count("IN pause") == pauses_0 + 1,
+          f"pauses={pauses_0}->{bl_rel.count('IN pause')}")
 
     # Tap `+` in header (right of title, left of status pill: x ~ 530, y = 37) -> opens Confirm card!
+    calls_before_reset = open(butler_log).read().count("CALL ")
     s.tap(530, 37, 0.9)
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-fresh-confirm.png"))
@@ -526,10 +612,15 @@ try:
     arch_json = sorted(f for f in os.listdir(sdir) if f.endswith(".json")) if os.path.isdir(sdir) else []
     arch_md = sorted(f for f in os.listdir(sdir) if f.endswith(".md")) if os.path.isdir(sdir) else []
     arch_body = open(os.path.join(sdir, arch_md[0]), encoding="utf-8").read() if arch_md else ""
+    bl_reset = open(butler_log).read()
     check("Confirming `+` Start fresh archives prior session to sessions/{json,md} before clearing held.json",
           not os.path.exists(st_p) and not os.path.exists(os.path.join(s.home, "assistant", "held.json"))
-          and len(arch_json) == 1 and len(arch_md) == 1 and "turkey chili" in arch_body.lower(),
+          and len(arch_json) == 1 and len(arch_md) == 1 and "turkey chili" in arch_body.lower()
+          and "Checked tickets" in arch_body,
           f"json={arch_json} md={arch_md}")
+    check("Confirming `+` Start fresh resets active call over warm SCO without re-spawning helper",
+          bl_reset.count("CALL ") == calls_before_reset and "IN reset" in bl_reset,
+          f"calls={calls_before_reset}->{bl_reset.count('CALL ')}")
     # Test Assistant VoiceDock: toggle Continuous On -> Power button stops capture without opening Shortcuts
     s.tap(130, 861, 0.8)
     s._line("powerkey 1 0 0 0"); time.sleep(0.8)

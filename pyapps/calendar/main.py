@@ -144,7 +144,12 @@ def file_inbox(a):
         kind = it.get("kind")
         if kind in ("todo_edit", "todo_done", "todo_delete"):   # (the Agent's change_todo, after confirmation: agenttools.c)
             uid = str(it.get("uid", ""))
-            with a.st() as S: t = S.by_uid(uid) if uid else None
+            with a.st() as S:
+                t = S.by_uid(uid) if uid else None
+                if t is None and kind == "todo_delete" and it.get("title"):
+                    want = todo.first_line(str(it["title"])).strip().lower()
+                    t = next((x for x in reversed(S.items) if str(x.get("title", "")).strip().lower() == want and not x.get("done")), None)
+                    if t is not None: uid = str(t.get("uid", ""))
             if t is not None:
                 if kind == "todo_done": a.op("done", uid, True)
                 elif kind == "todo_delete": a.op("delete", uid)

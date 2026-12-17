@@ -55,11 +55,17 @@ HOT_SAVED_RETRY = 13
 HOT_TYPE_SEND = 14
 HOT_TYPE_STOP = 15
 HOT_UNSENT_SEND = 16
+HOT_MODAL_CLOSE = 17
+HOT_MODAL_UNDO = 18
+HOT_MODAL_BG = 19
 
-# Inline visual toggle pills (200..263) and inline offline audio bubbles (300..359 play, 400..459 retry)
+# Inline visual pills (200..259), offline audio bubbles (300..459), tappable saved cards (500..559), inline proposals (600..759)
 HOT_VIS_ROW0 = 200
 HOT_AUDIO_PLAY0 = 300
 HOT_AUDIO_BODY0 = 400
+HOT_SAVED0 = 500
+HOT_PROP_YES0 = 600
+HOT_PROP_NO0 = 700
 
 # Hot IDs for FilesScreen & DocScreen
 HOT_ARCHIVE_TOGGLE = 20
@@ -150,11 +156,12 @@ class SessionScreen(Screen):
     moves = True
     ticks = True
 
-    def __init__(self, app: "AssistantApp", seed_doc: str = "", seed_item: dict[str, Any] | None = None) -> None:
+    def __init__(self, app: "AssistantApp", seed_doc: str = "", seed_item: dict[str, Any] | None = None, preview_kind: str = "") -> None:
         super().__init__(app)
         self.a: AssistantApp = app
         self.seed_doc = seed_doc
         self.seed_item: dict[str, Any] | None = dict(seed_item) if isinstance(seed_item, dict) else None
+        self.preview_kind = preview_kind
         self.turns: list[dict[str, Any]] = []
         self.visuals: list[dict[str, Any]] = []
         self.started_at = 0.0
@@ -170,6 +177,9 @@ class SessionScreen(Screen):
         self.vis_hot_map: dict[int, int] = {}
         self.audio_play_map: dict[int, str] = {}
         self.audio_body_map: dict[int, str] = {}
+        self.saved_hot_map: dict[int, int] = {}
+        self.prop_yes_map: dict[int, str] = {}
+        self.prop_no_map: dict[int, str] = {}
         self.playing_audio = ""
         self._resolved_wav_text = ""
         self.scroll_off = 0.0
@@ -182,10 +192,14 @@ class SessionScreen(Screen):
         self.voice_card_open = False
         self.vx = 230.0
 
-        # Proposal state (tap OR spoken "approved")
-        self.proposal: dict[str, Any] | None = None
-        self.prop_state = "none"   # none | pending | approved | dismissed
+        # Inline multi-proposal state + exact LLM history + turn round tracking + tappable detail popup
+        self.llm_hist: list[dict[str, Any]] = []
+        self.cur_seg = 0
+        self.tool_seg = 0
+        self._prop_seq = 0
         self.prop_heard = ""
+        self._recent_prop_results: list[str] = []
+        self.detail_modal: dict[str, Any] | None = None
 
         # Voice call state (shared kit.VoiceDock: State A Paused / State B PTT Held / State C Continuous)
         self.mode = "voice"        # voice | text (automatic fallback when no mic)
@@ -223,9 +237,11 @@ class SessionScreen(Screen):
             rad=self.a.rad,
             on_visual=self._add_visual,
             on_saved=self._add_saved_badge,
-            on_proposal=self._set_proposal,
+            on_proposal=self._add_proposal,
             get_proposal_state=self._get_proposal_state,
             clear_proposal_state=self._clear_proposal_state,
+            on_tool_activity=self._add_tool_activity,
+            answer_proposals=self._answer_proposals,
         )
 
     def enter(self) -> None:
@@ -234,8 +250,8 @@ class SessionScreen(Screen):
         if self.seed_item is not None:
             item, self.seed_item = self.seed_item, None
             self.apply_seed(item, start_now=False)
-        pv = os.environ.get("CYBERSLATE_ASSISTANT_PREVIEW", "")
-        if self.a.preview and pv in ("desk", "proposal", "saved", "paused", "held", "continuous", "audio_bubble"):
+        pv = self.preview_kind or os.environ.get("CYBERSLATE_ASSISTANT_PREVIEW", "")
+        if (self.a.preview or self.preview_kind) and pv in ("desk", "proposal", "detail", "saved", "paused", "held", "continuous", "audio_bubble"):
             self._seed_preview(pv)
             return
         # Defer starting audio/sync one beat so `goto_files` / `goto_doc` / `goto_seed` settle cleanly.
@@ -356,20 +372,69 @@ class SessionScreen(Screen):
             self.dock.timer_set(40.0)
             self.call_state = "hearing"
             self.live_partial = "Let's plan out the training schedule for the rest of the week"
-        if kind == "proposal":
-            self.proposal = {
-                "card_kind": "todo",
-                "head": "Add to your personal To-do list?",
-                "title": "Buy 3 lb boneless chicken thighs + coconut milk",
-                "when": "2026-12-15",
-                "yes": "Approve",
-                "no": "Dismiss",
-                "what": "adding to-do",
-                "done": "Added.",
-                "open_calendar": False,
-                "inbox": {"kind": "todo_add", "title": "Buy 3 lb boneless chicken thighs + coconut milk"},
-            }
-            self.prop_state = "pending"
+        if kind in ("proposal", "detail"):
+            self.mode = "voice"
+            self.call_state = "listening"
+            self.visuals = []
+            self.active_vis = None
+            self.turns = [
+                {"role": "user", "text": "Remind me to pick up my hiking boots on Saturday and add a note on my bike pump to-do for a dual-valve gauge."},
+                {"role": "assistant", "text": "Let me check your to-do list and prepare both updates.", "seg": 1},
+                {"role": "tool", "icon": "cal", "text": "Checked calendar & to-dos", "after_seg": 1},
+                {
+                    "role": "proposal",
+                    "prop_id": "p-prev-1",
+                    "state": "pending",
+                    "after_seg": 1,
+                    "prop": {
+                        "card_kind": "todo",
+                        "head": "Add to your personal To-do list?",
+                        "title": "Pick up hiking boots from repair",
+                        "when": "2026-11-14",
+                        "details": "Shop closes at 5 PM; bring claim slip.",
+                        "yes": "Approve",
+                        "no": "Dismiss",
+                        "what": "adding to-do \"Pick up hiking boots from repair\"",
+                        "done": "Approved and added to your To-do list: \"Pick up hiking boots from repair\".",
+                        "open_calendar": False,
+                        "inbox": {"kind": "todo_add", "title": "Pick up hiking boots from repair", "due": "2026-11-14"},
+                    },
+                },
+                {
+                    "role": "proposal",
+                    "prop_id": "p-prev-2",
+                    "state": "pending",
+                    "after_seg": 1,
+                    "prop": {
+                        "card_kind": "todo",
+                        "head": "Update this personal to-do?",
+                        "title": "Order floor bike pump",
+                        "when": "",
+                        "details": "Note: Presta and Schrader dual valve with pressure gauge.",
+                        "yes": "Approve",
+                        "no": "Dismiss",
+                        "what": "updating to-do \"Order floor bike pump\"",
+                        "done": "Approved: updated to-do \"Order floor bike pump\".",
+                        "open_calendar": False,
+                        "inbox": {"kind": "todo_edit", "uid": "demo-1", "title": "Order floor bike pump"},
+                    },
+                },
+                {"role": "assistant", "text": "Both cards are inline above — approve either one with a tap or say approved.", "seg": 2, "after_tool": True},
+                {
+                    "role": "saved",
+                    "text": "Ticket #42 · Keep audio warm on new chat",
+                    "meta": {
+                        "kind": "ticket",
+                        "number": 42,
+                        "id": "T-20261112-102000",
+                        "title": "Keep audio warm on new chat",
+                        "body": "Keep audio warm on new chat\n\nPressing the plus button clears the thread in-session without tearing down Bluetooth headphones or playing disconnect/reconnect beeps.",
+                        "created": "2026-11-12 10:20",
+                    },
+                },
+            ]
+            if kind == "detail":
+                self.detail_modal = self._build_detail_modal(len(self.turns) - 1)
 
     def leave(self) -> None:
         self._stop_audio_preview()
@@ -397,6 +462,9 @@ class SessionScreen(Screen):
             d = json.loads(open(p, "r", encoding="utf-8").read())
             if isinstance(d, dict):
                 self.turns = [t for t in d.get("turns", []) if isinstance(t, dict)]
+                lh = d.get("llm_hist")
+                if isinstance(lh, list):
+                    self.llm_hist = [m for m in lh if isinstance(m, dict) and m.get("role") in ("user", "assistant", "tool")]
                 vis = d.get("visuals")
                 if isinstance(vis, list):
                     self.visuals = [v for v in vis if isinstance(v, dict) and v.get("view_src")]
@@ -428,6 +496,7 @@ class SessionScreen(Screen):
             "updated": now,
             "continuous": self.dock.continuous,
             "turns": self.turns,
+            "llm_hist": self.llm_hist[-80:],
             "visuals": self.visuals[-48:],
             "active_vis": self.active_vis,
         }
@@ -437,12 +506,13 @@ class SessionScreen(Screen):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f)
         os.replace(tmp, self._held_path())
+        pend_props = self._pending_proposals()
         st = _status_line(
             self.turns,
             self.visuals,
             now,
-            prop_pending=(self.prop_state == "pending" and bool(self.proposal)),
-            prop_title=str((self.proposal or {}).get("title") or ""),
+            prop_pending=bool(pend_props),
+            prop_title=str(((pend_props[-1].get("prop") or {}).get("title") or "") if pend_props else ""),
         )
         stmp = self._status_path() + ".tmp"
         with open(stmp, "w", encoding="utf-8") as f:
@@ -486,6 +556,7 @@ class SessionScreen(Screen):
             except OSError:
                 pass
         self.turns = []
+        self.llm_hist = []
         self.visuals = []
         self.started_at = 0.0
         self.source = None
@@ -495,16 +566,17 @@ class SessionScreen(Screen):
         self.last_vis = 0
         self.desk_full = False
         self.desk_off = 0.0
-        self.proposal = None
-        self.prop_state = "none"
+        self.cur_seg = 0
+        self.tool_seg = 0
+        self.prop_heard = ""
+        self._recent_prop_results = []
+        self.detail_modal = None
         self.live_partial = ""
         self.saved_cnt = 0
         self.saved_secs = 0
         self.conv = None
 
     def _start_fresh(self) -> None:
-        if self.a.calling():
-            self.a.call_end()
         if self.active_turn:
             self.active_turn.stop()
             self.active_turn = None
@@ -512,9 +584,19 @@ class SessionScreen(Screen):
         self._clear_held()
         self.note = ""
         self.tool_status = ""
+        self.pieces_out = 0
+        self.draft_open = False
+        self.send_pending = False
+        self.dock.holding = False
+        self.dock.timer_reset()
         if self.mode == "voice":
-            # Let call_end complete cleanly before starting the fresh call
-            self.a.after(0.15, self._restart_call_if_idle)
+            if self.a.calling():
+                # Keep warm SCO link open — clear conversation history and reload prompt silently with zero BT beeps
+                self.a.call_reset(self._build_system(voice=True))
+                self.call_state = "listening"
+                self.dock.sync_capturing(enabled=True)
+            else:
+                self._start_call()
         else:
             self._ensure_conv()
         self.a.redraw(RD_FLASH)
@@ -527,6 +609,19 @@ class SessionScreen(Screen):
                 self._start_call()
 
     # ---- Tool UI callbacks ----
+    def _insert_after_seg(self, seg_id: int, item: dict[str, Any]) -> None:
+        """Insert a tool/saved/proposal/visual item right after its originating LLM round (prevents mid-sentence splice)."""
+        if seg_id > 0:
+            item["after_seg"] = seg_id
+            for idx in range(len(self.turns) - 1, -1, -1):
+                t = self.turns[idx]
+                if t.get("role") == "user":
+                    break
+                if t.get("seg") == seg_id or t.get("after_seg") == seg_id:
+                    self.turns.insert(idx + 1, item)
+                    return
+        self.turns.append(item)
+
     def _add_visual(self, vis: dict[str, Any]) -> None:
         idx = len(self.visuals)
         self.visuals.append(vis)
@@ -534,13 +629,22 @@ class SessionScreen(Screen):
         self.last_vis = idx
         self.desk_off = 0.0
         self.desk_full = False
-        self.turns.append({"role": "visual", "vis_idx": idx, "title": str(vis.get("title") or "Visual")})
+        self._insert_after_seg(self.tool_seg, {"role": "visual", "vis_idx": idx, "title": str(vis.get("title") or "Visual")})
         self.follow = True
         self._save_held()
         self.a.redraw(RD_FAST)
 
-    def _add_saved_badge(self, label: str) -> None:
-        self.turns.append({"role": "saved", "text": label})
+    def _add_tool_activity(self, icon: str, label: str) -> None:
+        self._insert_after_seg(self.tool_seg, {"role": "tool", "icon": icon, "text": label})
+        self.follow = True
+        self._save_held()
+        self.a.redraw(RD_FAST)
+
+    def _add_saved_badge(self, label: str, meta: dict[str, Any] | None = None) -> None:
+        item: dict[str, Any] = {"role": "saved", "text": label}
+        if meta:
+            item["meta"] = dict(meta)
+        self._insert_after_seg(self.tool_seg, item)
         self.follow = True
         self._save_held()
         self.a.redraw(RD_FAST)
@@ -567,40 +671,80 @@ class SessionScreen(Screen):
         self._save_held()
         self.a.redraw(RD_FAST)
 
-    def _set_proposal(self, prop: dict[str, Any]) -> None:
-        self.proposal = prop
-        self.prop_state = "pending"
+    def _pending_proposals(self) -> list[dict[str, Any]]:
+        return [t for t in self.turns if t.get("role") == "proposal" and t.get("state") == "pending"]
+
+    def _add_proposal(self, prop: dict[str, Any]) -> None:
+        self._prop_seq += 1
+        pid = f"p-{int(time.time() * 1000)}-{self._prop_seq}"
+        self._insert_after_seg(self.tool_seg, {
+            "role": "proposal",
+            "prop_id": pid,
+            "prop": dict(prop),
+            "state": "pending",
+        })
         self.prop_heard = ""
-        self.a.redraw(RD_FAST)
-
-    def _get_proposal_state(self) -> tuple[str, dict[str, Any] | None, str]:
-        return self.prop_state, self.proposal, self.prop_heard
-
-    def _clear_proposal_state(self) -> None:
-        self.prop_state = "none"
-        self.proposal = None
-        self.prop_heard = ""
-
-    def _approve_proposal(self) -> None:
-        if self.prop_state != "pending" or not self.proposal:
-            return
-        prop = self.proposal
-        calread.execute_proposal(self.a, prop)
-        self.prop_state = "approved"
-        self.turns.append({"role": "saved", "text": prop["done"]})
+        self.follow = True
         self._save_held()
         self.a.redraw(RD_FAST)
 
-    def _dismiss_proposal(self) -> None:
-        if self.prop_state != "pending":
+    def _get_proposal_state(self) -> tuple[str, dict[str, Any] | None, str]:
+        pends = self._pending_proposals()
+        if pends:
+            return "pending", pends[-1].get("prop"), self.prop_heard
+        return "none", None, self.prop_heard
+
+    def _clear_proposal_state(self) -> None:
+        self.prop_heard = ""
+        self._recent_prop_results = []
+
+    def _answer_proposals(self) -> str:
+        parts: list[str] = []
+        if self._recent_prop_results:
+            parts.extend(self._recent_prop_results)
+            self._recent_prop_results = []
+        pends = self._pending_proposals()
+        if pends:
+            names = ", ".join(f"\"{(p.get('prop') or {}).get('title', '')}\"" for p in pends)
+            parts.append(
+                f"Still waiting for approval on: {names} (last heard: '{self.prop_heard[:120]}'). "
+                f"Only tapping Approve or saying 'approved' confirms; 'cancel' dismisses."
+            )
+        return " ".join(parts) if parts else "No proposal is pending."
+
+    def _approve_proposal(self, prop_id: str | None = None) -> None:
+        targets = [
+            t for t in self._pending_proposals()
+            if prop_id is None or t.get("prop_id") == prop_id
+        ]
+        if not targets:
             return
-        self.prop_state = "dismissed"
-        self.turns.append({"role": "note", "text": "Dismissed proposal."})
+        for t in targets:
+            prop = t.get("prop") or {}
+            calread.execute_proposal(self.a, prop)
+            t["state"] = "approved"
+            t["meta"] = {"kind": "proposal", "proposal": dict(prop), "reverted": False}
+            done_s = str(prop.get("done") or f"Approved: {prop.get('title', '')}")
+            self._recent_prop_results.append(done_s)
+        self._save_held()
+        self.a.redraw(RD_FAST)
+
+    def _dismiss_proposal(self, prop_id: str | None = None) -> None:
+        targets = [
+            t for t in self._pending_proposals()
+            if prop_id is None or t.get("prop_id") == prop_id
+        ]
+        if not targets:
+            return
+        for t in targets:
+            prop = t.get("prop") or {}
+            t["state"] = "dismissed"
+            self._recent_prop_results.append(f"Dismissed \"{prop.get('title', '')}\".")
         self._save_held()
         self.a.redraw(RD_FAST)
 
     def _check_spoken_approval(self, text: str) -> None:
-        if self.prop_state != "pending":
+        if not self._pending_proposals():
             return
         self.prop_heard = text
         w = _clean_words(text)
@@ -608,6 +752,127 @@ class SessionScreen(Screen):
             self._approve_proposal()
         elif " cancel " in w or " dismiss " in w:
             self._dismiss_proposal()
+
+    # ---- Tappable confirmation card modal ----
+    def _build_detail_modal(self, turn_idx: int) -> dict[str, Any] | None:
+        if not (0 <= turn_idx < len(self.turns)):
+            return None
+        t = self.turns[turn_idx]
+        meta = dict(t.get("meta") or {})
+        if not meta and t.get("role") == "proposal" and t.get("prop"):
+            meta = {"kind": "proposal", "proposal": dict(t["prop"]), "reverted": False}
+        if not meta:
+            return None
+        kind = str(meta.get("kind") or "")
+        reverted = bool(meta.get("reverted"))
+        head, title, sub, body, undo_label = "Details", str(t.get("text") or ""), "", "", ""
+        if kind == "ticket":
+            num = int(meta.get("number") or 0)
+            head = f"System Ticket #{num}" if num else "System Ticket"
+            title = str(meta.get("title") or "")
+            sub = str(meta.get("created") or "")
+            body = str(meta.get("body") or "")
+            if num and hasattr(self.a, "tickets_read"):
+                try:
+                    rows = self.a.tickets_read(status="all", limit=0)
+                    hit = next((r for r in rows if int(r.get("number", 0)) == num), None)
+                    if hit:
+                        sub = f"{hit.get('created', '')} · {hit.get('status', 'open')}"
+                        body = str(hit.get("body") or body)
+                except Exception:
+                    pass
+            if body.startswith(title):
+                body = body[len(title):].strip()
+        elif kind == "proposal":
+            prop = meta.get("proposal") or {}
+            inbox = prop.get("inbox") or {}
+            ik = str(inbox.get("kind") or "")
+            head = "Personal Calendar Event" if prop.get("card_kind") == "event" else "Personal To-do"
+            title = str(prop.get("title") or "")
+            sub = str(prop.get("when") or "")
+            body = str(prop.get("details") or inbox.get("notes") or prop.get("done") or "")
+            if not reverted and ik in ("todo_edit", "todo_delete", "todo_add"):
+                undo_label = "Revert" if ik == "todo_edit" else "Restore" if ik == "todo_delete" else "Undo (remove)"
+        elif kind == "note":
+            head = "Personal Note"
+            title = str(meta.get("title") or meta.get("path") or "")
+            rel = str(meta.get("path") or "")
+            rev = str(meta.get("rev") or "")
+            sub = f"{rel} · rev {rev}" if rev else rel
+            body = str(meta.get("summary") or "")
+            try:
+                raw = self.a.cab.read_raw(rel).strip()
+                if raw:
+                    body = (body + "\n\n" + raw[:700]).strip() if body else raw[:700]
+            except OSError:
+                pass
+            if not reverted and meta.get("prev_rev"):
+                undo_label = "Revert note"
+        elif kind == "note_archive":
+            head = "Archived Note"
+            title = str(meta.get("title") or meta.get("path") or "")
+            sub = str(meta.get("archive_path") or "")
+            body = str(meta.get("reason") or "Archived from active notes.")
+            if not reverted and meta.get("archive_path"):
+                undo_label = "Restore note"
+        elif kind == "rad_todo":
+            head = "Assistant To-do"
+            title = str(meta.get("title") or "")
+            sub = f"Due {meta.get('due')}" if meta.get("due") else ""
+            body = str(meta.get("notes") or "")
+            if not reverted and meta.get("uid"):
+                undo_label = "Mark done"
+        elif kind == "rad_event":
+            head = "Assistant Calendar"
+            title = str(meta.get("title") or "")
+            sub = f"{meta.get('date', '')} {meta.get('start', '')}".strip()
+            body = str(meta.get("notes") or "")
+        else:
+            head = "Saved Item"
+            title = str(meta.get("title") or t.get("text") or "")
+        if reverted:
+            sub = (f"{sub} · Reverted" if sub else "Reverted")
+        return {
+            "turn_idx": turn_idx,
+            "kind": kind,
+            "head": head,
+            "title": title,
+            "sub": sub,
+            "body": body,
+            "undo_label": undo_label,
+            "meta": meta,
+        }
+
+    def _undo_detail_modal(self) -> None:
+        m = self.detail_modal
+        if not m:
+            return
+        turn_idx = int(m["turn_idx"])
+        meta = m.get("meta") or {}
+        kind = str(m.get("kind") or "")
+        ok, msg = False, "Cannot undo this item"
+        try:
+            if kind == "proposal":
+                ok, msg = calread.revert_proposal(self.a, meta.get("proposal") or {})
+            elif kind == "note" and meta.get("prev_rev") and meta.get("path"):
+                rel, _ = self.a.cab.restore(str(meta["prev_rev"]), str(meta["path"]))
+                ok, msg = True, f"Reverted {rel}"
+            elif kind == "note_archive" and meta.get("archive_path"):
+                rel, _ = self.a.cab.restore("archive", str(meta["archive_path"]))
+                ok, msg = True, f"Restored {rel}"
+            elif kind == "rad_todo" and meta.get("uid"):
+                it = self.a.rad.complete_todo(str(meta["uid"]))
+                ok = it is not None
+                msg = f"Completed \"{meta.get('title', '')}\"" if ok else "Item not found"
+        except Exception as exc:
+            ok, msg = False, str(exc)
+        if ok and 0 <= turn_idx < len(self.turns):
+            tm = self.turns[turn_idx].setdefault("meta", dict(meta))
+            tm["reverted"] = True
+            self._save_held()
+        self.detail_modal = None
+        self.a.toast(msg)
+        self.a.redraw(RD_FAST)
 
     def _voice_changed(self) -> None:
         if self.a.calling():
@@ -639,14 +904,20 @@ class SessionScreen(Screen):
         self.saved_secs = 0
         first_turn = self._pending_first
         self._pending_first = ""
-        hist = [
-            {"role": t["role"], "content": t["text"]}
-            for t in self.turns[-30:]
-            if t.get("role") in ("user", "assistant")
-            and t.get("text")
-            and not t.get("pending")
-            and not t.get("unsent")
-        ]
+        if self.llm_hist:
+            # Resume with exact structured LLM history (including tool_calls + tool results) just like the original chat
+            hist = list(self.llm_hist[-60:])
+            while hist and hist[0].get("role") != "user":
+                hist.pop(0)
+        else:
+            hist = [
+                {"role": t["role"], "content": t["text"]}
+                for t in self.turns[-30:]
+                if t.get("role") in ("user", "assistant")
+                and t.get("text")
+                and not t.get("pending")
+                and not t.get("unsent")
+            ]
         if first_turn and hist and hist[-1].get("role") == "user" and hist[-1].get("content") == first_turn:
             hist = hist[:-1]
         # Always run cyberslate-call in explicit-send mode (`ptt=True`) so both PTT holds (State B) and hands-free
@@ -906,15 +1177,63 @@ class SessionScreen(Screen):
             self.follow = True
             self._check_spoken_approval(s)
             self._save_held()
+        elif what == "hist":
+            try:
+                msg = json.loads(str(v))
+            except ValueError:
+                return
+            if isinstance(msg, dict) and msg.get("role") in ("user", "assistant", "tool"):
+                role = msg["role"]
+                if (
+                    role in ("user", "assistant")
+                    and "tool_calls" not in msg
+                    and self.llm_hist
+                    and self.llm_hist[-1].get("role") == role
+                    and "tool_calls" not in self.llm_hist[-1]
+                ):
+                    self.llm_hist[-1]["content"] = (str(self.llm_hist[-1].get("content") or "") + " " + str(msg.get("content") or "")).strip()
+                else:
+                    self.llm_hist.append(msg)
+                self._save_held()
+            return
+        elif what == "turn_seg":
+            try:
+                self.cur_seg = int(v)
+            except (ValueError, TypeError):
+                self.cur_seg = 0
+            return
+        elif what == "tool_round":
+            try:
+                self.tool_seg = int(v)
+            except (ValueError, TypeError):
+                self.tool_seg = 0
+            return
         elif what == "agent":
             s = str(v)
             self._clear_soft_note()
             self.send_pending = False
             self.tool_status = ""
-            if self.turns and self.turns[-1]["role"] == "assistant":
+            placed = False
+            if self.cur_seg > 0:
+                for idx in range(len(self.turns) - 1, -1, -1):
+                    t = self.turns[idx]
+                    if t.get("role") == "user":
+                        break
+                    if t.get("role") == "assistant" and t.get("seg") == self.cur_seg:
+                        t["text"] += " " + s
+                        placed = True
+                        break
+            elif self.turns and self.turns[-1].get("role") == "assistant":
                 self.turns[-1]["text"] += " " + s
-            else:
-                self.turns.append({"role": "assistant", "text": s})
+                placed = True
+            if not placed:
+                after_tool = bool(self.turns and self.turns[-1].get("role") in ("tool", "saved", "proposal", "visual"))
+                item: dict[str, Any] = {"role": "assistant", "text": s}
+                if self.cur_seg > 0:
+                    item["seg"] = self.cur_seg
+                if after_tool:
+                    item["after_tool"] = True
+                self.turns.append(item)
             self.follow = True
             self._save_held()
         elif what == "cut":
@@ -1123,13 +1442,6 @@ class SessionScreen(Screen):
             self._draw_saved_audio_card(d, MARGIN, scy, w, sh)
             footer_top = scy - 6.0
 
-        # Interactive Proposal Card (Approve via tap OR spoken "approved")
-        if self.prop_state == "pending" and self.proposal:
-            card_h = 176.0
-            cy = footer_top - card_h - 8.0
-            self._draw_proposal(d, MARGIN, cy, w, card_h, self.proposal)
-            footer_top = cy - 8.0
-
         # Multi-Visual Desk Pane (OpenUI charts/tables ONLY — never raw Markdown notes)
         self.desk_rect = (0.0, 0.0, 0.0, 0.0)
         self.desk_max_off = 0.0
@@ -1169,6 +1481,121 @@ class SessionScreen(Screen):
         self._draw_footer(d, w)
         if self.voice_card_open:
             kit.voice_card(d, self.a, self.vx + kit.TTS_S + kit.TTS_CARET / 2.0)
+        if self.detail_modal:
+            self._draw_detail_modal(d, self.detail_modal)
+
+    def _draw_tool_icon(self, d: Draw, icon: str, cx: float, cy: float) -> None:
+        """Crisp 14x14 vector mini-icon for inline tool-activity pills."""
+        if icon == "search":
+            d.ring(cx - 1.5, cy - 1.5, 4.5, 1.6, DARK)
+            d.line(cx + 1.8, cy + 1.8, cx + 6.0, cy + 6.0, 1.8, DARK)
+        elif icon == "cal":
+            d.round_frame(cx - 6.0, cy - 5.5, 12.0, 11.5, 2.0, 1.5, DARK)
+            d.fill_rect(cx - 6.0, cy - 5.5, 12.0, 3.5, DARK)
+            d.disc(cx - 2.2, cy + 2.0, 1.3, DARK)
+            d.disc(cx + 2.2, cy + 2.0, 1.3, DARK)
+        elif icon == "ticket":
+            d.round_frame(cx - 6.5, cy - 4.5, 13.0, 9.0, 2.0, 1.5, DARK)
+            d.hline(cx - 3.0, cx + 3.5, cy - 1.2, 1.3, DARK)
+            d.hline(cx - 3.0, cx + 1.5, cy + 1.8, 1.3, DARK)
+        else:   # doc / note
+            d.round_frame(cx - 5.0, cy - 6.0, 10.0, 12.0, 1.8, 1.5, DARK)
+            d.hline(cx - 2.5, cx + 2.5, cy - 1.8, 1.3, DARK)
+            d.hline(cx - 2.5, cx + 2.5, cy + 1.8, 1.3, DARK)
+
+    def _proposal_card_h(self, w: float, prop: dict[str, Any]) -> float:
+        title = str(prop.get("title") or "")
+        when = str(prop.get("when") or "")
+        details = str(prop.get("details") or "").strip()
+        iw = w - 36.0
+        n_title = min(2, max(1, self.a.text_lines(SEMI, 10.5, iw, title)))
+        h = 12.0 + 26.0 + n_title * self.a.line_h(SEMI, 10.5)
+        if when:
+            h += 26.0
+        if details:
+            n_det = min(4, max(1, self.a.text_lines(SANS, 8.5, iw, details)))
+            h += 6.0 + n_det * self.a.line_h(SANS, 8.5)
+        return h + 14.0 + 48.0 + 14.0
+
+    def _draw_inline_proposal(
+        self, d: Draw, x: float, y: float, w: float, card_h: float,
+        prop: dict[str, Any], yes_hot: int, no_hot: int,
+        clip_top: float, clip_bot: float,
+    ) -> None:
+        d.round_rect(x + 3, y + 4, w, card_h, 14, LIGHT)
+        d.round_rect(x, y, w, card_h, 14, PALE if prop.get("card_kind") == "todo" else WHITE)
+        d.round_frame(x, y, w, card_h, 14, 2.2, BLACK)
+        iw = w - 36.0
+        cy = y + 12.0
+        d.text_box(SEMI, 8.5, x + 18, cy, iw, 24, LEFT, DARK, str(prop.get("head") or "Approve change?"))
+        cy += 26.0
+        title = str(prop.get("title") or "")
+        n_title = min(2, max(1, self.a.text_lines(SEMI, 10.5, iw, title)))
+        d.text_wrap(SEMI, 10.5, x + 18, cy, iw, 2, 0, LEFT, BLACK, title)
+        cy += n_title * self.a.line_h(SEMI, 10.5)
+        when = str(prop.get("when") or "")
+        if when:
+            d.text_box(SEMI, 8.5, x + 18, cy, iw, 24, LEFT, DARK, when)
+            cy += 26.0
+        details = str(prop.get("details") or "").strip()
+        if details:
+            cy += 6.0
+            d.text_wrap(SANS, 8.5, x + 18, cy, iw, 4, 0, LEFT, DARK, details)
+        bw = (w - 50.0) / 2.0
+        by = y + card_h - 62.0
+        no_lbl = str(prop.get("no") or "Dismiss")
+        yes_lbl = str(prop.get("yes") or "Approve")
+        if by >= clip_top - 4.0 and by + 48.0 <= clip_bot + 4.0:
+            d.small_button(no_hot, x + 18.0, by, bw, 48.0, no_lbl, 0)
+            d.small_button(yes_hot, x + 32.0 + bw, by, bw, 48.0, yes_lbl, 1)
+        else:
+            d.round_rect(x + 18.0, by, bw, 48.0, 12, WHITE)
+            d.round_frame(x + 18.0, by, bw, 48.0, 12, 2.0, BLACK)
+            d.text_box(SEMI, 9.0, x + 18.0, by, bw, 48.0, CENTRE, BLACK, no_lbl)
+            d.round_rect(x + 32.0 + bw, by, bw, 48.0, 12, BLACK)
+            d.text_box(SEMI, 9.0, x + 32.0 + bw, by, bw, 48.0, CENTRE, WHITE, yes_lbl)
+
+    def _draw_detail_modal(self, d: Draw, m: dict[str, Any]) -> None:
+        """Popup detail card for tapping a ticket, to-do, calendar event, or note pill."""
+        d.hot_plain(HOT_MODAL_BG, 0, 0, DW, DH)
+        cw = DW - 2 * MARGIN - 24.0
+        cx = (DW - cw) / 2.0
+        iw = cw - 44.0
+        title = str(m.get("title") or "")
+        sub = str(m.get("sub") or "")
+        body = str(m.get("body") or "").strip()
+        n_t = min(3, max(1, self.a.text_lines(SEMI, 11.5, iw, title))) if title else 0
+        lh_t = self.a.line_h(SEMI, 11.5)
+        n_b = min(11, max(1, self.a.text_lines(SANS, 9.0, iw, body))) if body else 0
+        lh_b = self.a.line_h(SANS, 9.0)
+        ch = 24.0 + 28.0 + n_t * lh_t + (28.0 if sub else 0.0) + (14.0 + n_b * lh_b if body else 0.0) + 24.0 + 54.0 + 22.0
+        ch = min(DH - 160.0, max(230.0, ch))
+        cy = (DH - ch) / 2.0
+        d.round_rect(cx + 6, cy + 8, cw, ch, 18, DARK)
+        d.round_rect(cx, cy, cw, ch, 18, WHITE)
+        d.round_frame(cx, cy, cw, ch, 18, 2.5, BLACK)
+        ty = cy + 20.0
+        d.text_box(SEMI, 8.5, cx + 22, ty, iw, 26, LEFT, DARK, str(m.get("head") or "Details"))
+        ty += 28.0
+        if title:
+            d.text_wrap(SEMI, 11.5, cx + 22, ty, iw, 3, 0, LEFT, BLACK, title)
+            ty += n_t * lh_t + 4.0
+        if sub:
+            d.text_box(SANS, 8.5, cx + 22, ty, iw, 24, LEFT, GRAY, sub)
+            ty += 28.0
+        if body:
+            d.hline(cx + 22, cx + cw - 22, ty + 2, 1.0, LIGHT)
+            ty += 12.0
+            max_lines = max(2, int((cy + ch - 82.0 - ty) / max(12.0, lh_b)))
+            d.text_wrap(SANS, 9.0, cx + 22, ty, iw, min(11, max_lines), 0, LEFT, BLACK, body)
+        by = cy + ch - 74.0
+        undo_lbl = str(m.get("undo_label") or "")
+        if undo_lbl:
+            bw = (cw - 58.0) / 2.0
+            d.small_button(HOT_MODAL_CLOSE, cx + 22.0, by, bw, 52.0, "Close", 0)
+            d.small_button(HOT_MODAL_UNDO, cx + 36.0 + bw, by, bw, 52.0, undo_lbl, 1)
+        else:
+            d.small_button(HOT_MODAL_CLOSE, cx + 22.0, by, cw - 44.0, 52.0, "Close", 1)
 
     def _draw_saved_audio_card(self, d: Draw, x: float, y: float, w: float, h: float) -> None:
         on_net = self.a.wifi()[1] or self.a.piggyback()
@@ -1186,19 +1613,6 @@ class SessionScreen(Screen):
         )
         d.text_wrap(SEMI, 8.5, x + 82.0, y + 15.0, w - 98.0, 2, 0, LEFT, BLACK, msg)
         d.hot(HOT_SAVED_RETRY, x, y, w, h, 16)
-
-    def _draw_proposal(self, d: Draw, x: float, y: float, w: float, h: float, prop: dict[str, Any]) -> None:
-        d.round_rect(x + 4, y + 6, w, h, 14, LIGHT)
-        d.round_rect(x, y, w, h, 14, PALE if prop.get("card_kind") == "todo" else WHITE)
-        d.round_frame(x, y, w, h, 14, 2.5, BLACK)
-        d.text_box(SEMI, 9.0, x + 18, y + 10, w - 36, 28, LEFT, DARK, prop.get("head", "Approve change?"))
-        d.text_wrap(SEMI, 11.5, x + 18, y + 40, w - 36, 2, 0, LEFT, BLACK, prop.get("title", ""))
-        if prop.get("when"):
-            d.text_box(SANS, 8.5, x + 18, y + 84, w - 36, 24, LEFT, DARK, prop["when"])
-        bw = (w - 52) / 2
-        by = y + h - 62
-        d.small_button(HOT_PROP_NO, x + 18, by, bw, 50, prop.get("no", "Dismiss"), 0)
-        d.small_button(HOT_PROP_YES, x + 34 + bw, by, bw, 50, prop.get("yes", "Approve"), 1)
 
     def _draw_desk(self, d: Draw, x: float, y: float, w: float, h: float, bar_h: float) -> None:
         assert self.active_vis is not None
@@ -1271,25 +1685,28 @@ class SessionScreen(Screen):
         self.vis_hot_map = {}
         self.audio_play_map = {}
         self.audio_body_map = {}
+        self.saved_hot_map = {}
+        self.prop_yes_map = {}
+        self.prop_no_map = {}
         if view_h < 30:
             return
-        rows = [dict(r) for r in self.turns]
+        rows = [(idx, dict(r)) for idx, r in enumerate(self.turns)]
         if self.live_partial:
             p_lk, p_tl = kit.split_live_partial(self.live_partial)
             tail_disp = f"{p_tl}…" if p_tl else ""
-            if self.draft_open and rows and rows[-1].get("role") == "user" and not rows[-1].get("pending"):
+            if self.draft_open and rows and rows[-1][1].get("role") == "user" and not rows[-1][1].get("pending"):
                 if p_lk:
-                    rows[-1]["text"] = f"{rows[-1]['text']} {p_lk}".strip()
+                    rows[-1][1]["text"] = f"{rows[-1][1]['text']} {p_lk}".strip()
                 if tail_disp:
-                    rows[-1]["tail"] = tail_disp
+                    rows[-1][1]["tail"] = tail_disp
             else:
-                rows.append({"role": "user", "text": p_lk, "tail": tail_disp})
+                rows.append((-1, {"role": "user", "text": p_lk, "tail": tail_disp}))
         if self.live_reply:
-            rows.append({"role": "assistant", "text": self.live_reply})
+            rows.append((-1, {"role": "assistant", "text": self.live_reply}))
         elif self.active_turn or self.call_state == "thinking" or self.send_pending:
-            rows.append({"role": "note", "text": f"{self.tool_status}…" if self.tool_status else "Thinking…"})
+            rows.append((-1, {"role": "note", "text": f"{self.tool_status}…" if self.tool_status else "Thinking…"}))
         elif self.mode == "text" and self._unsent_texts():
-            rows.append({"role": "unsent_action", "text": ""})
+            rows.append((-1, {"role": "unsent_action", "text": ""}))
 
         if not rows:
             prompt = (
@@ -1302,7 +1719,7 @@ class SessionScreen(Screen):
             return
 
         heights: list[float] = []
-        for r in rows:
+        for _, r in rows:
             role, txt = r.get("role", "assistant"), str(r.get("text", ""))
             if role == "user" and r.get("pending") and r.get("audio"):
                 h = 84.0 + TAIL_H + 16.0
@@ -1318,14 +1735,26 @@ class SessionScreen(Screen):
                 h = n_ln * self.a.line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 16
             elif role == "unsent_action":
                 h = 58.0
+            elif role == "tool":
+                h = 38.0
             elif role == "saved":
-                h = 40.0
+                h = 46.0
+            elif role == "proposal":
+                pst = r.get("state", "pending")
+                if pst == "pending":
+                    h = self._proposal_card_h(w, r.get("prop") or {}) + 16.0
+                elif pst == "approved":
+                    h = 46.0
+                else:
+                    h = 34.0
             elif role == "visual":
                 h = 56.0
             elif role == "note":
                 h = self.a.text_lines(SANS, 8.5, w, txt) * self.a.line_h(SANS, 8.5) + 14
             else:
-                h = self.a.rich_h(w, txt, pt=LINE_PT) + 18
+                indent = 18.0 if r.get("after_tool") else 0.0
+                top_pad = 6.0 if r.get("after_tool") else 0.0
+                h = self.a.rich_h(w - indent, txt, pt=LINE_PT) + 18.0 + top_pad
             heights.append(h)
 
         total = sum(heights) + 8
@@ -1338,9 +1767,11 @@ class SessionScreen(Screen):
         ly = y + 4 - self.scroll_off
         vis_hot_n = 0
         aud_hot_n = 0
+        saved_hot_n = 0
+        prop_hot_n = 0
         on_net = self.a.wifi()[1] or self.a.piggyback()
         with d.clip(0, y, DW, view_h):
-            for r, h in zip(rows, heights):
+            for (tidx, r), h in zip(rows, heights):
                 if ly + h > y - 4 and ly < y + view_h:
                     role, txt = r.get("role", "assistant"), str(r.get("text", ""))
                     if role == "user" and r.get("pending") and r.get("audio"):
@@ -1350,7 +1781,6 @@ class SessionScreen(Screen):
                         bw = min(w * 0.92, 468.0)
                         bx = x + w - bw
                         d.bubble(bx, ly, bw, bh, 20)
-                        # Play/Pause circle button on the left of the inline human audio bubble
                         pcx, pcy, pr = bx + 42.0, ly + bh / 2.0, 23.0
                         is_play = self.playing_audio == fname
                         d.disc(pcx, pcy, pr, BLACK if is_play else WHITE)
@@ -1360,7 +1790,6 @@ class SessionScreen(Screen):
                             d.fill_rect(pcx + 2.5, pcy - 9.0, 5.0, 18.0, WHITE)
                         else:
                             d.polygon([pcx - 5.5, pcy - 9.5, pcx + 10.5, pcy, pcx - 5.5, pcy + 9.5], BLACK)
-                        # Mini waveform glyph + duration on top right, status underneath
                         gx, gmid = bx + 80.0, ly + 29.0
                         for bi, bar_h in enumerate((10.0, 19.0, 27.0, 15.0, 24.0, 17.0, 11.0)):
                             d.round_rect(gx + bi * 8.0, gmid - bar_h / 2.0, 4.5, bar_h, 2.2, BLACK)
@@ -1394,14 +1823,70 @@ class SessionScreen(Screen):
                         sw, sh = 188.0, 46.0
                         sx = x + w - sw
                         d.small_button(HOT_UNSENT_SEND, sx, ly + 2, sw, sh, "Send now ›", 1)
-                    elif role == "saved":
-                        # Quiet, unobtrusive inline pill showing a background note/list edit really happened
-                        lbl = f"✓  {txt}"
-                        pw = min(w, self.a.text_w(SEMI, 8.0, lbl) + 28.0)
+                    elif role == "tool":
                         ph = 30.0
-                        d.round_rect(x, ly + 2, pw, ph, 15, PALE)
-                        d.round_frame(x, ly + 2, pw, ph, 15, 1.0, LIGHT)
-                        d.text_box(SEMI, 8.0, x + 14, ly + 2, pw - 28, ph, LEFT, DARK, lbl)
+                        pw = min(w, self.a.text_w(SANS, 8.0, txt) + 46.0)
+                        d.round_rect(x, ly + 2, pw, ph, 15, WHITE)
+                        d.round_frame(x, ly + 2, pw, ph, 15, 1.2, LIGHT)
+                        self._draw_tool_icon(d, str(r.get("icon") or "doc"), x + 18.0, ly + 2 + ph / 2.0)
+                        d.text_box(SANS, 8.0, x + 32.0, ly + 2, pw - 44.0, ph, LEFT, DARK, txt)
+                    elif role == "saved" or (role == "proposal" and r.get("state") == "approved"):
+                        meta = r.get("meta") or {}
+                        reverted = bool(meta.get("reverted"))
+                        if role == "proposal":
+                            pr = r.get("prop") or {}
+                            _pk = {
+                                "todo_add": "Added to-do",
+                                "todo_edit": "Updated to-do",
+                                "todo_delete": "Removed to-do",
+                                "cal_add": "Added event",
+                                "cal_edit": "Updated event",
+                                "cal_delete": "Removed event",
+                            }.get(str((pr.get("inbox") or {}).get("kind") or pr.get("kind") or ""), "Approved")
+                            _pt = str(pr.get("title") or "").strip()
+                            base_txt = f"{_pk} · {_pt}" if _pt else str(pr.get("done") or _pk)
+                            if not meta:
+                                meta = {"kind": "proposal", "proposal": pr}
+                        else:
+                            base_txt = txt
+                        tappable = bool(meta) and tidx >= 0
+                        prefix = "↩  Reverted · " if reverted else "✓  "
+                        suffix = "  ›" if tappable else ""
+                        # Trim long pill labels cleanly so the trailing › chevron is never clipped off
+                        max_tw = w - 30.0
+                        lbl = f"{prefix}{base_txt}{suffix}"
+                        if tappable and self.a.text_w(SEMI, 8.0, lbl) > max_tw:
+                            trimmed = base_txt
+                            while len(trimmed) > 8 and self.a.text_w(SEMI, 8.0, f"{prefix}{trimmed}…{suffix}") > max_tw:
+                                trimmed = trimmed[:-2].rstrip()
+                            lbl = f"{prefix}{trimmed}…{suffix}"
+                        ph = 36.0
+                        pw = min(w, self.a.text_w(SEMI, 8.0, lbl) + 30.0)
+                        d.round_rect(x, ly + 2, pw, ph, 16, WHITE if reverted else PALE)
+                        d.round_frame(x, ly + 2, pw, ph, 16, 1.5 if tappable else 1.0, DARK if (tappable and not reverted) else LIGHT)
+                        d.text_box(SEMI, 8.0, x + 15, ly + 2, pw - 30, ph, LEFT, GRAY if reverted else BLACK if tappable else DARK, lbl)
+                        if tappable and saved_hot_n < 60 and ly + 2 >= y - 4 and ly + 2 + ph <= y + view_h + 4:
+                            hid = HOT_SAVED0 + saved_hot_n
+                            self.saved_hot_map[hid] = tidx
+                            d.hot(hid, x, ly + 2, pw, ph, 16)
+                            saved_hot_n += 1
+                    elif role == "proposal":
+                        pst = r.get("state", "pending")
+                        pr = r.get("prop") or {}
+                        if pst == "pending":
+                            ch = h - 16.0
+                            pid = str(r.get("prop_id") or "")
+                            if prop_hot_n < 60 and pid:
+                                yh = HOT_PROP_YES0 + prop_hot_n
+                                nh = HOT_PROP_NO0 + prop_hot_n
+                                self.prop_yes_map[yh] = pid
+                                self.prop_no_map[nh] = pid
+                                prop_hot_n += 1
+                            else:
+                                yh, nh = HOT_PROP_YES, HOT_PROP_NO
+                            self._draw_inline_proposal(d, x, ly + 4.0, w, ch, pr, yh, nh, y, y + view_h)
+                        else:
+                            d.text_box(SANS, 8.0, x + 6, ly + 2, w - 12, 26, LEFT, GRAY, f"Dismissed · {pr.get('title', 'proposal')}")
                     elif role == "visual":
                         vidx = int(r.get("vis_idx", -1))
                         active = self.active_vis == vidx
@@ -1420,7 +1905,12 @@ class SessionScreen(Screen):
                     elif role == "note":
                         d.text_wrap(SANS, 8.5, x, ly, w, 0, 0, LEFT, GRAY, txt)
                     else:
-                        d.rich(x, ly, w, txt, pt=LINE_PT)
+                        if r.get("after_tool"):
+                            lh_a = self.a.line_h(SANS, LINE_PT)
+                            d.disc(x + 6.0, ly + 6.0 + lh_a * 0.48, 3.5, DARK)
+                            d.rich(x + 18.0, ly + 6.0, w - 18.0, txt, pt=LINE_PT)
+                        else:
+                            d.rich(x, ly, w, txt, pt=LINE_PT)
                 ly += h
 
         if self.scroll_max > 4 and view_h > 40:
@@ -1479,6 +1969,16 @@ class SessionScreen(Screen):
     def event(self, e: Ev) -> None:
         if e.text is not None:
             self.draft_text = e.text
+
+        # Tappable detail modal captures all taps while open
+        if self.detail_modal:
+            if e.type == "tap":
+                if e.hot == HOT_MODAL_UNDO:
+                    self._undo_detail_modal()
+                else:
+                    self.detail_modal = None
+                    self.a.redraw(RD_FAST)
+            return
 
         # Voice/speed dropdown card captures taps while open
         if self.voice_card_open and e.type == "tap":
@@ -1602,6 +2102,22 @@ class SessionScreen(Screen):
         if e.hot == HOT_SAVED_RETRY and self.saved_cnt > 0:
             self.a.call_retry()
             self.a.redraw(RD_FAST)
+            return
+
+        if e.hot in self.saved_hot_map:
+            tidx = self.saved_hot_map[e.hot]
+            modal = self._build_detail_modal(tidx)
+            if modal:
+                self.detail_modal = modal
+                self.a.redraw(RD_FAST)
+            return
+
+        if e.hot in self.prop_yes_map:
+            self._approve_proposal(self.prop_yes_map[e.hot])
+            return
+
+        if e.hot in self.prop_no_map:
+            self._dismiss_proposal(self.prop_no_map[e.hot])
             return
 
         if e.hot == HOT_PROP_YES:
@@ -1988,6 +2504,13 @@ def goto_sessions(a: AssistantApp) -> None:
 def goto_doc(a: AssistantApp, path: str) -> None:
     goto_files(a)
     a.push(DocScreen, path)
+
+
+def goto_preview(a: AssistantApp, kind: str = "proposal") -> None:
+    if a.stack:
+        a.replace_top(SessionScreen, "", None, kind)
+    else:
+        a.push(SessionScreen, "", None, kind)
 
 
 app = AssistantApp()

@@ -190,6 +190,7 @@ def build_proposal(app: Any, tool_name: str, args: dict[str, Any]) -> tuple[dict
             "head": "Add to your personal To-do list?",
             "title": title,
             "when": when,
+            "details": notes,
             "yes": "Approve",
             "no": "Dismiss",
             "what": f"adding to-do \"{title}\"" + (f" (due {when})" if when else ""),
@@ -209,11 +210,16 @@ def build_proposal(app: Any, tool_name: str, args: dict[str, Any]) -> tuple[dict
                 return None, "start must be HH:MM (24h)"
             start_min = int(start[:2]) * 60 + int(start[3:5])
         when = f"{date} {start}".strip() if start else f"{date} (All day)"
+        ev_details = notes
+        if start and minutes:
+            dur = f"{minutes} min"
+            ev_details = f"{dur} · {notes}" if notes else dur
         return {
             "card_kind": "event",
             "head": "Add to your personal Calendar?",
             "title": title,
             "when": when,
+            "details": ev_details,
             "yes": "Open in Calendar",
             "no": "Dismiss",
             "what": f"adding calendar event \"{title}\" on {when}",
@@ -236,16 +242,22 @@ def build_proposal(app: Any, tool_name: str, args: dict[str, Any]) -> tuple[dict
             return None, f"no personal to-do matches id {tid} (call read_calendar first)"
         uid = str(item.get("uid", ""))
         old_title = str(item.get("title", ""))
+        old_notes = str(item.get("notes", ""))
+        old_due = str(item.get("due", ""))
+        prev = {"uid": uid, "title": old_title, "notes": old_notes, "due": old_due}
         done_flag = bool(args.get("done", False))
         del_flag = bool(args.get("delete", False))
         if del_flag or done_flag:
             kind = "todo_delete" if del_flag else "todo_done"
             verb = "Delete" if del_flag else "Complete"
+            det = ("Remove from To-do list" if del_flag else "Mark as completed") + (f"\nNote: {old_notes}" if old_notes else "")
             return {
                 "card_kind": "todo",
                 "head": f"{verb} this personal to-do?",
                 "title": old_title,
-                "when": str(item.get("due", "")),
+                "when": old_due,
+                "details": det,
+                "prev": prev,
                 "yes": "Delete" if del_flag else "Approve",
                 "no": "Dismiss",
                 "what": f"{'deleting' if del_flag else 'completing'} to-do \"{old_title}\"",
@@ -254,13 +266,27 @@ def build_proposal(app: Any, tool_name: str, args: dict[str, Any]) -> tuple[dict
                 "inbox": {"kind": kind, "uid": uid},
             }, ""
         new_title = title or old_title
-        new_notes = notes if "notes" in args else str(item.get("notes", ""))
-        new_due = due if "due" in args else str(item.get("due", ""))
+        new_notes = notes if "notes" in args else old_notes
+        new_due = due if "due" in args else old_due
+        chg: list[str] = []
+        if new_title != old_title:
+            chg.append(f"Title: {old_title} → {new_title}")
+        if "due" in args and new_due != old_due:
+            chg.append(f"Due: {old_due or 'none'} → {new_due or 'none'}")
+        if "notes" in args and new_notes:
+            chg.append(f"Note: {new_notes}")
+        elif "notes" in args:
+            chg.append("Clear note")
+        if remind:
+            chg.append(f"Remind: {remind}")
+        det = "\n".join(chg) if chg else (f"Note: {new_notes}" if new_notes else "")
         return {
             "card_kind": "todo",
             "head": "Update this personal to-do?",
             "title": new_title,
             "when": (new_due + (f" {remind}" if remind else "")).strip(),
+            "details": det,
+            "prev": prev,
             "yes": "Approve",
             "no": "Dismiss",
             "what": f"updating to-do \"{old_title}\" to \"{new_title}\"",
@@ -287,3 +313,47 @@ def execute_proposal(app: Any, proposal: dict[str, Any]) -> None:
         open="handed" if proposal.get("open_calendar") else "",
         keep=True,
     )
+
+
+def revert_proposal(app: Any, proposal: dict[str, Any]) -> tuple[bool, str]:
+    """Undo/revert an already-approved personal to-do proposal via Calendar's inbox contract."""
+    inbox = proposal.get("inbox") or {}
+    kind = inbox.get("kind", "")
+    prev = proposal.get("prev") or {}
+    if kind == "todo_edit" and prev.get("uid"):
+        app.hand(
+            "calendar",
+            {
+                "kind": "todo_edit",
+                "uid": prev["uid"],
+                "title": prev.get("title", ""),
+                "notes": prev.get("notes", ""),
+                "due": prev.get("due", ""),
+            },
+            open="",
+            keep=True,
+        )
+        return True, f"Reverted to-do \"{prev.get('title', '')}\""
+    if kind == "todo_delete" and prev.get("title"):
+        app.hand(
+            "calendar",
+            {
+                "kind": "todo_add",
+                "title": prev.get("title", ""),
+                "notes": prev.get("notes", ""),
+                "due": prev.get("due", ""),
+                "remind": "",
+            },
+            open="",
+            keep=True,
+        )
+        return True, f"Restored to-do \"{prev.get('title', '')}\""
+    if kind == "todo_add" and inbox.get("title"):
+        cal_dir = calendar_dir(app)
+        title = str(inbox.get("title", "")).strip()
+        want = title.lower()
+        hit = next((t for t in reversed(_load_todos(cal_dir)) if str(t.get("title", "")).strip().lower() == want and t.get("uid")), None)
+        payload = {"kind": "todo_delete", "uid": str(hit["uid"])} if hit else {"kind": "todo_delete", "title": title}
+        app.hand("calendar", payload, open="", keep=True)
+        return True, f"Removed to-do \"{title}\""
+    return False, "Cannot revert this item automatically"

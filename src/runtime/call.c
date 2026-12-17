@@ -81,7 +81,7 @@ static void one_line(char *o, size_t n, const char *s) {   /* S on a line of the
 		if (*p == '\n' || *p == '\r') *p = ' ';
 }
 static void line_in(char *l) {
-	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard+", "heard", "holding", "partial", "saved_wav", "saved_ok", "saved"};
+	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard+", "heard", "holding", "partial", "saved_wav", "saved_ok", "saved", "hist", "turn_seg", "tool_round"};
 	if (!strncmp(l, "dict ", 5)) {   /* keyboard dictation borrowing this call's SCO mic (dictate.c) */
 		CallDictLine dc = dict_cb;
 		if (!strncmp(l + 5, "done ", 5) || !strncmp(l + 5, "err ", 4)) dict_cb = NULL;
@@ -134,7 +134,7 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 	if (studio_model) {
 		LlmModel lm;
 		llm_model_meta(model, &lm);
-		snprintf(effort, sizeof(effort), "%s", llm_effort_for(&lm, "low"));
+		snprintf(effort, sizeof(effort), "%s", llm_effort_for(&lm, "medium"));
 	}
 	if (o->voice && o->voice[0] && strlen(o->voice) < sizeof(voice)) snprintf(voice, sizeof(voice), "%s", o->voice);
 	if (o->speed >= 0.5 && o->speed <= 2) speed = o->speed;
@@ -170,6 +170,7 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 		if (o->save_dir && o->save_dir[0]) av[k++] = "--save-dir", av[k++] = (char *)o->save_dir;
 	}
 	av[k] = NULL;
+	h.line_max = 1u << 20;
 	audio_quiet("call");
 	if (!helper_start(&h, av, NULL)) {
 		audio_back("call");
@@ -230,6 +231,11 @@ void call_context(const char *text) {
 	if (!on || duplex || !text || !text[0]) return;
 	one_line(one, sizeof(one), text);
 	helper_sendf(&h, "context %s", one);
+}
+void call_reset(const char *prompt) {
+	if (!on || duplex) return;
+	if (prompt && prompt[0] && prompt_f[0]) put_file(prompt_f, prompt);
+	helper_sendf(&h, "reset");
 }
 void call_mute(int m) {
 	if (on && duplex) helper_sendf(&h, "mute %d", m ? 1 : 0);
