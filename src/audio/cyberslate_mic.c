@@ -696,9 +696,27 @@ static void *stream_main(void *arg)
 					break;
 				char *txt = stt_ws_parse_ex(ws.rbuf, typ, sizeof typ, &mseq, NULL);
 				if (!strcmp(typ, "partial") && (mseq == 0 || mseq == cur_seq) && txt && txt[0]) {
+					char *lk = NULL, *tl = NULL;
 					free(last_partial);
 					last_partial = txt;
-					say_prefixed("partial ", last_partial);
+					if (stt_ws_parse_split(ws.rbuf, &lk, &tl) && tl && tl[0]) {
+						size_t ll = lk ? strlen(lk) : 0, tl_len = strlen(tl);
+						char *comb = malloc(ll + tl_len + 2);
+						if (comb) {
+							if (ll)
+								memcpy(comb, lk, ll);
+							comb[ll] = '\t';
+							memcpy(comb + ll + 1, tl, tl_len + 1);
+							say_prefixed("partial ", comb);
+							free(comb);
+						} else {
+							say_prefixed("partial ", last_partial);
+						}
+					} else {
+						say_prefixed("partial ", last_partial);
+					}
+					free(lk);
+					free(tl);
 				} else {
 					free(txt);
 				}
@@ -766,6 +784,38 @@ static void stream_stop(MicStream *ms)
  * within 6 s (its sco_watch) */
 static void on_term(int sig) { (void)sig; term = 1; sco_abort = 1; }
 
+/* ---- PTT cue chime over SCO TX: two short notes (rising C5->G5 on resume/PTT down, falling G5->C5 on pause/lift),
+ * matching cyberslate-call's push-to-talk audio cue so muscle memory is identical across Journal and Assistant. ---- */
+#define MIC_CUE_CAP 8192
+static void mic_tone_push(int16_t *q, size_t head, size_t *len, int rate, double hz, int ms, double amp)
+{
+	int n = rate * ms / 1000, fade = rate * 5 / 1000;
+	if (fade < 1)
+		fade = 1;
+	for (int i = 0; i < n && *len < MIC_CUE_CAP; i++) {
+		double s = 0.0;
+		if (hz > 0.0) {
+			double e = i < fade ? (double)i / fade : (n - 1 - i) < fade ? (double)(n - 1 - i) / fade : 1.0;
+			s = amp * e * sin(2.0 * M_PI * hz * i / rate);
+		}
+		q[(head + (*len)++) % MIC_CUE_CAP] = (int16_t)lrint(s);
+	}
+}
+
+static void mic_cue_enqueue(int16_t *q, size_t head, size_t *len, int up)
+{
+	static const double HZ[2] = {523.25, 783.99};
+	static const int MS[2] = {70, 90};
+	int rate = sco_tx_rate();
+	size_t per = (size_t)sco_tx_samples();
+	for (int k = 0; k < 2; k++) {
+		mic_tone_push(q, head, len, rate, HZ[up ? k : 1 - k], MS[k], 7000.0);
+		mic_tone_push(q, head, len, rate, 0.0, 20, 0.0);
+	}
+	while (*len % per && *len < MIC_CUE_CAP)
+		q[(head + (*len)++) % MIC_CUE_CAP] = 0;
+}
+
 static int record(const char *out, double max_s, const char *copy)
 {
 	char addr[18], inbuf[256];
@@ -783,6 +833,9 @@ static int record(const char *out, double max_s, const char *copy)
 	int paused = getenv("MIC_PAUSED") != NULL && strcmp(getenv("MIC_PAUSED"), "0") != 0;
 	int play_active = 0, play_tail = 0;
 	long long play_sample = 0;
+	int16_t cue_q[MIC_CUE_CAP];
+	size_t cue_head = 0, cue_len = 0;
+	int cue_tail = 0;
 	unsigned long packets = 0, valid = 0;
 	long long n;
 
@@ -821,7 +874,8 @@ static int record(const char *out, double max_s, const char *copy)
 		say_line("paused");
 	t0 = sco_now();
 	while (!stop && !term && (max_s <= 0 || sco_now() - t0 < max_s)) {
-		struct pollfd p[2] = {{fd, POLLIN | ((play_active || play_tail > 0) ? POLLOUT : 0), 0}, {0, POLLIN, 0}};
+		int want_tx = cue_len > 0 || cue_tail > 0 || play_active || play_tail > 0;
+		struct pollfd p[2] = {{fd, POLLIN | (want_tx ? POLLOUT : 0), 0}, {0, POLLIN, 0}};
 
 		if (poll(p, 2, 1500) <= 0) {
 			if (!term)
@@ -854,18 +908,26 @@ static int record(const char *out, double max_s, const char *copy)
 							peak = 0;
 							live_head(&L, 0);
 							stream_flush(&ms);
+							cue_head = cue_len = 0;
+							cue_tail = 0;
+							sco_tx_init(&tx);
+							mic_cue_enqueue(cue_q, cue_head, &cue_len, 0);
 							say_line("paused");
 						}
 					} else if (!strcmp(inbuf, "resume")) {
 						if (play_active) {
 							play_active = 0;
-							play_tail = 6;
+							play_tail = 0;
 							say_line("play_done");
 						}
 						if (paused) {
 							paused = 0;
 							peak = 0;
 							mic_wave_init(&wave);
+							cue_head = cue_len = 0;
+							cue_tail = 0;
+							sco_tx_init(&tx);
+							mic_cue_enqueue(cue_q, cue_head, &cue_len, 1);
 							say_line("resumed");
 						}
 					} else if (!strncmp(inbuf, "play ", 5)) {
@@ -901,11 +963,29 @@ static int record(const char *out, double max_s, const char *copy)
 					inlen = 0;
 			}
 		}
-		if ((p[0].revents & POLLOUT) && (play_active || play_tail > 0)) {
+		if ((p[0].revents & POLLOUT) && (cue_len > 0 || cue_tail > 0 || play_active || play_tail > 0)) {
 			int16_t out_pcm[SCO_RX_MAX];
 			uint8_t air[60];
 			int per = sco_tx_samples();
-			if (play_active) {
+			if (cue_len > 0) {
+				for (int i = 0; i < per; i++) {
+					if (cue_len > 0) {
+						out_pcm[i] = cue_q[cue_head];
+						cue_head = (cue_head + 1) % MIC_CUE_CAP;
+						cue_len--;
+					} else {
+						out_pcm[i] = 0;
+					}
+				}
+				sco_tx_packet(&tx, out_pcm, air);
+				if (write(fd, air, 60) == 60 && cue_len == 0)
+					cue_tail = 8;
+			} else if (cue_tail > 0) {
+				memset(out_pcm, 0, (size_t)per * sizeof out_pcm[0]);
+				sco_tx_packet(&tx, out_pcm, air);
+				if (write(fd, air, 60) == 60)
+					cue_tail--;
+			} else if (play_active) {
 				int rfd = L.fd2 >= 0 ? L.fd2 : L.fd;
 				int step = sco_tx_rate() == 16000 ? 1 : 2;
 				int need = per * step;

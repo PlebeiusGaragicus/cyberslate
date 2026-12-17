@@ -818,7 +818,12 @@ class SessionScreen(Screen):
                 pass
         elif what == "partial":
             self._clear_soft_note()
-            self.live_partial = str(v).strip()
+            s = str(v)
+            if "\t" in s:
+                lk, tl = kit.split_live_partial(s)
+                self.live_partial = f"{lk}\t{tl}" if tl else lk
+            else:
+                self.live_partial = s.strip()
             self.follow = True
         elif what == "wav_done":
             if self.playing_audio:
@@ -937,11 +942,13 @@ class SessionScreen(Screen):
             return
         elif what == "ended":
             if self.live_partial and self.note:
-                if self.draft_open and self.turns and self.turns[-1]["role"] == "user":
-                    self.turns[-1]["text"] += " " + self.live_partial
-                else:
-                    self.turns.append({"role": "user", "text": self.live_partial})
-                self._save_held()
+                clean_p = " ".join(p for p in kit.split_live_partial(self.live_partial) if p)
+                if clean_p:
+                    if self.draft_open and self.turns and self.turns[-1]["role"] == "user":
+                        self.turns[-1]["text"] += " " + clean_p
+                    else:
+                        self.turns.append({"role": "user", "text": clean_p})
+                    self._save_held()
             self.call_state = "off"
             self.dock.holding = False
             self.dock.timer_reset()
@@ -1268,10 +1275,15 @@ class SessionScreen(Screen):
             return
         rows = [dict(r) for r in self.turns]
         if self.live_partial:
+            p_lk, p_tl = kit.split_live_partial(self.live_partial)
+            tail_disp = f"{p_tl}…" if p_tl else ""
             if self.draft_open and rows and rows[-1].get("role") == "user" and not rows[-1].get("pending"):
-                rows[-1]["text"] = f"{rows[-1]['text']} {self.live_partial}…"
+                if p_lk:
+                    rows[-1]["text"] = f"{rows[-1]['text']} {p_lk}".strip()
+                if tail_disp:
+                    rows[-1]["tail"] = tail_disp
             else:
-                rows.append({"role": "user", "text": f"{self.live_partial}…"})
+                rows.append({"role": "user", "text": p_lk, "tail": tail_disp})
         if self.live_reply:
             rows.append({"role": "assistant", "text": self.live_reply})
         elif self.active_turn or self.call_state == "thinking" or self.send_pending:
@@ -1296,7 +1308,14 @@ class SessionScreen(Screen):
                 h = 84.0 + TAIL_H + 16.0
             elif role == "user":
                 tw = w * 0.92 - 2 * BUB_PX
-                h = self.a.text_lines(SANS, LINE_PT, tw, txt) * self.a.line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 16
+                btail = str(r.get("tail", ""))
+                if btail and txt:
+                    n_ln = max(1, len(kit.live_text_lines(self.a, SANS, LINE_PT, tw, txt, btail)))
+                elif btail:
+                    n_ln = self.a.text_lines(SANS, LINE_PT, tw, btail)
+                else:
+                    n_ln = self.a.text_lines(SANS, LINE_PT, tw, txt)
+                h = n_ln * self.a.line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 16
             elif role == "unsent_action":
                 h = 58.0
             elif role == "saved":
@@ -1363,11 +1382,14 @@ class SessionScreen(Screen):
                             aud_hot_n += 1
                     elif role == "user":
                         tw = w * 0.92 - 2 * BUB_PX
-                        one = self.a.text_w(SANS, LINE_PT, txt)
+                        btail = str(r.get("tail", ""))
+                        full_u = " ".join(p for p in (txt, btail) if p)
+                        one = self.a.text_w(SANS, LINE_PT, full_u)
                         bw = max(68.0, min(one, tw) + 2 * BUB_PX)
                         bx = x + w - bw
                         d.bubble(bx, ly, bw, h - 16 - TAIL_H, 20)
-                        d.text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw - 2 * BUB_PX + 2, 0, 0, LEFT, BLACK, txt)
+                        lh_u = self.a.line_h(SANS, LINE_PT)
+                        kit.draw_live_text(d, self.a, SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw - 2 * BUB_PX, lh_u, txt, btail)
                     elif role == "unsent_action":
                         sw, sh = 188.0, 46.0
                         sx = x + w - sw

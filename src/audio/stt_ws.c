@@ -336,3 +336,43 @@ void stt_ws_parse(const char *msg, char *typ, size_t tn, char *txt, size_t xn, u
 		free(s);
 	}
 }
+
+int stt_ws_parse_split(const char *msg, char **locked_out, char **tail_out)
+{
+	jtok st[128];
+	jtok *t = st, *heap = NULL;
+	int cap = 128, nt;
+	size_t mlen = msg ? strlen(msg) : 0;
+
+	if (locked_out)
+		*locked_out = NULL;
+	if (tail_out)
+		*tail_out = NULL;
+	if (!mlen)
+		return 0;
+
+	nt = json_parse(msg, mlen, t, cap);
+	while (nt == -2 && cap < 262144) {
+		cap = cap < 1024 ? 1024 : cap * 2;
+		jtok *nb = realloc(heap, (size_t)cap * sizeof(jtok));
+		if (!nb)
+			break;
+		heap = t = nb;
+		nt = json_parse(msg, mlen, t, cap);
+	}
+	if (nt < 1 || t[0].type != J_OBJ) {
+		free(heap);
+		return 0;
+	}
+	int kl = json_get(msg, t, 0, "locked");
+	int kt = json_get(msg, t, 0, "tail");
+	int found = (kl >= 0 && t[kl].type == J_STR) || (kt >= 0 && t[kt].type == J_STR);
+	if (found) {
+		if (locked_out && kl >= 0 && t[kl].type == J_STR)
+			*locked_out = json_strdup(msg, t, kl);
+		if (tail_out && kt >= 0 && t[kt].type == J_STR)
+			*tail_out = json_strdup(msg, t, kt);
+	}
+	free(heap);
+	return found;
+}

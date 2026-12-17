@@ -1970,14 +1970,14 @@ static void *stt_main(void *arg)
 				if (send_ok) {
 					double dl = sco_now() + 15.0;
 					while (sco_now() < dl && !quitting) {
-						char msg[8192], typ[24], txt[4000];
+						char typ[24], txt[4000];
 						unsigned mseq = 0;
-						int rr = ws_recv_text(&ws, 200, msg, sizeof msg);
+						int rr = stt_ws_recv_dyn(&ws, 200, &quitting);
 						if (rr < 0)
 							break;
 						if (rr == 0)
 							continue;
-						ws_parse_msg(msg, typ, sizeof typ, txt, sizeof txt, &mseq);
+						ws_parse_msg(ws.rbuf, typ, sizeof typ, txt, sizeof txt, &mseq);
 						if (!strcmp(typ, "final") && (mseq == 0 || mseq == hc->seq)) {
 							snprintf(said, sizeof said, "%s", txt);
 							ok = 1;
@@ -2073,18 +2073,25 @@ static void *stt_main(void *arg)
 				}
 				/* Drain any incoming live partial updates without blocking audio streaming */
 				for (int k = 0; k < 4; k++) {
-					char msg[8192], typ[24], txt[4000];
+					char typ[24], txt[4000];
 					unsigned mseq = 0;
-					int rr = ws_recv_text(&ws, k == 0 ? 40 : 0, msg, sizeof msg);
+					int rr = stt_ws_recv_dyn(&ws, k == 0 ? 40 : 0, &quitting);
 					if (rr < 0) {
 						ws_close(&ws);
 						break;
 					}
 					if (rr == 0)
 						break;
-					ws_parse_msg(msg, typ, sizeof typ, txt, sizeof txt, &mseq);
-					if (!strcmp(typ, "partial") && (mseq == 0 || mseq == cur_seq) && txt[0])
-						say("partial %s", txt);
+					ws_parse_msg(ws.rbuf, typ, sizeof typ, txt, sizeof txt, &mseq);
+					if (!strcmp(typ, "partial") && (mseq == 0 || mseq == cur_seq) && txt[0]) {
+						char *lk = NULL, *tl = NULL;
+						if (stt_ws_parse_split(ws.rbuf, &lk, &tl) && tl && tl[0])
+							say("partial %s\t%s", lk ? lk : "", tl);
+						else
+							say("partial %s", txt);
+						free(lk);
+						free(tl);
+					}
 				}
 			}
 			continue;

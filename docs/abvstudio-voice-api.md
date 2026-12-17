@@ -160,7 +160,7 @@ Used by `cyberslate-call` (voice calls) and `cyberslate-mic` (live Journal memos
   - JSON `{"type": "cancel"}` | `{"type": "ping"}` | `{"type": "close"}`.
 - **Server → Client:**
   - `{"type": "started", "seq": N}` | `{"type": "pong"}`
-  - `{"type": "partial", "text": "…", "seq": N, "ms": M}` — live transcript updates (~1 s cadence, only when changed; long monologues checkpoint cleanly at quiet pauses after 10 s so latency stays under ~0.2 s).
+  - `{"type": "partial", "text": "…", "locked": "…", "tail": "…", "seq": N, "ms": M}` — live transcript updates (~1 s cadence, only when changed; LocalAgreement-2 freezes confirmed `locked` words in black while the 1–2 word provisional `tail` renders in gray; pauses settle once without flickering; long monologues checkpoint cleanly on Parakeet sentence boundaries after 20 s).
   - `{"type": "final", "text": "…", "seq": N, "ms": M, "sentences": [...]}` — finalized transcript after `commit`. When the optional `"sentences"` array is included (same Parakeet `sentences`/`tokens` structure in seconds as HTTP `ndjson`, or pre-grouped `words` in ms, offset from the start of `seq`), Journal writes `.words.json` directly in a single pass with no second HTTP transcription upload.
   - `{"type": "error", "error": "…", "seq": N}`.
 

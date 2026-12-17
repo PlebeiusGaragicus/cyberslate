@@ -61,3 +61,7 @@ void stt_ws_parse(const char *msg, char *typ, size_t tn, char *txt, size_t xn, u
 /* Extended parse: returns heap-allocated text (caller frees; NULL if absent/empty) and sets *has_sentences_out = 1
  * when the frame carries a non-empty "sentences" array. */
 char *stt_ws_parse_ex(const char *msg, char *typ, size_t tn, unsigned *seq_out, int *has_sentences_out);
+
+/* Parse optional "locked" (confirmed) and "tail" (provisional) fields from a WS partial JSON frame.
+ * Returns 1 if either field was present in JSON (caller frees non-NULL *locked_out and *tail_out), 0 otherwise. */
+int stt_ws_parse_split(const char *msg, char **locked_out, char **tail_out);

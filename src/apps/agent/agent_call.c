@@ -522,8 +522,20 @@ static void on_call(const char *what, const char *v, void *ctx) {
 			return;
 		}
 		if (live_partial[0] && note[0] && !note_soft) {
-			if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, live_partial), said_save();
-			else line_add(0, live_partial);
+			char clean_p[4000];
+			const char *tb = strchr(live_partial, '\t');
+			if (tb) {
+				size_t ll = (size_t)(tb - live_partial);
+				if (ll > 0 && tb[1]) snprintf(clean_p, sizeof(clean_p), "%.*s %s", (int)ll, live_partial, tb + 1);
+				else if (ll > 0) snprintf(clean_p, sizeof(clean_p), "%.*s", (int)ll, live_partial);
+				else snprintf(clean_p, sizeof(clean_p), "%s", tb + 1);
+			} else {
+				snprintf(clean_p, sizeof(clean_p), "%s", live_partial);
+			}
+			if (clean_p[0]) {
+				if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, clean_p), said_save();
+				else line_add(0, clean_p);
+			}
 		}
 		call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
 		live_partial[0] = 0, saved_cnt = saved_secs = 0;
@@ -864,6 +876,74 @@ static void voice_changed(void) {
 /* Call screen layout: header with ‹ End and voice ▾, scrollable transcript in the middle, and footer with status,
  * Push-to-talk toggle, and the voice glyph (which becomes a hold-to-talk button beside Send in PTT mode). When not in
  * a call (e.g. failed to start), shows the error note and a Call button to retry. */
+/* Wrap and optionally draw confirmed LOCKED text (BLACK) flowing inline into provisional TAIL text (GRAY).
+ * Returns exact line count. */
+static int live_wrap_draw(double x, double y, double w, const char *locked, const char *tail, int do_draw)
+{
+	if (!tail || !tail[0]) {
+		if (!locked || !locked[0]) return 0;
+		if (do_draw) text_wrap(SANS, LINE_PT, x, y, w + 1, 0, 0, LEFT, BLACK, locked);
+		return text_lines(SANS, LINE_PT, w, locked);
+	}
+	if (!locked || !locked[0]) {
+		if (do_draw) text_wrap(SANS, LINE_PT, x, y, w + 1, 0, 0, LEFT, GRAY, tail);
+		return text_lines(SANS, LINE_PT, w, tail);
+	}
+	double sp_w = text_w(SANS, LINE_PT, " "), lh = line_h(SANS, LINE_PT);
+	double cx = x, cy = y;
+	int nlines_out = 1, on_line = 0;
+	const char *parts[2] = {locked, tail};
+	int cols[2] = {BLACK, GRAY};
+	for (int pi = 0; pi < 2; pi++) {
+		const char *p = parts[pi];
+		int col = cols[pi];
+		while (*p) {
+			while (*p == ' ' || *p == '\t' || *p == '\n') p++;
+			if (!*p) break;
+			const char *e = p;
+			while (*e && *e != ' ' && *e != '\t' && *e != '\n') e++;
+			char wd[256];
+			size_t n = (size_t)(e - p);
+			if (n >= sizeof(wd)) n = sizeof(wd) - 1;
+			memcpy(wd, p, n), wd[n] = 0;
+			double ww = text_w(SANS, LINE_PT, wd);
+			double need = (on_line ? sp_w : 0.0) + ww;
+			if (on_line && (cx - x) + need > w) {
+				cx = x, cy += lh, nlines_out++, on_line = 0;
+			}
+			if (on_line) cx += sp_w;
+			if (do_draw) text(SANS, LINE_PT, cx, cy, col, wd);
+			cx += ww;
+			on_line = 1;
+			p = e;
+		}
+	}
+	return nlines_out;
+}
+
+static void live_split_parts(const char *prefix, const char *raw, char *lk_out, size_t lk_sz, char *tl_out, size_t tl_sz,
+			     char *full_out, size_t full_sz)
+{
+	const char *tb = strchr(raw, '\t');
+	char raw_lk[4000] = "", raw_tl[1024] = "";
+	if (tb) {
+		size_t ll = (size_t)(tb - raw);
+		if (ll >= sizeof(raw_lk)) ll = sizeof(raw_lk) - 1;
+		memcpy(raw_lk, raw, ll), raw_lk[ll] = 0;
+		snprintf(raw_tl, sizeof(raw_tl), "%s", tb + 1);
+	} else {
+		snprintf(raw_lk, sizeof(raw_lk), "%s", raw);
+	}
+	if (prefix && prefix[0] && raw_lk[0]) snprintf(lk_out, lk_sz, "%s %s", prefix, raw_lk);
+	else if (prefix && prefix[0]) snprintf(lk_out, lk_sz, "%s", prefix);
+	else snprintf(lk_out, lk_sz, "%s", raw_lk);
+	if (raw_tl[0]) snprintf(tl_out, tl_sz, "%s…", raw_tl);
+	else tl_out[0] = 0;
+	if (lk_out[0] && tl_out[0]) snprintf(full_out, full_sz, "%s %s", lk_out, tl_out);
+	else if (lk_out[0]) snprintf(full_out, full_sz, "%s", lk_out);
+	else snprintf(full_out, full_sz, "%s", tl_out);
+}
+
 static void bt_draw(void) {
 	clear_screen(WHITE);
 	int in_call = call != C_OFF;
@@ -1089,19 +1169,20 @@ static void bt_draw(void) {
 	double tool_h = show_tool ? line_h(SANS, 8.0) + 14 : 0;
 	int live_inline = live_partial[0] && draft_open && nlines > 0 && who[nlines - 1] == 0;
 	int live_own = live_partial[0] && !live_inline;
-	static char live_buf[8200];
+	static char live_buf[8200], live_lk[6000], live_tl[1200];
+	live_buf[0] = live_lk[0] = live_tl[0] = 0;
 	double live_h = 0;
 	if (live_own) {
-		snprintf(live_buf, sizeof(live_buf), "%s…", live_partial);
+		live_split_parts(NULL, live_partial, live_lk, sizeof(live_lk), live_tl, sizeof(live_tl), live_buf, sizeof(live_buf));
 		double tw = w * 0.92 - 2 * BUB_PX;
-		live_h = text_lines(SANS, LINE_PT, tw, live_buf) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
+		live_h = live_wrap_draw(0, 0, tw, live_lk, live_tl, 0) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
 	}
 	double top = y + 10, view = bottom - top, total = think_h + tool_h + live_h;
 	for (int i = 0; i < nlines; i++) {
 		if (live_inline && i == nlines - 1) {
-			snprintf(live_buf, sizeof(live_buf), "%s %s…", lines[i], live_partial);
+			live_split_parts(lines[i], live_partial, live_lk, sizeof(live_lk), live_tl, sizeof(live_tl), live_buf, sizeof(live_buf));
 			double tw = w * 0.92 - 2 * BUB_PX;
-			total += text_lines(SANS, LINE_PT, tw, live_buf) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
+			total += live_wrap_draw(0, 0, tw, live_lk, live_tl, 0) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
 		} else total += said_h(i, w);
 	}
 	bt_view_top = top, bt_view_bot = bottom;
@@ -1118,7 +1199,7 @@ static void bt_draw(void) {
 		double hgt;
 		if (live_inline && i == nlines - 1) {
 			double tw = w * 0.92 - 2 * BUB_PX;
-			hgt = text_lines(SANS, LINE_PT, tw, ltxt) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
+			hgt = live_wrap_draw(0, 0, tw, live_lk, live_tl, 0) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
 		} else hgt = said_h(i, w);
 		if (who[i] == 3) vis_ord++;
 		if (ly + hgt > top - 4 && ly < bottom) {
@@ -1163,7 +1244,10 @@ static void bt_draw(void) {
 				if (bw2 < 68.0) bw2 = 68.0;
 				double bx = DW - MARGIN - bw2;
 				dotted_bubble(bx, ly, bw2, hgt - 18 - TAIL_H, 20);
-				text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, ltxt);
+				if (live_inline && i == nlines - 1)
+					live_wrap_draw(bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX, live_lk, live_tl, 1);
+				else
+					text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, ltxt);
 			}
 		}
 		ly += hgt;
@@ -1175,7 +1259,7 @@ static void bt_draw(void) {
 			if (bw2 < 68.0) bw2 = 68.0;
 			double bx = DW - MARGIN - bw2;
 			dotted_bubble(bx, ly, bw2, live_h - 18 - TAIL_H, 20);
-			text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, live_buf);
+			live_wrap_draw(bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX, live_lk, live_tl, 1);
 		}
 		ly += live_h;
 	}

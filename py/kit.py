@@ -2509,3 +2509,71 @@ class VoiceDock:
                 return True
 
         return False
+
+
+# ---- live streaming transcript text (confirmed BLACK + active provisional GRAY tail) ----------------------------------
+def split_live_partial(raw: str) -> "tuple[str, str]":
+    """Split a live STT partial payload 'locked\\ttail' into (locked, tail); plain text returns (text, '')."""
+    s = str(raw or "")
+    if "\t" in s:
+        lk, tl = s.split("\t", 1)
+        return lk.strip(), tl.strip()
+    return s.strip(), ""
+
+
+def live_text_lines(app: App, font: int, pt: float, w: float, locked: str, tail: str = "") -> "list[list[tuple[str, int, float]]]":
+    """Wrap confirmed LOCKED words (BLACK) followed by provisional TAIL words (GRAY) into visual lines.
+    Each line is a list of (span_text, color, width) runs so callers can measure height and draw with zero extra IPC."""
+    l_words = locked.split() if locked else []
+    t_words = tail.split() if tail else []
+    if not l_words and not t_words:
+        return []
+    uniq = list(dict.fromkeys([" ", *l_words, *t_words]))
+    widths = app.text_w_many([(font, pt, s) for s in uniq])
+    wm = dict(zip(uniq, widths))
+    sp_w = float(wm.get(" ", 6.0))
+    toks = [(wd, BLACK) for wd in l_words] + [(wd, GRAY) for wd in t_words]
+    lines: "list[list[tuple[str, int, float]]]" = []
+    cur: "list[tuple[str, int, float]]" = []
+    cur_w = 0.0
+    for wd, col in toks:
+        ww = float(wm.get(wd, 10.0))
+        need = (sp_w + ww) if cur else ww
+        if cur and cur_w + need > w:
+            lines.append(cur)
+            cur = [(wd, col, ww)]
+            cur_w = ww
+        elif cur and cur[-1][1] == col:
+            prev_s, _, prev_w = cur[-1]
+            cur[-1] = (prev_s + " " + wd, col, prev_w + sp_w + ww)
+            cur_w += sp_w + ww
+        elif cur:
+            cur.append((" " + wd, col, sp_w + ww))
+            cur_w += sp_w + ww
+        else:
+            cur = [(wd, col, ww)]
+            cur_w = ww
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def draw_live_text(d: Draw, app: App, font: int, pt: float, x: float, y: float, w: float, lh: float, locked: str, tail: str = "") -> int:
+    """Draw confirmed LOCKED words in BLACK flowing inline into provisional TAIL words in GRAY. Returns line count."""
+    if not tail:
+        if locked:
+            d.text_wrap(font, pt, x, y, w + 2, 0, 0, LEFT, BLACK, locked)
+            return app.text_lines(font, pt, w, locked)
+        return 0
+    if not locked:
+        d.text_wrap(font, pt, x, y, w + 2, 0, 0, LEFT, GRAY, tail)
+        return app.text_lines(font, pt, w, tail)
+    lines = live_text_lines(app, font, pt, w, locked, tail)
+    cy = y
+    for line in lines:
+        cx = x
+        for span, col, sw in line:
+            d.text(font, pt, cx, cy, col, span)
+            cx += sw
+        cy += lh
+    return len(lines)
