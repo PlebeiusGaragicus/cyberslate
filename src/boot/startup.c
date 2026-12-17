@@ -152,6 +152,14 @@ void startup_open_kindle(void) {
 	quit = 1;
 }
 
+void startup_power(int off) {
+	char sh[600], cmd[700];
+	startup_script(sh, sizeof(sh));
+	if (access(sh, R_OK) == 0) snprintf(cmd, sizeof(cmd), "sh '%s' %s", sh, off ? "poweroff" : "reboot");
+	else snprintf(cmd, sizeof(cmd), "sync; %s", off ? "poweroff" : "reboot");
+	after_exit(cmd);
+}
+
 static void save_mode(int mode) {
 	static const char *const VALS[] = {"kindle", "apps", "only"};
 	static const char *const NAMES[] = {"Kindle", "Apps", "CyberSlate only"};
@@ -258,7 +266,7 @@ int stbi_write_png(char const *filename, int w, int h, int comp, const void *dat
 
 static void sp_header_draw(const char *subtitle) {
 	static const char *NAME = "CYBERSLATE";
-	const char *sub = subtitle && *subtitle ? subtitle : "Loading CyberSlate\xe2\x80\xa6";
+	const char *sub = subtitle && *subtitle ? subtitle : "Startup\xe2\x80\xa6";
 	clear_screen(WHITE);
 	apps_wordmark_load();
 	double w0 = text_w(CYBER, 20, NAME), c0 = cap_h(CYBER, 20);
@@ -454,8 +462,7 @@ int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_
 				}
 			}
 		}
-		if (done) break;
-		int dirty = (sp_fb_sig() != last_sig);
+		int dirty = !done && (sp_fb_sig() != last_sig);
 		if (full_redraw || changed || dirty) {
 			/* Always repaint header + every log line into /dev/fb0 and push a full non-flashing GL16
 			 * update so Xorg/pillow teardown cannot leave the title or earlier lines wiped. */
@@ -464,6 +471,7 @@ int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_
 			update_all(WF_GL16, 0);
 			last_sig = sp_fb_sig();
 		}
+		if (done) break;
 	}
 	close(fd);
 	unlink(fifo_path);

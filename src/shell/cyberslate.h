@@ -216,6 +216,7 @@ int startup_only_active(void);  /* this boot is running in CyberSlate-only mode 
 void startup_leave(void);       /* the app closes on purpose: Amazon's side until Apps opens (Apps mode) */
 void startup_entered(void);     /* one of our windowed apps opened (reclaims Amazon UI if returning from Kindle) */
 void startup_open_kindle(void); /* Settings › Kindle: exit to Amazon UI (starting lab126_gui if stopped) */
+void startup_power(int off);    /* Power menu Restart / Turn off in CyberSlate-only mode (runs startup.sh) */
 void startup_note_frame(void);  /* boot-once failsafe: first live frame presented */
 void startup_note_input(void);  /* boot-once failsafe: first real user touch/key/button handled */
 void startup_heartbeat(unsigned beat); /* runtime watchdog: update /tmp/cyberslate/heartbeat while awake */

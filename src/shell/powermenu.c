@@ -241,7 +241,9 @@ static void po_draw(void) {
 		return;
 	}
 	text_wrap(SANS, 8.5, x, PO_Y + 14, w, 3, 0, LEFT, DARK,
-		  "Turn off: Amazon's screen says \"restarting\", but the Kindle turns off. Hold the power button to start it.");
+		  startup_only_active() || powerd_active()
+			  ? "Turn off: powers down completely. Hold the power button to start it again."
+			  : "Turn off: Amazon's screen says \"restarting\", but the Kindle turns off. Hold the power button to start it.");
 	button(HOT_RESTART, x, PO_Y + 126, w, 86, armed == HOT_RESTART ? "Tap again to restart" : "Restart", 0);
 	button(HOT_OFF, x, PO_Y + 226, w, 86, armed == HOT_OFF ? "Tap again to turn off" : "Turn off", 0);
 }
@@ -253,12 +255,18 @@ static void po_event(const Ev *e) {
 		int off = e->hot == HOT_OFF;
 		logm("power: %s", off ? "Turn off" : "Restart");
 		going = off ? "Turning off\xe2\x80\xa6 Hold the power button to start it again." : "Restarting\xe2\x80\xa6";
+		const char *ov = getenv(off ? "CYBERSLATE_POWEROFF_CMD" : "CYBERSLATE_RESTART_CMD");
+		if (ov && *ov) {
+			redraw_overlay();
+			run_bg(ov);
+			return;
+		}
+		if (startup_only_active() || powerd_active()) {
+			startup_power(off);
+			return;
+		}
 		redraw_overlay();
-		/* (stock powerd: deviceRestart; standalone cyberslate-powerd: sync; reboot; off: sync; poweroff) */
-		run_bg(env_or(off ? "CYBERSLATE_POWEROFF_CMD" : "CYBERSLATE_RESTART_CMD",
-			      off ? "sleep 2; sync; poweroff"
-				  : powerd_active() ? "sleep 2; sync; reboot"
-						    : "sleep 2; lipc-set-prop com.lab126.powerd deviceRestart 1"));
+		run_bg(off ? "sleep 2; sync; poweroff" : "sleep 2; lipc-set-prop com.lab126.powerd deviceRestart 1");
 		return;
 	}
 	armed = 0;   /* (a tap outside the popover: back to the shortcuts) */

@@ -36,10 +36,12 @@ drag and drop, and the `KINDLE` file below), `udevd`, `lipc-daemon`, `dbus`, `sy
   died (more than 3 times in a row: Amazon's UI), and starts Amazon's UI when the app's heartbeat
   (`/tmp/cyberslate/heartbeat`) stands still for 180 s. It stands back only while a deploy's stage
   (`/mnt/us/cyberslate/.deploy`) changed in the last 10 minutes.
-- **Settings › Kindle** shows `rossini splash "Booting…"` (with live boot-console steps) and starts
+- **Settings › Kindle** shows `cyberslate splash "Shutdown…"` (with live console steps) and starts
   Amazon's stack on demand (`startup.sh kindle`); swiping up triggers `startup.sh reclaim` directly from `launch.sh`
-  (guarded by `/tmp/cyberslate/reclaim.lock`, streaming live steps on `rossini splash "Loading CyberSlate…"` with no
-  intermediate X11 window) to tear Amazon's stack back down. Automated fallback never invokes `rossini splash`.
+  (guarded by `/tmp/cyberslate/reclaim.lock`, streaming live steps on `cyberslate splash "Startup…"` with no
+  intermediate X11 window) to tear Amazon's stack back down. **Power menu › Turn off / Restart** runs
+  `startup.sh poweroff|reboot`, streaming `cyberslate splash "Shutdown…"` while stopping daemons and syncing before
+  powering off or rebooting. Automated fallback never invokes `cyberslate splash`.
 - The hook must return at once (Upstart waits for it): no loop, no sleep, no network.
 - Amazon's own crash counters must not be fed: `lab126_gui.conf` gives up after 3 restarts or 2 reboots ("contact
   customer service"); a job held by `stop --no-wait` on `starting` counts nothing. `KPPMainAppCrashRecovery` counts a

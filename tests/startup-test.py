@@ -105,10 +105,12 @@ reload-configuration)
 esac
 exit 0
 """)
-    # Mock lipc-* / send-broadcast
+    # Mock lipc-* / send-broadcast / poweroff / reboot
     write_exec(f"{sb['bin']}/lipc-set-prop", f'#!/bin/sh\necho "lipc-set-prop $*" >> "{sb["events"]}"\nexit 0\n')
     write_exec(f"{sb['bin']}/lipc-send-event", f'#!/bin/sh\necho "lipc-send-event $*" >> "{sb["events"]}"\nexit 0\n')
     write_exec(f"{sb['bin']}/send-broadcast", f'#!/bin/sh\necho "send-broadcast $*" >> "{sb["events"]}"\nexit 0\n')
+    write_exec(f"{sb['bin']}/poweroff", f'#!/bin/sh\necho "mock-poweroff" >> "{sb["events"]}"\nexit 0\n')
+    write_exec(f"{sb['bin']}/reboot", f'#!/bin/sh\necho "mock-reboot" >> "{sb["events"]}"\nexit 0\n')
     write_exec(f"{sb['bin']}/lipc-get-prop", f"""#!/bin/sh
 case "$*" in
 *"powerd state"*) cat "{sb['powerd_state']}" ;;
@@ -219,7 +221,7 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
     check("1b. non-user events (radio/vis) do NOT clear boot-arming", os.path.exists(arm1))
     # Heartbeat must be written and advancing
     hb_a = open(hb1).read().strip() if os.path.exists(hb1) else ""
-    time.sleep(1.3)
+    wait_for(lambda: os.path.exists(hb1) and open(hb1).read().strip() != hb_a, timeout=2.5)
     hb_b = open(hb1).read().strip() if os.path.exists(hb1) else ""
     check("1c. runtime heartbeat written and advancing while awake", bool(hb_a) and bool(hb_b) and hb_a != hb_b, f"{hb_a!r} -> {hb_b!r}")
     # Real user tap clears boot-arming
@@ -631,18 +633,18 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
             ev10 = events_text(sb10)
             acs_i = ev10.find("initctl stop acsbtfd")
             pd_i = ev10.find("initctl stop powerd")
-            check("8a. Pure-Linux launch stops Amazon BT/audio stack (acsbtfd before powerd), shows splash, starts cyberslate-btd",
+            check("8a. Pure-Linux launch stops Amazon BT/audio stack (acsbtfd before powerd), shows Startup splash, starts cyberslate-btd",
                   p4_ok and os.path.exists(p4_bsock) and os.path.exists(p4_bpcm)
                   and acs_i >= 0 and pd_i > acs_i
-                  and "mock-cyberslate splash Loading CyberSlate" in ev10
+                  and "mock-cyberslate splash Startup…" in ev10
                   and "initctl stop btmanagerd" in ev10
                   and "initctl stop audiomgrd" in ev10 and "initctl stop broadcastd" in ev10, ev10)
             clear_events(sb10)
             run_our(sb10, "kindle", check_rc=True)
             ev10k = events_text(sb10)
-            check("8b. kindle shows Booting splash, stops cyberslate-btd, and restores stock BT/audio stack",
+            check("8b. kindle shows Shutdown splash, stops cyberslate-btd, and restores stock BT/audio stack",
                   not os.path.exists(p4_bsock) and not os.path.exists(p4_bpcm)
-                  and "mock-cyberslate splash Booting" in ev10k
+                  and "mock-cyberslate splash Shutdown…" in ev10k
                   and "initctl start btmanagerd" in ev10k and "initctl start acsbtfd" in ev10k
                   and "initctl start audiomgrd" in ev10k and "initctl start broadcastd" in ev10k, ev10k)
             # 8c. reclaim stops legacy HFP directly (never calling btstack.sh stop), stops acsbtfd before powerd, and shows splash
@@ -658,17 +660,32 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
             ev10r = events_text(sb10)
             r_acs = ev10r.find("initctl stop acsbtfd")
             r_pd = ev10r.find("initctl stop powerd")
-            check("8c. reclaim shows splash, stops legacy HFP directly (no btstack.sh stop), stops acsbtfd before powerd",
+            check("8c. reclaim shows Startup splash, stops legacy HFP directly (no btstack.sh stop), stops acsbtfd before powerd",
                   os.path.exists(p4_bsock)
-                  and "mock-cyberslate splash Loading CyberSlate" in ev10r
+                  and "mock-cyberslate splash Startup…" in ev10r
                   and "btstack.sh" not in ev10r
                   and fake_hfp.poll() is not None
                   and os.path.exists(sb10["env"]["CYBERSLATE_HFP_STOPPING"])
                   and r_acs >= 0 and r_pd > r_acs, ev10r)
-            # 8d. fallback never invokes rossini splash (safety contract: must not depend on rossini binary)
+            # 8d. poweroff / reboot show Shutdown… splash, stop CyberSlate daemons, and exec poweroff / reboot
+            clear_events(sb10)
+            run_our(sb10, "poweroff", check_rc=True)
+            ev10po = events_text(sb10)
+            check("8d. poweroff shows Shutdown splash, stops cyberslate daemons, and runs poweroff",
+                  "mock-cyberslate splash Shutdown…" in ev10po
+                  and "mock-poweroff" in ev10po
+                  and not os.path.exists(p4_bsock) and not os.path.exists(p4_nsock) and not os.path.exists(p4_psock),
+                  ev10po)
+            clear_events(sb10)
+            run_our(sb10, "reboot", check_rc=True)
+            ev10rb = events_text(sb10)
+            check("8e. reboot shows Shutdown splash and runs reboot",
+                  "mock-cyberslate splash Shutdown…" in ev10rb and "mock-reboot" in ev10rb,
+                  ev10rb)
+            # 8f. fallback never invokes rossini splash (safety contract: must not depend on rossini binary)
             clear_events(sb10)
             run_our(sb10, "fallback", "test", check_rc=True)
-            check("8d. fallback restores stock stack without invoking rossini splash",
+            check("8f. fallback restores stock stack without invoking cyberslate splash",
                   "mock-cyberslate splash" not in events_text(sb10) and "initctl start lab126_gui" in events_text(sb10),
                   events_text(sb10))
         finally:
@@ -704,13 +721,13 @@ exit 0
           and "mock-cyberslate apps" not in ev11 and r_where.stdout.strip() == "ours",
           f"rc={r_dir.returncode} where={r_where.stdout!r} ev={ev11!r}")
 
-    sp1 = f"{td}/splash-os.png"
-    sp2 = f"{td}/splash-reader.png"
+    sp1 = f"{td}/splash-startup.png"
+    sp2 = f"{td}/splash-shutdown.png"
     senv = dict(os.environ)
     senv["CYBERSLATE_DIR"] = f"{root}/device"
     senv["CYBERSLATE_HOME"] = td
     rs1 = subprocess.run([
-        host, "splash", "Loading CyberSlate…",
+        host, "splash", "Startup…",
         "--line", ".. Stopping stock UI (lab126_gui)...",
         "--line", "OK Stopped stock UI & framework",
         "--line", "OK Started cyberslate-powerd (light=0)",
@@ -719,14 +736,15 @@ exit 0
         "--png", sp1,
     ], env=senv, capture_output=True, text=True)
     rs2 = subprocess.run([
-        host, "splash", "Booting…",
+        host, "splash", "Shutdown…",
         "--line", "OK Stopped cyberslate-powerd & guard",
-        "--line", "OK Handing off to display & stock reader...",
+        "--line", "OK Synced filesystems",
+        "--line", "OK Powering off (hold power button to start)",
         "--png", sp2,
     ], env=senv, capture_output=True, text=True)
     # Also test live --fifo streaming + QUIT exit in real cyberslate-host
     fifo_p = f"{td}/test-splash.fifo"
-    fp = subprocess.Popen([host, "splash", "Loading CyberSlate…", "--fifo", fifo_p, "--timeout", "10"], env=senv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    fp = subprocess.Popen([host, "splash", "Startup…", "--fifo", fifo_p, "--timeout", "10"], env=senv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     fifo_up = wait_for(lambda: os.path.exists(fifo_p) and stat.S_ISFIFO(os.stat(fifo_p).st_mode), timeout=4.0)
     if fifo_up:
         with open(fifo_p, "w") as fw:
@@ -741,6 +759,29 @@ exit 0
           and os.path.exists(sp2) and os.path.getsize(sp2) > 2000
           and fifo_up and fp.returncode == 0 and not os.path.exists(fifo_p),
           f"rc1={rs1.returncode} rc2={rs2.returncode} fifo_up={fifo_up} fp_rc={fp.returncode}")
+
+    # ---- 10. Power menu Restart & Turn off route through startup.sh in CyberSlate-only mode ----
+    sb12 = make_sandbox(f"{td}/sb-powermenu")
+    open(sb12["env"]["CYBERSLATE_STARTUP_ARMED"], "w").write("")
+    write_exec(f"{sb12['dir']}/startup.sh", f'#!/bin/sh\necho "power-startup $*" >> "{sb12["events"]}"\nexit 0\n')
+    for action, tap_xy, expected in (("reboot", (246, 677), "power-startup reboot"),
+                                     ("poweroff", (246, 777), "power-startup poweroff")):
+        clear_events(sb12)
+        pm_env = {
+            "CYBERSLATE_STARTUP_SH": f"{sb12['dir']}/startup.sh",
+            "CYBERSLATE_STARTUP_ARMED": sb12["env"]["CYBERSLATE_STARTUP_ARMED"],
+            "CYBERSLATE_KINDLE_CHOSEN": sb12["env"]["CYBERSLATE_KINDLE_CHOSEN"],
+            "CYBERSLATE_IDLE_SLEEP_S": "600",
+        }
+        sp = drive.Slate("apps", host=host, env=pm_env)
+        sp._line("powerkey 1 0 0 0"); time.sleep(0.6)
+        sp.tap(104, 912); time.sleep(0.4)       # ⏻ popover
+        sp.tap(*tap_xy); time.sleep(0.3)        # arm
+        sp.tap(*tap_xy)                         # confirm -> after_exit -> startup.sh reboot|poweroff
+        got_p = wait_for(lambda: expected in events_text(sb12), timeout=4.0)
+        sp.close()
+        check(f"10. Power menu {action} in CyberSlate-only mode invokes startup.sh {action}",
+              got_p, events_text(sb12))
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

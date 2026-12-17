@@ -11,6 +11,8 @@
 #   startup.sh guard          runtime heartbeat watchdog: relaunch on crash, fall back to stock Kindle on stall/loop
 #   startup.sh kindle         start Amazon's Kindle UI on demand (stops our daemons, restores stock net/deps/powerd/x/lab126_gui)
 #   startup.sh reclaim        stop Amazon's UI/powerd/net/telemetry cleanly when returning from Settings › Kindle
+#   startup.sh poweroff       show Shutdown… console, stop CyberSlate daemons, sync, and power off
+#   startup.sh reboot         show Shutdown… console, stop CyberSlate daemons, sync, and reboot
 #   startup.sh prune          stop idle Amazon telemetry/cloud/bloat jobs now (keeps Bluetooth and USB MTP untouched)
 #   startup.sh watch-restart  restart detached `cyberslate watch` (used by deploy.sh while lab126_gui is stopped)
 #   startup.sh powerd-restart restart standalone cyberslate-powerd preserving current frontlight
@@ -95,7 +97,7 @@ splash_start() {
 	[ -x "$DIR/bin/cyberslate" ] || return 0
 	splash_stop
 	rm -f "$SPLASH_FIFO"
-	CYBERSLATE_DIR="$DIR" CYBERSLATE_HOME="$HOME_DIR" "$DIR/bin/cyberslate" splash "$1" --fifo "$SPLASH_FIFO" >>"$LOG" 2>&1 </dev/null &
+	CYBERSLATE_DIR="$DIR" CYBERSLATE_HOME="$HOME_DIR" CYBERSLATE_LOG="$HOME_DIR/logs/splash.txt" "$DIR/bin/cyberslate" splash "$1" --fifo "$SPLASH_FIFO" >>"$LOG" 2>&1 </dev/null &
 	echo $! > "$SPLASH_PID"
 	i=0
 	while [ ! -p "$SPLASH_FIFO" ] && [ $i -lt 30 ]; do
@@ -679,6 +681,57 @@ do_fallback() {
 	restore_stock_stack
 }
 
+do_power_action() {
+	act=$1
+	note "$act: shutting down CyberSlate"
+	stop_guard
+	# Wait briefly for an exiting app (after_exit) to finish saving state and closing /dev/fb0.
+	i=0
+	while app_alive && [ $i -lt 15 ]; do
+		if command -v usleep >/dev/null 2>&1; then usleep 100000; else sleep 1; fi
+		i=$((i + 1))
+	done
+	stop_app_now
+	splash_start "Shutdown…"
+	splash_log ".. Stopping CyberSlate services..."
+	stop_detached_watch
+	splash_log "OK Stopped input watcher"
+	if btd_alive; then
+		splash_log ".. Stopping cyberslate-btd..."
+		stop_cyberslate_btd
+		splash_log "OK Stopped cyberslate-btd"
+	fi
+	if netd_alive; then
+		splash_log ".. Stopping cyberslate-netd..."
+		stop_cyberslate_netd
+		splash_log "OK Stopped cyberslate-netd"
+	fi
+	if kaf_alive; then
+		stop_kaf
+		splash_log "OK Stopped cyberslate-kaf"
+	fi
+	if powerd_alive; then
+		splash_log ".. Stopping cyberslate-powerd..."
+		stop_cyberslate_powerd
+		splash_log "OK Stopped cyberslate-powerd"
+	fi
+	splash_log ".. Syncing filesystems..."
+	sync
+	splash_log "OK Synced filesystems"
+	if [ "$act" = poweroff ]; then
+		splash_log "OK Powering off (hold power button to start)"
+	else
+		splash_log "OK Rebooting system..."
+	fi
+	command -v usleep >/dev/null 2>&1 && usleep 300000 || true
+	splash_stop
+	if [ "$act" = poweroff ]; then
+		if command -v poweroff >/dev/null 2>&1; then exec poweroff; else exec /sbin/poweroff; fi
+	else
+		if command -v reboot >/dev/null 2>&1; then exec reboot; else exec /sbin/reboot; fi
+	fi
+}
+
 patch_watch_job_if_needed() {
 	# Ensure cyberslate-watch.conf honors /tmp/cyberslate/boot-fallback, /mnt/us/cyberslate/KINDLE, and /mnt/us/KINDLE so recovery boots run zero CyberSlate daemons.
 	[ -f "$WATCH_JOB" ] || return 0
@@ -825,7 +878,7 @@ launch)
 	done
 	stop_early_amazon_ui
 	clear_boot_splash
-	splash_start "Loading CyberSlate…"
+	splash_start "Startup…"
 	splash_log "OK Held back stock UI (lab126_gui, framework)"
 	# Stop stock BT before stock powerd: acsbtfd's post-stop calls lipc-set-prop on com.lab126.powerd and hangs if powerd is already down.
 	if use_pure_btd; then
@@ -960,7 +1013,7 @@ guard)
 
 kindle)
 	note "kindle: starting stock reader UI on demand"
-	splash_start "Booting…"
+	splash_start "Shutdown…"
 	restore_stock_stack
 	;;
 
@@ -971,7 +1024,7 @@ reclaim)
 	fi
 	trap 'splash_stop; rm -rf "$RECLAIM_LOCK"' EXIT
 	note "reclaim: returning from stock reader — stopping stock UI cleanly"
-	splash_start "Loading CyberSlate…"
+	splash_start "Startup…"
 	[ "$RECLAIM_DELAY" -gt 0 ] 2>/dev/null && sleep "$RECLAIM_DELAY"
 	rm -f "$CHOSEN" "$KINDLE_SIDE" "$KPP_STARTED"
 	had_kpp=0; had_java=0; had_pillow=0
@@ -1089,13 +1142,17 @@ prune)
 	stop_amazon_bloat
 	;;
 
+poweroff|reboot)
+	do_power_action "$1"
+	;;
+
 fallback)
 	shift
 	do_fallback "${*:-manual fallback}"
 	;;
 
 *)
-	echo "usage: startup.sh on|off|status|boot [JOB]|launch|guard|kindle|reclaim|watch-restart|fallback [WHY]"
+	echo "usage: startup.sh on|off|status|boot [JOB]|launch|guard|kindle|reclaim|poweroff|reboot|watch-restart|fallback [WHY]"
 	exit 2
 	;;
 esac
