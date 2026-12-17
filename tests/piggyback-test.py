@@ -26,8 +26,13 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         got["n"] += 1
-        got["auth"], got["wav"], got["fmt"] = self.headers.get("Authorization", ""), b"RIFF" in body and b"WAVE" in body, b"response_format" in body and b"text" in body
-        out = b"The tide was out and the phone carried this.\n"
+        got["auth"], got["wav"] = self.headers.get("Authorization", ""), b"RIFF" in body and b"WAVE" in body
+        want_ndjson = b'name="response_format"' in body and b"\r\n\r\nndjson" in body
+        got["fmt"] = want_ndjson or (b"response_format" in body and b"text" in body)
+        ws = "The tide was out and the phone carried this.".split()
+        out = (json.dumps({"text": " ".join(ws), "sentences": [{"text": " ".join(ws), "start": 0.1, "end": 0.1 + 0.2 * len(ws),
+               "tokens": [{"text": " " + w, "start": 0.1 + 0.2 * i, "end": 0.28 + 0.2 * i} for i, w in enumerate(ws)]}]}).encode()
+               if want_ndjson else b"The tide was out and the phone carried this.\n")
         self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
     def log_message(self, *a): pass
 srv = http.server.HTTPServer(("127.0.0.1", 0), H)
@@ -56,13 +61,19 @@ mic = f"{tmp}/mic"
 with open(mic, "w") as f: f.write('''#!/bin/sh
 [ "$1" = record ] || exit 2
 sleep 0.4; echo rec
-while read l; do [ "$l" = stop ] && break; done
+while read l; do
+    case "$l" in
+        pause) echo paused ;;
+        resume) echo resumed ;;
+        stop) break ;;
+    esac
+done
 python3 -I -c "
 import os, struct, sys
 n = 32000
-o = sys.argv[1]
-f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')   # (rossini hands it the file open: @FD)
-f.write(b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))" "$2"
+for o in sys.argv[1:]:
+    f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')   # (rossini hands it the file open: @FD)
+    f.write(b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))" "$2" $4
 echo "done 2.0"
 ''')
 os.chmod(mic, 0o755)
@@ -74,10 +85,14 @@ s = drive.Slate("piggyback", host=host, seed=seed, env={"CYBERSLATE_HOSTNET": hn
                                                         "CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": mic})
 jf = f"{s.home}/journal/journal.jsonl"
 def memo(name): return [e for e in (json.loads(l) for l in open(jf) if l.strip()) if e.get("audio") == name][0]
-# a memo by the headset's button, with no Wi-Fi: Journal comes up over this screen, records, saves, and closes again;
-# a headless sync requested afterward must complete and hand the memo to the phone rather than stopping as "closed"
+# a memo by the headset's button, with no Wi-Fi: Journal comes up over this screen, records, pauses on the second
+# press, and ‹ Save saves and closes it again; a headless sync requested afterward must complete and hand the memo to
+# the phone rather than stopping as "closed"
+import atexit
+atexit.register(s.close)
 s._line("headset 2"); time.sleep(2.0)
-s._line("headset 2"); time.sleep(3.5)
+s._line("headset 2"); time.sleep(1.0)
+s.tap(80, 44, 3.0)                                     # ‹ Save: saves offline voice memo and returns to Piggyback
 mem = [e for e in (json.loads(l) for l in open(jf) if l.strip()) if e.get("audio")]
 n1 = mem[-1]["audio"] if mem else ""
 check("a memo recorded by the headset's button, saved without words (no Wi-Fi), Journal closed again",
@@ -149,7 +164,7 @@ check("Journal's memo is handed to the page", wait(lambda: len(jobs) >= 1, 15))
 job = jobs[0] if jobs else {}
 check("the request: ABVStudio's address, the key, the form's fields, the file's name",
       job.get("url") == "http://127.0.0.1:%d/t" % srv.server_port and job.get("auth") == "Bearer test-key" and
-      job.get("fields") == {"response_format": "text"} and job.get("name", "").endswith(".wav"))
+      job.get("fields") == {"response_format": "ndjson"} and job.get("name", "").endswith(".wav"))
 st, data = req(f"/{tok}/{job.get('file')}?sid={sid}")
 check("its file comes from the Kindle, whole", st == 200 and data[:4] == b"RIFF" and len(data) >= len(wav) - 100)
 check("… and to nobody else", req(f"/{tok}/{job.get('file')}?sid=" + "f" * 32)[0] == 403)

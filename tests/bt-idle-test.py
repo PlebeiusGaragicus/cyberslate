@@ -22,12 +22,13 @@ def run(headset=None, conf="", secs=4):
     shutil.copytree(f"{root}/tools/shots-seed", f"{tmp}/home")
     if conf: open(f"{tmp}/home/config/radio.conf", "w").write(conf)
     os.makedirs(f"{tmp}/bin")
+    os.makedirs(f"{tmp}/run")
     open(f"{tmp}/set.txt", "w").close()
     for t, body in {"lipc-get-prop": 'case "$*" in *BTstate*) echo 1 ;; *wirelessEnable*) echo 0 ;; *) echo ;; esac',
                     "lipc-set-prop": f'echo "$*" >> \'{tmp}/set.txt\''}.items():
         open(f"{tmp}/bin/{t}", "w").write("#!/bin/sh\n" + body + "\n"); os.chmod(f"{tmp}/bin/{t}", 0o755)
     env = dict(os.environ, CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_HOME=f"{tmp}/home", CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_LOG=f"{tmp}/radio.txt",
-               CYBERSLATE_BT_IDLE_S="2", PATH=f"{tmp}/bin:{os.environ['PATH']}")
+               CYBERSLATE_RUN_DIR=f"{tmp}/run", CYBERSLATE_BT_IDLE_S="2", PATH=f"{tmp}/bin:{os.environ['PATH']}")
     env.pop("CYBERSLATE_HEADSET", None)
     if headset: env["CYBERSLATE_HEADSET"] = headset
     r = subprocess.run([host, "radio-look", str(secs)], env=env, capture_output=True, text=True, timeout=60)

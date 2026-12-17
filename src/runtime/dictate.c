@@ -32,7 +32,11 @@
 #include "cyberslate.h"
 #include "vglyph.h"
 
-#define D_WAV "/tmp/cyberslate/dictate.wav"
+static const char *d_wav(void) {
+	static char p[64];
+	if (!p[0]) snprintf(p, sizeof(p), "%s/dictate-%d.wav", env_or("CYBERSLATE_RUN_DIR", "/tmp/cyberslate"), (int)getpid());
+	return p;
+}
 #define D_MAX_S "120"
 static Helper mic = HELPER_INIT;
 static int st;        /* 0 idle, 1 listening, 2 the words being fetched */
@@ -91,7 +95,7 @@ int dictate_state(void) {
 }
 static void said(int status, const char *out, void *ctx) {
 	(void)ctx;
-	unlink(D_WAV);
+	unlink(d_wav());
 	int front = top() == &dictate_screen;
 	set(0);   /* (the card goes first: the words are drawn into the text under it) */
 	if (dropped) { dropped = 0; logm("dictate: cancelled: the words dropped"); return; }
@@ -102,11 +106,12 @@ static void said(int status, const char *out, void *ctx) {
 }
 static void fetch(void) {
 	char url[320], key[220], cmd[1200];
-	if (!transcribe_endpoint(url, sizeof(url), key, sizeof(key))) { unlink(D_WAV), set(0), toast("Dictation needs ABVStudio's key"); return; }
-	if (!wifi_online()) { unlink(D_WAV), set(0), toast("Dictation needs Wi-Fi"); return; }
+	const char *wav = d_wav();
+	if (!transcribe_endpoint(url, sizeof(url), key, sizeof(key))) { unlink(wav), set(0), toast("Dictation needs ABVStudio's key"); return; }
+	if (!wifi_online()) { unlink(wav), set(0), toast("Dictation needs Wi-Fi"); return; }
 	/* the key in the child's environment and curl's stdin, never on a command line (ps shows those) */
 	snprintf(cmd, sizeof(cmd), "printf 'Authorization: Bearer %%s\\n' \"$ST_KEY\" | curl -sS -f -m 60 -H @- "
-		 "-F 'file=@" D_WAV "' -F response_format=text '%s'", url);
+		 "-F 'file=@%s' -F response_format=text '%s'", wav, url);
 	setenv("ST_KEY", key, 1);
 	spawn(cmd, said, NULL);
 	unsetenv("ST_KEY");
@@ -140,7 +145,7 @@ static void cancel(void) {
 		int was_call = via_call;
 		if (via_call) call_dictate_cancel(), via_call = 0;
 		else helper_stop(&mic);
-		unlink(D_WAV);
+		unlink(d_wav());
 		logm("dictate: cancelled");
 		set(0);
 		if (!was_call) audio_back("dictation");
@@ -173,7 +178,7 @@ void dictate_tap(void) {
 			int was_call = via_call;
 			if (via_call) call_dictate_cancel(), via_call = 0;
 			else helper_stop(&mic);
-			unlink(D_WAV), st = 0, ed_mic_show();
+			unlink(d_wav()), st = 0, ed_mic_show();
 			if (!was_call) audio_back("dictation");
 		}
 		return;
@@ -186,7 +191,7 @@ void dictate_tap(void) {
 	if (!wifi_online()) { toast("Dictation needs Wi-Fi"); return; }
 	if ((pyapp_sound_busy() & 1) || pyapp_record_early_on()) { toast("A recording is on"); return; }   /* (Journal's voice memo has the microphone) */
 	if (call_busy()) {
-		if (!call_dictate_start(D_WAV, atoi(D_MAX_S), call_mic_line)) { toast("A call is ending"); return; }
+		if (!call_dictate_start(d_wav(), atoi(D_MAX_S), call_mic_line)) { toast("A call is ending"); return; }
 		via_call = 1;
 		logm("dictate: start");
 		logm("dictate: sharing the call's microphone");
@@ -199,7 +204,7 @@ void dictate_tap(void) {
 	if (!voice_mic_cmd) return;
 	audio_quiet("dictation");
 	static const char *const env[] = {"MIC_NO_CLEAN", "1", "MIC_WAVE", "1", NULL};
-	char *const av[] = {(char *)voice_mic_cmd, "record", D_WAV, D_MAX_S, NULL};
+	char *const av[] = {(char *)voice_mic_cmd, "record", (char *)d_wav(), D_MAX_S, NULL};
 	if (!helper_start(&mic, av, env)) { toast("The recorder didn't start"); return; }
 	helper_watch(&mic, mic_poll);
 	logm("dictate: start");

@@ -60,11 +60,14 @@ class Kindle:
         self.p.terminate(); self.p.wait(); shutil.rmtree(self.tmp)
 
 
-# Boondocking: an internet app opens on what it has
+# Boondocking: an internet app opens on what it has; an explicit user Wi-Fi need (Sync) is refused and logged
 k = Kindle("chat", mode="boondocking")
 time.sleep(2)
 check("Boondocking: the Bot opened, Wi-Fi not turned on", "wirelessEnable 1" not in k.sets())
-check("… its need refused, said", k.logged("would use it, but Boondocking holds it off"))
+k.close()
+k = Kindle("apps:status", mode="boondocking")
+k.tap((379, 348))                       # Sync tile in the control center
+check("… its need refused, said", "wirelessEnable 1" not in k.sets() and k.logged("Boondocking holds Wi-Fi off"))
 k.close()
 
 # Boondocking: the control center

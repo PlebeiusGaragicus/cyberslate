@@ -58,7 +58,7 @@ s.tap(557, 846)                                    # Save to Photos
 check("… Save to Photos: in Photos' Screenshots", len(glob.glob(f"{s.home}/photos/screenshots/shot-*.png")) == 1)
 s.tap(200, 846)                                    # Markup
 s.swipe(200, 300, 500, 500); s.tap(549, 958)       # a stroke, Done
-check("… Markup: a stroke, Done", s.logged("markup done (1 stroke)"))
+check("… Markup: a stroke, Done", s.logged("markup: done (1 stroke)"))
 s.tap(200, 954); time.sleep(0.5)                   # Journal entry
 s.type("look at this"); s.tap(40, 44); time.sleep(0.5)    # (‹ saves it; no Done button)
 j = open(f"{s.home}/journal/journal.jsonl").read() if os.path.exists(f"{s.home}/journal/journal.jsonl") else ""

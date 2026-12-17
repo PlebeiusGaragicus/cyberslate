@@ -32,38 +32,41 @@ def send(text):
     s.tap(300, 946, 1.0); s.type(text); time.sleep(0.4)
     s.tap(622, 520, 1.5)                     # Send (the keyboard up)
 
-send("slow one")
-s.tap(40, 44, 1.5)                           # ‹ : home, the answer still coming
-new = {p: t for p, t in chats().items() if p not in before}
-check("‹ while the answer comes: the chat filed at once", len(new) == 1 and not os.path.exists(f"{s.home}/chats/current.jsonl"), list(new))
-check("…its answer still coming (not there yet)", new and not answered(list(new.values())[0], "word39"))
-shot("jobs-1-home")
-send("hello two")                            # a New chat while the first answers: no "An answer is still coming"
-time.sleep(1.0)
-check("a New chat sent meanwhile", any("hello two" in t for t in chats().values()) or "hello two" in open(f"{s.home}/chats/current.jsonl").read())
-s.tap(40, 44, 1.5)
-time.sleep(7)
-c = chats()
-first = [t for t in c.values() if "slow one" in t]
-second = [t for t in c.values() if "hello two" in t]
-check("both answers whole, each in its own chat", first and answered(first[0], "word39") and second and answered(second[0], "You said: hello two"),
-      {os.path.basename(p): t[-300:] for p, t in c.items()})
-check("…and no stream left behind", not glob.glob(f"{s.home}/chats/.stream-*"), glob.glob(f"{s.home}/chats/.stream-*"))
+try:
+    send("slow one")
+    s.tap(40, 44, 1.5)                           # ‹ : home, the answer still coming
+    new = {p: t for p, t in chats().items() if p not in before}
+    check("‹ while the answer comes: the chat filed at once", len(new) == 1 and not os.path.exists(f"{s.home}/chats/current.jsonl"), list(new))
+    check("…its answer still coming (not there yet)", new and not answered(list(new.values())[0], "word39"))
+    shot("jobs-1-home")
+    send("hello two")                            # a New chat while the first answers: no "An answer is still coming"
+    time.sleep(1.0)
+    check("a New chat sent meanwhile", any("hello two" in t for t in chats().values()) or "hello two" in open(f"{s.home}/chats/current.jsonl").read())
+    s.tap(40, 44, 1.5)
+    time.sleep(7)
+    c = chats()
+    first = [t for t in c.values() if "slow one" in t]
+    second = [t for t in c.values() if "hello two" in t]
+    check("both answers whole, each in its own chat", first and answered(first[0], "word39") and second and answered(second[0], "You said: hello two"),
+          {os.path.basename(p): t[-300:] for p, t in c.items()})
+    check("…and no stream left behind", not glob.glob(f"{s.home}/chats/.stream-*"), glob.glob(f"{s.home}/chats/.stream-*"))
 
-send("slow three")
-s.tap(40, 44, 1.5)
-shot("jobs-2-answering")
-s.tap(379, 438, 2.0)                         # its row, first in Recent chats: opened while its answer comes
-shot("jobs-3-reopened")
-live = [p for p, t in chats().items() if "slow three" in t]
-check("opened again while it answers: the filed chat is current.jsonl too (one file)",
-      live and os.path.samefile(live[0], f"{s.home}/chats/current.jsonl"), live)
-time.sleep(7)
-cur = open(f"{s.home}/chats/current.jsonl").read()
-check("…its answer came in, there", answered(cur, "word39"), cur[-300:])
-s.tap(40, 44, 1.5)
-check("‹ files it again, under its name", live and os.path.exists(live[0]) and answered(open(live[0]).read(), "word39")
-      and not os.path.exists(f"{s.home}/chats/current.jsonl"))
-s.close(); srv.stop(); shutil.rmtree(tmp, ignore_errors=True)
+    send("slow three")
+    s.tap(40, 44, 1.5)
+    shot("jobs-2-answering")
+    s.tap(379, 542, 2.0)                         # its row, first in Recent chats (HM_LIST_Y=428 + 62 header = 490..594)
+    shot("jobs-3-reopened")
+    live = [p for p, t in chats().items() if "slow three" in t]
+    cur_p = f"{s.home}/chats/current.jsonl"
+    check("opened again while it answers: the filed chat is current.jsonl too (one file)",
+          live and os.path.exists(cur_p) and os.path.samefile(live[0], cur_p), live)
+    time.sleep(7)
+    cur = open(cur_p).read() if os.path.exists(cur_p) else ""
+    check("…its answer came in, there", answered(cur, "word39"), cur[-300:])
+    s.tap(40, 44, 1.5)
+    check("‹ files it again, under its name", live and os.path.exists(live[0]) and answered(open(live[0]).read(), "word39")
+          and not os.path.exists(cur_p))
+finally:
+    s.close(); srv.stop(); shutil.rmtree(tmp, ignore_errors=True)
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

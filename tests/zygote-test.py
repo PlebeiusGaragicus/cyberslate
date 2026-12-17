@@ -22,7 +22,7 @@ os.makedirs(KD)
 for d in ("fonts", "dict", "skills", "icons"): os.symlink(f"{ROOT}/device/{d}", f"{KD}/{d}")
 for d in ("pyapps", "vibe"): os.symlink(f"{ROOT}/{d}", f"{KD}/{d}")
 shutil.copytree(f"{ROOT}/py", f"{KD}/py", ignore=shutil.ignore_patterns("__pycache__"))
-QUIZME, JOURNAL, CLOSE = (641, 148), (640, 148), (40, 44)   # (Apps' tiles: the second page's fourth (Vibe code, Pink Noise, Eyeball, Quizme: the vibe-coded apps' page), the first page's fourth; the header's ✕)
+QUIZME, JOURNAL, CALENDAR, CLOSE = (641, 148), (466, 148), (292, 148), (40, 44)   # (Apps' tiles: page 2's 4th (Vibe code, Pink Noise, Eyeball, Quizme); page 1's 2nd Calendar & 3rd Journal; header's ✕)
 def page(n): s.swipe(600, 500, 150, 500) if n == 2 else s.swipe(150, 500, 600, 500)   # Apps' second page, its first
 
 s = Slate("apps", host=host, env={"CYBERSLATE_DIR": KD}, wait=1.5)
@@ -67,7 +67,7 @@ check("… and the next open from it", until(lambda: len(starts("quizme")) >= 3 
 s.tap(*CLOSE, wait=0.5)
 until(lambda: s.logtext().count("the warm Python ready") >= 3, 25)
 page(1)
-s.tap(466, 148, wait=0.2)   # Calendar (the first page's third): its own views.py, a name the SDK has too
+s.tap(*CALENDAR, wait=0.2)   # Calendar (the first page's second): its own views.py, a name the SDK has too
 until(lambda: s.logged("pyapp calendar: first frame") or "Error" in pylog("calendar"), 6)
 check("an app's own module named as one of the SDK's (Calendar's views.py): its own, from the warm Python",
       s.logged("pyapp calendar: first frame") and "warm Python" in (starts("calendar") or [""])[-1] and "ImportError" not in pylog("calendar"),

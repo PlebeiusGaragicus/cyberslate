@@ -66,8 +66,13 @@ PORT = srv.server_address[1]
 TMP = tempfile.mkdtemp(prefix="studio-test-")
 
 
+_SEC_N = 0
+
+
 def secrets(key, grant=True, port=PORT):
-    sec = f"{TMP}/sec-{key}-{int(grant)}-{port}"
+    global _SEC_N
+    _SEC_N += 1
+    sec = f"{TMP}/sec-{_SEC_N}"
     os.makedirs(f"{sec}/grants", mode=0o700, exist_ok=True)
     with open(f"{sec}/llm.env", "w") as f: f.write("STUDIO_URL=http://127.0.0.1:%d\nAPI_KEY=%s\n" % (port, key))
     os.chmod(f"{sec}/llm.env", 0o600)

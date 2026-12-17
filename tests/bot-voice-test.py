@@ -38,7 +38,7 @@ os.chmod(tts, 0o755)
 fifo, log = f"{tmp}/in", f"{home}/logs/cyberslate.txt"
 os.mkfifo(fifo)
 env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=kd, CYBERSLATE_SECRETS=f"{tmp}/sec", CYBERSLATE_STORAGE_TEST="1",
-           CYBERSLATE_LOG=log, CYBERSLATE_INPUT=fifo, CYBERSLATE_SCREEN="1072x1448@300")
+           CYBERSLATE_LOG=log, CYBERSLATE_INPUT=fifo, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_FAKE_IP="10.0.0.5")
 p = subprocess.Popen([host, "chat"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 out, cs = open(fifo, "w"), [99990000000]
 def tap(x, y, wait=0.8):

@@ -190,8 +190,9 @@ check("New ticket screen opened over active call", s.logged("open vibecode_new")
 # 4. Tap keyboard microphone key -> borrows active call's mic!
 u0 = len(upds())
 s.tap(230, 965, 2.0)         # Keyboard mic key
+import re
 check("Dictation borrowed active call (no cyberslate-mic spawned)",
-      not os.path.exists(mic_log) and "in dictate /tmp/cyberslate/dictate.wav 120" in read(call_log))
+      not os.path.exists(mic_log) and bool(re.search(r"in dictate /tmp/cyberslate/dictate-\d+\.wav 120", read(call_log))))
 check("Dictation started and listening",
       s.logged("dictate: sharing the call's microphone") and s.logged("dictate: listening"))
 shot("4-dictate-over-call")

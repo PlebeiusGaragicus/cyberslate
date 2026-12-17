@@ -112,7 +112,7 @@ def main() -> None:
         print("pray-test: unit FAILED: " + "; ".join(fails))
         sys.exit(1)
 
-    fake_llm = os.path.join(ROOT, "tools", "fake_pray.py")
+    fake_llm = os.path.join(ROOT, "tests", "fake_pray.py")
     env = {
         "CYBERSLATE_LLM_STREAM_CMD": fake_llm,
         "PRAY_PACE": "0",

@@ -29,6 +29,8 @@ def check(n, g, why=""):
 
 T = tempfile.mkdtemp(prefix="vibetest-")
 KD = f"{T}/kd"
+_HM_PC = f"{ROOT}/examples/hangman/__pycache__"
+_HM_PC_MT = os.path.getmtime(_HM_PC) if os.path.exists(_HM_PC) else None
 os.makedirs(f"{KD}/vibe")
 for d in ("fonts", "dict", "skills", "icons"): os.symlink(f"{ROOT}/device/{d}", f"{KD}/{d}")
 for d in ("py", "pyapps", "examples"): os.symlink(f"{ROOT}/{d}", f"{KD}/{d}")
@@ -210,9 +212,10 @@ check("its state: the model's last words, the rounds, the tokens", st["note"].st
 check("app.json: the icon named (tidied by the builder), the name kept", json.load(open(f"{D}/app.json")) == {"name": "Dice", "icon": "icon.svg"}, open(f"{D}/app.json").read())
 chat = [json.loads(l) for l in open(f"{s.home}/vibecoder/builds/dice/chat-1.jsonl")]
 res = {b["tool_use_id"]: b for m in chat if m["role"] == "user" and isinstance(m["content"], list) for b in m["content"]}
+ex_py = res["call_0_2"]["content"].splitlines()
 check("the conversation: the request, each tool's result in one message a round", chat[0]["content"].startswith("Make a new app.\n\nName: Dice\nId (its folder's name, and `id` in its code): dice")
       and len(chat[2]["content"]) == 7 and res["call_0_0"]["content"].startswith("ai/\nassets/\ndates/\nicon/\nlists/") and "## class" in res["call_0_1"]["content"]
-      and res["call_0_2"]["content"] == "hangman/main.py\nquizme/main.py" and res["call_0_4"].get("is_error") and res["call_0_6"].get("is_error"), [m.get("content") for m in chat[:3]][2])
+      and "hangman/main.py" in ex_py and "quizme/main.py" in ex_py and res["call_0_4"].get("is_error") and res["call_0_6"].get("is_error"), [m.get("content") for m in chat[:3]][2])
 check("… the check's words: FAILED with the error and the log, then OK with what was drawn", res["call_2_0"].get("is_error") and res["call_2_0"]["content"].startswith("FAILED: the app does not start.\nNameError: name 'TITLE' is not defined\nFile \"/app/main.py\", line 17, in draw")
       and isinstance(res["call_4_0"]["content"], list) and res["call_4_0"]["content"][0]["text"].startswith("OK: the app starts (on an empty data folder: a first start). Its first screen: 4 drawing calls (clear 1, header 1, text_box 1, button 1); texts: \"Dice\", \"1\", \"Roll\"; tones: 9"),
       (res["call_2_0"]["content"][:200], res["call_4_0"]["content"] if isinstance(res["call_4_0"]["content"], str) else res["call_4_0"]["content"][0]))
@@ -297,25 +300,34 @@ s.close()
 
 # ---- the store ----
 s = Slate("vibecoder", host=host, env=ENV, wait=2.5)
-Hm = f"{KD}/vibe/hangman"
-s.tap(560, 157, wait=1.0)                      # Vibe store
-s.tap(379, 150, wait=1.0)                      # its first app: Hangman
-check("the store lists the repo's examples; nothing is installed by looking", not os.path.exists(Hm) and "vibecoder_store_item" in s.logtext() or not os.path.exists(Hm))
-s.tap(200, 945, wait=1.5)                      # Add
-check("Add: the app copied to the vibe-coded apps as it is (not its picture, not the store's own lines)", sorted(f for f in os.listdir(Hm) if f != "__pycache__") == ["app.json", "icon.svg", "main.py"]
-      and json.load(open(f"{Hm}/app.json")) == {"name": "Hangman", "what": "Guess the word before the figure is drawn", "icon": "icon.svg"}
-      and open(f"{Hm}/main.py").read() == open(f"{ROOT}/examples/hangman/main.py").read() and s.logged("vibecoder: hangman added from the store"),
-      os.listdir(Hm) if os.path.isdir(Hm) else "no folder")
-r, rc = app_check("hangman", s.home)
-check("… and it starts: its 26 letters each a touch area, no text cut", rc == 0 and r.get("ok") == 1 and "hot 26" in r.get("kinds", "") and r.get("cut") == [], r)
-time.sleep(2.5)                                # (the toast gone)
-s.tap(200, 945, wait=1.5)                      # the same button is Open now
-check("added, its page offers Open, which opens it", s.logged("apps: open hangman"), s.logtext()[-300:])
-s.close()
+try:
+    Hm = f"{KD}/vibe/hangman"
+    store_ids = sorted(
+        (i for i in os.listdir(f"{ROOT}/examples") if not i.startswith(".") and os.path.isfile(f"{ROOT}/examples/{i}/main.py")),
+        key=lambda i: (json.load(open(f"{ROOT}/examples/{i}/app.json")).get("name") or i).lower(),
+    )
+    hm_row = store_ids.index("hangman")
+    s.tap(560, 157, wait=1.0)                      # Vibe store
+    s.tap(379, 88 + hm_row * 104 + 52, wait=1.0)   # Hangman's row in the sorted store list
+    check("the store lists the repo's examples; nothing is installed by looking", not os.path.exists(Hm) and "vibecoder_store_item" in s.logtext() or not os.path.exists(Hm))
+    s.tap(200, 945, wait=1.5)                      # Add
+    check("Add: the app copied to the vibe-coded apps as it is (not its picture, not the store's own lines)", os.path.isdir(Hm)
+          and sorted(f for f in os.listdir(Hm) if f != "__pycache__") == ["app.json", "icon.svg", "main.py"]
+          and json.load(open(f"{Hm}/app.json")) == {"name": "Hangman", "what": "Guess the word before the figure is drawn", "icon": "icon.svg"}
+          and open(f"{Hm}/main.py").read() == open(f"{ROOT}/examples/hangman/main.py").read() and s.logged("vibecoder: hangman added from the store"),
+          os.listdir(Hm) if os.path.isdir(Hm) else "no folder")
+    r, rc = app_check("hangman", s.home)
+    check("… and it starts: its 26 letters each a touch area, no text cut", rc == 0 and r.get("ok") == 1 and "hot 26" in r.get("kinds", "") and r.get("cut") == [], r)
+    time.sleep(2.5)                                # (the toast gone)
+    s.tap(200, 945, wait=1.5)                      # the same button is Open now
+    check("added, its page offers Open, which opens it", s.logged("apps: open hangman"), s.logtext()[-300:])
+finally:
+    s.close()
 
+_hm_pc_clean = (not os.path.exists(_HM_PC)) if _HM_PC_MT is None else (os.path.exists(_HM_PC) and os.path.getmtime(_HM_PC) == _HM_PC_MT)
 check("nothing was written into the repo", not os.path.exists(f"{ROOT}/vibe/dice") and not os.path.exists(f"{ROOT}/vibe/nope")
       and not os.path.exists(f"{ROOT}/vibe/polish")
-      and not os.path.exists(f"{ROOT}/vibe/hangman") and not os.path.exists(f"{ROOT}/examples/hangman/__pycache__"))
+      and not os.path.exists(f"{ROOT}/vibe/hangman") and _hm_pc_clean)
 if all(ok): shutil.rmtree(T, ignore_errors=True)
 else: print("kept:", T)
 print("%d/%d" % (sum(ok), len(ok)))

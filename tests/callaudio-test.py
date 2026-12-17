@@ -138,8 +138,13 @@ if have_sbc:
         subprocess.run(["cc", "-O2", "-w", "-DSBC_HIGH_PRECISION", f"-I{SBC}", "-c", f"{SBC}/sbc/{f}.c", "-o", f"{tmp}/{f}.o"], check=True)
 r = subprocess.run(cmd + ["-lm"], capture_output=True, text=True)
 check("the coders build with no warnings", r.returncode == 0 and not r.stderr.strip(), r.stderr[:400])
-cap1 = f"{ROOT}/recon/bt-mic/sco-nb-2026-11-28-1737.raw"
-cap2 = f"{ROOT}/recon/bt-mic/sco-2026-11-30-090509.raw"
+def find_cap(name):
+    for base in (ROOT, os.path.dirname(ROOT)):
+        p = f"{base}/recon/bt-mic/{name}"
+        if os.path.isfile(p): return p
+    return f"{ROOT}/recon/bt-mic/{name}"
+cap1 = find_cap("sco-nb-2026-11-28-1737.raw")
+cap2 = find_cap("sco-2026-11-30-090509.raw")
 out = subprocess.run([f"{tmp}/t", cap1, cap2], capture_output=True, text=True).stdout
 v = {l.split()[0]: [float(x) for x in l.split()[1:]] for l in out.splitlines() if l.strip()}
 

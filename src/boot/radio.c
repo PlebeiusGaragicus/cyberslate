@@ -112,16 +112,21 @@ static int running(const char *comm) {   /* a process called COMM (its /proc/PID
 	if (d) closedir(d);
 	return found;
 }
+static const char *run_dir(void) { return env_or("CYBERSLATE_RUN_DIR", "/tmp/cyberslate"); }
 static void who_was_up(char *o, size_t n) {   /* what of ours could have asked (the guard can't see who did) */
-	char b[64] = "";
+	char b[64] = "", p[256];
 	int k = 0;
 	o[0] = 0;
 	if (read_file("/var/run/kssh.pid", b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0) k += snprintf(o + k, n - k, "sshd runs; ");
-	if (exists("/tmp/cyberslate/sleep-syncing")) k += snprintf(o + k, n - k, "a sleep sync runs; ");
-	if (read_file("/tmp/cyberslate/app.pid", b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0 &&
-	    read_file("/tmp/cyberslate/front", b, sizeof(b)) > 0) {
-		b[strcspn(b, " \n")] = 0;
-		k += snprintf(o + k, n - k, "%s in front; ", b);
+	snprintf(p, sizeof(p), "%s/sleep-syncing", run_dir());
+	if (exists(p)) k += snprintf(o + k, n - k, "a sleep sync runs; ");
+	snprintf(p, sizeof(p), "%s/app.pid", run_dir());
+	if (read_file(p, b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0) {
+		snprintf(p, sizeof(p), "%s/front", run_dir());
+		if (read_file(p, b, sizeof(b)) > 0) {
+			b[strcspn(b, " \n")] = 0;
+			k += snprintf(o + k, n - k, "%s in front; ", b);
+		}
 	} else k += snprintf(o + k, n - k, "our app not up (Amazon's side); ");
 	int ok = powerd_active() ? (powerd_state(b, sizeof(b)) == 0) : (lipc_get_str("com.lab126.powerd", "state", b, sizeof(b)) == 0);
 	snprintf(o + k, n - k, "powerd %s", ok ? b : "?");
@@ -153,9 +158,11 @@ static void look(const char *why) {
 	}
 	/* auto-disable Bluetooth after bt_idle_min with nothing connected */
 	int im = idle_min();
-	char f[32] = "";
-	if (read_file("/tmp/cyberslate/front", f, sizeof(f)) > 0) f[strcspn(f, " \n")] = 0;
-	int quiet = b == 1 && im > 0 && !exists("/tmp/cyberslate/asleep") && strcmp(f, "bluetooth") && !running("cyberslate-bitchat");
+	char f[32] = "", fp[256], ap[256];
+	snprintf(fp, sizeof(fp), "%s/front", run_dir());
+	snprintf(ap, sizeof(ap), "%s/asleep", run_dir());
+	if (read_file(fp, f, sizeof(f)) > 0) f[strcspn(f, " \n")] = 0;
+	int quiet = b == 1 && im > 0 && !exists(ap) && strcmp(f, "bluetooth") && !running("cyberslate-bitchat");
 	static int calls_said;   /* (said once a stretch: the minute's look comes back here for as long as it lasts) */
 	int calls = quiet && headset_calls_now();
 	if (calls && !calls_said) logm("radio: Bluetooth on, nothing connected by btfd's count, a headset is here for calls: left on");

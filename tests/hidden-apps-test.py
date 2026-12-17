@@ -12,10 +12,11 @@ host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cybersla
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 
-def run(app, steps):
+def run(app, steps, setup=None):
     tmp = tempfile.mkdtemp(); home = f"{tmp}/home"
     shutil.copytree(f"{root}/tools/shots-seed", home)
     os.makedirs(f"{home}/logs", exist_ok=True)
+    if setup: setup(home)
     fifo, log = f"{tmp}/in", f"{home}/logs/cyberslate.txt"
     os.mkfifo(fifo)
     env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_SECRETS=f"{tmp}/sec",
@@ -29,10 +30,14 @@ def run(app, steps):
     def conf():
         try: return open(f"{home}/config/hidden.conf").read()
         except OSError: return ""
-    time.sleep(2)
-    steps(tap, conf, home, lambda s: s in open(log).read())
-    p.terminate(); p.wait()
-    shutil.rmtree(tmp)
+    try:
+        time.sleep(2)
+        steps(tap, conf, home, lambda s: s in open(log).read())
+    finally:
+        try: out.close()
+        except OSError: pass
+        p.terminate(); p.wait()
+        shutil.rmtree(tmp, ignore_errors=True)
 
 ROW_Y = lambda r: 88 + 4 + r * 78 + 39      # app_hidden.c: LIST_Y + row * ROW + half a row
 def hidden(tap, conf, home, logged):
@@ -41,9 +46,16 @@ def hidden(tap, conf, home, logged):
     tap(379, ROW_Y(1))
     check("Calendar shown again", "calendar=0" in conf() and logged("hidden apps: calendar shown"))
     tap(650, 980)                           # the pager's next
-    tap(379, ROW_Y(3))                      # Cashu (page 2: Photos, Debate, Talk, then Cashu; the Vibe code app and the vibe-coded apps after it)
+    tap(379, ROW_Y(5))                      # Cashu (page 2: Academy, Logic, Math, Images, Messages, then Cashu)
     check("Cashu (hidden by default) shown", "cashu=0" in conf() and logged("hidden apps: cashu shown"))
 run("hidden", hidden)
+
+def seed_tickets(home):
+    d = f"{home}/vibecode"
+    os.makedirs(d, exist_ok=True)
+    open(f"{d}/T-20261111-210500.txt", "w").write("number: 1\nstatus: done\n\nAlready done ticket.\n")
+    open(f"{d}/T-20261112-083000.txt", "w").write("number: 2\nstatus: open\n\nOlder open ticket.\n")
+    open(f"{d}/T-20261112-090500.txt", "w").write("number: 3\nstatus: open\n\nNewest open ticket.\n")
 
 def vibe(tap, conf, home, logged):
     d = f"{home}/vibecode"
@@ -57,5 +69,5 @@ def vibe(tap, conf, home, logged):
     tap(379, 88 + 60 + 52)                  # its first row: #3, the newest
     tap(534, 44); tap(379, 336)             # …, Mark as ignored
     check("… Mark as ignored: status ignored", "status: ignored" in open(f"{d}/T-20261112-090500.txt").read())
-run("vibecode", vibe)
+run("vibecode", vibe, setup=seed_tickets)
 print("all as expected" if all(ok) else "NOT as expected")

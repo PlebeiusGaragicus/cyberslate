@@ -61,18 +61,20 @@ done(s)
 
 # 2. a book's questions
 s = slate()
-book = open(f"{ROOT}/tools/shots-seed/chats/2026-11-05-221133.book").read().replace("@HOME@", s.home)
-s.tap(379, 210, 1.2)
-open(f"{s.home}/chats/current.book", "w").write(book)   # (a book in it: the picker opened and closed reads it)
-s.tap(379, 873, 1.5); s.tap(40, 44, 1.5)
-shot(s, "modes-2-book")
-s.tap(163, 755, 1.2)                     # Summarize chapter, first of its questions
-check("Summarize chapter: nothing sent, its chip in the box", not sent() and s.logged('the question "Summarize chapter" chosen'))
-shot(s, "modes-3-chip")
-s.tap(622, 946, 3.0)                     # Send (beside the box)
-r = sent()
-check("Send: its question", r and last_user(r[-1]).startswith("Summarize the chapter I'm reading."))
-check("…the instructions say how far through the book they are", r and "of the way through the book" in system(r[-1]))
-done(s)
+try:
+    book = open(f"{ROOT}/tools/shots-seed/chats/2026-11-05-221133.book").read().replace("@HOME@", s.home)
+    s.tap(652, 330, 1.2)                     # Options › (Row 2 Right)
+    open(f"{s.home}/chats/current.book", "w").write(book)   # (a book in it: the picker opened and closed reads it)
+    s.tap(379, 873, 1.5); s.tap(40, 44, 1.5)
+    shot(s, "modes-2-book")
+    s.tap(163, 755, 1.2)                     # Summarize chapter, first of its questions
+    check("Summarize chapter: nothing sent, its chip in the box", not sent() and s.logged('the question "Summarize chapter" chosen'))
+    shot(s, "modes-3-chip")
+    s.tap(622, 946, 3.0)                     # Send (beside the box)
+    r = sent()
+    check("Send: its question", r and last_user(r[-1]).startswith("Summarize the chapter I'm reading."))
+    check("…the instructions say how far through the book they are", r and "of the way through the book" in system(r[-1]))
+finally:
+    done(s)
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)
