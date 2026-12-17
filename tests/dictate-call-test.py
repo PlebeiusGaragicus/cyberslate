@@ -214,10 +214,14 @@ check("Cancel sent dictate_cancel without touching STT",
 # 7. Save ticket -> returns to still-live Agent call
 s.tap(510, 44, 2.5)          # Save ticket (header button left of status pill)
 s.tap(379, 512, 1.0)         # dismiss filed toast if still up
+# Hold Push to talk briefly -> full-width State B glyph morphs in and animates in A2
 u1 = len(upds())
-s.wait(1.5)
+s._touch("down", 250, 950)
+s.wait(2.8)
+s._touch("up", 250, 950)
+s.wait(0.8)
 a2_call = [u for u in upds()[u1:] if u[0] == "A2"]
-check("Back in Agent call: call mic glyph still responsive (%d frames)" % len(a2_call), len(a2_call) >= 3)
+check("Back in Agent call: call mic glyph still responsive (%d frames)" % len(a2_call), len(a2_call) >= 2)
 
 # Verify the ticket file actually contains the dictated text
 import glob

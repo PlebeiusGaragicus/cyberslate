@@ -114,6 +114,8 @@ typedef struct {
 	int ed_texted;            /* …it held words when last drawn: empty/text d.when ops shown (a change: drawn again); -1 none */
 	int moves;                /* the frame's screen wants the finger's down, moves and up (a drag) */
 	int fingers;              /* …each finger's down, moves and up, apart (slate's Screen.fingers: two at once) */
+	int capturing;            /* active voice capture (PTT held or Continuous): power button sends stop_capture */
+	char screen_name[48];     /* the app's current top screen's name (from {"f":"end","screen":…}) */
 	char ed_id[64];
 	char goto_first[200];     /* (shots: the screens further in, sent with the hello) */
 	int over;                 /* pushed over another app (a quick note): its close pops just it, back to what was there */
@@ -182,6 +184,8 @@ int pa_mic_is(const PyApp *a);
 int pa_ply_holds(const PyApp *a);
 void pa_media_leave(PyApp *a);
 void pa_snd_record_stop(PyApp *a);
+void pa_snd_record_pause(PyApp *a);
+void pa_snd_record_resume(PyApp *a);
 void pa_snd_play_stop(PyApp *a);
 void pa_snd_speak_stop(PyApp *a);
 void pa_voice_pick(PyApp *a);

@@ -35,6 +35,8 @@
 #include <fcntl.h>
 #include <math.h>
 #include <poll.h>
+#include <pthread.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <signal.h>
 #include <stdio.h>
@@ -48,6 +50,7 @@
 #include "sco_session.h"
 #include "memo_clean.h"
 #include "mic_wave.h"
+#include "stt_ws.h"
 
 #define SKIP_S 0.6
 #define MAX_GAIN 63.1	/* +36 dB */
@@ -212,32 +215,36 @@ static int live_init(Live *L, int fd, int fd2)
 	return 0;
 }
 
-static int out_to(int fd, long long *n, const int16_t *s, size_t m)	/* up to about -1 dBFS, written */
+static int out_to(int fd, long long *n, const int16_t *s, size_t m, int16_t *scaled_out)	/* up to about -1 dBFS, written */
 {
 	int16_t o[SCO_RX_MAX * 16 + 1024];
 
 	for (size_t i = 0; i < m; i++)
 		o[i] = (int16_t)lrint(fmax(-32767, fmin(32767, s[i] * LV_POST)));
+	if (scaled_out && m)
+		memcpy(scaled_out, o, m * sizeof(int16_t));
 	if (m && write(fd, o, m * 2) != (ssize_t)(m * 2))
 		return -1;
 	*n += (long long)m;
 	return 0;
 }
 
-static int live_out(Live *L, const int16_t *s, size_t m)	/* to the memo (or, with a copy, to the copy) */
+static int live_out(Live *L, const int16_t *s, size_t m, int16_t *scaled_out)	/* to the memo (or, with a copy, to the copy) */
 {
-	if (out_to(L->fd2 >= 0 ? L->fd2 : L->fd, L->fd2 >= 0 ? &L->n2 : &L->n, s, m) < 0)
+	if (out_to(L->fd2 >= 0 ? L->fd2 : L->fd, L->fd2 >= 0 ? &L->n2 : &L->n, s, m, scaled_out) < 0)
 		return -1;
 	if (sco_now() - L->synced >= LV_SYNC_S)
 		live_head(L, 0);
 	return 0;
 }
 
-static int live_feed(Live *L, const int16_t *pcm, size_t m)
+static int live_feed_ex(Live *L, const int16_t *pcm, size_t m, int16_t *lvl_out, size_t *lvl_n)
 {
 	int16_t w[SCO_RX_MAX * 16], c[SCO_RX_MAX * 16 + 480];
 	size_t k = 0;
 
+	if (lvl_n)
+		*lvl_n = 0;
 	for (size_t i = 0; i < m; i++) {
 		L->y1 = L->a * (L->y1 + pcm[i] - L->x1);
 		L->x1 = pcm[i];
@@ -259,11 +266,22 @@ static int live_feed(Live *L, const int16_t *pcm, size_t m)
 			v = copysign(LV_KNEE + LV_HEAD * tanh((av - LV_KNEE) / LV_HEAD), v);
 		w[k++] = (int16_t)lrint(v);
 	}
+	if (lvl_n)
+		*lvl_n = k;
 	if (!L->mc)
-		return live_out(L, w, k);
-	if (L->fd2 >= 0 && out_to(L->fd, &L->n, w, k) < 0)   /* (with a copy: the memo as heard, the copy cleaned) */
+		return live_out(L, w, k, lvl_out);
+	if (L->fd2 >= 0 && out_to(L->fd, &L->n, w, k, lvl_out) < 0)   /* (with a copy: the memo as heard, the copy cleaned) */
 		return -1;
-	return live_out(L, c, memo_clean(L->mc, w, k, c));
+	if (L->fd2 < 0 && lvl_out && k) {
+		for (size_t i = 0; i < k; i++)
+			lvl_out[i] = (int16_t)lrint(fmax(-32767, fmin(32767, w[i] * LV_POST)));
+	}
+	return live_out(L, c, memo_clean(L->mc, w, k, c), NULL);
+}
+
+static int live_feed(Live *L, const int16_t *pcm, size_t m)
+{
+	return live_feed_ex(L, pcm, m, NULL, NULL);
 }
 
 static long long live_end(Live *L)	/* what RNNoise still holds (no further than what came in), the header, closed */
@@ -274,7 +292,7 @@ static long long live_end(Live *L)	/* what RNNoise still holds (no further than 
 		size_t m = memo_clean_flush(L->mc, c);
 
 		if (want > 0)
-			live_out(L, c, (size_t)(want < (long long)m ? want : (long long)m));
+			live_out(L, c, (size_t)(want < (long long)m ? want : (long long)m), NULL);
 		memo_clean_free(L->mc);
 		L->mc = NULL;
 	}
@@ -285,25 +303,373 @@ static long long live_end(Live *L)	/* what RNNoise still holds (no further than 
 	return L->n;
 }
 
+/* ---- thread-safe stdout writer & live streaming STT worker (MIC_STREAM=1) ------------------------------------------ */
+static pthread_mutex_t out_mu = PTHREAD_MUTEX_INITIALIZER;
+static int say_line(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static int say_line(const char *fmt, ...)
+{
+	char b[4096];
+	va_list ap;
+
+	va_start(ap, fmt);
+	int n = vsnprintf(b, sizeof b - 1, fmt, ap);
+	va_end(ap);
+	if (n < 0)
+		return 0;
+	if (n > (int)sizeof b - 2)
+		n = sizeof b - 2;
+	for (int i = 0; i < n; i++)
+		if (b[i] == '\n' || b[i] == '\r')
+			b[i] = ' ';
+	b[n++] = '\n';
+	pthread_mutex_lock(&out_mu);
+	ssize_t w = write(1, b, (size_t)n);
+	pthread_mutex_unlock(&out_mu);
+	return w == n ? 0 : -1;
+}
+
+typedef struct MicCommit {
+	unsigned seq;
+	long long start_ms, end_ms;
+	int16_t *pcm;
+	size_t n;
+	struct MicCommit *next;
+} MicCommit;
+
+typedef struct {
+	int on;
+	pthread_t thr;
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	char ws_url[320], api_key[300];
+	unsigned seq;
+	int16_t *pcm;
+	size_t n, cap;
+	long long utt_start_ms, utt_end_ms;
+	int has_speech;
+	size_t quiet_n;
+	MicCommit *cq_head, *cq_tail;
+	int quit;
+} MicStream;
+
+static volatile sig_atomic_t term;
+
+static void stream_commit_locked(MicStream *ms)
+{
+	if (!ms->n || !ms->has_speech) {
+		ms->n = 0;
+		ms->has_speech = 0;
+		ms->quiet_n = 0;
+		return;
+	}
+	MicCommit *mc = calloc(1, sizeof *mc);
+	if (mc) {
+		mc->seq = ms->seq;
+		mc->start_ms = ms->utt_start_ms;
+		mc->end_ms = ms->utt_end_ms;
+		mc->pcm = ms->pcm;
+		mc->n = ms->n;
+		ms->pcm = NULL;
+		ms->n = ms->cap = 0;
+		if (ms->cq_tail)
+			ms->cq_tail->next = mc;
+		else
+			ms->cq_head = mc;
+		ms->cq_tail = mc;
+	} else {
+		ms->n = 0;
+	}
+	ms->seq++;
+	ms->has_speech = 0;
+	ms->quiet_n = 0;
+	pthread_cond_broadcast(&ms->cv);
+}
+
+static void stream_feed(MicStream *ms, const int16_t *pcm, size_t k, long long end_ms)
+{
+	if (!ms->on || !k)
+		return;
+	double sq = 0;
+	for (size_t i = 0; i < k; i++)
+		sq += (double)pcm[i] * (double)pcm[i];
+	double rms = sqrt(sq / (double)k);
+
+	pthread_mutex_lock(&ms->mu);
+	if (ms->n == 0)
+		ms->utt_start_ms = end_ms > (long long)(k * 1000 / 16000) ? end_ms - (long long)(k * 1000 / 16000) : 0;
+	if (ms->n + k > ms->cap) {
+		size_t nc = ms->cap ? ms->cap * 2 : 32768;
+		while (nc < ms->n + k)
+			nc *= 2;
+		if (nc > 16000 * 35)
+			nc = 16000 * 35;
+		if (ms->n + k <= nc) {
+			int16_t *p = realloc(ms->pcm, nc * sizeof(int16_t));
+			if (p)
+				ms->pcm = p, ms->cap = nc;
+		}
+	}
+	if (ms->pcm && ms->n + k <= ms->cap) {
+		memcpy(ms->pcm + ms->n, pcm, k * sizeof(int16_t));
+		ms->n += k;
+		ms->utt_end_ms = end_ms;
+	}
+	if (rms > 420.0) {
+		ms->has_speech = 1;
+		ms->quiet_n = 0;
+	} else if (ms->has_speech) {
+		ms->quiet_n += k;
+	} else if (ms->n > 16000 * 2) {
+		/* Drop leading silence before speech begins so partial latency stays tight. */
+		size_t keep = 16000 / 2;
+		memmove(ms->pcm, ms->pcm + (ms->n - keep), keep * sizeof(int16_t));
+		ms->n = keep;
+		ms->utt_start_ms = end_ms > 500 ? end_ms - 500 : 0;
+	}
+	if ((ms->has_speech && ms->quiet_n >= 16000 * 11 / 10) || ms->n >= 16000 * 24)
+		stream_commit_locked(ms);
+	else if (ms->has_speech)
+		pthread_cond_broadcast(&ms->cv);
+	pthread_mutex_unlock(&ms->mu);
+}
+
+static void stream_flush(MicStream *ms)
+{
+	if (!ms->on)
+		return;
+	pthread_mutex_lock(&ms->mu);
+	stream_commit_locked(ms);
+	pthread_mutex_unlock(&ms->mu);
+}
+
+static void *stream_main(void *arg)
+{
+	MicStream *ms = arg;
+	SttWs ws = {.fd = -1};
+	char last_partial[3800] = "";
+
+	for (;;) {
+		pthread_mutex_lock(&ms->mu);
+		MicCommit *mc = ms->cq_head;
+		if (mc) {
+			ms->cq_head = mc->next;
+			if (!ms->cq_head)
+				ms->cq_tail = NULL;
+		}
+		int quit = ms->quit;
+		unsigned cur_seq = ms->seq;
+		int active = !mc && ms->has_speech && ms->n > 0;
+		int16_t snap[4800];
+		size_t snap_n = 0;
+		if (active) {
+			if (ws.seq != cur_seq)
+				ws.sent = 0, last_partial[0] = 0;
+			if (ms->n > ws.sent && ms->pcm) {
+				snap_n = ms->n - ws.sent;
+				if (snap_n > 4800)
+					snap_n = 4800;
+				memcpy(snap, ms->pcm + ws.sent, snap_n * sizeof(int16_t));
+			}
+		}
+		if (!mc && !active && !quit) {
+			struct timespec ts;
+			clock_gettime(CLOCK_REALTIME, &ts);
+			ts.tv_nsec += 200000000;
+			if (ts.tv_nsec >= 1000000000)
+				ts.tv_sec++, ts.tv_nsec -= 1000000000;
+			pthread_cond_timedwait(&ms->cv, &ms->mu, &ts);
+			pthread_mutex_unlock(&ms->mu);
+			if (ws.curl && sco_now() - ws.ping_at >= 20.0) {
+				if (stt_ws_send(&ws, "{\"type\":\"ping\"}", 15, STT_WS_TEXT, &term) != 0)
+					stt_ws_close(&ws);
+				else
+					ws.ping_at = sco_now();
+			}
+			continue;
+		}
+		pthread_mutex_unlock(&ms->mu);
+
+		if (mc) {
+			char final_txt[3800] = "";
+			if (!ws.curl && !term)
+				stt_ws_open(&ws, ms->ws_url, ms->api_key, "cyberslate-mic");
+			if (ws.curl) {
+				int ok = 1;
+				if (ws.seq != mc->seq) {
+					char st[96];
+					snprintf(st, sizeof st, "{\"type\":\"start\",\"rate\":16000,\"seq\":%u}", mc->seq);
+					ok = stt_ws_send(&ws, st, strlen(st), STT_WS_TEXT, &term) == 0;
+					ws.seq = mc->seq;
+					ws.sent = 0;
+					last_partial[0] = 0;
+				}
+				while (ok && ws.sent < mc->n && !term) {
+					size_t take = mc->n - ws.sent;
+					if (take > 3200)
+						take = 3200;
+					if (stt_ws_send(&ws, mc->pcm + ws.sent, take * sizeof(int16_t), STT_WS_BINARY, &term) != 0)
+						ok = 0;
+					else
+						ws.sent += take;
+				}
+				if (ok) {
+					char cm[96];
+					snprintf(cm, sizeof cm, "{\"type\":\"commit\",\"seq\":%u}", mc->seq);
+					ok = stt_ws_send(&ws, cm, strlen(cm), STT_WS_TEXT, &term) == 0;
+				}
+				if (ok) {
+					double dl = sco_now() + 3.0;
+					int got_final = 0;
+					while (sco_now() < dl && !term) {
+						char msg[8192], typ[24], txt[3800];
+						unsigned mseq = 0;
+						int rr = stt_ws_recv(&ws, 150, msg, sizeof msg, &term);
+						if (rr < 0) {
+							ok = 0;
+							break;
+						}
+						if (rr == 0)
+							continue;
+						stt_ws_parse(msg, typ, sizeof typ, txt, sizeof txt, &mseq);
+						if (!strcmp(typ, "final") && (mseq == 0 || mseq == mc->seq)) {
+							snprintf(final_txt, sizeof final_txt, "%s", txt);
+							got_final = 1;
+							break;
+						}
+						if (!strcmp(typ, "partial") && (mseq == 0 || mseq == mc->seq) && txt[0])
+							snprintf(last_partial, sizeof last_partial, "%s", txt);
+						if (!strcmp(typ, "error")) {
+							ok = 0;
+							break;
+						}
+					}
+					if (!got_final && last_partial[0])
+						snprintf(final_txt, sizeof final_txt, "%s", last_partial);
+				}
+				if (!ok)
+					stt_ws_close(&ws);
+				else
+					ws.seq = 0, ws.sent = 0;
+			}
+			if (final_txt[0])
+				say_line("final %lld %lld %s", mc->start_ms, mc->end_ms, final_txt);
+			last_partial[0] = 0;
+			free(mc->pcm);
+			free(mc);
+			continue;
+		}
+		if (quit)
+			break;
+		if (active) {
+			if (!ws.curl && stt_ws_open(&ws, ms->ws_url, ms->api_key, "cyberslate-mic") != 0) {
+				usleep(120000);
+				continue;
+			}
+			if (ws.seq != cur_seq) {
+				char st[96];
+				snprintf(st, sizeof st, "{\"type\":\"start\",\"rate\":16000,\"seq\":%u}", cur_seq);
+				if (stt_ws_send(&ws, st, strlen(st), STT_WS_TEXT, &term) != 0) {
+					stt_ws_close(&ws);
+					continue;
+				}
+				ws.seq = cur_seq;
+				ws.sent = 0;
+				last_partial[0] = 0;
+				continue;
+			}
+			if (snap_n >= 1600) {
+				if (stt_ws_send(&ws, snap, snap_n * sizeof(int16_t), STT_WS_BINARY, &term) != 0) {
+					stt_ws_close(&ws);
+					continue;
+				}
+				ws.sent += snap_n;
+			}
+			for (int k = 0; k < 4; k++) {
+				char msg[8192], typ[24], txt[3800];
+				unsigned mseq = 0;
+				int rr = stt_ws_recv(&ws, k == 0 ? 40 : 0, msg, sizeof msg, &term);
+				if (rr < 0) {
+					stt_ws_close(&ws);
+					break;
+				}
+				if (rr == 0)
+					break;
+				stt_ws_parse(msg, typ, sizeof typ, txt, sizeof txt, &mseq);
+				if (!strcmp(typ, "partial") && (mseq == 0 || mseq == cur_seq) && txt[0]) {
+					snprintf(last_partial, sizeof last_partial, "%s", txt);
+					say_line("partial %s", txt);
+				}
+			}
+		}
+	}
+	if (ws.curl) {
+		stt_ws_send(&ws, "{\"type\":\"close\"}", 16, STT_WS_TEXT, &term);
+		stt_ws_close(&ws);
+	}
+	return NULL;
+}
+
+static void stream_start(MicStream *ms)
+{
+	memset(ms, 0, sizeof *ms);
+	if (!getenv("MIC_STREAM"))
+		return;
+	if (stt_ws_config(ms->ws_url, sizeof ms->ws_url, ms->api_key, sizeof ms->api_key) != 0)
+		return;
+	pthread_mutex_init(&ms->mu, NULL);
+	pthread_cond_init(&ms->cv, NULL);
+	ms->seq = 1;
+	ms->on = 1;
+	if (pthread_create(&ms->thr, NULL, stream_main, ms) != 0) {
+		ms->on = 0;
+		pthread_mutex_destroy(&ms->mu);
+		pthread_cond_destroy(&ms->cv);
+	}
+}
+
+static void stream_stop(MicStream *ms)
+{
+	if (!ms->on)
+		return;
+	pthread_mutex_lock(&ms->mu);
+	stream_commit_locked(ms);
+	ms->quit = 1;
+	pthread_cond_broadcast(&ms->cv);
+	pthread_mutex_unlock(&ms->mu);
+	pthread_join(ms->thr, NULL);
+	free(ms->pcm);
+	while (ms->cq_head) {
+		MicCommit *mc = ms->cq_head;
+		ms->cq_head = mc->next;
+		free(mc->pcm);
+		free(mc);
+	}
+	pthread_mutex_destroy(&ms->mu);
+	pthread_cond_destroy(&ms->cv);
+	ms->on = 0;
+}
+
 /* ---- record: the app's ------------------------------------------------------------------------------------------ */
 /* OUT is a path, or @N: a file the caller opened (rossini: in the app's folder, walked with no symlink followed) and
  * left open as fd N. SIGTERM (the app gone, a deploy) or the headset going quiet end it as Stop does: what was
  * recorded is kept. Killed outright, the file has all but its last 2 s, and cyberslate-hfp.so closes the call audio
  * within 6 s (its sco_watch) */
-static volatile sig_atomic_t term;
 static void on_term(int sig) { (void)sig; term = 1; sco_abort = 1; }
 
 static int record(const char *out, double max_s, const char *copy)
 {
-	char addr[18], line[64];
+	char addr[18], inbuf[256];
+	size_t inlen = 0;
 	const char *why = NULL;
 	int fd, t = out[0] == '@' ? atoi(out + 1) : open(out, O_RDWR | O_CREAT | O_TRUNC, 0644), stop = 0, peak = 0;
 	int t2 = !copy ? -1 : copy[0] == '@' ? atoi(copy + 1) : open(copy, O_RDWR | O_CREAT | O_TRUNC, 0644);
 	ScoRx rx;
 	Live L;
+	MicStream ms;
 	double t0, last_level = 0, last_time = 0, last_wave = 0;
 	MicWave wave;
 	int waves = getenv("MIC_WAVE") != NULL;
+	int paused = getenv("MIC_PAUSED") != NULL && strcmp(getenv("MIC_PAUSED"), "0") != 0;
 	unsigned long packets = 0, valid = 0;
 	long long n;
 
@@ -314,7 +680,7 @@ static int record(const char *out, double max_s, const char *copy)
 		signal(SIGPIPE, SIG_IGN);	/* (the app's end of the pipe closes just before its SIGTERM) */
 	}
 	if (t < 0 || (copy && t2 < 0) || live_init(&L, t, t2) < 0) {
-		dprintf(1, "err the memo couldn't be written (%s)\n", strerror(errno));
+		say_line("err the memo couldn't be written (%s)", strerror(errno));
 		return 1;
 	}
 	fd = sco_open(addr, NULL);
@@ -333,7 +699,10 @@ static int record(const char *out, double max_s, const char *copy)
 	}
 	sco_rx_init(&rx);
 	mic_wave_init(&wave);
-	dprintf(1, "rec\n");
+	stream_start(&ms);
+	say_line("rec");
+	if (paused)
+		say_line("paused");
 	t0 = sco_now();
 	while (!stop && !term && (max_s <= 0 || sco_now() - t0 < max_s)) {
 		struct pollfd p[2] = {{fd, POLLIN, 0}, {0, POLLIN, 0}};
@@ -343,17 +712,51 @@ static int record(const char *out, double max_s, const char *copy)
 				why = "the headset stopped sending";
 			break;
 		}
-		if (p[1].revents) {	/* `stop`, or the app gone (EOF) */
-			ssize_t r = read(0, line, sizeof line - 1);
+		if (p[1].revents) {	/* stdin commands: `pause`, `resume`, `stop`, or EOF */
+			ssize_t r = read(0, inbuf + inlen, sizeof inbuf - 1 - inlen);
 
-			if (r <= 0 || (line[r] = 0, strstr(line, "stop")))
+			if (r <= 0) {
 				stop = 1;
+			} else {
+				inlen += (size_t)r;
+				inbuf[inlen] = 0;
+				char *nl;
+				while ((nl = strchr(inbuf, '\n')) != NULL) {
+					*nl = 0;
+					if (nl > inbuf && nl[-1] == '\r')
+						nl[-1] = 0;
+					if (!strcmp(inbuf, "stop")) {
+						stop = 1;
+					} else if (!strcmp(inbuf, "pause")) {
+						if (!paused) {
+							paused = 1;
+							peak = 0;
+							live_head(&L, 0);
+							stream_flush(&ms);
+							say_line("paused");
+						}
+					} else if (!strcmp(inbuf, "resume")) {
+						if (paused) {
+							paused = 0;
+							peak = 0;
+							mic_wave_init(&wave);
+							say_line("resumed");
+						}
+					}
+					size_t rem = inlen - (size_t)(nl + 1 - inbuf);
+					memmove(inbuf, nl + 1, rem);
+					inlen = rem;
+					inbuf[inlen] = 0;
+				}
+				if (inlen >= sizeof inbuf - 2)
+					inlen = 0;
+			}
 		}
 		if (p[0].revents & POLLIN) {
 			uint8_t b[32 * 16];
-			int16_t pcm[SCO_RX_MAX * 16];
+			int16_t pcm[SCO_RX_MAX * 16], lvl[SCO_RX_MAX * 16];
 			ssize_t r = read(fd, b, sizeof b);
-			size_t m = 0;
+			size_t m = 0, lk = 0;
 
 			if (r <= 0) {
 				if (!term)
@@ -365,49 +768,61 @@ static int record(const char *out, double max_s, const char *copy)
 				valid += b[i + 30] != 0;
 				m += sco_rx(&rx, b + i, pcm + m);
 			}
+			if (paused) {
+				/* Keep SCO warm while draining packets; advance past initial beep skip once. */
+				if (L.in < L.skip)
+					L.in += (long long)m;
+				continue;
+			}
 			for (size_t i = 0; i < m; i++)
 				if (abs(pcm[i]) > peak)
 					peak = abs(pcm[i]);
 			if (waves)
 				mic_wave_feed(&wave, pcm, m);
-			if (live_feed(&L, pcm, m) < 0) {
+			if (live_feed_ex(&L, pcm, m, ms.on ? lvl : NULL, &lk) < 0) {
 				why = "the memo couldn't be written";
 				break;
 			}
+			if (ms.on && lk > 0)
+				stream_feed(&ms, lvl, lk, (long long)(L.n * 1000 / 16000));
 		}
-		if (sco_now() - last_level >= 0.25) {	/* 0–100: -60 … 0 dB of what +36 dB would make of it */
+		if (!paused && sco_now() - last_level >= 0.25) {	/* 0–100: -60 … 0 dB of what +36 dB would make of it */
 			double db = 20 * log10((peak * MAX_GAIN + 1) / 32768.0);
 
-			dprintf(1, "level %.0f\n", fmax(0, fmin(100, (db + 60) / 60 * 100)));
+			say_line("level %.0f", fmax(0, fmin(100, (db + 60) / 60 * 100)));
 			last_level = sco_now(), peak = 0;
 		}
-		if (waves && sco_now() - last_wave >= WAVE_S) {
+		if (!paused && waves && sco_now() - last_wave >= WAVE_S) {
 			char wl[160];
 			int wn = mic_wave_line(&wave, wl, sizeof wl - 1);
 
 			wl[wn++] = '\n';
-			if (write(1, wl, (size_t)wn) != wn)
+			pthread_mutex_lock(&out_mu);
+			ssize_t wr = write(1, wl, (size_t)wn);
+			pthread_mutex_unlock(&out_mu);
+			if (wr != wn)
 				stop = 1;	/* (the app's end is closed) */
 			last_wave = sco_now();
 		}
-		if (sco_now() - last_time >= 1) {
-			dprintf(1, "time %.0f\n", (double)L.n / 16000);
+		if (!paused && sco_now() - last_time >= 1) {
+			say_line("time %.0f", (double)L.n / 16000);
 			last_time = sco_now();
 		}
 	}
+	stream_stop(&ms);
 	n = live_end(&L);
 	/* Emit `done` as soon as the WAV is closed so the UI doesn't wait 2–4 s on the end beeps and SCO teardown; the
 	 * next call audio user waits for teardown to finish via sco_session.c's lock. */
-	if (valid && n > 0)
-		dprintf(1, "done %.1f\n", (double)n / 16000);
+	if (valid && !why)
+		say_line("done %.1f", (double)n / 16000);
 	if (term)
 		sco_close_quiet(fd, addr);
 	else
 		sco_close(fd, addr);
 	dprintf(2, "cyberslate-mic: %lu packets, %lu valid, %s, %.1f s%s%s%s\n", packets, valid, rx.wide ? "mSBC" : "CVSD",
 		(double)n / 16000, term ? " (SIGTERM)" : "", why ? ": " : "", why ? why : "");
-	if (!valid || n <= 0) {	/* (nothing to keep: the caller removes an @N file) */
-		dprintf(1, "err %s\n", why ? why : "nothing came from the headset");
+	if (!valid || why) {	/* (nothing to keep: the caller removes an @N file) */
+		say_line("err %s", why ? why : "nothing came from the headset");
 		if (out[0] != '@')
 			unlink(out);
 		if (copy && copy[0] != '@')

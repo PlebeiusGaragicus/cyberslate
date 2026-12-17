@@ -266,12 +266,12 @@ if [ ! -f "$L/sbc/libsbc.a" ]; then
 fi
 MICSRC="$A/sco_session.c $A/cvsd.c $A/msbc.c $A/memo_clean.c"   # (the call audio, its coders, the cleaning: both helpers')
 MICLIB="$L/rnnoise/librnnoise.a $L/sbc/libsbc.a"
-fresh "$ROOT/bin/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" "$A/mic_wave.h" $MICSRC $MICLIB ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -o "$ROOT/bin/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" $MICSRC \
-	$MICLIB -lm
+fresh "$ROOT/bin/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/stt_ws.c" "$A/stt_ws.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" "$A/stt_ws.c" "$R/toolkit/json.c" $MICSRC \
+	$MICLIB -lpthread -lm -ldl
 # Turn-based voice call helper (Claude or ABVStudio LLM over headset SCO)
-fresh "$ROOT/bin/cyberslate-call" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/cyberslate-call" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/sco_dict.c" "$R/toolkit/json.c" $MICSRC \
+fresh "$ROOT/bin/cyberslate-call" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/stt_ws.c" "$A/stt_ws.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/cyberslate-call" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/stt_ws.c" "$R/toolkit/json.c" $MICSRC \
 	$MICLIB "$L/sonic.o" -lpthread -lm -ldl
 # Talk's call: the headset's audio both ways over a WebSocket to ABVStudio's full-duplex models (the
 # Kindle's libcurl, dlopen)

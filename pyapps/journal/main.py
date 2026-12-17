@@ -256,6 +256,27 @@ def brief_on():   # (app.json's switch "brief": each memo's words to the Studio'
     return app.setting("brief", True)
 
 
+def voice_continuous_get():
+    """Remembered Continuous/PTT preference for manual voice-entry opens (default False = Push to talk)."""
+    p = os.path.join(journal_dir(), "voice-dock.conf")
+    try:
+        for ln in open(p, encoding="utf-8"):
+            k, eq, v = ln.strip().partition("=")
+            if eq and k == "continuous":
+                return v == "1"
+    except OSError:
+        pass
+    return False
+
+
+def voice_continuous_set(on):
+    os.makedirs(journal_dir(), exist_ok=True)
+    p = os.path.join(journal_dir(), "voice-dock.conf")
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        f.write("continuous=%d\n" % (1 if on else 0))
+    os.replace(p + ".tmp", p)
+
+
 BRIEF_BACKOFF_S = 600      # after a brief failed, none for this long unless asked
 BRIEF_AUTO_S = 3 * 86400   # a memo older than this gets its brief only when asked (Make a brief): not the whole backlog at once
 
@@ -682,7 +703,7 @@ class EntryScreen(Screen):
         if e.type != "tap": return
         if e.hot == HOT_BACK: self.close(); return
         if e.hot == HOT_DATE: a.datepick(self.date); return
-        if e.hot == HOT_VOICE and self.can_voice: VoiceScreen.over(a, self); return
+        if e.hot == HOT_VOICE and self.can_voice: a.push(NotebookScreen, self); return
         if e.hot in (HOT_SHARE, HOT_DEL) and self.e:
             self.commit()   # (what was typed is kept first: it is what goes to the Agent, and what Cancel comes back to)
             if not self.e: self.skip = True; a.pop(); return   # (it was emptied: gone already)
@@ -1194,149 +1215,411 @@ class WordsScreen(kit.ListScreen):
         a.redraw(RD_FAST)
 
 
-# ---- a voice memo being recorded: a sheet over what was in front with the voice glyph, Stop and live words -----------
-REC_H = 110.0
+# ---- full-screen Voice Notebook (replaces modal VoiceScreen; uses shared kit.VoiceDock) ------------------------------
 HOT_REC, HOT_CANCEL, HOT_STOP = 1, 2, 3
-# Live transcript words appear in dotted speech bubbles (matching agent chat), newest at the foot above the glyph:
-# each incoming piece appends to the active bubble unless its first word starts at least LONG_PAUSE ms after the
-# previous piece ended, which starts a new bubble.
+# Live transcript words appear in full-width dotted speech bubbles (matching agent chat), newest at the foot above the
+# dock: each committed piece joins the active bubble unless it begins after a pause/resume break or >= LONG_PAUSE ms
+# after the previous piece ended.
 LONG_PAUSE = 3000
-BUB_PT, BUB_PX, BUB_PY, BUB_TAIL, BUB_GAP = 11.0, 18.0, 10.0, 16.0, 14.0
-
-# Voice glyph box dimensions (drawn natively via d.vglyph / rossini's vglyph.c).
-GL_COLS, GL_ROWS, GL_P = 52, 8, 12.0
-GL_W, GL_H = GL_COLS * GL_P, (2 * GL_ROWS + 1) * GL_P
+BUB_PT, BUB_PX, BUB_PY, BUB_TAIL, BUB_GAP = 10.5, 18.0, 12.0, 16.0, 16.0
 
 
-def last_lines(a, text, w, n, pt=11.0):
-    """TEXT's end that fits N lines W wide (the words so far: the newest shown)."""
-    if a.text_lines(SANS, pt, w, text) <= n: return text
-    words = text.split(" ")
-    lo, hi = 0, len(words)
-    while lo < hi:   # (the fewest words cut from the front)
-        m = (lo + hi) // 2
-        if a.text_lines(SANS, pt, w, "… " + " ".join(words[m:])) <= n: hi = m
-        else: lo = m + 1
-    return "… " + " ".join(words[lo:])
+def rec_label(secs):   # "Recording · 1:20"
+    return "Recording · %s" % clock_label(int(secs) // 5 * 5)
 
 
-def rec_label(secs):   # "Recording · 1:20": the time recorded, in tens of seconds
-    return "Recording · %s" % clock_label(int(secs) // 10 * 10)
+class NotebookScreen(Screen):
+    """Full-screen Journal New Entry voice notebook with live streaming transcription and the unified kit.VoiceDock.
 
+    - Header: `‹ Save` pill (left, HOT_BACK), `Journal · #N` (title), Trash icon (right, HOT_DEL -> blurred kit.Confirm).
+    - Body: scrollable full-width `d.bubble()` live streaming bubbles (auto-following newest text).
+    - Bottom dock (`kit.VoiceDock`):
+        Row 1: `[ Continuous: On/Off ]` (left) · `~M:SS` 5 s timer (center) · status (right)
+        Row 2: State A `[ Push to talk ] [ Send to Assistant / Currently offline ]`,
+               State B full-width 52-col framed living `d.vglyph`,
+               State C `[ 41-col framed d.vglyph ] [ Done ]`
+    - Headset press enters in State C (`Continuous: On`); 2nd headset press pauses to State A without closing.
+    - Manual `+` voice entry restores the remembered Continuous/PTT preference (`voice-dock.conf`)."""
+    name, ticks, moves = "journal_voice", True, True
 
-def draw_bubbles(d, a, bubs, out, x, top, w, bottom):
-    """Your words as bubbles BUBS (OUT: a piece still out, "…" after the last), the newest ending at BOTTOM; the oldest
-    that fits only in part shows its end."""
-    if out: bubs = bubs[:-1] + [(bubs[-1] + " …") if bubs else "…"]
-    tw, lh = w * 0.9 - 2 * BUB_PX, a.line_h(SANS, BUB_PT)
-    fit, need = [], 0.0
-    for t in reversed(bubs):
-        n = a.text_lines(SANS, BUB_PT, tw, t)
-        h = n * lh + 2 * BUB_PY + BUB_TAIL + BUB_GAP
-        if need + h > bottom - top:
-            n = int((bottom - top - need - 2 * BUB_PY - BUB_TAIL - BUB_GAP) / lh)
-            if n >= 1: fit.append((last_lines(a, t, tw, n, BUB_PT), n * lh + 2 * BUB_PY + BUB_TAIL + BUB_GAP))
-            break
-        fit.append((t, h)); need += h
-    y = bottom - sum(h for _, h in fit)
-    for t, h in reversed(fit):
-        bw = min(a.text_w(SANS, BUB_PT, t), tw) + 2 * BUB_PX
-        bx = x + w - bw
-        d.bubble(bx, y, bw, h - BUB_GAP - BUB_TAIL, 20)
-        d.text_wrap(SANS, BUB_PT, bx + BUB_PX, y + BUB_PY, bw - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, t)
-        y += h
-
-
-class VoiceScreen(kit.SheetScreen):
-    """The recording (JournalApp.voice_start as it opens; the headset says "Recording..."), a sheet (kit.SheetScreen):
-    the voice's glyph, Stop, status/elapsed time, and the words so far. Only Stop, the headset's button, the power
-    button or saying "stop recording" ends it (stray swipes and taps beside the sheet are ignored); then it is saved
-    and the sheet closes with a toast (JournalApp.voice_on). UNDER: the entry it was started from (Journal's +: what
-    was typed there goes first in its text); None: the headset's button, over whatever was in front."""
-    name, ticks, title = "journal_voice", True, "Voice memo"
-
-    def __init__(self, app, under):
-        kit.SheetScreen.__init__(self, app)
+    def __init__(self, app, under=None, force_continuous=None, preview_state=""):
+        Screen.__init__(self, app)
         self.under = under
-        self.gx = self.gy = 0.0
-        self.say_at = (0.0, 0.0, 0.0, 0.0)   # the line that says what it is doing (refreshed alone as the time goes on)
+        self.force_continuous = force_continuous
+        self.preview_state = preview_state
+        start_cont = force_continuous if force_continuous is not None else voice_continuous_get()
+        self.dock = kit.VoiceDock(
+            app,
+            continuous=bool(start_cont),
+            on_hold_start=self._on_hold_start,
+            on_hold_end=self._on_hold_end,
+            on_continuous_change=self._on_continuous_change,
+            on_action=self.send_to_assistant,
+            on_done=self._on_done_continuous,
+        )
+        self.scroll_off = 0.0
+        self.scroll_max = 0.0
+        self.follow = True
+        self.tx_top = HEADER_H + 10.0
+        self.tx_bot = kit.DOCK_TOP
+        self.closing = False
+        self.preview_bubs = []
+        self.preview_partial = ""
 
     def enter(self):
-        u = self.under
-        if u: self.app.voice_start((self.app.text or "").strip(), u.date, u.time, u.pend_image)
-        else: self.app.voice_start("", *now_stamp())
-
-    def tick(self):
-        """Each second: check for the next live transcript piece and update "Recording · MM:SS" every 10 seconds,
-        refreshing only that status line."""
         a = self.app
-        a.live_step()
-        v = a.rec_voice
-        if not v or v["state"] != "rec" or "t0" not in v: return
-        m = rec_label(time.monotonic() - v["t0"])
-        if m == v["msg"]: return
-        v["msg"] = m
-        if a.visible and a.top() is self:
-            a.redraw(slate.RD_QUIET)
-            a.update(*self.say_at, "GL16")
-
-    def body(self, d, x, y, w, foot):
-        """‹ Stop at the top left while it records; the glyph at the foot; over it what it is doing; above that your
-        words in bubbles, the newest lowest (before it records, or when it couldn't: Record and Cancel)."""
-        a, v = self.app, self.app.rec_voice
-        st = v["state"] if v else "idle"
-        gy = foot - 30 - GL_H
-        self.gx, self.gy = x + (w - GL_W) / 2, gy
-        d.vglyph(self.gx, self.gy, GL_ROWS, GL_COLS)
-        if st in ("opening", "rec"): d.end_pill(HOT_STOP, kit.SHEET_X + 18, kit.SHEET_Y + 12, 60, "Stop")
-        if st in ("idle", "err"):   # Record: an outlined pill with a dot
-            y += 40
-            lw = a.text_w(BOLD, 18, "Record")
-            x0 = x + (w - lw - 64) / 2
-            d.round_frame(x, y, w, REC_H, REC_H / 2, 3, BLACK)
-            d.disc(x0 + 20, y + REC_H / 2, 20, BLACK)
-            d.text_box(BOLD, 18, x0 + 64, y, lw + 10, REC_H, LEFT, BLACK, "Record")
-            d.hot(HOT_REC, x, y, w, REC_H, REC_H / 2)
-            say = (v or {}).get("msg") or "Tap Record, then talk"
-            d.text_wrap(SANS, 10, x, y + REC_H + 18, w, 3, 0, CENTRE, DARK, say)
-            d.small_button(HOT_CANCEL, x + w / 2 - 110, gy - 100, 220, 64, "Cancel")
+        if a.preview or self.preview_state:
+            self._seed_preview(self.preview_state or "continuous")
             return
-        L = a.live
-        say = {"opening": "Opening the headset's microphone…", "saving": "Saving…"}.get(st) or (v or {}).get("msg") or ""
-        if st == "rec" and L and not L["ok"]: say += " · the words come after Stop"
-        self.say_at = (x, gy - 52, w, 40)
-        d.text_box(SANS, 9.5, x, gy - 52, w, 40, CENTRE, DARK, say)
-        top, bottom = y, gy - 64
-        if self.under and self.under.text_now():
-            d.text_wrap(SANS, 10, x, top, w, 1, 0, LEFT, GRAY, "With it: " + self.under.text_now())
-            top += 48
-        draw_bubbles(d, a, *a.live_bubbles(), x, top, w, bottom)
+        u = self.under
+        start_paused = not self.dock.continuous
+        if u:
+            a.voice_start((a.text or "").strip(), u.date, u.time, u.pend_image, paused=start_paused)
+        else:
+            a.voice_start("", *now_stamp(), paused=start_paused)
+        if not start_paused:
+            self.dock.timer_start()
+        self.dock.sync_capturing(enabled=self._dock_enabled())
 
-    def state(self): return self.app.rec_voice["state"] if self.app.rec_voice else "idle"
+    def _seed_preview(self, mode):
+        self.preview_bubs = [
+            "Walking back along the ridge trail. The unified push-to-talk dock should feel identical in Journal, Assistant, and Agent voice.",
+            "When I press the headset button on a walk, open straight into continuous mode with live streaming words, and let a second press pause so I can send it to my Assistant or tap Save.",
+        ]
+        self.dock.timer_set(35.0)
+        if mode == "paused":
+            self.dock.continuous = False
+            self.dock.holding = False
+            self.preview_partial = ""
+        elif mode == "held":
+            self.dock.continuous = False
+            self.dock.holding = True
+            self.preview_partial = "Also make sure the power button stops capture without opening shortcuts"
+        else:
+            self.dock.continuous = True
+            self.dock.holding = False
+            self.preview_partial = "And let the timer update quietly every five seconds"
 
-    def back(self):   # ‹, swipe right, Cancel: close when idle/error; ignored while recording so no stray gesture
-        # stops a recording (only Stop, the headset button, the power button, or saying "stop recording" ends it)
-        a, st = self.app, self.state()
-        if st in ("idle", "err"): a.rec_voice = None; a.pop(); return
+    def _dock_enabled(self):
+        if self.app.preview or self.preview_state:
+            return True
+        vo = self.app.rec_voice
+        return bool(vo and vo["state"] in ("opening", "rec", "paused"))
 
-    def tap(self, hot, e):
-        a, st = self.app, self.state()
-        if hot == HOT_CANCEL: self.back(); return
-        if hot == HOT_STOP and st in ("opening", "rec"): a.voice_stop()
-        elif hot == HOT_REC and st in ("idle", "err"): self.enter()
-        else: return
+    def _on_hold_start(self):
+        a = self.app
+        self.follow = True
+        a.voice_resume()
         a.redraw(RD_FAST)
 
-    def leave(self):   # (Apps, the Kindle asleep: what was said so far is kept, with what was typed under it)
+    def _on_hold_end(self):
+        a = self.app
+        a.voice_pause()
+        a.redraw(RD_FAST)
+
+    def _on_continuous_change(self, on):
+        a = self.app
+        voice_continuous_set(on)
+        if on:
+            self.follow = True
+            a.voice_resume()
+        else:
+            a.voice_pause()
+        a.redraw(RD_FAST)
+
+    def _on_done_continuous(self):
+        a = self.app
+        a.voice_pause()
+        a.redraw(RD_FAST)
+
+    def pause_capture(self):
+        """Transition State B or State C cleanly into State A (Paused) without closing."""
+        if self.dock.stop_capture(enabled=self._dock_enabled()):
+            return True
+        vo = self.app.rec_voice
+        if vo and vo["state"] == "opening" and not vo.get("want_paused"):
+            self.dock.continuous = False
+            self.dock.holding = False
+            self.dock.timer_pause()
+            self.dock.sync_capturing(enabled=self._dock_enabled())
+            self.app.voice_pause()
+            self.app.redraw(RD_FAST)
+            return True
+        return False
+
+    def save_and_close(self):
+        """‹ Save: flush audio & live words, save Entry #N, return to previous screen/app."""
+        a = self.app
+        if self.closing:
+            return
+        self.closing = True
+        self.dock.holding = False
+        self.dock.continuous = False
+        self.dock.timer_pause()
+        self.dock.sync_capturing(False)
+        vo = a.rec_voice
+        if vo and vo["state"] in ("opening", "rec", "paused"):
+            a.voice_stop(after="save")
+            return
+        a.rec_voice = None
+        a.pop()
+
+    def send_to_assistant(self):
+        """State A right button: save Entry #N and branch straight into Personal Assistant (Turn 1)."""
+        a = self.app
+        if self.closing or not can_hear(a):
+            return
+        text = self._current_text()
+        if not text:
+            return
+        self.closing = True
+        self.dock.holding = False
+        self.dock.continuous = False
+        self.dock.timer_pause()
+        self.dock.sync_capturing(False)
+        vo = a.rec_voice
+        if vo and vo["state"] in ("opening", "rec", "paused"):
+            a.voice_stop(after="assistant")
+            return
+        # Fallback if recorder already exited with recovered entry
+        if vo and vo.get("e"):
+            e = vo["e"]
+            a.rec_voice = None
+            a._handoff_to_assistant(e, self.under)
+
+    def discard_and_close(self):
+        """Confirmed Trash card: stop recorder and delete Entry #N + WAV files."""
+        a = self.app
+        if self.closing:
+            return
+        self.closing = True
+        self.dock.holding = False
+        self.dock.continuous = False
+        self.dock.timer_pause()
+        self.dock.sync_capturing(False)
+        vo = a.rec_voice
+        if vo and vo["state"] in ("opening", "rec", "paused"):
+            a.voice_stop(after="discard")
+            return
+        if vo and vo.get("e"):
+            e = vo["e"]
+            for p in memo_files(e.audio):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+            change(e, None)
+        a.rec_voice = None
+        a.pop()
+        a.toast("Discarded")
+
+    def _current_bubbles(self):
+        if self.app.preview or self.preview_state:
+            return list(self.preview_bubs), self.preview_partial, False
+        return self.app.notebook_bubbles()
+
+    def _current_text(self):
+        bubs, partial, _ = self._current_bubbles()
+        parts = [b.strip() for b in bubs if b and b.strip()]
+        if partial and partial.strip():
+            parts.append(partial.strip())
+        if self.under and self.under.text_now():
+            parts.insert(0, self.under.text_now())
+        return "\n".join(parts).strip()
+
+    def tick(self):
+        a = self.app
+        if a.preview or self.preview_state:
+            return
+        a.live_step()
+        vo = a.rec_voice
+        active = bool(vo and vo["state"] == "rec")
+        self.dock.tick_timer(active=active)
+
+    def draw(self, d):
+        a = self.app
+        vo = a.rec_voice
+        st = "rec" if (a.preview or self.preview_state) else (vo["state"] if vo else "idle")
+        e = vo.get("e") if vo else None
+        title = ("Entry #%d" % e.num) if (e and e.num) else "New entry"
+        if a.preview or self.preview_state:
+            title = "Entry #294"
+
+        d.clear(WHITE)
+        d.header_end("Save")
+        if self.dock.holding:
+            d.header(title)
+        else:
+            d.header_n(title, [("trash", HOT_DEL)])
+
+        w = DW - 2 * MARGIN
+        y = HEADER_H + 10.0
+
+        if self.under and self.under.text_now():
+            d.text_wrap(SANS, 9.5, MARGIN, y, w, 2, 0, LEFT, GRAY, "Note: " + self.under.text_now())
+            y += 44.0
+
+        self.tx_top = y
+        self.tx_bot = kit.DOCK_TOP
+        view_h = max(40.0, self.tx_bot - self.tx_top)
+
+        if st == "err":
+            msg = (vo or {}).get("msg") or "Couldn't open the headset microphone."
+            d.text_wrap(SEMI, 11.5, MARGIN + 20, y + 80, w - 40, 3, 0, CENTRE, BLACK, msg)
+            d.button(HOT_REC, (DW - 280) / 2, y + 210, 280, 84, "Try again", 1)
+            self.dock.draw(d, enabled=False, status="Mic unavailable", action_label="Send to\nAssistant", action_enabled=False)
+            return
+
+        bubs, partial, pending_piece = self._current_bubbles()
+        rows = list(bubs)
+        if partial:
+            if rows and not (vo and vo.get("stream_break")):
+                rows[-1] = rows[-1] + " " + partial + "…"
+            else:
+                rows.append(partial + "…")
+        elif pending_piece:
+            if rows:
+                rows[-1] = rows[-1] + " …"
+            else:
+                rows.append("…")
+
+        if not rows:
+            self.scroll_max = 0.0
+            self.scroll_off = 0.0
+            if st == "opening":
+                hint = "Opening headset microphone…"
+            elif self.dock.continuous or self.dock.holding:
+                hint = "Listening — speak naturally. Live words appear here as you talk."
+            else:
+                hint = "Hold Push to talk below, or switch Continuous On for hands-free recording."
+            d.text_wrap(SANS, 10.5, MARGIN + 30, y + 80, w - 60, 4, 0, CENTRE, DARK, hint)
+        else:
+            tw = w - 2 * BUB_PX
+            lh = a.line_h(SANS, BUB_PT)
+            heights = []
+            for txt in rows:
+                n = a.text_lines(SANS, BUB_PT, tw, txt)
+                heights.append(n * lh + 2 * BUB_PY + BUB_TAIL + BUB_GAP)
+            total = sum(heights) + 8.0
+            self.scroll_max = max(0.0, total - view_h)
+            if self.follow:
+                self.scroll_off = self.scroll_max
+            else:
+                self.scroll_off = max(0.0, min(self.scroll_off, self.scroll_max))
+            ly = y + 4.0 - self.scroll_off
+            with d.clip(0, y, DW, view_h):
+                for txt, h in zip(rows, heights):
+                    if ly + h > y - 4 and ly < self.tx_bot:
+                        d.bubble(MARGIN, ly, w, h - BUB_GAP - BUB_TAIL, 20)
+                        d.text_wrap(SANS, BUB_PT, MARGIN + BUB_PX, ly + BUB_PY, tw + 2, 0, 0, LEFT, BLACK, txt)
+                    ly += h
+            if self.scroll_max > 4 and view_h > 40:
+                sh = max(28.0, view_h * view_h / total)
+                sby = y + (view_h - sh) * (self.scroll_off / self.scroll_max)
+                d.round_rect(DW - 12, y, 4, view_h, 2, LIGHT)
+                d.round_rect(DW - 12, sby, 4, sh, 2, GRAY)
+
+        # Dock status + action button (offline -> muted "Currently offline")
+        online = True if (a.preview or self.preview_state) else bool(can_hear(a))
+        has_words = bool(self._current_text())
+        if st == "opening":
+            status = "Opening mic…"
+        elif st == "saving":
+            status = "Saving…"
+        elif self.dock.holding or self.dock.continuous:
+            status = "Recording" if online else "Recording (offline)"
+        else:
+            status = "Paused" if online else "Currently offline"
+
+        action_label = "Send to\nAssistant" if online else "Currently\noffline"
+        action_enabled = online and has_words and st != "saving"
+        dock_en = self._dock_enabled()
+        self.dock.draw(
+            d,
+            enabled=dock_en,
+            status=status,
+            action_label=action_label,
+            action_enabled=action_enabled,
+            action_primary=True,
+            done_label="Done",
+            ptt_sub="" if has_words else "Hold anywhere",
+        )
+
+    def event(self, e):
+        a = self.app
+        dock_en = self._dock_enabled()
+
+        # Headset 2nd press on New Entry toggles State C <-> State A without closing!
+        if e.type == "headset_press":
+            if self.dock.holding or self.dock.continuous:
+                self.pause_capture()
+            elif dock_en:
+                self.dock.continuous = True
+                self.dock.timer_start()
+                self.dock.sync_capturing(enabled=dock_en)
+                self.follow = True
+                a.voice_resume()
+                a.redraw(RD_FAST)
+            return
+
+        if self.dock.event(e, enabled=dock_en):
+            return
+
+        if e.type == "swipe" and e.dir in ("u", "d") and self.scroll_max > 4 and self.tx_top <= e.y0 <= self.tx_bot:
+            step = (self.tx_bot - self.tx_top) * 0.78
+            self.scroll_off = max(0.0, min(self.scroll_max, self.scroll_off + (step if e.dir == "u" else -step)))
+            self.follow = self.scroll_off >= self.scroll_max - 4
+            a.redraw(RD_FAST)
+            return
+
+        if e.type == "key" and e.key in ("pageup", "pagedown") and self.scroll_max > 4:
+            step = (self.tx_bot - self.tx_top) * 0.85
+            self.scroll_off = max(0.0, min(self.scroll_max, self.scroll_off + (-step if e.key == "pageup" else step)))
+            self.follow = self.scroll_off >= self.scroll_max - 4
+            a.redraw(RD_FAST)
+            return
+
+        if e.type != "tap":
+            return
+
+        if e.hot == HOT_BACK:
+            self.save_and_close()
+            return
+
+        if e.hot == HOT_DEL:
+            self.pause_capture()
+            kit.Confirm.ask(
+                a, e,
+                "Discard this entry?",
+                "Its recording will be deleted.",
+                self.discard_and_close,
+                yes="Discard",
+            )
+            return
+
+        if e.hot == HOT_REC:
+            vo = a.rec_voice
+            if not vo or vo["state"] in ("idle", "err"):
+                a.rec_voice = None
+                self.enter()
+                a.redraw(RD_FAST)
+            return
+
+    def leave(self):
+        self.dock.sync_capturing(False)
         v = self.app.rec_voice
-        if v and v["state"] in ("opening", "rec", "saving"):
-            if self.under: self.under.skip = True
-            self.app.voice_stop()
+        if not self.closing and v and v["state"] in ("opening", "rec", "paused", "saving"):
+            if self.under:
+                self.under.skip = True
+            self.app.voice_stop(after="save")
+
+
+VoiceScreen = NotebookScreen   # alias kept for compatibility
 
 
 # ---- after Stop: back where it began ---------------------------------------------------------------------------------
 def back_from(a, e, under=None, gone=False):
-    """The recording's sheet (the top screen) closed: back where the recording began (the new entry it was
+    """The recording's screen (the top screen) closed: back where the recording began (the new entry it was
     started from, UNDER, goes too: the memo is its entry now); in the list, the memo E in view unless it is GONE."""
     a.pop()
     if under and a.top() is under: under.skip = True; a.pop()
@@ -1393,7 +1676,7 @@ class JournalApp(kit.App):
         self.brief_failed = set()  # the recordings whose brief failed in this round (tried again at the next)
 
     # ---- a voice memo: recorded here, not on a screen, so one left while it records is still kept ----
-    def voice_start(self, text, date, tm, image=""):
+    def voice_start(self, text, date, tm, image="", paused=False):
         if self.rec_voice and self.rec_voice.get("e"): return   # (one is on)
         st = self.mic()
         if st == 0:
@@ -1405,20 +1688,101 @@ class JournalApp(kit.App):
         e.num = next_num()
         e.date, e.time, e.text, e.image, e.audio, e.rec = date, tm, text, image, name, True
         change(e, e.line())
-        self.rec_voice = {"state": "opening", "msg": "", "name": name, "e": e}
+        self.rec_voice = {
+            "state": "opening",
+            "msg": "",
+            "name": name,
+            "e": e,
+            "want_paused": bool(paused),
+            "started_paused": bool(paused),
+            "after_save": "save",
+            "stream_had": False,
+            "stream_segs": [],
+            "stream_break": False,
+            "partial": "",
+            "secs": 0.0,
+        }
         self.live = {"name": name, "e": e, "cut": 0, "pieces": [], "ok": bool(auto_transcribe()), "fin": False, "t": 0.0}
         self.logm("journal: a voice memo: opening the microphone")
         # (the headset's button has started the recorder already, with these same wishes: cyberslate.c's
         # journal_voice_press; change them there too, or its early start is thrown away and this one begins again)
-        self.record(audio_path(name), self.voice_on, wave=True, copy=audio_path(copy_name(name, "kindle")))   # (wave: the
-        # glyph's numbers, VoiceScreen.wave; copy: the memo as recorded for the transcriber, the cleaned one to listen to)
+        self.record(
+            audio_path(name),
+            self.voice_on,
+            wave=True,
+            copy=audio_path(copy_name(name, "kindle")),
+            stream=True,
+            paused=bool(paused),
+        )
 
-    def voice_stop(self):
-        if self.rec_voice and self.rec_voice["state"] in ("opening", "rec"):
+    def voice_pause(self):
+        vo = self.rec_voice
+        if not vo or vo["state"] not in ("opening", "rec", "paused"):
+            return
+        vo["want_paused"] = True
+        vo["stream_break"] = True
+        if vo["state"] == "rec":
+            vo["state"] = "paused"
+            self.record_pause()
+
+    def voice_resume(self):
+        vo = self.rec_voice
+        if not vo or vo["state"] not in ("opening", "rec", "paused"):
+            return
+        vo["want_paused"] = False
+        if vo["state"] == "paused":
+            vo["state"] = "rec"
+            self.record_resume()
+
+    def voice_stop(self, after="save"):
+        if self.rec_voice and self.rec_voice["state"] in ("opening", "rec", "paused"):
+            self.rec_voice["after_save"] = after
             self.rec_voice["state"], self.rec_voice["msg"] = "saving", ""
             self.record_stop()
-            if isinstance(self.top(), VoiceScreen) and self.visible:   # (the glyph's two-level frames leave their
-                self.redraw(RD_FLASH)                                 # traces: one flash takes them, as dictation's)
+            if isinstance(self.top(), NotebookScreen) and self.visible:
+                self.redraw(RD_FLASH)
+
+    def _handoff_to_assistant(self, e, under=None):
+        """Replace NotebookScreen with saved Entry #N underneath and launch Assistant seeded with Turn 1."""
+        text = (e.text or "").strip()
+        self.J = load()
+        lst = self.stack[0] if self.stack and isinstance(self.stack[0], List) else None
+        if lst:
+            lst.reveal = e
+        if len(self.stack) == 1 and isinstance(self.top(), NotebookScreen):
+            self.replace_top(VoiceEntryScreen, e)
+        else:
+            if isinstance(self.top(), NotebookScreen):
+                self.pop()
+            if under and self.top() is under:
+                under.skip = True
+                self.pop()
+            self.push(VoiceEntryScreen, e)
+        self.logm("journal: sent #%d to Assistant (%d chars)" % (e.num, len(text)))
+        self.hand(
+            "assistant",
+            {"kind": "seed", "source": "journal", "entry": e.num, "audio": e.audio, "text": text},
+            open="seed",
+            keep=True,
+        )
+
+    def notebook_bubbles(self):
+        """Live bubbles for NotebookScreen: prefers instant WebSocket stream segments, falls back to WAV pieces."""
+        vo = self.rec_voice
+        if vo and (vo.get("stream_segs") or vo.get("partial")):
+            bubs = []
+            prev_end = None
+            for start_ms, end_ms, txt, brk in vo.get("stream_segs", []):
+                if not txt:
+                    continue
+                if not bubs or brk or (prev_end is not None and start_ms - prev_end >= LONG_PAUSE):
+                    bubs.append(txt)
+                else:
+                    bubs[-1] += " " + txt
+                prev_end = end_ms
+            return bubs, vo.get("partial", ""), False
+        bubs, out = self.live_bubbles()
+        return bubs, "", out
 
     def voice_on(self, what, v):
         vo = self.rec_voice
@@ -1426,8 +1790,73 @@ class JournalApp(kit.App):
         top = self.top()
         if what == "wave": return
         if what == "rec":
-            vo["state"], vo["t0"] = "rec", vo.get("t0") or time.monotonic()
-            vo["msg"] = rec_label(time.monotonic() - vo["t0"])
+            vo["t0"] = vo.get("t0") or time.monotonic()
+            if vo.get("want_paused"):
+                vo["state"] = "paused"
+                if not vo.get("started_paused"):
+                    self.record_pause()
+            else:
+                vo["state"] = "rec"
+                if vo.get("started_paused"):
+                    self.record_resume()
+            if isinstance(top, NotebookScreen):
+                if vo["state"] == "rec":
+                    top.dock.timer_start()
+                else:
+                    top.dock.timer_pause()
+                top.dock.sync_capturing(enabled=top._dock_enabled())
+        elif what == "paused":
+            if vo["state"] != "saving":
+                vo["state"] = "paused"
+            if isinstance(top, NotebookScreen):
+                top.dock.timer_pause()
+                top.dock.sync_capturing(enabled=top._dock_enabled())
+        elif what == "resumed":
+            if vo["state"] != "saving":
+                vo["state"] = "rec"
+            if isinstance(top, NotebookScreen):
+                top.dock.timer_start()
+                top.dock.sync_capturing(enabled=top._dock_enabled())
+        elif what == "time":
+            try:
+                secs = float(v)
+                vo["secs"] = secs
+                if isinstance(top, NotebookScreen):
+                    top.dock.timer_set(secs)
+            except (ValueError, TypeError):
+                pass
+            return
+        elif what == "partial":
+            vo["stream_had"] = True
+            vo["partial"] = str(v).strip()
+            if isinstance(top, NotebookScreen):
+                top.follow = True
+        elif what == "final":
+            vo["stream_had"] = True
+            vo["partial"] = ""
+            parts = str(v).split(" ", 2)
+            if len(parts) == 3:
+                try:
+                    s_ms, e_ms = int(parts[0]), int(parts[1])
+                except ValueError:
+                    s_ms, e_ms = 0, 0
+                txt = parts[2].strip()
+            else:
+                s_ms, e_ms, txt = 0, 0, str(v).strip()
+            m = STOP_SAID.search(txt)
+            stop_spoken = False
+            if m:
+                txt = txt[:m.start()].rstrip(" ,")
+                stop_spoken = True
+            if txt:
+                brk = bool(vo.get("stream_break"))
+                vo["stream_break"] = False
+                vo["stream_segs"].append((s_ms, e_ms, txt, brk))
+                if isinstance(top, NotebookScreen):
+                    top.follow = True
+            if stop_spoken and isinstance(top, NotebookScreen):
+                self.logm("journal: \"stop recording\" said: paused")
+                top.pause_capture()
         elif what == "err" and wav_secs(audio_path(vo["name"])) > 0:   # (it stopped, but what it had is there: kept)
             self.logm("journal: the voice memo: %s (what was recorded is kept)" % v)
             self.voice_on("done", wav_secs(audio_path(vo["name"]), fix=True))
@@ -1437,21 +1866,71 @@ class JournalApp(kit.App):
             self.logm("journal: the voice memo: %s" % v)
             e = vo.pop("e", None)
             if e: change(e, None)   # (nothing was recorded: its entry goes; what was typed is still on the screen under)
-            if not isinstance(top, VoiceScreen) and self.visible: self.toast(str(v))
+            if isinstance(top, NotebookScreen):
+                top.dock.holding = False
+                top.dock.continuous = False
+                top.dock.timer_pause()
+                top.dock.sync_capturing(False)
+            elif self.visible:
+                self.toast(str(v))
         elif what == "done":
             e = vo["e"]
-            e.secs, e.rec = float(v or 0), False
-            change(e, e.line())
+            after = vo.get("after_save", "save")
+            secs = float(v or 0)
+            stream_segs = vo.get("stream_segs") or []
+            stream_tail = (vo.get("partial") or "").strip()
+            stream_parts = [t for _, _, t, _ in stream_segs if t]
+            if stream_tail:
+                stream_parts.append(stream_tail)
+            stream_text = " ".join(stream_parts).strip()
             self.rec_voice = None
+            if after == "discard" or (secs <= 0 and not e.text.strip() and not stream_text and not e.image):
+                self.live = None
+                for p in memo_files(e.audio):
+                    try:
+                        os.unlink(p)
+                    except OSError:
+                        pass
+                change(e, None)
+                if isinstance(top, NotebookScreen):
+                    u = top.under
+                    top.closing = True
+                    self.J = load()
+                    back_from(self, e, u, gone=True)
+                    if after == "discard":
+                        self.toast("Discarded")
+                if self.visible:
+                    self.redraw(RD_FAST)
+                return
+
+            e.secs, e.rec = secs, False
+            if stream_text:
+                e.text = with_words(e, stream_text)
+                e.heard = True
+                self.live = None
+            change(e, e.line())
             self.logm("journal: a voice memo saved (%s, %s)" % (e.audio, clock_label(e.secs)))
-            self.live_finish(e)
-            if isinstance(top, VoiceScreen):
+            if not stream_text:
+                self.live_finish(e)
+            else:
+                # Word timestamps & /synopsis fetched cleanly in background when Wi-Fi is up without overwriting e.text
+                if auto_transcribe() and can_hear(self):
+                    self.transcribe_entry(e)
+                self.brief_all()
+
+            if after == "assistant":
+                u = top.under if isinstance(top, NotebookScreen) else None
+                if u:
+                    u.pend_image, self.text = "", ""
+                self._handoff_to_assistant(e, u)
+                return
+            if isinstance(top, NotebookScreen):
                 u = top.under
                 if u: u.pend_image, self.text = "", ""
                 self.J = load()
                 back_from(self, e, u)   # (Wi-Fi or not, the same: its words and brief come by themselves)
                 self.toast("Saved in Journal")
-            else:   # (its sheet was closed under it: the power button, another app opened; still saved, and said)
+            else:   # (its screen was closed under it: another app opened; still saved, and said)
                 self.toast("Voice memo saved in Journal")
                 if self.visible and self.stack: self.J = load(); self.top().resume()
         if self.visible: self.redraw(RD_FAST)
@@ -1593,7 +2072,7 @@ class JournalApp(kit.App):
 
     def live_step(self):
         L, vo = self.live, self.rec_voice
-        if not L or not vo or vo["state"] != "rec" or not L["ok"] or time.monotonic() - L["t"] < 0.9: return
+        if not L or not vo or vo["state"] != "rec" or vo.get("stream_had") or not L["ok"] or time.monotonic() - L["t"] < 0.9: return
         L["t"] = time.monotonic()
         if not can_hear(self): L["ok"] = False; self.logm("journal: offline: the words after Stop, whole"); return
         p = audio_path(L["name"])
@@ -1728,20 +2207,32 @@ def goto_quick(a, image=""):   # a quick note (the control center's Dream catche
     else: a.logm("journal: a quick note: an entry is open already")
 
 
-def goto_voice(a):   # (`shot journal+voice`: a new entry, its voice memo being recorded)
-    a.push(EntryScreen, None)
-    a.push(VoiceScreen, a.top())
+def goto_voice(a, mode=""):   # (`shot journal+voice[:paused|held|continuous]`: full-screen voice notebook)
+    a.push(NotebookScreen, None, None, mode)
 
 
 def goto_record(a):
-    """The headset's voice button (cyberslate.c journal_voice_press): a memo recorded over whatever is in front (its
-    sheet goes back there once it is saved), or the one being recorded stopped and saved."""
-    if a.rec_voice and a.rec_voice["state"] in ("opening", "rec"):
-        a.voice_stop()
-        a.redraw(RD_FAST)
-    elif isinstance(a.top(), VoiceScreen): a.top().enter()   # (its Record again, after an error)
-    elif a.in_hello and len(a.stack) == 1: a.replace_top(VoiceScreen, None)
-    else: VoiceScreen.over(a, None)
+    """The headset's voice button (cyberslate.c journal_voice_press): opens full-screen New Entry in State C
+    (Continuous: On) over whatever is in front; if already on NotebookScreen, toggles Continuous <-> Paused."""
+    if isinstance(a.top(), NotebookScreen):
+        top = a.top()
+        if top.dock.holding or top.dock.continuous:
+            top.pause_capture()
+        elif top._dock_enabled():
+            top.dock.continuous = True
+            top.dock.timer_start()
+            top.dock.sync_capturing(True)
+            a.voice_resume()
+            a.redraw(RD_FAST)
+        else:
+            a.rec_voice = None
+            top.enter()
+            a.redraw(RD_FAST)
+        return
+    if a.in_hello and len(a.stack) == 1:
+        a.replace_top(NotebookScreen, None, True)
+    else:
+        a.push(NotebookScreen, None, True)
 
 
 def goto_words(a):   # (`shot journal+words`: the newest voice memo's words, whole)

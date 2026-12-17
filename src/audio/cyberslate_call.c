@@ -40,6 +40,7 @@
 #include "mic_wave.h"
 #include "sco_dict.h"
 #include "sco_session.h"
+#include "stt_ws.h"
 #include "third_party/sonic.h"
 #include "toolkit/json.h"
 #define CYBERSLATE_HELPER_ONLY
@@ -1807,204 +1808,15 @@ static void claude_turn(unsigned my_turn)
 	}
 	free(line.s), free(pend.s), free(all.s);
 }
-/* ---- live streaming STT over WebSocket (libcurl dlopen) + zero-loss offline retry ---------------------------------- */
-typedef long long ws_off;
-struct ws_frame { int age, flags; ws_off offset, bytesleft; size_t len; };
-#define WS_TEXT 1
-#define WS_BINARY 2
-#define WS_CLOSE 8
-#define CURLE_AGAIN 81
-static int (*w_global)(long);
-static void *(*w_easy)(void);
-static int (*w_setopt)(void *, int, ...);
-static int (*w_perform)(void *);
-static void (*w_cleanup)(void *);
-static int (*w_getinfo)(void *, int, ...);
-static void *(*w_slist)(void *, const char *);
-static void (*w_slist_free)(void *);
-static int (*w_ws_send)(void *, const void *, size_t, size_t *, ws_off, unsigned);
-static int (*w_ws_recv)(void *, void *, size_t, size_t *, const struct ws_frame **);
-static int ws_curl_ready = -1;
-
-static int ws_curl_load(void)
-{
-	if (ws_curl_ready >= 0)
-		return ws_curl_ready ? 0 : -1;
-	void *h = dlopen("libcurl.so.4", RTLD_LAZY);
-	if (!h) {
-		ws_curl_ready = 0;
-		return -1;
-	}
-#define WSYM(v, n) do { *(void **)&v = dlsym(h, n); if (!v) { ws_curl_ready = 0; return -1; } } while (0)
-	WSYM(w_global, "curl_global_init");
-	WSYM(w_easy, "curl_easy_init");
-	WSYM(w_setopt, "curl_easy_setopt");
-	WSYM(w_perform, "curl_easy_perform");
-	WSYM(w_cleanup, "curl_easy_cleanup");
-	WSYM(w_getinfo, "curl_easy_getinfo");
-	WSYM(w_slist, "curl_slist_append");
-	WSYM(w_slist_free, "curl_slist_free_all");
-	WSYM(w_ws_send, "curl_ws_send");
-	WSYM(w_ws_recv, "curl_ws_recv");
-#undef WSYM
-	w_global(3);
-	ws_curl_ready = 1;
-	return 0;
-}
-
-typedef struct {
-	void *curl;
-	void *hdrs;
-	int fd;
-	unsigned seq;
-	size_t sent;
-	double fail_at;
-	double ping_at;
-	char rbuf[8192];
-	size_t rlen;
-} SttWs;
-
-static void ws_close(SttWs *w)
-{
-	if (w->curl) {
-		w_cleanup(w->curl);
-		w->curl = NULL;
-	}
-	if (w->hdrs) {
-		w_slist_free(w->hdrs);
-		w->hdrs = NULL;
-	}
-	w->fd = -1;
-	w->seq = 0;
-	w->sent = 0;
-	w->rlen = 0;
-}
-static int ws_open(SttWs *w)
-{
-	if (w->curl)
-		return 0;
-	if (!stt_ws_url[0] || ws_curl_load() != 0)
-		return -1;
-	if (w->fail_at > 0 && sco_now() - w->fail_at < 4.0)
-		return -1;
-	void *c = w_easy();
-	if (!c)
-		return -1;
-	char auth[400];
-	snprintf(auth, sizeof auth, "Authorization: Bearer %s", abv_key);
-	void *hl = w_slist(NULL, auth);
-	long code = 0;
-	w_setopt(c, 10002, stt_ws_url);       /* CURLOPT_URL */
-	w_setopt(c, 10023, hl);               /* CURLOPT_HTTPHEADER */
-	w_setopt(c, 10018, "cyberslate-call");   /* CURLOPT_USERAGENT */
-	w_setopt(c, 99, 1L);                  /* CURLOPT_NOSIGNAL */
-	w_setopt(c, 78, 6L);                  /* CURLOPT_CONNECTTIMEOUT */
-	w_setopt(c, 141, 2L);                 /* CURLOPT_CONNECT_ONLY = 2 (WebSocket) */
-	int r = w_perform(c);
-	w_getinfo(c, 0x200002, &code);        /* CURLINFO_RESPONSE_CODE */
-	if (r || (code && code != 101)) {
-		w_cleanup(c);
-		w_slist_free(hl);
-		w->fail_at = sco_now();
-		return -1;
-	}
-	w->curl = c;
-	w->hdrs = hl;
-	w->fd = -1;
-	w_getinfo(c, 0x50002c, &w->fd);       /* CURLINFO_ACTIVESOCKET */
-	w->ping_at = sco_now();
-	w->fail_at = 0;
-	w->rlen = 0;
-	return 0;
-}
-static int ws_send_all(SttWs *w, const void *b, size_t n, unsigned flags)
-{
-	if (!w->curl)
-		return -1;
-	const char *p = b;
-	double until = sco_now() + 5.0;
-	while (n) {
-		size_t sent = 0;
-		int r = w_ws_send(w->curl, p, n, &sent, 0, flags);
-		p += sent, n -= sent;
-		if (r == CURLE_AGAIN || (!r && n)) {
-			if (sco_now() > until || quitting)
-				return -1;
-			if (w->fd >= 0) {
-				struct pollfd f = {w->fd, POLLOUT, 0};
-				poll(&f, 1, 20);
-			} else usleep(10000);
-		} else if (r)
-			return -1;
-	}
-	return 0;
-}
-/* Poll and parse one complete WS text frame if available (timeout_ms: 0 non-blocking).
- * Returns: 1 got message in OUT, 0 nothing ready, -1 closed/error. */
-static int ws_recv_text(SttWs *w, int timeout_ms, char *out, size_t on)
-{
-	if (!w->curl)
-		return -1;
-	double deadline = sco_now() + (double)timeout_ms / 1000.0;
-	for (;;) {
-		size_t got = 0;
-		const struct ws_frame *meta = NULL;
-		char tmp[2048];
-		int r = w_ws_recv(w->curl, tmp, sizeof tmp, &got, &meta);
-		if (r == CURLE_AGAIN) {
-			double rem = deadline - sco_now();
-			if (rem <= 0 || quitting)
-				return 0;
-			int ms = (int)(rem * 1000.0);
-			if (ms < 5)
-				ms = 5;
-			if (ms > 100)
-				ms = 100;
-			if (w->fd >= 0) {
-				struct pollfd f = {w->fd, POLLIN, 0};
-				if (poll(&f, 1, ms) <= 0)
-					continue;
-			} else usleep((useconds_t)ms * 1000);
-			continue;
-		}
-		if (r != 0)
-			return -1;
-		if (meta && (meta->flags & WS_CLOSE))
-			return -1;
-		if (meta && (meta->flags & WS_TEXT)) {
-			if (w->rlen + got < sizeof w->rbuf - 1) {
-				memcpy(w->rbuf + w->rlen, tmp, got);
-				w->rlen += got;
-				w->rbuf[w->rlen] = 0;
-			}
-			if (meta->bytesleft == 0) {
-				size_t cp = w->rlen < on - 1 ? w->rlen : on - 1;
-				memcpy(out, w->rbuf, cp);
-				out[cp] = 0;
-				w->rlen = 0;
-				return 1;
-			}
-		}
-	}
-}
-/* Parse a JSON frame from /v1/audio/transcriptions/stream: type ("partial"|"final"|"error"|...), text, seq. */
-static void ws_parse_msg(const char *msg, char *typ, size_t tn, char *txt, size_t xn, unsigned *seq_out)
-{
-	static jtok t[64];
-	typ[0] = txt[0] = 0;
-	*seq_out = 0;
-	int nt = json_parse(msg, strlen(msg), t, 64);
-	if (nt < 1 || t[0].type != J_OBJ)
-		return;
-	int k = json_get(msg, t, 0, "type");
-	if (k >= 0 && t[k].type == J_STR)
-		json_str(msg, t, k, typ, tn);
-	k = json_get(msg, t, 0, "text");
-	if (k >= 0 && t[k].type == J_STR)
-		json_str(msg, t, k, txt, xn);
-	k = json_get(msg, t, 0, "seq");
-	if (k >= 0 && t[k].type == J_PRIM)
-		*seq_out = (unsigned)json_int(msg, t, k);
+/* ---- live streaming STT over WebSocket (shared stt_ws.{c,h}) + zero-loss offline retry ----------------------------- */
+#define WS_TEXT   STT_WS_TEXT
+#define WS_BINARY STT_WS_BINARY
+static void ws_close(SttWs *w) { stt_ws_close(w); }
+static int ws_open(SttWs *w) { return stt_ws_open(w, stt_ws_url, abv_key, "cyberslate-call"); }
+static int ws_send_all(SttWs *w, const void *b, size_t n, unsigned flags) { return stt_ws_send(w, b, n, flags, &quitting); }
+static int ws_recv_text(SttWs *w, int timeout_ms, char *out, size_t on) { return stt_ws_recv(w, timeout_ms, out, on, &quitting); }
+static void ws_parse_msg(const char *msg, char *typ, size_t tn, char *txt, size_t xn, unsigned *seq_out) {
+	stt_ws_parse(msg, typ, tn, txt, xn, seq_out);
 }
 static void chunk_finish_ok(HoldChunk *hc, const char *said)   /* removes HC from hq_head (takes mu) */
 {

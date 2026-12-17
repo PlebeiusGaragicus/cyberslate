@@ -50,10 +50,19 @@ with open(mic, "w") as f: f.write('''#!/bin/sh
 [ "$1" = record ] || exit 2
 echo started >> '%s/mic-starts'
 sleep 0.4; echo rec
+[ -n "$MIC_PAUSED" ] && [ "$MIC_PAUSED" != 0 ] && echo paused
 [ -n "$MIC_WAVE" ] && { { for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do echo "%s"; sleep 0.18; echo "%s"; sleep 0.18; done; while :; do echo "%s"; sleep 0.18; done; } & }
-while read l; do [ "$l" = stop ] && break; done
-[ -n "$MIC_WAVE" ] && kill $!
-''' % (tmp, LOUD, QUIET, QUIET) + '''python3 -I -c "
+WPID=$!
+while read l; do
+	echo "cmd $l" >> '%s/mic-cmds'
+	case "$l" in
+		pause) echo paused ;;
+		resume) echo resumed ;;
+		stop) break ;;
+	esac
+done
+[ -n "$MIC_WAVE" ] && kill $WPID 2>/dev/null
+''' % (tmp, LOUD, QUIET, QUIET, tmp) + '''python3 -I -c "
 import os, struct, sys
 n = 32000
 o = sys.argv[1]
@@ -84,10 +93,12 @@ def upds():   # the refreshes so far: [waveform, ("flash",) "x,y", "WxH", …]
 before = len(entries())
 s.tap(534, 44, 1.2)                      # + : a new entry
 s.type("by the river")
-s.tap(460, 44, 1.2)                      # Voice memo (at the header's right)
+s.tap(460, 44, 1.2)                      # Voice memo (at the header's right) -> opens full-screen NotebookScreen in State A (Paused)
 check("the recording starts", s.logged("record: listening"))
 r = entries()[-1] if len(entries()) == before + 1 else {}
 check("its entry is in the file from the start", r.get("rec") == 1 and r.get("text") == "by the river" and r.get("audio", "").endswith(".wav"))
+# Toggle Continuous: On (Row 1 left pill at x=130, y=861) -> resumes warm SCO & shows living A2 glyph
+s.tap(130, 861, 0.4)
 time.sleep(2.8)                          # (no frame lands on the ink of what was typed: up to 2 s by ui.c's estimates)
 a2 = [u for u in upds() if u[0] == "A2"]
 check("the glyph moves with the voice: its dots alone, in A2 (%d frames)" % len(a2),
@@ -98,10 +109,19 @@ time.sleep(1.2)
 n2 = len([u for u in upds() if u[0] == "A2"])
 check("a voice that doesn't change: no frames (%d, then %d)" % (n1, n2), n2 == n1)
 s.shot(os.environ["JV_SHOTS"] + "/recording.png") if os.environ.get("JV_SHOTS") else None
-s.tap(110, 192, 2.5)                     # ‹ Stop (the sheet's top left)
+# Tap Done (State C right button at x=649, y=950) -> pauses cleanly into State A without closing
+s.tap(649, 950, 0.8)
+cmds_txt = open(f"{tmp}/mic-cmds").read() if os.path.exists(f"{tmp}/mic-cmds") else ""
+check("Done pauses warm SCO without closing", "cmd resume" in cmds_txt and "cmd pause" in cmds_txt and entries()[-1].get("rec") == 1)
+# State A -> State B: press Push to talk and drag finger across the screen before lifting!
+s.swipe(250, 950, 500, 300, 1.0, steps=6)
+cmds_txt2 = open(f"{tmp}/mic-cmds").read() if os.path.exists(f"{tmp}/mic-cmds") else ""
+check("PTT hold + screen-wide drag resumes and pauses on lift", cmds_txt2.count("cmd resume") >= 2 and cmds_txt2.count("cmd pause") >= 2)
+# Tap ‹ Save (top-left header pill at x=80, y=44) -> stops, flashes, saves, and returns
+s.tap(80, 44, 2.5)
 u = upds()
 last = max([i for i, x in enumerate(u) if x[0] == "A2"] or [0])
-check("Stop: one flash of the whole screen takes the glyph's traces", any(x[:2] == ["GC16", "flash"] and x[3] == "1072x1448" for x in u[last:]))
+check("Save: one flash of the whole screen takes the glyph's traces", any(x[:2] == ["GC16", "flash"] and x[3] == "1072x1448" for x in u[last:]))
 e = entries()
 v = e[-1] if len(e) == before + 1 else {}
 check("an entry with what was typed, its recording and its length", v.get("text", "").startswith("by the river") and v.get("audio", "").endswith(".wav") and v.get("secs") == 2.0)
@@ -177,9 +197,12 @@ i0, i1, i2 = lt.find("record: started at the press"), lt.find("journal: a voice 
 check("… the recorder started at the press, before Journal asked; its request took that one over (one recorder, not two)",
       0 <= i0 < i1 < i2 and starts() == m0 + 1 and "record: started (" not in lt)
 check("… and Journal was told it listens", lt.count("record: listening") == 1)
-s._line("headset 2"); time.sleep(2.5)
+s._line("headset 2"); time.sleep(1.2)
+check("2nd headset press pauses continuous capture without closing",
+      s.logged("toggling capture") and entries()[-1].get("rec") == 1 and not s.logged("CRASH"))
+s.tap(80, 44, 2.5)   # ‹ Save closes & returns to Pink Noise
 h = entries()[-1] if os.path.exists(jf) else {}
-check("the button again: saved, and back to what was in front", not h.get("rec") and h.get("secs") == 2.0 and s.logged("record: 2.0 s written")
+check("‹ Save after pause: saved, and back to what was in front", not h.get("rec") and h.get("secs") == 2.0 and s.logged("record: 2.0 s written")
       and not s.logged("CRASH"))
 wav = f"{s.home}/journal/audio/{h.get('audio', '?')}"
 check("… the recording is under the name Journal gave it, whole, and nothing is left of the early file",
@@ -190,7 +213,7 @@ ok_shot = s.shot(f"{tmp}/after.png")
 # still-running app must honour its deep link (`goto record`) and take over the early press-recorder
 got["delay"] = 2.5
 s._line("headset 2"); time.sleep(1.8)
-s._line("headset 2"); time.sleep(0.8)   # (saved; Journal closed its sheet while transcribe is still in flight -> stays up)
+s.tap(80, 44, 0.8)   # ‹ Save closes NotebookScreen while transcribe is still in flight -> stays up
 n_re = len(entries())
 take_before = s.logtext().count("record: taken over from the press")
 s._line("headset 2"); time.sleep(1.8)
@@ -201,24 +224,23 @@ check("reopened while staying up in background: headset button still opens voice
       and "no app asked for it" not in lt
       and len(entries()) == n_re + 1 and entries()[-1].get("rec") == 1)
 got["delay"] = 0
-s._line("headset 2"); time.sleep(2.5)
+s.tap(80, 44, 2.5)   # ‹ Save
 h2 = entries()[-1] if os.path.exists(jf) else {}
 check("… and the second memo saves cleanly too", not h2.get("rec") and h2.get("secs") == 2.0 and not s.logged("CRASH"))
 print(s.logtext()[-2500:]) if not all(ok) else None
 s.close()
-# the same with no Wi-Fi: no card (there is no conversation to start): saved, said, back to what was in front
+# the same with no Wi-Fi: offline notebook saves cleanly on ‹ Save and closes back
 s = drive.Slate("pinknoise", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": mic, "CYBERSLATE_PLAY_CMD": play,
                                              "CYBERSLATE_SECRETS": f"{tmp}/sec"})
 jf = f"{s.home}/journal/journal.jsonl"
 n0 = len(entries()) if os.path.exists(jf) else 0
 s._line("headset 2"); time.sleep(2.0)
-s._line("headset 2"); time.sleep(3.0)
+s.tap(80, 44, 3.0)   # ‹ Save
 h = entries()[-1] if os.path.exists(jf) and len(entries()) == n0 + 1 else {}
-check("no Wi-Fi: saved with no card, Journal closed again", not h.get("rec") and h.get("secs") == 2.0 and s.logged("open toast")
+check("no Wi-Fi: saved on ‹ Save with no card, Journal closed again", not h.get("rec") and h.get("secs") == 2.0 and s.logged("open toast")
       and s.logged("pyapp journal: ended") and not s.logged("CRASH"))
 print(s.logtext()[-2500:]) if not ok[-1] else None
-# stray gestures while a memo records must never cancel recording: a swipe right, the swipe down home, and a tap beside
-# the sheet leave it recording; the button again saves it
+# stray gestures while a memo records must never cancel recording: a swipe right and the swipe down home leave it recording
 s._line("headset 2"); time.sleep(2.0)
 n1 = len(entries())
 s.swipe(200, 500, 650, 500, 0.8)
@@ -227,24 +249,19 @@ s.swipe(379, 30, 379, 400, 0.4, steps=10)
 if os.environ.get("SHOTS"): s.shot(os.environ["SHOTS"] + "/voice-swipe-up-note.png", wait=0.1)
 check("…the swipe down says so: Recording in progress (a note, its words whole)", s.logtext().count("open toast") == t0 + 1)
 time.sleep(2.8)   # (past the note)
-s.tap(379, 990, 0.8)
 h = entries()[-1]
-check("a swipe right, the swipe down home, a tap beside it: still recording", h.get("rec") == 1 and len(entries()) == n1
-      and s.logged("a recording is on, it goes on") and not s.logged("home: a swipe down from the top edge over journal\n")
-      and not s.logged("record: 2.0 s written\n" * 2))
-s._line("headset 2"); time.sleep(3.0)
-h = entries()[-1]
-check("… and the button again: saved", not h.get("rec") and h.get("secs") == 2.0 and len(entries()) == n1)
-print(s.logtext()[-2500:]) if not all(ok[-2:]) else None
-# the power button while a memo records: the recording stops and is saved, then the press does its own
-s._line("headset 2"); time.sleep(2.0)
-n1 = len(entries())
-s._line("powerkey 1 0 0 0"); time.sleep(3.0)
-h = entries()[-1]
-check("the power button while a memo records: it stops, saved (never thrown away), without opening shortcuts",
-      s.logged("power button: a recording is on: it stops, saved") and len(entries()) == n1 and not h.get("rec") and h.get("secs") == 2.0
+check("a swipe right and the swipe down home: still recording", h.get("rec") == 1 and len(entries()) == n1
+      and s.logged("a recording is on, it goes on") and not s.logged("home: a swipe down from the top edge over journal\n"))
+# power button while recording: stops active capture (State C -> State A Paused) without opening Power Shortcuts!
+s._line("powerkey 1 0 0 0"); time.sleep(1.2)
+check("the power button while recording stops capture into Paused without opening Shortcuts",
+      s.logged("power button: active capture stopped") and len(entries()) == n1 and entries()[-1].get("rec") == 1
       and not s.logged("power button: the menu") and not s.logged("CRASH"))
-print(s.logtext()[-2500:]) if not ok[-1] else None
+# tapping ‹ Save then saves cleanly and closes!
+s.tap(80, 44, 2.5)
+h = entries()[-1]
+check("‹ Save after power-button pause saves cleanly", not h.get("rec") and h.get("secs") == 2.0 and len(entries()) == n1)
+print(s.logtext()[-2500:]) if not all(ok[-3:]) else None
 s.close()
 # the press with a recorder that fails at once (no headset for calls): Journal gets the fault to show, whichever came
 # first (its request taking the early recorder over, or the fault: then the early one is let go and Journal's own

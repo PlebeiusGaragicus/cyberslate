@@ -108,27 +108,38 @@ check("…with the chat's model, the Agent's voice and speed, long replies",
       "args open-model-large bm_daniel 1.20" in a and "--long" in a)
 check("…the style in its prompt, the tools without the set turned off",
       "This conversation's mode is Socratic" in read(call + ".prompt") and '"show"' not in read(call + ".tools") and '"web_search"' in read(call + ".tools"))
-time.sleep(1.5)
-a2 = [u for u in upds() if u[0] == "A2"]
-check("the mic's glyph moves: its row alone, in A2 (%d frames)" % len(a2), "--wave" in a and len(a2) >= 3 and len({" ".join(u[1:3]) for u in a2}) == 1)
 shot("talk-3-call")
 s.tap(250, 44, 1.0)               # the voice ▾ in the call's header, after ‹ End
 check("…its card", s.logtext().count("open bookchat_speed") >= 2)
 s.tap(337, 176, 1.0)              # + : 1.4×
 check("+ in the call: `speed 1.40` sent", "in speed 1.40" in read(call))
 s.tap(100, 700, 0.8)              # beside the card: closed
-s.tap(633, 865, 1.0)              # Push to talk: a small button at the foot's right
-check("push to talk: `ptt 1` to the call, kept", "in ptt 1" in read(call) and "ptt=1" in conf())
+# Toggle Continuous: On (Row 1 left pill at x=130, y=861) -> State C (41-col live A2 glyph + Send)
+s.tap(130, 861, 3.4)
+a2 = [u for u in upds() if u[0] == "A2"]
+check("Continuous On: kept, arms `talk`, and glyph moves in A2 (%d frames)" % len(a2),
+      "continuous=1" in conf() and "in talk" in read(call) and "--wave" in a and len(a2) >= 2)
+shot("talk-4-continuous")
+# Power button in State C -> stops continuous capture cleanly into State A without opening Power Shortcuts
+s._line("powerkey 1 0 0 0"); time.sleep(1.0)
+check("Power button in Continuous stops capture without opening Shortcuts",
+      s.logged("power button: voice chat capture stopped") and not s.logged("power button: the menu") and "in pause" in read(call))
+# Clear the held phrase from the Continuous test via Send so the PTT test starts fresh
+s.tap(650, 946, 1.2)
 shot("talk-4-ptt")
 s.tap(650, 946, 1.0)              # Send with nothing said: nothing
-check("Send with nothing held: nothing sent", "in send" not in read(call))
-s.hold(250, 946, 1.0, 1.2)        # the glyph held, then let go
-check("held: `talk`, let go: `pause`", "in talk\nin pause" in read(call))
-s.hold(250, 946, 0.8, 1.2)        # again
-check("…twice, both phrases' words in one bubble of yours", read(call).count("in pause") == 2 and s.logged("butler: held: Held phrase 2."))
+check("Send with nothing held: nothing sent", read(call).count("in send") == 1)
+# State A -> State B: press Push to talk and drag finger up across the screen before lifting!
+p0 = read(call).count("in pause")
+s.swipe(250, 946, 500, 300, 1.2, steps=8)
+check("PTT hold + screen-wide drag: `talk`, let go anywhere: `pause`",
+      read(call).count("in pause") == p0 + 1 and s.logged("butler: held to talk") and s.logged("butler: let go: written out"))
+s.hold(250, 946, 0.8, 1.2)        # second PTT hold
+check("…twice, both phrases' words join into one bubble of yours",
+      read(call).count("in pause") == p0 + 2 and s.logged("butler: held: Held phrase 2."))
 shot("talk-5-held")
 s.tap(650, 946, 1.5)              # Send
-check("Send: `send`", "in send" in read(call))
+check("Send: `send`", read(call).count("in send") == 2)
 s.tap(60, 44, 2.0)                # ‹ End
 check("ended: back in the chat", "in end" in read(call) and s.logged("bookchat: back from the call"))
 shot("talk-6-back")

@@ -1278,8 +1278,10 @@ static void on_line(char *l) {
 			lines_free(a->frame, a->nframe);
 			a->frame = a->build, a->nframe = a->nbuild;
 			a->build = NULL, a->nbuild = a->capbuild = a->building = 0;
-			int d = json_get(l, t, 0, "depth"), rd = json_get(l, t, 0, "redraw");
+			int d = json_get(l, t, 0, "depth"), rd = json_get(l, t, 0, "redraw"), sn = json_get(l, t, 0, "screen");
 			a->depth = d >= 0 ? (int)json_int(l, t, d) : 1;
+			if (sn >= 0 && t[sn].type == J_STR) json_str(l, t, sn, a->screen_name, sizeof(a->screen_name));
+			else a->screen_name[0] = 0;
 			a->back_at = 0;
 			if (!a->frames++) {
 				a->first_at = now_ms();
@@ -1410,6 +1412,9 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "status_open")) status_open();
 	else if (json_eq(l, t, c, "record")) pa_snd_record(a, l, t);
 	else if (json_eq(l, t, c, "record_stop")) pa_snd_record_stop(a);
+	else if (json_eq(l, t, c, "record_pause")) pa_snd_record_pause(a);
+	else if (json_eq(l, t, c, "record_resume")) pa_snd_record_resume(a);
+	else if (json_eq(l, t, c, "capturing")) { int k = json_get(l, t, 0, "on"); a->capturing = k >= 0 && json_int(l, t, k) != 0; }
 	else if (json_eq(l, t, c, "play")) pa_snd_play(a, l, t);
 	else if (json_eq(l, t, c, "play_stop")) pa_snd_play_stop(a);
 	else if (json_eq(l, t, c, "play_ctl")) pa_snd_play_ctl(a, l, t);
@@ -1880,6 +1885,7 @@ void pa_stop(PyApp *a, const char *why) {	if (!pa_alive(a)) return;
 	a->exiting = 1;   /* (stopped by us: not its crash) */
 	pa_halt(a);
 	a->state = PA_OFF;
+	a->capturing = 0, a->screen_name[0] = 0;
 	frame_clear(a);
 	/* pa_ended isn't called for an explicit stop, so clear sync_busy here or later pyapp_sync_now calls will skip it */
 	if (a->mode == PA_BG_SYNC) {
@@ -2511,6 +2517,7 @@ static void pa_leave(PyApp *a) {
 	if (a->ed_on) ed_close(), a->ed_on = 0;
 	a->screen->moves = 0, a->over = 0, a->sc_on = 0;
 	a->screen->fingers = a->fingers = 0;
+	a->capturing = 0;
 	pa_media_leave(a);
 	free(a->backdrop), a->backdrop = NULL;
 	a->visible = 0, a->hidden_at = now_ms(), a->back_at = 0;
@@ -2794,6 +2801,26 @@ int pyapp_goto(const char *name) {
 	if (o) pa_send_json(a, o);
 	free(o);
 	pa_wait(a, f0, PA_FIRST_MS);
+	return 1;
+}
+int pyapp_capture_active(void) {
+	PyApp *a = pa_by_screen(top());
+	return a && a->state == PA_RUNNING && pa_alive(a) && a->capturing;
+}
+int pyapp_power_stop(void) {
+	PyApp *a = pa_by_screen(top());
+	if (!a || a->state != PA_RUNNING || !pa_alive(a) || !a->capturing) return 0;
+	pa_send_json(a, "{\"ev\":\"stop_capture\"}");
+	return 1;
+}
+int pyapp_screen_is(const char *app_id, const char *screen_name) {
+	PyApp *a = pa_by_screen(top());
+	return a && a->state == PA_RUNNING && pa_alive(a) && !strcmp(a->id, app_id) && !strcmp(a->screen_name, screen_name);
+}
+int pyapp_headset_press(const char *app_id) {
+	PyApp *a = pa_by_screen(top());
+	if (!a || a->state != PA_RUNNING || !pa_alive(a) || strcmp(a->id, app_id) != 0) return 0;
+	pa_send_json(a, "{\"ev\":\"headset_press\"}");
 	return 1;
 }
 

@@ -183,12 +183,15 @@ static void line_add(int w, const char *s) {
 enum { C_OFF, C_STARTING, C_LISTENING, C_HEARING, C_THINKING, C_SPEAKING, C_ENDING };
 static int call = C_OFF;
 static VGlyph vg = {.rows = 3};
-static int holding, pieces_out, draft_open, send_pending;   /* push to talk: finger on glyph; held phrases being written out; draft bubble open; Send tapped */
+static int holding, pieces_out, draft_open, send_pending;   /* capture: finger on PTT; held phrases being written out; draft bubble open; Send tapped */
+static int continuous;                        /* 1 = State C (Continuous hands-free), 0 = State A/B (PTT) */
+static double cap_acc_s, cap_start_ms;        /* active capture elapsed seconds for ~M:SS (5 s step) */
+static int cap_shown_bucket = -1;             /* last drawn 5 s timer bucket (-1 = hidden) */
 static int tool_pending;                      /* active async tool calls while thinking */
 static char tool_icon[32], tool_chip[160];    /* current tool's icon name & short label shown under Thinking… */
 static double bt_off, bt_max_off, bt_view_top, bt_view_bot;   /* transcript scroll state */
 static int bt_follow = 1;
-static Rect gbox;                             /* glyph button rect for push-to-talk hold */
+static Rect gbox;                             /* Push-to-talk button rect in State A */
 static char note[200];
 static int note_soft;   /* (the note is a hint for one tap: the call's next state clears it) */
 /* identity prompts and voice-call instructions passed to cyberslate-butler */
@@ -206,19 +209,40 @@ static const char *const ASSIST =
 	"one. When what they asked for is done and you have nothing to ask them, call end_call in the same reply as your "
 	"last sentence: the call hangs up once that sentence has been said. Keep the call open when you asked them "
 	"something, when something waits for their “approved”, or when they are plainly not finished.";
-/* Push to talk (useful in wind or noisy environments): stored as butler.conf ptt=1, toggled live via `ptt 1|0` and
- * persisted for future calls. When on, voice activity never starts or interrupts turns; holding the glyph (or headset
- * Play) records phrases, cutting in on speech, and Send (or Play again) submits them. */
-static int ptt_on(void) {
+/* Remembered Continuous / PTT preference (butler.conf continuous=1|0; defaults to 0 = PTT).
+ * cyberslate-call always runs in explicit-send mode (`ptt=1`) so both PTT holds (State B) and hands-free Continuous
+ * streaming (State C) buffer cleanly without accidental mid-thought VAD cutoffs until Send is tapped. */
+static int continuous_cfg(void) {
 	char p[700], v[8];
 	cfg_path(p, sizeof(p), "butler.conf");
-	return cfg_get(p, "ptt", v, sizeof(v)) && !strcmp(v, "1");
+	return cfg_get(p, "continuous", v, sizeof(v)) && !strcmp(v, "1");
 }
-static void ptt_set(int on) {
+static void continuous_save(int on) {
 	char p[700];
 	cfg_path(p, sizeof(p), "butler.conf");
-	cfg_set(p, "ptt", on ? "1" : "0");
-	logm("butler: push to talk %s", on ? "on" : "off");
+	cfg_set(p, "continuous", on ? "1" : "0");
+	logm("butler: continuous %s", on ? "on" : "off");
+}
+static void cap_timer_start(void) {
+	if (cap_start_ms <= 0) cap_start_ms = now_ms();
+}
+static void cap_timer_pause(void) {
+	if (cap_start_ms > 0) {
+		double dt = (now_ms() - cap_start_ms) / 1000.0;
+		if (dt > 0) cap_acc_s += dt;
+		cap_start_ms = 0;
+	}
+}
+static void cap_timer_reset(void) {
+	cap_acc_s = 0, cap_start_ms = 0, cap_shown_bucket = -1;
+}
+static double cap_elapsed_s(void) {
+	double s = cap_acc_s;
+	if (cap_start_ms > 0) {
+		double dt = (now_ms() - cap_start_ms) / 1000.0;
+		if (dt > 0) s += dt;
+	}
+	return s;
 }
 /* Tool calls from the model (`ID NAME JSON`), answered with call_tool_result (tools live in agenttools.c):
  *   web, views, read_calendar: run in a child (`rossini agent-tool`); rendered views are appended as inline pictures;
@@ -355,18 +379,35 @@ static void on_call(const char *what, const char *v, void *ctx) {
 	(void)ctx;
 	if (!strcmp(what, "wave")) {   /* (what the mic hears: the glyph's row alone, nothing else drawn) */
 		vglyph_wave(&vg, v);
-		if (call != C_OFF && call != C_ENDING && top() == &agent_call_screen) vglyph_frame(&vg, 1);
+		if (call != C_OFF && call != C_ENDING && (holding || continuous) && top() == &agent_call_screen) vglyph_frame(&vg, 1);
 		return;
 	}
 	if (!strcmp(what, "state")) {
 		if (note_soft) note[0] = 0, note_soft = 0;
 		call = !strcmp(v, "listening") ? C_LISTENING : !strcmp(v, "hearing") ? C_HEARING : !strcmp(v, "thinking") ? C_THINKING : C_SPEAKING;
-		if (call == C_THINKING) send_pending = 0, draft_open = 0, pieces_out = 0, live_partial[0] = 0, bt_follow = 1;   /* (sent: the next words are a new bubble) */
-		else if (call == C_SPEAKING || call == C_HEARING) send_pending = 0, tool_icon[0] = tool_chip[0] = 0;
-		else if (call == C_LISTENING && !pieces_out) tool_icon[0] = tool_chip[0] = 0;
+		if (call == C_THINKING) {
+			cap_timer_reset();
+			send_pending = 0, draft_open = 0, pieces_out = 0, live_partial[0] = 0, bt_follow = 1;
+		} else if (call == C_HEARING) {
+			cap_timer_start();
+			send_pending = 0, tool_icon[0] = tool_chip[0] = 0;
+		} else if (call == C_SPEAKING) {
+			cap_timer_pause();
+			send_pending = 0, tool_icon[0] = tool_chip[0] = 0;
+		} else if (call == C_LISTENING) {
+			if (!pieces_out) tool_icon[0] = tool_chip[0] = 0;
+			if (continuous && !holding && !send_pending) {
+				/* Hands-free Continuous mode: immediately re-arm mic streaming without VAD pause cutoffs. */
+				call_talk();
+				cap_timer_start();
+			} else if (!holding) {
+				cap_timer_pause();
+			}
+		}
 	} else if (!strcmp(what, "holding")) {
 		pieces_out = atoi(v);
 	} else if (!strcmp(what, "partial")) {
+		if (note_soft) note[0] = 0, note_soft = 0;
 		snprintf(live_partial, sizeof(live_partial), "%s", v);
 		bt_follow = 1;
 	} else if (!strcmp(what, "saved")) {
@@ -375,6 +416,8 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		saved_cnt = c, saved_secs = s;
 		if (saved_cnt > 0) send_pending = 0;
 	} else if (!strcmp(what, "heard+")) {   /* (continuation chunk: appends to current bubble) */
+		if (note_soft) note[0] = 0, note_soft = 0;
+		if (pieces_out > 0) pieces_out--;
 		live_partial[0] = 0;
 		if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, v), said_save();
 		else line_add(0, v), draft_open = 1;
@@ -382,17 +425,23 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		logm("butler: held+: %.120s", v);
 		heard(v);
 	} else if (!strcmp(what, "heard")) {   /* (a distinct PTT press written out: its own bubble, kept for Send) */
+		if (note_soft) note[0] = 0, note_soft = 0;
+		if (pieces_out > 0) pieces_out--;
 		live_partial[0] = 0;
-		line_add(0, v), draft_open = 1, bt_follow = 1;
+		if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, v), said_save();
+		else line_add(0, v), draft_open = 1;
+		bt_follow = 1;
 		logm("butler: held: %.120s", v);
 		heard(v);
 	} else if (!strcmp(what, "you") || !strcmp(what, "typed")) {
+		if (note_soft) note[0] = 0, note_soft = 0;
 		live_partial[0] = 0;
 		draft_open = 0, bt_follow = 1;
 		line_add(0, v);
 		logm("butler: you: %.120s", v);
 		heard(v);
 	} else if (!strcmp(what, "agent")) {
+		if (note_soft) note[0] = 0, note_soft = 0;
 		send_pending = 0, tool_icon[0] = tool_chip[0] = 0;
 		line_add(1, v);   /* (a sentence as it starts to be said: shown then, not at the turn's end) */
 	} else if (!strcmp(what, "cut")) {
@@ -401,12 +450,14 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		return;
 	} else if (!strcmp(what, "err")) snprintf(note, sizeof(note), "%s", v), note_soft = 0, send_pending = 0;
 	else if (!strcmp(what, "unheard")) {
+		if (pieces_out > 0) pieces_out--;
 		if (!draft_open && pieces_out <= 0) send_pending = 0;
-		snprintf(note, sizeof(note), "Nothing was heard: hold the dots while you speak"), note_soft = 1;
+		snprintf(note, sizeof(note), "Nothing heard — hold Push to talk while speaking"), note_soft = 1;
 	}
 	else if (!strcmp(what, "tool")) tool_do(v);
-	else if (!strcmp(what, "ending")) { call = C_ENDING; return; }
+	else if (!strcmp(what, "ending")) { call = C_ENDING; cap_timer_pause(); return; }
 	else if (!strcmp(what, "ended")) {   /* (the glyph's two-level frames leave their traces: one flash takes them) */
+		cap_timer_reset();
 		if (deleting_chat) {
 			deleting_chat = 0;
 			call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
@@ -479,7 +530,9 @@ static void start_as(const char *first) {
 	snprintf(marks, sizeof(marks), "%s/chats/.voice-skills", cs_home);
 	write_file(marks, "");   /* (the skills given in this call: none yet) */
 	pn = 0, pn_line = -1;
-	CallOpts o = {.owner = "Voice mode", .model = mid, .ptt = ptt_on(), .voice = v, .speed = speed_x(), .prompt = prompt,
+	continuous = continuous_cfg();
+	cap_timer_reset();
+	CallOpts o = {.owner = "Voice mode", .model = mid, .ptt = 1, .voice = v, .speed = speed_x(), .prompt = prompt,
 		      .tools = tools, .can_end = 1, .first = first, .wave = 1, .long_replies = long_replies()};
 	vglyph_reset(&vg, 0);
 	if (!call_start(&o, on_call, NULL, why, sizeof(why))) { snprintf(note, sizeof(note), "%s", why); return; }
@@ -571,13 +624,30 @@ void agent_call_open_about(const char *dir, const char *title) {   /* (agent.h; 
 	agent_article_new(dir, title);
 	agent_call_new(&dir, &title, 1);
 }
-int agent_call_ptt_button(void) {   /* (agent.h) headset Play button during push-to-talk: toggles between talk and send */
-	if (call == C_OFF || call == C_ENDING || call == C_STARTING || !ptt_on()) return 0;
+int agent_call_ptt_button(void) {   /* (agent.h) headset Play button during voice call: toggles between talk and send */
+	if (call == C_OFF || call == C_ENDING || call == C_STARTING) return 0;
 	if (call == C_HEARING) send_pending = 1, bt_follow = 1, call_send();
 	else call_talk();
 	logm("butler: the headset's Play: %s", call == C_HEARING ? "send" : "talk");
 	if (top() == &agent_call_screen) redraw(RD_FAST);
 	return 1;
+}
+int agent_call_capturing(void) {
+	return top() == &agent_call_screen && call != C_OFF && call != C_ENDING && (holding || continuous);
+}
+void agent_call_power_stop(void) {
+	if (top() != &agent_call_screen || call == C_OFF || call == C_ENDING) return;
+	if (!holding && !continuous) return;
+	holding = 0;
+	continuous = 0;
+	cap_timer_pause();
+	if (call == C_HEARING) {
+		call_pause();
+		if (!pieces_out) pieces_out = 1;
+	}
+	vglyph_reset(&vg, 0);
+	logm("butler: stopped capture via power button");
+	redraw(RD_FAST);
 }
 /* (agent.h) open the call screen and start a call with TEXT as the first spoken turn; returns 0 if locked, busy,
  * offline, or no call-capable headset is connected */
@@ -606,18 +676,27 @@ void icon_agent_call(double cx, double cy, double s, int g) {   /* (agent.h) its
 	disc(cx, cy, s * 0.08, g);
 }
 /* transcript layout metrics (user words in a dotted bubble on the right, agent words on the left) */
-#define CTL_H 64.0
-#define GPAD 12.0     /* (the glyph's button: its frame this far round the dots) */
-#define SEND_W 150.0
+#define DOCK_BOT  (DH - 18.0)
+#define DOCK_R2_H 112.0
+#define DOCK_R2_Y (DOCK_BOT - DOCK_R2_H)
+#define DOCK_GAP  10.0
+#define DOCK_R1_H 46.0
+#define DOCK_R1_Y (DOCK_R2_Y - DOCK_GAP - DOCK_R1_H)
+#define DOCK_TOP  (DOCK_R1_Y - 8.0)
+#define DOCK_A_L  464.0
+#define DOCK_A_R  218.0
+#define DOCK_C_L  524.0
+#define DOCK_C_R  158.0
+#define DOCK_BGAP 16.0
 #define LINE_PT 9.0   /* matches the chat transcript size (T_PT) */
-#define BUB_PX 18.0
+#define BUB_PX 16.0
 #define BUB_PY 10.0
 #define TAIL_H 16.0
 #define CARD_H 190.0
 static double said_h(int i, double w) {   /* line I's height as drawn (a bubble's with its tail), and the gap after it */
 	if (who[i] == 2) return CARD_H + 24;
 	if (who[i] == 3) return agent_view_file(lines[i], &(int){0}, &(int){0}) ? 64 : 0;
-	double tw = who[i] ? w : w * 0.8 - 2 * BUB_PX;
+	double tw = who[i] ? w : w * 0.92 - 2 * BUB_PX;
 	double h = text_lines(SANS, LINE_PT, tw, lines[i]) * line_h(SANS, LINE_PT);
 	return (who[i] ? h : h + 2 * BUB_PY + TAIL_H) + 18;
 }
@@ -718,42 +797,86 @@ static void bt_draw(void) {
 		y += 32;
 	}
 	if (note[0]) y = text_wrap(SANS, 9, MARGIN, y, w, 2, 0, LEFT, DARK, note) + 8;
-	double bh2 = vglyph_h(&vg) + 2 * GPAD, by = DH - 24 - bh2, sy = by - 50;
+	double by = DOCK_R2_Y, bh2 = DOCK_R2_H, sy = DOCK_R1_Y;
 	int show_think = call == C_THINKING || (send_pending && in_call && call != C_ENDING);
 	if (in_call) {
-		int pt = ptt_on(), held = holding || call == C_HEARING;
-		if (pt) {
-			vg.cols = (int)((w - SEND_W - 20 - 2 * GPAD) / VG_P);
-			double gw = vglyph_w(&vg) + 2 * GPAD;
-			vg.x = MARGIN + GPAD, vg.y = by + GPAD;
-			gbox = (Rect){(int)MARGIN, (int)by, (int)gw, (int)bh2};
-			round_frame(MARGIN, by, gw, bh2, 22, held ? 7 : 2.5, BLACK);
-			int can_send = (draft_open || pieces_out > 0 || call == C_HEARING || live_partial[0]) && !send_pending && call != C_ENDING && saved_cnt == 0;
-			double sx = DW - MARGIN - SEND_W;
-			if (can_send) button(HOT_SEND, sx, by, SEND_W, bh2, "Send", 1);
+		int state_b = !continuous && holding;
+		int state_c = continuous && !holding;
+		int can_send = (draft_open || pieces_out > 0 || call == C_HEARING || live_partial[0]) && !send_pending && call != C_ENDING && saved_cnt == 0;
+		/* Row 1: Left [ Continuous: On/Off ] pill · Center ~M:SS (5 s step) · Right status */
+		const char *pl = continuous ? "Continuous: On" : "Continuous: Off";
+		double pw = text_w(SEMI, 8.5, pl) + 34, ph = 42, px = MARGIN, py = sy + 2;
+		if (continuous) round_rect(px, py, pw, ph, ph / 2, BLACK);
+		else round_rect(px, py, pw, ph, ph / 2, WHITE), round_frame(px, py, pw, ph, ph / 2, 2, BLACK);
+		text_box(SEMI, 8.5, px, py, pw, ph, CENTRE, continuous ? WHITE : BLACK, pl);
+		if (!state_b) hot_shape(HOT_PTT, px - 8, py - 10, pw + 16, ph + 20, px, py, pw, ph, ph / 2);
+
+		double el = cap_elapsed_s();
+		if (state_b || state_c || el >= 1.0) {
+			int bkt = ((int)el / 5) * 5;
+			cap_shown_bucket = bkt;
+			char tb[24];
+			snprintf(tb, sizeof(tb), "~%d:%02d", bkt / 60, bkt % 60);
+			text_box(SEMI, 9.5, DW / 2 - 72, sy, 144, DOCK_R1_H, CENTRE, (state_b || state_c) ? BLACK : DARK, tb);
+		} else {
+			cap_shown_bucket = -1;
+		}
+
+		const char *s1 = call == C_STARTING ? "Connecting…"
+			       : state_b || (state_c && call == C_HEARING) ? "Recording"
+			       : show_think ? "Thinking…"
+			       : pieces_out > 0 ? "Writing out…"
+			       : call == C_SPEAKING ? "Speaking"
+			       : call == C_ENDING ? "Ending…"
+			       : state_c ? "Recording"
+			       : "Paused";
+		int muted_st = !strcmp(s1, "Paused");
+		text_box(SEMI, 9.5, DW / 2 + 76, sy, DW - MARGIN - (DW / 2 + 76), DOCK_R1_H, RIGHT, muted_st ? GRAY : BLACK, s1);
+
+		/* Row 2: State A (PTT + Send) | State B (full-width 52-col glyph) | State C (41-col glyph + Send) */
+		if (state_b) {
+			gbox = (Rect){0, 0, 0, 0};
+			round_rect(MARGIN, by, w, bh2, 22, WHITE);
+			round_frame(MARGIN, by, w, bh2, 22, 5.5, BLACK);
+			vg.cols = VG_COLS;
+			vg.x = MARGIN + (w - vglyph_w(&vg)) / 2.0;
+			vg.y = by + (bh2 - vglyph_h(&vg)) / 2.0;
+			vglyph_draw(&vg);
+		} else if (state_c) {
+			gbox = (Rect){0, 0, 0, 0};
+			round_rect(MARGIN, by, DOCK_C_L, bh2, 22, WHITE);
+			round_frame(MARGIN, by, DOCK_C_L, bh2, 22, 3.5, BLACK);
+			vg.cols = 41;
+			vg.x = MARGIN + (DOCK_C_L - vglyph_w(&vg)) / 2.0;
+			vg.y = by + (bh2 - vglyph_h(&vg)) / 2.0;
+			vglyph_draw(&vg);
+			double sx = MARGIN + DOCK_C_L + DOCK_BGAP;
+			if (can_send) button(HOT_SEND, sx, by, DOCK_C_R, bh2, "Send", 1);
 			else {
-				round_rect(sx, by, SEND_W, bh2, 18, WHITE);
-				round_frame(sx, by, SEND_W, bh2, 18, 2, LIGHT);
-				text_box(SEMI, 13, sx + 8, by, SEND_W - 16, bh2, CENTRE, GRAY, "Send");
+				round_rect(sx, by, DOCK_C_R, bh2, 22, WHITE);
+				round_frame(sx, by, DOCK_C_R, bh2, 22, 2, LIGHT);
+				text_box(SEMI, 12.5, sx + 8, by, DOCK_C_R - 16, bh2, CENTRE, GRAY, "Send");
 			}
 		} else {
-			vg.cols = 0, vg.x = (DW - VG_W) / 2, vg.y = by + GPAD;
-			gbox = (Rect){0, 0, 0, 0};
+			gbox = (Rect){(int)MARGIN, (int)by, (int)DOCK_A_L, (int)bh2};
+			round_rect(MARGIN, by, DOCK_A_L, bh2, 22, WHITE);
+			round_frame(MARGIN, by, DOCK_A_L, bh2, 22, 3, BLACK);
+			if (!draft_open && !live_partial[0]) {
+				text_box(BOLD, 13, MARGIN + 12, by + 18, DOCK_A_L - 24, 42, CENTRE, BLACK, "Push to talk");
+				text_box(SANS, 8.5, MARGIN + 12, by + 62, DOCK_A_L - 24, 30, CENTRE, GRAY, "Hold anywhere");
+			} else {
+				text_box(BOLD, 13, MARGIN + 12, by, DOCK_A_L - 24, bh2, CENTRE, BLACK, "Push to talk");
+			}
+			double sx = MARGIN + DOCK_A_L + DOCK_BGAP;
+			if (can_send) button(HOT_SEND, sx, by, DOCK_A_R, bh2, "Send", 1);
+			else {
+				round_rect(sx, by, DOCK_A_R, bh2, 22, WHITE);
+				round_frame(sx, by, DOCK_A_R, bh2, 22, 2, LIGHT);
+				text_box(SEMI, 12.5, sx + 8, by, DOCK_A_R - 16, bh2, CENTRE, GRAY, "Send");
+			}
 		}
-		vglyph_draw(&vg);
-		const char *s1 = call == C_STARTING ? "Calling…" : held ? "Hearing you"
-			       : show_think ? ""
-			       : pt && pieces_out > 0 ? "Writing out…"
-			       : call == C_LISTENING ? (pt ? "Hold below to talk" : "Listening") : call == C_HEARING ? "Hearing you"
-			       : call == C_SPEAKING ? "Speaking" : "Ending…";
-		const char *pl = pt ? "Push to talk: On" : "Push to talk: Off";
-		double pw = text_w(SANS, 8.5, pl) + 36, ph = 44, px = DW - MARGIN - pw, py = sy + 1;
-		if (s1[0]) text_box(SEMI, 10, MARGIN, sy, px - MARGIN - 12, 44, LEFT, BLACK, s1);
-		if (pt) round_rect(px, py, pw, ph, ph / 2, BLACK);
-		else round_frame(px, py, pw, ph, ph / 2, 2, BLACK);
-		text_box(SANS, 8.5, px, py, pw, ph, CENTRE, pt ? WHITE : BLACK, pl);
-		hot_shape(HOT_PTT, px - 10, py - 10, pw + 20, ph + 20, px, py, pw, ph, ph / 2);
-	} else {   /* (Call: to try again, where the glyph is in a call) */
+	} else {   /* (Call: to try again, where the dock is in a call) */
+		gbox = (Rect){0, 0, 0, 0};
 		round_rect(MARGIN, by, w, bh2, 22, WHITE);
 		round_frame(MARGIN, by, w, bh2, 22, 3, BLACK);
 		double lw = text_w(BOLD, 14, "Call"), ix = DW / 2 - (lw + 70) / 2;
@@ -761,7 +884,7 @@ static void bt_draw(void) {
 		text_box(BOLD, 14, ix + 70, by, lw + 10, bh2, LEFT, BLACK, "Call");
 		hot_shape(HOT_CALL, MARGIN, by - 10, w, bh2 + 20, MARGIN, by, w, bh2, 22);
 	}
-	bottom = sy - 10;
+	bottom = DOCK_TOP;
 	/* Offline saved-audio glyph card: shows audio is safely kept while waiting for Wi-Fi (or tap to resume) */
 	if (saved_cnt > 0 && bottom - y > 160) {
 		double sh = 74, cy = bottom - sh - 6;
@@ -883,14 +1006,14 @@ static void bt_draw(void) {
 	double live_h = 0;
 	if (live_own) {
 		snprintf(live_buf, sizeof(live_buf), "%s…", live_partial);
-		double tw = w * 0.8 - 2 * BUB_PX;
+		double tw = w * 0.92 - 2 * BUB_PX;
 		live_h = text_lines(SANS, LINE_PT, tw, live_buf) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
 	}
 	double top = y + 10, view = bottom - top, total = think_h + tool_h + live_h;
 	for (int i = 0; i < nlines; i++) {
 		if (live_inline && i == nlines - 1) {
 			snprintf(live_buf, sizeof(live_buf), "%s %s…", lines[i], live_partial);
-			double tw = w * 0.8 - 2 * BUB_PX;
+			double tw = w * 0.92 - 2 * BUB_PX;
 			total += text_lines(SANS, LINE_PT, tw, live_buf) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
 		} else total += said_h(i, w);
 	}
@@ -907,7 +1030,7 @@ static void bt_draw(void) {
 		const char *ltxt = (live_inline && i == nlines - 1) ? live_buf : lines[i];
 		double hgt;
 		if (live_inline && i == nlines - 1) {
-			double tw = w * 0.8 - 2 * BUB_PX;
+			double tw = w * 0.92 - 2 * BUB_PX;
 			hgt = text_lines(SANS, LINE_PT, tw, ltxt) * line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 18;
 		} else hgt = said_h(i, w);
 		if (who[i] == 3) vis_ord++;
@@ -932,9 +1055,11 @@ static void bt_draw(void) {
 					nview_hot++;
 				}
 			} else if (who[i]) text_wrap(SANS, LINE_PT, MARGIN, ly, w, 0, 0, LEFT, BLACK, ltxt);
-			else {   /* yours: a dotted bubble on the right, as your questions in the Agent's chat */
-				double tw = w * 0.8 - 2 * BUB_PX, one = text_w(SANS, LINE_PT, ltxt);
-				double bw2 = (one < tw ? one : tw) + 2 * BUB_PX, bx = DW - MARGIN - bw2;
+			else {   /* yours: a dotted bubble on the right, 92% max width */
+				double tw = w * 0.92 - 2 * BUB_PX, one = text_w(SANS, LINE_PT, ltxt);
+				double bw2 = (one < tw ? one : tw) + 2 * BUB_PX;
+				if (bw2 < 68.0) bw2 = 68.0;
+				double bx = DW - MARGIN - bw2;
 				dotted_bubble(bx, ly, bw2, hgt - 18 - TAIL_H, 20);
 				text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, ltxt);
 			}
@@ -943,8 +1068,10 @@ static void bt_draw(void) {
 	}
 	if (live_own) {
 		if (ly + live_h > top - 4 && ly < bottom) {
-			double tw = w * 0.8 - 2 * BUB_PX, one = text_w(SANS, LINE_PT, live_buf);
-			double bw2 = (one < tw ? one : tw) + 2 * BUB_PX, bx = DW - MARGIN - bw2;
+			double tw = w * 0.92 - 2 * BUB_PX, one = text_w(SANS, LINE_PT, live_buf);
+			double bw2 = (one < tw ? one : tw) + 2 * BUB_PX;
+			if (bw2 < 68.0) bw2 = 68.0;
+			double bx = DW - MARGIN - bw2;
 			dotted_bubble(bx, ly, bw2, live_h - 18 - TAIL_H, 20);
 			text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw2 - 2 * BUB_PX + 1, 0, 0, LEFT, BLACK, live_buf);
 		}
@@ -1024,23 +1151,31 @@ static void back_to_chat(void) {
 	if (n[0]) agent_back_from_call(n);
 }
 static void bt_event(const Ev *e) {
-	/* push to talk: a finger down on the glyph talks, its lift writes it out (the next words join your bubble) */
-	if (e->type == EV_DOWN && call != C_OFF && call != C_STARTING && call != C_ENDING && ptt_on() && gbox.w > 0 &&
+	/* State A -> State B: finger DOWN on Push to talk latches full-row living glyph across the entire screen. */
+	if (e->type == EV_DOWN && call != C_OFF && call != C_STARTING && call != C_ENDING && !continuous && gbox.w > 0 &&
 	    e->x0 >= gbox.x && e->x0 < gbox.x + gbox.w && e->y0 >= gbox.y && e->y0 < gbox.y + gbox.h) {
+		if (note_soft) note[0] = 0, note_soft = 0;
 		holding = 1, bt_follow = 1;
+		cap_timer_start();
+		vglyph_reset(&vg, 220);
 		call_talk();
 		logm("butler: held to talk");
-		redraw_area(drect(gbox.x - 8, gbox.y - 60, DW - gbox.x, gbox.h + 68));   /* (the frame and the line over it, at once) */
+		redraw_area(drect(MARGIN - 6, DOCK_R1_Y - 4, DW - 2 * MARGIN + 12, DOCK_BOT - DOCK_R1_Y + 10));
 		return;
 	}
-	if (e->type == EV_UP && holding) {
-		holding = 0;
-		if (call == C_HEARING) {
-			call_pause();
-			if (!pieces_out) pieces_out = 1;   /* (synced to exact pending count by helper's `holding N`) */
+	/* While holding PTT (State B), finger drift anywhere on screen is ignored until EV_UP ends the hold. */
+	if (holding) {
+		if (e->type == EV_UP) {
+			holding = 0;
+			cap_timer_pause();
+			if (call == C_HEARING) {
+				call_pause();
+				if (!pieces_out) pieces_out = 1;
+			}
+			vglyph_reset(&vg, 0);
+			logm("butler: let go: written out");
+			redraw_area(drect(MARGIN - 6, DOCK_R1_Y - 4, DW - 2 * MARGIN + 12, DOCK_BOT - DOCK_R1_Y + 10));
 		}
-		logm("butler: let go: written out");
-		redraw(RD_FAST);
 		return;
 	}
 	if (e->type == EV_KEY && bt_max_off > 4) {
@@ -1126,15 +1261,32 @@ static void bt_event(const Ev *e) {
 		}
 		return;
 	}
-	if (e->hot == HOT_PTT && call != C_OFF) {   /* (in a call: the helper at once, and the next call's) */
-		ptt_set(!ptt_on());
-		call_ptt(ptt_on());
-		redraw(RD_FAST);
+	if (e->hot == HOT_PTT && call != C_OFF && call != C_ENDING) {   /* Row 1 left: Continuous: On/Off pill */
+		continuous = !continuous;
+		continuous_save(continuous);
+		if (continuous) {
+			if (note_soft) note[0] = 0, note_soft = 0;
+			bt_follow = 1;
+			vglyph_reset(&vg, 220);
+			if (call == C_LISTENING || call == C_SPEAKING) {
+				call_talk();
+				cap_timer_start();
+			}
+		} else {
+			cap_timer_pause();
+			if (call == C_HEARING) {
+				call_pause();
+				if (!pieces_out) pieces_out = 1;
+			}
+			vglyph_reset(&vg, 0);
+		}
+		redraw_area(drect(MARGIN - 6, DOCK_R1_Y - 4, DW - 2 * MARGIN + 12, DOCK_BOT - DOCK_R1_Y + 10));
 		return;
 	}
 	if (e->hot == HOT_SEND && call != C_OFF && call != C_ENDING) {   /* (what you said, all of it, answered) */
 		if ((!draft_open && !pieces_out && call != C_HEARING && !live_partial[0]) || send_pending || saved_cnt > 0) return;
 		send_pending = 1, bt_follow = 1;
+		cap_timer_reset();
 		call_send();
 		logm("butler: send");
 		redraw(RD_FAST);
@@ -1142,11 +1294,19 @@ static void bt_event(const Ev *e) {
 	}
 	if (e->hot == HOT_CALL && call == C_OFF) resumed = nlines > 0, start(), redraw(RD_FAST);
 }
-static void bt_leave(void) { hang_up(); }   /* (leaving the screen ends the call: the app's other screens don't show it) */
+static void call_screen_tick(void) {
+	if (call == C_OFF || call == C_ENDING) return;
+	if (!holding && !continuous) return;
+	int bkt = ((int)cap_elapsed_s() / 5) * 5;
+	if (bkt != cap_shown_bucket && !redraw_pending())
+		redraw_area(drect(DW / 2 - 74, DOCK_R1_Y, 148, DOCK_R1_H));
+}
+static void bt_leave(void) { cap_timer_reset(); hang_up(); }   /* (leaving the screen ends the call: the app's other screens don't show it) */
 static void bt_enter(void) {
 	agent_models_refresh();   /* (the Studio's models asked for again: once in 10 minutes) */
 	bt_follow = 1, bt_off = 0, deleting_chat = 0;
-	if (call == C_OFF) note[0] = 0, said_clear(), nv = call_nv = 0, talk_set[0] = 0;   /* (a new call, about nothing, unless told) */
+	continuous = continuous_cfg();
+	if (call == C_OFF) note[0] = 0, said_clear(), nv = call_nv = 0, talk_set[0] = 0, cap_timer_reset();   /* (a new call, about nothing, unless told) */
 	if (getenv("CYBERSLATE_PREVIEW") && !nlines) {   /* (previews: a conversation under the controls) */
 		line_add(0, "What's a good book for a long train ride?");
 		line_add(1, "Try The Remains of the Day by Kazuo Ishiguro. It's quiet, funny and sad, and it fits a long journey.");
@@ -1154,5 +1314,5 @@ static void bt_enter(void) {
 		line_add(1, "About two hundred and fifty pages, so a few hours of reading.");
 	}
 }
-Screen agent_call_screen = {.name = "butler", .enter = bt_enter, .draw = bt_draw, .event = bt_event, .leave = bt_leave, .moves = 1};
+Screen agent_call_screen = {.name = "butler", .enter = bt_enter, .draw = bt_draw, .event = bt_event, .tick = call_screen_tick, .leave = bt_leave, .moves = 1};
 

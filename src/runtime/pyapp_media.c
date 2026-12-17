@@ -81,10 +81,18 @@ static void mic_err(PyApp *a, const char *why) {
  * matching record request, early_take renames the open file to the requested path (the recorder keeps writing via its
  * fd) and forwards `rec` if already received. Unclaimed early recordings expire after EARLY_MS and are deleted; a
  * failed early start clears itself so the app's own request starts fresh and receives the error. */
-#define EARLY_MS 5000.0
+#define EARLY_MS 10000.0
 #define EARLY_NAME ".early.wav"
 #define EARLY_COPY ".early-copy.wav"
-static struct { int on, rec, clean, wave, copy; long max; double t0; char app[40]; } early;
+static struct {
+	int on, rec, clean, wave, copy, stream;
+	long max;
+	double t0;
+	char app[40];
+	char partial[1024];
+	char finals[4][1024];
+	int nfinals;
+} early;
 static void early_path_of(char *p, size_t n, const char *name) {
 	char dd[700];
 	pa_data(early.app, dd, sizeof(dd));
@@ -108,6 +116,8 @@ static void mic_line(char *l) {
 	PyApp *a = mic_app;
 	if (!a && early.on) {   /* (before its app has asked: what must not be lost is kept, the rest isn't for anyone yet) */
 		if (!strcmp(l, "rec")) early.rec = 1;
+		else if (!strncmp(l, "partial ", 8)) snprintf(early.partial, sizeof(early.partial), "%s", l + 8);
+		else if (!strncmp(l, "final ", 6) && early.nfinals < 4) snprintf(early.finals[early.nfinals++], sizeof(early.finals[0]), "%s", l + 6);
 		else if (!strncmp(l, "err ", 4) || !strncmp(l, "done ", 5)) pa_early_clear(l, 0);
 		return;
 	}
@@ -132,7 +142,19 @@ static void mic_line(char *l) {
 		return;
 	}
 	if (!strcmp(l, "rec")) pa_log(a, "record: listening"), snd_say(a, "record", "rec", "0", 0);
-	else if (!strncmp(l, "done ", 5)) {
+	else if (!strcmp(l, "paused")) {
+		if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
+		snd_say(a, "record", "paused", "1", 0);
+	} else if (!strcmp(l, "resumed")) {
+		if (pa_vg_app == a) vglyph_reset(&pa_vg, 400);
+		snd_say(a, "record", "resumed", "1", 0);
+	} else if (!strncmp(l, "partial ", 8)) snd_say(a, "record", "partial", l + 8, 1);
+	else if (!strncmp(l, "final ", 6)) snd_say(a, "record", "final", l + 6, 1);
+	else if (!strncmp(l, "time ", 5)) {
+		char v[32];
+		snprintf(v, sizeof(v), "%d", atoi(l + 5));
+		snd_say(a, "record", "time", v, 0);
+	} else if (!strncmp(l, "done ", 5)) {
 		mic_app = NULL;
 		if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
 		char v[32];
@@ -314,7 +336,7 @@ static int snd_path_of(PyApp *a, const char *l, const jtok *t, const char *key, 
 	return ok;
 }
 static int snd_path(PyApp *a, const char *l, const jtok *t, char *p, size_t n, int must_exist) { return snd_path_of(a, l, t, "path", p, n, must_exist); }
-void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy) {   /* (cyberslate.h) 1: the recorder runs, for APP to take over */
+void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy, int stream) {   /* (cyberslate.h) 1: the recorder runs, for APP to take over */
 	char dd[700], p[760], maxs[24], at[16], at2[16] = "";
 	if (!voice_mic_cmd || !headset_stack() || !headset_calls() || !pyapp_screen(app)) return 0;
 	if (mic_app || early.on || helper_running(&pa_snd_mic) || dictate_state() > 0 || call_busy()) return 0;
@@ -337,17 +359,19 @@ void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int c
 	audio_quiet(app);
 	snprintf(maxs, sizeof(maxs), "%ld", max_s > 0 ? max_s : 3600L);
 	snprintf(at, sizeof(at), "@%d", fd);
-	const char *env[5];
+	const char *env[7];
 	int ne = 0;
 	if (!clean) env[ne++] = "MIC_NO_CLEAN", env[ne++] = "1";
 	if (wave) env[ne++] = "MIC_WAVE", env[ne++] = "1";
+	if (stream) env[ne++] = "MIC_STREAM", env[ne++] = "1";
 	env[ne] = NULL;
 	char *const av[] = {(char *)voice_mic_cmd, "record", at, maxs, copy ? at2 : NULL, NULL};
 	fcntl(fd, F_SETFD, 0);
 	int ok = helper_start(&pa_snd_mic, av, ne ? env : NULL);
 	close(fd);
 	if (fd2 >= 0) close(fd2);
-	early.on = 1, early.rec = 0, early.clean = clean != 0, early.wave = wave != 0, early.copy = copy != 0, early.max = atol(maxs), early.t0 = now_ms();
+	early.on = 1, early.rec = 0, early.clean = clean != 0, early.wave = wave != 0, early.copy = copy != 0,
+	early.stream = stream != 0, early.max = atol(maxs), early.t0 = now_ms(), early.partial[0] = 0, early.nfinals = 0;
 	if (!ok) { pa_early_clear("the recorder didn't start", 1); return 0; }
 	helper_watch(&pa_snd_mic, mic_poll);
 	logm("pyapp %s: record: started at the press (%s s at most), for the app to take over", app, maxs);
@@ -356,11 +380,11 @@ void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int c
 int pyapp_record_early_on(void) { return early.on; }   /* (cyberslate.h) one runs that no app has taken yet */
 /* the app's request meets the recorder the press started: 1 taken over (A has the recording, at P), 0 there was none
  * for it (one that was for another wish is stopped first) */
-static int early_take(PyApp *a, const char *p, const char *p2, long max_s, int clean, int wave) {
+static int early_take(PyApp *a, const char *p, const char *p2, long max_s, int clean, int wave, int stream, int paused) {
 	char dd[700], ep[760], n1[64], n2[256];
 	if (!early.on) return 0;
-	if (strcmp(a->id, early.app) || max_s != early.max || clean != early.clean || wave != early.wave || (p2 != NULL) != early.copy ||
-	    !helper_running(&pa_snd_mic)) {
+	if (paused || strcmp(a->id, early.app) || max_s != early.max || clean != early.clean || wave != early.wave ||
+	    stream != early.stream || (p2 != NULL) != early.copy || !helper_running(&pa_snd_mic)) {
 		pa_early_clear(strcmp(a->id, early.app) ? "another app asks" : "the app asks for another kind of recording", 1);
 		return 0;
 	}
@@ -385,19 +409,24 @@ static int early_take(PyApp *a, const char *p, const char *p2, long max_s, int c
 	if (wave) vglyph_reset(&pa_vg, 400);
 	pa_log(a, "record: taken over from the press (started %.0f ms earlier; %ld s at most)", now_ms() - early.t0, max_s);
 	if (early.rec) pa_log(a, "record: listening"), snd_say(a, "record", "rec", "0", 0);
+	for (int i = 0; i < early.nfinals; i++) snd_say(a, "record", "final", early.finals[i], 1);
+	if (early.partial[0]) snd_say(a, "record", "partial", early.partial, 1);
+	early.nfinals = 0, early.partial[0] = 0;
 	return 1;
 }
 void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700] = "", dd[700], maxs[24], at[16], at2[16] = "";
 	int mx = json_get(l, t, 0, "max"), cl = json_get(l, t, 0, "clean"), wv = json_get(l, t, 0, "wave"), cp = json_get(l, t, 0, "copy"),
-	    sl = json_get(l, t, 0, "slot");
+	    sl = json_get(l, t, 0, "slot"), st = json_get(l, t, 0, "stream"), ps = json_get(l, t, 0, "paused");
 	int slot = sl >= 0 ? (int)json_int(l, t, sl) : 0;
+	int stream = st >= 0 && json_int(l, t, st);
+	int paused = ps >= 0 && json_int(l, t, ps);
 	if (slot < 0 || slot > 2) slot = 0;
 	if (!voice_mic_cmd) { mic_err(a, "no recorder on this Kindle"); return; }
 	if (cp >= 0 && !snd_path_of(a, l, t, "copy", p2, sizeof(p2), 0)) { mic_err(a, "the copy must go in the app's data folder"); return; }
 	if (early.on) {   /* (the press started one: this request takes it over, or it is stopped and this goes on as ever) */
 		if (slot == 0 && snd_path(a, l, t, p, sizeof(p), 0) &&
 		    early_take(a, p, p2[0] ? p2 : NULL, mx >= 0 && json_int(l, t, mx) > 0 ? (long)json_int(l, t, mx) : 3600L,
-			       !(cl >= 0 && !json_int(l, t, cl)), wv >= 0 && json_int(l, t, wv)))
+			       !(cl >= 0 && !json_int(l, t, cl)), wv >= 0 && json_int(l, t, wv), stream, paused))
 			return;
 		if (early.on) pa_early_clear(slot ? "an explicit headset slot was requested" : "the app's path isn't its own", 1);
 	}
@@ -422,10 +451,12 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	snprintf(mic_dest2, sizeof(mic_dest2), "%s", p2);
 	snprintf(maxs, sizeof(maxs), "%ld", mx >= 0 && json_int(l, t, mx) > 0 ? (long)json_int(l, t, mx) : 3600L);
 	snprintf(at, sizeof(at), "@%d", fd);
-	const char *env[7];
+	const char *env[11];
 	int ne = 0;
 	if (cl >= 0 && !json_int(l, t, cl)) env[ne++] = "MIC_NO_CLEAN", env[ne++] = "1";
 	if (wv >= 0 && json_int(l, t, wv)) env[ne++] = "MIC_WAVE", env[ne++] = "1";
+	if (stream) env[ne++] = "MIC_STREAM", env[ne++] = "1";
+	if (paused) env[ne++] = "MIC_PAUSED", env[ne++] = "1";
 	if (slot == 1 || slot == 2) env[ne++] = "SCO_SLOT", env[ne++] = slot == 1 ? "1" : "2";
 	env[ne] = NULL;
 	char *const av[] = {(char *)voice_mic_cmd, "record", at, maxs, p2[0] ? at2 : NULL, NULL};
@@ -436,8 +467,8 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	if (!ok) { mic_drop(a); mic_err(a, "the recorder didn't start"); return; }
 	helper_watch(&pa_snd_mic, mic_poll);
 	mic_app = a;
-	if (wv >= 0 && json_int(l, t, wv)) vglyph_reset(&pa_vg, 400);
-	pa_log(a, "record: started (%s s at most)", maxs);
+	if (wv >= 0 && json_int(l, t, wv)) vglyph_reset(&pa_vg, paused ? 0 : 400);
+	pa_log(a, "record: started (%s s at most%s%s)", maxs, stream ? ", stream" : "", paused ? ", paused" : "");
 }
 static int pa_ply_launch(PyApp *a, const char *p, long ms, double r, int keep, const char *to) {
 	audio_claim(a->id, 0);
@@ -796,10 +827,18 @@ void pa_snd_record_stop(PyApp *a) {
 	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "stop");
 	if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
 }
+void pa_snd_record_pause(PyApp *a) {
+	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "pause");
+	if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
+}
+void pa_snd_record_resume(PyApp *a) {
+	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "resume");
+	if (pa_vg_app == a) vglyph_reset(&pa_vg, 400);
+}
 void pa_snd_play_stop(PyApp *a) { if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop(); }
 void pa_snd_speak_stop(PyApp *a) { if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK); }
 void pa_media_tick(void) {
-	if (early.on && now_ms() - early.t0 > EARLY_MS) pa_early_clear("no app asked for it in 5 s", 1);
+	if (early.on && now_ms() - early.t0 > EARLY_MS) pa_early_clear("no app asked for it in 10 s", 1);
 	pa_out_check();
 }
 int pa_mic_is(const PyApp *a) { return mic_app == a; }

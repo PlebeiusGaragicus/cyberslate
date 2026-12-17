@@ -369,12 +369,29 @@ env = {
     "CYBERSLATE_SECRETS": sec,
 }
 
+def wait_for(pred, timeout=8.0, step=0.15):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if pred():
+            return True
+        time.sleep(step)
+    return bool(pred())
+
 s = drive.Slate("chat", host=host, env=env, seed=seed)
 try:
+    wait_for(lambda: s.logged("open bookchat_home"), 6.0)
     check("Home opens on bookchat_home", s.logged("open bookchat_home"))
 
     # 3A: One-off Voice chat multi-visual Show/Hide + context cue
-    s.tap(200, 330, 3.0)
+    s.tap(200, 330, 0.5)
+    def _voice_ready():
+        ch = [fn for fn in os.listdir(os.path.join(s.home, "chats")) if fn.endswith(".jsonl") and fn != "current.jsonl"]
+        if not ch:
+            return False
+        txt = open(os.path.join(s.home, "chats", ch[0])).read()
+        return txt.count("![view](https://view.slate/") >= 2 and "block size comparison" in txt
+    wait_for(_voice_ready, 10.0)
+    time.sleep(0.5)
     check("Voice chat jumps straight into call", s.logged("open butler"))
     if shot_dir:
         s.shot(os.path.join(shot_dir, "voice-multi-vis.png"))
@@ -403,7 +420,18 @@ try:
           bool(chats) and not os.path.exists(os.path.join(s.home, "chats", chats[0])) and s.logged("butler: deleted chat"))
 
     # 3B: Assistant: silent save badge (NO markdown popup) + multi-visual Show/Hide + saved audio card + voice card + Hold/+
-    s.tap(260, 175, 3.0)
+    s.tap(260, 175, 0.5)
+    def _asst_ready():
+        hp = os.path.join(s.home, "assistant", "held.json")
+        if not os.path.isfile(hp):
+            return False
+        try:
+            hd = json.loads(open(hp).read())
+            return len(hd.get("visuals", [])) == 2 and any("Ticket #43" in str(t.get("text", "")) for t in hd.get("turns", []))
+        except Exception:
+            return False
+    wait_for(_asst_ready, 12.0)
+    time.sleep(0.8)
     check("Assistant card opens Python assistant", s.logged("open assistant"))
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-live.png"))
@@ -494,19 +522,159 @@ try:
         s.shot(os.path.join(shot_dir, "assistant-fresh-confirm.png"))
     # Confirm card sits in lower half (tap y=37 < DH/2 -> card at y=560; buttons at y=560+174..240 = 734..800, Yes on right x~530)
     s.tap(530, 770, 1.5)
-    check("Confirming `+` Start fresh clears held.json & status.txt",
-          not os.path.exists(st_p) and not os.path.exists(os.path.join(s.home, "assistant", "held.json")))
+    sdir = os.path.join(s.home, "assistant", "sessions")
+    arch_json = sorted(f for f in os.listdir(sdir) if f.endswith(".json")) if os.path.isdir(sdir) else []
+    arch_md = sorted(f for f in os.listdir(sdir) if f.endswith(".md")) if os.path.isdir(sdir) else []
+    arch_body = open(os.path.join(sdir, arch_md[0]), encoding="utf-8").read() if arch_md else ""
+    check("Confirming `+` Start fresh archives prior session to sessions/{json,md} before clearing held.json",
+          not os.path.exists(st_p) and not os.path.exists(os.path.join(s.home, "assistant", "held.json"))
+          and len(arch_json) == 1 and len(arch_md) == 1 and "turkey chili" in arch_body.lower(),
+          f"json={arch_json} md={arch_md}")
+    # Test Assistant VoiceDock: toggle Continuous On -> Power button stops capture without opening Shortcuts
+    s.tap(130, 861, 0.8)
+    s._line("powerkey 1 0 0 0"); time.sleep(0.8)
+    check("Assistant VoiceDock: Power button in Continuous stops capture without opening Shortcuts",
+          s.logged("power button: active capture stopped") and not s.logged("power button: the menu"))
     # Back to Home
     s.tap(44, 37, 1.2)
 
-    # 3C: Files › does NOT start a ghost voice call!
+    # 3C: Files › does NOT start a ghost voice call, and its Sessions tab opens the archived conversation read-only!
     calls_before = open(butler_log).read().count("CALL ")
     s.tap(650, 175, 1.8)
     calls_after = open(butler_log).read().count("CALL ")
     check("Opening Files › starts ZERO ghost voice calls", calls_after == calls_before, f"{calls_before} -> {calls_after}")
-    s.tap(44, 37, 1.0)
+    # Tap Sessions tab (HEADER_H=88; Notes is x~30..130, Sessions is x~164..320, y~116)
+    s.tap(210, 116, 0.9)
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "assistant-files-sessions.png"))
+    # Tap first archived session row (y = HEADER_H+56+8 = 152..256)
+    s.tap(300, 200, 0.9)
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "assistant-session-doc.png"))
+    check("Tapping archived session in Files › Sessions opens read-only DocScreen without crash", not s.logged("CRASH"))
+    s.tap(44, 37, 0.8)   # Back from DocScreen to FilesScreen
+    s.tap(44, 37, 1.0)   # Back from FilesScreen to Home
 finally:
     s.close()
+
+# 3C2: Migration 011 rescues orphaned .jobs/call-hist.jsonl idempotently
+print("\n[3.5] Migration 011-assistant-sessions.sh")
+mig_tmp = tempfile.mkdtemp(prefix="mig11-test-")
+try:
+    jdir = os.path.join(mig_tmp, "assistant", ".jobs")
+    os.makedirs(jdir)
+    with open(os.path.join(jdir, "call-hist.jsonl"), "w", encoding="utf-8") as f:
+        f.write(json.dumps({"role": "user", "content": "Review my training ideas from the walk"}) + "\n")
+        f.write(json.dumps({"role": "assistant", "content": "Let's walk through each idea."}) + "\n")
+    menv = dict(os.environ, CYBERSLATE_HOME=mig_tmp, CYBERSLATE_ROOT=ROOT)
+    r1 = subprocess.run(["sh", os.path.join(ROOT, "device", "migrations", "011-assistant-sessions.sh")], env=menv, capture_output=True, text=True)
+    r2 = subprocess.run(["sh", os.path.join(ROOT, "device", "migrations", "011-assistant-sessions.sh")], env=menv, capture_output=True, text=True)
+    msdir = os.path.join(mig_tmp, "assistant", "sessions")
+    mfiles = sorted(os.listdir(msdir)) if os.path.isdir(msdir) else []
+    check("011-assistant-sessions.sh rescues call-hist.jsonl idempotently into sessions/{json,md}",
+          r1.returncode == 0 and r2.returncode == 0 and len(mfiles) == 2 and "already rescued" in r2.stdout,
+          f"r1={r1.stdout.strip()} r2={r2.stdout.strip()} files={mfiles}")
+finally:
+    shutil.rmtree(mig_tmp, ignore_errors=True)
+
+# 3C3: Journal -> Assistant Turn-1 branching (Send to Assistant) & Back return to Journal Entry #N
+print("\n[3.6] Journal -> Assistant Turn-1 branching & Back return")
+jmic = os.path.join(tmp, "jmic.sh")
+with open(jmic, "w") as f:
+    f.write(f'''#!/bin/sh
+[ "$1" = record ] || exit 2
+sleep 0.2; echo rec
+echo "partial Thinking through our firehouse chili prep"
+sleep 0.2
+echo "final 0 1800 Thinking through our firehouse chili prep for five people."
+while read l; do
+    case "$l" in
+        pause) echo paused ;;
+        resume) echo resumed ;;
+        stop) break ;;
+    esac
+done
+python3 -I -c "
+import os, struct, sys
+n = 32000
+for o in sys.argv[1:]:
+    f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')
+    f.write(b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))" "$2" $4
+echo "done 2.0"
+''')
+os.chmod(jmic, 0o755)
+branch_seed = os.path.join(tmp, "branch_seed")
+shutil.copytree(seed, branch_seed)
+os.makedirs(os.path.join(branch_seed, "assistant"), exist_ok=True)
+open(os.path.join(branch_seed, "assistant", ".pyapp"), "w").close()
+with open(os.path.join(branch_seed, "assistant", "held.json"), "w", encoding="utf-8") as f:
+    json.dump({"topic": "Earlier held chat", "started": time.time() - 300, "updated": time.time() - 60,
+               "turns": [{"role": "user", "text": "Earlier held chat question"}, {"role": "assistant", "text": "Earlier reply."}]}, f)
+os.makedirs(os.path.join(branch_seed, "journal"), exist_ok=True)
+open(os.path.join(branch_seed, "journal", ".pyapp"), "w").close()
+with open(os.path.join(branch_seed, "journal", "settings.conf"), "w") as f:
+    f.write("brief=0\nauto=0\n")
+branch_log = os.path.join(tmp, "branch_butler.log")
+branch_sh = os.path.join(tmp, "branch_butler.sh")
+with open(branch_sh, "w") as f:
+    f.write(f'''#!/bin/sh
+echo "CALL $*" >> "{branch_log}"
+echo "state listening"
+while read l; do
+    echo "IN $l" >> "{branch_log}"
+    case "$l" in
+        first\\ *)
+            echo "you ${{l#first }}"
+            echo "state thinking"
+            echo "state speaking"
+            echo "agent Got your firehouse chili prep note."
+            echo "state listening"
+            ;;
+        end) break ;;
+    esac
+done
+echo ended
+''')
+os.chmod(branch_sh, 0o755)
+s_br = drive.Slate("journal", host=host, seed=branch_seed, env={
+    "CYBERSLATE_HEADSET": "60 100 1 6",
+    "CYBERSLATE_MIC_CMD": jmic,
+    "CYBERSLATE_CALL_CMD": branch_sh,
+    "CYBERSLATE_WIFI_IF": "lo0",
+    "CYBERSLATE_SECRETS": sec,
+})
+try:
+    wait_for(lambda: s_br.logged("open journal"), 6.0)
+    # Headset button opens full-screen NotebookScreen in State C (Continuous On) -> live partial & final arrive!
+    s_br._line("headset 2")
+    wait_for(lambda: s_br.logged("open journal_voice"), 8.0)
+    time.sleep(1.0)
+    # 2nd headset press pauses into State A (Send to Assistant now enabled!)
+    s_br._line("headset 2")
+    time.sleep(0.8)
+    # Tap Send to Assistant (State A right button: x=619, y=950)
+    s_br.tap(619, 950, 0.5)
+    wait_for(lambda: os.path.isfile(branch_log) and "IN first " in open(branch_log).read(), 10.0)
+    time.sleep(0.5)
+    bs_dir = os.path.join(s_br.home, "assistant", "sessions")
+    bs_files = sorted(f for f in os.listdir(bs_dir) if f.endswith(".json")) if os.path.isdir(bs_dir) else []
+    b_held_p = os.path.join(s_br.home, "assistant", "held.json")
+    b_held = json.loads(open(b_held_p, encoding="utf-8").read()) if os.path.isfile(b_held_p) else {}
+    b_bl = open(branch_log).read() if os.path.isfile(branch_log) else ""
+    check("Send to Assistant archives prior held Assistant chat before seeding Turn 1",
+          len(bs_files) == 1 and "Earlier held chat question" in open(os.path.join(bs_dir, bs_files[0])).read(),
+          f"archived={bs_files}")
+    check("Send to Assistant opens Assistant seeded with Journal Entry #N as Turn 1",
+          s_br.logged("open assistant") and b_held.get("source", {}).get("app") == "journal"
+          and any("firehouse chili prep" in str(t.get("text", "")) for t in b_held.get("turns", []))
+          and "IN first Thinking through our firehouse chili prep" in b_bl,
+          f"held_src={b_held.get('source')} log={b_bl[-300:]}")
+    # Back from Assistant returns cleanly to Journal Entry #N underneath!
+    s_br.tap(44, 37, 1.5)
+    check("Back from branched Assistant returns cleanly to Journal without crash",
+          not s_br.logged("CRASH") and s_br.logged("journal: sent #"))
+finally:
+    s_br.close()
 
 # 3D: No-headset text fallback
 print("\n[4] Text fallback (no headset)")
@@ -540,7 +708,8 @@ env_denied = {
 }
 s3 = drive.Slate("assistant", host=host, env=env_denied, seed=seed)
 try:
-    time.sleep(2.0)
+    wait_for(lambda: os.path.isfile(denied_log) and "not permitted" in open(denied_log).read(), 10.0)
+    time.sleep(0.5)
     dlog = open(denied_log).read() if os.path.isfile(denied_log) else ""
     tfiles_d = [f for f in os.listdir(os.path.join(s3.home, "vibecode")) if f.startswith("T-") and f.endswith(".txt")]
     check("Without tickets=1 grant, tickets_read and ticket_create are refused",
@@ -551,4 +720,5 @@ finally:
 
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nResult: {ok_n} passed, {fail_n} failed")
+print("assistant-test: " + ("FAILED" if fail_n else "ok"))
 sys.exit(1 if fail_n else 0)

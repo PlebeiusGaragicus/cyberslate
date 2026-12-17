@@ -2199,3 +2199,313 @@ class Library(ListScreen):
             self.waited = 0
             self.app.wifi_do("auto_on")
             self.online(lambda: self.fetch(p, got))
+
+
+# ---- unified 3-state voice capture dock (Journal, Assistant, mirrored in C agent_call.c) ------------------------------
+DOCK_BOT = DH - 18.0                     # 1006.0: dock bottom edge
+DOCK_R2_H = 112.0                        # action / living glyph row height (identical across all 3 states)
+DOCK_R2_Y = DOCK_BOT - DOCK_R2_H         # 894.0
+DOCK_GAP = 10.0
+DOCK_R1_H = 46.0                         # slim status & Continuous pill row height
+DOCK_R1_Y = DOCK_R2_Y - DOCK_GAP - DOCK_R1_H  # 838.0
+DOCK_TOP = DOCK_R1_Y - 8.0               # 830.0: transcript footer_top (zero layout jump)
+DOCK_W = DW - 2 * MARGIN                 # 698.0
+DOCK_BGAP = 16.0
+DOCK_A_L, DOCK_A_R = 464.0, 218.0        # State A: Push to talk (464) + 16 + Action (218) = 698
+DOCK_C_L, DOCK_C_R = 524.0, 158.0        # State C: 41-col glyph (524) + 16 + Done/Send (158) = 698
+HOT_DOCK_CONT = 9580
+HOT_DOCK_ACTION = 9581
+
+
+class VoiceDock:
+    """Shared 3-state e-ink voice capture dock (zero layout jump across Paused, PTT Held, and Continuous).
+
+    Row 1 (h=46): Left `[ Continuous: On/Off ]` pill (`hot_shape`), Center approximate elapsed timer `~M:SS`
+    (5-second step, partial-refreshed alone via `GL16`), Right status text (`Paused`, `Recording`, …).
+    Row 2 (698 × 112):
+      - State A (Paused, `Continuous: Off`, finger up): `[ Push to talk (464) ]  [ Action (218) ]`
+      - State B (Holding PTT, `Continuous: Off`, finger down anywhere): full-width `698 × 112` thick-framed
+        52-column `d.vglyph` (zero buttons; finger drift across the entire screen stays latched until `EV_UP` or Power)
+      - State C (Continuous On): `[ 41-col framed d.vglyph (524) ]  [ Done / Send (158) ]`
+
+    Wire `screen.moves = True` and `screen.ticks = True`, pass events to `dock.event(e)` first, call
+    `dock.tick_timer()` inside `tick()`, and call `dock.sync_capturing(False)` in `leave()`."""
+
+    def __init__(
+        self,
+        app: "slate.App",
+        continuous: bool = False,
+        on_hold_start: "Callable[[], None] | None" = None,
+        on_hold_end: "Callable[[], None] | None" = None,
+        on_continuous_change: "Callable[[bool], None] | None" = None,
+        on_action: "Callable[[], None] | None" = None,
+        on_done: "Callable[[], None] | None" = None,
+        hot_cont: int = HOT_DOCK_CONT,
+        hot_action: int = HOT_DOCK_ACTION,
+    ) -> None:
+        self.app = app
+        self.continuous = bool(continuous)
+        self.holding = False
+        self.on_hold_start = on_hold_start
+        self.on_hold_end = on_hold_end
+        self.on_continuous_change = on_continuous_change
+        self.on_action = on_action
+        self.on_done = on_done
+        self.hot_cont = hot_cont
+        self.hot_action = hot_action
+        self.cap_acc_s = 0.0
+        self.cap_start_t: "float | None" = None
+        self.shown_bucket = -1
+        self.ptt_rect = (0.0, 0.0, 0.0, 0.0)
+        self.timer_rect = (DW / 2 - 74.0, DOCK_R1_Y, 148.0, DOCK_R1_H)
+        self.dock_rect = (MARGIN - 6.0, DOCK_R1_Y - 4.0, DOCK_W + 12.0, DOCK_BOT - DOCK_R1_Y + 10.0)
+        self._last_capturing: "bool | None" = None
+
+    def timer_start(self) -> None:
+        if self.cap_start_t is None:
+            self.cap_start_t = time.monotonic()
+
+    def timer_pause(self) -> None:
+        if self.cap_start_t is not None:
+            dt = time.monotonic() - self.cap_start_t
+            if dt > 0:
+                self.cap_acc_s += dt
+            self.cap_start_t = None
+
+    def timer_reset(self) -> None:
+        self.cap_acc_s = 0.0
+        self.cap_start_t = None
+        self.shown_bucket = -1
+
+    def timer_set(self, secs: float) -> None:
+        self.cap_acc_s = max(0.0, float(secs))
+        if self.cap_start_t is not None:
+            self.cap_start_t = time.monotonic()
+
+    def elapsed(self) -> float:
+        s = self.cap_acc_s
+        if self.cap_start_t is not None:
+            dt = time.monotonic() - self.cap_start_t
+            if dt > 0:
+                s += dt
+        return s
+
+    def bucket(self) -> int:
+        return (int(self.elapsed()) // 5) * 5
+
+    def capturing(self, enabled: bool = True) -> bool:
+        return bool(enabled and (self.holding or self.continuous))
+
+    def sync_capturing(self, enabled: bool = True) -> None:
+        cap = self.capturing(enabled)
+        if cap != self._last_capturing:
+            self._last_capturing = cap
+            self.app.set_capturing(cap)
+
+    def tick_timer(self, active: bool = True) -> bool:
+        """Refresh ONLY the ~M:SS timer strip in GL16 when it crosses a 5-second boundary."""
+        if not active or not (self.holding or self.continuous):
+            return False
+        bkt = self.bucket()
+        if bkt == self.shown_bucket:
+            return False
+        self.shown_bucket = bkt
+        if self.app.visible:
+            self.app.redraw(slate.RD_QUIET)
+            self.app.update(*self.timer_rect, "GL16")
+        return True
+
+    def _draw_label_button(
+        self,
+        d: Draw,
+        hot_id: int,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        label: str,
+        enabled: bool,
+        primary: bool,
+    ) -> None:
+        r = 22.0
+        lines = [ln.strip() for ln in label.split("\n") if ln.strip()] or [""]
+        if enabled:
+            if primary:
+                d.round_rect(x, y, w, h, r, BLACK)
+                fg = WHITE
+            else:
+                d.round_rect(x, y, w, h, r, WHITE)
+                d.round_frame(x, y, w, h, r, 3.0, BLACK)
+                fg = BLACK
+            d.hot(hot_id, x, y, w, h, r)
+        else:
+            d.round_rect(x, y, w, h, r, WHITE)
+            d.round_frame(x, y, w, h, r, 2.0, LIGHT)
+            fg = GRAY
+        if len(lines) == 1:
+            pt = 13.0 if len(lines[0]) <= 6 else 11.5
+            d.text_box(BOLD if (enabled and not primary) else SEMI, pt, x + 8, y, w - 16, h, CENTRE, fg, lines[0])
+        else:
+            pt = 10.5
+            lh = self.app.line_h(SEMI, pt) + 2.0
+            tot = lh * len(lines)
+            ty = y + (h - tot) / 2.0
+            for ln in lines:
+                d.text_box(SEMI, pt, x + 8, ty, w - 16, lh, CENTRE, fg, ln)
+                ty += lh
+
+    def draw(
+        self,
+        d: Draw,
+        *,
+        enabled: bool = True,
+        status: str = "",
+        action_label: str = "Send",
+        action_enabled: bool = True,
+        action_primary: bool = True,
+        done_label: str = "",
+        ptt_sub: str = "Hold anywhere",
+        show_timer: "bool | None" = None,
+    ) -> None:
+        self.sync_capturing(enabled)
+        state_b = enabled and (not self.continuous) and self.holding
+        state_c = enabled and self.continuous and (not self.holding)
+
+        # Row 1: Left [ Continuous: On/Off ] pill · Center ~M:SS (5 s step) · Right status
+        pl = "Continuous: On" if self.continuous else "Continuous: Off"
+        pw = self.app.text_w(SEMI, 8.5, pl) + 34.0
+        ph = 42.0
+        px = MARGIN
+        py = DOCK_R1_Y + 2.0
+        if self.continuous:
+            d.round_rect(px, py, pw, ph, ph / 2, BLACK)
+        else:
+            d.round_rect(px, py, pw, ph, ph / 2, WHITE)
+            d.round_frame(px, py, pw, ph, ph / 2, 2.0, BLACK if enabled else LIGHT)
+        d.text_box(SEMI, 8.5, px, py, pw, ph, CENTRE, WHITE if self.continuous else (BLACK if enabled else GRAY), pl)
+        if enabled and not state_b:
+            d.hot_shape(self.hot_cont, px - 8, py - 10, pw + 16, ph + 20, px, py, pw, ph, ph / 2)
+
+        el = self.elapsed()
+        want_timer = show_timer if show_timer is not None else (state_b or state_c or el >= 1.0)
+        if want_timer:
+            bkt = (int(el) // 5) * 5
+            self.shown_bucket = bkt
+            tb = "~%d:%02d" % (bkt // 60, bkt % 60)
+            d.text_box(SEMI, 9.5, DW / 2 - 72.0, DOCK_R1_Y, 144.0, DOCK_R1_H, CENTRE, BLACK if (state_b or state_c) else DARK, tb)
+        else:
+            self.shown_bucket = -1
+
+        if status:
+            muted_st = status in ("Paused", "Currently offline")
+            d.text_box(SEMI, 9.5, DW / 2 + 76.0, DOCK_R1_Y, DW - MARGIN - (DW / 2 + 76.0), DOCK_R1_H, RIGHT, GRAY if muted_st else BLACK, status)
+
+        # Row 2: State A (PTT + Action) | State B (full-width 52-col glyph) | State C (41-col glyph + Done/Send)
+        by, bh = DOCK_R2_Y, DOCK_R2_H
+        if state_b:
+            self.ptt_rect = (0.0, 0.0, 0.0, 0.0)
+            d.round_rect(MARGIN, by, DOCK_W, bh, 22, WHITE)
+            d.round_frame(MARGIN, by, DOCK_W, bh, 22, 5.5, BLACK)
+            gx = MARGIN + (DOCK_W - 52 * 12.0) / 2.0
+            gy = by + (bh - 84.0) / 2.0
+            d.vglyph(gx, gy, rows=3, cols=52)
+        elif state_c:
+            self.ptt_rect = (0.0, 0.0, 0.0, 0.0)
+            d.round_rect(MARGIN, by, DOCK_C_L, bh, 22, WHITE)
+            d.round_frame(MARGIN, by, DOCK_C_L, bh, 22, 3.5, BLACK)
+            gx = MARGIN + (DOCK_C_L - 41 * 12.0) / 2.0
+            gy = by + (bh - 84.0) / 2.0
+            d.vglyph(gx, gy, rows=3, cols=41)
+            sx = MARGIN + DOCK_C_L + DOCK_BGAP
+            if done_label:
+                self._draw_label_button(d, self.hot_action, sx, by, DOCK_C_R, bh, done_label, True, False)
+            else:
+                self._draw_label_button(d, self.hot_action, sx, by, DOCK_C_R, bh, action_label, action_enabled, action_primary)
+        else:
+            self.ptt_rect = (MARGIN, by, DOCK_A_L, bh) if enabled else (0.0, 0.0, 0.0, 0.0)
+            d.round_rect(MARGIN, by, DOCK_A_L, bh, 22, WHITE)
+            d.round_frame(MARGIN, by, DOCK_A_L, bh, 22, 3.0 if enabled else 2.0, BLACK if enabled else LIGHT)
+            fg = BLACK if enabled else GRAY
+            if ptt_sub:
+                d.text_box(BOLD, 13.0, MARGIN + 12, by + 18, DOCK_A_L - 24, 42, CENTRE, fg, "Push to talk")
+                d.text_box(SANS, 8.5, MARGIN + 12, by + 62, DOCK_A_L - 24, 30, CENTRE, GRAY, ptt_sub)
+            else:
+                d.text_box(BOLD, 13.0, MARGIN + 12, by, DOCK_A_L - 24, bh, CENTRE, fg, "Push to talk")
+            sx = MARGIN + DOCK_A_L + DOCK_BGAP
+            self._draw_label_button(d, self.hot_action, sx, by, DOCK_A_R, bh, action_label, enabled and action_enabled, action_primary)
+
+    def stop_capture(self, enabled: bool = True) -> bool:
+        """Stop active PTT hold or Continuous recording cleanly into State A (Paused)."""
+        if self.holding:
+            self.holding = False
+            self.timer_pause()
+            self.sync_capturing(enabled)
+            if self.on_hold_end:
+                self.on_hold_end()
+            return True
+        if self.continuous:
+            self.continuous = False
+            self.timer_pause()
+            self.sync_capturing(enabled)
+            if self.on_done:
+                self.on_done()
+            elif self.on_continuous_change:
+                self.on_continuous_change(False)
+            return True
+        return False
+
+    def event(self, e: Ev, enabled: bool = True) -> bool:
+        """Handle dock gestures (screen-wide PTT latch, Continuous pill, Done/Send, Power stop). True if consumed."""
+        if e.type == "stop_capture":
+            return self.stop_capture(enabled)
+
+        if not enabled:
+            return False
+
+        # State A -> State B: finger DOWN inside Push to talk latches full-screen hold
+        if e.type == "down" and not self.continuous and not self.holding:
+            px, py, pw, ph = self.ptt_rect
+            if pw > 0 and px <= e.x0 < px + pw and py <= e.y0 < py + ph:
+                self.holding = True
+                self.timer_start()
+                self.sync_capturing(enabled)
+                if self.on_hold_start:
+                    self.on_hold_start()
+                return True
+
+        # State B: finger drift anywhere on screen stays latched until EV_UP ends the hold
+        if self.holding:
+            if e.type == "up":
+                self.holding = False
+                self.timer_pause()
+                self.sync_capturing(enabled)
+                if self.on_hold_end:
+                    self.on_hold_end()
+            return True
+
+        if e.type != "tap":
+            return False
+
+        if e.hot == self.hot_cont:
+            self.continuous = not self.continuous
+            if self.continuous:
+                self.timer_start()
+            else:
+                self.timer_pause()
+            self.sync_capturing(enabled)
+            if self.on_continuous_change:
+                self.on_continuous_change(self.continuous)
+            return True
+
+        if e.hot == self.hot_action:
+            if self.continuous and self.on_done:
+                self.continuous = False
+                self.timer_pause()
+                self.sync_capturing(enabled)
+                self.on_done()
+                return True
+            if self.on_action:
+                self.on_action()
+                return True
+
+        return False

@@ -286,7 +286,7 @@ void journal_quick_note(void) {   /* (cyberslate.h) the control center's Dream c
 	logm("journal: a quick note");
 	pyapp_push_at(pyapp_screen("journal"), "quick");
 }
-void journal_voice_press(void) {   /* (cyberslate.h) the headset's button: Journal's `record` (starts a memo, or stops the one on) */
+void journal_voice_press(void) {   /* (cyberslate.h) the headset's button: open Journal voice notebook, or toggle capture if already there */
 	if (lock_showing()) { logm("journal: the headset's button, but the Kindle is locked"); return; }
 	const char *mic = pyapp_mic_owner();
 	if (mic && strcmp(mic, "journal") != 0) {
@@ -294,12 +294,17 @@ void journal_voice_press(void) {   /* (cyberslate.h) the headset's button: Journ
 		pyapp_record_stop_active();
 		return;
 	}
+	if (pyapp_screen_is("journal", "journal_voice")) {
+		logm("journal: the headset's button on voice notebook: toggling capture");
+		pyapp_headset_press("journal");
+		return;
+	}
 	if (top() == &status_screen) pop();
 	logm("journal: the headset's button: a voice memo");
 	/* start the recorder immediately before Journal finishes launching (pyapp.c), matching journal/main.py's
-	 * voice_start (`self.record(audio_path(name), self.voice_on, wave=True)`: 3600 s, cleaned, waveform levels).
-	 * Skip when this press is stopping an active recording or arrived before Journal claimed the early recorder */
-	if (!(pyapp_sound_busy() & 1) && !pyapp_record_early_on()) pyapp_record_early("journal", 3600, 1, 1, 1);   /* (Journal asks for the cleaned copy too: the same wishes) */
+	 * NotebookScreen (`self.record(..., clean=True, wave=True, copy=..., stream=True)`).
+	 * Skip when this press arrived while an active or early recorder is already starting. */
+	if (!(pyapp_sound_busy() & 1) && !pyapp_record_early_on()) pyapp_record_early("journal", 3600, 1, 1, 1, 1);
 	pyapp_push_at(pyapp_screen("journal"), "record");
 }
 int journal_image_path(char *p, size_t n) {   /* (cyberslate.h) a screenshot for Journal: a PNG in its inbox */

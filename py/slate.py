@@ -1442,7 +1442,7 @@ class App:
         return s if s in ("1", "2", "both") else ""
 
     def record(self, path: str, on: "Callable[[str, Any], None]", max_s: int = 3600, clean: bool = True, wave: bool = False,
-               copy: "str | None" = None, slot: int = 0) -> None:
+               copy: "str | None" = None, slot: int = 0, stream: bool = False, paused: bool = False) -> None:
         """Record through the Bluetooth headset's microphone into PATH (a 16 kHz mono WAV; in app.data, its folder
         there already). ON(what, value) comes on the app's loop: "rec" (it listens: a beep in the headset said so),
         "done" (written: its seconds), "err" (why not, a sentence to show). WAVE: also "wave", every 0.18 s while it
@@ -1454,17 +1454,35 @@ class App:
         up until it is over (app.busy()), so an app closed meanwhile still gets its file. COPY: a second path (in
         app.data): PATH then gets the voice as heard (levelled, not cleaned: what the transcriber does best with) and
         COPY the same with the noise cleaned out, to listen to; both the same length. SLOT: optional headset slot
-        (1 or 2, from app.headsets()) to record from when two headsets are connected; 0 uses the active default."""
+        (1 or 2, from app.headsets()) to record from when two headsets are connected; 0 uses the active default.
+        STREAM: live-stream speech to ABVStudio's WebSocket transcriber in parallel while writing WAV to disk, emitting
+        "partial" (live text) and "final" ("START_MS END_MS TEXT") events; degrades silently offline.
+        PAUSED: open SCO warm in a paused state (use record_resume()/record_pause() for instant <50 ms PTT toggling)."""
         if self._rec: on("err", "A recording is on already"); return
         self._rec = on
         self._busy += 1
         m: dict = {"c": "record", "path": path, "max": int(max_s), "clean": 1 if clean else 0, "wave": 1 if wave else 0}
         if copy: m["copy"] = copy
+        if stream: m["stream"] = 1
+        if paused: m["paused"] = 1
         if int(slot) in (1, 2): m["slot"] = int(slot)
         self._send(m)
 
+    def record_pause(self) -> None:
+        """Pause an active recording while keeping the Bluetooth SCO link warm for instant resume."""
+        if self._rec: self._send({"c": "record_pause"})
+
+    def record_resume(self) -> None:
+        """Resume a paused recording immediately over the warm SCO link."""
+        if self._rec: self._send({"c": "record_resume"})
+
     def record_stop(self):
         if self._rec: self._send({"c": "record_stop"})
+
+    def set_capturing(self, on: bool) -> None:
+        """Tell the shell whether this screen is actively capturing voice (PTT held or Continuous): while True, a
+        power-button tap delivers a generic `stop_capture` event instead of opening Power Shortcuts or sleeping."""
+        self._send({"c": "capturing", "on": 1 if on else 0})
 
     def recording(self): return self._rec is not None
 
@@ -2115,7 +2133,8 @@ class App:
             if fn: fn(ok, d.get("out", ""))
             if self._closing and not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)
         elif ev in ("tap", "swipe", "hold", "key", "type", "kb", "down", "move", "up", "layer", "scroll", "date", "time",
-                    "editor_tap", "enter", "finger_down", "finger_move", "finger_up", "localsend"):
+                    "editor_tap", "enter", "finger_down", "finger_move", "finger_up", "localsend",
+                    "stop_capture", "headset_press"):
             if ev == "localsend":   # (names → paths, in the app's own folder)
                 d["files"] = [os.path.join(self.inbox_dir(), "localsend", n) for n in d.get("files", []) if "/" not in n]
             e = Ev(d)

@@ -36,6 +36,7 @@ from cabinet import Cabinet
 import calread
 from prompts import ToolDispatcher, system_prompt, tool_specs
 from radicale import RadicaleStore
+import sessions
 
 # Hot IDs for SessionScreen (kept well below kit.py's 9400+ HOT_ART_* range)
 HOT_NEW = 1
@@ -59,12 +60,14 @@ HOT_VIS_ROW0 = 200
 
 # Hot IDs for FilesScreen & DocScreen
 HOT_ARCHIVE_TOGGLE = 20
+HOT_TAB0 = 22
 HOT_FILE_ROW0 = 100
 HOT_TALK_DOC = 30
 
 LINE_PT = 9.0
 BUB_PX = 16.0
 BUB_PY = 10.0
+TAIL_H = 16.0
 GPAD = 12.0
 SEND_W = 148.0
 
@@ -90,18 +93,44 @@ def _clean_words(s: str) -> str:
     return " " + re.sub(r"[^a-z]+", " ", (s or "").lower()).strip() + " "
 
 
+def _continuous_get(data_dir: str) -> bool:
+    p = os.path.join(data_dir, "voice-dock.conf")
+    try:
+        for ln in open(p, encoding="utf-8"):
+            k, eq, v = ln.strip().partition("=")
+            if eq and k == "continuous":
+                return v == "1"
+    except OSError:
+        pass
+    return False
+
+
+def _continuous_set(data_dir: str, on: bool) -> None:
+    os.makedirs(data_dir, exist_ok=True)
+    p = os.path.join(data_dir, "voice-dock.conf")
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        f.write(f"continuous={1 if on else 0}\n")
+    os.replace(p + ".tmp", p)
+
+
 class SessionScreen(Screen):
     """Voice-first Assistant session with Multi-Visual Desk, Silent Save Badges, Live STT, and Hold/+ lifecycle."""
 
     name = "assistant_session"
     moves = True
+    ticks = True
 
-    def __init__(self, app: "AssistantApp", seed_doc: str = "") -> None:
+    def __init__(self, app: "AssistantApp", seed_doc: str = "", seed_item: dict[str, Any] | None = None) -> None:
         super().__init__(app)
         self.a: AssistantApp = app
         self.seed_doc = seed_doc
+        self.seed_item: dict[str, Any] | None = dict(seed_item) if isinstance(seed_item, dict) else None
         self.turns: list[dict[str, Any]] = []
         self.visuals: list[dict[str, Any]] = []
+        self.started_at = 0.0
+        self.source: dict[str, Any] | None = None
+        self._pending_first = ""
+        self._seed_echo = ""
         self.active_vis: int | None = None
         self.last_vis = 0
         self.desk_full = False
@@ -124,21 +153,26 @@ class SessionScreen(Screen):
         self.prop_state = "none"   # none | pending | approved | dismissed
         self.prop_heard = ""
 
-        # Voice call state
+        # Voice call state (shared kit.VoiceDock: State A Paused / State B PTT Held / State C Continuous)
         self.mode = "voice"        # voice | text (automatic fallback when no mic)
         self.call_state = "off"    # off | starting | listening | hearing | thinking | speaking | ending
-        self.ptt = True
-        self.holding = False
         self.pieces_out = 0
         self.draft_open = False
         self.send_pending = False
         self.live_partial = ""
         self.saved_cnt = 0
         self.saved_secs = 0
-        self.gbox = (0.0, 0.0, 0.0, 0.0)
         self.note = ""
         self.tool_status = ""
         self._session_started = False
+        self.dock = kit.VoiceDock(
+            self.a,
+            continuous=_continuous_get(self.a.data) if self.a.data else False,
+            on_hold_start=self._on_hold_start,
+            on_hold_end=self._on_hold_end,
+            on_continuous_change=self._on_continuous_change,
+            on_action=self._on_dock_send,
+        )
 
         # Text fallback state
         self.conv: agentkit.Conversation | None = None
@@ -162,10 +196,15 @@ class SessionScreen(Screen):
 
     def enter(self) -> None:
         self._load_held()
-        if self.a.preview and os.environ.get("CYBERSLATE_ASSISTANT_PREVIEW") in ("desk", "proposal", "saved"):
-            self._seed_preview(os.environ.get("CYBERSLATE_ASSISTANT_PREVIEW") or "desk")
+        self.dock.continuous = _continuous_get(self.a.data)
+        if self.seed_item is not None:
+            item, self.seed_item = self.seed_item, None
+            self.apply_seed(item, start_now=False)
+        pv = os.environ.get("CYBERSLATE_ASSISTANT_PREVIEW", "")
+        if self.a.preview and pv in ("desk", "proposal", "saved", "paused", "held", "continuous"):
+            self._seed_preview(pv)
             return
-        # Defer starting audio/sync one beat so `goto_files` / `goto_doc` never grab Bluetooth SCO.
+        # Defer starting audio/sync one beat so `goto_files` / `goto_doc` / `goto_seed` settle cleanly.
         self.a.after(0.01, self._begin_session)
 
     def _begin_session(self) -> None:
@@ -180,11 +219,54 @@ class SessionScreen(Screen):
             self._start_call()
         else:
             self._ensure_conv()
-            self.a.redraw(RD_FAST)
+            if self._pending_first:
+                msg, self._pending_first, self._seed_echo = self._pending_first, "", ""
+                self._send_text(msg, already_shown=True)
+            else:
+                self.a.redraw(RD_FAST)
+
+    def apply_seed(self, item: dict[str, Any], start_now: bool = True) -> None:
+        """Archive any active held session and seed Turn 1 from another app (e.g. Journal)."""
+        text = str(item.get("text") or "").strip()
+        if not text:
+            return
+        if self.a.calling():
+            self.a.call_end()
+        if self.active_turn:
+            self.active_turn.stop()
+            self.active_turn = None
+        self._archive_held()
+        self._clear_held()
+        self.started_at = time.time()
+        src: dict[str, Any] = {"app": str(item.get("source") or "journal")}
+        if item.get("entry") is not None:
+            src["entry"] = item.get("entry")
+        if item.get("audio"):
+            src["audio"] = str(item.get("audio"))
+        self.source = src
+        self.turns = [{"role": "user", "text": text}]
+        self._pending_first = text
+        self._seed_echo = text
+        self.note = ""
+        self.tool_status = ""
+        self.follow = True
+        self._save_held()
+        if start_now:
+            self._session_started = False
+            self.a.after(0.05, self._restart_seeded)
+        self.a.redraw(RD_FAST)
+
+    def _restart_seeded(self) -> None:
+        if self.a.top() is not self:
+            return
+        if self.a.calling():
+            self.a.after(0.1, self._restart_seeded)
+            return
+        self._begin_session()
 
     def _seed_preview(self, kind: str = "desk") -> None:
         self._session_started = True
-        self.mode = "voice" if kind in ("desk", "saved") else "text"
+        self.mode = "voice" if kind in ("desk", "saved", "paused", "held", "continuous") else "text"
         self.call_state = "listening" if self.mode == "voice" else "off"
         v1 = (
             'root = Card([header, tbl])\n'
@@ -204,7 +286,7 @@ class SessionScreen(Screen):
             {"title": "Firehouse Meal Scaling", "view_src": v1},
             {"title": "Weekly Protein Plan", "view_src": v2},
         ]
-        self.active_vis = 0 if kind != "saved" else None
+        self.active_vis = 0 if kind == "desk" else None
         self.last_vis = 0
         self.turns = [
             {"role": "user", "text": "Update firehouse cooking with the 1.5x scale and chicken bowl marinades."},
@@ -216,6 +298,24 @@ class SessionScreen(Screen):
             self.saved_cnt = 1
             self.saved_secs = 14
             self.live_partial = "Also let's check what we need from the store for tonight's dinner"
+        elif kind == "paused":
+            self.dock.continuous = False
+            self.dock.holding = False
+            self.dock.timer_set(25.0)
+            self.draft_open = True
+            self.turns.append({"role": "user", "text": "Can you also add coconut milk to my shopping list?"})
+        elif kind == "held":
+            self.dock.continuous = False
+            self.dock.holding = True
+            self.dock.timer_set(25.0)
+            self.call_state = "hearing"
+            self.live_partial = "Can you also check what's on my calendar tomorrow morning"
+        elif kind == "continuous":
+            self.dock.continuous = True
+            self.dock.holding = False
+            self.dock.timer_set(40.0)
+            self.call_state = "hearing"
+            self.live_partial = "Let's plan out the training schedule for the rest of the week"
         if kind == "proposal":
             self.proposal = {
                 "card_kind": "todo",
@@ -232,6 +332,7 @@ class SessionScreen(Screen):
             self.prop_state = "pending"
 
     def leave(self) -> None:
+        self.dock.sync_capturing(False)
         if self.a.calling():
             self.a.call_end()
         if self.active_turn:
@@ -267,7 +368,9 @@ class SessionScreen(Screen):
                 else:
                     self.active_vis = None
                     self.last_vis = max(0, len(self.visuals) - 1)
-                self.ptt = bool(d.get("ptt", True))
+                self.started_at = float(d.get("started") or d.get("updated") or 0.0)
+                src = d.get("source")
+                self.source = dict(src) if isinstance(src, dict) else None
         except (OSError, ValueError):
             pass
 
@@ -275,15 +378,20 @@ class SessionScreen(Screen):
         if not self.turns and not self.visuals:
             return
         now = time.time()
+        if not self.started_at:
+            self.started_at = now
         topic = _short_topic(self.turns, self.visuals)
-        data = {
+        data: dict[str, Any] = {
             "topic": topic,
+            "started": self.started_at,
             "updated": now,
-            "ptt": self.ptt,
-            "turns": self.turns[-100:],
-            "visuals": self.visuals[-24:],
+            "continuous": self.dock.continuous,
+            "turns": self.turns,
+            "visuals": self.visuals[-48:],
             "active_vis": self.active_vis,
         }
+        if self.source:
+            data["source"] = self.source
         tmp = self._held_path() + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f)
@@ -294,6 +402,36 @@ class SessionScreen(Screen):
             f.write(st)
         os.replace(stmp, self._status_path())
 
+    def _archive_held(self) -> str | None:
+        """Permanently archive the current or on-disk held session before clearing it."""
+        turns = self.turns
+        visuals = self.visuals
+        started = self.started_at or None
+        source = self.source
+        if not sessions.has_user_turn(turns):
+            p = self._held_path()
+            if os.path.isfile(p):
+                try:
+                    d = json.loads(open(p, "r", encoding="utf-8").read())
+                    if isinstance(d, dict):
+                        turns = [t for t in (d.get("turns") or []) if isinstance(t, dict)]
+                        visuals = [v for v in (d.get("visuals") or []) if isinstance(v, dict)]
+                        started = float(d.get("started") or d.get("updated") or 0.0) or None
+                        src = d.get("source")
+                        source = dict(src) if isinstance(src, dict) else None
+                except (OSError, ValueError):
+                    turns = []
+        if not sessions.has_user_turn(turns):
+            return None
+        return sessions.archive_session(
+            self.a.data,
+            turns,
+            visuals,
+            started=started,
+            ended=time.time(),
+            source=source,
+        )
+
     def _clear_held(self) -> None:
         for p in (self._held_path(), self._status_path(), os.path.join(self.a.data, "text-conv.jsonl")):
             try:
@@ -302,6 +440,10 @@ class SessionScreen(Screen):
                 pass
         self.turns = []
         self.visuals = []
+        self.started_at = 0.0
+        self.source = None
+        self._pending_first = ""
+        self._seed_echo = ""
         self.active_vis = None
         self.last_vis = 0
         self.desk_full = False
@@ -319,6 +461,7 @@ class SessionScreen(Screen):
         if self.active_turn:
             self.active_turn.stop()
             self.active_turn = None
+        self._archive_held()
         self._clear_held()
         self.note = ""
         self.tool_status = ""
@@ -438,50 +581,127 @@ class SessionScreen(Screen):
             return
         self.note = ""
         self.call_state = "starting"
-        self.holding = False
+        self.dock.holding = False
+        self.dock.continuous = _continuous_get(self.a.data)
+        self.dock.timer_reset()
         self.pieces_out = 0
         self.draft_open = False
         self.send_pending = False
         self.live_partial = ""
         self.saved_cnt = 0
         self.saved_secs = 0
+        first_turn = self._pending_first
+        self._pending_first = ""
         hist = [
             {"role": t["role"], "content": t["text"]}
             for t in self.turns[-30:]
             if t.get("role") in ("user", "assistant") and t.get("text")
         ]
+        if first_turn and hist and hist[-1].get("role") == "user" and hist[-1].get("content") == first_turn:
+            hist = hist[:-1]
+        # Always run cyberslate-call in explicit-send mode (`ptt=True`) so both PTT holds (State B) and hands-free
+        # Continuous streaming (State C) buffer cleanly until Send is tapped, with zero mid-thought VAD cutoffs.
         self.a.call(
             instructions=self._build_system(voice=True),
             on=self._on_call,
+            first=first_turn or None,
             model="default",
             tools=tool_specs(voice=True),
             wave=True,
-            ptt=self.ptt,
+            ptt=True,
             history=hist if hist else None,
             long_replies=True,
         )
         self.a.redraw(RD_FAST)
 
+    def _can_send_voice(self) -> bool:
+        return (
+            (self.draft_open or self.pieces_out > 0 or self.call_state == "hearing" or bool(self.live_partial))
+            and not self.send_pending
+            and self.call_state not in ("off", "starting", "ending")
+            and self.saved_cnt == 0
+        )
+
+    def _on_hold_start(self) -> None:
+        self._clear_soft_note()
+        self.follow = True
+        self.a.call_talk()
+        self.a.redraw(RD_FAST)
+
+    def _on_hold_end(self) -> None:
+        if self.call_state == "hearing":
+            self.a.call_pause()
+            if not self.pieces_out:
+                self.pieces_out = 1
+        self.a.redraw(RD_FAST)
+
+    def _on_continuous_change(self, on: bool) -> None:
+        _continuous_set(self.a.data, on)
+        if on:
+            self._clear_soft_note()
+            self.follow = True
+            if self.call_state in ("listening", "speaking"):
+                self.a.call_talk()
+        else:
+            if self.call_state == "hearing":
+                self.a.call_pause()
+                if not self.pieces_out:
+                    self.pieces_out = 1
+        self._save_held()
+        self.a.redraw(RD_FAST)
+
+    def _on_dock_send(self) -> None:
+        if self._can_send_voice():
+            self.send_pending = True
+            self.follow = True
+            self.dock.timer_reset()
+            self.a.call_send()
+            self.a.redraw(RD_FAST)
+
+    def tick(self) -> None:
+        if self.mode == "voice" and self.call_state not in ("off", "starting", "ending"):
+            self.dock.tick_timer(active=True)
+
+    def _clear_soft_note(self) -> None:
+        if self.note and self.note.startswith("Nothing heard"):
+            self.note = ""
+
     def _on_call(self, what: str, v: Any) -> None:
         if what == "state":
             self.call_state = str(v)
             if self.call_state == "thinking":
+                self._clear_soft_note()
+                self.dock.timer_reset()
                 self.send_pending = False
                 self.draft_open = False
                 self.pieces_out = 0
                 self.live_partial = ""
                 self.follow = True
-            elif self.call_state in ("speaking", "hearing"):
+            elif self.call_state == "hearing":
+                self._clear_soft_note()
+                self.dock.timer_start()
                 self.send_pending = False
                 self.tool_status = ""
-            elif self.call_state == "listening" and not self.pieces_out:
+            elif self.call_state == "speaking":
+                self._clear_soft_note()
+                self.dock.timer_pause()
+                self.send_pending = False
                 self.tool_status = ""
+            elif self.call_state == "listening":
+                if not self.pieces_out:
+                    self.tool_status = ""
+                if self.dock.continuous and not self.dock.holding and not self.send_pending:
+                    self.a.call_talk()
+                    self.dock.timer_start()
+                elif not self.dock.holding:
+                    self.dock.timer_pause()
         elif what == "holding":
             try:
                 self.pieces_out = int(v)
             except (ValueError, TypeError):
                 pass
         elif what == "partial":
+            self._clear_soft_note()
             self.live_partial = str(v).strip()
             self.follow = True
         elif what == "saved":
@@ -495,7 +715,12 @@ class SessionScreen(Screen):
                 self.send_pending = False
         elif what == "heard+":
             s = str(v)
+            self._clear_soft_note()
+            if self.pieces_out > 0:
+                self.pieces_out -= 1
             self.live_partial = ""
+            if not self.started_at:
+                self.started_at = time.time()
             if self.draft_open and self.turns and self.turns[-1]["role"] == "user":
                 self.turns[-1]["text"] += " " + s
             else:
@@ -506,7 +731,12 @@ class SessionScreen(Screen):
             self._save_held()
         elif what == "heard":
             s = str(v)
+            self._clear_soft_note()
+            if self.pieces_out > 0:
+                self.pieces_out -= 1
             self.live_partial = ""
+            if not self.started_at:
+                self.started_at = time.time()
             if self.draft_open and self.turns and self.turns[-1]["role"] == "user":
                 self.turns[-1]["text"] += " " + s
             else:
@@ -517,14 +747,22 @@ class SessionScreen(Screen):
             self._save_held()
         elif what in ("you", "typed"):
             s = str(v)
+            self._clear_soft_note()
             self.live_partial = ""
             self.draft_open = False
-            self.turns.append({"role": "user", "text": s})
+            if not self.started_at:
+                self.started_at = time.time()
+            if self._seed_echo and s.strip() == self._seed_echo.strip() and self.turns and self.turns[-1].get("role") == "user":
+                self._seed_echo = ""
+            else:
+                self._seed_echo = ""
+                self.turns.append({"role": "user", "text": s})
             self.follow = True
             self._check_spoken_approval(s)
             self._save_held()
         elif what == "agent":
             s = str(v)
+            self._clear_soft_note()
             self.send_pending = False
             self.tool_status = ""
             if self.turns and self.turns[-1]["role"] == "assistant":
@@ -542,15 +780,19 @@ class SessionScreen(Screen):
             self._handle_call_tool(v)
             return
         elif what == "unheard":
+            if self.pieces_out > 0:
+                self.pieces_out -= 1
             self.live_partial = ""
             if not self.draft_open and self.pieces_out <= 0:
                 self.send_pending = False
-            self.note = "Nothing heard — hold or tap the dots while speaking"
+            self.note = "Nothing heard — hold Push to talk while speaking"
         elif what == "err":
             self.note = str(v)
             self.send_pending = False
         elif what == "ending":
             self.call_state = "ending"
+            self.dock.timer_pause()
+            self.dock.sync_capturing(False)
             return
         elif what == "ended":
             if self.live_partial and self.note:
@@ -560,7 +802,9 @@ class SessionScreen(Screen):
                     self.turns.append({"role": "user", "text": self.live_partial})
                 self._save_held()
             self.call_state = "off"
-            self.holding = False
+            self.dock.holding = False
+            self.dock.timer_reset()
+            self.dock.sync_capturing(False)
             self.pieces_out = 0
             self.draft_open = False
             self.send_pending = False
@@ -571,6 +815,9 @@ class SessionScreen(Screen):
             if self.note and ("headset" in self.note.lower() or "mic" in self.note.lower()):
                 self.mode = "text"
                 self._ensure_conv()
+                if self._seed_echo:
+                    msg, self._seed_echo = self._seed_echo, ""
+                    self._send_text(msg, already_shown=True)
             self.a.redraw(RD_FLASH)
             return
         self.a.redraw(RD_FAST)
@@ -611,14 +858,19 @@ class SessionScreen(Screen):
                 if t.get("role") in ("user", "assistant") and t.get("text"):
                     self.conv.messages.append({"role": t["role"], "content": t["text"]})
 
-    def _send_text(self, text: str) -> None:
+    def _send_text(self, text: str, already_shown: bool = False) -> None:
         msg = (text or "").strip()
         if not msg or self.active_turn:
             return
         self._ensure_conv()
         assert self.conv is not None
         self.note = ""
-        self.turns.append({"role": "user", "text": msg})
+        if not self.started_at:
+            self.started_at = time.time()
+        if not already_shown:
+            self.turns.append({"role": "user", "text": msg})
+        elif self.conv.messages and self.conv.messages[-1].get("role") == "user" and self.conv.messages[-1].get("content") == msg:
+            self.conv.messages.pop()
         self.conv.user(f"{msg}\n\n{agentkit.stamp()}", shown=msg)
         self.ed_id = f"asst-{int(time.time() * 1000)}"
         self.ed_text = ""
@@ -707,12 +959,9 @@ class SessionScreen(Screen):
             d.text_wrap(SANS, 8.5, MARGIN, y, w, 2, 0, LEFT, BLACK, self.note)
             y += 38.0
 
-        # Footer geometry (vglyph rows=3 is 7 dot rows * 12 = 84 high; + 2*GPAD = 108)
+        # Footer geometry (unified kit.VoiceDock in voice mode: zero layout jump across all 3 states)
         if self.mode == "voice":
-            bh2 = 108.0
-            by = DH - 22.0 - bh2
-            sy = by - 48.0
-            footer_top = sy - 10.0
+            footer_top = kit.DOCK_TOP
         else:
             box_h = 84.0
             bot_y = (KB_TOP - 8.0) if self.kb_up else (DH - 20.0)
@@ -899,8 +1148,8 @@ class SessionScreen(Screen):
         for r in rows:
             role, txt = r.get("role", "assistant"), str(r.get("text", ""))
             if role == "user":
-                tw = w * 0.78 - 2 * BUB_PX
-                h = self.a.text_lines(SANS, LINE_PT, tw, txt) * self.a.line_h(SANS, LINE_PT) + 2 * BUB_PY + 16
+                tw = w * 0.92 - 2 * BUB_PX
+                h = self.a.text_lines(SANS, LINE_PT, tw, txt) * self.a.line_h(SANS, LINE_PT) + 2 * BUB_PY + TAIL_H + 16
             elif role == "saved":
                 h = 40.0
             elif role == "visual":
@@ -925,12 +1174,11 @@ class SessionScreen(Screen):
                 if ly + h > y - 4 and ly < y + view_h:
                     role, txt = r.get("role", "assistant"), str(r.get("text", ""))
                     if role == "user":
-                        tw = w * 0.78 - 2 * BUB_PX
+                        tw = w * 0.92 - 2 * BUB_PX
                         one = self.a.text_w(SANS, LINE_PT, txt)
-                        bw = min(one, tw) + 2 * BUB_PX
+                        bw = max(68.0, min(one, tw) + 2 * BUB_PX)
                         bx = x + w - bw
-                        d.round_rect(bx, ly, bw, h - 14, 18, WHITE)
-                        d.round_frame(bx, ly, bw, h - 14, 18, 2, BLACK)
+                        d.bubble(bx, ly, bw, h - 16 - TAIL_H, 20)
                         d.text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw - 2 * BUB_PX + 2, 0, 0, LEFT, BLACK, txt)
                     elif role == "saved":
                         # Quiet, unobtrusive inline pill showing a background note/list edit really happened
@@ -969,60 +1217,34 @@ class SessionScreen(Screen):
 
     def _draw_footer(self, d: Draw, w: float) -> None:
         if self.mode == "voice":
-            bh2 = 108.0
-            by = DH - 22.0 - bh2
-            sy = by - 48.0
             in_call = self.call_state != "off"
             if in_call:
-                held = self.holding or self.call_state == "hearing"
-                if self.ptt:
-                    cols = max(8, int((w - SEND_W - 20 - 2 * GPAD) / 12))
-                    gw = cols * 12 + 2 * GPAD
-                    self.gbox = (MARGIN, by, gw, bh2)
-                    d.round_frame(MARGIN, by, gw, bh2, 22, 6 if held else 2.5, BLACK)
-                    d.vglyph(MARGIN + GPAD, by + GPAD, rows=3, cols=cols)
-                    can_send = (
-                        (self.draft_open or self.pieces_out > 0 or self.call_state == "hearing" or bool(self.live_partial))
-                        and not self.send_pending
-                        and self.call_state != "ending"
-                        and self.saved_cnt == 0
-                    )
-                    sx = DW - MARGIN - SEND_W
-                    if can_send:
-                        d.button(HOT_SEND, sx, by, SEND_W, bh2, "Send", 1)
-                    else:
-                        d.round_rect(sx, by, SEND_W, bh2, 18, WHITE)
-                        d.round_frame(sx, by, SEND_W, bh2, 18, 2, LIGHT)
-                        d.text_box(SEMI, 13, sx + 8, by, SEND_W - 16, bh2, CENTRE, GRAY, "Send")
-                else:
-                    self.gbox = (0.0, 0.0, 0.0, 0.0)
-                    d.vglyph((DW - 52 * 12) / 2, by + GPAD, rows=3, cols=0)
-                s1 = (
+                dock_en = self.call_state not in ("starting", "ending")
+                status = (
                     "Connecting…" if self.call_state == "starting"
-                    else "Hearing you" if held
-                    else "" if self.call_state == "thinking" or self.send_pending
-                    else "Writing out…" if self.ptt and self.pieces_out > 0
-                    else ("Hold or tap dots to talk" if self.ptt else "Listening") if self.call_state == "listening"
+                    else "Recording" if (self.dock.holding or (self.dock.continuous and self.call_state == "hearing"))
+                    else "Thinking…" if (self.call_state == "thinking" or self.send_pending)
+                    else "Writing out…" if self.pieces_out > 0
                     else "Speaking" if self.call_state == "speaking"
-                    else "Ending…"
+                    else "Ending…" if self.call_state == "ending"
+                    else "Recording" if self.dock.continuous
+                    else "Paused"
                 )
-                pl = "Push to talk: On" if self.ptt else "Push to talk: Off"
-                pw = self.a.text_w(SANS, 8.5, pl) + 34
-                ph = 42.0
-                px = DW - MARGIN - pw
-                if s1:
-                    d.text_box(SEMI, 9.5, MARGIN, sy, px - MARGIN - 12, 42, LEFT, BLACK, s1)
-                if self.ptt:
-                    d.round_rect(px, sy, pw, ph, ph / 2, BLACK)
-                else:
-                    d.round_frame(px, sy, pw, ph, ph / 2, 2, BLACK)
-                d.text_box(SANS, 8.5, px, sy, pw, ph, CENTRE, WHITE if self.ptt else BLACK, pl)
-                d.hot_shape(HOT_PTT, px - 8, sy - 8, pw + 16, ph + 16, px, sy, pw, ph, ph / 2)
+                self.dock.draw(
+                    d,
+                    enabled=dock_en,
+                    status=status,
+                    action_label="Send",
+                    action_enabled=self._can_send_voice(),
+                    action_primary=True,
+                    done_label="",
+                    ptt_sub="" if (self.draft_open or self.live_partial) else "Hold anywhere",
+                )
             else:
-                self.gbox = (0.0, 0.0, 0.0, 0.0)
-                d.button(HOT_CALL_RETRY, MARGIN, by, w, bh2, "Start voice call", 1)
+                self.dock.sync_capturing(False)
+                d.button(HOT_CALL_RETRY, MARGIN, kit.DOCK_R2_Y, w, kit.DOCK_R2_H, "Start voice call", 1)
         else:
-            self.gbox = (0.0, 0.0, 0.0, 0.0)
+            self.dock.sync_capturing(False)
             box_h = 84.0
             bot_y = (KB_TOP - 8.0) if self.kb_up else (DH - 20.0)
             ed_y = bot_y - box_h
@@ -1053,22 +1275,10 @@ class SessionScreen(Screen):
             self.a.redraw(RD_FAST)
             return
 
-        # Hold-to-talk + quick-tap-to-lock PTT on the voice glyph box
-        if self.mode == "voice" and not self.voice_card_open and self.call_state not in ("off", "starting", "ending") and self.ptt:
-            gx, gy, gw, gh = self.gbox
-            if e.type == "down" and gw > 0 and gx <= e.x0 < gx + gw and gy <= e.y0 < gy + gh:
-                self.holding = True
-                self.follow = True
-                self.a.call_talk()
-                self.a.redraw(RD_FAST)
-                return
-            if e.type == "up" and self.holding:
-                self.holding = False
-                if self.call_state == "hearing":
-                    self.a.call_pause()
-                    if not self.pieces_out:
-                        self.pieces_out = 1
-                self.a.redraw(RD_FAST)
+        # Unified Voice Capture Dock (screen-wide PTT latch, Continuous pill, Send, Power stop)
+        if self.mode == "voice" and not self.voice_card_open and self.call_state != "off":
+            dock_en = self.call_state not in ("starting", "ending")
+            if self.dock.event(e, enabled=dock_en):
                 return
 
         if e.type == "kb":
@@ -1119,7 +1329,7 @@ class SessionScreen(Screen):
             kit.Confirm.ask(
                 self.a, e,
                 "Start a fresh chat?",
-                "Your saved notes stay.",
+                "This chat will be archived.",
                 self._start_fresh,
                 yes="Start fresh",
             )
@@ -1169,21 +1379,6 @@ class SessionScreen(Screen):
             self._dismiss_proposal()
             return
 
-        if e.hot == HOT_PTT and self.call_state != "off":
-            self.ptt = not self.ptt
-            self.a.call_ptt(self.ptt)
-            self._save_held()
-            self.a.redraw(RD_FAST)
-            return
-
-        if e.hot == HOT_SEND and self.call_state not in ("off", "ending"):
-            if (self.draft_open or self.pieces_out > 0 or self.call_state == "hearing" or self.live_partial) and not self.send_pending and self.saved_cnt == 0:
-                self.send_pending = True
-                self.follow = True
-                self.a.call_send()
-                self.a.redraw(RD_FAST)
-            return
-
         if e.hot == HOT_CALL_RETRY and self.call_state == "off":
             self._start_call()
             return
@@ -1198,34 +1393,43 @@ class SessionScreen(Screen):
 
 
 class DocScreen(Screen):
-    """Read-only Markdown viewer for Assistant files (no on-device editing)."""
+    """Read-only Markdown viewer for Assistant cabinet notes and archived sessions."""
 
     name = "assistant_doc"
     moves = True
 
-    def __init__(self, app: "AssistantApp", rel_path: str) -> None:
+    def __init__(self, app: "AssistantApp", rel_path: str = "", session_id: str = "") -> None:
         super().__init__(app)
         self.a: AssistantApp = app
         self.rel_path = rel_path
-        self.title = os.path.basename(rel_path)
+        self.session_id = session_id
+        self.title = os.path.basename(rel_path) if rel_path else session_id
         self.content = ""
         self.off = 0.0
         self.max_off = 0.0
 
     def enter(self) -> None:
-        try:
-            self.content = self.a.cab.read_raw(self.rel_path)
-            self.title = self.a.cab._first_title(self.a.cab.abs_path(self.rel_path))
-        except OSError:
-            self.content = "_Could not open note._"
+        if self.session_id:
+            self.title, self.content = sessions.read_session_md(self.a.data, self.session_id)
+        else:
+            try:
+                self.content = self.a.cab.read_raw(self.rel_path)
+                self.title = self.a.cab._first_title(self.a.cab.abs_path(self.rel_path))
+            except OSError:
+                self.content = "_Could not open note._"
         self.off = 0.0
 
     def draw(self, d: Draw) -> None:
         d.fill_rect(0, 0, DW, DH, WHITE)
-        d.header(self.title[:22], "Talk", HOT_TALK_DOC)
+        if self.session_id:
+            d.header(self.title[:26])
+            sub = f"Archived session · {self.session_id} · Read-only"
+        else:
+            d.header(self.title[:22], "Talk", HOT_TALK_DOC)
+            sub = f"{self.rel_path} · Read-only"
         w = DW - 2 * MARGIN
         y = HEADER_H + 12.0
-        d.text_box(SANS, 8.5, MARGIN, y, w, 26, LEFT, GRAY, f"{self.rel_path} · Read-only")
+        d.text_box(SANS, 8.5, MARGIN, y, w, 26, LEFT, GRAY, sub)
         y += 30.0
         d.hline(MARGIN, DW - MARGIN, y, 1, LIGHT)
         y += 12.0
@@ -1256,19 +1460,21 @@ class DocScreen(Screen):
             return
         if e.hot == HOT_BACK:
             self.a.pop()
-        elif e.hot == HOT_TALK_DOC:
+        elif e.hot == HOT_TALK_DOC and not self.session_id:
             self.a.push(SessionScreen, self.rel_path)
 
 
 class FilesScreen(Screen):
-    """Read-only browser of the Assistant's notes organized by area of life."""
+    """Read-only browser of the Assistant's cabinet notes and archived sessions."""
 
     name = "assistant_files"
 
-    def __init__(self, app: "AssistantApp") -> None:
+    def __init__(self, app: "AssistantApp", tab: int = 0) -> None:
         super().__init__(app)
         self.a: AssistantApp = app
+        self.tab = 1 if tab == 1 else 0
         self.rows: list[dict[str, Any]] = []
+        self.sessions: list[dict[str, Any]] = []
         self.page = 0
         self.show_archive = False
 
@@ -1278,10 +1484,15 @@ class FilesScreen(Screen):
     def resume(self) -> None:
         self._refresh()
 
+    def _active_list(self) -> list[dict[str, Any]]:
+        return self.sessions if self.tab == 1 else self.rows
+
     def _refresh(self) -> None:
         self.rows = self.a.cab.list_files(include_archive=self.show_archive)
+        self.sessions = sessions.list_sessions(self.a.data)
         per = self._per()
-        pages = max(1, (len(self.rows) + per - 1) // per)
+        cur = self._active_list()
+        pages = max(1, (len(cur) + per - 1) // per)
         if self.page >= pages:
             self.page = pages - 1
 
@@ -1290,38 +1501,53 @@ class FilesScreen(Screen):
 
     def draw(self, d: Draw) -> None:
         d.fill_rect(0, 0, DW, DH, WHITE)
-        d.header("Assistant Files", "Archive" if not self.show_archive else "Active", HOT_ARCHIVE_TOGGLE)
+        if self.tab == 0:
+            d.header("Assistant Files", "Archive" if not self.show_archive else "Active", HOT_ARCHIVE_TOGGLE)
+        else:
+            d.header("Assistant Files")
         w = DW - 2 * MARGIN
-        y = HEADER_H + 14.0
-        d.text_box(SANS, 9.0, MARGIN, y, w, 30, LEFT, GRAY, "Read-only notes · Tap to view or talk about one")
-        y += 36.0
+        d.text_tabs(HOT_TAB0, ["Notes", "Sessions"], self.tab)
+        y = HEADER_H + 56.0
         d.hline(MARGIN, DW - MARGIN, y, 2, BLACK)
         y += 8.0
 
-        if not self.rows:
-            d.text_wrap(SANS, 10.5, MARGIN + 30, y + 80, w - 60, 0, 0, CENTRE, DARK, "No notes here yet.")
+        cur = self._active_list()
+        if not cur:
+            empty = "No archived sessions yet." if self.tab == 1 else "No notes here yet."
+            d.text_wrap(SANS, 10.5, MARGIN + 30, y + 80, w - 60, 0, 0, CENTRE, DARK, empty)
             return
 
         per = self._per()
         first = self.page * per
         row_h = 104.0
-        for k, r in enumerate(self.rows[first:first + per]):
+        for k, r in enumerate(cur[first:first + per]):
             ry = y + k * row_h
-            folder = r["folder"] or "Core"
-            when = time.strftime("%b %d, %Y", time.localtime(r["mtime"]))
-            sub = f"{folder} · {r['path']} · {when}"
+            if self.tab == 1:
+                when = time.strftime("%b %d, %Y", time.localtime(r["started"])) + " · " + _fmt_time(r["started"])
+                nt = int(r.get("turns") or 0)
+                parts = [when, f"{nt} turn{'s' if nt != 1 else ''}"]
+                src = r.get("source")
+                if isinstance(src, dict) and src.get("app") == "journal":
+                    en = src.get("entry")
+                    parts.append(f"Journal #{en}" if en else "Journal")
+                sub = " · ".join(parts)
+            else:
+                folder = r["folder"] or "Core"
+                when = time.strftime("%b %d, %Y", time.localtime(r["mtime"]))
+                sub = f"{folder} · {r['path']} · {when}"
             d.text_box(SEMI, 11.5, MARGIN, ry + 10, w, 42, LEFT, BLACK, r["title"])
             d.text_box(SANS, 9.0, MARGIN, ry + 54, w, 34, LEFT, DARK, sub)
             d.hline(MARGIN, DW - MARGIN, ry + row_h - 2, 1.5, LIGHT)
             d.hot(HOT_FILE_ROW0 + k, MARGIN - 12, ry + 2, w + 24, row_h - 6, 14)
 
-        pages = max(1, (len(self.rows) + per - 1) // per)
+        pages = max(1, (len(cur) + per - 1) // per)
         if pages > 1:
             d.pager(DH - 74, self.page, pages)
 
     def event(self, e: Ev) -> None:
         per = self._per()
-        pages = max(1, (len(self.rows) + per - 1) // per)
+        cur = self._active_list()
+        pages = max(1, (len(cur) + per - 1) // per)
         np = slate.pager_event(e, self.page, pages)
         if np is not None:
             self.page = np
@@ -1332,7 +1558,15 @@ class FilesScreen(Screen):
         if e.hot == HOT_BACK:
             self.a.close()
             return
-        if e.hot == HOT_ARCHIVE_TOGGLE:
+        if e.hot in (HOT_TAB0, HOT_TAB0 + 1):
+            nt = e.hot - HOT_TAB0
+            if nt != self.tab:
+                self.tab = nt
+                self.page = 0
+                self._refresh()
+                self.a.redraw(RD_FAST)
+            return
+        if e.hot == HOT_ARCHIVE_TOGGLE and self.tab == 0:
             self.show_archive = not self.show_archive
             self.page = 0
             self._refresh()
@@ -1340,8 +1574,11 @@ class FilesScreen(Screen):
             return
         k = e.hot - HOT_FILE_ROW0
         idx = self.page * per + k
-        if 0 <= k < per and idx < len(self.rows):
-            self.a.push(DocScreen, self.rows[idx]["path"])
+        if 0 <= k < per and idx < len(cur):
+            if self.tab == 1:
+                self.a.push(DocScreen, "", cur[idx]["id"])
+            else:
+                self.a.push(DocScreen, cur[idx]["path"])
 
 
 class AssistantApp(kit.App):
@@ -1353,6 +1590,18 @@ class AssistantApp(kit.App):
         self.rad = RadicaleStore(self)
 
 
+def _pop_seed_inbox(a: AssistantApp) -> dict[str, Any] | None:
+    seed: dict[str, Any] | None = None
+    for path, item in a.inbox_items():
+        if isinstance(item, dict) and item.get("kind") == "seed":
+            seed = item
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    return seed
+
+
 def goto_session(a: AssistantApp) -> None:
     if a.stack and isinstance(a.stack[-1], SessionScreen):
         return
@@ -1362,11 +1611,30 @@ def goto_session(a: AssistantApp) -> None:
         a.push(SessionScreen)
 
 
+def goto_seed(a: AssistantApp) -> None:
+    item = _pop_seed_inbox(a)
+    if a.stack and isinstance(a.stack[-1], SessionScreen):
+        if item is not None:
+            a.stack[-1].apply_seed(item, start_now=not a.in_hello)
+        return
+    if a.stack:
+        a.replace_top(SessionScreen, "", item)
+    else:
+        a.push(SessionScreen, "", item)
+
+
 def goto_files(a: AssistantApp) -> None:
     if a.stack:
-        a.replace_top(FilesScreen)
+        a.replace_top(FilesScreen, 0)
     else:
-        a.push(FilesScreen)
+        a.push(FilesScreen, 0)
+
+
+def goto_sessions(a: AssistantApp) -> None:
+    if a.stack:
+        a.replace_top(FilesScreen, 1)
+    else:
+        a.push(FilesScreen, 1)
 
 
 def goto_doc(a: AssistantApp, path: str) -> None:

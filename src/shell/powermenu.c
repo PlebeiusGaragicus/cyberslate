@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "player_ui.h"
+#include "agent.h"
 #include "cyberslate.h"
 #include "shell.h"
 
@@ -67,12 +68,20 @@ static void power_sleep(const char *why) {
 void power_tap(void) {
 	double t = now_ms();
 	if (asleep || t - woke_at < WOKE_MS) { logm("power button: the press that woke it: nothing"); return; }
-	/* Release the microphone first so recording cannot continue under shortcuts or another screen: active dictation
-	 * is cancelled without inserting text, and a Journal voice memo is stopped and saved (never discarded). */
+	/* Stop active voice capture (PTT hold or Continuous recording) first so the power button acts as a
+	 * universal stop without opening Shortcuts or sleeping, and without discarding recorded speech. */
 	dictate_cancel("the power button");
-	{
-		const char *mic = pyapp_mic_owner();
-		if (mic && !strcmp(mic, "journal")) { logm("power button: a recording is on: it stops, saved"); journal_voice_press(); return; }
+	if (pyapp_capture_active()) {
+		logm("power button: active capture stopped");
+		tap_at = -1e9;
+		pyapp_power_stop();
+		return;
+	}
+	if (agent_call_capturing()) {
+		logm("power button: voice chat capture stopped");
+		tap_at = -1e9;
+		agent_call_power_stop();
+		return;
 	}
 	/* While audio is playing on the player (or its sleep screen is up), the power button toggles player pseudo-sleep
 	 * regardless of the Button setting; over Control Center or the read-along transcript, Shortcuts opens so a

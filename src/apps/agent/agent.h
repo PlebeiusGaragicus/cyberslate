@@ -60,6 +60,8 @@ void agent_call_open_about(const char *dir, const char *title);
 void agent_call_resume(const char *name);
 void agent_call_new(const char *const *dirs, const char *const *titles, int n);
 int agent_call_ptt_button(void);
+int agent_call_capturing(void);
+void agent_call_power_stop(void);
 extern void (*agent_voice_resume)(const char *name);
 extern void (*agent_voice_new)(const char *const *dirs, const char *const *titles, int n);
 void agent_back_from_call(const char *name);
