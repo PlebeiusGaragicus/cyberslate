@@ -511,7 +511,6 @@ static void on_call(const char *what, const char *v, void *ctx) {
 	else if (!strcmp(what, "unheard")) {
 		if (pieces_out > 0) pieces_out--;
 		if (!draft_open && pieces_out <= 0) send_pending = 0;
-		snprintf(note, sizeof(note), "Nothing heard — hold Push to talk while speaking"), note_soft = 1;
 	}
 	else if (!strcmp(what, "tool")) tool_do(v);
 	else if (!strcmp(what, "ending")) { call = C_ENDING; cap_timer_pause(); return; }
@@ -610,6 +609,7 @@ static void start_as(const char *first) {
 		      .tools = tools, .can_end = 1, .first = first, .wave = 1, .long_replies = long_replies(), .save_dir = sdir};
 	vglyph_reset(&vg, 0);
 	if (!call_start(&o, on_call, NULL, why, sizeof(why))) { snprintf(note, sizeof(note), "%s", why); return; }
+	call_continuous(continuous);
 	call = C_STARTING, note[0] = 0, holding = pieces_out = draft_open = send_pending = tool_pending = 0;
 	live_partial[0] = 0, saved_cnt = saved_secs = 0;
 	tool_icon[0] = tool_chip[0] = 0;
@@ -723,6 +723,7 @@ void agent_call_power_stop(void) {
 	if (!holding && !continuous) return;
 	holding = 0, hold_rel_pending = 0;
 	continuous = 0;
+	call_continuous(0);
 	cap_timer_pause();
 	if (call == C_HEARING) {
 		call_pause();
@@ -761,7 +762,7 @@ void ag_call_audio_synced(const char *chat_name, const char *base, const char *t
 	if (hit && top() == &agent_call_screen) redraw(RD_FAST);
 }
 /* ---- the screen ------------------------------------------------------------------------------------------------------------ */
-enum { HOT_CALL = 1, HOT_VOICE, HOT_DELETE, HOT_VIEW_EXPAND, HOT_VIEW_CLOSE, HOT_VIEW_PREV, HOT_VIEW_NEXT, HOT_VIEW_SHOW_ALL, HOT_SAVED_RETRY, HOT_PTT = 50, HOT_SEND, HOT_VIEW_ROW0 = 120, HOT_AUD_PLAY0 = 200, HOT_AUD_BODY0 = 260 };
+enum { HOT_CALL = 1, HOT_VOICE, HOT_DELETE, HOT_VIEW_EXPAND, HOT_VIEW_CLOSE, HOT_VIEW_PREV, HOT_VIEW_NEXT, HOT_VIEW_SHOW_ALL, HOT_SAVED_RETRY, HOT_PTT = 50, HOT_SEND, HOT_GLYPH_INT, HOT_VIEW_ROW0 = 120, HOT_AUD_PLAY0 = 200, HOT_AUD_BODY0 = 260 };
 static void icon_phone(double cx, double cy, double s, int g) {   /* a handset: the arc and its two ends */
 	arc(cx, cy, s * 0.42, s * 0.16, 200, 340, g);
 	disc(cx - s * 0.40, cy - s * 0.12, s * 0.13, g);
@@ -971,7 +972,7 @@ static void bt_draw(void) {
 	if (in_call) {
 		int state_b = !continuous && holding;
 		int state_c = continuous && !holding;
-		int can_send = (draft_open || pieces_out > 0 || call == C_HEARING || live_partial[0] || has_unsent_user()) && !send_pending && call != C_ENDING && saved_cnt == 0;
+		int can_send = (draft_open || pieces_out > 0 || live_partial[0] || has_unsent_user()) && !send_pending && call != C_ENDING && saved_cnt == 0;
 		/* Row 1: Left [ Continuous: On/Off ] pill · Center ~M:SS (5 s step) · Right status */
 		const char *pl = continuous ? "Continuous: On" : "Continuous: Off";
 		double pw = text_w(SEMI, 8.5, pl) + 34, ph = 42, px = MARGIN, py = sy + 2;
@@ -1019,6 +1020,7 @@ static void bt_draw(void) {
 			vg.x = MARGIN + (DOCK_C_L - vglyph_w(&vg)) / 2.0;
 			vg.y = by + (bh2 - vglyph_h(&vg)) / 2.0;
 			vglyph_draw(&vg);
+			if (call == C_SPEAKING || call == C_THINKING) hot(HOT_GLYPH_INT, MARGIN, by, DOCK_C_L, bh2, 22);
 			double sx = MARGIN + DOCK_C_L + DOCK_BGAP;
 			if (can_send) button(HOT_SEND, sx, by, DOCK_C_R, bh2, "Send", 1);
 			else {
@@ -1510,6 +1512,7 @@ static void bt_event(const Ev *e) {
 	if (e->hot == HOT_PTT && call != C_OFF && call != C_ENDING) {   /* Row 1 left: Continuous: On/Off pill */
 		continuous = !continuous;
 		continuous_save(continuous);
+		call_continuous(continuous);
 		if (continuous) {
 			if (note_soft) note[0] = 0, note_soft = 0;
 			bt_follow = 1;
@@ -1529,8 +1532,16 @@ static void bt_event(const Ev *e) {
 		redraw_area(drect(MARGIN - 6, DOCK_R1_Y - 4, DW - 2 * MARGIN + 12, DOCK_BOT - DOCK_R1_Y + 10));
 		return;
 	}
+	if (e->hot == HOT_GLYPH_INT && continuous && (call == C_SPEAKING || call == C_THINKING)) {
+		bt_follow = 1;
+		vglyph_reset(&vg, 220);
+		call_talk();
+		cap_timer_start();
+		redraw(RD_FAST);
+		return;
+	}
 	if (e->hot == HOT_SEND && call != C_OFF && call != C_ENDING) {   /* (what you said, all of it, answered) */
-		int has_live = draft_open || pieces_out > 0 || call == C_HEARING || live_partial[0];
+		int has_live = draft_open || pieces_out > 0 || live_partial[0];
 		if ((!has_live && !has_unsent_user()) || send_pending || saved_cnt > 0) return;
 		bt_playing[0] = 0;
 		send_pending = 1, bt_follow = 1;

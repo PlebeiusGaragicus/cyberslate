@@ -621,11 +621,20 @@ try:
     check("Confirming `+` Start fresh resets active call over warm SCO without re-spawning helper",
           bl_reset.count("CALL ") == calls_before_reset and "IN reset" in bl_reset,
           f"calls={calls_before_reset}->{bl_reset.count('CALL ')}")
-    # Test Assistant VoiceDock: toggle Continuous On -> Power button stops capture without opening Shortcuts
+    # Test Assistant VoiceDock: toggle Continuous On -> sends `continuous 1`, Send stays dimmed until words appear -> Power stops
+    sends_before_c = open(butler_log).read().count("IN send")
     s.tap(130, 861, 0.8)
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "assistant-continuous-idle.png"))
+    s.tap(650, 950, 0.6)
+    bl_cont = open(butler_log).read()
+    check("Continuous On notifies call helper (`continuous 1`) and keeps Send disabled until words are transcribed",
+          "IN continuous 1" in bl_cont and bl_cont.count("IN send") == sends_before_c,
+          f"sends={sends_before_c}->{bl_cont.count('IN send')}")
     s._line("powerkey 1 0 0 0"); time.sleep(0.8)
-    check("Assistant VoiceDock: Power button in Continuous stops capture without opening Shortcuts",
-          s.logged("power button: active capture stopped") and not s.logged("power button: the menu"))
+    bl_cont_off = open(butler_log).read()
+    check("Assistant VoiceDock: Power button in Continuous stops capture (`continuous 0`) without opening Shortcuts",
+          s.logged("power button: active capture stopped") and not s.logged("power button: the menu") and "IN continuous 0" in bl_cont_off)
     # Back to Home
     s.tap(44, 37, 1.2)
 

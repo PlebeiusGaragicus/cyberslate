@@ -2242,6 +2242,8 @@ class VoiceDock:
         on_done: "Callable[[], None] | None" = None,
         hot_cont: int = HOT_DOCK_CONT,
         hot_action: int = HOT_DOCK_ACTION,
+        hot_glyph: int = 0,
+        on_glyph_tap: "Callable[[], None] | None" = None,
     ) -> None:
         self.app = app
         self.continuous = bool(continuous)
@@ -2253,6 +2255,8 @@ class VoiceDock:
         self.on_done = on_done
         self.hot_cont = hot_cont
         self.hot_action = hot_action
+        self.hot_glyph = hot_glyph
+        self.on_glyph_tap = on_glyph_tap
         self.cap_acc_s = 0.0
         self.cap_start_t: "float | None" = None
         self.shown_bucket = -1
@@ -2371,6 +2375,7 @@ class VoiceDock:
         done_label: str = "",
         ptt_sub: str = "Hold anywhere",
         show_timer: "bool | None" = None,
+        glyph_tappable: bool = False,
     ) -> None:
         self.sync_capturing(enabled)
         state_b = enabled and (not self.continuous) and self.holding
@@ -2421,6 +2426,8 @@ class VoiceDock:
             gx = MARGIN + (DOCK_C_L - 41 * 12.0) / 2.0
             gy = by + (bh - 84.0) / 2.0
             d.vglyph(gx, gy, rows=3, cols=41)
+            if glyph_tappable and self.hot_glyph > 0 and self.on_glyph_tap:
+                d.hot(self.hot_glyph, MARGIN, by, DOCK_C_L, bh, 22)
             sx = MARGIN + DOCK_C_L + DOCK_BGAP
             if done_label:
                 self._draw_label_button(d, self.hot_action, sx, by, DOCK_C_R, bh, done_label, True, False)
@@ -2540,6 +2547,10 @@ class VoiceDock:
             if self.on_action:
                 self.on_action()
                 return True
+
+        if self.hot_glyph > 0 and e.hot == self.hot_glyph and self.continuous and self.on_glyph_tap:
+            self.on_glyph_tap()
+            return True
 
         return False
 

@@ -469,8 +469,13 @@ static void *tx_main(void *arg)
 #define FRAMES_SURE 25
 #define VAD_SURE 0.7f
 #define FRAMES_PTT 10   /* (push to talk: you meant to speak, so a tenth of a second of sure voice is enough) */
+#define BG_CANCEL_FRAMES 150   /* 1.5 s quiet during background continuous listen without 3+ words: drop silently */
+#define BG_BARGE_WORDS 3       /* minimum spoken words required before background continuous listen interrupts TTS */
 static int waves;   /* --wave */
 static int ptt;     /* (mu) push to talk: `talk` begins a phrase and `send` ends it; the voice alone starts nothing */
+static int continuous_mode;   /* (mu) Continuous: On in UI (explicit-send mode with 3-word background barge-in) */
+static int bg_listen;         /* (mu) silently streaming mic during THINKING/SPEAKING until BG_BARGE_WORDS confirmed */
+static char bg_partial[4096]; /* (mu) buffered <3-word partial in case assistant finishes speaking while user talks */
 static int send_req;   /* (mu) `send` asked: flush all held chunks and send */
 static char save_dir[512];   /* --save-dir DIR: durable storage for offline/untranscribed WAVs (never unlinked on exit) */
 typedef struct HoldChunk {
@@ -612,6 +617,48 @@ static void barge_resume(void)   /* (under mu) no words in it: the answer goes o
 	set_state(barge_state == SPEAKING || tx_len || sq_len ? SPEAKING : !answer_done ? THINKING : LISTENING);
 	say("note barge-in without words: the answer goes on");
 	pthread_cond_broadcast(&cv);
+}
+static int count_words(const char *s)
+{
+	int n = 0, in_w = 0, has_alnum = 0;
+	for (const unsigned char *p = (const unsigned char *)s; p && *p; p++) {
+		unsigned char c = *p;
+		if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+			if (in_w && has_alnum)
+				n++;
+			in_w = 0, has_alnum = 0;
+		} else {
+			in_w = 1;
+			if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c >= 0x80)
+				has_alnum = 1;
+		}
+	}
+	if (in_w && has_alnum)
+		n++;
+	return n;
+}
+static void bg_listen_begin(void)   /* (under mu) silently stream mic during THINKING/SPEAKING without pausing TTS */
+{
+	bg_listen = 1;
+	bg_partial[0] = 0;
+	ptt_n = 0;
+	if (!ptt_grow(PRE))
+		for (size_t i = 0; i < PRE; i++)
+			ptt_pcm[ptt_n++] = pre[(pre_pos + i) % PRE];
+	live_seq++;
+	if (!live_seq)
+		live_seq = 1;
+	quiet = 0, sure = voiced, hold_chunked = 0;
+	pthread_cond_broadcast(&cv);
+}
+static void bg_listen_cancel(void)   /* (under mu) drop background listen silently with zero TTS disruption */
+{
+	bg_listen = 0;
+	bg_partial[0] = 0;
+	ptt_n = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0;
+	live_seq++;
+	if (!live_seq)
+		live_seq = 1;
 }
 static void phrase_begin(void)   /* (under mu) a phrase from here, the 0.3 s before it in front */
 {
@@ -812,7 +859,7 @@ static void *rx_main(void *arg)
 			hp_y = HP_A * (hp_y + raw[i] - hp_x), hp_x = raw[i];
 			int16_t sv = (int16_t)fmaxf(-32767.f, fminf(32767.f, hp_y));
 			pre[pre_pos] = sv, pre_pos = (pre_pos + 1) % PRE;
-			if (state == HEARING) {
+			if (state == HEARING || bg_listen) {
 				if (ptt) {
 					if (ptt_n < PTT_MAX && !ptt_grow(ptt_n + 1))
 						ptt_pcm[ptt_n++] = sv;
@@ -820,19 +867,25 @@ static void *rx_main(void *arg)
 					utt[nutt++] = sv;
 			}
 		}
-		if (state == HEARING && ptt)
+		if ((state == HEARING || bg_listen) && ptt)
 			pthread_cond_broadcast(&cv);
 		for (int f = 0; f < frames; f++) {
 			int talking_back = state == THINKING || state == SPEAKING;
 			float need = talking_back ? 0.9f : 0.6f;   /* (its own voice in your ear: surer before it stops) */
 			voiced = v >= need ? voiced + 1 : 0;
 			quiet = v < 0.35f ? quiet + 1 : 0;
-			if (state == HEARING && v >= VAD_SURE && sco_now() >= cue_until)
+			if ((state == HEARING || bg_listen) && v >= VAD_SURE && sco_now() >= cue_until)
 				sure++;
-			/* Push-to-talk: no 30 s hard cut — chunk cleanly at natural breath pauses after >= 12 s (or 60 s safety cap). */
+			/* Push-to-talk / explicit-send mode: chunk cleanly at natural breath pauses after >= 12 s (60 s safety cap).
+			 * In Continuous mode during THINKING/SPEAKING, silently monitor speech (`bg_listen`) and pause TTS only once
+			 * live STT confirms 3+ real words, then promote seamlessly to HEARING without ever auto-sending. */
 			if (ptt) {
 				if (state == HEARING && ((ptt_n >= PTT_SILENCE_MIN && quiet >= PTT_SILENCE_FRAMES) || ptt_n >= PTT_HARD_CAP))
 					phrase_chunk();
+				else if (continuous_mode && talking_back && !bg_listen && voiced >= FRAMES_BARGE)
+					bg_listen_begin();
+				else if (bg_listen && (quiet >= BG_CANCEL_FRAMES || ptt_n >= 16000 * 12))
+					bg_listen_cancel();
 			} else if ((state == LISTENING && voiced >= FRAMES_START) || (talking_back && voiced >= FRAMES_BARGE)) {
 				if (talking_back)   /* barge-in: the answer pauses (it goes once your words come) */
 					barge_hold();
@@ -1957,7 +2010,15 @@ static void claude_turn(unsigned my_turn)
 		pthread_mutex_lock(&mu);
 		if (barge_held)   /* (you are being heard: the pause comes back to nothing to say) */
 			barge_state = LISTENING;
-		else
+		else if (bg_listen) {
+			bg_listen = 0;
+			set_state(HEARING);
+			if (bg_partial[0]) {
+				say("partial %s", bg_partial);
+				bg_partial[0] = 0;
+			}
+			pthread_cond_broadcast(&cv);
+		} else
 			set_state(LISTENING);
 		pthread_mutex_unlock(&mu);
 	}
@@ -2145,9 +2206,10 @@ static void *stt_main(void *arg)
 			continue;
 		}
 
-		/* 2. Active PTT recording: stream live PCM over WebSocket and emit ~1 s partials */
+		/* 2. Active PTT or background Continuous recording: stream live PCM over WebSocket and emit live partials */
 		pthread_mutex_lock(&mu);
-		int hearing = ptt && state == HEARING;
+		int hearing = ptt && (state == HEARING || bg_listen);
+		int is_bg = bg_listen;
 		unsigned cur_seq = live_seq;
 		size_t cur_n = ptt_n;
 		int16_t snap[4800];
@@ -2166,8 +2228,8 @@ static void *stt_main(void *arg)
 
 		if (hearing) {
 			if (!ws.curl && ws_open(&ws) != 0) {
-				/* Offline while recording: keep recording into ptt_pcm and notify UI once */
-				if (!live_offline_notified && cur_n >= 16000) {
+				/* Offline while recording: keep recording into ptt_pcm and notify UI once (never on silent bg_listen) */
+				if (!is_bg && !live_offline_notified && cur_n >= 16000) {
 					live_offline_notified = 1;
 					pthread_mutex_lock(&mu);
 					saved_report(1, (int)((cur_n + 8000) / 16000));
@@ -2193,9 +2255,11 @@ static void *stt_main(void *arg)
 				if (snap_n >= 1600) {   /* 100 ms blocks */
 					if (ws_send_all(&ws, snap, snap_n * sizeof(int16_t), WS_BINARY) != 0) {
 						ws_close(&ws);
-						pthread_mutex_lock(&mu);
-						saved_report(1, (int)((cur_n + 8000) / 16000));
-						pthread_mutex_unlock(&mu);
+						if (!is_bg) {
+							pthread_mutex_lock(&mu);
+							saved_report(1, (int)((cur_n + 8000) / 16000));
+							pthread_mutex_unlock(&mu);
+						}
 						continue;
 					}
 					ws.sent += snap_n;
@@ -2214,10 +2278,34 @@ static void *stt_main(void *arg)
 					ws_parse_msg(ws.rbuf, typ, sizeof typ, txt, sizeof txt, &mseq);
 					if (!strcmp(typ, "partial") && (mseq == 0 || mseq == cur_seq) && txt[0]) {
 						char *lk = NULL, *tl = NULL;
-						if (stt_ws_parse_split(ws.rbuf, &lk, &tl) && tl && tl[0])
-							say("partial %s\t%s", lk ? lk : "", tl);
-						else
-							say("partial %s", txt);
+						int has_split = stt_ws_parse_split(ws.rbuf, &lk, &tl) && tl && tl[0];
+						int wc = count_words(txt);
+						int emit = 1;
+						pthread_mutex_lock(&mu);
+						if (bg_listen && cur_seq == live_seq) {
+							if (wc >= BG_BARGE_WORDS) {
+								/* Confirmed user speech (3+ words): pause/cut TTS and promote seamlessly to HEARING */
+								bg_listen = 0;
+								bg_partial[0] = 0;
+								cut_in();
+								hangup = 0;
+								set_state(HEARING);
+								pthread_cond_broadcast(&cv);
+							} else {
+								if (has_split)
+									snprintf(bg_partial, sizeof bg_partial, "%s\t%s", lk ? lk : "", tl);
+								else
+									snprintf(bg_partial, sizeof bg_partial, "%s", txt);
+								emit = 0;
+							}
+						}
+						pthread_mutex_unlock(&mu);
+						if (emit) {
+							if (has_split)
+								say("partial %s\t%s", lk ? lk : "", tl);
+							else
+								say("partial %s", txt);
+						}
 						free(lk);
 						free(tl);
 					}
@@ -2241,7 +2329,7 @@ static void *stt_main(void *arg)
 			}
 		}
 		pthread_mutex_lock(&mu);
-		if (!quitting && !hq_head && !(ptt && state == HEARING)) {
+		if (!quitting && !hq_head && !(ptt && (state == HEARING || bg_listen))) {
 			struct timespec ts;
 			clock_gettime(CLOCK_REALTIME, &ts);
 			ts.tv_nsec += 200000000;
@@ -2417,15 +2505,27 @@ int main(int argc, char **argv)
 						 * opens), or typed at any time: that one cuts in as a voice would */
 						int k = l[0] == 'f' ? 0 : l[0] == 'o' ? 1 : 2;
 						pthread_mutex_lock(&mu);
-						if (k == 2)
+						if (k == 2) {
+							if (bg_listen)
+								bg_listen_cancel();
 							cut_in(), hangup = 0;
+						}
 						free(first_msg);
 						first_msg = strdup(strchr(l, ' ') + 1), first_kind = k;
+						pthread_cond_broadcast(&cv);
+						pthread_mutex_unlock(&mu);
+					} else if (!strncmp(l, "continuous ", 11)) {   /* Continuous: On/Off in UI (explicit-send mode) */
+						pthread_mutex_lock(&mu);
+						continuous_mode = l[11] == '1';
+						if (!continuous_mode && bg_listen)
+							bg_listen_cancel();
 						pthread_cond_broadcast(&cv);
 						pthread_mutex_unlock(&mu);
 					} else if (!strncmp(l, "ptt ", 4)) {   /* push to talk on or off (a phrase being heard goes on) */
 						pthread_mutex_lock(&mu);
 						ptt = l[4] == '1';
+						if (!ptt && bg_listen)
+							bg_listen_cancel();
 						if (!ptt && (held_len || hq_head))   /* (words held and not sent: answered now, the voice's turns from here) */
 							send_req = 1, pthread_cond_broadcast(&cv);
 						say("note push to talk %s", ptt ? "on" : "off");
@@ -2434,16 +2534,28 @@ int main(int argc, char **argv)
 						pthread_mutex_lock(&mu);
 						wav_play_stop_locked(1);
 						if (!dictating) {
-							if (state == THINKING || state == SPEAKING) {
-								if (ptt)
-									barge_hold();
-								else
-									cut_in();
-							}
-							if (state != HEARING) {
-								phrase_begin();
-								if (ptt)
-									cue(1);
+							if (bg_listen) {
+								bg_listen = 0;
+								cut_in();
+								hangup = 0;
+								set_state(HEARING);
+								if (bg_partial[0]) {
+									say("partial %s", bg_partial);
+									bg_partial[0] = 0;
+								}
+								pthread_cond_broadcast(&cv);
+							} else {
+								if (state == THINKING || state == SPEAKING) {
+									if (ptt && !continuous_mode)
+										barge_hold();
+									else
+										cut_in();
+								}
+								if (state != HEARING) {
+									phrase_begin();
+									if (ptt && !continuous_mode)
+										cue(1);
+								}
 							}
 						}
 						pthread_mutex_unlock(&mu);
@@ -2478,6 +2590,8 @@ int main(int argc, char **argv)
 					} else if (!strcmp(l, "reset")) {   /* fresh thread in-session: clear history & state, keep SCO warm */
 						pthread_mutex_lock(&mu);
 						reset_gen++;
+						if (bg_listen)
+							bg_listen_cancel();
 						cut_in();
 						hangup = 0;
 						wav_play_stop_locked(1);
@@ -2531,6 +2645,8 @@ int main(int argc, char **argv)
 								say("dict err the recording couldn't be written (%s)", strerror(errno));
 							} else {
 								pthread_mutex_lock(&mu);
+								if (bg_listen)
+									bg_listen_cancel();
 								if (state == HEARING) {
 									if (barge_held)
 										barge_resume();
@@ -2641,7 +2757,17 @@ int main(int argc, char **argv)
 			tx_len = 0;
 			preview_active = 0;
 			pip_only_tx = 0;
-			set_state(LISTENING);
+			if (bg_listen) {
+				bg_listen = 0;
+				set_state(HEARING);
+				if (bg_partial[0]) {
+					say("partial %s", bg_partial);
+					bg_partial[0] = 0;
+				}
+				pthread_cond_broadcast(&cv);
+			} else {
+				set_state(LISTENING);
+			}
 		}
 		if (hangup && state == LISTENING && answer_done && !dictating) {   /* (end_call: its last sentence has been said) */
 			say("hangup");
@@ -2662,7 +2788,7 @@ int main(int argc, char **argv)
 	pthread_join(tx, NULL);
 	pthread_join(rx, NULL);
 	/* Flush any in-progress offline/held recording to durable save_dir BEFORE exit so closing never drops audio */
-	if (save_dir[0] && ptt && ptt_pcm && ptt_n > 16000 / 2) {
+	if (save_dir[0] && ptt && !bg_listen && ptt_pcm && ptt_n > 16000 / 2) {
 		mkdir(save_dir, 0755);
 		time_t now = time(NULL);
 		struct tm tm;

@@ -46,6 +46,7 @@ int call_sample(const char *text);                     /* play a short preview o
 void call_vol_pip(int vol127);                         /* soft volume-change pip over SCO, only when call is silent */
 void call_mute(int on);                                /* a Studio voice's call: silence is sent instead of the mic */
 void call_ptt(int on);                                 /* push to talk on (the voice alone starts no turn) or off */
+void call_continuous(int on);                          /* continuous explicit-send mode (enables 3-word barge-in) */
 void call_talk(void);                                  /* … a phrase begins now (an answer being said stops) */
 void call_pause(void);                                 /* … and ends, written out (`heard`), not answered: say more */
 void call_send(void);                                  /* … and what was said is answered (a phrase being heard ends) */

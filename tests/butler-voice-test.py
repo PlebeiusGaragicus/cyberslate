@@ -117,13 +117,17 @@ s.tap(100, 700, 0.8)              # beside the card: closed
 # Toggle Continuous: On (Row 1 left pill at x=130, y=861) -> State C (41-col live A2 glyph + Send)
 s.tap(130, 861, 3.4)
 a2 = [u for u in upds() if u[0] == "A2"]
-check("Continuous On: kept, arms `talk`, and glyph moves in A2 (%d frames)" % len(a2),
-      "continuous=1" in conf() and "in talk" in read(call) and "--wave" in a and len(a2) >= 2)
+check("Continuous On: kept, arms `talk`, sends `continuous 1`, and glyph moves in A2 (%d frames)" % len(a2),
+      "continuous=1" in conf() and "in continuous 1" in read(call) and "in talk" in read(call) and "--wave" in a and len(a2) >= 2)
 shot("talk-4-continuous")
+# Send stays disabled in Continuous mode until actual words are transcribed
+s.tap(650, 946, 0.6)
+check("Continuous On with nothing transcribed yet: Send stays disabled", read(call).count("in send") == 0)
 # Power button in State C -> stops continuous capture cleanly into State A without opening Power Shortcuts
 s._line("powerkey 1 0 0 0"); time.sleep(1.0)
 check("Power button in Continuous stops capture without opening Shortcuts",
-      s.logged("power button: voice chat capture stopped") and not s.logged("power button: the menu") and "in pause" in read(call))
+      s.logged("power button: voice chat capture stopped") and not s.logged("power button: the menu")
+      and "in pause" in read(call) and "in continuous 0" in read(call))
 # Clear the held phrase from the Continuous test via Send so the PTT test starts fresh
 s.tap(650, 946, 1.2)
 shot("talk-4-ptt")

@@ -816,6 +816,7 @@ void pa_py_call_ctl(PyApp *a, const char *l, const jtok *t, const char *c) {	if 
 		call_reset(pr);
 		free(pr);
 	}
+	else if (!strcmp(c, "call_continuous") && vi >= 0) call_continuous(strtol(l + t[vi].start, NULL, 10) != 0);
 	else if (!strcmp(c, "call_ptt") && vi >= 0) call_ptt(strtol(l + t[vi].start, NULL, 10) != 0);
 	else if (!strcmp(c, "call_result") && id[0]) call_tool_result(id, s ? s : "");
 	free(s);

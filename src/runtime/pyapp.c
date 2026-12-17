@@ -1455,6 +1455,7 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "call_play_wav_stop")) pa_py_call_ctl(a, l, t, "call_play_wav_stop");
 	else if (json_eq(l, t, c, "call_context")) pa_py_call_ctl(a, l, t, "call_context");
 	else if (json_eq(l, t, c, "call_reset")) pa_py_call_ctl(a, l, t, "call_reset");
+	else if (json_eq(l, t, c, "call_continuous")) pa_py_call_ctl(a, l, t, "call_continuous");
 	else if (json_eq(l, t, c, "call_ptt")) pa_py_call_ctl(a, l, t, "call_ptt");
 	else if (json_eq(l, t, c, "transcribe")) pa_snd_transcribe(a, l, t);
 	else if (json_eq(l, t, c, "secret_set")) pa_secret_set(a, l, t);

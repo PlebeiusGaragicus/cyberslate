@@ -1760,6 +1760,10 @@ class App:
         """Push to talk on or off in the call (the voice alone starts nothing while it is on)."""
         if self._call: self._send({"c": "call_ptt", "v": 1 if on else 0})
 
+    def call_continuous(self, on: bool) -> None:
+        """Continuous mode on or off in an explicit-send call (enables 3-word barge-in while assistant speaks)."""
+        if self._call: self._send({"c": "call_continuous", "v": 1 if on else 0})
+
     def call_talk(self) -> None:
         """Push to talk: a phrase begins now (an answer being said stops)."""
         if self._call: self._send({"c": "call_talk"})

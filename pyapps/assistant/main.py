@@ -58,6 +58,7 @@ HOT_UNSENT_SEND = 16
 HOT_MODAL_CLOSE = 17
 HOT_MODAL_UNDO = 18
 HOT_MODAL_BG = 19
+HOT_GLYPH_INT = 21
 
 # Inline visual pills (200..259), offline audio bubbles (300..459), tappable saved cards (500..559), inline proposals (600..759)
 HOT_VIS_ROW0 = 200
@@ -220,6 +221,8 @@ class SessionScreen(Screen):
             on_hold_end=self._on_hold_end,
             on_continuous_change=self._on_continuous_change,
             on_action=self._on_dock_send,
+            hot_glyph=HOT_GLYPH_INT,
+            on_glyph_tap=self._on_glyph_tap,
         )
 
         # Text fallback state
@@ -933,6 +936,7 @@ class SessionScreen(Screen):
             history=hist if hist else None,
             long_replies=True,
         )
+        self.a.call_continuous(self.dock.continuous)
         self.a.redraw(RD_FAST)
 
     def _has_pending_audio(self) -> bool:
@@ -943,7 +947,7 @@ class SessionScreen(Screen):
 
     def _can_send_voice(self) -> bool:
         return (
-            (self.draft_open or self.pieces_out > 0 or self.call_state == "hearing" or bool(self.live_partial) or bool(self._unsent_texts()))
+            (self.draft_open or self.pieces_out > 0 or bool(self.live_partial) or bool(self._unsent_texts()))
             and not self.send_pending
             and self.call_state not in ("off", "starting", "ending")
             and self.saved_cnt == 0
@@ -998,6 +1002,7 @@ class SessionScreen(Screen):
 
     def _on_continuous_change(self, on: bool) -> None:
         _continuous_set(self.a.data, on)
+        self.a.call_continuous(on)
         if on:
             self._clear_soft_note()
             self.follow = True
@@ -1010,6 +1015,13 @@ class SessionScreen(Screen):
                     self.pieces_out = 1
         self._save_held()
         self.a.redraw(RD_FAST)
+
+    def _on_glyph_tap(self) -> None:
+        if self.call_state in ("speaking", "thinking"):
+            self._stop_audio_preview()
+            self.follow = True
+            self.a.call_talk()
+            self.a.redraw(RD_FAST)
 
     def _send_unsent_turns(self) -> bool:
         parts = self._unsent_texts()
@@ -1035,7 +1047,7 @@ class SessionScreen(Screen):
         self._stop_audio_preview()
         if not self._can_send_voice():
             return
-        has_live = self.draft_open or self.pieces_out > 0 or self.call_state == "hearing" or bool(self.live_partial)
+        has_live = self.draft_open or self.pieces_out > 0 or bool(self.live_partial)
         if not has_live and self._unsent_texts():
             self._send_unsent_turns()
             return
@@ -1250,7 +1262,6 @@ class SessionScreen(Screen):
             self.live_partial = ""
             if not self.draft_open and self.pieces_out <= 0:
                 self.send_pending = False
-            self.note = "Nothing heard — hold Push to talk while speaking"
         elif what == "err":
             self.note = str(v)
             self.send_pending = False
@@ -1943,6 +1954,7 @@ class SessionScreen(Screen):
                     action_primary=True,
                     done_label="",
                     ptt_sub="" if (self.draft_open or self.live_partial) else "Hold anywhere",
+                    glyph_tappable=(self.call_state in ("speaking", "thinking")),
                 )
             else:
                 self.dock.sync_capturing(False)

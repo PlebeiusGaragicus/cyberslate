@@ -208,6 +208,9 @@ void call_tick(void) {
 void call_ptt(int p) {
 	if (on && !duplex) helper_sendf(&h, "ptt %d", p ? 1 : 0);
 }
+void call_continuous(int c) {
+	if (on && !duplex) helper_sendf(&h, "continuous %d", c ? 1 : 0);
+}
 void call_talk(void) {
 	if (on && !duplex) helper_sendf(&h, "talk");
 }
