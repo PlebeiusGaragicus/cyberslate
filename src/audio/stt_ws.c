@@ -5,10 +5,15 @@
 #include "stt_ws.h"
 
 #include <dlfcn.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -113,6 +118,7 @@ void stt_ws_close(SttWs *w)
 	w->fd = -1;
 	w->seq = 0;
 	w->sent = 0;
+	w->out_since = 0;
 	w->rlen = 0;
 	w->rcap = 0;
 	w->rready = 0;
@@ -128,7 +134,8 @@ int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char
 		return -1;
 	if (abort_flag && *abort_flag)
 		return -1;
-	if (w->fail_at > 0 && ws_now() - w->fail_at < 4.0)
+	/* (a refused key is not asked again for 90 s: the server in front of the Studio bans an address that collects 401s) */
+	if (w->fail_at > 0 && ws_now() - w->fail_at < (w->http == 401 || w->http == 403 ? 90.0 : 2.0))
 		return -1;
 	void *c = w_easy();
 	if (!c)
@@ -154,8 +161,11 @@ int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char
 		w_cleanup(c);
 		w_slist_free(hl);
 		w->fail_at = ws_now();
+		w->http = code != 101 ? code : 0;
 		return -1;
 	}
+	w->http = 0;
+	w->out_since = 0;
 	w->curl = c;
 	w->hdrs = hl;
 	w->fd = -1;
@@ -173,19 +183,58 @@ int stt_ws_open(SttWs *w, const char *ws_url, const char *api_key, const char *u
 	return stt_ws_open_ex(w, ws_url, api_key, user_agent, NULL);
 }
 
+static int ws_outq(const SttWs *w)   /* bytes sent and not acknowledged, or not sent yet (-1: the kernel can't say) */
+{
+#ifdef TIOCOUTQ
+	int q = 0;
+	if (w->fd >= 0 && ioctl(w->fd, TIOCOUTQ, &q) == 0)
+		return q;
+#endif
+	(void)w;
+	return -1;
+}
+
+int stt_ws_stalled(SttWs *w, double secs)
+{
+	if (!w->curl)
+		return 0;
+	int q = ws_outq(w);
+	double now = ws_now();
+	if (q <= 0) {
+		w->out_since = 0;
+		return 0;
+	}
+	if (w->out_since <= 0)
+		w->out_since = now;
+	if (now - w->out_since < secs)
+		return 0;
+#ifdef __linux__
+	struct tcp_info ti;
+	socklen_t tl = sizeof ti;
+	memset(&ti, 0, sizeof ti);
+	if (getsockopt(w->fd, IPPROTO_TCP, TCP_INFO, &ti, &tl) == 0 && tl >= offsetof(struct tcp_info, tcpi_last_ack_recv) + sizeof ti.tcpi_last_ack_recv)
+		return ti.tcpi_last_ack_recv >= (unsigned)(secs * 1000.0);
+#endif
+	return 0;
+}
+
 int stt_ws_send(SttWs *w, const void *buf, size_t n, unsigned flags, const volatile sig_atomic_t *abort_flag)
 {
 	if (!w->curl)
 		return -1;
 	const char *p = buf;
 	double until = ws_now() + 5.0;
+	if (ws_outq(w) == 0)   /* (all that went before is acknowledged: what waits from here on began waiting now) */
+		w->out_since = 0;
+	if (n && w->out_since <= 0)
+		w->out_since = ws_now();
 	while (n) {
 		size_t sent = 0;
 		int r = w_ws_send(w->curl, p, n, &sent, 0, flags);
 		p += sent;
 		n -= sent;
 		if (r == CURLE_AGAIN || (!r && n)) {
-			if (ws_now() > until || (abort_flag && *abort_flag))
+			if (ws_now() > until || (abort_flag && *abort_flag) || stt_ws_stalled(w, STT_WS_STALL_S))
 				return -1;
 			if (w->fd >= 0) {
 				struct pollfd f = {w->fd, POLLOUT, 0};

@@ -613,6 +613,7 @@ class SessionScreen(Screen):
             if self.a.calling():
                 # Keep warm SCO link open — clear conversation history and reload prompt silently with zero BT beeps
                 self.a.call_reset(self._build_system(voice=True))
+                self.a._call_clips.clear()   # (the helper lets go of what it held: the archived thread's clips are the sync's)
                 self.call_state = "listening"
                 self.dock.sync_capturing(enabled=True)
             else:
@@ -1116,6 +1117,8 @@ class SessionScreen(Screen):
                 secs = max(1, int(parts[1])) if len(parts) > 1 else 1
             except ValueError:
                 secs = 1
+            if fname and self.call_state not in ("off", "ending"):
+                self.a._call_clips.add(fname)
             if fname and not any(t.get("audio") == fname for t in self.turns):
                 self._clear_placeholder()
                 if not self.started_at:
@@ -1130,6 +1133,7 @@ class SessionScreen(Screen):
             fname = os.path.basename(parts[0]) if parts else ""
             said = parts[1].strip() if len(parts) > 1 else ""
             if fname:
+                self.a._call_clips.discard(fname)
                 if self.playing_audio == fname:
                     self._stop_audio_preview()
                 for t in self.turns:
@@ -1284,6 +1288,7 @@ class SessionScreen(Screen):
                         self.turns.append({"role": "user", "text": clean_p})
                     self._save_held()
             self.call_state = "off"
+            self.a._call_clips.clear()
             self.dock.holding = False
             self.dock.timer_reset()
             self.dock.sync_capturing(False)
@@ -2348,6 +2353,9 @@ class AssistantApp(kit.App):
         self.cab = Cabinet(os.path.join(self.data, "cabinet"))
         self.rad = RadicaleStore(self)
         self._transcribing: set[str] = set()
+        # The saved clips the running call's helper still holds: it sends them itself when the link is back, so the
+        # sync here leaves them alone until their words come (`saved_ok`) or the call ends.
+        self._call_clips: set[str] = set()
 
     def _collect_pending_audios(self) -> list[str]:
         found: list[str] = []
@@ -2369,6 +2377,7 @@ class AssistantApp(kit.App):
         return [
             fn for fn in found
             if os.path.isfile(os.path.join(self.data, "audio", fn)) and fn not in self._transcribing
+            and fn not in self._call_clips
         ]
 
     def _apply_transcribed_audio(self, fname: str, text: str) -> None:

@@ -164,6 +164,29 @@ Used by `cyberslate-call` (voice calls) and `cyberslate-mic` (live Journal memos
   - `{"type": "final", "text": "…", "seq": N, "ms": M, "sentences": [...]}` — finalized transcript after `commit`. When the optional `"sentences"` array is included (same Parakeet `sentences`/`tokens` structure in seconds as HTTP `ndjson`, or pre-grouped `words` in ms, offset from the start of `seq`), Journal writes `.words.json` directly in a single pass with no second HTTP transcription upload.
   - `{"type": "error", "error": "…", "seq": N}`.
 
+#### On a link that fails (`src/audio/stt_ws.c`, `stt_main` in `src/audio/cyberslate_call.c`)
+
+A phone's hotspot can stay associated and pass nothing: the socket stays open, sends fill the kernel's queue and no
+error comes for minutes. The raw stream is 32 kB/s up, so a weak link falls behind before it fails.
+
+- `stt_ws_stalled()` tells a dead link from a slow server: bytes in the socket's send queue (`TIOCOUTQ`) for 4 s and
+  no TCP acknowledgement in that time (`TCP_INFO`'s `tcpi_last_ack_recv`); both work on the Basic's 4.9 kernel. A
+  server that takes 7 s over a final acknowledges the commit and is waited for (15 s at most). The socket is closed
+  and opened again after 2 s; a refused key (401, 403) is not tried again for 90 s, so a wrong key can't collect the
+  front server's ban.
+- In a call, a phrase the link didn't take is a saved clip within about 4 s (`saved_wav FILE SECS`, the file in
+  `--save-dir`), and tried again over the WebSocket from memory after 2, 4, 8, then every 15 s, at once when another
+  phrase has gone through, and on `retry`. Never while the socket is carrying the phrase being said: a retry would
+  begin that phrase's stream again.
+- A waiting clip holds up nothing: later phrases stream, and their words are told as they come (`heard`). The clip's
+  words fill its bubble when they come (`saved_ok FILE TEXT`). What `send` sends is in the order it was said.
+- While a call lasts, its saved clips are the helper's: the Assistant's own sync leaves them alone
+  (`AssistantApp._call_clips`) and takes over what is left when the call ends.
+- A server that answers the WebSocket's open with an HTTP status has no streaming: each phrase then goes by the plain
+  POST, and nothing is said to be offline.
+- `python3 -I tests/call-link-device.py` runs all of this on the Kindle (the helper's own thread, a stand-in server on
+  loopback, the link cut with iptables on the test's port); no Mac build has the helper.
+
 ## Long recordings: transcripts
 
 A podcast episode or an audiobook is too long for one request (Caddy lets 50 MB through, and the transcription server

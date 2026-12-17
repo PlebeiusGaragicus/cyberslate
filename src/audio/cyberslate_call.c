@@ -12,7 +12,8 @@
  * Stdin:  ptt 1|0 | talk | pause | send | retry | context TEXT | speed F | first/open/say TEXT |
  *         result ID TEXT | dictate PATH [MAX_S] | dictate_stop | dictate_cancel | end
  * Stdout: state listening|hearing|thinking|speaking | you/typed/heard/heard+/partial/agent TEXT |
- *         holding N | saved N SECS | cut | tool ID NAME JSON | hangup | err TEXT | ended |
+ *         holding N | saved N SECS | saved_wav FILE SECS | saved_ok FILE TEXT | cut | tool ID NAME JSON | hangup |
+ *         err TEXT | ended |
  *         wave L B0..B19 | unheard | dict rec|wave …|done S|err TEXT
  * Secrets: CYBERSLATE_SECRETS (claude.env, llm.env, voice.env); passed to curl via 0600 /var/tmp headers.
  */
@@ -484,7 +485,9 @@ typedef struct HoldChunk {
 	int16_t *pcm;
 	size_t n;
 	int cont;
-	int offline;
+	int offline;     /* the link didn't take it (or there was none): saved, and tried again when a retry is due */
+	int done;        /* its words have come (`said`) and been told; it stays queued while an earlier chunk isn't done */
+	char *said;
 	int persisted;
 	int reported;
 	int drop;
@@ -492,7 +495,8 @@ typedef struct HoldChunk {
 	char wav[640];
 	struct HoldChunk *next;
 } HoldChunk;
-static HoldChunk *hq_head, *hq_tail, *hq_busy;   /* (mu) FIFO of chunks waiting to transcribe; hq_busy: currently inside stt_main */
+static HoldChunk *hq_head, *hq_tail;   /* (mu) the chunks in the order they were said, until their words are kept for `send` */
+static HoldChunk *hq_busy;             /* (mu) the one stt_main is writing out: a `reset` marks it (`drop`) and leaves it */
 static int hold_pending, hold_chunked; /* (mu) chunks queued + transcribing; 1 if an earlier segment already flushed in this hold */
 static int last_saved_cnt, last_saved_secs;   /* (mu) last emitted `saved N SECS` state */
 static char *held;                     /* (mu) dynamically-grown accumulated PTT words for `send` */
@@ -503,7 +507,7 @@ static void saved_report(int extra_cnt, int extra_secs)   /* (under mu) report o
 	int cnt = extra_cnt;
 	size_t samps = 0;
 	for (HoldChunk *h = hq_head; h; h = h->next)
-		if (h->offline)
+		if (h->offline && !h->done)
 			cnt++, samps += h->n;
 	int secs = extra_secs + (int)((samps + 8000) / 16000);
 	if (cnt > 0 && secs < 1)
@@ -2038,11 +2042,16 @@ static void claude_turn(unsigned my_turn)
 	}
 	free(line.s), free(pend.s), free(all.s);
 }
-/* ---- live streaming STT over WebSocket (shared stt_ws.{c,h}) + zero-loss offline retry ----------------------------- */
+/* ---- live streaming STT over WebSocket (shared stt_ws.{c,h}), and the chunks a failing link leaves ------------------
+ * A phrase's audio goes to the server as it is said (partials come back); its end makes it a chunk on the hold queue:
+ * the commit, then its final. A chunk the link didn't take is a saved clip (`saved_wav`, its file in --save-dir) and is
+ * tried again after 2, 4, 8, then every 15 s, and at once after another chunk has gone through or on `retry`. Every
+ * chunk's words are told the moment they come (`heard`; a saved clip's into its bubble first, `saved_ok`) and kept for
+ * `send` in the order they were said. tests/call-link-device.py runs this on the Kindle over a link it cuts. */
 #define WS_TEXT   STT_WS_TEXT
 #define WS_BINARY STT_WS_BINARY
 static void ws_close(SttWs *w) { stt_ws_close(w); }
-static int ws_open(SttWs *w) { return stt_ws_open(w, stt_ws_url, abv_key, "cyberslate-call"); }
+static int ws_open(SttWs *w) { return stt_ws_open_ex(w, stt_ws_url, abv_key, "cyberslate-call", &quitting); }
 static int ws_send_all(SttWs *w, const void *b, size_t n, unsigned flags) { return stt_ws_send(w, b, n, flags, &quitting); }
 static int ws_recv_text(SttWs *w, int timeout_ms, char *out, size_t on) { return stt_ws_recv(w, timeout_ms, out, on, &quitting); }
 static void ws_parse_msg(const char *msg, char *typ, size_t tn, char *txt, size_t xn, unsigned *seq_out) {
@@ -2070,143 +2079,197 @@ static void persist_chunk_wav(HoldChunk *hc)
 	snprintf(hc->wav, sizeof hc->wav, "/var/tmp/butler-saved-%ld-%u.wav", (long)getpid(), hc->seq);
 	write_utt_path(hc->wav, hc->pcm, hc->n);
 }
-static void chunk_finish_ok(HoldChunk *hc, const char *said)   /* removes HC from hq_head (takes mu) */
+static void chunk_free(HoldChunk *hc)
 {
-	char wav[640], base[96];
-	int was_reported = hc->persisted && hc->reported;
-	snprintf(wav, sizeof wav, "%s", hc->wav);
-	snprintf(base, sizeof base, "%s", hc->base);
-	pthread_mutex_lock(&mu);
-	if (hq_busy == hc)
-		hq_busy = NULL;
-	if (hq_head == hc) {
+	free(hc->said);
+	free(hc->pcm);
+	free(hc);
+}
+static void chunks_dispose(HoldChunk *list)   /* chunks taken off the queue: their backup files and their memory (mu not held) */
+{
+	while (list) {
+		HoldChunk *hc = list;
+		list = hc->next;
+		if (hc->wav[0])
+			unlink(hc->wav);
+		chunk_free(hc);
+	}
+}
+static void chunk_tell(HoldChunk *hc)   /* (under mu) a chunk's words to the screen, the moment they come: into its saved
+					   clip's bubble (`saved_ok`), and as words heard */
+{
+	const char *said = hc->said ? hc->said : "";
+	if (hc->persisted && hc->reported && hc->base[0]) {
+		char pre[128];
+		snprintf(pre, sizeof pre, "saved_ok %s ", hc->base);
+		say_prefixed(pre, said);
+	}
+	if (said[0]) {
+		if (barge_held)
+			cut_in();
+		say_prefixed(hc->cont ? "heard+ " : "heard ", said);
+	}
+}
+/* (under mu) The chunks at the head of the queue whose words have come leave it, their words kept for `send` in the
+ * order they were said: a chunk written out while an earlier one still waits for the link stays until that one is
+ * done. Returns the chunks taken off, for chunks_dispose once mu is released. */
+static HoldChunk *chunks_settle(void)
+{
+	HoldChunk *gone = NULL, **end = &gone;
+	while (hq_head && hq_head->done) {
+		HoldChunk *hc = hq_head;
 		hq_head = hc->next;
 		if (!hq_head)
 			hq_tail = NULL;
-	}
-	int dropped = hc->drop;
-	if (!dropped) {
+		hc->next = NULL;
+		*end = hc, end = &hc->next;
 		if (hold_pending > 0)
 			hold_pending--;
 		say("holding %d", hold_pending);
-		if (was_reported && base[0])
-			say("saved_ok %s %s", base, (said && said[0]) ? said : "");
-		if (said && said[0]) {
-			if (barge_held)
-				cut_in();
-			held_append(said);
-			say(hc->cont ? "heard+ %s" : "heard %s", said);
-		} else if (barge_held && !held_len && !hold_pending && state != HEARING) {
-			/* Transcriber returned empty on a PTT barge-in: resume paused answer cleanly */
-			barge_resume();
-		} else if (!held_len && !hold_pending) {
+		if (hc->said && hc->said[0])
+			held_append(hc->said);
+		else if (barge_held && !held_len && !hold_pending && state != HEARING)
+			barge_resume();   /* (a push-to-talk barge-in with no words in it: the paused answer goes on) */
+		else if (!held_len && !hold_pending)
 			say("unheard");
-		}
-		saved_report(0, 0);
 	}
+	saved_report(0, 0);
 	pthread_cond_broadcast(&cv);
+	return gone;
+}
+/* One chunk's words over the WebSocket: what the live stream has not sent of it (all of it, for a chunk the stream
+ * never held), the commit, then the final. */
+enum {
+	CHUNK_OK = 0,
+	CHUNK_LINK = -1,     /* the link: no socket opened, a send failed, it closed, or what was sent went unacknowledged
+				for STT_WS_STALL_S. The socket is closed; the chunk waits for the link */
+	CHUNK_SERVER = -2,   /* the server: it has the audio and answered with an error or not within STT_FINAL_S, or it
+				answered the open and refused (ws->http). Plain transcription may still take it */
+};
+#define STT_FINAL_S 15.0
+static int chunk_over_ws(SttWs *ws, const HoldChunk *hc, char **said)   /* *SAID: the words, the caller's to free (NULL: none) */
+{
+	*said = NULL;
+	if (!ws->curl && ws_open(ws) != 0)
+		return ws->http ? CHUNK_SERVER : CHUNK_LINK;
+	if (ws->seq != hc->seq) {
+		char st[96];
+		snprintf(st, sizeof st, "{\"type\":\"start\",\"rate\":16000,\"seq\":%u}", hc->seq);
+		if (ws_send_all(ws, st, strlen(st), WS_TEXT) != 0) {
+			ws_close(ws);
+			return CHUNK_LINK;
+		}
+		ws->seq = hc->seq;
+		ws->sent = 0;
+	}
+	while (ws->sent < hc->n) {
+		size_t take = hc->n - ws->sent;
+		if (take > 3200)
+			take = 3200;
+		if (ws_send_all(ws, hc->pcm + ws->sent, take * sizeof(int16_t), WS_BINARY) != 0) {
+			ws_close(ws);
+			return CHUNK_LINK;
+		}
+		ws->sent += take;
+	}
+	char cm[96];
+	snprintf(cm, sizeof cm, "{\"type\":\"commit\",\"seq\":%u}", hc->seq);
+	if (ws_send_all(ws, cm, strlen(cm), WS_TEXT) != 0) {
+		ws_close(ws);
+		return CHUNK_LINK;
+	}
+	double dl = sco_now() + STT_FINAL_S;
+	while (sco_now() < dl && !quitting) {
+		char typ[24];
+		unsigned mseq = 0;
+		int rr = stt_ws_recv_dyn(ws, 200, &quitting);
+		if (rr < 0 || (rr == 0 && stt_ws_stalled(ws, STT_WS_STALL_S))) {
+			ws_close(ws);
+			return CHUNK_LINK;
+		}
+		if (rr == 0)
+			continue;
+		char *txt = stt_ws_parse_ex(ws->rbuf, typ, sizeof typ, &mseq, NULL);
+		if (!strcmp(typ, "final") && (mseq == 0 || mseq == hc->seq)) {
+			*said = txt;
+			ws->seq = 0, ws->sent = 0;
+			return CHUNK_OK;
+		}
+		free(txt);
+		if (!strcmp(typ, "error")) {   /* (the server's own trouble with this one: the socket is as good as before) */
+			ws->seq = 0, ws->sent = 0;
+			return CHUNK_SERVER;
+		}
+	}
+	ws_close(ws);
+	return quitting ? CHUNK_LINK : CHUNK_SERVER;
+}
+static double retry_wait(int fails)   /* seconds before a saved chunk is tried again, by the failed tries in a row */
+{
+	return fails <= 1 ? 2 : fails == 2 ? 4 : fails == 3 ? 8 : 15;
+}
+static void live_lost(size_t n)   /* the live stream's socket is gone under a phrase being said: said once on the screen
+				     (the phrase is still being recorded, and is sent whole when a socket opens) */
+{
+	pthread_mutex_lock(&mu);
+	saved_report(1, (int)((n + 8000) / 16000));
 	pthread_mutex_unlock(&mu);
-	if (wav[0])
-		unlink(wav);
-	free(hc->pcm);
-	free(hc);
 }
 static void *stt_main(void *arg)
 {
 	(void)arg;
 	SttWs ws = {.fd = -1};
-	double last_retry = 0;
 	int live_offline_notified = 0;
+	int link_fails = 0;         /* chunks in a row the link didn't take */
+	double link_retry_at = 0;   /* when a saved chunk is tried next */
 	while (!quitting) {
-		/* 1. Peek at any finalized HoldChunk waiting to transcribe or retry */
+		/* 1. A chunk to write out. One not tried yet comes first: the live stream holds most of it and its commit is all
+		 *    that is left. Then the oldest saved one, when a retry is due and the socket isn't carrying the phrase being
+		 *    said (a retry would begin that phrase's stream again): between phrases, after a commit, or at once when
+		 *    asked (`retry`). A saved chunk that must wait holds up neither the chunks after it nor the live stream. */
 		pthread_mutex_lock(&mu);
-		HoldChunk *hc = hq_head;
-		int do_retry = retry_req;
-		if (hc && hc->offline && !do_retry && sco_now() - last_retry < 3.0) {
-			/* While waiting to retry offline chunk, still allow live audio capture (rx_main never blocks) */
-			struct timespec ts;
-			clock_gettime(CLOCK_REALTIME, &ts);
-			ts.tv_nsec += 250000000;
-			if (ts.tv_nsec >= 1000000000)
-				ts.tv_sec++, ts.tv_nsec -= 1000000000;
-			pthread_cond_timedwait(&cv, &mu, &ts);
-			pthread_mutex_unlock(&mu);
-			continue;
-		}
-		if (hc) {
-			retry_req = 0;
-			hq_busy = hc;
-		}
+		HoldChunk *hc = NULL;
+		int asked = retry_req;
+		if (asked)
+			retry_req = 0, link_fails = 0, link_retry_at = 0;
+		int carrying = ptt && (state == HEARING || bg_listen) && ws.curl && ws.seq == live_seq;
+		for (HoldChunk *h = hq_head; h && !hc; h = h->next)
+			if (!h->done && !h->offline)
+				hc = h;
+		if (!hc && sco_now() >= link_retry_at && (asked || !carrying))
+			for (HoldChunk *h = hq_head; h && !hc; h = h->next)
+				if (!h->done)
+					hc = h;
+		hq_busy = hc;
 		pthread_mutex_unlock(&mu);
 
 		if (hc) {
-			char said[4000] = "";
+			char *said = NULL;
 			/* Persist backup WAV to durable disk BEFORE attempting network commit so audio is never lost */
 			persist_chunk_wav(hc);
-			int ok = 0;
-			if (ws.curl && ws.seq == hc->seq) {
-				/* Flush any remaining unsent tail samples, then commit */
-				int send_ok = 1;
-				while (ws.sent < hc->n && !quitting) {
-					size_t take = hc->n - ws.sent;
-					if (take > 3200)
-						take = 3200;
-					if (ws_send_all(&ws, hc->pcm + ws.sent, take * sizeof(int16_t), WS_BINARY) != 0) {
-						send_ok = 0;
-						break;
-					}
-					ws.sent += take;
-				}
-				if (send_ok) {
-					char cm[96];
-					snprintf(cm, sizeof cm, "{\"type\":\"commit\",\"seq\":%u}", hc->seq);
-					send_ok = ws_send_all(&ws, cm, strlen(cm), WS_TEXT) == 0;
-				}
-				if (send_ok) {
-					double dl = sco_now() + 15.0;
-					while (sco_now() < dl && !quitting) {
-						char typ[24], txt[4000];
-						unsigned mseq = 0;
-						int rr = stt_ws_recv_dyn(&ws, 200, &quitting);
-						if (rr < 0)
-							break;
-						if (rr == 0)
-							continue;
-						ws_parse_msg(ws.rbuf, typ, sizeof typ, txt, sizeof txt, &mseq);
-						if (!strcmp(typ, "final") && (mseq == 0 || mseq == hc->seq)) {
-							snprintf(said, sizeof said, "%s", txt);
-							ok = 1;
-							break;
-						}
-						if (!strcmp(typ, "error"))
-							break;
-					}
-				}
-				if (!ok)
-					ws_close(&ws);
-				else
-					ws.seq = 0, ws.sent = 0;
+			int r = chunk_over_ws(&ws, hc, &said);
+			if (r == CHUNK_SERVER && !quitting && ws.http != 401 && ws.http != 403) {
+				char text[4000];
+				if (transcribe_wav(hc->wav, text, sizeof text) == 0)
+					said = strdup(text), r = CHUNK_OK;
 			}
-			if (!ok && !quitting) {
-				if (transcribe_wav(hc->wav, said, sizeof said) == 0)
-					ok = 1;
-			}
-			if (ok) {
+			HoldChunk *gone = NULL;
+			pthread_mutex_lock(&mu);
+			hq_busy = NULL;
+			if (hc->drop) {   /* (a `reset` took it off the queue while it was here) */
+				hc->next = NULL;
+				gone = hc;
+			} else if (r == CHUNK_OK) {
+				hc->said = said, said = NULL;
+				hc->done = 1, hc->offline = 0;
+				link_fails = 0, link_retry_at = 0;
 				live_offline_notified = 0;
-				chunk_finish_ok(hc, said);
+				chunk_tell(hc);
+				gone = chunks_settle();
 			} else if (!quitting) {
-				pthread_mutex_lock(&mu);
-				if (hq_busy == hc)
-					hq_busy = NULL;
-				if (hc->drop) {
-					pthread_mutex_unlock(&mu);
-					if (hc->wav[0])
-						unlink(hc->wav);
-					free(hc->pcm), free(hc);
-					continue;
-				}
 				hc->offline = 1;
-				last_retry = sco_now();
+				link_fails++;
+				link_retry_at = sco_now() + retry_wait(link_fails);
 				if (hc->persisted && !hc->reported && hc->base[0]) {
 					hc->reported = 1;
 					int secs = (int)((hc->n + 8000) / 16000);
@@ -2215,8 +2278,10 @@ static void *stt_main(void *arg)
 					say("saved_wav %s %d", hc->base, secs);
 				}
 				saved_report(0, 0);
-				pthread_mutex_unlock(&mu);
 			}
+			pthread_mutex_unlock(&mu);
+			free(said);
+			chunks_dispose(gone);
 			continue;
 		}
 
@@ -2242,18 +2307,16 @@ static void *stt_main(void *arg)
 
 		if (hearing) {
 			if (!ws.curl && ws_open(&ws) != 0) {
-				/* Offline while recording: keep recording into ptt_pcm and notify UI once (never on silent bg_listen) */
-				if (!is_bg && !live_offline_notified && cur_n >= 16000) {
+				/* Offline while recording: keep recording into ptt_pcm and notify UI once (never on silent bg_listen,
+				 * nor for a server that answered and has no streaming: its phrases go by plain transcription) */
+				if (!is_bg && !live_offline_notified && cur_n >= 16000 && !ws.http) {
 					live_offline_notified = 1;
-					pthread_mutex_lock(&mu);
-					saved_report(1, (int)((cur_n + 8000) / 16000));
-					pthread_mutex_unlock(&mu);
+					live_lost(cur_n);
 				}
 				usleep(120000);
 				continue;
 			}
 			if (ws.curl) {
-				live_offline_notified = 0;
 				if (ws.seq != cur_seq) {
 					char st[96];
 					snprintf(st, sizeof st, "{\"type\":\"start\",\"rate\":16000,\"seq\":%u}", cur_seq);
@@ -2263,20 +2326,29 @@ static void *stt_main(void *arg)
 					}
 					ws.seq = cur_seq;
 					ws.sent = 0;
+					if (live_offline_notified) {   /* (the stream is back: the phrase goes out from its start) */
+						live_offline_notified = 0;
+						pthread_mutex_lock(&mu);
+						saved_report(0, 0);
+						pthread_mutex_unlock(&mu);
+					}
 					/* Re-read from offset 0 on next iteration */
 					continue;
 				}
-				if (snap_n >= 1600) {   /* 100 ms blocks */
-					if (ws_send_all(&ws, snap, snap_n * sizeof(int16_t), WS_BINARY) != 0) {
-						ws_close(&ws);
-						if (!is_bg) {
-							pthread_mutex_lock(&mu);
-							saved_report(1, (int)((cur_n + 8000) / 16000));
-							pthread_mutex_unlock(&mu);
-						}
-						continue;
-					}
+				if (snap_n >= 1600 && ws_send_all(&ws, snap, snap_n * sizeof(int16_t), WS_BINARY) == 0)   /* 100 ms blocks */
 					ws.sent += snap_n;
+				else if (snap_n >= 1600)
+					ws_close(&ws);
+				/* The link gone quiet under an open socket: closed here, and a new one opened above. The phrase is in
+				 * ptt_pcm whole, so nothing of it is lost: it goes out again from its start. */
+				if (ws.curl && stt_ws_stalled(&ws, STT_WS_STALL_S))
+					ws_close(&ws);
+				if (!ws.curl) {
+					if (!is_bg && !live_offline_notified) {
+						live_offline_notified = 1;
+						live_lost(cur_n);
+					}
+					continue;
 				}
 				/* Drain any incoming live partial updates without blocking audio streaming */
 				for (int k = 0; k < 4; k++) {
@@ -2323,7 +2395,8 @@ static void *stt_main(void *arg)
 			continue;
 		}
 
-		/* 3. Idle: keep WS warm with a 20 s ping (also keeps mobile hotspot active) and wait on cv */
+		/* 3. Idle: keep WS warm with a 20 s ping (also keeps mobile hotspot active) and wait on cv. A ping the link
+		 *    never acknowledges closes the socket, so the next phrase opens a new one and doesn't start on a dead one. */
 		if (ws.curl) {
 			if (sco_now() - ws.ping_at >= 20.0) {
 				if (ws_send_all(&ws, "{\"type\":\"ping\"}", 15, WS_TEXT) != 0)
@@ -2333,12 +2406,15 @@ static void *stt_main(void *arg)
 			}
 			if (ws.curl) {
 				char msg[1024];
-				if (ws_recv_text(&ws, 0, msg, sizeof msg) < 0)
+				if (ws_recv_text(&ws, 0, msg, sizeof msg) < 0 || stt_ws_stalled(&ws, STT_WS_STALL_S))
 					ws_close(&ws);
 			}
 		}
 		pthread_mutex_lock(&mu);
-		if (!quitting && !hq_head && !(ptt && (state == HEARING || bg_listen))) {
+		int fresh = 0;
+		for (HoldChunk *h = hq_head; h && !fresh; h = h->next)
+			fresh = !h->done && !h->offline;
+		if (!quitting && !fresh && !retry_req && !(ptt && (state == HEARING || bg_listen))) {
 			struct timespec ts;
 			clock_gettime(CLOCK_REALTIME, &ts);
 			ts.tv_nsec += 200000000;
@@ -2630,7 +2706,7 @@ int main(int argc, char **argv)
 							} else {
 								if (hc->wav[0] && !hc->persisted)
 									unlink(hc->wav);
-								free(hc->pcm), free(hc);
+								chunk_free(hc);
 							}
 						}
 						hq_tail = NULL;
@@ -2809,6 +2885,12 @@ int main(int argc, char **argv)
 	while (hq_head) {
 		HoldChunk *hc = hq_head;
 		hq_head = hc->next;
+		if (hc->done) {   /* (its words were told when they came: only an earlier chunk kept it here) */
+			if (hc->wav[0])
+				unlink(hc->wav);
+			chunk_free(hc);
+			continue;
+		}
 		if (save_dir[0]) {
 			persist_chunk_wav(hc);
 			if (hc->persisted && !hc->reported && hc->base[0]) {
@@ -2821,7 +2903,7 @@ int main(int argc, char **argv)
 		}
 		if (hc->wav[0] && !hc->persisted)
 			unlink(hc->wav);
-		free(hc->pcm), free(hc);
+		chunk_free(hc);
 	}
 	hq_tail = NULL;
 	free(ptt_pcm), ptt_pcm = NULL, ptt_n = ptt_cap = 0;

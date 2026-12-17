@@ -24,6 +24,8 @@ typedef struct {
 	size_t sent;
 	double fail_at;
 	double ping_at;
+	double out_since;   /* when bytes first waited unacknowledged in the socket's send queue (0: none wait) */
+	long http;          /* the HTTP status a refused open got (0: none, the link never answered) */
 	char *rbuf;
 	size_t rlen;
 	size_t rcap;
@@ -41,14 +43,23 @@ int stt_ws_load(void);
 /* Close an active WebSocket connection and reset session fields (frees rbuf). */
 void stt_ws_close(SttWs *w);
 
-/* Open a WebSocket connection to WS_URL with Bearer API_KEY (4 s backoff after failure).
- * Optional ABORT_FLAG interrupts the handshake quickly if non-zero. Returns 0 on success, -1 on failure. */
+/* Open a WebSocket connection to WS_URL with Bearer API_KEY (2 s backoff after failure, 90 s after a refused key).
+ * Optional ABORT_FLAG interrupts the handshake quickly if non-zero. Returns 0 on success, -1 on failure: w->http then
+ * holds the status of a server that answered and refused (not a streaming one, a bad key), 0 when none answered. */
 int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char *user_agent,
 		   const volatile sig_atomic_t *abort_flag);
 int stt_ws_open(SttWs *w, const char *ws_url, const char *api_key, const char *user_agent);
 
-/* Send a complete WebSocket frame (STT_WS_TEXT or STT_WS_BINARY). Returns 0 on success, -1 on error/abort. */
+/* Send a complete WebSocket frame (STT_WS_TEXT or STT_WS_BINARY). Returns 0 on success, -1 on error/abort, and when
+ * the socket takes no more and the link has stalled (stt_ws_stalled). */
 int stt_ws_send(SttWs *w, const void *buf, size_t n, unsigned flags, const volatile sig_atomic_t *abort_flag);
+
+/* A Wi-Fi link that stops passing packets leaves the socket open: sends go on filling the kernel's queue and nothing
+ * says so until TCP gives up, minutes later. This does: 1 when bytes have waited in the send queue for SECS and no TCP
+ * acknowledgement has come in that time; 0 otherwise (a server that is only slow acknowledges what it is sent), and
+ * always where the kernel can't be asked. The caller closes the socket and opens another. */
+#define STT_WS_STALL_S 4.0
+int stt_ws_stalled(SttWs *w, double secs);
 
 /* Receive one complete WebSocket text frame into w->rbuf (growable up to 2 MiB; timeout_ms == 0 is non-blocking).
  * Returns 1 if a complete NUL-terminated frame is ready in w->rbuf (length w->rlen), 0 if none ready, -1 on error. */
