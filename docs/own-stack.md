@@ -85,14 +85,23 @@ drag and drop, and the `KINDLE` file below), `udevd`, `lipc-daemon`, `dbus`, `sy
   Wi-Fi keeps its link while Bluetooth scans.
 - **Who may pair.** The radio answers pages whenever it is on (a paired headset connects by itself), so anything in
   range can try. A new link key is made only with the address a `pair` / `connect` command named, for two minutes
-  (`pair_allowed`); an incoming link is taken only from that address or a device in the paired list
+  (`btd_pair_allowed`); an incoming link is taken only from that address or a device in the paired list
   (`incoming_filter`); a keyboard's reports reach `/dev/uhid` only from a paired keyboard. Nothing is confirmed
   automatically outside that window. A headset that lost its key is paired again from Settings › Bluetooth.
 - Keys: `/var/local/cyberslate/btstack.tlv` (0600); the list, the slots and the route: `bt-devices.conf`. Bluedroid's
   keys (`/var/local/zbluetooth/bt_config.conf`) are imported once, byte-reversed (Bluedroid stores them MSB first).
+- Layout (`src/daemons/`): `cyberslate_btd.c` (lifecycle, HCI/GAP pairing, persistence, connect queue, control CLI),
+  `btd_audio.c` (A2DP ring buffers, SBC encoder, `/var/run/cyberslate/a2dp.pcm` server), `btd_profiles.c` (A2DP,
+  AVRCP, HFP AG / SCO, HID/uhid, BLE GATT), and `btd_stpbt.c` (H4 transport + MT6631 quirks). `cyberslate` subscribes
+  once (`shell.c:radio_main_daemons`) and dispatches radio state, headset updates, voice buttons, and AVRCP media
+  buttons over that single control connection.
 - Audio in: `/var/run/cyberslate/a2dp.pcm` (framed PCM from `cyberslate-play`, `-tts`, `-noise`, `-tone`; `btd_pcm.h`), one
   SBC encoder per headset. The mic is one eSCO link at a time over `/dev/rossini_sco`; the MT6631 wants the voice
-  setting `0x0063` for mSBC (rewritten in `btd_stpbt.c`).
+  setting `0x0063` for mSBC (rewritten in `btd_stpbt.c`). `mic open` signals active HFP call state (`+CIEV:2,1`) by
+  default (BTstack's call SM when one HFP headset is linked; per-ACL unsolicited `+CIEV:2,1` / `+CIEV:2,0` when two
+  are linked) so headset hardware volume buttons always drive SCO speaker gain (`AT+VGS`); `nocall` opts out for raw
+  diagnostics. `btd_hfp_call_sm_handler` intercepts `AT+CHUP` while SCO is active and emits `event media <slot> play`
+  without dropping the link.
 - `/etc/upstart/acsbtfd.conf`'s `post-stop` calls `lipc-set-prop com.lab126.powerd preventScreenSaver 0`, so `startup.sh`
   stops stock Bluetooth before stopping stock `powerd` (otherwise `initctl stop acsbtfd` stalls on lipc and fails).
   During temporary **Settings › Kindle** visits, `rossini watch` skips starting legacy `btstack.sh` unless
@@ -124,5 +133,5 @@ many sleeps is a number.
 ## Checking it
 
 Host tests (in `tools/check.sh`): `powerd-test.py`, `netd-test.py`, `btd-test.py` (a mock H4 controller),
-`startup-test.py`, `evdev-test.py`. On the Kindle, over SSH and undone by themselves (in the lab repo's `tools/`):
+`btd-profiles-test.py` (HFP/SCO/AVRCP/A2DP state machine unit tests), `startup-test.py`, `evdev-test.py`. On the Kindle, over SSH and undone by themselves (in the lab repo's `tools/`):
 `startup-probe.sh`, `fbdirect-probe.sh`, `powerd-probe.sh`, `netd-probe.sh`, `btd-probe.sh`.

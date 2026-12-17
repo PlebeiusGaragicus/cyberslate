@@ -20,7 +20,7 @@
 #define BTD_SOCK "/var/run/cyberslate/btd.sock"
 
 int sco_wide;
-int sco_call;
+int sco_nocall;
 volatile sig_atomic_t sco_abort;
 static int sco_using_btd;
 static int sco_ctl_fd = -1;
@@ -164,6 +164,43 @@ void sco_tx_packet(ScoTx *t, const int16_t *pcm, uint8_t air[60])
 		msbc_encode(&t->msbc, pcm, air);
 	else
 		cvsd_encode(&t->cvsd, pcm, 60, air);
+}
+
+void sco_vol_pip_push(int16_t *ring, size_t cap, size_t head, size_t *len, int rate, size_t per, int vol127)
+{
+	if (!ring || !cap || !len || rate <= 0)
+		return;
+	if (vol127 < 0)
+		vol127 = 0;
+	if (vol127 > 127)
+		vol127 = 127;
+	double hz = 440.0 + (260.0 * (double)vol127) / 127.0;
+	/* Lead pad lets the headset apply HFP +VGS gain and wake its SCO RX jitter buffer before the pop plays */
+	size_t lead = (size_t)(rate * 100 / 1000);
+	for (size_t i = 0; i < lead && *len < cap; i++)
+		ring[(head + (*len)++) % cap] = 0;
+	size_t n = (size_t)(rate * 110 / 1000);
+	for (size_t i = 0; i < n && *len < cap; i++) {
+		double u = (double)i / (double)n;
+		double env = u < 0.09 ? 0.5 * (1.0 - cos(M_PI * u / 0.09))
+			   : u < 0.41 ? 1.0
+			   : 0.5 * (1.0 + cos(M_PI * (u - 0.41) / 0.59));
+		double ph = 2.0 * M_PI * hz * (double)i / (double)rate;
+		ring[(head + (*len)++) % cap] = (int16_t)(7500.0 * env * (0.85 * sin(ph) + 0.15 * sin(2.0 * ph)));
+	}
+	size_t trail = (size_t)(rate * 20 / 1000);
+	for (size_t i = 0; i < trail && *len < cap; i++)
+		ring[(head + (*len)++) % cap] = 0;
+	if (per > 0) {
+		while (*len % per && *len < cap)
+			ring[(head + (*len)++) % cap] = 0;
+	}
+}
+
+void sco_wav_scale_tx(const int16_t *src, int step, int16_t *dst, size_t per)
+{
+	for (size_t i = 0; i < per; i++)
+		dst[i] = (int16_t)(src[i * (size_t)step] * 0.45);
 }
 
 /* a cue in the headset: tones (0: a 0.1 s gap), written as 60-byte packets in the link's codec */
@@ -335,7 +372,7 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 	char cmd[80];
 	int cn = snprintf(cmd, sizeof cmd, "subscribe\nmic open %d %s hold%s\n",
 			  want_slot, (narrow && narrow[0] && narrow[0] != '0') ? "narrow" : "wide",
-			  sco_call ? " call" : "");
+			  sco_nocall ? " nocall" : "");
 	if (write(s, cmd, (size_t)cn) != cn) {
 		close(s);
 		dprintf(1, "err our Bluetooth stack isn't running\n");

@@ -556,31 +556,56 @@ def main():
                 os.makedirs(vdir, exist_ok=True)
                 with open(os.path.join(vdir, "app.json"), "w") as af:
                     json.dump({"name": "DualSDK", "what": "test", "by": "test", "shows": "test"}, af)
+                tts_log = os.path.join(sdk_dir, "tts.log")
+                play_log = os.path.join(sdk_dir, "play.log")
+                tone_log = os.path.join(sdk_dir, "tone.log")
+                mic_log = os.path.join(sdk_dir, "mic.log")
+
                 with open(os.path.join(vdir, "main.py"), "w") as mf:
                     mf.write(
                         "import json, os, struct, slate\n"
+                        f"TTS_LOG = {tts_log!r}\n"
+                        f"PLAY_LOG = {play_log!r}\n"
+                        f"TONE_LOG = {tone_log!r}\n"
+                        "def has(path, needle):\n"
+                        "    try:\n"
+                        "        return needle in open(path).read()\n"
+                        "    except OSError:\n"
+                        "        return False\n"
                         "class S(slate.Screen):\n"
                         "    def enter(self):\n"
                         "        hs = self.app.headsets()\n"
                         "        with open(os.path.join(self.app.data, 'headsets.json'), 'w') as f:\n"
                         "            json.dump(hs, f)\n"
-                        "        wav = os.path.join(self.app.data, 'clip.wav')\n"
-                        "        with open(wav, 'wb') as wf:\n"
+                        "        self.wav = os.path.join(self.app.data, 'clip.wav')\n"
+                        "        with open(self.wav, 'wb') as wf:\n"
                         "            wf.write(b'RIFF' + struct.pack('<I', 36) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 0))\n"
+                        "        self.step = 0\n"
                         "        self.app.speak('Hello slot one.', to=1)\n"
-                        "        self.app.after(0.25, lambda: self.app.play(wav, to=2))\n"
-                        "        self.app.after(0.50, lambda: (self.app.tone_route(1), self.app.note(440, 80)))\n"
-                        "        self.app.after(0.75, lambda: self.app.record(os.path.join(self.app.data, 'rec.wav'), lambda w, v: None, slot=2))\n"
+                        "        self.app.after(0.1, self._advance)\n"
+                        "    def _advance(self):\n"
+                        "        if self.step == 0:\n"
+                        "            if has(TTS_LOG, 'route 1'):\n"
+                        "                self.step = 1\n"
+                        "                self.app.play(self.wav, to=2)\n"
+                        "            self.app.after(0.1, self._advance)\n"
+                        "        elif self.step == 1:\n"
+                        "            if has(PLAY_LOG, 'route 2'):\n"
+                        "                self.step = 2\n"
+                        "                self.app.tone_route(1)\n"
+                        "                self.app.note(440, 80)\n"
+                        "            self.app.after(0.1, self._advance)\n"
+                        "        elif self.step == 2:\n"
+                        "            if has(TONE_LOG, 'route 1'):\n"
+                        "                self.step = 3\n"
+                        "                self.app.record(os.path.join(self.app.data, 'rec.wav'), lambda w, v: None, slot=2)\n"
+                        "                return\n"
+                        "            self.app.after(0.1, self._advance)\n"
                         "    def draw(self, d):\n"
                         "        d.header('DualSDK')\n"
                         "app = slate.App('dualsdk', S)\n"
                         "if __name__ == '__main__': app.run()\n"
                     )
-
-                tts_log = os.path.join(sdk_dir, "tts.log")
-                play_log = os.path.join(sdk_dir, "play.log")
-                tone_log = os.path.join(sdk_dir, "tone.log")
-                mic_log = os.path.join(sdk_dir, "mic.log")
 
                 def mk_helper(name, body):
                     p = os.path.join(sdk_dir, name)
@@ -618,7 +643,7 @@ def main():
                 try:
                     hs_path = os.path.join(ddir, "headsets.json")
                     try:
-                        wait_for(lambda: os.path.exists(hs_path) and os.path.exists(mic_log), timeout=6.0)
+                        wait_for(lambda: os.path.exists(hs_path) and os.path.exists(tts_log) and os.path.exists(play_log) and os.path.exists(tone_log) and os.path.exists(mic_log), timeout=10.0)
                     except AssertionError:
                         kl = open(os.path.join(home, "logs/cyberslate.txt"), errors="replace").read() if os.path.exists(os.path.join(home, "logs/cyberslate.txt")) else ""
                         pl = open(os.path.join(home, "logs/pyapp-dualsdk.txt"), errors="replace").read() if os.path.exists(os.path.join(home, "logs/pyapp-dualsdk.txt")) else ""

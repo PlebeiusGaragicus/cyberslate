@@ -25,7 +25,7 @@ void sco_cue(int fd, const double *freq, int ntones);   /* tones (0: a 0.1 s gap
 /* A2DP suspended, SCO opened, the device opened, the start's beep, once the headset's microphone sends (quiet: none): the fd,
  * or -1 (an `err …` line on stdout; SCO closed again). ADDR gets the headset's address (ADDR_ARG: that one) */
 extern int sco_wide;                           /* after an open: 1 when the link carries mSBC (16 kHz), 0 CVSD */
-extern int sco_call;                           /* set to 1 before open for active HFP call state (+CIEV call=1: headset volume buttons) */
+extern int sco_nocall;                         /* set to 1 before open to skip +CIEV:2,1 (raw diagnostics only) */
 extern volatile sig_atomic_t sco_abort;        /* set by SIGTERM handler so sco_open/sco_lock abort promptly */
 int sco_open(char *addr, const char *addr_arg);
 int sco_open_quiet(char *addr, const char *addr_arg);   /* … without the beep */
@@ -65,6 +65,12 @@ void sco_tx_init(ScoTx *t);
 int sco_tx_rate(void);                          /* 8000 or 16000 */
 int sco_tx_samples(void);                       /* samples in a packet: 60 or 120 */
 void sco_tx_packet(ScoTx *t, const int16_t *pcm, uint8_t air[60]);
+
+/* Append a gentle Hann-windowed volume-feedback pop (100 ms lead + 110 ms tone + 20 ms trail, padded to PER)
+ * into circular TX ring RING[0..CAP-1]. */
+void sco_vol_pip_push(int16_t *ring, size_t cap, size_t head, size_t *len, int rate, size_t per, int vol127);
+/* Scale 16 kHz mono WAV samples (stepping by STEP: 1 for 16 kHz mSBC, 2 for 8 kHz CVSD) for comfortable SCO playback. */
+void sco_wav_scale_tx(const int16_t *src, int step, int16_t *dst, size_t per);
 
 void sco_wav_header(uint8_t *h, int rate, uint32_t samples);   /* 44 bytes, 16-bit mono */
 #endif

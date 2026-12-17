@@ -920,6 +920,12 @@ void pa_snd_record_onrecord(PyApp *a) {   /* (off the record ends, by a tap) */
 void pa_snd_record_play_stop(PyApp *a) {
 	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "play_stop");
 }
+void pyapp_mic_vol_pip(int vol127) {
+	if (!helper_running(&pa_snd_mic)) return;
+	if (vol127 < 0) vol127 = 0;
+	if (vol127 > 127) vol127 = 127;
+	helper_sendf(&pa_snd_mic, "pip %d", vol127);
+}
 void pa_snd_play_stop(PyApp *a) { if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop(); }
 void pa_snd_speak_stop(PyApp *a) { if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK); }
 void pa_media_tick(void) {
@@ -1036,7 +1042,7 @@ void pa_snd_speak(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l,
  * and is in front: {"what":"button"}; 1 if so */
 int pyapp_speak_button(int b) {
 	PyApp *a = pa_spk_owner;
-	if (b != 0 || !a || !pa_spk_btn || !pa_alive(a) || !a->visible || other_audio()) return 0;
+	if ((b != 0 && !(b == 1 && speak_busy())) || !a || !pa_spk_btn || !pa_alive(a) || !a->visible || other_audio()) return 0;
 	pa_log(a, "speak: the headphones' Play");
 	snd_say(a, "speak", "button", "0", 0);
 	return 1;

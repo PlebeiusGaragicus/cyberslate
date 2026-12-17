@@ -1185,7 +1185,7 @@ static int record(const char *out, double max_s, const char *copy)
 	long long play_sample = 0, play_end = 0;
 	int16_t cue_q[MIC_CUE_CAP];
 	size_t cue_head = 0, cue_len = 0;
-	int cue_tail = 0;
+	int cue_tail = 0, cue_is_pip = 0;
 	unsigned long packets = 0, valid = 0;
 	long long n;
 	OffRec off = {0};
@@ -1204,7 +1204,6 @@ static int record(const char *out, double max_s, const char *copy)
 		say_line("err the memo couldn't be written (%s)", strerror(errno));
 		return 1;
 	}
-	sco_call = 1;
 	fd = sco_open(addr, NULL);
 	/* the beep back through the headset's mic */
 	if (fd >= 0)
@@ -1242,7 +1241,7 @@ static int record(const char *out, double max_s, const char *copy)
 			const Clip *c = off.off ? &say_off : &say_rec;
 
 			if (did & (OFF_WENT | OFF_BACK)) {
-				cue_head = cue_len = 0, cue_tail = 0;
+				cue_head = cue_len = 0, cue_tail = 0, cue_is_pip = 0;
 				sco_tx_init(&tx);
 				mic_cue_record(cue_q, cue_head, &cue_len, off.off ? CUE_OFF : CUE_ON);
 			}
@@ -1251,7 +1250,7 @@ static int record(const char *out, double max_s, const char *copy)
 				if (c->n)
 					saying = c, say_pos = 0;
 				else
-					cue_head = 0, cue_tail = 0, mic_cue_record(cue_q, cue_head, &cue_len, CUE_HERE);
+					cue_head = 0, cue_tail = 0, cue_is_pip = 0, mic_cue_record(cue_q, cue_head, &cue_len, CUE_HERE);
 			}
 		}
 		if (p[1].revents) {	/* stdin commands: `pause`, `resume`, `play MS`, `play_stop`, `stop`, or EOF */
@@ -1291,6 +1290,7 @@ static int record(const char *out, double max_s, const char *copy)
 								say_line("final 0 0 ");
 							cue_head = cue_len = 0;
 							cue_tail = 0;
+							cue_is_pip = 0;
 							sco_tx_init(&tx);
 							mic_cue_enqueue(cue_q, cue_head, &cue_len, 0);
 							say_line("paused");
@@ -1308,6 +1308,7 @@ static int record(const char *out, double max_s, const char *copy)
 							mic_wave_init(&wave);
 							cue_head = cue_len = 0;
 							cue_tail = 0;
+							cue_is_pip = 0;
 							sco_tx_init(&tx);
 							mic_cue_enqueue(cue_q, cue_head, &cue_len, 1);
 							say_line("resumed");
@@ -1336,9 +1337,18 @@ static int record(const char *out, double max_s, const char *copy)
 						}
 					} else if (!strcmp(inbuf, "onrecord")) {
 						if (off_sync(&off, &ms, &L, 1) & OFF_BACK) {
-							cue_head = cue_len = 0, cue_tail = 0;
+							cue_head = cue_len = 0, cue_tail = 0, cue_is_pip = 0;
 							sco_tx_init(&tx);
 							mic_cue_record(cue_q, cue_head, &cue_len, CUE_ON);
+						}
+					} else if (!strncmp(inbuf, "pip ", 4)) {
+						if (paused && !play_active && !saying && (!cue_len || cue_is_pip)) {
+							cue_head = cue_len = 0;
+							cue_tail = 0;
+							cue_is_pip = 1;
+							sco_tx_init(&tx);
+							sco_vol_pip_push(cue_q, MIC_CUE_CAP, cue_head, &cue_len,
+									 sco_tx_rate(), (size_t)sco_tx_samples(), atoi(inbuf + 4));
 						}
 					} else if (!strcmp(inbuf, "play_stop")) {
 						if (play_active) {
@@ -1372,8 +1382,10 @@ static int record(const char *out, double max_s, const char *copy)
 					}
 				}
 				sco_tx_packet(&tx, out_pcm, air);
-				if (write(fd, air, 60) == 60 && cue_len == 0)
+				if (write(fd, air, 60) == 60 && cue_len == 0) {
+					cue_is_pip = 0;
 					cue_tail = 8;
+				}
 			} else if (cue_tail > 0) {
 				memset(out_pcm, 0, (size_t)per * sizeof out_pcm[0]);
 				sco_tx_packet(&tx, out_pcm, air);
@@ -1403,8 +1415,7 @@ static int record(const char *out, double max_s, const char *copy)
 					else
 						take = (int)(got / 2);
 				}
-				for (int i = 0; i < per; i++)
-					out_pcm[i] = (int16_t)(src[i * step] * 0.45);
+				sco_wav_scale_tx(src, step, out_pcm, (size_t)per);
 				sco_tx_packet(&tx, out_pcm, air);
 				if (write(fd, air, 60) == 60) {
 					play_sample += take;
@@ -1574,9 +1585,12 @@ static int rec(const char *out, double secs, const char *addr_arg)
 static int raw(const char *out, double secs, double hz, int snap)
 {
 	char addr[18];
-	int fd = sco_open_quiet(addr, NULL), t;
+	int fd, t;
 	ScoTx tx;
 	unsigned long packets = 0, valid = 0, sent = 0, k = 0;
+
+	sco_nocall = 1;
+	fd = sco_open_quiet(addr, NULL);
 
 	if (fd < 0)
 		return 1;

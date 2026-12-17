@@ -774,6 +774,26 @@ static void radio_tell(int k) {
 	if (k < 0) return;
 	fifo_tell("%ld radio %d 0 0 0\n", boot_cs(), k);
 }
+static void btd_dispatch_line(const char *l) {
+	radio_tell(btd_event_code(l));
+	if (prog_watch_main) {
+		if (!strncmp(l, "event slot ", 11) || !strncmp(l, "event headset ", 14) ||
+		    !strncmp(l, "event state ", 12) || !strncmp(l, "event sco ", 10))
+			fifo_tell("%ld headset 1 0 0 0\n", boot_cs());
+		else if (!strncmp(l, "event button ", 13) && strstr(l, " voice"))
+			fifo_tell("%ld headset 2 0 0 0\n", boot_cs());
+	}
+	if (prog_headphones) {
+		int sid = 0;
+		char op[24] = "";
+		if (sscanf(l, "event media %d %23s", &sid, op) == 2) {
+			int code = !strcmp(op, "play") ? 0 : !strcmp(op, "pause") ? 1
+				 : !strcmp(op, "stop") ? 2 : !strcmp(op, "next") ? 3
+				 : !strcmp(op, "prev") ? 4 : -1;
+			if (code >= 0) fifo_tell("%ld hpbutton %d 0 0 0\n", boot_cs(), code);
+		}
+	}
+}
 static void radio_main_daemons(int nfd, int bfd) {
 	int bt_fd = -1;
 	pid_t bt_w = -1;
@@ -842,7 +862,7 @@ static void radio_main_daemons(int nfd, int bfd) {
 				while ((nl = strchr(s, '\n')) != NULL) {
 					*nl = 0;
 					if (nl > s && nl[-1] == '\r') nl[-1] = 0;
-					radio_tell(btd_event_code(s));
+					btd_dispatch_line(s);
 					s = nl + 1;
 				}
 				size_t rem = strlen(s);
@@ -1648,13 +1668,16 @@ int main(int argc, char **argv) {
 	     from_library ? ", from the Library" : "");
 	startup_entered();   /* (one of ours is up: our side, until it closes on purpose) */
 	secrets_move_all();  /* (cfg.h: keys off the USB storage, /var/local/cyberslate) */
+	int btd_unified = btd_active();
 	if (children || (evdev_child && powerd_active())) power_pid = start(power_main);
-	if (children || (evdev_child && netd_active())) radio_pid = start(radio_main), wifi_events = 1, bt_events = children;   /* (the radios' changes, told: no polling) */
+	if (children || (evdev_child && (netd_active() || btd_unified)))
+		radio_pid = start(radio_main), wifi_events = 1, bt_events = children || btd_unified;   /* (the radios' changes, told: no polling) */
 	uhid_allow();
 	hw_keyboard = hwkbd_present();   /* (the first screen laid out without the on-screen keyboard; its `kbd 1` agrees) */
 	if (children) kbd_pid = start(kbd_main);
-	if (children && prog_headphones) hp_pid = start(hp_main), hp_t0 = now_ms();
-	if (children && prog_watch_main) extra_pid = start(extra_main);
+	/* When cyberslate-btd is active, radio_main multiplexes radio, headset, and AVRCP media events over one socket. */
+	if (children && !btd_unified && prog_headphones) hp_pid = start(hp_main), hp_t0 = now_ms();
+	if (children && !btd_unified && prog_watch_main) extra_pid = start(extra_main);
 	setup_hooks(&st, 0);
 	if (use_evdev) {
 		ui_dark_direct_get = rb_dark_get;

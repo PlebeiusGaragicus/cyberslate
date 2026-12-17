@@ -161,8 +161,8 @@ if [ -n "$HOST" ]; then
 	"$ROOT/tools/build-btstack.sh" --host "$B"
 	BT_SRC="$B/btstack-1.8.3"
 	BT_INC="-I$D -I$BT_SRC/src -I$BT_SRC/platform/posix -I$BT_SRC/3rd-party/bluedroid/encoder/include -I$BT_SRC/3rd-party/bluedroid/decoder/include"
-	fresh "$B/cyberslate-btd-host" "$D/cyberslate_btd.c" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-host/libbtstack.a" ||
-		cc -O1 -g -Wall -Wextra -Wl,-dead_strip $BT_INC -o "$B/cyberslate-btd-host" "$D/cyberslate_btd.c" "$D/btd_stpbt.c" "$B/lib-host/libbtstack.a" -lm
+	fresh "$B/cyberslate-btd-host" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_int.h" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-host/libbtstack.a" ||
+		cc -O1 -g -Wall -Wextra -Wl,-dead_strip $BT_INC -o "$B/cyberslate-btd-host" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_stpbt.c" "$B/lib-host/libbtstack.a" -lm
 	ls -l "$B/cyberslate-btd-host"
 	exit 0
 fi
@@ -290,8 +290,8 @@ ls -l "$ROOT/bin/cyberslate-netd"
 "$ROOT/tools/build-btstack.sh" "$B"
 BT_SRC="$B/btstack-1.8.3"
 BT_INC="-I$D -I$BT_SRC/src -I$BT_SRC/platform/posix -I$BT_SRC/3rd-party/bluedroid/encoder/include -I$BT_SRC/3rd-party/bluedroid/decoder/include"
-fresh "$ROOT/bin/cyberslate-btd" "$D/cyberslate_btd.c" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-arm/libbtstack.a" ||
-$CC -static -Os -s -Wall -Wextra -ffunction-sections -fdata-sections -Wl,--gc-sections $BT_INC -o "$ROOT/bin/cyberslate-btd" "$D/cyberslate_btd.c" "$D/btd_stpbt.c" "$B/lib-arm/libbtstack.a" -lm
+fresh "$ROOT/bin/cyberslate-btd" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_int.h" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-arm/libbtstack.a" ||
+$CC -static -Os -s -Wall -Wextra -ffunction-sections -fdata-sections -Wl,--gc-sections $BT_INC -o "$ROOT/bin/cyberslate-btd" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_stpbt.c" "$B/lib-arm/libbtstack.a" -lm
 ls -l "$ROOT/bin/cyberslate-btd"
 # mDNS responder for SSH (NAME.local): static musl
 mkdir -p "$ROOT/bin/sshd"

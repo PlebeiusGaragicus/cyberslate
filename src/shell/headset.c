@@ -47,7 +47,7 @@
 
 static int hs_vol = -1, hs_batt = -1, hs_batt_chg, hs_calls, hs_kind, hs_anc = -1;
 static BtdSlot hs_slots[2];
-static int hs_btd_n;
+static int hs_btd_n, hs_sco;
 static double read_at = -1e9, set_at = -1e9, set_at2 = -1e9, anc_set_at = -1e9;
 void (*headset_voice)(void);
 
@@ -97,7 +97,15 @@ static void hs_read(void) {
 		}
 	} else if (btd_active()) {
 		BtdSlot sl[2];
-		if (btd_read_slots(sl, NULL, NULL) == 0) {
+		int sco = 0;
+		if (btd_read_slots(sl, NULL, &sco) == 0) {
+			if (sco != hs_sco) {
+				/* SCO transitions switch between AVRCP (0..127) and HFP +VGS (0..15) domains;
+				 * drop any optimistic UI cache so the active domain's real volume shows at once. */
+				set_at = -1e9;
+				set_at2 = -1e9;
+				hs_sco = sco;
+			}
 			if (now_ms() - set_at < 1500 && hs_slots[0].vol >= 0 && sl[0].vol >= 0) sl[0].vol = hs_slots[0].vol;
 			if (now_ms() - set_at2 < 1500 && hs_slots[1].vol >= 0 && sl[1].vol >= 0) sl[1].vol = hs_slots[1].vol;
 			memcpy(hs_slots, sl, sizeof(hs_slots));
@@ -168,12 +176,16 @@ static void hs_step_slot(int slot_idx, int dir) {
 		else set_at2 = now_ms();
 		char cmd[56];
 		int in_call = call_busy();
+		int in_mic = (pyapp_sound_busy() & 1) != 0;
+		int sco_on = hs_sco > 0 || in_call || in_mic;
 		int audio_on = ab_state() == 1 || reader_listen_state() == 1 || pinknoise_playing() ||
 			       (pyapp_sound_busy() & 3) || speak_busy();
-		snprintf(cmd, sizeof(cmd), "volume %d %d%s", idx + 1, v, (audio_on || in_call) ? " quiet" : "");
+		snprintf(cmd, sizeof(cmd), "volume %d %d%s", idx + 1, v, (audio_on || sco_on) ? " quiet" : "");
 		if (btd_active()) btd_cmd(cmd, NULL, 0);
 		if (in_call) call_vol_pip(v);
-		logm("headset: slot %d volume %d of 127%s", idx + 1, v, in_call ? " (call)" : audio_on ? " (quiet)" : "");
+		else if (in_mic) pyapp_mic_vol_pip(v);
+		logm("headset: slot %d volume %d of 127%s", idx + 1, v,
+		     in_call ? " (call)" : in_mic ? " (mic)" : sco_on ? " (sco)" : audio_on ? " (quiet)" : "");
 		return;
 	}
 	if (hs_vol < 0) return;
@@ -213,6 +225,7 @@ void headset_event(int what) {
 		return;
 	}
 	if (now_ms() - set_at > 1500) set_at = -1e9;
+	if (now_ms() - set_at2 > 1500) set_at2 = -1e9;
 	if (now_ms() - anc_set_at > 2000) anc_set_at = -1e9;
 	logm("headset: volume %d, battery %d%s, calls %d, anc %d", headset_volume(), headset_battery(),
 	     headset_battery_charging() ? " (charging)" : "", headset_calls(), headset_anc());
@@ -372,7 +385,7 @@ void headset_watch_main(void (*tell)(const char *what, int value)) {
 				while ((nl = strchr(buf, '\n')) != NULL) {
 					*nl = 0;
 					if (!strncmp(buf, "event slot ", 11) || !strncmp(buf, "event headset ", 14) ||
-					    !strncmp(buf, "event state ", 12))
+					    !strncmp(buf, "event state ", 12) || !strncmp(buf, "event sco ", 10))
 						tell("headset", 1);
 					else if (!strncmp(buf, "event button ", 13) && strstr(buf, " voice"))
 						tell("headset", 2);

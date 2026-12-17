@@ -237,7 +237,8 @@ static int sco_fd = -1;
 static int tone_only = 1;          /* (mu) before the call is live: a queue run dry is a tone's end, not a gap */
 #define DTXQ (16000 * 2)
 static int16_t dict_txq[DTXQ];
-static size_t dtx_head, dtx_len;   /* (mu) dictation start/end beeps (drained ahead of model audio) */
+static size_t dtx_head, dtx_len;   /* (mu) dictation start/end beeps & idle volume pip (drained ahead of model audio) */
+static int dtx_is_pip;             /* (mu) 1 when dict_txq holds only a replaceable volume pip */
 static int dictating;              /* (mu) keyboard dictation is borrowing this call's SCO link */
 static pthread_mutex_t dict_mu = PTHREAD_MUTEX_INITIALIZER;
 static ScoDict dict_rec;           /* (dict_mu) live 16 kHz WAV recorder while dictating */
@@ -253,10 +254,15 @@ static void dict_end(int keep, const char *err_msg)
 	pthread_mutex_lock(&mu);
 	dictating = 0;
 	playout_clear(&po);
-	if (keep && ok)
+	if (keep && ok) {
+		if (dtx_is_pip)
+			dtx_len = 0;
+		dtx_is_pip = 0;
 		sco_dict_cue_end(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples());
-	else if (!keep)
+	} else if (!keep) {
 		dtx_len = 0;
+		dtx_is_pip = 0;
+	}
 	pthread_cond_broadcast(&cv);
 	pthread_mutex_unlock(&mu);
 	if (keep) {
@@ -283,6 +289,8 @@ static void *tx_main(void *arg)
 			if (dtx_len >= per) {
 				for (size_t i = 0; i < per; i++)
 					pcm[i] = dict_txq[dtx_head], dtx_head = (dtx_head + 1) % DTXQ, dtx_len--;
+				if (!dtx_len)
+					dtx_is_pip = 0;
 				have = 1;
 				break;
 			}
@@ -640,7 +648,6 @@ int main(int argc, char **argv)
 		}
 		pthread_create(&rx, NULL, wav_main, NULL);
 	} else {
-		sco_call = 1;
 		sco_fd = sco_open_quiet(addr, NULL);
 		if (sco_fd < 0) {   /* (its `err …` line is out) */
 			say("ended");
@@ -707,6 +714,7 @@ int main(int argc, char **argv)
 								pthread_mutex_lock(&mu);
 								dictating = 1;
 								dtx_len = 0;
+								dtx_is_pip = 0;
 								sco_dict_cue_start(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples());
 								pthread_cond_broadcast(&cv);
 								pthread_mutex_unlock(&mu);
@@ -717,6 +725,16 @@ int main(int argc, char **argv)
 						dict_end(1, NULL);
 					} else if (!strcmp(l, "dictate_cancel")) {
 						dict_end(0, NULL);
+					} else if (!strncmp(l, "pip ", 4) && !probe) {
+						pthread_mutex_lock(&mu);
+						if (live && !dictating && !speaking && (!dtx_len || dtx_is_pip) && po.len == 0) {
+							dtx_head = dtx_len = 0;
+							dtx_is_pip = 1;
+							sco_vol_pip_push(dict_txq, DTXQ, dtx_head, &dtx_len,
+									 sco_tx_rate(), (size_t)sco_tx_samples(), atoi(l + 4));
+							pthread_cond_broadcast(&cv);
+						}
+						pthread_mutex_unlock(&mu);
 					}
 					l = nl + 1;
 				}

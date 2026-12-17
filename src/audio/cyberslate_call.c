@@ -380,20 +380,7 @@ static void cue_vol_pip(int vol127)   /* (under mu) gentle volume-feedback pop o
 	if (pip_only_tx)
 		tx_len = 0;
 	int rate = sco_tx_rate();
-	double hz = 440.0 + (260.0 * (double)(vol127 < 0 ? 0 : vol127 > 127 ? 127 : vol127)) / 127.0;
-	/* Lead pad lets the headset apply HFP +VGS gain and wake its SCO RX jitter buffer before the pop plays */
-	sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, 0.0, 100, 0.0);
-	size_t n = (size_t)(rate * 110 / 1000);
-	for (size_t i = 0; i < n && tx_len < TXQ; i++) {
-		double u = (double)i / (double)n;
-		double env = u < 0.09 ? 0.5 * (1.0 - cos(M_PI * u / 0.09))
-			   : u < 0.41 ? 1.0
-			   : 0.5 * (1.0 + cos(M_PI * (u - 0.41) / 0.59));
-		double ph = 2.0 * M_PI * hz * (double)i / (double)rate;
-		txq[(tx_head + tx_len++) % TXQ] = (int16_t)(7500.0 * env * (0.85 * sin(ph) + 0.15 * sin(2.0 * ph)));
-	}
-	sco_tone_push(txq, TXQ, tx_head, &tx_len, rate, 0.0, 20, 0.0);
-	sco_tone_pad(txq, TXQ, tx_head, &tx_len, (size_t)sco_tx_samples());
+	sco_vol_pip_push(txq, TXQ, tx_head, &tx_len, rate, (size_t)sco_tx_samples(), vol127);
 	pip_only_tx = 1;
 	cue_until = sco_now() + (double)tx_len / (double)rate + 0.35;
 	pthread_cond_broadcast(&cv);
@@ -449,8 +436,7 @@ static void *tx_main(void *arg)
 			memset(src, 0, sizeof src);
 			ssize_t got = read(wav_play_fd, src, need * 2);
 			size_t n = got > 0 ? (size_t)(got / 2) : 0;
-			for (size_t i = 0; i < per; i++)
-				pcm[i] = (int16_t)(src[i * (size_t)step] * 0.45);
+			sco_wav_scale_tx(src, step, pcm, per);
 			if (n < need) {
 				close(wav_play_fd);
 				wav_play_fd = -1;
@@ -2618,7 +2604,6 @@ int main(int argc, char **argv)
 	lp_init();
 	if (keys())
 		return 1;
-	sco_call = 1;
 	sco_fd = sco_open(addr, NULL);
 	if (sco_fd < 0)
 		return 1;

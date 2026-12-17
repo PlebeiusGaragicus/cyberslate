@@ -266,7 +266,7 @@ int call_sample(const char *text) {
 	return 1;
 }
 void call_vol_pip(int vol127) {
-	if (!on || duplex || ending_at || !helper_running(&h)) return;
+	if (!on || ending_at || !helper_running(&h)) return;
 	if (vol127 < 0) vol127 = 0;
 	if (vol127 > 127) vol127 = 127;
 	helper_sendf(&h, "pip %d", vol127);

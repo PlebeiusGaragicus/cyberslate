@@ -391,20 +391,21 @@ static void last_toggle(void) {   /* (status_play.toggle: in its player, ⏯ the
 	resume_last(1, "the control center's play");
 }
 static void last_open(void) { resume_last(0, "the control center"); }
-static void headphones(int b) {   /* (prog_headphones: Play, with none of our players hearing it) */
-	if (b != 0) return;
-	/* during a Voice mode call or voice memo, a short press sends AVRCP Play rather than the voice button; use it to
-	 * end the call or stop the memo instead of resuming the last played media */
-	if (dictate_state() == 1) { logm("the headphones' Play: dictating: done"); dictate_tap(); return; }
-	if (call_busy() && agent_call_ptt_button()) return;   /* (push to talk: Play is Talk, then Send) */
-	if (call_busy()) { logm("the headphones' Play: in a call: it ends"); call_end(); return; }
+static void headphones(int b) {   /* (prog_headphones: Play/Pause, with none of our players hearing it) */
+	if (b != 0 && b != 1) return;
+	/* during dictation, a Voice mode call, or a voice memo, a short press may arrive as AVRCP Play or Pause
+	 * (or AT+CHUP translated to Play); use it to stop/toggle capture instead of resuming the last played media */
+	if (dictate_state() == 1) { logm("the headphones' Play/Pause: dictating: done"); dictate_tap(); return; }
+	if (call_busy() && agent_call_ptt_button()) return;   /* (push to talk: Play/Pause is Talk, then Send) */
+	if (call_busy()) { logm("the headphones' Play/Pause: in a call: it ends"); call_end(); return; }
 	if (pyapp_sound_busy() & 1) {
 		const char *mic = pyapp_mic_owner();
-		if (mic && !strcmp(mic, "journal")) { logm("the headphones' Play: a recording: it stops"); journal_voice_press(); }
-		else { logm("the headphones' Play: %s recording: it stops", mic ? mic : "app"); pyapp_record_stop_active(); }
+		if (mic && !strcmp(mic, "journal")) { logm("the headphones' Play/Pause: a recording: it stops"); journal_voice_press(); }
+		else { logm("the headphones' Play/Pause: %s recording: it stops", mic ? mic : "app"); pyapp_record_stop_active(); }
 		return;
 	}
-	if (pyapp_speak_button(b)) return;   /* (an app reading aloud, or paused by this button: Play pauses and plays it) */
+	if (pyapp_speak_button(b)) return;   /* (an app reading aloud, or paused by this button: Play/Pause toggles it) */
+	if (b != 0) return;   /* (idle Pause never launches or resumes last played media) */
 	if (ab_ticking() || reader_hears_buttons() || pinknoise_hears_buttons() || pyapp_play_hears_buttons()) return;   /* (a player's helper heard it: it's theirs) */
 	if (!cyberslate_awake()) { logm("the headphones' Play: asleep: nothing"); return; }
 	resume_last(1, "the headphones' Play");
