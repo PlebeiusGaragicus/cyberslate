@@ -3,8 +3,7 @@ calread.py — read-only personal Calendar & To-do access + confirm-gated propos
 
 Reads /mnt/us/cyberslate/calendar/ via the root `reads=calendar` mount grant (never writes there
 directly). All changes to the user's personal Calendar or To-do list are built as Proposals and
-handed to Calendar via app.hand("calendar", ...) only after explicit user approval (tap or
-spoken "approved").
+handed to Calendar via app.hand("calendar", ...) only after the user's tap on Approve.
 """
 from __future__ import annotations
 

@@ -262,7 +262,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
     hold Bluetooth), 1 no headset connected for calls yet, 2 ready.
   - `app.record(path, on, max_s=3600, clean=True)` records into `path` (a 16 kHz mono WAV in `data`, its folder there
     already); `on(what, value)` comes later: `"rec"` (it listens: the headset beeped), `"done"` (whole: its seconds),
-    `"err"` (nothing recorded, why: a sentence to show). `app.record_stop()` ends it; `"done"` follows at once. The
+    `"err"` (nothing recorded, why: a sentence to show). `app.record_stop()` ends it; `"done"` follows at once (`sent=True` when its words go on to another app that listens next, `app.hand`: the headset hears the "sent" chime in place of the end beeps). The
     file is written as it records (the noise cleaned out as it comes, unless `clean=False`): its header is put right
     and it goes to the disk every 2 s, so a power cut or a crash leaves all but the last 2 s (a 16-bit WAV's length
     from its size: Journal's `mend`). The app closing stops it and keeps what was said. Every player on the slate lets

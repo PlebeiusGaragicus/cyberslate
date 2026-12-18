@@ -1171,7 +1171,7 @@ static int record(const char *out, double max_s, const char *copy)
 	char addr[18], inbuf[256];
 	size_t inlen = 0;
 	const char *why = NULL;
-	int fd, t = out[0] == '@' ? atoi(out + 1) : open(out, O_RDWR | O_CREAT | O_TRUNC, 0644), stop = 0, discard = 0, peak = 0;
+	int fd, t = out[0] == '@' ? atoi(out + 1) : open(out, O_RDWR | O_CREAT | O_TRUNC, 0644), stop = 0, discard = 0, sent = 0, peak = 0;
 	int t2 = !copy ? -1 : copy[0] == '@' ? atoi(copy + 1) : open(copy, O_RDWR | O_CREAT | O_TRUNC, 0644);
 	ScoRx rx;
 	ScoTx tx;
@@ -1254,7 +1254,7 @@ static int record(const char *out, double max_s, const char *copy)
 					cue_head = 0, cue_tail = 0, cue_is_pip = 0, mic_cue_record(cue_q, cue_head, &cue_len, CUE_HERE);
 			}
 		}
-		if (p[1].revents) {	/* stdin commands: `pause`, `resume`, `play MS`, `play_stop`, `stop`, or EOF */
+		if (p[1].revents) {	/* stdin commands: `pause`, `resume`, `play MS`, `play_stop`, `stop`, `sent`, `abort`, or EOF */
 			ssize_t r = read(0, inbuf + inlen, sizeof inbuf - 1 - inlen);
 
 			if (r <= 0) {
@@ -1267,7 +1267,7 @@ static int record(const char *out, double max_s, const char *copy)
 					*nl = 0;
 					if (nl > inbuf && nl[-1] == '\r')
 						nl[-1] = 0;
-					if (!strcmp(inbuf, "stop") || !strcmp(inbuf, "abort")) {
+					if (!strcmp(inbuf, "stop") || !strcmp(inbuf, "abort") || !strcmp(inbuf, "sent")) {
 						if (play_active) {
 							play_active = 0;
 							play_tail = 0;
@@ -1277,6 +1277,7 @@ static int record(const char *out, double max_s, const char *copy)
 							discard = 1;
 							stream_abort = 1;
 						}
+						sent = !strcmp(inbuf, "sent");	/* (kept, and handed on: the "sent" chime, no end beeps) */
 						stop = 1;
 					} else if (!strcmp(inbuf, "pause")) {
 						if (!paused) {
@@ -1516,6 +1517,8 @@ static int record(const char *out, double max_s, const char *copy)
 		say_line("done %.1f", (double)n / 16000);
 	if (term)
 		sco_close_quiet(fd, addr);
+	else if (sent)
+		sco_close_sent(fd, addr);
 	else
 		sco_close(fd, addr);
 	dprintf(2, "cyberslate-mic: %lu packets, %lu valid, %s, %.1f s%s%s%s\n", packets, valid, rx.wide ? "mSBC" : "CVSD",

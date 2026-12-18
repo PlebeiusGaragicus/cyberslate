@@ -7,12 +7,10 @@
 #define AGENT_VIEW_W 682.0   /* a view's width as a chat draws it (agent_chat.c's text column), design units */
 
 enum { AT_WEB = 1, AT_CAL = 2, AT_VIEWS = 4, AT_ALL = 7 };   /* the sets of abilities (Web, To-do & calendar, Generative UI) */
-/* the tools of SETS as a "tools" array (malloc'd; NULL: none): Claude's shape or chat completions'; VOICE: a call's
- * (answer_note with the calendar) */
-char *agent_tools_json(int sets, int claude, int voice);
+/* the tools of SETS as a "tools" array (malloc'd; NULL: none): Claude's shape or chat completions' */
+char *agent_tools_json(int sets, int claude);
 int agent_tool_is(const char *name);
-char *agent_tools_prompt(int voice);      /* "## Abilities …": malloc'd */
-char *agent_tools_prompt_for(int voice, int sets);   /* … only those of SETS (AT_*) */
+char *agent_tools_prompt_for(int sets);   /* "## Abilities …" for the sets SETS (AT_*): malloc'd */
 /* One call done: its result for the model (malloc'd). CONV: the conversation's file (a skill given once is found in it);
  * VOICE: CONV is a call's own file of skills given, added to here; no cap on the web for one answer. */
 char *agent_tool(const char *name, const char *args, const char *conv, int voice);

@@ -83,7 +83,7 @@ static int call_nv;   /* (the items the call in this chat began with) */
 static int resumed;   /* (agent_call_resume: lines hold an earlier chat/call; the next call continues it) */
 static int loading;   /* (… being read: not written back meanwhile) */
 static int deleting_chat;   /* (1 while ending a call from the Delete confirmation card: skip back_to_chat) */
-static int *who, nlines, cap;   /* who: 3 a view's picture (agenttools.c's address of it); 0 you, 1 the Agent, 2 a tool's card ("todo\tTITLE\tWHEN" | "event\tTITLE\tYYYY-MM-DD\tHH:MM") */
+static int *who, nlines, cap;   /* who: 3 a view's picture (agenttools.c's address of it); 0 you, 1 the Agent */
 static char pin_view[120], last_pin_view[120];   /* active and last-viewed visual URLs */
 static int pin_full;                             /* 1 = pinned visual expanded to full transcript area */
 static double pin_off, pin_max_off, pin_top, pin_bot;
@@ -101,11 +101,6 @@ static void pin_set(const char *url) {
 	snprintf(pin_view, sizeof(pin_view), "%s", url);
 	snprintf(last_pin_view, sizeof(last_pin_view), "%s", url);
 	pin_full = 0, pin_off = 0;
-}
-static void card_text(const char *c, char *o, size_t n) {   /* a card as History keeps it: a line of the Agent's */
-	char k[16] = "", t[300] = "", a[40] = "", b[16] = "";
-	sscanf(c, "%15[^\t]\t%299[^\t]\t%39[^\t]\t%15[^\t]", k, t, a, b);
-	snprintf(o, n, "(%s: %s%s%s%s%s)", !strcmp(k, "todo") ? "To-do" : "Event", t, a[0] ? ", " : "", a, b[0] ? " " : "", b);
 }
 static int has_pending_audio(void) {
 	for (int i = 0; i < nlines; i++) if (who[i] == 4) return 1;
@@ -126,8 +121,7 @@ static void said_save(void) {
 		if (who[i] == 6) continue;   /* ephemeral `(no words heard)` placeholder: never persisted to .jsonl */
 		char *s = lines[i];
 		int ag = who[i] == 4 ? 4 : who[i] == 5 ? 5 : who[i] ? 1 : 0, alloc = 0;
-		if (who[i] == 2) { char b[400]; card_text(lines[i], b, sizeof(b)); s = strdup(b), alloc = 1; }
-		else if (who[i] == 3) {
+		if (who[i] == 3) {
 			char b[200];
 			snprintf(b, sizeof(b), "![view](%s)", lines[i]);
 			s = strdup(b), alloc = 1;
@@ -269,7 +263,7 @@ static const char *const ASSIST =
 	"show is on their screen while you talk: say what it shows in a sentence, and never read its numbers out one by "
 	"one. When what they asked for is done and you have nothing to ask them, call end_call in the same reply as your "
 	"last sentence: the call hangs up once that sentence has been said. Keep the call open when you asked them "
-	"something, when something waits for their “approved”, or when they are plainly not finished.";
+	"something, or when they are plainly not finished.";
 /* Remembered Continuous / PTT preference (butler.conf continuous=1|0; defaults to 0 = PTT).
  * cyberslate-call always runs in explicit-send mode (`ptt=1`) so both PTT holds (State B) and hands-free Continuous
  * streaming (State C) buffer cleanly without accidental mid-thought VAD cutoffs until Send is tapped. */
@@ -305,43 +299,10 @@ static double cap_elapsed_s(void) {
 	}
 	return s;
 }
-/* Tool calls from the model (`ID NAME JSON`), answered with call_tool_result (tools live in agenttools.c):
- *   web, views, read_calendar: run in a child (`rossini agent-tool`); rendered views are appended as inline pictures;
- *   add_todo, add_event, change_todo: not applied immediately — a card is shown and waits for verbal approval.
- *     heard() requires the explicit word "approved" (without negation) to apply it, or "cancel" to drop it; anything
- *     else leaves it pending, and a new call replaces it;
- *   answer_note: reports whether the pending action was approved, cancelled, or is still waiting. */
-static AgentNote pend;
-static int pn, pn_line = -1;   /* pn: 0 nothing waits, 1 it waits, 2 done on "approved", 3 cancelled */
-static char pn_heard[200];
-static void note_drop(void) {   /* its card off the screen */
-	if (pn_line >= 0 && pn_line < nlines && who[pn_line] == 2) {
-		free(lines[pn_line]);
-		memmove(lines + pn_line, lines + pn_line + 1, (size_t)(nlines - pn_line - 1) * sizeof(char *));
-		memmove(who + pn_line, who + pn_line + 1, (size_t)(nlines - pn_line - 1) * sizeof(int));
-		nlines--;
-	}
-	pn_line = -1;
-}
-static void heard(const char *v) {
-	if (pn != 1) return;
-	char w[420] = " ";
-	size_t n = 1;
-	snprintf(pn_heard, sizeof(pn_heard), "%s", v);
-	for (const char *c = v; *c && n < sizeof(w) - 2; c++) w[n++] = isalpha((unsigned char)*c) ? (char)tolower((unsigned char)*c) : ' ';
-	w[n++] = ' ', w[n] = 0;
-	int no = strstr(w, " not ") || strstr(w, " don ") || strstr(w, " dont ") || strstr(w, " never ") || strstr(w, " no ");
-	if (!no && (strstr(w, " approved ") || strstr(w, " approve "))) {
-		logm("butler: heard “approved”: %s", pend.what);
-		agent_note_do(&pend);
-		pn = 2, pn_line = -1;
-	} else if (strstr(w, " cancel ")) {
-		logm("butler: heard “cancel”: %s dropped", pend.what);
-		free(pend.inbox), pend.inbox = NULL;
-		note_drop();
-		pn = 3;
-	}
-}
+/* Tool calls from the model (`ID NAME JSON`), answered with call_tool_result (tools live in agenttools.c): web, views
+ * and the book's run in a child (`rossini agent-tool`, `book-tool`); rendered views are appended as inline pictures.
+ * A call has no calendar tools: what changes the user's calendar or list is approved by a tap on a card, never by a
+ * spoken word. */
 typedef struct { char id[64], name[32]; char *view; } ToolJob;
 static void tool_done(int status, const char *out, void *ctx) {
 	ToolJob *j = ctx;
@@ -365,32 +326,8 @@ static void tool_do(const char *l) {
 	if (sscanf(l, "%63s %31s %n", id, name, &k) < 2 || !k) return;
 	const char *js = l + k;
 	logm("butler: tool %s %.200s", name, js);
-	if (!strcmp(name, "answer_note")) {
-		if (pn == 2) snprintf(res, sizeof(res), "%s", pend.done), pn = 0;
-		else if (pn == 3) snprintf(res, sizeof(res), "Cancelled: nothing of theirs was changed."), pn = 0;
-		else if (pn == 1)
-			snprintf(res, sizeof(res), "Not done. The user's last words were heard as “%.150s”: only the word “approved” does it, and "
-				 "“cancel that” drops it. If they asked for a change, call the tool again with it changed; if they moved on, "
-				 "carry on with the conversation.", pn_heard);
-		else snprintf(res, sizeof(res), "Nothing is waiting for the user's word.");
-		call_tool_result(id, res);
-		return;
-	}
 	if (!strcmp(name, "add_todo") || !strcmp(name, "add_event") || !strcmp(name, "change_todo")) {
-		AgentNote n;
-		if (!agent_note(name, js, &n)) {
-			snprintf(res, sizeof(res), "Not done: %s.", n.head);
-			call_tool_result(id, res);
-			return;
-		}
-		if (pn == 1) note_drop();   /* (written again, changed: the new one takes its place) */
-		free(pend.inbox);
-		pend = n, pn = 1, pn_heard[0] = 0;
-		line_add(2, n.card);
-		pn_line = nlines - 1;
-		snprintf(res, sizeof(res), "NOT done yet: %s is on the user's screen. Ask them in one short sentence to say “approved” (only that word "
-			 "does it). After they answer, call answer_note.", n.what);
-		call_tool_result(id, res);
+		call_tool_result(id, "Not done: a to-do or an event can't be written from this call.");
 		return;
 	}
 	int book_tool = call_book() && (!strcmp(name, "ls") || !strcmp(name, "read") || !strcmp(name, "grep") || !strcmp(name, "search"));
@@ -530,14 +467,12 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		live_partial[0] = 0;
 		if (resolved_wav_txt && !strcmp(resolved_wav_txt, v)) {
 			resolved_wav_set(NULL);
-			heard(v);
 		} else {
 			resolved_wav_set(NULL);
 			if (draft_open && nlines && who[nlines - 1] == 0) said_more(nlines - 1, v), said_save();
 			else line_add(0, v), draft_open = 1;
 			bt_follow = 1;
 			logm("butler: %s: %.120s", !strcmp(what, "heard+") ? "held+" : "held", v);
-			heard(v);
 		}
 	} else if (!strcmp(what, "you") || !strcmp(what, "typed")) {
 		drop_placeholder();
@@ -550,7 +485,6 @@ static void on_call(const char *what, const char *v, void *ctx) {
 			line_add(0, v);
 		}
 		logm("butler: you: %.120s", v);
-		heard(v);
 	} else if (!strcmp(what, "agent")) {
 		send_pending = 0, tool_icon[0] = tool_chip[0] = 0;
 		line_add(1, v);   /* (a sentence as it starts to be said: shown then, not at the turn's end) */
@@ -580,7 +514,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 		cap_timer_reset();
 		if (deleting_chat) {
 			deleting_chat = 0;
-			call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
+			call = C_OFF, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
 			live_partial[0] = 0, saved_cnt = saved_secs = 0, tool_icon[0] = tool_chip[0] = 0;
 			call_clips_clear();
 			resolved_wav_set(NULL);
@@ -602,7 +536,7 @@ static void on_call(const char *what, const char *v, void *ctx) {
 				else line_add(0, clean_p);
 			}
 		}
-		call = C_OFF, pn = 0, pn_line = -1, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
+		call = C_OFF, holding = pieces_out = draft_open = send_pending = tool_pending = 0, bt_follow = 1, bt_off = 0;
 		live_partial[0] = 0, saved_cnt = saved_secs = 0;
 		call_clips_clear();
 		resolved_wav_set(NULL);
@@ -620,7 +554,7 @@ static void start_as(const char *first) {
 	char *mlabel = call_mode;
 	int sets = tool_sets(), tl = sets != 0;
 	char *mode = mode_body(call_mode, sizeof(call_mode));
-	char *ab = tl ? agent_tools_prompt_for(1, sets) : NULL;   /* (the abilities, a line each: agenttools.c) */
+	char *ab = tl ? agent_tools_prompt_for(sets) : NULL;   /* (the abilities, a line each: agenttools.c) */
 	char *dirs[VMAX];
 	for (int i = 0; i < nv; i++) dirs[i] = vdir[i];
 	char *about = nv ? llm_voice_context(dirs, nv) : NULL;   /* (a book's chapters; papers' and articles' texts) */
@@ -653,7 +587,7 @@ static void start_as(const char *first) {
 	free(ab), free(about);
 	/* the tools: the Agent's sets chosen and the book's (a book is there: always, they are how it is read) */
 	char *bt = call_book() ? llm_book_tools_claude() : NULL;
-	char *at = agent_tools_json(sets, 1, 1);   /* ("[…]": the sets chosen, a call's) */
+	char *at = agent_tools_json(sets, 1);   /* ("[…]": the sets chosen, a call's) */
 	size_t tn = (at ? strlen(at) : 0) + (bt ? strlen(bt) : 0) + 8;
 	tools = at || (bt && bt[0]) ? malloc(tn) : NULL;
 	if (tools) {
@@ -665,7 +599,6 @@ static void start_as(const char *first) {
 	free(bt);
 	snprintf(marks, sizeof(marks), "%s/chats/.voice-skills", cs_home);
 	write_file(marks, "");   /* (the skills given in this call: none yet) */
-	pn = 0, pn_line = -1;
 	continuous = continuous_cfg();
 	cap_timer_reset();
 	char sdir[640];
@@ -872,7 +805,6 @@ void icon_agent_call(double cx, double cy, double s, int g) {   /* (agent.h) its
 #define TAIL_H 16.0
 #define CARD_H 190.0
 static double said_h(int i, double w) {   /* line I's height as drawn (a bubble's with its tail), and the gap after it */
-	if (who[i] == 2) return CARD_H + 24;
 	if (who[i] == 3) return agent_view_file(lines[i], &(int){0}, &(int){0}) ? 64 : 0;
 	if (who[i] == 4) return 84.0 + TAIL_H + 18;
 	int is_user = who[i] == 0 || who[i] == 5 || who[i] == 6;
@@ -1299,8 +1231,7 @@ static void bt_draw(void) {
 		} else hgt = said_h(i, w);
 		if (who[i] == 3) vis_ord++;
 		if (ly + hgt > top - 4 && ly < bottom) {
-			if (who[i] == 2) tool_card(lines[i], ly, w);
-			else if (who[i] == 3) {   /* compact tappable pill to toggle Show / Hide for any visual */
+			if (who[i] == 3) {   /* compact tappable pill to toggle Show / Hide for any visual */
 				int active = pin_view[0] && !strcmp(pin_view, lines[i]);
 				double ph = 48, pw = 300;
 				char lbl[64];

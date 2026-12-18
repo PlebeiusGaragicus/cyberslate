@@ -695,6 +695,7 @@ finally:
 # 3C3: Journal -> Assistant Turn-1 handoff (ephemeral: no Journal save/brief, no source badge; works with Continuous On)
 print("\n[3.6] Journal -> Assistant Turn-1 handoff (ephemeral + Continuous: On + overlay Back)")
 jmic = os.path.join(tmp, "jmic.sh")
+jmic_log = os.path.join(tmp, "jmic.log")
 with open(jmic, "w") as f:
     f.write(f'''#!/bin/sh
 [ "$1" = record ] || exit 2
@@ -706,7 +707,7 @@ while read l; do
     case "$l" in
         pause) echo paused ;;
         resume) echo resumed ;;
-        stop) break ;;
+        stop|sent) echo "END $l" >> "{jmic_log}"; break ;;
     esac
 done
 python3 -I -c "
@@ -812,6 +813,9 @@ try:
           and not s_br.logged("the agent's brief")
           and b_held.get("source") is None,
           f"jlines={len(b_jlines)} last={b_jlast} audio={b_jaudio} src={b_held.get('source')}")
+    check("Send to Assistant ends the recorder with `sent` (the sent chime, no end beeps), not `stop`",
+          os.path.isfile(jmic_log) and open(jmic_log).read().split("\n")[0] == "END sent",
+          open(jmic_log).read() if os.path.isfile(jmic_log) else "no log")
     # Back from Assistant returns cleanly to Journal's List underneath!
     s_br.tap(44, 37, 1.5)
     check("Back from Assistant returns cleanly to Journal List without crash",
@@ -1199,7 +1203,6 @@ class _StubDock:
 scr.dock = _StubDock()
 scr.cur_seg = 0
 scr.tool_seg = 0
-scr._check_spoken_approval = lambda _s: None
 scr._pending_proposals = lambda: []
 scr._on_call("saved_wav", f"{clips[0]} 3")
 scr._on_call("heard", "later phrase while earlier waits")

@@ -35,6 +35,7 @@ int sco_open_warm(char *addr, const char *addr_arg);    /* RX warmup, silent */
 int sco_open_quiet(char *addr, const char *addr_arg);   /* no RX warmup, silent */
 void sco_close(int fd, const char *addr);       /* the end beeps, the device closed, SCO closed */
 void sco_close_quiet(int fd, const char *addr);
+void sco_close_sent(int fd, const char *addr);  /* the "sent" chime in place of the end beeps: the words go on to another program */
 /* sco_skip_s: after an open with its beep, how much of what the microphone gives next is the beep itself (what to
  * skip). The end is two beeps. */
 extern double sco_skip_s;

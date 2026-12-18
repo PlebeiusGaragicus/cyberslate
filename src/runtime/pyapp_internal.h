@@ -183,7 +183,7 @@ void pa_media_tick(void);
 int pa_mic_is(const PyApp *a);
 int pa_ply_holds(const PyApp *a);
 void pa_media_leave(PyApp *a);
-void pa_snd_record_stop(PyApp *a);
+void pa_snd_record_stop(PyApp *a, int sent);
 void pa_snd_record_abort(PyApp *a);
 void pa_snd_record_pause(PyApp *a);
 void pa_snd_record_resume(PyApp *a);

@@ -232,27 +232,25 @@ void sco_cue(int fd, const double *freq, int ntones)
 }
 
 double sco_skip_s;
-/* Active-recording start chime: rising two-note C5->G5 matching cyberslate_call.c cue(1) and cyberslate_mic.c. */
-static void start_chime(int fd)
+/* A short chime written into the headset in one go: N notes of HZ, MS long each, GAP_MS of silence after each. */
+static void chime(int fd, const double *hz, const int *ms, int n, int gap_ms)
 {
-	static const double HZ[2] = {523.25, 783.99};
-	static const int MS[2] = {70, 90};
 	ScoTx tx;
 	int rate = sco_tx_rate(), per = sco_tx_samples();
-	size_t fade = (size_t)(rate * 0.008), gap = (size_t)(rate * 20 / 1000);
-	int16_t buf[3600];
+	size_t fade = (size_t)(rate * 0.008), gap = (size_t)(rate * gap_ms / 1000);
+	int16_t buf[4800];
 	size_t len = 0;
 
-	for (int k = 0; k < 2; k++) {
-		size_t n = (size_t)(rate * MS[k] / 1000);
-		size_t fl = fade * 2 > n ? n / 2 : fade;
+	for (int k = 0; k < n; k++) {
+		size_t m = (size_t)(rate * ms[k] / 1000);
+		size_t fl = fade * 2 > m ? m / 2 : fade;
 
-		for (size_t i = 0; i < n && len < sizeof buf / sizeof buf[0]; i++) {
+		for (size_t i = 0; i < m && len < sizeof buf / sizeof buf[0]; i++) {
 			double env = i < fl ? 0.5 - 0.5 * cos(M_PI * (double)i / (double)fl)
-				   : i >= n - fl ? 0.5 - 0.5 * cos(M_PI * (double)(n - 1 - i) / (double)fl)
+				   : i >= m - fl ? 0.5 - 0.5 * cos(M_PI * (double)(m - 1 - i) / (double)fl)
 				   : 1.0;
 
-			buf[len++] = (int16_t)(7000.0 * env * sin(2.0 * M_PI * HZ[k] * (double)i / (double)rate));
+			buf[len++] = (int16_t)(7000.0 * env * sin(2.0 * M_PI * hz[k] * (double)i / (double)rate));
 		}
 		for (size_t i = 0; i < gap && len < sizeof buf / sizeof buf[0]; i++)
 			buf[len++] = 0;
@@ -269,6 +267,22 @@ static void start_chime(int fd)
 	}
 	if (tx.wide)
 		msbc_enc_free(&tx.msbc);
+}
+/* Active-recording start chime: rising two-note C5->G5 matching cyberslate_call.c cue(1) and cyberslate_mic.c. */
+static void start_chime(int fd)
+{
+	static const double HZ[2] = {523.25, 783.99};
+	static const int MS[2] = {70, 90};
+
+	chime(fd, HZ, MS, 2, 20);
+}
+/* "Sent": E5 -> G5 -> C6, cyberslate_call.c's cue_send. What was said goes on to another program, which listens next. */
+static void sent_chime(int fd)
+{
+	static const double HZ[3] = {659.25, 783.99, 1046.50};
+	static const int MS[3] = {55, 55, 95};
+
+	chime(fd, HZ, MS, 3, 15);
 }
 /* One program at a time has the call audio: the recorder says `done` as soon as the memo is whole and
  * goes on to play the end beeps and close the link, and a call begun in that moment (the card's Start a
@@ -583,8 +597,10 @@ static void close_(int fd, const char *addr, int beep)
 	char line[64];
 	static const double end_tones[] = {660, 0, 440};
 
-	if (beep)
+	if (beep == 1)
 		sco_cue(fd, end_tones, 3);
+	else if (beep == 2)
+		sent_chime(fd);
 	/* what is still in the driver plays out before the device closes: 18 packets at most (rossini_sco.c's
 	 * SCO_TX_PACKER_BUF_NUM: 135 ms of mSBC), since a write waits for room, so the cue has almost finished by the
 	 * time sco_cue returns */
@@ -613,6 +629,7 @@ static void close_(int fd, const char *addr, int beep)
 }
 void sco_close(int fd, const char *addr) { close_(fd, addr, 1); }
 void sco_close_quiet(int fd, const char *addr) { close_(fd, addr, 0); }
+void sco_close_sent(int fd, const char *addr) { close_(fd, addr, 2); }
 
 /* ---- a packet: decoded, or, when the chip marks it bad (~5 % of packets), the last good one again, half as loud each
  * time in a row (decoding the bad bits produces a click). The decoder skips bad bits and carries on from the last good

@@ -2146,7 +2146,7 @@ class JournalApp(kit.App):
         if self.rec_voice and self.rec_voice["state"] in ("opening", "rec", "paused"):
             self.rec_voice["after_save"] = after
             self.rec_voice["state"], self.rec_voice["msg"] = "saving", ""
-            self.record_stop(discard=(after == "discard"))
+            self.record_stop(discard=(after == "discard"), sent=(after == "assistant"))
             if isinstance(self.top(), NotebookScreen) and self.visible:
                 self.redraw(RD_FAST if after == "discard" else RD_FLASH)
 

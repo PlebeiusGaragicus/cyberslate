@@ -488,7 +488,7 @@ while read l; do
     case "$l" in
         pause) echo paused ;;
         abort) echo "done 0.0"; exit 0 ;;
-        stop) echo "done 1.0"; exit 0 ;;
+        stop|sent) echo "done 1.0"; exit 0 ;;
     esac
 done
 ''')

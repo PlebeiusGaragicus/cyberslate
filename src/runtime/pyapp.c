@@ -1412,9 +1412,9 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "status_open")) status_open();
 	else if (json_eq(l, t, c, "record")) pa_snd_record(a, l, t);
 	else if (json_eq(l, t, c, "record_stop")) {
-		int ds = json_get(l, t, 0, "discard");
+		int ds = json_get(l, t, 0, "discard"), sn = json_get(l, t, 0, "sent");
 		if (ds >= 0 && json_int(l, t, ds)) pa_snd_record_abort(a);
-		else pa_snd_record_stop(a);
+		else pa_snd_record_stop(a, sn >= 0 && json_int(l, t, sn));
 	}
 	else if (json_eq(l, t, c, "record_pause")) pa_snd_record_pause(a);
 	else if (json_eq(l, t, c, "record_resume")) pa_snd_record_resume(a);

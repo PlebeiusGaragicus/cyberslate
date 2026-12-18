@@ -1017,7 +1017,7 @@ static char *system_prompt_body(void) {
 		bputs(&s, " ");
 		bputs(&s, LANGUAGE);
 		if (agent_tools) {   /* (a chat with no book: the Agent's abilities, a line each: agenttools.c) */
-			char *ab = agent_tools_prompt_for(0, agent_sets);
+			char *ab = agent_tools_prompt_for(agent_sets);
 			bputs(&s, "\n\n"), bputs(&s, ab);
 			free(ab);
 		}
@@ -1088,7 +1088,7 @@ static char *build_body(char **msg, int n, int tools) {
 	if (tools) {
 		bputs(&b, ",\"tools\":");
 		if (tools == 2) {
-			char *at = agent_tools_json(agent_sets, 0, 0);
+			char *at = agent_tools_json(agent_sets, 0);
 			bputs(&b, at ? at : "[]");
 			free(at);
 		} else bputs(&b, book_tools_json());
@@ -1338,7 +1338,7 @@ int agent_turn_main(int argc, char **argv) {
 		char *body;
 		if (conf.claude) {
 			char *sys = system_prompt();
-			char *at = tools == 2 ? agent_tools_json(agent_sets, 1, 0) : NULL;
+			char *at = tools == 2 ? agent_tools_json(agent_sets, 1) : NULL;
 			body = claude_body(sys, msg, tools ? base_n : n, NULL, at, extra.s);   /* (Claude: the Agent's tools or none: a book goes whole) */
 			free(at);
 			free(sys);

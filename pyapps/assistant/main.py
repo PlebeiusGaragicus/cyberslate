@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import time
 from typing import Any
 
@@ -141,10 +140,6 @@ def _fmt_time(ts: float) -> str:
     return f"{h}:{lt.tm_min:02d} {ap}"
 
 
-def _clean_words(s: str) -> str:
-    return " " + re.sub(r"[^a-z]+", " ", (s or "").lower()).strip() + " "
-
-
 def _continuous_get(data_dir: str) -> bool:
     p = os.path.join(data_dir, "voice-dock.conf")
     try:
@@ -213,7 +208,6 @@ class SessionScreen(Screen):
         self.cur_seg = 0
         self.tool_seg = 0
         self._prop_seq = 0
-        self.prop_heard = ""
         self._recent_prop_results: list[str] = []
         self.detail_modal: dict[str, Any] | None = None
 
@@ -473,7 +467,7 @@ class SessionScreen(Screen):
                         "inbox": {"kind": "todo_edit", "uid": "demo-1", "title": "Order floor bike pump"},
                     },
                 },
-                {"role": "assistant", "text": "Both cards are inline above — approve either one with a tap or say approved.", "seg": 2, "after_tool": True},
+                {"role": "assistant", "text": "Both cards are inline above — approve either one with a tap.", "seg": 2, "after_tool": True},
                 {
                     "role": "saved",
                     "text": "Ticket #42 · Keep audio warm on new chat",
@@ -631,7 +625,6 @@ class SessionScreen(Screen):
         self.desk_off = 0.0
         self.cur_seg = 0
         self.tool_seg = 0
-        self.prop_heard = ""
         self._recent_prop_results = []
         self.detail_modal = None
         self.live_partial = ""
@@ -740,7 +733,6 @@ class SessionScreen(Screen):
             "prop": dict(prop),
             "state": "pending",
         })
-        self.prop_heard = ""
         self.follow = True
         self._save_held()
         self.a.redraw(RD_FAST)
@@ -754,8 +746,8 @@ class SessionScreen(Screen):
         if pends:
             names = ", ".join(f"\"{(p.get('prop') or {}).get('title', '')}\"" for p in pends)
             parts.append(
-                f"Still waiting for approval on: {names} (last heard: '{self.prop_heard[:120]}'). "
-                f"Only tapping Approve or saying 'approved' confirms; 'cancel' dismisses."
+                f"Still waiting for the user's tap on: {names}. Only a tap on Approve does it, a tap on Dismiss "
+                f"drops it; nothing they say counts as either."
             )
         return " ".join(parts) if parts else "No proposal is pending."
 
@@ -789,16 +781,6 @@ class SessionScreen(Screen):
             self._recent_prop_results.append(f"Dismissed \"{prop.get('title', '')}\".")
         self._save_held()
         self.a.redraw(RD_FAST)
-
-    def _check_spoken_approval(self, text: str) -> None:
-        if not self._pending_proposals():
-            return
-        self.prop_heard = text
-        w = _clean_words(text)
-        if " approved " in w:
-            self._approve_proposal()
-        elif " cancel " in w or " dismiss " in w:
-            self._dismiss_proposal()
 
     # ---- Tappable confirmation card modal ----
     def _build_detail_modal(self, turn_idx: int) -> dict[str, Any] | None:
@@ -1255,7 +1237,6 @@ class SessionScreen(Screen):
             self.live_partial = ""
             if self._resolved_wav_text and s.strip() == self._resolved_wav_text.strip():
                 self._resolved_wav_text = ""
-                self._check_spoken_approval(s)
             else:
                 self._resolved_wav_text = ""
                 if not self.started_at:
@@ -1267,7 +1248,6 @@ class SessionScreen(Screen):
                     self.turns.append({"role": "user", "text": s, "draft": True})
                     self.draft_open = True
                 self.follow = True
-                self._check_spoken_approval(s)
                 self._save_held()
         elif what in ("you", "typed"):
             s = str(v)
@@ -1282,7 +1262,6 @@ class SessionScreen(Screen):
                 self._seed_echo = ""
                 self.turns.append({"role": "user", "text": s})
             self.follow = True
-            self._check_spoken_approval(s)
             self._save_held()
         elif what == "hist":
             try:

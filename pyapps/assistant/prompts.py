@@ -64,8 +64,9 @@ def system_prompt(cabinet: Cabinet, rad: RadicaleStore, schedule_hint: str = "",
         f"## Calendars & To-dos (Strict Permissions)\n"
         f"- **User's personal Calendar & To-do:** You may read freely (`read_calendar`). To add or change anything on "
         f"their personal Calendar or To-do list, ALWAYS propose it (`propose_todo`, `propose_event`, `propose_todo_change`). "
-        f"It appears as a card on screen; the user approves either by tapping Approve OR by saying the word 'approved'. "
-        f"After they respond verbally, call `answer_proposal`.\n"
+        f"It appears as a card on screen, and only the user's tap on Approve does it: nothing they say approves or "
+        f"dismisses a card. Tell them in a short sentence that the card waits for their tap, and never say it was added "
+        f"or changed. In a call, `answer_proposal` says whether they have tapped.\n"
         f"- **Assistant's own Calendar & To-do** (`read_assistant_calendar`, `log_activity`, `add_assistant_event`, "
         f"`add_assistant_todo`, `complete_assistant_todo`): This is YOUR separate working memory on their Radicale server "
         f"(never touches their personal calendars). Use it freely without asking permission to log user activity, track "
@@ -221,7 +222,7 @@ def tool_specs(voice: bool = True) -> list[dict[str, Any]]:
         },
         {
             "name": "propose_todo",
-            "description": "Propose adding an item to the user's personal To-do list (requires user tap or spoken 'approved').",
+            "description": "Propose adding an item to the user's personal To-do list (done only when the user taps Approve on its card).",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -354,7 +355,7 @@ def tool_specs(voice: bool = True) -> list[dict[str, Any]]:
     if voice:
         specs.append({
             "name": "answer_proposal",
-            "description": "Check whether the user approved (by tap or saying 'approved') or dismissed the pending Calendar/To-do proposal.",
+            "description": "Check whether the user has tapped Approve or Dismiss on the pending Calendar/To-do proposal card.",
             "input_schema": {"type": "object", "properties": {}},
         })
     return specs
@@ -515,7 +516,7 @@ class ToolDispatcher:
             self.on_proposal(prop)
             return (
                 f"Proposal card shown inline on screen for {prop['what']}. "
-                f"Ask the user briefly to tap Approve or say 'approved' (or Dismiss/cancel)."
+                f"NOT done yet: say in one short sentence that it waits for their tap on Approve (or Dismiss)."
             )
 
         if name == "answer_proposal":

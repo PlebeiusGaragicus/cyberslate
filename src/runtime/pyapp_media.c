@@ -13,6 +13,7 @@
  *        the app's data folder.
  *   {"c":"record_stop"}   stops recording ("done" follows immediately with P complete; the recorder finishes its end
  *        beeps and releases the headset mic shortly after, serialized with calls via sco_session.c's lock).
+ *        "sent":1: the words go on to another program that listens next (a hand-over): the "sent" chime, no end beeps.
  *   {"c":"play","path":P[,"keep":1]}, {"c":"play_stop"}   cyberslate-play plays P (WAV, MP3, …) over Bluetooth
  *        headphones; playback stops when leaving an app (`pa_media_leave`; "keep" is ignored).
  *   {"c":"transcribe","id":N,"path":P[,"times":1]}   sends P to ABVStudio's transcription endpoint (API key passed on
@@ -892,8 +893,8 @@ void pa_vp_chosen(void) {
 	if (vp_app) snd_say(vp_app, "voice", "chose", voice_label(readaloud_voice()), 1);
 }
 void pa_voice_pick(PyApp *a) { vp_app = a, readaloud_pick(pa_vp_chosen); }
-void pa_snd_record_stop(PyApp *a) {
-	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "stop");
+void pa_snd_record_stop(PyApp *a, int sent) {
+	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, sent ? "sent" : "stop");
 	if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
 }
 void pa_snd_record_abort(PyApp *a) {
@@ -1065,7 +1066,7 @@ void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not ke
 int pyapp_sound_busy(void) { return (mic_app ? 1 : 0) | (ply_app && !ply_paused ? 2 : 0); }   /* (cyberslate.h; paused: nothing heard, the Kindle may sleep) */
 const char *pyapp_mic_owner(void) { return mic_app ? mic_app->id : early.on ? early.app : NULL; }
 void pyapp_record_stop_active(void) {
-	if (mic_app) pa_snd_record_stop(mic_app);
+	if (mic_app) pa_snd_record_stop(mic_app, 0);
 	else if (early.on) pa_early_clear("stopped", 1);
 }
 int pyapp_play_hears_buttons(void) { return ply_app && helper_running(&snd_ply); }   /* (pyapp.h: cyberslate-play hears the headphones' buttons) */
