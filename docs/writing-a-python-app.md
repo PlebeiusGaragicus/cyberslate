@@ -406,6 +406,11 @@ class Bitcoin(kit.App):
 
 ## A conversation with a model
 
+A whole spoken-or-typed session with a model (the transcript, a headset's talk, typing without one, pinned views,
+one session held and the rest archived) is `sessionkit.SessionScreen` with `sessionkit.SessionApp`: a subclass says
+who the model is (`build_system`) and what it can do (`make_dispatcher`); `pyapps/flatline/main.py` is the whole of
+one in 70 lines, `pyapps/assistant/` the one with tools of its own.
+
 `app.llm()` is one question, one answer. A chat (streamed, with tools, kept in a file) is `agentkit.py` on
 `app.llm_turn()`. See the minimal test app inside `tests/llmturn-test.py`.
 

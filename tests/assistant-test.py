@@ -1280,7 +1280,7 @@ scr._send_text = orig_send_text
 asked = []
 ua.llm_turn = lambda req, cb: (asked.append((req, cb)), len(asked))[1]
 ua.cancel = lambda _job: None
-scr._build_system = lambda voice=False: "You are the test's Assistant."
+scr.build_system = lambda voice=False: "You are the test's Assistant."
 scr.turns, scr.conv, scr.active_turn, scr.live_reply = [], None, None, ""
 scr._recent_prop_results = ["Dismissed \"Buy limes\"."]
 # (what a call left: a spoken turn with a tool round; the typed turn must go on from it)

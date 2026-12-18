@@ -19,12 +19,12 @@ for p in /mnt/base-us/python3/bin/python3.14 /mnt/us/python3/bin/python3.14 pyth
 done
 [ -n "$PY" ] || { echo "assistant: python3 not found; skipped"; exit 0; }
 
-"$PY" - "$DATA" "$HIST" "$CODE_DIR/pyapps/assistant" <<'PYEOF'
+"$PY" - "$DATA" "$HIST" "$CODE_DIR/py" <<'PYEOF'
 import json, os, sys, time
 
 data_dir, hist_path, code_dir = sys.argv[1], sys.argv[2], sys.argv[3]
 sys.path.insert(0, code_dir)
-import sessions
+import sessionlog as sessions
 
 turns = []
 with open(hist_path, "r", encoding="utf-8", errors="replace") as f:
