@@ -41,6 +41,7 @@
 #include "mic_wave.h"
 #include "sco_dict.h"
 #include "sco_session.h"
+#include "sco_cue.h"
 #include "stt_ws.h"
 #include "third_party/sonic.h"
 #include "toolkit/json.h"
@@ -347,34 +348,17 @@ static void tx_push(const int16_t *s, size_t n, unsigned for_turn, int preview, 
 /* the mute switch's sound (push to talk): two short notes, rising at `talk` (unmuted), falling when the phrase ends
  * (muted); and a three-note rising chime at `send` (dispatched). In the call's audio after anything still queued. Under mu */
 static double cue_until;   /* (mu) the cue's own sound back through the microphone until then: it is no sure voice */
-static void cue(int up)
+static void cue_put(int which)   /* (under mu) a cue of sco_cue.h, in the call's audio after what is queued */
 {
-	static const double HZ[2] = {523.25, 783.99}, MS[2] = {70, 90};
 	int rate = sco_tx_rate();
+
 	pip_only_tx = 0;
-	for (int k = 0; k < 2; k++) {
-		sco_tone_push(cue_txq, CTXQ, ctx_head, &ctx_len, rate, HZ[up ? k : 1 - k], (int)MS[k], 7000.0);
-		sco_tone_push(cue_txq, CTXQ, ctx_head, &ctx_len, rate, 0.0, 20, 0.0);
-	}
-	sco_tone_pad(cue_txq, CTXQ, ctx_head, &ctx_len, (size_t)sco_tx_samples());
+	sco_cue_push(cue_txq, CTXQ, ctx_head, &ctx_len, rate, (size_t)sco_tx_samples(), which);
 	cue_until = sco_now() + (double)ctx_len / (double)rate + 0.45;
 	pthread_cond_broadcast(&cv);
 }
-static void cue_send(void)
-{
-	static const double HZ[3] = {659.25, 783.99, 1046.50};   /* E5 -> G5 -> C6: crisp "sent" chime */
-	static const int MS[3] = {55, 55, 95};
-	int rate = sco_tx_rate();
-	pip_only_tx = 0;
-	for (int k = 0; k < 3; k++) {
-		sco_tone_push(cue_txq, CTXQ, ctx_head, &ctx_len, rate, HZ[k], MS[k], 7000.0);
-		if (k < 2)
-			sco_tone_push(cue_txq, CTXQ, ctx_head, &ctx_len, rate, 0.0, 15, 0.0);
-	}
-	sco_tone_pad(cue_txq, CTXQ, ctx_head, &ctx_len, (size_t)sco_tx_samples());
-	cue_until = sco_now() + (double)ctx_len / (double)rate + 0.45;
-	pthread_cond_broadcast(&cv);
-}
+static void cue(int up) { cue_put(up ? CUE_START : CUE_PAUSE); }
+static void cue_send(void) { cue_put(CUE_SENT); }
 static void cue_vol_pip(int vol127)   /* (under mu) gentle volume-feedback pop over SCO when the call is silent */
 {
 	if (state != LISTENING || (tx_len && !pip_only_tx) || sq_len || tts_busy || dictating || !answer_done)
@@ -793,7 +777,7 @@ static void dict_end(int keep, const char *err_msg)
 	dictating = 0;
 	voiced = 0, quiet = 0, vad_win = 0;
 	if (keep && ok) {
-		sco_dict_cue_end(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples());
+		sco_cue_push(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples(), CUE_END);
 		cue_until = sco_now() + 0.9;
 	} else if (!keep) {
 		dtx_len = 0;
@@ -2892,7 +2876,7 @@ int main(int argc, char **argv)
 								}
 								dictating = 1;
 								dtx_len = 0;
-								sco_dict_cue_start(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples());
+								sco_cue_push(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples(), CUE_START);
 								pthread_cond_broadcast(&cv);
 								pthread_mutex_unlock(&mu);
 								say("dict rec");

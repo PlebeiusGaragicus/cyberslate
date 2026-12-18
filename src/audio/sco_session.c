@@ -1,6 +1,7 @@
 /* sco_session.c: see sco_session.h */
 #define _GNU_SOURCE
 #include "sco_session.h"
+#include "sco_cue.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -203,62 +204,19 @@ void sco_wav_scale_tx(const int16_t *src, int step, int16_t *dst, size_t per)
 		dst[i] = (int16_t)(src[i * (size_t)step] * 0.45);
 }
 
-/* a cue in the headset: tones (0: a 0.1 s gap), written as 60-byte packets in the link's codec */
-void sco_cue(int fd, const double *freq, int ntones)
-{
-	ScoTx tx;
-	int rate = sco_tx_rate(), per = sco_tx_samples();
-
-	sco_tx_init(&tx);
-	for (int t = 0; t < ntones; t++) {
-		int n = (freq[t] > 0 ? 3 : 1) * rate / 10;	/* 0.3 s, 0.1 s */
-
-		for (int i = 0; i + per <= n; i += per) {
-			int16_t pcm[MSBC_SAMPLES];
-			uint8_t air[60];
-
-			for (int k = 0; k < per; k++) {
-				double env = fmin(1.0, fmin(i + k, n - i - k) / (rate / 100.0));
-
-				pcm[k] = freq[t] > 0 ? (int16_t)(3000 * env * sin(2 * M_PI * freq[t] * (i + k) / rate)) : 0;
-			}
-			sco_tx_packet(&tx, pcm, air);
-			if (write(fd, air, 60) != 60)
-				return;
-		}
-	}
-	if (tx.wide)
-		msbc_enc_free(&tx.msbc);
-}
-
 double sco_skip_s;
-/* A short chime written into the headset in one go: N notes of HZ, MS long each, GAP_MS of silence after each. */
-static void chime(int fd, const double *hz, const int *ms, int n, int gap_ms)
+/* A cue (sco_cue.h) written into the headset in one go, as 60-byte packets in the link's codec. */
+static void cue_play(int fd, int cue)
 {
 	ScoTx tx;
 	int rate = sco_tx_rate(), per = sco_tx_samples();
-	size_t fade = (size_t)(rate * 0.008), gap = (size_t)(rate * gap_ms / 1000);
-	int16_t buf[4800];
-	size_t len = 0;
+	int16_t buf[SCO_CUE_MAX + MSBC_SAMPLES];
+	size_t len = sco_cue_pcm(cue, rate, buf, SCO_CUE_MAX);
 
-	for (int k = 0; k < n; k++) {
-		size_t m = (size_t)(rate * ms[k] / 1000);
-		size_t fl = fade * 2 > m ? m / 2 : fade;
-
-		for (size_t i = 0; i < m && len < sizeof buf / sizeof buf[0]; i++) {
-			double env = i < fl ? 0.5 - 0.5 * cos(M_PI * (double)i / (double)fl)
-				   : i >= m - fl ? 0.5 - 0.5 * cos(M_PI * (double)(m - 1 - i) / (double)fl)
-				   : 1.0;
-
-			buf[len++] = (int16_t)(7000.0 * env * sin(2.0 * M_PI * hz[k] * (double)i / (double)rate));
-		}
-		for (size_t i = 0; i < gap && len < sizeof buf / sizeof buf[0]; i++)
-			buf[len++] = 0;
-	}
-	while (len % (size_t)per && len < sizeof buf / sizeof buf[0])
+	while (per > 0 && len % (size_t)per)
 		buf[len++] = 0;
 	sco_tx_init(&tx);
-	for (size_t i = 0; i + (size_t)per <= len; i += (size_t)per) {
+	for (size_t i = 0; per > 0 && i + (size_t)per <= len; i += (size_t)per) {
 		uint8_t air[60];
 
 		sco_tx_packet(&tx, buf + i, air);
@@ -267,22 +225,6 @@ static void chime(int fd, const double *hz, const int *ms, int n, int gap_ms)
 	}
 	if (tx.wide)
 		msbc_enc_free(&tx.msbc);
-}
-/* Active-recording start chime: rising two-note C5->G5 matching cyberslate_call.c cue(1) and cyberslate_mic.c. */
-static void start_chime(int fd)
-{
-	static const double HZ[2] = {523.25, 783.99};
-	static const int MS[2] = {70, 90};
-
-	chime(fd, HZ, MS, 2, 20);
-}
-/* "Sent": E5 -> G5 -> C6, cyberslate_call.c's cue_send. What was said goes on to another program, which listens next. */
-static void sent_chime(int fd)
-{
-	static const double HZ[3] = {659.25, 783.99, 1046.50};
-	static const int MS[3] = {55, 55, 95};
-
-	chime(fd, HZ, MS, 3, 15);
 }
 /* One program at a time has the call audio: the recorder says `done` as soon as the memo is whole and
  * goes on to play the end beeps and close the link, and a call begun in that moment (the card's Start a
@@ -481,7 +423,7 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 			return -1;
 		}
 		if (beep == 1) {
-			start_chime(fd);
+			cue_play(fd, CUE_START);
 			sco_skip_s = 0.48;
 		}
 	}
@@ -575,7 +517,7 @@ static int open_(char *addr, const char *addr_arg, int beep)
 			dprintf(2, "start: the microphone %s, the beep %.2f s after the device opened\n",
 				good >= 16 ? "sending" : "never valid", sco_now() - t0);
 		if (beep == 1) {
-			start_chime(fd);
+			cue_play(fd, CUE_START);
 			/* the chime leaks back through the microphone: written in one go (the driver buffers 18 packets, 135 ms,
 			 * before a write waits), it rings out ~0.48 s for the 0.20 s two-note chime */
 			sco_skip_s = 0.48;
@@ -595,15 +537,14 @@ int sco_open_quiet(char *addr, const char *addr_arg) { return open_locked(addr, 
 static void close_(int fd, const char *addr, int beep)
 {
 	char line[64];
-	static const double end_tones[] = {660, 0, 440};
 
 	if (beep == 1)
-		sco_cue(fd, end_tones, 3);
+		cue_play(fd, CUE_END);
 	else if (beep == 2)
-		sent_chime(fd);
+		cue_play(fd, CUE_SENT);
 	/* what is still in the driver plays out before the device closes: 18 packets at most (rossini_sco.c's
 	 * SCO_TX_PACKER_BUF_NUM: 135 ms of mSBC), since a write waits for room, so the cue has almost finished by the
-	 * time sco_cue returns */
+	 * time cue_play returns */
 	usleep(250000);
 	close(fd);
 	if (sco_using_btd) {

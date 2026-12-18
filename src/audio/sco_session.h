@@ -21,7 +21,6 @@ int sco_hfp(const char *line);                 /* a command to cyberslate-hfp (n
 long sco_log_size(void);
 int sco_log_has(const char *what, long from);  /* cyberslate-hfp's log has WHAT after byte FROM */
 int sco_last_addr(char *out);                  /* the headset connected for calls (18 bytes): 0, or -1 none */
-void sco_cue(int fd, const double *freq, int ntones);   /* tones (0: a 0.1 s gap) into the headset */
 /* A2DP suspended, SCO opened, the device opened, once the headset's microphone sends:
  *   sco_open:       waits for valid RX packets, then plays the rising C5->G5 chime (active recording starts now)
  *   sco_open_warm:  waits for valid RX packets, silent (session starts paused: no chime until capture starts)

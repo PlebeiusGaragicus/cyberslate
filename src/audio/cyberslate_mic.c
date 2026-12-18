@@ -54,6 +54,7 @@
 
 #include "cvsd.h"
 #include "sco_session.h"
+#include "sco_cue.h"
 #include "memo_clean.h"
 #include "mic_wave.h"
 #include "record_words.h"
@@ -1082,52 +1083,12 @@ static int off_sync(OffRec *o, MicStream *ms, Live *L, int end)
  * within 6 s (its sco_watch) */
 static void on_term(int sig) { (void)sig; term = 1; stream_abort = 1; sco_abort = 1; }
 
-/* ---- PTT cue chime over SCO TX: two short notes (rising C5->G5 on resume/PTT down, falling G5->C5 on pause/lift),
- * matching cyberslate-call's push-to-talk audio cue so muscle memory is identical across Journal and Assistant. ---- */
+/* ---- the cues over SCO TX (sco_cue.h, the same as a call's): rising at resume or push-to-talk down, falling at
+ * pause or lift; three notes off the record and back; the same note twice for "I hear you" with no clip to say it. ---- */
 #define MIC_CUE_CAP 8192
-static void mic_tone_push(int16_t *q, size_t head, size_t *len, int rate, double hz, int ms, double amp)
+static void mic_cue(int16_t *q, size_t head, size_t *len, int cue)
 {
-	int n = rate * ms / 1000, fade = rate * 5 / 1000;
-	if (fade < 1)
-		fade = 1;
-	for (int i = 0; i < n && *len < MIC_CUE_CAP; i++) {
-		double s = 0.0;
-		if (hz > 0.0) {
-			double e = i < fade ? (double)i / fade : (n - 1 - i) < fade ? (double)(n - 1 - i) / fade : 1.0;
-			s = amp * e * sin(2.0 * M_PI * hz * i / rate);
-		}
-		q[(head + (*len)++) % MIC_CUE_CAP] = (int16_t)lrint(s);
-	}
-}
-
-static void mic_cue_enqueue(int16_t *q, size_t head, size_t *len, int up)
-{
-	static const double HZ[2] = {523.25, 783.99};
-	static const int MS[2] = {70, 90};
-	int rate = sco_tx_rate();
-	size_t per = (size_t)sco_tx_samples();
-	for (int k = 0; k < 2; k++) {
-		mic_tone_push(q, head, len, rate, HZ[up ? k : 1 - k], MS[k], 7000.0);
-		mic_tone_push(q, head, len, rate, 0.0, 20, 0.0);
-	}
-	while (*len % per && *len < MIC_CUE_CAP)
-		q[(head + (*len)++) % MIC_CUE_CAP] = 0;
-}
-
-/* Off the record's cues, three notes where push-to-talk's are two: G5 E5 C5 going off, C5 E5 G5 coming back; and
- * the same note twice for "I hear you" when there is no clip to say it. */
-enum { CUE_OFF, CUE_ON, CUE_HERE };
-static void mic_cue_record(int16_t *q, size_t head, size_t *len, int cue)
-{
-	static const double HZ[3][3] = {{783.99, 659.25, 523.25}, {523.25, 659.25, 783.99}, {659.25, 659.25, 0}};
-	int rate = sco_tx_rate();
-	size_t per = (size_t)sco_tx_samples();
-	for (int k = 0; k < 3 && HZ[cue][k] > 0; k++) {
-		mic_tone_push(q, head, len, rate, HZ[cue][k], 80, 7000.0);
-		mic_tone_push(q, head, len, rate, 0.0, 25, 0.0);
-	}
-	while (*len % per && *len < MIC_CUE_CAP)
-		q[(head + (*len)++) % MIC_CUE_CAP] = 0;
+	sco_cue_push(q, MIC_CUE_CAP, head, len, sco_tx_rate(), (size_t)sco_tx_samples(), cue);
 }
 
 /* A few words to say in the headset: a 16 kHz mono 16-bit WAV of ours (a 44-byte header), at most CLIP_MAX_S of it. */
@@ -1244,14 +1205,14 @@ static int record(const char *out, double max_s, const char *copy)
 			if (did & (OFF_WENT | OFF_BACK)) {
 				cue_head = cue_len = 0, cue_tail = 0, cue_is_pip = 0;
 				sco_tx_init(&tx);
-				mic_cue_record(cue_q, cue_head, &cue_len, off.off ? CUE_OFF : CUE_ON);
+				mic_cue(cue_q, cue_head, &cue_len, off.off ? CUE_OFF_RECORD : CUE_ON_RECORD);
 			}
 			if ((did & OFF_ASKED) && !paused && !saying && !cue_len) {	/* ("can you hear me": yes, and what it does) */
 				sco_tx_init(&tx);
 				if (c->n)
 					saying = c, say_pos = 0;
 				else
-					cue_head = 0, cue_tail = 0, cue_is_pip = 0, mic_cue_record(cue_q, cue_head, &cue_len, CUE_HERE);
+					cue_head = 0, cue_tail = 0, cue_is_pip = 0, mic_cue(cue_q, cue_head, &cue_len, CUE_HERE);
 			}
 		}
 		if (p[1].revents) {	/* stdin commands: `pause`, `resume`, `play MS`, `play_stop`, `stop`, `sent`, `abort`, or EOF */
@@ -1294,7 +1255,7 @@ static int record(const char *out, double max_s, const char *copy)
 							cue_tail = 0;
 							cue_is_pip = 0;
 							sco_tx_init(&tx);
-							mic_cue_enqueue(cue_q, cue_head, &cue_len, 0);
+							mic_cue(cue_q, cue_head, &cue_len, CUE_PAUSE);
 							say_line("paused");
 						}
 					} else if (!strcmp(inbuf, "resume")) {
@@ -1312,7 +1273,7 @@ static int record(const char *out, double max_s, const char *copy)
 							cue_tail = 0;
 							cue_is_pip = 0;
 							sco_tx_init(&tx);
-							mic_cue_enqueue(cue_q, cue_head, &cue_len, 1);
+							mic_cue(cue_q, cue_head, &cue_len, CUE_START);
 							say_line("resumed");
 						}
 					} else if (!strncmp(inbuf, "play ", 5)) {
@@ -1341,7 +1302,7 @@ static int record(const char *out, double max_s, const char *copy)
 						if (off_sync(&off, &ms, &L, 1) & OFF_BACK) {
 							cue_head = cue_len = 0, cue_tail = 0, cue_is_pip = 0;
 							sco_tx_init(&tx);
-							mic_cue_record(cue_q, cue_head, &cue_len, CUE_ON);
+							mic_cue(cue_q, cue_head, &cue_len, CUE_ON_RECORD);
 						}
 					} else if (!strncmp(inbuf, "pip ", 4)) {
 						if (paused && !play_active && !saying && (!cue_len || cue_is_pip)) {

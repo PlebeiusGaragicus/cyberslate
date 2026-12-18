@@ -264,7 +264,7 @@ if [ ! -f "$L/sbc/libsbc.a" ]; then
 	done
 	zig ar rcs "$L/sbc/libsbc.a" "$L"/sbc/*.o
 fi
-MICSRC="$A/sco_session.c $A/cvsd.c $A/msbc.c $A/memo_clean.c"   # (the call audio, its coders, the cleaning: both helpers')
+MICSRC="$A/sco_session.c $A/sco_cue.c $A/cvsd.c $A/msbc.c $A/memo_clean.c"   # (the call audio, its coders, the cleaning: both helpers')
 MICLIB="$L/rnnoise/librnnoise.a $L/sbc/libsbc.a"
 fresh "$ROOT/bin/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/record_words.c" "$A/record_words.h" "$A/stt_ws.c" "$A/stt_ws.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB ||
 $GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" "$A/record_words.c" "$A/stt_ws.c" "$R/toolkit/json.c" $MICSRC \
@@ -275,8 +275,8 @@ $GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o
 	$MICLIB "$L/sonic.o" -lpthread -lm -ldl
 # Talk's call: the headset's audio both ways over a WebSocket to ABVStudio's full-duplex models (the
 # Kindle's libcurl, dlopen)
-fresh "$ROOT/bin/cyberslate-duplex" "$A/cyberslate_duplex.c" "$A/playout.c" "$A/playout.h" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/sco_session.c" "$A/cvsd.c" "$A/msbc.c" "$L/sbc/libsbc.a" ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$ROOT/bin/cyberslate-duplex" "$A/cyberslate_duplex.c" "$A/playout.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/sco_session.c" "$A/cvsd.c" "$A/msbc.c" \
+fresh "$ROOT/bin/cyberslate-duplex" "$A/cyberslate_duplex.c" "$A/playout.c" "$A/playout.h" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/sco_session.c" "$A/sco_cue.c" "$A/sco_cue.h" "$A/cvsd.c" "$A/msbc.c" "$L/sbc/libsbc.a" ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$ROOT/bin/cyberslate-duplex" "$A/cyberslate_duplex.c" "$A/playout.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/sco_session.c" "$A/sco_cue.c" "$A/cvsd.c" "$A/msbc.c" \
 	"$L/sbc/libsbc.a" -lpthread -lm -ldl
 # standalone pure-Linux power daemon (static musl, zero Amazon/glibc deps)
 fresh "$ROOT/bin/cyberslate-powerd" "$D/cyberslate_powerd.c" ||

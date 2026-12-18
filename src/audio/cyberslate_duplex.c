@@ -51,6 +51,7 @@
 #include "playout.h"
 #include "sco_dict.h"
 #include "sco_session.h"
+#include "sco_cue.h"
 
 #define RATE 16000                 /* what is sent and what is asked for: the headset's wideband rate */
 #define BLOCK 320                  /* 20 ms of it */
@@ -258,7 +259,7 @@ static void dict_end(int keep, const char *err_msg)
 		if (dtx_is_pip)
 			dtx_len = 0;
 		dtx_is_pip = 0;
-		sco_dict_cue_end(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples());
+		sco_cue_push(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples(), CUE_END);
 	} else if (!keep) {
 		dtx_len = 0;
 		dtx_is_pip = 0;
@@ -715,7 +716,7 @@ int main(int argc, char **argv)
 								dictating = 1;
 								dtx_len = 0;
 								dtx_is_pip = 0;
-								sco_dict_cue_start(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples());
+								sco_cue_push(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples(), CUE_START);
 								pthread_cond_broadcast(&cv);
 								pthread_mutex_unlock(&mu);
 								say("dict rec");
