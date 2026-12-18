@@ -33,6 +33,7 @@ from slate import (
 
 from cabinet import Cabinet
 import calread
+import history
 from prompts import ToolDispatcher, system_prompt, tool_specs
 from radicale import RadicaleStore
 import sessions
@@ -237,6 +238,7 @@ class SessionScreen(Screen):
 
         # Text fallback state
         self.conv: agentkit.Conversation | None = None
+        self._conv_base = 0   # how many of conv's messages the kept history holds already
         self.active_turn: Any = None
         self.live_reply = ""
         self.ed_id = f"asst-{int(time.time() * 1000)}"
@@ -1415,14 +1417,23 @@ class SessionScreen(Screen):
 
     # ---- Text fallback mode (Studio-only agentkit.run_turn, used ONLY when no mic is connected) ----
     def _ensure_conv(self) -> None:
-        if self.conv is not None:
-            return
+        """A typed turn's conversation, made from the one kept history (llm_hist: what a call told and heard too), so
+        typing after talking goes on with the same conversation. What the turn adds goes back by _conv_sync()."""
         p = os.path.join(self.a.data, "text-conv.jsonl")
+        try: os.unlink(p)   # (agentkit's own record of this turn: a scratch file, the history is held.json's)
+        except OSError: pass
+        if not self.llm_hist:   # (a session from before it was kept: its bubbles' words)
+            self.llm_hist = [{"role": t["role"], "content": t["text"]} for t in self.turns
+                             if t.get("role") in ("user", "assistant") and t.get("text") and not t.get("pending") and not t.get("unsent")]
         self.conv = agentkit.Conversation(p)
-        if not self.conv.messages and self.turns:
-            for t in self.turns:
-                if t.get("role") in ("user", "assistant") and t.get("text") and not t.get("pending") and not t.get("unsent"):
-                    self.conv.messages.append({"role": t["role"], "content": t["text"]})
+        self.conv.messages = history.to_neutral(self.llm_hist)
+        self._conv_base = len(self.conv.messages)
+
+    def _conv_sync(self) -> None:
+        """What the typed turn added to its conversation, into the kept history."""
+        if self.conv is None: return
+        self.llm_hist.extend(history.from_neutral(self.conv.messages[self._conv_base:]))
+        self._conv_base = len(self.conv.messages)
 
     def _send_text(self, text: str, already_shown: bool = False) -> None:
         msg = (text or "").strip()
@@ -1452,7 +1463,11 @@ class SessionScreen(Screen):
             self.turns.append({"role": "user", "text": msg})
         elif self.conv.messages and self.conv.messages[-1].get("role") == "user" and self.conv.messages[-1].get("content") == msg:
             self.conv.messages.pop()
-        self.conv.user(msg)   # (it adds the local time to what is sent, and keeps MSG as what is shown)
+        tapped = ""
+        if self._recent_prop_results:   # (cards tapped since the last answer: the model is told with the next message)
+            tapped = "(Since your last answer, on the cards you showed: " + " ".join(self._recent_prop_results) + ")\n\n"
+            self._recent_prop_results = []
+        self.conv.user(msg, sent=tapped + msg if tapped else None)   # (it adds the local time to what is sent, and keeps MSG as what is shown)
         self.ed_id = f"asst-{int(time.time() * 1000)}"
         self.ed_text = ""
         self.draft_text = ""
@@ -1460,13 +1475,8 @@ class SessionScreen(Screen):
         self.follow = True
         self._save_held()
 
-        tools_map: dict[str, tuple[dict[str, Any], Any]] = {}
-        for spec in tool_specs(voice=False):
-            nm = spec["name"]
-            tools_map[nm] = (
-                {"description": spec["description"], "input_schema": spec["input_schema"]},
-                lambda inp, _nm=nm: self.dispatcher.run(_nm, inp),
-            )
+        tools_map = self.dispatcher.tools(voice=False)
+        conv = self.conv
 
         def on_turn(what: str, val: Any) -> None:
             if what == "text":
@@ -1486,6 +1496,7 @@ class SessionScreen(Screen):
                     self.turns.append({"role": "assistant", "text": final})
                 self.live_reply = ""
                 self.follow = True
+                if self.conv is conv: self._conv_sync()   # (not a chat started fresh meanwhile)
                 self._save_held()
                 self.a.redraw(RD_FAST)
             elif what == "err":
@@ -1493,6 +1504,8 @@ class SessionScreen(Screen):
                 self.tool_status = ""
                 self.note = str(val)
                 self.live_reply = ""
+                if self.conv is conv: self._conv_sync()   # (not a chat started fresh meanwhile)
+                self._save_held()
                 self.a.redraw(RD_FAST)
             elif what == "stopped":
                 self.active_turn = None
@@ -1500,6 +1513,7 @@ class SessionScreen(Screen):
                 if self.live_reply.strip():
                     self.turns.append({"role": "assistant", "text": self.live_reply.strip() + " [stopped]"})
                 self.live_reply = ""
+                if self.conv is conv: self._conv_sync()   # (not a chat started fresh meanwhile)
                 self._save_held()
                 self.a.redraw(RD_FAST)
 

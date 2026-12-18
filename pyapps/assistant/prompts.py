@@ -259,7 +259,8 @@ def tool_specs(voice: bool = True) -> list[dict[str, Any]]:
                     "done": {"type": "boolean"},
                     "delete": {"type": "boolean"},
                     "title": {"type": "string"},
-                    "due": {"type": "string"},
+                    "due": {"type": "string", "description": "YYYY-MM-DD"},
+                    "remind_at": {"type": "string", "description": "HH:MM, 24-hour, on the due date"},
                     "notes": {"type": "string"},
                 },
                 "required": ["id"],
@@ -400,6 +401,11 @@ class ToolDispatcher:
             return self._dispatch(name, args or {})
         except Exception as e:
             return f"Error: {e}"
+
+    def tools(self, voice: bool = False) -> dict[str, tuple[dict[str, Any], Callable[[dict[str, Any]], str]]]:
+        """The tools as agentkit.run_turn takes them, from the one list (tool_specs): {name: (spec, fn)}."""
+        return {t["name"]: ({"description": t["description"], "input_schema": t["input_schema"]}, lambda inp, n=t["name"]: self.run(n, inp))
+                for t in tool_specs(voice=voice)}
 
     def _note_label(self, rel: str) -> str:
         try:

@@ -1282,14 +1282,30 @@ ua.llm_turn = lambda req, cb: (asked.append((req, cb)), len(asked))[1]
 ua.cancel = lambda _job: None
 scr._build_system = lambda voice=False: "You are the test's Assistant."
 scr.turns, scr.conv, scr.active_turn, scr.live_reply = [], None, None, ""
-if os.path.exists(os.path.join(unit_data, "text-conv.jsonl")): os.unlink(os.path.join(unit_data, "text-conv.jsonl"))
+scr._recent_prop_results = ["Dismissed \"Buy limes\"."]
+# (what a call left: a spoken turn with a tool round; the typed turn must go on from it)
+scr.llm_hist = [{"role": "user", "content": "What did I say about chili?"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "search_notes", "arguments": "{\"query\": \"chili\"}"}}]},
+                {"role": "tool", "tool_call_id": "c1", "content": "meals/chili.md: firehouse chili for five"},
+                {"role": "assistant", "content": "You planned firehouse chili for five."}]
+class _Disp:
+    def tools(self, voice=False): return {"search_notes": ({"description": "x", "input_schema": {"type": "object"}}, lambda inp: "nothing")}
+scr.dispatcher = _Disp()
 try: scr._send_text("What is on my list today?"); crashed = ""
 except Exception as e: crashed = "%s: %s" % (type(e).__name__, e)
 last = asked[-1][0]["messages"][-1]["content"] if asked else ""
 check("Online typed send starts a turn: the message goes to the model once, with the local time once",
-      not crashed and len(asked) == 1 and isinstance(last, str) and last.startswith("What is on my list today?") and last.count("(Local time:") == 1
+      not crashed and len(asked) == 1 and isinstance(last, str) and "What is on my list today?" in last and last.count("(Local time:") == 1
       and scr.turns[-1] == {"role": "user", "text": "What is on my list today?"} and scr.active_turn is not None,
       crashed or f"asked={len(asked)} last={last!r} turns={scr.turns}")
+sent = asked[-1][0]["messages"] if asked else []
+check("…after what was said in a call: the same conversation, its tool call and result with it",
+      [m["role"] for m in sent] == ["user", "assistant", "user", "assistant", "user"]
+      and sent[1]["content"][0].get("type") == "tool_use" and sent[1]["content"][0].get("input") == {"query": "chili"}
+      and sent[2]["content"][0].get("type") == "tool_result" and sent[2]["content"][0].get("tool_use_id") == "c1"
+      and sent[3]["content"] == "You planned firehouse chili for five.", sent)
+check("…and a card tapped since the last answer is told with it, once",
+      isinstance(last, str) and last.startswith("(Since your last answer, on the cards you showed: Dismissed") and scr._recent_prop_results == [], last)
 if asked and not crashed:
     cb = asked[-1][1]
     cb("text", "Two things: "); cb("text", "milk and eggs.")
@@ -1299,6 +1315,14 @@ if asked and not crashed:
     check("…its answer streams into the live bubble and lands as the Assistant's turn",
           streamed == "Two things: milk and eggs." and scr.turns[-1] == {"role": "assistant", "text": "Two things: milk and eggs."} and scr.active_turn is None,
           f"streamed={streamed!r} turns={scr.turns[-1:]}")
+    check("…the typed turn is in the one history a call resumes from",
+          len(scr.llm_hist) == 6 and scr.llm_hist[4]["role"] == "user" and "What is on my list today?" in scr.llm_hist[4]["content"]
+          and scr.llm_hist[5] == {"role": "assistant", "content": "Two things: milk and eggs."}, scr.llm_hist[4:])
+    import prompts as _pr
+    names = [t["name"] for t in _pr.tool_specs(voice=True)]
+    src_d = open(os.path.join(ROOT, "pyapps", "assistant", "prompts.py")).read()
+    check("every tool the model is given has its branch in the dispatcher, and the other way round",
+          all(('"%s"' % n) in src_d.split("def _dispatch", 1)[1] for n in names) and len(names) == len(set(names)), names)
 
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nResult: {ok_n} passed, {fail_n} failed")
