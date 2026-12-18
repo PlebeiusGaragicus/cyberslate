@@ -1768,6 +1768,26 @@ static void box_set(const char *text) {   /* the box holds TEXT now ("/NAME …"
 	was_empty = box_empty();
 	place_editor();
 }
+/* the open chat's name among the filed chats (from its turns here) and what is kept beside it: gone, unless a turn
+ * still writes there */
+static void link_delete(void) {
+	if (!cur_link[0] || ag_job_on(cur_link)) return;
+	char sc[720];
+	unlink(cur_link), ag_versions_delete(cur_link);
+	ag_set_of(cur_link, sc, sizeof(sc)), unlink(sc);
+	ag_src_of(cur_link, sc, sizeof(sc)), unlink(sc);
+	ag_sidecar_path(cur_link, sc, sizeof(sc)), unlink(sc);
+	ag_voice_path(cur_link, sc, sizeof(sc)), unlink(sc);
+}
+/* the chat has no line left (its only question taken back, or deleted): its filed name goes, or Recent chats would
+ * list it with that question. SETTINGS: its frozen settings too (deleted: the next message is a new chat's, and
+ * takes what is chosen then; a message taken back keeps them, it is sent again) */
+static void chat_emptied(int settings) {
+	if (ag_fsize(ag_conv) > 0 || turn_pid > 0) return;
+	link_delete();
+	if (settings) unlink(set_file);
+	ag_cur_forget();
+}
 /* a message that wasn't answered: back into the box if it's empty (or into the draft, the screen closed) */
 static void give_back(char *text) {
 	if (!text) return;
@@ -1872,7 +1892,7 @@ static void turn_done(int status, const char *out, void *ctx) {
 		}
 		/* (a plain answer reaches the conversation only when it ends: stopped, what had streamed is kept) */
 		char *s = stopped || mid_tools ? live_text() : NULL;
-		if (after_user && !(stopped && s)) ag_pin = -1, ag_follow = 1, give_back(take_back_last_user()), edit_restore();   /* nothing came: back in the box */
+		if (after_user && !(stopped && s)) ag_pin = -1, ag_follow = 1, give_back(take_back_last_user()), edit_restore(), chat_emptied(0);   /* nothing came: back in the box */
 		else if (mid_tools || stopped) close_turn(s, stopped ? "[stopped]" : "[failed]");
 		free(s);
 	}
@@ -2364,14 +2384,7 @@ static void new_chat(int delete) {
 		unlink(cp);
 		if (unlink(ag_conv) == 0) logm("bookchat: the chat was deleted");
 		ag_versions_delete(ag_conv), unlink(set_file), unlink(src_file), tps_forget(), llm_next_reset();
-		if (cur_link[0] && !ag_job_on(cur_link)) {   /* (its name among the filed chats, from its turns here: Recent chats would list it still) */
-			char sc[720];
-			unlink(cur_link), ag_versions_delete(cur_link);
-			ag_set_of(cur_link, sc, sizeof(sc)), unlink(sc);
-			ag_src_of(cur_link, sc, sizeof(sc)), unlink(sc);
-			ag_sidecar_path(cur_link, sc, sizeof(sc)), unlink(sc);
-			ag_voice_path(cur_link, sc, sizeof(sc)), unlink(sc);
-		}
+		link_delete();   /* (Recent chats would list it still) */
 		ag_cur_forget();
 	} else ag_archive_chat();
 	unlink(ag_book_file), ag_load_book_choice();
@@ -2720,7 +2733,7 @@ static void menu_event(const Ev *e) {
 	char *text = strdup(m->text ? m->text : "");   /* (pop reloads the transcript) */
 	if (e->hot == HOT_M_DELETE) {
 		if (!menu_armed) { menu_armed = 1, free(text); redraw(RD_FAST); return; }
-		if (conv_keep(from, to)) logm("bookchat: deleted lines %d–%d", from, to - 1);
+		if (conv_keep(from, to)) logm("bookchat: deleted lines %d–%d", from, to - 1), chat_emptied(1);
 		free(text);
 		pop();
 		return;

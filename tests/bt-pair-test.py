@@ -132,8 +132,10 @@ check("PK_AUDIO: Pair button drawn on BLUEBABY row", dark_pixels(f"{tmp}/03-foun
 s.tap(636, 450, wait=0.5)
 s.shot(f"{tmp}/04-pairing.png", wait=0.2)
 check("PK_AUDIO: Pair tapped logs BLUEBABY", s.logged("bluetooth: pair BLUEBABY (F8:73:DF:E0:EE:88)"))
-s.wait(2.5)
-s.shot(f"{tmp}/05-paired5.png", wait=0.2)
+for _ in range(24):   # (the pairing's own steps take their time: the list is looked for until it is back, 12 s at most)
+    s.wait(0.5)
+    s.shot(f"{tmp}/05-paired5.png", wait=0.1)
+    if dark_pixels(f"{tmp}/05-paired5.png", 30, 664, 480, 92) > 400: break
 acts = open(actions).read() if os.path.exists(actions) else ""
 check("PAIR_CMD: Bond F8:73:DF:E0:EE:88 sent", "Bond F8:73:DF:E0:EE:88" in acts)
 # With 5 paired devices (ROW_H=92, y=296..756), 5th row is y=664..756 and "+ Pair" stays pinned at top right (y=232..284).

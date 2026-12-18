@@ -41,7 +41,8 @@ with open(f"{tmp}/sec/voice.env", "w") as f: f.write("API_KEY=test-key\nTRANSCRI
 LOUD = "wave 99 8 6 16 30 43 54 89 93 51 71 96 99 77 54 26 20 16 7 6 3"
 QUIET = "wave 19 13 10 11 19 11 18 17 13 12 14 12 15 13 15 13 10 9 13 18 13"
 with open(f"{tmp}/mic", "w") as f: f.write('#!/bin/sh\n[ "$1" = record ] || exit 2\nprintf RIFF > "$2"\necho rec\n'
-    '[ -n "$MIC_WAVE" ] && { while :; do echo "%s"; sleep 0.18; echo "%s"; sleep 0.18; done & }\n'
+    '[ -n "$MIC_WAVE" ] && { while kill -0 $$ 2>/dev/null; do echo "%s" || exit 0; sleep 0.18; echo "%s" || exit 0; sleep 0.18; done & }\n'
+    'trap \'kill $! 2>/dev/null\' EXIT TERM HUP\n'   # (the rays' loop ends with this script, however it ends: none left running)
     'read l\n[ -n "$MIC_WAVE" ] && kill $!\necho "done 2.0"\nsleep 0.5\n' % (LOUD, QUIET))
 os.chmod(f"{tmp}/mic", 0o755)
 

@@ -543,3 +543,4 @@ check("Online silent entry with `(no words heard)` auto-discards on ‹ Save wit
       len(sil_entries) == j_before_sil and not sil_wavs and got.get("times", 0) == times_before_sil and not s.logged("open assistant"))
 s.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 print("all as expected" if all(ok) else "NOT as expected")
+sys.exit(0 if all(ok) else 1)

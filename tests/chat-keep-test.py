@@ -4,6 +4,7 @@ tests/chat-keep-test.py — the Agent's chat keeps what it should and deletes wh
 against tests/fake_llm.py ("… fail …": the endpoint answers 500):
   hold a question › Edit › Send, and the turn fails: the chat as it was is back (its answer too), the edited words
     are in the box, no version is left behind;
+  a first message that fails: no filed chat is left holding it;
   the trash › Delete on a chat that had a turn here: gone under both its names (current.jsonl and its filed name), so
     Recent chats doesn't list it.
 Usage: python3 -I tests/chat-keep-test.py [BUILD_DIR/cyberslate-host]
@@ -32,7 +33,13 @@ def wait_for(fn, secs=8.0):
 def with_words(w): return [p for p in glob.glob(f"{s.home}/chats/2*.jsonl") if w in read(p)]
 try:
     s.tap(652, 330, 1.2)                         # Options › : a new chat
-    s.tap(300, 946, 1.0); s.type("hello one"); time.sleep(0.4)
+    s.tap(300, 946, 1.0); s.type("fail first"); time.sleep(0.4)
+    s.tap(622, 520, 0.5)
+    wait_for(lambda: s.logged("bookchat: turn failed"))
+    time.sleep(0.6)
+    check("a first message that fails: no filed chat is left with it", not with_words("fail first"), with_words("fail first"))
+    for _ in range(len("fail first")): s.key("backspace", 0.05)   # (it came back into the box)
+    s.type("hello one"); time.sleep(0.4)
     s.tap(622, 520, 0.5)                         # Send (the keyboard up)
     wait_for(lambda: "You said: hello one" in read(cur))
     was = read(cur)

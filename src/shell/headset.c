@@ -370,36 +370,6 @@ const StatusHead headset_row = {row_shown, row_height, row_draw, row_tap, headse
 /* ---- the watcher's child: cyberslate-hfp's log, as it grows ------------------------------------------------------- */
 void headset_watch_main(void (*tell)(const char *what, int value)) {
 #ifdef __linux__
-	if (btd_active()) {
-		char buf[1024];
-		for (;;) {
-			int s = btd_subscribe_fd();
-			if (s < 0) { sleep(2); continue; }
-			size_t len = 0;
-			for (;;) {
-				ssize_t n = read(s, buf + len, sizeof(buf) - 1 - len);
-				if (n <= 0) break;
-				len += (size_t)n;
-				buf[len] = 0;
-				char *nl;
-				while ((nl = strchr(buf, '\n')) != NULL) {
-					*nl = 0;
-					if (!strncmp(buf, "event slot ", 11) || !strncmp(buf, "event headset ", 14) ||
-					    !strncmp(buf, "event state ", 12) || !strncmp(buf, "event sco ", 10))
-						tell("headset", 1);
-					else if (!strncmp(buf, "event button ", 13) && strstr(buf, " voice"))
-						tell("headset", 2);
-					size_t rem = len - (size_t)(nl - buf + 1);
-					memmove(buf, nl + 1, rem);
-					len = rem;
-					buf[len] = 0;
-				}
-				if (len >= sizeof(buf) - 1) len = 0;
-			}
-			close(s);
-			sleep(1);
-		}
-	}
 	int in = inotify_init();
 	long at = -1;
 	char b[4096];

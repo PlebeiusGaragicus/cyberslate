@@ -901,10 +901,12 @@ static void radio_main(void) {
 					    {"com.lab126.wifid", "cmStateChange,signalStrength"},
 					    {"com.lab126.btfd", "BTstateChanged"}};
 	child_setup();
-	if (netd_active() || btd_active()) {
+	while (netd_active() || btd_active()) {   /* (our daemons: theirs is the one subscription; asked again until one answers) */
 		int nfd = netd_active() ? netd_subscribe_fd() : -1;
 		int bfd = btd_active() ? btd_subscribe_fd() : -1;
 		if (nfd >= 0 || bfd >= 0) radio_main_daemons(nfd, bfd);
+		if (getppid() != main_pid) _exit(0);
+		sleep(1);
 	}
 	int p[2];
 	if (pipe(p) < 0) _exit(1);
@@ -975,48 +977,6 @@ static void extra_main(void) {
  * CPU) and forwards each event as `CS hpbutton N` to prog_headphones. Started only when prog_headphones is set. */
 static void hp_main(void) {
 	child_setup();
-	if (btd_active()) {
-		char buf[1024];
-		for (;;) {
-			if (getppid() != main_pid) _exit(0);
-			int s = btd_subscribe_fd();
-			if (s < 0) { sleep(1); continue; }
-			size_t len = 0;
-			for (;;) {
-				ssize_t n = read(s, buf + len, sizeof(buf) - 1 - len);
-				if (n <= 0) break;
-				len += (size_t)n;
-				buf[len] = 0;
-				char *nl;
-				while ((nl = strchr(buf, '\n')) != NULL) {
-					*nl = 0;
-					int sid = 0;
-					char op[24] = "";
-					if (sscanf(buf, "event media %d %23s", &sid, op) == 2) {
-						int code = !strcmp(op, "play") ? 0 : !strcmp(op, "pause") ? 1
-							 : !strcmp(op, "stop") ? 2 : !strcmp(op, "next") ? 3
-							 : !strcmp(op, "prev") ? 4 : -1;
-						if (code >= 0) {
-							int out = open(fifo, O_WRONLY | O_NONBLOCK);
-							if (out >= 0) {
-								char msg[64];
-								int m = snprintf(msg, sizeof(msg), "%ld hpbutton %d 0 0 0\n", boot_cs(), code);
-								if (write(out, msg, (size_t)m) < 0) {}
-								close(out);
-							}
-						}
-					}
-					size_t rem = len - (size_t)(nl - buf + 1);
-					memmove(buf, nl + 1, rem);
-					len = rem;
-					buf[len] = 0;
-				}
-				if (len >= sizeof(buf) - 1) len = 0;
-			}
-			close(s);
-			sleep(1);
-		}
-	}
 	for (;;) {
 		int p[2];
 		if (pipe(p) < 0) _exit(1);
