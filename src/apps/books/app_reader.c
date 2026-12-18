@@ -2560,7 +2560,9 @@ static void pl_draw_readalong(void) {
 static int pl_open;   /* the player is open (perhaps under its panels) */
 int reader_dozing(void) { return rz_sess.dozing; }   /* (apps.h) */
 static void rz_pk_sync(void) {   /* the power button: ours while the player is open and the voice reads, or the sleep screen is up */
-	player_session_pk_sync(&rz_sess, (pl_open && listening == 1) || rz_sess.dozing, 0);
+	/* (given back at once, not after the session's 2 s: the player has no tick while it is paused to give it back
+	 * later, and the key would stay ours until the voice read again) */
+	player_session_pk_sync(&rz_sess, (pl_open && listening == 1) || rz_sess.dozing, 1);
 }
 static void pl_light_sync(void) {
 	rz_pk_sync();

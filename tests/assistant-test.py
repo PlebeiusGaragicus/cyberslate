@@ -1276,6 +1276,30 @@ check("Online Personal Assistant _send_unsent_turns sends queued text on explici
       f"sent={sent_online} turns={scr.turns}")
 scr._send_text = orig_send_text
 
+# A typed message sent online: a real turn on agentkit (the request kept here, answered by hand)
+asked = []
+ua.llm_turn = lambda req, cb: (asked.append((req, cb)), len(asked))[1]
+ua.cancel = lambda _job: None
+scr._build_system = lambda voice=False: "You are the test's Assistant."
+scr.turns, scr.conv, scr.active_turn, scr.live_reply = [], None, None, ""
+if os.path.exists(os.path.join(unit_data, "text-conv.jsonl")): os.unlink(os.path.join(unit_data, "text-conv.jsonl"))
+try: scr._send_text("What is on my list today?"); crashed = ""
+except Exception as e: crashed = "%s: %s" % (type(e).__name__, e)
+last = asked[-1][0]["messages"][-1]["content"] if asked else ""
+check("Online typed send starts a turn: the message goes to the model once, with the local time once",
+      not crashed and len(asked) == 1 and isinstance(last, str) and last.startswith("What is on my list today?") and last.count("(Local time:") == 1
+      and scr.turns[-1] == {"role": "user", "text": "What is on my list today?"} and scr.active_turn is not None,
+      crashed or f"asked={len(asked)} last={last!r} turns={scr.turns}")
+if asked and not crashed:
+    cb = asked[-1][1]
+    cb("text", "Two things: "); cb("text", "milk and eggs.")
+    streamed = scr.live_reply
+    cb("message", {"role": "assistant", "content": [{"type": "text", "text": "Two things: milk and eggs."}]})
+    cb("done", "end_turn")
+    check("…its answer streams into the live bubble and lands as the Assistant's turn",
+          streamed == "Two things: milk and eggs." and scr.turns[-1] == {"role": "assistant", "text": "Two things: milk and eggs."} and scr.active_turn is None,
+          f"streamed={streamed!r} turns={scr.turns[-1:]}")
+
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nResult: {ok_n} passed, {fail_n} failed")
 print("assistant-test: " + ("FAILED" if fail_n else "ok"))

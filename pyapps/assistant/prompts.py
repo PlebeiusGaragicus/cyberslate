@@ -529,6 +529,13 @@ class ToolDispatcher:
                 days_ahead=int(a.get("days_ahead", 30) or 30),
             )
 
+        if name in ("log_activity", "add_assistant_event", "add_assistant_todo"):   # (what would be filed blank or refused by the server: said now)
+            when = "due" if name == "add_assistant_todo" else "date"
+            if not str(a.get("title") or "").strip(): return "Error: title is missing."
+            if str(a.get(when) or "").strip() and not calread._ymd_ok(str(a.get(when)).strip()): return f"Error: {when} must be YYYY-MM-DD."
+            if name == "add_assistant_event" and str(a.get("start") or "").strip() and not calread._hm_ok(str(a.get("start")).strip()):
+                return "Error: start must be HH:MM, 24-hour."
+
         if name == "log_activity":
             ev = self.rad.add_event(
                 title=str(a.get("title", "")),

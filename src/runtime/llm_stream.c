@@ -3,7 +3,7 @@
  * Pure transport: no prompts, conversations, or tools live here. The app (py/agentkit.py) owns the request, tool loop,
  * and chat log; this translates the request to the provider's API and normalizes the stream into uniform JSON events.
  *
- *   rossini llm-stream REQ.json [ROOT]      a child of rossini (pyapp.c's `{"c":"llm_turn"}`); as root: the keys are
+ *   rossini llm-stream REQ.json [ROOT [local]]   a child of rossini (pyapp.c's `{"c":"llm_turn"}`); as root: the keys are
  *                                           llm.env's and claude.env's, never in the app's reach. REQ is the app's
  *                                           word: read beneath ROOT (its data folder), no symlink followed.
  *
@@ -117,6 +117,7 @@ static Block blk[MAX_BLOCKS];
 static int nblk;
 static long tok_in, tok_out, tok_cached;
 static char stop_reason[40];
+static int cut;   /* the connection ended before the answer did: a block may be half-made */
 
 static int json_object(const char *s, size_t n) {   /* S is one JSON object */
 	int max = (int)(n / 2) + 16;
@@ -168,9 +169,11 @@ static void emit_message(void) {
 			if (!k->text.n) continue;   /* (an empty text block is refused when it comes back) */
 			bputs(&b, n++ ? "," : ""), bputs(&b, "{\"type\":\"text\",\"text\":"), bq(&b, k->text.s, k->text.n), bputs(&b, "}");
 		} else if (!strcmp(k->type, "thinking")) {
+			if (!k->sig.n) continue;   /* (cut while it thought: sent back with no signature, the whole chat is refused) */
 			bputs(&b, n++ ? "," : ""), bputs(&b, "{\"type\":\"thinking\",\"thinking\":"), bq(&b, k->text.s ? k->text.s : "", k->text.n);
 			bputs(&b, ",\"signature\":"), bq(&b, k->sig.s ? k->sig.s : "", k->sig.n), bputs(&b, "}");
 		} else if (!strcmp(k->type, "tool_use")) {
+			if (cut && !(k->json.n && json_object(k->json.s, k->json.n))) continue;   /* (cut inside its input: no call) */
 			bputs(&b, n++ ? "," : ""), tool_json(&b, k);
 		} else if (k->raw) bputs(&b, n++ ? "," : ""), bputs(&b, k->raw);
 	}
@@ -322,11 +325,13 @@ static int oa_event(const char *d, size_t n, char *err, size_t errn) {   /* 1 = 
 		for (int i = 0; tc >= 0 && t[tc].type == J_ARR && i < t[tc].size; i++) {
 			int c = json_at(t, tc, i);
 			if (c < 0 || t[c].type != J_OBJ) continue;
-			int ix = json_get(d, t, c, "index"), idx = ix >= 0 ? (int)json_int(d, t, ix) : oa_ncall - 1;
+			int ix = json_get(d, t, c, "index"), id = json_get(d, t, c, "id"), fn = json_get(d, t, c, "function");
+			int idx = ix >= 0 ? (int)json_int(d, t, ix) : oa_ncall - 1;
+			if (ix < 0 && (oa_ncall == 0 || (id >= 0 && t[id].type == J_STR && oa_call[oa_ncall - 1].id[0] && !json_eq(d, t, id, oa_call[oa_ncall - 1].id))))
+				idx = oa_ncall;   /* (a server that sends no index: an id not seen yet begins the next call) */
 			if (idx < 0 || idx >= MAX_CALLS) continue;
 			if (oa_ncall <= idx) oa_ncall = idx + 1;
 			Block *k = &oa_call[idx];
-			int id = json_get(d, t, c, "id"), fn = json_get(d, t, c, "function");
 			if (id >= 0 && t[id].type == J_STR) json_str(d, t, id, k->id, sizeof(k->id));
 			if (fn < 0) continue;
 			int nm = json_get(d, t, fn, "name");
@@ -433,6 +438,7 @@ static void oa_messages(Buf *b, const char *d, const jtok *t, int msgs) {
 }
 
 static int no_effort, no_usage, no_progress;   /* the endpoint refused it once: not sent again */
+static const char *on_trial;   /* the field left out last after a 400 that named none: refused, if the request then answers */
 /* …nor by the next request (each is a new process): CYBERSLATE_HOME/cache/llm-refused.txt, "URL<TAB>FIELD" lines, forgotten
  * after a day (a server learns new fields) */
 static void refused_path(char *p, size_t n) { snprintf(p, n, "%s/cache/llm-refused.txt", cs_home); }
@@ -566,7 +572,7 @@ static int call(const char *body, char *err, size_t errn) {
 		snprintf(err, errn, "%s answered HTTP %d: %s", conf.claude ? "Claude" : "The endpoint", status, msg);
 		free(eb.s);
 		if (conf.claude) return -1;
-		int bad_think = status == 400 || (status == 500 && (strstr(msg, "easoning") || strstr(msg, "thinking")));
+		int names_think = strstr(msg, "easoning") || strstr(msg, "thinking");   /* (a chat template that raises on a thinking setting is a 500 that names it) */
 		/* a model with no eyes (llama.cpp: "image input is not supported … mmproj"): the pictures left out, for a day */
 		if (!no_images && strstr(body, "\"image_url\"") && (strstr(msg, "mage") || strstr(msg, "mmproj") || strstr(msg, "ision") || strstr(msg, "ultimodal"))) {
 			char f[260];
@@ -574,9 +580,18 @@ static int call(const char *body, char *err, size_t errn) {
 			no_images = 1, refused_keep(f);
 			return -2;
 		}
-		if (status == 400 && !no_progress && strstr(body, "\"return_progress\"")) { no_progress = 1, refused_keep("return_progress"); return -2; }
-		if (bad_think && !no_effort && strstr(body, "\"reasoning_effort\"")) { no_effort = 1, refused_keep("reasoning_effort"); return -2; }
-		if (status == 400 && !no_usage && strstr(body, "\"stream_options\"")) { no_usage = 1, refused_keep("stream_options"); return -2; }
+		/* An optional field the endpoint doesn't take. The error names it: left out, and kept as refused. It names
+		 * none (any 400: a prompt past the context is one too): each is left out in turn ON TRIAL, and only the one
+		 * whose absence makes the request answer is kept (llm_stream_main); if none does, the 400 is the request's own. */
+		int has_p = !no_progress && strstr(body, "\"return_progress\""), has_e = !no_effort && strstr(body, "\"reasoning_effort\"");
+		int has_u = !no_usage && strstr(body, "\"stream_options\"");
+		on_trial = NULL;
+		if (has_p && strstr(msg, "return_progress")) { no_progress = 1, refused_keep("return_progress"); return -2; }
+		if (has_e && (status == 400 || status == 500) && names_think) { no_effort = 1, refused_keep("reasoning_effort"); return -2; }
+		if (has_u && (strstr(msg, "stream_options") || strstr(msg, "include_usage"))) { no_usage = 1, refused_keep("stream_options"); return -2; }
+		if (status == 400 && has_p) { no_progress = 1, on_trial = "return_progress"; return -2; }
+		if (status == 400 && has_e) { no_effort = 1, on_trial = "reasoning_effort"; return -2; }
+		if (status == 400 && has_u) { no_usage = 1, on_trial = "stream_options"; return -2; }
 		return -1;
 	}
 	Buf line = {0};
@@ -611,7 +626,7 @@ static int call(const char *body, char *err, size_t errn) {
 		snprintf(err, errn, timed_out ? "No answer (timed out)" : "No answer (the connection ended)");
 		return -1;
 	}
-	if (!done && !stop_reason[0]) snprintf(stop_reason, sizeof(stop_reason), "cut");   /* (the connection ended mid-answer) */
+	if (!done && !stop_reason[0]) snprintf(stop_reason, sizeof(stop_reason), "cut"), cut = 1;   /* (the connection ended mid-answer) */
 	return 0;
 }
 
@@ -639,6 +654,8 @@ int llm_stream_main(int argc, char **argv) {
 	int pv = json_get(req, t, 0, "private");
 	if (pv >= 0 && t[pv].type == J_PRIM && req[t[pv].start] == 't' && llm_is_claude(model))
 		return fail("%s", "A private request goes to the Studio's own model only");
+	if (argc > 4 && !strcmp(argv[4], "local") && llm_is_claude(model))   /* (the app's grant, local=1: pyapp_net.c) */
+		return fail("%s", "This app runs on your local Studio only");
 	if (conf_for(model, err, sizeof(err))) return fail("%s", err);
 	if (!conf.claude) refused_load();
 	for (int attempt = 0; attempt < 5; attempt++) {
@@ -649,6 +666,7 @@ int llm_stream_main(int argc, char **argv) {
 		free(body);
 		if (rc == -2) continue;
 		if (rc) return fail("%s", err);
+		if (on_trial) refused_keep(on_trial);   /* (without it the request answered) */
 		emit_message();
 		emit_usage();
 		emit_str("done", stop_reason[0] ? stop_reason : "end_turn", strlen(stop_reason[0] ? stop_reason : "end_turn"));

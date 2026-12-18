@@ -333,11 +333,15 @@ void pa_turn_start(PyApp *a, const char *l, const jtok *t) {	int ki = json_get(l
 		return;
 	}
 	pa_data(a->id, dd, sizeof(dd));
-	/* Enforce SECRETS/grants/ID "local=1" (never send private app requests to third-party APIs like Claude) */
+	/* Enforce SECRETS/grants/ID "local=1" (never send private app requests to third-party APIs like Claude): refused
+	 * here on a first look at the request, so the app's log says why, and by llm-stream itself (`local`) once it has
+	 * parsed the request it will send: the file is the app's, and may say anything. */
+	int local = 0;
 	{
 		char gp[800], lv[16] = "";
 		snprintf(gp, sizeof(gp), "%s/grants/%s", secrets_dir(), a->id);
 		if (cfg_get(gp, "local", lv, sizeof(lv)) && !strcmp(lv, "1")) {
+			local = 1;
 			char head[4096];
 			int hn = (int)read_beneath(dd, req, head, sizeof(head) - 1);
 			if (hn > 0) {
@@ -364,7 +368,7 @@ void pa_turn_start(PyApp *a, const char *l, const jtok *t) {	int ki = json_get(l
 	/* (CYBERSLATE_LLM_STREAM_CMD, never as root: a program run in llm-stream's place, with its arguments and its lines:
 	 * the tests' model, and the Mac build asking the Kindle's own models, tools/llm-via-kindle.sh) */
 	const char *via = getuid() ? getenv("CYBERSLATE_LLM_STREAM_CMD") : NULL;
-	char *argv[] = {self_exe, "llm-stream", req, dd, NULL}, *argv_via[] = {(char *)via, req, dd, NULL};
+	char *argv[] = {self_exe, "llm-stream", req, dd, local ? "local" : NULL, NULL}, *argv_via[] = {(char *)via, req, dd, NULL};
 	pa_log(a, "turn %ld: started", c->id);
 	if (!helper_start(&c->h, via ? argv_via : argv, NULL)) {
 		turn_say(c, "err", "The request couldn't be started");

@@ -1452,7 +1452,7 @@ class SessionScreen(Screen):
             self.turns.append({"role": "user", "text": msg})
         elif self.conv.messages and self.conv.messages[-1].get("role") == "user" and self.conv.messages[-1].get("content") == msg:
             self.conv.messages.pop()
-        self.conv.user(f"{msg}\n\n{agentkit.stamp()}", shown=msg)
+        self.conv.user(msg)   # (it adds the local time to what is sent, and keeps MSG as what is shown)
         self.ed_id = f"asst-{int(time.time() * 1000)}"
         self.ed_text = ""
         self.draft_text = ""
@@ -1469,8 +1469,8 @@ class SessionScreen(Screen):
             )
 
         def on_turn(what: str, val: Any) -> None:
-            if what == "delta":
-                self.live_reply += str(val)
+            if what == "text":
+                self.live_reply += str(val or "")
                 self.follow = True
                 self.a.redraw(RD_FAST)
             elif what == "tool":

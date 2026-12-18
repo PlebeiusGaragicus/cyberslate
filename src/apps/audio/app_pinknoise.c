@@ -404,6 +404,8 @@ static void mix_apply(const Mix *m, const char *name) {   /* a built-in or saved
 /* (cyberslate.h) the Kindle is about to sleep, whoever asked (awake.c's awake_sleep): the sleep screen closed, the button
  * given back first (the press that follows is powerd's) */
 void pinknoise_sleep_prep(void) {
+	if ((pn_open || pn_sess.pk_held) && !pn_sess.dozing)   /* (a card over the mix, the timer's or the mixes': closed, so the wake shows the mix) */
+		while (top() && top() != &pinknoise_screen && top()->overlay) pop();
 	player_session_sleep_prep(&pn_sess, pn_open, 0);
 }
 static void sleep_kindle(const char *why) { awake_sleep("pinknoise", why); }   /* (the timer's end, a press paused) */

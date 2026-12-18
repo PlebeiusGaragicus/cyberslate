@@ -71,7 +71,7 @@ def _ics_escape(s: str) -> str:
 
 
 def _ics_unescape(s: str) -> str:
-    return (s or "").replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+    return re.sub(r"\\([nN,;\\])", lambda m: "\n" if m.group(1) in "nN" else m.group(1), s or "")   # (one pass: "\\\\n" is a backslash and an n)
 
 
 def _utc_stamp(ts: float | None = None) -> str:
@@ -305,10 +305,14 @@ class RadicaleStore:
 
             def on_put(r: Any) -> None:
                 self._flushing = False
-                if r.status in (200, 201, 204):
+                refused = r.status in (400, 413, 415, 422)   # (the item itself: asking again gets the same answer)
+                if r.status in (200, 201, 204) or refused:
                     if self.queue and self.queue[0] is job:
                         self.queue.pop(0)
                         self._save_json("queue.json", self.queue)
+                        if refused:   # (kept aside, said in the log: the ones behind it go on)
+                            self.app.logm("assistant: the server refused %s %s (HTTP %d): left out of the queue" % (kind, item.get("uid", ""), r.status))
+                            self._save_json("refused.json", self._load_json("refused.json") + [job])
                         self.flush()
 
             self.app.https(
@@ -419,6 +423,7 @@ class RadicaleStore:
 
     def complete_todo(self, short_id: str) -> dict[str, Any] | None:
         sid = (short_id or "").strip().lower()
+        if not sid: return None   # (every uid ends with "")
         for t in self.todos:
             if t.get("uid", "").lower().endswith(sid):
                 t["done"] = True

@@ -736,12 +736,13 @@ static int sse_event(Reply *rp, const char *d, size_t n, char *err, size_t errn)
 	for (int i = 0; tc >= 0 && t[tc].type == J_ARR && i < t[tc].size; i++) {
 		int c = json_at(t, tc, i);
 		if (c < 0 || t[c].type != J_OBJ) continue;
-		int ix = json_get(d, t, c, "index");
+		int ix = json_get(d, t, c, "index"), id = json_get(d, t, c, "id");
 		int idx = ix >= 0 ? (int)json_int(d, t, ix) : rp->ncall - 1;
+		if (ix < 0 && (rp->ncall == 0 || (id >= 0 && t[id].type == J_STR && rp->call[rp->ncall - 1].id[0] && !json_eq(d, t, id, rp->call[rp->ncall - 1].id))))
+			idx = rp->ncall;   /* (a server that sends no index: an id not seen yet begins the next call) */
 		if (idx < 0 || idx >= MAX_CALLS) continue;
 		while (rp->ncall <= idx) rp->ncall++;
 		Call *cl = &rp->call[idx];
-		int id = json_get(d, t, c, "id");
 		if (id >= 0 && t[id].type == J_STR) json_str(d, t, id, cl->id, sizeof(cl->id));
 		int fn = json_get(d, t, c, "function");
 		if (fn < 0) continue;
@@ -1333,7 +1334,11 @@ int agent_turn_main(int argc, char **argv) {
 		agent_tools = tools == 2;
 		char **msg = load_conv(conv_path, &n);
 		if (!n) { printf("Nothing to send\n"); return 1; }
-		if (base_n < 0) base_n = n;   /* (the conversation as the answer began: Claude's tool rounds of it are in EXTRA) */
+		if (base_n < 0) {   /* (the conversation as the answer began: Claude's tool rounds of it are in EXTRA) */
+			base_n = n;
+			struct stat cs;
+			if (conf.claude && stat(conv_path, &cs) == 0) agent_tool_skills_from((long)cs.st_size);   /* (… and a skill's how-to given in an earlier answer isn't in what Claude is sent) */
+		}
 		tps_t0 = 0, tps_bytes = 0;
 		char *body;
 		if (conf.claude) {
@@ -1367,6 +1372,10 @@ int agent_turn_main(int argc, char **argv) {
 
 		Buf rec = {0};
 		bputs(&rec, "{\"role\":\"assistant\",\"content\":");
+		if (!r.done && r.ncall) {   /* (cut inside its tool calls: their arguments may be half there; none is run) */
+			for (int i = 0; i < r.ncall; i++) free(r.call[i].args.s), memset(&r.call[i], 0, sizeof(r.call[i]));
+			r.ncall = 0;
+		}
 		if (!r.done && !r.ncall) bputs(&r.content, " [cut off]");
 		else if (r.length && !r.ncall) {   /* (Short's max_tokens reached) */
 			const char *note = "\n\n*[Cut off at 6,000 tokens: Terse replies is on in … (settings).]*";

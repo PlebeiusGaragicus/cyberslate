@@ -14,6 +14,7 @@ char *agent_tools_prompt_for(int sets);   /* "## Abilities …" for the sets SET
 /* One call done: its result for the model (malloc'd). CONV: the conversation's file (a skill given once is found in it);
  * VOICE: CONV is a call's own file of skills given, added to here; no cap on the web for one answer. */
 char *agent_tool(const char *name, const char *args, const char *conv, int voice);
+void agent_tool_skills_from(long off);   /* a skill given before byte OFF of CONV is given again (a model that is sent earlier answers as text alone) */
 void agent_tool_chip(const char *name, const char *args, char *out, int n);   /* a chip's words */
 const char *agent_tool_icon(const char *name);                               /* icon_tool's name for it */
 void agent_view_path(const char *view, char *p, size_t n);                   /* a view's picture: chats/views/HASH.png */

@@ -418,9 +418,12 @@ const char *agent_view_file(const char *url, int *w, int *h) {
 	*w = (int)AGENT_VIEW_W, *h = (int)(ph * AGENT_VIEW_W / pw + 0.5);
 	return p;
 }
+static long skills_from;   /* a skill counts as given when its mark is in the conversation's file from this byte on */
+void agent_tool_skills_from(long off) { skills_from = off > 0 ? off : 0; }
 static int given(const char *conv, const char *mark) {   /* 1: this skill is in the conversation already */
-	char *s = conv ? file_all(conv, 8 << 20, NULL) : NULL;
-	int y = s && strstr(s, mark) != NULL;
+	size_t n = 0;
+	char *s = conv ? file_all(conv, 8 << 20, &n) : NULL;
+	int y = s && (size_t)skills_from <= n && strstr(s + skills_from, mark) != NULL;
 	free(s);
 	return y;
 }

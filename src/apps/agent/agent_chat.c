@@ -53,6 +53,9 @@ static char *ask_waiting;     /* a starter question tapped offline: sent once th
 static int chat_over_reader;  /* this chat was opened from the Reader (its Ask): Read › goes back to it */
 static char *draft;           /* the box's text while the screen is closed (and chats/draft.txt) */
 static int edit_from = -1;    /* Edit: the conversation line of the question being changed (Send replaces it and the rest) */
+static int edit_undo = -1;    /* the version an Edit's turn set aside (version_save): put back if that turn brings no answer */
+static int chat_open;         /* the chat's screen is open (perhaps under another): its box is the editor's */
+static char *owed_back;       /* a message given back while another screen was over the chat: into the box at chat_resume */
 static char *edit_saved;      /* …and what the box held before */
 static int draft_read, wifi_note;   /* wifi_note: err_msg says Send waits for Wi-Fi */
 static int cur_skill = -1;   /* the skill the next message goes with (the chip in the box), an index in skills */
@@ -348,7 +351,7 @@ static int same_file(const char *a, const char *b) {
 /* the open chat is another now: its link and stream forgotten (a turn still running on them keeps them) */
 void ag_cur_forget(void) {
 	if (cur_stream[0] && !ag_job_on(cur_link)) stream_drop(cur_stream);
-	cur_link[0] = cur_stream[0] = 0, turn_pid = 0;
+	cur_link[0] = cur_stream[0] = 0, turn_pid = 0, edit_undo = -1;
 	ag_paths();
 }
 /* chats/… FROM becomes the conversation: moved, or, while its turn runs, linked (the turn writes on there) */
@@ -549,6 +552,22 @@ static void version_save(void) {
 	}
 	v_set_active(top + 1);
 	logm("bookchat: version %d kept, the edit is %d", act, top + 1);
+}
+/* an Edit whose turn brought nothing (failed, stopped before a word): the chat as it was before the Edit is back, and
+ * the version set aside for it is no more (the edited question is in the box again: give_back) */
+static void edit_restore(void) {
+	if (edit_undo < 0) return;
+	char d[720], p[800];
+	vdir_of(ag_conv, d, sizeof(d));
+	snprintf(p, sizeof(p), "%s/%d.jsonl", d, edit_undo);
+	char *all = ag_slurp(p, 8 << 20);
+	if (all && write_file(ag_conv, all) == 0) {
+		unlink(p);
+		v_set_active(edit_undo);
+		logm("bookchat: the edit wasn't answered: version %d is the chat again", edit_undo);
+	}
+	free(all);
+	edit_undo = -1;
 }
 /* conv becomes version SEQ (conv itself kept as its own) */
 static int version_switch(int seq) {
@@ -1221,7 +1240,13 @@ static void ag_sync_done(int status, const char *out, void *ctx) {
 		while (tl && (txt[tl - 1] == '\n' || txt[tl - 1] == '\r' || txt[tl - 1] == ' ')) txt[--tl] = 0;
 		char *s = txt;
 		while (*s == ' ' || *s == '\n' || *s == '\r') s++;
-		if (rewrite_chat_audio(ag_sync_chat, ag_sync_base, s)) {
+		int open_chat = !strcmp(ag_sync_chat, ag_conv) || (cur_link[0] && !strcmp(ag_sync_chat, cur_link));
+		if (ag_job_on(ag_sync_chat) || (open_chat && cur_link[0] && ag_job_on(cur_link))) {
+			/* (rewriting the file would part it from the name its turn appends to, and the answer would be lost: the
+			 * clip stays as it is, and is sent again when the answer has ended, turn_done) */
+			logm("bookchat: %s's words wait: an answer is being written in its chat", ag_sync_base);
+			status = -1;
+		} else if (rewrite_chat_audio(ag_sync_chat, ag_sync_base, s)) {
 			if (!strcmp(ag_sync_chat, ag_conv) && cur_link[0] && exists(cur_link))
 				rewrite_chat_audio(cur_link, ag_sync_base, s);
 			else if (cur_link[0] && !strcmp(ag_sync_chat, cur_link) && exists(ag_conv))
@@ -1747,7 +1772,8 @@ static void box_set(const char *text) {   /* the box holds TEXT now ("/NAME …"
 static void give_back(char *text) {
 	if (!text) return;
 	if (top() != &agent_screen) {
-		if (!draft || !*draft) set_draft(text), text = NULL;
+		if (chat_open) free(owed_back), owed_back = text, text = NULL;   /* (another screen is over the chat: at chat_resume) */
+		else if (!draft || !*draft) set_draft(text), text = NULL;
 	} else if (box_empty()) box_set(text);
 	free(text);
 }
@@ -1846,12 +1872,13 @@ static void turn_done(int status, const char *out, void *ctx) {
 		}
 		/* (a plain answer reaches the conversation only when it ends: stopped, what had streamed is kept) */
 		char *s = stopped || mid_tools ? live_text() : NULL;
-		if (after_user && !(stopped && s)) ag_pin = -1, ag_follow = 1, give_back(take_back_last_user());   /* nothing came: back in the box */
+		if (after_user && !(stopped && s)) ag_pin = -1, ag_follow = 1, give_back(take_back_last_user()), edit_restore();   /* nothing came: back in the box */
 		else if (mid_tools || stopped) close_turn(s, stopped ? "[stopped]" : "[failed]");
 		free(s);
 	}
-	stopped = 0;
+	stopped = 0, edit_undo = -1;
 	ag_notes_due = 1;   /* (what the answer wrote for the calendar: asked about when this screen is in front, chat_tick) */
+	agent_sync_pending();   /* (a clip's words held back while this answer was written: now) */
 	if (top() != &agent_screen) return;
 	ag_load_transcript();
 	tts_feed();   /* (the answer's last sentence: complete now) */
@@ -1872,9 +1899,12 @@ static void send_message(void) {
 		return;
 	}
 	const Skill *sk = chosen();
+	edit_undo = -1;
 	if (edit_from >= 0) {   /* Edit: the chat kept as a version, then the question and everything after it go */
+		int was = v_active();
 		version_save();
 		if (!conv_keep(edit_from, 1 << 30)) return;
+		edit_undo = was;
 		logm("bookchat: edited the question at line %d", edit_from);
 		edit_from = -1;
 		free(edit_saved), edit_saved = NULL;
@@ -2334,6 +2364,15 @@ static void new_chat(int delete) {
 		unlink(cp);
 		if (unlink(ag_conv) == 0) logm("bookchat: the chat was deleted");
 		ag_versions_delete(ag_conv), unlink(set_file), unlink(src_file), tps_forget(), llm_next_reset();
+		if (cur_link[0] && !ag_job_on(cur_link)) {   /* (its name among the filed chats, from its turns here: Recent chats would list it still) */
+			char sc[720];
+			unlink(cur_link), ag_versions_delete(cur_link);
+			ag_set_of(cur_link, sc, sizeof(sc)), unlink(sc);
+			ag_src_of(cur_link, sc, sizeof(sc)), unlink(sc);
+			ag_sidecar_path(cur_link, sc, sizeof(sc)), unlink(sc);
+			ag_voice_path(cur_link, sc, sizeof(sc)), unlink(sc);
+		}
+		ag_cur_forget();
 	} else ag_archive_chat();
 	unlink(ag_book_file), ag_load_book_choice();
 	chat_over_reader = chat_over_app = 0;
@@ -2537,6 +2576,7 @@ static void chat_tick(void) {
 	if (ag_follow || in_view || more_below() != arrow_shown) refresh_transcript(WF_GL16);
 }
 static void chat_enter(void) {
+	chat_open = 1;
 	ag_paths();
 	ag_load_book_choice();
 	if (!draft_read) {   /* (a message not sent when the program last closed) */
@@ -2595,7 +2635,12 @@ static void talk(void) {
 	logm("bookchat: talked in (%s)", name);
 	agent_voice_resume(name);
 }
+static void box_owed(void) {   /* a message given back while the chat was covered: in the box, if nothing was typed since */
+	if (owed_back && box_empty()) box_set(owed_back);
+	free(owed_back), owed_back = NULL;
+}
 static void chat_resume(void) {   /* back from the book list (or from USB mode) */
+	box_owed();
 	ag_load_book_choice();
 	ag_load_transcript();
 }
@@ -2603,7 +2648,11 @@ static void chat_leave(void) {
 	free(ask_waiting), ask_waiting = NULL;   /* (left before the connection came: not sent) */
 	chat_over_reader = chat_over_app = 0;
 	edit_end(0);   /* (what was typed stays, as the draft) */
-	set_draft(box_full());
+	chat_open = 0;
+	char *bf = box_full();
+	if (owed_back && (!bf || !*bf)) free(bf), bf = owed_back, owed_back = NULL;   /* (given back under another screen, never seen: the draft) */
+	free(owed_back), owed_back = NULL;
+	set_draft(bf);
 	cur_skill = cur_start = -1;
 	ed_close();
 	msgs_free();

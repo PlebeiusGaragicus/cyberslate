@@ -77,6 +77,9 @@ static int put_file(const char *path, const char *text) {
 }
 static void one_line(char *o, size_t n, const char *s) {   /* S on a line of the helper's stdin */
 	snprintf(o, n, "%s", s);
+	size_t l = strlen(o);
+	while (l && l == n - 1 && ((unsigned char)o[l - 1] & 0xC0) == 0x80) o[--l] = 0;   /* (cut: at a whole character) */
+	if (l && l == n - 1 && (unsigned char)o[l - 1] >= 0xC0) o[--l] = 0;
 	for (char *p = o; *p; p++)
 		if (*p == '\n' || *p == '\r') *p = ' ';
 }
@@ -119,7 +122,8 @@ static void finish(void) {
 }
 static void poll(void) { if (helper_poll(&h, line_in) < 0 && on) finish(); }
 int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n) {
-	char model[64], voice[64], sp[16], one[4000], effort[16] = "";
+	char model[64], voice[64], sp[16], effort[16] = "";
+	static char one[8000];
 	double speed = 1;
 	int studio = o->contact && o->contact[0];
 #define NO(...) do { snprintf(why, n, __VA_ARGS__); return 0; } while (0)
@@ -186,8 +190,8 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 	}
 	logm("call: %s (%s, %s at %s×%s%s%s%s)", owner, model, voice, sp, o->prompt && o->prompt[0] ? ", its prompt" : "",
 	     o->tools && o->tools[0] ? ", tools" : "", o->can_end ? ", may hang up" : "", o->ptt ? ", push to talk" : "");
-	if (o->first && o->first[0]) one_line(one, sizeof(one), o->first), helper_sendf(&h, "first %s", one);
-	else if (o->open && o->open[0]) one_line(one, sizeof(one), o->open), helper_sendf(&h, "open %s", one);
+	if (o->first && o->first[0]) one_line(one, 7900, o->first), helper_sendf(&h, "first %s", one);
+	else if (o->open && o->open[0]) one_line(one, 7900, o->open), helper_sendf(&h, "open %s", one);
 	return 1;
 }
 void call_end(void) {
@@ -244,9 +248,9 @@ void call_mute(int m) {
 	if (on && duplex) helper_sendf(&h, "mute %d", m ? 1 : 0);
 }
 void call_say(const char *text) {
-	char one[2100];
+	static char one[8000];   /* (helper_sendf's line holds 8 kB) */
 	if (!on || duplex || !text || !text[0]) return;
-	one_line(one, 2001, text);
+	one_line(one, 7900, text);
 	helper_sendf(&h, "say %s", one);
 }
 void call_speed(double f) {

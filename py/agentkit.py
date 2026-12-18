@@ -87,6 +87,18 @@ def stamp(now: float | None = None) -> str:
                                                     t.tm_min, "am" if t.tm_hour < 12 else "pm")
 
 
+NOT_RUN = "Not run: the turn was stopped."
+
+
+def unsigned_out(msg: Stored) -> Stored:
+    """MSG without the thinking blocks that have no signature (an answer whose connection ended while it thought):
+    sent back as they are, the model's server refuses the whole chat."""
+    c = msg.get("content")
+    if not isinstance(c, list) or not any(isinstance(b, dict) and b.get("type") == THINK and not b.get("signature") for b in c): return msg
+    kept = [b for b in c if not (isinstance(b, dict) and b.get("type") == THINK and not b.get("signature"))]
+    return dict(msg, content=kept or [{"type": TEXT, "text": "…"}])
+
+
 class Conversation:
     """A chat: .messages, a list of {"role": "user"|"assistant", "content": text or blocks, …}, kept in PATH a line
     each. The shape is the one every model is sent (slate's llm_turn); what else a message carries is the app's and
@@ -104,7 +116,7 @@ class Conversation:
                 for line in f:
                     try: m = json.loads(line)
                     except ValueError: continue   # (a line cut by a power loss)
-                    if isinstance(m, dict) and m.get("role") in ("user", "assistant") and "content" in m: self.messages.append(m)
+                    if isinstance(m, dict) and m.get("role") in ("user", "assistant") and "content" in m: self.messages.append(unsigned_out(m))
         except OSError: pass
 
     def __len__(self) -> int: return len(self.messages)
@@ -120,6 +132,7 @@ class Conversation:
     def user(self, text: str, sent: str | None = None, when: bool = True) -> Stored:
         """The user's message. SENT: what the model gets when it isn't TEXT itself (a skill's prompt around it).
         WHEN: the local time added to what is sent (stamp())."""
+        self.heal()   # (an answer left with open tool calls: closed before anything follows it)
         content = sent if sent is not None else text
         if when: content = content + "\n\n" + stamp()
         m = {"role": "user", "content": content, "at": int(time.time())}
@@ -176,15 +189,22 @@ class Conversation:
         calls = blocks_of(self.messages[-1], TOOL_USE)
         if not calls: return False
         self.append({"role": "user", "at": int(time.time()), "content": [
-            {"type": TOOL_RESULT, "tool_use_id": c.get("id", ""), "content": "Not run: the turn was stopped.", "is_error": True} for c in calls]})
+            {"type": TOOL_RESULT, "tool_use_id": c.get("id", ""), "content": NOT_RUN, "is_error": True} for c in calls]})
         return True
 
     def request_messages(self) -> list[Message]:
         """The messages as a request sends them: role and content only, two of the user's in a row as one (a turn
-        that failed, then asked again)."""
+        that failed, then asked again). A tool call the file never gave a result (the app ended while it waited) gets
+        one here, at the head of the message after it: a request with an open call is refused, and the file isn't
+        rewritten for it."""
         out = []
-        for m in self.messages:
+        for k, m in enumerate(self.messages):
             c = m["content"]
+            asked = [b.get("id", "") for b in blocks_of(self.messages[k - 1], TOOL_USE)] if k and m["role"] == "user" and self.messages[k - 1]["role"] == "assistant" else []
+            if asked:
+                have = {b.get("tool_use_id") for b in blocks_of(m, TOOL_RESULT)}
+                owed = [{"type": TOOL_RESULT, "tool_use_id": i, "content": NOT_RUN, "is_error": True} for i in asked if i not in have]
+                if owed: c = owed + ([{"type": TEXT, "text": c}] if isinstance(c, str) else list(c))
             if out and out[-1]["role"] == "user" and m["role"] == "user":
                 a = out[-1]["content"]
                 a = [{"type": TEXT, "text": a}] if isinstance(a, str) else list(a)
@@ -211,6 +231,7 @@ class Turn:
         self.max_rounds, self.effort, self.max_tokens, self.think, self.cache = max_rounds, effort, max_tokens, think, cache
         self.running, self.rounds, self.usage, self.job = True, 0, None, None
         self.text, self.thinking, self.msg, self.calls = "", "", None, []
+        self.waiting: "tuple[list[Block], list[Any]] | None" = None   # a round's calls and their results so far, while some are awaited
         conv.heal()
         self.ask()
 
@@ -278,6 +299,7 @@ class Turn:
             return
         results: list[Any] = [None] * len(calls)   # (every call's result in ONE user message: split up, the model stops calling several at once)
         waiting = [len(calls)]
+        self.waiting = (calls, results)
 
         def settle(i: int, c: Block, name: str, out: Any, error: bool = False) -> None:
             if results[i] is not None or not self.running: return
@@ -306,6 +328,7 @@ class Turn:
 
     def results_in(self, results: list[Block]) -> None:
         """Every tool of the round has answered: the results go back, and the model is asked again."""
+        self.waiting = None
         self.conv.append({"role": "user", "content": results, "at": int(time.time())})
         if not self.running: return   # (stopped from inside a callback)
         self.say("round", self.rounds + 1)
@@ -315,7 +338,13 @@ class Turn:
         """Stop: the request ends, what came so far is kept as the answer ("stopped" comes to ON)."""
         if not self.running: return
         if self.job is not None: self.app.cancel(self.job)
-        else:   # (between requests: a tool's answer is still awaited. Its call is closed as not run)
+        else:   # (between requests: a tool's answer is still awaited. What ran keeps its result; the rest are closed as not run)
+            if self.waiting:
+                calls, results = self.waiting
+                self.waiting = None
+                self.conv.append({"role": "user", "at": int(time.time()), "content": [
+                    r if r is not None else {"type": TOOL_RESULT, "tool_use_id": c.get("id", ""), "content": NOT_RUN, "is_error": True}
+                    for c, r in zip(calls, results)]})
             self.conv.heal()
             self.end("stopped", "")
 

@@ -1727,7 +1727,7 @@ static void converse(unsigned my_turn, size_t n, int barge)
 		my_turn = turn;
 		pthread_mutex_unlock(&mu);
 	}
-	say("you %s", said);
+	say_prefixed("you ", said);
 	pthread_mutex_lock(&mu);
 	int stale = my_turn != turn;
 	pthread_mutex_unlock(&mu);
@@ -1737,6 +1737,21 @@ static void converse(unsigned my_turn, size_t n, int barge)
 	}
 	hist_add("user", said);
 	claude_turn(my_turn);
+}
+static int json_whole(const char *s)   /* S is one JSON object, and nothing after it */
+{
+	static jtok t[1024];
+	size_t n = strlen(s);
+	int nt = json_parse(s, n, t, 1024);
+
+	if (nt == -2)   /* (more tokens than we hold: an object that big is taken as it is if it closes) */
+		return s[0] == '{' && n && s[n - 1] == '}';
+	if (nt < 1 || t[0].type != J_OBJ)
+		return 0;
+	for (size_t i = (size_t)t[0].end; i < n; i++)
+		if (s[i] != ' ' && s[i] != '\n' && s[i] != '\r' && s[i] != '\t')
+			return 0;
+	return 1;
 }
 /* the turn asked for tools: the call and what it said kept as one message, each call told to the app (`tool ID NAME
  * JSON`: it does it and answers `result ID TEXT`, 30 s at most), the results as the next message, and Claude asked
@@ -1759,7 +1774,7 @@ static void tools_run(unsigned my_turn, unsigned my_round, const char *said)
 			bputs(&c, ",\"type\":\"function\",\"function\":{\"name\":");
 			bquote(&c, tc[i].name);
 			bputs(&c, ",\"arguments\":");
-			bquote(&c, tc[i].in.n ? tc[i].in.s : "{}");
+			bquote(&c, tc[i].in.n && json_whole(tc[i].in.s) ? tc[i].in.s : "{}");
 			bputs(&c, "}}");
 		}
 		bputs(&c, "]}");
@@ -1773,6 +1788,9 @@ static void tools_run(unsigned my_turn, unsigned my_round, const char *said)
 		say("tool_round %u", my_round);
 	for (int i = 0; i < ntc; i++) {
 		const char *in = tc[i].in.n ? tc[i].in.s : "{}";
+		int whole = json_whole(in);   /* (not whole: the history gets {}, and the model is told, the app isn't asked) */
+		if (!whole)
+			in = "{}";
 		if (!oai) {
 			bputs(&c, i ? ",{\"type\":\"tool_use\",\"id\":" : "{\"type\":\"tool_use\",\"id\":");
 			bquote(&c, tc[i].id);
@@ -1785,7 +1803,13 @@ static void tools_run(unsigned my_turn, unsigned my_round, const char *said)
 		for (char *p = tc[i].in.s; p && *p; p++)
 			if (*p == '\n' || *p == '\r')
 				*p = ' ';
-		say("tool %s %s %s", tc[i].id, tc[i].name, in);
+		if (!whole) {
+			tc[i].result = strdup("Not run: this call's arguments did not arrive whole. Call it again.");
+			continue;
+		}
+		char head[128];   /* (a tool's input may be long, a note's whole text: the line isn't cut) */
+		snprintf(head, sizeof head, "tool %s %s ", tc[i].id, tc[i].name);
+		say_prefixed(head, in);
 	}
 	if (!oai)
 		bputs(&c, "]");
@@ -1953,6 +1977,7 @@ static void claude_turn(unsigned my_turn)
 	ThinkFilter tf = {0};
 	char buf[8192], piece[8192], err[300] = "";
 	int first = 1, end_asked = 0, in_end = 0;   /* end_call in this answer; its (empty) input is coming */
+	int in_skip = 0, whole_msg = 0;   /* a tool call past NTOOL: its input is nobody's; Claude's message_stop came */
 	ssize_t r;
 	while ((r = read(rfd, buf, sizeof buf)) > 0) {
 		for (ssize_t i = 0; i < r; i++) {
@@ -1976,7 +2001,9 @@ static void claude_turn(unsigned my_turn)
 				continue;
 			}
 			if (!strncmp(l, "data:", 5) && strstr(l, "\"content_block_start\""))
-				in_end = 0;
+				in_end = 0, in_skip = strstr(l, "\"type\":\"tool_use\"") && !strstr(l, "\"name\":\"end_call\"") && ntc >= NTOOL;
+			if (!strncmp(l, "data:", 5) && (strstr(l, "\"type\":\"message_stop\"") || strstr(l, "\"stop_reason\":\"tool_use\"")))
+				whole_msg = 1;   /* (every block of the answer has closed) */
 			if (!strncmp(l, "data:", 5) && strstr(l, "\"content_block_start\"") && strstr(l, "\"type\":\"tool_use\"") &&
 			    strstr(l, "\"name\":\"end_call\"")) {
 				/* the call's own tool: nothing asked of the app, nothing kept in the history (the call is over) */
@@ -1989,7 +2016,7 @@ static void claude_turn(unsigned my_turn)
 				if (n)
 					json_unstr(n + 8, tc[ntc].name, sizeof tc[ntc].name);
 				ntc++;
-			} else if (pj && in_end) {
+			} else if (pj && (in_end || in_skip)) {
 				;
 			} else if (pj && ntc && !strncmp(l, "data:", 5)) {
 				json_unstr(pj + sizeof PJ - 1, piece, sizeof piece);
@@ -2009,6 +2036,22 @@ static void claude_turn(unsigned my_turn)
 		}
 	}
 	int cst = curl_end(pid, rfd);
+	if (line.n && !err[0]) {   /* (an HTTP error's body is one object with no line end) */
+		const char *l = line.s;
+		if (oai) {
+			clean.n = 0;
+			if (clean.s)
+				clean.s[0] = 0;
+			if (oai_sse_line(l, &clean, piece, sizeof piece, err, sizeof err, &tf))
+				words(&pend, &all, clean.s, &first, my_turn, my_round);
+		} else if (l[0] == '{' && strstr(l, "\"error\"")) {
+			const char *m = strstr(l, "\"message\":\"");
+			if (m)
+				json_unstr(m + 11, err, sizeof err);
+			else
+				snprintf(err, sizeof err, "Claude refused the request");
+		}
+	}
 	if (oai) {
 		clean.n = 0;
 		if (clean.s)
@@ -2039,6 +2082,15 @@ static void claude_turn(unsigned my_turn)
 		ntc = k;
 		if (!all.n && !ntc && !end_asked && !err[0] && cst >= 0)   /* (nothing came: a busy or stopped server) */
 			snprintf(err, sizeof err, cst ? "Your Studio didn't answer" : "Your Studio's model said nothing");
+	}
+	if (!oai && !all.n && !ntc && !end_asked && !err[0] && cst >= 0)   /* (nothing came: no route, a timeout) */
+		snprintf(err, sizeof err, cst ? "Claude didn't answer" : "Claude said nothing");
+	if (ntc && (err[0] || (!oai && !whole_msg))) {   /* (an error, or Claude's answer cut inside its calls: none is run; a Studio model's cut call is told so by tools_run) */
+		for (int i = 0; i < ntc; i++)
+			free(tc[i].result), free(tc[i].in.s), memset(&tc[i], 0, sizeof tc[i]);
+		ntc = 0;
+		if (!err[0])
+			snprintf(err, sizeof err, "The answer was cut off");
 	}
 	pthread_mutex_lock(&mu);
 	stale = my_turn != turn;
@@ -2574,7 +2626,7 @@ static void *worker_main(void *arg)
 		pthread_mutex_unlock(&mu);
 		if (fm) {   /* (what the app handed: the call's first turn, as if said) */
 			if (fk != 1)
-				say(fk == 2 ? "typed %s" : "you %s", fm);
+				say_prefixed(fk == 2 ? "typed " : "you ", fm);
 			hist_add("user", fm);
 			claude_turn(t);
 			free(fm);

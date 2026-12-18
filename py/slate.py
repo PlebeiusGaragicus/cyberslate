@@ -2145,7 +2145,10 @@ class App:
             if what == "tool":   # ("ID NAME JSON": the tool's call, as a dict)
                 p = (v.split(" ", 2) + ["", ""])[:3]
                 try: inp = json.loads(p[2] or "{}")
-                except ValueError: inp = {}
+                except ValueError: inp = None
+                if not isinstance(inp, dict):   # (not run with made-up input: the model is told, and may call again)
+                    self.call_result(p[0], "Not run: this call's arguments were not a JSON object. Call it again.")
+                    fn = None
                 v = {"id": p[0], "name": p[1], "input": inp}
             if fn: fn(what, v)
             if self._closing and not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)
