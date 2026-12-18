@@ -82,12 +82,12 @@ check("2 the server away: Claude's lines, exit 2 (not its list)", r.returncode =
 llm_env()
 h = home()
 os.makedirs(f"{h}/quizme/.jobs", exist_ok=True)
-with open(f"{h}/quizme/.jobs/1.json", "w") as f: json.dump({"system": "s", "user": "u"}, f)
-run(["llm-once", f"{h}/quizme/.jobs/1.json"], h)
+with open(f"{h}/quizme/.jobs/1.json", "w") as f: json.dump({"model": "", "system": "s", "messages": [{"role": "user", "content": "u"}]}, f)
+run(["llm-stream", f"{h}/quizme/.jobs/1.json"], h)
 check("3 llm.env without MODEL: the server's own \"default\" is asked for", asked[:1] == ["default"], asked)
 llm_env(model="big-27b")
 asked.clear()
-run(["llm-once", f"{h}/quizme/.jobs/1.json"], h)
+run(["llm-stream", f"{h}/quizme/.jobs/1.json"], h)
 check("3 … and a MODEL there still pins it", asked[:1] == ["big-27b"], asked)
 
 

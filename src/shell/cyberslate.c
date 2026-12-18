@@ -920,7 +920,6 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		return llm_stream_main(argc, argv);
 	}
-	if (!strcmp(app, "llm-once")) return llm_once_main(argc, argv);     /* (no window: a Python app's AI question, a child) */
 	if (!strcmp(app, "https-once")) return https_once_main(argc, argv);
 	if (!strcmp(app, "radio-look")) {   /* (no window: radio.c's guard, its look by hand and for tools/bt-idle-test.py) */
 		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);

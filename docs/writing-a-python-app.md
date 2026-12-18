@@ -252,8 +252,8 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
 - **Settings**: plain on/off ones are the manifest's `switches`, drawn on its page in Apps (hold its tile) and read
   with `app.setting(key)` (rossini keeps them in `data/settings.conf`); anything more is a screen of the app's own
   (`goto_settings`), a row on that page from the manifest's `"settings": "settings"`. Journal is the switches' example.
-- **The AI**: `app.llm(system, user, done, stream=PATH)` returns at once and calls `done(ok, text)` later. The request
-  runs as `rossini llm-once` with llm.env's key, which the app never sees. `stream` is a file in `data` that fills while
+- **The AI**: `app.llm(system, user, done, stream=PATH)` returns at once and calls `done(ok, text)` later. It is
+  `app.llm_turn` with one message: the request runs as `rossini llm-stream` with llm.env's key, which the app never sees. `stream` is a file in `data` that fills while
   the answer comes. `app.cancel(job)` stops one. While a job runs, the process stays alive after the app closes
   (up to 30 min) so in-flight work finishes cleanly.
 - **Sound** (Journal's voice memos are the example). The Kindle Basic has no speaker and no microphone:

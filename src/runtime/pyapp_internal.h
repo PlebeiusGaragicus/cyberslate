@@ -213,7 +213,6 @@ void pa_snd_gone(PyApp *a);
 /* Network, LLM jobs/streams, WebSockets, secrets & grants (pyapp_net.c) */
 extern PaJob *pa_jobs[PA_JOBS];
 void pa_llm_done(int status, const char *out, void *ctx);
-void pa_start_llm(PyApp *a, const char *l, const jtok *t);
 void pa_start_check(PyApp *a, const char *l, const jtok *t);
 void pa_start_shrink(PyApp *a, const char *l, const jtok *t);
 void pa_start_image_fit(PyApp *a, const char *l, const jtok *t);

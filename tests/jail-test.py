@@ -9,7 +9,7 @@ symlink followed, by the programs that run for it; and an app's data folder is o
   2. … a body file that is a link out of the folder, in a linked folder, past "..", or outside: not read, not sent
   3. … an answer's file that is a link out, or in a linked folder: the file outside untouched
   4. … a request file that is a link out: not read
-  5. `rossini llm-once REQ STREAM ROOT`: a stream file that is a link out: the file outside untouched
+  5. `rossini llm-stream REQ ROOT`: a request that is a link out: not read
   6. an app whose data folder's name is taken by something else (no .pyapp in it) doesn't start, and says so
   7. … with no folder there: it starts, the folder made and marked
 
@@ -214,15 +214,11 @@ def mac(host):
     os.symlink(f"{TMP}/req.json", f"{data}/.jobs/2.json")
     rc, o = once(reqpath=f"{data}/.jobs/2.json")
     check("4 a request file that is a link out: not read", rc == 1 and "No request" in o and not got, (rc, o, got))
-    # 5. llm-once's stream
+    # 5. llm-stream's request
     with open(f"{sec}/llm.env", "w") as f: f.write("LLM_URL=%s/v1\nAPI_KEY=k\nMODEL=m\n" % URL)
-    with open(f"{data}/.jobs/3.json", "w") as f: json.dump({"system": "s", "user": "u"}, f)
-    os.symlink(outside, f"{data}/stream")
-    r = subprocess.run([host, "llm-once", f"{data}/.jobs/3.json", f"{data}/stream", data], env=env, capture_output=True, text=True, timeout=60)
-    check("5 llm-once: a stream file that is a link out: the file outside untouched", open(outside).read() == "SECRET-OUTSIDE", (r.returncode, r.stdout[-200:]))
     os.symlink(f"{TMP}/req.json", f"{data}/.jobs/4.json")
-    r = subprocess.run([host, "llm-once", f"{data}/.jobs/4.json", "", data], env=env, capture_output=True, text=True, timeout=60)
-    check("5 … a request that is a link out: not read", r.returncode == 1 and "No request" in r.stdout, (r.returncode, r.stdout[-200:]))
+    r = subprocess.run([host, "llm-stream", f"{data}/.jobs/4.json", data], env=env, capture_output=True, text=True, timeout=60)
+    check("5 llm-stream: a request that is a link out: not read", r.returncode == 1 and "No request" in r.stdout, (r.returncode, r.stdout[-200:]))
     # 6, 7. the data folder's mark
     def shot(h):
         e = dict(os.environ, CYBERSLATE_HOME=h, CYBERSLATE_DIR=KD, CYBERSLATE_SECRETS=sec, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_PREVIEW="1", SHOT_NOW="1794508200",

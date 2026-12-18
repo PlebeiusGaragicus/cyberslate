@@ -96,6 +96,7 @@ typedef struct { char name[160], efforts[120], def[24]; long context; int thinks
 int llm_model_meta(const char *id, LlmModel *m);
 int llm_effort_rank(const char *e);
 const char *llm_effort_for(const LlmModel *m, const char *choice);
+extern const char *const LLM_EFFORT_NAMES[7];   /* none … max, lowest first (llm_core.c) */
 typedef struct { char name[32], label[64], length[12], thinking[12]; int order, hidden; char *body; } Skill;
 int skills_load(Skill **out);
 void skills_free(Skill *s, int n);
@@ -103,5 +104,4 @@ const Skill *skill_of(const Skill *s, int n, const char *text, const char **rest
 int llm_book_fits(long tokens, long context);
 char *llm_voice_context(char *const *dirs, int n);
 char *llm_book_tools_claude(void);
-int llm_complete(const char *system, const char *user, int stream_fd, char **out, int *cut, char *err, size_t errn);
 #endif

@@ -95,5 +95,4 @@ int ws_relay_main(int argc, char **argv);
 int https_once_main(int argc, char **argv);
 int image_fit_main(int argc, char **argv);
 int llm_stream_main(int argc, char **argv);
-int llm_once_main(int argc, char **argv);
 #endif

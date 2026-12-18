@@ -47,7 +47,7 @@ SYSTEM = "You are the test's model."
 CASES = [("plain", "", ["Hello there"], None, 0), ("tool", "", ['use tool: add {"a": 2, "b": 3}'], ADD, 0),
          ("claude", CLAUDE, ["think Hi", "And again"], None, 0), ("ctool", CLAUDE, ['use tool: add {"a": 20, "b": 22}'], ADD, 0),
          ("stop", "", ["slow please"], None, 3), ("fail", "", ["fail now"], None, 0), ("skill", "", ["/echo tides"], None, 0),
-         ("private", CLAUDE, ["My memo's words"], None, 0)]
+         ("private", CLAUDE, ["My memo's words"], None, 0), ("once", "", ["One question"], None, 0)]
 
 
 class Home(Screen):
@@ -83,6 +83,14 @@ class TurnTest(kit.App):
         os.replace(os.path.join(self.data, "out", name + ".json.tmp"), os.path.join(self.data, "out", name + ".json"))
 
     def case(self, name, model, says, tools, stop_at):
+        if name == "once":   # (app.llm: one question, one answer, its stream file)
+            sp = os.path.join(self.data, "once.txt")
+            def got(ok, text):
+                self.state[name] = "done"
+                self.put(name, [["once", ok, text], ["stream", open(sp).read()]])
+                self.redraw(RD_FAST)
+            self.llm(SYSTEM, says[0], got, stream=sp)
+            return
         conv = agentkit.Conversation(os.path.join(self.data, "c", name + ".jsonl"))
         heard, says, n = [], list(says), [0]
         def say():
@@ -220,6 +228,10 @@ h, rq = run(7, "private")
 check("private (a memo's brief): Claude asked for is refused, nothing sent anywhere", h[-2][0] == "err" and "Studio's own model only" in h[-2][1]
       and len(rq) == 0, (h, len(rq)))
 
+h, rq = run(8, "once")
+check("app.llm: one question on the same transport, its answer and its stream file",
+      h[0] == ["once", True, "You said: One question"] and h[1] == ["stream", "You said: One question"]
+      and rq[0]["body"]["messages"][-1] == {"role": "user", "content": "One question"} and rq[0]["body"]["messages"][0]["content"] == "You are the test's model.", (h, rq[0]["body"] if rq else None))
 if not all(ok):
     print(s.logtext()[-1500:])
     try: print(open(f"{s.home}/logs/pyapp-turntest.txt").read()[-2500:])

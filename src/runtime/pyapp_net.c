@@ -1,10 +1,9 @@
 /*
  * pyapp_net.c — Python app network/LLM jobs, WebSockets, secrets/grants, and privileged subcommands
- * (llm-once, https-once, image-fit, ws-relay).
+ * (https-once, image-fit, ws-relay).
  */
 #include "pyapp_internal.h"
 
-/* {"c":"llm","id":N,"req":PATH,"stream":PATH}: `rossini llm-once REQ STREAM` (the paths in its data folder only) */
 PaJob *pa_jobs[PA_JOBS];   /* (the AI questions running: a cancel finds its child) */void pa_llm_done(int status, const char *out, void *ctx) {	PaJob *j = ctx;
 	PyApp *a = j->a;
 	for (int i = 0; i < PA_JOBS; i++)
@@ -25,29 +24,6 @@ int pa_in_data(const PyApp *a, const char *p) {   /* P is in the app's data fold
 	char d[700];
 	snprintf(d, sizeof(d), "%s/%s/", cs_home, a->id);
 	return !strncmp(p, d, strlen(d)) && !strstr(p, "/../");
-}
-void pa_start_llm(PyApp *a, const char *l, const jtok *t) {	int id = json_get(l, t, 0, "id"), rq = json_get(l, t, 0, "req"), st = json_get(l, t, 0, "stream");
-	char req[700] = "", strm[700] = "", qs[1100], qr[1500], qt[1500], cmd[6000];
-	if (id < 0 || rq < 0) return;
-	json_str(l, t, rq, req, sizeof(req));
-	if (st >= 0) json_str(l, t, st, strm, sizeof(strm));
-	PaJob *j = malloc(sizeof(PaJob));
-	if (!j) return;
-	*j = (PaJob){a, (long)json_int(l, t, id), a->jobs_gen, 0, ""};
-	if (!pa_in_data(a, req) || (strm[0] && !pa_in_data(a, strm))) {
-		pa_log(a, "llm %ld refused: its files must be in %s/%s/", j->id, cs_home, a->id);
-		pa_llm_done(1, "refused: the request's files must be in the app's data folder", j);
-		return;
-	}
-	char dd[700], qd[1500];
-	pa_data(a->id, dd, sizeof(dd));
-	sh_quote(qs, sizeof(qs), self_exe), sh_quote(qr, sizeof(qr), req), sh_quote(qt, sizeof(qt), strm), sh_quote(qd, sizeof(qd), dd);
-	snprintf(cmd, sizeof(cmd), "exec %s llm-once %s %s %s 2>>%s/logs/pyapp-%s.txt", qs, qr, qt, qd, cs_home, a->id);
-	pa_log(a, "llm %ld: started", j->id);
-	j->pid = spawn(cmd, pa_llm_done, j);
-	if (j->pid <= 0) { pa_log(a, "llm %ld: couldn't start", j->id); return; }   /* (llm_done comes anyway) */
-	for (int i = 0; i < PA_JOBS; i++)
-		if (!pa_jobs[i]) { pa_jobs[i] = j; break; }
 }
 /* {"c":"app_check","id":N,"app":ID}: a builder's (the Vibe code app's) ask: `rossini app-check ID`, a child: the
  * vibe-coded app ID started once with no screen; its answer is that program's line of JSON ({"ev":"job"}) */
@@ -637,37 +613,6 @@ void pa_secret_url_set(PyApp *a, const char *l, const jtok *t) {	char name[64] =
 	pa_log(a, "its secret address %s set (on %s)", name, h);
 }
 
-
-/* ---- `rossini llm-once REQ.json [STREAM [ROOT]]`: an app's question to the AI (a child; llm.env's key, never the app's) */
-int llm_once_main(int argc, char **argv) {
-	if (argc < 3) { fprintf(stderr, "usage: cyberslate llm-once REQ.json [STREAM [ROOT]]\n"); return 2; }
-	/* ROOT (an app's data folder, from rossini): REQ and STREAM are the app's words, and this runs as root (the key):
-	 * both opened beneath ROOT, no symlink followed, so neither is ever another file */
-	const char *root = argc > 4 && argv[4][0] ? argv[4] : NULL;
-	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
-	cs_home = env_or("CYBERSLATE_HOME", cs_dir);
-	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
-	tzset();
-	static char req[256 * 1024];
-	int n = root ? (int)read_beneath(root, argv[2], req, sizeof(req)) : read_file(argv[2], req, sizeof(req));
-	if (n <= 0) { printf("No request (%s)\n", argv[2]); return 1; }
-	static jtok t[64];
-	if (json_parse(req, (size_t)n, t, 64) < 1 || t[0].type != J_OBJ) { printf("The request isn't JSON\n"); return 1; }
-	int si = json_get(req, t, 0, "system"), ui = json_get(req, t, 0, "user");
-	char *sys_ = si >= 0 ? json_strdup(req, t, si) : NULL, *user = ui >= 0 ? json_strdup(req, t, ui) : NULL;
-	if (!user) { printf("The request has no user text\n"); free(sys_); return 1; }
-	int fd = !(argc > 3 && argv[3][0]) ? -1 : root ? open_beneath(root, argv[3], O_WRONLY | O_CREAT | O_TRUNC, 0644)
-		 : open(argv[3], O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	char *reply = NULL, err[600];
-	int cut = 0, rc = llm_complete(sys_ ? sys_ : "", user, fd, &reply, &cut, err, sizeof(err));
-	if (fd >= 0) close(fd);
-	free(sys_), free(user);
-	if (rc) { printf("%s\n", err); return 1; }
-	fputs(reply ? reply : "", stdout);
-	if (cut) fprintf(stderr, "llm-once: the answer was cut off\n");
-	free(reply);
-	return 0;
-}
 
 /* ---- `rossini https-once REQ.json [APP]`: an app's web request (a child; as nobody: TLS is all it adds to what the
  * app's own Python can do). REQ: {"method", "url", "headers": [[name, value], …], "body": text, "body_file": path, "out":

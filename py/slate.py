@@ -1276,18 +1276,25 @@ class App:
         self._send({"c": "log", "m": msg})
 
     def llm(self, system, user, done, stream=None):
-        """Ask the AI the Bot uses. DONE(ok, text) is called later, on this app's loop (ok False: text says why).
-        STREAM: a file in the app's data folder the reply is written into while it comes (to show progress)."""
-        self._jid += 1
-        j = self._jid
-        os.makedirs(os.path.join(self.data, ".jobs"), exist_ok=True)
-        req = os.path.join(self.data, ".jobs", "%d.json" % j)
-        with open(req, "w") as f: json.dump({"system": system, "user": user}, f)
-        self._jobs[j] = done
-        self._busy += 1
-        self._send({"c": "llm", "id": j, "req": req, "stream": stream or ""})
-        log("llm %d: asked (%d + %d chars)%s" % (j, len(system), len(user), " → " + stream if stream else ""))
-        return j
+        """One question to the Studio's model, one answer: DONE(ok, text) is called later, on this app's loop (ok False:
+        text says why). STREAM: a file in the app's data folder the reply is written into while it comes (to show
+        progress). Returns a job for cancel(). It is llm_turn() with one message (agentkit.run_turn is a whole chat)."""
+        got: list[str] = []
+        if stream:
+            try: open(stream, "w").close()
+            except OSError: stream = None
+
+        def on(what, v):
+            if what == "text":
+                got.append(v or "")
+                if stream:
+                    try:
+                        with open(stream, "a", encoding="utf-8") as f: f.write(v or "")
+                    except OSError: pass
+            elif what == "done": done(True, "".join(got).strip())
+            elif what == "err": done(False, str(v or "the model didn't answer"))
+            elif what == "stopped": done(False, "cancelled")
+        return self.llm_turn({"model": "", "system": system, "messages": [{"role": "user", "content": user}], "effort": "high", "think": False}, on)
 
     def app_check(self, app_id: str, done: "Callable[[CheckResult], None]", taps: "list[tuple[float, float]] | None" = None) -> int:
         """(The app that writes apps only: app.json "builder".) Start the vibe-coded app APP_ID once with no screen, as

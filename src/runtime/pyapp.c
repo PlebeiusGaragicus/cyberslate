@@ -1334,7 +1334,6 @@ static void on_line(char *l) {
 		int f = json_get(l, t, 0, "sleep"), y = json_get(l, t, 0, "sync"), g = json_get(l, t, 0, "bg");
 		caps_save(a, f >= 0 && json_int(l, t, f), y >= 0 && json_int(l, t, y), g >= 0 && json_int(l, t, g));
 	}
-	else if (json_eq(l, t, c, "llm")) pa_start_llm(a, l, t);
 	else if (json_eq(l, t, c, "app_check")) pa_start_check(a, l, t);
 	else if (json_eq(l, t, c, "open_app")) {   /* {"c":"open_app","app":ID}: a builder (the Vibe code app), in front, opens an
 						   * app it wrote: the folders looked at again first (it may be minutes old) */
