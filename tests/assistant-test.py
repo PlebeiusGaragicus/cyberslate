@@ -1330,6 +1330,339 @@ if asked and not crashed:
     check("every tool the model is given has its branch in the dispatcher, and the other way round",
           all(('"%s"' % n) in src_d.split("def _dispatch", 1)[1] for n in names) and len(names) == len(set(names)), names)
 
+# ==============================================================================
+# 7. Phase 2 polish: exact Undo, /files/ web viewer, Blank Slate read, Oracle, consolidation
+# ==============================================================================
+print("\n[7] Exact Undo, /files/ Markdown web viewer, Blank Slate read, Oracle, consolidation")
+import socket
+import urllib.error
+import urllib.request
+import calread
+import consolidate
+import sessionlog
+
+# 6a. Exact Undo of todo_add never deletes an older same-titled to-do
+p2_home = os.path.join(tmp, "p2home")
+os.makedirs(os.path.join(p2_home, "assistant"), exist_ok=True)
+os.makedirs(os.path.join(p2_home, "calendar", "inbox"), exist_ok=True)
+cal_dir_p2 = os.path.join(p2_home, "calendar")
+old_todo = {"title": "Buy milk", "notes": "from last week", "priority": "normal", "uid": "old-uid-1", "created": "2026-11-01"}
+with open(os.path.join(cal_dir_p2, "todo.jsonl"), "w", encoding="utf-8") as f:
+    f.write(json.dumps(old_todo) + "\n")
+
+handed_items = []
+class _UndoApp:
+    def __init__(self, data):
+        self.data = data
+        self._seq = 0
+    def hand(self, target, payload, **kw):
+        self._seq += 1
+        handed_items.append((target, dict(payload)))
+        p = os.path.join(p2_home, target, "inbox", f"{self._seq:04d}.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+
+uapp = _UndoApp(os.path.join(p2_home, "assistant"))
+prop_add, err_add = calread.build_proposal(uapp, "propose_todo", {"title": "Buy milk", "notes": "organic"})
+check("build_proposal creates todo_add proposal", prop_add is not None and not err_add, err_add)
+calread.execute_proposal(uapp, prop_add)
+added_at_val = prop_add["inbox"].get("added_at", "")
+check("execute_proposal stamps added_at on todo_add", bool(added_at_val), prop_add["inbox"])
+# Undo BEFORE Calendar has filed the inbox item!
+ok_rev, msg_rev = calread.revert_proposal(uapp, prop_add)
+check("revert_proposal emits todo_delete carrying matching added_at when unfiled",
+      ok_rev and handed_items[-1][1].get("kind") == "todo_delete" and handed_items[-1][1].get("added_at") == added_at_val
+      and not handed_items[-1][1].get("uid"),
+      handed_items[-1])
+
+# Run Calendar's real Store + todo.op + file_inbox in a clean subprocess (calendar has its own views.py)
+def _run_cal_file_inbox(cdir):
+    code = (
+        "import json, os, sys\n"
+        f"sys.path[:0] = [{os.path.join(ROOT, 'pyapps', 'calendar')!r}, {os.path.join(ROOT, 'py')!r}]\n"
+        "import store, todo, main as cal_main\n"
+        "class S(todo.TodoMixin):\n"
+        "    def __init__(self, d):\n"
+        "        self.data = d; self._S = store.Store(d); self.sync_at = 0.0\n"
+        "    def st(self): return self._S\n"
+        "    def inbox_dir(self): return os.path.join(self.data, 'inbox')\n"
+        "    def inbox_items(self):\n"
+        "        d = self.inbox_dir()\n"
+        "        return [(os.path.join(d, n), json.load(open(os.path.join(d, n)))) for n in sorted(os.listdir(d)) if n.endswith('.json')]\n"
+        "    def sync_soon(self): pass\n"
+        "    def refresh(self): pass\n"
+        "    def secret_info(self, _n): return {}\n"
+        "    def logm(self, _s): pass\n"
+        f"a = S({cdir!r})\n"
+        "cal_main.file_inbox(a)\n"
+        "with a.st() as st:\n"
+        "    print(json.dumps(st.items))\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    return json.loads(r.stdout)
+
+items_after_unfiled = _run_cal_file_inbox(cal_dir_p2)
+remaining = [(t.get("uid"), t.get("title"), t.get("notes")) for t in items_after_unfiled]
+check("file_inbox deletes ONLY the newly added to-do and preserves the older same-titled to-do",
+      remaining == [("old-uid-1", "Buy milk", "from last week")], remaining)
+
+# Now test Undo AFTER Calendar has already filed the new to-do
+prop_add2, _ = calread.build_proposal(uapp, "propose_todo", {"title": "Buy milk", "notes": "second batch"})
+calread.execute_proposal(uapp, prop_add2)
+items_filed = _run_cal_file_inbox(cal_dir_p2)
+two_items = [(t.get("title"), t.get("added_at", "")) for t in items_filed]
+check("filed todo_add persists added_at on the new item only",
+      len(two_items) == 2 and two_items[0][1] == "" and two_items[1][1] == prop_add2["inbox"]["added_at"], two_items)
+ok_rev2, _ = calread.revert_proposal(uapp, prop_add2)
+items_after_filed = _run_cal_file_inbox(cal_dir_p2)
+remaining2 = [(t.get("uid"), t.get("notes")) for t in items_after_filed]
+check("Undo after filing removes ONLY the matched uid and leaves older Buy milk intact",
+      ok_rev2 and remaining2 == [("old-uid-1", "from last week")], remaining2)
+
+# 6b. Read-only /files/ Markdown -> HTML viewer in Web Config AND Piggyback
+web_home = os.path.join(tmp, "webhome")
+web_cab_dir = os.path.join(web_home, "assistant", "cabinet")
+web_cab = Cabinet(web_cab_dir)
+web_cab.write_file(
+    "meals/chili.md",
+    "# Firehouse Chili\n\n| Item | Qty |\n|---|---|\n| Beef | **2 lb** |\n\n"
+    "Check [safe](https://example.com/chili) and [bad](javascript:alert(1)) and <script>alert(2)</script> `code`.\n",
+    "Add chili",
+)
+web_cab.write_file("meals/old.md", "# Old Draft\n\nSuperseded.\n", "Add old")
+_, web_arch, _ = web_cab.archive_file("meals/old.md", "cleanup")
+secret_outside = os.path.join(tmp, "outside-secret.md")
+with open(secret_outside, "w") as f:
+    f.write("TOP_SECRET_OUTSIDE\n")
+os.symlink(secret_outside, os.path.join(web_cab_dir, "escape.md"))
+
+def _free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+def _http_get(url):
+    try:
+        with urllib.request.urlopen(url, timeout=5) as r:
+            return r.status, r.headers.get("Content-Type", ""), r.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get("Content-Type", ""), e.read().decode("utf-8", errors="replace")
+
+tok_wc = "0123456789abcdef0123456789abcdef"
+wc_port = _free_port()
+wc_dir = os.path.join(tmp, "wcdir")
+os.makedirs(wc_dir, exist_ok=True)
+wc_proc = subprocess.Popen(
+    [host, "web-config", str(wc_port), tok_wc],
+    env=dict(os.environ, CYBERSLATE_DIR=wc_dir, CYBERSLATE_HOME=web_home, CYBERSLATE_SECRETS=os.path.join(tmp, "wcsec")),
+    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+)
+try:
+    rline = wc_proc.stdout.readline().strip()
+    check("web-config starts cleanly", rline.startswith("ready "), rline)
+    st0, _, h0 = _http_get(f"http://127.0.0.1:{wc_port}/{tok_wc}/")
+    check("web-config main page links to /files/", st0 == 200 and f"/{tok_wc}/files/" in h0, st0)
+    st1, _, h1 = _http_get(f"http://127.0.0.1:{wc_port}/{tok_wc}/files/")
+    check("web-config /files/ lists core & area notes and hides archive + symlinks",
+          st1 == 200 and "Firehouse Chili" in h1 and "me.md" in h1 and web_arch not in h1 and "escape.md" not in h1,
+          (st1, h1[:300]))
+    st1a, _, h1a = _http_get(f"http://127.0.0.1:{wc_port}/{tok_wc}/files/?archive=1")
+    check("web-config /files/?archive=1 shows archived notes", st1a == 200 and web_arch in h1a, st1a)
+    st2, ct2, h2 = _http_get(f"http://127.0.0.1:{wc_port}/{tok_wc}/files/meals/chili.md")
+    check("web-config /files/meals/chili.md renders Markdown & escapes XSS/javascript links",
+          st2 == 200 and "text/html" in ct2 and "<h1>Firehouse Chili</h1>" in h2 and "<table>" in h2
+          and "<strong>2 lb</strong>" in h2 and 'href="https://example.com/chili"' in h2
+          and "<code>code</code>" in h2
+          and "<script>" not in h2 and "&lt;script&gt;" in h2 and 'href="javascript:' not in h2,
+          (st2, h2[-500:]))
+    st3, ct3, h3 = _http_get(f"http://127.0.0.1:{wc_port}/{tok_wc}/files/meals/chili.md?raw=1")
+    check("web-config /files/...?raw=1 serves raw text/plain",
+          st3 == 200 and "text/plain" in ct3 and "# Firehouse Chili" in h3, (st3, ct3))
+    st4, _, _ = _http_get(f"http://127.0.0.1:{wc_port}/{tok_wc}/files/.git/HEAD")
+    st5, _, _ = _http_get(f"http://127.0.0.1:{wc_port}/{tok_wc}/files/..%2foutside-secret.md")
+    st6, _, _ = _http_get(f"http://127.0.0.1:{wc_port}/{tok_wc}/files/escape.md")
+    check("web-config /files/ blocks .git, traversal, and symlinks with 404",
+          st4 == 404 and st5 == 404 and st6 == 404, (st4, st5, st6))
+finally:
+    wc_proc.terminate()
+    wc_proc.wait(timeout=5)
+
+pb_port = _free_port()
+pb_spool = os.path.join(tmp, "pbspool")
+os.makedirs(pb_spool, exist_ok=True)
+pb_proc = subprocess.Popen(
+    [host, "piggyback-serve", str(pb_port), tok_wc, pb_spool],
+    env=dict(os.environ, CYBERSLATE_DIR=os.path.join(ROOT, "device"), CYBERSLATE_HOME=web_home),
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+)
+try:
+    prline = pb_proc.stdout.readline().strip()
+    check("piggyback-serve starts cleanly", prline.startswith("ready "), prline)
+    # Register a browser session via /hello
+    req_h = urllib.request.Request(f"http://127.0.0.1:{pb_port}/{tok_wc}/hello", data=b"sid=", method="POST")
+    with urllib.request.urlopen(req_h, timeout=5) as r:
+        pb_sid = json.loads(r.read().decode())["sid"]
+    ask_ln = pb_proc.stdout.readline().strip()
+    # Before allow: /files/ MUST return 403!
+    pst_before, _, _ = _http_get(f"http://127.0.0.1:{pb_port}/{tok_wc}/files/?sid={pb_sid}")
+    check("piggyback /files/ refuses unapproved browser with 403", pst_before == 403, (pst_before, ask_ln))
+    # Approve this exact sid
+    pb_proc.stdin.write(f"allow {pb_sid}\n")
+    pb_proc.stdin.flush()
+    time.sleep(0.05)
+    pst_after, _, ph_after = _http_get(f"http://127.0.0.1:{pb_port}/{tok_wc}/files/?sid={pb_sid}")
+    pst_note, _, ph_note = _http_get(f"http://127.0.0.1:{pb_port}/{tok_wc}/files/meals/chili.md?sid={pb_sid}")
+    check("piggyback /files/ serves cabinet index & Markdown note after approval (preserving ?sid=)",
+          pst_after == 200 and f"?sid={pb_sid}" in ph_after and "Firehouse Chili" in ph_after
+          and pst_note == 200 and "<h1>Firehouse Chili</h1>" in ph_note,
+          (pst_after, pst_note))
+finally:
+    pb_proc.terminate()
+    pb_proc.wait(timeout=5)
+
+# 6c. Blank Slate read-only search/read + migration 015 idempotency
+bs_dir = os.path.join(p2_home, "blankslate")
+os.makedirs(bs_dir, exist_ok=True)
+bs_sid = sessionlog.archive_session(
+    bs_dir,
+    [{"role": "user", "text": "Explain how mSBC Bluetooth wideband speech works"},
+     {"role": "assistant", "text": "mSBC uses 16 kHz modified subband coding over eSCO packets."}],
+    started=1760000000.0,
+    ended=1760000100.0,
+    source={"title": "Bluetooth HFP Spec"},
+)
+# Remove chats.tsv so we verify read-only search NEVER writes chats.tsv into blankslate/
+tsv_p = os.path.join(bs_dir, "chats.tsv")
+if os.path.exists(tsv_p):
+    os.unlink(tsv_p)
+with open(os.path.join(bs_dir, "held.json"), "w", encoding="utf-8") as f:
+    json.dump({"started": 1760000500.0, "updated": 1760000600.0,
+               "turns": [{"role": "user", "text": "Compare sourdough hydration ratios"},
+                         {"role": "assistant", "text": "75% hydration gives an open crumb."}]}, f)
+
+class _P2App:
+    def __init__(self, data):
+        self.data = data
+        self._wifi = (True, True)
+        self._batt = (95, True)
+        self.logs = []
+        self.llm_reqs = []
+    def wifi(self): return self._wifi
+    def piggyback(self): return False
+    def battery(self): return self._batt
+    def logm(self, s): self.logs.append(s)
+    def search_key(self): return False
+    def llm_turn(self, req, cb):
+        self.llm_reqs.append((req, cb))
+        return len(self.llm_reqs)
+    def cancel(self, _j): pass
+
+p2_app = _P2App(os.path.join(p2_home, "assistant"))
+p2_cab = Cabinet(os.path.join(p2_app.data, "cabinet"))
+p2_cab.write_file("me.md", "# About Me\n\nSECRET_OWNER_NAME_XYZ999 lives at 742 Evergreen Terrace.\n", "Private profile")
+p2_rad = radicale.RadicaleStore(p2_app)
+disp = prompts.ToolDispatcher(
+    app=p2_app, cabinet=p2_cab, rad=p2_rad,
+    on_visual=lambda _v: None, on_saved=lambda _t, _m: None,
+    on_proposal=lambda _p: None, on_tool_activity=lambda _i, _t: None,
+    answer_proposals=lambda: "None",
+)
+
+bs_list = disp.run("search_blankslate_chats", {})
+check("search_blankslate_chats lists held + archived chats without writing chats.tsv",
+      "held" in bs_list and bs_sid in bs_list and not os.path.exists(tsv_p), (bs_list, os.path.exists(tsv_p)))
+bs_q = disp.run("search_blankslate_chats", {"query": "wideband"})
+check("search_blankslate_chats filters by turn text and returns snippet",
+      bs_sid in bs_q and "held" not in bs_q and "wideband" in bs_q.lower(), bs_q)
+bs_read = disp.run("read_blankslate_chat", {"id": bs_sid})
+bs_held = disp.run("read_blankslate_chat", {"id": "held"})
+check("read_blankslate_chat reads archived and held chats read-only",
+      "mSBC uses 16 kHz" in bs_read and "75% hydration" in bs_held, (bs_read[:120], bs_held[:120]))
+
+# Migration 015 idempotency
+m15_sec = os.path.join(tmp, "m15sec")
+os.makedirs(os.path.join(m15_sec, "grants"), exist_ok=True)
+g15 = os.path.join(m15_sec, "grants", "assistant")
+open(g15, "w").write("keys=llm.env:API_KEY\nhost=api.abvstudio.net\nreads=calendar\nlocal=1\ntickets=1\n")
+m15_sh = os.path.join(ROOT, "device", "migrations", "015-assistant-reads-blankslate.sh")
+r15a = subprocess.run(["sh", m15_sh], env=dict(os.environ, CYBERSLATE_SECRETS=m15_sec), capture_output=True, text=True)
+g15_after1 = open(g15).read()
+r15b = subprocess.run(["sh", m15_sh], env=dict(os.environ, CYBERSLATE_SECRETS=m15_sec), capture_output=True, text=True)
+g15_after2 = open(g15).read()
+check("migration 015 adds blankslate to reads= idempotently",
+      r15a.returncode == 0 and r15b.returncode == 0 and "reads=calendar blankslate" in g15_after1 and g15_after1 == g15_after2,
+      (g15_after1, r15a.stdout, r15b.stdout))
+
+# 6d. ask_oracle isolation (zero private cabinet text, private=True, web_tools only, offline check)
+import agentkit
+p2_app._wifi = (False, False)
+off_res = disp.run("ask_oracle", {"question": "What is the boiling point of water at 5000 feet?"})
+check("ask_oracle refuses cleanly while offline", isinstance(off_res, str) and "offline" in off_res.lower(), off_res)
+
+p2_app._wifi = (True, True)
+p2_app.llm_reqs.clear()
+ora = disp.run("ask_oracle", {"question": "What is the boiling point of water at 5000 feet?", "recency": "year"})
+check("ask_oracle returns agentkit.Later when online", isinstance(ora, agentkit.Later), type(ora))
+ora_out = []
+if isinstance(ora, agentkit.Later):
+    ora.start(lambda text, err=False: ora_out.append((text, err)))
+    check("ask_oracle launches stateless local-Studio turn with ZERO private context and web_tools only",
+          len(p2_app.llm_reqs) == 1
+          and p2_app.llm_reqs[0][0].get("private") is True
+          and p2_app.llm_reqs[0][0].get("model") == "default"
+          and "SECRET_OWNER_NAME_XYZ999" not in json.dumps(p2_app.llm_reqs[0][0])
+          and sorted(t["name"] for t in p2_app.llm_reqs[0][0].get("tools", [])) == ["web_fetch", "web_search"],
+          p2_app.llm_reqs[0][0] if p2_app.llm_reqs else None)
+    ocb = p2_app.llm_reqs[0][1]
+    ocb("message", {"role": "assistant", "content": [{"type": "text", "text": "About 202.9 F (94.9 C). https://example.com/bp"}]})
+    ocb("done", "end_turn")
+    check("ask_oracle settles with external-reference framing and removes scratch conv",
+          len(ora_out) == 1 and not ora_out[0][1]
+          and ora_out[0][0].startswith("[Oracle web research")
+          and "202.9 F" in ora_out[0][0]
+          and not os.listdir(os.path.join(p2_app.data, ".oracle")),
+          ora_out)
+
+# 6e. Cabinet consolidation guards + tool execution
+p2_app._batt = (80, False)
+p2_app.llm_reqs.clear()
+c_res = []
+consolidate.maybe_consolidate(p2_app, p2_cab, lambda ok: c_res.append(ok))
+check("maybe_consolidate skips without network call when not charging",
+      c_res == [True] and len(p2_app.llm_reqs) == 0, (c_res, len(p2_app.llm_reqs)))
+
+p2_cab.write_file("meals/dup.md", "# Chili Copy\n\nDuplicate of chili.\n", "Add duplicate")
+p2_cab.write_file("me.md", "# About Me\n\n- Typical wake / sleep times: (not noted yet)\n- Actually wakes at 6:00 AM.\n", "Add wake time")
+p2_app._batt = (100, True)
+p2_app._wifi = (True, True)
+c_done = []
+consolidate.maybe_consolidate(p2_app, p2_cab, lambda ok: c_done.append(ok))
+check("maybe_consolidate starts local-Studio consolidation pass when charging + online + new commits",
+      len(p2_app.llm_reqs) == 1 and p2_app.llm_reqs[0][0].get("private") is True
+      and sorted(t["name"] for t in p2_app.llm_reqs[0][0].get("tools", [])) == ["archive_note", "edit_note", "list_notes", "read_note"],
+      p2_app.llm_reqs[0][0] if p2_app.llm_reqs else None)
+if p2_app.llm_reqs:
+    cb1 = p2_app.llm_reqs[0][1]
+    cb1("message", {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "t1", "name": "edit_note", "input": {
+            "path": "me.md", "old_text": "- Typical wake / sleep times: (not noted yet)\n- Actually wakes at 6:00 AM.",
+            "new_text": "- Typical wake / sleep times: 6:00 AM", "summary": "remove resolved placeholder"}},
+        {"type": "tool_use", "id": "t2", "name": "archive_note", "input": {
+            "path": "meals/dup.md", "reason": "duplicate"}},
+    ]})
+    cb1("done", "tool_use")
+    if len(p2_app.llm_reqs) == 2:
+        cb2 = p2_app.llm_reqs[1][1]
+        cb2("message", {"role": "assistant", "content": [{"type": "text", "text": "Consolidated 2 items."}]})
+        cb2("done", "end_turn")
+check("consolidation commits edit + archive and records state so next pass skips",
+      c_done == [True] and "(not noted yet)" not in p2_cab.read_raw("me.md")
+      and not os.path.exists(os.path.join(p2_cab.root, "meals/dup.md"))
+      and consolidate.needs_consolidation(p2_app, p2_cab)[0] is False,
+      (c_done, consolidate.needs_consolidation(p2_app, p2_cab)))
+
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nResult: {ok_n} passed, {fail_n} failed")
 print("assistant-test: " + ("FAILED" if fail_n else "ok"))

@@ -60,7 +60,7 @@ def _write(p, text):
 
 
 class Store:
-    FIELDS = ("title", "notes", "priority", "due", "remind", "done", "created", "star", "uid", "href", "etag")   # (remind:
+    FIELDS = ("title", "notes", "priority", "due", "remind", "done", "created", "star", "added_at", "uid", "href", "etag")   # (remind:
     # "HH:MM" on the due day, local: an alert on the phone then, as Reminders' "Remind me")
 
     def __init__(self, folder, on_save=None):
@@ -127,7 +127,7 @@ class Store:
             d = {"title": t.get("title", "")}
             if t.get("notes"): d["notes"] = t["notes"]
             d["priority"] = t.get("priority", PRI_KEYS[P_DEFAULT])
-            for k in ("due", "remind", "done", "created", "star", "uid", "href", "etag"):
+            for k in ("due", "remind", "done", "created", "star", "added_at", "uid", "href", "etag"):
                 if t.get(k): d[k] = t[k]
             if t.get("dirty"): d["dirty"] = t["dirty"]
             lines.append(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n")

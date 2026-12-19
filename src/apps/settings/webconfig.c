@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "cab_web.h"
 #include "cfg.h"
 #include "httpd.h"
 #include "json.h"
@@ -162,6 +163,9 @@ static void page(int fd, const char *query) {
 	field("New event: calendar", "ev_cal", "add-event.env", "CALENDAR", NULL);
 	form_end();
 
+	put("<div style=\"background:#fff;margin:14px 12px;padding:14px 14px 16px;border-radius:12px;border:1px solid #ddd\">"
+	    "<h2>Assistant notes</h2><p class=w>Read-only view of your Assistant's Markdown notes on this Kindle.</p>"
+	    "<a class=dl href=\"/"), put(token), put("/files/\">Open Assistant notes &rsaquo;</a></div>\n");
 	ssh_section();
 	form_start("wifi", "Add a Wi-Fi network", direct ? "Joined after this session, when the Kindle is back on Wi-Fi."
 							    : "Saved when you leave Web Config on the Kindle.");
@@ -273,6 +277,11 @@ static void serve(int fd) {
 	}
 	const char *rest = q.path + 1 + tl;
 	if (!strcmp(q.method, "GET") && (!*rest || !strcmp(rest, "/"))) { page(fd, q.query); return; }
+	if (!strcmp(q.method, "GET")) {
+		char base[96];
+		snprintf(base, sizeof(base), "/%s", token);
+		if (cab_web_serve(fd, rest, q.query, base, "", "Settings")) return;
+	}
 	if (!strcmp(q.method, "GET") && !strcmp(rest, "/ssh/" SSH_SHARE_FILE)) {   /* (the key, as a file) */
 		static char pem[1200];
 		if (!ssh_share_pem(pem, sizeof(pem))) { httpd_text(fd, 404, "no key: make it on the page first"); return; }

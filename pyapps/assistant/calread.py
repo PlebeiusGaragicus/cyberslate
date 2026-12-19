@@ -306,9 +306,12 @@ def build_proposal(app: Any, tool_name: str, args: dict[str, Any]) -> tuple[dict
 
 def execute_proposal(app: Any, proposal: dict[str, Any]) -> None:
     """Hand an approved proposal to the Calendar app via the generic inbox contract."""
+    inbox = proposal["inbox"]
+    if inbox.get("kind") == "todo_add" and not inbox.get("added_at"):
+        inbox["added_at"] = str(int(time.time() * 1000))
     app.hand(
         "calendar",
-        proposal["inbox"],
+        inbox,
         open="handed" if proposal.get("open_calendar") else "",
         keep=True,
     )
@@ -350,9 +353,25 @@ def revert_proposal(app: Any, proposal: dict[str, Any]) -> tuple[bool, str]:
     if kind == "todo_add" and inbox.get("title"):
         cal_dir = calendar_dir(app)
         title = str(inbox.get("title", "")).strip()
+        added_at = str(inbox.get("added_at") or "").strip()
         want = title.lower()
-        hit = next((t for t in reversed(_load_todos(cal_dir)) if str(t.get("title", "")).strip().lower() == want and t.get("uid")), None)
-        payload = {"kind": "todo_delete", "uid": str(hit["uid"])} if hit else {"kind": "todo_delete", "title": title}
+        todos = _load_todos(cal_dir)
+        if added_at:
+            hit = next(
+                (t for t in reversed(todos)
+                 if str(t.get("added_at", "")).strip() == added_at
+                 and str(t.get("title", "")).strip().lower() == want
+                 and t.get("uid")),
+                None,
+            )
+            payload: dict[str, Any] = (
+                {"kind": "todo_delete", "uid": str(hit["uid"])}
+                if hit else
+                {"kind": "todo_delete", "title": title, "added_at": added_at}
+            )
+        else:
+            hit = next((t for t in reversed(todos) if str(t.get("title", "")).strip().lower() == want and t.get("uid")), None)
+            payload = {"kind": "todo_delete", "uid": str(hit["uid"])} if hit else {"kind": "todo_delete", "title": title}
         app.hand("calendar", payload, open="", keep=True)
         return True, f"Removed to-do \"{title}\""
     return False, "Cannot revert this item automatically"

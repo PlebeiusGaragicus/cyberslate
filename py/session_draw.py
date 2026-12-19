@@ -96,6 +96,9 @@ class _SessionDrawMixin:
             d.hot(HOT_VOICE, x + kit.TTS_S, y, kit.TTS_CARET, kit.TTS_S, 16)
 
     def draw(self: Any, d: Draw) -> None:
+        if self.detail_modal:
+            self._draw_detail_modal(d, self.detail_modal)
+            return
         d.fill_rect(0, 0, DW, DH, WHITE)
         d.header_n(self.title, ([("+", HOT_NEW)] if self.new_button else []) + ([("…", HOT_KEPT)] if self.kept_list else []) + self.header_extra())
         self._draw_voice_btn(d)
@@ -180,8 +183,6 @@ class _SessionDrawMixin:
         self._draw_footer(d, w)
         if self.voice_card_open:
             kit.voice_card(d, self.a, self.vx + kit.TTS_S + kit.TTS_CARET / 2.0)
-        if self.detail_modal:
-            self._draw_detail_modal(d, self.detail_modal)
 
     def _draw_tool_icon(self: Any, d: Draw, icon: str, cx: float, cy: float) -> None:
         """Crisp 14x14 vector mini-icon for inline tool-activity pills."""
@@ -255,7 +256,8 @@ class _SessionDrawMixin:
             d.text_box(SEMI, 9.0, x + 32.0 + bw, by, bw, 48.0, CENTRE, WHITE, yes_lbl)
 
     def _draw_detail_modal(self: Any, d: Draw, m: dict[str, Any]) -> None:
-        """Popup detail card for tapping a ticket, to-do, calendar event, or note pill."""
+        """Popup detail card for tapping a ticket, to-do, calendar event, or note pill, over the screen blurred."""
+        d.backdrop()
         d.hot_plain(HOT_MODAL_BG, 0, 0, DW, DH)
         cw = DW - 2 * MARGIN - 24.0
         cx = (DW - cw) / 2.0
@@ -270,9 +272,8 @@ class _SessionDrawMixin:
         ch = 24.0 + 28.0 + n_t * lh_t + (28.0 if sub else 0.0) + (14.0 + n_b * lh_b if body else 0.0) + 24.0 + 54.0 + 22.0
         ch = min(DH - 160.0, max(230.0, ch))
         cy = (DH - ch) / 2.0
-        d.round_rect(cx + 6, cy + 8, cw, ch, 18, DARK)
-        d.round_rect(cx, cy, cw, ch, 18, WHITE)
-        d.round_frame(cx, cy, cw, ch, 18, 2.5, BLACK)
+        d.round_rect(cx, cy, cw, ch, 24, WHITE)
+        d.round_frame(cx, cy, cw, ch, 24, 3.0, BLACK)
         ty = cy + 20.0
         d.text_box(SEMI, 8.5, cx + 22, ty, iw, 26, LEFT, DARK, str(m.get("head") or "Details"))
         ty += 28.0

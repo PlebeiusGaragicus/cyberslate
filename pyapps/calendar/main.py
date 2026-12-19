@@ -148,7 +148,17 @@ def file_inbox(a):
                 t = S.by_uid(uid) if uid else None
                 if t is None and kind == "todo_delete" and it.get("title"):
                     want = todo.first_line(str(it["title"])).strip().lower()
-                    t = next((x for x in reversed(S.items) if str(x.get("title", "")).strip().lower() == want and not x.get("done")), None)
+                    added_at = str(it.get("added_at") or "").strip()
+                    if added_at:
+                        t = next(
+                            (x for x in reversed(S.items)
+                             if str(x.get("added_at", "")).strip() == added_at
+                             and str(x.get("title", "")).strip().lower() == want
+                             and not x.get("done")),
+                            None,
+                        )
+                    else:
+                        t = next((x for x in reversed(S.items) if str(x.get("title", "")).strip().lower() == want and not x.get("done")), None)
                     if t is not None: uid = str(t.get("uid", ""))
             if t is not None:
                 if kind == "todo_done": a.op("done", uid, True)
@@ -167,7 +177,7 @@ def file_inbox(a):
         title = todo.first_line(str(it.get("title", ""))).strip()
         if title:
             due = str(it.get("due", ""))[:10]
-            a.op("save", "", title, str(it.get("notes", "")), due, todo.P_DEFAULT, str(it.get("remind", ""))[:5] if due else "")
+            a.op("save", "", title, str(it.get("notes", "")), due, todo.P_DEFAULT, str(it.get("remind", ""))[:5] if due else "", str(it.get("added_at", "")).strip())
             a.logm('todo: "%s" added by the Assistant%s' % (title[:80], " (due %s %s)" % (due, it.get("remind", "")) if due else ""))
             n += 1
         try: os.unlink(path)

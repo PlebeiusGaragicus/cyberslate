@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from typing import Any
+from typing import Any, Callable
 
 import kit
 import sessionkit
@@ -36,6 +36,7 @@ from slate import (
 
 from cabinet import Cabinet
 import calread
+import consolidate
 from prompts import ToolDispatcher, system_prompt, tool_specs
 from radicale import RadicaleStore
 
@@ -208,7 +209,11 @@ class SessionScreen(sessionkit.SessionScreen):
                 },
             ]
             if kind == "detail":
-                self.detail_modal = self.build_detail(len(self.turns) - 1)
+                def _open_detail() -> None:
+                    self.a.backdrop()
+                    self.detail_modal = self.build_detail(len(self.turns) - 1)
+                    self.a.redraw(RD_FAST)
+                self.a.after_frame(_open_detail)
 
     def build_detail(self, turn_idx: int) -> dict[str, Any] | None:
         if not (0 <= turn_idx < len(self.turns)):
@@ -535,6 +540,15 @@ class AssistantApp(sessionkit.SessionApp):
         super().setup()
         self.cab = Cabinet(os.path.join(self.data, "cabinet"))
         self.rad = RadicaleStore(self)
+
+    def sync(self, done: Callable[[Any], None]) -> None:
+        def _after_audio(ok: Any) -> None:
+            cab = getattr(self, "cab", None)
+            if cab is None:
+                done(ok)
+                return
+            consolidate.maybe_consolidate(self, cab, lambda _cok: done(ok))
+        super().sync(_after_audio)
 
 
 def goto_files(a: AssistantApp) -> None:

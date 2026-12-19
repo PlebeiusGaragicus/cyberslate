@@ -438,6 +438,7 @@ class TodoMixin:
             elif what == "save":
                 title, notes, due, pri = args[:4]
                 remind = args[4] if len(args) > 4 and due else ""
+                added_at = str(args[5]).strip() if len(args) > 5 and args[5] else ""
                 if not title and not notes:
                     if t: self.logm("todo: emptied, deleted"); S.delete(t, synced); r["changed"] = 1
                     else: wrote = False
@@ -451,6 +452,7 @@ class TodoMixin:
                         else: t.pop("due", None)
                         if remind: t["remind"] = remind
                         else: t.pop("remind", None)
+                        if new and added_at: t["added_at"] = added_at
                         S.touch(t)
                         r["changed"] = 1
                     else: wrote = False

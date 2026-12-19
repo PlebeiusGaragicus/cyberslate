@@ -7,7 +7,7 @@ S=${CYBERSLATE_SECRETS:-/var/local/cyberslate}
 mkdir -p "$S/grants" "$S/pyapps/assistant" || exit 1
 
 if [ ! -e "$S/grants/assistant" ]; then
-	printf 'keys=voice.env:API_KEY llm.env:API_KEY llm.env:KEY\nhost=api.abvstudio.net\nreads=calendar\nlocal=1\ntickets=1\n' > "$S/grants/assistant" &&
+	printf 'keys=voice.env:API_KEY llm.env:API_KEY llm.env:KEY\nhost=api.abvstudio.net\nreads=calendar blankslate\nlocal=1\ntickets=1\n' > "$S/grants/assistant" &&
 		chmod 660 "$S/grants/assistant" && echo "grants/assistant written"
 else
 	echo "grants/assistant is there: left"

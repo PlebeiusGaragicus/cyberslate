@@ -839,6 +839,7 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
             tidx = self.saved_hot_map[e.hot]
             modal = self.build_detail(tidx)
             if modal:
+                self.a.backdrop()
                 self.detail_modal = modal
                 self.a.redraw(RD_FAST)
             return

@@ -14,6 +14,8 @@ h1 { font-size: 22px; margin: 0 0 2px; }
 small { color: #555; }
 #state { font-size: 21px; font-weight: 700; padding: 14px; border: 2px solid #111; border-radius: 10px; margin: 16px 0 8px; }
 #hint { margin: 0 0 14px; }
+#notes { margin: 0 0 14px; display: none; }
+#notes a { display: inline-block; padding: 9px 14px; border: 1.5px solid #111; border-radius: 8px; color: #111; text-decoration: none; font-weight: 600; }
 #log div { border-top: 1px solid #ccc; padding: 7px 2px; }
 .ok { color: #0a6b2d; } .no { color: #b00020; } .wait { color: #555; }
 </style>
@@ -23,6 +25,7 @@ small { color: #555; }
 <small>This phone's internet, lent to the Kindle while this page is open.</small>
 <div id="state" class="wait">Asking the Kindle…</div>
 <p id="hint"></p>
+<p id="notes"><a id="notes-link" href="#" target="_blank" rel="noopener">Browse Assistant notes &rsaquo;</a></p>
 <div id="log"></div>
 <script>
 var sid = "", state = "", lost = false, carried = 0, misses = 0;
@@ -56,6 +59,11 @@ function hello() {
     });
 }
 function paint() {
+  var np = document.getElementById("notes"), nl = document.getElementById("notes-link");
+  if (np && np.style && nl) {
+    if (state === "ok" && !lost && sid) { nl.href = "files/?sid=" + encodeURIComponent(sid); np.style.display = "block"; }
+    else { np.style.display = "none"; }
+  }
   if (lost) show("no", "The Kindle isn't answering", "Is this phone still on the Kindle's Wi-Fi? Still trying…");
   else if (state === "wait") show("wait", "Waiting for the Kindle", "Tap Allow on the Kindle's screen.");
   else if (state === "ok") show("ok", "Linked" + (carried ? ": " + carried + " carried" : ""), "Keep this page open and the phone unlocked. Close it when you are done.");

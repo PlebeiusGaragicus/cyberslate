@@ -31,6 +31,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "cab_web.h"
 #include "httpd.h"
 #include "json.h"
 #include "cyberslate.h"
@@ -243,6 +244,12 @@ static void serve(int fd) {
 		return;
 	}
 	if (allowed <= 0) { reply_json(fd, 403, "{\"state\":\"wait\"}"); return; }
+	if (get && (!strcmp(rest, "/files") || !strncmp(rest, "/files/", 7))) {
+		char base[96], qs[64];
+		snprintf(base, sizeof(base), "/%s", token);
+		snprintf(qs, sizeof(qs), "?sid=%s", sid);
+		if (cab_web_serve(fd, rest, q.query, base, qs, "Piggyback")) return;
+	}
 	if (get && !strncmp(rest, "/file/", 6)) {
 		SJob *j = job_by(atol(rest + 6));
 		if (j) send_file(fd, j);
