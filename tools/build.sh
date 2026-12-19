@@ -21,8 +21,9 @@
 # Linux's input devices, are left out (src/system/host_stubs.c). The glibc helpers are not built for the Mac.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-HOST=
+HOST= KOBO=
 [ "$1" = --host ] && { HOST=1; shift; }
+[ "$1" = --kobo ] && { KOBO=1; shift; }
 R=$ROOT/src
 T=$R/toolkit
 D=$R/daemons
@@ -37,26 +38,35 @@ sha256_check() {
 	if command -v shasum >/dev/null 2>&1; then echo "$1  $2" | shasum -a 256 -c - >/dev/null
 	else echo "$1  $2" | sha256sum -c - >/dev/null; fi
 }
-B=${1:?usage: tools/build.sh [--host] BUILD_DIR}
+B=${1:?usage: tools/build.sh [--host|--kobo] BUILD_DIR}
 mkdir -p "$B"
 B=$(cd "$B" && pwd)
 CC="zig cc -target arm-linux-musleabihf -mcpu=cortex_a7"
+GLIBC_TGT=arm-linux-gnueabihf.2.20
+OUT=$ROOT/bin
 L=$B/cyberslate-arm
 AR="zig ar"
+[ -n "$KOBO" ] && L=$B/cyberslate-kobo OUT=$B/bin GLIBC_TGT=arm-linux-gnueabihf.2.19
 [ -n "$HOST" ] && CC=cc AR=ar L=$B/cyberslate-hostlib
 mkdir -p "$L"
 
 FBINK_REV=886f25f13368859ad8a899b88d04c26e19cda32e
 FB=$B/FBInk-master
+[ -n "$KOBO" ] && FB=$B/FBInk-kobo
 if [ ! -d "$FB" ]; then
 	git clone -q https://github.com/NiLuJe/FBInk.git "$FB"
 	git -C "$FB" -c advice.detachedHead=false checkout -q "$FBINK_REV"
 	git -C "$FB" submodule -q update --init --depth 1
 fi
-[ "$(git -C "$FB" rev-parse HEAD)" = "$FBINK_REV" ] || { echo "FBInk-master is not at $FBINK_REV" >&2; exit 1; }
+[ "$(git -C "$FB" rev-parse HEAD)" = "$FBINK_REV" ] || { echo "$(basename "$FB") is not at $FBINK_REV" >&2; exit 1; }
 if [ -z "$HOST" ] && [ ! -f "$L/libfbink.a" ]; then
-	touch "$FB/libi2c.built"   # Kobo-only dependency; the Makefile wants it for every target
-	make -C "$FB" -j8 staticlib KINDLE=1 MINIMAL=1 CC="$CC" AR="zig ar" RANLIB="zig ranlib" > "$L/fbink-build.log" 2>&1
+	if [ -n "$KOBO" ]; then
+		rm -f "$FB/libi2c.built"
+		make -C "$FB" -j8 staticlib KOBO=1 MINIMAL=1 CC="$CC" AR="zig ar" RANLIB="zig ranlib" > "$L/fbink-build.log" 2>&1
+	else
+		touch "$FB/libi2c.built"   # Kobo-only dependency; the Makefile wants it for every target
+		make -C "$FB" -j8 staticlib KINDLE=1 MINIMAL=1 CC="$CC" AR="zig ar" RANLIB="zig ranlib" > "$L/fbink-build.log" 2>&1
+	fi
 	cp "$FB/Release/libfbink.a" "$L/libfbink.a"
 fi
 
@@ -173,53 +183,55 @@ if [ -n "$HOST" ]; then
 	exit 0
 fi
 for f in $LINUX_ONLY; do SRCS="$SRCS $(w "$f")"; done
-mkdir -p "$ROOT/bin"
+mkdir -p "$OUT"
 UI_DEFS=$RB
 # shellcheck disable=SC2086
 objs "$L/obj" "$CC -O2 -Wall -Wextra $INC" "$T/ui.c" $SRCS
 # shellcheck disable=SC2086
-$CC -static -s -o "$ROOT/bin/cyberslate" $OBJS "$L/libfbink.a" "$L/libbearssl.a" -lm
-ls -l "$ROOT/bin/cyberslate"
+$CC -static -s -o "$OUT/cyberslate" $OBJS "$L/libfbink.a" "$L/libbearssl.a" -lm
+ls -l "$OUT/cyberslate"
+GCC="zig cc -target $GLIBC_TGT -mcpu=cortex_a7"
 # (with minimp3 and Sonic, as cyberslate-play: the Studio's voices arrive as MP3 and are sped up here)
 fresh "$L/sonic.o" "$R/third_party/sonic.c" ||
-	zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -c -o "$L/sonic.o" "$R/third_party/sonic.c"
+	$GCC -O2 -c -o "$L/sonic.o" "$R/third_party/sonic.c"
 # (each helper below: built again only when one of its sources, a header or this script is newer than it)
-fresh "$ROOT/bin/cyberslate-tts" "$A/cyberslate_tts.c" "$A/audio_shared.h" "$D/btd_pcm.h" "$L/sonic.o" ||
-zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC \
-	-o "$ROOT/bin/cyberslate-tts" "$A/cyberslate_tts.c" "$L/sonic.o" -ldl -lpthread -lm
-if strings "$ROOT/bin/cyberslate-tts" | grep -qxE 'stdout|stderr|stdin'; then
-	echo "cyberslate-tts imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
+fresh "$OUT/cyberslate-tts" "$A/cyberslate_tts.c" "$A/audio_shared.h" "$D/btd_pcm.h" "$L/sonic.o" ||
+$GCC -O2 -s -Wall -Wextra $HINC \
+	-o "$OUT/cyberslate-tts" "$A/cyberslate_tts.c" "$L/sonic.o" -ldl -lpthread -lm
+if strings "$OUT/cyberslate-tts" | grep -qxE 'stdout|stderr|stdin'; then
+	echo "cyberslate-tts imports a stdio data symbol: it would crash before main on the device" >&2; exit 1
 fi
-ls -l "$ROOT/bin/cyberslate-tts"
-fresh "$ROOT/bin/cyberslate-bt" "$D/cyberslate_bt.c" ||
-zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC -o "$ROOT/bin/cyberslate-bt" \
+ls -l "$OUT/cyberslate-tts"
+if [ -z "$KOBO" ]; then
+fresh "$OUT/cyberslate-bt" "$D/cyberslate_bt.c" ||
+$GCC -O2 -s -Wall -Wextra $HINC -o "$OUT/cyberslate-bt" \
 	"$D/cyberslate_bt.c" -ldl
-ls -l "$ROOT/bin/cyberslate-bt"
+ls -l "$OUT/cyberslate-bt"
 # Hands-Free inside btmanagerd: a library LD_PRELOADed into our own btmanagerd
-fresh "$ROOT/bin/cyberslate-hfp.so" "$D/cyberslate_hfp.c" ||
-zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra -fPIC -shared $HINC \
-	-o "$ROOT/bin/cyberslate-hfp.so" "$D/cyberslate_hfp.c" -ldl -lpthread
-if strings "$ROOT/bin/cyberslate-hfp.so" | grep -qxE 'stdout|stderr|stdin'; then
+fresh "$OUT/cyberslate-hfp.so" "$D/cyberslate_hfp.c" ||
+$GCC -O2 -s -Wall -Wextra -fPIC -shared $HINC \
+	-o "$OUT/cyberslate-hfp.so" "$D/cyberslate_hfp.c" -ldl -lpthread
+if strings "$OUT/cyberslate-hfp.so" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "cyberslate-hfp.so imports a stdio data symbol" >&2; exit 1
 fi
-ls -l "$ROOT/bin/cyberslate-hfp.so"
+ls -l "$OUT/cyberslate-hfp.so"
 # Bitchat's helper: BLE through libace_bt.so (our own declarations, ace_ble.h; on the Oasis 3, Broadcom's libbsa.so:
 # bsa_ble.h) and zlib, dlopen'ed from the Kindle; crypto built in (Monocypher 4.0.2, src/third_party/monocypher);
 # glibc, write() only, as cyberslate-play
 # (-rdynamic: the Oasis's libbsa.so takes g_lab126_log_mask from the program: src/sidecars/bsa_ble.h)
-fresh "$ROOT/bin/cyberslate-bitchat" "$S/cyberslate_bitchat.c" "$R/third_party/monocypher/monocypher.c" "$R/third_party/monocypher/monocypher-ed25519.c" ||
-zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC -rdynamic -o "$ROOT/bin/cyberslate-bitchat" \
+fresh "$OUT/cyberslate-bitchat" "$S/cyberslate_bitchat.c" "$R/third_party/monocypher/monocypher.c" "$R/third_party/monocypher/monocypher-ed25519.c" ||
+$GCC -O2 -s -Wall -Wextra $HINC -rdynamic -o "$OUT/cyberslate-bitchat" \
 	"$S/cyberslate_bitchat.c" "$R/third_party/monocypher/monocypher.c" "$R/third_party/monocypher/monocypher-ed25519.c" -ldl -lpthread
-if strings "$ROOT/bin/cyberslate-bitchat" | grep -qxE 'stdout|stderr|stdin'; then
+if strings "$OUT/cyberslate-bitchat" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "cyberslate-bitchat imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
 fi
-ls -l "$ROOT/bin/cyberslate-bitchat"
+ls -l "$OUT/cyberslate-bitchat"
+fi
 # Audiobooks' player: minimp3 + Sonic (src/third_party), libaudioClient dlopen'd, as cyberslate-tts;
 # M4B/M4A: mp4.c and FAAD2 2.11.4 (GPL-2.0+, as FBInk's GPL-3.0 already is here; the release tarball's
 # SHA-256 checked), built once for the glibc target into BUILD_DIR/cyberslate-arm/faad
 FAAD2_SHA256=ee479ccbae4a8387ab696e6f21a481bd83fe3881471cafa81b4ae59d7d3aed43
 FD=$B/faad2-2.11.4
-GCC="zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7"
 if [ ! -d "$FD" ]; then
 	curl -sSfL -o "$B/faad2-2.11.4.tar.gz" https://github.com/knik0/faad2/archive/refs/tags/2.11.4.tar.gz
 	sha256_check "$FAAD2_SHA256" "$B/faad2-2.11.4.tar.gz" ||
@@ -272,70 +284,74 @@ if [ ! -f "$L/sbc/libsbc.a" ]; then
 fi
 MICSRC="$A/sco_session.c $A/sco_cue.c $A/cvsd.c $A/msbc.c $A/memo_clean.c"   # (the call audio, its coders, the cleaning: both helpers')
 MICLIB="$L/rnnoise/librnnoise.a $L/sbc/libsbc.a"
-fresh "$ROOT/bin/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/record_words.c" "$A/record_words.h" "$A/stt_ws.c" "$A/stt_ws.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" "$A/record_words.c" "$A/stt_ws.c" "$R/toolkit/json.c" $MICSRC \
+fresh "$OUT/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/record_words.c" "$A/record_words.h" "$A/stt_ws.c" "$A/stt_ws.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$OUT/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" "$A/record_words.c" "$A/stt_ws.c" "$R/toolkit/json.c" $MICSRC \
 	$MICLIB -lpthread -lm -ldl
 # Turn-based voice call helper (Claude or ABVStudio LLM over headset SCO)
-fresh "$ROOT/bin/cyberslate-call" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/stt_ws.c" "$A/stt_ws.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$ROOT/bin/cyberslate-call" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/stt_ws.c" "$R/toolkit/json.c" $MICSRC \
+fresh "$OUT/cyberslate-call" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/stt_ws.c" "$A/stt_ws.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$OUT/cyberslate-call" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/stt_ws.c" "$R/toolkit/json.c" $MICSRC \
 	$MICLIB "$L/sonic.o" -lpthread -lm -ldl
 # Talk's call: the headset's audio both ways over a WebSocket to ABVStudio's full-duplex models (the
 # Kindle's libcurl, dlopen)
-fresh "$ROOT/bin/cyberslate-duplex" "$A/cyberslate_duplex.c" "$A/playout.c" "$A/playout.h" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/sco_session.c" "$A/sco_cue.c" "$A/sco_cue.h" "$A/cvsd.c" "$A/msbc.c" "$L/sbc/libsbc.a" ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$ROOT/bin/cyberslate-duplex" "$A/cyberslate_duplex.c" "$A/playout.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/sco_session.c" "$A/sco_cue.c" "$A/cvsd.c" "$A/msbc.c" \
+fresh "$OUT/cyberslate-duplex" "$A/cyberslate_duplex.c" "$A/playout.c" "$A/playout.h" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/sco_session.c" "$A/sco_cue.c" "$A/sco_cue.h" "$A/cvsd.c" "$A/msbc.c" "$L/sbc/libsbc.a" ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$OUT/cyberslate-duplex" "$A/cyberslate_duplex.c" "$A/playout.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/sco_session.c" "$A/sco_cue.c" "$A/cvsd.c" "$A/msbc.c" \
 	"$L/sbc/libsbc.a" -lpthread -lm -ldl
 # standalone pure-Linux power daemon (static musl, zero Amazon/glibc deps)
-fresh "$ROOT/bin/cyberslate-powerd" "$D/cyberslate_powerd.c" ||
-$CC -static -O2 -s -Wall -Wextra -o "$ROOT/bin/cyberslate-powerd" "$D/cyberslate_powerd.c"
-ls -l "$ROOT/bin/cyberslate-powerd"
+fresh "$OUT/cyberslate-powerd" "$D/cyberslate_powerd.c" ||
+$CC -static -O2 -s -Wall -Wextra -o "$OUT/cyberslate-powerd" "$D/cyberslate_powerd.c"
+ls -l "$OUT/cyberslate-powerd"
 # standalone pure-Linux Wi-Fi, DHCP & clock daemon (static musl, zero Amazon/glibc deps)
-fresh "$ROOT/bin/cyberslate-netd" "$D/cyberslate_netd.c" ||
-$CC -static -O2 -s -Wall -Wextra -o "$ROOT/bin/cyberslate-netd" "$D/cyberslate_netd.c"
-ls -l "$ROOT/bin/cyberslate-netd"
+fresh "$OUT/cyberslate-netd" "$D/cyberslate_netd.c" ||
+$CC -static -O2 -s -Wall -Wextra -o "$OUT/cyberslate-netd" "$D/cyberslate_netd.c"
+ls -l "$OUT/cyberslate-netd"
 # standalone pure-Linux Bluetooth & dual-headset audio daemon (BlueKitchen BTstack over /dev/stpbt, static musl)
 "$ROOT/tools/build-btstack.sh" "$B"
 BT_SRC="$B/btstack-1.8.3"
 BT_INC="-I$D -I$BT_SRC/src -I$BT_SRC/platform/posix -I$BT_SRC/3rd-party/bluedroid/encoder/include -I$BT_SRC/3rd-party/bluedroid/decoder/include"
-fresh "$ROOT/bin/cyberslate-btd" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_int.h" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-arm/libbtstack.a" ||
-$CC -static -Os -s -Wall -Wextra -ffunction-sections -fdata-sections -Wl,--gc-sections $BT_INC -o "$ROOT/bin/cyberslate-btd" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_stpbt.c" "$B/lib-arm/libbtstack.a" -lm
-ls -l "$ROOT/bin/cyberslate-btd"
+fresh "$OUT/cyberslate-btd" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_int.h" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-arm/libbtstack.a" ||
+$CC -static -Os -s -Wall -Wextra -ffunction-sections -fdata-sections -Wl,--gc-sections $BT_INC -o "$OUT/cyberslate-btd" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_stpbt.c" "$B/lib-arm/libbtstack.a" -lm
+ls -l "$OUT/cyberslate-btd"
 # mDNS responder for SSH (NAME.local): static musl
-mkdir -p "$ROOT/bin/sshd"
-fresh "$ROOT/bin/sshd/kmdns" "$ROOT/device/sshd/kmdns.c" ||
-$CC -static -Os -s -Wall -Wextra -o "$ROOT/bin/sshd/kmdns" "$ROOT/device/sshd/kmdns.c"
-ls -l "$ROOT/bin/sshd/kmdns"
+mkdir -p "$OUT/sshd"
+fresh "$OUT/sshd/kmdns" "$ROOT/device/sshd/kmdns.c" ||
+$CC -static -Os -s -Wall -Wextra -o "$OUT/sshd/kmdns" "$ROOT/device/sshd/kmdns.c"
+ls -l "$OUT/sshd/kmdns"
+if [ -z "$KOBO" ]; then
 # the framework's one answer powerd needs, with Amazon's UI down
-fresh "$ROOT/bin/cyberslate-kaf" "$D/cyberslate_kaf.c" ||
-$GCC -O2 -s -Wall -Wextra $HINC -o "$ROOT/bin/cyberslate-kaf" "$D/cyberslate_kaf.c" -ldl
-for f in cyberslate-mic cyberslate-call cyberslate-duplex cyberslate-kaf; do
-	if strings "$ROOT/bin/$f" | grep -qxE 'stdout|stderr|stdin'; then
-		echo "$f imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
+fresh "$OUT/cyberslate-kaf" "$D/cyberslate_kaf.c" ||
+$GCC -O2 -s -Wall -Wextra $HINC -o "$OUT/cyberslate-kaf" "$D/cyberslate_kaf.c" -ldl
+fi
+CHECK_HELPERS="cyberslate-mic cyberslate-call cyberslate-duplex"
+[ -z "$KOBO" ] && CHECK_HELPERS="$CHECK_HELPERS cyberslate-kaf"
+for f in $CHECK_HELPERS; do
+	if strings "$OUT/$f" | grep -qxE 'stdout|stderr|stdin'; then
+		echo "$f imports a stdio data symbol: it would crash before main on the device" >&2; exit 1
 	fi
-	ls -l "$ROOT/bin/$f"
+	ls -l "$OUT/$f"
 done
-fresh "$ROOT/bin/cyberslate-play" "$A/cyberslate_play.c" "$A/audio_shared.h" "$A/audio_fx.c" "$A/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" ||
+fresh "$OUT/cyberslate-play" "$A/cyberslate_play.c" "$A/audio_shared.h" "$A/audio_fx.c" "$A/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" ||
 $GCC -O2 -s -Wall -Wextra -D_FILE_OFFSET_BITS=64 $HINC -I"$FD/include" \
-	-o "$ROOT/bin/cyberslate-play" "$A/cyberslate_play.c" "$A/audio_fx.c" "$A/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" \
+	-o "$OUT/cyberslate-play" "$A/cyberslate_play.c" "$A/audio_fx.c" "$A/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" \
 	-ldl -lpthread -lm
-if strings "$ROOT/bin/cyberslate-play" | grep -qxE 'stdout|stderr|stdin'; then
-	echo "cyberslate-play imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
+if strings "$OUT/cyberslate-play" | grep -qxE 'stdout|stderr|stdin'; then
+	echo "cyberslate-play imports a stdio data symbol: it would crash before main on the device" >&2; exit 1
 fi
-ls -l "$ROOT/bin/cyberslate-play"
+ls -l "$OUT/cyberslate-play"
 # Pink Noise's sound: noise_synth.c's sounds made as they play, libaudioClient dlopen'd; glibc, write() only
-fresh "$ROOT/bin/cyberslate-noise" "$A/cyberslate_noise.c" "$A/audio_shared.h" "$D/btd_pcm.h" "$A/noise_synth.c" ||
-zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC \
-	-o "$ROOT/bin/cyberslate-noise" "$A/cyberslate_noise.c" "$A/noise_synth.c" -ldl -lpthread -lm
-if strings "$ROOT/bin/cyberslate-noise" | grep -qxE 'stdout|stderr|stdin'; then
-	echo "cyberslate-noise imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
+fresh "$OUT/cyberslate-noise" "$A/cyberslate_noise.c" "$A/audio_shared.h" "$D/btd_pcm.h" "$A/noise_synth.c" ||
+$GCC -O2 -s -Wall -Wextra $HINC \
+	-o "$OUT/cyberslate-noise" "$A/cyberslate_noise.c" "$A/noise_synth.c" -ldl -lpthread -lm
+if strings "$OUT/cyberslate-noise" | grep -qxE 'stdout|stderr|stdin'; then
+	echo "cyberslate-noise imports a stdio data symbol: it would crash before main on the device" >&2; exit 1
 fi
-ls -l "$ROOT/bin/cyberslate-noise"
+ls -l "$OUT/cyberslate-noise"
 # the apps' instrument: tone_synth.c's notes made as they play (slate.py's note_on, note, loop), as cyberslate-noise
-fresh "$ROOT/bin/cyberslate-tone" "$A/cyberslate_tone.c" "$A/audio_shared.h" "$D/btd_pcm.h" "$A/tone_synth.c" "$A/tone_synth.h" ||
-zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s -Wall -Wextra $HINC \
-	-o "$ROOT/bin/cyberslate-tone" "$A/cyberslate_tone.c" "$A/tone_synth.c" -ldl -lpthread -lm
-if strings "$ROOT/bin/cyberslate-tone" | grep -qxE 'stdout|stderr|stdin'; then
-	echo "cyberslate-tone imports a stdio data symbol: it would crash before main on the Kindle" >&2; exit 1
+fresh "$OUT/cyberslate-tone" "$A/cyberslate_tone.c" "$A/audio_shared.h" "$D/btd_pcm.h" "$A/tone_synth.c" "$A/tone_synth.h" ||
+$GCC -O2 -s -Wall -Wextra $HINC \
+	-o "$OUT/cyberslate-tone" "$A/cyberslate_tone.c" "$A/tone_synth.c" -ldl -lpthread -lm
+if strings "$OUT/cyberslate-tone" | grep -qxE 'stdout|stderr|stdin'; then
+	echo "cyberslate-tone imports a stdio data symbol: it would crash before main on the device" >&2; exit 1
 fi
-ls -l "$ROOT/bin/cyberslate-tone"
+ls -l "$OUT/cyberslate-tone"
 # the Kindle's own Wi-Fi network (hostnet.sh): hostapd, built once
-"$ROOT/tools/build-hostapd.sh" "$B"
+[ -z "$KOBO" ] && "$ROOT/tools/build-hostapd.sh" "$B" || true

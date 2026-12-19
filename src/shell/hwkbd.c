@@ -62,15 +62,16 @@ static int open_keyboard(char *name, size_t n) {
 	if (d) closedir(d);
 	return found;
 }
-static int open_pagekeys(void) {   /* the Kindle's own page-turn buttons (the Oasis 3), -1 none (the Basic) */
+static int open_pagekeys(void) {   /* hardware page-turn buttons (Oasis 3 PAGEUP/PAGEDOWN, Kobo F23/F24), -1 none */
 	for (int i = 0; i < 16; i++) {
 		char p[32];
 		snprintf(p, sizeof(p), "/dev/input/event%d", i);
 		int fd = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		if (fd < 0) continue;
 		unsigned char keys[KEY_MAX / 8 + 1] = {0};
-		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 && BIT(keys, KEY_PAGEUP) && BIT(keys, KEY_PAGEDOWN) &&
-		    !BIT(keys, KEY_A))
+		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 && !BIT(keys, KEY_A) &&
+		    ((BIT(keys, KEY_PAGEUP) && BIT(keys, KEY_PAGEDOWN)) ||
+		     (BIT(keys, KEY_F23) && BIT(keys, KEY_F24))))
 			return fd;
 		close(fd);
 	}
@@ -140,9 +141,11 @@ void hwkbd_run(int out) {
 		struct input_event ev[64];
 		if (pk >= 0 && p[1].revents) {   /* the page-turn buttons: a press (not its repeats) */
 			ssize_t m = read(pk, ev, sizeof(ev));
-			for (int i = 0; i < (int)(m / (ssize_t)sizeof(ev[0])); i++)
-				if (ev[i].type == EV_KEY && ev[i].value == 1 && (ev[i].code == KEY_PAGEUP || ev[i].code == KEY_PAGEDOWN))
-					emit("key", ev[i].code == KEY_PAGEUP ? "pageup" : "pagedown");
+			for (int i = 0; i < (int)(m / (ssize_t)sizeof(ev[0])); i++) {
+				if (ev[i].type != EV_KEY || ev[i].value != 1) continue;
+				if (ev[i].code == KEY_PAGEUP || ev[i].code == KEY_F23) emit("key", "pageup");
+				else if (ev[i].code == KEY_PAGEDOWN || ev[i].code == KEY_F24) emit("key", "pagedown");
+			}
 		}
 		if (fd < 0 || !p[0].revents) continue;
 		ssize_t n = read(fd, ev, sizeof(ev));

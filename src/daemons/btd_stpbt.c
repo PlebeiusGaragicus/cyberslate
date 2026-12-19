@@ -287,6 +287,30 @@ static void mt6631_init(const void *config) {
 		fclose(f);
 		if (n >= 0x2A) g_have_mfg = 1;
 	}
+
+	/* Fallback for MediaTek ap_nvram_btradio_struct (e.g. Kobo /data/BT_Addr, 64 bytes:
+	 * [0x00..0x05] BD_ADDR, [0x0C..0x11] Radio, [0x24..0x25] Radio_ext; no 4-byte IDME prefix). */
+	if (!g_have_mac && !g_have_mfg) {
+		f = fopen("/data/BT_Addr", "rb");
+		if (f) {
+			uint8_t nv[64];
+			size_t n = fread(nv, 1, sizeof(nv), f);
+			fclose(f);
+			if (n >= 0x26) {
+				int nz = 0;
+				for (int i = 0; i < 6; i++) nz |= nv[i];
+				if (nz) {
+					memcpy(g_mac, nv, 6);
+					g_have_mac = 1;
+				}
+				memset(g_mfg, 0, sizeof(g_mfg));
+				memcpy(g_mfg + 0x10, nv + 0x0C, 6);
+				g_mfg[0x28] = nv[0x24];
+				g_mfg[0x29] = nv[0x25];
+				g_have_mfg = 1;
+			}
+		}
+	}
 }
 
 static btstack_chipset_result_t mt6631_next_command(uint8_t *hci_cmd_buffer) {

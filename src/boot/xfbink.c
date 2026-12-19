@@ -63,6 +63,59 @@ static uint32_t xgc, flash_atom, wm_protocols, net_wm_ping;
 static char wname[200];
 static unsigned char *mem;
 static int w, h;
+/* 32-bpp direct framebuffer (e.g. Kaleido 3 /dev/fb0): ui.c draws into 8-bit greyscale `mem`,
+ * and rb_fbink_refresh() blits each dirty rect into mmap'd 32-bpp `hw_fb` before refreshing. */
+static int fb32, hw_stride, soft_dark;
+static unsigned char *hw_fb;
+static unsigned r_off = 0, g_off = 8, b_off = 16, a_off = 24;
+
+static int fb32_setup(int fd, const FBInkConfig *c) {
+	FBInkState st;
+	fbink_get_state(c, &st);
+	if (st.bpp != 32) {
+		fb32 = 0;
+		hw_fb = NULL;
+		return 0;
+	}
+	size_t hsz = 0;
+	hw_fb = fbink_get_fb_pointer(fd, &hsz);
+	w = (int)st.screen_width, h = (int)st.screen_height, hw_stride = (int)st.scanline_stride;
+	if (!hw_fb || w <= 0 || h <= 0 || (size_t)hw_stride * (size_t)h > hsz) {
+		logm("fb32: bad hardware framebuffer (%dx%d stride %d size %zu)", w, h, hw_stride, hsz);
+		return -1;
+	}
+	struct fb_var_screeninfo v;
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 && v.bits_per_pixel == 32) {
+		r_off = v.red.offset, g_off = v.green.offset, b_off = v.blue.offset;
+		a_off = v.transp.length ? v.transp.offset : 24;
+	}
+	free(mem);
+	mem = malloc((size_t)w * (size_t)h);
+	if (!mem) return -1;
+	memset(mem, 0xFF, (size_t)w * (size_t)h);
+	fb32 = 1;
+	logm("fb32: %dx%d 32bpp shadow (stride %d, RGBA=%u/%u/%u/%u)", w, h, hw_stride, r_off, g_off, b_off, a_off);
+	return 0;
+}
+
+static void fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh) {
+	if (!fb32 || !hw_fb || !mem) return;
+	if (ww == 0) ww = (uint32_t)w;
+	if (hh == 0) hh = (uint32_t)h;
+	uint32_t x0 = left < (uint32_t)w ? left : (uint32_t)w;
+	uint32_t y0 = top < (uint32_t)h ? top : (uint32_t)h;
+	uint32_t x1 = left + ww < (uint32_t)w ? left + ww : (uint32_t)w;
+	uint32_t y1 = top + hh < (uint32_t)h ? top + hh : (uint32_t)h;
+	uint32_t amask = 0xFFu << a_off;
+	for (uint32_t y = y0; y < y1; y++) {
+		const unsigned char *src = mem + (size_t)y * (size_t)w + x0;
+		uint32_t *dst = (uint32_t *)(hw_fb + (size_t)y * (size_t)hw_stride) + x0;
+		for (uint32_t x = 0, n = x1 - x0; x < n; x++) {
+			uint32_t g = soft_dark ? (uint32_t)(255u - src[x]) : (uint32_t)src[x];
+			dst[x] = amask | (g << r_off) | (g << g_off) | (g << b_off);
+		}
+	}
+}
 
 double cyberslate_t0;   /* main()'s now_ms() */
 static int shown;
@@ -121,6 +174,7 @@ int rb_fbink_init(int fd, const FBInkConfig *c) {
 	if (xc.fd >= 0) return x_direct ? fbink_init(fd, c) : 0;
 	if (x_direct) {
 		if (fbink_init(fd, c) < 0) { logm("fbink: init failed"); return -1; }
+		if (fb32_setup(fd, c) < 0) return -1;
 		if (getenv("CYBERSLATE_NOWINDOW")) return 0;   /* (the sleep screen: no window, nothing of X's; sleepscreen.c) */
 		return window_up(0);
 	}
@@ -134,12 +188,18 @@ int rb_fbink_init(int fd, const FBInkConfig *c) {
 int rb_fbink_reinit(int fd, const FBInkConfig *c) {
 	if (!x_direct) return 0;
 	int r = fbink_reinit(fd, c);
-	return r < 0 ? r : 0;
+	if (r < 0) return r;
+	if (fb32_setup(fd, c) < 0) return -1;
+	return 0;
 }
 
 void rb_fbink_get_state(const FBInkConfig *c, FBInkState *s) {
 	if (x_direct) {
 		fbink_get_state(c, s);
+		if (fb32) {
+			s->bpp = 8;
+			s->scanline_stride = s->screen_width;
+		}
 		s->inverted_grayscale = false;   /* (dark mode: see the top) */
 		return;
 	}
@@ -150,7 +210,7 @@ void rb_fbink_get_state(const FBInkConfig *c, FBInkState *s) {
 	snprintf(s->device_codename, sizeof(s->device_codename), "rossini (X11)");
 }
 unsigned char *rb_fbink_get_fb_pointer(int fd, size_t *size) {
-	if (x_direct) return fbink_get_fb_pointer(fd, size);
+	if (x_direct && !fb32) return fbink_get_fb_pointer(fd, size);
 	*size = (size_t)w * h;
 	return mem;
 }
@@ -251,14 +311,16 @@ void rb_x_events(void) {
 
 /* for draw.c's panel_inverted: the same question, on a descriptor of its own (the X way has no fb one) */
 int rb_panel_inverted(void) {
+	if (fb32) return soft_dark;
 	static int fd = -2;
 	if (fd == -2) fd = open("/dev/fb0", O_RDONLY);
 	return fd >= 0 && fb_dark(fd);
 }
 /* Direct /dev/fb0 dark mode (X11-free mode: CYBERSLATE_NOWINDOW=1): toggles GRAYSCALE_8BIT_INVERTED (2) vs
  * GRAYSCALE_8BIT (1) via FBIOPUT_VSCREENINFO without winmgr epdcMode, then requests a full redraw with the
- * corresponding GCK16/GLKW16 or GC16/GL16 waveforms. */
+ * corresponding GCK16/GLKW16 or GC16/GL16 waveforms. On 32-bpp panels (no HW invert), inverts during blit. */
 int rb_dark_get(void) {
+	if (fb32) return soft_dark;
 	int fd = open("/dev/fb0", O_RDONLY);
 	if (fd < 0) return -1;
 	struct fb_var_screeninfo v;
@@ -269,6 +331,12 @@ int rb_dark_get(void) {
 	return r;
 }
 int rb_dark_set(int on) {
+	if (fb32) {
+		soft_dark = on ? 1 : 0;
+		logm("fb32: software dark mode %s", soft_dark ? "on" : "off");
+		redraw(RD_FULL);
+		return 0;
+	}
 	int fd = open("/dev/fb0", O_RDWR);
 	if (fd < 0) return -1;
 	struct fb_var_screeninfo v;
@@ -305,7 +373,8 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 	}
 	if (first) first = 0, logm("first frame %.0f ms after start", now_ms() - cyberslate_t0);
 	if (x_direct) {
-		int dk = fb_dark(fd), r;
+		if (fb32) fb32_blit(top, left, ww, hh);
+		int dk = fb32 ? soft_dark : fb_dark(fd), r;
 		if (!dk) r = fbink_refresh(fd, top, left, ww, hh, c);
 		else {
 			FBInkConfig d = *c;

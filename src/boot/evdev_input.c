@@ -184,7 +184,15 @@ static void map_init(TouchMap *m, int dev_fd, int scr_w, int scr_h) {
 		m->rot_fixed = ((atoi(rf) % 4) + 4) % 4;
 	} else {
 		const char *rb = getenv("CYBERSLATE_TOUCH_ROT_BASE");
-		m->rot_base = rb && *rb ? atoi(rb) : (dev_input("", "bma2x2 accel", NULL) ? 0 : -1);
+		if (rb && *rb) {
+			m->rot_base = atoi(rb);
+		} else if ((m->xmax - m->xmin) > (m->ymax - m->ymin) && m->scr_w < m->scr_h) {
+			/* Landscape raw touch panel on a portrait framebuffer (e.g. Elan on Monza @ rotate=1):
+			 * swap X/Y with Y mirrored (rel=3: sx=ry, sy=xmax-rx). */
+			m->rot_fixed = 3;
+		} else {
+			m->rot_base = dev_input("", "bma2x2", NULL) ? 0 : -1;
+		}
 	}
 	map_turn_now(m);
 }
@@ -335,7 +343,7 @@ void evdev_input_main(const char *fifo_path, int scr_w, int scr_h, pid_t parent_
 		_exit(1);
 	}
 
-	const char *dev = dev_input("CYBERSLATE_TOUCH", "pt_mt cyttsp goodix", "/dev/input/event1");
+	const char *dev = dev_input("CYBERSLATE_TOUCH", "pt_mt cyttsp goodix elan", "/dev/input/event1");
 	int want_grab = !strcmp(env_or("CYBERSLATE_EVDEV_GRAB", "0"), "1");
 	int eof_exit = !strcmp(env_or("CYBERSLATE_EVDEV_EOF_EXIT", "0"), "1");
 

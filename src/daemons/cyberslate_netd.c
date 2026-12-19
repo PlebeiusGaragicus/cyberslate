@@ -1333,7 +1333,10 @@ static void load_config(void) {
 	snprintf(cfg_wmt_dev, sizeof(cfg_wmt_dev), "%s", env_or("CYBERSLATE_NETD_WMT_DEV", "/dev/wmtWifi"));
 	snprintf(cfg_radio_on_cmd, sizeof(cfg_radio_on_cmd), "%s", env_or("CYBERSLATE_NETD_RADIO_ON_CMD", ""));
 	snprintf(cfg_radio_off_cmd, sizeof(cfg_radio_off_cmd), "%s", env_or("CYBERSLATE_NETD_RADIO_OFF_CMD", ""));
-	snprintf(cfg_wpa_bin, sizeof(cfg_wpa_bin), "%s", env_or("CYBERSLATE_NETD_WPA_BIN", "/usr/bin/wpa_supplicant"));
+	const char *def_wpa = access("/usr/bin/wpa_supplicant", X_OK) == 0 ? "/usr/bin/wpa_supplicant" :
+	                      access("/bin/wpa_supplicant", X_OK) == 0     ? "/bin/wpa_supplicant" :
+	                                                                     "/usr/bin/wpa_supplicant";
+	snprintf(cfg_wpa_bin, sizeof(cfg_wpa_bin), "%s", env_or("CYBERSLATE_NETD_WPA_BIN", def_wpa));
 	char def_dhcp[256];
 	snprintf(def_dhcp, sizeof(def_dhcp),
 	         "/sbin/udhcpc -f -i %s -s /mnt/us/cyberslate/dhcp.sh -t 8 -T 2 -A 10", cfg_iface);

@@ -340,7 +340,20 @@ static int suspend_holds_count(void) {
 }
 
 /* ---- Frontlight control ------------------------------------------------------------------------------------------ */
+static int fl_level_to_raw(int level) {
+	if (level <= 0) return 0;
+	if (level > FL_MAX_LEVEL) level = FL_MAX_LEVEL;
+	if (g_fl_max_raw == 2047) return FL_LUT[level];
+	int raw = (level * g_fl_max_raw + FL_MAX_LEVEL / 2) / FL_MAX_LEVEL;
+	return raw < 1 ? 1 : raw > g_fl_max_raw ? g_fl_max_raw : raw;
+}
+
 static int fl_raw_to_level(int raw) {
+	if (raw <= 0) return 0;
+	if (g_fl_max_raw != 2047) {
+		int lv = (raw * FL_MAX_LEVEL + g_fl_max_raw / 2) / g_fl_max_raw;
+		return lv < 1 ? 1 : lv > FL_MAX_LEVEL ? FL_MAX_LEVEL : lv;
+	}
 	int best = 0, best_d = 999999;
 	for (int i = 0; i <= FL_MAX_LEVEL; i++) {
 		int d = abs(FL_LUT[i] - raw);
@@ -371,6 +384,17 @@ static void fl_write_raw(int raw) {
 
 static void fl_discover_sysfs(void) {
 	if (cfg_fl_sysfs[0]) return;
+	/* Prefer unified controllers (dual-color LUT drivers) over raw per-channel LEDs */
+	static const char *const PREF[] = {
+		"/sys/class/backlight/mxc_msp430.0/brightness",
+		"/sys/class/backlight/lm3630a_led/brightness",
+	};
+	for (size_t i = 0; i < sizeof(PREF) / sizeof(PREF[0]); i++) {
+		if (access(PREF[i], W_OK) == 0) {
+			snprintf(cfg_fl_sysfs, sizeof(cfg_fl_sysfs), "%s", PREF[i]);
+			return;
+		}
+	}
 	DIR *d = opendir("/sys/class/backlight");
 	if (!d) return;
 	struct dirent *de;
@@ -415,8 +439,22 @@ static void fl_init(void) {
 	}
 #endif
 	if (!got && cfg_fl_sysfs[0]) {
-		int cur = 0;
-		if (read_int(cfg_fl_sysfs, &cur) == 0 && cur >= 0) g_fl_raw = cur;
+		/* Read sibling max_brightness when available (e.g. Kobo lm3630a/mxc_msp430: 100) */
+		const char *sl = strrchr(cfg_fl_sysfs, '/');
+		if (sl) {
+			char mp[300];
+			snprintf(mp, sizeof(mp), "%.*s/max_brightness", (int)(sl - cfg_fl_sysfs), cfg_fl_sysfs);
+			int mx = 0;
+			if (read_int(mp, &mx) == 0 && mx > 0) g_fl_max_raw = mx;
+			char ap[300];
+			snprintf(ap, sizeof(ap), "%.*s/actual_brightness", (int)(sl - cfg_fl_sysfs), cfg_fl_sysfs);
+			int cur = -1;
+			if (read_int(ap, &cur) == 0 && cur >= 0) g_fl_raw = cur;
+			else if (read_int(cfg_fl_sysfs, &cur) == 0 && cur >= 0) g_fl_raw = cur;
+		} else {
+			int cur = 0;
+			if (read_int(cfg_fl_sysfs, &cur) == 0 && cur >= 0) g_fl_raw = cur;
+		}
 		g_fl_level = fl_raw_to_level(g_fl_raw);
 	}
 	const char *init_env = getenv("CYBERSLATE_POWERD_INIT_LIGHT");
@@ -424,7 +462,7 @@ static void fl_init(void) {
 		int lv = atoi(init_env);
 		if (lv > 0 && lv <= FL_MAX_LEVEL) {
 			g_fl_level = lv;
-			fl_write_raw(FL_LUT[lv]);
+			fl_write_raw(fl_level_to_raw(lv));
 		}
 	}
 }
@@ -440,7 +478,7 @@ static void fl_set_level(int level, int allow_while_asleep) {
 		return;
 	}
 	g_fl_level = level;
-	fl_write_raw(FL_LUT[level]);
+	fl_write_raw(fl_level_to_raw(level));
 }
 
 static void fl_start_fade(int level, int ms) {
@@ -453,7 +491,7 @@ static void fl_start_fade(int level, int ms) {
 		logf("light fade %d deferred until wake", level);
 		return;
 	}
-	int target_raw = FL_LUT[level];
+	int target_raw = fl_level_to_raw(level);
 	if (ms <= 0 || target_raw == g_fl_raw) {
 		fl_set_level(level, 0);
 		return;
@@ -531,8 +569,9 @@ static void enter_wake(const char *reason) {
 	int restore = g_fl_saved >= 0 ? g_fl_saved : g_fl_level;
 	g_fl_saved = -1;
 	g_fl_level = restore;
-	fl_write_raw(FL_LUT[restore]);
-	logf("wake (%s); restored light=%d (raw=%d)", reason, restore, FL_LUT[restore]);
+	int rraw = fl_level_to_raw(restore);
+	fl_write_raw(rraw);
+	logf("wake (%s); restored light=%d (raw=%d)", reason, restore, rraw);
 	broadcast("wake %s", reason);
 }
 

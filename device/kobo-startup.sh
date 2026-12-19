@@ -1,0 +1,467 @@
+#!/bin/sh
+# kobo-startup.sh — Boot straight into CyberSlate on the Kobo Libra Colour (Monza / N428 / N428B)
+# with zero Kobo UI, zero Kobo telemetry, and zero OTA updates: leaves /usr/local/Kobo/hindenburg
+# and /usr/local/Kobo/nickel untouched on disk and unstarted, running our own cyberslate-powerd,
+# cyberslate-netd, cyberslate-btd, and direct /dev/fb0 + Elan evdev CyberSlate over mdpd + udevd.
+#
+#   kobo-startup.sh on              install reversible 2-line hook in /etc/init.d/rcS (backs up rcS.stock)
+#   kobo-startup.sh off             remove hook / restore /etc/init.d/rcS.stock, clear arming flag
+#   kobo-startup.sh status          print installed/active/arming/powerd/netd/btd/nickel/guard status
+#   kobo-startup.sh boot            called by /etc/init.d/rcS before hindenburg & nickel (exit 0 = took over,
+#                                   exit 1 = fall through to stock Kobo UI)
+#   kobo-startup.sh launch          start WMT radio modules, powerd, netd, btd, CyberSlate Apps, and guard
+#   kobo-startup.sh guard           heartbeat & crash watchdog; falls back to stock Kobo UI on crash loop/stall
+#   kobo-startup.sh kobo            stop CyberSlate + daemons and start stock hindenburg & nickel on demand
+#   kobo-startup.sh reclaim         stop stock Kobo UI + daemons and launch CyberSlate
+#   kobo-startup.sh usb on|off      export/unexport /mnt/onboard FAT32 over USB-C via Kobo's configfs g1 script
+#   kobo-startup.sh poweroff|reboot stop daemons cleanly, sync, and poweroff or reboot
+#
+# Safety contract (guaranteed way back to stock Kobo UI):
+#   1. Boot-once failsafe: before returning 0 to rcS, `boot` writes persistent /opt/cyberslate/boot-arming
+#      (+ sync) and RAM /tmp/cyberslate/startup-armed. `cyberslate` deletes boot-arming ONLY after drawing a
+#      frame AND handling a real touch or key press. A reboot before that clears boot-arming and returns 1
+#      so rcS boots stock Kobo UI untouched.
+#   2. USB escape hatches checked before holding anything back: /mnt/onboard/KOBO, /mnt/onboard/cyberslate/KOBO,
+#      /tmp/cyberslate/kobo-chosen, or missing /opt/cyberslate/bin/cyberslate.
+#   3. Watchdog guard: >3 consecutive crashes or a 180 s heartbeat stall falls back to stock Kobo UI.
+#   4. Hardware recovery: untouched mmcblk0p11 recovery partition stays intact.
+
+DIR=${CYBERSLATE_DIR:-/opt/cyberslate}
+HOME_DIR=${CYBERSLATE_HOME:-$DIR}
+RCS=${CYBERSLATE_KOBO_RCS:-/etc/init.d/rcS}
+RCS_STOCK=${RCS}.stock
+HOOK_MARK="# cyberslate-kobo-hook"
+
+ARMING=${CYBERSLATE_BOOT_ARMING:-$DIR/boot-arming}
+ARMED=${CYBERSLATE_STARTUP_ARMED:-/tmp/cyberslate/startup-armed}
+FALLBACK=${CYBERSLATE_BOOT_FALLBACK:-/tmp/cyberslate/boot-fallback}
+CHOSEN=${CYBERSLATE_KOBO_CHOSEN:-/tmp/cyberslate/kobo-chosen}
+KOBO_FILE=${CYBERSLATE_KOBO_FILE:-/mnt/onboard/KOBO}
+KOBO_FILE2=${CYBERSLATE_KOBO_FILE2:-/mnt/onboard/cyberslate/KOBO}
+
+HEARTBEAT=${CYBERSLATE_HEARTBEAT:-/tmp/cyberslate/heartbeat}
+GUARD_PID=${CYBERSLATE_GUARD_PID:-/tmp/cyberslate/guard.pid}
+POWERD_PID=${CYBERSLATE_POWERD_PID:-/tmp/cyberslate/powerd.pid}
+POWERD_SOCK=${CYBERSLATE_POWERD_SOCK:-/var/run/cyberslate/powerd.sock}
+POWERD_LOG=${CYBERSLATE_POWERD_LOG:-$HOME_DIR/logs/powerd.txt}
+NETD_PID=${CYBERSLATE_NETD_PID:-/tmp/cyberslate/netd.pid}
+NETD_SOCK=${CYBERSLATE_NETD_SOCK:-/var/run/cyberslate/netd.sock}
+NETD_LOG=${CYBERSLATE_NETD_LOG:-$HOME_DIR/logs/netd.txt}
+WPA_CONF=${CYBERSLATE_NETD_WPA_CONF:-/var/local/cyberslate/wpa_supplicant.conf}
+BTD_PID=${CYBERSLATE_BTD_PID:-/tmp/cyberslate/btd.pid}
+BTD_SOCK=${CYBERSLATE_BTD_SOCK:-/var/run/cyberslate/btd.sock}
+BTD_PCM=${CYBERSLATE_BTD_PCM:-/var/run/cyberslate/a2dp.pcm}
+BTD_LOG=${CYBERSLATE_BTD_LOG:-$HOME_DIR/logs/btd.txt}
+BTD_DEV=${CYBERSLATE_BTD_DEV:-/dev/stpbt}
+APP_PID=${CYBERSLATE_APP_PID:-/tmp/cyberslate/app.pid}
+LOG=${CYBERSLATE_STARTUP_LOG:-$HOME_DIR/logs/startup.txt}
+
+GUARD_POLL=${CYBERSLATE_GUARD_POLL:-15}
+GUARD_STALL=${CYBERSLATE_GUARD_STALL:-180}
+GUARD_MAX_CRASH=${CYBERSLATE_GUARD_MAX_CRASH:-3}
+
+mkdir -p -m 1777 /tmp/cyberslate 2>/dev/null || true
+mkdir -p /var/run/cyberslate /var/local/cyberslate "$HOME_DIR/logs" "$HOME_DIR/config" 2>/dev/null || true
+
+note() {
+	mkdir -p "$(dirname "$LOG")" 2>/dev/null || true
+	echo "$(date '+%F %T') $1" >> "$LOG" 2>/dev/null || true
+}
+say() { echo "$1"; note "$1"; }
+
+sleep_half() {
+	if command -v usleep >/dev/null 2>&1; then usleep 500000; else sleep 1; fi
+}
+
+detach() {
+	if command -v setsid >/dev/null 2>&1; then
+		setsid "$@" </dev/null >>"$LOG" 2>&1 &
+	else
+		"$@" </dev/null >>"$LOG" 2>&1 &
+	fi
+}
+
+pid_alive() {
+	[ -f "$1" ] || return 1
+	p=$(cat "$1" 2>/dev/null)
+	[ -n "$p" ] && kill -0 "$p" 2>/dev/null
+}
+
+kill_pidfile() {
+	pf=$1
+	name=$2
+	pids=""
+	if [ -f "$pf" ]; then
+		p=$(cat "$pf" 2>/dev/null)
+		[ -n "$p" ] && pids="$p"
+		rm -f "$pf"
+	fi
+	if [ -n "$name" ] && command -v pidof >/dev/null 2>&1; then
+		for p in $(pidof "$name" 2>/dev/null); do
+			case " $pids " in *" $p "*) ;; *) pids="$pids $p" ;; esac
+		done
+	fi
+	for p in $pids; do kill "$p" 2>/dev/null || true; done
+	if [ -n "$pids" ]; then
+		i=0
+		while [ $i -lt 6 ]; do
+			alive=0
+			for p in $pids; do kill -0 "$p" 2>/dev/null && alive=1; done
+			[ $alive = 0 ] && break
+			sleep_half
+			i=$((i + 1))
+		done
+		for p in $pids; do kill -9 "$p" 2>/dev/null || true; done
+	fi
+}
+
+# ---- MT6631 CONNSYS radio bring-up (without nickel) ------------------------------------------------------------------
+ensure_wmt() {
+	moddir=/drivers/mt8113t-ntx/mt66xx
+	for m in wmt_drv wmt_chrdev_wifi wmt_cdev_bt wlan_drv_gen4m; do
+		if ! lsmod 2>/dev/null | grep -q "^${m} "; then
+			[ -f "$moddir/${m}.ko" ] && insmod "$moddir/${m}.ko" >>"$LOG" 2>&1 || true
+		fi
+	done
+	if [ -x /usr/bin/wmt_loader ] && [ ! -e /dev/wmtWifi ]; then
+		/usr/bin/wmt_loader >>"$LOG" 2>&1 &
+	fi
+	if [ -x /usr/bin/wmt_launcher ] && ! pidof wmt_launcher >/dev/null 2>&1; then
+		detach /usr/bin/wmt_launcher -p /lib/firmware
+	fi
+	i=0
+	while [ $i -lt 20 ]; do
+		[ -e /dev/wmtWifi ] && [ -e "$BTD_DEV" ] && break
+		sleep_half
+		i=$((i + 1))
+	done
+	[ -e /dev/wmtWifi ] && note "wmt: /dev/wmtWifi and $BTD_DEV ready" || note "wmt: warning: /dev/wmtWifi not ready yet"
+}
+
+migrate_wpa_conf() {
+	[ -s "$WPA_CONF" ] && return 0
+	[ -s /etc/wpa_supplicant/wpa_supplicant.conf ] || return 0
+	mkdir -p "$(dirname "$WPA_CONF")" 2>/dev/null || true
+	umask 077
+	cp /etc/wpa_supplicant/wpa_supplicant.conf "$WPA_CONF" 2>/dev/null || return 0
+	chmod 600 "$WPA_CONF" 2>/dev/null || true
+	note "netd: imported saved Wi-Fi networks into $WPA_CONF (0600)"
+}
+
+# ---- CyberSlate daemons ----------------------------------------------------------------------------------------------
+start_powerd() {
+	[ -S "$POWERD_SOCK" ] && pid_alive "$POWERD_PID" && return 0
+	[ -x "$DIR/bin/cyberslate-powerd" ] || { note "powerd: binary missing"; return 1; }
+	rm -f "$POWERD_SOCK"
+	CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" \
+	CYBERSLATE_POWERD_COVER_CONF="$HOME_DIR/config/startup.conf" \
+	CYBERSLATE_POWERD_POWEROFF_CMD="/sbin/poweroff" \
+	setsid "$DIR/bin/cyberslate-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
+	echo $! > "$POWERD_PID"
+	i=0
+	while [ ! -S "$POWERD_SOCK" ] && [ $i -lt 30 ]; do usleep 100000 2>/dev/null || sleep 1; i=$((i + 1)); done
+	[ -S "$POWERD_SOCK" ] && note "powerd: started (pid $(cat "$POWERD_PID" 2>/dev/null))"
+}
+
+start_netd() {
+	[ -S "$NETD_SOCK" ] && pid_alive "$NETD_PID" && return 0
+	[ -x "$DIR/bin/cyberslate-netd" ] || { note "netd: binary missing"; return 1; }
+	ensure_wmt
+	migrate_wpa_conf
+	rm -f "$NETD_SOCK"
+	CYBERSLATE_NETD_SOCK="$NETD_SOCK" \
+	CYBERSLATE_NETD_WPA_CONF="$WPA_CONF" \
+	CYBERSLATE_NETD_RADIO_CONF="$HOME_DIR/config/radio.conf" \
+	CYBERSLATE_NETD_DHCP_CMD="/sbin/udhcpc -f -i wlan0 -s $DIR/dhcp.sh -t 8 -T 2 -A 10" \
+	CYBERSLATE_DIR="$DIR" \
+	CYBERSLATE_HOME="$HOME_DIR" \
+	CYBERSLATE_RESOLV_RUN="/etc/resolv.conf" \
+	setsid "$DIR/bin/cyberslate-netd" </dev/null >>"$NETD_LOG" 2>&1 &
+	echo $! > "$NETD_PID"
+	i=0
+	while [ ! -S "$NETD_SOCK" ] && [ $i -lt 30 ]; do usleep 100000 2>/dev/null || sleep 1; i=$((i + 1)); done
+	[ -S "$NETD_SOCK" ] && note "netd: started (pid $(cat "$NETD_PID" 2>/dev/null))"
+}
+
+start_btd() {
+	[ -S "$BTD_SOCK" ] && pid_alive "$BTD_PID" && return 0
+	[ -x "$DIR/bin/cyberslate-btd" ] || { note "btd: binary missing"; return 1; }
+	ensure_wmt
+	if [ ! -e /dev/rossini_sco ] && [ -f "$DIR/bin/monza_sco.ko" ]; then
+		insmod "$DIR/bin/monza_sco.ko" >>"$LOG" 2>&1 || true
+	fi
+	rm -f "$BTD_SOCK" "$BTD_PCM"
+	CYBERSLATE_BTD_SOCK="$BTD_SOCK" \
+	CYBERSLATE_BTD_RADIO_CONF="$HOME_DIR/config/radio.conf" \
+	CYBERSLATE_BTD_LOG="$BTD_LOG" \
+	setsid "$DIR/bin/cyberslate-btd" \
+		--sock "$BTD_SOCK" --pcm "$BTD_PCM" \
+		--db /var/local/cyberslate/btstack.tlv \
+		--state "$HOME_DIR/config/bt-devices.conf" \
+		</dev/null >>"$BTD_LOG" 2>&1 &
+	echo $! > "$BTD_PID"
+	i=0
+	while [ ! -S "$BTD_SOCK" ] && [ $i -lt 30 ]; do usleep 100000 2>/dev/null || sleep 1; i=$((i + 1)); done
+	[ -S "$BTD_SOCK" ] && note "btd: started (pid $(cat "$BTD_PID" 2>/dev/null))"
+}
+
+start_app() {
+	kill_pidfile "$APP_PID" cyberslate
+	CYBERSLATE_DIR="$DIR" \
+	CYBERSLATE_HOME="$HOME_DIR" \
+	CYBERSLATE_LOG="$HOME_DIR/logs/apps.txt" \
+	CYBERSLATE_NOWINDOW=1 \
+	CYBERSLATE_EVDEV=1 \
+	CYBERSLATE_BOOT_ARMING="$ARMING" \
+	CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" \
+	CYBERSLATE_NETD_SOCK="$NETD_SOCK" \
+	CYBERSLATE_BTD_SOCK="$BTD_SOCK" \
+	setsid "$DIR/bin/cyberslate" apps </dev/null >>"$HOME_DIR/logs/apps.txt" 2>&1 &
+	echo $! > "$APP_PID"
+	note "app: started cyberslate apps (pid $(cat "$APP_PID" 2>/dev/null))"
+}
+
+stop_all_cyberslate() {
+	kill_pidfile "$GUARD_PID" ""
+	kill_pidfile "$APP_PID" cyberslate
+	kill_pidfile "$BTD_PID" cyberslate-btd
+	kill_pidfile "$NETD_PID" cyberslate-netd
+	kill_pidfile "$POWERD_PID" cyberslate-powerd
+	rm -f "$POWERD_SOCK" "$NETD_SOCK" "$BTD_SOCK" "$BTD_PCM"
+}
+
+stop_stock_kobo() {
+	# Stop sickel watchdog FIRST so killing nickel never triggers a Kobo watchdog reboot
+	for p in sickel nickel strickel fontickel hindenburg mtkbtd btservice dhcpcd dhcpcd-dbus wpa_supplicant; do
+		killall "$p" 2>/dev/null || true
+	done
+	sleep 1
+	for p in sickel nickel strickel fontickel hindenburg mtkbtd; do
+		killall -9 "$p" 2>/dev/null || true
+	done
+}
+
+start_stock_kobo() {
+	note "kobo: starting stock hindenburg + nickel"
+	export PLATFORM=mt8113t-ntx
+	export INTERFACE=wlan0
+	export WIFI_MODULE=wlan_drv_gen4m
+	export NICKEL_HOME=/mnt/onboard/.kobo
+	export LD_LIBRARY_PATH=/usr/local/Kobo
+	export LANG=en_US.UTF-8
+	export QT_GSTREAMER_PLAYBIN_AUDIOSINK=mtkbtmwrpcaudiosink
+	rm -f /mnt/onboard/.kobo/sickel_frozen
+	if ! pidof dbus-daemon >/dev/null 2>&1; then
+		/bin/dbus-uuidgen > /var/lib/dbus/machine-id 2>/dev/null || true
+		/bin/dbus-daemon --system &
+	fi
+	if ! pidof hindenburg >/dev/null 2>&1; then
+		setsid /usr/local/Kobo/hindenburg </dev/null >/dev/null 2>&1 &
+	fi
+	if ! pidof nickel >/dev/null 2>&1; then
+		LIBC_FATAL_STDERR_=1 setsid /usr/local/Kobo/nickel -platform kobo -skipFontLoad </dev/null >/dev/null 2>&1 &
+	fi
+}
+
+# ---- Watchdog guard --------------------------------------------------------------------------------------------------
+run_guard() {
+	echo $$ > "$GUARD_PID"
+	crashes=0
+	note "guard: watching (poll=${GUARD_POLL}s stall=${GUARD_STALL}s max_crash=${GUARD_MAX_CRASH})"
+	while [ ! -f "$CHOSEN" ] && [ ! -f "$FALLBACK" ]; do
+		sleep "$GUARD_POLL"
+		[ -f "$CHOSEN" ] || [ -f "$FALLBACK" ] && break
+		# Skip checks while sleeping/suspended
+		if [ -S "$POWERD_SOCK" ]; then
+			st=$(CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" "$DIR/bin/cyberslate-powerd" --cmd state 2>/dev/null | head -n 1)
+			case "$st" in screenSaver*|readyToSuspend*|suspended*) continue ;; esac
+		fi
+		[ -S "$POWERD_SOCK" ] || start_powerd
+		[ -S "$NETD_SOCK" ]   || start_netd
+		[ -S "$BTD_SOCK" ]    || start_btd
+		if ! pid_alive "$APP_PID"; then
+			crashes=$((crashes + 1))
+			note "guard: cyberslate exited (crash #$crashes/$GUARD_MAX_CRASH)"
+			if [ "$crashes" -gt "$GUARD_MAX_CRASH" ]; then
+				note "guard: too many crashes -> falling back to stock Kobo UI"
+				do_fallback "crash-loop"
+				exit 0
+			fi
+			start_app
+			continue
+		fi
+		if [ -f "$HEARTBEAT" ]; then
+			now=$(date +%s 2>/dev/null || echo 0)
+			hb=$(stat -c %Y "$HEARTBEAT" 2>/dev/null || echo "$now")
+			if [ "$now" -gt 0 ] && [ $((now - hb)) -gt "$GUARD_STALL" ]; then
+				note "guard: heartbeat stalled $((now - hb))s -> falling back to stock Kobo UI"
+				do_fallback "heartbeat-stall"
+				exit 0
+			fi
+		fi
+		crashes=0
+	done
+}
+
+do_fallback() {
+	why=${1:-manual}
+	note "fallback: $why"
+	: > "$FALLBACK"
+	rm -f "$ARMING"
+	stop_all_cyberslate
+	start_stock_kobo
+}
+
+# ---- Boot hook (called from /etc/init.d/rcS) -------------------------------------------------------------------------
+do_boot() {
+	# Escape hatches: any of these returns 1 immediately so rcS boots stock Kobo UI untouched
+	if [ -f "$CHOSEN" ] || [ -f "$KOBO_FILE" ] || [ -f "$KOBO_FILE2" ]; then
+		note "boot: escape hatch present -> stock Kobo UI"
+		return 1
+	fi
+	if [ ! -x "$DIR/bin/cyberslate" ]; then
+		note "boot: $DIR/bin/cyberslate missing -> stock Kobo UI"
+		return 1
+	fi
+	# Boot-once failsafe: persistent arming file survived a reboot without RAM armed marker
+	if [ -f "$ARMING" ] && [ ! -f "$ARMED" ]; then
+		rm -f "$ARMING"
+		sync
+		: > "$FALLBACK"
+		note "boot: previous boot never cleared boot-arming -> standing aside for stock Kobo UI"
+		return 1
+	fi
+	# Arm failsafe before taking over the screen
+	date '+%F %T' > "$ARMING"
+	sync
+	: > "$ARMED"
+	note "boot: armed failsafe, launching CyberSlate only (holding back hindenburg + nickel)"
+	detach /bin/sh "$0" launch
+	return 0
+}
+
+do_launch() {
+	rm -f "$CHOSEN" "$FALLBACK"
+	start_powerd
+	start_netd
+	start_btd
+	start_app
+	kill_pidfile "$GUARD_PID" ""
+	detach /bin/sh "$0" guard
+}
+
+# ---- Install / remove reversible rcS hook ----------------------------------------------------------------------------
+do_on() {
+	[ -f "$RCS" ] || { say "error: $RCS not found"; exit 1; }
+	if grep -q "$HOOK_MARK" "$RCS"; then
+		say "already enabled in $RCS"
+		return 0
+	fi
+	[ -f "$RCS_STOCK" ] || cp -p "$RCS" "$RCS_STOCK"
+	tmp="${RCS}.new.$$"
+	awk -v mark="$HOOK_MARK" -v self="$DIR/kobo-startup.sh" '
+		!done && /\/usr\/local\/Kobo\/hindenburg/ {
+			print mark
+			print "[ -x " self " ] && " self " boot && exit 0"
+			done = 1
+		}
+		{ print }
+	' "$RCS" > "$tmp"
+	if ! grep -q "$HOOK_MARK" "$tmp"; then
+		rm -f "$tmp"
+		say "error: could not find hindenburg line in $RCS"
+		exit 1
+	fi
+	if ! sh -n "$tmp"; then
+		rm -f "$tmp"
+		say "error: generated $RCS failed sh -n; aborted"
+		exit 1
+	fi
+	chmod 755 "$tmp"
+	mv "$tmp" "$RCS"
+	sync
+	say "enabled CyberSlate-only boot hook in $RCS (stock backup: $RCS_STOCK)"
+}
+
+do_off() {
+	rm -f "$ARMING" "$ARMED" "$FALLBACK"
+	kill_pidfile "$GUARD_PID" ""
+	if [ -f "$RCS_STOCK" ]; then
+		cp -p "$RCS_STOCK" "${RCS}.restore.$$"
+		mv "${RCS}.restore.$$" "$RCS"
+		sync
+		say "restored $RCS from $RCS_STOCK"
+	elif [ -f "$RCS" ] && grep -q "$HOOK_MARK" "$RCS"; then
+		tmp="${RCS}.strip.$$"
+		grep -v -e "$HOOK_MARK" -e 'kobo-startup\.sh boot' "$RCS" > "$tmp"
+		sh -n "$tmp" && chmod 755 "$tmp" && mv "$tmp" "$RCS"
+		sync
+		say "removed hook from $RCS"
+	else
+		say "hook not installed in $RCS"
+	fi
+}
+
+do_status() {
+	hook=off
+	[ -f "$RCS" ] && grep -q "$HOOK_MARK" "$RCS" && hook=on
+	echo "hook=$hook"
+	echo "arming=$([ -f "$ARMING" ] && echo yes || echo no)"
+	echo "powerd=$([ -S "$POWERD_SOCK" ] && echo up || echo down)"
+	echo "netd=$([ -S "$NETD_SOCK" ] && echo up || echo down)"
+	echo "btd=$([ -S "$BTD_SOCK" ] && echo up || echo down)"
+	echo "cyberslate=$(pidof cyberslate 2>/dev/null || echo down)"
+	echo "nickel=$(pidof nickel 2>/dev/null || echo down)"
+	echo "guard=$(pid_alive "$GUARD_PID" && cat "$GUARD_PID" || echo down)"
+	[ "$hook" = on ]
+}
+
+do_usb() {
+	[ -x /usr/local/Kobo/udev/usb ] || { say "usb: /usr/local/Kobo/udev/usb not found"; exit 1; }
+	case "$1" in
+	on|add)
+		ACTION=add PLATFORM=mt8113t-ntx PRODUCT_ID=0x4237 VERSION=cyberslate SN=CYBERSLATE /usr/local/Kobo/udev/usb
+		;;
+	off|remove)
+		ACTION=remove PLATFORM=mt8113t-ntx PRODUCT_ID=0x4237 VERSION=cyberslate SN=CYBERSLATE /usr/local/Kobo/udev/usb
+		;;
+	*)
+		echo "usage: $0 usb on|off" >&2; exit 2 ;;
+	esac
+}
+
+case "$1" in
+on)       do_on ;;
+off)      do_off ;;
+status)   do_status ;;
+boot)     do_boot ;;
+launch)   do_launch ;;
+guard)    run_guard ;;
+kobo)
+	: > "$CHOSEN"
+	stop_all_cyberslate
+	start_stock_kobo
+	;;
+reclaim)
+	rm -f "$CHOSEN" "$FALLBACK"
+	stop_stock_kobo
+	do_launch
+	;;
+fallback) do_fallback "${2:-manual}" ;;
+usb)      do_usb "$2" ;;
+poweroff)
+	note "poweroff requested"
+	stop_all_cyberslate
+	sync
+	/sbin/poweroff
+	;;
+reboot)
+	note "reboot requested"
+	stop_all_cyberslate
+	sync
+	/sbin/reboot
+	;;
+*)
+	echo "usage: $0 on|off|status|boot|launch|guard|kobo|reclaim|fallback|usb|poweroff|reboot" >&2
+	exit 2 ;;
+esac
