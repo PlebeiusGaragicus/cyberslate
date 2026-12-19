@@ -67,6 +67,7 @@ class Hit(TypedDict, total=False):
     licence: str     # … "Public domain", "CC BY-SA 4.0", "by-nc 2.0" …: as its catalogue says ("" not said)
     by: str          # … who made it ("" not said)
     page: str        # … the page that describes it
+    date: str        # when published, if the search service reported it ("YYYY-MM-DD")
 
 
 class Found(TypedDict):
@@ -115,17 +116,24 @@ def _why(r: Response) -> str:
     return r.error or "HTTP %d" % r.status
 
 
-def search(app: App, query: str, done: Callable[[Found], None], kind: Literal["web", "images"] = "web", count: int = 8) -> None:
+_TIME_RANGES = {"day", "week", "month", "year"}
+
+
+def search(app: App, query: str, done: Callable[[Found], None], kind: Literal["web", "images"] = "web", count: int = 8,
+           time_range: str = "") -> None:
     """Search the web for QUERY; DONE(found) comes later. KIND "web": pages (title, url, a few lines of text); "images":
-    pictures (the file's url, a smaller thumb, size, licence, who made it). COUNT: how many, 1 to 20."""
+    pictures (the file's url, a smaller thumb, size, licence, who made it). COUNT: how many, 1 to 20.
+    TIME_RANGE: optional recency filter for Tavily web search ("day" | "week" | "month" | "year")."""
     query, count = " ".join(str(query).split())[:400], max(1, min(int(count), 20))
+    tr = str(time_range or "").strip().lower()
+    if tr not in _TIME_RANGES: tr = ""
     if not query: done({"ok": False, "hits": [], "note": "Nothing to search for"}); return
     if kind == "images": _images(app, query, done, count)
-    elif app.search_key(): _tavily(app, query, done, count)
+    elif app.search_key(): _tavily(app, query, done, count, tr)
     else: _wikipedia(app, query, done, count, "No web search key is set on this slate, so only Wikipedia was searched.")
 
 
-def _tavily(app: App, query: str, done: Callable[[Found], None], count: int) -> None:
+def _tavily(app: App, query: str, done: Callable[[Found], None], count: int, time_range: str = "") -> None:
     def got(r: Response) -> None:
         if not r.ok:
             why = ("the search key was refused (it is not tried again until it is changed)" if r.refused or r.status == 401
@@ -135,10 +143,18 @@ def _tavily(app: App, query: str, done: Callable[[Found], None], count: int) -> 
             return
         try: rows = r.json().get("results") or []
         except (ValueError, AttributeError): rows = []
-        hits: list[Hit] = [{"title": str(x.get("title") or ""), "url": str(x.get("url") or ""), "text": " ".join(str(x.get("content") or "").split())[:700],
-                            "source": "tavily"} for x in rows if isinstance(x, dict) and x.get("url")]
+        hits: list[Hit] = []
+        for x in rows:
+            if not (isinstance(x, dict) and x.get("url")): continue
+            h: Hit = {"title": str(x.get("title") or ""), "url": str(x.get("url") or ""), "text": " ".join(str(x.get("content") or "").split())[:700],
+                      "source": "tavily"}
+            pub = str(x.get("published_date") or "").strip()
+            if pub: h["date"] = pub[:10]
+            hits.append(h)
         done({"ok": True, "hits": hits[:count], "note": ""})
-    app.https(SEARCH_URL, got, method="POST", body={"query": query, "max_results": count, "search_depth": "basic"}, auth="search", timeout=40, public=True)
+    body: dict = {"query": query, "max_results": count, "search_depth": "basic"}
+    if time_range: body["time_range"] = time_range
+    app.https(SEARCH_URL, got, method="POST", body=body, auth="search", timeout=40, public=True)
 
 
 def _wikipedia(app: App, query: str, done: Callable[[Found], None], count: int, note: str) -> None:
@@ -313,12 +329,22 @@ def sniff(b: bytes) -> str:
 
 
 def refuses_programs(r: Response) -> bool:
-    """Whether an answer is a site refusing programs rather than a page that isn't there: 401/403/429, or a bot
-    check's page (Cloudflare's "Just a moment…", Akamai's "Access Denied") whatever its status."""
+    """Whether an answer is a site refusing programs rather than a page that isn't there: 401/403/429, a bot
+    check's page (Cloudflare's "Just a moment…", Akamai's "Access Denied"), or a JS-only challenge shell with no
+    visible text."""
     if r.status in (401, 403, 429): return True
+    if r.status not in (200, 503) or len(r.data) >= 60000: return False
     head = r.data[:3000].decode("utf-8", "replace").lower()
-    return r.status in (200, 503) and len(r.data) < 60000 and ("<title>just a moment" in head or "<title>access denied" in head
-                                                               or "cf-chl" in head or "errors.edgesuite.net" in head)
+    if any(k in head for k in ("<title>just a moment", "<title>access denied", "cf-chl", "errors.edgesuite.net",
+                               "bm-verify", "/_sec/cp_challenge", "ddos-guard", "perimeterx", "checking your browser")):
+        return True
+    if len(r.data) > 200 and ("html" in r.type.lower() or head.lstrip().startswith(("<!doctype html", "<html"))):
+        body = r.data.decode("utf-8", "replace")
+        if "<script" in body.lower():
+            _title, words = page_text(body, r.url or "https://example.invalid/")
+            if not words.strip():
+                return True
+    return False
 
 
 def _paid_hosts(app: App) -> set[str]:
@@ -332,7 +358,7 @@ def paid_ok(app: App, host: str) -> bool:
     return host.lower() in _paid_hosts(app)
 
 
-def extract(app: App, url: str, done: Callable[[Page], None]) -> None:
+def extract(app: App, url: str, done: Callable[[Page], None], timeout: int = 60) -> None:
     """URL read by the search service (Tavily's extract, the system's key sent by rossini): DONE(page) later, its
     text Markdown ([words](address) links, ![alt](address) pictures), page["via"] "tavily". Costs the user's credits:
     read(paid=…) is the way to it that asks."""
@@ -349,14 +375,18 @@ def extract(app: App, url: str, done: Callable[[Page], None]) -> None:
             p["error"] = "Read through Tavily: %s" % why
             log("web: extract %s failed: %s" % (url, why)); done(p); return
         x = rows[0]
-        p["ok"], p["title"], p["text"] = True, " ".join(str(x.get("title") or "").split()), str(x.get("raw_content") or "")
+        raw = str(x.get("raw_content") or "")
+        if not raw.strip():
+            p["error"] = "Read through Tavily: no text extracted"
+            log("web: extract %s empty" % url); done(p); return
+        p["ok"], p["title"], p["text"] = True, " ".join(str(x.get("title") or "").split()), raw
         p["url"], p["bytes"] = str(x.get("url") or url), len(p["text"].encode())
         done(p)
     if not app.search_key():
         done({"ok": False, "url": url, "kind": "text", "type": "", "title": "", "text": "", "bytes": 0, "via": "tavily", "refused": False,
               "error": "No web search key is set on this slate, so a site that refuses programs can't be read"})
         return
-    app.https(EXTRACT_URL, got, method="POST", body={"urls": [url], "format": "markdown", "extract_depth": "basic"}, auth="search", timeout=60, public=True)
+    app.https(EXTRACT_URL, got, method="POST", body={"urls": [url], "format": "markdown", "extract_depth": "basic"}, auth="search", timeout=timeout, public=True)
 
 
 def read(app: App, url: str, done: Callable[[Page], None], max_bytes: int = PAGE_MAX, html: "bool | Literal['raw']" = False,

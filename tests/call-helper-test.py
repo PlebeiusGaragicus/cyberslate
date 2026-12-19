@@ -305,6 +305,65 @@ try:
     check("end vs end sent call sco_close vs sco_close_sent",
           reasons == ["ended", "sent"], reasons)
 
+    # 11. `cut` during active LLM reply stops cleanly back to listening without hearing
+    del SEEN[:]
+    def slow_say(h, b, n):
+        if n == 1:
+            h.sse()
+            h.ev({"choices": [{"index": 0, "delta": {"content": "Starting a very long reply. "}, "finish_reason": None}]})
+            time.sleep(8.0)
+            h.ev({"choices": [{"index": 0, "delta": {"content": "Should never finish."}, "finish_reason": "stop"}]})
+            h.ev("[DONE]")
+        else:
+            oa_say(h, "Next turn works cleanly.")
+    CASE["llm"] = slow_say
+    c = CallProc("studio-m1")
+    c.wait_for(lambda l: l == "state listening")
+    c.send("say Tell me a long story")
+    c.wait_for(lambda l: l.startswith("agent "))
+    t0 = time.time()
+    c.send("cut")
+    hit, got = c.wait_for(lambda l: l == "state listening", timeout=5.0)
+    dt_cut = time.time() - t0
+    check("`cut` during reply emits cut + state listening promptly without entering hearing",
+          hit == "state listening" and "cut" in got and "state hearing" not in got and dt_cut < 3.0, (dt_cut, got))
+    c.send("say Follow up after cut")
+    hit2, got2 = c.wait_for(lambda l: l == "state listening")
+    check("follow-up turn after `cut` succeeds cleanly",
+          hit2 == "state listening" and any("Next turn works cleanly." in l for l in got2), got2)
+    c.close()
+
+    # 12. `cut` during in-flight tool wait aborts immediately with balanced tool_result in history
+    del SEEN[:]
+    def slow_tool(h, b, n):
+        if n == 1:
+            h.sse()
+            h.ev({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "t_cut", "type": "function",
+                 "function": {"name": "lookup", "arguments": "{\"q\":\"slow\"}"}}]}, "finish_reason": None}]})
+            h.ev({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]})
+            h.ev("[DONE]")
+        else:
+            oa_say(h, "Recovered after tool interrupt.")
+    CASE["llm"] = slow_tool
+    c = CallProc("studio-m1", ["--tools", tools_f])
+    c.wait_for(lambda l: l == "state listening")
+    c.send("say Run a slow tool")
+    tl, _ = c.wait_for(lambda l: l.startswith("tool t_cut "))
+    t0 = time.time()
+    c.send("cut")
+    hit, got = c.wait_for(lambda l: l == "state listening", timeout=5.0)
+    dt_tcut = time.time() - t0
+    c.send("say Ask something else")
+    hit2, got2 = c.wait_for(lambda l: l == "state listening", timeout=10.0)
+    req2_msgs = SEEN[1][1]["messages"] if len(SEEN) >= 2 else []
+    tool_msgs = [m for m in req2_msgs if m.get("role") == "tool" and m.get("tool_call_id") == "t_cut"]
+    check("`cut` during tool wait wakes immediately (<3 s) and closes tool_use with balanced tool_result",
+          tl is not None and hit == "state listening" and dt_tcut < 3.0
+          and len(tool_msgs) == 1 and "Interrupted" in tool_msgs[0].get("content", "")
+          and any("Recovered after tool interrupt." in l for l in got2),
+          (dt_tcut, tool_msgs, got2))
+    c.close()
+
 finally:
     srv.shutdown()
     shutil.rmtree(tmp, ignore_errors=True)

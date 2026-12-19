@@ -206,8 +206,11 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
   on the address connected to, so a name that resolves inwards or a redirect there is refused). `app.https` without it
   allows reaching the local network (when the app's own code chose the address).
   `app.image_shrink(src, dst, w, h, done)` is the picture step by itself. `agentkit.web_tools(app, look=False)` gives
-  an agent `web_search` and `web_fetch` as tools (counted per chat; with `look`, a picture search's results as a
-  sheet). What a page says is the page's: say so in the agent's instructions.
+  an agent `web_search` (with optional `time_range`) and `web_fetch` as tools (counted per chat; with `look`, a
+  picture search's results as a sheet). By default (`restrict_urls=True`, `prefer_extract=True`), `web_fetch` accepts
+  only exact URLs returned by `web_search` in that chat (or explicitly added in `allowed_urls` from the user) and
+  reads pages through Tavily Extract first with automatic fallback to direct fetch + `web.html_to_md()`. What a page
+  says is the page's: say so in the agent's instructions.
 - **The app's own folder**: `app.folder` (read-only: main.py and what the app was built with). The Vibe code agent's
   `download` puts pictures and data there (`assets/`, `SOURCES.txt`): `d.image(os.path.join(app.folder, "assets",
   "x.jpg"), …)`.

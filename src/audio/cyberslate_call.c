@@ -1777,19 +1777,20 @@ static int tools_step(unsigned my_turn, unsigned my_round, const char *said, con
 	hist_add_raw("assistant", msg_raw && !end_asked ? msg_raw : neu.s);
 	struct timespec dl;
 	clock_gettime(CLOCK_REALTIME, &dl);
-	dl.tv_sec += 30;
+	dl.tv_sec += 45;
 	for (;;) {
 		int all = 1;
 		for (int i = 0; i < ntc; i++)
 			if (!tc[i].result)
 				all = 0;
-		if (all || quitting || my_reset != reset_gen || pthread_cond_timedwait(&cv, &mu, &dl))
+		if (all || quitting || my_reset != reset_gen || my_turn != turn || pthread_cond_timedwait(&cv, &mu, &dl))
 			break;
 	}
 	int was_reset = my_reset != reset_gen;
+	int was_cut = my_turn != turn;
 	bputs(&r, "{\"role\":\"user\",\"content\":[");
 	for (int i = 0; i < ntc; i++) {
-		const char *res_txt = tc[i].result ? tc[i].result : "It didn't answer in time: it may not have been done.";
+		const char *res_txt = tc[i].result ? tc[i].result : was_cut ? "Interrupted by the user." : "It didn't answer in time: it may not have been done.";
 		bputs(&r, i ? ",{\"type\":\"tool_result\",\"tool_use_id\":" : "{\"type\":\"tool_result\",\"tool_use_id\":");
 		bquote(&r, tc[i].id);
 		bputs(&r, ",\"content\":");
@@ -2785,6 +2786,21 @@ int main(int argc, char **argv)
 									}
 								}
 							}
+						}
+						pthread_mutex_unlock(&mu);
+					} else if (!strcmp(l, "cut")) {   /* stop an active reply cleanly back to LISTENING (without opening mic) */
+						pthread_mutex_lock(&mu);
+						wav_play_stop_locked(1);
+						if (!dictating && (state == THINKING || state == SPEAKING || barge_held)) {
+							if (barge_auto && barge_held) {
+								ptt_n = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0;
+								live_seq++;
+								if (!live_seq)
+									live_seq = 1;
+							}
+							cut_in();
+							answer_done = 1;
+							set_state(LISTENING);
 						}
 						pthread_mutex_unlock(&mu);
 					} else if (!strcmp(l, "pause")) {   /* … ends, written out and kept: more can be said */

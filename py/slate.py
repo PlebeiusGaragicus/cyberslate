@@ -1838,6 +1838,10 @@ class App:
         """Push to talk: a phrase begins now (an answer being said stops)."""
         if self._call: self._send({"c": "call_talk"})
 
+    def call_cut(self) -> None:
+        """Stop an active reply cleanly back to listening without opening the microphone."""
+        if self._call: self._send({"c": "call_cut"})
+
     def call_pause(self) -> None:
         """… and ends: its words come back as "heard" and are kept, not answered."""
         if self._call: self._send({"c": "call_pause"})

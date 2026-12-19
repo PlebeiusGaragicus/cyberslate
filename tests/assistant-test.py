@@ -249,10 +249,11 @@ butler_log = os.path.join(tmp, "butler.log")
 butler_py = os.path.join(tmp, "butler.py")
 with open(butler_py, "w") as f:
     f.write(r'''
-import json, os, sys, time
+import json, os, sys, threading, time
 
 log_p = sys.argv[1]
 args = sys.argv[2:]
+ctrl_p = log_p + ".ctrl"
 with open(log_p, "a") as lf:
     lf.write("CALL " + " ".join(args) + "\n")
     if "--history" in args:
@@ -265,6 +266,23 @@ with open(log_p, "a") as lf:
 def say(s):
     sys.stdout.write(s + "\n")
     sys.stdout.flush()
+
+def _ctrl_watch():
+    pos = 0
+    while True:
+        try:
+            with open(ctrl_p, "r") as cf:
+                cf.seek(pos)
+                data = cf.read()
+                pos = cf.tell()
+            for line in data.splitlines():
+                if line.strip():
+                    say(line.strip())
+        except OSError:
+            pass
+        time.sleep(0.05)
+
+threading.Thread(target=_ctrl_watch, daemon=True).start()
 
 tools_txt = open(args[args.index("--tools") + 1]).read() if "--tools" in args else ""
 is_assistant = "write_note" in tools_txt
@@ -369,6 +387,9 @@ for ln in sys.stdin:
         say("saved 0 0")
     elif ln == "talk":
         say("state hearing")
+    elif ln == "cut":
+        say("cut")
+        say("state listening")
     elif ln == "pause":
         say("unheard")
         say("state listening")
@@ -621,7 +642,37 @@ try:
     # Ephemeral `(no words heard)` bubble must NOT enable Send and must NOT persist into held.json on Back!
     s.tap(650, 950, 0.5)
     check("Placeholder `(no words heard)` bubble keeps Send disabled", open(butler_log).read().count("IN send") == sends_before_c)
-    # Back to Home -> empty chat with only `(no words heard)` must leave ZERO held.json / status.txt behind
+
+    # Interrupt dock button in BOTH PTT mode (sends `cut`, stays Paused) and Continuous mode (sends `talk`, resumes hearing)
+    ctrl_p = butler_log + ".ctrl"
+    with open(ctrl_p, "a") as cf:
+        cf.write("state speaking\n")
+    time.sleep(0.5)
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "assistant-interrupt-ptt.png"))
+    cuts_0 = open(butler_log).read().count("IN cut")
+    talks_0 = open(butler_log).read().count("IN talk")
+    s.tap(260, 950, 0.8)   # Tap Interrupt button in PTT mode
+    bl_ic = open(butler_log).read()
+    check("VoiceDock Interrupt button in PTT mode sends `cut` (not `talk`) and does not latch PTT hold",
+          bl_ic.count("IN cut") == cuts_0 + 1 and bl_ic.count("IN talk") == talks_0,
+          f"cuts={cuts_0}->{bl_ic.count('IN cut')} talks={talks_0}->{bl_ic.count('IN talk')}")
+    # Switch to Continuous On and inject speaking state again
+    s.tap(130, 861, 0.7)
+    with open(ctrl_p, "a") as cf:
+        cf.write("state speaking\n")
+    time.sleep(0.5)
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "assistant-interrupt-continuous.png"))
+    cuts_1 = open(butler_log).read().count("IN cut")
+    talks_1 = open(butler_log).read().count("IN talk")
+    s.tap(260, 950, 0.8)   # Tap Interrupt button in Continuous mode
+    bl_ic2 = open(butler_log).read()
+    check("VoiceDock Interrupt button in Continuous mode sends `talk` (cuts reply and starts listening)",
+          bl_ic2.count("IN talk") == talks_1 + 1 and bl_ic2.count("IN cut") == cuts_1,
+          f"talks={talks_1}->{bl_ic2.count('IN talk')} cuts={cuts_1}->{bl_ic2.count('IN cut')}")
+    # Turn Continuous back off; Back to Home -> empty chat with only `(no words heard)` leaves ZERO held.json / status.txt behind
+    s.tap(130, 861, 0.7)
     s.tap(44, 37, 1.2)
     check("Leaving empty chat after `(no words heard)` persists no held.json or status.txt",
           not os.path.exists(os.path.join(s.home, "assistant", "held.json"))

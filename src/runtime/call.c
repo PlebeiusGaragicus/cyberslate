@@ -229,6 +229,9 @@ void call_continuous(int c) {
 void call_talk(void) {
 	if (on && !duplex) helper_sendf(&h, "talk");
 }
+void call_cut(void) {
+	if (on && !duplex) helper_sendf(&h, "cut");
+}
 void call_pause(void) {
 	if (on && !duplex) helper_sendf(&h, "pause");
 }

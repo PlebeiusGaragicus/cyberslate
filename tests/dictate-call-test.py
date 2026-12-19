@@ -103,6 +103,9 @@ for raw in sys.stdin:
         break
     elif l == "talk":
         say("state hearing")
+    elif l == "cut":
+        say("cut")
+        say("state listening")
     elif l == "pause":
         n += 1
         say("state listening")
@@ -210,9 +213,11 @@ s.tap(379, 912, 1.0)         # Dictation card Cancel
 check("Cancel sent dictate_cancel without touching STT",
       "in dictate_cancel" in read(call_log) and asked["n"] == 1 and s.logged("dictate: cancelled"))
 
-# 7. Save ticket -> returns to the still-live call
+# 7. Save ticket -> returns to the still-live (still thinking) call: tap Interrupt, then hold Push to talk
 s.tap(510, 44, 2.5)          # Save ticket (header button left of status pill)
 s.tap(379, 512, 1.0)         # dismiss filed toast if still up
+s.tap(250, 950, 0.8)         # Interrupt the still-thinking reply back to Paused (Push to talk)
+check("Back in the call: Interrupt stops thinking reply (`cut`)", "in cut" in read(call_log))
 # Hold Push to talk briefly -> full-width State B glyph morphs in and animates in A2
 u1 = len(upds())
 s._touch("down", 250, 950)

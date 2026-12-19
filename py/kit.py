@@ -2215,7 +2215,7 @@ DOCK_A_L, DOCK_A_R = 464.0, 218.0        # State A: Push to talk (464) + 16 + Ac
 DOCK_C_L, DOCK_C_R = 524.0, 158.0        # State C: 41-col glyph (524) + 16 + Done/Send (158) = 698
 HOT_DOCK_CONT = 9580
 HOT_DOCK_ACTION = 9581
-HOT_DOCK_GLYPH = 9582
+HOT_DOCK_INTERRUPT = 9582
 
 
 class VoiceDock:
@@ -2227,9 +2227,9 @@ class VoiceDock:
       - State A (Paused, `Continuous: Off`, finger up): `[ Push to talk (464) ]  [ Action (218) ]`
       - State B (Holding PTT, `Continuous: Off`, finger down anywhere): full-width `698 × 112` thick-framed
         52-column `d.vglyph` (zero buttons; finger drift across the entire screen stays latched until `EV_UP` or Power)
-      - State C (Continuous On): `[ 41-col framed d.vglyph (524) ]  [ Done / Send (158) ]`. With `on_glyph_tap`
-        given, the glyph box is a button in the frames drawn with `glyph_tappable=True` (the Assistant: while the
-        answer is thought or said, a tap there stops it and hears you).
+      - State C (Continuous On): `[ 41-col framed d.vglyph (524) ]  [ Done / Send (158) ]`.
+      - Replying (`interruptible=True` with `on_interrupt` given): replaces the left Push-to-talk / glyph box in
+        both PTT and Continuous modes with an explicit `■ Interrupt` button (`Tap to stop` / `Tap to speak`).
 
     Wire `screen.moves = True` and `screen.ticks = True`, pass events to `dock.event(e)` first, call
     `dock.tick_timer()` inside `tick()`, and call `dock.sync_capturing(False)` in `leave()`."""
@@ -2245,8 +2245,8 @@ class VoiceDock:
         on_done: "Callable[[], None] | None" = None,
         hot_cont: int = HOT_DOCK_CONT,
         hot_action: int = HOT_DOCK_ACTION,
-        hot_glyph: int = HOT_DOCK_GLYPH,
-        on_glyph_tap: "Callable[[], None] | None" = None,
+        hot_interrupt: int = HOT_DOCK_INTERRUPT,
+        on_interrupt: "Callable[[], None] | None" = None,
     ) -> None:
         self.app = app
         self.continuous = bool(continuous)
@@ -2258,8 +2258,8 @@ class VoiceDock:
         self.on_done = on_done
         self.hot_cont = hot_cont
         self.hot_action = hot_action
-        self.hot_glyph = hot_glyph
-        self.on_glyph_tap = on_glyph_tap
+        self.hot_interrupt = hot_interrupt
+        self.on_interrupt = on_interrupt
         self.cap_acc_s = 0.0
         self.cap_start_t: "float | None" = None
         self.shown_bucket = -1
@@ -2366,6 +2366,17 @@ class VoiceDock:
                 d.text_box(SEMI, pt, x + 8, ty, w - 16, lh, CENTRE, fg, ln)
                 ty += lh
 
+    def _draw_interrupt_button(self, d: Draw, x: float, y: float, w: float, h: float, sub: str) -> None:
+        d.round_rect(x, y, w, h, 22, WHITE)
+        d.round_frame(x, y, w, h, 22, 3.5, BLACK)
+        tw = self.app.text_w(BOLD, 13.0, "Interrupt")
+        sq, gap = 15.0, 12.0
+        ix = x + (w - (sq + gap + tw)) / 2.0
+        d.round_rect(ix, y + 18.0 + (42.0 - sq) / 2.0, sq, sq, 3.0, BLACK)
+        d.text_box(BOLD, 13.0, ix + sq + gap, y + 18.0, tw + 8.0, 42.0, LEFT, BLACK, "Interrupt")
+        d.text_box(SANS, 8.5, x + 12.0, y + 62.0, w - 24.0, 30.0, CENTRE, GRAY, sub)
+        d.hot(self.hot_interrupt, x, y, w, h, 22)
+
     def draw(
         self,
         d: Draw,
@@ -2378,11 +2389,12 @@ class VoiceDock:
         done_label: str = "",
         ptt_sub: str = "Hold anywhere",
         show_timer: "bool | None" = None,
-        glyph_tappable: bool = False,
+        interruptible: bool = False,
     ) -> None:
         self.sync_capturing(enabled)
         state_b = enabled and (not self.continuous) and self.holding
         state_c = enabled and self.continuous and (not self.holding)
+        interrupting = enabled and interruptible and (self.on_interrupt is not None) and (not self.holding)
 
         # Row 1: Left [ Continuous: On/Off ] pill · Center ~M:SS (5 s step) · Right status
         pl = "Continuous: On" if self.continuous else "Continuous: Off"
@@ -2400,7 +2412,7 @@ class VoiceDock:
             d.hot_shape(self.hot_cont, px - 8, py - 10, pw + 16, ph + 20, px, py, pw, ph, ph / 2)
 
         el = self.elapsed()
-        want_timer = show_timer if show_timer is not None else (state_b or state_c or el >= 1.0)
+        want_timer = show_timer if show_timer is not None else ((not interrupting) and (state_b or state_c or el >= 1.0))
         if want_timer:
             bkt = (int(el) // 5) * 5
             self.shown_bucket = bkt
@@ -2413,7 +2425,7 @@ class VoiceDock:
             muted_st = status in ("Paused", "Currently offline")
             d.text_box(SEMI, 9.5, DW / 2 + 76.0, DOCK_R1_Y, DW - MARGIN - (DW / 2 + 76.0), DOCK_R1_H, RIGHT, GRAY if muted_st else BLACK, status)
 
-        # Row 2: State A (PTT + Action) | State B (full-width 52-col glyph) | State C (41-col glyph + Done/Send)
+        # Row 2: State A (PTT / Interrupt + Action) | State B (full-width 52-col glyph) | State C (41-col glyph / Interrupt + Done/Send)
         by, bh = DOCK_R2_Y, DOCK_R2_H
         if state_b:
             self.ptt_rect = (0.0, 0.0, 0.0, 0.0)
@@ -2424,28 +2436,33 @@ class VoiceDock:
             d.vglyph(gx, gy, rows=3, cols=52)
         elif state_c:
             self.ptt_rect = (0.0, 0.0, 0.0, 0.0)
-            d.round_rect(MARGIN, by, DOCK_C_L, bh, 22, WHITE)
-            d.round_frame(MARGIN, by, DOCK_C_L, bh, 22, 3.5, BLACK)
-            gx = MARGIN + (DOCK_C_L - 41 * 12.0) / 2.0
-            gy = by + (bh - 84.0) / 2.0
-            d.vglyph(gx, gy, rows=3, cols=41)
-            if glyph_tappable and self.on_glyph_tap:
-                d.hot(self.hot_glyph, MARGIN, by, DOCK_C_L, bh, 22)
+            if interrupting:
+                self._draw_interrupt_button(d, MARGIN, by, DOCK_C_L, bh, "Tap to speak")
+            else:
+                d.round_rect(MARGIN, by, DOCK_C_L, bh, 22, WHITE)
+                d.round_frame(MARGIN, by, DOCK_C_L, bh, 22, 3.5, BLACK)
+                gx = MARGIN + (DOCK_C_L - 41 * 12.0) / 2.0
+                gy = by + (bh - 84.0) / 2.0
+                d.vglyph(gx, gy, rows=3, cols=41)
             sx = MARGIN + DOCK_C_L + DOCK_BGAP
             if done_label:
                 self._draw_label_button(d, self.hot_action, sx, by, DOCK_C_R, bh, done_label, True, False)
             else:
                 self._draw_label_button(d, self.hot_action, sx, by, DOCK_C_R, bh, action_label, action_enabled, action_primary)
         else:
-            self.ptt_rect = (MARGIN, by, DOCK_A_L, bh) if enabled else (0.0, 0.0, 0.0, 0.0)
-            d.round_rect(MARGIN, by, DOCK_A_L, bh, 22, WHITE)
-            d.round_frame(MARGIN, by, DOCK_A_L, bh, 22, 3.0 if enabled else 2.0, BLACK if enabled else LIGHT)
-            fg = BLACK if enabled else GRAY
-            if ptt_sub:
-                d.text_box(BOLD, 13.0, MARGIN + 12, by + 18, DOCK_A_L - 24, 42, CENTRE, fg, "Push to talk")
-                d.text_box(SANS, 8.5, MARGIN + 12, by + 62, DOCK_A_L - 24, 30, CENTRE, GRAY, ptt_sub)
+            if interrupting:
+                self.ptt_rect = (0.0, 0.0, 0.0, 0.0)
+                self._draw_interrupt_button(d, MARGIN, by, DOCK_A_L, bh, "Tap to stop")
             else:
-                d.text_box(BOLD, 13.0, MARGIN + 12, by, DOCK_A_L - 24, bh, CENTRE, fg, "Push to talk")
+                self.ptt_rect = (MARGIN, by, DOCK_A_L, bh) if enabled else (0.0, 0.0, 0.0, 0.0)
+                d.round_rect(MARGIN, by, DOCK_A_L, bh, 22, WHITE)
+                d.round_frame(MARGIN, by, DOCK_A_L, bh, 22, 3.0 if enabled else 2.0, BLACK if enabled else LIGHT)
+                fg = BLACK if enabled else GRAY
+                if ptt_sub:
+                    d.text_box(BOLD, 13.0, MARGIN + 12, by + 18, DOCK_A_L - 24, 42, CENTRE, fg, "Push to talk")
+                    d.text_box(SANS, 8.5, MARGIN + 12, by + 62, DOCK_A_L - 24, 30, CENTRE, GRAY, ptt_sub)
+                else:
+                    d.text_box(BOLD, 13.0, MARGIN + 12, by, DOCK_A_L - 24, bh, CENTRE, fg, "Push to talk")
             sx = MARGIN + DOCK_A_L + DOCK_BGAP
             self._draw_label_button(d, self.hot_action, sx, by, DOCK_A_R, bh, action_label, enabled and action_enabled, action_primary)
 
@@ -2551,8 +2568,8 @@ class VoiceDock:
                 self.on_action()
                 return True
 
-        if e.hot == self.hot_glyph and self.continuous and self.on_glyph_tap:
-            self.on_glyph_tap()
+        if e.hot == self.hot_interrupt and self.on_interrupt:
+            self.on_interrupt()
             return True
 
         return False

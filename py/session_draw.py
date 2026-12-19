@@ -688,7 +688,7 @@ class _SessionDrawMixin:
                     action_primary=not offline_cont,
                     done_label="",
                     ptt_sub="" if (self.draft_open or self.live_partial) else "Hold anywhere",
-                    glyph_tappable=(self.call_state in ("speaking", "thinking")),
+                    interruptible=(self.call_state in ("speaking", "thinking")),
                 )
             else:
                 self.dock.sync_capturing(False)

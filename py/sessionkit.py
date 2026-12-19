@@ -144,7 +144,7 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
             on_hold_end=self._on_hold_end,
             on_continuous_change=self._on_continuous_change,
             on_action=self._on_dock_send,
-            on_glyph_tap=self._on_glyph_tap,
+            on_interrupt=self._on_interrupt,
         )
 
         # Text fallback state

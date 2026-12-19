@@ -152,11 +152,15 @@ class _SessionCallMixin:
         self._save_held()
         self.a.redraw(RD_FAST)
 
-    def _on_glyph_tap(self: Any) -> None:
+    def _on_interrupt(self: Any) -> None:
         if self.call_state in ("speaking", "thinking"):
             self._stop_audio_preview()
+            self.send_pending = False
             self.follow = True
-            self.a.call_talk()
+            if self.dock.continuous:
+                self.a.call_talk()
+            else:
+                self.a.call_cut()
             self.a.redraw(RD_FAST)
 
     def _send_unsent_turns(self: Any) -> bool:
@@ -208,7 +212,7 @@ class _SessionCallMixin:
 
     def tick(self: Any) -> None:
         if self.mode == "voice" and self.call_state not in ("off", "starting", "ending"):
-            self.dock.tick_timer(active=True)
+            self.dock.tick_timer(active=(self.call_state == "hearing" or self.dock.holding))
         if self.a.preview or not self._session_started:
             return
         dirty = False
@@ -515,12 +519,12 @@ class _SessionCallMixin:
 
         def answer(res: Any, _error: bool = False) -> None:
             res = res if isinstance(res, str) else json.dumps(res, ensure_ascii=False)
-            if len(res) > 7000:
-                res = res[:6900] + "\n[Truncated]"
+            if len(res) > 24000:
+                res = res[:23900] + "\n[Truncated]"
             self.a.call_result(tid, res)
             self.tool_status = ""
             self.a.redraw(RD_FAST)
 
         res = self.dispatcher.run(name, args)
-        if isinstance(res, agentkit.Later): res.start(answer)   # (the web: its answer comes later; the call's tool waits 30 s)
+        if isinstance(res, agentkit.Later): res.start(answer)   # (the web: its answer comes later; the call's tool waits 45 s)
         else: answer(res)

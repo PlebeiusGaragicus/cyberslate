@@ -348,6 +348,7 @@ class _SessionStoreMixin:
         self.saved_cnt = 0
         self.saved_secs = 0
         self.conv = None
+        self.dispatcher = self.make_dispatcher()
 
     def _start_fresh(self: Any) -> None:
         self._let_go()

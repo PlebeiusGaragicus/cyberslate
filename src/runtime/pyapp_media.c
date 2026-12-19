@@ -940,6 +940,7 @@ void pa_py_call_ctl(PyApp *a, const char *l, const jtok *t, const char *c) {	if 
 	else if (!strcmp(c, "call_voice") && s) call_voice(s);
 	else if (!strcmp(c, "call_mute") && vi >= 0) call_mute(strtol(l + t[vi].start, NULL, 10) != 0);
 	else if (!strcmp(c, "call_talk")) call_talk();   /* (push to talk: a finger down on the glyph, its lift, Send) */
+	else if (!strcmp(c, "call_cut")) call_cut();
 	else if (!strcmp(c, "call_pause")) call_pause();
 	else if (!strcmp(c, "call_send")) call_send();
 	else if (!strcmp(c, "call_retry")) call_retry();

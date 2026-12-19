@@ -72,9 +72,17 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer tvly-test": self.answer(401, b'{"detail":"Unauthorized"}'); return
         if self.path == "/extract":
             u = json.loads(body)["urls"][0]
+            if u.endswith("/post/one-two-three"):
+                self.answer(200, json.dumps({"results": [], "failed_results": [{"url": u, "error": "extract unavailable"}]}).encode())
+                return
             self.answer(200, json.dumps({"results": [{"url": u, "title": "Press  release", "raw_content": "# A release\n\n[Another](%s/blocked2)" % U}], "failed_results": []}).encode())
             return
         q = json.loads(body)
+        if q.get("query") == "doj news":
+            self.answer(200, json.dumps({"query": q["query"], "results": [
+                {"title": "DOJ Release", "url": U + "/jswall", "content": "Recent announcement.", "published_date": "2026-12-18"},
+                {"title": "Blog Article", "url": U + "/post/one-two-three", "content": "Article snippet."}], "images": []}).encode())
+            return
         self.answer(200, json.dumps({"query": q["query"], "results": [
             {"title": "Tide tables", "url": U + "/page.html", "content": "The tide   is high\nat noon.", "score": 0.9},
             {"title": "Second", "url": U + "/more.html", "content": "More about tides.", "score": 0.5}][:q.get("max_results", 10)], "images": []}).encode())
@@ -95,6 +103,7 @@ class H(http.server.BaseHTTPRequestHandler):
                                                       "width": 1024, "height": 683, "source": "flickr", "foreign_landing_url": U + "/photo/1"}]}).encode())
         elif u.path == "/page.html": self.answer(200, PAGE, "text/html; charset=utf-8")
         elif u.path == "/blocked": self.answer(403, b"<HTML><HEAD><TITLE>Access Denied</TITLE></HEAD><BODY>errors.edgesuite.net</BODY></HTML>", "text/html")
+        elif u.path == "/jswall": self.answer(200, b"<!doctype html><html><head><title></title></head><body><script>" + (b"var x=1;" * 60) + b"</script></body></html>", "text/html; charset=utf-8")
         elif u.path == "/redir": self.answer(302, b"", extra=[("Location", "/page.html")])
         elif u.path == "/data.json": self.answer(200, b'{"words": ["ebb", "flood", "neap"]}')
         elif u.path == "/pic.png": self.answer(200, PNG, "image/png")
@@ -187,7 +196,7 @@ shutil.copy(f"{T}/a.jpg", f"{KD}/vibe/webprobe/assets/a.jpg")
 open(f"{KD}/vibe/webprobe/app.json", "w").write('{"name": "Web probe"}')
 open(f"{KD}/vibe/webprobe/main.py", "w").write('''
 import json, os
-import kit, web
+import agentkit, kit, web
 from slate import WHITE, Draw
 U = "%s"
 web.SEARCH_URL, web.WIKI_URL, web.COMMONS_URL, web.OPENVERSE_URL, web.EXTRACT_URL = U + "/search", U + "/w/api.php", U + "/w/api.php", U + "/v1/images/", U + "/extract"
@@ -207,12 +216,46 @@ class Home(kit.KitScreen):
         web.read(a, U + "/page.html", rec("page-html"), html=True)
         web.read(a, U + "/blocked", rec("blocked"))
         web.read(a, U + "/blocked", rec("blocked-paid"), paid="yes")
+        web.read(a, U + "/jswall", rec("jswall"))
         web.read(a, U + "/data.json", rec("json"))
         web.read(a, U + "/pic.png", rec("pic"))
         web.read(a, U + "/gone", rec("gone"))
         web.posts(a, U + "/blog/", rec("posts-feed"))
         web.posts(a, U + "/site2/", rec("posts-sitemap"))
         web.article(a, U + "/post/one-two-three", rec("article"))
+        # Default agentkit.web_tools (restrict_urls=True, prefer_extract=True): URL grounding + Tavily extract + html_to_md fallback
+        wt_allowed = {U + "/data.json"}
+        wt = agentkit.web_tools(a, allowed_urls=wt_allowed)
+        try:
+            wt["web_fetch"][1]({"url": U + "/guessed-never-searched"})
+            rec("wt-guessed")("allowed")
+        except ValueError as e:
+            rec("wt-guessed")("blocked", str(e))
+        def run_wt(tag, tool, inp, nxt=None):
+            try:
+                r = wt[tool][1](inp)
+            except Exception as e:
+                rec(tag)(False, str(e))
+                if nxt: nxt()
+                return
+            if isinstance(r, agentkit.Later):
+                def _d(txt, err=False):
+                    rec(tag)(not err, txt)
+                    if nxt: nxt()
+                r.start(_d)
+            else:
+                rec(tag)(True, r)
+                if nxt: nxt()
+        def after_search():
+            try:
+                wt["web_fetch"][1]({"url": U + "/jswall?leak=secret"})
+                rec("wt-query-tamper")("allowed")
+            except ValueError as e:
+                rec("wt-query-tamper")("blocked", str(e))
+            run_wt("wt-extract", "web_fetch", {"url": U + "/jswall/#frag"})
+            run_wt("wt-fallback", "web_fetch", {"url": U + "/post/one-two-three"})
+            run_wt("wt-user-url", "web_fetch", {"url": U + "/data.json"})
+        run_wt("wt-search", "web_search", {"query": "doj news", "time_range": "week"}, after_search)
         d = os.path.join(a.data, "kept")
         web.keep(a, U + "/pic.png", os.path.join(d, "one.png"), rec("keep-pic"), box=(200, 200))
         web.keep(a, U + "/data.json", os.path.join(d, "words.json"), rec("keep-text"))
@@ -251,15 +294,33 @@ def run_probe(env, want):
         if len(res) >= want: break
         time.sleep(0.25)
     return s, res
-s, res = run_probe(ENV, 24)
+s, res = run_probe(ENV, 31)
 g = lambda k: (res.get(k) or [{}])[0]
 log = open(f"{s.home}/logs/pyapp-webprobe.txt").read() if os.path.exists(f"{s.home}/logs/pyapp-webprobe.txt") else s.logtext()
 check("app.folder is the app's own folder; the app is told a search key is there, not what it is", res.get("folder") == [f"{KD}/vibe/webprobe", True] and "tvly-test" not in log, (res.get("folder"), log[-300:]))
 f = g("search")
 check("web.search with the system's key: its results, tidied", f.get("ok") and f.get("note") == "" and [h["title"] for h in f["hits"]] == ["Tide tables", "Second"]
       and f["hits"][0] == {"title": "Tide tables", "url": U + "/page.html", "text": "The tide is high at noon.", "source": "tavily"}, f or log[-600:])
-sent = [x for x in seen["search"] if x[0] == "/search"]
+sent = [x for x in seen["search"] if x[0] == "/search" and json.loads(x[2]).get("query") == "tide tables"]
 check("… the key sent as Bearer, the query and the count in the body", len(sent) == 1 and sent[0][1] == "Bearer tvly-test" and json.loads(sent[0][2]) == {"query": "tide tables", "max_results": 2, "search_depth": "basic"}, sent)
+doj_sent = [x for x in seen["search"] if x[0] == "/search" and json.loads(x[2]).get("query") == "doj news"]
+check("web.search time_range passed to Tavily and published_date shown",
+      len(doj_sent) == 1 and json.loads(doj_sent[0][2]).get("time_range") == "week" and "(2026-12-18)" in str((res.get("wt-search") or ["", ""])[1]),
+      (doj_sent, res.get("wt-search")))
+check("web.read detects JS-only 200 bot-wall pages as refused",
+      g("jswall").get("ok") is False and g("jswall").get("refused") is True, g("jswall"))
+check("agentkit.web_tools (default restrict_urls=True): guessed URL and query-tampered URL blocked with zero network call",
+      (res.get("wt-guessed") or [""])[0] == "blocked" and (res.get("wt-query-tamper") or [""])[0] == "blocked"
+      and "/guessed-never-searched" not in seen["paths"] and not any("leak=secret" in p for p in seen["paths"]),
+      (res.get("wt-guessed"), res.get("wt-query-tamper")))
+wt_ex = res.get("wt-extract") or [False, ""]
+wt_fb = res.get("wt-fallback") or [False, ""]
+wt_usr = res.get("wt-user-url") or [False, ""]
+check("agentkit.web_tools (default prefer_extract=True): Tavily extract reads search URL (with #frag/slash normalized), falls back to clean html_to_md when extract fails, and allows user URLs",
+      wt_ex[0] is True and "# A release" in str(wt_ex[1])
+      and wt_fb[0] is True and "It starts *here*" in str(wt_fb[1]) and "Home" not in str(wt_fb[1]) and "Share" not in str(wt_fb[1]) and "Copyright" not in str(wt_fb[1])
+      and wt_usr[0] is True and ('"ebb"' in str(wt_usr[1]) or "# A release" in str(wt_usr[1])),
+      (wt_ex, wt_fb, wt_usr))
 check("… and to the search service's host alone (another host: not sent)", res.get("key-elsewhere", [None, ""])[0] is False and "aren't for 127.0.0.1" in res["key-elsewhere"][1], res.get("key-elsewhere"))
 f = g("images")
 check("web.search for pictures: Commons and Openverse in turn, each with its size, licence, maker and a smaller version", f.get("ok") and [h["source"] for h in f.get("hits", [])] == ["commons", "openverse:flickr", "commons"]
@@ -325,14 +386,14 @@ check("d.image: the app's own picture drawn, and turned 180 and 90", len(set(row
 s.close()
 SEC2 = f"{T}/sec2"; os.makedirs(SEC2, mode=0o700)
 n_before = len(seen["search"])
-s, res = run_probe(dict(ENV, CYBERSLATE_SECRETS=SEC2), 24)
+s, res = run_probe(dict(ENV, CYBERSLATE_SECRETS=SEC2), 31)
 f = g("search")
 check("no search key: Wikipedia alone, the note says so, the search service isn't asked", res.get("folder", [0, 0])[1] is False and f.get("ok") and "only Wikipedia was searched" in f.get("note", "")
       and f["hits"] == [{"title": "Tide table", "url": U + "/wiki/Tide_table", "text": "A tide table & more", "source": "wikipedia"}]
       and not [x for x in seen["search"][n_before:] if x[0] == "/search" and x[1]], (res.get("folder"), f, seen["search"][n_before:]))
 s.close()
 open(f"{SEC}/search.env", "w").write("TAVILY_API_KEY=tvly-wrong\n")
-s, res = run_probe(ENV, 24)
+s, res = run_probe(ENV, 31)
 f = g("search")
 check("a key the service refuses: said in the note, Wikipedia answers", f.get("ok") and "search key was refused" in f.get("note", "") and f["hits"][0]["source"] == "wikipedia", f)
 s.close()

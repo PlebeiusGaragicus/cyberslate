@@ -237,7 +237,7 @@ class Build:
         self.conv = agentkit.Conversation(os.path.join(self.dir(), "chat-%d.jsonl" % state["n"]))
         self.assets = assets.Assets(self)   # (its `download`; the web's two tools beside it: made once, they count a build's searches and pages)
         self.web = agentkit.web_tools(owner, look=owner.looks(), picture_hint="To keep it as a file of the app, use download.",
-                                      scratch=os.path.join(self.assets.tmp(), "web"))
+                                      scratch=os.path.join(self.assets.tmp(), "web"), restrict_urls=False, prefer_extract=False)
 
     # ---- its files ----
     def dir(self) -> str: return os.path.join(self.owner.data, "builds", self.s["id"])
