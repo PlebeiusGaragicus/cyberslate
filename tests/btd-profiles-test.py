@@ -69,6 +69,8 @@ static hci_con_handle_t m_sco_est_acl, m_sco_rel_acl, m_vr_deact_acl;
 static int m_slot_has_audio_val;
 static char m_events[32][256];
 static int m_nevents;
+static char m_logs[32][256];
+static int m_nlogs;
 
 static void reset_mocks(void) {
 	m_call_init_cnt = m_call_est_cnt = m_call_term_cnt = 0;
@@ -80,6 +82,14 @@ static void reset_mocks(void) {
 	m_sco_est_acl = m_sco_rel_acl = m_vr_deact_acl = HCI_CON_HANDLE_INVALID;
 	m_slot_has_audio_val = 0;
 	m_nevents = 0;
+	m_nlogs = 0;
+}
+
+static int has_log(const char *needle) {
+	for (int i = 0; i < m_nlogs; i++) {
+		if (strstr(m_logs[i], needle)) return 1;
+	}
+	return 0;
 }
 
 static int has_event(const char *needle) {
@@ -120,7 +130,13 @@ static void setup_slot(int sid, hci_con_handle_t acl, uint16_t a2dp_cid, uint16_
 }
 
 /* ---- Core stubs (cyberslate_btd.c / btd_audio.c) ---- */
-void btd_log(const char *fmt, ...) { (void)fmt; }
+void btd_log(const char *fmt, ...) {
+	if (m_nlogs >= 32) return;
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(m_logs[m_nlogs++], sizeof(m_logs[0]), fmt, ap);
+	va_end(ap);
+}
 void btd_broadcast(const char *fmt, ...) {
 	if (m_nevents >= 32) return;
 	va_list ap;
@@ -512,6 +528,43 @@ int main(void) {
 	      sid == 0 && wide == 1 && hold == 0 && call == 1);
 	CHECK("btd_swap_slot_id swaps 1<->2 and leaves 0 unchanged",
 	      btd_swap_slot_id(0) == 0 && btd_swap_slot_id(1) == 2 && btd_swap_slot_id(2) == 1);
+
+	/* 16. HFP_SUBEVENT_AT_MESSAGE_RECEIVED logs button AT commands and pauses A2DP on AT+BVRA=1 before SCO */
+	reset_all();
+	setup_slot(1, 0x0011, 0x0021, 0x0031);
+	g_slots[0].a2dp_streaming = 1;
+	{
+		uint8_t atp[64] = {0};
+		const char *c1 = "AT+BVRA=1\r";
+		size_t l1 = strlen(c1);
+		atp[0] = HCI_EVENT_HFP_META; atp[1] = (uint8_t)(3 + l1 + 1); atp[2] = HFP_SUBEVENT_AT_MESSAGE_RECEIVED;
+		little_endian_store_16(atp, 3, 0x0011);
+		memcpy(&atp[5], c1, l1 + 1);
+		btd_hfp_handler(HCI_EVENT_PACKET, 0, atp, (uint16_t)(5 + l1 + 1));
+	}
+	CHECK("AT+BVRA=1 pauses A2DP immediately before VOICE_RECOGNITION_ACTIVATED and logs AT command",
+	      m_a2dp_pause_cnt == 1 && g_slots[0].a2dp_paused_for_sco == 1 && g_slots[0].a2dp_pausing == 1 &&
+	      has_log("slot 1: HFP AT: AT+BVRA=1"));
+	{
+		uint8_t vrp[8] = {HCI_EVENT_HFP_META, 4, HFP_SUBEVENT_VOICE_RECOGNITION_ACTIVATED, 0, 0, 0};
+		little_endian_store_16(vrp, 3, 0x0011);
+		btd_hfp_handler(HCI_EVENT_PACKET, 0, vrp, sizeof(vrp));
+	}
+	CHECK("subsequent VOICE_RECOGNITION_ACTIVATED does not double-pause A2DP",
+	      m_a2dp_pause_cnt == 1 && has_event("event button 1 voice"));
+	reset_mocks();
+	g_slots[0].a2dp_pausing = 0;
+	{
+		uint8_t atp[64] = {0};
+		const char *c2 = "AT+CHUP\r";
+		size_t l2 = strlen(c2);
+		atp[0] = HCI_EVENT_HFP_META; atp[1] = (uint8_t)(3 + l2 + 1); atp[2] = HFP_SUBEVENT_AT_MESSAGE_RECEIVED;
+		little_endian_store_16(atp, 3, 0x0011);
+		memcpy(&atp[5], c2, l2 + 1);
+		btd_hfp_handler(HCI_EVENT_PACKET, 0, atp, (uint16_t)(5 + l2 + 1));
+	}
+	CHECK("AT+CHUP logs incoming button command without pausing A2DP",
+	      m_a2dp_pause_cnt == 0 && has_log("slot 1: HFP AT: AT+CHUP"));
 
 	printf("btd-profiles-test: %s\n", failed ? "FAILED" : "ok");
 	return failed ? 1 : 0;

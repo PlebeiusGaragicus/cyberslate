@@ -129,6 +129,7 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
         self.draft_open = False
         self.send_pending = False
         self.live_partial = ""
+        self.has_voice = False
         self.saved_cnt = 0
         self.saved_secs = 0
         self.note = ""

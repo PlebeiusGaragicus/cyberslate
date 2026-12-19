@@ -1663,6 +1663,38 @@ check("consolidation commits edit + archive and records state so next pass skips
       and consolidate.needs_consolidation(p2_app, p2_cab)[0] is False,
       (c_done, consolidate.needs_consolidation(p2_app, p2_cab)))
 
+# 7f. Continuous Send resilience: `voiced 1` enables Send & headset Play even when live WS partials are down
+import slate
+scr.mode = "voice"
+scr.call_state = "hearing"
+scr.dock.continuous = True
+scr.draft_open = False
+scr.pieces_out = 0
+scr.live_partial = ""
+scr.has_voice = False
+scr.saved_cnt = 0
+scr.send_pending = False
+scr.turns = []
+ua.wifi = lambda: (True, True)
+check("Continuous hearing starts with Send disabled before voiced signal or partial",
+      not scr._can_send_voice(), (scr._has_live(), scr._can_send_voice()))
+scr._on_call("voiced", "1")
+check("`voiced 1` from cyberslate-call lights Send even with no live WebSocket partial",
+      scr.has_voice is True and scr._can_send_voice() is True, (scr.has_voice, scr._can_send_voice()))
+call_sends = []
+orig_call_send = ua.call_send
+ua.call_send = lambda: call_sends.append("send")
+scr.detail_modal = None
+scr.voice_card_open = False
+scr.playing_audio = ""
+scr.dock.event = lambda _e, enabled=True: False
+scr.event(slate.Ev({"ev": "headset_press"}))
+ua.call_send = orig_call_send
+check("headset_press while hearing with voiced=1 dispatches call_send",
+      call_sends == ["send"] and scr.send_pending is True, (call_sends, scr.send_pending))
+scr._on_call("state", "thinking")
+check("entering thinking clears has_voice", scr.has_voice is False, scr.has_voice)
+
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\nResult: {ok_n} passed, {fail_n} failed")
 print("assistant-test: " + ("FAILED" if fail_n else "ok"))

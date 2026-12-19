@@ -505,6 +505,15 @@ static int last_saved_cnt, last_saved_secs;   /* (mu) last emitted `saved N SECS
 static char *held;                     /* (mu) dynamically-grown accumulated PTT words for `send` */
 static size_t held_len, held_cap;
 static int voiced, quiet, sure;   /* (mu) the VAD's run of voice, of quiet, and the sure voice in the phrase */
+static int voice_reported;        /* (mu) 1 once `voiced 1` was emitted for the current HEARING phrase */
+static void voiced_set(int on)    /* (under mu) tell the UI whether the active HEARING phrase has sure speech */
+{
+	on = on ? 1 : 0;
+	if (voice_reported != on) {
+		voice_reported = on;
+		say("voiced %d", on);
+	}
+}
 static void saved_report(int extra_cnt, int extra_secs)   /* (under mu) report offline saved audio to UI */
 {
 	int cnt = extra_cnt;
@@ -624,6 +633,8 @@ static void cut_in(void)   /* (under mu) what it is saying or about to say stops
 	pip_only_tx = 0;
 	turn++, tx_len = 0;
 	sent_clear();
+	if (ptt && state == HEARING && sure >= FRAMES_PTT)
+		voiced_set(1);
 	pthread_cond_broadcast(&cv);
 	kill_kids();
 }
@@ -651,6 +662,7 @@ static void barge_auto_cancel(void)   /* (under mu) drop an unconfirmed Continuo
 	barge_auto = 0;
 	barge_auto_frames = 0;
 	ptt_n = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0, vad_win = 0;
+	voiced_set(0);
 	live_seq++;
 	if (!live_seq)
 		live_seq = 1;
@@ -693,6 +705,7 @@ static void phrase_begin(void)   /* (under mu) a phrase from here, the 0.5 s bef
 	}
 	hangup = 0;   /* (you went on: the call doesn't end under you) */
 	quiet = 0, sure = voiced, hold_chunked = 0;
+	voiced_set(ptt && !(barge_auto && barge_held) && sure >= FRAMES_PTT);
 	set_state(HEARING);
 	pthread_cond_broadcast(&cv);
 }
@@ -713,6 +726,7 @@ static void phrase_end(int need)   /* (under mu) handed over when there is enoug
 			say("unheard");
 	}
 	nutt = 0, voiced = 0;
+	voiced_set(0);
 }
 static void phrase_chunk(void)   /* (under mu) PTT silence boundary (or safety cap): hand off cleanly and keep hearing */
 {
@@ -733,6 +747,7 @@ static void phrase_chunk(void)   /* (under mu) PTT silence boundary (or safety c
 			live_seq = 1;
 	}
 	nutt = 0, sure = 0, voiced = 0, quiet = 0;
+	voiced_set(0);
 }
 static int phrase_hold(int with_cue)   /* (under mu) a held phrase ends (`pause`, `send`): written out and kept; returns 1 if speech was queued */
 {
@@ -770,11 +785,13 @@ static int phrase_hold(int with_cue)   /* (under mu) a held phrase ends (`pause`
 		if (barge_held && !held_len && !hq_head && !hold_pending) {
 			/* Accidental hold-to-talk with no words spoken: resume paused generation/TTS seamlessly */
 			nutt = 0, voiced = 0, hold_chunked = 0;
+			voiced_set(0);
 			barge_resume();
 			return 0;
 		}
 		say("unheard");
 	}
+	voiced_set(0);
 	set_state(LISTENING);
 	nutt = 0, voiced = 0, hold_chunked = 0;
 	return got;
@@ -907,8 +924,11 @@ static void *rx_main(void *arg)
 			int barge_hit = talking_back && !barge_held && v >= VAD_BARGE_THR && past_cue && win_hits >= VAD_BARGE_NEED;
 			voiced = v >= 0.6f ? voiced + 1 : 0;
 			quiet = v < 0.35f ? quiet + 1 : 0;
-			if (state == HEARING && v >= VAD_SURE && past_cue)
+			if (state == HEARING && v >= VAD_SURE && past_cue) {
 				sure++;
+				if (ptt && !(barge_auto && barge_held) && sure >= FRAMES_PTT)
+					voiced_set(1);
+			}
 			/* Push-to-talk / explicit-send mode: chunk cleanly at natural breath pauses after >= 12 s (60 s safety cap).
 			 * In Continuous mode during SPEAKING, a consonant-tolerant sliding-window VAD pauses TTS right away
 			 * (barge_hold) and enters HEARING so live partials stream immediately. Once STT confirms any real word,
@@ -2794,11 +2814,13 @@ int main(int argc, char **argv)
 						if (!dictating && (state == THINKING || state == SPEAKING || barge_held)) {
 							if (barge_auto && barge_held) {
 								ptt_n = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0;
+								voiced_set(0);
 								live_seq++;
 								if (!live_seq)
 									live_seq = 1;
 							}
 							cut_in();
+							voiced_set(0);
 							answer_done = 1;
 							set_state(LISTENING);
 						}
@@ -2845,6 +2867,7 @@ int main(int argc, char **argv)
 						utt_ready = 0;
 						free(first_msg), first_msg = NULL;
 						ptt_n = 0, nutt = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0;
+						voiced_set(0);
 						live_seq++;
 						if (!live_seq)
 							live_seq = 1;

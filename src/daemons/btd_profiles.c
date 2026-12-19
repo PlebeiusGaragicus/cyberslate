@@ -617,6 +617,34 @@ void btd_avrcp_controller_handler(uint8_t ptype, uint16_t channel, uint8_t *pack
 	}
 }
 
+static void pause_a2dp_for_sco(void) {
+	for (int i = 0; i < MAX_SLOTS; i++) {
+		if (g_slots[i].active && g_slots[i].a2dp_streaming && g_slots[i].a2dp_cid && !g_slots[i].a2dp_pausing) {
+			g_slots[i].a2dp_paused_for_sco = 1;
+			g_slots[i].a2dp_pausing = 1;
+			g_slots[i].a2dp_pausing_ms = btstack_run_loop_get_time_ms();
+			a2dp_source_pause_stream(g_slots[i].a2dp_cid, g_slots[i].local_seid);
+		}
+	}
+}
+
+static void hfp_log_at_cmd(const Slot *s, const char *cmd) {
+	char clean[96];
+	size_t n = 0;
+	while (cmd[n] && n + 1 < sizeof(clean)) {
+		unsigned char c = (unsigned char)cmd[n];
+		if (c == '\r' || c == '\n') break;
+		clean[n++] = (c >= 0x20 && c < 0x7f) ? (char)c : ' ';
+	}
+	clean[n] = 0;
+	if (!clean[0]) return;
+	if (strstr(clean, "BVRA") || strstr(clean, "CHUP") || strstr(clean, "BLDN") ||
+	    strstr(clean, "BCC") || strstr(clean, "CKPD") || strstr(clean, "BTRH") ||
+	    strstr(clean, "VTS") || !strncmp(clean, "ATA", 3) || !strncmp(clean, "ATD", 3)) {
+		btd_log("slot %d: HFP AT: %s", s->slot_id, clean);
+	}
+}
+
 /* ---- HFP Audio Gateway Handler ---------------------------------------------------------------------------------- */
 void btd_hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_t size) {
 	(void)channel; (void)size;
@@ -773,14 +801,7 @@ void btd_hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_t 
 		if (s) { s->vra_active = 1; s->vra_closing = 0; }
 		g_sco_closing = 0;
 		g_sco_cancel_pending = 0;
-		for (int i = 0; i < MAX_SLOTS; i++) {
-			if (g_slots[i].active && g_slots[i].a2dp_streaming && g_slots[i].a2dp_cid && !g_slots[i].a2dp_pausing) {
-				g_slots[i].a2dp_paused_for_sco = 1;
-				g_slots[i].a2dp_pausing = 1;
-				g_slots[i].a2dp_pausing_ms = btstack_run_loop_get_time_ms();
-				a2dp_source_pause_stream(g_slots[i].a2dp_cid, g_slots[i].local_seid);
-			}
-		}
+		pause_a2dp_for_sco();
 		btd_log("slot %d: headset voice button", sid);
 		btd_broadcast("event button %d voice", sid);
 		break;
@@ -862,7 +883,12 @@ void btd_hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_t 
 		hci_con_handle_t acl = hfp_subevent_at_message_received_get_acl_handle(packet);
 		const char *cmd = hfp_subevent_at_message_received_get_command(packet);
 		Slot *s = btd_slot_by_hfp_acl(acl);
-		if (s && cmd) parse_apple_battery(s, cmd);
+		if (s && cmd) {
+			hfp_log_at_cmd(s, cmd);
+			/* Pause A2DP immediately on AT+BVRA=1 (before BTstack parses it and opens SCO). */
+			if (strstr(cmd, "BVRA=1")) pause_a2dp_for_sco();
+			parse_apple_battery(s, cmd);
+		}
 		break;
 	}
 	default:

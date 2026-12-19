@@ -34,6 +34,7 @@ class _SessionCallMixin:
         self.pieces_out = 0
         self.draft_open = False
         self.live_partial = ""
+        self.has_voice = False
         self.saved_cnt = 0
         self.saved_secs = 0
         first_turn = self._pending_first
@@ -80,7 +81,7 @@ class _SessionCallMixin:
 
     def _has_live(self: Any) -> bool:
         """Words said in this call that Send would answer: written out, being written out, or being heard."""
-        return self.draft_open or self.pieces_out > 0 or bool(self.live_partial)
+        return self.draft_open or self.pieces_out > 0 or bool(self.live_partial) or self.has_voice
 
     def _can_send_voice(self: Any) -> bool:
         return (
@@ -247,6 +248,7 @@ class _SessionCallMixin:
                     t.pop("draft", None)
                 self.pieces_out = 0
                 self.live_partial = ""
+                self.has_voice = False
                 self.follow = True
             elif self.call_state == "hearing":
                 self.dock.timer_start()
@@ -258,7 +260,9 @@ class _SessionCallMixin:
                 self.send_pending = False
                 self.tool_status = ""
                 self.live_partial = ""
+                self.has_voice = False
             elif self.call_state == "listening":
+                self.has_voice = False
                 if not self.pieces_out:
                     self.tool_status = ""
                 if self.dock.continuous and not self.dock.holding and not self.send_pending:
@@ -266,6 +270,12 @@ class _SessionCallMixin:
                     self.dock.timer_start()
                 elif not self.dock.holding:
                     self.dock.timer_pause()
+        elif what == "voiced":
+            nv = str(v).strip() == "1"
+            if nv != self.has_voice:
+                self.has_voice = nv
+                self.a.redraw(RD_FAST)
+            return
         elif what == "holding":
             try:
                 self.pieces_out = int(v)
@@ -299,6 +309,7 @@ class _SessionCallMixin:
                 self.turns.append({"role": "user", "audio": fname, "secs": secs, "text": "", "pending": True})
                 self.send_pending = False
                 self.live_partial = ""
+                self.has_voice = False
                 self.follow = True
                 self._save_held()
         elif what == "saved_ok":
@@ -345,6 +356,7 @@ class _SessionCallMixin:
             if self.pieces_out > 0:
                 self.pieces_out -= 1
             self.live_partial = ""
+            self.has_voice = False
             if self._resolved_wav_text and s.strip() == self._resolved_wav_text.strip():
                 self._resolved_wav_text = ""
             else:
@@ -444,6 +456,7 @@ class _SessionCallMixin:
             if self.pieces_out > 0:
                 self.pieces_out -= 1
             self.live_partial = ""
+            self.has_voice = False
             if not self.draft_open and self.pieces_out <= 0:
                 self.send_pending = False
                 self._clear_placeholder()
@@ -484,6 +497,7 @@ class _SessionCallMixin:
             self.draft_open = False
             self.send_pending = False
             self.live_partial = ""
+            self.has_voice = False
             self.saved_cnt = 0
             self.saved_secs = 0
             self.tool_status = ""

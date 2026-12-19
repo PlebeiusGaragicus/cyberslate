@@ -345,6 +345,7 @@ class _SessionStoreMixin:
         self._recent_prop_results = []
         self.detail_modal = None
         self.live_partial = ""
+        self.has_voice = False
         self.saved_cnt = 0
         self.saved_secs = 0
         self.conv = None
