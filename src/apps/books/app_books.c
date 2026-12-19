@@ -252,7 +252,7 @@ static void load(int force) {
 	if (!force && loaded_once && !strcmp(st, stamp)) return;
 	snprintf(stamp, sizeof(stamp), "%s", st);
 	loading = 1;
-	if (access("/var/local/cc.db", R_OK) != 0) {
+	if (startup_is_kobo() || access("/var/local/cc.db", R_OK) != 0) {
 		catalog_read(0, "", NULL);
 		return;
 	}
@@ -353,8 +353,10 @@ static void draw(void) {
 	if (!nbooks) {
 		text_box(SEMI, 14, MARGIN, 380, DW - 2 * MARGIN, 60, CENTRE, BLACK, "No books yet");
 		text_wrap(SANS, 10, MARGIN + 30, 460, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK,
-			  "Tap + to send books from your phone or computer with the LocalSend app, copy them over USB, or use "
-			  "Send to Kindle. Books only in the cloud aren't listed: download them in Amazon's Library first.");
+			  startup_is_kobo()
+				  ? "Tap + to send EPUB books from your phone or computer with the LocalSend app."
+				  : "Tap + to send books from your phone or computer with the LocalSend app, copy them over USB, or use "
+				    "Send to Kindle. Books only in the cloud aren't listed: download them in Amazon's Library first.");
 		return;
 	}
 	covers_for_page();

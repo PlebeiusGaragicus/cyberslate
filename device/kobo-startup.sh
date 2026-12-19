@@ -27,7 +27,7 @@
 #   4. Hardware recovery: untouched mmcblk0p11 recovery partition stays intact.
 
 DIR=${CYBERSLATE_DIR:-/opt/cyberslate}
-HOME_DIR=${CYBERSLATE_HOME:-$DIR}
+HOME_DIR=${CYBERSLATE_HOME:-/mnt/onboard/cyberslate}
 RCS=${CYBERSLATE_KOBO_RCS:-/etc/init.d/rcS}
 RCS_STOCK=${RCS}.stock
 HOOK_MARK="# cyberslate-kobo-hook"
@@ -210,11 +210,11 @@ start_btd() {
 start_app() {
 	kill_pidfile "$APP_PID" cyberslate
 	killall on-animator.sh 2>/dev/null || true
-	mkdir -p /mnt/onboard/books /mnt/onboard/received /mnt/onboard/audiobooks /mnt/onboard/podcasts 2>/dev/null || true
+	mkdir -p "$HOME_DIR/logs" "$HOME_DIR/config" /mnt/onboard/books /mnt/onboard/received /mnt/onboard/audiobooks /mnt/onboard/podcasts 2>/dev/null || true
 	PATH="$DIR/bin:/sbin:/usr/sbin:/bin:/usr/bin" \
 	CYBERSLATE_DIR="$DIR" \
 	CYBERSLATE_HOME="$HOME_DIR" \
-	CYBERSLATE_BOOKS="/mnt/onboard/books /mnt/onboard" \
+	CYBERSLATE_BOOKS="/mnt/onboard/books" \
 	CYBERSLATE_RECEIVED="/mnt/onboard/received" \
 	AUDIOBOOKS_DIR="/mnt/onboard/audiobooks" \
 	PODCASTS_DIR="/mnt/onboard/podcasts" \
@@ -393,9 +393,29 @@ do_ssh() {
 	esac
 }
 
+ensure_onboard_rw() {
+	# Stock rcS mounts /mnt/onboard with fmask=0022,dmask=0022; remount world-writable (0000) so sandboxed
+	# jail_uid Python apps can write to CYBERSLATE_HOME=/mnt/onboard/cyberslate (just like Kindle /mnt/us).
+	if grep -q ' /mnt/onboard vfat ' /proc/mounts 2>/dev/null && ! grep -q ' /mnt/onboard vfat [^ ]*fmask=0000' /proc/mounts 2>/dev/null; then
+		dev=$(awk '$2=="/mnt/onboard"{print $1; exit}' /proc/mounts)
+		if [ -n "$dev" ] && umount /mnt/onboard 2>/dev/null; then
+			mount -t vfat -o noatime,nodiratime,shortname=mixed,utf8,fmask=0000,dmask=0000 "$dev" /mnt/onboard 2>/dev/null || \
+				mount -t vfat -o noatime,nodiratime,shortname=mixed,utf8 "$dev" /mnt/onboard 2>/dev/null || true
+		fi
+	fi
+	mkdir -p "$HOME_DIR/logs" "$HOME_DIR/config" /mnt/onboard/books /mnt/onboard/received /mnt/onboard/audiobooks /mnt/onboard/podcasts 2>/dev/null || true
+	[ -f "$HOME_DIR/config/startup.conf" ] || printf 'start=only\n' > "$HOME_DIR/config/startup.conf" 2>/dev/null || true
+}
+
 do_launch() {
 	rm -f "$CHOSEN" "$FALLBACK"
 	killall on-animator.sh 2>/dev/null || true
+	# Turn off the white boot-blinking bezel status LED left in [timer] trigger by rcS
+	if [ -w /sys/class/leds/LED/trigger ]; then
+		echo none > /sys/class/leds/LED/trigger 2>/dev/null || true
+		echo 0 > /sys/class/leds/LED/brightness 2>/dev/null || true
+	fi
+	ensure_onboard_rw
 	ifconfig lo 127.0.0.1 up 2>/dev/null || true
 	rm -rf /dev/mmcblk1* 2>/dev/null || true
 	udevadm trigger 2>/dev/null &

@@ -1346,6 +1346,10 @@ class App:
         QUOTE (or CHAPTER title fallback) while preserving the user's prior spot in Back to N%."""
         self._send({"c": "open_book", "file": file, "title": title, "quote": quote, "chapter": chapter})
 
+    def open_providers(self) -> None:
+        """(Core apps only.) Open Settings › Providers so the user can enter or LocalSend an API key."""
+        self._send({"c": "open_providers"})
+
     def add_audiobook(self, file: str, name: str) -> str:
         """Hand an audio file the app made to Audiobooks, as a book of its own: FILE, a bare name at the top of the
         app's data folder (an .m4a, .m4b, .mp3 or .mp4), is moved to AUDIOBOOKS/<the app's name>/NAME/NAME.ext (no app

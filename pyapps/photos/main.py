@@ -786,8 +786,8 @@ class Lib:
         if self.busy and self.job != "fill": return "Syncing…"
         r = self.result
         if r == "net": return "Can't reach ABVStudio"
-        if r == "auth": return "ABVStudio refused the key"
-        if r == "config": return "No API key (llm.env, over SSH)"
+        if r == "auth": return "ABVStudio refused the key — tap to fix"
+        if r == "config": return "No API key — tap to set up"
         if r == "server": return "ABVStudio has no Images yet" if self.result_code == "404" else "ABVStudio error %s" % self.result_code
         return ""
 
@@ -1047,6 +1047,14 @@ class ImagesHome(Screen):
         self._layout_recent(y)
         mode, items = self._mosaic_items()
         if not items:
+            if L.result in ("config", "auth"):
+                d.round_rect(MARGIN, y + 8, w, 250, 14, PALE)
+                msg = ("ABVStudio refused the API key.\n\nTap below to LocalSend a new key from your phone or computer."
+                       if L.result == "auth" else
+                       "No ABVStudio API key set up yet.\n\nTap below to LocalSend your key from your phone or computer.")
+                d.text_wrap(SANS, 10.5, MARGIN + 24, y + 32, w - 48, 5, 0, CENTRE, DARK, msg)
+                d.button(207, MARGIN + 80, y + 174, w - 160, 64, "Set up in Providers", True)
+                return
             d.round_rect(MARGIN, y + 8, w, 200, 14, PALE)
             d.text_wrap(SANS, 10.5, MARGIN + 24, y + 40, w - 48, 5, 0, CENTRE, DARK,
                         "No images yet.\n\nTap + Create above to speak an idea or draw a rough sketch.")
@@ -1083,9 +1091,15 @@ class ImagesHome(Screen):
             self.app.push(AlbumScreen)
             return
         if e.hot == HOT_STATUS:
+            if L.result in ("config", "auth"):
+                self.app.open_providers()
+                return
             L.ask_list()
             L.refresh_studio()
             self.app.redraw(RD_FAST)
+            return
+        if e.hot == 207:
+            self.app.open_providers()
             return
         if e.hot == 200:
             su = _studio_ui()

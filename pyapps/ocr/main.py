@@ -377,7 +377,15 @@ class OcrHome(Screen):
         d.hline(MARGIN, DW - MARGIN, HEADER_H + 104.0, 1.5, LIGHT)
 
         if not a.docs:
-            mid = (LIST_TOP + PAGER_Y) / 2.0 - 40.0
+            mid = (LIST_TOP + PAGER_Y) / 2.0 - 60.0
+            if a.status_err and "key" in a.status_err.lower():
+                d.text_box(SEMI, 13.0, MARGIN + 20, mid, DW - 2 * MARGIN - 40, 36, CENTRE, BLACK, "ABVStudio API key needed")
+                d.text_wrap(
+                    SANS, 10.5, MARGIN + 40, mid + 46, DW - 2 * MARGIN - 80, 4, 32.0, CENTRE, DARK,
+                    "Tap below to open Providers and LocalSend your ABVStudio API key from your phone or computer.",
+                )
+                d.button(99, MARGIN + 100, mid + 150, DW - 2 * MARGIN - 200, 68, "Set up in Providers", 1)
+                return
             d.text_box(SEMI, 13.0, MARGIN + 20, mid, DW - 2 * MARGIN - 40, 36, CENTRE, BLACK, "No OCR documents yet")
             d.text_wrap(
                 SANS, 10.5, MARGIN + 40, mid + 46, DW - 2 * MARGIN - 80, 5, 32.0, CENTRE, DARK,
@@ -459,6 +467,8 @@ class OcrHome(Screen):
             a.pump_outbox()
         elif e.hot == HOT_RECEIVE:
             a.localsend(kinds="any")
+        elif e.hot == 99:
+            a.open_providers()
         elif e.hot >= HOT_ROW0:
             idx = self.page * ROWS_PER_PAGE + (e.hot - HOT_ROW0)
             if 0 <= idx < len(a.docs):

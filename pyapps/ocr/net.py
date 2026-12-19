@@ -69,7 +69,7 @@ class OcrNet:
             return "ABVStudio error %d" % r.status
         err = str(getattr(r, "error", "") or "")
         if err.startswith("No key") or "aren't for" in err or "grant" in err.lower():
-            return "No Studio API key grant"
+            return "No API key — tap Set up to LocalSend one"
         return "Can't reach ABVStudio"
 
     def _json(self, method: str, path: str, cb, body=None, timeout: int = 30) -> None:

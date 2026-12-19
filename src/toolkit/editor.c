@@ -1043,6 +1043,18 @@ void ed_clear(void) {
 	layout();
 	if (osk()) kb_autocap(!eo.plain), suggest();
 }
+void ed_set_text(const char *s, int n) {
+	if (!buf) return;
+	if (!s || n < 0) n = 0;
+	if (n > ED_CAP - 1) n = ED_CAP - 1;
+	if (n > 0) memcpy(buf, s, (size_t)n);
+	buf[n] = 0;
+	len = cur = n, dirty = 1;
+	ntaps = 0, ac.on = 0, sw.on = 0, sel_s = sel_e = -1, tapword = 0, auto_space = -1, vtop = 0;
+	layout();
+	keep_cursor_visible();
+	if (osk()) kb_autocap(!eo.plain && !n), suggest();
+}
 int ed_dirty(void) { return dirty; }
 void ed_saved(void) { dirty = 0; }
 double ed_last_edit(void) { return last_edit; }

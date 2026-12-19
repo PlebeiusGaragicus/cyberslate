@@ -258,6 +258,7 @@ typedef struct {
 	const char *kinds;     /* "audio", "book,image", "text", "any" (NULL: any): only files of these are taken */
 	int max_files;         /* a send's files, at most (0: any number) */
 	long long max_bytes;   /* a send's bytes, at most (0: any) */
+	int auto_close;        /* 1: close automatically as soon as one text arrives (input-box paste) */
 } LsAsk;
 typedef struct {
 	const char *path;      /* in the system's spool: to be moved (localsend_move); a text (LS_TEXT): the file that holds it */

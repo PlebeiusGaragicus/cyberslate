@@ -13,9 +13,11 @@
  * Providers of other kinds (transcription, voices, images elsewhere) are not offered: a stub line says so.
  * In tools/shots.sh (SHOT_NOW set) every value is a fixed sample.
  */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "apps.h"
 #include "cfg.h"
@@ -23,7 +25,7 @@
 #include "cyberslate.h"
 
 #define DOT3 "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"
-enum { HOT_PV_DEFAULT = 10, HOT_PV_MODELS };
+enum { HOT_PV_DEFAULT = 10, HOT_PV_MODELS, HOT_PV_URL, HOT_PV_KEY, HOT_PV_CLAUDE, HOT_PV_SEARCH };
 enum { NROW = 14 };
 static struct { const char *sec; char k[32], v[120]; int hot; } R[NROW];
 static int nr;
@@ -145,8 +147,8 @@ static void gather(void) {
 		const char *s = strstr(u, "://");
 		snprintf(origin, sizeof(origin), "%.*s%s", s ? (int)(s - u) + 3 : 0, u, host);
 	}
-	add(S, "Address", host[0] ? host : "Not set up", 0);
-	key_label(k, v, sizeof(v)), add(S, "Key", v, 0);
+	add(S, "Address", host[0] ? host : "Not set up", HOT_PV_URL);
+	key_label(k, v, sizeof(v)), add(S, "Key", v, HOT_PV_KEY);
 	status(v, sizeof(v)), add(S, "Status", v, 0);
 	default_label(v, sizeof(v)), add(S, "Default model", v, HOT_PV_DEFAULT);
 	if (pm_n) snprintf(v, sizeof(v), "%d", pm_n);
@@ -165,9 +167,9 @@ static void gather(void) {
 	k[0] = 0, env("claude.env", "ANTHROPIC_API_KEY", k, sizeof(k));
 	if (k[0]) key_label(k, w, sizeof(w)), snprintf(v, sizeof(v), "%s \xc2\xb7 picked per chat", w);
 	else snprintf(v, sizeof(v), "Not set up");
-	add(O, "Anthropic", v, 0);
+	add(O, "Anthropic", v, HOT_PV_CLAUDE);
 	k[0] = 0, env("search.env", "TAVILY_API_KEY", k, sizeof(k));
-	add(O, "Web search", k[0] ? "Tavily \xc2\xb7 key set" : "Not set up", 0);
+	add(O, "Web search", k[0] ? "Tavily \xc2\xb7 key set" : "Not set up", HOT_PV_SEARCH);
 }
 
 static void health_done(int st, const char *out, void *ctx) {
@@ -179,13 +181,119 @@ static void health_done(int st, const char *out, void *ctx) {
 	if (top() == &providers_screen) redraw(RD_FAST);
 }
 static void health_check(void) {   /* GET ORIGIN/health, no key (never a request with the key just to look) */
-	char q[300], cmd[400];
+	char q[300], cmd[560];
 	gen++, checking = 0, health[0] = 0;
 	if (getenv("SHOT_NOW") || !origin[0] || !wifi_online()) return;
 	sh_quote(q, sizeof(q), origin);
-	snprintf(cmd, sizeof(cmd), "curl -s -m 8 %s/health", q);
+	snprintf(cmd, sizeof(cmd), "(command -v curl >/dev/null 2>&1 && curl -s -m 8 %s/health || wget -qO- -T 8 %s/health) 2>/dev/null", q, q);
 	checking = 1;
 	spawn(cmd, health_done, (void *)(intptr_t)gen);
+}
+
+static int save_env(const char *file, const char *key, const char *val) {
+	char p[700];
+	secret_path(p, sizeof(p), file);
+	if (cfg_set(p, key, val) != 0) return -1;
+	chmod(p, 0600);
+	return 0;
+}
+static int hex_val(char c) {
+	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+static int query_param(const char *q, const char *name, char *out, size_t n) {
+	size_t nl = strlen(name);
+	out[0] = 0;
+	for (const char *p = q; p && *p;) {
+		const char *amp = strchr(p, '&');
+		size_t seg = amp ? (size_t)(amp - p) : strlen(p);
+		if (seg > nl && !strncmp(p, name, nl) && p[nl] == '=') {
+			size_t k = 0;
+			for (size_t i = nl + 1; i < seg && k + 1 < n; i++) {
+				if (p[i] == '%' && i + 2 < seg && hex_val(p[i + 1]) >= 0 && hex_val(p[i + 2]) >= 0) {
+					out[k++] = (char)((hex_val(p[i + 1]) << 4) | hex_val(p[i + 2]));
+					i += 2;
+				} else if (p[i] == '+') out[k++] = ' ';
+				else out[k++] = p[i];
+			}
+			out[k] = 0;
+			return 1;
+		}
+		p = amp ? amp + 1 : NULL;
+	}
+	return 0;
+}
+static void normalize_llm_url(const char *in, char *out, size_t n) {
+	if (!in || !*in) { out[0] = 0; return; }
+	char tmp[520];
+	if (!strstr(in, "://")) snprintf(tmp, sizeof(tmp), "https://%s", in);
+	else snprintf(tmp, sizeof(tmp), "%s", in);
+	size_t l = strlen(tmp);
+	while (l > 1 && tmp[l - 1] == '/') tmp[--l] = 0;
+	const char *after = strstr(tmp, "://");
+	if (after && !strchr(after + 3, '/')) snprintf(out, n, "%s/v1/chat/completions", tmp);
+	else snprintf(out, n, "%s", tmp);
+}
+static void save_abv_url(const char *v) {
+	if (!v || !*v) return;
+	char u[600];
+	if (!strcmp(v, "-")) u[0] = 0;
+	else normalize_llm_url(v, u, sizeof(u));
+	if (save_env("llm.env", "LLM_URL", u) == 0) {
+		gather();
+		health_check();
+		gather();
+		toast(u[0] ? "ABVStudio address saved" : "ABVStudio address cleared");
+	}
+}
+static void save_abv_key(const char *v) {
+	if (!v || !*v) return;
+	if (!strcmp(v, "-")) {
+		if (save_env("llm.env", "API_KEY", "") == 0) gather(), toast("ABVStudio key cleared");
+		return;
+	}
+	if (strstr(v, "#join=")) {
+		toast("That's a web sign-in link. Open it on your phone/computer, create an API key in Settings, then LocalSend the key here.");
+		return;
+	}
+	if (!strncmp(v, "abvpair1?", 9)) {
+		char u[520], k[320], m[160], nu[600];
+		int ok = 0;
+		if (query_param(v + 9, "url", u, sizeof(u)) && u[0]) {
+			normalize_llm_url(u, nu, sizeof(nu));
+			if (save_env("llm.env", "LLM_URL", nu) == 0) ok = 1;
+		}
+		if (query_param(v + 9, "key", k, sizeof(k)) && k[0]) {
+			if (save_env("llm.env", "API_KEY", k) == 0) ok = 1;
+		}
+		if (query_param(v + 9, "model", m, sizeof(m)) && m[0]) save_env("llm.env", "MODEL", m);
+		memset(k, 0, sizeof(k));
+		gather();
+		health_check();
+		gather();
+		toast(ok ? "ABVStudio paired" : "Couldn't read pairing link");
+		return;
+	}
+	if (save_env("llm.env", "API_KEY", v) == 0) {
+		char cur[200] = "";
+		if (!env("llm.env", "LLM_URL", cur, sizeof(cur)) && !env("llm.env", "URL", cur, sizeof(cur)))
+			save_env("llm.env", "LLM_URL", "https://api.abvstudio.net/v1/chat/completions");
+		gather();
+		health_check();
+		gather();
+		toast("ABVStudio key saved");
+	}
+}
+static void save_claude_key(const char *v) {
+	if (!v || !*v) return;
+	const char *val = strcmp(v, "-") ? v : "";
+	if (save_env("claude.env", "ANTHROPIC_API_KEY", val) == 0)
+		gather(), toast(val[0] ? "Anthropic key saved" : "Anthropic key cleared");
+}
+static void save_search_key(const char *v) {
+	if (!v || !*v) return;
+	const char *val = strcmp(v, "-") ? v : "";
+	if (save_env("search.env", "TAVILY_API_KEY", val) == 0)
+		gather(), toast(val[0] ? "Tavily key saved" : "Tavily key cleared");
 }
 
 #define ROW_H 52.0
@@ -221,14 +329,28 @@ static void providers_draw(void) {
 		y += ROW_H + 2;
 	}
 	text_wrap(SANS, 9, MARGIN, y + 16, w, 4, 0, LEFT, GRAY,
-		  "Every AI feature uses your server. Another provider answers only a chat you pick it for. Providers of other "
-		  "kinds (transcription, voices, images) aren't offered yet. Addresses and keys: Settings \xe2\x80\xba Web Config.");
+		  getenv("SHOT_NOW")
+			  ? "Every AI feature uses your server. Another provider answers only a chat you pick it for. Providers of other "
+			    "kinds (transcription, voices, images) aren't offered yet. Addresses and keys: Settings \xe2\x80\xba Web Config."
+			  : "Tap Address, Key, Anthropic, or Web search to edit or paste via LocalSend. Every AI feature uses your server; "
+			    "full settings are also in Settings \xe2\x80\xba Web Config.");
 }
 static void providers_event(const Ev *e) {
 	if (e->type == EV_TAP && e->hot == HOT_BACK) { pop(); return; }
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_PV_DEFAULT) agent_default_model_open();
 	else if (e->hot == HOT_PV_MODELS) push(&providers_models_screen);
+	else if (e->hot == HOT_PV_URL) {
+		char cur[520] = "";
+		if (!env("llm.env", "LLM_URL", cur, sizeof(cur))) env("llm.env", "URL", cur, sizeof(cur));
+		apps_field("ABVStudio URL", "Server URL (tap Paste via LocalSend to send from phone or computer; '-' clears).", cur, save_abv_url);
+	} else if (e->hot == HOT_PV_KEY) {
+		apps_field("ABVStudio key", "Type or tap Paste via LocalSend to send your API key (or pairing link). '-' clears.", "", save_abv_key);
+	} else if (e->hot == HOT_PV_CLAUDE) {
+		apps_field("Anthropic key", "Type or tap Paste via LocalSend to send your Anthropic key. '-' clears.", "", save_claude_key);
+	} else if (e->hot == HOT_PV_SEARCH) {
+		apps_field("Tavily key", "Type or tap Paste via LocalSend to send your web search key. '-' clears.", "", save_search_key);
+	}
 }
 static void providers_enter(void) {
 	gather();

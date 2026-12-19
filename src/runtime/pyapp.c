@@ -1439,7 +1439,9 @@ static void on_line(char *l) {
 		caps_save(a, f >= 0 && json_int(l, t, f), y >= 0 && json_int(l, t, y), g >= 0 && json_int(l, t, g));
 	}
 	else if (json_eq(l, t, c, "app_check")) pa_start_check(a, l, t);
-	else if (json_eq(l, t, c, "open_app")) {   /* {"c":"open_app","app":ID}: a builder (the Vibe code app), in front, opens an
+	else if (json_eq(l, t, c, "open_providers")) {   /* core apps: open Settings > Providers to enter/LocalSend API keys */
+		if (!a->vibe && a->visible && top_base() == a->screen) push(&providers_screen);
+	} else if (json_eq(l, t, c, "open_app")) {   /* {"c":"open_app","app":ID}: a builder (the Vibe code app), in front, opens an
 						   * app it wrote: the folders looked at again first (it may be minutes old) */
 		int ap = json_get(l, t, 0, "app");
 		char id[40] = "";

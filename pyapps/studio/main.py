@@ -28,6 +28,7 @@ DEFAULT_STUDIO: str = "https://api.abvstudio.net"
 _URL_ORIGIN_RE = re.compile(r"^(https?)://([^/?#]+)")
 HOT_TAB0: int = 20           # the tabs: HOT_TAB0 Queue, HOT_TAB0 + 1 System
 HOT_REFRESH: int = 30
+HOT_PROVIDERS: int = 31
 TABS: "list[str]" = ["Queue", "System"]
 STILL_S: float = 2.0         # an answer is drawn once the screen has been untouched this long
 NET_WAIT_S: float = 25.0     # how long a request waits for Wi-Fi to come up before it says there is no internet
@@ -219,10 +220,10 @@ class StudioApp(kit.App):
             try: ov = resp.json()
             except ValueError: ov = None
             if not isinstance(ov, dict) or "machine" not in ov: ov, self.why = None, "The Studio's answer made no sense."
-        elif resp.refused or resp.status in (401, 403): self.why = "The Studio refused this Kindle's key (Settings › Providers)."
+        elif resp.refused or resp.status in (401, 403): self.why = "The Studio refused the API key. Tap below to LocalSend a new key."
         elif resp.status == 404: self.why = "This Studio has no overview yet: it needs its update."
         elif resp.status: self.why = "The Studio answered %d." % resp.status
-        elif "key" in (resp.error or "").lower(): self.why = "This Kindle has no key for the Studio (Settings › Providers)."
+        elif "key" in (resp.error or "").lower(): self.why = "No API key for ABVStudio. Tap below to LocalSend your key over."
         elif not self.wifi()[1]: self.why = "No internet: the Studio can't be asked."
         else: self.why = "The Studio isn't answering."
         if ov is not None:
@@ -327,7 +328,9 @@ class Home(kit.KitScreen):
         else: line = ""
         y = d.text_wrap(SANS, 9.5, MARGIN, y, W, 2, 0, LEFT, BLACK if a.why else GRAY, line) + 12
         if ov is None:
-            if not a.asking and not a.why:
+            if a.why and "key" in a.why.lower():
+                d.button(HOT_PROVIDERS, MARGIN + 80, y + 48, W - 160, 68, "Set up in Providers", True)
+            elif not a.asking and not a.why:
                 d.text_wrap(SANS, 11, MARGIN, y + 60, W, 3, 0, CENTRE, GRAY, "Nothing heard from the Studio yet. Tap Refresh.")
             return
         if a.tab == 0: self.draw_queue(d, ov, y)
@@ -436,6 +439,8 @@ class Home(kit.KitScreen):
         elif hot == HOT_REFRESH and not a.asking:
             a.ask()
             a.redraw(RD_FAST)
+        elif hot == HOT_PROVIDERS:
+            a.open_providers()
 
     def other(self, e: Ev) -> None: self.app.touched = time.monotonic()
 

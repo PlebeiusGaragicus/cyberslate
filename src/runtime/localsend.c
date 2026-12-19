@@ -45,7 +45,7 @@
 #define TEXT_MAX 8000
 enum { W_WIFI, W_STARTING, W_LISTEN };
 static struct {
-	int open, state, kinds, max_files, asking, receiving, n, pin_on;
+	int open, state, kinds, max_files, asking, receiving, n, pin_on, auto_close;
 	long long max_bytes, a_bytes, cur_done, cur_size;
 	char who[40], kinds_s[60], name[64], pin[8], note[200], spool[700], from[100], cur[200], why[12];
 	char a_sid[40], a_who[100], a_model[60], a_names[3][100], a_dup_name[100];
@@ -186,6 +186,7 @@ static void size_say(long long b, char *o, size_t n) {
 	else snprintf(o, n, "%lld KB", b < 1000 ? 1 : b / 1000);
 }
 static void sv_start(void);
+static void ls_close(const char *why);
 static void sv_line(char *l) {
 	char *p;
 	if (!strncmp(l, "ready ", 6)) {
@@ -224,6 +225,7 @@ static void sv_line(char *l) {
 		snprintf(L.note, sizeof(L.note), "A text came from %s.", who);
 		L.quiet_from = now_ms();
 		logm("localsend: a text from %s", who);
+		if (L.auto_close && L.n > 0) { ls_close("done"); return; }
 	} else if (!strncmp(l, "file ", 5)) {
 		p = l + 5;
 		L.cur_size = atoll(field(&p)), L.cur_done = 0;
@@ -324,6 +326,7 @@ int localsend_receive(const LsAsk *ask, ls_done_fn done, void *ctx) {
 	snprintf(L.who, sizeof(L.who), "%s", ask && ask->who ? ask->who : "");
 	snprintf(L.kinds_s, sizeof(L.kinds_s), "%s", ask && ask->kinds && ask->kinds[0] ? ask->kinds : "any");
 	L.kinds = localsend_kinds(L.kinds_s), L.max_files = ask ? ask->max_files : 0, L.max_bytes = ask ? ask->max_bytes : 0;
+	L.auto_close = ask ? ask->auto_close : 0;
 	L.done = done, L.ctx = ctx, L.n = 0, L.asking = L.receiving = 0, L.open = 1;
 	snprintf(L.why, sizeof(L.why), "cancel");
 	cfg_path(pc, sizeof(pc), "localsend.conf");

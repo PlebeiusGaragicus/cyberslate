@@ -38,6 +38,7 @@ int ed_kb_on(void);                /* editing (the cursor shows) */
 int ed_osk(void);                  /* and the on-screen keyboard is up (not while a physical one is connected) */
 const char *ed_text(int *n);
 void ed_clear(void);
+void ed_set_text(const char *s, int n);   /* replace buffer (e.g. LocalSend paste), cursor at end */
 int ed_dirty(void);                /* edited since ed_open / ed_saved */
 void ed_saved(void);
 double ed_last_edit(void);
