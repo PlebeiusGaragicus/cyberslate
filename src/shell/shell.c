@@ -96,6 +96,7 @@ void after_exit(const char *cmd) {
 /* Set while asleep under the sleep screen (Start up › Apps). On wake, redraw with GL16 rather than GC16 to avoid a
  * full-panel flash; the toolkit's periodic flash every FLASH_EVERY redraws clears any residual ghosting. */
 static int slept;
+static int pending_rot = -1;   /* accelerometer orientation seen while asleep: applied on wake */
 /* Wake timing and touch-ready window: at every sleep the touch panel locks, and on wake its firmware boots with a
  * fixed 1001 ms wait (syslog: deviced unlocks ~0.1 s after outOfScreenSaver, `_pt_wait_for_fw_exit_boot_mode … sleep
  * 1001`, then "Exit FW BOOT Mode after 1001ms", so touch returns at ~1.2–1.4 s). Measured on the framebuffer: Expose
@@ -238,6 +239,7 @@ void ui_wake_hook(void) {
 		ui_after_draw = waking_draw;
 	}
 	slept = 0;
+	if (pending_rot >= 0) { int r = pending_rot; pending_rot = -1; ui_set_rotate(r); }
 }
 /* the app in front, for the battery's log (battlog.c reads /tmp/cyberslate/front): the one opened last, or Apps while
  * Apps (or its Settings/Experiments folder) is on top; an overlay (a card, a menu) doesn't change it */
@@ -291,6 +293,13 @@ int x_covered(void) { return x_vis == 2; }
 int x_obscured(void) { return x_vis == 1 || x_vis == 2; }
 static int pk_ceded;   /* powerkey_cede (below): the button powerd's till the next wake, whoever wants it */
 void on_power(const char *what, int value) {
+	if (!strcmp(what, "rot")) {
+		if (value == 1 || value == 3) {
+			if (cyberslate_awake()) pending_rot = -1, ui_set_rotate(value);
+			else pending_rot = value;
+		}
+		return;
+	}
 	if (!strcmp(what, "radio")) {   /* (radio_main below: K = kind * 100 + value) */
 		if (value >= 400) bt_changed(value - 400), status_slot_now();   /* (the header's rune at once, not at the next second) */
 		else wifi_event(value / 100, value % 100);
@@ -1418,7 +1427,13 @@ static void setup_hooks(const Start *st, int shot) {
 	ink_wait_estimated = 1;   /* (HWTCON's marker store overflows; waiting on markers stalls the loop for 5 s) */
 	kb_trail_pace = 1;   /* (keep the swipe trail off updates still inking, or keys along a swipe flash black) */
 	kb_swipe_dist = 45;   /* (0.6 key from where it landed, over another letter: detects swipes at any speed) */
-	ssh_script = "/mnt/us/sshd/sshd.sh", ssh_keys_file = "/mnt/us/sshd/authorized_keys";
+	if (startup_is_kobo()) {
+		ssh_script = "/opt/cyberslate/kobo-ssh.sh";
+		ssh_keys_file = "/.ssh/authorized_keys";
+	} else {
+		ssh_script = "/mnt/us/sshd/sshd.sh";
+		ssh_keys_file = "/mnt/us/sshd/authorized_keys";
+	}
 	ssh_dropbear = "/mnt/us/sshd/dropbearmulti";
 	{   /* the name sshd/kmdns answers for while SSH is on: /mnt/us/sshd/name, else cyberslate-<last4-of-/proc/usid>, else cyberslate */
 		static char nm[48];

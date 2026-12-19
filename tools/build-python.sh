@@ -28,9 +28,19 @@ fetch https://github.com/libffi/libffi/releases/download/v3.5.2/libffi-3.5.2.tar
 fetch https://www.sqlite.org/2025/sqlite-autoconf-3500400.tar.gz a3db587a1b92ee5ddac2f66b3edb41b26f9c867275782d46c3a088977d6a5b18
 
 # zig as a cross toolchain autoconf can call (one word each)
+GLIBC_TGT=${GLIBC_TGT:-arm-linux-gnueabihf.2.20}
+PY_PREFIX=${PY_PREFIX:-/mnt/us/python3}
 T=$B/tc; mkdir -p "$T"
-printf '#!/bin/sh\nexec zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -Wno-error=date-time "$@"\n' >"$T/arm-cc"
-printf '#!/bin/sh\nexec zig c++ -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 "$@"\n' >"$T/arm-c++"
+LINK_FIX=""
+case "$GLIBC_TGT" in *.2.19)
+	# Glibc <=2.21 ELF_DYNAMIC_DO_REL assumes .rel.plt immediately follows .rel.dyn when non-lazy (BIND_NOW / RTLD_NOW),
+	# while LLD places .ARM.exidx between them; force .rel.plt contiguous after .rel.dyn.
+	printf 'SECTIONS { .rel.plt : { *(.rel.plt) } } INSERT AFTER .rel.dyn;\n' >"$T/rel-contig.lds"
+	LINK_FIX="-Qunused-arguments -Wl,-T,$T/rel-contig.lds"
+	;;
+esac
+printf '#!/bin/sh\nexec zig cc -target %s -mcpu=cortex_a7 -Wno-error=date-time %s "$@"\n' "$GLIBC_TGT" "$LINK_FIX" >"$T/arm-cc"
+printf '#!/bin/sh\nexec zig c++ -target %s -mcpu=cortex_a7 %s "$@"\n' "$GLIBC_TGT" "$LINK_FIX" >"$T/arm-c++"
 printf '#!/bin/sh\nexec zig ar "$@"\n' >"$T/arm-ar"
 printf '#!/bin/sh\nexec zig ranlib "$@"\n' >"$T/arm-ranlib"
 chmod +x "$T"/arm-*
@@ -68,7 +78,7 @@ if [ ! -f "$P/Makefile" ]; then
 		LIBFFI_CFLAGS="-I$SYS/include" LIBFFI_LIBS="-L$SYS/lib -lffi" \
 		LIBSQLITE3_CFLAGS="-I$SYS/include" LIBSQLITE3_LIBS="-L$SYS/lib -lsqlite3 -lm -lpthread" \
 		./configure --host=arm-linux-gnueabihf --build="$(uname -m)-apple-darwin" --with-build-python="$BUILDPY" \
-		--prefix=/mnt/us/python3 --with-pkg-config=no --without-ensurepip --disable-test-modules \
+		--prefix="$PY_PREFIX" --with-pkg-config=no --without-ensurepip --disable-test-modules \
 		--with-mimalloc --without-static-libpython >"$B/configure.log" 2>&1) ||
 		{ tail -30 "$B/configure.log"; exit 1; }
 fi
@@ -77,7 +87,7 @@ if [ ! -f "$P/python" ]; then
 fi
 rm -rf "$B/out"
 (cd "$P" && make install DESTDIR="$B/out" >"$B/install.log" 2>&1) || { tail -30 "$B/install.log"; exit 1; }
-O=$B/out/mnt/us/python3
+O=$B/out$PY_PREFIX
 # Trim what an app never needs on the Kindle: tests, idle/turtle/tkinter, the docs' pydoc data, bytecode for
 # the optimised levels.
 rm -rf "$O/lib/python3.14/test" "$O/lib/python3.14/idlelib" "$O/lib/python3.14/tkinter" \

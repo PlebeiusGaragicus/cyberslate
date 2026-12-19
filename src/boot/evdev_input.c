@@ -85,12 +85,13 @@ static void map_turn_now(TouchMap *m) {
 	m->rel = 0;
 	if (m->rot_base < 0) return;
 	char b[16] = "";
+	int fb_rot = (m->rot_base == 2) ? 1 : 0;   /* fallback portrait rotate=1 when sysfs unavailable */
 	FILE *f = fopen("/sys/class/graphics/fb0/rotate", "r");
 	if (f) {
-		if (!fgets(b, sizeof(b), f)) b[0] = 0;
+		if (fgets(b, sizeof(b), f) && b[0] >= '0' && b[0] <= '9') fb_rot = atoi(b);
 		fclose(f);
 	}
-	m->rel = ((atoi(b) - m->rot_base) % 4 + 4) % 4;
+	m->rel = ((fb_rot - m->rot_base) % 4 + 4) % 4;
 }
 
 static void map_point(const TouchMap *m, int rx, int ry, int *sx, int *sy) {
@@ -187,9 +188,9 @@ static void map_init(TouchMap *m, int dev_fd, int scr_w, int scr_h) {
 		if (rb && *rb) {
 			m->rot_base = atoi(rb);
 		} else if ((m->xmax - m->xmin) > (m->ymax - m->ymin) && m->scr_w < m->scr_h) {
-			/* Landscape raw touch panel on a portrait framebuffer (e.g. Elan on Monza @ rotate=1):
-			 * swap X/Y with Y mirrored (rel=3: sx=ry, sy=xmax-rx). */
-			m->rot_fixed = 3;
+			/* Landscape raw touch panel on a portrait framebuffer (e.g. Elan on Monza):
+			 * rot_base=2 maps rotate=1 -> rel=3 (sx=ry, sy=xmax-rx) and rotate=3 -> rel=1 (180 deg flip). */
+			m->rot_base = 2;
 		} else {
 			m->rot_base = dev_input("", "bma2x2", NULL) ? 0 : -1;
 		}

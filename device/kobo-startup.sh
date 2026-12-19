@@ -35,7 +35,7 @@ HOOK_MARK="# cyberslate-kobo-hook"
 ARMING=${CYBERSLATE_BOOT_ARMING:-$DIR/boot-arming}
 ARMED=${CYBERSLATE_STARTUP_ARMED:-/tmp/cyberslate/startup-armed}
 FALLBACK=${CYBERSLATE_BOOT_FALLBACK:-/tmp/cyberslate/boot-fallback}
-CHOSEN=${CYBERSLATE_KOBO_CHOSEN:-/tmp/cyberslate/kobo-chosen}
+CHOSEN=${CYBERSLATE_KOBO_CHOSEN:-/tmp/cyberslate/kindle-chosen}
 KOBO_FILE=${CYBERSLATE_KOBO_FILE:-/mnt/onboard/KOBO}
 KOBO_FILE2=${CYBERSLATE_KOBO_FILE2:-/mnt/onboard/cyberslate/KOBO}
 
@@ -118,17 +118,19 @@ kill_pidfile() {
 # ---- MT6631 CONNSYS radio bring-up (without nickel) ------------------------------------------------------------------
 ensure_wmt() {
 	moddir=/drivers/mt8113t-ntx/mt66xx
-	for m in wmt_drv wmt_chrdev_wifi wmt_cdev_bt wlan_drv_gen4m; do
+	if ! lsmod 2>/dev/null | grep -q '^wmt_drv '; then
+		[ -f "$moddir/wmt_drv.ko" ] && insmod "$moddir/wmt_drv.ko" >>"$LOG" 2>&1 || true
+	fi
+	if ! pidof wmt_launcher >/dev/null 2>&1; then
+		[ -x /usr/bin/wmt_loader ] && /usr/bin/wmt_loader >>"$LOG" 2>&1 || true
+		[ -x /usr/bin/wmt_launcher ] && detach /usr/bin/wmt_launcher -p /lib/firmware
+		sleep 1
+	fi
+	for m in wmt_chrdev_wifi wmt_cdev_bt wlan_drv_gen4m; do
 		if ! lsmod 2>/dev/null | grep -q "^${m} "; then
 			[ -f "$moddir/${m}.ko" ] && insmod "$moddir/${m}.ko" >>"$LOG" 2>&1 || true
 		fi
 	done
-	if [ -x /usr/bin/wmt_loader ] && [ ! -e /dev/wmtWifi ]; then
-		/usr/bin/wmt_loader >>"$LOG" 2>&1 &
-	fi
-	if [ -x /usr/bin/wmt_launcher ] && ! pidof wmt_launcher >/dev/null 2>&1; then
-		detach /usr/bin/wmt_launcher -p /lib/firmware
-	fi
 	i=0
 	while [ $i -lt 20 ]; do
 		[ -e /dev/wmtWifi ] && [ -e "$BTD_DEV" ] && break
@@ -155,6 +157,7 @@ start_powerd() {
 	rm -f "$POWERD_SOCK"
 	CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" \
 	CYBERSLATE_POWERD_COVER_CONF="$HOME_DIR/config/startup.conf" \
+	CYBERSLATE_POWERD_INIT_LIGHT="10" \
 	CYBERSLATE_POWERD_POWEROFF_CMD="/sbin/poweroff" \
 	setsid "$DIR/bin/cyberslate-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
 	echo $! > "$POWERD_PID"
@@ -171,6 +174,7 @@ start_netd() {
 	rm -f "$NETD_SOCK"
 	CYBERSLATE_NETD_SOCK="$NETD_SOCK" \
 	CYBERSLATE_NETD_WPA_CONF="$WPA_CONF" \
+	CYBERSLATE_NETD_WPA_BIN="/bin/wpa_supplicant" \
 	CYBERSLATE_NETD_RADIO_CONF="$HOME_DIR/config/radio.conf" \
 	CYBERSLATE_NETD_DHCP_CMD="/sbin/udhcpc -f -i wlan0 -s $DIR/dhcp.sh -t 8 -T 2 -A 10" \
 	CYBERSLATE_DIR="$DIR" \
@@ -207,8 +211,11 @@ start_btd() {
 
 start_app() {
 	kill_pidfile "$APP_PID" cyberslate
+	killall on-animator.sh 2>/dev/null || true
 	CYBERSLATE_DIR="$DIR" \
 	CYBERSLATE_HOME="$HOME_DIR" \
+	CYBERSLATE_PYTHON="/opt/python3/bin/python3.14" \
+	CYBERSLATE_CA_FILE="$DIR/ca-certificates.crt" \
 	CYBERSLATE_LOG="$HOME_DIR/logs/apps.txt" \
 	CYBERSLATE_NOWINDOW=1 \
 	CYBERSLATE_EVDEV=1 \
@@ -243,6 +250,10 @@ stop_stock_kobo() {
 
 start_stock_kobo() {
 	note "kobo: starting stock hindenburg + nickel"
+	# If nickel was SIGSTOPped during a live test, wake it back up cleanly
+	for p in hindenburg fontickel strickel nickel sickel; do
+		killall -CONT "$p" 2>/dev/null || true
+	done
 	export PLATFORM=mt8113t-ntx
 	export INTERFACE=wlan0
 	export WIFI_MODULE=wlan_drv_gen4m
@@ -340,8 +351,56 @@ do_boot() {
 	return 0
 }
 
+sync_kssh_pid() {
+	# Mirror Kobo's OpenSSH daemon PID into /var/run/kssh.pid so Control Center & Settings > SSH reflect it
+	sp=$(cat /var/run/sshd.pid 2>/dev/null || pidof sshd 2>/dev/null | awk '{print $NF}')
+	if [ -n "$sp" ] && kill -0 "$sp" 2>/dev/null; then
+		echo "$sp" > /var/run/kssh.pid
+		[ -f /var/run/kssh.started ] || date +%s > /var/run/kssh.started
+	else
+		rm -f /var/run/kssh.pid /var/run/kssh.started
+	fi
+}
+
+do_ssh() {
+	case "$1" in
+	start)
+		mkdir -p /var/empty /dev/pts
+		chmod 755 /var/empty
+		grep -q ' /dev/pts ' /proc/mounts 2>/dev/null || mount -t devpts none /dev/pts -o mode=0622 2>/dev/null || true
+		if ! pidof sshd >/dev/null 2>&1; then
+			/usr/sbin/sshd
+		fi
+		sleep_half
+		sync_kssh_pid
+		date +%s > /var/run/kssh.started
+		;;
+	stop)
+		sp=$(cat /var/run/kssh.pid 2>/dev/null || cat /var/run/sshd.pid 2>/dev/null)
+		[ -n "$sp" ] && kill "$sp" 2>/dev/null || true
+		rm -f /var/run/kssh.pid /var/run/kssh.started /var/run/sshd.pid
+		;;
+	status)
+		sync_kssh_pid
+		[ -f /var/run/kssh.pid ]
+		;;
+	*)
+		echo "usage: $0 ssh start|stop|status" >&2; exit 2 ;;
+	esac
+}
+
 do_launch() {
 	rm -f "$CHOSEN" "$FALLBACK"
+	killall on-animator.sh 2>/dev/null || true
+	ifconfig lo 127.0.0.1 up 2>/dev/null || true
+	rm -rf /dev/mmcblk1* 2>/dev/null || true
+	udevadm trigger 2>/dev/null &
+	[ -e /drivers/mt8113t-ntx/misc/lowmem.ko ] && insmod /drivers/mt8113t-ntx/misc/lowmem.ko 2>/dev/null || true
+	sync_kssh_pid
+	if [ ! -f /tmp/cyberslate/warmth-init ] && [ -w /sys/class/backlight/lm3630a_led/color ]; then
+		echo 6 > /sys/class/backlight/lm3630a_led/color 2>/dev/null || true
+		: > /tmp/cyberslate/warmth-init
+	fi
 	start_powerd
 	start_netd
 	start_btd
@@ -449,6 +508,7 @@ reclaim)
 	;;
 fallback) do_fallback "${2:-manual}" ;;
 usb)      do_usb "$2" ;;
+ssh)      do_ssh "$2" ;;
 poweroff)
 	note "poweroff requested"
 	stop_all_cyberslate

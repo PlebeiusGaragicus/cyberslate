@@ -91,6 +91,7 @@ static char cfg_sock[256];
 static char cfg_pwrkey[256];
 static char cfg_fl_dev[256];
 static char cfg_fl_sysfs[256];
+static char cfg_warm_sysfs[256];
 static char cfg_bat_dir[256];
 static char cfg_ac_online[256];
 static char cfg_hall_file[256];
@@ -112,12 +113,14 @@ static int cfg_crit_uv = 3460000;   /* 3460 mV = CONF_CRITBATTLEVEL */
 static int cfg_no_netlink = 0;
 static int cfg_batt_watch_s = -1;   /* the battery watch's interval; -1: by the gauge (batt_watch_s), 0: none */
 static int cfg_wake_press_ms = 1000;   /* a press this soon after a resume is the one that woke it */
+static int cfg_warm_inv = -1;          /* 1 if raw 0 is warmest (Kobo lm3630a_led/color); -1 = auto */
 
 /* ---- Runtime state ----------------------------------------------------------------------------------------------- */
 static volatile sig_atomic_t g_stop = 0;
 static int g_state = ST_ACTIVE;
 static int g_srv_fd = -1;
 static int g_key_fd = -1;
+static int g_hall_key_fd = -1;
 static int g_nl_fd = -1;
 static int g_upipe_fd = -1;
 static int g_fl_fd = -1;
@@ -138,6 +141,11 @@ static int g_fade_to_raw = 0;
 static int g_fade_to_level = 0;
 static double g_fade_t0 = 0;
 static double g_fade_dur = 0;
+
+/* Warmth (color temperature) state: -1 / max 0 when hardware has single-color frontlight */
+static int g_warm_level = -1;
+static int g_warm_max = 0;
+static int g_warm_inv = 0;
 
 /* Power button state */
 static int g_key_down = 0;
@@ -465,6 +473,56 @@ static void fl_init(void) {
 			fl_write_raw(fl_level_to_raw(lv));
 		}
 	}
+
+	/* Warmth (color temperature) sysfs auto-discovery (e.g. Kobo lm3630a_led/color: 0=warmest .. max_color=coolest) */
+	g_warm_level = -1;
+	g_warm_max = 0;
+	g_warm_inv = 0;
+	if (!cfg_warm_sysfs[0]) {
+		static const char *const WPREF[] = {"/sys/class/backlight/lm3630a_led/color"};
+		for (size_t i = 0; i < sizeof(WPREF) / sizeof(WPREF[0]); i++) {
+			if (access(WPREF[i], W_OK) == 0) {
+				snprintf(cfg_warm_sysfs, sizeof(cfg_warm_sysfs), "%s", WPREF[i]);
+				break;
+			}
+		}
+	}
+	if (cfg_warm_sysfs[0] && access(cfg_warm_sysfs, R_OK) == 0) {
+		g_warm_max = 10;
+		const char *sl = strrchr(cfg_warm_sysfs, '/');
+		if (sl) {
+			char mp[300];
+			snprintf(mp, sizeof(mp), "%.*s/max_color", (int)(sl - cfg_warm_sysfs), cfg_warm_sysfs);
+			int mx = 0;
+			if (read_int(mp, &mx) == 0 && mx > 0) g_warm_max = mx;
+		}
+		if (cfg_warm_inv >= 0) g_warm_inv = cfg_warm_inv != 0;
+		else g_warm_inv = strstr(cfg_warm_sysfs, "lm3630a_led") != NULL;
+		int raw = 0;
+		if (read_int(cfg_warm_sysfs, &raw) == 0) {
+			if (raw < 0) raw = 0;
+			if (raw > g_warm_max) raw = g_warm_max;
+			g_warm_level = g_warm_inv ? (g_warm_max - raw) : raw;
+		} else {
+			g_warm_level = 0;
+		}
+		logf("warmth: %s (level=%d/%d, inv=%d)", cfg_warm_sysfs, g_warm_level, g_warm_max, g_warm_inv);
+	}
+}
+
+static int warm_set_level(int level) {
+	if (g_warm_max <= 0 || !cfg_warm_sysfs[0]) return -1;
+	if (level < 0) level = 0;
+	if (level > g_warm_max) level = g_warm_max;
+	int raw = g_warm_inv ? (g_warm_max - level) : level;
+	char b[24];
+	snprintf(b, sizeof(b), "%d\n", raw);
+	if (write_str(cfg_warm_sysfs, b, 1) != 0) {
+		logf("warmth write %s (%d) failed: %s", cfg_warm_sysfs, raw, strerror(errno));
+		return -1;
+	}
+	g_warm_level = level;
+	return 0;
 }
 
 static void fl_set_level(int level, int allow_while_asleep) {
@@ -859,6 +917,17 @@ static void handle_key_fd(void) {
 	g_key_carry = rem;
 }
 
+static void handle_hall_key_fd(void) {
+	KeyEv ev[16];
+	ssize_t n = read(g_hall_key_fd, ev, sizeof(ev));
+	if (n <= 0) return;
+	size_t cnt = (size_t)n / sizeof(KeyEv);
+	for (size_t i = 0; i < cnt; i++) {
+		/* Kobo gpio-keys magnetic cover: EV_KEY code 35 (KEY_H), value 1 = closed, 0 = opened */
+		if (ev[i].type == EV_KEY && ev[i].code == 35) handle_cover(ev[i].value != 0);
+	}
+}
+
 static void tick_key_hold(void) {
 	if (!g_key_down || g_key_hold_fired) return;
 	if (g_seen_pmic_uevent) return;   /* BD71828 reports real hold via mid_push uevent */
@@ -1007,6 +1076,17 @@ static void handle_cmd(Client *c, char *line) {
 		} else {
 			send_all(c->fd, "err usage: light fade LEVEL MS\n");
 		}
+	} else if (!strcmp(line, "warmth get")) {
+		snprintf(out, sizeof(out), "ok %d %d\n", g_warm_level, g_warm_max);
+		send_all(c->fd, out);
+	} else if (!strncmp(line, "warmth set ", 11)) {
+		int lv = atoi(line + 11);
+		if (warm_set_level(lv) == 0) {
+			snprintf(out, sizeof(out), "ok %d %d\n", g_warm_level, g_warm_max);
+			send_all(c->fd, out);
+		} else {
+			send_all(c->fd, "err unsupported\n");
+		}
 	} else if (!strncmp(line, "hold-conn ", 10)) {
 		if (hold_add(line + 10, c->fd) == 0) send_all(c->fd, "ok held\n");
 		else send_all(c->fd, "err holds full\n");
@@ -1092,6 +1172,20 @@ static void client_read(Client *c) {
 
 /* ---- Initialization ---------------------------------------------------------------------------------------------- */
 #ifdef __linux__
+static int discover_hall_key(void) {
+	if (access("/sys/devices/platform/gpio-keys/Hall.deepslp_wake_en", F_OK) != 0) return -1;
+	for (int i = 0; i < 16; i++) {
+		char p[64], name[128] = "";
+		snprintf(p, sizeof(p), "/dev/input/event%d", i);
+		int fd = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		if (fd < 0) continue;
+		if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0 && strstr(name, "gpio-keys"))
+			return fd;
+		close(fd);
+	}
+	return -1;
+}
+
 static void discover_pwrkey(void) {
 	if (cfg_pwrkey[0]) return;
 	for (int i = 0; i < 16; i++) {
@@ -1142,6 +1236,8 @@ static void load_config(void) {
 	snprintf(cfg_pwrkey, sizeof(cfg_pwrkey), "%s", env_or("CYBERSLATE_POWERD_PWRKEY", ""));
 	snprintf(cfg_fl_dev, sizeof(cfg_fl_dev), "%s", env_or("CYBERSLATE_POWERD_FL_DEV", "/dev/frontlight"));
 	snprintf(cfg_fl_sysfs, sizeof(cfg_fl_sysfs), "%s", env_or("CYBERSLATE_POWERD_FL_SYSFS", ""));
+	snprintf(cfg_warm_sysfs, sizeof(cfg_warm_sysfs), "%s", env_or("CYBERSLATE_POWERD_WARM_SYSFS", ""));
+	cfg_warm_inv = env_int("CYBERSLATE_POWERD_WARM_INV", -1);
 	snprintf(cfg_bat_dir, sizeof(cfg_bat_dir), "%s", env_or("CYBERSLATE_POWERD_BAT_DIR", "/sys/class/power_supply/bd71827_bat"));
 	snprintf(cfg_ac_online, sizeof(cfg_ac_online), "%s", env_or("CYBERSLATE_POWERD_AC_ONLINE", "/sys/class/power_supply/bd71827_ac/online"));
 	snprintf(cfg_hall_file, sizeof(cfg_hall_file), "%s",
@@ -1243,6 +1339,7 @@ int main(int argc, char **argv) {
 
 #ifdef __linux__
 	discover_pwrkey();
+	g_hall_key_fd = discover_hall_key();
 	if (!cfg_no_netlink) {
 		g_nl_fd = socket(PF_NETLINK, SOCK_DGRAM, NETLINK_KOBJECT_UEVENT);
 		if (g_nl_fd >= 0) {
@@ -1288,6 +1385,7 @@ int main(int argc, char **argv) {
 		int maxfd = g_srv_fd;
 		FD_SET(g_srv_fd, &rfds);
 		if (g_key_fd >= 0) { FD_SET(g_key_fd, &rfds); if (g_key_fd > maxfd) maxfd = g_key_fd; }
+		if (g_hall_key_fd >= 0) { FD_SET(g_hall_key_fd, &rfds); if (g_hall_key_fd > maxfd) maxfd = g_hall_key_fd; }
 		if (g_nl_fd >= 0) { FD_SET(g_nl_fd, &rfds); if (g_nl_fd > maxfd) maxfd = g_nl_fd; }
 		if (g_upipe_fd >= 0) { FD_SET(g_upipe_fd, &rfds); if (g_upipe_fd > maxfd) maxfd = g_upipe_fd; }
 		for (int i = 0; i < MAX_CLIENTS; i++) {
@@ -1341,6 +1439,7 @@ int main(int argc, char **argv) {
 				}
 			}
 			if (g_key_fd >= 0 && FD_ISSET(g_key_fd, &rfds)) handle_key_fd();
+			if (g_hall_key_fd >= 0 && FD_ISSET(g_hall_key_fd, &rfds)) handle_hall_key_fd();
 #ifdef __linux__
 			if (g_nl_fd >= 0 && FD_ISSET(g_nl_fd, &rfds)) handle_netlink();
 #endif
@@ -1363,6 +1462,7 @@ int main(int argc, char **argv) {
 	for (int i = 0; i < MAX_CLIENTS; i++) client_close(&g_clients[i]);
 	if (g_srv_fd >= 0) close(g_srv_fd);
 	if (g_key_fd >= 0) close(g_key_fd);
+	if (g_hall_key_fd >= 0) close(g_hall_key_fd);
 	if (g_nl_fd >= 0) close(g_nl_fd);
 	if (g_upipe_fd >= 0) close(g_upipe_fd);
 	if (g_fl_fd >= 0) close(g_fl_fd);

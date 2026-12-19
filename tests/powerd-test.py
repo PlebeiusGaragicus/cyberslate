@@ -596,5 +596,28 @@ if os.path.exists(CYBERSLATE_HOST):
         d2.close()
         shutil.rmtree(app_tmp, ignore_errors=True)
 
+# 10. Warmth (color temperature) sysfs control (Kobo lm3630a_led/color: 0=warmest .. 10=coolest)
+warm_tmp = tempfile.mkdtemp(prefix="powerd-warm-")
+try:
+    wdir = os.path.join(warm_tmp, "lm3630a_led")
+    wfile(os.path.join(wdir, "color"), "6\n")
+    wfile(os.path.join(wdir, "max_color"), "10\n")
+    dw = MockPowerd(extra_env={
+        "CYBERSLATE_POWERD_WARM_SYSFS": os.path.join(wdir, "color"),
+    })
+    try:
+        check("10a. warmth get reads inverted lm3630a_led/color (raw 6 -> level 4/10)",
+              dw.cmd("warmth get") == "ok 4 10", dw.cmd("warmth get"))
+        check("10b. warmth set 10 (warmest) writes raw 0",
+              dw.cmd("warmth set 10") == "ok 10 10" and rfile(os.path.join(wdir, "color")) == "0",
+              f"raw={rfile(os.path.join(wdir, 'color'))}")
+        check("10c. warmth set 0 (coolest) writes raw 10",
+              dw.cmd("warmth set 0") == "ok 0 10" and rfile(os.path.join(wdir, "color")) == "10",
+              f"raw={rfile(os.path.join(wdir, 'color'))}")
+    finally:
+        dw.close()
+finally:
+    shutil.rmtree(warm_tmp, ignore_errors=True)
+
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

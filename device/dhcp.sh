@@ -49,6 +49,8 @@ sync_clock() {
 		if ntpdate -u -b -t 5 time.cloudflare.com pool.ntp.org time.google.com >/dev/null 2>&1; then ok=1; fi
 	elif command -v sntp >/dev/null 2>&1; then
 		if sntp -S -t 5 time.cloudflare.com pool.ntp.org >/dev/null 2>&1; then ok=1; fi
+	elif command -v ntpd >/dev/null 2>&1; then
+		if ntpd -n -q -p time.cloudflare.com -p pool.ntp.org >/dev/null 2>&1; then ok=1; fi
 	fi
 	if [ "$ok" = 1 ]; then
 		date +%s > "$NTP_STAMP" 2>/dev/null || true
@@ -107,7 +109,7 @@ bound|renew)
 			while /sbin/route del default gw 0.0.0.0 dev "$interface" 2>/dev/null; do :; done
 			if [ "$subnet" = "255.255.255.255" ]; then
 				for r in $router; do
-					/sbin/ip route add "$r/32" dev "$interface" 2>/dev/null || true
+					ip route add "$r/32" dev "$interface" 2>/dev/null || true
 				done
 			fi
 			for r in $router; do

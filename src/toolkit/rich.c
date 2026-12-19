@@ -521,7 +521,7 @@ static void image_block(Rich *r, const char *path, int iw, int ih) {
 	gap(r, gp);
 	need(r, h);
 	r->im = realloc(r->im, (r->nim + 1) * sizeof(RImg));
-	r->im[r->nim++] = (RImg){r->page, (float)(r->o.x + (r->o.w - w) / 2), (float)r->y, (float)w, (float)h, strdup(path), {0, 0, NULL}};
+	r->im[r->nim++] = (RImg){r->page, (float)(r->o.x + (r->o.w - w) / 2), (float)r->y, (float)w, (float)h, strdup(path), {0, 0, NULL, NULL}};
 	r->y += h + gp;
 	r->fresh = 0;
 }

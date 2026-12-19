@@ -582,11 +582,13 @@ class QuietSitting(kit.KitScreen):
             self.draft_text = self.app.text or ""
             self.composing = False
             self.app.redraw(RD_FAST)
-        elif e.type == "swipe" and not self.composing:
-            if e.dir == "left" and self.page + 1 < len(self._pages):
+        elif (e.type == "swipe" or e.type == "key") and not self.composing:
+            nxt = e.dir == "left" if e.type == "swipe" else e.key == "pagedown"
+            prv = e.dir == "right" if e.type == "swipe" else e.key == "pageup"
+            if nxt and self.page + 1 < len(self._pages):
                 self.page += 1
                 self.app.redraw(RD_FAST)
-            elif e.dir == "right" and self.page > 0:
+            elif prv and self.page > 0:
                 self.page -= 1
                 self.app.redraw(RD_FAST)
 

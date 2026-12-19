@@ -93,8 +93,22 @@ static int fb32_setup(int fd, const FBInkConfig *c) {
 	mem = malloc((size_t)w * (size_t)h);
 	if (!mem) return -1;
 	memset(mem, 0xFF, (size_t)w * (size_t)h);
+	free(fb_rgb), free(fb_rgb_tag), free(fb_rgb_luma);
+	fb_rgb = fb_rgb_tag = fb_rgb_luma = NULL;
+	fb_rgb_on = 0;
+	if (st.has_color_panel) {
+		size_t npix = (size_t)w * (size_t)h;
+		fb_rgb = malloc(npix * 3u);
+		fb_rgb_tag = calloc(npix, 1);
+		fb_rgb_luma = malloc(npix);
+		if (!fb_rgb || !fb_rgb_tag || !fb_rgb_luma) {
+			free(fb_rgb), free(fb_rgb_tag), free(fb_rgb_luma);
+			fb_rgb = fb_rgb_tag = fb_rgb_luma = NULL;
+		}
+	}
 	fb32 = 1;
-	logm("fb32: %dx%d 32bpp shadow (stride %d, RGBA=%u/%u/%u/%u)", w, h, hw_stride, r_off, g_off, b_off, a_off);
+	logm("fb32: %dx%d 32bpp shadow (stride %d, RGBA=%u/%u/%u/%u, color=%d)",
+	     w, h, hw_stride, r_off, g_off, b_off, a_off, fb_rgb != NULL);
 	return 0;
 }
 
@@ -107,12 +121,29 @@ static void fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh) {
 	uint32_t x1 = left + ww < (uint32_t)w ? left + ww : (uint32_t)w;
 	uint32_t y1 = top + hh < (uint32_t)h ? top + hh : (uint32_t)h;
 	uint32_t amask = 0xFFu << a_off;
+	int has_rgb = fb_rgb_on && fb_rgb && fb_rgb_tag && fb_rgb_luma;
 	for (uint32_t y = y0; y < y1; y++) {
-		const unsigned char *src = mem + (size_t)y * (size_t)w + x0;
+		size_t row_off = (size_t)y * (size_t)w + x0;
+		const unsigned char *src = mem + row_off;
 		uint32_t *dst = (uint32_t *)(hw_fb + (size_t)y * (size_t)hw_stride) + x0;
-		for (uint32_t x = 0, n = x1 - x0; x < n; x++) {
-			uint32_t g = soft_dark ? (uint32_t)(255u - src[x]) : (uint32_t)src[x];
-			dst[x] = amask | (g << r_off) | (g << g_off) | (g << b_off);
+		if (!has_rgb) {
+			for (uint32_t x = 0, n = x1 - x0; x < n; x++) {
+				uint32_t g = soft_dark ? (uint32_t)(255u - src[x]) : (uint32_t)src[x];
+				dst[x] = amask | (g << r_off) | (g << g_off) | (g << b_off);
+			}
+		} else {
+			const unsigned char *tag = fb_rgb_tag + row_off;
+			const unsigned char *lum = fb_rgb_luma + row_off;
+			const unsigned char *rgb = fb_rgb + row_off * 3u;
+			for (uint32_t x = 0, n = x1 - x0; x < n; x++) {
+				if (tag[x] && src[x] == lum[x]) {
+					const unsigned char *c = rgb + (size_t)x * 3u;
+					dst[x] = amask | ((uint32_t)c[0] << r_off) | ((uint32_t)c[1] << g_off) | ((uint32_t)c[2] << b_off);
+				} else {
+					uint32_t g = soft_dark ? (uint32_t)(255u - src[x]) : (uint32_t)src[x];
+					dst[x] = amask | (g << r_off) | (g << g_off) | (g << b_off);
+				}
+			}
 		}
 	}
 }
@@ -374,7 +405,7 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 	if (first) first = 0, logm("first frame %.0f ms after start", now_ms() - cyberslate_t0);
 	if (x_direct) {
 		if (fb32) fb32_blit(top, left, ww, hh);
-		int dk = fb32 ? soft_dark : fb_dark(fd), r;
+		int dk = fb32 ? (soft_dark && !fb_rgb_on) : fb_dark(fd), r;
 		if (!dk) r = fbink_refresh(fd, top, left, ww, hh, c);
 		else {
 			FBInkConfig d = *c;

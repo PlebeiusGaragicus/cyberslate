@@ -798,7 +798,7 @@ static int tile_picture(int k, const char *file, double cx, double cy, double s,
 	}
 	if (pic.px) {
 		int bg = g == WHITE ? BLACK : WHITE;   /* (the tile's colour) */
-		image_draw(&pic, px(cx) - pic.w / 2, px(cy) - pic.h / 2);
+		image_draw(&pic, (int)lround(X(cx)) - pic.w / 2, (int)lround(Y(cy)) - pic.h / 2);
 		for (int c = 0; c < 4; c++) {   /* the tile's rounded corners: the screen's white outside them */
 			int sx = c & 1 ? 1 : -1, sy = c & 2 ? 1 : -1;
 			corner_mask(cx + sx * tile / 2, cy + sy * tile / 2, sx, sy, tile * 0.24, bg == BLACK ? WHITE : BLACK);
@@ -948,7 +948,17 @@ static void apps_build(void) {
 	apps_built = pyapp_scans();
 	napps = 0;
 	if (apps_reserve(NC_APPS + n)) {
-		for (int i = 0; i < NC_APPS; i++) APPS_[napps++] = C_APPS[i];
+		int kobo = startup_is_kobo();
+		for (int i = 0; i < NC_APPS; i++) {
+			RApp row = C_APPS[i];
+			if (kobo) {
+				if (!strcmp(row.id, "kindle")) row.name = "Kobo", row.what = "Open Kobo's stock UI";
+				else if (!strcmp(row.id, "about")) row.what = "This build and this Kobo";
+				else if (!strcmp(row.id, "startup")) row.what = "Kobo, Apps or CyberSlate only";
+				else if (!strcmp(row.id, "screensaver")) row.what = "Kobo's sleep mode";
+			}
+			APPS_[napps++] = row;
+		}
 	}
 	for (int i = 0; i < n; i++) placed[i] = apps_find(py[i].id) >= 0;   /* (a C row of that id: it stands) */
 	while (moved) {   /* insert apps that specify an "after" target of the same kind (core vs vibe-coded), repeating
@@ -1225,6 +1235,7 @@ int apps_info(const char *id) {   /* app ID's page (the deep link apps:info:ID, 
 		if (!strcmp(APPS_[i].id, id)) { info_open(i); return 1; }
 	return 0;
 }
+static void confirm_stock_ui(void *ctx) { (void)ctx; startup_open_kindle(); }
 static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was one */
 	if (e->hot < HOT_APP0 || e->hot >= HOT_APP0 + NAPPS) return 0;
 	const RApp *a = &APPS_[e->hot - HOT_APP0];
@@ -1240,7 +1251,15 @@ static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was 
 		return 1;
 	}
 	if (e->type != EV_TAP) return 0;
-	if (!strcmp(a->id, "kindle")) startup_open_kindle();   /* (exits to Amazon's UI, starting lab126_gui if stopped) */
+	if (!strcmp(a->id, "kindle")) {
+		int kobo = startup_is_kobo();
+		ui_confirm(e->y,
+			   kobo ? "Switch to Kobo?" : "Switch to Kindle?",
+			   kobo ? "Closes CyberSlate and starts Kobo's stock UI. This takes a moment."
+				: "Closes CyberSlate and opens Amazon's Kindle UI. This takes a moment.",
+			   kobo ? "Open Kobo" : "Open Kindle",
+			   confirm_stock_ui, NULL);
+	}
 	else if (!strcmp(a->id, "utilities")) push(&settings_screen);
 	else if (!strcmp(a->id, "experiments")) push(&experiments_screen);
 	else cyberslate_open(a->id);
@@ -1409,7 +1428,16 @@ static void wf_draw(void) {
 	pager(DH - 76, wf_page, wf_pages());
 }
 static void wf_event(const Ev *e) {
-	if (e->type == EV_SWIPE && e->dir == 'l' && wf_page + 1 < wf_pages()) { wf_page++, redraw(RD_FAST); return; }
+	if (e->type == EV_SWIPE && (e->dir == 'l' || e->dir == 'r')) {
+		int p = wf_page + (e->dir == 'l' ? 1 : -1);
+		if (p >= 0 && p < wf_pages()) wf_page = p, redraw(RD_FAST);
+		return;
+	}
+	if (e->type == EV_KEY) {
+		int p = wf_page + (!strcmp(e->key, "pageup") ? -1 : 1);
+		if (p >= 0 && p < wf_pages()) wf_page = p, redraw(RD_FAST);
+		return;
+	}
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) pop();
 	else if (e->hot == HOT_PREV && wf_page > 0) wf_page--, redraw(RD_FAST);
@@ -1468,6 +1496,15 @@ static void apps_event(const Ev *e) {
 		redraw(RD_FAST);
 		return;
 	}
+	if (e->type == EV_KEY) {   /* hardware page-turn buttons switch Apps pages */
+		apps_page_fit();
+		int p = apps_page + (!strcmp(e->key, "pageup") ? -1 : 1);
+		if (p < 0 || p >= apps_pages()) return;
+		apps_page = p;
+		logm("apps: page %d of %d", p + 1, apps_pages());
+		redraw(RD_FAST);
+		return;
+	}
 	app_event(e);   /* (no swipe exit to Kindle; the Kindle tile returns to Amazon's UI) */
 }
 static void apps_tick(void) {
@@ -1505,6 +1542,13 @@ static void util_event(const Ev *e) {
 	if (e->type == EV_SWIPE && (e->dir == 'l' || (e->dir == 'r' && util_page > 0))) {   /* (a page on, a page back; on the
 		first, a swipe right goes back to Apps) */
 		int p = util_page + (e->dir == 'l' ? 1 : -1);
+		if (p < 0 || p >= util_pages()) return;
+		util_page = p;
+		redraw(RD_FAST);
+		return;
+	}
+	if (e->type == EV_KEY) {
+		int p = util_page + (!strcmp(e->key, "pageup") ? -1 : 1);
 		if (p < 0 || p >= util_pages()) return;
 		util_page = p;
 		redraw(RD_FAST);
@@ -1671,8 +1715,10 @@ static void pick_card(const PySetting *s) {   /* a model's or a voice's card: it
 static void info_event(const Ev *e) {
 	const RApp *a = &APPS_[info_app];
 	double band = DH - INFO_TOP - (a->vibe ? ARCHIVE_H : 0), max = info_h > band ? info_h - band : 0;
-	if (e->type == EV_SWIPE && (e->dir == 'u' || e->dir == 'd') && max > 0) {   /* the rows, most of a band at a time */
-		double to = info_off + (e->dir == 'u' ? 1 : -1) * band * 0.7;
+	if ((e->type == EV_SWIPE && (e->dir == 'u' || e->dir == 'd')) || e->type == EV_KEY) {   /* the rows, most of a band at a time */
+		if (max <= 0) return;
+		int down = e->type == EV_KEY ? strcmp(e->key, "pageup") != 0 : e->dir == 'u';
+		double to = info_off + (down ? 1 : -1) * band * 0.7;
 		to = to < 0 ? 0 : to > max ? max : to;
 		if (to != info_off) info_off = to, redraw(RD_FAST);
 		return;

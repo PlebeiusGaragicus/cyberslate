@@ -51,9 +51,29 @@ static const char *heartbeat_path(void) { return env_or("CYBERSLATE_HEARTBEAT", 
 static void upstart_job_path(char *p, size_t n) {
 	snprintf(p, n, "%s/cyberslate-startup.conf", env_or("CYBERSLATE_UPSTART_DIR", "/etc/upstart"));
 }
+int startup_is_kobo(void) {
+	static int k = -1;
+	if (k < 0) {
+		const char *ov = getenv("CYBERSLATE_STOCK_UI");
+		if (ov && *ov) k = !strcmp(ov, "kobo");
+		else k = access("/usr/local/Kobo/nickel", X_OK) == 0;
+	}
+	return k;
+}
+static int kobo_hook_installed(void) {
+	char buf[4096];
+	FILE *f = fopen("/etc/init.d/rcS", "r");
+	if (!f) return 0;
+	int found = 0;
+	while (fgets(buf, sizeof(buf), f))
+		if (strstr(buf, "cyberslate-kobo-hook")) { found = 1; break; }
+	fclose(f);
+	return found;
+}
 static void startup_script(char *p, size_t n) {
 	const char *ov = getenv("CYBERSLATE_STARTUP_SH");
 	if (ov && *ov) snprintf(p, n, "%s", ov);
+	else if (startup_is_kobo()) snprintf(p, n, "%s/kobo-startup.sh", env_or("CYBERSLATE_DIR", "/opt/cyberslate"));
 	else snprintf(p, n, "%s/startup.sh", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
 }
 
@@ -138,12 +158,13 @@ void startup_entered(void) {
 }
 
 void startup_open_kindle(void) {
+	int kobo = startup_is_kobo();
 	kindle_opening = 1;
-	logm("apps: return to Kindle");
-	if (startup_only_active()) {
+	logm("apps: return to %s", kobo ? "Kobo" : "Kindle");
+	if (startup_only_active() || kobo) {
 		char sh[600], cmd[700];
 		startup_script(sh, sizeof(sh));
-		snprintf(cmd, sizeof(cmd), "sh '%s' kindle", sh);
+		snprintf(cmd, sizeof(cmd), "sh '%s' %s", sh, kobo ? "kobo" : "kindle");
 		after_exit(cmd);
 		return;
 	}
@@ -486,6 +507,11 @@ static const struct { const char *name, *what; } MODES[] = {
 	{"Apps", "Turns on into Apps over Amazon's UI and wakes where you left off. Settings › Kindle opens Amazon's side."},
 	{"CyberSlate only", "Boots straight into CyberSlate without Amazon's UI or Java. Hold power 40 s if stuck to recover stock Kindle."},
 };
+static const struct { const char *name, *what; } KOBO_MODES[] = {
+	{"Kobo", "Turns on into Kobo's stock UI. Launch CyberSlate from NickelMenu whenever you like."},
+	{"Apps", "Same as Kobo on this device (no windowed overlay over Nickel). Use CyberSlate only to boot directly."},
+	{"CyberSlate only", "Boots straight into CyberSlate without Kobo's UI. Hold power 40 s if stuck to recover stock Kobo."},
+};
 enum { HOT_MODE0 = 10 };
 #define CARD_Y (HEADER_H + 64)
 #define CARD_H 186.0
@@ -523,7 +549,7 @@ static void su_pick(int mode) {
 	char job[600], sh[600], cmd[700];
 	upstart_job_path(job, sizeof(job));
 	startup_script(sh, sizeof(sh));
-	int installed = access(job, F_OK) == 0;
+	int installed = startup_is_kobo() ? kobo_hook_installed() : access(job, F_OK) == 0;
 	if (mode == SU_ONLY && !installed) {
 		su_busy = 1, su_pending = mode;
 		snprintf(cmd, sizeof(cmd), "sh '%s' on", sh);
@@ -543,9 +569,11 @@ static void su_pick(int mode) {
 }
 
 static void su_draw(void) {
+	int kobo = startup_is_kobo();
 	clear_screen(WHITE);
 	header("Start up", NULL, 0);
-	text_box(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 44, LEFT, DARK, "What the Kindle turns on into");
+	text_box(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 44, LEFT, DARK,
+		 kobo ? "What the Kobo turns on into" : "What the Kindle turns on into");
 	int cur = su_busy ? su_pending : startup_mode();
 	for (int i = 0; i < 3; i++) {
 		double y = CARD_Y + i * (CARD_H + CARD_GAP), x = MARGIN, w = DW - 2 * MARGIN;
@@ -553,8 +581,8 @@ static void su_draw(void) {
 		round_frame(x, y, w, CARD_H, 20, on ? 4 : 2, on ? BLACK : LIGHT);
 		ring(x + 46, y + 46, 16, 3, BLACK);
 		if (on) disc(x + 46, y + 46, 9, BLACK);
-		text_box(SEMI, 13, x + 84, y + 16, w - 110, 56, LEFT, BLACK, MODES[i].name);
-		text_wrap(SANS, 9.5, x + 84, y + 70, w - 110, 4, 0, LEFT, DARK, MODES[i].what);
+		text_box(SEMI, 13, x + 84, y + 16, w - 110, 56, LEFT, BLACK, kobo ? KOBO_MODES[i].name : MODES[i].name);
+		text_wrap(SANS, 9.5, x + 84, y + 70, w - 110, 4, 0, LEFT, DARK, kobo ? KOBO_MODES[i].what : MODES[i].what);
 		hot(HOT_MODE0 + i, x, y, w, CARD_H, 20);
 	}
 	double ny = CARD_Y + 3 * (CARD_H + CARD_GAP) + 8;
@@ -568,7 +596,8 @@ static void su_draw(void) {
 				   : "What a wake asks for (none, a slide or a pattern): Settings › Unlock.");
 	}
 	text_wrap(SANS, 9.5, MARGIN, DH - 120, DW - 2 * MARGIN, 3, 0, CENTRE, GRAY,
-		  "Takes effect at the next power-on. Open Amazon's UI anytime from Settings › Kindle.");
+		  kobo ? "Takes effect at the next power-on. Open Kobo's UI anytime from Settings › Kobo."
+		       : "Takes effect at the next power-on. Open Amazon's UI anytime from Settings › Kindle.");
 }
 static void su_event(const Ev *e) {
 	if (e->type != EV_TAP) return;

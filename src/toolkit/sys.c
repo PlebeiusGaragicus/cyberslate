@@ -384,7 +384,8 @@ int exists(const char *path) { return access(path, F_OK) == 0; }
 int storage_present(void) {
 	const char *t = getenv("CYBERSLATE_STORAGE_TEST");   /* previews: pretend it's there */
 	if (t) return *t == '1';
-	return exists("/mnt/us/documents");
+	if (exists("/mnt/us/documents")) return 1;
+	return cs_home && strncmp(cs_home, "/mnt/us", 7) != 0 && exists(cs_home);
 }
 
 /* ---- child processes ------------------------------------------------------------------ */

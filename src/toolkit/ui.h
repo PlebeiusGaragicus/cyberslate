@@ -39,7 +39,9 @@ typedef struct { int x, y, w, h; } Rect;   /* device pixels */
 extern int W, H, stride;      /* device screen */
 extern double U, OX, OY;      /* design → device: OX + x * U */
 extern unsigned char *fb;
-extern int screen_dpi, fb_rotate, inv_gray;
+extern int screen_dpi, fb_rotate, inv_gray, fb_color;
+extern unsigned char *fb_rgb, *fb_rgb_tag, *fb_rgb_luma;
+extern int fb_rgb_on;
 extern const char *cs_dir, *cs_home;
 
 double X(double x);
@@ -105,16 +107,16 @@ unsigned utf8_decode(const char **s);                                  /* next c
 int glyph_exists(int f, unsigned cp);                                  /* the font has it (emoji: no) */
 
 /* ---- images ------------------------------------------------------------------ */
-typedef struct { int w, h; unsigned char *px; } Gray;                  /* 8-bit grey, w*h */
+typedef struct { int w, h; unsigned char *px; unsigned char *rgb; } Gray; /* 8-bit grey w*h; optional RGB w*h*3 on color panels */
 Gray image_load(const char *path, int maxw, int maxh);                 /* device px box, fitted; px NULL = failed */
 Gray image_load_fd(int fd, int maxw, int maxh);                        /* from an already-opened regular file fd */
 Gray image_load_shrunk(const char *path, int maxw, int maxh);          /* the same, but never enlarged */
-int image_save_jpg(const Gray *g, const char *path, int quality);     /* grey JPEG */
+int image_save_jpg(const Gray *g, const char *path, int quality);     /* JPEG (color if g->rgb, else grey) */
 int image_size(const char *path, int *w, int *h);                      /* header only */
 int image_size_fd(int fd, int *w, int *h);                             /* header only, from an open regular fd */
-Gray image_from_memory(const unsigned char *b, size_t n, int maxw, int maxh, long max_px, int *sw, int *sh);   /* a download's bytes:
-	* grey, shrunk to fit (never enlarged), see-through parts on white; *sw, *sh its own size; px NULL = not a picture */
-int image_write_jpg(const Gray *g, FILE *f, int quality);             /* grey JPEG into an open file; 0 = written */
+Gray image_from_memory(const unsigned char *b, size_t n, int maxw, int maxh, long max_px, int *sw, int *sh);
+Gray image_from_memory_color(const unsigned char *b, size_t n, int maxw, int maxh, long max_px, int *sw, int *sh, int want_color);
+int image_write_jpg(const Gray *g, FILE *f, int quality);             /* JPEG into an open file; 0 = written */
 void image_draw(const Gray *g, int devx, int devy);                    /* ordered-dithered to 16 levels */
 void gray_free(Gray *g);
 int svg_icon(const char *path, double cx, double cy, double s, int g);  /* (svg.c) an SVG file as a glyph S across at (CX, CY), its ink G; 0: not drawn */
@@ -408,6 +410,7 @@ void after_exit(const char *cmd);             /* the launcher runs CMD once Amaz
 int ui_init(void);
 void ui_loop(void);
 void ui_close(void);
+int ui_set_rotate(int rot); /* rotate /dev/fb0 (0..3), reinit geometry, and redraw (no-op if unchanged) */
 void tap_reset(void);       /* ignore input made before now */
 void set_moves(int on);
 void set_fingers(int on);   /* (the top screen's fingers: the panel read beside X while on; push and pop set it too) */

@@ -191,6 +191,11 @@ objs "$L/obj" "$CC -O2 -Wall -Wextra $INC" "$T/ui.c" $SRCS
 $CC -static -s -o "$OUT/cyberslate" $OBJS "$L/libfbink.a" "$L/libbearssl.a" -lm
 ls -l "$OUT/cyberslate"
 GCC="zig cc -target $GLIBC_TGT -mcpu=cortex_a7"
+if [ -n "$KOBO" ]; then
+	# Glibc <=2.21 ELF_DYNAMIC_DO_REL assumes .rel.plt immediately follows .rel.dyn when BIND_NOW/RTLD_NOW.
+	printf 'SECTIONS { .rel.plt : { *(.rel.plt) } } INSERT AFTER .rel.dyn;\n' >"$L/rel-contig.lds"
+	GCC="$GCC -Qunused-arguments -Wl,-T,$L/rel-contig.lds"
+fi
 # (with minimp3 and Sonic, as cyberslate-play: the Studio's voices arrive as MP3 and are sped up here)
 fresh "$L/sonic.o" "$R/third_party/sonic.c" ||
 	$GCC -O2 -c -o "$L/sonic.o" "$R/third_party/sonic.c"

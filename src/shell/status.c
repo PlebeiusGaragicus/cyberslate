@@ -206,14 +206,31 @@ enum { HOT_P_WIFI = 1, HOT_P_BT, HOT_P_SSH, HOT_P_WIFI_APP, HOT_P_BT_APP, HOT_P_
        HOT_P_BATT, HOT_P_SYNC, HOT_P_THIRD, HOT_P_WIDE, HOT_P_PLAY, HOT_P_PLAYROW, HOT_P_COOL, HOT_P_WARM, HOT_P_DOT0 = 100,
        HOT_P_WDOT0 = 200, HOT_P_R2_0 = 300, HOT_P_BESIDE = 310, HOT_P_MODE, HOT_P_MODE_APP, HOT_P_HEAD0 = 320 };
 StatusMode status_mode;   /* (cyberslate.h) */
-/* the warmth (the Oasis 3): powerd's currentAmberLevel, -1 where there is none (asked once a process: the Basic has none) */
+/* the warmth (Oasis 3 via lipc, or dual-color frontlight via cyberslate-powerd): -1 where there is none */
 static int warm_lv = -2, warm_mx = 24;
 static void warm_read(void) {
 	if (warm_lv == -1) return;
+	if (powerd_active()) {
+		char b[64] = "";
+		int lv = -1, mx = 0;
+		if (powerd_cmd("warmth get", b, sizeof(b)) == 0 && sscanf(b, "ok %d %d", &lv, &mx) == 2 && lv >= 0 && mx > 0) {
+			warm_lv = lv;
+			warm_mx = mx;
+			return;
+		}
+		warm_lv = -1;
+		return;
+	}
 	warm_lv = lipc_get_int("com.lab126.powerd", "currentAmberLevel", -1);
 }
 static void warm_set(int n) {
 	warm_lv = n < 0 ? 0 : n > warm_mx ? warm_mx : n;
+	if (powerd_active()) {
+		char cmd[32];
+		snprintf(cmd, sizeof(cmd), "warmth set %d", warm_lv);
+		powerd_cmd(cmd, NULL, 0);
+		return;
+	}
 	char v[16];
 	snprintf(v, sizeof(v), "%d", warm_lv);
 	lipc_set_bg("com.lab126.powerd", "currentAmberLevel", v);
@@ -892,9 +909,12 @@ static void c_event(const Ev *e) {
 	} else if (h == HOT_P_SSH) {
 		if (ssh_busy || ssh_switching) return;
 		int on = ssh_on();
+		const char *sc = ssh_script ? ssh_script : "/mnt/us/sshd/sshd.sh";
+		char cmd[256];
+		snprintf(cmd, sizeof(cmd), "sh %s %s 2>&1", sc, on ? "stop" : "start");
 		ssh_busy = on ? 2 : 1, ssh_switching = 1;
 		logm("status: ssh %s", on ? "stop" : "start");
-		spawn(on ? "sh /mnt/us/sshd/sshd.sh stop 2>&1" : "sh /mnt/us/sshd/sshd.sh start 2>&1", ssh_done, NULL);
+		spawn(cmd, ssh_done, NULL);
 	} else if (h == HOT_P_DOWN || h == HOT_P_UP) light_set(h == HOT_P_UP ? light_max() : 0);   /* sun = full brightness,
 		moon = off */
 	else if (h == HOT_P_DARK) p_dark = !p_dark, ui_dark_set(p_dark);

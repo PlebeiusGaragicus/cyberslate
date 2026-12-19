@@ -213,6 +213,7 @@ extern int startup_stay;        /* this app process stays through sleep (Apps or
 int startup_on(void);           /* config/startup.conf says start=apps or start=only */
 int startup_only_on(void);      /* config/startup.conf says start=only (boot straight into CyberSlate) */
 int startup_only_active(void);  /* this boot is running in CyberSlate-only mode (lab126_gui held back) */
+int startup_is_kobo(void);      /* runtime OS check: 1 if stock UI is Kobo's nickel (/usr/local/Kobo/nickel) */
 void startup_leave(void);       /* the app closes on purpose: Amazon's side until Apps opens (Apps mode) */
 void startup_entered(void);     /* one of our windowed apps opened (reclaims Amazon UI if returning from Kindle) */
 void startup_open_kindle(void); /* Settings › Kindle: exit to Amazon UI (starting lab126_gui if stopped) */

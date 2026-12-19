@@ -169,7 +169,7 @@ int stbi_info(char const *filename, int *x, int *y, int *comp);
 /* Scale image to cover a W × H device-px box without letterboxing; overflow is clipped when drawn centred. */
 static Gray load_cover(const char *path, int w, int h) {
 	int iw, ih, n;
-	Gray g = {0, 0, NULL};
+	Gray g = {0, 0, NULL, NULL};
 	if (!stbi_info(path, &iw, &ih, &n) || iw < 1 || ih < 1) return g;
 	double k = fmax((double)w / iw, (double)h / ih);
 	return image_load(path, (int)ceil(iw * k), (int)ceil(ih * k));

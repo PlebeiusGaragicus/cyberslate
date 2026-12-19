@@ -87,7 +87,8 @@ static double scale_ms(double ms) {   /* CYBERSLATE_WIFI_SCALE speeds up timers 
 }
 #define PROVEN_FILE run_path("net-ok")   /* the last proof's time, for the next of our apps (no grey flash as it opens) */
 #define PROBE_DEFAULT \
-	"curl -s -m 5 http://spectrum.s3.amazonaws.com/kindle-wifi/wifistub-eink.html 2>/dev/null | " \
+	"(command -v curl >/dev/null 2>&1 && curl -s -m 5 http://spectrum.s3.amazonaws.com/kindle-wifi/wifistub-eink.html 2>/dev/null || " \
+	"wget -qO- -T 5 http://spectrum.s3.amazonaws.com/kindle-wifi/wifistub-eink.html 2>/dev/null) | " \
 	"grep -c 81ce4465-7167-4dcb-835b-dcc9e44c112a"
 #define RADIO_DEFAULT \
 	"for p in 'cmd wirelessEnable -i' 'wifid cmState -s' 'wifid signalStrength -s'; do set -- $p; " \

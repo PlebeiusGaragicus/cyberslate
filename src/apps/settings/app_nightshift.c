@@ -140,7 +140,7 @@ static void map_draw(void) {
 		world = image_load(p, px(MAP_W), px(MAP_H));
 		if (!world.px) { text_box(SANS, 10, MAP_X, MAP_Y, MAP_W, MAP_H, CENTRE, GRAY, "No map (icons/world.png)"); return; }
 	}
-	Gray g = {world.w, world.h, malloc((size_t)world.w * (size_t)world.h)};
+	Gray g = {world.w, world.h, malloc((size_t)world.w * (size_t)world.h), NULL};
 	if (!g.px) return;
 	double dec, slon;
 	subsolar(time(NULL), &dec, &slon);

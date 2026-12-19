@@ -17,6 +17,9 @@ int W, H, stride;
 double U = 1, OX, OY;
 unsigned char *fb;
 int inv_gray;   /* the fb stores 255 - grey (some Kindles) */
+int fb_color;   /* 1 when running on a color e-ink panel (e.g. Kaleido 3) */
+unsigned char *fb_rgb, *fb_rgb_tag, *fb_rgb_luma;
+int fb_rgb_on;
 
 static Rect clip;
 
@@ -61,6 +64,7 @@ static inline int dec(unsigned char v) { return inv_gray ? 255 - v : v; }
 
 /* blend pixel (x,y) towards g by coverage a (0..255); no clip check */
 static inline void blend(int x, int y, int g, int a) {
+	if (fb_rgb_on && fb_rgb_tag) fb_rgb_tag[(size_t)y * (size_t)W + (size_t)x] = 0;
 	unsigned char *p = fb + (size_t)y * stride + x;
 	if (a >= 255) { *p = enc(g); return; }
 	int d = dec(*p);
@@ -70,11 +74,18 @@ static void span(int y, int x0, int x1, int g) {   /* solid, [x0, x1) */
 	if (y < clip.y || y >= clip.y + clip.h) return;
 	if (x0 < clip.x) x0 = clip.x;
 	if (x1 > clip.x + clip.w) x1 = clip.x + clip.w;
-	if (x1 > x0) memset(fb + (size_t)y * stride + x0, enc(g), x1 - x0);
+	if (x1 > x0) {
+		memset(fb + (size_t)y * stride + x0, enc(g), x1 - x0);
+		if (fb_rgb_on && fb_rgb_tag) memset(fb_rgb_tag + (size_t)y * (size_t)W + x0, 0, (size_t)(x1 - x0));
+	}
 }
 
 void clear_screen(int g) {
 	for (int y = 0; y < H; y++) memset(fb + (size_t)y * stride, enc(g), W);
+	if (fb_rgb_on && fb_rgb_tag) {
+		memset(fb_rgb_tag, 0, (size_t)W * (size_t)H);
+		fb_rgb_on = 0;
+	}
 }
 
 void fill_rect(double x, double y, double w, double h, int g) {
@@ -468,18 +479,32 @@ int (*panel_inverted)(void);
 void image_draw(const Gray *g, int devx, int devy) {
 	if (!g || !g->px) return;
 	int flip = panel_inverted && panel_inverted();
+	int use_rgb = g->rgb && fb_rgb && fb_rgb_tag && fb_rgb_luma;
+	if (use_rgb) fb_rgb_on = 1;
 	for (int y = 0; y < g->h; y++) {
 		int yy = devy + y;
 		if (yy < clip.y || yy >= clip.y + clip.h) continue;
 		unsigned char *row = fb + (size_t)yy * stride;
 		const unsigned char *src = g->px + (size_t)y * g->w;
+		const unsigned char *srgb = use_rgb ? g->rgb + (size_t)y * (size_t)g->w * 3u : NULL;
 		for (int x = 0; x < g->w; x++) {
 			int xx = devx + x;
 			if (xx < clip.x || xx >= clip.x + clip.w) continue;
 			int v = src[x] + (bayer4[(y & 3) * 4 + (x & 3)] - 7) * 17 / 16;
 			v = (v + 8) / 17 * 17;
 			v = v < 0 ? 0 : v > 255 ? 255 : v;
-			row[xx] = enc(flip ? 255 - v : v);
+			unsigned char pxv = enc(flip ? 255 - v : v);
+			row[xx] = pxv;
+			if (use_rgb) {
+				size_t idx = (size_t)yy * (size_t)W + (size_t)xx;
+				fb_rgb[idx * 3u] = srgb[(size_t)x * 3u];
+				fb_rgb[idx * 3u + 1u] = srgb[(size_t)x * 3u + 1u];
+				fb_rgb[idx * 3u + 2u] = srgb[(size_t)x * 3u + 2u];
+				fb_rgb_tag[idx] = 1;
+				fb_rgb_luma[idx] = pxv;
+			} else if (fb_rgb_on && fb_rgb_tag) {
+				fb_rgb_tag[(size_t)yy * (size_t)W + (size_t)xx] = 0;
+			}
 		}
 	}
 }

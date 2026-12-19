@@ -147,7 +147,7 @@ int pa_data_ok(const char *id) {   /* 1: there and the app's own (made now if th
 const char *pa_py_find(void) {	const char *py = getenv("CYBERSLATE_PYTHON");
 	/* Prefer /mnt/base-us (underlying ext4 beneath /mnt/us FUSE): bypassing FUSE cuts Python startup from ~0.28 s to ~0.12 s */
 	static const char *const TRY[] = {"/mnt/base-us/python3/bin/python3.14", "/mnt/us/python3/bin/python3.14",
-					  "/opt/homebrew/bin/python3.14", "/usr/local/bin/python3.14"};
+					  "/opt/python3/bin/python3.14", "/opt/homebrew/bin/python3.14", "/usr/local/bin/python3.14"};
 	for (size_t i = 0; !py && i < sizeof(TRY) / sizeof(TRY[0]); i++)
 		if (!access(TRY[i], X_OK)) py = TRY[i];
 	return py ? py : "python3";
@@ -1240,7 +1240,7 @@ static Gray *pic_get_turned(const PyApp *a, const char *path, int w, int h, int 
 	for (int i = 0; i < CACHE_N; i++) {
 		Pic *p = &pics[i];
 		if (!p->g.px) { if (free_i < 0) free_i = i; continue; }
-		bytes += (size_t)p->g.w * (size_t)p->g.h;
+		bytes += (size_t)p->g.w * (size_t)p->g.h * (p->g.rgb ? 4u : 1u);
 		if (p->w == w && p->h == h && p->turn == turn && p->dev == st.st_dev && p->ino == st.st_ino && p->size == st.st_size &&
 		    p->mt_sec == pa_mt_sec(st) && p->mt_nsec == pa_mt_nsec(st) && !strcmp(p->path, path)) {
 			close(fd);
@@ -1254,7 +1254,7 @@ static Gray *pic_get_turned(const PyApp *a, const char *path, int w, int h, int 
 		for (int i = 0; i < CACHE_N; i++)
 			if (pics[i].g.px && (o < 0 || pics[i].used < pics[o].used)) o = i;
 		if (o < 0) break;
-		bytes -= (size_t)pics[o].g.w * (size_t)pics[o].g.h;
+		bytes -= (size_t)pics[o].g.w * (size_t)pics[o].g.h * (pics[o].g.rgb ? 4u : 1u);
 		gray_free(&pics[o].g);
 		if (free_i < 0) free_i = o;
 	}
@@ -1975,8 +1975,8 @@ static void hello(PyApp *a, const char *goto_names) {
 		json_put(&o, &ol, &oc, m, strlen(m));
 	}
 	json_put(&o, &ol, &oc, ",\"data\":", 8), json_quote(&o, &ol, &oc, data, strlen(data));
-	snprintf(b, sizeof(b), ",\"preview\":%d,\"touchlog\":%d,\"kb_top\":%.3f,\"kb_keys\":%.3f,\"fb_w\":%d,\"fb_h\":%d,\"version\":\"%llx\",\"fallback\":%d,\"over\":%d",
-		 getenv("CYBERSLATE_PREVIEW") || pa_sandboxed() ? 1 : 0, tlog_on ? 1 : 0, (double)KB_TOP, (double)KB_Y, W, H, a->ver, a->fallback, a->over);   /* (a check is a
+	snprintf(b, sizeof(b), ",\"preview\":%d,\"touchlog\":%d,\"kb_top\":%.3f,\"kb_keys\":%.3f,\"fb_w\":%d,\"fb_h\":%d,\"color\":%d,\"version\":\"%llx\",\"fallback\":%d,\"over\":%d",
+		 getenv("CYBERSLATE_PREVIEW") || pa_sandboxed() ? 1 : 0, tlog_on ? 1 : 0, (double)KB_TOP, (double)KB_Y, W, H, fb_color ? 1 : 0, a->ver, a->fallback, a->over);   /* (a check is a
 		  * preview too: nothing of it is done, so a call's screen shows its `preview` lines, not "Calling…" for ever) */
 	json_put(&o, &ol, &oc, b, strlen(b));
 	append_goto(&o, &ol, &oc, goto_names);

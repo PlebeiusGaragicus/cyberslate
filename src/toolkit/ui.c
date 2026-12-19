@@ -20,6 +20,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #ifdef __linux__
+#include <linux/fb.h>
+#include <sys/ioctl.h>
 #include <sys/prctl.h>
 #endif
 #include <sys/time.h>
@@ -51,6 +53,7 @@ static int geometry(void) {
 	inv_gray = st.inverted_grayscale;
 	screen_dpi = st.screen_dpi ? st.screen_dpi : 212;
 	fb_rotate = st.current_rota;
+	fb_color = st.has_color_panel ? 1 : (getenv("CYBERSLATE_COLOR") && !strcmp(getenv("CYBERSLATE_COLOR"), "1") ? 1 : 0);
 	if (!fb || st.bpp != 8 || (size_t)stride * H > size) {
 		logm("unsupported framebuffer: %u bpp, %dx%d stride %d", st.bpp, W, H, stride);
 		return -1;
@@ -59,6 +62,29 @@ static int geometry(void) {
 	OX = (W - DW * U) / 2, OY = (H - DH * U) / 2;
 	clear_clip();
 	return 0;
+}
+
+int ui_set_rotate(int rot) {
+#ifdef __linux__
+	if (fbfd < 0 || rot < 0 || rot > 3) return -1;
+	struct fb_var_screeninfo v;
+	if (ioctl(fbfd, FBIOGET_VSCREENINFO, &v) != 0) return -1;
+	if ((int)(v.rotate & 3) == rot) { fb_rotate = rot; return 0; }
+	wait_ink();
+	v.rotate = (uint32_t)rot;
+	if (ioctl(fbfd, FBIOPUT_VSCREENINFO, &v) != 0) {
+		logm("ui: rotate fb0 to %d failed: %s", rot, strerror(errno));
+		return -1;
+	}
+	if (fbink_reinit(fbfd, &cfg) < 0 || geometry() < 0) return -1;
+	fb_rotate = rot;
+	logm("ui: rotated fb0 to %d (%dx%d)", rot, W, H);
+	redraw(RD_FULL);
+	return 0;
+#else
+	(void)rot;
+	return 0;
+#endif
 }
 
 /* ---- refresh -------------------------------------------------------------------- */
@@ -1120,8 +1146,8 @@ static void handle_line(char *line) {
 		return;
 	}
 	if (!strcmp(what, "radio") || !strcmp(what, "hpbutton") || !strcmp(what, "vis") || !strcmp(what, "wakesrc") || !strcmp(what, "resumed") ||
-	    !strcmp(what, "headset")) {
-		on_power(what, atoi(a));   /* (the Kindle Basic: a radio's change, a headphone button, what woke it: not input) */
+	    !strcmp(what, "headset") || !strcmp(what, "rot")) {
+		on_power(what, atoi(a));   /* (radio, headphone button, wake source, accelerometer orientation: not input) */
 		return;
 	}
 	if (cs < accept_cs) return;

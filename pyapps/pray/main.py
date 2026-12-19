@@ -376,6 +376,13 @@ class Home(kit.KitScreen):
             elif e.dir == "right" and self.page > 0:
                 self.page -= 1
                 self.app.redraw(RD_FAST)
+        elif e.type == "key":
+            if e.key == "pagedown":
+                self.page += 1
+                self.app.redraw(RD_FAST)
+            elif e.key == "pageup" and self.page > 0:
+                self.page -= 1
+                self.app.redraw(RD_FAST)
 
 
 # ---- Figure / Tradition Detail Screen --------------------------------------------------------------------------------

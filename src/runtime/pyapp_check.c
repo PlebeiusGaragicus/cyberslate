@@ -21,7 +21,7 @@ int pyapp_exec_main(int argc, char **argv) {
 	signal(SIGPIPE, SIG_DFL);
 	cs_dir = kd, cs_home = kh;
 	const char *py = pa_py_find();
-	int kindle = !access("/mnt/us", F_OK);   /* (asked before the namespace: in it /mnt/us is there anyway) */
+	int kindle = !access("/mnt/us", F_OK) || !access("/opt/python3", F_OK);   /* (asked before the namespace: keep .pyc on device) */
 	if (geteuid() == 0) {   /* (the Kindle) its own namespace: only its folder, its data, the SDK and the Python */
 		JailPath jp[JP_MAX];
 		if (jail_enter(jp, pa_jail_paths(id, dir, jp))) {
@@ -206,7 +206,7 @@ static void check_look(PyApp *a, int raw, const char *name, char **o, size_t *ol
 	n += snprintf(b + n, sizeof(b) - (size_t)n, "}");
 	json_put(o, ol, oc, b, (size_t)n);
 	if (!check_png_dir || !name) return;
-	Gray g = {W, H, malloc((size_t)W * H)};
+	Gray g = {W, H, malloc((size_t)W * H), NULL};
 	if (!g.px) return;
 	for (int y = 0; y < H; y++)
 		for (int x = 0; x < W; x++) g.px[(size_t)y * W + x] = (unsigned char)(inv_gray ? 255 - fb[(size_t)y * stride + x] : fb[(size_t)y * stride + x]);

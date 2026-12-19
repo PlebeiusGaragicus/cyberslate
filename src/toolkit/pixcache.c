@@ -66,8 +66,8 @@ static const char *pics_dir(void) {
 static int key_of_stat(const char *path, const struct stat *st, int w, int h, int turn, char *key, size_t kn, char *fn, size_t fnn) {
 	const char *d = pics_dir();
 	if (!d || !st || !S_ISREG(st->st_mode)) return 0;
-	int n = snprintf(key, kn, "%s|%lld|%lld.%09ld|%llu|%dx%d|%d", path, (long long)st->st_size, (long long)st->st_mtim.tv_sec,
-			 (long)st->st_mtim.tv_nsec, (unsigned long long)st->st_ino, w, h, turn);
+	int n = snprintf(key, kn, "%s|%lld|%lld.%09ld|%llu|%dx%d|%d%s", path, (long long)st->st_size, (long long)st->st_mtim.tv_sec,
+			 (long)st->st_mtim.tv_nsec, (unsigned long long)st->st_ino, w, h, turn, fb_color ? "|rgb" : "");
 	if (n < 0 || (size_t)n >= kn) return 0;
 	uint64_t x = 1469598103934665603ULL;   /* (FNV-1a) */
 	for (const unsigned char *c = (const unsigned char *)key; *c; c++) x = (x ^ *c) * 1099511628211ULL;
@@ -91,19 +91,27 @@ int pixcache_get_stat(const char *path, const struct stat *src_st, int w, int h,
 	if (fd < 0) return 0;
 	struct stat st;
 	uint32_t hd[2], wh[2];
-	unsigned char *px = NULL;
+	unsigned char *px = NULL, *rgb = NULL;
 	size_t kl = strlen(key);
-	if (fstat(fd, &st) || !S_ISREG(st.st_mode) || read_all(fd, hd, sizeof(hd)) || memcmp(hd, "RPX1", 4) || hd[1] != kl ||
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode) || read_all(fd, hd, sizeof(hd)) || hd[1] != kl ||
 	    read_all(fd, k2, kl) || memcmp(k2, key, kl) || read_all(fd, wh, sizeof(wh)) || !wh[0] || !wh[1] ||
-	    (long)wh[0] * wh[1] > PIX_MAX || st.st_size != (off_t)(sizeof(hd) + kl + sizeof(wh) + (size_t)wh[0] * wh[1]) ||
-	    !(px = malloc((size_t)wh[0] * wh[1])) || read_all(fd, px, (size_t)wh[0] * wh[1])) {
-		free(px);
+	    (long)wh[0] * wh[1] > PIX_MAX) {
+		close(fd);
+		return 0;
+	}
+	int has_rgb = !memcmp(hd, "RPX2", 4);
+	if (!has_rgb && memcmp(hd, "RPX1", 4)) { close(fd); return 0; }
+	size_t npx = (size_t)wh[0] * (size_t)wh[1];
+	off_t expect = (off_t)(sizeof(hd) + kl + sizeof(wh) + npx * (has_rgb ? 4u : 1u));
+	if (st.st_size != expect || !(px = malloc(npx)) || read_all(fd, px, npx) ||
+	    (has_rgb && (!(rgb = malloc(npx * 3u)) || read_all(fd, rgb, npx * 3u)))) {
+		free(px), free(rgb);
 		close(fd);
 		return 0;
 	}
 	futimens(fd, NULL);   /* (used: the last to go) */
 	close(fd);
-	g->w = (int)wh[0], g->h = (int)wh[1], g->px = px;
+	g->w = (int)wh[0], g->h = (int)wh[1], g->px = px, g->rgb = rgb;
 	return 1;
 }
 int pixcache_get(const char *path, int w, int h, int turn, Gray *g) {
@@ -163,12 +171,14 @@ void pixcache_put_stat(const char *path, const struct stat *src_st, int w, int h
 	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (fd < 0) return;
 	uint32_t hd[2] = {0, (uint32_t)strlen(key)}, wh[2] = {(uint32_t)g->w, (uint32_t)g->h};
-	memcpy(hd, "RPX1", 4);
+	int has_rgb = g->rgb != NULL;
+	memcpy(hd, has_rgb ? "RPX2" : "RPX1", 4);
 	size_t px = (size_t)g->w * g->h;
 	int ok = write(fd, hd, sizeof(hd)) == (ssize_t)sizeof(hd) && write(fd, key, hd[1]) == (ssize_t)hd[1] &&
-		 write(fd, wh, sizeof(wh)) == (ssize_t)sizeof(wh) && write(fd, g->px, px) == (ssize_t)px;
+		 write(fd, wh, sizeof(wh)) == (ssize_t)sizeof(wh) && write(fd, g->px, px) == (ssize_t)px &&
+		 (!has_rgb || write(fd, g->rgb, px * 3u) == (ssize_t)(px * 3u));
 	if (close(fd) || !ok || rename(tmp, fn)) { unlink(tmp); return; }
-	written += (long long)(sizeof(hd) + hd[1] + sizeof(wh) + px);
+	written += (long long)(sizeof(hd) + hd[1] + sizeof(wh) + px * (has_rgb ? 4u : 1u));
 }
 void pixcache_put(const char *path, int w, int h, int turn, const Gray *g) {
 	struct stat st;

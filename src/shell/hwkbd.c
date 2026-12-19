@@ -22,6 +22,7 @@
 #include <linux/input.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -118,6 +119,17 @@ static const char *named(int code) {
 	return NULL;
 }
 
+static int fb0_rotate(void) {
+	char b[16] = "";
+	int fd = open("/sys/class/graphics/fb0/rotate", O_RDONLY);
+	if (fd < 0) return 1;
+	ssize_t n = read(fd, b, sizeof(b) - 1);
+	close(fd);
+	if (n <= 0) return 1;
+	b[n] = 0;
+	return atoi(b) & 3;
+}
+
 static int out_fd;
 static void emit(const char *what, const char *arg) {
 	char s[64];
@@ -139,12 +151,23 @@ void hwkbd_run(int out) {
 		struct pollfd p[2] = {{fd, POLLIN, 0}, {pk, POLLIN, 0}};   /* (poll skips a -1) */
 		if (poll(p, 2, fd < 0 ? 2000 : -1) < 0) continue;   /* (no keyboard: looked for again every 2 s) */
 		struct input_event ev[64];
-		if (pk >= 0 && p[1].revents) {   /* the page-turn buttons: a press (not its repeats) */
+		if (pk >= 0 && p[1].revents) {   /* hardware page-turn buttons and KX122 tilt events on gpio-keys */
 			ssize_t m = read(pk, ev, sizeof(ev));
 			for (int i = 0; i < (int)(m / (ssize_t)sizeof(ev[0])); i++) {
+				if (ev[i].type == EV_MSC && ev[i].code == MSC_RAW) {
+					/* KX122 hardware-debounced portrait orientation (0x18 right-handed, 0x17 left-handed) */
+					if (ev[i].value == 0x18) emit("rot", "1");
+					else if (ev[i].value == 0x17) emit("rot", "3");
+					continue;
+				}
 				if (ev[i].type != EV_KEY || ev[i].value != 1) continue;
-				if (ev[i].code == KEY_PAGEUP || ev[i].code == KEY_F23) emit("key", "pageup");
-				else if (ev[i].code == KEY_PAGEDOWN || ev[i].code == KEY_F24) emit("key", "pagedown");
+				if (ev[i].code == KEY_PAGEUP) emit("key", "pageup");
+				else if (ev[i].code == KEY_PAGEDOWN) emit("key", "pagedown");
+				else if (ev[i].code == KEY_F23 || ev[i].code == KEY_F24) {
+					int flip = fb0_rotate() == 3;
+					int up = (ev[i].code == KEY_F23) ^ flip;
+					emit("key", up ? "pageup" : "pagedown");
+				}
 			}
 		}
 		if (fd < 0 || !p[0].revents) continue;

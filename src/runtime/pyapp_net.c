@@ -81,8 +81,8 @@ void pa_start_shrink(PyApp *a, const char *l, const jtok *t) {
 	}
 	pa_data(a->id, dd, sizeof(dd));
 	sh_quote(qs, sizeof(qs), self_exe), sh_quote(q1, sizeof(q1), src), sh_quote(q2, sizeof(q2), dst), sh_quote(qd, sizeof(qd), dd);
-	snprintf(cmd, sizeof(cmd), "exec %s image-fit %s %s %s %d %d %d 2>>%s/logs/pyapp-%s.txt", qs, qd, q1, q2, w, h, q < 30 ? 30 : q > 95 ? 95 : q,
-		 cs_home, a->id);
+	snprintf(cmd, sizeof(cmd), "exec %s image-fit %s %s %s %d %d %d%s 2>>%s/logs/pyapp-%s.txt", qs, qd, q1, q2, w, h,
+		 q < 30 ? 30 : q > 95 ? 95 : q, fb_color ? " color" : "", cs_home, a->id);
 	j->pid = spawn(cmd, pa_llm_done, j);
 	if (j->pid <= 0) return;   /* (llm_done comes anyway) */
 	for (int i = 0; i < PA_JOBS; i++)
@@ -703,6 +703,7 @@ int image_fit_main(int argc, char **argv) {
 	if (argc < 8) { fprintf(stderr, "usage: cyberslate image-fit ROOT SRC DST W H QUALITY\n"); return 2; }
 	const char *root = argv[2][0] ? argv[2] : NULL, *src = argv[3], *dst = argv[4];
 	int w = atoi(argv[5]), h = atoi(argv[6]), q = atoi(argv[7]);
+	int want_color = argc > 8 && !strcmp(argv[8], "color");
 	if (ho_drop_ca(root, 0)) return 1;   /* (a picture: no network, no CAs: ~0.25 s of CPU saved on the Basic) */
 	FILE *f = ho_fopen(root, src, 0);
 	if (!f) { printf("No such file\n"); return 1; }
@@ -711,12 +712,12 @@ int image_fit_main(int argc, char **argv) {
 	fclose(f);
 	if (!b || n > FIT_MAX_FILE) { printf("The file is too big (48 MB at most)\n"); return 1; }
 	int sw = 0, sh = 0, hl = 0;
-	Gray g = {0, 0, NULL};
+	Gray g = {0, 0, NULL, NULL};
 	if (n > 12 && b[0] == 'P' && b[1] == '5' && sscanf((char *)b, "P5 %d %d 255%n", &sw, &sh, &hl) == 2 && hl > 0 && sw > 0 && sh > 0 &&
 	    (long long)sw * sh <= FIT_MAX_PX && (size_t)hl + 1 + (size_t)sw * sh <= n) {   /* (bare pixels: a sheet an app put together from ours) */
-		Gray whole = {sw, sh, b + hl + 1};
+		Gray whole = {sw, sh, b + hl + 1, NULL};
 		g = gray_fit(&whole, sw <= w && sh <= h ? sw : w, sw <= w && sh <= h ? sh : h);
-	} else g = image_from_memory(b, n, w, h, FIT_MAX_PX, &sw, &sh);
+	} else g = image_from_memory_color(b, n, w, h, FIT_MAX_PX, &sw, &sh, want_color);
 	free(b);
 	if (!g.px) { printf(sw ? "Not enough memory for it\n" : "Not a picture this can read (JPEG, PNG, GIF), or over 25 million pixels\n"); return 1; }
 	char tmp[820];

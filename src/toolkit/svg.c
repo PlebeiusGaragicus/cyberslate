@@ -38,7 +38,7 @@ static struct { char path[700]; long long mtime, size; int n, g; Gray pic; unsig
 static unsigned tick;
 
 static Gray svg_make_fd(int fd, int n, int g) {   /* open regular SVG fd drawn N px square as ink G; px NULL: can't */
-	Gray out = {0, 0, NULL};
+	Gray out = {0, 0, NULL, NULL};
 	static char b[SVG_MAX + 1];
 	size_t len = 0;
 	ssize_t r;
