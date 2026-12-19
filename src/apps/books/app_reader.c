@@ -2122,7 +2122,7 @@ static void reader_event(const Ev *e) {
 			listen_pause(1);   /* (the Agent's turn: the voice waits; play goes on from the menu) */
 			save_state();
 			if (reader_from_chat) pop();   /* (opened from that chat's Read ›: back to it, not a new one on top) */
-			else agent_book_chats(rdir, rtitle);
+			else chat_about_pick(rdir, rtitle);
 			return;
 		case HOT_RLIGHT: menu = 0; push(&light_screen); return;   /* (the Light panel, as the player's) */
 		case HOT_CONTENTS: menu = 0; toc_resume = listening == 1; listen_pause(1); push(&reader_toc_screen); return;

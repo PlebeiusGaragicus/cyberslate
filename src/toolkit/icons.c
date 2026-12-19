@@ -442,3 +442,43 @@ void icon_trash(double cx, double cy, double s, int g) {   /* a small bin: lid w
 	round_frame(cx - w / 2, cy - h / 2 + t, w, h, 4, t, g);
 	for (int k = -1; k <= 1; k++) line(cx + k * w * 0.24, cy - h / 2 + t + s * 0.1, cx + k * w * 0.24, cy + h / 2 - s * 0.06, t * 0.8, g);
 }
+/* a speech bubble: a thick dotted outline (dots along a rounded rectangle) with a small tail at the
+ * bottom right, below it */
+void dotted_bubble(double x, double y, double w, double h, double r) {
+	const double dot = 2.6, step = 9.5;
+	double straight[4] = {w - 2 * r, h - 2 * r, w - 2 * r, h - 2 * r}, arc = M_PI * r / 2;
+	double per = 2 * (w - 2 * r) + 2 * (h - 2 * r) + 4 * arc;
+	int n = (int)(per / step);
+	double tx0 = x + w - 44, tx1 = x + w - 18;   /* where the tail leaves the bottom edge */
+	for (int i = 0; i < n; i++) {
+		double d = per * i / n, px = 0, py = 0;
+		for (int side = 0; side < 4; side++) {   /* top, right, bottom, left, each followed by its corner */
+			if (d <= straight[side]) {
+				if (side == 0) px = x + r + d, py = y;
+				else if (side == 1) px = x + w, py = y + r + d;
+				else if (side == 2) px = x + w - r - d, py = y + h;
+				else px = x, py = y + h - r - d;
+				break;
+			}
+			d -= straight[side];
+			if (d <= arc) {
+				double a = d / r, cx, cy, a0;
+				if (side == 0) cx = x + w - r, cy = y + r, a0 = -M_PI / 2;
+				else if (side == 1) cx = x + w - r, cy = y + h - r, a0 = 0;
+				else if (side == 2) cx = x + r, cy = y + h - r, a0 = M_PI / 2;
+				else cx = x + r, cy = y + r, a0 = M_PI;
+				px = cx + r * cos(a0 + a), py = cy + r * sin(a0 + a);
+				break;
+			}
+			d -= arc;
+		}
+		if (fabs(py - (y + h)) < 0.5 && px > tx0 + 2 && px < tx1 - 2) continue;   /* (the tail's mouth) */
+		disc(px, py, dot, BLACK);
+	}
+	double tipx = x + w - 6, tipy = y + h + 16.0 - 2;   /* the tail: two dotted strokes */
+	for (int k = 0; k < 2; k++) {
+		double bx = k ? tx1 : tx0, len = hypot(tipx - bx, tipy - (y + h));
+		int m = (int)(len / step) + 1;
+		for (int i = 1; i <= m; i++) disc(bx + (tipx - bx) * i / m, y + h + (tipy - (y + h)) * i / m, dot, BLACK);
+	}
+}

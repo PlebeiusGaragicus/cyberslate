@@ -1,0 +1,43 @@
+{
+  "id": "2026-11-06-070940",
+  "started": 1793977780.0,
+  "ended": 1793978020.0,
+  "topic": "Why do hinges squeak?",
+  "turns": [
+    {
+      "role": "user",
+      "text": "Why do hinges squeak?"
+    },
+    {
+      "role": "assistant",
+      "text": "Metal rubbing on metal with nothing between: the pin sticks, then slips, many times a second, and that stutter is the squeak."
+    },
+    {
+      "role": "user",
+      "text": "And one more thing: thank you."
+    },
+    {
+      "role": "assistant",
+      "text": "Any time."
+    }
+  ],
+  "visuals": [],
+  "llm_hist": [
+    {
+      "role": "user",
+      "content": "Why do hinges squeak?"
+    },
+    {
+      "role": "assistant",
+      "content": "Metal rubbing on metal with nothing between: the pin sticks, then slips, many times a second, and that stutter is the squeak."
+    },
+    {
+      "role": "user",
+      "content": "And one more thing: thank you."
+    },
+    {
+      "role": "assistant",
+      "content": "Any time."
+    }
+  ]
+}

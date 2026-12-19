@@ -4,8 +4,7 @@ tests/voice-capture-test.py — voice capture on the Mac, with the recorder, the
 stood in for:
   a recording that grows as it is made (a tone 1.5 s, quiet 2 s, …) is sent in pieces at its pauses while it records;
   "stop recording" said in a piece stops it, the phrase left out of the words; the pieces' words are the entry's text;
-  after Stop (Wi-Fi up) no card: saved, a note says so; the memo's Share with Agent (Voice mode:
-  the Agent's call about it);
+  after Stop (Wi-Fi up) no card: saved, a note says so; the memo's Share with Agent: a Blank Slate chat about it;
   a voice entry plays with the players' controls (play from a place, pause, 15 s on, the speed); a long recording
   (6 minutes) is transcribed in pieces and joined.
 Usage: python3 -I tests/voice-capture-test.py [BUILD_DIR/cyberslate-host] [SHOTS_DIR]
@@ -115,33 +114,19 @@ check("played from the start, 15 s on, paused", "go 0 0" in played and "go 0 300
 print(played) if not ok[-1] else None
 s.close()
 
-# 5. a memo's Share with Agent, Voice mode: the Agent's Voice mode about it
-with open(f"{tmp}/butler.py", "w") as f: f.write('''
-import sys
-log = open(sys.argv[1], "a")
-log.write("args %s\\n" % " ".join(sys.argv[2:])); log.flush()
-print("state listening", flush=True)
-first = sys.stdin.readline()
-log.write(first); log.flush()
-print("you " + first[6:].strip(), flush=True)
-print("agent Noted.", flush=True)
-print("state listening", flush=True)
-while sys.stdin.readline().strip() not in ("end", ""): pass
-print("ended", flush=True)
-''')
-with open(f"{tmp}/butler", "w") as f: f.write('#!/bin/sh\nexec python3 -I "%s/butler.py" "%s/butler.log" "$@"\n' % (tmp, tmp))
-os.chmod(f"{tmp}/butler", 0o755)
+# 5. a memo's Share with Agent: a new Blank Slate chat about it (its words kept as an article, told to the model whole)
+os.makedirs(f"{tmp}/sec/grants", exist_ok=True); open(f"{tmp}/sec/grants/blankslate", "w").write("books=1\n")
 open(f"{seed}/journal/settings.conf", "w").write("brief=0\n")   # (Agent brief off: Share with Agent at the memo's foot)
-s = drive.Slate("journal", host=host, env=dict(env, CYBERSLATE_CALL_CMD=f"{tmp}/butler"), seed=seed)
+s = drive.Slate("journal", host=host, env=env, seed=seed)
 os.unlink(f"{seed}/journal/settings.conf")
 s.tap(400, 180, 1.5)                    # the newest entry
-s.tap(200, 960, 2.0)                    # Share with Agent
-s.tap(518, 502, 5.0)                    # the card's Voice mode
-shot(s, "vc-call")
-bl = open(f"{tmp}/butler.log").read() if os.path.exists(f"{tmp}/butler.log") else ""
-check("Share with Agent (Agent brief off): the card's Voice mode, the Agent's Voice mode about the memo (since 2026-12-04: its options first, nothing said)",
-      s.logged("to the Agent, Voice mode") and s.logged("shared with the Agent"))
-print(s.logtext()[-2500:], bl) if not ok[-1] else None
+s.tap(200, 960, 3.0)                    # Share with Agent
+shot(s, "vc-chat")
+tsv = open(f"{s.home}/blankslate/chats.tsv").read() if os.path.exists(f"{s.home}/blankslate/chats.tsv") else ""
+arts = [d for d in os.listdir(f"{s.home}/cache/books") if d.startswith("article-")]
+check("Share with Agent (Agent brief off): Blank Slate opens on a chat about the memo, its words kept for the model",
+      s.logged("shared with Blank Slate") and s.logged("chat: about article-") and s.logged("open blankslate") and s.logged("about: article-") and len(arts) >= 1)
+print(s.logtext()[-2500:], tsv) if not ok[-1] else None
 s.close()
 
 # 4. a 6-minute recording: transcribed in pieces, joined

@@ -1,10 +1,11 @@
 """
-sessions.py — permanent archiving and browsing of Assistant conversations.
+sessionlog.py — a session app's kept sessions (sessionkit): archived, listed, read, taken up again, deleted.
 
-Every completed Assistant conversation (before `+` Start fresh or a Journal handoff clears `held.json`)
-is archived atomically as both:
-  - `sessions/YYYY-MM-DD-HHMMSS.json` (full structured turns, visuals, timestamps, optional source link)
-  - `sessions/YYYY-MM-DD-HHMMSS.md`   (clean Markdown mirror for read-only viewing on device or export)
+A session that ends (`+` in the header, another app's hand-over, a kept one taken up in its place) is written as
+  `sessions/YYYY-MM-DD-HHMMSS.json`  its turns, visuals, what the model was sent (`llm_hist`), times, where it came from
+  `sessions/YYYY-MM-DD-HHMMSS.md`    the same as Markdown, to read on the slate or carry off.
+`chats.tsv` lists them, and the one held, newest first, a line each (ID, when, turns, clips waiting, key, what it is
+about, its first words; tabs between): what the slate's own screens read (chatdoor.c), and kept().
 """
 from __future__ import annotations
 
@@ -110,6 +111,71 @@ def format_markdown(rec: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+INDEX = "chats.tsv"
+HELD = "held"   # the id of the session in front, in the list
+
+
+def _flat(v: Any) -> str: return " ".join(str(v or "").split())
+
+
+def _row(sid: str, when: float, turns: list[dict[str, Any]], visuals: Any, source: Any) -> dict[str, Any]:
+    src = source if isinstance(source, dict) else {}
+    said = sum(1 for t in turns if t.get("role") in ("user", "assistant") and (str(t.get("text", "")).strip() or t.get("audio")))
+    return {"id": sid, "when": int(when), "turns": said, "pending": sum(1 for t in turns if t.get("pending") and t.get("audio")),
+            "key": _flat(src.get("key")), "about": _flat(src.get("title")), "title": _flat(topic_of(turns, visuals))}
+
+
+def _index_write(data_dir: str, rows: list[dict[str, Any]]) -> None:
+    rows.sort(key=lambda r: (r["id"] == HELD, r["when"], r["id"]), reverse=True)
+    tmp = os.path.join(data_dir, INDEX + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write("\t".join([r["id"], str(r["when"]), str(r["turns"]), str(r["pending"]), r["key"], r["about"], r["title"]]) + "\n")
+    os.replace(tmp, os.path.join(data_dir, INDEX))
+
+
+def _index_read(data_dir: str) -> list[dict[str, Any]]:
+    """The list as it is kept; made again from the sessions themselves when it is missing."""
+    try:
+        with open(os.path.join(data_dir, INDEX), "r", encoding="utf-8") as f: lines = f.read().split("\n")
+    except OSError:
+        rows: list[dict[str, Any]] = []
+        for r in list_sessions(data_dir):
+            rec = load_session(data_dir, r["id"]) or {}
+            rows.append(_row(r["id"], r["ended"], [t for t in (rec.get("turns") or []) if isinstance(t, dict)], rec.get("visuals"), rec.get("source")))
+        try:
+            d = json.loads(open(os.path.join(data_dir, "held.json"), "r", encoding="utf-8").read())
+            turns = [t for t in (d.get("turns") or []) if isinstance(t, dict)]
+            if turns or d.get("visuals"): rows.append(_row(HELD, float(d.get("updated") or 0), turns, d.get("visuals"), d.get("source")))
+        except (OSError, ValueError, AttributeError):
+            pass
+        if os.path.isdir(data_dir): _index_write(data_dir, rows)
+        return rows
+    out = []
+    for ln in lines:
+        c = ln.split("\t")
+        if len(c) == 7 and (c[0] == HELD or _safe_id(c[0])):
+            try: out.append({"id": c[0], "when": int(c[1]), "turns": int(c[2]), "pending": int(c[3]), "key": c[4], "about": c[5], "title": c[6]})
+            except ValueError: pass
+    return out
+
+
+def index_put(data_dir: str, sid: str, when: float, turns: list[dict[str, Any]], visuals: Any = None, source: Any = None) -> None:
+    """SID's line written (the held session: sessionlog.HELD)."""
+    _index_write(data_dir, [r for r in _index_read(data_dir) if r["id"] != sid] + [_row(sid, when, turns, visuals, source)])
+
+
+def index_drop(data_dir: str, sid: str) -> None:
+    rows = _index_read(data_dir)
+    if any(r["id"] == sid for r in rows): _index_write(data_dir, [r for r in rows if r["id"] != sid])
+
+
+def kept(data_dir: str, key: str = "", held: bool = False) -> list[dict[str, Any]]:
+    """The kept sessions, newest first: {"id", "when", "turns", "pending", "key", "about", "title"} each. KEY: only
+    the ones with it; HELD: the one in front too (its id sessionlog.HELD), first."""
+    return [r for r in _index_read(data_dir) if (held or r["id"] != HELD) and (not key or r["key"] == key)]
+
+
 def _safe_id(sid: str) -> bool:
     return bool(sid) and bool(re.match(r"^[A-Za-z0-9._-]+$", sid)) and ".." not in sid
 
@@ -122,8 +188,11 @@ def archive_session(
     ended: float | None = None,
     source: dict[str, Any] | None = None,
     session_id: str | None = None,
+    llm_hist: list[dict[str, Any]] | None = None,
 ) -> str | None:
-    """Persist a conversation into `sessions/YYYY-MM-DD-HHMMSS.{json,md}`. Returns session id or None if empty."""
+    """Persist a conversation into `sessions/YYYY-MM-DD-HHMMSS.{json,md}`. Returns session id or None if empty.
+    SESSION_ID: the id it was kept under before (one taken up again keeps its place); LLM_HIST: what the model was
+    sent, so the session can be taken up again as it was."""
     clean_turns = [dict(t) for t in turns if isinstance(t, dict)]
     if not has_user_turn(clean_turns):
         return None
@@ -157,6 +226,8 @@ def archive_session(
     }
     if source and isinstance(source, dict):
         rec["source"] = dict(source)
+    if llm_hist:
+        rec["llm_hist"] = [m for m in llm_hist if isinstance(m, dict)][-80:]
 
     jp = os.path.join(sdir, f"{sid}.json")
     mp = os.path.join(sdir, f"{sid}.md")
@@ -167,6 +238,7 @@ def archive_session(
     with open(mtmp, "w", encoding="utf-8") as f:
         f.write(format_markdown(rec))
     os.replace(mtmp, mp)
+    index_put(data_dir, sid, ts_end, clean_turns, clean_vis, source)
     return sid
 
 
@@ -208,6 +280,44 @@ def list_sessions(data_dir: str) -> list[dict[str, Any]]:
             continue
     out.sort(key=lambda r: (r["ended"], r["id"]), reverse=True)
     return out
+
+
+def load_session(data_dir: str, sid: str) -> dict[str, Any] | None:
+    """An archived session's record ({"id", "turns", "visuals", "started", "llm_hist"?, "source"?}), or None."""
+    if not _safe_id(sid):
+        return None
+    try:
+        d = json.loads(open(os.path.join(sessions_dir(data_dir), f"{sid}.json"), "r", encoding="utf-8").read())
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def delete_session(data_dir: str, sid: str, clips: bool = True) -> bool:
+    """Remove an archived session: its two files and, with CLIPS, the recordings still waiting for their words that
+    only it holds (`audio/NAME`). Returns whether it was there."""
+    if not _safe_id(sid):
+        return False
+    rec = load_session(data_dir, sid)
+    sdir = sessions_dir(data_dir)
+    gone = False
+    for ext in (".json", ".md"):
+        try:
+            os.unlink(os.path.join(sdir, sid + ext))
+            gone = True
+        except OSError:
+            pass
+    index_drop(data_dir, sid)
+    if clips and rec:
+        still = set(pending_session_audios(data_dir))
+        for t in rec.get("turns") or []:
+            fn = os.path.basename(str(t.get("audio") or "")) if isinstance(t, dict) else ""
+            if fn and fn not in still:
+                try:
+                    os.unlink(os.path.join(data_dir, "audio", fn))
+                except OSError:
+                    pass
+    return gone
 
 
 def read_session_md(data_dir: str, sid: str) -> tuple[str, str]:
@@ -295,6 +405,7 @@ def resolve_session_audio(data_dir: str, fname: str, text: str) -> bool:
                 with open(mtmp, "w", encoding="utf-8") as f:
                     f.write(format_markdown(d))
                 os.replace(mtmp, mp)
+                index_put(data_dir, n[:-5], float(d.get("ended") or 0), [t for t in turns if isinstance(t, dict)], d.get("visuals"), d.get("source"))
                 changed_any = True
         except (OSError, ValueError):
             continue

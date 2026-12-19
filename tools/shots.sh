@@ -48,9 +48,9 @@ LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screen
 	battery keyboard hotspot wordmark blockclock messages whitenoise bitchat papers reader audiobooks podcasts storytime
 	storytime:new photos eyeball news quizme mempool
 	apps:info:calendar apps:info:messages calendar-week calendar-week-next calendar-day-sat todo:item:3 todo:settings calendar:settings blockclock:settings quizme:settings
-	apps+bookchat apps+bookchat+bookchat_more chat-typing chat+bookchat chat+bookchat_books
+	blankslate blankslate:kept apps:info:chat providers+models
 	reader-page2 reader+book reader+book_sheet reader-read reader-picture reader-menu reader-aa reader-jump reader-toc
-	reader-light reader-listen reader-player reader-sleep reader-voice chat-voice chat-voices chat-voices-nokey
+	reader-light reader-listen reader-player reader-sleep reader-voice
 	audiobooks-page2 audiobooks-playing audiobooks+audiobook audiobooks+audiobook+audiobook_contents
 	audiobooks+audiobook+audiobook_sleep audiobooks+audiobook+audiobook_light audiobooks+audiobook+audiobook_headphones
 	audiobooks+audiobook_actions audiobook-back audiobook-wayback audiobook-add audiobooks+audiobook_source audiobook-add-own youtube audiobook-doze podcasts-bookmarks
@@ -60,7 +60,7 @@ LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screen
 	storytime:pick storytime:story:st03 photos:album:alb01 photos:album:alb01:1 bitchat+bitchat_name
 	quizme+qdeck quizme+qdeck+qcard quizme+qdeck+qcard+qanswer quizme+qnew apps+lock apps+lock+power_menu apps+power_menu apps+power_menu+power_opts apps+screenshot apps+screenshot+markup button lock-today lock-pattern lock-pin unlock unlock+unlock_set unlock+unlock_check unlock-pin unlock-pin-set unlock-pin-check nightshift vibecode vibecode+ticket vibecode+ticket+ticket_more vibecode-new vibecode-new-shot hidden about providers cover wallet example apps:info:example webconfig webconfig-direct piggyback
 	pinknoise pinknoise-mix pinknoise-five pinknoise-mixes pinknoise-timer pinknoise-doze pinknoise-headphones
-	butler apps:info:butler apps:info:bluetooth
+	apps:info:bluetooth
 	localsend localsend+localsend_receive localsend+localsend_receive+localsend_ask
 	studio studio-system
 	logic logic+practice logic+problem:sy-follows:2 logic+problem:ev-cards:1 logic+problem:fa-name:5
@@ -99,10 +99,6 @@ entry() {
 	calendar-week) A=calendar E="CYBERSLATE_VIEW=week" ;;
 	calendar-week-next) A=calendar E="CYBERSLATE_VIEW=week CYBERSLATE_DATE=2026-11-17" ;;
 	calendar-day-sat) A=calendar E="CYBERSLATE_VIEW=day CYBERSLATE_DATE=2026-11-14" ;;
-	chat-typing) A=apps+bookchat E="CYBERSLATE_KB=1 CYBERSLATE_TYPE=fathoms" ;;
-	chat-voice) A=chat+bookchat+bookchat_speed ;;   # (the ▾ card: speed, Voice)
-	chat-voices) A=chat+bookchat+bookchat_speed E="CYBERSLATE_BOT_VOICE=1 CYBERSLATE_READER_STUDIO=1" ;;   # (Read Along's picker for the Bot)
-	chat-voices-nokey) A=chat+bookchat+bookchat_speed E="CYBERSLATE_BOT_VOICE=1 CYBERSLATE_READER_STUDIO=0" ;;
 	reader-page2) A=reader E="CYBERSLATE_PAGE=2" ;;
 	reader-read) A=reader+reader E=$R ;;
 	reader-picture) A=reader+reader E="$R CYBERSLATE_READER_CHAPTER=4" ;;
@@ -173,7 +169,6 @@ printf '#!/bin/sh\n[ -f "$WNKIT_RUN/status" ]\n' > "$W/bin/wnkit.sh"   # (White 
 chmod +x "$W/bin/"*
 ln -s "$ROOT/device/fonts" "$W/dir/fonts"
 ln -s "$ROOT/device/dict" "$W/dir/dict"
-ln -s "$ROOT/device/skills" "$W/dir/skills"
 ln -s "$ROOT/device/icons" "$W/dir/icons"
 ln -s "$ROOT/device/pictures" "$W/dir/pictures"
 ln -s "$ROOT/device/pages" "$W/dir/pages"
@@ -182,6 +177,8 @@ ln -s "$ROOT/pyapps" "$W/dir/pyapps"   # (the core Python apps: Journal, Calenda
 ln -s "$ROOT/vibe" "$W/dir/vibe"       # (the vibe-coded ones: Quizme, Bitcoin, Eyeball)
 ln -s "$ROOT/examples" "$W/dir/examples"
 mkdir -p "$W/dir/bin"   # (no helpers: cyberslate-tts, -play, -bitchat aren't built for the Mac)
+
+mkdir -p "$W/secrets/grants" && echo books=1 > "$W/secrets/grants/blankslate"   # (Blank Slate's grant: a chat about the seed's book)
 
 # a battery (status.c's slot reads sysfs): 72 %, not charging
 mkdir -p "$W/batt" && echo 72 > "$W/batt/capacity" && echo Discharging > "$W/batt/status"
