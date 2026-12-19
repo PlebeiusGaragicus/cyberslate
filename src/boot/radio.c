@@ -66,7 +66,7 @@ long radio_mode_since(void) {
 	conf(p, sizeof(p));
 	return cfg_int(p, "since", 0);
 }
-/* Switch radio mode from the control center's Boondocking tile or Settings › Power: enable M, or return to RADIO_NORMAL */
+/* Switch radio mode from the control center's Boondocking tile or Settings › Bluetooth: enable M, or return to RADIO_NORMAL */
 void radio_mode_set(int m, const char *who) {
 	char p[600], t[24];
 	int was = radio_mode();
@@ -173,7 +173,7 @@ static void look(const char *why) {
 	double wait_ms = im * 60000.0;
 	if (getenv("CYBERSLATE_BT_IDLE_S")) wait_ms = atof(getenv("CYBERSLATE_BT_IDLE_S")) * 1000;   /* (the test's: seconds) */
 	if (now_ms() - bt1_since < wait_ms) return;
-	logm("radio: Bluetooth on with nothing connected for %d min: off (Settings › Power, bt_idle_min)", im);
+	logm("radio: Bluetooth on with nothing connected for %d min: off (Settings \xe2\x80\xba Bluetooth, bt_idle_min)", im);
 	if (btd_active()) btd_cmd("off", NULL, 0);
 	else run_bg("lipc-set-prop com.lab126.btfd BTenable 0:6 2>/dev/null");
 	bt1_since = 0;

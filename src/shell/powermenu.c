@@ -46,6 +46,20 @@ static void menu_close(void) {
 }
 static int held_mode(void) { return button_mode() != BUTTON_KINDLE; }   /* (the shortcuts' mode) */
 void power_menu_close(void) { menu_close(); }   /* (cyberslate.h: awake.c, before any sleep) */
+void power_menu_toggle(void) {   /* open or close Shortcuts overlay directly (page-turn button gesture) */
+	if (asleep || lock_showing()) return;
+	dictate_cancel("the page button");
+	if (pyapp_capture_active()) {
+		logm("page button: active capture stopped");
+		pyapp_power_stop();
+		return;
+	}
+	if (menu_up()) { logm("page button: %s closed", top()->name); menu_close(); return; }
+	if (!stack_has_secure()) screenshot_stage();
+	if (top() == &status_screen) pop();
+	logm("page button: the menu");
+	push(&power_menu_screen);
+}
 
 /* Keep the power-button hold whenever our app is up and awake (both Button modes). Do not release it while our window
  * is covered: on wake the sleep screen briefly covers our window, and releasing the hold there hands the button back
@@ -63,6 +77,10 @@ static void power_sleep(const char *why) {
 	if (power_player_wants()) { logm("power: %s: the player's sleep screen", why); power_player_tap(); return; }
 	if (had) redraw_now(RD_FAST);
 	awake_sleep("power", why);
+}
+void power_sleep_now(const char *why) {
+	if (asleep) return;
+	power_sleep(why);
 }
 
 void power_tap(void) {
@@ -97,9 +115,10 @@ void power_tap(void) {
 	push(&power_menu_screen);
 }
 
-void power_sleeping(void) { asleep = 1, tap_at = -1e9; screenshot_discard(); }   /* (prog_sleeping, power 1) */
+void power_sleeping(void) { asleep = 1, tap_at = -1e9; pagebtn_reset(); screenshot_discard(); }   /* (prog_sleeping, power 1) */
 void power_woke(void) {   /* (prog_woke, power 0) */
 	asleep = 0, woke_at = now_ms();
+	pagebtn_reset();
 	powerkey_rehold();
 	power_hold_sync();
 }
@@ -149,7 +168,8 @@ static void pm_draw(void) {
 	round_rect(PM_X, y0, PM_W, h, 24, WHITE);
 	round_frame(PM_X, y0, PM_W, h, 24, 4, BLACK);
 	text_box(BOLD, 14, IN_X, title_y(), IN_W, 52, LEFT, BLACK, "Shortcuts");
-	text_box(SANS, 9, IN_X, title_y(), IN_W, 52, RIGHT, DARK, "Press again to close");
+	text_box(SANS, 9, IN_X, title_y(), IN_W, 52, RIGHT, DARK,
+		 hwkbd_has_pagekeys() && !held_mode() ? "Tap above to close" : "Press again to close");
 	if (picking) screensaver_cards_draw();
 	if (row1()) {
 		if (stack_has_secure()) {

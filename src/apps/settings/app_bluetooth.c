@@ -32,10 +32,27 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
+#include "abook.h"
+#include "cfg.h"
 #include "icons.h"
 #include "cyberslate.h"
+
+/* Boondocking: a tent, its door open (Control Center tile icon) */
+void icon_tent(double cx, double cy, double s, int g) {
+	double w = s * 0.62, h = s * 0.48, t = s * 0.07, x0 = cx - w / 2, yb = cy + h / 2, yt = cy - h / 2;
+	line(x0, yb, cx, yt, t, g), line(cx, yt, x0 + w, yb, t, g), line(x0 - t, yb, x0 + w + t, yb, t, g);
+	line(cx, yt + h * 0.35, cx - w * 0.14, yb, t * 0.8, g), line(cx, yt + h * 0.35, cx + w * 0.14, yb, t * 0.8, g);
+}
+static int bt_idle_on(void) {
+	char p[600];
+	cfg_path(p, sizeof(p), "radio.conf");
+	return cfg_int(p, "bt_idle_min", 15) > 0;
+}
+static int bt_sounding(void) { return ab_state() == 1 || reader_listen_state() == 1 || pinknoise_playing(); }
+static double ne_armed;   /* No emissions tapped once while audio plays: second tap within 4 s */
 
 /* the Bluetooth rune: a stem and two arrowheads on its right, crossing over to the left */
 void icon_bluetooth(double cx, double cy, double s, int g) {
@@ -760,6 +777,7 @@ static void bt_leave_scan(void) {
  * PAIRED header with "+ Pair" at top right, and tightened paired rows with #1/#2 slot pills, Connect/Disconnect, and ✕. */
 enum { HOT_SWITCH = 1, HOT_SCAN, HOT_PAIRDEV, HOT_PK_AUDIO, HOT_PK_KBD, HOT_PK_CANCEL, HOT_KSEARCH, HOT_KDONE,
        HOT_FORGET_YES, HOT_FORGET_NO, HOT_ROUTE_BOTH, HOT_ROUTE_1, HOT_ROUTE_2, HOT_SWAP,
+       HOT_BTIDLE, HOT_BOON, HOT_NOEMIT,
        HOT_DEV0 = 100, HOT_DISC0 = 200, HOT_KFOUND0 = 300, HOT_FORGET0 = 400, HOT_PIN0 = 500 };
 #define FORGET_W 56.0   /* a paired row's ✕, right of its Connect / Disconnect */
 #define BTN_W 184.0
@@ -777,7 +795,9 @@ static int scanning(void) { return scan_at > 0 && now_ms() - scan_at < SCAN_MS; 
 static int full_look(void) {
 	unsigned h = (unsigned)look() * 7 + (unsigned)nfound * 3 + (unsigned)scanning() + (pairing[0] ? 911u : 0u) +
 		     (unsigned)pk * 4099 + (unsigned)(forget_idx + 2) * 37 + (pk == PK_KBD ? (unsigned)kbd_look() : 0u) +
-		     (unsigned)(headset_battery() + 2) * 19 + (unsigned)headset_battery_charging() * 53;
+		     (unsigned)(headset_battery() + 2) * 19 + (unsigned)headset_battery_charging() * 53 +
+		     (unsigned)radio_mode() * 13 + (unsigned)bt_idle_on() * 29 +
+		     (unsigned)(ne_armed > 0 && now_ms() - ne_armed < 4000) * 61;
 	for (int i = 0; i < nfound; i++) {
 		for (const char *p = found[i].addr; *p; p++) h = h * 31 + (unsigned char)*p;
 		for (const char *p = found[i].name; *p; p++) h = h * 31 + (unsigned char)*p;
@@ -1016,64 +1036,98 @@ static void bt_draw_main(void) {
 	if (ndev > 0) snprintf(hdr, sizeof(hdr), "PAIRED \xc2\xb7 %d", ndev);
 	else snprintf(hdr, sizeof(hdr), "PAIRED DEVICES");
 	double y = section_bar(sec_y, hdr, HOT_PAIRDEV, (s == 1 || s == 2) ? "+ Pair" : NULL);
+	/* Reserve room at the bottom for Bluetooth power & radio switches (256 px total) while keeping ROW_H=92 for up to 5 devices. */
+	const double RADIOS_H = 256.0;
 	if (ndev <= 0) {
 		text_box(SANS, 11.5, MARGIN, y + 12, DW - 2 * MARGIN, 52, LEFT, GRAY, on ? "None paired yet" : "Turn Bluetooth on to see them");
-		return;
+		y += 80;
+	} else {
+		double list_bottom = DH - 12 - RADIOS_H, rh = ROW_H;
+		if (y + ndev * rh > list_bottom) rh = (list_bottom - y) / ndev;
+		if (rh < 64) rh = 64;
+		for (int i = 0; i < ndev && y + rh <= list_bottom + 0.5; i++, y += rh) {
+			const BtDev *d = &dev[i];
+			int mine = acting[0] && !strcmp(acting, d->addr), kbd = dev_keyboard(d), audio = !kbd && ((d->cod >> 8) & 0x1f) == 4;
+			int slot_tag = d->slot ? d->slot : d->pin_slot;
+			int batt = use_btd() ? d->batt : (d->connected && !kbd ? headset_battery() : -1);
+			int chg  = use_btd() ? d->chg  : (d->connected && !kbd ? headset_battery_charging() : 0);
+			char sub[64];
+			if (mine)
+				snprintf(sub, sizeof(sub), "%s", acting_conn ? (kbd ? "Connecting\xe2\x80\xa6 press a key" : "Connecting\xe2\x80\xa6") : "Disconnecting\xe2\x80\xa6");
+			else if (d->connected && !kbd && batt >= 0)
+				snprintf(sub, sizeof(sub), "Connected \xc2\xb7 %d%%%s", batt, chg ? " charging" : "");
+			else if (d->connected)
+				snprintf(sub, sizeof(sub), "Connected");
+			else if (d->pin_slot > 0 && !kbd)
+				snprintf(sub, sizeof(sub), "Pinned as #%d", d->pin_slot);
+			else
+				snprintf(sub, sizeof(sub), "%s", kbd ? "Keyboard" : audio ? "Headphones" : "");
+			double left_x = MARGIN;
+			if (slot_tag > 0 && !kbd) {
+				double pw = 42, ph = 32, py = y + (rh - ph) / 2;
+				if (d->slot > 0) round_rect(left_x, py, pw, ph, 9, BLACK);
+				else { round_rect(left_x, py, pw, ph, 9, WHITE); round_frame(left_x, py, pw, ph, 9, 2, BLACK); }
+				char tb[8];
+				snprintf(tb, sizeof(tb), "#%d", slot_tag);
+				text_box(BOLD, 9.5, left_x, py, pw, ph, CENTRE, d->slot > 0 ? WHITE : BLACK, tb);
+				left_x += pw + 12;
+			}
+			char nm[64];
+			double tw = DW - MARGIN - left_x - ((s == 1 || s == 2) ? ROW_BTNS : 0);
+			snprintf(nm, sizeof(nm), "%s", d->name[0] ? d->name : d->addr);
+			fit_text(nm, sizeof(nm), d->connected ? SEMI : SANS, 12.5, tw);
+			if (sub[0]) fit_text(sub, sizeof(sub), SANS, 9.5, tw);
+			if (sub[0]) {
+				double gap = rh < 80 ? 2 : rh < 86 ? 4 : 8;
+				text_box(d->connected ? SEMI : SANS, 12.5, left_x, y + gap, tw, 40, LEFT, BLACK, nm);
+				text_box(SANS, 9.5, left_x, y + gap + 34, tw, 30, LEFT, d->connected ? BLACK : DARK, sub);
+			} else {
+				text_box(SANS, 12.5, left_x, y + (rh - 42) / 2, tw, 42, LEFT, BLACK, nm);
+			}
+			if (use_btd() && !kbd && (s == 1 || s == 2))
+				hot_plain(HOT_PIN0 + i, MARGIN, y, DW - MARGIN - ROW_BTNS - MARGIN, rh);
+			if (s == 1 || s == 2) {
+				small_button(HOT_DEV0 + i, DW - MARGIN - FORGET_W - BTN_W, y + (rh - BTN_H) / 2, BTN_W, BTN_H,
+					     d->connected ? "Disconnect" : "Connect", !d->connected && !mine);
+				double cx = DW - MARGIN - FORGET_W / 2 + 4, cy = y + rh / 2, r = 10;   /* ✕: Forget this device? */
+				line(cx - r, cy - r, cx + r, cy + r, 3.2, DARK);
+				line(cx - r, cy + r, cx + r, cy - r, 3.2, DARK);
+				hot(HOT_FORGET0 + i, cx - 32, cy - 32, 64, 64, 32);
+			}
+			hline(MARGIN, DW - MARGIN, y + rh - 2, 1, LIGHT);
+		}
 	}
-	/* Compact rows: up to 8 fit cleanly with "+ Pair" already in the top header. */
-	double bottom = DH - 20, rh = ROW_H;
-	if (y + ndev * rh > bottom) rh = (bottom - y) / ndev;
-	if (rh < 74) rh = 74;
-	for (int i = 0; i < ndev && y + rh <= bottom + 0.5; i++, y += rh) {
-		const BtDev *d = &dev[i];
-		int mine = acting[0] && !strcmp(acting, d->addr), kbd = dev_keyboard(d), audio = !kbd && ((d->cod >> 8) & 0x1f) == 4;
-		int slot_tag = d->slot ? d->slot : d->pin_slot;
-		int batt = use_btd() ? d->batt : (d->connected && !kbd ? headset_battery() : -1);
-		int chg  = use_btd() ? d->chg  : (d->connected && !kbd ? headset_battery_charging() : 0);
-		char sub[64];
-		if (mine)
-			snprintf(sub, sizeof(sub), "%s", acting_conn ? (kbd ? "Connecting\xe2\x80\xa6 press a key" : "Connecting\xe2\x80\xa6") : "Disconnecting\xe2\x80\xa6");
-		else if (d->connected && !kbd && batt >= 0)
-			snprintf(sub, sizeof(sub), "Connected \xc2\xb7 %d%%%s", batt, chg ? " charging" : "");
-		else if (d->connected)
-			snprintf(sub, sizeof(sub), "Connected");
-		else if (d->pin_slot > 0 && !kbd)
-			snprintf(sub, sizeof(sub), "Pinned as #%d", d->pin_slot);
-		else
-			snprintf(sub, sizeof(sub), "%s", kbd ? "Keyboard" : audio ? "Headphones" : "");
-		double left_x = MARGIN;
-		if (slot_tag > 0 && !kbd) {
-			double pw = 42, ph = 32, py = y + (rh - ph) / 2;
-			if (d->slot > 0) round_rect(left_x, py, pw, ph, 9, BLACK);
-			else { round_rect(left_x, py, pw, ph, 9, WHITE); round_frame(left_x, py, pw, ph, 9, 2, BLACK); }
-			char tb[8];
-			snprintf(tb, sizeof(tb), "#%d", slot_tag);
-			text_box(BOLD, 9.5, left_x, py, pw, ph, CENTRE, d->slot > 0 ? WHITE : BLACK, tb);
-			left_x += pw + 12;
-		}
-		char nm[64];
-		double tw = DW - MARGIN - left_x - ((s == 1 || s == 2) ? ROW_BTNS : 0);
-		snprintf(nm, sizeof(nm), "%s", d->name[0] ? d->name : d->addr);
-		fit_text(nm, sizeof(nm), d->connected ? SEMI : SANS, 12.5, tw);
-		if (sub[0]) fit_text(sub, sizeof(sub), SANS, 9.5, tw);
-		if (sub[0]) {
-			double gap = rh < 86 ? 4 : 8;
-			text_box(d->connected ? SEMI : SANS, 12.5, left_x, y + gap, tw, 42, LEFT, BLACK, nm);
-			text_box(SANS, 9.5, left_x, y + gap + 38, tw, 32, LEFT, d->connected ? BLACK : DARK, sub);
-		} else {
-			text_box(SANS, 12.5, left_x, y + (rh - 42) / 2, tw, 42, LEFT, BLACK, nm);
-		}
-		if (use_btd() && !kbd && (s == 1 || s == 2))
-			hot_plain(HOT_PIN0 + i, MARGIN, y, DW - MARGIN - ROW_BTNS - MARGIN, rh);
-		if (s == 1 || s == 2) {
-			small_button(HOT_DEV0 + i, DW - MARGIN - FORGET_W - BTN_W, y + (rh - BTN_H) / 2, BTN_W, BTN_H,
-				     d->connected ? "Disconnect" : "Connect", !d->connected && !mine);
-			double cx = DW - MARGIN - FORGET_W / 2 + 4, cy = y + rh / 2, r = 10;   /* ✕: Forget this device? */
-			line(cx - r, cy - r, cx + r, cy + r, 3.2, DARK);
-			line(cx - r, cy + r, cx + r, cy - r, 3.2, DARK);
-			hot(HOT_FORGET0 + i, cx - 32, cy - 32, 64, 64, 32);
-		}
-		hline(MARGIN, DW - MARGIN, y + rh - 2, 1, LIGHT);
+	/* Bluetooth power & radio modes (consolidated from retired Settings › Power) */
+	double ry = y + 4;
+	text_box(SEMI, 9, MARGIN, ry + 6, DW - 2 * MARGIN, 32, LEFT, DARK, "POWER & RADIOS");
+	hline(MARGIN, DW - MARGIN, ry + 40, 1.5, LIGHT);
+	ry += 42;
+	static const double sh_row = 70.0, sw_w = 92.0, sw_h = 48.0;
+	int rm = radio_mode();
+	char boon_sub[120];
+	if (rm == RADIO_BOONDOCKING) {
+		time_t t = (time_t)radio_mode_since();
+		char d[40] = "";
+		if (t) strftime(d, sizeof(d), " \xc2\xb7 since %b %e", localtime(&t));
+		snprintf(boon_sub, sizeof(boon_sub), "Wi-Fi off, whatever asks%s", d);
+	} else snprintf(boon_sub, sizeof(boon_sub), "Wi-Fi off, whatever asks; Bluetooth works");
+	int armed = ne_armed > 0 && now_ms() - ne_armed < 4000;
+	const struct { int hot; const char *name, *sub; int on; } rows[3] = {
+		{HOT_BTIDLE, "Bluetooth off when unused", "After 15 min on with nothing connected", bt_idle_on()},
+		{HOT_BOON,   "Boondocking",               boon_sub, rm == RADIO_BOONDOCKING},
+		{HOT_NOEMIT, "No emissions",              armed ? "Tap again: the sound stops with Bluetooth"
+								: "No Wi-Fi, no Bluetooth, no sound", rm == RADIO_NO_EMISSIONS},
+	};
+	for (int k = 0; k < 3; k++) {
+		double sx = DW - MARGIN - sw_w, sy = ry + (sh_row - sw_h) / 2, r = sw_h / 2;
+		text_box(SEMI, 10.5, MARGIN, ry + 4, sx - MARGIN - 16, 36, LEFT, BLACK, rows[k].name);
+		text_box(SANS, 9, MARGIN, ry + 36, sx - MARGIN - 16, 30, LEFT, GRAY, rows[k].sub);
+		if (rows[k].on) round_rect(sx, sy, sw_w, sw_h, r, BLACK);
+		else round_frame(sx, sy, sw_w, sw_h, r, 3, BLACK);
+		disc(rows[k].on ? sx + sw_w - r : sx + r, sy + r, r - 7, rows[k].on ? WHITE : BLACK);
+		hot(rows[k].hot, MARGIN - 12, ry + 2, DW - 2 * MARGIN + 24, sh_row - 4, 14);
+		if (k < 2) hline(MARGIN, DW - MARGIN, ry + sh_row - 1, 1.5, LIGHT);
+		ry += sh_row;
 	}
 }
 static void bt_event(const Ev *e) {
@@ -1083,6 +1137,31 @@ static void bt_event(const Ev *e) {
 	if (forget_idx >= 0) {   /* the card: Forget, or anything else closes it */
 		if (e->hot == HOT_FORGET_YES && forget_idx < ndev && on) bt_forget(forget_idx);
 		forget_idx = -1;
+		redraw(RD_FAST);
+		return;
+	}
+	if (e->hot == HOT_BTIDLE) {
+		char p[600];
+		cfg_path(p, sizeof(p), "radio.conf");
+		cfg_seti(p, "bt_idle_min", bt_idle_on() ? 0 : 15);
+		logm("bluetooth: Bluetooth off when unused: %s", bt_idle_on() ? "after 15 min" : "never");
+		redraw(RD_FAST);
+		return;
+	}
+	if (e->hot == HOT_BOON) {
+		radio_mode_set(radio_mode() == RADIO_BOONDOCKING ? RADIO_NORMAL : RADIO_BOONDOCKING, "Settings \xe2\x80\xba Bluetooth");
+		redraw(RD_FAST);
+		return;
+	}
+	if (e->hot == HOT_NOEMIT) {
+		int is_on = radio_mode() == RADIO_NO_EMISSIONS;
+		if (!is_on && bt_sounding() && !(ne_armed > 0 && now_ms() - ne_armed < 4000)) {
+			ne_armed = now_ms();
+			redraw(RD_FAST);
+			return;
+		}
+		ne_armed = 0;
+		radio_mode_set(is_on ? RADIO_NORMAL : RADIO_NO_EMISSIONS, "Settings \xe2\x80\xba Bluetooth");
 		redraw(RD_FAST);
 		return;
 	}

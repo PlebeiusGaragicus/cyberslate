@@ -46,6 +46,7 @@ int watch_main(int argc, char **argv) {
 /* hwkbd.c */
 void uhid_allow(void) {}
 int hwkbd_present(void) { return 0; }
+int hwkbd_has_pagekeys(void) { const char *e = getenv("CYBERSLATE_PAGEKEYS"); return e && e[0] == '1'; }
 void hwkbd_run(int fifo_fd) { (void)fifo_fd; }
 
 /* A fixed clock (tools/shots.sh sets SHOT_NOW, an epoch): this program's own calls to time() get it, so the

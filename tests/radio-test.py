@@ -14,9 +14,9 @@ host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cybersla
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 
-# where the taps go (design units; tools/shots.sh's apps-status.png and power.png)
+# where the taps go (design units; apps-status and Settings › Bluetooth POWER & RADIOS)
 CC_BT, CC_WIFI, CC_BOON, CC_SSH = (136, 173), (377, 173), (533, 157), (533, 253)
-PW_BOON, PW_NOEMIT = (679, 472), (679, 550)
+BT_BOON, BT_NOEMIT = (679, 527), (679, 597)
 
 
 class Kindle:
@@ -74,7 +74,7 @@ k.close()
 k = Kindle("apps:status", mode="boondocking", bt=0)
 k.tap(CC_WIFI)
 check("Boondocking: the Wi-Fi tile turns nothing on …", "wirelessEnable 1" not in k.sets())
-check("… and opens Utilities › Power", k.logged("open power"))
+check("… and opens Settings › Bluetooth", k.logged("open bluetooth"))
 k.close()
 k = Kindle("apps:status", mode="boondocking", bt=0)
 k.tap(CC_BT)
@@ -82,13 +82,13 @@ check("Boondocking: Bluetooth still turns on", "BTenable 1" in k.sets())
 k.close()
 k = Kindle("apps:status", mode="boondocking")
 k.tap(CC_SSH)
-check("Boondocking: the SSH tile opens Utilities › Power (no sshd.sh)", k.logged("open power") and not k.logged("status: ssh start"))
+check("Boondocking: the SSH tile opens Settings › Bluetooth (no sshd.sh)", k.logged("open bluetooth") and not k.logged("status: ssh start"))
 k.close()
 
 # No emissions: Bluetooth held off too
 k = Kindle("apps:status", mode="no-emissions", bt=0)
 k.tap(CC_BT)
-check("No emissions: the Bluetooth tile turns nothing on", "BTenable 1" not in k.sets() and k.logged("open power"))
+check("No emissions: the Bluetooth tile turns nothing on", "BTenable 1" not in k.sets() and k.logged("open bluetooth"))
 k.close()
 
 # the control center's Boondocking switch, and Utilities › Power's
@@ -98,11 +98,11 @@ check("the control center's Boondocking: on, written, Wi-Fi off", "mode=boondock
       and k.logged("radio: Boondocking on (the control center)"))
 check("… Bluetooth not cut for it (on again after the off: wifi_off's keep)", "BTenable 0" not in k.sets())
 k.close()
-k = Kindle("power", wifi=1, bt=2)
-k.tap(PW_NOEMIT, 2.5)
-check("Power › No emissions: on, written, Wi-Fi and Bluetooth off", "mode=no-emissions" in k.conf() and "wirelessEnable 0" in k.sets()
+k = Kindle("bluetooth", wifi=1, bt=2)
+k.tap(BT_NOEMIT, 2.5)
+check("Bluetooth › No emissions: on, written, Wi-Fi and Bluetooth off", "mode=no-emissions" in k.conf() and "wirelessEnable 0" in k.sets()
       and "BTenable 0" in k.sets())
-k.tap(PW_NOEMIT)
+k.tap(BT_NOEMIT)
 check("… its second tap: off, nothing turned on", "mode=\n" in k.conf() and "wirelessEnable 1" not in k.sets() and k.logged("No emissions off"))
 k.close()
 

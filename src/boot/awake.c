@@ -451,7 +451,7 @@ static void watch(int playing) {
 	else logm("awake: %ld min untouched, nothing playing: held by nothing known (%ld min past the limit)", min, (long)(-left / 60));
 }
 
-/* ---- the live holds, in words (cyberslate.h: Settings › Power's "Keeping it awake now") -------------------------------- */
+/* ---- the live holds, in words (cyberslate.h: Settings › Display's "Keeping it awake now") ------------------------------ */
 int awake_holds_text(char (*o)[120], int max) {
 	int n = 0;
 	const char *snd = sounding();

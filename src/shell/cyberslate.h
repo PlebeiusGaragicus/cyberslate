@@ -151,9 +151,13 @@ void icon_moon(double cx, double cy, double r, int g, int bg);   /* a crescent (
 extern Screen screensaver_screen;
 /* the power button, the CyberSlate's all the time (powermenu.c) */
 extern Screen power_menu_screen, power_opts_screen;
-/* Apps › Settings › Button (app_button.c): what a press of the power button does */
+/* Apps › Settings › Button (app_button.c): power button & hardware page-turn button gestures */
 enum { BUTTON_KINDLE, BUTTON_MENU };
 int button_mode(void);
+void pagebtn_event(int btn, int down);   /* btn: 0=top, 1=lower; down: 1=press, 0=release */
+int pagebtn_timeout(void);
+void pagebtn_tick(void);
+void pagebtn_reset(void);
 extern Screen button_screen;
 void icon_button(double cx, double cy, double s, int g);
 /* the power button's screenshot (screenshot.c): the screen copied, then what to do with it; Markup draws on it */
@@ -162,6 +166,8 @@ void screenshot_discard(void);
 int screenshot_take(void);
 extern Screen screenshot_screen, markup_screen;
 void power_tap(void);            /* a tap (prog_powerkey): the menu; two: sleep */
+void power_menu_toggle(void);    /* open or close Shortcuts overlay directly (page-turn gesture) */
+void power_sleep_now(const char *why);   /* sleep directly (page-turn gesture) */
 void power_sleeping(void);       /* (prog_sleeping) */
 void power_woke(void);           /* (prog_woke) */
 void power_tick(void);           /* (prog_tick) the hold kept, the idle sleep */
@@ -175,7 +181,7 @@ void power_menu_close(void);     /* (powermenu.c) the shortcuts and the screensh
 int awake_sleep_min(void);         /* the one setting: minutes untouched before it sleeps (2, 5, 10, 30) */
 void awake_set_sleep_min(int m);
 int awake_limit_s(void);           /* … in seconds (CYBERSLATE_IDLE_SLEEP_S in tests) */
-int awake_holds_text(char (*o)[120], int max);   /* what keeps it awake now, a line each (Settings › Power) */
+int awake_holds_text(char (*o)[120], int max);   /* what keeps it awake now, a line each (Settings › Display) */
 double awake_idle_left(void);      /* seconds until it sleeps by the setting alone, whatever holds it; ≤ 0: due */
 void awake_init(void);       /* (prog_init, every process: battlog's columns, the wake's hooks) */
 extern void (*awake_charger_hook)(int plugged);   /* the charger came (1) or went (0), seen awake (awake.c) */
@@ -201,9 +207,9 @@ double screensaver_updates_draw(double y);   /* Updates while asleep from Y (des
 int screensaver_updates_event(const Ev *e);  /* a tap on it: 1 (handled, redrawn) */
 /* app_sync.c: Sync (Apps › Settings): Updates while asleep */
 extern Screen sync_screen;
-extern Screen power_screen;   /* (app_power.c) Settings › Power */
-void icon_power(double cx, double cy, double s, int g);
-void icon_tent(double cx, double cy, double s, int g);   /* Boondocking's */
+extern Screen display_screen;   /* (app_display.c) Settings › Display */
+void icon_display(double cx, double cy, double s, int g);
+void icon_tent(double cx, double cy, double s, int g);   /* Boondocking's (app_bluetooth.c) */
 void icon_sync(double cx, double cy, double s, int g);
 void icon_screensaver(double cx, double cy, double s, int g);
 /* startup.c: Start up (Apps › Settings): Kindle, Apps (over Amazon's UI), or CyberSlate only (boot straight into
@@ -428,13 +434,12 @@ void tickets_json(char **o, size_t *ol, size_t *oc, const char *status_filter, i
 void apps_field(const char *title, const char *hint, const char *text, void (*done)(const char *));
 void apps_note_field(const char *title, const char *hint, const char *text, void (*done)(const char *));   /* (the same, for words: suggestions) */
 void icon_startup(double cx, double cy, double s, int g);
-/* cover.c: Settings › Cover, a sleep cover or none (config/startup.conf cover=on|off; off: the magnet
- * sensor off, so a pocket can't wake the Kindle) */
-extern Screen cover_screen;
+/* cover.c: magnetic sleep cover runtime (Settings › Display, config/startup.conf cover=on|off; off: the magnet
+ * sensor off, so a pocket can't wake the slate) */
 int cover_on(void);
+void cover_set(int on);
 void cover_apply(const char *why);   /* the sensor as the choice says (the watcher's start, the choice) */
 void cover_woke(int src);            /* power 0: SRC, powerd's outOfScreenSaver number (6: the cover) */
-void icon_cover(double cx, double cy, double s, int g);
 /* sleepscreen.c: the sleep screen's daemon, a child of the gesture watcher */
 void sleepd_start(const char *self);
 extern const char *sleep_wake_modes;   /* the sleep screens a wake updates, by id ("today"; Bitchit: "blockclock mempool") */
@@ -483,6 +488,7 @@ void bt_set(int on);          /* Bluetooth on or off (BTenable; the panel's tile
 /* hwkbd.c: a Bluetooth keyboard: its keys as the toolkit's lines, from a child of shell.c */
 void uhid_allow(void);        /* /dev/uhid root:bluetooth 0660, so btmanagerd can make the keyboard an input device */
 int hwkbd_present(void);      /* one is connected now */
+int hwkbd_has_pagekeys(void); /* hardware page-turn buttons present (Kobo F23/F24, Oasis PAGEUP/PAGEDOWN) */
 void hwkbd_run(int fifo_fd);  /* the child's loop: `kbd 1|0`, `type KEY`, `key pageup|pagedown` lines; never returns */
 
 /* cyberslate.c / shell.c: opening and closing apps (Apps opens what's tapped); watch.c: the gesture that opens Apps */

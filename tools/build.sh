@@ -148,7 +148,7 @@ CYBERSLATE_FILES="
 	calsync.c ical.c
 	app_messages.c app_whitenoise.c app_bitchat.c
 	app_papers.c papers_topics.c app_storytime.c app_tickets.c app_example.c
-	app_wifi.c app_wifinets.c app_ssh.c sshshare.c app_bluetooth.c app_screensaver.c app_sync.c app_button.c app_power.c
+	app_wifi.c app_wifinets.c app_ssh.c sshshare.c app_bluetooth.c app_display.c app_screensaver.c app_sync.c app_button.c
 	app_battery.c app_keyboard.c app_hotspot.c app_webconfig.c webconfig.c app_providers.c app_nightshift.c app_hidden.c app_about.c"
 LINUX_ONLY="xfbink.c watch.c hwkbd.c"
 SRCS=

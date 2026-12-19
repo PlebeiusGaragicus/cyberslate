@@ -241,6 +241,10 @@ int redraw_pending(void);       /* a full redraw is coming (skip partial ones) *
 extern void (*ui_after_draw)(void);   /* drawn over every full redraw, after the screens (NULL: nothing) */
 extern void (*ui_on_frame)(void);     /* called after a frame is refreshed to the panel (NULL: nothing) */
 extern void (*ui_on_input)(void);     /* called when a real user touch, key, or button press is handled (NULL: nothing) */
+extern void (*ui_on_pagebtn)(int btn, int down);   /* hardware page-turn button: btn 0=top, 1=lower; down 1=press, 0=release */
+extern int (*ui_pagebtn_timeout)(void);            /* ms until next page-button gesture deadline, or -1 if idle */
+extern void (*ui_pagebtn_tick)(void);              /* fire any expired page-button hold / single-press deadline */
+void ui_send_key(const char *k);                   /* deliver an EV_KEY ("pageup" / "pagedown") to the top screen */
 extern int ui_hold_draw;              /* 1 while our window is covered by another X window: don't touch /dev/fb0 */
 void redraw_area(Rect r);             /* everything drawn again, only R refreshed (GL16); not while a redraw is due */
 void ui_after(double ms, void (*fn)(void));   /* one timer: FN once, MS from now (a new call replaces it) */

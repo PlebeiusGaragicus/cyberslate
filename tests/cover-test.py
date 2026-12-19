@@ -38,13 +38,12 @@ def tap(out, x, y, wait=0.6):   # design units (758 wide), sent as the panel's p
     for what in ("down", "up"): line(out, f"{what} {round(x*1072/758)} {round(y*1072/758)} 0 0", 0.08)
     time.sleep(wait)
 
-# the screen: cards from HEADER_H + 96, 190 high, 20 apart
-CARD = lambda i: 88 + 96 + i * 210 + 95
-p, out = run("cover")
+# Settings › Display: Magnetic sleep cover switch at y = 434..512 (center 473)
+p, out = run("display")
 time.sleep(2)
-tap(out, 379, CARD(1))
+tap(out, 379, 473)
 check("Cover: saved, the sensor on", "cover=on" in conf() and open(hall).read().strip() == "1" and logged("cover: Cover"))
-tap(out, 379, CARD(0))
+tap(out, 379, 473)
 check("No cover: saved, the sensor off", "cover=off" in conf() and open(hall).read().strip() == "0"
       and logged("the magnet sensor off (No cover)"))
 p.terminate(); p.wait()
@@ -73,7 +72,7 @@ time.sleep(2)
 line(out, "power 1 0 0 0", 0.6)
 line(out, "wakesrc 6 0 0 0", 0.1)
 line(out, "power 0 0 0 0", 1.0)
-check("No cover, a wake by the cover: back to sleep at once", logged("Settings › Cover says No cover: back to sleep")
+check("No cover, a wake by the cover: back to sleep at once", logged("Settings › Display says No cover: back to sleep")
       and nslept() == n0 + 1)
 line(out, "power 1 0 0 0", 0.6)
 line(out, "wakesrc 1 0 0 0", 0.1)

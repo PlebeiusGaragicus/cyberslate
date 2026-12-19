@@ -73,7 +73,7 @@ static void voice_press(void) {
 	else journal_voice_press();
 }
 static void headphones_watch(const char *launch) {
-	cover_apply("the watcher's start");   /* (cover.c: the magnet sensor as Settings › Cover says; the kernel's 1 at power-on) */
+	cover_apply("the watcher's start");   /* (cover.c: the magnet sensor as Settings › Display says; the kernel's 1 at power-on) */
 	radio_guard_start();   /* (radio.c: the modes' guard and Bluetooth's idle off, a child of the watcher too) */
 	/* start the legacy Bluetooth stack (btstack.sh) unless cyberslate-btd is running, CyberSlate-only owns BT via
 	 * cyberslate-btd (e.g. a temporary Settings › Kindle visit), or disabled in Settings */
@@ -188,10 +188,10 @@ static void icon_today(double cx, double cy, double s, int g) {   /* the Today p
 }
 static void woke(void) { cover_woke(shell_wake_src), power_woke(), awake_woke(); }   /* (prog_woke, `power 0`; what woke it:
 	cover.c first, awake.c takes it) */
-/* the control center's Boondocking (status_mode): its switch, its page */
+/* the control center's Boondocking (status_mode): its switch, its page (Settings › Bluetooth) */
 static int boon_on(void) { return radio_mode() == RADIO_BOONDOCKING; }
 static void boon_tap(void) { radio_mode_set(boon_on() ? RADIO_NORMAL : RADIO_BOONDOCKING, "the control center"); }
-static void power_open(void) { push(&power_screen); }
+static void bt_radio_open(void) { push(&bluetooth_screen); }
 static int face_syncs(const char *mode) { return (pyapp_sleep_caps(mode) & 2) != 0; }   /* (sleepscreen.c: it wakes for it) */
 static char face_boot_id[32];
 static double face_boot_at;
@@ -246,7 +246,7 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	 * (status.c's top) */
 	status_batt_first = 1, status_bt_first = 1;
 	status_wifi_own = piggyback_status, wifi_own_net = piggyback_up;   /* (the Wi-Fi tile and the header's arcs while Piggyback's network is up) */
-	status_mode = (StatusMode){"Boondocking", boon_on, boon_tap, power_open, icon_tent};   /* (radio.c: over a half-height SSH) */
+	status_mode = (StatusMode){"Boondocking", boon_on, boon_tap, bt_radio_open, icon_tent};   /* (radio.c: over a half-height SSH) */
 	status_beside_batt = (StatusBtn){"Tickets", NULL, tickets_from_panel, icon_tickets};
 	status_row2[0] = (StatusBtn){"Today", NULL, cc_today, icon_today};
 	status_row2[1] = (StatusBtn){"To-do", NULL, cc_todo, icon_todo};
@@ -780,6 +780,9 @@ void prog_setup_late(void) {
 	header_is_close = closes_app;   /* (wifi_icon_visible stays NULL so the Wi-Fi arcs appear on every screen) */
 	pop_root = root_to_apps;
 	ui_home = home_swipe;
+	ui_on_pagebtn = pagebtn_event;
+	ui_pagebtn_timeout = pagebtn_timeout;
+	ui_pagebtn_tick = pagebtn_tick;
 	awake_charger_hook = on_charger;
 	ssh_wake_file = NULL;   /* (unused on CyberSlate; shell.c sets it for Bitchit) */
 }

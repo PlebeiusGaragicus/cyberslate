@@ -443,6 +443,9 @@ static void draw_stack(void) {
 void (*ui_after_draw)(void);   /* (app) drawn over every full redraw, after the screens: rossini's "Waking…" pill */
 void (*ui_on_frame)(void);     /* (app) called after a frame is refreshed to the panel (boot-once failsafe) */
 void (*ui_on_input)(void);     /* (app) called when a real user touch/key/button is handled (boot-once failsafe) */
+void (*ui_on_pagebtn)(int btn, int down);
+int (*ui_pagebtn_timeout)(void);
+void (*ui_pagebtn_tick)(void);
 static void do_redraw(void) {
 	if (ui_hold_draw) return;
 	int how = pending;
@@ -1171,6 +1174,12 @@ static void handle_line(char *line) {
 		deliver(&e);
 		return;
 	}
+	if (!strcmp(what, "pagebtn")) {
+		keep_awake();
+		if (ui_on_input) ui_on_input();
+		if (ui_on_pagebtn) ui_on_pagebtn(!strcmp(a, "top") ? 0 : 1, b);
+		return;
+	}
 	if (!strcmp(what, "finger") && k == 6) {   /* (the Mac's: "finger down|move|up N X Y") */
 		int ty = !strcmp(a, "down") ? EV_FDOWN : !strcmp(a, "move") ? EV_FMOVE : !strcmp(a, "up") ? EV_FUP : 0;
 		if (ty == EV_FUP && ui_on_input) ui_on_input();
@@ -1261,6 +1270,13 @@ static void read_input(void) {
 		memmove(inbuf, line, inlen + 1);
 		if (inlen >= (int)sizeof(inbuf) - 1) inlen = 0;   /* garbage: drop */
 	}
+}
+
+void ui_send_key(const char *k) {
+	Ev e = {.type = EV_KEY, .cs = boot_cs(), .hot = -1};
+	snprintf(e.key, sizeof(e.key), "%s", k);
+	keep_awake();
+	deliver(&e);
 }
 
 static void check_hold(void) {
@@ -1387,6 +1403,10 @@ void ui_loop(void) {
 		double due = ts && ts->tick_ms > 0 && next_fast < next_tick ? next_fast : next_tick;
 		int timeout = (int)(due - now_ms());
 		if (hold_armed && hold_at - now_ms() < timeout) timeout = (int)(hold_at - now_ms()) + 1;
+		if (ui_pagebtn_timeout) {
+			int pt = ui_pagebtn_timeout();
+			if (pt >= 0 && pt < timeout) timeout = pt;
+		}
 		if (want_at > 0 && want_at - now_ms() < timeout) timeout = (int)(want_at - now_ms()) + 1;   /* (update_free's rest) */
 		if (after_fn && after_at - now_ms() < timeout) timeout = (int)(after_at - now_ms()) + 1;   /* (ui_after) */
 		if (timeout < 0) timeout = 0;
@@ -1395,6 +1415,7 @@ void ui_loop(void) {
 		if (r < 0 && errno != EINTR) break;
 		jobs_reap();
 		check_hold();
+		if (ui_pagebtn_tick) ui_pagebtn_tick();
 		if (want_at > 0 && now_ms() >= want_at) send_wanted();
 		if (after_fn && now_ms() >= after_at) {
 			void (*f)(void) = after_fn;

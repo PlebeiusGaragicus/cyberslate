@@ -85,6 +85,16 @@ int hwkbd_present(void) {
 	close(fd);
 	return 1;
 }
+int hwkbd_has_pagekeys(void) {
+	static int cached = -1;
+	const char *e = getenv("CYBERSLATE_PAGEKEYS");
+	if (e && *e) return e[0] == '1';
+	if (cached >= 0) return cached;
+	int fd = open_pagekeys();
+	if (fd >= 0) { close(fd); cached = 1; }
+	else cached = 0;
+	return cached;
+}
 
 static char ch(int code, int shift, int caps) {
 	static const struct { int from; const char *lo, *hi; } R[] = {
@@ -136,11 +146,17 @@ static void emit(const char *what, const char *arg) {
 	int n = snprintf(s, sizeof(s), "%ld %s %s 0 0 0\n", boot_cs(), what, arg);
 	if (write(out_fd, s, (size_t)n) < 0) _exit(1);
 }
+static void emit_btn(const char *which, int down) {
+	char s[64];
+	int n = snprintf(s, sizeof(s), "%ld pagebtn %s %d 0 0\n", boot_cs(), which, down ? 1 : 0);
+	if (write(out_fd, s, (size_t)n) < 0) _exit(1);
+}
 
 /* the child's loop (main.c): never returns */
 void hwkbd_run(int out) {
 	out_fd = out;
 	int fd = -1, shift = 0, ctrl = 0, alt = 0, caps = 0, pk = open_pagekeys();
+	int f23_top = 1, f24_top = 0;   /* latch rotation-resolved slot on press so release matches even if tilted mid-hold */
 	char name[128];
 	for (;;) {
 		if (fd < 0 && (fd = open_keyboard(name, sizeof(name))) >= 0) {
@@ -160,13 +176,14 @@ void hwkbd_run(int out) {
 					else if (ev[i].value == 0x17) emit("rot", "3");
 					continue;
 				}
-				if (ev[i].type != EV_KEY || ev[i].value != 1) continue;
-				if (ev[i].code == KEY_PAGEUP) emit("key", "pageup");
-				else if (ev[i].code == KEY_PAGEDOWN) emit("key", "pagedown");
+				if (ev[i].type != EV_KEY || (ev[i].value != 0 && ev[i].value != 1)) continue;
+				int down = ev[i].value == 1;
+				if (ev[i].code == KEY_PAGEUP) emit_btn("top", down);
+				else if (ev[i].code == KEY_PAGEDOWN) emit_btn("bot", down);
 				else if (ev[i].code == KEY_F23 || ev[i].code == KEY_F24) {
-					int flip = fb0_rotate() == 3;
-					int up = (ev[i].code == KEY_F23) ^ flip;
-					emit("key", up ? "pageup" : "pagedown");
+					int *slot = ev[i].code == KEY_F23 ? &f23_top : &f24_top;
+					if (down) *slot = (ev[i].code == KEY_F23) ^ (fb0_rotate() == 3);
+					emit_btn(*slot ? "top" : "bot", down);
 				}
 			}
 		}

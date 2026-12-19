@@ -864,17 +864,17 @@ static const RApp C_APPS[] = {
 	/* C apps treated as vibe-coded tiles (placed after Settings on page 2) */
 	{"pinknoise", "Pink Noise", "Rain, fire, waves… mixed", icon_pinknoise, 0, &pinknoise_screen, 0, pinknoise_tick, .vibe = 1},
 	{"hotspot", "Hotspot Hunt", "Which way is the router?", icon_hotspot, 0, &hotspot_screen, 0, .vibe = 1},
-	/* Settings folder (util = 1): page 1 starts with About | Demo | Start up | Kindle and ends with Tickets; page 2 holds Piggyback | Wordmark | Cover | Hidden apps */
+	/* Settings folder (util = 1): page 1 starts with About | Start up | Kindle/Kobo | Wi-Fi; Power and Cover are consolidated into Bluetooth and Display */
 	{"about", "About", "This build and this Kindle", icon_about, 1, &about_screen, 0},
 	{"startup", "Start up", "Kindle, Apps or CyberSlate only", icon_startup, 1, &startup_screen, 0},
 	{"kindle", "Kindle", "Open Amazon's Kindle UI", icon_kindle_kid, 1, NULL, 0},
 	{"wifi", "Wi-Fi", "Networks, on and off", icon_wifi_tile, 1, &wifinets_screen, 0},
 	{"ssh", "SSH", "Log in remotely", icon_ssh, 1, &ssh_screen, 0},
-	{"bluetooth", "Bluetooth", "Headphones or keyboards", icon_bluetooth, 1, &bluetooth_screen, 0, .settings = voice_settings, .settings_tap = voice_settings_tap},
+	{"bluetooth", "Bluetooth", "Headphones, keyboards, radios", icon_bluetooth, 1, &bluetooth_screen, 0, .settings = voice_settings, .settings_tap = voice_settings_tap},
+	{"display", "Display", "Sleep timeout and cover", icon_display, 1, &display_screen, 0},
 	{"screensaver", "Screensaver", "Kindle's sleep mode", icon_screensaver, 1, &screensaver_screen, 0},
 	{"sync", "Sync", "Updates while asleep", icon_sync, 1, &sync_screen, 0},
-	{"button", "Button", "What the power button does", icon_button, 1, &button_screen, 0},
-	{"power", "Power", "Sleep, Boondocking, radios", icon_power, 1, &power_screen, 0},
+	{"button", "Button", "Power and page buttons", icon_button, 1, &button_screen, 0},
 	{"battery", "Battery", "Track use over time", icon_battery_tile, 1, &battery_screen, 0},
 	{"keyboard", "Keyboard", "Key style, swipe typing", icon_keyboard_tile, 1, &keyboard_screen, 0},
 	{"unlock", "Unlock", "Slide, pattern, PIN or none", icon_unlock, 1, &unlock_screen, 0},
@@ -885,7 +885,6 @@ static const RApp C_APPS[] = {
 	{"vibecode", "Tickets", "Tell the agent what to change", icon_tickets, 1, &tickets_screen, 0},
 	{"piggyback", "Piggyback", "Your phone's internet, no hotspot", icon_piggyback, 1, &piggyback_screen, 0},
 	{"wordmark", "Wordmark", "CYBERSLATE's lettering", icon_wordmark, 1, &wordmark_screen, 0},
-	{"cover", "Cover", "A sleep cover, or none", icon_cover, 1, &cover_screen, 0},
 	{"hidden", "Hidden apps", "Apps you don't use, off", icon_hidden, 1, &hidden_screen, 0},
 	/* Tileless routes (opened by CLI, deep link, or another app) */
 	{"apps", "Apps", "", NULL, -1, &apps_screen, 0},
