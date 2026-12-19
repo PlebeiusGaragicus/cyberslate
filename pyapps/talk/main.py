@@ -41,6 +41,8 @@ FOOT_H: float = 92.0
 HOT_MUTE: int = 20        # the call screen's Mute
 HOT_NEW: int = 30         # Home's +
 HOT_AGAIN: int = 31       # Home's "Ask again" (a header button)
+HOT_VOICES: int = 32      # Home's "Voices" (cloned voices)
+HOT_CLONE_PICK: int = 33  # Voice picker's "+ Clone" button
 HOT_CALL: int = 40        # a contact's page: Call, Edit / Make my own, Delete, who answers (a pill: + its segment)
 HOT_EDIT: int = 41
 HOT_DELETE: int = 42
@@ -154,7 +156,7 @@ class Home(kit.ListScreen):
 
     def buttons(self) -> "list[tuple[str, int]]":
         a = self.app
-        return [("+", HOT_NEW)] + ([("Ask again", HOT_AGAIN)] if a.said and not a.asking else [])
+        return [("+", HOT_NEW), ("Voices", HOT_VOICES)] + ([("Ask again", HOT_AGAIN)] if a.said and not a.asking else [])
 
     def items(self) -> "list[Contact]":
         a = self.app
@@ -206,6 +208,9 @@ class Home(kit.ListScreen):
                 return
         if hot == HOT_AGAIN: a.ask(); a.redraw(RD_FAST)
         elif hot == HOT_NEW: a.push(Describe)
+        elif hot == HOT_VOICES:
+            import voices_ui
+            a.push(voices_ui.VoicesScreen)
 
     def call(self, item: Contact) -> None:
         a = self.app
@@ -531,7 +536,7 @@ class Editor(kit.ListScreen):
             key, label, what, words = ents[hot - HOT_ROW0][1]
             if what == "switch": put(c, key, not field(c, key))
             elif what == "language": a.push(Pick, "Language", a.languages(), c["language"], self.set_language)
-            elif what == "voice": a.push(Pick, "Voice", a.voices_for(c), a.voice_of(c), self.set_voice)
+            elif what == "voice": a.push(Pick, "Voice", a.voices_for(c), a.voice_of(c), self.set_voice, c.get("engine") != "personaplex")
             else: a.push(Field, label, words, str(field(c, key) or ""), what == "line", lambda text, key=key: self.typed(key, text))
             return
         elif hot == HOT_FILL:
@@ -653,9 +658,12 @@ class Pick(kit.ListScreen):
     name = "talk_pick"
     app: "Talk"
 
-    def __init__(self, app: "Talk", title: str, choices: "list[tuple[str, str, str]]", chosen: str, done: "Callable[[str], None]") -> None:
+    def __init__(self, app: "Talk", title: str, choices: "list[tuple[str, str, str]]", chosen: str, done: "Callable[[str], None]", allow_clone: bool = False) -> None:
         kit.ListScreen.__init__(self, app)
-        self.title, self.choices, self.chosen, self.done = title, choices, chosen, done
+        self.title, self.choices, self.chosen, self.done, self.allow_clone = title, choices, chosen, done, allow_clone
+
+    def buttons(self) -> "list[tuple[str, int]]":
+        return [("+ Clone", HOT_CLONE_PICK)] if self.allow_clone else []
 
     def items(self) -> "list[tuple[str, str, str]]": return self.choices
     def row_h(self, item: tuple) -> float: return 84.0
@@ -671,6 +679,19 @@ class Pick(kit.ListScreen):
     def on_row(self, item: tuple) -> None:
         self.done(item[0])
         self.app.pop()
+
+    def tap(self, hot: int, e: Ev) -> None:
+        if hot == HOT_CLONE_PICK and self.allow_clone:
+            import voices_ui
+
+            def created(v: dict) -> None:
+                self.done("mine:%s" % v["id"])
+                if self.app.top() is self:
+                    self.app.pop()
+
+            self.app.push(voices_ui.CloneVoiceScreen, created)
+            return
+        kit.ListScreen.tap(self, hot, e)
 
 
 # ---- the call ---------------------------------------------------------------------------------------------------------------
@@ -740,11 +761,15 @@ class Talk(kit.App):
     line: str                   # who is on the Studio's one line ("" nobody)
 
     def setup(self) -> None:
+        import voices_ui
         self.contacts, self.asking, self.said, self.gpu, self.line, self.chosen = [], False, "", "", "", {}
         self.studio = {"engines": [], "groups": [], "own_voices": [], "languages": [], "voices": []}
+        self.voice_client = voices_ui.VoiceClient(self)
         if self.preview:
             import copy
-            self.contacts, self.studio = copy.deepcopy(PREVIEW), copy.deepcopy(PREVIEW_STUDIO); return
+            self.contacts, self.studio = copy.deepcopy(PREVIEW), copy.deepcopy(PREVIEW_STUDIO)
+            self.studio["voices"] = [{"id": v["id"], "name": v["name"]} for v in self.voice_client.mine]
+            return
         try:
             with open(os.path.join(self.data, "contacts.json"), encoding="utf-8") as f: kept = json.load(f)
             self.contacts = [contact_of({**(c.get("raw") or {}), "id": c["id"], "label": c.get("name"), "hint": c.get("hint"), "group": c.get("group"),
@@ -921,3 +946,26 @@ def goto_edit(a: Talk, n: str = "0") -> None:   # (`shot talk+edit`: the editor 
 
 
 def goto_new(a: Talk) -> None: a.push(Describe)   # (`shot talk+new`)
+
+
+def goto_voices(a: Talk) -> None:   # (`shot talk+voices`: cloned voices list)
+    import voices_ui
+    a.push(voices_ui.VoicesScreen)
+
+
+def goto_voice(a: Talk, n: str = "0") -> None:   # (`shot talk+voice`: one cloned voice's detail)
+    import voices_ui
+    vs = a.voice_client.mine or voices_ui.PREVIEW_VOICES
+    v = vs[min(int(n) if n.isdigit() else 0, len(vs) - 1)]
+    a.push(voices_ui.VoiceDetailScreen, str(v["id"]))
+
+
+def goto_clone(a: Talk, mode: str = "rec") -> None:   # (`shot talk+clone`: clone a new voice)
+    import voices_ui
+    s = a.push(voices_ui.CloneVoiceScreen)
+    if mode == "phone":
+        s.mode = 1
+    elif mode == "live":
+        s.recording = True
+        s.rec_live = True
+        s.rec_mark = 2
