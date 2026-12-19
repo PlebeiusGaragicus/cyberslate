@@ -1,21 +1,22 @@
 /*
- * Turn-based LLM voice call helper (driven by system/call.c over stdin/stdout lines).
+ * Turn-based LLM voice call helper (driven by runtime/call.c over stdin/stdout lines).
  *
  * Pipeline: headset SCO mic (mSBC 16 kHz or CVSD 8 kHz via sco_session.c) -> RNNoise VAD
- * -> ABVStudio STT (/v1/audio/transcriptions) -> Claude (/v1/messages) or OpenAI-compatible
- * Studio model (llm.env) streamed -> ABVStudio TTS (/v1/audio/speech) -> headset SCO speaker.
+ * -> ABVStudio STT (/v1/audio/transcriptions) -> `cyberslate llm-stream` (Claude or Studio model)
+ * -> ABVStudio TTS (/v1/audio/speech) -> headset SCO speaker.
  * Supports barge-in, push-to-talk (ptt/talk/pause/send), tool call round-trips, and --wave output.
  *
  * Usage:
- *   <helper> [MODEL [VOICE [SPEED]]] [--prompt FILE] [--tools FILE] [--end-tool] [--effort E]
- *            [--wave] [--ptt] [--long] [--body]
+ *   <helper> [MODEL [VOICE [SPEED]]] [--cyberslate PATH] [--prompt FILE] [--history FILE] [--tools FILE]
+ *            [--end-tool] [--effort E] [--wave] [--ptt] [--long] [--save-dir DIR] [--body]
  * Stdin:  ptt 1|0 | talk | pause | send | retry | context TEXT | speed F | first/open/say TEXT |
- *         result ID TEXT | dictate PATH [MAX_S] | dictate_stop | dictate_cancel | end
+ *         first_file/open_file/say_file PATH | result ID TEXT | result_file ID PATH |
+ *         dictate PATH [MAX_S] | dictate_stop | dictate_cancel | end
  * Stdout: state listening|hearing|thinking|speaking | you/typed/heard/heard+/partial/agent TEXT |
  *         holding N | saved N SECS | saved_wav FILE SECS | saved_ok FILE TEXT | saved_giveup FILE | cut | tool ID NAME JSON | hangup |
  *         err TEXT | ended |
  *         wave L B0..B19 | unheard | dict rec|wave …|done S|err TEXT
- * Secrets: CYBERSLATE_SECRETS (claude.env, llm.env, voice.env); passed to curl via 0600 /var/tmp headers.
+ * Secrets: CYBERSLATE_SECRETS (voice.env, llm.env for ABVStudio STT/TTS key); LLM keys live in `cyberslate llm-stream`.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -48,16 +49,33 @@
 #define CYBERSLATE_HELPER_ONLY
 #include "runtime/llm_core.h"
 
-#define CLAUDE_URL LLM_CLAUDE_URL
-#define HDR_CLAUDE "/var/tmp/butler-claude.hdr"
-#define HDR_ABV "/var/tmp/butler-abv.hdr"
-#define HDR_LLM "/var/tmp/butler-llm.hdr"
-#define UTT_WAV "/var/tmp/butler-utt.wav"
-#define REQ_JSON "/var/tmp/butler-req.json"
-#define TTS_JSON "/var/tmp/butler-tts.json"
+static char hdr_abv[256] = "/var/tmp/butler-abv.hdr";
+static char utt_wav[256] = "/var/tmp/butler-utt.wav";
+static char req_json[256] = "/var/tmp/butler-req.json";
+static char tts_json[256] = "/var/tmp/butler-tts.json";
+#define HDR_ABV hdr_abv
+#define UTT_WAV utt_wav
+#define REQ_JSON req_json
+#define TTS_JSON tts_json
 
-static char model[64] = "default", stt_url[300], stt_ws_url[320], tts_url[300], voice[64] = "bm_george", llm_url[600], abv_key[300];
-static int oai;   /* MODEL is the endpoint's (llm.env), not Claude: chat completions */
+static void init_tmp_paths(void)
+{
+	const char *dir = getenv("CYBERSLATE_RUN_DIR");
+	if (!dir || !dir[0]) {
+#ifdef __linux__
+		dir = "/var/tmp";
+#else
+		dir = "/tmp";
+#endif
+	}
+	long pid = (long)getpid();
+	snprintf(hdr_abv, sizeof hdr_abv, "%s/butler-%ld-abv.hdr", dir, pid);
+	snprintf(utt_wav, sizeof utt_wav, "%s/butler-%ld-utt.wav", dir, pid);
+	snprintf(req_json, sizeof req_json, "%s/butler-%ld-req.json", dir, pid);
+	snprintf(tts_json, sizeof tts_json, "%s/butler-%ld-tts.json", dir, pid);
+}
+
+static char model[64] = "default", stt_url[300], stt_ws_url[320], tts_url[300], voice[64] = "bm_george", abv_key[300], cyberslate_bin[512];
 static int model_ok(const char *m) { return llm_model_id_ok(m); }
 static int voice_given;      /* (VOICE on the command line: voice.env's BUTLER_VOICE not read) */
 static double speed = 1;     /* (mu) the voice's speed, Kokoro's: the request's "speed" */
@@ -141,26 +159,10 @@ static int write_hdr(const char *path, const char *text)
 }
 static int keys(void)
 {
-	char ck[300] = "", ak[300] = "", h[700];
-	if (oai) {
-		char lk[300] = "";
-		if (!secret_env_get("llm.env", "LLM_URL", llm_url, sizeof llm_url) && !secret_env_get("llm.env", "URL", llm_url, sizeof llm_url)) {
-			say("err No Studio set up: LLM_URL in llm.env");
-			return -1;
-		}
-		llm_oai_completions_url(llm_url, llm_url, sizeof llm_url);
-		if (!secret_env_get("llm.env", "API_KEY", lk, sizeof lk))
-			secret_env_get("llm.env", "KEY", lk, sizeof lk);
-		snprintf(h, sizeof h, "%s%s%scontent-type: application/json\n", lk[0] ? "Authorization: Bearer " : "", lk, lk[0] ? "\n" : "");
-		if (write_hdr(HDR_LLM, h))
-			return -1;
-	} else if (!secret_env_get("claude.env", "ANTHROPIC_API_KEY", ck, sizeof ck)) {
-		say("err No Claude key: ANTHROPIC_API_KEY in claude.env");
-		return -1;
-	}
+	char ak[300] = "", h[700];
 	secret_abv_key(ak, sizeof ak);
 	if (!ak[0]) {
-		say("err No ABVStudio key (llm.env): it hears and speaks for Claude");
+		say("err No ABVStudio key (llm.env): it hears and speaks for calls");
 		return -1;
 	}
 	if (!secret_env_get("voice.env", "TRANSCRIBE_URL", stt_url, sizeof stt_url))
@@ -178,19 +180,15 @@ static int keys(void)
 		snprintf(tts_url, sizeof tts_url, "https://api.abvstudio.net/v1/audio/speech");
 	if (!voice_given)
 		secret_env_get("voice.env", "BUTLER_VOICE", voice, sizeof voice);
-	snprintf(h, sizeof h, "x-api-key: %s\nanthropic-version: " LLM_ANTHROPIC_VERSION "\nanthropic-beta: " LLM_ANTHROPIC_BETA "\n"
-			      "content-type: application/json\n", ck);
-	if (!oai && write_hdr(HDR_CLAUDE, h))
-		return -1;
 	snprintf(h, sizeof h, "Authorization: Bearer %s\n", ak);
 	return write_hdr(HDR_ABV, h);
 }
 
-/* ---- curl children (killed at a barge-in; TTS children tracked apart so voice preview switches never cut LLM/STT) ------ */
+/* ---- child processes (killed at a barge-in; TTS children tracked apart so voice preview switches never cut LLM/STT) -- */
 static pthread_mutex_t kid_mu = PTHREAD_MUTEX_INITIALIZER;
 static pid_t kids[4];
 static int kid_tts[4];
-static pid_t curl_start_(char *const argv[], int *rfd, int is_tts)   /* its stdout on *RFD */
+static pid_t child_start_(const char *prog, char *const argv[], int *rfd, int is_tts)   /* its stdout on *RFD */
 {
 	int p[2];
 	if (pipe(p))
@@ -202,7 +200,7 @@ static pid_t curl_start_(char *const argv[], int *rfd, int is_tts)   /* its stdo
 		if (dn >= 0)
 			dup2(dn, 2);
 		close(p[0]), close(p[1]);
-		execvp("curl", argv);
+		execvp(prog, argv);
 		_exit(127);
 	}
 	close(p[1]);
@@ -221,7 +219,25 @@ static pid_t curl_start_(char *const argv[], int *rfd, int is_tts)   /* its stdo
 	pthread_mutex_unlock(&kid_mu);
 	return pid;
 }
-static pid_t curl_start(char *const argv[], int *rfd) { return curl_start_(argv, rfd, 0); }
+static pid_t curl_start_(char *const argv[], int *rfd, int is_tts) { return child_start_("curl", argv, rfd, is_tts); }
+static pid_t curl_start(char *const argv[], int *rfd) { return child_start_("curl", argv, rfd, 0); }
+static pid_t llm_stream_start(const char *path, int *rfd)
+{
+	const char *via = getuid() ? getenv("CYBERSLATE_LLM_STREAM_CMD") : NULL;
+	if (via && via[0]) {
+		char *av[] = {(char *)via, (char *)path, NULL};
+		return child_start_(via, av, rfd, 0);
+	}
+	char bin[512];
+	if (cyberslate_bin[0])
+		snprintf(bin, sizeof bin, "%s", cyberslate_bin);
+	else {
+		const char *d = getenv("CYBERSLATE_DIR");
+		snprintf(bin, sizeof bin, "%s/bin/cyberslate", d && d[0] ? d : "/mnt/us/cyberslate");
+	}
+	char *av[] = {bin, "llm-stream", (char *)path, NULL};
+	return child_start_(bin, av, rfd, 0);
+}
 static int curl_end(pid_t pid, int rfd)   /* its exit status (-1: killed) */
 {
 	int st = 0;
@@ -938,8 +954,8 @@ static void *rx_main(void *arg)
 }
 
 /* ---- the conversation (text) --------------------------------------------------------------------------------------- */
-typedef struct { char role[12]; char *text; int raw; } Msg;   /* raw: TEXT is the content's JSON (tool use, its results);
-	a Studio model's: whole messages, comma-joined (the assistant's with its tool_calls, then a "tool" one a result) */
+typedef struct { char role[12]; char *text; int raw; } Msg;   /* raw: TEXT is one neutral JSON message object
+	({"role":...,"content":[...]}), for tool_use, tool_result, or a provider message with thinking signatures */
 #define MAXMSG 200
 static Msg hist[MAXMSG];
 static int nhist;
@@ -1010,8 +1026,9 @@ static void hist_add_raw(const char *role, const char *json)   /* a message whos
 /* JSON */
 typedef struct { char *s; size_t n, cap; } Buf;
 /* the tools' calls in a turn and their results (the app's `result ID TEXT`, under mu) */
-#define NTOOL 4
-static struct { char id[64], name[32]; Buf in; char *result; } tc[NTOOL];
+#define NTOOL 16
+#define MAX_TOOL_ROUNDS 20
+static struct { char id[64], name[64]; Buf in; char *result; } tc[NTOOL];
 static int ntc;
 static void bput(Buf *b, const char *s, size_t n)
 {
@@ -1046,7 +1063,7 @@ static void bquote(Buf *b, const char *s)
 }
 static void emit_hist_plain(const char *role, const char *text)
 {
-	if (!oai || !role || !text)
+	if (!role || !text)
 		return;
 	Buf b = {0};
 	bputs(&b, "{\"role\":");
@@ -1058,49 +1075,35 @@ static void emit_hist_plain(const char *role, const char *text)
 		say_prefixed("hist ", b.s);
 	free(b.s);
 }
-static size_t json_unstr_(const char *p, char *out, size_t on, int keep_nl);
-static size_t json_unstr(const char *p, char *out, size_t on) { return json_unstr_(p, out, on, 0); }   /* (\n as a space) */
-static size_t json_unstr_(const char *p, char *out, size_t on, int keep_nl)   /* the string value starting after its opening quote */
+static int parse_json_obj(const char *s, size_t n, jtok **out)
 {
-	size_t k = 0;
-	while (*p && *p != '"' && k + 4 < on) {
-		if (*p != '\\') {
-			out[k++] = *p++;
-			continue;
-		}
-		p++;
-		char c = *p ? *p++ : 0;
-		if (c == 'n')
-			out[k++] = keep_nl ? '\n' : ' ';
-		else if (c == 't')
-			out[k++] = ' ';
-		else if (c == 'u' && strlen(p) >= 4) {
-			unsigned u = (unsigned)strtoul((char[5]){p[0], p[1], p[2], p[3], 0}, NULL, 16);
-			p += 4;
-			if (u < 0x80)
-				out[k++] = (char)u;
-			else if (u < 0x800)
-				out[k++] = (char)(0xC0 | u >> 6), out[k++] = (char)(0x80 | (u & 63));
-			else
-				out[k++] = (char)(0xE0 | u >> 12), out[k++] = (char)(0x80 | ((u >> 6) & 63)), out[k++] = (char)(0x80 | (u & 63));
-		} else if (c)
-			out[k++] = c;
+	int max = (int)(n / 4) + 64, nt;
+	jtok *t = NULL;
+	for (;;) {
+		free(t);
+		if (!(t = malloc((size_t)max * sizeof(jtok))))
+			return -1;
+		if ((nt = json_parse(s, n, t, max)) != -2 || max > (int)n + 1024)
+			break;
+		max *= 4;
 	}
-	out[k] = 0;
-	return k;
+	if (nt < 1 || t[0].type != J_OBJ) {
+		free(t);
+		return -1;
+	}
+	*out = t;
+	return nt;
 }
 
 /* Caller-supplied configuration: extra system instructions (--prompt), tool definitions (--tools, inner JSON array
  * elements), whether the model may call end_call (--end-tool), and reasoning effort (--effort). */
 static char *prompt_extra, *tools_inner;
 static int end_tool;
-static char effort[12] = "low";
+static char effort[16] = "low";
 #define END_DESC "Hang up, after the sentence you are saying in this reply. For when what the user asked for is done and nothing is left to ask them."
 static const char *END_TOOL =
 	"{\"name\":\"end_call\",\"description\":\"" END_DESC "\",\"input_schema\":{\"type\":\"object\",\"properties\":{}}}";
-static const char *END_TOOL_OAI =
-	"{\"type\":\"function\",\"function\":{\"name\":\"end_call\",\"description\":\"" END_DESC "\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}";
-static char *file_text(const char *path, size_t max)   /* a file's text, MAX bytes at most; NULL: none */
+static char *file_raw(const char *path, size_t max)   /* a file's raw text, MAX bytes at most; NULL: none */
 {
 	FILE *f = fopen(path, "r");
 	char *b = f ? malloc(max + 1) : NULL;
@@ -1111,21 +1114,35 @@ static char *file_text(const char *path, size_t max)   /* a file's text, MAX byt
 	}
 	size_t n = fread(b, 1, max, f);
 	fclose(f);
+	b[n] = 0;
+	return b;
+}
+static char *file_text(const char *path, size_t max)   /* a file's text, trailing spaces/newlines trimmed; NULL: none */
+{
+	char *b = file_raw(path, max);
+	if (!b)
+		return NULL;
+	size_t n = strlen(b);
 	while (n && (b[n - 1] == '\n' || b[n - 1] == ' '))
 		n--;
 	b[n] = 0;
 	return b;
 }
-static void hist_load(const char *path)   /* seed prior conversation (including exact tool_calls / tool messages) from JSONL */
+static void hist_flush_tr(Buf *tr)
+{
+	if (!tr->n)
+		return;
+	bputs(tr, "]}");
+	hist_add_raw("user", tr->s);
+	free(tr->s);
+	tr->s = NULL, tr->n = tr->cap = 0;
+}
+static void hist_load(const char *path)   /* seed prior conversation (OpenAI or neutral JSONL) as neutral messages */
 {
 	char *all = file_text(path, 512 << 10);
 	if (!all)
 		return;
-	jtok *t = malloc(4096 * sizeof(jtok));
-	if (!t) {
-		free(all);
-		return;
-	}
+	Buf tr = {0};
 	for (char *l = all; l && *l;) {
 		char *e = strchr(l, '\n');
 		if (e)
@@ -1139,34 +1156,95 @@ static void hist_load(const char *path)   /* seed prior conversation (including 
 			l = e ? e + 1 : NULL;
 			continue;
 		}
-		int nt = json_parse(l, ll, t, 4096);
-		int r = nt > 0 && t[0].type == J_OBJ ? json_get(l, t, 0, "role") : -1;
-		int c = nt > 0 && t[0].type == J_OBJ ? json_get(l, t, 0, "content") : -1;
-		int tcs = nt > 0 && t[0].type == J_OBJ ? json_get(l, t, 0, "tool_calls") : -1;
+		jtok *t = NULL;
+		int nt = parse_json_obj(l, ll, &t);
+		int r = nt > 0 ? json_get(l, t, 0, "role") : -1;
+		int c = nt > 0 ? json_get(l, t, 0, "content") : -1;
+		int tcs = nt > 0 ? json_get(l, t, 0, "tool_calls") : -1;
 		if (r >= 0) {
-			if (oai && json_eq(l, t, r, "tool")) {
-				hist_add_raw("user", l);
-			} else if (oai && json_eq(l, t, r, "assistant") && tcs >= 0 && t[tcs].type == J_ARR) {
-				hist_add_raw("assistant", l);
-			} else if (c >= 0 && t[c].type == J_STR) {
-				const char *role = json_eq(l, t, r, "user") ? "user" : json_eq(l, t, r, "assistant") ? "assistant" : NULL;
-				if (role) {
-					char *txt = json_strdup(l, t, c);
-					if (txt && *txt)
-						hist_add_(role, txt);
+			if (json_eq(l, t, r, "tool")) {
+				int tid = json_get(l, t, 0, "tool_call_id");
+				char id[128] = "";
+				if (tid >= 0 && t[tid].type == J_STR)
+					json_str(l, t, tid, id, sizeof id);
+				char *txt = c >= 0 && t[c].type == J_STR ? json_strdup(l, t, c) : NULL;
+				if (id[0]) {
+					bputs(&tr, tr.n ? ",{\"type\":\"tool_result\",\"tool_use_id\":" : "{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":");
+					bquote(&tr, id);
+					bputs(&tr, ",\"content\":");
+					bquote(&tr, txt ? txt : "");
+					bputs(&tr, "}");
+				}
+				free(txt);
+			} else {
+				hist_flush_tr(&tr);
+				if (json_eq(l, t, r, "assistant") && tcs >= 0 && t[tcs].type == J_ARR) {
+					Buf b = {0};
+					int nb = 0;
+					bputs(&b, "{\"role\":\"assistant\",\"content\":[");
+					char *txt = c >= 0 && t[c].type == J_STR ? json_strdup(l, t, c) : NULL;
+					if (txt && txt[0]) {
+						bputs(&b, "{\"type\":\"text\",\"text\":");
+						bquote(&b, txt);
+						bputs(&b, "}");
+						nb++;
+					}
 					free(txt);
+					for (int j = 0; j < t[tcs].size; j++) {
+						int k = json_at(t, tcs, j);
+						if (k < 0 || t[k].type != J_OBJ)
+							continue;
+						int id = json_get(l, t, k, "id"), fn = json_get(l, t, k, "function");
+						int nm = fn >= 0 && t[fn].type == J_OBJ ? json_get(l, t, fn, "name") : -1;
+						int ag = fn >= 0 && t[fn].type == J_OBJ ? json_get(l, t, fn, "arguments") : -1;
+						if (nm < 0 || t[nm].type != J_STR)
+							continue;
+						char cid[128] = "", cname[128] = "";
+						if (id >= 0 && t[id].type == J_STR)
+							json_str(l, t, id, cid, sizeof cid);
+						json_str(l, t, nm, cname, sizeof cname);
+						char *args = ag >= 0 && t[ag].type == J_STR ? json_strdup(l, t, ag) : NULL;
+						jtok *at = NULL;
+						int ok_obj = args && parse_json_obj(args, strlen(args), &at) > 0;
+						free(at);
+						bputs(&b, nb++ ? ",{\"type\":\"tool_use\",\"id\":" : "{\"type\":\"tool_use\",\"id\":");
+						bquote(&b, cid[0] ? cid : "call_hist");
+						bputs(&b, ",\"name\":");
+						bquote(&b, cname);
+						bputs(&b, ",\"input\":");
+						bputs(&b, ok_obj ? args : "{}");
+						bputs(&b, "}");
+						free(args);
+					}
+					bputs(&b, "]}");
+					if (nb && b.s)
+						hist_add_raw("assistant", b.s);
+					free(b.s);
+				} else if (c >= 0 && t[c].type == J_ARR) {
+					const char *role = json_eq(l, t, r, "user") ? "user" : json_eq(l, t, r, "assistant") ? "assistant" : NULL;
+					if (role)
+						hist_add_raw(role, l);
+				} else if (c >= 0 && t[c].type == J_STR) {
+					const char *role = json_eq(l, t, r, "user") ? "user" : json_eq(l, t, r, "assistant") ? "assistant" : NULL;
+					if (role) {
+						char *txt = json_strdup(l, t, c);
+						if (txt && *txt)
+							hist_add_(role, txt);
+						free(txt);
+					}
 				}
 			}
 		}
+		free(t);
 		l = e ? e + 1 : NULL;
 	}
+	hist_flush_tr(&tr);
 	/* Never start a resumed history on an orphaned tool result or assistant message */
 	while (nhist && (hist[0].raw || strcmp(hist[0].role, "user"))) {
 		free(hist[0].text);
 		memmove(hist, hist + 1, sizeof(Msg) * (size_t)(nhist - 1));
 		nhist--;
 	}
-	free(t);
 	free(all);
 }
 
@@ -1205,54 +1283,19 @@ static void system_text(Buf *sy)   /* medium rules, then caller's --prompt, then
 		  "spoken sentences only: never Markdown (no #, *, **, bullet points, numbered lists, tables or code), never "
 		  "emoji. Say a list as a sentence (\"first…, then…, and last…\").");
 }
-/* a Studio model's request (chat completions): the same instructions as a system message, thinking as low as the model
- * goes (--effort, call.c's), no prompt cache to mark (llama-server keeps the prefix by itself) */
-static char *openai_body(void)
+/* One neutral request for `cyberslate llm-stream` (llm_stream.c translates to Claude or Studio OpenAI endpoints). */
+static char *req_body(void)
 {
 	Buf b = {0}, sy = {0};
 	bputs(&b, "{\"model\":");
-	bquote(&b, model);
-	bputs(&b, ",\"max_tokens\":2000,\"stream\":true");
+	bquote(&b, strcmp(model, "default") ? model : "");
+	bputs(&b, ",\"max_tokens\":2000,\"think\":false,\"cache\":true");
 	if (effort[0])
-		bputs(&b, ",\"reasoning_effort\":"), bquote(&b, effort);
-	if (tools_inner || end_tool) {
-		bputs(&b, ",\"tools\":[");
-		if (tools_inner)
-			bputs(&b, tools_inner);
-		if (end_tool)
-			bputs(&b, tools_inner ? "," : ""), bputs(&b, END_TOOL_OAI);
-		bputs(&b, "]");
-	}
-	bputs(&b, ",\"messages\":[{\"role\":\"system\",\"content\":");
+		bputs(&b, ",\"effort\":"), bquote(&b, effort);
+	bputs(&b, ",\"system\":");
 	system_text(&sy);
-	bquote(&b, sy.s);
+	bquote(&b, sy.s ? sy.s : "");
 	free(sy.s);
-	bputs(&b, "}");
-	for (int i = 0; i < nhist; i++) {
-		bputs(&b, ",");
-		if (hist[i].raw) {
-			bputs(&b, hist[i].text);
-			continue;
-		}
-		bputs(&b, "{\"role\":");
-		bquote(&b, hist[i].role);
-		bputs(&b, ",\"content\":");
-		bquote(&b, hist[i].text);
-		bputs(&b, "}");
-	}
-	bputs(&b, "]}");
-	return b.s;
-}
-static char *claude_body(void)
-{
-	if (oai)
-		return openai_body();
-	Buf b = {0};
-	char head[200];
-	snprintf(head, sizeof head, "{\"model\":\"%s\",\"max_tokens\":2000,\"stream\":true,\"output_config\":{\"effort\":\"%s\"}", model, effort);
-	bputs(&b, head);
-	if (strncmp(model, "claude-haiku", 12))
-		bputs(&b, ",\"fallbacks\":\"default\"");
 	if (tools_inner || end_tool) {
 		bputs(&b, ",\"tools\":[");
 		if (tools_inner)
@@ -1261,21 +1304,18 @@ static char *claude_body(void)
 			bputs(&b, tools_inner ? "," : ""), bputs(&b, END_TOOL);
 		bputs(&b, "]");
 	}
-	bputs(&b, ",\"cache_control\":{\"type\":\"ephemeral\"},\"system\":[{\"type\":\"text\",\"text\":");
-	{
-		Buf sy = {0};
-		system_text(&sy);
-		bquote(&b, sy.s);
-		free(sy.s);
-	}
-	bputs(&b, ",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[");
+	bputs(&b, ",\"messages\":[");
 	for (int i = 0; i < nhist; i++) {
-		bputs(&b, i ? ",{\"role\":" : "{\"role\":");
+		if (i)
+			bputs(&b, ",");
+		if (hist[i].raw) {
+			bputs(&b, hist[i].text);
+			continue;
+		}
+		bputs(&b, "{\"role\":");
 		bquote(&b, hist[i].role);
 		bputs(&b, ",\"content\":");
-		if (hist[i].raw)
-			bputs(&b, hist[i].text);
-		else bquote(&b, hist[i].text);   /* (yours end with the local time they were said at: hist_add) */
+		bquote(&b, hist[i].text);
 		bputs(&b, "}");
 	}
 	bputs(&b, "]}");
@@ -1389,8 +1429,11 @@ static void speak(const char *text, unsigned for_turn, int preview, unsigned for
 	}
 	close(fd);
 	free(j.s);
-	char *const av[] = {"curl", "-sS", "-f", "-N", "-m", "120", "-H", "@" HDR_ABV, "-H", "content-type: application/json",
-			    "--data-binary", "@" TTS_JSON, tts_url, NULL};
+	char harg[280], darg[280];
+	snprintf(harg, sizeof harg, "@%s", HDR_ABV);
+	snprintf(darg, sizeof darg, "@%s", TTS_JSON);
+	char *const av[] = {"curl", "-sS", "-f", "-N", "-m", "120", "-H", harg, "-H", "content-type: application/json",
+			    "--data-binary", darg, tts_url, NULL};
 	int rfd;
 	pid_t pid = curl_start_(av, &rfd, 1);
 	if (pid < 0)
@@ -1528,9 +1571,10 @@ static int write_utt_path(const char *path, const int16_t *s, size_t n)
 }
 static int transcribe_wav(const char *path, char *out, size_t on)
 {
-	char farg[700];
+	char farg[700], harg[280];
 	snprintf(farg, sizeof farg, "file=@%s", path);
-	char *const av[] = {"curl", "-sS", "-f", "--connect-timeout", "8", "-m", "30", "-H", "@" HDR_ABV, "-F", farg,
+	snprintf(harg, sizeof harg, "@%s", HDR_ABV);
+	char *const av[] = {"curl", "-sS", "-f", "--connect-timeout", "8", "-m", "30", "-H", harg, "-F", farg,
 			    "-F", "response_format=text", stt_url, NULL};
 	int rfd;
 	pid_t pid = curl_start(av, &rfd);
@@ -1562,9 +1606,8 @@ static size_t sentence_end(const char *s, size_t n, int first)
 				return i + 1;
 	return 0;
 }
-static void claude_turn(unsigned my_turn);
-static void tools_run(unsigned my_turn, unsigned my_round, const char *said);
-/* Streaming stripper for inline <think>...</think> and <thought>...</thought> blocks in delta.content */
+static void llm_turn(unsigned my_turn);
+/* Streaming stripper for inline <think>...</think> and <thought>...</thought> blocks in streamed text */
 typedef struct { int in_think, skip_ws; char tag[16]; size_t tn; } ThinkFilter;
 static int tag_prefix(const char *s, size_t n, const char *lit) { return n <= strlen(lit) && strncasecmp(s, lit, n) == 0; }
 static void think_feed(ThinkFilter *tf, const char *in, Buf *out)
@@ -1613,72 +1656,6 @@ static void think_flush(ThinkFilter *tf, Buf *out)
 		bput(out, tf->tag, tf->tn);
 	tf->tn = 0;
 }
-/* a Studio model's SSE line parsed with json_parse: reads only choices[0].delta.content and delta.tool_calls
- * (never delta.reasoning_content / delta.reasoning), plus strips inline <think> blocks */
-static int oai_sse_line(const char *l, Buf *clean, char *piece, size_t pn, char *err, size_t errn, ThinkFilter *tf)
-{
-	const char *d = l;
-	if (!strncmp(d, "data:", 5)) {
-		d += 5;
-		while (*d == ' ')
-			d++;
-		if (!strcmp(d, "[DONE]"))
-			return 0;
-	} else if (d[0] != '{')
-		return 0;
-	static jtok t[512];
-	int nt = json_parse(d, strlen(d), t, 512);
-	if (nt < 1 || t[0].type != J_OBJ)
-		return 0;
-	int er = json_get(d, t, 0, "error");
-	if (er >= 0) {
-		int em = t[er].type == J_OBJ ? json_get(d, t, er, "message") : er;
-		if (em >= 0 && t[em].type == J_STR)
-			json_str(d, t, em, err, errn);
-		else snprintf(err, errn, "Your Studio refused it");
-		return 0;
-	}
-	int ch = json_get(d, t, 0, "choices");
-	int c0 = ch >= 0 && t[ch].type == J_ARR ? json_at(t, ch, 0) : -1;
-	int delta = c0 >= 0 && t[c0].type == J_OBJ ? json_get(d, t, c0, "delta") : -1;
-	if (delta < 0 || t[delta].type != J_OBJ)
-		return 0;
-	int tcs = json_get(d, t, delta, "tool_calls");
-	for (int j = 0; tcs >= 0 && t[tcs].type == J_ARR && j < t[tcs].size; j++) {
-		int c = json_at(t, tcs, j);
-		if (c < 0 || t[c].type != J_OBJ)
-			continue;
-		int ix = json_get(d, t, c, "index");
-		int i = ix >= 0 ? (int)json_int(d, t, ix) : 0;
-		if (i < 0 || i >= NTOOL)
-			continue;
-		for (; ntc <= i; ntc++)
-			memset(&tc[ntc], 0, sizeof tc[ntc]);
-		int id = json_get(d, t, c, "id");
-		if (id >= 0 && t[id].type == J_STR)
-			json_str(d, t, id, tc[i].id, sizeof tc[i].id);
-		int fn = json_get(d, t, c, "function");
-		if (fn >= 0 && t[fn].type == J_OBJ) {
-			int nm = json_get(d, t, fn, "name");
-			int ag = json_get(d, t, fn, "arguments");
-			if (nm >= 0 && t[nm].type == J_STR)
-				json_str(d, t, nm, tc[i].name, sizeof tc[i].name);
-			if (ag >= 0 && t[ag].type == J_STR) {
-				json_str(d, t, ag, piece, pn);
-				bputs(&tc[i].in, piece);
-			}
-		}
-	}
-	int ct = json_get(d, t, delta, "content");
-	if (ct >= 0 && t[ct].type == J_STR) {
-		json_str(d, t, ct, piece, pn);
-		if (piece[0]) {
-			think_feed(tf, piece, clean);
-			return clean->n > 0;
-		}
-	}
-	return 0;
-}
 static void converse(unsigned my_turn, size_t n, int barge)
 {
 	char said[4000];
@@ -1720,70 +1697,64 @@ static void converse(unsigned my_turn, size_t n, int barge)
 		return;
 	}
 	hist_add("user", said);
-	claude_turn(my_turn);
+	llm_turn(my_turn);
 }
 static int json_whole(const char *s)   /* S is one JSON object, and nothing after it */
 {
-	static jtok t[1024];
+	jtok *t = NULL;
 	size_t n = strlen(s);
-	int nt = json_parse(s, n, t, 1024);
-
-	if (nt == -2)   /* (more tokens than we hold: an object that big is taken as it is if it closes) */
-		return s[0] == '{' && n && s[n - 1] == '}';
-	if (nt < 1 || t[0].type != J_OBJ)
+	int nt = parse_json_obj(s, n, &t);
+	if (nt < 1)
 		return 0;
+	int ok = 1;
 	for (size_t i = (size_t)t[0].end; i < n; i++)
 		if (s[i] != ' ' && s[i] != '\n' && s[i] != '\r' && s[i] != '\t')
-			return 0;
-	return 1;
+			ok = 0;
+	free(t);
+	return ok;
 }
-/* the turn asked for tools: the call and what it said kept as one message, each call told to the app (`tool ID NAME
- * JSON`: it does it and answers `result ID TEXT`, 30 s at most), the results as the next message, and Claude asked
- * again (it then says what it did) */
-static void tools_run(unsigned my_turn, unsigned my_round, const char *said)
+/* Run the model's requested tool calls (`tool ID NAME JSON` -> `result ID TEXT`, 30 s max), append the neutral
+ * assistant+tool_result pair to hist[], and emit OpenAI-shape `hist` lines for sessionkit. Returns 1 to continue. */
+static int tools_step(unsigned my_turn, unsigned my_round, const char *said, const char *msg_raw, int end_asked)
 {
-	Buf c = {0}, r = {0};
-	for (int i = 0; i < ntc; i++)   /* (a server that gave a call no id: one of ours) */
+	Buf neu = {0}, oa = {0}, r = {0};
+	for (int i = 0; i < ntc; i++)
 		if (!tc[i].id[0])
 			snprintf(tc[i].id, sizeof tc[i].id, "call_%u_%d", my_turn, i);
-	if (oai) {   /* a Studio model's: the assistant's message with its tool_calls (the arguments as a string) */
-		bputs(&c, "{\"role\":\"assistant\",\"content\":");
-		if (*said)
-			bquote(&c, said);
-		else bputs(&c, "null");
-		bputs(&c, ",\"tool_calls\":[");
-		for (int i = 0; i < ntc; i++) {
-			bputs(&c, i ? ",{\"id\":" : "{\"id\":");
-			bquote(&c, tc[i].id);
-			bputs(&c, ",\"type\":\"function\",\"function\":{\"name\":");
-			bquote(&c, tc[i].name);
-			bputs(&c, ",\"arguments\":");
-			bquote(&c, tc[i].in.n && json_whole(tc[i].in.s) ? tc[i].in.s : "{}");
-			bputs(&c, "}}");
-		}
-		bputs(&c, "]}");
-	} else bputs(&c, "[");
-	if (!oai && *said) {
-		bputs(&c, "{\"type\":\"text\",\"text\":");
-		bquote(&c, said);
-		bputs(&c, "},");
+	bputs(&oa, "{\"role\":\"assistant\",\"content\":");
+	if (*said)
+		bquote(&oa, said);
+	else bputs(&oa, "null");
+	bputs(&oa, ",\"tool_calls\":[");
+	bputs(&neu, "{\"role\":\"assistant\",\"content\":[");
+	int nb = 0;
+	if (*said) {
+		bputs(&neu, "{\"type\":\"text\",\"text\":");
+		bquote(&neu, said);
+		bputs(&neu, "}");
+		nb++;
 	}
 	if (my_round)
 		say("tool_round %u", my_round);
 	for (int i = 0; i < ntc; i++) {
 		const char *in = tc[i].in.n ? tc[i].in.s : "{}";
-		int whole = json_whole(in);   /* (not whole: the history gets {}, and the model is told, the app isn't asked) */
+		int whole = json_whole(in);
 		if (!whole)
 			in = "{}";
-		if (!oai) {
-			bputs(&c, i ? ",{\"type\":\"tool_use\",\"id\":" : "{\"type\":\"tool_use\",\"id\":");
-			bquote(&c, tc[i].id);
-			bputs(&c, ",\"name\":");
-			bquote(&c, tc[i].name);
-			bputs(&c, ",\"input\":");
-			bputs(&c, in);
-			bputs(&c, "}");
-		}
+		bputs(&oa, i ? ",{\"id\":" : "{\"id\":");
+		bquote(&oa, tc[i].id);
+		bputs(&oa, ",\"type\":\"function\",\"function\":{\"name\":");
+		bquote(&oa, tc[i].name);
+		bputs(&oa, ",\"arguments\":");
+		bquote(&oa, in);
+		bputs(&oa, "}}");
+		bputs(&neu, nb++ ? ",{\"type\":\"tool_use\",\"id\":" : "{\"type\":\"tool_use\",\"id\":");
+		bquote(&neu, tc[i].id);
+		bputs(&neu, ",\"name\":");
+		bquote(&neu, tc[i].name);
+		bputs(&neu, ",\"input\":");
+		bputs(&neu, in);
+		bputs(&neu, "}");
 		for (char *p = tc[i].in.s; p && *p; p++)
 			if (*p == '\n' || *p == '\r')
 				*p = ' ';
@@ -1791,17 +1762,17 @@ static void tools_run(unsigned my_turn, unsigned my_round, const char *said)
 			tc[i].result = strdup("Not run: this call's arguments did not arrive whole. Call it again.");
 			continue;
 		}
-		char head[128];   /* (a tool's input may be long, a note's whole text: the line isn't cut) */
+		char head[160];
 		snprintf(head, sizeof head, "tool %s %s ", tc[i].id, tc[i].name);
 		say_prefixed(head, in);
 	}
-	if (!oai)
-		bputs(&c, "]");
-	if (oai && c.s)
-		say_prefixed("hist ", c.s);
+	bputs(&oa, "]}");
+	bputs(&neu, "]}");
+	if (oa.s)
+		say_prefixed("hist ", oa.s);
 	pthread_mutex_lock(&mu);
 	unsigned my_reset = reset_gen;
-	hist_add_raw("assistant", c.s);
+	hist_add_raw("assistant", msg_raw && !end_asked ? msg_raw : neu.s);
 	struct timespec dl;
 	clock_gettime(CLOCK_REALTIME, &dl);
 	dl.tv_sec += 30;
@@ -1813,44 +1784,35 @@ static void tools_run(unsigned my_turn, unsigned my_round, const char *said)
 		if (all || quitting || my_reset != reset_gen || pthread_cond_timedwait(&cv, &mu, &dl))
 			break;
 	}
-	int was_reset = my_reset != reset_gen;   /* (a fresh thread since: the results are not its history) */
-	if (!oai)
-		bputs(&r, "[");
+	int was_reset = my_reset != reset_gen;
+	bputs(&r, "{\"role\":\"user\",\"content\":[");
 	for (int i = 0; i < ntc; i++) {
 		const char *res_txt = tc[i].result ? tc[i].result : "It didn't answer in time: it may not have been done.";
-		if (oai) {   /* (a "tool" message a result) */
-			Buf one = {0};
-			bputs(&one, "{\"role\":\"tool\",\"tool_call_id\":");
-			bquote(&one, tc[i].id);
-			bputs(&one, ",\"content\":");
-			bquote(&one, res_txt);
-			bputs(&one, "}");
-			if (one.s) {
-				bputs(&r, i ? "," : "");
-				bputs(&r, one.s);
-				if (!was_reset)
-					say_prefixed("hist ", one.s);
-			}
-			free(one.s);
-		} else {
-			bputs(&r, i ? ",{\"type\":\"tool_result\",\"tool_use_id\":" : "{\"type\":\"tool_result\",\"tool_use_id\":");
-			bquote(&r, tc[i].id);
-			bputs(&r, ",\"content\":");
-			bquote(&r, res_txt);
-			bputs(&r, "}");
-		}
+		bputs(&r, i ? ",{\"type\":\"tool_result\",\"tool_use_id\":" : "{\"type\":\"tool_result\",\"tool_use_id\":");
+		bquote(&r, tc[i].id);
+		bputs(&r, ",\"content\":");
+		bquote(&r, res_txt);
+		bputs(&r, "}");
+		Buf one = {0};
+		bputs(&one, "{\"role\":\"tool\",\"tool_call_id\":");
+		bquote(&one, tc[i].id);
+		bputs(&one, ",\"content\":");
+		bquote(&one, res_txt);
+		bputs(&one, "}");
+		if (one.s && !was_reset)
+			say_prefixed("hist ", one.s);
+		free(one.s);
 		free(tc[i].result), free(tc[i].in.s);
 		memset(&tc[i], 0, sizeof tc[i]);
 	}
-	if (!oai)
-		bputs(&r, "]");
+	bputs(&r, "]}");
 	ntc = 0;
-	hist_add_raw("user", r.s);
-	int stale = my_turn != turn || quitting;
+	if (!was_reset)
+		hist_add_raw("user", r.s);
+	int cont = my_turn == turn && !quitting && !was_reset;
 	pthread_mutex_unlock(&mu);
-	free(c.s), free(r.s);
-	if (!stale)
-		claude_turn(my_turn);
+	free(neu.s), free(oa.s), free(r.s);
+	return cont;
 }
 /* Strip Markdown syntax before TTS and display (headings #, quotes >, list markers, ** __ ` ~~ and lone *, links
  * [text](url) -> text, table | -> comma, horizontal rules ---), collapsing spaces. Writes "" if nothing remains. */
@@ -1925,191 +1887,186 @@ static void words(Buf *pend, Buf *all, const char *piece, int *first, unsigned m
 			sent_push(plain, my_turn, my_round), *first = 0;
 	}
 }
-static void claude_turn(unsigned my_turn)
+static void llm_turn(unsigned my_turn)
 {
-	int stale;
-	pthread_mutex_lock(&mu);
-	answer_done = 0;
-	preview_active = 0;
-	unsigned my_round = ++cur_round;
-	unsigned my_reset = reset_gen;
-	pthread_mutex_unlock(&mu);
-	char *body = claude_body();
-	int fd = open(REQ_JSON, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-	if (fd < 0 || write(fd, body, strlen(body)) != (ssize_t)strlen(body)) {
-		if (fd >= 0)
-			close(fd);
+	for (int rounds = 0; ; rounds++) {
+		int stale;
+		pthread_mutex_lock(&mu);
+		answer_done = 0;
+		preview_active = 0;
+		unsigned my_round = ++cur_round;
+		unsigned my_reset = reset_gen;
+		pthread_mutex_unlock(&mu);
+		char *body = req_body();
+		int fd = body ? open(REQ_JSON, O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
+		size_t blen = body ? strlen(body) : 0;
+		if (fd < 0 || write(fd, body, blen) != (ssize_t)blen) {
+			if (fd >= 0)
+				close(fd);
+			free(body);
+			pthread_mutex_lock(&mu);
+			answer_done = 1;
+			if (my_turn == turn)
+				set_state(LISTENING);
+			pthread_mutex_unlock(&mu);
+			return;
+		}
+		close(fd);
 		free(body);
-		pthread_mutex_lock(&mu);
-		answer_done = 1;
-		pthread_mutex_unlock(&mu);
-		return;
-	}
-	close(fd);
-	free(body);
-	char *const av[] = {"curl", "-sS", "-N", "-m", "120", "-H", oai ? "@" HDR_LLM : "@" HDR_CLAUDE, "--data-binary", "@" REQ_JSON,
-			    oai ? llm_url : CLAUDE_URL, NULL};
-	int rfd;
-	pid_t pid = curl_start(av, &rfd);
-	if (pid < 0) {
-		pthread_mutex_lock(&mu);
-		answer_done = 1;
-		pthread_mutex_unlock(&mu);
-		return;
-	}
-	Buf line = {0}, pend = {0}, all = {0}, clean = {0};
-	ThinkFilter tf = {0};
-	char buf[8192], piece[8192], err[300] = "";
-	int first = 1, end_asked = 0, in_end = 0;   /* end_call in this answer; its (empty) input is coming */
-	int in_skip = 0, whole_msg = 0;   /* a tool call past NTOOL: its input is nobody's; Claude's message_stop came */
-	ssize_t r;
-	while ((r = read(rfd, buf, sizeof buf)) > 0) {
-		for (ssize_t i = 0; i < r; i++) {
-			if (buf[i] != '\n') {
-				bput(&line, buf + i, 1);
-				continue;
-			}
-			const char *l = line.s ? line.s : "";
-			static const char TD[] = "\"type\":\"text_delta\",\"text\":\"";
-			static const char PJ[] = "\"type\":\"input_json_delta\",\"partial_json\":\"";
-			const char *tx = strstr(l, TD), *pj = strstr(l, PJ);
-			if (oai) {   /* a Studio model's: delta.content (ignoring reasoning_content), delta.tool_calls, an error */
-				clean.n = 0;
-				if (clean.s)
-					clean.s[0] = 0;
-				if (oai_sse_line(l, &clean, piece, sizeof piece, err, sizeof err, &tf))
-					words(&pend, &all, clean.s, &first, my_turn, my_round);
+		int rfd;
+		pid_t pid = llm_stream_start(REQ_JSON, &rfd);
+		if (pid < 0) {
+			say("err The model helper couldn't be started");
+			pthread_mutex_lock(&mu);
+			answer_done = 1;
+			if (my_turn == turn)
+				set_state(LISTENING);
+			pthread_mutex_unlock(&mu);
+			return;
+		}
+		Buf line = {0}, pend = {0}, all = {0}, clean = {0};
+		ThinkFilter tf = {0};
+		char buf[8192], err[400] = "";
+		char *msg_raw = NULL;
+		int first = 1, end_asked = 0, done = 0;
+		ssize_t r;
+		while ((r = read(rfd, buf, sizeof buf)) > 0) {
+			for (ssize_t i = 0; i < r; i++) {
+				if (buf[i] != '\n') {
+					bput(&line, buf + i, 1);
+					continue;
+				}
+				if (line.n && line.s[line.n - 1] == '\r')
+					line.s[--line.n] = 0;
+				jtok *t = NULL;
+				int nt = line.n ? parse_json_obj(line.s, line.n, &t) : -1;
+				if (nt > 0) {
+					int ei = json_get(line.s, t, 0, "e"), vi = json_get(line.s, t, 0, "v");
+					char ev[24] = "";
+					if (ei >= 0 && t[ei].type == J_STR)
+						json_str(line.s, t, ei, ev, sizeof ev);
+					if (!strcmp(ev, "text") && vi >= 0 && t[vi].type == J_STR) {
+						char *s = json_strdup(line.s, t, vi);
+						if (s && s[0]) {
+							clean.n = 0;
+							if (clean.s)
+								clean.s[0] = 0;
+							think_feed(&tf, s, &clean);
+							if (clean.n)
+								words(&pend, &all, clean.s, &first, my_turn, my_round);
+						}
+						free(s);
+					} else if (!strcmp(ev, "tool") && vi >= 0 && t[vi].type == J_OBJ) {
+						int idi = json_get(line.s, t, vi, "id"), nmi = json_get(line.s, t, vi, "name");
+						int ini = json_get(line.s, t, vi, "input");
+						char nm[64] = "";
+						if (nmi >= 0 && t[nmi].type == J_STR)
+							json_str(line.s, t, nmi, nm, sizeof nm);
+						if (!strcmp(nm, "end_call")) {
+							end_asked = 1;
+						} else if (nm[0] && ntc < NTOOL) {
+							memset(&tc[ntc], 0, sizeof tc[ntc]);
+							if (idi >= 0 && t[idi].type == J_STR)
+								json_str(line.s, t, idi, tc[ntc].id, sizeof tc[ntc].id);
+							snprintf(tc[ntc].name, sizeof tc[ntc].name, "%s", nm);
+							if (ini >= 0 && t[ini].type == J_OBJ)
+								bput(&tc[ntc].in, line.s + t[ini].start, (size_t)(t[ini].end - t[ini].start));
+							else bputs(&tc[ntc].in, "{}");
+							ntc++;
+						}
+					} else if (!strcmp(ev, "message") && vi >= 0 && t[vi].type == J_OBJ) {
+						size_t ml = (size_t)(t[vi].end - t[vi].start);
+						char *cp = malloc(ml + 1);
+						if (cp) {
+							memcpy(cp, line.s + t[vi].start, ml), cp[ml] = 0;
+							free(msg_raw), msg_raw = cp;
+						}
+					} else if (!strcmp(ev, "done") && vi >= 0 && t[vi].type == J_STR) {
+						done = 1;
+						if (json_eq(line.s, t, vi, "refusal"))
+							snprintf(err, sizeof err, "The model declined to answer that");
+					} else if (!strcmp(ev, "err") && vi >= 0 && t[vi].type == J_STR) {
+						json_str(line.s, t, vi, err, sizeof err);
+					}
+					free(t);
+				}
 				line.n = 0;
 				if (line.s)
 					line.s[0] = 0;
-				continue;
 			}
-			if (!strncmp(l, "data:", 5) && strstr(l, "\"content_block_start\""))
-				in_end = 0, in_skip = strstr(l, "\"type\":\"tool_use\"") && !strstr(l, "\"name\":\"end_call\"") && ntc >= NTOOL;
-			if (!strncmp(l, "data:", 5) && (strstr(l, "\"type\":\"message_stop\"") || strstr(l, "\"stop_reason\":\"tool_use\"")))
-				whole_msg = 1;   /* (every block of the answer has closed) */
-			if (!strncmp(l, "data:", 5) && strstr(l, "\"content_block_start\"") && strstr(l, "\"type\":\"tool_use\"") &&
-			    strstr(l, "\"name\":\"end_call\"")) {
-				/* the call's own tool: nothing asked of the app, nothing kept in the history (the call is over) */
-				end_asked = in_end = 1;
-			} else if (!strncmp(l, "data:", 5) && strstr(l, "\"content_block_start\"") && strstr(l, "\"type\":\"tool_use\"") && ntc < NTOOL) {
-				const char *i = strstr(l, "\"id\":\""), *n = strstr(l, "\"name\":\"");
-				memset(&tc[ntc], 0, sizeof tc[ntc]);
-				if (i)
-					json_unstr(i + 6, tc[ntc].id, sizeof tc[ntc].id);
-				if (n)
-					json_unstr(n + 8, tc[ntc].name, sizeof tc[ntc].name);
-				ntc++;
-			} else if (pj && (in_end || in_skip)) {
-				;
-			} else if (pj && ntc && !strncmp(l, "data:", 5)) {
-				json_unstr(pj + sizeof PJ - 1, piece, sizeof piece);
-				bputs(&tc[ntc - 1].in, piece);
-			} else if (tx && !strncmp(l, "data:", 5)) {
-				json_unstr_(tx + sizeof TD - 1, piece, sizeof piece, 1);
-				words(&pend, &all, piece, &first, my_turn, my_round);
-			} else if (strstr(l, "\"type\":\"error\"") || (l[0] == '{' && strstr(l, "\"error\""))) {
-				const char *m = strstr(l, "\"message\":\"");
-				if (m)
-					json_unstr(m + 11, err, sizeof err);
-			} else if (strstr(l, "\"stop_reason\":\"refusal\""))
-				snprintf(err, sizeof err, "Claude declined to answer that");
-			line.n = 0;
-			if (line.s)
-				line.s[0] = 0;
 		}
-	}
-	int cst = curl_end(pid, rfd);
-	if (line.n && !err[0]) {   /* (an HTTP error's body is one object with no line end) */
-		const char *l = line.s;
-		if (oai) {
-			clean.n = 0;
-			if (clean.s)
-				clean.s[0] = 0;
-			if (oai_sse_line(l, &clean, piece, sizeof piece, err, sizeof err, &tf))
-				words(&pend, &all, clean.s, &first, my_turn, my_round);
-		} else if (l[0] == '{' && strstr(l, "\"error\"")) {
-			const char *m = strstr(l, "\"message\":\"");
-			if (m)
-				json_unstr(m + 11, err, sizeof err);
-			else
-				snprintf(err, sizeof err, "Claude refused the request");
-		}
-	}
-	if (oai) {
+		int cst = curl_end(pid, rfd);
 		clean.n = 0;
 		if (clean.s)
 			clean.s[0] = 0;
 		think_flush(&tf, &clean);
 		if (clean.n)
 			words(&pend, &all, clean.s, &first, my_turn, my_round);
-	}
-	free(clean.s);
-	if (pend.n && pend.s[0]) {
-		char plain[8192];
-		speakable(pend.s, plain, sizeof plain);
-		if (plain[0])
-			sent_push(plain, my_turn, my_round);
-	}
-	if (oai) {   /* a Studio model's end_call: out of the calls (nothing asked of the app, nothing kept) */
-		int k = 0;
-		for (int i = 0; i < ntc; i++) {
-			if (!strcmp(tc[i].name, "end_call")) {
-				end_asked = 1;
-				free(tc[i].in.s);
-				continue;
-			}
-			if (k != i)
-				tc[k] = tc[i];
-			k++;
+		free(clean.s);
+		if (pend.n && pend.s[0]) {
+			char plain[8192];
+			speakable(pend.s, plain, sizeof plain);
+			if (plain[0])
+				sent_push(plain, my_turn, my_round);
 		}
-		ntc = k;
-		if (!all.n && !ntc && !end_asked && !err[0] && cst >= 0)   /* (nothing came: a busy or stopped server) */
-			snprintf(err, sizeof err, cst ? "Your Studio didn't answer" : "Your Studio's model said nothing");
-	}
-	if (!oai && !all.n && !ntc && !end_asked && !err[0] && cst >= 0)   /* (nothing came: no route, a timeout) */
-		snprintf(err, sizeof err, cst ? "Claude didn't answer" : "Claude said nothing");
-	if (ntc && (err[0] || (!oai && !whole_msg))) {   /* (an error, or Claude's answer cut inside its calls: none is run; a Studio model's cut call is told so by tools_run) */
-		for (int i = 0; i < ntc; i++)
-			free(tc[i].result), free(tc[i].in.s), memset(&tc[i], 0, sizeof tc[i]);
+		if (!all.n && !ntc && !end_asked && !err[0] && cst >= 0)
+			snprintf(err, sizeof err, cst ? "The model didn't answer" : "The model said nothing");
+		if (ntc && (err[0] || !done)) {
+			for (int i = 0; i < ntc; i++)
+				free(tc[i].result), free(tc[i].in.s), memset(&tc[i], 0, sizeof tc[i]);
+			ntc = 0;
+			if (!err[0])
+				snprintf(err, sizeof err, "The answer was cut off");
+		}
+		if (ntc && rounds + 1 >= MAX_TOOL_ROUNDS) {
+			for (int i = 0; i < ntc; i++)
+				free(tc[i].result), free(tc[i].in.s), memset(&tc[i], 0, sizeof tc[i]);
+			ntc = 0;
+			snprintf(err, sizeof err, "Too many tool calls in one turn");
+		}
+		pthread_mutex_lock(&mu);
+		stale = my_turn != turn;
+		int was_reset = my_reset != reset_gen;
+		answer_done = !(ntc && !stale);
+		if (end_asked && !stale && !err[0]) {
+			if (barge_held)
+				barge_hangup = 1;
+			else
+				hangup = 1;
+			say("note end_call requested");
+		}
+		pthread_mutex_unlock(&mu);
+		if (err[0] && !stale)
+			say("err %s", err);
+		if (ntc && !stale) {
+			int cont = tools_step(my_turn, my_round, all.s ? all.s : "", msg_raw, end_asked);
+			free(line.s), free(pend.s), free(all.s), free(msg_raw);
+			if (!cont)
+				return;
+			continue;
+		}
 		ntc = 0;
-		if (!err[0])
-			snprintf(err, sizeof err, "The answer was cut off");
-	}
-	pthread_mutex_lock(&mu);
-	stale = my_turn != turn;
-	int was_reset = my_reset != reset_gen;
-	answer_done = !(ntc && !stale);   /* (tools to run: Claude is asked again, and the answer goes on) */
-	if (end_asked && !stale && !err[0]) {
-		if (barge_held)
-			barge_hangup = 1;
-		else
-			hangup = 1;   /* (the main loop ends the call once all of it is said; a word from you first: not) */
-		say("note end_call requested");
-	}
-	pthread_mutex_unlock(&mu);
-	if (err[0] && !stale)
-		say("err %s", err);
-	/* the history: what it said, "…" where you cut in (what was queued and not heard is lost either way) */
-	if (ntc && !stale) {
-		tools_run(my_turn, my_round, all.s ? all.s : "");
-		free(line.s), free(pend.s), free(all.s);
+		if (all.n && !was_reset) {
+			if (stale) {
+				bputs(&all, " …");
+				hist_add("assistant", all.s);
+			} else if (msg_raw && !end_asked) {
+				hist_add_raw("assistant", msg_raw);
+				emit_hist_plain("assistant", all.s);
+			} else {
+				hist_add("assistant", all.s);
+			}
+		} else if (!stale) {
+			pthread_mutex_lock(&mu);
+			if (barge_held)
+				barge_state = LISTENING;
+			else
+				set_state(LISTENING);
+			pthread_mutex_unlock(&mu);
+		}
+		free(line.s), free(pend.s), free(all.s), free(msg_raw);
 		return;
 	}
-	ntc = 0;
-	if (all.n && !was_reset) {
-		if (stale)
-			bputs(&all, " …");
-		hist_add("assistant", all.s);
-	} else if (!stale) {
-		pthread_mutex_lock(&mu);
-		if (barge_held)   /* (you are being heard: the pause comes back to nothing to say) */
-			barge_state = LISTENING;
-		else
-			set_state(LISTENING);
-		pthread_mutex_unlock(&mu);
-	}
-	free(line.s), free(pend.s), free(all.s);
 }
 /* ---- live streaming STT over WebSocket (shared stt_ws.{c,h}), and the chunks a failing link leaves ------------------
  * A phrase's audio goes to the server as it is said (partials come back); its end makes it a chunk on the hold queue:
@@ -2145,7 +2102,15 @@ static void persist_chunk_wav(HoldChunk *hc)
 		hc->wav[0] = 0;
 		hc->base[0] = 0;
 	}
-	snprintf(hc->wav, sizeof hc->wav, "/var/tmp/butler-saved-%ld-%u.wav", (long)getpid(), hc->seq);
+	const char *tmp = getenv("CYBERSLATE_RUN_DIR");
+	if (!tmp || !tmp[0]) {
+#ifdef __linux__
+		tmp = "/var/tmp";
+#else
+		tmp = "/tmp";
+#endif
+	}
+	snprintf(hc->wav, sizeof hc->wav, "%s/butler-saved-%ld-%u.wav", tmp, (long)getpid(), hc->seq);
 	write_utt_path(hc->wav, hc->pcm, hc->n);
 }
 static void chunk_free(HoldChunk *hc)
@@ -2595,7 +2560,7 @@ static void *worker_main(void *arg)
 			pthread_mutex_unlock(&mu);
 			if (all) {
 				hist_add("user", all);
-				claude_turn(st);
+				llm_turn(st);
 				free(all);
 			}
 			continue;
@@ -2612,7 +2577,7 @@ static void *worker_main(void *arg)
 			if (fk != 1)
 				say_prefixed(fk == 2 ? "typed " : "you ", fm);
 			hist_add("user", fm);
-			claude_turn(t);
+			llm_turn(t);
 			free(fm);
 			continue;
 		}
@@ -2627,9 +2592,9 @@ int main(int argc, char **argv)
 {
 	char addr[18];
 	int effort_given = 0;
+	init_tmp_paths();
 	if (argc > 1 && argv[1][0] != '-' && model_ok(argv[1]))
 		snprintf(model, sizeof model, "%s", argv[1]);
-	oai = !llm_is_claude(model);
 	if (argc > 2 && voice_ok(argv[2]))
 		snprintf(voice, sizeof voice, "%s", argv[2]), voice_given = 1;
 	if (argc > 3)
@@ -2643,6 +2608,8 @@ int main(int argc, char **argv)
 			long_replies = 1;
 		else if (!strcmp(argv[i], "--ptt"))
 			ptt = 1;
+		else if (i + 1 < argc && !strcmp(argv[i], "--cyberslate"))
+			snprintf(cyberslate_bin, sizeof cyberslate_bin, "%s", argv[++i]);
 		else if (i + 1 < argc && !strcmp(argv[i], "--prompt")) {
 			snprintf(prompt_path, sizeof prompt_path, "%s", argv[++i]);
 			prompt_extra = file_text(prompt_path, 4 << 20);   /* up to 4 MB so attached books or papers fit */
@@ -2653,9 +2620,8 @@ int main(int argc, char **argv)
 			snprintf(save_dir, sizeof save_dir, "%s", argv[++i]);
 		else if (i + 1 < argc && !strcmp(argv[i], "--effort")) {
 			i++;
-			int word = argv[i][0] && strlen(argv[i]) < sizeof effort && strspn(argv[i], "abcdefghijklmnopqrstuvwxyz") == strlen(argv[i]);
-			if (oai ? word : !strcmp(argv[i], "low") || !strcmp(argv[i], "medium") || !strcmp(argv[i], "high"))
-				snprintf(effort, sizeof effort, "%s", argv[i]), effort_given = 1;   /* (a Studio model's: its reasoning_effort) */
+			if (argv[i][0] && strlen(argv[i]) < sizeof effort && strspn(argv[i], "abcdefghijklmnopqrstuvwxyz") == strlen(argv[i]))
+				snprintf(effort, sizeof effort, "%s", argv[i]), effort_given = 1;
 		} else if (i + 1 < argc && !strcmp(argv[i], "--tools")) {
 			char *t = file_text(argv[++i], 256 << 10), *a = t ? strchr(t, '[') : NULL, *z = t ? strrchr(t, ']') : NULL;
 			if (a && z && z > a) {   /* (the array's inside: the call's own tool may join it) */
@@ -2670,11 +2636,16 @@ int main(int argc, char **argv)
 			free(t);
 		}
 	}
-	if (oai && !effort_given)
-		effort[0] = 0;   /* (a Studio model: the server's own default) */
+	if (!llm_is_claude(model) && !effort_given)
+		effort[0] = 0;   /* (a Studio model: the server's own default unless --effort was passed) */
 	if (argc > 1 && !strcmp(argv[argc - 1], "--body")) {   /* (by hand: the request a first "Hello" would make, and out) */
 		hist_add("user", "Hello");
-		puts(claude_body());
+		char *b = req_body();
+		if (b) {
+			write_all_fd1(b, strlen(b));
+			write_all_fd1("\n", 1);
+			free(b);
+		}
 		return 0;
 	}
 	signal(SIGPIPE, SIG_IGN);
@@ -2714,6 +2685,20 @@ int main(int argc, char **argv)
 					if (!strcmp(l, "end")) {
 						say("note exit: end");
 						quitting = 1;
+					} else if (!strncmp(l, "result_file ", 12)) {   /* `result_file ID PATH`: a long tool result via file */
+						char *sp = strchr(l + 12, ' ');
+						char *txt = sp && sp[1] ? file_raw(sp + 1, 512 << 10) : NULL;
+						if (sp && sp[1])
+							unlink(sp + 1);
+						pthread_mutex_lock(&mu);
+						for (int i = 0; sp && i < ntc; i++)
+							if (!tc[i].result && (size_t)(sp - (l + 12)) == strlen(tc[i].id) && !strncmp(l + 12, tc[i].id, strlen(tc[i].id))) {
+								tc[i].result = txt ? txt : strdup("");
+								txt = NULL;
+							}
+						pthread_cond_broadcast(&cv);
+						pthread_mutex_unlock(&mu);
+						free(txt);
 					} else if (!strncmp(l, "result ", 7)) {   /* `result ID TEXT`: a tool's answer */
 						char *sp = strchr(l + 7, ' ');
 						pthread_mutex_lock(&mu);
@@ -2726,24 +2711,33 @@ int main(int argc, char **argv)
 						pthread_cond_broadcast(&cv);
 						pthread_mutex_unlock(&mu);
 					} else if ((!strncmp(l, "first ", 6) && l[6]) || (!strncmp(l, "open ", 5) && l[5]) ||
-						   (!strncmp(l, "say ", 4) && l[4])) {
-						/* a turn in text: the call's first (as if said), a stage direction (not shown: Claude
-						 * opens), or typed at any time: that one cuts in as a voice would */
+						   (!strncmp(l, "say ", 4) && l[4]) || (!strncmp(l, "first_file ", 11) && l[11]) ||
+						   (!strncmp(l, "open_file ", 10) && l[10]) || (!strncmp(l, "say_file ", 9) && l[9])) {
+						/* a turn in text: inline or from a 0600 file when > 4 KB (call.c) */
 						int k = l[0] == 'f' ? 0 : l[0] == 'o' ? 1 : 2;
-						pthread_mutex_lock(&mu);
-						if (k == 2) {
-							if (barge_auto && barge_held) {
-								ptt_n = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0;
-								live_seq++;
-								if (!live_seq)
-									live_seq = 1;
+						int is_file = !strncmp(l, "first_file ", 11) || !strncmp(l, "open_file ", 10) || !strncmp(l, "say_file ", 9);
+						const char *arg = strchr(l, ' ') + 1;
+						char *txt = is_file ? file_raw(arg, 512 << 10) : strdup(arg);
+						if (is_file)
+							unlink(arg);
+						if (txt && txt[0]) {
+							pthread_mutex_lock(&mu);
+							if (k == 2) {
+								if (barge_auto && barge_held) {
+									ptt_n = 0, voiced = 0, quiet = 0, sure = 0, hold_chunked = 0;
+									live_seq++;
+									if (!live_seq)
+										live_seq = 1;
+								}
+								cut_in(), hangup = 0;
 							}
-							cut_in(), hangup = 0;
+							free(first_msg);
+							first_msg = txt, first_kind = k;
+							pthread_cond_broadcast(&cv);
+							pthread_mutex_unlock(&mu);
+						} else {
+							free(txt);
 						}
-						free(first_msg);
-						first_msg = strdup(strchr(l, ' ') + 1), first_kind = k;
-						pthread_cond_broadcast(&cv);
-						pthread_mutex_unlock(&mu);
 					} else if (!strncmp(l, "continuous ", 11)) {   /* Continuous: On/Off in UI (explicit-send mode) */
 						pthread_mutex_lock(&mu);
 						int want = l[11] == '1';
@@ -3054,7 +3048,7 @@ int main(int argc, char **argv)
 	free(held), held = NULL, held_len = held_cap = 0;
 	sco_dict_finish(&dict_rec, 0, NULL);
 	sco_close(sco_fd, addr);
-	unlink(HDR_CLAUDE), unlink(HDR_LLM), unlink(HDR_ABV), unlink(UTT_WAV), unlink(REQ_JSON), unlink(TTS_JSON);
+	unlink(HDR_ABV), unlink(UTT_WAV), unlink(REQ_JSON), unlink(TTS_JSON);
 	say("ended");
 	return 0;
 }

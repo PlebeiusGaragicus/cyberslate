@@ -1,6 +1,6 @@
 /*
  * llm_core.h — shared LLM provider detection, endpoint resolution, Anthropic API constants,
- * model-ID validation, and Claude -> OpenAI tool schema translation.
+ * and model-ID validation.
  *
  * Inline helpers are safe for standalone glibc helpers (no stdio globals).
  */
@@ -45,8 +45,5 @@ typedef struct {
 
 /* Resolve provider URL, API key, model, and default context from claude.env or llm.env. 0 on success. */
 int llm_resolve_endpoint(const char *model, LlmEndpoint *ep, char *err, size_t errn);
-
-/* Convert a JSON array of Anthropic tools [{name, description, input_schema}] to OpenAI function tools. malloc'd. */
-char *llm_tools_to_openai(const char *claude_json);
 #endif
 #endif

@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""
+tests/call-helper-test.py — the real `cyberslate-call-host` binary driven against `cyberslate-host llm-stream`
+and local HTTP stand-ins for OpenAI, Claude, and TTS (never touching any external host):
+  1. Studio (OpenAI) streamed turn: inline <think> and Markdown stripped before TTS/agent, `hist` emitted.
+  2. Claude streamed turn: thinking signature preserved in history, `hist` emitted for Claude too.
+  3. Tool round-trip with large (>10 KB) input and `result_file` (P6): full payload reaches the next LLM round.
+  4. Long `say_file` (>10 KB, P6): full user text reaches the model without 8 KB truncation.
+  5. Tool round cap (V9): an endless tool loop halts cleanly with `err Too many tool calls in one turn`.
+  6. `end_call` (--end-tool): hangs up cleanly after speaking without forwarding `end_call` as an app tool.
+  7. `--history` resume: OpenAI `tool_calls` + `tool` JSONL translates cleanly into neutral blocks.
+  8. `reset`: clears history mid-call without closing the helper.
+  9. Endpoint error: surfaces `err` and returns to `state listening`.
+Usage: python3 -I tests/call-helper-test.py [BUILD_DIR/cyberslate-host]
+"""
+import http.server, json, os, queue, shutil, subprocess, sys, tempfile, threading, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+host = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.abspath(f"{ROOT}/../.build/cyberslate/cyberslate-host")
+call_bin = os.path.join(os.path.dirname(host), "cyberslate-call-host")
+ok = []
+
+def check(name, good, why=""):
+    ok.append(bool(good))
+    print(("ok   " if good else "FAIL ") + name + ("" if good else "   " + str(why)[:500]))
+
+if not os.path.isfile(call_bin):
+    sys.exit(f"FAIL missing {call_bin}")
+
+CASE = {"llm": None}
+SEEN, TTS_SEEN = [], []
+
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def err(self, code, msg):
+        b = json.dumps({"error": {"message": msg}}).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def sse(self):
+        self.send_response(200); self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Connection", "close"); self.end_headers()
+    def ev(self, o):
+        self.wfile.write(("data: %s\n\n" % (o if isinstance(o, str) else json.dumps(o))).encode())
+        self.wfile.flush()
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n)
+        if self.path == "/v1/audio/speech":
+            req = json.loads(raw)
+            TTS_SEEN.append(req.get("input", ""))
+            # Return 10 ms of silent 24 kHz s16le PCM (480 bytes) so speak() completes promptly.
+            pcm = b"\x00" * 480
+            self.send_response(200); self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(pcm))); self.end_headers(); self.wfile.write(pcm)
+            self.close_connection = True
+            return
+        body = json.loads(raw)
+        SEEN.append((self.path, body))
+        try:
+            CASE["llm"](self, body, len(SEEN))
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        self.close_connection = True
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+port = srv.server_address[1]
+
+tmp = tempfile.mkdtemp(prefix="call-helper-")
+home, sec, run_dir = f"{tmp}/home", f"{tmp}/sec", f"{tmp}/run"
+os.makedirs(f"{home}/cache"); os.makedirs(sec); os.makedirs(run_dir)
+open(f"{sec}/llm.env", "w").write(f"LLM_URL=http://127.0.0.1:{port}/v1\nAPI_KEY=test-key-not-real\nMODEL=studio-m1\n")
+open(f"{sec}/claude.env", "w").write(f"ANTHROPIC_API_KEY=test-key-not-real\nANTHROPIC_URL=http://127.0.0.1:{port}/v1/messages\n")
+open(f"{sec}/voice.env", "w").write(
+    f"API_KEY=test-key-not-real\n"
+    f"VOICE_URL=http://127.0.0.1:{port}/v1/audio/speech\n"
+    f"TRANSCRIBE_URL=http://127.0.0.1:{port}/v1/audio/transcriptions\n"
+    f"TRANSCRIBE_WS_URL=ws://127.0.0.1:{port}/v1/audio/transcriptions/stream\n"
+)
+env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=ROOT, CYBERSLATE_SECRETS=sec, CYBERSLATE_RUN_DIR=run_dir)
+env.pop("CYBERSLATE_LLM_STREAM_CMD", None)
+
+class CallProc:
+    def __init__(self, model="studio-m1", extra=()):
+        cmd = [call_bin, model, "bm_george", "1.0", "--cyberslate", host, "--ptt", *extra]
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, bufsize=1)
+        self.q = queue.Queue()
+        self.lines = []
+        threading.Thread(target=self._read, daemon=True).start()
+    def _read(self):
+        for l in self.p.stdout:
+            l = l.rstrip("\r\n")
+            self.lines.append(l)
+            self.q.put(l)
+        self.q.put(None)
+    def send(self, line):
+        self.p.stdin.write(line + "\n")
+        self.p.stdin.flush()
+    def wait_for(self, pred, timeout=15.0):
+        dl = time.time() + timeout
+        got = []
+        while time.time() < dl:
+            try:
+                l = self.q.get(timeout=max(0.05, dl - time.time()))
+            except queue.Empty:
+                break
+            if l is None:
+                return None, got
+            got.append(l)
+            if pred(l):
+                return l, got
+        return None, got
+    def close(self):
+        try:
+            self.send("end")
+            self.p.wait(timeout=8)
+        except Exception:
+            self.p.kill()
+            self.p.wait()
+
+def oa_say(h, text):
+    h.sse()
+    h.ev({"choices": [{"index": 0, "delta": {"content": text}, "finish_reason": None}]})
+    h.ev({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+    h.ev("[DONE]")
+
+def claude_say(h, text, sig="SIG123"):
+    h.sse()
+    h.ev({"type": "message_start", "message": {"usage": {"input_tokens": 12}}})
+    h.ev({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}})
+    h.ev({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "quiet thought"}})
+    h.ev({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": sig}})
+    h.ev({"type": "content_block_stop", "index": 0})
+    h.ev({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}})
+    h.ev({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": text}})
+    h.ev({"type": "content_block_stop", "index": 1})
+    h.ev({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 5}})
+    h.ev({"type": "message_stop"})
+
+try:
+    # 1. Studio (OpenAI): <think> + Markdown stripped, hist emitted
+    del SEEN[:], TTS_SEEN[:]
+    CASE["llm"] = lambda h, b, n: oa_say(h, "<think>internal reasoning</think>Hello **world**! Second sentence.")
+    c = CallProc("studio-m1")
+    hit, _ = c.wait_for(lambda l: l == "state listening")
+    check("starts and reaches state listening", hit is not None, c.lines)
+    c.send("say Hi there")
+    hit, got = c.wait_for(lambda l: l == "state listening")
+    agents = [l[6:] for l in got if l.startswith("agent ")]
+    hists = [json.loads(l[5:]) for l in got if l.startswith("hist ")]
+    check("Studio turn strips <think> and Markdown before speaking",
+          " ".join(agents) == "Hello world! Second sentence." and all("internal" not in a for a in agents), (agents, got))
+    check("Studio turn emits user + assistant hist lines",
+          [m["role"] for m in hists] == ["user", "assistant"] and "Hi there" in hists[0]["content"], hists)
+    c.close()
+
+    # 2. Claude: thinking signature preserved on turn 2, hist emitted for Claude too
+    del SEEN[:], TTS_SEEN[:]
+    CASE["llm"] = lambda h, b, n: claude_say(h, "First reply." if n == 1 else "Second reply.", sig=f"SIG{n}")
+    c = CallProc("claude-sonnet-4-6")
+    c.wait_for(lambda l: l == "state listening")
+    c.send("say Turn one")
+    _, got1 = c.wait_for(lambda l: l == "state listening")
+    c.send("say Turn two")
+    _, got2 = c.wait_for(lambda l: l == "state listening")
+    hists1 = [json.loads(l[5:]) for l in got1 if l.startswith("hist ")]
+    msg2 = SEEN[1][1]["messages"] if len(SEEN) >= 2 else []
+    asst1 = msg2[1]["content"] if len(msg2) >= 2 else []
+    check("Claude turn emits hist lines and returns to listening",
+          [m["role"] for m in hists1] == ["user", "assistant"] and any(l == "agent First reply." for l in got1), (hists1, got1))
+    check("Claude follow-up preserves thinking signature in neutral history",
+          isinstance(asst1, list) and any(b.get("type") == "thinking" and b.get("signature") == "SIG1" for b in asst1), msg2)
+    c.close()
+
+    # 3 & 4. Tool round-trip with >10 KB result_file + >10 KB say_file (P6)
+    del SEEN[:], TTS_SEEN[:]
+    tools_f = f"{tmp}/tools.json"
+    open(tools_f, "w").write(json.dumps([{"name": "lookup", "description": "Look up.", "input_schema": {"type": "object", "properties": {"q": {"type": "string"}}}}]))
+    big_res = "RES_START " + ("x" * 11000) + " RES_TAIL_MARKER"
+    big_say = "SAY_START " + ("y" * 11000) + " SAY_TAIL_MARKER"
+    def tool_case(h, b, n):
+        if n == 1:
+            h.sse()
+            h.ev({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "t1", "type": "function",
+                 "function": {"name": "lookup", "arguments": json.dumps({"q": "Q" * 3000})}}]}, "finish_reason": None}]})
+            h.ev({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]})
+            h.ev("[DONE]")
+        else:
+            oa_say(h, "Got the big result.")
+    CASE["llm"] = tool_case
+    c = CallProc("studio-m1", ["--tools", tools_f])
+    c.wait_for(lambda l: l == "state listening")
+    say_f = f"{tmp}/big_say.txt"
+    open(say_f, "w").write(big_say)
+    c.send(f"say_file {say_f}")
+    tl, _ = c.wait_for(lambda l: l.startswith("tool "))
+    check("large tool call (>3 KB input) emitted whole",
+          tl is not None and tl.startswith("tool t1 lookup ") and ("Q" * 3000) in tl, tl)
+    res_f = f"{tmp}/big_res.txt"
+    open(res_f, "w").write(big_res)
+    c.send(f"result_file t1 {res_f}")
+    _, got = c.wait_for(lambda l: l == "state listening")
+    req1_u = SEEN[0][1]["messages"][-1]["content"] if SEEN else ""
+    req2_t = SEEN[1][1]["messages"][-1]["content"] if len(SEEN) >= 2 else ""
+    check("P6: say_file >10 KB reaches model without truncation",
+          "SAY_START" in req1_u and "SAY_TAIL_MARKER" in req1_u and not os.path.exists(say_f), len(req1_u))
+    check("P6: result_file >10 KB reaches follow-up round without truncation",
+          "RES_START" in req2_t and "RES_TAIL_MARKER" in req2_t and not os.path.exists(res_f) and any("Got the big result." in l for l in got), (len(req2_t), got))
+    c.close()
+
+    # 5. Tool round cap (V9): infinite tool loop halts at MAX_TOOL_ROUNDS (20)
+    del SEEN[:]
+    def loop_case(h, b, n):
+        h.sse()
+        h.ev({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": f"loop_{n}", "type": "function",
+             "function": {"name": "lookup", "arguments": "{}"}}]}, "finish_reason": None}]})
+        h.ev({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]})
+        h.ev("[DONE]")
+    CASE["llm"] = loop_case
+    c = CallProc("studio-m1", ["--tools", tools_f])
+    c.wait_for(lambda l: l == "state listening")
+    c.send("say loop forever")
+    hit_err = None
+    dl = time.time() + 25.0
+    while time.time() < dl:
+        l, _ = c.wait_for(lambda s: s.startswith("tool ") or s.startswith("err "), timeout=10.0)
+        if l is None: break
+        if l.startswith("tool "):
+            tid = l.split()[1]
+            c.send(f"result {tid} ok")
+        elif l.startswith("err "):
+            hit_err = l
+            break
+    check("V9: endless tool loop stops at 20 rounds with error",
+          hit_err is not None and "Too many tool calls" in hit_err and len(SEEN) == 20, (hit_err, len(SEEN)))
+    c.close()
+
+    # 6. end_call (--end-tool): hangs up cleanly and is not forwarded as an app tool
+    del SEEN[:]
+    def end_case(h, b, n):
+        h.sse()
+        h.ev({"choices": [{"index": 0, "delta": {"content": "Goodbye now."}, "finish_reason": None}]})
+        h.ev({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "ec1", "type": "function",
+             "function": {"name": "end_call", "arguments": "{}"}}]}, "finish_reason": None}]})
+        h.ev({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]})
+        h.ev("[DONE]")
+    CASE["llm"] = end_case
+    c = CallProc("studio-m1", ["--end-tool"])
+    c.wait_for(lambda l: l == "state listening")
+    c.send("say bye")
+    hit, got = c.wait_for(lambda l: l == "ended")
+    check("end_call hangs up cleanly without exposing end_call to app",
+          hit == "ended" and "hangup" in got and any("Goodbye now." in l for l in got) and not any(l.startswith("tool ") for l in got), got)
+    c.p.wait(timeout=5)
+
+    # 7. --history resume (OpenAI tool_calls + tool JSONL) + 8. reset
+    del SEEN[:]
+    hist_f = f"{tmp}/hist.jsonl"
+    open(hist_f, "w").write("\n".join(json.dumps(m) for m in [
+        {"role": "user", "content": "Check weather"},
+        {"role": "assistant", "content": "Checking.", "tool_calls": [{"id": "c9", "type": "function", "function": {"name": "lookup", "arguments": "{\"q\":\"rain\"}"}}]},
+        {"role": "tool", "tool_call_id": "c9", "content": "Sunny"},
+        {"role": "assistant", "content": "It is sunny."},
+    ]) + "\n")
+    CASE["llm"] = lambda h, b, n: claude_say(h, "Resumed ok.")
+    c = CallProc("claude-sonnet-4-6", ["--history", hist_f])
+    c.wait_for(lambda l: l == "state listening")
+    c.send("say And tomorrow?")
+    c.wait_for(lambda l: l == "state listening")
+    m0 = SEEN[0][1]["messages"] if SEEN else []
+    check("--history translates OpenAI tool_calls/tool into neutral blocks for Claude",
+          len(m0) == 5 and m0[1]["role"] == "assistant" and any(b.get("type") == "tool_use" and b.get("id") == "c9" for b in m0[1]["content"])
+          and m0[2]["role"] == "user" and m0[2]["content"][0].get("type") == "tool_result" and m0[2]["content"][0].get("tool_use_id") == "c9", m0)
+    c.send("reset")
+    c.wait_for(lambda l: l == "note reset")
+    c.send("say Fresh start")
+    c.wait_for(lambda l: l == "state listening")
+    m1 = SEEN[1][1]["messages"] if len(SEEN) >= 2 else []
+    check("reset clears prior history for subsequent turns",
+          len(m1) == 1 and "Fresh start" in m1[0]["content"], m1)
+
+    # 9. Endpoint error returns to listening
+    CASE["llm"] = lambda h, b, n: h.err(500, "model overloaded")
+    c.send("say fail please")
+    hit, got = c.wait_for(lambda l: l == "state listening")
+    check("endpoint error emits err and returns to listening",
+          hit == "state listening" and any(l.startswith("err ") and "model overloaded" in l for l in got), got)
+    c.close()
+
+finally:
+    srv.shutdown()
+    shutil.rmtree(tmp, ignore_errors=True)
+
+print(f"call-helper-test: {'ok' if all(ok) else 'FAILED'} ({sum(ok)}/{len(ok)})")
+sys.exit(0 if all(ok) else 1)

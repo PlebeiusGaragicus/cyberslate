@@ -24,6 +24,7 @@ const char *call_cmd, *talk_cmd;
 #define CALL_TMP "/tmp"
 #endif
 static char prompt_f[64], tools_f[64], hist_f[64];
+static unsigned msg_seq;
 static void tmp_paths(void) {
 	if (!prompt_f[0]) {
 		snprintf(prompt_f, sizeof(prompt_f), CALL_TMP "/call-prompt-%ld.txt", (long)getpid());
@@ -83,6 +84,17 @@ static void one_line(char *o, size_t n, const char *s) {   /* S on a line of the
 	for (char *p = o; *p; p++)
 		if (*p == '\n' || *p == '\r') *p = ' ';
 }
+/* Long text (> 4 KB) passes through a 0600 temp file so helper_sendf's 8 KB line buffer never cuts a seed or tool result. */
+static void send_long(const char *cmd, const char *fcmd, const char *text) {
+	static char one[4200];
+	if (strlen(text) > 4000) {
+		char p[96];
+		snprintf(p, sizeof(p), CALL_TMP "/call-msg-%ld-%u.txt", (long)getpid(), ++msg_seq);
+		if (put_file(p, text)) { helper_sendf(&h, "%s %s", fcmd, p); return; }
+	}
+	one_line(one, sizeof(one), text);
+	helper_sendf(&h, "%s %s", cmd, one);
+}
 static void line_in(char *l) {
 	static const char *const W[] = {"state", "you", "agent", "typed", "tool", "err", "wave", "heard+", "heard", "holding", "partial", "saved_wav", "saved_ok", "saved_giveup", "saved", "hist", "turn_seg", "tool_round"};
 	if (!strncmp(l, "dict ", 5)) {   /* keyboard dictation borrowing this call's SCO mic (dictate.c) */
@@ -123,7 +135,6 @@ static void finish(void) {
 static void poll(void) { if (helper_poll(&h, line_in) < 0 && on) finish(); }
 int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n) {
 	char model[64], voice[64], sp[16], effort[16] = "";
-	static char one[8000];
 	double speed = 1;
 	int studio = o->contact && o->contact[0];
 #define NO(...) do { snprintf(why, n, __VA_ARGS__); return 0; } while (0)
@@ -143,7 +154,7 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 	if (o->voice && o->voice[0] && strlen(o->voice) < sizeof(voice)) snprintf(voice, sizeof(voice), "%s", o->voice);
 	if (o->speed >= 0.5 && o->speed <= 2) speed = o->speed;
 	snprintf(sp, sizeof(sp), "%.2f", speed);
-	char *av[24];
+	char *av[28];
 	int k = 0;
 	if (studio) {   /* (the contact's id and the model's go on the command line: the helper checks them again) */
 		av[k++] = (char *)talk_cmd, av[k++] = "call", av[k++] = (char *)o->contact;
@@ -151,6 +162,7 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 	} else {
 		tmp_paths();
 		av[k++] = (char *)call_cmd, av[k++] = model, av[k++] = voice, av[k++] = sp;
+		if (self_exe[0]) av[k++] = "--cyberslate", av[k++] = self_exe;
 		if (o->prompt && o->prompt[0]) {
 			if (!put_file(prompt_f, o->prompt)) NO("The call couldn't be set up");
 			av[k++] = "--prompt", av[k++] = prompt_f;
@@ -160,10 +172,7 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 			av[k++] = "--history", av[k++] = hist_f;
 		}
 		if (o->tools && o->tools[0]) {
-			char *oa = studio_model ? llm_tools_to_openai(o->tools) : NULL;
-			int ok = put_file(tools_f, oa ? oa : o->tools);
-			free(oa);
-			if (!ok) NO("The call couldn't be set up");
+			if (!put_file(tools_f, o->tools)) NO("The call couldn't be set up");
 			av[k++] = "--tools", av[k++] = tools_f;
 		}
 		if (o->can_end) av[k++] = "--end-tool";
@@ -190,8 +199,8 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 	}
 	logm("call: %s (%s, %s at %s×%s%s%s%s)", owner, model, voice, sp, o->prompt && o->prompt[0] ? ", its prompt" : "",
 	     o->tools && o->tools[0] ? ", tools" : "", o->can_end ? ", may hang up" : "", o->ptt ? ", push to talk" : "");
-	if (o->first && o->first[0]) one_line(one, 7900, o->first), helper_sendf(&h, "first %s", one);
-	else if (o->open && o->open[0]) one_line(one, 7900, o->open), helper_sendf(&h, "open %s", one);
+	if (o->first && o->first[0]) send_long("first", "first_file", o->first);
+	else if (o->open && o->open[0]) send_long("open", "open_file", o->open);
 	return 1;
 }
 void call_end(void) {
@@ -248,10 +257,8 @@ void call_mute(int m) {
 	if (on && duplex) helper_sendf(&h, "mute %d", m ? 1 : 0);
 }
 void call_say(const char *text) {
-	static char one[8000];   /* (helper_sendf's line holds 8 kB) */
 	if (!on || duplex || !text || !text[0]) return;
-	one_line(one, 7900, text);
-	helper_sendf(&h, "say %s", one);
+	send_long("say", "say_file", text);
 }
 void call_speed(double f) {
 	if (on && !duplex && f >= 0.5 && f <= 2) helper_sendf(&h, "speed %.2f", f);
@@ -276,11 +283,16 @@ void call_vol_pip(int vol127) {
 	helper_sendf(&h, "pip %d", vol127);
 }
 void call_tool_result(const char *id, const char *text) {
-	/* tool results (docs, pages, tables) can be up to 7.5 kB within the helper's 8 kB line limit; newlines are
-	 * encoded as \v and restored by the helper so line-oriented text stays intact */
-	static char one[7600];
+	/* Short tool results pass inline (\n encoded as \v); longer ones (> 4 KB) pass via a 0600 file (result_file). */
+	static char one[4200];
 	if (!on || duplex || !id || !id[0]) return;
-	snprintf(one, sizeof(one), "%s", text ? text : "");
+	const char *s = text ? text : "";
+	if (strlen(s) > 4000) {
+		char p[96];
+		snprintf(p, sizeof(p), CALL_TMP "/call-res-%ld-%u.txt", (long)getpid(), ++msg_seq);
+		if (put_file(p, s)) { helper_sendf(&h, "result_file %s %s", id, p); return; }
+	}
+	snprintf(one, sizeof(one), "%s", s);
 	for (char *p = one; *p; p++)
 		if (*p == '\n') *p = '\v';
 		else if (*p == '\r') *p = ' ';

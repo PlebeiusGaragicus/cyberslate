@@ -1,6 +1,6 @@
 /*
- * llm_core.c — shared LLM provider resolution, the models' list (cache/models.txt) and their thinking efforts, the
- * Studio's default model, and tool schema conversion. Nothing here is the Agent's: llm_stream.c and call.c use it too.
+ * llm_core.c — shared LLM provider resolution, the models' list (cache/models.txt) and their thinking efforts, and the
+ * Studio's default model. Nothing here is the Agent's: llm_stream.c and call.c use it too.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -46,30 +46,6 @@ int llm_resolve_endpoint(const char *model, LlmEndpoint *ep, char *err, size_t e
 	snprintf(raw, sizeof(raw), "%s", ep->url);
 	llm_oai_completions_url(raw, ep->url, sizeof(ep->url));
 	return 0;
-}
-
-char *llm_tools_to_openai(const char *claude) {
-	int max = 8192;
-	jtok *t = malloc(sizeof(jtok) * (size_t)max);
-	int nt = t ? json_parse(claude, strlen(claude), t, max) : -1;
-	if (nt <= 0 || t[0].type != J_ARR) { free(t); return NULL; }
-	size_t cap = strlen(claude) * 2 + 64, n = 0;
-	char *o = malloc(cap);
-	if (!o) { free(t); return NULL; }
-	n += (size_t)snprintf(o, cap, "[");
-	for (int i = 0; i < t[0].size; i++) {
-		int e = json_at(t, 0, i), nm = e >= 0 ? json_get(claude, t, e, "name") : -1;
-		int d = e >= 0 ? json_get(claude, t, e, "description") : -1, pa = e >= 0 ? json_get(claude, t, e, "input_schema") : -1;
-		if (nm < 0 || pa < 0) continue;
-		n += (size_t)snprintf(o + n, cap - n, "%s{\"type\":\"function\",\"function\":{\"name\":\"%.*s\"",
-				      n > 1 ? "," : "", t[nm].end - t[nm].start, claude + t[nm].start);
-		if (d >= 0) n += (size_t)snprintf(o + n, cap - n, ",\"description\":\"%.*s\"", t[d].end - t[d].start, claude + t[d].start);
-		n += (size_t)snprintf(o + n, cap - n, ",\"parameters\":%.*s}}", t[pa].end - t[pa].start, claude + t[pa].start);
-		if (n >= cap) { free(o), free(t); return NULL; }
-	}
-	snprintf(o + n, cap - n, "]");
-	free(t);
-	return o;
 }
 
 /* ---- thinking efforts (OpenAI's reasoning_effort values, lowest first) ---- */

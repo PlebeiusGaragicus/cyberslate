@@ -120,6 +120,15 @@ try:
     check("tool calls sent with no index: both kept, each with its own arguments",
           rc == 0 and calls == [{"id": "a1", "name": "add", "input": {"a": 1}}, {"id": "b2", "name": "add", "input": {"a": 2}}] and evs[-1] == {"e": "done", "v": "tool_use"}, calls)
 
+    # ---- OpenAI tool call cut mid-arguments: dropped instead of emitted with {} ----
+    def cut_oa_tool(h, b, n):
+        h.sse()
+        h.ev({"choices": [{"index": 0, "delta": {"content": "Checking."}, "finish_reason": None}]})
+        h.ev({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": {"name": "add", "arguments": "{\"a\":"}}]}}]})
+    rc, evs, seen = stream(dict(ASK, tools=TOOL), cut_oa_tool)
+    check("OpenAI tool call cut mid-arguments: not emitted as empty call",
+          rc == 0 and not [e for e in evs if e["e"] == "tool"] and evs[-1] == {"e": "done", "v": "cut"}, evs)
+
     # ---- the Studio's models only ----
     rc, evs, seen = stream({"system": "x" * 6000, "messages": [{"role": "user", "content": "hi"}], "model": "claude-opus-5-5"}, whole_thinking, home, "local")
     check("`local`: Claude is refused whatever the request's shape, and nothing is sent", rc == 1 and not seen and "local Studio only" in evs[-1]["v"], evs)

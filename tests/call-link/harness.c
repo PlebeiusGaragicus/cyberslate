@@ -17,7 +17,7 @@ static void feed(double secs, int voiced_on)   /* as rx_main: 20 ms of sound (or
 	static double ph;
 	for (int i = 0; i < (int)(secs * 50) && !quitting; i++) {
 		pthread_mutex_lock(&mu);
-		if (state == HEARING || bg_listen) {
+		if (state == HEARING) {
 			for (int k = 0; k < 320; k++) {
 				int16_t s = 0;
 				if (voiced_on) {

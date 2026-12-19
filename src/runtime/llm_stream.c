@@ -344,16 +344,19 @@ static int oa_event(const char *d, size_t n, char *err, size_t errn) {   /* 1 = 
 	return 0;
 }
 static void oa_finish(void) {   /* its answer as blocks: the text, then the calls */
+	int emitted = 0;
 	if (oa_text.n) snprintf(blk[nblk].type, sizeof(blk[nblk].type), "text"), blk[nblk].text = oa_text, nblk++;
 	for (int i = 0; i < oa_ncall && nblk < MAX_BLOCKS; i++) {
 		Block *k = &oa_call[i];
 		if (!k->name[0]) continue;
+		if (cut && !(k->json.n && json_object(k->json.s, k->json.n))) continue;
 		if (!k->id[0]) snprintf(k->id, sizeof(k->id), "call_%d", i + 1);
 		snprintf(k->type, sizeof(k->type), "tool_use");
 		blk[nblk++] = *k;
 		emit_tool(k);
+		emitted++;
 	}
-	if (oa_ncall && !strcmp(stop_reason, "end_turn")) snprintf(stop_reason, sizeof(stop_reason), "tool_use");   /* (some servers say "stop") */
+	if (emitted && !strcmp(stop_reason, "end_turn")) snprintf(stop_reason, sizeof(stop_reason), "tool_use");   /* (some servers say "stop") */
 }
 
 /* ---- the request: REQ's messages for the endpoint ------------------------------------------------------------- */
@@ -621,12 +624,12 @@ static int call(const char *body, char *err, size_t errn) {
 		snprintf(err, errn, "%s reported an error: %s", conf.claude ? "Claude" : "The model", e);
 		return -1;
 	}
+	if (!done && !stop_reason[0]) snprintf(stop_reason, sizeof(stop_reason), "cut"), cut = 1;   /* (the connection ended mid-answer) */
 	if (!conf.claude) oa_finish();
 	if (!nblk && !done) {
 		snprintf(err, errn, timed_out ? "No answer (timed out)" : "No answer (the connection ended)");
 		return -1;
 	}
-	if (!done && !stop_reason[0]) snprintf(stop_reason, sizeof(stop_reason), "cut"), cut = 1;   /* (the connection ended mid-answer) */
 	return 0;
 }
 

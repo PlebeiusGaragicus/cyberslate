@@ -164,6 +164,12 @@ if [ -n "$HOST" ]; then
 	fresh "$B/cyberslate-btd-host" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_int.h" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-host/libbtstack.a" ||
 		cc -O1 -g -Wall -Wextra -Wl,-dead_strip $BT_INC -o "$B/cyberslate-btd-host" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_stpbt.c" "$B/lib-host/libbtstack.a" -lm
 	ls -l "$B/cyberslate-btd-host"
+	fresh "$L/sonic.o" "$R/third_party/sonic.c" ||
+		cc -O2 -c -o "$L/sonic.o" "$R/third_party/sonic.c"
+	fresh "$B/cyberslate-call-host" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/sco_cue.c" "$A/sco_cue.h" "$A/host_audio_stubs.c" "$R/toolkit/json.c" "$R/toolkit/json.h" "$L/sonic.o" ||
+		cc -O1 -g -Wall -Wextra -I"$A" -I"$D" -I"$S" -I"$R" -I"$R/toolkit" -o "$B/cyberslate-call-host" \
+			"$A/cyberslate_call.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/sco_cue.c" "$A/host_audio_stubs.c" "$R/toolkit/json.c" "$L/sonic.o" -lpthread -lm
+	ls -l "$B/cyberslate-call-host"
 	exit 0
 fi
 for f in $LINUX_ONLY; do SRCS="$SRCS $(w "$f")"; done

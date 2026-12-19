@@ -42,7 +42,7 @@ open(f"{out}/call_copy.c", "w").write(call)
 L = f"{B}/cyberslate-arm"
 cc = ["zig", "cc", "-target", "arm-linux-gnueabihf.2.20", "-mcpu=cortex_a7", "-O2", "-w", f"-I{src}", f"-I{src}/daemons", f"-I{src}/audio",
       f"-I{src}/sidecars", f"-I{src}/toolkit", f"-I{B}/rnnoise-0.1/include", f"-I{B}/sbc-2.0", f"-I{out}", "-o", f"{out}/call-link", f"{T}/harness.c"]
-cc += [f"{src}/audio/{f}.c" for f in ("mic_wave", "sco_dict", "stt_ws", "sco_session", "cvsd", "msbc", "memo_clean")] + [f"{src}/toolkit/json.c"]
+cc += [f"{src}/audio/{f}.c" for f in ("mic_wave", "sco_dict", "stt_ws", "sco_session", "sco_cue", "cvsd", "msbc", "memo_clean")] + [f"{src}/toolkit/json.c"]
 cc += [f"{L}/rnnoise/librnnoise.a", f"{L}/sbc/libsbc.a", f"{L}/sonic.o", "-lpthread", "-lm", "-ldl"]
 r = subprocess.run(cc, capture_output=True, text=True)
 check("the harness builds around the helper's source", r.returncode == 0, r.stderr[-600:])
