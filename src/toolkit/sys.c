@@ -351,15 +351,26 @@ int read_file(const char *path, char *buf, size_t n) {
 	buf[got] = 0;
 	return (int)got;
 }
+const char *cs_run_dir(void) { return env_or("CYBERSLATE_RUN_DIR", "/tmp/cyberslate"); }
+const char *run_path(const char *name) {
+	static char ring[8][256];
+	static int idx;
+	char *b = ring[idx++ & 7];
+	snprintf(b, 256, "%s/%s", cs_run_dir(), name);
+	return b;
+}
 void ensure_runtime_dirs(void) {
-	if (mkdir("/tmp/cyberslate", 0777) == 0) chmod("/tmp/cyberslate", 01777);
+	const char *rd = cs_run_dir();
+	if (mkdir(rd, 0777) == 0 && !strcmp(rd, "/tmp/cyberslate")) chmod(rd, 01777);
 	mkdir("/var/run/cyberslate", 0755);
 }
 int write_file(const char *path, const char *s) {   /* (a crash or a power cut mid-write leaves the old file, not half) */
 	char tmp[1200];
 	if (snprintf(tmp, sizeof(tmp), "%s.tmp.%d", path, (int)getpid()) >= (int)sizeof(tmp)) return -1;
 	FILE *f = fopen(tmp, "w");
-	if (!f && errno == ENOENT && (!strncmp(path, "/tmp/cyberslate/", 16) || !strncmp(path, "/var/run/cyberslate/", 20))) {
+	const char *rd = cs_run_dir();
+	size_t rdl = strlen(rd);
+	if (!f && errno == ENOENT && ((!strncmp(path, rd, rdl) && path[rdl] == '/') || !strncmp(path, "/tmp/cyberslate/", 16) || !strncmp(path, "/var/run/cyberslate/", 20))) {
 		ensure_runtime_dirs();
 		f = fopen(tmp, "w");
 	}

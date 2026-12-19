@@ -85,7 +85,7 @@ static double scale_ms(double ms) {   /* CYBERSLATE_WIFI_SCALE speeds up timers 
 	if (k < 0) k = getenv("CYBERSLATE_WIFI_SCALE") ? atof(getenv("CYBERSLATE_WIFI_SCALE")) : 1, k = k > 0 ? k : 1;
 	return ms * k;
 }
-#define PROVEN_FILE "/tmp/cyberslate/net-ok"   /* the last proof's time, for the next of our apps (no grey flash as it opens) */
+#define PROVEN_FILE run_path("net-ok")   /* the last proof's time, for the next of our apps (no grey flash as it opens) */
 #define PROBE_DEFAULT \
 	"curl -s -m 5 http://spectrum.s3.amazonaws.com/kindle-wifi/wifistub-eink.html 2>/dev/null | " \
 	"grep -c 81ce4465-7167-4dcb-835b-dcc9e44c112a"

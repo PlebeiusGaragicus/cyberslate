@@ -151,9 +151,11 @@ class World(Slate):
         open(f"{self.home}/config/button.conf", "w").write(f"tap={MODES[mode]}\n")
         open(f"{self.home}/config/voice.env", "w").write("API_KEY=stand-in-key\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n")   # (the Studio's key: Save for offline; VOICE_URL: never the real Studio with a stand-in key)
         for name, text in (conf or {}).items(): open(f"{self.home}/config/{name}", "w").write(text)
+        os.makedirs(f"{self.tmp}/run", exist_ok=True)
         self.fifo, self.log, self.slept, self.hlog = f"{self.tmp}/in", f"{self.home}/logs/cyberslate.txt", f"{self.tmp}/slept", f"{self.tmp}/helper.txt"
         os.mkfifo(self.fifo)
         e = dict(os.environ, CYBERSLATE_HOME=self.home, CYBERSLATE_DIR=World.kd, CYBERSLATE_SECRETS=f"{self.tmp}/sec",
+                 CYBERSLATE_RUN_DIR=f"{self.tmp}/run",
                  CYBERSLATE_BOOKS=f"{self.home}/media/books",
                  AUDIOBOOKS_DIR=f"{self.home}/media/audiobooks", PODCASTS_DIR=f"{self.home}/media/podcasts",
                  CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=self.log, CYBERSLATE_INPUT=self.fifo, CYBERSLATE_SCREEN="1072x1448@300",
@@ -562,7 +564,7 @@ def main(a):
         os.chmod(f"{World.kd}/bin/{n}", 0o755)
     lines = []
     try:
-        with ThreadPoolExecutor(max_workers=jobs or min(48, 6 * (os.cpu_count() or 4))) as ex:
+        with ThreadPoolExecutor(max_workers=jobs or min(16, 2 * (os.cpu_count() or 4))) as ex:
             started = {}   # (the minute-long cells first; printed in the table's order, each as soon as those before it are done)
             for c in sorted(todo, key=lambda c: not c.first): started[c.name] = ex.submit(run_cell, c, program, keep, verbose)
             for c in todo:

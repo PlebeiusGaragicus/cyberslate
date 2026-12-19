@@ -190,7 +190,7 @@ u0 = len(upds())
 s.tap(230, 965, 2.0)         # Keyboard mic key
 import re
 check("Dictation borrowed active call (no cyberslate-mic spawned)",
-      not os.path.exists(mic_log) and bool(re.search(r"in dictate /tmp/cyberslate/dictate-\d+\.wav 120", read(call_log))))
+      not os.path.exists(mic_log) and bool(re.search(rf"in dictate {re.escape(s.env['CYBERSLATE_RUN_DIR'])}/dictate-\d+\.wav 120", read(call_log))))
 check("Dictation started and listening",
       s.logged("dictate: sharing the call's microphone") and s.logged("dictate: listening"))
 shot("4-dictate-over-call")

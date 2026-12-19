@@ -86,9 +86,9 @@
 #include "shell.h"
 #include "speak.h"
 
-#define PUB env_or("CYBERSLATE_AWAKE_FILE", "/tmp/cyberslate/awake")
+#define PUB env_or("CYBERSLATE_AWAKE_FILE", run_path("awake"))
 #define PUB_MS 5000.0
-#define LIGHT_LAST env_or("CYBERSLATE_LIGHT_FILE", "/tmp/cyberslate/light")   /* (light.c's: "LEVEL MAX"; the variable: tests) */
+#define LIGHT_LAST env_or("CYBERSLATE_LIGHT_FILE", run_path("light"))   /* (light.c's: "LEVEL MAX"; the variable: tests) */
 #define JOB_MS 30000.0        /* a job: keep_awake asked this recently */
 static double job_at = -1e9;   /* a job was last seen asking (keep_awake, Podcasts fetching) */
 static double job_since_ms;     /* … since (0: no job now) */

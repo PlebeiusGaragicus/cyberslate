@@ -32,14 +32,16 @@ def wait_for(fn, secs=6.0):
     return False
 
 class MockBtd:
-    """Minimal UNIX socket responder so btd_active() == 1 and btd_cmd('status') succeeds."""
+    """Minimal UNIX socket responder supporting status/ping AND subscribe/broadcast for real btd_dispatch_line routing."""
     def __init__(self, path):
         self.path = path
         self.stop_ev = threading.Event()
+        self.subs = []
+        self.lock = threading.Lock()
         if os.path.exists(path): os.unlink(path)
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.srv.bind(path)
-        self.srv.listen(8)
+        self.srv.listen(16)
         self.srv.settimeout(0.2)
         self.t = threading.Thread(target=self._run, daemon=True)
         self.t.start()
@@ -49,10 +51,16 @@ class MockBtd:
             try: conn, _ = self.srv.accept()
             except socket.timeout: continue
             except OSError: break
+            keep = False
             try:
                 conn.settimeout(0.5)
                 req = conn.recv(256).decode("utf-8", "replace").strip()
-                if req == "status":
+                if req == "subscribe":
+                    conn.sendall(b"ok subscribed\n")
+                    with self.lock:
+                        self.subs.append(conn)
+                    keep = True
+                elif req == "status":
                     conn.sendall(b"ok power=on state=2 count=1 name=TestPhones route=both\n")
                 elif req == "ping":
                     conn.sendall(b"ok pong\n")
@@ -61,14 +69,33 @@ class MockBtd:
             except OSError:
                 pass
             finally:
-                try: conn.close()
-                except OSError: pass
+                if not keep:
+                    try: conn.close()
+                    except OSError: pass
+
+    def emit(self, line):
+        data = (line + "\n").encode()
+        with self.lock:
+            alive = []
+            for sc in self.subs:
+                try:
+                    sc.sendall(data)
+                    alive.append(sc)
+                except OSError:
+                    try: sc.close()
+                    except OSError: pass
+            self.subs = alive
 
     def close(self):
         self.stop_ev.set()
         try: self.srv.close()
         except OSError: pass
         self.t.join(timeout=2)
+        with self.lock:
+            for sc in self.subs:
+                try: sc.close()
+                except OSError: pass
+            self.subs = []
         if os.path.exists(self.path): os.unlink(self.path)
 
 tmp = tempfile.mkdtemp(prefix="pbtn-test-")
@@ -133,8 +160,57 @@ try:
         s.tap(684, 922, 0.8)
         s.tap(540, 576, 0.8)
         check("audiobooks: PlayerSleepCard picks 15 min", s.logged("audiobooks: sleep timer 15 min"), s.logtext()[-400:])
+        # PlayerSession power key -> sleep screen -> power key back
+        s._line("powerkey 1 0 0 0"); s.wait(0.6)
+        check("audiobooks: PlayerSession power key opens sleep screen",
+              s.logged("audiobooks: power button: the sleep screen"), s.logtext()[-400:])
+        s._line("powerkey 1 0 0 0"); s.wait(0.6)
+        check("audiobooks: second power key closes sleep screen",
+              s.logged("audiobooks: the sleep screen: over"), s.logtext()[-400:])
     finally:
         s.close()
+
+    # 1b. Full daemon socket path: MockBtd subscribe -> event media 1 pause/play -> btd_dispatch_line -> fifo -> audiobooks
+    open(play_log, "w").close()
+    ev_dir = f"{tmp}/ev"
+    os.makedirs(f"{ev_dir}/run", exist_ok=True)
+    ev_home = f"{ev_dir}/home"
+    shutil.copytree(f"{root}/tools/shots-seed", ev_home)
+    os.makedirs(f"{ev_home}/logs", exist_ok=True)
+    ev_log = f"{ev_home}/logs/cyberslate.txt"
+    touch_fifo = f"{ev_dir}/touch.ev"
+    os.mkfifo(touch_fifo)
+    tfd = os.open(touch_fifo, os.O_RDWR)
+    import subprocess
+    ev_env = dict(os.environ, CYBERSLATE_HOME=ev_home, CYBERSLATE_DIR=kd, CYBERSLATE_SECRETS=f"{ev_dir}/sec",
+                  CYBERSLATE_RUN_DIR=f"{ev_dir}/run", CYBERSLATE_BOOKS=f"{ev_home}/media/books",
+                  AUDIOBOOKS_DIR=f"{ev_home}/media/audiobooks", PODCASTS_DIR=f"{ev_home}/media/podcasts",
+                  CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=ev_log, CYBERSLATE_SCREEN="1072x1448@300",
+                  CYBERSLATE_EVDEV="1", CYBERSLATE_TOUCH=touch_fifo,
+                  CYBERSLATE_BTD_SOCK=btd_sock, CYBERSLATE_PLAY_CMD=play_cmd)
+    ev_p = subprocess.Popen([host, "audiobooks"], env=ev_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        check("btd socket: radio watcher subscribed to MockBtd", wait_for(lambda: len(btd.subs) > 0, 5.0))
+        own_in = f"{ev_dir}/run/input.{ev_p.pid}"
+        wait_for(lambda: os.path.exists(own_in) and "loaded " in read_f(ev_log), 6.0)
+        time.sleep(0.3)
+        cs = int(time.time() * 100) + 1000
+        with open(own_in, "w") as inf:
+            px, py = round(200 * 1072 / 758), round(220 * 1072 / 758)
+            inf.write(f"{cs} down {px} {py} 0 0\n{cs + 8} up {px} {py} 0 0\n")
+            inf.flush()
+        check("btd socket: audiobook playback started", wait_for(lambda: "\ngo " in read_f(play_log), 6.0), read_f(play_log))
+        btd.emit("event media 1 pause")
+        check("btd socket: event media 1 pause routes through btd_dispatch_line to pause",
+              wait_for(lambda: "pause\n" in read_f(play_log), 4.0), (read_f(play_log), read_f(ev_log)[-400:]))
+        btd.emit("event media 1 play")
+        check("btd socket: event media 1 play routes through btd_dispatch_line to resume",
+              wait_for(lambda: "resume\n" in read_f(play_log), 4.0), (read_f(play_log), read_f(ev_log)[-400:]))
+    finally:
+        os.close(tfd)
+        ev_p.terminate()
+        try: ev_p.wait(timeout=3)
+        except subprocess.TimeoutExpired: ev_p.kill(); ev_p.wait()
 
     # 2. Audiobooks under legacy stack (no btd socket): headphones() yields to helper stdout (no double-fire)
     open(play_log, "w").close()

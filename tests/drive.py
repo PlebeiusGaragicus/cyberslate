@@ -126,10 +126,12 @@ class Slate:
             return
         shutil.copytree(seed or f"{ROOT}/tools/shots-seed", self.home)
         os.makedirs(f"{self.home}/logs", exist_ok=True)
+        os.makedirs(f"{self.tmp}/run", exist_ok=True)
         self.fifo, self.log = f"{self.tmp}/in", f"{self.home}/logs/cyberslate.txt"
         os.mkfifo(self.fifo)
         kdir = make_cs_dir(f"{self.tmp}/cyberslate")
         e = dict(os.environ, CYBERSLATE_HOME=self.home, CYBERSLATE_DIR=kdir, CYBERSLATE_SECRETS=f"{self.tmp}/sec",
+                 CYBERSLATE_RUN_DIR=f"{self.tmp}/run",
                  CYBERSLATE_BOOKS=f"{self.home}/media/books",
                  AUDIOBOOKS_DIR=f"{self.home}/media/audiobooks", PODCASTS_DIR=f"{self.home}/media/podcasts",
                  CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=self.log, CYBERSLATE_INPUT=self.fifo, CYBERSLATE_SCREEN="1072x1448@300",

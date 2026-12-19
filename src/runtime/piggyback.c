@@ -46,7 +46,7 @@ static long next_id = 1;
 extern Screen piggyback_ask;
 
 static const char *run_dir(void) { return env_or("HOSTNET_RUN", "/var/run/hostnet"); }
-static const char *spool(void) { return env_or("CYBERSLATE_PIGGYBACK_SPOOL", "/tmp/cyberslate/piggyback"); }
+static const char *spool(void) { return env_or("CYBERSLATE_PIGGYBACK_SPOOL", run_path("piggyback")); }
 static void hostnet(char *cmd, size_t n, const char *args) {
 	char q[700], hp[640];
 	const char *h = getenv("CYBERSLATE_HOSTNET");

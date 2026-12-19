@@ -34,7 +34,7 @@
 
 #include "cyberslate.h"
 
-#define FRONT "/tmp/cyberslate/front"
+#define FRONT run_path("front")
 #define ROT_BYTES (1400 * 1024)
 
 void front_set(const char *app) { write_file(FRONT, app); }
@@ -45,7 +45,7 @@ static long rd(const char *name) { return batt_read(name); }   /* (sys.c: the Ba
 static void front_app(char *o, size_t n) {
 	char b[64];
 	snprintf(o, n, "kindle");
-	if (read_file("/tmp/cyberslate/app.pid", b, sizeof(b)) <= 0 || atoi(b) <= 0 || kill(atoi(b), 0) != 0) return;
+	if (read_file(run_path("app.pid"), b, sizeof(b)) <= 0 || atoi(b) <= 0 || kill(atoi(b), 0) != 0) return;
 	if (read_file(FRONT, b, sizeof(b)) > 0 && b[0]) {
 		b[strcspn(b, " \n\t")] = 0;
 		snprintf(o, n, "%s", b);
@@ -81,7 +81,7 @@ void battlog_line(char *o, size_t n, long ma, int audio) {
 	int wifi = read_file("/sys/class/net/wlan0/operstate", b, sizeof(b)) > 0 && !strncmp(b, "up", 2);
 	if (battlog_more) battlog_more(more, sizeof(more));
 	snprintf(o, n, "%ld %ld %ld %ld %s %s %d %d %d%s\n", (long)time(NULL), rd("capacity"), rd("charge_now") / 1000, ma, st, app, wifi,
-		 audio, exists("/tmp/cyberslate/asleep"), more);
+		 audio, exists(run_path("asleep")), more);
 }
 static void loop(void) {
 	char path[600], rot[620];

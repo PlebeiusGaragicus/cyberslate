@@ -33,13 +33,11 @@
 #include "cyberslate.h"
 #include "shell.h"
 
-/* (RAM) runtime markers, /tmp/cyberslate/… */
-static const char *tmp_file(char *b, size_t n, const char *what) { snprintf(b, n, "/tmp/%s/%s", prog_exe, what); return b; }
-static char ks_[64], bt_[64], ap_[64], bw_[64];
-#define KINDLE_SIDE env_or("CYBERSLATE_KINDLE_SIDE", tmp_file(ks_, sizeof(ks_), "kindle-side"))
-#define BOOTED tmp_file(bt_, sizeof(bt_), "booted")             /* the watcher has run since this boot */
-#define APP_PID env_or("CYBERSLATE_APP_PID", tmp_file(ap_, sizeof(ap_), "app.pid"))
-#define BOOT_WAIT tmp_file(bw_, sizeof(bw_), "boot-wait")       /* startup_boot still waiting for Home */
+/* (RAM) runtime markers, run_dir()/… */
+#define KINDLE_SIDE env_or("CYBERSLATE_KINDLE_SIDE", run_path("kindle-side"))
+#define BOOTED run_path("booted")                               /* the watcher has run since this boot */
+#define APP_PID env_or("CYBERSLATE_APP_PID", run_path("app.pid"))
+#define BOOT_WAIT run_path("boot-wait")                         /* startup_boot still waiting for Home */
 
 enum { SU_KINDLE = 0, SU_APPS = 1, SU_ONLY = 2 };
 
@@ -47,9 +45,9 @@ int startup_stay;   /* this app process: Apps or CyberSlate-only mode (read at s
 static int kindle_opening;   /* Settings › Kindle was tapped: intentional handoff to Amazon's UI */
 
 static const char *arming_path(void) { return env_or("CYBERSLATE_BOOT_ARMING", "/var/local/cyberslate/boot-arming"); }
-static const char *armed_path(void) { return env_or("CYBERSLATE_STARTUP_ARMED", "/tmp/cyberslate/startup-armed"); }
-static const char *chosen_path(void) { return env_or("CYBERSLATE_KINDLE_CHOSEN", "/tmp/cyberslate/kindle-chosen"); }
-static const char *heartbeat_path(void) { return env_or("CYBERSLATE_HEARTBEAT", "/tmp/cyberslate/heartbeat"); }
+static const char *armed_path(void) { return env_or("CYBERSLATE_STARTUP_ARMED", run_path("startup-armed")); }
+static const char *chosen_path(void) { return env_or("CYBERSLATE_KINDLE_CHOSEN", run_path("kindle-chosen")); }
+static const char *heartbeat_path(void) { return env_or("CYBERSLATE_HEARTBEAT", run_path("heartbeat")); }
 static void upstart_job_path(char *p, size_t n) {
 	snprintf(p, n, "%s/cyberslate-startup.conf", env_or("CYBERSLATE_UPSTART_DIR", "/etc/upstart"));
 }
@@ -206,7 +204,7 @@ void startup_boot(void) {
 	char kf[600];
 	snprintf(kf, sizeof(kf), "%s/KINDLE", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
 	const char *rkf = env_or("CYBERSLATE_ROOT_KINDLE_FILE", "/mnt/us/KINDLE");
-	if (access("/tmp/cyberslate/boot-fallback", F_OK) == 0 || access(kf, F_OK) == 0 || access(rkf, F_OK) == 0) {
+	if (access(run_path("boot-fallback"), F_OK) == 0 || access(kf, F_OK) == 0 || access(rkf, F_OK) == 0) {
 		logm("startup: fallback/KINDLE escape active: staying on Amazon's side");
 		return;
 	}

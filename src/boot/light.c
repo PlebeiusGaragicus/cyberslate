@@ -36,7 +36,7 @@ void light_read(void) {   /* (waits for powerd: two processes under lipc; <0.5 m
 /* Reading the level without blocking the loop on powerd (two lipc-get-prop calls take ~50–100 ms each): light_recall
  * loads the last known level from LIGHT_LAST (RAM) so a fresh start draws it at once; light_read_bg queries powerd in
  * the background and calls CHANGED if the answer differs (a level set since the query, or a fade under way, wins). */
-#define LIGHT_LAST "/tmp/cyberslate/light"
+#define LIGHT_LAST run_path("light")
 static int light_said = -1, light_said_mx;
 static double light_set_at;
 static void light_note(void) {   /* (kept for the next start, when it changed) */
@@ -91,7 +91,7 @@ int light_level(void) { return light_lv < 0 ? 0 : light_lv; }
 int light_max(void) { return light_mx; }
 static int lm_base = -1, lm_target = -1;   /* the level to come back to (-1: none kept); where the light is going */
 #define FADE_STEPS 14          /* at most: a lipc call takes ~0.1 s, so 23 steps (24 → 1) wouldn't fit in 2 s; levels skip */
-#define FADE_TOK "/tmp/cyberslate/lightfade"
+#define FADE_TOK run_path("lightfade")
 /* The fade: one shell loop in the background (a step every FADE_MS / steps; each lipc call takes ~0.1 s), stopped by
  * the next fade or a manual light_set. Each fade writes its token number to FADE_TOK before the loop starts; the loop
  * checks it before every step and exits if another token or 0 is there (using a token avoids the race where a stop
@@ -141,8 +141,8 @@ static void fade_to(int to) {
 	for (int i = 1; i <= m && k < (int)sizeof(cmd) - 120; i++)
 		k += snprintf(cmd + k, sizeof(cmd) - (size_t)k, " %d", from + (int)lround((double)(to - from) * i / m));
 	snprintf(cmd + k, sizeof(cmd) - (size_t)k,
-		 "; do read t < " FADE_TOK " 2>/dev/null; [ \"$t\" = %u ] || exit 0; lipc-set-prop com.lab126.powerd flIntensity $v; usleep %ld; done",
-		 fade_n, us > 0 ? us : 0);
+		 "; do read t < '%s' 2>/dev/null; [ \"$t\" = %u ] || exit 0; lipc-set-prop com.lab126.powerd flIntensity $v; usleep %ld; done",
+		 FADE_TOK, fade_n, us > 0 ? us : 0);
 	run_bg(cmd);
 	light_lv = to, fd_from = from, fd_to = to, fd_at = now_ms();
 	if (light_asking) light_set_at = -1;
@@ -211,7 +211,6 @@ void light_mode(int mode, const char *who) {
  * its target is saved in wake_to for light_woke (writing the target here would relight the screen right after powerd
  * turns it off). A step already in flight (~0.1 s per lipc call) can still land after powerd turns the light off, so
  * stopping a fade also schedules a 0 write 0.4 s later if FADE_TOK is still "asleep". */
-#define AFTER_STOP_OFF "usleep 400000; read t < " FADE_TOK " 2>/dev/null; [ \"$t\" = asleep ] && lipc-set-prop com.lab126.powerd flIntensity 0"
 void light_sleeping(void) {
 	asleep = 1, coming_at = -1e9;
 	if (powerd_active()) {
@@ -222,7 +221,11 @@ void light_sleeping(void) {
 	if (fd_from < 0 || now_ms() - fd_at >= LIGHT_FADE_MS + 1000) { write_file(FADE_TOK, "asleep\n"); return; }
 	fd_from = -1;
 	write_file(FADE_TOK, "asleep\n");   /* (the loop's next look ends it) */
-	run_bg(AFTER_STOP_OFF);
+	char off_cmd[420];
+	snprintf(off_cmd, sizeof(off_cmd),
+		 "usleep 400000; read t < '%s' 2>/dev/null; [ \"$t\" = asleep ] && lipc-set-prop com.lab126.powerd flIntensity 0",
+		 FADE_TOK);
+	run_bg(off_cmd);
 	wake_to = fd_to;
 	logm("light: the sleep: the fade stopped; %d at the wake", fd_to);
 }

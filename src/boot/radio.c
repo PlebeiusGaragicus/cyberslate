@@ -112,17 +112,16 @@ static int running(const char *comm) {   /* a process called COMM (its /proc/PID
 	if (d) closedir(d);
 	return found;
 }
-static const char *run_dir(void) { return env_or("CYBERSLATE_RUN_DIR", "/tmp/cyberslate"); }
 static void who_was_up(char *o, size_t n) {   /* what of ours could have asked (the guard can't see who did) */
 	char b[64] = "", p[256];
 	int k = 0;
 	o[0] = 0;
 	if (read_file("/var/run/kssh.pid", b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0) k += snprintf(o + k, n - k, "sshd runs; ");
-	snprintf(p, sizeof(p), "%s/sleep-syncing", run_dir());
+	snprintf(p, sizeof(p), "%s/sleep-syncing", cs_run_dir());
 	if (exists(p)) k += snprintf(o + k, n - k, "a sleep sync runs; ");
-	snprintf(p, sizeof(p), "%s/app.pid", run_dir());
+	snprintf(p, sizeof(p), "%s/app.pid", cs_run_dir());
 	if (read_file(p, b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0) {
-		snprintf(p, sizeof(p), "%s/front", run_dir());
+		snprintf(p, sizeof(p), "%s/front", cs_run_dir());
 		if (read_file(p, b, sizeof(b)) > 0) {
 			b[strcspn(b, " \n")] = 0;
 			k += snprintf(o + k, n - k, "%s in front; ", b);
@@ -159,8 +158,8 @@ static void look(const char *why) {
 	/* auto-disable Bluetooth after bt_idle_min with nothing connected */
 	int im = idle_min();
 	char f[32] = "", fp[256], ap[256];
-	snprintf(fp, sizeof(fp), "%s/front", run_dir());
-	snprintf(ap, sizeof(ap), "%s/asleep", run_dir());
+	snprintf(fp, sizeof(fp), "%s/front", cs_run_dir());
+	snprintf(ap, sizeof(ap), "%s/asleep", cs_run_dir());
 	if (read_file(fp, f, sizeof(f)) > 0) f[strcspn(f, " \n")] = 0;
 	int quiet = b == 1 && im > 0 && !exists(ap) && strcmp(f, "bluetooth") && !running("cyberslate-bitchat");
 	static int calls_said;   /* (said once a stretch: the minute's look comes back here for as long as it lasts) */

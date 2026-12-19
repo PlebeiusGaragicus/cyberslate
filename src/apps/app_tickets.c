@@ -340,7 +340,7 @@ void tickets_from_panel(void) {
 	char d[600], id[32], p[700], from[32] = "";
 	if (top() == &status_screen) pop();
 	ui_draw_now();
-	read_file("/tmp/cyberslate/front", from, sizeof(from));
+	read_file(run_path("front"), from, sizeof(from));
 	from[strcspn(from, "\n")] = 0;
 	dir(d, sizeof(d));
 	mkdir(d, 0755);
@@ -357,7 +357,7 @@ void tickets_from_panel(void) {
  * the text, as from the panel */
 void tickets_from_pixels(const unsigned char *px_, int w, int h, int stride_, const float *pts, int np) {
 	char d[600], id[32], p[700], from[32] = "";
-	read_file("/tmp/cyberslate/front", from, sizeof(from));
+	read_file(run_path("front"), from, sizeof(from));
 	from[strcspn(from, "\n")] = 0;
 	dir(d, sizeof(d));
 	mkdir(d, 0755);

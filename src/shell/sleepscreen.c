@@ -50,9 +50,9 @@ void sleepd_start(const char *self);
 void startup_wake(void);   /* (startup.c) */
 int sleepscreen_save(const unsigned char *px, int w, int h, int stride);
 void sleepscreen_unsave(void);
-#define SLEEP_UNDER "/tmp/cyberslate/sleep-under"   /* (cyberslate.h) */
-#define HIBERNATED "/tmp/cyberslate/hibernated"      /* (cyberslate.h) */
-#define LOCK_SHOWN "/tmp/cyberslate/lock-shown"     /* (cyberslate.h) */
+#define SLEEP_UNDER run_path("sleep-under")   /* (cyberslate.h) */
+#define HIBERNATED run_path("hibernated")      /* (cyberslate.h) */
+#define LOCK_SHOWN run_path("lock-shown")     /* (cyberslate.h) */
 int sleep_grab(const char *path);
 int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
 
@@ -184,10 +184,10 @@ int sleep_grab(const char *path) {
 	return r;
 #endif
 }
-static void under_clear(void) { unlink(SLEEP_UNDER), unlink(SLEEP_UNDER ".app"), unlink(SLEEP_UNDER ".watch"), unlink(SLEEP_UNDER ".keep"); }
-static int app_alive(void) {   /* (our app runs: at `power 1` it grabs the screen itself, SLEEP_UNDER.app) */
+static void under_clear(void) { unlink(SLEEP_UNDER), unlink(run_path("sleep-under.app")), unlink(run_path("sleep-under.watch")), unlink(run_path("sleep-under.keep")); }
+static int app_alive(void) {   /* (our app runs: at `power 1` it grabs the screen itself, sleep-under.app) */
 	char b[32] = "";
-	int fd = open("/tmp/cyberslate/app.pid", O_RDONLY);
+	int fd = open(run_path("app.pid"), O_RDONLY);
 	if (fd < 0) return 0;
 	ssize_t k = read(fd, b, sizeof(b) - 1);
 	close(fd);
@@ -261,7 +261,7 @@ static int lock_shown(void) {   /* the app's lock shows (LOCK_SHOWN names the ap
 	if (fd < 0) return 0;
 	ssize_t k = read(fd, b, sizeof(b) - 1);
 	close(fd);
-	fd = open("/tmp/cyberslate/app.pid", O_RDONLY);
+	fd = open(run_path("app.pid"), O_RDONLY);
 	if (fd < 0) return 0;
 	ssize_t j = read(fd, a, sizeof(a) - 1);
 	close(fd);
@@ -271,22 +271,22 @@ static int under_pick(void) {
 	/* If the lock screen is still up from a wake, keep the previous sleep frame immediately rather than waiting for
 	 * the app's .keep marker (which can arrive after the 1 s wait if the app is busy redrawing the lock). */
 	if (lock_shown() && access(SS_DIR "/.cyberslate", F_OK) == 0) {
-		unlink(SLEEP_UNDER ".keep"), unlink(SLEEP_UNDER ".app"), unlink(SLEEP_UNDER ".watch");
+		unlink(run_path("sleep-under.keep")), unlink(run_path("sleep-under.app")), unlink(run_path("sleep-under.watch"));
 		logm("sleep: none: the lock is showing: the last sleep's frame stays");
 		return 1;
 	}
 	if (app_alive()) {
 		double t = now_ms();
-		while (access(SLEEP_UNDER ".app", F_OK) != 0 && access(SLEEP_UNDER ".keep", F_OK) != 0 && now_ms() - t < 1000) usleep(50000);
+		while (access(run_path("sleep-under.app"), F_OK) != 0 && access(run_path("sleep-under.keep"), F_OK) != 0 && now_ms() - t < 1000) usleep(50000);
 	}
-	if (unlink(SLEEP_UNDER ".keep") == 0 && access(SS_DIR "/.cyberslate", F_OK) == 0) {
-		unlink(SLEEP_UNDER ".app"), unlink(SLEEP_UNDER ".watch");
+	if (unlink(run_path("sleep-under.keep")) == 0 && access(SS_DIR "/.cyberslate", F_OK) == 0) {
+		unlink(run_path("sleep-under.app")), unlink(run_path("sleep-under.watch"));
 		logm("sleep: none: the lock was up: the last sleep's frame stays");
 		return 1;
 	}
-	int app = rename(SLEEP_UNDER ".app", SLEEP_UNDER) == 0;
-	if (!app && rename(SLEEP_UNDER ".watch", SLEEP_UNDER) != 0) { logm("sleep: none: no grab of the screen"); return 0; }
-	unlink(SLEEP_UNDER ".watch");
+	int app = rename(run_path("sleep-under.app"), SLEEP_UNDER) == 0;
+	if (!app && rename(run_path("sleep-under.watch"), SLEEP_UNDER) != 0) { logm("sleep: none: no grab of the screen"); return 0; }
+	unlink(run_path("sleep-under.watch"));
 	logm("sleep: none: the screen as the %s saw it", app ? "app" : "watcher");
 	render_with("none", "--save");
 	return 0;
@@ -382,7 +382,7 @@ void sleep_wifi_done(int was) {   /* Wi-Fi off again, only if the sync turned it
 	if (system("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null") != 0) {}
 }
 
-#define SYNCING "/tmp/cyberslate/sleep-syncing"   /* a wake's sync under way (sleepd_loop defers the suspend) */
+#define SYNCING run_path("sleep-syncing")   /* a wake's sync under way (sleepd_loop defers the suspend) */
 static void wake_sync(void) {   /* `rossini sleep-sync` (main.c), waited for */
 	int pd = powerd_active();
 	if (pd) powerd_cmd("hold sleep-sync", NULL, 0);
@@ -497,17 +497,17 @@ static void sleepd_handle(const char *ev, int arg, const char *raw_line) {
 	const char *mode = screensaver_mode();
 	int ours = strcmp(mode, "book") != 0;
 	if (!strcmp(ev, "goingToScreenSaver")) {
-		close(open("/tmp/cyberslate/asleep", O_WRONLY | O_CREAT, 0644));   /* (battlog.c: these minutes are "Asleep") */
+		close(open(run_path("asleep"), O_WRONLY | O_CREAT, 0644));   /* (battlog.c: these minutes are "Asleep") */
 		unlink(HIBERNATED);
 		logm("sleep: going to sleep: %s", ours ? mode : "Amazon's book cover (nothing of ours)");
-		if (!strcmp(mode, "none") && sleep_grab(SLEEP_UNDER ".watch") != 0) logm("sleep: none: the screen wasn't grabbed");
+		if (!strcmp(mode, "none") && sleep_grab(run_path("sleep-under.watch")) != 0) logm("sleep: none: the screen wasn't grabbed");
 		plug_was = batt_charging();
 		int boot = ours && sleep_has_data && !sleep_has_data(mode);
 		if (boot) logm("sleep: %s has no numbers yet: fetching them first", mode);
 		if (ours) job_start(mode, 1, boot);
 		else sleepscreen_unsave();
 	} else if (!strcmp(ev, "outOfScreenSaver")) {
-		unlink("/tmp/cyberslate/asleep");
+		unlink(run_path("asleep"));
 		alarm_at = 0;
 		if (job > 0) logm("sleep: awake: the draw stopped");
 		job_stop();

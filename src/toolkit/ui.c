@@ -933,7 +933,7 @@ void segmented_pill(int hot0, double x, double y, double w, double h, const char
 
 /* ---- input --------------------------------------------------------------------------------- */
 static int in_fd = -1;
-static char moves_flag[300], own_fifo[64];
+static char moves_flag[320], own_fifo[256];
 static pid_t serve_pid;
 static char inbuf[16384];
 static int inlen;
@@ -1018,7 +1018,7 @@ static int open_input(void) {
 	const char *fifo = getenv("CYBERSLATE_INPUT");
 	if (!fifo || !*fifo) {
 		/* not under the launcher: run our own input server */
-		snprintf(own_fifo, sizeof(own_fifo), "/tmp/cyberslate/input.%d", getpid());
+		snprintf(own_fifo, sizeof(own_fifo), "%s/input.%d", cs_run_dir(), getpid());
 		if (mkfifo(own_fifo, 0600) != 0) { own_fifo[0] = 0; return -1; }
 		fifo = own_fifo;
 		char kinput[512];

@@ -40,9 +40,9 @@
 #include "call.h"
 #include "speak.h"
 
-#define HS_STATE "/tmp/cyberslate/hfp.state"
-#define HS_CMD "/tmp/cyberslate/hfp.cmd"
-#define HS_LOG "/tmp/cyberslate/hfp.log"
+#define HS_STATE run_path("hfp.state")
+#define HS_CMD run_path("hfp.cmd")
+#define HS_LOG run_path("hfp.log")
 #define VOL_STEP 8   /* of 127: sixteen steps, as headsets' own buttons */
 
 static int hs_vol = -1, hs_batt = -1, hs_batt_chg, hs_calls, hs_kind, hs_anc = -1;
@@ -60,7 +60,7 @@ static int kv(const char *b, const char *key, int def) {
 static int stack_up(void) {   /* our Bluetooth stack runs (cyberslate-btd or legacy btstack.sh) */
 	if (btd_active()) return 1;
 	char b[32];
-	return read_file("/tmp/cyberslate/hfp.pid", b, sizeof(b)) > 0 && atoi(b) > 1 && kill(atoi(b), 0) == 0;
+	return read_file(run_path("hfp.pid"), b, sizeof(b)) > 0 && atoi(b) > 1 && kill(atoi(b), 0) == 0;
 }
 int headset_stack(void) {   /* (cyberslate.h; previews: CYBERSLATE_HEADSET set says it runs) */
 	return getenv("CYBERSLATE_HEADSET") ? 1 : stack_up();

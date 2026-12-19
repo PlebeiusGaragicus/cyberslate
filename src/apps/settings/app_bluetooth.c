@@ -594,10 +594,10 @@ static void bt_forget(int i) {
  * (disabling the log and restoring Bluetooth), then runs Bond and watches btfd events in KB_PAIRF for
  * btPairNumericPinToDisplay (passkey to type on the keyboard + Enter) and Bond_Result. btmanagerd auto-connects the
  * keyboard once bonded (hwkbd.c claims its input device). */
-#define KB_SNOOP "/tmp/cyberslate/bt.snoop"
-#define KB_PIDF "/tmp/cyberslate/btkbd.pid"
-#define KB_STATEF "/tmp/cyberslate/btkbd.state"
-#define KB_PAIRF "/tmp/cyberslate/btpair.txt"
+#define KB_SNOOP run_path("bt.snoop")
+#define KB_PIDF run_path("btkbd.pid")
+#define KB_STATEF run_path("btkbd.state")
+#define KB_PAIRF run_path("btpair.txt")
 #define KB_CONF_COPY "/var/local/zbluetooth/bt_stack.conf.cyberslate"
 #define KB_PAIR_MS 120000.0
 typedef struct { char addr[20], name[64]; int cod, rssi; } BtKbd;
@@ -688,18 +688,20 @@ static void kbd_search(void) {
 	ksearch_at = now_ms(), nkfound = 0, kpair[0] = 0, kpin = -1, kresult = -2, kstate[0] = 0;
 }
 static void kbd_stop(void) {   /* the search's whole process group (its trap puts Bluetooth back) */
-	run_bg("F=" KB_PIDF "; [ -f $F ] && kill -TERM -$(cat $F) 2>/dev/null");
+	char c[420];
+	snprintf(c, sizeof(c), "F='%s'; [ -f \"$F\" ] && kill -TERM -$(cat \"$F\") 2>/dev/null", KB_PIDF);
+	run_bg(c);
 }
 static void kbd_pair(int i) {
 	if (!addr_ok(kfound[i].addr)) return;
 	logm("bluetooth: pair keyboard %s (%s)", kfound[i].name[0] ? kfound[i].name : "unnamed", kfound[i].addr);
-	char c[900];
+	char c[1100];
 	snprintf(c, sizeof(c),
-		 "a=%s; S=" KB_PAIRF "; F=" KB_PIDF "; : > $S; [ -f $F ] && kill -TERM -$(cat $F) 2>/dev/null; i=0; "
-		 "while [ -f $F ] && [ $i -lt 40 ]; do sleep 1; i=$((i+1)); done; echo ready >> $S; "
-		 "(timeout 150 lipc-wait-event -m com.lab126.btfd '*' >> $S 2>/dev/null &); sleep 1; "
+		 "a=%s; S='%s'; F='%s'; : > \"$S\"; [ -f \"$F\" ] && kill -TERM -$(cat \"$F\") 2>/dev/null; i=0; "
+		 "while [ -f \"$F\" ] && [ $i -lt 40 ]; do sleep 1; i=$((i+1)); done; echo ready >> \"$S\"; "
+		 "(timeout 150 lipc-wait-event -m com.lab126.btfd '*' >> \"$S\" 2>/dev/null &); sleep 1; "
 		 "lipc-set-prop com.lab126.btfd Bond $a",
-		 kfound[i].addr);
+		 kfound[i].addr, KB_PAIRF, KB_PIDF);
 	unlink(KB_PAIRF);
 	run_bg(c);
 	snprintf(kpair, sizeof(kpair), "%s", kfound[i].addr);

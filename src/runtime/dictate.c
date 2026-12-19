@@ -33,8 +33,8 @@
 #include "vglyph.h"
 
 static const char *d_wav(void) {
-	static char p[64];
-	if (!p[0]) snprintf(p, sizeof(p), "%s/dictate-%d.wav", env_or("CYBERSLATE_RUN_DIR", "/tmp/cyberslate"), (int)getpid());
+	static char p[256];
+	if (!p[0]) snprintf(p, sizeof(p), "%s/dictate-%d.wav", cs_run_dir(), (int)getpid());
 	return p;
 }
 #define D_MAX_S "120"

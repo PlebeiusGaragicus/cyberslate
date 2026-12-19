@@ -370,7 +370,9 @@ void tlog_check(void);   /* (the main loop, every 2 s) */
 void tlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 int read_file(const char *path, char *buf, size_t n);   /* bytes read, -1; NUL-terminated */
 int write_file(const char *path, const char *s);   /* whole, atomically (PATH.tmp.PID renamed over it); 0 = ok */
-void ensure_runtime_dirs(void);                    /* ensure /tmp/cyberslate (01777) and /var/run/cyberslate (0755) exist */
+void ensure_runtime_dirs(void);                    /* ensure cs_run_dir() (/tmp/cyberslate) and /var/run/cyberslate exist */
+const char *cs_run_dir(void);                      /* CYBERSLATE_RUN_DIR or /tmp/cyberslate */
+const char *run_path(const char *name);            /* cs_run_dir()/NAME (8-slot ring buffer; single-threaded main loop) */
 int exists(const char *path);
 int storage_present(void);                    /* /mnt/us is there (not exported over USB) */
 const char *env_or(const char *name, const char *def);

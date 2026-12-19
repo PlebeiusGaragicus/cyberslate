@@ -160,12 +160,12 @@ static void sleeping_grab(void) {
 	awake_sleeping();   /* (awake.c: the wake's reason is looked for from here) */
 	if (strcmp(screensaver_mode(), "none")) return;
 	if (lock_showing()) {
-		close(open(SLEEP_UNDER ".keep", O_WRONLY | O_CREAT | O_TRUNC, 0600));
+		close(open(run_path("sleep-under.keep"), O_WRONLY | O_CREAT | O_TRUNC, 0600));
 		logm("sleep: none: the lock is up: the last sleep's frame stays");
 		return;
 	}
 	double t = now_ms();
-	int r = sleep_grab(SLEEP_UNDER ".app");
+	int r = sleep_grab(run_path("sleep-under.app"));
 	logm("sleep: none: the screen grabbed%s (%.0f ms)", r ? " … failed" : "", now_ms() - t);
 }
 /* the control center's second row: To-do, Today (over whatever is in front; a swipe up closes it), and Dream catcher.

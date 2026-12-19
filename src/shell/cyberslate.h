@@ -449,9 +449,9 @@ void sleepscreen_unsave(void);   /* those gone again (only if they're ours) */
 /* the screen at the sleep, for "None": /dev/fb0 as it was, "RSU1" + w, h, stride, rotate (int32)
  * + h rows; in RAM, gone at the wake. SLEEP_UNDER is the one drawn; .app (the app's, before its lock lands in the fb)
  * and .watch (the daemon's) are the two grabs it is chosen from */
-#define SLEEP_UNDER "/tmp/cyberslate/sleep-under"
-#define HIBERNATED "/tmp/cyberslate/hibernated"   /* this sleep went to disk (sleepscreen.c, from its suspending to the next goingToScreenSaver; cover.c) */
-#define LOCK_SHOWN "/tmp/cyberslate/lock-shown"   /* the app's pid while its lock shows after a wake (lockscreen.c):
+#define SLEEP_UNDER run_path("sleep-under")
+#define HIBERNATED run_path("hibernated")   /* this sleep went to disk (sleepscreen.c, from its suspending to the next goingToScreenSaver; cover.c) */
+#define LOCK_SHOWN run_path("lock-shown")   /* the app's pid while its lock shows after a wake (lockscreen.c):
 						* a sleep then keeps the last frame, the screen being the lock */
 int sleep_grab(const char *path);   /* /dev/fb0 → PATH: 0 = saved */
 const char *sleep_under_path(void);  /* app_screensaver.c: the grab None draws (SLEEP_UNDER; CYBERSLATE_SLEEP_UNDER: tests) */

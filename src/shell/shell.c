@@ -249,7 +249,7 @@ static void front_check(void) {
 	const char *a = prog_is_apps(t) ? "apps" : front_app;
 	if (strcmp(a, shown)) snprintf(shown, sizeof(shown), "%s", a), front_set(a);
 	static Screen *named;   /* the top screen's name too, for a deploy to come back to it */
-	if (t != named) named = t, write_file("/tmp/cyberslate/screen", t->name ? t->name : "");
+	if (t != named) named = t, write_file(run_path("screen"), t->name ? t->name : "");
 }
 void cyberslate_front(const char *app) { snprintf(front_app, sizeof(front_app), "%s", app); }
 const char *cyberslate_front_now(void) {   /* (cyberslate.h) */
@@ -284,7 +284,7 @@ static void radios_off(const char *why) {
 static void radio_tick(void) {   /* (ui_tick_hook) the 100 s, if the countdown hasn't come first */
 	if (radio_off_at && now_ms() >= radio_off_at) radios_off("100 s asleep");
 }
-#define WOKE_MARK "/tmp/cyberslate/woke"   /* the last power 0 (seconds, CLOCK_MONOTONIC): the input process reads it */
+#define WOKE_MARK run_path("woke")   /* the last power 0 (seconds, CLOCK_MONOTONIC): the input process reads it */
 #define LATE_SS_S 6                     /* covered this soon after a wake: Amazon's sleep screen's window, late */
 int x_vis = -1;   /* (cyberslate.h) our window's last VisibilityNotify: -1 none yet (the Mac: always) */
 int x_covered(void) { return x_vis == 2; }
@@ -443,7 +443,7 @@ void (*prog_resumed)(int secs);        /* (shell.h) */
 int shell_wake_src = -1;               /* (shell.h) */
 #define COVERED_MS 2000   /* our window covered entirely this long by another: we close (input_main) */
 #define COVERED_WAKE_MS 5000   /* ... and after a wake (Apps mode), still covered this long once powerd is active: we close */
-static char fifo[64];
+static char fifo[300];
 
 /* Recovery from a stuck app in Apps mode: because Apps mode keeps the process alive through sleep and the gesture
  * watcher ignores swipes over our window, a blocked event loop (which ui.c's 30 s CPU timer does not catch) would
@@ -1612,7 +1612,7 @@ int main(int argc, char **argv) {
 	if (!getenv("CYBERSLATE_INPUT") && !evdev_child) setenv("CYBERSLATE_NO_INPUT", "1", 1);
 #endif
 	if (children || evdev_child) {
-		snprintf(fifo, sizeof(fifo), "/tmp/cyberslate/input.%d", (int)main_pid);
+		snprintf(fifo, sizeof(fifo), "%s/input.%d", cs_run_dir(), (int)main_pid);
 		unlink(fifo);
 		if (mkfifo(fifo, 0600) != 0) { perror("mkfifo"); return 1; }
 		setenv("CYBERSLATE_INPUT", fifo, 1);
