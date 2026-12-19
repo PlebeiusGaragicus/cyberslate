@@ -42,6 +42,7 @@ int g_sco_want_call = 0;
 int g_sco_call_mode = 0;
 int g_sco_call_slot = 0;
 int g_sco_closing = 0;
+uint32_t g_sco_keep_until = 0;
 int g_last_apple_slot = 0;
 Slot g_slots[MAX_SLOTS];
 ConnReq g_conn_q[MAX_SLOTS];
@@ -474,6 +475,43 @@ int main(void) {
 	send_hfp_slc_released(0x0011);
 	CHECK("HFP SLC release mid-SCO ends call SM and broadcasts sco closed",
 	      g_sco_slot == 0 && g_sco_call_mode == 0 && m_call_term_cnt == 1 && has_event("event sco closed 1"));
+
+	/* 13. mic close keep holds SCO for 2 s and releases on timeout ("kept, not taken") */
+	reset_all();
+	setup_slot(1, 0x0011, 0x101, 0x201);
+	g_sco_want_call = 1;
+	send_sco_established(0x0011, ERROR_CODE_SUCCESS, 0x0101, HFP_CODEC_MSBC);
+	reset_mocks();
+	btd_mic_close_keep(1000);
+	btd_mic_keep_tick(2500);
+	CHECK("mic close keep holds SCO and active call within 2 s window",
+	      g_sco_keep_until == 3000 && g_sco_slot == 1 && m_sco_rel_cnt == 0 && m_call_term_cnt == 0 && m_a2dp_resume_cnt == 0);
+	btd_mic_keep_tick(3000);
+	CHECK("mic close keep releases SCO after 2 s when no next opener arrives",
+	      g_sco_keep_until == 0 && m_sco_rel_cnt == 1 && m_call_term_cnt == 1);
+
+	/* 14. mic open cancels keep window without tearing down SCO */
+	reset_all();
+	setup_slot(1, 0x0011, 0x101, 0x201);
+	g_sco_want_call = 1;
+	send_sco_established(0x0011, ERROR_CODE_SUCCESS, 0x0101, HFP_CODEC_MSBC);
+	reset_mocks();
+	btd_mic_close_keep(5000);
+	g_sco_keep_until = 0;   /* simulates mic open taking over before deadline */
+	btd_mic_keep_tick(8000);
+	CHECK("cancelling keep on mic open leaves SCO and call intact past deadline",
+	      g_sco_slot == 1 && m_sco_rel_cnt == 0 && m_call_term_cnt == 0);
+
+	/* 15. btd_mic_open_parse and btd_swap_slot_id */
+	int sid = -1, wide = -1, hold = -1, call = -1;
+	btd_mic_open_parse(" 2 narrow hold nocall", &sid, &wide, &hold, &call);
+	CHECK("mic open parser handles slot, narrow, hold, nocall",
+	      sid == 2 && wide == 0 && hold == 1 && call == 0);
+	btd_mic_open_parse("", &sid, &wide, &hold, &call);
+	CHECK("mic open parser defaults to auto slot, wide, no hold, call=1",
+	      sid == 0 && wide == 1 && hold == 0 && call == 1);
+	CHECK("btd_swap_slot_id swaps 1<->2 and leaves 0 unchanged",
+	      btd_swap_slot_id(0) == 0 && btd_swap_slot_id(1) == 2 && btd_swap_slot_id(2) == 1);
 
 	printf("btd-profiles-test: %s\n", failed ? "FAILED" : "ok");
 	return failed ? 1 : 0;

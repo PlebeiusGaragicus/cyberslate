@@ -484,11 +484,13 @@ class SessionScreen(Screen):
         self.a.redraw(RD_FAST)
 
     def apply_seed(self, item: dict[str, Any], start_now: bool = True) -> None:
-        """Archive any active held session and seed Turn 1 from another app (e.g. Journal)."""
+        """Archive any active held session and seed Turn 1 from another app (e.g. Journal).
+        If a voice call is already live, reset it in-session over the open SCO link instead of hanging up."""
         text = str(item.get("text") or "").strip()
         if not text:
             return
-        if self.a.calling():
+        live_call = bool(start_now and self.a.calling())
+        if not live_call and self.a.calling():
             self.a.call_end()
         self._let_go()
         self._archive_held()
@@ -505,15 +507,22 @@ class SessionScreen(Screen):
         else:
             self.source = None
         self.turns = [{"role": "user", "text": text}]
-        self._pending_first = text
         self._seed_echo = text
         self.note = ""
         self.tool_status = ""
         self.follow = True
         self._save_held()
-        if start_now:
-            self._session_started = False
-            self.a.after(0.05, self._restart_seeded)
+        if live_call:
+            self._pending_first = ""
+            self.send_pending = True
+            self.call_state = "thinking"
+            self.a.call_reset(self.build_system(voice=True))
+            self.a.call_say(text)
+        else:
+            self._pending_first = text
+            if start_now:
+                self._session_started = False
+                self.a.after(0.05, self._restart_seeded)
         self.a.redraw(RD_FAST)
 
     def _restart_seeded(self) -> None:

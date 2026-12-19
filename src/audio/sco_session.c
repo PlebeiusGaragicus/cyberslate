@@ -548,12 +548,17 @@ static void close_(int fd, const char *addr, int beep)
 	usleep(250000);
 	close(fd);
 	if (sco_using_btd) {
+		const char *cmd = (beep == 2) ? "mic close keep\n" : "mic close\n";
 		if (sco_ctl_fd >= 0) {
-			if (write(sco_ctl_fd, "mic close\n", 10) < 0) {}
+			if (write(sco_ctl_fd, cmd, strlen(cmd)) < 0) {}
+			struct timeval tv = {0, 200000};
+			setsockopt(sco_ctl_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+			char r[64];
+			if (read(sco_ctl_fd, r, sizeof r) < 0) {}
 			close(sco_ctl_fd);
 			sco_ctl_fd = -1;
 		} else {
-			btd_send_oneshot("mic close");
+			btd_send_oneshot(beep == 2 ? "mic close keep" : "mic close");
 		}
 		sco_using_btd = 0;
 		sco_unlock();

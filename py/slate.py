@@ -1875,8 +1875,8 @@ class App:
     def call_result(self, id, text):
         if self._call: self._send({"c": "call_result", "id": id, "text": text})
 
-    def call_end(self):
-        if self._call: self._send({"c": "call_end"})
+    def call_end(self, sent: bool = False) -> None:
+        if self._call: self._send({"c": "call_end", "sent": 1} if sent else {"c": "call_end"})
 
     def talk(self, contact: str, on: "Callable[[str, object], None]", engine: "str | None" = None) -> None:
         """Call one of ABVStudio's voices through the Bluetooth headset: a full-duplex speech model that listens and

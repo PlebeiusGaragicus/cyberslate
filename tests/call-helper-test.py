@@ -77,7 +77,8 @@ open(f"{sec}/voice.env", "w").write(
     f"TRANSCRIBE_URL=http://127.0.0.1:{port}/v1/audio/transcriptions\n"
     f"TRANSCRIBE_WS_URL=ws://127.0.0.1:{port}/v1/audio/transcriptions/stream\n"
 )
-env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=ROOT, CYBERSLATE_SECRETS=sec, CYBERSLATE_RUN_DIR=run_dir)
+close_log = f"{tmp}/close.log"
+env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=ROOT, CYBERSLATE_SECRETS=sec, CYBERSLATE_RUN_DIR=run_dir, CYBERSLATE_CALL_CLOSE_LOG=close_log)
 env.pop("CYBERSLATE_LLM_STREAM_CMD", None)
 
 class CallProc:
@@ -286,6 +287,23 @@ try:
     check("endpoint error emits err and returns to listening",
           hit == "state listening" and any(l.startswith("err ") and "model overloaded" in l for l in got), got)
     c.close()
+
+    # 10. end vs end sent close reasons (plan-mic-session.md step 1)
+    if os.path.exists(close_log):
+        os.unlink(close_log)
+    c = CallProc("studio-m1")
+    c.wait_for(lambda l: l == "state listening")
+    c.send("end")
+    c.wait_for(lambda l: l == "ended")
+    c.p.wait(timeout=5)
+    c2 = CallProc("studio-m1")
+    c2.wait_for(lambda l: l == "state listening")
+    c2.send("end sent")
+    c2.wait_for(lambda l: l == "ended")
+    c2.p.wait(timeout=5)
+    reasons = open(close_log).read().strip().splitlines() if os.path.exists(close_log) else []
+    check("end vs end sent call sco_close vs sco_close_sent",
+          reasons == ["ended", "sent"], reasons)
 
 finally:
     srv.shutdown()

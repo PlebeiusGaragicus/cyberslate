@@ -239,6 +239,7 @@ extern int         g_sco_want_call;
 extern int         g_sco_call_mode;    /* 0=none, 1=BTstack call SM (single-HFP), 2=per-ACL +CIEV:2,1 (dual-HFP) */
 extern int         g_sco_call_slot;    /* 1 or 2 when g_sco_call_mode != 0 */
 extern int         g_sco_closing;
+extern uint32_t    g_sco_keep_until;   /* non-zero monotonic ms deadline while SCO is kept for a hand-over */
 extern int         g_last_apple_slot;
 extern Slot        g_slots[MAX_SLOTS];
 extern ConnReq     g_conn_q[MAX_SLOTS];
@@ -293,6 +294,10 @@ void btd_sco_call_end(void);
 void btd_resume_a2dp_after_sco(void);
 void btd_maybe_open_sco(void);
 void btd_mic_close_internal(const char *why);
+void btd_mic_close_keep(uint32_t now_ms);
+void btd_mic_keep_tick(uint32_t now_ms);
+void btd_mic_open_parse(const char *args, int *sid, int *want_wide, int *want_hold, int *want_call);
+int  btd_swap_slot_id(int id);
 bool btd_hfp_call_sm_handler(hfp_ag_call_event_t event);
 
 void btd_a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_t size);

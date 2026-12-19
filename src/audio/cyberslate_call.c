@@ -90,6 +90,7 @@ static int voice_ok(const char *v)   /* a voice id: letters, digits and _ . : - 
 }
 static double speed_ok(double f) { return f != f ? 1 : f < 0.5 ? 0.5 : f > 2 ? 2 : f; }
 static volatile sig_atomic_t quitting;
+static int exit_sent;   /* `end sent`: hand-over to another program (sent chime + keep SCO link) */
 
 /* ---- lines out (write() only: the glibc helpers' rule) ------------------------------------------------------------ */
 static pthread_mutex_t out_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -793,8 +794,9 @@ static void dict_end(int keep, const char *err_msg)
 	dictating = 0;
 	voiced = 0, quiet = 0, vad_win = 0;
 	if (keep && ok) {
-		sco_cue_push(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples(), CUE_END);
-		cue_until = sco_now() + 0.9;
+		/* Dictation borrowed this call's link, which stays open: play falling "paused" cue, not "ended". */
+		sco_cue_push(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples(), CUE_PAUSE);
+		cue_until = sco_now() + 0.7;
 	} else if (!keep) {
 		dtx_len = 0;
 	}
@@ -2685,6 +2687,10 @@ int main(int argc, char **argv)
 					if (!strcmp(l, "end")) {
 						say("note exit: end");
 						quitting = 1;
+					} else if (!strcmp(l, "end sent")) {
+						say("note exit: end sent");
+						exit_sent = 1;
+						quitting = 1;
 					} else if (!strncmp(l, "result_file ", 12)) {   /* `result_file ID PATH`: a long tool result via file */
 						char *sp = strchr(l + 12, ' ');
 						char *txt = sp && sp[1] ? file_raw(sp + 1, 512 << 10) : NULL;
@@ -3047,7 +3053,10 @@ int main(int argc, char **argv)
 	free(ptt_pcm), ptt_pcm = NULL, ptt_n = ptt_cap = 0;
 	free(held), held = NULL, held_len = held_cap = 0;
 	sco_dict_finish(&dict_rec, 0, NULL);
-	sco_close(sco_fd, addr);
+	if (exit_sent)
+		sco_close_sent(sco_fd, addr);
+	else
+		sco_close(sco_fd, addr);
 	unlink(HDR_ABV), unlink(UTT_WAV), unlink(REQ_JSON), unlink(TTS_JSON);
 	say("ended");
 	return 0;

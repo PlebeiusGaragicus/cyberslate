@@ -77,6 +77,7 @@ void btd_sco_reset_state(void) {
 	g_sco_call_mode = 0;
 	g_sco_call_slot = 0;
 	g_sco_closing = 0;
+	g_sco_keep_until = 0;
 }
 
 void btd_resume_a2dp_after_sco(void) {
@@ -187,6 +188,7 @@ void btd_mic_close_internal(const char *why) {
 	int had_opening = g_sco_opening_slot;
 	g_sco_want_slot = 0;
 	g_sco_want_call = 0;
+	g_sco_keep_until = 0;
 	if (g_sco_slot && g_slots[g_sco_slot - 1].hfp_acl != HCI_CON_HANDLE_INVALID) {
 		Slot *s = &g_slots[g_sco_slot - 1];
 		hci_con_handle_t acl = s->hfp_acl;
@@ -206,6 +208,48 @@ void btd_mic_close_internal(const char *why) {
 		btd_sco_call_end();
 		btd_resume_a2dp_after_sco();
 	}
+}
+
+void btd_mic_close_keep(uint32_t now_ms) {
+	if (g_sco_slot && g_slots[g_sco_slot - 1].hfp_acl != HCI_CON_HANDLE_INVALID) {
+		uint32_t until = now_ms + 2000u;
+		g_sco_keep_until = until ? until : 1u;
+		btd_log("slot %d: keeping SCO up to 2 s for hand-over", g_sco_slot);
+	} else {
+		btd_mic_close_internal("cmd keep");
+	}
+}
+
+void btd_mic_keep_tick(uint32_t now_ms) {
+	if (!g_sco_keep_until) return;
+	if ((int32_t)(now_ms - g_sco_keep_until) >= 0) {
+		g_sco_keep_until = 0;
+		if (g_sco_slot) btd_mic_close_internal("kept, not taken");
+	}
+}
+
+void btd_mic_open_parse(const char *args, int *sid, int *want_wide, int *want_hold, int *want_call) {
+	int s = 0, wide = 1, hold = 0, call = 1;
+	char argcopy[128];
+	snprintf(argcopy, sizeof(argcopy), "%s", args ? args : "");
+	char *save = NULL;
+	for (char *tok = strtok_r(argcopy, " \t", &save); tok; tok = strtok_r(NULL, " \t", &save)) {
+		if (!strcmp(tok, "1") || !strcmp(tok, "2")) s = tok[0] - '0';
+		else if (!strcmp(tok, "0")) s = 0;
+		else if (!strcmp(tok, "wide")) wide = 1;
+		else if (!strcmp(tok, "narrow")) wide = 0;
+		else if (!strcmp(tok, "hold")) hold = 1;
+		else if (!strcmp(tok, "nocall")) call = 0;
+		else if (!strcmp(tok, "call")) call = 1;
+	}
+	if (sid) *sid = s;
+	if (want_wide) *want_wide = wide;
+	if (want_hold) *want_hold = hold;
+	if (want_call) *want_call = call;
+}
+
+int btd_swap_slot_id(int id) {
+	return id == 1 ? 2 : id == 2 ? 1 : id;
 }
 
 /* ---- Linux /dev/uhid Keyboard Bridge ---------------------------------------------------------------------------- */
@@ -615,6 +659,7 @@ void btd_hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_t 
 		if (g_sco_slot == s->slot_id) {
 			g_sco_slot = 0;
 			g_sco_closing = 0;
+			g_sco_keep_until = 0;
 			g_sco_want_call = 0;
 			btd_sco_call_end();
 			btd_broadcast("event sco closed %d", s->slot_id);
@@ -677,6 +722,7 @@ void btd_hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_t 
 		g_sco_slot = 0;
 		g_sco_opening_slot = 0;
 		g_sco_cancel_pending = 0;
+		g_sco_keep_until = 0;
 		if (g_sco_closing && s && s->vra_active) s->vra_closing = 1;
 		g_sco_closing = 0;
 		btd_sco_call_end();

@@ -203,13 +203,15 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 	else if (o->open && o->open[0]) send_long("open", "open_file", o->open);
 	return 1;
 }
-void call_end(void) {
+static void call_end_(int sent) {
 	if (!on) return;
 	if (!helper_running(&h)) { finish(); return; }
-	helper_sendf(&h, "end");
+	helper_sendf(&h, (sent && !duplex) ? "end sent" : "end");
 	if (!ending_at) ending_at = now_ms();
 	if (cb) cb("ending", "", cb_ctx);
 }
+void call_end(void) { call_end_(0); }
+void call_end_sent(void) { call_end_(1); }
 /* (cyberslate.h; prog_tick, once a second) force-stop a helper that has not exited 6 s after `end` (SIGTERM, then
  * SIGKILL) and finish the call, so a wedged helper thread cannot leave Voice mode stuck at "Ending…" blocking calls */
 void call_tick(void) {

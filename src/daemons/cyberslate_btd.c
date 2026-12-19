@@ -71,6 +71,7 @@ int         g_sco_want_call = 0;
 int         g_sco_call_mode = 0;  /* 0=none, 1=BTstack call SM, 2=per-ACL +CIEV:2,1 */
 int         g_sco_call_slot = 0;
 int         g_sco_closing = 0;
+uint32_t    g_sco_keep_until = 0;
 int         g_last_apple_slot = 0;
 Slot        g_slots[MAX_SLOTS];
 ConnReq     g_conn_q[MAX_SLOTS];
@@ -476,7 +477,7 @@ void btd_emit_slot_event(const Slot *s) {
 static void slot_disconnect_links(Slot *s) {
 	if (!s) return;
 	if (g_sco_slot == s->slot_id || g_sco_call_slot == s->slot_id) btd_sco_call_end();
-	if (g_sco_slot == s->slot_id) g_sco_slot = 0;
+	if (g_sco_slot == s->slot_id) { g_sco_slot = 0; g_sco_keep_until = 0; }
 	if (g_sco_want_slot == s->slot_id) g_sco_want_slot = 0;
 	if (g_sco_opening_slot == s->slot_id) { g_sco_opening_slot = 0; g_sco_cancel_pending = 0; }
 	if (s->a2dp_cid) a2dp_source_disconnect(s->a2dp_cid);
@@ -1182,10 +1183,6 @@ static void handle_dump(int fd) {
 	send_all(fd, "END\n");
 }
 
-static inline int swap_slot_id(int id) {
-	return id == 1 ? 2 : id == 2 ? 1 : id;
-}
-
 static void handle_cmd(CtlClient *c, char *line) {
 	while (*line == ' ' || *line == '\t') line++;
 	if (!*line) return;
@@ -1394,13 +1391,13 @@ static void handle_cmd(CtlClient *c, char *line) {
 		int htmp = g_has_pin[0];
 		memcpy(g_pinned[0], g_pinned[1], 6); g_has_pin[0] = g_has_pin[1];
 		memcpy(g_pinned[1], ptmp, 6);        g_has_pin[1] = htmp;
-		g_sco_slot = swap_slot_id(g_sco_slot);
-		g_sco_want_slot = swap_slot_id(g_sco_want_slot);
-		g_sco_opening_slot = swap_slot_id(g_sco_opening_slot);
-		g_sco_call_slot = swap_slot_id(g_sco_call_slot);
-		g_last_apple_slot = swap_slot_id(g_last_apple_slot);
+		g_sco_slot = btd_swap_slot_id(g_sco_slot);
+		g_sco_want_slot = btd_swap_slot_id(g_sco_want_slot);
+		g_sco_opening_slot = btd_swap_slot_id(g_sco_opening_slot);
+		g_sco_call_slot = btd_swap_slot_id(g_sco_call_slot);
+		g_last_apple_slot = btd_swap_slot_id(g_last_apple_slot);
 		for (int i = 0; i < MAX_CTL_CLIENTS; i++)
-			g_ctl[i].holds_mic = swap_slot_id(g_ctl[i].holds_mic);
+			g_ctl[i].holds_mic = btd_swap_slot_id(g_ctl[i].holds_mic);
 		btd_state_save();
 		btd_emit_slot_event(&g_slots[0]);
 		btd_emit_slot_event(&g_slots[1]);
@@ -1448,18 +1445,7 @@ static void handle_cmd(CtlClient *c, char *line) {
 			/* Active HFP call state (+CIEV:2,1) is on by default so headset volume buttons control SCO gain;
 			 * pass `nocall` only for raw diagnostics that want a bare SCO link without call signalling. */
 			int sid = 0, want_wide = 1, want_hold = 0, want_call = 1;
-			char argcopy[128];
-			snprintf(argcopy, sizeof(argcopy), "%s", line + 8);
-			char *save = NULL;
-			for (char *tok = strtok_r(argcopy, " \t", &save); tok; tok = strtok_r(NULL, " \t", &save)) {
-				if (!strcmp(tok, "1") || !strcmp(tok, "2")) sid = tok[0] - '0';
-				else if (!strcmp(tok, "0")) sid = 0;
-				else if (!strcmp(tok, "wide")) want_wide = 1;
-				else if (!strcmp(tok, "narrow")) want_wide = 0;
-				else if (!strcmp(tok, "hold")) want_hold = 1;
-				else if (!strcmp(tok, "nocall")) want_call = 0;
-				else if (!strcmp(tok, "call")) want_call = 1;
-			}
+			btd_mic_open_parse(line + 8, &sid, &want_wide, &want_hold, &want_call);
 			if (sid != 1 && sid != 2) {
 				sid = g_slots[0].hfp_connected ? 1 : g_slots[1].hfp_connected ? 2 : 1;
 			}
@@ -1467,6 +1453,7 @@ static void handle_cmd(CtlClient *c, char *line) {
 			g_sco_want_call = want_call;
 			g_sco_closing = 0;
 			g_sco_cancel_pending = 0;
+			g_sco_keep_until = 0;
 			if (want_hold) c->holds_mic = sid;
 			if (g_sco_slot == sid) {
 				if (want_call) btd_sco_call_begin(&g_slots[sid - 1]);
@@ -1490,12 +1477,16 @@ static void handle_cmd(CtlClient *c, char *line) {
 			}
 			snprintf(rep, sizeof(rep), "ok opening sco slot=%d\n", sid);
 			send_all(c->fd, rep);
+		} else if (!strcmp(line + 4, "close keep")) {
+			for (int i = 0; i < MAX_CTL_CLIENTS; i++) g_ctl[i].holds_mic = 0;
+			btd_mic_close_keep(btstack_run_loop_get_time_ms());
+			send_all(c->fd, g_sco_keep_until ? "ok keeping sco\n" : "ok closing sco\n");
 		} else if (!strcmp(line + 4, "close")) {
 			for (int i = 0; i < MAX_CTL_CLIENTS; i++) g_ctl[i].holds_mic = 0;
 			btd_mic_close_internal("cmd");
 			send_all(c->fd, "ok closing sco\n");
 		} else {
-			send_all(c->fd, "err usage: mic open [1|2] [wide|narrow] [hold] [nocall] | mic close\n");
+			send_all(c->fd, "err usage: mic open [1|2] [wide|narrow] [hold] [nocall] | mic close [keep]\n");
 		}
 	} else if (!strncmp(line, "tone", 4)) {
 		char target[16] = "both";
@@ -1626,7 +1617,7 @@ static void ctl_close_client(CtlClient *c) {
 		for (int i = 0; i < MAX_CTL_CLIENTS; i++) {
 			if (g_ctl[i].fd >= 0 && g_ctl[i].holds_mic) { other = 1; break; }
 		}
-		if (!other) btd_mic_close_internal("client disconnected");
+		if (!other && !g_sco_keep_until) btd_mic_close_internal("client disconnected");
 	}
 }
 
@@ -1723,6 +1714,7 @@ static void housekeep_cb(btstack_timer_source_t *ts) {
 		radio_power_off();
 	}
 	uint32_t now_ms = btstack_run_loop_get_time_ms();
+	btd_mic_keep_tick(now_ms);
 	btd_conn_queue_pump(now_ms);
 	/* Unwedge stale A2DP suspend or SCO open handshake */
 	for (int i = 0; i < MAX_SLOTS; i++) {

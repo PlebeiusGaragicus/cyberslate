@@ -259,7 +259,8 @@ static void dict_end(int keep, const char *err_msg)
 		if (dtx_is_pip)
 			dtx_len = 0;
 		dtx_is_pip = 0;
-		sco_cue_push(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples(), CUE_END);
+		/* Dictation borrowed this call's link, which stays open: play falling "paused" cue, not "ended". */
+		sco_cue_push(dict_txq, DTXQ, dtx_head, &dtx_len, sco_tx_rate(), (size_t)sco_tx_samples(), CUE_PAUSE);
 	} else if (!keep) {
 		dtx_len = 0;
 		dtx_is_pip = 0;

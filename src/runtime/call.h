@@ -38,6 +38,7 @@ typedef struct {
 } CallOpts;
 int call_start(const CallOpts *o, CallLine cb, void *ctx, char *why, size_t n);   /* 0: refused, WHY a sentence to show */
 void call_end(void);                                   /* hang up: "ending", then "ended" */
+void call_end_sent(void);                              /* hand over: "sent" chime, keep SCO link for next opener */
 void call_tick(void);                                  /* (rossini's tick) a helper that won't end is stopped */
 void call_say(const char *text);                       /* a typed turn: answered aloud as speech is */
 void call_speed(double f);                             /* from the next sentence on */

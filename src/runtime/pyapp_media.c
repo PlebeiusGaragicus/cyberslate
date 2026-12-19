@@ -930,7 +930,11 @@ void pa_py_call_ctl(PyApp *a, const char *l, const jtok *t, const char *c) {	if 
 	int ti = json_get(l, t, 0, "text"), vi = json_get(l, t, 0, "v"), ii = json_get(l, t, 0, "id");
 	char *s = ti >= 0 && t[ti].type == J_STR ? json_strdup(l, t, ti) : NULL, id[64] = "";
 	if (ii >= 0) json_str(l, t, ii, id, sizeof(id));
-	if (!strcmp(c, "call_end")) call_end();
+	if (!strcmp(c, "call_end")) {
+		int si = json_get(l, t, 0, "sent");
+		if (si >= 0 && t[si].type == J_PRIM && (l[t[si].start] == 't' || json_int(l, t, si) != 0)) call_end_sent();
+		else call_end();
+	}
 	else if (!strcmp(c, "call_say") && s) call_say(s);
 	else if (!strcmp(c, "call_speed") && vi >= 0) call_speed(strtod(l + t[vi].start, NULL));
 	else if (!strcmp(c, "call_voice") && s) call_voice(s);
