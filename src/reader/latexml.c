@@ -12,7 +12,7 @@
  * published, primary, cats, comment, abstract) and DIR/source.html when arXiv has one → in DIR the Reader's book
  * (meta with kind=paper, toc, ch/NNNN.blk: chapter 1 the title, authors and abstract, then one per section,
  * appendix and the references) and paper.md: the whole text as the Agent reads it (Markdown, the math as LaTeX
- * in $…$ and $$…$$, figures by their captions; the references left out, bib_left_out), which llm.c sends in full
+ * in $…$ and $$…$$, figures by their captions; the references left out, bib_left_out), which a chat about the paper is sent in full (bookctx.c)
  * with each question. No HTML (arXiv
  * couldn't convert the paper): the abstract alone (meta html=0).
  *

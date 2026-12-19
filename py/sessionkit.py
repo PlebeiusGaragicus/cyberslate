@@ -1,7 +1,7 @@
 """
 sessionkit.py — a session with a model, voice first, for any app: the screen (SessionScreen) and its app (SessionApp).
 
-The Assistant (the personal voice) and the Flatline (the one that knows nothing of the owner) are this screen twice:
+The Assistant (the personal voice) and Blank Slate (the one that knows nothing of the owner) are this screen twice:
 each app's own subclass says who the model is and what it can do, and nothing else differs. One session is held
 (`held.json` in the app's data, a line in `status.txt`); `+` in the header archives it (sessionlog) and starts another.
 With a headset it talks (app.call: hold to talk or continuous, live words, clips kept when the Studio is away); with
@@ -43,6 +43,9 @@ HOT_MODAL_CLOSE = 17
 HOT_MODAL_UNDO = 18
 HOT_MODAL_BG = 19
 HOT_SWITCH_VOICE = 21
+HOT_KEPT = 23
+HOT_BANNER = 24
+HOT_LINK0 = 800   # an answer's links (800..859)
 
 # Inline visual pills (200..259), offline audio bubbles (300..459), tappable saved cards (500..559), inline proposals (600..759)
 HOT_VIS_ROW0 = 200
@@ -215,8 +218,18 @@ class SessionScreen(Screen):
         do_proposal(prop)   the user tapped Approve on a card the tools proposed (on_proposal)
         build_detail(i)     a saved badge's card for turn I ({"title", …}; None: it has none)
         undo_detail()       its Undo
-        seed_preview()      True if the screen was filled for a picture (the app's previews)"""
+        seed_preview()      True if the screen was filled for a picture (the app's previews)
+        kept_list           True: "…" in the header lists the kept sessions, to take one up again or delete it
+        banner()            (what the session is about, a button's word or ""): a strip under the header; on_banner()
+        link_text(text)     an answer as it is drawn, with [words](address) links to tap; on_link(address)
+
+    Another app opens a session here with an item in the app's inbox, {"kind": "open", …}, and the app opened at
+    "open" (goto_open; C: chatdoor.c): "sid" a kept session taken up again; "key" the newest one kept under it
+    ("fresh": a new one; "pick": its sessions to choose from); "about" and "title" what a new one is about (kept in
+    its `source`, for the app's own build_system); "text" its first message, sent; "user" (+ "shown") and "answer" an
+    exchange it begins with."""
     title = "Session"
+    kept_list = False                                      # True: "…" in the header opens the kept sessions (KeptScreen)
     hint_voice = "Speak naturally."                        # the line of an empty session, with a headset
     hint_typed = "No headset connected — type anything."   # … and without
 
@@ -233,6 +246,7 @@ class SessionScreen(Screen):
         self.turns: list[dict[str, Any]] = []
         self.visuals: list[dict[str, Any]] = []
         self.started_at = 0.0
+        self.sid = ""   # the id this session was kept under, if it was taken up again from the kept ones
         self.source: dict[str, Any] | None = None
         self._pending_first = ""
         self._seed_echo = ""
@@ -248,6 +262,7 @@ class SessionScreen(Screen):
         self.saved_hot_map: dict[int, int] = {}
         self.prop_yes_map: dict[int, str] = {}
         self.prop_no_map: dict[int, str] = {}
+        self.link_map: dict[int, str] = {}
         self.playing_audio = ""
         self._resolved_wav_text = ""
         self.scroll_off = 0.0
@@ -280,6 +295,7 @@ class SessionScreen(Screen):
         self.note = ""
         self.tool_status = ""
         self._session_started = False
+        self._paused_for_list = False
         self._last_online = True
         self._last_mic_ready = False
         self.dock = kit.VoiceDock(
@@ -312,17 +328,29 @@ class SessionScreen(Screen):
     def build_detail(self, turn_idx: int) -> "dict[str, Any] | None": return None
     def undo_detail(self) -> None: pass
     def seed_preview(self) -> bool: return False
+    def banner(self) -> "tuple[str, str] | None": return None   # (what the session is about, its button's word) under the header
+    def on_banner(self) -> None: pass
+    def link_text(self, text: str) -> str: return text        # an answer as drawn: its own [words](address) links are tappable
+    def on_link(self, address: str) -> None: pass
 
     def enter(self) -> None:
         self._load_held()
         self.dock.continuous = _continuous_get(self.a.data)
         if self.seed_item is not None:
             item, self.seed_item = self.seed_item, None
-            self.apply_seed(item, start_now=False)
+            if item.get("kind") == "open": self.apply_open(item, start_now=False)
+            else: self.apply_seed(item, start_now=False)
         if self.seed_preview():
             return
         # Defer starting audio/sync one beat so `goto_files` / `goto_doc` / `goto_seed` settle cleanly.
         self.a.after(0.01, self._begin_session)
+
+    def resume(self) -> None:
+        if self._paused_for_list:   # (back from the kept sessions: the one held, or the one taken up, goes on)
+            self._paused_for_list = False
+            self._session_started = False
+            self.a.after(0.05, self._restart_seeded)   # (it waits for the call that was ended to be gone)
+        self.a.redraw(RD_FAST)
 
     def _is_online(self) -> bool:
         pk = getattr(self, "preview_kind", "")
@@ -341,7 +369,7 @@ class SessionScreen(Screen):
         return self.a.mic() >= 2
 
     def _begin_session(self) -> None:
-        if self._session_started or self.a.top() is not self:
+        if self._session_started or self._paused_for_list or self.a.top() is not self:
             return
         self._session_started = True
         self._last_online = self._is_online()
@@ -360,6 +388,58 @@ class SessionScreen(Screen):
                 self._send_text(msg, already_shown=True)
             else:
                 self.a.redraw(RD_FAST)
+
+    def _quiet(self) -> None:
+        """Nothing running: the call ended, the turn stopped."""
+        self._stop_audio_preview()
+        self.dock.sync_capturing(False)
+        if self.a.calling():
+            self.a.call_end()
+        if self.active_turn:
+            self.active_turn.stop()
+            self.active_turn = None
+
+    def new_with(self, item: dict[str, Any]) -> None:
+        """The held session kept, and a new one begun as ITEM says (the class's docstring)."""
+        self._quiet()
+        self._archive_held()
+        self._clear_held()
+        self.started_at = time.time()
+        src: dict[str, Any] = {}
+        for k in ("key", "about", "title"):
+            if item.get(k): src[k] = str(item[k])
+        self.source = src or None
+        user, answer, text = str(item.get("user") or "").strip(), str(item.get("answer") or "").strip(), str(item.get("text") or "").strip()
+        if user and answer:
+            self.turns = [{"role": "user", "text": str(item.get("shown") or "").strip() or user}, {"role": "assistant", "text": answer}]
+            self.llm_hist = [{"role": "user", "content": user}, {"role": "assistant", "content": answer}]
+        elif text:
+            self.turns = [{"role": "user", "text": text}]
+            self._pending_first = self._seed_echo = text
+        self.note = self.tool_status = ""
+        self.follow = True
+        self._save_held()
+
+    def apply_open(self, item: dict[str, Any], start_now: bool = True) -> None:
+        """Another app's item {"kind": "open", …} (the class's docstring): the session it names in front."""
+        sid, key = str(item.get("sid") or ""), str(item.get("key") or "")
+        mine = bool(key) and (self.source or {}).get("key") == key and bool(self.turns)
+        rows = sessionlog.kept(self.a.data, key) if key else []
+        pick = bool(item.get("pick")) and (mine or bool(rows))
+        if sid:
+            if sid != sessionlog.HELD and not self.take_up(sid): self.a.toast("That chat can't be opened")
+        elif pick:
+            self._quiet()
+            self._paused_for_list = True
+            self.a.after(0.02, lambda: self.a.push(KeptScreen, self, key, item))
+        elif key and not item.get("fresh") and (mine or rows):
+            if not mine: self.take_up(rows[0]["id"])
+        else:
+            self.new_with(item)
+        if start_now and not pick:
+            self._session_started = False
+            self.a.after(0.05, self._restart_seeded)
+        self.a.redraw(RD_FAST)
 
     def apply_seed(self, item: dict[str, Any], start_now: bool = True) -> None:
         """Archive any active held session and seed Turn 1 from another app (e.g. Journal)."""
@@ -446,6 +526,7 @@ class SessionScreen(Screen):
                     self.active_vis = None
                     self.last_vis = max(0, len(self.visuals) - 1)
                 self.started_at = float(d.get("started") or d.get("updated") or 0.0)
+                self.sid = str(d.get("sid") or "")
                 src = d.get("source")
                 self.source = dict(src) if isinstance(src, dict) else None
         except (OSError, ValueError):
@@ -462,6 +543,7 @@ class SessionScreen(Screen):
                     os.unlink(p)
                 except OSError:
                     pass
+            sessionlog.index_drop(self.a.data, sessionlog.HELD)
             return
         now = time.time()
         if not self.started_at:
@@ -479,6 +561,8 @@ class SessionScreen(Screen):
         }
         if self.source:
             data["source"] = self.source
+        if self.sid:
+            data["sid"] = self.sid
         tmp = self._held_path() + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f)
@@ -495,6 +579,7 @@ class SessionScreen(Screen):
         with open(stmp, "w", encoding="utf-8") as f:
             f.write(st)
         os.replace(stmp, self._status_path())
+        sessionlog.index_put(self.a.data, sessionlog.HELD, now, real_turns, self.visuals, self.source)
 
     def _archive_held(self) -> str | None:
         """Permanently archive the current or on-disk held session before clearing it."""
@@ -502,6 +587,7 @@ class SessionScreen(Screen):
         visuals = self.visuals
         started = self.started_at or None
         source = self.source
+        sid, hist = self.sid, self.llm_hist
         if not sessionlog.has_user_turn(turns):
             p = self._held_path()
             if os.path.isfile(p):
@@ -513,6 +599,8 @@ class SessionScreen(Screen):
                         started = float(d.get("started") or d.get("updated") or 0.0) or None
                         src = d.get("source")
                         source = dict(src) if isinstance(src, dict) else None
+                        sid = str(d.get("sid") or "")
+                        hist = [m for m in (d.get("llm_hist") or []) if isinstance(m, dict)]
                 except (OSError, ValueError):
                     turns = []
         if not sessionlog.has_user_turn(turns):
@@ -524,7 +612,39 @@ class SessionScreen(Screen):
             started=started,
             ended=time.time(),
             source=source,
+            session_id=sid or None,
+            llm_hist=hist,
         )
+
+    def take_up(self, sid: str) -> bool:
+        """Take a kept session up again in place of the one held: the held one is archived, the kept one becomes the
+        held one (its turns, visuals and what the model was sent; one kept without that is rebuilt from its words) and
+        keeps its id, so `+` files it where it was."""
+        rec = sessionlog.load_session(self.a.data, sid)
+        if not rec:
+            return False
+        self._quiet()
+        if sid != self.sid:
+            self._archive_held()
+        self._clear_held()
+        self.turns = [t for t in (rec.get("turns") or []) if isinstance(t, dict) and not _is_placeholder(t)]
+        self.visuals = [v for v in (rec.get("visuals") or []) if isinstance(v, dict) and v.get("view_src")]
+        hist = rec.get("llm_hist")
+        if isinstance(hist, list) and hist:
+            self.llm_hist = [m for m in hist if isinstance(m, dict) and m.get("role") in ("user", "assistant", "tool")]
+        else:
+            self.llm_hist = [{"role": t["role"], "content": str(t["text"])} for t in self.turns
+                             if t.get("role") in ("user", "assistant") and str(t.get("text") or "").strip() and not t.get("pending")]
+        self.started_at = float(rec.get("started") or 0.0)
+        src = rec.get("source")
+        self.source = dict(src) if isinstance(src, dict) else None
+        self.sid = sid
+        self.last_vis = max(0, len(self.visuals) - 1)
+        self.follow = True
+        self._save_held()
+        sessionlog.delete_session(self.a.data, sid, clips=False)
+        self._session_started = False
+        return True
 
     def _clear_held(self) -> None:
         for p in (self._held_path(), self._status_path(), os.path.join(self.a.data, "text-conv.jsonl")):
@@ -532,10 +652,12 @@ class SessionScreen(Screen):
                 os.unlink(p)
             except OSError:
                 pass
+        sessionlog.index_drop(self.a.data, sessionlog.HELD)
         self.turns = []
         self.llm_hist = []
         self.visuals = []
         self.started_at = 0.0
+        self.sid = ""
         self.source = None
         self._pending_first = ""
         self._seed_echo = ""
@@ -1339,7 +1461,7 @@ class SessionScreen(Screen):
 
     def draw(self, d: Draw) -> None:
         d.fill_rect(0, 0, DW, DH, WHITE)
-        d.header_n(self.title, [("+", HOT_NEW)])
+        d.header_n(self.title, [("+", HOT_NEW)] + ([("…", HOT_KEPT)] if self.kept_list else []))
         self._draw_voice_btn(d)
 
         w = DW - 2 * MARGIN
@@ -1351,6 +1473,17 @@ class SessionScreen(Screen):
             banner = "No Wi-Fi · Audio saves until connected" if self.mode == "voice" else "No Wi-Fi · Messages queue until connected"
             d.text_box(SEMI, 8.5, MARGIN, HEADER_H, w, 40.0, CENTRE, DARK, banner)
             y = HEADER_H + 40.0 + 10.0
+        about = self.banner()
+        if about:   # what the session is about, and the way to it
+            by, word = y - 10.0, about[1]
+            bw = (self.a.text_w(SEMI, 8.5, word) + 36.0) if word else 0.0
+            d.text_box(SEMI, 9.0, MARGIN, by, w - bw - (14.0 if word else 0.0), 52.0, LEFT, BLACK, about[0])
+            if word:
+                d.round_frame(DW - MARGIN - bw, by + 6.0, bw, 40.0, 14, 1.5, BLACK)
+                d.text_box(SEMI, 8.5, DW - MARGIN - bw, by + 6.0, bw, 40.0, CENTRE, BLACK, word)
+                d.hot_shape(HOT_BANNER, DW - MARGIN - bw - 8, by, bw + 16, 52.0, DW - MARGIN - bw, by + 6.0, bw, 40.0, 14)
+            d.hline(0, DW, by + 52.0, 1.0, LIGHT)
+            y = by + 52.0 + 10.0
 
         if self.note:
             d.text_wrap(SANS, 8.5, MARGIN, y, w, 2, 0, LEFT, BLACK, self.note)
@@ -1692,7 +1825,7 @@ class SessionScreen(Screen):
             else:
                 indent = 18.0 if r.get("after_tool") else 0.0
                 top_pad = 6.0 if r.get("after_tool") else 0.0
-                h = self.a.rich_h(w - indent, txt, pt=LINE_PT) + 18.0 + top_pad
+                h = self.a.rich_h(w - indent, self.link_text(txt), pt=LINE_PT) + 18.0 + top_pad
             heights.append(h)
 
         total = sum(heights) + 8
@@ -1707,6 +1840,7 @@ class SessionScreen(Screen):
         aud_hot_n = 0
         saved_hot_n = 0
         prop_hot_n = 0
+        self.link_map = {}
         with d.clip(0, y, DW, view_h):
             for (tidx, r), h in zip(rows, heights):
                 if ly + h > y - 4 and ly < y + view_h:
@@ -1842,12 +1976,18 @@ class SessionScreen(Screen):
                     elif role == "note":
                         d.text_wrap(SANS, 8.5, x, ly, w, 0, 0, LEFT, GRAY, txt)
                     else:
+                        shown = self.link_text(txt)
+                        rx, ry, rw = (x + 18.0, ly + 6.0, w - 18.0) if r.get("after_tool") else (x, ly, w)
                         if r.get("after_tool"):
                             lh_a = self.a.line_h(SANS, LINE_PT)
                             d.disc(x + 6.0, ly + 6.0 + lh_a * 0.48, 3.5, DARK)
-                            d.rich(x + 18.0, ly + 6.0, w - 18.0, txt, pt=LINE_PT)
-                        else:
-                            d.rich(x, ly, w, txt, pt=LINE_PT)
+                        d.rich(rx, ry, rw, shown, pt=LINE_PT)
+                        if shown is not txt and tidx >= 0:   # (its links: a tap on one is on_link(address))
+                            for lx, lyy, lw, lh, addr in self.a.rich_links(rw, shown, LINE_PT):
+                                if len(self.link_map) < 60 and ry + lyy >= y and ry + lyy + lh <= y + view_h:
+                                    hid = HOT_LINK0 + len(self.link_map)
+                                    self.link_map[hid] = addr
+                                    d.hot(hid, rx + lx - 4, ry + lyy - 4, lw + 8, lh + 8, 6)
                 ly += h
 
         if self.scroll_max > 4 and view_h > 40:
@@ -1954,6 +2094,16 @@ class SessionScreen(Screen):
             if self.dock.event(e, enabled=dock_en):
                 return
 
+        if e.type == "headset_press":   # (the headset's Play in a call: Talk, then Send)
+            if self.mode == "voice" and self.call_state not in ("off", "starting", "ending"):
+                if self.call_state == "hearing": self._on_dock_send()
+                else:
+                    self._stop_audio_preview()
+                    self.follow = True
+                    self.a.call_talk()
+                    self.a.redraw(RD_FAST)
+            return
+
         if e.type == "kb":
             self.kb_up = bool(e.kb)   # (the event's field: every event of a screen with an editor carries it)
             self.a.redraw(RD_FAST)
@@ -1995,6 +2145,22 @@ class SessionScreen(Screen):
         if e.hot == HOT_VOICE:
             self.voice_card_open = not self.voice_card_open
             self.a.redraw(RD_FAST)
+            return
+
+        if e.hot == HOT_BANNER:
+            self.on_banner()
+            return
+
+        if e.hot in self.link_map:
+            self.on_link(self.link_map[e.hot])
+            return
+
+        if e.hot == HOT_KEPT and self.kept_list:
+            self._quiet()   # (the list is not the session: the microphone and a running turn stop here)
+            if self.turns or self.visuals:
+                self._save_held()
+            self._paused_for_list = True
+            self.a.push(KeptScreen, self)
             return
 
         if e.hot == HOT_NEW:
@@ -2096,6 +2262,102 @@ class SessionScreen(Screen):
         if e.hot == HOT_TYPE_STOP and self.active_turn:
             self.active_turn.stop()
             return
+
+
+HOT_KEPT_ROW0 = 100
+HOT_KEPT_DEL0 = 140
+HOT_KEPT_NEW = 160
+KEPT_PER = 7
+KEPT_ROW_H = 104.0
+
+
+class KeptScreen(Screen):
+    """A session app's kept sessions, newest first: a tap takes one up again in place of the one held (which is kept
+    in its turn); the bin at a row's right asks, then deletes it. The one held is first ("Open now"). KEY: only the
+    sessions kept under it (a book's), and New chat begins another as ITEM says (SessionScreen.new_with)."""
+    name = "session_kept"
+
+    def __init__(self, app: "SessionApp", scr: SessionScreen, key: str = "", item: "dict[str, Any] | None" = None, closes: bool = False) -> None:
+        super().__init__(app)
+        self.a: SessionApp = app
+        self.scr = scr
+        self.key, self.item, self.closes = key, item, closes or item is not None   # (CLOSES: ‹ leaves the app: the list was what was asked for)
+        self.rows: list[dict[str, Any]] = []
+        self.page = 0
+
+    def enter(self) -> None: self._refresh()
+
+    def resume(self) -> None: self._refresh()
+
+    def _refresh(self) -> None:
+        self.rows = sessionlog.kept(self.a.data, self.key, held=True)
+        self.page = max(0, min(self.page, (len(self.rows) - 1) // KEPT_PER))
+
+    def _pages(self) -> int: return max(1, (len(self.rows) + KEPT_PER - 1) // KEPT_PER)
+
+    def draw(self, d: Draw) -> None:
+        d.fill_rect(0, 0, DW, DH, WHITE)
+        if self.item is not None: d.header("Chats", "New chat", HOT_KEPT_NEW)
+        else: d.header("Recent chats")
+        w = DW - 2 * MARGIN
+        y = HEADER_H + 14.0
+        if self.item is not None and self.item.get("title"):
+            d.text_box(SANS, 9.0, MARGIN, y, w, 30, LEFT, DARK, "About · " + str(self.item["title"]))
+            y += 40.0
+        if not self.rows:
+            d.text_wrap(SANS, 10.5, MARGIN + 30, y + 90, w - 60, 0, 0, CENTRE, DARK, "No chats yet. Every chat is kept here.")
+            return
+        tw = w - kit.TRASH_W - 22.0
+        for k, r in enumerate(self.rows[self.page * KEPT_PER:(self.page + 1) * KEPT_PER]):
+            ry = y + k * KEPT_ROW_H
+            nt = int(r.get("turns") or 0)
+            held = r["id"] == sessionlog.HELD
+            sub = ("Open now" if held else time.strftime("%b %d, %Y", time.localtime(r["when"])) + " · " + _fmt_time(r["when"])) + f" · {nt} turn{'s' if nt != 1 else ''}"
+            if r.get("about") and not self.key: sub += " · " + r["about"]
+            d.text_box(SEMI, 11.5, MARGIN, ry + 10, tw, 42, LEFT, BLACK, r["title"])
+            d.text_box(SANS, 9.0, MARGIN, ry + 54, tw, 34, LEFT, DARK, sub)
+            d.hline(MARGIN, DW - MARGIN, ry + KEPT_ROW_H - 2, 1.5, LIGHT)
+            d.hot(HOT_KEPT_ROW0 + k, MARGIN - 12, ry + 2, tw + 16, KEPT_ROW_H - 6, 14)
+            if not held: kit.trash_button(d, HOT_KEPT_DEL0 + k, DW - MARGIN - kit.TRASH_W, ry + (KEPT_ROW_H - kit.TRASH_H) / 2 - 2)
+        if self._pages() > 1:
+            d.pager(DH - 74, self.page, self._pages())
+
+    def _delete(self, sid: str) -> None:
+        sessionlog.delete_session(self.a.data, sid)
+        self._refresh()
+        self.a.redraw(RD_FAST)
+
+    def event(self, e: Ev) -> None:
+        np = slate.pager_event(e, self.page, self._pages())
+        if np is not None:
+            self.page = np
+            self.a.redraw(RD_FAST)
+            return
+        if e.type != "tap":
+            return
+        if e.hot == HOT_BACK:
+            if self.closes: self.a.close()   # (asked for from outside the app: back there)
+            else: self.a.pop()
+            return
+        if e.hot == HOT_KEPT_NEW and self.item is not None:
+            self.scr.new_with(self.item)
+            self.a.pop()   # (the session screen's resume() starts it)
+            return
+        first = self.page * KEPT_PER
+        k = e.hot - HOT_KEPT_DEL0
+        if 0 <= k < KEPT_PER and first + k < len(self.rows) and self.rows[first + k]["id"] != sessionlog.HELD:
+            r = self.rows[first + k]
+            kit.Confirm.ask(self.a, e, "Delete this chat?", r["title"][:70], lambda sid=r["id"]: self._delete(sid))
+            return
+        k = e.hot - HOT_KEPT_ROW0
+        if 0 <= k < KEPT_PER and first + k < len(self.rows):
+            sid = self.rows[first + k]["id"]
+            if sid == sessionlog.HELD or self.scr.take_up(sid):
+                self.a.pop()   # (the session screen's resume() starts it)
+            else:
+                self.a.toast("That chat can't be opened")
+                self._refresh()
+                self.a.redraw(RD_FAST)
 
 
 class SessionApp(kit.App):
@@ -2295,3 +2557,28 @@ def goto_seed(a: SessionApp) -> None:
         a.replace_top(a.home, "", item)
     else:
         a.push(a.home, "", item)
+
+
+def goto_open(a: SessionApp) -> None:
+    """Another app's {"kind": "open", …} item (SessionScreen's docstring), the last one waiting."""
+    item: dict[str, Any] | None = None
+    for path, it in a.inbox_items():
+        if isinstance(it, dict) and it.get("kind") == "open":
+            item = it
+            try: os.unlink(path)
+            except OSError: pass
+    while len(a.stack) > 1 and not isinstance(a.stack[-1], SessionScreen): a.pop()   # (its own list was in front)
+    if a.stack and isinstance(a.stack[-1], SessionScreen):
+        if item is not None: a.stack[-1].apply_open(item, start_now=not a.in_hello)
+        return
+    if a.stack: a.replace_top(a.home, "", item)
+    else: a.push(a.home, "", item)
+
+
+def goto_kept(a: SessionApp) -> None:
+    """The kept sessions, to take one up again (the slate's own list of them opens here); ‹ leaves the app."""
+    goto_session(a)
+    scr = a.stack[-1]
+    scr._quiet()
+    scr._paused_for_list = True
+    a.push(KeptScreen, scr, "", None, True)

@@ -77,12 +77,6 @@ void power_tap(void) {
 		pyapp_power_stop();
 		return;
 	}
-	if (agent_call_capturing()) {
-		logm("power button: voice chat capture stopped");
-		tap_at = -1e9;
-		agent_call_power_stop();
-		return;
-	}
 	/* While audio is playing on the player (or its sleep screen is up), the power button toggles player pseudo-sleep
 	 * regardless of the Button setting; over Control Center or the read-along transcript, Shortcuts opens so a
 	 * screenshot can be taken without yanking the user to the sleep screen. */

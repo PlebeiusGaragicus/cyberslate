@@ -111,6 +111,17 @@ class ToolCall(TypedDict):
     input: dict[str, Any]
 
 
+class About(TypedDict):
+    """App.about's answer."""
+    kind: str                              # "book" | "paper" | "article" | "recording"
+    title: str
+    author: str
+    system: str                            # the instructions: the text itself in them, unless it is a book
+    wait: str                              # instead of them: why not yet (a transcript being made); running: 1 while it is
+    running: int
+    tools: list[dict[str, Any]]            # a book's: [{"name", "description", "input_schema"}, …]; else []
+
+
 class Shrunk(TypedDict):
     """What App.image_shrink made of a picture."""
     w: int                                 # the picture written: its size in pixels
@@ -1612,44 +1623,71 @@ class App:
         self._voice = on
         self._send({"c": "voice_pick"})
 
+    def about(self, name: str, voice: bool = False) -> "About | None":
+        """What a model is told about a thing the user has: NAME is its folder in the Reader's cache (a book, a paper,
+        an article, a recording's transcript), as another app handed it over. A book comes with its tools (the model
+        looks it up: about_tool runs them); the others carry their whole text. VOICE: for a spoken conversation.
+        A recording whose transcript is still being made answers {"kind": "recording", "wait": why, "running": 0|1}
+        instead: ask again later. Only for the app with the root grant `books=1` (Blank Slate); None when it has none
+        or NAME is gone."""
+        v = self._ask("about", [[str(name), 1 if voice else 0]])[0]
+        return v if isinstance(v, dict) else None
+
+    def about_tool(self, name: str, tool: str, args: dict[str, Any], done: "Callable[[str, bool], None]") -> int:
+        """One of a book's tools (about(NAME)["tools"]: ls, read, grep, search) run on it with ARGS, in a process of
+        its own. DONE(text, failed) comes later."""
+        self._jid += 1
+        j = self._jid
+        self._jobs[j] = lambda ok, out: done(out.strip() or ("" if ok else "The book couldn't be read"), not ok)
+        self._busy += 1
+        self._send({"c": "about_tool", "id": j, "name": str(name), "tool": str(tool), "args": json.dumps(args or {}, ensure_ascii=False)})
+        return j
+
+    def about_open(self, name: str, at: "float | None" = None) -> None:
+        """The thing itself, NAME, opened: a book or a paper in the Reader over this app, a recording in its player
+        (from AT seconds; without: where it was)."""
+        m: dict[str, Any] = {"c": "about_open", "name": str(name)}
+        if at is not None: m["at"] = float(at)
+        self._send(m)
+
     def chat_about(self, title: str, md: str, key: str = "", url: str = "", author: str = "", start: str = "") -> None:
-        """The Agent opened over the app in its book chat, about this text (MD: an article, a chapter, a note): TITLE
-        shown where a book's would be, the whole text given to the model with every question (as a paper is), a
-        few questions to start with. The last chat about the same KEY comes back. ‹ (or Read ›) returns here.
-        START "chat": a new chat about it instead, its options (model, thinking…) to set before it begins; "voice":
-        Voice mode about it (the model, voice and style to set, then Call)."""
+        """Blank Slate (the voice that knows nothing of the owner) opened over the app on a chat about this text (MD:
+        an article, a chapter, a note): TITLE shown under its header, the whole text told to the model. The last chat
+        about the same KEY comes back; START ("chat"): a new one about it instead. Its ✕ returns here. Spoken with a
+        headset, typed without."""
         name = "chat-about.md"
         with open(os.path.join(self.data, name), "w", encoding="utf-8") as f: f.write(md)
         m: dict = {"c": "chat_about", "file": name, "title": title, "key": key or title, "url": url, "author": author}
         if start in ("chat", "voice"): m["start"] = start
         self._send(m)
 
-    def chat_seeded(self, user: str, answer: str, key: str = "") -> None:
-        """The Agent opened over the app on a chat that has begun: USER its first message (a skill's "/name …" works),
-        ANSWER the reply to it (one the app's own run made: agentkit.run_turn), the next question the user's. Nothing
-        is sent until they write. Optional KEY tags the chat so chat_seeded_count(KEY) / chat_resume(KEY) can reopen
-        it later instead of starting a fresh fork. Only from the app in front."""
+    def chat_seeded(self, user: str, answer: str, key: str = "", shown: str = "") -> None:
+        """Blank Slate opened over the app on a chat that has begun: USER its first message as the model is sent it
+        (SHOWN: what its bubble says instead, when USER carries instructions), ANSWER the reply to it (one the app's
+        own run made: agentkit.run_turn), the next question the user's. Nothing is sent until they ask. KEY tags the
+        chat so chat_seeded_list(KEY) / chat_resume(KEY) find it again. Only from the app in front."""
         name = "chat-seed.json"
         payload: dict[str, str] = {"user": user, "answer": answer}
         if key: payload["key"] = key
+        if shown: payload["shown"] = shown
         with open(os.path.join(self.data, name), "w", encoding="utf-8") as f: json.dump(payload, f, ensure_ascii=False)
         self._send({"c": "chat_seed", "file": name})
 
     def chat_seeded_count(self, key: str) -> int:
-        """Number of Agent chats previously seeded with KEY by this app (0 when none exist or in a sandboxed check)."""
+        """How many chats begun with KEY by this app are kept (0 when none, or in a sandboxed check)."""
         if not key: return 0
         return int(self._ask("chat_seeded", [[key]])[0] or 0)
 
     def chat_seeded_list(self, key: str) -> "list[SeededChat]":
-        """All Agent chats previously seeded with KEY by this app, newest first ([] when none or in a sandboxed check)."""
+        """The chats begun with KEY by this app, newest first ([] when none, or in a sandboxed check)."""
         if not key: return []
         raw = self._ask("chat_seeded_list", [[key]])[0] or []
         return [{"name": str(r[0]), "when": int(r[1]), "title": str(r[2]), "voice": bool(r[3]), "turns": int(r[4])}
                 for r in raw if isinstance(r, list) and len(r) >= 5]
 
     def chat_resume(self, key: str, name: "str | None" = None) -> None:
-        """Reopen an Agent chat previously seeded with KEY by this app (NAME None = newest, "" = current, or a file
-        name from chat_seeded_list). Only from the app in front."""
+        """A chat begun with KEY by this app taken up again (NAME None: the newest; else a "name" of
+        chat_seeded_list). Only from the app in front."""
         if not key: return
         m: dict[str, Any] = {"c": "chat_resume", "key": key}
         if name is not None: m["name"] = name
@@ -1865,10 +1903,9 @@ class App:
 
     def hand(self, to, item, open="", keep=False):
         """Something for another app, on the user's tap: ITEM (a dict, its "kind" what the other app knows) goes in app
-        TO's inbox, and TO opens at its screen OPEN (its goto_OPEN) over what was in front. TO "chat": the Agent, a new
-        chat with ITEM["text"] as its first message, sent; TO "voice": a call with the Agent through the headset that
-        begins with ITEM["text"] said (the chat, when there is no headset or no Wi-Fi). Nothing of the other app's is
-        read or written here.
+        TO's inbox, and TO opens at its screen OPEN (its goto_OPEN) over what was in front. TO "chat" (or "voice"): Blank
+        Slate, a new chat with ITEM["text"] as its first message, sent (spoken with a headset, typed without). Nothing
+        of the other app's is read or written here.
         No OPEN: nothing opens; TO files it now (its sync runs). KEEP: this app stays under the one that opens and is
         there again when that closes (a chat that goes on); without it an app that was itself opened over another
         closes first (a quick note: back to where the user was)."""

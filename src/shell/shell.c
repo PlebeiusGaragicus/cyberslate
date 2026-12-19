@@ -72,10 +72,9 @@ static void on_wifi_changed(void) {
 	/* While asleep, `rossini sleep-sync` turns Wi-Fi on and runs app syncs in sequence; skip duplicate online syncs here. */
 	if (cyberslate_awake()) {
 		pyapp_online();
-		agent_sync_pending();
 	}
 }
-char self_exe[512];   /* for the chat's `rossini bookchat-turn` */
+char self_exe[512];   /* (this program: its children run it again, `cyberslate book-tool` and the rest) */
 extern uint32_t xwin;
 extern int x_direct;   /* xfbink.c: we draw on the framebuffer ourselves (CYBERSLATE_DRAW=direct) */
 extern double cyberslate_t0;

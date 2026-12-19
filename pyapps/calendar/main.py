@@ -142,7 +142,7 @@ def file_inbox(a):
     n = 0
     for path, it in a.inbox_items():
         kind = it.get("kind")
-        if kind in ("todo_edit", "todo_done", "todo_delete"):   # (the Agent's change_todo, after confirmation: agenttools.c)
+        if kind in ("todo_edit", "todo_done", "todo_delete"):   # (an app's change, after confirmation)
             uid = str(it.get("uid", ""))
             with a.st() as S:
                 t = S.by_uid(uid) if uid else None

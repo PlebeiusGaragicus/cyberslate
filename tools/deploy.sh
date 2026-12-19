@@ -59,7 +59,6 @@ manifest() {
 	for f in device/icons/*.png; do case "$f" in */ssh.png) ;; *) echo "$f cyberslate/icons/${f##*/} p" ;; esac; done
 	for f in device/fonts/*; do echo "$f cyberslate/fonts/${f##*/} p"; done
 	for f in device/dict/en.txt device/dict/LICENSE.txt; do echo "$f cyberslate/dict/${f##*/} p"; done
-	for f in device/skills/*.md; do echo "$f cyberslate/skills/${f##*/} p"; done
 	echo "device/sshd/sshd.sh sshd/sshd.sh p"
 	[ -f bin/sshd/kmdns ] && echo "bin/sshd/kmdns sshd/kmdns p"
 	echo "device/whitenoise/wnkit.sh whitenoise/wnkit.sh p"

@@ -205,26 +205,6 @@ static void check_look(PyApp *a, int raw, const char *name, char **o, size_t *ol
 	}
 	n += snprintf(b + n, sizeof(b) - (size_t)n, "}");
 	json_put(o, ol, oc, b, (size_t)n);
-	/* CYBERSLATE_VIEW_PNG (agenttools.c: one of the Agent's views, drawn by the app viewshot): the part of the first frame the
-	 * app's `shot` file names ("X W H", design units), whole size, as that PNG */
-	const char *full = getenv("CYBERSLATE_VIEW_PNG");
-	if (full && name && !strcmp(name, "first")) {
-		char dd[700], hp[720], hb[80] = "";
-		double sx = 0, sw = 0, sh = 0;
-		pa_data(a->id, dd, sizeof(dd));
-		snprintf(hp, sizeof(hp), "%s/shot", dd);
-		if (read_file(hp, hb, sizeof(hb)) > 0 && sscanf(hb, "%lf %lf %lf", &sx, &sw, &sh) == 3 && sw > 0 && sh > 0) {
-			int x0 = px(sx), cw = px(sw), ch = px(sh);
-			if (x0 < 0) x0 = 0;
-			if (x0 + cw > W) cw = W - x0;
-			if (ch > H) ch = H;
-			unsigned char *c = cw > 0 && ch > 0 ? malloc((size_t)cw * ch) : NULL;
-			for (int y = 0; c && y < ch; y++)
-				for (int x = 0; x < cw; x++) c[(size_t)y * cw + x] = (unsigned char)(inv_gray ? 255 - fb[(size_t)y * stride + x0 + x] : fb[(size_t)y * stride + x0 + x]);
-			if (c) stbi_write_png(full, cw, ch, 1, c, cw);
-			free(c);
-		}
-	}
 	if (!check_png_dir || !name) return;
 	Gray g = {W, H, malloc((size_t)W * H)};
 	if (!g.px) return;

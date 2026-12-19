@@ -724,7 +724,7 @@ static void sheet_draw(void) {
 }
 static void ask_ready(const char *dir, const char *title) {   /* (the book in the cache: Book chats picker or new chat) */
 	if (top() != &book_sheet_screen) return;
-	agent_book_chats(dir, title && *title ? title : sel->title);
+	chat_about_pick(dir, title && *title ? title : sel->title);
 }
 static void open_ours(int listen) {   /* 0 read, 1 the player, 2 read along (the page, the voice going) */
 	pop_sheet = 1;

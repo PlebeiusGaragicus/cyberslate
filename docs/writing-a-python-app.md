@@ -307,8 +307,11 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
 - **Handing something to another app**: `app.hand(to, item, open, keep=False)` (no OPEN: nothing opens, TO files it now;
   KEEP: this app stays under the one that opens, a chat that goes on) on the user's tap: ITEM (a dict with a `kind` the
   other app knows) goes in app TO's inbox, and TO opens at its screen OPEN over what was in front; the other app
-  files it (Calendar's `goto_handed`: a new to-do or event, filled in, for Save). `to="chat"`: the Agent, a new chat
-  with `item["text"]` as its first message. No app reads another's files.
+  files it (Calendar's `goto_handed`: a new to-do or event, filled in, for Save). `to="chat"`: Blank Slate, a new
+  chat with `item["text"]` as its first message, sent. `app.chat_about(title, md, key)`: Blank Slate on a chat about
+  that text (its last one about KEY, or `start="chat"` a new one); `app.chat_seeded(user, answer, key, shown)`: one
+  that has begun with an exchange of the app's (Journal's Continue with Agent), found again by `chat_seeded_list(key)`
+  and `chat_resume(key, name)`. No app reads another's files.
   - A recording or a transcript under way keeps the process up after the app closes, as a job does, so a memo left
     while it is being written is still filed. Keep the recording's logic in the app, not in a screen
     (`JournalApp.voice_*`): the screens are gone by then.
@@ -408,8 +411,12 @@ class Bitcoin(kit.App):
 
 A whole spoken-or-typed session with a model (the transcript, a headset's talk, typing without one, pinned views,
 one session held and the rest archived) is `sessionkit.SessionScreen` with `sessionkit.SessionApp`: a subclass says
-who the model is (`build_system`) and what it can do (`make_dispatcher`); `pyapps/flatline/main.py` is the whole of
-one in 70 lines, `pyapps/assistant/` the one with tools of its own.
+who the model is (`build_system`) and what it can do (`make_dispatcher`); `pyapps/blankslate/main.py` is the whole of
+one, `pyapps/assistant/` the one with tools of its own. Another app opens a session with an item in the app's inbox,
+`{"kind": "open", …}`, and the app opened at `open` (`sessionkit.goto_open`: a kept session by its id, the newest
+under a key, a new one about a thing); `kept_list = True` puts the kept sessions behind `…` in the header (a tap takes
+one up again, a bin deletes one). A chat about a book, a paper, an article or a recording asks the runtime what to
+tell the model (`app.about(name)`, the root grant `books=1`), and a book's tools run as `app.about_tool`.
 
 `app.llm()` is one question, one answer. A chat (streamed, with tools, kept in a file) is `agentkit.py` on
 `app.llm_turn()`. See the minimal test app inside `tests/llmturn-test.py`.
@@ -455,7 +462,7 @@ turn.stop()            # Stop: what came is kept as the answer
   the app's own instructions short, the how-to in the skills. The SDK's two, neither asked for: `agentkit.web_ability(app,
   limits=)` (search and fetch; `limits()` → how many of each one answer may make) and `agentkit.view_ability(shown)`
   (below). In a call: `kit.CallScreen.on_tool` may return what a Toolbox's tool returns (an `agentkit.Later` too); a
-  call's tool result is 7.5 kB at most. The Agent (`pyapps/agent/`: main.py a chat, voice.py a call) is the example.
+  call's tool result is 7.5 kB at most. The Assistant (`pyapps/assistant/`) is the example.
 - **Views**: `views.py`: a model shows a chart, headline numbers or a table with its answer by writing a few lines
   (`root = Card([head, chart])` …: a subset of OpenUI Lang; the components are the slate's, `views.prompt()` lists
   them). `page = views.parse(text)` (never raises; `page.errors` for the model), `page.height(app, w)`,
@@ -513,7 +520,7 @@ app.call_speed(1.2); app.call_end(); app.calling()
 - `first=` in place of `opening=`: a first turn as if the user said it (shown as theirs). Neither: it listens first.
 - `tools=[{"name","description","input_schema"}]`: Claude's calls come as `on("tool", {...})`; answer each with
   `app.call_result(id, text)` (30 s). `can_end=True`: Claude may hang up itself (its `end_call`).
-- `model`, `voice`, `speed` left out: Voice mode's settings. Models: Opus, Sonnet, Haiku.
+- `model`, `voice`, `speed` left out: the default model, the read-aloud voice and its speed.
 - As a screen: `kit.CallScreen` (Debate's). A band of the app's own between the call's row and what is said (a
   card, a board): `panel_h` and `draw_panel(d, x, y, w, h)`; its own touch areas come to `on_tap(hot, e)`. In a
   preview and in a check (a check runs in preview mode) it shows its `preview` lines and makes no call.
@@ -522,7 +529,7 @@ app.call_speed(1.2); app.call_end(); app.calling()
 - It ends with `call_end()`, the headset's button, the app closed, or the app's process gone. Keep what was said on
   disk as it comes (the screens are gone when the app closes).
 - The chat look: `d.bubble(x, y, w, h)` is the dotted bubble for the user's words (a tail under its right).
-- Test: `tests/call-test.py` (a stand-in cyberslate-butler: `CYBERSLATE_BUTLER_CMD`).
+- Test: `tests/call-test.py` (a stand-in cyberslate-call: `CYBERSLATE_CALL_CMD`).
 
 ## A sleep face
 
