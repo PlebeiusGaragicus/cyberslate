@@ -455,19 +455,13 @@ turn.stop()            # Stop: what came is kept as the answer
   once and calls `done(text)` or `done(text, True)` (an error) when it has the answer; the turn waits, the loop doesn't.
 - **The example with real tools**: the Vibe code app (`cyberslate/pyapps/vibecoder/builder.py`): file tools, a check that
   answers later, a turn that is sent back when its result fails.
-- **Abilities**: what an agent can do besides answer, each an `agentkit.Ability` (a few tools, a line saying
-  when to use it and when not, a skill: its how-to as a `SKILL.md`, and whether the user is asked: `ASK_EACH` for
-  what changes something of theirs (a calendar, a list), `ASK_NEVER` for what only reads or shows, `ASK_ANSWER` once
-  an answer). `agentkit.Toolbox(conv, abilities, on_ask)` makes them `run_turn`'s tools:
-  a call that asks waits in `box.pending` (each `.text`: the call in the user's words) until the app answers
-  `box.approve()`, `box.deny()` (holds for the rest of the answer), `box.modify("what to do instead")` or
-  `box.resolve(req, text)` (the app did it its own way); a skill
-  reaches the model with its ability's first result (or instead of it, `before=True`, when the tool can't be called
-  right without it), or when it asks (the `skill` tool). `box.prompt()` is the abilities as a few lines for SYSTEM: keep
-  the app's own instructions short, the how-to in the skills. The SDK's two, neither asked for: `agentkit.web_ability(app,
-  limits=)` (search and fetch; `limits()` → how many of each one answer may make) and `agentkit.view_ability(shown)`
-  (below). In a call: `kit.CallScreen.on_tool` may return what a Toolbox's tool returns (an `agentkit.Later` too); a
-  call's tool result is 7.5 kB at most. The Assistant (`pyapps/assistant/`) is the example.
+- **Shared tools and approvals**: `agentkit.web_tools(app)` gives `web_search` and `web_fetch` over `web.py`
+  (public internet only); `views.show_tool(shown)` gives `show` for charts, headline numbers, and tables. A tool
+  that changes the user's own data (calendar events, to-dos) proposes an inline tap-to-approve card via
+  `sessionkit.SessionScreen` (`on_proposal` / `do_proposal`) instead of blocking the tool call on an RPC wait:
+  nothing spoken approves it, and the user taps Approve or Dismiss on screen. In a voice call, a tool may return an
+  `agentkit.Later` too; a call's tool result is 7.5 kB at most. The Assistant (`pyapps/assistant/`) and Blank Slate
+  (`pyapps/blankslate/`) are the examples.
 - **Views**: `views.py`: a model shows a chart, headline numbers or a table with its answer by writing a few lines
   (`root = Card([head, chart])` …: a subset of OpenUI Lang; the components are the slate's, `views.prompt()` lists
   them). `page = views.parse(text)` (never raises; `page.errors` for the model), `page.height(app, w)`,

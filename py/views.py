@@ -1,7 +1,7 @@
 """
 views.py — a model's reply as a small page of components, drawn with the SDK's Draw: a chart, headline numbers, a table
 beside an agent's words. For any app's agent:
-agentkit.view_ability(shown) is the tool, its how-to and the user's yes in one; an app that has a view's text some
+views.show_tool(shown) gives the `show` tool for agentkit.run_turn; an app that has a view's text some
 other way draws it with parse() and Page.draw().
 
 The model writes a short program in a subset of OpenUI Lang (github.com/thesysdev/openui, spec/language.md; MIT): a
@@ -683,8 +683,8 @@ SHOW_WHAT = ("Show the user a small page beside your answer: a chart, headline n
 def show_tool(shown: Callable[[Page, str], None], how: bool = True) -> dict[str, Any]:
     """`show` for agentkit.run_turn's TOOLS: `{**views.show_tool(self.shown), …}`. The model sends a view's program;
     SHOWN(page, source) is called when something of it can be drawn, and the model is told what was left out, so it
-    can send it again put right. HOW: the language is in the tool's description (False: the model reads it elsewhere:
-    agentkit.view_ability gives it as a skill)."""
+    can send it again put right. HOW: the language is in the tool's description (False: the model reads it in the
+    system prompt)."""
     def show(inp: dict[str, Any]) -> str:
         src = str(inp.get("view", ""))
         page = parse(src)
