@@ -6,8 +6,9 @@
 #ifndef CYBERSLATE_CHATDOOR_H
 #define CYBERSLATE_CHATDOOR_H
 #include <stddef.h>
+#include "ui.h"
 #define CHAT_APP "blankslate"
-typedef struct { char id[40], title[200], about[200]; long when; int turns, pending; } ChatRef;   /* id "held": the one in front */
+typedef struct { char id[40], title[200], about[200]; long when; int turns, pending, live; } ChatRef;   /* id "held": the one in front; LIVE: an answer coming */
 /* the kept chats, newest first: all of them (KEY NULL) or the ones with KEY; how many */
 int chat_list(const char *key, ChatRef *out, int max);
 /* a thing of the Reader's cache (DIR: a book, a paper, an article, a recording's transcript) as a chat's key */
@@ -16,6 +17,8 @@ int chat_new(void);                                             /* a fresh chat;
 int chat_about(const char *dir, const char *title, int fresh);   /* about DIR: its last chat again, or FRESH: a new one */
 int chat_about_pick(const char *dir, const char *title);         /* … its chats to choose from (a new one when there are none) */
 int chat_take(const char *id);                                   /* a kept chat taken up again */
+int chat_add(const char *dir, const char *title);                /* DIR added to the chat in front (the picker's choice) */
+extern Screen chat_picker_screen;                                /* (chatpick.c) Books, Papers, Articles, Listening */
 int chat_take_key(const char *key, const char *id);              /* … one with KEY (ID NULL: the newest); 0: there is none */
 /* a chat that has begun: USER sent to the model (SHOWN in its bubble, if given) and ANSWER its reply, tagged KEY */
 int chat_seed(const char *user, const char *shown, const char *answer, const char *key);

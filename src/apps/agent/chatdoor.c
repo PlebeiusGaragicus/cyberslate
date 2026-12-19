@@ -15,7 +15,7 @@
 
 void (*chat_listen_at)(const char *dir, double s);
 
-/* blankslate/chats.tsv, a chat a line, newest first: ID \t WHEN \t TURNS \t PENDING \t KEY \t ABOUT \t TITLE */
+/* blankslate/chats.tsv, a chat a line, newest first: ID \t WHEN \t TURNS \t PENDING \t KEY \t ABOUT \t TITLE [\t LIVE] */
 int chat_list(const char *key, ChatRef *out, int max) {
 	char p[700];
 	snprintf(p, sizeof(p), "%s/%s/chats.tsv", cs_home, CHAT_APP);
@@ -25,10 +25,10 @@ int chat_list(const char *key, ChatRef *out, int max) {
 	size_t cap = 0;
 	int n = 0;
 	while (getline(&line, &cap, f) > 0) {
-		char *c[7], *s = line;
+		char *c[8] = {0}, *s = line;
 		int k = 0;
 		line[strcspn(line, "\n")] = 0;
-		for (; k < 7; k++) {
+		for (; k < 8; k++) {
 			c[k] = s;
 			char *tab = strchr(s, '\t');
 			if (!tab) { k++; break; }
@@ -40,7 +40,7 @@ int chat_list(const char *key, ChatRef *out, int max) {
 			memset(r, 0, sizeof(*r));
 			snprintf(r->id, sizeof(r->id), "%s", c[0]), snprintf(r->title, sizeof(r->title), "%s", c[6]);
 			snprintf(r->about, sizeof(r->about), "%s", c[5]);
-			r->when = atol(c[1]), r->turns = atoi(c[2]), r->pending = atoi(c[3]);
+			r->when = atol(c[1]), r->turns = atoi(c[2]), r->pending = atoi(c[3]), r->live = k > 7 && c[7] && atoi(c[7]) > 0;
 		}
 		n++;
 	}
@@ -95,6 +95,13 @@ int chat_take_key(const char *key, const char *id) {
 	for (int i = 0; i < n; i++)
 		if (!id || !strcmp(r[i].id, id)) return chat_take(r[i].id);
 	return 0;
+}
+int chat_add(const char *dir, const char *title) {
+	Item it = {0};
+	const char *b = strrchr(dir, '/');
+	put(&it, "kind", "open"), put(&it, "add", b ? b + 1 : dir), put(&it, "title", title);
+	logm("chat: %s added", b ? b + 1 : dir);
+	return hand(&it);
 }
 int chat_seed(const char *user, const char *shown, const char *answer, const char *key) {
 	Item it = {0};

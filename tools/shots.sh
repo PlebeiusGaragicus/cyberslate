@@ -48,7 +48,7 @@ LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screen
 	battery keyboard hotspot wordmark blockclock messages whitenoise bitchat papers reader audiobooks podcasts storytime
 	storytime:new photos eyeball news quizme mempool
 	apps:info:calendar apps:info:messages calendar-week calendar-week-next calendar-day-sat todo:item:3 todo:settings calendar:settings blockclock:settings quizme:settings
-	blankslate blankslate:kept apps:info:chat providers+models
+	blankslate blankslate:kept blankslate:settings apps:info:chat providers+models
 	reader-page2 reader+book reader+book_sheet reader-read reader-picture reader-menu reader-aa reader-jump reader-toc
 	reader-light reader-listen reader-player reader-sleep reader-voice
 	audiobooks-page2 audiobooks-playing audiobooks+audiobook audiobooks+audiobook+audiobook_contents

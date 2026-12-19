@@ -120,6 +120,9 @@ class About(TypedDict):
     wait: str                              # instead of them: why not yet (a transcript being made); running: 1 while it is
     running: int
     tools: list[dict[str, Any]]            # a book's: [{"name", "description", "input_schema"}, …]; else []
+    book: str                              # the book among them (its name: about_tool's), "" none
+    tokens: int                            # … its size; fits: 1 if it fits whole
+    fits: int
 
 
 class Shrunk(TypedDict):
@@ -1623,15 +1626,21 @@ class App:
         self._voice = on
         self._send({"c": "voice_pick"})
 
-    def about(self, name: str, voice: bool = False) -> "About | None":
-        """What a model is told about a thing the user has: NAME is its folder in the Reader's cache (a book, a paper,
-        an article, a recording's transcript), as another app handed it over. A book comes with its tools (the model
-        looks it up: about_tool runs them); the others carry their whole text. VOICE: for a spoken conversation.
+    def about(self, names: "str | list[str]", voice: bool = False, whole: bool = False) -> "About | None":
+        """What a model is told about things the user has: NAMES (one, or up to four) are their folders in the
+        Reader's cache (a book, papers, articles, recordings' transcripts), as other apps handed them over. A book comes
+        with its tools (the model looks it up: about_tool runs them on About["book"]), or WHOLE: all of it, when it fits
+        (About["fits"], ["tokens"]); the others carry their whole text. VOICE: for a spoken conversation.
         A recording whose transcript is still being made answers {"kind": "recording", "wait": why, "running": 0|1}
         instead: ask again later. Only for the app with the root grant `books=1` (Blank Slate); None when it has none
         or NAME is gone."""
-        v = self._ask("about", [[str(name), 1 if voice else 0]])[0]
+        v = self._ask("about", [[[names] if isinstance(names, str) else list(names), 1 if voice else 0, 1 if whole else 0]])[0]
         return v if isinstance(v, dict) else None
+
+    def about_pick(self) -> None:
+        """The slate's picker of books, papers, articles and recordings over the app; the one chosen comes back as an
+        inbox item {"kind": "open", "add": NAME, "title"} with the app opened at "open" (sessionkit's apply_open)."""
+        self._send({"c": "about_pick"})
 
     def about_tool(self, name: str, tool: str, args: dict[str, Any], done: "Callable[[str, bool], None]") -> int:
         """One of a book's tools (about(NAME)["tools"]: ls, read, grep, search) run on it with ARGS, in a process of

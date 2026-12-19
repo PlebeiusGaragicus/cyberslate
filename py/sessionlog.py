@@ -5,7 +5,7 @@ A session that ends (`+` in the header, another app's hand-over, a kept one take
   `sessions/YYYY-MM-DD-HHMMSS.json`  its turns, visuals, what the model was sent (`llm_hist`), times, where it came from
   `sessions/YYYY-MM-DD-HHMMSS.md`    the same as Markdown, to read on the slate or carry off.
 `chats.tsv` lists them, and the one held, newest first, a line each (ID, when, turns, clips waiting, key, what it is
-about, its first words; tabs between): what the slate's own screens read (chatdoor.c), and kept().
+about, its first words, 1 while an answer is coming; tabs between): what the slate's own screens read (chatdoor.c), and kept().
 """
 from __future__ import annotations
 
@@ -121,8 +121,9 @@ def _flat(v: Any) -> str: return " ".join(str(v or "").split())
 def _row(sid: str, when: float, turns: list[dict[str, Any]], visuals: Any, source: Any) -> dict[str, Any]:
     src = source if isinstance(source, dict) else {}
     said = sum(1 for t in turns if t.get("role") in ("user", "assistant") and (str(t.get("text", "")).strip() or t.get("audio")))
-    return {"id": sid, "when": int(when), "turns": said, "pending": sum(1 for t in turns if t.get("pending") and t.get("audio")),
-            "key": _flat(src.get("key")), "about": _flat(src.get("title")), "title": _flat(topic_of(turns, visuals))}
+    return {"id": sid, "when": int(when), "turns": said, "pending": sum(1 for t in turns if (t.get("pending") and t.get("audio")) or t.get("unsent")),
+            "key": _flat(src.get("key")), "about": _flat(" · ".join(i.get("title", "") for i in src.get("items") or []) or src.get("title")),
+            "title": _flat(topic_of(turns, visuals) if has_user_turn(turns) else (src.get("title") or "No question yet")), "live": 0}
 
 
 def _index_write(data_dir: str, rows: list[dict[str, Any]]) -> None:
@@ -130,7 +131,7 @@ def _index_write(data_dir: str, rows: list[dict[str, Any]]) -> None:
     tmp = os.path.join(data_dir, INDEX + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         for r in rows:
-            f.write("\t".join([r["id"], str(r["when"]), str(r["turns"]), str(r["pending"]), r["key"], r["about"], r["title"]]) + "\n")
+            f.write("\t".join([r["id"], str(r["when"]), str(r["turns"]), str(r["pending"]), r["key"], r["about"], r["title"], str(r.get("live", 0))]) + "\n")
     os.replace(tmp, os.path.join(data_dir, INDEX))
 
 
@@ -154,15 +155,27 @@ def _index_read(data_dir: str) -> list[dict[str, Any]]:
     out = []
     for ln in lines:
         c = ln.split("\t")
-        if len(c) == 7 and (c[0] == HELD or _safe_id(c[0])):
-            try: out.append({"id": c[0], "when": int(c[1]), "turns": int(c[2]), "pending": int(c[3]), "key": c[4], "about": c[5], "title": c[6]})
+        if len(c) in (7, 8) and (c[0] == HELD or _safe_id(c[0])):
+            try: out.append({"id": c[0], "when": int(c[1]), "turns": int(c[2]), "pending": int(c[3]), "key": c[4], "about": c[5], "title": c[6],
+                             "live": int(c[7]) if len(c) > 7 and c[7].isdigit() else 0})
             except ValueError: pass
     return out
 
 
 def index_put(data_dir: str, sid: str, when: float, turns: list[dict[str, Any]], visuals: Any = None, source: Any = None) -> None:
     """SID's line written (the held session: sessionlog.HELD)."""
-    _index_write(data_dir, [r for r in _index_read(data_dir) if r["id"] != sid] + [_row(sid, when, turns, visuals, source)])
+    rows = _index_read(data_dir)
+    row = _row(sid, when, turns, visuals, source)
+    row["live"] = next((r.get("live", 0) for r in rows if r["id"] == sid), 0)   # (an answer still coming stays marked)
+    _index_write(data_dir, [r for r in rows if r["id"] != sid] + [row])
+
+
+def index_live(data_dir: str, ids: "set[str]") -> None:
+    """The Answering… marks: IDS' lines 1, the rest 0."""
+    rows = _index_read(data_dir)
+    if any(r.get("live", 0) != (1 if r["id"] in ids else 0) for r in rows):
+        for r in rows: r["live"] = 1 if r["id"] in ids else 0
+        _index_write(data_dir, rows)
 
 
 def index_drop(data_dir: str, sid: str) -> None:
@@ -189,6 +202,8 @@ def archive_session(
     source: dict[str, Any] | None = None,
     session_id: str | None = None,
     llm_hist: list[dict[str, Any]] | None = None,
+    settings: dict[str, Any] | None = None,
+    versions: dict[str, Any] | None = None,
 ) -> str | None:
     """Persist a conversation into `sessions/YYYY-MM-DD-HHMMSS.{json,md}`. Returns session id or None if empty.
     SESSION_ID: the id it was kept under before (one taken up again keeps its place); LLM_HIST: what the model was
@@ -228,6 +243,10 @@ def archive_session(
         rec["source"] = dict(source)
     if llm_hist:
         rec["llm_hist"] = [m for m in llm_hist if isinstance(m, dict)][-80:]
+    if settings:
+        rec["settings"] = dict(settings)
+    if versions:
+        rec["versions"] = dict(versions)
 
     jp = os.path.join(sdir, f"{sid}.json")
     mp = os.path.join(sdir, f"{sid}.md")
@@ -280,6 +299,19 @@ def list_sessions(data_dir: str) -> list[dict[str, Any]]:
             continue
     out.sort(key=lambda r: (r["ended"], r["id"]), reverse=True)
     return out
+
+
+def append_session(data_dir: str, sid: str, started: float, turns: list[dict[str, Any]], hist: list[dict[str, Any]]) -> bool:
+    """An answer that came for a session kept meanwhile (SID, or the one STARTED then), added to its end."""
+    if not sid:
+        for r in list_sessions(data_dir):
+            rec = load_session(data_dir, r["id"]) or {}
+            if float(rec.get("started") or 0.0) == started: sid = r["id"]; break
+    rec = load_session(data_dir, sid) if sid else None
+    if not rec: return False
+    return archive_session(data_dir, list(rec.get("turns") or []) + turns, rec.get("visuals"), started=rec.get("started"), ended=time.time(),
+                           source=rec.get("source"), session_id=sid, llm_hist=list(rec.get("llm_hist") or []) + hist,
+                           settings=rec.get("settings"), versions=rec.get("versions")) is not None
 
 
 def load_session(data_dir: str, sid: str) -> dict[str, Any] | None:

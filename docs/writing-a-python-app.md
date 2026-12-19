@@ -416,7 +416,12 @@ one, `pyapps/assistant/` the one with tools of its own. Another app opens a sess
 `{"kind": "open", …}`, and the app opened at `open` (`sessionkit.goto_open`: a kept session by its id, the newest
 under a key, a new one about a thing); `kept_list = True` puts the kept sessions behind `…` in the header (a tap takes
 one up again, a bin deletes one). A chat about a book, a paper, an article or a recording asks the runtime what to
-tell the model (`app.about(name)`, the root grant `books=1`), and a book's tools run as `app.about_tool`.
+tell the model (`app.about(names, voice, whole)`, the root grant `books=1`), a book's tools run as `app.about_tool`, and
+`app.about_pick()` opens the slate's picker (its choice comes back as `{"kind": "open", "add": NAME}`). A screen's own
+parts: `chat_set` (its settings, kept with the session: `turn_model`, `turn_effort`, `long_replies`,
+`default_settings`), `prepare_message` (what a message is sent as), `header_extra`/`on_header`, `starters`. A typed
+answer goes on when the chat is left or another is taken up, and lands in its own session (`SessionApp.land`); a
+question held is edited (its versions kept) or deleted.
 
 `app.llm()` is one question, one answer. A chat (streamed, with tools, kept in a file) is `agentkit.py` on
 `app.llm_turn()`. See the minimal test app inside `tests/llmturn-test.py`.

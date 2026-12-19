@@ -66,7 +66,7 @@ manifest() {
 	for f in device/spoken/*.wav; do [ -f "$f" ] && echo "$f cyberslate/spoken/${f##*/} p"; done   # (what the slate says by itself: tools/voice-clips.py)
 	for f in device/pages/*.html; do [ -f "$f" ] && echo "$f cyberslate/pages/${f##*/} p"; done
 	for f in py/*.py py/skills/*/SKILL.md pyapps/*/*.py pyapps/*/app.json vibe/*/*.py vibe/*/app.json \
-		vibe/*/*.svg pyapps/*/*.svg pyapps/*/*.md pyapps/*/skills/*/SKILL.md \
+		vibe/*/*.svg pyapps/*/*.svg pyapps/*/*.md pyapps/*/modes/*.md pyapps/*/skills/*/SKILL.md \
 		examples/*/*.py examples/*/app.json examples/*/*.svg examples/*/shot.png; do
 		[ -f "$f" ] && echo "$f cyberslate/$f p"
 	done

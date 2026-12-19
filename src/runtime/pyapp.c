@@ -857,10 +857,8 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			json_put(&o, &ol, &oc, "]", 1);
 			free(wb);
 			continue;
-		} else if (!strcmp(f, "about") && x0 >= 0) {   /* [name, voice]: what a model is told about a thing in the Reader's cache */
-			char nm[160] = "";
-			json_str(l, t, x0, nm, sizeof(nm));
-			pa_about_json(a, nm, x1 >= 0 && NUM(x1) != 0, &o, &ol, &oc);
+		} else if (!strcmp(f, "about") && x0 >= 0) {   /* [[name…], voice, whole]: what a model is told about things in the Reader's cache */
+			pa_about_json(a, l, t, x0, x1 >= 0 && NUM(x1) != 0, x2 >= 0 && NUM(x2) != 0, &o, &ol, &oc);
 			continue;
 		} else if (!strcmp(f, "chat_seeded") && x0 >= 0) {   /* [key]: how many chats begun with this app's KEY are kept */
 			char key[160] = "", tag[220];
@@ -1438,6 +1436,10 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "chat_about")) pa_chat_about(a, l, t);
 	else if (json_eq(l, t, c, "about_tool")) pa_about_tool(a, l, t);
 	else if (json_eq(l, t, c, "about_open")) pa_about_open(a, l, t);
+	else if (json_eq(l, t, c, "about_pick")) {   /* the picker of books, papers, articles, recordings (chatpick.c) over the app */
+		if (a->visible && !pa_sandboxed() && pa_books_ok(a)) push(&chat_picker_screen);
+		else pa_log(a, "about_pick: refused");
+	}
 	else if (json_eq(l, t, c, "open_book")) pa_open_book(a, l, t);
 	else if (json_eq(l, t, c, "chat_seed")) pa_chat_seed(a, l, t);
 	else if (json_eq(l, t, c, "chat_resume")) pa_chat_resume(a, l, t);

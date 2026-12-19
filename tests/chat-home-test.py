@@ -53,12 +53,12 @@ try:
     s.tap(150, 458, 2.0)   # Recent chats ›
     n1 = len(glob.glob(D + "/sessions/*.json"))
     victim = rows()[1]
-    s.tap(684, 255, 1.0)   # the second row's bin (the first is the one open now: it has none)
+    s.tap(684, 331, 1.0)   # the second row's bin (the first is the one open now: it has none)
     check("the bin deletes nothing by itself: a card asks", len(glob.glob(D + "/sessions/*.json")) == n1 and os.path.exists(f"{D}/sessions/{victim[0]}.json"))
     s.tap(519, 812, 1.2)   # Delete (the card in the lower half: the tap was in the upper)
     check("its Delete removes the chat, its files and its line", not glob.glob(f"{D}/sessions/{victim[0]}.*") and all(r[0] != victim[0] for r in rows())
           and len(glob.glob(D + "/sessions/*.json")) == n1 - 1, rows()[:3])
-    s.tap(300, 255, 2.0)   # that row now: the next chat, taken up from the list
+    s.tap(300, 331, 2.0)   # that row now: the next chat, taken up from the list
     check("a row of the list takes its chat up", wait_for(lambda: held().get("sid") not in ("", None, second[0])), held().get("sid"))
     check("nothing crashed", not s.logged("CRASH") and "Traceback" not in open(f"{s.home}/logs/pyapp-blankslate.txt").read())
 finally:

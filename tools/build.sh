@@ -132,7 +132,7 @@ CYBERSLATE_FILES="
 	startup.c cover.c lockscreen.c sleepscreen.c powermenu.c screenshot.c markup.c datepick.c field.c
 	pyapp.c pyapp_media.c pyapp_net.c pyapp_check.c headset.c dictate.c vglyph.c call.c llm_core.c llm_stream.c voice.c piggyback.c piggyback_serve.c localsend_serve.c localsend.c ownnet.c transcript.c
 	vault.c vault_ui.c cashu_serve.c seeds_serve.c
-	agent_home.c agentopts.c chatdoor.c models.c readaloud.c
+	agent_home.c agentopts.c chatdoor.c chatpick.c models.c readaloud.c
 	app_reader.c app_books.c booktools.c bookctx.c speak.c
 	app_audiobooks.c player_ui.c abook.c abook_serve.c mp4.c app_podcasts.c pod.c app_pinknoise.c noise_synth.c
 	calsync.c ical.c

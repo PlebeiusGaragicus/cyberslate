@@ -671,6 +671,7 @@ static int pa_books_allowed(const PyApp *a) {
 	snprintf(g, sizeof(g), "%s/grants/%s", secrets_dir(), a->id);
 	return !pa_sandboxed() && cfg_get(g, "books", v, sizeof(v)) && !strcmp(v, "1");
 }
+int pa_books_ok(const PyApp *a) { return pa_books_allowed(a); }
 static int about_dir(const char *name, char *dir, size_t n) {   /* 1 = NAME is a folder of the cache */
 	if (!name[0] || name[0] == '.' || strlen(name) > 120 || strchr(name, '/')) return 0;
 	snprintf(dir, n, "%s/cache/books/%s", cs_home, name);
@@ -678,35 +679,54 @@ static int about_dir(const char *name, char *dir, size_t n) {   /* 1 = NAME is a
 	snprintf(m, sizeof(m), "%s/meta", dir);
 	return exists(m);
 }
-/* the answer to "about" [NAME, voice]: {"kind", "title", "author", "system", "tools": […]}, or null */
-void pa_about_json(PyApp *a, const char *name, int voice, char **o, size_t *ol, size_t *oc) {
-	char dir[800], err[200];
+/* the answer to "about" [[NAME…], voice, whole]: {"kind", "title", "author", "system", "tools": […], "book": NAME of the
+ * book among them or "", "tokens": its size, "fits": 1 if it fits whole}; {"kind": "recording", "wait": why,
+ * "running": 0|1} while a transcript among them is being made; null if one is gone or the grant isn't there */
+void pa_about_json(PyApp *a, const char *l, const jtok *t, int arr, int voice, int whole, char **o, size_t *ol, size_t *oc) {
+	char dirs[BOOKCTX_MAX][800], err[200], first[160] = "";
+	const char *dp[BOOKCTX_MAX];
+	int n = 0;
 	BookCtx c;
 	LlmEndpoint ep;
 	memset(&ep, 0, sizeof(ep));
-	if (!pa_books_allowed(a) || !about_dir(name, dir, sizeof(dir))) { pa_log(a, "about: refused (%s)", name); json_put(o, ol, oc, "null", 4); return; }
-	char m[4096] = "", mp[900], why[100] = "";
-	int pct = 0, st;
-	snprintf(mp, sizeof(mp), "%s/meta", dir);
-	read_file(mp, m, sizeof(m));
-	if (strstr(m, "\nkind=transcript") && (st = transcript_state(dir, &pct, why, sizeof(why))) != TR_DONE) {   /* {"wait": why}: not yet */
-		char w[200];
-		if (st == TR_RUNNING) snprintf(w, sizeof(w), "%s%s %d%%", why[0] ? why : "Transcribing", why[0] ? "" : "", pct);
+	for (int i = 0; arr >= 0 && t[arr].type == J_ARR && i < t[arr].size && n < BOOKCTX_MAX; i++) {
+		char nm[160] = "";
+		int e = json_at(t, arr, i);
+		if (e >= 0) json_str(l, t, e, nm, sizeof(nm));
+		if (!pa_books_allowed(a) || !about_dir(nm, dirs[n], sizeof(dirs[0]))) { pa_log(a, "about: refused (%s)", nm); json_put(o, ol, oc, "null", 4); return; }
+		if (!n) snprintf(first, sizeof(first), "%s", nm);
+		dp[n] = dirs[n], n++;
+	}
+	if (!n) { json_put(o, ol, oc, "null", 4); return; }
+	for (int i = 0; i < n; i++) {   /* a transcript being made: {"wait": why} */
+		char m[4096] = "", mp[900], why[100] = "", w[200];
+		int pct = 0, st;
+		snprintf(mp, sizeof(mp), "%s/meta", dirs[i]);
+		read_file(mp, m, sizeof(m));
+		if (!strstr(m, "\nkind=transcript") || (st = transcript_state(dirs[i], &pct, why, sizeof(why))) == TR_DONE) continue;
+		if (st == TR_RUNNING) snprintf(w, sizeof(w), "%s %d%%", why[0] ? why : "Transcribing", pct);
 		else snprintf(w, sizeof(w), "%s", st == TR_FAILED ? (why[0] ? why : "Its transcript couldn't be made") : "It has no transcript yet");
 		json_put(o, ol, oc, "{\"kind\":\"recording\",\"wait\":", 27), json_quote(o, ol, oc, w, strlen(w));
-		snprintf(w, sizeof(w), "%d", st == TR_RUNNING);
-		json_put(o, ol, oc, ",\"running\":", 11), json_put(o, ol, oc, w, strlen(w)), json_put(o, ol, oc, "}", 1);
+		snprintf(w, sizeof(w), ",\"running\":%d}", st == TR_RUNNING);
+		json_put(o, ol, oc, w, strlen(w));
 		return;
 	}
 	llm_resolve_endpoint("", &ep, err, sizeof(err));
-	if (bookctx_load(dir, cs_home, voice, ep.context, &c) != 0) { json_put(o, ol, oc, "null", 4); return; }
+	if (bookctx_load_many(dp, n, cs_home, voice, whole, ep.context, &c) != 0) { json_put(o, ol, oc, "null", 4); return; }
+	const char *bn = c.book[0] ? strrchr(c.book, '/') : NULL;
+	long tokens = 0;
+	int fits = c.book[0] && bookctx_fits(c.book, cs_home, ep.context, &tokens);
+	char num[80];
 	json_put(o, ol, oc, "{\"kind\":", 8), json_quote(o, ol, oc, c.kind, strlen(c.kind));
 	json_put(o, ol, oc, ",\"title\":", 9), json_quote(o, ol, oc, c.title, strlen(c.title));
 	json_put(o, ol, oc, ",\"author\":", 10), json_quote(o, ol, oc, c.author, strlen(c.author));
+	json_put(o, ol, oc, ",\"book\":", 8), json_quote(o, ol, oc, bn ? bn + 1 : "", bn ? strlen(bn + 1) : 0);
+	snprintf(num, sizeof(num), ",\"tokens\":%ld,\"fits\":%d", tokens, fits);
+	json_put(o, ol, oc, num, strlen(num));
 	json_put(o, ol, oc, ",\"system\":", 10), json_quote(o, ol, oc, c.system, strlen(c.system));
 	char *tl = c.tools ? bookctx_tools() : NULL;
 	json_put(o, ol, oc, ",\"tools\":", 9), json_put(o, ol, oc, tl ? tl : "[]", tl ? strlen(tl) : 2), json_put(o, ol, oc, "}", 1);
-	pa_log(a, "about: %s (%s, %zu bytes told%s)", name, c.kind, strlen(c.system), voice ? ", spoken" : "");
+	pa_log(a, "about: %s%s (%s, %zu bytes told%s%s)", first, n > 1 ? " and more" : "", c.kind, strlen(c.system), voice ? ", spoken" : "", whole && !c.tools && c.book[0] ? ", the book whole" : "");
 	free(tl), free(c.system);
 }
 /* {"c":"about_tool","id":N,"name":NAME,"tool":T,"args":JSON}: one of the book's tools (ls, read, grep, search) run in a

@@ -202,9 +202,10 @@ void pa_snd_play(PyApp *a, const char *l, const jtok *t);
 void pa_snd_play_ctl(PyApp *a, const char *l, const jtok *t);
 void pa_snd_tone_cmd(PyApp *a, const char *l, const jtok *t);
 void pa_chat_about(PyApp *a, const char *l, const jtok *t);
-void pa_about_json(PyApp *a, const char *name, int voice, char **o, size_t *ol, size_t *oc);
+void pa_about_json(PyApp *a, const char *l, const jtok *t, int arr, int voice, int whole, char **o, size_t *ol, size_t *oc);
 void pa_about_tool(PyApp *a, const char *l, const jtok *t);
 void pa_about_open(PyApp *a, const char *l, const jtok *t);
+int pa_books_ok(const PyApp *a);   /* the root grant books=1 (Blank Slate) */
 void pa_chat_seed(PyApp *a, const char *l, const jtok *t);
 void pa_chat_resume(PyApp *a, const char *l, const jtok *t);
 void pa_hand(PyApp *a, const char *l, const jtok *t);

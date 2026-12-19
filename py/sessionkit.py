@@ -44,6 +44,10 @@ HOT_MODAL_UNDO = 18
 HOT_MODAL_BG = 19
 HOT_SWITCH_VOICE = 21
 HOT_KEPT = 23
+HOT_TTS = 25
+HOT_START0 = 980  # an empty chat's starter chips (980..991)
+HOT_Q0 = 860      # a question's bubble (860..919): hold it to edit or delete it
+HOT_VER0 = 920    # its versions' ‹ › (920..979)
 HOT_BANNER = 24
 HOT_LINK0 = 800   # an answer's links (800..859)
 
@@ -318,6 +322,13 @@ class SessionScreen(Screen):
         self.kb_up = False
         self.draft_text = ""
 
+        self.chat_set: dict[str, Any] = {}       # this chat's settings (model, thinking, terse, mode, …): default_settings()
+        self.versions: dict[str, Any] = {}       # a question's versions: {str(turn index): {"list": [{"turns", "hist"}], "cur"}}
+        self.editing: int | None = None          # the question being edited (its turn index)
+        self.ctx_used = self.ctx_max = 0         # the last answer's prompt and the model's window, in tokens
+        self.q_hot_map: dict[int, int] = {}
+        self.starter_map: dict[int, str] = {}
+        self.ver_hot_map: dict[int, tuple[int, int]] = {}
         self.dispatcher = self.make_dispatcher()
 
     # ---- what the app's own screen says (the class's docstring) ----
@@ -328,6 +339,15 @@ class SessionScreen(Screen):
     def build_detail(self, turn_idx: int) -> "dict[str, Any] | None": return None
     def undo_detail(self) -> None: pass
     def seed_preview(self) -> bool: return False
+    def default_settings(self) -> dict[str, Any]: return {}            # a new chat's settings (chat_set)
+    def turn_model(self) -> str: return str(self.chat_set.get("model") or "default")
+    def turn_effort(self) -> "str | None": return self.chat_set.get("thinking") or None
+    def long_replies(self) -> bool: return not self.chat_set.get("terse")
+    def prepare_message(self, msg: str) -> "tuple[str, str | None]": return msg, None   # (what is sent for MSG, its turn's effort)
+    def on_items_changed(self) -> None: pass                          # what the chat is about changed (source["items"])
+    def header_extra(self) -> "list[tuple[str, int]]": return []     # more of the header's round buttons, right of + ([(label, hot)])
+    def on_header(self, hot: int) -> None: pass
+    def starters(self) -> "list[tuple[str, str]]": return []        # an empty chat's questions to start with: [(chip, what is asked)]
     def banner(self) -> "tuple[str, str] | None": return None   # (what the session is about, its button's word) under the header
     def on_banner(self) -> None: pass
     def link_text(self, text: str) -> str: return text        # an answer as drawn: its own [words](address) links are tappable
@@ -335,6 +355,7 @@ class SessionScreen(Screen):
 
     def enter(self) -> None:
         self._load_held()
+        if not self.turns and not self.chat_set: self.chat_set = dict(self.default_settings())
         self.dock.continuous = _continuous_get(self.a.data)
         if self.seed_item is not None:
             item, self.seed_item = self.seed_item, None
@@ -390,14 +411,19 @@ class SessionScreen(Screen):
                 self.a.redraw(RD_FAST)
 
     def _quiet(self) -> None:
-        """Nothing running: the call ended, the turn stopped."""
+        """Nothing heard or said: the call ended; a typed answer coming goes on by itself (_let_go)."""
         self._stop_audio_preview()
         self.dock.sync_capturing(False)
         if self.a.calling():
             self.a.call_end()
-        if self.active_turn:
-            self.active_turn.stop()
-            self.active_turn = None
+        self._let_go()
+
+    def _let_go(self) -> None:
+        """A typed answer coming goes on without this screen: it lands in its session wherever that is by then
+        (SessionApp.land: in front, held, or kept), and Recent chats says "Answering…" meanwhile."""
+        self.active_turn = None
+        self.live_reply = ""
+        self.tool_status = ""
 
     def new_with(self, item: dict[str, Any]) -> None:
         """The held session kept, and a new one begun as ITEM says (the class's docstring)."""
@@ -408,6 +434,7 @@ class SessionScreen(Screen):
         src: dict[str, Any] = {}
         for k in ("key", "about", "title"):
             if item.get(k): src[k] = str(item[k])
+        if src.get("about"): src["items"] = [{"about": src["about"], "title": src.get("title", "")}]
         self.source = src or None
         user, answer, text = str(item.get("user") or "").strip(), str(item.get("answer") or "").strip(), str(item.get("text") or "").strip()
         if user and answer:
@@ -421,7 +448,22 @@ class SessionScreen(Screen):
         self._save_held()
 
     def apply_open(self, item: dict[str, Any], start_now: bool = True) -> None:
-        """Another app's item {"kind": "open", …} (the class's docstring): the session it names in front."""
+        """Another app's item {"kind": "open", …} (the class's docstring): the session it names in front. "add": one
+        more thing this chat is about (the picker's choice: the slate's chatpick.c), up to four."""
+        if item.get("add"):
+            name, title = str(item["add"]), str(item.get("title") or "")
+            src = dict(self.source or {})
+            items = [i for i in (src.get("items") or ([{"about": src["about"], "title": src.get("title", "")}] if src.get("about") else [])) if i.get("about") != name]
+            if len(items) >= 4: self.a.toast("A chat is about four things at most"); return
+            items.append({"about": name, "title": title})
+            src["items"] = items
+            if not src.get("key"): src.update(key="about:" + name, about=name, title=title)
+            self.source = src
+            if not self.started_at: self.started_at = time.time()
+            self.on_items_changed()
+            self._save_held()
+            self.a.redraw(RD_FAST)
+            return
         sid, key = str(item.get("sid") or ""), str(item.get("key") or "")
         mine = bool(key) and (self.source or {}).get("key") == key and bool(self.turns)
         rows = sessionlog.kept(self.a.data, key) if key else []
@@ -448,9 +490,7 @@ class SessionScreen(Screen):
             return
         if self.a.calling():
             self.a.call_end()
-        if self.active_turn:
-            self.active_turn.stop()
-            self.active_turn = None
+        self._let_go()
         self._archive_held()
         self._clear_held()
         self.started_at = time.time()
@@ -489,9 +529,7 @@ class SessionScreen(Screen):
         self.dock.sync_capturing(False)
         if self.a.calling():
             self.a.call_end()
-        if self.active_turn:
-            self.active_turn.stop()
-            self.active_turn = None
+        self._let_go()
         if self.turns or self.visuals:
             self._save_held()
 
@@ -527,6 +565,9 @@ class SessionScreen(Screen):
                     self.last_vis = max(0, len(self.visuals) - 1)
                 self.started_at = float(d.get("started") or d.get("updated") or 0.0)
                 self.sid = str(d.get("sid") or "")
+                self.chat_set = dict(d["settings"]) if isinstance(d.get("settings"), dict) else {}
+                self.versions = dict(d["versions"]) if isinstance(d.get("versions"), dict) else {}
+                self.active_turn = self.a.running.get(self.started_at)
                 src = d.get("source")
                 self.source = dict(src) if isinstance(src, dict) else None
         except (OSError, ValueError):
@@ -537,7 +578,7 @@ class SessionScreen(Screen):
             ({**{k: v for k, v in t.items() if k != "draft"}, "unsent": True} if t.get("draft") else t)
             for t in self.turns if not _is_placeholder(t)
         ]
-        if not real_turns and not self.visuals:
+        if not real_turns and not self.visuals and not (self.source or {}).get("items"):   # (an empty chat about something is kept: it was asked for)
             for p in (self._held_path(), self._status_path()):
                 try:
                     os.unlink(p)
@@ -563,6 +604,10 @@ class SessionScreen(Screen):
             data["source"] = self.source
         if self.sid:
             data["sid"] = self.sid
+        if self.chat_set:
+            data["settings"] = self.chat_set
+        if self.versions:
+            data["versions"] = self.versions
         tmp = self._held_path() + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f)
@@ -587,7 +632,8 @@ class SessionScreen(Screen):
         visuals = self.visuals
         started = self.started_at or None
         source = self.source
-        sid, hist = self.sid, self.llm_hist
+        sid, hist, cs, vers = self.sid, self.llm_hist, self.chat_set, self.versions
+        token = self.started_at
         if not sessionlog.has_user_turn(turns):
             p = self._held_path()
             if os.path.isfile(p):
@@ -601,11 +647,14 @@ class SessionScreen(Screen):
                         source = dict(src) if isinstance(src, dict) else None
                         sid = str(d.get("sid") or "")
                         hist = [m for m in (d.get("llm_hist") or []) if isinstance(m, dict)]
+                        cs = d.get("settings") if isinstance(d.get("settings"), dict) else {}
+                        vers = d.get("versions") if isinstance(d.get("versions"), dict) else {}
+                        token = float(d.get("started") or 0.0)
                 except (OSError, ValueError):
                     turns = []
         if not sessionlog.has_user_turn(turns):
             return None
-        return sessionlog.archive_session(
+        kept = sessionlog.archive_session(
             self.a.data,
             turns,
             visuals,
@@ -614,7 +663,13 @@ class SessionScreen(Screen):
             source=source,
             session_id=sid or None,
             llm_hist=hist,
+            settings=cs,
+            versions=vers,
         )
+        if kept and token in self.a.running:   # (its answer still coming: it lands there, Answering… meanwhile)
+            self.a.live_sid[token] = kept
+            self.a.mark_live()
+        return kept
 
     def take_up(self, sid: str) -> bool:
         """Take a kept session up again in place of the one held: the held one is archived, the kept one becomes the
@@ -638,6 +693,10 @@ class SessionScreen(Screen):
         self.started_at = float(rec.get("started") or 0.0)
         src = rec.get("source")
         self.source = dict(src) if isinstance(src, dict) else None
+        self.chat_set = dict(rec["settings"]) if isinstance(rec.get("settings"), dict) else {}
+        self.versions = dict(rec["versions"]) if isinstance(rec.get("versions"), dict) else {}
+        self.active_turn = self.a.running.get(self.started_at)
+        self.a.live_sid.pop(self.started_at, None)
         self.sid = sid
         self.last_vis = max(0, len(self.visuals) - 1)
         self.follow = True
@@ -659,6 +718,10 @@ class SessionScreen(Screen):
         self.started_at = 0.0
         self.sid = ""
         self.source = None
+        self.chat_set = dict(self.default_settings())
+        self.versions = {}
+        self.editing = None
+        self.ctx_used = self.ctx_max = 0
         self._pending_first = ""
         self._seed_echo = ""
         self.active_vis = None
@@ -675,9 +738,7 @@ class SessionScreen(Screen):
         self.conv = None
 
     def _start_fresh(self) -> None:
-        if self.active_turn:
-            self.active_turn.stop()
-            self.active_turn = None
+        self._let_go()
         self._archive_held()
         self._clear_held()
         self.note = ""
@@ -871,12 +932,12 @@ class SessionScreen(Screen):
             instructions=self.build_system(voice=True),
             on=self._on_call,
             first=first_turn or None,
-            model="default",
+            model=self.turn_model(),
             tools=[dict(spec, name=n) for n, (spec, _fn) in self.dispatcher.tools(voice=True).items()],
             wave=True,
             ptt=True,
             history=hist if hist else None,
-            long_replies=True,
+            long_replies=self.long_replies(),
         )
         self.a.call_continuous(self.dock.continuous)
         self.a.redraw(RD_FAST)
@@ -1356,6 +1417,9 @@ class SessionScreen(Screen):
         msg = (text or "").strip()
         if not msg or self.active_turn:
             return
+        if self.editing is not None:   # (an edited question: the chat from there kept as a version, then asked anew)
+            self._fork_at(self.editing)
+            self.editing = None
         if not self._is_online():
             self.note = ""
             if not self.started_at:
@@ -1384,7 +1448,9 @@ class SessionScreen(Screen):
         if self._recent_prop_results:   # (cards tapped since the last answer: the model is told with the next message)
             tapped = "(Since your last answer, on the cards you showed: " + " ".join(self._recent_prop_results) + ")\n\n"
             self._recent_prop_results = []
-        self.conv.user(msg, sent=tapped + msg if tapped else None)   # (it adds the local time to what is sent, and keeps MSG as what is shown)
+        sent, effort = self.prepare_message(msg)
+        base = len(self.conv.messages)
+        self.conv.user(msg, sent=tapped + sent if (tapped or sent != msg) else None)   # (it adds the local time to what is sent, and keeps MSG as what is shown)
         self.ed_id = f"asst-{int(time.time() * 1000)}"
         self.ed_text = ""
         self.draft_text = ""
@@ -1393,75 +1459,151 @@ class SessionScreen(Screen):
         self._save_held()
 
         tools_map = self.dispatcher.tools(voice=False)
-        conv = self.conv
+        conv, token, app = self.conv, self.started_at, self.a
+
+        def landed(final: str) -> None:   # (the answer into its session, wherever that is now)
+            app.running.pop(token, None)
+            app.land(token, [{"role": "assistant", "text": final}] if final else [], from_neutral(conv.messages[base:]))
+            app.mark_live()
+            scr = app.screen_for(token)
+            if scr is not None and final and scr.read_aloud(): scr._say(final)
 
         def on_turn(what: str, val: Any) -> None:
+            scr = app.screen_for(token)
             if what == "text":
-                self.live_reply += str(val or "")
-                self.follow = True
-                self.a.redraw(RD_FAST)
+                if scr is not None:
+                    scr.live_reply += str(val or "")
+                    scr.follow = True
+                    app.redraw(RD_FAST)
             elif what == "tool":
-                self.tool_status = str(val.get("name", "")).replace("_", " ") if isinstance(val, dict) else "working"
-                self.a.redraw(RD_FAST)
-            elif what == "done":
-                self.active_turn = None
-                self.tool_status = ""
-                final = self.live_reply.strip()
-                if not final and self.conv and self.conv.messages:
-                    final = agentkit.text_of(self.conv.messages[-1]).strip()
-                if final:
-                    self.turns.append({"role": "assistant", "text": final})
-                self.live_reply = ""
-                self.follow = True
-                if self.conv is conv: self._conv_sync()   # (not a chat started fresh meanwhile)
-                self._save_held()
-                self.a.redraw(RD_FAST)
-            elif what == "err":
-                self.active_turn = None
-                self.tool_status = ""
-                self.note = str(val)
-                self.live_reply = ""
-                if self.conv is conv: self._conv_sync()   # (not a chat started fresh meanwhile)
-                self._save_held()
-                self.a.redraw(RD_FAST)
-            elif what == "stopped":
-                self.active_turn = None
-                self.tool_status = ""
-                if self.live_reply.strip():
-                    self.turns.append({"role": "assistant", "text": self.live_reply.strip() + " [stopped]"})
-                self.live_reply = ""
-                if self.conv is conv: self._conv_sync()   # (not a chat started fresh meanwhile)
-                self._save_held()
-                self.a.redraw(RD_FAST)
+                if scr is not None:
+                    scr.tool_status = str(val.get("name", "")).replace("_", " ") if isinstance(val, dict) else "working"
+                    app.redraw(RD_FAST)
+            elif what == "usage":
+                if scr is not None and isinstance(val, dict) and val.get("in"):
+                    scr.ctx_used, scr.ctx_max = int(val.get("in") or 0), int(val.get("context") or 0)
+            elif what in ("done", "err", "stopped"):
+                final = (scr.live_reply.strip() if scr is not None else "")
+                if what == "done" and not final and conv.messages:
+                    final = agentkit.text_of(conv.messages[-1]).strip()
+                if what == "stopped" and final: final += " [stopped]"
+                if scr is not None:
+                    scr.active_turn = None
+                    scr.tool_status = ""
+                    scr.live_reply = ""
+                    scr.follow = True
+                    if what == "err": scr.note = str(val)
+                landed(final if what != "err" else "")
+                app.redraw(RD_FAST)
 
         self.active_turn = agentkit.run_turn(
             self.a,
             self.conv,
-            model="default",
+            model=self.turn_model(),
             system=self.build_system(voice=False),
             tools=tools_map,
             on=on_turn,
+            effort=effort or self.turn_effort(),
         )
+        app.running[token] = self.active_turn
+        app.mark_live()
         self.a.redraw(RD_FAST)
+
+    # ---- a question edited or deleted; its versions ----
+    def _hist_at(self, idx: int) -> int:
+        """Where turn IDX (a question) starts in the kept history: its user message (the questions that reached the
+        model are counted; a clip or a message waiting to be sent never did)."""
+        k = sum(1 for t in self.turns[:idx] if t.get("role") == "user" and not t.get("pending") and not t.get("unsent"))
+        seen = 0
+        for h, m in enumerate(self.llm_hist):
+            if m.get("role") == "user":
+                if seen == k: return h
+                seen += 1
+        return len(self.llm_hist)
+
+    def _next_q(self, idx: int) -> int:
+        for k in range(idx + 1, len(self.turns)):
+            if self.turns[k].get("role") == "user": return k
+        return len(self.turns)
+
+    def _fork_at(self, idx: int) -> None:
+        """The chat from question IDX on, kept as one of its versions; the chat cut there."""
+        h = self._hist_at(idx)
+        v = self.versions.setdefault(str(idx), {"list": [], "cur": 0})
+        if not v["list"]: v["list"].append({})
+        v["list"][v["cur"]] = {"turns": self.turns[idx:], "hist": self.llm_hist[h:]}
+        v["list"].append({})
+        v["cur"] = len(v["list"]) - 1
+        self.turns = self.turns[:idx]
+        self.llm_hist = self.llm_hist[:h]
+        for k in [k for k in self.versions if int(k) > idx]: self.versions.pop(k)   # (later questions' versions belonged to that branch)
+
+    def _show_version(self, idx: int, step: int) -> None:
+        v = self.versions.get(str(idx))
+        if not v or self.active_turn: return
+        n = v["cur"] + step
+        if not 0 <= n < len(v["list"]) or not v["list"][n]: return
+        h = self._hist_at(idx)
+        v["list"][v["cur"]] = {"turns": self.turns[idx:], "hist": self.llm_hist[h:]}
+        self.turns = self.turns[:idx] + list(v["list"][n]["turns"])
+        self.llm_hist = self.llm_hist[:h] + list(v["list"][n]["hist"])
+        v["cur"] = n
+        self.conv = None
+        self._save_held()
+        self.a.redraw(RD_FAST)
+
+    def _edit_question(self, idx: int) -> None:
+        if self.mode != "text" or self.active_turn: self.a.toast("Edit a question when typing, with no answer coming"); return
+        self.editing = idx
+        self.ed_id = f"asst-{int(time.time() * 1000)}"
+        self.ed_text = str(self.turns[idx].get("text") or "")
+        self.kb_up = True
+        self.a.redraw(RD_FAST)
+
+    def _delete_question(self, idx: int) -> None:
+        """Question IDX and its answer gone (what the model was sent with them too)."""
+        if self.active_turn: return
+        end = self._next_q(idx)
+        h0, h1 = self._hist_at(idx), (self._hist_at(end) if end < len(self.turns) else len(self.llm_hist))
+        self.turns = self.turns[:idx] + self.turns[end:]
+        self.llm_hist = self.llm_hist[:h0] + self.llm_hist[h1:]
+        self.versions = {k: v for k, v in self.versions.items() if int(k) < idx}
+        self.conv = None
+        self._save_held()
+        self.a.toast("Deleted")
+        self.a.redraw(RD_FAST)
+
+    # ---- read aloud ----
+    def read_aloud(self) -> bool:
+        return os.path.exists(os.path.join(self.a.data, "read-aloud")) and self.mode == "text"
+
+    def _say(self, text: str) -> None:
+        self.a.speak(text, chosen=True)
 
     # ---- Drawing ----
     def _draw_voice_btn(self, d: Draw) -> None:
         """Native speaking-head + ▾ voice/speed selector right next to the title (matches Agent & Academy)."""
-        self.vx = 76.0 + self.a.text_w(SEMI, 15.0, self.title) + 18.0
+        self.vx = 76.0 + self.a.text_w(SEMI, 15.0, self.title) + 12.0
         x = self.vx
         y = (HEADER_H - kit.TTS_S) / 2.0 - 1.0
         w_tot = kit.TTS_S + kit.TTS_CARET
-        d.round_rect(x, y, w_tot, kit.TTS_S, 16, BLACK)
+        on = self.mode == "voice" or self.read_aloud()   # (typed: the head is read aloud's switch, black when on)
+        fg = WHITE if on else BLACK
+        d.round_rect(x, y, w_tot, kit.TTS_S, 16, BLACK if on else WHITE)
+        if not on: d.round_frame(x, y, w_tot, kit.TTS_S, 16, 2.5, BLACK)
         d.line(x + kit.TTS_S, y + 14, x + kit.TTS_S, y + kit.TTS_S - 14, 1.5, GRAY)
         cx = x + kit.TTS_S + kit.TTS_CARET / 2.0 - 2.0
         cy = y + kit.TTS_S / 2.0 + 3.0
-        d.polygon([cx - 9, cy - 5, cx + 9, cy - 5, cx, cy + 6], WHITE)
-        d.glyph("speaking_head", x + kit.TTS_S / 2.0, y + kit.TTS_S / 2.0, kit.TTS_S * 0.66, WHITE)
-        d.hot(HOT_VOICE, x, y, w_tot, kit.TTS_S, 16)
+        d.polygon([cx - 9, cy - 5, cx + 9, cy - 5, cx, cy + 6], fg)
+        d.glyph("speaking_head", x + kit.TTS_S / 2.0, y + kit.TTS_S / 2.0, kit.TTS_S * 0.66, fg)
+        if self.mode == "voice": d.hot(HOT_VOICE, x, y, w_tot, kit.TTS_S, 16)
+        else:
+            d.hot(HOT_TTS, x, y, kit.TTS_S, kit.TTS_S, 16)
+            d.hot(HOT_VOICE, x + kit.TTS_S, y, kit.TTS_CARET, kit.TTS_S, 16)
 
     def draw(self, d: Draw) -> None:
         d.fill_rect(0, 0, DW, DH, WHITE)
-        d.header_n(self.title, [("+", HOT_NEW)] + ([("…", HOT_KEPT)] if self.kept_list else []))
+        d.header_n(self.title, [("+", HOT_NEW)] + ([("…", HOT_KEPT)] if self.kept_list else []) + self.header_extra())
         self._draw_voice_btn(d)
 
         w = DW - 2 * MARGIN
@@ -1745,6 +1887,8 @@ class SessionScreen(Screen):
             d.round_rect(x + w - 9, sby, 4, sh, 2, GRAY)
 
     def _draw_transcript(self, d: Draw, x: float, y: float, w: float, view_h: float) -> None:
+        self.q_hot_map = {}
+        self.ver_hot_map = {}
         self.vis_hot_map = {}
         self.audio_play_map = {}
         self.audio_body_map = {}
@@ -1785,7 +1929,18 @@ class SessionScreen(Screen):
                     if on_net
                     else "No headset connected — type anything to queue it until Wi-Fi returns."
                 )
-            d.text_wrap(SANS, 9.5, x + 20, y + 24, w - 40, 4, 0, CENTRE, DARK, prompt)
+            py = d.text_wrap(SANS, 9.5, x + 20, y + 24, w - 40, 4, 0, CENTRE, DARK, prompt) + 24
+            self.starter_map = {}
+            cx = x
+            for k, (lbl, ask) in enumerate(self.starters()[:12]):   # (chips: a tap puts its question in the box, or says it in a call)
+                cw = self.a.text_w(SEMI, 9.0, lbl) + 40
+                if cx + cw > x + w: cx, py = x, py + 66
+                if py + 56 > y + view_h: break
+                d.round_frame(cx, py, cw, 54, 27, 2, BLACK)
+                d.text_box(SEMI, 9.0, cx, py, cw, 54, CENTRE, BLACK, lbl)
+                d.hot(HOT_START0 + k, cx, py, cw, 54, 27)
+                self.starter_map[HOT_START0 + k] = ask
+                cx += cw + 12
             self.scroll_max = 0.0
             return
 
@@ -1893,6 +2048,21 @@ class SessionScreen(Screen):
                             d.text_wrap(SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw - 2 * BUB_PX + 2, 0, 0, LEFT, GRAY, txt)
                         else:
                             kit.draw_live_text(d, self.a, SANS, LINE_PT, bx + BUB_PX, ly + BUB_PY, bw - 2 * BUB_PX, lh_u, txt, btail)
+                        bh_u = h - 16 - TAIL_H
+                        if tidx >= 0 and not r.get("placeholder") and not r.get("pending") and len(self.q_hot_map) < 60 and ly >= y - 4 and ly + bh_u <= y + view_h + 4:
+                            qid = HOT_Q0 + len(self.q_hot_map)   # (held: Edit or Delete)
+                            self.q_hot_map[qid] = tidx
+                            d.hot(qid, bx, ly, bw, bh_u, 20)
+                        vs = self.versions.get(str(tidx)) if tidx >= 0 else None
+                        if vs and len(vs.get("list") or []) > 1 and bx - x > 150 and len(self.ver_hot_map) < 58:   # ‹ 1/2 ›: its versions
+                            vy, lbl = ly + bh_u / 2.0 - 22, "%d/%d" % (vs["cur"] + 1, len(vs["list"]))
+                            vx0 = bx - 150
+                            d.text_box(SEMI, 9.0, vx0, vy, 140, 44, CENTRE, DARK, lbl)
+                            for k, (sx, step, ch) in enumerate(((vx0, -1, "‹"), (vx0 + 100, 1, "›"))):
+                                vid = HOT_VER0 + len(self.ver_hot_map)
+                                self.ver_hot_map[vid] = (tidx, step)
+                                d.text_box(BOLD, 13.0, sx, vy - 2, 40, 44, CENTRE, BLACK if 0 <= vs["cur"] + step < len(vs["list"]) else LIGHT, ch)
+                                d.hot(vid, sx - 6, vy - 8, 52, 60, 12)
                     elif role == "unsent_action":
                         sh = 46.0
                         if on_net:
@@ -2043,6 +2213,11 @@ class SessionScreen(Screen):
                 fx=MARGIN + 8, fw=ed_w - 16, single=1,
             )
             sx = MARGIN + ed_w + gap
+            if self.ctx_max > 0 and not self.kb_up:   # (the last answer's prompt against the model's window)
+                k = lambda n: "%dk" % round(n / 1000) if n >= 1000 else str(n)
+                d.text_box(SANS, 7.5, MARGIN, ed_y - 30, DW - 2 * MARGIN, 26, RIGHT, GRAY, "%s / %s" % (k(self.ctx_used), k(self.ctx_max)))
+            if self.editing is not None:
+                d.text_box(SEMI, 8.0, MARGIN + 6, ed_y - 30, 300, 26, LEFT, DARK, "Editing a question")
             if self.active_turn:
                 d.small_button(HOT_TYPE_STOP, sx, ed_y + 10, btn_w, 64, "Stop", 1)
             else:
@@ -2127,7 +2302,48 @@ class SessionScreen(Screen):
                 self.a.redraw(RD_FAST)
                 return
 
+        if e.type == "hold" and e.hot in self.q_hot_map:   # a question held: Edit or Delete
+            idx = self.q_hot_map[e.hot]
+            self.a.backdrop()
+            self.a.push(QuestionCard, self, idx, e.y)
+            return
+
         if e.type != "tap":
+            return
+
+        if e.hot in self.ver_hot_map:
+            self._show_version(*self.ver_hot_map[e.hot])
+            return
+
+        if e.hot in self.starter_map and not self.turns:
+            ask = self.starter_map[e.hot]
+            if self.mode == "voice" and self.call_state not in ("off", "starting", "ending"):
+                self.turns.append({"role": "user", "text": ask})
+                self._seed_echo = ask   # (the call's echo of it is this bubble)
+                self.send_pending = True
+                self._save_held()
+                self.a.call_say(ask)
+            else:
+                self.ed_id = f"asst-{int(time.time() * 1000)}"
+                self.ed_text = ask
+                self.kb_up = True
+            self.a.redraw(RD_FAST)
+            return
+
+        if any(e.hot == h for _l, h in self.header_extra()):
+            self.on_header(e.hot)
+            return
+
+        if e.hot == HOT_TTS and self.mode == "text":
+            p = os.path.join(self.a.data, "read-aloud")
+            if os.path.exists(p):
+                os.unlink(p)
+                self.a.speak_stop()
+            else:
+                open(p, "w").close()
+                last = next((t.get("text") for t in reversed(self.turns) if t.get("role") == "assistant" and t.get("text")), "")
+                if last: self._say(str(last))
+            self.a.redraw(RD_FAST)
             return
 
         if e.hot == HOT_BACK:
@@ -2135,9 +2351,7 @@ class SessionScreen(Screen):
             self._stop_audio_preview()
             if self.a.calling():
                 self.a.call_end()
-            if self.active_turn:
-                self.active_turn.stop()
-                self.active_turn = None
+            self._let_go()
             self._save_held()
             self.a.pop()
             return
@@ -2260,13 +2474,48 @@ class SessionScreen(Screen):
             return
 
         if e.hot == HOT_TYPE_STOP and self.active_turn:
-            self.active_turn.stop()
+            self.active_turn.stop()   # (Stop: the answer's "stopped" lands what came)
             return
+
+
+class QuestionCard(kit.Confirm):
+    """A question held: Edit (its words back in the box; sent, the chat from there is kept as a version) or Delete
+    (a card asks; the question and its answer go)."""
+    name = "session_question"
+
+    def __init__(self, app: "SessionApp", scr: SessionScreen, idx: int, at_y: float) -> None:
+        kit.Confirm.__init__(self, app, "This question", str(scr.turns[idx].get("text") or "")[:90], lambda: None, "Edit", at_y, None)
+        self.scr, self.idx = scr, idx
+
+    def draw(self, d: Draw) -> None:
+        x, y, w, h = (DW - kit.CONFIRM_W) / 2, self.y, kit.CONFIRM_W, kit.CONFIRM_H
+        d.backdrop()
+        d.round_rect(x, y, w, h, 34, WHITE)
+        d.round_frame(x, y, w, h, 34, 3, BLACK)
+        d.text_box(BOLD, 14, x + 30, y + 26, w - 60, 60, CENTRE, BLACK, self.title)
+        d.text_wrap(SANS, 10, x + 40, y + 94, w - 80, 2, 0, CENTRE, DARK, self.note)
+        bw = (w - 60 - 20) / 2
+        d.button(kit.HOT_CONFIRM_NO, x + 30, y + h - 34 - 88, bw, 88, "Delete", 0)
+        d.button(kit.HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, "Edit", 1)
+
+    def event(self, e: Ev) -> None:
+        if e.type != "tap": return
+        scr, idx = self.scr, self.idx
+        if e.hot == kit.HOT_CONFIRM_YES:
+            self.app.pop()
+            scr._edit_question(idx)
+            return
+        if e.hot == kit.HOT_CONFIRM_NO:
+            self.app.pop()
+            kit.Confirm.ask(self.app, e, "Delete this question?", "Its answer goes with it.", lambda: scr._delete_question(idx))
+            return
+        self.app.pop()
 
 
 HOT_KEPT_ROW0 = 100
 HOT_KEPT_DEL0 = 140
 HOT_KEPT_NEW = 160
+HOT_KEPT_F0 = 170
 KEPT_PER = 7
 KEPT_ROW_H = 104.0
 
@@ -2284,13 +2533,15 @@ class KeptScreen(Screen):
         self.key, self.item, self.closes = key, item, closes or item is not None   # (CLOSES: ‹ leaves the app: the list was what was asked for)
         self.rows: list[dict[str, Any]] = []
         self.page = 0
+        self.filter = 0   # 0 All | 1 Chats (about nothing) | 2 Reading (about a book, a paper, an article, a recording)
 
     def enter(self) -> None: self._refresh()
 
     def resume(self) -> None: self._refresh()
 
     def _refresh(self) -> None:
-        self.rows = sessionlog.kept(self.a.data, self.key, held=True)
+        rows = sessionlog.kept(self.a.data, self.key, held=True)
+        self.rows = [r for r in rows if self.filter == 0 or (self.filter == 1) == (not r.get("about"))]
         self.page = max(0, min(self.page, (len(self.rows) - 1) // KEPT_PER))
 
     def _pages(self) -> int: return max(1, (len(self.rows) + KEPT_PER - 1) // KEPT_PER)
@@ -2301,6 +2552,9 @@ class KeptScreen(Screen):
         else: d.header("Recent chats")
         w = DW - 2 * MARGIN
         y = HEADER_H + 14.0
+        if not self.key:
+            d.segmented_pill(HOT_KEPT_F0, MARGIN, y, w, 60, ["All", "Chats", "Reading"], self.filter)
+            y += 76.0
         if self.item is not None and self.item.get("title"):
             d.text_box(SANS, 9.0, MARGIN, y, w, 30, LEFT, DARK, "About · " + str(self.item["title"]))
             y += 40.0
@@ -2312,7 +2566,8 @@ class KeptScreen(Screen):
             ry = y + k * KEPT_ROW_H
             nt = int(r.get("turns") or 0)
             held = r["id"] == sessionlog.HELD
-            sub = ("Open now" if held else time.strftime("%b %d, %Y", time.localtime(r["when"])) + " · " + _fmt_time(r["when"])) + f" · {nt} turn{'s' if nt != 1 else ''}"
+            sub = ("Answering…" if r.get("live") else "Open now" if held else time.strftime("%b %d, %Y", time.localtime(r["when"])) + " · " + _fmt_time(r["when"])) + f" · {nt} turn{'s' if nt != 1 else ''}"
+            if r.get("pending"): sub += " · Pending"
             if r.get("about") and not self.key: sub += " · " + r["about"]
             d.text_box(SEMI, 11.5, MARGIN, ry + 10, tw, 42, LEFT, BLACK, r["title"])
             d.text_box(SANS, 9.0, MARGIN, ry + 54, tw, 34, LEFT, DARK, sub)
@@ -2334,6 +2589,11 @@ class KeptScreen(Screen):
             self.a.redraw(RD_FAST)
             return
         if e.type != "tap":
+            return
+        if HOT_KEPT_F0 <= e.hot < HOT_KEPT_F0 + 3 and not self.key:
+            self.filter, self.page = e.hot - HOT_KEPT_F0, 0
+            self._refresh()
+            self.a.redraw(RD_FAST)
             return
         if e.hot == HOT_BACK:
             if self.closes: self.a.close()   # (asked for from outside the app: back there)
@@ -2367,6 +2627,8 @@ class SessionApp(kit.App):
     home = SessionScreen
 
     def setup(self) -> None:
+        self.running: dict[float, Any] = {}     # the typed answers coming, by their session (its started time)
+        self.live_sid: dict[float, str] = {}    # … of those, the ones whose session was kept meanwhile: its id
         self._transcribing: set[str] = set()
         self._sync_queued: set[str] = set()
         # The saved clips the running call's helper still holds: it sends them itself when the link is back, so the
@@ -2524,6 +2786,54 @@ class SessionApp(kit.App):
         if self.calling() and self._call_clips:
             self.call_retry()
         self.sync_pending_audio(done)
+
+
+def _screen_for(a: SessionApp, token: float) -> "SessionScreen | None":
+    for scr in reversed(a.stack):
+        if isinstance(scr, SessionScreen) and scr.started_at == token: return scr
+    return None
+
+
+def _land(a: SessionApp, token: float, turns: list[dict[str, Any]], hist: list[dict[str, Any]]) -> None:
+    """An answer that came for session TOKEN, put where that session is now: on the screen, in held.json, or kept."""
+    scr = _screen_for(a, token)
+    if scr is not None:
+        scr.turns.extend(turns)
+        scr.llm_hist.extend(hist)
+        scr.conv = None
+        scr._save_held()
+        return
+    hp = os.path.join(a.data, "held.json")
+    try:
+        d = json.loads(open(hp, "r", encoding="utf-8").read())
+    except (OSError, ValueError):
+        d = None
+    if isinstance(d, dict) and float(d.get("started") or 0.0) == token:
+        d["turns"] = list(d.get("turns") or []) + turns
+        d["llm_hist"] = (list(d.get("llm_hist") or []) + hist)[-80:]
+        d["updated"] = time.time()
+        with open(hp + ".tmp", "w", encoding="utf-8") as f: json.dump(d, f)
+        os.replace(hp + ".tmp", hp)
+        sessionlog.index_put(a.data, sessionlog.HELD, d["updated"], d["turns"], d.get("visuals"), d.get("source"))
+        return
+    sessionlog.append_session(a.data, a.live_sid.pop(token, ""), token, turns, hist)
+
+
+def _mark_live(a: SessionApp) -> None:
+    """chats.tsv's Answering… marks: the held chat's if its answer is coming, and those kept meanwhile."""
+    ids = set(a.live_sid[t] for t in a.running if t in a.live_sid)
+    try:
+        d = json.loads(open(os.path.join(a.data, "held.json"), "r", encoding="utf-8").read())
+        st = float(d.get("started") or 0.0)
+        if st in a.running and st not in a.live_sid: ids.add(sessionlog.HELD)
+    except (OSError, ValueError, AttributeError):
+        pass
+    sessionlog.index_live(a.data, ids)
+
+
+SessionApp.screen_for = _screen_for       # type: ignore[attr-defined]
+SessionApp.land = _land                   # type: ignore[attr-defined]
+SessionApp.mark_live = _mark_live         # type: ignore[attr-defined]
 
 
 def _pop_seed_inbox(a: SessionApp) -> dict[str, Any] | None:
