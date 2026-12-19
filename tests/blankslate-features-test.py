@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """
-tests/blankslate-features-test.py — what Blank Slate's chat does beyond asking, on the Mac by taps, against
-tests/fake_llm.py, typed:
-  … in the header: Chat settings: a conversation mode (its paragraph in the instructions, its thinking), terse
-    replies (their line, last), the model and how hard it thinks (in the request); For new chats: the next chat
-    starts with them;
+tests/blankslate-features-test.py — Blank Slate's empty-chat setup canvas, per-model dynamic thinking levels,
+conversation modes (including Brief), 1-tap Add content, header trash delete, edit/versions, read aloud, and
+background answer landing, on the Mac by taps against tests/fake_llm.py:
+  empty chat: Conversation mode chips directly on the canvas (Brief, Socratic), Model & thinking › opens ModelScreen
+    showing each model's declared efforts (Off/Low/Med/High for Qwen4, no segmented bar for non-thinking models,
+    Low/Med/High/XHigh/Max for Claude), and For new chats keeps them;
   "/wiki …": that mode for the one message;
   a question held: Edit (its words in the box; sent: the earlier answer kept as a version, ‹ › between them) and
     Delete (a card asks; the question and its answer gone, from what the model is sent too);
   an answer coming when the chat is left: it lands in that chat (Answering… on the list meanwhile);
+  header trash button (active chats): asks in a card before deleting the chat;
   read aloud on: the answer is said;
-  Add a book, paper, article or recording ›: the slate's picker, a paper chosen: the chat is about it too.
+  1-tap Add a book, paper, article or recording › on the empty chat: the slate's picker, a paper chosen.
 Usage: python3 -I tests/blankslate-features-test.py [BUILD_DIR/cyberslate-host]
 """
-import glob, json, os, shutil, sys, tempfile, time
+import json, os, shutil, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake_llm
 from drive import Slate, ROOT
@@ -24,6 +26,13 @@ tmp = tempfile.mkdtemp(); seed, sec = f"{tmp}/seed", f"{tmp}/sec"
 shutil.copytree(f"{ROOT}/tools/shots-seed", seed); os.makedirs(sec + "/grants")
 shutil.rmtree(f"{seed}/blankslate"); os.makedirs(f"{seed}/blankslate"); open(f"{seed}/blankslate/.pyapp", "w").close()
 open(sec + "/grants/blankslate", "w").write("books=1\n")
+# Seed cache/models.txt with per-model effort variety: zero-thinking Studio model, non-thinking model, and Claude (xhigh/max)
+open(f"{seed}/cache/models.txt", "w").write(
+    "qwen4-moe\tQwen 4 MoE\t200000\tnone,low,medium,high\tmedium\n"
+    "open-model-small\tOpen Model Small\t128000\t-\t\n"
+    "claude-opus-5-5\tClaude Opus 5.5\t1000000\tlow,medium,high,xhigh,max\tmedium\n"
+)
+open(f"{seed}/config/default_model", "w").write("qwen4-moe\n")
 srv = fake_llm.start()
 a, b = srv.env_lines()
 open(f"{sec}/llm.env", "w").write(a); open(f"{sec}/claude.env", "w").write(b)
@@ -44,26 +53,33 @@ def ask(text, wait=0.5):
     s.tap(595, 549, wait)   # Send, the keyboard up
 def last_rq(): return srv.requests[-1]["body"] if srv.requests else {}
 def system(rq): return (rq.get("messages") or [{}])[0].get("content", "")
-DOTS, BACK = (458, 44), (40, 44)
+TRASH, BACK = (458, 44), (40, 44)
 try:
     wait_for(lambda: s.logged("first frame")); time.sleep(0.5)
-    # ---- settings ----
-    s.tap(*DOTS, 1.5)
-    s.tap(598, 364, 0.6)       # Socratic (the chat about nothing: no rows of what it is about)
-    s.tap(400, 690, 0.6)       # Terse replies
-    s.tap(177, 116, 0.8)       # the Model tab
-    s.tap(378, 233, 0.6)       # Thinking: Medium
-    s.tap(212, 417, 0.6)       # the first model after the default (Open Model Large; no book: no Book row)
+    # ---- empty-chat canvas: mode chip + Model & thinking screen (per-model efforts) ----
+    s.tap(162, 305, 0.5)       # Brief mode chip directly on empty chat
+    s.tap(602, 305, 0.5)       # switch to Socratic mode chip directly on empty chat
+    s.tap(380, 130, 1.0)       # Model & thinking button on empty chat
+    # Default is Qwen 4 MoE (none,low,medium,high): tap Off (x=116, y=174)
+    s.tap(116, 174, 0.5)
+    # Pick Claude Opus 5.5 (row 3: y=485) -> 5 segments (Low,Med,High,XHigh,Max) -> tap XHigh (x=519, y=174)
+    s.tap(250, 485, 0.6)
+    s.tap(519, 174, 0.5)
+    # Now switch back to Qwen 4 MoE (row 1: y=357) -> 4 segments (Off,Low,Medium,High) -> tap Off (x=116, y=174)
+    s.tap(250, 357, 0.6)
+    s.tap(116, 174, 0.5)
     if os.environ.get("SHOTS"): s.shot(os.environ["SHOTS"] + "/feat-settings.png")
-    s.tap(*BACK, 1.2)
+    s.tap(*BACK, 1.0)
     ask("What is a lighthouse")
     wait_for(lambda: ("assistant", "You said: What is a lighthouse") in turns())
-    check("… Chat settings: what was chosen is the chat's", held().get("settings") == {"mode": "socratic", "terse": True, "thinking": "medium", "model": "open-model-large"},
+    check("empty-chat setup & Model screen: chosen mode, model, and zero-thinking effort kept",
+          held().get("settings") == {"mode": "socratic", "thinking": "none", "model": "qwen4-moe"},
           held().get("settings"))
     rq = last_rq()
-    check("a mode's paragraph in the instructions, terse replies' line last", "mode is Socratic" in system(rq)
-          and system(rq).rstrip().endswith("expand when the question calls for depth."), system(rq)[-300:])
-    check("the model and how hard it thinks, in the request", rq.get("model") == "open-model-large" and rq.get("reasoning_effort") == "medium",
+    check("mode paragraph in system instructions (Socratic raises no-thinking to at least none/mode)",
+          "mode is Socratic" in system(rq), system(rq)[-300:])
+    check("model and zero thinking (reasoning_effort: none) sent in request",
+          rq.get("model") == "qwen4-moe" and rq.get("reasoning_effort") == "none",
           (rq.get("model"), rq.get("reasoning_effort")))
     # ---- edit and versions ----
     s.hold(675, 131, 1.2, 1.0)                    # the first question held
@@ -86,11 +102,10 @@ try:
         if (held().get("versions") or {}).get("0", {}).get("cur") == 1: break
     check("›: the edited one again", [x for r, x in turns() if r == "user"] == ["What is a lighthouse now"], turns())
     check("… what the model was sent cut there too", [m["role"] for m in h.get("llm_hist", [])] == ["user", "assistant"], h.get("llm_hist"))
-    # ---- delete ----
+    # ---- delete a question ----
     ask("Second question")
     wait_for(lambda: ("assistant", "You said: Second question") in turns())
     n_hist = len(held().get("llm_hist", []))
-    qs = [k for k, (r, _x) in enumerate(turns()) if r == "user"]
     s.hold(675, 131, 1.2, 1.0)                    # the first question again
     s.tap(240, 812, 1.0)                          # Delete (the card's left button)
     check("Delete asks first: nothing gone yet", len([1 for r, _x in turns() if r == "user"]) == 2)
@@ -113,19 +128,36 @@ try:
           and not any(l.endswith("\t1") for l in open(D + "/chats.tsv").read().splitlines()), turns()[-2:])
 finally:
     s.close()
-# ---- read aloud; the picker ----
+
+# ---- Part 2: Brief mode, Claude xhigh effort, header trash confirm delete, read aloud, and 1-tap Add content ----
 open(f"{seed}/blankslate/.pyapp", "w").close()
 s = Slate("blankslate", host=host, seed=seed, env=dict(CYBERSLATE_SECRETS=sec, CYBERSLATE_WIFI_IF="lo0", CYBERSLATE_FAKE_IP="10.0.0.5"))
 D = f"{s.home}/blankslate"
 try:
     wait_for(lambda: s.logged("first frame")); time.sleep(0.5)
+    s.tap(162, 305, 0.5)                          # Brief mode chip directly on empty chat
+    s.tap(380, 130, 1.0)                          # Model & thinking button
+    s.tap(250, 485, 0.6)                          # Claude Opus 5.5 (row 3)
+    s.tap(519, 174, 0.5)                          # XHigh effort (segment 4 of 5)
+    s.tap(*BACK, 1.0)
     s.tap(352, 44, 0.8)                           # the speaking head: read aloud on
     check("read aloud on: kept", os.path.exists(D + "/read-aloud"))
     ask("Say hello")
     check("… an answer is said", wait_for(lambda: s.logged("speak: 1 sentence"), 8), s.logtext()[-500:])
-    s.tap(*DOTS, 1.5)
-    s.tap(380, 232, 2.0)                          # Add a book, paper, article or recording ›
-    check("Add ›: the slate's picker", wait_for(lambda: s.logged("open chat_picker"), 4))
+    rq = last_rq()
+    cl_sys = (rq.get("system") or [{}])[0].get("text", "") if isinstance(rq.get("system"), list) else ""
+    check("Brief mode + Claude XHigh sent in Anthropic request",
+          "mode is Brief" in cl_sys and rq.get("model") == "claude-opus-5-5"
+          and (rq.get("output_config") or {}).get("effort") == "xhigh",
+          (rq.get("model"), rq.get("output_config"), cl_sys[-200:]))
+    # Header trash button: asks in blurred card, never single-tap delete
+    s.tap(*TRASH, 1.0)
+    check("header trash asks first: chat not deleted on first tap", bool(turns()))
+    s.tap(519, 812, 2.8)                          # Confirm Delete (wait for "Deleted" toast to clear)
+    check("header trash confirm deletes chat and returns to empty setup canvas", not turns() and not os.path.exists(D + "/held.json"), turns())
+    # 1-tap Add a book, paper, article or recording › right on the empty chat canvas!
+    s.tap(380, 197, 2.0)
+    check("1-tap Add › on empty chat opens slate picker", wait_for(lambda: s.logged("open chat_picker"), 4))
     s.tap(295, 162, 1.0)                          # Papers
     s.tap(380, 256, 2.5)                          # the first paper
     items = (held().get("source") or {}).get("items") or []

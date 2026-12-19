@@ -184,6 +184,7 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
     def starters(self) -> "list[tuple[str, str]]": return []        # an empty chat's questions to start with: [(chip, what is asked)]
     def banner(self) -> "tuple[str, str] | None": return None   # (what the session is about, its button's word) under the header
     def on_banner(self) -> None: pass
+    def draw_empty(self, d: Draw, x: float, y: float, w: float, view_h: float) -> bool: return False
     def link_text(self, text: str) -> str: return text        # an answer as drawn: its own [words](address) links are tappable
     def on_link(self, address: str) -> None: pass
 

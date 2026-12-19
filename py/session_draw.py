@@ -411,6 +411,10 @@ class _SessionDrawMixin:
 
         on_net = self._is_online()
         if not rows:
+            self.starter_map = {}
+            self.scroll_max = 0.0
+            if self.draw_empty(d, x, y, w, view_h):
+                return
             if self.mode == "voice":
                 prompt = (
                     self.hint_voice
@@ -424,7 +428,6 @@ class _SessionDrawMixin:
                     else "No headset connected — type anything to queue it until Wi-Fi returns."
                 )
             py = d.text_wrap(SANS, 9.5, x + 20, y + 24, w - 40, 4, 0, CENTRE, DARK, prompt) + 24
-            self.starter_map = {}
             cx = x
             for k, (lbl, ask) in enumerate(self.starters()[:12]):   # (chips: a tap puts its question in the box, or says it in a call)
                 cw = self.a.text_w(SEMI, 9.0, lbl) + 40
@@ -435,7 +438,6 @@ class _SessionDrawMixin:
                 d.hot(HOT_START0 + k, cx, py, cw, 54, 27)
                 self.starter_map[HOT_START0 + k] = ask
                 cx += cw + 12
-            self.scroll_max = 0.0
             return
 
         heights: list[float] = []

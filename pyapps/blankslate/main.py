@@ -5,10 +5,12 @@ Ask it about anything: it answers from what it knows and from the web, by voice 
 the SDK's session screen (sessionkit.py) with a plain model behind it: no notes, no calendar, no memory of who asks.
 Its sessions are kept (`+` archives one and starts the next; the slate's Assistant page lists them); nothing of one
 reaches another. A chat can be about a thing the user has (a book, a paper, an article, a recording: handed over by
-the Reader, Papers, the players, an app's article): then the model is told what the slate tells it of that thing
-(app.about), and a book is looked up with its own tools. Its settings (… in the header: SettingsScreen) are a chat's:
-what it is about (up to four things, one book), a conversation mode (modes/*.md), the model, how hard it thinks, terse
-replies, a book searched or sent whole; "For new chats" keeps them as the next chats' (defaults.json).
+the Reader, Papers, the players, an app's article, or picked directly on an empty chat).
+
+On a fresh empty chat, the main canvas holds the setup controls right up front — Model & thinking › (opens ModelScreen
+with every model and its own supported thinking efforts), Add a book, paper, article or recording ›, and the
+Conversation mode chips (including Brief) — and clears the moment you speak or send the first message. Once a chat has
+turns, the top bar's trash button asks to delete it.
 """
 from __future__ import annotations
 
@@ -18,12 +20,15 @@ import re
 from typing import Any
 
 import agentkit
+import kit
 import sessionkit
 import slate
-from slate import BLACK, BOLD, CENTRE, DARK, DW, DH, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT, MARGIN, RD_FAST, RIGHT, SANS, SEMI, WHITE, Draw, Ev, Screen
-import kit
 import views
 from sessionkit import goto_kept, goto_open, goto_seed, goto_session   # (the deep links every session app answers)
+from slate import (
+    BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT,
+    MARGIN, PALE, RD_FAST, RIGHT, SANS, SEMI, WHITE, Draw, Ev, Screen,
+)
 
 PROMPT = (
     "You answer questions for the person holding this e-ink slate. You know nothing about them and keep nothing "
@@ -37,16 +42,14 @@ SPOKEN = (
     "addresses or long numbers."
 )
 
-
-TERSE = "Be concise by default and expand when the question calls for depth."
-EFFORTS = [("low", "Low"), ("medium", "Medium"), ("high", "High")]
-EFFORT_RANK = {"none": 0, "low": 1, "medium": 2, "high": 3, "xhigh": 4, "max": 5}
+EFFORT_RANK = {"none": 0, "minimal": 1, "low": 2, "medium": 3, "high": 4, "xhigh": 5, "max": 6}
+FALLBACK_EFFORTS = ["none", "low", "medium", "high"]
 FOLDER = os.path.dirname(os.path.abspath(__file__))
 
 
 def load_modes() -> list[dict[str, Any]]:
-    """The conversation modes (modes/NAME.md: a header between --- lines, name, label, order, length: long, thinking:
-    the least effort it wants; then its paragraph for the model), in their order."""
+    """The conversation modes (modes/NAME.md: a header between --- lines, name, label, order, length: long|short,
+    thinking: the least effort it wants; then its paragraph for the model), in their order."""
     out = []
     d = os.path.join(FOLDER, "modes")
     for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
@@ -71,6 +74,70 @@ MODES = load_modes()
 
 def mode_of(name: str) -> "dict[str, Any] | None":
     return next((m for m in MODES if m["name"] == name), None)
+
+
+def sort_models(ms: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [m for m in ms if m.get("provider") != "claude"] + [m for m in ms if m.get("provider") == "claude"]
+
+
+def model_for(models: list[dict[str, Any]], mid: str) -> "dict[str, Any] | None":
+    """Metadata dict for MID ('' or 'default' resolves to the Studio's current default model)."""
+    if not mid or mid == "default":
+        return (
+            next((m for m in models if m.get("agent")), None)
+            or next((m for m in models if m.get("id") == "default"), None)
+            or next((m for m in models if m.get("provider") != "claude"), None)
+            or (models[0] if models else None)
+        )
+    return next((m for m in models if m.get("id") == mid), None)
+
+
+def efforts_for(m: "dict[str, Any] | None") -> list[str]:
+    """Thinking efforts declared by model M; [] means the model does not think; fallback when unknown."""
+    if m is None: return list(FALLBACK_EFFORTS)
+    ef = m.get("efforts")
+    if ef is None: return list(FALLBACK_EFFORTS)
+    return [str(e) for e in ef if str(e) in EFFORT_RANK]
+
+
+def resolve_effort(m: "dict[str, Any] | None", choice: str) -> str:
+    """Resolve CHOICE against model M's declared efforts (mirrors llm_effort_for in llm_core.c). '' if non-thinking."""
+    effs = efforts_for(m)
+    if not effs: return ""
+    want = "none" if choice == "off" else choice
+    if not want:
+        de = str((m or {}).get("default_effort") or "")
+        want = de if de in EFFORT_RANK else "high"
+    if want in effs: return want
+    wr = EFFORT_RANK.get(want, 4)
+    best, bd = effs[0], 999
+    for e in effs:
+        r = EFFORT_RANK.get(e, 0)
+        d = abs(r - wr) + (50 if wr > 1 and r <= 1 else 0)
+        if d < bd or (d == bd and r > EFFORT_RANK.get(best, 0)):
+            best, bd = e, d
+    return best
+
+
+def effort_label(code: str, effs: list[str], compact: bool = False) -> str:
+    if not code: return "No thinking"
+    if code == "high" and effs == ["none", "high"]: return "On"
+    labels = {
+        "none": "Off",
+        "minimal": "Min",
+        "low": "Low",
+        "medium": "Med" if (compact or len(effs) >= 5) else "Medium",
+        "high": "High",
+        "xhigh": "XHigh",
+        "max": "Max",
+    }
+    return labels.get(code, code.title())
+
+
+def fmt_ctx(n: int) -> str:
+    if n >= 1_000_000: return "%dM" % round(n / 1_000_000)
+    if n >= 1000: return "%dk" % round(n / 1000)
+    return ""
 
 
 STARTERS = {   # (an empty chat about a thing: questions to start with)
@@ -129,7 +196,14 @@ class Tools:
 
 GONE = " (The text this chat was about is no longer on the slate: say so if they ask about it.)"
 TIME = re.compile(r"\[((?:\d{1,2}:)?\d{1,2}:\d{2})\](?!\()")
-HOT_SETTINGS = 30
+
+# Hot IDs on BlankSlate (kept within 30..79, disjoint from session_draw.py's 1..25 and 200..999)
+HOT_DELETE = 30
+HOT_MODEL_BTN = 31
+HOT_ADD = 32
+HOT_ITEM_X0 = 34   # 34..37
+HOT_BOOK0 = 40     # 40..41
+HOT_MODE0 = 50     # 50..79
 
 
 class BlankSlate(sessionkit.SessionScreen):
@@ -138,9 +212,22 @@ class BlankSlate(sessionkit.SessionScreen):
     hint_voice = "Ask anything. It knows nothing of you."
     hint_typed = "No headset connected — type a question. It knows nothing of you."
 
+    def __init__(self, app: "BlankSlateApp", seed_doc: str = "", seed_item: dict[str, Any] | None = None, preview_kind: str = "") -> None:
+        self.models: list[dict[str, Any]] = []
+        super().__init__(app, seed_doc, seed_item, preview_kind)
+
     def make_dispatcher(self) -> Tools:
         self._about: dict[Any, Any] = {}
         return Tools(self)
+
+    def enter(self) -> None:
+        super().enter()
+        self.a.models(self._got_models)
+
+    def _got_models(self, ms: list[dict[str, Any]]) -> None:
+        self.models = sort_models(ms)
+        if not self.turns:
+            self.a.redraw(RD_FAST)
 
     # ---- what the chat is about ----
     def items(self) -> list[dict[str, str]]:
@@ -188,46 +275,77 @@ class BlankSlate(sessionkit.SessionScreen):
     def default_settings(self) -> dict[str, Any]:
         try: d = json.load(open(os.path.join(self.a.data, "defaults.json"), encoding="utf-8"))
         except (OSError, ValueError): d = {}
-        return d if isinstance(d, dict) else {}
+        if not isinstance(d, dict): return {}
+        if d.pop("terse", False) and not d.get("mode"):
+            d["mode"] = "brief"
+        return d
+
+    def _selected_model(self) -> "dict[str, Any] | None":
+        return model_for(self.models, str(self.chat_set.get("model") or ""))
+
+    def _model_button_label(self) -> tuple[str, str]:
+        """(left model name, right thinking level) for the empty-chat Model & thinking pill."""
+        mid = str(self.chat_set.get("model") or "")
+        m = self._selected_model()
+        if not mid or mid == "default":
+            mname = str(m.get("name") or m.get("id")) if m else "Default"
+            left = f"Default · {mname}" if m and m.get("id") != "default" else mname
+        else:
+            left = str((m or {}).get("name") or mid)
+        effs = efforts_for(m)
+        if not effs:
+            right = "No thinking"
+        else:
+            ef = resolve_effort(m, str(self.chat_set.get("thinking") or ""))
+            right = f"Thinking: {effort_label(ef, effs, compact=True)}"
+        return left, right
 
     def build_system(self, voice: bool) -> str:
         ab = self.about(voice)
         s = ab["system"] if ab and ab.get("system") else PROMPT + (SPOKEN if voice else "") + (GONE if self.items() else "")
-        m = mode_of(str(self.chat_set.get("mode") or ""))
+        mode_name = str(self.chat_set.get("mode") or "")
+        if not mode_name and self.chat_set.get("terse"):
+            mode_name = "brief"
+        m = mode_of(mode_name)
         if m: s += "\n\n" + m["body"]
-        if not self.long_replies(): s += "\n\n" + TERSE   # (last: what comes before it stays the same, and is cached)
         return s
 
     def long_replies(self) -> bool:
-        m = mode_of(str(self.chat_set.get("mode") or ""))
-        return not self.chat_set.get("terse") or bool(m and m["length"] == "long")
+        mode_name = str(self.chat_set.get("mode") or "")
+        if not mode_name and self.chat_set.get("terse"):
+            mode_name = "brief"
+        m = mode_of(mode_name)
+        if m and m["length"] == "short": return False
+        return True
 
     def turn_effort(self) -> "str | None":
-        e = str(self.chat_set.get("thinking") or "high")
+        mod = self._selected_model()
+        effs = efforts_for(mod)
+        if not effs: return None
+        e = resolve_effort(mod, str(self.chat_set.get("thinking") or ""))
         m = mode_of(str(self.chat_set.get("mode") or ""))
-        if m and m["thinking"] and EFFORT_RANK.get(m["thinking"], 0) > EFFORT_RANK.get(e, 0): e = m["thinking"]
-        return e
+        if m and m["thinking"] and EFFORT_RANK.get(m["thinking"], 0) > EFFORT_RANK.get(e, 0):
+            e = resolve_effort(mod, m["thinking"])
+        return e or None
 
     def prepare_message(self, msg: str) -> "tuple[str, str | None]":
         """"/NAME rest": the mode NAME for this message alone (its paragraph sent before the rest; its thinking)."""
         mm = re.match(r"^/([a-z-]+)\s*(.*)$", msg, re.S)
         m = mode_of(mm.group(1)) if mm else None
         if not m: return msg, None
+        mod = self._selected_model()
+        effs = efforts_for(mod)
         e = self.turn_effort()
-        if m["thinking"] and EFFORT_RANK.get(m["thinking"], 0) > EFFORT_RANK.get(e or "", 0): e = m["thinking"]
+        if effs and m["thinking"] and EFFORT_RANK.get(m["thinking"], 0) > EFFORT_RANK.get(e or "", 0):
+            e = resolve_effort(mod, m["thinking"])
         return m["body"] + "\n\n" + (mm.group(2).strip() or "Begin."), e
 
-    # ---- the header, the strip under it, the empty chat ----
-    def header_extra(self) -> "list[tuple[str, int]]": return [("…", HOT_SETTINGS)]
-
-    def on_header(self, hot: int) -> None:
-        if hot == HOT_SETTINGS:
-            self._quiet()
-            if self.turns or self.visuals: self._save_held()
-            self._paused_for_list = True   # (back from it: the chat goes on, its settings as they are now)
-            self.a.push(SettingsScreen, self)
+    # ---- header, banner, empty-chat setup canvas ----
+    def header_extra(self) -> "list[tuple[str, int]]":
+        return [("trash", HOT_DELETE)] if (self.turns or self.visuals) else []
 
     def banner(self) -> "tuple[str, str] | None":
+        if not self.turns: return None   # (empty chat shows attached items directly with × and Add)
         items = self.items()
         if not items: return None
         ab = self.about()
@@ -250,6 +368,163 @@ class BlankSlate(sessionkit.SessionScreen):
         ab = self.about()
         self.a.about_open(str((ab or {}).get("book") or "") or self.items()[0]["about"])
 
+    def draw_empty(self, d: Draw, x: float, y: float, w: float, view_h: float) -> bool:
+        """New-chat setup canvas: Model & thinking pill, 1-tap Add content, book mode / starters, and Conversation mode chips.
+        Vanishes automatically once the first turn or live speech begins."""
+        if view_h < 80:
+            return False
+        bot = y + view_h
+        cy = y + 4.0
+        cs = self.chat_set
+
+        # 1. Model & thinking summary button (opens ModelScreen)
+        if cy + 56.0 <= bot:
+            left_s, right_s = self._model_button_label()
+            rw = self.a.text_w(SANS, 8.5, right_s + "  ›") + 16.0
+            d.round_rect(x, cy, w, 56.0, 16, WHITE)
+            d.round_frame(x, cy, w, 56.0, 16, 2.0, BLACK)
+            d.text_box(SEMI, 9.5, x + 18.0, cy, max(80.0, w - rw - 34.0), 56.0, LEFT, BLACK, left_s)
+            d.text_box(SANS, 8.5, x + w - rw - 14.0, cy, rw, 56.0, RIGHT, DARK, right_s + "  ›")
+            d.hot(HOT_MODEL_BTN, x, cy, w, 56.0, 16)
+            cy += 68.0
+
+        # 2. Attached content (with × remove) + 1-tap Add content button
+        items = self.items()
+        for k, it in enumerate(items[:4]):
+            if cy + 48.0 > bot: break
+            d.round_rect(x, cy, w, 46.0, 12, PALE)
+            d.round_frame(x, cy, w, 46.0, 12, 1.2, LIGHT)
+            d.text_box(SEMI, 9.0, x + 16.0, cy, w - 74.0, 46.0, LEFT, BLACK, str(it.get("title") or it["about"]))
+            d.text_box(BOLD, 12.0, x + w - 52.0, cy, 48.0, 46.0, CENTRE, BLACK, "×")
+            d.hot(HOT_ITEM_X0 + k, x + w - 56.0, cy, 56.0, 46.0, 12)
+            cy += 52.0
+        if len(items) < 4 and cy + 54.0 <= bot:
+            add_lbl = "+ Add another book, paper, article or recording ›" if items else "+ Add a book, paper, article or recording ›"
+            d.round_rect(x, cy, w, 54.0, 14, WHITE)
+            d.round_frame(x, cy, w, 54.0, 14, 2.0, BLACK)
+            d.text_box(SEMI, 9.0, x + 18.0, cy, w - 36.0, 54.0, CENTRE, BLACK, add_lbl)
+            d.hot(HOT_ADD, x, cy, w, 54.0, 14)
+            cy += 64.0
+
+        # 3. Book mode switch (only when a book is attached)
+        ab = self.about() if items else None
+        if ab and ab.get("book") and cy + 60.0 <= bot:
+            d.segmented_pill(HOT_BOOK0, x, cy, w, 52.0, ["Search the book", "Whole book"], 1 if cs.get("bookmode") == "whole" else 0)
+            cy += 60.0
+
+        # 4. Starter chips when chatting about attached content
+        starts = self.starters()[:12]
+        if starts and cy + 68.0 <= bot:
+            d.hline(x, x + w, cy + 4.0, 1.0, LIGHT)
+            cy += 16.0
+            cx = x
+            for k, (lbl, ask) in enumerate(starts):
+                cw = self.a.text_w(SEMI, 8.5, lbl) + 32.0
+                if cx + cw > x + w: cx, cy = x, cy + 52.0
+                if cy + 44.0 > bot: break
+                d.round_frame(cx, cy, cw, 44.0, 22, 1.8, BLACK)
+                d.text_box(SEMI, 8.5, cx, cy, cw, 44.0, CENTRE, BLACK, lbl)
+                d.hot(sessionkit.HOT_START0 + k, cx, cy, cw, 44.0, 22)
+                self.starter_map[sessionkit.HOT_START0 + k] = ask
+                cx += cw + 10.0
+            cy += 54.0
+
+        # 5. Conversation mode chips (None + Brief + modes/*.md)
+        if cy + 84.0 <= bot:
+            d.hline(x, x + w, cy + 4.0, 1.0, LIGHT)
+            cy += 16.0
+            d.text_box(SEMI, 8.5, x, cy, w, 26.0, LEFT, DARK, "CONVERSATION MODE")
+            cy += 32.0
+            cur_mode = str(cs.get("mode") or ("brief" if cs.get("terse") else ""))
+            cx = x
+            for k, m in enumerate([{"name": "", "label": "None"}] + MODES):
+                cw = self.a.text_w(SEMI, 8.5, m["label"]) + 30.0
+                if cx + cw > x + w: cx, cy = x, cy + 54.0
+                if cy + 46.0 > bot: break
+                on = cur_mode == m["name"]
+                d.round_rect(cx, cy, cw, 46.0, 23, BLACK if on else WHITE)
+                if not on: d.round_frame(cx, cy, cw, 46.0, 23, 1.8, BLACK)
+                d.text_box(SEMI, 8.5, cx, cy, cw, 46.0, CENTRE, WHITE if on else BLACK, m["label"])
+                d.hot(HOT_MODE0 + k, cx, cy, cw, 46.0, 23)
+                cx += cw + 9.0
+            cy += 58.0
+
+        if cy + 32.0 <= bot:
+            hint = (
+                "Speak naturally — these options clear once you start."
+                if self.mode == "voice"
+                else "Type below — these options clear once you start."
+            )
+            d.text_box(SANS, 8.5, x, cy + 4.0, w, 28.0, CENTRE, GRAY, hint)
+        return True
+
+    def _open_model_screen(self) -> None:
+        self._quiet()
+        if self.turns or self.visuals: self._save_held()
+        self._paused_for_list = True   # (back from it: the chat goes on, its settings as they are now)
+        self.a.push(ModelScreen, self)
+
+    def _set_empty_opt(self, k: str, v: Any) -> None:
+        if v in (None, "", False): self.chat_set.pop(k, None)
+        else: self.chat_set[k] = v
+        if k == "mode": self.chat_set.pop("terse", None)
+        if k == "bookmode": self.on_items_changed()
+        if self.a.calling() and not self.turns:
+            self.a.call_reset(self.build_system(voice=True))
+        if self.turns or self.visuals or (self.source or {}).get("items"):
+            self._save_held()
+        self.a.redraw(RD_FAST)
+
+    def event(self, e: Ev) -> None:
+        if e.type == "tap" and not self.detail_modal and not self.voice_card_open:
+            h = e.hot
+            if h == HOT_DELETE and (self.turns or self.visuals):
+                def gone() -> None:
+                    self._quiet()
+                    self._clear_held()
+                    self.kb_up = False
+                    self.a.toast("Deleted")
+                    if self.mode == "voice":
+                        self._session_started = False
+                        self.a.after(0.05, self._restart_seeded)
+                    self.a.redraw(RD_FAST)
+                kit.Confirm.ask(self.a, e, "Delete this chat?", "Its words go, and nothing of it is kept.", gone)
+                return
+            if not self.turns:
+                if h == HOT_MODEL_BTN:
+                    self._open_model_screen()
+                    return
+                if h == HOT_ADD:
+                    self._quiet()
+                    self._paused_for_list = True
+                    self.a.about_pick()
+                    return
+                if HOT_ITEM_X0 <= h < HOT_ITEM_X0 + 4:
+                    items = self.items()
+                    k = h - HOT_ITEM_X0
+                    if k < len(items):
+                        del items[k]
+                        src = dict(self.source or {})
+                        src["items"] = items
+                        if not items: src.pop("about", None), src.pop("title", None), src.pop("key", None)
+                        elif src.get("about") not in [i["about"] for i in items]:
+                            src.update(about=items[0]["about"], title=items[0].get("title", ""))
+                        self.source = src or None
+                        self.on_items_changed()
+                        if self.a.calling():
+                            self.a.call_reset(self.build_system(voice=True))
+                        self._save_held()
+                        self.a.redraw(RD_FAST)
+                    return
+                if h in (HOT_BOOK0, HOT_BOOK0 + 1):
+                    self._set_empty_opt("bookmode", "whole" if h == HOT_BOOK0 + 1 else "")
+                    return
+                if HOT_MODE0 <= h < HOT_MODE0 + 1 + len(MODES):
+                    k = h - HOT_MODE0
+                    self._set_empty_opt("mode", "" if k == 0 else MODES[k - 1]["name"])
+                    return
+        super().event(e)
+
     def link_text(self, text: str) -> str:
         ab = self.about() if self.items() and "[" in text else None
         if not ab or ab.get("kind") != "recording": return text
@@ -266,22 +541,21 @@ class BlankSlate(sessionkit.SessionScreen):
             self.a.about_open(rec, float(address[7:]))
 
 
-# ---- the chat's settings ----------------------------------------------------------------------------------------------
-HOT_TAB0, HOT_ITEM_X0, HOT_ADD, HOT_MODE0, HOT_TERSE, HOT_MODEL0, HOT_THINK0, HOT_BOOK0, HOT_DEFAULTS, HOT_DELETE = (
-    10, 20, 30, 40, 80, 100, 160, 170, 180, 181)
+# ---- Model & thinking picker (single screen, per-model declared efforts) ----------------------------------------------
+HOT_M_THINK0, HOT_M_MODEL0, HOT_M_DEFAULTS = 10, 40, 180
+MODELS_PER = 8
 
 
-class SettingsScreen(Screen):
-    """A chat's settings, in two tabs. Chat: what it is about (a × each, Add ›: the slate's picker), its conversation
-    mode, terse replies. Model: the model, how hard it thinks, a book searched or sent whole; For new chats (these
-    settings kept for the next chats) and Delete chat (a card asks)."""
+class ModelScreen(Screen):
+    """Pick the chat's model and that model's own supported thinking effort (from app.models()), plus Save for new chats."""
     name = "blankslate_settings"
     moves = True
 
     def __init__(self, app: "BlankSlateApp", scr: BlankSlate) -> None:
         super().__init__(app)
-        self.a, self.scr, self.tab = app, scr, 0
-        self.models: list[dict[str, Any]] = []
+        self.a, self.scr = app, scr
+        self.models: list[dict[str, Any]] = list(scr.models)
+        self.page = 0
 
     def enter(self) -> None:
         self.a.models(self._got)
@@ -290,127 +564,116 @@ class SettingsScreen(Screen):
         self.a.redraw(RD_FAST)
 
     def _got(self, ms: list[dict[str, Any]]) -> None:
-        self.models = [m for m in ms if m.get("provider") != "claude"] + [m for m in ms if m.get("provider") == "claude"]
+        self.models = sort_models(ms)
+        self.scr.models = list(self.models)
         self.a.redraw(RD_FAST)
+
+    def _rows(self) -> list[dict[str, Any]]:
+        dm = model_for(self.models, "")
+        dname = f"The default ({dm.get('name') or dm.get('id')})" if dm and dm.get("id") != "default" else "The default (Settings › Providers)"
+        return [{"id": "default", "name": dname, "context": (dm or {}).get("context", 0), "efforts": (dm or {}).get("efforts")}] + [
+            m for m in self.models if m.get("id") != "default"
+        ]
+
+    def _pages(self, rows: list[dict[str, Any]]) -> int:
+        return max(1, (len(rows) + MODELS_PER - 1) // MODELS_PER)
+
+    def _cur_model(self) -> "dict[str, Any] | None":
+        return model_for(self.models, str(self.scr.chat_set.get("model") or ""))
 
     def _set(self, k: str, v: Any) -> None:
         cs = self.scr.chat_set
         if v in (None, "", False): cs.pop(k, None)
         else: cs[k] = v
-        if k == "bookmode": self.scr.on_items_changed()
         if self.scr.turns or self.scr.visuals: self.scr._save_held()
         self.a.redraw(RD_FAST)
 
     def draw(self, d: Draw) -> None:
         d.fill_rect(0, 0, DW, DH, WHITE)
-        d.header("Chat settings")
-        d.text_tabs(HOT_TAB0, ["Chat", "Model"], self.tab)
-        y, w, cs = HEADER_H + 70.0, DW - 2 * MARGIN, self.scr.chat_set
-        if self.tab == 0:
-            d.text_box(SEMI, 9, MARGIN, y, w, 34, LEFT, DARK, "ABOUT")
-            y += 40
-            items = self.scr.items()
-            for k, it in enumerate(items):
-                d.text_box(SEMI, 10.5, MARGIN, y, w - 70, 56, LEFT, BLACK, str(it.get("title") or it["about"]))
-                d.text_box(BOLD, 13, DW - MARGIN - 56, y, 56, 56, CENTRE, BLACK, "×")
-                d.hot(HOT_ITEM_X0 + k, DW - MARGIN - 60, y, 60, 56, 28)
-                y += 60
-            if len(items) < 4:
-                d.small_button(HOT_ADD, MARGIN, y + 4, w, 60, "Add a book, paper, article or recording ›")
-                y += 76
-            elif not items:
-                y += 10
-            d.hline(MARGIN, DW - MARGIN, y + 6, 1, LIGHT)
-            y += 20
-            d.text_box(SEMI, 9, MARGIN, y, w, 34, LEFT, DARK, "CONVERSATION MODE")
-            y += 44
-            cx = MARGIN
-            for k, m in enumerate([{"name": "", "label": "None"}] + MODES):
-                cw = self.a.text_w(SEMI, 9.0, m["label"]) + 36
-                if cx + cw > DW - MARGIN: cx, y = MARGIN, y + 62
-                on = str(cs.get("mode") or "") == m["name"]
-                d.round_rect(cx, y, cw, 52, 26, BLACK if on else WHITE)
-                if not on: d.round_frame(cx, y, cw, 52, 26, 2, BLACK)
-                d.text_box(SEMI, 9.0, cx, y, cw, 52, CENTRE, WHITE if on else BLACK, m["label"])
-                d.hot(HOT_MODE0 + k, cx, y, cw, 52, 26)
-                cx += cw + 10
-            y += 74
-            d.text_box(SEMI, 11, MARGIN, y, w - 130, 60, LEFT, BLACK, "Terse replies")
-            d.switch_pill(DW - MARGIN - 112, y, bool(cs.get("terse")))
-            d.hot_plain(HOT_TERSE, MARGIN, y, w, 60)
-            d.text_box(SANS, 8.5, MARGIN, y + 60, w, 30, LEFT, GRAY, "Short answers unless the question needs more." if cs.get("terse") else "No limit on a reply's length.")
-            return
-        d.text_box(SEMI, 9, MARGIN, y, w, 34, LEFT, DARK, "THINKING")
-        y += 42
-        th = str(cs.get("thinking") or "high")
-        d.segmented_pill(HOT_THINK0, MARGIN, y, w, 64, [l for _k, l in EFFORTS], next((k for k, (v, _l) in enumerate(EFFORTS) if v == th), 2))
-        y += 84
-        ab = self.scr.about()
-        if ab and ab.get("book"):
-            d.text_box(SEMI, 9, MARGIN, y, w, 34, LEFT, DARK, "THE BOOK")
-            y += 42
-            d.segmented_pill(HOT_BOOK0, MARGIN, y, w, 64, ["Search the book", "Whole book"], 1 if cs.get("bookmode") == "whole" else 0)
-            y += 70
-            tk = int(ab.get("tokens") or 0)
-            d.text_wrap(SANS, 8.5, MARGIN, y, w, 2, 0, LEFT, GRAY, "This book: ~%dk tokens, %s." % (round(tk / 1000), "fits whole" if ab.get("fits") else "too long to send whole: it is searched"))
-            y += 64
-        d.text_box(SEMI, 9, MARGIN, y, w, 34, LEFT, DARK, "MODEL")
-        y += 40
+        d.header("Model & thinking")
+        w, cs = DW - 2 * MARGIN, self.scr.chat_set
+        y = HEADER_H + 16.0
+
+        # Fixed-height Thinking section at top so tapping different models never shifts the list below
+        mod = self._cur_model()
+        effs = efforts_for(mod)
+        d.text_box(SEMI, 9, MARGIN, y, w, 32, LEFT, DARK, "THINKING")
+        ty = y + 38.0
+        if effs:
+            cur_ef = resolve_effort(mod, str(cs.get("thinking") or ""))
+            labels = [effort_label(e, effs) for e in effs]
+            sel = effs.index(cur_ef) if cur_ef in effs else 0
+            d.segmented_pill(HOT_M_THINK0, MARGIN, ty, w, 64, labels, sel)
+        else:
+            d.round_rect(MARGIN, ty, w, 64, 14, PALE)
+            d.round_frame(MARGIN, ty, w, 64, 14, 1.5, LIGHT)
+            d.text_box(SANS, 9.5, MARGIN + 16, ty, w - 32, 64, CENTRE, DARK, "This model doesn't use separate thinking levels.")
+        y = ty + 82.0
+
+        d.text_box(SEMI, 9, MARGIN, y, w, 32, LEFT, DARK, "MODEL")
+        y += 38.0
+        rows = self._rows()
+        pages = self._pages(rows)
+        self.page = max(0, min(self.page, pages - 1))
         cur = str(cs.get("model") or "default")
-        rows = [{"id": "default", "name": "The default (Settings › Providers)"}] + [m for m in self.models if m.get("id") != "default"]
-        for k, m in enumerate(rows[:8]):
-            if y + 64 > DH - 180: break
+        page_rows = rows[self.page * MODELS_PER:(self.page + 1) * MODELS_PER]
+        for k, m in enumerate(page_rows):
+            if y + 64 > DH - 140: break
             on = m.get("id") == cur
             d.ring(MARGIN + 22, y + 30, 16, 3, BLACK)
             if on: d.disc(MARGIN + 22, y + 30, 9, BLACK)
-            d.text_box(SEMI if on else SANS, 10.5, MARGIN + 56, y, w - 56, 60, LEFT, BLACK, str(m.get("name") or m.get("id")))
-            d.hot_plain(HOT_MODEL0 + k, MARGIN, y, w, 60)
-            y += 64
-        d.small_button(HOT_DEFAULTS, MARGIN, DH - 100, 300, 64, "For new chats")
-        if self.scr.turns: kit.trash_button(d, HOT_DELETE, DW - MARGIN - kit.TRASH_W, DH - 100)
+            meta_parts = []
+            ctx = fmt_ctx(int(m.get("context") or 0))
+            if ctx: meta_parts.append(ctx)
+            if m.get("efforts") == []: meta_parts.append("no thinking")
+            meta = " · ".join(meta_parts)
+            mw = (self.a.text_w(SANS, 8.0, meta) + 12.0) if meta else 0.0
+            d.text_box(SEMI if on else SANS, 10.5, MARGIN + 56, y, max(100.0, w - 56 - mw), 60, LEFT, BLACK, str(m.get("name") or m.get("id")))
+            if meta:
+                d.text_box(SANS, 8.0, DW - MARGIN - mw, y, mw, 60, RIGHT, GRAY, meta)
+            d.hline(MARGIN, DW - MARGIN, y + 62, 1.0, LIGHT)
+            d.hot_plain(HOT_M_MODEL0 + k, MARGIN, y, w, 62)
+            y += 64.0
+        if pages > 1:
+            d.pager(DH - 156, self.page, pages)
+        d.small_button(HOT_M_DEFAULTS, MARGIN, DH - 92, 300, 62, "For new chats")
 
     def event(self, e: Ev) -> None:
+        rows = self._rows()
+        pages = self._pages(rows)
+        np = slate.pager_event(e, self.page, pages)
+        if np is not None:
+            self.page = np
+            self.a.redraw(RD_FAST)
+            return
         if e.type != "tap": return
         h, cs = e.hot, self.scr.chat_set
         if h == HOT_BACK: self.a.pop(); return
-        if h in (HOT_TAB0, HOT_TAB0 + 1): self.tab = h - HOT_TAB0; self.a.redraw(RD_FAST); return
-        if HOT_ITEM_X0 <= h < HOT_ITEM_X0 + 4:
-            items = self.scr.items()
-            k = h - HOT_ITEM_X0
-            if k < len(items):
-                del items[k]
-                src = dict(self.scr.source or {})
-                src["items"] = items
-                if not items: src.pop("about", None), src.pop("title", None)
-                elif src.get("about") not in [i["about"] for i in items]: src.update(about=items[0]["about"], title=items[0].get("title", ""))
-                self.scr.source = src
-                self.scr.on_items_changed()
-                if self.scr.turns: self.scr._save_held()
-                self.a.redraw(RD_FAST)
+        mod = self._cur_model()
+        effs = efforts_for(mod)
+        if effs and HOT_M_THINK0 <= h < HOT_M_THINK0 + len(effs):
+            self._set("thinking", effs[h - HOT_M_THINK0])
             return
-        if h == HOT_ADD: self.a.pop(); self.a.about_pick(); return
-        if HOT_MODE0 <= h < HOT_MODE0 + 1 + len(MODES):
-            k = h - HOT_MODE0
-            self._set("mode", "" if k == 0 else MODES[k - 1]["name"]); return
-        if h == HOT_TERSE: self._set("terse", not cs.get("terse")); return
-        if HOT_THINK0 <= h < HOT_THINK0 + 3: self._set("thinking", EFFORTS[h - HOT_THINK0][0]); return
-        if h in (HOT_BOOK0, HOT_BOOK0 + 1): self._set("bookmode", "whole" if h == HOT_BOOK0 + 1 else ""); return
-        rows = [{"id": "default"}] + [m for m in self.models if m.get("id") != "default"]
-        if HOT_MODEL0 <= h < HOT_MODEL0 + 8 and h - HOT_MODEL0 < len(rows):
-            mid = str(rows[h - HOT_MODEL0].get("id") or "")
-            self._set("model", "" if mid == "default" else mid); return
-        if h == HOT_DEFAULTS:
-            keep = {k: v for k, v in cs.items() if k in ("mode", "terse", "thinking", "model", "bookmode")}
+        first = self.page * MODELS_PER
+        if HOT_M_MODEL0 <= h < HOT_M_MODEL0 + MODELS_PER and first + (h - HOT_M_MODEL0) < len(rows):
+            picked = rows[first + (h - HOT_M_MODEL0)]
+            mid = str(picked.get("id") or "")
+            if mid == "default": cs.pop("model", None)
+            else: cs["model"] = mid
+            # Snap stored thinking effort cleanly to the newly picked model's supported efforts
+            new_mod = self._cur_model()
+            new_effs = efforts_for(new_mod)
+            if not new_effs:
+                cs.pop("thinking", None)
+            elif cs.get("thinking") and str(cs["thinking"]) not in new_effs:
+                cs["thinking"] = resolve_effort(new_mod, str(cs["thinking"]))
+            if self.scr.turns or self.scr.visuals: self.scr._save_held()
+            self.a.redraw(RD_FAST)
+            return
+        if h == HOT_M_DEFAULTS:
+            keep = {k: v for k, v in cs.items() if k in ("mode", "thinking", "model", "bookmode")}
             with open(os.path.join(self.a.data, "defaults.json"), "w", encoding="utf-8") as f: json.dump(keep, f)
             self.a.toast("New chats start with these settings")
-            return
-        if h == HOT_DELETE:
-            def gone() -> None:
-                self.scr._quiet()
-                self.scr._clear_held()
-                self.a.pop()
-                self.a.toast("Deleted")
-            kit.Confirm.ask(self.a, e, "Delete this chat?", "Its words go, and nothing of it is kept.", gone)
 
 
 class BlankSlateApp(sessionkit.SessionApp):
@@ -420,7 +683,7 @@ class BlankSlateApp(sessionkit.SessionApp):
 
 def goto_settings(a: BlankSlateApp) -> None:
     sessionkit.goto_session(a)
-    a.stack[-1].on_header(HOT_SETTINGS)
+    a.stack[-1]._open_model_screen()
 
 
 app = BlankSlateApp()
