@@ -106,9 +106,19 @@ uid_t jail_uid(const char *id) {
 	for (; *id; id++) h = (h ^ (unsigned char)*id) * 16777619u;
 	return (uid_t)(100000 + h % 800000);
 }
-int priv_drop_to(uid_t uid, gid_t gid) {
+static int priv_drop_impl(uid_t uid, gid_t gid, int allow_inet) {
 	if (getuid() != 0 && geteuid() != 0) return 0;
-	if (uid == 0 || gid == 0 || setgroups(0, NULL) || setgid(gid) || setuid(uid)) return -1;
+	if (uid == 0 || gid == 0) return -1;
+#ifdef __linux__
+	gid_t inet = 3003;   /* Android AID_INET: required for AF_INET sockets on CONFIG_ANDROID_PARANOID_NETWORK kernels */
+	if (allow_inet) {
+		if (setgroups(1, &inet) && setgroups(0, NULL)) return -1;
+	} else if (setgroups(0, NULL)) return -1;
+#else
+	(void)allow_inet;
+	if (setgroups(0, NULL)) return -1;
+#endif
+	if (setgid(gid) || setuid(uid)) return -1;
 	if (setuid(0) == 0 || geteuid() == 0) return -1;   /* (no way back) */
 #ifdef __linux__
 	prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
@@ -116,6 +126,8 @@ int priv_drop_to(uid_t uid, gid_t gid) {
 #endif
 	return 0;
 }
+int priv_drop_to(uid_t uid, gid_t gid) { return priv_drop_impl(uid, gid, 0); }
+int priv_drop_net_to(uid_t uid, gid_t gid) { return priv_drop_impl(uid, gid, 1); }
 
 /* ---- the namespace ---------------------------------------------------------------------------------------------- */
 #ifdef __linux__
@@ -173,8 +185,21 @@ int jail_enter_with(const JailPath *p, int n, int flags) {
 	if (umount2("/.old", MNT_DETACH)) return -1;
 	return 0;
 }
+int jail_has_setns(void) {
+	static int cached = -1;
+	if (cached < 0) {
+		int fd = open("/proc/self/ns/mnt", O_RDONLY | O_CLOEXEC);
+		if (fd < 0) cached = 0;
+		else {
+			cached = !(syscall(SYS_setns, fd, CLONE_NEWNS) < 0 && errno == ENOSYS);
+			close(fd);
+		}
+	}
+	return cached;
+}
 int jail_fd(const JailPath *p, int n) {
 	if (geteuid() != 0) return -1;
+	if (!jail_has_setns()) { errno = ENOSYS; return -1; }
 	int a[2], b[2];
 	if (pipe(a)) return -1;
 	if (pipe(b)) { close(a[0]), close(a[1]); return -1; }
@@ -205,6 +230,7 @@ int caps_keep(unsigned long long mask) {
 }
 #else
 int jail_enter_with(const JailPath *p, int n, int flags) { (void)p, (void)n, (void)flags; return 0; }
+int jail_has_setns(void) { return 1; }
 int jail_fd(const JailPath *p, int n) { (void)p, (void)n; return -1; }
 int caps_keep(unsigned long long mask) { (void)mask; return 0; }
 #endif

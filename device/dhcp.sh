@@ -129,7 +129,8 @@ bound|renew)
 		got_dns=1
 	done
 	[ "$got_dns" = 0 ] && echo "nameserver 1.1.1.1" >> "$tmpf"
-	cp "$tmpf" "$RESOLV_TMP.tmp.$$" 2>/dev/null && mv "$RESOLV_TMP.tmp.$$" "$RESOLV_TMP" 2>/dev/null || true
+	chmod 644 "$tmpf" 2>/dev/null || true
+	cp "$tmpf" "$RESOLV_TMP.tmp.$$" 2>/dev/null && chmod 644 "$RESOLV_TMP.tmp.$$" 2>/dev/null && mv "$RESOLV_TMP.tmp.$$" "$RESOLV_TMP" 2>/dev/null || true
 	mv "$tmpf" "$RESOLV_RUN" 2>/dev/null || rm -f "$tmpf"
 
 	{

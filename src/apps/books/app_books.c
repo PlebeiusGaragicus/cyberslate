@@ -251,6 +251,11 @@ static void load(int force) {
 		off += snprintf(st + off, sizeof(st) - (size_t)off, " %ld", stat(d, &s) == 0 ? (long)s.st_mtime : 0L);
 	if (!force && loaded_once && !strcmp(st, stamp)) return;
 	snprintf(stamp, sizeof(stamp), "%s", st);
+	loading = 1;
+	if (access("/var/local/cc.db", R_OK) != 0) {
+		catalog_read(0, "", NULL);
+		return;
+	}
 	char cmd[2048];
 	snprintf(cmd, sizeof(cmd),
 		 "sqlite3 -separator \"$(printf '\\037')\" /var/local/cc.db \"SELECT replace(replace(p_titles_0_nominal, "
@@ -258,7 +263,6 @@ static void load(int force) {
 		 "ifnull(p_cdeType, ''), p_uuid, ifnull(p_lastAccess, 0), CASE WHEN %s THEN 1 ELSE 0 END FROM Entries "
 		 "WHERE p_location LIKE '/mnt/us/%%';\"",
 		 LIBRARY_WHERE);   /* every entry with a file: the hidden ones (store books, …) keep their files out too */
-	loading = 1;
 	spawn(cmd, catalog_read, NULL);
 }
 

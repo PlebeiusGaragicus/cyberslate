@@ -111,7 +111,14 @@ int priv_drop(void) {   /* (httpd.h) 0: nobody now, for good (or never root: the
 	gid_t g = 65534;
 	struct passwd *pw = getpwnam("nobody");
 	if (pw) u = pw->pw_uid, g = pw->pw_gid;
-	if (u == 0 || setgroups(0, NULL) || setgid(g) || setuid(u)) return -1;
+	if (u == 0) return -1;
+#ifdef __linux__
+	gid_t inet = 3003;   /* Android AID_INET: lets network helpers open AF_INET sockets on CONFIG_ANDROID_PARANOID_NETWORK kernels */
+	if (setgroups(1, &inet) && setgroups(0, NULL)) return -1;
+#else
+	if (setgroups(0, NULL)) return -1;
+#endif
+	if (setgid(g) || setuid(u)) return -1;
 	if (setuid(0) == 0 || geteuid() == 0) return -1;   /* (no way back) */
 #ifdef __linux__
 	prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);   /* (nothing it runs can gain any) */

@@ -381,14 +381,17 @@ void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int c
 	if (mic_app || early.on || helper_running(&pa_snd_mic) || dictate_state() > 0 || call_busy()) return 0;
 	snprintf(early.app, sizeof(early.app), "%s", app);
 	pa_data(app, dd, sizeof(dd));
-	mkdir(dd, 0777);
+	mkdir(dd, 0755);
+	pa_own(app, dd);
 	early_path(p, sizeof(p));
 	int fd = open_beneath(dd, p, O_RDWR | O_CREAT | O_TRUNC, 0644), fd2 = -1;
+	if (fd >= 0 && geteuid() == 0) { uid_t u = jail_uid(app); if (fchown(fd, u, u) != 0) {} }
 	if (fd >= 0 && fd < 3) { int f2 = fcntl(fd, F_DUPFD_CLOEXEC, 3); close(fd), fd = f2; }
 	if (fd < 0) return 0;
 	if (copy) {
 		early_path_of(p, sizeof(p), EARLY_COPY);
 		fd2 = open_beneath(dd, p, O_RDWR | O_CREAT | O_TRUNC, 0644);
+		if (fd2 >= 0 && geteuid() == 0) { uid_t u = jail_uid(app); if (fchown(fd2, u, u) != 0) {} }
 		if (fd2 >= 0 && fd2 < 3) { int f2 = fcntl(fd2, F_DUPFD_CLOEXEC, 3); close(fd2), fd2 = f2; }
 		if (fd2 < 0) { close(fd); return 0; }
 		snprintf(at2, sizeof(at2), "@%d", fd2);
@@ -916,6 +919,7 @@ void pa_py_call(PyApp *a, const char *l, const jtok *t) {	static char rq[128 * 1
 	if (!contact[0]) {
 		snprintf(sdir, sizeof(sdir), "%s/audio", dd);
 		mkdir(sdir, 0755);
+		pa_own(a->id, sdir);
 		o.save_dir = sdir;
 	}
 	call_app = a;

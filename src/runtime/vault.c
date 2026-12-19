@@ -177,7 +177,7 @@ static int vault_start(void) {
 			char *sl = strrchr(bindir, '/');
 			if (sl && sl != bindir) *sl = 0;
 			JailPath jp[3] = {{bindir, 0}, {data_dir, 1}, {"/etc/ssl", 0}};
-			if (jail_enter_with(jp, 3, JAIL_DNS) != 0 || priv_drop_to(vuid, vuid) != 0) _exit(126);
+			if (jail_enter_with(jp, 3, JAIL_DNS) != 0 || priv_drop_net_to(vuid, vuid) != 0) _exit(126);
 		}
 #endif
 		if (mock) {

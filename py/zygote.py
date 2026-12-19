@@ -124,11 +124,25 @@ def main():
         sock.send(b"pid %d" % pid)
 
 
+def _setns(ns):
+    try:
+        os.setns(ns, os.CLONE_NEWNS)
+    except OSError as e:
+        if e.errno != 38 or not os.uname().machine.startswith("arm"):
+            raise
+        # Kobo's glibc 2.19 libc.setns() stub returns ENOSYS even though Linux 4.9.77 implements ARM SYS_setns (375).
+        import ctypes
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        if libc.syscall(375, ns, os.CLONE_NEWNS) != 0:
+            err = ctypes.get_errno()
+            raise OSError(err, os.strerror(err))
+
+
 def confine(ns, uid):
     """The fork into its app's namespace, then no longer root (its uid and gid UID, no other group, no way back).
     Anything not as it should be: the fork ends here."""
     try:
-        os.setns(ns, os.CLONE_NEWNS)
+        _setns(ns)
         os.close(ns)
         os.setgroups([])
         os.setgid(uid)

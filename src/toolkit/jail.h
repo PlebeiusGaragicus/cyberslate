@@ -28,8 +28,10 @@ typedef struct { const char *path; int rw; } JailPath;
 #define JAIL_DNS 1
 int jail_enter_with(const JailPath *p, int n, int flags);   /* 0: in it (or not root, or not Linux); -1: failed, errno */
 static inline int jail_enter(const JailPath *p, int n) { return jail_enter_with(p, n, 0); }
+int jail_has_setns(void);                       /* 1: kernel implements setns() (CONFIG_NAMESPACES); 0: ENOSYS */
 int jail_fd(const JailPath *p, int n);          /* an fd of such a namespace (/proc/PID/ns/mnt's); -1: none */
 int priv_drop_to(uid_t uid, gid_t gid);         /* 0: done, no way back (or never root); -1: still root, don't go on */
+int priv_drop_net_to(uid_t uid, gid_t gid);     /* like priv_drop_to, keeping AID_INET (3003) on Linux for paranoid-net kernels */
 uid_t jail_uid(const char *id);                 /* app ID's uid (and gid): 100000–899999, the same every time */
 int caps_keep(unsigned long long mask);         /* (root, Linux) only these capabilities from here on, exec too; 0 ok */
 #define JAIL_CAPS_ZYGOTE ((1ULL << 21) | (1ULL << 18) | (1ULL << 7) | (1ULL << 6) | (1ULL << 5))   /* SYS_ADMIN and

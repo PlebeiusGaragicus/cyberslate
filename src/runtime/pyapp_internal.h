@@ -153,6 +153,7 @@ unsigned long long pa_fingerprint(const char *dir);
 int pa_builder(const char *id);
 int pa_sandboxed(void);
 void pa_data(const char *id, char *p, size_t n);
+void pa_own(const char *id, const char *p);
 int pa_data_ok(const char *id);
 const char *pa_py_find(void);
 int pa_jail_paths(const char *id, const char *dir, JailPath *jp);

@@ -219,7 +219,7 @@ void reader_find_cmd(char *cmd, size_t n) {
 	/* .azw: Send to Kindle's old MOBI, .kfx its new format (both DRM-free; store books are DRM'd and refused on
 	 * open). Not the dictionaries, nor the .kfx sidecars Amazon keeps in <book>.sdr/assets/. */
 	snprintf(cmd, n, "find %s -maxdepth 4 -type f \\( -iname '*.epub' -o -iname '*.azw3' -o -iname '*.mobi' -o -iname '*.azw'"
-		 " -o -iname '*.kfx' \\) ! -path '*/dictionaries/*' ! -path '*.sdr/*' 2>/dev/null | sort",
+		 " -o -iname '*.kfx' \\) ! -name '.*' ! -path '*/dictionaries/*' ! -path '*.sdr/*' ! -path '*/.kobo/*' ! -path '*/.Spotlight-V100/*' 2>/dev/null | sort",
 		 reader_books_dirs());
 }
 

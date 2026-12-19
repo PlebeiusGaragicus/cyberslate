@@ -679,9 +679,15 @@ static int ho_drop_ca(const char *root, int ca) {   /* 0: nobody now, in a names
 							      * CA: the CAs loaded first (what fetches nothing needn't) */
 	if (ho_dropped) return 0;
 	if (ca) net_ca_load();   /* (before nobody: the bundle stays readable; none on the Mac without CYBERSLATE_CA_FILE) */
+	uid_t drop_u = 0;
+	gid_t drop_g = 0;
+	if (geteuid() == 0 && root) {   /* on POSIX/ext4 (Kobo), match the app data folder's jail_uid so downloads/image-fit stay writable */
+		struct stat st;
+		if (stat(root, &st) == 0 && st.st_uid >= 100000) drop_u = st.st_uid, drop_g = st.st_gid;
+	}
 	JailPath jp = {root, 1};
 	if (geteuid() == 0 && root && jail_enter_with(&jp, 1, JAIL_DNS)) { printf("Can't shut itself in (%s): not sent\n", strerror(errno)); return 1; }
-	if (getuid() == 0 && priv_drop() != 0) { printf("Can't stop being root: not sent\n"); return 1; }
+	if (getuid() == 0 && (drop_u ? priv_drop_net_to(drop_u, drop_g) : priv_drop()) != 0) { printf("Can't stop being root: not sent\n"); return 1; }
 	ho_dropped = 1;
 	return 0;
 }

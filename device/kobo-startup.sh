@@ -144,9 +144,7 @@ migrate_wpa_conf() {
 	[ -s "$WPA_CONF" ] && return 0
 	[ -s /etc/wpa_supplicant/wpa_supplicant.conf ] || return 0
 	mkdir -p "$(dirname "$WPA_CONF")" 2>/dev/null || true
-	umask 077
-	cp /etc/wpa_supplicant/wpa_supplicant.conf "$WPA_CONF" 2>/dev/null || return 0
-	chmod 600 "$WPA_CONF" 2>/dev/null || true
+	(umask 077 && cp /etc/wpa_supplicant/wpa_supplicant.conf "$WPA_CONF" && chmod 600 "$WPA_CONF") 2>/dev/null || return 0
 	note "netd: imported saved Wi-Fi networks into $WPA_CONF (0600)"
 }
 
@@ -212,8 +210,14 @@ start_btd() {
 start_app() {
 	kill_pidfile "$APP_PID" cyberslate
 	killall on-animator.sh 2>/dev/null || true
+	mkdir -p /mnt/onboard/books /mnt/onboard/received /mnt/onboard/audiobooks /mnt/onboard/podcasts 2>/dev/null || true
+	PATH="$DIR/bin:/sbin:/usr/sbin:/bin:/usr/bin" \
 	CYBERSLATE_DIR="$DIR" \
 	CYBERSLATE_HOME="$HOME_DIR" \
+	CYBERSLATE_BOOKS="/mnt/onboard/books /mnt/onboard" \
+	CYBERSLATE_RECEIVED="/mnt/onboard/received" \
+	AUDIOBOOKS_DIR="/mnt/onboard/audiobooks" \
+	PODCASTS_DIR="/mnt/onboard/podcasts" \
 	CYBERSLATE_PYTHON="/opt/python3/bin/python3.14" \
 	CYBERSLATE_CA_FILE="$DIR/ca-certificates.crt" \
 	CYBERSLATE_LOG="$HOME_DIR/logs/apps.txt" \

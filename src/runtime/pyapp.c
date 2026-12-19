@@ -131,14 +131,25 @@ static const char *pa_uid_conflict(const PyApp *a) {
 	return NULL;
 }
 void pa_data(const char *id, char *p, size_t n) { snprintf(p, n, pa_sandboxed() ? "%s/.check/%s" : "%s/%s", cs_home, id); }
+void pa_own(const char *id, const char *p) {   /* on POSIX/ext4 homes (Kobo), give the app's jail_uid ownership */
+	if (geteuid() != 0 || !id || !id[0] || !p || !p[0]) return;
+	uid_t u = jail_uid(id);
+	if (chown(p, u, u) != 0) {}
+}
 int pa_data_ok(const char *id) {   /* 1: there and the app's own (made now if there was none) */
 	if (pa_reserved(id)) return 0;
 	char d[700], m[720];
 	struct stat st;
 	pa_data(id, d, sizeof(d));
 	snprintf(m, sizeof(m), "%s/.pyapp", d);
-	if (lstat(d, &st)) return !mkdir(d, 0777) && !write_file(m, "");
-	return S_ISDIR(st.st_mode) && !lstat(m, &st) && S_ISREG(st.st_mode);
+	if (lstat(d, &st)) {
+		if (mkdir(d, 0755) || write_file(m, "")) return 0;
+	} else if (!S_ISDIR(st.st_mode) || lstat(m, &st) || !S_ISREG(st.st_mode)) return 0;
+	if (geteuid() == 0) {
+		uid_t u = jail_uid(id);
+		if (stat(d, &st) == 0 && st.st_uid != u) pa_own(id, d), chmod(d, 0755);
+	}
+	return 1;
 }
 /* ---- what an app's process can reach (jail.h; the Kindle: a mount namespace of its own, as rossini is root there):
  * the Python and the SDK read-only, its folder DIR read-only but for its __pycache__, its data folder; and by its
@@ -464,6 +475,7 @@ int pa_jail_paths(const char *id, const char *dir, JailPath *jp) {   /* DIR NULL
 		snprintf(s[n], sizeof(s[0]), "%s/__pycache__", dir), jp[n] = (JailPath){s[n], 1}, n++;
 		if (pa_builder(id)) {   /* (the Vibe code app: the vibe-coded apps' folder, to write; the store's apps, to read) */
 			snprintf(s[n], sizeof(s[0]), "%s/vibe", env_or("CYBERSLATE_DIR", cs_dir)), mkdir(s[n], 0755);
+			pa_own("vibecoder", s[n]);
 			jp[n] = (JailPath){s[n], 1}, n++;
 			snprintf(s[n], sizeof(s[0]), "%s/examples", env_or("CYBERSLATE_DIR", cs_dir));
 			if (exists(s[n])) jp[n] = (JailPath){s[n], 0}, n++;
@@ -715,7 +727,8 @@ static int import_device_book(PyApp *a, const char *rel, char *out_rel, size_t o
 	if (!base[0] || base[0] == '.') return 0;
 	pa_data(a->id, dd, sizeof(dd));
 	snprintf(idir, sizeof(idir), "%s/imports", dd);
-	mkdir(idir, 0777);
+	mkdir(idir, 0755);
+	pa_own(a->id, idir);
 	snprintf(dst, sizeof(dst), "%s/%s", idir, base);
 	snprintf(tmp, sizeof(tmp), "%s/.%s.tmp", idir, base);
 	int in = open(src, O_RDONLY | O_NOFOLLOW);
@@ -729,6 +742,7 @@ static int import_device_book(PyApp *a, const char *rel, char *out_rel, size_t o
 	if (in >= 0) close(in);
 	if (ok && rename(tmp, dst)) ok = 0;
 	if (!ok) { unlink(tmp); pa_log(a, "import_book: %s failed", rel); return 0; }
+	pa_own(a->id, dst);
 	snprintf(out_rel, on, "imports/%s", base);
 	pa_log(a, "import_book: %s -> %s (%.1f MB)", rel, out_rel, st.st_size / 1e6);
 	return 1;
@@ -1679,6 +1693,7 @@ static void zygote_stop(const char *why) {
 }
 static void zygote_start(void) {
 	if (getenv("CYBERSLATE_SHOT") || now_ms() - zfailed_at < 60000) return;
+	if (geteuid() == 0 && !jail_has_setns()) return;   /* (kernel lacks setns/CONFIG_NAMESPACES: cold pyapp-exec uses unshare) */
 	int sv[2];
 	if (socketpair(AF_UNIX, SOCK_DGRAM, 0, sv)) return;
 	pid_t p = fork();
@@ -2018,7 +2033,7 @@ int pa_start(PyApp *a, const char *goto_names) {   /* 1 = running (its first fra
 		a->state = PA_FAILED;
 		return 0;
 	}
-	snprintf(c, sizeof(c), "%.680s/__pycache__", a->dir), mkdir(c, 0777);   /* (its .pyc: the one writable place in its folder) */
+	snprintf(c, sizeof(c), "%.680s/__pycache__", a->dir), mkdir(c, 0755), pa_own(a->id, c);   /* (its .pyc: the one writable place in its folder) */
 	char *argv[] = {self_exe, "pyapp-exec", a->id, a->dir, NULL};
 	a->started = now_ms();
 	a->h.line_max = PA_LINE_MAX;
@@ -3511,7 +3526,7 @@ static unsigned inbox_n;
 static int inbox_dir(const char *id, char *p, size_t n) {   /* 1: there, a real folder of the app's (not a link it left) */
 	struct stat st;
 	if (!pa_data_ok(id)) { p[0] = 0; return 0; }
-	snprintf(p, n, "%s/%s/inbox", cs_home, id), mkdir(p, 0777);
+	snprintf(p, n, "%s/%s/inbox", cs_home, id), mkdir(p, 0755), pa_own(id, p);
 	return !lstat(p, &st) && S_ISDIR(st.st_mode);
 }
 int pyapp_inbox_path(const char *id, const char *name, char *p, size_t n) {   /* (cyberslate.h) a file to send with an item */
@@ -3537,7 +3552,7 @@ static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 	snprintf(dir, sizeof(dir), "%s/localsend", d);
 	if (have) {
 		struct stat lst;
-		mkdir(dir, 0777);
+		mkdir(dir, 0755), pa_own(ls_id, dir);
 		if (lstat(dir, &lst) != 0 || !S_ISDIR(lst.st_mode)) have = 0;
 	}
 #define PUT(s_) json_put(&o, &ol, &oc, s_, strlen(s_))
@@ -3551,6 +3566,7 @@ static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 			if (nt++) json_put(&texts, &tl, &tc, ",", 1);
 			json_quote(&texts, &tl, &tc, t, (size_t)r);
 		} else if (!localsend_move(it[i].path, dir, dst, sizeof(dst))) {
+			pa_own(ls_id, dst);
 			const char *sl = strrchr(dst, '/'), *b = sl ? sl + 1 : dst;
 			if (it[i].kind == LS_BOOK && a && !a->vibe) {
 				/* Mirror received EPUBs into CyberSlate's own books folder so Read Along & every app sees them without mixing into Amazon's documents/ */
@@ -3595,14 +3611,15 @@ static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 static int ls_sample(const char *id, const char *rel, const char *name) {   /* CYBERSLATE_DIR/REL into the check's inbox/localsend/NAME: 1 */
 	char dd[700], dir[760], src[760], dst[860], b[65536];
 	pa_data(id, dd, sizeof(dd));
-	snprintf(dir, sizeof(dir), "%s/inbox", dd), mkdir(dir, 0777);
-	snprintf(dir, sizeof(dir), "%s/inbox/localsend", dd), mkdir(dir, 0777);
+	snprintf(dir, sizeof(dir), "%s/inbox", dd), mkdir(dir, 0755), pa_own(id, dir);
+	snprintf(dir, sizeof(dir), "%s/inbox/localsend", dd), mkdir(dir, 0755), pa_own(id, dir);
 	snprintf(src, sizeof(src), "%s/%s", pa_root(), rel), snprintf(dst, sizeof(dst), "%s/%s", dir, name);
 	FILE *in = fopen(src, "rb"), *out = in ? fopen(dst, "wb") : NULL;
 	size_t r, ok = out != NULL;
 	while (ok && (r = fread(b, 1, sizeof(b), in)) > 0) ok = fwrite(b, 1, r, out) == r;
 	if (in) fclose(in);
 	if (out && fclose(out) != 0) ok = 0;
+	if (ok) pa_own(id, dst);
 	return (int)ok;
 }
 static void pa_localsend(PyApp *a, const char *l, const jtok *t) {
@@ -3633,6 +3650,7 @@ void pyapp_inbox(const char *id, const char *json) {   /* (cyberslate.h) an item
 	clock_gettime(CLOCK_REALTIME, &ts);   /* (the wall clock: in order across processes too) */
 	snprintf(p, sizeof(p), "%s/%013lld-%04u.json", d, (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000, inbox_n++ % 10000);
 	if (write_beneath(dd, p, json, strlen(json))) { logm("pyapp %s: an inbox item not written (%s)", id, p); return; }
+	pa_own(id, p);
 	PyApp *a = pa_by_id(id);
 	if (a && a->state == PA_RUNNING && pa_alive(a) && a->mode == PA_APP) pa_send_json(a, "{\"ev\":\"inbox\"}");
 }

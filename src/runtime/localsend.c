@@ -35,6 +35,7 @@
 #include "abook.h"
 #include "cfg.h"
 #include "helper.h"
+#include "jail.h"
 #include "json.h"
 #include "cyberslate.h"
 #include "settings.h"
@@ -387,7 +388,7 @@ static void ls_draw(void) {
 	wants(l, sizeof(l));
 	y = text_wrap(SANS, 11, x, y + 62, w, 2, 0, CENTRE, DARK, l) + 26;
 	if (L.state == W_LISTEN) {
-		text_box(SANS, 10, x, y, w, 34, CENTRE, DARK, "This Kindle is");
+		text_box(SANS, 10, x, y, w, 34, CENTRE, DARK, startup_is_kobo() ? "This Kobo is" : "This Kindle is");
 		text_box(BOLD, 18, x, y + 36, w, 64, CENTRE, BLACK, L.name);
 		y += 112;
 		if (L.pin[0]) snprintf(l, sizeof(l), "PIN %s", L.pin), text_box(SEMI, 14, x, y, w, 48, CENTRE, BLACK, l), y += 56;
@@ -594,6 +595,11 @@ void localsend_route(const LsItem *it, int n) {
 		hist_add(it[i].kind, it[i].from, strrchr(dst, '/') + 1, where), moved++;
 		logm("localsend: %s is %s", base, dst);
 		if (!strcmp(where, "Images")) {
+			if (geteuid() == 0) {
+				uid_t u = jail_uid("photos");
+				if (chown(dir, u, u) != 0) {}
+				if (chown(dst, u, u) != 0) {}
+			}
 			const char *b = strrchr(dst, '/') + 1;
 			const char *lead = npics++ ? "," : "{\"kind\":\"localsend\",\"files\":[";
 			json_put(&pics, &pl, &pc, lead, strlen(lead));

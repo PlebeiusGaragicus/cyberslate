@@ -395,7 +395,7 @@ int pyapp_zygote_main(int argc, char **argv) {
 	char ts[32];
 	strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", localtime(&t));
 	fprintf(stderr, "=== %s the warm Python: %s (pid %d, uid %d)\n", ts, py, (int)getpid(), (int)getuid());
-	if (access("/mnt/us", F_OK)) execlp(py, py, "-I", "-S", "-B", "-X", "faulthandler", z, (char *)NULL);
+	if (access("/mnt/us", F_OK) && access("/opt/python3", F_OK)) execlp(py, py, "-I", "-S", "-B", "-X", "faulthandler", z, (char *)NULL);
 	else execlp(py, py, "-I", "-S", "-X", "faulthandler", z, (char *)NULL);
 	fprintf(stderr, "pyapp-zygote: can't run %s: %s\n", py, strerror(errno));
 	return 127;
