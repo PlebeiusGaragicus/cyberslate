@@ -3,14 +3,15 @@ Blank Slate — the voice that knows nothing of its owner.
 
 Ask it about anything: it answers from what it knows and from the web, by voice with a headset, typed without. It is
 the SDK's session screen (sessionkit.py) with a plain model behind it: no notes, no calendar, no memory of who asks.
-Its sessions are kept (`+` archives one and starts the next; the slate's Assistant page lists them); nothing of one
-reaches another. A chat can be about a thing the user has (a book, a paper, an article, a recording: handed over by
-the Reader, Papers, the players, an app's article, or picked directly on an empty chat).
+Its sessions are kept (starting a new Blank Slate chat from the Assistant page archives the held one and opens a fresh
+one; the slate's Assistant page lists them); nothing of one reaches another. A chat can be about a thing the user has
+(a book, a paper, an article, a recording: handed over by the Reader, Papers, the players, an app's article, or picked
+directly on an empty chat).
 
 On a fresh empty chat, the main canvas holds the setup controls right up front — Model & thinking › (opens ModelScreen
 with every model and its own supported thinking efforts), Add a book, paper, article or recording ›, and the
-Conversation mode chips (including Brief) — and clears the moment you speak or send the first message. Once a chat has
-turns, the top bar's trash button asks to delete it.
+Conversation mode chips (including Brief) — and clears the moment you speak or send the first message. The top bar
+holds only the TTS voice selector and, once a chat has turns, the trash button (which asks before deleting).
 """
 from __future__ import annotations
 
@@ -209,6 +210,7 @@ HOT_MODE0 = 50     # 50..79
 class BlankSlate(sessionkit.SessionScreen):
     name = "blankslate_session"
     title = "Blank Slate"
+    new_button = False
     hint_voice = "Ask anything. It knows nothing of you."
     hint_typed = "No headset connected — type a question. It knows nothing of you."
 

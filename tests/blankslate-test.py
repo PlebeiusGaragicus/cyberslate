@@ -6,7 +6,7 @@ the Mac by taps, against tests/fake_llm.py, with no headset (typed):
   what the model is sent: Blank Slate's own instructions, nothing of the owner's (no notes, no calendar), and its
     tools are the web's two and `show`, none of the Assistant's;
   a tool the model calls runs and its result goes back;
-  `+` archives the session (its words in sessions/) and the next starts empty.
+  the header trash button asks before deleting the session and returns to the empty setup canvas.
 Usage: python3 -I tests/blankslate-test.py [BUILD_DIR/cyberslate-host]
 """
 import glob, json, os, shutil, sys, tempfile, time
@@ -51,11 +51,11 @@ try:
     ask('use tool: show {"view": "x"}')   # (not a view: what matters here is that the call runs and its answer goes back)
     check("a tool the model calls runs in the app, and its result goes back to the model",
           wait_for(lambda: any(r == "assistant" and "The tool said: Nothing was shown" in x for r, x in turns())), turns()[-2:])
-    s.tap(534, 45, 1.0)    # + : a fresh session; the card asks (in the lower half: the tap was in the upper)
-    s.tap(YES_X, YES_Y, 1.5)   # Start fresh
-    kept = glob.glob(f"{s.home}/blankslate/sessions/*.json")
-    check("+ archives the session with its words, and the next starts empty",
-          len(kept) == 1 and "What is a blank slate" in open(kept[0]).read() and not turns(), (kept, turns()))
+    s.tap(534, 45, 1.0)    # trash in the header (no + on Blank Slate); the card asks in the lower half
+    check("trash asks before deleting", bool(turns()))
+    s.tap(YES_X, YES_Y, 1.5)   # Delete
+    check("trash deletes the held session and returns to an empty chat",
+          not turns() and not os.path.exists(held_p), (turns(), os.path.exists(held_p)))
     check("nothing crashed", not s.logged("CRASH") and "Traceback" not in open(f"{s.home}/logs/pyapp-blankslate.txt").read())
 finally:
     s.close(); srv.stop(); shutil.rmtree(tmp, ignore_errors=True)

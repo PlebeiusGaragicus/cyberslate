@@ -53,7 +53,7 @@ def ask(text, wait=0.5):
     s.tap(595, 549, wait)   # Send, the keyboard up
 def last_rq(): return srv.requests[-1]["body"] if srv.requests else {}
 def system(rq): return (rq.get("messages") or [{}])[0].get("content", "")
-TRASH, BACK = (458, 44), (40, 44)
+TRASH, BACK = (534, 44), (40, 44)
 try:
     wait_for(lambda: s.logged("first frame")); time.sleep(0.5)
     # ---- empty-chat canvas: mode chip + Model & thinking screen (per-model efforts) ----

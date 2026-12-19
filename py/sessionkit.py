@@ -67,6 +67,7 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
     its `source`, for the app's own build_system); "text" its first message, sent; "user" (+ "shown") and "answer" an
     exchange it begins with."""
     title = "Session"
+    new_button = True                                      # True: "+" in the header archives and starts a fresh session
     kept_list = False                                      # True: "…" in the header opens the kept sessions (KeptScreen)
     hint_voice = "Speak naturally."                        # the line of an empty session, with a headset
     hint_typed = "No headset connected — type anything."   # … and without

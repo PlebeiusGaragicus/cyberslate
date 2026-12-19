@@ -97,7 +97,7 @@ class _SessionDrawMixin:
 
     def draw(self: Any, d: Draw) -> None:
         d.fill_rect(0, 0, DW, DH, WHITE)
-        d.header_n(self.title, [("+", HOT_NEW)] + ([("…", HOT_KEPT)] if self.kept_list else []) + self.header_extra())
+        d.header_n(self.title, ([("+", HOT_NEW)] if self.new_button else []) + ([("…", HOT_KEPT)] if self.kept_list else []) + self.header_extra())
         self._draw_voice_btn(d)
 
         w = DW - 2 * MARGIN
