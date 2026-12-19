@@ -19,8 +19,9 @@
 static const int LOBES[NLOBES] = {3, 5, 4, 6, 3, 5, 7, 4, 3, 5, 4, 3};
 static const int BANDS[NLOBES][2] = {{0, 15}, {4, 13}, {17, 6}, {9, 10}, {2, 18}, {7, 12}, {8, 11}, {14, 5}, {19, 1}, {6, 9}, {3, 16}, {12, 2}};
 
+static int nrows(const VGlyph *g) { return g->rows < 1 ? 1 : g->rows > 24 ? 24 : g->rows; }
 static int ncols(const VGlyph *g) { return g->cols > 0 && g->cols < VG_COLS ? g->cols : VG_COLS; }
-double vglyph_h(const VGlyph *g) { return (2 * g->rows + 1) * VG_P; }
+double vglyph_h(const VGlyph *g) { return (2 * nrows(g) + 1) * VG_P; }
 double vglyph_w(const VGlyph *g) { return ncols(g) * VG_P; }
 Rect vglyph_rect(const VGlyph *g) { return drect(g->x - 2, g->y - 2, vglyph_w(g) + 4, vglyph_h(g) + 4); }
 void vglyph_reset(VGlyph *g, double hold_ms) {
@@ -29,7 +30,7 @@ void vglyph_reset(VGlyph *g, double hold_ms) {
 }
 void vglyph_wave(VGlyph *g, const char *l) {
 	char *e;
-	int v[21], c = 0;
+	int v[21], c = 0, nr = nrows(g);
 	v[0] = (int)strtol(l, &e, 10);
 	for (int b = 1; b < 21; b++) v[b] = (int)strtol(e, &e, 10);
 	for (int b = 0; b < 21; b++) if (v[b] < 0 || v[b] > 99) v[b] = 0;
@@ -38,20 +39,21 @@ void vglyph_wave(VGlyph *g, const char *l) {
 		double pk = 0.7 * fmax(a, b) + 0.3 * fmin(a, b);
 		for (int i = 0; i < LOBES[k]; i++, c++) {
 			double tri = 1.0 - fabs(i + 0.5 - wd / 2) / (wd / 2 + 0.5);   /* (a lobe: tallest at its middle) */
-			g->lv[c] = (unsigned char)(2 * g->rows * fmin(1.0, 0.16 * v[0] / 99.0 + 1.05 * pk * (0.3 + 0.7 * tri)) + 0.5);
+			g->lv[c] = (unsigned char)(2 * nr * fmin(1.0, 0.16 * v[0] / 99.0 + 1.05 * pk * (0.3 + 0.7 * tri)) + 0.5);
 		}
 	}
 }
 void vglyph_draw(VGlyph *g) {
 	Rect was = current_clip();
-	double cy = g->y + (g->rows + 0.5) * VG_P;
+	int nr = nrows(g);
+	double cy = g->y + (nr + 0.5) * VG_P;
 	set_clip(vglyph_rect(g));
 	fill_rect(g->x - 4, g->y - 4, vglyph_w(g) + 8, vglyph_h(g) + 8, WHITE);
 	for (int c = 0; c < ncols(g); c++) {
 		double cx = g->x + (c + 0.5) * VG_P, a = g->lv[c] / 2.0;
-		for (int r = 0; r <= 2 * g->rows; r++)
-			if (r != g->rows) fill_rect(cx - 0.7, g->y + (r + 0.5) * VG_P - 0.7, 1.4, 1.4, BLACK);
-		for (int j = 0; j <= g->rows && j <= (int)a + 1; j++) {
+		for (int r = 0; r <= 2 * nr; r++)
+			if (r != nr) fill_rect(cx - 0.7, g->y + (r + 0.5) * VG_P - 0.7, 1.4, 1.4, BLACK);
+		for (int j = 0; j <= nr && j <= (int)a + 1; j++) {
 			double r = VG_R * fmin(1.0, (a + 1.0 - j) / 2.6);
 			if (r < 1.5) break;
 			disc(cx, cy - j * VG_P, r, BLACK);

@@ -156,7 +156,9 @@ static int bech_len(const char *s, int n) {
 	return i;
 }
 
-static void inl(const char *s, int n, int font, int gray, int markdown, int bold0) {
+#define INL_DEPTH_MAX 8
+#define INL_MISS_MAX 64
+static void inl_r(const char *s, int n, int font, int gray, int markdown, int bold0, int depth, int *misses) {
 	int bold = bold0, ital = 0, code = 0;
 	for (int i = 0; i < n;) {
 		char c = s[i];
@@ -235,7 +237,7 @@ static void inl(const char *s, int n, int font, int gray, int markdown, int bold
 			int close = !isspace(prev) && (isspace(nx) || is_punct(nx));
 			if (c == '*' ? (open || close) : (open || close) && !(isalnum(prev) && isalnum(nx))) { ital = !ital, i++; continue; }
 		}
-		if (c == '!' && i + 1 < n && s[i + 1] == '[') {   /* ![alt](url) */
+		if (c == '!' && i + 1 < n && s[i + 1] == '[' && *misses < INL_MISS_MAX) {   /* ![alt](url) */
 			const char *rb = memchr(s + i, ']', n - i);
 			if (rb && rb + 1 < s + n && rb[1] == '(') {
 				const char *rp = memchr(rb, ')', s + n - rb);
@@ -245,12 +247,13 @@ static void inl(const char *s, int n, int font, int gray, int markdown, int bold
 					continue;
 				}
 			}
+			(*misses)++;
 		}
-		if (c == '[') {   /* [text](url) */
-			int depth = 0, e = i;
+		if (c == '[' && depth < INL_DEPTH_MAX && *misses < INL_MISS_MAX) {   /* [text](url) */
+			int d = 0, e = i;
 			for (; e < n; e++) {
-				if (s[e] == '[') depth++;
-				else if (s[e] == ']' && --depth == 0) break;
+				if (s[e] == '[') d++;
+				else if (s[e] == ']' && --d == 0) break;
 			}
 			if (e < n && e + 1 < n && s[e + 1] == '(') {
 				const char *rp = memchr(s + e, ')', n - e);
@@ -258,19 +261,28 @@ static void inl(const char *s, int n, int font, int gray, int markdown, int bold
 					int was = cur_link;
 					if (build_r && !cur_link) {   /* (its address kept: a tap on its words can be told) */
 						Rich *R = build_r;
-						if (R->nlinks == R->clinks) R->clinks = R->clinks ? R->clinks * 2 : 16, R->links = realloc(R->links, R->clinks * sizeof(char *));
-						int ul = (int)(rp - s - e - 2);
-						char *u = malloc((size_t)ul + 1);
-						memcpy(u, s + e + 2, (size_t)ul), u[ul] = 0;
-						R->links[R->nlinks++] = u;
-						cur_link = R->nlinks;
+						if (R->nlinks == R->clinks) {
+							int nc = R->clinks ? R->clinks * 2 : 16;
+							char **nl = realloc(R->links, (size_t)nc * sizeof(char *));
+							if (nl) R->links = nl, R->clinks = nc;
+						}
+						if (R->nlinks < R->clinks) {
+							int ul = (int)(rp - s - e - 2);
+							char *u = malloc((size_t)ul + 1);
+							if (u) {
+								memcpy(u, s + e + 2, (size_t)ul), u[ul] = 0;
+								R->links[R->nlinks++] = u;
+								cur_link = R->nlinks;
+							}
+						}
 					}
-					inl(s + i + 1, e - i - 1, font, gray, 1, bold);
+					inl_r(s + i + 1, e - i - 1, font, gray, 1, bold, depth + 1, misses);
 					cur_link = was;
 					i = (int)(rp - s) + 1;
 					continue;
 				}
 			}
+			(*misses)++;
 		}
 		if (c == '<' && i + 1 < n && (isalpha((unsigned char)s[i + 1]) || s[i + 1] == '/' || s[i + 1] == '!')) {
 			const char *gt = memchr(s + i, '>', n - i < 300 ? n - i : 300);
@@ -306,6 +318,10 @@ static void inl(const char *s, int n, int font, int gray, int markdown, int bold
 		i += put_char(s + i, n - i, f, gray);
 	next:;
 	}
+}
+static void inl(const char *s, int n, int font, int gray, int markdown, int bold0) {
+	int misses = 0;
+	inl_r(s, n, font, gray, markdown, bold0, 0, &misses);
 }
 
 /* ---- flow: pieces → lines → pages ------------------------------------------------------- */

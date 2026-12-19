@@ -75,13 +75,18 @@ int fonts_load(void) {
 	return 0;
 }
 
+static int font_ok(int f) { return f >= 0 && f < NFONTS; }
+static int font_any_ok(int f) { return f >= 0 && f < NFONTS + nfb; }
 /* em size in device px for a design point size */
 static double em_px(double pt) { return pt * DDPI / 72.0 * U; }
-static float scale_of(int f, double pt) { return stbtt_ScaleForMappingEmToPixels(&font[f], (float)em_px(pt)); }
+static float scale_of(int f, double pt) {
+	if (!font_any_ok(f) || !(pt > 0) || !isfinite(pt)) return 0.0f;
+	return stbtt_ScaleForMappingEmToPixels(&font[f], (float)em_px(pt));
+}
 
-double line_h(int f, double pt) { return (asc[f] - desc_[f] + gap[f]) * scale_of(f, pt) / U; }
-double ascent(int f, double pt) { return asc[f] * scale_of(f, pt) / U; }
-double cap_h(int f, double pt) { return caph[f] * scale_of(f, pt) / U; }
+double line_h(int f, double pt) { return font_ok(f) ? (asc[f] - desc_[f] + gap[f]) * scale_of(f, pt) / U : 0; }
+double ascent(int f, double pt) { return font_ok(f) ? asc[f] * scale_of(f, pt) / U : 0; }
+double cap_h(int f, double pt) { return font_ok(f) ? caph[f] * scale_of(f, pt) / U : 0; }
 
 /* ---- UTF-8 ------------------------------------------------------------------- */
 static unsigned utf8_next(const char **s) {
@@ -102,6 +107,7 @@ unsigned utf8_decode(const char **s) { return utf8_next(s); }
  * plain letters; the fonts have nothing above U+FFFF (emoji), and stb_truetype's BMP
  * table lookup would truncate those to the wrong letter. */
 static int find_glyph(int f, unsigned cp) {
+	if (!font_any_ok(f)) return 0;
 	if (cp >= 0x1D400 && cp < 0x1D6A4) cp = (cp - 0x1D400) % 52 < 26 ? 'A' + (cp - 0x1D400) % 52 : 'a' + (cp - 0x1D400) % 52 - 26;
 	else if (cp >= 0x1D7CE && cp <= 0x1D7FF) cp = '0' + (cp - 0x1D7CE) % 10;
 	else if (cp >= 0xFF01 && cp <= 0xFF5E) cp -= 0xFEE0;
@@ -151,6 +157,7 @@ static int pick_(int f, unsigned cp, int *gi) {
 	return f;
 }
 int glyph_exists(int f, unsigned cp) {
+	if (!font_ok(f)) return 0;
 	int gi;
 	pick(f, cp, &gi);
 	return gi != 0;
@@ -237,14 +244,19 @@ static double adv_px(int f, double pt, const char *s, const char *end) {
 	while (*s && (!end || s < end)) adv_cp(&m, utf8_next(&s));
 	return m.x;
 }
-double text_w(int f, double pt, const char *s) { return adv_px(f, pt, s, NULL) / U; }
+double text_w(int f, double pt, const char *s) {
+	if (!font_ok(f) || !(pt > 0) || !isfinite(pt) || !s) return 0;
+	return adv_px(f, pt, s, NULL) / U;
+}
 
 /* Bold 1–4: the antialiased edges darker (×1.25 … ×2), and each glyph smeared to the right by
  * 0.3 design units a step, in device px with the last one fractional (the same look at 212 and 300 dpi),
  * which thickens the stems */
 int text_bold;
 double text(int f, double pt, double x, double y, int gcol, const char *s) {
+	if (!font_ok(f) || !(pt > 0) || !isfinite(pt) || !isfinite(x) || !isfinite(y) || !s) return x;
 	double em = em_px(pt);
+	if (!(em > 0) || em > 2048.0) return x;
 	double sm = text_bold * 0.3 * U;
 	int boost = 256 + text_bold * 64, smear = (int)ceil(sm - 0.05);
 	if (smear > 3) smear = 3;
@@ -295,6 +307,7 @@ double text(int f, double pt, double x, double y, int gcol, const char *s) {
  * every start (the measurer's state after each character kept); the cuts are then tried longest first, each costing
  * only the "…" after it */
 void fit_text(char *s, size_t n, int f, double pt, double w) {
+	if (!font_ok(f) || !(pt > 0) || !isfinite(pt) || !s || !n) return;
 	size_t len = strlen(s);
 	Adv *at = malloc(sizeof(Adv) * (len + 1));   /* at[i]: measured up to byte i (a character's start, or the end) */
 	if (!at) return;
@@ -320,6 +333,7 @@ void fit_text(char *s, size_t n, int f, double pt, double w) {
 }
 
 void text_box(int f, double pt, double x, double y, double w, double h, int align, int g, const char *s) {
+	if (!font_ok(f) || !(pt > 0) || !isfinite(pt) || !s) return;
 	char buf[512];
 	snprintf(buf, sizeof(buf), "%s", s);
 	fit_text(buf, sizeof(buf), f, pt, w);
@@ -370,6 +384,7 @@ static const char *wrap_line(int f, double pt, double w, const char *p, const ch
 
 double text_wrap(int f, double pt, double x, double y, double w, int maxlines, double lh, int align, int g,
 		 const char *s) {
+	if (!font_ok(f) || !(pt > 0) || !isfinite(pt) || !s) return y;
 	if (lh <= 0) lh = line_h(f, pt);
 	const char *p = s;
 	int n = 0;
@@ -399,6 +414,7 @@ double text_wrap(int f, double pt, double x, double y, double w, int maxlines, d
 }
 
 int text_lines(int f, double pt, double w, const char *s) {
+	if (!font_ok(f) || !(pt > 0) || !isfinite(pt) || !s) return 0;
 	int n = 0;
 	const char *p = s;
 	while (*p) {

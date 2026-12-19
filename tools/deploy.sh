@@ -109,27 +109,28 @@ if [ $MODEL = oasis ]; then   # (no ACE Bluetooth there: the helpers stay off it
 fi
 echo "$HOST: the $( [ $MODEL = basic ] && echo "Kindle Basic 2024" || echo "Oasis 3")"
 
-# the vibe-coded apps' files: one the Kindle has changed since it was shipped stays as it is there; .shipped (what each
-# was when last sent) is made anew and goes with the rest
+# the vibe-coded apps' files: one the Kindle has changed since it was shipped (or created locally with no ledger line)
+# stays as it is there; .shipped (what each was when last sent) is made anew and goes with the rest
 : > "$W/shipped"
 : > "$W/left"
 while read -r sum dst cls src; do
 	case "$dst" in cyberslate/vibe/*) ;; *) echo "$sum $dst $cls $src" >> "$W/local.n"; continue ;; esac
-	was=$(grep "^shipped [0-9a-f]* $dst\$" "$W/remote" | cut -d' ' -f2)
-	has=$(grep "^[0-9a-f]* $dst\$" "$W/remote" | cut -d' ' -f1)
-	if [ -n "$was" ] && [ -n "$has" ] && [ "$has" != "$was" ]; then
-		echo "$dst" >> "$W/left"; echo "$was $dst" >> "$W/shipped"
+	was=$(awk -v p="$dst" '$1=="shipped" && $3==p {print $2; exit}' "$W/remote")
+	has=$(awk -v p="$dst" '$1!="shipped" && $2==p {print $1; exit}' "$W/remote")
+	if [ -n "$has" ] && { [ -z "$was" ] || [ "$has" != "$was" ]; }; then
+		echo "$dst" >> "$W/left"
+		[ -n "$was" ] && echo "$was $dst" >> "$W/shipped"
 	else
 		echo "$sum $dst $cls $src" >> "$W/local.n"; echo "$sum $dst" >> "$W/shipped"
 	fi
 done < "$W/local"
 echo "$(md5 -q "$W/shipped" 2>/dev/null || md5sum < "$W/shipped" | cut -c1-32) cyberslate/vibe/.shipped p $W/shipped" >> "$W/local.n"
 mv "$W/local.n" "$W/local"
-[ -s "$W/left" ] && { echo "left as they are (changed on this Kindle since they were shipped):"; sed 's/^/  /' "$W/left"; }
+[ -s "$W/left" ] && { echo "left as they are (created or changed on this Kindle):"; sed 's/^/  /' "$W/left"; }
 
 : > "$W/changed"
 while read -r sum dst cls src; do
-	grep -q "^$sum $dst\$" "$W/remote" || echo "$dst $cls $src" >> "$W/changed"
+	grep -Fqx "$sum $dst" "$W/remote" || echo "$dst $cls $src" >> "$W/changed"
 done < "$W/local"
 if [ ! -s "$W/changed" ]; then
 	echo "nothing to do: the Kindle has all $(wc -l < "$W/local" | tr -d ' ') files as they are here"
@@ -245,8 +246,8 @@ COPYFILE_DISABLE=1 tar cf - -C "$W/stage" . | K 'rm -rf /mnt/us/cyberslate/.depl
 # what arrived is what was sent
 K 'cd /mnt/us/cyberslate/.deploy && while read -r f cls; do echo "$(md5sum < "$f" | cut -c1-32) $f"; done < MANIFEST' > "$W/staged"
 while read -r dst cls src; do
-	sum=$(grep " $dst " "$W/local" | cut -d' ' -f1)
-	grep -q "^$sum $dst\$" "$W/staged" || { echo "$dst arrived damaged: nothing swapped (the stage is /mnt/us/cyberslate/.deploy)" >&2; exit 1; }
+	sum=$(awk -v p="$dst" '$2==p {print $1; exit}' "$W/local")
+	grep -Fqx "$sum $dst" "$W/staged" || { echo "$dst arrived damaged: nothing swapped (the stage is /mnt/us/cyberslate/.deploy)" >&2; exit 1; }
 done < "$W/changed"
 
 K "setsid sh /mnt/us/cyberslate/.deploy/swap.sh $NOW $RESTART > /dev/null 2>&1 < /dev/null &"

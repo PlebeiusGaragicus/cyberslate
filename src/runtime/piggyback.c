@@ -33,7 +33,7 @@ enum { L_NONE, L_ASKED, L_ALLOWED };
 static int net, ready, joined, lnk, was_linked;
 static Helper sv = HELPER_INIT;
 static char token[40], ip[64], ssid[64], psk[32], note[200];
-static char who[120], who_ip[64], who_name[24];   /* the browser that asked; where; its name in its DHCP request */
+static char who[120], who_ip[64], who_name[24], who_sid[40];   /* the browser that asked; where; its name; its sid */
 static double alive_at, look_at;
 static int carried;
 static char last[160];
@@ -125,9 +125,14 @@ static void stopped(const char *why);
 static void sv_line(char *l) {
 	if (!strncmp(l, "ready ", 6)) ready = 1, logm("piggyback: the page is up");
 	else if (!strncmp(l, "ask ", 4)) {
-		char *ua = strchr(l + 4, '\t');
-		if (ua) *ua++ = 0;
+		char *ua = strchr(l + 4, '\t'), *sd = NULL;
+		if (ua) {
+			*ua++ = 0;
+			sd = strchr(ua, '\t');
+			if (sd) *sd++ = 0;
+		}
 		snprintf(who_ip, sizeof(who_ip), "%s", l + 4);
+		snprintf(who_sid, sizeof(who_sid), "%s", sd ? sd : "");
 		ua_name(ua ? ua : "", who, sizeof(who));
 		lnk = L_ASKED, joined = 1;
 		logm("piggyback: %s at %s asks", who, who_ip);
@@ -190,7 +195,7 @@ static void hn_done(int st, const char *out, void *ctx) {
 }
 static void net_start(void) {
 	char cmd[900], args[80];
-	net = N_STARTING, ready = 0, joined = 0, lnk = L_NONE, was_linked = 0, carried = 0, note[0] = 0, last[0] = 0, who[0] = 0, who_name[0] = 0;
+	net = N_STARTING, ready = 0, joined = 0, lnk = L_NONE, was_linked = 0, carried = 0, note[0] = 0, last[0] = 0, who[0] = 0, who_name[0] = 0, who_sid[0] = 0;
 	if (!random_token(token)) { stopped("No random token: not started."); return; }
 	wifi_need_on("piggyback", 1, 0);   /* (the radio isn't turned off under it: wifi_need.c) */
 	snprintf(args, sizeof(args), "start %d local 2>&1", (int)getpid());
@@ -366,7 +371,7 @@ static void ak_draw(void) {
 static void ak_event(const Ev *e) {
 	if (e->type != EV_TAP || (e->hot != HOT_ALLOW && e->hot != HOT_DENY)) return;
 	int yes = e->hot == HOT_ALLOW;
-	helper_sendf(&sv, yes ? "allow" : "deny");
+	helper_sendf(&sv, "%s %s", yes ? "allow" : "deny", who_sid);
 	lnk = yes ? L_ALLOWED : L_NONE;
 	if (yes) alive_at = now_ms();   /* (it polls within the second: linked from now) */
 	logm("piggyback: %s %s", who, yes ? "allowed" : "denied");

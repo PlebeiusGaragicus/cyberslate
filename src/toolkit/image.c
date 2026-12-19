@@ -7,22 +7,42 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "stb_image.h"
 #include "stb_image_write.h"
 #include "ui.h"
 
+#define IMG_MAX_DIM 4096   /* bounds dw*dh to 16 MiB so 32-bit size_t can never wrap */
+
+static int clamp_box(int *maxw, int *maxh) {
+	if (*maxw < 1 || *maxh < 1) return 0;
+	if (*maxw > IMG_MAX_DIM) *maxw = IMG_MAX_DIM;
+	if (*maxh > IMG_MAX_DIM) *maxh = IMG_MAX_DIM;
+	return 1;
+}
+
 int image_size(const char *path, int *w, int *h) {
 	int n;
 	return stbi_info(path, w, h, &n) ? 0 : -1;
 }
+int image_size_fd(int fd, int *w, int *h) {
+	int dupfd = dup(fd);
+	if (dupfd < 0) return -1;
+	FILE *f = fdopen(dupfd, "rb");
+	if (!f) { close(dupfd); return -1; }
+	fseek(f, 0, SEEK_SET);
+	int n, ok = stbi_info_from_file(f, w, h, &n);
+	fclose(f);
+	return ok ? 0 : -1;
+}
 
 static void scale_box(const unsigned char *src, int sw, int sh, unsigned char *dst, int dw, int dh) {
 	for (int y = 0; y < dh; y++) {
-		int y0 = (int)((long)y * sh / dh), y1 = (int)((long)(y + 1) * sh / dh);
+		int y0 = (int)((long long)y * sh / dh), y1 = (int)((long long)(y + 1) * sh / dh);
 		if (y1 <= y0) y1 = y0 + 1;
 		for (int x = 0; x < dw; x++) {
-			int x0 = (int)((long)x * sw / dw), x1 = (int)((long)(x + 1) * sw / dw);
+			int x0 = (int)((long long)x * sw / dw), x1 = (int)((long long)(x + 1) * sw / dw);
 			if (x1 <= x0) x1 = x0 + 1;
 			unsigned sum = 0, n = 0;
 			for (int j = y0; j < y1 && j < sh; j++)
@@ -32,27 +52,58 @@ static void scale_box(const unsigned char *src, int sw, int sh, unsigned char *d
 	}
 }
 
-static Gray load(const char *path, int maxw, int maxh, int shrink_only) {
+static Gray fit_decoded(const unsigned char *src, int w, int h, int maxw, int maxh, int shrink_only) {
 	Gray g = {0, 0, NULL};
-	int w, h, n;
-	if (!stbi_info(path, &w, &h, &n) || (long long)w * h > 30000000LL) return g;   /* no 300 MB bitmaps */
-	unsigned char *src = stbi_load(path, &w, &h, &n, 1);
-	if (!src) return g;
+	if (w < 1 || h < 1 || !clamp_box(&maxw, &maxh)) return g;
 	if (shrink_only && w <= maxw && h <= maxh) maxw = w, maxh = h;
 	/* fit, keeping the aspect ratio */
-	int dw = maxw, dh = (int)((long)h * maxw / w);
-	if (dh > maxh) dh = maxh, dw = (int)((long)w * maxh / h);
+	int dw = maxw, dh = (int)((long long)h * maxw / w);
+	if (dh > maxh) dh = maxh, dw = (int)((long long)w * maxh / h);
 	if (dw < 1) dw = 1;
 	if (dh < 1) dh = 1;
-	g.px = malloc((size_t)dw * dh);
+	if (dw > IMG_MAX_DIM) dw = IMG_MAX_DIM;
+	if (dh > IMG_MAX_DIM) dh = IMG_MAX_DIM;
+	g.px = malloc((size_t)dw * (size_t)dh);
 	if (g.px) {
 		g.w = dw, g.h = dh;
 		scale_box(src, w, h, g.px, dw, dh);
 	}
+	return g;
+}
+
+static Gray load_fp(FILE *f, int maxw, int maxh, int shrink_only) {
+	Gray g = {0, 0, NULL};
+	int w, h, n;
+	if (!f || !clamp_box(&maxw, &maxh)) return g;
+	fseek(f, 0, SEEK_SET);
+	if (!stbi_info_from_file(f, &w, &h, &n) || w < 1 || h < 1 || (long long)w * h > 30000000LL) return g;   /* no 300 MB bitmaps */
+	fseek(f, 0, SEEK_SET);
+	unsigned char *src = stbi_load_from_file(f, &w, &h, &n, 1);
+	if (!src) return g;
+	g = fit_decoded(src, w, h, maxw, maxh, shrink_only);
 	stbi_image_free(src);
 	return g;
 }
+
+static Gray load(const char *path, int maxw, int maxh, int shrink_only) {
+	Gray g = {0, 0, NULL};
+	FILE *f = fopen(path, "rb");
+	if (!f) return g;
+	g = load_fp(f, maxw, maxh, shrink_only);
+	fclose(f);
+	return g;
+}
 Gray image_load(const char *path, int maxw, int maxh) { return load(path, maxw, maxh, 0); }
+Gray image_load_fd(int fd, int maxw, int maxh) {
+	Gray g = {0, 0, NULL};
+	int dupfd = dup(fd);
+	if (dupfd < 0) return g;
+	FILE *f = fdopen(dupfd, "rb");
+	if (!f) { close(dupfd); return g; }
+	g = load_fp(f, maxw, maxh, 0);
+	fclose(f);
+	return g;
+}
 Gray image_load_shrunk(const char *path, int maxw, int maxh) { return load(path, maxw, maxh, 1); }
 
 /* ---- photos: EXIF orientation, a pixel budget, refitting ---------------------------------- */
@@ -99,14 +150,8 @@ int image_orientation(const char *path) {
 /* the same picture, refitted (a box filter: only for shrinking) */
 Gray gray_fit(const Gray *g, int maxw, int maxh) {
 	Gray o = {0, 0, NULL};
-	int dw = maxw, dh = (int)((long)g->h * maxw / g->w);
-	if (dh > maxh) dh = maxh, dw = (int)((long)g->w * maxh / g->h);
-	if (dw < 1) dw = 1;
-	if (dh < 1) dh = 1;
-	if (!(o.px = malloc((size_t)dw * dh))) return o;
-	o.w = dw, o.h = dh;
-	scale_box(g->px, g->w, g->h, o.px, dw, dh);
-	return o;
+	if (!g || !g->px || g->w < 1 || g->h < 1) return o;
+	return fit_decoded(g->px, g->w, g->h, maxw, maxh, 0);
 }
 
 /* EXIF orientation o applied: the picture as it should be seen */
@@ -165,16 +210,7 @@ Gray image_from_memory(const unsigned char *b, size_t n, int maxw, int maxh, lon
 		}
 	if (sw) *sw = w;
 	if (sh) *sh = h;
-	if (w <= maxw && h <= maxh) maxw = w, maxh = h;
-	int dw = maxw, dh = (int)((long)h * maxw / w);
-	if (dh > maxh) dh = maxh, dw = (int)((long)w * maxh / h);
-	if (dw < 1) dw = 1;
-	if (dh < 1) dh = 1;
-	g.px = malloc((size_t)dw * dh);
-	if (g.px) {
-		g.w = dw, g.h = dh;
-		scale_box(src, w, h, g.px, dw, dh);
-	}
+	g = fit_decoded(src, w, h, maxw, maxh, 1);
 	stbi_image_free(src);
 	return g;
 }

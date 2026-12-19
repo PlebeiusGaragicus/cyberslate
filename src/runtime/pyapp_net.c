@@ -181,7 +181,7 @@ void pa_start_https(PyApp *a, const char *l, const jtok *t) {	int id = json_get(
  * forwarded as {"ev":"ws","id":N,…}. Commands: {"c":"ws_open","id":N,"url"}, {"c":"ws_send","id":N,"text"},
  * {"c":"ws_close","id":N}. All connections close when the app exits. */
 #define WS_MAX 6
-typedef struct { PyApp *a; long id; unsigned gen; Helper h; int watched; } WsConn;
+typedef struct { PyApp *a; long id; unsigned gen; Helper h; } WsConn;
 static WsConn wsc[WS_MAX];
 static WsConn *ws_cur;
 static void ws_line(char *l) {
@@ -236,7 +236,7 @@ void pa_ws_open(PyApp *a, const char *l, const jtok *t) {	int ki = json_get(l, t
 		pa_send_json(a, b);
 		return;
 	}
-	if (!c->watched) c->watched = 1, helper_watch(&c->h, ws_poll_all);
+	helper_watch(&c->h, ws_poll_all);
 }
 void pa_ws_cmd(PyApp *a, const char *l, const jtok *t, int close) {   /* ws_send (its text), ws_close */	int ki = json_get(l, t, 0, "id"), kt = json_get(l, t, 0, "text");
 	WsConn *w = ki >= 0 ? ws_find(a, (long)json_int(l, t, ki)) : NULL;
@@ -260,7 +260,7 @@ void pa_ws_close_all(PyApp *a) {   /* (the app ended, or one asked) */	for (int 
  * (emits "stopped"). Turns continue after the screen closes while the app stays busy (slate's busy()), keep the
  * Kindle awake (pyapp_tick), and terminate if the app exits. */
 #define TURN_MAX 4
-typedef struct { PyApp *a; long id; unsigned gen; Helper h; int watched, over; } Turn;
+typedef struct { PyApp *a; long id; unsigned gen; Helper h; int over; } Turn;
 static Turn turns[TURN_MAX];
 static Turn *turn_cur;
 static void turn_say(Turn *c, const char *e, const char *v) {   /* a line of ours: {"e":E,"v":"V"} */
@@ -351,7 +351,7 @@ void pa_turn_start(PyApp *a, const char *l, const jtok *t) {	int ki = json_get(l
 		c->a = NULL;
 		return;
 	}
-	if (!c->watched) c->watched = 1, helper_watch(&c->h, turn_poll_all);
+	helper_watch(&c->h, turn_poll_all);
 }
 void pa_turn_stop(PyApp *a, long id) {	for (int i = 0; i < TURN_MAX; i++) {
 		Turn *c = &turns[i];
@@ -769,13 +769,15 @@ int https_once_main(int argc, char **argv) {
 	long max = (k = json_get(req, t, 0, "max")) >= 0 ? (long)json_int(req, t, k) : HO_MAX_DEF;
 	long tmo = (k = json_get(req, t, 0, "timeout")) >= 0 ? (long)json_int(req, t, k) : 30000;
 	/* "public": 1: an address a model chose (a page's text may have chosen it for the model). Only the public internet
-	 * is reached, at every hop: not this Kindle, not the home network's machines (net.h) */
+	 * over https:// is reached, at every hop: not this Kindle, not the home network's machines (net.h) */
+	int must_https = 0;
 	if ((k = json_get(req, t, 0, "public")) >= 0 && json_int(req, t, k)) {
 		net_public_only = 1;
+		must_https = 1;
 #ifndef __linux__
 		if (getenv("CYBERSLATE_NET_LOCAL")) net_public_only = 0;   /* (the Mac's tests: their servers are on this machine) */
 #endif
-		if (strncmp(url, "https://", 8) && net_public_only) { printf("Only https:// addresses are fetched\n"); return 1; }
+		if (strncmp(url, "https://", 8)) { printf("Only https:// addresses are fetched\n"); return 1; }
 	}
 	if (max <= 0 || max > HO_MAX_CAP) max = HO_MAX_CAP;
 	if (tmo < 1000) tmo = 1000;
@@ -807,7 +809,22 @@ int https_once_main(int argc, char **argv) {
 	int key_body = 0;             /* (the key is in the body: the body goes to the grant's hosts only) */
 	char key_hosts[200] = "";
 	char auth[64] = "", ahdr[1200] = "", ahost[300] = "", sec[800] = "", guard[800] = "";
+	int started_https = !strncmp(url, "https://", 8);
+	int allow_plain_auth = 0;
+#ifndef __linux__
+	{
+		char ih[300];
+		url_host(url, ih, sizeof(ih));
+		/* Host tests run plain http:// mock servers on 127.0.0.1; never allow non-loopback cleartext or https->http downgrade. */
+		if (!started_https && (!strcmp(ih, "127.0.0.1") || !strcmp(ih, "::1") || getenv("CYBERSLATE_NET_LOCAL"))) allow_plain_auth = 1;
+	}
+#endif
 	if ((k = json_get(req, t, 0, "auth")) >= 0) json_str(req, t, k, auth, sizeof(auth));
+	if (auth[0] && !allow_plain_auth && !started_https) {
+		printf("Credentials are sent over https:// only: not sent\n");
+		free(body);
+		return 1;
+	}
 	if (key_auth(auth)) {   /* (its row's grant, or the search key: the first key set, Bearer, to those hosts only) */
 		const char *keys = argc > 4 ? argv[4] : "", *khost = argc > 5 ? argv[5] : "";
 		if (argc < 4 || !pa_secret_name_ok(argv[3])) { printf("No such app\n"); free(body); return 1; }
@@ -908,9 +925,19 @@ int https_once_main(int argc, char **argv) {
 	Http *h = NULL;
 	static char hdr2[9400];
 	for (int hop = 0;; hop++) {
+		if (must_https && strncmp(url, "https://", 8)) {
+			printf("Only https:// addresses are fetched\n");
+			free(body);
+			return 1;
+		}
 		char hh[300];
 		url_host(url, hh, sizeof(hh));
 		authed = ahdr[0] && !strcasecmp(hh, ahost);   /* (never to another host a redirect names) */
+		if ((authed || (key_body && body)) && (started_https || !allow_plain_auth) && strncmp(url, "https://", 8)) {
+			printf("A redirect left https:// while carrying credentials: not followed\n");
+			free(body);
+			return 1;
+		}
 		if (key_body && body && !host_listed(key_hosts, hh)) {   /* (nor a body with the key in it) */
 			printf("A redirect to %s would carry the key: not followed\n", hh);
 			free(body);

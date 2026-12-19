@@ -969,12 +969,13 @@ static void apps_build(void) {
 		} else if (at < 0) at = apps_find("utilities");
 		apps_insert(at < 0 ? napps : at, &py[i]), placed[i] = 1;
 	}
-	for (int i = 0; i < n; i++) {   /* "last": 1 (Vibe code): placed right after Settings, before all vibe-coded
-					 * apps, so it leads the vibe-coded page */
+	for (int i = 0; i < n; i++) {   /* "last": 1 (Vibe code, core only): placed right after Settings, before all
+					 * vibe-coded apps, so it leads the vibe-coded page */
 		if (placed[i]) continue;
 		int at = apps_find("utilities");
-		if (at >= 0) for (at++; at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2) && !APPS_[at].vibe; at++) {}   /* (after
-			   * any core rows that follow Settings) */
+		if (at >= 0) {
+			for (at++; at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2) && (py[i].vibe || !APPS_[at].vibe); at++) {}
+		}
 		apps_insert(at < 0 || !py[i].tile ? napps : at, &py[i]);
 	}
 	free(py);

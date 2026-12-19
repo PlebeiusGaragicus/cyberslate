@@ -52,7 +52,7 @@ int json_skip(const jtok *t, int i) {
 }
 
 int json_get(const char *s, const jtok *t, int obj, const char *key) {
-	if (t[obj].type != J_OBJ) return -1;
+	if (obj < 0 || t[obj].type != J_OBJ) return -1;
 	int i = obj + 1;
 	for (int k = 0; k < t[obj].size / 2; k++) {
 		if (json_eq(s, t, i, key)) return i + 1;
@@ -62,13 +62,14 @@ int json_get(const char *s, const jtok *t, int obj, const char *key) {
 }
 
 int json_at(const jtok *t, int arr, int n) {
-	if (t[arr].type != J_ARR || n >= t[arr].size) return -1;
+	if (arr < 0 || n < 0 || t[arr].type != J_ARR || n >= t[arr].size) return -1;
 	int i = arr + 1;
 	while (n--) i = json_skip(t, i);
 	return i;
 }
 
 int json_eq(const char *s, const jtok *t, int i, const char *lit) {
+	if (i < 0) return 0;
 	size_t l = strlen(lit);
 	return t[i].type == J_STR && (size_t)(t[i].end - t[i].start) == l && !memcmp(s + t[i].start, lit, l);
 }
@@ -131,8 +132,12 @@ static size_t unescape(const char *p, const char *e, char *out) {
 size_t json_str(const char *s, const jtok *t, int i, char *out, size_t n) {
 	if (!n) return 0;
 	if (i < 0 || (t[i].type != J_STR && t[i].type != J_PRIM)) { out[0] = 0; return 0; }
-	size_t l = t[i].end - t[i].start;
-	char *tmp = l + 1 <= 1024 ? NULL : malloc(l + 1), buf[1025];
+	size_t l = (size_t)(t[i].end - t[i].start);
+	char buf[1025], *tmp = NULL;
+	if (l + 1 > sizeof(buf)) {
+		tmp = malloc(l + 1);
+		if (!tmp) { out[0] = 0; return 0; }
+	}
 	char *u = tmp ? tmp : buf;
 	size_t m = unescape(s + t[i].start, s + t[i].end, u);
 	if (m >= n) {
@@ -158,12 +163,18 @@ long long json_int(const char *s, const jtok *t, int i) {
 }
 
 void json_put(char **b, size_t *len, size_t *cap, const char *s, size_t n) {
+	if (n > (size_t)-1 - *len - 1) return;
 	if (*len + n + 1 > *cap) {
 		size_t c = *cap ? *cap : 256;
-		while (*len + n + 1 > c) c *= 2;
-		*b = realloc(*b, c);
-		*cap = c;
+		while (*len + n + 1 > c) {
+			if (c > ((size_t)-1) / 2) { c = *len + n + 1; break; }
+			c *= 2;
+		}
+		char *nb = realloc(*b, c);
+		if (!nb) return;
+		*b = nb, *cap = c;
 	}
+	if (!*b) return;
 	memcpy(*b + *len, s, n);
 	*len += n;
 	(*b)[*len] = 0;

@@ -248,9 +248,10 @@ void line(double x0, double y0, double x1, double y1, double t, int g) {
 }
 void dashed_line(double x0, double y0, double x1, double y1, double t, double dash, int g) {
 	double L = hypot(x1 - x0, y1 - y0);
-	if (L <= 0) return;
+	if (!(L > 0) || !(dash > 0) || !isfinite(L) || !isfinite(dash)) return;
 	double ux_ = (x1 - x0) / L, uy_ = (y1 - y0) / L;
-	for (double s = 0; s < L; s += 2 * dash) {
+	int steps = 0;
+	for (double s = 0; s < L && steps < 4096; s += 2 * dash, steps++) {
 		double e = s + dash > L ? L : s + dash;
 		line(x0 + ux_ * s, y0 + uy_ * s, x0 + ux_ * e, y0 + uy_ * e, t, g);
 	}
@@ -268,33 +269,43 @@ static double sdf_ring(double x, double y, const double *k) {
 /* shade a ring or arc one row at a time, visiting only pixels within 1.5 px of the stroke (skipping the inner hole
  * and outer corners to avoid needless hypot/atan2 calls) */
 static void shade_band(double cx, double cy, double rr, double half, sdf_fn f, const double *k, int g) {
+	if (!isfinite(cx) || !isfinite(cy) || !isfinite(rr) || !isfinite(half) || rr < 0 || half < 0) return;
 	double ro = rr + half + 1.5, ri = rr - half - 1.5;
-	for (int y = (int)floor(cy - ro); y < (int)ceil(cy + ro); y++) {
+	int y0 = (int)floor(fmax(cy - ro, (double)clip.y));
+	int y1 = (int)ceil(fmin(cy + ro, (double)(clip.y + clip.h)));
+	for (int y = y0; y < y1; y++) {
 		double dy = fabs(y + 0.5 - cy);
 		if (dy >= ro) continue;
 		double xo = sqrt(ro * ro - dy * dy);
 		if (ri > 0 && dy < ri) {
 			double xi = sqrt(ri * ri - dy * dy);
-			shade((int)floor(cx - xo) - 1, y, (int)ceil(cx - xi) + 1, y + 1, f, NULL, k, g);
-			shade((int)floor(cx + xi) - 1, y, (int)ceil(cx + xo) + 1, y + 1, f, NULL, k, g);
-		} else shade((int)floor(cx - xo) - 1, y, (int)ceil(cx + xo) + 1, y + 1, f, NULL, k, g);
+			shade((int)floor(fmax(cx - xo - 1, (double)clip.x)), y, (int)ceil(fmin(cx - xi + 1, (double)(clip.x + clip.w))), y + 1, f, NULL, k, g);
+			shade((int)floor(fmax(cx + xi - 1, (double)clip.x)), y, (int)ceil(fmin(cx + xo + 1, (double)(clip.x + clip.w))), y + 1, f, NULL, k, g);
+		} else shade((int)floor(fmax(cx - xo - 1, (double)clip.x)), y, (int)ceil(fmin(cx + xo + 1, (double)(clip.x + clip.w))), y + 1, f, NULL, k, g);
 	}
 }
 void ring(double cx, double cy, double r, double t, int g) {
 	double k[4] = {X(cx), Y(cy), r * U, t * U / 2};
 	shade_band(k[0], k[1], k[2], k[3], sdf_ring, k, g);
 }
-/* arc: k = cx, cy, r, half t, a0, a1 (radians, a0 < a1), endpoints */
+/* arc: k = cx, cy, r, half t, a0, a1 (radians, a0 in [-pi, pi], a0 <= a1), endpoints */
 static double sdf_arc(double x, double y, const double *k) {
 	double a = atan2(y - k[1], x - k[0]);
-	while (a < k[4]) a += 2 * M_PI;
+	if (a < k[4]) a += 2 * M_PI;
 	if (a <= k[5]) return fabs(hypot(x - k[0], y - k[1]) - k[2]) - k[3];
 	double d0 = hypot(x - k[6], y - k[7]), d1 = hypot(x - k[8], y - k[9]);
 	return (d0 < d1 ? d0 : d1) - k[3];
 }
 void arc(double cx, double cy, double r, double t, double a0, double a1, int g) {
-	double A0 = a0 * M_PI / 180, A1 = a1 * M_PI / 180;
-	while (A1 < A0) A1 += 2 * M_PI;
+	if (!isfinite(cx) || !isfinite(cy) || !isfinite(r) || !isfinite(t) || !isfinite(a0) || !isfinite(a1) || r < 0 || t <= 0) return;
+	double ddeg = a1 - a0;
+	if (ddeg >= 360.0) { ring(cx, cy, r, t, g); return; }
+	double A0 = fmod(a0, 360.0) * M_PI / 180.0;
+	if (A0 < -M_PI) A0 += 2 * M_PI;
+	else if (A0 > M_PI) A0 -= 2 * M_PI;
+	double span = fmod(ddeg, 360.0) * M_PI / 180.0;
+	if (span < 0) span += 2 * M_PI;
+	double A1 = A0 + span;
 	double c = X(cx), d = Y(cy), rr = r * U;
 	double k[10] = {c, d, rr, t * U / 2, A0, A1, c + rr * cos(A0), d + rr * sin(A0), c + rr * cos(A1),
 			d + rr * sin(A1)};

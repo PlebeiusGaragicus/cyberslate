@@ -12,19 +12,23 @@
 extern const char *cs_home;
 
 static char *slurp(const char *path) {   /* the whole file, NUL-terminated (malloc'd); NULL: none */
-	FILE *f = fopen(path, "r");
-	if (!f) return NULL;
-	size_t cap = 1024, n = 0, r;
+	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);   /* (O_NONBLOCK + S_ISREG: a FIFO can't freeze root) */
+	if (fd < 0) return NULL;
+	struct stat st;
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode)) { close(fd); return NULL; }
+	size_t cap = 1024, n = 0;
 	char *b = malloc(cap);
-	while (b && (r = fread(b + n, 1, cap - 1 - n, f)) > 0) {
-		n += r;
+	ssize_t r;
+	while (b && (r = read(fd, b + n, cap - 1 - n)) > 0) {
+		n += (size_t)r;
 		if (n + 1 >= cap) {
+			if (cap >= (4u << 20)) break;
 			char *nb = realloc(b, cap *= 2);
 			if (!nb) free(b);
 			b = nb;
 		}
 	}
-	fclose(f);
+	close(fd);
 	if (b) b[n] = 0;
 	return b;
 }

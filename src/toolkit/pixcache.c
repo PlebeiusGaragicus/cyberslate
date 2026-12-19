@@ -62,13 +62,12 @@ static const char *pics_dir(void) {
 	return p;
 }
 
-/* the key and its file's name; 0: no such file */
-static int key_of(const char *path, int w, int h, int turn, char *key, size_t kn, char *fn, size_t fnn) {
-	struct stat st;
+/* the key and its file's name from a verified regular-file stat; 0: unusable */
+static int key_of_stat(const char *path, const struct stat *st, int w, int h, int turn, char *key, size_t kn, char *fn, size_t fnn) {
 	const char *d = pics_dir();
-	if (!d || stat(path, &st) || !S_ISREG(st.st_mode)) return 0;
-	int n = snprintf(key, kn, "%s|%lld|%lld.%09ld|%llu|%dx%d|%d", path, (long long)st.st_size, (long long)st.st_mtim.tv_sec,
-			 (long)st.st_mtim.tv_nsec, (unsigned long long)st.st_ino, w, h, turn);
+	if (!d || !st || !S_ISREG(st->st_mode)) return 0;
+	int n = snprintf(key, kn, "%s|%lld|%lld.%09ld|%llu|%dx%d|%d", path, (long long)st->st_size, (long long)st->st_mtim.tv_sec,
+			 (long)st->st_mtim.tv_nsec, (unsigned long long)st->st_ino, w, h, turn);
 	if (n < 0 || (size_t)n >= kn) return 0;
 	uint64_t x = 1469598103934665603ULL;   /* (FNV-1a) */
 	for (const unsigned char *c = (const unsigned char *)key; *c; c++) x = (x ^ *c) * 1099511628211ULL;
@@ -85,9 +84,9 @@ static int read_all(int fd, void *b, size_t n) {
 	return 0;
 }
 
-int pixcache_get(const char *path, int w, int h, int turn, Gray *g) {
+int pixcache_get_stat(const char *path, const struct stat *src_st, int w, int h, int turn, Gray *g) {
 	char key[1400], fn[400], k2[1400];
-	if (!key_of(path, w, h, turn, key, sizeof(key), fn, sizeof(fn))) return 0;
+	if (!key_of_stat(path, src_st, w, h, turn, key, sizeof(key), fn, sizeof(fn))) return 0;
 	int fd = open(fn, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
 	if (fd < 0) return 0;
 	struct stat st;
@@ -106,6 +105,10 @@ int pixcache_get(const char *path, int w, int h, int turn, Gray *g) {
 	close(fd);
 	g->w = (int)wh[0], g->h = (int)wh[1], g->px = px;
 	return 1;
+}
+int pixcache_get(const char *path, int w, int h, int turn, Gray *g) {
+	struct stat st;
+	return !stat(path, &st) && pixcache_get_stat(path, &st, w, h, turn, g);
 }
 
 typedef struct { time_t t; off_t size; char name[40]; } Ent;
@@ -147,11 +150,11 @@ static void trim(const char *d) {   /* the oldest let go until 3/4 of PIXCACHE_M
 	free(e);
 }
 
-void pixcache_put(const char *path, int w, int h, int turn, const Gray *g) {
+void pixcache_put_stat(const char *path, const struct stat *src_st, int w, int h, int turn, const Gray *g) {
 	static long long written = -1;   /* (since this process last trimmed; -1: not yet) */
 	char key[1400], fn[400], tmp[420];
 	if (!g || !g->px || g->w < 1 || g->h < 1 || (long)g->w * g->h > PIX_MAX) return;
-	if (!key_of(path, w, h, turn, key, sizeof(key), fn, sizeof(fn))) return;
+	if (!key_of_stat(path, src_st, w, h, turn, key, sizeof(key), fn, sizeof(fn))) return;
 	const char *d = pics_dir();
 	struct statvfs vs;
 	if (!d || statvfs(d, &vs) || (long long)vs.f_bavail * (long long)vs.f_frsize < (long long)PIXCACHE_FREE_MB << 20) return;
@@ -166,4 +169,8 @@ void pixcache_put(const char *path, int w, int h, int turn, const Gray *g) {
 		 write(fd, wh, sizeof(wh)) == (ssize_t)sizeof(wh) && write(fd, g->px, px) == (ssize_t)px;
 	if (close(fd) || !ok || rename(tmp, fn)) { unlink(tmp); return; }
 	written += (long long)(sizeof(hd) + hd[1] + sizeof(wh) + px);
+}
+void pixcache_put(const char *path, int w, int h, int turn, const Gray *g) {
+	struct stat st;
+	if (!stat(path, &st)) pixcache_put_stat(path, &st, w, h, turn, g);
 }

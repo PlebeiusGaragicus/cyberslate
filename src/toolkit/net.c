@@ -316,12 +316,12 @@ static int wr(Conn *w, const void *buf, size_t len) {
 static int split_url(const char *url, const char *def_port, char *host, size_t hn, char *port, size_t pn,
 		     char *path, size_t pathn);
 int net_url_host(const char *url, char *host, size_t n) {   /* (net.h) the host URL's connection would go to; -1: none */
-	char port[8], path[8];
+	char port[8];
 	const char *s = strstr(url, "://");
 	host[0] = 0;
-	return split_url(s ? s + 3 : url, "0", host, n, port, sizeof(port), path, sizeof(path));
+	return split_url(s ? s + 3 : url, "0", host, n, port, sizeof(port), NULL, 0);
 }
-/* URL without its scheme → host, port (DEF_PORT if none), path */
+/* URL without its scheme → host, port (DEF_PORT if none), path (optional; -2 if path doesn't fit) */
 static int split_url(const char *url, const char *def_port, char *host, size_t hn, char *port, size_t pn,
 		     char *path, size_t pathn) {
 	size_t hl = strcspn(url, ":/?");
@@ -332,10 +332,14 @@ static int split_url(const char *url, const char *def_port, char *host, size_t h
 	snprintf(port, pn, "%s", def_port);
 	if (*p == ':') {
 		size_t pl = strcspn(++p, "/?");
-		snprintf(port, pn, "%.*s", (int)(pl < 7 ? pl : 7), p);
+		if (!pl || pl >= pn) return -1;
+		snprintf(port, pn, "%.*s", (int)pl, p);
 		p += pl;
 	}
-	snprintf(path, pathn, "%s%s", *p == '/' ? "" : "/", p);
+	if (path && pathn) {
+		int w = snprintf(path, pathn, "%s%s", *p == '/' ? "" : "/", p);
+		if (w < 0 || (size_t)w >= pathn) return -2;
+	}
 	return 0;
 }
 static Conn *conn_open(const char *host, const char *port, int tls, int timeout_ms, char *err, size_t errn) {
@@ -386,8 +390,9 @@ Conn *ws_open(const char *url, int timeout_ms, char *err, size_t errn) {
 	else if (!strncmp(url, "ws://", 5)) tls = 0, url += 5;
 	else { snprintf(err, errn, "not a ws URL"); return NULL; }
 	char host[256], port[8], path[512];
-	if (split_url(url, tls ? "443" : "80", host, sizeof(host), port, sizeof(port), path, sizeof(path))) {
-		snprintf(err, errn, "bad host");
+	int sp = split_url(url, tls ? "443" : "80", host, sizeof(host), port, sizeof(port), path, sizeof(path));
+	if (sp) {
+		snprintf(err, errn, sp == -2 ? "URL too long" : "bad host");
 		return NULL;
 	}
 	Conn *w = conn_open(host, port, tls, timeout_ms, err, errn);
@@ -549,8 +554,9 @@ Http *http_open(const char *method, const char *url, const char *headers, const 
 	else if (!strncmp(url, "http://", 7)) tls = 0, url += 7;
 	else { snprintf(err, errn, "not an http(s) URL"); return NULL; }
 	char host[256], port[8], path[2048];
-	if (split_url(url, tls ? "443" : "80", host, sizeof(host), port, sizeof(port), path, sizeof(path))) {
-		snprintf(err, errn, "bad host");
+	int sp = split_url(url, tls ? "443" : "80", host, sizeof(host), port, sizeof(port), path, sizeof(path));
+	if (sp) {
+		snprintf(err, errn, sp == -2 ? "URL too long" : "bad host");
 		return NULL;
 	}
 	Conn *c = conn_open(host, port, tls, timeout_ms, err, errn);

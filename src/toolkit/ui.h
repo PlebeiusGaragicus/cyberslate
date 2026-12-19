@@ -107,9 +107,11 @@ int glyph_exists(int f, unsigned cp);                                  /* the fo
 /* ---- images ------------------------------------------------------------------ */
 typedef struct { int w, h; unsigned char *px; } Gray;                  /* 8-bit grey, w*h */
 Gray image_load(const char *path, int maxw, int maxh);                 /* device px box, fitted; px NULL = failed */
+Gray image_load_fd(int fd, int maxw, int maxh);                        /* from an already-opened regular file fd */
 Gray image_load_shrunk(const char *path, int maxw, int maxh);          /* the same, but never enlarged */
 int image_save_jpg(const Gray *g, const char *path, int quality);     /* grey JPEG */
 int image_size(const char *path, int *w, int *h);                      /* header only */
+int image_size_fd(int fd, int *w, int *h);                             /* header only, from an open regular fd */
 Gray image_from_memory(const unsigned char *b, size_t n, int maxw, int maxh, long max_px, int *sw, int *sh);   /* a download's bytes:
 	* grey, shrunk to fit (never enlarged), see-through parts on white; *sw, *sh its own size; px NULL = not a picture */
 int image_write_jpg(const Gray *g, FILE *f, int quality);             /* grey JPEG into an open file; 0 = written */

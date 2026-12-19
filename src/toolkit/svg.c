@@ -18,11 +18,13 @@
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wdouble-promotion"
 #pragma GCC diagnostic ignored "-Wfloat-conversion"
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #define NANOSVG_IMPLEMENTATION
 #include "nanosvg.h"
 #define NANOSVGRAST_IMPLEMENTATION
@@ -35,11 +37,15 @@
 static struct { char path[700]; long long mtime, size; int n, g; Gray pic; unsigned used; } kept[SVG_KEPT];
 static unsigned tick;
 
-static Gray svg_make(const char *path, int n, int g) {   /* PATH drawn N px square as ink G on its tile; px NULL: can't */
+static Gray svg_make_fd(int fd, int n, int g) {   /* open regular SVG fd drawn N px square as ink G; px NULL: can't */
 	Gray out = {0, 0, NULL};
 	static char b[SVG_MAX + 1];
-	int len = read_file(path, b, sizeof(b));
-	if (len <= 0 || len >= SVG_MAX || !strstr(b, "<svg")) return out;
+	size_t len = 0;
+	ssize_t r;
+	while (len < SVG_MAX && (r = read(fd, b + len, SVG_MAX - len)) > 0) len += (size_t)r;
+	if (len == 0 || len >= SVG_MAX) return out;
+	b[len] = 0;
+	if (!strstr(b, "<svg")) return out;
 	NSVGimage *im = nsvgParse(b, "px", 96.0f);   /* (it writes into B) */
 	if (!im) return out;
 	if (im->width > 0 && im->height > 0 && im->shapes) {
@@ -67,7 +73,9 @@ static Gray svg_make(const char *path, int n, int g) {   /* PATH drawn N px squa
 int svg_icon(const char *path, double cx, double cy, double s, int g) {   /* (ui.h) */
 	struct stat st;
 	int n = px(s), k = -1, old = 0;
-	if (!path || !path[0] || n < 8 || n > 1024 || stat(path, &st)) return 0;
+	if (!path || !path[0] || n < 8 || n > 1024) return 0;
+	int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode)) { if (fd >= 0) close(fd); return 0; }
 	for (int i = 0; i < SVG_KEPT; i++) {
 		if (!strcmp(kept[i].path, path) && kept[i].mtime == (long long)st.st_mtime && kept[i].size == (long long)st.st_size &&
 		    kept[i].n == n && kept[i].g == g) { k = i; break; }
@@ -78,8 +86,9 @@ int svg_icon(const char *path, double cx, double cy, double s, int g) {   /* (ui
 		gray_free(&kept[k].pic);
 		snprintf(kept[k].path, sizeof(kept[k].path), "%s", path);
 		kept[k].mtime = (long long)st.st_mtime, kept[k].size = (long long)st.st_size, kept[k].n = n, kept[k].g = g;
-		kept[k].pic = svg_make(path, n, g);
+		kept[k].pic = svg_make_fd(fd, n, g);
 	}
+	close(fd);
 	kept[k].used = ++tick;
 	if (!kept[k].pic.px) return 0;
 	image_draw(&kept[k].pic, (int)lround(X(cx) - n / 2.0), (int)lround(Y(cy) - n / 2.0));

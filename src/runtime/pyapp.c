@@ -29,8 +29,9 @@ const char *pyapp_id(int i) {   /* (cyberslate.h) the installed apps' ids, I fro
 		if (!PA[j]->gone && k++ == i) return PA[j]->id;
 	return NULL;
 }
-static Gray *pic_get(const char *path, int w, int h);
-static Gray *pic_get_turned(const char *path, int w, int h, int turn);
+static Gray *pic_get(const PyApp *a, const char *path, int w, int h);
+static Gray *pic_get_turned(const PyApp *a, const char *path, int w, int h, int turn);
+static int pa_open_app_file(const PyApp *a, const char *path, struct stat *st);
 
 static PyApp *pa_by_screen(const Screen *s) {
 	for (int i = 0; s && i < npa(); i++)
@@ -101,7 +102,38 @@ int pa_sandboxed(void) {   /* (the check itself, and the processes it starts: `p
 	if (env < 0) env = getenv("CYBERSLATE_APP_CHECK") != NULL;
 	return pa_checking || env;
 }
-void pa_data(const char *id, char *p, size_t n) { snprintf(p, n, pa_sandboxed() ? "%s/.check/%s" : "%s/%s", cs_home, id); }int pa_data_ok(const char *id) {   /* 1: there and the app's own (made now if there was none) */	char d[700], m[720];
+/* System-owned folder names under CYBERSLATE_HOME / CYBERSLATE_DIR that no app may claim as its data folder. */
+static int pa_reserved(const char *id) {
+	static const char *const RES[] = {
+		"audiobooks", "bin", "books", "cache", "chats", "config", "dict", "documents", "examples", "fonts",
+		"icons", "inbox", "library", "localsend", "logs", "memos", "migrations", "notes", "pages", "papers",
+		"pictures", "podcasts", "py", "pyapps", "spoken", "ssh", "storytime", "tickets", "touchlog", "vault",
+		"vibe", "vibecode", "voice", "whitenoise",
+	};
+	for (size_t i = 0; i < sizeof(RES) / sizeof(RES[0]); i++)
+		if (!strcmp(id, RES[i])) return 1;
+	return 0;
+}
+static int pa_uid_taken(const char *id) {
+	uid_t u = jail_uid(id);
+	for (int i = 0; i < npa(); i++)
+		if (!PA[i]->gone && strcmp(PA[i]->id, id) != 0 && jail_uid(PA[i]->id) == u) return 1;
+	return 0;
+}
+static const char *pa_uid_conflict(const PyApp *a) {
+	uid_t u = jail_uid(a->id);
+	for (int i = 0; i < npa(); i++) {
+		PyApp *o = PA[i];
+		if (o == a || o->gone || jail_uid(o->id) != u) continue;
+		/* Core apps take precedence over vibe apps; ties break alphabetically so at most one app can run per uid. */
+		if ((!o->vibe && a->vibe) || (!o->vibe == !a->vibe && strcmp(o->id, a->id) < 0)) return o->id;
+	}
+	return NULL;
+}
+void pa_data(const char *id, char *p, size_t n) { snprintf(p, n, pa_sandboxed() ? "%s/.check/%s" : "%s/%s", cs_home, id); }
+int pa_data_ok(const char *id) {   /* 1: there and the app's own (made now if there was none) */
+	if (pa_reserved(id)) return 0;
+	char d[700], m[720];
 	struct stat st;
 	pa_data(id, d, sizeof(d));
 	snprintf(m, sizeof(m), "%s/.pyapp", d);
@@ -177,7 +209,6 @@ static void pa_secure_cmd(PyApp *a, const char *l, const jtok *t) {
 }
 static Helper crx_h = HELPER_INIT;
 static PyApp *crx_owner;
-static int crx_watched;
 static void crx_accept_cb(int ok, const char *raw, void *ctx) {
 	(void)ok;
 	unsigned want_gen = (unsigned)(uintptr_t)ctx;
@@ -316,12 +347,12 @@ static void pa_cashu_rx_start(PyApp *a, const char *l, const jtok *t) {
 		return;
 	}
 	crx_h.line_max = 512 * 1024;
-	if (!crx_watched) helper_watch(&crx_h, crx_poll), crx_watched = 1;
+	helper_watch(&crx_h, crx_poll);
 	crx_check_ap();
 }
 static Helper sw_h = HELPER_INIT;
 static PyApp *sw_owner;
-static int sw_watched, sw_port;
+static int sw_port;
 static char sw_ip[64], sw_tok[40];
 static void sw_watch_cb(int ok, const char *raw, void *ctx) {
 	(void)ok;
@@ -408,7 +439,7 @@ static void pa_seeds_watch_start(PyApp *a, const char *l, const jtok *t) {
 		pa_send_json(a, "{\"ev\":\"seeds_watch\",\"error\":\"Could not start watch-xpub page.\"}");
 		return;
 	}
-	if (!sw_watched) helper_watch(&sw_h, sw_poll), sw_watched = 1;
+	helper_watch(&sw_h, sw_poll);
 }
 int pa_builder(const char *id) {
 	char p[800];
@@ -1028,8 +1059,12 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 		else if (!strcmp(f, "image_size") && x0 >= 0) {
 			char ip[700];
 			int w = 0, h = 0;
+			struct stat st;
 			json_str(l, t, x0, ip, sizeof(ip));
-			if (!image_size(ip, &w, &h) && w > 0 && h > 0) snprintf(num, sizeof(num), "[%d,%d]", w, h);
+			int fd = pa_open_app_file(a, ip, &st);
+			int ok_sz = fd >= 0 && !image_size_fd(fd, &w, &h) && w > 0 && h > 0;
+			if (fd >= 0) close(fd);
+			if (ok_sz) snprintf(num, sizeof(num), "[%d,%d]", w, h);
 			else snprintf(num, sizeof(num), "null");
 		} else if (!strcmp(f, "search_key")) {   /* 1: the system has a web search key (search.env); never the key */
 			char key[700];
@@ -1038,7 +1073,7 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 		} else if (!strcmp(f, "image_fit") && x2 >= 0) {   /* [path, w, h]: the picture as it's drawn in that box: [w, h] units */
 			char ip[700];
 			json_str(l, t, x0, ip, sizeof(ip));
-			Gray *g = pic_get(ip, px(NUM(x1)), px(NUM(x2)));
+			Gray *g = pic_get(a, ip, px(NUM(x1)), px(NUM(x2)));
 			if (g && g->px) snprintf(num, sizeof(num), "[%.17g,%.17g]", g->w / U, g->h / U);
 			else snprintf(num, sizeof(num), "null");
 		} else if (!strcmp(f, "wifi")) {   /* [state (0 off, 1 on, 2 connected, 3 no internet), online, held by ("": none)] */
@@ -1051,11 +1086,11 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 		} else if (!strcmp(f, "piggyback")) {   /* 1: a phone's page is linked (Piggyback): a transcript can go through it */
 			snprintf(num, sizeof(num), "%d", piggyback_linked());
 		} else if (!strcmp(f, "app_free") && x0 >= 0) {   /* [id]: 1 if a new vibe-coded app may take this id: a word no app
-			has (C or Python) and no folder of the slate's (a data folder of that name would become its own) */
+			has (C or Python), not a system folder name, no existing folder, and no uid collision */
 			char id[64], dp[700];
 			json_str(l, t, x0, id, sizeof(id));
 			pa_data(id, dp, sizeof(dp));
-			snprintf(num, sizeof(num), "%d", pa_id_ok(id) && !pa_by_id(id) && !rapp(id) && !exists(dp));
+			snprintf(num, sizeof(num), "%d", pa_id_ok(id) && !pa_reserved(id) && !pa_by_id(id) && !rapp(id) && !exists(dp) && !pa_uid_taken(id));
 		} else if (!strcmp(f, "wifi_off_say") || !strcmp(f, "screensaver_mode")) {
 			char s[700] = "";
 			if (!strcmp(f, "wifi_off_say")) {
@@ -1146,28 +1181,72 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
  * file, or it can't be read): a pale box with MISSING in it ("": none) */
 #define CACHE_N 96
 #define CACHE_MB 48
-typedef struct { char path[600]; int w, h, turn; long mtime; Gray g; double used; } Pic;
+#ifdef __APPLE__
+#define pa_mt_sec(st) ((long long)(st).st_mtimespec.tv_sec)
+#define pa_mt_nsec(st) ((long)(st).st_mtimespec.tv_nsec)
+#else
+#define pa_mt_sec(st) ((long long)(st).st_mtim.tv_sec)
+#define pa_mt_nsec(st) ((long)(st).st_mtim.tv_nsec)
+#endif
+typedef struct { char path[600]; int w, h, turn; dev_t dev; ino_t ino; off_t size; long long mt_sec; long mt_nsec; Gray g; double used; } Pic;
 static Pic pics[CACHE_N];
 #define PRELOAD_N 64   /* (a screen of thumbnails and the next: Images' Home ~26) */
+static char preload_app[PRELOAD_N][32];
 static char preload_q[PRELOAD_N][600];
 static int preload_wh[PRELOAD_N][2], npreload;
-static long file_mtime(const char *p) {
-	struct stat st;
-	return stat(p, &st) ? -1 : (long)st.st_mtime;
+/* Open an app-supplied path strictly beneath one of the app's allowed read roots (its data dir, its code dir, vibe/ +
+ * examples/ for core builders, and reads= grants) without following symlinks or blocking on FIFOs. */
+static int pa_open_app_file(const PyApp *a, const char *path, struct stat *st) {
+	if (!a || !path || !path[0]) return -1;
+	char roots[JP_MAX][700];
+	int nr = 0;
+	pa_data(a->id, roots[nr++], sizeof(roots[0]));
+	if (a->dir[0] && nr < JP_MAX) snprintf(roots[nr++], sizeof(roots[0]), "%s", a->dir);
+	if (!a->vibe && pa_builder(a->id)) {
+		if (nr < JP_MAX) snprintf(roots[nr++], sizeof(roots[0]), "%s/vibe", pa_root());
+		if (nr < JP_MAX) snprintf(roots[nr++], sizeof(roots[0]), "%s/examples", pa_root());
+	}
+	char g[800], reads[300] = "";
+	snprintf(g, sizeof(g), "%s/grants/%s", secrets_dir(), a->id);
+	cfg_get(g, "reads", reads, sizeof(reads));
+	char *save = NULL;
+	for (char *r = strtok_r(reads, " ,", &save); r && nr < JP_MAX; r = strtok_r(NULL, " ,", &save)) {
+		char rd[700], m[720];
+		struct stat mst;
+		if (strchr(r, '/') || r[0] == '.') continue;
+		pa_data(r, rd, sizeof(rd));
+		snprintf(m, sizeof(m), "%s/.pyapp", rd);
+		if (!lstat(m, &mst)) snprintf(roots[nr++], sizeof(roots[0]), "%s", rd);
+	}
+	for (int i = 0; i < nr; i++) {
+		int fd = open_beneath(roots[i], path, O_RDONLY | O_NONBLOCK, 0);
+		if (fd < 0) continue;
+		if (fstat(fd, st) == 0 && S_ISREG(st->st_mode)) return fd;
+		close(fd);
+		return -1;
+	}
+	return -1;
 }
-static Gray *pic_get(const char *path, int w, int h) { return pic_get_turned(path, w, h, 0); }
-static Gray *pic_get_turned(const char *path, int w, int h, int turn) {   /* TURN: 0, 90, 180, 270 degrees clockwise, as it is drawn */
+static Gray *pic_get(const PyApp *a, const char *path, int w, int h) { return pic_get_turned(a, path, w, h, 0); }
+static Gray *pic_get_turned(const PyApp *a, const char *path, int w, int h, int turn) {   /* TURN: 0, 90, 180, 270 degrees clockwise, as it is drawn */
 	turn = ((turn % 360) + 360) % 360;
 	if (turn % 90) turn = 0;
-	long mt = file_mtime(path);
-	if (mt < 0) return NULL;
+	if (w < 1 || h < 1) return NULL;
+	struct stat st;
+	int fd = pa_open_app_file(a, path, &st);
+	if (fd < 0) return NULL;
 	int free_i = -1, old = 0;
 	size_t bytes = 0;
 	for (int i = 0; i < CACHE_N; i++) {
 		Pic *p = &pics[i];
 		if (!p->g.px) { if (free_i < 0) free_i = i; continue; }
 		bytes += (size_t)p->g.w * (size_t)p->g.h;
-		if (p->w == w && p->h == h && p->turn == turn && p->mtime == mt && !strcmp(p->path, path)) { p->used = now_ms(); return &p->g; }
+		if (p->w == w && p->h == h && p->turn == turn && p->dev == st.st_dev && p->ino == st.st_ino && p->size == st.st_size &&
+		    p->mt_sec == pa_mt_sec(st) && p->mt_nsec == pa_mt_nsec(st) && !strcmp(p->path, path)) {
+			close(fd);
+			p->used = now_ms();
+			return &p->g;
+		}
 		if (pics[old].g.px && p->used < pics[old].used) old = i;
 	}
 	while (bytes > (size_t)CACHE_MB << 20 || free_i < 0) {   /* (room: the least recently drawn let go) */
@@ -1181,34 +1260,42 @@ static Gray *pic_get_turned(const char *path, int w, int h, int turn) {   /* TUR
 	}
 	(void)old;
 	Pic *p = &pics[free_i];
-	if (!pixcache_get(path, w, h, turn, &p->g)) {   /* (decoded by an earlier process: kept, pixcache.c) */
+	if (!pixcache_get_stat(path, &st, w, h, turn, &p->g)) {   /* (decoded by an earlier process: kept, pixcache.c) */
 		double t0 = now_ms();
-		p->g = turn == 90 || turn == 270 ? image_load(path, h, w) : image_load(path, w, h);   /* (on its side: fitted the other way) */
-		if (!p->g.px) return NULL;
+		p->g = turn == 90 || turn == 270 ? image_load_fd(fd, h, w) : image_load_fd(fd, w, h);   /* (on its side: fitted the other way) */
+		if (!p->g.px) { close(fd); return NULL; }
 		if (turn) p->g = gray_turn(p->g, turn);
-		if (now_ms() - t0 > 8) pixcache_put(path, w, h, turn, &p->g);   /* (only what was slow to make) */
+		if (now_ms() - t0 > 8) pixcache_put_stat(path, &st, w, h, turn, &p->g);   /* (only what was slow to make) */
 	}
+	close(fd);
 	snprintf(p->path, sizeof(p->path), "%s", path);
-	p->w = w, p->h = h, p->turn = turn, p->mtime = mt, p->used = now_ms();
+	p->w = w, p->h = h, p->turn = turn, p->dev = st.st_dev, p->ino = st.st_ino, p->size = st.st_size;
+	p->mt_sec = pa_mt_sec(st), p->mt_nsec = pa_mt_nsec(st), p->used = now_ms();
 	return &p->g;
 }
-static void preload_add(const char *path, int w, int h) {
+static void preload_add(const char *app_id, const char *path, int w, int h) {
+	if (w < 1 || h < 1) return;
 	for (int i = 0; i < npreload; i++)
-		if (!strcmp(preload_q[i], path) && preload_wh[i][0] == w && preload_wh[i][1] == h) return;
+		if (!strcmp(preload_app[i], app_id) && !strcmp(preload_q[i], path) && preload_wh[i][0] == w && preload_wh[i][1] == h) return;
 	if (npreload == PRELOAD_N) return;
+	snprintf(preload_app[npreload], sizeof(preload_app[0]), "%s", app_id);
 	snprintf(preload_q[npreload], sizeof(preload_q[0]), "%s", path);
 	preload_wh[npreload][0] = w, preload_wh[npreload][1] = h, npreload++;
 }
 static void preload_run(void) {   /* (the tick, when no redraw waits: the pictures asked for ahead) */
 	double t0 = now_ms();
 	int n = 0;
-	for (int i = 0; i < npreload && !redraw_pending() && now_ms() - t0 < 600; i++, n++) pic_get(preload_q[i], preload_wh[i][0], preload_wh[i][1]);
+	for (int i = 0; i < npreload && !redraw_pending() && now_ms() - t0 < 600; i++, n++) {
+		PyApp *a = pa_by_id(preload_app[i]);
+		if (a) pic_get(a, preload_q[i], preload_wh[i][0], preload_wh[i][1]);
+	}
+	memmove(preload_app, preload_app + n, (size_t)(npreload - n) * sizeof(preload_app[0]));
 	memmove(preload_q, preload_q + n, (size_t)(npreload - n) * sizeof(preload_q[0]));
 	memmove(preload_wh, preload_wh + n, (size_t)(npreload - n) * sizeof(preload_wh[0]));
 	npreload -= n;
 }
-static void draw_image(const char *path, double x, double y, double w, double h, int mode, const char *missing, int turn) {
-	Gray *g = path[0] ? pic_get_turned(path, px(w), px(h), turn) : NULL;
+static void draw_image(const PyApp *a, const char *path, double x, double y, double w, double h, int mode, const char *missing, int turn) {
+	Gray *g = path[0] ? pic_get_turned(a, path, px(w), px(h), turn) : NULL;
 	if (g && g->px) {
 		if (mode == 1) image_draw(g, (int)((X(x + w) - X(x) - g->w) / 2 + X(x)), (int)((Y(y + h) - Y(y) - g->h) / 2 + Y(y)));
 		else if (mode == 2) image_draw(g, (int)lround(X(x + (w - g->w / U) / 2)), (int)lround(Y(y)));   /* (top, centred across) */
@@ -1258,7 +1345,7 @@ static void on_line(char *l) {
 	PyApp *a = cur;
 	if (!a) { logm("pyapp: a line with no app to read it (dropped): %.80s", l); return; }
 	if (l[0] == '[') {   /* an op of the frame being sent */
-		if (!a->building) return;
+		if (!a->building || a->nbuild >= 32768) return;
 		if (a->nbuild == a->capbuild) {
 			int c = a->capbuild ? a->capbuild * 2 : 64;
 			char **n = realloc(a->build, (size_t)c * sizeof(char *));
@@ -1363,8 +1450,11 @@ static void on_line(char *l) {
 		char wf[8] = "GL16";
 		if (w >= 0) json_str(l, t, w, wf, sizeof(wf));
 		if (r < 0 || t[r].type != J_ARR || t[r].size != 4 || !a->visible || top() != a->screen) return;
-		double v[4];
-		for (int i = 0; i < 4; i++) v[i] = strtod(l + t[json_at(t, r, i)].start, NULL);
+		double v[4] = {0};
+		for (int i = 0; i < 4; i++) {
+			int e = json_at(t, r, i);
+			if (e >= 0) v[i] = strtod(l + t[e].start, NULL);
+		}
 		int mode = !strcmp(wf, "A2") ? WF_A2 : !strcmp(wf, "DU") ? WF_DU : !strcmp(wf, "GC16") ? WF_GC16 : WF_GL16;
 		wait_ink();
 		update(rect_clamp(drect(v[0], v[1], v[2], v[3])), mode, fl >= 0 && json_int(l, t, fl));
@@ -1380,16 +1470,21 @@ static void on_line(char *l) {
 		Rect cl = {0, 0, W, H};
 		int has_clip = ck >= 0 && t[ck].type == J_ARR && t[ck].size == 4;
 		if (has_clip) {
-			double cv[4];
-			for (int i = 0; i < 4; i++) cv[i] = strtod(l + t[json_at(t, ck, i)].start, NULL);
+			double cv[4] = {0};
+			for (int i = 0; i < 4; i++) {
+				int e = json_at(t, ck, i);
+				if (e >= 0) cv[i] = strtod(l + t[e].start, NULL);
+			}
 			cl = rect_clamp(drect(cv[0], cv[1], cv[2], cv[3]));
 			set_clip(cl);
 		}
 		int np = t[pk].size / 2;
 		double x0 = 0, y0 = 0, xmin = 1e9, ymin = 1e9, xmax = -1e9, ymax = -1e9;
 		for (int i = 0; i < np; i++) {
-			double x = strtod(l + t[json_at(t, pk, 2 * i)].start, NULL);
-			double y = strtod(l + t[json_at(t, pk, 2 * i + 1)].start, NULL);
+			int ex = json_at(t, pk, 2 * i), ey = json_at(t, pk, 2 * i + 1);
+			if (ex < 0 || ey < 0) break;
+			double x = strtod(l + t[ex].start, NULL);
+			double y = strtod(l + t[ey].start, NULL);
 			if (x < xmin) xmin = x;
 			if (x > xmax) xmax = x;
 			if (y < ymin) ymin = y;
@@ -1532,9 +1627,14 @@ static void on_line(char *l) {
 			if (e < 0 || t[e].type != J_ARR || t[e].size < 5) continue;
 			char ip[700];
 			json_str(l, t, json_at(t, e, 0), ip, sizeof(ip));
-			double v[4];
-			for (int k = 0; k < 4; k++) v[k] = strtod(l + t[json_at(t, e, k + 1)].start, NULL);
-			preload_add(ip, px(v[2]), px(v[3]));
+			double v[4] = {0};
+			int ok_v = 1;
+			for (int k = 0; k < 4; k++) {
+				int ek = json_at(t, e, k + 1);
+				if (ek < 0) { ok_v = 0; break; }
+				v[k] = strtod(l + t[ek].start, NULL);
+			}
+			if (ok_v) preload_add(a->id, ip, px(v[2]), px(v[3]));
 		}
 	} else if (json_eq(l, t, c, "log")) {
 		int m = json_get(l, t, 0, "m");
@@ -1701,24 +1801,54 @@ static int zygote_fork(PyApp *a) {   /* 1: A's process forked by the warm Python
 	fcntl(a->h.wfd, F_SETFD, FD_CLOEXEC), fcntl(a->h.rfd, F_SETFD, FD_CLOEXEC);
 	return 1;
 }
-static pid_t late_kill[8];
-static double late_at[8];
+#define LATE_KILL_MAX 32
+static pid_t late_kill[LATE_KILL_MAX];
+static double late_at[LATE_KILL_MAX];
+static unsigned long long late_start[LATE_KILL_MAX];
+static unsigned long long proc_starttime(pid_t p) {   /* Linux /proc/PID/stat field 22 (0 on non-Linux or gone) */
+#ifdef __linux__
+	char path[64], buf[1024];
+	snprintf(path, sizeof(path), "/proc/%d/stat", (int)p);
+	int n = read_file(path, buf, sizeof(buf));
+	if (n <= 0) return 0;
+	char *rp = strrchr(buf, ')');
+	if (!rp) return 0;
+	char *s = rp + 1;
+	for (int f = 3; f <= 21; f++) {
+		while (*s == ' ') s++;
+		while (*s && *s != ' ') s++;
+	}
+	return *s ? strtoull(s, NULL, 10) : 0;
+#else
+	(void)p;
+	return 1;
+#endif
+}
 static void pa_halt(PyApp *a) {   /* its process stopped: ours waited for; a warm one's (the zygote reaps it) signalled */
 	if (!a->warm) { helper_stop(&a->h); return; }
 	pid_t p = a->h.pid;
 	helper_release(&a->h);
 	a->warm = 0;
 	if (p <= 0) return;
+	unsigned long long st = proc_starttime(p);
 	kill(p, SIGTERM);
-	for (int i = 0; i < 8; i++)
-		if (!late_kill[i]) { late_kill[i] = p, late_at[i] = now_ms() + HELPER_STOP_MS; break; }
+	if (!st) return;
+	for (int i = 0; i < LATE_KILL_MAX; i++)
+		if (!late_kill[i]) { late_kill[i] = p, late_at[i] = now_ms() + HELPER_STOP_MS, late_start[i] = st; break; }
 }
-static void late_kills(void) {   /* (a warm one that didn't go on SIGTERM: SIGKILL) */
-	for (int i = 0; i < 8; i++)
-		if (late_kill[i] && now_ms() > late_at[i]) {
-			if (kill(late_kill[i], 0) == 0) kill(late_kill[i], SIGKILL), logm("pyapp: pid %d killed", (int)late_kill[i]);
+static void late_kills(void) {   /* (a warm one that didn't go on SIGTERM: SIGKILL, verified against PID reuse) */
+	for (int i = 0; i < LATE_KILL_MAX; i++) {
+		if (!late_kill[i]) continue;
+		if (kill(late_kill[i], 0) != 0) { late_kill[i] = 0; continue; }
+		if (now_ms() > late_at[i]) {
+			unsigned long long st = proc_starttime(late_kill[i]);
+			if (st && st == late_start[i]) {
+				kill(late_kill[i], SIGKILL);
+				logm("pyapp: pid %d killed", (int)late_kill[i]);
+			}
 			late_kill[i] = 0;
 		}
+	}
 }
 
 /* ---- starting, ending, falling back ------------------------------------------------------------------------------ */
@@ -1798,9 +1928,10 @@ static void pa_poll(PyApp *a) {   /* save/restore `cur` across nested polls and 
 static void pa_poll_all(void) {
 	for (int i = 0; i < npa(); i++) pa_poll(PA[i]);
 }
-void pa_wait(PyApp *a, unsigned frames0, double ms) {   /* its lines read here until a new frame, or MS */	double end = now_ms() + ms;
+void pa_wait(PyApp *a, unsigned frames0, double ms) {   /* its lines read here until a new frame, quit, or MS */
+	double end = now_ms() + ms;
 	if (a->in_poll) return;   /* (asked from inside one of its own lines: they're read when that one is done) */
-	while (a->state == PA_RUNNING && a->frames == frames0 && a->h.rfd >= 0) {
+	while (!quit && a->state == PA_RUNNING && a->frames == frames0 && a->h.rfd >= 0) {
 		double left = end - now_ms();
 		if (left <= 0) break;
 		struct pollfd p = {a->h.rfd, POLLIN, 0};
@@ -1872,6 +2003,13 @@ int pa_start(PyApp *a, const char *goto_names) {   /* 1 = running (its first fra
 	if (cv && cv == gv) a->proven = 1;
 	snprintf(a->dir, sizeof(a->dir), "%s", a->fallback ? g : c);
 	a->ver = a->fallback ? gv : cv;
+	const char *clash = pa_uid_conflict(a);
+	if (clash) {
+		snprintf(a->err, sizeof(a->err), "its app uid collides with %.40s", clash);
+		pa_log(a, "can't start: %s", a->err);
+		a->state = PA_FAILED;
+		return 0;
+	}
 	if (!pa_data_ok(a->id)) {
 		char d[700];
 		pa_data(a->id, d, sizeof(d));
@@ -1890,7 +2028,7 @@ int pa_start(PyApp *a, const char *goto_names) {   /* 1 = running (its first fra
 		a->state = PA_FAILED;
 		return 0;
 	}
-	if (!a->watched) a->watched = 1, helper_watch(&a->h, pa_poll_all);
+	helper_watch(&a->h, pa_poll_all);
 	a->state = PA_RUNNING;
 	char jm[64] = "";
 	if (a->warm && zjail_ms >= 0) snprintf(jm, sizeof(jm), " (its namespace: %.0f ms)", zjail_ms);
@@ -1913,7 +2051,58 @@ void pa_stop(PyApp *a, const char *why) {	if (!pa_alive(a)) return;
 		pa_log(a, "its background sync failed (stopped, %.0f s)", (now_ms() - a->sync_started) / 1000);
 	}
 }
-static void promote(PyApp *a) {   /* this version works: the good copy */
+typedef struct { char id[32], c[700], g[700]; unsigned long long ver; } PromoteCtx;
+static void promote_done(int status, const char *out, void *ctx) {
+	(void)out;
+	PromoteCtx *pc = ctx;
+	char tmp[720], old[720], q[1600], cmd[1800];
+	snprintf(tmp, sizeof(tmp), "%s.tmp", pc->g);
+	snprintf(old, sizeof(old), "%s.old", pc->g);
+	PyApp *a = pa_by_id(pc->id);
+	/* Re-verify source fingerprint after the copy completes so edits during copy cannot corrupt .good. */
+	if (status != 0 || pa_fingerprint(pc->c) != pc->ver || pa_fingerprint(tmp) != pc->ver) {
+		sh_quote(q, sizeof(q), tmp);
+		snprintf(cmd, sizeof(cmd), "rm -rf %s", q);
+		run_bg(cmd);
+		if (a) pa_log(a, "not kept as the good copy: its folder changed during copy");
+		free(pc);
+		return;
+	}
+	int had = exists(pc->g);
+	if (had) {
+		sh_quote(q, sizeof(q), old);
+		snprintf(cmd, sizeof(cmd), "rm -rf %s", q);
+		run(cmd, NULL, 0);
+		if (rename(pc->g, old) != 0) {
+			sh_quote(q, sizeof(q), tmp);
+			snprintf(cmd, sizeof(cmd), "rm -rf %s", q);
+			run_bg(cmd);
+			free(pc);
+			return;
+		}
+	}
+	if (rename(tmp, pc->g) != 0) {
+		if (had) rename(old, pc->g);
+		sh_quote(q, sizeof(q), tmp);
+		snprintf(cmd, sizeof(cmd), "rm -rf %s", q);
+		run_bg(cmd);
+		free(pc);
+		return;
+	}
+	if (had) {
+		sh_quote(q, sizeof(q), old);
+		snprintf(cmd, sizeof(cmd), "rm -rf %s", q);
+		run_bg(cmd);
+	}
+	if (a) {
+		char bp[700];
+		pa_bad_file(a, bp, sizeof(bp));
+		unlink(bp);
+		pa_log(a, "version %llx works: kept as the good copy", pc->ver);
+	}
+	free(pc);
+}
+static void promote(PyApp *a) {   /* this version works: copy to .tmp, re-check fingerprint, then swap over .good */
 	char c[700], g[700], qc[1500], qg[1500], cmd[4000];
 	pa_cur_dir(a, c, sizeof(c));
 	pa_good_dir(a, g, sizeof(g));
@@ -1922,12 +2111,15 @@ static void promote(PyApp *a) {   /* this version works: the good copy */
 	char p[700];
 	snprintf(p, sizeof(p), "%s/pyapps", cs_home);
 	mkdir(p, 0755);
+	PromoteCtx *pc = malloc(sizeof(PromoteCtx));
+	if (!pc) return;
+	snprintf(pc->id, sizeof(pc->id), "%s", a->id);
+	snprintf(pc->c, sizeof(pc->c), "%s", c);
+	snprintf(pc->g, sizeof(pc->g), "%s", g);
+	pc->ver = a->ver;
 	sh_quote(qc, sizeof(qc), c), sh_quote(qg, sizeof(qg), g);
-	snprintf(cmd, sizeof(cmd), "rm -rf %s.tmp && cp -pR %s %s.tmp && rm -rf %s %s.tmp/__pycache__ && mv %s.tmp %s", qg, qc, qg, qg, qg, qg, qg);
-	run_bg(cmd);
-	pa_bad_file(a, p, sizeof(p));
-	unlink(p);
-	pa_log(a, "version %llx works: kept as the good copy", a->ver);
+	snprintf(cmd, sizeof(cmd), "rm -rf %s.tmp && cp -pPR %s %s.tmp && rm -rf %s.tmp/__pycache__", qg, qc, qg, qg);
+	spawn(cmd, promote_done, pc);
 }
 
 /* the app's row's tick (each second, whatever is in front): versions proven, closed apps stopped */
@@ -1990,10 +2182,11 @@ static void kb_changed(int on) {
 }
 #define N(k) (json_at(t, 0, k) >= 0 ? strtod(l + t[json_at(t, 0, k)].start, NULL) : 0)
 #define S(k, buf) (json_at(t, 0, k) >= 0 && t[json_at(t, 0, k)].type == J_STR ? (json_str(l, t, json_at(t, 0, k), buf, sizeof(buf)), buf) : NULL)
-static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap);
+static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth);
 static Rect clips[8];   /* (["clip", x, y, w, h] … ["unclip"]: slate's `with d.clip()`) */
 static int nclips;
-void pa_draw_op(PyApp *a, const char *l) {   /* (tokens on the stack: an "if" draws its op from inside; a long op, a						   * polygon of a few thousand points (Bitcoin's mountain): on the heap) */
+static void pa_draw_op_d(PyApp *a, const char *l, int depth) {
+	if (depth > 8) return;
 	size_t len = strlen(l);
 	int cap = 300;
 	if (len > 4000) {
@@ -2003,10 +2196,11 @@ void pa_draw_op(PyApp *a, const char *l) {   /* (tokens on the stack: an "if" dr
 	}
 	jtok st[300], *t = cap > 300 ? malloc(sizeof(jtok) * (size_t)cap) : st;
 	if (!t) return;
-	draw_op_in(a, l, t, cap);
+	draw_op_in(a, l, t, cap, depth);
 	if (t != st) free(t);
 }
-static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
+void pa_draw_op(PyApp *a, const char *l) { pa_draw_op_d(a, l, 0); }
+static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 	int nt = json_parse(l, strlen(l), t, cap);
 	if (nt < 2 || t[0].type != J_ARR) return;
 	char op[24], s2[256];
@@ -2018,9 +2212,9 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
 			char ip[700], miss[200];
 			if (!S(1, ip)) break;
 			int k = json_at(t, 0, 7);   /* (missing: its 8th; turn, degrees clockwise: its 9th) */
-			draw_image(ip, N(2), N(3), N(4), N(5), (int)N(6), k >= 0 && t[k].type == J_STR ? (json_str(l, t, k, miss, sizeof(miss)), miss) : NULL,
+			draw_image(a, ip, N(2), N(3), N(4), N(5), (int)N(6), k >= 0 && t[k].type == J_STR ? (json_str(l, t, k, miss, sizeof(miss)), miss) : NULL,
 				   json_at(t, 0, 8) >= 0 ? (int)N(8) : 0);
-		} else if (!strcmp(op, "if")) {
+		} else if (!strcmp(op, "if") && depth < 8) {
 			char c[16];
 			int k = json_at(t, 0, 2);
 			if (!S(1, c) || k < 0 || t[k].type != J_ARR) break;
@@ -2031,7 +2225,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
 			       : !strcmp(c, "empty_kb_off") ? empty && !on : 0;
 			if (!ok) break;
 			char *sub = strndup(l + t[k].start, (size_t)(t[k].end - t[k].start));
-			if (sub) pa_draw_op(a, sub), free(sub);
+			if (sub) pa_draw_op_d(a, sub, depth + 1), free(sub);
 		}
 		break;
 	case 'a':
@@ -2075,7 +2269,12 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
 		break;
 	case 'v':   /* ["vglyph", x, y, rows, cols]: the call's glyph (its frames from the call's `wave` lines, here) */
 		if (!strcmp(op, "vglyph")) {
-			pa_vg.x = N(1), pa_vg.y = N(2), pa_vg.rows = (int)N(3) > 0 ? (int)N(3) : 3, pa_vg.cols = (int)N(4);
+			int rows = (int)N(3), cols = (int)N(4);
+			if (rows < 1) rows = 3;
+			if (rows > 24) rows = 24;
+			if (cols < 0) cols = 0;
+			if (cols > VG_COLS) cols = VG_COLS;
+			pa_vg.x = N(1), pa_vg.y = N(2), pa_vg.rows = rows, pa_vg.cols = cols;
 			vglyph_draw(&pa_vg);
 			pa_vg_app = a, pa_vg_on = 1;
 		}
@@ -2121,8 +2320,13 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap) {
 			int n = t[v].size / 2;
 			double *xy = malloc((size_t)n * 2 * sizeof(double));
 			if (!xy) break;
-			for (int i = 0; i < n * 2; i++) xy[i] = strtod(l + t[json_at(t, v, i)].start, NULL);
-			polygon(xy, n, (int)N(1));
+			int ok_p = 1;
+			for (int i = 0; i < n * 2; i++) {
+				int e = json_at(t, v, i);
+				if (e < 0) { ok_p = 0; break; }
+				xy[i] = strtod(l + t[e].start, NULL);
+			}
+			if (ok_p) polygon(xy, n, (int)N(1));
 			free(xy);
 		}
 		break;
@@ -2192,18 +2396,20 @@ static void frame_editor(PyApp *a) {
 		return;
 	}
 	static jtok t[64];
-	if (json_parse(l, strlen(l), t, 64) < 14) return;
+	if (json_parse(l, strlen(l), t, 64) < 14 || t[0].type != J_ARR || t[0].size < 14) return;
 	char id[64];
 	static char s1[ED_CAP + 1];   /* sized to ED_CAP so opening a long entry doesn't truncate its text on save */
-#define N(k) strtod(l + t[json_at(t, 0, k)].start, NULL)
-	json_str(l, t, json_at(t, 0, 1), id, sizeof(id));
+#define N(k) (json_at(t, 0, k) >= 0 ? strtod(l + t[json_at(t, 0, k)].start, NULL) : 0)
+	int ki = json_at(t, 0, 1), kt = json_at(t, 0, 9);
+	if (ki < 0 || kt < 0) return;
+	json_str(l, t, ki, id, sizeof(id));
 	if (a->ed_on && !strcmp(id, a->ed_id)) return;
 	static EdOpts o;
 	o = (EdOpts){.screen = a->screen, .x = N(2), .w = N(3), .pt = N(4), .y = N(5), .bottom = N(6), .bottom_kb = N(7), .fx = N(10),
 		     .fw = N(11), .page_keys = (int)N(12), .plain = (int)N(13), .kb_changed = kb_changed};
 	if (json_at(t, 0, 16) >= 0) o.nostrip = (int)N(15) == 0, o.numpad = (int)N(16);   /* optional suggest & numpad flags */
 	if (a->ed_on) ed_close();
-	json_str(l, t, json_at(t, 0, 9), s1, sizeof(s1));
+	json_str(l, t, kt, s1, sizeof(s1));
 	ed_open(&o, s1, (int)strlen(s1), 0);
 	a->ed_on = 1;
 	a->ed_single = json_at(t, 0, 14) >= 0 && (int)N(14);
@@ -2355,7 +2561,7 @@ static void sc_rows(PyApp *a, int with_hots) {   /* the band at its offset */
 		const char *p = strchr(l + 5, ',');
 		double rh = p ? strtod(p + 1, NULL) : 0;
 		const char *in = p ? strchr(p + 1, ',') : NULL;
-		if (!in || ry + rh + shift <= a->sc_y || ry + shift >= a->sc_y + a->sc_h) continue;
+		if (!in || !isfinite(ry) || !isfinite(rh) || ry + rh + shift <= a->sc_y || ry + shift >= a->sc_y + a->sc_h) continue;
 		in++;
 		size_t k = strlen(in);
 		while (k && in[k - 1] != ']') k--;
@@ -2363,13 +2569,23 @@ static void sc_rows(PyApp *a, int with_hots) {   /* the band at its offset */
 		if (!sub) continue;
 		if (!strncmp(sub, "[\"hot", 5)) {   /* (a row's hotspot: in the band only, 20 units of it at least) */
 			if (with_hots && !strncmp(sub, "[\"hot_plain\",", 13)) {
-				double v[5];
+				double v[5] = {0};
 				const char *q = sub + 13;
-				for (int j = 0; j < 5 && q; j++) v[j] = strtod(q, NULL), q = strchr(q, ','), q = q ? q + 1 : NULL;
-				double y0 = v[2] + shift, y1 = y0 + v[4];
-				if (y0 < a->sc_y) y0 = a->sc_y;
-				if (y1 > a->sc_y + a->sc_h) y1 = a->sc_y + a->sc_h;
-				if (y1 - y0 >= 20) hot_plain((int)v[0], v[1], y0, v[3], y1 - y0);
+				int got = 0;
+				for (int j = 0; j < 5 && q && *q; j++) {
+					char *end = NULL;
+					v[j] = strtod(q, &end);
+					if (end == q || !isfinite(v[j])) break;
+					got++;
+					q = strchr(end, ',');
+					q = q ? q + 1 : NULL;
+				}
+				if (got == 5) {
+					double y0 = v[2] + shift, y1 = y0 + v[4];
+					if (y0 < a->sc_y) y0 = a->sc_y;
+					if (y1 > a->sc_y + a->sc_h) y1 = a->sc_y + a->sc_h;
+					if (y1 - y0 >= 20) hot_plain((int)v[0], v[1], y0, v[3], y1 - y0);
+				}
 			}
 			free(sub);
 			continue;
@@ -2388,14 +2604,23 @@ static void sc_draw_cb(int with_hots) { if (sc_app) sc_rows(sc_app, with_hots); 
 static void sc_take(PyApp *a, const char *l) {   /* the frame's scroll op: the band, the stops, the offset */
 	jtok t[2100];
 	int nt = json_parse(l, strlen(l), t, 2100);
-	if (nt < 9) return;
-#define V(k) strtod(l + t[json_at(t, 0, k)].start, NULL)
-	a->sc_y = V(1), a->sc_h = V(2), a->sc_content = V(3), a->sc_max = V(4), a->sc_off = V(5), a->sc_rule = (int)V(6);
+	if (nt < 9 || t[0].type != J_ARR || t[0].size < 7) return;
+#define V(k) (json_at(t, 0, k) >= 0 ? strtod(l + t[json_at(t, 0, k)].start, NULL) : 0)
+	double sy = V(1), sh = V(2), sc = V(3), sm = V(4), so = V(5);
+	int sr = (int)V(6);
 #undef V
+	if (!isfinite(sy) || !isfinite(sh) || !isfinite(sc) || !isfinite(sm) || !isfinite(so)) return;
+	a->sc_y = sy, a->sc_h = sh, a->sc_content = sc, a->sc_max = sm, a->sc_off = so, a->sc_rule = sr;
 	int st = json_at(t, 0, 7);
 	free(a->sc_stops), a->sc_stops = NULL, a->sc_nstops = 0;
-	if (st >= 0 && t[st].type == J_ARR && t[st].size && (a->sc_stops = malloc((size_t)t[st].size * sizeof(double))))
-		for (int i = 0; i < t[st].size; i++) a->sc_stops[a->sc_nstops++] = strtod(l + t[json_at(t, st, i)].start, NULL);
+	if (st >= 0 && t[st].type == J_ARR && t[st].size > 0 && (a->sc_stops = malloc((size_t)t[st].size * sizeof(double)))) {
+		for (int i = 0; i < t[st].size; i++) {
+			int e = json_at(t, st, i);
+			if (e < 0) break;
+			double y = strtod(l + t[e].start, NULL);
+			if (isfinite(y)) a->sc_stops[a->sc_nstops++] = y;
+		}
+	}
 	a->sc_on = 1;
 	sc_app = a;
 	if (!pa_sc.scrolling) pa_sc.want = a->sc_off;
@@ -2633,7 +2858,7 @@ static void manifest_load(PyApp *a) {
 		else if (k >= 0 && t[k].type == J_ARR) a->icon_ops = strndup(b + t[k].start, (size_t)(t[k].end - t[k].start));
 		a->net = mf_flag(b, t, "net", 0), a->notile = !mf_flag(b, t, "tile", 1), a->online = mf_flag(b, t, "online", 0);
 		a->sleep_face = mf_flag(b, t, "sleep", 0), a->sleep_sync = mf_flag(b, t, "sleep_sync", 0);
-		a->last = mf_flag(b, t, "last", 0), a->util = !a->vibe && mf_flag(b, t, "util", 0);
+		a->last = !a->vibe && mf_flag(b, t, "last", 0), a->util = !a->vibe && mf_flag(b, t, "util", 0);
 		if (a->util) {   /* "util": 2 places the tile in the Experiments folder */
 			int k = json_get(b, t, 0, "util");
 			if (k >= 0 && t[k].type == J_PRIM && json_int(b, t, k) == 2) a->util = 2;
@@ -2933,8 +3158,9 @@ static void pysleep_draw(void) {   /* the face's ops as drawn (no layer, no rows
 		if (!pa_is_layer(a->frame[i]) && !pa_is_row(a->frame[i]) && strncmp(a->frame[i], "[\"scroll\",", 10)) pa_draw_op(a, a->frame[i]);
 }
 static Screen pysleep_screen = {.name = "pysleep", .draw = pysleep_draw};
-void pa_wait_end(PyApp *a, double ms) {   /* (its process gone, or stopped after MS) */	double end = now_ms() + ms;
-	while (pa_alive(a) && now_ms() < end) {
+void pa_wait_end(PyApp *a, double ms) {   /* (its process gone, quit, or stopped after MS) */
+	double end = now_ms() + ms;
+	while (!quit && pa_alive(a) && now_ms() < end) {
 		struct pollfd p = {a->h.rfd, POLLIN, 0};
 		if (a->h.rfd >= 0 && poll(&p, 1, 100) > 0) pa_poll(a);
 		else if (a->h.rfd < 0) break;
@@ -2972,7 +3198,7 @@ static int run_headless(PyApp *a, int mode, double ms, const char *what) {   /* 
 	double t = now_ms(), end = t + ms;
 	unsigned m = spawn_mark();
 	if (!pa_start(a, NULL)) { a->mode = PA_APP, a->sync_busy = 0; return 1; }
-	while (pa_alive(a) && now_ms() < end) {   /* its lines, and its jobs' answers (its web requests) */
+	while (!quit && pa_alive(a) && now_ms() < end) {   /* its lines, and its jobs' answers (its web requests) */
 		ui_run_since(m, 50);
 		struct pollfd p = {a->h.rfd, POLLIN, 0};
 		if (a->h.rfd >= 0 && poll(&p, 1, 100) > 0) pa_poll(a);
@@ -2999,9 +3225,12 @@ void pyapp_sleep_sync_now(const char *id) {   /* non-blocking sleep_sync bootstr
 }
 int pyapp_sleep_has_data(const char *id) {   /* 1 if ID has no sleep_sync or its cache/ folder holds at least one non-empty file */
 	if (!(pyapp_sleep_caps(id) & 2)) return 1;
+	if (!pa_data_ok(id)) return 0;
 	char d[700], p[900];
+	struct stat dst;
 	pa_data(id, d, sizeof(d));
 	snprintf(p, sizeof(p), "%s/cache", d);
+	if (lstat(p, &dst) != 0 || !S_ISDIR(dst.st_mode)) return 0;
 	DIR *dir = opendir(p);
 	if (!dir) return 0;
 	int found = 0;
@@ -3013,7 +3242,7 @@ int pyapp_sleep_has_data(const char *id) {   /* 1 if ID has no sleep_sync or its
 		char fp[1100];
 		struct stat st;
 		snprintf(fp, sizeof(fp), "%s/%s", p, e->d_name);
-		if (stat(fp, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) { found = 1; break; }
+		if (lstat(fp, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) { found = 1; break; }
 	}
 	closedir(dir);
 	return found;
@@ -3064,7 +3293,9 @@ void pyapp_switch_flip(const char *id, int i) {   /* (cyberslate.h) switch I tur
 	if (!pyapp_switch(id, i, &nm, &sub, &on) || !pa_data_ok(id)) return;
 	PyApp *a = pa_by_id(id);
 	char p[740];
+	struct stat st;
 	sw_path(id, p, sizeof(p));
+	if (lstat(p, &st) == 0 && !S_ISREG(st.st_mode)) return;
 	cfg_set(p, a->sw[i].key, on ? "0" : "1");
 	pa_log(a, "%s %s", nm, on ? "off" : "on");
 	pyapp_sync_now(id);
@@ -3077,18 +3308,21 @@ void pyapp_switch_flip(const char *id, int i) {   /* (cyberslate.h) switch I tur
 static void set_path(const char *id, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.settings", cs_home, id); }
 static void settings_keep(PyApp *a, const char *l, const jtok *t) {
 	int f = json_get(l, t, 0, "fields");
-	char p[700], d[700];
+	char p[700], tmp[740], d[700];
 	static char have[32 << 10];
 	if (f < 0 || t[f].type != J_ARR) return;
 	size_t n = (size_t)(t[f].end - t[f].start);
+	if (n >= sizeof(have)) return;
 	set_path(a->id, p, sizeof(p));
 	int hn = read_file(p, have, sizeof(have));
 	if (hn == (int)n && !memcmp(have, l + t[f].start, n)) return;
 	snprintf(d, sizeof(d), "%s/pyapps", cs_home), mkdir(d, 0755);
-	FILE *o = fopen(p, "wb");
+	snprintf(tmp, sizeof(tmp), "%s.tmp.%d", p, (int)getpid());
+	FILE *o = fopen(tmp, "wb");
 	if (!o) return;
-	fwrite(l + t[f].start, 1, n, o);
-	fclose(o);
+	int ok = fwrite(l + t[f].start, 1, n, o) == n;
+	ok = fclose(o) == 0 && ok;
+	if (!ok || rename(tmp, p) != 0) { unlink(tmp); return; }
 	pa_log(a, "its settings: kept (%d bytes)", (int)n);
 	if (top() == &app_info_screen) redraw(RD_FAST);   /* (its page is open: the rows are there now) */
 }
@@ -3222,7 +3456,9 @@ static void setting_put(PyApp *a, const PySetting *sp, const char *val) {
 	char p[740];
 	const char *id = a->id;
 	if (strpbrk(val, "\r\n")) return;
+	struct stat st;
 	sw_path(id, p, sizeof(p));
+	if (lstat(p, &st) == 0 && !S_ISREG(st.st_mode)) return;
 	cfg_set(p, s.key, val);
 	pa_log(a, "%s: %s", s.label[0] ? s.label : s.key, val);
 	if (a->state == PA_RUNNING && pa_alive(a) && a->mode == PA_APP) {   /* (it runs: told, so it can act on it) */
@@ -3299,6 +3535,11 @@ static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 	size_t ol = 0, oc = 0, tl = 0, tc = 0;
 	int nf = 0, nt = 0, have = inbox_dir(ls_id, d, sizeof(d));
 	snprintf(dir, sizeof(dir), "%s/localsend", d);
+	if (have) {
+		struct stat lst;
+		mkdir(dir, 0777);
+		if (lstat(dir, &lst) != 0 || !S_ISDIR(lst.st_mode)) have = 0;
+	}
 #define PUT(s_) json_put(&o, &ol, &oc, s_, strlen(s_))
 	PUT("{\"ev\":\"localsend\",\"why\":\""), PUT(why), PUT("\",\"files\":[");
 	for (int i = 0; i < n && have; i++) {
@@ -3310,7 +3551,7 @@ static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 			if (nt++) json_put(&texts, &tl, &tc, ",", 1);
 			json_quote(&texts, &tl, &tc, t, (size_t)r);
 		} else if (!localsend_move(it[i].path, dir, dst, sizeof(dst))) {
-			const char *b = strrchr(dst, '/') + 1;
+			const char *sl = strrchr(dst, '/'), *b = sl ? sl + 1 : dst;
 			if (it[i].kind == LS_BOOK && a && !a->vibe) {
 				/* Mirror received EPUBs into CyberSlate's own books folder so Read Along & every app sees them without mixing into Amazon's documents/ */
 				char bdir[700], bdst[1200], btmp[1220];

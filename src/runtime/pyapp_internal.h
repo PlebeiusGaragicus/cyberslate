@@ -67,7 +67,6 @@ typedef struct {
 	char id[32];              /* its folder's name */
 	Screen screen_obj;        /* its Screen instance (.ctx points back to this PyApp) */
 	Screen *screen;           /* points to &screen_obj */
-	int watched;              /* helper_watch registered on &h */
 	int ns_fd;                /* cached user/mount namespace fd for warm zygote forks */
 	char *ns_key;             /* path/inode fingerprint for ns_fd */
 	int gone;                 /* its folder isn't there any more (a slot is never given to another app) */

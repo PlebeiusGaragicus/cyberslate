@@ -352,15 +352,25 @@ static void finish(const char *src, const char *out_dir, TocList *tl, int writte
 	snprintf(path, sizeof(path), "%s/meta", out_dir);
 	FILE *f = fopen(path, "wb");
 	if (f) {
+		char t1[256], a1[256], l1[64], s1[1024];
+		snprintf(t1, sizeof(t1), "%s", title), snprintf(a1, sizeof(a1), "%s", author);
+		snprintf(l1, sizeof(l1), "%s", lang[0] ? lang : "en"), snprintf(s1, sizeof(s1), "%s", src);
+		char *fs[] = {t1, a1, l1, s1};
+		for (int i = 0; i < 4; i++)
+			for (char *p = fs[i]; *p; p++)
+				if (*p == '\r' || *p == '\n') *p = ' ';
 		fprintf(f, "title=%s\nauthor=%s\nlang=%s\ningest=1\nchapters=%d\nwords=%d\nsource=%s\n",
-			title, author, lang[0] ? lang : "en", written, words, src);
+			t1, a1, l1, written, words, s1);
 		fclose(f);
 	}
 	snprintf(path, sizeof(path), "%s/toc", out_dir);
 	f = fopen(path, "wb");
 	if (f) {
-		for (int i = 0; i < tl->n; i++)
+		for (int i = 0; i < tl->n; i++) {
+			for (char *p = tl->t[i].title; *p; p++)
+				if (*p == '\r' || *p == '\n' || *p == '\t') *p = ' ';
 			fprintf(f, "%d\t%d\t%d\t%s\n", tl->t[i].level, tl->t[i].chapter, tl->t[i].off, tl->t[i].title);
+		}
 		fclose(f);
 	}
 	logf(log, logn, "wrote %d chapter(s), %d words → %s\n", written, words, out_dir);

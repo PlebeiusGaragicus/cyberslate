@@ -12,8 +12,8 @@
  *   GET  /TOKEN/next?sid=S            {"state":…[,"job":{"id","url","auth","file","name","fields":{…}}]}: polled
  *   GET  /TOKEN/file/ID?sid=S         the job's file
  *   POST /TOKEN/result/ID?sid=S&status=N   the answer's body → SPOOL/ID.out (0600), `done ID N`
- * Lines in (stdin):  allow | deny | forget | job ID\tURL\tAUTH\tFILE\tNAME\tFIELDS (k=v&k=v) | drop ID
- * Lines out (stdout): ready PORT | ask IP\tUSER-AGENT | alive (the allowed page polls: every 2 s at most) |
+ * Lines in (stdin):  allow SID | deny SID | forget | job ID\tURL\tAUTH\tFILE\tNAME\tFIELDS (k=v&k=v) | drop ID
+ * Lines out (stdout): ready PORT | ask IP\tUSER-AGENT\tSID | alive (the allowed page polls: every 2 s at most) |
  *                     sent ID (its file was fetched) | done ID STATUS | bad WHY
  * stdin is read at each request (the page polls every second): an `allow` or a `job` waits that long at most.
  */
@@ -73,7 +73,8 @@ static char *field(char **p) {   /* the next tab-separated field of *P ("" at th
 	return s;
 }
 static void take(char *l) {
-	if (!strcmp(l, "allow")) { if (sid[0]) allowed = 1; }
+	if (!strncmp(l, "allow ", 6)) { if (sid[0] && !strcmp(l + 6, sid)) allowed = 1; }
+	else if (!strncmp(l, "deny ", 5)) { if (sid[0] && !strcmp(l + 5, sid)) allowed = -1; }
 	else if (!strcmp(l, "deny")) allowed = -1;
 	else if (!strcmp(l, "forget")) sid[0] = 0, allowed = 0;
 	else if (!strncmp(l, "drop ", 5)) {
@@ -227,7 +228,7 @@ static void serve(int fd) {
 			if (!random_token(sid)) { reply_json(fd, 500, "{\"state\":\"denied\"}"); return; }
 			allowed = 0;
 			peer(fd, ip, sizeof(ip)), user_agent(&q, ua, sizeof(ua));
-			say("ask %s\t%s", ip, ua);
+			say("ask %s\t%s\t%s", ip, ua, sid);
 		}
 		seen_at = mono();
 		snprintf(j, sizeof(j), "{\"sid\":\"%s\",\"state\":\"%s\"}", sid, state_name());

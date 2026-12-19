@@ -56,7 +56,6 @@ static struct {
 	Helper sv;
 } L;
 extern Screen localsend_ask;
-static int watched;
 
 static const char *received_dir(void) { return env_or("CYBERSLATE_RECEIVED", "/mnt/us/received"); }
 static void books_dir(char *o, size_t n);
@@ -296,7 +295,7 @@ static void sv_start(void) {
 	if (getenv("CYBERSLATE_LOCALSEND_IF")) av[n++] = "--if", av[n++] = getenv("CYBERSLATE_LOCALSEND_IF");
 	av[n] = NULL;
 	if (!helper_start(&L.sv, av, NULL)) { snprintf(L.note, sizeof(L.note), "LocalSend couldn't start here."); return; }
-	if (!watched) helper_watch(&L.sv, sv_poll), watched = 1;
+	helper_watch(&L.sv, sv_poll);
 	logm("localsend: the receiver started (pid %d) for %s: %s", (int)L.sv.pid, L.who[0] ? L.who : "LocalSend", L.kinds_s);
 }
 

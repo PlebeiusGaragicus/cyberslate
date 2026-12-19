@@ -372,9 +372,12 @@ static void load_meta(void) {
 	meta_get(buf, "chapters", c, sizeof(c));
 	snprintf(rtitle, sizeof(rtitle), "%s", t[0] ? t : "Reader");
 	nchapters = atoi(c);
+	if (nchapters < 0) nchapters = 0;
+	if (nchapters > 10000) nchapters = 10000;
 	free(csize);
-	csize = calloc(nchapters > 0 ? nchapters : 1, sizeof(long));
+	csize = calloc((size_t)(nchapters > 0 ? nchapters : 1), sizeof(long));
 	ctotal = 0;
+	if (!csize) { nchapters = 0; return; }
 	for (int i = 0; i < nchapters; i++) {
 		struct stat st;
 		snprintf(p, sizeof(p), "%s/ch/%04d.blk", rdir, i + 1);

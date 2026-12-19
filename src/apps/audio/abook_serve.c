@@ -152,7 +152,8 @@ static void list_shows(int fd, const char *root) {   /* (Podcasts: the titles in
 		for (int i = 0; i < 6 && t; i++) t = strchr(t, '\t'), t = t ? t + 1 : NULL;
 		if (!t) continue;
 		t[strcspn(t, "\t\n")] = 0;
-		k += (size_t)snprintf(out + k, sizeof(out) - k, "%s\n", *t ? t : "(reading its feed)");
+		int w = snprintf(out + k, sizeof(out) - k, "%s\n", *t ? t : "(reading its feed)");
+		if (w > 0) k += (size_t)w < sizeof(out) - k ? (size_t)w : sizeof(out) - k - 1;
 	}
 	if (f) fclose(f);
 	reply(fd, 200, "text/plain; charset=utf-8", out, k);
@@ -194,7 +195,8 @@ static void list_books(int fd, const char *root) {
 			if (b) closedir(b);
 		} else if (ext_ok(de->d_name)) n = 1, bytes = st.st_size;
 		else continue;
-		k += (size_t)snprintf(out + k, sizeof(out) - k, "%s\t%ld\t%lld\n", de->d_name, n, bytes);
+		int w = snprintf(out + k, sizeof(out) - k, "%s\t%ld\t%lld\n", de->d_name, n, bytes);
+		if (w > 0) k += (size_t)w < sizeof(out) - k ? (size_t)w : sizeof(out) - k - 1;
 	}
 	if (d) closedir(d);
 	reply(fd, 200, "text/plain; charset=utf-8", out, k);

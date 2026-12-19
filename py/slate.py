@@ -501,6 +501,8 @@ class Draw:
 
     def dashed_line(self, x0: float, y0: float, x1: float, y1: float, t: float, dash: float, g: int) -> None:
         """A dashed line: dashes and gaps `dash` long."""
+        if dash <= 0:
+            return
         self._op("dashed_line", x0, y0, x1, y1, t, dash, g)
 
     def disc(self, cx: float, cy: float, r: float, g: int) -> None:

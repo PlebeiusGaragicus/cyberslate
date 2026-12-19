@@ -44,8 +44,8 @@ void helper_sendf(Helper *h, const char *fmt, ...) __attribute__((format(printf,
 int helper_poll(Helper *h, void (*on_line)(char *l));
 void helper_stop(Helper *h);      /* the pipes closed, then stop_child */
 void helper_release(Helper *h);   /* the pipes closed, the program left to end by itself (jobs_reap takes it) */
-void helper_watch(Helper *h, void (*poll)(void));   /* (see above; ≤ HELPERS_WATCHED Helpers) */
-#define HELPERS_WATCHED 24   /* (the voice, the player, …, the Python apps, their WebSockets) */
+void helper_watch(Helper *h, void (*poll)(void));   /* (see above; ≤ HELPERS_WATCHED Helpers; cleared on stop/EOF) */
+#define HELPERS_WATCHED 64   /* (the voice, the player, …, the Python apps, their WebSockets) */
 int helpers_fds(int *fds, int max);   /* (the loop) the watched helpers' open pipes */
 int helpers_ready(int fd);            /* (the loop) FD has something: its owner's poll; 0 if FD isn't a helper's */
 #endif

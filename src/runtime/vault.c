@@ -61,7 +61,6 @@ static Helper vh = HELPER_INIT;
 static VaultWait vq[VAULT_QMAX];
 static int vqn;
 static unsigned long vseq = 1;
-static int vwatched;
 
 static void vq_fail_all(const char *msg) {
 	char err[256];
@@ -193,7 +192,7 @@ static int vault_start(void) {
 	fcntl(in[1], F_SETFL, O_NONBLOCK), fcntl(out[0], F_SETFL, O_NONBLOCK);
 	fcntl(in[1], F_SETFD, FD_CLOEXEC), fcntl(out[0], F_SETFD, FD_CLOEXEC);
 	vh.pid = p, vh.wfd = in[1], vh.rfd = out[0], vh.gen++, vh.line_max = 256 * 1024;
-	if (!vwatched) helper_watch(&vh, vault_poll), vwatched = 1;
+	helper_watch(&vh, vault_poll);
 	logm("vault: started pid %d (%s)", (int)p, mock ? "mock" : data_dir);
 	return 1;
 }

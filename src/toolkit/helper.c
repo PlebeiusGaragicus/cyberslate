@@ -30,7 +30,9 @@ int helper_running(Helper *h) {
 	h->pid = 0;   /* (ended: reaped just now, or by jobs_reap's waitpid(-1) before) */
 	return 0;
 }
+static void helper_unwatch(Helper *h);
 static void close_pipes(Helper *h) {
+	helper_unwatch(h);
 	if (h->wfd >= 0) close(h->wfd);
 	if (h->rfd >= 0) close(h->rfd);
 	h->wfd = h->rfd = -1, h->have = 0, h->skip = 0, h->gen++;
@@ -122,10 +124,17 @@ void helper_sendf(Helper *h, const char *fmt, ...) {
 	b[n++] = '\n';
 	helper_send(h, b, (size_t)n);
 }
+/* Cap work per helper_poll call so a flooding child cannot starve the main loop (poll() wakes again immediately while
+ * unread bytes remain in the pipe). Complete lines in the current chunk are scanned via an offset cursor with at most
+ * one memmove at the end of the chunk instead of per-line memmoves. */
+#define POLL_MAX_BYTES (512u << 10)
+#define POLL_MAX_LINES 4096
 int helper_poll(Helper *h, void (*on_line)(char *l)) {
 	fresh(h);
 	if (h->rfd < 0) return 0;
 	flush_out(h);
+	size_t bytes = 0;
+	int lines = 0;
 	for (;;) {
 		char *buf = h->big ? h->big : h->buf;
 		size_t cap = h->big ? h->bigcap : sizeof(h->buf);
@@ -146,31 +155,46 @@ int helper_poll(Helper *h, void (*on_line)(char *l)) {
 			return -1;
 		}
 		if (r < 0) return 0;
+		bytes += (size_t)r;
 		h->have += (size_t)r;
+		size_t off = 0;
 		char *nl;
-		while ((nl = memchr(buf, '\n', h->have))) {
+		while ((nl = memchr(buf + off, '\n', h->have - off))) {
 			*nl = 0;
-			size_t used = (size_t)(nl + 1 - buf);
+			char *line = buf + off;
+			off = (size_t)(nl + 1 - buf);
 			if (h->skip) h->skip = 0;   /* (the end of a line too long: gone) */
 			else if (on_line) {
 				unsigned g = h->gen;
-				on_line(buf);
+				on_line(line);
 				if (h->gen != g) return 0;   /* (the line stopped or restarted it: this buffer went with it) */
 			}
-			memmove(buf, buf + used, h->have - used);
-			h->have -= used;
+			lines++;
+		}
+		if (off) {
+			if (off < h->have) memmove(buf, buf + off, h->have - off);
+			h->have -= off;
 		}
 		if (h->have >= cap - 1 && cap >= (h->line_max > sizeof(h->buf) ? h->line_max : sizeof(h->buf))) h->have = 0, h->skip = 1;
+		if (bytes >= POLL_MAX_BYTES || lines >= POLL_MAX_LINES) return 0;
 	}
 }
 
 /* ---- the loop's watch -------------------------------------------------------------------------------------------- */
 static struct { Helper *h; void (*poll)(void); } watched[HELPERS_WATCHED];
 static int nwatched;
+static void helper_unwatch(Helper *h) {
+	for (int i = 0; i < nwatched; i++) {
+		if (watched[i].h != h) continue;
+		watched[i] = watched[--nwatched];
+		return;
+	}
+}
 void helper_watch(Helper *h, void (*poll)(void)) {
 	for (int i = 0; i < nwatched; i++)
 		if (watched[i].h == h) { watched[i].poll = poll; return; }
 	if (nwatched < HELPERS_WATCHED) watched[nwatched].h = h, watched[nwatched].poll = poll, nwatched++;
+	else logm("helper_watch: table full (%d), watch dropped", HELPERS_WATCHED);
 }
 int helpers_fds(int *fds, int max) {   /* (a stopped or restarted helper: its rfd, -1 or the new pipe, read each time) */
 	int n = 0;
