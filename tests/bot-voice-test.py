@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-tests/bot-voice-test.py — the read-aloud voice picker (readaloud.c), on the Mac by real taps: Blank Slate's ▾ card,
+tests/bot-voice-test.py — the Agent's read-aloud voice picker, on the Mac by real taps: read aloud on, its ▾ card,
 Voice › (Read Along's picker), Salli, then George (a Studio voice). A stand-in cyberslate-tts (CYBERSLATE_DIR/bin, a shell
 script) records the lines it's sent and its TTS_ settings; a stand-in Studio key (config/voice.env). Checked:
 bot-voice.conf keeps the voice; Salli's sample is a `say` to a program started anew; George's a `sayc … bm_george`
-with the Studio's URL and the read-aloud voice's own audio folder (cache/bot-voice).
+with the Studio's URL and the Agent's own audio folder (cache/bot-voice).
 Usage: python3 -I tests/bot-voice-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, shutil, subprocess, sys, tempfile, time
@@ -39,7 +39,7 @@ fifo, log = f"{tmp}/in", f"{home}/logs/cyberslate.txt"
 os.mkfifo(fifo)
 env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=kd, CYBERSLATE_SECRETS=f"{tmp}/sec", CYBERSLATE_STORAGE_TEST="1",
            CYBERSLATE_LOG=log, CYBERSLATE_INPUT=fifo, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_FAKE_IP="10.0.0.5")
-p = subprocess.Popen([host, "blankslate"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+p = subprocess.Popen([host, "chat"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 out, cs = open(fifo, "w"), [99990000000]
 def tap(x, y, wait=0.8):
     for what in ("down", "up"):
@@ -50,9 +50,12 @@ def lines(): return open(said).read() if os.path.exists(said) else ""
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
 time.sleep(2)
-check("a chat open", logged("open blankslate"))
-tap(410, 44)                      # the voice's ▾ right of "Blank Slate": the card
-tap(410, 274)                     # Voice ›
+tap(652, 330)                     # the Assistant home: Options › (Row 2 Right)
+check("a chat open", logged("open bookchat"))
+tap(315, 44)                      # read aloud on (the 🗣 right of "Assistant")
+tap(365, 44)                      # its ▾: the card
+check("the card", logged("open bookchat_speed"))
+tap(250, 276)                     # Voice ›
 check("the picker", logged("open voice-pick"))
 tap(290, 196, 1.5)                # Salli
 conf = open(f"{home}/config/bot-voice.conf").read() if os.path.exists(f"{home}/config/bot-voice.conf") else ""

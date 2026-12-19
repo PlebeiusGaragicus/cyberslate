@@ -1672,7 +1672,7 @@ class ArticleScreen(KitScreen):
     # ---- the screen ----
     def tts_x(self) -> float: return 76 + (self.app.text_w(SEMI, 15, self.header_title) + 16 if self.header_title else 16)
 
-    def draw_tts(self, d: Draw) -> None:
+    def draw_tts(self, d: Draw) -> None:   # (the Agent's: app_bookchat.c draw_tts)
         x, y, on = self.tts_x(), (HEADER_H - TTS_S) / 2 - 1, self.listening
         if on:
             d.round_rect(x, y, TTS_S + TTS_CARET, TTS_S, 16, BLACK)
@@ -2201,7 +2201,7 @@ class Library(ListScreen):
             self.online(lambda: self.fetch(p, got))
 
 
-# ---- unified 3-state voice capture dock (Journal, the session apps) ---------------------------------------------
+# ---- unified 3-state voice capture dock (Journal, Assistant, mirrored in C agent_call.c) ------------------------------
 DOCK_BOT = DH - 18.0                     # 1006.0: dock bottom edge
 DOCK_R2_H = 112.0                        # action / living glyph row height (identical across all 3 states)
 DOCK_R2_Y = DOCK_BOT - DOCK_R2_H         # 894.0

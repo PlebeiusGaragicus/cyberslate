@@ -1,11 +1,15 @@
 /*
- * agentopts.c — the look of a choice of model or voice (agentopts.h): a caption, a pill that names what is chosen
- * (pick_pill), and the card over a blurred screen that lists what there is (model_card_open).
+ * agentopts.c — shared option controls for Agent chats and app settings:
+ *   model_row        two-provider pill (Anthropic / Studio), active side filled black with its model name
+ *   pick_pill        single full-width provider pill (for app settings)
+ *   model_card_open  modal card over a blurred screen listing a provider's models
+ *   tool_chips       toggle chips for the three tool sets (Web search, Calendar & Todo, Generative UI)
  */
 #include <stdio.h>
 #include <string.h>
 
 #include "agentopts.h"
+#include "agenttools.h"
 #include "ui.h"
 
 double opt_caption(double y, const char *label) {
@@ -14,7 +18,27 @@ double opt_caption(double y, const char *label) {
 }
 
 #define MR_H 92.0
-/* a pill the whole width (an app's Model or Voice setting in Apps) */
+double model_row(double y, int studio, const char *aname, const char *sname, int hot_a, int hot_s) {
+	double w = DW - 2 * MARGIN, hw = w / 2;
+	round_frame(MARGIN, y, w, MR_H, MR_H / 2, 2.5, BLACK);
+	for (int k = 0; k < 2; k++) {
+		int on = k == studio;
+		double x = MARGIN + k * hw, ix = x + 4, iw = hw - 8, ih = MR_H - 8;
+		char nm[160];
+		snprintf(nm, sizeof(nm), "%s", (k ? sname : aname) ? (k ? sname : aname) : "Choose a model");
+		if (on) round_rect(ix, y + 4, iw, ih, ih / 2, BLACK);
+		int g = on ? WHITE : BLACK;
+		text_box(SEMI, 10, ix + 34, y + 10, iw - 84, 38, LEFT, g, k ? "Studio" : "Anthropic");
+		fit_text(nm, sizeof(nm), SANS, 9, iw - 84);
+		text_box(SANS, 9, ix + 34, y + 46, iw - 84, 34, LEFT, on ? WHITE : DARK, nm);
+		double cx = ix + iw - 36, cy = y + MR_H / 2;   /* (›: a card of its models) */
+		line(cx - 5, cy - 10, cx + 5, cy, 3.5, g), line(cx + 5, cy, cx - 5, cy + 10, 3.5, g);
+		hot(k ? hot_s : hot_a, ix, y + 4, iw, ih, ih / 2);
+	}
+	return y + MR_H;
+}
+
+/* full-width single-provider pill (for an app's Model or Voice setting in Apps), matching model_row's active half */
 double pick_pill(double y, const char *kicker, const char *name, int hot_id) {
 	double w = DW - 2 * MARGIN, ix = MARGIN + 4, iw = w - 8, ih = MR_H - 8;
 	char nm[160];
@@ -100,4 +124,22 @@ void model_card_open(const char *title, const char *note, const char *const *ids
 		if (!strcmp(mc_ids[i], mc_cur)) mc_page = i / MC_PER;   /* (the card opens at the one chosen) */
 	}
 	push(&model_card);
+}
+
+/* ---- the tools ---- */
+const int OPT_SET_BIT[OPT_NSETS] = {AT_WEB, AT_VIEWS};
+static const char *const SET_LABEL[OPT_NSETS] = {"Web search", "Generative UI"};
+double tool_chips(double y, int sets, int hot0) {   /* small chips as the modes', black when on */
+	double cx = MARGIN, ch = 46, cg = 10;
+	for (int i = 0; i < OPT_NSETS; i++) {
+		int on = (sets & OPT_SET_BIT[i]) != 0;
+		double cw = text_w(SANS, 9, SET_LABEL[i]) + 36;
+		if (cx + cw > DW - MARGIN) cx = MARGIN, y += ch + cg;
+		if (on) round_rect(cx, y, cw, ch, ch / 2, BLACK);
+		else round_rect(cx, y, cw, ch, ch / 2, WHITE), round_frame(cx, y, cw, ch, ch / 2, 2, BLACK);
+		text_box(on ? SEMI : SANS, 9, cx, y, cw, ch, CENTRE, on ? WHITE : BLACK, SET_LABEL[i]);
+		hot(hot0 + i, cx, y, cw, ch, ch / 2);
+		cx += cw + cg;
+	}
+	return y + ch;
 }

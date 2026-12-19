@@ -68,7 +68,7 @@ int apps_info(const char *id);   /* push app ID's Settings page (deep link apps:
 extern Screen about_screen;   /* app_about.c: Settings › About, this build and this Kindle */
 extern Screen providers_screen, providers_models_screen;   /* app_providers.c: Settings › Providers, the AI server */
 void icon_providers(double cx, double cy, double s, int g);
-void agent_default_model_open(void);   /* the Default model screen: the Studio's models; a tap sets every chat's (models.c) */
+void agent_default_model_open(void);   /* the Agent's Default model screen: the Studio's models; a tap sets every new chat's (app_bookchat.c) */
 void icon_about(double cx, double cy, double s, int g);
 extern Screen wordmark_screen;   /* app_apps.c: Settings › Wordmark, CYBERSLATE's face picked from a list */
 void icon_wordmark(double cx, double cy, double s, int g);

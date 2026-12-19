@@ -81,7 +81,7 @@ def make_cs_dir(dst, root=ROOT, skip=()):
         p = f"{root}/{d}"
         if d not in skip and os.path.exists(p) and not os.path.lexists(f"{dst}/{d}"):
             os.symlink(p, f"{dst}/{d}")
-    for d in ("fonts", "dict", "icons", "pictures", "pages"):
+    for d in ("fonts", "dict", "skills", "icons", "pictures", "pages"):
         p = f"{root}/device/{d}"
         if d not in skip and os.path.exists(p) and not os.path.lexists(f"{dst}/{d}"):
             os.symlink(p, f"{dst}/{d}")

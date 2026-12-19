@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-tests/llmstream-test.py — `cyberslate llm-stream` (src/runtime/llm_stream.c) run as a program against a server made
-here, for what a well-behaved stand-in never does:
+tests/llmstream-test.py — `cyberslate llm-stream` (src/runtime/llm_stream.c) and `agent-turn` (src/apps/agent/llm.c)
+run as programs against a server made here, for what a well-behaved stand-in never does:
   a 400 that is the request's own (a prompt past the context): told as it is, no optional field recorded as refused;
   an endpoint that refuses one optional field without naming it: found by leaving each out in turn, that one alone
     kept (cache/llm-refused.txt), the others sent again next time;
   Claude's connection ending while it thinks: no thinking block without its signature in the message;
   tool calls whose deltas carry no index: each call kept;
-  an app granted the Studio's models only (`local`): Claude refused after the request is parsed.
+  an app granted the Studio's models only (`local`): Claude refused after the request is parsed;
+  the C Agent: an answer cut inside a tool call runs no tool; with Claude, a skill's how-to given in an earlier answer
+    comes again with the next `show`.
 Usage: python3 -I tests/llmstream-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, subprocess, sys, tempfile, threading
@@ -124,6 +126,43 @@ try:
     rc, evs, seen = stream({"system": "x" * 6000, "messages": [{"role": "user", "content": "hi"}], "model": "claude-opus-5-5"}, whole_thinking, home, "local")
     check("`local`: Claude is refused whatever the request's shape, and nothing is sent", rc == 1 and not seen and "local Studio only" in evs[-1]["v"], evs)
 
+    # ---- the C Agent's turn ----
+    conv, st = f"{home}/chats/c.jsonl", f"{home}/chats/.stream"
+    def turn(lines, model, case):
+        CASE["f"] = case; del SEEN[:]
+        open(conv, "w").write("".join(json.dumps(l) + "\n" for l in lines))
+        open(f"{home}/chats/c.set", "w").write(f"model={model}\n")
+        r = subprocess.run([host, "agent-turn", conv, st], env=env, capture_output=True, text=True, timeout=120)
+        return r.returncode, [json.loads(l) for l in open(conv).read().split("\n") if l.startswith("{")], list(SEEN)
+    def cut_in_call(h, b, n):
+        h.sse()
+        h.ev({"choices": [{"index": 0, "delta": {"content": "Let me look."}}]})
+        h.ev({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": {"name": "show", "arguments": "{\"view\":\"ti"}}]}}]})
+    rc, lines, seen = turn([{"role": "user", "content": "chart it"}], "m1", cut_in_call)
+    check("the C Agent, an answer cut inside a tool call: no tool is run, what came is kept as cut off",
+          rc == 0 and len(seen) == 1 and len(lines) == 2 and lines[1].get("content") == "Let me look. [cut off]" and "tool_calls" not in lines[1], lines[1:])
+
+    EARLIER = [{"role": "user", "content": "chart my week"},
+               {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "show", "arguments": "{\"view\":\"x\"}"}}]},
+               {"role": "tool", "tool_call_id": "c1", "content": "[skill: views]\nHOW-TO\n\nNothing was shown yet."},
+               {"role": "assistant", "content": "Here is your week."},
+               {"role": "user", "content": "now chart my month"}]
+    def claude_show(h, b, n):
+        h.sse()
+        if n == 1:
+            h.ev({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "t9", "name": "show", "input": {}}})
+            h.ev({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{\"view\":\"title Month\"}"}})
+            h.ev({"type": "content_block_stop", "index": 0})
+            h.ev({"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 3}}); h.ev({"type": "message_stop"})
+        else:
+            h.ev({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+            h.ev({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Done."}})
+            h.ev({"type": "content_block_stop", "index": 0})
+            h.ev({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 3}}); h.ev({"type": "message_stop"})
+    rc, lines, seen = turn(EARLIER, "claude-opus-5-5", claude_show)
+    second = json.dumps(seen[1]["messages"]) if len(seen) > 1 else ""
+    check("the C Agent with Claude: a skill given in an earlier answer comes again with this answer's first `show`",
+          rc == 0 and len(seen) == 2 and "HOW-TO" not in json.dumps(seen[0]["messages"]) and "[skill: views]" in second, second[-600:])
 finally:
     srv.shutdown()
     shutil.rmtree(tmp, ignore_errors=True)

@@ -1,6 +1,6 @@
 /*
  * vglyph.h — shared microphone waveform dot-grid glyph (vglyph.c).
- * Used by dictation (dictate.c) and Python apps via d.vglyph() (pyapp.c/pyapp_media.c).
+ * Used by dictation (dictate.c), Voice mode (agent_call.c), and Python apps via d.vglyph() (pyapp.c/pyapp_media.c).
  */
 #ifndef VGLYPH_H
 #define VGLYPH_H

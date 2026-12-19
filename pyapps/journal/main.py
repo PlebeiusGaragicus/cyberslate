@@ -625,14 +625,44 @@ def draw_foot(d, share, bin=True):
 
 
 def talk(a, e, ev=None):
-    """Share with Agent: a new Blank Slate chat about the entry (its whole text told to the model, as an article's
-    is)."""
+    """Share with Agent: a card asks Text chat or Voice mode; either opens a new Agent thread with the entry attached
+    as a content chip (full text given to the model, as an article is) so model and options can be edited before
+    starting."""
     title = "Journal · %s %s" % (a.date_label(e.date), time_label(e.time))
     md = "# %s\n\n%s\n" % (title, e.text.strip())
     key = "journal:" + (e.audio or "%s %s" % (e.date, e.time))
 
-    a.logm("journal: shared with Blank Slate (%s)" % (e.audio or e.time))
-    a.chat_about(title, md, key, start="chat")
+    def go(start):
+        a.logm("journal: shared with the Agent (%s), %s" % (e.audio or e.time, start))
+        a.chat_about(title, md, key, start=start)
+    a.backdrop()
+    a.push(ShareCard, ev.y if ev is not None else DH, lambda: go("chat"), lambda: go("voice"))
+
+
+class ShareCard(kit.Confirm):
+    """Share with Agent's question: Text chat or Voice mode, in a card over the screen blurred (kit.Confirm's: in the
+    half the finger wasn't in; a tap beside it, ‹ or a swipe right: nothing)."""
+    name = "journal_share"
+
+    def __init__(self, app, at_y, on_chat, on_voice):
+        kit.Confirm.__init__(self, app, "Share with Agent", "Its words go with it. Set the model and the rest before you begin.",
+                             on_voice, "Voice mode", at_y, None)
+        self.on_chat = on_chat
+
+    def draw(self, d):
+        x, y, w, h = (DW - kit.CONFIRM_W) / 2, self.y, kit.CONFIRM_W, kit.CONFIRM_H
+        d.backdrop()
+        d.round_rect(x, y, w, h, 34, WHITE)
+        d.round_frame(x, y, w, h, 34, 3, BLACK)
+        d.text_box(BOLD, 14, x + 30, y + 26, w - 60, 60, CENTRE, BLACK, self.title)
+        d.text_wrap(SANS, 10, x + 40, y + 94, w - 80, 2, 0, CENTRE, DARK, self.note)
+        bw = (w - 60 - 20) / 2
+        d.button(kit.HOT_CONFIRM_NO, x + 30, y + h - 34 - 88, bw, 88, "Text chat", 1)
+        d.button(kit.HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, "Voice mode", 1)
+
+    def event(self, e):
+        if e.type == "tap" and e.hot == kit.HOT_CONFIRM_NO: self.app.pop(); self.on_chat(); return
+        kit.Confirm.event(self, e)
 
 
 def ask_delete(scr, ev):
@@ -1026,13 +1056,12 @@ class VoiceEntryScreen(Screen):
 
 
 def continue_chat(a, e):
-    """Continue with Agent: Blank Slate opened on a chat that begins with the memo's words (and what to do with a
-    memo) and its brief as the reply, ready for the next question."""
+    """Continue with Agent: opens an Agent chat seeded with the `/voice-memo` prompt, the memo's transcript, and the
+    brief as the first assistant reply on the Studio's default model, ready for the next question."""
     b = load_brief(e.audio)
     if not brief.ready(b): return
     a.logm("journal: continued with the Agent (%s)" % e.audio)
-    sent, shown = brief.chat_question(e.text, memo_label(e))
-    a.chat_seeded(sent, brief.markdown(b), key=e.audio, shown=shown)
+    a.chat_seeded(brief.chat_question(e.text, memo_label(e)), brief.markdown(b), key=e.audio)
 
 
 def open_memo_chats(a, e):

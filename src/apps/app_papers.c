@@ -1,7 +1,7 @@
 /*
  * app_papers.c — Papers: an arXiv browser showing the newest papers in followed topics, abstracts, full HTML papers in
- * the Reader (converted into books by latexml.c), and Blank Slate's chats about it (chatdoor.c) with the paper's
- * full text in context (bookctx.c).
+ * the Reader (converted into books by latexml.c), and Agent discussions (BookChat, app_bookchat.c) with the paper's
+ * full text in context (llm.c). Papers deep-links into the Agent rather than duplicating chat UI here.
  *
  * Topics: any followed arXiv categories (papers_topics.c, up to FOLLOW_MAX; defaults to eight cs.* topics), "All my
  * topics" (the union; default view), and Saved (reading list). Selected from the topic bar overlay under the header;
@@ -926,10 +926,9 @@ static void when_of(long t, char *o, size_t n) {   /* "Today 5:57 PM", "Yesterda
 }
 static void load_chats(void) {
 	char d[700];
-	char key[200];
+	AgentChatRef one;
 	paper_dir(P(), d, sizeof(d));
-	chat_key_of(d, key, sizeof(key));
-	allchats = chat_list(key, NULL, 0);
+	allchats = agent_chats_about(d, &one, 1);
 }
 static void paper_draw(void) {
 	clear_screen(WHITE);
@@ -958,7 +957,7 @@ static void act_now(int what) {   /* the paper's book is there: open it, or the 
 	paper_dir(p, d, sizeof(d));
 	pmsg[0] = 0;
 	if (what == HOT_READ) reader_open_dir(d);
-	else chat_about(d, p->ptitle, 1);   /* (a new chat about it) */
+	else agent_open(d, p->ptitle, NULL);   /* (a new chat: its starters, Summarize among them) */
 }
 static void prepared(int st, const char *out, void *ctx) {
 	(void)ctx;
@@ -1065,14 +1064,13 @@ Screen paper_screen = {
 #define H_LIST_Y (HEADER_H + 8)
 #define H_PAGER_Y (DH - 74)
 #define H_PER ((int)((H_PAGER_Y - H_LIST_Y) / HROW))
-static ChatRef hchats[60];
+static AgentChatRef hchats[60];
 static int nh, hpage;
 static int h_pages(void) { return nh ? (nh + H_PER - 1) / H_PER : 1; }
 static void hist_enter(void) {
-	char d[700], key[200];
+	char d[700];
 	paper_dir(P(), d, sizeof(d));
-	chat_key_of(d, key, sizeof(key));
-	nh = chat_list(key, hchats, 60);
+	nh = agent_chats_about(d, hchats, 60);
 	if (nh > 60) nh = 60;
 	hpage = 0;
 }
@@ -1081,7 +1079,7 @@ static void hist_draw(void) {
 	header("Chats about this paper", NULL, 0);
 	int first = hpage * H_PER;
 	for (int k = 0; k < H_PER && first + k < nh; k++) {
-		const ChatRef *c = &hchats[first + k];
+		const AgentChatRef *c = &hchats[first + k];
 		double y = H_LIST_Y + k * HROW;
 		char q[200], w[48];
 		snprintf(q, sizeof(q), "“%s”", c->title[0] ? c->title : "(no question yet)");
@@ -1101,10 +1099,11 @@ static void hist_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	int i = hpage * H_PER + e->hot - HOT_CHAT0;
 	if (e->hot >= HOT_CHAT0 && i < nh) {   /* that chat, over the paper (Back from it returns to the paper) */
-		char id[40];
-		snprintf(id, sizeof(id), "%s", hchats[i].id);
+		char d[700], name[24];
+		paper_dir(P(), d, sizeof(d));
+		snprintf(name, sizeof(name), "%s", hchats[i].name);
 		pop();
-		chat_take(id);
+		agent_open(d, P()->ptitle, name);
 	}
 }
 Screen paper_chats_screen = {.name = "paper_chats", .enter = hist_enter, .draw = hist_draw, .event = hist_event};

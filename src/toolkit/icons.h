@@ -35,8 +35,6 @@ void icon_brain(double cx, double cy, double s, int g);    /* a brain (the Agent
 void icon_trash(double cx, double cy, double s, int g);    /* a small bin (a delete: the header's "trash", a card's) */
 void icon_paper(double cx, double cy, double s, int g);    /* a paper (Papers) */
 void icon_nostr(double cx, double cy, double s, int g);
-/* a speech bubble for the user's own words: a dotted outline, its small tail (16 high) under its bottom right */
-void dotted_bubble(double x, double y, double w, double h, double r);
 /* status bar */
 void icon_sun(double cx, double cy, double s, int g);
 void icon_wifi(double cx, double cy, double s, int on, int g);

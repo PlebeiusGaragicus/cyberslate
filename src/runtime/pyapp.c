@@ -857,38 +857,33 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			json_put(&o, &ol, &oc, "]", 1);
 			free(wb);
 			continue;
-		} else if (!strcmp(f, "about") && x0 >= 0) {   /* [name, voice]: what a model is told about a thing in the Reader's cache */
-			char nm[160] = "";
-			json_str(l, t, x0, nm, sizeof(nm));
-			pa_about_json(a, nm, x1 >= 0 && NUM(x1) != 0, &o, &ol, &oc);
-			continue;
-		} else if (!strcmp(f, "chat_seeded") && x0 >= 0) {   /* [key]: how many chats begun with this app's KEY are kept */
+		} else if (!strcmp(f, "chat_seeded") && x0 >= 0) {   /* [key]: count of Agent chats linked to this app's KEY */
 			char key[160] = "", tag[220];
 			json_str(l, t, x0, key, sizeof(key));
 			int n = 0;
 			if (!pa_sandboxed() && key[0]) {
 				snprintf(tag, sizeof(tag), "%s:%s", a->id, key);
-				n = chat_list(tag, NULL, 0);
+				n = agent_seeded_find(tag, NULL, 0);
 			}
 			snprintf(num, sizeof(num), "%d", n);
 			json_put(&o, &ol, &oc, num, strlen(num));
 			continue;
-		} else if (!strcmp(f, "chat_seeded_list") && x0 >= 0) {   /* [key]: [[id, when, title, 0, turns], …], newest first */
+		} else if (!strcmp(f, "chat_seeded_list") && x0 >= 0) {   /* [key]: [[name, when, title, voice, turns], …] */
 			char key[160] = "", tag[220];
 			json_str(l, t, x0, key, sizeof(key));
 			json_put(&o, &ol, &oc, "[", 1);
 			if (!pa_sandboxed() && key[0]) {
-				ChatRef refs[32];
+				AgentSeededRef refs[32];
 				snprintf(tag, sizeof(tag), "%s:%s", a->id, key);
-				int n = chat_list(tag, refs, 32);
+				int n = agent_seeded_list(tag, refs, 32);
 				for (int k = 0; k < n && k < 32; k++) {
 					if (k) json_put(&o, &ol, &oc, ",", 1);
 					json_put(&o, &ol, &oc, "[", 1);
-					json_quote(&o, &ol, &oc, refs[k].id, strlen(refs[k].id));
+					json_quote(&o, &ol, &oc, refs[k].name, strlen(refs[k].name));
 					snprintf(num, sizeof(num), ",%ld,", refs[k].when);
 					json_put(&o, &ol, &oc, num, strlen(num));
 					json_quote(&o, &ol, &oc, refs[k].title, strlen(refs[k].title));
-					snprintf(num, sizeof(num), ",0,%d]", refs[k].turns);
+					snprintf(num, sizeof(num), ",%d,%d]", refs[k].voice, refs[k].turns);
 					json_put(&o, &ol, &oc, num, strlen(num));
 				}
 			}
@@ -1436,8 +1431,6 @@ static void on_line(char *l) {
 	else if (json_eq(l, t, c, "backdrop")) { free(a->backdrop), a->backdrop = blur_take(); }   /* (the screen as it shows now) */
 	else if (json_eq(l, t, c, "hand")) pa_hand(a, l, t);
 	else if (json_eq(l, t, c, "chat_about")) pa_chat_about(a, l, t);
-	else if (json_eq(l, t, c, "about_tool")) pa_about_tool(a, l, t);
-	else if (json_eq(l, t, c, "about_open")) pa_about_open(a, l, t);
 	else if (json_eq(l, t, c, "open_book")) pa_open_book(a, l, t);
 	else if (json_eq(l, t, c, "chat_seed")) pa_chat_seed(a, l, t);
 	else if (json_eq(l, t, c, "chat_resume")) pa_chat_resume(a, l, t);

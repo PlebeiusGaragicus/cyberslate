@@ -639,10 +639,10 @@ static int word_ok(const char *s) {
 		if (!((*s >= 'a' && *s <= 'z') || (*s >= '0' && *s <= '9') || *s == '_' || *s == '-')) return 0;
 	return 1;
 }
-/* {"c":"chat_about","file":NAME,"title":T,"key":K,"url":U,"author":A[,"start":"chat"|"voice"]}: a Markdown file NAME
- * (top-level in the app's data folder, ≤ 4 MB) kept as an article (cache/books/article-HASH/: meta with kind=article,
- * paper.md; HASH from the app's id and K) and Blank Slate opened over the app on a chat about it: the last one about
- * it, or with START a new one. Disabled in app-check. */
+/* {"c":"chat_about","file":NAME,"title":T,"key":K,"url":U,"author":A[,"start":"chat"|"voice"]}: hand a Markdown file
+ * NAME (top-level in the app's data folder, ≤ 4 MB) to the Agent as an article (cached under cache/books/article-HASH/
+ * with kind=article and paper.md, HASH derived from app id and K) and open the Agent over the app. Default resumes the
+ * last chat about that article; START="chat" starts a new chat, START="voice" opens Voice mode. Disabled in app-check. */
 void pa_chat_about(PyApp *a, const char *l, const jtok *t) {	char file[120] = "", title[300] = "", key[600] = "", url[600] = "", au[200] = "", st[16] = "", dd[700], dir[800], p[900];
 	int k;
 	if ((k = json_get(l, t, 0, "file")) >= 0) json_str(l, t, k, file, sizeof(file));
@@ -658,102 +658,17 @@ void pa_chat_about(PyApp *a, const char *l, const jtok *t) {	char file[120] = ""
 	int words = 0;
 	if (!md || !*md) { pa_log(a, "chat_about: %s unreadable", file); free(md); return; }
 	for (char *c = title; *c; c++) if (*c == '\n' || *c == '\r' || *c == '\t') *c = ' ';
-	int bad = chat_article_cache(a->id, key, title, au, url, md, dir, sizeof(dir), &words);
+	int bad = agent_article_cache(a->id, key, title, au, url, md, dir, sizeof(dir), &words);
 	free(md);
 	if (bad) { pa_log(a, "chat_about: can't write %s", dir); return; }
-	pa_log(a, "chat_about: %s (%d words) to Blank Slate%s", title, words, st[0] ? ", a new chat" : "");
-	chat_about(dir, title[0] ? title : "Article", st[0] != 0);
+	pa_log(a, "chat_about: %s (%d words) to the Agent%s", title, words, !strcmp(st, "voice") ? ", Voice mode" : !strcmp(st, "chat") ? ", a new chat" : "");
+	if (!strcmp(st, "voice")) agent_call_open_about(dir, title[0] ? title : "Article");
+	else if (!strcmp(st, "chat")) agent_article_new(dir, title[0] ? title : "Article");
+	else agent_article(dir, title[0] ? title : "Article");
 }
-/* ---- a conversation about something the user has (bookctx.h): for the app with the root grant SECRETS/grants/ID
- * "books=1" (Blank Slate). The thing is named by its folder in the Reader's cache (cache/books/NAME), never by a path. */
-static int pa_books_allowed(const PyApp *a) {
-	char g[800], v[16] = "";
-	snprintf(g, sizeof(g), "%s/grants/%s", secrets_dir(), a->id);
-	return !pa_sandboxed() && cfg_get(g, "books", v, sizeof(v)) && !strcmp(v, "1");
-}
-static int about_dir(const char *name, char *dir, size_t n) {   /* 1 = NAME is a folder of the cache */
-	if (!name[0] || name[0] == '.' || strlen(name) > 120 || strchr(name, '/')) return 0;
-	snprintf(dir, n, "%s/cache/books/%s", cs_home, name);
-	char m[900];
-	snprintf(m, sizeof(m), "%s/meta", dir);
-	return exists(m);
-}
-/* the answer to "about" [NAME, voice]: {"kind", "title", "author", "system", "tools": […]}, or null */
-void pa_about_json(PyApp *a, const char *name, int voice, char **o, size_t *ol, size_t *oc) {
-	char dir[800], err[200];
-	BookCtx c;
-	LlmEndpoint ep;
-	memset(&ep, 0, sizeof(ep));
-	if (!pa_books_allowed(a) || !about_dir(name, dir, sizeof(dir))) { pa_log(a, "about: refused (%s)", name); json_put(o, ol, oc, "null", 4); return; }
-	char m[4096] = "", mp[900], why[100] = "";
-	int pct = 0, st;
-	snprintf(mp, sizeof(mp), "%s/meta", dir);
-	read_file(mp, m, sizeof(m));
-	if (strstr(m, "\nkind=transcript") && (st = transcript_state(dir, &pct, why, sizeof(why))) != TR_DONE) {   /* {"wait": why}: not yet */
-		char w[200];
-		if (st == TR_RUNNING) snprintf(w, sizeof(w), "%s%s %d%%", why[0] ? why : "Transcribing", why[0] ? "" : "", pct);
-		else snprintf(w, sizeof(w), "%s", st == TR_FAILED ? (why[0] ? why : "Its transcript couldn't be made") : "It has no transcript yet");
-		json_put(o, ol, oc, "{\"kind\":\"recording\",\"wait\":", 27), json_quote(o, ol, oc, w, strlen(w));
-		snprintf(w, sizeof(w), "%d", st == TR_RUNNING);
-		json_put(o, ol, oc, ",\"running\":", 11), json_put(o, ol, oc, w, strlen(w)), json_put(o, ol, oc, "}", 1);
-		return;
-	}
-	llm_resolve_endpoint("", &ep, err, sizeof(err));
-	if (bookctx_load(dir, cs_home, voice, ep.context, &c) != 0) { json_put(o, ol, oc, "null", 4); return; }
-	json_put(o, ol, oc, "{\"kind\":", 8), json_quote(o, ol, oc, c.kind, strlen(c.kind));
-	json_put(o, ol, oc, ",\"title\":", 9), json_quote(o, ol, oc, c.title, strlen(c.title));
-	json_put(o, ol, oc, ",\"author\":", 10), json_quote(o, ol, oc, c.author, strlen(c.author));
-	json_put(o, ol, oc, ",\"system\":", 10), json_quote(o, ol, oc, c.system, strlen(c.system));
-	char *tl = c.tools ? bookctx_tools() : NULL;
-	json_put(o, ol, oc, ",\"tools\":", 9), json_put(o, ol, oc, tl ? tl : "[]", tl ? strlen(tl) : 2), json_put(o, ol, oc, "}", 1);
-	pa_log(a, "about: %s (%s, %zu bytes told%s)", name, c.kind, strlen(c.system), voice ? ", spoken" : "");
-	free(tl), free(c.system);
-}
-/* {"c":"about_tool","id":N,"name":NAME,"tool":T,"args":JSON}: one of the book's tools (ls, read, grep, search) run in a
- * child (`cyberslate book-tool`); its answer is the tool's text */
-void pa_about_tool(PyApp *a, const char *l, const jtok *t) {
-	int id = json_get(l, t, 0, "id"), ni = json_get(l, t, 0, "name"), ti = json_get(l, t, 0, "tool"), ai = json_get(l, t, 0, "args");
-	char name[160] = "", tool[16] = "", dir[800], qs[1100], qd[1700];
-	if (id < 0 || ni < 0 || ti < 0) return;
-	json_str(l, t, ni, name, sizeof(name)), json_str(l, t, ti, tool, sizeof(tool));
-	PaJob *j = malloc(sizeof(PaJob));
-	if (!j) return;
-	*j = (PaJob){a, (long)json_int(l, t, id), a->jobs_gen, 0, ""};
-	char *args = ai >= 0 && t[ai].type == J_STR ? json_strdup(l, t, ai) : NULL;
-	int known = !strcmp(tool, "ls") || !strcmp(tool, "read") || !strcmp(tool, "grep") || !strcmp(tool, "search");
-	if (!pa_books_allowed(a) || !known || !about_dir(name, dir, sizeof(dir)) || (args && strlen(args) > 4000)) {
-		free(args);
-		pa_llm_done(1, "refused", j);
-		return;
-	}
-	size_t cn = 8000 + (args ? strlen(args) * 4 : 0);
-	char *qa = malloc(cn), *cmd = malloc(cn + 3000);
-	sh_quote(qs, sizeof(qs), self_exe), sh_quote(qd, sizeof(qd), dir), sh_quote(qa, cn, args ? args : "{}");
-	snprintf(cmd, cn + 3000, "exec %s book-tool %s %s %s 2>>%s/logs/pyapp-%s.txt", qs, qd, tool, qa, cs_home, a->id);
-	j->pid = spawn(cmd, pa_llm_done, j);
-	free(args), free(qa), free(cmd);
-	if (j->pid <= 0) return;   /* (llm_done comes anyway) */
-	for (int i = 0; i < PA_JOBS; i++)
-		if (!pa_jobs[i]) { pa_jobs[i] = j; break; }
-}
-/* {"c":"about_open","name":NAME[,"at":SECONDS]}: the thing itself opened: a book or a paper in the Reader over the app,
- * a recording in its player (from SECONDS; without: where it was) */
-void pa_about_open(PyApp *a, const char *l, const jtok *t) {
-	int ni = json_get(l, t, 0, "name"), ti = json_get(l, t, 0, "at");
-	char name[160] = "", dir[800], m[4096] = "", p[900];
-	if (ni >= 0) json_str(l, t, ni, name, sizeof(name));
-	if (!a->visible || !pa_books_allowed(a) || !about_dir(name, dir, sizeof(dir))) { pa_log(a, "about_open: refused (%s)", name); return; }
-	snprintf(p, sizeof(p), "%s/meta", dir);
-	read_file(p, m, sizeof(m));
-	pa_log(a, "about_open: %s", name);
-	if (strstr(m, "\nkind=transcript")) { if (chat_listen_at) chat_listen_at(dir, ti >= 0 ? strtod(l + t[ti].start, NULL) : -1); }
-	else if (strstr(m, "\nkind=article")) toast("Open it from its app");
-	else reader_from_chat = 1, reader_open_dir(dir);
-}
-/* {"c":"chat_seed","file":NAME}: Blank Slate opened on a chat that has begun with one exchange from NAME (top-level in
- * the app's data folder, {"user": TEXT, "answer": TEXT[, "shown": TEXT, "key": K]}, ≤ 1 MB): USER what the model was
- * sent, SHOWN what its bubble says. KEY tags the chat so the app can list and reopen it (chat_resume). Foreground app
- * only; disabled in app-check. */
+/* {"c":"chat_seed","file":NAME}: open a new Agent chat pre-populated with one exchange from NAME (top-level in the
+ * app's data folder, {"user": TEXT, "answer": TEXT[, "key": K]}, ≤ 1 MB). Optional KEY tags the chat so the app can
+ * resume it later via chat_resume. Foreground app only; disabled in app-check. */
 void pa_chat_seed(PyApp *a, const char *l, const jtok *t) {	char file[120] = "", dd[700], p[900], key[160] = "", tag[220] = "";
 	int k = json_get(l, t, 0, "file");
 	if (k >= 0) json_str(l, t, k, file, sizeof(file));
@@ -763,17 +678,15 @@ void pa_chat_seed(PyApp *a, const char *l, const jtok *t) {	char file[120] = "",
 	char *js = pa_slurp_beneath(dd, p, 1 << 20);
 	static jtok st[24];
 	int n = js ? json_parse(js, strlen(js), st, 24) : -1, ui = n > 0 ? json_get(js, st, 0, "user") : -1, ai = n > 0 ? json_get(js, st, 0, "answer") : -1;
-	int ki = n > 0 ? json_get(js, st, 0, "key") : -1, si = n > 0 ? json_get(js, st, 0, "shown") : -1;
+	int ki = n > 0 ? json_get(js, st, 0, "key") : -1;
 	if (ki >= 0 && st[ki].type == J_STR) json_str(js, st, ki, key, sizeof(key));
 	if (key[0]) snprintf(tag, sizeof(tag), "%s:%s", a->id, key);
 	char *u = ui >= 0 && st[ui].type == J_STR ? json_strdup(js, st, ui) : NULL, *an = ai >= 0 && st[ai].type == J_STR ? json_strdup(js, st, ai) : NULL;
-	char *sh = si >= 0 && st[si].type == J_STR ? json_strdup(js, st, si) : NULL;
-	if (u && an && *u && *an) pa_log(a, "chat_seed: a chat begun in Blank Slate%s%s", tag[0] ? " " : "", tag), chat_seed(u, sh, an, tag[0] ? tag : NULL);
+	if (u && an && *u && *an) pa_log(a, "chat_seed: a chat begun in the Agent%s%s", tag[0] ? " " : "", tag), agent_seed(u, an, tag[0] ? tag : NULL);
 	else pa_log(a, "chat_seed: %s unreadable", file);
-	free(u), free(an), free(sh), free(js);
+	free(u), free(an), free(js);
 }
-/* {"c":"chat_resume","key":K[,"name":N]}: a chat begun with KEY by this app taken up again (no name: the newest; N: that
- * one, an id of chat_seeded_list) */
+/* {"c":"chat_resume","key":K[,"name":N]}: reopen an Agent chat previously seeded with KEY by this app (omitting name = newest, "" = current, "STAMP.jsonl" = that chat) */
 void pa_chat_resume(PyApp *a, const char *l, const jtok *t) {	char key[160] = "", name[40] = "", tag[220];
 	int k = json_get(l, t, 0, "key"), ni = json_get(l, t, 0, "name");
 	if (k >= 0) json_str(l, t, k, key, sizeof(key));
@@ -781,7 +694,7 @@ void pa_chat_resume(PyApp *a, const char *l, const jtok *t) {	char key[160] = ""
 	if (has_name) json_str(l, t, ni, name, sizeof(name));
 	if (pa_sandboxed() || !a->visible || !key[0]) { pa_log(a, "chat_resume: refused"); return; }
 	snprintf(tag, sizeof(tag), "%s:%s", a->id, key);
-	if (chat_take_key(tag, has_name && name[0] ? name : NULL)) pa_log(a, "chat_resume: resumed (%s%s%s)", tag, has_name ? " " : "", has_name ? name : "");
+	if (agent_seeded_resume(tag, has_name ? name : NULL)) pa_log(a, "chat_resume: resumed (%s%s%s)", tag, has_name ? " " : "", has_name ? (name[0] ? name : "current") : "");
 	else pa_log(a, "chat_resume: no chat for %s", tag);
 }
 void pa_hand(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l, t, 0, "to"), oi = json_get(l, t, 0, "open"), ii = json_get(l, t, 0, "item");
@@ -792,11 +705,12 @@ void pa_hand(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l, t, 0
 	int kp = json_get(l, t, 0, "keep");
 	if (op[0] && !(kp >= 0 && json_int(l, t, kp)) && a->visible && a->over && top() == a->screen) a->over = 0, pop();   /* (it was
 		over something: the new one over that. Nothing opens, or "keep": it stays, the new one over it: a chat that goes on) */
-	if (!strcmp(to, "voice") || !strcmp(to, "chat")) {   /* a new chat in Blank Slate, TEXT its first message (spoken with a
-		headset, typed without: the one screen decides) */
+	if (!strcmp(to, "voice") || !strcmp(to, "chat")) {   /* "voice" starts an Agent Voice mode call with TEXT (falling
+		back to a text chat if unavailable); "chat" always opens a new Agent text chat */
 		int x = json_get(l, t, ii, "text");
 		char *s = x >= 0 && t[x].type == J_STR ? json_strdup(l, t, x) : NULL;
-		if (s && *s) pa_log(a, "hand: a new chat in Blank Slate"), chat_start(s);
+		if (s && *s && strcmp(to, "chat") && agent_call_with(s)) pa_log(a, "hand: a Voice mode call");
+		else if (s && *s) pa_log(a, "hand: a new chat in the Agent"), agent_start(s);
 		free(s);
 		return;
 	}

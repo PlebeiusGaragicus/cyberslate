@@ -68,14 +68,11 @@ line = [json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if "10000
 check("its memo opened: marked seen (its row no longer bold)", line.get("seen") == 1, line)
 s.tap(560, 532, 2.5)   # Continue with Agent (beside its heading)
 lt = s.logtext()
-check("Continue with Agent: a Blank Slate chat begun with the memo and its brief", "chat_seed: a chat begun in Blank Slate" in lt and "open blankslate" in lt, lt[-1500:])
-try: h = json.load(open(f"{s.home}/blankslate/held.json"))
-except (OSError, ValueError): h = {}
-c, shown = h.get("llm_hist") or [], h.get("turns") or []
-check("… what to do with a memo and its words the first message, the brief its answer; the bubble shows the words alone", len(c) == 2
-      and c[0]["content"].startswith("Below is one of the user's voice memos") and "herons" in c[0]["content"] and c[1]["role"] == "assistant"
-      and BRIEF["title"] in c[1]["content"] and len(shown) == 2 and shown[0]["text"].startswith("Recorded ") and "herons" in shown[0]["text"], (c, shown))
-check("… kept under the memo's key, for Chat › to find it again", (h.get("source") or {}).get("key", "").startswith("journal:V-"), h.get("source"))
+check("Continue with Agent: the Agent's chat begun with the memo and its brief", "chat_seed: a chat begun in the Agent" in lt and "a chat begun by an app" in lt, lt[-1500:])
+conv = f"{s.home}/chats/current.jsonl"
+c = [json.loads(l) for l in open(conv)] if os.path.exists(conv) else []
+check("… the voice-memo skill and the words its first message, the brief its answer", len(c) == 2 and c[0]["content"].startswith("/voice-memo Recorded ")
+      and "herons" in c[0]["content"] and c[1]["role"] == "assistant" and BRIEF["title"] in c[1]["content"], c)
 s.close()
 
 # the endpoint fails (a refused key, the Studio down): one request, the rest wait (ABVStudio bans after five 401s)

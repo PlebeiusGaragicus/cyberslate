@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-tests/transcript-test.py — the players' AI button and Blank Slate about a recording, on the Mac by taps,
+tests/transcript-test.py — the players' AI button and the Agent about a recording, on the Mac by taps,
 against a stand-in for ABVStudio's transcripts (uploads in pieces, jobs, sentences: docs/abvstudio-voice-api.md) and
 tests/fake_llm.py:
-  Podcasts' player › AI: its card (Transcribe, Chats); + New chat: Blank Slate on a chat about the episode, which
-  waits for the transcript (transcribe.sh: the file sent in pieces); once made, paper.md with a time a paragraph; Send
-  then: the transcript in the instructions; a time in the answer ("[0:12]") a link: a tap plays the episode from
-  there (Podcasts opened); the player's AI again: the card lists the chat, and its row takes it up again; the
-  transcript read along: a sentence tapped plays from there, the transcript staying in
+  Podcasts' player › AI: the Agent's new chat about the episode, its transcript begun (transcribe.sh): the Studio asked
+  to fetch the episode's address first, and when it can't, the file sent in pieces; the chat's content row says how far;
+  once made, paper.md with a time a paragraph; Send then: the transcript in the instructions; a time in the answer
+  ("[0:12]") a link: a tap plays the episode from there (Podcasts opened); the player's AI again: the card (Ask the
+  Agent · Read the transcript); the transcript read along: a sentence tapped plays from there, the transcript staying in
   front (the sentence playing underlined), ⏯ in its top bar.
 Usage: python3 -I tests/transcript-test.py [BUILD_DIR/cyberslate-host] [SHOT_DIR]
 """
@@ -94,8 +94,7 @@ srv = fake_llm.start()
 a, b = srv.env_lines()
 open(f"{sec}/llm.env", "w").write(a); open(f"{sec}/claude.env", "w").write(b)
 open(f"{sec}/voice.env", "w").write(f"API_KEY=test-key\nTRANSCRIBE_URL=http://127.0.0.1:{studio.server_port}/v1/audio/transcriptions\n")
-os.makedirs(f"{sec}/grants"); open(f"{sec}/grants/blankslate", "w").write("books=1\n")
-s = Slate("podcasts", host=host, seed=seed, env=dict(CYBERSLATE_SECRETS=sec, CYBERSLATE_FAKE_IP="10.0.0.5", CYBERSLATE_WIFI_IF="lo0"), wait=2.5)
+s = Slate("podcasts", host=host, seed=seed, env=dict(CYBERSLATE_SECRETS=sec, CYBERSLATE_FAKE_IP="10.0.0.5"), wait=2.5)
 def shot(n):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{n}.png")
 def listen_dir():
@@ -105,7 +104,7 @@ def listen_dir():
 s.tap(334, 44, 2.0)                       # the header pill: the player
 shot("tr-1-player")
 s.tap(693, 338, 1.8)                      # its AI button: always opens the popup card (Transcribe + Chats)
-check("AI (before transcript): always opens popup card", s.logged("open audiobook_ai") and not s.logged("open blankslate"))
+check("AI (before transcript): always opens popup card", s.logged("open audiobook_ai") and not s.logged("open bookchat"))
 shot("tr-1b-popup-empty")
 s.tap(379, 454, 1.5)                      # Transcribe button inside the popup (stays in popup with live progress)
 d = listen_dir()
@@ -114,7 +113,7 @@ check("…Transcribe starts transcript in place: kind=transcript, key, url, file
       "kind=transcript" in meta and "key=podcast:" in meta and "\nurl=http" in meta and os.path.exists(f"{d}/files"), meta)
 shot("tr-1c-popup-progress")
 s.tap(571, 560, 2.5)                      # + New chat button inside the popup
-check("…+ New chat opens Blank Slate about the episode", s.logged("audiobooks: AI:") and s.logged("chat: about listen-") and s.logged("open blankslate"))
+check("…+ New chat opens the Agent about the episode", s.logged("audiobooks: AI:") and s.logged("open bookchat"))
 shot("tr-2-chat")
 for _ in range(60):
     if d and os.path.exists(f"{d}/paper.md"): break
@@ -127,32 +126,26 @@ check("the key in a header only (never on a command line: the log has no key)", 
       and "test-key" not in s.logtext())
 check("made: paper.md, a paragraph led by its time", "[0:00] Welcome to the harbour. The storm came at night." in paper and "[1:00] Pier four" in paper, paper)
 check("…the job deleted at the Studio once fetched", all(j.get("deleted") for j in STUDIO["jobs"].values() if j.get("upload")))
-time.sleep(4.5)                           # (the chat asks again every 3 s, then begins)
+time.sleep(2.5)                           # (the chat's tick sees it)
 shot("tr-3-made")
-s.tap(276, 962, 1.0); s.type("Where is [0:12] said?"); time.sleep(0.4)
-s.tap(595, 549, 4.0)                      # Send (the keyboard up)
+s.tap(300, 946, 1.0); s.type("Where is [0:12] said?"); time.sleep(0.4)
+s.tap(622, 520, 4.0)                      # Send (the keyboard up)
 r = [x for x in srv.requests if "chat/completions" in x["path"]]
 sysm = [m for m in r[-1]["body"]["messages"] if m["role"] == "system"][0]["content"] if r else ""
 check("Send: the transcript in the instructions, times and all", "<transcript>" in sysm and "[1:00] Pier four was gone by morning." in sysm
       and "like [12:34]" in sysm, sysm[:300])
-shot("tr-4-answer")                      # (the answer: "You said: Where is [0:12] said?", its time a link)
-def tap_time():   # the time in the answer's first line: tapped along the line until the link is hit
-    n = s.logtext().count("about_open: listen-")
-    for x in range(60, 700, 24):
-        s.tap(x, 262, 0.15)
-        if s.logtext().count("about_open: listen-") > n: break
-    time.sleep(3.5)
-tap_time()
-check("a time in the answer tapped: Podcasts opened, the episode from there", s.logged("about_open: listen-") and s.logged("from 12 s")
-      and s.logged("podcasts: a bookmark:") and "from 12 s" in s.logtext().split("podcasts: a bookmark:")[-1][:200], s.logtext()[-900:])
+shot("tr-4-answer")                      # (the answer: "You said: Where is 0:12 said?", its time a link, bold)
+s.tap(287, 268, 4.0)                      # the time
+check("a time in the answer tapped: Podcasts opened, the episode from there", s.logged("bookchat: listen from 12 s")
+      and s.logged("podcasts: a bookmark:") and "from 12 s" in s.logtext().split("podcasts: a bookmark:")[-1][:200])
 shot("tr-5-played")
 s.tap(693, 338, 2.0)                      # the AI button again: popup shows Read transcript, Redo, and existing chat thread
 check("…the AI again, transcript made: popup with chats", s.logtext().count("open audiobook_ai") >= 2)
 shot("tr-6-card")
 s.tap(379, 639, 2.5)                      # tap existing chat thread row -> reopens that thread
-check("…tapping existing chat row reopens that thread", s.logged(", thread ") and s.logged("chat: held taken up") and s.logtext().count("open blankslate") >= 2, s.logtext()[-900:])
+check("…tapping existing chat row reopens that thread", s.logged(", thread ") and s.logtext().count("open bookchat") >= 2)
 shot("tr-6b-reopened-chat")
-tap_time()                                # back to Podcasts by the time's link
+s.tap(287, 268, 3.0)                      # jump back to Podcasts via timestamp link
 s.tap(693, 338, 2.0)                      # open AI popup again
 s.tap(379, 445, 2.0)                      # Read transcript button
 shot("tr-7-transcript")
@@ -168,6 +161,24 @@ s.tap(415, 44, 1.5)                       # ⏯ in the top bar (the Mac's player
 check("…⏯ in the top bar: the player toggled, the transcript still in front", s.logtext().count("audiobooks: playing") + s.logtext().count("audiobooks: player: pause") > n0
       and not s.logtext().split("the transcript: from 60 s")[-1].count("open audiobook "), s.logtext()[-600:])
 shot("tr-7c-paused")
+s.close()
+
+# The Agent's picker: Listening, a recording added to a new chat, transcribed there.
+s = Slate("chat", host=host, seed=seed, env=dict(CYBERSLATE_SECRETS=sec, CYBERSLATE_FAKE_IP="10.0.0.5"), wait=2.5)
+s.tap(652, 330, 1.2)                      # Options › (Row 2 Right)
+s.tap(379, 873, 1.5)                      # Tap here to add content
+s.tap(640, 134, 1.5)                      # Listening
+shot("tr-8-picker")
+before = set(glob.glob(f"{s.home}/cache/books/listen-*"))
+s.tap(379, 260, 2.0)                      # its first recording
+new = [d for d in glob.glob(f"{s.home}/cache/books/listen-*") if d not in before]
+check("Listening: a recording added, its transcript begun", len(new) == 1 and s.logged("transcript:") and s.logged("open bookchat"), new)
+for _ in range(60):
+    if new and os.path.exists(f"{new[0]}/paper.md"): break
+    time.sleep(0.5)
+check("…made", new and os.path.exists(f"{new[0]}/paper.md"))
+time.sleep(2.5)
+shot("tr-9-added")
 s.close(); srv.stop(); studio.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

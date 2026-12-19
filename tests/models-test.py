@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-tests/models-test.py — the slate's models follow the server (models.c: `cyberslate agent-models`,
-agent_models_refresh), against a local server shaped like its GET /v1/models:
-  1. `cyberslate agent-models` lists the server's models and Claude's (it has a key), with an alias named as
+tests/models-test.py — the AI's models follow the server (llm.c's bookchat-models and conf_load, app_bookchat.c's
+bookchat_models_refresh), against a local server shaped like its GET /v1/models:
+  1. `rossini bookchat-models` lists the server's models even when a Claude model is chosen, with an alias named as
      "default: NAME".
   2. The server away: Claude's lines and exit 2, so the caller keeps the list it has instead of wiping it.
   3. llm.env without MODEL: the model asked for is the server's own "default".
-  4. The Assistant's page opened: the list asked for again by itself and kept (cache/models.txt).
+  4. The Bot opened: the list asked for again by itself and kept (cache/models.txt); not within ten minutes of the last.
+  5. A sticky config/model file left on disk is removed: every new chat starts on the Studio's default.
 Usage: python3 -I tests/models-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
@@ -67,14 +68,14 @@ def run(args, h):
     return subprocess.run([host] + args, env=e, capture_output=True, text=True, timeout=60)
 
 
-# ---- 1, 2: the list
+# ---- 1, 2: the list, with one of Claude's models chosen
 llm_env()
-r = run(["agent-models"], home())
+r = run(["bookchat-models"], home("claude-opus-5-5"))
 ids = [l.split("\t")[0] for l in r.stdout.splitlines()]
-check("1 the server's models are listed, and Claude's", r.returncode == 0 and {"default", "flash-next", "big-27b"} <= set(ids) and "claude-opus-5-5" in ids, (r.returncode, ids))
+check("1 the server's models are listed with a Claude model chosen", r.returncode == 0 and {"default", "flash-next", "big-27b"} <= set(ids) and "claude-opus-5-5" in ids, (r.returncode, ids))
 check("1 an alias says so in its name", "default\tdefault: Flash Next\t262144\tnone,low,medium,high\thigh" in r.stdout, r.stdout)
 llm_env(url="http://127.0.0.1:1/v1")
-r = run(["agent-models"], home())
+r = run(["bookchat-models"], home("claude-opus-5-5"))
 check("2 the server away: Claude's lines, exit 2 (not its list)", r.returncode == 2 and r.stdout.startswith("claude-") and "flash-next" not in r.stdout, (r.returncode, r.stdout[:200]))
 
 # ---- 3: no MODEL in llm.env
@@ -90,7 +91,7 @@ run(["llm-stream", f"{h}/quizme/.jobs/1.json"], h)
 check("3 … and a MODEL there still pins it", asked[:1] == ["big-27b"], asked)
 
 
-# ---- 4: the Assistant's page opened, the list old
+# ---- 4, 5: the Bot opened, the list old
 def bot(chosen):
     llm_env()
     s = Slate("chat", host=host, seed=home(chosen, "seed"), env={"CYBERSLATE_SECRETS": SEC, "CYBERSLATE_FAKE_IP": "192.168.1.9"}, wait=2.5)
@@ -102,8 +103,11 @@ def bot(chosen):
     s.close()
     return out
 
-lst, kept, log = bot(None)
-check("4 the Assistant's page opened: the list asked for again, kept", "flash-next\tFlash Next" in lst and "the models list asked for again" in log, lst[:200])
+lst, kept, log = bot("gone-model")
+check("4 the Bot opened: the list asked for again, kept", "flash-next\tFlash Next" in lst and "the models list asked for again" in log, lst[:200])
+# (every new chat starts on the Studio's default: a pick applies to the next chat alone, in memory)
+lst, kept, log = bot("claude-opus-5-5")
+check("5 a sticky default from before (config/model, here Claude's) is removed: the Studio's default for every chat", not kept, log[-300:])
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("%d of %d passed" % (sum(ok), len(ok)))

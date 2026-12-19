@@ -12,7 +12,7 @@
  *             stopwords dropped, a prefix match counts half
  *
  * There is no summarize tool: to summarize, the
- * model reads the chapters itself (bookctx.c: a chat about a book).
+ * model reads the chapters itself (llm.c keeps it inside the context window).
  *
  * Chapter NN is the ingest's chapter number (1-based); the slug comes from its
  * title (the TOC's entry for it, else its first heading).

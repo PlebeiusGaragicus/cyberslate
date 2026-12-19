@@ -30,6 +30,6 @@ const char *book_tools_json(void);
 char *book_tool(Book *b, const char *name, const char *args);
 /* a call, short, for beside its tool's icon (icon_tool): "ch/09", "“Gage” in ch/09", "chapters" */
 void book_tool_chip(const char *name, const char *args, char *out, int n);
-/* the book's text in tokens, about (bytes / 3.6) */
+/* the book's text in tokens, about (bytes / 3.6; llm.c: whether the whole book fits) */
 long llm_book_tokens(const Book *b);
 #endif

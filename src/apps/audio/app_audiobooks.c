@@ -1885,7 +1885,7 @@ static void fx_event(const Ev *e) {
 #define AI_CMAX 60
 enum { HOT_AI_CARD = 1, HOT_AI_TRANSCRIBE, HOT_AI_READ, HOT_AI_REDO, HOT_AI_NEW, HOT_AI_PREV, HOT_AI_NEXT, HOT_AI_CHAT0 = 100 };
 static char ai_d[800];
-static ChatRef ai_chats[AI_CMAX];
+static AgentChatRef ai_chats[AI_CMAX];
 static int ai_nchats, ai_cpage, ai_last_st = -1, ai_last_pct = -1;
 static int ai_pages(void) { return ai_nchats ? (ai_nchats + AI_CPER - 1) / AI_CPER : 1; }
 static int ai_shown(void) {
@@ -1923,9 +1923,7 @@ static void ai_when(long ts, char *o, size_t n) {
 }
 static void ai_refresh(void) {
 	if (!ai_dir(ai_d, sizeof(ai_d), 0)) ai_d[0] = 0;
-	char key[900];
-	chat_key_of(ai_d, key, sizeof(key));
-	ai_nchats = ai_d[0] ? chat_list(key, ai_chats, AI_CMAX) : 0;
+	ai_nchats = ai_d[0] ? agent_chats_about(ai_d, ai_chats, AI_CMAX) : 0;
 	if (ai_nchats > AI_CMAX) ai_nchats = AI_CMAX;
 	if (ai_cpage >= ai_pages()) ai_cpage = ai_pages() - 1;
 	if (ai_cpage < 0) ai_cpage = 0;
@@ -2001,17 +1999,18 @@ static void ai_draw(void) {
 	} else {
 		int i0 = ai_cpage * AI_CPER, shown = ai_shown();
 		for (int k = 0; k < shown; k++) {
-			const ChatRef *c = &ai_chats[i0 + k];
+			const AgentChatRef *c = &ai_chats[i0 + k];
 			if (k) hline(cx + 28, cx + AI_W - 28, y, 1, LIGHT);
 			char ttl[200], w[48], sub[140];
-			snprintf(ttl, sizeof(ttl), "%s", c->title[0] ? c->title : "(no question yet)");
+			snprintf(ttl, sizeof(ttl), "%s", c->title[0] ? c->title : c->voice ? "Voice chat" : "(no question yet)");
 			fit_text(ttl, sizeof(ttl), SEMI, 10.5, AI_W - 92);
 			ai_when(c->when, w, sizeof(w));
 			size_t sl = 0;
 			sub[0] = 0;
 			if (w[0]) sl += (size_t)snprintf(sub + sl, sizeof(sub) - sl, "%s", w);
+			if (c->voice && c->title[0]) sl += (size_t)snprintf(sub + sl, sizeof(sub) - sl, "%sVoice", sl ? " \xc2\xb7 " : "");
 			if (c->turns > 0) sl += (size_t)snprintf(sub + sl, sizeof(sub) - sl, "%s%d msg%s", sl ? " \xc2\xb7 " : "", c->turns, c->turns == 1 ? "" : "s");
-			if (!strcmp(c->id, "held")) snprintf(sub + sl, sizeof(sub) - sl, "%sCurrent", sl ? " \xc2\xb7 " : "");
+			if (!c->name[0]) snprintf(sub + sl, sizeof(sub) - sl, "%sCurrent", sl ? " \xc2\xb7 " : "");
 			text_box(SEMI, 10.5, cx + 30, y + 10, AI_W - 92, 40, LEFT, BLACK, ttl);
 			text_box(SANS, 8.5, cx + 30, y + 50, AI_W - 92, 32, LEFT, GRAY, sub);
 			text_box(SEMI, 12, cx + AI_W - 54, y, 32, AI_CROW, CENTRE, GRAY, "\xe2\x80\xba");
@@ -2070,8 +2069,8 @@ static void ai_event(const Ev *e) {
 	if (h >= HOT_AI_CHAT0 && h < HOT_AI_CHAT0 + AI_CPER) {
 		int idx = ai_cpage * AI_CPER + (h - HOT_AI_CHAT0);
 		if (idx >= 0 && idx < ai_nchats) {
-			char name[40];
-			snprintf(name, sizeof(name), "%s", ai_chats[idx].id);
+			char name[24];
+			snprintf(name, sizeof(name), "%s", ai_chats[idx].name);
 			pop();
 			ai_go(name);
 			return;

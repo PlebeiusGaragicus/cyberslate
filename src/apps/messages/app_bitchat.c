@@ -27,7 +27,6 @@
 #include "editor.h"
 #include "helper.h"
 #include "keyboard.h"
-#include "icons.h"
 
 const char *bitchat_cmd;   /* cyberslate-bitchat (set by rossini); NULL: the screens draw, nothing is heard */
 /* Messages protocol switcher: when set, the title is a pill ("Bitchat" with a chevron) that invokes this callback,

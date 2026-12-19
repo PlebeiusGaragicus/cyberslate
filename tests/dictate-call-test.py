@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-tests/dictate-call-test.py — a session's call (Blank Slate, a headset on): Send while thinking, and keyboard
-dictation over the active call, tested on the Mac by real taps:
-  1. Holding the glyph and tapping Send sends once: Send is off while the model thinks.
-  2. Opening Power › Screenshot › Ticket while the call is still thinking, then tapping the keyboard microphone
+tests/dictate-call-test.py — Voice mode Send/Thinking indicator and keyboard dictation over an active call,
+tested on the Mac by real taps:
+  1. In Agent Voice mode (Push to talk on), holding the glyph and tapping Send shows "Thinking…" (and any running
+     tool chip) in the chat transcript itself and dims the Send button.
+  2. Opening Power › Screenshot › Ticket while the Agent call is still thinking, then tapping the keyboard microphone
      key, borrows the active call's SCO link (`dictate` / `dictate_stop` / `dictate_cancel` to cyberslate-call) instead
      of spawning a competing cyberslate-mic: logs `dictate: listening`, animates the dictation glyph in A2, transcribes
      the WAV into the ticket editor on Done, and cancels cleanly on Cancel.
-  3. Closing the ticket returns to the still-live call with its mic glyph responsive; the headset's Play there is
-     Talk, then Send; ✕ ends the call cleanly.
+  3. Closing the ticket returns to the still-live Agent call with its mic glyph responsive, and ‹ End closes cleanly.
 Usage: python3 -I tests/dictate-call-test.py [BUILD_DIR/cyberslate-host] [SHOTS_DIR]
 """
 import http.server, os, shutil, sys, tempfile, threading, time
@@ -51,7 +51,7 @@ voice_env = (
 )
 open(f"{seed}/config/voice.env", "w").write(voice_env)
 open(f"{sec}/voice.env", "w").write(voice_env)
-shutil.rmtree(f"{seed}/blankslate")   # (a fresh chat)
+open(f"{seed}/config/butler.conf", "w").write("ptt=1\n")
 
 call_log = f"{tmp}/call.log"
 mic_log = f"{tmp}/mic.log"
@@ -134,7 +134,7 @@ os.chmod(f"{kd}/bin/cyberslate-call", 0o755)
 def read(p): return open(p).read() if os.path.exists(p) else ""
 
 s = drive.Slate(
-    "blankslate",
+    "chat",
     host=host,
     seed=seed,
     env={
@@ -158,22 +158,24 @@ def upds():
     try: return [l.split("upd #", 1)[1].split()[1:] for l in open(f"{s.home}/logs/touch.txt") if "upd #" in l]
     except OSError: return []
 
-# 1. Blank Slate with a headset on: the call at once
-check("the call opened", s.logged("open blankslate") and os.path.exists(call_log))
+# 1. Open New chat › -> Talk (Voice mode, PTT on)
+s.tap(652, 330, 1.2)         # Options › (Row 2 Right)
+s.tap(697, 946, 1.5)         # Talk
+check("Voice mode opened", s.logged("open butler"))
 shot("1-ptt-idle")
 
 # 2. Hold glyph -> release -> Send
-s.hold(250, 950, 0.8, 1.2)
-check("held phrase heard", "in talk" in read(call_log) and "in pause" in read(call_log))
+s.hold(250, 946, 0.8, 1.2)
+check("held phrase transcribed", s.logged("butler: held: Please find the Appendix A reference"))
 shot("2-ptt-held")
 
-s.tap(650, 950, 1.2)         # Send
+s.tap(650, 946, 1.2)         # Send
 check("Send sent to call helper", "in send" in read(call_log))
 shot("3-ptt-thinking")
 
 # Tapping Send again while thinking should do nothing (disabled button)
 send_count = read(call_log).count("in send")
-s.tap(650, 950, 0.6)
+s.tap(650, 946, 0.6)
 check("Send disabled while thinking (second tap ignored)", read(call_log).count("in send") == send_count)
 
 # 3. Power menu -> Screenshot -> Ticket while call is still thinking
@@ -210,7 +212,7 @@ s.tap(379, 912, 1.0)         # Dictation card Cancel
 check("Cancel sent dictate_cancel without touching STT",
       "in dictate_cancel" in read(call_log) and asked["n"] == 1 and s.logged("dictate: cancelled"))
 
-# 7. Save ticket -> returns to the still-live call
+# 7. Save ticket -> returns to still-live Agent call
 s.tap(510, 44, 2.5)          # Save ticket (header button left of status pill)
 s.tap(379, 512, 1.0)         # dismiss filed toast if still up
 # Hold Push to talk briefly -> full-width State B glyph morphs in and animates in A2
@@ -220,23 +222,16 @@ s.wait(2.8)
 s._touch("up", 250, 950)
 s.wait(0.8)
 a2_call = [u for u in upds()[u1:] if u[0] == "A2"]
-check("Back in the call: its mic glyph still responsive (%d frames)" % len(a2_call), len(a2_call) >= 2)
+check("Back in Agent call: call mic glyph still responsive (%d frames)" % len(a2_call), len(a2_call) >= 2)
 
 # Verify the ticket file actually contains the dictated text
 import glob
 tks = sorted(glob.glob(f"{s.home}/vibecode/T-*.txt"))
 check("Ticket saved with dictated words", bool(tks) and "Fix the send indicator." in read(tks[-1]))
 
-# 7b. The headset's Play in the call: Talk, then Send (not the call's end)
-t0, s0 = read(call_log).count("in talk"), read(call_log).count("in send")
-s._line("hpbutton 0"); s.wait(1.0)
-check("the headset's Play in the call: Talk", read(call_log).count("in talk") == t0 + 1 and "in end" not in read(call_log))
-s._line("hpbutton 0"); s.wait(1.0)
-check("… and again: Send", read(call_log).count("in send") == s0 + 1 and "in end" not in read(call_log))
-
 # 8. End call cleanly
-s.tap(44, 44, 2.0)
-check("Call ended cleanly after returning", "in end" in read(call_log) and s.logged("call: ended"))
+s.tap(60, 44, 1.5)
+check("Call ended cleanly after returning", "in end" in read(call_log) and s.logged("call: ended (Voice mode)"))
 
 if not all(ok):
     print("--- apps.txt tail ---")

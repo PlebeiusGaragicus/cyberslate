@@ -65,7 +65,7 @@ typedef void (*CallDictLine)(const char *line);
 int call_dictate_start(const char *wav, int max_s, CallDictLine cb);   /* 1: borrowed; 0: no active call */
 void call_dictate_stop(void);
 void call_dictate_cancel(void);
-void call_defaults(char *model, size_t mn, char *voice, size_t vn, double *speed);   /* a call's defaults: the default model, the read-aloud voice and speed (butler.conf) */
+void call_defaults(char *model, size_t mn, char *voice, size_t vn, double *speed);   /* Voice mode's settings (butler.conf) */
 extern const char *call_cmd;                           /* cyberslate-butler (set by rossini); NULL: none here */
 extern const char *talk_cmd;                           /* cyberslate-duplex, a Studio voice's call; NULL: none here */
 #endif

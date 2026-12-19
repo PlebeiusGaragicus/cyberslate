@@ -138,19 +138,9 @@ def markdown(b: Brief, head: str = "") -> str:
     return "\n\n".join(out)
 
 
-MEMO = (
-    "Below is one of the user's voice memos, in the words speech recognition heard (names and odd words may be "
-    "misheard). They record memos on walks, thinking out loud: an idea, something to remember or to do, a question, "
-    "or thoughts. Your first answer was a brief of it. Now help them take it further: refine a draft, look into a "
-    "follow-up question, flesh the idea out. You can't add to their calendar or to-do list: write a to-do or an event "
-    "out as a draft when they ask for one. Never invent what they didn't say."
-)
-
-
-def chat_question(words: str, label: str) -> "tuple[str, str]":
-    """A chat about a memo, its first message: (what the model is sent, what its bubble shows)."""
-    shown = "Recorded %s.\n\n%s" % (label, words.strip())
-    return MEMO + "\n\n" + shown, shown
+def chat_question(words: str, label: str) -> str:
+    """The Agent's chat's first message for a memo: the voice-memo skill (cyberslate/skills/voice-memo.md) and its words."""
+    return "/voice-memo Recorded %s.\n\n%s" % (label, words.strip())
 
 
 def make(app: Any, words: str, label: str, scratch: str, done: "Callable[[Brief | None, str], None]") -> "agentkit.Turn":

@@ -1,7 +1,6 @@
 #ifndef CYBERSLATE_APPS_H
 #define CYBERSLATE_APPS_H
 #include "agent.h"
-#include "chatdoor.h"
 #include "ical.h"
 #include "ui.h"
 

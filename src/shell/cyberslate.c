@@ -16,6 +16,7 @@
 #endif
 
 #include "abook.h"
+#include "agenttools.h"
 #include "cfg.h"
 #include "dict.h"
 #include "keyboard.h"
@@ -231,6 +232,7 @@ static int py_faces(const char **ids, const char **names, int max) {   /* (Scree
 }
 static void headset_ui_changed(void) {
 	player_vol_told();
+	agent_headset_changed();
 }
 void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are their defaults, but these name its own parts) */
 	sleep_mode_syncs = face_syncs;   /* (a Python app's sleep face with a sleep sync wakes as Today does) */
@@ -399,7 +401,7 @@ static void headphones(int b) {   /* (prog_headphones: AVRCP 0 Play, 1 Pause, 2 
 	 * (or AT+CHUP translated to Play); use it to stop/toggle capture instead of resuming or controlling media */
 	if (b == 0 || b == 1) {
 		if (dictate_state() == 1) { logm("the headphones' Play/Pause: dictating: done"); dictate_tap(); return; }
-		if (call_busy() && (pyapp_headset_press(CHAT_APP) || pyapp_headset_press("assistant"))) return;   /* (a session's call: Play/Pause is Talk, then Send) */
+		if (call_busy() && agent_call_ptt_button()) return;   /* (push to talk: Play/Pause is Talk, then Send) */
 		if (call_busy()) { logm("the headphones' Play/Pause: in a call: it ends"); call_end(); return; }
 		if (pyapp_sound_busy() & 1) {
 			const char *mic = pyapp_mic_owner();
@@ -456,6 +458,7 @@ static int sync_app(const char *app) {
  * takes ~9 s on this panel) */
 static int flash_back;
 void cyberslate_app_closed(void) {
+	agent_stop_turn();
 	if (flash_back) flash_back = 0, redraw(RD_FLASH);
 }
 static int root_to_apps(void) {   /* (pop_root: the last screen's Back) */
@@ -716,9 +719,9 @@ void prog_setup(const Start *st, int shot) {
 	static char callbin[600];
 	snprintf(callbin, sizeof(callbin), "%s/bin/cyberslate-call", getenv("CYBERSLATE_DIR"));
 	if (!runnable(callbin)) snprintf(callbin, sizeof(callbin), "%s/bin/cyberslate-butler", getenv("CYBERSLATE_DIR"));
-	if (runnable(callbin)) call_cmd = callbin;
+	if (runnable(callbin)) call_cmd = callbin, agent_voice_resume = agent_call_resume, agent_voice_new = agent_call_new;
 	const char *call_env = getenv("CYBERSLATE_CALL_CMD") ? getenv("CYBERSLATE_CALL_CMD") : getenv("CYBERSLATE_BUTLER_CMD");
-	if (call_env) call_cmd = strdup(call_env);
+	if (call_env) call_cmd = strdup(call_env), agent_voice_resume = agent_call_resume, agent_voice_new = agent_call_new;
 	static char duplex[600];
 	snprintf(duplex, sizeof(duplex), "%s/bin/cyberslate-duplex", getenv("CYBERSLATE_DIR"));
 	if (runnable(duplex)) talk_cmd = duplex;
@@ -748,13 +751,8 @@ static void open_youtube(void) {   /* (Audiobooks › + › Search YouTube) the 
 static void audio_ai(const char *dir, const char *title, const char *chat_name) {
 	cyberslate_close_app();
 	cyberslate_open("chat");
-	if (chat_name) { chat_take(chat_name); return; }
-	if (transcript_state(dir, NULL, NULL, 0) != TR_DONE) {   /* (made while the chat opens: about 25 s an hour of sound; the chat waits for it) */
-		int r = transcript_start(dir);
-		if (r == TR_START_NOKEY) toast("Transcripts need ABVStudio's key");
-		else if (r == TR_START_BUSY) toast("Another recording is being transcribed: this one waits for it");
-	}
-	chat_about(dir, title, 1);
+	if (chat_name) agent_open(dir, title, chat_name);
+	else agent_listen_new(dir, title);
 }
 static void listen_at(const char *dir, double s) {
 	char p[900], m[2400], key[200] = "";
@@ -770,7 +768,7 @@ static void listen_at(const char *dir, double s) {
 	if (e) toast(e);
 }
 void prog_setup_late(void) {
-	audiobooks_ai = audio_ai, chat_listen_at = listen_at;
+	audiobooks_ai = audio_ai, agent_listen_at = listen_at;
 	audiobooks_localsend = localsend_audiobooks;   /* (Audiobooks › + › From the LocalSend app) */
 	audiobooks_youtube = open_youtube;   /* (Audiobooks › +: YouTube, the Kindle's own network) */
 	audiobooks_ownnet = ownnet_onoff, audiobooks_ownnet_state = ownnet_state;
@@ -781,13 +779,14 @@ void prog_setup_late(void) {
 	pop_root = root_to_apps;
 	ui_home = home_swipe;
 	awake_charger_hook = on_charger;
+	agent_online = wifi_online;
 	ssh_wake_file = NULL;   /* (unused on CyberSlate; shell.c sets it for Bitchit) */
 }
-extern Screen book_screen, book_sheet_screen;
+extern Screen book_screen, book_sheet_screen, agent_more_screen, agent_speed_screen;
 Screen *prog_inner_screen(const char *n) {   /* `shot APP+NAME`: a screen further in, pushed over APP's */
 	static const struct { const char *name; Screen *s; } LIST[] = {
 		{"book", &book_screen}, {"book_sheet", &book_sheet_screen},
-		{"papers_choose", &papers_choose_screen}, {"papers_topics", &papers_topics_screen}, {"models", &agent_models_screen},
+		{"bookchat", &agent_screen}, {"agent", &agent_screen}, {"bookchat_books", &agent_picker_screen}, {"agent_picker", &agent_picker_screen}, {"bookchat_more", &agent_more_screen}, {"papers_choose", &papers_choose_screen}, {"papers_topics", &papers_topics_screen}, {"bookchat_speed", &agent_speed_screen},
 		{"reader", &reader_screen}, {"reader_toc", &reader_toc_screen},
 		{"audiobook", &audiobook_screen}, {"audiobook_contents", &audiobook_contents_screen},
 		{"audiobook_sleep", &ab_sleep_screen}, {"audiobook_light", &ab_light_screen}, {"audiobook_headphones", &ab_out_screen},
@@ -837,7 +836,7 @@ void prog_tick(void) {
 	power_tick();        /* (the power button held, the idle sleep: powermenu.c) */
 	awake_tick();        /* (after it: who keeps the Kindle awake, seen and logged; decides nothing: awake.c) */
 }
-void prog_closing(void) { vault_on_sleep(); }
+void prog_closing(void) { agent_stop_turn(); vault_on_sleep(); }   /* (if Chat has an answer coming: Wi-Fi goes, its message back in the draft) */
 void prog_closed(void) { podcasts_quit(); vault_shutdown(); }   /* (a background download stopped, its .part kept: it goes on at the next open) */
 #define NO_CMD (-999)
 static int command(const char *app, int argc, char **argv) {   /* (children with no window) */
@@ -854,7 +853,12 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		return seeds_serve_main(argc, argv);
 	}
-	if (!strcmp(app, "book-tool")) {   /* (no window: one of a book's tools, a child: bookctx.c) */
+	if (!strcmp(app, "agent-tool")) {   /* (no window: one of the Agent's tools for Voice mode, a child: agenttools.c) */
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
+		return agent_tool_main(argc, argv);
+	}
+	if (!strcmp(app, "book-tool") || !strcmp(app, "bookchat-tool")) {
 		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
 		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		return book_tool_main(argc, argv);
@@ -891,12 +895,13 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 		defenv("CYBERSLATE_HOME", env_or("CYBERSLATE_DIR", prog_dir));
 		return reader_cmd_main(argc, argv);
 	}
-	if (!strcmp(app, "agent-models")) {   /* (no window: the models the slate can ask, a line each: models.c) */
+	if (!strcmp(app, "agent-turn") || !strcmp(app, "agent-models") ||
+	    !strcmp(app, "bookchat-turn") || !strcmp(app, "bookchat-models")) {
 		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
 		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 		setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
 		tzset();
-		return agent_models_main(argc, argv);
+		return strstr(app, "-turn") ? agent_turn_main(argc, argv) : agent_models_main(argc, argv);
 	}
 	if (!strcmp(app, "pyapp-exec")) return pyapp_exec_main(argc, argv); /* (no window: a Python app's process, pyapp.c) */
 	if (!strcmp(app, "pyapp-jail")) return pyapp_jail_main(argc, argv);   /* (no window: a command as an app's process runs) */

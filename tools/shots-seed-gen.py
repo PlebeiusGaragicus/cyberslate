@@ -13,7 +13,7 @@ JPEGs), carries ids hashed from its content (podcasts, audiobooks, the Reader's 
   media/audiobooks/         Audiobooks' folders (AUDIOBOOKS_DIR): MP3s of two silent frames, the length in the Xing
                             header, ID3v2 tags; audiobooks/ID.state their places
   podcasts/, media/podcasts shows, episodes, notes, places, artwork; the "downloaded" episodes' files (PODCASTS_DIR)
-  blankslate/               Blank Slate: the chat held (about the book), 13 kept
+  chats/                    the Bot: the chat open now (about the book), 13 filed away
   cache/papers/, papers/    Papers: a page of arXiv's Atom as it caches it, the reading list; three of them opened
                             (cache/books/arxiv-ID/: meta kind=paper, paper.md: the Agent's Book chat › Papers)
   tidewater/                a site app's kept articles (kit.Library: library.json, articles/): The Tidewater Review,
@@ -25,7 +25,7 @@ JPEGs), carries ids hashed from its content (podcasts, audiobooks, the Reader's 
   blockclock/cache/         Bitcoin (a Python app: its data folder): its last height and price, four years of daily
                             closes (a seeded walk)
   ID/.pyapp                 the mark of a Python app's data folder (pyapp.c's pa_data_ok): journal, photos, quizme,
-                            calendar, blockclock, blankslate
+                            calendar, blockclock
   config/                   bitchat.conf, llm.env (an endpoint that isn't one: the Bot's screens as when set up)
   MTIMES                    the files whose time is not MTIME ("YYYYMMDDhhmm path" lines, Pacific time: shots.sh
                             touches them so): the library's books (it sorts by them), the Reader's place
@@ -507,7 +507,26 @@ def podcasts():
     put('podcasts/search/results.json', json.dumps({'resultCount': len(hits), 'results': hits}, indent=1) + '\n')
 
 
-# ---- Blank Slate's chats (pyapps/blankslate: the one held, about the book, and the kept ones) ------------------------
+# ---- the Bot's chats ---------------------------------------------------------------------------------------------------
+def chat(*turns):
+    out = []
+    for i, t in enumerate(turns):
+        if isinstance(t, dict):
+            out.append(t)
+        else:
+            out.append({'role': 'assistant' if i % 2 else 'user', 'content': t})
+    return ''.join(json.dumps(m, ensure_ascii=False, separators=(',', ':')) + '\n' for m in out)
+
+
+def call(name, **args):
+    return {'role': 'assistant', 'content': '', 'tool_calls': [{'id': 'call_%s' % name, 'type': 'function',
+                                                                'function': {'name': name, 'arguments': json.dumps(args)}}]}
+
+
+def result(name, text):
+    return {'role': 'tool', 'tool_call_id': 'call_%s' % name, 'content': text}
+
+
 FILED = [   # (date-time, about the book?, first question, answer)
     ('2026-11-12-081530', 0, 'What is a good way to remember the difference between a spring tide and a neap tide?',
      'Think of **spring** as the tide *springing up*: it has nothing to do with the season.\n\n- **Spring tides**: sun and moon pull in line (new and full moon). Highest highs, lowest lows.\n- **Neap tides**: sun and moon pull at right angles (the quarter moons). The range is smallest.\n\nA rhyme that works: *"Full or new, the sea goes through; half a moon, it turns back soon."*'),
@@ -528,44 +547,43 @@ FILED = [   # (date-time, about the book?, first question, answer)
 
 
 def chats(sha):
-    """blankslate/: held.json (a chat about the seed's book), sessions/STAMP.{json,md} and chats.tsv, as the app writes them."""
-    import calendar, time as _t
-    sys.path.insert(0, os.path.join(ROOT, 'py'))
-    import sessionlog
-    clear('chats', 'blankslate')
-    data = os.path.join(SEED, 'blankslate')
-    os.makedirs(data, exist_ok=True)
-    about = {'key': 'about:' + sha, 'about': sha, 'title': BOOK_TITLE}
-    when = lambda st: calendar.timegm(_t.strptime(st, '%Y-%m-%d-%H%M%S')) + 8 * 3600   # (Pacific, in winter)
-    for st, book, q, a in FILED:
-        turns = [{'role': 'user', 'text': q}, {'role': 'assistant', 'text': a}]
-        if len(q) % 2: turns += [{'role': 'user', 'text': 'And one more thing: thank you.'}, {'role': 'assistant', 'text': 'Any time.'}]
-        sessionlog.archive_session(data, turns, [], started=when(st), ended=when(st) + 240, source=about if book else None, session_id=st,
-                                   llm_hist=[{'role': t['role'], 'content': t['text']} for t in turns])
-    held = [
-        ('user', 'Summarize the chapter I\'m reading.'),
-        ('tool', 'Read · ch/0004.blk'),
-        ('assistant', 'You are at the start of **A Promise, Not a Sentiment**. So far:\n\n'
+    clear('chats')
+    book = '@HOME@/cache/books/%s\t%s\n' % (sha, BOOK_TITLE)
+    put('chats/current.book', book)
+    put('chats/current.jsonl', chat(
+        'Summarize the chapter I\'m reading.',
+        call('read', path='ch/0004.blk'), result('read', '(the chapter)'),
+        {'role': 'assistant', 'content':
+            'You are at the start of **A Promise, Not a Sentiment**. So far:\n\n'
             '- **Ines Varga** keeps the light at Cape Marrow, lit every night for 111 years.\n'
             '- The **harbour master** arrives on the morning ferry: the board thinks the lamp is "a sentiment" and wants to save the oil.\n'
             '- He leaves a folder. Three pages are sums; the fourth is a chart of the bay with a small cross where no rock has ever been.\n\n'
-            'She logs it (*chart received, one cross, unexplained*) and puts the kettle on.'),
-        ('user', 'Where exactly is the cross?'),
-        ('tool', 'Looked for · cross'),
-        ('assistant', 'A mile and a quarter off the breakwater, in water the tide tables give as **eleven fathoms and clean**, so about 20 m deep with a '
+            'She logs it (*chart received, one cross, unexplained*) and puts the kettle on.'},
+        'Where exactly is the cross?',
+        call('grep', pattern='cross', path='ch/0004.blk'), result('grep', '(3 lines)'),
+        {'role': 'assistant', 'content':
+            'A mile and a quarter off the breakwater, in water the tide tables give as **eleven fathoms and clean**, so about 20 m deep with a '
             'bottom free of rocks or wrecks.\n\nThe old survey agrees with the new chart everywhere else: coast, soundings, all of it. '
-            'Only the cross is new.'),
-        ('user', 'How many steps does the stair have, and why does she know?'),
-        ('assistant', 'Two hundred and six.\n\nHer grandmother made her count them, once up and once down, on the day she was handed the key:\n\n'
-            '> A keeper who does not know her own stair will one day meet a step that is not there.\n\n'
-            'It reads as a small thing now, but the book keeps coming back to counting, so I would keep it in mind.'),
-    ]
-    turns = [({'role': 'tool', 'icon': 'search' if x.startswith('Looked') else 'doc', 'text': x} if r == 'tool' else {'role': r, 'text': x}) for r, x in held]
-    t0 = when('2026-11-12-090000')
-    put('blankslate/held.json', json.dumps({'topic': held[0][1], 'started': t0, 'updated': t0, 'continuous': False, 'turns': turns,
-                                             'llm_hist': [{'role': r, 'content': x} for r, x in held if r != 'tool'], 'visuals': [], 'active_vis': None,
-                                             'source': about}, ensure_ascii=False, indent=1) + '\n')
-    sessionlog.index_put(data, sessionlog.HELD, t0, turns, [], about)
+            'Only the cross is new.'},
+        'How many steps does the stair have, and why does she know?',
+        'Two hundred and six.\n\nHer grandmother made her count them, once up and once down, on the day she was handed the key:\n\n'
+        '> A keeper who does not know her own stair will one day meet a step that is not there.\n\n'
+        'It reads as a small thing now, but the book keeps coming back to counting, so I would keep it in mind.',
+        'What would you ask the harbour master, if you were her?',
+        'Three things, in this order:\n\n'
+        '1. **Who drew the fourth page?** It is not a sum, so it did not come from the board\'s clerk.\n'
+        '2. **Why bring it at all?** If he wants the light out, a chart with a new hazard on it argues the other way.\n'
+        '3. **Did he look inside the folder** before he left it on the table?\n\n'
+        'My guess, with nothing from later chapters: he did not, and the chart was put there by someone who wanted the keeper to see it '
+        'before the board did.\n\n`chart received, one cross, unexplained` is a very keeper-like way to log all of that.',
+        'Is "eleven fathoms and clean" a real phrase?',
+        'Close to one. Old charts and pilot books describe the bottom as well as the depth, because an anchor cares about both: '
+        '*"12 fathoms, sand and shells"*, *"foul ground"*, *"clean"*. "Clean" means nothing down there to snag on.\n\n'
+        'So the sentence tells a sailor two things at once, which is why the cross is alarming: it marks something in a place the tables '
+        'promise is empty.'))
+    for stamp, about, q, a in FILED:
+        put('chats/%s.jsonl' % stamp, chat(q, a, *(['And one more thing: thank you.', 'Any time.'] if len(q) % 2 else [])))
+        put('chats/%s.book' % stamp, book if about else '\t\n')
 
 
 # ---- Papers ------------------------------------------------------------------------------------------------------------
@@ -685,7 +703,7 @@ def storytime():
     put('storytime/requests/st08.sent', 'id=st08\nbook=b-st08\ndir=@HOME@/cache/books/none\nminutes=60\nmodel=open-model-large\nbook_title=Kettle Logic\nauthor=Bram Tolliver\ncreated=%d\n' % (NOW - 2400))
     put('storytime/requests/st10.req', 'id=st10\nbook=b-st10\ndir=@HOME@/cache/books/none\nminutes=30\nmodel=open-model-small\nbook_title=Zero Fathoms\nauthor=Caspian Wray\ncreated=%d\n' % (NOW - 300))
     put('storytime/model', 'open-model-large\n')
-    # (the models' list: `agent-models`' lines, ID NAME CONTEXT EFFORTS DEFAULT)
+    # (the Bot's and Storytime's models: `bookchat-models`' lines, ID NAME CONTEXT EFFORTS DEFAULT)
     put('cache/models.txt', tsv([('open-model-large', 'Open Model Large', 200000, 'low,medium,high', 'medium'),
                                  ('open-model-small', 'Open Model Small', 128000, '-', ''), ('open-model-tiny', 'Open Model Tiny', 32000, '-', '')]))
 
@@ -788,7 +806,7 @@ if __name__ == '__main__':
     whitenoise()
     memos()
     blockclock()
-    for a in ('blockclock', 'journal', 'photos', 'quizme', 'calendar', 'tidewater', 'blankslate'): put(a + '/.pyapp', '')   # (an app's data folder: marked)
+    for a in ('blockclock', 'journal', 'photos', 'quizme', 'calendar', 'tidewater'): put(a + '/.pyapp', '')   # (an app's data folder: marked)
     settings()
     put('MTIMES', ''.join('%s %s\n' % (stamp(t), rel) for t, rel in sorted(mtimes, key=lambda x: x[1])))
     total = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(SEED) for f in fs)

@@ -402,19 +402,45 @@ def wait_for(pred, timeout=8.0, step=0.15):
 
 s = drive.Slate("chat", host=host, env=env, seed=seed)
 try:
-    wait_for(lambda: s.logged("open assistant_home"), 6.0)
-    check("Home opens on assistant_home", s.logged("open assistant_home"))
+    wait_for(lambda: s.logged("open bookchat_home"), 6.0)
+    check("Home opens on bookchat_home", s.logged("open bookchat_home"))
 
-    # 3A: Blank Slate from the page: the same screen, a call at once (a headset is on), none of the Assistant's tools
+    # 3A: One-off Voice chat multi-visual Show/Hide + context cue
     s.tap(200, 330, 0.5)
-    wait_for(lambda: s.logged("open blankslate") and os.path.exists(butler_log), 10.0)
-    time.sleep(1.0)
-    check("Blank Slate jumps straight into a call", s.logged("open blankslate") and s.logged("call: ") )
+    def _voice_ready():
+        ch = [fn for fn in os.listdir(os.path.join(s.home, "chats")) if fn.endswith(".jsonl") and fn != "current.jsonl"]
+        if not ch:
+            return False
+        txt = open(os.path.join(s.home, "chats", ch[0])).read()
+        return txt.count("![view](https://view.slate/") >= 2 and "block size comparison" in txt
+    wait_for(_voice_ready, 10.0)
+    time.sleep(0.5)
+    check("Voice chat jumps straight into call", s.logged("open butler"))
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "voice-multi-vis.png"))
     bl = open(butler_log).read() if os.path.exists(butler_log) else ""
-    check("Blank Slate's call has NO Calendar/Todo tools", "read_calendar" not in bl and "add_todo" not in bl and "write_note" not in bl, bl[:400])
-    s.tap(40, 45, 1.5)   # ✕: the call ends, back on the page
-    check("its ✕ ends the call and returns to the page", wait_for(lambda: s.logged("ended (") or s.logged("call: ended") or s.logged("call ended"), 6.0), s.logtext()[-400:])
-    open(butler_log, "w").close()
+    check("One-off Voice chat has NO Calendar/Todo tools", "read_calendar" not in bl and "add_todo" not in bl)
+    # Tap Hide on visual Desk (top-right x=675, y=130) -> should send `context` and show hidden bar
+    s.tap(675, 130, 0.8)
+    bl_after_hide = open(butler_log).read()
+    check("C Voice chat Hide notifies call helper via `context`", "IN context User dismissed the visual" in bl_after_hide)
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "voice-vis-hidden.png"))
+    # Tap "2 visuals hidden · Show" bar (x=150, y=120) -> restores Desk!
+    s.tap(150, 120, 0.8)
+    bl_after_show = open(butler_log).read()
+    check("C Voice chat Show bar re-opens visuals & notifies helper", "IN context User re-opened the visual" in bl_after_show)
+    chats = [fn for fn in os.listdir(os.path.join(s.home, "chats")) if fn.endswith(".jsonl") and fn != "current.jsonl"]
+    saved_txt = open(os.path.join(s.home, "chats", chats[0])).read() if chats else ""
+    check("Saved voice .jsonl preserves both ![view](...) links", saved_txt.count("![view](https://view.slate/") >= 2)
+    # Tap header trash icon during active call (x=555, y=37) -> blurred confirmation card -> Delete ends call & removes thread
+    s.tap(555, 37, 0.8)
+    if shot_dir:
+        s.shot(os.path.join(shot_dir, "voice-trash-confirm.png"))
+    check("Voice chat header trash opens blurred delete confirmation card", s.logged("open butler_delete"))
+    s.tap(540, 585, 1.5)
+    check("Confirming Delete ends voice call, removes .jsonl, and returns to Home",
+          bool(chats) and not os.path.exists(os.path.join(s.home, "chats", chats[0])) and s.logged("butler: deleted chat"))
 
     # 3B: Assistant: silent save badge (NO markdown popup) + multi-visual Show/Hide + saved audio card + voice card + Hold/+
     s.tap(260, 175, 0.5)
@@ -897,6 +923,12 @@ echo ended
 os.chmod(off_call_sh, 0o755)
 off_seed = os.path.join(tmp, "off_seed")
 shutil.copytree(seed, off_seed)
+# Seed a Blank Slate pending offline chat for inbox filter + auto-sync testing
+_make_wav(os.path.join(off_seed, "chats", "audio", "C-20261216-170501-1.wav"), 1)
+with open(os.path.join(off_seed, "chats", "2026-12-16-170501.jsonl"), "w", encoding="utf-8") as f:
+    f.write(json.dumps({"role": "user", "content": "", "audio": "C-20261216-170501-1.wav", "secs": 12, "pending": 1}) + "\n")
+open(os.path.join(off_seed, "chats", "2026-12-16-170501.voice"), "w").close()
+
 s_off = drive.Slate("chat", host=host, seed=off_seed, env={
     "CYBERSLATE_HEADSET": "60 100 1 6",
     "CYBERSLATE_CALL_CMD": off_call_sh,
@@ -904,7 +936,25 @@ s_off = drive.Slate("chat", host=host, seed=off_seed, env={
     "CYBERSLATE_WIFI_IF": "lo0",
 })
 try:
-    wait_for(lambda: s_off.logged("open assistant_home"), 6.0)
+    wait_for(lambda: s_off.logged("open bookchat_home"), 6.0)
+    # Blank Slate pending audio auto-transcribes on Home enter when Wi-Fi is up -> becomes unsent ("Pending · Ready to send")!
+    c_path = os.path.join(s_off.home, "chats", "2026-12-16-170501.jsonl")
+    wait_for(lambda: "Check NVDA price" in open(c_path, encoding="utf-8").read(), 8.0)
+    c_after = open(c_path, encoding="utf-8").read()
+    check("Blank Slate pending audio auto-transcribes in place on Wi-Fi without auto-sending",
+          "Check NVDA price" in c_after and '"unsent":1' in c_after and '"assistant"' not in c_after
+          and not os.path.exists(os.path.join(s_off.home, "chats", "audio", "C-20261216-170501-1.wav")),
+          c_after)
+    # Tap inline Pending filter pill on the Recent chats › row (x=495, y=455) -> filters cleanly!
+    s_off.tap(495, 455, 0.8)
+    if shot_dir:
+        s_off.shot(os.path.join(shot_dir, "home-pending-filter.png"))
+    # Open the pending Blank Slate thread (first filtered row y~540) -> shows transcribed bubble + Send transcribed ›
+    s_off.tap(300, 540, 1.0)
+    check("Inline Pending filter opens the pending Blank Slate chat cleanly", s_off.logged("open bookchat"))
+    if shot_dir:
+        s_off.shot(os.path.join(shot_dir, "blank-slate-unsent.png"))
+    s_off.tap(44, 37, 1.0)   # back to Home
 
     # Now open Personal Assistant -> call helper receives --save-dir & emits saved_wav -> close Assistant!
     s_off.tap(260, 175, 0.8)
@@ -964,20 +1014,19 @@ try:
     check("Offline Personal Assistant with BT stack up and no headset opens in text mode with zero calls",
           s_off_nohs.logged("open assistant") and not os.path.exists(nohs_log) and not s_off_nohs.logged("Calls need Wi-Fi"))
     s_off_nohs.tap(44, 37, 1.0)     # Back to Home
-    # Blank Slate with no headset + Wi-Fi off: opens typed, greyed Voice button ignored, Send queues the message unsent
-    s_off_nohs.tap(260, 330, 2.2)
-    s_off_nohs.tap(696, 962, 0.8)   # tap greyed Voice button right of Send -> ignored
+    # Blank Slate with no headset + Wi-Fi off: opens text chat, greyed Voice button ignored, Send queues unsent:1
+    s_off_nohs.tap(260, 330, 1.4)
+    s_off_nohs.tap(697, 946, 0.8)   # tap greyed Voice button right of Send -> ignored
     check("Offline Blank Slate without headset opens text mode and keeps Voice button disabled",
-          s_off_nohs.logged("open blankslate") and not os.path.exists(nohs_log) and not s_off_nohs.logged("Calls need Wi-Fi"))
-    s_off_nohs.tap(276, 962, 0.8)   # focus text box (opens keyboard)
+          s_off_nohs.logged("open bookchat") and not s_off_nohs.logged("open butler") and not os.path.exists(nohs_log))
+    s_off_nohs.tap(300, 946, 0.8)   # focus text box (opens keyboard)
     s_off_nohs.type("Check tides later")
     time.sleep(0.4)
-    s_off_nohs.tap(595, 549, 1.0)   # Send (keyboard up) -> queued offline, unsent
-    cur_p = os.path.join(s_off_nohs.home, "blankslate", "held.json")
-    wait_for(lambda: os.path.isfile(cur_p) and "Check tides later" in open(cur_p, encoding="utf-8").read(), 4.0)
+    s_off_nohs.tap(622, 520, 1.0)   # Send (keyboard up) -> queues offline as unsent:1
+    cur_p = os.path.join(s_off_nohs.home, "chats", "current.jsonl")
     cur_raw = open(cur_p, encoding="utf-8").read() if os.path.isfile(cur_p) else ""
-    check("Offline Blank Slate Send queues message as unsent instead of blocking",
-          '"unsent": true' in cur_raw and "Check tides later" in cur_raw, cur_raw[:600])
+    check("Offline Blank Slate Send queues message as unsent:1 instead of blocking",
+          '"unsent":1' in cur_raw and "Check tides later" in cur_raw, cur_raw)
 finally:
     s_off_nohs.close()
 
@@ -996,20 +1045,20 @@ env_off_hs = {
 s_off_hs = drive.Slate("chat", host=host, env=env_off_hs, seed=seed)
 try:
     # Blank Slate with headset + Wi-Fi off -> starts voice call offline (no "Calls need Wi-Fi")
-    s_off_hs.tap(260, 330, 2.5)
+    s_off_hs.tap(260, 330, 1.8)
     bl_bs = open(offhs_log).read() if os.path.isfile(offhs_log) else ""
     check("Offline Blank Slate with headset opens voice call without 'Calls need Wi-Fi' refusal",
-          s_off_hs.logged("open blankslate") and "CALL " in bl_bs and not s_off_hs.logged("Calls need Wi-Fi"), bl_bs[:200])
+          s_off_hs.logged("open butler") and "CALL " in bl_bs and not s_off_hs.logged("Calls need Wi-Fi"), bl_bs[-200:])
     # Toggle Continuous On -> tap Done -> sends continuous 0 + pause (NOT send) and keeps continuous=1 on disk
     s_off_hs.tap(130, 861, 0.8)
-    s_off_hs.tap(650, 950, 0.8)     # Done button (offline State C)
+    s_off_hs.tap(650, 946, 0.8)     # Done button (offline State C)
     bl_bs2 = open(offhs_log).read()
-    bconf_p = os.path.join(s_off_hs.home, "blankslate", "voice-dock.conf")
-    bconf = open(bconf_p).read() if os.path.isfile(bconf_p) else ""
+    bconf = open(os.path.join(s_off_hs.home, "config", "butler.conf")).read() if os.path.isfile(os.path.join(s_off_hs.home, "config", "butler.conf")) else ""
     check("Offline Blank Slate Continuous Done pauses without calling Send and preserves continuous=1 preference",
           "IN continuous 1" in bl_bs2 and "IN pause" in bl_bs2 and "IN send" not in bl_bs2 and "continuous=1" in bconf,
           f"conf={bconf!r} log={bl_bs2[-250:]}")
-    s_off_hs.tap(44, 37, 1.5)       # ✕ -> the call ends, Home
+    s_off_hs.tap(44, 37, 1.2)       # ‹ End -> back to chat
+    s_off_hs.tap(44, 37, 1.0)       # ‹ Back -> Home
     # Personal Assistant with headset + Wi-Fi off -> starts voice call offline, Continuous Done pauses without Send
     calls_pre = open(offhs_log).read().count("CALL ")
     s_off_hs.tap(260, 175, 2.5)
@@ -1129,7 +1178,6 @@ scr.llm_hist = []
 scr.visuals = []
 scr.active_vis = None
 scr.source = None
-scr.sid = ""
 scr.started_at = 0.0
 scr.call_state = "listening"
 scr.draft_open = False

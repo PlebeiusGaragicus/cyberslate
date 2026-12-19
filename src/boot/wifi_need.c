@@ -110,7 +110,7 @@ void wifi_need_tick(void) {
 	if (!cyberslate_awake()) return;
 	if (wifi_radio() == 1 && !wifi_online() && !wifi_mode_held()) {
 		Screen *tb = top_base();
-		const char *f = tb == &agent_home_screen ? "chat" : cyberslate_front_now();
+		const char *f = (tb == &agent_screen || tb == &agent_call_screen || tb == &agent_home_screen) ? "chat" : cyberslate_front_now();
 		if (f && *f && needs_net(f)) wifi_ensure(f);
 	}
 }

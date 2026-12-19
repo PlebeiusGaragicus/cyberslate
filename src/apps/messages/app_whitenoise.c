@@ -59,7 +59,6 @@
 #include "qrcodegen.h"
 #include "rich.h"
 #include "cyberslate.h"
-#include "icons.h"
 
 #define TARGET 300               /* touch samples (each ≥ 3 px from the last) to fill the bar */
 #define AREA_X MARGIN
