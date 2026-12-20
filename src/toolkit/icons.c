@@ -254,12 +254,19 @@ void icon_agent(double cx, double cy, double s, int g) {
 	double small[] = {72, 22, 74.6, 29.4, 82, 32, 74.6, 34.6, 72, 42, 69.4, 34.6, 62, 32, 69.4, 29.4};
 	if (fb_color && (g == WHITE || g == BLACK)) {
 		int on_dark = g == WHITE;
-		int pr = on_dark ? 142 : 122, pg = on_dark ? 68 : 46, pb = on_dark ? 224 : 206;
-		if (on_dark) draw_ink_begin(pr, pg, pb);
-		else draw_tint_begin(pr, pg, pb);
-		RR(8, 12, 84, 62, 20, g);
+		double o = on_dark ? 3.2 : 3.4;
+		/* contrasted outline: luminous yellow on black tiles/cards, crisp black on isolated white-background buttons */
+		if (on_dark) draw_ink_begin(254, 214, 42);
+		RR(8 - o, 12 - o, 84 + 2 * o, 62 + 2 * o, 20 + o, g);
+		L(24, 68, 20, 92, 2 * o, g);
+		L(46, 68, 20, 92, 2 * o, g);
 		P(tail, 3, g);
-		draw_ramp_begin(pr, pg, pb, 254, 214, 42);   /* bright yellow sparkles inside purple bubble */
+		/* royal purple bubble interior */
+		draw_ink_begin(on_dark ? 132 : 128, on_dark ? 52 : 48, on_dark ? 214 : 212);
+		RR(8, 12, 84, 62, 20, WHITE);
+		P(tail, 3, WHITE);
+		/* bright yellow sparkles inside */
+		draw_ink_begin(254, 214, 42);
 		P(big, 8, WHITE);
 		P(small, 8, WHITE);
 		draw_tint_end();
