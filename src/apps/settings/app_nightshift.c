@@ -124,7 +124,8 @@ enum { HOT_NS0 = 10, HOT_LOC = 20, HOT_FROM_DN, HOT_FROM_UP, HOT_TO_DN, HOT_TO_U
 #define MAP_W (DW - 2 * MARGIN)
 #define MAP_H (MAP_W * (MAP_N - MAP_S) / 360)
 #define MAP_Y (NS_CARD_Y + 3 * (NS_CARD_H + NS_GAP) + 4)
-static Gray world;
+static Gray world, map_shaded;
+static time_t map_min = -1;
 static void subsolar(time_t t, double *dec, double *lon) {   /* where the sun is overhead at T (degrees) */
 	double n = t / 86400.0 + 2440587.5 - 2451545.0, m = fmod(357.5291 + 0.98560028 * n, 360);
 	double c = 1.9148 * sin(m * RAD) + 0.02 * sin(2 * m * RAD), l = fmod(m + c + 180 + 102.9372, 360);
@@ -140,21 +141,32 @@ static void map_draw(void) {
 		world = image_load(p, px(MAP_W), px(MAP_H));
 		if (!world.px) { text_box(SANS, 10, MAP_X, MAP_Y, MAP_W, MAP_H, CENTRE, GRAY, "No map (icons/world.png)"); return; }
 	}
-	Gray g = {world.w, world.h, malloc((size_t)world.w * (size_t)world.h), NULL};
-	if (!g.px) return;
-	double dec, slon;
-	subsolar(time(NULL), &dec, &slon);
-	double sd = sin(dec * RAD), cd = cos(dec * RAD);
-	for (int y = 0; y < g.h; y++) {   /* night: the sun under the horizon, the map a shade darker */
-		double lat = (MAP_N - (y + 0.5) / g.h * (MAP_N - MAP_S)) * RAD, a = sin(lat) * sd, b = cos(lat) * cd;
-		for (int x = 0; x < g.w; x++) {
-			double lon = (x + 0.5) / g.w * 360 - 180;
-			unsigned char v = world.px[(size_t)y * world.w + x];
-			g.px[(size_t)y * g.w + x] = a + b * cos((lon - slon) * RAD) < 0 ? (unsigned char)(v * 0.74) : v;
+	time_t now = time(NULL), cur_min = now / 60;
+	if (!map_shaded.px || map_shaded.w != world.w || map_shaded.h != world.h || map_min != cur_min) {
+		if (!map_shaded.px || map_shaded.w != world.w || map_shaded.h != world.h) {
+			free(map_shaded.px);
+			map_shaded = (Gray){world.w, world.h, malloc((size_t)world.w * (size_t)world.h), NULL};
 		}
+		double *cos_x = map_shaded.px ? malloc(sizeof(double) * (size_t)world.w) : NULL;
+		if (!map_shaded.px || !cos_x) { free(cos_x); return; }
+		double dec, slon;
+		subsolar(now, &dec, &slon);
+		double sd = sin(dec * RAD), cd = cos(dec * RAD);
+		for (int x = 0; x < map_shaded.w; x++) {
+			double lon = (x + 0.5) / map_shaded.w * 360 - 180;
+			cos_x[x] = cos((lon - slon) * RAD);
+		}
+		for (int y = 0; y < map_shaded.h; y++) {   /* night: the sun under the horizon, the map a shade darker */
+			double lat = (MAP_N - (y + 0.5) / map_shaded.h * (MAP_N - MAP_S)) * RAD, a = sin(lat) * sd, b = cos(lat) * cd;
+			const unsigned char *src = world.px + (size_t)y * (size_t)world.w;
+			unsigned char *dst = map_shaded.px + (size_t)y * (size_t)map_shaded.w;
+			for (int x = 0; x < map_shaded.w; x++)
+				dst[x] = a + b * cos_x[x] < 0 ? (unsigned char)(src[x] * 0.74) : src[x];
+		}
+		free(cos_x);
+		map_min = cur_min;
 	}
-	image_draw(&g, (int)lround(X(MAP_X)), (int)lround(Y(MAP_Y)));
-	free(g.px);
+	image_draw(&map_shaded, (int)lround(X(MAP_X)), (int)lround(Y(MAP_Y)));
 	for (int k = 1; k < 24; k++) {   /* the hours of time zone */
 		double x = MAP_X + MAP_W * k / 24.0;
 		fill_rect(x, MAP_Y, 1, MAP_H, k == 12 ? GRAY : LIGHT);

@@ -142,7 +142,9 @@ static void flush_buf(const char *buf, const char *logf) {
 void logm(const char *fmt, ...) {
 	char ts[32], line[1024];
 	time_t t = time(NULL);
-	strftime(ts, sizeof(ts), "%F %T", localtime(&t));
+	struct tm tm;
+	localtime_r(&t, &tm);
+	strftime(ts, sizeof(ts), "%F %T", &tm);
 	va_list ap;
 	va_start(ap, fmt);
 	int n = snprintf(line, sizeof(line), "%s ", ts);
@@ -153,14 +155,20 @@ void logm(const char *fmt, ...) {
 	char deflog[512];
 	snprintf(deflog, sizeof(deflog), "%s/logs/cyberslate.txt", cs_home);
 	const char *logf = env_or("CYBERSLATE_LOG", deflog);
-	if (buf && *buf) {
-		FILE *f = fopen(buf, "a");
-		if (f) { fputs(line, f); fclose(f); }
-		flush_buf(buf, logf);
-	} else if (storage_present()) {
+	if (storage_present()) {
+		if (buf && *buf && access(buf, F_OK) == 0) flush_buf(buf, logf);
 		logs_month();   /* (kept by month: last month's moved away before this month's first line) */
-		FILE *f = fopen(logf, "a");
-		if (f) { fputs(line, f); fclose(f); }
+		int fd = open(logf, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+		if (fd >= 0) {
+			if (write(fd, line, strlen(line)) < 0) {}
+			close(fd);
+		}
+	} else if (buf && *buf) {
+		int fd = open(buf, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+		if (fd >= 0) {
+			if (write(fd, line, strlen(line)) < 0) {}
+			close(fd);
+		}
 	}
 	if (getenv("CYBERSLATE_LOG_STDERR")) fputs(line, stderr);
 }

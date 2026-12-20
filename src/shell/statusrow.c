@@ -32,10 +32,20 @@ static double burst_t0;
 static void (*sync_changed)(void);   /* (status.c: the panel redraws) */
 static const char *wn_data(void) { return env_or("WNKIT_DATA", "/var/local/whitenoise-kit"); }
 int wn_unread_count(void) {   /* White Noise's unread messages (-1: not set up, or not Messages' protocol), for its tile */
+	static char cpath[600];
+	static time_t cmt = -1;
+	static off_t csz = -1;
+	static int cval = -1;
 	char p[600], b[32] = "";
 	if (strcmp(messages_proto(), "whitenoise")) return -1;
 	snprintf(p, sizeof(p), "%s/unread", wn_data());
-	return read_file(p, b, sizeof(b)) > 0 ? atoi(b) : -1;
+	struct stat st;
+	if (stat(p, &st) != 0) { cpath[0] = 0; cmt = -1; csz = -1; return -1; }
+	if (!strcmp(cpath, p) && cmt == st.st_mtime && csz == st.st_size) return cval;
+	snprintf(cpath, sizeof(cpath), "%s", p);
+	cmt = st.st_mtime, csz = st.st_size;
+	cval = read_file(p, b, sizeof(b)) > 0 ? atoi(b) : -1;
+	return cval;
 }
 
 /* ---- the sync ----------------------------------------------------------------------------------------------------- */

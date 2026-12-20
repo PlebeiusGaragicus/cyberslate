@@ -2215,14 +2215,30 @@ static void toc_event(const Ev *e) {
 	}
 }
 
-/* ---- opening a book file (from Books) ------------------------------------------ */
+/* ---- opening a book file (from Books): mtime-cached index.tsv so scanning 100 books reads it once ---------------- */
 static void index_path(char *p, size_t n) { snprintf(p, n, "%s/cache/books/index.tsv", cs_home); }
-static int index_find(const char *path, long size, long mtime, char sha[65]) {
+typedef struct { long sz, mt; char sha[65]; char *path; } IdxEnt;
+static IdxEnt *idx_rows;
+static int idx_n, idx_cap;
+static char idx_file[1200];
+static time_t idx_mt = -1;
+static off_t idx_sz = -1;
+static void idx_free(void) {
+	for (int i = 0; i < idx_n; i++) free(idx_rows[i].path);
+	free(idx_rows);
+	idx_rows = NULL, idx_n = idx_cap = 0, idx_file[0] = 0, idx_mt = -1, idx_sz = -1;
+}
+static void idx_sync(void) {
 	char ip[1200], line[1400];
+	struct stat st;
 	index_path(ip, sizeof(ip));
+	if (stat(ip, &st) != 0) { if (idx_n) idx_free(); return; }
+	if (!strcmp(idx_file, ip) && idx_mt == st.st_mtime && idx_sz == st.st_size) return;
+	idx_free();
 	FILE *f = fopen(ip, "r");
-	if (!f) return 0;
-	int found = 0;
+	if (!f) return;
+	snprintf(idx_file, sizeof(idx_file), "%s", ip);
+	idx_mt = st.st_mtime, idx_sz = st.st_size;
 	while (fgets(line, sizeof(line), f)) {
 		long sz, mt;
 		char h[65], *p;
@@ -2230,9 +2246,24 @@ static int index_find(const char *path, long size, long mtime, char sha[65]) {
 		p = strchr(p + 1, '\t'), p = p ? strchr(p + 1, '\t') : NULL;
 		if (!p) continue;
 		p[strcspn(p, "\n")] = 0;
-		if (sz == size && mt == mtime && !strcmp(p + 1, path)) memcpy(sha, h, 65), found = 1;
+		if (idx_n == idx_cap) {
+			idx_cap = idx_cap ? idx_cap * 2 : 64;
+			idx_rows = realloc(idx_rows, sizeof(IdxEnt) * (size_t)idx_cap);
+		}
+		if (!idx_rows) { idx_n = idx_cap = 0; break; }
+		idx_rows[idx_n].sz = sz, idx_rows[idx_n].mt = mt;
+		memcpy(idx_rows[idx_n].sha, h, 65);
+		idx_rows[idx_n].path = strdup(p + 1);
+		idx_n++;
 	}
 	fclose(f);
+}
+static int index_find(const char *path, long size, long mtime, char sha[65]) {
+	idx_sync();
+	int found = 0;
+	for (int i = 0; i < idx_n; i++)
+		if (idx_rows[i].sz == size && idx_rows[i].mt == mtime && idx_rows[i].path && !strcmp(idx_rows[i].path, path))
+			memcpy(sha, idx_rows[i].sha, 65), found = 1;
 	return found;
 }
 int reader_cached(const char *path, char sha[65]) {
@@ -2249,6 +2280,7 @@ void reader_remember(const char *path, const char *sha) {
 	index_path(ip, sizeof(ip));
 	FILE *f = fopen(ip, "a");
 	if (f) fprintf(f, "%ld\t%ld\t%s\t%s\n", (long)st.st_size, (long)st.st_mtime, sha, path), fclose(f);
+	idx_mt = -1, idx_sz = -1;
 }
 static char ingest_path[1200], preparing[300], ingest_title[300];
 static long ingest_size, ingest_mtime;

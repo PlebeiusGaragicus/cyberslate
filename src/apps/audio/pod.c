@@ -241,10 +241,17 @@ void pod_file(const PodShow *s, const PodEp *e, char *o, size_t n) {
 	snprintf(o, n, "%s/%s/%s.%s", pod_root(), s->id, e->id, m4a ? "m4a" : "mp3");
 }
 int pod_have(const PodShow *s, const PodEp *e) {
+	if (e->have > 0) return e->have == 2;
 	char p[1200];
 	struct stat st;
 	pod_file(s, e, p, sizeof(p));
-	return stat(p, &st) == 0 && st.st_size > 0;
+	int ok = stat(p, &st) == 0 && st.st_size > 0;
+	((PodEp *)e)->have = ok ? 2 : 1;
+	return ok;
+}
+void pod_have_reset(Pods *p) {
+	for (int i = 0; i < p->n; i++)
+		for (int k = 0; k < p->s[i].nep; k++) p->s[i].ep[k].have = 0;
 }
 long long pod_part(const PodShow *s, const PodEp *e) {
 	char p[1200];
@@ -259,6 +266,7 @@ void pod_drop_file(const PodShow *s, const PodEp *e) {
 	unlink(p);
 	strncat(p, ".part", sizeof(p) - strlen(p) - 1);
 	unlink(p);
+	((PodEp *)e)->have = 1;
 }
 void pod_art(const PodShow *s, char *o, size_t n) {
 	char name[40];

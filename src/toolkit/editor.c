@@ -74,13 +74,6 @@ static double wsub(int s, int e) {
 	t[n] = 0;
 	return text_w(SANS, PT, t);
 }
-static void add_line(int s, int e) {
-	if (nlines == lcap) {
-		lcap = lcap ? lcap * 2 : 256;
-		lines = realloc(lines, sizeof(Line) * lcap);
-	}
-	lines[nlines++] = (Line){s, e};
-}
 static int next_char(int i) {
 	i++;
 	while (i < len && ((unsigned char)buf[i] & 0xC0) == 0x80) i++;
@@ -92,21 +85,28 @@ static int prev_char(int i) {
 	while (i > 0 && ((unsigned char)buf[i] & 0xC0) == 0x80) i--;
 	return i;
 }
-static void wrap(int s, int e) {   /* one paragraph */
+static int lay_valid, lay_lo = -1, lay_hi = -1, lay_delta;
+static double lay_w, lay_pt;
+
+static void wrap_into(int s, int e, Line **out, int *no, int *cap) {   /* one paragraph into OUT */
 	int ls = s, p = s;
 	double x = 0, sp = text_w(SANS, PT, " ");
+#define PUSH_LINE(a, b) do { \
+	if (*no == *cap) { *cap = *cap ? *cap * 2 : 64; *out = realloc(*out, sizeof(Line) * (size_t)*cap); } \
+	(*out)[(*no)++] = (Line){(a), (b)}; \
+} while (0)
 	while (p < e) {
 		int we = p, se;
 		while (we < e && buf[we] != ' ') we++;
 		se = we;
 		while (se < e && buf[se] == ' ') se++;
 		double ww = wsub(p, we);
-		if (x > 0 && x + ww > TXT_W) add_line(ls, p), ls = p, x = 0;
+		if (x > 0 && x + ww > TXT_W) { PUSH_LINE(ls, p); ls = p; x = 0; }
 		if (ww > TXT_W) {   /* a word longer than the line: break it anywhere */
 			int q = p;
 			while (q < we) {
 				int nq = next_char(q);
-				if (wsub(ls, nq) > TXT_W && q > ls) add_line(ls, q), ls = q;
+				if (wsub(ls, nq) > TXT_W && q > ls) { PUSH_LINE(ls, q); ls = q; }
 				q = nq;
 			}
 			x = wsub(ls, we);
@@ -114,7 +114,8 @@ static void wrap(int s, int e) {   /* one paragraph */
 		x += (se - we) * sp;
 		p = se;
 	}
-	add_line(ls, e);
+	PUSH_LINE(ls, e);
+#undef PUSH_LINE
 }
 static void layout(void) {
 	nlines = 0;
@@ -122,10 +123,49 @@ static void layout(void) {
 	for (;;) {
 		int e = i;
 		while (e < len && buf[e] != '\n') e++;
-		wrap(i, e);
+		wrap_into(i, e, &lines, &nlines, &lcap);
 		if (e >= len) break;
 		i = e + 1;
 	}
+	lay_valid = 1, lay_lo = -1, lay_hi = -1, lay_delta = 0, lay_w = TXT_W, lay_pt = PT;
+}
+static int line_of(int pos);
+static void lay_note_edit(int s, int e, int delta) {   /* record a buffer edit for incremental paragraph re-wrap */
+	if (!lay_valid) return;
+	if (lay_lo < 0) lay_lo = s, lay_hi = e, lay_delta = delta;
+	else lay_valid = 0;   /* (multiple edits before layout_sync: full re-wrap) */
+}
+static void layout_sync(void) {   /* re-wrap only the edited paragraph(s), or full layout if geometry/state invalidated */
+	if (!lay_valid || nlines <= 0 || lay_w != TXT_W || lay_pt != PT) { layout(); return; }
+	if (lay_lo < 0) return;
+	int a = line_of(lay_lo);
+	while (a > 0 && lines[a - 1].e == lines[a].s) a--;
+	int b = line_of(lay_hi);
+	while (b + 1 < nlines && lines[b].e == lines[b + 1].s) b++;
+	int ps = lines[a].s, pe = lines[b].e + lay_delta;
+	if (ps < 0 || pe < ps || pe > len) { layout(); return; }
+	Line *tmp = NULL;
+	int nt = 0, tcap = 0;
+	int i = ps;
+	for (;;) {
+		int e = i;
+		while (e < pe && buf[e] != '\n') e++;
+		wrap_into(i, e, &tmp, &nt, &tcap);
+		if (e >= pe) break;
+		i = e + 1;
+	}
+	int old_n = b - a + 1, new_total = nlines - old_n + nt;
+	if (new_total > lcap) {
+		while (lcap < new_total) lcap = lcap ? lcap * 2 : 256;
+		lines = realloc(lines, sizeof(Line) * (size_t)lcap);
+	}
+	int tail = nlines - (b + 1);
+	if (tail > 0) memmove(&lines[a + nt], &lines[b + 1], sizeof(Line) * (size_t)tail);
+	memcpy(&lines[a], tmp, sizeof(Line) * (size_t)nt);
+	free(tmp);
+	nlines = new_total;
+	for (int k = a + nt; k < nlines; k++) lines[k].s += lay_delta, lines[k].e += lay_delta;
+	lay_lo = -1, lay_hi = -1, lay_delta = 0;
 }
 static int line_of(int pos) {   /* the last line starting at or before pos */
 	int lo = 0, hi = nlines - 1;
@@ -272,11 +312,14 @@ static void autocap(void) {   /* (a change of shift redraws the whole on-screen 
 static void insert(const char *s) {
 	int n = (int)strlen(s);
 	if (len + n > CAP) return;
+	int es = cur;
 	/* two spaces after a word: ". " */
 	if (!strcmp(s, " ") && cur >= 2 && buf[cur - 1] == ' ' &&
 	    (isalnum((unsigned char)buf[cur - 2]) || (unsigned char)buf[cur - 2] >= 0x80)) {
 		buf[cur - 1] = '.';
+		es = cur - 1;
 	}
+	lay_note_edit(es, cur, n);
 	memmove(buf + cur + n, buf + cur, len - cur);
 	memcpy(buf + cur, s, n);
 	len += n, cur += n, buf[len] = 0;
@@ -284,6 +327,7 @@ static void insert(const char *s) {
 static void backspace(void) {
 	if (cur <= 0) return;
 	int p = prev_char(cur);
+	lay_note_edit(p, cur, -(cur - p));
 	memmove(buf + p, buf + cur, len - cur);
 	len -= cur - p, cur = p, buf[len] = 0;
 }
@@ -354,6 +398,7 @@ static int letters(int s, int e) {
 static void replace(int s, int e, const char *t) {   /* buf[s..e) = t, cursor after it */
 	int n = (int)strlen(t);
 	if (len - (e - s) + n > CAP) return;
+	lay_note_edit(s, e, n - (e - s));
 	memmove(buf + s + n, buf + e, len - e);
 	memcpy(buf + s, t, n);
 	len += n - (e - s), cur = s + n, buf[len] = 0;
@@ -551,7 +596,7 @@ static void edited(void) {
 	kb_set_back_hides(len == 0);
 	last_edit = now_ms();
 	int old_top = vtop;
-	layout();
+	layout_sync();
 	int whole = eo.changed && eo.changed();   /* the host moved or resized the area: it redraws everything */
 	keep_cursor_visible();
 	if (!whole) refresh_text(vtop != old_top);
@@ -1065,7 +1110,7 @@ int ed_osk(void) { return osk(); }
 int ed_readonly(void) { return readonly; }
 void ed_set_kb(int on) { set_kb(on); }
 void ed_draw_text(void) {
-	layout();
+	layout_sync();
 	keep_cursor_visible();
 	draw_text_area();
 }

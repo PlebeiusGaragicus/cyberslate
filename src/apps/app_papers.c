@@ -82,6 +82,8 @@ typedef struct {
 	char *title, *ptitle, *authors, *abstract, *comment;   /* title and abstract as arXiv has them (LaTeX in $…$) */
 	long when;   /* submitted (epoch) */
 	int saved, isnew;
+	signed char opened_c;   /* cached opened(): 0 unknown, 1 no, 2 yes */
+	signed char html_c;     /* cached paper_html(): 0 unknown, 1 none(-1), 2 pdf(0), 3 html(1) */
 } Paper;
 static Paper *list;
 static int nlist, clist, topic, page, npg, pages_cached;
@@ -108,11 +110,14 @@ static void paper_dir(const Paper *p, char *o, size_t n) {   /* cache/books/arxi
 		if (*c == '/') *c = '_';   /* (old-style ids: cs/0112017) */
 	snprintf(o, n, "%s/cache/books/arxiv-%s", cs_home, id);
 }
-static int opened(const Paper *p) {   /* downloaded and made a book */
+static int opened(const Paper *p) {   /* downloaded and made a book (cached on Paper) */
+	if (p->opened_c > 0) return p->opened_c == 2;
 	char d[700], m[760];
 	paper_dir(p, d, sizeof(d));
 	snprintf(m, sizeof(m), "%s/meta", d);
-	return exists(m);
+	int ok = exists(m);
+	((Paper *)p)->opened_c = ok ? 2 : 1;
+	return ok;
 }
 static void one_line(char *s) {   /* whitespace (tabs, newlines) → single spaces, trimmed */
 	char *w = s;
@@ -903,11 +908,13 @@ static void layout_abstract(void) {
 	free(a);
 }
 static int paper_html(const Paper *p) {   /* the book's meta: 1 the paper itself, 0 the abstract alone, -1 not made yet */
+	if (p->html_c > 0) return p->html_c - 2;
 	char d[700], m[760], b[4096];
 	paper_dir(p, d, sizeof(d));
 	snprintf(m, sizeof(m), "%s/meta", d);
-	if (read_file(m, b, sizeof(b)) <= 0) return -1;
-	return strstr(b, "\nhtml=1") ? 1 : 0;
+	int r = read_file(m, b, sizeof(b)) <= 0 ? -1 : (strstr(b, "\nhtml=1") ? 1 : 0);
+	((Paper *)p)->html_c = (signed char)(r + 2);
+	return r;
 }
 static void when_of(long t, char *o, size_t n) {   /* "Today 5:57 PM", "Yesterday 9:10 AM", "Oct 29" */
 	time_t tt = (time_t)t, now = time(NULL);
@@ -964,6 +971,8 @@ static void prepared(int st, const char *out, void *ctx) {
 	(void)ctx;
 	int what = busy, mine = busy_here();   /* (the paper on screen is the one downloaded) */
 	busy = 0;
+	for (int i = 0; i < nlist; i++)
+		if (!strcmp(list[i].id, busy_id)) { list[i].opened_c = 0; list[i].html_c = 0; }
 	logm("papers: %s %s (%d)", busy_id, st == 0 ? "ready" : "failed", st);
 	if (!mine || top() != &paper_screen) return;   /* (it's in the cache for next time) */
 	if (st == 0) { act_now(what); return; }

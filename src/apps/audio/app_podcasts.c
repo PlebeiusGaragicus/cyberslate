@@ -372,6 +372,7 @@ static void dl_done(int st, const char *out, void *ctx) {
 		connection, cut, or stalled: the Wi-Fi went, a sleep) */
 	if (st == 0) {
 		dl_plain = 0, dl_tries = 0, dl_retry_at = 0;
+		if (e) e->have = 0;
 		logm("podcasts: downloaded %s", e ? e->title : dl_eid);
 	} else if (dl_stopping) {
 		dl_stopping = 0;
@@ -1257,7 +1258,7 @@ static void list_resume(void) {
 }
 static void list_enter(void) {
 	bg_feeds = 0;
-	if (pod_bg) pod_bg = 0, logm("podcasts: open again (its downloads went on)");   /* (P, the children: as they are) */
+	if (pod_bg) pod_bg = 0, pod_have_reset(&P), logm("podcasts: open again (its downloads went on)");   /* (P, the children: as they are) */
 	else pod_load(&P), pod_gen++;
 	pod_open = 1, tab = 0, lpage = 0;
 	ab_use(&HOST);

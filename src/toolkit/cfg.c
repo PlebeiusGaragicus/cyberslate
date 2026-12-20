@@ -11,6 +11,45 @@
 
 /* cs_home declared in ui.h */
 
+/* ---- mtime-keyed file cache (skips secrets_dir() so keys never linger on the heap) ------------------------------- */
+#define CFG_CACHE 16
+typedef struct {
+	char path[700];
+	dev_t dev;
+	ino_t ino;
+	off_t size;
+	time_t mtime;
+	long mtime_ns;
+	unsigned stamp;
+	char *data;
+} CfgEnt;
+static CfgEnt cfg_cache[CFG_CACHE];
+static unsigned cfg_stamp;
+
+static long stat_mtime_ns(const struct stat *st) {
+#if defined(__APPLE__)
+	return st->st_mtimespec.tv_nsec;
+#elif defined(__linux__)
+	return st->st_mtim.tv_nsec;
+#else
+	(void)st;
+	return 0;
+#endif
+}
+static int is_secret_path(const char *path) {
+	const char *sd = secrets_dir();
+	size_t n = strlen(sd);
+	return n > 0 && !strncmp(path, sd, n) && (path[n] == '/' || path[n] == 0);
+}
+static void cfg_cache_drop(const char *path) {
+	for (int i = 0; i < CFG_CACHE; i++)
+		if (cfg_cache[i].data && !strcmp(cfg_cache[i].path, path)) {
+			free(cfg_cache[i].data);
+			cfg_cache[i].data = NULL;
+			cfg_cache[i].path[0] = 0;
+		}
+}
+
 static char *slurp(const char *path) {   /* the whole file, NUL-terminated (malloc'd); NULL: none */
 	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);   /* (O_NONBLOCK + S_ISREG: a FIFO can't freeze root) */
 	if (fd < 0) return NULL;
@@ -32,30 +71,74 @@ static char *slurp(const char *path) {   /* the whole file, NUL-terminated (mall
 	if (b) b[n] = 0;
 	return b;
 }
-static const char *value_of(const char *l, const char *key, size_t kl) {   /* L is KEY's line: its value; else NULL */
-	while (*l == ' ' || *l == '\t') l++;
-	if (!strncmp(l, "export ", 7)) l += 7;
-	if (strncmp(l, key, kl)) return NULL;
+/* Return cached read-only file contents (sets *owned=0), or freshly slurped buffer (*owned=1) for secrets/long paths. */
+static const char *cfg_read_buf(const char *path, int *owned) {
+	*owned = 0;
+	if (is_secret_path(path) || strlen(path) >= sizeof(cfg_cache[0].path)) {
+		char *b = slurp(path);
+		*owned = b != NULL;
+		return b;
+	}
+	struct stat st;
+	if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) { cfg_cache_drop(path); return NULL; }
+	long ns = stat_mtime_ns(&st);
+	int slot = -1, lru = 0;
+	for (int i = 0; i < CFG_CACHE; i++) {
+		if (cfg_cache[i].data && !strcmp(cfg_cache[i].path, path)) {
+			if (cfg_cache[i].dev == st.st_dev && cfg_cache[i].ino == st.st_ino &&
+			    cfg_cache[i].size == st.st_size && cfg_cache[i].mtime == st.st_mtime &&
+			    cfg_cache[i].mtime_ns == ns) {
+				cfg_cache[i].stamp = ++cfg_stamp;
+				return cfg_cache[i].data;
+			}
+			slot = i;
+			break;
+		}
+		if (!cfg_cache[i].data && slot < 0) slot = i;
+		if (cfg_cache[i].data && (!cfg_cache[lru].data || cfg_cache[i].stamp < cfg_cache[lru].stamp)) lru = i;
+	}
+	char *b = slurp(path);
+	if (!b) return NULL;
+	if (slot < 0) slot = lru;
+	free(cfg_cache[slot].data);
+	snprintf(cfg_cache[slot].path, sizeof(cfg_cache[slot].path), "%s", path);
+	cfg_cache[slot].dev = st.st_dev, cfg_cache[slot].ino = st.st_ino, cfg_cache[slot].size = st.st_size;
+	cfg_cache[slot].mtime = st.st_mtime, cfg_cache[slot].mtime_ns = ns;
+	cfg_cache[slot].stamp = ++cfg_stamp;
+	cfg_cache[slot].data = b;
+	return b;
+}
+static const char *value_of_len(const char *l, size_t ll, const char *key, size_t kl, size_t *vlen) {
+	const char *end = l + ll;
+	while (l < end && (*l == ' ' || *l == '\t')) l++;
+	if ((size_t)(end - l) >= 7 && !strncmp(l, "export ", 7)) l += 7;
+	if ((size_t)(end - l) < kl || strncmp(l, key, kl)) return NULL;
 	l += kl;
-	while (*l == ' ' || *l == '\t') l++;
-	return *l == '=' ? l + 1 : NULL;
+	while (l < end && (*l == ' ' || *l == '\t')) l++;
+	if (l >= end || *l != '=') return NULL;
+	l++;
+	if (vlen) *vlen = (size_t)(end - l);
+	return l;
+}
+static const char *value_of(const char *l, const char *key, size_t kl) {   /* L is KEY's line: its value; else NULL */
+	return value_of_len(l, strlen(l), key, kl, NULL);
 }
 
 void cfg_path(char *p, size_t n, const char *name) { snprintf(p, n, "%s/config/%s", cs_home, name); }
 
 int cfg_get(const char *path, const char *key, char *out, size_t n) {
 	if (n) out[0] = 0;
-	char *b = slurp(path);
+	int owned = 0;
+	const char *b = cfg_read_buf(path, &owned);
 	if (!b) return 0;
 	size_t kl = strlen(key);
 	int found = 0;
-	for (char *l = b; l && *l;) {
-		char *e = strchr(l, '\n');
-		if (e) *e = 0;
-		const char *v = value_of(l, key, kl);
+	for (const char *l = b; l && *l;) {
+		const char *e = strchr(l, '\n');
+		size_t ll = e ? (size_t)(e - l) : strlen(l), vl = 0;
+		const char *v = value_of_len(l, ll, key, kl, &vl);
 		if (v) {
-			while (*v == ' ' || *v == '\t') v++;
-			size_t vl = strlen(v);
+			while (vl && (*v == ' ' || *v == '\t')) v++, vl--;
 			while (vl && (v[vl - 1] == ' ' || v[vl - 1] == '\t' || v[vl - 1] == '\r')) vl--;
 			if (vl >= 2 && (v[0] == '"' || v[0] == '\'') && v[vl - 1] == v[0]) v++, vl -= 2;
 			if (n) snprintf(out, n, "%.*s", (int)vl, v), found = out[0] != 0;
@@ -63,7 +146,10 @@ int cfg_get(const char *path, const char *key, char *out, size_t n) {
 		}
 		l = e ? e + 1 : NULL;
 	}
-	free(b);
+	if (owned) {
+		memset((char *)b, 0, strlen(b));
+		free((char *)b);
+	}
 	return found;
 }
 
@@ -101,6 +187,7 @@ int cfg_set(const char *path, const char *key, const char *value) {
 	if (slash && slash != dir) *slash = 0, mkdir(dir, 0755);
 	int r = write_file(path, o);
 	free(o);
+	cfg_cache_drop(path);
 	return r;
 }
 
@@ -111,20 +198,25 @@ int cfg_seti(const char *path, const char *key, long v) {
 }
 
 int cfg_has_keys(const char *path) {
-	char *b = slurp(path);
+	int owned = 0;
+	const char *b = cfg_read_buf(path, &owned);
 	if (!b) return 0;
 	int yes = 0;
-	for (char *l = b; l && *l && !yes;) {
-		char *e = strchr(l, '\n');
-		if (e) *e = 0;
-		while (*l == ' ' || *l == '\t') l++;
-		if (*l != '#') {
-			size_t w = strspn(l, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_");
-			yes = w && l[w] == '=';
+	for (const char *l = b; l && *l && !yes;) {
+		const char *e = strchr(l, '\n');
+		const char *end = e ? e : l + strlen(l);
+		while (l < end && (*l == ' ' || *l == '\t')) l++;
+		if (l < end && *l != '#') {
+			const char *p = l;
+			while (p < end && ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_')) p++;
+			yes = p > l && p < end && *p == '=';
 		}
 		l = e ? e + 1 : NULL;
 	}
-	free(b);
+	if (owned) {
+		memset((char *)b, 0, strlen(b));
+		free((char *)b);
+	}
 	return yes;
 }
 

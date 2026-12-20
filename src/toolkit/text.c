@@ -163,45 +163,42 @@ int glyph_exists(int f, unsigned cp) {
 	return gi != 0;
 }
 
-/* ---- glyph cache --------------------------------------------------------------- */
+/* ---- glyph cache (per-slot LRU eviction within probe window; never flushes all 2,048 slots at once) ------------ */
 typedef struct {
 	int font, size;   /* size: em px * 16 */
 	unsigned cp;
 	int glyph, w, h, xoff, yoff, used;
 	int from;   /* the font it came from (F, or a fallback) */
+	unsigned seq;
 	unsigned char *bm;
 } Glyph;
 #define NCACHE 2048
 static Glyph cache[NCACHE];
 static int cache_n;
+static unsigned cache_seq;
 
 static Glyph *glyph(int f, double em, unsigned cp) {
 	int size = (int)lround(em * 16);
 	unsigned hsh = (cp * 2654435761u) ^ (unsigned)(size * 40503) ^ (unsigned)(f * 97);
+	Glyph *empty = NULL, *victim = NULL;
 	for (int i = 0; i < 16; i++) {
-		Glyph *g = &cache[(hsh + i) % NCACHE];
-		if (g->used && g->font == f && g->size == size && g->cp == cp) return g;
-		if (!g->used) {
-			if (cache_n > NCACHE * 3 / 4) {   /* full enough: start over */
-				for (int k = 0; k < NCACHE; k++) { free(cache[k].bm); cache[k].bm = NULL; cache[k].used = 0; }
-				cache_n = 0;
-				return glyph(f, em, cp);
-			}
-			int gi, ff = pick(f, cp, &gi);   /* (cached under F: the face asked for) */
-			float sc = stbtt_ScaleForMappingEmToPixels(&font[ff], size / 16.0f);
-			g->font = f, g->size = size, g->cp = cp, g->used = 1;
-			g->glyph = gi, g->from = ff;
-			g->bm = stbtt_GetGlyphBitmap(&font[ff], sc, sc, g->glyph, &g->w, &g->h, &g->xoff, &g->yoff);
-			cache_n++;
-			return g;
+		Glyph *g = &cache[(hsh + (unsigned)i) % NCACHE];
+		if (g->used) {
+			if (g->font == f && g->size == size && g->cp == cp) { g->seq = ++cache_seq; return g; }
+			if (!victim || (int)(g->seq - victim->seq) < 0) victim = g;
+		} else if (!empty) {
+			empty = g;
 		}
 	}
-	/* probe chain full: evict the first slot */
-	Glyph *g = &cache[hsh % NCACHE];
-	free(g->bm);
-	g->used = 0;
-	cache_n--;
-	return glyph(f, em, cp);
+	Glyph *g = (empty && cache_n < NCACHE * 7 / 8) ? empty : (victim ? victim : empty);
+	if (g->used) free(g->bm), g->bm = NULL;
+	else cache_n++;
+	int gi, ff = pick(f, cp, &gi);   /* (cached under F: the face asked for) */
+	float sc = stbtt_ScaleForMappingEmToPixels(&font[ff], size / 16.0f);
+	g->font = f, g->size = size, g->cp = cp, g->used = 1, g->seq = ++cache_seq;
+	g->glyph = gi, g->from = ff;
+	g->bm = stbtt_GetGlyphBitmap(&font[ff], sc, sc, g->glyph, &g->w, &g->h, &g->xoff, &g->yoff);
+	return g;
 }
 
 /* Swap CYBER's face to another font file (e.g. cycling cyberslate/fonts/cyber/): returns 0, or -1 if unreadable (keeping

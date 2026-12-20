@@ -22,6 +22,7 @@ typedef struct {
 	double at;          /* where it was left (ms) */
 	long when;          /* last played (epoch s) */
 	long added;         /* in Episodes since (epoch s): downloaded, or waiting to be; 0 not */
+	signed char have;   /* cached file presence: 0 unknown, 1 absent, 2 present (pod_have / pod_drop_file) */
 } PodEp;
 typedef struct {
 	char id[17];        /* FNV-1a of the feed's URL */
@@ -50,7 +51,8 @@ int pod_add(Pods *p, const char *feed, const char *title, const char *author, co
                                                         * one already there) */
 void pod_remove(Pods *p, int i);                       /* unsubscribed: its files go */
 void pod_file(const PodShow *s, const PodEp *e, char *o, size_t n);   /* the episode's file */
-int pod_have(const PodShow *s, const PodEp *e);        /* downloaded */
+int pod_have(const PodShow *s, const PodEp *e);        /* downloaded (cached on e->have) */
+void pod_have_reset(Pods *p);                          /* clear cached presence bits (e.g. on open) */
 long long pod_part(const PodShow *s, const PodEp *e);  /* the bytes downloaded so far (-1: none) */
 void pod_drop_file(const PodShow *s, const PodEp *e);  /* its file (and .part) deleted */
 void pod_art(const PodShow *s, char *o, size_t n);     /* CYBERSLATE_HOME/podcasts/SHOWID.jpg */
