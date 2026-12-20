@@ -163,13 +163,15 @@ deploy_swapping() {
 }
 
 start_powerd() {
-	init_fl=${1:-10}
 	[ -S "$POWERD_SOCK" ] && pid_alive "$POWERD_PID" && return 0
 	[ -x "$DIR/bin/cyberslate-powerd" ] || { note "powerd: binary missing"; return 1; }
 	rm -f "$POWERD_SOCK"
 	CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" \
 	CYBERSLATE_POWERD_COVER_CONF="$HOME_DIR/config/startup.conf" \
-	CYBERSLATE_POWERD_INIT_LIGHT="$init_fl" \
+	CYBERSLATE_POWERD_LIGHT_CONF="$HOME_DIR/config/light.conf" \
+	CYBERSLATE_POWERD_BATTLOG="$HOME_DIR/logs/battery.tsv" \
+	CYBERSLATE_POWERD_INIT_LIGHT="10" \
+	CYBERSLATE_POWERD_INIT_WARMTH="4" \
 	CYBERSLATE_POWERD_POWEROFF_CMD="/sbin/poweroff" \
 	$SETSID "$DIR/bin/cyberslate-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
 	echo $! > "$POWERD_PID"
@@ -280,7 +282,11 @@ start_stock_kobo() {
 	for p in hindenburg fontickel strickel nickel sickel; do
 		killall -CONT "$p" 2>/dev/null || true
 	done
+	export PATH="/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/Kobo"
+	export HOME="/"
+	export USER="root"
 	export PLATFORM=mt8113t-ntx
+	export PRODUCT=monza
 	export INTERFACE=wlan0
 	export WIFI_MODULE=wlan_drv_gen4m
 	export NICKEL_HOME=/mnt/onboard/.kobo
@@ -289,14 +295,18 @@ start_stock_kobo() {
 	export QT_GSTREAMER_PLAYBIN_AUDIOSINK=mtkbtmwrpcaudiosink
 	rm -f /mnt/onboard/.kobo/sickel_frozen
 	if ! pidof dbus-daemon >/dev/null 2>&1; then
+		mkdir -p /var/run/dbus
 		/bin/dbus-uuidgen > /var/lib/dbus/machine-id 2>/dev/null || true
 		/bin/dbus-daemon --system &
+		i=0
+		while [ ! -S /var/run/dbus/system_bus_socket ] && [ $i -lt 30 ]; do usleep 100000 2>/dev/null || sleep 1; i=$((i + 1)); done
 	fi
 	if ! pidof hindenburg >/dev/null 2>&1; then
-		setsid /usr/local/Kobo/hindenburg </dev/null >/dev/null 2>&1 &
+		$SETSID /usr/local/Kobo/hindenburg </dev/null >/dev/null 2>&1 &
+		sleep_half
 	fi
 	if ! pidof nickel >/dev/null 2>&1; then
-		LIBC_FATAL_STDERR_=1 setsid /usr/local/Kobo/nickel -platform kobo -skipFontLoad </dev/null >/dev/null 2>&1 &
+		LIBC_FATAL_STDERR_=1 $SETSID /usr/local/Kobo/nickel -platform kobo -skipFontLoad </dev/null >>/tmp/cyberslate/nickel.log 2>&1 &
 	fi
 }
 
@@ -447,10 +457,6 @@ do_launch() {
 	udevadm trigger 2>/dev/null &
 	[ -e /drivers/mt8113t-ntx/misc/lowmem.ko ] && insmod /drivers/mt8113t-ntx/misc/lowmem.ko 2>/dev/null || true
 	sync_kssh_pid
-	if [ ! -f /tmp/cyberslate/warmth-init ] && [ -w /sys/class/backlight/lm3630a_led/color ]; then
-		echo 6 > /sys/class/backlight/lm3630a_led/color 2>/dev/null || true
-		: > /tmp/cyberslate/warmth-init
-	fi
 	start_powerd
 	start_netd
 	start_btd
@@ -561,13 +567,9 @@ usb)      do_usb "$2" ;;
 ssh)      do_ssh "$2" ;;
 app)      start_app "${2:-apps}" ;;
 powerd-restart)
-	cur_fl=""
-	if [ -S "$POWERD_SOCK" ] && [ -x "$DIR/bin/cyberslate-powerd" ]; then
-		cur_fl=$(CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" "$DIR/bin/cyberslate-powerd" --cmd "light get" 2>/dev/null | awk '{print $2}')
-	fi
 	kill_pidfile "$POWERD_PID" cyberslate-powerd
 	rm -f "$POWERD_SOCK"
-	start_powerd "$cur_fl"
+	start_powerd
 	;;
 netd-restart)
 	kill_pidfile "$NETD_PID" cyberslate-netd

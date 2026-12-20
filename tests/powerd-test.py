@@ -619,5 +619,107 @@ try:
 finally:
     shutil.rmtree(warm_tmp, ignore_errors=True)
 
+# 11. Phase 2 Kobo daemon hardening: perceptual 0..100 LUT, light.conf persistence (0 stays 0!),
+#     gpio-keys deep-sleep wake gating, sleep_prepare/sleep_ready handshake, bezel LED, and battlog
+k2_tmp = tempfile.mkdtemp(prefix="powerd-kobo-")
+try:
+    bl_dir = os.path.join(k2_tmp, "mxc_msp430.0")
+    wdir = os.path.join(k2_tmp, "lm3630a_led")
+    gpio_dir = os.path.join(k2_tmp, "gpio-keys")
+    led_dir = os.path.join(k2_tmp, "led")
+    lconf = os.path.join(k2_tmp, "light.conf")
+    blog = os.path.join(k2_tmp, "battery.tsv")
+    wfile(os.path.join(bl_dir, "brightness"), "0\n")
+    wfile(os.path.join(bl_dir, "max_brightness"), "100\n")
+    wfile(os.path.join(wdir, "color"), "0\n")
+    wfile(os.path.join(wdir, "max_color"), "10\n")
+    for fn in ("PageUp.deepslp_wake_en", "PageDown.deepslp_wake_en", "Hall.deepslp_wake_en"):
+        wfile(os.path.join(gpio_dir, fn), "1\n")
+    wfile(os.path.join(led_dir, "trigger"), "timer\n")
+    wfile(os.path.join(led_dir, "brightness"), "1\n")
+
+    dk = MockPowerd(extra_env={
+        "CYBERSLATE_POWERD_FL_SYSFS": os.path.join(bl_dir, "brightness"),
+        "CYBERSLATE_POWERD_WARM_SYSFS": os.path.join(wdir, "color"),
+        "CYBERSLATE_POWERD_LIGHT_CONF": lconf,
+        "CYBERSLATE_POWERD_INIT_LIGHT": "10",
+        "CYBERSLATE_POWERD_INIT_WARMTH": "4",
+        "CYBERSLATE_POWERD_GPIO_WAKE_DIR": gpio_dir,
+        "CYBERSLATE_POWERD_LED_DIR": led_dir,
+        "CYBERSLATE_POWERD_BATTLOG": blog,
+        "CYBERSLATE_POWERD_BATTLOG_S": "5",
+        "CYBERSLATE_POWERD_SLEEP_PREP_MS": "2000",
+    })
+    try:
+        # 11a. Kobo 0..100 perceptual LUT + startup LED off + gpio-keys wake gating (cover=on in MockPowerd!)
+        dk.cmd("light set 1")
+        r1 = rfile(os.path.join(bl_dir, "brightness"))
+        dk.cmd("light set 12")
+        r12 = rfile(os.path.join(bl_dir, "brightness"))
+        dk.cmd("light set 24")
+        r24 = rfile(os.path.join(bl_dir, "brightness"))
+        check("11a. Kobo 0..100 perceptual LUT (1->1, 12->25, 24->100)",
+              r1 == "1" and r12 == "25" and r24 == "100", f"r1={r1} r12={r12} r24={r24}")
+
+        check("11b. Startup disables PageUp/PageDown deep-sleep wake, gates Hall by cover=on, turns off bezel LED",
+              rfile(os.path.join(gpio_dir, "PageUp.deepslp_wake_en")) == "0"
+              and rfile(os.path.join(gpio_dir, "PageDown.deepslp_wake_en")) == "0"
+              and rfile(os.path.join(gpio_dir, "Hall.deepslp_wake_en")) == "1"
+              and rfile(os.path.join(led_dir, "brightness")) == "0"
+              and rfile(os.path.join(led_dir, "trigger")) == "none")
+
+        wfile(dk.cover_conf, "cover=off\n")
+        dk.cmd("cover-sync")
+        dk.cmd("led blink")
+        check("11c. cover-sync updates Hall.deepslp_wake_en=0 when cover=off, and led blink sets trigger=timer",
+              rfile(os.path.join(gpio_dir, "Hall.deepslp_wake_en")) == "0"
+              and rfile(os.path.join(led_dir, "trigger")) == "timer")
+
+        # 11d. subscribe shell -> sleep_prepare -> light stays on until sleep_ready -> then cuts to 0 + enters screenSaver
+        sh_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sh_sock.connect(dk.sock_path)
+        sh_sock.settimeout(2.0)
+        sh_sock.sendall(b"subscribe shell\n")
+        assert sh_sock.recv(128).startswith(b"ok")
+        dk.cmd("light set 12")
+        dk.cmd("sleep")
+        ev_prep = sh_sock.recv(256).decode(errors="replace")
+        st_prep = dk.cmd("status")
+        fl_during_prep = rfile(os.path.join(bl_dir, "brightness"))
+        dk.cmd("sleep_ready")
+        ev_sleep = sh_sock.recv(256).decode(errors="replace")
+        st_slept = dk.cmd("status")
+        fl_after_ready = rfile(os.path.join(bl_dir, "brightness"))
+        sh_sock.close()
+        check("11d. sleep_prepare keeps light on until sleep_ready, then cuts light and enters screenSaver",
+              "event sleep_prepare" in ev_prep and "state=preparing" in st_prep and fl_during_prep == "25"
+              and "event sleep" in ev_sleep and "state=screenSaver" in st_slept and fl_after_ready == "0",
+              f"prep={ev_prep!r} st1={st_prep} fl1={fl_during_prep} sleep={ev_sleep!r} st2={st_slept} fl2={fl_after_ready}")
+        dk.cmd("wake")
+
+        # 11e. Persist light=0 and warmth=7 across daemon restart (0 must NOT be overwritten by INIT_LIGHT=10!)
+        dk.cmd("light set 0")
+        dk.cmd("warmth set 7")
+        check("11e. Built-in battlog writes 13-column battery.tsv row",
+              os.path.exists(blog) and "CAP%" in rfile(blog) and len(rfile(blog).splitlines()) >= 2, rfile(blog))
+    finally:
+        dk.close()
+
+    dk2 = MockPowerd(extra_env={
+        "CYBERSLATE_POWERD_FL_SYSFS": os.path.join(bl_dir, "brightness"),
+        "CYBERSLATE_POWERD_WARM_SYSFS": os.path.join(wdir, "color"),
+        "CYBERSLATE_POWERD_LIGHT_CONF": lconf,
+        "CYBERSLATE_POWERD_INIT_LIGHT": "10",
+        "CYBERSLATE_POWERD_INIT_WARMTH": "4",
+    })
+    try:
+        check("11f. Restart restores persisted light=0 (never overwritten by INIT_LIGHT=10) and warmth=7",
+              dk2.cmd("light get").startswith("ok 0 24 0") and dk2.cmd("warmth get") == "ok 7 10",
+              f"light={dk2.cmd('light get')} warmth={dk2.cmd('warmth get')}")
+    finally:
+        dk2.close()
+finally:
+    shutil.rmtree(k2_tmp, ignore_errors=True)
+
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

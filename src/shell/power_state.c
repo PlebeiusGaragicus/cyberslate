@@ -85,6 +85,10 @@ void on_power(const char *what, int value) {
 		if (prog_headphones) prog_headphones(value);
 		return;
 	}
+	if (!strcmp(what, "sleep_prepare")) {
+		if (powerd_active()) powerd_cmd("sleep_ready", NULL, 0);
+		return;
+	}
 	if (!strcmp(what, "power")) {
 		if (value == 1) {
 			slept = 1;

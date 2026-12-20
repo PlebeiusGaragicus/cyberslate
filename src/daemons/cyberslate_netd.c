@@ -111,6 +111,8 @@ static double g_wpa_boot_until = 0;
 static int g_wpa_restarts = 0;
 static int g_iface_up = 0;
 static int g_wpa_need_kick = 0;
+static int g_joining_id = -1;
+static int g_wpa2_retried = 0;
 
 /* ---- Utilities --------------------------------------------------------------------------------------------------- */
 static const char *env_or(const char *k, const char *def) {
@@ -211,7 +213,7 @@ static const char *radio_mode_held(void) {
 	}
 	fclose(f);
 	if (!strcmp(mode, "boondocking")) return "Boondocking";
-	if (!strcmp(mode, "none") || !strcmp(mode, "no_emissions") || !strcmp(mode, "silent")) return "No emissions";
+	if (!strcmp(mode, "none") || !strcmp(mode, "no_emissions") || !strcmp(mode, "no-emissions") || !strcmp(mode, "silent")) return "No emissions";
 	if (mode[0] && strcmp(mode, "normal") != 0 && strcmp(mode, "off") != 0) return mode;
 	return NULL;
 }
@@ -287,11 +289,57 @@ static void set_sig(int sig, int rssi) {
 	}
 }
 
-/* ---- wpa_supplicant.conf bootstrap ------------------------------------------------------------------------------- */
+/* ---- wpa_supplicant.conf bootstrap & header hygiene -------------------------------------------------------------- */
 static void ensure_wpa_conf(void) {
 	struct stat st;
 	if (stat(cfg_wpa_conf, &st) == 0 && st.st_size > 0) {
 		if (st.st_mode & 0077) chmod(cfg_wpa_conf, 0600);
+		/* Ensure ctrl_interface, update_config=1, and country=US exist (migrated stock Kobo configs often omit
+		 * them, blocking SAVE_CONFIG and 5 GHz US hotspot channels), and strip wpa_supplicant-2.10-only sae_pwe. */
+		FILE *f = fopen(cfg_wpa_conf, "r");
+		if (!f) return;
+		char *orig = malloc((size_t)st.st_size + 1);
+		if (!orig) { fclose(f); return; }
+		size_t nr = fread(orig, 1, (size_t)st.st_size, f);
+		fclose(f);
+		orig[nr] = 0;
+		int has_ctrl = strstr(orig, "ctrl_interface=") != NULL;
+		int has_upd  = strstr(orig, "update_config=") != NULL;
+		int has_ctry = strstr(orig, "country=") != NULL;
+		int has_sae  = strstr(orig, "sae_pwe=") != NULL;
+		if (has_ctrl && has_upd && has_ctry && !has_sae) {
+			free(orig);
+			return;
+		}
+		char tmp[300];
+		snprintf(tmp, sizeof(tmp), "%s.tmp.%d", cfg_wpa_conf, (int)getpid());
+		mode_t old = umask(0077);
+		int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+		umask(old);
+		if (fd >= 0) {
+			char hdr[384];
+			int k = 0;
+			if (!has_ctrl) k += snprintf(hdr + k, sizeof(hdr) - (size_t)k, "ctrl_interface=%s\n", cfg_wpa_ctrl_dir);
+			if (!has_upd)  k += snprintf(hdr + k, sizeof(hdr) - (size_t)k, "update_config=1\n");
+			if (!has_ctry) k += snprintf(hdr + k, sizeof(hdr) - (size_t)k, "country=US\n");
+			if (k > 0 && write(fd, hdr, (size_t)k) < 0) {}
+			for (char *p = orig; *p;) {
+				char *nl = strchr(p, '\n');
+				size_t len = nl ? (size_t)(nl - p + 1) : strlen(p);
+				if (strncmp(p, "sae_pwe=", 8) != 0) {
+					if (write(fd, p, len) < 0) {}
+				}
+				p += len;
+			}
+			fsync(fd);
+			close(fd);
+			if (rename(tmp, cfg_wpa_conf) == 0)
+				logf("sanitized %s headers (ctrl=%d upd=%d country=%d stripped_sae_pwe=%d)",
+				     cfg_wpa_conf, !has_ctrl, !has_upd, !has_ctry, has_sae);
+			else
+				unlink(tmp);
+		}
+		free(orig);
 		return;
 	}
 	/* Ensure parent dir exists */
@@ -313,7 +361,6 @@ static void ensure_wpa_conf(void) {
 	                 "update_config=1\n"
 	                 "ap_scan=1\n"
 	                 "country=US\n"
-	                 "sae_pwe=2\n"
 	                 "pmf=1\n"
 	                 "okc=1\n"
 	                 "scan_res_valid_for_connect=25\n",
@@ -748,6 +795,8 @@ static void handle_wpa_event(void) {
 
 	if (!strncmp(msg, "CTRL-EVENT-CONNECTED", 20)) {
 		logf("wpa: %s", msg);
+		g_joining_id = -1;
+		g_wpa2_retried = 0;
 		if (g_reenable_at > 0) {
 			/* Re-enable other saved profiles once targeted SELECT_NETWORK succeeds so future roaming works */
 			g_reenable_at = 0;
@@ -786,10 +835,41 @@ static void handle_wpa_event(void) {
 		broadcast("scan_done");
 		if (g_radio == RADIO_ON && !strcmp(g_state, "PENDING")) wpa_sync_status();
 	} else if (!strncmp(msg, "CTRL-EVENT-ASSOC-REJECT", 23) ||
+	           !strncmp(msg, "CTRL-EVENT-AUTH-REJECT", 22) ||
 	           !strncmp(msg, "CTRL-EVENT-SSID-TEMP-DISABLED", 29) ||
 	           strstr(msg, "4-Way Handshake failed") != NULL) {
 		logf("wpa auth/assoc issue: %s", msg);
-		broadcast("auth_fail");
+		/* Modern iOS/Android Personal Hotspots advertise WPA2/WPA3-Transition; Kobo's Linux 4.9.77
+		 * wlan_drv_gen4m + wpa_supplicant 2.9 often fails SAE/PMF negotiation on them. Automatically
+		 * downgrade the joining profile to pure WPA2-PSK (ieee80211w=0) and retry once. */
+		if (g_joining_id >= 0 && !g_wpa2_retried && g_wpa_cmd_fd >= 0) {
+			char gcmd[64], kmr[96] = "";
+			snprintf(gcmd, sizeof(gcmd), "GET_NETWORK %d key_mgmt", g_joining_id);
+			if (wpa_req(gcmd, kmr, sizeof(kmr)) == 0 && strstr(kmr, "SAE")) {
+				char rep[64];
+				g_wpa2_retried = 1;
+				logf("wpa3/pmf rejected -> retrying network id=%d with WPA2-PSK (ieee80211w=0)", g_joining_id);
+				snprintf(gcmd, sizeof(gcmd), "SET_NETWORK %d key_mgmt WPA-PSK", g_joining_id);
+				wpa_req(gcmd, rep, sizeof(rep));
+				snprintf(gcmd, sizeof(gcmd), "SET_NETWORK %d ieee80211w 0", g_joining_id);
+				wpa_req(gcmd, rep, sizeof(rep));
+				wpa_req("SAVE_CONFIG", rep, sizeof(rep));
+				wpa_req("BLACKLIST clear", rep, sizeof(rep));
+				wpa_req("BSSID_IGNORE clear", rep, sizeof(rep));
+				snprintf(gcmd, sizeof(gcmd), "SELECT_NETWORK %d", g_joining_id);
+				wpa_req(gcmd, rep, sizeof(rep));
+				wpa_req("REASSOCIATE", rep, sizeof(rep));
+				set_state("CONNECTING");
+				return;
+			}
+		}
+		const char *why = strstr(msg, "WRONG_KEY") || strstr(msg, "4-Way Handshake failed") ? "wrong_key"
+		                : !strncmp(msg, "CTRL-EVENT-ASSOC-REJECT", 23) ? "assoc_reject"
+		                : !strncmp(msg, "CTRL-EVENT-AUTH-REJECT", 22) ? "auth_reject"
+		                : "temp_disabled";
+		g_joining_id = -1;
+		g_wpa2_retried = 0;
+		broadcast("auth_fail %s", why);
 		if (g_radio == RADIO_ON && !g_ip[0]) set_state("READY");
 	} else if (!strncmp(msg, "CTRL-EVENT-TERMINATING", 22)) {
 		logf("wpa_supplicant terminating");
@@ -919,6 +999,60 @@ static void handle_dump(int fd) {
 	send_all(fd, "END\n");
 }
 
+/* Prepare wpa_supplicant for a targeted join: clear stale hotspot BSSID blacklists and enable active probing. */
+static void wpa_prepare_join(int id) {
+	char cmd[64], rep[64];
+	wpa_req("BLACKLIST clear", rep, sizeof(rep));
+	wpa_req("BSSID_IGNORE clear", rep, sizeof(rep));
+	snprintf(cmd, sizeof(cmd), "SET_NETWORK %d scan_ssid 1", id);
+	wpa_req(cmd, rep, sizeof(rep));
+	g_joining_id = id;
+	g_wpa2_retried = 0;
+}
+
+/* Remove any pre-existing saved network entry with the exact same SSID so re-adding never leaves stale duplicates. */
+static void wpa_remove_duplicate_ssid(const char *ssid) {
+	if (g_wpa_cmd_fd < 0 || !ssid || !*ssid) return;
+	static char nb[8192];
+	if (wpa_req("LIST_NETWORKS", nb, sizeof(nb)) != 0) return;
+	int first = 1;
+	for (char *l = nb; l && *l;) {
+		char *nl = strchr(l, '\n');
+		if (nl) *nl = 0;
+		if (first) { first = 0; l = nl ? nl + 1 : NULL; continue; }
+		char *t1 = strchr(l, '\t');
+		if (t1) {
+			*t1 = 0;
+			int id = atoi(l);
+			char *s = t1 + 1;
+			char *t2 = strchr(s, '\t');
+			if (t2) *t2 = 0;
+			char essid[72] = "", gcmd[64], sr[128] = "";
+			snprintf(gcmd, sizeof(gcmd), "GET_NETWORK %d ssid", id);
+			if (wpa_req(gcmd, sr, sizeof(sr)) == 0) {
+				sr[strcspn(sr, "\r\n")] = 0;
+				if (strcmp(sr, "FAIL") != 0 && sr[0]) {
+					size_t sl = strlen(sr);
+					if (sl >= 2 && sr[0] == '"' && sr[sl - 1] == '"') {
+						sr[sl - 1] = 0;
+						unescape_ssid(sr + 1, essid, sizeof(essid));
+					} else {
+						unescape_ssid(sr, essid, sizeof(essid));
+					}
+				}
+			}
+			if (!essid[0]) unescape_ssid(s, essid, sizeof(essid));
+			if (essid[0] && !strcmp(essid, ssid)) {
+				char rcmd[64], rrep[64];
+				snprintf(rcmd, sizeof(rcmd), "REMOVE_NETWORK %d", id);
+				wpa_req(rcmd, rrep, sizeof(rrep));
+				logf("removed duplicate saved profile id=%d for '%s'", id, ssid);
+			}
+		}
+		l = nl ? nl + 1 : NULL;
+	}
+}
+
 /* ---- Add network from 0600 file (SSID\nSECURED\nPSK\n; immediately unlinked!) ------------------------------------- */
 static int add_network_from_file(const char *path, int *out_id, char *err, size_t en) {
 	FILE *f = fopen(path, "r");
@@ -963,6 +1097,8 @@ static int add_network_from_file(const char *path, int *out_id, char *err, size_
 		return -1;
 	}
 
+	wpa_remove_duplicate_ssid(ssid);
+
 	char rep[128];
 	if (wpa_req("ADD_NETWORK", rep, sizeof(rep)) != 0 || !isdigit((unsigned char)rep[0])) {
 		memset(psk, 0, sizeof(psk));
@@ -999,9 +1135,14 @@ static int add_network_from_file(const char *path, int *out_id, char *err, size_
 				fail = (wpa_req(cmd, rep, sizeof(rep)) != 0 || strncmp(rep, "OK", 2) != 0);
 				memset(cmd, 0, sizeof(cmd));
 				if (!fail) {
-					/* Allow both WPA2-PSK and WPA3-SAE seamlessly */
+					/* Allow both WPA2-PSK and WPA3-SAE; fall back cleanly to WPA-PSK if wpa_supplicant rejects SAE */
 					snprintf(cmd, sizeof(cmd), "SET_NETWORK %d key_mgmt WPA-PSK SAE", id);
-					wpa_req(cmd, rep, sizeof(rep));
+					if (wpa_req(cmd, rep, sizeof(rep)) != 0 || strncmp(rep, "OK", 2) != 0) {
+						snprintf(cmd, sizeof(cmd), "SET_NETWORK %d key_mgmt WPA-PSK", id);
+						wpa_req(cmd, rep, sizeof(rep));
+						snprintf(cmd, sizeof(cmd), "SET_NETWORK %d ieee80211w 0", id);
+						wpa_req(cmd, rep, sizeof(rep));
+					}
 				}
 			}
 		} else {
@@ -1021,8 +1162,10 @@ static int add_network_from_file(const char *path, int *out_id, char *err, size_
 	snprintf(cmd, sizeof(cmd), "ENABLE_NETWORK %d", id);
 	wpa_req(cmd, rep, sizeof(rep));
 	wpa_req("SAVE_CONFIG", rep, sizeof(rep));
+	wpa_prepare_join(id);
 	snprintf(cmd, sizeof(cmd), "SELECT_NETWORK %d", id);
 	wpa_req(cmd, rep, sizeof(rep));
+	wpa_req("REASSOCIATE", rep, sizeof(rep));
 	g_reenable_at = now_ms() + (double)cfg_reenable_ms;
 	set_state("CONNECTING");
 	logf("added & selected network '%s' (id=%d, secured=%d)", ssid, id, secured);
@@ -1082,13 +1225,16 @@ static void handle_cmd(Client *c, char *line) {
 			send_all(c->fd, out);
 		} else if (wpa_wait_ready(4000) == 0) {
 			char cmd[64];
+			wpa_prepare_join(id);
 			snprintf(cmd, sizeof(cmd), "SELECT_NETWORK %d", id);
 			if (wpa_req(cmd, rep, sizeof(rep)) == 0 && strncmp(rep, "OK", 2) == 0) {
+				wpa_req("REASSOCIATE", rep, sizeof(rep));
 				g_reenable_at = now_ms() + (double)cfg_reenable_ms;
 				set_state("CONNECTING");
 				snprintf(out, sizeof(out), "ok joining %d\n", id);
 				send_all(c->fd, out);
 			} else {
+				g_joining_id = -1;
 				send_all(c->fd, "err select failed\n");
 			}
 		} else {
@@ -1114,10 +1260,14 @@ static void handle_cmd(Client *c, char *line) {
 			wpa_req("DISCONNECT", rep, sizeof(rep));
 			if (has_id && id >= 0) {
 				char cmd[64];
+				wpa_prepare_join(id);
 				snprintf(cmd, sizeof(cmd), "SELECT_NETWORK %d", id);
 				wpa_req(cmd, rep, sizeof(rep));
+				wpa_req("REASSOCIATE", rep, sizeof(rep));
 				g_reenable_at = now_ms() + (double)cfg_reenable_ms;
 			} else {
+				wpa_req("BLACKLIST clear", rep, sizeof(rep));
+				wpa_req("BSSID_IGNORE clear", rep, sizeof(rep));
 				wpa_req("ENABLE_NETWORK all", rep, sizeof(rep));
 				wpa_req("RECONNECT", rep, sizeof(rep));
 			}

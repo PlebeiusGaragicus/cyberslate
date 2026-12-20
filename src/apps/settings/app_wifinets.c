@@ -114,6 +114,20 @@ static void scan(void) {
 	working_until = now_ms() + 10000;
 }
 
+void wifi_auth_failed(const char *why) {
+	if (!joining[0]) return;
+	const char *msg = !strcmp(why, "wrong_key") ? "check the password"
+			: !strcmp(why, "assoc_reject") || !strcmp(why, "auth_reject") ? "hotspot rejected connection"
+			: "couldn't authenticate";
+	snprintf(note, sizeof(note), "Couldn't join %s (%s)", joining, msg);
+	note_at = now_ms();
+	logm("wifi: join %s failed (%s)", joining, why && *why ? why : "auth_fail");
+	joining[0] = 0;
+	working_until = 0;
+	wifi_note_joining(0);
+	if (top() == &wifinets_screen) redraw(RD_FAST);
+}
+
 /* ---- joining ---------------------------------------------------------------------------------------------------- */
 static int held_say(void) {
 	const char *h = wifi_mode_held();

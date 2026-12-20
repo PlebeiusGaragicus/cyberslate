@@ -34,6 +34,7 @@ void cover_set(int on) {
 }
 
 void cover_apply(const char *why) {
+	if (powerd_active()) powerd_cmd("cover-sync", NULL, 0);
 	/* Optional sysfs override for tests or kernels exposing a dedicated hall_enable node */
 	const char *hp = getenv("CYBERSLATE_HALL");
 	if (!hp || !*hp) return;

@@ -1133,84 +1133,8 @@ static Ev hold_ev;
 static void wake_global(void);
 
 static void do_redraw(void);
-static void handle_line(char *line) {
-	/* `CS shot PATH` (when CYBERSLATE_SHOT_LINES is set, used by tools/drive.py): flush any pending redraw and save the
-	 * framebuffer as a PNG. */
-	if (getenv("CYBERSLATE_SHOT_LINES")) {
-		char *sp = strstr(line, " shot ");
-		if (sp && sp - line < 24) {
-			do_redraw();
-			int ok = draw_write_png(sp + 6);
-			logm("shot: %s%s", sp + 6, ok ? "" : " (not written)");
-			return;
-		}
-	}
-	if (tlog_on) tlog("in %s", line);   /* (the input process's line: its cs stamp, and on the Basic X's ms) */
-	long cs;
-	char what[16] = "", a[24] = "";
-	int b = 0, c = 0, d = 0;
-	int k = sscanf(line, "%ld %15s %23s %d %d %d", &cs, what, a, &b, &c, &d);
-	if (k < 2) return;
-	if (!strcmp(what, "wake")) {
-		touching = 0;
-		if (press.active) { press.active = 0; free_saved(&press.saved); }
-		wake_global();
-		Ev e = {.type = EV_WAKE, .cs = cs, .hot = -1};
-		deliver(&e);
-		return;
-	}
-	if (!strcmp(what, "kbd")) {
-		if (hw_keyboard == (atoi(a) > 0)) return;
-		hw_keyboard = atoi(a) > 0;
-		logm("keyboard %s", hw_keyboard ? "connected" : "gone");
-		if (hw_keyboard_changed) hw_keyboard_changed();
-		return;
-	}
-	if (!strcmp(what, "radio") || !strcmp(what, "hpbutton") || !strcmp(what, "vis") || !strcmp(what, "wakesrc") || !strcmp(what, "resumed") ||
-	    !strcmp(what, "headset") || !strcmp(what, "rot")) {
-		on_power(what, atoi(a));   /* (radio, headphone button, wake source, accelerometer orientation: not input) */
-		return;
-	}
-	if (!strcmp(what, "pagebtn")) {
-		if (b && cs < accept_cs) return;   /* never drop a button release across tap_reset() */
-		if (b) {
-			last_input_ms = now_ms();
-			keep_awake();
-			if (ui_on_input) ui_on_input();
-		}
-		if (ui_on_pagebtn) ui_on_pagebtn(!strcmp(a, "top") ? 0 : 1, b);
-		return;
-	}
-	if (cs < accept_cs) return;
-	last_input_ms = now_ms();
-	if (!strcmp(what, "type")) {
-		keep_awake();
-		if (ui_on_input) ui_on_input();
-		typed(cs, !strcmp(a, "space") ? " " : a);
-		return;
-	}
-	if (!strcmp(what, "power") || !strcmp(what, "cover") || !strcmp(what, "powerkey")) {
-		if (!strcmp(what, "powerkey") && atoi(a) == 1 && ui_on_input) ui_on_input();
-		on_power(what, atoi(a));
-		return;
-	}
-	if (!strcmp(what, "key")) {
-		Ev e = {.type = EV_KEY, .cs = cs, .hot = -1};
-		snprintf(e.key, sizeof(e.key), "%s", a);
-		keep_awake();
-		if (ui_on_input) ui_on_input();
-		deliver(&e);
-		return;
-	}
-	if (!strcmp(what, "finger") && k == 6) {   /* (the Mac's: "finger down|move|up N X Y") */
-		int ty = !strcmp(a, "down") ? EV_FDOWN : !strcmp(a, "move") ? EV_FMOVE : !strcmp(a, "up") ? EV_FUP : 0;
-		if (ty == EV_FUP && ui_on_input) ui_on_input();
-		if (ty) finger_ev(ty, b, c, d, cs);
-		return;
-	}
-	if (k < 4) return;
-	int devx = atoi(a), devy = b;
-	Ev e = {.cs = cs, .devx = devx, .devy = devy, .rawx = c, .rawy = d, .hot = -1};
+static void dispatch_touch(long cs, const char *what, int devx, int devy, int rawx, int rawy) {
+	Ev e = {.cs = cs, .devx = devx, .devy = devy, .rawx = rawx, .rawy = rawy, .hot = -1};
 	e.x = ux(devx), e.y = uy(devy);
 	Screen *t = top();
 	if (!strcmp(what, "down")) {
@@ -1273,6 +1197,134 @@ static void handle_line(char *line) {
 	/* down from the top edge (outside the control-center slot): Home (ui.h's ui_home) */
 	if (e.dir == 'd' && ty0 < HOME_EDGE_H && ddy >= HOME_SWIPE_H && ui_home && !t->overlay && !t->no_home && !ui_kb_up && ui_home()) return;
 	deliver(&e);
+}
+
+void ui_inject_wake(void) {
+	touching = 0;
+	if (press.active) { press.active = 0; free_saved(&press.saved); }
+	wake_global();
+	Ev e = {.type = EV_WAKE, .cs = boot_cs(), .hot = -1};
+	deliver(&e);
+}
+
+void ui_inject_kbd(int present) {
+	int on = present > 0 ? 1 : 0;
+	if (hw_keyboard == on) return;
+	hw_keyboard = on;
+	logm("keyboard %s", hw_keyboard ? "connected" : "gone");
+	if (hw_keyboard_changed) hw_keyboard_changed();
+}
+
+void ui_inject_pagebtn(int which, int down) {
+	long cs = boot_cs();
+	if (tlog_on) tlog("in %ld pagebtn %s %d", cs, which == 0 ? "top" : "bot", down ? 1 : 0);
+	if (down && cs < accept_cs) return;   /* never drop a button release across tap_reset() */
+	if (down) {
+		last_input_ms = now_ms();
+		keep_awake();
+		if (ui_on_input) ui_on_input();
+	}
+	if (ui_on_pagebtn) ui_on_pagebtn(which ? 1 : 0, down ? 1 : 0);
+}
+
+void ui_inject_type(const char *key) {
+	long cs = boot_cs();
+	if (cs < accept_cs) return;
+	last_input_ms = now_ms();
+	keep_awake();
+	if (ui_on_input) ui_on_input();
+	typed(cs, !strcmp(key, "space") ? " " : key);
+}
+
+void ui_inject_key(const char *key) {
+	long cs = boot_cs();
+	if (cs < accept_cs) return;
+	last_input_ms = now_ms();
+	Ev e = {.type = EV_KEY, .cs = cs, .hot = -1};
+	snprintf(e.key, sizeof(e.key), "%s", key);
+	keep_awake();
+	if (ui_on_input) ui_on_input();
+	deliver(&e);
+}
+
+void ui_inject_touch(const char *what, int devx, int devy, int rawx, int rawy) {
+	long cs = boot_cs();
+	if (tlog_on) tlog("in %ld %s %d %d %d %d", cs, what, devx, devy, rawx, rawy);
+	if (cs < accept_cs) return;
+	last_input_ms = now_ms();
+	dispatch_touch(cs, what, devx, devy, rawx, rawy);
+}
+
+static void handle_line(char *line) {
+	/* `CS shot PATH` (when CYBERSLATE_SHOT_LINES is set, used by tools/drive.py): flush any pending redraw and save the
+	 * framebuffer as a PNG. */
+	if (getenv("CYBERSLATE_SHOT_LINES")) {
+		char *sp = strstr(line, " shot ");
+		if (sp && sp - line < 24) {
+			do_redraw();
+			int ok = draw_write_png(sp + 6);
+			logm("shot: %s%s", sp + 6, ok ? "" : " (not written)");
+			return;
+		}
+	}
+	if (tlog_on) tlog("in %s", line);
+	long cs;
+	char what[16] = "", a[24] = "";
+	int b = 0, c = 0, d = 0;
+	int k = sscanf(line, "%ld %15s %23s %d %d %d", &cs, what, a, &b, &c, &d);
+	if (k < 2) return;
+	if (!strcmp(what, "wake")) { ui_inject_wake(); return; }
+	if (!strcmp(what, "kbd")) { ui_inject_kbd(atoi(a)); return; }
+	if (!strcmp(what, "radio") || !strcmp(what, "hpbutton") || !strcmp(what, "vis") || !strcmp(what, "wakesrc") ||
+	    !strcmp(what, "resumed") || !strcmp(what, "headset") || !strcmp(what, "rot")) {
+		on_power(what, atoi(a));
+		return;
+	}
+	/* System power/cover/powerkey events NEVER drop across tap_reset()! */
+	if (!strcmp(what, "power") || !strcmp(what, "cover") || !strcmp(what, "powerkey")) {
+		if (!strcmp(what, "powerkey") && atoi(a) == 1) {
+			last_input_ms = now_ms();
+			if (ui_on_input) ui_on_input();
+		} else if (!strcmp(what, "power") && atoi(a) == 0) {
+			last_input_ms = now_ms();
+		}
+		on_power(what, atoi(a));
+		return;
+	}
+	if (!strcmp(what, "pagebtn")) {
+		if (b && cs < accept_cs) return;   /* never drop a button release across tap_reset() */
+		if (b) {
+			last_input_ms = now_ms();
+			keep_awake();
+			if (ui_on_input) ui_on_input();
+		}
+		if (ui_on_pagebtn) ui_on_pagebtn(!strcmp(a, "top") ? 0 : 1, b);
+		return;
+	}
+	if (cs < accept_cs) return;
+	last_input_ms = now_ms();
+	if (!strcmp(what, "type")) {
+		keep_awake();
+		if (ui_on_input) ui_on_input();
+		typed(cs, !strcmp(a, "space") ? " " : a);
+		return;
+	}
+	if (!strcmp(what, "key")) {
+		Ev e = {.type = EV_KEY, .cs = cs, .hot = -1};
+		snprintf(e.key, sizeof(e.key), "%s", a);
+		keep_awake();
+		if (ui_on_input) ui_on_input();
+		deliver(&e);
+		return;
+	}
+	if (!strcmp(what, "finger") && k == 6) {   /* (the Mac's: "finger down|move|up N X Y") */
+		int ty = !strcmp(a, "down") ? EV_FDOWN : !strcmp(a, "move") ? EV_FMOVE : !strcmp(a, "up") ? EV_FUP : 0;
+		if (ty == EV_FUP && ui_on_input) ui_on_input();
+		if (ty) finger_ev(ty, b, c, d, cs);
+		return;
+	}
+	if (k < 4) return;
+	dispatch_touch(cs, what, atoi(a), b, c, d);
 }
 
 static void read_input(void) {
@@ -1396,6 +1448,44 @@ void ui_run_since(unsigned mark, double ms) {
 	}
 }
 
+#define UI_WATCH_MAX 16
+typedef struct { int fd; void (*fn)(int fd, void *ud); void *ud; } UiWatch;
+static UiWatch ui_watches[UI_WATCH_MAX];
+
+int ui_poll_watch(int fd, void (*fn)(int fd, void *ud), void *ud) {
+	if (fd < 0 || !fn) return -1;
+	for (int i = 0; i < UI_WATCH_MAX; i++) {
+		if (ui_watches[i].fd == fd) { ui_watches[i].fn = fn; ui_watches[i].ud = ud; return 0; }
+	}
+	for (int i = 0; i < UI_WATCH_MAX; i++) {
+		if (ui_watches[i].fn == NULL) {
+			ui_watches[i].fd = fd;
+			ui_watches[i].fn = fn;
+			ui_watches[i].ud = ud;
+			return 0;
+		}
+	}
+	return -1;
+}
+
+void ui_poll_unwatch(int fd) {
+	for (int i = 0; i < UI_WATCH_MAX; i++)
+		if (ui_watches[i].fn && ui_watches[i].fd == fd)
+			ui_watches[i].fd = -1, ui_watches[i].fn = NULL, ui_watches[i].ud = NULL;
+}
+
+static int ui_watch_dispatch(int fd) {
+	for (int i = 0; i < UI_WATCH_MAX; i++) {
+		if (ui_watches[i].fn && ui_watches[i].fd == fd) {
+			void (*fn)(int, void *) = ui_watches[i].fn;
+			void *ud = ui_watches[i].ud;
+			fn(fd, ud);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 void ui_loop(void) {
 	double next_tick = now_ms() + 1000, next_fast = next_tick;   /* fast: a screen's own tick_ms */
 	while (!quit) {
@@ -1405,11 +1495,16 @@ void ui_loop(void) {
 
 		jobs_flush_failed();   /* (before the poll: a job that couldn't start is answered at once) */
 		if (pending != RD_NONE) do_redraw();
-		struct pollfd p[2 + JOBS_MAX + HELPERS_WATCHED];
+		struct pollfd p[2 + UI_WATCH_MAX + JOBS_MAX + HELPERS_WATCHED];
 		int n = 0;
 		if (in_fd >= 0) p[n++] = (struct pollfd){in_fd, POLLIN, 0};
 		int fgi = fg_fd >= 0 ? n : -1;   /* (each finger: set_fingers) */
 		if (fg_fd >= 0) p[n++] = (struct pollfd){fg_fd, POLLIN, 0};
+		int w0 = n;
+		for (int i = 0; i < UI_WATCH_MAX; i++)
+			if (ui_watches[i].fn && ui_watches[i].fd >= 0)
+				p[n++] = (struct pollfd){ui_watches[i].fd, POLLIN, 0};
+		int w1 = n;
 		int fds[JOBS_MAX + HELPERS_WATCHED];
 		int nj = jobs_fds(fds, JOBS_MAX);
 		nj += helpers_fds(fds + nj, HELPERS_WATCHED);   /* (the voice's, the player's, …: helper_watch) */
@@ -1446,6 +1541,11 @@ void ui_loop(void) {
 					if (t) call_sc(t, t->flush);
 				} else if (i == fgi) {
 					if (fg_fd >= 0 && p[i].fd == fg_fd) fingers_read();
+				} else if (i >= w0 && i < w1) {
+					if (ui_watch_dispatch(p[i].fd)) {
+						Screen *t = top();
+						if (t) call_sc(t, t->flush);
+					}
 				} else if (!helpers_ready(p[i].fd)) {
 					jobs_read(p[i].fd);
 				}

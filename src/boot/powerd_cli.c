@@ -98,16 +98,22 @@ int powerd_state(char *out, size_t n) {
 	return i > 0 ? 0 : -1;
 }
 
-int powerd_subscribe_fd(void) {
+static int subscribe_cmd(const char *cmd) {
 	int fd = connect_sock(500);
 	if (fd < 0) return -1;
 	char b[64];
-	if (write_line(fd, "subscribe") != 0 || read_line(fd, b, sizeof(b)) != 0 || strncmp(b, "ok", 2) != 0) {
+	if (write_line(fd, cmd) != 0 || read_line(fd, b, sizeof(b)) != 0 || strncmp(b, "ok", 2) != 0) {
 		close(fd);
 		return -1;
 	}
-	/* Clear recv timeout so subscriber loop blocks cleanly until events arrive */
+	/* Clear recv timeout so subscriber loop blocks/polls cleanly until events arrive */
 	struct timeval zero = {0, 0};
 	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &zero, sizeof(zero));
 	return fd;
+}
+
+int powerd_subscribe_fd(void) { return subscribe_cmd("subscribe"); }
+int powerd_subscribe_shell_fd(void) {
+	int fd = subscribe_cmd("subscribe shell");
+	return fd >= 0 ? fd : subscribe_cmd("subscribe");
 }

@@ -140,6 +140,101 @@ static int fb0_rotate(void) {
 	return atoi(b) & 3;
 }
 
+/* ---- Direct non-blocking in-process reader (polled inside ui_loop()) ------------------------------------------- */
+static struct {
+	int pk_fd, kbd_fd;
+	int shift, ctrl, alt, caps;
+	int f23_top, f24_top;
+	char name[128];
+} g_hk = {.pk_fd = -1, .kbd_fd = -1, .f23_top = 1, .f24_top = 0};
+
+int hwkbd_ctx_open(void) {
+	if (g_hk.pk_fd < 0) g_hk.pk_fd = open_pagekeys();
+	if (g_hk.kbd_fd < 0 && (g_hk.kbd_fd = open_keyboard(g_hk.name, sizeof(g_hk.name))) >= 0) {
+		logm("hwkbd: %s connected", g_hk.name);
+		g_hk.shift = g_hk.ctrl = g_hk.alt = g_hk.caps = 0;
+		ui_inject_kbd(1);
+	}
+	return 0;
+}
+
+int hwkbd_ctx_pk_fd(void) { return g_hk.pk_fd; }
+int hwkbd_ctx_kbd_fd(void) { return g_hk.kbd_fd; }
+
+int hwkbd_ctx_poll_hotplug(void) {
+	if (g_hk.kbd_fd >= 0) return -1;
+	int fd = open_keyboard(g_hk.name, sizeof(g_hk.name));
+	if (fd < 0) return -1;
+	g_hk.kbd_fd = fd;
+	g_hk.shift = g_hk.ctrl = g_hk.alt = g_hk.caps = 0;
+	logm("hwkbd: %s connected", g_hk.name);
+	ui_inject_kbd(1);
+	return fd;
+}
+
+void hwkbd_ctx_step_pk(void) {
+	if (g_hk.pk_fd < 0) return;
+	struct input_event ev[64];
+	for (;;) {
+		ssize_t m = read(g_hk.pk_fd, ev, sizeof(ev));
+		if (m <= 0) break;
+		for (int i = 0; i < (int)(m / (ssize_t)sizeof(ev[0])); i++) {
+			if (ev[i].type == EV_MSC && ev[i].code == MSC_RAW) {
+				if (ev[i].value == 0x18) on_power("rot", 1);
+				else if (ev[i].value == 0x17) on_power("rot", 3);
+				continue;
+			}
+			if (ev[i].type != EV_KEY || (ev[i].value != 0 && ev[i].value != 1)) continue;
+			int down = ev[i].value == 1;
+			if (ev[i].code == KEY_PAGEUP) ui_inject_pagebtn(0, down);
+			else if (ev[i].code == KEY_PAGEDOWN) ui_inject_pagebtn(1, down);
+			else if (ev[i].code == KEY_F23 || ev[i].code == KEY_F24) {
+				int *slot = ev[i].code == KEY_F23 ? &g_hk.f23_top : &g_hk.f24_top;
+				if (down) *slot = (ev[i].code == KEY_F23) ^ (fb0_rotate() == 3);
+				ui_inject_pagebtn(*slot ? 0 : 1, down);
+			}
+		}
+	}
+}
+
+int hwkbd_ctx_step_kbd(void) {
+	if (g_hk.kbd_fd < 0) return -1;
+	struct input_event ev[64];
+	for (;;) {
+		ssize_t n = read(g_hk.kbd_fd, ev, sizeof(ev));
+		if (n < 0 && (errno == EAGAIN || errno == EINTR)) return 0;
+		if (n <= 0) {
+			logm("hwkbd: %s gone", g_hk.name);
+			close(g_hk.kbd_fd);
+			g_hk.kbd_fd = -1;
+			ui_inject_kbd(0);
+			return -1;
+		}
+		for (int i = 0; i < (int)(n / (ssize_t)sizeof(ev[0])); i++) {
+			if (ev[i].type != EV_KEY) continue;
+			int c = ev[i].code, v = ev[i].value;
+			if (c == KEY_LEFTSHIFT || c == KEY_RIGHTSHIFT) { g_hk.shift = v != 0; continue; }
+			if (c == KEY_LEFTCTRL || c == KEY_RIGHTCTRL || c == KEY_LEFTMETA || c == KEY_RIGHTMETA) { g_hk.ctrl = v != 0; continue; }
+			if (c == KEY_LEFTALT || c == KEY_RIGHTALT) { g_hk.alt = v != 0; continue; }
+			if (!v) continue;
+			if (c == KEY_CAPSLOCK) { g_hk.caps ^= v == 1; continue; }
+			if (c == KEY_PAGEUP || c == KEY_PAGEDOWN) { ui_inject_key(c == KEY_PAGEUP ? "pageup" : "pagedown"); continue; }
+			const char *nm = named(c);
+			char k[24], one[2] = {ch(c, g_hk.shift && !g_hk.ctrl && !g_hk.alt, g_hk.caps), 0};
+			if (!nm && !one[0]) continue;
+			if (!nm) nm = one[0] == ' ' ? "space" : one;
+			snprintf(k, sizeof(k), "%s%s%s", g_hk.shift && !one[0] ? "s+" : "", g_hk.ctrl ? "c+" : g_hk.alt ? "a+" : "", nm);
+			ui_inject_type(k);
+		}
+	}
+}
+
+void hwkbd_ctx_close(void) {
+	if (g_hk.pk_fd >= 0) close(g_hk.pk_fd), g_hk.pk_fd = -1;
+	if (g_hk.kbd_fd >= 0) close(g_hk.kbd_fd), g_hk.kbd_fd = -1;
+}
+
+/* Legacy FIFO runner (kept unused for compatibility if needed) */
 static int out_fd;
 static void emit(const char *what, const char *arg) {
 	char s[64];

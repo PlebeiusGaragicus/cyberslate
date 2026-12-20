@@ -62,6 +62,14 @@ void logm(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 const char *env_or(const char *name, const char *def);
 const char *dev_input(const char *env, const char *words, const char *def);
 long boot_cs(void);
+void ui_inject_touch(const char *what, int devx, int devy, int rawx, int rawy);
+
+int evdev_touch_open(int scr_w, int scr_h);
+int evdev_touch_fd(void);
+int evdev_touch_step(void);   /* 0 ok, -1 eof/closed (caller should close/reopen or quit) */
+void evdev_touch_close(void);
+int evdev_touch_is_eof_exit(void);
+int evdev_touch_is_chr(void);
 
 void evdev_input_run(int dev_fd, int out_fd, int scr_w, int scr_h, pid_t parent_pid);
 void evdev_input_main(const char *fifo_path, int scr_w, int scr_h, pid_t parent_pid);
@@ -330,6 +338,158 @@ void evdev_input_run(int dev_fd, int out_fd, int scr_w, int scr_h, pid_t parent_
 
 		if (rem > 0) memmove(buf, buf + count * sizeof(EvRaw), rem);
 		carry = rem;
+	}
+}
+
+/* ---- Direct non-blocking in-process touch reader (polled inside ui_loop()) -------------------------------------- */
+static struct {
+	int fd, is_chr, want_grab, eof_exit;
+	TouchMap tm;
+	int cur, saw_mt, st_down, st_x, st_y;
+	int id[MAX_SLOTS], rx[MAX_SLOTS], ry[MAX_SLOTS];
+	int active, wait_clear;
+	int last_sx, last_sy, last_rx, last_ry;
+	unsigned char buf[sizeof(EvRaw) * 64];
+	size_t carry;
+} g_touch = {.fd = -1, .active = -1};
+
+int evdev_touch_fd(void) { return g_touch.fd; }
+int evdev_touch_is_eof_exit(void) { return g_touch.eof_exit; }
+int evdev_touch_is_chr(void) { return g_touch.is_chr; }
+
+void evdev_touch_close(void) {
+	if (g_touch.fd < 0) return;
+#ifdef __linux__
+	if (g_touch.want_grab && g_touch.is_chr) ioctl(g_touch.fd, EVIOCGRAB, (void *)0);
+#endif
+	close(g_touch.fd);
+	g_touch.fd = -1;
+}
+
+int evdev_touch_open(int scr_w, int scr_h) {
+	evdev_touch_close();
+	const char *dev = dev_input("CYBERSLATE_TOUCH", "pt_mt cyttsp goodix elan", "/dev/input/event1");
+	g_touch.want_grab = !strcmp(env_or("CYBERSLATE_EVDEV_GRAB", "0"), "1");
+	g_touch.eof_exit = !strcmp(env_or("CYBERSLATE_EVDEV_EOF_EXIT", "0"), "1");
+
+	struct stat st;
+	int is_fifo = (stat(dev, &st) == 0 && S_ISFIFO(st.st_mode));
+	/* For test FIFOs, open blocking first so writer connects before O_NONBLOCK (avoids immediate POLLHUP). */
+	int fd = open(dev, is_fifo ? (O_RDONLY | O_CLOEXEC) : (O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+	if (fd < 0) {
+		logm("evdev: can't open %s: %s", dev, strerror(errno));
+		return -1;
+	}
+	if (is_fifo) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+	g_touch.fd = fd;
+	g_touch.is_chr = (fstat(fd, &st) == 0 && S_ISCHR(st.st_mode));
+#ifdef __linux__
+	if (g_touch.want_grab && g_touch.is_chr) {
+		if (ioctl(fd, EVIOCGRAB, (void *)1) != 0)
+			logm("evdev: EVIOCGRAB on %s failed: %s", dev, strerror(errno));
+	}
+#endif
+	map_init(&g_touch.tm, fd, scr_w, scr_h);
+	g_touch.cur = g_touch.saw_mt = g_touch.st_down = g_touch.st_x = g_touch.st_y = 0;
+	for (int i = 0; i < MAX_SLOTS; i++) g_touch.id[i] = -1, g_touch.rx[i] = g_touch.ry[i] = 0;
+	g_touch.active = -1;
+	g_touch.wait_clear = 0;
+	g_touch.last_sx = g_touch.last_sy = -1;
+	g_touch.last_rx = g_touch.last_ry = 0;
+	g_touch.carry = 0;
+	logm("evdev: reading %s (%dx%d%s)", dev, scr_w, scr_h, g_touch.want_grab && g_touch.is_chr ? ", grabbed" : "");
+	return fd;
+}
+
+int evdev_touch_step(void) {
+	if (g_touch.fd < 0) return -1;
+	for (;;) {
+		ssize_t n = read(g_touch.fd, g_touch.buf + g_touch.carry, sizeof(g_touch.buf) - g_touch.carry);
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			if (errno == EAGAIN) return 0;
+			return -1;
+		}
+		if (n == 0) return -1;
+		size_t total = g_touch.carry + (size_t)n;
+		size_t count = total / sizeof(EvRaw);
+		size_t rem = total % sizeof(EvRaw);
+		for (size_t k = 0; k < count; k++) {
+			EvRaw ev;
+			memcpy(&ev, g_touch.buf + k * sizeof(EvRaw), sizeof(EvRaw));
+			if (ev.type == EV_ABS) {
+				if (ev.code == ABS_MT_SLOT) {
+					g_touch.saw_mt = 1;
+					g_touch.cur = (ev.value >= 0 && ev.value < MAX_SLOTS) ? ev.value : 0;
+				} else if (ev.code == ABS_MT_TRACKING_ID) {
+					g_touch.saw_mt = 1;
+					g_touch.id[g_touch.cur] = ev.value;
+				} else if (ev.code == ABS_MT_POSITION_X) {
+					g_touch.saw_mt = 1;
+					g_touch.rx[g_touch.cur] = ev.value;
+				} else if (ev.code == ABS_MT_POSITION_Y) {
+					g_touch.saw_mt = 1;
+					g_touch.ry[g_touch.cur] = ev.value;
+				} else if (!g_touch.saw_mt && ev.code == ABS_X) {
+					g_touch.st_x = ev.value;
+				} else if (!g_touch.saw_mt && ev.code == ABS_Y) {
+					g_touch.st_y = ev.value;
+				}
+				continue;
+			}
+			if (ev.type == EV_KEY && ev.code == BTN_TOUCH && !g_touch.saw_mt) {
+				g_touch.st_down = ev.value ? 1 : 0;
+				continue;
+			}
+			if (ev.type != EV_SYN || ev.code != SYN_REPORT) continue;
+
+			if (!g_touch.saw_mt) {
+				g_touch.id[0] = g_touch.st_down ? 1 : -1;
+				g_touch.rx[0] = g_touch.st_x;
+				g_touch.ry[0] = g_touch.st_y;
+			}
+			int down = 0, first = -1;
+			for (int i = 0; i < MAX_SLOTS; i++) {
+				if (g_touch.id[i] >= 0) {
+					if (first < 0) first = i;
+					down++;
+				}
+			}
+			if (down == 0) {
+				if (g_touch.active >= 0) {
+					ui_inject_touch("up", g_touch.last_sx, g_touch.last_sy, g_touch.last_rx, g_touch.last_ry);
+					g_touch.active = -1;
+				}
+				g_touch.wait_clear = 0;
+				continue;
+			}
+			if (g_touch.active >= 0 && g_touch.id[g_touch.active] < 0) {
+				ui_inject_touch("up", g_touch.last_sx, g_touch.last_sy, g_touch.last_rx, g_touch.last_ry);
+				g_touch.active = -1;
+				g_touch.wait_clear = 1;
+				continue;
+			}
+			if (g_touch.wait_clear) continue;
+			if (g_touch.active < 0) {
+				g_touch.active = first;
+				map_turn_now(&g_touch.tm);
+				int sx, sy;
+				map_point(&g_touch.tm, g_touch.rx[g_touch.active], g_touch.ry[g_touch.active], &sx, &sy);
+				g_touch.last_sx = sx, g_touch.last_sy = sy;
+				g_touch.last_rx = g_touch.rx[g_touch.active], g_touch.last_ry = g_touch.ry[g_touch.active];
+				ui_inject_touch("down", sx, sy, g_touch.last_rx, g_touch.last_ry);
+			} else {
+				int sx, sy;
+				map_point(&g_touch.tm, g_touch.rx[g_touch.active], g_touch.ry[g_touch.active], &sx, &sy);
+				if (sx != g_touch.last_sx || sy != g_touch.last_sy) {
+					g_touch.last_sx = sx, g_touch.last_sy = sy;
+					g_touch.last_rx = g_touch.rx[g_touch.active], g_touch.last_ry = g_touch.ry[g_touch.active];
+					ui_inject_touch("move", sx, sy, g_touch.last_rx, g_touch.last_ry);
+				}
+			}
+		}
+		if (rem > 0) memmove(g_touch.buf, g_touch.buf + count * sizeof(EvRaw), rem);
+		g_touch.carry = rem;
 	}
 }
 

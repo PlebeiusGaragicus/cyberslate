@@ -630,5 +630,45 @@ if os.path.exists(CYBERSLATE_HOST):
         d2.close()
         shutil.rmtree(app_tmp, ignore_errors=True)
 
+# ---- 10. Phase 2 Hotspot hardening: BLACKLIST clear, scan_ssid, duplicate removal, automatic WPA3->WPA2 fallback ----
+d3 = MockNetd()
+try:
+    d3.wait_event("state CONNECTED", secs=3.0)
+    d3.wpa.auto_connect = False
+    p_oscar = os.path.join(d3.tmp, "oscar-net")
+    wfile(p_oscar, "Oscar\n1\nmyhotspotpass\n")
+    os.chmod(p_oscar, 0o600)
+    rep_o1 = d3.cmd(f"add-file {p_oscar}")
+    oid1 = int(rep_o1.split()[-1])
+    # Re-adding Oscar must remove the stale duplicate rather than leaving two profiles
+    wfile(p_oscar, "Oscar\n1\nmyhotspotpass\n")
+    os.chmod(p_oscar, 0o600)
+    rep_o2 = d3.cmd(f"add-file {p_oscar}")
+    oid2 = int(rep_o2.split()[-1])
+    check("10a. add-file clears BLACKLIST, sets scan_ssid=1, and removes duplicate SSIDs",
+          "BLACKLIST clear" in d3.wpa.commands
+          and f"SET_NETWORK {oid2} scan_ssid 1" in d3.wpa.commands
+          and f"REMOVE_NETWORK {oid1}" in d3.wpa.commands,
+          str(d3.wpa.commands[-12:]))
+
+    # Simulate iOS/Android WPA2/WPA3-Transition hotspot rejecting SAE on Linux 4.9.77:
+    # netd must automatically downgrade key_mgmt to WPA-PSK + ieee80211w=0 and retry once!
+    d3.wpa.push_event("CTRL-EVENT-ASSOC-REJECT bssid=aa:bb:cc:dd:ee:ff status_code=1")
+    time.sleep(0.3)
+    check("10b. ASSOC-REJECT on WPA-PSK SAE profile auto-downgrades to WPA-PSK + ieee80211w 0 and retries",
+          f"SET_NETWORK {oid2} key_mgmt WPA-PSK" in d3.wpa.commands
+          and f"SET_NETWORK {oid2} ieee80211w 0" in d3.wpa.commands
+          and "REASSOCIATE" in d3.wpa.commands,
+          str(d3.wpa.commands[-10:]))
+
+    # Second failure after WPA2 fallback broadcasts auth_fail reason
+    e_af = len(d3.events)
+    d3.wpa.push_event("CTRL-EVENT-SSID-TEMP-DISABLED id=0 ssid=\"Oscar\" auth_failures=1 duration=10 reason=WRONG_KEY")
+    ev_af = d3.wait_event("auth_fail wrong_key", secs=2.0, start=e_af)
+    check("10c. Persistent auth failure broadcasts structured auth_fail reason",
+          ev_af == "auth_fail wrong_key", f"ev={ev_af} evs={d3.events[e_af:]}")
+finally:
+    d3.close()
+
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

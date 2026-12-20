@@ -453,4 +453,14 @@ void on_power(const char *what, int value);
 void ui_wake_hook(void);
 void ui_tick_hook(void);
 
+/* Direct non-blocking fd watches & in-process event injection (used by sysbus.c on Kobo) */
+int ui_poll_watch(int fd, void (*fn)(int fd, void *ud), void *ud);
+void ui_poll_unwatch(int fd);
+void ui_inject_touch(const char *what, int devx, int devy, int rawx, int rawy);
+void ui_inject_pagebtn(int which, int down);
+void ui_inject_type(const char *key);
+void ui_inject_key(const char *key);
+void ui_inject_kbd(int present);
+void ui_inject_wake(void);
+
 #endif

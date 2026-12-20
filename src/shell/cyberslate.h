@@ -297,6 +297,7 @@ int powerd_active(void);
 int powerd_cmd(const char *cmd, char *reply, size_t n);
 int powerd_state(char *out, size_t n);
 int powerd_subscribe_fd(void);
+int powerd_subscribe_shell_fd(void);
 
 /* netd_cli.c: standalone cyberslate-netd UNIX socket client (opt-in when socket exists) */
 int netd_active(void);
@@ -469,6 +470,7 @@ extern int bt_events;           /* shell.c's radio watcher is up: btfd's changes
 void bt_changed(int state);     /* btfd's BTstateChanged */
 extern int wifi_events;         /* … wifid's and cmd's to wifi_event */
 void wifi_event(int kind, int v);   /* 1 wirelessEnable, 2 signal of 5, 3 cmState code */
+void wifi_auth_failed(const char *why);   /* app_wifinets.c: netd reported auth/assoc failure while joining */
 int wifi_cm_code(const char *s);
 void wifi_ask_now(void);   /* ask acsbtfd if it's been EVERY_MS (in the background) */
 int bt_state(void);           /* -1 not known yet, 0 off, 1 on, 2 connected, 3 turning on, 4 turning off */
@@ -480,11 +482,26 @@ const char *bt_last_name(void);   /* the headphones last connected, else the fir
 void bt_connect_last(void);   /* Bluetooth on if off, then Connect those (in the background) */
 void bt_set(int on);          /* Bluetooth on or off (BTenable; the panel's tile) */
 
-/* hwkbd.c: a Bluetooth keyboard: its keys as the toolkit's lines, from a child of shell.c */
-void uhid_allow(void);        /* /dev/uhid root:bluetooth 0660, so btmanagerd can make the keyboard an input device */
-int hwkbd_present(void);      /* one is connected now */
-int hwkbd_has_pagekeys(void); /* hardware page-turn buttons present (Kobo F23/F24, Oasis PAGEUP/PAGEDOWN) */
-void hwkbd_run(int fifo_fd);  /* the child's loop: `kbd 1|0`, `type KEY`, `key pageup|pagedown` lines; never returns */
+/* hwkbd.c: Bluetooth keyboard and hardware page-turn buttons (polled directly in ui_loop()) */
+void uhid_allow(void);
+int hwkbd_present(void);
+int hwkbd_has_pagekeys(void);
+void hwkbd_run(int fifo_fd);
+int hwkbd_ctx_open(void);
+int hwkbd_ctx_pk_fd(void);
+int hwkbd_ctx_kbd_fd(void);
+int hwkbd_ctx_poll_hotplug(void);
+void hwkbd_ctx_step_pk(void);
+int hwkbd_ctx_step_kbd(void);
+void hwkbd_ctx_close(void);
+
+/* evdev_input.c: direct non-blocking evdev touch reader (polled directly in ui_loop()) */
+int evdev_touch_open(int scr_w, int scr_h);
+int evdev_touch_fd(void);
+int evdev_touch_step(void);
+void evdev_touch_close(void);
+int evdev_touch_is_eof_exit(void);
+int evdev_touch_is_chr(void);
 
 /* cyberslate.c / shell.c: opening and closing apps (Apps opens what's tapped); watch.c: the gesture that opens Apps */
 void cyberslate_open(const char *app);   /* chat, calendar, day, tomorrow, todo, todo:N, journal, blockclock, ssh, wifi,

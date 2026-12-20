@@ -51,9 +51,7 @@ void after_exit(const char *cmd) {
 	quit = 1;
 }
 
-Live *shell_live;
 pid_t shell_main_pid;
-char shell_fifo[300];
 
 static char front_app[32];
 static void front_check(void) {
@@ -72,11 +70,10 @@ const char *cyberslate_front_now(void) {
 }
 
 void ui_tick_hook(void) {
-	if (shell_live) shell_live->beat++;
 	int up = cyberslate_awake();
 	if (up) {
 		static unsigned hb_seq;
-		startup_heartbeat(shell_live ? shell_live->beat : ++hb_seq);
+		startup_heartbeat(++hb_seq);
 		wifi_icon_tick();
 	}
 	power_state_tick();
@@ -296,8 +293,6 @@ int main(int argc, char **argv) {
 	}
 	app = st.app;
 	shell_main_pid = getpid();
-	shell_live = mmap(NULL, sizeof(*shell_live), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-	if (shell_live == MAP_FAILED) shell_live = NULL;
 	defenv("CYBERSLATE_DIR", prog_dir);
 	defenv("CYBERSLATE_HOME", "/mnt/onboard/cyberslate");
 	char p[600];
@@ -307,27 +302,21 @@ int main(int argc, char **argv) {
 	defenv("CYBERSLATE_LOG", p);
 	defenv("CYBERSLATE_UI_MODE", "pause");
 #ifdef __linux__
-	int children = 1;
-	int evdev_child = 1;
+	int live_hw = !getenv("CYBERSLATE_INPUT");
+	int live_bus = !getenv("CYBERSLATE_INPUT");
 #else
-	int children = 0;
-	int evdev_child = !strcmp(env_or("CYBERSLATE_EVDEV", "0"), "1") && !getenv("CYBERSLATE_INPUT");
-	if (!getenv("CYBERSLATE_INPUT") && !evdev_child) setenv("CYBERSLATE_NO_INPUT", "1", 1);
+	int live_hw = 0;
+	int live_bus = !strcmp(env_or("CYBERSLATE_EVDEV", "0"), "1") && !getenv("CYBERSLATE_INPUT");
 #endif
-	if (children || evdev_child) {
-		snprintf(shell_fifo, sizeof(shell_fifo), "%s/input.%d", cs_run_dir(), (int)shell_main_pid);
-		unlink(shell_fifo);
-		if (mkfifo(shell_fifo, 0600) != 0) { perror("mkfifo"); return 1; }
-		setenv("CYBERSLATE_INPUT", shell_fifo, 1);
-	}
+	if (!getenv("CYBERSLATE_INPUT")) setenv("CYBERSLATE_NO_INPUT", "1", 1);
 
 	snprintf(front_app, sizeof(front_app), "%s", app);
-	if (ui_init() < 0) { if (shell_fifo[0]) unlink(shell_fifo); return 1; }
+	if (ui_init() < 0) return 1;
 	startup_stay = 1;
 	logm("%s start (pid %d, uptime %.2f s; ui in %.0f ms)", app, (int)shell_main_pid, uptime_s(), now_ms() - cyberslate_t0);
 	startup_entered();
 	secrets_move_all();
-	watchers_start_all(children, evdev_child);
+	watchers_start_all(live_hw, live_bus);
 	setup_hooks(&st, 0);
 	ui_on_frame = startup_note_frame;
 	ui_on_input = startup_note_input;
@@ -337,10 +326,9 @@ int main(int argc, char **argv) {
 		if (lock_wanted()) push(&lock_screen), lock_woke(), logm("lock: started locked (a wake)");
 	}
 	logm("loaded %.0f ms after start", now_ms() - cyberslate_t0);
-	watchers_start_input(evdev_child);
+	watchers_start_input(live_bus);
 	ui_loop();
-	if (shell_live && shell_live->hung) logm("closed by the hang watch");
-	else startup_leave();
+	startup_leave();
 
 	prog_closing();
 	while (depth() > 1) pop();
@@ -353,6 +341,5 @@ int main(int argc, char **argv) {
 	powerkey_take(0);
 	watchers_kill_all();
 	ui_close();
-	if (shell_fifo[0]) unlink(shell_fifo);
 	return exit_code;
 }

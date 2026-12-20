@@ -676,6 +676,31 @@ def main():
                     fsrv.close()
                     if os.path.exists(fake_sock):
                         os.unlink(fake_sock)
+            # 12. Phase 2: mode=no-emissions live enforcement and built-in bt_idle_min auto-off
+            if proc is not None:
+                stop_btd(proc)
+                proc = None
+            with open(rconf, "w") as f:
+                f.write("mode=\n")
+            proc, sock, pcm, state, rconf, logf = start_btd(tmp, hci_path)
+            wait_for(lambda: "state=ON" in btd_cmd(sock, "status"), timeout=3.0)
+            with open(rconf, "w") as f:
+                f.write("mode=no-emissions\n")
+            wait_for(lambda: "state=OFF" in btd_cmd(sock, "status"), timeout=3.0)
+            ok("mode=no-emissions turns Bluetooth off live inside cyberslate-btd")
+            stop_btd(proc)
+            proc = None
+            with open(rconf, "w") as f:
+                f.write("mode=\nbt_idle_min=1\n")
+            os.environ["CYBERSLATE_BTD_IDLE_S"] = "1"
+            try:
+                proc, sock, pcm, state, rconf, logf = start_btd(tmp, hci_path)
+                wait_for(lambda: "state=ON" in btd_cmd(sock, "status"), timeout=3.0)
+                wait_for(lambda: "state=OFF" in btd_cmd(sock, "status"), timeout=4.0)
+                ok("bt_idle_min auto-turns Bluetooth off when idle inside cyberslate-btd")
+            finally:
+                os.environ.pop("CYBERSLATE_BTD_IDLE_S", None)
+
         finally:
             if proc is not None:
                 stop_btd(proc)

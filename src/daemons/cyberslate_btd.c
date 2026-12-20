@@ -209,7 +209,7 @@ static int radio_blocked_by_mode(char *why, size_t wn) {
 	int blocked = 0;
 	while (fgets(line, sizeof(line), f)) {
 		line[strcspn(line, "\r\n")] = 0;
-		if (!strcmp(line, "mode=none")) {
+		if (!strcmp(line, "mode=none") || !strcmp(line, "mode=no-emissions") || !strcmp(line, "mode=no_emissions")) {
 			blocked = 1;
 			if (why && wn) snprintf(why, wn, "No emissions");
 			break;
@@ -217,6 +217,41 @@ static int radio_blocked_by_mode(char *why, size_t wn) {
 	}
 	fclose(f);
 	return blocked;
+}
+
+static uint32_t radio_bt_idle_ms(int *out_min) {
+	const char *ov = getenv("CYBERSLATE_BTD_IDLE_S");
+	int mins = 15;
+	if (cfg_radio_conf && cfg_radio_conf[0]) {
+		FILE *f = fopen(cfg_radio_conf, "r");
+		if (f) {
+			char line[128];
+			while (fgets(line, sizeof(line), f)) {
+				line[strcspn(line, "\r\n")] = 0;
+				if (!strncmp(line, "bt_idle_min=", 12)) {
+					int m = atoi(line + 12);
+					if (m >= 0) mins = m;
+				}
+			}
+			fclose(f);
+		}
+	}
+	if (out_min) *out_min = mins;
+	if (mins <= 0) return 0;
+	if (ov && *ov) {
+		int s = atoi(ov);
+		return s > 0 ? (uint32_t)s * 1000u : 0;
+	}
+	return (uint32_t)mins * 60000u;
+}
+
+static int front_is_bluetooth(void) {
+	FILE *f = fopen("/tmp/cyberslate/front", "r");
+	if (!f) return 0;
+	char b[32] = "";
+	int is_bt = fgets(b, sizeof(b), f) && !strncmp(b, "bluetooth", 9);
+	fclose(f);
+	return is_bt;
 }
 
 static void send_all(int fd, const char *s) {
@@ -1716,6 +1751,27 @@ static void housekeep_cb(btstack_timer_source_t *ts) {
 		radio_power_off();
 	}
 	uint32_t now_ms = btstack_run_loop_get_time_ms();
+	/* Built-in Bluetooth idle auto-off (config/radio.conf bt_idle_min, default 15 min) */
+	{
+		static uint32_t idle_since_ms = 0;
+		int im = 15;
+		uint32_t wait_ms = radio_bt_idle_ms(&im);
+		int busy = g_scanning || g_ble.scanning || g_ble.state != BLE_IDLE || g_hid_cid != 0 ||
+		           g_slots[0].active || g_slots[1].active ||
+		           g_conn_q[0].active || g_conn_q[1].active ||
+		           (g_pair_until && (int32_t)(g_pair_until - now_ms) > 0) ||
+		           front_is_bluetooth();
+		if (g_radio_want && g_hci_state == 2 && wait_ms > 0 && !busy) {
+			if (!idle_since_ms) idle_since_ms = now_ms ? now_ms : 1;
+			else if (now_ms - idle_since_ms >= wait_ms) {
+				btd_log("Bluetooth on with nothing connected for %d min: turning off (bt_idle_min)", im);
+				idle_since_ms = 0;
+				radio_power_off();
+			}
+		} else {
+			idle_since_ms = 0;
+		}
+	}
 	btd_mic_keep_tick(now_ms);
 	btd_conn_queue_pump(now_ms);
 	/* Unwedge stale A2DP suspend or SCO open handshake */

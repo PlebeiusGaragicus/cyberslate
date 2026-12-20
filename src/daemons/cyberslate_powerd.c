@@ -61,15 +61,21 @@ typedef struct {
 #define KEY_POWER 116
 #endif
 
-/* Exact 25-level Rossini frontlight LUT (0..24 -> 0..2047, from stock libfrontlight.so.1.0) */
+/* Exact 25-level frontlight LUTs:
+ *   FL_LUT:      0..24 -> 0..2047 (legacy / mock 2047-range backlight)
+ *   KOBO_FL_LUT: 0..24 -> 0..100  (perceptual curve for Kobo mxc_msp430.0: level 1 = genuinely dim 1%) */
 static const int FL_LUT[25] = {
 	0, 7, 10, 13, 16, 19, 37, 54, 72, 90, 108, 135, 170,
 	212, 252, 302, 366, 447, 549, 677, 840, 1046, 1305, 1633, 2047
 };
+static const int KOBO_FL_LUT[25] = {
+	0, 1, 2, 3, 4, 5, 7, 9, 11, 14, 17, 21, 25,
+	30, 35, 41, 48, 55, 63, 71, 80, 89, 95, 98, 100
+};
 #define FL_MAX_LEVEL 24
 
-enum { ST_ACTIVE = 0, ST_SCREENSAVER = 1, ST_READY_TO_SUSPEND = 2, ST_SUSPENDED = 3 };
-static const char *const STATE_NAMES[] = {"active", "screenSaver", "readyToSuspend", "suspended"};
+enum { ST_ACTIVE = 0, ST_SCREENSAVER = 1, ST_READY_TO_SUSPEND = 2, ST_SUSPENDED = 3, ST_PREPARING = 4 };
+static const char *const STATE_NAMES[] = {"active", "screenSaver", "readyToSuspend", "suspended", "preparing"};
 
 #define MAX_CLIENTS 16
 #define MAX_HOLDS   32
@@ -77,6 +83,7 @@ static const char *const STATE_NAMES[] = {"active", "screenSaver", "readyToSuspe
 typedef struct {
 	int fd;
 	int subscribed;
+	int shell_sub;
 	char buf[512];
 	size_t len;
 } Client;
@@ -102,11 +109,16 @@ static char cfg_sleep_hook[512];
 static char cfg_crit_hook[512];
 static char cfg_poweroff_cmd[512];
 static char cfg_cover_conf[256];
+static char cfg_light_conf[256];
+static char cfg_gpio_wake_dir[256];
+static char cfg_led_dir[256];
+static char cfg_battlog_path[256];
 
 static int cfg_poll_ms = 5000;
 static int cfg_hold_ms = 3000;
 static int cfg_suspend_delay_ms = 10000;
 static int cfg_rts_grace_ms = 4000;   /* grace window after readyToSuspend so radios & hwtcon finish before mem */
+static int cfg_sleep_prep_ms = 2500;  /* max wait for Shell sleep_ready ACK after sleep_prepare */
 static int cfg_ebusy_retry_ms = 2000;
 static int cfg_crit_pct = 2;
 static int cfg_crit_uv = 3460000;   /* 3460 mV = CONF_CRITBATTLEVEL */
@@ -114,6 +126,7 @@ static int cfg_no_netlink = 0;
 static int cfg_batt_watch_s = -1;   /* the battery watch's interval; -1: by the gauge (batt_watch_s), 0: none */
 static int cfg_wake_press_ms = 1000;   /* a press this soon after a resume is the one that woke it */
 static int cfg_warm_inv = -1;          /* 1 if raw 0 is warmest (Kobo lm3630a_led/color); -1 = auto */
+static int cfg_battlog_s = 60;
 
 /* ---- Runtime state ----------------------------------------------------------------------------------------------- */
 static volatile sig_atomic_t g_stop = 0;
@@ -181,6 +194,10 @@ static long long g_rtc_target = 0;     /* a client's wake (wall epoch; 0: none):
 static long long g_rtc_armed = 0;      /* what the RTC's alarm holds for this suspend (the RTC's own epoch; 0: none) */
 static int g_batt_watch = 0;           /* the suspend's resume was the battery watch: asleep again after one more reading */
 static double g_wake_press_until = 0;  /* a power press before this is the resume's own */
+static double g_prep_deadline = 0;     /* ST_PREPARING timeout */
+static char g_prep_reason[32] = "";
+static double g_last_battlog_ms = -1e9;
+static int g_bat_charge_uah = 0;
 
 /* ---- Time & file helpers ----------------------------------------------------------------------------------------- */
 static double now_ms(void) {
@@ -352,22 +369,58 @@ static int fl_level_to_raw(int level) {
 	if (level <= 0) return 0;
 	if (level > FL_MAX_LEVEL) level = FL_MAX_LEVEL;
 	if (g_fl_max_raw == 2047) return FL_LUT[level];
+	if (g_fl_max_raw == 100) return KOBO_FL_LUT[level];
 	int raw = (level * g_fl_max_raw + FL_MAX_LEVEL / 2) / FL_MAX_LEVEL;
 	return raw < 1 ? 1 : raw > g_fl_max_raw ? g_fl_max_raw : raw;
 }
 
 static int fl_raw_to_level(int raw) {
 	if (raw <= 0) return 0;
-	if (g_fl_max_raw != 2047) {
-		int lv = (raw * FL_MAX_LEVEL + g_fl_max_raw / 2) / g_fl_max_raw;
-		return lv < 1 ? 1 : lv > FL_MAX_LEVEL ? FL_MAX_LEVEL : lv;
+	if (g_fl_max_raw == 2047 || g_fl_max_raw == 100) {
+		const int *lut = g_fl_max_raw == 2047 ? FL_LUT : KOBO_FL_LUT;
+		int best = 0, best_d = 999999;
+		for (int i = 0; i <= FL_MAX_LEVEL; i++) {
+			int d = abs(lut[i] - raw);
+			if (d < best_d) best_d = d, best = i;
+		}
+		return best;
 	}
-	int best = 0, best_d = 999999;
-	for (int i = 0; i <= FL_MAX_LEVEL; i++) {
-		int d = abs(FL_LUT[i] - raw);
-		if (d < best_d) best_d = d, best = i;
+	int lv = (raw * FL_MAX_LEVEL + g_fl_max_raw / 2) / g_fl_max_raw;
+	return lv < 1 ? 1 : lv > FL_MAX_LEVEL ? FL_MAX_LEVEL : lv;
+}
+
+static void light_conf_save(void) {
+	if (!cfg_light_conf[0]) return;
+	char tmp[300], body[128];
+	snprintf(tmp, sizeof(tmp), "%s.tmp.%d", cfg_light_conf, (int)getpid());
+	int k = snprintf(body, sizeof(body), "light=%d\n", g_fl_level);
+	if (g_warm_max > 0 && g_warm_level >= 0)
+		snprintf(body + k, sizeof(body) - (size_t)k, "warmth=%d\n", g_warm_level);
+	if (write_str(tmp, body, 1) == 0) {
+		if (rename(tmp, cfg_light_conf) != 0) unlink(tmp);
 	}
-	return best;
+}
+
+static int light_conf_load(int *out_light, int *out_warmth) {
+	*out_light = -1;
+	*out_warmth = -1;
+	if (!cfg_light_conf[0]) return 0;
+	FILE *f = fopen(cfg_light_conf, "r");
+	if (!f) return 0;
+	char line[64];
+	int found = 0;
+	while (fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (!strncmp(line, "light=", 6)) {
+			int v = atoi(line + 6);
+			if (v >= 0 && v <= FL_MAX_LEVEL) *out_light = v, found = 1;
+		} else if (!strncmp(line, "warmth=", 7)) {
+			int v = atoi(line + 7);
+			if (v >= 0 && v <= 20) *out_warmth = v, found = 1;
+		}
+	}
+	fclose(f);
+	return found;
 }
 
 static void fl_write_raw(int raw) {
@@ -465,12 +518,20 @@ static void fl_init(void) {
 		}
 		g_fl_level = fl_raw_to_level(g_fl_raw);
 	}
-	const char *init_env = getenv("CYBERSLATE_POWERD_INIT_LIGHT");
-	if (init_env && *init_env && g_fl_raw == 0) {
-		int lv = atoi(init_env);
-		if (lv > 0 && lv <= FL_MAX_LEVEL) {
-			g_fl_level = lv;
-			fl_write_raw(fl_level_to_raw(lv));
+	int saved_light = -1, saved_warmth = -1;
+	int have_conf = light_conf_load(&saved_light, &saved_warmth);
+	if (have_conf && saved_light >= 0) {
+		g_fl_level = saved_light;
+		fl_write_raw(fl_level_to_raw(saved_light));
+		logf("restored persisted light=%d (raw=%d) from %s", g_fl_level, g_fl_raw, cfg_light_conf);
+	} else {
+		const char *init_env = getenv("CYBERSLATE_POWERD_INIT_LIGHT");
+		if (init_env && *init_env && g_fl_raw == 0) {
+			int lv = atoi(init_env);
+			if (lv > 0 && lv <= FL_MAX_LEVEL) {
+				g_fl_level = lv;
+				fl_write_raw(fl_level_to_raw(lv));
+			}
 		}
 	}
 
@@ -506,6 +567,24 @@ static void fl_init(void) {
 		} else {
 			g_warm_level = 0;
 		}
+		if (have_conf && saved_warmth >= 0) {
+			int lv = saved_warmth > g_warm_max ? g_warm_max : saved_warmth;
+			int wraw = g_warm_inv ? (g_warm_max - lv) : lv;
+			char wb[24];
+			snprintf(wb, sizeof(wb), "%d\n", wraw);
+			if (write_str(cfg_warm_sysfs, wb, 1) == 0) g_warm_level = lv;
+		} else {
+			const char *iw = getenv("CYBERSLATE_POWERD_INIT_WARMTH");
+			if (iw && *iw) {
+				int lv = atoi(iw);
+				if (lv >= 0 && lv <= g_warm_max) {
+					int wraw = g_warm_inv ? (g_warm_max - lv) : lv;
+					char wb[24];
+					snprintf(wb, sizeof(wb), "%d\n", wraw);
+					if (write_str(cfg_warm_sysfs, wb, 1) == 0) g_warm_level = lv;
+				}
+			}
+		}
 		logf("warmth: %s (level=%d/%d, inv=%d)", cfg_warm_sysfs, g_warm_level, g_warm_max, g_warm_inv);
 	}
 }
@@ -522,6 +601,7 @@ static int warm_set_level(int level) {
 		return -1;
 	}
 	g_warm_level = level;
+	light_conf_save();
 	return 0;
 }
 
@@ -532,11 +612,13 @@ static void fl_set_level(int level, int allow_while_asleep) {
 	if (g_state != ST_ACTIVE && !allow_while_asleep) {
 		g_fl_saved = level;
 		g_fl_level = level;
+		light_conf_save();
 		logf("light set %d deferred until wake (state=%s)", level, STATE_NAMES[g_state]);
 		return;
 	}
 	g_fl_level = level;
 	fl_write_raw(fl_level_to_raw(level));
+	light_conf_save();
 }
 
 static void fl_start_fade(int level, int ms) {
@@ -546,6 +628,7 @@ static void fl_start_fade(int level, int ms) {
 		g_fade_active = 0;
 		g_fl_saved = level;
 		g_fl_level = level;
+		light_conf_save();
 		logf("light fade %d deferred until wake", level);
 		return;
 	}
@@ -561,6 +644,7 @@ static void fl_start_fade(int level, int ms) {
 	g_fade_t0 = now_ms();
 	g_fade_dur = (double)ms;
 	g_fl_level = level;
+	light_conf_save();
 }
 
 static void fl_tick_fade(void) {
@@ -597,11 +681,78 @@ static int read_hall_closed(void) {
 	return g_cover_closed;
 }
 
+/* ---- Kobo gpio-keys deep-sleep wake gating, bezel LED, and built-in battery log ---------------------------------- */
+static void sync_gpio_wake_en(void) {
+	if (!cfg_gpio_wake_dir[0]) return;
+	char p[320];
+	/* Always disable PageUp/PageDown deep-sleep wake so bag bumps never wake Kobo from mem suspend */
+	snprintf(p, sizeof(p), "%s/PageUp.deepslp_wake_en", cfg_gpio_wake_dir);
+	if (access(p, W_OK) == 0) write_str(p, "0\n", 0);
+	snprintf(p, sizeof(p), "%s/PageDown.deepslp_wake_en", cfg_gpio_wake_dir);
+	if (access(p, W_OK) == 0) write_str(p, "0\n", 0);
+	/* Gate Hall magnetic cover deep-sleep wake strictly by cover=on|off */
+	snprintf(p, sizeof(p), "%s/Hall.deepslp_wake_en", cfg_gpio_wake_dir);
+	if (access(p, W_OK) == 0) write_str(p, cover_enabled() ? "1\n" : "0\n", 0);
+}
+
+static int led_set(const char *mode) {
+	if (!cfg_led_dir[0] || !mode || !*mode) return -1;
+	char tp[320], bp[320];
+	snprintf(tp, sizeof(tp), "%s/trigger", cfg_led_dir);
+	snprintf(bp, sizeof(bp), "%s/brightness", cfg_led_dir);
+	int ok = 0;
+	if (!strcmp(mode, "off")) {
+		if (access(tp, W_OK) == 0) write_str(tp, "none\n", 0);
+		ok = (write_str(bp, "0\n", 1) == 0);
+	} else if (!strcmp(mode, "on")) {
+		if (access(tp, W_OK) == 0) write_str(tp, "none\n", 0);
+		ok = (write_str(bp, "1\n", 1) == 0);
+	} else if (!strcmp(mode, "blink")) {
+		if (access(tp, W_OK) == 0) ok = (write_str(tp, "timer\n", 0) == 0);
+		write_str(bp, "1\n", 1);
+	} else {
+		return -1;
+	}
+	return ok ? 0 : -1;
+}
+
+static void write_battlog(void) {
+	if (!cfg_battlog_path[0] || !g_bat_valid) return;
+	g_last_battlog_ms = now_ms();
+	struct stat st;
+	int need_hdr = (stat(cfg_battlog_path, &st) != 0 || st.st_size == 0);
+	FILE *f = fopen(cfg_battlog_path, "a");
+	if (!f) return;
+	if (need_hdr)
+		fprintf(f, "# EPOCH CAP%% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP BT LIGHT IDLE_s HOLD (battlog.c)\n");
+	char front[32] = "-", awake_b[96] = "", holds[16] = "-";
+	if (read_str("/tmp/cyberslate/front", front, sizeof(front)) <= 0 || !front[0]) snprintf(front, sizeof(front), "-");
+	int pid = 0, bt = -1;
+	long touch = 0, idle = -1;
+	if (read_str("/tmp/cyberslate/awake", awake_b, sizeof(awake_b)) > 0 &&
+	    sscanf(awake_b, "%d %ld %15s %d", &pid, &touch, holds, &bt) == 4 && pid > 0 && kill(pid, 0) == 0) {
+		idle = (long)time(NULL) - touch;
+		if (idle < 0) idle = 0;
+	}
+	int ch_c = (!strcmp(g_bat_status, "Charging")) ? 'C' : (!strcmp(g_bat_status, "Full")) ? 'F' : 'D';
+	int asleep = (g_state != ST_ACTIVE) ? 1 : 0;
+	fprintf(f, "%lld %d %d %d %c %s 0 0 %d %d %d %ld %s\n",
+	        wall_s(), g_bat_pct, g_bat_charge_uah / 1000, g_bat_ua / 1000,
+	        ch_c, front, asleep, bt, g_fl_raw > 0 ? g_fl_level : 0, idle, holds);
+	fclose(f);
+}
+
 /* ---- Sleep, wake, suspend & RTC ---------------------------------------------------------------------------------- */
 static void enter_wake(const char *reason);
 
-static void enter_sleep(const char *reason) {
-	if (g_state != ST_ACTIVE) return;
+static int has_shell_subscriber(void) {
+	for (int i = 0; i < MAX_CLIENTS; i++)
+		if (g_clients[i].fd >= 0 && g_clients[i].shell_sub) return 1;
+	return 0;
+}
+
+static void finish_enter_sleep(const char *reason) {
+	g_prep_deadline = 0;
 	/* Save target level (if mid-fade, restore where fade was heading) and cut frontlight immediately */
 	g_fl_saved = g_fade_active ? g_fade_to_level : g_fl_level;
 	g_fade_active = 0;
@@ -618,8 +769,27 @@ static void enter_sleep(const char *reason) {
 	}
 }
 
+static void enter_sleep(const char *reason) {
+	if (g_state != ST_ACTIVE) return;
+	if (has_shell_subscriber() && cfg_sleep_prep_ms > 0) {
+		g_state = ST_PREPARING;
+		snprintf(g_prep_reason, sizeof(g_prep_reason), "%s", reason && *reason ? reason : "cmd");
+		g_prep_deadline = now_ms() + (double)cfg_sleep_prep_ms;
+		logf("sleep_prepare (%s); waiting up to %d ms for shell sleep_ready", g_prep_reason, cfg_sleep_prep_ms);
+		broadcast("sleep_prepare %s", g_prep_reason);
+		return;
+	}
+	finish_enter_sleep(reason);
+}
+
 static void enter_wake(const char *reason) {
 	if (g_state == ST_ACTIVE) return;
+	if (g_state == ST_PREPARING) {
+		g_state = ST_ACTIVE;
+		g_prep_deadline = 0;
+		logf("wake (%s) cancelled sleep_prepare", reason);
+		return;
+	}
 	g_state = ST_ACTIVE;
 	g_suspend_at = 0;
 	g_rtc_target = 0;   /* (a client sets its wake at each readyToSuspend: an old one must not outlive this sleep) */
@@ -707,6 +877,8 @@ static void do_suspend(void) {
 		return;
 	}
 
+	sync_gpio_wake_en();
+	write_battlog();
 	arm_rtc_wakealarm();
 	sync();
 
@@ -800,6 +972,8 @@ static void poll_battery(void) {
 	if (got_uv && uv > 0 && uv < 10000) uv *= 1000;   /* normalize mV -> uV if mock uses mV */
 	snprintf(p, sizeof(p), "%s/current_now", cfg_bat_dir);
 	read_int(p, &ua);
+	snprintf(p, sizeof(p), "%s/charge_now", cfg_bat_dir);
+	read_int(p, &g_bat_charge_uah);
 	snprintf(p, sizeof(p), "%s/status", cfg_bat_dir);
 	read_str(p, st, sizeof(st));
 	if (cfg_ac_online[0] && read_int(cfg_ac_online, &chg) == 0) chg = chg ? 1 : 0;
@@ -1117,6 +1291,15 @@ static void handle_cmd(Client *c, char *line) {
 	} else if (!strcmp(line, "sleep")) {
 		enter_sleep("cmd");
 		send_all(c->fd, "ok sleeping\n");
+	} else if (!strcmp(line, "sleep_ready")) {
+		if (g_state == ST_PREPARING) finish_enter_sleep(g_prep_reason);
+		send_all(c->fd, "ok\n");
+	} else if (!strcmp(line, "cover-sync")) {
+		sync_gpio_wake_en();
+		send_all(c->fd, "ok\n");
+	} else if (!strncmp(line, "led ", 4)) {
+		if (led_set(line + 4) == 0) send_all(c->fd, "ok\n");
+		else send_all(c->fd, "err led failed\n");
 	} else if (!strncmp(line, "wake", 4) && (line[4] == 0 || line[4] == ' ')) {
 		const char *why = line[4] == ' ' && line[5] ? line + 5 : "cmd";
 		enter_wake(why);
@@ -1124,6 +1307,10 @@ static void handle_cmd(Client *c, char *line) {
 	} else if (!strcmp(line, "poll")) {
 		poll_battery();
 		send_all(c->fd, "ok polled\n");
+	} else if (!strcmp(line, "subscribe shell")) {
+		c->subscribed = 1;
+		c->shell_sub = 1;
+		send_all(c->fd, "ok subscribed\n");
 	} else if (!strcmp(line, "subscribe")) {
 		c->subscribed = 1;
 		send_all(c->fd, "ok subscribed\n");
@@ -1141,8 +1328,11 @@ static void client_close(Client *c) {
 	close(fd);
 	c->fd = -1;
 	c->subscribed = 0;
+	c->shell_sub = 0;
 	c->len = 0;
 	hold_drop_owner(fd);
+	if (g_state == ST_PREPARING && !has_shell_subscriber())
+		finish_enter_sleep(g_prep_reason);
 	if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at <= 0)
 		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
 }
@@ -1249,6 +1439,17 @@ static void load_config(void) {
 	snprintf(cfg_crit_hook, sizeof(cfg_crit_hook), "%s", env_or("CYBERSLATE_POWERD_CRIT_HOOK", ""));
 	snprintf(cfg_poweroff_cmd, sizeof(cfg_poweroff_cmd), "%s", env_or("CYBERSLATE_POWERD_POWEROFF_CMD", "/sbin/poweroff"));
 	snprintf(cfg_cover_conf, sizeof(cfg_cover_conf), "%s", env_or("CYBERSLATE_POWERD_COVER_CONF", "/mnt/onboard/cyberslate/config/startup.conf"));
+#ifdef __linux__
+	snprintf(cfg_light_conf, sizeof(cfg_light_conf), "%s", env_or("CYBERSLATE_POWERD_LIGHT_CONF", "/mnt/onboard/cyberslate/config/light.conf"));
+	snprintf(cfg_gpio_wake_dir, sizeof(cfg_gpio_wake_dir), "%s", env_or("CYBERSLATE_POWERD_GPIO_WAKE_DIR", "/sys/devices/platform/gpio-keys"));
+	snprintf(cfg_led_dir, sizeof(cfg_led_dir), "%s", env_or("CYBERSLATE_POWERD_LED_DIR", "/sys/class/leds/LED"));
+	snprintf(cfg_battlog_path, sizeof(cfg_battlog_path), "%s", env_or("CYBERSLATE_POWERD_BATTLOG", "/mnt/onboard/cyberslate/logs/battery.tsv"));
+#else
+	snprintf(cfg_light_conf, sizeof(cfg_light_conf), "%s", env_or("CYBERSLATE_POWERD_LIGHT_CONF", ""));
+	snprintf(cfg_gpio_wake_dir, sizeof(cfg_gpio_wake_dir), "%s", env_or("CYBERSLATE_POWERD_GPIO_WAKE_DIR", ""));
+	snprintf(cfg_led_dir, sizeof(cfg_led_dir), "%s", env_or("CYBERSLATE_POWERD_LED_DIR", ""));
+	snprintf(cfg_battlog_path, sizeof(cfg_battlog_path), "%s", env_or("CYBERSLATE_POWERD_BATTLOG", ""));
+#endif
 
 	cfg_poll_ms = env_int("CYBERSLATE_POWERD_POLL_MS", 5000);
 	if (cfg_poll_ms < 50) cfg_poll_ms = 50;
@@ -1258,6 +1459,10 @@ static void load_config(void) {
 	if (cfg_suspend_delay_ms < 50) cfg_suspend_delay_ms = 50;
 	cfg_rts_grace_ms = env_int("CYBERSLATE_POWERD_RTS_GRACE_MS", 4000);
 	if (cfg_rts_grace_ms < 20) cfg_rts_grace_ms = 20;
+	cfg_sleep_prep_ms = env_int("CYBERSLATE_POWERD_SLEEP_PREP_MS", 2500);
+	if (cfg_sleep_prep_ms < 0) cfg_sleep_prep_ms = 0;
+	cfg_battlog_s = env_int("CYBERSLATE_POWERD_BATTLOG_S", 60);
+	if (cfg_battlog_s < 5) cfg_battlog_s = 5;
 	cfg_ebusy_retry_ms = env_int("CYBERSLATE_POWERD_EBUSY_RETRY_MS", 2000);
 	if (cfg_ebusy_retry_ms < 50) cfg_ebusy_retry_ms = 50;
 	cfg_crit_pct = env_int("CYBERSLATE_POWERD_CRIT_PCT", 2);
@@ -1336,6 +1541,8 @@ int main(int argc, char **argv) {
 	}
 
 	fl_init();
+	sync_gpio_wake_en();
+	if (cfg_led_dir[0]) led_set("off");
 
 #ifdef __linux__
 	discover_pwrkey();
@@ -1405,6 +1612,10 @@ int main(int argc, char **argv) {
 			double hl = (g_key_down_ms + (double)cfg_hold_ms) - t;
 			if (hl < (double)wait_ms) wait_ms = (int)hl;
 		}
+		if (g_state == ST_PREPARING && g_prep_deadline > 0) {
+			double pl = g_prep_deadline - t;
+			if (pl < (double)wait_ms) wait_ms = (int)pl;
+		}
 		if ((g_state == ST_SCREENSAVER || g_state == ST_READY_TO_SUSPEND) && suspend_holds_count() == 0 && g_suspend_at > 0) {
 			double sl = g_suspend_at - t;
 			if (sl < (double)wait_ms) wait_ms = (int)sl;
@@ -1430,6 +1641,7 @@ int main(int argc, char **argv) {
 						if (g_clients[i].fd < 0) {
 							g_clients[i].fd = cfd;
 							g_clients[i].subscribed = 0;
+							g_clients[i].shell_sub = 0;
 							g_clients[i].len = 0;
 							placed = 1;
 							break;
@@ -1453,6 +1665,9 @@ int main(int argc, char **argv) {
 		fl_tick_fade();
 		tick_key_hold();
 		if (now_ms() - g_last_bat_ms >= (double)cfg_poll_ms) poll_battery();
+		if (cfg_battlog_path[0] && now_ms() - g_last_battlog_ms >= (double)cfg_battlog_s * 1000.0) write_battlog();
+		if (g_state == ST_PREPARING && (now_ms() >= g_prep_deadline || !has_shell_subscriber()))
+			finish_enter_sleep(g_prep_reason);
 		if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at > 0 && now_ms() >= g_suspend_at)
 			begin_ready_to_suspend();
 		else if (g_state == ST_READY_TO_SUSPEND && suspend_holds_count() == 0 && g_suspend_at > 0 && now_ms() >= g_suspend_at)
