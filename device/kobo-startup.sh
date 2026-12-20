@@ -57,6 +57,7 @@ BTD_LOG=${CYBERSLATE_BTD_LOG:-$HOME_DIR/logs/btd.txt}
 BTD_DEV=${CYBERSLATE_BTD_DEV:-/dev/stpbt}
 APP_PID=${CYBERSLATE_APP_PID:-/tmp/cyberslate/app.pid}
 DEPLOY_DIR=${CYBERSLATE_DEPLOY_DIR:-$DIR/.deploy}
+NICKEL_FIFO=${CYBERSLATE_NICKEL_FIFO:-/tmp/nickel-hardware-status}
 LOG=${CYBERSLATE_STARTUP_LOG:-$HOME_DIR/logs/startup.txt}
 
 GUARD_POLL=${CYBERSLATE_GUARD_POLL:-15}
@@ -261,7 +262,35 @@ stop_all_cyberslate() {
 	rm -f "$POWERD_SOCK" "$NETD_SOCK" "$BTD_SOCK" "$BTD_PCM"
 }
 
+mute_nickel_fifo() {
+	# When Nickel isn't running, Kobo's udev scripts (bat/ac/plug/input/sd) block forever writing to
+	# the readerless /tmp/nickel-hardware-status FIFO. Point it at /dev/null while CyberSlate runs
+	# and reap any already-blocked udev helper shells (start_stock_kobo restores the real FIFO).
+	if [ -p "$NICKEL_FIFO" ]; then
+		rm -f "$NICKEL_FIFO" && ln -s /dev/null "$NICKEL_FIFO" 2>/dev/null || true
+	fi
+	if [ -d /proc ]; then
+		for p in /proc/[0-9]*; do
+			pid=${p#/proc/}
+			[ "$pid" = "$$" ] && continue
+			cmd=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null || true)
+			case "$cmd" in
+			*"/usr/local/Kobo/udev/bat"*|*"/usr/local/Kobo/udev/ac"*|*"/usr/local/Kobo/udev/plug"*|*"/usr/local/Kobo/udev/input"*)
+				kill "$pid" 2>/dev/null || true ;;
+			esac
+		done
+	fi
+}
+
+restore_nickel_fifo() {
+	if [ ! -p "$NICKEL_FIFO" ]; then
+		rm -f "$NICKEL_FIFO"
+		mkfifo "$NICKEL_FIFO" 2>/dev/null || true
+	fi
+}
+
 stop_stock_kobo() {
+	mute_nickel_fifo
 	# Stop sickel watchdog FIRST so killing nickel never triggers a Kobo watchdog reboot
 	for p in sickel nickel strickel fontickel hindenburg mtkbtd btservice dhcpcd dhcpcd-dbus wpa_supplicant; do
 		killall "$p" 2>/dev/null || true
@@ -270,14 +299,23 @@ stop_stock_kobo() {
 	for p in sickel nickel strickel fontickel hindenburg mtkbtd; do
 		killall -9 "$p" 2>/dev/null || true
 	done
+	# Wait briefly for killed Kobo processes to release /mnt/onboard file descriptors
+	i=0
+	while [ $i -lt 10 ]; do
+		if ! pidof nickel sickel hindenburg strickel fontickel >/dev/null 2>&1; then break; fi
+		usleep 200000 2>/dev/null || sleep 1
+		i=$((i + 1))
+	done
 }
 
 start_stock_kobo() {
 	note "kobo: starting stock hindenburg + nickel"
 	if [ -n "${CYBERSLATE_MOCK_STOCK_KOBO:-}" ]; then
+		restore_nickel_fifo
 		sh -c "$CYBERSLATE_MOCK_STOCK_KOBO" >>"$LOG" 2>&1 || true
 		return 0
 	fi
+	restore_nickel_fifo
 	# If nickel was SIGSTOPped during a live test, wake it back up cleanly
 	for p in hindenburg fontickel strickel nickel sickel; do
 		killall -CONT "$p" 2>/dev/null || true
@@ -431,21 +469,34 @@ do_ssh() {
 
 ensure_onboard_rw() {
 	# Stock rcS mounts /mnt/onboard with fmask=0022,dmask=0022; remount world-writable (0000) so sandboxed
-	# jail_uid Python apps can write to CYBERSLATE_HOME=/mnt/onboard/cyberslate (just like Kindle /mnt/us).
+	# jail_uid Python apps can write to CYBERSLATE_HOME=/mnt/onboard/cyberslate.
 	if grep -q ' /mnt/onboard vfat ' /proc/mounts 2>/dev/null && ! grep -q ' /mnt/onboard vfat [^ ]*fmask=0000' /proc/mounts 2>/dev/null; then
 		dev=$(awk '$2=="/mnt/onboard"{print $1; exit}' /proc/mounts)
-		if [ -n "$dev" ] && umount /mnt/onboard 2>/dev/null; then
-			mount -t vfat -o noatime,nodiratime,shortname=mixed,utf8,fmask=0000,dmask=0000 "$dev" /mnt/onboard 2>/dev/null || \
-				mount -t vfat -o noatime,nodiratime,shortname=mixed,utf8 "$dev" /mnt/onboard 2>/dev/null || true
+		if [ -n "$dev" ]; then
+			i=0
+			unmounted=0
+			while [ $i -lt 10 ]; do
+				if umount /mnt/onboard 2>/dev/null; then unmounted=1; break; fi
+				usleep 200000 2>/dev/null || sleep 1
+				i=$((i + 1))
+			done
+			if [ $unmounted = 1 ]; then
+				mount -t vfat -o noatime,nodiratime,shortname=mixed,utf8,fmask=0000,dmask=0000 "$dev" /mnt/onboard 2>/dev/null || \
+					mount -t vfat -o noatime,nodiratime,shortname=mixed,utf8 "$dev" /mnt/onboard 2>/dev/null || true
+			fi
 		fi
 	fi
 	mkdir -p "$HOME_DIR/logs" "$HOME_DIR/config" /mnt/onboard/books /mnt/onboard/received /mnt/onboard/audiobooks /mnt/onboard/podcasts 2>/dev/null || true
 	[ -f "$HOME_DIR/config/startup.conf" ] || printf 'start=only\n' > "$HOME_DIR/config/startup.conf" 2>/dev/null || true
+	if grep -q ' /mnt/onboard vfat ' /proc/mounts 2>/dev/null && ! grep -q ' /mnt/onboard vfat [^ ]*fmask=0000' /proc/mounts 2>/dev/null; then
+		note "onboard: warning: /mnt/onboard still not fmask=0000 (busy during remount)"
+	fi
 }
 
 do_launch() {
 	rm -f "$CHOSEN" "$FALLBACK"
 	killall on-animator.sh 2>/dev/null || true
+	mute_nickel_fifo
 	# Turn off the white boot-blinking bezel status LED left in [timer] trigger by rcS
 	if [ -w /sys/class/leds/LED/trigger ]; then
 		echo none > /sys/class/leds/LED/trigger 2>/dev/null || true
@@ -559,6 +610,7 @@ kobo)
 	;;
 reclaim)
 	rm -f "$CHOSEN" "$FALLBACK"
+	stop_all_cyberslate
 	stop_stock_kobo
 	do_launch
 	;;

@@ -89,6 +89,7 @@ sleep 60
     env["CYBERSLATE_BTD_PCM"] = f"{sb['tmp']}/a2dp.pcm"
     env["CYBERSLATE_APP_PID"] = f"{sb['tmp']}/app.pid"
     env["CYBERSLATE_DEPLOY_DIR"] = f"{sb['dir']}/.deploy"
+    env["CYBERSLATE_NICKEL_FIFO"] = f"{sb['tmp']}/nickel-hardware-status"
     env["CYBERSLATE_STARTUP_LOG"] = f"{sb['home']}/logs/startup.txt"
     env["CYBERSLATE_GUARD_POLL"] = "1"
     env["CYBERSLATE_GUARD_STALL"] = "2"
@@ -283,18 +284,28 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
     kill_sandbox_bg(sb_g2)
     check("5b. guard heartbeat stall falls back to stock Kobo UI", ok_g2)
 
-    # ---- 6. kobo / poweroff / reboot actions -----------------------------------------------------------------------
+    # ---- 6. kobo / poweroff / reboot actions & nickel-hardware-status FIFO lifecycle -------------------------------
     sb_act = make_sandbox(f"{td}/sb-act")
+    nf = sb_act["env"]["CYBERSLATE_NICKEL_FIFO"]
+    os.mkfifo(nf)
+    # boot/launch mutes the FIFO to /dev/null so udev helpers never block when Nickel is stopped
+    run_sh(sb_act, "boot")
+    wait_for(lambda: os.path.islink(nf) and os.readlink(nf) == "/dev/null", timeout=3.0)
+    kill_sandbox_bg(sb_act)
+    check("6a. launch replaces readerless nickel-hardware-status FIFO with /dev/null symlink",
+          os.path.islink(nf) and os.readlink(nf) == "/dev/null")
     r_kobo = run_sh(sb_act, "kobo")
-    check("6a. `kobo` marks kobo-chosen and starts stock Kobo UI",
+    import stat as _stat
+    check("6b. `kobo` marks kobo-chosen, restores real FIFO, and starts stock Kobo UI",
           r_kobo.returncode == 0
           and os.path.exists(sb_act["env"]["CYBERSLATE_KOBO_CHOSEN"])
+          and os.path.exists(nf) and _stat.S_ISFIFO(os.lstat(nf).st_mode)
           and "mock-stock-kobo" in events(sb_act))
     r_po = run_sh(sb_act, "poweroff")
-    check("6b. `poweroff` stops CyberSlate cleanly and calls poweroff",
+    check("6c. `poweroff` stops CyberSlate cleanly and calls poweroff",
           r_po.returncode == 0 and "mock-poweroff" in events(sb_act))
     r_rb = run_sh(sb_act, "reboot")
-    check("6c. `reboot` stops CyberSlate cleanly and calls reboot",
+    check("6d. `reboot` stops CyberSlate cleanly and calls reboot",
           r_rb.returncode == 0 and "mock-reboot" in events(sb_act))
 
 print("all as expected" if all(ok) else f"{ok.count(False)} FAILED")
