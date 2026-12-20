@@ -874,7 +874,11 @@ static void toast_draw(void) {
 	}
 	hot(1, x, y, w, h, 18);
 }
-static void toast_event(const Ev *e) { if (e->type == EV_TAP || e->type == EV_SWIPE) pop(); }
+static void deliver(Ev *e);
+static void toast_event(const Ev *e) {
+	if (e->type == EV_KEY) { Ev k = *e; pop(); deliver(&k); return; }
+	if (e->type == EV_TAP || e->type == EV_SWIPE) pop();
+}
 static void toast_tick(void) {
 	if (now_ms() - toast_at >= (toast_sub[0] ? TOAST_NOTE_MS : TOAST_MS) && top() == &toast_screen) pop();
 }
@@ -1163,6 +1167,16 @@ static void handle_line(char *line) {
 		on_power(what, atoi(a));   /* (radio, headphone button, wake source, accelerometer orientation: not input) */
 		return;
 	}
+	if (!strcmp(what, "pagebtn")) {
+		if (b && cs < accept_cs) return;   /* never drop a button release across tap_reset() */
+		if (b) {
+			last_input_ms = now_ms();
+			keep_awake();
+			if (ui_on_input) ui_on_input();
+		}
+		if (ui_on_pagebtn) ui_on_pagebtn(!strcmp(a, "top") ? 0 : 1, b);
+		return;
+	}
 	if (cs < accept_cs) return;
 	last_input_ms = now_ms();
 	if (!strcmp(what, "type")) {
@@ -1182,12 +1196,6 @@ static void handle_line(char *line) {
 		keep_awake();
 		if (ui_on_input) ui_on_input();
 		deliver(&e);
-		return;
-	}
-	if (!strcmp(what, "pagebtn")) {
-		keep_awake();
-		if (ui_on_input) ui_on_input();
-		if (ui_on_pagebtn) ui_on_pagebtn(!strcmp(a, "top") ? 0 : 1, b);
 		return;
 	}
 	if (!strcmp(what, "finger") && k == 6) {   /* (the Mac's: "finger down|move|up N X Y") */

@@ -321,8 +321,9 @@ void pagebtn_tick(void) {
 			if (pb[b].stage == 2) {
 				int act = gest_get(b == 0 ? G_TOP_DHOLD : G_BOT_DHOLD);
 				if (act != ACT_NONE) exec_act(b, "double_hold", act);
+			} else {
+				logm("button: %s stage1 held -> ignored", b == 0 ? "top" : "lower");
 			}
-			/* stage 1 hold is intentionally ignored so resting a thumb on a button does nothing */
 		}
 		if (pb[b].pend && now >= pb[b].pend_at + dwin) flush_pend(b);
 	}

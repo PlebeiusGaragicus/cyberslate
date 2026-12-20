@@ -1441,7 +1441,9 @@ void icon_wordmark(double cx, double cy, double s, int g) {   /* "CS" in the fac
 	text(CYBER, pt, cx - w / 2, cy - cap / 2 - (ascent(CYBER, pt) - cap), g, "CS");
 }
 static int wf_pages(void) { return cy_n > 0 ? (cy_n + WF_PER - 1) / WF_PER : 1; }
+static int wf_key_turned;
 static void wf_draw(void) {
+	wf_key_turned = 0;
 	clear_screen(WHITE);
 	header("Wordmark", NULL, 0);
 	cy_load();
@@ -1489,8 +1491,11 @@ static void wf_event(const Ev *e) {
 		return;
 	}
 	if (e->type == EV_KEY) {
-		int p = wf_page + (!strcmp(e->key, "pageup") ? -1 : 1);
-		if (p >= 0 && p < wf_pages()) wf_page = p, redraw(RD_FAST);
+		int n = wf_pages();
+		if (n < 2 || (n == 2 && wf_key_turned)) return;
+		wf_page = (wf_page + (!strcmp(e->key, "pageup") ? -1 : 1) + n) % n;
+		wf_key_turned = 1;
+		redraw(RD_FAST);
 		return;
 	}
 	if (e->type != EV_TAP) return;
@@ -1508,7 +1513,9 @@ static void wf_event(const Ev *e) {
 static void wf_enter(void) { wf_page = -1; }   /* (opens on the page of the face shown) */
 Screen wordmark_screen = {.name = "wordmark", .enter = wf_enter, .draw = wf_draw, .event = wf_event};
 
+static int apps_key_turned;
 static void apps_draw(void) {   /* a header without ‹ or ✕ (header() always draws one): the title and the indicator */
+	apps_key_turned = 0;
 	clear_screen(WHITE);
 	clock_draw();
 	wordmark();
@@ -1551,12 +1558,13 @@ static void apps_event(const Ev *e) {
 		redraw(RD_FAST);
 		return;
 	}
-	if (e->type == EV_KEY) {   /* hardware page-turn buttons switch Apps pages */
+	if (e->type == EV_KEY) {   /* hardware page-turn buttons cycle Apps pages (wrapping like Read Along / Podcasts) */
 		apps_page_fit();
-		int p = apps_page + (!strcmp(e->key, "pageup") ? -1 : 1);
-		if (p < 0 || p >= apps_pages()) return;
-		apps_page = p;
-		logm("apps: page %d of %d", p + 1, apps_pages());
+		int n = apps_pages();
+		if (n < 2 || (n == 2 && apps_key_turned)) return;
+		apps_page = (apps_page + (!strcmp(e->key, "pageup") ? -1 : 1) + n) % n;
+		apps_key_turned = 1;
+		logm("apps: page %d of %d", apps_page + 1, n);
 		redraw(RD_FAST);
 		return;
 	}
@@ -1580,7 +1588,9 @@ Screen apps_screen = {.name = "apps", .enter = apps_enter, .draw = apps_draw, .e
 		      .resume = apps_resume, .leave = apps_leave, .moves = 1};   /* (moves: holds) */
 
 /* Settings and Experiments folders (paged 4-across grid, same geometry as Apps) */
+static int util_key_turned;
 static void util_draw(void) {
+	util_key_turned = 0;
 	clear_screen(WHITE);
 	header(folder == 2 ? "Experiments" : "Settings", NULL, 0);
 	int n = util_pages();
@@ -1603,9 +1613,11 @@ static void util_event(const Ev *e) {
 		return;
 	}
 	if (e->type == EV_KEY) {
-		int p = util_page + (!strcmp(e->key, "pageup") ? -1 : 1);
-		if (p < 0 || p >= util_pages()) return;
-		util_page = p;
+		int n = util_pages();
+		if (n < 2 || (n == 2 && util_key_turned)) return;
+		util_page = (util_page + (!strcmp(e->key, "pageup") ? -1 : 1) + n) % n;
+		util_key_turned = 1;
+		logm("%s: page %d of %d", folder == 2 ? "experiments" : "utilities", util_page + 1, n);
 		redraw(RD_FAST);
 		return;
 	}

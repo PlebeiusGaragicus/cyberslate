@@ -46,12 +46,14 @@ def dhold(s, which, gap_s=0.10, hold_s=0.55, wait=0.45):
     s._line(f"pagebtn {which} 1 0 0"); time.sleep(hold_s)
     s._line(f"pagebtn {which} 0 0 0"); time.sleep(wait)
 
-# 1. Non-audio gestures on Apps
+# 1. Non-audio gestures on Apps (2 pages: page buttons wrap around)
 s = Slate("apps", host=host, env={"CYBERSLATE_PAGEKEYS": "1"}, wait=1.0)
-press(s, "bot", hold_s=0.05, wait=0.50)
-check("reading/apps: single press lower -> pagedown", s.logged("pagebtn: lower press -> page"))
 press(s, "top", hold_s=0.05, wait=0.50)
-check("reading/apps: single press top -> pageup", s.logged("pagebtn: top press -> page"))
+check("apps: single press top on page 1 wraps to page 2",
+      s.logged("pagebtn: top press -> page") and s.logged("apps: page 2 of 2"))
+press(s, "bot", hold_s=0.05, wait=0.50)
+check("apps: single press lower on page 2 wraps to page 1",
+      s.logged("pagebtn: lower press -> page") and s.logged("apps: page 1 of 2"))
 
 # Accidental single hold must do nothing (no Voice memo, no Shortcuts, no extra page turn)
 n_pg = s.logtext().count("pagebtn:")
@@ -60,11 +62,12 @@ press(s, "top", hold_s=0.55, wait=0.45)
 check("accidental single hold does nothing (no voice/shortcuts/page)",
       s.logtext().count("pagebtn:") == n_pg and not s.logged("a voice memo") and not s.logged("page button: the menu"))
 
-# Quick double-click outside audio when double-click is Off -> 2 page turns
+# Quick double-click outside audio when double-click is Off -> fires 2 page events, and on 2-page Apps still switches cleanly once
 n_bot_pg = s.logtext().count("pagebtn: lower press -> page")
+n_p2 = s.logtext().count("apps: page 2 of 2")
 dbl(s, "bot", gap_s=0.09, wait=0.35)
-check("quick double-click outside audio turns 2 pages",
-      s.logtext().count("pagebtn: lower press -> page") == n_bot_pg + 2)
+check("quick double-click outside audio turns pages without bouncing 1->2->1 on 2-page Apps",
+      s.logtext().count("pagebtn: lower press -> page") == n_bot_pg + 2 and s.logtext().count("apps: page 2 of 2") == n_p2 + 1)
 
 # Double-click hold top -> opens Shortcuts, and again closes it
 dhold(s, "top", gap_s=0.10, hold_s=0.55, wait=0.4)
