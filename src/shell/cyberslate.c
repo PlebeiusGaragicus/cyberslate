@@ -238,8 +238,12 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	screensaver_faces = py_faces;   /* (… and Screensaver offers it) */
 	screensaver_chosen = face_chosen;   /* (choosing a face with empty cache fetches immediately) */
 	wifi_need_init();   /* (Wi-Fi on only when needed: wifi_need.c) */
-	ssh_stay_file = env_or("CYBERSLATE_STAY_FILE", "/mnt/us/sshd/stay-on");   /* (SSH's "Stay on": development; every process, the
-		watcher's sleep daemon too; the variable: tests) */
+	if (getenv("CYBERSLATE_STAY_FILE")) ssh_stay_file = getenv("CYBERSLATE_STAY_FILE");
+	else if (startup_is_kobo()) {
+		static char kstay[600];
+		snprintf(kstay, sizeof(kstay), "%s/config/ssh-stay-on", env_or("CYBERSLATE_HOME", "/mnt/onboard/cyberslate"));
+		ssh_stay_file = kstay;
+	} else ssh_stay_file = "/mnt/us/sshd/stay-on";   /* (SSH's "Stay on": development; every process, the watcher's sleep daemon too) */
 	wifi_off_keeps_bt = 1;   /* (Wi-Fi off in one tap; Bluetooth on again) */
 	wifi_app_screen = &wifinets_screen;   /* (the control center's Wi-Fi ›: saved networks) */
 	/* the control center layout: Bluetooth Wi-Fi Boondocking/SSH · Battery Sync Tickets · Today To-do Dream catcher

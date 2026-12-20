@@ -14,6 +14,7 @@
  */
 #include <signal.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,13 @@ enum { HOT_TOGGLE = 1, HOT_WIFI, HOT_WAKE, HOT_SHARE, HOT_STAY };
 #define WAKE_Y 734.0   /* the switch's row (ssh_wake_file set) */
 #define STAY_Y 636.0   /* "Stay on" row above WAKE_Y (replaces the explanatory note when ssh_stay_file is set) */
 
+static int ssh_port(void) { return startup_is_kobo() ? 22 : PORT; }
+static void ensure_parent(const char *path) {
+	char dir[600];
+	snprintf(dir, sizeof(dir), "%s", path);
+	char *sl = strrchr(dir, '/');
+	if (sl && sl > dir) { *sl = 0; mkdir(dir, 0755); }
+}
 static int wake_on(void) { return ssh_wake_file && access(ssh_wake_file, F_OK) == 0; }
 static int idle_secs(void) {   /* > 0: this SSH was started by a wake and stops after that long with no login */
 	char b[32];
@@ -176,13 +184,15 @@ static void draw(void) {
 				 radio == 0 ? "Wi-Fi is off" : "Waiting for Wi-Fi…");
 			wifi_button(286);
 		} else {
+			int port = ssh_port();
 			text_box(BOLD, 26, MARGIN, 210, DW - 2 * MARGIN, 100, CENTRE, BLACK, ip);
-			snprintf(s, sizeof(s), "ssh -p %d root@%s", PORT, ssh_name ? ssh_name : ip);
+			if (port == 22) snprintf(s, sizeof(s), "ssh root@%s", ip);
+			else snprintf(s, sizeof(s), "ssh -p %d root@%s", port, ssh_name ? ssh_name : ip);
 			text_box(MONO, 10, MARGIN, 310, DW - 2 * MARGIN, 40, CENTRE, DARK, s);
 		}
 		double py = 380, x = MARGIN + 24, rw = DW - 2 * MARGIN - 48;
 		panel(MARGIN, py, DW - 2 * MARGIN, 230);
-		snprintf(s, sizeof(s), "%d · key login only", PORT);
+		snprintf(s, sizeof(s), "%d · key login only", ssh_port());
 		kv_row(x, py + 12, rw, "Port", s);
 		long t0 = started_at(), left = (MAX_SECS - (time(NULL) - t0)) / 60;
 		time_t end = t0 + MAX_SECS;
@@ -201,14 +211,15 @@ static void draw(void) {
 					: "While SSH is on the Kindle stays awake. Pressing the power button turns SSH off and puts "
 					  "the Kindle to sleep.");
 	} else {
+		int port = ssh_port();
 		if (ssh_stay_file)   /* (shorter: "Stay on" has the room below) */
 			snprintf(s, sizeof(s), "Turning it on turns Wi-Fi on and starts an SSH server on port %d (key login only; %d key%s). "
-					       "It keeps the Kindle awake.", PORT, keys, keys == 1 ? "" : "s");
+					       "It keeps the Kindle awake.", port, keys, keys == 1 ? "" : "s");
 		else snprintf(s, sizeof(s),
 			 "Turning it on %sstarts an SSH server on Wi-Fi port %d (key login only; %d key%s in "
 			 "%s). It keeps the Kindle awake and stops by itself after 2 hours, "
 			 "or when you put the Kindle to sleep.",
-			 ssh_script ? "turns Wi-Fi on and " : "", PORT, keys, keys == 1 ? "" : "s",
+			 ssh_script ? "turns Wi-Fi on and " : "", port, keys, keys == 1 ? "" : "s",
 			 ssh_keys_file ? ssh_keys_file : "cyberslate/ssh/authorized_keys");
 		text_wrap(SANS, 11, MARGIN, 230, DW - 2 * MARGIN, 0, 0, LEFT, BLACK, s);
 		double py = ssh_stay_file ? 410 : 470;   /* (room for the Wi-Fi button above "Stay on") */
@@ -265,7 +276,7 @@ static void event(const Ev *e) {
 	if (e->type == EV_TAP && e->hot == HOT_SHARE && ssh_share_open) { ssh_share_open(); return; }
 	if (e->type == EV_TAP && e->hot == HOT_STAY && ssh_stay_file) {
 		int on = !ssh_stay_on();
-		if (on) { FILE *f = fopen(ssh_stay_file, "w"); if (f) fputs("SSH stays on (the SSH app's Stay on: development)\n", f), fclose(f); }
+		if (on) { ensure_parent(ssh_stay_file); FILE *f = fopen(ssh_stay_file, "w"); if (f) fputs("SSH stays on (the SSH app's Stay on: development)\n", f), fclose(f); }
 		else unlink(ssh_stay_file);
 		logm("ssh: stay on: %s%s", on ? "on" : "off", ssh_stay_on() == on ? "" : " (failed)");
 		redraw(RD_FAST);
@@ -274,7 +285,7 @@ static void event(const Ev *e) {
 	if (e->type == EV_TAP && e->hot == HOT_WAKE && ssh_stay_on()) return;   /* (Stay on has it: the switch is grey) */
 	if (e->type == EV_TAP && e->hot == HOT_WAKE && ssh_wake_file) {
 		int on = !wake_on();
-		if (on) { FILE *f = fopen(ssh_wake_file, "w"); if (f) fputs("SSH starts at every wake (the SSH app)\n", f), fclose(f); }
+		if (on) { ensure_parent(ssh_wake_file); FILE *f = fopen(ssh_wake_file, "w"); if (f) fputs("SSH starts at every wake (the SSH app)\n", f), fclose(f); }
 		else unlink(ssh_wake_file);
 		logm("ssh: back on after sleep: %s%s", on ? "on" : "off", wake_on() == on ? "" : " (failed)");
 		redraw(RD_FAST);

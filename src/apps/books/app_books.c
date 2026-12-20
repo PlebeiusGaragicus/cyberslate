@@ -4,10 +4,10 @@
  * The list: Amazon's catalog (/var/local/cc.db, with the sqlite3 tool) of *documents*, what you
  * put on the Kindle yourself over USB or with Send to Kindle (LIBRARY_WHERE in apps.h), plus the
  * book files our Reader can read that the catalog doesn't list (EPUBs in books/, reader_find_cmd).
- * A 5x4 grid of covers (the catalog's thumbnail; without one, the title on a plain card) with a thin
+ * A 4x4 grid of covers (the catalog's thumbnail; without one, the title on a plain card) with a thin
  * progress bar (our Reader's, if you read it there, else Amazon's). Recent (last opened, by either
- * reader) or A–Z: the header's right button, remembered in kapps/library.sort. Swipe, the page keys
- * or the ‹ / › cards turn pages.
+ * reader) or A–Z: the header's right button, remembered in kapps/library.sort. Swipe or the page keys
+ * turn pages.
  *
  * Tap a cover: opens book_sheet_screen over the grid (a lifted hardcover with Read, Read and Listen,
  * Listen when a voice is available, and Chat for DRM-free EPUB, AZW3, MOBI, AZW or KFX ingested once
@@ -47,33 +47,24 @@ static int page;
 static Book *sel;
 extern Screen book_sheet_screen;
 
-#define COLS 5
+#define COLS 4
 #define ROWS 4
 #define PER_PAGE (COLS * ROWS)
 #define GRID_Y (HEADER_H + 22)
 #define PAGER_Y (DH - 64)
 #define CW ((DW - 2 * MARGIN) / COLS)
-#define GRID_BOT (DH - 14)
+#define GRID_BOT (DH - 48)
 #define RH ((GRID_BOT - GRID_Y) / ROWS)
 #define CB_H (RH - 26)
 #define CB_W (CW - 16)
 enum { HOT_SORT = 1, HOT_LOCALSEND = 2, HOT_BOOK0 = 100, HOT_READ = 50, HOT_KINDLE = 51 };
 
-/* pages: first page 19 + ›, middle pages ‹ + 18 + ›, last ‹ + up to 19 (single page: all 20) */
-static int npages(void) {
-	if (!nbooks || nbooks <= PER_PAGE) return 1;
-	int rest = nbooks - (PER_PAGE - 1);
-	return rest <= PER_PAGE - 1 ? 2 : 2 + (rest - (PER_PAGE - 1) + PER_PAGE - 3) / (PER_PAGE - 2);
-}
-static int page_start(int p) {   /* first book index on page P */
-	if (p <= 0) return 0;
-	return (PER_PAGE - 1) + (p - 1) * (PER_PAGE - 2);
-}
-static int page_end(int p) {     /* one past last */
-	int e = p + 1 >= npages() ? nbooks : page_start(p + 1);
+static int npages(void) { return nbooks ? (nbooks + PER_PAGE - 1) / PER_PAGE : 1; }
+static int page_start(int p) { return p <= 0 ? 0 : p * PER_PAGE; }
+static int page_end(int p) {
+	int e = (p + 1) * PER_PAGE;
 	return e > nbooks ? nbooks : e;
 }
-static int first_slot(int p) { return p > 0 ? 1 : 0; }
 
 static void free_books(void) {
 	for (int i = 0; i < nbooks; i++) {
@@ -321,25 +312,13 @@ static void draw_book(int i, int slot) {
 	}
 	if (b->pct > 0) {
 		round_rect(x, ry + CB_H + 8, cw, 6, 3, LIGHT);
+		draw_tint_begin(28, 92, 168);
 		round_rect(x, ry + CB_H + 8, cw * b->pct / 100 < 6 ? 6 : cw * b->pct / 100, 6, 3, BLACK);
+		draw_tint_end();
 	}
 	/* (the press never inverts the cover: a picture inverted with DU leaves its ghost; a strip under it does, where the
 	 * progress bar is) */
 	hot_shape(HOT_BOOK0 + i, cx + 2, ry - 4, CW - 4, RH - 2, x, ry + CB_H + 4, cw, 14, 4);
-}
-
-/* a slot that turns the page: a card like a title card, a big chevron, "2 / 5" under it */
-static void arrow_card(int slot, int d) {
-	double cx = MARGIN + (slot % COLS) * CW, ry = GRID_Y + (slot / COLS) * RH;
-	double cw = CB_H * 2 / 3 > CB_W ? CB_W : CB_H * 2 / 3, ch = CB_H, x = cx + (CW - cw) / 2, y = ry, mx = x + cw / 2, my = y + ch / 2 - 14;
-	round_rect(x, y, cw, ch, 6, WHITE);
-	round_frame(x, y, cw, ch, 6, 2.5, BLACK);
-	line(mx - 12 * d, my - 26, mx + 12 * d, my, 6, BLACK);
-	line(mx + 12 * d, my, mx - 12 * d, my + 26, 6, BLACK);
-	char s[24];
-	snprintf(s, sizeof(s), "%d / %d", page + 1 + d, npages());
-	text_box(SEMI, 8, x, my + 40, cw, 30, CENTRE, DARK, s);
-	hot(d > 0 ? HOT_NEXT : HOT_PREV, cx + 2, ry - 4, CW - 4, RH - 2, 10);
 }
 
 static void draw(void) {
@@ -360,10 +339,22 @@ static void draw(void) {
 		return;
 	}
 	covers_for_page();
-	int i0 = page_start(page), i1 = page_end(page), s0 = first_slot(page);
-	for (int i = i0; i < i1; i++) draw_book(i, s0 + i - i0);
-	if (page > 0) arrow_card(0, -1);
-	if (page + 1 < npages()) arrow_card(PER_PAGE - 1, 1);
+	int i0 = page_start(page), i1 = page_end(page);
+	for (int i = i0; i < i1; i++) draw_book(i, i - i0);
+	int np = npages();
+	if (np > 1) {   /* subtle page indicator dots at the foot (swipe or page-turn buttons change pages) */
+		double y = DH - 26;
+		if (np <= 12) {
+			double gap = 24, x0 = DW / 2 - (np - 1) * gap / 2;
+			for (int k = 0; k < np; k++)
+				if (k == page) disc(x0 + k * gap, y, 6, BLACK);
+				else ring(x0 + k * gap, y, 6, 2, GRAY);
+		} else {
+			char s[32];
+			snprintf(s, sizeof(s), "%d / %d", page + 1, np);
+			text_box(SANS, 8.5, MARGIN, DH - 42, DW - 2 * MARGIN, 32, CENTRE, GRAY, s);
+		}
+	}
 }
 
 
@@ -699,8 +690,11 @@ static void sheet_draw(void) {
 		double rw = sel->pct > 0 ? 76 : 100, rh = 118, rx = x + w - 40 - rw, ry = y - 8;
 		double rib[] = {rx, ry, rx + rw, ry, rx + rw, ry + rh, rx + rw / 2, ry + rh - 20, rx, ry + rh};
 		double out[] = {rx - 3, ry, rx + rw + 3, ry, rx + rw + 3, ry + rh + 4, rx + rw / 2, ry + rh - 16, rx - 3, ry + rh + 4};
-		polygon(out, 5, WHITE), polygon(rib, 5, BLACK);
+		polygon(out, 5, WHITE);
+		draw_tint_begin(192, 38, 42);
+		polygon(rib, 5, BLACK);
 		text_box(BOLD, sel->pct > 0 ? 11 : 9, rx, ry + 22, rw, 50, CENTRE, WHITE, pl);
+		draw_tint_end();
 	}
 	hot_plain(HOT_BOOKFACE, x, y, w + t, h + t);   /* (the cover takes the tap, so it isn't "outside"; nothing inverts on it) */
 	const char *m = reader_preparing() ? reader_preparing() : note[0] ? note : NULL;

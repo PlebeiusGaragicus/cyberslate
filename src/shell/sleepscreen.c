@@ -307,7 +307,9 @@ static void ssh_on_wake(void) {
 	int resume = access(SSH_RESUME, F_OK) == 0;
 	unlink(SSH_RESUME);
 	int stay = ssh_stay_on();   /* (SSH's "Stay on": always back, and no idle stop) */
-	int on_wake = sleep_ssh_on_wake_file && access(SSH_ON_WAKE, F_OK) == 0;
+	const char *wf = ssh_wake_file ? ssh_wake_file : SSH_ON_WAKE;
+	const char *sc = ssh_script ? ssh_script : SSHD;
+	int on_wake = sleep_ssh_on_wake_file && access(wf, F_OK) == 0;
 	if ((!resume && !stay && !on_wake) || sshd_running()) return;
 	if (wifi_mode_held()) {   /* (Boondocking, No emissions: SSH needs Wi-Fi) */
 		logm("sleep: awake: SSH not back (%s): %s holds Wi-Fi off", stay ? "Stay on" : resume ? "it was on at the sleep" : "sshd/on-wake", wifi_mode_held());
@@ -326,7 +328,7 @@ static void ssh_on_wake(void) {
 			int fd = open("/dev/null", O_RDWR);
 			if (fd >= 0) dup2(fd, 0), dup2(fd, 1), dup2(fd, 2);
 			if (!stay) setenv("KSSH_IDLE", "600", 1);
-			execl("/bin/sh", "sh", SSHD, "start", (char *)NULL);
+			execl("/bin/sh", "sh", sc, "start", (char *)NULL);
 		}
 		_exit(0);
 	}

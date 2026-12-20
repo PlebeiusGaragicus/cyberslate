@@ -1430,9 +1430,13 @@ static void setup_hooks(const Start *st, int shot) {
 	if (startup_is_kobo()) {
 		ssh_script = "/opt/cyberslate/kobo-ssh.sh";
 		ssh_keys_file = "/.ssh/authorized_keys";
+		static char kwake[600];
+		snprintf(kwake, sizeof(kwake), "%s/config/ssh-on-wake", cs_home ? cs_home : "/mnt/onboard/cyberslate");
+		ssh_wake_file = kwake;
 	} else {
 		ssh_script = "/mnt/us/sshd/sshd.sh";
 		ssh_keys_file = "/mnt/us/sshd/authorized_keys";
+		ssh_wake_file = "/mnt/us/sshd/on-wake";   /* (sleepscreen.c starts SSH at a wake while it exists) */
 	}
 	ssh_dropbear = "/mnt/us/sshd/dropbearmulti";
 	{   /* the name sshd/kmdns answers for while SSH is on: /mnt/us/sshd/name, else cyberslate-<last4-of-/proc/usid>, else cyberslate */
@@ -1461,7 +1465,6 @@ static void setup_hooks(const Start *st, int shot) {
 		snprintf(nm + k, sizeof(nm) - (size_t)k, "%s.local", k ? "" : "cyberslate");
 		ssh_name = nm;
 	}
-	ssh_wake_file = "/mnt/us/sshd/on-wake";   /* (sleepscreen.c starts SSH at a wake while it exists) */
 	wifi_icon_setup();
 	status_setup();   /* (the slot: the Wi-Fi arcs above the battery, every header, and its panel; after wifi_icon_setup) */
 	prog_setup_late();   /* (the program's header rules (✕ or ‹), its root's Back, and what hangs off the slot) */

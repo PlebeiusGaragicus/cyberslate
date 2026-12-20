@@ -229,7 +229,10 @@ static void look_files(void) {
 		with it: nobody has used it for a day; sshd.sh's watchdog does the same when our app isn't up) */
 		logm("ssh: Stay on switched off by itself: no SSH login for %ld h; SSH stopped", (long)((now - seen) / 3600));
 		stay_on = 0, stay_since = 0, stay_expired = 1;
-		run_bg(env_or("CYBERSLATE_SSH_STOP_CMD", "[ -f /mnt/us/sshd/sshd.sh ] && sh /mnt/us/sshd/sshd.sh stop >/dev/null 2>&1"));
+		char scmd[600];
+		const char *sc = ssh_script ? ssh_script : "/mnt/us/sshd/sshd.sh";
+		snprintf(scmd, sizeof(scmd), "[ -f '%s' ] && sh '%s' stop >/dev/null 2>&1", sc, sc);
+		run_bg(env_or("CYBERSLATE_SSH_STOP_CMD", scmd));
 	}
 	if (!ssh_alive) stay_expired = 0;
 	long ago = login_at > 0 ? (long)(now - login_at) : -1;
