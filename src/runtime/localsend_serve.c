@@ -481,10 +481,12 @@ static void prepare(int fd, const char *ip, const char *qs) {
 		FILE *f = fopen(p, "w");
 		if (!f) { reply_why(fd, 500, "can't write here"); goto out; }
 		fputs(text, f), fclose(f);
+		/* Flush the HTTP 204 response + TCP FIN before notifying the UI so auto_close never kills the helper mid-reply. */
+		httpd_reply(fd, 204, "application/json", "", 0);
+		shutdown(fd, SHUT_WR);
 		say("session %s %s %s 1 %zu", sid, ip, who, strlen(text));
 		say("text %s\t%s\t%s/message.txt", sid, who, sid);
 		say("done %s 0", sid);
-		httpd_reply(fd, 204, "application/json", "", 0);
 		goto out;
 	}
 	if (!ses.n) {
