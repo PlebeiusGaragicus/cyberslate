@@ -313,7 +313,9 @@ def flaw(shown: str, text: str) -> str:
 # ---- the SDK as documentation: every class and function with its docstring, no code ---------------------------------
 def api_doc(path: str) -> str:
     """The Python file PATH as a reference: its module docstring, its constants, each class (its attributes with their
-    comments, its methods' signatures and docstrings) and each function. Names that begin with "_" are left out."""
+    comments, its methods' signatures and docstrings) and each function. Follows sibling `<stem>_*.py` re-exports and
+    inlines private `_...Mixin` base classes so split SDK modules produce one complete reference. Names that begin with
+    "_" are left out."""
     try:
         with open(path, encoding="utf-8") as f: src = f.read()
         tree = ast.parse(src)
@@ -321,48 +323,123 @@ def api_doc(path: str) -> str:
         return "(%s can't be read: %s)" % (os.path.basename(path), e)
     lines = src.split("\n")
     name = os.path.basename(path)
+    stem, ddir = os.path.splitext(name)[0], os.path.dirname(path)
     out = ["# %s" % name, "", "Made from /sdk/%s as it is now: every public class and function with its docstring. Read the source for the code itself." % name, ""]
     doc = ast.get_docstring(tree)
     if doc: out += [doc, ""]
 
-    def seg(node: ast.AST) -> str:   # the source of a one-line statement, with its comment
-        return " ".join(l.strip() for l in lines[node.lineno - 1:(node.end_lineno or node.lineno)])
+    def seg(node: ast.AST, ls: list[str]) -> str:   # the source of a one-line statement, with its comment
+        return " ".join(l.strip() for l in ls[node.lineno - 1:(node.end_lineno or node.lineno)])
 
-    def sig(fn: "ast.FunctionDef | ast.AsyncFunctionDef") -> str:   # "def name(args) -> ret"
+    def sig(fn: "ast.FunctionDef | ast.AsyncFunctionDef", ls: list[str]) -> str:   # "def name(args) -> ret"
         last = fn.body[0].lineno - 1 if fn.body else fn.lineno
-        head = " ".join(l.strip() for l in lines[fn.lineno - 1:max(fn.lineno, last)])
+        head = " ".join(l.strip() for l in ls[fn.lineno - 1:max(fn.lineno, last)])
         m = re.match(r"(def \w+\(.*?\)(?:\s*->\s*[^:]+)?):", head)
         return m.group(1) if m else head.split(":")[0]
 
-    def put_fn(fn: Any, pad: str) -> None:
+    def put_fn(fn: Any, ls: list[str], pad: str) -> None:
         if fn.name.startswith("_") and fn.name != "__init__": return
         d = ast.get_docstring(fn)
         if fn.name == "__init__" and not d: return
-        out.append("%s%s" % (pad, sig(fn)))
+        out.append("%s%s" % (pad, sig(fn, ls)))
         if d: out.extend("%s    %s" % (pad, l) for l in d.split("\n"))
 
+    def assign_names(node: ast.AST) -> list[str]:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            return [node.target.id]
+        if isinstance(node, ast.Assign):
+            ns: list[str] = []
+            for t in node.targets:
+                if isinstance(t, ast.Name): ns.append(t.id)
+                elif isinstance(t, (ast.Tuple, ast.List)):
+                    ns.extend(e.id for e in t.elts if isinstance(e, ast.Name))
+            return ns
+        return []
+
+    # Collect sibling `<stem>_*.py` ASTs referenced by top-level `from <stem>_* import ...` statements
+    sib_cache: dict[str, "tuple[ast.Module, list[str]] | None"] = {}
+    mixins: dict[str, tuple[ast.ClassDef, list[str]]] = {}
+
+    def load_sib(mod: str) -> "tuple[ast.Module, list[str]] | None":
+        if mod in sib_cache: return sib_cache[mod]
+        sp = os.path.join(ddir, mod + ".py")
+        if not os.path.isfile(sp):
+            sib_cache[mod] = None
+            return None
+        try:
+            with open(sp, encoding="utf-8") as sf: ssrc = sf.read()
+            st = ast.parse(ssrc)
+        except (OSError, SyntaxError):
+            sib_cache[mod] = None
+            return None
+        sib_cache[mod] = (st, ssrc.split("\n"))
+        for sn in st.body:
+            if isinstance(sn, ast.ClassDef) and sn.name.startswith("_"):
+                mixins[sn.name] = (sn, sib_cache[mod][1])
+        return sib_cache[mod]
+
+    def expand(body: list[ast.stmt], ls: list[str]) -> list[tuple[ast.stmt, list[str]]]:
+        items: list[tuple[ast.stmt, list[str]]] = []
+        seen_nodes: set[int] = set()
+        for node in body:
+            if isinstance(node, ast.ImportFrom) and node.module and (
+                node.module.startswith(stem + "_") or (stem.endswith("kit") and node.module.startswith(stem[:-3] + "_"))
+            ):
+                sib = load_sib(node.module)
+                if not sib: continue
+                st, sls = sib
+                wanted = {a.name for a in node.names}
+                want_all = "*" in wanted
+                for sn in st.body:
+                    if id(sn) in seen_nodes: continue
+                    if isinstance(sn, (ast.Assign, ast.AnnAssign)) and sn.col_offset == 0:
+                        ns = [n for n in assign_names(sn) if not n.startswith("_")]
+                        if ns and (want_all or any(n in wanted for n in ns)):
+                            seen_nodes.add(id(sn)); items.append((sn, sls))
+                    elif isinstance(sn, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and not sn.name.startswith("_"):
+                        if want_all or sn.name in wanted:
+                            seen_nodes.add(id(sn)); items.append((sn, sls))
+            else:
+                if isinstance(node, ast.ClassDef) and node.name.startswith("_"):
+                    mixins[node.name] = (node, ls)
+                items.append((node, ls))
+        return items
+
+    def emit_class_members(cls: ast.ClassDef, ls: list[str], seen_members: set[str]) -> None:
+        for b in cls.body:
+            if isinstance(b, (ast.Assign, ast.AnnAssign)):
+                t = seg(b, ls)
+                if not t.startswith("_"):
+                    key = t.split("=")[0].split(":")[0].strip()
+                    if key not in seen_members:
+                        seen_members.add(key); out.append(t)
+            elif isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if b.name not in seen_members:
+                    seen_members.add(b.name); put_fn(b, ls, "")
+        for base in cls.bases:
+            bname = ast.unparse(base)
+            if bname.startswith("_") and bname in mixins:
+                mcls, mls = mixins[bname]
+                emit_class_members(mcls, mls, seen_members)
+
     consts: list[str] = []
-    for node in tree.body:
+    for node, ls in expand(tree.body, lines):
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.col_offset == 0:
-            t = seg(node)
+            t = seg(node, ls)
             if not t.startswith("_"): consts.append(t)
         elif isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
             if consts: out += ["```python"] + consts + ["```", ""]; consts = []
-            bases = ", ".join(ast.unparse(b) for b in node.bases)
+            bases = ", ".join(b for b in (ast.unparse(x) for x in node.bases) if not b.startswith("_"))
             out.append("## class %s%s" % (node.name, "(%s)" % bases if bases else ""))
             d = ast.get_docstring(node)
             if d: out += ["", d]
             out += ["", "```python"]
-            for b in node.body:
-                if isinstance(b, (ast.Assign, ast.AnnAssign)):
-                    t = seg(b)
-                    if not t.startswith("_"): out.append(t)
-                elif isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef)): put_fn(b, "")
+            emit_class_members(node, ls, set())
             out += ["```", ""]
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("_"):
             if consts: out += ["```python"] + consts + ["```", ""]; consts = []
             out.append("```python")
-            put_fn(node, "")
+            put_fn(node, ls, "")
             out += ["```", ""]
     if consts: out += ["```python"] + consts + ["```", ""]
     return "\n".join(out)
