@@ -69,7 +69,6 @@ static void burst_end(const char *why, int bad) {
 	synced_at = time(NULL);
 	logm("sync %s%s (%.0f s)", why, bad ? ", not all of it" : "", (now_ms() - burst_t0) / 1000);
 	wifi_need_off("the sync");   /* (a minute more; Podcasts' downloads it started keep Wi-Fi while they go) */
-	awake_lease_release("sync");
 	if (top() == &apps_screen) redraw(RD_FAST);   /* (Messages' unread count) */
 	if (sync_changed) sync_changed();
 }
@@ -103,7 +102,6 @@ static void sync_start(int user) {
 	burst = 1, cal_started = cal_done = wn_started = wn_done = pod_started = burst_bad = 0, burst_t0 = now_ms();
 	logm("sync: starting%s", user ? " (the user's)" : "");
 	wifi_need_on("the sync", user, 60000);   /* (on for it, even held off if the user asked: wifi_need.c) */
-	awake_lease_acquire("sync", "background sync", 180000);
 	if (sync_changed) sync_changed();
 }
 void srow_sync_now(void) { sync_start(1); }   /* (the control center's Sync: the user's) */

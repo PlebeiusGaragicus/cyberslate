@@ -822,6 +822,7 @@ static void c_enter(void) {
 }
 static void open_app(Screen *s) { pop(); push(s); }
 static void c_event(const Ev *e) {
+	if (e->type == EV_KEY) { pop(); return; }
 	play_fresh();   /* (a tap may change what plays: asked anew) */
 	if (e->type == EV_DOWN) {
 		int h = e->hot;

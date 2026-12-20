@@ -11,6 +11,7 @@
 #include "apps.h"
 #include "cfg.h"
 #include "icons.h"
+#include "os.h"
 #include "cyberslate.h"
 
 #define MAXN 32
@@ -102,15 +103,15 @@ static void parse_dump(const char *out) {
 
 static void ask(void) {
 	asked_at = now_ms();
-	if (!netd_active()) return;
+	if (!os_net_available()) return;
 	static char buf[16384];
-	if (netd_dump(buf, sizeof(buf)) == 0) parse_dump(buf);
+	if (os_net_dump(buf, sizeof(buf)) == 0) parse_dump(buf);
 }
 
 static void scan(void) {
 	scanned_at = now_ms();
 	if (joining[0] || !strcmp(cm, "CONNECTING") || !strcmp(cm, "PENDING")) return;
-	if ((radio || !have) && netd_active()) netd_cmd("scan", NULL, 0);
+	if ((radio || !have) && os_net_available()) os_net_scan();
 	working_until = now_ms() + 10000;
 }
 
@@ -140,13 +141,9 @@ static int held_say(void) {
 }
 
 static void join(const Net *n) {
-	char cmd[128];
 	if (held_say()) return;
 	if (wifi_user_switch) wifi_user_switch(1);
-	if (netd_active()) {
-		snprintf(cmd, sizeof(cmd), "join %d", n->netid);
-		netd_cmd(cmd, NULL, 0);
-	}
+	if (os_net_available()) os_net_join(n->netid);
 	snprintf(joining, sizeof(joining), "%s", n->name);
 	joining_at = now_ms(), working_until = now_ms() + 30000, join_ip = 0;
 	wifi_note_joining(1);
@@ -154,14 +151,10 @@ static void join(const Net *n) {
 }
 
 static void reconnect(const Net *n) {
-	char cmd[128];
 	if (held_say()) return;
 	logm("wifi: reconnect %s (netid %d)", n->name, n->netid);
 	if (wifi_user_switch) wifi_user_switch(1);
-	if (netd_active()) {
-		snprintf(cmd, sizeof(cmd), "reconnect %d", n->netid);
-		netd_cmd(cmd, NULL, 0);
-	}
+	if (os_net_available()) os_net_reconnect(n->netid);
 	snprintf(joining, sizeof(joining), "%s", n->name);
 	joining_at = now_ms(), working_until = now_ms() + 25000, join_ip = 0;
 	wifi_note_joining(1);
@@ -170,8 +163,8 @@ static void reconnect(const Net *n) {
 static char new_name[72];
 static void create(const char *name, const char *psk) {
 	if (held_say()) return;
-	if (!netd_active()) return;
-	char p[1300], body[320], cmd[1400], rep[128];
+	if (!os_net_available()) return;
+	char p[1300], body[320], rep[128] = "";
 	snprintf(body, sizeof(body), "%s\n%d\n%s\n", name, (psk && *psk) ? 1 : 0, (psk && *psk) ? psk : "");
 	secret_path(p, sizeof(p), "wifi-new");
 	int ok = write_file(p, body) == 0;
@@ -179,8 +172,7 @@ static void create(const char *name, const char *psk) {
 	if (!ok) { logm("wifi: couldn't write the new network's file"); return; }
 	chmod(p, 0600);
 	if (wifi_user_switch) wifi_user_switch(1);
-	snprintf(cmd, sizeof(cmd), "add-file %s", p);
-	if (netd_cmd(cmd, rep, sizeof(rep)) == 0) {
+	if (os_net_add_file(p, rep, sizeof(rep)) == 0) {
 		snprintf(joining, sizeof(joining), "%s", name);
 		joining_at = now_ms(), working_until = now_ms() + 30000, join_ip = 0;
 		wifi_note_joining(1);
@@ -347,7 +339,7 @@ static void radio_tap(void) {
 	} else {
 		if (held_say()) return;
 		if (wifi_user_switch) wifi_user_switch(1);
-		if (netd_active()) logm("wifi: on (cyberslate-netd)"), netd_cmd("on", NULL, 0);
+		if (os_net_available()) logm("wifi: on (cyberslate-netd)"), os_net_on();
 	}
 	radio = !radio, joining[0] = 0, working_until = now_ms() + 15000;
 	wifi_note_joining(0);
@@ -447,11 +439,7 @@ static void forget_yes(void *ctx) {
 	(void)ctx;
 	Net *nt = page_net_now();
 	if (!nt) return;
-	char cmd[128];
-	if (netd_active()) {
-		snprintf(cmd, sizeof(cmd), "forget %d", nt->netid);
-		netd_cmd(cmd, NULL, 0);
-	}
+	if (os_net_available()) os_net_forget(nt->netid);
 	logm("wifi: forgot %s (netid %d)", nt->name, nt->netid);
 	int i = (int)(nt - saved);
 	memmove(&saved[i], &saved[i + 1], sizeof(Net) * (size_t)(nsaved - i - 1)), nsaved--;

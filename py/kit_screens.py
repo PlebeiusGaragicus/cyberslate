@@ -402,6 +402,13 @@ class ListScreen(KitScreen):
 
     def event(self, e):
         if e.type == "scroll": self.off = e.data.get("off", self.off); self.app.redraw(RD_FAST); return
+        if e.type == "key" and e.key in ("pageup", "pagedown") and getattr(self, "ents", None):
+            vh = self.view_h()
+            nxt = self.stop(self.off - vh + 1, 1) if e.key == "pageup" else self.stop(self.off + vh - 1, -1)
+            if nxt != self.off:
+                self.off = nxt
+                self.app.redraw(RD_FAST)
+            return
         KitScreen.event(self, e)
 
     def tap(self, hot, e):

@@ -27,9 +27,9 @@
 #include "apps.h"
 #include "cfg.h"
 #include "cyberslate.h"
+#include "os.h"
 #include "pyapp.h"
 #include "settings.h"
-#include "speak.h"
 
 /* ---- power button mode ------------------------------------------------------------------------------------------- */
 static const struct { const char *id, *name, *what; } MODES[] = {
@@ -182,7 +182,8 @@ static const char *act_name(int g, int act) {
 
 /* ---- hardware page-turn button gesture state machine -------------------------------------------------------------
  * Click-release, click-hold (stage 2 hold) activates shortcuts/voice/home/screenshot/sleep so resting a thumb on a
- * button (stage 1 hold) never triggers an action by accident. */
+ * button (stage 1 hold) never triggers an action by accident. When neither double-click nor double-click hold is
+ * bound on a button, single-press page turns fire immediately at 0 ms delay on release. */
 #define PB_HOLD_MS 450.0          /* stage-2 hold threshold for double-click hold */
 #define PB_DELIBERATE_MS 250.0    /* stage-1 press >= this fires immediately on release (not a quick double-click start) */
 #define PB_STALE_MS 1800.0        /* stage-1 hold >= this cancels (thumb resting / pressed in a bag) */
@@ -200,22 +201,18 @@ void pagebtn_reset(void) { memset(pb, 0, sizeof(pb)); }
 
 static int audio_active(void) {
 	Screen *t = top();
-	if (ab_state() == 1 || reader_listen_state() == 1 || pinknoise_playing() || (pyapp_sound_busy() & 2) || speak_busy())
-		return 1;
-	/* Also keep audio controls active while paused on a player or its sleep screen so single-press lower resumes cleanly. */
+	if (t && t->overlay) return 0;   /* overlays (Control Center, Shortcuts, pickers) are never hijacked by audio */
+	if (os_media_is_playing()) return 1;
+	/* While paused, keep audio controls active ONLY when a player or its sleep screen is directly in front. */
 	if (t == &audiobook_screen || t == &ab_doze_screen) return ab_now() != NULL;
 	if (t == &pinknoise_screen || t == &pn_doze_screen) return pinknoise_hears_buttons();
 	if (t && (!strcmp(t->name, "player") || !strcmp(t->name, "listen_sleep"))) return reader_hears_buttons();
-	if (pyapp_play_hears_buttons()) return 1;
+	if (t && pyapp_has(t) && pyapp_play_hears_buttons()) return 1;
 	return 0;
 }
 static void media_dispatch(int code) {   /* AVRCP-compatible: 0 Play/Pause, 3 Next/Skip fwd, 4 Prev/Skip back */
-	if (ab_media_button(code)) return;
+	if (os_media_route_button(code)) return;
 	if (code == 0 && top() == &audiobook_screen && ab_now()) { ab_toggle_play(); return; }
-	if (reader_media_button(code)) return;
-	if (pinknoise_media_button(code)) return;
-	if (pyapp_play_media_button(code)) return;
-	if (code == 0 && pyapp_speak_button(0)) return;
 	logm("pagebtn: media %d: no active player", code);
 }
 static void exec_act(int btn, const char *how, int act) {
@@ -292,7 +289,8 @@ void pagebtn_event(int btn, int down) {
 	}
 	int dbl = gest_get(audio ? (btn == 0 ? G_AUD_TOP_DBL : G_AUD_BOT_DBL)
 				 : (btn == 0 ? G_TOP_DBL : G_BOT_DBL));
-	/* Only hold in pending double-click window for quick taps (< PB_DELIBERATE_MS); a deliberate press fires immediately. */
+	/* Hold quick taps for double_ms only when a stage-2 gesture (double-click or double-hold) is bound on this
+	 * button; otherwise fire immediately at 0 ms delay on release. */
 	if (held_ms < PB_DELIBERATE_MS && (dhold != ACT_NONE || dbl != ACT_NONE)) {
 		pb[btn].pend = 1, pb[btn].pend_at = now, pb[btn].pend_audio = audio;
 		return;

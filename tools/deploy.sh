@@ -43,7 +43,8 @@ manifest() {
 	for f in cyberslate cyberslate-tts cyberslate-play cyberslate-noise cyberslate-tone cyberslate-bitchat; do echo "$B/bin/$f bin/$f r"; done
 	for f in cyberslate-mic cyberslate-call cyberslate-duplex cyberslate-powerd cyberslate-netd cyberslate-btd; do echo "$B/bin/$f bin/$f p"; done
 	[ -f "$B/bin/sshd/kmdns" ] && echo "$B/bin/sshd/kmdns bin/sshd/kmdns p"
-	[ -f "$ROOT/../.build/kobo-kmod/monza_sco.ko" ] && echo "$ROOT/../.build/kobo-kmod/monza_sco.ko bin/monza_sco.ko p"
+	if [ -f "$ROOT/../.build/kobo-kmod/bin/monza_sco.ko" ]; then echo "$ROOT/../.build/kobo-kmod/bin/monza_sco.ko bin/monza_sco.ko p"
+	elif [ -f "$ROOT/../.build/kobo-kmod/monza_sco.ko" ]; then echo "$ROOT/../.build/kobo-kmod/monza_sco.ko bin/monza_sco.ko p"; fi
 	for f in kobo-startup.sh kobo-ssh.sh dhcp.sh storytime-sync.sh hostnet.sh transcribe.sh; do echo "device/$f $f p"; done
 	for f in device/icons/*.png; do case "$f" in */ssh.png) ;; *) echo "$f icons/${f##*/} p" ;; esac; done
 	for f in device/fonts/*; do echo "$f fonts/${f##*/} p"; done

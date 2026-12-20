@@ -1218,7 +1218,6 @@ void ui_inject_kbd(int present) {
 void ui_inject_pagebtn(int which, int down) {
 	long cs = boot_cs();
 	if (tlog_on) tlog("in %ld pagebtn %s %d", cs, which == 0 ? "top" : "bot", down ? 1 : 0);
-	if (down && cs < accept_cs) return;   /* never drop a button release across tap_reset() */
 	if (down) {
 		last_input_ms = now_ms();
 		keep_awake();
@@ -1292,7 +1291,6 @@ static void handle_line(char *line) {
 		return;
 	}
 	if (!strcmp(what, "pagebtn")) {
-		if (b && cs < accept_cs) return;   /* never drop a button release across tap_reset() */
 		if (b) {
 			last_input_ms = now_ms();
 			keep_awake();

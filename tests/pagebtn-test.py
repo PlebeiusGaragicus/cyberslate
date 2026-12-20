@@ -55,6 +55,13 @@ press(s, "bot", hold_s=0.05, wait=0.50)
 check("apps: single press lower on page 2 wraps to page 1",
       s.logged("pagebtn: lower press -> page") and s.logged("apps: page 1 of 2"))
 
+# Page button dismisses Control Center overlay cleanly
+s.tap(680, 44, wait=0.5)
+check("control center opened", s.logged("status: the panel opened"))
+press(s, "bot", hold_s=0.05, wait=0.50)
+check("page button dismisses Control Center without turning page underneath",
+      s.logtext().count("apps: page 2 of 2") == 1)
+
 # Deliberate single press (~550 ms) must NOT trigger Voice/Shortcuts, and SHOULD turn the page immediately on release
 n_p2_d = s.logtext().count("apps: page 2 of 2")
 press(s, "bot", hold_s=0.55, wait=0.15)
@@ -88,6 +95,14 @@ check("double-click hold top again closes Shortcuts", s.logged("page button: pow
 dhold(s, "bot", gap_s=0.10, hold_s=0.55, wait=0.5)
 check("double-click hold lower activates voice memo",
       s.logged("pagebtn: lower double_hold -> voice") and s.logged("a voice memo"))
+s.close()
+
+# 1b. When stage-2 gestures are off on a button, single-press page turn fires immediately (0 ms wait)
+s = Slate("apps", host=host, env={"CYBERSLATE_PAGEKEYS": "1"}, wait=1.0)
+open(f"{s.home}/config/button.conf", "w").write("top_dhold=none\ntop_double=none\n")
+press(s, "top", hold_s=0.05, wait=0.08)
+check("0 ms immediate page turn when stage-2 gestures are off on top button",
+      s.logged("pagebtn: top press -> page") and s.logged("apps: page 2 of 2"))
 s.close()
 
 # 2. Audio playback gestures (fake cyberslate-play helper in Audiobooks)

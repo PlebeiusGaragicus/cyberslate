@@ -12,9 +12,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "abook.h"
 #include "cfg.h"
 #include "icons.h"
+#include "os.h"
 #include "cyberslate.h"
 
 void icon_tent(double cx, double cy, double s, int g) {
@@ -27,7 +27,7 @@ static int bt_idle_on(void) {
 	cfg_path(p, sizeof(p), "radio.conf");
 	return cfg_int(p, "bt_idle_min", 15) > 0;
 }
-static int bt_sounding(void) { return ab_state() == 1 || reader_listen_state() == 1 || pinknoise_playing(); }
+static int bt_sounding(void) { return os_media_is_playing(); }
 static double ne_armed;
 
 void icon_bluetooth(double cx, double cy, double s, int g) {
@@ -303,39 +303,33 @@ void bt_connect_last(void) {
 	if (!addr_ok(a)) return;
 	if (bt_mode_held()) { logm("bluetooth: connect %s asked: %s holds Bluetooth off", name, bt_mode_held()); return; }
 	logm("bluetooth: connect %s for Listen", name);
-	if (btd_active()) {
-		char cmd[64];
-		btd_cmd("on", NULL, 0);
-		snprintf(cmd, sizeof(cmd), "connect %s", a);
-		btd_cmd(cmd, NULL, 0);
+	if (os_bt_available()) {
+		os_bt_set_radio(1);
+		os_bt_connect(a, 0);
 		asked_at = 0;
 	}
 }
 static void bt_switch(int on) {
 	if (on && bt_mode_held()) { logm("bluetooth: on asked: %s holds it off", bt_mode_held()); return; }
 	logm("bluetooth: %s", on ? "on" : "off");
-	if (btd_active()) btd_cmd(on ? "on" : "off", NULL, 0);
+	if (os_bt_available()) os_bt_set_radio(on);
 	want = on, want_at = now_ms(), asked_at = 0;
 }
 void bt_set(int on) { bt_switch(on); }
 
 static void bt_scan(void) {
 	logm("bluetooth: searching");
-	if (btd_active()) btd_cmd("scan 15", NULL, 0);
+	if (os_bt_available()) os_bt_scan(15);
 	scan_at = now_ms(), nfound = 0, asked_at = 0;
 }
 static void bt_leave_scan(void) {
-	if (btd_active()) btd_cmd("scan-stop", NULL, 0);
+	if (os_bt_available()) os_bt_scan_stop();
 }
 static void bt_pair(int i) {
 	if (!addr_ok(found[i].addr)) return;
 	const char *nm = found[i].name[0] ? found[i].name : found[i].addr;
 	logm("bluetooth: pair %s (%s)", nm, found[i].addr);
-	if (btd_active()) {
-		char cmd[64];
-		snprintf(cmd, sizeof(cmd), "pair %s", found[i].addr);
-		btd_cmd(cmd, NULL, 0);
-	}
+	if (os_bt_available()) os_bt_pair(found[i].addr);
 	snprintf(pairing, sizeof(pairing), "%s", found[i].addr);
 	snprintf(pairing_name, sizeof(pairing_name), "%s", nm);
 	scan_at = 0, pairing_at = now_ms(), asked_at = 0;
@@ -344,22 +338,16 @@ static int is_keyboard(int cod) { return ((cod >> 8) & 0x1f) == 5 && (cod & 0x40
 static int dev_keyboard(const BtDev *d) { return is_keyboard(d->cod) || d->hid; }
 static void bt_connect(int i, int conn) {
 	logm("bluetooth: %s %s", conn ? "connect" : "disconnect", dev[i].name);
-	if (btd_active() && addr_ok(dev[i].addr)) {
-		char cmd[64];
-		if (conn && dev[i].pin_slot > 0) snprintf(cmd, sizeof(cmd), "connect %s %d", dev[i].addr, dev[i].pin_slot);
-		else snprintf(cmd, sizeof(cmd), "%s %s", conn ? "connect" : "disconnect", dev[i].addr);
-		btd_cmd(cmd, NULL, 0);
+	if (os_bt_available() && addr_ok(dev[i].addr)) {
+		if (conn) os_bt_connect(dev[i].addr, dev[i].pin_slot);
+		else os_bt_disconnect(dev[i].addr);
 	}
 	snprintf(acting, sizeof(acting), "%s", dev[i].addr);
 	acting_conn = conn, acting_at = now_ms(), asked_at = 0;
 }
 static void bt_forget(int i) {
 	logm("bluetooth: forget %s (%s)", dev[i].name, dev[i].addr);
-	if (btd_active() && addr_ok(dev[i].addr)) {
-		char cmd[64];
-		snprintf(cmd, sizeof(cmd), "forget %s", dev[i].addr);
-		btd_cmd(cmd, NULL, 0);
-	}
+	if (os_bt_available() && addr_ok(dev[i].addr)) os_bt_forget(dev[i].addr);
 	memmove(&dev[i], &dev[i + 1], sizeof(BtDev) * (size_t)(ndev - i - 1)), ndev--;
 	cache_save();
 	asked_at = 0;
@@ -653,18 +641,16 @@ static void bt_event(const Ev *e) {
 		return;
 	}
 	if (e->hot == HOT_PAIRDEV && on) { pk = PK_AUDIO; bt_scan(); redraw(RD_FAST); return; }
-	if (e->hot == HOT_ROUTE_BOTH && btd_active()) { btd_cmd("route both", NULL, 0); btd_route = 3; asked_at = 0; redraw(RD_FAST); return; }
-	if (e->hot == HOT_ROUTE_1 && btd_active()) { btd_cmd("route 1", NULL, 0); btd_route = 1; asked_at = 0; redraw(RD_FAST); return; }
-	if (e->hot == HOT_ROUTE_2 && btd_active()) { btd_cmd("route 2", NULL, 0); btd_route = 2; asked_at = 0; redraw(RD_FAST); return; }
-	if (e->hot == HOT_SWAP && btd_active()) { btd_cmd("swap", NULL, 0); asked_at = 0; btd_refresh(); redraw(RD_FAST); return; }
-	if (e->hot >= HOT_PIN0 && e->hot < HOT_PIN0 + ndev && btd_active() && on) {
+	if (e->hot == HOT_ROUTE_BOTH && os_bt_available()) { os_bt_route("both"); btd_route = 3; asked_at = 0; redraw(RD_FAST); return; }
+	if (e->hot == HOT_ROUTE_1 && os_bt_available()) { os_bt_route("1"); btd_route = 1; asked_at = 0; redraw(RD_FAST); return; }
+	if (e->hot == HOT_ROUTE_2 && os_bt_available()) { os_bt_route("2"); btd_route = 2; asked_at = 0; redraw(RD_FAST); return; }
+	if (e->hot == HOT_SWAP && os_bt_available()) { os_bt_swap(); asked_at = 0; btd_refresh(); redraw(RD_FAST); return; }
+	if (e->hot >= HOT_PIN0 && e->hot < HOT_PIN0 + ndev && os_bt_available() && on) {
 		int idx = e->hot - HOT_PIN0;
 		if (addr_ok(dev[idx].addr)) {
-			char cmd[64];
-			if (dev[idx].pin_slot == 0) snprintf(cmd, sizeof(cmd), "pin 1 %s", dev[idx].addr);
-			else if (dev[idx].pin_slot == 1) snprintf(cmd, sizeof(cmd), "pin 2 %s", dev[idx].addr);
-			else snprintf(cmd, sizeof(cmd), "pin %d none", dev[idx].pin_slot);
-			btd_cmd(cmd, NULL, 0);
+			if (dev[idx].pin_slot == 0) os_bt_pin(1, dev[idx].addr);
+			else if (dev[idx].pin_slot == 1) os_bt_pin(2, dev[idx].addr);
+			else os_bt_pin(dev[idx].pin_slot, "none");
 			btd_refresh();
 			redraw(RD_FAST);
 		}

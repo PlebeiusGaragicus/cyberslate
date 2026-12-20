@@ -293,9 +293,6 @@ int web_config_main(int argc, char **argv);
 int rb_dark_get(void);
 int rb_dark_set(int on);
 
-/* evdev_input.c: direct /dev/input/event* touch reader (X11-free mode: CYBERSLATE_EVDEV=1) */
-void evdev_input_main(const char *fifo_path, int scr_w, int scr_h, pid_t parent_pid);
-
 /* powerd_cli.c: standalone cyberslate-powerd UNIX socket client (opt-in when socket exists) */
 int powerd_active(void);
 int powerd_cmd(const char *cmd, char *reply, size_t n);
@@ -491,7 +488,6 @@ void bt_set(int on);          /* Bluetooth on or off (BTenable; the panel's tile
 void uhid_allow(void);
 int hwkbd_present(void);
 int hwkbd_has_pagekeys(void);
-void hwkbd_run(int fifo_fd);
 int hwkbd_ctx_open(void);
 int hwkbd_ctx_pk_fd(void);
 int hwkbd_ctx_kbd_fd(void);

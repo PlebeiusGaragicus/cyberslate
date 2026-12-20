@@ -21,6 +21,7 @@
 #include <time.h>
 
 #include "apps.h"
+#include "os.h"
 #include "cyberslate.h"
 
 #define PORT 2222
@@ -257,9 +258,10 @@ static void event(const Ev *e) {
 		return;
 	}
 	if (e->type == EV_TAP && e->hot == HOT_WIFI && !wifi_working) {
-		if (netd_active()) {
+		if (os_net_available()) {
 			logm("ssh: wifi %s (cyberslate-netd)", radio == 0 ? "on" : "ensure");
-			netd_cmd(radio == 0 ? "on" : "ensure", NULL, 0);
+			if (radio == 0) os_net_on();
+			else os_net_ensure();
 		}
 		wifi_working = 1, wifi_since = now_ms();
 		redraw(RD_FAST);
