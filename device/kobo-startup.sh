@@ -495,6 +495,7 @@ ensure_onboard_rw() {
 
 do_launch() {
 	rm -f "$CHOSEN" "$FALLBACK"
+	chmod 755 "$DIR" 2>/dev/null || true
 	killall on-animator.sh 2>/dev/null || true
 	mute_nickel_fifo
 	# Turn off the white boot-blinking bezel status LED left in [timer] trigger by rcS

@@ -187,6 +187,7 @@ if [ "$RESTART" = 1 ] && [ -n "$A" ] && kill -0 "$A" 2>/dev/null; then
 	kill -0 "$A" 2>/dev/null && { kill -9 "$A" 2>/dev/null || true; sleep 1; }
 fi
 VIBE_UG=$(stat -c '%u:%g' "$D/vibe" 2>/dev/null || echo "")
+chmod 755 "$D" 2>/dev/null || true
 PY_LIST=
 while read -r f cls; do
 	mkdir -p "$D/$(dirname "$f")"
