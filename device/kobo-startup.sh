@@ -78,9 +78,9 @@ sleep_half() {
 
 detach() {
 	if command -v setsid >/dev/null 2>&1; then
-		setsid "$@" </dev/null >>"$LOG" 2>&1 &
+		setsid "$@" </dev/null >/dev/null 2>&1 &
 	else
-		"$@" </dev/null >>"$LOG" 2>&1 &
+		"$@" </dev/null >/dev/null 2>&1 &
 	fi
 }
 
@@ -363,6 +363,8 @@ do_boot() {
 		note "boot: previous boot never cleared boot-arming -> standing aside for stock Kobo UI"
 		return 1
 	fi
+	# Remount /mnt/onboard world-writable (fmask=0000,dmask=0000) BEFORE any daemon or app holds files open on it
+	ensure_onboard_rw
 	# Arm failsafe before taking over the screen
 	date '+%F %T' > "$ARMING"
 	sync
