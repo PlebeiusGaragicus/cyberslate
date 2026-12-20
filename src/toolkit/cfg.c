@@ -50,27 +50,7 @@ static void cfg_cache_drop(const char *path) {
 		}
 }
 
-static char *slurp(const char *path) {   /* the whole file, NUL-terminated (malloc'd); NULL: none */
-	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);   /* (O_NONBLOCK + S_ISREG: a FIFO can't freeze root) */
-	if (fd < 0) return NULL;
-	struct stat st;
-	if (fstat(fd, &st) || !S_ISREG(st.st_mode)) { close(fd); return NULL; }
-	size_t cap = 1024, n = 0;
-	char *b = malloc(cap);
-	ssize_t r;
-	while (b && (r = read(fd, b + n, cap - 1 - n)) > 0) {
-		n += (size_t)r;
-		if (n + 1 >= cap) {
-			if (cap >= (4u << 20)) break;
-			char *nb = realloc(b, cap *= 2);
-			if (!nb) free(b);
-			b = nb;
-		}
-	}
-	close(fd);
-	if (b) b[n] = 0;
-	return b;
-}
+static char *slurp(const char *path) { return slurp_file(path, 4u << 20, NULL); }
 /* Return cached read-only file contents (sets *owned=0), or freshly slurped buffer (*owned=1) for secrets/long paths. */
 static const char *cfg_read_buf(const char *path, int *owned) {
 	*owned = 0;

@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "qrcodegen.h"
 #include "ui.h"
 
 int W, H, stride;
@@ -670,4 +671,33 @@ int draw_write_png(const char *path) {
 	int ok = stbi_write_png(path, W, H, 3, out, W * 3);
 	free(out);
 	return ok;
+}
+
+int qr_draw_ex(const char *text, double cx, double y, double box, int ecc, int max_ver, int invert, int fill_bg) {
+	if (!text || !*text || box < 40) return -1;
+	enum qrcodegen_Ecc e = ecc == 0 ? qrcodegen_Ecc_LOW : ecc == 2 ? qrcodegen_Ecc_QUARTILE
+			     : ecc == 3 ? qrcodegen_Ecc_HIGH : qrcodegen_Ecc_MEDIUM;
+	int mv = max_ver > 0 && max_ver <= qrcodegen_VERSION_MAX ? max_ver : qrcodegen_VERSION_MAX;
+	uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
+	if (!qrcodegen_encodeText(text, tmp, qr, e, qrcodegen_VERSION_MIN, mv, qrcodegen_Mask_AUTO, true)) {
+		memset(qr, 0, sizeof(qr)), memset(tmp, 0, sizeof(tmp));
+		return -1;
+	}
+	int n = qrcodegen_getSize(qr), quiet = 4, m = px(box) / (n + 2 * quiet);
+	if (m < 1) {
+		memset(qr, 0, sizeof(qr)), memset(tmp, 0, sizeof(tmp));
+		return -2;
+	}
+	int side = m * n, dx = (int)(X(cx) - side / 2.0), dy = (int)(Y(y + box / 2.0) - side / 2.0);
+	double d = m / U;
+	int bg = invert ? BLACK : WHITE, fg = invert ? WHITE : BLACK;
+	if (fill_bg) {
+		double q = quiet * m / U;
+		fill_rect(ux(dx) - q, uy(dy) - q, side / U + 2 * q, side / U + 2 * q, bg);
+	}
+	for (int r = 0; r < n; r++)
+		for (int c = 0; c < n; c++)
+			if (qrcodegen_getModule(qr, c, r)) fill_rect(ux(dx + c * m), uy(dy + r * m), d, d, fg);
+	memset(qr, 0, sizeof(qr)), memset(tmp, 0, sizeof(tmp));
+	return 0;
 }

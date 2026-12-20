@@ -24,6 +24,7 @@
 
 #include "cfg.h"
 #include "apps.h"
+#include "chat_ui.h"
 #include "editor.h"
 #include "helper.h"
 #include "keyboard.h"
@@ -187,13 +188,7 @@ static long long wall_ms(void) {
 	clock_gettime(CLOCK_REALTIME, &ts);
 	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
-static void clock_str(long long t, char *o, size_t n) {   /* "2:41 PM" */
-	time_t tt = (time_t)(t / 1000);
-	struct tm a;
-	localtime_r(&tt, &a);
-	strftime(o, n, "%I:%M %p", &a);
-	if (o[0] == '0') memmove(o, o + 1, strlen(o));
-}
+static void clock_str(long long t, char *o, size_t n) { chat_clock_str((time_t)(t / 1000), o, n); }
 
 /* ---- what's on screen: the chat of CHAN (public "" or a peer) ----------------------------------------------------- */
 static const char *chan(void) { return top() == &bitchat_dm_screen ? dm_peer : ""; }
@@ -201,25 +196,21 @@ static int on_chat(void) { return top() == &bitchat_screen || top() == &bitchat_
 #define STATUS_H 44.0
 #define CHIP_H 50.0
 #define CHIP_GAP 10.0
-#define MAX_LINES 4
-#define BOX_R 28.0
-#define BOX_PX 22.0
-#define BOX_PY 12.0
-#define SB 62.0
-#define E_PT 11.0
-enum { HOT_SEND = 7300, HOT_STATUS, HOT_NAME, HOT_SAVE, HOT_TITLE, HOT_WIPE_NO, HOT_WIPE_YES, HOT_SWITCH, HOT_PEER0 = 7400 };
-static int wipe_ask, wiping;   /* the "Wipe everything?" card is up; a wipe is under way (cyberslate-bitchat -W) */
+#define MAX_LINES CHAT_MAX_LINES
+#define BOX_R CHAT_BOX_R
+#define BOX_PX CHAT_BOX_PX
+#define BOX_PY CHAT_BOX_PY
+#define E_PT CHAT_E_PT
+enum { HOT_SEND = 7300, HOT_STATUS, HOT_NAME, HOT_SAVE, HOT_TITLE, HOT_SWITCH, HOT_PEER0 = 7400 };
+static int wiping;   /* a wipe is under way (cyberslate-bitchat -W) */
 static int box_lines = 1, was_empty = 1, chip_rows;
 static double off, drag_y0, drag_off0, last_frame;
 static int dragging, drag_moved, frame_due;
 static double strip_h(void) { return top() == &bitchat_screen ? chip_rows * (CHIP_H + CHIP_GAP) + 6 : 0; }
 static double view_top(void) { return HEADER_H + STATUS_H + strip_h(); }
-static double box_bottom(void) { return ed_osk() ? KB_TOP - 12 : DH - 18; }
-static double box_h(void) { return box_lines * ed_line_h() + 2 * BOX_PY; }
-static double box_top(void) { return box_bottom() - box_h(); }
-static double box_x(void) { return MARGIN - 6; }
-static double box_w(void) { return DW - 2 * MARGIN + 6 - SB - 12; }
-static double msgs_bottom(void) { return box_top() - 14; }
+static double box_x(void) { return chat_box_x(); }
+static double box_w(void) { return chat_box_w(); }
+static double msgs_bottom(void) { return chat_msgs_bottom(box_lines); }
 static double view_h(void) { return msgs_bottom() - view_top(); }
 static double content_h(void) {
 	double h = 0;
@@ -230,26 +221,16 @@ static double content_h(void) {
 }
 static double max_off(void) { return fmax(0, content_h() - view_h()); }
 static void clamp_off(void) { off = fmin(fmax(off, 0), max_off()); }
-static int box_empty(void) {
-	int n;
-	const char *t = ed_text(&n);
-	for (int i = 0; i < n; i++)
-		if (t[i] != ' ' && t[i] != '\n') return 0;
-	return 1;
-}
+static int box_empty(void) { return chat_box_empty(); }
 /* the tick: 250 ms only while a drag's final frame is owed (frame_due); otherwise use the editor's own rate. Helper
  * lines arrive via helper_watch. */
-static int frame_due;
 static void keep_tick(void) {
 	if (!on_chat()) return;
 	Screen *t = top();
 	if (frame_due) { if (!t->tick_ms) t->tick_ms = 250; }
 	else if (t->tick_ms == 250) t->tick_ms = 0;
 }
-static void place_editor(void) {
-	double y = box_top() + BOX_PY, b = y + box_lines * ed_line_h();
-	ed_area(y, b, b);
-}
+static void place_editor(void) { chat_place_editor(box_lines); }
 
 /* the status line: where the link is; "You: NICK" at its right (a tap: Your name) */
 static void status_text(char *o, size_t n) {
@@ -379,57 +360,19 @@ static void draw_msgs(void) {
 		}
 		y -= GAP;
 	}
-	if (off > 1) {   /* back to the newest */
-		double cx = DW / 2, cy = msgs_bottom() - 44;
-		disc(cx, cy, 34, WHITE), disc(cx, cy, 30, BLACK);
-		line(cx, cy - 13, cx, cy + 13, 5, WHITE), line(cx - 11, cy + 2, cx, cy + 13, 5, WHITE), line(cx + 11, cy + 2, cx, cy + 13, 5, WHITE);
-	}
+	if (off > 1) chat_draw_down_arrow(msgs_bottom());
 	set_clip(old);
 }
-static int on_down_arrow(double x, double y) { return off > 1 && hypot(x - DW / 2, y - (msgs_bottom() - 44)) <= 44; }
+static int on_down_arrow(double x, double y) { return chat_on_down_arrow(x, y, off, msgs_bottom()); }
 static void repaint_msgs(void) {
 	if (!on_chat() || redraw_pending()) return;
 	draw_msgs();
 	update(drect(0, view_top(), DW, msgs_bottom() - view_top()), WF_GL16, 0);
 }
-static void send_xy(double *x, double *y) { *x = DW - MARGIN - SB / 2, *y = box_bottom() - (ed_line_h() + 2 * BOX_PY) / 2; }
 static int can_send(void) { return bitchat_cmd && !helper_dead && (*chan() == 0 || peer_get(dm_peer, 0)); }
-static void draw_send(void) {
-	double cx, cy;
-	send_xy(&cx, &cy);
-	fill_rect(cx - SB / 2 - 4, cy - SB / 2 - 4, SB + 8, SB + 8, WHITE);
-	disc(cx, cy, SB / 2, !box_empty() && can_send() ? BLACK : LIGHT);
-	line(cx, cy + 13, cx, cy - 13, 5, WHITE), line(cx - 11, cy - 2, cx, cy - 13, 5, WHITE), line(cx + 11, cy - 2, cx, cy - 13, 5, WHITE);
-	hot(HOT_SEND, cx - SB / 2, cy - SB / 2, SB, SB, SB / 2);
-}
-static void repaint_send(void) {
-	double cx, cy;
-	draw_send();
-	send_xy(&cx, &cy);
-	update(drect(cx - SB / 2 - 4, cy - SB / 2 - 4, SB + 8, SB + 8), WF_GL16, 0);
-}
+static void repaint_send(void) { chat_repaint_send(HOT_SEND, can_send()); }
 static void draw_box(void) {
-	double x = box_x(), y = box_top(), w = box_w(), h = box_h();
-	fill_rect(0, y - 12, DW, h + 24, WHITE);
-	round_rect(x, y, w, h, BOX_R, WHITE);
-	round_frame(x, y, w, h, BOX_R, 2.5, ed_kb_on() ? BLACK : GRAY);
-	ed_draw_text();
-	if (box_empty() && !ed_kb_on()) text(SANS, E_PT, x + BOX_PX, y + BOX_PY, GRAY, *chan() ? "Private message" : "Message everyone nearby");
-	draw_send();
-}
-/* "Wipe everything?" (a triple tap on the title, as bitchat's own: its "wipe all data?"), a card over the chat */
-static void draw_wipe(void) {
-	double x = MARGIN, w = DW - 2 * MARGIN, y = 270, h = 450;
-	fill_rect(x - 8, y - 8, w + 16, h + 16, WHITE);
-	round_rect(x, y, w, h, 24, WHITE);
-	round_frame(x, y, w, h, 24, 3, BLACK);
-	text_box(SEMI, 15, x + 36, y + 30, w - 72, 60, LEFT, BLACK, "Wipe everything?");
-	text_wrap(SANS, 11, x + 36, y + 100, w - 72, 5, 0, LEFT, DARK,
-		  "Every message, the people seen, your name and this Kindle's bitchat identity. Phones nearby will see a new, "
-		  "anonymous peer.");
-	double bw = (w - 72 - 24) / 2;
-	button(HOT_WIPE_NO, x + 36, y + h - 110, bw, 80, "Cancel", 0);
-	button(HOT_WIPE_YES, x + 36 + bw + 24, y + h - 110, bw, 80, "Wipe", 1);
+	chat_draw_box(box_lines, HOT_SEND, can_send(), *chan() ? "Private message" : "Message everyone nearby");
 }
 static void draw_chat(void) {
 	clear_screen(WHITE);
@@ -453,7 +396,6 @@ static void draw_chat(void) {
 	draw_msgs();
 	draw_box();
 	if (ed_osk()) kb_draw();
-	if (wipe_ask) draw_wipe();
 }
 
 /* ---- the helper's lines ---------------------------------------------------------------------------------------- */
@@ -610,23 +552,19 @@ static void send_message(void) {
 
 /* ---- the chat screens' events (Bitchat's and a private chat's) ---------------------------------------------------- */
 static void wipe_now(void);
+static void wipe_yes(void *ctx) { (void)ctx; wipe_now(); }
 static void chat_event(const Ev *e) {
-	if (wipe_ask) {   /* the card: Wipe, or anything else cancels */
-		if (e->type == EV_TAP) {
-			if (e->hot == HOT_WIPE_YES) wipe_now();
-			else wipe_ask = 0, redraw(RD_FAST);
-		}
-		return;
-	}
 	if (e->type == EV_TAP && e->hot == HOT_SWITCH && bitchat_switch) { bitchat_switch(); return; }
 	if (e->type == EV_TAP && e->hot == HOT_TITLE) {   /* three taps, each within 0.7 s of the last */
 		static double t0;
 		static int taps;
 		taps = now_ms() - t0 < 700 ? taps + 1 : 1, t0 = now_ms();
 		if (taps >= 3) {
-			taps = 0, wipe_ask = 1;
+			taps = 0;
 			if (ed_kb_on()) ed_set_kb(0);
-			redraw(RD_FAST);
+			ui_confirm(e->y, "Wipe everything?",
+				   "Every message, people seen, your name and Bitchat identity will be erased.",
+				   "Wipe", wipe_yes, NULL);
 		}
 		return;
 	}
@@ -739,7 +677,6 @@ static void wipe_done(int status, const char *out, void *ctx) {
 	if (on_chat()) hp_start(), redraw(RD_FAST);
 }
 static void wipe_now(void) {
-	wipe_ask = 0;
 	if (top() == &bitchat_dm_screen) pop();   /* (its draft goes to draft_dm: freed below) */
 	hp_stop();
 	for (int i = 0; i < nmsgs; i++) free(msgs[i].text);
@@ -778,10 +715,11 @@ static void main_enter(void) {
 	box_open(&bitchat_screen);
 	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_KB") && !ed_kb_on()) ed_set_kb(1);
 	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_TYPE")) ed_type(getenv("CYBERSLATE_TYPE")), box_changed();
-	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_BC_WIPE")) wipe_ask = 1;   /* (previews: the card) */
+	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_BC_WIPE"))
+		ui_confirm(44, "Wipe everything?",
+			   "Every message, people seen, your name and Bitchat identity will be erased.", "Wipe", wipe_yes, NULL);
 }
 static void main_leave(void) {
-	wipe_ask = 0;   /* (a wipe under way goes on: wipe_done starts no helper once we're gone) */
 	box_close(&bitchat_screen);
 	hp_stop();
 	for (int i = 0; i < nmsgs; i++) free(msgs[i].text);

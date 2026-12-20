@@ -658,9 +658,9 @@ static void c_draw(void) {
 		int wm = wmx > DOTS_MAX ? DOTS_MAX : wmx;
 		int ref = warmth_is_ref();
 		text_box(SEMI, 9, mx0 - 12, wy - LB / 2, LB + 24, LB, CENTRE, (wlv > 0 || ref) ? BLACK : LIGHT, ref ? "Ref" : "Cool");
-		hot(HOT_P_COOL, mx0 - 8, wy - LB / 2 - 6, LB + 16, LB + 12, LB / 2);
+		hot_shape(HOT_P_COOL, mx0 - 8, wy - LB / 2 - 6, LB + 16, LB + 12, mx0, wy - 20, LB, 40, 20);
 		text_box(SEMI, 9, ux - 12, wy - LB / 2, LB + 24, LB, CENTRE, wlv < wmx ? BLACK : LIGHT, "Warm");
-		hot(HOT_P_WARM, ux - 8, wy - LB / 2 - 6, LB + 16, LB + 12, LB / 2);
+		hot_shape(HOT_P_WARM, ux - 8, wy - LB / 2 - 6, LB + 16, LB + 12, ux, wy - 20, LB, 40, 20);
 		dots_use(1);
 		dot_x0 = mx0 + LB + 18, dot_n = wm, dot_cy = wy, dot_pitch = (ux - 18 - dot_x0) / wm;
 		dots_paint(wlv);

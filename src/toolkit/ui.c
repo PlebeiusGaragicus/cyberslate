@@ -922,8 +922,10 @@ static void confirm_draw(void) {
 	if (note[0]) text_wrap(SANS, 10, x + 40, y + 94, w - 80, 2, 0, CENTRE, DARK, note);
 	double bw = (w - 60 - 20) / 2;
 	button(HOT_CONFIRM_NO, x + 30, y + h - 34 - 88, bw, 88, "Cancel", 0);
-	int danger = !strncasecmp(yes, "Delete", 6) || !strncasecmp(yes, "Remove", 6) || !strncasecmp(yes, "Wipe", 4) || !strncasecmp(yes, "Reset", 5);
-	if (danger) draw_tint_begin(176, 26, 30);
+	int danger = !strncasecmp(yes, "Delete", 6) || !strncasecmp(yes, "Remove", 6) || !strncasecmp(yes, "Wipe", 4) ||
+		     !strncasecmp(yes, "Reset", 5) || !strncasecmp(yes, "Forget", 6) || !strncasecmp(yes, "Discard", 7) ||
+		     !strncasecmp(yes, "Unsubscribe", 11);
+	if (danger) draw_tint_begin(DANGER_R, DANGER_G, DANGER_B);
 	button(HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, yes, 1);
 	if (danger) draw_tint_end();
 }

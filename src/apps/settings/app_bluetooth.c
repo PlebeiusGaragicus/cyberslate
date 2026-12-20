@@ -588,7 +588,7 @@ static void bt_connect(int i, int conn) {
 	snprintf(acting, sizeof(acting), "%s", dev[i].addr);
 	acting_conn = conn, acting_at = now_ms(), asked_at = 0;
 }
-static int forget_idx = -1;   /* the ✕ tapped on this paired device: "Forget this device?" is up */
+/* paired-device forget uses ui_confirm() */
 static void bt_forget(int i) {
 	logm("bluetooth: forget %s (%s)", dev[i].name, dev[i].addr);
 	if (use_btd() && addr_ok(dev[i].addr)) {
@@ -776,7 +776,7 @@ static void bt_leave_scan(void) {
  * Compact top status card with radio switch, optional dual-headset Audio route/Swap bar when 2 headsets are connected,
  * PAIRED header with "+ Pair" at top right, and tightened paired rows with #1/#2 slot pills, Connect/Disconnect, and ✕. */
 enum { HOT_SWITCH = 1, HOT_SCAN, HOT_PAIRDEV, HOT_PK_AUDIO, HOT_PK_KBD, HOT_PK_CANCEL, HOT_KSEARCH, HOT_KDONE,
-       HOT_FORGET_YES, HOT_FORGET_NO, HOT_ROUTE_BOTH, HOT_ROUTE_1, HOT_ROUTE_2, HOT_SWAP,
+       HOT_ROUTE_BOTH, HOT_ROUTE_1, HOT_ROUTE_2, HOT_SWAP,
        HOT_BTIDLE, HOT_BOON, HOT_NOEMIT,
        HOT_DEV0 = 100, HOT_DISC0 = 200, HOT_KFOUND0 = 300, HOT_FORGET0 = 400, HOT_PIN0 = 500 };
 #define FORGET_W 56.0   /* a paired row's ✕, right of its Connect / Disconnect */
@@ -794,7 +794,7 @@ static int shown = -1;   /* the look last drawn */
 static int scanning(void) { return scan_at > 0 && now_ms() - scan_at < SCAN_MS; }
 static int full_look(void) {
 	unsigned h = (unsigned)look() * 7 + (unsigned)nfound * 3 + (unsigned)scanning() + (pairing[0] ? 911u : 0u) +
-		     (unsigned)pk * 4099 + (unsigned)(forget_idx + 2) * 37 + (pk == PK_KBD ? (unsigned)kbd_look() : 0u) +
+		     (unsigned)pk * 4099 + (pk == PK_KBD ? (unsigned)kbd_look() : 0u) +
 		     (unsigned)(headset_battery() + 2) * 19 + (unsigned)headset_battery_charging() * 53 +
 		     (unsigned)radio_mode() * 13 + (unsigned)bt_idle_on() * 29 +
 		     (unsigned)(ne_armed > 0 && now_ms() - ne_armed < 4000) * 61;
@@ -867,29 +867,7 @@ static void draw_kbd(double y) {
 	}
 	if (!searching) small_button(HOT_KSEARCH, MARGIN, y + 8, 260, 64, "Search again", 0);
 }
-static void bt_draw_main(void);
-static void draw_forget(void) {   /* "Forget this device?": a card over the screen */
-	const BtDev *d = &dev[forget_idx];
-	double x = MARGIN, w = DW - 2 * MARGIN, y = 330, h = 330;
-	fill_rect(x - 8, y - 8, w + 16, h + 16, WHITE);
-	round_rect(x, y, w, h, 24, WHITE);
-	round_frame(x, y, w, h, 24, 3, BLACK);
-	text_box(SEMI, 15, x + 36, y + 30, w - 72, 60, LEFT, BLACK, "Forget this device?");
-	char nm[64];
-	snprintf(nm, sizeof(nm), "%s", d->name[0] ? d->name : d->addr);
-	fit_text(nm, sizeof(nm), SANS, 13, w - 72);
-	text_box(SANS, 13, x + 36, y + 96, w - 72, 52, LEFT, BLACK, nm);
-	text_wrap(SANS, 11, x + 36, y + 152, w - 72, 2, 0, LEFT, DARK, "To use it again, you'll pair it again.");
-	double bw = (w - 72 - 24) / 2;
-	button(HOT_FORGET_NO, x + 36, y + h - 110, bw, 80, "Cancel", 0);
-	button(HOT_FORGET_YES, x + 36 + bw + 24, y + h - 110, bw, 80, "Forget", 1);
-}
 static void bt_draw(void) {
-	bt_draw_main();
-	if (forget_idx >= 0 && forget_idx < ndev) draw_forget();
-	else forget_idx = -1;
-}
-static void bt_draw_main(void) {
 	shown = full_look();
 	clear_screen(WHITE);
 	header("Bluetooth", NULL, 0);
@@ -1092,7 +1070,7 @@ static void bt_draw_main(void) {
 				double cx = DW - MARGIN - FORGET_W / 2 + 4, cy = y + rh / 2, r = 10;   /* ✕: Forget this device? */
 				line(cx - r, cy - r, cx + r, cy + r, 3.2, DARK);
 				line(cx - r, cy + r, cx + r, cy - r, 3.2, DARK);
-				hot(HOT_FORGET0 + i, cx - 32, cy - 32, 64, 64, 32);
+				hot_shape(HOT_FORGET0 + i, cx - 32, cy - 32, 64, 64, cx - 22, cy - 22, 44, 44, 22);
 			}
 			hline(MARGIN, DW - MARGIN, y + rh - 2, 1, LIGHT);
 		}
@@ -1102,7 +1080,7 @@ static void bt_draw_main(void) {
 	text_box(SEMI, 9, MARGIN, ry + 6, DW - 2 * MARGIN, 32, LEFT, DARK, "POWER & RADIOS");
 	hline(MARGIN, DW - MARGIN, ry + 40, 1.5, LIGHT);
 	ry += 42;
-	static const double sh_row = 70.0, sw_w = 92.0, sw_h = 48.0;
+	static const double sh_row = 70.0;
 	int rm = radio_mode();
 	char boon_sub[120];
 	if (rm == RADIO_BOONDOCKING) {
@@ -1119,27 +1097,25 @@ static void bt_draw_main(void) {
 								: "No Wi-Fi, no Bluetooth, no sound", rm == RADIO_NO_EMISSIONS},
 	};
 	for (int k = 0; k < 3; k++) {
-		double sx = DW - MARGIN - sw_w, sy = ry + (sh_row - sw_h) / 2, r = sw_h / 2;
+		double sx = DW - MARGIN - SWITCH_W, sy = ry + (sh_row - SWITCH_H) / 2;
 		text_box(SEMI, 10.5, MARGIN, ry + 4, sx - MARGIN - 16, 36, LEFT, BLACK, rows[k].name);
 		text_box(SANS, 9, MARGIN, ry + 36, sx - MARGIN - 16, 30, LEFT, GRAY, rows[k].sub);
-		if (rows[k].on) round_rect(sx, sy, sw_w, sw_h, r, BLACK);
-		else round_frame(sx, sy, sw_w, sw_h, r, 3, BLACK);
-		disc(rows[k].on ? sx + sw_w - r : sx + r, sy + r, r - 7, rows[k].on ? WHITE : BLACK);
-		hot(rows[k].hot, MARGIN - 12, ry + 2, DW - 2 * MARGIN + 24, sh_row - 4, 14);
+		switch_pill(sx, sy, rows[k].on, BLACK);
+		hot_shape(rows[k].hot, MARGIN - 12, ry + 2, DW - 2 * MARGIN + 24, sh_row - 4, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 		if (k < 2) hline(MARGIN, DW - MARGIN, ry + sh_row - 1, 1.5, LIGHT);
 		ry += sh_row;
 	}
+}
+static void bt_forget_yes(void *ctx) {
+	int idx = (int)(intptr_t)ctx;
+	int s = bt_state();
+	if (idx >= 0 && idx < ndev && (s == 1 || s == 2)) bt_forget(idx);
+	redraw(RD_FAST);
 }
 static void bt_event(const Ev *e) {
 	if (e->type == EV_TAP && e->hot == HOT_BACK) { return_at = 0; pop(); return; }
 	if (e->type != EV_TAP) return;
 	int s = bt_state(), on = s == 1 || s == 2;
-	if (forget_idx >= 0) {   /* the card: Forget, or anything else closes it */
-		if (e->hot == HOT_FORGET_YES && forget_idx < ndev && on) bt_forget(forget_idx);
-		forget_idx = -1;
-		redraw(RD_FAST);
-		return;
-	}
 	if (e->hot == HOT_BTIDLE) {
 		char p[600];
 		cfg_path(p, sizeof(p), "radio.conf");
@@ -1196,7 +1172,14 @@ static void bt_event(const Ev *e) {
 	if (e->hot == HOT_KSEARCH && on && !ksearching()) { kbd_search(); redraw(RD_FAST); return; }
 	if (e->hot >= HOT_KFOUND0 && e->hot < HOT_KFOUND0 + nkfound && !kpair[0]) { kbd_pair(e->hot - HOT_KFOUND0); redraw(RD_FAST); return; }
 	if (e->hot == HOT_KDONE) { pk = PK_NONE, kpair[0] = 0; redraw(RD_FAST); return; }
-	if (e->hot >= HOT_FORGET0 && e->hot < HOT_FORGET0 + ndev && on) { forget_idx = e->hot - HOT_FORGET0; redraw(RD_FAST); return; }
+	if (e->hot >= HOT_FORGET0 && e->hot < HOT_FORGET0 + ndev && on) {
+		int idx = e->hot - HOT_FORGET0;
+		char note[180];
+		const char *nm = dev[idx].name[0] ? dev[idx].name : dev[idx].addr;
+		snprintf(note, sizeof(note), "%s — to use it again, you'll pair it again.", nm);
+		ui_confirm(e->y, "Forget this device?", note, "Forget", bt_forget_yes, (void *)(intptr_t)idx);
+		return;
+	}
 	if (e->hot == HOT_SWITCH && s >= 0 && s < 3) {
 		if (s != 0) {
 			if (scanning()) bt_leave_scan();
@@ -1239,7 +1222,7 @@ static void bt_enter(void) {
 static void bt_leave(void) {   /* (a search still on: its rounds and the discovery stopped; a keyboard search ended) */
 	if (scanning()) bt_leave_scan();
 	if (ksearching()) kbd_stop();
-	scan_at = 0, nfound = 0, pk = PK_NONE, nkfound = 0, kpair[0] = 0, pairing[0] = 0, pairing_name[0] = 0, forget_idx = -1;
+	scan_at = 0, nfound = 0, pk = PK_NONE, nkfound = 0, kpair[0] = 0, pairing[0] = 0, pairing_name[0] = 0;
 }
 Screen bluetooth_screen = {.name = "bluetooth", .enter = bt_enter, .leave = bt_leave, .draw = bt_draw, .event = bt_event,
 			   .tick = bt_screen_tick};

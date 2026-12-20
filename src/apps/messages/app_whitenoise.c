@@ -54,9 +54,9 @@
 #include <unistd.h>
 
 #include "bearssl.h"
+#include "chat_ui.h"
 #include "editor.h"
 #include "keyboard.h"
-#include "qrcodegen.h"
 #include "rich.h"
 #include "cyberslate.h"
 #include "icons.h"
@@ -649,17 +649,8 @@ static void repaint_rows(void) {   /* the same rows, new text: below the header 
 static void draw_qr(void) {
 	char uri[120];
 	snprintf(uri, sizeof(uri), "nostr:%s", npub);
-	uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(10)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
-	if (!qrcodegen_encodeText(uri, tmp, qr, qrcodegen_Ecc_MEDIUM, 1, 10, qrcodegen_Mask_AUTO, true)) {
+	if (qr_draw_ex(uri, DW / 2, QR_Y, QR_BOX, 1, 10, 0, 0) != 0)
 		text_box(SANS, 12, MARGIN, QR_Y, DW - 2 * MARGIN, QR_BOX, CENTRE, DARK, "(the QR code didn't fit)");
-		return;
-	}
-	int n = qrcodegen_getSize(qr), m = px(QR_BOX) / (n + 8);   /* whole device pixels per module, 4-module margin */
-	int side = m * n, dx = (int)(X(DW / 2) - side / 2.0), dy = (int)(Y(QR_Y + QR_BOX / 2) - side / 2.0);
-	double d = m / U;
-	for (int y = 0; y < n; y++)
-		for (int x = 0; x < n; x++)
-			if (qrcodegen_getModule(qr, x, y)) fill_rect(ux(dx + x * m), uy(dy + y * m), d, d, BLACK);
 }
 static void code_draw(void) {
 	clear_screen(WHITE);
@@ -687,62 +678,24 @@ Screen whitenoise_code_screen = {
  * line break, "\\" for a backslash); the message then comes back through wnkit's conversation window like any other.
  * A tap on the messages puts the keyboard away. What's typed stays as this chat's draft until it's sent or the app
  * closes. */
-#define E_PT 11.0             /* the reply box's text */
-#define SB 62.0               /* the Send button's diameter */
-#define MAX_LINES 4
-#define BOX_R 28.0
-#define BOX_PX 22.0
-#define BOX_PY 12.0
+#define E_PT CHAT_E_PT
+#define SB CHAT_SB
+#define MAX_LINES CHAT_MAX_LINES
+#define BOX_R CHAT_BOX_R
+#define BOX_PX CHAT_BOX_PX
+#define BOX_PY CHAT_BOX_PY
 #define MAX_SEND 4000         /* bytes of one message (wnkit reads lines of up to 8 KB, escaped) */
 static int box_lines = 1, was_empty = 1;
 
 static char draft_group[80], *draft;   /* the last chat's unsent text */
-static double box_bottom(void) { return ed_osk() ? KB_TOP - 12 : DH - 18; }
-static double box_h(void) { return box_lines * ed_line_h() + 2 * BOX_PY; }
-static double box_top(void) { return box_bottom() - box_h(); }
-static double box_x(void) { return MARGIN - 6; }
-static double box_w(void) { return DW - 2 * MARGIN + 6 - SB - 12; }
-static double msgs_bottom(void) { return box_top() - 14; }
-static void place_editor(void) {
-	double y = box_top() + BOX_PY, b = y + box_lines * ed_line_h();
-	ed_area(y, b, b);
-}
-static int box_empty(void) {
-	int n;
-	const char *t = ed_text(&n);
-	for (int i = 0; i < n; i++)
-		if (t[i] != ' ' && t[i] != '\n') return 0;
-	return 1;
-}
-static void send_xy(double *x, double *y) { *x = DW - MARGIN - SB / 2, *y = box_bottom() - (ed_line_h() + 2 * BOX_PY) / 2; }
+static double box_x(void) { return chat_box_x(); }
+static double box_w(void) { return chat_box_w(); }
+static double msgs_bottom(void) { return chat_msgs_bottom(box_lines); }
+static void place_editor(void) { chat_place_editor(box_lines); }
+static int box_empty(void) { return chat_box_empty(); }
 static int can_send(void) { return view == V_READY; }   /* (wnkit up or not: the outbox waits for it) */
-static void draw_send(void) {   /* an arrow up; grey when there's nothing to send or wnkit isn't up (offline is fine:
-				 * MDK keeps it and sends it when the relays are back, and the footer says so) */
-	double cx, cy;
-	send_xy(&cx, &cy);
-	fill_rect(cx - SB / 2 - 4, cy - SB / 2 - 4, SB + 8, SB + 8, WHITE);
-	int on = !box_empty() && can_send();
-	disc(cx, cy, SB / 2, on ? BLACK : LIGHT);
-	line(cx, cy + 13, cx, cy - 13, 5, WHITE);
-	line(cx - 11, cy - 2, cx, cy - 13, 5, WHITE);
-	line(cx + 11, cy - 2, cx, cy - 13, 5, WHITE);
-	hot(HOT_SEND, cx - SB / 2, cy - SB / 2, SB, SB, SB / 2);
-}
-static void repaint_send(void) {
-	double cx, cy;
-	draw_send();
-	send_xy(&cx, &cy);
-	update(drect(cx - SB / 2 - 4, cy - SB / 2 - 4, SB + 8, SB + 8), WF_GL16, 0);
-}
-static void draw_box(void) {
-	double x = box_x(), y = box_top(), w = box_w(), h = box_h();
-	fill_rect(0, y - 12, DW, h + 24, WHITE);
-	round_rect(x, y, w, h, BOX_R, WHITE);
-	round_frame(x, y, w, h, BOX_R, 2.5, ed_kb_on() ? BLACK : GRAY);
-	ed_draw_text();
-	if (box_empty() && !ed_kb_on()) text(SANS, E_PT, x + BOX_PX, y + BOX_PY, GRAY, "Message");
-	draw_send();
-}
+static void repaint_send(void) { chat_repaint_send(HOT_SEND, can_send()); }
+static void draw_box(void) { chat_draw_box(box_lines, HOT_SEND, can_send(), "Message"); }
 
 /* scrolling: messages form one column positioned OFF above its bottom (0 = newest at the bottom, where incoming
  * messages keep it; scrolled up, the view holds its place). Dragging scrolls (GL16 frames ≤ 4/s plus a final frame on
@@ -750,7 +703,6 @@ static void draw_box(void) {
  * requests 50 more from wnkit (`older`). */
 #define MORE_H 56.0      /* "Earlier messages…" above the first, while wnkit has more */
 #define BAR_W 6.0
-#define DOWN_R 30.0
 static double off, drag_y0, drag_off0, last_frame;
 static int dragging, drag_moved, frame_due, older_asked;
 static double view_top(void) { return HEADER_H; }
@@ -762,12 +714,7 @@ static double content_h(void) {
 }
 static double max_off(void) { return fmax(0, content_h() - view_h()); }
 static void clamp_off(void) { off = fmin(fmax(off, 0), max_off()); }
-static void down_xy(double *x, double *y) { *x = DW / 2, *y = msgs_bottom() - DOWN_R - 14; }
-static int on_down(double x, double y) {   /* (by position: the arrow appears in partial refreshes, which keep no hotspots) */
-	double cx, cy;
-	down_xy(&cx, &cy);
-	return off > 1 && hypot(x - cx, y - cy) <= DOWN_R + 14;
-}
+static int on_down(double x, double y) { return chat_on_down_arrow(x, y, off, msgs_bottom()); }
 static void ask_older(void) {   /* the top is in view and wnkit has more: once per page */
 	if (!msg_more || older_asked) return;
 	char line[120];
@@ -790,13 +737,7 @@ static void glyph_failed(double cx, double cy) {
 	line(cx, cy - 5, cx, cy + 1, 2.4, WHITE);
 	disc(cx, cy + 4, 1.5, WHITE);
 }
-static void clock_str(long t, char *o, size_t n) {   /* "2:41 PM" */
-	time_t tt = t;
-	struct tm a;
-	localtime_r(&tt, &a);
-	strftime(o, n, "%I:%M %p", &a);
-	if (o[0] == '0') memmove(o, o + 1, strlen(o));
-}
+static void clock_str(long t, char *o, size_t n) { chat_clock_str((time_t)t, o, n); }
 static void day_str(long t, char *o, size_t n) {   /* "Today", "Yesterday", "Thursday" (this week), "Sat, Oct 24" */
 	time_t tt = t, now = time(NULL);
 	struct tm a, b;
@@ -911,15 +852,7 @@ static void draw_msgs(void) {   /* the column, its bottom OFF below the view's: 
 		double bh = fmax(40, vh * vh / ch), by = top_y + (vh - bh) * (1 - off / (ch - vh));
 		round_rect(DW - BAR_W - 2, by, BAR_W, bh, BAR_W / 2, GRAY);
 	}
-	if (off > 1) {   /* back to the newest */
-		double cx, cy;
-		down_xy(&cx, &cy);
-		disc(cx, cy, DOWN_R + 4, WHITE);
-		disc(cx, cy, DOWN_R, BLACK);
-		line(cx, cy - 13, cx, cy + 13, 5, WHITE);
-		line(cx - 11, cy + 2, cx, cy + 13, 5, WHITE);
-		line(cx + 11, cy + 2, cx, cy + 13, 5, WHITE);
-	}
+	if (off > 1) chat_draw_down_arrow(msgs_bottom());
 	draw_toast(view_top() + 12);   /* (over the top of the view: the newest stay in sight) */
 	set_clip(old);
 }

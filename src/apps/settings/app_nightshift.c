@@ -197,7 +197,7 @@ static double stepper(double y, const char *label, int m, int hot_dn) {   /* lab
 		round_frame(bx, cy - b / 2, b, b, b / 2, 2.5, BLACK);
 		hline(bx + 20, bx + b - 20, cy, 4, BLACK);
 		if (k) line(bx + b / 2, cy - 12, bx + b / 2, cy + 12, 4, BLACK);
-		hot(hot_dn + k, bx - 8, cy - b / 2 - 8, b + 16, b + 16, b / 2);
+		hot_shape(hot_dn + k, bx - 8, cy - b / 2 - 8, b + 16, b + 16, bx, cy - b / 2, b, b, b / 2);
 	}
 	text_box(SEMI, 12, lx + b, y, rx - lx - b, 90, CENTRE, BLACK, t);
 	hline(MARGIN, DW - MARGIN, y + 92, 1.5, LIGHT);

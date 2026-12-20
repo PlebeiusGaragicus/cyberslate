@@ -28,6 +28,7 @@
 #include "player_ui.h"
 #include "speak.h"
 #include "json.h"
+#include "reader/bookcache.h"
 #include "reader/reader.h"
 
 /* ---- shared state ------------------------------------------------------------ */
@@ -330,38 +331,20 @@ static void save_state(void) {
 	write_file(p, b);
 }
 static int load_state(void) {
-	char p[1400], b[200];
-	state_path(p, sizeof(p));
+	BookState st;
 	lp_ch = lp_blk = lp_wi = -1;
 	back.on = back.keep = 0;
-	if (read_file(p, b, sizeof(b)) <= 0) return 0;
-	int ch = 0, pg = 0, blk = -1, last, pct, lc = -1, lb = -1, lwi = -1, bc, bp, bb, bpc;
-	float pt = 0;
-	int n = sscanf(b, "%d\t%d\t%f\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d", &ch, &pg, &pt, &blk, &last, &pct, &lc, &lb, &lwi, &bc,
-		       &bp, &bb, &bpc);
-	if (n >= 9) lp_ch = lc, lp_blk = lb, lp_wi = lwi;   /* Listen's place (absent in older state files) */
-	if (n >= 13 && bc >= 0 && bc < nchapters) back.on = back.keep = 1, back.ch = bc, back.page = bp, back.blk = bb, back.pct = bpc;   /* (a bookmark's way back) */
-	if (ch >= 0 && ch < nchapters) rchapter = ch;
-	if (pg >= 0) rpage = pg;
-	rblock = n >= 4 ? blk : -1;   /* (older states: the page only) */
+	if (!book_read_state(cs_home, rsha, &st)) return 0;
+	if (st.nfields >= 9) lp_ch = st.lp_ch, lp_blk = st.lp_blk, lp_wi = st.lp_wi;   /* Listen's place (absent in older state files) */
+	if (st.nfields >= 13 && st.back_ch >= 0 && st.back_ch < nchapters)
+		back.on = back.keep = 1, back.ch = st.back_ch, back.page = st.back_pg, back.blk = st.back_blk, back.pct = st.back_pct;
+	if (st.ch >= 0 && st.ch < nchapters) rchapter = st.ch;
+	if (st.pg >= 0) rpage = st.pg;
+	rblock = st.nfields >= 4 ? st.blk0 : -1;   /* (older states: the page only) */
 	return 1;
 }
 
-static int meta_get(const char *buf, const char *key, char *out, size_t n) {
-	size_t kl = strlen(key);
-	for (const char *p = buf; *p;) {
-		size_t len = strcspn(p, "\n");
-		if (!strncmp(p, key, kl) && p[kl] == '=') {
-			size_t v = len - kl - 1;
-			if (v >= n) v = n - 1;
-			memcpy(out, p + kl + 1, v);
-			out[v] = 0;
-			return 1;
-		}
-		p += len + (p[len] == '\n');
-	}
-	return 0;
-}
+static int meta_get(const char *buf, const char *key, char *out, size_t n) { return book_meta_get(buf, key, out, n); }
 static void load_meta(void) {
 	char p[1400], buf[4096];
 	rtitle[0] = 0, nchapters = 0;
@@ -393,14 +376,7 @@ static void toc_add(int level, int ch, int off, const char *title, int *cap) {
 	ntoc++;
 }
 /* plain text of a block (style marks dropped) */
-static void block_plain(const char *s, char *out, size_t n) {
-	size_t k = 0;
-	for (; s && *s && k + 1 < n; s++) {
-		if (*s == '\x1f') { if (s[1]) s++; continue; }
-		out[k++] = *s == '\x1e' ? ' ' : *s;
-	}
-	out[k] = 0;
-}
+static void block_plain(const char *s, char *out, size_t n) { book_plain_buf(s, out, n); }
 /* no TOC (old MOBI): a chapter's heading, or a short first paragraph ("CHAPTER 2" + the next one) */
 static void chapter_title_guess(int ch, char *out, size_t n) {
 	char p[1400], a[240] = "", b2[240] = "";
@@ -420,8 +396,7 @@ static void chapter_title_guess(int ch, char *out, size_t n) {
 	}
 	chapter_free(c);
 	if (!a[0] || strlen(a) > 60) return;
-	int bare = strlen(a) <= 12 && (!strncasecmp(a, "chapter", 7) || !strncasecmp(a, "part", 4) || (a[0] >= '0' && a[0] <= '9'));
-	if (bare && b2[0] && strlen(b2) <= 80) snprintf(out, n, "%s: %s", a, b2);
+	if (book_bare_heading(a) && b2[0] && strlen(b2) <= 80) snprintf(out, n, "%s: %s", a, b2);
 	else snprintf(out, n, "%s", a);
 }
 /* lowercase letters and digits, one space between words: how a Contents title and a heading are compared */
@@ -1613,13 +1588,13 @@ static void draw_player(void) {
 	double tw = text_w(SEMI, 10.5, "Audiobook"), ix = MARGIN + (aw - 44 - 14 - tw) / 2;
 	player_icon_headphones(ix + 22, cy, 40, WHITE);
 	text_box(SEMI, 10.5, ix + 58, cy - 30, tw + 4, 60, LEFT, WHITE, "Audiobook");
-	hot(HOT_TOPLAYER, MARGIN - 8, cy - ah / 2 - 10, aw + 16, ah + 20, ah / 2);
+	hot_shape(HOT_TOPLAYER, MARGIN - 8, cy - ah / 2 - 10, aw + 16, ah + 20, MARGIN, cy - ah / 2, aw, ah, ah / 2);
 	double vx = MARGIN + aw + PLAYER_ROW_GAP;   /* the Voice panel */
 	round_frame(vx, cy - ah / 2, aw, ah, ah / 2, 2.5, BLACK);
 	tw = text_w(SEMI, 10.5, "Voice"), ix = vx + (aw - 44 - 14 - tw) / 2;
 	icon_wave(ix + 22, cy, 48, BLACK);
 	text_box(SEMI, 10.5, ix + 58, cy - 30, tw + 4, 60, LEFT, BLACK, "Voice");
-	hot(HOT_VOICE, vx - 8, cy - ah / 2 - 10, aw + 16, ah + 20, ah / 2);
+	hot_shape(HOT_VOICE, vx - 8, cy - ah / 2 - 10, aw + 16, ah + 20, vx, cy - ah / 2, aw, ah, ah / 2);
 }
 
 /* ---- navigation: sections, the menu's scrubber slider, and Back -------------------------------------------------- */
@@ -2910,7 +2885,6 @@ static void marks_save(void) {
 #define CT_ROW 62.0
 #define CT_PER ((int)((PAGER_Y - MK_TOP) / CT_ROW))
 static int mk_tab;   /* 0 Contents, 1 Bookmarks */
-static int mk_armed = -1;   /* bookmark index armed for confirmation ("Delete?"); second tap confirms */
 enum { HOT_MK_TAB0 = 900, HOT_CT0 = 1000 };
 static void contents_draw(void) {
 	if (!ntoc) { text_box(SANS, 11, MARGIN, 420, DW - 2 * MARGIN, 60, CENTRE, DARK, "This book has no table of contents."); return; }
@@ -2959,21 +2933,24 @@ static void marks_draw(void) {
 		else snprintf(l2, sizeof(l2), "%s", mk[i].snip);
 		fit_text(l2, sizeof(l2), SANS, 9.5, DW - 2 * MARGIN - 90);
 		text_box(mk[i].note[0] ? SEMI : SANS, 9.5, MARGIN, y + 46, DW - 2 * MARGIN - 90, 40, LEFT, DARK, l2);
-		if (i == mk_armed) {
-			round_rect(DW - MARGIN - 130, y + 14, 130, MK_ROW - 36, (MK_ROW - 36) / 2, BLACK);
-			text_box(SEMI, 9.5, DW - MARGIN - 130, y + 14, 130, MK_ROW - 36, CENTRE, WHITE, "Delete?");
-		} else text_box(SEMI, 13, DW - MARGIN - 60, y, 60, MK_ROW - 8, CENTRE, BLACK, "×");
-		/* when armed, shrink the row's play hotspot so it doesn't overlap the wider "Delete?" pill */
-		hot(300 + i, MARGIN - 10, y, DW - 2 * MARGIN - (i == mk_armed ? 130 : 70), MK_ROW - 6, 12);
-		if (i == mk_armed) hot(600 + i, DW - MARGIN - 130, y + 14, 130, MK_ROW - 36, (MK_ROW - 36) / 2);
-		else hot(600 + i, DW - MARGIN - 70, y, 80, MK_ROW - 6, 12);
+		text_box(SEMI, 13, DW - MARGIN - 60, y, 60, MK_ROW - 8, CENTRE, BLACK, "×");
+		hot(300 + i, MARGIN - 10, y, DW - 2 * MARGIN - 70, MK_ROW - 6, 12);
+		hot(600 + i, DW - MARGIN - 70, y, 80, MK_ROW - 6, 12);
 		hline(MARGIN, DW - MARGIN, y + MK_ROW - 3, 1, LIGHT);
 	}
 	pager(PAGER_Y, mk_page, pages);
 }
+static void mk_del_yes(void *ctx) {
+	int i = (int)(intptr_t)ctx;
+	if (i < 0 || i >= nmk) return;
+	logm("listen: a bookmark deleted (chapter %d block %d)", mk[i].ch + 1, mk[i].blk);
+	memmove(&mk[i], &mk[i + 1], sizeof(mk[0]) * (size_t)(nmk - i - 1));
+	nmk--;
+	marks_save();
+	redraw(RD_FAST);
+}
 static void marks_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
-	if (mk_armed >= 0 && e->hot != 600 + mk_armed) { mk_armed = -1, redraw(RD_FAST); return; }   /* (another tap disarms it, and does nothing else) */
 	int pages = mk_pages();
 	if (e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot == HOT_MK_TAB0 || e->hot == HOT_MK_TAB0 + 1) { mk_tab = e->hot - HOT_MK_TAB0, mk_page = 0; redraw(RD_FAST); return; }
@@ -2989,15 +2966,9 @@ static void marks_event(const Ev *e) {
 		return;
 	}
 	if (pager_event(e, &mk_page, pages, PG_WRAP | PG_TAPS)) return;
-	if (e->hot >= 600 && e->hot < 600 + nmk) {   /* remove: a second tap */
+	if (e->hot >= 600 && e->hot < 600 + nmk) {   /* remove: blurred confirmation card */
 		int i = e->hot - 600;
-		if (mk_armed != i) { mk_armed = i; redraw(RD_FAST); return; }
-		mk_armed = -1;
-		logm("listen: a bookmark deleted (chapter %d block %d)", mk[i].ch + 1, mk[i].blk);
-		memmove(&mk[i], &mk[i + 1], sizeof(mk[0]) * (size_t)(nmk - i - 1));
-		nmk--;
-		marks_save();
-		redraw(RD_FAST);
+		ui_confirm(e->y, "Delete this bookmark?", "Its note is removed with it.", "Delete", mk_del_yes, (void *)(intptr_t)i);
 		return;
 	}
 	if (e->hot >= 300 && e->hot < 300 + nmk) {   /* play from it */
@@ -3016,7 +2987,6 @@ static void marks_event(const Ev *e) {
 }
 static void marks_enter(void) {
 	marks_load();
-	mk_armed = -1;
 	mk_page = 0;
 	if (!mk_tab && sec_heard() > 0) mk_page = sec_heard() / CT_PER;   /* (Contents: open at the section playing) */
 }

@@ -193,18 +193,8 @@ static char err[160];
 #define QR_Y (HEADER_H + 30)
 #define QR_BOX 560.0
 static void qr_big(const char *text, double cx, double y, double box) {   /* (up to version 25: a key is ~650 bytes) */
-	static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(25)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(25)];
-	if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_LOW, 1, 25, qrcodegen_Mask_AUTO, true)) {
+	if (qr_draw_ex(text, cx, y, box, 0, 25, 0, 0) != 0)
 		text_box(SANS, 10, MARGIN, y + box / 2 - 30, DW - 2 * MARGIN, 60, CENTRE, BLACK, "Too long for a QR code");
-		return;
-	}
-	int nm = qrcodegen_getSize(qr), m = px(box) / (nm + 8);
-	int side = m * nm, dx = (int)(X(cx) - side / 2.0), dy = (int)(Y(y + box / 2) - side / 2.0);
-	double d = m / U;
-	for (int r = 0; r < nm; r++)
-		for (int c = 0; c < nm; c++)
-			if (qrcodegen_getModule(qr, c, r)) fill_rect(ux(dx + c * m), uy(dy + r * m), d, d, BLACK);
-	memset(qr, 0, sizeof(qr)), memset(tmp, 0, sizeof(tmp));
 }
 static void sh_draw(void) {
 	clear_screen(WHITE);

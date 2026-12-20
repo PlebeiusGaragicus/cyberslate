@@ -2351,8 +2351,7 @@ Screen ab_out_screen = {.name = "audiobook_headphones", .draw = ac_draw, .event 
 #define BA_H 470.0
 #define BA_X MARGIN
 #define BA_Y ((DH - BA_H) / 2)
-enum { HOT_BA_START = 1, HOT_BA_FINISH, HOT_BA_REMOVE, HOT_BA_CANCEL, HOT_BA_SURE, HOT_BA_CARD };
-static int ba_confirm;
+enum { HOT_BA_START = 1, HOT_BA_FINISH, HOT_BA_REMOVE, HOT_BA_CARD };
 static Rect ba_area(void) { return drect(BA_X - 8, BA_Y - 8, BA_W + 16, BA_H + 16); }
 static void ba_draw(void) {
 	card_frame(BA_X, BA_Y, BA_W, BA_H);
@@ -2361,14 +2360,6 @@ static void ba_draw(void) {
 	if (!act_book) return;
 	text_wrap(SEMI, 13, BA_X + 30, BA_Y + 26, BA_W - 60, 2, 0, LEFT, BLACK, act_book->title);
 	double bw = BA_W - 60, bh = 72, y = BA_Y + 130;
-	if (ba_confirm) {
-		text_wrap(SANS, 11, BA_X + 30, y, bw, 3, 0, LEFT, DARK,
-			  "Remove this book from the Kindle? Its files are deleted; your place and bookmarks go with them.");
-		y = BA_Y + BA_H - 2 * (bh + 16) - 14;
-		button(HOT_BA_SURE, BA_X + 30, y, bw, bh, "Remove", 1);
-		button(HOT_BA_CANCEL, BA_X + 30, y + bh + 16, bw, bh, "Cancel", 0);
-		return;
-	}
 	button(HOT_BA_START, BA_X + 30, y, bw, bh, "Start over", 0);
 	button(HOT_BA_FINISH, BA_X + 30, y + bh + 16, bw, bh, act_book->finished ? "Mark as not finished" : "Mark as finished", 0);
 	button(HOT_BA_REMOVE, BA_X + 30, y + 2 * (bh + 16), bw, bh, "Remove from Kindle", 0);
@@ -2394,6 +2385,24 @@ static void ba_remove(AbBook *b) {   /* the book's files (only under AUDIOBOOKS_
 	snprintf(p, sizeof(p), "%s/audiobooks/%s.marks", cs_home, b->id), unlink(p);
 	if (strstr(b->cover, "/cache/audiobooks/covers/")) unlink(b->cover);
 }
+static void ba_remove_yes(void *ctx) {
+	(void)ctx;
+	AbBook *b = act_bk();
+	if (b) {   /* (gone from the list at once: the index catches up in its child) */
+		ba_remove(b);
+		int i = (int)(b - bk);
+		abook_chaps_free(b->ch, b->nch);
+		free(b->dir), free(b->title), free(b->author), free(b->cover);
+		for (int k = 0; k < b->nf; k++) free(b->f[k].path), free(b->f[k].name);
+		free(b->f);
+		memmove(&bk[i], &bk[i + 1], sizeof(AbBook) * (size_t)(nbk - i - 1));
+		nbk--;
+	}
+	act_id[0] = 0;
+	if (top() == &ab_actions_screen) pop();
+	index_start();
+	redraw(RD_FULL);
+}
 static void ba_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	AbBook *b = act_bk();
@@ -2414,22 +2423,9 @@ static void ba_event(const Ev *e) {
 			pb.finished = b->finished, pb.file = b->file, pb.at = b->at;
 		}
 		break;
-	case HOT_BA_REMOVE: ba_confirm = 1; redraw(RD_FAST); return;
-	case HOT_BA_SURE:
-		if (b) {   /* (gone from the list at once: the index catches up in its child) */
-			ba_remove(b);
-			int i = (int)(b - bk);
-			abook_chaps_free(b->ch, b->nch);
-			free(b->dir), free(b->title), free(b->author), free(b->cover);
-			for (int k = 0; k < b->nf; k++) free(b->f[k].path), free(b->f[k].name);
-			free(b->f);
-			memmove(&bk[i], &bk[i + 1], sizeof(AbBook) * (size_t)(nbk - i - 1));
-			nbk--;
-		}
-		act_id[0] = 0;
-		pop();
-		index_start();
-		redraw(RD_FULL);
+	case HOT_BA_REMOVE:
+		ui_confirm(e->y, "Remove this book?",
+			   "Its files are deleted; your place and bookmarks go with them.", "Remove", ba_remove_yes, NULL);
 		return;
 	case HOT_BA_CARD: return;
 	default: break;
@@ -2439,7 +2435,6 @@ static void ba_event(const Ev *e) {
 	redraw(RD_FAST);
 }
 static void ba_enter(void) {
-	ba_confirm = 0;
 	if (!act_id[0] && nbk > 0 && getenv("CYBERSLATE_PREVIEW")) snprintf(act_id, sizeof(act_id), "%s", bk[0].id);   /* (previews) */
 }
 Screen ab_actions_screen = {.name = "audiobook_actions", .enter = ba_enter, .draw = ba_draw, .event = ba_event, .overlay = 1, .blur = 1,

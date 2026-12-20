@@ -29,6 +29,7 @@
 #include <unistd.h>
 
 #include "apps.h"
+#include "reader/bookcache.h"
 #include "icons.h"
 #include "reader/reader.h"
 #include "cyberslate.h"
@@ -91,11 +92,7 @@ static char *clean_title(const char *t) {
 	*w = 0;
 	return s;
 }
-static int ours_ext(const char *path) {   /* the formats our Reader ingests */
-	const char *e = strrchr(path, '.');
-	return e && (!strcasecmp(e, ".epub") || !strcasecmp(e, ".azw3") || !strcasecmp(e, ".mobi") || !strcasecmp(e, ".azw") ||
-		     !strcasecmp(e, ".kfx"));
-}
+static int ours_ext(const char *path) { return book_ingest_ext_ok(path) != NULL; }
 static Book *add_book(int *cap) {
 	if (nbooks == *cap) books = realloc(books, sizeof(Book) * (*cap *= 2));
 	Book *b = &books[nbooks++];
@@ -523,7 +520,6 @@ enum { HOT_ASK_AGENT = 52, HOT_LISTEN_BOOK = 53, HOT_READ_ALONG = 55, HOT_BOOK_M
 static Gray small;   /* the cover, fitted to CL_W × CL_H */
 static int pop_sheet;   /* 1 when returning from Reader or deleting the book should also dismiss book_sheet_screen */
 extern Screen book_info_screen;
-extern Screen book_del_screen;
 static int sh_ours(void) { return sel->ours && !note[0]; }
 static int sh_voice(void) { return sh_ours() && reader_tts_cmd; }
 static Rect sheet_area(void) { return drect(0, 0, DW, DH); }
@@ -681,7 +677,7 @@ Screen book_sheet_screen = {.name = "book_sheet", .enter = sheet_enter, .draw = 
 #define BI_W (DW - 2 * MARGIN)
 #define BI_H 540.0
 #define BI_Y 236.0
-enum { HOT_BI_CARD = 70, HOT_BI_CLOSE, HOT_BI_DEL, HOT_BD_CANCEL, HOT_BD_DELETE };
+enum { HOT_BI_CARD = 70, HOT_BI_CLOSE, HOT_BI_DEL };
 
 static int book_can_delete(const Book *b) {
 	if (!b || !b->loc || !b->loc[0]) return 0;
@@ -726,41 +722,13 @@ static void bi_draw(void) {
 		round_rect(dx, by, dw, bh, 18, WHITE);
 		round_frame(dx, by, dw, bh, 18, 2.5, BLACK);
 		icon_trash(dx + dw / 2, by + bh / 2 + 2, 38, BLACK);
-		hot(HOT_BI_DEL, dx - 4, by - 4, dw + 8, bh + 8, 18);
+		hot_shape(HOT_BI_DEL, dx - 4, by - 4, dw + 8, bh + 8, dx, by, dw, bh, 18);
 	} else {
 		button(HOT_BI_CLOSE, x, by, w, bh, "Close", 1);
 	}
 }
-static void bi_event(const Ev *e) {
-	if (e->type != EV_TAP) return;
-	if (e->hot == HOT_BI_DEL && book_can_delete(sel)) { push(&book_del_screen); return; }
-	if (e->hot == HOT_BI_CARD) return;
-	pop();   /* (Close, or tap outside card: return to lifted book sheet) */
-}
-Screen book_info_screen = {.name = "book_info", .draw = bi_draw, .event = bi_event, .overlay = 1, .area = bi_area, .blur = 1};
-
-/* Delete confirmation card sits high (y=196..516), far away from the trash icon at y=674..748 */
-#define BD_X MARGIN
-#define BD_W (DW - 2 * MARGIN)
-#define BD_H 320.0
-#define BD_Y 196.0
-static Rect bd_area(void) { return drect(BD_X - 6, BD_Y - 6, BD_W + 18, BD_H + 18); }
-static void bd_draw(void) {
-	card_frame(BD_X, BD_Y, BD_W, BD_H);
-	icon_trash(BD_X + 58, BD_Y + 60, 48, BLACK);
-	text_box(SEMI, 14, BD_X + 98, BD_Y + 28, BD_W - 128, 64, LEFT, BLACK, "Delete this book?");
-	text_wrap(SANS, 10, BD_X + 30, BD_Y + 102, BD_W - 60, 2, 0, LEFT, DARK,
-		  sel && sel->title ? sel->title : "This book");
-	text_box(SANS, 9, BD_X + 30, BD_Y + 170, BD_W - 60, 32, LEFT, GRAY, "The file will be removed from this Kindle.");
-	double bw = (BD_W - 90) / 2;
-	button(HOT_BD_CANCEL, BD_X + 30, BD_Y + BD_H - 110, bw, 82, "Cancel", 1);
-	draw_tint_begin(176, 26, 30);
-	button(HOT_BD_DELETE, BD_X + 60 + bw, BD_Y + BD_H - 110, bw, 82, "Delete", 0);
-	draw_tint_end();
-}
-static void bd_event(const Ev *e) {
-	if (e->type != EV_TAP) return;
-	if (e->hot != HOT_BD_DELETE) { pop(); return; }
+static void book_del_yes(void *ctx) {
+	(void)ctx;
 	int ok = 0;
 	if (sel && sel->loc && sel->loc[0]) {
 		char cov_prefix[700];
@@ -775,8 +743,17 @@ static void bd_event(const Ev *e) {
 	}
 	pop_sheet = 1;
 	sel = NULL;
-	pop();   /* close delete confirmation */
 	if (top() == &book_info_screen) pop();   /* close ... info popup (sheet_resume pops book_sheet_screen -> books_screen reloads!) */
 	toast(ok ? "Book deleted" : "Could not delete that file");
 }
-Screen book_del_screen = {.name = "book_delete", .draw = bd_draw, .event = bd_event, .overlay = 1, .area = bd_area, .blur = 1};
+static void bi_event(const Ev *e) {
+	if (e->type != EV_TAP) return;
+	if (e->hot == HOT_BI_DEL && book_can_delete(sel)) {
+		ui_confirm(e->y, "Delete this book?", sel && sel->title ? sel->title : "This file will be removed.", "Delete",
+			   book_del_yes, NULL);
+		return;
+	}
+	if (e->hot == HOT_BI_CARD) return;
+	pop();   /* (Close, or tap outside card: return to lifted book sheet) */
+}
+Screen book_info_screen = {.name = "book_info", .draw = bi_draw, .event = bi_event, .overlay = 1, .area = bi_area, .blur = 1};

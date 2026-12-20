@@ -10,6 +10,7 @@
 
 #include "bookctx.h"
 #include "booktools.h"
+#include "reader/bookcache.h"
 #include "json.h"
 
 static const char *LANGUAGE = "Always reply in the language the user writes in unless they ask for another.";
@@ -98,13 +99,7 @@ static void bput(Buf *b, const char *s, size_t n) {
 	b->s[b->n] = 0;
 }
 static void bputs(Buf *b, const char *s) { bput(b, s, strlen(s)); }
-static void meta_get(const char *m, const char *k, char *o, size_t n) {
-	char key[24];
-	snprintf(key, sizeof(key), "\n%s=", k);
-	const char *t = !strncmp(m, key + 1, strlen(key) - 1) ? m + strlen(key) - 1 : strstr(m, key);
-	if (t && t != m + strlen(key) - 1) t += strlen(key);
-	snprintf(o, n, "%.*s", t ? (int)strcspn(t, "\n") : 0, t ? t : "");
-}
+static void meta_get(const char *m, const char *k, char *o, size_t n) { book_meta_get(m, k, o, n); }
 /* DIR/paper.md, cut to MAX bytes at a paragraph (the cut said); NULL if there is none */
 static char *text_max(const char *dir, long max) {
 	char p[1400];

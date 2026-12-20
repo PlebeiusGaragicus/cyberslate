@@ -458,7 +458,7 @@ void icon_brain(double cx, double cy, double s, int g) {
 void icon_trash(double cx, double cy, double s, int g) {   /* a small bin: lid with handle, can, three vertical ribs */
 	double w = s * 0.62, h = s * 0.62, t = s * 0.07 > 2.5 ? s * 0.07 : 2.5;
 	if (fb_color && g == BLACK) {
-		draw_tint_begin(156, 22, 26);   /* dark red filled bin on color panels */
+		draw_tint_begin(TRASH_R, TRASH_G, TRASH_B);   /* dark red filled bin on color panels */
 		hline(cx - w / 2 - s * 0.1, cx + w / 2 + s * 0.1, cy - h / 2, t, BLACK);
 		round_frame(cx - s * 0.13, cy - h / 2 - s * 0.14, s * 0.26, s * 0.16, 2, t * 0.8, BLACK);
 		round_rect(cx - w / 2, cy - h / 2 + t, w, h, 4, BLACK);

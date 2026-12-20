@@ -223,12 +223,12 @@ void light_card_draw(const LightCard *c) {
 	double cy = y0 + 100, b = 60;
 	round_frame(LP_X + 24, cy - b / 2, b, b, b / 2, 2.5, lv > 0 ? BLACK : LIGHT);
 	hline(LP_X + 24 + 18, LP_X + 24 + b - 18, cy, 4, lv > 0 ? BLACK : LIGHT);
-	hot(HOT_LP_DOWN, LP_X + 16, cy - b / 2 - 8, b + 16, b + 16, b / 2);
+	hot_shape(HOT_LP_DOWN, LP_X + 16, cy - b / 2 - 8, b + 16, b + 16, LP_X + 24, cy - b / 2, b, b, b / 2);
 	double ux = LP_X + LP_W - 24 - b;
 	round_frame(ux, cy - b / 2, b, b, b / 2, 2.5, lv < mx ? BLACK : LIGHT);
 	hline(ux + 18, ux + b - 18, cy, 4, lv < mx ? BLACK : LIGHT);
 	line(ux + b / 2, cy - 12, ux + b / 2, cy + 12, 4, lv < mx ? BLACK : LIGHT);
-	hot(HOT_LP_UP, ux - 8, cy - b / 2 - 8, b + 16, b + 16, b / 2);
+	hot_shape(HOT_LP_UP, ux - 8, cy - b / 2 - 8, b + 16, b + 16, ux, cy - b / 2, b, b, b / 2);
 	double bx = LP_X + 24 + b + 20;
 	progress_bar(bx, cy - 7, ux - 20 - bx, 14, (double)(lv < 0 ? 0 : lv) / mx);
 	double ry = y0 + 160;
@@ -236,11 +236,10 @@ void light_card_draw(const LightCard *c) {
 		int show = r ? lp_night >= 0 : c->off_while != NULL, on = r ? lp_night == 1 : c->off_while && *c->off_while;
 		if (!show) continue;
 		hline(LP_X + 20, LP_X + LP_W - 20, ry, 1.5, LIGHT);
-		text_box(SEMI, 10, LP_X + 26, ry + 12, LP_W - 160, 60, LEFT, BLACK, r ? "Dark mode" : "Dim while listening");
-		double sw = 76, sh = 38, tx = LP_X + LP_W - 26 - sw, ty = ry + 23;
-		round_rect(tx, ty, sw, sh, sh / 2, on ? BLACK : LIGHT);
-		disc(on ? tx + sw - sh / 2 : tx + sh / 2, ty + sh / 2, sh / 2 - 6, WHITE);
-		hot(r ? HOT_LP_NIGHT : HOT_LP_DARK, LP_X + 10, ry + 6, LP_W - 20, 72, 14);
+		text_box(SEMI, 10, LP_X + 26, ry + 12, LP_W - 180, 60, LEFT, BLACK, r ? "Dark mode" : "Dim while listening");
+		double tx = LP_X + LP_W - 26 - SWITCH_W, ty = ry + (LP_ROW - SWITCH_H) / 2;
+		switch_pill(tx, ty, on, BLACK);
+		hot_shape(r ? HOT_LP_NIGHT : HOT_LP_DARK, LP_X + 10, ry + 6, LP_W - 20, 72, tx, ty, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 		ry += LP_ROW;
 	}
 }
@@ -369,7 +368,7 @@ void player_doze_buttons(int playing, int hot_back, int back_s, int fwd_s) {   /
 			snprintf(t, sizeof(t), "%d", k == 2 ? fwd_s : back_s);
 			player_skip_icon(cx, cy + 3, 20, k == 2, t);
 		}
-		hot(hot_back + k, x - 4, y - 4, w + 8, PLAYER_DZ_BH + 8, 18);
+		hot_shape(hot_back + k, x - 4, y - 4, w + 8, PLAYER_DZ_BH + 8, x, y, w, PLAYER_DZ_BH, 18);
 	}
 }
 int player_marks_drop(const char *path, const char *prefix) {   /* (player_ui.h) the newest line starting with PREFIX gone */

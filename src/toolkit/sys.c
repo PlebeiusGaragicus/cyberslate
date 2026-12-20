@@ -359,6 +359,33 @@ int read_file(const char *path, char *buf, size_t n) {
 	buf[got] = 0;
 	return (int)got;
 }
+char *slurp_file(const char *path, size_t max_bytes, size_t *len_out) {
+	if (len_out) *len_out = 0;
+	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0) return NULL;
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) { close(fd); return NULL; }
+	size_t lim = max_bytes ? max_bytes : (32u << 20);
+	size_t cap = st.st_size > 0 && (size_t)st.st_size < lim ? (size_t)st.st_size + 1 : (st.st_size > 0 ? lim + 1 : 1024);
+	size_t n = 0;
+	char *b = malloc(cap);
+	ssize_t r;
+	while (b && n < lim && (r = read(fd, b + n, (cap - 1 - n < lim - n ? cap - 1 - n : lim - n))) > 0) {
+		n += (size_t)r;
+		if (n + 1 >= cap && n < lim) {
+			size_t ncap = cap * 2;
+			if (ncap > lim + 1) ncap = lim + 1;
+			char *nb = realloc(b, ncap);
+			if (!nb) { free(b); b = NULL; break; }
+			b = nb, cap = ncap;
+		}
+	}
+	close(fd);
+	if (!b) return NULL;
+	b[n] = 0;
+	if (len_out) *len_out = n;
+	return b;
+}
 const char *cs_run_dir(void) { return env_or("CYBERSLATE_RUN_DIR", "/tmp/cyberslate"); }
 const char *run_path(const char *name) {
 	static char ring[8][256];

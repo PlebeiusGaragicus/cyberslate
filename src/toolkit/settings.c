@@ -19,13 +19,11 @@ double setting_row(double y, int hot_id, const char *k, const char *v) {   /* a 
 	return y + 78;
 }/* a switch: name and a line under it at the left, knob right = on */
 double setting_switch(double y, int hot_id, const char *name, const char *sub, int on) {
-	double sw = 96, sh = 52, sx = DW - MARGIN - sw, sy = y + 12, r = sh / 2;
+	double sx = DW - MARGIN - SWITCH_W, sy = y + (76 - SWITCH_H) / 2;
 	text_box(SEMI, 10.5, MARGIN, y + 4, sx - MARGIN - 20, 40, LEFT, BLACK, name);
 	text_box(SANS, 9, MARGIN, y + 40, sx - MARGIN - 20, 32, LEFT, GRAY, sub);
-	if (on) round_rect(sx, sy, sw, sh, r, BLACK);
-	else round_frame(sx, sy, sw, sh, r, 3, BLACK);
-	disc(on ? sx + sw - r : sx + r, sy + r, r - 8, on ? WHITE : BLACK);
-	hot(hot_id, MARGIN - 12, y + 4, DW - 2 * MARGIN + 24, 68, 14);
+	switch_pill(sx, sy, on, BLACK);
+	hot_shape(hot_id, MARGIN - 12, y + 4, DW - 2 * MARGIN + 24, 68, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 	hline(MARGIN, DW - MARGIN, y + 76, 1.5, LIGHT);
 	return y + 78;
 }
@@ -39,7 +37,7 @@ double setting_choice(double y, const char *name, const char *const *labs, int n
 		double bx = MARGIN + k * bw;
 		if (k == cur) round_rect(bx + 4, y + 4, bw - 8, 56, 28, BLACK);
 		text_box(SEMI, 10.5, bx, y, bw, 64, CENTRE, k == cur ? WHITE : BLACK, labs[k]);
-		hot(hot0 + k, bx, y, bw, 64, 0);
+		hot_shape(hot0 + k, bx, y, bw, 64, bx + 4, y + 4, bw - 8, 56, 28);
 	}
 	return y + 64 + 18;
 }

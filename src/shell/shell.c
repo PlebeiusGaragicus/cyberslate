@@ -57,14 +57,7 @@ int needs_net(const char *app) {   /* (shell.h) */
 }
 /* a QR code of TEXT in a BOX square at (CX, Y) (Add audiobooks' address; as White Noise's My code) */
 void qr_draw(const char *text, double cx, double y, double box) {   /* (cyberslate.h) */
-	uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(10)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
-	if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_MEDIUM, 1, 10, qrcodegen_Mask_AUTO, true)) return;
-	int n = qrcodegen_getSize(qr), m = px(box) / (n + 8);   /* (whole device pixels per module, a 4-module margin) */
-	int side = m * n, dx = (int)(X(cx) - side / 2.0), dy = (int)(Y(y + box / 2) - side / 2.0);
-	double d = m / U;
-	for (int r = 0; r < n; r++)
-		for (int c = 0; c < n; c++)
-			if (qrcodegen_getModule(qr, c, r)) fill_rect(ux(dx + c * m), uy(dy + r * m), d, d, BLACK);
+	qr_draw_ex(text, cx, y, box, 1, 10, 0, 0);
 }
 static void on_wifi_changed(void) {
 	rapps_online();

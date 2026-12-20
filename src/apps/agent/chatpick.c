@@ -19,6 +19,7 @@
 #include "helper.h"
 #include "icons.h"
 #include "json.h"
+#include "reader/bookcache.h"
 #include "reader/reader.h"
 #include "ui.h"
 
@@ -103,13 +104,7 @@ static int by_when(const void *a, const void *b) {
 	return x < y ? 1 : x > y ? -1 : 0;
 }
 static const char *const MON[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-static void meta_line(const char *b, const char *key, char *o, size_t n) {   /* "key=…" of a cache dir's meta */
-	char k[40];
-	snprintf(k, sizeof(k), "\n%s=", key);
-	const char *t = !strncmp(b, k + 1, strlen(k) - 1) ? b + strlen(k) - 1 : strstr(b, k);
-	if (t && t != b + strlen(k) - 1) t += strlen(k);
-	snprintf(o, n, "%.*s", t ? (int)strcspn(t, "\n") : 0, t ? t : "");
-}
+static void meta_line(const char *b, const char *key, char *o, size_t n) { book_meta_get(b, key, o, n); }
 static void scan_papers(void) {   /* the ingested papers, newest first */
 	char d[600];
 	snprintf(d, sizeof(d), "%s/cache/books", cs_home);

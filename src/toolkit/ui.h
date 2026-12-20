@@ -33,6 +33,13 @@
 #define LIGHT 0xC4
 #define PALE 0xE8
 #define WHITE 0xFF
+/* intentional accent colors (color panels only) */
+#define DANGER_R 176
+#define DANGER_G 26
+#define DANGER_B 30
+#define TRASH_R 156
+#define TRASH_G 22
+#define TRASH_B 26
 
 typedef struct { int x, y, w, h; } Rect;   /* device pixels */
 
@@ -93,6 +100,7 @@ int draw_ramp_get(int *r0, int *g0, int *b0, int *r1, int *g1, int *b1);
 void draw_blend_px(int x, int y, int g, int a);   /* clip-free antialiased pixel write honoring tint & RGB tag */
 void draw_rgb_clear_rect(Rect r);                 /* clear RGB tags over R (used when blurring or painting grey backdrops) */
 int draw_write_png(const char *path);             /* save framebuffer PNG: 3-ch RGB when color pixels exist, else 1-ch grey */
+int qr_draw_ex(const char *text, double cx, double y, double box, int ecc, int max_ver, int invert, int fill_bg);
 
 /* ---- text -------------------------------------------------------------------- */
 /* (italics, serif: Reader; MARKER: Audiobooks' cassette labels, optional → SEMI; CYBER: Apps wordmark,
@@ -391,6 +399,7 @@ extern int tlog_on;
 void tlog_check(void);   /* (the main loop, every 2 s) */
 void tlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 int read_file(const char *path, char *buf, size_t n);   /* bytes read, -1; NUL-terminated */
+char *slurp_file(const char *path, size_t max_bytes, size_t *len_out);   /* safe regular-file read (malloc'd, NUL-terminated) */
 int write_file(const char *path, const char *s);   /* whole, atomically (PATH.tmp.PID renamed over it); 0 = ok */
 void ensure_runtime_dirs(void);                    /* ensure cs_run_dir() (/tmp/cyberslate) and /var/run/cyberslate exist */
 const char *cs_run_dir(void);                      /* CYBERSLATE_RUN_DIR or /tmp/cyberslate */

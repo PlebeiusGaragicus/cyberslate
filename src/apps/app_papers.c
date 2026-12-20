@@ -172,19 +172,7 @@ static void authors_short(const char *a, char *o, size_t n) {   /* the first thr
 
 /* ---- the reading list (papers/saved.tsv: id, saved at, published, primary, cats, title, authors, comment, abstract) */
 static void saved_path(char *o, size_t n) { snprintf(o, n, "%s/papers/saved.tsv", cs_home); }
-static char *slurp(const char *p, long max) {
-	FILE *f = fopen(p, "rb");
-	if (!f) return NULL;
-	fseek(f, 0, SEEK_END);
-	long n = ftell(f);
-	if (n > max) n = max;
-	fseek(f, 0, SEEK_SET);
-	char *b = malloc(n + 1);
-	n = (long)fread(b, 1, n, f);
-	fclose(f);
-	b[n < 0 ? 0 : n] = 0;
-	return b;
-}
+static char *slurp(const char *p, long max) { return slurp_file(p, max > 0 ? (size_t)max : 0, NULL); }
 static void saved_load(void) {
 	for (int i = 0; i < nsaved; i++) free(saved_ids[i]);
 	free(saved_ids);

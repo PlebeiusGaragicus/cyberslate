@@ -878,15 +878,15 @@ static int build_shows(void) {
 }
 
 /* ---- the actions card: an episode's, or a show's ----------------------------------------------------------------------- */
-enum { A_PLAY = 1, A_DOWNLOAD, A_STOPDL, A_PLAYED, A_UNPLAYED, A_REMOVE, A_NOTES, A_SHOW, A_CHECK, A_UNSUB, A_UNSUB_YES, A_CANCEL, A_REMOVE_YES, A_PLAYED_YES };
-static int ac_show_only, ac_confirm;
+enum { A_PLAY = 1, A_DOWNLOAD, A_STOPDL, A_PLAYED, A_UNPLAYED, A_REMOVE, A_NOTES, A_SHOW, A_CHECK, A_UNSUB };
+static int ac_show_only;
 static char ac_sid[17], ac_eid[17];
 static struct { const char *label; int code; } ac[8];
 static int nac;
 static void ac_open(const PodShow *s, const PodEp *e) {
 	snprintf(ac_sid, sizeof(ac_sid), "%s", s->id);
 	snprintf(ac_eid, sizeof(ac_eid), "%s", e ? e->id : "");
-	ac_show_only = !e, ac_confirm = 0;
+	ac_show_only = !e;
 	push(&podcast_actions_screen);
 }
 static void ac_build(void) {
@@ -895,9 +895,6 @@ static void ac_build(void) {
 	nac = 0;
 #define ADD(l, c) (ac[nac].label = (l), ac[nac].code = (c), nac++)
 	if (!s) return;
-	if (ac_confirm == 1) { ADD("Unsubscribe", A_UNSUB_YES), ADD("Cancel", A_CANCEL); return; }
-	if (ac_confirm == 2) { ADD("Remove and delete it", A_REMOVE_YES), ADD("Cancel", A_CANCEL); return; }
-	if (ac_confirm == 3) { ADD("Yes, and delete it", A_PLAYED_YES), ADD("Cancel", A_CANCEL); return; }
 	if (ac_show_only) {
 		ADD("Check for new episodes", A_CHECK), ADD("Unsubscribe", A_UNSUB);
 		return;
@@ -920,11 +917,7 @@ static void ac_build(void) {
 static void ac_title(char *t, size_t n) {
 	PodShow *s = show_by(ac_sid);
 	PodEp *e = ep_by(s, ac_eid);
-	if (ac_confirm == 1) snprintf(t, n, "Unsubscribe from %s? Its downloaded episodes are deleted.", s ? show_name(s) : "");
-	else if (ac_confirm == 2) snprintf(t, n, "Remove %s? Its download is deleted.", e ? e->title : "this episode");
-	else if (ac_confirm == 3) snprintf(t, n, "%s: %s? Its download is deleted.", e && e->at <= 1000 && !playing_this(e) ? "Not interested"
-			: "Mark as played", e ? e->title : "this episode");
-	else snprintf(t, n, "%s", e ? e->title : s ? show_name(s) : "");
+	snprintf(t, n, "%s", e ? e->title : s ? show_name(s) : "");
 }
 static double ac_top(void) {   /* the buttons' top, under the title's lines (≤ 3) */
 	char t[400];
@@ -944,9 +937,57 @@ static void ac_draw(void) {
 	ac_title(t, sizeof(t));
 	text_wrap(SEMI, 11.5, x + 30, y + 24, w - 60, 3, 0, LEFT, BLACK, t);
 	for (int i = 0; i < nac; i++)
-		button(100 + i, x + 30, by + i * (AC_BH + AC_GAP), w - 60, AC_BH, ac[i].label, i == 0 && ac[i].code != A_CANCEL);
+		button(100 + i, x + 30, by + i * (AC_BH + AC_GAP), w - 60, AC_BH, ac[i].label, i == 0);
 }
 static void open_show(const char *sid);
+static void ac_played_do(PodShow *s, PodEp *ep) {
+	logm("podcasts: %s: %s", ep->at <= 1000 && !playing_this(ep) ? "not interested" : "marked played", ep->title);
+	if (playing_this(ep)) ab_close();
+	ep->played = 1, ep->at = 0;
+	if (!is_dl(s, ep)) pod_drop_file(s, ep);
+	else dl_stop();
+	pod_save(&P);
+}
+static void ac_played_yes(void *ctx) {
+	(void)ctx;
+	PodShow *s = show_by(ac_sid);
+	PodEp *ep = ep_by(s, ac_eid);
+	if (s && ep) ac_played_do(s, ep);
+	if (top() == &podcast_actions_screen) pop();
+	redraw(RD_FAST);
+}
+static void ac_remove_do(PodShow *s, PodEp *ep) {
+	if (playing_this(ep)) ab_close();
+	if (is_dl(s, ep)) dl_stop();
+	ep->added = 0;
+	pod_drop_file(s, ep);
+	pod_save(&P);
+}
+static void ac_remove_yes(void *ctx) {
+	(void)ctx;
+	PodShow *s = show_by(ac_sid);
+	PodEp *ep = ep_by(s, ac_eid);
+	if (s && ep) ac_remove_do(s, ep);
+	if (top() == &podcast_actions_screen) pop();
+	redraw(RD_FAST);
+}
+static void ac_unsub_yes(void *ctx) {
+	(void)ctx;
+	PodShow *s = show_by(ac_sid);
+	if (s) {
+		const AbBook *b = ab_now();
+		PodEp *pe;
+		if (b && ep_find(b->id, &pe) == s) ab_close();
+		if (dl_busy && !strcmp(dl_sid, s->id)) dl_stop();
+		logm("podcasts: unsubscribed from %s", show_name(s));
+		pod_remove(&P, (int)(s - P.s));
+		thumbs_free();
+		pod_save(&P);
+	}
+	if (top() == &podcast_actions_screen) pop();
+	if (top() == &podcast_show_screen) pop();
+	redraw(RD_FAST);
+}
 static void ac_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == 99) return;
@@ -954,7 +995,7 @@ static void ac_event(const Ev *e) {
 	int code = ac[e->hot - 100].code;
 	PodShow *s = show_by(ac_sid);
 	PodEp *ep = ep_by(s, ac_eid);
-	if (!s || (!ep && (code < A_CHECK || code >= A_REMOVE_YES))) { pop(); return; }
+	if (!s || (!ep && code != A_CHECK && code != A_UNSUB)) { pop(); return; }
 	switch (code) {
 	case A_PLAY:
 		pop();
@@ -970,26 +1011,20 @@ static void ac_event(const Ev *e) {
 		break;
 	case A_STOPDL: dl_stop(); break;
 	case A_PLAYED:   /* (deleting a downloaded file requires confirmation) */
-		if (pod_have(s, ep)) { ac_confirm = 3; redraw(RD_FAST); return; }
-		/* fall through */
-	case A_PLAYED_YES:
-		logm("podcasts: %s: %s", ep->at <= 1000 && !playing_this(ep) ? "not interested" : "marked played", ep->title);
-		if (playing_this(ep)) ab_close();
-		ep->played = 1, ep->at = 0;
-		if (!is_dl(s, ep)) pod_drop_file(s, ep);
-		else dl_stop();
-		pod_save(&P);
+		if (pod_have(s, ep)) {
+			ui_confirm(e->y, ep->at <= 1000 && !playing_this(ep) ? "Mark not interested?" : "Mark as played?",
+				   "Its downloaded audio file is deleted.", "Delete", ac_played_yes, NULL);
+			return;
+		}
+		ac_played_do(s, ep);
 		break;
 	case A_UNPLAYED: ep->played = 0, ep->at = 0, pod_save(&P); break;
 	case A_REMOVE:   /* (deleting a downloaded file requires confirmation) */
-		if (pod_have(s, ep)) { ac_confirm = 2; redraw(RD_FAST); return; }
-		/* fall through */
-	case A_REMOVE_YES:
-		if (playing_this(ep)) ab_close();
-		if (is_dl(s, ep)) dl_stop();
-		ep->added = 0;
-		pod_drop_file(s, ep);
-		pod_save(&P);
+		if (pod_have(s, ep)) {
+			ui_confirm(e->y, "Remove this episode?", "Its downloaded audio file is deleted.", "Remove", ac_remove_yes, NULL);
+			return;
+		}
+		ac_remove_do(s, ep);
 		break;
 	case A_NOTES:
 		snprintf(nt_sid, sizeof(nt_sid), "%s", s->id), snprintf(nt_eid, sizeof(nt_eid), "%s", ep->id);
@@ -998,21 +1033,10 @@ static void ac_event(const Ev *e) {
 		return;
 	case A_SHOW: pop(); open_show(s->id); return;
 	case A_CHECK: s->checked = 0, net_kick(); break;
-	case A_UNSUB: ac_confirm = 1; redraw(RD_FAST); return;
-	case A_UNSUB_YES: {
-		const AbBook *b = ab_now();
-		PodEp *pe;
-		if (b && ep_find(b->id, &pe) == s) ab_close();
-		if (dl_busy && !strcmp(dl_sid, s->id)) dl_stop();
-		logm("podcasts: unsubscribed from %s", show_name(s));
-		pod_remove(&P, (int)(s - P.s));
-		thumbs_free();
-		pod_save(&P);
-		pop();
-		if (top() == &podcast_show_screen) pop();
-		redraw(RD_FAST);
+	case A_UNSUB:
+		ui_confirm(e->y, "Unsubscribe from this show?",
+			   "Its downloaded episodes are deleted.", "Unsubscribe", ac_unsub_yes, NULL);
 		return;
-	}
 	default: break;
 	}
 	pop();

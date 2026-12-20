@@ -3,6 +3,7 @@
  */
 #include "pyapp_internal.h"
 #include "pixcache.h"
+#include "reader/bookcache.h"
 #include "vault.h"
 
 static PyApp **PA;
@@ -749,11 +750,7 @@ static int import_device_book(PyApp *a, const char *rel, char *out_rel, size_t o
 	pa_log(a, "import_book: %s -> %s (%.1f MB)", rel, out_rel, st.st_size / 1e6);
 	return 1;
 }
-static const char *reader_ext_ok(const char *name) {
-	const char *dot = strrchr(name, '.');
-	if (!dot) return NULL;
-	return (!strcasecmp(dot, ".epub") || !strcasecmp(dot, ".azw3") || !strcasecmp(dot, ".mobi") || !strcasecmp(dot, ".kfx")) ? dot : NULL;
-}
+static const char *reader_ext_ok(const char *name) { return book_ingest_ext_ok(name); }
 static void book_norm_key(const char *s, char *out, size_t n) {
 	size_t k = 0;
 	for (; s && *s && k + 1 < n; s++) {

@@ -146,7 +146,7 @@ CYBERSLATE_FILES="
 	app_reader.c app_books.c booktools.c bookctx.c speak.c
 	app_audiobooks.c player_ui.c abook.c abook_serve.c mp4.c app_podcasts.c pod.c app_pinknoise.c noise_synth.c
 	calsync.c ical.c
-	app_messages.c app_whitenoise.c app_bitchat.c
+	app_messages.c app_whitenoise.c app_bitchat.c chat_ui.c
 	app_papers.c papers_topics.c app_storytime.c app_tickets.c app_example.c
 	app_wifinets.c app_ssh.c sshshare.c app_bluetooth.c app_display.c app_screensaver.c app_sync.c app_button.c
 	app_battery.c app_keyboard.c app_hotspot.c app_webconfig.c webconfig.c app_providers.c app_nightshift.c app_hidden.c app_about.c"

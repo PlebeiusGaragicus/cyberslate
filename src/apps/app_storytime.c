@@ -1530,7 +1530,7 @@ Screen storytime_style_screen = {.name = "storytime-style", .enter = style_enter
 enum { HOT_V_PREV = 1, HOT_V_NEXT, HOT_V_CAP, HOT_V_DEL, HOT_V_CLOSE };
 typedef struct { int n; char chapter[160], who[200], place[120], caption[400]; char *passage; } Pic;
 static Pic *pics;
-static int npics, vpage, has_cover, chrome = 1, cap_on, v_arm;
+static int npics, vpage, has_cover, chrome = 1, cap_on;
 static Gray vimg;
 static char vdir[440], vid[40];
 static void unesc_tsv(char *s) {   /* \n \t \\ → as they are */
@@ -1619,12 +1619,13 @@ static void view_draw(void) {
 	if (vimg.px) image_draw(&vimg, (int)((X(DW) - X(0) - vimg.w) / 2 + X(0)), (int)((Y(DH) - Y(0) - vimg.h) / 2 + Y(0)));
 	else text_box(SANS, 12, MARGIN, DH / 2 - 25, DW - 2 * MARGIN, 50, CENTRE, DARK, "This picture is missing.");
 	if (!chrome && !cap_on) return;
-	/* ✕ and Delete at the top */
+	/* ✕ and Delete bin at the top */
 	disc(56, 56, 36, WHITE), round_frame(20, 20, 72, 72, 36, 2.5, BLACK);
 	line(44, 44, 68, 68, 5, BLACK), line(68, 44, 44, 68, 5, BLACK);
-	hot(HOT_V_CLOSE, 12, 12, 88, 88, 44);
-	double dw = text_w(SEMI, 12, v_arm ? "Delete?" : "Delete") + 48;
-	bar_button(HOT_V_DEL, DW - MARGIN - dw, 24, dw, 64, v_arm ? "Delete?" : "Delete");
+	hot_shape(HOT_V_CLOSE, 12, 12, 88, 88, 20, 20, 72, 72, 36);
+	disc(DW - 56, 56, 36, WHITE), round_frame(DW - 92, 20, 72, 72, 36, 2.5, BLACK);
+	icon_trash(DW - 56, 58, 38, BLACK);
+	hot_shape(HOT_V_DEL, DW - 100, 12, 88, 88, DW - 92, 20, 72, 72, 36);
 	/* the bar at the foot: ‹  N / M  Caption  › */
 	double by = DH - 104, bh = 76;
 	bar_button(HOT_V_PREV, MARGIN, by, 96, bh, "");   /* (chevrons drawn: the font's ‹ › are small) */
@@ -1645,7 +1646,7 @@ static void view_draw(void) {
 }
 static void turn(int d) {
 	if (vpage + d < 0 || vpage + d >= vpages()) return;
-	vpage += d, v_arm = 0;
+	vpage += d;
 	vimg_load();
 	redraw(RD_FULL);
 }
@@ -1663,6 +1664,11 @@ static void delete_booklet(void) {   /* here only: its folder (the server keeps 
 	if (d) closedir(d);
 	rmdir(vdir);
 }
+static void view_del_yes(void *ctx) {
+	(void)ctx;
+	delete_booklet();
+	pop();
+}
 static void view_event(const Ev *e) {
 	if (e->type == EV_SWIPE) {
 		if (e->dir == 'l' || e->dir == 'u') turn(1);
@@ -1675,14 +1681,11 @@ static void view_event(const Ev *e) {
 	if (e->hot == HOT_V_CLOSE || e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot == HOT_V_PREV) { turn(-1); return; }
 	if (e->hot == HOT_V_NEXT) { turn(1); return; }
-	if (e->hot == HOT_V_CAP) { cap_on = 1, v_arm = 0, redraw(RD_FAST); return; }
+	if (e->hot == HOT_V_CAP) { cap_on = 1, redraw(RD_FAST); return; }
 	if (e->hot == HOT_V_DEL) {
-		if (!v_arm) { v_arm = 1, redraw(RD_FAST); return; }
-		delete_booklet();
-		pop();
+		ui_confirm(e->y, "Delete this booklet?", "Its folder is removed from this device.", "Delete", view_del_yes, NULL);
 		return;
 	}
-	if (v_arm) { v_arm = 0, redraw(RD_FAST); return; }
 	if (e->x < DW / 3) turn(-1);
 	else if (e->x > DW * 2 / 3) turn(1);
 	else chrome = !chrome, redraw(RD_FULL);
@@ -1705,7 +1708,7 @@ static void view_enter(void) {
 	snprintf(cp, sizeof(cp), "%s/cover.jpg", vdir);
 	has_cover = vdir[0] && exists(cp);
 	pics_load();
-	vpage = 0, chrome = 1, cap_on = 0, v_arm = 0;
+	vpage = 0, chrome = 1, cap_on = 0;
 	if (vpages()) vimg_load();
 }
 static void view_leave(void) { gray_free(&vimg), pics_free(); }

@@ -28,7 +28,9 @@
 
 #include "booktools.h"
 #include "json.h"
+#include "reader/bookcache.h"
 #include "reader/reader.h"
+#include "ui.h"
 
 #define READ_LINES 250
 #define READ_BYTES (40 * 1024)
@@ -37,20 +39,7 @@
 #define SEARCH_MAX 15
 
 /* ---- loading ------------------------------------------------------------------------------- */
-static char *plain(const char *s) {   /* block text without \x1f style marks; \x1e → space */
-	char *o = malloc(strlen(s) + 1), *p = o;
-	for (; *s; s++) {
-		if (*s == '\x1f') { if (s[1]) s++; continue; }
-		*p++ = *s == '\x1e' ? ' ' : *s;
-	}
-	*p = 0;
-	char *t = o;   /* trim */
-	while (*t == ' ') t++;
-	size_t n = strlen(t);
-	while (n && t[n - 1] == ' ') t[--n] = 0;
-	if (t != o) memmove(o, t, n + 1);
-	return o;
-}
+static char *plain(const char *s) { return book_plain_dup(s); }
 static int count_words(const char *s) {
 	int n = 0, in = 0;
 	for (; *s; s++) {
@@ -72,30 +61,8 @@ static void slug(const char *t, char *o, size_t n) {
 	o[k] = 0;
 	if (!k) snprintf(o, n, "section");
 }
-static int meta_get(const char *buf, const char *key, char *out, size_t n) {
-	size_t kl = strlen(key);
-	for (const char *p = buf; *p;) {
-		size_t len = strcspn(p, "\n");
-		if (!strncmp(p, key, kl) && p[kl] == '=') {
-			snprintf(out, n, "%.*s", (int)(len - kl - 1), p + kl + 1);
-			return 1;
-		}
-		p += len + (p[len] == '\n');
-	}
-	return 0;
-}
-static char *slurp(const char *p) {
-	FILE *f = fopen(p, "rb");
-	if (!f) return NULL;
-	fseek(f, 0, SEEK_END);
-	long n = ftell(f);
-	fseek(f, 0, SEEK_SET);
-	char *b = malloc(n + 1);
-	n = (long)fread(b, 1, n, f);
-	fclose(f);
-	b[n < 0 ? 0 : n] = 0;
-	return b;
-}
+static int meta_get(const char *buf, const char *key, char *out, size_t n) { return book_meta_get(buf, key, out, n); }
+static char *slurp(const char *p) { return slurp_file(p, 0, NULL); }
 
 Book *book_load(const char *dir, const char *home) {
 	char p[1400];
@@ -129,15 +96,9 @@ Book *book_load(const char *dir, const char *home) {
 	b->reading = b->reading_from = b->reading_to = b->reading_pct = -1;
 	const char *sha = strrchr(dir, '/');
 	if (sha && home) {
-		char sp[1400], sb[96];
-		snprintf(sp, sizeof(sp), "%s/books/%s.state", home, sha + 1);
-		FILE *f = fopen(sp, "r");
-		if (f) {
-			float pt;
-			int pg;
-			if (fgets(sb, sizeof(sb), f)) sscanf(sb, "%d\t%d\t%f\t%d\t%d\t%d", &b->reading, &pg, &pt, &rb0, &rb1, &b->reading_pct);
-			fclose(f);
-		}
+		BookState st;
+		if (book_read_state(home, sha + 1, &st))
+			b->reading = st.ch, rb0 = st.blk0, rb1 = st.blk1, b->reading_pct = st.pct;
 	}
 	for (int i = 0; i < n; i++) {
 		BChap *c = &b->ch[i];
@@ -161,10 +122,7 @@ Book *book_load(const char *dir, const char *home) {
 		/* no TOC entry or heading (old MOBI marks headings with font sizes): a short first paragraph is the
 		 * title, with the next one after a bare "CHAPTER 2" → "CHAPTER 2: Outside Window Brainspotting" */
 		if (!c->title[0] && c->nlines > 1 && strlen(c->line[0]) <= 60 && count_words(c->line[0]) <= 10) {
-			const char *f = c->line[0];
-			int bare = strlen(f) <= 12 && (!strncasecmp(f, "chapter", 7) || !strncasecmp(f, "part", 4) ||
-						       !strncasecmp(f, "book", 4) || isdigit((unsigned char)*f));
-			if (bare && strlen(c->line[1]) <= 80 && count_words(c->line[1]) <= 12)
+			if (book_bare_heading(c->line[0]) && strlen(c->line[1]) <= 80 && count_words(c->line[1]) <= 12)
 				snprintf(c->title, sizeof(c->title), "%s: %s", c->line[0], c->line[1]);
 			else snprintf(c->title, sizeof(c->title), "%s", c->line[0]);
 		}

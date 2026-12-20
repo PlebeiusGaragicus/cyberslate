@@ -30,17 +30,7 @@ static unsigned char *font_data[NFONTS + NFB];
 static int asc[NFONTS + NFB], desc_[NFONTS + NFB], gap[NFONTS + NFB], caph[NFONTS + NFB];
 static int nfb;   /* fallback fonts loaded (font[NFONTS …]) */
 
-static unsigned char *slurp(const char *path) {
-	FILE *f = fopen(path, "rb");
-	if (!f) return NULL;
-	fseek(f, 0, SEEK_END);
-	long n = ftell(f);
-	fseek(f, 0, SEEK_SET);
-	unsigned char *b = malloc(n);
-	if (b && fread(b, 1, n, f) != (size_t)n) { free(b); b = NULL; }
-	fclose(f);
-	return b;
-}
+static unsigned char *slurp(const char *path) { return (unsigned char *)slurp_file(path, 32u << 20, NULL); }
 
 int fonts_load(void) {
 	char p[512];

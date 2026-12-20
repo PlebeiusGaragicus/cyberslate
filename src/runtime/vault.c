@@ -28,25 +28,7 @@
 
 /* ---- shared QR drawer (used by pyapp.c `d.qr` and vault_ui.c trusted Send QR) ----------------------------------- */
 int draw_qr_box(double x, double y, double size, const char *text, int invert) {
-	if (!text || !*text || size < 40) return -1;
-	uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
-	if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX, qrcodegen_Mask_AUTO, true))
-		return -1;
-	int n = qrcodegen_getSize(qr);
-	int quiet = 4;
-	int m = px(size) / (n + 2 * quiet); /* whole device pixels per module */
-	if (m < 1) return -2;
-	int side = m * n;
-	int dx = (int)(X(x + size / 2.0) - side / 2.0);
-	int dy = (int)(Y(y + size / 2.0) - side / 2.0);
-	double d = m / U;
-	double q = quiet * m / U;
-	int bg = invert ? BLACK : WHITE, fg = invert ? WHITE : BLACK;
-	fill_rect(ux(dx) - q, uy(dy) - q, side / U + 2 * q, side / U + 2 * q, bg);
-	for (int r = 0; r < n; r++)
-		for (int c = 0; c < n; c++)
-			if (qrcodegen_getModule(qr, c, r)) fill_rect(ux(dx + c * m), uy(dy + r * m), d, d, fg);
-	return 0;
+	return qr_draw_ex(text, x + size / 2.0, y, size, 0, 0, invert, 1);
 }
 
 /* ---- persistent `cyberslate-vault` child over private pipes + helper_watch ----------------------------------------- */
