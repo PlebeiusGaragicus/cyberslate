@@ -1,0 +1,126 @@
+/*
+ * ab_int.h — private shared state and declarations across ab_engine.c, ab_ai.c, ab_cards.c, and app_audiobooks.c.
+ */
+#ifndef CYBERSLATE_AB_INT_H
+#define CYBERSLATE_AB_INT_H
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "cfg.h"
+#include "abook.h"
+#include "apps.h"
+#include "helper.h"
+#include "icons.h"
+#include "player_ui.h"
+#include "pod.h"
+#include "transcript.h"
+
+typedef struct { int rate, vol, dark, smart, boost, back, fwd; } AbSettings;
+
+#define P_COVER 360.0
+#define P_COVER_Y (HEADER_H + 22)
+#define P_INFO_Y (P_COVER_Y + P_COVER + 16)
+#define P_PROG_Y (P_INFO_Y + 168)
+#define P_CTRL_Y (P_PROG_Y + 140)
+#define P_ROW_Y (P_CTRL_Y + 128)
+#define P_SIDE_X (MARGIN + 34)
+#define RET_KEEP_MS 300000.0
+#define CPOP_MS 5000.0
+enum { HOT_MINI = AB_HOT_MINI, HOT_MINI_PLAY = AB_HOT_MINI_PLAY };
+int wifi_held(void);
+
+extern Screen audiobooks_screen, audiobook_screen, audiobook_contents_screen, ab_transcript_screen;
+extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen, ab_doze_screen, ab_src_screen;
+extern Screen ab_ai_screen;
+
+/* Engine state (ab_engine.c) */
+extern const AbHost *ab_host;
+extern AbSettings ab_as;
+extern AbBook *ab_bk;
+extern int ab_nbk, ab_indexing, ab_index_again;
+extern AbBook ab_pb;
+extern int ab_pb_open;
+extern int ab_playing;
+extern int ab_out_state, ab_out_want, ab_out_lost;
+extern double ab_out_asked;
+extern char ab_note[160];
+extern double ab_note_until;
+extern PlayerTimer ab_timer;
+extern int ab_sleep_eoc;
+extern PlayerSession ab_sess;
+extern int ab_dz_preview_open, ab_dz_chapter, ab_dz_ended;
+extern double ab_saved_book;
+extern int ab_ret_file, ab_ret_kept;
+extern double ab_ret_ms, ab_ret_landed;
+extern double ab_cpop_until;
+extern char ab_act_id[17];
+extern long ab_prog_shown;
+
+/* Engine functions (ab_engine.c) */
+void ab_copy_book(AbBook *d, const AbBook *s);
+void ab_load_conf(void);
+void ab_save_conf(void);
+float ab_vol_gain(void);
+int ab_ch_at(double ms);
+int ab_ch_now(void);
+void ab_back_path(char *p, size_t n, const char *id);
+void ab_back_clear(void);
+void ab_back_load(void);
+void ab_free_pb(void);
+void ab_reload(void);
+void ab_cue_last(void);
+void ab_index_start(void);
+int ab_want_try(void);
+void ab_fmt_long(double ms, char *o, size_t n);
+void ab_place_at(const AbBook *b, double ms, int *file, double *at);
+void ab_powerkey_sync_(int force);
+void ab_powerkey_sync(void);
+void ab_pl_send(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void ab_pl_kill(void);
+void ab_pl_poll(void);
+void ab_sleep_tick(void);
+void ab_save_place(int now);
+void ab_light_sync(void);
+void ab_play_book(const AbBook *b);
+void ab_pause(int on);
+void ab_toggle(void);
+void ab_go(int file, double ms);
+void ab_skip(double d);
+void ab_toggle_tap(void);
+void ab_skip_tap(double d);
+void ab_chapter(int d);
+void ab_stop(void);
+void ab_redraw(int full);
+void ab_tick(void);
+AbBook *ab_act_bk(void);
+
+/* AI card and transcript viewer (ab_ai.c) */
+void ab_ai_tap(void);
+int ab_ai_dir(char *dir, size_t n, int prepare);
+
+/* Cards, Contents/Bookmarks, and Add audiobooks (ab_cards.c) */
+void ab_out_card(int lost);
+int ab_marks_load(void);
+
+/* Player UI, library grid, and doze screen (app_audiobooks.c) */
+void ab_icon_moon(double cx, double cy, double s, int g);
+void ab_prog_repaint(void);
+void ab_ret_tick(void);
+void ab_marks_path(char *p, size_t n);
+void ab_clip_drop(const char *dir, const char *clip);
+int ab_is_playing_book(const AbBook *b);
+void ab_dz_strip(void);
+void ab_say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+int ab_lib_added_flag(int set);
+
+#endif
