@@ -249,12 +249,25 @@ void icon_speaking_head(double cx, double cy, double s, int g) {
 void icon_agent(double cx, double cy, double s, int g) {
 	grid(cx, cy, s);
 	int ink = g == WHITE ? BLACK : WHITE;
-	RR(8, 12, 84, 62, 20, g);
 	double tail[] = {24, 68, 46, 68, 20, 92};
-	P(tail, 3, g);
 	double big[] = {44, 19, 49.5, 37.5, 68, 43, 49.5, 48.5, 44, 67, 38.5, 48.5, 20, 43, 38.5, 37.5};
-	P(big, 8, ink);
 	double small[] = {72, 22, 74.6, 29.4, 82, 32, 74.6, 34.6, 72, 42, 69.4, 34.6, 62, 32, 69.4, 29.4};
+	if (fb_color && (g == WHITE || g == BLACK)) {
+		int on_dark = g == WHITE;
+		int pr = on_dark ? 142 : 122, pg = on_dark ? 68 : 46, pb = on_dark ? 224 : 206;
+		if (on_dark) draw_ink_begin(pr, pg, pb);
+		else draw_tint_begin(pr, pg, pb);
+		RR(8, 12, 84, 62, 20, g);
+		P(tail, 3, g);
+		draw_ramp_begin(pr, pg, pb, 254, 214, 42);   /* bright yellow sparkles inside purple bubble */
+		P(big, 8, WHITE);
+		P(small, 8, WHITE);
+		draw_tint_end();
+		return;
+	}
+	RR(8, 12, 84, 62, 20, g);
+	P(tail, 3, g);
+	P(big, 8, ink);
 	P(small, 8, ink);
 }
 void icon_bot_head(double cx, double cy, double s, int g) { icon_agent(cx, cy, s, g); }   /* alias for icon_agent */

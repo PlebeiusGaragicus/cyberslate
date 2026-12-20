@@ -62,48 +62,47 @@ int battery_now(int *c, int *charging) {
 	if (*charging && ac[0] && read_file(ac, b, sizeof(b)) > 0 && b[0] == '0') *charging = 0;   /* (unplugged) */
 	return 1;
 }
-/* smooth charge-based battery color on color panels: 100% emerald green -> 50% golden amber -> 0% crimson red */
+/* smooth charge-based battery color on color panels: 100% emerald green -> 50% rich amber -> 0% crimson red */
 static void battery_rgb(int lv, int *r, int *g, int *b) {
 	if (lv < 0) lv = 0;
 	if (lv > 100) lv = 100;
 	if (lv >= 50) {
 		int t = lv - 50;   /* 0 at 50% (amber) -> 50 at 100% (green) */
-		*r = 216 + ((24 - 216) * t + 25) / 50;
-		*g = 156 + ((152 - 156) * t + 25) / 50;
-		*b = 14 + ((62 - 14) * t + 25) / 50;
+		*r = 206 + ((24 - 206) * t + 25) / 50;
+		*g = 138 + ((152 - 138) * t + 25) / 50;
+		*b = 12 + ((62 - 12) * t + 25) / 50;
 	} else {
 		int t = lv;        /* 0 at 0% (red) -> 50 at 50% (amber) */
-		*r = 204 + ((216 - 204) * t + 25) / 50;
-		*g = 30 + ((156 - 30) * t + 25) / 50;
-		*b = 32 + ((14 - 32) * t + 25) / 50;
+		*r = 204 + ((206 - 204) * t + 25) / 50;
+		*g = 28 + ((138 - 28) * t + 25) / 50;
+		*b = 30 + ((12 - 30) * t + 25) / 50;
 	}
 }
 /* the battery, centred at CX, CY, W wide (the nub outside), H high */
 void draw_battery_icon(double cx, double cy, double w, double h, int level, int charging) {
 	double x = cx - w / 2 - 2, y = cy - h / 2, t = h > 18 ? 2.6 : 2.2, nub = h * 0.18 + 1;
-	round_frame(x, y, w, h, 3.5, t, BLACK);
-	fill_rect(x + w + 1, cy - h * 0.22, nub, h * 0.44, BLACK);
 	double ix = x + t + 1.5, iy = y + t + 1.5, iw = w - 2 * t - 3, ih = h - 2 * t - 3;
 	int lv = level < 0 ? 0 : level > 100 ? 100 : level;
 	double fw = iw * lv / 100.0;
 	if (lv > 0 && fw < 2) fw = 2;
-	if (fw > 0) {
-		if (fb_color) {
-			int r, g, b;
-			battery_rgb(lv, &r, &g, &b);
-			draw_tint_begin(r, g, b);
-		}
-		fill_rect(ix, iy, fw, ih, fb_color ? BLACK : (lv <= 10 && !charging ? GRAY : BLACK));
-		if (fb_color) draw_tint_end();
+	if (fb_color) {
+		int r, g, b;
+		battery_rgb(lv, &r, &g, &b);
+		draw_tint_begin(r, g, b);
 	}
-	if (!charging) return;
-	double s = ih * 0.95, bx = cx - 2, by = cy;
-	double bolt[] = {bx + s * 0.12, by - s * 0.62, bx - s * 0.42, by + s * 0.08, bx - s * 0.02, by + s * 0.08,
-			 bx - s * 0.12, by + s * 0.62, bx + s * 0.42, by - s * 0.08, bx + s * 0.02, by - s * 0.08};
-	Rect old = current_clip(), fill = drect(ix, iy, fw, ih), rest = drect(ix + fw, iy, iw - fw, ih);
-	set_clip(fill), polygon(bolt, 6, WHITE);
-	set_clip(rest), polygon(bolt, 6, BLACK);
-	set_clip(old);
+	round_frame(x, y, w, h, 3.5, t, BLACK);
+	fill_rect(x + w + 1, cy - h * 0.22, nub, h * 0.44, BLACK);
+	if (fw > 0) fill_rect(ix, iy, fw, ih, fb_color ? BLACK : (lv <= 10 && !charging ? GRAY : BLACK));
+	if (charging) {
+		double s = ih * 0.95, bx = cx - 2, by = cy;
+		double bolt[] = {bx + s * 0.12, by - s * 0.62, bx - s * 0.42, by + s * 0.08, bx - s * 0.02, by + s * 0.08,
+				 bx - s * 0.12, by + s * 0.62, bx + s * 0.42, by - s * 0.08, bx + s * 0.02, by - s * 0.08};
+		Rect old = current_clip(), fill = drect(ix, iy, fw, ih), rest = drect(ix + fw, iy, iw - fw, ih);
+		set_clip(fill), polygon(bolt, 6, WHITE);
+		set_clip(rest), polygon(bolt, 6, BLACK);
+		set_clip(old);
+	}
+	if (fb_color) draw_tint_end();
 }
 /* Header status slot: two columns (Wi-Fi/Bluetooth on top, battery/SSH below; column order controlled by
  * status_bt_first), with Bluetooth dots on either side when linked, plus a vertical front-light bar at the right under
