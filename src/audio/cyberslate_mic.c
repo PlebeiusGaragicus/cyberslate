@@ -445,6 +445,7 @@ typedef struct {
 	long long utt_start_ms, utt_end_ms;
 	MicCommit *cq_head, *cq_tail;
 	volatile sig_atomic_t quit;
+	double quit_at;
 	/* Off the record (MIC_OFFRECORD; all under mu). The stream's thread hears the words and changes OFF; the
 	 * recording loop reads what happened (off_sync) and does the rest: the files, the cues, the lines. */
 	int offrec;		/* the words are acted on */
@@ -740,6 +741,10 @@ static void *stream_main(void *arg)
 				}
 				size_t off = 0;
 				while (ok && off < mc->n && !stream_abort) {
+					if (ms->quit && ms->quit_at > 0 && sco_now() - ms->quit_at >= 2.2) {
+						ok = 0;
+						break;
+					}
 					size_t take = mc->n - off;
 					if (take > 3200)
 						take = 3200;
@@ -754,8 +759,10 @@ static void *stream_main(void *arg)
 					ok = stt_ws_send(&ws, cm, strlen(cm), STT_WS_TEXT, &stream_abort) == 0;
 				}
 				if (ok && !stream_abort) {
-					double dl = sco_now() + 15.0;
+					double dl = sco_now() + (ms->quit ? 2.2 : 15.0);
 					while (sco_now() < dl && !stream_abort) {
+						if (ms->quit && ms->quit_at > 0 && sco_now() - ms->quit_at >= 2.2)
+							break;
 						char typ[24];
 						unsigned mseq = 0;
 						int has_sents = 0;
@@ -935,7 +942,7 @@ static void *stream_main(void *arg)
 	free(last_partial);
 	free(held);
 	if (ws.curl) {
-		if (!stream_abort)
+		if (!stream_abort && !(ms->quit && ms->quit_at > 0 && sco_now() - ms->quit_at >= 2.0))
 			stt_ws_send(&ws, "{\"type\":\"close\"}", 16, STT_WS_TEXT, &stream_abort);
 		stt_ws_close(&ws);
 	}
@@ -985,6 +992,7 @@ static void stream_stop(MicStream *ms, int discard)
 	} else {
 		stream_commit_locked(ms);
 	}
+	ms->quit_at = sco_now();
 	ms->quit = 1;
 	pthread_cond_broadcast(&ms->cv);
 	pthread_mutex_unlock(&ms->mu);

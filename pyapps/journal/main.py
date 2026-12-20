@@ -1524,6 +1524,7 @@ class NotebookScreen(Screen):
         """‹ Save: flush audio & live words, save Entry #N, return to previous screen/app."""
         a = self.app
         if self.closing:
+            a.redraw(RD_FAST)   # answer repeat ‹ Save taps while saving so pyapp's Back watchdog never fires
             return
         self.stop_live_play()
         self.closing = True
@@ -1535,6 +1536,9 @@ class NotebookScreen(Screen):
         if vo and vo["state"] in ("opening", "rec", "paused"):
             a.voice_stop(after="save")
             return
+        if vo and vo["state"] == "saving":
+            a.redraw(RD_FAST)
+            return
         a.rec_voice = None
         a.pop()
 
@@ -1542,6 +1546,7 @@ class NotebookScreen(Screen):
         """State A right button: hand the live words straight to Personal Assistant (Turn 1) without saving to Journal."""
         a = self.app
         if self.closing or not can_hear(a):
+            if self.closing: a.redraw(RD_FAST)
             return
         text = self._current_text()
         if not text:
@@ -1566,6 +1571,7 @@ class NotebookScreen(Screen):
         """Confirmed Trash card: stop recorder and delete Entry #N + WAV files."""
         a = self.app
         if self.closing:
+            a.redraw(RD_FAST)
             return
         self.stop_live_play()
         self.closing = True

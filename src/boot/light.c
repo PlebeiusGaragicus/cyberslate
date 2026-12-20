@@ -3,7 +3,7 @@
  *   THE LIGHT: powerd's flIntensity / flMaxIntensity (read when asked, not polled: a lipc call is a process), set with
  *     flAuto off as Amazon's Brightness panel does; light_icon draws the level as a sun whose rays light up.
  *   THE LIGHT WHILE LISTENING (light_mode): playback dims to 1 rather than 0, leaving 0 for the players' sleep screen.
- *     DIM fades from the current level to 1 in LIGHT_FADE_MS (2 s); NORMAL fades back up to it at the same pace; OFF
+ *     DIM fades from the current level to 1 in LIGHT_FADE_MS (1 s); NORMAL fades back up to it at the same pace; OFF
  *     sets 0 at once. The level to come back to is kept until reached; a level set by hand (light_set from the panel or
  *     a player's Light card via light_forget) cancels the saved base.
  */
@@ -18,7 +18,7 @@
 static int light_lv = -1, light_mx = 24;
 static int fd_from = -1, fd_to;   /* the fade under way (fd_from -1: none): where it started and where it goes */
 static double fd_at;
-#define LIGHT_FADE_MS 2000.0   /* duration of a full fade, down or up */
+#define LIGHT_FADE_MS 1000.0   /* duration of a full fade, down or up */
 void light_read(void) {   /* (waits for powerd: two processes under lipc; <0.5 ms IPC under cyberslate-powerd) */
 	if (powerd_active()) {
 		char b[64];
@@ -90,7 +90,7 @@ void light_read_bg(void (*changed)(void)) {
 int light_level(void) { return light_lv < 0 ? 0 : light_lv; }
 int light_max(void) { return light_mx; }
 static int lm_base = -1, lm_target = -1;   /* the level to come back to (-1: none kept); where the light is going */
-#define FADE_STEPS 14          /* at most: a lipc call takes ~0.1 s, so 23 steps (24 → 1) wouldn't fit in 2 s; levels skip */
+#define FADE_STEPS 8           /* at most: a lipc call takes ~0.1 s, so 23 steps (24 → 1) wouldn't fit in 1 s; levels skip */
 #define FADE_TOK run_path("lightfade")
 /* The fade: one shell loop in the background (a step every FADE_MS / steps; each lipc call takes ~0.1 s), stopped by
  * the next fade or a manual light_set. Each fade writes its token number to FADE_TOK before the loop starts; the loop

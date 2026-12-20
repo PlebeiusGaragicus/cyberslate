@@ -415,7 +415,7 @@ Slot *btd_slot_by_hfp_acl(hci_con_handle_t h) {
 void btd_slot_clear_audio(Slot *s) {
 	s->r_head = s->r_tail = 0;
 	s->rs_pos = 0.0;
-	s->rs_prev[0] = s->rs_prev[1] = 0;
+	memset(s->rs_prev, 0, sizeof(s->rs_prev));
 	s->sbc_storage_count = 0;
 	s->sbc_ready_to_send = 0;
 	s->samples_ready = 0;
@@ -1202,13 +1202,15 @@ static void handle_cmd(CtlClient *c, char *line) {
 		send_all(c->fd, "ok unsubscribed\n");
 	} else if (!strcmp(line, "debug")) {
 		snprintf(rep, sizeof(rep),
-			 "ok pcm=%d s1[act=%d open=%d str=%d stg=%d psg=%d ring=%u rdy=%d sc=%d mps=%u in=%u req=%u cb=%u sent=%u err=%u] "
-			 "s2[act=%d open=%d str=%d stg=%d psg=%d ring=%u rdy=%d sc=%d mps=%u in=%u req=%u cb=%u sent=%u err=%u]\n",
+			 "ok pcm=%d s1[act=%d open=%d str=%d stg=%d psg=%d freq=%d bp=%d ring=%u rdy=%d sc=%d mps=%u in=%u req=%u cb=%u sent=%u err=%u] "
+			 "s2[act=%d open=%d str=%d stg=%d psg=%d freq=%d bp=%d ring=%u rdy=%d sc=%d mps=%u in=%u req=%u cb=%u sent=%u err=%u]\n",
 			 btd_pcm_active_count(),
 			 g_slots[0].active, g_slots[0].a2dp_stream_open, g_slots[0].a2dp_streaming, g_slots[0].a2dp_starting, g_slots[0].a2dp_pausing,
+			 g_slots[0].sbc_freq, g_slots[0].sbc_bitpool,
 			 btd_ring_avail(&g_slots[0]), g_slots[0].sbc_ready_to_send, g_slots[0].sbc_storage_count, g_slots[0].max_media_payload,
 			 g_slots[0].pcm_frames_in, g_slots[0].can_send_reqs, g_slots[0].can_send_cbs, g_slots[0].pkts_sent, g_slots[0].send_errs,
 			 g_slots[1].active, g_slots[1].a2dp_stream_open, g_slots[1].a2dp_streaming, g_slots[1].a2dp_starting, g_slots[1].a2dp_pausing,
+			 g_slots[1].sbc_freq, g_slots[1].sbc_bitpool,
 			 btd_ring_avail(&g_slots[1]), g_slots[1].sbc_ready_to_send, g_slots[1].sbc_storage_count, g_slots[1].max_media_payload,
 			 g_slots[1].pcm_frames_in, g_slots[1].can_send_reqs, g_slots[1].can_send_cbs, g_slots[1].pkts_sent, g_slots[1].send_errs);
 		send_all(c->fd, rep);

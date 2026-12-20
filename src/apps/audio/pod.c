@@ -463,12 +463,14 @@ static int by_pub(const void *a, const void *b) {
 	long x = ((const Item *)a)->e.pub, y = ((const Item *)b)->e.pub;
 	return (x < y) - (x > y);
 }
-/* `pod-art DL DST BIG SMALL_PX BIG_PX` (run in a child after curl so decoding 1400–3000 px feed artwork doesn't stall
- * the UI loop): DL decoded no larger than BIG_PX, saved grey as BIG, and fitted into SMALL_PX as DST. 0: both written */
+/* `pod-art DL DST BIG SMALL_PX BIG_PX [color]` (run in a child after curl so decoding 1400–3000 px feed artwork doesn't
+ * stall the UI loop): DL decoded no larger than BIG_PX, saved as BIG, and fitted into SMALL_PX as DST (colour on colour
+ * panels). 0: both written */
 int pod_art_main(int argc, char **argv) {
 	if (argc < 7) return 2;
 	int sp = atoi(argv[5]), bp = atoi(argv[6]);
 	if (sp < 16 || bp < sp) return 2;
+	if (argc > 7 && !strcmp(argv[7], "color")) fb_color = 1;
 	Gray g = image_load_shrunk(argv[2], bp, bp);
 	if (!g.px) return 1;
 	Gray t = g.w > sp || g.h > sp ? gray_fit(&g, sp, sp) : (Gray){0};

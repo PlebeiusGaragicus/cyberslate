@@ -1400,7 +1400,7 @@ int main(int argc, char **argv) {
 		int wait_ms = cfg_poll_ms;
 		double bat_left = (g_last_bat_ms + (double)cfg_poll_ms) - t;
 		if (bat_left < (double)wait_ms) wait_ms = (int)bat_left;
-		if (g_fade_active && wait_ms > 50) wait_ms = 50;
+		if (g_fade_active && wait_ms > 25) wait_ms = 25;
 		if (g_key_down && !g_key_hold_fired && !g_seen_pmic_uevent) {
 			double hl = (g_key_down_ms + (double)cfg_hold_ms) - t;
 			if (hl < (double)wait_ms) wait_ms = (int)hl;

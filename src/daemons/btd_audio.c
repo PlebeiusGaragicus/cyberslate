@@ -167,6 +167,14 @@ static inline int16_t clamp_i16(int32_t v) {
 	return v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v;
 }
 
+static inline int16_t cubic_i16(int16_t p0, int16_t p1, int16_t p2, int16_t p3, double t) {
+	double a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
+	double b = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
+	double c = -0.5 * p0 + 0.5 * p2;
+	double v = ((a * t + b) * t + c) * t + p1;
+	return v < -32768.0 ? -32768 : v > 32767.0 ? 32767 : (int16_t)v;
+}
+
 static int slot_mix_click(Slot *s, int16_t *out, uint32_t nframes) {
 	if (s->click_pad_left == 0 && s->click_pos >= s->click_len) return 0;
 	uint32_t i = 0;
@@ -208,7 +216,7 @@ static int slot_mix_click(Slot *s, int16_t *out, uint32_t nframes) {
 	return 1;
 }
 
-/* Pull `nframes` stereo samples at `s->sbc_freq` (48000 direct, or 44100 via linear resampling from 48000) */
+/* Pull `nframes` stereo samples at `s->sbc_freq` (48000 direct, or 44100 via Catmull-Rom cubic resampling from 48000) */
 static int slot_pull_audio(Slot *s, int16_t *out, uint32_t nframes) {
 	if (s->tone_frames_left > 0) {
 		double step = 2.0 * M_PI * s->tone_hz / (double)(s->sbc_freq ? s->sbc_freq : 48000);
@@ -270,20 +278,32 @@ static int slot_pull_audio(Slot *s, int16_t *out, uint32_t nframes) {
 			for (uint32_t i = 0; i < nframes; i++) {
 				while (s->rs_pos >= 1.0 && btd_ring_avail(s) > 0) {
 					uint32_t pos = (s->r_head & RING_MASK) * 2;
-					s->rs_prev[0] = s->ring[pos];
-					s->rs_prev[1] = s->ring[pos + 1];
+					s->rs_prev[0][0] = s->rs_prev[1][0];
+					s->rs_prev[0][1] = s->rs_prev[1][1];
+					s->rs_prev[1][0] = s->ring[pos];
+					s->rs_prev[1][1] = s->ring[pos + 1];
 					s->r_head++;
 					s->rs_pos -= 1.0;
 				}
-				int16_t n0 = s->rs_prev[0], n1 = s->rs_prev[1];
-				if (btd_ring_avail(s) > 0) {
+				uint32_t av = btd_ring_avail(s);
+				int16_t p2_0 = s->rs_prev[1][0], p2_1 = s->rs_prev[1][1];
+				int16_t p3_0 = p2_0, p3_1 = p2_1;
+				if (av > 0) {
 					uint32_t pos = (s->r_head & RING_MASK) * 2;
-					n0 = s->ring[pos];
-					n1 = s->ring[pos + 1];
+					p2_0 = s->ring[pos];
+					p2_1 = s->ring[pos + 1];
+					if (av > 1) {
+						uint32_t pos2 = ((s->r_head + 1u) & RING_MASK) * 2;
+						p3_0 = s->ring[pos2];
+						p3_1 = s->ring[pos2 + 1];
+					} else {
+						p3_0 = p2_0;
+						p3_1 = p2_1;
+					}
 				}
 				double f = s->rs_pos;
-				out[i * 2]     = (int16_t)((1.0 - f) * s->rs_prev[0] + f * n0);
-				out[i * 2 + 1] = (int16_t)((1.0 - f) * s->rs_prev[1] + f * n1);
+				out[i * 2]     = cubic_i16(s->rs_prev[0][0], s->rs_prev[1][0], p2_0, p3_0, f);
+				out[i * 2 + 1] = cubic_i16(s->rs_prev[0][1], s->rs_prev[1][1], p2_1, p3_1, f);
 				s->rs_pos += ratio;
 			}
 		}

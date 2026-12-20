@@ -248,8 +248,8 @@ static void art_start(PodShow *s) {
 	sh_quote(q4, sizeof(q4), dst), sh_quote(q5, sizeof(q5), big);
 	/* (fetched, then decoded and saved at both sizes by `pod-art`, all in the child: the rows' 360 DU one and the
 	 * sleep screen's, as wide as the panel) */
-	snprintf(cmd, sizeof(cmd), "curl -sS -f -L -m 60 -A '%s' -o %s %s 2>&1 && %s pod-art %s %s %s %d %d; s=$?; rm -f %s; exit $s", UA, q1,
-		 q2, q3, q1, q4, q5, px(360), px(DW), q1);
+	snprintf(cmd, sizeof(cmd), "curl -sS -f -L -m 60 -A '%s' -o %s %s 2>&1 && %s pod-art %s %s %s %d %d%s; s=$?; rm -f %s; exit $s", UA, q1,
+		 q2, q3, q1, q4, q5, px(360), px(DW), fb_color ? " color" : "", q1);
 	if (nart_tried < 64) snprintf(art_tried[nart_tried++], 17, "%s", s->id);
 	snprintf(art_sid, sizeof(art_sid), "%s", s->id);
 	art_busy = 1;

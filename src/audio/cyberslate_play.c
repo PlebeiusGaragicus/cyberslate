@@ -95,30 +95,56 @@ static uint32_t pcm_route;
 static int no_direct;
 static SpeexResamplerState *pcm_rs, *ck_rs;
 static int pcm_rs_rate;
-/* Built-in 4-point Catmull-Rom cubic stereo resampler fallback when libspeexdsp.so.1 is absent (e.g. Kobo). */
+/* Built-in 16-tap Kaiser-windowed sinc stereo resampler fallback when libspeexdsp.so.1 is absent (e.g. Kobo).
+ * Uses an 8-frame lookahead over a 16-frame tail buffer so every tap is always in bounds with zero chunk-boundary
+ * discontinuities, and bandlimits below min(in_rate, out_rate) for clean anti-imaging / anti-aliasing. */
+#define SOFT_TAPS   16
+#define SOFT_HALF   8
+#define SOFT_PHASES 64
 typedef struct {
 	double pos, step;
-	int16_t h[3][2];
-	int init;
+	int16_t tail[SOFT_TAPS][2];
+	float lut[SOFT_PHASES + 1][SOFT_TAPS];
+	int rate;
 } SoftRs;
 static SoftRs soft_rs, soft_ck_rs;
+static double soft_bessel_i0(double x) {
+	double sum = 1.0, term = 1.0, y = 0.25 * x * x;
+	for (int k = 1; k <= 20; k++) {
+		term *= y / ((double)k * (double)k);
+		sum += term;
+		if (term < 1e-12 * sum) break;
+	}
+	return sum;
+}
 static void soft_rs_reset(SoftRs *r, int rate) {
-	memset(r, 0, sizeof(*r));
-	r->step = (double)(rate > 0 ? rate : DIRECT_OUT_RATE) / (double)DIRECT_OUT_RATE;
-}
-static inline int16_t soft_sample(const SoftRs *r, const int16_t *in, int n, int idx, int ch) {
-	if (idx < -2) return r->h[0][ch];
-	if (idx == -2) return r->h[1][ch];
-	if (idx == -1) return r->h[2][ch];
-	if (idx >= n) return in[2 * (n - 1) + ch];
-	return in[2 * idx + ch];
-}
-static inline int16_t soft_cubic(int16_t p0, int16_t p1, int16_t p2, int16_t p3, double t) {
-	double a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
-	double b = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
-	double c = -0.5 * p0 + 0.5 * p2;
-	double v = ((a * t + b) * t + c) * t + p1;
-	return v < -32768.0 ? -32768 : v > 32767.0 ? 32767 : (int16_t)v;
+	int sr = rate > 0 ? rate : DIRECT_OUT_RATE;
+	int rebuild = r->rate != sr;
+	r->pos = -(double)SOFT_HALF;
+	r->step = (double)sr / (double)DIRECT_OUT_RATE;
+	memset(r->tail, 0, sizeof(r->tail));
+	if (!rebuild) return;
+	r->rate = sr;
+	double fc = sr > DIRECT_OUT_RATE ? 0.45 * ((double)DIRECT_OUT_RATE / (double)sr) : 0.45;
+	double beta = 6.5, inv_i0 = 1.0 / soft_bessel_i0(beta);
+	for (int p = 0; p <= SOFT_PHASES; p++) {
+		double frac = (double)p / (double)SOFT_PHASES;
+		double sum = 0.0;
+		for (int k = 0; k < SOFT_TAPS; k++) {
+			double x = (double)(k - (SOFT_HALF - 1)) - frac;
+			double u = x / (double)SOFT_HALF;
+			double w = fabs(u) < 1.0 ? soft_bessel_i0(beta * sqrt(1.0 - u * u)) * inv_i0 : 0.0;
+			double sx = 2.0 * fc * x;
+			double sinc = fabs(sx) < 1e-9 ? 1.0 : sin(3.14159265358979323846 * sx) / (3.14159265358979323846 * sx);
+			double v = w * 2.0 * fc * sinc;
+			r->lut[p][k] = (float)v;
+			sum += v;
+		}
+		if (sum != 0.0) {
+			float inv = (float)(1.0 / sum);
+			for (int k = 0; k < SOFT_TAPS; k++) r->lut[p][k] *= inv;
+		}
+	}
 }
 
 static int a_init(int *h, int *cfg);
@@ -486,20 +512,34 @@ static int direct_send_pcm48_locked(const int16_t *pcm, int frames) {
 }
 static int direct_soft_push_locked(SoftRs *r, uint32_t cmd, const int16_t *in, int frames, int16_t *dst, int cap) {
 	if (frames <= 0) return 0;
-	if (!r->init) {
-		for (int k = 0; k < 3; k++) r->h[k][0] = in[0], r->h[k][1] = in[1];
-		r->init = 1;
-	}
 	int oc = 0;
-	double pos = r->pos, step = r->step;
-	while (pos < (double)frames) {
+	double pos = r->pos, step = r->step, lim = (double)(frames - SOFT_HALF);
+	while (pos < lim) {
 		int idx = (int)floor(pos);
-		double t = pos - (double)idx;
-		for (int ch = 0; ch < 2; ch++)
-			dst[2 * oc + ch] = soft_cubic(soft_sample(r, in, frames, idx - 1, ch),
-						      soft_sample(r, in, frames, idx, ch),
-						      soft_sample(r, in, frames, idx + 1, ch),
-						      soft_sample(r, in, frames, idx + 2, ch), t);
+		double frac = pos - (double)idx;
+		double pf = frac * (double)SOFT_PHASES;
+		int p0 = (int)pf;
+		if (p0 >= SOFT_PHASES) p0 = SOFT_PHASES - 1;
+		float a = (float)(pf - (double)p0), b = 1.0f - a;
+		const float *c0 = r->lut[p0], *c1 = r->lut[p0 + 1];
+		float l = 0.0f, rv = 0.0f;
+		int base = idx - (SOFT_HALF - 1);
+		for (int k = 0; k < SOFT_TAPS; k++) {
+			int si = base + k;
+			float w = b * c0[k] + a * c1[k];
+			int16_t s0, s1;
+			if (si < 0) {
+				int ti = SOFT_TAPS + si;
+				if (ti < 0) ti = 0;
+				s0 = r->tail[ti][0], s1 = r->tail[ti][1];
+			} else {
+				s0 = in[2 * si], s1 = in[2 * si + 1];
+			}
+			l += w * (float)s0;
+			rv += w * (float)s1;
+		}
+		dst[2 * oc]     = l < -32768.0f ? -32768 : l > 32767.0f ? 32767 : (int16_t)lrintf(l);
+		dst[2 * oc + 1] = rv < -32768.0f ? -32768 : rv > 32767.0f ? 32767 : (int16_t)lrintf(rv);
 		oc++;
 		pos += step;
 		if (oc == cap) {
@@ -515,14 +555,14 @@ static int direct_soft_push_locked(SoftRs *r, uint32_t cmd, const int16_t *in, i
 					    : direct_send_cmd_locked(cmd, dst, (uint32_t)oc * 4u);
 		if (rc < 0) return -1;
 	}
-	if (frames >= 3) {
-		for (int k = 0; k < 3; k++)
-			r->h[k][0] = in[2 * (frames - 3 + k)], r->h[k][1] = in[2 * (frames - 3 + k) + 1];
+	if (frames >= SOFT_TAPS) {
+		for (int k = 0; k < SOFT_TAPS; k++)
+			r->tail[k][0] = in[2 * (frames - SOFT_TAPS + k)], r->tail[k][1] = in[2 * (frames - SOFT_TAPS + k) + 1];
 	} else {
-		for (int k = 0; k < 3 - frames; k++)
-			r->h[k][0] = r->h[k + frames][0], r->h[k][1] = r->h[k + frames][1];
+		int keep = SOFT_TAPS - frames;
+		memmove(r->tail, r->tail + frames, (size_t)keep * sizeof(r->tail[0]));
 		for (int k = 0; k < frames; k++)
-			r->h[3 - frames + k][0] = in[2 * k], r->h[3 - frames + k][1] = in[2 * k + 1];
+			r->tail[keep + k][0] = in[2 * k], r->tail[keep + k][1] = in[2 * k + 1];
 	}
 	r->pos = pos - (double)frames;
 	return 0;
@@ -587,8 +627,12 @@ static int a_samples(int h, const void *buf, int nsamples, void *ud) {
 					if (olen > 0) rc = direct_send_cmd_locked(PCM_CMD_CLICK, c48, olen * 4u);
 				}
 			} else {
+				static int16_t cpad[2 * (14000 + SOFT_HALF)];
+				int ncopy = frames > 14000 ? 14000 : frames;
+				memcpy(cpad, in, (size_t)ncopy * 4u);
+				memset(cpad + 2 * ncopy, 0, (size_t)SOFT_HALF * 4u);
 				soft_rs_reset(&soft_ck_rs, 44100);
-				rc = direct_soft_push_locked(&soft_ck_rs, PCM_CMD_CLICK, in, frames, c48, 16384);
+				rc = direct_soft_push_locked(&soft_ck_rs, PCM_CMD_CLICK, cpad, ncopy + SOFT_HALF, c48, 16384);
 			}
 		}
 		pthread_mutex_unlock(&pcm_tx_mu);

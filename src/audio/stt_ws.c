@@ -165,6 +165,8 @@ int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char
 	int r = w_perform(c);
 	w_getinfo(c, 0x200002, &code);                                  /* CURLINFO_RESPONSE_CODE */
 	if (r || (code && code != 101)) {
+		if (!(abort_flag && *abort_flag))
+			dprintf(2, "stt_ws: open failed (curl=%d http=%ld)\n", r, code);
 		w_cleanup(c);
 		w_slist_free(hl);
 		w->fail_at = ws_now();

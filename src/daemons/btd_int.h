@@ -118,7 +118,7 @@ typedef struct {
 	uint32_t r_head;
 	uint32_t r_tail;
 	double   rs_pos;
-	int16_t  rs_prev[2];
+	int16_t  rs_prev[2][2];
 
 	/* Built-in test tone generator (for CLI `tone` verification) */
 	double   tone_phase;
