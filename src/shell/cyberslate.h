@@ -167,6 +167,8 @@ int screenshot_take(void);
 extern Screen screenshot_screen, markup_screen;
 void power_tap(void);            /* a tap (prog_powerkey): the menu; two: sleep */
 void power_menu_toggle(void);    /* open or close Shortcuts overlay directly (page-turn gesture) */
+void power_go_home(void);        /* return straight to Apps Home (page-turn gesture) */
+void power_take_screenshot(void);/* take a screenshot directly (page-turn gesture) */
 void power_sleep_now(const char *why);   /* sleep directly (page-turn gesture) */
 void power_sleeping(void);       /* (prog_sleeping) */
 void power_woke(void);           /* (prog_woke) */

@@ -60,6 +60,30 @@ void power_menu_toggle(void) {   /* open or close Shortcuts overlay directly (pa
 	logm("page button: the menu");
 	push(&power_menu_screen);
 }
+void power_go_home(void) {   /* return straight to Apps Home (page-turn button gesture) */
+	if (asleep || lock_showing()) return;
+	dictate_cancel("the page button");
+	if (pyapp_capture_active()) {
+		logm("page button: active capture stopped");
+		pyapp_power_stop();
+		return;
+	}
+	menu_close();
+	if (top() == &status_screen) pop();
+	logm("page button: Home");
+	cyberslate_close_app();
+}
+void power_take_screenshot(void) {   /* capture the visible screen directly (page-turn button gesture) */
+	if (asleep || lock_showing() || stack_has_secure()) return;
+	dictate_cancel("the page button");
+	if (menu_up()) menu_close(), redraw_now(RD_FAST);
+	screenshot_stage();
+	int ok = screenshot_take();
+	if (ok == 0) {
+		logm("page button: screenshot");
+		push(&screenshot_screen);
+	}
+}
 
 /* Keep the power-button hold whenever our app is up and awake (both Button modes). Do not release it while our window
  * is covered: on wake the sleep screen briefly covers our window, and releasing the hold there hands the button back
