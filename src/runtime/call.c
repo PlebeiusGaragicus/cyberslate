@@ -18,18 +18,20 @@
 #include "cyberslate.h"
 
 const char *call_cmd, *talk_cmd;
+static const char *call_tmp_dir(void) {
 #ifdef __linux__
-#define CALL_TMP "/var/tmp"
-#else
-#define CALL_TMP "/tmp"
+	if (access("/var/tmp", W_OK) == 0) return "/var/tmp";
 #endif
+	return "/tmp";
+}
 static char prompt_f[64], tools_f[64], hist_f[64];
 static unsigned msg_seq;
 static void tmp_paths(void) {
 	if (!prompt_f[0]) {
-		snprintf(prompt_f, sizeof(prompt_f), CALL_TMP "/call-prompt-%ld.txt", (long)getpid());
-		snprintf(tools_f, sizeof(tools_f), CALL_TMP "/call-tools-%ld.json", (long)getpid());
-		snprintf(hist_f, sizeof(hist_f), CALL_TMP "/call-hist-%ld.jsonl", (long)getpid());
+		const char *d = call_tmp_dir();
+		snprintf(prompt_f, sizeof(prompt_f), "%s/call-prompt-%ld.txt", d, (long)getpid());
+		snprintf(tools_f, sizeof(tools_f), "%s/call-tools-%ld.json", d, (long)getpid());
+		snprintf(hist_f, sizeof(hist_f), "%s/call-hist-%ld.jsonl", d, (long)getpid());
 	}
 }
 static Helper h = HELPER_INIT;
@@ -89,7 +91,7 @@ static void send_long(const char *cmd, const char *fcmd, const char *text) {
 	static char one[4200];
 	if (strlen(text) > 4000) {
 		char p[96];
-		snprintf(p, sizeof(p), CALL_TMP "/call-msg-%ld-%u.txt", (long)getpid(), ++msg_seq);
+		snprintf(p, sizeof(p), "%s/call-msg-%ld-%u.txt", call_tmp_dir(), (long)getpid(), ++msg_seq);
 		if (put_file(p, text)) { helper_sendf(&h, "%s %s", fcmd, p); return; }
 	}
 	one_line(one, sizeof(one), text);
@@ -294,7 +296,7 @@ void call_tool_result(const char *id, const char *text) {
 	const char *s = text ? text : "";
 	if (strlen(s) > 4000) {
 		char p[96];
-		snprintf(p, sizeof(p), CALL_TMP "/call-res-%ld-%u.txt", (long)getpid(), ++msg_seq);
+		snprintf(p, sizeof(p), "%s/call-res-%ld-%u.txt", call_tmp_dir(), (long)getpid(), ++msg_seq);
 		if (put_file(p, s)) { helper_sendf(&h, "result_file %s %s", id, p); return; }
 	}
 	snprintf(one, sizeof(one), "%s", s);

@@ -138,6 +138,12 @@ static int curl_load(void)
 {
 	void *h = dlopen("libcurl.so.4", RTLD_LAZY);
 	if (!h) {
+		char lp[512];
+		const char *cd = getenv("CYBERSLATE_DIR");
+		if (cd && *cd) { snprintf(lp, sizeof(lp), "%s/lib/libcurl.so.4", cd); h = dlopen(lp, RTLD_LAZY); }
+		if (!h) h = dlopen("/opt/cyberslate/lib/libcurl.so.4", RTLD_LAZY);
+	}
+	if (!h) {
 		say("err This Kindle's libcurl couldn't be loaded");
 		return -1;
 	}

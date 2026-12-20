@@ -894,6 +894,12 @@ static void cloud_load(void) {   /* TTS_CLOUD_URL, TTS_CLOUD_KEY, TTS_CLOUD_DIR 
 	const char *u = getenv("TTS_CLOUD_URL"), *k = getenv("TTS_CLOUD_KEY"), *d = getenv("TTS_CLOUD_DIR");
 	if (!u || !*u || !k || !*k || !d || !*d) return;
 	void *h = dlopen("libcurl.so.4", RTLD_LAZY);
+	if (!h) {
+		char lp[512];
+		const char *cd = getenv("CYBERSLATE_DIR");
+		if (cd && *cd) { snprintf(lp, sizeof(lp), "%s/lib/libcurl.so.4", cd); h = dlopen(lp, RTLD_LAZY); }
+		if (!h) h = dlopen("/opt/cyberslate/lib/libcurl.so.4", RTLD_LAZY);
+	}
 	if (!h) { if (debug) say_line("dbg no libcurl: %s", dlerror()); return; }
 	*(void **)&c_global = dlsym(h, "curl_global_init"), *(void **)&c_easy = dlsym(h, "curl_easy_init");
 	*(void **)&c_setopt = dlsym(h, "curl_easy_setopt"), *(void **)&c_perform = dlsym(h, "curl_easy_perform");

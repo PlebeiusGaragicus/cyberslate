@@ -58,16 +58,18 @@ static char tts_json[256] = "/var/tmp/butler-tts.json";
 #define REQ_JSON req_json
 #define TTS_JSON tts_json
 
-static void init_tmp_paths(void)
+static const char *call_tmp_dir(void)
 {
 	const char *dir = getenv("CYBERSLATE_RUN_DIR");
-	if (!dir || !dir[0]) {
+	if (dir && dir[0]) return dir;
 #ifdef __linux__
-		dir = "/var/tmp";
-#else
-		dir = "/tmp";
+	if (access("/var/tmp", W_OK) == 0) return "/var/tmp";
 #endif
-	}
+	return "/tmp";
+}
+static void init_tmp_paths(void)
+{
+	const char *dir = call_tmp_dir();
 	long pid = (long)getpid();
 	snprintf(hdr_abv, sizeof hdr_abv, "%s/butler-%ld-abv.hdr", dir, pid);
 	snprintf(utt_wav, sizeof utt_wav, "%s/butler-%ld-utt.wav", dir, pid);
@@ -2125,14 +2127,7 @@ static void persist_chunk_wav(HoldChunk *hc)
 		hc->wav[0] = 0;
 		hc->base[0] = 0;
 	}
-	const char *tmp = getenv("CYBERSLATE_RUN_DIR");
-	if (!tmp || !tmp[0]) {
-#ifdef __linux__
-		tmp = "/var/tmp";
-#else
-		tmp = "/tmp";
-#endif
-	}
+	const char *tmp = call_tmp_dir();
 	snprintf(hc->wav, sizeof hc->wav, "%s/butler-saved-%ld-%u.wav", tmp, (long)getpid(), hc->seq);
 	write_utt_path(hc->wav, hc->pcm, hc->n);
 }

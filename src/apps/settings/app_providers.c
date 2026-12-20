@@ -233,8 +233,10 @@ static void normalize_llm_url(const char *in, char *out, size_t n) {
 	if (after && !strchr(after + 3, '/')) snprintf(out, n, "%s/v1/chat/completions", tmp);
 	else snprintf(out, n, "%s", tmp);
 }
+static void save_abv_key(const char *v);
 static void save_abv_url(const char *v) {
 	if (!v || !*v) return;
+	if (!strncmp(v, "abvpair1", 8) || strstr(v, "#join=")) { save_abv_key(v); return; }
 	char u[600];
 	if (!strcmp(v, "-")) u[0] = 0;
 	else normalize_llm_url(v, u, sizeof(u));

@@ -95,6 +95,31 @@ static uint32_t pcm_route;
 static int no_direct;
 static SpeexResamplerState *pcm_rs, *ck_rs;
 static int pcm_rs_rate;
+/* Built-in 4-point Catmull-Rom cubic stereo resampler fallback when libspeexdsp.so.1 is absent (e.g. Kobo). */
+typedef struct {
+	double pos, step;
+	int16_t h[3][2];
+	int init;
+} SoftRs;
+static SoftRs soft_rs, soft_ck_rs;
+static void soft_rs_reset(SoftRs *r, int rate) {
+	memset(r, 0, sizeof(*r));
+	r->step = (double)(rate > 0 ? rate : DIRECT_OUT_RATE) / (double)DIRECT_OUT_RATE;
+}
+static inline int16_t soft_sample(const SoftRs *r, const int16_t *in, int n, int idx, int ch) {
+	if (idx < -2) return r->h[0][ch];
+	if (idx == -2) return r->h[1][ch];
+	if (idx == -1) return r->h[2][ch];
+	if (idx >= n) return in[2 * (n - 1) + ch];
+	return in[2 * idx + ch];
+}
+static inline int16_t soft_cubic(int16_t p0, int16_t p1, int16_t p2, int16_t p3, double t) {
+	double a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
+	double b = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
+	double c = -0.5 * p0 + 0.5 * p2;
+	double v = ((a * t + b) * t + c) * t + p1;
+	return v < -32768.0 ? -32768 : v > 32767.0 ? 32767 : (int16_t)v;
+}
 
 static int a_init(int *h, int *cfg);
 static int a_samples(int h, const void *buf, int nsamples, void *ud);
@@ -420,15 +445,15 @@ static void direct_close_locked(void) {
 	if (pcm_fd >= 0) close(pcm_fd), pcm_fd = -1;
 }
 static int direct_set_rate_locked(int rate) {
-	if (pcm_rs && pcm_rs_rate == rate) return 0;
+	if (rate <= 0) return -1;
+	if (pcm_rs_rate == rate && (rate == DIRECT_OUT_RATE || !sp_ok || pcm_rs)) return 0;
 	if (pcm_rs) sp_destroy(pcm_rs), pcm_rs = NULL;
-	if (rate != DIRECT_OUT_RATE) {
-		if (!sp_ok) return -1;
+	soft_rs_reset(&soft_rs, rate);
+	if (rate != DIRECT_OUT_RATE && sp_ok) {
 		int err = 0;
 		pcm_rs = sp_init(2, (uint32_t)rate, DIRECT_OUT_RATE, 5, &err);
 		if (!pcm_rs || err) {
 			if (pcm_rs) sp_destroy(pcm_rs), pcm_rs = NULL;
-			return -1;
 		}
 	}
 	pcm_rs_rate = rate;
@@ -459,8 +484,51 @@ static int direct_send_pcm48_locked(const int16_t *pcm, int frames) {
 	}
 	return 0;
 }
+static int direct_soft_push_locked(SoftRs *r, uint32_t cmd, const int16_t *in, int frames, int16_t *dst, int cap) {
+	if (frames <= 0) return 0;
+	if (!r->init) {
+		for (int k = 0; k < 3; k++) r->h[k][0] = in[0], r->h[k][1] = in[1];
+		r->init = 1;
+	}
+	int oc = 0;
+	double pos = r->pos, step = r->step;
+	while (pos < (double)frames) {
+		int idx = (int)floor(pos);
+		double t = pos - (double)idx;
+		for (int ch = 0; ch < 2; ch++)
+			dst[2 * oc + ch] = soft_cubic(soft_sample(r, in, frames, idx - 1, ch),
+						      soft_sample(r, in, frames, idx, ch),
+						      soft_sample(r, in, frames, idx + 1, ch),
+						      soft_sample(r, in, frames, idx + 2, ch), t);
+		oc++;
+		pos += step;
+		if (oc == cap) {
+			int rc = cmd == PCM_CMD_PCM ? direct_send_pcm48_locked(dst, oc)
+						    : direct_send_cmd_locked(cmd, dst, (uint32_t)oc * 4u);
+			if (rc < 0) return -1;
+			oc = 0;
+			if (cmd != PCM_CMD_PCM) break;
+		}
+	}
+	if (oc > 0) {
+		int rc = cmd == PCM_CMD_PCM ? direct_send_pcm48_locked(dst, oc)
+					    : direct_send_cmd_locked(cmd, dst, (uint32_t)oc * 4u);
+		if (rc < 0) return -1;
+	}
+	if (frames >= 3) {
+		for (int k = 0; k < 3; k++)
+			r->h[k][0] = in[2 * (frames - 3 + k)], r->h[k][1] = in[2 * (frames - 3 + k) + 1];
+	} else {
+		for (int k = 0; k < 3 - frames; k++)
+			r->h[k][0] = r->h[k + frames][0], r->h[k][1] = r->h[k + frames][1];
+		for (int k = 0; k < frames; k++)
+			r->h[3 - frames + k][0] = in[2 * k], r->h[3 - frames + k][1] = in[2 * k + 1];
+	}
+	r->pos = pos - (double)frames;
+	return 0;
+}
 static int a_init(int *h, int *cfg) {
-	if (!no_direct && sp_ok && access(PCM_SOCK, F_OK) == 0) {
+	if (!no_direct && access(PCM_SOCK, F_OK) == 0) {
 		*h = DIRECT_CLICK_HANDLE;
 		return 0;
 	}
@@ -476,7 +544,7 @@ static int a_samples(int h, const void *buf, int nsamples, void *ud) {
 		if (pcm_fd < 0 && direct_connect_locked() < 0) { pthread_mutex_unlock(&pcm_tx_mu); return -1; }
 		while (off < frames) {
 			int chunk = frames - off > 4096 ? 4096 : frames - off;
-			/* -1.00 dB (29204/32768) headroom before sinc resampling & SBC to prevent inter-sample clipping */
+			/* -1.00 dB (29204/32768) headroom before resampling & SBC to prevent inter-sample clipping */
 			for (int k = 0; k < 2 * chunk; k++)
 				sc[k] = (int16_t)(((int32_t)in[2 * off + k] * 29204 + 16384) >> 15);
 			if (pcm_rs_rate == DIRECT_OUT_RATE) {
@@ -491,6 +559,8 @@ static int a_samples(int h, const void *buf, int nsamples, void *ud) {
 					in_off += (int)ilen;
 				}
 				if (rc < 0) break;
+			} else if (pcm_rs_rate > 0) {
+				if (direct_soft_push_locked(&soft_rs, PCM_CMD_PCM, sc, chunk, rs, 4096) < 0) { rc = -1; break; }
 			} else { rc = -1; break; }
 			off += chunk;
 		}
@@ -503,17 +573,22 @@ static int a_samples(int h, const void *buf, int nsamples, void *ud) {
 		int frames = nsamples / 2;
 		pthread_mutex_lock(&pcm_tx_mu);
 		int rc = -1;
-		if (direct_connect_locked() == 0 && sp_ok) {
-			if (!ck_rs) {
-				int err = 0;
-				ck_rs = sp_init(2, 44100, DIRECT_OUT_RATE, 3, &err);
-				if (err && ck_rs) sp_destroy(ck_rs), ck_rs = NULL;
-			}
-			if (ck_rs) {
-				sp_reset(ck_rs);
-				uint32_t ilen = (uint32_t)frames, olen = 16384;
-				sp_proc(ck_rs, in, &ilen, c48, &olen);
-				if (olen > 0) rc = direct_send_cmd_locked(PCM_CMD_CLICK, c48, olen * 4u);
+		if (direct_connect_locked() == 0) {
+			if (sp_ok) {
+				if (!ck_rs) {
+					int err = 0;
+					ck_rs = sp_init(2, 44100, DIRECT_OUT_RATE, 3, &err);
+					if (err && ck_rs) sp_destroy(ck_rs), ck_rs = NULL;
+				}
+				if (ck_rs) {
+					sp_reset(ck_rs);
+					uint32_t ilen = (uint32_t)frames, olen = 16384;
+					sp_proc(ck_rs, in, &ilen, c48, &olen);
+					if (olen > 0) rc = direct_send_cmd_locked(PCM_CMD_CLICK, c48, olen * 4u);
+				}
+			} else {
+				soft_rs_reset(&soft_ck_rs, 44100);
+				rc = direct_soft_push_locked(&soft_ck_rs, PCM_CMD_CLICK, in, frames, c48, 16384);
 			}
 		}
 		pthread_mutex_unlock(&pcm_tx_mu);
@@ -526,6 +601,7 @@ static int a_pause(int h) {
 		pthread_mutex_lock(&pcm_tx_mu);
 		int rc = pcm_fd >= 0 ? direct_send_cmd_locked(PCM_CMD_PAUSE, NULL, 0) : 0;
 		if (pcm_rs) sp_reset(pcm_rs);
+		soft_rs_reset(&soft_rs, pcm_rs_rate);
 		pthread_mutex_unlock(&pcm_tx_mu);
 		return rc;
 	}
@@ -541,6 +617,7 @@ static int a_flush(int h) {
 		pthread_mutex_lock(&pcm_tx_mu);
 		int rc = pcm_fd >= 0 ? direct_send_cmd_locked(PCM_CMD_FLUSH, NULL, 0) : 0;
 		if (pcm_rs) sp_reset(pcm_rs);
+		soft_rs_reset(&soft_rs, pcm_rs_rate);
 		pthread_mutex_unlock(&pcm_tx_mu);
 		return rc;
 	}
@@ -584,14 +661,14 @@ static int a_destroy(int *h, void *a, void *b, void *c) {
 }
 
 static int open_stream(int rate) {   /* (the play thread's) */
-	if (!no_direct && (rate == DIRECT_OUT_RATE || sp_ok)) {
+	if (!no_direct && rate > 0) {
 		pthread_mutex_lock(&pcm_tx_mu);
 		int ok = direct_connect_locked() == 0 && direct_set_rate_locked(rate) == 0;
 		if (!ok) direct_close_locked();
 		pthread_mutex_unlock(&pcm_tx_mu);
 		if (ok) {
 			ahandle = DIRECT_HANDLE, arate = rate;
-			if (debug) say_line("dbg direct stereo A2DP open (%d -> 48000 Hz)", rate);
+			if (debug) say_line("dbg direct stereo A2DP open (%d -> 48000 Hz, %s)", rate, pcm_rs ? "speex" : "cubic");
 			return 0;
 		}
 	}

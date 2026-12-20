@@ -212,6 +212,7 @@ start_app() {
 	killall on-animator.sh 2>/dev/null || true
 	mkdir -p "$HOME_DIR/logs" "$HOME_DIR/config" /mnt/onboard/books /mnt/onboard/received /mnt/onboard/audiobooks /mnt/onboard/podcasts 2>/dev/null || true
 	PATH="$DIR/bin:/sbin:/usr/sbin:/bin:/usr/bin" \
+	LD_LIBRARY_PATH="$DIR/lib" \
 	CYBERSLATE_DIR="$DIR" \
 	CYBERSLATE_HOME="$HOME_DIR" \
 	CYBERSLATE_BOOKS="/mnt/onboard/books" \
