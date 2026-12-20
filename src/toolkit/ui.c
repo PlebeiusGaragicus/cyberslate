@@ -291,7 +291,8 @@ void wait_ink(void) {
 static int since_flash;
 void present(int how) {
 	if (how == RD_NONE) return;
-	if (how != RD_FLASH && ++since_flash >= FLASH_EVERY) how = RD_FLASH;
+	int every = fb_color ? 5 : FLASH_EVERY;
+	if (how != RD_FLASH && ++since_flash >= every) how = RD_FLASH;
 	if (how == RD_FLASH) since_flash = 0;
 	update_all(how == RD_FAST ? WF_GL16 : WF_GC16, how == RD_FLASH);
 }
@@ -515,7 +516,7 @@ void push(Screen *s) {
 	call_sc(s, s->enter);
 	if (top() != s) return;   /* enter() moved on already */
 	if (s->overlay && clean) overlay_fresh = 1;
-	redraw(RD_FAST);
+	redraw(!s->overlay && sp == 2 ? RD_FLASH : RD_FAST);   /* clean GC16 flash when opening an app from Apps */
 }
 /* a deep clean: the whole panel driven to black and back to white, each with a
  * flashing GC16, so no trace of a simulation's frames survives (the screen below
@@ -549,7 +550,7 @@ void pop(void) {
 	call_sc(top(), top()->resume);
 	if (s->deghost || s->secure) deghost();
 	tap_reset();   /* a tap meant for the closed screen (or during deghost) doesn't land here */
-	redraw(s->deghost || s->secure ? RD_FLASH : RD_FAST);
+	redraw(s->deghost || s->secure || (!s->overlay && sp == 1) ? RD_FLASH : RD_FAST);   /* clean GC16 flash returning to Apps */
 }
 int stack_has_secure(void) {
 	for (int i = 0; i < sp; i++)

@@ -6,7 +6,7 @@ A Build is one request ("make this app", "change this in it") and the agent's wo
 whether it draws). The harness, not the model, decides when it is done: when the model stops, the app is checked; if it
 doesn't start the error goes back to the model (REPAIRS times at most).
 
-What is kept, all in the Vibe code app's own data folder (app.data/builds/):
+What is kept, all in the Vibe app's own data folder (app.data/builds/):
     ID.json            the build's state (BuildState): what was asked, how it stands, its steps, its tokens
     ID/chat-N.jsonl    the conversation of request N, a message a line (agentkit.Conversation)
     ID/before-N/       the app's files as they were before request N changed them (for "Put it back")
@@ -204,7 +204,7 @@ def check_ok(r: CheckResult) -> bool:
 
 
 class Build:
-    """One request on one app, and the model's work on it. `owner` is the Vibe code app: it is told when anything
+    """One request on one app, and the model's work on it. `owner` is the Vibe app: it is told when anything
     changes (owner.build_changed(build)) so the screen showing it can draw again."""
     owner: Any                      # the VibeCode app (main.py)
     s: BuildState
@@ -604,7 +604,7 @@ def installed(app_id: str) -> bool: return os.path.isfile(os.path.join(app_dir(a
 
 def install(app_id: str) -> None:
     """The store's app APP_ID copied to the vibe-coded apps as it is (its code, its manifest, its icon; not its
-    picture): a tile on the home screen's second page (the vibe-coded apps', after the Vibe code app) the next time it shows. An app of that id already there is left."""
+    picture): a tile on the home screen's second page (the vibe-coded apps', after the Vibe app) the next time it shows. An app of that id already there is left."""
     if installed(app_id): return
     import shutil
     shutil.copytree(os.path.join(STORE_DIR, app_id), app_dir(app_id), dirs_exist_ok=True,

@@ -2879,6 +2879,11 @@ static void manifest_load(PyApp *a) {
 				snprintf(a->icon_svg, sizeof(a->icon_svg), "%s/%s/%s/%s", pa_root(), PA_ROOT(a->vibe), a->id, a->icon);
 		}
 		else if (k >= 0 && t[k].type == J_ARR) a->icon_ops = strndup(b + t[k].start, (size_t)(t[k].end - t[k].start));
+		if (!a->icon_svg[0]) {   /* optional color-panel icon-color.svg beside inline icon ops */
+			char cp[700];
+			snprintf(cp, sizeof(cp), "%s/%s/%s/icon-color.svg", pa_root(), PA_ROOT(a->vibe), a->id);
+			if (access(cp, R_OK) == 0) snprintf(a->icon_svg, sizeof(a->icon_svg), "%s", cp);
+		}
 		a->net = mf_flag(b, t, "net", 0), a->notile = !mf_flag(b, t, "tile", 1), a->online = mf_flag(b, t, "online", 0);
 		a->sleep_face = mf_flag(b, t, "sleep", 0), a->sleep_sync = mf_flag(b, t, "sleep_sync", 0);
 		a->color_ref = mf_flag(b, t, "color_ref", !strcmp(a->id, "photos") ? 1 : 0);

@@ -1,5 +1,5 @@
 """
-Vibe code — the app that makes apps. A core app: not one the slate's agent
+Vibe app — the app that makes apps. A core app: not one the slate's agent
 may change. Its manifest says "builder": 1, which gives it, and only it, the vibe-coded apps' folder to write.
 
   Home        "New app", "Vibe store", and every app it has written or changed: how each stands
@@ -60,7 +60,7 @@ def setting_row(d: Draw, a: "VibeCode", y: float, hot: int, k: str, v: str, hint
 class Home(kit.ListScreen):
     """"New app" on top, then the apps this one has written or changed, the newest first."""
     name = "vibecoder"
-    title = "Vibe code"
+    title = "Vibe app"
     list_y = HEADER_H + 150.0
     ticks = True               # (a build waiting for Wi-Fi asks once it is up)
     app: "VibeCode"
@@ -92,7 +92,7 @@ class Home(kit.ListScreen):
     def draw_empty(self, d: Draw) -> None:
         d.text_wrap(SANS, 11, MARGIN, self.list_y + 30, DW - 2 * MARGIN, 0, 0, LEFT, DARK,
                     "Describe an app and the slate writes it: a model you choose writes the code, the slate checks that it starts, and "
-                    "its tile appears on the home screen's second page, after Vibe code.\n\nAn app made here can be changed later the same way: hold its "
+                    "its tile appears on the home screen's second page, after Vibe app.\n\nAn app made here can be changed later the same way: hold its "
                     "tile, then Change.\n\nThe Vibe store has finished apps to add as they are, or to add and change.")
 
     def on_row(self, s: BuildState) -> None: self.app.push(BuildScreen, s["id"])

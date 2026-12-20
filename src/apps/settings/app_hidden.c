@@ -168,13 +168,31 @@ static int nut_grey(char c) {
 	case '#': return BLACK; default: return -1;
 	}
 }
+static int nut_rgb(char c, int *r, int *g, int *b) {   /* roasted peanut shell tan/gold for a..i; # black shades, W white */
+	switch (c) {
+	case 'a': *r = 118, *g = 72,  *b = 34;  return 1;
+	case 'b': *r = 142, *g = 88,  *b = 42;  return 1;
+	case 'c': *r = 162, *g = 104, *b = 52;  return 1;
+	case 'd': *r = 182, *g = 122, *b = 62;  return 1;
+	case 'e': *r = 198, *g = 138, *b = 76;  return 1;
+	case 'f': *r = 216, *g = 158, *b = 92;  return 1;
+	case 'g': *r = 228, *g = 174, *b = 110; return 1;
+	case 'h': *r = 238, *g = 192, *b = 130; return 1;
+	case 'i': *r = 246, *g = 214, *b = 162; return 1;
+	default: return 0;
+	}
+}
 /* Cashu's tile icon: renders NUT centred at (CX, CY) with height S and outline colour G (white on Apps' black tile). */
 void icon_cashu_tile(double cx, double cy, double s, int g) {
 	double c = s / 32, x0 = cx - 14 * c, y0 = cy - 16 * c, t = c * 0.45 > 1.2 ? c * 0.45 : 1.2;
 	for (int j = 0; j < 32; j++)
 		for (int i = 0; i < 28; i++) {
 			int v = nut_grey(NUT[j][i]);
-			if (v >= 0) fill_rect(x0 + i * c, y0 + j * c, c + 0.4, c + 0.4, v);   /* (+0.4: no seams) */
+			if (v < 0) continue;
+			int r, gr, b, col = fb_color && nut_rgb(NUT[j][i], &r, &gr, &b);
+			if (col) draw_ink_begin(r, gr, b);
+			fill_rect(x0 + i * c, y0 + j * c, c + 0.4, c + 0.4, col ? WHITE : v);   /* (+0.4: no seams) */
+			if (col) draw_tint_end();
 		}
 	for (int j = 0; j < 32; j++)   /* the outline */
 		for (int i = 0; i < 28; i++) {

@@ -183,7 +183,9 @@ static const char *act_name(int g, int act) {
 /* ---- hardware page-turn button gesture state machine -------------------------------------------------------------
  * Click-release, click-hold (stage 2 hold) activates shortcuts/voice/home/screenshot/sleep so resting a thumb on a
  * button (stage 1 hold) never triggers an action by accident. */
-#define PB_HOLD_MS 450.0
+#define PB_HOLD_MS 450.0          /* stage-2 hold threshold for double-click hold */
+#define PB_DELIBERATE_MS 250.0    /* stage-1 press >= this fires immediately on release (not a quick double-click start) */
+#define PB_STALE_MS 1800.0        /* stage-1 hold >= this cancels (thumb resting / pressed in a bag) */
 static struct {
 	int down;        /* currently pressed */
 	int stage;       /* 1 = first press, 2 = second press within double_ms of first release */
@@ -271,6 +273,7 @@ void pagebtn_event(int btn, int down) {
 	if (!pb[btn].down) return;
 	int stage = pb[btn].stage;
 	int audio = pb[btn].pend_audio;
+	double held_ms = now - pb[btn].down_at;
 	pb[btn].down = 0, pb[btn].stage = 0;
 	if (pb[btn].held || pb[btn].consumed) { pb[btn].held = pb[btn].consumed = 0; return; }
 	int dhold = gest_get(btn == 0 ? G_TOP_DHOLD : G_BOT_DHOLD);
@@ -289,7 +292,8 @@ void pagebtn_event(int btn, int down) {
 	}
 	int dbl = gest_get(audio ? (btn == 0 ? G_AUD_TOP_DBL : G_AUD_BOT_DBL)
 				 : (btn == 0 ? G_TOP_DBL : G_BOT_DBL));
-	if (dhold != ACT_NONE || dbl != ACT_NONE) {
+	/* Only hold in pending double-click window for quick taps (< PB_DELIBERATE_MS); a deliberate press fires immediately. */
+	if (held_ms < PB_DELIBERATE_MS && (dhold != ACT_NONE || dbl != ACT_NONE)) {
 		pb[btn].pend = 1, pb[btn].pend_at = now, pb[btn].pend_audio = audio;
 		return;
 	}
@@ -300,7 +304,8 @@ int pagebtn_timeout(void) {
 	double now = now_ms(), best = -1, dwin = (double)dbl_ms_get();
 	for (int b = 0; b < 2; b++) {
 		if (pb[b].down && !pb[b].held && !pb[b].consumed) {
-			double rem = pb[b].down_at + PB_HOLD_MS - now;
+			double lim = pb[b].stage == 2 ? PB_HOLD_MS : PB_STALE_MS;
+			double rem = pb[b].down_at + lim - now;
 			if (rem < 0) rem = 0;
 			if (best < 0 || rem < best) best = rem;
 		}
@@ -316,7 +321,8 @@ void pagebtn_tick(void) {
 	if (!cyberslate_awake() || lock_showing()) { pagebtn_reset(); return; }
 	double now = now_ms(), dwin = (double)dbl_ms_get();
 	for (int b = 0; b < 2; b++) {
-		if (pb[b].down && !pb[b].held && !pb[b].consumed && now >= pb[b].down_at + PB_HOLD_MS) {
+		double lim = pb[b].stage == 2 ? PB_HOLD_MS : PB_STALE_MS;
+		if (pb[b].down && !pb[b].held && !pb[b].consumed && now >= pb[b].down_at + lim) {
 			pb[b].held = 1;
 			if (pb[b].stage == 2) {
 				int act = gest_get(b == 0 ? G_TOP_DHOLD : G_BOT_DHOLD);

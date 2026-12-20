@@ -55,11 +55,19 @@ press(s, "bot", hold_s=0.05, wait=0.50)
 check("apps: single press lower on page 2 wraps to page 1",
       s.logged("pagebtn: lower press -> page") and s.logged("apps: page 1 of 2"))
 
-# Accidental single hold must do nothing (no Voice memo, no Shortcuts, no extra page turn)
+# Deliberate single press (~550 ms) must NOT trigger Voice/Shortcuts, and SHOULD turn the page immediately on release
+n_p2_d = s.logtext().count("apps: page 2 of 2")
+press(s, "bot", hold_s=0.55, wait=0.15)
+check("deliberate 550 ms single press turns page immediately (no voice/shortcuts)",
+      s.logtext().count("apps: page 2 of 2") == n_p2_d + 1 and not s.logged("a voice memo") and not s.logged("page button: the menu"))
+press(s, "top", hold_s=0.55, wait=0.15)
+check("deliberate 550 ms top press turns back cleanly",
+      s.logtext().count("apps: page 1 of 2") >= 2 and not s.logged("page button: the menu"))
+
+# Long accidental rest hold (~2.0 s) must do nothing (no Voice memo, no Shortcuts, no stray page turn)
 n_pg = s.logtext().count("pagebtn:")
-press(s, "bot", hold_s=0.55, wait=0.45)
-press(s, "top", hold_s=0.55, wait=0.45)
-check("accidental single hold does nothing (no voice/shortcuts/page)",
+press(s, "bot", hold_s=2.0, wait=0.25)
+check("long accidental rest hold (2.0 s) does nothing (no voice/shortcuts/page)",
       s.logtext().count("pagebtn:") == n_pg and not s.logged("a voice memo") and not s.logged("page button: the menu"))
 
 # Quick double-click outside audio when double-click is Off -> fires 2 page events, and on 2-page Apps still switches cleanly once

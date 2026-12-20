@@ -437,14 +437,17 @@ static void jpaper(double cx, double cy, double w, double h, double deg, int rul
 	double out[] = {-hw - o, -hh - o, hw + o, -hh - o, hw + o, hh - ear, hw - ear, hh + o, -hw - o, hh + o};
 	pgP(out, 5, ink);   /* (an edge in the tile's colour where it lies over the pen or the dust) */
 	double pg[] = {-hw, -hh, hw, -hh, hw, hh - ear, hw - ear, hh, -hw, hh};
+	if (col) draw_ink_begin(252, 228, 114);   /* warm legal-pad yellow paper */
 	pgP(pg, 5, g);
+	if (col) draw_ink_begin(216, 184, 64);    /* deeper gold folded corner */
 	double fold[] = {hw, hh - ear, hw - ear * 0.9, hh - ear * 0.9, hw - ear, hh};
-	pgP(fold, 3, 0xA0);   /* the folded corner */
+	pgP(fold, 3, col ? WHITE : 0xA0);   /* the folded corner */
+	if (col) draw_tint_end();
 	static const char *L[4] = {"Here's to the crazy", "ones. The misfits.", "The rebels. The", "troublemakers..."};
 	int n = h > w * 0.9 ? 4 : 3;
 	double lh = (h - h * 0.24) / n, x0 = -hw + w * 0.1, top = -hh + h * 0.14;
 	if (rules) {
-		if (col) draw_tint_begin(40, 108, 212);   /* soft notebook-blue rules */
+		if (col) draw_ramp_begin(52, 116, 178, 252, 228, 114);   /* soft legal-pad blue rules over yellow paper */
 		for (int k = 0; k < n; k++) pgL(x0 - w * 0.03, top + lh * (k + 1), hw - w * 0.08, top + lh * (k + 1), 0.7, 0xA8);
 		if (col) draw_tint_end();
 	}
@@ -454,7 +457,7 @@ static void jpaper(double cx, double cy, double w, double h, double deg, int rul
 	if (a0 > 0 && 10 * GS(lh * 0.95) / a0 < pt) pt = 10 * GS(lh * 0.95) / a0;
 	int was = text_bold;
 	text_bold = 1;
-	if (col) draw_tint_begin(24, 50, 118);   /* fountain-pen blue-black ink */
+	if (col) draw_ramp_begin(24, 46, 108, 252, 228, 114);   /* fountain-pen blue-black ink over yellow paper */
 	for (int k = 0; k < n; k++) pg_text(SCRIPT, pt, x0, top + lh * (k + 1) - ascent(SCRIPT, pt) / gs_ - 0.6, ink, L[k]);
 	if (col) draw_tint_end();
 	text_bold = was;
@@ -582,10 +585,10 @@ static void icon_journal_paper(double cx, double cy, double s, int g) {
 	jdust(D, 22, g);
 	if (col) draw_tint_end();
 	jpaper(42, 95, 68, 64, -12, 1, g, ink);
-	if (col) draw_tint_begin(214, 148, 16);   /* gold sparkles landed on the white page */
-	sparkle(PGX(-18, -24), PGY(-18, -24), 2.8, col ? 0x30 : 0x90), sparkle(PGX(-2, -27), PGY(-2, -27), 1.9, col ? 0x30 : 0x90);   /* (landed) */
-	sparkle(PGX(-28, -27), PGY(-28, -27), 1.6, col ? 0x30 : 0x90);
-	if (col) gD(PGX(-10, -27.5), PGY(-10, -27.5), 1, 0x30), draw_tint_end();
+	if (col) draw_ramp_begin(204, 102, 12, 252, 228, 114);   /* warm amber-gold sparkles landed on the yellow page */
+	sparkle(PGX(-18, -24), PGY(-18, -24), 2.8, col ? 0x20 : 0x90), sparkle(PGX(-2, -27), PGY(-2, -27), 1.9, col ? 0x20 : 0x90);   /* (landed) */
+	sparkle(PGX(-28, -27), PGY(-28, -27), 1.6, col ? 0x20 : 0x90);
+	if (col) gD(PGX(-10, -27.5), PGY(-10, -27.5), 1, 0x20), draw_tint_end();
 	else jD_grey(PGX(-10, -27.5), PGY(-10, -27.5));
 	jpen_at(68, 64, 1, 0.7, 95, 42, 8.5, g, ink);
 	jtile_end();
@@ -680,7 +683,7 @@ static void icon_papers(double cx, double cy, double s, int g) {
 
 /* Calendar: a desk calendar, its days (this month's, laid out from its first weekday), today ringed, its last page curling up */
 static void icon_calendar_page(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE;
+	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
 	g0(cx, cy, s);
 	time_t now = time(NULL);
 	struct tm tm;
@@ -688,7 +691,9 @@ static void icon_calendar_page(double cx, double cy, double s, int g) {
 	double page[] = {8, 14, 92, 14, 92, 80, 78, 94, 8, 94};        /* the page, its bottom-right corner turned */
 	gP(page, 5, g);
 	gRR(8, 14, 84, 22, 6, g);
-	gRR(12, 18, 76, 16, 4, 0x88);                                   /* the header band (blank, no month label) */
+	if (col) draw_ink_begin(208, 36, 40);                          /* red header band where the month goes */
+	gRR(12, 18, 76, 16, 4, col ? WHITE : 0x88);                    /* the header band (blank, no month label) */
+	if (col) draw_tint_end();
 	for (int k = 0; k < 2; k++) {                                   /* the binder rings, clear of the month */
 		double x = k ? 30 : 70;
 		gRR(x - 4, 4, 8, 18, 4, ink), gRR(x - 2.5, 5.5, 5, 15, 2.5, g);
@@ -703,8 +708,11 @@ static void icon_calendar_page(double cx, double cy, double s, int g) {
 		if (r > 4) break;
 		double x = 15 + c * 11.5, y = 45 + r * 10;
 		if (x > 72 && y > 78) continue;                             /* (under the curl) */
-		if (d == today) gD(x, y, 5, ink), gD(x, y, 2.4, g);
-		else gRR(x - 3, y - 2.5, 6, 5, 1, ink);
+		if (d == today) {
+			if (col) draw_tint_begin(200, 34, 38);
+			gD(x, y, 5, ink), gD(x, y, 2.4, g);
+			if (col) draw_tint_end();
+		} else gRR(x - 3, y - 2.5, 6, 5, 1, ink);
 	}
 	double curl[] = {92, 80, 78, 94, 80, 82};                       /* the curl */
 	gP(curl, 3, ink);
@@ -1555,7 +1563,7 @@ static void apps_event(const Ev *e) {
 		if (p < 0 || p >= apps_pages()) return;
 		apps_page = p;
 		logm("apps: page %d of %d", p + 1, apps_pages());
-		redraw(RD_FAST);
+		redraw(fb_color ? RD_FLASH : RD_FAST);
 		return;
 	}
 	if (e->type == EV_KEY) {   /* hardware page-turn buttons cycle Apps pages (wrapping like Read Along / Podcasts) */
@@ -1565,7 +1573,7 @@ static void apps_event(const Ev *e) {
 		apps_page = (apps_page + (!strcmp(e->key, "pageup") ? -1 : 1) + n) % n;
 		apps_key_turned = 1;
 		logm("apps: page %d of %d", apps_page + 1, n);
-		redraw(RD_FAST);
+		redraw(fb_color ? RD_FLASH : RD_FAST);
 		return;
 	}
 	app_event(e);   /* (no swipe exit to Kindle; the Kindle tile returns to Amazon's UI) */

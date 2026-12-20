@@ -30,7 +30,7 @@ AT_ONCE: int = 2                # fetched at a time (a catalogue asked for many 
 
 
 class Assets:
-    """One build's downloads. `build` is the Build (its space resolves /app paths; its owner is the Vibe code app)."""
+    """One build's downloads. `build` is the Build (its space resolves /app paths; its owner is the Vibe app)."""
     build: Any
     files: int                  # kept so far in this build
     sheets_left: int
