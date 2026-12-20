@@ -421,11 +421,12 @@ static void ab_handle_button(int c) {   /* (headphone buttons: Play toggles, Pau
 	logm("audiobooks: headphone button %d", c);
 	if (c == 0) ab_toggle();
 	else if (c == 1 || c == 2) ab_pause(1);
+	else if (c == 5) { if (ab_playing != 1) ab_toggle(); }
 	else if (c == 3 || c == 4) ab_skip(c == 3 ? ab_as.fwd * 1000.0 : -ab_as.back * 1000.0);
 	ab_redraw(0);
 }
 int ab_media_button(int b) {
-	if (!ab_ticking()) return 0;
+	if (!ab_ticking() && !ab_pb_open) return 0;
 	ab_handle_button(b);
 	return 1;
 }

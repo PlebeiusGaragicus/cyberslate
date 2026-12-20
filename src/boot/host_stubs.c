@@ -31,7 +31,11 @@ int rb_dark_set(int on) {
 /* hwkbd.c */
 void uhid_allow(void) {}
 int hwkbd_present(void) { return 0; }
-int hwkbd_has_pagekeys(void) { const char *e = getenv("CYBERSLATE_PAGEKEYS"); return e && e[0] == '1'; }
+int hwkbd_has_pagekeys(void) {
+	const char *e = getenv("CYBERSLATE_PAGEKEYS");
+	if (e && *e) return e[0] == '1';
+	return DW > 900;
+}
 int hwkbd_ctx_open(void) { return 0; }
 int hwkbd_ctx_pk_fd(void) { return -1; }
 int hwkbd_ctx_kbd_fd(void) { return -1; }

@@ -50,11 +50,11 @@ void date_label(const char *ymd, char *o, size_t n) {
 }
 
 /* ---- a date: a month that pops up over the screen ------------------------------------------------------------ */
-#define POP_X (MARGIN - 6)
-#define POP_W (DW - 2 * MARGIN + 12)
-#define POP_Y 190.0
-#define POP_H 610.0
-#define CELL_H 66.0
+#define POP_W (DW > 900 ? 640.0 : (DW - 2 * MARGIN + 12))
+#define POP_X ((DW - POP_W) / 2)
+#define CELL_H (DH < 900 ? 58.0 : 66.0)
+#define POP_H (DH < 900 ? 560.0 : 610.0)
+#define POP_Y ((DH - POP_H) / 2)
 static int pm_year, pm_mon;   /* the month shown (year, 0–11) */
 static char none_[11], *pick = none_;   /* the date it sets: YYYY-MM-DD, "" = none */
 static int pick_none;         /* offers No date */
@@ -150,11 +150,11 @@ Screen date_pick_screen = {.name = "date_pick", .enter = date_enter, .draw = dat
 			   .area = pop_area, .blur = 1};
 
 /* ---- a time: hours, AM/PM, five minutes, as an overlay card ----------------------------------------------------- */
-#define TP_X (MARGIN - 6)
-#define TP_W (DW - 2 * MARGIN + 12)
-#define TP_Y 170.0
-#define TP_H 640.0
-#define TCELL_H 68.0
+#define TP_W (DW > 900 ? 640.0 : (DW - 2 * MARGIN + 12))
+#define TP_X ((DW - TP_W) / 2)
+#define TCELL_H (DH < 900 ? 58.0 : 68.0)
+#define TP_H (DH < 900 ? 584.0 : 640.0)
+#define TP_Y ((DH - TP_H) / 2)
 static int tp_none, *tp_out = &tp_none, tp_h, tp_m, tp_pm;   /* where Done puts it; hour 1–12, minute, PM */
 static char tp_title[32];
 enum { HOT_TAM = 1, HOT_TPM, HOT_TDONE, HOT_TCANCEL, HOT_TH0 = 100, HOT_TM0 = 200 };

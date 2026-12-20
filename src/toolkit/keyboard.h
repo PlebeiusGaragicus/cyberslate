@@ -15,9 +15,9 @@
 #define CYBERSLATE_KEYBOARD_H
 #include "ui.h"
 
-#define KB_H 398.0                 /* design units, at the bottom of the canvas */
+#define KB_H (DH < 900 ? 284.0 : 398.0)     /* design units, at the bottom of the canvas */
 #define KB_Y (DH - KB_H)
-#define KB_STRIP_H 62.0            /* the suggestion strip, just above the keys */
+#define KB_STRIP_H (DH < 900 ? 50.0 : 62.0) /* the suggestion strip, just above the keys */
 #define KB_TOP (KB_Y - KB_STRIP_H)
 
 enum { KB_NONE, KB_TEXT, KB_BACKSPACE, KB_ENTER, KB_PICK, KB_SWIPE, KB_CURSOR, KB_MIC, KB_HIDE };

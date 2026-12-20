@@ -11,23 +11,62 @@
 #include "apps_int.h"
 
 static int info_app;
+static int info_in_app;
 /* app I's page: this file's (app_info_screen), or for a Python app that draws its own (app.json "settings": NAME) that
- * screen of the app's, alone ("ID:!NAME": slate opens it and no other; its ✕ closes back to Apps) */
-void apps_info_open(int i) {
+ * screen of the app's, pushed over the live app when opened from the header Genie button or opened alone via deep link */
+static void apps_info_open_ex(int i, int in_app) {
 	const RApp *a = &(*apps_row(i));
 	if (a->py_settings) {
-		char link[96];
 		const char *c = strchr(a->py_settings, ':');
-		snprintf(link, sizeof(link), "%.*s:!%s", c ? (int)(c - a->py_settings) : 0, a->py_settings, c ? c + 1 : "");
+		const char *scr = c ? c + 1 : a->py_settings;
+		if (in_app && a->screen && top() == a->screen) {
+			pyapp_push_at(a->screen, scr);
+			return;
+		}
+		char link[96];
+		snprintf(link, sizeof(link), "%.*s:!%s", c ? (int)(c - a->py_settings) : 0, a->py_settings, scr);
 		cyberslate_open(link);
 		return;
 	}
-	info_app = i, push(&app_info_screen);
+	info_app = i, info_in_app = in_app, push(&app_info_screen);
 }
+void apps_info_open(int i) { apps_info_open_ex(i, 0); }
 int apps_info(const char *id) {   /* app ID's page (the deep link apps:info:ID, for screenshots); 0 = no such app */
 	for (int i = 0; i < apps_count(); i++)
-		if (!strcmp(apps_row(i)->id, id)) { apps_info_open(i); return 1; }
+		if (!strcmp(apps_row(i)->id, id)) { apps_info_open_ex(i, 0); return 1; }
 	return 0;
+}
+
+static int genie_target_idx(void) {
+	Screen *t = top_drawn();
+	if (!t || t->overlay || t->secure || stack_has_secure()) return -1;
+	if (t == &apps_screen || t == &settings_screen || t == &experiments_screen || t == &app_info_screen ||
+	    t == &lock_screen || t == &unlock_screen)
+		return -1;
+	const char *front = cyberslate_front_now();
+	if (!front || !*front || !strcmp(front, "apps") || !strcmp(front, "utilities") || !strcmp(front, "settings"))
+		return -1;
+	const char *id = (!strcmp(front, "assistant") || !strcmp(front, "blankslate") || !strcmp(front, "agent")) ? "chat"
+		       : (!strcmp(front, "podcasts") || !strcmp(front, "audiobooks")) ? (apps_find_idx("audio") >= 0 ? "audio" : front)
+		       : (!strcmp(front, "todo") || !strcmp(front, "day") || !strcmp(front, "tomorrow") || !strcmp(front, "today")) ? "calendar"
+		       : front;
+	if (pyapp_screen_is(id, "settings") || pyapp_screen_is(id, "calendar_settings") || pyapp_screen_is(id, "todosettings"))
+		return -1;
+	int idx = apps_find_idx(id);
+	if (idx < 0) return -1;
+	const RApp *a = apps_row(idx);
+	if (a->util == 1) return -1;   /* already inside a System Settings page */
+	const char *nm = NULL, *sub = NULL;
+	int sw_on = 0;
+	PySetting ps;
+	int has = (a->settings != NULL) || (a->py_settings != NULL) ||
+		  (a->py && (pyapp_switch(a->id, 0, &nm, &sub, &sw_on) || pyapp_setting(a->id, 0, &ps)));
+	return has ? idx : -1;
+}
+int apps_genie_show(void) { return genie_target_idx() >= 0; }
+void apps_genie_open(void) {
+	int idx = genie_target_idx();
+	if (idx >= 0) apps_info_open_ex(idx, 1);
 }
 
 /* ---- an app's page: Settings ------------------------------------------------------------------------------------ */
@@ -38,22 +77,23 @@ int apps_info(const char *id) {   /* app ID's page (the deep link apps:info:ID, 
  * app.json "settings": NAME and draw their own screen starting with the same top row (apps_page_head / d.app_head). */
 enum { HOT_OPEN = 1, HOT_ARCHIVE = 2, HOT_CHANGE = 3, HOT_PYSW = SETTING_HOT0 + 91, HOT_PYF = SETTING_HOT0 + 120 };   /* (HOT_PYSW + I:
 	its switch I; HOT_PYF + 20 * I + K: its declared setting I, choice K) */
-#define INFO_TOP (HEADER_H + 30 + 150)   /* the band of settings: from here to the foot */
+#define INFO_TOP (HEADER_H + (DH < 900 ? 118.0 : 180.0))   /* the band of settings: from here to the foot */
 static double info_off, info_h;          /* how far it is scrolled; how tall the rows were at the last draw */
 static const char *info_py(const RApp *a) { return a->py ? a->id : NULL; }
 static void info_enter(void) {
 	info_off = 0;
 	if (info_py(apps_row(info_app))) pyapp_settings_want(info_py(apps_row(info_app)));
 }
-/* the page's top row: the tile, the name and its line, a small Open (hot HOT_OPEN_) at the right; a rule under it.
- * (cyberslate.h: a Python app that draws its own page asks for it by id, slate's d.app_head) */
+/* the page's top row: the tile, the name and its line, plus Open when viewed from outside the app */
 static void page_head(int i, int hot_open) {
 	const RApp *a = &(*apps_row(i));
-	double y = HEADER_H + 24, bw = 150;
-	apps_draw_tile(i, MARGIN + 50, y + 50, 100);
-	text_box(BOLD, 14, MARGIN + 124, y, DW - 2 * MARGIN - 124 - bw - 16, 54, LEFT, BLACK, a->name);
-	text_wrap(SANS, 9.5, MARGIN + 124, y + 52, DW - 2 * MARGIN - 124 - bw - 16, 2, 0, LEFT, DARK, a->what);
-	button(hot_open, DW - MARGIN - bw, y + 18, bw, 64, "Open", 1);
+	int sm = DH < 900;
+	double y = HEADER_H + (sm ? 12 : 24), ts = sm ? 84 : 100, bw = (!info_in_app && hot_open > 0) ? 150 : 0;
+	double tx = MARGIN + ts + 22, tw = DW - 2 * MARGIN - (ts + 22) - (bw > 0 ? bw + 16 : 0);
+	apps_draw_tile(i, MARGIN + ts / 2, y + ts / 2, ts);
+	text_box(BOLD, 14, tx, y - 2, tw, 46, LEFT, BLACK, a->name);
+	text_wrap(SANS, 9.5, tx, y + 44, tw, 2, 0, LEFT, DARK, a->what);
+	if (bw > 0) button(hot_open, DW - MARGIN - bw, y + (ts - 60) / 2, bw, 60, "Open", 1);
 	hline(MARGIN, DW - MARGIN, INFO_TOP - 6, 1.5, LIGHT);
 }
 void apps_page_head(const char *id, int hot_open) {

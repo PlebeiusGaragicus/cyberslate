@@ -37,17 +37,21 @@ static int asleep;   /* from power 1 (power_sleeping) to power 0 (power_woke): a
 static int going, going_off;   /* 1 once Restart or Turn off is confirmed; full-screen shutdown screen stays up */
 Screen power_menu_screen, power_opts_screen, power_going_screen;
 
-static int menu_up(void) {   /* the power menu or the screenshot is up (a press closes them) */
+static int menu_up(void) {   /* Control Center, Power options, or Screenshot is up (a press closes them) */
 	Screen *t = top();
-	return t == &power_menu_screen || t == &power_opts_screen || t == &screenshot_screen || t == &markup_screen;
+	return t == &status_screen || t == &power_menu_screen || t == &power_opts_screen ||
+	       t == &screenshot_screen || t == &markup_screen;
 }
 static void menu_close(void) {
 	while (menu_up()) pop();
 	screenshot_discard();
 }
-static int held_mode(void) { return button_mode() != BUTTON_KINDLE; }   /* (the shortcuts' mode) */
-void power_menu_close(void) { menu_close(); }   /* (cyberslate.h: awake.c, before any sleep) */
-void power_menu_toggle(void) {   /* open or close Shortcuts overlay directly (page-turn button gesture) */
+static int held_mode(void) { return button_mode() != BUTTON_KINDLE; }   /* (control-center mode) */
+void power_menu_close(void) {
+	while (top() == &power_menu_screen || top() == &power_opts_screen || top() == &screenshot_screen || top() == &markup_screen)
+		pop();
+}
+void power_menu_toggle(void) {   /* open or close Control Center directly (Hold Left button gesture) */
 	if (going || asleep || lock_showing()) return;
 	dictate_cancel("the page button");
 	if (pyapp_capture_active()) {
@@ -56,10 +60,8 @@ void power_menu_toggle(void) {   /* open or close Shortcuts overlay directly (pa
 		return;
 	}
 	if (menu_up()) { logm("page button: %s closed", top()->name); menu_close(); return; }
-	if (!stack_has_secure()) screenshot_stage();
-	if (top() == &status_screen) pop();
-	logm("page button: the menu");
-	push(&power_menu_screen);
+	logm("page button: control center");
+	status_open();
 }
 void power_go_home(void) {   /* return straight to Apps Home (page-turn button gesture) */
 	if (going || asleep || lock_showing()) return;
@@ -130,14 +132,10 @@ void power_tap(void) {
 	int two = t - tap_at < TAP2_MS;
 	tap_at = two ? -1e9 : t;
 	if (two) { power_sleep("two taps"); return; }
-	if (lock_showing() && !menu_up()) { power_sleep("a press over the lock"); return; }   /* over the lock screen, a
-		press sleeps immediately rather than opening shortcuts */
+	if (lock_showing() && !menu_up()) { power_sleep("a press over the lock"); return; }
 	if (menu_up()) { logm("power button: %s closed", top()->name); menu_close(); return; }
-	/* Snapshot the exact visible framebuffer before popping Control Center or pushing the blurred Shortcuts card. */
-	if (!lock_showing() && !stack_has_secure()) screenshot_stage();
-	if (top() == &status_screen) pop();   /* (never stack power menu and control center on each other) */
-	logm("power button: the menu");
-	push(&power_menu_screen);
+	logm("power button: control center");
+	status_open();
 }
 
 void power_sleeping(void) { asleep = 1, tap_at = -1e9; pagebtn_reset(); screenshot_discard(); }   /* (prog_sleeping, power 1) */
@@ -154,17 +152,17 @@ void power_tick(void) { power_hold_sync(); }   /* (prog_tick, once a second; the
  *   [Home] [Screenshot]          (not over the lock)
  *   [⏻]    [Sleep        | ▾ ]   ▾: the sleep screens' cards above the rows; ⏻: the popover, Restart and Turn off */
 enum { HOT_HOME = 100, HOT_SHOT, HOT_SLEEP, HOT_RESTART, HOT_OFF, HOT_PICK, HOT_PWR };
-#define PM_X (MARGIN - 14)
-#define PM_W (DW - 2 * MARGIN + 28)
-#define PM_B (DH - 24)            /* the card's foot */
+#define PM_X (DW > 900 ? (DW - 680.0) / 2 : MARGIN - 14)
+#define PM_W (DW > 900 ? 680.0 : DW - 2 * MARGIN + 28)
+#define PM_B (DH - 20)            /* the card's foot */
 #define IN_X (PM_X + 28)
 #define IN_W (PM_W - 56)
-#define ROW2_H 120.0
-#define ROW2_Y (PM_B - 28 - ROW2_H)
-#define ROW1_H 100.0
+#define ROW2_H (DH < 900 ? 96.0 : 120.0)
+#define ROW2_Y (PM_B - 24 - ROW2_H)
+#define ROW1_H (DH < 900 ? 82.0 : 100.0)
 #define PWR_W 120.0
 #define PICK_W 112.0
-#define CARDS_H 520.0
+#define CARDS_H (DH < 900 ? 340.0 : 520.0)
 static int picking;   /* the sleep screens' cards shown (▾) */
 static int row1(void) { return !lock_showing(); }   /* (Home and Screenshot: not over the lock) */
 static double row1_y(void) { return ROW2_Y - 16 - ROW1_H; }
@@ -269,14 +267,14 @@ static void pg_draw(void) {
 	static const char *NAME = "CYBERSLATE";
 	clear_screen(WHITE);
 	apps_wordmark_load();
-	double cx = DW / 2, gy = 382;
+	double cx = DW / 2, gy = DH * 0.34;
 	ring(cx, gy, 52, 2.5, LIGHT);
 	power_glyph(cx, gy, 88, BLACK);
 	double w0 = text_w(CYBER, 20, NAME), c0 = cap_h(CYBER, 20);
 	double pt = 20 * (DW - 2 * MARGIN - 120.0) / (w0 > 1 ? w0 : 1);
 	if (c0 > 0.5 && 20 * 44.0 / c0 < pt) pt = 20 * 44.0 / c0;
 	double cap = cap_h(CYBER, pt), asc = ascent(CYBER, pt);
-	double wy = 478;
+	double wy = gy + 94;
 	text(CYBER, pt, (DW - text_w(CYBER, pt, NAME)) / 2, wy - (asc - cap), BLACK, NAME);
 	double ry = wy + cap + 30;
 	hline(cx - 140, cx + 140, ry, 2.0, LIGHT);
@@ -289,11 +287,11 @@ static void pg_draw(void) {
 static void pg_event(const Ev *e) { (void)e; }
 Screen power_going_screen = {.name = "power_going", .enter = pg_enter, .draw = pg_draw, .event = pg_event};
 
-/* ---- ⏻'s popover: Restart, Turn off (each a second tap: "Tap again to …"), over the ⏻ ------------------------- */
-#define PO_X PM_X
-#define PO_W 460.0
-#define PO_H 330.0
-#define PO_Y (ROW2_Y - 14 - PO_H)
+/* ---- ⏻'s popover: Restart, Turn off (each a second tap: "Tap again to …") --------------------------------------- */
+#define PO_W 440.0
+#define PO_H 316.0
+#define PO_X (DW > 900 ? (DW - 24.0 - PO_W) : ((DW - PO_W) / 2))
+#define PO_Y (DH < 900 ? 228.0 : ((DH - PO_H) / 2))
 static int armed;   /* HOT_RESTART or HOT_OFF asked once */
 static Rect po_area(void) { return drect(PO_X - 4, PO_Y - 4, PO_W + 16, PO_H + 16); }
 static void po_enter(void) { armed = 0; }

@@ -219,9 +219,9 @@ static void save(const char *text) {
 }
 /* New-ticket compose screen: prompt ("What do you want to change?"), multiline editor, and an optional screenshot
  * thumbnail on the right (tapping expands it full-screen; tapping again returns to editing). */
-#define C_TOP (HEADER_H + 76)
-#define C_TW 150.0
-#define C_TH (C_TW * 1448 / 1072)
+#define C_TOP (HEADER_H + (DH < 900 ? 58.0 : 76.0))
+#define C_TW (DW > 900 ? 196.0 : 150.0)
+#define C_TH (DH < 900 ? 124.0 : (C_TW * 1448 / 1072))
 enum { HOT_CSAVE = 1, HOT_CSHOT = 2, HOT_CINC = 3, HOT_CMARK = 4 };
 static Gray c_thumb, c_whole;
 static int c_view;   /* the screenshot shown whole */
@@ -251,9 +251,9 @@ static void c_draw(void) {
 		return;
 	}
 	header("New ticket", "Save", HOT_CSAVE);
-	text_box(SEMI, 11, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 50, LEFT, BLACK, "What do you want to change?");
+	text_box(SEMI, 10.5, MARGIN, HEADER_H + 8, DW - 2 * MARGIN, 44, LEFT, BLACK, "What do you want to change?");
 	double right = pend_shot[0] ? DW - MARGIN - C_TW - 20 : DW - MARGIN;
-	round_frame(MARGIN - 6, C_TOP - 12, right - MARGIN + 12, KB_TOP - 30 - C_TOP + 12, 12, 2, GRAY);
+	round_frame(MARGIN - 6, C_TOP - 12, right - MARGIN + 12, KB_TOP - 22 - C_TOP + 12, 12, 2, GRAY);
 	if (pend_shot[0]) {
 		double x = DW - MARGIN - C_TW;
 		if (!c_thumb.px) c_shot_path(p, sizeof(p)), c_thumb = image_load(p, px(C_TW), px(C_TH));
@@ -266,14 +266,13 @@ static void c_draw(void) {
 				line(x + (C_TW + w) / 2, C_TOP - 12, x + (C_TW - w) / 2, C_TOP - 12 + h, 4, BLACK);
 			}
 			hot_plain(HOT_CSHOT, x - 10, C_TOP - 20, C_TW + 20, h + 16);
-			/* Include: a box and the word, framed (its press: that frame) */
-			double by = C_TOP - 12 + h + 14, bw = C_TW + 20, bx = x - 10;
-			round_frame(bx, by, bw, 56, 14, 2, BLACK);
-			round_frame(bx + 14, by + 14, 28, 28, 5, 3, BLACK);
-			if (c_include) line(bx + 20, by + 28, bx + 26, by + 35, 4, BLACK), line(bx + 26, by + 35, bx + 37, by + 20, 4, BLACK);
-			text_box(SEMI, 9.5, bx + 50, by, bw - 56, 56, LEFT, BLACK, "Include");
-			hot(HOT_CINC, bx, by, bw, 56, 14);
-			if (c_include) small_button(HOT_CMARK, bx, by + 70, bw, 56, "Markup", 0);   /* (point at something) */
+			double by = C_TOP - 12 + h + 10, bw = C_TW + 16, bx = x - 8, bh = DH < 900 ? 48.0 : 56.0;
+			round_frame(bx, by, bw, bh, 14, 2, BLACK);
+			round_frame(bx + 12, by + (bh - 24) / 2, 24, 24, 5, 3, BLACK);
+			if (c_include) line(bx + 17, by + bh / 2, bx + 22, by + bh / 2 + 6, 3.5, BLACK), line(bx + 22, by + bh / 2 + 6, bx + 32, by + bh / 2 - 7, 3.5, BLACK);
+			text_box(SEMI, 9.5, bx + 44, by, bw - 50, bh, LEFT, BLACK, "Include");
+			hot(HOT_CINC, bx, by, bw, bh, 14);
+			if (c_include) small_button(HOT_CMARK, bx, by + bh + 8, bw, bh, "Markup", 0);
 		}
 	}
 	ed_draw();
@@ -580,9 +579,9 @@ void tickets_json(char **o, size_t *ol, size_t *oc, const char *status_filter, i
  * synced to the dev machine; unsynced open tickets show "New". */
 enum { HOT_NEW = 1, HOT_T0 = 100, HOT_MORE = 2, HOT_TAB0 = 10 };
 enum { F_OPEN, F_DONE, F_IGN, F_ALL };
-#define T_ROW 104.0
+#define T_ROW (DH < 900 ? 100.0 : 104.0)
 #define T_Y (HEADER_H + 60)
-#define T_PER 7
+#define T_PER (DH < 900 ? 5 : 7)
 static int filt, pg;
 static int is_done(const Ticket *t) { return !strcmp(t->status, "done"); }
 static int is_ignored(const Ticket *t) { return !strcmp(t->status, "ignored"); }

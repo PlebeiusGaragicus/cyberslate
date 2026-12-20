@@ -145,31 +145,37 @@ static void gather(void) {
 	add(dev_sec, "Storage", v);
 }
 
-#define ROW_H 62.0
+#define ROW_H 60.0
 static void about_draw(void) {
 	clear_screen(WHITE);
 	header("About", NULL, 0);
-	double y = HEADER_H + 24;
-	text_box(CYBER, 26, MARGIN, y, DW - 2 * MARGIN, 70, CENTRE, BLACK, "CYBERSLATE");
+	int two = DW > 900;
+	double y = HEADER_H + (two ? 16 : 24);
+	text_box(CYBER, two ? 24 : 26, MARGIN, y, DW - 2 * MARGIN, 60, CENTRE, BLACK, "CYBERSLATE");
 	char t[96];
 	snprintf(t, sizeof(t), "Build %s", rev[0] ? rev : "\xe2\x80\x94");
-	text_box(SEMI, 11, MARGIN, y + 72, DW - 2 * MARGIN, 40, CENTRE, DARK, t);
-	y += 120;
-	const char *sec = NULL;
+	text_box(SEMI, 10.5, MARGIN, y + 60, DW - 2 * MARGIN, 36, CENTRE, DARK, t);
+	double y0 = y + (two ? 112 : 120);
+	double cw = two ? (DW - 2 * MARGIN - 40) / 2.0 : (DW - 2 * MARGIN);
+	double cy[2] = {y0, y0};
+	const char *sec[2] = {NULL, NULL};
 	for (int i = 0; i < nr; i++) {
-		if (!sec || strcmp(sec, R[i].sec)) {   /* a section's title */
-			sec = R[i].sec;
-			text_box(SEMI, 9, MARGIN, y + 16, DW - 2 * MARGIN, 40, LEFT, DARK, sec);
-			hline(MARGIN, DW - MARGIN, y + 58, 1.5, LIGHT);
-			y += 60;
+		int col = (two && strcmp(R[i].sec, "THIS BUILD") != 0) ? 1 : 0;
+		double x = col ? (DW - MARGIN - cw) : MARGIN;
+		if (!sec[col] || strcmp(sec[col], R[i].sec)) {
+			sec[col] = R[i].sec;
+			text_box(SEMI, 9, x, cy[col] + 10, cw, 38, LEFT, DARK, sec[col]);
+			hline(x, x + cw, cy[col] + 50, 1.5, LIGHT);
+			cy[col] += 52;
 		}
-		text_box(SEMI, 10.5, MARGIN, y, 200, ROW_H, LEFT, BLACK, R[i].k);
+		double kw = two ? (text_w(SEMI, 10.2, R[i].k) + 16.0) : 200.0;
+		text_box(SEMI, 10.2, x, cy[col], kw, ROW_H, LEFT, BLACK, R[i].k);
 		char vv[120];
 		snprintf(vv, sizeof(vv), "%s", R[i].v);
-		fit_text(vv, sizeof(vv), SANS, 10, DW - 2 * MARGIN - 200);
-		text_box(SANS, 10, MARGIN + 200, y, DW - 2 * MARGIN - 200, ROW_H, RIGHT, DARK, vv);
-		hline(MARGIN, DW - MARGIN, y + ROW_H, 1.5, LIGHT);
-		y += ROW_H + 2;
+		fit_text(vv, sizeof(vv), SANS, 9.8, cw - kw);
+		text_box(SANS, 9.8, x + kw, cy[col], cw - kw, ROW_H, RIGHT, DARK, vv);
+		hline(x, x + cw, cy[col] + ROW_H, 1.5, LIGHT);
+		cy[col] += ROW_H + 2;
 	}
 }
 static void about_event(const Ev *e) {

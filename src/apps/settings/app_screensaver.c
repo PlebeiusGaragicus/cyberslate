@@ -182,12 +182,13 @@ static void face_card(int i);
 #define LABEL_H 52.0
 /* the cards' box: the Screensaver screen's (box_h < 0: the screen's width, CARD_TOP down, Updates under them), or the
  * power menu's (screensaver_cards_open: 2 across, fitted into it) */
-static double box_x = MARGIN, box_y = CARD_TOP, box_w = DW - 2 * MARGIN, box_h = -1;
+static double box_x = MARGIN, box_y = CARD_TOP, box_w = -1, box_h = -1;
 static int box_cols;
 static int quick;   /* the power menu's cards (powermenu.c): no Photo unless one is chosen (Photos can't open from there) */
 static int shown_modes(int *o);
+static double cur_box_w(void) { return box_w > 0 ? box_w : DW - 2 * MARGIN; }
 static int cols(void) { return box_cols ? box_cols : screensaver_cols > 1 ? screensaver_cols : 2; }
-static double card_w(void) { return (box_w - (cols() - 1) * GAP) / cols(); }
+static double card_w(void) { return (cur_box_w() - (cols() - 1) * GAP) / cols(); }
 static int rows(void) {   /* (as many as the cards need, at least two: the cards keep their size as more come) */
 	int o[MAXM], n = shown_modes(o), r = (n + cols() - 1) / cols();
 	return r < 2 ? 2 : r;

@@ -23,8 +23,10 @@ void icon_hotspot(double cx, double cy, double s, int g);
 void apps_wm_draw(double wm_l, double wm_w);
 extern Screen wordmark_screen;
 
-/* Per-app Settings page (app_info.c) */
+/* Per-app Settings page & Top-Bar Genie Settings hook (app_info.c) */
 void apps_info_open(int i);
+int apps_genie_show(void);
+void apps_genie_open(void);
 extern Screen app_info_screen;
 
 /* Shared app table and tile helpers (app_apps.c) */

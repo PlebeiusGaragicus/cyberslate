@@ -136,10 +136,14 @@ static void save_mode(int mode) {
 /* ---- Full-screen e-ink boot console (`cyberslate splash`) -------------------------------------------------------- */
 #define SP_MAX_LINES 27
 #define SP_LINE_LEN  128
-#define SP_HEADER_Y  96.0
-#define SP_LOG_TOP   256.0
+#define SP_HEADER_Y  (DH < 900 ? 54.0 : 96.0)
+#define SP_LOG_TOP   (DH < 900 ? 188.0 : 256.0)
 #define SP_ROW_H     25.5
 #define SP_FONT_PT   6.9
+static int sp_vis_lines(void) {
+	int n = (int)((DH - SP_LOG_TOP - 16.0) / SP_ROW_H);
+	return n > SP_MAX_LINES ? SP_MAX_LINES : n < 8 ? 8 : n;
+}
 
 typedef struct {
 	double sec;
@@ -209,10 +213,10 @@ static int sp_append(SplashLog *sl, double sec, const char *raw) {
 	if (!raw) return 0;
 	while (*raw == '\r' || *raw == '\n') raw++;
 	if (!*raw) return 0;
-	int scrolled = 0;
-	if (sl->count >= SP_MAX_LINES) {
-		memmove(&sl->lines[0], &sl->lines[1], sizeof(sl->lines[0]) * (SP_MAX_LINES - 1));
-		sl->count = SP_MAX_LINES - 1;
+	int scrolled = 0, mx = sp_vis_lines();
+	if (sl->count >= mx) {
+		memmove(&sl->lines[0], &sl->lines[1], sizeof(sl->lines[0]) * (size_t)(mx - 1));
+		sl->count = mx - 1;
 		scrolled = 1;
 	}
 	SplashLine *ln = &sl->lines[sl->count++];
@@ -256,7 +260,7 @@ static void sp_seed_hw(SplashLog *sl) {
 }
 
 static void sp_redraw_all_lines(const SplashLog *sl) {
-	fill_rect(MARGIN, SP_LOG_TOP, DW - 2 * MARGIN, SP_MAX_LINES * SP_ROW_H, WHITE);
+	fill_rect(MARGIN, SP_LOG_TOP, DW - 2 * MARGIN, sp_vis_lines() * SP_ROW_H, WHITE);
 	for (int i = 0; i < sl->count; i++) sp_row_draw(sl, i);
 }
 
@@ -420,18 +424,20 @@ static void su_draw(void) {
 	clear_screen(WHITE);
 	header("Start up", NULL, 0);
 	text_box(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 44, LEFT, DARK, "What the Kobo turns on into");
-	int cur = su_busy ? su_pending : startup_mode();
+	int cur = su_busy ? su_pending : startup_mode(), two = DW > 900;
+	double cw = two ? (DW - 2 * MARGIN - CARD_GAP) / 2.0 : (DW - 2 * MARGIN), ch = two ? 248.0 : CARD_H;
 	for (int i = 0; i < 2; i++) {
-		double y = CARD_Y + i * (CARD_H + CARD_GAP), x = MARGIN, w = DW - 2 * MARGIN;
+		double x = MARGIN + (two ? i * (cw + CARD_GAP) : 0);
+		double y = CARD_Y + (two ? 0 : i * (ch + CARD_GAP));
 		int on = cur == i;
-		round_frame(x, y, w, CARD_H, 20, on ? 4 : 2, on ? BLACK : LIGHT);
-		ring(x + 46, y + 46, 16, 3, BLACK);
-		if (on) disc(x + 46, y + 46, 9, BLACK);
-		text_box(SEMI, 13, x + 84, y + 16, w - 110, 56, LEFT, BLACK, MODES[i].name);
-		text_wrap(SANS, 9.5, x + 84, y + 74, w - 110, 4, 0, LEFT, DARK, MODES[i].what);
-		hot(HOT_MODE0 + i, x, y, w, CARD_H, 20);
+		round_frame(x, y, cw, ch, 20, on ? 4 : 2, on ? BLACK : LIGHT);
+		ring(x + 42, y + 44, 16, 3, BLACK);
+		if (on) disc(x + 42, y + 44, 9, BLACK);
+		text_box(SEMI, 13, x + 78, y + 14, cw - 102, 56, LEFT, BLACK, MODES[i].name);
+		text_wrap(SANS, 9.5, x + 36, y + 84, cw - 68, 5, 0, LEFT, DARK, MODES[i].what);
+		hot(HOT_MODE0 + i, x, y, cw, ch, 20);
 	}
-	double ny = CARD_Y + 2 * (CARD_H + CARD_GAP) + 14;
+	double ny = CARD_Y + (two ? ch + 28 : 2 * (ch + CARD_GAP) + 14);
 	if (su_busy) {
 		text_wrap(SEMI, 9.5, MARGIN, ny, DW - 2 * MARGIN, 2, 0, LEFT, DARK, "Updating boot configuration\xe2\x80\xa6");
 	} else if (su_err[0]) {
@@ -440,7 +446,7 @@ static void su_draw(void) {
 		text_wrap(SANS, 9.5, MARGIN, ny, DW - 2 * MARGIN, 3, 0, LEFT, DARK,
 			  "What a wake asks for (none, a slide, a pattern or a PIN): Settings \xe2\x80\xba Unlock.");
 	}
-	text_wrap(SANS, 9.5, MARGIN, DH - 120, DW - 2 * MARGIN, 3, 0, CENTRE, GRAY,
+	text_wrap(SANS, 9.5, MARGIN, DH - (DH < 900 ? 84 : 120), DW - 2 * MARGIN, 2, 0, CENTRE, GRAY,
 		  "Takes effect at the next power-on. Open Kobo's UI anytime from Settings \xe2\x80\xba Kobo.");
 }
 static void su_event(const Ev *e) {

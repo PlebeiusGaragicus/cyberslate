@@ -556,7 +556,7 @@ int battery_now(int *cap, int *charging);   /* the gauge: 1 = read (charging: 1 
 void draw_battery_icon(double cx, double cy, double w, double h, int level, int charging);
 extern Screen status_screen, battery_screen;
 extern Screen hotspot_screen;    /* app_hotspot.c: Hotspot Hunt, the Spin (Wi-Fi direction) */
-#define STATUS_W 150.0   /* status.c: the header's slot, Wi-Fi and Bluetooth over the battery and SSH, the light's bar */
+#define STATUS_W 154.0   /* status.c: single-row header pill (Light · BLE · Wi-Fi · Battery) */
 extern Screen keyboard_screen;   /* app_keyboard.c: the on-screen keyboard's style and swipe typing; Apps › Settings */
 void icon_keyboard_tile(double cx, double cy, double s, int g);
 

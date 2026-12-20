@@ -140,9 +140,9 @@ static int pattern_ok(const int *seq, int n) {
 }
 
 /* ---- the 3 × 3 grid (the lock's and the setting's) ------------------------------------------------------------------ */
-#define GRID_GAP 165.0
-#define DOT_R 24.0
-#define HIT_R 62.0
+#define GRID_GAP (DH < 900 ? 126.0 : 165.0)
+#define DOT_R (DH < 900 ? 20.0 : 24.0)
+#define HIT_R (DH < 900 ? 52.0 : 62.0)
 static double grid_cy;   /* the middle dot's y (each screen sets it) */
 static int seq[9], nseq;
 static double dot_x(int i) { return DW / 2 + (i % 3 - 1) * GRID_GAP; }
@@ -192,8 +192,8 @@ static int grid_event(const Ev *e) {   /* a pattern drawn: 1 at the finger's lif
 #define PIN_MIN 4
 #define PIN_MAX 8
 #define KEY_W 132.0
-#define KEY_H 92.0
-#define KEY_GAP 20.0
+#define KEY_H (DH < 900 ? 70.0 : 92.0)
+#define KEY_GAP (DH < 900 ? 14.0 : 20.0)
 enum { HOT_K0 = 200, HOT_KDEL = 210, HOT_KOK = 211 };
 static char pin[PIN_MAX + 1];
 static int npin;
@@ -247,17 +247,17 @@ static int pad_event(const Ev *e) {   /* 1: OK with a PIN (pin, npin: it); 0 mea
 }
 
 /* ---- the lock screen ------------------------------------------------------------------------------------------------ */
-#define TRACK_X MARGIN
-#define TRACK_W (DW - 2 * MARGIN)
-#define TRACK_H 112.0
-#define TRACK_Y (DH - 96 - TRACK_H)
+#define TRACK_X (DW > 900 ? (DW - 680.0) / 2 : MARGIN)
+#define TRACK_W (DW > 900 ? 680.0 : DW - 2 * MARGIN)
+#define TRACK_H (DH < 900 ? 100.0 : 112.0)
+#define TRACK_Y (DH - (DH < 900 ? 56 : 96) - TRACK_H)
 #define KNOB_PAD 9.0
 #define KNOB_W 150.0
 #define KNOB_H (TRACK_H - 2 * KNOB_PAD)
 #define REACH (TRACK_W - 2 * KNOB_PAD - KNOB_W)   /* how far the knob would go: a drag of 90% of it unlocks */
-#define PLATE_W 560.0
-#define PLATE_Y 300.0
-#define PLATE_H 540.0
+#define PLATE_W 540.0
+#define PLATE_Y (DH < 900 ? 186.0 : 300.0)
+#define PLATE_H (DH < 900 ? 450.0 : 540.0)
 #define FAILS_MAX 5
 #define LOCKOUT_MS 30000.0
 
@@ -296,13 +296,13 @@ static void time_and_date(void) {
 	strftime(day, sizeof(day), "%A, %B %d", &tm);
 	char *z = strstr(day, " 0");   /* ("November 05" → "November 5") */
 	if (z) memmove(z + 1, z + 2, strlen(z + 2) + 1);
-	if (mode == L_PIN) text_box(BOLD, 24, 0, 40, DW, 100, CENTRE, BLACK, hm);
-	else if (mode == L_PATTERN) text_box(BOLD, 30, 0, 70, DW, 120, CENTRE, BLACK, hm);
-	else text_box(BOLD, 46, 0, 150, DW, 150, CENTRE, BLACK, hm);
-	text_box(SANS, 13, 0, mode == L_PIN ? 130 : mode == L_PATTERN ? 180 : 300, DW, 60, CENTRE, DARK, day);
+	if (mode == L_PIN) text_box(BOLD, DH < 900 ? 22 : 24, 0, DH < 900 ? 18 : 40, DW, 80, CENTRE, BLACK, hm);
+	else if (mode == L_PATTERN) text_box(BOLD, DH < 900 ? 24 : 30, 0, DH < 900 ? 24 : 70, DW, 90, CENTRE, BLACK, hm);
+	else text_box(BOLD, 46, 0, DH < 900 ? 110 : 150, DW, 140, CENTRE, BLACK, hm);
+	text_box(SANS, 13, 0, mode == L_PIN ? (DH < 900 ? 90 : 130) : mode == L_PATTERN ? (DH < 900 ? 112 : 180) : (DH < 900 ? 244 : 300), DW, 52, CENTRE, DARK, day);
 }
-#define PIN_PLATE_Y 210.0
-#define PIN_PLATE_H 680.0
+#define PIN_PLATE_Y (DH < 900 ? 150.0 : 210.0)
+#define PIN_PLATE_H (DH < 900 ? 520.0 : 680.0)
 static void plate_msg(void) {   /* the line over the grid */
 	const char *m = msg[0] ? msg : mode == L_PIN ? "Enter your PIN" : "Draw your pattern";
 	text_box(SEMI, 12, (DW - PLATE_W) / 2, (mode == L_PIN ? PIN_PLATE_Y : PLATE_Y) + 10, PLATE_W, 60, CENTRE, BLACK, m);
@@ -480,35 +480,38 @@ enum { CK_CHANGE = 10 };
 static int check_for;   /* what the check is for: a mode to go to (the code deleted, or a new one set), CK_CHANGE (a new
 			 * one of the same kind) */
 static int set_kind;    /* what unlock_set_screen sets: L_PATTERN or L_PIN */
-#define CARD_Y (HEADER_H + 90)
-#define SET_PLATE_Y (HEADER_H + 140)
-#define CARD_H (lock_pin ? 138.0 : 150.0)
+#define CARD_Y (HEADER_H + (DH < 900 ? 64 : 90))
+#define SET_PLATE_Y (HEADER_H + (DH < 900 ? 84 : 140))
+#define CARD_H (DH < 900 ? 184.0 : (lock_pin ? 138.0 : 150.0))
 static int nmodes(void) { return lock_pin ? 4 : 3; }
 static int code_mode(int m) { return m == L_PATTERN || m == L_PIN; }
 static void un_draw(void) {
 	clear_screen(WHITE);
 	header("Unlock", NULL, 0);
-	int cur = lock_mode();
-	text_box(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 56, LEFT, DARK, "What a wake asks for");
+	int cur = lock_mode(), two_col = DW > 900;
+	text_box(SANS, 10.5, MARGIN, HEADER_H + 8, DW - 2 * MARGIN, 48, LEFT, DARK, "What a wake asks for");
 	for (int i = 0; i < nmodes(); i++) {
-		double y = CARD_Y + i * (CARD_H + 18), x = MARGIN, w = DW - 2 * MARGIN;
+		double w = two_col ? (DW - 2 * MARGIN - 20) / 2 : DW - 2 * MARGIN;
+		double x = MARGIN + (two_col ? (i % 2) * (w + 20) : 0);
+		double y = CARD_Y + (two_col ? (i / 2) : i) * (CARD_H + 18);
 		int on = cur == i;
 		round_frame(x, y, w, CARD_H, 20, on ? 4 : 2, on ? BLACK : LIGHT);
-		ring(x + 46, y + 46, 16, 3, BLACK);
-		if (on) disc(x + 46, y + 46, 9, BLACK);
-		text_box(SEMI, 13, x + 84, y + 16, w - 110, 60, LEFT, BLACK, MODES[i].name);
-		text_wrap(SANS, 9.5, x + 84, y + (lock_pin ? 62 : 72), w - 110, lock_pin ? 2 : 3, 0, LEFT, DARK, MODES[i].what);
+		ring(x + 40, y + 44, 16, 3, BLACK);
+		if (on) disc(x + 40, y + 44, 9, BLACK);
+		text_box(SEMI, 13, x + 76, y + 14, w - 96, 56, LEFT, BLACK, MODES[i].name);
+		text_wrap(SANS, 9.5, x + 76, y + 62, w - 96, two_col ? 3 : 2, 0, LEFT, DARK, MODES[i].what);
 		hot(HOT_MODE0 + i, x, y, w, CARD_H, 20);
 	}
+	int rows = two_col ? (nmodes() + 1) / 2 : nmodes();
 	if (code_mode(cur))
-		button(HOT_CHANGE, MARGIN, CARD_Y + nmodes() * (CARD_H + 18) + 10, DW - 2 * MARGIN, 84,
+		button(HOT_CHANGE, MARGIN, CARD_Y + rows * (CARD_H + 18) + 6, DW - 2 * MARGIN, 76,
 		       cur == L_PIN ? "Change the PIN" : "Change the pattern", 0);
 	char forgot[200];   /* (the device's secrets folder; not CYBERSLATE_SECRETS: the Mac's tests) */
 	if (lock_pin)
 		snprintf(forgot, sizeof(forgot), "Forgot it? Over SSH, delete %s/unlock-pattern or unlock-pin: it's Slide again.",
 			 SECRETS_DEFAULT);
 	else snprintf(forgot, sizeof(forgot), "Forgot the pattern? Over SSH, delete %s/unlock-pattern: it's Slide again.", SECRETS_DEFAULT);
-	text_wrap(SANS, 9.5, MARGIN, DH - 130, DW - 2 * MARGIN, 3, 0, CENTRE, GRAY, forgot);
+	text_wrap(SANS, 9.5, MARGIN, DH - (DH < 900 ? 74 : 130), DW - 2 * MARGIN, 2, 0, CENTRE, GRAY, forgot);
 }
 static void un_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
@@ -545,14 +548,14 @@ static void ck_draw(void) {
 	else snprintf(t, sizeof(t), "Turn off the %s", k);
 	header(t, NULL, 0);
 	snprintf(ask, sizeof(ask), ck_kind == L_PIN ? "Enter %sPIN" : "Draw %spattern", "your current ");
-	text_box(SEMI, 13, MARGIN, HEADER_H + 40, DW - 2 * MARGIN, 60, CENTRE, BLACK, ck_msg[0] ? ck_msg : ask);
+	text_box(SEMI, 13, MARGIN, HEADER_H + (DH < 900 ? 18 : 40), DW - 2 * MARGIN, 52, CENTRE, BLACK, ck_msg[0] ? ck_msg : ask);
 	if (!ck_msg[0] && check_for != CK_CHANGE)
-		text_box(SANS, 10, MARGIN, HEADER_H + 100, DW - 2 * MARGIN, 40, CENTRE, DARK,
+		text_box(SANS, 10, MARGIN, HEADER_H + (DH < 900 ? 64 : 100), DW - 2 * MARGIN, 36, CENTRE, DARK,
 			 check_for == L_NONE ? "Then it's deleted, and a wake asks for nothing"
 			 : check_for == L_SLIDE ? "Then it's deleted, and a wake asks for a slide"
 			 : "Then a new one, and this one is deleted");
-	if (ck_kind == L_PIN) { pin_y = SET_PLATE_Y + 70; pad_draw(); return; }
-	grid_cy = SET_PLATE_Y + 60 + GRID_GAP + 40;
+	if (ck_kind == L_PIN) { pin_y = SET_PLATE_Y + (DH < 900 ? 44 : 70); pad_draw(); return; }
+	grid_cy = SET_PLATE_Y + (DH < 900 ? 44 : 60) + GRID_GAP + (DH < 900 ? 16 : 40);
 	grid_draw();
 }
 static void ck_passed(void) {
@@ -605,15 +608,15 @@ static void st_draw(void) {
 	clear_screen(WHITE);
 	header(set_kind == L_PIN ? "PIN" : "Pattern", NULL, 0);
 	if (set_kind == L_PIN) {
-		text_box(SEMI, 13, MARGIN, HEADER_H + 40, DW - 2 * MARGIN, 60, CENTRE, BLACK,
+		text_box(SEMI, 13, MARGIN, HEADER_H + (DH < 900 ? 18 : 40), DW - 2 * MARGIN, 52, CENTRE, BLACK,
 			 set_msg[0] ? set_msg : first_pin[0] ? "Enter it again" : "Choose a PIN: 4 to 8 digits");
-		pin_y = SET_PLATE_Y + 70;
+		pin_y = SET_PLATE_Y + (DH < 900 ? 44 : 70);
 		pad_draw();
 		return;
 	}
-	text_box(SEMI, 13, MARGIN, HEADER_H + 40, DW - 2 * MARGIN, 60, CENTRE, BLACK,
+	text_box(SEMI, 13, MARGIN, HEADER_H + (DH < 900 ? 18 : 40), DW - 2 * MARGIN, 52, CENTRE, BLACK,
 		 set_msg[0] ? set_msg : nfirst ? "Draw it again" : "Draw a pattern: at least 4 dots");
-	grid_cy = SET_PLATE_Y + 60 + GRID_GAP + 40;
+	grid_cy = SET_PLATE_Y + (DH < 900 ? 44 : 60) + GRID_GAP + (DH < 900 ? 16 : 40);
 	grid_draw();
 }
 static void st_redo(const char *m) {   /* the message, the grid cleared: GL16 */

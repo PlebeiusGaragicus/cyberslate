@@ -89,6 +89,7 @@ int hwkbd_has_pagekeys(void) {
 	static int cached = -1;
 	const char *e = getenv("CYBERSLATE_PAGEKEYS");
 	if (e && *e) return e[0] == '1';
+	if (getenv("CYBERSLATE_PREVIEW") && DW > 900) return 1;
 	if (cached >= 0) return cached;
 	int fd = open_pagekeys();
 	if (fd >= 0) { close(fd); cached = 1; }
@@ -180,8 +181,7 @@ void hwkbd_ctx_step_pk(void) {
 		if (m <= 0) break;
 		for (int i = 0; i < (int)(m / (ssize_t)sizeof(ev[0])); i++) {
 			if (ev[i].type == EV_MSC && ev[i].code == MSC_RAW) {
-				if (ev[i].value == 0x18) on_power("rot", 1);
-				else if (ev[i].value == 0x17) on_power("rot", 3);
+				/* Accelerometer tilt auto-flip is disabled so walking/arm swing never rotates the UI. */
 				continue;
 			}
 			if (ev[i].type != EV_KEY || (ev[i].value != 0 && ev[i].value != 1)) continue;
@@ -190,7 +190,10 @@ void hwkbd_ctx_step_pk(void) {
 			else if (ev[i].code == KEY_PAGEDOWN) ui_inject_pagebtn(1, down);
 			else if (ev[i].code == KEY_F23 || ev[i].code == KEY_F24) {
 				int *slot = ev[i].code == KEY_F23 ? &g_hk.f23_top : &g_hk.f24_top;
-				if (down) *slot = (ev[i].code == KEY_F23) ^ (fb0_rotate() == 3);
+				int rot = fb0_rotate();
+				/* rotate=2 (buttons on bottom): F24 is physical Left (btn 0), F23 is physical Right (btn 1).
+				 * rotate=1 (RH portrait): F23 is Top (btn 0), F24 is Lower (btn 1); rotate=3 flips 180 deg. */
+				if (down) *slot = (ev[i].code == KEY_F23) ^ (rot == 2 || rot == 3);
 				ui_inject_pagebtn(*slot ? 0 : 1, down);
 			}
 		}

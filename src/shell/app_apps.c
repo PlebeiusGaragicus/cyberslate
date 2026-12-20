@@ -25,9 +25,10 @@
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
 	{"chat", "Assistant", "Ask anything", icon_agent, 0, &agent_home_screen, 1, .settings = agent_settings, .settings_tap = agent_settings_tap},
+	{"audio", "Audio", "Podcasts and audio files", icon_podcasts, 0, &podcasts_screen, 0, podcasts_bg_tick, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap},
 	{"reader", "Read Along", "Books read to you", icon_readalong, 0, &books_screen, 0},
 	{"storytime", "Storytime", "Endless new adventures", icon_storytime, 0, &storytime_screen, 1, .settings = storytime_settings, .settings_tap = storytime_settings_tap},
-	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, podcasts_bg_tick, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap},
+	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap},
 	{"audiobooks", "Audiobooks", "Remember cassette tapes?", icon_audiobooks, 0, &audiobooks_screen, 0, .settings = audiobooks_settings, .settings_tap = audiobooks_settings_tap},
 	{"papers", "Papers", "the latest arXiv papers", icon_papers, 0, &papers_screen, 1, .settings = papers_settings, .settings_tap = papers_settings_tap},
 	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap},
@@ -231,14 +232,23 @@ const RApp *rapp(const char *id) {
 		if (strlen(APPS_[i].id) == n && !strncmp(APPS_[i].id, id, n)) return &APPS_[i];
 	return NULL;
 }
+static int all_apps_shown(void) {
+	const char *e = getenv("CYBERSLATE_ALL_APPS");
+	return e && *e == '1';
+}
+static int first_draft_app(const char *id) {
+	if (all_apps_shown()) return 1;
+	return !strcmp(id, "chat") || !strcmp(id, "calendar") || !strcmp(id, "journal") ||
+	       !strcmp(id, "audio") || !strcmp(id, "reader") || !strcmp(id, "utilities");
+}
 void rapps_tick(void) {
 	pyapp_tick();   /* (the Python apps: one tick for them all, whatever is hidden) */
 	for (int i = 0; i < NAPPS; i++)
-		if (APPS_[i].tick && (!app_hidden(APPS_[i].id) || (APPS_[i].screen && stack_has(APPS_[i].screen)))) APPS_[i].tick();
+		if (APPS_[i].tick && ((first_draft_app(APPS_[i].id) && !app_hidden(APPS_[i].id)) || (APPS_[i].screen && stack_has(APPS_[i].screen)))) APPS_[i].tick();
 }
 void rapps_online(void) {
 	for (int i = 0; i < NAPPS; i++)
-		if (APPS_[i].online && (!app_hidden(APPS_[i].id) || (APPS_[i].screen && stack_has(APPS_[i].screen)))) APPS_[i].online();
+		if (APPS_[i].online && ((first_draft_app(APPS_[i].id) && !app_hidden(APPS_[i].id)) || (APPS_[i].screen && stack_has(APPS_[i].screen)))) APPS_[i].online();
 }
 int rapps_n(void) { return NAPPS; }
 const RApp *rapp_at(int i) { return &APPS_[i]; }
@@ -252,12 +262,11 @@ int rapp_list(char *out, size_t n) {
 
 /* ---- the grid (Apps, and the Settings/Experiments folders) ------------------------------------------------------ */
 #define GRID_Y (HEADER_H + 4)            /* (Apps, under its top bar; under a header in Settings/Experiments) */
-#define COLS 4
-#define CELL_W ((DW - 2 * MARGIN) / COLS)
-#define CELL_H 176.0   /* (tile + name; shared by Apps and folder grids so their rows align identically) */
 #define TILE 88.0
 int apps_depth;   /* where Apps is on the stack (its apps' ✕ come back to it: cyberslate.c), 0 when it isn't */
 static int wn_unread = -1;
+static int home_cols(void) { return (!all_apps_shown() && DW > 900) ? 3 : (DW > 900 ? 5 : 4); }
+static int home_rows(void) { return (!all_apps_shown() && DW > 900) ? 2 : (DH < 900 ? 3 : 5); }
 
 static void tile(int i, double cx, double cy, double s) {
 	icon_tile(cx, cy, s);
@@ -301,18 +310,18 @@ static void unread_badge(double cx, double cy) {   /* Messages: White Noise's un
  * Split into two sections: built-in first-party apps (ending with Experiments, then Settings) fill the first page(s),
  * and Vibe code followed by all vibe-coded apps always starts on a new page regardless of leftover slots. If no
  * vibe-coded tiles are visible, no extra page is added. */
-#define PAGE_ROWS 5
 static int apps_page = -1;   /* (-1: not looked at yet: the first, or CYBERSLATE_APPS_PAGE's, counted from 1: a picture of another) */
 static int page_size(void) {   /* (CYBERSLATE_APPS_ROWS: the tests' small pages) */
 	const char *e = getenv("CYBERSLATE_APPS_ROWS");
-	int r = e ? atoi(e) : 0;
-	return (r >= 1 && r <= PAGE_ROWS ? r : PAGE_ROWS) * COLS;
+	int r = e ? atoi(e) : 0, mr = home_rows();
+	return (r >= 1 && r <= mr ? r : mr) * home_cols();
 }
 static int apps_slots(int *slot) {   /* the pages; SLOT[row] (if asked): its page * page_size() + its place there, -1 no tile in Apps */
 	int ps = page_size(), n = 0, second = 0;
 	for (int i = 0; i < NAPPS; i++) {
 		if (slot) slot[i] = -1;
 		if (APPS_[i].util != 0) continue;
+		if (!first_draft_app(APPS_[i].id)) continue;
 		int vibe = APPS_[i].vibe || !strcmp(APPS_[i].id, "vibecoder");   /* (hidden or not: the second part's first) */
 		if (app_hidden(APPS_[i].id)) continue;   /* (Settings › Hidden apps) */
 		if (vibe && !second) second = 1, n = (n + ps - 1) / ps * ps;   /* (the second part: from the top of a page) */
@@ -332,8 +341,9 @@ static void apps_page_fit(void) {   /* the page shown is one there is */
 }
 static void page_dots(void) {
 	int n = apps_pages();
+	if (n <= 1) return;
 	apps_page_fit();
-	double gap = 34, x0 = DW / 2 - (n - 1) * gap / 2, y = DH - 36;
+	double gap = 34, x0 = DW / 2 - (n - 1) * gap / 2, y = DH - 28;
 	for (int i = 0; i < n; i++) {
 		if (i == apps_page) disc(x0 + i * gap, y, 7, BLACK);
 		else ring(x0 + i * gap, y, 7, 2.5, GRAY);
@@ -351,8 +361,13 @@ static int util_count(void) {
 	return n;
 }
 static int util_pages(void) { int n = util_count(), ps = page_size(); return n ? (n + ps - 1) / ps : 1; }
-static void grid(int util, double y0) {   /* the apps of a group, 4 across from Y0; Apps: the page shown; the folder: its page */
+static void grid(int util, double y0) {   /* Home 3×2 landscape grid (or paged multi-col grid) */
 	int total = NAPPS, first = 0, k = 0;
+	int cols = home_cols(), spacious = !util && !all_apps_shown() && DW > 900;
+	double cell_w = (DW - 2 * MARGIN) / cols;
+	double cell_h = spacious ? 268.0 : (DH < 900 ? 196.0 : 176.0);
+	double tile_s = spacious ? 104.0 : TILE;
+	if (spacious) y0 = HEADER_H + (DH - HEADER_H - 2 * cell_h) / 2.0;
 	int *slot = !util && total > 0 ? malloc((size_t)total * sizeof(*slot)) : NULL;
 	if (!util) {
 		if (!slot) return;
@@ -365,36 +380,38 @@ static void grid(int util, double y0) {   /* the apps of a group, 4 across from 
 			at = k++ - util_page * page_size();
 			if (at < 0 || at >= page_size()) continue;
 		} else if ((at = slot[i] - first) < 0 || slot[i] < 0 || at >= page_size()) continue;
-		double ch = CELL_H;
-		double x = MARGIN + (at % COLS) * CELL_W, cx = x + CELL_W / 2, cy = y0 + (at / COLS) * ch + 12 + TILE / 2;
+		double x = MARGIN + (at % cols) * cell_w, cx = x + cell_w / 2;
+		double cy = y0 + (at / cols) * cell_h + (spacious ? 20 : 12) + tile_s / 2;
 		int making = APPS_[i].py && APPS_[i].making >= 0, waits = making && APPS_[i].unmade;
-		app_tile(i, cx, cy, TILE);
-		double pt = 10.5;   /* (a little smaller for a long name: Screensaver) */
-		while (pt > 9 && text_w(SEMI, pt, APPS_[i].name) > CELL_W - 4) pt -= 0.5;
-		text_box(SEMI, pt, x + 2, cy + TILE / 2 + 6, CELL_W - 4, 40, CENTRE, waits ? GRAY : BLACK, APPS_[i].name);
+		app_tile(i, cx, cy, tile_s);
+		double pt = spacious ? 12.0 : 10.5;
+		while (pt > 9 && text_w(SEMI, pt, APPS_[i].name) > cell_w - 8) pt -= 0.5;
+		text_box(SEMI, pt, x + 2, cy + tile_s / 2 + (spacious ? 12 : 6), cell_w - 4, 38, CENTRE, waits ? GRAY : BLACK, APPS_[i].name);
+		if (spacious && APPS_[i].what && APPS_[i].what[0]) {
+			char sub[64];
+			snprintf(sub, sizeof(sub), "%s", APPS_[i].what);
+			fit_text(sub, sizeof(sub), SANS, 9.0, cell_w - 20);
+			text_box(SANS, 9.0, x + 10, cy + tile_s / 2 + 48, cell_w - 20, 28, CENTRE, DARK, sub);
+		}
 		if (!strcmp(APPS_[i].id, "messages") && wn_unread > 0) unread_badge(cx, cy);
 		if (making && !waits) {   /* (an app being changed: it opens as it is; the ring on its corner) */
-			disc(cx + TILE / 2 - 4, cy - TILE / 2 + 4, 19, WHITE);
-			making_ring(cx + TILE / 2 - 4, cy - TILE / 2 + 4, 13, APPS_[i].making);
+			disc(cx + tile_s / 2 - 4, cy - tile_s / 2 + 4, 19, WHITE);
+			making_ring(cx + tile_s / 2 - 4, cy - tile_s / 2 + 4, 13, APPS_[i].making);
 		}
 		/* (a tap anywhere in the cell; the press inverts the tile, not the cell: the rule) */
-		hot_shape(HOT_APP0 + i, x + 4, cy - TILE / 2 - 8, CELL_W - 8, ch - 12, cx - TILE / 2, cy - TILE / 2, TILE, TILE, TILE * 0.24);
+		hot_shape(HOT_APP0 + i, x + 8, cy - tile_s / 2 - 10, cell_w - 16, cell_h - 16,
+			  cx - tile_s / 2, cy - tile_s / 2, tile_s, tile_s, tile_s * 0.24);
 	}
 	free(slot);
 }
 static void confirm_stock_ui(void *ctx) { (void)ctx; startup_open_kobo(); }
-static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was one */
+static int app_event(const Ev *e) {   /* a tap on an app tile: 1 if it was one (per-app settings live in header Genie) */
 	if (e->hot < HOT_APP0 || e->hot >= HOT_APP0 + NAPPS) return 0;
 	const RApp *a = &APPS_[e->hot - HOT_APP0];
-	int special = !strcmp(a->id, "kindle") || !strcmp(a->id, "utilities") || !strcmp(a->id, "experiments");
-	if (a->py && a->making >= 0 && a->unmade && (e->type == EV_TAP || e->type == EV_HOLD)) {   /* (being written: how it goes) */
+	if (a->py && a->making >= 0 && a->unmade && e->type == EV_TAP) {   /* (being written: how it goes) */
 		char link[96];
 		snprintf(link, sizeof(link), "vibecoder:build:%s", a->id);
 		cyberslate_open(link);
-		return 1;
-	}
-	if (e->type == EV_HOLD) {   /* its page and settings */
-		if (!special) apps_info_open(e->hot - HOT_APP0);
 		return 1;
 	}
 	if (e->type != EV_TAP) return 0;
@@ -437,10 +454,9 @@ static void apps_draw(void) {   /* a header without ‹ or ✕ (header() always 
 	clear_screen(WHITE);
 	clock_draw();
 	apps_wm_draw(apps_wm_side(), DW - 2 * apps_wm_side());
-	status_slot(DW - MARGIN - IND_W, 8, IND_W, HEADER_H - 16);
-	/* Control-center tap target (ui.c routes HOT_HEADER_EXTRA to status_open): covers the full bar right of the
-	 * wordmark (~190 DU wide, mirroring the clock side), while the press highlight stays on the status slot itself. */
-	hot_shape(HOT_HEADER_EXTRA, DW - apps_wm_side() + 8, 0, apps_wm_side() - 8, HEADER_H - 2, DW - MARGIN - IND_W, 4, MARGIN + IND_W - 3, HEADER_H - 14, 18);
+	status_slot(DW - MARGIN - IND_W, 14, IND_W, HEADER_H - 28);
+	hot_shape(HOT_HEADER_EXTRA, DW - apps_wm_side() + 8, 0, apps_wm_side() - 8, HEADER_H - 2,
+		  DW - MARGIN - IND_W, 14, IND_W + 16, HEADER_H - 28, (HEADER_H - 28) / 2);
 	hline(0, DW, HEADER_H - 2, 2, BLACK);
 	grid(0, GRID_Y);
 	page_dots();
@@ -505,25 +521,92 @@ static void apps_tick(void) {
 Screen apps_screen = {.name = "apps", .enter = apps_enter, .draw = apps_draw, .event = apps_event, .tick = apps_tick,
 		      .resume = apps_resume, .leave = apps_leave, .moves = 1};   /* (moves: holds) */
 
-/* Settings and Experiments folders (paged 4-across grid, same geometry as Apps) */
+/* ---- Split-View Settings Hub (folder == 1 on landscape) & Experiments folder ----------------------------------- */
+enum { HOT_SCAT0 = 50, NSCAT = 5 };
+static int set_cat;
+static const struct { const char *name; const char *ids[7]; } SET_CATS[NSCAT] = {
+	{"Connectivity",    {"wifi", "bluetooth", "ssh", "localsend", "piggyback", NULL}},
+	{"Display & Sleep", {"display", "screensaver", "nightshift", "wordmark", NULL}},
+	{"Buttons & Input", {"button", "keyboard", "unlock", NULL}},
+	{"AI & Sync",       {"providers", "sync", "webconfig", "vibecode", NULL}},
+	{"System & Kobo",   {"about", "battery", "startup", "kindle", "hidden", NULL}},
+};
 static int util_key_turned;
+static void settings_hub_draw(void) {
+	clear_screen(WHITE);
+	header("Settings", NULL, 0);
+	double sb_w = 294.0;
+	fill_rect(sb_w, HEADER_H - 2, 1.5, DH - HEADER_H + 2, LIGHT);
+	double sy = HEADER_H + 24.0, sh = 74.0, sgap = 12.0;
+	for (int c = 0; c < NSCAT; c++) {
+		double y = sy + c * (sh + sgap);
+		int on = c == set_cat;
+		if (on) round_rect(18, y, sb_w - 36, sh, 18, BLACK);
+		else round_frame(18, y, sb_w - 36, sh, 18, 2, LIGHT);
+		text_box(SEMI, 9.8, 34, y, sb_w - 58, sh, LEFT, on ? WHITE : BLACK, SET_CATS[c].name);
+		hot(HOT_SCAT0 + c, 18, y, sb_w - 36, sh, 18);
+	}
+	double rx0 = sb_w + 24.0, rw = DW - MARGIN - rx0;
+	double gx = 18.0, gy = 16.0, cw = (rw - gx) / 2.0, ch = 186.0, ry0 = HEADER_H + 24.0;
+	int k = 0;
+	for (int j = 0; SET_CATS[set_cat].ids[j] && k < 6; j++) {
+		const char *id = SET_CATS[set_cat].ids[j];
+		if (!strcmp(id, "hidden") && !all_apps_shown()) continue;
+		int idx = apps_find(id);
+		if (idx < 0 || app_hidden(id)) continue;
+		const RApp *a = &APPS_[idx];
+		double x = rx0 + (k % 2) * (cw + gx), y = ry0 + (k / 2) * (ch + gy);
+		round_frame(x, y, cw, ch, 20, 2, GRAY);
+		double ts = 68.0, icx = x + 18 + ts / 2, icy = y + ch / 2;
+		app_tile(idx, icx, icy, ts);
+		double tx = x + 18 + ts + 14, tw = cw - (18 + ts + 14) - 28;
+		text_box(SEMI, 11.5, tx, y + 28, tw, 38, LEFT, BLACK, a->name);
+		if (a->what && a->what[0]) text_wrap(SANS, 8.8, tx, y + 72, tw, 3, 0, LEFT, DARK, a->what);
+		text_box(SEMI, 13, x + cw - 26, y, 18, ch, RIGHT, GRAY, "\xe2\x80\xba");
+		hot(HOT_APP0 + idx, x, y, cw, ch, 20);
+		k++;
+	}
+}
 static void util_draw(void) {
 	util_key_turned = 0;
+	if (folder == 1 && DW > 900) {
+		apps_n();
+		settings_hub_draw();
+		return;
+	}
 	clear_screen(WHITE);
 	header(folder == 2 ? "Experiments" : "Settings", NULL, 0);
 	int n = util_pages();
 	if (util_page >= n) util_page = n - 1;
-	grid(folder, GRID_Y);   /* (same y-offset as Apps so tiles align identically) */
-	double gap = 34, x0 = DW / 2 - (n - 1) * gap / 2;   /* (its pages' dots, as Apps': only when there are two) */
+	grid(folder, GRID_Y);
+	double gap = 34, x0 = DW / 2 - (n - 1) * gap / 2;
 	for (int i = 0; n > 1 && i < n; i++) {
-		if (i == util_page) disc(x0 + i * gap, DH - 36, 7, BLACK);
-		else ring(x0 + i * gap, DH - 36, 7, 2.5, GRAY);
+		if (i == util_page) disc(x0 + i * gap, DH - 28, 7, BLACK);
+		else ring(x0 + i * gap, DH - 28, 7, 2.5, GRAY);
 	}
 }
 static void util_event(const Ev *e) {
 	if (app_event(e)) return;
-	if (e->type == EV_SWIPE && (e->dir == 'l' || (e->dir == 'r' && util_page > 0))) {   /* (a page on, a page back; on the
-		first, a swipe right goes back to Apps) */
+	if (folder == 1 && DW > 900) {
+		if (e->type == EV_TAP && e->hot >= HOT_SCAT0 && e->hot < HOT_SCAT0 + NSCAT) {
+			if (set_cat != e->hot - HOT_SCAT0) set_cat = e->hot - HOT_SCAT0, redraw(RD_FAST);
+			return;
+		}
+		if (e->type == EV_KEY) {
+			int d = !strcmp(e->key, "pageup") ? -1 : 1;
+			set_cat = (set_cat + d + NSCAT) % NSCAT;
+			redraw(RD_FAST);
+			return;
+		}
+		if (e->type == EV_SWIPE && (e->dir == 'u' || e->dir == 'd')) {
+			int next = set_cat + (e->dir == 'u' ? 1 : -1);
+			if (next >= 0 && next < NSCAT) set_cat = next, redraw(RD_FAST);
+			return;
+		}
+		if (e->type == EV_TAP && e->hot == HOT_BACK) pop();
+		return;
+	}
+	if (e->type == EV_SWIPE && (e->dir == 'l' || (e->dir == 'r' && util_page > 0))) {
 		int p = util_page + (e->dir == 'l' ? 1 : -1);
 		if (p < 0 || p >= util_pages()) return;
 		util_page = p;
@@ -541,7 +624,11 @@ static void util_event(const Ev *e) {
 	}
 	if (e->type == EV_TAP && e->hot == HOT_BACK) pop();
 }
-static void util_enter(void) { util_page = 0, folder = 1; }
+static void util_enter(void) {
+	util_page = 0, folder = 1;
+	const char *c = getenv("CYBERSLATE_SETTINGS_CAT");
+	if (c && *c >= '0' && *c <= '4') set_cat = *c - '0';
+}
 static void exp_enter(void) { util_page = 0, folder = 2; }
 static void util_resume(void) { cyberslate_app_closed(); }
 Screen settings_screen = {.name = "utilities", .enter = util_enter, .draw = util_draw, .event = util_event, .resume = util_resume, .moves = 1};

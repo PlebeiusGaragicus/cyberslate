@@ -21,8 +21,9 @@
 #include <sys/types.h>
 
 /* ---- design canvas --------------------------------------------------------- */
-#define DW 758.0
-#define DH 1024.0
+extern double ui_dw, ui_dh;
+#define DW (ui_dw)
+#define DH (ui_dh)
 #define DDPI 212.0
 #define MARGIN 30.0
 
@@ -357,7 +358,11 @@ extern int (*ui_home)(void);
 extern int ui_kb_up;
 Rect header_extra_rect(void);
 void header_extra_mark(double x, double y, double w, double h);   /* mark a custom control-center slot rect for this frame */
-/* optional second header slot, immediately left of header_extra (e.g. Calendar's sync icon) */
+/* optional Genie / per-app Settings button immediately left of header_extra */
+enum { HOT_HEADER_GENIE = 9005 };
+extern int (*header_genie_show)(void);
+extern void (*header_genie_tap)(void);
+/* optional second header slot, immediately left of Genie / header_extra (e.g. Calendar's sync icon) */
 enum { HOT_HEADER_EXTRA2 = 9004 };
 extern double header_extra2_w;
 extern void (*header_extra2_draw)(double x, double y, double w, double h);

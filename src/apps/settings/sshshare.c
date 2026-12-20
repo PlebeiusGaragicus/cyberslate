@@ -190,8 +190,8 @@ static void forget_link(double y) {
 	hot(HOT_FORGET, (DW - w) / 2 - 30, y - 14, w + 60, 72, 20);
 }
 static char err[160];
-#define QR_Y (HEADER_H + 30)
-#define QR_BOX 560.0
+#define QR_Y (HEADER_H + 24)
+#define QR_BOX (DH < 900 ? 460.0 : 560.0)
 static void qr_big(const char *text, double cx, double y, double box) {   /* (up to version 25: a key is ~650 bytes) */
 	if (qr_draw_ex(text, cx, y, box, 0, 25, 0, 0) != 0)
 		text_box(SANS, 10, MARGIN, y + box / 2 - 30, DW - 2 * MARGIN, 60, CENTRE, BLACK, "Too long for a QR code");
@@ -199,38 +199,47 @@ static void qr_big(const char *text, double cx, double y, double box) {   /* (up
 static void sh_draw(void) {
 	clear_screen(WHITE);
 	header("Add a computer", NULL, 0);
-	double y = HEADER_H + 30;
+	int wide = DW > 900;
+	double y = HEADER_H + 26, bh = wide ? 88.0 : 110.0;
 	if (!ssh_share_have()) {
-		text_wrap(SANS, 11, MARGIN, y, DW - 2 * MARGIN, 0, 0, LEFT, BLACK,
-			  "Makes a key that logs in to this Kindle as root, for a laptop or a phone. It's shown here as a QR "
+		double ty = text_wrap(SANS, 11, MARGIN, y, DW - 2 * MARGIN, 0, 0, LEFT, BLACK,
+			  "Makes a key that logs in to this Kobo as root, for a laptop or a phone. It's shown here as a QR "
 			  "code and offered by Web config as a file to download, with the steps to connect.");
-		text_wrap(SANS, 11, MARGIN, y + 200, DW - 2 * MARGIN, 0, 0, LEFT, BLACK,
+		ty = text_wrap(SANS, 11, MARGIN, ty + 24, DW - 2 * MARGIN, 0, 0, LEFT, BLACK,
 			  "Anyone who sees the code or gets the file can log in. Forget the key here when your computers "
 			  "have it, or if it's been seen.");
-		if (err[0] || done_msg[0]) text_wrap(SEMI, 10, MARGIN, y + 400, DW - 2 * MARGIN, 2, 0, CENTRE, BLACK, err[0] ? err : done_msg);
-		button(HOT_MAKE, MARGIN, 840, DW - 2 * MARGIN, 110, "Make the key", 1);
+		if (err[0] || done_msg[0]) text_wrap(SEMI, 10, MARGIN, ty + 28, DW - 2 * MARGIN, 2, 0, CENTRE, BLACK, err[0] ? err : done_msg);
+		button(HOT_MAKE, MARGIN, DH - bh - 24, DW - 2 * MARGIN, bh, "Make the key", 1);
 		return;
 	}
 	if (shown) {
-		forget_link(DH - 80);
 		char s[2400];
-		if (ssh_share_script(s, sizeof(s))) qr_big(s, DW / 2, QR_Y, QR_BOX), memset(s, 0, sizeof(s));
-		text_wrap(SANS, 10, MARGIN, QR_Y + QR_BOX + 6, DW - 2 * MARGIN, 3, 0, CENTRE, BLACK,
-			  "Scan it with a phone or a camera, then paste the text into a Terminal on the computer: it saves "
-			  "the key as ~/.ssh/" SSH_SHARE_FILE " and connects (SSH on).");
+		if (wide) {
+			double qx = MARGIN + QR_BOX / 2;
+			if (ssh_share_script(s, sizeof(s))) qr_big(s, qx, QR_Y, QR_BOX), memset(s, 0, sizeof(s));
+			double rx = MARGIN + QR_BOX + 32, rw = DW - MARGIN - rx;
+			text_wrap(SANS, 10.5, rx, QR_Y + 40, rw, 8, 0, LEFT, BLACK,
+				  "Scan it with a phone or a camera, then paste the text into a Terminal on the computer: it saves "
+				  "the key as ~/.ssh/" SSH_SHARE_FILE " and connects (SSH on).");
+		} else {
+			if (ssh_share_script(s, sizeof(s))) qr_big(s, DW / 2, QR_Y, QR_BOX), memset(s, 0, sizeof(s));
+			text_wrap(SANS, 10, MARGIN, QR_Y + QR_BOX + 6, DW - 2 * MARGIN, 3, 0, CENTRE, BLACK,
+				  "Scan it with a phone or a camera, then paste the text into a Terminal on the computer: it saves "
+				  "the key as ~/.ssh/" SSH_SHARE_FILE " and connects (SSH on).");
+		}
 	} else {
-		text_wrap(SANS, 11, MARGIN, y, DW - 2 * MARGIN, 0, 0, LEFT, BLACK,
+		double ty = text_wrap(SANS, 11, MARGIN, y, DW - 2 * MARGIN, 0, 0, LEFT, BLACK,
 			  "A key for computers is set up. Show it as a QR code to scan, or open Web config on the computer "
 			  "and download " SSH_SHARE_FILE " with the steps to connect.");
 		char s[200];
-		snprintf(s, sizeof(s), "ssh -i ~/.ssh/" SSH_SHARE_FILE " -p 2222 root@%s", ssh_share_host());
-		text_wrap(MONO, 9, MARGIN, y + 200, DW - 2 * MARGIN, 3, 0, CENTRE, DARK, s);
-		text_wrap(SANS, 10, MARGIN, y + 330, DW - 2 * MARGIN, 0, 0, LEFT, DARK,
+		snprintf(s, sizeof(s), "ssh -i ~/.ssh/" SSH_SHARE_FILE " root@%s", ssh_share_host());
+		ty = text_wrap(MONO, 9.5, MARGIN, ty + 24, DW - 2 * MARGIN, 2, 0, CENTRE, DARK, s);
+		text_wrap(SANS, 10, MARGIN, ty + 24, DW - 2 * MARGIN, 0, 0, LEFT, DARK,
 			  "SSH must be on for the computer to connect (SSH, or the control center). Anyone who sees the code "
 			  "can log in as root: show it only where no one else can see it.");
-		button(HOT_SHOW, MARGIN, 800, DW - 2 * MARGIN, 110, "Show the QR code", 1);
+		button(HOT_SHOW, MARGIN, DH - bh - 98, DW - 2 * MARGIN, bh, "Show the QR code", 1);
 	}
-	forget_link(DH - 80);
+	forget_link(DH - 72);
 }
 static void sh_event(const Ev *e) {
 	if (e->type == EV_TAP && e->hot == HOT_BACK) { pop(); return; }
@@ -250,9 +259,9 @@ static void sh_event(const Ev *e) {
 }
 
 /* ---- the warning card ---------------------------------------------------------------------------------------------- */
-#define FC_X (MARGIN - 14)
-#define FC_W (DW - 2 * MARGIN + 28)
-#define FC_H 680.0
+#define FC_W (DW > 900 ? 680.0 : (DW - 2 * MARGIN + 28))
+#define FC_X ((DW - FC_W) / 2)
+#define FC_H (DH < 900 ? 550.0 : 680.0)
 #define FC_Y ((DH - FC_H) / 2)
 static Rect fc_area(void) { return drect(FC_X - 4, FC_Y - 4, FC_W + 16, FC_H + 16); }
 static void fc_draw(void) {

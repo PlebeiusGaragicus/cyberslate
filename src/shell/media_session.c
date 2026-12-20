@@ -225,7 +225,7 @@ void media_last_open(void) { media_resume_last(0, "the control center"); }
 
 /* ---- Button & AVRCP routing ------------------------------------------------------------------------------------- */
 int media_route_button(int b) {
-	if (b < 0 || b > 4) return 0;
+	if (b < 0 || b > 5) return 0;
 	/* Prefer the active session owner first, then fall through remaining registered engines. */
 	if (g_owner) {
 		const MediaEngine *own = find_engine(g_owner);

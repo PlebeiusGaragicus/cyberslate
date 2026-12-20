@@ -303,10 +303,10 @@ static void sv_start(void) {
 }
 
 /* ---- the card ---------------------------------------------------------------------------------------------------- */
-#define LC_X 59.0
 #define LC_W 640.0
-#define LC_Y 150.0
-#define LC_H 690.0
+#define LC_X ((DW - LC_W) / 2)
+#define LC_H (DH < 900 ? 600.0 : 690.0)
+#define LC_Y ((DH - LC_H) / 2)
 enum { HOT_CLOSE = 1, HOT_ACCEPT, HOT_DECLINE };
 static void wants(char *o, size_t n) {   /* "Audiobooks wants audio files" */
 	const char *w[4];
@@ -426,10 +426,10 @@ Screen localsend_screen = {.name = "localsend_receive", .enter = ls_enter, .leav
 			   .tick = ls_tick, .overlay = 1, .area = ls_area, .blur = 1};
 
 /* the question: a send, who and what; nothing is written before Accept */
-#define LA_X 79.0
 #define LA_W 600.0
-#define LA_Y 230.0
-#define LA_H 560.0
+#define LA_X ((DW - LA_W) / 2)
+#define LA_H (DH < 900 ? 536.0 : 560.0)
+#define LA_Y ((DH - LA_H) / 2)
 static Rect la_area(void) { return drect(LA_X - 4, LA_Y - 4, LA_W + 12, LA_H + 14); }
 static void la_enter(void) {
 	if (getenv("CYBERSLATE_PREVIEW") && !L.a_sid[0]) {   /* (a shot: by its name) */
@@ -481,7 +481,7 @@ Screen localsend_ask = {.name = "localsend_ask", .enter = la_enter, .draw = la_d
 
 /* ---- the LocalSend app (Settings): everything taken, each thing to where it belongs ------------------------------ */
 #define NROW 40
-#define SHOWN 5
+#define SHOWN (DH < 900 ? 3 : 5)
 typedef struct { long t; int kind; char from[60], name[160], where[700]; } Row;   /* a text: NAME its start, WHERE its file ("": in Journal) */
 static Row rows[NROW];
 static int nrows, app_pin;

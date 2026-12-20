@@ -95,8 +95,8 @@ static void dur(double s, char *o, size_t n) {
 
 /* ---- the graph ------------------------------------------------------------------------------------------------- */
 #define GX (MARGIN + 60)
-#define GW (DW - MARGIN - GX)
 #define GH 230.0
+static double graph_w(void) { return DW > 900 ? (DW * 0.52 - GX) : (DW - MARGIN - GX); }
 /* a charging stretch from X0 to X1, over the graph's top Y: a line with its ends turned down (┌──┐), a bolt above it */
 static void charge_bracket(double x0, double x1, double bx, double y) {   /* (BX: the bolt's x, < 0: no bolt) */
 	if (x1 - x0 < 3) x1 = x0 + 3;
@@ -118,15 +118,15 @@ static void dotted(double x0, double y0, double x1, double y1) {
 }
 static void graph(double y) {
 	long t1 = (long)time(NULL), t0 = t1 - span();
-	double h = GH;
+	double h = GH, gw = graph_w();
 	for (int p = 0; p <= 100; p += 50) {   /* 0 50 100 % */
 		double gy = y + h - h * p / 100.0;
-		hline(GX, GX + GW, gy, p ? 1 : 2, p ? LIGHT : GRAY);
+		hline(GX, GX + gw, gy, p ? 1 : 2, p ? LIGHT : GRAY);
 		char t[8];
 		snprintf(t, sizeof(t), "%d%%", p);
 		text_box(SANS, 8, 0, gy - 16, GX - 8, 32, RIGHT, GRAY, t);
 	}
-#define TX(t) (GX + GW * (double)((t) - t0) / (double)(t1 - t0))
+#define TX(t) (GX + gw * (double)((t) - t0) / (double)(t1 - t0))
 	for (int i = 1; i < nrows; i++) {   /* the screen off: suspended (a gap) or the sleep screen up (that minute's ASLEEP) */
 		const BattRow *a = &rows[i - 1], *b = &rows[i];
 		double x0 = fmax(GX, TX(a->t)), x1 = TX(b->t);
@@ -227,24 +227,30 @@ static void b_draw(void) {
 	}
 	graph_y = y;
 	if (graph_shown) graph(y);   /* (a beat after the rest: b_tick) */
-	y += GH + 56;
-	text_box(SEMI, 9, MARGIN, y, DW - 2 * MARGIN, 40, LEFT, DARK, "BATTERY USE");
-	y += 44;
-	for (int i = 0; i < nuse && y + 64 <= DH - 60; i++, y += 64) {
-		char pc[16], d[32];
+	int two = DW > 900;
+	double ux = two ? (GX + graph_w() + 36.0) : MARGIN;
+	double uw = DW - MARGIN - ux;
+	double uy = two ? (y - 34.0) : (y + GH + 56.0);
+	text_box(SEMI, 9, ux, uy, uw, 36, LEFT, DARK, "BATTERY USE");
+	uy += 40;
+	for (int i = 0; i < nuse && uy + 60 <= DH - 60; i++, uy += 60) {
+		char pc[16], d[32], nm[32];
 		snprintf(pc, sizeof(pc), "%.0f%%", total_mah > 0 ? 100 * use[i].mah / total_mah : 0);
 		dur(use[i].secs, d, sizeof(d));
-		text_box(SEMI, 11, MARGIN, y, 300, 40, LEFT, BLACK, use[i].name);
-		text_box(SANS, 8.5, MARGIN, y + 34, 300, 28, LEFT, GRAY, d);
-		double bx = MARGIN + 310, bw = DW - MARGIN - 90 - bx, f = total_mah > 0 ? use[i].mah / total_mah : 0;
-		round_rect(bx, y + 16, bw, 18, 9, PALE);
-		if (f > 0) round_rect(bx, y + 16, fmax(18, bw * f), 18, 9, BLACK);
-		text_box(SEMI, 11, DW - MARGIN - 80, y, 80, 50, RIGHT, BLACK, pc);
+		double lw = two ? 156.0 : 300.0;
+		snprintf(nm, sizeof(nm), "%s", use[i].name);
+		fit_text(nm, sizeof(nm), SEMI, 10.5, lw - 8);
+		text_box(SEMI, 10.5, ux, uy, lw, 36, LEFT, BLACK, nm);
+		text_box(SANS, 8.5, ux, uy + 32, lw, 26, LEFT, GRAY, d);
+		double bx = ux + lw + 8, bw = DW - MARGIN - 76 - bx, f = total_mah > 0 ? use[i].mah / total_mah : 0;
+		round_rect(bx, uy + 15, bw, 16, 8, PALE);
+		if (f > 0) round_rect(bx, uy + 15, fmax(16, bw * f), 16, 8, BLACK);
+		text_box(SEMI, 10.5, DW - MARGIN - 72, uy, 72, 46, RIGHT, BLACK, pc);
 	}
 	char w1[32], a1[32];
 	dur(wifi_s, w1, sizeof(w1)), dur(audio_s, a1, sizeof(a1));
 	snprintf(t, sizeof(t), "Wi-Fi up %s \xc2\xb7 audio %s \xc2\xb7 %.0f mAh used", w1, a1, total_mah);
-	text_box(SANS, 8.5, MARGIN, DH - 54, DW - 2 * MARGIN, 36, LEFT, GRAY, t);
+	text_box(SANS, 8.5, MARGIN, DH - 50, DW - 2 * MARGIN, 36, LEFT, GRAY, t);
 }
 static void b_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
@@ -261,7 +267,7 @@ static void b_enter(void) { load(), loaded_at = now_ms(), graph_later(); }
 static void b_tick(void) {   /* (a new line each minute: the list and the graph again, every 5 minutes) */
 	if (!graph_shown && now_ms() >= graph_due) {
 		graph_shown = 1, battery_screen.tick_ms = 0;
-		if (nrows >= 2 && !redraw_pending()) redraw_area(drect(MARGIN, graph_y - 44, DW - 2 * MARGIN, GH + 84));
+		if (nrows >= 2 && !redraw_pending()) redraw_area(drect(MARGIN, graph_y - 44, GX - MARGIN + graph_w() + 16, GH + 84));
 		return;   /* (a redraw due draws it anyway) */
 	}
 	if (now_ms() - loaded_at < 300000) return;

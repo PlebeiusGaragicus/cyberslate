@@ -36,9 +36,9 @@
 #define PAD 6.0
 #define PITCH ((DW - 2 * PAD) / 10)
 #define GAP 7.0
-#define ROW 96.0
-#define KEY_H 84.0
-#define TOP 10.0   /* above the first row */
+#define ROW (DH < 900 ? 68.0 : 96.0)
+#define KEY_H (DH < 900 ? 58.0 : 84.0)
+#define TOP (DH < 900 ? 8.0 : 10.0)   /* above the first row */
 
 enum { K_CHAR, K_SHIFT, K_BACK, K_ENTER, K_SPACE, K_P_ABC, K_P_NUM, K_P_SYM, K_MODE, K_MIC };
 typedef struct { double x, y, w, h; int row, code; char text[8]; } Key;
@@ -50,7 +50,7 @@ static int numpad, strip = 1;    /* (kb_layout: the pad first, its 123 back to i
 void kb_layout(int pad, int st) { numpad = !!pad, strip = !!st; }
 int kb_strip_on(void) { return strip; }
 #define GLIDE 25.0   /* design units between two touch reports: a second finger */
-static int down = -1, repeating, built_for = -1, from_back;
+static int down = -1, repeating, built_for = -1, built_dh = -1, from_back;
 static double last_x, last_y;
 static long fast_cs, down_cs;   /* touch report times (centiseconds): last fast step, the down */
 #define EARLY_CS 4   /* a fast step this soon after the down corrects the first position */
@@ -103,8 +103,8 @@ static void add_row(int row, double at, double units, const char *const *t, int 
 	for (int i = 0; i < n; i++) add(row, at + i * units, units, K_CHAR, t[i]);
 }
 static void build(void) {
-	if (built_for == page && built_mic == mic_key()) return;
-	built_for = page, built_mic = mic_key(), nkeys = 0;
+	if (built_for == page && built_mic == mic_key() && built_dh == (int)DH) return;
+	built_for = page, built_mic = mic_key(), built_dh = (int)DH, nkeys = 0;
 	static const char *const r0[] = {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"};
 	static const char *const r1[] = {"a", "s", "d", "f", "g", "h", "j", "k", "l"};
 	static const char *const r2[] = {"z", "x", "c", "v", "b", "n", "m"};

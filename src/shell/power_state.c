@@ -90,10 +90,8 @@ static void start_sleep_sync(int is_rtc) {
 
 void on_power(const char *what, int value) {
 	if (!strcmp(what, "rot")) {
-		if (value == 1 || value == 3) {
-			if (cyberslate_awake()) pending_rot = -1, ui_set_rotate(value);
-			else pending_rot = value;
-		}
+		/* Landscape-first: ignore accelerometer tilt auto-rotation so walking never flips the UI. */
+		(void)pending_rot;
 		return;
 	}
 	if (!strcmp(what, "radio")) {

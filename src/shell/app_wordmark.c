@@ -122,33 +122,36 @@ static void wf_draw(void) {
 		return;
 	}
 	if (wf_page < 0 || wf_page >= wf_pages()) wf_page = cy_i >= 0 ? cy_i / WF_PER : 0;
-	double x = MARGIN, w = DW - 2 * MARGIN;
+	int two = DW > 900;
+	double gap_x = 18.0, w = two ? (DW - 2 * MARGIN - gap_x) / 2.0 : (DW - 2 * MARGIN);
+	double h = two ? 124.0 : WF_H, gap_y = two ? 14.0 : WF_GAP, y0 = two ? HEADER_H + 22.0 : WF_Y;
 	for (int k = 0; k < WF_PER; k++) {
 		int i = wf_page * WF_PER + k;
 		if (i >= cy_n) break;
-		double y = WF_Y + k * (WF_H + WF_GAP);
+		double x = MARGIN + (two ? (k % 2) * (w + gap_x) : 0);
+		double y = y0 + (two ? (k / 2) : k) * (h + gap_y);
 		int on = i == cy_i;
-		round_frame(x, y, w, WF_H, 16, on ? 4 : 2, on ? BLACK : LIGHT);
-		ring(x + 36, y + WF_H / 2, 14, 3, BLACK);
-		if (on) disc(x + 36, y + WF_H / 2, 8, BLACK);
+		round_frame(x, y, w, h, 16, on ? 4 : 2, on ? BLACK : LIGHT);
+		ring(x + 34, y + h / 2, 14, 3, BLACK);
+		if (on) disc(x + 34, y + h / 2, 8, BLACK);
 		char nm[96];
 		snprintf(nm, sizeof(nm), "%d  %s", i + 1, cy_name[i]);
 		char *dot = strrchr(nm, '.');
 		if (dot) *dot = 0;
-		text_box(SANS, 7, x + 70, y + 4, w - 90, 24, LEFT, GRAY, nm);
+		text_box(SANS, 7, x + 66, y + 6, w - 84, 24, LEFT, GRAY, nm);
 		if (cy_swap(i) == 0) {
-			double tw = w - 100, w0 = text_w(CYBER, 20, "CYBERSLATE"), c0 = cap_h(CYBER, 20);
+			double tw = w - 88, w0 = text_w(CYBER, 20, "CYBERSLATE"), c0 = cap_h(CYBER, 20);
 			double pt = 20 * tw / (w0 > 1 ? w0 : 1);
 			if (c0 > 0.5 && 20 * WF_CAP / c0 < pt) pt = 20 * WF_CAP / c0;
-			double cap = cap_h(CYBER, pt), top = y + 28 + (WF_H - 36 - cap) / 2;
+			double cap = cap_h(CYBER, pt), top = y + 28 + (h - 36 - cap) / 2;
 			Rect was = current_clip();
-			set_clip(drect(x + 66, y + 4, w - 76, WF_H - 8));
-			text(CYBER, pt, x + 70, top - (ascent(CYBER, pt) - cap), BLACK, "CYBERSLATE");
+			set_clip(drect(x + 62, y + 4, w - 72, h - 8));
+			text(CYBER, pt, x + 66, top - (ascent(CYBER, pt) - cap), BLACK, "CYBERSLATE");
 			set_clip(was);
 		} else {
-			text_box(SANS, 9, x + 70, y + 30, w - 90, 50, LEFT, GRAY, "won't load");
+			text_box(SANS, 9, x + 66, y + 32, w - 84, 50, LEFT, GRAY, "won't load");
 		}
-		hot(HOT_WF0 + i, x, y, w, WF_H, WF_GAP / 2);
+		hot(HOT_WF0 + i, x, y, w, h, 16);
 	}
 	if (cy_i >= 0) cy_swap(cy_i);   /* (the face shown, back in CYBER) */
 	pager(DH - 76, wf_page, wf_pages());

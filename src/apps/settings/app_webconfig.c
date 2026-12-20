@@ -92,53 +92,67 @@ static void home_start(void) {
 
 /* ---- the screen ------------------------------------------------------------------------------------------------ */
 enum { HOT_DIRECT = 1 };
-static void saved_list(double y) {
+static void saved_list_at(double x, double y) {
 	if (!nsaved) return;
-	text(SEMI, 10, MARGIN, y, GRAY, "Saved from the phone");
-	for (int i = 0; i < nsaved; i++) text(SANS, 11, MARGIN, y + 36 + i * 38, BLACK, saved[i]);
+	text(SEMI, 9.5, x, y, GRAY, "Saved from the phone");
+	for (int i = 0; i < nsaved; i++) text(SANS, 10.5, x, y + 32 + i * 34, BLACK, saved[i]);
 }
 static void wc_draw(void) {
 	clear_screen(WHITE);
 	header("Web Config", NULL, 0);
-	double y = HEADER_H + 24;
+	int wide = DW > 900;
+	double y = HEADER_H + 20;
 	char url[160], qr[200];
 	if (mode == M_HOME) {
 		snprintf(url, sizeof(url), "http://%s:8080/%s/", ip, token);
-		text_wrap(SANS, 12, MARGIN, y, DW - 2 * MARGIN, 3, 0, LEFT, BLACK,
-			  "Scan with your phone's camera: the Kindle's settings open in its browser (your phone on this Wi-Fi).");
-		if (ready) qr_draw(url, DW / 2, y + 100, 380);
-		else text_box(SANS, 12, 0, y + 100, DW, 380, CENTRE, GRAY, note[0] ? note : "Starting…");
-		text_wrap(SANS, 9, MARGIN, y + 490, DW - 2 * MARGIN, 2, 0, CENTRE, DARK, url);
-		button(HOT_DIRECT, MARGIN, y + 560, DW - 2 * MARGIN, 84, "Connect directly instead", 0);
-		saved_list(y + 680);
+		if (wide) {
+			double qs = 360.0, qcx = MARGIN + qs / 2 + 20;
+			if (ready) qr_draw(url, qcx, y + 18, qs);
+			else text_box(SANS, 12, MARGIN, y + 18, qs + 40, qs, CENTRE, GRAY, note[0] ? note : "Starting…");
+			double rx = MARGIN + qs + 72, rw = DW - MARGIN - rx;
+			double ry = text_wrap(SANS, 11.5, rx, y + 24, rw, 4, 0, LEFT, BLACK,
+					      "Scan with your phone's camera: the Kobo's settings open in its browser (your phone on this Wi-Fi).") + 24;
+			ry = text_wrap(MONO, 8.8, rx, ry, rw, 2, 0, LEFT, DARK, url) + 28;
+			button(HOT_DIRECT, rx, ry, rw, 78, "Connect directly instead", 0);
+			saved_list_at(rx, ry + 102);
+		} else {
+			text_wrap(SANS, 12, MARGIN, y, DW - 2 * MARGIN, 3, 0, LEFT, BLACK,
+				  "Scan with your phone's camera: the Kobo's settings open in its browser (your phone on this Wi-Fi).");
+			if (ready) qr_draw(url, DW / 2, y + 100, 380);
+			else text_box(SANS, 12, 0, y + 100, DW, 380, CENTRE, GRAY, note[0] ? note : "Starting…");
+			text_wrap(SANS, 9, MARGIN, y + 490, DW - 2 * MARGIN, 2, 0, CENTRE, DARK, url);
+			button(HOT_DIRECT, MARGIN, y + 560, DW - 2 * MARGIN, 84, "Connect directly instead", 0);
+			saved_list_at(MARGIN, y + 680);
+		}
 	} else if (mode == M_STARTING) {
 		text_wrap(SANS, 12, MARGIN, y + 140, DW - 2 * MARGIN, 4, 0, CENTRE, BLACK,
-			  "Making the Kindle's own Wi-Fi network… It leaves your Wi-Fi until you close this.");
+			  "Making the Kobo's own Wi-Fi network… It leaves your Wi-Fi until you close this.");
 	} else if (mode == M_DIRECT) {   /* two QR codes: join the AP, then open the page in a browser tab */
 		snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", ssid, psk);
 		snprintf(url, sizeof(url), "http://%s/", ip);
 		double half = (DW - 2 * MARGIN) / 2, cl = MARGIN + half / 2, cr = MARGIN + half * 1.5;
-		text_box(SEMI, 12, MARGIN, y, half, 50, CENTRE, BLACK, "1. Join");
-		text_box(SEMI, 12, MARGIN + half, y, half, 50, CENTRE, BLACK, "2. Open");
-		qr_draw(qr, cl, y + 56, 320);
-		qr_draw(url, cr, y + 56, 320);
-		text_box(SANS, 10, MARGIN, y + 384, half, 40, CENTRE, DARK, ssid);
-		text_box(SANS, 10, MARGIN + half, y + 384, half, 40, CENTRE, DARK, url);
+		double qs = wide ? 260.0 : 320.0;
+		text_box(SEMI, 12, MARGIN, y, half, 44, CENTRE, BLACK, "1. Join");
+		text_box(SEMI, 12, MARGIN + half, y, half, 44, CENTRE, BLACK, "2. Open");
+		qr_draw(qr, cl, y + 48, qs);
+		qr_draw(url, cr, y + 48, qs);
+		double ty = y + 48 + qs + 8;
+		text_box(SANS, 10, MARGIN, ty, half, 34, CENTRE, DARK, ssid);
+		text_box(SANS, 10, MARGIN + half, ty, half, 34, CENTRE, DARK, url);
 		char l[160];
 		snprintf(l, sizeof(l), "password %s", psk);
-		text_box(SANS, 10, MARGIN, y + 420, half, 40, CENTRE, DARK, l);
-		text_wrap(SANS, 11, MARGIN, y + 490, DW - 2 * MARGIN, 3, 0, LEFT, BLACK,
-			  "Scan the first with your phone's camera to join the Kindle's network, then the second: the settings open in "
-			  "your browser.");
-		if (!ready) text_box(SANS, 10, 0, y + 600, DW, 40, CENTRE, GRAY, note[0] ? note : "The page is starting…");
-		saved_list(y + 640);
+		text_box(SANS, 10, MARGIN, ty + 32, half, 34, CENTRE, DARK, l);
+		text_wrap(SANS, 10.5, MARGIN, ty + 74, DW - 2 * MARGIN, 2, 0, CENTRE, BLACK,
+			  "Scan the first with your phone's camera to join the Kobo's network, then the second to open settings in your browser.");
+		if (!ready) text_box(SANS, 10, 0, ty + 142, DW, 36, CENTRE, GRAY, note[0] ? note : "The page is starting…");
+		saved_list_at(MARGIN, ty + 178);
 	} else {
 		text_wrap(SANS, 12, MARGIN, y + 60, DW - 2 * MARGIN, 4, 0, CENTRE, BLACK, note[0] ? note : "Stopped.");
-		button(HOT_DIRECT, MARGIN, y + 260, DW - 2 * MARGIN, 84, "Start the Kindle's network again", 1);
-		saved_list(y + 400);
+		button(HOT_DIRECT, MARGIN, y + 220, DW - 2 * MARGIN, 84, "Start the Kobo's network again", 1);
+		saved_list_at(MARGIN, y + 340);
 	}
-	text_wrap(SANS, 9, MARGIN, DH - 70, DW - 2 * MARGIN, 2, 0, CENTRE, GRAY,
-		  mode == M_HOME ? "Closing this ends the page." : "Closing this ends the page and puts the Kindle back on its Wi-Fi.");
+	text_wrap(SANS, 9, MARGIN, DH - 56, DW - 2 * MARGIN, 2, 0, CENTRE, GRAY,
+		  mode == M_HOME ? "Closing this ends the page." : "Closing this ends the page and puts the Kobo back on its Wi-Fi.");
 }
 static void wc_event(const Ev *e) {
 	if (e->type != EV_TAP) return;

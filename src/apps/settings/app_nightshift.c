@@ -121,9 +121,9 @@ enum { HOT_NS0 = 10, HOT_LOC = 20, HOT_FROM_DN, HOT_FROM_UP, HOT_TO_DN, HOT_TO_U
 #define MAP_N 75.0
 #define MAP_S -58.0
 #define MAP_X MARGIN
-#define MAP_W (DW - 2 * MARGIN)
-#define MAP_H (MAP_W * (MAP_N - MAP_S) / 360)
-#define MAP_Y (NS_CARD_Y + 3 * (NS_CARD_H + NS_GAP) + 4)
+static double map_w(void) { return DW > 900 ? 548.0 : (DW - 2 * MARGIN); }
+static double map_h(void) { return map_w() * (MAP_N - MAP_S) / 360.0; }
+static double map_y(void) { return DW > 900 ? (HEADER_H + 56 + 136 + 20) : (NS_CARD_Y + 3 * (NS_CARD_H + NS_GAP) + 4); }
 static Gray world, map_shaded;
 static time_t map_min = -1;
 static void subsolar(time_t t, double *dec, double *lon) {   /* where the sun is overhead at T (degrees) */
@@ -135,11 +135,13 @@ static void subsolar(time_t t, double *dec, double *lon) {   /* where the sun is
 	*lon = -15 * (utc - 12) - eot / 4;
 }
 static void map_draw(void) {
+	double mw = map_w(), mh = map_h(), my = map_y();
+	if (world.px && world.w != px(mw)) gray_free(&world);
 	if (!world.px) {
 		char p[600];
 		snprintf(p, sizeof(p), "%s/icons/world.png", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
-		world = image_load(p, px(MAP_W), px(MAP_H));
-		if (!world.px) { text_box(SANS, 10, MAP_X, MAP_Y, MAP_W, MAP_H, CENTRE, GRAY, "No map (icons/world.png)"); return; }
+		world = image_load(p, px(mw), px(mh));
+		if (!world.px) { text_box(SANS, 10, MAP_X, my, mw, mh, CENTRE, GRAY, "No map (icons/world.png)"); return; }
 	}
 	time_t now = time(NULL), cur_min = now / 60;
 	if (!map_shaded.px || map_shaded.w != world.w || map_shaded.h != world.h || map_min != cur_min) {
@@ -166,18 +168,18 @@ static void map_draw(void) {
 		free(cos_x);
 		map_min = cur_min;
 	}
-	image_draw(&map_shaded, (int)lround(X(MAP_X)), (int)lround(Y(MAP_Y)));
+	image_draw(&map_shaded, (int)lround(X(MAP_X)), (int)lround(Y(my)));
 	for (int k = 1; k < 24; k++) {   /* the hours of time zone */
-		double x = MAP_X + MAP_W * k / 24.0;
-		fill_rect(x, MAP_Y, 1, MAP_H, k == 12 ? GRAY : LIGHT);
+		double x = MAP_X + mw * k / 24.0;
+		fill_rect(x, my, 1, mh, k == 12 ? GRAY : LIGHT);
 	}
-	round_frame(MAP_X - 1, MAP_Y - 1, MAP_W + 2, MAP_H + 2, 6, 2, GRAY);
+	round_frame(MAP_X - 1, my - 1, mw + 2, mh + 2, 6, 2, GRAY);
 	double lat, lon;
 	if (ns_loc(&lat, &lon) && lat <= MAP_N && lat >= MAP_S) {   /* here */
-		double x = MAP_X + (lon + 180) / 360 * MAP_W, y = MAP_Y + (MAP_N - lat) / (MAP_N - MAP_S) * MAP_H;
+		double x = MAP_X + (lon + 180) / 360 * mw, y = my + (MAP_N - lat) / (MAP_N - MAP_S) * mh;
 		disc(x, y, 13, WHITE), disc(x, y, 9, BLACK);
 	}
-	hot_plain(HOT_MAP, MAP_X, MAP_Y, MAP_W, MAP_H);
+	hot_plain(HOT_MAP, MAP_X, my, mw, mh);
 }
 static void hm(int m, char *o, size_t n) {   /* "9:30 PM" */
 	snprintf(o, n, "%d:%02d %s", (m / 60) % 12 ? (m / 60) % 12 : 12, m % 60, m < 720 ? "AM" : "PM");
@@ -206,45 +208,51 @@ static double stepper(double y, const char *label, int m, int hot_dn) {   /* lab
 static void ns_draw(void) {
 	clear_screen(WHITE);
 	header("Night Shift", NULL, 0);
-	int cur = ns_mode();
-	text_box(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 56, LEFT, DARK, "Dark mode by itself at night");
+	int cur = ns_mode(), wide = DW > 900;
+	text_box(SANS, 10.5, MARGIN, HEADER_H + 10, DW - 2 * MARGIN, 42, LEFT, DARK, "Dark mode by itself at night");
+	double cy0 = wide ? (HEADER_H + 56) : NS_CARD_Y, ch = wide ? 136.0 : NS_CARD_H;
+	double cw = wide ? (DW - 2 * MARGIN - 2 * NS_GAP) / 3.0 : (DW - 2 * MARGIN);
 	for (int i = 0; i < 3; i++) {
-		double y = NS_CARD_Y + i * (NS_CARD_H + NS_GAP), x = MARGIN, w = DW - 2 * MARGIN;
+		double x = MARGIN + (wide ? i * (cw + NS_GAP) : 0);
+		double y = cy0 + (wide ? 0 : i * (ch + NS_GAP));
 		int on = cur == i;
-		round_frame(x, y, w, NS_CARD_H, 20, on ? 4 : 2, on ? BLACK : LIGHT);
-		ring(x + 46, y + 36, 16, 3, BLACK);
-		if (on) disc(x + 46, y + 36, 9, BLACK);
-		text_box(SEMI, 13, x + 84, y + 6, w - 110, 56, LEFT, BLACK, NS_MODES[i].name);
-		text_wrap(SANS, 9.5, x + 84, y + 54, w - 110, 1, 0, LEFT, DARK, NS_MODES[i].what);
-		hot(HOT_NS0 + i, x, y, w, NS_CARD_H, 20);
+		round_frame(x, y, cw, ch, 20, on ? 4 : 2, on ? BLACK : LIGHT);
+		ring(x + 28, y + 34, 13.5, 3, BLACK);
+		if (on) disc(x + 28, y + 34, 7.2, BLACK);
+		text_box(SEMI, wide ? 9.8 : 13, x + 50, y + 6, cw - 58, 52, LEFT, BLACK, NS_MODES[i].name);
+		text_wrap(SANS, 8.8, x + (wide ? 22 : 84), y + (wide ? 64 : 54), cw - (wide ? 40 : 110), wide ? 2 : 1, 0, LEFT, DARK, NS_MODES[i].what);
+		hot(HOT_NS0 + i, x, y, cw, ch, 20);
 	}
-	double y = NS_CARD_Y + 3 * (NS_CARD_H + NS_GAP) + 10;
+	double y = wide ? (cy0 + ch + 20) : (NS_CARD_Y + 3 * (NS_CARD_H + NS_GAP) + 10);
 	char t[160];
 	if (cur == NS_SUN) {
 		double lat, lon;
 		int has = ns_loc(&lat, &lon);
 		map_draw();
-		y = MAP_Y + MAP_H + 8;
+		double rx = wide ? (MAP_X + map_w() + 24.0) : MARGIN;
+		double rw = wide ? (DW - MARGIN - rx) : (DW - 2 * MARGIN);
+		y = wide ? map_y() : (map_y() + map_h() + 8);
 		if (has) snprintf(t, sizeof(t), "%.2f, %.2f", lat, lon);
-		text_box(SEMI, 10.5, MARGIN, y, 300, 64, LEFT, BLACK, has ? "Location" : "Tap where you are");
-		text_box(SANS, 10, MARGIN + 300, y, DW - 2 * MARGIN - 330, 64, RIGHT, has ? DARK : GRAY, has ? t : "or type it");
-		text_box(SEMI, 12, DW - MARGIN - 26, y, 26, 64, RIGHT, BLACK, "\xe2\x80\xba");
-		hot(HOT_LOC, MARGIN - 12, y + 2, DW - 2 * MARGIN + 24, 60, 14);
-		y += 68;
+		round_frame(rx, y, rw, 64, 16, 2, LIGHT);
+		text_box(SEMI, 10.5, rx + 18, y, rw - 54, 64, LEFT, BLACK, has ? "Location" : "Tap map or type");
+		text_box(SANS, 9.5, rx + 18, y, rw - 48, 64, RIGHT, has ? DARK : GRAY, has ? t : "Type");
+		text_box(SEMI, 12, rx, y, rw - 16, 64, RIGHT, BLACK, "\xe2\x80\xba");
+		hot(HOT_LOC, rx, y, rw, 64, 16);
+		y += 80;
 		time_t r, s, now = time(NULL);
 		char a[24], b[24];
-		if (!has) snprintf(t, sizeof(t), "Roughly is fine: the sun's times move a few minutes a degree.");
+		if (!has) snprintf(t, sizeof(t), "Tap the world map where you are, or type latitude and longitude. Roughly is fine.");
 		else if (sun_times(local_noon(now), lat, lon, &r, &s)) t_hm(s, a, sizeof(a)), t_hm(r, b, sizeof(b)),
 			snprintf(t, sizeof(t), "Today: the sun rose at %s and sets at %s.", b, a);
 		else snprintf(t, sizeof(t), "No sunset or sunrise there today.");
-		text_wrap(SANS, 10, MARGIN, y, DW - 2 * MARGIN, 2, 0, LEFT, DARK, t);
+		text_wrap(SANS, 9.8, rx, y, rw, 4, 0, LEFT, DARK, t);
 	} else if (cur == NS_TIME) {
 		y = stepper(y, "Dark from", ns_min("from", 21 * 60), HOT_FROM_DN);
 		y = stepper(y, "Light from", ns_min("to", 7 * 60), HOT_TO_DN);
 		y += 16;
 	}
-	if (cur == NS_TIME)   /* (Sunset to sunrise: the map has that room) */
-		text_wrap(SANS, 9.5, MARGIN, DH - 150, DW - 2 * MARGIN, 3, 0, CENTRE, GRAY,
+	if (cur == NS_TIME)
+		text_wrap(SANS, 9.5, MARGIN, DH - (DH < 900 ? 96 : 150), DW - 2 * MARGIN, 3, 0, CENTRE, GRAY,
 			  "It switches at the start and the end of the night. Dark mode switched by hand in between stays "
 			  "until the next one.");
 }
@@ -277,7 +285,7 @@ static void ns_event(const Ev *e) {
 		nightshift_tick_now();
 		redraw(RD_FAST);
 	} else if (e->hot == HOT_MAP) {   /* the place tapped */
-		double lat = MAP_N - (e->y - MAP_Y) / MAP_H * (MAP_N - MAP_S), lon = (e->x - MAP_X) / MAP_W * 360 - 180;
+		double lat = MAP_N - (e->y - map_y()) / map_h() * (MAP_N - MAP_S), lon = (e->x - MAP_X) / map_w() * 360 - 180;
 		char b[48];
 		snprintf(b, sizeof(b), "%.2f, %.2f", lat, lon);
 		logm("night shift: the map's %s", b);

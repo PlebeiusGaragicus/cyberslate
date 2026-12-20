@@ -34,6 +34,7 @@
 #include "icons.h"
 #include "ui.h"
 
+double ui_dw = 1024.0, ui_dh = 758.0;
 int screen_dpi = 212, fb_rotate = -1;
 char ui_device_name[64];
 int ui_mode_pause = 1;
@@ -60,11 +61,17 @@ static int geometry(void) {
 		logm("unsupported framebuffer: %u bpp, %dx%d stride %d", st.bpp, W, H, stride);
 		return -1;
 	}
+	ui_dw = W >= H ? 1024.0 : 758.0;
+	ui_dh = W >= H ? 758.0 : 1024.0;
 	U = fmin(W / DW, H / DH);
 	OX = (W - DW * U) / 2, OY = (H - DH * U) / 2;
 	clear_clip();
 	return 0;
 }
+
+#ifndef __linux__
+int host_fbink_set_rotate(int rot);
+#endif
 
 int ui_set_rotate(int rot) {
 #ifdef __linux__
@@ -80,11 +87,14 @@ int ui_set_rotate(int rot) {
 	}
 	if (fbink_reinit(fbfd, &cfg) < 0 || geometry() < 0) return -1;
 	fb_rotate = rot;
-	logm("ui: rotated fb0 to %d (%dx%d)", rot, W, H);
+	logm("ui: rotated fb0 to %d (%dx%d, canvas %.0fx%.0f)", rot, W, H, DW, DH);
 	redraw(RD_FULL);
 	return 0;
 #else
-	(void)rot;
+	if (rot < 0 || rot > 3) return -1;
+	if (host_fbink_set_rotate(rot) != 0 || geometry() < 0) return -1;
+	fb_rotate = rot;
+	redraw(RD_FULL);
 	return 0;
 #endif
 }
@@ -588,11 +598,13 @@ int ui_kb_up;
 int (*header_extra_show)(void);
 int (*header_is_close)(void);
 int (*header_no_back)(void);
+int (*header_genie_show)(void);
+void (*header_genie_tap)(void);
 double header_extra2_w;
 void (*header_extra2_draw)(double x, double y, double w, double h);
 void (*header_extra2_tap)(void);
 int (*header_extra2_show)(void);
-static double hx_x, hx_w, hx2_x, hx2_w, hr_x;   /* (design units) */
+static double hx_x, hx_w, hxg_x, hxg_w, hx2_x, hx2_w, hr_x;   /* (design units) */
 void header_extra_mark(double x, double y, double w, double h) {
 	if (!drawing) return;
 	hex_owner = drawing, hex_x = x, hex_y = y, hex_w = w, hex_h = h;
@@ -675,11 +687,26 @@ void header_n(const char *title, const HeaderBtn *b, int n) {
 	hx_w = ew;
 	if (ew > 0) {
 		hx_x = DW - MARGIN - ew;
-		header_extra_draw(hx_x, 8, ew, HEADER_H - 16);
-		/* touch target covers the full header height out to the screen edge and 6 units into the left gap */
-		/* (the press inverts the slot's box as its hook draws it, status.c's: from 4 down, 74 high, to 3 from the edge) */
-		hot_shape(HOT_HEADER_EXTRA, hx_x - 6, 0, DW - hx_x + 6, HEADER_H - 2, hx_x, 4, DW - 3 - hx_x, HEADER_H - 14, 18);
+		header_extra_draw(hx_x, 14, ew, HEADER_H - 28);
+		double pw = ew + 16, ph = HEADER_H - 28;
+		hot_shape(HOT_HEADER_EXTRA, hx_x - 6, 0, DW - hx_x + 6, HEADER_H - 2, hx_x, 14, pw, ph, ph / 2);
 		rw += ew;
+	}
+	double gw = header_genie_tap && header_genie_show && header_genie_show() ? 58.0 : 0;
+	hxg_w = gw;
+	if (gw > 0) {
+		hxg_x = DW - MARGIN - (rw > 0 ? rw + 12 : 0) - gw;
+		double gy = 14, gh = HEADER_H - 28, gcx = hxg_x + gw / 2, gcy = gy + gh / 2;
+		round_rect(hxg_x, gy, gw, gh, gh / 2, WHITE);
+		round_frame(hxg_x, gy, gw, gh, gh / 2, 3, BLACK);
+		double sp[] = {gcx - 2, gcy - 15, gcx + 2.5, gcy - 3.5, gcx + 14, gcy + 1, gcx + 2.5, gcy + 5.5,
+			       gcx - 2, gcy + 17, gcx - 6.5, gcy + 5.5, gcx - 18, gcy + 1, gcx - 6.5, gcy - 3.5};
+		double sm[] = {gcx + 12, gcy - 16, gcx + 13.8, gcy - 11.2, gcx + 18.5, gcy - 9.5, gcx + 13.8, gcy - 7.8,
+			       gcx + 12, gcy - 3, gcx + 10.2, gcy - 7.8, gcx + 5.5, gcy - 9.5, gcx + 10.2, gcy - 11.2};
+		polygon(sp, 8, BLACK);
+		polygon(sm, 8, BLACK);
+		hot_shape(HOT_HEADER_GENIE, hxg_x - 4, 4, gw + 8, HEADER_H - 8, hxg_x, gy, gw, gh, gh / 2);
+		rw += (rw > 0 ? 12 : 0) + gw;
 	}
 	double ew2 = header_extra2_draw && (!header_extra2_show || header_extra2_show()) ? header_extra2_w : 0;
 	hx2_w = ew2;
@@ -899,7 +926,7 @@ void toast(const char *msg) { toast_note(msg, NULL); }
 
 /* ---- confirm popup (opposite vertical half from trigger tap) -------------------------------- */
 #define CONFIRM_W 600.0
-#define CONFIRM_H 330.0
+#define CONFIRM_H (DH < 900 ? 290.0 : 330.0)
 enum { HOT_CONFIRM_NO = 9301, HOT_CONFIRM_YES = 9300 };
 static struct {
 	double y;
@@ -912,21 +939,22 @@ static Rect confirm_area(void) {
 	return drect(x - 10, cf.y - 10, CONFIRM_W + 24, CONFIRM_H + 26);
 }
 static void confirm_draw(void) {
-	double x = (DW - CONFIRM_W) / 2, y = cf.y > 0 ? cf.y : 250.0, w = CONFIRM_W, h = CONFIRM_H;
+	double x = (DW - CONFIRM_W) / 2, h = CONFIRM_H, y = cf.y > 0 ? cf.y : (DH < 900 ? 84.0 : 250.0), w = CONFIRM_W;
+	if (y + h > DH - 20) y = DH - h - 20;
 	const char *title = cf.title[0] ? cf.title : "Delete this bookmark?";
 	const char *note = cf.title[0] ? cf.note : "Its note is removed with it.";
 	const char *yes = cf.yes[0] ? cf.yes : "Delete";
 	round_rect(x, y, w, h, 34, WHITE);
 	round_frame(x, y, w, h, 34, 3, BLACK);
-	text_box(BOLD, 14, x + 30, y + 26, w - 60, 60, CENTRE, BLACK, title);
-	if (note[0]) text_wrap(SANS, 10, x + 40, y + 94, w - 80, 2, 0, CENTRE, DARK, note);
-	double bw = (w - 60 - 20) / 2;
-	button(HOT_CONFIRM_NO, x + 30, y + h - 34 - 88, bw, 88, "Cancel", 0);
+	text_box(BOLD, 14, x + 30, y + 22, w - 60, 56, CENTRE, BLACK, title);
+	if (note[0]) text_wrap(SANS, 10, x + 40, y + 84, w - 80, 2, 0, CENTRE, DARK, note);
+	double bw = (w - 60 - 20) / 2, bh = DH < 900 ? 78 : 88;
+	button(HOT_CONFIRM_NO, x + 30, y + h - 28 - bh, bw, bh, "Cancel", 0);
 	int danger = !strncasecmp(yes, "Delete", 6) || !strncasecmp(yes, "Remove", 6) || !strncasecmp(yes, "Wipe", 4) ||
 		     !strncasecmp(yes, "Reset", 5) || !strncasecmp(yes, "Forget", 6) || !strncasecmp(yes, "Discard", 7) ||
 		     !strncasecmp(yes, "Unsubscribe", 11);
 	if (danger) draw_tint_begin(DANGER_R, DANGER_G, DANGER_B);
-	button(HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, yes, 1);
+	button(HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 28 - bh, bw, bh, yes, 1);
 	if (danger) draw_tint_end();
 }
 static void confirm_event(const Ev *e) {
@@ -943,7 +971,7 @@ Screen confirm_screen = {.name = "confirm", .draw = confirm_draw, .event = confi
 			 .overlay = 1, .blur = 1, .area = confirm_area};
 void ui_confirm(double at_y, const char *title, const char *note, const char *yes_label,
 		void (*on_yes)(void *), void *ctx) {
-	cf.y = at_y >= DH / 2 ? 250.0 : 560.0;
+	cf.y = at_y >= DH / 2 ? (DH < 900 ? 84.0 : 250.0) : (DH - CONFIRM_H - (DH < 900 ? 36.0 : 134.0));
 	snprintf(cf.title, sizeof(cf.title), "%s", title ? title : "Delete?");
 	snprintf(cf.note, sizeof(cf.note), "%s", note ? note : "");
 	snprintf(cf.yes, sizeof(cf.yes), "%s", (yes_label && *yes_label) ? yes_label : "Delete");
@@ -1176,6 +1204,7 @@ static void dispatch_touch(long cs, const char *what, int devx, int devy, int ra
 		press_end(was);
 		if (top() != t) return;   /* (screen changed under us) */
 		if (e.hot == HOT_HEADER_EXTRA && header_extra_tap) { header_extra_tap(); return; }
+		if (e.hot == HOT_HEADER_GENIE && header_genie_tap) { header_genie_tap(); return; }
 		if (e.hot == HOT_HEADER_EXTRA2 && header_extra2_tap) { header_extra2_tap(); return; }
 		deliver(&e);
 		if (was && pending == RD_NONE && press_dirty.w > 0) update(press_dirty, WF_GL16, 0), press_dirty.w = 0;
@@ -1397,6 +1426,17 @@ int ui_init(void) {
 	cfg.is_quiet = true;
 	fbfd = fbink_open();
 	if (fbfd < 0 || fbink_init(fbfd, &cfg) < 0) { logm("fbink init failed"); return -1; }
+#ifdef __linux__
+	if (!getenv("CYBERSLATE_KEEP_ROTATE")) {
+		const char *want_r = getenv("CYBERSLATE_ROTATE");
+		int target_rot = (want_r && *want_r) ? (atoi(want_r) & 3) : 2;   /* landscape, buttons on bottom */
+		struct fb_var_screeninfo v;
+		if (ioctl(fbfd, FBIOGET_VSCREENINFO, &v) == 0 && (int)(v.rotate & 3) != target_rot) {
+			v.rotate = (uint32_t)target_rot;
+			if (ioctl(fbfd, FBIOPUT_VSCREENINFO, &v) == 0) fbink_reinit(fbfd, &cfg);
+		}
+	}
+#endif
 	if (geometry() < 0) return -1;
 	if (fonts_load() < 0) return -1;
 

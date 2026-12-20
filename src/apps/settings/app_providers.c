@@ -303,34 +303,44 @@ static void save_search_key(const char *v) {
 static void providers_draw(void) {
 	clear_screen(WHITE);
 	header("Providers", NULL, 0);
-	double y = HEADER_H + 2, w = DW - 2 * MARGIN;
-	const char *sec = NULL;
+	int two = DW > 900;
+	double y0 = HEADER_H + 6, w = two ? (DW - 2 * MARGIN - 36) / 2.0 : (DW - 2 * MARGIN);
+	double kw = two ? 204.0 : KEY_W;
+	double cy[2] = {y0, y0};
+	const char *sec[2] = {NULL, NULL};
 	for (int i = 0; i < nr; i++) {
-		if (!sec || strcmp(sec, R[i].sec)) {   /* a section's title */
-			sec = R[i].sec;
-			text_box(SEMI, 9, MARGIN, y + 12, w, 40, LEFT, DARK, sec);
-			if (i == 0) {   /* (the server: yours, self-hosted) */
-				double pw = text_w(SEMI, 8.5, "Self-hosted") + 28;
-				round_frame(DW - MARGIN - pw, y + 18, pw, 30, 15, 2, BLACK);
-				text_box(SEMI, 8.5, DW - MARGIN - pw, y + 18, pw, 30, CENTRE, BLACK, "Self-hosted");
+		int col = (two && strncmp(R[i].sec, "YOUR AI SERVER", 14) != 0) ? 1 : 0;
+		double x = col ? (DW - MARGIN - w) : MARGIN;
+		if (!sec[col] || strcmp(sec[col], R[i].sec)) {
+			sec[col] = R[i].sec;
+			double pw = i == 0 ? text_w(SEMI, 8.2, "Self-hosted") + 24 : 0;
+			char shdr[64];
+			snprintf(shdr, sizeof(shdr), "%s", sec[col]);
+			fit_text(shdr, sizeof(shdr), SEMI, 8.8, w - (pw > 0 ? pw + 10 : 0));
+			text_box(SEMI, 8.8, x, cy[col] + 10, w - (pw > 0 ? pw + 10 : 0), 38, LEFT, DARK, shdr);
+			if (i == 0) {
+				round_frame(x + w - pw, cy[col] + 15, pw, 28, 14, 2, BLACK);
+				text_box(SEMI, 8.2, x + w - pw, cy[col] + 15, pw, 28, CENTRE, BLACK, "Self-hosted");
 			}
-			hline(MARGIN, DW - MARGIN, y + 54, 1.5, LIGHT);
-			y += 56;
+			hline(x, x + w, cy[col] + 50, 1.5, LIGHT);
+			cy[col] += 52;
 		}
-		text_box(SEMI, 10, MARGIN, y, KEY_W, ROW_H, LEFT, BLACK, R[i].k);
+		double rkw = two ? (text_w(SEMI, 9.8, R[i].k) + 14.0) : kw;
+		text_box(SEMI, 9.8, x, cy[col], rkw, ROW_H, LEFT, BLACK, R[i].k);
 		char vv[120];
-		double vw = w - KEY_W - (R[i].hot ? 30 : 0);
+		double vw = w - rkw - (R[i].hot ? 26 : 0);
 		snprintf(vv, sizeof(vv), "%s", R[i].v);
-		fit_text(vv, sizeof(vv), SANS, 10, vw);
-		text_box(SANS, 10, MARGIN + KEY_W, y, vw, ROW_H, RIGHT, DARK, vv);
+		fit_text(vv, sizeof(vv), SANS, 9.6, vw);
+		text_box(SANS, 9.6, x + rkw, cy[col], vw, ROW_H, RIGHT, DARK, vv);
 		if (R[i].hot) {
-			text_box(SEMI, 13, MARGIN, y, w, ROW_H, RIGHT, BLACK, "\xe2\x80\xba");
-			hot(R[i].hot, MARGIN - 10, y + 2, w + 20, ROW_H - 4, 12);
+			text_box(SEMI, 12.5, x, cy[col], w, ROW_H, RIGHT, BLACK, "\xe2\x80\xba");
+			hot(R[i].hot, x - 8, cy[col] + 2, w + 16, ROW_H - 4, 12);
 		}
-		hline(MARGIN, DW - MARGIN, y + ROW_H, 1.5, LIGHT);
-		y += ROW_H + 2;
+		hline(x, x + w, cy[col] + ROW_H, 1.5, LIGHT);
+		cy[col] += ROW_H + 2;
 	}
-	text_wrap(SANS, 9, MARGIN, y + 16, w, 4, 0, LEFT, GRAY,
+	double fy = two ? (DH - 68) : ((cy[0] > cy[1] ? cy[0] : cy[1]) + 16);
+	text_wrap(SANS, 9, MARGIN, fy, DW - 2 * MARGIN, 3, 0, LEFT, GRAY,
 		  getenv("SHOT_NOW")
 			  ? "Every AI feature uses your server. Another provider answers only a chat you pick it for. Providers of other "
 			    "kinds (transcription, voices, images) aren't offered yet. Addresses and keys: Settings \xe2\x80\xba Web Config."

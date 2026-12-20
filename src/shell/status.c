@@ -1,33 +1,31 @@
 /*
- * status.c — header status indicator box (top right of every screen) and the control center overlay.
+ * status.c — single-row header status pill (Light · BLE · Wi-Fi · Battery) and full-width top-edge Control Center.
  *
- * Status box (STATUS_W): Wi-Fi, Bluetooth (with dots when linked), battery, SSH, and front-light bar.
- * Control center (status_screen, top overlay over blurred backdrop): front light (+ warmth where supported),
- * radio tiles (Bluetooth · Wi-Fi · Boondocking/SSH), Battery · Sync · Tickets, Today · To-do · Dream catcher,
- * and (when Bluetooth headphones are connected) the audio group at the bottom: Now Playing above the headset
- * battery/volume row and ANC controls.
+ * Header pill (STATUS_W): compact single-row rounded pill matching top-bar buttons (Light · Bluetooth · Wi-Fi · Battery).
+ * Open Control Center (status_screen): spans full screen width (0..DW) flush to the top edge (y = 0) over a blurred
+ * backdrop:
+ *   Row 1: Light (Brightness + Warmth bars) · Bluetooth (toggle + ›) · Wi-Fi (toggle + ›) · Battery (gauge + ›)
+ *   Row 2: Home · Screenshot · Ticket · Dark mode · ⏻ (Restart / Turn off) · Sleep
+ *   Row 3 (optional, when Bluetooth audio is connected): Now Playing + Headset battery/volume/ANC controls.
  */
 #include <dirent.h>
 #include <math.h>
-#include <stdio.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
-#include "icons.h"
 #include "cyberslate.h"
+#include "icons.h"
 
-/* screen opened by the Wi-Fi tile's › */
 Screen *wifi_app_screen = &wifinets_screen;
 
-static int cap = -1, chg;          /* the level shown; 1 charging, 2 full */
-static long read_min;   /* the wall-clock minute (epoch / 60) of the last read */
-static double lx, ly, lw, lh;      /* where the slot was last drawn, and on which screen */
+static int cap = -1, chg;
+static long read_min;
+static double lx, ly, lw, lh;
 static Screen *owner;
 
-/* charger sysfs "online" path (a power_supply of type Mains or USB, e.g. bd71827_ac on the Basic), cached once ("" if
- * none). Drops to 0 the instant the cable is unplugged so a lagging "Charging" status from the fuel gauge isn't shown. */
 static const char *ac_online(void) {
 	static char path[300];
 	static int looked;
@@ -40,8 +38,7 @@ static const char *ac_online(void) {
 		if (e->d_name[0] == '.') continue;
 		snprintf(p, sizeof(p), "/sys/class/power_supply/%s/type", e->d_name);
 		if (read_file(p, t, sizeof(t)) <= 0 || (strncmp(t, "Mains", 5) && strncmp(t, "USB", 3))) continue;
-		snprintf(p, sizeof(p), "/sys/class/power_supply/%s/online", e->d_name);   /* (an online that says 0 or 1: the
-			Basic's max20342_moisture is "USB_WET" with an empty one) */
+		snprintf(p, sizeof(p), "/sys/class/power_supply/%s/online", e->d_name);
 		if (read_file(p, t, sizeof(t)) <= 0 || (t[0] != '0' && t[0] != '1')) continue;
 		snprintf(path, sizeof(path), "%s", p);
 	}
@@ -59,26 +56,24 @@ int battery_now(int *c, int *charging) {
 	*charging = 0;
 	if (read_file(p, b, sizeof(b)) > 0) *charging = !strncmp(b, "Charging", 8) ? 1 : !strncmp(b, "Full", 4) ? 2 : 0;
 	const char *ac = ac_online();
-	if (*charging && ac[0] && read_file(ac, b, sizeof(b)) > 0 && b[0] == '0') *charging = 0;   /* (unplugged) */
+	if (*charging && ac[0] && read_file(ac, b, sizeof(b)) > 0 && b[0] == '0') *charging = 0;
 	return 1;
 }
-/* smooth charge-based battery color on color panels: 100% emerald green -> 50% rich amber -> 0% crimson red */
 static void battery_rgb(int lv, int *r, int *g, int *b) {
 	if (lv < 0) lv = 0;
 	if (lv > 100) lv = 100;
 	if (lv >= 50) {
-		int t = lv - 50;   /* 0 at 50% (amber) -> 50 at 100% (green) */
+		int t = lv - 50;
 		*r = 206 + ((24 - 206) * t + 25) / 50;
 		*g = 138 + ((152 - 138) * t + 25) / 50;
 		*b = 12 + ((62 - 12) * t + 25) / 50;
 	} else {
-		int t = lv;        /* 0 at 0% (red) -> 50 at 50% (amber) */
+		int t = lv;
 		*r = 204 + ((206 - 204) * t + 25) / 50;
 		*g = 28 + ((138 - 28) * t + 25) / 50;
 		*b = 30 + ((12 - 30) * t + 25) / 50;
 	}
 }
-/* the battery, centred at CX, CY, W wide (the nub outside), H high */
 void draw_battery_icon(double cx, double cy, double w, double h, int level, int charging) {
 	double x = cx - w / 2 - 2, y = cy - h / 2, t = h > 18 ? 2.6 : 2.2, nub = h * 0.18 + 1;
 	double ix = x + t + 1.5, iy = y + t + 1.5, iw = w - 2 * t - 3, ih = h - 2 * t - 3;
@@ -104,86 +99,80 @@ void draw_battery_icon(double cx, double cy, double w, double h, int level, int 
 	}
 	if (fb_color) draw_tint_end();
 }
-/* Header status slot: two columns (Wi-Fi/Bluetooth on top, battery/SSH below; column order controlled by
- * status_bt_first), with Bluetooth dots on either side when linked, plus a vertical front-light bar at the right under
- * light_icon (sun whose rays reflect brightness, or moon when off). */
-static int ssh_on(void);
-/* Connected state for the Bluetooth dots and tile label: btfd's BTstate 2, or a headset linked over Hands-Free
- * (status_bt_linked, CyberSlate's headset.c). btfd tracks only A2DP and drops it after 20 minutes of silence as a
- * power-save timeout even while HFP remains active for recording and button presses. */
-int (*status_bt_linked)(void);   /* (cyberslate.h) */
+
+int (*status_bt_linked)(void);
 static int bt_linked(void) {
 	int b = bt_state();
 	return b == 2 || (b == 1 && status_bt_linked && status_bt_linked());
 }
-static int slot_look(void) { return bt_look() * 7 + bt_linked() * 5 + ssh_on() * 3 + light_level() * 1009; }
+static int slot_look(void) { return bt_look() * 7 + bt_linked() * 5 + wifi_look() * 13 + light_level() * 1009; }
 static int slot_shown = -1;
-/* Status box frame: rounded outline with a hard drop shadow down and right (matching card_frame) and a small tab notch
- * on the top-left edge, sized to the header's height with comfortable room around the icons. */
-#define SLOT_SH 4.0   /* the shadow's offset */
-static void slot_box(double x, double y, double w, double h) {   /* (X, Y, W, H: the box with its shadow) */
-	double r = 18, bw = w - SLOT_SH, bh = h - SLOT_SH;   /* (the tap highlight's radius) */
-	fill_rect(x, y - 1, w, h + 1, WHITE);   /* (from the notch's row: drawn over itself, it darkened at each repaint) */
-	round_rect(x + SLOT_SH, y + SLOT_SH, bw, bh, r, BLACK);   /* (the shadow) */
-	round_rect(x, y, bw, bh, r, WHITE);
-	round_frame(x, y, bw, bh, r, 2.5, BLACK);
-	fill_rect(x + r + 4, y - 1, 30, 5, BLACK);   /* (the notch) */
-}
+
+/* Compact single-row top-bar pill: Light · BLE · Wi-Fi · Battery */
 static void draw_slot(double x, double y, double w, double h) {
-	/* Extend the box to the header's height and the right screen edge so it matches the tap highlight (right shadow
-	 * clips off-screen, bottom shadow stays visible). */
-	double X = x, Y = y - 4, W = DW - 3 - X + SLOT_SH, H = h + 8 > HEADER_H - 6 - Y ? HEADER_H - 6 - Y : h + 8;
-	slot_box(X, Y, W, H);
-	x = X + 20, y = Y + 7, w = W - SLOT_SH - 40, h = H - SLOT_SH - 14;   /* (the icons: spread across it) */
+	double X = x, Y = 14.0, W = w + 16.0, H = HEADER_H - 28.0;
+	(void)y, (void)h;
+	fill_rect(X - 2, Y - 2, W + 4, H + 4, WHITE);
+	round_rect(X, Y, W, H, H / 2, WHITE);
+	round_frame(X, Y, W, H, H / 2, 3.0, BLACK);
 	slot_shown = slot_look();
 	if (cap < 0 && !battery_now(&cap, &chg)) cap = -2;
-	double bw = 7, bx = x + w - bw, a = x + 20, b = x + 44 + (bx - 14 - x - 44) / 2, low = y + h - 9;
-	/* Column order matches the control center tiles: status_bt_first puts Bluetooth over battery and Wi-Fi over SSH
-	 * (CyberSlate); otherwise Wi-Fi sits over battery and Bluetooth over SSH (Bitchit). */
-	double wx = status_bt_first ? b : a, btx = status_bt_first ? a : b;
-	wifi_arcs(wx - 22, y - 6, 44, 44);
-	if (cap > -2) draw_battery_icon(a, low, 30, 14, cap, chg);
+	double cy = Y + H / 2.0;
+	/* 1. Light */
+	light_icon(X + 25.0, cy, 25.0);
+	/* 2. BLE */
 	int bt = bt_state();
 	int g = bt == 1 || bt == 2 ? BLACK : bt == 3 || bt == 4 ? LIGHT : GRAY;
-	icon_bluetooth(btx, y + 14, 32, g);
-	if (bt_linked()) disc(btx - 12, y + 14, 2.4, BLACK), disc(btx + 12, y + 14, 2.4, BLACK);
-	if (bt_connected_count() >= 2) text_box(BOLD, 7.0, btx + 16, y + 1, 16, 22, LEFT, BLACK, "2");
-	if (ssh_on()) icon_ssh(b - 2, low, 38, BLACK);   /* hidden when off rather than greyed */
-	double ly0 = y + 23, ly1 = y + h, mx = light_max() > 0 ? light_max() : 1, f = light_level() / mx;
-	light_icon(bx + bw / 2, y + 9, 23);
-	round_frame(bx, ly0, bw, ly1 - ly0, bw / 2, 1.5, GRAY);
-	if (f > 0) round_rect(bx, ly1 - (ly1 - ly0) * (f > 1 ? 1 : f), bw, (ly1 - ly0) * (f > 1 ? 1 : f), bw / 2, BLACK);
+	double btx = X + 61.0;
+	icon_bluetooth(btx, cy, 27.0, g);
+	if (bt_linked()) disc(btx - 10.0, cy, 2.2, BLACK), disc(btx + 10.0, cy, 2.2, BLACK);
+	if (bt_connected_count() >= 2) text_box(BOLD, 6.8, btx + 11.0, Y + 10.0, 14.0, 20.0, LEFT, BLACK, "2");
+	/* 3. Wi-Fi */
+	double wx = X + 100.0;
+	wifi_arcs(wx - 18.0, cy - 19.0, 36.0, 36.0);
+	/* 4. Battery */
+	if (cap > -2) draw_battery_icon(X + 141.0, cy, 28.0, 14.0, cap, chg);
 }
 static void header_slot(double x, double y, double w, double h) {
 	lx = x, ly = y, lw = w, lh = h, owner = top_drawn();
 	draw_slot(x, y, w, h);
 }
 void status_slot(double x, double y, double w, double h) { header_slot(x, y, w, h); }
-static void repaint(void) {   /* the slot alone, if the screen in front has it */
+static void repaint(void) {
 	if (lw <= 0 || owner != top() || redraw_pending()) return;
 	draw_slot(lx, ly, lw, lh);
-	update(drect(lx, ly - 4, DW - lx, HEADER_H - 2 - ly), WF_GL16, 0);   /* (its box: the header's height, to the edge) */
+	update(drect(lx - 2, 10, DW - lx + 2, HEADER_H - 16), WF_GL16, 0);
 }
 void status_open(void) {
-	if (top() == &status_screen) pop();
-	else { power_menu_close(); push(&status_screen); logm("status: the panel opened"); }
+	if (top() == &power_opts_screen || top() == &status_screen) {
+		while (top() == &power_opts_screen || top() == &status_screen) pop();
+		screenshot_discard();
+		return;
+	}
+	power_menu_close();
+	if (!lock_showing() && !stack_has_secure()) screenshot_stage();
+	push(&status_screen);
+	logm("status: control center opened");
 }
 static int open_soon;
 void status_open_soon(void) { open_soon = 1; }
-static void light_changed(void) {   /* (light_read_bg's answer differs from what's drawn: the slot, and the panel if it's up) */
+static void light_changed(void) {
 	repaint();
 	if (top() == &status_screen) redraw_overlay();
 }
-void status_slot_now(void) {   /* (cyberslate.h) a radio's or the headset's change was just told: the slot now, not at the next second */
+void status_slot_now(void) {
 	if (cyberslate_awake() && slot_shown >= 0 && slot_look() != slot_shown) repaint();
 }
-void status_tick(void) {   /* once a second: the battery every 2 s, the light on the minute */
-	if (open_soon && lw > 0 && !redraw_pending() && top() != &status_screen) open_soon = 0, push(&status_screen);
-	if (slot_shown >= 0 && slot_look() != slot_shown) repaint();   /* (Bluetooth, SSH or the light changed: the slot) */
-	long m = (long)(time(NULL) / 60);   /* (on the minute: with the clock's turn, not 30 s off it) */
-	if (m != read_min) read_min = m, light_read_bg(light_changed);   /* (the slot's light bar: a change made outside the panel, e.g.
-							* Amazon's, shows within the minute) */
-	static time_t batt_at;   /* poll every 2 s (two small sysfs reads) so unplugging updates the charging icon promptly */
+void status_tick(void) {
+	if (open_soon && lw > 0 && !redraw_pending() && top() != &status_screen) {
+		open_soon = 0;
+		if (!lock_showing() && !stack_has_secure()) screenshot_stage();
+		push(&status_screen);
+	}
+	if (slot_shown >= 0 && slot_look() != slot_shown) repaint();
+	long m = (long)(time(NULL) / 60);
+	if (m != read_min) read_min = m, light_read_bg(light_changed);
+	static time_t batt_at;
 	if (time(NULL) - batt_at < 2) return;
 	batt_at = time(NULL);
 	int c, g;
@@ -197,52 +186,66 @@ void status_setup(void) {
 	header_extra_w = STATUS_W;
 	header_extra_draw = header_slot;
 	header_extra_tap = status_open;
-	header_extra_show = NULL;   /* (every header: the battery) */
+	header_extra_show = NULL;
 	wifi_repaint = repaint;
 	if (status_sync) status_sync->on_changed(panel_changed);
 	battery_now(&cap, &chg);
-	light_recall();   /* (as last known: drawn at once; powerd's own answer follows, and repaints if it differs) */
+	light_recall();
 	light_read_bg(light_changed);
 	read_min = (long)(time(NULL) / 60);
 }
 
-/* ---- the panel ---------------------------------------------------------------------------------------------- */
-#define P_SH 8.0  /* its hard shadow, down and right (the slot box's look) */
-#define PX 6.0    /* close to the screen edges so the panel fills the width */
-#define PW (DW - 2 * PX - P_SH + 4)
-#define PY 6.0    /* anchored at the top, over the header */
-#define BLUR_FADE 70    /* what's behind: slightly blurred (backdrop_make) and washed toward white */
-#define LIGHT_Y (PY + 10)   /* front-light row at the top of the panel */
-#define LIGHT_H 96.0
-#define WARM_H (warmth_level() >= 0 ? 84.0 : 0)   /* the warmth row, where there is warmth */
-#define TILE_Y (LIGHT_Y + LIGHT_H + WARM_H + 4)
-#define TILE_H 176.0
-#define TILE_GAP 14.0
-#define TILE_W ((PW - 36 - 2 * TILE_GAP) / 3)
-#define BTN_Y (TILE_Y + TILE_H + TILE_GAP)   /* Vibe code | Dream catcher */
-#define BTN_H 84.0
-#define ROW_H 96.0   /* (sync) | Battery */
-#define PLAY_H 96.0  /* the play row (status_play) */
-#define LB 64.0           /* the moon and sun buttons */
-#define DOTS_MAX 30
-enum { HOT_P_WIFI = 1, HOT_P_BT, HOT_P_SSH, HOT_P_WIFI_APP, HOT_P_BT_APP, HOT_P_SSH_APP, HOT_P_DOWN, HOT_P_UP, HOT_P_DARK,
-       HOT_P_BATT, HOT_P_SYNC, HOT_P_THIRD, HOT_P_WIDE, HOT_P_PLAY, HOT_P_PLAYROW, HOT_P_COOL, HOT_P_WARM, HOT_P_DOT0 = 100,
-       HOT_P_WDOT0 = 200, HOT_P_R2_0 = 300, HOT_P_BESIDE = 310, HOT_P_MODE, HOT_P_MODE_APP, HOT_P_HEAD0 = 320 };
-StatusMode status_mode;   /* (cyberslate.h) */
-/* Cached Wi-Fi SSID (shown immediately on open, refreshed on every open, on reconnect, and every 3 s while connected
- * with no SSID yet). When connected, the Wi-Fi tile displays only the SSID (or "Connecting…" until known). */
+/* ---- public globals kept for cyberslate.h ABI compatibility ----------------------------------------------------- */
+StatusMode status_mode;
+const StatusSync *status_sync;
+StatusBtn status_btn_third, status_btn_wide;
+StatusBtn status_row2[3];
+double status_row2_share[3];
+int status_bt_first;
+Screen *(*status_wifi_own)(const char **says);
+int status_batt_first;
+StatusBtn status_beside_batt;
+StatusPlay status_play;
+StatusHead status_head;
+
+static Screen *wifi_own(const char **says) {
+	static const char *none = "";
+	if (says) *says = none;
+	return status_wifi_own ? status_wifi_own(says ? says : &none) : NULL;
+}
+
+/* ---- full-width top-edge Control Center ------------------------------------------------------------------------- */
+#define BLUR_FADE 70
+#define CC_PAD 22.0
+#define CC_GAP 12.0
+#define CC_ROW1_Y 14.0
+#define CC_ROW1_H 128.0
+#define CC_ROW2_Y (CC_ROW1_Y + CC_ROW1_H + 12.0)
+#define CC_ROW2_H 60.0
+#define PLAY_H 76.0
+#define HEAD_H 82.0
+#define DOTS_N 16
+
+enum {
+	HOT_P_WIFI = 1, HOT_P_BT, HOT_P_WIFI_APP, HOT_P_BT_APP, HOT_P_BATT,
+	HOT_P_DOWN, HOT_P_UP, HOT_P_COOL, HOT_P_WARM,
+	HOT_P_HOME, HOT_P_SHOT, HOT_P_TICKET, HOT_P_DARK, HOT_P_PWR, HOT_P_SLEEP,
+	HOT_P_PLAY, HOT_P_PLAYROW,
+	HOT_P_DOT0 = 100, HOT_P_WDOT0 = 200, HOT_P_HEAD0 = 320
+};
+
 static char ssid[96];
 static int ssid_asking, ssid_ws = -1;
 static double ssid_at = -1e9;
-static int p_look, p_dark = -1, ssh_busy;   /* ssh_busy: 1 starting, 2 stopping */
-static double wifi_ask_at;                  /* the "Tap again" for Wi-Fi off with Bluetooth on */
-static int ssh_on(void) { return ssh_is_running(); }
-/* Front-light circles (one per level, filled up to the current level); dragging across them tracks the finger. */
+static int p_look, p_dark = -1;
+
+/* Proportional dot sliders (DOTS_N circles mapped to 0..max_val) */
 static double dot_x0, dot_pitch, dot_cy;
-static int dot_n, dot_drag, dot_was, dot_moved;   /* a drag on them; the level as it began; it moved */
-static double wd_x0, wd_pitch, wd_cy;   /* the warmth's circles, drawn by the same code (dots_use picks which) */
-static int wd_n, dot_warm;              /* dot_drag is on the warmth's */
-static void dots_use(int warm) {   /* (swaps the light's and the warmth's geometry in and out) */
+static int dot_n, dot_maxv, dot_drag, dot_was, dot_moved;
+static double wd_x0, wd_pitch, wd_cy;
+static int wd_n, wd_maxv, dot_warm;
+
+static void dots_use(int warm) {
 	static int cur;
 	if (warm == cur) return;
 	double t;
@@ -251,74 +254,46 @@ static void dots_use(int warm) {   /* (swaps the light's and the warmth's geomet
 	t = dot_pitch, dot_pitch = wd_pitch, wd_pitch = t;
 	t = dot_cy, dot_cy = wd_cy, wd_cy = t;
 	ti = dot_n, dot_n = wd_n, wd_n = ti;
+	ti = dot_maxv, dot_maxv = wd_maxv, wd_maxv = ti;
 	cur = warm;
 }
-static void dots_paint(int lv) {
-	double r = dot_pitch * 0.36;
-	fill_rect(dot_x0, dot_cy - r - 2, dot_pitch * dot_n, 2 * r + 4, WHITE);
+static int val_to_dots(int v) {
+	if (v <= 0 || dot_maxv <= 0 || dot_n <= 0) return 0;
+	int k = (int)lround((double)v * dot_n / dot_maxv);
+	if (k == 0 && v > 0) k = 1;
+	return k > dot_n ? dot_n : k;
+}
+static int dots_to_val(int k) {
+	if (k <= 0 || dot_n <= 0 || dot_maxv <= 0) return 0;
+	if (k >= dot_n) return dot_maxv;
+	int v = (int)lround((double)k * dot_maxv / dot_n);
+	return v < 1 ? 1 : v > dot_maxv ? dot_maxv : v;
+}
+static void dots_paint(int val) {
+	int kd = val_to_dots(val);
+	double r = fmin(6.0, dot_pitch * 0.36);
+	fill_rect(dot_x0 - 2, dot_cy - r - 2, dot_pitch * dot_n + 4, 2 * r + 4, WHITE);
 	for (int k = 1; k <= dot_n; k++) {
 		double dx = dot_x0 + dot_pitch * (k - 0.5);
 		disc(dx, dot_cy, r, BLACK);
-		if (k > lv) disc(dx, dot_cy, r - 2, WHITE);
+		if (k > kd) disc(dx, dot_cy, fmax(1.5, r - 2.0), WHITE);
 	}
 }
-static int dot_level(double x) {   /* the level under X: left of the first circle 0, right of the last the top */
+static int dot_idx_at(double x) {
 	int k = (int)floor((x - dot_x0) / dot_pitch) + 1;
 	return k < 0 ? 0 : k > dot_n ? dot_n : k;
 }
-static void dots_show(int lv, int wf) {   /* just the circles, now (DU while the finger moves) */
-	dots_paint(lv);
+static void dots_show(int val, int wf) {
+	dots_paint(val);
 	update(drect(dot_x0 - 4, dot_cy - dot_pitch, dot_pitch * dot_n + 8, 2 * dot_pitch), wf, 0);
 }
-/* (cyberslate.h) Control center options set by cyberslate.c: Sync row, custom action rows, and radio modes. */
-const StatusSync *status_sync;   /* (cyberslate.c: statusrow.c's) */
-StatusBtn status_btn_third, status_btn_wide;   /* (cyberslate.h; name NULL: none) */
-StatusBtn status_row2[3];   /* (cyberslate.h; the second row's: name NULL none) */
-double status_row2_share[3];   /* (cyberslate.h) their widths' shares (all 0: equal) */
-int status_bt_first;        /* (cyberslate.h) tile order Bluetooth · Wi-Fi · SSH (CyberSlate) instead of Wi-Fi first */
-/* (cyberslate.h) Active hotspot / own-network hook (CyberSlate's Piggyback): returns the screen to open on tap and fills
- * *SAYS for the Wi-Fi tile (NULL when inactive), preventing the tile from showing "Connecting…" or killing the radio. */
-Screen *(*status_wifi_own)(const char **says);
-static Screen *wifi_own(const char **says) {
-	static const char *none = "";
-	if (says) *says = none;
-	return status_wifi_own ? status_wifi_own(says ? says : &none) : NULL;
-}
-int status_batt_first;      /* (cyberslate.h) (sync) | Battery right under the tiles, the buttons under it (the CyberSlate) */
-StatusBtn status_beside_batt;   /* (cyberslate.h) a third beside (sync) | Battery, under SSH (the CyberSlate: Vibe code) */
-StatusPlay status_play;   /* (cyberslate.h; state NULL: no play row) */
-StatusHead status_head;   /* (cyberslate.h; shown NULL: no headset row) */
-#define HEAD_H 96.0
+
 static int head_shown(void) { return status_head.shown && status_head.shown(); }
 static double head_h(void) {
 	if (!head_shown()) return 0;
 	double h = status_head.height ? status_head.height() : HEAD_H;
 	return h > 0 ? h : HEAD_H;
 }
-static int has_btns(void) { return status_btn_third.name || status_btn_wide.name; }
-static int has_row2(void) { return status_row2[0].name || status_row2[1].name || status_row2[2].name; }
-static int play_shown(void);
-/* Vertical row layout: status_btn_*, status_row2, (sync) | Battery, then the Bluetooth audio group at the bottom:
- * play row above the headset row (+ ANC pills when supported). status_batt_first puts (sync) | Battery directly
- * under the radio tiles instead. */
-enum { L_BTN, L_ROW2, L_BATT, L_PLAY, L_HEAD, L_END };
-static double lay(int k) {
-	double btn, row2, batt, play, head;
-	if (!status_batt_first) {
-		btn = BTN_Y, row2 = btn + (has_btns() ? BTN_H + 8 : 0);
-		batt = !has_btns() && !has_row2() ? BTN_Y - TILE_GAP + 8 : row2 + (has_row2() ? BTN_H + 8 : 0);
-		play = batt + ROW_H + 4;
-	} else {
-		batt = BTN_Y - TILE_GAP + 8;
-		btn = batt + ROW_H + 4, row2 = btn + (has_btns() ? BTN_H + 8 : 0);
-		play = row2 + (has_row2() ? BTN_H + 8 : 0) + 4;
-	}
-	head = play + (play_shown() ? PLAY_H + 4 : 0);   /* (now playing above the headset row) */
-	double end = head - 4 + (head_shown() ? head_h() + 4 : 0) + 8;
-	return k == L_BTN ? btn : k == L_ROW2 ? row2 : k == L_BATT ? batt : k == L_PLAY ? play : k == L_HEAD ? head : end;
-}
-/* Cache status_play.state for 250 ms (invalidated on every tap via play_fresh) so repeated queries during one layout
- * and draw pass don't re-read config/lastplay 8–10 times. */
 static double play_at = -1e9;
 static int play_st;
 static char play_t[300], play_s[300];
@@ -329,36 +304,33 @@ static int play_state(char *t, size_t tn, char *s, size_t sn) {
 	snprintf(t, tn, "%s", play_t), snprintf(s, sn, "%s", play_s);
 	return play_st;
 }
-static int play_shown(void) {   /* hide the media row when no Bluetooth audio is connected, or nothing is resumable */
+static int play_shown(void) {
 	if (status_head.shown ? !head_shown() : !bt_linked()) return 0;
 	char t[300], s[300];
 	return play_state(t, sizeof(t), s, sizeof(s)) != 0;
 }
-static double p_h(void) { return lay(L_END) - PY; }
-static int play_look(void) {   /* (the row's state and title, for look_now) */
+static double base_h(void) { return CC_ROW2_Y + CC_ROW2_H + 16.0; }
+static double p_h(void) {
+	double h = base_h();
+	if (play_shown()) h += PLAY_H + 6.0;
+	if (head_shown()) h += head_h() + 6.0;
+	return h;
+}
+static int play_look(void) {
 	if (!play_shown()) return 0;
 	char t[300], s[300];
 	int st = play_state(t, sizeof(t), s, sizeof(s)), h = st;
 	for (const char *c = t; *c; c++) h = h * 31 + (unsigned char)*c;
 	return h;
 }
-/* THE BACKDROP: blurred, washed-out copy of the screen beneath the panel, cached for the panel's lifetime (copied back
- * in ~2 ms on each overlay redraw). Drawn in two stages so the panel appears immediately:
- *   1. First draw samples the framebuffer (bd_sample: averages 2 rows per 8×8 block; device fb reads are slow: 149 ms
- *      byte-by-byte, 79 ms full memcpy, ~37 ms sampling 2 rows of 4), draws only the panel, and refreshes c_area.
- *   2. Next tick (30 ms later) smooths the downsampled grid with [1 2 1] (prevents visible block edges), bilinearly
- *      upscales it, washes toward white and dithers to 16 grey levels via a LUT (avoids division on this core), writes
- *      only the uncovered region below the panel, and refreshes that rectangle (no overlap with the panel refresh).
- *      The thin slivers above and beside the panel stay untouched; rows start BD_SPARE above the panel's foot in case
- *      the panel shrinks while open. */
-#define BD 8   /* the blocks */
-static unsigned char *backdrop;   /* W × H, fb bytes */
-static unsigned short *bd_small;  /* the blocks, as grey (0 black … 255 white) */
-static int bd_w, bd_h, bd_state;  /* 0 nothing yet, 1 sampled (the panel is up, the blur not yet), 2 made */
+
+/* ---- 2-stage blurred backdrop below the top-edge drawer --------------------------------------------------------- */
+#define BD 8
+static unsigned char *backdrop;
+static unsigned short *bd_small;
+static int bd_w, bd_h, bd_state;
 static const unsigned char bayer4[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 static void bd_free(void) { free(backdrop), free(bd_small), backdrop = NULL, bd_small = NULL, bd_state = 0; }
-/* Downsample SRC (W × H greys, stride SSTRIDE; INV: 0 is white) into *BW × *BH 8×8 block averages (2 rows per 8) in
- * 0 (black) .. 255 (white), malloc'd. Shared with lockscreen.c for blurring the sleep frame. */
 static unsigned short *bd_blocks(const unsigned char *src, size_t sstride, int inv, int *bw, int *bh) {
 	int w = (W + BD - 1) / BD, h = (H + BD - 1) / BD;
 	unsigned short *small = malloc(sizeof(*small) * w * h);
@@ -380,13 +352,11 @@ static unsigned short *bd_blocks(const unsigned char *src, size_t sstride, int i
 	return small;
 }
 static int bd_sample(void) {
-	double t0 = now_ms();
 	bd_small = bd_blocks(fb, (size_t)stride, inv_gray, &bd_w, &bd_h);
 	if (!bd_small) { bd_free(); return 0; }
-	logm("status: backdrop sampled %.0f ms", now_ms() - t0);
 	return 1;
 }
-static void smooth121(unsigned short *p, int n, int step) {   /* [1 2 1]/4 along a line, in place */
+static void smooth121(unsigned short *p, int n, int step) {
 	int prev = p[0];
 	for (int i = 0; i < n; i++) {
 		int cur = p[i * step], next = p[(i + 1 < n ? i + 1 : i) * step];
@@ -394,12 +364,10 @@ static void smooth121(unsigned short *p, int n, int step) {   /* [1 2 1]/4 along
 		prev = cur;
 	}
 }
-/* the blocks (SMALL, BW × BH, smoothed here in place) → OUT (W × H fb bytes): scaled up bilinearly (most of the blur),
- * washed toward white by FADE (0–255), dithered to the panel's 16 levels through a table */
-static void bd_spread(unsigned short *small, int bw, int bh, int fade, unsigned char *out_all, int y_from) {   /* (rows from Y_FROM) */
-	for (int y = 0; y < bh; y++) smooth121(small + y * bw, bw, 1);   /* prevents visible 8×8 block boundaries */
+static void bd_spread(unsigned short *small, int bw, int bh, int fade, unsigned char *out_all, int y_from) {
+	for (int y = 0; y < bh; y++) smooth121(small + y * bw, bw, 1);
 	for (int x = 0; x < bw; x++) smooth121(small + x, bh, bw);
-	static unsigned char lut[16][256];   /* grey → washed, dithered at each Bayer threshold, as fb bytes */
+	static unsigned char lut[16][256];
 	static int lut_fade = -1, lut_inv = -1;
 	if (lut_fade != fade || lut_inv != inv_gray) {
 		for (int t = 0; t < 16; t++)
@@ -412,11 +380,11 @@ static void bd_spread(unsigned short *small, int bw, int bh, int fade, unsigned 
 	}
 	static short xs0[2048], xs1[2048];
 	static unsigned char xw[2048];
-	for (int x = 0; x < W && x < 2048; x++) {   /* (each column's two blocks and its weight in 16ths: centres at 8i+3.5) */
+	for (int x = 0; x < W && x < 2048; x++) {
 		int fx = x * 2 - (BD - 1), x0 = fx < 0 ? 0 : fx >> 4;
 		xs0[x] = (short)x0, xs1[x] = (short)(x0 + 1 < bw ? x0 + 1 : x0), xw[x] = (unsigned char)(fx < 0 ? 0 : fx & 15);
 	}
-	unsigned short col[512];   /* (this row between its two block rows, once per block column) */
+	unsigned short col[512];
 	for (int y = y_from < 0 ? 0 : y_from; y < H; y++) {
 		int fy = y * 2 - (BD - 1), y0 = fy < 0 ? 0 : fy >> 4, wy = fy < 0 ? 0 : fy & 15, y1 = y0 + 1 < bh ? y0 + 1 : y0;
 		const unsigned short *r0 = small + y0 * bw, *r1 = small + y1 * bw;
@@ -429,28 +397,24 @@ static void bd_spread(unsigned short *small, int bw, int bh, int fade, unsigned 
 		}
 	}
 }
-static double drawn_h, area_h;   /* panel height drawn last; area height to refresh (covers shrinking cleanly) */
-static int bd_y0;                /* first device row blurred in backdrop */
-static double base_h(void) { return lay(L_PLAY) + 4 - PY; }   /* shortest panel height (without BT audio rows) */
-static Rect panel_rect_h(double h) { return drect(PX - 2, PY - 2, PW + P_SH + 4, h + P_SH + 4); }   /* (with its shadow) */
+static double drawn_h, area_h;
+static int bd_y0;
+static Rect panel_rect_h(double h) { return drect(0, 0, DW, h + 4); }
 static Rect panel_rect(void) { return panel_rect_h(p_h()); }
-static int bd_from(void) {   /* start above the shortest panel's rounded corners so shrinking leaves no corner artefacts */
-	Rect p = rect_clamp(panel_rect_h(base_h())), m = drect(0, 0, DW, 40);
-	int y = p.y + p.h - m.h;
+static int bd_from(void) {
+	Rect p = rect_clamp(panel_rect_h(base_h()));
+	int y = p.y + p.h - 24;
 	return y < 0 ? 0 : y;
 }
-static int bd_foot(void) { Rect p = rect_clamp(panel_rect()); return p.y + p.h; }   /* the first row under the panel */
+static int bd_foot(void) { Rect p = rect_clamp(panel_rect()); return p.y + p.h; }
 static int bd_make(void) {
-	double t0 = now_ms();
 	if (!backdrop) backdrop = malloc((size_t)W * H);
 	if (!backdrop || !bd_small) { bd_free(); return 0; }
 	bd_y0 = bd_from();
 	bd_spread(bd_small, bd_w, bd_h, BLUR_FADE, backdrop, bd_y0);
 	bd_state = 2;
-	logm("status: backdrop made %.0f ms", now_ms() - t0);
 	return 1;
 }
-/* (cyberslate.h) SRC blurred as the panel's backdrop is, washed by FADE: W × H fb bytes, malloc'd; NULL if no memory */
 unsigned char *blur_backdrop(const unsigned char *src, size_t sstride, int src_inv, int fade) {
 	int bw, bh;
 	unsigned short *small = bd_blocks(src, sstride, src_inv, &bw, &bh);
@@ -459,25 +423,22 @@ unsigned char *blur_backdrop(const unsigned char *src, size_t sstride, int src_i
 	free(small);
 	return out;
 }
-static void backdrop_put(int from_base) {   /* (from_base: restore from bd_y0 when the panel shrank) */
+static void backdrop_put(int from_base) {
 	int y0 = from_base || bd_foot() < bd_y0 ? bd_y0 : bd_foot();
 	for (int y = y0; y < H; y++) memcpy(fb + (size_t)y * stride, backdrop + (size_t)y * W, W);
 	draw_rgb_clear_rect((Rect){0, y0, W, H - y0});
 }
-static void backdrop_around(void) {   /* the backdrop under the panel, and that refreshed (above and beside it: as it was) */
+static void backdrop_around(void) {
 	backdrop_put(0);
 	int y0 = bd_foot();
 	if (y0 < H) update((Rect){0, y0, W, H - y0}, WF_GL16, 0);
 }
-/* Opening and redraw_overlay refresh only the panel rect (expanded to cover any strip exposed when the panel shrinks);
- * the area below it updates separately in backdrop_around. */
 static Rect c_area(void) {
 	double h = p_h();
 	return panel_rect_h(area_h > h ? area_h : h);
 }
-static int asking(void) { return wifi_ask_at > 0 && now_ms() - wifi_ask_at < 4000; }
-static Screen *wifi_own(const char **says);
-static int own_look(void) {   /* (what the Wi-Fi tile says of the Kindle's own network, as a number: 0 none) */
+
+static int own_look(void) {
 	const char *s;
 	int k = 0;
 	if (!wifi_own(&s)) return 0;
@@ -485,9 +446,9 @@ static int own_look(void) {   /* (what the Wi-Fi tile says of the Kindle's own n
 	return (k & 0xffff) + 1;
 }
 static int look_now(void) {
-	return own_look() * 61 + wifi_look() * 7 + cap * 3 + chg + (int)strlen(ssid) + bt_look() * 11 + bt_linked() * 19 + ssh_on() * 13 + ssh_busy * 17 +
-	       (status_sync ? status_sync->look() : 0) * 19 + light_level() * 23 + p_dark * 29 + asking() * 31 + play_look() * 37 +
-	       (status_mode.on ? status_mode.on() * 41 : 0) + (wifi_mode_held() != NULL) * 43 + (bt_mode_held() != NULL) * 47 +
+	return own_look() * 61 + wifi_look() * 7 + cap * 3 + chg + (int)strlen(ssid) + bt_look() * 11 + bt_linked() * 19 +
+	       light_level() * 23 + warmth_level() * 29 + p_dark * 31 + play_look() * 37 +
+	       (wifi_mode_held() != NULL) * 43 + (bt_mode_held() != NULL) * 47 +
 	       (head_shown() ? status_head.look() * 53 + 59 : 0);
 }
 static void got_ssid(int st, const char *out, void *ctx) {
@@ -496,7 +457,7 @@ static void got_ssid(int st, const char *out, void *ctx) {
 	char n[96];
 	snprintf(n, sizeof(n), "%s", out ? out : "");
 	n[strcspn(n, "\n")] = 0;
-	if (!n[0] || !strcmp(n, ssid)) return;   /* (no answer: the name known stands) */
+	if (!n[0] || !strcmp(n, ssid)) return;
 	snprintf(ssid, sizeof(ssid), "%s", n);
 	if (top() == &status_screen) redraw_overlay();
 }
@@ -512,305 +473,213 @@ static void ssid_ask(void) {
 	}
 	ssid_asking = spawn("wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p'", got_ssid, NULL) >= 0;
 }
+
 static void chevron(double x, double cy) {
-	line(x - 6, cy - 12, x + 6, cy, 3.5, DARK);
-	line(x + 6, cy, x - 6, cy + 12, 3.5, DARK);
+	line(x - 5, cy - 9, x + 4, cy, 3.0, DARK);
+	line(x + 4, cy, x - 5, cy + 9, 3.0, DARK);
 }
-static void icon_contrast(double cx, double cy, double s, int g, int bg) {   /* Dark mode: a ring, its right half filled */
-	double r = s * 0.42;
-	disc(cx, cy, r, g), disc(cx, cy, r - s * 0.09, bg);
-	Rect old = current_clip();
-	set_clip(drect(cx, cy - r, r, 2 * r)), disc(cx, cy, r, g);
-	set_clip(old);
-}
-static void tile_icon(int which, double cx, double cy, double s, int g) {
-	int bg = g == WHITE ? BLACK : WHITE;   /* (white on the black disc of a switch that's on) */
-	if (which == 0) icon_wifi(cx, cy, s, 1, g);
-	else if (which == 1) icon_bluetooth(cx, cy, s, g);
-	else if (which == 2) icon_ssh(cx, cy, s, g);
-	else if (which == 4 && status_mode.icon) status_mode.icon(cx, cy, s, g);
-	else icon_contrast(cx, cy, s, g, bg);
-}
-static void tile_switch(int which, double cx, double cy, double r, int on) {   /* ON 1 black, 0 outlined, -1 grey */
-	if (on == 1) disc(cx, cy, r, BLACK), tile_icon(which, cx, cy, r * 1.15, WHITE);
-	else {
-		disc(cx, cy, r, on < 0 ? GRAY : BLACK), disc(cx, cy, r - 3, WHITE);
-		tile_icon(which, cx, cy, r * 1.15, on < 0 ? GRAY : BLACK);
+static void radio_card(int is_bt, double x, double y, double w, double h, int on, const char *name, const char *state,
+		       int hot_sw, int hot_app) {
+	round_frame(x, y, w, h, 18, 2, LIGHT);
+	double r = 24.0, cx = x + 16.0 + r, cy = y + 14.0 + r;
+	if (on == 1) {
+		disc(cx, cy, r, BLACK);
+		if (is_bt) icon_bluetooth(cx, cy, r * 1.15, WHITE);
+		else icon_wifi(cx, cy, r * 1.15, 1, WHITE);
+	} else {
+		disc(cx, cy, r, on < 0 ? GRAY : BLACK);
+		disc(cx, cy, r - 2.6, WHITE);
+		if (is_bt) icon_bluetooth(cx, cy, r * 1.15, on < 0 ? GRAY : BLACK);
+		else icon_wifi(cx, cy, r * 1.15, 1, on < 0 ? GRAY : BLACK);
 	}
+	hot_shape(hot_sw, x + 4, y + 4, 2 * r + 24, 2 * r + 18, cx - r, cy - r, 2 * r, 2 * r, r);
+	chevron(x + w - 20, cy);
+	char st[64];
+	snprintf(st, sizeof(st), "%s", state);
+	fit_text(st, sizeof(st), SANS, 8.5, w - 28);
+	text_box(SEMI, 10.5, x + 16, y + 68, w - 28, 30, LEFT, BLACK, name);
+	text_box(SANS, 8.5, x + 16, y + 96, w - 28, 24, LEFT, DARK, st);
+	hot(hot_app, x + 2 * r + 28, y + 4, w - (2 * r + 32), 2 * r + 18, 14);
+	hot(hot_app, x + 4, y + 66, w - 8, h - 70, 14);
 }
-/* a tile: the round switch (ON 1 black, 0 outlined, -1 changing: grey), the name ›, the state (2 lines) */
-static void tile(int which, double x, int on, const char *name, const char *state, int hot_sw, int hot_app) {
-	double y = TILE_Y, cx = x + TILE_W / 2, cy = y + 58, r = 42;
-	round_frame(x, y, TILE_W, TILE_H, 18, 2, LIGHT);
-	tile_switch(which, cx, cy, r, on);
-	if (hot_sw) hot_shape(hot_sw, x + 4, y + 4, TILE_W - 8, 100, cx - r, cy - r, 2 * r, 2 * r, r);   /* (the round switch inverts, the rule) */
-	double nw = text_w(SEMI, 11, name);
-	text_box(SEMI, 11, cx - nw / 2 - (hot_app ? 10 : 0), y + 100, nw, 40, CENTRE, BLACK, name);
-	if (hot_app) chevron(cx + nw / 2 + 4, y + 121);
-	text_wrap(SANS, 8.5, x + 10, y + 138, TILE_W - 20, 1, 0, CENTRE, DARK, state);
-	if (hot_app) hot(hot_app, x + 4, y + 104, TILE_W - 8, TILE_H - 108, 16);
-}
-/* a half tile (the CyberSlate's third column: the mode over SSH): the round switch at the left, the name › and the
- * state beside it; the switch inverts alone (hot_shape), the words open the page */
-static void half_tile(int which, double x, double y, int on, const char *name, const char *state, int hot_sw, int hot_app) {
-	double h = (TILE_H - TILE_GAP) / 2, r = 22, cx = x + 10 + r, cy = y + h / 2;
-	round_frame(x, y, TILE_W, h, 18, 2, LIGHT);
-	tile_switch(which, cx, cy, r, on);
-	hot_shape(hot_sw, x + 4, y + 4, 2 * r + 18, h - 8, cx - r, cy - r, 2 * r, 2 * r, r);
-	double tx = cx + r + 8, tw = x + TILE_W - 8 - tx, nmw = x + TILE_W - 24 - tx, fs = 9.5;   /* (› at the right edge) */
-	char nm[40], st[80];
-	snprintf(nm, sizeof(nm), "%s", name), snprintf(st, sizeof(st), "%s", state);
-	while (fs > 7.5 && text_w(SEMI, fs, nm) > nmw - 6) fs -= 0.5;   /* (Boondocking: as large as fits) */
-	fit_text(nm, sizeof(nm), SEMI, fs, nmw), fit_text(st, sizeof(st), SANS, 7.5, tw);
-	text_box(SEMI, fs, tx, y + 6, nmw + 4, 40, LEFT, BLACK, nm);
-	double ax = x + TILE_W - 18;
-	line(ax - 3, y + 20, ax + 2, y + 26, 2.5, DARK), line(ax + 2, y + 26, ax - 3, y + 32, 2.5, DARK);   /* › */
-	text_box(SANS, 7.5, tx, y + 42, tw, 30, LEFT, DARK, st);
-	hot(hot_app, tx - 6, y + 4, x + TILE_W - 4 - (tx - 6), h - 8, 14);
-}
-/* Sync button subtitle: "Syncing…", relative age since the last sync (just now, minutes, hours up to 48 h, then days),
- * or "Sync" if never synced. */
-static void sync_sub(char *sub, size_t n, int busy) {
-	time_t at = status_sync->at();
-	long ago = at ? (long)(time(NULL) - at) : 0;
-	if (wifi_mode_held()) snprintf(sub, n, "Paused");   /* (a radio mode: no sync till it ends) */
-	else if (busy) snprintf(sub, n, "Syncing\xe2\x80\xa6");
-	else if (!at) snprintf(sub, n, "Sync");
-	else if (ago < 60) snprintf(sub, n, "Just now");
-	else if (ago < 3600) snprintf(sub, n, "%ld min ago", ago / 60);
-	else if (ago < 48 * 3600) snprintf(sub, n, "%ld hr%s ago", ago / 3600, ago < 2 * 3600 ? "" : "s");
-	else snprintf(sub, n, "%ld days ago", ago / 86400);
-}
-static void batt_lines(char *t, size_t tn, char *sub, size_t sn, int narrow) {   /* the level; how long it lasts */
-	snprintf(t, tn, narrow ? "%d%%" : "Battery \xc2\xb7 %d%%", cap < 0 ? 0 : cap);
+static void batt_lines(char *t, size_t tn, char *sub, size_t sn) {
+	snprintf(t, tn, "%d%%", cap < 0 ? 0 : cap);
 	double hl = chg ? -1 : battlog_hours_left();
 	if (chg == 1) snprintf(sub, sn, "Charging");
 	else if (chg == 2) snprintf(sub, sn, "Full");
-	else if (hl < 0) snprintf(sub, sn, narrow ? "Learning\xe2\x80\xa6" : "Learning how fast it drains\xe2\x80\xa6");
-	else if (hl >= 1 && narrow) snprintf(sub, sn, "~%.0f hr%s", hl, hl < 1.5 ? "" : "s");   /* "~" marks an estimate */
-	else if (hl >= 1) snprintf(sub, sn, "About %.0f h of screen-on time", hl);   /* (sleep left out) */
-	else snprintf(sub, sn, narrow ? "< 1 hr" : "Under an hour of screen-on time");
+	else if (hl < 0) snprintf(sub, sn, "Battery");
+	else if (hl >= 1) snprintf(sub, sn, "~%.0f hr%s left", hl, hl < 1.5 ? "" : "s");
+	else snprintf(sub, sn, "< 1 hr left");
 }
+
 static void c_draw(void) {
 	p_look = look_now();
-	double x = PX, y = PY, h = p_h();
+	double h = p_h();
 	int shrank = drawn_h > h + 0.5;
 	area_h = drawn_h > h ? drawn_h : h;
 	drawn_h = h;
-	if (bd_state == 0 && bd_sample()) bd_state = 1, status_screen.tick_ms = 30;   /* (the screen below, as it opens) */
-	else if (bd_state == 2) backdrop_put(shrank);
-	round_rect(x + P_SH, y + P_SH, PW, h, 24, BLACK);   /* (a hard shadow: it pops) */
-	round_rect(x, y, PW, h, 24, WHITE);
-	round_frame(x, y, PW, h, 24, 4, BLACK);
+	if (bd_state == 0 && bd_sample()) {
+		if (getenv("CYBERSLATE_PREVIEW") && bd_make()) backdrop_put(0);
+		else bd_state = 1, status_screen.tick_ms = 30;
+	} else if (bd_state == 2) backdrop_put(shrank);
+
+	/* Full-width top-edge panel */
+	fill_rect(0, 0, DW, h, WHITE);
+	fill_rect(0, h - 3.5, DW, 3.5, BLACK);
+
+	double inner = DW - 2 * CC_PAD;
+	double lw_card = floor(inner * 0.41);
+	double cw = (inner - lw_card - 3 * CC_GAP) / 3.0;
+
+	/* 1. Light card (Brightness + Warmth) */
+	double lx0 = CC_PAD, ly0 = CC_ROW1_Y;
+	round_frame(lx0, ly0, lw_card, CC_ROW1_H, 18, 2, LIGHT);
+	int lv = light_level(), lm = light_max() > 0 ? light_max() : 24;
+	int wlv = warmth_level(), wmx = warmth_max() > 0 ? warmth_max() : 10;
+	double lb = 38.0, mx0 = lx0 + 14.0, ux = lx0 + lw_card - 14.0 - lb;
+	double cy1 = wlv >= 0 ? (ly0 + 36.0) : (ly0 + CC_ROW1_H / 2.0);
+	round_frame(mx0, cy1 - lb / 2, lb, lb, lb / 2, 2.2, lv > 0 ? BLACK : LIGHT);
+	icon_moon(mx0 + lb / 2 - 1.5, cy1 + 1.5, lb * 0.25, lv > 0 ? BLACK : LIGHT, WHITE);
+	hot_shape(HOT_P_DOWN, mx0 - 6, cy1 - lb / 2 - 6, lb + 12, lb + 12, mx0, cy1 - lb / 2, lb, lb, lb / 2);
+	round_frame(ux, cy1 - lb / 2, lb, lb, lb / 2, 2.2, lv < lm ? BLACK : LIGHT);
+	icon_sun(ux + lb / 2, cy1, lb * 0.68, lv < lm ? BLACK : LIGHT);
+	hot_shape(HOT_P_UP, ux - 6, cy1 - lb / 2 - 6, lb + 12, lb + 12, ux, cy1 - lb / 2, lb, lb, lb / 2);
+	dot_x0 = mx0 + lb + 10.0, dot_n = lm < DOTS_N ? lm : DOTS_N, dot_maxv = lm;
+	dot_cy = cy1, dot_pitch = (ux - 10.0 - dot_x0) / dot_n;
+	dots_paint(lv);
+	for (int k = 1; k <= dot_n; k++)
+		hot_plain(HOT_P_DOT0 + k, dot_x0 + dot_pitch * (k - 1), cy1 - lb / 2 - 6, dot_pitch, lb + 12);
+	if (wlv >= 0) {
+		double wy = ly0 + 94.0, wb = fmax(text_w(SEMI, 7.8, "Warm"), text_w(SEMI, 7.8, "Cool")) + 10.0;
+		double wmx0 = lx0 + 8.0, wux = lx0 + lw_card - 8.0 - wb;
+		int ref = warmth_is_ref();
+		text_box(SEMI, 7.8, wmx0, wy - 18, wb, 36, CENTRE, (wlv > 0 || ref) ? BLACK : LIGHT, ref ? "Ref" : "Cool");
+		hot_shape(HOT_P_COOL, wmx0 - 4, wy - 20, wb + 8, 40, wmx0, wy - 16, wb, 32, 16);
+		text_box(SEMI, 7.8, wux, wy - 18, wb, 36, CENTRE, wlv < wmx ? BLACK : LIGHT, "Warm");
+		hot_shape(HOT_P_WARM, wux - 4, wy - 20, wb + 8, 40, wux, wy - 16, wb, 32, 16);
+		dots_use(1);
+		dot_x0 = wmx0 + wb + 4.0, dot_n = wmx < DOTS_N ? wmx : DOTS_N, dot_maxv = wmx;
+		dot_cy = wy, dot_pitch = (wux - 4.0 - dot_x0) / dot_n;
+		dots_paint(wlv);
+		for (int k = 1; k <= dot_n; k++)
+			hot_plain(HOT_P_WDOT0 + k, dot_x0 + dot_pitch * (k - 1), wy - 20, dot_pitch, 40);
+		dots_use(0);
+	}
+
+	/* 2. BLE / Bluetooth card */
 	char st[120];
-	/* the tiles */
+	double bx0 = lx0 + lw_card + CC_GAP;
+	int b = bt_state(), bn = bt_connected_count();
+	const char *bh = bt_mode_held();
+	snprintf(st, sizeof(st), "%s", bn >= 2 ? "2 headsets" : b == 2 ? (bt_name()[0] ? bt_name() : "Connected") :
+		 b == 1 ? (bt_linked() ? "Connected" : "On") : b == 3 ? "Turning on\xe2\x80\xa6" :
+		 b == 4 ? "Turning off\xe2\x80\xa6" : b == 0 ? "Off" : "\xe2\x80\xa6");
+	if (bh) snprintf(st, sizeof(st), "%s", bh);
+	radio_card(1, bx0, ly0, cw, CC_ROW1_H, bh || b >= 3 || b < 0 ? -1 : b > 0, "Bluetooth", st, HOT_P_BT, HOT_P_BT_APP);
+
+	/* 3. Wi-Fi card */
+	double wx0 = bx0 + cw + CC_GAP;
 	int ws = wifi_state();
-	const char *wh = wifi_mode_held(), *bh = bt_mode_held();   /* (a radio mode: radio.c, the CyberSlate's) */
-	const char *own_says;
+	const char *wh = wifi_mode_held(), *own_says = "";
 	int own = wifi_own(&own_says) != NULL;
 	if (wh) snprintf(st, sizeof(st), "%s", wh);
-	else if (asking()) snprintf(st, sizeof(st), "Tap again: Bluetooth too");
 	else if (own) snprintf(st, sizeof(st), "%s", own_says);
 	else if (ws == 2) snprintf(st, sizeof(st), "%s", ssid[0] ? ssid : "Connecting\xe2\x80\xa6");
 	else snprintf(st, sizeof(st), "%s", ws == 3 ? "No internet" : ws == 1 ? (wifi_connecting() ? "Connecting\xe2\x80\xa6" : "Not connected") : "Off");
-	fit_text(st, sizeof(st), SANS, 8.5, TILE_W - 20);
-	double c0 = x + 18, c1 = c0 + TILE_W + TILE_GAP;   /* (Bluetooth first on the CyberSlate: status_bt_first) */
-	tile(0, status_bt_first ? c1 : c0, asking() || wh ? -1 : own ? 1 : ws > 0, "Wi-Fi", st, HOT_P_WIFI, HOT_P_WIFI_APP);
-	int b = bt_state(), bn = bt_connected_count();
-	snprintf(st, sizeof(st), "%s", bn >= 2 ? "2 headsets" : b == 2 ? (bt_name()[0] ? bt_name() : "Connected") : b == 1 ? (bt_linked() ? "Connected" : "On") : b == 3 ? "Turning on\xe2\x80\xa6" :
-		 b == 4 ? "Turning off\xe2\x80\xa6" : b == 0 ? "Off" : "\xe2\x80\xa6");
-	if (bh) snprintf(st, sizeof(st), "%s", bh);
-	fit_text(st, sizeof(st), SANS, 8.5, TILE_W - 20);
-	tile(1, status_bt_first ? c0 : c1, bh || b >= 3 || b < 0 ? -1 : b > 0, "Bluetooth", st, HOT_P_BT, HOT_P_BT_APP);
-	int so = ssh_on();
-	const char *sst = wh ? wh : ssh_busy == 1 ? "Starting\xe2\x80\xa6" : ssh_busy == 2 ? "Stopping\xe2\x80\xa6" : so ? "On \xc2\xb7 stays awake" : "Off";
-	double c2 = x + 18 + 2 * (TILE_W + TILE_GAP);
-	if (status_mode.name) {   /* (the CyberSlate: the mode over a half-height SSH) */
-		double hh = (TILE_H - TILE_GAP) / 2;
-		int mon = status_mode.on();
-		half_tile(4, c2, TILE_Y, bh ? -1 : mon, status_mode.name, bh ? bh : mon ? "On \xc2\xb7 Wi-Fi off" : "Off", HOT_P_MODE, HOT_P_MODE_APP);
-		half_tile(2, c2, TILE_Y + hh + TILE_GAP, wh || ssh_busy ? -1 : so, "SSH", so && !wh && !ssh_busy ? "On" : sst, HOT_P_SSH, HOT_P_SSH_APP);
-	} else tile(2, c2, ssh_busy ? -1 : so, "SSH", sst, HOT_P_SSH, HOT_P_SSH_APP);
-	/* the front-light row */
-	int lv = light_level(), lm = light_max(), mx = lm > DOTS_MAX ? DOTS_MAX : lm;
-	double cy = LIGHT_Y + LIGHT_H / 2, mx0 = x + 22, ux = x + PW - 22 - LB;
-	if (p_dark >= 0) {   /* Dark / Light at the row's left (Amazon's dark mode: everything inverts), then a bar */
-		tile_switch(3, mx0 + LB / 2, cy, LB / 2, p_dark == 1);
-		hot_shape(HOT_P_DARK, mx0 - 8, cy - LB / 2 - 10, LB + 16, LB + 20, mx0, cy - LB / 2, LB, LB, LB / 2);
-		mx0 += LB + 30;
-		fill_rect(mx0 - 16, cy - 26, 1.5, 52, LIGHT);
+	radio_card(0, wx0, ly0, cw, CC_ROW1_H, wh ? -1 : own ? 1 : ws > 0, "Wi-Fi", st, HOT_P_WIFI, HOT_P_WIFI_APP);
+
+	/* 4. Battery card */
+	double ax0 = wx0 + cw + CC_GAP;
+	round_frame(ax0, ly0, cw, CC_ROW1_H, 18, 2, LIGHT);
+	draw_battery_icon(ax0 + 38.0, ly0 + 38.0, 42.0, 20.0, cap, chg);
+	chevron(ax0 + cw - 20.0, ly0 + 38.0);
+	char bt_t[32], bt_sub[64];
+	batt_lines(bt_t, sizeof(bt_t), bt_sub, sizeof(bt_sub));
+	fit_text(bt_sub, sizeof(bt_sub), SANS, 8.5, cw - 28);
+	text_box(BOLD, 12.5, ax0 + 16, ly0 + 66, cw - 28, 32, LEFT, BLACK, cap < 0 ? "\xe2\x80\x94" : bt_t);
+	text_box(SANS, 8.5, ax0 + 16, ly0 + 96, cw - 28, 24, LEFT, DARK, bt_sub);
+	hot(HOT_P_BATT, ax0, ly0, cw, CC_ROW1_H, 18);
+
+	/* Row 2: Action & Power Strip (Home · Screenshot · Ticket · Dark mode · ⏻ · Sleep) */
+	double ay = CC_ROW2_Y, ah = CC_ROW2_H, g2 = 10.0;
+	int locked = lock_showing(), sec = stack_has_secure();
+	if (!locked && !sec) {
+		double avail = inner - 5 * g2;
+		double w_home = floor(avail * 0.13);
+		double w_shot = floor(avail * 0.195);
+		double w_tick = floor(avail * 0.14);
+		double w_dark = floor(avail * 0.195);
+		double w_pwr  = 72.0;
+		double w_slp  = avail - w_home - w_shot - w_tick - w_dark - w_pwr;
+		double cx = CC_PAD;
+		int at_home = owner == &apps_screen;
+		round_frame(cx, ay, w_home, ah, ah / 2, 2.5, at_home ? LIGHT : BLACK);
+		text_box(SEMI, 10, cx, ay, w_home, ah, CENTRE, at_home ? GRAY : BLACK, "Home");
+		if (!at_home) hot(HOT_P_HOME, cx, ay, w_home, ah, ah / 2);
+		cx += w_home + g2;
+
+		small_button(HOT_P_SHOT, cx, ay, w_shot, ah, "Screenshot", 0);
+		cx += w_shot + g2;
+
+		small_button(HOT_P_TICKET, cx, ay, w_tick, ah, "Ticket", 0);
+		cx += w_tick + g2;
+
+		small_button(HOT_P_DARK, cx, ay, w_dark, ah, "Dark mode", p_dark == 1);
+		cx += w_dark + g2;
+
+		round_rect(cx, ay, w_pwr, ah, ah / 2, WHITE);
+		round_frame(cx, ay, w_pwr, ah, ah / 2, 2.5, BLACK);
+		icon_startup(cx + w_pwr / 2, ay + ah / 2, 42.0, BLACK);
+		hot(HOT_P_PWR, cx, ay, w_pwr, ah, ah / 2);
+		cx += w_pwr + g2;
+
+		small_button(HOT_P_SLEEP, cx, ay, w_slp, ah, "Sleep", 1);
+	} else {
+		double avail = inner - 2 * g2;
+		double w_dark = floor(avail * 0.34), w_pwr = 80.0, w_slp = avail - w_dark - w_pwr;
+		double cx = CC_PAD;
+		small_button(HOT_P_DARK, cx, ay, w_dark, ah, "Dark mode", p_dark == 1);
+		cx += w_dark + g2;
+		round_rect(cx, ay, w_pwr, ah, ah / 2, WHITE);
+		round_frame(cx, ay, w_pwr, ah, ah / 2, 2.5, BLACK);
+		icon_startup(cx + w_pwr / 2, ay + ah / 2, 42.0, BLACK);
+		hot(HOT_P_PWR, cx, ay, w_pwr, ah, ah / 2);
+		cx += w_pwr + g2;
+		small_button(HOT_P_SLEEP, cx, ay, w_slp, ah, "Sleep", 1);
 	}
-	round_frame(mx0, cy - LB / 2, LB, LB, LB / 2, 2.5, lv > 0 ? BLACK : LIGHT);   /* darker */
-	icon_moon(mx0 + LB / 2 - 2, cy + 2, LB * 0.26, lv > 0 ? BLACK : LIGHT, WHITE);
-	hot_shape(HOT_P_DOWN, mx0 - 8, cy - LB / 2 - 10, LB + 16, LB + 20, mx0, cy - LB / 2, LB, LB, LB / 2);
-	round_frame(ux, cy - LB / 2, LB, LB, LB / 2, 2.5, lv < lm ? BLACK : LIGHT);   /* brighter */
-	icon_sun(ux + LB / 2, cy, LB * 0.7, lv < lm ? BLACK : LIGHT);
-	hot_shape(HOT_P_UP, ux - 8, cy - LB / 2 - 10, LB + 16, LB + 20, ux, cy - LB / 2, LB, LB, LB / 2);
-	dot_x0 = mx0 + LB + 18, dot_n = mx, dot_cy = cy, dot_pitch = (ux - 18 - dot_x0) / mx;
-	dots_paint(lv);
-	for (int k = 1; k <= mx; k++)
-		hot_plain(HOT_P_DOT0 + k, dot_x0 + dot_pitch * (k - 1), cy - LB / 2 - 10, dot_pitch, LB + 20);
-	int wlv = warmth_level(), wmx = warmth_max();
-	if (wlv >= 0) {   /* the warmth, under it: Cool · its circles · Warm, lined up with the light's */
-		double wy = cy + LIGHT_H / 2 + WARM_H / 2 - 6;
-		int wm = wmx > DOTS_MAX ? DOTS_MAX : wmx;
-		int ref = warmth_is_ref();
-		text_box(SEMI, 9, mx0 - 12, wy - LB / 2, LB + 24, LB, CENTRE, (wlv > 0 || ref) ? BLACK : LIGHT, ref ? "Ref" : "Cool");
-		hot_shape(HOT_P_COOL, mx0 - 8, wy - LB / 2 - 6, LB + 16, LB + 12, mx0, wy - 20, LB, 40, 20);
-		text_box(SEMI, 9, ux - 12, wy - LB / 2, LB + 24, LB, CENTRE, wlv < wmx ? BLACK : LIGHT, "Warm");
-		hot_shape(HOT_P_WARM, ux - 8, wy - LB / 2 - 6, LB + 16, LB + 12, ux, wy - 20, LB, 40, 20);
-		dots_use(1);
-		dot_x0 = mx0 + LB + 18, dot_n = wm, dot_cy = wy, dot_pitch = (ux - 18 - dot_x0) / wm;
-		dots_paint(wlv);
-		for (int k = 1; k <= wm; k++)
-			hot_plain(HOT_P_WDOT0 + k, dot_x0 + dot_pitch * (k - 1), wy - LB / 2 - 6, dot_pitch, LB + 12);
-		dots_use(0);
-	}
-	/* optional shortcut buttons row: one-third and two-thirds wide */
-	if (has_btns()) {
-		double by = lay(L_BTN);
-		const StatusBtn *a = &status_btn_third, *b = &status_btn_wide;
-		double bx = x + 18, iw = PW - 36, vw = a->name && b->name ? (iw - TILE_GAP) / 3 : a->name ? iw : 0;
-		if (a->name) {   /* (narrow: the icon and the name, centred) */
-			round_frame(bx, by, vw, BTN_H, 18, 2, LIGHT);
-			double tw = text_w(SEMI, 11, a->name), gx = bx + (vw - tw - (a->icon ? 52 : 0)) / 2;
-			if (a->icon) a->icon(gx + 20, by + BTN_H / 2, 46, BLACK), gx += 52;
-			text_box(SEMI, 11, gx, by, tw + 4, BTN_H, LEFT, BLACK, a->name);
-			hot(HOT_P_THIRD, bx, by, vw, BTN_H, 18);
-			bx += vw + TILE_GAP;
-		}
-		if (b->name) {   /* (wide: the icon, the name, a line under it) */
-			double dw = x + PW - 18 - bx, tx = bx + (b->icon ? 86 : 24);
-			round_frame(bx, by, dw, BTN_H, 18, 2, LIGHT);
-			if (b->icon) b->icon(bx + 46, by + BTN_H / 2 + 2, 66, BLACK);
-			if (b->sub) {
-				text_box(SEMI, 11, tx, by + 8, bx + dw - 10 - tx, 40, LEFT, BLACK, b->name);
-				text_box(SANS, 8.5, tx, by + 44, bx + dw - 10 - tx, 30, LEFT, DARK, b->sub);
-			} else text_box(SEMI, 11, tx, by, bx + dw - 10 - tx, BTN_H, LEFT, BLACK, b->name);
-			hot(HOT_P_WIDE, bx, by, dw, BTN_H, 18);
-		}
-	}
-	if (has_row2()) {   /* (the CyberSlate: Today · To-do · Dream catcher, by status_row2_share: 1 1 2) */
-		int n = 0;
-		double sh = 0;
-		for (int k = 0; k < 3; k++)
-			if (status_row2[k].name) n++, sh += status_row2_share[k] > 0 ? status_row2_share[k] : 1;
-		double iw = PW - 36 - (n - 1) * TILE_GAP, bx2 = x + 18, y2 = lay(L_ROW2);
-		for (int k = 0; k < 3; k++) {
-			const StatusBtn *b = &status_row2[k];
-			if (!b->name) continue;
-			double w = iw * (status_row2_share[k] > 0 ? status_row2_share[k] : 1) / sh;
-			round_frame(bx2, y2, w, BTN_H, 18, 2, LIGHT);
-			double pt = 10.5, iw2 = b->icon ? 50 : 0;   /* (the name made smaller till it fits) */
-			if (b->sub && w > 300) {   /* wide layout: icon on the left with title and subtitle stacked */
-				double tx = bx2 + (b->icon ? 86 : 24);
-				if (b->icon) b->icon(bx2 + 46, y2 + BTN_H / 2 + 2, 66, BLACK);
-				text_box(SEMI, 11, tx, y2 + 8, bx2 + w - 10 - tx, 40, LEFT, BLACK, b->name);
-				text_box(SANS, 8.5, tx, y2 + 44, bx2 + w - 10 - tx, 30, LEFT, DARK, b->sub);
-			} else {
-				while (pt > 8 && text_w(SEMI, pt, b->name) + iw2 > w - 20) pt -= 0.5;
-				double tw = text_w(SEMI, pt, b->name), gx = bx2 + (w - tw - iw2) / 2;
-				if (b->icon) b->icon(gx + 20, y2 + BTN_H / 2, 46, BLACK), gx += 50;
-				text_box(SEMI, pt, gx, y2, tw + 4, BTN_H, LEFT, BLACK, b->name);
-			}
-			hot(HOT_P_R2_0 + k, bx2, y2, w, BTN_H, 18);
-			bx2 += w + TILE_GAP;
-		}
-	}
-	double ry = lay(L_BATT);
-	char t[64], sub[96];
-	if (status_beside_batt.name) {
-		/* CyberSlate layout: three boxed thirds under the tiles — Battery (under Bluetooth), Sync (under Wi-Fi),
-		 * and status_beside_batt (under SSH) */
-		double c0 = x + 18, c1 = c0 + TILE_W + TILE_GAP, c2 = c1 + TILE_W + TILE_GAP, vy = ry + 6, vh = ROW_H - 12;
-		round_frame(c0, vy, TILE_W, vh, 18, 2, LIGHT);   /* Battery */
-		draw_battery_icon(c0 + 40, vy + vh / 2, 46, 22, cap, chg);
-		batt_lines(t, sizeof(t), sub, sizeof(sub), 1);
-		double tx = c0 + 78, tw = c0 + TILE_W - 10 - tx;
-		fit_text(sub, sizeof(sub), SANS, 9.5, tw);
-		text_box(SEMI, 12, tx, vy + 2, tw, 42, LEFT, BLACK, cap < 0 ? "\xe2\x80\x94" : t);
-		text_box(SANS, 9.5, tx, vy + 40, tw, 34, LEFT, DARK, sub);
-		hot(HOT_P_BATT, c0, vy, TILE_W, vh, 18);
-		if (status_sync) {   /* Sync */
-			int busy = status_sync->busy(), res = status_sync->result();
-			round_frame(c1, vy, TILE_W, vh, 18, 2, LIGHT);
-			status_sync->icon(c1 + 42, vy + vh / 2, busy ? (int)(now_ms() / 500) % 4 : -1, res);
-			sync_sub(sub, sizeof(sub), busy);
-			double sx = c1 + 82, sw = c1 + TILE_W - 10 - sx;
-			fit_text(sub, sizeof(sub), SANS, 9.5, sw);
-			text_box(SEMI, 12, sx, vy + 2, sw, 42, LEFT, busy ? GRAY : BLACK, "Sync");
-			text_box(SANS, 9.5, sx, vy + 40, sw, 34, LEFT, DARK, sub);
-			if (!busy) hot(HOT_P_SYNC, c1, vy, TILE_W, vh, 18);
-		}
-		const StatusBtn *v = &status_beside_batt;   /* Vibe code */
-		round_frame(c2, vy, TILE_W, vh, 18, 2, LIGHT);
-		double vw = text_w(SEMI, 11, v->name), gx = c2 + (TILE_W - vw - (v->icon ? 52 : 0)) / 2;
-		if (v->icon) v->icon(gx + 20, vy + vh / 2, 46, BLACK), gx += 52;
-		text_box(SEMI, 11, gx, vy, vw + 4, vh, LEFT, BLACK, v->name);
-		hot(HOT_P_BESIDE, c2, vy, TILE_W, vh, 18);
-	} else {   /* full-width (sync) | Battery › row */
-		double bx = x + 4;
-		hline(x + 18, x + PW - 18, ry - 4, 1.5, LIGHT);
-		if (status_sync) {
-			double scx = x + 62, scy = ry + 32, sr = 26;
-			int busy = status_sync->busy(), res = status_sync->result();
-			round_frame(scx - sr, scy - sr, 2 * sr, 2 * sr, sr, 2.5, busy ? LIGHT : BLACK);
-			status_sync->icon(scx, scy, busy ? (int)(now_ms() / 500) % 4 : -1, res);
-			sync_sub(sub, sizeof(sub), busy);
-			text_box(SANS, 8, scx - 58, scy + sr + 2, 116, 26, CENTRE, DARK, sub);
-			if (!busy) hot(HOT_P_SYNC, x + 4, ry, 116, ROW_H - 4, 16);
-			fill_rect(x + 126, ry + 14, 1.5, ROW_H - 28, LIGHT);
-			bx = x + 128;
-		}
-		draw_battery_icon(bx + 52, ry + ROW_H / 2, 46, 22, cap, chg);
-		batt_lines(t, sizeof(t), sub, sizeof(sub), 0);
-		double tx = bx + 104, tw = x + PW - 60 - tx;
-		fit_text(sub, sizeof(sub), SANS, 10, tw);
-		text_box(SEMI, 12, tx, ry + 6, tw, 44, LEFT, BLACK, cap < 0 ? "Battery" : t);
-		text_box(SANS, 10, tx, ry + 44, tw, 36, LEFT, DARK, sub);
-		hot(HOT_P_BATT, bx, ry, x + PW - 4 - bx, ROW_H - 4, 16);
-		chevron(x + PW - 34, ry + ROW_H / 2);
-	}
+
+	/* Optional Row 3: Now Playing & Headset controls when Bluetooth audio is connected */
+	double ey = CC_ROW2_Y + CC_ROW2_H + 14.0;
 	if (play_shown()) {
-		/* ⏯ | the last played › (hidden when no Bluetooth audio is connected, or nothing is resumable) */
 		char pt[300], ps[300];
 		int pst = play_state(pt, sizeof(pt), ps, sizeof(ps));
-		double py = lay(L_PLAY), pcx = x + 62, pcy = py + PLAY_H / 2 - 2, pr = 32;
-		hline(x + 18, x + PW - 18, py - 4, 1.5, LIGHT);
-		double ptx = x + 128, ptw = x + PW - 60 - ptx;
+		double pcx = CC_PAD + 34, pcy = ey + PLAY_H / 2 - 2, pr = 26;
+		hline(CC_PAD, DW - CC_PAD, ey - 4, 1.5, LIGHT);
 		disc(pcx, pcy, pr, BLACK);
-		if (pst == 1) fill_rect(pcx - 11, pcy - 13, 8, 26, WHITE), fill_rect(pcx + 3, pcy - 13, 8, 26, WHITE);   /* ⏸ */
+		if (pst == 1) fill_rect(pcx - 9, pcy - 11, 6.5, 22, WHITE), fill_rect(pcx + 2.5, pcy - 11, 6.5, 22, WHITE);
 		else {
-			double tri[] = {pcx - 9, pcy - 15, pcx + 16, pcy, pcx - 9, pcy + 15};   /* ▶ */
+			double tri[] = {pcx - 7, pcy - 12, pcx + 13, pcy, pcx - 7, pcy + 12};
 			polygon(tri, 3, WHITE);
 		}
-		hot_shape(HOT_P_PLAY, x + 4, py, 116, PLAY_H - 4, pcx - pr, pcy - pr, 2 * pr, 2 * pr, pr);
-		fill_rect(x + 126, py + 14, 1.5, PLAY_H - 28, LIGHT);
-		fit_text(pt, sizeof(pt), SEMI, 11.5, ptw);
-		fit_text(ps, sizeof(ps), SANS, 9.5, ptw);
-		text_box(SEMI, 11.5, ptx, py + 8, ptw, 44, LEFT, BLACK, pt);
-		text_box(SANS, 9.5, ptx, py + 48, ptw, 34, LEFT, DARK, ps);
-		hot(HOT_P_PLAYROW, x + 128, py, PW - 132, PLAY_H - 4, 16);
-		chevron(x + PW - 34, py + PLAY_H / 2);
+		hot_shape(HOT_P_PLAY, CC_PAD, ey, 84, PLAY_H - 4, pcx - pr, pcy - pr, 2 * pr, 2 * pr, pr);
+		double ptx = CC_PAD + 88, ptw = DW - CC_PAD - 36 - ptx;
+		fit_text(pt, sizeof(pt), SEMI, 10.5, ptw);
+		fit_text(ps, sizeof(ps), SANS, 8.8, ptw);
+		text_box(SEMI, 10.5, ptx, ey + 6, ptw, 36, LEFT, BLACK, pt);
+		text_box(SANS, 8.8, ptx, ey + 40, ptw, 28, LEFT, DARK, ps);
+		hot(HOT_P_PLAYROW, ptx - 4, ey, DW - CC_PAD - (ptx - 4), PLAY_H - 4, 14);
+		chevron(DW - CC_PAD - 14, ey + PLAY_H / 2);
+		ey += PLAY_H + 6.0;
 	}
-	if (head_shown()) {   /* the headset: its name, battery, microphone; its own volume; ANC pills when supported */
-		double hy = lay(L_HEAD);
-		hline(x + 18, x + PW - 18, hy - 4, 1.5, LIGHT);
-		status_head.draw(x + 18, hy, PW - 36, head_h() - 4, HOT_P_HEAD0);
+	if (head_shown()) {
+		hline(CC_PAD, DW - CC_PAD, ey - 4, 1.5, LIGHT);
+		status_head.draw(CC_PAD, ey, inner, head_h() - 4, HOT_P_HEAD0);
 	}
 }
-static void ssh_done(int st, const char *out, void *ctx) {
-	(void)out, (void)ctx;
-	logm("status: ssh %s (exit %d)", ssh_on() ? "on" : "off", st);
-	ssh_busy = 0, ssh_switching = 0;
-	panel_changed();
-}
+
 static void c_enter(void) {
-	bd_free();   /* (sampled at the first draw, from the screen below as it is now) */
+	bd_free();
 	drawn_h = 0, area_h = 0, bd_y0 = 0;
-	wifi_ask_at = 0;
-	/* Avoid blocking on lipc when opening the panel: dark mode is queried once, then read from the framebuffer's
-	 * inverted flag via panel_inverted (xfbink.c); front light and SSID are fetched in the background. */
 	if (p_dark < 0 || !panel_inverted) p_dark = ui_dark_get();
 	else p_dark = panel_inverted() ? 1 : 0;
 	light_read_bg(light_changed);
@@ -820,71 +689,70 @@ static void c_enter(void) {
 	if (ssid_ws != 2) ssid[0] = 0;
 	if (ssid_ws != 0) ssid_ask();
 }
-static void open_app(Screen *s) { pop(); push(s); }
+static void open_app(Screen *s) { pop(); screenshot_discard(); push(s); }
 static void c_event(const Ev *e) {
-	if (e->type == EV_KEY) { pop(); return; }
-	play_fresh();   /* (a tap may change what plays: asked anew) */
+	if (e->type == EV_KEY) { pop(); screenshot_discard(); return; }
+	if (e->type == EV_SWIPE && e->dir == 'u') { pop(); screenshot_discard(); return; }
+	play_fresh();
 	if (e->type == EV_DOWN) {
 		int h = e->hot;
-		dot_warm = h > HOT_P_WDOT0 && h <= HOT_P_WDOT0 + DOTS_MAX;
-		dot_drag = dot_warm || (h > HOT_P_DOT0 && h <= HOT_P_DOT0 + DOTS_MAX), dot_moved = 0;
+		dot_warm = h > HOT_P_WDOT0 && h <= HOT_P_WDOT0 + DOTS_N;
+		dot_drag = dot_warm || (h > HOT_P_DOT0 && h <= HOT_P_DOT0 + DOTS_N), dot_moved = 0;
 		dots_use(dot_warm);
-		dot_was = dot_warm ? warmth_level() : light_level();
+		dot_was = val_to_dots(dot_warm ? warmth_level() : light_level());
 		if (dot_drag) {
-			int k = dot_level(e->x0);
-			if (dot_warm) warmth_set(k);
-			else light_set(k);
-			dots_show(k, WF_DU);
+			int v = dots_to_val(dot_idx_at(e->x0));
+			if (dot_warm) warmth_set(v);
+			else light_set(v);
+			dots_show(v, WF_DU);
 		}
 		dots_use(0);
 		return;
 	}
 	if (e->type == EV_MOVE && dot_drag) {
 		dots_use(dot_warm);
-		int k = dot_level(e->x), was = dot_warm ? warmth_level() : light_level();
+		int v = dots_to_val(dot_idx_at(e->x)), was = dot_warm ? warmth_level() : light_level();
 		if (fabs(e->x - e->x0) > 12) dot_moved = 1;
-		if (k != was) {
-			if (dot_warm) warmth_set(k);
-			else light_set(k);
-			dots_show(k, WF_DU);
+		if (v != was) {
+			if (dot_warm) warmth_set(v);
+			else light_set(v);
+			dots_show(v, WF_DU);
 		}
 		dots_use(0);
 		return;
 	}
-	if (e->type == EV_UP && dot_drag) {   /* (a tap on the first circle when it was the level: off) */
+	if (e->type == EV_UP && dot_drag) {
 		dot_drag = 0;
 		dots_use(dot_warm);
-		int k = dot_moved ? dot_level(e->x) : dot_level(e->x0);
+		int k = dot_moved ? dot_idx_at(e->x) : dot_idx_at(e->x0);
 		if (!dot_moved && k == 1 && dot_was == 1) k = 0;
-		if (dot_warm) warmth_set(k);
-		else light_set(k);
-		dots_show(k, WF_GL16);   /* (the DU steps' leftovers go) */
+		int v = dots_to_val(k);
+		if (dot_warm) warmth_set(v);
+		else light_set(v);
+		dots_show(v, WF_GL16);
 		dots_use(0);
-		redraw_overlay();   /* (the moon and sun grey out at the ends) */
+		redraw_overlay();
 		return;
 	}
 	if (e->type != EV_TAP) return;
 	int h = e->hot;
-	if (h > HOT_P_DOT0 && h <= HOT_P_WDOT0 + DOTS_MAX) return;   /* (the circles: the drag above did it) */
+	if (h > HOT_P_DOT0 && h <= HOT_P_WDOT0 + DOTS_N) return;
 	if (h == HOT_P_COOL || h == HOT_P_WARM) { warmth_set(h == HOT_P_WARM ? warmth_max() : 0), redraw_overlay(); return; }
-	if (((h == HOT_P_WIFI || h == HOT_P_SSH) && wifi_mode_held()) || (h == HOT_P_BT && bt_mode_held()) ||
-	    h == HOT_P_MODE_APP || (h == HOT_P_MODE && bt_mode_held())) {   /* (held by a mode, or the mode's own page) */
-		if (!status_mode.open) return;
-		pop();
-		status_mode.open();
+	if (h == HOT_P_DOWN || h == HOT_P_UP) { light_set(h == HOT_P_UP ? light_max() : 0), redraw_overlay(); return; }
+	if ((h == HOT_P_WIFI && wifi_mode_held()) || (h == HOT_P_BT && bt_mode_held())) {
+		open_app(&bluetooth_screen);
 		return;
 	}
-	if (h == HOT_P_MODE && status_mode.tap) { status_mode.tap(); redraw_overlay(); return; }
-	if ((h == HOT_P_WIFI || h == HOT_P_WIFI_APP) && wifi_own(NULL)) {   /* (its own network is up: its screen, where it is
-		stopped; never the radio off under it) */
+	if ((h == HOT_P_WIFI || h == HOT_P_WIFI_APP) && wifi_own(NULL)) {
 		Screen *o = wifi_own(NULL);
 		pop();
-		if (!stack_has(o)) push(o);   /* (under the panel already: the panel just goes) */
+		screenshot_discard();
+		if (!stack_has(o)) push(o);
 		return;
 	}
 	if (h == HOT_P_WIFI) {
 		int ws = wifi_state();
-		if (ws == 0 || ws == 3) wifi_tap();   /* (on; no internet: checks again) */
+		if (ws == 0 || ws == 3) wifi_tap();
 		else {
 			wifi_off("the control center");
 			if (wifi_user_switch) wifi_user_switch(0);
@@ -893,62 +761,69 @@ static void c_event(const Ev *e) {
 		int b = bt_state();
 		if (b == 0) bt_set(1);
 		else if (b == 1 || b == 2) bt_set(0);
-	} else if (h == HOT_P_SSH) {
-		if (ssh_busy || ssh_switching) return;
-		int on = ssh_on();
-		const char *sc = ssh_ctl_script();
-		char cmd[256];
-		snprintf(cmd, sizeof(cmd), "sh %s %s 2>&1", sc, on ? "stop" : "start");
-		ssh_busy = on ? 2 : 1, ssh_switching = 1;
-		logm("status: ssh %s", on ? "stop" : "start");
-		spawn(cmd, ssh_done, NULL);
-	} else if (h == HOT_P_DOWN || h == HOT_P_UP) light_set(h == HOT_P_UP ? light_max() : 0);   /* sun = full brightness,
-		moon = off */
-	else if (h == HOT_P_DARK) p_dark = !p_dark, ui_dark_set(p_dark);
-	else if ((h == HOT_P_HEAD0 || h == HOT_P_HEAD0 + 1 || (h >= HOT_P_HEAD0 + 3 && h <= HOT_P_HEAD0 + 7)) && status_head.tap)
+	} else if (h == HOT_P_DARK) {
+		p_dark = !p_dark, ui_dark_set(p_dark);
+	} else if (h == HOT_P_HOME) {
+		pop();
+		screenshot_discard();
+		power_go_home();
+		return;
+	} else if (h == HOT_P_SHOT && !lock_showing() && !stack_has_secure()) {
+		int ok = screenshot_take();
+		pop();
+		if (ok == 0) push(&screenshot_screen);
+		return;
+	} else if (h == HOT_P_TICKET && !lock_showing() && !stack_has_secure()) {
+		screenshot_discard();
+		tickets_from_panel();
+		return;
+	} else if (h == HOT_P_PWR) {
+		push(&power_opts_screen);
+		return;
+	} else if (h == HOT_P_SLEEP) {
+		pop();
+		screenshot_discard();
+		power_sleep_now("the control center's Sleep");
+		return;
+	} else if ((h == HOT_P_HEAD0 || h == HOT_P_HEAD0 + 1 || (h >= HOT_P_HEAD0 + 3 && h <= HOT_P_HEAD0 + 7)) && status_head.tap) {
 		status_head.tap(h - HOT_P_HEAD0);
-	else if (h == HOT_P_HEAD0 + 2 || h == HOT_P_HEAD0 + 8) return;   /* (the headset's row itself: nothing; not "outside") */
-	else if (h == HOT_P_SYNC && status_sync) status_sync->now();
-	else if (h == HOT_P_PLAY && status_play.toggle) {   /* (on in place, or its app opened playing: the panel gone then) */
+	} else if (h == HOT_P_HEAD0 + 2 || h == HOT_P_HEAD0 + 8) {
+		return;
+	} else if (h == HOT_P_PLAY && status_play.toggle) {
 		status_play.toggle();
 		if (top() != &status_screen) return;
 	} else if (h == HOT_P_PLAYROW && status_play.open) {
 		pop();
+		screenshot_discard();
 		status_play.open();
 		return;
-	}
-	else if ((h == HOT_P_THIRD || h == HOT_P_WIDE) && (h == HOT_P_THIRD ? status_btn_third : status_btn_wide).act) {
-		pop();   /* (closed first: what's under it is in front again, as the button's act expects) */
-		(h == HOT_P_THIRD ? status_btn_third : status_btn_wide).act();
+	} else if (h == HOT_P_WIFI_APP) {
+		open_app(wifi_app_screen);
 		return;
-	}
-	else if (h == HOT_P_BESIDE && status_beside_batt.act) {
+	} else if (h == HOT_P_BT_APP) {
+		open_app(&bluetooth_screen);
+		return;
+	} else if (h == HOT_P_BATT) {
+		open_app(&battery_screen);
+		return;
+	} else if (e->y > p_h()) {
 		pop();
-		status_beside_batt.act();
+		screenshot_discard();
 		return;
+	} else {
+		return;   /* tap on whitespace inside the panel: stay open */
 	}
-	else if (h >= HOT_P_R2_0 && h < HOT_P_R2_0 + 3 && status_row2[h - HOT_P_R2_0].act) {
-		pop();   /* (closed first, as the buttons above) */
-		status_row2[h - HOT_P_R2_0].act();
-		return;
-	}
-	else if (h == HOT_P_WIFI_APP) { open_app(wifi_app_screen); return; }
-	else if (h == HOT_P_BT_APP) { open_app(&bluetooth_screen); return; }
-	else if (h == HOT_P_SSH_APP) { open_app(&ssh_screen); return; }
-	else if (h == HOT_P_BATT) { open_app(&battery_screen); return; }
-	else { pop(); return; }   /* (outside: closed) */
 	redraw_overlay();
 }
 static void c_tick(void) {
-	if (bd_state == 1 && bd_make()) backdrop_around();   /* (the panel is up: now the blur behind) */
-	bt_tick(bt_events ? 30000 : 3000);   /* (btfd's changes come as events: main.c's radio watcher) */
+	if (bd_state == 1 && bd_make()) backdrop_around();
+	bt_tick(bt_events ? 30000 : 3000);
 	int ws = wifi_state();
 	if (ws != 2) ssid[0] = 0;
-	else if (ssid_ws != 2 || (!ssid[0] && now_ms() - ssid_at > 3000)) ssid_ask();   /* (just connected, or no name yet) */
+	else if (ssid_ws != 2 || (!ssid[0] && now_ms() - ssid_at > 3000)) ssid_ask();
 	ssid_ws = ws;
-	status_screen.tick_ms = status_sync && status_sync->busy() ? 500 : 0;   /* (the arrows turn) */
 	if (look_now() != p_look) redraw_overlay();
 }
-static void c_leave(void) { bd_free(); }   /* (1.5 MB) */
-Screen status_screen = {.name = "status", .enter = c_enter, .leave = c_leave, .draw = c_draw, .event = c_event, .tick = c_tick,
-			.overlay = 1, .area = c_area, .moves = 1};   /* (moves: the light's drag) */
+static void c_leave(void) { bd_free(); }
+Screen status_screen = {.name = "status", .enter = c_enter, .leave = c_leave, .draw = c_draw, .event = c_event,
+			.tick = c_tick, .overlay = 1, .area = c_area, .moves = 1};

@@ -14,18 +14,16 @@
 #include "ui.h"
 
 static unsigned char *mem;
-static int w = 758, h = 1024, dpi = 212, str;
+static int w = 1024, h = 758, dpi = 212, str, host_rot = 2;
 
 const char *fbink_version(void) { return "host"; }
 int fbink_open(void) { return 3; }
 int fbink_close(int fd) { (void)fd; return 0; }
-int fbink_init(int fd, const FBInkConfig *c) {
-	(void)fd, (void)c;
-	const char *s = getenv("CYBERSLATE_SCREEN");
-	if (s) sscanf(s, "%dx%d@%d", &w, &h, &dpi);
+static int host_alloc(void) {
 	str = (w + 31) & ~31;
 	free(mem);
 	mem = malloc((size_t)str * h);
+	if (!mem) return -1;
 	memset(mem, 0xFF, (size_t)str * h);
 	free(fb_rgb), free(fb_rgb_tag), free(fb_rgb_luma);
 	fb_rgb = fb_rgb_tag = fb_rgb_luma = NULL;
@@ -43,11 +41,30 @@ int fbink_init(int fd, const FBInkConfig *c) {
 	}
 	return 0;
 }
+int fbink_init(int fd, const FBInkConfig *c) {
+	(void)fd, (void)c;
+	const char *s = getenv("CYBERSLATE_SCREEN");
+	if (s) sscanf(s, "%dx%d@%d", &w, &h, &dpi);
+	host_rot = w >= h ? 2 : 1;
+	return host_alloc();
+}
+int host_fbink_set_rotate(int rot) {
+	int want_land = (rot == 0 || rot == 2);
+	int cur_land = (w >= h);
+	host_rot = rot & 3;
+	if (want_land != cur_land) {
+		int t = w;
+		w = h, h = t;
+		return host_alloc();
+	}
+	return 0;
+}
 int fbink_reinit(int fd, const FBInkConfig *c) { (void)fd, (void)c; return 0; }
 void fbink_get_state(const FBInkConfig *c, FBInkState *s) {
 	(void)c;
 	memset(s, 0, sizeof(*s));
 	s->screen_width = w, s->screen_height = h, s->scanline_stride = str, s->bpp = 8, s->screen_dpi = dpi;
+	s->current_rota = (uint8_t)host_rot;
 	s->has_color_panel = fb_rgb != NULL;
 	snprintf(s->device_name, sizeof(s->device_name), "host");
 	snprintf(s->device_codename, sizeof(s->device_codename), "preview");

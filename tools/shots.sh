@@ -180,7 +180,7 @@ export CYBERSLATE_BATT="$W/batt" CYBERSLATE_RUN_DIR="$W/run"
 export PATH="$W/bin:$PATH" CYBERSLATE_DIR="$W/dir" CYBERSLATE_HOME="$H" \
 	CYBERSLATE_BOOKS="$H/media/books" AUDIOBOOKS_DIR="$H/media/audiobooks" PODCASTS_DIR="$H/media/podcasts" \
 	WNKIT_RUN="$H/wnkit" WNKIT_SH="$W/bin/wnkit.sh" WNKIT_HOLD="$W/wnkit.hold" WNKIT_DATA="$H/wnkit-data" \
-	CYBERSLATE_SECRETS="$W/secrets" CYBERSLATE_SCREEN=1072x1448@300 CYBERSLATE_PREVIEW=1 CYBERSLATE_STORAGE_TEST=1 \
+	CYBERSLATE_SECRETS="$W/secrets" CYBERSLATE_SCREEN="${CYBERSLATE_SCREEN:-1680x1264@300}" CYBERSLATE_PREVIEW=1 CYBERSLATE_STORAGE_TEST=1 \
 	SHOT_NOW="${SHOT_NOW:-1794508200}" TZ="PST8PDT,M3.2.0,M11.1.0"
 
 # The home every screen starts from ($W/home0, copied to $H before each one, so no screen sees what another left

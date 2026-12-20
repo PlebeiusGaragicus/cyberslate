@@ -27,6 +27,7 @@
 #include "call.h"
 #include "media_session.h"
 #include "cyberslate.h"
+#include "apps_int.h"
 #include "shell.h"
 #include "editor.h"
 #include "speak.h"
@@ -46,30 +47,9 @@ static void on_sleeping(void) {
 	power_sleeping();
 	awake_sleeping();
 }
-/* the control center's second row: To-do, Today (over whatever is in front; a swipe up closes it), and Dream catcher.
- * Calendar is a Python app (pyapps/calendar): To-do is its first tab and Today is both its sleep face and a page of
- * its own; system shortcuts route to its screens via app_alias below */
 #define CAL_APP "calendar"
-static void cc_todo(void) { cyberslate_open("todo"); }
-static void cc_today(void) {   /* (over whatever is in front: its swipe up comes back here) */
-	logm("status: Today");
-	if (top() == &status_screen) pop();
-	pyapp_push_at(pyapp_screen(CAL_APP), "today");
-}
-static void icon_today(double cx, double cy, double s, int g) {   /* the Today page: a frame, the day's bar, a Sleep block, two columns */
-	double w = s * 0.62, h = s * 0.8, x = cx - w / 2, y = cy - h / 2;
-	round_frame(x, y, w, h, s * 0.04, s * 0.05, g);
-	fill_rect(x + s * 0.07, y + s * 0.08, w - s * 0.14, s * 0.09, g);
-	fill_rect(x + s * 0.07, y + h - s * 0.2, w * 0.45, s * 0.12, g);
-	for (int k = 0; k < 3; k++) fill_rect(x + w * 0.58, y + s * 0.26 + k * s * 0.13, w * 0.32, s * 0.04, g);
-	fill_rect(x + s * 0.07, y + s * 0.3, w * 0.45, s * 0.04, g);
-}
 static void woke(void) { cover_woke(shell_wake_src), power_woke(), awake_woke(); }   /* (prog_woke, `power 0`; what woke it:
 	cover.c first, awake.c takes it) */
-/* the control center's Boondocking (status_mode): its switch, its page (Settings › Bluetooth) */
-static int boon_on(void) { return radio_mode() == RADIO_BOONDOCKING; }
-static void boon_tap(void) { radio_mode_set(boon_on() ? RADIO_NORMAL : RADIO_BOONDOCKING, "the control center"); }
-static void bt_radio_open(void) { push(&bluetooth_screen); }
 static int face_syncs(const char *mode) { return (pyapp_sleep_caps(mode) & 2) != 0; }   /* (sleepscreen.c: it wakes for it) */
 static char face_boot_id[32];
 static double face_boot_at;
@@ -124,26 +104,16 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	}
 	wifi_off_keeps_bt = 1;   /* (Wi-Fi off in one tap; Bluetooth on again) */
 	wifi_app_screen = &wifinets_screen;   /* (the control center's Wi-Fi ›: saved networks) */
-	/* the control center layout: Bluetooth Wi-Fi Boondocking/SSH · Battery Sync Tickets · Today To-do Dream catcher
-	 * (status.c's top) */
 	status_batt_first = 1, status_bt_first = 1;
 	status_wifi_own = piggyback_status, wifi_own_net = piggyback_up;   /* (the Wi-Fi tile and the header's arcs while Piggyback's network is up) */
-	status_mode = (StatusMode){"Boondocking", boon_on, boon_tap, bt_radio_open, icon_tent};   /* (radio.c: over a half-height SSH) */
-	status_beside_batt = (StatusBtn){"Tickets", NULL, tickets_from_panel, icon_tickets};
-	status_row2[0] = (StatusBtn){"Today", NULL, cc_today, icon_today};
-	status_row2[1] = (StatusBtn){"To-do", NULL, cc_todo, icon_todo};
-	status_row2[2] = (StatusBtn){"Dream catcher", "A note to Journal", journal_quick_note, icon_dreamcatcher};   /* (Journal's
-		screen `quick`, over whatever is in front) */
-	status_row2_share[0] = status_row2_share[1] = 1, status_row2_share[2] = 2;   /* (Today, To-do small; Dream catcher wide) */
-	ui_blur = blur_backdrop;   /* (popups with .blur: the screen behind them blurred; Bitchit: none, its PW4 ghosts) */
-	ssh_share_open = ssh_share_push;   /* (SSH › Add a computer: a key for a laptop, sshshare.c; never on Bitchit) */
+	ui_blur = blur_backdrop;   /* (popups with .blur: the screen behind them blurred) */
+	ssh_share_open = ssh_share_push;   /* (SSH › Add a computer: a key for a laptop, sshshare.c) */
 	status_play = (StatusPlay){media_last_state, media_last_toggle, media_last_open};   /* (the control center's play row) */
 	status_head = headset_row;   /* (… and its headset row: headset.c) */
 	status_bt_linked = headset_linked;   /* (… and "connected" when the headset is there for calls alone) */
 	prog_told = headset_told;
 	headset_voice = voice_press, headset_changed = headset_ui_changed;
 	prog_headphones = media_avrcp;
-	status_sync = &srow_status_sync;   /* (its Sync row: statusrow.c) */
 	screensaver_cols = 3;   /* (its cards 3 across; Updates while asleep lives in Sync) */
 	prog_sleeping = on_sleeping;
 	prog_woke = woke;   /* (the power button: held again, the wake's press no tap: powermenu.c; what woke it: awake.c) */
@@ -226,7 +196,7 @@ static void pod_wifi_on(void) {
 static void pod_wifi_user(void) { wifi_need_for("Podcasts", 120000, 1); }   /* (its fetching keeps it after) */
 /* the apps whose data the sync brings (opening one 6 h after the last sync: a sync of everything) */
 static int sync_app(const char *app) {
-	static const char *const A[] = {"podcasts", "calendar", "day", "tomorrow", "todo", "today", "whitenoise", "messages", "blockclock", "mempool"};
+	static const char *const A[] = {"audio", "podcasts", "calendar", "day", "tomorrow", "todo", "today", "whitenoise", "messages", "blockclock", "mempool"};
 	for (size_t i = 0; i < sizeof(A) / sizeof(A[0]); i++)
 		if (!strncmp(app, A[i], strlen(A[i])) && (!app[strlen(A[i])] || app[strlen(A[i])] == ':')) return 1;
 	return 0;
@@ -544,6 +514,8 @@ void prog_setup_late(void) {
 	calsync_setup();   /* (the sync arrows, left of the Wi-Fi icon, on a Python app's screen that asks for them) */
 	prog_goto = pyapp_goto;   /* (`shot quizme+qdeck`: a Python app's own screens) */
 	header_is_close = closes_app;   /* (wifi_icon_visible stays NULL so the Wi-Fi arcs appear on every screen) */
+	header_genie_show = apps_genie_show;
+	header_genie_tap = apps_genie_open;
 	pop_root = root_to_apps;
 	ui_home = home_swipe;
 	ui_on_pagebtn = pagebtn_event;

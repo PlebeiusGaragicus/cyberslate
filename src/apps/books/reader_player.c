@@ -551,7 +551,10 @@ void rd_listen_button(int code) {
 		if (!rd_listening) rd_listen_start();
 		else rd_listen_pause(rd_listening == 1);
 	} else if (code == 1 || code == 2) rd_listen_pause(1);
-	else if ((code == 3 || code == 4) && rd_rlay) {
+	else if (code == 5) {
+		if (!rd_listening) rd_listen_start();
+		else if (rd_listening != 1) rd_listen_pause(0);
+	} else if ((code == 3 || code == 4) && rd_rlay) {
 		int nw = layout_nwords(rd_rlay), d = code == 3 ? 1 : -1, w = pl_word() + d * (int)(30 * WPS * PLAYER_RATES[rd_rs.rate]);
 		if (w < 0) w = 0;
 		if (w >= nw) w = nw - 1;

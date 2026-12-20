@@ -59,25 +59,22 @@ static int idle_secs(void) {   /* > 0: this SSH was started by a wake and stops 
 	char b[32];
 	return read_file("/var/run/kssh.idle", b, sizeof(b)) > 0 ? atoi(b) : 0;
 }
-static void wake_row(void) {
+static void wake_row(double y) {
 	int on = wake_on();
-	text_box(SEMI, 12, MARGIN, WAKE_Y, DW - 2 * MARGIN - 130, 44, LEFT, BLACK, "Back on after sleep");
-	text_box(SANS, 9, MARGIN, WAKE_Y + 40, DW - 2 * MARGIN - 130, 34, LEFT, DARK,
+	text_box(SEMI, 11.5, MARGIN, y, DW - 2 * MARGIN - 130, 40, LEFT, BLACK, "Back on after sleep");
+	text_box(SANS, 9, MARGIN, y + 38, DW - 2 * MARGIN - 130, 32, LEFT, DARK,
 		 ssh_stay_on() ? "Stay on: every wake starts SSH" : on ? "Each wake starts SSH; off again after 10 min with no login"
 			 : "Off: SSH stays off after a sleep");
-	switch_pill(DW - MARGIN - SWITCH_W, WAKE_Y + 8, on || ssh_stay_on(), ssh_stay_on() ? GRAY : BLACK);
-	hot_shape(HOT_WAKE, MARGIN, WAKE_Y - 6, DW - 2 * MARGIN, 88, DW - MARGIN - SWITCH_W, WAKE_Y + 8, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+	switch_pill(DW - MARGIN - SWITCH_W, y + 6, on || ssh_stay_on(), ssh_stay_on() ? GRAY : BLACK);
+	hot_shape(HOT_WAKE, MARGIN, y - 4, DW - 2 * MARGIN, 80, DW - MARGIN - SWITCH_W, y + 6, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 }
-/* "Stay on" dev mode: presence of ssh_stay_file disables the 2 h and idle auto-stops in sshd.sh, restarts SSH on
- * every wake and watcher start (sleepscreen.c), holds the Kindle awake while a login is active or within 30 min of
- * one (awake.c, sshd.sh watchdog), and turns itself and SSH off after 24 h with no login. */
-static void stay_row(void) {
+static void stay_row(double y) {
 	int on = ssh_stay_on();
-	text_box(SEMI, 12, MARGIN, STAY_Y, DW - 2 * MARGIN - 130, 44, LEFT, BLACK, "Stay on");
-	text_box(SANS, 9, MARGIN, STAY_Y + 40, DW - 2 * MARGIN - 130, 34, LEFT, DARK,
+	text_box(SEMI, 11.5, MARGIN, y, DW - 2 * MARGIN - 130, 40, LEFT, BLACK, "Stay on");
+	text_box(SANS, 9, MARGIN, y + 38, DW - 2 * MARGIN - 130, 32, LEFT, DARK,
 		 on ? "Never stops; keeps it awake 30 min after a login; off after a day unused" : "Off: SSH stops after 2 hours");
-	switch_pill(DW - MARGIN - SWITCH_W, STAY_Y + 8, on, BLACK);
-	hot_shape(HOT_STAY, MARGIN, STAY_Y - 6, DW - 2 * MARGIN, 88, DW - MARGIN - SWITCH_W, STAY_Y + 8, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+	switch_pill(DW - MARGIN - SWITCH_W, y + 6, on, BLACK);
+	hot_shape(HOT_STAY, MARGIN, y - 4, DW - 2 * MARGIN, 80, DW - MARGIN - SWITCH_W, y + 6, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 }
 
 static int ssh_running(void) {
@@ -156,43 +153,46 @@ static void enter(void) {
 }
 
 /* the Wi-Fi button, shown while there is no address */
-static void wifi_button(double y) {
+static void wifi_button(double cx, double y) {
 	const char *l = wifi_working ? "Wi-Fi: working…" : radio == 0 ? "Turn Wi-Fi on" : "Reconnect Wi-Fi";
-	double w = 420;
-	button(wifi_working ? -1 : HOT_WIFI, DW / 2 - w / 2, y, w, 76, l, 0);
+	double w = 360;
+	button(wifi_working ? -1 : HOT_WIFI, cx - w / 2, y, w, 70, l, 0);
 }
 
 static void draw(void) {
 	char s[256], ip[32];
 	clear_screen(WHITE);
 	header("SSH", ssh_share_open ? "Add a computer" : NULL, ssh_share_open ? HOT_SHARE : 0);
-	int on = ssh_running(), have_ip = os_net_ip(ip, sizeof(ip));
+	int on = ssh_running(), have_ip = os_net_ip(ip, sizeof(ip)), wide = DW > 900;
 	shown_sig = signature();
-	/* status pill */
-	double cy = 150;
+	double cy = HEADER_H + 46;
 	const char *st = on ? "SSH is on" : "SSH is off";
 	double w = text_w(SEMI, 13, st) + 80;
-	if (on) round_rect(DW / 2 - w / 2, cy - 30, w, 60, 30, BLACK);
-	else round_frame(DW / 2 - w / 2, cy - 30, w, 60, 30, 3, BLACK);
-	disc(DW / 2 - w / 2 + 34, cy, 8, on ? WHITE : BLACK);
-	text_box(SEMI, 13, DW / 2 - w / 2 + 50, cy - 30, w - 64, 60, CENTRE, on ? WHITE : BLACK, st);
+	if (on) round_rect(DW / 2 - w / 2, cy - 28, w, 56, 28, BLACK);
+	else round_frame(DW / 2 - w / 2, cy - 28, w, 56, 28, 3, BLACK);
+	disc(DW / 2 - w / 2 + 32, cy, 8, on ? WHITE : BLACK);
+	text_box(SEMI, 13, DW / 2 - w / 2 + 48, cy - 28, w - 62, 56, CENTRE, on ? WHITE : BLACK, st);
 
+	double btn_h = wide ? 86.0 : 110.0, btn_y = DH - btn_h - 20.0;
+	double sw_y = btn_y - (ssh_wake_file ? 86.0 : 0) - (ssh_stay_file ? 88.0 : 0) - (msg[0] ? 38.0 : 8.0);
 	if (on) {
+		double lx = MARGIN, lw = wide ? (DW - 2 * MARGIN - 36) * 0.44 : (DW - 2 * MARGIN);
+		double rx = wide ? (lx + lw + 36) : MARGIN, rw = wide ? (DW - MARGIN - rx) : (DW - 2 * MARGIN);
+		double py = wide ? (HEADER_H + 100) : 380;
 		if (!have_ip) {
-			text_box(SEMI, 17, MARGIN, 196, DW - 2 * MARGIN, 80, CENTRE, BLACK,
+			text_box(SEMI, 16, lx, HEADER_H + 108, lw, 64, CENTRE, BLACK,
 				 radio == 0 ? "Wi-Fi is off" : "Waiting for Wi-Fi…");
-			wifi_button(286);
+			wifi_button(lx + lw / 2, HEADER_H + 184);
 		} else {
 			int port = ssh_port();
-			text_box(BOLD, 26, MARGIN, 210, DW - 2 * MARGIN, 100, CENTRE, BLACK, ip);
+			text_box(BOLD, wide ? 23 : 26, lx, HEADER_H + 114, lw, 84, CENTRE, BLACK, ip);
 			if (port == 22) snprintf(s, sizeof(s), "ssh root@%s", ip);
 			else snprintf(s, sizeof(s), "ssh -p %d root@%s", port, ssh_name ? ssh_name : ip);
-			text_box(MONO, 10, MARGIN, 310, DW - 2 * MARGIN, 40, CENTRE, DARK, s);
+			text_box(MONO, 10, lx, HEADER_H + 202, lw, 40, CENTRE, DARK, s);
 		}
-		double py = 380, x = MARGIN + 24, rw = DW - 2 * MARGIN - 48;
-		panel(MARGIN, py, DW - 2 * MARGIN, 230);
+		panel(rx, py, rw, 214);
 		snprintf(s, sizeof(s), "%d · key login only", ssh_port());
-		kv_row(x, py + 12, rw, "Port", s);
+		kv_row(rx + 22, py + 10, rw - 44, "Port", s);
 		long t0 = started_at(), left = (MAX_SECS - (time(NULL) - t0)) / 60;
 		time_t end = t0 + MAX_SECS;
 		char at[32];
@@ -201,36 +201,28 @@ static void draw(void) {
 		if (ssh_stay_on()) snprintf(s, sizeof(s), "never (Stay on)");
 		else if (idle > 0) snprintf(s, sizeof(s), "%d min with no login, or %s", idle / 60, at[0] == '0' ? at + 1 : at);
 		else snprintf(s, sizeof(s), "in %ld min (%s)", left < 0 ? 0 : left, at[0] == '0' ? at + 1 : at);
-		kv_row(x, py + 62, rw, "Stops by itself", s);
-		text(SANS, 10, x, py + 122, DARK, "Host key (SHA256)");
-		text_wrap(MONO, 8.5, x, py + 160, rw, 2, 0, LEFT, BLACK, fp[0] ? (strncmp(fp, "SHA256:", 7) ? fp : fp + 7) : "…");
-		if (!ssh_stay_file) text_wrap(SANS, 10, MARGIN, 640, DW - 2 * MARGIN, ssh_wake_file ? 2 : 3, 0, LEFT, BLACK,
-			  ssh_wake_file ? "While SSH is on the Kobo stays awake. The power button turns SSH off and puts "
-					  "the Kobo to sleep."
-					: "While SSH is on the Kobo stays awake. Pressing the power button turns SSH off and puts "
-					  "the Kobo to sleep.");
+		kv_row(rx + 22, py + 58, rw - 44, "Stops by itself", s);
+		text(SANS, 9.5, rx + 22, py + 114, DARK, "Host key (SHA256)");
+		text_wrap(MONO, 8.2, rx + 22, py + 148, rw - 44, 2, 0, LEFT, BLACK, fp[0] ? (strncmp(fp, "SHA256:", 7) ? fp : fp + 7) : "…");
+		if (!ssh_stay_file) text_wrap(SANS, 9.5, MARGIN, sw_y - 68, DW - 2 * MARGIN, 2, 0, LEFT, BLACK,
+			  "While SSH is on the Kobo stays awake. Pressing the power button turns SSH off and puts the Kobo to sleep.");
 	} else {
 		int port = ssh_port();
-		if (ssh_stay_file)   /* (shorter: "Stay on" has the room below) */
-			snprintf(s, sizeof(s), "Turning it on turns Wi-Fi on and starts an SSH server on port %d (key login only; %d key%s). "
-					       "It keeps the Kobo awake.", port, keys, keys == 1 ? "" : "s");
-		else snprintf(s, sizeof(s),
-			 "Turning it on %sstarts an SSH server on Wi-Fi port %d (key login only; %d key%s in "
-			 "%s). It keeps the Kobo awake and stops by itself after 2 hours, "
-			 "or when you put the Kobo to sleep.",
-			 ssh_script ? "turns Wi-Fi on and " : "", port, keys, keys == 1 ? "" : "s",
-			 ssh_keys_file ? ssh_keys_file : "cyberslate/ssh/authorized_keys");
-		text_wrap(SANS, 11, MARGIN, 230, DW - 2 * MARGIN, 0, 0, LEFT, BLACK, s);
-		double py = ssh_stay_file ? 410 : 470;   /* (room for the Wi-Fi button above "Stay on") */
-		panel(MARGIN, py, DW - 2 * MARGIN, 80);
-		kv_row(MARGIN + 24, py + 18, DW - 2 * MARGIN - 48, "Wi-Fi",
+		snprintf(s, sizeof(s),
+			 "Turning it on turns Wi-Fi on and starts an SSH server on port %d (key login only; %d key%s). "
+			 "It keeps the Kobo awake.", port, keys, keys == 1 ? "" : "s");
+		double ty = HEADER_H + 104;
+		ty = text_wrap(SANS, 10.5, MARGIN, ty, DW - 2 * MARGIN, 3, 0, LEFT, BLACK, s) + 18;
+		panel(MARGIN, ty, DW - 2 * MARGIN, 72);
+		kv_row(MARGIN + 24, ty + 14, DW - 2 * MARGIN - 48, "Wi-Fi",
 		       have_ip ? ip : radio == 0 ? "off (airplane mode)" : "not connected");
-		if (!have_ip) wifi_button(py + (ssh_stay_file ? 100 : 110));
+		if (!have_ip) wifi_button(DW / 2, ty + 88);
 	}
-	if (ssh_stay_file) stay_row();
-	if (ssh_wake_file) wake_row();
-	if (msg[0]) text_wrap(SANS, 10, MARGIN, ssh_wake_file ? 806 : 750, DW - 2 * MARGIN, ssh_wake_file ? 1 : 2, 0, CENTRE, BLACK, msg);
-	button(HOT_TOGGLE, MARGIN, 840, DW - 2 * MARGIN, 110,
+	double ry = sw_y;
+	if (ssh_stay_file) stay_row(ry), ry += 86.0;
+	if (ssh_wake_file) wake_row(ry), ry += 84.0;
+	if (msg[0]) text_wrap(SANS, 9.5, MARGIN, btn_y - 36, DW - 2 * MARGIN, 1, 0, CENTRE, BLACK, msg);
+	button(HOT_TOGGLE, MARGIN, btn_y, DW - 2 * MARGIN, btn_h,
 	       busy ? (on ? "Stopping…" : "Starting…") : on ? "Turn SSH off" : "Turn SSH on", 1);
 }
 
