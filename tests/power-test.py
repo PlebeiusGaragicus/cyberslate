@@ -41,7 +41,7 @@ check("▾, a card: that sleep screen chosen", s.logged("screensaver: blockclock
 s.tap(*PWR); s.tap(*RESTART)
 check("Restart once: asks again", not os.path.exists(f"{tmp}/restart"))
 s.tap(*RESTART); time.sleep(2.5)
-check("Restart twice: restarts", s.logged("power: Restart") and os.path.exists(f"{tmp}/restart"))
+check("Restart twice: restarts", s.logged("power: Restart") and s.logged("open power_going") and os.path.exists(f"{tmp}/restart"))
 s.close()
 
 s = Slate("todo", host=host, env=env)

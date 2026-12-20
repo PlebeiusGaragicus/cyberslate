@@ -34,7 +34,8 @@
 #define MENU_IDLE_MS 30000.0
 static double tap_at = -1e9, woke_at = -1e9, menu_at;
 static int asleep;   /* from power 1 (power_sleeping) to power 0 (power_woke): a press then is powerd's (the wake) */
-Screen power_menu_screen, power_opts_screen;
+static int going, going_off;   /* 1 once Restart or Turn off is confirmed; full-screen shutdown screen stays up */
+Screen power_menu_screen, power_opts_screen, power_going_screen;
 
 static int menu_up(void) {   /* the power menu or the screenshot is up (a press closes them) */
 	Screen *t = top();
@@ -47,7 +48,7 @@ static void menu_close(void) {
 static int held_mode(void) { return button_mode() != BUTTON_KINDLE; }   /* (the shortcuts' mode) */
 void power_menu_close(void) { menu_close(); }   /* (cyberslate.h: awake.c, before any sleep) */
 void power_menu_toggle(void) {   /* open or close Shortcuts overlay directly (page-turn button gesture) */
-	if (asleep || lock_showing()) return;
+	if (going || asleep || lock_showing()) return;
 	dictate_cancel("the page button");
 	if (pyapp_capture_active()) {
 		logm("page button: active capture stopped");
@@ -61,7 +62,7 @@ void power_menu_toggle(void) {   /* open or close Shortcuts overlay directly (pa
 	push(&power_menu_screen);
 }
 void power_go_home(void) {   /* return straight to Apps Home (page-turn button gesture) */
-	if (asleep || lock_showing()) return;
+	if (going || asleep || lock_showing()) return;
 	dictate_cancel("the page button");
 	if (pyapp_capture_active()) {
 		logm("page button: active capture stopped");
@@ -74,7 +75,7 @@ void power_go_home(void) {   /* return straight to Apps Home (page-turn button g
 	cyberslate_close_app();
 }
 void power_take_screenshot(void) {   /* capture the visible screen directly (page-turn button gesture) */
-	if (asleep || lock_showing() || stack_has_secure()) return;
+	if (going || asleep || lock_showing() || stack_has_secure()) return;
 	dictate_cancel("the page button");
 	if (menu_up()) menu_close(), redraw_now(RD_FAST);
 	screenshot_stage();
@@ -103,12 +104,13 @@ static void power_sleep(const char *why) {
 	awake_sleep("power", why);
 }
 void power_sleep_now(const char *why) {
-	if (asleep) return;
+	if (going || asleep) return;
 	power_sleep(why);
 }
 
 void power_tap(void) {
 	double t = now_ms();
+	if (going) return;
 	if (asleep || t - woke_at < WOKE_MS) { logm("power button: the press that woke it: nothing"); return; }
 	/* Stop active voice capture (PTT hold or Continuous recording) first so the power button acts as a
 	 * universal stop without opening Shortcuts or sleeping, and without discarding recorded speech. */
@@ -260,24 +262,47 @@ static void pm_tick(void) {
 Screen power_menu_screen = {.name = "power_menu", .enter = pm_enter, .draw = pm_draw, .event = pm_event, .tick = pm_tick,
 			    .leave = pm_leave, .tick_ms = 1000, .overlay = 1, .blur = 1, .area = pm_area};
 
+/* ---- Full-screen shutdown / restart screen (flashed cleanly over the whole panel on confirmation) --------------- */
+static void pg_enter(void) {
+	if (!going && getenv("CYBERSLATE_POWER_OFF")) going_off = 1;
+}
+static void pg_draw(void) {
+	static const char *NAME = "CYBERSLATE";
+	clear_screen(WHITE);
+	apps_wordmark_load();
+	double cx = DW / 2, gy = 382;
+	ring(cx, gy, 52, 2.5, LIGHT);
+	power_glyph(cx, gy, 88, BLACK);
+	double w0 = text_w(CYBER, 20, NAME), c0 = cap_h(CYBER, 20);
+	double pt = 20 * (DW - 2 * MARGIN - 120.0) / (w0 > 1 ? w0 : 1);
+	if (c0 > 0.5 && 20 * 44.0 / c0 < pt) pt = 20 * 44.0 / c0;
+	double cap = cap_h(CYBER, pt), asc = ascent(CYBER, pt);
+	double wy = 478;
+	text(CYBER, pt, (DW - text_w(CYBER, pt, NAME)) / 2, wy - (asc - cap), BLACK, NAME);
+	double ry = wy + cap + 30;
+	hline(cx - 140, cx + 140, ry, 2.0, LIGHT);
+	text_box(SEMI, 14, MARGIN, ry + 26, DW - 2 * MARGIN, 50, CENTRE, BLACK,
+		 going_off ? "Turning off\xe2\x80\xa6" : "Restarting\xe2\x80\xa6");
+	if (going_off)
+		text_wrap(SANS, 10, MARGIN + 60, ry + 86, DW - 2 * MARGIN - 120, 3, 0, CENTRE, DARK,
+			  "Hold the power button to start it again.");
+}
+static void pg_event(const Ev *e) { (void)e; }
+Screen power_going_screen = {.name = "power_going", .enter = pg_enter, .draw = pg_draw, .event = pg_event};
+
 /* ---- ⏻'s popover: Restart, Turn off (each a second tap: "Tap again to …"), over the ⏻ ------------------------- */
 #define PO_X PM_X
 #define PO_W 460.0
 #define PO_H 330.0
 #define PO_Y (ROW2_Y - 14 - PO_H)
 static int armed;   /* HOT_RESTART or HOT_OFF asked once */
-static const char *going;   /* "Restarting…" / "Turning off…": drawn, then done */
 static Rect po_area(void) { return drect(PO_X - 4, PO_Y - 4, PO_W + 16, PO_H + 16); }
-static void po_enter(void) { armed = 0, going = NULL; }
+static void po_enter(void) { armed = 0; }
 static void po_draw(void) {
 	round_rect(PO_X + 8, PO_Y + 8, PO_W, PO_H, 22, BLACK);
 	round_rect(PO_X, PO_Y, PO_W, PO_H, 22, WHITE);
 	round_frame(PO_X, PO_Y, PO_W, PO_H, 22, 4, BLACK);
 	double x = PO_X + 24, w = PO_W - 48;
-	if (going) {
-		text_wrap(SANS, 11, x, PO_Y + 40, w, 0, 0, LEFT, BLACK, going);
-		return;
-	}
 	text_wrap(SANS, 8.5, x, PO_Y + 14, w, 3, 0, LEFT, DARK,
 		  startup_only_active() || powerd_active()
 			  ? "Turn off: powers down completely. Hold the power button to start it again."
@@ -292,10 +317,13 @@ static void po_event(const Ev *e) {
 		if (armed != e->hot) { armed = e->hot; redraw_overlay(); return; }
 		int off = e->hot == HOT_OFF;
 		logm("power: %s", off ? "Turn off" : "Restart");
-		going = off ? "Turning off\xe2\x80\xa6 Hold the power button to start it again." : "Restarting\xe2\x80\xa6";
+		going = 1, going_off = off;
+		push(&power_going_screen);
+		wait_ink();
+		redraw_now(RD_FLASH);
+		wait_ink();
 		const char *ov = getenv(off ? "CYBERSLATE_POWEROFF_CMD" : "CYBERSLATE_RESTART_CMD");
 		if (ov && *ov) {
-			redraw_overlay();
 			run_bg(ov);
 			return;
 		}
@@ -303,7 +331,6 @@ static void po_event(const Ev *e) {
 			startup_power(off);
 			return;
 		}
-		redraw_overlay();
 		run_bg(off ? "sleep 2; sync; poweroff" : "sleep 2; lipc-set-prop com.lab126.powerd deviceRestart 1");
 		return;
 	}

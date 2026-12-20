@@ -153,7 +153,7 @@ void icon_moon(double cx, double cy, double r, int g, int bg);   /* a crescent (
 /* app_screensaver.c: Screensaver (Apps › Settings): Today, the Block Clock, Amazon's book cover, or a photo */
 extern Screen screensaver_screen;
 /* the power button, the CyberSlate's all the time (powermenu.c) */
-extern Screen power_menu_screen, power_opts_screen;
+extern Screen power_menu_screen, power_opts_screen, power_going_screen;
 /* Apps › Settings › Button (app_button.c): power button & hardware page-turn button gestures */
 enum { BUTTON_KINDLE, BUTTON_MENU };
 int button_mode(void);
