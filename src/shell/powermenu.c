@@ -90,9 +90,8 @@ void power_take_screenshot(void) {   /* capture the visible screen directly (pag
  * is covered: on wake the sleep screen briefly covers our window, and releasing the hold there hands the button back
  * to powerd mid-press; if Amazon's UI covers us for 2 s, shell.c closes the app anyway. */
 void power_hold_sync(void) {
-	if (asleep) return;   /* (let go for the sleep, taken again at the wake) */
+	if (asleep) return;
 	powerkey_take(1);
-	powerkey_keep();   /* (powerd's property: acsbtfd's restart sets it 0) */
 }
 
 /* the Kindle sleeps: a player's sleep screen while one plays, else really (awake.c's awake_sleep) */
@@ -304,9 +303,7 @@ static void po_draw(void) {
 	round_frame(PO_X, PO_Y, PO_W, PO_H, 22, 4, BLACK);
 	double x = PO_X + 24, w = PO_W - 48;
 	text_wrap(SANS, 8.5, x, PO_Y + 14, w, 3, 0, LEFT, DARK,
-		  startup_only_active() || powerd_active()
-			  ? "Turn off: powers down completely. Hold the power button to start it again."
-			  : "Turn off: Amazon's screen says \"restarting\", but the Kindle turns off. Hold the power button to start it.");
+		  "Turn off: powers down completely. Hold the power button to start it again.");
 	button(HOT_RESTART, x, PO_Y + 126, w, 86, armed == HOT_RESTART ? "Tap again to restart" : "Restart", 0);
 	button(HOT_OFF, x, PO_Y + 226, w, 86, armed == HOT_OFF ? "Tap again to turn off" : "Turn off", 0);
 }
@@ -327,11 +324,7 @@ static void po_event(const Ev *e) {
 			run_bg(ov);
 			return;
 		}
-		if (startup_only_active() || powerd_active()) {
-			startup_power(off);
-			return;
-		}
-		run_bg(off ? "sleep 2; sync; poweroff" : "sleep 2; lipc-set-prop com.lab126.powerd deviceRestart 1");
+		startup_power(off);
 		return;
 	}
 	armed = 0;   /* (a tap outside the popover: back to the shortcuts) */

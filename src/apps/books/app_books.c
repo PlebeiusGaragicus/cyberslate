@@ -233,25 +233,14 @@ static void catalog_read(int st, const char *out, void *ctx) {
 static void load(int force) {
 	struct stat s;
 	char st[256], dirs[1024];
-	int off = snprintf(st, sizeof(st), "%s %ld", sort_mode, stat("/var/local/cc.db", &s) == 0 ? (long)s.st_mtime : 0L);
+	int off = snprintf(st, sizeof(st), "%s", sort_mode);
 	snprintf(dirs, sizeof(dirs), "%s", reader_books_dirs());
 	for (char *sv, *d = strtok_r(dirs, " \t", &sv); d && off < (int)sizeof(st) - 24; d = strtok_r(NULL, " \t", &sv))
 		off += snprintf(st + off, sizeof(st) - (size_t)off, " %ld", stat(d, &s) == 0 ? (long)s.st_mtime : 0L);
 	if (!force && loaded_once && !strcmp(st, stamp)) return;
 	snprintf(stamp, sizeof(stamp), "%s", st);
 	loading = 1;
-	if (startup_is_kobo() || access("/var/local/cc.db", R_OK) != 0) {
-		catalog_read(0, "", NULL);
-		return;
-	}
-	char cmd[2048];
-	snprintf(cmd, sizeof(cmd),
-		 "sqlite3 -separator \"$(printf '\\037')\" /var/local/cc.db \"SELECT replace(replace(p_titles_0_nominal, "
-		 "char(10), ' '), char(31), ' '), p_location, ifnull(p_thumbnail, ''), ifnull(p_percentFinished, 0), "
-		 "ifnull(p_cdeType, ''), p_uuid, ifnull(p_lastAccess, 0), CASE WHEN %s THEN 1 ELSE 0 END FROM Entries "
-		 "WHERE p_location LIKE '/mnt/us/%%';\"",
-		 LIBRARY_WHERE);   /* every entry with a file: the hidden ones (store books, …) keep their files out too */
-	spawn(cmd, catalog_read, NULL);
+	catalog_read(0, "", NULL);
 }
 
 static void enter(void) {
@@ -327,10 +316,7 @@ static void draw(void) {
 	if (!nbooks) {
 		text_box(SEMI, 14, MARGIN, 380, DW - 2 * MARGIN, 60, CENTRE, BLACK, "No books yet");
 		text_wrap(SANS, 10, MARGIN + 30, 460, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK,
-			  startup_is_kobo()
-				  ? "Tap + to send EPUB books from your phone or computer with the LocalSend app."
-				  : "Tap + to send books from your phone or computer with the LocalSend app, copy them over USB, or use "
-				    "Send to Kindle. Books only in the cloud aren't listed: download them in Amazon's Library first.");
+			  "Tap + to send EPUB books from your phone or computer with the LocalSend app.");
 		return;
 	}
 	covers_for_page();
@@ -398,66 +384,6 @@ static void fmt_date(char *out, size_t n, long t) {
 	struct tm *tm = localtime(&tt);
 	snprintf(out, n, "%s %d, %d", mon[tm->tm_mon], tm->tm_mday, tm->tm_year + 1900);
 }
-/* "First Last, First Last" from the catalog's credits JSON */
-static void authors_of(const char *json, char *out, size_t n) {
-	out[0] = 0;
-	const char *p = json;
-	while ((p = strstr(p, "\"display\":\""))) {
-		p += 11;
-		size_t len = strcspn(p, "\"");
-		char name[128];
-		snprintf(name, sizeof(name), "%.*s", (int)len, p);
-		p += len;
-		char *c = strstr(name, ", "), fixed[160];
-		if (c && !strstr(c + 2, ", ")) {   /* "Last, First" */
-			*c = 0;
-			snprintf(fixed, sizeof(fixed), "%s %s", c + 2, name);
-		} else snprintf(fixed, sizeof(fixed), "%s", name);
-		size_t k = strlen(out);
-		snprintf(out + k, n - k, "%s%s", k ? ", " : "", fixed);
-	}
-}
-static const char *format_of(const char *mime) {
-	if (strstr(mime, "kfx")) return "KFX";
-	if (strstr(mime, "mobi8")) return "AZW3";
-	if (strstr(mime, "mobipocket")) return "MOBI";
-	if (strstr(mime, "topaz")) return "Topaz";
-	if (strstr(mime, "pdf")) return "PDF";
-	if (!strcmp(mime, "text/plain")) return "Text";
-	const char *s = strchr(mime, '/');
-	return s ? s + 1 : mime;
-}
-
-static void got_details(int st, const char *out, void *ctx) {
-	(void)st, (void)ctx;
-	char *row = strndup(out, strcspn(out, "\n")), *f[8] = {0};
-	int n = 0;
-	for (char *q = row; n < 8;) {
-		f[n++] = q;
-		char *s = strchr(q, '\037');
-		if (!s) break;
-		*s = 0;
-		q = s + 1;
-	}
-	if (n == 8) {
-		snprintf(d.title, sizeof(d.title), "%s", f[0]);
-		authors_of(f[1], d.authors, sizeof(d.authors));
-		snprintf(d.fmt, sizeof(d.fmt), "%s", format_of(f[2]));
-		double b = atof(f[3]);
-		if (b >= 1048576) snprintf(d.size, sizeof(d.size), "%.1f MB", b / 1048576);
-		else snprintf(d.size, sizeof(d.size), "%.0f KB", b / 1024);
-		fmt_date(d.added, sizeof(d.added), atol(f[4]));
-		fmt_date(d.opened, sizeof(d.opened), atol(f[5]));
-		snprintf(d.pub, sizeof(d.pub), "%s", f[6]);
-		/* personal documents often carry an epoch here (the send date): only a real year */
-		d.year[0] = 0;
-		if ((f[7][0] == '1' || f[7][0] == '2') && strlen(f[7]) >= 5 && f[7][4] == '-')
-			snprintf(d.year, sizeof(d.year), "%.4s", f[7]);
-	}
-	free(row);
-	if (top() == &book_sheet_screen) redraw(RD_FULL);
-}
-
 static void fill_file_details(const Book *b) {
 	if (!b || !b->loc || !b->loc[0]) return;
 	struct stat st;
@@ -470,37 +396,6 @@ static void fill_file_details(const Book *b) {
 		else snprintf(d.size, sizeof(d.size), "%.0f KB", sz / 1024);
 		fmt_date(d.added, sizeof(d.added), (long)st.st_mtime);
 	}
-}
-
-static void read_in_kindle(void) {
-	/* the reader wants the path percent-encoded ("URI Syntax" errors on spaces) */
-	char uri[2048] = "app://com.lab126.booklet.reader", *o = uri + strlen(uri);
-	for (const unsigned char *p = (const unsigned char *)sel->loc; *p && o < uri + sizeof(uri) - 4; p++) {
-		if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || strchr("/._-", *p))
-			*o++ = (char)*p;
-		else o += sprintf(o, "%%%02X", *p);
-	}
-	*o = 0;
-	char line[2300];
-	snprintf(line, sizeof(line), "%s/logs/library.txt", cs_home);
-	FILE *f = fopen(line, "a");
-	if (f) {
-		time_t t = time(NULL);
-		char ts[32];
-		strftime(ts, sizeof(ts), "%F %T", localtime(&t));
-		fprintf(f, "%s open %s\n", ts, uri);
-		fclose(f);
-	}
-	char q[2100];
-	sh_quote(q, sizeof(q), uri);
-	snprintf(line, sizeof(line), "lipc-set-prop com.lab126.appmgrd start %s", q);
-	/* say so at once: Amazon's UI takes a moment */
-	clear_screen(WHITE);
-	char m[600];
-	snprintf(m, sizeof(m), "Opening %s…", sel->title);
-	text_wrap(SEMI, 13, MARGIN + 30, 440, DW - 2 * MARGIN - 60, 3, 0, CENTRE, BLACK, m);
-	update_all(WF_GL16, 0);
-	after_exit(line);
 }
 
 /* ---- the sheet: the book, lifted ---------------------------------------------------------------------------------
@@ -551,7 +446,7 @@ static int sheet_buttons(SheetBtn *b) {   /* Read | Read and Listen | Listen | C
 			b[n++] = (SheetBtn){HOT_LISTEN_BOOK, "Listen", icon_headphones};
 		}
 		b[n++] = (SheetBtn){HOT_ASK_AGENT, "Chat", icon_bot_head};
-	} else if (sel->uuid[0]) b[n++] = (SheetBtn){HOT_KINDLE, "Read in Kindle", icon_open_book};
+	}
 	return n;
 }
 
@@ -563,17 +458,7 @@ static void sheet_enter(void) {
 	snprintf(d.title, sizeof(d.title), "%s", sel->title);
 	ensure_cover(sel);
 	if (sel->thumb) small = image_load(sel->thumb, px(CL_W), px(CL_H));
-	if (!sel->uuid[0]) { fill_file_details(sel); return; }
-	char cmd[1024];   /* (the author, from the catalog: book_enter's query) */
-	snprintf(cmd, sizeof(cmd),
-		 "sqlite3 -separator \"$(printf '\\037')\" /var/local/cc.db \"SELECT replace(p_titles_0_nominal, char(10), ' '), "
-		 "ifnull(j_credits, ''), ifnull(p_mimeType, ''), ifnull(p_diskUsage, 0), ifnull(p_modificationTime, 0), "
-		 "ifnull(p_lastAccess, 0), ifnull(p_publisher, ''), ifnull(p_publicationDate, '') FROM Entries "
-		 "WHERE p_uuid = '%s';\"",
-		 sel->uuid);
-	unsigned m = spawn_mark();
-	spawn(cmd, got_details, NULL);
-	ui_run_since(m, getenv("CYBERSLATE_PREVIEW") ? 3000 : 400);
+	fill_file_details(sel);
 }
 static void sheet_leave(void) { gray_free(&small); }
 static void sheet_draw(void) {
@@ -658,7 +543,6 @@ static void sheet_event(const Ev *e) {
 	if (e->hot == HOT_READ) { open_ours(0); return; }
 	if (e->hot == HOT_LISTEN_BOOK) { open_ours(1); return; }
 	if (e->hot == HOT_READ_ALONG) { open_ours(2); return; }
-	if (e->hot == HOT_KINDLE && sel->uuid[0]) { read_in_kindle(); return; }
 	if (e->hot == HOT_ASK_AGENT) { reader_prepare(sel->loc, sel->title, ask_ready, cant_read); return; }
 	if (e->hot == HOT_BOOKFACE) return;   /* (the book itself: nothing, not a close) */
 	if (e->hot == HOT_TRAY) return;   /* (the tray between its tiles: nothing) */

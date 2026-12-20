@@ -220,20 +220,17 @@ void icon_screensaver(double cx, double cy, double s, int g);
 /* startup.c: Start up (Apps › Settings): Kindle, Apps (over Amazon's UI), or CyberSlate only (boot straight into
  * CyberSlate with Amazon's UI and Java held back, boot-once failsafe, and on-demand Settings › Kindle) */
 extern Screen startup_screen;
-extern int startup_stay;        /* this app process stays through sleep (Apps or CyberSlate-only mode) */
-int startup_on(void);           /* config/startup.conf says start=apps or start=only */
+extern int startup_stay;        /* always 1: CyberSlate stays alive through sleep */
+int startup_on(void);
 int startup_only_on(void);      /* config/startup.conf says start=only (boot straight into CyberSlate) */
-int startup_only_active(void);  /* this boot is running in CyberSlate-only mode (lab126_gui held back) */
-int startup_is_kobo(void);      /* runtime OS check: 1 if stock UI is Kobo's nickel (/usr/local/Kobo/nickel) */
-void startup_leave(void);       /* the app closes on purpose: Amazon's side until Apps opens (Apps mode) */
-void startup_entered(void);     /* one of our windowed apps opened (reclaims Amazon UI if returning from Kindle) */
-void startup_open_kindle(void); /* Settings › Kindle: exit to Amazon UI (starting lab126_gui if stopped) */
-void startup_power(int off);    /* Power menu Restart / Turn off in CyberSlate-only mode (runs startup.sh) */
+int startup_only_active(void);  /* this boot is running in CyberSlate-only mode */
+void startup_leave(void);
+void startup_entered(void);
+void startup_open_kobo(void);   /* Settings › Kobo: exit to stock Kobo Nickel UI */
+void startup_power(int off);    /* Power menu Restart / Turn off (runs kobo-startup.sh) */
 void startup_note_frame(void);  /* boot-once failsafe: first live frame presented */
 void startup_note_input(void);  /* boot-once failsafe: first real user touch/key/button handled */
 void startup_heartbeat(unsigned beat); /* runtime watchdog: update /tmp/cyberslate/heartbeat while awake */
-void startup_boot(void);        /* the watcher's start: Apps at power-on (Apps mode, once per boot) */
-void startup_wake(void);        /* the watcher at a wake: Apps again if ours died */
 int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_s,
 		       const char *const *lines, int nlines, const char *png_path);
 void apps_wordmark_load(void);  /* load remembered CYBERSLATE wordmark font into CYBER */
@@ -335,8 +332,6 @@ extern int lock_pin;            /* PIN among Unlock's modes (the CyberSlate's pr
 void lock_arm(void);            /* power 1: on top, for the wake */
 void lock_woke(void);           /* power 0 (or started locked): the 10 s start */
 int lock_open(const char *why); /* the lock, if it's up, opened without a slide (cover.c: the cover opened); 1 if it was */
-int x_covered(void);           /* (shell.c) X says our window is covered entirely (the sleep screen, or a window over ours) */
-int x_obscured(void);          /* (shell.c) X says our window is partly or fully covered (an Amazon modal dialog, or sleep) */
 int lock_showing(void);         /* the lock is on the stack: nothing may open over it (the headphones' Play) */
 void icon_unlock(double cx, double cy, double s, int g);
 /* app_nightshift.c: Settings › Night Shift, dark mode by itself (sunset to sunrise, or set times) */
@@ -411,11 +406,9 @@ int headset_look(void);              /* all of it as one number: a change means 
 void headset_event(int what);        /* (the shell's `headset N`: 1 something changed, 2 its voice-assistant press) */
 extern void (*headset_voice)(void);  /* … what that press does (cyberslate.c) */
 int headset_linked(void);           /* a headset is connected for calls, as last told (no file read: its events keep it) */
-int headset_calls_now(void);        /* … as our stack's files say now (for a process that isn't the app: radio.c's guard) */
+int headset_calls_now(void);        /* … queried directly from cyberslate-btd */
 extern void (*headset_changed)(void);   /* … and what a change does when the control center isn't up (the players' pill) */
-void headset_watch_main(void (*tell)(const char *what, int value));   /* the watcher child's body (shell.c's prog_watch_main) */
 extern Screen *screensaver_photos;      /* app_screensaver.c: Photos, to pick the photo (NULL: none) */
-extern void (*watch_started)(const char *launch);   /* watch.c: the program's, as its watcher starts (NULL: none) */
 void tickets_from_panel(void), icon_tickets(double cx, double cy, double s, int g);
 /* a new ticket with that picture, and its marks (markup.c's strokes: NP points; 0 none) */
 void tickets_from_pixels(const unsigned char *px, int w, int h, int stride, const float *pts, int np);
@@ -461,9 +454,7 @@ void sleepscreen_unsave(void);   /* those gone again (only if they're ours) */
  * + h rows; in RAM, gone at the wake. SLEEP_UNDER is the one drawn; .app (the app's, before its lock lands in the fb)
  * and .watch (the daemon's) are the two grabs it is chosen from */
 #define SLEEP_UNDER run_path("sleep-under")
-#define HIBERNATED run_path("hibernated")   /* this sleep went to disk (sleepscreen.c, from its suspending to the next goingToScreenSaver; cover.c) */
-#define LOCK_SHOWN run_path("lock-shown")   /* the app's pid while its lock shows after a wake (lockscreen.c):
-						* a sleep then keeps the last frame, the screen being the lock */
+#define LOCK_SHOWN run_path("lock-shown")   /* the app's pid while its lock shows after a wake (lockscreen.c) */
 int sleep_grab(const char *path);   /* /dev/fb0 → PATH: 0 = saved */
 const char *sleep_under_path(void);  /* app_screensaver.c: the grab None draws (SLEEP_UNDER; CYBERSLATE_SLEEP_UNDER: tests) */
 
@@ -618,8 +609,8 @@ const char *radio_mode_word(int m);           /* "Boondocking", "No emissions"; 
 long radio_mode_since(void);                  /* when the mode came on (an epoch; 0 none) */
 void radio_mode_set(int m, const char *who);  /* the user's tap: M on (its radios off), or RADIO_NORMAL */
 void radio_init(void);                        /* (prog_init) the hook every radio-on asks */
-void radio_guard_start(void);                 /* (the watcher) the guard: a radio on in a mode goes off again */
-int radio_look_main(int argc, char **argv);   /* `rossini radio-look SECONDS`: the guard's look, once a second, by hand and for the test */
+void radio_guard_look(const char *why);       /* enforce radio modes and idle Bluetooth auto-off */
+int radio_look_main(int argc, char **argv);   /* `cyberslate radio-look SECONDS` */
 void pinknoise_sleep_prep(void);             /* (awake.c, before any sleep) its sleep screen closed, the button given back */
 void icon_pinknoise(double cx, double cy, double s, int g);   /* its tile: a moon and waves */
 #endif

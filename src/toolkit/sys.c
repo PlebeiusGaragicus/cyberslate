@@ -1,10 +1,5 @@
 /*
- * sys.c — child processes, the log, files, and the Kindle's lipc properties.
- *
- * lipc-get-prop / lipc-set-prop are separate programs (the lipc library is
- * dynamic and glibc; we are static musl), so each call is a fork + exec.
- * Slow-ish (tens of ms), so screens fetch them in the background (spawn) and
- * redraw when the answer arrives; sets are fire-and-forget.
+ * sys.c — child processes, logging, atomic files, hardware sysfs helpers, and dark-mode hooks.
  */
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -27,7 +22,7 @@
 
 #include "ui.h"
 
-const char *cs_dir = "/mnt/us/cyberslate", *cs_home = "/mnt/us/cyberslate";
+const char *cs_dir = "/opt/cyberslate", *cs_home = "/mnt/onboard/cyberslate";
 
 double now_ms(void) {
 	struct timespec ts;
@@ -419,8 +414,7 @@ int exists(const char *path) { return access(path, F_OK) == 0; }
 int storage_present(void) {
 	const char *t = getenv("CYBERSLATE_STORAGE_TEST");   /* previews: pretend it's there */
 	if (t) return *t == '1';
-	if (exists("/mnt/us/documents")) return 1;
-	return cs_home && strncmp(cs_home, "/mnt/us", 7) != 0 && exists(cs_home);
+	return cs_home && exists(cs_home);
 }
 
 /* ---- child processes ------------------------------------------------------------------ */
@@ -629,68 +623,20 @@ void kill_tree(pid_t pid, int sig) {
 	kill(pid, sig);
 }
 
-/* ---- lipc ---------------------------------------------------------------------------------- */
-/* Pass the type flag (-s/-i): without it, lipc-get-prop tries int first and makes the publisher log two
- * "different type" errors on every string property query (e.g. wifid cmState). */
-static int lipc_get(const char *type, const char *svc, const char *prop, char *out, size_t n) {
-	char cmd[256];
-	snprintf(cmd, sizeof(cmd), "lipc-get-prop %s %s %s 2>/dev/null", type, svc, prop);
-	run(cmd, out, n);
-	out[strcspn(out, "\n")] = 0;
-	return out[0] ? 0 : -1;
-}
-int lipc_get_str(const char *svc, const char *prop, char *out, size_t n) { return lipc_get("-s", svc, prop, out, n); }
-int lipc_get_int(const char *svc, const char *prop, int def) {
-	char b[64];
-	if (lipc_get("-i", svc, prop, b, sizeof(b)) < 0) return def;
-	char *e;
-	long v = strtol(b, &e, 10);
-	return e == b ? def : (int)v;
-}
-/* lipc-set-prop tries int first when no type flag is given, logging a "different type" error on string
- * properties (wifid scan, cmd ensureConnection, btfd BTenable/Disconnect/Unbond). Use lipc_set_str_bg for strings. */
-void lipc_set_bg(const char *svc, const char *prop, const char *val) {
-	char cmd[512], q[300];
-	sh_quote(q, sizeof(q), val);
-	snprintf(cmd, sizeof(cmd), "lipc-set-prop %s %s %s 2>/dev/null", svc, prop, q);
-	run_bg(cmd);
-}
-void lipc_set_str_bg(const char *svc, const char *prop, const char *val) {
-	char cmd[512], q[300];
-	sh_quote(q, sizeof(q), val);
-	snprintf(cmd, sizeof(cmd), "lipc-set-prop -s %s %s %s 2>/dev/null", svc, prop, q);
-	run_bg(cmd);
-}
-
-/* System dark mode (winmgr epdcMode Y8 / Y8INV under X11, or direct /dev/fb0 grayscale=2 via ui_dark_direct_*
- * when running without X11). 1 dark, 0 light, -1 unsupported. */
+/* System dark mode (direct /dev/fb0 invert via ui_dark_direct_*). 1 dark, 0 light, -1 unsupported. */
 int (*ui_dark_direct_get)(void);
 int (*ui_dark_direct_set)(int on);
 int ui_dark_get(void) {
-	if (ui_dark_direct_get) return ui_dark_direct_get();
-	char b[32] = "";
-	run("lipc-get-prop -s com.lab126.winmgr epdcMode 2>/dev/null", b, sizeof(b));
-	b[strcspn(b, "\n")] = 0;
-	return !strcmp(b, "Y8INV") ? 1 : !strcmp(b, "Y8") ? 0 : -1;
+	return ui_dark_direct_get ? ui_dark_direct_get() : -1;
 }
-void ui_dark_set(int on) {   /* (under X11, Amazon's listener refreshes the root; directly, fb0 ioctl + full redraw) */
-	if (ui_dark_direct_set && ui_dark_direct_set(on) == 0) return;
-	logm("dark mode %s", on ? "on" : "off");
-	run_bg(on ? "lipc-set-prop -s com.lab126.winmgr epdcMode Y8INV" : "lipc-set-prop -s com.lab126.winmgr epdcMode Y8");
+void ui_dark_set(int on) {
+	if (ui_dark_direct_set) ui_dark_direct_set(on);
 }
 
-/* Amazon's UI doesn't see our taps (kinput holds the touchscreen), so tell
- * powerd ourselves that the Kindle is in use: it resets its idle timer. */
+/* Record non-input activity so awake.c tracks active jobs. */
 static double awake_asked = -1e9;
-double keep_awake_at(void) { return awake_asked; }   /* the last keep_awake (the CyberSlate's idle sleep, powermenu.c) */
-void keep_awake(void) {
-	static double last = -1e9;
-	awake_asked = now_ms();
-	if (now_ms() - last < 20000) return;
-	last = now_ms();
-	if (access("/var/run/cyberslate/powerd.sock", F_OK) == 0) return;   /* (cyberslate-powerd: CyberSlate's awake.c owns idle sleep) */
-	run_bg("lipc-set-prop -i com.lab126.powerd touchScreenSaverTimeout 1");
-}
+double keep_awake_at(void) { return awake_asked; }
+void keep_awake(void) { awake_asked = now_ms(); }
 
 int wifi_ip(char *out, size_t n) {
 	out[0] = 0;

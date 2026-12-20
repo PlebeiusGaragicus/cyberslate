@@ -113,8 +113,10 @@ class Mempool(http.server.BaseHTTPRequestHandler):
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Mempool)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 with open(f"{h4}/blockclock/settings.conf", "a") as f: f.write("api=http://127.0.0.1:%d/api\n" % srv.server_address[1])
-e = dict(ENV, CYBERSLATE_HOME=h4, CYBERSLATE_LOG=f"{h4}/logs/sleep.txt", CYBERSLATE_FAKE_IP="192.168.1.9")
-subprocess.run([host, "sleep-sync", "--force"], env=e, capture_output=True, timeout=200)
+from mock_daemons import MockDaemons
+with MockDaemons(f"{TMP}/s", wifi_radio=1, wifi_state="CONNECTED") as md:
+    e = dict(ENV, **md.env(), CYBERSLATE_HOME=h4, CYBERSLATE_LOG=f"{h4}/logs/sleep.txt", CYBERSLATE_FAKE_IP="192.168.1.9")
+    subprocess.run([host, "sleep-sync", "--force"], env=e, capture_output=True, timeout=200)
 st = read(f"{h4}/blockclock/cache/stats").split()
 check("4. the wake's sync: the new height and price kept", st[:2] == ["999999", "101234.00"], str(st) + read(f"{h4}/logs/sleep.txt")[-300:])
 check("4. … and the history (prices.txt)", read(f"{h4}/blockclock/cache/prices.txt").count("\n") >= 300)
@@ -144,7 +146,7 @@ subprocess.run([host, "shot", "screensaver", f"{TMP}/6s.png", "4000"], env=e, ca
 check("6. Screensaver offers it: its card captured", os.path.exists(f"{h6}/pyapps/quizme.face.png"), read(f"{h6}/logs/shot.txt")[-300:])
 from drive import Slate
 s = Slate("screensaver", host=host, env={k: e[k] for k in ("CYBERSLATE_DIR",)}, seed=h6, wait=2.5)
-s.tap(139, 867, wait=1.0)   # (the seventh card: after Today, Block Clock, Book cover, Photo, None, Mempool)
+s.tap(619, 687, wait=1.0)   # (the sixth card: after Today, Block Clock, Photo, None, Mempool)
 check("6. chosen there", "mode=quizme" in read(f"{s.home}/config/screensaver.conf"), read(f"{s.home}/config/screensaver.conf") + s.logtext()[-300:])
 s.close()
 with open(f"{h6}/config/screensaver.conf", "w") as f: f.write("mode=quizme\n")

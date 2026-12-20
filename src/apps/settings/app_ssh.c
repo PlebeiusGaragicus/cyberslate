@@ -46,7 +46,7 @@ enum { HOT_TOGGLE = 1, HOT_WIFI, HOT_WAKE, HOT_SHARE, HOT_STAY };
 #define WAKE_Y 734.0   /* the switch's row (ssh_wake_file set) */
 #define STAY_Y 636.0   /* "Stay on" row above WAKE_Y (replaces the explanatory note when ssh_stay_file is set) */
 
-static int ssh_port(void) { return startup_is_kobo() ? 22 : PORT; }
+static int ssh_port(void) { return 22; }
 static void ensure_parent(const char *path) {
 	char dir[600];
 	snprintf(dir, sizeof(dir), "%s", path);
@@ -128,11 +128,8 @@ static void ask_radio(void) {
 			char b[8];
 			snprintf(b, sizeof(b), "%d\n", r);
 			got_radio(0, b, NULL);
-			return;
 		}
 	}
-	radio_busy = 1;
-	spawn("lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null", got_radio, NULL);
 }
 
 static void enter(void) {
@@ -207,19 +204,19 @@ static void draw(void) {
 		text(SANS, 10, x, py + 122, DARK, "Host key (SHA256)");
 		text_wrap(MONO, 8.5, x, py + 160, rw, 2, 0, LEFT, BLACK, fp[0] ? (strncmp(fp, "SHA256:", 7) ? fp : fp + 7) : "…");
 		if (!ssh_stay_file) text_wrap(SANS, 10, MARGIN, 640, DW - 2 * MARGIN, ssh_wake_file ? 2 : 3, 0, LEFT, BLACK,
-			  ssh_wake_file ? "While SSH is on the Kindle stays awake. The power button turns SSH off and puts "
-					  "the Kindle to sleep."
-					: "While SSH is on the Kindle stays awake. Pressing the power button turns SSH off and puts "
-					  "the Kindle to sleep.");
+			  ssh_wake_file ? "While SSH is on the Kobo stays awake. The power button turns SSH off and puts "
+					  "the Kobo to sleep."
+					: "While SSH is on the Kobo stays awake. Pressing the power button turns SSH off and puts "
+					  "the Kobo to sleep.");
 	} else {
 		int port = ssh_port();
 		if (ssh_stay_file)   /* (shorter: "Stay on" has the room below) */
 			snprintf(s, sizeof(s), "Turning it on turns Wi-Fi on and starts an SSH server on port %d (key login only; %d key%s). "
-					       "It keeps the Kindle awake.", port, keys, keys == 1 ? "" : "s");
+					       "It keeps the Kobo awake.", port, keys, keys == 1 ? "" : "s");
 		else snprintf(s, sizeof(s),
 			 "Turning it on %sstarts an SSH server on Wi-Fi port %d (key login only; %d key%s in "
-			 "%s). It keeps the Kindle awake and stops by itself after 2 hours, "
-			 "or when you put the Kindle to sleep.",
+			 "%s). It keeps the Kobo awake and stops by itself after 2 hours, "
+			 "or when you put the Kobo to sleep.",
 			 ssh_script ? "turns Wi-Fi on and " : "", port, keys, keys == 1 ? "" : "s",
 			 ssh_keys_file ? ssh_keys_file : "cyberslate/ssh/authorized_keys");
 		text_wrap(SANS, 11, MARGIN, 230, DW - 2 * MARGIN, 0, 0, LEFT, BLACK, s);
@@ -263,12 +260,6 @@ static void event(const Ev *e) {
 		if (netd_active()) {
 			logm("ssh: wifi %s (cyberslate-netd)", radio == 0 ? "on" : "ensure");
 			netd_cmd(radio == 0 ? "on" : "ensure", NULL, 0);
-		} else if (radio == 0) {
-			logm("ssh: wirelessEnable 1");
-			lipc_set_bg("com.lab126.cmd", "wirelessEnable", "1");
-		} else {
-			logm("ssh: wifi ensureConnection");
-			lipc_set_str_bg("com.lab126.cmd", "ensureConnection", "wifi");
 		}
 		wifi_working = 1, wifi_since = now_ms();
 		redraw(RD_FAST);

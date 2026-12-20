@@ -27,7 +27,7 @@ fi
 [ $bad = 0 ] || { echo "check: the build failed: nothing else run"; exit 1; }
 
 n=0
-for f in device/*.sh device/sshd/sshd.sh device/whitenoise/wnkit.sh device/scriptlets/*.sh device/migrations/*.sh; do
+for f in device/*.sh device/whitenoise/wnkit.sh device/migrations/*.sh; do
 	[ -f "$f" ] || continue
 	sh -n "$f" 2>/dev/null || { say "sh -n $f" FAILED; bad=1; }
 	n=$((n + 1))

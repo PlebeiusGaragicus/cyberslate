@@ -163,7 +163,7 @@ static int pid_file_alive(const char *path) {
 	return pid > 0 && kill(pid, 0) == 0;
 }
 int ssh_is_running(void) { return pid_file_alive(awake_ssh_pidfile()); }   /* (apps.h) */
-const char *ssh_ctl_script(void) { return ssh_script ? ssh_script : "/mnt/us/sshd/sshd.sh"; }   /* (apps.h) */
+const char *ssh_ctl_script(void) { return ssh_script ? ssh_script : "/opt/cyberslate/kobo-ssh.sh"; }   /* (apps.h) */
 static void dur(char *o, size_t n, long s) {
 	if (s < 0) s = 0;
 	if (s < 90) snprintf(o, n, "%ld s", s);
@@ -284,30 +284,45 @@ static void publish(void) {
 	if (write_file(PUB, b) != 0) return;
 	snprintf(said, sizeof(said), "%s", now_s), said_touch = touch, said_at = now_ms();
 }
-static int backlight_raw(void) {   /* the front light's own number (the Basic: sgm3756, 0-2047); -1: none to read */
-	static char path[300];
+static int backlight_raw(int *max_out) {
+	static char path[300], max_path[300];
 	static int tried;
 	char b[32];
 	if (!tried) {
 		tried = 1;
 		const char *e = getenv("CYBERSLATE_BACKLIGHT");
-		DIR *d = e ? NULL : opendir("/sys/class/backlight");
-		struct dirent *de;
-		if (e) snprintf(path, sizeof(path), "%s", e);
-		while (d && !path[0] && (de = readdir(d)))
-			if (de->d_name[0] != '.') snprintf(path, sizeof(path), "/sys/class/backlight/%s/brightness", de->d_name);
-		if (d) closedir(d);
+		if (e && *e) {
+			snprintf(path, sizeof(path), "%s", e);
+			char *sl = strrchr(path, '/');
+			if (sl) snprintf(max_path, sizeof(max_path), "%.*s/max_brightness", (int)(sl - path), path);
+		} else if (exists("/sys/class/backlight/mxc_msp430.0/brightness")) {
+			snprintf(path, sizeof(path), "/sys/class/backlight/mxc_msp430.0/brightness");
+			snprintf(max_path, sizeof(max_path), "/sys/class/backlight/mxc_msp430.0/max_brightness");
+		} else {
+			DIR *d = opendir("/sys/class/backlight");
+			struct dirent *de;
+			while (d && !path[0] && (de = readdir(d)))
+				if (de->d_name[0] != '.' && !strstr(de->d_name, "lm3630a")) {
+					snprintf(path, sizeof(path), "/sys/class/backlight/%s/brightness", de->d_name);
+					snprintf(max_path, sizeof(max_path), "/sys/class/backlight/%s/max_brightness", de->d_name);
+				}
+			if (d) closedir(d);
+		}
+	}
+	if (max_out) {
+		int m = max_path[0] && read_file(max_path, b, sizeof(b)) > 0 ? atoi(b) : 0;
+		*max_out = m > 0 ? m : 100;
 	}
 	return path[0] && read_file(path, b, sizeof(b)) > 0 ? atoi(b) : -1;
 }
-static void awake_cols(char *o, size_t n) {   /* (battlog_more: in the watcher's child, once a minute; files only) */
+static void awake_cols(char *o, size_t n) {
 	char b[96], holds[16] = "-";
-	int pid = 0, bt = -1, lv = -1, mx = 24;
+	int pid = 0, bt = -1, lv = -1, mx = 24, raw_max = 100;
 	long touch = 0, idle = -1;
 	if (read_file(PUB, b, sizeof(b)) > 0 && sscanf(b, "%d %ld %15s %d", &pid, &touch, holds, &bt) == 4 && pid > 0 && kill(pid, 0) == 0) {
 		idle = (long)time(NULL) - touch;
 		if (idle < 0) idle = 0;
-	} else {   /* (our app isn't up: what the files say, the rest not known) */
+	} else {
 		int k = 0;
 		bt = -1;
 		if (exists(awake_ssh_pidfile())) holds[k++] = 'S';
@@ -315,81 +330,28 @@ static void awake_cols(char *o, size_t n) {   /* (battlog_more: in the watcher's
 		if (!k) holds[k++] = '-';
 		holds[k] = 0;
 	}
-	int raw = backlight_raw();
+	int raw = backlight_raw(&raw_max);
 	if (read_file(LIGHT_LAST, b, sizeof(b)) > 0 && sscanf(b, "%d %d", &lv, &mx) < 1) lv = -1;
-	if (lv > 0 && mx > 0 && mx != 24) lv = (lv * 24 + mx / 2) / mx, lv = lv < 1 ? 1 : lv;   /* (another Kindle's scale: as 0-24) */
-	if (raw == 0) lv = 0;   /* (out, whatever was last set: powerd's own fade at the sleep) */
-	else if (raw > 0 && lv <= 0) {   /* (lit, and not by us: the level by the number, an estimate) */
-		lv = 1 + (int)lround(23 * log(raw / 7.0) / log(2047 / 7.0));
+	if (lv > 0 && mx > 0 && mx != 24) lv = (lv * 24 + mx / 2) / mx, lv = lv < 1 ? 1 : lv;
+	if (raw == 0) lv = 0;
+	else if (raw > 0 && lv <= 0) {
+		if (raw_max <= 100) lv = (raw * 24 + raw_max / 2) / raw_max;
+		else lv = 1 + (int)lround(23 * log(raw / 7.0) / log((double)raw_max / 7.0));
 		lv = lv < 1 ? 1 : lv > 24 ? 24 : lv;
 	}
 	snprintf(o, n, " %d %d %ld %s", bt, lv, idle, holds);
 }
 
 /* ---- what woke it --------------------------------------------------------------------------------------------------- */
-static time_t slept_wall;   /* `power 1`'s time (0: none yet) */
-static int res_pending, res_secs, out_pending, out_src;   /* `resumed N` came; `power 0` came, and its `wakesrc` */
+static int res_pending, res_secs, out_pending, out_src;
 static double res_at, out_at;
-static time_t res_wall;
-static char said_stamp[24];   /* the syslog stamp of powerd's reason line last said: not said for a second wake */
-/* powerd's last "def:sm:wakeup:from=STATE,reason = REASON" not older than SINCE in the syslog's tail; 1: found */
-static int syslog_reason(time_t since, char *state, size_t sn, char *reason, size_t rn, char *stamp, size_t tn) {
-	FILE *f = fopen(env_or("CYBERSLATE_SYSLOG", "/var/log/messages"), "r");
-	if (!f) return 0;
-	fseek(f, 0, SEEK_END);
-	long size = ftell(f), from = size > SYSLOG_TAIL ? size - SYSLOG_TAIL : 0;
-	char *buf = size > 0 ? malloc((size_t)(size - from) + 1) : NULL, want[24];
-	if (!buf) { fclose(f); return 0; }
-	fseek(f, from, SEEK_SET);
-	size_t got = fread(buf, 1, (size_t)(size - from), f);
-	fclose(f);
-	buf[got] = 0;
-	struct tm tm;
-	localtime_r(&since, &tm);
-	strftime(want, sizeof(want), "%y%m%d:%H%M%S", &tm);   /* syslog timestamps: local time, YYMMDD:HHMMSS.mmm */
-	int found = 0;
-	static const char KEY[] = "def:sm:wakeup:from=";
-	for (char *p = buf; (p = strstr(p, KEY)); p += sizeof(KEY) - 1) {
-		char *ls = p, st[24], rs[80];
-		while (ls > buf && ls[-1] != '\n') ls--;
-		if (strncmp(ls, want, 13) < 0) continue;
-		if (sscanf(p + sizeof(KEY) - 1, "%23[^,],reason = %79[A-Za-z0-9_.-]", st, rs) != 2) continue;
-		snprintf(state, sn, "%s", st), snprintf(reason, rn, "%s", rs);
-		snprintf(stamp, tn, "%.17s", ls);
-		found = 1;
-	}
-	free(buf);
-	return found;
-}
-static void wake_say(int out) {   /* OUT: the sleep screen went (`power 0`); 0: out of a suspend, still asleep */
-	char state[24] = "", reason[80] = "", stamp[24] = "", what[120] = "", raw[260];
-	time_t since = res_pending ? res_wall - 10 : slept_wall;
-	int found = since > 0 && syslog_reason(since, state, sizeof(state), reason, sizeof(reason), stamp, sizeof(stamp)) &&
-		    strcmp(stamp, said_stamp);
-	if (found) snprintf(said_stamp, sizeof(said_stamp), "%s", stamp);
-	else reason[0] = 0;
-	const char *code = strstr(reason, "POWERD_WAKEUP_REASON_");
-	code = code ? code + 21 : "";
+static void wake_say(int out) {
+	char what[120] = "", raw[200];
 	if (out && out_src == 1) snprintf(what, sizeof(what), "the power button");
 	else if (out && out_src == 6) snprintf(what, sizeof(what), "the cover opened");
-	else if (!strcmp(code, "POWER_BUTTON")) snprintf(what, sizeof(what), "the power button");
-	else if (!strcmp(code, "RTC")) {
-		const char *dot = strchr(reason, '.');   /* ("hibernate_s2h.POWERD_WAKEUP_REASON_RTC": whose alarm) */
-		if (dot && dot > reason && strncmp(reason, "unknown.", 8))
-			snprintf(what, sizeof(what), "the RTC, %.*s's alarm", (int)(dot - reason), reason);
-		else snprintf(what, sizeof(what), "the RTC, an alarm with no name");   /* ("unknown.": set by powerd's rtcWakeup) */
-	} else if (!strcmp(code, "USB_PLUG_IN")) snprintf(what, sizeof(what), "the charger plugged in");
-	else if (!strcmp(code, "MAG_OPEN")) snprintf(what, sizeof(what), "the cover opened");
-	else if (!strcmp(code, "MAG_CLOSE")) snprintf(what, sizeof(what), "the cover closed");
-	else if (!strcmp(code, "SOC_HIGH") || !strcmp(code, "SOC_LOW")) snprintf(what, sizeof(what), "the battery's level");
-	else if (!strcmp(code, "SODA_DOCK") || !strcmp(code, "SODA_UNDOCK")) snprintf(what, sizeof(what), "the dock");
-	else if (out && out_src >= 0) snprintf(what, sizeof(what), "powerd's source %d", out_src);
-	else snprintf(what, sizeof(what), "something powerd doesn't name");
-	int k = 0;
-	if (out && out_src >= 0) k = snprintf(raw, sizeof(raw), "outOfScreenSaver %d; ", out_src);
-	else if (out) k = snprintf(raw, sizeof(raw), "no outOfScreenSaver heard; ");
-	if (found) k += snprintf(raw + k, sizeof(raw) - (size_t)k, "%s from %s", reason, state);
-	else k += snprintf(raw + k, sizeof(raw) - (size_t)k, "%s", res_pending ? "no reason in the syslog" : "not suspended");
+	else if (out && out_src >= 0) snprintf(what, sizeof(what), "powerd source %d", out_src);
+	else snprintf(what, sizeof(what), "RTC / kernel resume");
+	int k = snprintf(raw, sizeof(raw), "%s", res_pending ? "resumed" : "not suspended");
 	if (res_pending) k += snprintf(raw + k, sizeof(raw) - (size_t)k, " after %d s", res_secs);
 	if (!out) snprintf(raw + k, sizeof(raw) - (size_t)k, "; still asleep");
 	logm("wake: by %s (%s)", what, raw);
@@ -399,12 +361,12 @@ static void wake_tick(void) {
 	if (out_pending && now - out_at >= WAKE_LOOK_MS) wake_say(1), out_pending = res_pending = 0;
 	else if (!out_pending && res_pending && now - res_at >= STILL_MS) wake_say(0), res_pending = 0;
 }
-static void resumed(int secs) { res_pending = 1, res_secs = secs, res_at = now_ms(), res_wall = time(NULL); }   /* (prog_resumed) */
-static long watch_said;   /* the watch's last line of this untouched stretch: its multiple of the interval */
-static int sleeping;      /* from `power 1` to `power 0`: nothing to decide */
+static void resumed(int secs) { res_pending = 1, res_secs = secs, res_at = now_ms(); }
+static long watch_said;
+static int sleeping;
 static double asked_at = -1e9, start_ms, wake_ms;
-void awake_sleeping(void) { slept_wall = time(NULL), watch_said = 0, sleeping = 1; }   /* (prog_sleeping, `power 1`) */
-void awake_woke(void) {   /* (prog_woke, `power 0`) */
+void awake_sleeping(void) { watch_said = 0, sleeping = 1; }
+void awake_woke(void) {
 	out_pending = 1, out_src = shell_wake_src, shell_wake_src = -1, out_at = now_ms();
 	sleeping = 0, wake_ms = now_ms(), asked_at = -1e9;
 }

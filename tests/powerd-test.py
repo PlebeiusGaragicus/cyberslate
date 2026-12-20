@@ -582,7 +582,7 @@ if os.path.exists(CYBERSLATE_HOST):
         # Tap Sleep in Power Menu (386, 912) -> cyberslate-powerd enters screenSaver + light 0, then cover open wakes back!
         n1 = len(logtext())
         ev_tap(386, 912, wait_s=0.8)
-        slept_ok = "state=screenSaver" in d2.cmd("status") and rfile(d2.fl_file) == "0" and wait_log("power 1: staying", secs=2.5, start=n1)
+        slept_ok = "state=screenSaver" in d2.cmd("status") and rfile(d2.fl_file) == "0" and wait_log("power 1: sleeping", secs=2.5, start=n1)
         wfile(d2.hall_file, "1\n"); d2.send_uevent("HALLSENSOR=closed"); time.sleep(0.1)
         wfile(d2.hall_file, "0\n"); d2.send_uevent("HALLSENSOR=opened")
         woke_ok = wait_log("power 0: awake", secs=3.0, start=n1) and "state=active" in d2.cmd("status") and rfile(d2.fl_file) == "2047"

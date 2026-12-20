@@ -76,12 +76,11 @@ sleep_half() {
 	if command -v usleep >/dev/null 2>&1; then usleep 500000; else sleep 1; fi
 }
 
+SETSID=""
+command -v setsid >/dev/null 2>&1 && SETSID=setsid
+
 detach() {
-	if command -v setsid >/dev/null 2>&1; then
-		setsid "$@" </dev/null >/dev/null 2>&1 &
-	else
-		"$@" </dev/null >/dev/null 2>&1 &
-	fi
+	$SETSID "$@" </dev/null >/dev/null 2>&1 &
 }
 
 pid_alive() {
@@ -96,11 +95,12 @@ kill_pidfile() {
 	pids=""
 	if [ -f "$pf" ]; then
 		p=$(cat "$pf" 2>/dev/null)
-		[ -n "$p" ] && pids="$p"
+		[ -n "$p" ] && [ "$p" != "$$" ] && pids="$p"
 		rm -f "$pf"
 	fi
 	if [ -n "$name" ] && command -v pidof >/dev/null 2>&1; then
 		for p in $(pidof "$name" 2>/dev/null); do
+			[ "$p" = "$$" ] && continue
 			case " $pids " in *" $p "*) ;; *) pids="$pids $p" ;; esac
 		done
 	fi
@@ -152,10 +152,13 @@ migrate_wpa_conf() {
 }
 
 # ---- CyberSlate daemons ----------------------------------------------------------------------------------------------
+mtime_of() {
+	stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0
+}
 deploy_swapping() {
 	[ -d "$DEPLOY_DIR" ] || return 1
 	now=$(date +%s 2>/dev/null || echo 0)
-	mt=$(stat -c %Y "$DEPLOY_DIR" 2>/dev/null || echo 0)
+	mt=$(mtime_of "$DEPLOY_DIR")
 	[ "$now" -gt 0 ] && [ "$mt" -gt 0 ] && [ $((now - mt)) -lt 600 ]
 }
 
@@ -168,7 +171,7 @@ start_powerd() {
 	CYBERSLATE_POWERD_COVER_CONF="$HOME_DIR/config/startup.conf" \
 	CYBERSLATE_POWERD_INIT_LIGHT="$init_fl" \
 	CYBERSLATE_POWERD_POWEROFF_CMD="/sbin/poweroff" \
-	setsid "$DIR/bin/cyberslate-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
+	$SETSID "$DIR/bin/cyberslate-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
 	echo $! > "$POWERD_PID"
 	i=0
 	while [ ! -S "$POWERD_SOCK" ] && [ $i -lt 30 ]; do usleep 100000 2>/dev/null || sleep 1; i=$((i + 1)); done
@@ -189,7 +192,7 @@ start_netd() {
 	CYBERSLATE_DIR="$DIR" \
 	CYBERSLATE_HOME="$HOME_DIR" \
 	CYBERSLATE_RESOLV_RUN="/etc/resolv.conf" \
-	setsid "$DIR/bin/cyberslate-netd" </dev/null >>"$NETD_LOG" 2>&1 &
+	$SETSID "$DIR/bin/cyberslate-netd" </dev/null >>"$NETD_LOG" 2>&1 &
 	echo $! > "$NETD_PID"
 	i=0
 	while [ ! -S "$NETD_SOCK" ] && [ $i -lt 30 ]; do usleep 100000 2>/dev/null || sleep 1; i=$((i + 1)); done
@@ -207,7 +210,7 @@ start_btd() {
 	CYBERSLATE_BTD_SOCK="$BTD_SOCK" \
 	CYBERSLATE_BTD_RADIO_CONF="$HOME_DIR/config/radio.conf" \
 	CYBERSLATE_BTD_LOG="$BTD_LOG" \
-	setsid "$DIR/bin/cyberslate-btd" \
+	$SETSID "$DIR/bin/cyberslate-btd" \
 		--sock "$BTD_SOCK" --pcm "$BTD_PCM" \
 		--db /var/local/cyberslate/btstack.tlv \
 		--state "$HOME_DIR/config/bt-devices.conf" \
@@ -242,7 +245,7 @@ start_app() {
 	CYBERSLATE_BTD_SOCK="$BTD_SOCK" \
 	CYBERSLATE_RESUME="${CYBERSLATE_RESUME:-}" \
 	CYBERSLATE_RESUME_PLAY="${CYBERSLATE_RESUME_PLAY:-}" \
-	setsid "$DIR/bin/cyberslate" "$app" </dev/null >>"$HOME_DIR/logs/apps.txt" 2>&1 &
+	$SETSID "$DIR/bin/cyberslate" "$app" </dev/null >>"$HOME_DIR/logs/apps.txt" 2>&1 &
 	echo $! > "$APP_PID"
 	note "app: started cyberslate $app (pid $(cat "$APP_PID" 2>/dev/null))"
 }
@@ -269,6 +272,10 @@ stop_stock_kobo() {
 
 start_stock_kobo() {
 	note "kobo: starting stock hindenburg + nickel"
+	if [ -n "${CYBERSLATE_MOCK_STOCK_KOBO:-}" ]; then
+		sh -c "$CYBERSLATE_MOCK_STOCK_KOBO" >>"$LOG" 2>&1 || true
+		return 0
+	fi
 	# If nickel was SIGSTOPped during a live test, wake it back up cleanly
 	for p in hindenburg fontickel strickel nickel sickel; do
 		killall -CONT "$p" 2>/dev/null || true
@@ -324,7 +331,7 @@ run_guard() {
 		fi
 		if [ -f "$HEARTBEAT" ]; then
 			now=$(date +%s 2>/dev/null || echo 0)
-			hb=$(stat -c %Y "$HEARTBEAT" 2>/dev/null || echo "$now")
+			hb=$(mtime_of "$HEARTBEAT")
 			if [ "$now" -gt 0 ] && [ $((now - hb)) -gt "$GUARD_STALL" ]; then
 				note "guard: heartbeat stalled $((now - hb))s -> falling back to stock Kobo UI"
 				do_fallback "heartbeat-stall"
@@ -580,13 +587,13 @@ poweroff)
 	note "poweroff requested"
 	stop_all_cyberslate
 	sync
-	/sbin/poweroff
+	${CYBERSLATE_POWEROFF_CMD:-/sbin/poweroff}
 	;;
 reboot)
 	note "reboot requested"
 	stop_all_cyberslate
 	sync
-	/sbin/reboot
+	${CYBERSLATE_REBOOT_CMD:-/sbin/reboot}
 	;;
 *)
 	echo "usage: $0 on|off|status|boot|launch|guard|guard-restart|app|powerd-restart|netd-restart|btd-restart|kobo|reclaim|fallback|usb|ssh|poweroff|reboot" >&2

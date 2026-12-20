@@ -355,8 +355,11 @@ if os.path.exists(host):
     open(f"{T2}/todo.jsonl", "w").write('{"title":"Made on the Mac build","priority":"asap","created":"2026-11-20","uid":"MAC-1","dirty":1}\n')
     os.makedirs(f"{H}/pyapps", exist_ok=True)
     open(f"{H}/pyapps/calendar.caps", "w").write("face=1\nsync=0\nbg=1\n")
+    from mock_daemons import MockDaemons
     E.update(CYBERSLATE_FAKE_IP="192.168.1.9", CYBERSLATE_HOME=H, CYBERSLATE_LOG=f"{H}/logs/sleep.txt", CYBERSLATE_SECRETS=sec, CYBERSLATE_DIR=__import__("drive").cs_dir(ROOT))
-    subprocess.run([host, "sleep-sync", "--force"], env=E, capture_output=True, timeout=200)
+    with MockDaemons(f"{TMP}/s", wifi_radio=1, wifi_state="CONNECTED") as md:
+        E.update(md.env())
+        subprocess.run([host, "sleep-sync", "--force"], env=E, capture_output=True, timeout=200)
     sl = open(f"{H}/logs/sleep.txt", errors="replace").read() if os.path.exists(f"{H}/logs/sleep.txt") else ""
     pl = open(f"{H}/logs/pyapp-calendar.txt", errors="replace").read() if os.path.exists(f"{H}/logs/pyapp-calendar.txt") else ""
     t2 = [json.loads(l) for l in open(f"{T2}/todo.jsonl")]

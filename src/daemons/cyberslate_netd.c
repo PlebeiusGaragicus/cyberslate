@@ -1339,10 +1339,10 @@ static void load_config(void) {
 	snprintf(cfg_wpa_bin, sizeof(cfg_wpa_bin), "%s", env_or("CYBERSLATE_NETD_WPA_BIN", def_wpa));
 	char def_dhcp[256];
 	snprintf(def_dhcp, sizeof(def_dhcp),
-	         "/sbin/udhcpc -f -i %s -s /mnt/us/cyberslate/dhcp.sh -t 8 -T 2 -A 10", cfg_iface);
+	         "/sbin/udhcpc -f -i %s -s /opt/cyberslate/dhcp.sh -t 8 -T 2 -A 10", cfg_iface);
 	snprintf(cfg_dhcp_cmd, sizeof(cfg_dhcp_cmd), "%s", env_or("CYBERSLATE_NETD_DHCP_CMD", def_dhcp));
 	snprintf(cfg_flush_cmd, sizeof(cfg_flush_cmd), "%s", env_or("CYBERSLATE_NETD_FLUSH_CMD", ""));
-	snprintf(cfg_radio_conf, sizeof(cfg_radio_conf), "%s", env_or("CYBERSLATE_NETD_RADIO_CONF", "/mnt/us/cyberslate/config/radio.conf"));
+	snprintf(cfg_radio_conf, sizeof(cfg_radio_conf), "%s", env_or("CYBERSLATE_NETD_RADIO_CONF", "/mnt/onboard/cyberslate/config/radio.conf"));
 	cfg_init_off = env_int("CYBERSLATE_NETD_INIT_OFF", 0);
 	cfg_sig_poll_ms = env_int("CYBERSLATE_NETD_SIG_POLL_MS", 15000);
 	if (cfg_sig_poll_ms < 200) cfg_sig_poll_ms = 200;

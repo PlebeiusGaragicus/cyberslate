@@ -205,7 +205,10 @@ os.makedirs(f"{Hm}/pyapps", exist_ok=True)
 with open(f"{Hm}/pyapps/calendar.caps", "w") as f: f.write("face=1\nsync=0\nbg=1\n")
 E.update(CYBERSLATE_FAKE_IP="192.168.1.9", CYBERSLATE_LOG=f"{Hm}/logs/sleep.txt", CYBERSLATE_SECRETS=SEC, CYBERSLATE_DIR=__import__("drive").cs_dir(ROOT))
 E.pop("CYBERSLATE_PREVIEW", None)
-subprocess.run([host, "sleep-sync", "--force"], env=E, capture_output=True, timeout=200)
+from mock_daemons import MockDaemons
+with MockDaemons(f"{TMP}/s", wifi_radio=1, wifi_state="CONNECTED") as md:
+    E.update(md.env())
+    subprocess.run([host, "sleep-sync", "--force"], env=E, capture_output=True, timeout=200)
 sl = open(f"{Hm}/logs/sleep.txt", errors="replace").read() if os.path.exists(f"{Hm}/logs/sleep.txt") else ""
 check("9 sleep-sync: the app's sync run with no screen, a feed fetched", "/secret-a/home.ics" in got and "Fetched event" in open(f"{Hm}/calendar/feeds/c1.ics").read(), (got, sl[-400:]))
 shutil.rmtree(TMP, ignore_errors=True)

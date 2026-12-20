@@ -85,7 +85,6 @@ static int open_stream(void) {
 	ahandle = 0;
 	if (a_init(&ahandle, cfg) != 0 || !ahandle) { say_line("err -1 audio_initializeStream failed"); aopen = 0; return -1; }
 	aopen = 1;
-	volume_nudge();
 	return 0;
 }
 static void close_stream(void) {   /* (mu not held) */

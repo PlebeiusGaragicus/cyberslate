@@ -1,22 +1,15 @@
 /*
- * startup.c — Startup modes and boot-once failsafe on the Kindle Basic 2024.
- * Apps › Settings › Start up saves CYBERSLATE_HOME/config/startup.conf as "start=kindle|apps|only" (default: kindle):
+ * startup.c — Startup modes, boot-once failsafe, runtime heartbeat, and e-ink boot console on Kobo.
+ * Apps › Settings › Start up saves CYBERSLATE_HOME/config/startup.conf as "start=only|kobo" (default: only):
  *
- *   Kindle           The Kindle powers on into Amazon's UI; a swipe up opens Apps, and our app closes on sleep
- *                    (shell.c power_main), waking back to Amazon's side.
- *   Apps             - Power on opens Apps over Amazon's UI via the watcher's boot hook (`rossini watch`, startup_boot).
- *                    - Sleep keeps our app alive; on wake, X puts our window back on top and Expose redraws it.
- *                    - Wi-Fi and Bluetooth turn off once sleep commits (~100 s or readyToSuspend) and return on wake.
- *                    - Closing our app on purpose (Settings › Kindle, etc.) leaves KINDLE_SIDE in RAM so Amazon's side
- *                      stays up until Apps is opened again.
- *   CyberSlate only  - Installs /etc/upstart/cyberslate-startup.conf (`startup.sh on`) to hold back lab126_gui and
- *                      framework at boot, launching cyberslate-kaf + watcher + Apps + heartbeat guard directly.
- *                    - Boot-once failsafe: `startup.sh boot` writes /var/local/cyberslate/boot-arming (+ sync) before
- *                      holding back Amazon; `rossini` unlinks it only after presenting a live frame AND handling the
- *                      first real user touch, key, or power-button press. A 40 s power-hold reboot before then
- *                      recovers straight into untouched stock Kindle UI.
- *                    - Settings › Kindle starts Amazon's UI on demand; returning to CyberSlate stops lab126_gui and
- *                      framework cleanly again (`startup.sh reclaim`) to reclaim RAM immediately.
+ *   CyberSlate  Installs a reversible 2-line hook in /etc/init.d/rcS (`kobo-startup.sh on`) to boot straight into
+ *               CyberSlate without Nickel or Kobo telemetry. Boot-once failsafe: `kobo-startup.sh boot` writes
+ *               /opt/cyberslate/boot-arming (+ sync) before taking over; `cyberslate` deletes it only after drawing
+ *               a live frame AND handling a real touch, key, or power-button press. A power-hold reboot before then
+ *               recovers straight into untouched stock Kobo UI.
+ *   Kobo        Removes the hook (`kobo-startup.sh off`) so the Kobo powers on into stock Nickel.
+ *
+ * Settings › Kobo starts stock Nickel on demand (`kobo-startup.sh kobo`).
  */
 #include <fcntl.h>
 #include <poll.h>
@@ -33,36 +26,19 @@
 #include "cyberslate.h"
 #include "shell.h"
 
-/* (RAM) runtime markers, run_dir()/… */
-#define KINDLE_SIDE env_or("CYBERSLATE_KINDLE_SIDE", run_path("kindle-side"))
-#define BOOTED run_path("booted")                               /* the watcher has run since this boot */
-#define APP_PID env_or("CYBERSLATE_APP_PID", run_path("app.pid"))
-#define BOOT_WAIT run_path("boot-wait")                         /* startup_boot still waiting for Home */
+enum { SU_KOBO = 0, SU_ONLY = 1 };
 
-enum { SU_KINDLE = 0, SU_APPS = 1, SU_ONLY = 2 };
+int startup_stay = 1;   /* CyberSlate stays alive across sleep/wake */
 
-int startup_stay;   /* this app process: Apps or CyberSlate-only mode (read at start, and when Start up changes it) */
-static int kindle_opening;   /* Settings › Kindle was tapped: intentional handoff to Amazon's UI */
-
-static const char *arming_path(void) { return env_or("CYBERSLATE_BOOT_ARMING", "/var/local/cyberslate/boot-arming"); }
+static const char *arming_path(void) { return env_or("CYBERSLATE_BOOT_ARMING", "/opt/cyberslate/boot-arming"); }
 static const char *armed_path(void) { return env_or("CYBERSLATE_STARTUP_ARMED", run_path("startup-armed")); }
-static const char *chosen_path(void) { return env_or("CYBERSLATE_KINDLE_CHOSEN", run_path("kindle-chosen")); }
+static const char *chosen_path(void) { return env_or("CYBERSLATE_KOBO_CHOSEN", env_or("CYBERSLATE_KINDLE_CHOSEN", run_path("kindle-chosen"))); }
 static const char *heartbeat_path(void) { return env_or("CYBERSLATE_HEARTBEAT", run_path("heartbeat")); }
-static void upstart_job_path(char *p, size_t n) {
-	snprintf(p, n, "%s/cyberslate-startup.conf", env_or("CYBERSLATE_UPSTART_DIR", "/etc/upstart"));
-}
-int startup_is_kobo(void) {
-	static int k = -1;
-	if (k < 0) {
-		const char *ov = getenv("CYBERSLATE_STOCK_UI");
-		if (ov && *ov) k = !strcmp(ov, "kobo");
-		else k = access("/usr/local/Kobo/nickel", X_OK) == 0;
-	}
-	return k;
-}
+
 static int kobo_hook_installed(void) {
+	const char *rcs = env_or("CYBERSLATE_KOBO_RCS", "/etc/init.d/rcS");
 	char buf[4096];
-	FILE *f = fopen("/etc/init.d/rcS", "r");
+	FILE *f = fopen(rcs, "r");
 	if (!f) return 0;
 	int found = 0;
 	while (fgets(buf, sizeof(buf), f))
@@ -70,33 +46,25 @@ static int kobo_hook_installed(void) {
 	fclose(f);
 	return found;
 }
+
 static void startup_script(char *p, size_t n) {
 	const char *ov = getenv("CYBERSLATE_STARTUP_SH");
 	if (ov && *ov) snprintf(p, n, "%s", ov);
-	else if (startup_is_kobo()) snprintf(p, n, "%s/kobo-startup.sh", env_or("CYBERSLATE_DIR", "/opt/cyberslate"));
-	else snprintf(p, n, "%s/startup.sh", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
+	else snprintf(p, n, "%s/kobo-startup.sh", env_or("CYBERSLATE_DIR", "/opt/cyberslate"));
 }
 
 static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/startup.conf", cs_home); }
 static int startup_mode(void) {
 	char p[600], v[24];
 	conf_path(p, sizeof(p));
-	if (!cfg_get(p, "start", v, sizeof(v))) return SU_KINDLE;
-	if (!strcmp(v, "only")) return SU_ONLY;
-	if (!strcmp(v, "apps")) return SU_APPS;
-	return SU_KINDLE;
+	if (!cfg_get(p, "start", v, sizeof(v))) return SU_ONLY;
+	if (!strcmp(v, "kobo") || !strcmp(v, "kindle")) return SU_KOBO;
+	return SU_ONLY;
 }
-int startup_on(void) { return startup_mode() != SU_KINDLE; }
+int startup_on(void) { return 1; }
 int startup_only_on(void) { return startup_mode() == SU_ONLY; }
 int startup_only_active(void) {
 	return access(armed_path(), F_OK) == 0 && access(chosen_path(), F_OK) != 0;
-}
-
-static int app_alive(void) {   /* one of our windowed apps is up (launch.sh's pid file) */
-	char b[32] = "";
-	if (read_file(APP_PID, b, sizeof(b)) <= 0) return 0;
-	int p = atoi(b);
-	return p > 0 && kill(p, 0) == 0;
 }
 
 /* ---- boot-once failsafe & runtime heartbeat ---------------------------------------------------------------------- */
@@ -136,39 +104,16 @@ void startup_heartbeat(unsigned beat) {
 	write_file(heartbeat_path(), b);
 }
 
-/* ---- lifecycle: leave, enter, open Kindle on demand -------------------------------------------------------------- */
-/* Closing on purpose: in Apps mode (Amazon's UI underneath), write KINDLE_SIDE so Amazon stays until Apps opens again.
- * In CyberSlate-only mode (lab126_gui stopped), only write KINDLE_SIDE when Settings › Kindle was explicitly chosen so
- * an unexpected exit is relaunched by the guard instead of stranding the screen blank. */
-void startup_leave(void) {
-	if (startup_stay && (!startup_only_active() || kindle_opening))
-		close(open(KINDLE_SIDE, O_WRONLY | O_CREAT, 0644));
-}
+/* ---- lifecycle: enter, open stock Kobo UI on demand, poweroff/reboot --------------------------------------------- */
+void startup_leave(void) {}
+void startup_entered(void) { unlink(chosen_path()); }
 
-void startup_entered(void) {
-	unlink(KINDLE_SIDE);
-	if (startup_only_on() && access(chosen_path(), F_OK) == 0) {
-		unlink(chosen_path());
-		char sh[600], cmd[700];
-		startup_script(sh, sizeof(sh));
-		snprintf(cmd, sizeof(cmd), "sh '%s' reclaim", sh);
-		logm("startup: returned from Kindle in CyberSlate-only mode: stopping Amazon UI");
-		run_bg(cmd);
-	}
-}
-
-void startup_open_kindle(void) {
-	int kobo = startup_is_kobo();
-	kindle_opening = 1;
-	logm("apps: return to %s", kobo ? "Kobo" : "Kindle");
-	if (startup_only_active() || kobo) {
-		char sh[600], cmd[700];
-		startup_script(sh, sizeof(sh));
-		snprintf(cmd, sizeof(cmd), "sh '%s' %s", sh, kobo ? "kobo" : "kindle");
-		after_exit(cmd);
-		return;
-	}
-	quit = 1;
+void startup_open_kobo(void) {
+	logm("apps: return to Kobo");
+	char sh[600], cmd[700];
+	startup_script(sh, sizeof(sh));
+	snprintf(cmd, sizeof(cmd), "sh '%s' kobo", sh);
+	after_exit(cmd);
 }
 
 void startup_power(int off) {
@@ -180,88 +125,15 @@ void startup_power(int off) {
 }
 
 static void save_mode(int mode) {
-	static const char *const VALS[] = {"kindle", "apps", "only"};
-	static const char *const NAMES[] = {"Kindle", "Apps", "CyberSlate only"};
 	char p[600];
 	snprintf(p, sizeof(p), "%s/config", cs_home);
 	mkdir(p, 0755);
 	conf_path(p, sizeof(p));
-	cfg_set(p, "start", VALS[mode]);
-	startup_stay = mode != SU_KINDLE;
-	logm("startup: start up %s", NAMES[mode]);
+	cfg_set(p, "start", mode == SU_ONLY ? "only" : "kobo");
+	logm("startup: start up %s", mode == SU_ONLY ? "CyberSlate" : "Kobo");
 }
 
-/* ---- the watcher's side (`rossini watch`: watch.c, sleepscreen.c) ------------------------------------------------ */
-/* Launch Apps after DELAY_S if still awake, none of ours is running, and KINDLE_SIDE is absent (opening immediately on
- * wake lets Amazon's repaint land over our window and trigger the cover rule 5 s later). */
-static void launch_apps(const char *why, int delay_s, int locked) {   /* LOCKED: it starts on the lock screen */
-	logm("startup: %s: opening Apps%s%s", why, delay_s ? " in a moment" : "", locked ? ", locked" : "");
-	if (fork() == 0) {
-		setsid();
-		if (locked) setenv("CYBERSLATE_LOCK", "1", 1);
-		if (delay_s) {
-			sleep((unsigned)delay_s);
-			char st[32] = "";
-			if (powerd_active()) powerd_state(st, sizeof(st));
-			else lipc_get_str("com.lab126.powerd", "state", st, sizeof(st));
-			if (strcmp(st, "active") || app_alive() || access(KINDLE_SIDE, F_OK) == 0) _exit(0);
-		}
-		unsetenv("CYBERSLATE_LOG");
-		char l[600];
-		snprintf(l, sizeof(l), "%s/launch.sh", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
-		execl("/bin/sh", "sh", l, "apps", "checked", (char *)NULL);
-		_exit(127);
-	}
-}
-/* the watcher starts: the first time since this boot (BOOTED, RAM) and in Apps mode, Apps once Amazon's Home is up
- * (appmgrd's activeApp is KPPMainApp; ≤ 180 s), in a child so the watcher goes on */
-void startup_boot(void) {
-	if (access(BOOTED, F_OK) == 0) return;   /* (a respawned watcher: not a boot) */
-	close(open(BOOTED, O_WRONLY | O_CREAT, 0644));
-	if (access(armed_path(), F_OK) == 0) {
-		logm("startup: CyberSlate-only boot already launching Apps");
-		return;
-	}
-	char kf[600];
-	snprintf(kf, sizeof(kf), "%s/KINDLE", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
-	const char *rkf = env_or("CYBERSLATE_ROOT_KINDLE_FILE", "/mnt/us/KINDLE");
-	if (access(run_path("boot-fallback"), F_OK) == 0 || access(kf, F_OK) == 0 || access(rkf, F_OK) == 0) {
-		logm("startup: fallback/KINDLE escape active: staying on Amazon's side");
-		return;
-	}
-	if (!startup_on()) return;
-	if (fork() != 0) return;
-	close(open(BOOT_WAIT, O_WRONLY | O_CREAT | O_TRUNC, 0644));
-	char a[128] = "";
-	double t = now_ms();
-	while (now_ms() - t < 180000) {
-		lipc_get_str("com.lab126.appmgrd", "activeApp", a, sizeof(a));
-		if (!strncmp(a, "com.lab126.KPPMainApp", 21)) break;
-		sleep(1);
-	}
-	sleep(2);   /* (Home's first paint) */
-	if (!app_alive() && access(KINDLE_SIDE, F_OK) != 0) {
-		char why[64];
-		snprintf(why, sizeof(why), "power-on (Home after %.0f s)", (now_ms() - t) / 1000);
-		launch_apps(why, 0, 0);   /* (power-on: not locked, it takes a long hold) */
-	}
-	unlink(BOOT_WAIT);
-	_exit(0);
-}
-/* the wake (sleepscreen.c, outOfScreenSaver): in Apps / CyberSlate-only mode, if our app is gone unexpectedly, open Apps */
-void startup_wake(void) {
-	if (!startup_on() || app_alive() || access(KINDLE_SIDE, F_OK) == 0 || access(chosen_path(), F_OK) == 0) return;
-	struct stat st;   /* While startup_boot is still waiting for Amazon's Home after boot, don't launch on wake: opening
-		Apps before Home is up leaves X failing to raise our window so touches never reach the lock screen. */
-	if (stat(BOOT_WAIT, &st) == 0 && time(NULL) - st.st_mtime < 200) { logm("wake: Home not up since the power-on yet: Apps opens with it"); return; }
-	launch_apps("wake, no app of ours up", 3, lock_wanted());
-}
-
-/* ---- Full-screen e-ink boot console (`rossini splash`) -----------------------------------------------------------
- * Draws the CYBERSLATE wordmark + calm subtitle above a Linux-style scrolling monospace log area directly on
- * /dev/fb0 (no X11 window). In --fifo mode, creates the FIFO atomically (mkfifo tmp -> O_RDWR|O_NONBLOCK -> rename)
- * so shell writers never block, streams incoming lines with non-flashing partial GL16 updates, and exits cleanly
- * on QUIT, SIGTERM, or timeout. */
+/* ---- Full-screen e-ink boot console (`cyberslate splash`) -------------------------------------------------------- */
 #define SP_MAX_LINES 27
 #define SP_LINE_LEN  128
 #define SP_HEADER_Y  96.0
@@ -365,7 +237,7 @@ static void sp_seed_hw(SplashLog *sl) {
 		snprintf(buf, sizeof(buf), "%s %s %s", u.sysname, u.release, u.machine);
 		sp_append(sl, 0.0, buf);
 	}
-	snprintf(buf, sizeof(buf), "fb0: %dx%d 8bpp @ %d dpi (direct)", W, H, screen_dpi);
+	snprintf(buf, sizeof(buf), "fb0: %dx%d @ %d dpi (direct)", W, H, screen_dpi);
 	sp_append(sl, 0.0, buf);
 	FILE *f = fopen("/proc/meminfo", "r");
 	if (f) {
@@ -386,16 +258,6 @@ static void sp_seed_hw(SplashLog *sl) {
 static void sp_redraw_all_lines(const SplashLog *sl) {
 	fill_rect(MARGIN, SP_LOG_TOP, DW - 2 * MARGIN, SP_MAX_LINES * SP_ROW_H, WHITE);
 	for (int i = 0; i < sl->count; i++) sp_row_draw(sl, i);
-}
-
-static uint32_t sp_fb_sig(void) {   /* detect Xorg/pillow overwriting /dev/fb0 mid-teardown */
-	uint32_t h = 2166136261u;
-	if (!fb || W <= 0 || H <= 0 || stride <= 0) return 0;
-	for (int y = 0; y < H; y += 8) {
-		const unsigned char *row = fb + (size_t)y * stride;
-		for (int x = 0; x < W; x += 16) h = (h ^ row[x]) * 16777619u;
-	}
-	return h;
 }
 
 int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_s,
@@ -423,9 +285,7 @@ int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_
 	update_all(WF_GC16, 1);
 	if (!fifo_path || !*fifo_path) return 0;
 
-	/* Let the initial full-screen GC16 finish cleanly before non-flashing GL16 updates start */
 	wait_ink();
-	uint32_t last_sig = sp_fb_sig();
 
 	char tmp[640];
 	snprintf(tmp, sizeof(tmp), "%s.%d", fifo_path, (int)getpid());
@@ -481,14 +341,10 @@ int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_
 				}
 			}
 		}
-		int dirty = !done && (sp_fb_sig() != last_sig);
-		if (full_redraw || changed || dirty) {
-			/* Always repaint header + every log line into /dev/fb0 and push a full non-flashing GL16
-			 * update so Xorg/pillow teardown cannot leave the title or earlier lines wiped. */
+		if (full_redraw || changed) {
 			sp_header_draw(subtitle);
 			sp_redraw_all_lines(&sl);
 			update_all(WF_GL16, 0);
-			last_sig = sp_fb_sig();
 		}
 		if (done) break;
 	}
@@ -498,24 +354,18 @@ int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_
 }
 
 /* ---- Apps › Settings › Start up ---------------------------------------------------------------------------------- */
-void icon_startup(double cx, double cy, double s, int g) {   /* the power symbol */
+void icon_startup(double cx, double cy, double s, int g) {
 	arc(cx, cy + s * 0.04, s * 0.27, s * 0.075, -60, 240, g);
 	line(cx, cy - s * 0.34, cx, cy + s * 0.02, s * 0.075, g);
 }
-static const struct { const char *name, *what; } MODES[] = {
-	{"Kindle", "Turns on into Amazon's Kindle. A swipe up opens Apps; they close when it sleeps."},
-	{"Apps", "Turns on into Apps over Amazon's UI and wakes where you left off. Settings › Kindle opens Amazon's side."},
-	{"CyberSlate only", "Boots straight into CyberSlate without Amazon's UI or Java. Hold power 40 s if stuck to recover stock Kindle."},
-};
-static const struct { const char *name, *what; } KOBO_MODES[] = {
+static const struct { const char *name, *what; } MODES[2] = {
 	{"Kobo", "Turns on into Kobo's stock UI. Launch CyberSlate from NickelMenu whenever you like."},
-	{"Apps", "Same as Kobo on this device (no windowed overlay over Nickel). Use CyberSlate only to boot directly."},
-	{"CyberSlate only", "Boots straight into CyberSlate without Kobo's UI. Hold power 40 s if stuck to recover stock Kobo."},
+	{"CyberSlate", "Boots straight into CyberSlate without Kobo's UI or telemetry. Hold power if stuck to recover stock Kobo."},
 };
 enum { HOT_MODE0 = 10 };
 #define CARD_Y (HEADER_H + 64)
-#define CARD_H 186.0
-#define CARD_GAP 16.0
+#define CARD_H 206.0
+#define CARD_GAP 20.0
 
 static int su_busy, su_pending;
 static char su_err[140];
@@ -529,7 +379,7 @@ static void su_done(int status, const char *out, void *ctx) {
 		save_mode(want);
 	} else {
 		logm("startup: boot hook change to mode %d failed (rc=%d): %s", want, status, out ? out : "");
-		snprintf(su_err, sizeof(su_err), want == SU_ONLY ? "Couldn't enable CyberSlate-only boot (see logs/startup.txt)."
+		snprintf(su_err, sizeof(su_err), want == SU_ONLY ? "Couldn't enable CyberSlate boot (see logs/startup.txt)."
 								 : "Couldn't remove boot hook (see logs/startup.txt).");
 	}
 	redraw(RD_FAST);
@@ -539,17 +389,15 @@ static void su_pick(int mode) {
 	if (su_busy) return;
 	int cur = startup_mode();
 	su_err[0] = 0;
-	/* Mac preview without CYBERSLATE_STARTUP_SH: update config directly without running mntroot/initctl */
 	const char *custom_sh = getenv("CYBERSLATE_STARTUP_SH");
 	if (!custom_sh && getenv("CYBERSLATE_PREVIEW")) {
 		save_mode(mode);
 		redraw(RD_FAST);
 		return;
 	}
-	char job[600], sh[600], cmd[700];
-	upstart_job_path(job, sizeof(job));
+	char sh[600], cmd[700];
 	startup_script(sh, sizeof(sh));
-	int installed = startup_is_kobo() ? kobo_hook_installed() : access(job, F_OK) == 0;
+	int installed = kobo_hook_installed();
 	if (mode == SU_ONLY && !installed) {
 		su_busy = 1, su_pending = mode;
 		snprintf(cmd, sizeof(cmd), "sh '%s' on", sh);
@@ -557,7 +405,7 @@ static void su_pick(int mode) {
 		redraw(RD_FAST);
 		return;
 	}
-	if (mode != SU_ONLY && (installed || cur == SU_ONLY)) {
+	if (mode == SU_KOBO && (installed || cur == SU_ONLY)) {
 		su_busy = 1, su_pending = mode;
 		snprintf(cmd, sizeof(cmd), "sh '%s' off", sh);
 		spawn(cmd, su_done, NULL);
@@ -569,39 +417,35 @@ static void su_pick(int mode) {
 }
 
 static void su_draw(void) {
-	int kobo = startup_is_kobo();
 	clear_screen(WHITE);
 	header("Start up", NULL, 0);
-	text_box(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 44, LEFT, DARK,
-		 kobo ? "What the Kobo turns on into" : "What the Kindle turns on into");
+	text_box(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 44, LEFT, DARK, "What the Kobo turns on into");
 	int cur = su_busy ? su_pending : startup_mode();
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 2; i++) {
 		double y = CARD_Y + i * (CARD_H + CARD_GAP), x = MARGIN, w = DW - 2 * MARGIN;
 		int on = cur == i;
 		round_frame(x, y, w, CARD_H, 20, on ? 4 : 2, on ? BLACK : LIGHT);
 		ring(x + 46, y + 46, 16, 3, BLACK);
 		if (on) disc(x + 46, y + 46, 9, BLACK);
-		text_box(SEMI, 13, x + 84, y + 16, w - 110, 56, LEFT, BLACK, kobo ? KOBO_MODES[i].name : MODES[i].name);
-		text_wrap(SANS, 9.5, x + 84, y + 70, w - 110, 4, 0, LEFT, DARK, kobo ? KOBO_MODES[i].what : MODES[i].what);
+		text_box(SEMI, 13, x + 84, y + 16, w - 110, 56, LEFT, BLACK, MODES[i].name);
+		text_wrap(SANS, 9.5, x + 84, y + 74, w - 110, 4, 0, LEFT, DARK, MODES[i].what);
 		hot(HOT_MODE0 + i, x, y, w, CARD_H, 20);
 	}
-	double ny = CARD_Y + 3 * (CARD_H + CARD_GAP) + 8;
+	double ny = CARD_Y + 2 * (CARD_H + CARD_GAP) + 14;
 	if (su_busy) {
-		text_wrap(SEMI, 9.5, MARGIN, ny, DW - 2 * MARGIN, 2, 0, LEFT, DARK, "Updating boot configuration…");
+		text_wrap(SEMI, 9.5, MARGIN, ny, DW - 2 * MARGIN, 2, 0, LEFT, DARK, "Updating boot configuration\xe2\x80\xa6");
 	} else if (su_err[0]) {
 		text_wrap(SEMI, 9.5, MARGIN, ny, DW - 2 * MARGIN, 3, 0, LEFT, BLACK, su_err);
 	} else {
 		text_wrap(SANS, 9.5, MARGIN, ny, DW - 2 * MARGIN, 3, 0, LEFT, DARK,
-			  lock_pin ? "What a wake asks for (none, a slide, a pattern or a PIN): Settings › Unlock."
-				   : "What a wake asks for (none, a slide or a pattern): Settings › Unlock.");
+			  "What a wake asks for (none, a slide, a pattern or a PIN): Settings \xe2\x80\xba Unlock.");
 	}
 	text_wrap(SANS, 9.5, MARGIN, DH - 120, DW - 2 * MARGIN, 3, 0, CENTRE, GRAY,
-		  kobo ? "Takes effect at the next power-on. Open Kobo's UI anytime from Settings › Kobo."
-		       : "Takes effect at the next power-on. Open Amazon's UI anytime from Settings › Kindle.");
+		  "Takes effect at the next power-on. Open Kobo's UI anytime from Settings \xe2\x80\xba Kobo.");
 }
 static void su_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) pop();
-	else if (e->hot >= HOT_MODE0 && e->hot < HOT_MODE0 + 3) su_pick(e->hot - HOT_MODE0);
+	else if (e->hot >= HOT_MODE0 && e->hot < HOT_MODE0 + 2) su_pick(e->hot - HOT_MODE0);
 }
 Screen startup_screen = {.name = "startup", .draw = su_draw, .event = su_event};

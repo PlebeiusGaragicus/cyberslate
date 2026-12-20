@@ -33,12 +33,13 @@
 /* Fixed sleep modes followed by app-provided sleep faces (Python apps with `sleep=`, queried via screensaver_faces
  * from pyapp.c; NULL on Bitchit). Each face card uses a capture at CYBERSLATE_HOME/pyapps/ID.face.png, generated on demand. */
 #define MAXM 16
-#define NFIXED 5
+#define NFIXED 4
 static struct { const char *id, *name; } MODES[MAXM] = {
-	{"today", "Today"}, {"blockclock", "Block Clock"}, {"book", "Book cover"}, {"photo", "Photo"}, {"none", "None"},
+	{"today", "Today"}, {"blockclock", "Block Clock"}, {"photo", "Photo"}, {"none", "None"},
 };
 static int NMODES = NFIXED;
-#define M_NONE 4
+#define M_PHOTO 2
+#define M_NONE 3
 int (*screensaver_faces)(const char **ids, const char **names, int max);   /* (cyberslate.h) the program's extra faces */
 static char face_ids[MAXM - NFIXED][32], face_names[MAXM - NFIXED][48];
 static void modes_load(void) {   /* the apps' faces now (an app says so at each start: they come and go) */
@@ -54,7 +55,7 @@ static void modes_load(void) {   /* the apps' faces now (an app says so at each 
 	}
 	NMODES = k;
 }
-#define SS_DEFAULT "today blockclock book photo none"
+#define SS_DEFAULT "today blockclock photo none"
 int screensaver_cols = 3;   /* (cyberslate.h) */
 static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/screensaver.conf", cs_home); }
 void screensaver_photo_path(char *p, size_t n) { snprintf(p, n, "%s/config/sleep-photo.jpg", cs_home); }
@@ -144,12 +145,6 @@ void screensaver_set(const char *id) {
 	cfg_set(p, "mode", id);
 	logm("screensaver: %s", id);
 	if (screensaver_chosen) screensaver_chosen(id);
-	if (!strcmp(id, "book")) sleepscreen_unsave();   /* (Amazon's own images again; ours come back at the next sleep) */
-}
-
-static int covers_on(void) {   /* Amazon's lock-screen covers (Settings): its preference file */
-	char b[600] = "";
-	return read_file("/var/local/java/prefs/BookCover.preference", b, sizeof(b)) > 0 && strstr(b, "BookCoversEnabled=true");
 }
 
 /* a crescent moon and two stars */
@@ -182,8 +177,6 @@ static void draw_cover(const Gray *g, Rect box) {   /* centred on BOX, clipped t
 }
 static Gray thumbs[MAXM];
 static void face_card(int i);
-static char book_thumb[400];
-static int book_asked;
 #define CARD_TOP (HEADER_H + 74)
 #define GAP 22.0
 #define LABEL_H 52.0
@@ -215,15 +208,14 @@ static void thumb_load(int i) {
 	char p[700];
 	double pw, ph;
 	pic_box(&pw, &ph);
-	if (i != 2 && i != 3 && i < NFIXED && thumbs[i].px) return;   /* static PNGs are decoded once per run */
+	if (i != M_PHOTO && i < NFIXED && thumbs[i].px) return;   /* static PNGs are decoded once per run */
 	gray_free(&thumbs[i]);
 	if (i == 0) snprintf(p, sizeof(p), "%s/icons/ss-today.png", cs_dir);
 	else if (i == 1) snprintf(p, sizeof(p), "%s/icons/ss-blockclock.png", cs_dir);
-	else if (i == 2) snprintf(p, sizeof(p), "%s", book_thumb);
-	else if (i == M_NONE) snprintf(p, sizeof(p), "%s/icons/ss-none.png", cs_dir);   /* (Apps blurred: `rossini sleepscreen none --png` with CYBERSLATE_SLEEP_UNDER a shot of Apps) */
+	else if (i == M_NONE) snprintf(p, sizeof(p), "%s/icons/ss-none.png", cs_dir);
 	else if (i >= NFIXED) { face_card(i); return; }
 	else screensaver_photo_path(p, sizeof(p));
-	if (p[0] && exists(p)) thumbs[i] = i == 3 ? load_cover(p, px(pw), px(ph)) : image_load(p, px(pw), px(ph));   /* (Photo: as it sleeps) */
+	if (p[0] && exists(p)) thumbs[i] = i == M_PHOTO ? load_cover(p, px(pw), px(ph)) : image_load(p, px(pw), px(ph));
 }
 /* an app's face as its card: CYBERSLATE_HOME/pyapps/ID.face.png, captured by `rossini sleepscreen ID --png` when there is
  * none or its face changed since (pyapps/ID.face, written at each sleep) */
@@ -253,13 +245,6 @@ static void face_card(int i) {
 	capturing[i] = 1;
 	spawn(cmd, face_captured, (void *)(intptr_t)i);
 }
-static void book_found(int st, const char *out, void *ctx) {
-	(void)ctx;
-	snprintf(book_thumb, sizeof(book_thumb), "%s", st == 0 && out ? out : "");
-	book_thumb[strcspn(book_thumb, "\r\n")] = 0;
-	thumb_load(2);
-	if (thumbs[2].px && top() == &screensaver_screen) redraw(RD_FAST);
-}
 static double thumbs_pw;   /* the picture width the thumbnails were made at (the menu's are smaller) */
 static void ss_enter(void) {
 	double pw, ph;
@@ -268,23 +253,13 @@ static void ss_enter(void) {
 		for (int i = 0; i < NMODES; i++) gray_free(&thumbs[i]);
 	thumbs_pw = pw;
 	modes_load();
-	for (int i = 0; i < NMODES; i++) if (i != 2 && offered(i)) thumb_load(i);
-	if (!book_asked) {   /* (once a run: the latest book opened with a cover thumbnail) */
-		book_asked = 1;
-		spawn("sqlite3 /var/local/cc.db \"SELECT p_thumbnail FROM Entries WHERE ifnull(p_thumbnail, '') != '' "
-		      "AND p_lastAccess > 0 ORDER BY p_lastAccess DESC LIMIT 1\" 2>/dev/null", book_found, NULL);
-	} else thumb_load(2);
+	for (int i = 0; i < NMODES; i++) if (offered(i)) thumb_load(i);
 }
-static void ss_leave(void) { gray_free(&thumbs[2]), gray_free(&thumbs[3]); }   /* (the book's and the photo's: they change) */
-static void book_glyph(double cx, double cy, double s) {   /* no thumbnail: a closed book */
-	round_rect(cx - s * 0.32, cy - s * 0.42, s * 0.64, s * 0.84, 6, BLACK);
-	fill_rect(cx - s * 0.32 + 12, cy - s * 0.42, 4, s * 0.84, WHITE);
-	hline(cx - s * 0.12, cx + s * 0.2, cy - s * 0.2, 3, WHITE), hline(cx - s * 0.12, cx + s * 0.12, cy - s * 0.1, 3, WHITE);
-}
+static void ss_leave(void) { gray_free(&thumbs[M_PHOTO]); }
 static int shown_modes(int *o) {   /* the cards on screen, in order */
 	int n = order(o), k = 0;
 	for (int j = 0; j < n; j++)
-		if (!(quick && o[j] == 3 && !have_photo())) o[k++] = o[j];
+		if (!(quick && o[j] == M_PHOTO && !have_photo())) o[k++] = o[j];
 	return k;
 }
 static void cards_draw(void) {
@@ -298,7 +273,7 @@ static void cards_draw(void) {
 		int on = !strcmp(cur, MODES[i].id);
 		double px0 = x + (cw - pw) / 2, py0 = y + 14;
 		const Gray *g = &thumbs[i];
-		if (g->px && i == 3) {
+		if (g->px && i == M_PHOTO) {
 			Rect b = drect(px0, py0, pw, ph);
 			draw_cover(g, b);
 			round_frame(px0 - 1, py0 - 1, pw + 2, ph + 2, 2, 1.5, GRAY);
@@ -307,8 +282,7 @@ static void cards_draw(void) {
 			round_frame(px0 + (pw - g->w / U) / 2 - 1, py0 + (ph - g->h / U) / 2 - 1, g->w / U + 2, g->h / U + 2, 2, 1.5, GRAY);
 		} else {
 			round_rect(px0, py0, pw, ph, 8, PALE);
-			if (i == 2) book_glyph(x + cw / 2, py0 + ph / 2, pw * 0.7);
-			else if (i == 3)
+			if (i == M_PHOTO)
 				text_wrap(SANS, 9, px0 + 14, py0 + ph / 2 - 40, pw - 28, 3, 0, CENTRE, DARK, "Tap to choose one in Photos");
 		}
 		const char *name = MODES[i].name;
@@ -328,9 +302,7 @@ static void ss_draw(void) {
 	clear_screen(WHITE);
 	header("Screensaver", NULL, 0);
 	text_wrap(SANS, 9.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
-		  strcmp(screensaver_mode(), "book") && covers_on() ? "Amazon's \"Show covers on lock screen\" is on, so a book's "
-								      "cover shows for a moment first (Settings › Device Options)."
-								    : "What the Kindle shows while it sleeps");
+		  "What the Kobo shows while it sleeps");
 	cards_draw();
 }
 static void ss_event(const Ev *e) {
@@ -344,7 +316,7 @@ static void ss_event(const Ev *e) {
 	}
 	screensaver_set(id), redraw(RD_FAST);
 }
-static void ss_resume(void) { thumb_load(3), redraw(RD_FAST); }   /* (back from Photos: the photo chosen there) */
+static void ss_resume(void) { thumb_load(M_PHOTO), redraw(RD_FAST); }
 static void ss_enter_full(void) {
 	quick = 0, box_x = MARGIN, box_y = CARD_TOP, box_w = DW - 2 * MARGIN, box_h = -1, box_cols = 0;
 	ss_enter();

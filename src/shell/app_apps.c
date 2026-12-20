@@ -118,15 +118,12 @@ static void apps_build(void) {
 	apps_built = pyapp_scans();
 	napps = 0;
 	if (apps_reserve(NC_APPS + n)) {
-		int kobo = startup_is_kobo();
 		for (int i = 0; i < NC_APPS; i++) {
 			RApp row = C_APPS[i];
-			if (kobo) {
-				if (!strcmp(row.id, "kindle")) row.name = "Kobo", row.what = "Open Kobo's stock UI";
-				else if (!strcmp(row.id, "about")) row.what = "This build and this Kobo";
-				else if (!strcmp(row.id, "startup")) row.what = "Kobo, Apps or CyberSlate only";
-				else if (!strcmp(row.id, "screensaver")) row.what = "Kobo's sleep mode";
-			}
+			if (!strcmp(row.id, "kindle")) row.name = "Kobo", row.what = "Open Kobo's stock UI";
+			else if (!strcmp(row.id, "about")) row.what = "This build and this Kobo";
+			else if (!strcmp(row.id, "startup")) row.what = "Kobo or CyberSlate";
+			else if (!strcmp(row.id, "screensaver")) row.what = "Kobo's sleep mode";
 			APPS_[napps++] = row;
 		}
 	}
@@ -385,7 +382,7 @@ static void grid(int util, double y0) {   /* the apps of a group, 4 across from 
 	}
 	free(slot);
 }
-static void confirm_stock_ui(void *ctx) { (void)ctx; startup_open_kindle(); }
+static void confirm_stock_ui(void *ctx) { (void)ctx; startup_open_kobo(); }
 static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was one */
 	if (e->hot < HOT_APP0 || e->hot >= HOT_APP0 + NAPPS) return 0;
 	const RApp *a = &APPS_[e->hot - HOT_APP0];
@@ -402,12 +399,10 @@ static int app_event(const Ev *e) {   /* a tap or a hold on an app: 1 if it was 
 	}
 	if (e->type != EV_TAP) return 0;
 	if (!strcmp(a->id, "kindle")) {
-		int kobo = startup_is_kobo();
 		ui_confirm(e->y,
-			   kobo ? "Switch to Kobo?" : "Switch to Kindle?",
-			   kobo ? "Closes CyberSlate and starts Kobo's stock UI. This takes a moment."
-				: "Closes CyberSlate and opens Amazon's Kindle UI. This takes a moment.",
-			   kobo ? "Open Kobo" : "Open Kindle",
+			   "Switch to Kobo?",
+			   "Closes CyberSlate and starts Kobo's stock UI. This takes a moment.",
+			   "Open Kobo",
 			   confirm_stock_ui, NULL);
 	}
 	else if (!strcmp(a->id, "utilities")) push(&settings_screen);

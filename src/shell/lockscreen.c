@@ -271,7 +271,7 @@ static int pad_event(const Ev *e) {   /* 1: OK with a PIN (pin, npin: it); 0 mea
 
 static unsigned char *bg;   /* the sleep frame, blurred: W × H fb bytes; NULL: the plain lock */
 static double woke_at, woke0;   /* the 10 s's start (0: asleep, not timing; a touch starts it again); the wake */
-static int touched, reasserted, covered_said;  /* since the wake: a touch came; drawn again (REASSERT_MS); "covered" logged */
+static int touched;
 static double flashed_at;
 static int drag, mode, fails;
 static double locked_until;
@@ -280,14 +280,8 @@ static char msg[80];
 static int sleep_frame(char *p, size_t n) {   /* our last sleep frame's file (CYBERSLATE_SLEEP_FRAME in previews) */
 	const char *e = getenv("CYBERSLATE_SLEEP_FRAME");
 	if (e) { snprintf(p, n, "%s", e); return exists(p); }
-	if (!exists(SS_DIR "/.cyberslate")) return 0;   /* (not ours: Book cover mode, Amazon's own images) */
-	DIR *d = opendir(SS_DIR);
-	struct dirent *de;
-	int found = 0;
-	while (d && !found && (de = readdir(d)))
-		if (!strncmp(de->d_name, "bg_ss", 5) && strstr(de->d_name, ".png")) snprintf(p, n, "%s/%s", SS_DIR, de->d_name), found = 1;
-	if (d) closedir(d);
-	return found;
+	snprintf(p, n, "%s", run_path("last-sleep.png"));
+	return exists(p);
 }
 static void bg_make(void) {   /* the sleep frame, blurred (at the wake: it's what the panel showed while asleep) */
 	free(bg), bg = NULL;
@@ -425,45 +419,16 @@ static void lk_tick(void) {   /* (each second) the wait over; not unlocked in ti
 		locked_until = 0, msg[0] = 0;
 		if (top() == &lock_screen && (mode == L_PATTERN || mode == L_PIN)) plate_refresh();
 	}
-	if (woke_at > 0 && x_obscured()) {   /* (X: a window over ours — fully or a modal dialog like pillowAlert/power-hold —
-		so no touch can reach us: never drawn over it, never back to sleep; fully covered closes us via COVERED_WAKE_MS,
-		partly covered stays visible and tappable until dismissed, then vis 0 restores the lock cleanly) */
-		if (!covered_said && now_ms() - woke0 >= 1500)   /* (each wake: X gives it back ~0.1–0.5 s after power 0) */
-			covered_said = 1, logm("lock: our window is %s (X) %.1f s after the wake: not drawn again, no sleep in 10 s",
-					       x_covered() ? "covered" : "partly covered", (now_ms() - woke0) / 1000);
-		woke_at = now_ms();   /* (seen again: the full 10 s from then) */
-		return;
-	}
-	if (woke_at > 0 && !touched && !reasserted && now_ms() - woke0 >= REASSERT_MS) {
-		reasserted = 1, flashed_at = now_ms();
-		logm("lock: untouched %.1f s after the wake: drawn again (GC16)", (now_ms() - woke0) / 1000);
-		redraw(RD_FULL);
-	}
 	if (woke_at <= 0 || drag || now_ms() - woke_at < LOCK_IDLE_MS) return;
 	woke_at = 0;
 	logm("lock: not unlocked in %.0f s: back to sleep", LOCK_IDLE_MS / 1000);
 	player_sleep_kindle();
 }
-/* (player_ui.h) Put the Kindle to sleep. Because preventScreenSaver makes powerd ignore powerButton, drop the hold
- * first (stopping SSH with KSSH_SLEEP=1 if running so it resumes on wake, and pausing powermenu.c's hold until
- * powerkey_rehold on wake). No sleep is needed between releasing preventScreenSaver and sending powerButton 1. */
+
 void player_sleep_kindle(void) {
-	powerkey_quiet();   /* (shell.c: the hold isn't taken again while this lets it go) */
-	if (!getenv("CYBERSLATE_PAUSE_SLEEP_CMD") && powerd_active()) {
-		powerd_cmd("sleep", NULL, 0);
-		return;
-	}
 	const char *ov = getenv("CYBERSLATE_PAUSE_SLEEP_CMD");
 	if (ov && *ov) { run_bg(ov); return; }
-	char cmd[1024];
-	const char *sc = ssh_ctl_script();
-	snprintf(cmd, sizeof(cmd),
-		 "if [ \"$(lipc-get-prop com.lab126.powerd preventScreenSaver)\" = 1 ]; then"
-		 " [ -f '%s' ] && [ -f '%s' ] && KSSH_SLEEP=1 sh '%s' stop >/dev/null 2>&1;"
-		 " lipc-set-prop com.lab126.powerd preventScreenSaver 0; fi;"
-		 " [ \"$(lipc-get-prop -s com.lab126.powerd state)\" = active ] && lipc-set-prop com.lab126.powerd powerButton 1",
-		 awake_ssh_pidfile(), sc, sc);
-	run_bg(cmd);
+	if (powerd_active()) powerd_cmd("sleep", NULL, 0);
 }
 static int lock_up;   /* the lock is on the stack (on top, or something pushed over it while asleep) */
 static void lk_leave(void) { lock_up = 0, unlink(LOCK_SHOWN); }
@@ -501,10 +466,10 @@ void lock_arm(void) {
 void lock_woke(void) {
 	lock_to_top("at the wake");   /* (pushed while asleep: a card) */
 	if (top() == &lock_screen) {
-		bg_make(), woke_at = woke0 = now_ms(), drag = 0, nseq = 0, touched = reasserted = covered_said = 0, redraw(RD_FULL);
+		bg_make(), woke_at = woke0 = now_ms(), drag = 0, nseq = 0, touched = 0, redraw(RD_FULL);
 		char b[16];
 		snprintf(b, sizeof(b), "%d\n", (int)getpid());
-		write_file(LOCK_SHOWN, b);   /* (sleepscreen.c: a sleep now keeps the last frame) */
+		write_file(LOCK_SHOWN, b);
 	}
 	else if (lock_wanted()) logm("lock: the wake found %s on top, not the lock", top() && top()->name ? top()->name : "?");
 }
@@ -530,9 +495,8 @@ static int code_mode(int m) { return m == L_PATTERN || m == L_PIN; }
 static void un_draw(void) {
 	clear_screen(WHITE);
 	header("Unlock", NULL, 0);
-	int apps = startup_on(), cur = lock_mode();
-	text_box(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 56, LEFT, apps ? DARK : GRAY,
-		 apps ? "What a wake asks for" : "With Start up › Apps only (Kindle mode: Amazon's)");
+	int cur = lock_mode();
+	text_box(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 56, LEFT, DARK, "What a wake asks for");
 	for (int i = 0; i < nmodes(); i++) {
 		double y = CARD_Y + i * (CARD_H + 18), x = MARGIN, w = DW - 2 * MARGIN;
 		int on = cur == i;

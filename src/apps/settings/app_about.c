@@ -67,9 +67,9 @@ static void gather(void) {
 		add("THIS BUILD", "Build", "01cd9ca"), add("THIS BUILD", "Installed", "Sat 14 Nov 2026, 19:33");
 		add("THIS BUILD", "Fingerprint", "b150526c"), add("THIS BUILD", "Installs", "142 since Sat 7 Nov");
 		add("THIS BUILD", "This run", "12 min");
-		add("THIS KINDLE", "Model", "Kindle Basic 2024"), add("THIS KINDLE", "Software", "Kindle 5.19.6");
-		add("THIS KINDLE", "Linux", "4.9.77-lab126"), add("THIS KINDLE", "Up for", "1 day 2 h");
-		add("THIS KINDLE", "Storage", "8.5 GB free of 12.6 GB");
+		add("THIS KOBO", "Model", "Kobo Libra Colour"), add("THIS KOBO", "Software", "Kobo 4.44");
+		add("THIS KOBO", "Linux", "4.9.77"), add("THIS KOBO", "Up for", "1 day 2 h");
+		add("THIS KOBO", "Storage", "22.5 GB free of 28.4 GB");
 		return;
 	}
 	/* the build */
@@ -115,32 +115,20 @@ static void gather(void) {
 		if (st && hz > 0 && read_file("/proc/uptime", u, sizeof(u)) > 0) span(atof(u) - (double)st / hz, v, sizeof(v));
 	}
 	add("THIS BUILD", "This run", v);
-	/* the device (runtime detection: Kobo or Kindle) */
-	int kobo = startup_is_kobo();
-	const char *dev_sec = kobo ? "THIS KOBO" : "THIS KINDLE";
+	/* this Kobo */
+	const char *dev_sec = "THIS KOBO";
 	v[0] = 0;
-	if (kobo) {
-		snprintf(v, sizeof(v), "%s", ui_device_name[0] ? ui_device_name : "Kobo");
-	} else if (read_file("/etc/version.txt", b, sizeof(b)) > 0) {
-		snprintf(v, sizeof(v), "%s", strstr(b, "stinger") ? "Kindle Oasis 3" : strstr(b, "rossini") ? "Kindle Basic 2024" : "Kindle");
-	}
+	snprintf(v, sizeof(v), "%s", ui_device_name[0] ? ui_device_name : "Kobo");
 	add(dev_sec, "Model", v);
 	v[0] = 0;
-	if (kobo) {
-		if (read_file("/mnt/onboard/.kobo/version", b, sizeof(b)) > 0) {
-			/* CSV: serial,kernel,firmware_version,... */
-			char *c1 = strchr(b, ','), *c2 = c1 ? strchr(c1 + 1, ',') : NULL;
-			if (c2) {
-				c2++;
-				size_t len = strcspn(c2, ",\r\n");
-				if (len > 0) snprintf(v, sizeof(v), "Kobo %.*s", (int)len, c2);
-			}
+	if (read_file("/mnt/onboard/.kobo/version", b, sizeof(b)) > 0) {
+		/* CSV: serial,kernel,firmware_version,... */
+		char *c1 = strchr(b, ','), *c2 = c1 ? strchr(c1 + 1, ',') : NULL;
+		if (c2) {
+			c2++;
+			size_t len = strcspn(c2, ",\r\n");
+			if (len > 0) snprintf(v, sizeof(v), "Kobo %.*s", (int)len, c2);
 		}
-	} else if (read_file("/etc/prettyversion.txt", b, sizeof(b)) > 0) {
-		char *c = strpbrk(b, "(\n");
-		if (c) *c = 0;
-		for (size_t n = strlen(b); n && b[n - 1] == ' '; n--) b[n - 1] = 0;
-		snprintf(v, sizeof(v), "%s", b);
 	}
 	add(dev_sec, "Software", v);
 	struct utsname un;

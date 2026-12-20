@@ -925,7 +925,6 @@ static int open_stream(void) {
 	int cfga[4] = {1, 16, srate, 0};   /* channels, bits, rate, name */
 	ahandle = 0;
 	if (a_init(&ahandle, cfga) != 0 || !ahandle) { say_line("err -1 audio_initializeStream failed"); return 1; }
-	volume_nudge();
 	return 0;
 }
 static void reset_stream(void) {   /* (the play thread's, never while another call is in the mixer) */
@@ -1003,10 +1002,6 @@ int main(void) {
 	pthread_create(&ts, NULL, synth_main, NULL);
 	pthread_create(&tp, NULL, play_main, NULL);
 	pthread_t to;
-	if (!audio_btd_present()) {
-		pthread_t tb;
-		pthread_create(&tb, NULL, buttons_main, NULL);
-	}
 	pthread_create(&to, NULL, out_main, NULL);   /* (its first word, "out 0|1", within a few ms: before any audio) */
 	click_start();
 	if (cl_on) {

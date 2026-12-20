@@ -31,7 +31,7 @@
 #include "speak.h"
 #include "vault.h"
 
-const char *const prog_dir = "/mnt/us/cyberslate", *const prog_exe = "cyberslate";
+const char *const prog_dir = "/opt/cyberslate", *const prog_exe = "cyberslate";
 static int last_state(char *t, size_t tn, char *s, size_t sn);   /* (the last played: below) */
 static void last_toggle(void), last_open(void), headphones(int b);
 /* (cyberslate.h) before a Voice mode call or voice memo recording/playback: every player of ours stops and ends its
@@ -61,99 +61,13 @@ void audio_claim(const char *who, unsigned keep) {
 	if (!(keep & AUDIO_PYAPP)) pyapp_sound_quiet();
 }
 
-/* the watcher's (watch.c watch_started): the headphones' Play while no app of ours is up, `launch.sh resume`
- * (the last played again); a child of the watcher, gone with it. Here, not in watch.c: Bitchit's watcher has none */
-/* (headset.c, through the shell's own watcher) */
 static void headset_told(const char *what, int value) { (void)what; headset_event(value); }
-/* the headset's voice-assistant press (Hands-Free's AT+BVRA): starts a voice memo in Journal over whatever is in
- * front, or stops and saves it if already recording. During an active Voice mode call it ends the call instead */
 static void voice_press(void) {
 	if (dictate_state() == 1) { dictate_cancel("the headset's voice button"); return; }
 	if (call_busy()) call_end();
 	else journal_voice_press();
 }
-static void headphones_watch(const char *launch) {
-	cover_apply("the watcher's start");   /* (cover.c: the magnet sensor as Settings › Display says; the kernel's 1 at power-on) */
-	radio_guard_start();   /* (radio.c: the modes' guard and Bluetooth's idle off, a child of the watcher too) */
-	/* start the legacy Bluetooth stack (btstack.sh) unless cyberslate-btd is running, CyberSlate-only owns BT via
-	 * cyberslate-btd (e.g. a temporary Settings › Kindle visit), or disabled in Settings */
-	if (!btd_active()) {
-		const char *kd = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
-		char bp[700], btd_bin[700], btd_leg[700];
-		snprintf(btd_bin, sizeof(btd_bin), "%s/bin/cyberslate-btd", kd);
-		cfg_path(btd_leg, sizeof(btd_leg), "btd-legacy");
-		if (startup_only_on() && access(btd_leg, F_OK) != 0 && access(btd_bin, X_OK) == 0) {
-			logm("watch: skipping legacy btstack.sh (CyberSlate-only uses cyberslate-btd)");
-		} else {
-			cfg_path(bp, sizeof(bp), "btstack.conf");
-			if (cfg_int(bp, "on", 1) && fork() == 0) {
-				setsid();
-				char s[700];
-				snprintf(s, sizeof(s), "%s/btstack.sh", kd);
-				execl("/bin/sh", "sh", s, "start", (char *)NULL);
-				_exit(127);
-			}
-		}
-	}
-	if (fork() != 0) return;
-#ifdef __linux__
-	prctl(PR_SET_PDEATHSIG, SIGTERM);
-#endif
-	signal(SIGCHLD, SIG_DFL);
-	if (btd_active()) {
-		char buf[1024];
-		for (;;) {
-			int fd = btd_subscribe_fd();
-			if (fd < 0) { sleep(2); continue; }
-			size_t len = 0;
-			for (;;) {
-				ssize_t n = read(fd, buf + len, sizeof(buf) - 1 - len);
-				if (n <= 0) break;
-				len += (size_t)n;
-				buf[len] = 0;
-				char *nl;
-				while ((nl = strchr(buf, '\n')) != NULL) {
-					*nl = 0;
-					int sid = 0;
-					char op[24] = "";
-					if (sscanf(buf, "event media %d %23s", &sid, op) == 2 && !strcmp(op, "play")) {
-						pid_t p = fork();
-						if (p == 0) {
-							execl("/bin/sh", "sh", "-c",
-							      "L=$1; st=$([ -S /var/run/cyberslate/powerd.sock ] && /mnt/us/cyberslate/bin/cyberslate-powerd --cmd state 2>/dev/null || echo active);"
-							      " if [ \"$st\" = active ] && [ \"$(sh \"$L\" where)\" != ours ]; then"
-							      "  echo \"$(date '+%Y-%m-%d %H:%M:%S') watch: the headphones' Play, none of ours up: the last played (launch.sh resume)\" >> \"$CYBERSLATE_LOG\";"
-							      "  env -u CYBERSLATE_LOG setsid sh \"$L\" resume < /dev/null > /dev/null 2>&1 &"
-							      " fi", "sh", launch, (char *)NULL);
-							_exit(127);
-						}
-						if (p > 0) waitpid(p, NULL, 0);
-					}
-					size_t rem = len - (size_t)(nl - buf + 1);
-					memmove(buf, nl + 1, rem);
-					len = rem;
-					buf[len] = 0;
-				}
-				if (len >= sizeof(buf) - 1) len = 0;
-			}
-			close(fd);
-			sleep(2);
-		}
-	}
-	execl("/bin/sh", "sh", "-c",
-	      "L=$1; while :; do o=$(receive-broadcast com.lab126.btfd.media:BTavrcpCommand 600000 2>/dev/null); [ $? = 127 ] && exit 0;"
-	      " b=$(echo \"$o\" | sed -n 2p);"
-	      " st=$([ -S /var/run/cyberslate/powerd.sock ] && /mnt/us/cyberslate/bin/cyberslate-powerd --cmd state 2>/dev/null || lipc-get-prop -s com.lab126.powerd state 2>/dev/null);"
-	      " if [ \"$b\" = 0 ] && [ \"$st\" = active ] && [ \"$(sh \"$L\" where)\" != ours ]; then"
-	      "  echo \"$(date '+%Y-%m-%d %H:%M:%S') watch: the headphones' Play, none of ours up: the last played (launch.sh resume)\" >> \"$CYBERSLATE_LOG\";"
-	      "  env -u CYBERSLATE_LOG setsid sh \"$L\" resume < /dev/null > /dev/null 2>&1 &"
-	      " fi; [ -z \"$o\" ] && sleep 1; done",
-	      "sh", launch, (char *)NULL);
-	_exit(127);
-}
-/* (prog_sleeping, at `power 1` while we stay: Start up › Apps) Screensaver's None: grab the screen as it is before the
- * lock (lock_arm, next) is drawn into the fb; sleepscreen.c prefers this grab over its own. If the lock is still up
- * from a wake, the fb shows the lock rather than the underlying screen, so keep the last sleep's frame (.keep) */
+/* (prog_sleeping, at `power 1`) Lock Cashu vault, pause powermenu/awake, and grab screen for "None" sleep mode. */
 static void sleeping_grab(void) {
 	vault_on_sleep();   /* (lock Cashu vault and close any .secure screens before sleep or screensaver grab) */
 	power_sleeping();   /* (powermenu.c: the button's presses are powerd's till the wake) */
@@ -239,11 +153,11 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	screensaver_chosen = face_chosen;   /* (choosing a face with empty cache fetches immediately) */
 	wifi_need_init();   /* (Wi-Fi on only when needed: wifi_need.c) */
 	if (getenv("CYBERSLATE_STAY_FILE")) ssh_stay_file = getenv("CYBERSLATE_STAY_FILE");
-	else if (startup_is_kobo()) {
+	else {
 		static char kstay[600];
 		snprintf(kstay, sizeof(kstay), "%s/config/ssh-stay-on", env_or("CYBERSLATE_HOME", "/mnt/onboard/cyberslate"));
 		ssh_stay_file = kstay;
-	} else ssh_stay_file = "/mnt/us/sshd/stay-on";   /* (SSH's "Stay on": development; every process, the watcher's sleep daemon too) */
+	}
 	wifi_off_keeps_bt = 1;   /* (Wi-Fi off in one tap; Bluetooth on again) */
 	wifi_app_screen = &wifinets_screen;   /* (the control center's Wi-Fi ›: saved networks) */
 	/* the control center layout: Bluetooth Wi-Fi Boondocking/SSH · Battery Sync Tickets · Today To-do Dream catcher
@@ -262,10 +176,9 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	status_play = (StatusPlay){last_state, last_toggle, last_open};   /* (the control center's play row) */
 	status_head = headset_row;   /* (… and its headset row: headset.c) */
 	status_bt_linked = headset_linked;   /* (… and "connected" when the headset is there for calls alone) */
-	prog_watch_main = headset_watch_main, prog_told = headset_told;   /* (the headset's changes and its voice button) */
+	prog_told = headset_told;
 	headset_voice = voice_press, headset_changed = headset_ui_changed;
-	prog_headphones = headphones;      /* (the headphones' Play: the last played) */
-	watch_started = headphones_watch;  /* (… and while none of ours is up: the watcher's) */
+	prog_headphones = headphones;
 	status_sync = &srow_status_sync;   /* (its Sync row: statusrow.c) */
 	screensaver_cols = 3;   /* (its cards 3 across; Updates while asleep lives in Sync) */
 	prog_sleeping = sleeping_grab;
@@ -564,8 +477,8 @@ void power_player_tap(void) {   /* (whose: Listen's, Pink Noise's or the player'
 #define WAKE_WIFI_S 100   /* (past powerd's countdown, ~70-85 s after the wake: see the wait's comment) */
 static int sleep_sync(int argc, char **argv) {
 	int force = argc > 2 && !strcmp(argv[2], "--force");
-	defenv("CYBERSLATE_DIR", "/mnt/us/cyberslate");
-	defenv("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR"));
+	defenv("CYBERSLATE_DIR", "/opt/cyberslate");
+	defenv("CYBERSLATE_HOME", "/mnt/onboard/cyberslate");
 	char p[600];
 	snprintf(p, sizeof(p), "%s/logs/sleep.txt", getenv("CYBERSLATE_HOME"));
 	defenv("CYBERSLATE_LOG", p);
@@ -574,32 +487,20 @@ static int sleep_sync(int argc, char **argv) {
 	tzset();
 	if (!force && !sleep_state_ok()) return 3;
 	double t0 = now_ms();
-	int use_netd = netd_active();
 	int was = -1, up = 0;
-	if (use_netd) netd_status(&was, NULL, 0, NULL, NULL, 0, NULL, 0);
-	else was = lipc_get_int("com.lab126.cmd", "wirelessEnable", -1);
+	if (netd_active()) netd_status(&was, NULL, 0, NULL, NULL, 0, NULL, 0);
 	if (was == 0 && wifi_mode_held()) { logm("sleep-sync: none: %s holds Wi-Fi off", wifi_mode_held()); return 0; }
-	if (was == 0) {
-		if (use_netd) netd_cmd("on", NULL, 0);
-		else if (system("lipc-set-prop -i com.lab126.cmd wirelessEnable 1 2>/dev/null") != 0) {}
-	}
-	/* Under stock wifid, wifid stays suspended on RTC wake until abortSuspend triggers notReadyToSuspend (~60 s).
-	 * Under cyberslate-netd, Wi-Fi connects directly in ~3 s without any wifid suspend quirk. */
+	if (was == 0 && netd_active()) netd_cmd("on", NULL, 0);
 	char cm[32] = "", seen[160] = "";
-	for (int i = 0; i < WAKE_WIFI_S * 2 && !up; i++) {
+	for (int i = 0; i < WAKE_WIFI_S * 2 && !up && netd_active(); i++) {
 		char was_cm[32];
 		snprintf(was_cm, sizeof(was_cm), "%s", cm);
-		if (use_netd) netd_status(NULL, cm, sizeof(cm), NULL, NULL, 0, NULL, 0);
-		else lipc_get_str("com.lab126.wifid", "cmState", cm, sizeof(cm));
+		netd_status(NULL, cm, sizeof(cm), NULL, NULL, 0, NULL, 0);
 		if (strcmp(cm, was_cm) && strlen(seen) + strlen(cm) + 12 < sizeof(seen))
 			snprintf(seen + strlen(seen), sizeof(seen) - strlen(seen), "%s%s@%d", *seen ? " " : "", cm, i / 2);
 		if (!strcmp(cm, "CONNECTED")) up = 1;
 		else {
-			if (use_netd) {
-				if (i == 0 || i == 20) netd_cmd("ensure", NULL, 0);
-			} else if (i == 0 || i == 100) {
-				if (system("lipc-set-prop -s com.lab126.cmd ensureConnection wifi 2>/dev/null") != 0) {}
-			}
+			if (i == 0 || i == 20) netd_cmd("ensure", NULL, 0);
 			usleep(500000);
 		}
 	}
@@ -607,29 +508,25 @@ static int sleep_sync(int argc, char **argv) {
 	int todo = -2, face = -2;
 	const char *m = screensaver_mode();
 	if (up) {
-		if (force || sleep_state_ok()) {   /* (the Python apps' own syncs: Calendar's, its feeds and its To-do) */
+		if (force || sleep_state_ok()) {
 			int cap = pyapp_count(), n = 0;
 			const char **ids = cap > 0 ? malloc((size_t)cap * sizeof(*ids)) : NULL;
 			if (ids) pyapp_sync_ids(ids, &n, cap);
 			todo = -1;
 			for (int i = 0; i < n; i++) {
-				int r = pyapp_sync_wait(ids[i], batt_charging() ? 600000 : 60000);   /* (on the charger: time for Journal's briefs) */
+				int r = pyapp_sync_wait(ids[i], batt_charging() ? 600000 : 60000);
 				if (r == 0 && todo != 0) todo = 1;
 				else if (r == 1) todo = 0;
 			}
 			free(ids);
 		} else todo = -3;
-		/* the chosen sleep face, if a Python app's with a sleep sync (Bitcoin's numbers): before it's drawn */
 		if ((pyapp_sleep_caps(m) & 2) && (force || sleep_state_ok())) face = pyapp_sleep_sync(m, 60000) ? 0 : 1;
 	}
 	static const char *say[] = {"awake: not now", "not tried", "not set up", "failed", "synced"};
-	logm("sleep: sync: Wi-Fi %s (%.0f s%s; %s %s), apps %s%s%s%s (%.0f s in all)",
-	     up ? "connected" : "never connected", tw, was == 0 ? ", turned on" : "", use_netd ? "netd" : "wifid", seen, say[todo + 3],
+	logm("sleep: sync: Wi-Fi %s (%.0f s%s; netd %s), apps %s%s%s%s (%.0f s in all)",
+	     up ? "connected" : "never connected", tw, was == 0 ? ", turned on" : "", seen, say[todo + 3],
 	     face > -2 ? ", " : "", face > -2 ? m : "", face > -2 ? (face ? " synced" : " failed") : "", (now_ms() - t0) / 1000);
-	if (was == 0) {
-		if (use_netd) netd_cmd("off", NULL, 0);
-		else if (system("lipc-set-prop -i com.lab126.cmd wirelessEnable 0 2>/dev/null") != 0) {}
-	}
+	if (was == 0 && netd_active()) netd_cmd("off", NULL, 0);
 	return !up ? 2 : (todo == 0 || face == 0) ? 1 : 0;
 }
 /* What the command line names: an app (APPS), one of Apps' own (OPENS: Apps, then cyberslate_open's), or a deep link to a
@@ -732,9 +629,7 @@ void prog_setup(const Start *st, int shot) {
 	static char bitchat[600];
 	snprintf(bitchat, sizeof(bitchat), "%s/bin/cyberslate-bitchat", getenv("CYBERSLATE_DIR"));
 	if (runnable(bitchat)) bitchat_cmd = bitchat;
-	static char bt[600];
-	snprintf(bt, sizeof(bt), "%s/bin/cyberslate-bt", getenv("CYBERSLATE_DIR"));
-	bt_keyboards = runnable(bt);
+	bt_keyboards = 1;
 	bitchat_allowed = messages_bitchat_on;
 	bitchat_switch = messages_menu;
 	audiobooks_wifi_on = wifi_auto_on, audiobooks_qr = qr_draw;

@@ -75,7 +75,8 @@ OUT=$(cd "$OUT" && pwd)
 if [ -n "$ENVDIR" ]; then W=$(cd "$ENVDIR" && pwd)
 else
 	W=$(mktemp -d) && [ -d "$W" ] || { echo "no temporary folder" >&2; exit 1; }
-	trap 'rm -rf "$W"' EXIT
+	MOCK_PID=
+	trap '[ -n "$MOCK_PID" ] && kill "$MOCK_PID" 2>/dev/null; rm -rf "$W"' EXIT
 fi
 H=$W/home
 
@@ -142,31 +143,24 @@ entry() {
 	esac
 }
 
-# the Kindle's tools, faked
-mkdir -p "$W/bin" "$W/dir" "$W/home0/logs" "$W/used"
-cat > "$W/bin/lipc-get-prop" <<'EOF'
-#!/bin/sh
-case "$*" in
-	*cmState*) echo CONNECTED ;; *wirelessEnable*) echo 1 ;; *battLevel*) echo 72 ;; *isCharging*) echo 0 ;;
-	*flMaxIntensity*) echo 24 ;; *flIntensity*) echo 12 ;; *currentAmberLevel*) echo ${SHOT_AMBER:-} ;; *signalStrength*) echo 4/5 ;; *BTstate*) echo ${SHOT_BT:-0} ;;
-	*"powerd state"*) echo active ;; *preventScreenSaver*) echo 0 ;; *) echo ;;
-esac
-EOF
-cat > "$W/bin/lipc-hash-prop" <<'FAKE'
-#!/bin/sh
-cat > /dev/null
-case "$*" in
-*profileData*) n=0; for e in "1 Harbour Home" "3 Ferry Cafe" "4 Pocket Hotspot" "7 Lighthouse Guest"; do
-	printf 'Hash Index: %d\n\tnetid = (%s)\n\tessid = "%s"\n\tsecured = "yes"\n\tkey_mgmt = "WPA2-PSK"\n\tpsk = "not-a-real-password"\n\n' $n "${e%% *}" "${e#* }"; n=$((n + 1)); done ;;
-*scanList*) n=0; for e in "5:Harbour Home:yes" "4:Pocket Hotspot:yes" "3:Pier Four Printer:no" "2:Neighbours 5G:no" "1:Ferry Cafe:yes"; do
-	printf 'Hash Index: %d\n\tessid = "%s"\n\tsecured = "yes"\n\tknown = "%s"\n\tsignal = (%s)\n\tkey_mgmt = "%s"\n\n' $n "$(echo "$e" | cut -d: -f2)" "${e##*:}" "${e%%:*}" "$([ "${e%%:*}" = 2 ] && echo SAE || echo 'WPA2 PSK')"; n=$((n + 1)); done ;;
-*currentEssid*) printf 'Hash Index: 0\n\tnetid = (1)\n\tessid = "Harbour Home"\n\tconnected = "yes"\n' ;;
-esac
-FAKE
-for t in lipc-set-prop lipc-send-event lipc-wait-event iptables wpa_cli sqlite3; do printf '#!/bin/sh\nexit 0\n' > "$W/bin/$t"; done
+# Fake network/system commands and run mock cyberslate-{powerd,netd,btd} sockets
+mkdir -p "$W/bin" "$W/dir" "$W/home0/logs" "$W/used" "$W/s"
+for t in iptables wpa_cli sqlite3; do printf '#!/bin/sh\nexit 0\n' > "$W/bin/$t"; done
 for t in curl wget; do printf '#!/bin/sh\nexit 7\n' > "$W/bin/$t"; done   # (no network: what needs it shows its offline state)
 printf '#!/bin/sh\n[ -f "$WNKIT_RUN/status" ]\n' > "$W/bin/wnkit.sh"   # (White Noise "starts" if the seed has wnkit's files)
 chmod +x "$W/bin/"*
+if [ -z "$ENVDIR" ]; then
+	W_ARGS="--serve $W/s --shot-seed --light 12 --bt ${SHOT_BT:-0}"
+	if [ "${SHOT_AMBER:-}" = "off" ]; then W_ARGS="$W_ARGS --no-warmth"
+	else W_ARGS="$W_ARGS --warmth ${SHOT_AMBER:-0}"; fi
+	python3 "$ROOT/tests/mock_daemons.py" $W_ARGS &
+	MOCK_PID=$!
+	i=0
+	while [ ! -f "$W/s/ready" ] && [ $i -lt 50 ]; do sleep 0.05; i=$((i + 1)); done
+	export CYBERSLATE_POWERD_SOCK="$W/s/powerd.sock" \
+		CYBERSLATE_NETD_SOCK="$W/s/netd.sock" \
+		CYBERSLATE_BTD_SOCK="$W/s/btd.sock"
+fi
 ln -s "$ROOT/device/fonts" "$W/dir/fonts"
 ln -s "$ROOT/device/dict" "$W/dir/dict"
 ln -s "$ROOT/device/icons" "$W/dir/icons"

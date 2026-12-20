@@ -75,7 +75,6 @@ static int open_stream(void) {
 	ahandle = 0;
 	if (a_init(&ahandle, cfg) != 0 || !ahandle) { say_line("err -1 audio_initializeStream failed"); aopen = 0; return -1; }
 	aopen = 1;
-	volume_nudge();
 	return 0;
 }
 static void *play_main(void *arg) {
@@ -164,10 +163,6 @@ int main(void) {
 	if (load()) return 1;
 	pthread_t tp, to;
 	pthread_create(&tp, NULL, play_main, NULL);
-	if (!audio_btd_present()) {
-		pthread_t tb;
-		pthread_create(&tb, NULL, buttons_main, NULL);
-	}
 	pthread_create(&to, NULL, out_main, NULL);
 	click_start();
 	say_line("ready");

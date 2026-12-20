@@ -66,14 +66,7 @@
 #include "mp4.h"
 #include "neaacdec.h"
 
-/* the audio (libaudioClient fallback + direct 48 kHz stereo A2DP to cyberslate-hfp.so via /var/run/cyberslate/a2dp.pcm) */
-static int (*lib_init)(int *, int *);
-static int (*lib_samples)(int, const void *, int, void *);
-static int (*lib_pause)(int);
-static int (*lib_resume)(int);
-static int (*lib_flush)(int);
-static int (*lib_drain)(int);
-static int (*lib_destroy)(int *, void *, void *, void *);
+/* direct 48 kHz stereo A2DP to cyberslate-btd via /var/run/cyberslate/a2dp.pcm */
 
 typedef void SpeexResamplerState;
 static SpeexResamplerState *(*sp_init)(uint32_t, uint32_t, uint32_t, int, int *);
@@ -568,12 +561,12 @@ static int direct_soft_push_locked(SoftRs *r, uint32_t cmd, const int16_t *in, i
 	return 0;
 }
 static int a_init(int *h, int *cfg) {
+	(void)cfg;
 	if (!no_direct && access(PCM_SOCK, F_OK) == 0) {
 		*h = DIRECT_CLICK_HANDLE;
 		return 0;
 	}
-	if (audio_btd_present() || !lib_init) return -1;
-	return lib_init(h, cfg);
+	return -1;
 }
 static int a_samples(int h, const void *buf, int nsamples, void *ud) {
 	if (h == DIRECT_HANDLE) {
@@ -638,7 +631,8 @@ static int a_samples(int h, const void *buf, int nsamples, void *ud) {
 		pthread_mutex_unlock(&pcm_tx_mu);
 		return rc;
 	}
-	return lib_samples(h, buf, nsamples, ud);
+	(void)ud;
+	return -1;
 }
 static int a_pause(int h) {
 	if (h == DIRECT_HANDLE) {
@@ -649,13 +643,9 @@ static int a_pause(int h) {
 		pthread_mutex_unlock(&pcm_tx_mu);
 		return rc;
 	}
-	if (h == DIRECT_CLICK_HANDLE) return 0;
-	return lib_pause(h);
+	return 0;
 }
-static int a_resume(int h) {
-	if (h == DIRECT_HANDLE || h == DIRECT_CLICK_HANDLE) return 0;
-	return lib_resume(h);
-}
+static int a_resume(int h) { (void)h; return 0; }
 static int a_flush(int h) {
 	if (h == DIRECT_HANDLE) {
 		pthread_mutex_lock(&pcm_tx_mu);
@@ -665,8 +655,7 @@ static int a_flush(int h) {
 		pthread_mutex_unlock(&pcm_tx_mu);
 		return rc;
 	}
-	if (h == DIRECT_CLICK_HANDLE) return 0;
-	return lib_flush(h);
+	return 0;
 }
 static int a_drain(int h) {
 	if (h == DIRECT_HANDLE) {
@@ -684,10 +673,10 @@ static int a_drain(int h) {
 		pthread_mutex_unlock(&pcm_tx_mu);
 		return rc;
 	}
-	if (h == DIRECT_CLICK_HANDLE) return 0;
-	return lib_drain(h);
+	return 0;
 }
 static int a_destroy(int *h, void *a, void *b, void *c) {
+	(void)a; (void)b; (void)c;
 	if (!h || !*h) return 0;
 	if (*h == DIRECT_HANDLE) {
 		int fd = pcm_fd;
@@ -700,8 +689,8 @@ static int a_destroy(int *h, void *a, void *b, void *c) {
 		*h = 0;
 		return 0;
 	}
-	if (*h == DIRECT_CLICK_HANDLE) { *h = 0; return 0; }
-	return lib_destroy(h, a, b, c);
+	*h = 0;
+	return 0;
 }
 
 static int open_stream(int rate) {   /* (the play thread's) */
@@ -716,13 +705,9 @@ static int open_stream(int rate) {   /* (the play thread's) */
 			return 0;
 		}
 	}
-	if (audio_btd_present() || !lib_init) { say_line("err -1 audio_initializeStream unavailable"); arate = 0; return -1; }
-	int cfg[4] = {2, 16, rate, 0};
-	ahandle = 0;
-	if (lib_init(&ahandle, cfg) != 0 || !ahandle) { say_line("err -1 audio_initializeStream failed"); arate = 0; return -1; }
-	arate = rate;
-	volume_nudge();
-	return 0;
+	say_line("err -1 a2dp.pcm unavailable");
+	arate = 0;
+	return -1;
 }
 static void close_stream(int drain) {   /* (the play thread's, never while another call is in the mixer) */
 	if (!arate) return;
@@ -918,20 +903,6 @@ static void *play_main(void *arg) {
 #define SYM(h, v, name) \
 	if (!(*(void **)&v = dlsym(h, name))) { say_line("err -1 missing %s", name); return 1; }
 static int load(void) {
-	void *a = dlopen("/usr/lib/libaudioClient.so.1", RTLD_LAZY);   /* (RTLD_LAZY required on device) */
-	if (a) {
-		*(void **)&lib_init = dlsym(a, "audio_initializeStream");
-		*(void **)&lib_samples = dlsym(a, "audio_playWaveSamples");
-		*(void **)&lib_pause = dlsym(a, "audio_pauseStream");
-		*(void **)&lib_resume = dlsym(a, "audio_resumeStream");
-		*(void **)&lib_flush = dlsym(a, "audio_flushStream");
-		*(void **)&lib_drain = dlsym(a, "audio_drainStream");
-		*(void **)&lib_destroy = dlsym(a, "audio_destroyStream");
-	}
-	if (!lib_init && access(PCM_SOCK, R_OK | W_OK) != 0 && !audio_btd_present()) {
-		say_line("err -1 dlopen audio: %s", dlerror());
-		return 1;
-	}
 	void *sp = dlopen("/usr/lib/libspeexdsp.so.1", RTLD_LAZY);
 	if (sp) {
 		*(void **)&sp_init = dlsym(sp, "speex_resampler_init");
@@ -1007,10 +978,6 @@ int main(int argc, char **argv) {
 	if (load()) return 1;
 	pthread_t tp, to;
 	pthread_create(&tp, NULL, play_main, NULL);
-	if (!audio_btd_present()) {
-		pthread_t tb;
-		pthread_create(&tb, NULL, buttons_main, NULL);
-	}
 	pthread_create(&to, NULL, out_main, NULL);
 	click_start();
 	say_line("ready");

@@ -170,19 +170,11 @@ int player_light_get(void) {
 		if (powerd_cmd("light get", b, sizeof(b)) == 0 && sscanf(b, "ok %d %d", &lv, &mx) >= 1) return lv;
 		return -1;
 	}
-	return lipc_get_int("com.lab126.powerd", "flIntensity", -1);
+	return light_level();
 }
 void player_light_set(int v) {
 	if (v < 0) v = 0;
-	if (powerd_active()) {
-		char c[32];
-		snprintf(c, sizeof(c), "light set %d", v);
-		powerd_cmd(c, NULL, 0);
-		return;
-	}
-	char b[12];
-	snprintf(b, sizeof(b), "%d", v);
-	lipc_set_bg("com.lab126.powerd", "flIntensity", b);
+	light_set(v);
 }
 /* (dims slowly to 1 and restores slowly via statusrow.c's light_mode) */
 /* status_screen declared in cyberslate.h */

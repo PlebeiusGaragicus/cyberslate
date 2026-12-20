@@ -10,11 +10,11 @@
 PATH=/sbin:/usr/sbin:/bin:/usr/bin:$PATH
 export PATH
 
-DIR=${CYBERSLATE_DIR:-/mnt/us/cyberslate}
-HOME_DIR=${CYBERSLATE_HOME:-$DIR}
+DIR=${CYBERSLATE_DIR:-/opt/cyberslate}
+HOME_DIR=${CYBERSLATE_HOME:-/mnt/onboard/cyberslate}
 NETD_BIN=${CYBERSLATE_NETD_BIN:-$DIR/bin/cyberslate-netd}
 NETD_SOCK=${CYBERSLATE_NETD_SOCK:-/var/run/cyberslate/netd.sock}
-RESOLV_RUN=${CYBERSLATE_RESOLV_RUN:-/var/run/resolv.conf}
+RESOLV_RUN=${CYBERSLATE_RESOLV_RUN:-/etc/resolv.conf}
 RESOLV_TMP=${CYBERSLATE_RESOLV_TMP:-/tmp/resolv.conf}
 IF_STATE_DIR=${CYBERSLATE_IF_STATE_DIR:-/tmp}
 NTP_STAMP=${CYBERSLATE_NTP_STAMP:-/tmp/cyberslate/ntp-ok}
@@ -71,14 +71,11 @@ refresh_kmdns() {
 	[ -n "$p" ] && kill "$p" 2>/dev/null || return 0
 	i=0
 	while [ $i -lt 5 ] && kill -0 "$p" 2>/dev/null; do sleep 1; i=$((i + 1)); done
-	[ -x /mnt/us/sshd/kmdns ] || return 0
+	[ -x "$DIR/bin/sshd/kmdns" ] || return 0
 	nm=
-	[ -s /mnt/us/sshd/name ] && nm=$(head -c 40 /mnt/us/sshd/name | tr -cd 'a-z0-9-')
-	if [ -z "$nm" ] && [ -r /proc/usid ]; then
-		id=$(tr -cd 'A-Za-z0-9' < /proc/usid | tr 'A-Z' 'a-z')
-		[ ${#id} -ge 4 ] && nm="cyberslate-${id#${id%????}}"
-	fi
-	start-stop-daemon -S -b -m -p /var/run/kmdns.pid -x /mnt/us/sshd/kmdns -- "${nm:-cyberslate}" /mnt/us/sshd/ssh.txt 2>/dev/null || true
+	[ -s "$HOME_DIR/config/ssh-name" ] && nm=$(head -c 40 "$HOME_DIR/config/ssh-name" | tr -cd 'a-z0-9-')
+	[ -z "$nm" ] && [ -s /etc/hostname ] && nm=$(head -c 40 /etc/hostname | tr -cd 'a-z0-9-')
+	start-stop-daemon -S -b -m -p /var/run/kmdns.pid -x "$DIR/bin/sshd/kmdns" -- "${nm:-kobo}" "$HOME_DIR/logs/kmdns.txt" 2>/dev/null || true
 }
 
 case "$1" in

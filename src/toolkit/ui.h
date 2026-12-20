@@ -405,23 +405,19 @@ void ensure_runtime_dirs(void);                    /* ensure cs_run_dir() (/tmp/
 const char *cs_run_dir(void);                      /* CYBERSLATE_RUN_DIR or /tmp/cyberslate */
 const char *run_path(const char *name);            /* cs_run_dir()/NAME (8-slot ring buffer; single-threaded main loop) */
 int exists(const char *path);
-int storage_present(void);                    /* /mnt/us is there (not exported over USB) */
+int storage_present(void);                    /* storage is mounted (not exported over USB) */
 const char *env_or(const char *name, const char *def);
 const char *dev_input(const char *env, const char *words, const char *def);   /* env, else the first input device whose
 							   * name has one of WORDS (space-separated, lower case, in order), else DEF */
-int dev_turns(void);                /* the screen turns with the Kindle (the Oasis 3's accelerometer): no fixed bottom edge */
-const char *batt_dir(void);         /* the fuel gauge's sysfs folder (CYBERSLATE_BATT, bd71827_bat, max77796-battery) */
-long batt_read(const char *name);   /* one of its files, in the Basic's units (µA, µAh, °C) */
+int dev_turns(void);                /* accelerometer present (no fixed bottom edge) */
+const char *batt_dir(void);         /* the fuel gauge's sysfs folder (CYBERSLATE_BATT or bd71827_bat) */
+long batt_read(const char *name);   /* fuel gauge attribute (µA, µAh, °C) */
 int batt_charging(void);              /* on the charger (its status: Charging, Full, Not charging) */
-int lipc_get_int(const char *svc, const char *prop, int def);
-int lipc_get_str(const char *svc, const char *prop, char *out, size_t n);
-void lipc_set_bg(const char *svc, const char *prop, const char *val);       /* async (int properties) */
-void lipc_set_str_bg(const char *svc, const char *prop, const char *val);   /* async (-s, string properties) */
-int ui_dark_get(void);      /* dark mode: 1 on, 0 off, -1 not on this Kindle */
+int ui_dark_get(void);      /* dark mode: 1 on, 0 off, -1 unsupported */
 void ui_dark_set(int on);
-extern int (*ui_dark_direct_get)(void);   /* direct /dev/fb0 dark-mode hooks when X11/winmgr is absent (NULL: lipc) */
-extern int (*ui_dark_direct_set)(int on);   /* (async: the whole screen inverts, Amazon's UI and ours) */
-void keep_awake(void);                        /* reset powerd's idle timer (throttled) */
+extern int (*ui_dark_direct_get)(void);   /* direct /dev/fb0 dark-mode hooks */
+extern int (*ui_dark_direct_set)(int on);
+void keep_awake(void);                        /* note non-input activity (for awake.c) */
 double keep_awake_at(void);                    /* when keep_awake was last asked (now_ms) */
 int wifi_ip(char *out, size_t n);             /* wlan0's IPv4, 0 if none */
 void commas(char *out, size_t n, long v);
@@ -431,7 +427,7 @@ extern int ui_mode_pause;                     /* pause (1) or stop (0) launcher 
 extern int ui_power_exit;                     /* pause + POWER_EXIT: we own power, cover, idle */
 extern int exit_code;                         /* set + quit = 1 to leave the main loop */
 extern int quit;
-void after_exit(const char *cmd);             /* the launcher runs CMD once Amazon's UI is back */
+void after_exit(const char *cmd);             /* run CMD in background and exit the main loop */
 
 /* ---- main loop ---------------------------------------------------------------------- */
 int ui_init(void);

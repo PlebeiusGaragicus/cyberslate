@@ -1248,7 +1248,7 @@ static void load_config(void) {
 	snprintf(cfg_sleep_hook, sizeof(cfg_sleep_hook), "%s", env_or("CYBERSLATE_POWERD_SLEEP_HOOK", ""));
 	snprintf(cfg_crit_hook, sizeof(cfg_crit_hook), "%s", env_or("CYBERSLATE_POWERD_CRIT_HOOK", ""));
 	snprintf(cfg_poweroff_cmd, sizeof(cfg_poweroff_cmd), "%s", env_or("CYBERSLATE_POWERD_POWEROFF_CMD", "/sbin/poweroff"));
-	snprintf(cfg_cover_conf, sizeof(cfg_cover_conf), "%s", env_or("CYBERSLATE_POWERD_COVER_CONF", "/mnt/us/cyberslate/config/startup.conf"));
+	snprintf(cfg_cover_conf, sizeof(cfg_cover_conf), "%s", env_or("CYBERSLATE_POWERD_COVER_CONF", "/mnt/onboard/cyberslate/config/startup.conf"));
 
 	cfg_poll_ms = env_int("CYBERSLATE_POWERD_POLL_MS", 5000);
 	if (cfg_poll_ms < 50) cfg_poll_ms = 50;

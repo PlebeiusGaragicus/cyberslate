@@ -17,7 +17,7 @@ def run(app, steps):
     tmp = tempfile.mkdtemp(); home, bin_ = f"{tmp}/home", f"{tmp}/bin"
     shutil.copytree(f"{root}/tools/shots-seed", home)
     os.makedirs(f"{home}/logs", exist_ok=True); os.makedirs(bin_)
-    for t in ("lipc-get-prop", "lipc-set-prop", "lipc-send-event", "lipc-wait-event", "lipc-hash-prop", "wpa_cli", "iptables"):
+    for t in ("wpa_cli", "iptables"):
         open(f"{bin_}/{t}", "w").write("#!/bin/sh\nexit 0\n"); os.chmod(f"{bin_}/{t}", 0o755)
     for t in ("curl", "wget"):
         open(f"{bin_}/{t}", "w").write("#!/bin/sh\nexit 7\n"); os.chmod(f"{bin_}/{t}", 0o755)

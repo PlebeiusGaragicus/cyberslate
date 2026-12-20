@@ -510,9 +510,7 @@ static void ssid_ask(void) {
 			return;
 		}
 	}
-	ssid_asking = spawn("n=$(wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p'); [ -n \"$n\" ] || "
-			    "n=$(echo '{}' | lipc-hash-prop com.lab126.wifid currentEssid 2>/dev/null | sed -n 's/^[[:space:]]*essid = \"\\(.*\\)\"$/\\1/p' | head -n 1); "
-			    "echo \"$n\"", got_ssid, NULL) >= 0;
+	ssid_asking = spawn("wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p'", got_ssid, NULL) >= 0;
 }
 static void chevron(double x, double cy) {
 	line(x - 6, cy - 12, x + 6, cy, 3.5, DARK);
@@ -884,17 +882,11 @@ static void c_event(const Ev *e) {
 		return;
 	}
 	if (h == HOT_P_WIFI) {
-		int ws = wifi_state(), b = bt_state();
+		int ws = wifi_state();
 		if (ws == 0 || ws == 3) wifi_tap();   /* (on; no internet: checks again) */
-		else if (wifi_off_keeps_bt || netd_active()) {   /* (the CyberSlate / cyberslate-netd: one tap; Bluetooth untouched) */
+		else {
 			wifi_off("the control center");
 			if (wifi_user_switch) wifi_user_switch(0);
-		}
-		else if ((b == 1 || b == 2) && !asking()) wifi_ask_at = now_ms();
-		else {
-			wifi_ask_at = 0;
-			logm("status: Wi-Fi off (airplane mode)");
-			lipc_set_bg("com.lab126.cmd", "wirelessEnable", "0");
 		}
 	} else if (h == HOT_P_BT) {
 		int b = bt_state();

@@ -550,67 +550,6 @@ try:
 finally:
     d.close()
 
-# ---- 8. netd-migrate.sh secret-safe profile migration from mock Amazon wifid + wifi-pending -----------------------
-mig_tmp = tempfile.mkdtemp(prefix="netd-mig-")
-try:
-    mbin = os.path.join(mig_tmp, "bin")
-    os.makedirs(mbin, exist_ok=True)
-    lipc_mock = os.path.join(mbin, "lipc-hash-prop")
-    wfile(lipc_mock, r"""#!/bin/sh
-cat <<'EOF'
-Hash Index: 0
-    netid = (0)
-    essid = "Home \"Main\""
-    secured = "yes"
-    key_mgmt = "WPA-PSK"
-    psk = "TopSecretPass!1"
-Hash Index: 1
-    netid = (1)
-    essid = "LibraryOpen"
-    secured = "no"
-    key_mgmt = "NONE"
-Hash Index: 2
-    netid = (2)
-    essid = "RawHexNet"
-    secured = "yes"
-    key_mgmt = "WPA2-PSK"
-    psk = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-EOF
-""")
-    os.chmod(lipc_mock, 0o755)
-    pend = os.path.join(mig_tmp, "wifi-pending")
-    wfile(pend, "WebCfgNet\twpa2\tWebSecret99\nWebOpen\tnone\t\nLibraryOpen\tnone\t\n")
-    dest = os.path.join(mig_tmp, "wpa_supplicant.conf")
-    mlog = os.path.join(mig_tmp, "migrate.log")
-    menv = dict(
-        os.environ,
-        PATH=f"{mbin}:{os.environ.get('PATH', '')}",
-        CYBERSLATE_NETD_WPA_CONF=dest,
-        CYBERSLATE_WIFI_PENDING=pend,
-        CYBERSLATE_NETD_LOG=mlog,
-    )
-    r1 = subprocess.run(["/bin/sh", os.path.join(ROOT, "device/netd-migrate.sh")], env=menv, capture_output=True, text=True)
-    conf_txt = rfile(dest)
-    mode = stat.S_IMODE(os.stat(dest).st_mode) if os.path.exists(dest) else 0
-    log_txt = rfile(mlog)
-    check("8a. netd-migrate.sh migrates & deduplicates wifid + wifi-pending to 0600 wpa_supplicant.conf with WPA-PSK SAE & zero leaked PSKs",
-          r1.returncode == 0 and "migrated 5" in r1.stdout and mode == 0o600
-          and 'ssid="Home \\"Main\\""' in conf_txt
-          and 'psk="TopSecretPass!1"' in conf_txt
-          and "key_mgmt=WPA-PSK SAE" in conf_txt
-          and conf_txt.count('ssid="LibraryOpen"') == 1 and "key_mgmt=NONE" in conf_txt
-          and "psk=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" in conf_txt
-          and 'ssid="WebCfgNet"' in conf_txt and 'psk="WebSecret99"' in conf_txt
-          and "TopSecretPass" not in r1.stdout and "TopSecretPass" not in log_txt and "WebSecret99" not in log_txt,
-          f"rc={r1.returncode} out={r1.stdout!r} mode={oct(mode)} log={log_txt!r}")
-    # Idempotent re-run must not overwrite existing networks
-    wfile(dest, conf_txt + "\n# keep-me\n")
-    r2 = subprocess.run(["/bin/sh", os.path.join(ROOT, "device/netd-migrate.sh")], env=menv, capture_output=True, text=True)
-    check("8b. netd-migrate.sh is idempotent when wpa_supplicant.conf already contains networks",
-          r2.returncode == 0 and "# keep-me" in rfile(dest))
-finally:
-    shutil.rmtree(mig_tmp, ignore_errors=True)
-
 # ---- 9. Live end-to-end integration: cyberslate-host <-> cyberslate-netd-host ------------------------------------------
 if os.path.exists(CYBERSLATE_HOST):
     sys.path.insert(0, os.path.join(ROOT, "tests"))

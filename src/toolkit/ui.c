@@ -1335,8 +1335,8 @@ static volatile sig_atomic_t got_signal;
 static void on_signal(int sig) { got_signal = sig; quit = 1; }
 
 int ui_init(void) {
-	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
-	cs_home = env_or("CYBERSLATE_HOME", "/mnt/us/cyberslate");
+	cs_dir = env_or("CYBERSLATE_DIR", "/opt/cyberslate");
+	cs_home = env_or("CYBERSLATE_HOME", "/mnt/onboard/cyberslate");
 	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);   /* the device clock is UTC; show Pacific */
 	tzset();
 	tlog_check();

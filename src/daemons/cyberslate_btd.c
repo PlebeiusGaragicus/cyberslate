@@ -54,8 +54,8 @@
 #define DEFAULT_DB         "/var/local/cyberslate/btstack.tlv"
 #define DEFAULT_STATE      "/var/local/cyberslate/bt-devices.conf"
 #define DEFAULT_DEV        "/dev/stpbt"
-#define DEFAULT_RADIO_CONF "/mnt/us/cyberslate/config/radio.conf"
-#define DEFAULT_LOG        "/mnt/us/cyberslate/logs/btd.txt"
+#define DEFAULT_RADIO_CONF "/mnt/onboard/cyberslate/config/radio.conf"
+#define DEFAULT_LOG        "/mnt/onboard/cyberslate/logs/btd.txt"
 #define COMPAT_HFP_STATE   "/tmp/cyberslate/hfp.state"
 
 /* ---- Shared daemon state (exported via btd_int.h) --------------------------------------------------------------- */

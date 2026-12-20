@@ -102,8 +102,10 @@ try:
         with open(f"{H}/mempool/settings.conf", "w") as f:
             f.write(f"api=http://127.0.0.1:{srv.server_address[1]}/api\n")
 
-        e = dict(ENV, CYBERSLATE_HOME=H, CYBERSLATE_LOG=f"{H}/logs/sleep.txt", CYBERSLATE_FAKE_IP="192.168.1.9")
-        r_sync = subprocess.run([host, "sleep-sync", "--force"], env=e, capture_output=True, text=True, timeout=60)
+        from mock_daemons import MockDaemons
+        with MockDaemons(f"{TMP}/s", wifi_radio=1, wifi_state="CONNECTED") as md:
+            e = dict(ENV, **md.env(), CYBERSLATE_HOME=H, CYBERSLATE_LOG=f"{H}/logs/sleep.txt", CYBERSLATE_FAKE_IP="192.168.1.9")
+            r_sync = subprocess.run([host, "sleep-sync", "--force"], env=e, capture_output=True, text=True, timeout=60)
         sleep_log = open(f"{H}/logs/sleep.txt", errors="replace").read() if os.path.exists(f"{H}/logs/sleep.txt") else r_sync.stderr
         check("cold-start sleep-sync runs without prior .caps", "mempool synced" in sleep_log, sleep_log[-400:])
         check("cold-start sleep-sync wrote height cache",

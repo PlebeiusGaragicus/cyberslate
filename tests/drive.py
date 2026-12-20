@@ -105,13 +105,20 @@ class Slate:
         self.host = host or os.environ.get("CYBERSLATE_HOST") or f"{ROOT}/.build/cyberslate/cyberslate-host"
         self.tmp = tempfile.mkdtemp(prefix="slate-")
         self.home = f"{self.tmp}/home"
+        self._daemons = None
         if world:
+            from mock_daemons import MockDaemons, DEFAULT_SHOT_PROFILES, DEFAULT_SHOT_SCANS
             r = subprocess.run([f"{ROOT}/tools/shots.sh", "--env", self.tmp], capture_output=True, text=True,
                                env=dict(os.environ, BUILD_DIR=os.path.dirname(self.host)))
             if r.returncode != 0: sys.exit(f"drive.py: shots.sh --env failed: {r.stderr[-300:]}")
             w = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
             w.pop("CYBERSLATE_PREVIEW", None)   # (a driven session shows what taps make, not the previews' states)
             self.book = w.pop("SEED_BOOK", "")
+            self._daemons = MockDaemons(
+                f"{self.tmp}/s", light=12, warmth=0,
+                wifi_profiles=DEFAULT_SHOT_PROFILES, wifi_scans=DEFAULT_SHOT_SCANS, bt_state=0,
+            )
+            w.update(self._daemons.env())
             os.makedirs(f"{self.home}/logs", exist_ok=True)
             if seed: overlay(self.home, seed)
             self.fifo, self.log = f"{self.tmp}/in", f"{self.home}/logs/cyberslate.txt"
@@ -215,6 +222,9 @@ class Slate:
         self.p.terminate()
         try: self.p.wait(5)
         except subprocess.TimeoutExpired: self.p.kill()
+        if self._daemons:
+            self._daemons.close()
+            self._daemons = None
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 

@@ -72,7 +72,7 @@ s.tap(572, 640, wait=0.8)
 # Tap Volume + on Headphone row (right end of headset row, around x=695, y=640) -> proves panel stayed open
 s.tap(695, 640, wait=0.8)
 check("Tapping middle volume bars keeps Control Center open and volume + still responds",
-      s.logged("headset: volume ") and not s.logged("apps: open "), s.logtext()[-300:])
+      s.logged("headset: slot 1 volume ") and not s.logged("apps: open "), s.logtext()[-300:])
 # Tap Now Playing row (above Headphone row, around x=380, y=544) -> opens Podcasts
 s.tap(380, 544, wait=1.5)
 check("Now Playing row sits above Headphone row and opens Podcasts",

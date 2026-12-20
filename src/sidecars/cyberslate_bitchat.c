@@ -1,11 +1,11 @@
 /*
- * cyberslate_bitchat.c — `cyberslate-bitchat`: bitchat over Bluetooth LE for the Bitchat app (cyberslate/src/app_bitchat.c).
- * Uses Amazon's libace_bt.so on the Basic (btmanagerd keeps the radio, so headphones and keyboards stay connected;
- * declarations in ace_ble.h) or Broadcom's libbsa.so on the Oasis 3 (bsa_ble.h), and dlopen'ed zlib for raw inflate,
- * so it is a glibc helper like cyberslate-play. Crypto is built in (Monocypher and SHA-256) so it does not depend on
- * OpenSSL 3. The app starts it with pipes; it exits on `quit`, stdin EOF, SIGTERM, or parent exit (PR_SET_PDEATHSIG),
- * sending a LEAVE first (bounded to 10 s on shutdown). It scans, links to the best bitchat phone as a GATT client
- * (matching the service UUID first, else Apple's overflow bit of a backgrounded iPhone), and rescans if the link drops.
+ * cyberslate_bitchat.c — `cyberslate-bitchat`: bitchat over Bluetooth LE for the Bitchat app (src/apps/messages/app_bitchat.c).
+ * Uses our pure-Linux Bluetooth daemon (cyberslate-btd over /var/run/cyberslate/btd.sock) for BLE scanning, GATT client
+ * connections, writes, and notifications, and dlopen'ed zlib for raw inflate. Crypto is built in (Monocypher and SHA-256)
+ * so it does not depend on OpenSSL 3. The app starts it with pipes; it exits on `quit`, stdin EOF, SIGTERM, or parent
+ * exit (PR_SET_PDEATHSIG), sending a LEAVE first (bounded to 10 s on shutdown). It scans, links to the best bitchat phone
+ * as a GATT client (matching the service UUID first, else Apple's overflow bit of a backgrounded iPhone), and rescans if
+ * the link drops.
  *
  * Lines in (stdin) and out (stdout): fields split by tabs; in text, \ n and tab are written \\ \n \t.
  *   in:  nick NAME | say MID TEXT (a public message, split under 100 bytes; MID the app's) | dm PEER MSGID TEXT
@@ -20,7 +20,7 @@
  * Keys: /var/local/cyberslate-bitchat/keys (64 bytes, made once and kept: phones pin our signing key to our ID), until a
  *   wipe: `cyberslate-bitchat -W` (the app's triple tap on its title) overwrites and deletes them, a new ID next time.
  *
- * Build (tools/build.sh): zig cc -target arm-linux-gnueabihf.2.20 -mcpu=cortex_a7 -O2 -s cyberslate_bitchat.c
+ * Build (tools/build.sh): zig cc -target arm-linux-gnueabihf.2.19 -mcpu=cortex_a7 -O2 -s cyberslate_bitchat.c
  *   -ldl -lpthread; no stdio data symbols (write() only, as cyberslate-play). On the Mac, `-T` tests the packets and
  *   Noise against a simulated phone (BITCHAT_LIBZ and BITCHAT_KEYS override the zlib and key paths).
  */
@@ -45,9 +45,6 @@
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
-
-#include "ace_ble.h"
-#include "bsa_ble.h"
 
 static const unsigned char SVC[16] = {0xF4, 0x7B, 0x5E, 0x2D, 0x4A, 0x9E, 0x4C, 0x5A, 0x9B, 0x3F, 0x8E, 0x1D, 0x2C, 0x3A, 0x4B, 0x5C};
 static const unsigned char CHR[16] = {0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6, 0x4A, 0x5B, 0x8C, 0x9D, 0x0E, 0x1F, 0x2A, 0x3B, 0x4C, 0x5D};
@@ -999,135 +996,18 @@ static void handle_frame(const unsigned char *d, int n, int depth) {
 	free(buf);
 }
 
-/* ---- Bluetooth: Amazon's libace_bt.so (dlopen; ace_ble.h) ----------------------------------------------------------- */
-static AceStatus (*b_open)(int, void *, AceSession *);
-static AceStatus (*b_close)(AceSession);
-static AceStatus (*b_ble_reg)(AceSession, AceBleCbs *);
-static AceStatus (*b_ble_dereg)(AceSession);
-static AceStatus (*b_gattc_reg)(AceSession, AceGattcCbs *, int);
-static AceStatus (*b_gattc_dereg)(AceSession);
-static AceStatus (*b_connect)(AceSession, AceAddr *, int, int, bool, int);
-static AceStatus (*b_cancel)(AceSession, AceAddr *);
-static AceStatus (*b_disconnect)(AceConn);
-static AceStatus (*b_req_mtu)(AceConn, int);
-static AceStatus (*b_get_mtu)(AceSession, AceConn, int *);
-static AceStatus (*b_discover)(AceSession, AceConn);
-static AceStatus (*b_get_db)(AceConn);
-static AceStatus (*b_clone_db)(AceService **, const AceService *, int);
-static AceStatus (*b_free_db)(AceService *, int);
-static AceStatus (*b_notify)(AceSession, AceConn, AceCharValue, bool);
-static AceStatus (*b_write)(AceSession, AceConn, AceCharValue *, int);
-static AceStatus (*b_beacon_reg)(AceSession, AceBeaconCbs *);
-static AceStatus (*b_beacon_dereg)(AceSession);
-static AceStatus (*b_scan)(AceSession, uint16_t, AceScan *);
-static AceStatus (*b_scan_stop)(AceScan);
-static int ace_load(void) {
-	void *h = dlopen("libace_bt.so", RTLD_NOW);
-	if (!h) { logl("libace_bt: %s", dlerror()); return -1; }
-#define L(v, n) if (!(*(void **)&v = dlsym(h, n))) { logl("libace_bt.so lacks %s", n); return -1; }
-	L(b_open, "aceBT_openSession") L(b_close, "aceBT_closeSession") L(b_ble_reg, "aceBT_bleRegister") L(b_ble_dereg, "aceBT_bleDeRegister")
-	L(b_gattc_reg, "aceBt_bleRegisterGattClient") L(b_gattc_dereg, "aceBT_bleDeRegisterGattClient") L(b_connect, "aceBt_bleConnect")
-	L(b_cancel, "aceBT_bleCancelConnect") L(b_disconnect, "aceBT_bleDisconnect") L(b_req_mtu, "aceBT_bleRequestMtu")
-	L(b_get_mtu, "aceBT_getMtu") L(b_discover, "aceBT_bleDiscoverAllServices") L(b_get_db, "aceBT_bleGetService")
-	L(b_clone_db, "aceBT_bleCloneGattService") L(b_free_db, "aceBT_bleCleanupGattService") L(b_notify, "aceBT_bleSetNotification")
-	L(b_write, "aceBT_bleWriteCharacteristics") L(b_beacon_reg, "aceBT_RegisterBeaconClient")
-	L(b_beacon_dereg, "aceBT_deregisterBeaconClient") L(b_scan, "aceBT_startBeaconScanWithDefaultParams") L(b_scan_stop, "aceBT_stopBeaconScan")
-#undef L
-	return 0;
-}
-static volatile int conn_state = -1, conn_ev, mtu = -1, mtu_ev, disc_status = -1, disc_ev, db_ev;
-static AceConn volatile conn;
-static AceService *db;
-static uint32_t ndb;
-static AceSession sess;
-static AceCharRec *chr;
-
-static void cb_registered(AceStatus s) { (void)s; }
-static void cb_conn(int state, int status, AceConn h, AceAddr *a) {
-	(void)a;
-	if (state == 0 && status == 0) conn = h;
-	conn_state = state, conn_ev++;
-}
-static void cb_mtu(AceStatus s, AceConn h, int m) {
-	(void)h;
-	if (s == 0) mtu = m;
-	mtu_ev++;
-}
-static void cb_discovered(AceConn h, AceStatus s) { (void)h, disc_status = s, disc_ev++; }
-static void cb_db(AceConn h, AceService *svc, uint32_t n) {
-	(void)h;
-	pthread_mutex_lock(&lk);
-	AceService *c = NULL;
-	if (b_clone_db(&c, svc, (int)n) == 0) {   /* (replace prior db, unless chr currently points into it) */
-		if (chr) b_free_db(c, (int)n);
-		else {
-			if (db) b_free_db(db, (int)ndb);
-			db = c, ndb = n;
-		}
-	}
-	pthread_mutex_unlock(&lk);
-	db_ev++;
-}
-static void cb_notify(AceConn h, AceCharValue v) {
-	(void)h;
-	if (!v.blob.data || !v.blob.size) return;
-	pthread_mutex_lock(&lk);
-	handle_frame(v.blob.data, v.blob.size, 0);
-	pthread_mutex_unlock(&lk);
-}
-static void cb_write(AceConn h, AceCharValue v, AceStatus s) { (void)h, (void)v, (void)s; }
-static void cb_wdesc(AceConn h, AceCharValue v, AceStatus s) { (void)h, (void)v, (void)s; }
-static AceBleCbs ble_cbs = {.size = sizeof(AceBleCbs) - sizeof(ble_cbs.spare), .registered = cb_registered,
-			    .conn_state = cb_conn, .mtu = cb_mtu};
-static AceGattcCbs gattc_cbs = {.size = sizeof(AceGattcCbs) - sizeof(gattc_cbs.spare), .discovered = cb_discovered,
-				.write = cb_write, .notify = cb_notify, .write_desc = cb_wdesc, .gatt_db = cb_db};
-
-/* the scan: devices with bitchat's UUID, or its bit in Apple's overflow area (a backgrounded iPhone) */
+/* ---- Bluetooth scan candidates & link state (cyberslate-btd) --------------------------------------------------------- */
+static volatile int conn_state = -1, mtu = -1;
+static int btd_linked;
+static int *chr;
 static struct { unsigned char a[6]; int n, rssi, uuid, atype; } cand[32];
 static int ncand;
 static struct { unsigned char a[6]; double until; } bad[16];   /* no bitchat service there: not again for a while */
-static void on_scan_result(AceScan h, AceScanRecord *r) {
-	(void)h;
-	int uuid = 0, ovf = 0, len = r->len < 250 ? r->len : 250;
-	const unsigned char *d = r->data;
-	for (int i = 0; i + 1 < len;) {
-		int l = d[i];
-		if (l == 0 || i + 1 + l > len) break;
-		int t = d[i + 1], vl = l - 1;
-		const unsigned char *v = d + i + 2;
-		if (t == 0x06 || t == 0x07)
-			for (int k = 0; k + 15 < vl; k += 16) {
-				int m = 1;
-				for (int j = 0; j < 16; j++) m &= v[k + 15 - j] == SVC[j];
-				uuid |= m;
-			}
-		if (t == 0xff && vl >= 19 && v[0] == 0x4c && v[1] == 0x00 && v[2] == 0x01 && (v[15] & 0x80)) ovf = 1;
-		i += 1 + l;
-	}
-	if (!uuid && !ovf) return;
-	pthread_mutex_lock(&lk);
-	int i;
-	for (i = 0; i < ncand; i++)
-		if (!memcmp(cand[i].a, r->addr.a, 6)) break;
-	if (i == ncand && ncand < 32) memset(&cand[i], 0, sizeof(cand[i])), memcpy(cand[ncand++].a, r->addr.a, 6);
-	if (i < ncand) cand[i].n++, cand[i].rssi = r->rssi, cand[i].uuid |= uuid;
-	pthread_mutex_unlock(&lk);
-}
-static void on_scan_state(AceScan h, int s, uint32_t a, uint32_t b) { (void)h, (void)s, (void)a, (void)b; }
-static void on_beacon_registered(AceStatus s) { (void)s; }
-static AceBeaconCbs beacon_cbs = {.size = sizeof(AceBeaconCbs) - sizeof(beacon_cbs.spare), .scan_state = on_scan_state,
-				  .scan_result = on_scan_result, .registered = on_beacon_registered};
 static int cand_cmp(const void *x, const void *y) {
 	const __typeof__(cand[0]) *a = x, *b = y;
 	if (a->uuid != b->uuid) return b->uuid - a->uuid;
 	return b->rssi - a->rssi;
 }
-static int uuid_is(const AceUuid *u, const unsigned char be[16]) {
-	int f = 1, r = 1;
-	for (int i = 0; i < 16; i++) f &= u->uu[i] == be[i], r &= u->uu[i] == be[15 - i];
-	return f || r;
-}
-
 /* ---- commands from the app ------------------------------------------------------------------------------------------ */
 static char inbuf[8192];
 static int inlen, in_eof, ann_now;
@@ -1207,396 +1087,15 @@ static void nap(double secs) {   /* wait, still hearing the app */
 }
 #define WAIT(cond, secs) for (double _e = now_s() + (secs); !(cond) && now_s() < _e && !stop;) pump(), usleep(30000)
 
-static int use_btd;   /* pure-Linux cyberslate-btd BLE GATT Client bridge (/var/run/cyberslate/btd.sock) */
-static int use_bsa;   /* the Oasis 3: Broadcom's BSA (bsa_server) in place of Amazon's ACE (below) */
+/* ---- Bluetooth: pure-Linux cyberslate-btd UNIX socket BLE GATT Client bridge ------------------------------------------- */
 static int btd_open(void);
 static int btd_write(const unsigned char *d, int n);
 static int btd_link_up(void);
 static void btd_link_down(int leave);
 static void btd_close(void);
-static int bsa_write(const unsigned char *d, int n);
-static int bsa_link_up(void);
-static void bsa_link_down(int leave);
-static int ble_write(const unsigned char *d, int n) {   /* 0: handed to BT backend */
-	if (use_btd) return btd_write(d, n);
-	if (use_bsa) return bsa_write(d, n);
-	if (!chr || !conn) return -1;
-	AceCharValue v = chr->value;
-	v.blob.size = (uint16_t)n, v.blob.offset = 0, v.blob.data = (uint8_t *)d, v.format = 0xFF;
-	AceStatus s = b_write(sess, conn, &v, mtu > 0 && n > mtu - 3);   /* a write command (0) must fit one ATT packet */
-	if (s) logl("a write of %d bytes failed: status %d", n, s);
-	usleep(25000);
-	return s ? -1 : 0;
-}
-
-/* one scan, then a link to the best candidate: 0 when linked */
-static int link_up(void) {
-	if (use_btd) return btd_link_up();
-	if (use_bsa) return bsa_link_up();
-	AceScan sc = NULL;
-	pthread_mutex_lock(&lk);
-	ncand = 0;
-	pthread_mutex_unlock(&lk);
-	out("state\tscanning");
-	if (b_scan(sess, 0xFF, &sc)) { logl("the scan didn't start"); return -1; }
-	nap(6);
-	b_scan_stop(sc);
-	nap(0.3);
-	pthread_mutex_lock(&lk);
-	qsort(cand, (size_t)ncand, sizeof(cand[0]), cand_cmp);
-	int n = ncand, nu = 0;
-	__typeof__(cand) c;
-	memcpy(c, cand, sizeof(cand[0]) * (size_t)n);
-	pthread_mutex_unlock(&lk);
-	for (int i = 0; i < n; i++) nu += c[i].uuid;
-	if (n) logl("scan: %d with bitchat's UUID, %d with the overflow bit alone", nu, n - nu);
-	for (int i = 0; i < n && i < 3 && !stop; i++) {
-		int skip = i && c[0].uuid && !c[i].uuid;   /* (the overflow bit alone only when no UUID: other apps share it) */
-		for (int k = 0; k < 16; k++)
-			if (!memcmp(bad[k].a, c[i].a, 6) && bad[k].until > now_s()) skip = 1;
-		if (skip) continue;
-		AceAddr a;
-		memcpy(a.a, c[i].a, 6);
-		out("state\tlinking");
-		conn = NULL, conn_state = -1, mtu = -1, disc_status = -1;
-		int ev = conn_ev;
-		if (b_connect(sess, &a, 2 /* balanced */, 0 /* GATT client */, false, 10 /* medium */)) continue;
-		WAIT(conn || (conn_ev != ev && conn_state == 3), 15);
-		if (!conn) { logl("%02X:%02X:…:%02X: no connection", a.a[0], a.a[1], a.a[5]); b_cancel(sess, &a); nap(0.5); continue; }
-		/* Bluedroid runs GATT discovery on connect and serializes one GATT command per link, so request MTU first
-		 * (completing after its discovery) before our own discovery. */
-		ev = mtu_ev;
-		b_req_mtu(conn, 517);
-		WAIT(mtu_ev != ev || conn_state == 3, 40);
-		int m = -1;
-		if (mtu < 0 && conn && !b_get_mtu(sess, conn, &m) && m > 0) mtu = m;
-		for (int k = 0; k < 3 && disc_status != 0 && conn_state == 0 && !stop; k++) {
-			ev = disc_ev;
-			b_discover(sess, conn);
-			WAIT(disc_ev != ev, 15);
-		}
-		ev = db_ev;
-		if (disc_status == 0 && conn_state == 0) {
-			b_get_db(conn);
-			WAIT(db_ev != ev, 5);
-		}
-		pthread_mutex_lock(&lk);
-		chr = NULL;
-		for (uint32_t s = 0; db && s < ndb && !chr; s++)
-			for (AceCharRec *r = db[s].chars.first; r && !chr; r = r->next)
-				if (uuid_is(&r->value.rec.uuid, CHR)) chr = r;
-		pthread_mutex_unlock(&lk);
-		if (chr && conn_state == 0) {
-			b_notify(sess, conn, chr->value, true);
-			nap(0.3);
-			logl("linked: MTU %d, %s", mtu, c[i].uuid ? "bitchat advertised" : "a backgrounded iPhone");
-			return 0;
-		}
-		logl("%02X:%02X:…:%02X: %s", a.a[0], a.a[1], a.a[5], conn_state != 0 ? "the link dropped while setting up" : "no bitchat service there (not for 5 minutes)");
-		for (int k = 0; k < 16 && conn_state == 0; k++)
-			if (bad[k].until < now_s()) { memcpy(bad[k].a, c[i].a, 6), bad[k].until = now_s() + 300; break; }
-		ev = conn_ev;
-		if (conn) b_disconnect(conn);
-		WAIT(conn_ev != ev, 5);
-		pthread_mutex_lock(&lk);
-		if (db) b_free_db(db, (int)ndb), db = NULL;
-		pthread_mutex_unlock(&lk);
-		conn = NULL;
-	}
-	return -1;
-}
-static void link_down(int leave) {
-	if (use_btd) { btd_link_down(leave); return; }
-	if (use_bsa) { bsa_link_down(leave); return; }
-	if (conn && chr) {
-		if (leave) {
-			unsigned char f[200];
-			int n = build(0x03, 7, NULL, NULL, 0, f);
-			ble_write(f, n);
-			usleep(200000);
-		}
-		b_notify(sess, conn, chr->value, false);
-		usleep(150000);
-	}
-	if (conn) {
-		int ev = conn_ev;
-		b_disconnect(conn);
-		for (double e = now_s() + 2; conn_ev == ev && now_s() < e;) usleep(30000);
-	}
-	pthread_mutex_lock(&lk);
-	if (db) b_free_db(db, (int)ndb), db = NULL;
-	chr = NULL, conn = NULL, have_direct = 0;
-	for (int i = 0; i < npeer; i++)
-		if (peer[i].direct) peer[i].direct = 0, tell_peer(i);
-	pthread_mutex_unlock(&lk);
-}
-
-/* ---- Bluetooth: Broadcom BSA (Oasis 3): libbsa.so, the client of Amazon's bsa_server; bsa_ble.h --------------------
- * The Oasis stack has no ACE: btd, btfd and this helper are all clients of bsa_server. Sequence: MgtOpen (its first
- * BleEnable can time out with 109; reopening answers), BleEnable (one client owns BLE: 0 ours, 203 another's),
- * AppRegister; DiscStart (LE general, ~5 s, returning raw AD structures); Connect → OPEN, then CACHE_LOAD (must be
- * answered with empty cache or the link stalls); Search → services; GetFirstChar (UUIDs LSB-first); NotifRegister and
- * CCCD write; then MTU 517 after discovery (requesting MTU before discovery can drop the link or crash bsa_server).
- * Writes carry at most 255 bytes (BSA limit), so larger frames go as unsigned bitchat fragments (type 0x20, matching
- * iOS). The main loop is shared with ACE: `chr` points at a stand-in while linked and conn_state becomes 3 on drop.
- * Callbacks run on libbsa's thread. */
-__attribute__((visibility("default"))) unsigned int g_lab126_log_mask = 0;   /* (libbsa reads it from the program: -rdynamic) */
-static struct {
-	pfn_BSA_MgtOpenInit mo_i; pfn_BSA_MgtOpen mo; pfn_BSA_MgtCloseInit mc_i; pfn_BSA_MgtClose mc;
-	pfn_BSA_BleEnableInit be_i; pfn_BSA_BleEnable be; pfn_BSA_BleDisableInit bd_i; pfn_BSA_BleDisable bd;
-	pfn_BSA_DiscStartInit ds_i; pfn_BSA_DiscStart ds; pfn_BSA_DiscAbortInit da_i; pfn_BSA_DiscAbort da;
-	pfn_BSA_BleClAppRegisterInit ar_i; pfn_BSA_BleClAppRegister ar; pfn_BSA_BleClAppDeregisterInit ad_i; pfn_BSA_BleClAppDeregister ad;
-	pfn_BSA_BleClConnectInit co_i; pfn_BSA_BleClConnect co; pfn_BSA_BleClCloseInit cl_i; pfn_BSA_BleClClose cl;
-	pfn_BSA_BleClSearchInit se_i; pfn_BSA_BleClSearch se; pfn_BSA_BleClGetFirstCharInit gc_i; pfn_BSA_BleClGetFirstChar gc;
-	pfn_BSA_BleClGetFirstCharDescrInit gd_i; pfn_BSA_BleClGetFirstCharDescr gd; pfn_BSA_BleClWriteInit wr_i; pfn_BSA_BleClWrite wr;
-	pfn_BSA_BleClNotifRegisterInit nr_i; pfn_BSA_BleClNotifRegister nr; pfn_BSA_BleClNotifDeregisterInit nd_i;
-	pfn_BSA_BleClNotifDeregister nd; pfn_BSA_BleClCfgMtuInit mt_i; pfn_BSA_BleClCfgMtu mt; pfn_BSA_BleClCacheLoadInit cc_i;
-	pfn_BSA_BleClCacheLoad cc;
-} B;
-static int bsa_load(void) {
-	dlopen("libpthread.so.0", RTLD_NOW | RTLD_GLOBAL);   /* (libbsa uses it without linking it) */
-	void *h = dlopen("/usr/lib/libbsa.so.1", RTLD_LAZY);   /* (RTLD_LAZY required on glibc 2.20) */
-	if (!h) { logl("libbsa: %s", dlerror()); return -1; }
-#define L(v, n) if (!(*(void **)&B.v = dlsym(h, n))) { logl("libbsa.so lacks %s", n); return -1; }
-	L(mo_i, "BSA_MgtOpenInit") L(mo, "BSA_MgtOpen") L(mc_i, "BSA_MgtCloseInit") L(mc, "BSA_MgtClose")
-	L(be_i, "BSA_BleEnableInit") L(be, "BSA_BleEnable") L(bd_i, "BSA_BleDisableInit") L(bd, "BSA_BleDisable")
-	L(ds_i, "BSA_DiscStartInit") L(ds, "BSA_DiscStart") L(da_i, "BSA_DiscAbortInit") L(da, "BSA_DiscAbort")
-	L(ar_i, "BSA_BleClAppRegisterInit") L(ar, "BSA_BleClAppRegister") L(ad_i, "BSA_BleClAppDeregisterInit")
-	L(ad, "BSA_BleClAppDeregister") L(co_i, "BSA_BleClConnectInit") L(co, "BSA_BleClConnect") L(cl_i, "BSA_BleClCloseInit")
-	L(cl, "BSA_BleClClose") L(se_i, "BSA_BleClSearchInit") L(se, "BSA_BleClSearch") L(gc_i, "BSA_BleClGetFirstCharInit")
-	L(gc, "BSA_BleClGetFirstChar") L(gd_i, "BSA_BleClGetFirstCharDescrInit") L(gd, "BSA_BleClGetFirstCharDescr")
-	L(wr_i, "BSA_BleClWriteInit") L(wr, "BSA_BleClWrite") L(nr_i, "BSA_BleClNotifRegisterInit") L(nr, "BSA_BleClNotifRegister")
-	L(nd_i, "BSA_BleClNotifDeregisterInit") L(nd, "BSA_BleClNotifDeregister") L(mt_i, "BSA_BleClCfgMtuInit")
-	L(mt, "BSA_BleClCfgMtu") L(cc_i, "BSA_BleClCacheLoadInit") L(cc, "BSA_BleClCacheLoad")
-#undef L
-	return 0;
-}
-static volatile int bs_open = -1, bs_mtu = -1, bs_cmpl = -1, bs_wev, bs_wstatus, bs_cache, bs_disc_done, bs_nsvc;
-static volatile uint16_t bs_conn;
-static tBTA_GATT_SRVC_ID bs_svc[16];
-static tBTA_GATTC_CHAR_ID bs_chr;
-static unsigned char bs_peer[6];
-static uint8_t bs_if;
-static int bs_mgt, bs_owned, bs_registered;
-static AceCharRec bs_linked;   /* (`chr` points here while linked: the main loop's "linked") */
-static void bs_mgt_cb(int ev, tBSA_MGT_MSG *p) { (void)p; if (ev == BSA_MGT_DISCONNECT_EVT) logl("bsa_server went away"), conn_state = 3; }
-static void bs_disc_cb(int ev, tBSA_DISC_MSG *p) {
-	if (ev == BSA_DISC_CMPL_EVT) { bs_disc_done = 1; return; }
-	if (ev != BSA_DISC_NEW_EVT || !p) return;
-	AceScanRecord r;   /* (as ACE's, so on_scan_result reads it: the same candidates) */
-	memset(&r, 0, sizeof(r));
-	memcpy(r.addr.a, p->disc_new.bd_addr, 6);
-	int n = 0;
-	while (n + 1 < BSA_EIR_DATA_LENGTH && p->disc_new.eir_data[n] && n + 1 + p->disc_new.eir_data[n] <= BSA_EIR_DATA_LENGTH)
-		n += 1 + p->disc_new.eir_data[n];
-	memcpy(r.data, p->disc_new.eir_data, (size_t)n), r.len = (uint16_t)n, r.rssi = p->disc_new.rssi;
-	on_scan_result(NULL, &r);
-}
-static void bs_cl_cb(int ev, tBSA_BLE_MSG *p) {
-	switch (ev) {
-	case BSA_BLE_CL_OPEN_EVT: bs_conn = p->cli_open.conn_id, bs_open = p->cli_open.status; break;
-	case BSA_BLE_CL_CACHE_LOAD_EVT: bs_cache = 1; break;
-	case BSA_BLE_CL_CLOSE_EVT: conn_state = 3, conn_ev++; break;
-	case BSA_BLE_CL_SEARCH_RES_EVT: if (bs_nsvc < 16) bs_svc[bs_nsvc] = p->cli_search_res.service_uuid, bs_nsvc++; break;
-	case BSA_BLE_CL_SEARCH_CMPL_EVT: bs_cmpl = p->cli_search_cmpl.status; break;
-	case BSA_BLE_CL_CFG_MTU_EVT: bs_mtu = p->cli_cfg_mtu.status ? 0 : p->cli_cfg_mtu.mtu; break;
-	case BSA_BLE_CL_WRITE_EVT: bs_wstatus = p->cli_write.status, bs_wev++; break;
-	case BSA_BLE_CL_NOTIF_EVT: {
-		int n = p->cli_notif.len;
-		if (n <= 0 || n > 600) break;
-		pthread_mutex_lock(&lk);
-		handle_frame(p->cli_notif.value, n, 0);
-		pthread_mutex_unlock(&lk);
-		break;
-	}
-	}
-}
-static int bsa_open(void) {
-	if (bsa_load()) return -1;
-	int r = 109;
-	for (int k = 0; k < 4 && r == 109 && !stop; k++) {   /* (109: its BleEnable went unanswered; a new connection is answered) */
-		if (k) { tBSA_MGT_CLOSE x; B.mc_i(&x), B.mc(&x), bs_mgt = 0, nap(1); }
-		tBSA_MGT_OPEN o;
-		B.mo_i(&o), snprintf(o.uipc_path, sizeof(o.uipc_path), "/var/local/zbluetooth/"), o.callback = bs_mgt_cb;
-		if ((r = B.mo(&o))) { logl("bsa_server: MgtOpen %d (Bluetooth off?)", r); return -1; }
-		bs_mgt = 1;
-		nap(0.3);
-		tBSA_BLE_ENABLE e;
-		B.be_i(&e), r = B.be(&e);
-	}
-	if (r == 203) { logl("bsa_server: another program holds Bluetooth LE (BleEnable 203)"); return -1; }
-	if (r) { logl("bsa_server: BleEnable %d", r); return -1; }
-	bs_owned = 1;
-	tBSA_BLE_CL_REGISTER g;
-	B.ar_i(&g);
-	g.uuid.len = 16;
-	memcpy(g.uuid.uu.uuid128, my_id, 8), memcpy(g.uuid.uu.uuid128 + 8, "rossinib", 8);   /* (an app UUID of our own) */
-	g.p_cback = bs_cl_cb;
-	if ((r = B.ar(&g))) { logl("bsa_server: AppRegister %d", r); return -1; }
-	bs_if = g.client_if, bs_registered = 1;
-	return 0;
-}
-static void bsa_close(void) {
-	if (bs_registered) { tBSA_BLE_CL_DEREGISTER d; B.ad_i(&d), d.client_if = bs_if, B.ad(&d), bs_registered = 0; }
-	if (bs_owned) { tBSA_BLE_DISABLE d; B.bd_i(&d), B.bd(&d), bs_owned = 0; }   /* (only ours: btd's would be refused anyway) */
-	if (bs_mgt) { tBSA_MGT_CLOSE c; B.mc_i(&c), B.mc(&c), bs_mgt = 0; }
-}
-static int bsa_write1(const unsigned char *d, int n) {   /* one write, with a response (so its status): ≤ 255 bytes */
-	tBSA_BLE_CL_WRITE w;
-	B.wr_i(&w), w.conn_id = bs_conn, w.char_id = bs_chr, w.write_type = BSA_BLE_WRITE_TYPE_WRITE, w.len = (uint16_t)n;
-	memcpy(w.value, d, (size_t)n);
-	int ev = bs_wev, r = B.wr(&w);
-	if (r) { logl("a write of %d bytes failed: %d", n, r); return -1; }
-	WAIT(bs_wev != ev || conn_state == 3, 3);
-	if (bs_wev == ev || bs_wstatus) { logl("a write of %d bytes: %s", n, bs_wev == ev ? "no answer" : "refused"); return -1; }
-	return 0;
-}
-static int bsa_write(const unsigned char *d, int n) {
-	if (!chr || conn_state != 0) return -1;
-	if (n <= BSA_BLE_CL_WRITE_MAX) return bsa_write1(d, n);
-	/* bitchat fragments: unsigned type 0x20, the frame's TTL and recipient; payload: an ID, index, count, the frame's
-	 * type, a slice of the whole frame (handle_fragment's format) */
-	if (n < 22) return -1;
-	int has_to = (d[11] & 0x01) && n >= 30, hdr = 22 + (has_to ? 8 : 0), part = BSA_BLE_CL_WRITE_MAX - hdr - 13;
-	int total = (n + part - 1) / part;
-	unsigned char fid[8], f[BSA_BLE_CL_WRITE_MAX];
-	if (total > 64 || rand_bytes(fid, 8) != 1) return -1;
-	for (int i = 0; i < total; i++) {
-		int off = i * part, len = n - off < part ? n - off : part, k = 0, pl = 13 + len;
-		f[k++] = 1, f[k++] = 0x20, f[k++] = d[2];
-		put64(f + k, mesh_ms()), k += 8;
-		f[k++] = has_to ? 0x01 : 0;
-		f[k++] = (unsigned char)(pl >> 8), f[k++] = (unsigned char)pl;
-		memcpy(f + k, my_id, 8), k += 8;
-		if (has_to) memcpy(f + k, d + 22, 8), k += 8;
-		memcpy(f + k, fid, 8), k += 8;
-		f[k++] = (unsigned char)(i >> 8), f[k++] = (unsigned char)i, f[k++] = (unsigned char)(total >> 8), f[k++] = (unsigned char)total;
-		f[k++] = d[1];
-		memcpy(f + k, d + off, (size_t)len), k += len;
-		if (bsa_write1(f, k)) return -1;
-	}
-	return 0;
-}
-static int bsa_link_up(void) {
-	pthread_mutex_lock(&lk);
-	ncand = 0;
-	pthread_mutex_unlock(&lk);
-	out("state\tscanning");
-	tBSA_DISC_START ds;
-	B.ds_i(&ds), ds.duration = 4, ds.mode = BSA_BLE_GENERAL_INQUIRY, ds.cback = bs_disc_cb, bs_disc_done = 0;
-	int r = B.ds(&ds);
-	if (r) { logl("the scan didn't start: %d", r); return -1; }
-	WAIT(bs_disc_done, 7);
-	if (!bs_disc_done) { tBSA_DISC_ABORT a; B.da_i(&a), B.da(&a); }
-	nap(0.3);
-	pthread_mutex_lock(&lk);
-	qsort(cand, (size_t)ncand, sizeof(cand[0]), cand_cmp);
-	int n = ncand, nu = 0;
-	__typeof__(cand) c;
-	memcpy(c, cand, sizeof(cand[0]) * (size_t)n);
-	pthread_mutex_unlock(&lk);
-	for (int i = 0; i < n; i++) nu += c[i].uuid;
-	if (n) logl("scan: %d with bitchat's UUID, %d with the overflow bit alone", nu, n - nu);
-	for (int i = 0; i < n && i < 3 && !stop; i++) {
-		int skip = i && c[0].uuid && !c[i].uuid;
-		for (int k = 0; k < 16; k++)
-			if (!memcmp(bad[k].a, c[i].a, 6) && bad[k].until > now_s()) skip = 1;
-		if (skip) continue;
-		out("state\tlinking");
-		memcpy(bs_peer, c[i].a, 6);
-		conn_state = -1, bs_open = -1, bs_cache = 0, bs_cmpl = -1, bs_nsvc = 0, bs_mtu = -1, mtu = -1;
-		tBSA_BLE_CL_OPEN o;
-		B.co_i(&o), o.client_if = bs_if, memcpy(o.bd_addr, bs_peer, 6), o.is_direct = 1;
-		if ((r = B.co(&o))) { logl("connect: %d", r); continue; }
-		WAIT(bs_open >= 0 || conn_state == 3, 15);
-		if (bs_open != 0) {
-			logl("%02X:%02X:…:%02X: no connection (%d)", bs_peer[0], bs_peer[1], bs_peer[5], bs_open);
-			tBSA_BLE_CL_CLOSE x;
-			if (bs_open > 0 || bs_open == -1) B.cl_i(&x), x.conn_id = bs_conn, B.cl(&x);
-			nap(0.5);
-			continue;
-		}
-		conn_state = 0;
-		WAIT(bs_cache || conn_state == 3, 2);   /* the server waits for this answer before anything else on the link */
-		tBSA_BLE_CL_CACHE_LOAD cl;
-		B.cc_i(&cl), cl.conn_id = bs_conn, memcpy(cl.bd_addr, bs_peer, 6), cl.more = 0, cl.num_attr = 0;
-		B.cc(&cl);
-		tBSA_BLE_CL_SEARCH s;
-		B.se_i(&s), s.conn_id = bs_conn, s.uuid.len = 0;
-		if (!B.se(&s)) WAIT(bs_cmpl != -1 || conn_state == 3, 20);
-		int si = -1;
-		for (int k = 0; k < bs_nsvc && si < 0; k++)
-			if (bs_svc[k].id.uuid.len == 16 && uuid_is((const AceUuid *)bs_svc[k].id.uuid.uu.uuid128, SVC)) si = k;
-		int ok = 0;
-		if (si >= 0 && conn_state == 0) {
-			tBSA_BLE_CL_GET_FIRST_CHAR g;
-			B.gc_i(&g), g.conn_id = bs_conn, g.srvc_id = bs_svc[si], g.char_uuid_cond.len = 16;
-			for (int k = 0; k < 16; k++) g.char_uuid_cond.uu.uuid128[k] = CHR[15 - k];   /* (least significant byte first) */
-			if (!B.gc(&g)) {
-				bs_chr = g.char_result;
-				tBSA_BLE_CL_NOTIFREG nr;
-				B.nr_i(&nr), nr.client_if = bs_if, nr.notification_id = bs_chr, memcpy(nr.bd_addr, bs_peer, 6), B.nr(&nr);
-				tBSA_BLE_CL_GET_FIRST_CHAR_DESCR gd;
-				B.gd_i(&gd), gd.conn_id = bs_conn, gd.char_id = bs_chr, gd.descr_uuid_cond.len = 2;
-				gd.descr_uuid_cond.uu.uuid16 = BSA_GATT_UUID_CHAR_CLIENT_CONFIG;
-				tBSA_BLE_CL_WRITE w;
-				B.wr_i(&w), w.conn_id = bs_conn, w.char_id = bs_chr, w.write_type = BSA_BLE_WRITE_TYPE_WRITE, w.len = 2;
-				w.value[0] = 1, w.value[1] = 0, w.descr = 1;
-				if (!B.gd(&gd)) w.descr_id = gd.descr_result;
-				else w.descr_id.char_id = bs_chr, w.descr_id.descr_id.uuid.len = 2, w.descr_id.descr_id.uuid.uu.uuid16 = BSA_GATT_UUID_CHAR_CLIENT_CONFIG;
-				int ev = bs_wev;
-				if (!B.wr(&w)) WAIT(bs_wev != ev || conn_state == 3, 5);
-				ok = bs_wev != ev && !bs_wstatus && conn_state == 0;
-			}
-		}
-		if (ok) {   /* the MTU: asked now, after discovery */
-			tBSA_BLE_CL_CFG_MTU m;
-			B.mt_i(&m), m.conn_id = bs_conn, m.mtu = 517;
-			if (!B.mt(&m)) WAIT(bs_mtu != -1 || conn_state == 3, 10);
-			mtu = bs_mtu > 0 ? bs_mtu : 23;
-		}
-		if (ok && conn_state == 0) {
-			chr = &bs_linked;
-			logl("linked: MTU %d, %s", mtu, c[i].uuid ? "bitchat advertised" : "a backgrounded iPhone");
-			return 0;
-		}
-		logl("%02X:%02X:…:%02X: %s", bs_peer[0], bs_peer[1], bs_peer[5], conn_state != 0 ? "the link dropped while setting up" :
-		     si < 0 ? "no bitchat service there (not for 5 minutes)" : "bitchat's characteristic didn't answer");
-		if (si < 0 && conn_state == 0)
-			for (int k = 0; k < 16; k++)
-				if (bad[k].until < now_s()) { memcpy(bad[k].a, c[i].a, 6), bad[k].until = now_s() + 300; break; }
-		if (conn_state != 3) {
-			tBSA_BLE_CL_CLOSE x;
-			B.cl_i(&x), x.conn_id = bs_conn, B.cl(&x);
-			WAIT(conn_state == 3, 5);
-		}
-	}
-	return -1;
-}
-static void bsa_link_down(int leave) {
-	if (chr && conn_state == 0) {
-		if (leave) {
-			unsigned char f[200];
-			int n = build(0x03, 7, NULL, NULL, 0, f);
-			bsa_write(f, n);
-		}
-		tBSA_BLE_CL_NOTIFDEREG nd;
-		B.nd_i(&nd), nd.client_if = bs_if, nd.notification_id = bs_chr, memcpy(nd.bd_addr, bs_peer, 6), B.nd(&nd);
-	}
-	if (conn_state == 0) {
-		tBSA_BLE_CL_CLOSE x;
-		B.cl_i(&x), x.conn_id = bs_conn, B.cl(&x);
-		for (double e = now_s() + 2; conn_state != 3 && now_s() < e;) usleep(30000);
-	}
-	pthread_mutex_lock(&lk);
-	chr = NULL, have_direct = 0;
-	for (int i = 0; i < npeer; i++)
-		if (peer[i].direct) peer[i].direct = 0, tell_peer(i);
-	pthread_mutex_unlock(&lk);
-}
-
-/* ---- Bluetooth: pure-Linux cyberslate-btd UNIX socket BLE GATT Client bridge ------------------------------------------- */
-static AceCharRec btd_linked;
+static int ble_write(const unsigned char *d, int n) { return btd_write(d, n); }
+static int link_up(void) { return btd_link_up(); }
+static void link_down(int leave) { btd_link_down(leave); }
 static int btd_sub_fd = -1, btd_thr_up = 0;
 static volatile int btd_stop_rx = 0, btd_link_st = 0, btd_mtu = -1;
 static pthread_t btd_thr;
@@ -2162,21 +1661,12 @@ int main(int argc, char **argv) {
 	out("me\t%s\t%s", me, my_fp);
 	if (test) return selftest();
 	fcntl(1, F_SETFL, fcntl(1, F_GETFL) | O_NONBLOCK);   /* (out() buffers what the app hasn't read yet) */
-	int ble_on = 0, gattc_on = 0, beacon_on = 0;
-	use_btd = (btd_open() == 0);
-	if (use_btd) {
+	if (btd_open() == 0) {
 		logl("using pure-Linux cyberslate-btd BLE");
 	} else {
-		use_bsa = ace_load() != 0;   /* (no ACE: the Oasis 3; Broadcom's BSA then) */
-		if (use_bsa) {
-			logl("no libace_bt: Broadcom BSA (bsa_server)");
-			if (bsa_open()) { out("state\terror"); stop = 1; }
-		} else {
-			if (b_open(1 /* dual mode */, NULL, &sess)) { out("state\terror"); return 1; }
-			ble_on = !b_ble_reg(sess, &ble_cbs), gattc_on = ble_on && !b_gattc_reg(sess, &gattc_cbs, 4 /* gadgets */);
-			beacon_on = gattc_on && !b_beacon_reg(sess, &beacon_cbs);
-			if (!beacon_on) { out("state\terror"); logl("BLE registration failed"); stop = 1; }
-		}
+		out("state\terror");
+		logl("cyberslate-btd unavailable");
+		return 1;
 	}
 	nap(0.5);
 	double next_ann = 0, last_peer_check = now_s(), backoff = 0;
@@ -2224,14 +1714,7 @@ int main(int argc, char **argv) {
 	}
 	alarm(10);   /* (bound shutdown: link_down and deregistering wait on BT daemon; SIGALRM ends us) */
 	link_down(1);
-	if (use_btd) btd_close();
-	else if (use_bsa) bsa_close();
-	else {
-		if (beacon_on) b_beacon_dereg(sess);
-		if (gattc_on) b_gattc_dereg(sess);
-		if (ble_on) b_ble_dereg(sess);
-		b_close(sess);
-	}
+	btd_close();
 	fcntl(1, F_SETFL, fcntl(1, F_GETFL) & ~O_NONBLOCK), out_flush();   /* (what's left, if the app still reads) */
 	return 0;
 }
